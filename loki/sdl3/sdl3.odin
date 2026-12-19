@@ -185,6 +185,20 @@ close_window :: proc() {
 	state.window = nil
 }
 
+// The script's Error for something SDL couldn't do; SDL says why.
+@(private)
+sdl_failed :: proc(vm: ^loki.VM, what: string) -> loki.Value {
+	return loki.vm_fail(vm, .Failed, "%s: %s", what, string(SDL.GetError()))
+}
+
+// The same for a file or folder that has to exist.
+@(private)
+load_failed :: proc(vm: ^loki.VM, path: loki.Value) -> loki.Value {
+	why := string(SDL.GetError())
+	if !SDL.GetPathInfo(cstr(path), nil) do return loki.vm_fail(vm, .NotFound, "%s: doesn't exist", loki.as_string(path))
+	return loki.vm_fail(vm, .Failed, "%s: %s", loki.as_string(path), why)
+}
+
 // Window, input, drawing, texture and sound natives use SDL state that
 // belongs to the main thread, so spawned functions may not call them.
 @(private)

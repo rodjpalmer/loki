@@ -73,7 +73,7 @@ extern Mesh  sphere(float radius, int segments);         // segments around (16.
 extern Mesh  cylinder(float radius, float height, int segments);
 extern Mesh  mesh(float[] vertices, int[] indices);      // 12 floats a vertex:
                                                           //   x y z  nx ny nz  u v  r g b a (0..1)
-extern Mesh  load_obj(string path);                      // Wavefront .obj; null on failure
+extern Mesh! load_obj(string path);                      // Wavefront .obj
 extern void  free_mesh(Mesh m);
 
 // a pass: lights and fog reset to the defaults at every begin
@@ -221,10 +221,10 @@ register_g3d :: proc(vm: ^loki.VM) {
 	bind_main(vm, "g3d.load_obj", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		size: uint
 		data := SDL.LoadFile(cstr(a[0]), &size)
-		if data == nil do return {}
+		if data == nil do return load_failed(vm, a[0])
 		defer SDL.free(data)
 		b, ok := parse_obj(string(([^]u8)(data)[:size]))
-		if !ok do return {}
+		if !ok do return loki.vm_fail(vm, .Invalid, "%s: not a usable .obj model", loki.as_string(a[0]))
 		return mesh_handle(vm, b)
 	})
 	bind_main(vm, "g3d.free_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

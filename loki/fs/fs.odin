@@ -4,6 +4,7 @@
 // No SDL needed; every native is thread-safe.
 package loki_fs
 
+import "core:io"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -13,17 +14,19 @@ MODULE :: `
 // loki:fs - files and folders, whoever provides them.
 //
 //     import "loki:fs";
-//     fs.Path saves = fs.local("saves");             // null if it doesn't exist
-//     fs.File f = saves.create("slot1.txt", "rw");
-//     if (f == null) print(saves.error);
-//     io.text(f).write("level=3");                // with import "loki:io";
-//     for (fs.Path p : saves.list("*.txt")) print(p.name, io.text(p.open("r")).read_all());
+//     void! save(string text) {
+//         fs.Path saves = try fs.local("saves");
+//         fs.File f = try saves.create("slot1.txt", "rw");
+//         try io.text(f).write(text);             // with import "loki:io";
+//         for (fs.Path p : try saves.list("*.txt")) print(p.name);
+//     }
 //
 // Take fs.Path and fs.File in your own functions and they work with every
 // provider. A provider is any two structs with these members.
 //
-// error describes the last call on that object: "" if it worked. Calls that
-// return a Path or File return null when they fail.
+// What can go wrong returns an Error whose message names the file. Kinds:
+// .NotFound, .Exists, .Denied (also: a File whose mode doesn't allow it),
+// .Invalid (a bad name, mode or pattern), .Closed, .Failed (anything else).
 //
 // mode says what a File may do, as a combination of:
 //     r  read     w  write, delete     a  write at the end
@@ -39,65 +42,61 @@ interface File {
     PathType type;
     string name;
     // io.BinaryIO
-    string error;
-    binary read(int count);
-    void write(binary data);
+    binary! read(int count);
+    void! write(binary data);
     void close();
 
-    void delete();
+    void! delete();
 }
 
 interface Path {
     PathType type;
     string name;
-    string error;
     // on a folder
-    Path[] list(string pattern);    // entries matching "*.png" (as in like), sorted; "" or "*": all
-    Path mkdir(string name);        // the new folder, or the one already there
-    Path rmdir(string name);        // removes an empty folder; returns this folder
-    File create(string name, string mode);  // makes the file if it's missing, and opens it
+    Path[]! list(string pattern);   // entries matching "*.png" (as in like), sorted; "" or "*": all
+    Path! mkdir(string name);       // the new folder, or the one already there
+    Path! rmdir(string name);       // removes an empty folder; returns this folder
+    File! create(string name, string mode);  // makes the file if it's missing, and opens it
     // on a file
-    File open(string mode);
+    File! open(string mode);
 }
 
 // The local filesystem. path can be relative or absolute, a folder or a file.
-extern LocalPath local(string path);
+extern LocalPath! local(string path);
 
 struct LocalFile {
     PathType type;
     string name;
-    string error;
     string path;
     string mode;
     int pos;         // where read() continues
     bool started;    // write() has replaced the old contents
     bool closed;
-    binary read(int count) { return local_read(this, count); }
-    void write(binary data) { local_write(this, data); }
-    void close() { closed = true; error = ""; }
-    void delete() { local_delete(this); }
+    binary! read(int count) { return local_read(this, count); }
+    void! write(binary data) { return local_write(this, data); }
+    void close() { closed = true; }
+    void! delete() { return local_delete(this); }
 }
 
 struct LocalPath {
     PathType type;
     string name;
-    string error;
     string path;
-    Path[] list(string pattern) { return local_list(this, pattern); }
-    Path mkdir(string name) { return local_mkdir(this, name); }
-    Path rmdir(string name) { return local_rmdir(this, name); }
-    File create(string name, string mode) { return local_create(this, name, mode); }
-    File open(string mode) { return local_open(this, mode); }
+    Path[]! list(string pattern) { return local_list(this, pattern); }
+    Path! mkdir(string name) { return local_mkdir(this, name); }
+    Path! rmdir(string name) { return local_rmdir(this, name); }
+    File! create(string name, string mode) { return local_create(this, name, mode); }
+    File! open(string mode) { return local_open(this, mode); }
 }
 
-extern binary    local_read(LocalFile f, int count);
-extern void      local_write(LocalFile f, binary data);
-extern void      local_delete(LocalFile f);
-extern Path[]    local_list(LocalPath p, string pattern);
-extern LocalPath local_mkdir(LocalPath p, string name);
-extern LocalPath local_rmdir(LocalPath p, string name);
-extern LocalFile local_create(LocalPath p, string name, string mode);
-extern LocalFile local_open(LocalPath p, string mode);
+extern binary!    local_read(LocalFile f, int count);
+extern void!      local_write(LocalFile f, binary data);
+extern void!      local_delete(LocalFile f);
+extern Path[]!    local_list(LocalPath p, string pattern);
+extern LocalPath! local_mkdir(LocalPath p, string name);
+extern LocalPath! local_rmdir(LocalPath p, string name);
+extern LocalFile! local_create(LocalPath p, string name, string mode);
+extern LocalFile! local_open(LocalPath p, string mode);
 `
 
 // Call before vm_load.
@@ -126,16 +125,25 @@ field :: proc(v: loki.Value, name: string) -> string {
 	return loki.as_string(f)
 }
 
+// The script's Error for a failed operation on `name`.
 @(private)
-set_error :: proc(vm: ^loki.VM, self: loki.Value, msg: string) {
-	loki.struct_set(self, "error", loki.vm_string(vm, msg))
+failed :: proc(vm: ^loki.VM, name: string, err: os.Error) -> loki.Value {
+	switch err {
+	case os.General_Error.Not_Exist:    return loki.vm_fail(vm, .NotFound, "%s: doesn't exist", name)
+	case os.General_Error.Exist:        return loki.vm_fail(vm, .Exists, "%s: already exists", name)
+	case io.Error.Permission_Denied:    return loki.vm_fail(vm, .Denied, "%s: access denied", name)
+	}
+	return loki.vm_fail(vm, .Failed, "%s: %s", name, os.error_string(err))
 }
 
-// Records how an operation went. True if it worked.
 @(private)
-check :: proc(vm: ^loki.VM, self: loki.Value, err: os.Error) -> bool {
-	set_error(vm, self, os.error_string(err))
-	return err == nil
+bad_mode :: proc(vm: ^loki.VM, name, mode: string) -> loki.Value {
+	return loki.vm_fail(vm, .Invalid, "%s: the mode \"%s\" must combine r, w and a", name, mode)
+}
+
+@(private)
+is_folder :: proc(vm: ^loki.VM, name: string) -> loki.Value {
+	return loki.vm_fail(vm, .Invalid, "%s: is a folder", name)
 }
 
 @(private)
@@ -189,26 +197,17 @@ valid_mode :: proc(mode: string) -> bool {
 	return true
 }
 
-// The path of `name` in folder `self`, or false with the error set.
+// The path of `name` in folder `self`, or the error to return.
 @(private)
-child :: proc(vm: ^loki.VM, self: loki.Value, name: string) -> (string, bool) {
+child :: proc(vm: ^loki.VM, self: loki.Value, name: string) -> (path: string, fail: loki.Value, ok: bool) {
 	dir := field(self, "path")
 	if !os.is_directory(dir) {
-		set_error(vm, self, "not a folder")
-		return "", false
+		return "", loki.vm_fail(vm, .Invalid, "%s: not a folder", field(self, "name")), false
 	}
 	if !valid_name(name) {
-		set_error(vm, self, "not a valid name")
-		return "", false
+		return "", loki.vm_fail(vm, .Invalid, "\"%s\" is not a valid name", name), false
 	}
-	return join(dir, name), true
-}
-
-@(private)
-allowed :: proc(vm: ^loki.VM, self: loki.Value, modes: string, what: string) -> bool {
-	if strings.contains_any(field(self, "mode"), modes) do return true
-	set_error(vm, self, what)
-	return false
+	return join(dir, name), {}, true
 }
 
 // --- Path ---------------------------------------------------------------------
@@ -219,7 +218,8 @@ local :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if given == "" do given = "."
 	// Absolute, so a later change of working directory doesn't move it.
 	path, err := os.get_absolute_path(given, context.temp_allocator)
-	if err != nil || !os.exists(path) do return {}
+	if err != nil do return failed(vm, given, err)
+	if !os.exists(path) do return failed(vm, given, .Not_Exist)
 	type: Path_Type = .File
 	if os.is_directory(path) do type = .Directory
 	return new_path(vm, path, os.base(path), type)
@@ -229,106 +229,90 @@ local :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, pattern := a[0], loki.as_string(a[1])
 	if pattern == "" do pattern = "*"
-	dir := field(self, "path")
-	out := make([dynamic]loki.Value, context.temp_allocator)
+	dir, name := field(self, "path"), field(self, "name")
+	if !os.is_directory(dir) do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
+	if _, ok := loki.glob_stars(pattern); !ok do return loki.vm_fail(vm, .Invalid, "bad pattern \"%s\"", pattern)
+	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+	if err != nil do return failed(vm, name, err)
 
-	if !os.is_directory(dir) {
-		set_error(vm, self, "not a folder")
-	} else if _, ok := loki.glob_stars(pattern); !ok {
-		set_error(vm, self, "bad pattern")
-	} else {
-		entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
-		if check(vm, self, err) {
-			slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name < y.name })
-			for e in entries {
-				if !loki.glob_match(pattern, e.name, nil, false) do continue
-				path := join(dir, e.name)
-				type: Path_Type = .File
-				// anything but a plain file may be a link to a folder
-				if e.type == .Directory || (e.type != .Regular && os.is_directory(path)) do type = .Directory
-				append(&out, new_path(vm, path, e.name, type))
-			}
-		}
+	out := make([dynamic]loki.Value, context.temp_allocator)
+	slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name < y.name })
+	for e in entries {
+		if !loki.glob_match(pattern, e.name, nil, false) do continue
+		path := join(dir, e.name)
+		type: Path_Type = .File
+		// anything but a plain file may be a link to a folder
+		if e.type == .Directory || (e.type != .Regular && os.is_directory(path)) do type = .Directory
+		append(&out, new_path(vm, path, e.name, type))
 	}
 	return loki.vm_new_slice(vm, "fs.Path", out[:])
 }
 
 @(private)
 local_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self, name := a[0], loki.as_string(a[1])
-	path, ok := child(vm, self, name)
-	if !ok do return {}
-	err := os.make_directory(path)
-	if err != nil && os.is_directory(path) do err = nil // already there
-	if !check(vm, self, err) do return {}
+	name := loki.as_string(a[1])
+	path, fail, ok := child(vm, a[0], name)
+	if !ok do return fail
+	// one that is already there is fine
+	if err := os.make_directory(path); err != nil && !os.is_directory(path) do return failed(vm, name, err)
 	return new_path(vm, path, name, .Directory)
 }
 
 @(private)
 local_rmdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self := a[0]
-	path, ok := child(vm, self, loki.as_string(a[1]))
-	if !ok do return {}
-	if !os.is_directory(path) {
-		set_error(vm, self, "no such folder")
-		return {}
-	}
-	if !check(vm, self, os.remove(path)) do return {} // refuses a folder with anything in it
+	self, name := a[0], loki.as_string(a[1])
+	path, fail, ok := child(vm, self, name)
+	if !ok do return fail
+	if !os.exists(path) do return failed(vm, name, .Not_Exist)
+	if !os.is_directory(path) do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
+	if err := os.remove(path); err != nil do return failed(vm, name, err) // refuses a folder with anything in it
 	loki.vm_retain(vm, self) // borrowed, and returned values are owned
 	return self
 }
 
 @(private)
 local_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self, name, mode := a[0], loki.as_string(a[1]), loki.as_string(a[2])
-	path, ok := child(vm, self, name)
-	if !ok do return {}
-	if !valid_mode(mode) {
-		set_error(vm, self, "mode must combine r, w and a")
-		return {}
-	}
-	if os.is_directory(path) {
-		set_error(vm, self, "is a folder")
-		return {}
-	}
+	name, mode := loki.as_string(a[1]), loki.as_string(a[2])
+	path, fail, ok := child(vm, a[0], name)
+	if !ok do return fail
+	if !valid_mode(mode) do return bad_mode(vm, name, mode)
+	if os.is_directory(path) do return is_folder(vm, name)
 	if !os.exists(path) {
 		f, err := os.open(path, os.O_WRONLY | os.O_CREATE, os.Permissions_Read_All + {.Write_User})
-		if !check(vm, self, err) do return {}
+		if err != nil do return failed(vm, name, err)
 		os.close(f)
 	}
-	set_error(vm, self, "")
 	return new_file(vm, path, name, mode)
 }
 
 @(private)
 local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, mode := a[0], loki.as_string(a[1])
-	path := field(self, "path")
-	if !valid_mode(mode) {
-		set_error(vm, self, "mode must combine r, w and a")
-		return {}
-	}
-	if os.is_directory(path) {
-		set_error(vm, self, "is a folder")
-		return {}
-	}
+	path, name := field(self, "path"), field(self, "name")
+	if !valid_mode(mode) do return bad_mode(vm, name, mode)
+	if os.is_directory(path) do return is_folder(vm, name)
 	// Open it once, so a missing or forbidden file fails here and not later.
 	flags: os.File_Flags
 	if strings.contains_any(mode, "r") do flags += {.Read}
 	if strings.contains_any(mode, "wa") do flags += {.Write}
 	f, err := os.open(path, flags)
-	if !check(vm, self, err) do return {}
+	if err != nil do return failed(vm, name, err)
 	os.close(f)
-	return new_file(vm, path, field(self, "name"), mode)
+	return new_file(vm, path, name, mode)
 }
 
 // --- File ---------------------------------------------------------------------
 
+// Can this File still be used, for something that needs one of `modes`?
 @(private)
-is_open :: proc(vm: ^loki.VM, self: loki.Value) -> bool {
-	closed, _ := loki.struct_field(self, "closed")
-	if loki.as_bool(closed) do set_error(vm, self, "closed")
-	return !loki.as_bool(closed)
+usable :: proc(vm: ^loki.VM, self: loki.Value, modes, what: string) -> (fail: loki.Value, ok: bool) {
+	if closed, _ := loki.struct_field(self, "closed"); loki.as_bool(closed) {
+		return loki.vm_fail(vm, .Closed, "%s: closed", field(self, "name")), false
+	}
+	if !strings.contains_any(field(self, "mode"), modes) {
+		return loki.vm_fail(vm, .Denied, "%s: not opened for %s", field(self, "name"), what), false
+	}
+	return {}, true
 }
 
 // The next `count` bytes. The file is only open during the call: the object
@@ -336,25 +320,20 @@ is_open :: proc(vm: ^loki.VM, self: loki.Value) -> bool {
 @(private)
 local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, count := a[0], loki.as_int(a[1])
-	if !is_open(vm, self) || !allowed(vm, self, "r", "not opened for reading") do return loki.vm_binary(vm, nil)
-	if count < 0 {
-		set_error(vm, self, "count is negative")
-		return loki.vm_binary(vm, nil)
-	}
+	name := field(self, "name")
+	if fail, ok := usable(vm, self, "r", "reading"); !ok do return fail
+	if count < 0 do return loki.vm_fail(vm, .Invalid, "count is negative")
 	f, err := os.open(field(self, "path"))
-	if !check(vm, self, err) do return loki.vm_binary(vm, nil)
+	if err != nil do return failed(vm, name, err)
 	defer os.close(f)
 	size, serr := os.file_size(f)
-	if !check(vm, self, serr) do return loki.vm_binary(vm, nil)
+	if serr != nil do return failed(vm, name, serr)
 
 	pos_v, _ := loki.struct_field(self, "pos")
 	pos := loki.as_int(pos_v)
 	n := min(count, size - pos) // never allocates more than the file holds
 	if n <= 0 do return loki.vm_binary(vm, nil)
-	if n > i64(max(i32)) {
-		set_error(vm, self, "count is too large")
-		return loki.vm_binary(vm, nil)
-	}
+	if n > i64(max(i32)) do return loki.vm_fail(vm, .Invalid, "can't read more than 2 GB at once")
 	buf := make([]u8, n)
 	defer delete(buf)
 	got := 0
@@ -362,47 +341,43 @@ local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		k, rerr := os.read_at(f, buf[got:], pos + i64(got))
 		got += k
 		if rerr == .EOF || (rerr == nil && k == 0) do break // it shrank meanwhile
-		if !check(vm, self, rerr) do return loki.vm_binary(vm, nil)
+		if rerr != nil do return failed(vm, name, rerr)
 	}
 	loki.struct_set(self, "pos", loki.int_value(pos + i64(got)))
 	return loki.vm_binary(vm, buf[:got])
-}
-
-@(private)
-put :: proc(vm: ^loki.VM, self: loki.Value, data: []u8, replace: bool) -> bool {
-	flags := os.O_WRONLY | os.O_CREATE | (os.O_TRUNC if replace else os.O_APPEND)
-	f, err := os.open(field(self, "path"), flags, os.Permissions_Read_All + {.Write_User})
-	if !check(vm, self, err) do return false
-	defer os.close(f)
-	if replace do loki.struct_set(self, "pos", loki.int_value(0))
-	if len(data) == 0 do return true
-	_, werr := os.write(f, data)
-	return check(vm, self, werr)
 }
 
 // The first call replaces the contents and later ones continue, so a loop of
 // writes builds the file. With "a" in the mode every call adds to the end.
 @(private)
 local_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self := a[0]
-	if !is_open(vm, self) || !allowed(vm, self, "wa", "not opened for writing") do return {}
+	self, data := a[0], loki.as_bytes(a[1])
+	name := field(self, "name")
+	if fail, ok := usable(vm, self, "wa", "writing"); !ok do return fail
 	started, _ := loki.struct_field(self, "started")
 	replace := !loki.as_bool(started) && !strings.contains_any(field(self, "mode"), "a")
-	if put(vm, self, loki.as_bytes(a[1]), replace) {
-		loki.struct_set(self, "started", loki.bool_value(true))
+
+	flags := os.O_WRONLY | os.O_CREATE | (os.O_TRUNC if replace else os.O_APPEND)
+	f, err := os.open(field(self, "path"), flags, os.Permissions_Read_All + {.Write_User})
+	if err != nil do return failed(vm, name, err)
+	defer os.close(f)
+	if replace do loki.struct_set(self, "pos", loki.int_value(0))
+	if len(data) > 0 {
+		if _, werr := os.write(f, data); werr != nil do return failed(vm, name, werr)
 	}
+	loki.struct_set(self, "started", loki.bool_value(true))
 	return {}
 }
 
+// Also works on a File that has been closed.
 @(private)
 local_delete :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self := a[0]
-	if !allowed(vm, self, "w", "not opened for writing") do return {}
-	path := field(self, "path")
-	if os.is_directory(path) { // replaced since it was opened
-		set_error(vm, self, "is a folder")
-		return {}
+	path, name := field(self, "path"), field(self, "name")
+	if !strings.contains_any(field(self, "mode"), "w") {
+		return loki.vm_fail(vm, .Denied, "%s: not opened for writing", name)
 	}
-	check(vm, self, os.remove(path))
+	if os.is_directory(path) do return is_folder(vm, name) // replaced since it was opened
+	if err := os.remove(path); err != nil do return failed(vm, name, err)
 	return {}
 }

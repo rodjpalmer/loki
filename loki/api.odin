@@ -376,6 +376,36 @@ as_bytes :: proc(v: Value) -> []u8 {
 	return transmute([]u8)str_view(v)
 }
 
+// --- errors as results ---
+
+// In the order of the script's ErrorKind.
+Error_Kind :: enum i64 { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
+
+// What a native declared `extern T! name(...)` returns when it fails. The
+// script has to deal with it, unlike vm_raise, which stops the script and is
+// for mistakes in it. For success, return the plain T (for void!: {}).
+vm_fail :: proc(vm: ^VM, kind: Error_Kind, format: string, args: ..any) -> Value {
+	v := vm_new_struct(vm, "Error")
+	struct_set(v, "kind", val_int(i64(kind)))
+	struct_set(v, "message", vm_string(vm, fmt.tprintf(format, ..args)))
+	v.kind = .Err
+	return v
+}
+
+// Did a script function that returns T! (say, through vm_call) return an error?
+is_error :: proc(v: Value) -> bool { return v.kind == .Err }
+
+// Borrowed; "" if it isn't an error.
+error_message :: proc(v: Value) -> string {
+	if v.kind != .Err do return ""
+	return str_view((^Struct_Obj)(v.obj).fields[1])
+}
+
+error_kind :: proc(v: Value) -> Error_Kind {
+	if v.kind != .Err do return .Failed
+	return Error_Kind((^Struct_Obj)(v.obj).fields[0].i)
+}
+
 // Elements of a slice value (borrowed).
 as_slice :: proc(v: Value) -> []Value {
 	if v.kind != .Slice do return nil
@@ -589,6 +619,11 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 		if e == nil do return nil
 		return slice_of(np, e)
 	}
+	if t.kind == .Result {
+		e := remap_type(t.elem, np)
+		if e == nil do return nil
+		return result_of(np, e)
+	}
 	if t.kind == .Map {
 		k := remap_type(t.key, np)
 		v := remap_type(t.elem, np)
@@ -715,6 +750,14 @@ func_ref_in :: proc(np: ^Program, f: ^Func) -> Value {
 // ---------------------------------------------------------------------------
 
 PRELUDE :: `
+// Why something failed. A function that returns T! gives a T or an Error.
+enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
+
+struct Error {
+    ErrorKind kind;      // to test
+    string message;      // to show
+}
+
 extern float sqrt(float x);
 extern float sin(float x);
 extern float cos(float x);
@@ -735,8 +778,8 @@ extern int iabs(int x);
 extern float rand();
 extern int rand_int(int lo, int hi);
 extern int str_find(string s, string sub);
-extern int parse_int(string s);
-extern float parse_float(string s);
+extern int! parse_int(string s);
+extern float! parse_float(string s);
 extern string char(rune r);
 extern int rune_count(string s);
 extern rune[] runes(string s);
@@ -782,11 +825,15 @@ register_stdlib :: proc(vm: ^VM) {
 		return val_int(i64(strings.index(str_view(a[0]), str_view(a[1]))))
 	})
 	vm_bind(vm, "parse_int", proc(vm: ^VM, a: []Value) -> Value {
-		v, _ := strconv.parse_i64(str_view(a[0]))
+		s := strings.trim_space(str_view(a[0]))
+		v, ok := strconv.parse_i64(s)
+		if !ok do return vm_fail(vm, .Invalid, "'%s' is not a whole number", s)
 		return val_int(v)
 	})
 	vm_bind(vm, "parse_float", proc(vm: ^VM, a: []Value) -> Value {
-		v, _ := strconv.parse_f64(str_view(a[0]))
+		s := strings.trim_space(str_view(a[0]))
+		v, ok := strconv.parse_f64(s)
+		if !ok do return vm_fail(vm, .Invalid, "'%s' is not a number", s)
 		return val_float(v)
 	})
 	vm_bind(vm, "char", proc(vm: ^VM, a: []Value) -> Value {

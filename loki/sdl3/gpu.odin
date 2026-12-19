@@ -19,8 +19,8 @@ GPU_MODULE :: `
 // Needs window_open_3d(). For meshes, lights and a camera, see sdl:g3d.
 //
 //     import "sdl:gpu";
-//     gpu.Shader vs = gpu.load_shader("shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
-//     gpu.Shader fs = gpu.load_shader("shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
+//     gpu.Shader vs = try gpu.load_shader("shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
+//     gpu.Shader fs = try gpu.load_shader("shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
 //     gpu.Pipeline p = gpu.create_pipeline(gpu.PipelineDesc{
 //         .vertex = vs, .fragment = fs,
 //         .attributes = [gpu.Format.Float3, gpu.Format.Float4],   // location 0, 1, ...
@@ -67,7 +67,7 @@ struct PipelineDesc {
 extern bool     available();          // a 3D window is open
 extern string   driver();             // "vulkan"
 
-extern Shader   load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
+extern Shader!  load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
 extern Pipeline create_pipeline(PipelineDesc d);
 extern Buffer   vertex_buffer(float[] data);
 extern Buffer   index_buffer(int[] indices);
@@ -172,17 +172,11 @@ register_gpu :: proc(vm: ^loki.VM) {
 		if no_gpu(vm) do return {}
 		size: uint
 		code := SDL.LoadFile(cstr(a[0]), &size)
-		if code == nil {
-			loki.vm_raise(vm, "load_shader: can't read %s", loki.as_string(a[0]))
-			return {}
-		}
+		if code == nil do return load_failed(vm, a[0])
 		defer SDL.free(code)
 		stage := SDL.GPUShaderStage.FRAGMENT if a[1].i == 1 else SDL.GPUShaderStage.VERTEX
 		s := make_shader(([^]u8)(code)[:size], stage, u32(max(a[2].i, 0)), u32(max(a[3].i, 0)))
-		if s == nil {
-			loki.vm_raise(vm, "load_shader: %s: %s", loki.as_string(a[0]), string(SDL.GetError()))
-			return {}
-		}
+		if s == nil do return sdl_failed(vm, loki.as_string(a[0]))
 		append(&gpu.shaders, s)
 		return new_handle(vm, "gpu.Shader", len(gpu.shaders))
 	})

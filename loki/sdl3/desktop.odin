@@ -49,7 +49,7 @@ extern void   set_min_size(int w, int h);
 extern void   set_resizable(bool on);
 extern void   maximize();
 extern void   set_opacity(float opacity);         // 0..1
-extern bool   set_icon(string image_path);
+extern void!  set_icon(string image_path);
 extern int    pixel_width();                      // the window in pixels: more than window_width()
 extern int    pixel_height();                     //   on high-DPI screens
 
@@ -60,7 +60,7 @@ extern float  display_scale();                    // 1.0, 1.5, 2.0 ... (the desk
 extern float  refresh_rate();                     // Hz, 0 if unknown
 
 // system
-extern bool   open_url(string url);               // in the default browser (or file manager for file://)
+extern void!  open_url(string url);               // in the default browser (or file manager for file://)
 extern string platform();                         // "Windows", "macOS", "Linux", ...
 extern string locale();                           // "en_AU", "fr", ... ("" if unknown)
 extern int    battery();                          // percent, -1 if unknown or no battery
@@ -187,11 +187,12 @@ register_desktop :: proc(vm: ^loki.VM) {
 		return {}
 	})
 	bind_main(vm, "desktop.set_icon", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if no_window(vm) do return loki.bool_value(false)
+		if no_window(vm) do return {}
 		surface := IMG.Load(cstr(a[0]))
-		if surface == nil do return loki.bool_value(false)
+		if surface == nil do return load_failed(vm, a[0])
 		defer SDL.DestroySurface(surface)
-		return loki.bool_value(SDL.SetWindowIcon(state.window, surface))
+		if !SDL.SetWindowIcon(state.window, surface) do return sdl_failed(vm, "can't set the icon")
+		return {}
 	})
 	bind_main(vm, "desktop.pixel_width", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		w, h: c.int
@@ -223,7 +224,8 @@ register_desktop :: proc(vm: ^loki.VM) {
 	})
 
 	bind_main(vm, "desktop.open_url", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.bool_value(SDL.OpenURL(cstr(a[0])))
+		if !SDL.OpenURL(cstr(a[0])) do return sdl_failed(vm, loki.as_string(a[0]))
+		return {}
 	})
 	loki.vm_bind(vm, "desktop.platform", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return loki.vm_string(vm, string(SDL.GetPlatform()))

@@ -14,7 +14,7 @@ AUDIO_MODULE :: `
 // each with its own volume, pitch, pan and looping.
 //
 //     import "sdl:audio";
-//     audio.Sound boom = audio.load("boom.wav");
+//     audio.Sound boom = try audio.load("boom.wav");
 //     audio.play(boom);                                   // fire and forget
 //     audio.Voice engine = audio.play_ex(hum, 0.5, 1.0, 0, true);   // looping
 //     audio.set_pitch(engine, 1 + speed / 100);          // change it while it plays
@@ -27,7 +27,7 @@ struct Sound { int id; float length; }   // length in seconds
 struct Voice { int id; int gen; }
 
 extern bool  available();                        // false if there's no audio device
-extern Sound load(string path);                  // null on failure
+extern Sound! load(string path);                 // works without a device too
 extern void  free(Sound s);
 
 extern Voice play(Sound s);
@@ -100,7 +100,7 @@ register_audio :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "audio.load", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := sound_load(loki.as_string(a[0]))
-		if id == 0 do return {}
+		if id == 0 do return load_failed(vm, a[0])
 		s := &audio.sounds[id - 1]
 		v := new_handle(vm, "audio.Sound", id)
 		loki.struct_set(v, "length", loki.float_value(f64(s.bytes) / 8 / f64(s.freq)))
@@ -264,7 +264,6 @@ audio_update :: proc() {
 @(private)
 sound_load :: proc(path: string) -> int {
 	if !state.sdl_ok do _ = init_sdl()
-	if audio.device == 0 do return 0
 	src: SDL.AudioSpec
 	buf: [^]u8
 	n: u32

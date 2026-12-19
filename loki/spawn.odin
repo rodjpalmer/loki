@@ -214,7 +214,7 @@ w_obj :: proc(w: ^Writer, o: ^Obj) -> (is_new: bool) {
 @(private)
 w_value :: proc(w: ^Writer, v: Value) {
 	switch v.kind {
-	case .Nil:
+	case .Nil, .Err: // results are never stored, so they are never sent
 		w_u8(w, M_NIL)
 	case .Int:
 		w_u8(w, M_INT)

@@ -719,6 +719,27 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			fr = &vm.frames[vm.fc - 1]
 			code = fr.func.code[:]
 
+		case .Jmp_Ok:
+			if stack[sp - 1].kind != .Err do fr.ip = int(ins.a)
+
+		case .To_Err:
+			if stack[sp - 1].kind != .Struct {
+				vm_raise(vm, "returned a null Error")
+				return unwind(vm, base_sp, start_fc)
+			}
+			stack[sp - 1].kind = .Err // the same object
+
+		case .From_Err:
+			stack[sp - 1].kind = .Struct
+
+		case .Mark:
+			stack[fr.base + int(ins.a)] = val_int(i64(sp - fr.base))
+
+		case .Drop_To:
+			level := fr.func.n_locals if ins.a < 0 else int(stack[fr.base + int(ins.a)].i)
+			for i in fr.base + level ..< sp do release(stack[i])
+			vm.sp = fr.base + level
+
 		case .Missing_Ret:
 			vm_raise(vm, "function '%s' reached its end without returning a value", fr.func.name)
 			return unwind(vm, base_sp, start_fc)

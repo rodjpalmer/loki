@@ -57,6 +57,14 @@ Op :: enum u8 {
 	Ret_Void,
 	Missing_Ret,
 
+	// Results (T!).
+	Jmp_Ok,       // a: target (if v isn't an error)     v   -> v
+	To_Err,       //                          Error struct   -> error result
+	From_Err,     //                          error result   -> Error struct
+	Mark,         // a: slot (stores how deep the stack is)
+	Drop_To,      // a: slot of a Mark, or -1: the function's own level. Releases what is
+	              // above it: break out of the middle of an expression
+
 	Make_Struct,  // a: type index (pops len(fields) values)
 	Make_Array,   // a: slice type index, b: count
 	Make_Slice,   // a: slice type index              n   -> zeroed slice
@@ -161,6 +169,7 @@ Program :: struct {
 	slice_types:  map[^Type]^Type,
 	map_types:    map[[2]^Type]^Type,
 	func_types:   map[string]^Type,
+	result_types: map[^Type]^Type,
 	funcs:        [dynamic]^Func,
 	func_by_name: map[string]^Func,
 	consts:       [dynamic]Value,
@@ -176,6 +185,7 @@ Program :: struct {
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
 	t_queue, t_any, t_rune, t_binary, t_type: ^Type,
+	t_error: ^Type, // struct Error, declared in the prelude
 }
 
 // All of these allocate from context.allocator, which is the program arena
@@ -187,7 +197,7 @@ program_add_type :: proc(prog: ^Program, kind: Type_Kind, name: string) -> ^Type
 	t.name = name
 	t.index = len(prog.types)
 	append(&prog.types, t)
-	if kind != .Slice && kind != .Map && kind != .Func do prog.type_by_name[name] = t
+	if kind != .Slice && kind != .Map && kind != .Func && kind != .Result do prog.type_by_name[name] = t
 	return t
 }
 
@@ -196,6 +206,14 @@ slice_of :: proc(prog: ^Program, elem: ^Type) -> ^Type {
 	t := program_add_type(prog, .Slice, "")
 	t.elem = elem
 	prog.slice_types[elem] = t
+	return t
+}
+
+result_of :: proc(prog: ^Program, elem: ^Type) -> ^Type {
+	if t, ok := prog.result_types[elem]; ok do return t
+	t := program_add_type(prog, .Result, "")
+	t.elem = elem
+	prog.result_types[elem] = t
 	return t
 }
 

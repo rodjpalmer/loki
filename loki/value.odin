@@ -7,12 +7,12 @@ import "core:fmt"
 // Static types (owned by a Program's arena)
 // ---------------------------------------------------------------------------
 
-Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type }
+Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result }
 
 Type :: struct {
 	kind:    Type_Kind,
 	name:    string,
-	elem:    ^Type,           // slices; map values
+	elem:    ^Type,           // slices; map values; results: the T of T!
 	key:     ^Type,           // map keys
 	params:  []^Type,         // function types
 	ret:     ^Type,           // function types
@@ -69,8 +69,11 @@ is_ref_type :: #force_inline proc(t: ^Type) -> bool {
 //              and captured values (null when unset)
 //   Type    -> points at a type of the program; not refcounted (reflect.odin)
 //   null    -> kind .Nil
+//   T!      -> the T's own value, or kind .Err holding an Error struct. Only
+//              function results are ever one: the compiler makes the caller
+//              take it apart at once, so no variable, field or message has it.
 
-Value_Kind :: enum u8 { Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue, Bin, Type }
+Value_Kind :: enum u8 { Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue, Bin, Type, Err }
 
 Value :: struct {
 	kind: Value_Kind,
@@ -146,7 +149,7 @@ val_obj :: #force_inline proc(kind: Value_Kind, o: ^Obj) -> (v: Value) {
 }
 
 is_ref :: #force_inline proc(k: Value_Kind) -> bool {
-	return k == .Str || k == .Bin || k == .Slice || k == .Struct || k == .Map || k == .Func || k == .Queue
+	return k == .Str || k == .Bin || k == .Slice || k == .Struct || k == .Map || k == .Func || k == .Queue || k == .Err
 }
 
 // Live (non-null, non-immortal) object behind a value, or nil.
@@ -614,6 +617,8 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		strings.write_string(b, "<MessageQueue>")
 	case .Type:
 		strings.write_string(b, type_name(v.type))
+	case .Err:
+		fmt.sbprintf(b, "error: %s", error_message(v))
 	}
 }
 
@@ -788,7 +793,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 	if a == nil || b == nil do return false
 	if a.kind != b.kind do return false
 	#partial switch a.kind {
-	case .Slice: return type_sig_equal(a.elem, b.elem)
+	case .Slice, .Result: return type_sig_equal(a.elem, b.elem)
 	case .Map:   return type_sig_equal(a.key, b.key) && type_sig_equal(a.elem, b.elem)
 	case .Func:
 		if len(a.params) != len(b.params) || !type_sig_equal(a.ret, b.ret) do return false
@@ -804,6 +809,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 type_name :: proc(t: ^Type) -> string {
 	if t == nil do return "?"
 	if t.kind == .Slice do return fmt.tprintf("%s[]", type_name(t.elem))
+	if t.kind == .Result do return fmt.tprintf("%s!", type_name(t.elem))
 	if t.kind == .Map do return fmt.tprintf("map[%s]%s", type_name(t.key), type_name(t.elem))
 	if t.kind == .Func do return func_type_name(t.params, t.ret, context.temp_allocator)
 	return t.name

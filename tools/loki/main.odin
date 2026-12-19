@@ -12,11 +12,15 @@
 //                            Optional: bool init() first, void shutdown() last,
 //                            and void tick(): called at a fixed rate (default
 //                            60 a second) however fast frames come, for game
-//                            logic that must run at a steady rate.
+//                            logic that must run at a steady rate. If frame,
+//                            init or tick returns an error (bool! frame), it
+//                            is handled like a runtime error.
 //                            Every source file (the script and its imports) is
 //                            watched, and saving one reloads the code in place.
 //     main()                 a program: called once. If it returns an int,
-//                            that is the exit code.
+//                            that is the exit code. If it returns an error
+//                            (void! main, int! main), that is printed and the
+//                            exit code is 1.
 //
 // Options:
 //     -fps:N                 at most N frames a second (default: the display's
@@ -166,6 +170,10 @@ run_main :: proc(vm: ^loki.VM) -> int {
 		return 1
 	}
 	defer loki.vm_release(vm, r)
+	if loki.is_error(r) {
+		fmt.eprintln("error:", loki.error_message(r))
+		return 1
+	}
 	if loki.is_int(r) do return int(loki.as_int(r))
 	return 0
 }
@@ -175,6 +183,11 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 		r, ok := loki.vm_call(vm, "init")
 		if !ok {
 			fmt.eprintln(loki.vm_error(vm))
+			return 1
+		}
+		defer loki.vm_release(vm, r)
+		if loki.is_error(r) {
+			fmt.eprintln("[loki] init() failed:", loki.error_message(r))
 			return 1
 		}
 		if loki.is_bool(r) && !loki.as_bool(r) {
@@ -234,8 +247,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 					accumulator = 0
 					break
 				}
-				if _, ok := loki.vm_call(vm, "tick"); !ok {
-					report_error(vm)
+				if r, ok := loki.vm_call(vm, "tick"); failed(vm, "tick", r, ok) {
 					broken = true
 					break
 				}
@@ -247,8 +259,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 		}
 
 		r, ok := loki.vm_call(vm, "frame", loki.float_value(dt))
-		if !ok {
-			report_error(vm)
+		if failed(vm, "frame", r, ok) {
 			broken = true
 		} else if !loki.as_bool(r) {
 			break
@@ -273,14 +284,28 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 	}
 
 	if loki.vm_has_function(vm, "shutdown") {
-		if _, ok := loki.vm_call(vm, "shutdown"); !ok do fmt.eprintln(loki.vm_error(vm))
+		r, ok := loki.vm_call(vm, "shutdown")
+		if !ok do fmt.eprintln(loki.vm_error(vm))
+		if loki.is_error(r) do fmt.eprintln("[loki] shutdown() failed:", loki.error_message(r))
+		loki.vm_release(vm, r)
 	}
 	return 0
 }
 
-report_error :: proc(vm: ^loki.VM) {
-	fmt.eprintln("[loki]", loki.vm_error(vm))
+// Did a call stop on a runtime error, or return an error? Reports it, and
+// releases r if so.
+failed :: proc(vm: ^loki.VM, name: string, r: loki.Value, ok: bool) -> bool {
+	switch {
+	case !ok:
+		fmt.eprintln("[loki]", loki.vm_error(vm))
+	case loki.is_error(r):
+		fmt.eprintfln("[loki] %s() failed: %s", name, loki.error_message(r))
+		loki.vm_release(vm, r)
+	case:
+		return false
+	}
 	fmt.eprintln("[loki] fix the script and save it to continue")
+	return true
 }
 
 // --- the frame clock: -fps, -tick and the script functions for them ----------------

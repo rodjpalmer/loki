@@ -23,6 +23,8 @@ Loop_Ctx :: struct {
 	breaks:    [dynamic]int,
 	continues: [dynamic]int,
 	is_switch: bool, // `break` leaves a switch; `continue` passes through it
+	handlers:  int,  // how many `else` handlers it is inside of
+	mark:      int,  // inside one: the slot of its Mark; else -1
 }
 
 // Where an assignment goes. lv_prepare emits the container (nothing for
@@ -58,6 +60,7 @@ Fn_State :: struct {
 	captures:  [dynamic]Capture,
 	is_lambda: bool,
 	line:      int,
+	handlers:  int,
 }
 
 @(private)
@@ -70,6 +73,8 @@ Compiler :: struct {
 	scopes:    [dynamic]Scope,
 	next_slot: int,
 	loops:     [dynamic]Loop_Ctx,
+	handlers:  int, // `else (e) { ... }` blocks being compiled: values of an unfinished
+	                // expression may be on the stack below their statements
 	this_type: ^Type,
 	this_slot: int, // -1 outside methods (and inside lambdas: `this` is captured)
 	file:      string,
@@ -129,6 +134,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		prog.type_by_name[td.name] = resolve_type(&c, td.texpr)
 	}
 	if c.failed do return c.err
+	prog.t_error = prog.type_by_name["Error"]
 
 	// Pass 2: fields, method signatures, function signatures.
 	// Structs are references, so a struct may contain fields of its own type.
@@ -160,7 +166,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		for fd in id.methods {
 			params := make([]^Type, len(fd.params))
 			for p, i in fd.params do params[i] = resolve_type(&c, p.texpr)
-			append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(&c, fd.ret)})
+			append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(&c, fd.ret, true)})
 		}
 	}
 	for fd in ast.funcs {
@@ -269,8 +275,24 @@ emit_str :: proc(c: ^Compiler, s: string) {
 // --- types ------------------------------------------------------------------------
 
 @(private)
-resolve_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
+// A result (T!) is only accepted where a function's return type is written.
+resolve_type :: proc(c: ^Compiler, te: ^Type_Expr, returned := false) -> ^Type {
 	if te == nil do return c.prog.t_void
+	t := resolve_plain_type(c, te)
+	if !te.result do return t
+	if !returned {
+		c_error(c, te.line, "only a function can return '%s!'; handle the error where the function is called, and use '%s' here", type_name(t), type_name(t))
+		return c.prog.t_void
+	}
+	if t == c.prog.t_error {
+		c_error(c, te.line, "'Error!' would be an error either way; return 'Error' or another type")
+		return c.prog.t_void
+	}
+	return result_of(c.prog, t)
+}
+
+@(private)
+resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 	if te.is_fn {
 		params := make([]^Type, len(te.params), context.temp_allocator)
 		for p, i in te.params {
@@ -278,7 +300,7 @@ resolve_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 			if params[i].kind == .Void do c_error(c, p.line, "function parameters cannot be void")
 		}
 		ret := c.prog.t_void
-		if te.ret != nil do ret = resolve_type(c, te.ret)
+		if te.ret != nil do ret = resolve_type(c, te.ret, true)
 		t := func_type_of(c.prog, params, ret)
 		for _ in 0 ..< te.dims do t = slice_of(c.prog, t)
 		return t
@@ -331,7 +353,7 @@ make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
 	f.name = name
 	f.decl = fd
 	f.file = fd.file
-	f.ret = resolve_type(c, fd.ret)
+	f.ret = resolve_type(c, fd.ret, true)
 	for p in fd.params {
 		pt := resolve_type(c, p.texpr)
 		if pt.kind == .Void do c_error(c, p.line, "parameter '%s' cannot be void", p.name)
@@ -345,6 +367,23 @@ make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
 @(private)
 coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 	if have == want do return true
+	if want.kind == .Result {
+		// returning: an Error is the failure, anything else has to be the T
+		if have == c.prog.t_error {
+			emit(c, .To_Err)
+			return true
+		}
+		if have.kind == .Result { // LocalFile! as File!: the same value
+			if want.elem.kind == .Interface && have.elem.kind != .Slice && satisfies(have.elem, want.elem) do return true
+			c_error(c, line, "cannot use '%s' as '%s'; `try` gives the '%s' and passes the error on", type_name(have), type_name(want), type_name(have.elem))
+			return false
+		}
+		return coerce(c, have, want.elem, line)
+	}
+	if have.kind == .Result {
+		unhandled(c, have, line)
+		return false
+	}
 	if want.kind == .Float && have.kind == .Int {
 		emit(c, .I2F, 0)
 		return true
@@ -373,6 +412,16 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 	return false
 }
 
+// A T! was used as if it were a T.
+@(private)
+unhandled :: proc(c: ^Compiler, t: ^Type, line: int) {
+	if t.elem.kind == .Void {
+		c_error(c, line, "this may be an error ('void!'): pass it on with `try`, or handle it with `else (e) {{ ... }}`")
+		return
+	}
+	c_error(c, line, "this may be an error ('%s'): write (try ...) to pass it on, or (... else value) to handle it", type_name(t))
+}
+
 @(private)
 missing_member :: proc(have, iface: ^Type) -> string {
 	for f in iface.fields {
@@ -389,7 +438,10 @@ missing_member :: proc(have, iface: ^Type) -> string {
 		if have.kind != .Struct do return fmt.tprintf(" (missing method '%s')", m.name)
 		hm := find_method(have, m.name)
 		if hm == nil do return fmt.tprintf(" (missing method '%s')", m.name)
-		if !method_sig_equal(hm^, m) do return fmt.tprintf(" (method '%s' has a different signature)", m.name)
+		if !method_sig_equal(hm^, m) {
+			ft := func_type_name(m.params, nil, context.temp_allocator)
+			return fmt.tprintf(" (its method should be '%s %s%s')", type_name(m.ret), m.name, ft[2:])
+		}
 	}
 	return ""
 }
@@ -405,6 +457,7 @@ begin_func :: proc(c: ^Compiler, f: ^Func) {
 	c.this_type = nil
 	c.this_slot = -1
 	c.is_lambda = false
+	c.handlers = 0
 	clear(&c.captures)
 	append(&c.scopes, Scope{start_slot = 0})
 }
@@ -473,12 +526,22 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 	}
 	c.line = f.decl.line
 	for s in f.decl.body.list do stmt(c, s)
-	if f.ret.kind == .Void {
+	emit_end(c, f)
+	end_func(c)
+}
+
+// What happens when the last statement of f has run.
+@(private)
+emit_end :: proc(c: ^Compiler, f: ^Func) {
+	switch {
+	case f.ret.kind == .Void:
 		emit(c, .Ret_Void)
-	} else {
+	case f.ret.kind == .Result && f.ret.elem.kind == .Void: // it worked
+		emit(c, .Push_Nil)
+		emit(c, .Ret)
+	case:
 		emit(c, .Missing_Ret)
 	}
-	end_func(c)
 }
 
 // Global variables: initialised once by __init. On hot reload, globals that
@@ -638,7 +701,15 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		emit(c, .Store_Local, slot)
 
 	case .Expr_Stmt:
-		t := expr(c, n.a, nil)
+		if n.a.kind == .Else {
+			compile_else(c, n.a, nil, false)
+			return
+		}
+		t := expr_raw(c, n.a, nil)
+		if t.kind == .Result {
+			c_error(c, n.line, "this may fail (it gives '%s'), and the error would go unnoticed: pass it on with `try`, or handle it with `else (e) {{ ... }}`", type_name(t))
+			return
+		}
 		if t.kind != .Void do emit(c, .Pop)
 
 	case .Assign:
@@ -686,10 +757,11 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		}
 
 	case .While:
+		loop_ctx := new_loop(c)
 		top := here(c)
 		expr_to(c, n.a, c.prog.t_bool)
 		jf := emit(c, .Jmp_False)
-		append(&c.loops, Loop_Ctx{})
+		append(&c.loops, loop_ctx)
 		stmt(c, n.b)
 		emit(c, .Jmp, top)
 		end_loop(c, top, here(c))
@@ -698,13 +770,14 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 	case .For:
 		push_scope(c)
 		if n.a != nil do stmt(c, n.a)
+		loop_ctx := new_loop(c)
 		top := here(c)
 		jf := -1
 		if n.b != nil {
 			expr_to(c, n.b, c.prog.t_bool)
 			jf = emit(c, .Jmp_False)
 		}
-		append(&c.loops, Loop_Ctx{})
+		append(&c.loops, loop_ctx)
 		stmt(c, n.d)
 		cont := here(c)
 		if n.c != nil do stmt(c, n.c)
@@ -728,6 +801,11 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			if n.a != nil do c_error(c, n.line, "void function '%s' cannot return a value", c.fn.name)
 			emit(c, .Ret_Void)
 		} else {
+			if n.a == nil && c.fn.ret.kind == .Result && c.fn.ret.elem.kind == .Void {
+				emit(c, .Push_Nil) // it worked
+				emit(c, .Ret)
+				return
+			}
 			if n.a == nil {
 				c_error(c, n.line, "function '%s' must return a '%s'", c.fn.name, type_name(c.fn.ret))
 				return
@@ -742,6 +820,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			return
 		}
 		if n.kind == .Break {
+			leave_handlers(c, c.loops[len(c.loops) - 1])
 			append(&c.loops[len(c.loops) - 1].breaks, emit(c, .Jmp))
 		} else {
 			// continue skips past enclosing switches to the nearest loop
@@ -756,12 +835,156 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 				c_error(c, n.line, "'continue' outside of a loop")
 				return
 			}
+			leave_handlers(c, c.loops[target])
 			append(&c.loops[target].continues, emit(c, .Jmp))
 		}
 
 	case:
 		c_error(c, n.line, "expected a statement")
 	}
+}
+
+// Call before emitting a loop's first instruction (or a switch's).
+@(private)
+new_loop :: proc(c: ^Compiler, is_switch := false) -> Loop_Ctx {
+	l := Loop_Ctx{is_switch = is_switch, handlers = c.handlers, mark = -1}
+	if c.handlers > 0 {
+		l.mark = alloc_slot(c)
+		emit(c, .Mark, l.mark)
+	}
+	return l
+}
+
+// Jumping out of an `else` handler abandons the expression it belongs to.
+@(private)
+leave_handlers :: proc(c: ^Compiler, target: Loop_Ctx) {
+	if c.handlers > target.handlers do emit(c, .Drop_To, target.mark)
+}
+
+// Does control never get past this statement? `in_switch`: a break only
+// leaves a switch that is part of it.
+@(private)
+leaves :: proc(n: ^Node, in_switch := false) -> bool {
+	if n == nil do return false
+	#partial switch n.kind {
+	case .Return, .Continue: return true
+	case .Break: return !in_switch
+	case .Block:
+		for s in n.list do if leaves(s, in_switch) do return true
+	case .If:
+		return leaves(n.b, in_switch) && leaves(n.c, in_switch)
+	case .Switch:
+		has_default := false
+		for cl in n.list {
+			if cl.bval do has_default = true
+			if has_break(cl.c) || !leaves(cl.c, true) do return false
+		}
+		return has_default
+	}
+	return false
+}
+
+// Is there a break in it that belongs to the statement around it?
+@(private)
+has_break :: proc(n: ^Node) -> bool {
+	if n == nil do return false
+	#partial switch n.kind {
+	case .Break: return true
+	case .Block:
+		for s in n.list do if has_break(s) do return true
+	case .If: return has_break(n.b) || has_break(n.c)
+	}
+	return false
+}
+
+// try a: the T of a T!, or returns its error from this function.
+@(private)
+compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	t := expr_raw(c, n.a, nil)
+	if c.failed do return c.prog.t_void
+	if t.kind != .Result {
+		c_error(c, n.line, "`try` needs something that may be an error, like 'int!', got '%s'", type_name(t))
+		return c.prog.t_void
+	}
+	if c.fn == c.prog.init {
+		c_error(c, n.line, "`try` passes an error to the caller, and a global has none: use `else`")
+		return c.prog.t_void
+	}
+	if c.fn.ret.kind != .Result {
+		c_error(c, n.line, "`try` passes an error to the caller, but this function returns '%s': make that '%s!', or use `else`", type_name(c.fn.ret), type_name(c.fn.ret))
+		return c.prog.t_void
+	}
+	ok := emit(c, .Jmp_Ok)
+	emit(c, .Ret)
+	patch(c, ok, here(c))
+	if t.elem.kind == .Void do emit(c, .Pop)
+	return t.elem
+}
+
+// a else b: a's T, or b if it is an error. b may be a T! itself, and then so
+// is the whole.
+// a else (e) { ... }: a's T; the block has to leave, unless no value is
+// wanted (a is void!, or the expression is a statement).
+@(private)
+compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^Type {
+	prog := c.prog
+	t := expr_raw(c, n.a, want)
+	if c.failed do return prog.t_void
+	if t.kind != .Result {
+		c_error(c, n.line, "`else` needs something that may be an error, like 'int!', got '%s'", type_name(t))
+		return prog.t_void
+	}
+	has_value := want_value && t.elem.kind != .Void
+	if !has_value && t.elem.kind != .Void && n.b != nil {
+		c_error(c, n.line, "this value is not used: handle the error with `else (e) {{ ... }}`")
+		return prog.t_void
+	}
+	if t.elem.kind == .Void && n.b != nil {
+		c_error(c, n.line, "'void!' has no value to replace: handle the error with `else (e) {{ ... }}`")
+		return prog.t_void
+	}
+
+	ok := emit(c, .Jmp_Ok)
+	result := t.elem
+	if n.b != nil {
+		emit(c, .Pop)
+		have := expr_raw(c, n.b, t.elem)
+		if c.failed do return prog.t_void
+		if have.kind == .Result {
+			coerce(c, have, t, n.line)
+			result = t
+		} else {
+			coerce(c, have, t.elem, n.line)
+		}
+		patch(c, ok, here(c))
+		return result
+	}
+
+	if has_value && !leaves(n.c) {
+		c_error(c, n.line, "there is no '%s' after this block: end it with return, break or continue, or write `else value`", type_name(t.elem))
+		return prog.t_void
+	}
+	c.handlers += 1
+	push_scope(c)
+	if n.name != "" {
+		emit(c, .From_Err)
+		emit(c, .Store_Local, declare_local(c, n.name, prog.t_error, n.line))
+	} else {
+		emit(c, .Pop)
+	}
+	stmt(c, n.c)
+	pop_scope(c)
+	c.handlers -= 1
+	c.line = n.line
+	if has_value {
+		patch(c, ok, here(c))
+		return result
+	}
+	done := emit(c, .Jmp)
+	patch(c, ok, here(c))
+	emit(c, .Pop)
+	patch(c, done, here(c))
+	return prog.t_void
 }
 
 @(private)
@@ -797,6 +1020,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	idx_slot := alloc_slot(c)
 	emit_int(c, 0)
 	emit(c, .Store_Local, idx_slot)
+	loop_ctx := new_loop(c)
 
 	top := here(c)
 	emit(c, .Load_Local, idx_slot)
@@ -828,7 +1052,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	var_slot := declare_local(c, elem_name, var_t, n.line)
 	emit(c, .Store_Local, var_slot)
 
-	append(&c.loops, Loop_Ctx{})
+	append(&c.loops, loop_ctx)
 	stmt(c, n.b)
 	cont := here(c)
 	pop_scope(c) // releases the loop variable every iteration
@@ -990,12 +1214,24 @@ lv_store :: proc(c: ^Compiler, lv: LValue) {
 
 @(private)
 expr_to :: proc(c: ^Compiler, n: ^Node, want: ^Type) {
-	have := expr(c, n, want)
+	have := expr_raw(c, n, want)
 	if !c.failed do coerce(c, have, want, n.line)
 }
 
+// An expression whose value is used: never a T!.
 @(private)
 expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
+	t := expr_raw(c, n, want)
+	if t.kind == .Result {
+		unhandled(c, t, n.line)
+		return c.prog.t_void
+	}
+	return t
+}
+
+// Any expression; the caller deals with a T!.
+@(private)
+expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	prog := c.prog
 	if c.failed do return prog.t_void
 	c.line = n.line
@@ -1132,13 +1368,19 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		c_error(c, n.line, "invalid operand '%s' for unary operator", type_name(t))
 		return prog.t_void
 
+	case .Try:
+		return compile_try(c, n)
+
+	case .Else:
+		return compile_else(c, n, want, true)
+
 	case .Binary:
 		return compile_binary(c, n)
 
 	case .Ternary:
 		expr_to(c, n.a, prog.t_bool)
 		jf := emit(c, .Jmp_False)
-		t := expr(c, n.b, want)
+		t := expr_raw(c, n.b, want)
 		if want != nil && t != want && !c.failed {
 			coerce(c, t, want, n.line)
 			t = want
@@ -1548,6 +1790,20 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 			emit(c, .Const, const_value(c, val_type(t)))
 			return prog.t_type
+		case "error":
+			// error("message")  or  error(.NotFound, "message")
+			if len(n.list) != 1 && len(n.list) != 2 {
+				c_error(c, n.line, "error() takes a message, or a kind and a message")
+				return prog.t_void
+			}
+			if len(n.list) == 2 {
+				expr_to(c, n.list[0], prog.t_error.fields[0].type)
+			} else {
+				emit_int(c, 0)
+			}
+			expr_to(c, n.list[len(n.list) - 1], prog.t_string)
+			emit(c, .Make_Struct, prog.t_error.index)
+			return prog.t_error
 		case "collect":
 			if len(n.list) != 0 {
 				c_error(c, n.line, "collect() takes no arguments")
@@ -1807,7 +2063,9 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		fn = c.fn, scopes = c.scopes, next_slot = c.next_slot, loops = c.loops,
 		this_type = c.this_type, this_slot = c.this_slot,
 		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
+		handlers = c.handlers,
 	})
+	c.handlers = 0
 	c.fn = f
 	c.scopes = {}
 	c.loops = {}
@@ -1818,7 +2076,7 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	append(&c.scopes, Scope{})
 	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line)
 	for st in fd.body.list do stmt(c, st)
-	emit(c, Op.Ret_Void if f.ret.kind == .Void else Op.Missing_Ret)
+	emit_end(c, f)
 	f.n_captures = len(c.captures)
 	caps := c.captures
 
@@ -1831,6 +2089,7 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.this_slot = saved.this_slot
 	c.captures = saved.captures
 	c.is_lambda = saved.is_lambda
+	c.handlers = saved.handlers
 	c.line = saved.line
 
 	if len(caps) == 0 {
@@ -2050,7 +2309,7 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 	}
 	subj := alloc_slot(c)
 	emit(c, .Store_Local, subj)
-	append(&c.loops, Loop_Ctx{is_switch = true})
+	append(&c.loops, new_loop(c, true))
 
 	fails := make([dynamic]int, context.temp_allocator)
 	ends := make([dynamic]int, context.temp_allocator)
@@ -2205,6 +2464,7 @@ compile_for_each_map :: proc(c: ^Compiler, n: ^Node, mt: ^Type) {
 	cursor := alloc_slot(c)
 	emit_int(c, 0)
 	emit(c, .Store_Local, cursor)
+	loop_ctx := new_loop(c)
 
 	top := here(c)
 	emit(c, .Load_Local, map_slot)
@@ -2228,7 +2488,7 @@ compile_for_each_map :: proc(c: ^Compiler, n: ^Node, mt: ^Type) {
 	key_slot := declare_local(c, n.name, kt, n.line)
 	emit(c, .Store_Local, key_slot)
 
-	append(&c.loops, Loop_Ctx{})
+	append(&c.loops, loop_ctx)
 	stmt(c, n.b)
 	cont := here(c)
 	pop_scope(c) // releases the loop variables every iteration
@@ -2310,6 +2570,7 @@ compile_for_each_string :: proc(c: ^Compiler, n: ^Node) {
 		}
 	}
 
+	loop_ctx := new_loop(c)
 	top := here(c)
 	emit(c, .Load_Local, seq_slot)
 	emit(c, Op.Str_Next_Char if elem_t.kind == .String else Op.Str_Next, cursor) // -> byte_index item true | false
@@ -2324,7 +2585,7 @@ compile_for_each_string :: proc(c: ^Compiler, n: ^Node) {
 		emit(c, .Pop)
 	}
 
-	append(&c.loops, Loop_Ctx{})
+	append(&c.loops, loop_ctx)
 	stmt(c, n.b)
 	cont := here(c)
 	pop_scope(c)

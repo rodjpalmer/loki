@@ -26,18 +26,16 @@ JSON_MODULE :: `
 //
 //     import "loki:json";
 //     string text = json.encode(player);
-//     json.Result r = json.decode(text, type_of(Player));
-//     if (r.error != "") print(r.error);       // "bag[1].weight: expected ..."
-//     else player = Player(r.value);
+//     Any v = json.decode(text, type_of(Player)) else (e) {
+//         print(e.message);                    // "bag[1].weight: expected ..."
+//         return;
+//     };
+//     player = Player(v);
 //
 // What can't be saved at all (a function, an object that contains itself) is
-// a runtime error in encode. Bad input never is: see Result.error.
+// a mistake in the script, so encode stops it with a runtime error. Bad input
+// is not: decode and read return it as the error .Invalid.
 import "io";
-
-struct Result {
-    Any value;
-    string error;        // "" if it worked
-}
 
 // For reading JSON without a struct for it: decode(text, null) gives these,
 // and int, float, string, bool or null.
@@ -46,18 +44,15 @@ typedef Any[] Array;
 
 extern string encode(Any v);                   // on one line
 extern string encode_pretty(Any v);            // indented, for people
-extern Result decode(string text, Type t);     // t null: whatever is there
+extern Any! decode(string text, Type t);       // t null: whatever is there
 
 // One value as the rest of a stream. To send several, send lines instead:
 // encode() never contains a line break.
-bool write(io.BinaryIO to, Any v) {
-    to.write(binary(encode(v)));
-    return to.error == "";
-}
-Result read(io.BinaryIO from, Type t) {
-    binary all = io.read_all(from);
-    if (from.error != "") return Result{.error = from.error};
-    if (!is_utf8(all)) return Result{.error = "not UTF-8 text"};
+void! write(io.BinaryIO to, Any v) { return to.write(binary(encode(v))); }
+
+Any! read(io.BinaryIO from, Type t) {
+    binary all = try io.read_all(from);
+    if (!is_utf8(all)) return error(.Invalid, "not UTF-8 text");
     return decode(string(all), t);
 }
 `
@@ -66,21 +61,13 @@ PACK_MODULE :: `
 // loki:pack - any value as compact binary (MessagePack), and back.
 //
 //     import "loki:pack";
-//     pack.write(file, player);                 // any io.BinaryIO
-//     pack.Result r = pack.read(file, type_of(Player));
-//     if (r.error != "") print(r.error);
-//     else player = Player(r.value);
+//     try pack.write(file, player);             // any io.BinaryIO
+//     player = Player(try pack.read(file, type_of(Player)));
 //
 // write() puts the length in front (4 bytes, highest first), so any number of
 // values can follow each other in a file or over a socket. encode() is plain
 // MessagePack, as other languages read and write it.
 import "io";
-
-struct Result {
-    Any value;
-    string error;        // "" if it worked
-    bool at_end;         // read(): the stream ended, there was no other value
-}
 
 typedef map[string]Any Object;
 typedef Any[] Array;
@@ -88,33 +75,31 @@ typedef Any[] Array;
 int max_size = 268435456;    // read() refuses anything longer
 
 extern binary encode(Any v);
-extern Result decode(binary data, Type t);     // t null: whatever is there
+extern Any! decode(binary data, Type t);       // t null: whatever is there
 
-bool write(io.BinaryIO to, Any v) {
+void! write(io.BinaryIO to, Any v) {
     binary body = encode(v);
     int n = body.len;
-    to.write(binary([(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]) + body);
-    return to.error == "";
+    return to.write(binary([(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]) + body);
 }
 
-Result read(io.BinaryIO from, Type t) {
-    binary head = take(from, 4);
-    if (from.error != "") return Result{.error = from.error};
-    if (head.len == 0) return Result{.at_end = true};
-    if (head.len < 4) return Result{.error = "cut off"};
+// The next value. The error .End if the stream ended and there is none.
+Any! read(io.BinaryIO from, Type t) {
+    binary head = try take(from, 4);
+    if (head.len == 0) return error(.End, "there are no more values");
+    if (head.len < 4) return error(.Invalid, "cut off");
     int size = (head[0] << 24) | (head[1] << 16) | (head[2] << 8) | head[3];
-    if (size > max_size) return Result{.error = "too large: " + string(size) + " bytes"};
-    binary body = take(from, size);
-    if (from.error != "") return Result{.error = from.error};
-    if (body.len < size) return Result{.error = "cut off"};
+    if (size > max_size) return error(.Invalid, "too large: " + string(size) + " bytes");
+    binary body = try take(from, size);
+    if (body.len < size) return error(.Invalid, "cut off");
     return decode(body, t);
 }
 
 // Exactly count bytes, however they arrive; fewer if the stream ends.
-binary take(io.BinaryIO from, int count) {
+binary! take(io.BinaryIO from, int count) {
     binary[] parts;
     while (count > 0) {
-        binary part = from.read(count);
+        binary part = try from.read(count);
         if (part.len == 0) break;
         parts.push(part);
         count -= part.len;
@@ -252,7 +237,7 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		return enc_fail(e, "a function can't be saved")
 	case .Queue:
 		return enc_fail(e, "a MessageQueue can't be saved")
-	case .Void, .Null, .Interface:
+	case .Void, .Null, .Interface, .Result:
 		return enc_fail(e, "'%s' can't be saved", type_name(t))
 	}
 	return true
@@ -1126,12 +1111,10 @@ encode_native :: proc(vm: ^VM, v: Value, format: Data_Format, pretty: bool) -> V
 }
 
 @(private)
-decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format, result: string) -> Value {
-	res := vm_new_struct(vm, result)
+decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format) -> Value {
 	arena: virtual.Arena
 	if virtual.arena_init_growing(&arena) != nil {
-		struct_set(res, "error", make_string("out of memory"))
-		return res
+		return vm_fail(vm, .Failed, "out of memory")
 	}
 	defer virtual.arena_destroy(&arena)
 
@@ -1155,15 +1138,12 @@ decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format, re
 	if ok {
 		v: Value
 		v, ok = dec_value(&d, &root, want)
-		if ok do struct_set(res, "value", v)
+		if ok do return v
 	}
-	if !ok {
-		path := short_path(d.path)
-		where_ := fmt.tprintf("byte %d", d.err_at)
-		if format == .Json do where_ = fmt.tprintf("line %d", 1 + strings.count(input[:min(d.err_at, len(input))], "\n"))
-		struct_set(res, "error", make_string(fmt.tprintf("%s%s%s (%s)", path, ": " if path != "" else "", d.err, where_)))
-	}
-	return res
+	path := short_path(d.path)
+	where_ := fmt.tprintf("byte %d", d.err_at)
+	if format == .Json do where_ = fmt.tprintf("line %d", 1 + strings.count(input[:min(d.err_at, len(input))], "\n"))
+	return vm_fail(vm, .Invalid, "%s%s%s (%s)", path, ": " if path != "" else "", d.err, where_)
 }
 
 @(private)
@@ -1178,12 +1158,12 @@ register_serial :: proc(vm: ^VM) {
 		return encode_native(vm, a[0], .Json, true)
 	})
 	vm_bind(vm, "json.decode", proc(vm: ^VM, a: []Value) -> Value {
-		return decode_native(vm, str_view(a[0]), a[1], .Json, "json.Result")
+		return decode_native(vm, str_view(a[0]), a[1], .Json)
 	})
 	vm_bind(vm, "pack.encode", proc(vm: ^VM, a: []Value) -> Value {
 		return encode_native(vm, a[0], .Pack, false)
 	})
 	vm_bind(vm, "pack.decode", proc(vm: ^VM, a: []Value) -> Value {
-		return decode_native(vm, str_view(a[0]), a[1], .Pack, "pack.Result")
+		return decode_native(vm, str_view(a[0]), a[1], .Pack)
 	})
 }

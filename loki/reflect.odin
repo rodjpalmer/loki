@@ -58,7 +58,7 @@ val_type :: proc(t: ^Type) -> (v: Value) {
 // at runtime, so they come back as int.
 type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
 	switch v.kind {
-	case .Nil:    return nil
+	case .Nil, .Err: return nil
 	case .Int:    return prog.t_int
 	case .Float:  return prog.t_float
 	case .Bool:   return prog.t_bool
@@ -92,7 +92,7 @@ find_type_named :: proc(prog: ^Program, name: string) -> ^Type {
 			}
 		}
 	}
-	if t == nil || t.kind == .Void || t.kind == .Null do return nil
+	if t == nil || t.kind == .Void || t.kind == .Null || t.kind == .Result do return nil
 	return t
 }
 
@@ -250,7 +250,7 @@ register_reflect :: proc(vm: ^VM) {
 		case .Func:      k = .Function
 		case .Queue:     k = .Queue
 		case .Type:      k = .Type
-		case .Void, .Null: // never a Type value
+		case .Void, .Null, .Result: // never a Type value
 		}
 		return val_int(i64(k))
 	})

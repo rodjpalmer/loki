@@ -15,13 +15,12 @@ IO_MODULE :: `
 //
 //     import "loki:io";
 //     io.StringIO t = io.text(file);          // any BinaryIO: a file, a socket, ...
-//     while (!t.at_end()) print(t.read_line());
+//     while (!t.at_end()) print(try t.read_line());
 
 // A stream of bytes. Implement these members and everything here works on it.
 interface BinaryIO {
-    string error;                // about the last call: "" if it worked
-    binary read(int count);      // up to count bytes; empty only at the end, or on an error
-    void write(binary data);     // all of data, after what was written before
+    binary! read(int count);     // up to count bytes; empty only at the end
+    void! write(binary data);    // all of data, after what was written before
     void close();
 }
 
@@ -29,18 +28,20 @@ interface BinaryIO {
 // it, don't read from base directly.
 struct StringIO {
     BinaryIO base;
-    string error;                // about the last call: "" if it worked
     binary ahead;                // read from base, not handed out yet
+    Error failed;                // base.read() gave this; the next read returns it
+    bool stopped;                // it has been returned: nothing more to read
 
-    // Is there nothing left to read? Waits for data if base does.
+    // Is there nothing left to read? Waits for data if base does. If that
+    // fails it is false, and the next read_line() tells why.
     bool at_end() {
         if (ahead.len == 0) fill();
-        return ahead.len == 0;
+        return ahead.len == 0 && failed == null;
     }
 
-    // The next line, without its line ending ("\n" or "\r\n").
-    string read_line() {
-        error = "";
+    // The next line, without its line ending ("\n" or "\r\n"). The error
+    // .End if there is none.
+    string! read_line() {
         int from = 0;
         int end = find_byte(ahead, 10, 0);
         while (end < 0) {
@@ -48,7 +49,8 @@ struct StringIO {
             if (!fill()) break;
             end = find_byte(ahead, 10, from);
         }
-        if (error != "") return "";
+        if (failed != null) return take_error();
+        if (ahead.len == 0) return error(.End, "there are no more lines");
         binary line = ahead;
         if (end < 0) {
             ahead = binary("");
@@ -60,38 +62,40 @@ struct StringIO {
         return decode(line);
     }
 
-    // Everything that is left.
-    string read_all() {
-        binary rest = io_read_all(base, ahead);
+    // Everything that is left; "" at the end.
+    string! read_all() {
+        if (failed != null) return take_error();
+        if (stopped) return "";
+        binary rest = try io_read_all(base, ahead);
         ahead = binary("");
-        error = base.error;
-        if (error != "") return "";
         return decode(rest);
     }
 
-    void write(string text) {
-        base.write(binary(text));
-        error = base.error;
-    }
-
-    void write_line(string text) { write(text + "\n"); }
-
-    void close() {
-        base.close();
-        error = base.error;
-    }
+    void! write(string text) { return base.write(binary(text)); }
+    void! write_line(string text) { return write(text + "\n"); }
+    void close() { base.close(); }
 
     bool fill() {
-        binary more = base.read(65536);
-        error = base.error;
+        if (stopped || failed != null) return false;
+        binary more = base.read(65536) else (e) {
+            failed = e;
+            return false;
+        };
         ahead += more;
         return more.len > 0;
     }
 
-    string decode(binary b) {
+    Error take_error() {
+        Error e = failed;
+        failed = null;
+        stopped = true;
+        ahead = binary("");
+        return e;
+    }
+
+    string! decode(binary b) {
         if (is_utf8(b)) return string(b);
-        error = "not UTF-8 text";
-        return "";
+        return error(.Invalid, "not UTF-8 text");
     }
 }
 
@@ -99,27 +103,18 @@ StringIO text(BinaryIO base) { return StringIO{.base = base}; }
 
 // A BinaryIO in memory: read() takes from the front what write() added.
 struct MemoryIO {
-    string error;
     binary[] parts;
 
-    binary read(int count) {
-        error = "";
-        if (count < 0) {
-            error = "count is negative";
-            return binary("");
-        }
+    binary! read(int count) {
+        if (count < 0) return error(.Invalid, "count is negative");
         binary all = contents();
         int n = imin(count, all.len);
         parts = [all[n:]];
         return all[:n];
     }
 
-    void write(binary data) {
-        error = "";
-        parts.push(data);
-    }
-
-    void close() { error = ""; }
+    void! write(binary data) { parts.push(data); }
+    void close() {}
 
     // What hasn't been read yet, without taking it.
     binary contents() {
@@ -130,27 +125,24 @@ struct MemoryIO {
 
 MemoryIO memory(binary data) { return MemoryIO{.parts = [data]}; }
 
-// Everything left in a stream. See from.error afterwards.
-binary read_all(BinaryIO from) { return io_read_all(from, binary("")); }
+// Everything left in a stream.
+binary! read_all(BinaryIO from) { return io_read_all(from, binary("")); }
 
-// Copies the rest of one stream into another, a piece at a time. False on an
-// error in either: see their error.
-bool copy(BinaryIO from, BinaryIO to) {
-    binary part = from.read(65536);
+// Copies the rest of one stream into another, a piece at a time.
+void! copy(BinaryIO from, BinaryIO to) {
+    binary part = try from.read(65536);
     while (part.len > 0) {
-        to.write(part);
-        if (to.error != "") return false;
-        part = from.read(65536);
+        try to.write(part);
+        part = try from.read(65536);
     }
-    return from.error == "";
 }
 
-binary io_read_all(BinaryIO from, binary first) {
+binary! io_read_all(BinaryIO from, binary first) {
     binary[] parts = [first];
-    binary part = from.read(65536);
+    binary part = try from.read(65536);
     while (part.len > 0) {
         parts.push(part);
-        part = from.read(65536);
+        part = try from.read(65536);
     }
     return join(parts);
 }

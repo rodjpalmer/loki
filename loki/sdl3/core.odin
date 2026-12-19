@@ -55,8 +55,8 @@ struct Texture { int id; int w; int h; }
 struct Sound   { int id; }
 
 // window
-extern bool   window_open(string title, int w, int h);
-extern bool   window_open_3d(string title, int w, int h);  // with the GPU: see sdl:gpu, sdl:g3d
+extern void!  window_open(string title, int w, int h);
+extern void!  window_open_3d(string title, int w, int h);  // with the GPU: see sdl:gpu, sdl:g3d
 extern void   window_close();
 extern void   window_title(string title);
 extern int    window_width();
@@ -90,16 +90,16 @@ extern void   draw_text(string s, float x, float y);      // built-in 8x8 font, 
 
 // fonts (TTF/OTF via SDL3_ttf): any language, emoji with a fallback font
 struct Font { int id; int height; }
-extern Font   load_font(string path, float size);          // null on failure
+extern Font!  load_font(string path, float size);
 extern void   free_font(Font f);
 extern void   add_fallback_font(Font f, Font fallback);    // used for characters f lacks
 extern void   draw_string(Font f, string s, float x, float y);              // current color
 extern void   draw_string_wrapped(Font f, string s, float x, float y, int width);
 extern int    string_width(Font f, string s);
 
-// textures (PNG, JPG, BMP, ... via SDL3_image); null on failure.
+// textures (PNG, JPG, BMP, ... via SDL3_image).
 // In a 3D window they can also be used as materials (sdl:g3d, sdl:gpu).
-extern Texture load_texture(string path);
+extern Texture! load_texture(string path);
 extern void   free_texture(Texture t);
 extern void   draw_texture(Texture t, float x, float y, float w, float h);
 extern void   draw_texture_ex(Texture t, float sx, float sy, float sw, float sh,
@@ -107,15 +107,13 @@ extern void   draw_texture_ex(Texture t, float sx, float sy, float sw, float sh,
 extern void   tint_texture(Texture t, int r, int g, int b, int a);
 extern void   smooth_texture(Texture t, bool smooth);
 
-// simple sounds (WAV); null on failure. play_sound restarts the sound.
+// simple sounds (WAV). play_sound restarts the sound.
 // For mixing, volume, pitch, pan and looping, import "sdl:audio".
-extern Sound  load_sound(string path);
+extern Sound! load_sound(string path);
 extern void   free_sound(Sound s);
 extern void   play_sound(Sound s);
 extern void   stop_sound(Sound s);
 extern void   sound_volume(Sound s, float gain);
-
-extern string sdl_error();
 `
 
 // id = index + 1; nil once freed. A texture that wraps a render target's
@@ -130,11 +128,13 @@ register_core :: proc(vm: ^loki.VM) {
 	loki.vm_add_prelude(vm, "sdl3", CORE_PRELUDE)
 
 	bind_main(vm, "window_open", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.bool_value(create_window(cstr(a[0]), c.int(a[1].i), c.int(a[2].i), false))
+		if !create_window(cstr(a[0]), c.int(a[1].i), c.int(a[2].i), false) do return sdl_failed(vm, "can't open the window")
+		return {}
 	})
 	bind_main(vm, "window_open_3d", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if state.window != nil do return loki.bool_value(state.gpu != nil)
-		return loki.bool_value(create_window(cstr(a[0]), c.int(a[1].i), c.int(a[2].i), true))
+		if state.window != nil && state.gpu == nil do return loki.vm_fail(vm, .Failed, "the window is already open, without 3D")
+		if !create_window(cstr(a[0]), c.int(a[1].i), c.int(a[2].i), true) do return sdl_failed(vm, "can't open a 3D window")
+		return {}
 	})
 	bind_main(vm, "window_close", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { close_window(); return {} })
 	bind_main(vm, "window_title", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -268,9 +268,9 @@ register_core :: proc(vm: ^loki.VM) {
 	})
 
 	bind_main(vm, "load_font", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if renderer_or_raise(vm) == nil || !state.ttf_ok do return {}
-		f := TTF.OpenFont(cstr(a[0]), num(a[1]))
-		if f == nil do return {}
+		if renderer_or_raise(vm) == nil do return {}
+		f := TTF.OpenFont(cstr(a[0]), num(a[1])) if state.ttf_ok else nil
+		if f == nil do return load_failed(vm, a[0])
 		append(&fonts, f)
 		v := new_handle(vm, "Font", len(fonts))
 		loki.struct_set(v, "height", loki.int_value(i64(TTF.GetFontHeight(f))))
@@ -355,7 +355,7 @@ register_core :: proc(vm: ^loki.VM) {
 	// simple sounds: a thin layer over the mixer in audio.odin
 	bind_main(vm, "load_sound", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := sound_load(loki.as_string(a[0]))
-		if id == 0 do return {}
+		if id == 0 do return load_failed(vm, a[0])
 		return new_handle(vm, "Sound", id)
 	})
 	bind_main(vm, "free_sound", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -379,10 +379,6 @@ register_core :: proc(vm: ^loki.VM) {
 	bind_main(vm, "sound_volume", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sound_set_simple_volume(handle_id(a[0]), num(a[1]))
 		return {}
-	})
-
-	bind_main(vm, "sdl_error", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.vm_string(vm, string(SDL.GetError()))
 	})
 }
 
@@ -554,7 +550,7 @@ load_texture :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	r := renderer_or_raise(vm)
 	if r == nil do return {}
 	t := IMG.LoadTexture(r, cstr(a[0]))
-	if t == nil do return {}
+	if t == nil do return load_failed(vm, a[0])
 	_ = SDL.SetTextureScaleMode(t, .NEAREST) // crisp pixel art by default
 	return texture_handle(vm, t)
 }

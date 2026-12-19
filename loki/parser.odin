@@ -18,6 +18,8 @@ Node_Kind :: enum u8 {
 	Range,      // a .. b in a case label
 	Lambda,     // fn(params) -> ret { body }   (fdecl)
 	Spawn,      // spawn(a, b)
+	Try,        // try a
+	Else,       // a else b  |  a else (name) { c }  |  a else return/break/continue (c)
 	// statement-only expressions
 	Assign, Inc_Dec,
 	// statements
@@ -55,6 +57,7 @@ Type_Expr :: struct {
 	is_fn:  bool,     // fn(params) -> ret
 	params: [dynamic]^Type_Expr,
 	ret:    ^Type_Expr, // nil = void
+	result: bool,       // T!: the type itself or an error
 }
 
 Typedef_Decl :: struct {
@@ -252,9 +255,17 @@ new_node :: proc(kind: Node_Kind, line: int) -> ^Node {
 	return n
 }
 
-// Type: Name ('[' ']')*  |  map '[' Type ']' Type  |  fn '(' Type [name], ... ')' ['->' Type]
+// Type ['!']: what a function returns may be followed by '!' ("or an error").
 @(private="file")
 parse_type :: proc(p: ^Parser) -> ^Type_Expr {
+	te := parse_plain_type(p)
+	if accept(p, .Bang) do te.result = true
+	return te
+}
+
+// Type: Name ('[' ']')*  |  map '[' Type ']' Type  |  fn '(' Type [name], ... ')' ['->' Type]
+@(private="file")
+parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 	if at(p, .K_Fn) {
 		ft := advance(p)
 		te := new(Type_Expr)
@@ -287,7 +298,7 @@ parse_type :: proc(p: ^Parser) -> ^Type_Expr {
 		expect(p, .LBracket)
 		te.key = parse_type(p)
 		expect(p, .RBracket)
-		te.val = parse_type(p) // map[string]int[] is a map of int slices
+		te.val = parse_plain_type(p) // map[string]int[] is a map of int slices
 		return te
 	}
 	te := new(Type_Expr)
@@ -324,6 +335,7 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 	k := type_name_len(p)
 	if k == 0 do return false
 	for peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket do k += 2
+	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
 	return peek(p, k).kind == .Ident
 }
 
@@ -657,8 +669,35 @@ parse_simple_stmt :: proc(p: ^Parser) -> ^Node {
 	return n
 }
 
+// ternary [else value | else (e) { block } | else return/break/continue]
 parse_expr :: proc(p: ^Parser) -> ^Node {
-	return parse_ternary(p)
+	e := parse_ternary(p)
+	if !at(p, .K_Else) do return e
+	t := advance(p)
+	n := new_node(.Else, t.line)
+	n.a = e
+	#partial switch peek(p).kind {
+	case .K_Return:
+		n.c = new_node(.Return, advance(p).line)
+		#partial switch peek(p).kind {
+		case .Semi, .Comma, .RParen, .RBracket, .RBrace, .Colon:
+		case: n.c.a = parse_expr(p)
+		}
+	case .K_Break:
+		n.c = new_node(.Break, advance(p).line)
+	case .K_Continue:
+		n.c = new_node(.Continue, advance(p).line)
+	case:
+		if at(p, .LParen) && peek(p, 1).kind == .Ident && peek(p, 2).kind == .RParen && peek(p, 3).kind == .LBrace {
+			advance(p)
+			n.name = advance(p).text
+			advance(p)
+			n.c = parse_block(p)
+		} else {
+			n.b = parse_expr(p)
+		}
+	}
+	return n
 }
 
 @(private="file")
@@ -741,6 +780,11 @@ parse_unary :: proc(p: ^Parser) -> ^Node {
 	case .Plus:
 		advance(p)
 		return parse_unary(p)
+	case .K_Try:
+		advance(p)
+		n := new_node(.Try, t.line)
+		n.a = parse_unary(p)
+		return n
 	}
 	return parse_postfix(p)
 }
