@@ -23,7 +23,7 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 - [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer trigger false "caught" deaths).
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
-- [ ] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (currently v0.2.0).
+- [x] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (updated to v0.3.0 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:synth`/modern Loki snippets, packaged as `loki-language-0.3.0.vsix`).
 - [x] Optional: OGG Vorbis music streaming (implemented via `vendor:stb/vorbis` in `loki/sdl3/audio.odin`, zero extra DLLs).
 
 ## 3. Candidate features from Odin `core:` (zero extra DLLs, cross-platform)
@@ -31,19 +31,15 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 All packages below were confirmed present in the local Odin installation (`odin root`).
 
 - [x] **Compression** — `loki:compress` (`loki/compress.odin`, `core:compress/lz4`, `core:compress/deflate`): `lz4_compress`/`decompress`, `zlib_compress`/`decompress`, `gzip_compress`/`decompress`, returning `binary!`.
-- [ ] **Archive-backed `fs` provider** — `core:archive/zip` (and/or `tar`)
-  - Implement `fs.Path` / `fs.File` over a `.zip`/`.pak` archive so games load assets with the same API as local folders.
+- [x] **Archive-backed `fs` provider** — `loki/fs/zip.odin` (`core:archive/zip`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives (and in-memory zip blobs).
 - [x] **Game math & seedable RNG** — `loki:math` (`loki/math_mod.odin`, `core:math/noise`, `core:math/ease`): `noise2`/`3`/`4`, `fbm2`/`3`, `ease(Ease, t)`, and deterministic serializable `math.Rng` (`rng(seed)`).
 - [x] **Encodings** — `loki:encode` (`loki/encode.odin`): `base64_encode`/`decode`, `base64_url_encode`/`decode`, `hex_encode`/`decode`, `csv_parse`/`encode`, `ini_parse` (XML still optional).
 - [x] **`loki:uuid` (UUID support)** — `loki/uuid.odin` (`core:encoding/uuid`): `v4()`, `v7()`, `nil_uuid()`, `parse(string) -> UUID!`, `from_bytes(binary) -> UUID!`, `to_string()`, `version()`, `time_ms()`, `equals()`.
 - [x] **Hashing & checksums** — included in `loki:encode`: `crc32`, `fnv64`, `sha256`/`sha256_hex`, `blake2b`/`blake2b_hex` (`core:hash`, `core:crypto/hash`).
 - [ ] **TLS for `loki:net`** — `core:crypto/tls`, `core:crypto/cert_store`
   - Upgrade TCP connections in `loki:net` to TLS/HTTPS without pulling in OpenSSL DLLs. (Optional later: `core:crypto/chacha20poly1305` / `ed25519` for encrypted saves or signed asset packs.)
-- [ ] **Regex** — `core:text/regex`
-  - Complement grapheme `like`/`ilike` globs when scripts need full regex; invalid patterns return `T!`.
-- [ ] **`loki:time` (Date, Time, DateTime, TimeSpan + locale display)** — `core:time/datetime`, `timezone`, `iso8601`, `rfc3339`
-  - **Scope 1 (small, ~1–2 days):** `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (local + IANA/TZif), `now()`, arithmetic, validation (`T!` on invalid dates/timezones/parses), ISO 8601 / RFC 3339 wire formats, custom format tokens, thread-safe.
-  - **Scope 2 (medium, ~3–5 days total):** thin `time_windows.odin` / `time_posix.odin` layer (matching `loki/net/`) using `GetDateFormatEx` / `GetTimeFormatEx` / `GetLocaleInfoEx` on Windows and `newlocale` / `strftime_l` / `nl_langinfo_l` on POSIX for localized display formatting, month/weekday names, and 12h/24h preference (keep parsing/serialization strictly ISO 8601 / RFC 3339; skip full CLDR/ICU tables unless non-Gregorian calendars or localized freeform parsing are needed).
+- [x] **Regex** — `loki:regex` (`loki/regex.odin`, `core:text/regex`, zero DLLs, thread-safe): `compile`, `is_match`, `find`, `find_all`, `replace`, `replace_all`, `split`, flags `i`/`m`/`u`/`x`, returning `T!` on bad patterns/flags.
+- [x] **`loki:time` (Date, Time, DateTime, TimeSpan + locale display)** — `loki/time/` (`time.odin`, `locale_windows.odin`, `locale_posix.odin`, zero DLLs, thread-safe): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`format_locale`, `system_locale`, `month_names`, `weekday_names`, `uses_24h_clock`).
 - [ ] **Path helpers** — `core:path/slashpath`, `core:path/filepath`
   - Cross-platform path joining, normalization, and extension utilities for `loki:fs` and `loki/module.odin`.
 
@@ -54,8 +50,7 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
 - [x] **OGG Vorbis decoding** — `vendor:stb/vorbis` wired into `loki/sdl3/audio.odin` (`audio.load` / `load_sound` support `.ogg` alongside `.wav`, zero extra DLLs).
 - [ ] **UDP / game networking** — `vendor:ENet`
   - Fills the gap left by TCP-only `loki:net` with reliable/unreliable channels, fragmentation, and low-latency state sync.
-- [ ] **glTF 2.0 / `.glb` loading** — `vendor:cgltf`
-  - Upgrades `sdl:g3d` beyond `.obj`: materials, embedded textures, node hierarchies, and a path toward skeletal animation.
+- [x] **glTF 2.0 / `.glb` loading** — `loki/sdl3/gltf.odin` (`vendor:cgltf`): `g3d.load_gltf_mesh`, `g3d.load_gltf`, `g3d.draw_model`, `g3d.free_model`, preserving node world transforms, PBR base colors, and embedded/external textures (skeletal animation still optional).
 - [ ] **2D / 3D physics** — `vendor:box2d` (and `vendor:box3d`)
   - Rigid bodies, joints, raycasts, and collision events as an opt-in module.
 - [ ] **Immediate-mode debug / tool UI** — `vendor:microui`
@@ -129,7 +124,7 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 
 - [x] **`loki:sys` module** — `loki/sys/sys.odin` (`args`, `env`, `has_env`, `set_env`, `cwd`, `chdir`, `exit`, `stdin`/`stdout`/`stderr` implementing `io.BinaryIO`, and `exec`).
 - [x] **Script argument passthrough in runner** — `tools/loki/main.odin` passes arguments after `script.loki` (or `--`) to `sys.args()`.
-- [ ] **Optional headless runner (zero DLLs)** — a lightweight host (`loki-cli` or build target) registering `loki`, `loki:fs`, `loki:net`, and `loki:sys` without `loki_sdl3`/`loki_synth` DLLs or SDL's global prelude names (`draw_text`, `time`, `sleep`, etc.).
+- [x] **Headless runner (zero DLLs)** — `tools/loki-cli/main.odin` (`loki-cli.exe` / `bin/loki-cli`) registering core modules + `loki:fs`, `loki:net`, `loki:sys`, `loki:time`, `loki:data`, and `std:` with zero external DLLs and no SDL prelude globals. Built alongside `loki` by `build.bat` / `build.sh`.
 - [ ] **CLI polish** — `#!` shebang skipping done in `loki/lexer.odin`; simple REPL still optional.
 
 *(Also note the separate `.lasm` bytecode assembler exploration in [Loki language assembler.md](Loki%20language%20assembler.md).)*
@@ -141,5 +136,5 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 3. ~~**Low-hanging, zero-DLL library wins**~~ *(done — `vendor:stb/vorbis` OGG audio, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys` + CLI arg passthrough + `#!` shebang; optional headless `loki-cli` runner still open).*
 4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*
    - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
-5. **Next up — Architecture showcases:** `core:archive/zip` as an `fs.Path`/`fs.File` provider, `loki:time` (Scope 1 + Scope 2), `core:text/regex`, headless `loki-cli` runner, and `vendor:cgltf` in `sdl:g3d`.
-6. **Opt-in modules & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `.lasm` assembler/verifier, and LSP/debugger.
+5. ~~**Architecture showcases**~~ *(done — `loki:fs` zip/pak `Path`/`File` provider via `core:archive/zip`, `loki:regex` via `core:text/regex`, `loki:time` Scope 1 + Scope 2 with Win32/POSIX locale formatting, `sdl:g3d` glTF 2.0 / `.glb` loader via `vendor:cgltf`, and zero-DLL headless `loki-cli` runner).*
+6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, value structs, and LSP/debugger.

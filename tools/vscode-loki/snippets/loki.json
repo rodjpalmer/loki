@@ -37,6 +37,15 @@
     ],
     "description": "Function"
   },
+  "result-function": {
+    "prefix": "funcerr",
+    "body": [
+      "${1:void}! ${2:name}(${3}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Fallible function returning T!"
+  },
   "lambda": {
     "prefix": "fn",
     "body": [
@@ -54,6 +63,15 @@
       "}"
     ],
     "description": "Counting loop"
+  },
+  "forrange": {
+    "prefix": "forrange",
+    "body": [
+      "for (int ${1:i} : ${2:0}..${3:n}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Half-open integer range loop [lo, hi)"
   },
   "foreach": {
     "prefix": "foreach",
@@ -91,6 +109,24 @@
     ],
     "description": "If statement"
   },
+  "defer": {
+    "prefix": "defer",
+    "body": [
+      "defer {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Deferred scope cleanup block (LIFO)"
+  },
+  "try-else": {
+    "prefix": "tryelse",
+    "body": [
+      "${1:auto} ${2:value} = ${3:expr} else (e) {",
+      "\t$0",
+      "};"
+    ],
+    "description": "Handle a T! result with else (e)"
+  },
   "switch": {
     "prefix": "switch",
     "body": [
@@ -102,6 +138,28 @@
       "}"
     ],
     "description": "Switch (no fallthrough)"
+  },
+  "switch-exhaustive": {
+    "prefix": "switch!",
+    "body": [
+      "switch! (${1:enum_value}) {",
+      "\tcase .${2:First}:",
+      "\t\t$0",
+      "}"
+    ],
+    "description": "Exhaustive enum switch"
+  },
+  "switch-type": {
+    "prefix": "typeswitch",
+    "body": [
+      "switch (${1:value}) {",
+      "\tcase ${2:Type} ${3:v}:",
+      "\t\t$0",
+      "\tdefault:",
+      "\t\t",
+      "}"
+    ],
+    "description": "Type switch over an interface or Any"
   },
   "switch-like": {
     "prefix": "switchlike",
@@ -116,6 +174,32 @@
       "}"
     ],
     "description": "Switch on a string with a glob pattern and capture"
+  },
+  "test": {
+    "prefix": "test",
+    "body": [
+      "test \"${1:description}\" {",
+      "\tassert(${2:true});$0",
+      "}"
+    ],
+    "description": "Built-in test block (run with loki -test)"
+  },
+  "query": {
+    "prefix": "query",
+    "body": [
+      "from ${1:items} as ${2:x}",
+      "|> where ${3:x.active}",
+      "|> order ${4:x.id} asc",
+      "|> take ${5:10}$0"
+    ],
+    "description": "Unified query pipeline (slices, SQLite, columnar)"
+  },
+  "comprehension": {
+    "prefix": "comp",
+    "body": [
+      "[${1:x} for ${2:x} in ${3:items} if ${4:true}]$0"
+    ],
+    "description": "List comprehension"
   },
   "spawn": {
     "prefix": "spawn",
@@ -137,8 +221,9 @@
     "body": [
       "Event ev = {};",
       "",
-      "bool init() {",
-      "\treturn window_open(\"${1:Loki game}\", ${2:800}, ${3:600});",
+      "bool! init() {",
+      "\ttry window_open(\"${1:Loki game}\", ${2:800}, ${3:600});",
+      "\treturn true;",
       "}",
       "",
       "bool frame(float dt) {",
@@ -156,6 +241,55 @@
       "}"
     ],
     "description": "init/frame skeleton for loki/sdl3"
+  },
+  "synth-setup": {
+    "prefix": "synthinit",
+    "body": [
+      "import \"loki:synth\";",
+      "",
+      "void setup_synth() {",
+      "\tsynth.Instrument lead = synth.instrument(.Square);",
+      "\tlead.duty = ${1:0.25};",
+      "\tlead.attack = ${2:0.01};",
+      "\tlead.decay = ${3:0.15};",
+      "\tlead.sustain = ${4:0.4};",
+      "\tlead.release = ${5:0.2};",
+      "\tlead.cutoff = ${6:2400};",
+      "\tlead.reverb = ${7:0.25};",
+      "\tsynth.define(0, lead);",
+      "\tsynth.set_instrument(0, lead);",
+      "\tsynth.reverb(0.6, 0.4, 0.25);",
+      "\tsynth.set_bpm(${8:120}, 4);",
+      "\t$0",
+      "}"
+    ],
+    "description": "Set up a loki:synth instrument, reverb, and BPM"
+  },
+  "synth-instrument": {
+    "prefix": "synthinst",
+    "body": [
+      "synth.Instrument ${1:inst} = synth.Instrument{",
+      "\t.wave = .${2|Square,Saw,Triangle,Sine,Noise,Table|},",
+      "\t.duty = ${3:0.5},",
+      "\t.attack = ${4:0.01}, .decay = ${5:0.1}, .sustain = ${6:0.5}, .release = ${7:0.15},",
+      "\t.cutoff = ${8:3000}, .resonance = ${9:0.2},",
+      "\t.volume = ${10:0.8}, .reverb = ${11:0.2}",
+      "};$0"
+    ],
+    "description": "loki:synth Instrument literal"
+  },
+  "synth-pattern": {
+    "prefix": "synthpat",
+    "body": [
+      "try synth.pattern(${1:0}, [",
+      "\t\"${2:C-4 0 56} | .        | .        | .\",",
+      "\t\"${3:E-4 0 52} | .        | .        | .\",",
+      "\t\"${4:G-4 0 56} | .        | .        | .\",",
+      "\t\"${5:C-5 0 60} | .        | .        | .\"",
+      "]);",
+      "synth.play_song([${1:0}], ${6:6}, ${7:true});$0"
+    ],
+    "description": "loki:synth tracker pattern and play_song"
   },
   "import": {
     "prefix": "import",

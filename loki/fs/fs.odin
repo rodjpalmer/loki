@@ -97,6 +97,51 @@ extern LocalPath! local_mkdir(LocalPath p, string name);
 extern LocalPath! local_rmdir(LocalPath p, string name);
 extern LocalFile! local_create(LocalPath p, string name, string mode);
 extern LocalFile! local_open(LocalPath p, string mode);
+
+// Zip / .pak archive provider (implements fs.Path and fs.File).
+extern ZipPath! zip(string path, bool writable = false);
+extern ZipPath! zip_create(string path);
+extern ZipPath! zip_bytes(binary data);
+
+struct ZipFile {
+    PathType type;
+    string name;
+    string archive;
+    string entry;
+    string mode;
+    int pos;
+    bool started;
+    bool closed;
+    bool writable;
+    binary blob;
+    binary! read(int count) { return zip_read(this, count); }
+    void! write(binary data) { return zip_write(this, data); }
+    void close() { closed = true; }
+    void! delete() { return zip_delete(this); }
+}
+
+struct ZipPath {
+    PathType type;
+    string name;
+    string archive;
+    string entry;
+    bool writable;
+    binary blob;
+    Path[]! list(string pattern) { return zip_list(this, pattern); }
+    Path! mkdir(string name) { return zip_mkdir(this, name); }
+    Path! rmdir(string name) { return zip_rmdir(this, name); }
+    File! create(string name, string mode) { return zip_create_file(this, name, mode); }
+    File! open(string mode) { return zip_open_file(this, mode); }
+}
+
+extern binary!  zip_read(ZipFile f, int count);
+extern void!    zip_write(ZipFile f, binary data);
+extern void!    zip_delete(ZipFile f);
+extern Path[]!  zip_list(ZipPath p, string pattern);
+extern ZipPath! zip_mkdir(ZipPath p, string name);
+extern ZipPath! zip_rmdir(ZipPath p, string name);
+extern ZipFile! zip_create_file(ZipPath p, string name, string mode);
+extern ZipFile! zip_open_file(ZipPath p, string mode);
 `
 
 // Call before vm_load.
@@ -111,6 +156,7 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "fs.local_rmdir", local_rmdir)
 	loki.vm_bind(vm, "fs.local_create", local_create)
 	loki.vm_bind(vm, "fs.local_open", local_open)
+	register_zip(vm)
 }
 
 // --- helpers ------------------------------------------------------------------

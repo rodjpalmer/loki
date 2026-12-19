@@ -40,6 +40,8 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 
 `g3d.Mesh` has `vertices` and `triangles`, which are counts.
 
+`g3d.Model` holds `ModelPart[] parts`, where each `g3d.ModelPart` has `string name`, `Mesh mesh`, and `Material material`.
+
 | Signature | Notes |
 |---|---|
 | `Material material(int r, int g, int b)` | lit and opaque, with a little shine |
@@ -59,6 +61,10 @@ Centred on the origin.
 | `Mesh cylinder(float radius, float height, int segments)` | |
 | `Mesh mesh(float[] vertices, int[] indices)` | your own: 12 floats a vertex, `x y z nx ny nz u v r g b a`, with colours 0..1 |
 | `Mesh! load_obj(string path)` | a Wavefront `.obj`; returns `.NotFound` / `.Invalid` on error |
+| `Mesh! load_gltf_mesh(string path)` | a glTF 2.0 (`.gltf`/`.glb`) flattened into one `Mesh` (with node world transforms and base-color tints baked in) |
+| `Model! load_gltf(string path)` | a glTF 2.0 (`.gltf`/`.glb`) preserving parts, PBR base colors, and embedded/external textures |
+| `void draw_model(Model m, Transform t)` | draws all parts of a `Model` inside a `g3d` pass |
+| `void free_model(Model m)` | frees all part meshes in a `Model` |
 | `void free_mesh(Mesh m)` | |
 
 ## Drawing

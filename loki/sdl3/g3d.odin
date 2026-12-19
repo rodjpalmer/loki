@@ -61,6 +61,16 @@ struct Material {
 
 struct Mesh { int id; int vertices; int triangles; }
 
+struct ModelPart {
+    string name;
+    Mesh mesh;
+    Material material;
+}
+
+struct Model {
+    ModelPart[] parts;
+}
+
 extern Material  material(int r, int g, int b);     // lit, opaque, a little shine
 extern Material  textured(Texture t);
 extern Transform at(float x, float y, float z);
@@ -73,8 +83,12 @@ extern Mesh  sphere(float radius, int segments);         // segments around (16.
 extern Mesh  cylinder(float radius, float height, int segments);
 extern Mesh  mesh(float[] vertices, int[] indices);      // 12 floats a vertex:
                                                           //   x y z  nx ny nz  u v  r g b a (0..1)
-extern Mesh! load_obj(string path);                      // Wavefront .obj
-extern void  free_mesh(Mesh m);
+extern Mesh!  load_obj(string path);                     // Wavefront .obj
+extern Mesh!  load_gltf_mesh(string path);               // glTF 2.0 (.gltf/.glb), flattened to one Mesh
+extern Model! load_gltf(string path);                    // glTF 2.0 (.gltf/.glb), preserving parts, materials & textures
+extern void   draw_model(Model m, Transform t);
+extern void   free_model(Model m);
+extern void   free_mesh(Mesh m);
 
 // a pass: lights and fog reset to the defaults at every begin
 extern void  begin(gpu.Target t, Camera c, int r, int g, int b);   // clears to the colour
@@ -227,6 +241,7 @@ register_g3d :: proc(vm: ^loki.VM) {
 		if !ok do return loki.vm_fail(vm, .Invalid, "%s: not a usable .obj model", loki.as_string(a[0]))
 		return mesh_handle(vm, b)
 	})
+	register_gltf(vm)
 	bind_main(vm, "g3d.free_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := handle_id(a[0])
 		if id >= 1 && id <= len(g3d.meshes) && g3d.meshes[id - 1].used {
@@ -664,8 +679,8 @@ builder :: proc() -> Builder {
 }
 
 @(private)
-vertex :: proc(b: ^Builder, p, n: Vec3, u, v: f32) -> u32 {
-	append(&b.verts, p.x, p.y, p.z, n.x, n.y, n.z, u, v, 1, 1, 1, 1)
+vertex :: proc(b: ^Builder, p, n: Vec3, u, v: f32, col := [4]f32{1, 1, 1, 1}) -> u32 {
+	append(&b.verts, p.x, p.y, p.z, n.x, n.y, n.z, u, v, col.x, col.y, col.z, col.w)
 	return u32(len(b.verts) / FLOATS_PER_VERTEX - 1)
 }
 

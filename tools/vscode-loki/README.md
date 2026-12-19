@@ -1,7 +1,8 @@
 # Loki for Visual Studio Code
 
-Syntax highlighting, editing support and snippets for **Loki**, the scripting language in this repository.
+Syntax highlighting, `.loki` file icon, editing support and snippets for **Loki**, the scripting language in this repository.
 
-- Highlighting for keywords, types, functions and methods, enums (`Tile.Empty` and `.Empty`), strings with escapes (`\u00e9`, `\U0001F600`, `\x41`), rune literals, numbers, and glob patterns inside `like` / `ilike` strings (`*`, `?`, `[a-z]`)
-- `//` and `/* */` comment toggling, bracket matching, auto-closing quotes and brackets, indentation after `{` and `case ...:`
-- Snippets: `struct`, `interface`, `enum`, `func`, `fn` (lambda), `for`, `foreach`, `formap`, `while`, `if`, `switch`, `switchlike`, `spawn`, `sdlgame`
+- Highlighting for keywords (`const`, `defer`, `try`, `switch!`, `test "..." { ... }`), result types (`T!`), struct `@tag` annotations, `?.` / `??` null-safety, `|>` pipes and `from ... |> ...` query pipelines, comprehensions, raw backtick strings, `0b` binary and `0x` hex literals, `#!` shebangs, enums (`Tile.Empty` and `.Empty`), strings with escapes (`\u00e9`, `\U0001F600`, `\x41`), rune literals, and glob patterns inside `like` / `ilike` strings (`*`, `?`, `[a-z]`)
+- `.loki` dark and light SVG file icons
+- `//` and `/* */` comment toggling, bracket matching, auto-closing quotes/backticks/brackets, indentation after `{` and `case ...:`
+- Snippets: `struct`, `interface`, `enum`, `func`, `funcerr`, `fn`, `for`, `forrange`, `foreach`, `formap`, `while`, `if`, `defer`, `tryelse`, `switch`, `switch!`, `typeswitch`, `switchlike`, `test`, `query`, `comp`, `spawn`, `sdlgame`, `synthinit`, `synthinst`, `synthpat`, `import`, `importas`

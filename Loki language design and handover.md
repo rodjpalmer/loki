@@ -8,8 +8,8 @@ Loki is a small, statically typed, C-syntax scripting language for games, writte
 
 **Where things stand:**
 
-- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -out:loki.exe` builds cleanly with zero errors/warnings. The core language (including `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, struct `@tag` annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`), and all new zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys`) compile and run cleanly. Every runner example in `examples/` passes `.\loki.exe -check`.
-- **Written and compile-checked, awaiting interactive GPU/audio verification by the user:** `examples/3d/scene.loki` on a real GPU, `examples/synth/song.loki` live audio playback, OGG Vorbis audio playback (`vendor:stb/vorbis` in `sdl:audio`), and the Lode Runner fix for false "caught" deaths.
+- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -out:loki.exe` and `odin build tools\loki-cli -out:loki-cli.exe` both build cleanly with zero errors/warnings. The core language (including `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, struct `@tag` annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`), and all zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:time`, `loki:fs` local + zip/pak, `loki:sys`) compile and run cleanly on both `loki.exe` and zero-DLL `loki-cli.exe`. Every runner example in `examples/` passes `.\loki.exe -check`.
+- **Written and compile-checked, awaiting interactive GPU/audio verification by the user:** `examples/3d/scene.loki` and `g3d.load_gltf` / `load_gltf_mesh` (`vendor:cgltf`) on a real GPU, `examples/synth/song.loki` live audio playback, OGG Vorbis audio playback (`vendor:stb/vorbis` in `sdl:audio`), and the Lode Runner fix for false "caught" deaths.
 - **Companion design docs in repo root:** [Loki language todo.md](Loki%20language%20todo.md), [Loki language data.md](Loki%20language%20data.md), and [Loki language assembler.md](Loki%20language%20assembler.md). Full API reference lives in `doc/API/`.
 
 **To resume in a new session:**
@@ -39,6 +39,7 @@ loki/                  package loki: the language
   math_mod.odin        loki:math (OpenSimplex2 noise, fbm, Ease, seedable Rng)
   compress.odin        loki:compress (LZ4, zlib, gzip)
   encode.odin          loki:encode (base64, hex, CSV, INI, CRC32, FNV64, SHA256, BLAKE2b)
+  regex.odin           loki:regex (core:text/regex with cached compilation)
   map.odin             ordered hash maps
   match.odin           like/ilike glob matching per grapheme
   text.odin            grapheme helpers, TEXT_PRELUDE
@@ -47,19 +48,23 @@ loki/                  package loki: the language
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
   data/                package loki_data: loki:data (SQLite dynlib + ClickHouse/Arrow columnar)
     data.odin sqlite.odin column.odin
-  fs/fs.odin           package loki_fs: loki:fs (Path/File interfaces + local provider)
+  fs/                  package loki_fs: loki:fs (Path/File interfaces, local + zip/pak providers)
+    fs.odin zip.odin
   net/                 package loki_net: loki:net (TCP Connection/Listener)
     net.odin net_windows.odin net_posix.odin
   sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
-  sdl3/                package loki_sdl3 (2D, 3D GPU, OGG/WAV audio, input, desktop, files)
+  time/                package loki_time: loki:time (Date/Time/DateTime/TimeSpan/TZ + OS locales)
+    time.odin locale_windows.odin locale_posix.odin
+  sdl3/                package loki_sdl3 (2D, 3D GPU + glTF, OGG/WAV audio, input, desktop, files)
     sdl3.odin core.odin input.odin gamepad.odin audio.odin
-    desktop.odin files.odin gpu.odin g3d.odin
+    desktop.odin files.odin gpu.odin g3d.odin gltf.odin
     shaders/mesh.vert|frag (+ .spv, embedded with #load)
   synth/synth.odin     package loki_synth: loki:synth
 std/                   std collection: strings.loki vec2.loki timer.loki
-tools/loki/main.odin   the runner (loki.exe) with script arg passthrough
+tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args
+tools/loki-cli/main.odin headless zero-DLL runner (loki-cli.exe) for CLI/servers/tests
 tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
-tools/vscode-loki/     VS Code extension (grammar, snippets), 0.2.0 vsix
+tools/vscode-loki/     VS Code extension (grammar, icons, snippets), 0.3.0 vsix
 doc/API/ & doc/HOWTO/  API references and guides
 examples/              demo, hello, sdl, loderunner, 3d, synth, files, saving, types, chat, data
 build.bat / build.sh   build the runner; build.bat copies SDL3 DLLs via `odin root`
@@ -187,7 +192,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 | `desktop.odin` | `sdl:desktop` | clipboard, message boxes (with buttons), async file/folder dialogs (result arrives as a `Dialog` event), fullscreen, window size/position/opacity/icon, display info, open URL, platform, locale, battery |
 | `files.odin` | `sdl:files` | read/write text, list/find (GlobDirectory), make\_dir, remove, rename, copy, size, modified, save\_dir, base\_dir; thread-safe |
 | `gpu.odin` | `sdl:gpu` | SPIR-V shaders, pipelines (variants per MSAA sample count), vertex/index buffers, render targets (colour + MSAA + depth), passes, uniforms, textures, draw calls |
-| `g3d.odin` | `sdl:g3d` | meshes (cube, box, plane, sphere, cylinder, OBJ, custom), camera, sun/ambient/8 point lights, fog, materials (lit, unlit, textured, transparent, wireframe), lines, grid, `project`, `mvp`/`view_projection`/`model_matrix` |
+| `g3d.odin`, `gltf.odin` | `sdl:g3d` | meshes (cube, box, plane, sphere, cylinder, OBJ, custom, glTF 2.0 / `.glb` via `vendor:cgltf` with materials & embedded/external textures), camera, sun/ambient/8 point lights, fog, materials (lit, unlit, textured, transparent, wireframe), lines, grid, `project`, `mvp`/`view_projection`/`model_matrix` |
 
 **Events.** `Event` fields: `type, key, repeat, button, x, y, dx, dy, text, w, h, id, control, value`. `EventType`: None, Quit, KeyDown, KeyUp, MouseDown, MouseUp, MouseMove, MouseWheel, Text, Resized, TextEditing, GamepadAdded, GamepadRemoved, GamepadDown, GamepadUp, GamepadAxis, TouchDown, TouchUp, TouchMove, FileDropped, FocusGained, FocusLost, Dialog. The Odin `Ev` enum in `core.odin` must stay in the same order.
 
@@ -235,27 +240,31 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 - **Waiting.** Sockets are non-blocking. Waiting calls poll in slices of at most 100 ms and check the entry's `closed` flag. `shutdown()` sets that flag everywhere, so it must run before `vm_destroy`, which joins the workers.
 - **Platform code.** `net_windows.odin` and `net_posix.odin` hold only what `core:net` lacks: poll, and a connect with a time limit. The posix file has been type-checked for Linux, macOS and FreeBSD but never run.
 
-## Data, Utilities & System (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys`)
+## Data, Utilities & System (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:time`, `loki:sys`)
 
 - **`loki:data`** (`loki/data/`, package `loki_data`): SQLite3 via `core:dynlib` (prefers `sqlite3.dll`, auto-falls back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3`) + ClickHouse/Arrow-style high-frequency columnar engine (`ColumnTable<T>`, `Batch<T>` with 4,096-row granule min/max zone maps, delta+LZ4 persistence, vectorized hash joins/bucketing/aggregation, LTTB downsampling, and `pack_f32` -> `gpu.vertex_buffer_bytes`). Both register as `vm_register_query_backend` backends for `from ... |> ...`. See [Loki language data.md](Loki%20language%20data.md) and `doc/API/data.md`.
-- **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 noise, fbm, 31 `Ease` curves, deterministic `Rng`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b).
-- **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by the runner): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runner passes args after `script.loki` (or `--`) to `sys.args()`, and lexer skips leading `#!` shebang lines.
+- **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 noise, fbm, 31 `Ease` curves, deterministic `Rng`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b), and `loki:regex` (`core:text/regex` with mutex-guarded compiled cache, `compile`, `is_match`, `find`, `find_all`, `replace`/`replace_all`, `split`).
+- **`loki:fs` zip/pak provider** (`loki/fs/zip.odin`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives via `core:archive/zip`.
+- **`loki:time`** (`loki/time/`, package `loki_time`): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA names, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`locale_windows.odin` using Win32 `GetDateFormatEx`/`GetTimeFormatEx`/`GetLocaleInfoEx`, `locale_posix.odin` fallback).
+- **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by both runners): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runners pass args after `script.loki` (or `--`) to `sys.args()`, and lexer skips leading `#!` shebang lines.
 - **`sdl:audio` OGG support:** `vendor:stb/vorbis` wired into `sound_load` (decodes `.ogg` alongside `.wav`, zero extra DLLs).
 
 ## Runner, build and tooling
 
-**Runner** (`tools/loki/main.odin`, `loki.exe`). Registers `loki_sdl3`, `loki_synth` and its own clock prelude, adds the `std` collection, loads the script, then picks a mode from what the script defines:
+**Runners:**
+- **`loki.exe`** (`tools/loki/main.odin`): registers `loki_sdl3`, `loki_synth`, `loki_fs`, `loki_net`, `loki_sys`, `loki_time`, `loki_data`, and its own clock prelude, adds the `std` collection, loads the script, then runs `-check`, `-test`, `-dis:fn`, `frame(float dt)` (game mode with hot reload), or `main()`.
+- **`loki-cli.exe`** (`tools/loki-cli/main.odin`): headless, **zero-DLL** runner registering all core + non-SDL host modules (`loki:fs`, `loki:net`, `loki:sys`, `loki:time`, `loki:data`, `std:`) with no SDL3/synth DLLs and no SDL prelude globals. Supports `-check`, `-test`, `-dis:function`, `-collection:name=dir`, `#!` shebangs, and script args.
 
 - `frame(float dt)` present: game mode. Optional `init()` (false aborts), `tick()` at a fixed rate, `shutdown()`. Hot reload of every source file; a runtime error pauses until a fix is saved.
 - otherwise `main()`: called once, an `int` result is the exit code.
 
 Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-check` (compile only), `-test` (run all `test "..." { ... }` blocks), `-dis:function`. Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
 
-**Build.** `build.bat` (Windows) runs `odin build tools\loki -out:loki.exe`, finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` next to the exe (missing DLLs make Windows exit silently with code -1073741515). `build.sh` builds `bin/loki`. Output can’t be `-out:loki` at the repo root because the `loki/` package folder exists.
+**Build.** `build.bat` (Windows) builds both `loki.exe` (`tools\loki`) and zero-DLL `loki-cli.exe` (`tools\loki-cli`), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` next to `loki.exe` (missing DLLs make Windows exit silently with code -1073741515). `build.sh` builds `bin/loki` and `bin/loki-cli`. Output can’t be `-out:loki` at the repo root because the `loki/` package folder exists.
 
 **Other hosts.** `examples/demo/main.odin` is a console host with its own natives (`draw_text(string, int, int)`, `delta_time`) that calls `update`/`command`; it’s run with `odin run examples/demo` and can’t run under the runner (its `draw_text` clashes with the SDL prelude). `examples/sdl/main.odin` is the smallest SDL host with hot reload.
 
-**VS Code extension** (`tools/vscode-loki`, version 0.2.0, packaged as `loki-language-0.2.0.vsix` with `vsce package --allow-missing-repository`): TextMate grammar `source.loki` (keywords incl. `import`, import lines with collection highlighting, types, enums, method calls, ternaries), snippets (incl. `import`, `importas`), language configuration. Tested with vscode-textmate + oniguruma over every example. Install: `code --install-extension loki-language-0.2.0.vsix`.
+**VS Code extension** (`tools/vscode-loki`, version 0.3.0, packaged as `loki-language-0.3.0.vsix`): TextMate grammar `source.loki` (full syntax including `T!`, `const`, `defer`, `try`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:synth`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.3.0.vsix`.
 
 **Shaders** (`tools/shaders`): `compile.bat` / `compile.sh` compile every `.vert`/`.frag` in a folder with `glslc` or `glslangValidator` (Vulkan SDK). SDL SPIR-V binding rules: vertex samplers set 0, vertex uniforms set 1, fragment samplers set 2, fragment uniforms set 3; entry point `main`.
 

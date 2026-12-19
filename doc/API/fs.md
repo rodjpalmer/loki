@@ -13,6 +13,11 @@ import "loki:fs";
 | Signature | Notes |
 |---|---|
 | `LocalPath! local(string path)` | a local file or folder, as an `fs.Path`. Returns `.NotFound` if it doesn't exist |
+| `ZipPath! zip(string path, bool writable = false)` | opens an existing `.zip`/`.pak` archive on disk as an `fs.Path` (read-only by default; pass `true` to allow `mkdir`/`rmdir`/`create`/`write`/`delete`) |
+| `ZipPath! zip_create(string path)` | creates a new empty writable `.zip` archive on disk and returns its root `ZipPath` |
+| `ZipPath! zip_bytes(binary data)` | opens an in-memory `.zip` archive from bytes (read-only `ZipPath`) |
+
+Both `LocalPath`/`LocalFile` and `ZipPath`/`ZipFile` implement `fs.Path` and `fs.File`, so asset-loading code written against `fs.Path` works identically on local folders, `.zip`/`.pak` files, and in-memory zip blobs.
 
 ## `fs.Path`
 

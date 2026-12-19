@@ -7,10 +7,19 @@
   ],
   "patterns": [
     {
+      "include": "#shebang"
+    },
+    {
       "include": "#comments"
     },
     {
       "include": "#import"
+    },
+    {
+      "include": "#test-block"
+    },
+    {
+      "include": "#annotations"
     },
     {
       "include": "#like-pattern"
@@ -23,6 +32,9 @@
     },
     {
       "include": "#numbers"
+    },
+    {
+      "include": "#query-stages"
     },
     {
       "include": "#declarations"
@@ -47,6 +59,14 @@
     }
   ],
   "repository": {
+    "shebang": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.shebang.loki",
+          "match": "\\A#!.*$"
+        }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -71,6 +91,33 @@
         }
       ]
     },
+    "annotations": {
+      "patterns": [
+        {
+          "match": "(@)([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.annotation.loki"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.loki"
+            }
+          }
+        }
+      ]
+    },
+    "test-block": {
+      "patterns": [
+        {
+          "match": "^\\s*(test)\\s+(?=[\"`])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.test.loki"
+            }
+          }
+        }
+      ]
+    },
     "escapes": {
       "patterns": [
         {
@@ -85,6 +132,21 @@
     },
     "strings": {
       "patterns": [
+        {
+          "name": "string.quoted.other.raw.loki",
+          "begin": "`",
+          "end": "`",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.loki"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.loki"
+            }
+          }
+        },
         {
           "name": "string.quoted.double.loki",
           "begin": "\"",
@@ -162,6 +224,10 @@
           "match": "\\b0[xX][0-9A-Fa-f_]+\\b"
         },
         {
+          "name": "constant.numeric.binary.loki",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
           "name": "constant.numeric.float.loki",
           "match": "\\b\\d[\\d_]*\\.\\d+(?:[eE][+-]?\\d+)?\\b"
         },
@@ -172,6 +238,43 @@
         {
           "name": "constant.numeric.integer.loki",
           "match": "\\b\\d[\\d_]*\\b"
+        }
+      ]
+    },
+    "query-stages": {
+      "patterns": [
+        {
+          "match": "(\\|>)\\s*(left\\s+join|union\\s+all|distinct\\s+by|where|join|derive|group|aggregate|distinct|order|skip|take|select|union|intersect|except|to_batch)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.pipe.loki"
+            },
+            "2": {
+              "name": "keyword.control.query.loki"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[=(,\\[]))\\s*(from)\\s+(?=[A-Za-z_])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.query.loki"
+            }
+          }
+        },
+        {
+          "match": "\\b(for)\\s+([A-Za-z_]\\w*)\\s+(in)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loki"
+            },
+            "2": {
+              "name": "variable.other.loki"
+            },
+            "3": {
+              "name": "keyword.operator.word.in.loki"
+            }
+          }
         }
       ]
     },
@@ -197,10 +300,10 @@
           }
         },
         {
-          "match": "\\b(extern)\\b",
+          "match": "\\b(extern|const)\\b",
           "captures": {
             "1": {
-              "name": "storage.modifier.extern.loki"
+              "name": "storage.modifier.$1.loki"
             }
           }
         }
@@ -209,7 +312,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|struct|interface|enum)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\s*\\[\\s*\\])*)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -218,6 +321,9 @@
                 },
                 {
                   "include": "#keywords"
+                },
+                {
+                  "include": "#operators"
                 }
               ]
             },
@@ -235,7 +341,7 @@
           }
         },
         {
-          "match": "\\b(print|clone|collect|make|spawn|type_of)\\s*(?=\\()",
+          "match": "\\b(print|format|assert|sort|error|clone|collect|make|spawn|type_of|find_type|items_of|keys_of)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.loki"
@@ -243,7 +349,7 @@
           }
         },
         {
-          "match": "\\b(sqrt|sin|cos|tan|atan2|abs|floor|ceil|round|pow|min|max|clamp|lerp|imin|imax|iabs|rand|rand_int|str_find|parse_int|parse_float|char|upper|lower|rune_count|runes|runes_to_string|rune_at|rune_size|utf8_valid|char_count|chars|char_at|substr|truncate|reverse|text_width|is_char_boundary)\\s*(?=\\()",
+          "match": "\\b(sqrt|sin|cos|tan|asin|acos|atan2|log|log2|log10|exp|abs|sign|floor|ceil|round|pow|min|max|clamp|lerp|move_toward|remap|wrap|is_nan|is_inf|imin|imax|iabs|rand|rand_int|rand_seed|str_find|parse_int|parse_float|char|upper|lower|rune_count|runes|runes_to_string|rune_at|rune_size|utf8_valid|is_utf8|decode_utf8|char_count|chars|char_at|substr|truncate|reverse|text_width|is_char_boundary)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.loki"
@@ -251,7 +357,7 @@
           }
         },
         {
-          "match": "\\b(?!(?:if|while|for|switch|return|fn|is|like|ilike)\\b)([a-z_]\\w*)\\s*(?=\\()",
+          "match": "\\b(?!(?:if|while|for|switch|return|fn|is|like|ilike|try|defer|const)\\b)([a-z_]\\w*)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.call.loki"
@@ -264,7 +370,7 @@
       "patterns": [
         {
           "name": "keyword.control.loki",
-          "match": "\\b(if|else|while|for|switch|case|default|return|break|continue|import)\\b"
+          "match": "\\bswitch!|\\b(if|else|while|for|switch|case|default|return|break|continue|import|try|defer)\\b"
         },
         {
           "name": "keyword.control.spawn.loki",
@@ -287,6 +393,10 @@
           "match": "\\b(true|false|null)\\b"
         },
         {
+          "name": "constant.language.math.loki",
+          "match": "\\b(PI|TAU)\\b"
+        },
+        {
           "name": "variable.language.this.loki",
           "match": "\\bthis\\b"
         }
@@ -300,7 +410,7 @@
         },
         {
           "name": "support.type.loki",
-          "match": "\\b(MessageQueue|Any|Type)\\b"
+          "match": "\\b(MessageQueue|Any|Type|TypeField|TypeKind|Error|ErrorKind)\\b"
         },
         {
           "match": "\\b(map)\\s*(?=\\[)",
@@ -350,7 +460,7 @@
           }
         },
         {
-          "match": "(\\.)\\s*(len)\\b",
+          "match": "(\\?\\.|\\.)\\s*(len)\\b",
           "captures": {
             "1": {
               "name": "punctuation.accessor.loki"
@@ -361,7 +471,7 @@
           }
         },
         {
-          "match": "(\\.)\\s*([a-z_]\\w*)\\s*(?=\\()",
+          "match": "(\\?\\.|\\.)\\s*([a-z_]\\w*)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "punctuation.accessor.loki"
@@ -372,7 +482,7 @@
           }
         },
         {
-          "match": "(\\.)\\s*([a-z_]\\w*)\\b(?!\\s*\\()",
+          "match": "(\\?\\.|\\.)\\s*([a-z_]\\w*)\\b(?!\\s*\\()",
           "captures": {
             "1": {
               "name": "punctuation.accessor.loki"
@@ -386,6 +496,18 @@
     },
     "operators": {
       "patterns": [
+        {
+          "name": "keyword.operator.pipe.loki",
+          "match": "\\|>"
+        },
+        {
+          "name": "keyword.operator.null-coalescing.loki",
+          "match": "\\?\\?"
+        },
+        {
+          "name": "keyword.operator.optional-chain.loki",
+          "match": "\\?\\."
+        },
         {
           "name": "keyword.operator.arrow.loki",
           "match": "->"

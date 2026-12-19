@@ -5,5 +5,6 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p bin
 odin build tools/loki -out:bin/loki "$@"
-echo "built bin/loki"
+odin build tools/loki-cli -out:bin/loki-cli "$@"
+echo "built bin/loki and bin/loki-cli"
 echo "try:  bin/loki examples/loderunner/loderunner.loki"

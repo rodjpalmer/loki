@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <linearGradient id="lokiGradDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <polygon points="16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5" fill="#18181B" stroke="url(#lokiGradDark)" stroke-width="2"/>
+  <path d="M11 8.5 H15 V19.5 H22 V23.5 H11 Z" fill="url(#lokiGradDark)"/>
+  <circle cx="21" cy="11.5" r="2.2" fill="#FBBF24"/>
+</svg>

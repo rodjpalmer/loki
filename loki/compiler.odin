@@ -692,7 +692,9 @@ is_builtin_type_name :: proc(name: string) -> bool {
 }
 
 // The module an identifier names (`enemies` in `enemies.spawn_wave()`),
-// unless a local, field, global or function of that name hides it.
+// unless a local, field, or global variable of that name hides it.
+// (Functions have no `.member` fields/methods, so a bare function like SDL's
+// `time()` never hides an imported module alias in `time.now()`.)
 @(private)
 module_key :: proc(c: ^Compiler, n: ^Node) -> (string, bool) {
 	if n.kind != .Ident || c.mod == nil do return "", false
@@ -704,7 +706,6 @@ module_key :: proc(c: ^Compiler, n: ^Node) -> (string, bool) {
 	}
 	if c.this_type != nil && field_index(c.this_type, n.name) >= 0 do return "", false
 	if _, g := find_global(c, n.name); g do return "", false
-	if _, f := find_func(c, n.name); f do return "", false
 	return key, true
 }
 

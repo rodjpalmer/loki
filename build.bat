@@ -27,6 +27,9 @@ if not exist "%SDL%\SDL3.dll" (
 odin build tools\loki -out:loki.exe %*
 if errorlevel 1 exit /b 1
 
+odin build tools\loki-cli -out:loki-cli.exe %*
+if errorlevel 1 exit /b 1
+
 rem /d copies only DLLs that are missing or newer, so rebuilding is quick.
 rem The image folder also holds the libraries SDL3_image loads (png, webp, ...).
 xcopy /d /y /q "%SDL%\SDL3.dll" . >nul
@@ -37,5 +40,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo built loki.exe  ^(SDL3 DLLs from %SDL%^)
+echo built loki.exe and loki-cli.exe  ^(SDL3 DLLs from %SDL%^)
 echo try:  loki examples\loderunner\loderunner.loki

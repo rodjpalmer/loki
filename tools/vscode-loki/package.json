@@ -1,19 +1,24 @@
 {
   "name": "loki-language",
   "displayName": "Loki",
-  "description": "Syntax highlighting, editing support and snippets for the Loki scripting language",
-  "version": "0.2.0",
+  "description": "Syntax highlighting, file icon, editing support and snippets for the Loki scripting language",
+  "version": "0.3.0",
   "publisher": "loki-lang",
   "license": "MIT",
+  "icon": "icons/icon.png",
   "engines": { "vscode": "^1.70.0" },
   "categories": ["Programming Languages", "Snippets"],
-  "keywords": ["loki", "scripting", "odin", "game"],
+  "keywords": ["loki", "scripting", "odin", "game", "synth", "data"],
   "contributes": {
     "languages": [
       {
         "id": "loki",
         "aliases": ["loki", "Loki"],
         "extensions": [".loki"],
+        "icon": {
+          "light": "./icons/loki-light.svg",
+          "dark": "./icons/loki.svg"
+        },
         "configuration": "./language-configuration.json"
       }
     ],

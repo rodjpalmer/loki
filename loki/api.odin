@@ -30,6 +30,7 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	register_math(vm)
 	register_compress(vm)
 	register_encode(vm)
+	register_regex(vm)
 	return vm
 }
 
