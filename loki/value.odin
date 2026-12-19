@@ -7,7 +7,7 @@ import "core:fmt"
 // Static types (owned by a Program's arena)
 // ---------------------------------------------------------------------------
 
-Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result }
+Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result, Table }
 
 Type :: struct {
 	kind:    Type_Kind,
@@ -47,7 +47,7 @@ Method :: struct {
 
 // Types whose values are references (and may be null).
 is_ref_type :: #force_inline proc(t: ^Type) -> bool {
-	return t.kind == .Struct || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue || t.kind == .Type
+	return t.kind == .Struct || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue || t.kind == .Type || t.kind == .Table
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +657,8 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 		return type_sig_equal((^Array_Obj)(v.obj).elem, t.elem)
 	case .Struct:
 		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t
+	case .Table:
+		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t.key
 	case .Func:
 		return v.kind == .Func
 	case .Queue:
@@ -682,8 +684,10 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 //  - anything satisfies an empty interface
 // `rv` is used when `t` is nil (primitive / string / slice runtime values).
 satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
+	t := t
 	kind: Type_Kind
 	if t != nil {
+		if t.kind == .Table do t = t.key
 		kind = t.kind
 	} else {
 		#partial switch rv.kind {
@@ -794,7 +798,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 	if a.kind != b.kind do return false
 	#partial switch a.kind {
 	case .Slice, .Result: return type_sig_equal(a.elem, b.elem)
-	case .Map:   return type_sig_equal(a.key, b.key) && type_sig_equal(a.elem, b.elem)
+	case .Map, .Table: return type_sig_equal(a.key, b.key) && type_sig_equal(a.elem, b.elem)
 	case .Func:
 		if len(a.params) != len(b.params) || !type_sig_equal(a.ret, b.ret) do return false
 		for p, i in a.params {
@@ -811,6 +815,7 @@ type_name :: proc(t: ^Type) -> string {
 	if t.kind == .Slice do return fmt.tprintf("%s[]", type_name(t.elem))
 	if t.kind == .Result do return fmt.tprintf("%s!", type_name(t.elem))
 	if t.kind == .Map do return fmt.tprintf("map[%s]%s", type_name(t.key), type_name(t.elem))
+	if t.kind == .Table do return fmt.tprintf("%s<%s>", type_name(t.key), type_name(t.elem))
 	if t.kind == .Func do return func_type_name(t.params, t.ret, context.temp_allocator)
 	return t.name
 }

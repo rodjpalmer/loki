@@ -36,16 +36,19 @@ All packages below were confirmed present in the local Odin installation (`odin 
   - Implement `fs.Path` / `fs.File` over a `.zip`/`.pak` archive so games load assets with the same API as local folders.
 - [ ] **Game math & seedable RNG** — `core:math/noise`, `core:math/ease`, `core:math/rand`
   - Expose Perlin/Simplex noise, standard easing functions, and a seedable RNG for deterministic levels and replays.
-- [ ] **Encodings** — `core:encoding/base64`, `hex`, `ini`, `csv`, `xml`, `uuid`
-  - `base64`/`hex` for `binary` interop; `ini`/`csv`/`xml` for configs, localization tables, and Tiled `.tmx` maps; `uuid` for entity/save/network IDs.
+- [ ] **Encodings** — `core:encoding/base64`, `hex`, `ini`, `csv`, `xml`
+  - `base64`/`hex` for `binary` interop; `ini`/`csv`/`xml` for configs, localization tables, and Tiled `.tmx` maps.
+- [ ] **`loki:uuid` (UUID support)** — `core:encoding/uuid` (tiny, ~100–200 lines)
+  - Expose `v4()` (random), `v7()` (time-ordered, sortable), optional `v8_hash()`, `parse(string) -> UUID!`, `to_string()`, `to_bytes()` / `from_bytes(binary) -> UUID!`, `version()`, and `time_v7()` (pairs cleanly with `loki:time`, saves, and entity/network IDs). Zero DLLs, thread-safe.
 - [ ] **Hashing & checksums** — `core:hash`, `core:crypto/sha2`, `blake2b`, `hmac`
   - Save integrity checksums, cache keys, and deterministic hashing.
 - [ ] **TLS for `loki:net`** — `core:crypto/tls`, `core:crypto/cert_store`
   - Upgrade TCP connections in `loki:net` to TLS/HTTPS without pulling in OpenSSL DLLs. (Optional later: `core:crypto/chacha20poly1305` / `ed25519` for encrypted saves or signed asset packs.)
 - [ ] **Regex** — `core:text/regex`
   - Complement grapheme `like`/`ilike` globs when scripts need full regex; invalid patterns return `T!`.
-- [ ] **Wall-clock dates & timestamps** — `core:time/datetime`, `timezone`, `iso8601`, `rfc3339`
-  - Save-slot dates, logs, and chat timestamps (alongside monotonic `time()`).
+- [ ] **`loki:time` (Date, Time, DateTime, TimeSpan + locale display)** — `core:time/datetime`, `timezone`, `iso8601`, `rfc3339`
+  - **Scope 1 (small, ~1–2 days):** `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (local + IANA/TZif), `now()`, arithmetic, validation (`T!` on invalid dates/timezones/parses), ISO 8601 / RFC 3339 wire formats, custom format tokens, thread-safe.
+  - **Scope 2 (medium, ~3–5 days total):** thin `time_windows.odin` / `time_posix.odin` layer (matching `loki/net/`) using `GetDateFormatEx` / `GetTimeFormatEx` / `GetLocaleInfoEx` on Windows and `newlocale` / `strftime_l` / `nl_langinfo_l` on POSIX for localized display formatting, month/weekday names, and 12h/24h preference (keep parsing/serialization strictly ISO 8601 / RFC 3339; skip full CLDR/ICU tables unless non-Gregorian calendars or localized freeform parsing are needed).
 - [ ] **Path helpers** — `core:path/slashpath`, `core:path/filepath`
   - Cross-platform path joining, normalization, and extension utilities for `loki:fs` and `loki/module.odin`.
 
@@ -71,6 +74,8 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
   - Simpler than implementing HTTP on top of `loki:net` + `core:crypto/tls`, though it adds a Windows DLL to ship.
 - [ ] **Rollback netcode** — `vendor:ggpo`
   - Niche, for fighting/arcade multiplayer if ever needed.
+- [x] **`loki:sqlite` / `loki:data` (SQLite3 + high-frequency ClickHouse/Arrow columnar engine + query language)**
+  - Implemented in `loki/data/` (`import "loki:data"`) with dynamic `core:dynlib` SQLite loading (`sqlite3.dll` → Windows built-in `winsqlite3.dll`), Arrow-aligned columnar segments with 4,096-row zone maps + delta/LZ4 persistence + LTTB downsampling + `pack_f32` → `gpu.vertex_buffer_bytes()`, and unified `from ... |> ...` + comprehension syntax. See [doc/API/data.md](doc/API/data.md).
 
 ## 5. Language, VM, and tooling gaps (vs. Lua / GDScript)
 
@@ -124,11 +129,22 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 - [ ] **Sets** — `Set` helper or `map[K]void` convention for visited grids, tags, and unique IDs.
 - [ ] **Doc comments (`///`)** — convention for future LSP hover docs and generated API docs.
 
-## 7. Suggested order
+## 7. General-purpose / CLI scripting support
+
+Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/main.odin`. What is missing for everyday CLI and automation scripts:
+
+- [ ] **`loki:sys` (or `loki:os`) module** — command-line `args()`, `env(name)` / `set_env`, `cwd()` / `chdir()`, `exit(code)`, `stdin` / `stdout` / `stderr` as `io.BinaryIO` streams, and subprocess execution (`exec`).
+- [ ] **Script argument passthrough in runner** — allow `loki script.loki -- arg1 arg2` (or trailing args after the script path; currently `tools/loki/main.odin` rejects extra positional arguments).
+- [ ] **Optional headless runner (zero DLLs)** — a lightweight host (`loki-cli` or build target) registering `loki`, `loki:fs`, `loki:net`, and `loki:sys` without `loki_sdl3`/`loki_synth` DLLs or SDL's global prelude names (`draw_text`, `time`, `sleep`, etc.).
+- [ ] **CLI polish** — skip leading `#!` shebang lines in the lexer for Unix executable scripts, and optionally add a simple REPL when run with no script.
+
+*(Also note the separate `.lasm` bytecode assembler exploration in [Loki language assembler.md](Loki%20language%20assembler.md).)*
+
+## 8. Suggested order
 
 1. **Finish the `T!` audit** across `loki/sdl3/gpu.odin`, `loki/sdl3/g3d.odin`, and `loki/synth/synth.odin`, and verify `3d` / `synth` / Lode Runner on Windows.
 2. **Quick, high-leverage language wins:** full call-stack tracebacks in `vm_raise`, `format()`/`sprintf()`, `assert()`, missing math constants/helpers, `sort(slice, cmp)`, raw/multiline strings, `0b` literals, range loops, and exhaustive `enum` `switch` checking.
-3. **Low-hanging, zero-DLL library wins:** `vendor:stb/vorbis` (closes an existing open item), `core:math/noise` + `core:math/ease` + seedable `rand`, and `core:compress/*` + `core:encoding/base64`/`hex`.
+3. **Low-hanging, zero-DLL library wins:** `vendor:stb/vorbis` (closes an existing open item), `loki:uuid`, `core:math/noise` + `core:math/ease` + seedable `rand`, `core:compress/*` + `core:encoding/base64`/`hex`, and `loki:sys` + CLI arg passthrough (plus optional headless runner).
 4. **Core language ergonomics:** `const`, `defer`, default parameter values, `?.`/`??`, smart `is` binding, field tags, and `test` blocks; later coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
 5. **Architecture showcases:** `core:archive/zip` as an `fs.Path`/`fs.File` provider, and `vendor:cgltf` in `sdl:g3d`.
-6. **Opt-in modules & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `text/regex`, `time/datetime`, and LSP/debugger.
+6. **Opt-in modules & tooling as needed:** `loki:sqlite`, `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `text/regex`, `loki:time`, `.lasm` assembler/verifier, and LSP/debugger.

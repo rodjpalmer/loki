@@ -70,8 +70,10 @@ extern string   driver();             // "vulkan"
 extern Shader!  load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
 extern Pipeline create_pipeline(PipelineDesc d);
 extern Buffer   vertex_buffer(float[] data);
+extern Buffer   vertex_buffer_bytes(binary data);        // raw packed f32/i32 bytes (e.g. from loki:data)
 extern Buffer   index_buffer(int[] indices);
 extern void     update_buffer(Buffer b, float[] data);   // vertex buffers; grows if needed
+extern void     update_buffer_bytes(Buffer b, binary data);
 extern void     free_shader(Shader s);
 extern void     free_pipeline(Pipeline p);
 extern void     free_buffer(Buffer b);
@@ -218,6 +220,14 @@ register_gpu :: proc(vm: ^loki.VM) {
 		loki.struct_set(v, "count", loki.int_value(i64(len(data))))
 		return v
 	})
+	bind_main(vm, "gpu.vertex_buffer_bytes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		bs := loki.as_bytes(a[0])
+		id := create_buffer({.VERTEX}, raw_data(bs), u32(len(bs)))
+		v := new_handle(vm, "gpu.Buffer", id)
+		loki.struct_set(v, "count", loki.int_value(i64(len(bs) / 4)))
+		return v
+	})
 	bind_main(vm, "gpu.index_buffer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_gpu(vm) do return {}
 		data := u32s_of(a[0])
@@ -232,6 +242,14 @@ register_gpu :: proc(vm: ^loki.VM) {
 		data := floats_of(a[1])
 		update_buffer(b, raw_data(data), u32(len(data) * 4))
 		loki.struct_set(a[0], "count", loki.int_value(i64(len(data))))
+		return {}
+	})
+	bind_main(vm, "gpu.update_buffer_bytes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		b := buffer_of(vm, a[0])
+		if b == nil do return {}
+		bs := loki.as_bytes(a[1])
+		update_buffer(b, raw_data(bs), u32(len(bs)))
+		loki.struct_set(a[0], "count", loki.int_value(i64(len(bs) / 4)))
 		return {}
 	})
 	bind_main(vm, "gpu.free_shader", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

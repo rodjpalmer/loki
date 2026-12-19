@@ -1,0 +1,264 @@
+// loki:data + Query Language showcase:
+//   1. General |> function pipes & list comprehensions
+//   2. In-memory slice queries (where, derive, join, group/aggregate, distinct, order, set ops)
+//   3. SQLite3 typed tables (data.Table<T>) compiling pipelines to parameterized SQL
+//   4. ClickHouse/Arrow-style columnar tables (data.ColumnTable<T>):
+//      granule zone-map pruning, hash joins, time bucketing, delta+LZ4 persistence,
+//      zero-copy to_batch, LTTB visual downsampling, and GPU-ready pack_f32()
+//
+// Run from the repository root:
+//     .\loki.exe examples\data\data_demo.loki
+
+import "loki:data";
+import "loki:fs";
+import "std:strings";
+
+// --- Domain types ---
+
+enum EnemyKind { Friendly, Goblin, Orc, Dragon }
+enum OrderStatus { Draft, Paid, Refunded }
+
+struct Enemy {
+    string    name;
+    int       hp;
+    float     dist;
+    EnemyKind kind;
+    bool is_alive() { return hp > 0; }
+}
+
+struct Customer {
+    int    id;
+    string name;
+}
+
+struct Order {
+    int         id;
+    int         customer_id;
+    OrderStatus status;
+    float       amount;
+}
+
+struct TopBuyer {
+    string name;
+    int    order_count;
+    float  total;
+}
+
+struct Tick {
+    int    ts;
+    int    player_id;
+    string zone;
+    float  x;
+    float  y;
+}
+
+struct PlayerMeta {
+    int    id;
+    string tag;
+}
+
+struct BucketSummary {
+    int   ts_bucket;
+    int   cnt;
+    float avg_y;
+    float peak_y;
+}
+
+struct PlayerHits {
+    string tag;
+    int    hits;
+}
+
+void! run_demo() {
+    // ------------------------------------------------------------------
+    // 1. General |> pipe & list comprehensions
+    // ------------------------------------------------------------------
+    print("=== 1. Pipes & List Comprehensions ===");
+    string clean = "  Hello-Loki-Data  " |> strings.trim |> lower |> strings.replace("-", "_");
+    print("piped string:", clean);
+
+    Enemy[] enemies = [
+        Enemy{"Grim",  40,  5.5, .Orc},
+        Enemy{"Pip",   10,  2.0, .Friendly},
+        Enemy{"Snag",   0,  3.0, .Goblin},
+        Enemy{"Smaug", 250, 9.0, .Dragon},
+        Enemy{"Zug",   35,  4.0, .Orc},
+        Enemy{"Krag",  60, 18.0, .Orc},
+    ];
+
+    string[] alive_names = [e.name for e in enemies if e.is_alive()];
+    print("alive:", alive_names);
+
+    Enemy[] nearby_threats =
+        from enemies as e
+        |> where e.is_alive() && e.dist < 12.0 && e.kind != .Friendly
+        |> order e.dist asc, e.hp desc
+        |> take 5;
+    print("nearby threats:", [t.name for t in nearby_threats]);
+
+    // Set operations on slices
+    int[] friends = [1, 2, 3, 4, 5];
+    int[] online  = [3, 4, 5, 6, 7];
+    int[] online_friends  = (from friends as x |> select x) |> intersect (from online as y |> select y);
+    int[] offline_friends = (from friends as x |> select x) |> except    (from online as y |> select y);
+    print("online friends:", online_friends, "| offline:", offline_friends);
+
+    // ------------------------------------------------------------------
+    // 2. SQLite3 typed tables (compiled to parameterized SQL)
+    // ------------------------------------------------------------------
+    print("\n=== 2. SQLite3 Typed Tables ===");
+    print("sqlite available:", data.sqlite_available());
+    data.DB db = try data.open(":memory:");
+
+    try db.create_table("customers", type_of(Customer));
+    try db.create_table("orders",    type_of(Order));
+
+    auto customers = try db.table("customers", type_of(Customer));
+    auto orders    = try db.table("orders",    type_of(Order));
+
+    try customers.insert_many([
+        Customer{1, "Ada"},
+        Customer{2, "Alan"},
+        Customer{3, "Grace"},
+        Customer{4, "Arthur"},
+    ]);
+    try orders.insert_many([
+        Order{101, 1, .Paid,     80.0},
+        Order{102, 1, .Paid,    140.0},
+        Order{103, 2, .Paid,     60.0},
+        Order{104, 2, .Draft,   500.0},
+        Order{105, 3, .Paid,    320.0},
+        Order{106, 4, .Paid,    150.0},
+        Order{107, 4, .Refunded, 90.0},
+    ]);
+
+    float min_spend = 100.0;
+    TopBuyer[] top = try
+        from customers as c
+        |> join orders as o on o.customer_id == c.id
+        |> where o.status == .Paid && c.name ilike "a*"
+        |> group c.id, c.name
+           aggregate {
+               order_count = count(),
+               total       = sum(o.amount),
+           }
+        |> where total >= min_spend
+        |> order total desc
+        |> take 10
+        |> select TopBuyer{ .name = c.name, .order_count = order_count, .total = total };
+
+    print("SQL top A-buyers (>= 100):");
+    for (TopBuyer tb : top) {
+        print("  ", tb.name, "orders:", tb.order_count, "total:", tb.total);
+    }
+
+    db.close();
+
+    // ------------------------------------------------------------------
+    // 3. ClickHouse / Arrow-Style High-Frequency Columnar Engine
+    // ------------------------------------------------------------------
+    print("\n=== 3. High-Frequency Columnar Engine ===");
+    auto ticks = try data.column_table("ticks", type_of(Tick));
+    try ticks.set_sort_key("ts");
+
+    // Ingest 20,000 telemetry ticks (5 granules of 4,096 rows)
+    Tick[] chunk;
+    string[] zones = ["spawn", "forest", "citadel", "abyss"];
+    for (int i = 0; i < 20000; i++) {
+        float phase = float(i) * 0.01;
+        chunk.push(Tick{
+            .ts        = i,
+            .player_id = (i % 4) + 1,
+            .zone      = zones[i % 4],
+            .x         = float(i) * 0.1,
+            .y         = sin(phase) * 50.0 + float(i % 17),
+        });
+    }
+    try ticks.append_many(chunk);
+    try ticks.flush();
+    print("ingested rows:", ticks.row_count(), "| segments:", ticks.segment_count());
+
+    // Range query demonstrating ClickHouse min/max granule zone-map pruning
+    int lo_ts = 18000;
+    int hi_ts = 19000;
+    Tick[] recent = try
+        from ticks as t
+        |> where t.ts >= lo_ts && t.ts < hi_ts && t.zone == "citadel"
+        |> order t.ts desc
+        |> take 5;
+    print("zone-map pruned granules:", ticks.last_pruned_granules(), "| top matching rows:", recent.len);
+    for (Tick r : recent) print("  ts:", r.ts, "zone:", r.zone, "y:", r.y);
+
+    // Time-bucketed aggregation (5,000-tick windows)
+    BucketSummary[] buckets = try
+        from ticks as t
+        |> group bucket(t.ts, 5000)
+           aggregate {
+               cnt    = count(),
+               avg_y  = avg(t.y),
+               peak_y = max(t.y),
+           }
+        |> order ts asc
+        |> select BucketSummary{ .ts_bucket = ts, .cnt = cnt, .avg_y = avg_y, .peak_y = peak_y };
+    print("5000-tick buckets:");
+    for (BucketSummary b : buckets) {
+        print("  bucket:", b.ts_bucket, "count:", b.cnt, "avg_y:", round(b.avg_y), "peak_y:", round(b.peak_y));
+    }
+
+    // Columnar hash join (ticks joined to players)
+    auto pmeta = try data.column_table("players", type_of(PlayerMeta));
+    try pmeta.append_many([
+        PlayerMeta{1, "alpha"},
+        PlayerMeta{2, "bravo"},
+        PlayerMeta{3, "charlie"},
+        PlayerMeta{4, "delta"},
+    ]);
+    try pmeta.flush();
+
+    PlayerHits[] hits = try
+        from ticks as t
+        |> where t.ts >= 19000
+        |> join pmeta as p on t.player_id == p.id
+        |> group p.tag
+           aggregate { hits = count() }
+        |> order hits desc, p.tag asc
+        |> select PlayerHits{ .tag = p.tag, .hits = hits };
+    print("columnar hash join (ts >= 19000):");
+    for (PlayerHits h : hits) print("  player:", h.tag, "hits:", h.hits);
+
+    // Zero-copy batch + LTTB visual downsampling + packed f32 GPU vertex bytes
+    auto batch = try
+        from ticks as t
+        |> where t.ts >= 10000
+        |> to_batch;
+    print("zero-copy batch:", batch.arrow_info());
+
+    auto plot = try batch.downsample_lttb("x", "y", 64);
+    binary gpu_verts = try plot.pack_f32(["x", "y"]);
+    print("LTTB plot points:", plot.len(), "| packed GPU f32 bytes:", gpu_verts.len);
+
+    // Delta + LZ4 compressed persistence round-trip
+    string save_path = "examples/data/ticks_tmp.lkc";
+    try ticks.save(save_path);
+    auto reloaded = try data.load_column_table(save_path, type_of(Tick));
+    Tick[] check = try from reloaded as t |> where t.ts == 12345;
+    print("reloaded rows:", reloaded.row_count(), "| ts=12345 zone:", check[0].zone);
+
+    // Cleanup temp file and handles
+    reloaded.close();
+    plot.close();
+    batch.close();
+    pmeta.close();
+    ticks.close();
+    fs.Path tmp_p = try fs.local(save_path);
+    fs.File tmp_f = try tmp_p.open("w");
+    try tmp_f.delete();
+}
+
+int main() {
+    run_demo() else (e) {
+        print("FAILED:", e.kind, e.message);
+        return 1;
+    };
+    return 0;
+}

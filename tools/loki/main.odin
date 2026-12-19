@@ -49,6 +49,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import loki "../../loki"
+import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_net "../../loki/net"
 import loki_sdl3 "../../loki/sdl3"
@@ -131,6 +132,8 @@ run :: proc() -> int {
 	loki_synth.register(vm)
 	defer loki_synth.shutdown()
 	loki_fs.register(vm)
+	loki_data.register(vm)
+	defer loki_data.shutdown()
 	loki_net.register(vm)
 	defer loki_net.shutdown() // before vm_destroy, which waits for workers
 	register_clock(vm)

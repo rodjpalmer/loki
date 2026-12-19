@@ -15,6 +15,11 @@ Native_Entry :: struct {
 	thread_safe: bool, // may be called from spawned functions (worker threads)
 }
 
+Query_Backend_Entry :: struct {
+	p:           Query_Backend_Proc,
+	thread_safe: bool,
+}
+
 Prelude_Source :: struct {
 	name:   string,
 	source: string,
@@ -44,7 +49,8 @@ VM :: struct {
 	is_worker: bool,              // running a spawned function on its own thread
 	workers:   [dynamic]^thread.Thread, // threads this VM spawned
 
-	natives:  map[string]Native_Entry,
+	natives:        map[string]Native_Entry,
+	query_backends: map[string]Query_Backend_Entry,
 	preludes: [dynamic]Prelude_Source, // declarations libraries add (vm_add_prelude)
 	collections: map[string]string,   // import "name:..." -> folder (vm_add_collection)
 	modules:     map[string]string,   // in-memory modules: "sdl:gpu" -> source (vm_add_module)
@@ -1111,6 +1117,31 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			slice_remove(&hdr, int(idx), prog.types[ins.a].elem)
 			stack[sp - 2] = hdr
 			vm.sp -= 1
+
+		case .Run_Query:
+			plan := prog.queries[ins.a]
+			n_src := int(ins.b & 0xFFFF)
+			n_prm := int((ins.b >> 16) & 0xFFFF)
+			total := n_src + n_prm
+			base := sp - total
+			// Copy slices out of the stack before calling closures/backends, since
+			// in-memory query closures execute on this same VM stack.
+			sources := make([]Value, n_src, vm.allocator)
+			params  := make([]Value, n_prm, vm.allocator)
+			for i in 0 ..< n_src do sources[i] = stack[base + i]
+			for i in 0 ..< n_prm do params[i]  = stack[base + n_src + i]
+			vm.sp = base
+			res, ok := execute_query(vm, plan, sources, params)
+			for v in sources do release(v)
+			for v in params do release(v)
+			delete(sources, vm.allocator)
+			delete(params, vm.allocator)
+			if !ok {
+				release(res)
+				return unwind(vm, base_sp, start_fc)
+			}
+			stack[vm.sp] = res
+			vm.sp += 1
 		}
 	}
 }

@@ -237,7 +237,7 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		return enc_fail(e, "a function can't be saved")
 	case .Queue:
 		return enc_fail(e, "a MessageQueue can't be saved")
-	case .Void, .Null, .Interface, .Result:
+	case .Void, .Null, .Interface, .Result, .Table:
 		return enc_fail(e, "'%s' can't be saved", type_name(t))
 	}
 	return true

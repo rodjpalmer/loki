@@ -20,6 +20,8 @@ Node_Kind :: enum u8 {
 	Spawn,      // spawn(a, b)
 	Try,        // try a
 	Else,       // a else b  |  a else (name) { c }  |  a else return/break/continue (c)
+	Query,      // from a [as name] |> list (Query_Stage nodes)
+	Query_Stage,// one |> stage inside a Query
 	// statement-only expressions
 	Assign, Inc_Dec,
 	// statements
@@ -42,7 +44,10 @@ Node :: struct {
 	a, b, c, d: ^Node,
 	list:  [dynamic]^Node,
 	vals:  [dynamic]^Node,  // `key: value` entries of a brace literal (nil when absent)
-	names: [dynamic]string, // struct literal designators ("" = positional)
+	names: [dynamic]string, // struct literal designators ("" = positional); query field names
+	flags: [dynamic]bool,   // query order desc flags
+	stage: Query_Stage_Kind,// Query_Stage kind
+	set_op: Query_Set_Kind, // Query_Stage Set_Op kind
 	texpr: ^Type_Expr,
 	fdecl: ^Func_Decl, // Lambda
 	module: ^Module,   // global Var_Decl: the module it belongs to
@@ -54,6 +59,7 @@ Type_Expr :: struct {
 	line: int,
 	key:  ^Type_Expr, // map[key]val
 	val:  ^Type_Expr,
+	arg:  ^Type_Expr, // parameterized table type: Table<T> / ColumnTable<T> / Batch<T>
 	is_fn:  bool,     // fn(params) -> ret
 	params: [dynamic]^Type_Expr,
 	ret:    ^Type_Expr, // nil = void
@@ -320,6 +326,11 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 		}
 		te.name = full
 	}
+	if at(p, .Lt) {
+		advance(p)
+		te.arg = parse_plain_type(p)
+		expect(p, .Gt, "after type argument")
+	}
 	for at(p, .LBracket) && peek(p, 1).kind == .RBracket {
 		advance(p); advance(p)
 		te.dims += 1
@@ -334,6 +345,17 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 	if t.kind == .K_Auto || t.kind == .K_Map || t.kind == .K_Fn do return true
 	k := type_name_len(p)
 	if k == 0 do return false
+	if peek(p, k).kind == .Lt {
+		depth := 1
+		k += 1
+		for depth > 0 {
+			tk := peek(p, k).kind
+			if tk == .EOF || tk == .Semi || tk == .LBrace || tk == .RBrace do return false
+			if tk == .Lt do depth += 1
+			else if tk == .Gt do depth -= 1
+			k += 1
+		}
+	}
 	for peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket do k += 2
 	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
 	return peek(p, k).kind == .Ident
@@ -702,7 +724,7 @@ parse_expr :: proc(p: ^Parser) -> ^Node {
 
 @(private="file")
 parse_ternary :: proc(p: ^Parser) -> ^Node {
-	cond := parse_binary(p, 1)
+	cond := parse_pipe(p)
 	if at(p, .Question) {
 		t := advance(p)
 		n := new_node(.Ternary, t.line)
@@ -713,6 +735,56 @@ parse_ternary :: proc(p: ^Parser) -> ^Node {
 		return n
 	}
 	return cond
+}
+
+@(private="file")
+at_ident :: #force_inline proc(p: ^Parser, word: string, k := 0) -> bool {
+	t := peek(p, k)
+	return t.kind == .Ident && t.text == word
+}
+
+@(private="file")
+accept_ident :: proc(p: ^Parser, word: string) -> bool {
+	if at_ident(p, word) { advance(p); return true }
+	return false
+}
+
+// Left-to-right pipe:
+//   x |> f          -> f(x)
+//   x |> f(a, b)    -> f(x, a, b)
+//   q |> union r    -> set operation stage
+@(private="file")
+parse_pipe :: proc(p: ^Parser) -> ^Node {
+	left := parse_binary(p, 1)
+	for !p.failed && at(p, .PipeGt) {
+		t := advance(p)
+		if at_ident(p, "union") || at_ident(p, "intersect") || at_ident(p, "except") {
+			st := parse_query_stage(p, t.line)
+			if left.kind == .Query {
+				append(&left.list, st)
+			} else {
+				q := new_node(.Query, t.line)
+				q.a = left
+				append(&q.list, st)
+				left = q
+			}
+			continue
+		}
+		rhs := parse_binary(p, 1)
+		if rhs.kind == .Call {
+			new_args := make([dynamic]^Node, 0, len(rhs.list) + 1)
+			append(&new_args, left)
+			append(&new_args, ..rhs.list[:])
+			rhs.list = new_args
+			left = rhs
+		} else {
+			call := new_node(.Call, t.line)
+			call.a = rhs
+			append(&call.list, left)
+			left = call
+		}
+	}
+	return left
 }
 
 @(private="file")
@@ -936,10 +1008,41 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		return e
 	case .LBracket:
 		advance(p)
+		if at(p, .RBracket) {
+			advance(p)
+			return new_node(.Array_Lit, t.line)
+		}
+		first := parse_expr(p)
+		// List comprehension shorthand: [expr for x in xs] / [expr for x in xs if cond]
+		if accept(p, .K_For) {
+			alias := expect(p, .Ident, "loop variable").text
+			if !accept_ident(p, "in") {
+				error(p, peek(p).line, "expected 'in' in list comprehension")
+			}
+			src := parse_expr(p)
+			cond: ^Node
+			if accept(p, .K_If) do cond = parse_expr(p)
+			expect(p, .RBracket)
+			q := new_node(.Query, t.line)
+			q.a = src
+			q.name = alias
+			if cond != nil {
+				ws := new_node(.Query_Stage, cond.line)
+				ws.stage = .Where
+				ws.a = cond
+				append(&q.list, ws)
+			}
+			ss := new_node(.Query_Stage, first.line)
+			ss.stage = .Select
+			ss.a = first
+			append(&q.list, ss)
+			return q
+		}
 		n := new_node(.Array_Lit, t.line)
-		for !p.failed && !at(p, .RBracket) {
+		append(&n.list, first)
+		for !p.failed && accept(p, .Comma) {
+			if at(p, .RBracket) do break
 			append(&n.list, parse_expr(p))
-			if !accept(p, .Comma) do break
 		}
 		expect(p, .RBracket)
 		return n
@@ -958,6 +1061,10 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		expect(p, .RParen)
 		return n
 	case .Ident:
+		// Contextual `from <source> [as <alias>] |> ...` query pipeline
+		if t.text == "from" && looks_like_query_from(p) {
+			return parse_query(p)
+		}
 		// Typed compound literal: Vec2{1, 2}, Vec2{.x = 1}, vec2.Vec2{1, 2}
 		if full, ok := qualified_type_at(p, 0); ok && peek(p, 3).kind == .LBrace {
 			advance(p); advance(p); advance(p)
@@ -1057,4 +1164,219 @@ parse_switch :: proc(p: ^Parser) -> ^Node {
 	}
 	expect(p, .RBrace)
 	return n
+}
+
+// ---------------------------------------------------------------------------
+// Query pipelines: from <src> [as <alias>] |> <stage> |> ...
+// ---------------------------------------------------------------------------
+
+// Disambiguates `from <expr> [as <alias>] |> ...` from a variable or function
+// named `from` (e.g. `int from = 0;`, `from.read_line()`, `from(x)`).
+@(private="file")
+looks_like_query_from :: proc(p: ^Parser) -> bool {
+	k := 1
+	t := peek(p, k)
+	#partial switch t.kind {
+	case .Ident, .K_This:
+		k += 1
+	case .LParen, .LBracket:
+		open := t.kind
+		close: Tok = .RParen if open == .LParen else .RBracket
+		depth := 1
+		k += 1
+		for depth > 0 {
+			tk := peek(p, k).kind
+			if tk == .EOF do return false
+			if tk == open do depth += 1
+			else if tk == close do depth -= 1
+			k += 1
+		}
+	case:
+		return false
+	}
+	// Skip postfix chains: `.field`, `(...)`, `[...]`
+	for {
+		tk := peek(p, k).kind
+		if tk == .Dot && peek(p, k + 1).kind == .Ident {
+			k += 2
+		} else if tk == .LParen || tk == .LBracket {
+			open := tk
+			close: Tok = .RParen if open == .LParen else .RBracket
+			depth := 1
+			k += 1
+			for depth > 0 {
+				nt := peek(p, k).kind
+				if nt == .EOF do return false
+				if nt == open do depth += 1
+				else if nt == close do depth -= 1
+				k += 1
+			}
+		} else {
+			break
+		}
+	}
+	after := peek(p, k)
+	if after.kind == .PipeGt do return true
+	if after.kind == .Ident && after.text == "as" && peek(p, k + 1).kind == .Ident do return true
+	return false
+}
+
+// Expression inside a query stage: allows binary & ternary, stops before `|>`.
+@(private="file")
+parse_stage_expr :: proc(p: ^Parser) -> ^Node {
+	cond := parse_binary(p, 1)
+	if at(p, .Question) {
+		t := advance(p)
+		n := new_node(.Ternary, t.line)
+		n.a = cond
+		n.b = parse_stage_expr(p)
+		expect(p, .Colon)
+		n.c = parse_stage_expr(p)
+		return n
+	}
+	return cond
+}
+
+@(private="file")
+parse_query :: proc(p: ^Parser) -> ^Node {
+	t := advance(p) // 'from'
+	q := new_node(.Query, t.line)
+	q.a = parse_postfix(p)
+	if accept_ident(p, "as") {
+		q.name = expect(p, .Ident, "table alias").text
+	}
+	for !p.failed && at(p, .PipeGt) {
+		pt := advance(p)
+		st := parse_query_stage(p, pt.line)
+		append(&q.list, st)
+	}
+	return q
+}
+
+@(private="file")
+parse_query_named_block :: proc(p: ^Parser, names: ^[dynamic]string, exprs: ^[dynamic]^Node) {
+	expect(p, .LBrace)
+	for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
+		nm := expect(p, .Ident, "field name").text
+		expect(p, .Eq)
+		ex := parse_stage_expr(p)
+		append(names, nm)
+		append(exprs, ex)
+		if !accept(p, .Comma) do break
+	}
+	expect(p, .RBrace)
+}
+
+@(private="file")
+parse_query_stage :: proc(p: ^Parser, line: int) -> ^Node {
+	st := new_node(.Query_Stage, line)
+	t := peek(p)
+	if t.kind != .Ident {
+		error(p, t.line, "expected a query stage after '|>', got %s", tok_name(t.kind))
+		return st
+	}
+	switch t.text {
+	case "where":
+		advance(p)
+		st.stage = .Where
+		st.a = parse_stage_expr(p)
+	case "left":
+		advance(p)
+		if !accept_ident(p, "join") {
+			error(p, peek(p).line, "expected 'join' after 'left'")
+			return st
+		}
+		st.stage = .Join
+		st.bval = true
+		st.a = parse_postfix(p)
+		if accept_ident(p, "as") do st.name = expect(p, .Ident, "join alias").text
+		if !accept_ident(p, "on") do error(p, peek(p).line, "expected 'on' in join")
+		st.b = parse_stage_expr(p)
+	case "join":
+		advance(p)
+		st.stage = .Join
+		st.a = parse_postfix(p)
+		if accept_ident(p, "as") do st.name = expect(p, .Ident, "join alias").text
+		if !accept_ident(p, "on") do error(p, peek(p).line, "expected 'on' in join")
+		st.b = parse_stage_expr(p)
+	case "derive":
+		advance(p)
+		st.stage = .Derive
+		parse_query_named_block(p, &st.names, &st.list)
+	case "group":
+		advance(p)
+		st.stage = .Group
+		for !p.failed {
+			append(&st.list, parse_stage_expr(p))
+			if !accept(p, .Comma) do break
+		}
+		if accept_ident(p, "aggregate") {
+			parse_query_named_block(p, &st.names, &st.vals)
+		}
+	case "aggregate":
+		advance(p)
+		st.stage = .Group
+		parse_query_named_block(p, &st.names, &st.vals)
+	case "distinct":
+		advance(p)
+		st.stage = .Distinct
+		if accept_ident(p, "by") {
+			for !p.failed {
+				append(&st.list, parse_stage_expr(p))
+				if !accept(p, .Comma) do break
+			}
+		}
+	case "order":
+		advance(p)
+		st.stage = .Order
+		for !p.failed {
+			append(&st.list, parse_stage_expr(p))
+			desc := false
+			if accept_ident(p, "desc") {
+				desc = true
+			} else {
+				accept_ident(p, "asc")
+			}
+			append(&st.flags, desc)
+			if !accept(p, .Comma) do break
+		}
+	case "skip":
+		advance(p)
+		st.stage = .Skip
+		st.a = parse_stage_expr(p)
+	case "take":
+		advance(p)
+		st.stage = .Take
+		st.a = parse_stage_expr(p)
+	case "select":
+		advance(p)
+		st.stage = .Select
+		st.a = parse_stage_expr(p)
+	case "union":
+		advance(p)
+		st.stage = .Set_Op
+		if accept_ident(p, "all") {
+			st.set_op = .Union_All
+		} else {
+			st.set_op = .Union
+		}
+		st.a = parse_stage_expr(p)
+	case "intersect":
+		advance(p)
+		st.stage = .Set_Op
+		st.set_op = .Intersect
+		st.a = parse_stage_expr(p)
+	case "except":
+		advance(p)
+		st.stage = .Set_Op
+		st.set_op = .Except
+		st.a = parse_stage_expr(p)
+	case "to_batch":
+		advance(p)
+		st.stage = .To_Batch
+	case:
+		error(p, t.line, "unknown query stage '%s' (expected where, join, derive, group, aggregate, distinct, order, skip, take, select, union, intersect, except, or to_batch)", t.text)
+		advance(p)
+	}
+	return st
 }

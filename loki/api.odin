@@ -61,6 +61,7 @@ vm_destroy :: proc(vm: ^VM) {
 	delete(vm.stack)
 	delete(vm.frames)
 	delete(vm.natives)
+	delete(vm.query_backends)
 	for p in vm.preludes {
 		delete(p.name)
 		delete(p.source)
@@ -89,6 +90,14 @@ vm_destroy :: proc(vm: ^VM) {
 vm_bind :: proc(vm: ^VM, name: string, p: Native_Proc, thread_safe := true) {
 	context.allocator = vm.allocator
 	vm.natives[name] = Native_Entry{p = p, thread_safe = thread_safe}
+}
+
+// Register a query backend for a typed table struct (e.g. "data.Table",
+// "data.ColumnTable", "data.Batch"). Queries (`from ... |> ...`) whose source
+// is `base_type<T>` dispatch directly to `p` at runtime.
+vm_register_query_backend :: proc(vm: ^VM, base_type: string, p: Query_Backend_Proc, thread_safe := true) {
+	context.allocator = vm.allocator
+	vm.query_backends[base_type] = Query_Backend_Entry{p = p, thread_safe = thread_safe}
 }
 
 vm_error :: proc(vm: ^VM) -> string { return vm.err }
@@ -363,6 +372,14 @@ is_float  :: proc(v: Value) -> bool { return v.kind == .Float }
 is_bool   :: proc(v: Value) -> bool { return v.kind == .Bool }
 is_string :: proc(v: Value) -> bool { return v.kind == .Str }
 is_binary :: proc(v: Value) -> bool { return v.kind == .Bin }
+is_null   :: proc(v: Value) -> bool { return v.kind == .Nil }
+
+as_type    :: proc(v: Value) -> ^Type { return v.type if v.kind == .Type else nil }
+type_value :: proc(t: ^Type) -> Value { return val_type(t) }
+
+glob_match_text :: proc(pattern, text: string, ci := false) -> bool {
+	return glob_match(pattern, text, nil, ci)
+}
 
 // Borrowed; copy it if you keep it past the value's lifetime.
 as_string :: proc(v: Value) -> string {
@@ -420,9 +437,53 @@ vm_new_struct :: proc(vm: ^VM, type_name: string) -> Value {
 	if vm.prog == nil do return {}
 	t, ok := vm.prog.type_by_name[type_name]
 	if !ok || t.kind != .Struct do return {}
+	return vm_new_struct_type(vm, t)
+}
+
+// Creates a zero-initialized struct of `t` (owned).
+vm_new_struct_type :: proc(vm: ^VM, t: ^Type) -> Value {
+	context.allocator = vm.allocator
+	if t == nil || t.kind != .Struct do return {}
 	so := new_struct(t)
 	for f, i in t.fields do so.fields[i] = zero_value(f.type)
 	return val_obj(.Struct, &so.hdr)
+}
+
+// Creates a slice with element type `elem`, taking ownership of `items`.
+vm_new_slice_type :: proc(vm: ^VM, elem: ^Type, items: []Value) -> Value {
+	context.allocator = vm.allocator
+	if elem == nil {
+		for x in items do release(x)
+		return {}
+	}
+	v := new_array(elem, 0)
+	a := (^Array_Obj)(v.obj)
+	append(&a.items, ..items)
+	v.len = i32(len(items))
+	return v
+}
+
+// Sets field `i` of a struct value directly, taking ownership of `x`.
+struct_set_index :: proc(v: Value, i: int, x: Value) -> bool {
+	if v.kind != .Struct {
+		release(x)
+		return false
+	}
+	so := (^Struct_Obj)(v.obj)
+	if i < 0 || i >= len(so.fields) {
+		release(x)
+		return false
+	}
+	old := so.fields[i]
+	so.fields[i] = x
+	release(old)
+	return true
+}
+
+// Borrowed slice of a struct value's fields.
+struct_fields :: proc(v: Value) -> []Value {
+	if v.kind != .Struct do return nil
+	return (^Struct_Obj)(v.obj).fields
 }
 
 // Sets a struct field by name, taking ownership of `x` and releasing the old
@@ -629,6 +690,12 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 		v := remap_type(t.elem, np)
 		if k == nil || v == nil do return nil
 		return map_of(np, k, v)
+	}
+	if t.kind == .Table {
+		b := remap_type(t.key, np)
+		r := remap_type(t.elem, np)
+		if b == nil || r == nil do return nil
+		return table_of(np, b, r)
 	}
 	if t.kind == .Func {
 		params := make([]^Type, len(t.params), context.temp_allocator)

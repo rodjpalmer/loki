@@ -245,7 +245,7 @@ register_reflect :: proc(vm: ^VM) {
 		case .Enum:      k = .Enum
 		case .Slice:     k = .Slice
 		case .Map:       k = .Map
-		case .Struct:    k = .Struct
+		case .Struct, .Table: k = .Struct
 		case .Interface: k = .Interface
 		case .Func:      k = .Function
 		case .Queue:     k = .Queue

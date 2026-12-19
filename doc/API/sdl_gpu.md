@@ -52,8 +52,10 @@ Compile GLSL to SPIR-V with the scripts in `tools/shaders`. Bindings follow SDL'
 | Signature | Notes |
 |---|---|
 | `Buffer vertex_buffer(float[] data)` | |
+| `Buffer vertex_buffer_bytes(binary data)` | raw packed `f32`/`i32` bytes (e.g. from `loki:data` `batch.pack_f32()`) |
 | `Buffer index_buffer(int[] indices)` | |
 | `void update_buffer(Buffer b, float[] data)` | vertex buffers only. Grows if needed |
+| `void update_buffer_bytes(Buffer b, binary data)` | vertex buffers only, raw packed bytes. Grows if needed |
 | `void free_buffer(Buffer b)` | |
 
 ## Targets

@@ -127,6 +127,9 @@ Op :: enum u8 {
 	Queue_Pending,//                                  q   -> int
 	Queue_Close,  //                                  q   ->
 	Queue_Closed, //                                  q   -> bool
+
+	// Data queries.
+	Run_Query,    // a: query index, b: n_sources | (n_params << 16)
 }
 
 Instr :: struct {
@@ -168,10 +171,12 @@ Program :: struct {
 	type_by_name: map[string]^Type,
 	slice_types:  map[^Type]^Type,
 	map_types:    map[[2]^Type]^Type,
+	table_types:  map[[2]^Type]^Type,
 	func_types:   map[string]^Type,
 	result_types: map[^Type]^Type,
 	funcs:        [dynamic]^Func,
 	func_by_name: map[string]^Func,
+	queries:      [dynamic]^Query_Plan,
 	consts:       [dynamic]Value,
 	str_consts:   map[string]int,
 	names:        [dynamic]string, // member names for dynamic lookups
@@ -197,7 +202,7 @@ program_add_type :: proc(prog: ^Program, kind: Type_Kind, name: string) -> ^Type
 	t.name = name
 	t.index = len(prog.types)
 	append(&prog.types, t)
-	if kind != .Slice && kind != .Map && kind != .Func && kind != .Result do prog.type_by_name[name] = t
+	if kind != .Slice && kind != .Map && kind != .Func && kind != .Result && kind != .Table do prog.type_by_name[name] = t
 	return t
 }
 
@@ -224,6 +229,16 @@ map_of :: proc(prog: ^Program, key, val: ^Type) -> ^Type {
 	t.key = key
 	t.elem = val
 	prog.map_types[k] = t
+	return t
+}
+
+table_of :: proc(prog: ^Program, base, row: ^Type) -> ^Type {
+	k := [2]^Type{base, row}
+	if t, ok := prog.table_types[k]; ok do return t
+	t := program_add_type(prog, .Table, "")
+	t.key = base
+	t.elem = row
+	prog.table_types[k] = t
 	return t
 }
 

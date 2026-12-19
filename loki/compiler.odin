@@ -325,6 +325,18 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		c_error(c, te.line, "unknown type '%s'", te.name)
 		return c.prog.t_void
 	}
+	if te.arg != nil {
+		if t.kind != .Struct {
+			c_error(c, te.line, "'%s' is not a table type and cannot take a type argument", type_name(t))
+			return c.prog.t_void
+		}
+		row := resolve_type(c, te.arg)
+		if row.kind == .Void || row.kind == .Null {
+			c_error(c, te.line, "table row type cannot be '%s'", type_name(row))
+			return c.prog.t_void
+		}
+		t = table_of(c.prog, t, row)
+	}
 	if te.dims > 0 && t.kind == .Void {
 		c_error(c, te.line, "cannot make a slice of void")
 		return c.prog.t_void
@@ -375,6 +387,8 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		}
 		if have.kind == .Result { // LocalFile! as File!: the same value
 			if want.elem.kind == .Interface && have.elem.kind != .Slice && satisfies(have.elem, want.elem) do return true
+			if want.elem.kind == .Table && have.elem == want.elem.key do return true
+			if have.elem.kind == .Table && want.elem == have.elem.key do return true
 			c_error(c, line, "cannot use '%s' as '%s'; `try` gives the '%s' and passes the error on", type_name(have), type_name(want), type_name(have.elem))
 			return false
 		}
@@ -384,11 +398,13 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		unhandled(c, have, line)
 		return false
 	}
+	if want.kind == .Table && have == want.key do return true
+	if have.kind == .Table && want == have.key do return true
 	if want.kind == .Float && have.kind == .Int {
 		emit(c, .I2F, 0)
 		return true
 	}
-	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func || want.kind == .Type) {
+	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func || want.kind == .Type || want.kind == .Table) {
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
@@ -1137,6 +1153,7 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 		}
 		bt := expr(c, n.a, nil)
 		if c.failed do return
+		if bt.kind == .Table do bt = bt.key
 		if bt.kind == .Struct {
 			if fi := field_index(bt, n.name); fi >= 0 {
 				return LValue{.Field, fi, bt.fields[fi].type}, true
@@ -1338,6 +1355,9 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	case .Lambda:
 		return compile_lambda(c, n)
 
+	case .Query:
+		return compile_query(c, n, want)
+
 	case .Spawn:
 		want_fn := func_type_of(prog, []^Type{prog.t_queue, prog.t_any}, prog.t_void)
 		ft := expr(c, n.a, want_fn)
@@ -1463,6 +1483,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			emit(c, .Len)
 			return prog.t_int
 		}
+		if bt.kind == .Table do bt = bt.key
 		if bt.kind == .Struct {
 			if fi := field_index(bt, n.name); fi >= 0 {
 				emit(c, .Field, fi)
@@ -1856,7 +1877,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			if f, ok := prog.func_by_name[full]; ok {
 				compile_args(c, n, f.params[:], full)
 				emit(c, .Call, f.index, len(f.params))
-				return f.ret
+				return infer_table_ret(c, n, f.ret, nil)
 			}
 			if g, ok := prog.global_by_name[full]; ok {
 				emit(c, .Load_Global, g)
@@ -1904,14 +1925,16 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 				emit(c, .Call, f.index, len(f.params))
 				return f.ret
 			}
-		case .Struct:
-			if m := find_method(bt, name); m != nil {
+		case .Struct, .Table:
+			row_t := bt.elem if bt.kind == .Table else nil
+			st := bt.key if bt.kind == .Table else bt
+			if m := find_method(st, name); m != nil {
 				compile_args(c, n, m.params, name)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
-				return m.ret
+				return infer_table_ret(c, n, m.ret, row_t)
 			}
-			if fi := field_index(bt, name); fi >= 0 && bt.fields[fi].type.kind == .Func {
-				return compile_field_call(c, n, bt, fi)
+			if fi := field_index(st, name); fi >= 0 && st.fields[fi].type.kind == .Func {
+				return compile_field_call(c, n, st, fi)
 			}
 		case .Interface:
 			if m := find_method(bt, name); m != nil {
