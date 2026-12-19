@@ -1130,7 +1130,7 @@ vm_disassemble :: proc(vm: ^VM, name: string) -> string {
 	for ins, i in f.code {
 		fmt.sbprintf(&b, "%4d  line %-4d %-13v %d %d", i, f.lines[i], ins.op, ins.a, ins.b)
 		#partial switch ins.op {
-		case .Const:
+		case .Const, .Const_Val:
 			strings.write_string(&b, "    ; ")
 			format_value(&b, vm.prog.consts[ins.a], true)
 		case .Call, .Call_Method, .Make_Bound, .Make_Closure:

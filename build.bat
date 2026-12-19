@@ -24,10 +24,10 @@ if not exist "%SDL%\SDL3.dll" (
     exit /b 1
 )
 
-odin build tools\loki -out:loki.exe %*
+odin build tools\loki -o:speed -out:loki.exe %*
 if errorlevel 1 exit /b 1
 
-odin build tools\loki-cli -out:loki-cli.exe %*
+odin build tools\loki-cli -o:speed -out:loki-cli.exe %*
 if errorlevel 1 exit /b 1
 
 rem /d copies only DLLs that are missing or newer, so rebuilding is quick.

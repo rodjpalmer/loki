@@ -184,6 +184,15 @@ release :: #force_inline proc(v: Value) {
 	if o := counted_obj(v); o != nil && o.rc > 0 do obj_dec(o)
 }
 
+// True for inline types that never hold a heap reference (no retain/release needed).
+is_prim_val :: #force_inline proc(t: ^Type) -> bool {
+	if t == nil do return false
+	#partial switch t.kind {
+	case .Int, .Float, .Bool, .Enum, .Rune, .Type: return true
+	}
+	return false
+}
+
 @(private)
 obj_dec :: proc(o: ^Obj) {
 	o.rc -= 1
@@ -192,7 +201,7 @@ obj_dec :: proc(o: ^Obj) {
 		o.color = .Black
 		// If the collector holds a pointer to it, it frees it later.
 		if !o.buffered do obj_dealloc(o)
-	} else if o.kind != .Str {
+	} else if o.kind != .Str && !(o.kind == .Array && is_prim_val((^Array_Obj)(o).elem)) {
 		possible_root(o)
 	}
 }

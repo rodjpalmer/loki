@@ -248,9 +248,9 @@ Every `Op` in [program.odin](loki/program.odin) maps 1:1 to its lowercase name:
 
 | Group | Mnemonics |
 |---|---|
-| Stack / const | `nop`, `const <lit>`, `push_nil`, `pop`, `dup [1\|2]` |
-| Locals / globals | `load_local <slot>`, `store_local <slot>`, `take_local <slot>`, `clear_local <slot>`, `load_global <name>`, `store_global <name>`, `init_check <global> @lbl` |
-| Fields / indexing | `field <Type.f>`, `set_field <Type.f>`, `index`, `set_index`, `str_index`, `slice [lo] [hi]`, `len` |
+| Stack / const | `nop`, `const <lit>`, `const_val <lit>`, `push_nil`, `pop`, `dup [1\|2]` |
+| Locals / globals | `load_local <slot>`, `load_local_val <slot>`, `store_local <slot>`, `store_local_val <slot>`, `inc_local_i <slot> <delta>`, `take_local <slot>`, `clear_local <slot>`, `load_global <name>`, `store_global <name>`, `init_check <global> @lbl` |
+| Fields / indexing | `field <Type.f>`, `set_field <Type.f>`, `index`, `set_index`, `index_local <slot> [prim]`, `set_index_local <slot> [prim]`, `str_index`, `slice [lo] [hi]`, `len` |
 | Arithmetic / bits | `add_i`, `sub_i`, `mul_i`, `div_i`, `mod_i`, `and_i`, `or_i`, `xor_i`, `shl_i`, `shr_i`, `add_f`, `sub_f`, `mul_f`, `div_f`, `mod_f`, `neg_i`, `neg_f`, `not`, `bnot` |
 | Compare / concat | `eq_i`, `ne_i`, `lt_i`, `le_i`, `gt_i`, `ge_i`, `eq_f`, `ne_f`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `eq_b`, `ne_b`, `eq_ref`, `ne_ref`, `cmp_s <op>`, `concat` |
 | Conversions | `i2f [depth]`, `f2i`, `b2i`, `to_str`, `to_bin`, `enum_str <Enum>`, `rune_str` |

@@ -33,7 +33,7 @@ Loop_Ctx :: struct {
 // Where an assignment goes. lv_prepare emits the container (nothing for
 // variables, the object for fields, object + index for elements).
 @(private)
-LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Map_Index }
+LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Index_Local, Map_Index }
 
 @(private)
 LValue :: struct {
@@ -56,6 +56,7 @@ Capture :: struct {
 Fn_State :: struct {
 	fn:        ^Func,
 	scopes:    [dynamic]Scope,
+	slot_prim: [dynamic]bool,
 	next_slot: int,
 	loops:     [dynamic]Loop_Ctx,
 	this_type: ^Type,
@@ -74,6 +75,7 @@ Compiler :: struct {
 	failed:    bool,
 	fn:        ^Func,
 	scopes:    [dynamic]Scope,
+	slot_prim: [dynamic]bool,
 	next_slot: int,
 	loops:     [dynamic]Loop_Ctx,
 	handlers:  int, // `else (e) { ... }` blocks being compiled: values of an unfinished
@@ -269,7 +271,7 @@ const_value :: proc(c: ^Compiler, v: Value) -> int {
 }
 
 @(private)
-emit_int :: proc(c: ^Compiler, i: i64) { emit(c, .Const, const_value(c, val_int(i))) }
+emit_int :: proc(c: ^Compiler, i: i64) { emit(c, .Const_Val, const_value(c, val_int(i))) }
 
 @(private)
 emit_str :: proc(c: ^Compiler, s: string) {
@@ -484,6 +486,7 @@ missing_member :: proc(have, iface: ^Type) -> string {
 begin_func :: proc(c: ^Compiler, f: ^Func) {
 	c.fn = f
 	clear(&c.scopes)
+	clear(&c.slot_prim)
 	clear(&c.loops)
 	c.next_slot = 0
 	c.this_type = nil
@@ -535,15 +538,25 @@ pop_scope :: proc(c: ^Compiler) {
 		emit_defers_from(c, top)
 	}
 	s := pop(&c.scopes)
-	for slot in s.start_slot ..< c.next_slot do emit(c, .Clear_Local, slot)
+	for slot in s.start_slot ..< c.next_slot {
+		if slot >= len(c.slot_prim) || !c.slot_prim[slot] {
+			emit(c, .Clear_Local, slot)
+		}
+	}
 	c.next_slot = s.start_slot
 }
 
 @(private)
-alloc_slot :: proc(c: ^Compiler) -> int {
+alloc_slot :: proc(c: ^Compiler, is_prim := false) -> int {
 	s := c.next_slot
 	c.next_slot += 1
 	if c.next_slot > c.fn.n_locals do c.fn.n_locals = c.next_slot
+	if s < len(c.slot_prim) {
+		c.slot_prim[s] = is_prim
+	} else {
+		append(&c.slot_prim, is_prim)
+	}
+	if !is_prim do c.fn.has_ref_locals = true
 	return s
 }
 
@@ -553,7 +566,7 @@ declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int, is_const 
 	if _, exists := scope.names[name]; exists {
 		c_error(c, line, "'%s' is already declared in this scope", name)
 	}
-	slot := alloc_slot(c)
+	slot := alloc_slot(c, is_prim_val(t))
 	scope.names[name] = Local{slot = slot, type = t, is_const = is_const}
 	return slot
 }
@@ -757,7 +770,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			emit(c, .Zero, t.index)
 		}
 		slot := declare_local(c, n.name, t, n.line, n.bval)
-		emit(c, .Store_Local, slot)
+		emit(c, Op.Store_Local_Val if is_prim_val(t) else Op.Store_Local, slot)
 
 	case .Expr_Stmt:
 		if n.a.kind == .Else {
@@ -787,14 +800,18 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 	case .Inc_Dec:
 		lv, ok := lv_prepare(c, n.a)
 		if !ok do return
-		lv_load(c, lv)
 		up := n.op == .PlusPlus
+		if lv.kind == .Local && (lv.type.kind == .Int || lv.type.kind == .Rune) {
+			emit(c, .Inc_Local_I, lv.slot, 1 if up else -1)
+			return
+		}
+		lv_load(c, lv)
 		#partial switch lv.type.kind {
 		case .Int, .Rune:
 			emit_int(c, 1)
 			emit(c, Op.Add_I if up else Op.Sub_I)
 		case .Float:
-			emit(c, .Const, const_value(c, val_float(1)))
+			emit(c, .Const_Val, const_value(c, val_float(1)))
 			emit(c, Op.Add_F if up else Op.Sub_F)
 		case:
 			c_error(c, n.line, "'++'/'--' needs an int or float, got '%s'", type_name(lv.type))
@@ -1299,6 +1316,12 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 		return
 
 	case .Index:
+		if n.a.kind == .Ident {
+			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice {
+				expr_to(c, n.b, prog.t_int)
+				return LValue{.Index_Local, l.slot, l.type.elem}, true
+			}
+		}
 		bt := expr(c, n.a, nil)
 		if c.failed do return
 		if bt.kind == .Slice {
@@ -1330,11 +1353,12 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 @(private)
 lv_load :: proc(c: ^Compiler, lv: LValue) {
 	switch lv.kind {
-	case .Local:       emit(c, .Load_Local, lv.slot)
+	case .Local:       emit(c, Op.Load_Local_Val if is_prim_val(lv.type) else Op.Load_Local, lv.slot)
 	case .Global:      emit(c, .Load_Global, lv.slot)
 	case .Field:       emit(c, .Dup, 1); emit(c, .Field, lv.slot)
 	case .Iface_Field: emit(c, .Dup, 1); emit(c, .Iface_Field, lv.slot)
 	case .Index:       emit(c, .Dup, 2); emit(c, .Index)
+	case .Index_Local: emit(c, .Dup, 1); emit(c, .Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Dup, 2); emit(c, .Map_Get)
 	}
 }
@@ -1343,11 +1367,12 @@ lv_load :: proc(c: ^Compiler, lv: LValue) {
 @(private)
 lv_store :: proc(c: ^Compiler, lv: LValue) {
 	switch lv.kind {
-	case .Local:       emit(c, .Store_Local, lv.slot)
+	case .Local:       emit(c, Op.Store_Local_Val if is_prim_val(lv.type) else Op.Store_Local, lv.slot)
 	case .Global:      emit(c, .Store_Global, lv.slot)
 	case .Field:       emit(c, .Set_Field, lv.slot)
 	case .Iface_Field: emit(c, .Iface_Set_Field, lv.slot)
 	case .Index:       emit(c, .Set_Index)
+	case .Index_Local: emit(c, .Set_Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Map_Set)
 	}
 }
@@ -1396,7 +1421,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return prog.t_rune
 
 	case .Float_Lit:
-		emit(c, .Const, const_value(c, val_float(n.fval)))
+		emit(c, .Const_Val, const_value(c, val_float(n.fval)))
 		return prog.t_float
 
 	case .Str_Lit:
@@ -1404,7 +1429,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return prog.t_string
 
 	case .Bool_Lit:
-		emit(c, .Const, const_value(c, val_bool(n.bval)))
+		emit(c, .Const_Val, const_value(c, val_bool(n.bval)))
 		return prog.t_bool
 
 	case .Null_Lit:
@@ -1431,7 +1456,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 
 	case .Ident:
 		if l, ok := lookup(c, n.name); ok {
-			emit(c, .Load_Local, l.slot)
+			emit(c, Op.Load_Local_Val if is_prim_val(l.type) else Op.Load_Local, l.slot)
 			return l.type
 		}
 		if c.is_lambda {
@@ -1540,6 +1565,13 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return compile_call(c, n)
 
 	case .Index:
+		if n.a.kind == .Ident {
+			if l, ok := lookup(c, n.a.name); ok && l.type.kind == .Slice {
+				expr_to(c, n.b, prog.t_int)
+				emit(c, .Index_Local, l.slot, 1 if is_prim_val(l.type.elem) else 0)
+				return l.type.elem
+			}
+		}
 		bt := expr(c, n.a, nil)
 		if bt.kind == .Map {
 			expr_to(c, n.b, bt.key)
@@ -1899,7 +1931,7 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		expr_to(c, n.b, prog.t_bool)
 		jend := emit(c, .Jmp)
 		patch(c, j, here(c))
-		emit(c, .Const, const_value(c, val_bool(n.op == .OrOr)))
+		emit(c, .Const_Val, const_value(c, val_bool(n.op == .OrOr)))
 		patch(c, jend, here(c))
 		return prog.t_bool
 	}

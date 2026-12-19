@@ -109,7 +109,7 @@ pop_v :: #force_inline proc(vm: ^VM) -> Value {
 }
 
 @(private)
-push_frame :: proc(vm: ^VM, f: ^Func, argc: int) -> bool {
+push_frame :: #force_inline proc(vm: ^VM, f: ^Func, argc: int) -> bool {
 	if vm.fc >= len(vm.frames) {
 		vm_raise(vm, "call stack overflow (too much recursion)")
 		return false
@@ -120,12 +120,15 @@ push_frame :: proc(vm: ^VM, f: ^Func, argc: int) -> bool {
 		vm_raise(vm, "stack overflow")
 		return false
 	}
-	for vm.sp < base + f.n_locals {
-		vm.stack[vm.sp] = {}
-		vm.sp += 1
+	#no_bounds_check {
+		target := base + f.n_locals
+		for sp := vm.sp; sp < target; sp += 1 {
+			vm.stack[sp] = {}
+		}
+		vm.sp = target
+		vm.frames[vm.fc] = Frame{func = f, ip = 0, base = base}
+		vm.fc += 1
 	}
-	vm.frames[vm.fc] = Frame{func = f, ip = 0, base = base}
-	vm.fc += 1
 	return true
 }
 
@@ -256,7 +259,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 	code := fr.func.code[:]
 	stack := vm.stack
 
-	for {
+	#no_bounds_check for {
 		ins := code[fr.ip]
 		fr.ip += 1
 		sp := vm.sp
@@ -268,15 +271,19 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			v := prog.consts[ins.a]
 			retain(v)
 			stack[sp] = v
-			vm.sp += 1
+			vm.sp = sp + 1
+
+		case .Const_Val:
+			stack[sp] = prog.consts[ins.a]
+			vm.sp = sp + 1
 
 		case .Push_Nil:
 			stack[sp] = {}
-			vm.sp += 1
+			vm.sp = sp + 1
 
 		case .Pop:
-			vm.sp -= 1
-			release(stack[vm.sp])
+			vm.sp = sp - 1
+			release(stack[sp - 1])
 
 		case .Dup:
 			n := int(ins.a)
@@ -285,20 +292,31 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				retain(v)
 				stack[sp + i] = v
 			}
-			vm.sp += n
+			vm.sp = sp + n
 
 		case .Load_Local:
 			v := stack[fr.base + int(ins.a)]
 			retain(v)
 			stack[sp] = v
-			vm.sp += 1
+			vm.sp = sp + 1
+
+		case .Load_Local_Val:
+			stack[sp] = stack[fr.base + int(ins.a)]
+			vm.sp = sp + 1
 
 		case .Store_Local:
-			vm.sp -= 1
+			vm.sp = sp - 1
 			slot := &stack[fr.base + int(ins.a)]
 			old := slot^
-			slot^ = stack[vm.sp]
+			slot^ = stack[sp - 1]
 			release(old)
+
+		case .Store_Local_Val:
+			vm.sp = sp - 1
+			stack[fr.base + int(ins.a)] = stack[sp - 1]
+
+		case .Inc_Local_I:
+			stack[fr.base + int(ins.a)].i += i64(ins.b)
 
 		case .Take_Local:
 			slot := &stack[fr.base + int(ins.a)]
@@ -372,9 +390,38 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			slot := &(^Array_Obj)(s.obj).items[int(s.off) + int(idx)]
 			old := slot^
 			slot^ = stack[sp - 1]
-			vm.sp -= 3
+			vm.sp = sp - 3
 			release(old)
 			release(s)
+
+		case .Index_Local:
+			s := stack[fr.base + int(ins.a)]
+			idx := stack[sp - 1].i
+			if idx < 0 || idx >= i64(s.len) {
+				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+				return unwind(vm, base_sp, start_fc)
+			}
+			v := (^Array_Obj)(s.obj).items[int(s.off) + int(idx)]
+			if ins.b == 0 do retain(v)
+			stack[sp - 1] = v
+
+		case .Set_Index_Local:
+			s := stack[fr.base + int(ins.a)]
+			idx := stack[sp - 2].i
+			if idx < 0 || idx >= i64(s.len) {
+				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+				return unwind(vm, base_sp, start_fc)
+			}
+			slot := &(^Array_Obj)(s.obj).items[int(s.off) + int(idx)]
+			if ins.b == 0 {
+				old := slot^
+				slot^ = stack[sp - 1]
+				vm.sp = sp - 2
+				release(old)
+			} else {
+				slot^ = stack[sp - 1]
+				vm.sp = sp - 2
+			}
 
 		case .Str_Index:
 			idx := stack[sp - 1].i
@@ -723,11 +770,14 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Ret, .Ret_Void:
 			result: Value
 			has_value := ins.op == .Ret
+			end_sp := sp
 			if has_value {
-				vm.sp -= 1
-				result = stack[vm.sp]
+				end_sp = sp - 1
+				result = stack[end_sp]
 			}
-			for i in fr.base ..< vm.sp do release(stack[i])
+			if fr.func.has_ref_locals || end_sp != fr.base + fr.func.n_locals {
+				for i in fr.base ..< end_sp do release(stack[i])
+			}
 			if fr.closure != nil {
 				release(val_obj(.Func, &fr.closure.hdr))
 				fr.closure = nil

@@ -16,21 +16,27 @@ import "core:mem/virtual"
 
 Op :: enum u8 {
 	Nop,
-	Const,        // a: const index                       -> v
-	Push_Nil,     //                                      -> null
-	Pop,          // v ->
-	Dup,          // a: how many values to duplicate (1 or 2)
-	Load_Local,   // a: slot                              -> v
-	Store_Local,  // a: slot                          v   ->
-	Take_Local,   // a: slot (moves out, slot = null)     -> v
-	Clear_Local,  // a: slot (release, slot = null)
-	Load_Global,  // a: global                            -> v
-	Store_Global, // a: global                        v   ->
-	Field,        // a: field index                   s   -> s.field
-	Set_Field,    // a: field index                s  v   ->            (s.field = v)
-	Index,        //                               s  i   -> s[i]
-	Set_Index,    //                            s  i  v   ->            (s[i] = v)
-	Str_Index,    //                               s  i   -> int byte
+	Const,          // a: const index                       -> v
+	Const_Val,      // a: const index (non-ref, no retain)  -> v
+	Push_Nil,       //                                      -> null
+	Pop,            // v ->
+	Dup,            // a: how many values to duplicate (1 or 2)
+	Load_Local,     // a: slot                              -> v
+	Load_Local_Val, // a: slot (non-ref, no retain)         -> v
+	Store_Local,    // a: slot                          v   ->
+	Store_Local_Val,// a: slot (non-ref, no release)    v   ->
+	Inc_Local_I,    // a: slot, b: delta (int local += b)
+	Take_Local,     // a: slot (moves out, slot = null)     -> v
+	Clear_Local,    // a: slot (release, slot = null)
+	Load_Global,    // a: global                            -> v
+	Store_Global,   // a: global                        v   ->
+	Field,          // a: field index                   s   -> s.field
+	Set_Field,      // a: field index                s  v   ->            (s.field = v)
+	Index,          //                               s  i   -> s[i]
+	Set_Index,      //                            s  i  v   ->            (s[i] = v)
+	Index_Local,    // a: local slice slot, b: prim elem i  -> local[a][i]
+	Set_Index_Local,// a: local slice slot, b: prim elem i v ->
+	Str_Index,      //                               s  i   -> int byte
 	Slice,        // a: bit0 has lo, bit1 has hi   s lo hi -> view
 	Len,          //                                  s   -> int
 
@@ -158,8 +164,9 @@ Func :: struct {
 	file:     string,
 	ref:      ^Func_Obj, // immortal plain reference, created on first use
 	native_safe: bool,   // native may run on a spawned worker thread
-	n_captures: int,     // lambdas
-	is_lambda:  bool,
+	n_captures:     int,  // lambdas
+	is_lambda:      bool,
+	has_ref_locals: bool, // false when all locals/params are non-ref primitives (fast Ret)
 }
 
 Global_Info :: struct {

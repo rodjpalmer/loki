@@ -106,7 +106,7 @@ The host feeds preludes and in-memory modules to the parser and binds natives th
 
 **Compiler passes** (`compiler.odin: compile_program`): types, enums, typedefs; fields and methods; functions and externs (each extern binds a native: first by its qualified name, then by its plain name); globals into `__init` in order; then function bodies (lambdas compile where they appear). Lvalue kinds: Local, Global, Field, Iface\_Field, Index, Map\_Index.
 
-**Bytecode.** Fixed 12-byte instructions, `Instr{op: u8, a: i32, b: i32}`, about 112 opcodes in `program.odin`. Names and types are resolved at compile time; only interface dispatch looks things up at runtime. The opcode switch in `vm.odin` was checked to cover every opcode after each change.
+**Bytecode.** Fixed 12-byte instructions, `Instr{op: u8, a: i32, b: i32}`, about 118 opcodes in `program.odin` (including zero-refcount primitive local/const/inc and direct local-slice index fast paths). Names and types are resolved at compile time; only interface dispatch looks things up at runtime. The VM dispatch loop uses targeted `#no_bounds_check` on internal code/stack indexing while keeping all script-level bounds and null checks intact.
 
 **VM** (`vm.odin`). 64K-value stack, 1,024 frames (each can carry a closure), `execute`, `invoke`, `call_native` (refuses non-thread-safe natives on worker VMs), `unwind` on errors. Context allocator inside calls is the VM’s.
 
@@ -265,7 +265,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-check` (compile only), `-test` (run all `test "..." { ... }` blocks), `-dis:function`. Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
 
-**Build.** `build.bat` (Windows) builds both `loki.exe` (`tools\loki`) and zero-DLL `loki-cli.exe` (`tools\loki-cli`), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` next to `loki.exe` (missing DLLs make Windows exit silently with code -1073741515). `build.sh` builds `bin/loki` and `bin/loki-cli`. Output can’t be `-out:loki` at the repo root because the `loki/` package folder exists.
+**Build.** `build.bat` (Windows) builds both `loki.exe` (`tools\loki`) and zero-DLL `loki-cli.exe` (`tools\loki-cli`) with `-o:speed` by default (pass `-debug` or `-o:none` to override), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` next to `loki.exe` (missing DLLs make Windows exit silently with code -1073741515). `build.sh` builds `bin/loki` and `bin/loki-cli` with `-o:speed`. Output can’t be `-out:loki` at the repo root because the `loki/` package folder exists.
 
 **Other hosts.** `examples/demo/main.odin` is a console host with its own natives (`draw_text(string, int, int)`, `delta_time`) that calls `update`/`command`; it’s run with `odin run examples/demo` and can’t run under the runner (its `draw_text` clashes with the SDL prelude). `examples/sdl/main.odin` is the smallest SDL host with hot reload.
 
