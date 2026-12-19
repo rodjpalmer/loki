@@ -1,0 +1,852 @@
+// loderunner.loki - a Lode Runner style game, written in Loki with loki/sdl3.
+//
+//   loki examples/loderunner/loderunner.loki     (the runner in tools/loki)
+//
+// Collect every piece of gold, then climb the escape ladder that appears to
+// the top of the screen. Dig holes to trap guards and to get through floors;
+// holes fill back in after a few seconds.
+//
+//   arrows / WASD   run, climb ladders, move along ropes, drop
+//   Z / X (Q / E)   dig left / right
+//   R               give up this life and restart the level
+//   P               pause          Space / Enter  start          Esc  quit
+//
+// Hot reload: save this file while it runs. Code changes apply at once,
+// tuning() is re-run every frame, and map edits apply when a level loads
+// (press R).
+
+import "std:strings";   // strings.pad_int for the score
+
+// ---------------------------------------------------------------------------
+// Types and state
+// ---------------------------------------------------------------------------
+
+enum Tile { Empty, Brick, Solid, Ladder, Rope, Gold, Escape }
+enum Dir  { None, Left, Right, Up, Down }
+enum Mode { Title, Playing, Paused, Dying, LevelDone, GameOver }
+
+int W = 28;            // map size in cells
+int H = 16;
+float TS = 32.0;       // cell size in pixels
+float TOP = 40.0;      // HUD height
+
+// A runner on the grid: it sits in a cell, or is part way to the next one.
+struct Actor {
+    int cx, cy;        // current cell
+    int tx, ty;        // target cell (same as current when idle)
+    float t;           // progress to the target, 0..1
+    float speed;       // cells per second
+    bool moving;
+    int facing;        // -1 left, 1 right
+    float anim;
+
+    void go(int dx, int dy, float spd) {
+        tx = cx + dx;
+        ty = cy + dy;
+        t = 0;
+        speed = spd;
+        moving = true;
+        if (dx != 0) facing = dx;
+    }
+
+    // Advances the move; true on arriving at the target cell.
+    bool step(float dt) {
+        if (!moving) return false;
+        t += dt * speed;
+        anim += dt * speed;
+        if (t >= 1.0) {
+            cx = tx;
+            cy = ty;
+            t = 0;
+            moving = false;
+            return true;
+        }
+        return false;
+    }
+
+    float px() { return (float(cx) + float(tx - cx) * t) * TS; }
+    float py() { return TOP + (float(cy) + float(ty - cy) * t) * TS; }
+    bool at(int x, int y) { return (cx == x && cy == y) || (moving && tx == x && ty == y); }
+}
+
+struct Guard {
+    Actor a;
+    bool trapped;       // stuck in a hole
+    float trap_left;
+    bool climbing_out;
+    bool has_gold;
+    float spawn_delay;  // pause after reappearing
+}
+
+Tile[] tiles;               // W * H cells
+map[int]float holes;        // dug bricks: cell index -> seconds until filled
+Actor player;
+Guard[] guards;
+int gold_left = 0;
+bool escape_open = false;
+float escape_msg = 0;
+int level = 0;
+int score = 0;
+int lives = 5;
+Mode mode = Mode.Title;
+float mode_time = 0;
+int dig_request = 0;        // -1 / 1 when a dig key was pressed
+float dig_buffer = 0;       // how long that press stays valid
+float dig_cool = 0;         // the player can't move while digging
+float clock = 0;
+Event ev = {};
+Font ui;                    // optional: put a .ttf at examples/loderunner/font.ttf
+
+// Tuning, re-applied every frame so edits take effect on save.
+float run_speed = 0;
+float climb_speed = 0;
+float fall_speed = 0;
+float guard_speed = 0;
+float hole_time = 0;
+float refill_time = 0;
+float trap_time = 0;
+float dig_time = 0;
+
+void tuning() {
+    run_speed   = 7.0;   // cells per second
+    climb_speed = 5.5;
+    fall_speed  = 11.0;
+    guard_speed = 3.4;
+    hole_time   = 7.0;   // seconds a hole stays open
+    refill_time = 1.0;   // the last part of that, shown filling in
+    trap_time   = 3.0;   // seconds a guard stays stuck in a hole
+    dig_time    = 0.3;
+}
+
+// ---------------------------------------------------------------------------
+// Levels
+// ---------------------------------------------------------------------------
+//   ' ' empty   '#' brick (diggable)   '@' solid   'H' ladder   '-' rope
+//   '$' gold    'S' escape ladder (appears when all gold is collected)
+//   'P' player  'E' guard
+// Every level was checked to be solvable: all gold reachable without dead
+// ends, and the escape reachable afterwards.
+
+int level_count() { return 3; }
+
+string level_name(int n) {
+    switch (n) {
+        case 0: return "The First Run";
+        case 1: return "Dig Deep";
+    }
+    return "Ropes and Runners";
+}
+
+string[] level_rows(int n) {
+    switch (n) {
+        case 0: return [
+            "                 S          ",
+            "                 S          ",
+            "                 S    $     ",
+            "         H##############    ",
+            "   $     H          @       ",
+            "#########H        ---- $  E ",
+            "      #  H     H####@#######",
+            "      #######H#H            ",
+            "   $         H H     $      ",
+            "#####H#########H#######H####",
+            "     H     ------      H    ",
+            "  $  H  E  #   #    $  H    ",
+            "#####H#######   #######H####",
+            "     H     #$          H    ",
+            " P   H     #####  $    H    ",
+            "############################",
+        ];
+        case 1: return [
+            "S                           ",
+            "S    $         E      $     ",
+            "S  #####H#############H###  ",
+            "S       H             H     ",
+            "S       H   $    $    H     ",
+            "########H#############H#####",
+            "        H      E        H   ",
+            "########H###############H###",
+            "   E    H   #$$$$ #     H $ ",
+            "########H###@@@@@####H##H###",
+            "        H  --------  H  H   ",
+            "  $     H            H  H $ ",
+            "####H###H########H###H##H###",
+            "    H   H        H      H   ",
+            " P  H   H $  ### H   E  H   ",
+            "############################",
+        ];
+    }
+    return [
+            "                           S",
+            " $    E   ------      $    S",
+            "####H#####      ########H  S",
+            "    H                   H  S",
+            "    H   $        E      H  S",
+            "#H######H###   ######H####H#",
+            " H      H  -----     H    H ",
+            " H  $   H            H  $ H ",
+            " H######H@@@@  @@@@@@H####H ",
+            " H     ----------         H ",
+            " H  E                $    H ",
+            "####H######  ######H######H ",
+            "    H    #  $  #   H        ",
+            "    H    ########  H        ",
+            " P  H              H     $  ",
+            "@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+    ];
+}
+
+void load_level(int n) {
+    string[] rows = level_rows(n);
+    tiles = make(Tile[], W * H);
+    guards.clear();
+    holes.clear();
+    gold_left = 0;
+    escape_open = false;
+    escape_msg = 0;
+    dig_request = 0;
+    dig_cool = 0;
+    player = new_actor(1, H - 2);
+    for (int y = 0; y < H && y < rows.len; y++) {
+        string row = rows[y];
+        for (int x = 0; x < W && x < row.len; x++) {
+            Tile t = Tile.Empty;
+            switch (row[x]) {          // bytes: the maps are plain ASCII
+                case '#': t = .Brick;
+                case '@': t = .Solid;
+                case 'H': t = .Ladder;
+                case '-': t = .Rope;
+                case 'S': t = .Escape;
+                case '$':
+                    t = .Gold;
+                    gold_left++;
+                case 'P': player = new_actor(x, y);
+                case 'E': guards.push(Guard{.a = new_actor(x, y)});
+            }
+            tiles[idx(x, y)] = t;
+        }
+    }
+}
+
+Actor new_actor(int x, int y) {
+    return {.cx = x, .cy = y, .tx = x, .ty = y, .facing = 1};
+}
+
+void new_game() {
+    score = 0;
+    lives = 5;
+    level = 0;
+    load_level(level);
+    set_mode(.Playing);
+}
+
+void set_mode(Mode m) {
+    mode = m;
+    mode_time = 0;
+}
+
+// ---------------------------------------------------------------------------
+// The map's rules
+// ---------------------------------------------------------------------------
+
+int idx(int x, int y) { return y * W + x; }
+
+// Outside the map: solid at the sides and bottom, open sky above.
+Tile tile(int x, int y) {
+    if (x < 0 || x >= W || y >= H) return Tile.Solid;
+    if (y < 0) return Tile.Empty;
+    Tile t = tiles[idx(x, y)];
+    if (t == .Escape) return escape_open ? Tile.Ladder : Tile.Empty;
+    return t;
+}
+
+bool is_hole(int x, int y) {
+    return x >= 0 && x < W && y >= 0 && y < H && holes.has(idx(x, y));
+}
+
+// Can't move into a brick (unless it's been dug out) or solid block.
+bool blocks(int x, int y) {
+    Tile t = tile(x, y);
+    if (t == .Brick) return !is_hole(x, y);
+    return t == .Solid;
+}
+
+bool trapped_guard_at(int x, int y) {
+    for (Guard g : guards) {
+        if (g.trapped && g.a.cx == x && g.a.cy == y) return true;
+    }
+    return false;
+}
+
+// Something to stand on under (x, y): a floor, a ladder top, or the head of
+// a guard stuck in a hole.
+bool floor_below(int x, int y) {
+    if (y + 1 >= H) return true;
+    Tile b = tile(x, y + 1);
+    if (b == .Brick && !is_hole(x, y + 1)) return true;
+    if (b == .Solid || b == .Ladder) return true;
+    return trapped_guard_at(x, y + 1);
+}
+
+// Doesn't fall from (x, y).
+bool supported(int x, int y) {
+    Tile t = tile(x, y);
+    return t == .Ladder || t == .Rope || floor_below(x, y);
+}
+
+bool can_descend(int x, int y) {
+    if (blocks(x, y + 1)) return false;
+    Tile t = tile(x, y);
+    return t == .Ladder || t == .Rope || tile(x, y + 1) == .Ladder || !floor_below(x, y);
+}
+
+bool guard_at(int x, int y, Guard except) {
+    for (Guard g : guards) {
+        if (g != except && g.a.at(x, y)) return true;
+    }
+    return false;
+}
+
+bool can_enter(int x, int y, Guard g) {
+    return !blocks(x, y) && !guard_at(x, y, g);
+}
+
+// Walking from x0 to x1 along row y without falling or hitting a wall.
+bool walkable_between(int x0, int x1, int y) {
+    int d = x1 < x0 ? -1 : 1;
+    for (int x = x0; x != x1; x += d) {
+        if (blocks(x + d, y) || !supported(x + d, y)) return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+
+void update_player(float dt) {
+    if (player.step(dt)) player_arrived();
+    if (mode != .Playing) return;
+    if (dig_buffer > 0) {
+        dig_buffer -= dt;
+        if (dig_buffer <= 0) dig_request = 0;
+    }
+    if (dig_cool > 0) {
+        dig_cool -= dt;
+        return;
+    }
+    if (!player.moving) player_think();
+}
+
+void player_arrived() {
+    int x = player.cx;
+    int y = player.cy;
+    if (tile(x, y) == .Gold) {
+        tiles[idx(x, y)] = .Empty;
+        score += 250;
+        collect_gold();
+    }
+    if (escape_open && y == 0) {
+        score += 1500;
+        set_mode(.LevelDone);
+    }
+}
+
+void collect_gold() {
+    gold_left--;
+    if (gold_left <= 0 && !escape_open) {
+        escape_open = true;
+        escape_msg = 3.0;
+    }
+}
+
+void player_think() {
+    int x = player.cx;
+    int y = player.cy;
+    if (!supported(x, y)) {
+        player.go(0, 1, fall_speed);
+        return;
+    }
+    if (dig_request != 0) {
+        int d = dig_request;
+        dig_request = 0;
+        if (try_dig(x, y, d)) {
+            player.facing = d;
+            dig_cool = dig_time;
+            return;
+        }
+    }
+    bool left = key_down(.Left) || key_down(.A);
+    bool right = key_down(.Right) || key_down(.D);
+    bool up = key_down(.Up) || key_down(.W);
+    bool down = key_down(.Down) || key_down(.S);
+    Tile here = tile(x, y);
+
+    if (up && here == .Ladder && !blocks(x, y - 1)) {
+        player.go(0, -1, climb_speed);
+        return;
+    }
+    if (down && can_descend(x, y)) {
+        player.go(0, 1, here == .Rope ? fall_speed : climb_speed);
+        return;
+    }
+    if (left && !blocks(x - 1, y)) {
+        player.go(-1, 0, run_speed);
+        return;
+    }
+    if (right && !blocks(x + 1, y)) {
+        player.go(1, 0, run_speed);
+        return;
+    }
+}
+
+// Dig the brick diagonally below-left (d = -1) or below-right (d = 1).
+// The space above it must be empty, and you can't dig from a ladder.
+bool try_dig(int x, int y, int d) {
+    int hx = x + d;
+    int hy = y + 1;
+    if (hx < 0 || hx >= W || hy >= H) return false;
+    if (tile(x, y) == .Ladder) return false;
+    if (tile(hx, hy) != .Brick || is_hole(hx, hy)) return false;
+    if (tile(hx, y) != .Empty || guard_at(hx, y, null)) return false;
+    holes[idx(hx, hy)] = hole_time;
+    return true;
+}
+
+void request_dig(int d) {
+    dig_request = d;
+    dig_buffer = 0.3;
+}
+
+void kill_player() {
+    if (mode == .Playing) set_mode(.Dying);
+}
+
+// ---------------------------------------------------------------------------
+// Holes
+// ---------------------------------------------------------------------------
+
+void update_holes(float dt) {
+    int[] filled = make(int[], 0);
+    for (int cell, float left : holes) {
+        holes[cell] = left - dt;
+        if (left - dt <= 0) filled.push(cell);
+    }
+    for (int cell : filled) {
+        holes.remove(cell);
+        int x = cell % W;
+        int y = cell / W;
+        if (player.at(x, y)) kill_player();    // buried
+        for (Guard g : guards) {
+            if (g.a.at(x, y)) {
+                score += 75;
+                respawn_guard(g);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Guards
+// ---------------------------------------------------------------------------
+
+void update_guard(Guard g, float dt) {
+    Actor a = g.a;
+    if (g.spawn_delay > 0) {
+        g.spawn_delay -= dt;
+        return;
+    }
+    if (g.trapped) {
+        g.trap_left -= dt;
+        if (g.trap_left <= 0 && can_enter(a.cx, a.cy - 1, g)) {
+            g.trapped = false;
+            g.climbing_out = true;
+            a.go(0, -1, guard_speed * 0.7);
+        }
+        return;
+    }
+    if (a.step(dt)) guard_arrived(g);
+    if (!a.moving && !g.trapped) guard_think(g);
+}
+
+void guard_arrived(Guard g) {
+    Actor a = g.a;
+    int x = a.cx;
+    int y = a.cy;
+    if (is_hole(x, y) && !g.climbing_out) {
+        g.trapped = true;
+        g.trap_left = trap_time;
+        score += 75;
+        // a trapped guard lets go of the gold, on the floor above the hole
+        if (g.has_gold && tile(x, y - 1) == .Empty) {
+            g.has_gold = false;
+            tiles[idx(x, y - 1)] = .Gold;
+        }
+        return;
+    }
+    if (!g.has_gold && tile(x, y) == .Gold && rand() < 0.35) {
+        g.has_gold = true;
+        tiles[idx(x, y)] = .Empty;
+    }
+}
+
+void guard_think(Guard g) {
+    Actor a = g.a;
+    int x = a.cx;
+    int y = a.cy;
+    if (g.climbing_out) {
+        // step off the top of the hole, towards the player if possible
+        g.climbing_out = false;
+        int d = player.cx < x ? -1 : 1;
+        if (can_enter(x + d, y, g)) {
+            a.go(d, 0, guard_speed);
+            return;
+        }
+        if (can_enter(x - d, y, g)) {
+            a.go(-d, 0, guard_speed);
+            return;
+        }
+    }
+    if (!supported(x, y)) {
+        if (!guard_at(x, y + 1, g)) a.go(0, 1, fall_speed * 0.8);
+        return;
+    }
+    switch (guard_choice(g, x, y)) {
+        case .Left:  a.go(-1, 0, guard_speed);
+        case .Right: a.go(1, 0, guard_speed);
+        case .Up:    a.go(0, -1, guard_speed * 0.85);
+        case .Down:  a.go(0, 1, guard_speed * 0.85);
+        case .None:
+    }
+}
+
+// Head for the player: straight at them on the same row, otherwise to the
+// nearest ladder (or drop) that changes row in the right direction.
+Dir guard_choice(Guard g, int x, int y) {
+    int px = player.cx;
+    int py = player.cy;
+    if (py == y && walkable_between(x, px, y)) {
+        if (px < x && can_enter(x - 1, y, g)) return Dir.Left;
+        if (px > x && can_enter(x + 1, y, g)) return Dir.Right;
+    }
+    if (py < y) {
+        if (tile(x, y) == .Ladder && can_enter(x, y - 1, g)) return Dir.Up;
+        int c = find_column(x, y, true);
+        if (c >= 0 && c != x) return toward(c, x, y, g);
+    } else if (py > y) {
+        if (can_descend(x, y) && can_enter(x, y + 1, g)) return Dir.Down;
+        int c = find_column(x, y, false);
+        if (c >= 0 && c != x) return toward(c, x, y, g);
+    }
+    return toward(px, x, y, g);
+}
+
+Dir toward(int target, int x, int y, Guard g) {
+    if (target < x && can_enter(x - 1, y, g)) return Dir.Left;
+    if (target > x && can_enter(x + 1, y, g)) return Dir.Right;
+    return Dir.None;
+}
+
+// Nearest column on row y, reachable on foot, where a guard can go up
+// (a ladder with room above) or down (a ladder, a rope, or a drop).
+int find_column(int x, int y, bool up) {
+    for (int dist = 1; dist < W; dist++) {
+        for (int side = -1; side <= 1; side += 2) {
+            int c = x + side * dist;
+            if (c < 0 || c >= W) continue;
+            if (up) {
+                if (walkable_between(x, c, y) && tile(c, y) == .Ladder && !blocks(c, y - 1)) return c;
+            } else {
+                if (walkable_between(x, c - side, y) && !blocks(c, y) && can_descend(c, y)) return c;
+            }
+        }
+    }
+    return -1;
+}
+
+void respawn_guard(Guard g) {
+    if (g.has_gold) collect_gold();     // its gold is gone with it
+    int x = rand_int(0, W - 1);
+    for (int tries = 0; tries < W; tries++) {
+        if (!blocks(x, 0) && !guard_at(x, 0, g)) break;
+        x = (x + 1) % W;
+    }
+    g.a = new_actor(x, 0);
+    g.trapped = false;
+    g.climbing_out = false;
+    g.has_gold = false;
+    g.spawn_delay = 1.0;
+}
+
+void check_caught() {
+    for (Guard g : guards) {
+        if (g.trapped || g.spawn_delay > 0) continue;
+        if (abs(g.a.px() - player.px()) < TS * 0.6 && abs(g.a.py() - player.py()) < TS * 0.6) {
+            kill_player();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Frame
+// ---------------------------------------------------------------------------
+
+bool init() {
+    int width = int(float(W) * TS);
+    int height = int(TOP + float(H) * TS);
+    if (!window_open("Lode Runner in Loki", width, height)) {
+        print("could not open a window:", sdl_error());
+        return false;
+    }
+    ui = load_font("examples/loderunner/font.ttf", 18);
+    tuning();
+    load_level(0);
+    set_mode(.Title);
+    return true;
+}
+
+bool frame(float dt) {
+    tuning();
+    if (dt > 0.05) dt = 0.05;     // don't tunnel through floors after a hitch
+    clock += dt;
+    mode_time += dt;
+
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+            case .KeyDown:
+                if (ev.repeat) continue;
+                if (!handle_key(ev.key)) return false;
+        }
+    }
+
+    switch (mode) {
+        case .Playing:
+            update_holes(dt);
+            update_player(dt);
+            for (Guard g : guards) update_guard(g, dt);
+            check_caught();
+            if (escape_msg > 0) escape_msg -= dt;
+        case .Dying:
+            if (mode_time > 1.6) {
+                lives--;
+                if (lives <= 0) {
+                    set_mode(.GameOver);
+                } else {
+                    load_level(level);
+                    set_mode(.Playing);
+                }
+            }
+        case .LevelDone:
+            if (mode_time > 2.0) {
+                level = (level + 1) % level_count();
+                load_level(level);
+                set_mode(.Playing);
+            }
+    }
+
+    draw_frame();
+    return true;
+}
+
+// False to quit.
+bool handle_key(Key k) {
+    switch (k) {
+        case .Escape:
+            return false;
+        case .Z, .Q:
+            request_dig(-1);
+        case .X, .E:
+            request_dig(1);
+        case .R:
+            kill_player();
+        case .P:
+            if (mode == .Playing) {
+                set_mode(.Paused);
+            } else if (mode == .Paused) {
+                set_mode(.Playing);
+            }
+        case .Space, .Return:
+            switch (mode) {
+                case .Title, .GameOver: new_game();
+                case .Paused:           set_mode(.Playing);
+            }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+void draw_frame() {
+    set_color(8, 8, 24, 255);
+    clear();
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) draw_tile(x, y);
+    }
+    for (Guard g : guards) {
+        if (g.spawn_delay <= 0 || int(clock * 10) % 2 == 0) draw_guard(g);
+    }
+    if (mode != .Dying || int(mode_time * 8) % 2 == 0) {
+        draw_figure(player, 90, 220, 255, false);
+    }
+    draw_hud();
+
+    float mid = TOP + float(H) * TS / 2 - 40;
+    switch (mode) {
+        case .Title:
+            banner("LODE RUNNER in Loki", mid - 30, 255, 220, 120);
+            banner("arrows/WASD move   Z/X dig   P pause", mid + 20, 220, 220, 220);
+            banner("press SPACE to start", mid + 60, 160, 255, 160);
+        case .Paused:
+            banner("PAUSED", mid, 255, 255, 255);
+        case .Dying:
+            banner("CAUGHT!", mid, 255, 90, 90);
+        case .LevelDone:
+            banner("LEVEL COMPLETE", mid, 140, 255, 140);
+        case .GameOver:
+            banner("GAME OVER", mid - 10, 255, 90, 90);
+            banner("score " + string(score) + "  -  press SPACE", mid + 40, 220, 220, 220);
+        case .Playing:
+            if (escape_msg > 0) banner("ESCAPE LADDER! climb to the top", mid, 255, 220, 120);
+    }
+    present();
+}
+
+void draw_tile(int x, int y) {
+    float sx = float(x) * TS;
+    float sy = TOP + float(y) * TS;
+    switch (tile(x, y)) {
+        case .Brick:
+            if (!is_hole(x, y)) {
+                draw_brick(sx, sy, TS);
+            } else {
+                float left = holes[idx(x, y)];
+                if (left < refill_time) {
+                    float h = TS * (1.0 - left / refill_time);   // fills from the bottom
+                    draw_brick(sx, sy + TS - h, h);
+                }
+            }
+        case .Solid:
+            set_color(105, 105, 120, 255);
+            fill_rect(sx + 1, sy + 1, TS - 2, TS - 2);
+            set_color(150, 150, 168, 255);
+            draw_rect(sx + 1, sy + 1, TS - 2, TS - 2);
+        case .Ladder:
+            draw_ladder(sx, sy, tiles[idx(x, y)] == .Escape);
+        case .Rope:
+            set_color(205, 185, 140, 255);
+            fill_rect(sx, sy + 5, TS, 2);
+        case .Gold:
+            draw_gold(sx, sy);
+    }
+}
+
+void draw_brick(float sx, float sy, float h) {
+    set_color(165, 75, 42, 255);
+    fill_rect(sx, sy, TS, h);
+    if (h < TS) return;
+    set_color(95, 42, 26, 255);
+    float m = TS / 2;
+    draw_line(sx, sy + m, sx + TS, sy + m);
+    draw_line(sx, sy + TS - 1, sx + TS, sy + TS - 1);
+    draw_line(sx + m, sy, sx + m, sy + m);
+    draw_line(sx + TS / 4, sy + m, sx + TS / 4, sy + TS);
+    draw_line(sx + TS * 3 / 4, sy + m, sx + TS * 3 / 4, sy + TS);
+}
+
+void draw_ladder(float sx, float sy, bool escape) {
+    if (escape) {
+        float glow = 0.5 + 0.5 * sin(clock * 6);
+        set_color(255, 200 + int(55 * glow), 90, 255);
+    } else {
+        set_color(200, 200, 215, 255);
+    }
+    fill_rect(sx + 6, sy, 3, TS);
+    fill_rect(sx + TS - 9, sy, 3, TS);
+    for (int i = 0; i < 4; i++) fill_rect(sx + 6, sy + 3 + float(i) * 8, TS - 12, 2);
+}
+
+void draw_gold(float sx, float sy) {
+    float bob = sin(clock * 3 + sx * 0.1) * 1.5;
+    set_color(255, 205, 40, 255);
+    fill_rect(sx + 9, sy + TS - 13 + bob, 14, 10);
+    set_color(255, 245, 170, 255);
+    fill_rect(sx + 11, sy + TS - 12 + bob, 6, 3);
+}
+
+void draw_guard(Guard g) {
+    if (g.has_gold) {
+        draw_figure(g.a, 255, 170, 40, g.trapped);
+    } else {
+        draw_figure(g.a, 230, 60, 60, g.trapped);
+    }
+}
+
+// A little runner: head, body, swinging arms and legs.
+void draw_figure(Actor a, int r, int gr, int b, bool stuck) {
+    float x = a.px();
+    float y = a.py();
+    if (stuck) x += sin(clock * 30) * 1.5;          // struggling in a hole
+    Tile here = tile(a.cx, a.cy);
+    bool hanging = here == .Rope && !(a.moving && a.ty != a.cy);
+    bool climbing = here == .Ladder && a.moving && a.ty != a.cy;
+    int phase = int(a.anim * 2.0) % 2;
+
+    set_color(r, gr, b, 255);
+    fill_rect(x + 12, y + 2, 8, 8);                 // head
+    fill_rect(x + 11, y + 11, 10, 10);              // body
+    if (hanging || climbing) {
+        float lift = phase == 0 ? 0.0 : 3.0;
+        fill_rect(x + 8, y + lift, 3, 12);          // arms up
+        fill_rect(x + 21, y + 3 - lift, 3, 12);
+    } else {
+        float swing = phase == 0 ? 3.0 : -3.0;
+        fill_rect(x + 7, y + 12 + swing, 4, 3);     // arms
+        fill_rect(x + 21, y + 12 - swing, 4, 3);
+    }
+    if (phase == 0 || climbing) {
+        fill_rect(x + 11, y + 21, 4, 10);           // legs together
+        fill_rect(x + 17, y + 21, 4, 10);
+    } else {
+        fill_rect(x + 8, y + 21, 4, 10);            // legs apart
+        fill_rect(x + 20, y + 21, 4, 10);
+    }
+    set_color(15, 15, 30, 255);
+    fill_rect(a.facing > 0 ? x + 17 : x + 13, y + 4, 2, 2);   // eye
+}
+
+void draw_hud() {
+    set_color(0, 0, 0, 255);
+    fill_rect(0, 0, float(W) * TS, TOP);
+    set_color(255, 255, 255, 255);
+    string hud = "SCORE " + strings.pad_int(score, 7) + "   MEN " + string(lives) +
+                 "   LEVEL " + string(level + 1) + " " + level_name(level) +
+                 "   GOLD " + string(gold_left);
+    text_at(hud, 12, 12, 1.5);
+}
+
+void banner(string text, float y, int r, int gr, int b) {
+    float scale = 2.0;
+    float tw = ui != null ? float(string_width(ui, text)) : float(char_count(text)) * 8.0 * scale;
+    float th = ui != null ? float(ui.height) : 8.0 * scale;
+    float x = (float(W) * TS - tw) / 2;
+    set_color(0, 0, 0, 200);
+    fill_rect(x - 14, y - 8, tw + 28, th + 16);
+    set_color(r, gr, b, 255);
+    text_at(text, x, y, scale);
+}
+
+// TTF text if a font was found, otherwise SDL's built-in 8x8 font, scaled.
+void text_at(string text, float x, float y, float scale) {
+    if (ui != null) {
+        draw_string(ui, text, x, y);
+        return;
+    }
+    set_scale(scale, scale);
+    draw_text(text, x / scale, y / scale);
+    set_scale(1, 1);
+}
+

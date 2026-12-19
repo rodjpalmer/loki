@@ -1,0 +1,9 @@
+* text=auto
+
+# These only run with the right line endings
+*.sh  text eol=lf
+*.bat text eol=crlf
+
+*.spv  binary
+*.wav  binary
+*.vsix binary

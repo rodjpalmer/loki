@@ -1,0 +1,53 @@
+// Files and folders through loki:fs. Run from the repository root:
+//     loki examples/files/files.loki
+//
+// tree() and save_note() only know fs.Path, so they work with any provider:
+// the local filesystem here, a network or in-memory one just the same.
+import "loki:fs";
+import "std:strings";
+
+void tree(fs.Path dir, int depth) {
+    for (fs.Path p : dir.list("*")) {
+        bool folder = p.type == fs.PathType.Directory;
+        print(strings.repeat("  ", depth) + p.name + (folder ? "/" : ""));
+        if (folder) tree(p, depth + 1);
+    }
+}
+
+bool save_note(fs.Path dir, string name, string text) {
+    fs.File f = dir.create(name, "w");
+    if (f == null) {
+        print("can't create", name, "-", dir.error);
+        return false;
+    }
+    f.write(text);
+    if (f.error != "") print("can't write", name, "-", f.error);
+    return f.error == "";
+}
+
+int main() {
+    fs.Path here = fs.local("examples");
+    if (here == null) {
+        print("run this from the repository root");
+        return 1;
+    }
+    tree(here, 0);
+
+    fs.Path notes = here.mkdir("notes_demo");
+    if (notes == null) {
+        print("can't make a folder:", here.error);
+        return 1;
+    }
+    save_note(notes, "hello.txt", "hello 🙂\n");
+    save_note(notes, "../escape.txt", "no");       // refused: not a single name
+
+    for (fs.Path p : notes.list("*.txt")) {
+        fs.File f = p.open("rwa");
+        f.append("one more line\n");
+        print(p.name + ":");
+        print(f.read());
+        f.delete();
+    }
+    here.rmdir("notes_demo");
+    return 0;
+}

@@ -1,0 +1,61 @@
+// game_v2.loki - the same game after an edit, loaded with vm_load while running.
+// Struct layouts are unchanged, so `score`, `world` and `spawned` keep their
+// values (their initialisers don't run again). Method bodies changed, and
+// there is a new global, which does get initialised.
+
+extern void draw_text(string text, int x, int y);
+extern float delta_time();
+
+struct Vec2 {
+    float x, y;
+
+    Vec2 add(Vec2 o)    { return Vec2{x + o.x, y + o.y}; }
+    Vec2 scale(float s) { return {x * s, y * s}; }
+    float length()      { return sqrt(x * x + y * y); }
+}
+
+interface Entity {
+    string name;
+    void update(float dt);
+    string describe();
+}
+
+struct Player {
+    string name;
+    Vec2 pos, vel;
+    int hp;
+
+    void update(float dt) {
+        pos = pos.add(vel.scale(dt * 2.0));   // twice as fast now
+        hp -= 1;
+    }
+    string describe() {
+        return upper(name) + " <3 " + string(hp);
+    }
+}
+
+struct Slime {
+    string name;
+    Vec2 pos;
+    int size;
+
+    void update(float dt) { size += 10; }
+    string describe()     { return name + " is now size " + string(size); }
+}
+
+int score = 0;            // kept from v1
+Entity[] world;           // kept from v1
+bool spawned = false;     // kept from v1 (true), so nothing respawns
+int reloads = 1;          // new in v2: initialised on this load
+
+void update(int frame) {
+    for (int i = 0; i < world.len; i++) world[i].update(delta_time());
+    score += 100;
+
+    print("frame", frame, "score", score, "(v2, reload", reloads, ")");
+    for (Entity e : world) print("   ", e.describe());
+}
+
+string summary() {
+    return "v2: " + string(world.len) + " entities, score " + string(score);
+}

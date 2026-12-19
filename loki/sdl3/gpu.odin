@@ -1,0 +1,962 @@
+// sdl:gpu - a thin layer over SDL_GPU: SPIR-V shaders, pipelines, vertex and
+// index buffers, render targets and render passes. sdl:g3d is built on it.
+//
+// How it fits with the 2D renderer: window_open_3d() creates the GPU device
+// and runs SDL's 2D renderer on it (SDL_CreateGPURenderer). 3D is drawn into
+// render targets: GPU textures that the 2D renderer can also draw, so a
+// target is shown with draw_texture(target.texture, ...), under or over 2D.
+// Each pass has its own command buffer, submitted at end(), before the 2D
+// renderer submits its frame at present(), so the GPU runs them in order.
+package loki_sdl3
+
+import "base:runtime"
+import "core:mem"
+import loki ".."
+import SDL "vendor:sdl3"
+
+GPU_MODULE :: `
+// sdl:gpu - the GPU directly: your own shaders, pipelines and buffers.
+// Needs window_open_3d(). For meshes, lights and a camera, see sdl:g3d.
+//
+//     import "sdl:gpu";
+//     gpu.Shader vs = gpu.load_shader("shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
+//     gpu.Shader fs = gpu.load_shader("shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
+//     gpu.Pipeline p = gpu.create_pipeline(gpu.PipelineDesc{
+//         .vertex = vs, .fragment = fs,
+//         .attributes = [gpu.Format.Float3, gpu.Format.Float4],   // location 0, 1, ...
+//         .depth_test = true, .depth_write = true });
+//     gpu.Buffer tri = gpu.vertex_buffer([0, 0.5, 0, 1, 0, 0, 1,  ...]);
+//     gpu.Target view = gpu.window_target(4);                    // 4x MSAA
+//
+//     gpu.begin(view, 0.1, 0.1, 0.15, 1);                       // clears
+//     gpu.bind(p);
+//     gpu.vertex_uniforms(0, mvp);                               // float[]: std140
+//     gpu.draw(tri, 0, 3);
+//     gpu.end();
+//     draw_texture(view.texture, 0, 0, window_width(), window_height());
+//
+// Shaders are SPIR-V (compile GLSL with glslc or glslangValidator, see
+// tools/shaders). SDL's binding rules for SPIR-V:
+//   vertex:   samplers set 0, uniform buffers set 1
+//   fragment: samplers set 2, uniform buffers set 3
+// Uniform data is plain floats in std140 layout: pad vec3 to vec4.
+
+enum Stage { Vertex, Fragment }
+enum Format { Float, Float2, Float3, Float4 }
+enum Primitive { Triangles, TriangleStrip, Lines, LineStrip, Points }
+enum Cull { None, Front, Back }
+enum BlendMode { Opaque, Alpha, Additive }
+
+struct Shader   { int id; }
+struct Pipeline { int id; }
+struct Buffer   { int id; int count; }               // count: numbers in it
+struct Target   { int id; int w; int h; Texture texture; }
+
+struct PipelineDesc {
+    Shader vertex;
+    Shader fragment;
+    Format[] attributes;    // vertex layout: one per location, packed in this order
+    Primitive primitive;
+    Cull cull;              // triangles are counter-clockwise in front
+    bool depth_test;
+    bool depth_write;
+    BlendMode blend;
+    bool wireframe;
+}
+
+extern bool     available();          // a 3D window is open
+extern string   driver();             // "vulkan"
+
+extern Shader   load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
+extern Pipeline create_pipeline(PipelineDesc d);
+extern Buffer   vertex_buffer(float[] data);
+extern Buffer   index_buffer(int[] indices);
+extern void     update_buffer(Buffer b, float[] data);   // vertex buffers; grows if needed
+extern void     free_shader(Shader s);
+extern void     free_pipeline(Pipeline p);
+extern void     free_buffer(Buffer b);
+
+// targets: an image to draw into, with a depth buffer. msaa: 1, 2, 4 or 8
+extern Target   create_target(int w, int h, int msaa);
+extern Target   window_target(int msaa);      // follows the window's size in pixels
+extern void     resize_target(Target t, int w, int h);
+extern void     free_target(Target t);
+
+// passes: everything between begin and end draws into the target
+extern void     begin(Target t, float r, float g, float b, float a);   // clears colour and depth
+extern void     begin_keep(Target t);                                   // keeps what's there
+extern void     bind(Pipeline p);
+extern void     vertex_uniforms(int slot, float[] data);
+extern void     fragment_uniforms(int slot, float[] data);
+extern void     texture(int slot, Texture t, bool smooth);              // fragment sampler slot
+extern void     draw(Buffer vertices, int first, int count);
+extern void     draw_indexed(Buffer vertices, Buffer indices, int count);
+extern void     draw_instanced(Buffer vertices, Buffer indices, int count, int instances);
+extern void     viewport(float x, float y, float w, float h);
+extern void     end();
+`
+
+@(private) COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM
+
+@(private)
+Pipeline_Kind :: struct {
+	vertex, fragment: ^SDL.GPUShader,
+	attributes:       []SDL.GPUVertexElementFormat, // heap
+	primitive:        SDL.GPUPrimitiveType,
+	cull:             SDL.GPUCullMode,
+	depth_test:       bool,
+	depth_write:      bool,
+	blend:            int, // 0 opaque, 1 alpha, 2 additive
+	wireframe:        bool,
+}
+
+@(private)
+Pipeline_Data :: struct {
+	kind:     Pipeline_Kind,
+	variants: [SDL.GPUSampleCount]^SDL.GPUGraphicsPipeline, // made on first use with each sample count
+	used:     bool,
+}
+
+@(private)
+Buffer_Data :: struct {
+	buf:   ^SDL.GPUBuffer,
+	bytes: u32,
+	usage: SDL.GPUBufferUsageFlags,
+}
+
+@(private)
+Target_Data :: struct {
+	color:      ^SDL.GPUTexture, // single-sample: sampled by shaders and the 2D renderer
+	msaa:       ^SDL.GPUTexture, // multisampled colour, resolved into color (nil without MSAA)
+	depth:      ^SDL.GPUTexture,
+	w, h:       u32,
+	samples:    SDL.GPUSampleCount,
+	texture_id: int,             // index + 1 in core.odin's textures: the 2D view of color
+	follows:    bool,            // window_target: resized with the window
+	used:       bool,
+}
+
+@(private)
+GPU :: struct {
+	depth_format: SDL.GPUTextureFormat,
+	white:        ^SDL.GPUTexture,   // 1x1 white, for "no texture"
+	smooth:       ^SDL.GPUSampler,
+	nearest:      ^SDL.GPUSampler,
+	shaders:      [dynamic]^SDL.GPUShader,
+	pipelines:    [dynamic]Pipeline_Data,
+	buffers:      [dynamic]Buffer_Data,
+	targets:      [dynamic]Target_Data,
+
+	// the open pass
+	cmd:          ^SDL.GPUCommandBuffer,
+	pass:         ^SDL.GPURenderPass,
+	pass_target:  int,               // targets index + 1
+}
+
+@(private)
+gpu: GPU
+
+@(private)
+register_gpu :: proc(vm: ^loki.VM) {
+	loki.vm_add_module(vm, "sdl:gpu", GPU_MODULE)
+
+	bind_main(vm, "gpu.available", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return loki.bool_value(state.gpu != nil)
+	})
+	bind_main(vm, "gpu.driver", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if state.gpu == nil do return loki.vm_string(vm, "")
+		return loki.vm_string(vm, string(SDL.GetGPUDeviceDriver(state.gpu)))
+	})
+
+	bind_main(vm, "gpu.load_shader", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		size: uint
+		code := SDL.LoadFile(cstr(a[0]), &size)
+		if code == nil {
+			loki.vm_raise(vm, "load_shader: can't read %s", loki.as_string(a[0]))
+			return {}
+		}
+		defer SDL.free(code)
+		stage := SDL.GPUShaderStage.FRAGMENT if a[1].i == 1 else SDL.GPUShaderStage.VERTEX
+		s := make_shader(([^]u8)(code)[:size], stage, u32(max(a[2].i, 0)), u32(max(a[3].i, 0)))
+		if s == nil {
+			loki.vm_raise(vm, "load_shader: %s: %s", loki.as_string(a[0]), string(SDL.GetError()))
+			return {}
+		}
+		append(&gpu.shaders, s)
+		return new_handle(vm, "gpu.Shader", len(gpu.shaders))
+	})
+
+	bind_main(vm, "gpu.create_pipeline", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		d := a[0]
+		vs := shader_of(vm, field(d, "vertex"))
+		fs := shader_of(vm, field(d, "fragment"))
+		if vs == nil || fs == nil do return {}
+		attrs := loki.as_slice(field(d, "attributes"))
+		kind := Pipeline_Kind{
+			vertex      = vs,
+			fragment    = fs,
+			attributes  = make([]SDL.GPUVertexElementFormat, len(attrs), runtime.heap_allocator()),
+			primitive   = primitive_of(field_i(d, "primitive")),
+			cull        = cull_of(field_i(d, "cull")),
+			depth_test  = field_b(d, "depth_test"),
+			depth_write = field_b(d, "depth_write"),
+			blend       = field_i(d, "blend"),
+			wireframe   = field_b(d, "wireframe"),
+		}
+		formats := [4]SDL.GPUVertexElementFormat{.FLOAT, .FLOAT2, .FLOAT3, .FLOAT4}
+		for x, i in attrs do kind.attributes[i] = formats[clamp(loki.as_int(x), 0, 3)]
+		id := add_pipeline(kind)
+		// Build it now, so a mistake shows up here and not in the first draw.
+		if pipeline_variant(id, ._1) == nil {
+			loki.vm_raise(vm, "create_pipeline: %s", string(SDL.GetError()))
+			return {}
+		}
+		return new_handle(vm, "gpu.Pipeline", id)
+	})
+
+	bind_main(vm, "gpu.vertex_buffer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		data := floats_of(a[0])
+		id := create_buffer({.VERTEX}, raw_data(data), u32(len(data) * 4))
+		v := new_handle(vm, "gpu.Buffer", id)
+		loki.struct_set(v, "count", loki.int_value(i64(len(data))))
+		return v
+	})
+	bind_main(vm, "gpu.index_buffer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		data := u32s_of(a[0])
+		id := create_buffer({.INDEX}, raw_data(data), u32(len(data) * 4))
+		v := new_handle(vm, "gpu.Buffer", id)
+		loki.struct_set(v, "count", loki.int_value(i64(len(data))))
+		return v
+	})
+	bind_main(vm, "gpu.update_buffer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		b := buffer_of(vm, a[0])
+		if b == nil do return {}
+		data := floats_of(a[1])
+		update_buffer(b, raw_data(data), u32(len(data) * 4))
+		loki.struct_set(a[0], "count", loki.int_value(i64(len(data))))
+		return {}
+	})
+	bind_main(vm, "gpu.free_shader", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if state.gpu != nil && id >= 1 && id <= len(gpu.shaders) && gpu.shaders[id - 1] != nil {
+			SDL.ReleaseGPUShader(state.gpu, gpu.shaders[id - 1])
+			gpu.shaders[id - 1] = nil
+		}
+		return {}
+	})
+	bind_main(vm, "gpu.free_pipeline", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if id >= 1 && id <= len(gpu.pipelines) do free_pipeline(&gpu.pipelines[id - 1])
+		return {}
+	})
+	bind_main(vm, "gpu.free_buffer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if id >= 1 && id <= len(gpu.buffers) do free_buffer(&gpu.buffers[id - 1])
+		return {}
+	})
+
+	bind_main(vm, "gpu.create_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		id := create_target(u32(max(a[0].i, 1)), u32(max(a[1].i, 1)), int(a[2].i), false)
+		if id == 0 {
+			loki.vm_raise(vm, "create_target: %s", string(SDL.GetError()))
+			return {}
+		}
+		return target_handle(vm, id)
+	})
+	bind_main(vm, "gpu.window_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		w, h := window_pixels()
+		id := create_target(w, h, int(a[0].i), true)
+		if id == 0 {
+			loki.vm_raise(vm, "window_target: %s", string(SDL.GetError()))
+			return {}
+		}
+		return target_handle(vm, id)
+	})
+	bind_main(vm, "gpu.resize_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if !target_valid(vm, id) do return {}
+		if !resize_target(id, u32(max(a[1].i, 1)), u32(max(a[2].i, 1))) {
+			loki.vm_raise(vm, "resize_target: %s", string(SDL.GetError()))
+			return {}
+		}
+		refresh_target_handle(vm, a[0], id)
+		return {}
+	})
+	bind_main(vm, "gpu.free_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if id >= 1 && id <= len(gpu.targets) && gpu.targets[id - 1].used {
+			if gpu.pass_target == id {
+				loki.vm_raise(vm, "free_target: the target is being drawn into (call end() first)")
+				return {}
+			}
+			free_target(&gpu.targets[id - 1])
+		}
+		return {}
+	})
+
+	bind_main(vm, "gpu.begin", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if begin_pass(vm, id, true, SDL.FColor{num(a[1]), num(a[2]), num(a[3]), num(a[4])}) {
+			refresh_target_handle(vm, a[0], id)
+		}
+		return {}
+	})
+	bind_main(vm, "gpu.begin_keep", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if begin_pass(vm, id, false, {}) do refresh_target_handle(vm, a[0], id)
+		return {}
+	})
+	bind_main(vm, "gpu.bind", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		id := handle_id(a[0])
+		if id < 1 || id > len(gpu.pipelines) || !gpu.pipelines[id - 1].used {
+			loki.vm_raise(vm, "invalid or freed pipeline")
+			return {}
+		}
+		p := pipeline_variant(id, gpu.targets[gpu.pass_target - 1].samples)
+		if p == nil {
+			loki.vm_raise(vm, "bind: %s", string(SDL.GetError()))
+			return {}
+		}
+		SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+		return {}
+	})
+	bind_main(vm, "gpu.vertex_uniforms", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		data := floats_of(a[1])
+		if len(data) > 0 do SDL.PushGPUVertexUniformData(gpu.cmd, u32(max(a[0].i, 0)), raw_data(data), u32(len(data) * 4))
+		return {}
+	})
+	bind_main(vm, "gpu.fragment_uniforms", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		data := floats_of(a[1])
+		if len(data) > 0 do SDL.PushGPUFragmentUniformData(gpu.cmd, u32(max(a[0].i, 0)), raw_data(data), u32(len(data) * 4))
+		return {}
+	})
+	bind_main(vm, "gpu.texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		t := gpu_texture_of(vm, a[1])
+		if t == nil do return {}
+		bind_fragment_texture(u32(max(a[0].i, 0)), t, a[2].b)
+		return {}
+	})
+	bind_main(vm, "gpu.draw", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		vb := buffer_of(vm, a[0])
+		if vb == nil do return {}
+		bind_vertex_buffer(vb.buf)
+		SDL.DrawGPUPrimitives(gpu.pass, u32(max(a[2].i, 0)), 1, u32(max(a[1].i, 0)), 0)
+		return {}
+	})
+	bind_main(vm, "gpu.draw_indexed", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		draw_indexed_native(vm, a[0], a[1], a[2].i, 1)
+		return {}
+	})
+	bind_main(vm, "gpu.draw_instanced", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		draw_indexed_native(vm, a[0], a[1], a[2].i, a[3].i)
+		return {}
+	})
+	bind_main(vm, "gpu.viewport", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		SDL.SetGPUViewport(gpu.pass, SDL.GPUViewport{x = num(a[0]), y = num(a[1]), w = num(a[2]), h = num(a[3]), min_depth = 0, max_depth = 1})
+		return {}
+	})
+	bind_main(vm, "gpu.end", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_pass(vm) do return {}
+		end_pass()
+		return {}
+	})
+}
+
+// --- lifetime -------------------------------------------------------------------------------
+
+// The device exists: pick formats and make the shared objects.
+@(private)
+gpu_on_open :: proc() {
+	dev := state.gpu
+	gpu.depth_format = .D16_UNORM // always supported
+	for f in ([]SDL.GPUTextureFormat{.D24_UNORM, .D32_FLOAT}) {
+		if SDL.GPUTextureSupportsFormat(dev, f, .D2, {.DEPTH_STENCIL_TARGET}) {
+			gpu.depth_format = f
+			break
+		}
+	}
+	gpu.smooth = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
+		min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_mode = .LINEAR,
+		address_mode_u = .REPEAT, address_mode_v = .REPEAT, address_mode_w = .REPEAT,
+	})
+	gpu.nearest = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
+		min_filter = .NEAREST, mag_filter = .NEAREST, mipmap_mode = .NEAREST,
+		address_mode_u = .REPEAT, address_mode_v = .REPEAT, address_mode_w = .REPEAT,
+	})
+	gpu.white = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
+		type = .D2, format = COLOR_FORMAT, usage = {.SAMPLER},
+		width = 1, height = 1, layer_count_or_depth = 1, num_levels = 1,
+	})
+	if gpu.white != nil {
+		white := [4]u8{255, 255, 255, 255}
+		upload_texture(gpu.white, &white, 1, 1)
+	}
+}
+
+// Before the device goes away: release everything made on it.
+@(private)
+gpu_on_close :: proc() {
+	if gpu.pass != nil do end_pass()
+	g3d_release()
+	dev := state.gpu
+	for &t in gpu.targets do free_target(&t)
+	for &p in gpu.pipelines do free_pipeline(&p)
+	for &b in gpu.buffers do free_buffer(&b)
+	for s in gpu.shaders {
+		if s != nil do SDL.ReleaseGPUShader(dev, s)
+	}
+	if gpu.white != nil do SDL.ReleaseGPUTexture(dev, gpu.white)
+	if gpu.smooth != nil do SDL.ReleaseGPUSampler(dev, gpu.smooth)
+	if gpu.nearest != nil do SDL.ReleaseGPUSampler(dev, gpu.nearest)
+	delete(gpu.targets)
+	delete(gpu.pipelines)
+	delete(gpu.buffers)
+	delete(gpu.shaders)
+	gpu = {}
+}
+
+// A pass left open when the frame is presented is ended, so its command
+// buffer reaches the GPU before the 2D frame that may show its target.
+@(private)
+gpu_before_present :: proc(vm: ^loki.VM) {
+	if gpu.pass != nil do end_pass()
+}
+
+// True if the texture is a target's image (owned by the target).
+@(private)
+gpu_owns_texture :: proc(texture_id: int) -> bool {
+	for t in gpu.targets {
+		if t.used && t.texture_id == texture_id do return true
+	}
+	return false
+}
+
+// --- shaders and pipelines ----------------------------------------------------------------
+
+@(private)
+make_shader :: proc(code: []u8, stage: SDL.GPUShaderStage, samplers, uniforms: u32) -> ^SDL.GPUShader {
+	return SDL.CreateGPUShader(state.gpu, SDL.GPUShaderCreateInfo{
+		code_size           = uint(len(code)),
+		code                = raw_data(code),
+		entrypoint          = "main",
+		format              = {.SPIRV},
+		stage               = stage,
+		num_samplers        = samplers,
+		num_uniform_buffers = uniforms,
+	})
+}
+
+@(private)
+add_pipeline :: proc(kind: Pipeline_Kind) -> int {
+	for &p, i in gpu.pipelines {
+		if !p.used {
+			p = Pipeline_Data{kind = kind, used = true}
+			return i + 1
+		}
+	}
+	append(&gpu.pipelines, Pipeline_Data{kind = kind, used = true})
+	return len(gpu.pipelines)
+}
+
+// The pipeline for a sample count, built on first use.
+@(private)
+pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphicsPipeline {
+	p := &gpu.pipelines[id - 1]
+	if p.variants[samples] != nil do return p.variants[samples]
+	k := &p.kind
+
+	attrs := make([]SDL.GPUVertexAttribute, len(k.attributes), context.temp_allocator)
+	offset: u32
+	for f, i in k.attributes {
+		attrs[i] = SDL.GPUVertexAttribute{location = u32(i), buffer_slot = 0, format = f, offset = offset}
+		offset += element_size(f)
+	}
+	vb := SDL.GPUVertexBufferDescription{slot = 0, pitch = offset, input_rate = .VERTEX}
+
+	blend: SDL.GPUColorTargetBlendState
+	switch k.blend {
+	case 1:
+		blend = {
+			enable_blend = true,
+			src_color_blendfactor = .SRC_ALPHA, dst_color_blendfactor = .ONE_MINUS_SRC_ALPHA, color_blend_op = .ADD,
+			src_alpha_blendfactor = .ONE, dst_alpha_blendfactor = .ONE_MINUS_SRC_ALPHA, alpha_blend_op = .ADD,
+		}
+	case 2:
+		blend = {
+			enable_blend = true,
+			src_color_blendfactor = .SRC_ALPHA, dst_color_blendfactor = .ONE, color_blend_op = .ADD,
+			src_alpha_blendfactor = .ONE, dst_alpha_blendfactor = .ONE, alpha_blend_op = .ADD,
+		}
+	}
+	color_target := SDL.GPUColorTargetDescription{format = COLOR_FORMAT, blend_state = blend}
+
+	info := SDL.GPUGraphicsPipelineCreateInfo{
+		vertex_shader   = k.vertex,
+		fragment_shader = k.fragment,
+		vertex_input_state = {
+			vertex_buffer_descriptions = &vb,
+			num_vertex_buffers         = 1 if len(attrs) > 0 else 0,
+			vertex_attributes          = raw_data(attrs),
+			num_vertex_attributes      = u32(len(attrs)),
+		},
+		primitive_type = k.primitive,
+		rasterizer_state = {
+			fill_mode  = SDL.GPUFillMode.LINE if k.wireframe else SDL.GPUFillMode.FILL,
+			cull_mode  = k.cull,
+			front_face = .COUNTER_CLOCKWISE,
+		},
+		multisample_state = {sample_count = samples},
+		depth_stencil_state = {
+			compare_op         = .LESS_OR_EQUAL,
+			enable_depth_test  = k.depth_test,
+			enable_depth_write = k.depth_write,
+		},
+		target_info = {
+			color_target_descriptions = &color_target,
+			num_color_targets         = 1,
+			depth_stencil_format      = gpu.depth_format,
+			has_depth_stencil_target  = true,
+		},
+	}
+	p.variants[samples] = SDL.CreateGPUGraphicsPipeline(state.gpu, info)
+	return p.variants[samples]
+}
+
+@(private)
+element_size :: proc(f: SDL.GPUVertexElementFormat) -> u32 {
+	#partial switch f {
+	case .FLOAT:  return 4
+	case .FLOAT2: return 8
+	case .FLOAT3: return 12
+	case .FLOAT4: return 16
+	}
+	return 0
+}
+
+@(private)
+free_pipeline :: proc(p: ^Pipeline_Data) {
+	if !p.used do return
+	for v in p.variants {
+		if v != nil do SDL.ReleaseGPUGraphicsPipeline(state.gpu, v)
+	}
+	delete(p.kind.attributes, runtime.heap_allocator())
+	p^ = {}
+}
+
+@(private)
+primitive_of :: proc(i: int) -> SDL.GPUPrimitiveType {
+	switch i {
+	case 1: return .TRIANGLESTRIP
+	case 2: return .LINELIST
+	case 3: return .LINESTRIP
+	case 4: return .POINTLIST
+	}
+	return .TRIANGLELIST
+}
+
+@(private)
+cull_of :: proc(i: int) -> SDL.GPUCullMode {
+	switch i {
+	case 1: return .FRONT
+	case 2: return .BACK
+	}
+	return .NONE
+}
+
+// --- buffers -----------------------------------------------------------------------------------
+
+@(private)
+create_buffer :: proc(usage: SDL.GPUBufferUsageFlags, data: rawptr, bytes: u32) -> int {
+	b := Buffer_Data{usage = usage, bytes = max(bytes, 4)}
+	b.buf = SDL.CreateGPUBuffer(state.gpu, SDL.GPUBufferCreateInfo{usage = usage, size = b.bytes})
+	if b.buf != nil && bytes > 0 do upload_buffer(b.buf, data, bytes, false)
+	for &x, i in gpu.buffers {
+		if x.buf == nil {
+			x = b
+			return i + 1
+		}
+	}
+	append(&gpu.buffers, b)
+	return len(gpu.buffers)
+}
+
+// New contents; a bigger buffer replaces the old one. Cycling keeps draws
+// already recorded with the old contents correct.
+@(private)
+update_buffer :: proc(b: ^Buffer_Data, data: rawptr, bytes: u32) {
+	if bytes == 0 do return
+	if bytes > b.bytes {
+		SDL.ReleaseGPUBuffer(state.gpu, b.buf)
+		b.bytes = max(bytes, b.bytes * 2)
+		b.buf = SDL.CreateGPUBuffer(state.gpu, SDL.GPUBufferCreateInfo{usage = b.usage, size = b.bytes})
+		if b.buf == nil do return
+		upload_buffer(b.buf, data, bytes, false)
+		return
+	}
+	upload_buffer(b.buf, data, bytes, true)
+}
+
+@(private)
+free_buffer :: proc(b: ^Buffer_Data) {
+	if b.buf != nil do SDL.ReleaseGPUBuffer(state.gpu, b.buf)
+	b^ = {}
+}
+
+// Copies data to a GPU buffer in a command buffer of its own, submitted at
+// once: earlier than the pass that uses it, so the GPU sees it in time.
+@(private)
+upload_buffer :: proc(buf: ^SDL.GPUBuffer, data: rawptr, bytes: u32, cycle: bool) {
+	dev := state.gpu
+	tb := SDL.CreateGPUTransferBuffer(dev, SDL.GPUTransferBufferCreateInfo{usage = .UPLOAD, size = bytes})
+	if tb == nil do return
+	defer SDL.ReleaseGPUTransferBuffer(dev, tb)
+	p := SDL.MapGPUTransferBuffer(dev, tb, false)
+	if p == nil do return
+	mem.copy(p, data, int(bytes))
+	SDL.UnmapGPUTransferBuffer(dev, tb)
+	cmd := SDL.AcquireGPUCommandBuffer(dev)
+	if cmd == nil do return
+	cp := SDL.BeginGPUCopyPass(cmd)
+	SDL.UploadToGPUBuffer(cp, SDL.GPUTransferBufferLocation{transfer_buffer = tb}, SDL.GPUBufferRegion{buffer = buf, size = bytes}, cycle)
+	SDL.EndGPUCopyPass(cp)
+	_ = SDL.SubmitGPUCommandBuffer(cmd)
+}
+
+@(private)
+upload_texture :: proc(tex: ^SDL.GPUTexture, pixels: rawptr, w, h: u32) {
+	dev := state.gpu
+	bytes := w * h * 4
+	tb := SDL.CreateGPUTransferBuffer(dev, SDL.GPUTransferBufferCreateInfo{usage = .UPLOAD, size = bytes})
+	if tb == nil do return
+	defer SDL.ReleaseGPUTransferBuffer(dev, tb)
+	p := SDL.MapGPUTransferBuffer(dev, tb, false)
+	if p == nil do return
+	mem.copy(p, pixels, int(bytes))
+	SDL.UnmapGPUTransferBuffer(dev, tb)
+	cmd := SDL.AcquireGPUCommandBuffer(dev)
+	if cmd == nil do return
+	cp := SDL.BeginGPUCopyPass(cmd)
+	SDL.UploadToGPUTexture(cp, SDL.GPUTextureTransferInfo{transfer_buffer = tb}, SDL.GPUTextureRegion{texture = tex, w = w, h = h, d = 1}, false)
+	SDL.EndGPUCopyPass(cp)
+	_ = SDL.SubmitGPUCommandBuffer(cmd)
+}
+
+// --- targets ---------------------------------------------------------------------------------------
+
+@(private)
+create_target :: proc(w, h: u32, msaa: int, follows: bool) -> int {
+	t := Target_Data{w = w, h = h, follows = follows, used = true}
+	t.samples = sample_count(msaa)
+	if !make_target_textures(&t) {
+		release_target_textures(&t)
+		return 0
+	}
+	for &x, i in gpu.targets {
+		if !x.used {
+			x = t
+			return i + 1
+		}
+	}
+	append(&gpu.targets, t)
+	return len(gpu.targets)
+}
+
+@(private)
+sample_count :: proc(msaa: int) -> SDL.GPUSampleCount {
+	want := SDL.GPUSampleCount._1
+	switch {
+	case msaa >= 8: want = ._8
+	case msaa >= 4: want = ._4
+	case msaa >= 2: want = ._2
+	}
+	// fall back to what the GPU can do for both formats
+	for want != ._1 {
+		if SDL.GPUTextureSupportsSampleCount(state.gpu, COLOR_FORMAT, want) &&
+		   SDL.GPUTextureSupportsSampleCount(state.gpu, gpu.depth_format, want) {
+			break
+		}
+		want = SDL.GPUSampleCount(int(want) - 1)
+	}
+	return want
+}
+
+@(private)
+make_target_textures :: proc(t: ^Target_Data) -> bool {
+	dev := state.gpu
+	t.color = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
+		type = .D2, format = COLOR_FORMAT, usage = {.SAMPLER, .COLOR_TARGET},
+		width = t.w, height = t.h, layer_count_or_depth = 1, num_levels = 1,
+	})
+	if t.color == nil do return false
+	if t.samples != ._1 {
+		t.msaa = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
+			type = .D2, format = COLOR_FORMAT, usage = {.COLOR_TARGET},
+			width = t.w, height = t.h, layer_count_or_depth = 1, num_levels = 1, sample_count = t.samples,
+		})
+		if t.msaa == nil do return false
+	}
+	t.depth = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
+		type = .D2, format = gpu.depth_format, usage = {.DEPTH_STENCIL_TARGET},
+		width = t.w, height = t.h, layer_count_or_depth = 1, num_levels = 1, sample_count = t.samples,
+	})
+	if t.depth == nil do return false
+
+	// The 2D renderer's view of the colour texture, for draw_texture().
+	props := SDL.CreateProperties()
+	defer SDL.DestroyProperties(props)
+	_ = SDL.SetNumberProperty(props, SDL.PROP_TEXTURE_CREATE_FORMAT_NUMBER, i64(SDL.GetPixelFormatFromGPUTextureFormat(COLOR_FORMAT)))
+	_ = SDL.SetNumberProperty(props, SDL.PROP_TEXTURE_CREATE_ACCESS_NUMBER, i64(SDL.TextureAccess.STATIC))
+	_ = SDL.SetNumberProperty(props, SDL.PROP_TEXTURE_CREATE_WIDTH_NUMBER, i64(t.w))
+	_ = SDL.SetNumberProperty(props, SDL.PROP_TEXTURE_CREATE_HEIGHT_NUMBER, i64(t.h))
+	_ = SDL.SetPointerProperty(props, SDL.PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, t.color)
+	view := SDL.CreateTextureWithProperties(state.renderer, props)
+	if view == nil do return false
+	_ = SDL.SetTextureScaleMode(view, .LINEAR)
+	if t.texture_id > 0 {
+		textures[t.texture_id - 1] = view // same id: handles the script holds stay valid
+	} else {
+		append(&textures, view)
+		t.texture_id = len(textures)
+	}
+	return true
+}
+
+@(private)
+release_target_textures :: proc(t: ^Target_Data) {
+	dev := state.gpu
+	if t.texture_id > 0 && textures[t.texture_id - 1] != nil {
+		SDL.DestroyTexture(textures[t.texture_id - 1])
+		textures[t.texture_id - 1] = nil
+	}
+	if t.color != nil do SDL.ReleaseGPUTexture(dev, t.color)
+	if t.msaa != nil do SDL.ReleaseGPUTexture(dev, t.msaa)
+	if t.depth != nil do SDL.ReleaseGPUTexture(dev, t.depth)
+	t.color, t.msaa, t.depth = nil, nil, nil
+}
+
+@(private)
+resize_target :: proc(id: int, w, h: u32) -> bool {
+	t := &gpu.targets[id - 1]
+	if t.w == w && t.h == h do return true
+	release_target_textures(t)
+	t.w, t.h = w, h
+	return make_target_textures(t)
+}
+
+@(private)
+free_target :: proc(t: ^Target_Data) {
+	if !t.used do return
+	release_target_textures(t)
+	t^ = {}
+}
+
+@(private)
+target_valid :: proc(vm: ^loki.VM, id: int) -> bool {
+	if id < 1 || id > len(gpu.targets) || !gpu.targets[id - 1].used {
+		loki.vm_raise(vm, "invalid or freed render target")
+		return false
+	}
+	return true
+}
+
+@(private)
+target_handle :: proc(vm: ^loki.VM, id: int) -> loki.Value {
+	v := new_handle(vm, "gpu.Target", id)
+	refresh_target_handle(vm, v, id)
+	return v
+}
+
+// Keeps the script's Target in step after a resize.
+@(private)
+refresh_target_handle :: proc(vm: ^loki.VM, v: loki.Value, id: int) {
+	t := &gpu.targets[id - 1]
+	loki.struct_set(v, "w", loki.int_value(i64(t.w)))
+	loki.struct_set(v, "h", loki.int_value(i64(t.h)))
+	tex := field(v, "texture")
+	if tex.kind != .Struct {
+		tex = loki.vm_new_struct(vm, "Texture")
+		loki.struct_set(v, "texture", tex) // the target now owns the reference
+	}
+	loki.struct_set(tex, "id", loki.int_value(i64(t.texture_id)))
+	loki.struct_set(tex, "w", loki.int_value(i64(t.w)))
+	loki.struct_set(tex, "h", loki.int_value(i64(t.h)))
+}
+
+@(private)
+window_pixels :: proc() -> (u32, u32) {
+	w, h: i32
+	if state.window != nil do _ = SDL.GetWindowSizeInPixels(state.window, &w, &h)
+	return u32(max(w, 1)), u32(max(h, 1))
+}
+
+// --- passes --------------------------------------------------------------------------------------------
+
+@(private)
+begin_pass :: proc(vm: ^loki.VM, id: int, clear: bool, color: SDL.FColor) -> bool {
+	if no_gpu(vm) || !target_valid(vm, id) do return false
+	if gpu.pass != nil {
+		loki.vm_raise(vm, "begin: a pass is already open (call end() first)")
+		return false
+	}
+	t := &gpu.targets[id - 1]
+	if t.follows {
+		w, h := window_pixels()
+		if !resize_target(id, w, h) {
+			loki.vm_raise(vm, "begin: %s", string(SDL.GetError()))
+			return false
+		}
+	}
+	// Textures the 2D renderer loaded may still be waiting for its next
+	// submit; send its work first so they're on the GPU before we sample them.
+	_ = SDL.FlushRenderer(state.renderer)
+
+	gpu.cmd = SDL.AcquireGPUCommandBuffer(state.gpu)
+	if gpu.cmd == nil {
+		loki.vm_raise(vm, "begin: %s", string(SDL.GetError()))
+		return false
+	}
+	load := SDL.GPULoadOp.CLEAR if clear else SDL.GPULoadOp.LOAD
+	ct := SDL.GPUColorTargetInfo{clear_color = color, load_op = load}
+	if t.msaa != nil {
+		ct.texture = t.msaa
+		ct.store_op = .RESOLVE_AND_STORE // keep the samples too, for begin_keep
+		ct.resolve_texture = t.color
+	} else {
+		ct.texture = t.color
+		ct.store_op = .STORE
+	}
+	dt := SDL.GPUDepthStencilTargetInfo{
+		texture = t.depth, clear_depth = 1, load_op = load, store_op = .STORE,
+		stencil_load_op = .DONT_CARE, stencil_store_op = .DONT_CARE,
+	}
+	gpu.pass = SDL.BeginGPURenderPass(gpu.cmd, &ct, 1, &dt)
+	if gpu.pass == nil {
+		_ = SDL.CancelGPUCommandBuffer(gpu.cmd)
+		gpu.cmd = nil
+		loki.vm_raise(vm, "begin: %s", string(SDL.GetError()))
+		return false
+	}
+	gpu.pass_target = id
+	return true
+}
+
+@(private)
+end_pass :: proc() {
+	g3d_flush() // sdl:g3d's batched lines
+	SDL.EndGPURenderPass(gpu.pass)
+	_ = SDL.SubmitGPUCommandBuffer(gpu.cmd)
+	gpu.pass = nil
+	gpu.cmd = nil
+	gpu.pass_target = 0
+}
+
+@(private)
+in_pass :: proc(vm: ^loki.VM) -> bool {
+	if gpu.pass == nil {
+		loki.vm_raise(vm, "no render pass: call begin() first")
+		return false
+	}
+	return true
+}
+
+@(private)
+pass_samples :: proc() -> SDL.GPUSampleCount {
+	return gpu.targets[gpu.pass_target - 1].samples
+}
+
+@(private)
+pass_aspect :: proc() -> f32 {
+	t := &gpu.targets[gpu.pass_target - 1]
+	return f32(t.w) / f32(max(t.h, 1))
+}
+
+@(private)
+bind_vertex_buffer :: proc(buf: ^SDL.GPUBuffer) {
+	binding := SDL.GPUBufferBinding{buffer = buf}
+	SDL.BindGPUVertexBuffers(gpu.pass, 0, &binding, 1)
+}
+
+@(private)
+bind_fragment_texture :: proc(slot: u32, t: ^SDL.GPUTexture, smooth: bool) {
+	b := SDL.GPUTextureSamplerBinding{texture = t, sampler = gpu.smooth if smooth else gpu.nearest}
+	SDL.BindGPUFragmentSamplers(gpu.pass, slot, &b, 1)
+}
+
+@(private)
+draw_indexed_native :: proc(vm: ^loki.VM, vv, iv: loki.Value, count, instances: i64) {
+	if !in_pass(vm) do return
+	vb := buffer_of(vm, vv)
+	ib := buffer_of(vm, iv)
+	if vb == nil || ib == nil do return
+	bind_vertex_buffer(vb.buf)
+	ibind := SDL.GPUBufferBinding{buffer = ib.buf}
+	SDL.BindGPUIndexBuffer(gpu.pass, ibind, ._32BIT)
+	SDL.DrawGPUIndexedPrimitives(gpu.pass, u32(max(count, 0)), u32(max(instances, 1)), 0, 0, 0)
+}
+
+// --- handles ---------------------------------------------------------------------------------------------
+
+@(private)
+no_gpu :: proc(vm: ^loki.VM) -> bool {
+	if state.gpu == nil {
+		loki.vm_raise(vm, "no GPU: open the window with window_open_3d()")
+		return true
+	}
+	return false
+}
+
+@(private)
+shader_of :: proc(vm: ^loki.VM, v: loki.Value) -> ^SDL.GPUShader {
+	id := handle_id(v)
+	if id < 1 || id > len(gpu.shaders) || gpu.shaders[id - 1] == nil {
+		loki.vm_raise(vm, "invalid or freed shader")
+		return nil
+	}
+	return gpu.shaders[id - 1]
+}
+
+@(private)
+buffer_of :: proc(vm: ^loki.VM, v: loki.Value) -> ^Buffer_Data {
+	id := handle_id(v)
+	if id < 1 || id > len(gpu.buffers) || gpu.buffers[id - 1].buf == nil {
+		loki.vm_raise(vm, "invalid or freed GPU buffer")
+		return nil
+	}
+	return &gpu.buffers[id - 1]
+}
+
+// A script Texture as a GPU texture: a target's image, or a texture the 2D
+// renderer loaded (with the GPU renderer, every texture is a GPU texture).
+@(private)
+gpu_texture_of :: proc(vm: ^loki.VM, v: loki.Value) -> ^SDL.GPUTexture {
+	id := handle_id(v)
+	for t in gpu.targets {
+		if t.used && t.texture_id == id {
+			if gpu.pass_target > 0 && gpu.targets[gpu.pass_target - 1].color == t.color {
+				loki.vm_raise(vm, "a target can't be drawn with its own image")
+				return nil
+			}
+			return t.color
+		}
+	}
+	tex := texture(vm, v)
+	if tex == nil do return nil
+	p := SDL.GetPointerProperty(SDL.GetTextureProperties(tex), SDL.PROP_TEXTURE_GPU_TEXTURE_POINTER, nil)
+	if p == nil {
+		loki.vm_raise(vm, "this texture isn't on the GPU (open the window with window_open_3d())")
+		return nil
+	}
+	return (^SDL.GPUTexture)(p)
+}

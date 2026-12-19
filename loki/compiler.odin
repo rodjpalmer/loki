@@ -1,0 +1,2289 @@
+package loki
+
+import "core:fmt"
+
+// ---------------------------------------------------------------------------
+// Compiler: type checks the AST and emits bytecode in a single walk.
+// ---------------------------------------------------------------------------
+
+@(private)
+Local :: struct {
+	slot: int,
+	type: ^Type,
+}
+
+@(private)
+Scope :: struct {
+	names:      map[string]Local,
+	start_slot: int,
+}
+
+@(private)
+Loop_Ctx :: struct {
+	breaks:    [dynamic]int,
+	continues: [dynamic]int,
+	is_switch: bool, // `break` leaves a switch; `continue` passes through it
+}
+
+// Where an assignment goes. lv_prepare emits the container (nothing for
+// variables, the object for fields, object + index for elements).
+@(private)
+LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Map_Index }
+
+@(private)
+LValue :: struct {
+	kind: LValue_Kind,
+	slot: int, // local slot, global index, field index or name index
+	type: ^Type,
+}
+
+// A variable a lambda copies from an enclosing function when it is created.
+@(private)
+Capture :: struct {
+	name:       string,
+	type:       ^Type,
+	from_local: bool, // parent's local slot, or the parent's own capture
+	slot:       int,
+}
+
+// The per-function part of the compiler, saved while a lambda is compiled.
+@(private)
+Fn_State :: struct {
+	fn:        ^Func,
+	scopes:    [dynamic]Scope,
+	next_slot: int,
+	loops:     [dynamic]Loop_Ctx,
+	this_type: ^Type,
+	this_slot: int,
+	captures:  [dynamic]Capture,
+	is_lambda: bool,
+	line:      int,
+}
+
+@(private)
+Compiler :: struct {
+	vm:        ^VM,
+	prog:      ^Program,
+	err:       string,
+	failed:    bool,
+	fn:        ^Func,
+	scopes:    [dynamic]Scope,
+	next_slot: int,
+	loops:     [dynamic]Loop_Ctx,
+	this_type: ^Type,
+	this_slot: int, // -1 outside methods (and inside lambdas: `this` is captured)
+	file:      string,
+	line:      int,
+	mod:       ^Module, // module of the code being compiled (nil/"" key: main script)
+
+	// lambdas
+	captures:     [dynamic]Capture,
+	is_lambda:    bool,
+	outer:        [dynamic]Fn_State, // enclosing functions, innermost last
+	lambda_count: int,
+}
+
+compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -> string {
+	c := Compiler{vm = vm, prog = prog, this_slot = -1, file = file}
+
+	// Pass 1: declare all named types.
+	for sd in ast.structs {
+		if _, exists := prog.type_by_name[sd.name]; exists {
+			c_error(&c, sd.line, "type '%s' is already declared", sd.name)
+			continue
+		}
+		program_add_type(prog, .Struct, sd.name)
+	}
+	for id in ast.ifaces {
+		if _, exists := prog.type_by_name[id.name]; exists {
+			c_error(&c, id.line, "type '%s' is already declared", id.name)
+			continue
+		}
+		program_add_type(prog, .Interface, id.name)
+	}
+	for ed in ast.enums {
+		if _, exists := prog.type_by_name[ed.name]; exists {
+			c_error(&c, ed.line, "type '%s' is already declared", ed.name)
+			continue
+		}
+		t := program_add_type(prog, .Enum, ed.name)
+		next: i64 = 0
+		for m in ed.members {
+			if _, dup := enum_value(t, m.name); dup {
+				c_error(&c, m.line, "duplicate enum member '%s.%s'", ed.name, m.name)
+			}
+			v := m.value if m.has_value else next
+			append(&t.enum_names, m.name)
+			append(&t.enum_vals, v)
+			append(&t.enum_strs, make_const_string(m.name))
+			next = v + 1
+		}
+		if len(ed.members) == 0 do c_error(&c, ed.line, "enum '%s' has no members", ed.name)
+	}
+	// typedef <type> Name;  (in source order; may use any struct/enum/interface)
+	for td in ast.typedefs {
+		if _, exists := prog.type_by_name[td.name]; exists {
+			c_error(&c, td.line, "type '%s' is already declared", td.name)
+			continue
+		}
+		prog.type_by_name[td.name] = resolve_type(&c, td.texpr)
+	}
+	if c.failed do return c.err
+
+	// Pass 2: fields, method signatures, function signatures.
+	// Structs are references, so a struct may contain fields of its own type.
+	for sd in ast.structs {
+		t := prog.type_by_name[sd.name]
+		for f in sd.fields {
+			ft := resolve_type(&c, f.texpr)
+			if ft.kind == .Void do c_error(&c, f.line, "field '%s' cannot be void", f.name)
+			if field_index(t, f.name) >= 0 do c_error(&c, f.line, "duplicate field '%s'", f.name)
+			append(&t.fields, Field{name = f.name, type = ft})
+		}
+	}
+	for sd in ast.structs {
+		t := prog.type_by_name[sd.name]
+		for fd in sd.methods {
+			if field_index(t, fd.name) >= 0 || find_method(t, fd.name) != nil {
+				c_error(&c, fd.line, "'%s' is already a member of '%s'", fd.name, sd.name)
+			}
+			f := make_func(&c, fd, fmt.aprintf("%s.%s", sd.name, fd.name))
+			f.owner = t
+			append(&t.methods, Method{name = fd.name, func = f, params = f.params[:], ret = f.ret})
+		}
+	}
+	for id in ast.ifaces {
+		t := prog.type_by_name[id.name]
+		for f in id.fields {
+			append(&t.fields, Field{name = f.name, type = resolve_type(&c, f.texpr)})
+		}
+		for fd in id.methods {
+			params := make([]^Type, len(fd.params))
+			for p, i in fd.params do params[i] = resolve_type(&c, p.texpr)
+			append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(&c, fd.ret)})
+		}
+	}
+	for fd in ast.funcs {
+		if old, exists := prog.func_by_name[fd.name]; exists {
+			c.file = fd.file
+			if old.decl != nil && old.decl.module != nil && old.decl.module.is_prelude {
+				c_error(&c, fd.line, "'%s' is already declared by the '%s' library this host loads; rename yours", fd.name, old.decl.file)
+			} else {
+				c_error(&c, fd.line, "function '%s' is already declared", fd.name)
+			}
+			continue
+		}
+		f := make_func(&c, fd, fd.name)
+		prog.func_by_name[fd.name] = f
+		if fd.module != nil && fd.module.is_prelude {
+			prog.prelude_names[fd.name] = true
+		}
+		if fd.is_extern {
+			// a native bound as "module.name" first, then by its plain name
+			native, ok := vm.natives[fd.name]
+			if !ok do native, ok = vm.natives[fd.native]
+			if !ok {
+				c_error(&c, fd.line, "extern '%s' has no host binding (call vm_bind before vm_load)", fd.name)
+			}
+			f.native = native.p
+			f.native_safe = native.thread_safe
+		}
+	}
+	if c.failed do return c.err
+
+	// Pass 3: global initialisers run in a hidden __init function.
+	init := new(Func)
+	init.name = "__init"
+	init.ret = prog.t_void
+	init.file = file
+	init.index = len(prog.funcs)
+	append(&prog.funcs, init)
+	prog.init = init
+	begin_func(&c, init)
+	for g in ast.globals do compile_global(&c, g)
+	emit(&c, .Ret_Void)
+	end_func(&c)
+
+	// Pass 4: function and method bodies.
+	for f in prog.funcs {
+		if f.decl == nil || f.decl.body == nil || f.is_lambda do continue
+		compile_func_body(&c, f)
+	}
+	return c.err
+}
+
+// --- errors / emission ---------------------------------------------------------
+
+@(private)
+c_error :: proc(c: ^Compiler, line: int, format: string, args: ..any) {
+	if c.failed do return
+	c.failed = true
+	file := c.file if c.file != "" else "script"
+	c.err = fmt.aprintf("%s:%d: %s", file, line, fmt.tprintf(format, ..args))
+}
+
+@(private)
+emit :: proc(c: ^Compiler, op: Op, a := 0, b := 0) -> int {
+	append(&c.fn.code, Instr{op = op, a = i32(a), b = i32(b)})
+	append(&c.fn.lines, i32(c.line))
+	return len(c.fn.code) - 1
+}
+
+@(private)
+here :: #force_inline proc(c: ^Compiler) -> int { return len(c.fn.code) }
+
+@(private)
+truncate :: proc(c: ^Compiler, at: int) {
+	resize(&c.fn.code, at)
+	resize(&c.fn.lines, at)
+}
+
+@(private)
+patch :: proc(c: ^Compiler, at: int, target: int) {
+	if c.fn.code[at].op == .Init_Check {
+		c.fn.code[at].b = i32(target)
+	} else {
+		c.fn.code[at].a = i32(target)
+	}
+}
+
+@(private)
+const_value :: proc(c: ^Compiler, v: Value) -> int {
+	append(&c.prog.consts, v)
+	return len(c.prog.consts) - 1
+}
+
+@(private)
+emit_int :: proc(c: ^Compiler, i: i64) { emit(c, .Const, const_value(c, val_int(i))) }
+
+@(private)
+emit_str :: proc(c: ^Compiler, s: string) {
+	idx, ok := c.prog.str_consts[s]
+	if !ok {
+		idx = const_value(c, make_const_string(s))
+		c.prog.str_consts[s] = idx
+	}
+	emit(c, .Const, idx)
+}
+
+// --- types ------------------------------------------------------------------------
+
+@(private)
+resolve_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
+	if te == nil do return c.prog.t_void
+	if te.is_fn {
+		params := make([]^Type, len(te.params), context.temp_allocator)
+		for p, i in te.params {
+			params[i] = resolve_type(c, p)
+			if params[i].kind == .Void do c_error(c, p.line, "function parameters cannot be void")
+		}
+		ret := c.prog.t_void
+		if te.ret != nil do ret = resolve_type(c, te.ret)
+		t := func_type_of(c.prog, params, ret)
+		for _ in 0 ..< te.dims do t = slice_of(c.prog, t)
+		return t
+	}
+	if te.key != nil {
+		k := resolve_type(c, te.key)
+		v := resolve_type(c, te.val)
+		#partial switch k.kind {
+		case .Int, .Enum, .Bool, .String, .Rune:
+		case:
+			c_error(c, te.line, "map keys must be int, enum, rune, bool or string, not '%s'", type_name(k))
+			return c.prog.t_void
+		}
+		if v.kind == .Void {
+			c_error(c, te.line, "map values cannot be void")
+			return c.prog.t_void
+		}
+		return map_of(c.prog, k, v)
+	}
+	t, ok := c.prog.type_by_name[te.name]
+	if !ok || t.kind == .Null {
+		c_error(c, te.line, "unknown type '%s'", te.name)
+		return c.prog.t_void
+	}
+	if te.dims > 0 && t.kind == .Void {
+		c_error(c, te.line, "cannot make a slice of void")
+		return c.prog.t_void
+	}
+	for _ in 0 ..< te.dims do t = slice_of(c.prog, t)
+	return t
+}
+
+field_index :: proc(t: ^Type, name: string) -> int {
+	for f, i in t.fields {
+		if f.name == name do return i
+	}
+	return -1
+}
+
+find_method :: proc(t: ^Type, name: string) -> ^Method {
+	for &m in t.methods {
+		if m.name == name do return &m
+	}
+	return nil
+}
+
+@(private)
+make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
+	f := new(Func)
+	f.name = name
+	f.decl = fd
+	f.file = fd.file
+	f.ret = resolve_type(c, fd.ret)
+	for p in fd.params {
+		pt := resolve_type(c, p.texpr)
+		if pt.kind == .Void do c_error(c, p.line, "parameter '%s' cannot be void", p.name)
+		append(&f.params, pt)
+	}
+	f.index = len(c.prog.funcs)
+	append(&c.prog.funcs, f)
+	return f
+}
+
+@(private)
+coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
+	if have == want do return true
+	if want.kind == .Float && have.kind == .Int {
+		emit(c, .I2F, 0)
+		return true
+	}
+	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func) {
+		return true
+	}
+	if want.kind == .Interface && satisfies(have, want) {
+		return true // an interface value is just the underlying reference
+	}
+	if want.kind == .Interface && have.kind == .Interface {
+		c_error(c, line, "'%s' does not statically satisfy '%s'; use a checked cast: %s(x)",
+			type_name(have), type_name(want), type_name(want))
+		return false
+	}
+	if want.kind == .Interface {
+		c_error(c, line, "'%s' does not satisfy interface '%s'%s", type_name(have), type_name(want), missing_member(have, want))
+		return false
+	}
+	if have.kind == .Null {
+		c_error(c, line, "'%s' cannot be null", type_name(want))
+		return false
+	}
+	c_error(c, line, "cannot use '%s' as '%s'", type_name(have), type_name(want))
+	return false
+}
+
+@(private)
+missing_member :: proc(have, iface: ^Type) -> string {
+	for f in iface.fields {
+		if have.kind == .Struct {
+			i := field_index(have, f.name)
+			if i < 0 || !type_sig_equal(have.fields[i].type, f.type) {
+				return fmt.tprintf(" (missing field '%s %s')", type_name(f.type), f.name)
+			}
+		} else if !((have.kind == .String || have.kind == .Slice) && f.name == "len") {
+			return fmt.tprintf(" (missing field '%s %s')", type_name(f.type), f.name)
+		}
+	}
+	for m in iface.methods {
+		if have.kind != .Struct do return fmt.tprintf(" (missing method '%s')", m.name)
+		hm := find_method(have, m.name)
+		if hm == nil do return fmt.tprintf(" (missing method '%s')", m.name)
+		if !method_sig_equal(hm^, m) do return fmt.tprintf(" (method '%s' has a different signature)", m.name)
+	}
+	return ""
+}
+
+// --- scopes ------------------------------------------------------------------------
+
+@(private)
+begin_func :: proc(c: ^Compiler, f: ^Func) {
+	c.fn = f
+	clear(&c.scopes)
+	clear(&c.loops)
+	c.next_slot = 0
+	c.this_type = nil
+	c.this_slot = -1
+	c.is_lambda = false
+	clear(&c.captures)
+	append(&c.scopes, Scope{start_slot = 0})
+}
+
+@(private)
+end_func :: proc(c: ^Compiler) {
+	// Returning releases every slot, so the outermost scope needs no clearing.
+	pop(&c.scopes)
+}
+
+@(private)
+push_scope :: proc(c: ^Compiler) {
+	append(&c.scopes, Scope{start_slot = c.next_slot})
+}
+
+// Leaving a block releases the references its locals hold, so objects die at
+// the end of the scope that owned them rather than at function return.
+@(private)
+pop_scope :: proc(c: ^Compiler) {
+	s := pop(&c.scopes)
+	for slot in s.start_slot ..< c.next_slot do emit(c, .Clear_Local, slot)
+	c.next_slot = s.start_slot
+}
+
+@(private)
+alloc_slot :: proc(c: ^Compiler) -> int {
+	s := c.next_slot
+	c.next_slot += 1
+	if c.next_slot > c.fn.n_locals do c.fn.n_locals = c.next_slot
+	return s
+}
+
+@(private)
+declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int) -> int {
+	scope := &c.scopes[len(c.scopes) - 1]
+	if _, exists := scope.names[name]; exists {
+		c_error(c, line, "'%s' is already declared in this scope", name)
+	}
+	slot := alloc_slot(c)
+	scope.names[name] = Local{slot = slot, type = t}
+	return slot
+}
+
+@(private)
+lookup :: proc(c: ^Compiler, name: string) -> (Local, bool) {
+	for i := len(c.scopes) - 1; i >= 0; i -= 1 {
+		if l, ok := c.scopes[i].names[name]; ok do return l, true
+	}
+	return {}, false
+}
+
+// --- functions ---------------------------------------------------------------------
+
+@(private)
+compile_func_body :: proc(c: ^Compiler, f: ^Func) {
+	if c.failed do return
+	c.file = f.file
+	c.mod = f.decl.module
+	begin_func(c, f)
+	if f.owner != nil {
+		c.this_type = f.owner
+		c.this_slot = alloc_slot(c) // receiver is passed first
+	}
+	for p, i in f.decl.params {
+		declare_local(c, p.name, f.params[i], p.line)
+	}
+	c.line = f.decl.line
+	for s in f.decl.body.list do stmt(c, s)
+	if f.ret.kind == .Void {
+		emit(c, .Ret_Void)
+	} else {
+		emit(c, .Missing_Ret)
+	}
+	end_func(c)
+}
+
+// Global variables: initialised once by __init. On hot reload, globals that
+// were carried over from the previous program skip their initialiser.
+@(private)
+compile_global :: proc(c: ^Compiler, n: ^Node) {
+	if c.failed do return
+	c.line = n.line
+	c.mod = n.module
+	if n.module != nil do c.file = n.module.path
+	if _, exists := c.prog.global_by_name[n.name]; exists {
+		c_error(c, n.line, "global '%s' is already declared", n.name)
+		return
+	}
+	t: ^Type
+	if n.texpr != nil {
+		t = resolve_type(c, n.texpr)
+		if t.kind == .Void do c_error(c, n.line, "variable '%s' cannot be void", n.name)
+	}
+	g := len(c.prog.globals)
+	append(&c.prog.globals, Global_Info{name = n.name, type = t})
+
+	check := emit(c, .Init_Check, g, 0)
+	if n.a != nil {
+		if t != nil {
+			expr_to(c, n.a, t)
+		} else {
+			t = expr(c, n.a, nil)
+			if t.kind == .Void || t.kind == .Null do c_error(c, n.line, "cannot infer the type of '%s'", n.name)
+			c.prog.globals[g].type = t
+		}
+	} else {
+		emit(c, .Zero, t.index)
+	}
+	emit(c, .Store_Global, g)
+	patch(c, check, here(c))
+	// Registered after the initialiser, so it can't refer to itself.
+	c.prog.global_by_name[n.name] = g
+	if n.module != nil && n.module.is_prelude do c.prog.prelude_names[n.name] = true
+}
+
+// --- modules: name resolution ----------------------------------------------------------
+//
+// Names declared in an imported module are stored as "key.name". Code in a
+// module sees its own names unprefixed, plus prelude names; the main
+// script's names have no prefix at all.
+
+@(private)
+own_name :: proc(c: ^Compiler, name: string) -> (string, bool) {
+	if c.mod == nil || c.mod.key == "" do return name, false
+	return fmt.tprintf("%s.%s", c.mod.key, name), true
+}
+
+@(private)
+find_func :: proc(c: ^Compiler, name: string) -> (^Func, bool) {
+	if full, qualified := own_name(c, name); qualified {
+		if f, ok := c.prog.func_by_name[full]; ok do return f, true
+		if !c.prog.prelude_names[name] do return nil, false
+	}
+	v, ok := c.prog.func_by_name[name]
+	return v, ok
+}
+
+@(private)
+find_global :: proc(c: ^Compiler, name: string) -> (int, bool) {
+	if full, qualified := own_name(c, name); qualified {
+		if g, ok := c.prog.global_by_name[full]; ok do return g, true
+		if !c.prog.prelude_names[name] do return 0, false
+	}
+	v, ok := c.prog.global_by_name[name]
+	return v, ok
+}
+
+@(private)
+find_type :: proc(c: ^Compiler, name: string) -> (^Type, bool) {
+	if full, qualified := own_name(c, name); qualified {
+		if t, ok := c.prog.type_by_name[full]; ok do return t, true
+		if !c.prog.prelude_names[name] && !is_builtin_type_name(name) do return nil, false
+	}
+	v, ok := c.prog.type_by_name[name]
+	return v, ok
+}
+
+@(private)
+is_builtin_type_name :: proc(name: string) -> bool {
+	switch name {
+	case "int", "float", "bool", "string", "rune", "void", "MessageQueue", "Any": return true
+	}
+	return false
+}
+
+// The module an identifier names (`enemies` in `enemies.spawn_wave()`),
+// unless a local, field, global or function of that name hides it.
+@(private)
+module_key :: proc(c: ^Compiler, n: ^Node) -> (string, bool) {
+	if n.kind != .Ident || c.mod == nil do return "", false
+	key, ok := c.mod.aliases[n.name]
+	if !ok do return "", false
+	if _, local := lookup(c, n.name); local do return "", false
+	if c.is_lambda {
+		if i, _ := capture_at(c, len(c.outer), n.name); i >= 0 do return "", false
+	}
+	if c.this_type != nil && field_index(c.this_type, n.name) >= 0 do return "", false
+	if _, g := find_global(c, n.name); g do return "", false
+	if _, f := find_func(c, n.name); f do return "", false
+	return key, true
+}
+
+// The type a node names: `Player`, or `entities.Player`, unless shadowed.
+@(private)
+type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	if n.kind == .Member {
+		key, ok := module_key(c, n.a)
+		if !ok do return nil
+		t, found := c.prog.type_by_name[fmt.tprintf("%s.%s", key, n.name)]
+		return t if found else nil
+	}
+	if n.kind != .Ident do return nil
+	if _, ok := lookup(c, n.name); ok do return nil
+	if c.this_type != nil && field_index(c.this_type, n.name) >= 0 do return nil
+	if _, ok := find_global(c, n.name); ok do return nil
+	t, ok := find_type(c, n.name)
+	return t if ok else nil
+}
+
+// --- statements ---------------------------------------------------------------------
+
+@(private)
+stmt :: proc(c: ^Compiler, n: ^Node) {
+	if c.failed do return
+	c.line = n.line
+	#partial switch n.kind {
+	case .Block:
+		push_scope(c)
+		for s in n.list do stmt(c, s)
+		pop_scope(c)
+
+	case .Var_Decl:
+		t: ^Type
+		if n.texpr != nil {
+			t = resolve_type(c, n.texpr)
+			if t.kind == .Void do c_error(c, n.line, "variable '%s' cannot be void", n.name)
+		}
+		if n.a != nil {
+			if t != nil {
+				expr_to(c, n.a, t)
+			} else {
+				t = expr(c, n.a, nil)
+				if t.kind == .Void || t.kind == .Null {
+					c_error(c, n.line, "cannot infer the type of '%s'", n.name)
+				}
+			}
+		} else {
+			emit(c, .Zero, t.index)
+		}
+		slot := declare_local(c, n.name, t, n.line)
+		emit(c, .Store_Local, slot)
+
+	case .Expr_Stmt:
+		t := expr(c, n.a, nil)
+		if t.kind != .Void do emit(c, .Pop)
+
+	case .Assign:
+		lv, ok := lv_prepare(c, n.a)
+		if !ok do return
+		if n.op == .Eq {
+			expr_to(c, n.b, lv.type)
+		} else {
+			op := compound_op(c, n.op, lv.type, n.line)
+			lv_load(c, lv)
+			expr_to(c, n.b, lv.type)
+			emit(c, op)
+		}
+		lv_store(c, lv)
+
+	case .Inc_Dec:
+		lv, ok := lv_prepare(c, n.a)
+		if !ok do return
+		lv_load(c, lv)
+		up := n.op == .PlusPlus
+		#partial switch lv.type.kind {
+		case .Int, .Rune:
+			emit_int(c, 1)
+			emit(c, Op.Add_I if up else Op.Sub_I)
+		case .Float:
+			emit(c, .Const, const_value(c, val_float(1)))
+			emit(c, Op.Add_F if up else Op.Sub_F)
+		case:
+			c_error(c, n.line, "'++'/'--' needs an int or float, got '%s'", type_name(lv.type))
+			return
+		}
+		lv_store(c, lv)
+
+	case .If:
+		expr_to(c, n.a, c.prog.t_bool)
+		jf := emit(c, .Jmp_False)
+		stmt(c, n.b)
+		if n.c != nil {
+			jend := emit(c, .Jmp)
+			patch(c, jf, here(c))
+			stmt(c, n.c)
+			patch(c, jend, here(c))
+		} else {
+			patch(c, jf, here(c))
+		}
+
+	case .While:
+		top := here(c)
+		expr_to(c, n.a, c.prog.t_bool)
+		jf := emit(c, .Jmp_False)
+		append(&c.loops, Loop_Ctx{})
+		stmt(c, n.b)
+		emit(c, .Jmp, top)
+		end_loop(c, top, here(c))
+		patch(c, jf, here(c))
+
+	case .For:
+		push_scope(c)
+		if n.a != nil do stmt(c, n.a)
+		top := here(c)
+		jf := -1
+		if n.b != nil {
+			expr_to(c, n.b, c.prog.t_bool)
+			jf = emit(c, .Jmp_False)
+		}
+		append(&c.loops, Loop_Ctx{})
+		stmt(c, n.d)
+		cont := here(c)
+		if n.c != nil do stmt(c, n.c)
+		emit(c, .Jmp, top)
+		end_loop(c, cont, here(c))
+		if jf >= 0 do patch(c, jf, here(c))
+		pop_scope(c)
+
+	case .For_Each:
+		compile_for_each(c, n)
+
+	case .Switch:
+		compile_switch(c, n)
+
+	case .Return:
+		if c.fn == c.prog.init {
+			c_error(c, n.line, "'return' outside of a function")
+			return
+		}
+		if c.fn.ret.kind == .Void {
+			if n.a != nil do c_error(c, n.line, "void function '%s' cannot return a value", c.fn.name)
+			emit(c, .Ret_Void)
+		} else {
+			if n.a == nil {
+				c_error(c, n.line, "function '%s' must return a '%s'", c.fn.name, type_name(c.fn.ret))
+				return
+			}
+			expr_to(c, n.a, c.fn.ret)
+			emit(c, .Ret)
+		}
+
+	case .Break, .Continue:
+		if len(c.loops) == 0 {
+			c_error(c, n.line, "'%s' outside of a loop", "break" if n.kind == .Break else "continue")
+			return
+		}
+		if n.kind == .Break {
+			append(&c.loops[len(c.loops) - 1].breaks, emit(c, .Jmp))
+		} else {
+			// continue skips past enclosing switches to the nearest loop
+			target := -1
+			for i := len(c.loops) - 1; i >= 0; i -= 1 {
+				if !c.loops[i].is_switch {
+					target = i
+					break
+				}
+			}
+			if target < 0 {
+				c_error(c, n.line, "'continue' outside of a loop")
+				return
+			}
+			append(&c.loops[target].continues, emit(c, .Jmp))
+		}
+
+	case:
+		c_error(c, n.line, "expected a statement")
+	}
+}
+
+@(private)
+end_loop :: proc(c: ^Compiler, cont_target, break_target: int) {
+	lp := pop(&c.loops)
+	for j in lp.breaks do patch(c, j, break_target)
+	for j in lp.continues do patch(c, j, cont_target)
+}
+
+@(private)
+compile_for_each :: proc(c: ^Compiler, n: ^Node) {
+	push_scope(c)
+	seq_t := expr(c, n.a, nil)
+	if seq_t.kind == .Map {
+		compile_for_each_map(c, n, seq_t)
+		return
+	}
+	if seq_t.kind == .String {
+		compile_for_each_string(c, n)
+		return
+	}
+	elem_t: ^Type
+	#partial switch seq_t.kind {
+	case .Slice:  elem_t = seq_t.elem
+	case .String: elem_t = c.prog.t_int
+	case:
+		c_error(c, n.line, "cannot iterate over '%s'", type_name(seq_t))
+		pop_scope(c)
+		return
+	}
+	seq_slot := alloc_slot(c)
+	emit(c, .Store_Local, seq_slot)
+	idx_slot := alloc_slot(c)
+	emit_int(c, 0)
+	emit(c, .Store_Local, idx_slot)
+
+	top := here(c)
+	emit(c, .Load_Local, idx_slot)
+	emit(c, .Load_Local, seq_slot)
+	emit(c, .Len)
+	emit(c, .Lt_I)
+	jf := emit(c, .Jmp_False)
+
+	push_scope(c)
+	// for (T x : seq)  or  for (int i, T x : seq)
+	elem_texpr := n.texpr
+	elem_name := n.name
+	if n.c != nil {
+		if n.texpr != nil {
+			it := resolve_type(c, n.texpr)
+			if it.kind != .Int do c_error(c, n.line, "the index variable of a two-variable loop over '%s' is an int", type_name(seq_t))
+		}
+		emit(c, .Load_Local, idx_slot)
+		emit(c, .Store_Local, declare_local(c, n.name, c.prog.t_int, n.line))
+		elem_texpr = n.c.texpr
+		elem_name = n.c.name
+	}
+	var_t := elem_t
+	if elem_texpr != nil do var_t = resolve_type(c, elem_texpr)
+	emit(c, .Load_Local, seq_slot)
+	emit(c, .Load_Local, idx_slot)
+	emit(c, Op.Index if seq_t.kind == .Slice else Op.Str_Index)
+	coerce(c, elem_t, var_t, n.line)
+	var_slot := declare_local(c, elem_name, var_t, n.line)
+	emit(c, .Store_Local, var_slot)
+
+	append(&c.loops, Loop_Ctx{})
+	stmt(c, n.b)
+	cont := here(c)
+	pop_scope(c) // releases the loop variable every iteration
+
+	emit(c, .Load_Local, idx_slot)
+	emit_int(c, 1)
+	emit(c, .Add_I)
+	emit(c, .Store_Local, idx_slot)
+	emit(c, .Jmp, top)
+	end_loop(c, cont, here(c))
+	patch(c, jf, here(c))
+	emit(c, .Clear_Local, var_slot) // in case the loop was left with break
+	pop_scope(c) // releases the hidden reference to the sequence
+}
+
+@(private)
+compound_op :: proc(c: ^Compiler, op: Tok, t: ^Type, line: int) -> Op {
+	if t.kind == .String && op == .PlusEq do return .Concat
+	if t.kind == .Rune {
+		#partial switch op {
+		case .PlusEq:  return .Add_I
+		case .MinusEq: return .Sub_I
+		}
+	}
+	if t.kind == .Int {
+		#partial switch op {
+		case .PlusEq:    return .Add_I
+		case .MinusEq:   return .Sub_I
+		case .StarEq:    return .Mul_I
+		case .SlashEq:   return .Div_I
+		case .PercentEq: return .Mod_I
+		}
+	}
+	if t.kind == .Float {
+		#partial switch op {
+		case .PlusEq:    return .Add_F
+		case .MinusEq:   return .Sub_F
+		case .StarEq:    return .Mul_F
+		case .SlashEq:   return .Div_F
+		case .PercentEq: return .Mod_F
+		}
+	}
+	c_error(c, line, "compound assignment is not defined for '%s'", type_name(t))
+	return .Nop
+}
+
+// --- lvalues -------------------------------------------------------------------------
+
+@(private)
+lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
+	prog := c.prog
+	#partial switch n.kind {
+	case .Ident:
+		if l, found := lookup(c, n.name); found {
+			return LValue{.Local, l.slot, l.type}, true
+		}
+		if c.is_lambda && n.name != "this" {
+			if i, _ := capture_at(c, len(c.outer), n.name); i >= 0 {
+				c_error(c, n.line, "'%s' is captured by value and can't be assigned in the lambda (capture a struct and change its fields instead)", n.name)
+				return
+			}
+		}
+		if c.this_type != nil {
+			if fi := field_index(c.this_type, n.name); fi >= 0 {
+				emit_this(c, n.line)
+				return LValue{.Field, fi, c.this_type.fields[fi].type}, true
+			}
+		}
+		if g, found := find_global(c, n.name); found {
+			return LValue{.Global, g, prog.globals[g].type}, true
+		}
+		c_error(c, n.line, "unknown variable '%s'", n.name)
+		return
+
+	case .Member:
+		if key, is_mod := module_key(c, n.a); is_mod {
+			if g, found := prog.global_by_name[fmt.tprintf("%s.%s", key, n.name)]; found {
+				return LValue{.Global, g, prog.globals[g].type}, true
+			}
+			c_error(c, n.line, "module '%s' has no variable '%s'", n.a.name, n.name)
+			return
+		}
+		bt := expr(c, n.a, nil)
+		if c.failed do return
+		if bt.kind == .Struct {
+			if fi := field_index(bt, n.name); fi >= 0 {
+				return LValue{.Field, fi, bt.fields[fi].type}, true
+			}
+			c_error(c, n.line, "'%s' has no field '%s'", type_name(bt), n.name)
+			return
+		}
+		if bt.kind == .Interface {
+			if fi := field_index(bt, n.name); fi >= 0 {
+				return LValue{.Iface_Field, program_name_index(prog, n.name), bt.fields[fi].type}, true
+			}
+		}
+		if n.name == "len" && (bt.kind == .Slice || bt.kind == .String) {
+			c_error(c, n.line, "'len' is read-only")
+			return
+		}
+		c_error(c, n.line, "cannot assign to '%s' of '%s'", n.name, type_name(bt))
+		return
+
+	case .Index:
+		bt := expr(c, n.a, nil)
+		if c.failed do return
+		if bt.kind == .Slice {
+			expr_to(c, n.b, prog.t_int)
+			return LValue{.Index, 0, bt.elem}, true
+		}
+		if bt.kind == .Map {
+			expr_to(c, n.b, bt.key)
+			return LValue{.Map_Index, 0, bt.elem}, true
+		}
+		if bt.kind == .String {
+			c_error(c, n.line, "strings are immutable")
+		} else {
+			c_error(c, n.line, "cannot index '%s'", type_name(bt))
+		}
+		return
+
+	case .This:
+		c_error(c, n.line, "cannot assign to 'this'")
+		return
+	}
+	c_error(c, n.line, "expression is not assignable")
+	return
+}
+
+// Loads the current value, keeping the container on the stack for lv_store.
+@(private)
+lv_load :: proc(c: ^Compiler, lv: LValue) {
+	switch lv.kind {
+	case .Local:       emit(c, .Load_Local, lv.slot)
+	case .Global:      emit(c, .Load_Global, lv.slot)
+	case .Field:       emit(c, .Dup, 1); emit(c, .Field, lv.slot)
+	case .Iface_Field: emit(c, .Dup, 1); emit(c, .Iface_Field, lv.slot)
+	case .Index:       emit(c, .Dup, 2); emit(c, .Index)
+	case .Map_Index:   emit(c, .Dup, 2); emit(c, .Map_Get)
+	}
+}
+
+// Stores the value on top of the stack, consuming the container.
+@(private)
+lv_store :: proc(c: ^Compiler, lv: LValue) {
+	switch lv.kind {
+	case .Local:       emit(c, .Store_Local, lv.slot)
+	case .Global:      emit(c, .Store_Global, lv.slot)
+	case .Field:       emit(c, .Set_Field, lv.slot)
+	case .Iface_Field: emit(c, .Iface_Set_Field, lv.slot)
+	case .Index:       emit(c, .Set_Index)
+	case .Map_Index:   emit(c, .Map_Set)
+	}
+}
+
+// --- expressions ------------------------------------------------------------------------
+
+@(private)
+expr_to :: proc(c: ^Compiler, n: ^Node, want: ^Type) {
+	have := expr(c, n, want)
+	if !c.failed do coerce(c, have, want, n.line)
+}
+
+@(private)
+expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
+	prog := c.prog
+	if c.failed do return prog.t_void
+	c.line = n.line
+
+	#partial switch n.kind {
+	case .Int_Lit:
+		if want != nil && want.kind == .Float {
+			emit(c, .Const, const_value(c, val_float(f64(n.ival))))
+			return prog.t_float
+		}
+		emit_int(c, n.ival)
+		if want != nil && want.kind == .Rune do return prog.t_rune // rune r = 65;
+		return prog.t_int
+
+	case .Char_Lit:
+		// 'é' is a rune; like an untyped Odin constant it becomes an int
+		// where an int is expected (comparing with s[i], int c = 'a').
+		emit_int(c, n.ival)
+		if want != nil && want.kind == .Int do return prog.t_int
+		return prog.t_rune
+
+	case .Float_Lit:
+		emit(c, .Const, const_value(c, val_float(n.fval)))
+		return prog.t_float
+
+	case .Str_Lit:
+		emit_str(c, n.sval)
+		return prog.t_string
+
+	case .Bool_Lit:
+		emit(c, .Const, const_value(c, val_bool(n.bval)))
+		return prog.t_bool
+
+	case .Null_Lit:
+		emit(c, .Push_Nil)
+		return prog.t_null
+
+	case .Enum_Sel:
+		if want == nil || want.kind != .Enum {
+			c_error(c, n.line, "cannot tell which enum '.%s' belongs to; write it as Type.%s", n.name, n.name)
+			return prog.t_void
+		}
+		v, ok := enum_value(want, n.name)
+		if !ok {
+			c_error(c, n.line, "enum '%s' has no member '%s'", want.name, n.name)
+			return prog.t_void
+		}
+		emit_int(c, v)
+		return want
+
+	case .Like:
+		expr_to(c, n.a, prog.t_string)
+		emit_glob(c, n.sval, n.bval, 0, 0, n.line)
+		return prog.t_bool
+
+	case .Ident:
+		if l, ok := lookup(c, n.name); ok {
+			emit(c, .Load_Local, l.slot)
+			return l.type
+		}
+		if c.is_lambda {
+			if i, t := capture_at(c, len(c.outer), n.name); i >= 0 {
+				emit(c, .Load_Capture, i)
+				return t
+			}
+		}
+		if c.this_type != nil {
+			if fi := field_index(c.this_type, n.name); fi >= 0 {
+				emit_this(c, n.line)
+				emit(c, .Field, fi)
+				return c.this_type.fields[fi].type
+			}
+			if m := find_method(c.this_type, n.name); m != nil {
+				// a method name alone is a delegate bound to this
+				emit_this(c, n.line)
+				emit(c, .Make_Bound, m.func.index)
+				return func_type_of(prog, m.params, m.ret)
+			}
+		}
+		if g, ok := find_global(c, n.name); ok {
+			emit(c, .Load_Global, g)
+			return prog.globals[g].type
+		}
+		if f, ok := find_func(c, n.name); ok {
+			// a function name alone is a function value
+			emit(c, .Const, const_value(c, func_ref(f)))
+			return func_type_of(prog, f.params[:], f.ret)
+		}
+		if c.mod != nil && n.name in c.mod.aliases {
+			c_error(c, n.line, "'%s' is a module; use one of its names: %s.name", n.name, n.name)
+			return prog.t_void
+		}
+		c_error(c, n.line, "unknown identifier '%s'", n.name)
+		return prog.t_void
+
+	case .This:
+		if c.this_type == nil {
+			c_error(c, n.line, "'this' outside of a method")
+			return prog.t_void
+		}
+		emit_this(c, n.line)
+		return c.this_type
+
+	case .Lambda:
+		return compile_lambda(c, n)
+
+	case .Spawn:
+		want_fn := func_type_of(prog, []^Type{prog.t_queue, prog.t_any}, prog.t_void)
+		ft := expr(c, n.a, want_fn)
+		if c.failed do return prog.t_void
+		if ft != want_fn {
+			c_error(c, n.line, "spawn needs a function like `void worker(MessageQueue io, Any state)`, got '%s'", type_name(ft))
+			return prog.t_void
+		}
+		if n.b != nil {
+			expr_to(c, n.b, prog.t_any)
+		} else {
+			emit(c, .Push_Nil)
+		}
+		emit(c, .Spawn)
+		return prog.t_queue
+
+	case .Unary:
+		t := expr(c, n.a, want)
+		#partial switch n.op {
+		case .Minus:
+			if t.kind == .Int   { emit(c, .Neg_I); return t }
+			if t.kind == .Float { emit(c, .Neg_F); return t }
+		case .Bang:
+			if t.kind == .Bool { emit(c, .Not); return t }
+		case .Tilde:
+			if t.kind == .Int { emit(c, .BNot); return t }
+		}
+		c_error(c, n.line, "invalid operand '%s' for unary operator", type_name(t))
+		return prog.t_void
+
+	case .Binary:
+		return compile_binary(c, n)
+
+	case .Ternary:
+		expr_to(c, n.a, prog.t_bool)
+		jf := emit(c, .Jmp_False)
+		t := expr(c, n.b, want)
+		if want != nil && t != want && !c.failed {
+			coerce(c, t, want, n.line)
+			t = want
+		}
+		jend := emit(c, .Jmp)
+		patch(c, jf, here(c))
+		expr_to(c, n.c, t)
+		patch(c, jend, here(c))
+		return t
+
+	case .Call:
+		return compile_call(c, n)
+
+	case .Index:
+		bt := expr(c, n.a, nil)
+		if bt.kind == .Map {
+			expr_to(c, n.b, bt.key)
+			emit(c, .Map_Get)
+			return bt.elem
+		}
+		expr_to(c, n.b, prog.t_int)
+		#partial switch bt.kind {
+		case .Slice:  emit(c, .Index);     return bt.elem
+		case .String: emit(c, .Str_Index); return prog.t_int
+		}
+		c_error(c, n.line, "cannot index '%s'", type_name(bt))
+		return prog.t_void
+
+	case .Slice:
+		bt := expr(c, n.a, nil)
+		if bt.kind != .Slice && bt.kind != .String {
+			c_error(c, n.line, "cannot slice '%s'", type_name(bt))
+			return prog.t_void
+		}
+		flags := 0
+		if n.b != nil { expr_to(c, n.b, prog.t_int); flags |= 1 }
+		if n.c != nil { expr_to(c, n.c, prog.t_int); flags |= 2 }
+		emit(c, .Slice, flags)
+		return bt
+
+	case .Member:
+		if key, is_mod := module_key(c, n.a); is_mod {
+			// module.global / module.function
+			full := fmt.tprintf("%s.%s", key, n.name)
+			if g, ok := prog.global_by_name[full]; ok {
+				emit(c, .Load_Global, g)
+				return prog.globals[g].type
+			}
+			if f, ok := prog.func_by_name[full]; ok {
+				emit(c, .Const, const_value(c, func_ref(f)))
+				return func_type_of(prog, f.params[:], f.ret)
+			}
+			if _, ok := prog.type_by_name[full]; ok {
+				c_error(c, n.line, "'%s.%s' is a type, not a value", n.a.name, n.name)
+			} else {
+				c_error(c, n.line, "module '%s' has no '%s'", n.a.name, n.name)
+			}
+			return prog.t_void
+		}
+		if st := struct_type_named(c, n.a); st != nil {
+			// Type.method: the method as a function taking the receiver first
+			if m := find_method(st, n.name); m != nil {
+				emit(c, .Const, const_value(c, func_ref(m.func)))
+				return unbound_method_type(c, st, m)
+			}
+			c_error(c, n.line, "'%s' has no method '%s'", st.name, n.name)
+			return prog.t_void
+		}
+		if et := enum_type_named(c, n.a); et != nil {
+			v, ok := enum_value(et, n.name)
+			if !ok {
+				c_error(c, n.line, "enum '%s' has no member '%s'", et.name, n.name)
+				return prog.t_void
+			}
+			emit_int(c, v)
+			return et
+		}
+		bt := expr(c, n.a, nil)
+		if (bt.kind == .String || bt.kind == .Slice || bt.kind == .Map) && n.name == "len" {
+			emit(c, .Len)
+			return prog.t_int
+		}
+		if bt.kind == .Struct {
+			if fi := field_index(bt, n.name); fi >= 0 {
+				emit(c, .Field, fi)
+				return bt.fields[fi].type
+			}
+			if m := find_method(bt, n.name); m != nil {
+				// obj.method without a call: a delegate bound to obj
+				emit(c, .Make_Bound, m.func.index)
+				return func_type_of(prog, m.params, m.ret)
+			}
+		}
+		if bt.kind == .Interface {
+			if fi := field_index(bt, n.name); fi >= 0 {
+				emit(c, .Iface_Field, program_name_index(prog, n.name))
+				return bt.fields[fi].type
+			}
+			if m := find_method(bt, n.name); m != nil {
+				emit(c, .Make_Bound_Iface, program_name_index(prog, n.name), len(m.params))
+				return func_type_of(prog, m.params, m.ret)
+			}
+		}
+		c_error(c, n.line, "'%s' has no field '%s'", type_name(bt), n.name)
+		return prog.t_void
+
+	case .Array_Lit:
+		return compile_array_lit(c, n, want)
+
+	case .Struct_Lit:
+		if n.texpr == nil && want != nil && want.kind == .Map {
+			return compile_map_lit(c, n, want)
+		}
+		for v in n.vals {
+			if v != nil {
+				c_error(c, n.line, "'key: value' entries need a map type; e.g. map[string]int m = {\"a\": 1};")
+				return prog.t_void
+			}
+		}
+		st: ^Type
+		if n.texpr != nil {
+			st = resolve_type(c, n.texpr)
+		} else if want != nil && want.kind == .Slice {
+			// `int[] a = {1, 2, 3};` C-style brace initialiser for slices
+			for name in n.names {
+				if name != "" {
+					c_error(c, n.line, "designators are only valid for structs")
+					return prog.t_void
+				}
+			}
+			return compile_array_lit(c, n, want)
+		} else if want != nil && want.kind == .Struct {
+			st = want
+		} else {
+			c_error(c, n.line, "cannot infer the type of '{...}'; write it as Type{...}")
+			return prog.t_void
+		}
+		if st.kind != .Struct {
+			c_error(c, n.line, "'%s' is not a struct", type_name(st))
+			return prog.t_void
+		}
+		vals := make([]^Node, len(st.fields), context.temp_allocator)
+		pos := 0
+		for v, i in n.list {
+			idx := pos
+			if n.names[i] != "" {
+				idx = field_index(st, n.names[i])
+				if idx < 0 {
+					c_error(c, v.line, "'%s' has no field '%s'", st.name, n.names[i])
+					return prog.t_void
+				}
+			}
+			if idx >= len(st.fields) {
+				c_error(c, v.line, "too many values for '%s'", st.name)
+				return prog.t_void
+			}
+			if vals[idx] != nil {
+				c_error(c, v.line, "field '%s' is initialised twice", st.fields[idx].name)
+				return prog.t_void
+			}
+			vals[idx] = v
+			pos = idx + 1
+		}
+		for f, i in st.fields {
+			if vals[i] != nil {
+				expr_to(c, vals[i], f.type)
+			} else {
+				emit(c, .Zero, f.type.index)
+			}
+		}
+		emit(c, .Make_Struct, st.index)
+		return st
+
+	case .Make:
+		t := resolve_type(c, n.texpr)
+		if t.kind != .Slice {
+			c_error(c, n.line, "make() needs a slice type like int[], got '%s'", type_name(t))
+			return prog.t_void
+		}
+		expr_to(c, n.a, prog.t_int)
+		emit(c, .Make_Slice, t.index)
+		return t
+
+	case .Is:
+		ft := expr(c, n.a, nil)
+		t := resolve_type(c, n.texpr)
+		if ft.kind != .Interface {
+			c_error(c, n.line, "'is' needs an interface value, got '%s'", type_name(ft))
+			return prog.t_void
+		}
+		emit(c, .Is, t.index)
+		return prog.t_bool
+
+	case .Assign, .Inc_Dec:
+		c_error(c, n.line, "assignments are statements, not expressions")
+		return prog.t_void
+	}
+	c_error(c, n.line, "expected an expression")
+	return prog.t_void
+}
+
+@(private)
+compile_array_lit :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
+	prog := c.prog
+	elem: ^Type
+	if want != nil && want.kind == .Slice {
+		elem = want.elem
+	} else if len(n.list) == 0 {
+		c_error(c, n.line, "cannot infer the type of an empty array literal")
+		return prog.t_void
+	}
+	for v, i in n.list {
+		if i == 0 && elem == nil {
+			elem = expr(c, v, nil)
+			if elem.kind == .Void || elem.kind == .Null {
+				c_error(c, v.line, "cannot infer the element type of this array literal")
+				return prog.t_void
+			}
+		} else {
+			expr_to(c, v, elem)
+		}
+	}
+	st := slice_of(prog, elem)
+	emit(c, .Make_Array, st.index, len(n.list))
+	return st
+}
+
+@(private)
+compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	prog := c.prog
+	if n.op == .AndAnd || n.op == .OrOr {
+		expr_to(c, n.a, prog.t_bool)
+		j := emit(c, Op.Jmp_False if n.op == .AndAnd else Op.Jmp_True)
+		expr_to(c, n.b, prog.t_bool)
+		jend := emit(c, .Jmp)
+		patch(c, j, here(c))
+		emit(c, .Const, const_value(c, val_bool(n.op == .OrOr)))
+		patch(c, jend, here(c))
+		return prog.t_bool
+	}
+
+	lt := expr(c, n.a, nil)
+	// context for the right side: `state == .Idle`, `r == 'a'`, `r + 1`, `s[i] == 'x'`
+	rt_want: ^Type
+	if lt.kind == .Enum || lt.kind == .Rune || (lt.kind == .Int && n.b.kind == .Char_Lit) do rt_want = lt
+	rt := expr(c, n.b, rt_want)
+	if c.failed do return prog.t_void
+	// a literal on the left adapts too (ints and runes are the same at runtime)
+	if lt.kind == .Rune && rt.kind == .Int && n.a.kind == .Char_Lit do lt = rt
+	if lt.kind == .Int && rt.kind == .Rune && n.a.kind == .Int_Lit do lt = rt
+
+	// Reference identity: structs, interfaces and null.
+	if (n.op == .EqEq || n.op == .NotEq) && is_ref_type(lt) && is_ref_type(rt) {
+		compatible := lt == rt || lt.kind == .Null || rt.kind == .Null ||
+			lt.kind == .Interface || rt.kind == .Interface
+		if !compatible {
+			c_error(c, n.line, "cannot compare '%s' with '%s'", type_name(lt), type_name(rt))
+			return prog.t_void
+		}
+		emit(c, Op.Eq_Ref if n.op == .EqEq else Op.Ne_Ref)
+		return prog.t_bool
+	}
+
+	if lt.kind == .Int && rt.kind == .Float {
+		emit(c, .I2F, 1)
+		lt = prog.t_float
+	} else if lt.kind == .Float && rt.kind == .Int {
+		emit(c, .I2F, 0)
+		rt = prog.t_float
+	}
+	if lt != rt {
+		c_error(c, n.line, "mismatched operand types '%s' and '%s'", type_name(lt), type_name(rt))
+		return prog.t_void
+	}
+	k := lt.kind
+	#partial switch n.op {
+	case .Plus:
+		#partial switch k {
+		case .Int, .Rune: emit(c, .Add_I); return lt
+		case .Float:  emit(c, .Add_F); return lt
+		case .String: emit(c, .Concat); return lt
+		}
+	case .Minus:
+		if k == .Int || k == .Rune { emit(c, .Sub_I); return lt }
+		if k == .Float { emit(c, .Sub_F); return lt }
+	case .Star:
+		if k == .Int   { emit(c, .Mul_I); return lt }
+		if k == .Float { emit(c, .Mul_F); return lt }
+	case .Slash:
+		if k == .Int   { emit(c, .Div_I); return lt }
+		if k == .Float { emit(c, .Div_F); return lt }
+	case .Percent:
+		if k == .Int   { emit(c, .Mod_I); return lt }
+		if k == .Float { emit(c, .Mod_F); return lt }
+	case .Amp:   if k == .Int { emit(c, .And_I); return lt }
+	case .Pipe:  if k == .Int { emit(c, .Or_I);  return lt }
+	case .Caret: if k == .Int { emit(c, .Xor_I); return lt }
+	case .Shl:   if k == .Int { emit(c, .Shl_I); return lt }
+	case .Shr:   if k == .Int { emit(c, .Shr_I); return lt }
+	case .EqEq, .NotEq, .Lt, .LtEq, .Gt, .GtEq:
+		ci := 0
+		#partial switch n.op {
+		case .EqEq:  ci = 0
+		case .NotEq: ci = 1
+		case .Lt:    ci = 2
+		case .LtEq:  ci = 3
+		case .Gt:    ci = 4
+		case .GtEq:  ci = 5
+		}
+		#partial switch k {
+		case .Int, .Enum, .Rune:
+			ops := [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
+			emit(c, ops[ci])
+			return prog.t_bool
+		case .Float:
+			ops := [6]Op{.Eq_F, .Ne_F, .Lt_F, .Le_F, .Gt_F, .Ge_F}
+			emit(c, ops[ci])
+			return prog.t_bool
+		case .String:
+			emit(c, .Cmp_S, ci)
+			return prog.t_bool
+		case .Bool:
+			if ci == 0 { emit(c, .Eq_B); return prog.t_bool }
+			if ci == 1 { emit(c, .Ne_B); return prog.t_bool }
+		}
+	}
+	c_error(c, n.line, "operator not defined for '%s'", type_name(lt))
+	return prog.t_void
+}
+
+@(private)
+compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string) {
+	if len(n.list) != len(params) {
+		c_error(c, n.line, "%s expects %d argument(s), got %d", what, len(params), len(n.list))
+		return
+	}
+	for a, i in n.list do expr_to(c, a, params[i])
+}
+
+@(private)
+compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	prog := c.prog
+	callee := n.a
+
+	if callee.kind == .Ident {
+		name := callee.name
+
+		// a local (or captured) variable holding a function
+		if l, ok := lookup(c, name); ok {
+			emit(c, .Load_Local, l.slot)
+			return compile_value_call(c, n, l.type)
+		}
+		if c.is_lambda {
+			if i, t := capture_at(c, len(c.outer), name); i >= 0 {
+				emit(c, .Load_Capture, i)
+				return compile_value_call(c, n, t)
+			}
+		}
+
+		switch name {
+		case "print":
+			for a in n.list {
+				t := expr(c, a, nil)
+				if t.kind == .Void do c_error(c, a.line, "cannot print a void value")
+				if t.kind == .Enum do emit(c, .Enum_Str, t.index)
+				if t.kind == .Rune do emit(c, .Rune_Str)
+			}
+			emit(c, .Print, len(n.list))
+			return prog.t_void
+		case "clone":
+			if len(n.list) != 1 {
+				c_error(c, n.line, "clone() takes exactly one argument")
+				return prog.t_void
+			}
+			t := expr(c, n.list[0], nil)
+			if t.kind == .Void || t.kind == .Null {
+				c_error(c, n.line, "cannot clone '%s'", type_name(t))
+			}
+			emit(c, .Clone)
+			return t
+		case "collect":
+			if len(n.list) != 0 {
+				c_error(c, n.line, "collect() takes no arguments")
+				return prog.t_void
+			}
+			emit(c, .Collect)
+			return prog.t_int
+		}
+
+		if to, is_type := find_type(c, name); is_type {
+			if len(n.list) != 1 {
+				c_error(c, n.line, "conversion to '%s' takes exactly one argument", name)
+				return prog.t_void
+			}
+			return compile_cast(c, to, n.list[0])
+		}
+
+		if c.this_type != nil {
+			if m := find_method(c.this_type, name); m != nil {
+				emit_this(c, callee.line)
+				compile_args(c, n, m.params, name)
+				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
+				return m.ret
+			}
+			if fi := field_index(c.this_type, name); fi >= 0 && c.this_type.fields[fi].type.kind == .Func {
+				emit_this(c, callee.line)
+				return compile_field_call(c, n, c.this_type, fi)
+			}
+		}
+
+		if f, ok := find_func(c, name); ok {
+			compile_args(c, n, f.params[:], name)
+			emit(c, .Call, f.index, len(f.params))
+			return f.ret
+		}
+		if g, ok := find_global(c, name); ok {
+			emit(c, .Load_Global, g)
+			return compile_value_call(c, n, prog.globals[g].type)
+		}
+		c_error(c, n.line, "unknown function '%s'", name)
+		return prog.t_void
+	}
+
+	if callee.kind == .Member {
+		name := callee.name
+
+		// module.function(args...)
+		if key, is_mod := module_key(c, callee.a); is_mod {
+			full := fmt.aprintf("%s.%s", key, name)
+			if f, ok := prog.func_by_name[full]; ok {
+				compile_args(c, n, f.params[:], full)
+				emit(c, .Call, f.index, len(f.params))
+				return f.ret
+			}
+			if g, ok := prog.global_by_name[full]; ok {
+				emit(c, .Load_Global, g)
+				return compile_value_call(c, n, prog.globals[g].type)
+			}
+			if to, ok := prog.type_by_name[full]; ok {
+				if len(n.list) != 1 {
+					c_error(c, n.line, "conversion to '%s' takes exactly one argument", full)
+					return prog.t_void
+				}
+				return compile_cast(c, to, n.list[0])
+			}
+			c_error(c, n.line, "module '%s' has no function '%s'", callee.a.name, name)
+			return prog.t_void
+		}
+
+		// Type.method(receiver, args...)
+		if st := struct_type_named(c, callee.a); st != nil {
+			m := find_method(st, name)
+			if m == nil {
+				c_error(c, n.line, "'%s' has no method '%s'", st.name, name)
+				return prog.t_void
+			}
+			ft := unbound_method_type(c, st, m)
+			compile_args(c, n, ft.params, name)
+			emit(c, .Call, m.func.index, len(ft.params))
+			return m.ret
+		}
+
+		start := here(c)
+		bt := expr(c, callee.a, nil) // the receiver, passed first
+		if c.failed do return prog.t_void
+
+		#partial switch bt.kind {
+		case .Slice:
+			truncate(c, start)
+			return compile_slice_method(c, n, bt)
+		case .Map:
+			return compile_map_method(c, n, bt)
+		case .Queue:
+			return compile_queue_method(c, n)
+		case .Struct:
+			if m := find_method(bt, name); m != nil {
+				compile_args(c, n, m.params, name)
+				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
+				return m.ret
+			}
+			if fi := field_index(bt, name); fi >= 0 && bt.fields[fi].type.kind == .Func {
+				return compile_field_call(c, n, bt, fi)
+			}
+		case .Interface:
+			if m := find_method(bt, name); m != nil {
+				compile_args(c, n, m.params, name)
+				emit(c, .Call_Iface, program_name_index(prog, name), len(m.params) + 1)
+				return m.ret
+			}
+			if fi := field_index(bt, name); fi >= 0 && bt.fields[fi].type.kind == .Func {
+				emit(c, .Iface_Field, program_name_index(prog, name))
+				return compile_value_call(c, n, bt.fields[fi].type)
+			}
+		}
+		c_error(c, n.line, "'%s' has no method '%s'", type_name(bt), name)
+		return prog.t_void
+	}
+
+	// any other expression that gives a function: handlers[i](x), make_adder(2)(3)
+	t := expr(c, callee, nil)
+	if c.failed do return prog.t_void
+	return compile_value_call(c, n, t)
+}
+
+// The function value is on the stack; push the arguments and call it.
+@(private)
+compile_value_call :: proc(c: ^Compiler, n: ^Node, ft: ^Type) -> ^Type {
+	if ft.kind != .Func {
+		c_error(c, n.line, "'%s' is not a function", type_name(ft))
+		return c.prog.t_void
+	}
+	compile_args(c, n, ft.params, "this function")
+	emit(c, .Call_Value, 0, len(ft.params))
+	return ft.ret
+}
+
+// obj.field(args) where the field holds a function. The struct is on the
+// stack. If the function takes the struct as its first parameter and one
+// argument is left out, obj is passed automatically (fn_field_mode .Self).
+@(private)
+compile_field_call :: proc(c: ^Compiler, n: ^Node, st: ^Type, fi: int) -> ^Type {
+	f := st.fields[fi]
+	ft := f.type
+	if len(n.list) == len(ft.params) {
+		compile_args(c, n, ft.params, f.name)
+		emit(c, .Call_Field, fi, len(ft.params))
+		return ft.ret
+	}
+	if len(n.list) + 1 == len(ft.params) && type_sig_equal(ft.params[0], st) {
+		compile_args(c, n, ft.params[1:], f.name)
+		emit(c, .Call_Field, fi, len(n.list) | (1 << 16))
+		return ft.ret
+	}
+	c_error(c, n.line, "%s expects %d argument(s), got %d", f.name, len(ft.params), len(n.list))
+	return c.prog.t_void
+}
+
+// `Player` in `Player.update`, unless the name is shadowed by a variable.
+@(private)
+struct_type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	t := type_named(c, n)
+	if t == nil || t.kind != .Struct do return nil
+	return t
+}
+
+// fn(Owner, params...) -> ret
+@(private)
+unbound_method_type :: proc(c: ^Compiler, owner: ^Type, m: ^Method) -> ^Type {
+	params := make([]^Type, len(m.params) + 1, context.temp_allocator)
+	params[0] = owner
+	copy(params[1:], m.params)
+	return func_type_of(c.prog, params, m.ret)
+}
+
+// Pushes the receiver: the `this` slot in a method, or a capture of it in a lambda.
+@(private)
+emit_this :: proc(c: ^Compiler, line: int) {
+	if c.this_slot >= 0 {
+		emit(c, .Load_Local, c.this_slot)
+		return
+	}
+	if c.is_lambda {
+		if i, _ := capture_at(c, len(c.outer), "this"); i >= 0 {
+			emit(c, .Load_Capture, i)
+			return
+		}
+	}
+	c_error(c, line, "'this' is not available here")
+}
+
+@(private)
+lookup_in :: proc(scopes: []Scope, name: string) -> (Local, bool) {
+	for i := len(scopes) - 1; i >= 0; i -= 1 {
+		if l, ok := scopes[i].names[name]; ok do return l, true
+	}
+	return {}, false
+}
+
+// Finds or adds a capture of `name` for the function at `level`
+// (len(c.outer) is the function being compiled; lower levels enclose it).
+// A lambda inside a lambda captures through its parent, which then captures
+// from its own parent, and so on. Returns -1 if `name` isn't an enclosing local.
+@(private)
+capture_at :: proc(c: ^Compiler, level: int, name: string) -> (int, ^Type) {
+	caps: ^[dynamic]Capture
+	is_lambda: bool
+	if level == len(c.outer) {
+		caps = &c.captures
+		is_lambda = c.is_lambda
+	} else {
+		caps = &c.outer[level].captures
+		is_lambda = c.outer[level].is_lambda
+	}
+	if !is_lambda || level == 0 do return -1, nil
+	for cap, i in caps^ {
+		if cap.name == name do return i, cap.type
+	}
+	parent := &c.outer[level - 1]
+	if name == "this" {
+		if parent.this_slot >= 0 {
+			append(caps, Capture{name = name, type = parent.this_type, from_local = true, slot = parent.this_slot})
+			return len(caps^) - 1, parent.this_type
+		}
+	} else if l, ok := lookup_in(parent.scopes[:], name); ok {
+		append(caps, Capture{name = name, type = l.type, from_local = true, slot = l.slot})
+		return len(caps^) - 1, l.type
+	}
+	if parent.is_lambda {
+		if pi, pt := capture_at(c, level - 1, name); pi >= 0 {
+			append(caps, Capture{name = name, type = pt, from_local = false, slot = pi})
+			return len(caps^) - 1, pt
+		}
+	}
+	return -1, nil
+}
+
+// fn(params) -> ret { body }: compiled as its own function right away, so it
+// can see (and capture) the enclosing locals declared so far.
+@(private)
+compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	prog := c.prog
+	fd := n.fdecl
+	c.lambda_count += 1
+	f := make_func(c, fd, fmt.aprintf("%s$lambda%d", c.fn.name, c.lambda_count))
+	f.is_lambda = true
+	f.file = c.file
+	ftype := func_type_of(prog, f.params[:], f.ret)
+	if c.failed do return prog.t_void
+
+	append(&c.outer, Fn_State{
+		fn = c.fn, scopes = c.scopes, next_slot = c.next_slot, loops = c.loops,
+		this_type = c.this_type, this_slot = c.this_slot,
+		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
+	})
+	c.fn = f
+	c.scopes = {}
+	c.loops = {}
+	c.captures = {}
+	c.next_slot = 0
+	c.is_lambda = true
+	c.this_slot = -1 // this_type stays: fields and `this` are reached through a capture
+	append(&c.scopes, Scope{})
+	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line)
+	for st in fd.body.list do stmt(c, st)
+	emit(c, Op.Ret_Void if f.ret.kind == .Void else Op.Missing_Ret)
+	f.n_captures = len(c.captures)
+	caps := c.captures
+
+	saved := pop(&c.outer)
+	c.fn = saved.fn
+	c.scopes = saved.scopes
+	c.next_slot = saved.next_slot
+	c.loops = saved.loops
+	c.this_type = saved.this_type
+	c.this_slot = saved.this_slot
+	c.captures = saved.captures
+	c.is_lambda = saved.is_lambda
+	c.line = saved.line
+
+	if len(caps) == 0 {
+		emit(c, .Const, const_value(c, func_ref(f)))
+	} else {
+		for cap in caps {
+			emit(c, Op.Load_Local if cap.from_local else Op.Load_Capture, cap.slot)
+		}
+		emit(c, .Make_Closure, f.index, len(caps))
+	}
+	return ftype
+}
+
+// a.push(x), a.pop(), a.clear(), a.remove(i)
+// A slice is a (backing, offset, length) view, so these load the header from
+// wherever `a` lives, update it, and store the new header back there.
+@(private)
+compile_slice_method :: proc(c: ^Compiler, n: ^Node, st: ^Type) -> ^Type {
+	prog := c.prog
+	target := n.a.a
+	name := n.a.name
+
+	want_args := 0
+	switch name {
+	case "push", "remove": want_args = 1
+	case "pop", "clear":   want_args = 0
+	case:
+		c_error(c, n.line, "'%s' has no method '%s' (slices have push, pop, clear and remove)", type_name(st), name)
+		return prog.t_void
+	}
+	if len(n.list) != want_args {
+		c_error(c, n.line, "%s() expects %d argument(s), got %d", name, want_args, len(n.list))
+		return prog.t_void
+	}
+
+	// Variables, fields and elements are updated in place; anything else
+	// (a call result, a sub-slice) goes through a hidden local.
+	lv: LValue
+	temp := -1
+	#partial switch target.kind {
+	case .Ident, .Member, .Index:
+		ok: bool
+		lv, ok = lv_prepare(c, target)
+		if !ok do return prog.t_void
+	case:
+		expr(c, target, nil)
+		temp = alloc_slot(c)
+		emit(c, .Store_Local, temp)
+		lv = LValue{.Local, temp, st}
+	}
+
+	lv_load(c, lv)
+	result := prog.t_void
+	switch name {
+	case "push":
+		expr_to(c, n.list[0], st.elem)
+		emit(c, .Slice_Push, st.index)
+		lv_store(c, lv)
+	case "remove":
+		expr_to(c, n.list[0], prog.t_int)
+		emit(c, .Slice_Remove, st.index)
+		lv_store(c, lv)
+	case "clear":
+		emit(c, .Slice_Clear)
+		lv_store(c, lv)
+	case "pop":
+		emit(c, .Slice_Pop) // -> header', element
+		hold := alloc_slot(c)
+		emit(c, .Store_Local, hold)
+		lv_store(c, lv)
+		emit(c, .Take_Local, hold)
+		result = st.elem
+	}
+	if temp >= 0 do emit(c, .Clear_Local, temp)
+	return result
+}
+
+@(private)
+compile_cast :: proc(c: ^Compiler, to: ^Type, arg: ^Node) -> ^Type {
+	prog := c.prog
+	from := expr(c, arg, nil)
+	if c.failed do return prog.t_void
+	if from == to do return to
+	// Out of an interface (e.g. a message: int(m), Player(m)): checked at runtime.
+	if from.kind == .Interface && to.kind != .Interface && to.kind != .String {
+		emit(c, .Cast, to.index)
+		return to
+	}
+	#partial switch to.kind {
+	case .Int:
+		#partial switch from.kind {
+		case .Float: emit(c, .F2I); return to
+		case .Bool:  emit(c, .B2I); return to
+		case .Enum, .Rune: return to
+		}
+	case .Enum:
+		if from.kind == .Int do return to // unchecked, like C
+	case .Rune:
+		if from.kind == .Int do return to // a code point; not validated, like Odin
+	case .Float:
+		if from.kind == .Int { emit(c, .I2F, 0); return to }
+	case .Bool:
+		if from.kind == .Int {
+			emit_int(c, 0)
+			emit(c, .Ne_I)
+			return to
+		}
+	case .String:
+		if from.kind == .Enum {
+			emit(c, .Enum_Str, from.index)
+		} else if from.kind == .Rune {
+			emit(c, .Rune_Str) // string('é') is "é"
+		} else {
+			emit(c, .To_Str)
+		}
+		return to
+	case .Struct, .Slice, .Map:
+		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
+		if from.kind == .Null && to.kind == .Struct do return to
+	case .Interface:
+		if satisfies(from, to) do return to
+		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
+		if from.kind == .Null do return to
+	}
+	c_error(c, arg.line, "cannot convert '%s' to '%s'", type_name(from), type_name(to))
+	return prog.t_void
+}
+
+// --- enums, patterns, switch ----------------------------------------------------------------
+
+// `Color` in `Color.Red`, unless the name is shadowed by a variable.
+@(private)
+enum_type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	t := type_named(c, n)
+	if t == nil || t.kind != .Enum do return nil
+	return t
+}
+
+@(private)
+str_const_index :: proc(c: ^Compiler, s: string) -> int {
+	idx, ok := c.prog.str_consts[s]
+	if !ok {
+		idx = const_value(c, make_const_string(s))
+		c.prog.str_consts[s] = idx
+	}
+	return idx
+}
+
+// Subject string must already be on the stack. Leaves a bool.
+@(private)
+emit_glob :: proc(c: ^Compiler, pattern: string, ci: bool, slot, ncaps: int, line: int) {
+	stars, ok := glob_stars(pattern)
+	if !ok {
+		c_error(c, line, "malformed pattern \"%s\" (unclosed '[' or trailing '\\')", pattern)
+		return
+	}
+	if ncaps > stars {
+		c_error(c, line, "pattern \"%s\" has %d '*' but %d capture(s) are named", pattern, stars, ncaps)
+		return
+	}
+	if ncaps > MAX_CAPTURES {
+		c_error(c, line, "at most %d captures per pattern", MAX_CAPTURES)
+		return
+	}
+	packed := slot | (ncaps << 16) | ((1 if ci else 0) << 30)
+	emit(c, .Glob_Match, str_const_index(c, pattern), packed)
+}
+
+// Emits a comparison of two values of type t; ci: 0 ==, 3 <=, 5 >=.
+@(private)
+emit_compare :: proc(c: ^Compiler, t: ^Type, ci: int, line: int) {
+	#partial switch t.kind {
+	case .Int, .Enum, .Rune:
+		ops := [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
+		emit(c, ops[ci])
+		return
+	case .Float:
+		ops := [6]Op{.Eq_F, .Ne_F, .Lt_F, .Le_F, .Gt_F, .Ge_F}
+		emit(c, ops[ci])
+		return
+	case .String:
+		emit(c, .Cmp_S, ci)
+		return
+	case .Bool:
+		if ci == 0 {
+			emit(c, .Eq_B)
+			return
+		}
+		c_error(c, line, "ranges are not defined for bool")
+		return
+	}
+	c_error(c, line, "cannot switch on '%s'", type_name(t))
+}
+
+// switch: no fallthrough; each case tests its labels in order, then its
+// guard, then runs its body and jumps to the end. Captures from a `like`
+// pattern are string locals scoped to their case.
+@(private)
+compile_switch :: proc(c: ^Compiler, n: ^Node) {
+	prog := c.prog
+	push_scope(c)
+	st := expr(c, n.a, nil)
+	#partial switch st.kind {
+	case .Int, .Enum, .String, .Float, .Bool, .Rune:
+	case:
+		if !c.failed do c_error(c, n.line, "cannot switch on '%s' (use int, enum, string, float or bool)", type_name(st))
+		pop_scope(c)
+		return
+	}
+	subj := alloc_slot(c)
+	emit(c, .Store_Local, subj)
+	append(&c.loops, Loop_Ctx{is_switch = true})
+
+	fails := make([dynamic]int, context.temp_allocator)
+	ends := make([dynamic]int, context.temp_allocator)
+	default_case: ^Node
+
+	for cl in n.list {
+		if c.failed do break
+		if cl.bval {
+			if default_case != nil do c_error(c, cl.line, "switch has more than one default")
+			default_case = cl
+			continue
+		}
+		for j in fails do patch(c, j, here(c))
+		clear(&fails)
+		push_scope(c)
+
+		cap_slot := 0
+		if len(cl.names) > 0 {
+			if len(cl.list) != 1 || cl.list[0].kind != .Like {
+				c_error(c, cl.line, "captures need a case with exactly one like/ilike pattern")
+			}
+			for name, i in cl.names {
+				s := declare_local(c, name, prog.t_string, cl.line)
+				if i == 0 do cap_slot = s
+			}
+		}
+
+		success := make([dynamic]int, context.temp_allocator)
+		for lab in cl.list {
+			c.line = lab.line
+			#partial switch lab.kind {
+			case .Like:
+				if st.kind != .String {
+					c_error(c, lab.line, "like/ilike patterns need a string subject, got '%s'", type_name(st))
+					break
+				}
+				emit(c, .Load_Local, subj)
+				emit_glob(c, lab.sval, lab.bval, cap_slot, len(cl.names), lab.line)
+				append(&success, emit(c, .Jmp_True))
+			case .Range:
+				emit(c, .Load_Local, subj)
+				expr_to(c, lab.a, st)
+				emit_compare(c, st, 5, lab.line) // subject >= lo
+				skip := emit(c, .Jmp_False)
+				emit(c, .Load_Local, subj)
+				expr_to(c, lab.b, st)
+				emit_compare(c, st, 3, lab.line) // subject <= hi
+				append(&success, emit(c, .Jmp_True))
+				patch(c, skip, here(c))
+			case:
+				emit(c, .Load_Local, subj)
+				expr_to(c, lab, st)
+				emit_compare(c, st, 0, lab.line)
+				append(&success, emit(c, .Jmp_True))
+			}
+		}
+		append(&fails, emit(c, .Jmp))
+		for j in success do patch(c, j, here(c))
+		if cl.b != nil {
+			expr_to(c, cl.b, prog.t_bool)
+			append(&fails, emit(c, .Jmp_False))
+		}
+		for s in cl.c.list do stmt(c, s)
+		pop_scope(c)
+		append(&ends, emit(c, .Jmp))
+	}
+
+	for j in fails do patch(c, j, here(c))
+	if default_case != nil {
+		push_scope(c)
+		for s in default_case.c.list do stmt(c, s)
+		pop_scope(c)
+	}
+	end := here(c)
+	for j in ends do patch(c, j, end)
+	end_loop(c, end, end)
+	pop_scope(c) // releases the subject
+}
+
+// --- maps -------------------------------------------------------------------------------
+
+// {"a": 1, "b": 2} with a map type from context
+@(private)
+compile_map_lit :: proc(c: ^Compiler, n: ^Node, mt: ^Type) -> ^Type {
+	for k, i in n.list {
+		if n.names[i] != "" || n.vals[i] == nil {
+			c_error(c, k.line, "map literal entries are written key: value")
+			return c.prog.t_void
+		}
+		expr_to(c, k, mt.key)
+		expr_to(c, n.vals[i], mt.elem)
+	}
+	emit(c, .Make_Map, mt.index, len(n.list))
+	return mt
+}
+
+// m.has(k), m.get(k, default), m.remove(k), m.clear(), m.keys(), m.values()
+// The receiver (the map) is already on the stack.
+@(private)
+compile_map_method :: proc(c: ^Compiler, n: ^Node, mt: ^Type) -> ^Type {
+	prog := c.prog
+	name := n.a.name
+	want_args := -1
+	switch name {
+	case "has", "remove":        want_args = 1
+	case "get":                  want_args = 2
+	case "clear", "keys", "values": want_args = 0
+	}
+	if want_args < 0 {
+		c_error(c, n.line, "'%s' has no method '%s' (maps have has, get, remove, clear, keys and values)", type_name(mt), name)
+		return prog.t_void
+	}
+	if len(n.list) != want_args {
+		c_error(c, n.line, "%s() expects %d argument(s), got %d", name, want_args, len(n.list))
+		return prog.t_void
+	}
+	switch name {
+	case "has":
+		expr_to(c, n.list[0], mt.key)
+		emit(c, .Map_Has)
+		return prog.t_bool
+	case "remove":
+		expr_to(c, n.list[0], mt.key)
+		emit(c, .Map_Remove)
+		return prog.t_bool
+	case "get":
+		expr_to(c, n.list[0], mt.key)
+		expr_to(c, n.list[1], mt.elem)
+		emit(c, .Map_Get_Or)
+		return mt.elem
+	case "clear":
+		emit(c, .Map_Clear)
+		return prog.t_void
+	case "keys":
+		st := slice_of(prog, mt.key)
+		emit(c, .Map_Keys, st.index)
+		return st
+	case "values":
+		st := slice_of(prog, mt.elem)
+		emit(c, .Map_Values, st.index)
+		return st
+	}
+	return prog.t_void
+}
+
+// for (K k : m)  or  for (K k, V v : m), in insertion order.
+// The map is already on the stack and a scope is open.
+@(private)
+compile_for_each_map :: proc(c: ^Compiler, n: ^Node, mt: ^Type) {
+	map_slot := alloc_slot(c)
+	emit(c, .Store_Local, map_slot)
+	cursor := alloc_slot(c)
+	emit_int(c, 0)
+	emit(c, .Store_Local, cursor)
+
+	top := here(c)
+	emit(c, .Load_Local, map_slot)
+	emit(c, .Map_Next, cursor) // -> key value true | false
+	jf := emit(c, .Jmp_False)
+
+	push_scope(c)
+	val_slot := -1
+	if n.c != nil {
+		vt := mt.elem
+		if n.c.texpr != nil do vt = resolve_type(c, n.c.texpr)
+		coerce(c, mt.elem, vt, n.line)
+		val_slot = declare_local(c, n.c.name, vt, n.line)
+		emit(c, .Store_Local, val_slot)
+	} else {
+		emit(c, .Pop)
+	}
+	kt := mt.key
+	if n.texpr != nil do kt = resolve_type(c, n.texpr)
+	coerce(c, mt.key, kt, n.line)
+	key_slot := declare_local(c, n.name, kt, n.line)
+	emit(c, .Store_Local, key_slot)
+
+	append(&c.loops, Loop_Ctx{})
+	stmt(c, n.b)
+	cont := here(c)
+	pop_scope(c) // releases the loop variables every iteration
+	emit(c, .Jmp, top)
+	end_loop(c, cont, here(c))
+	patch(c, jf, here(c))
+	// in case the loop was left with break
+	emit(c, .Clear_Local, key_slot)
+	if val_slot >= 0 do emit(c, .Clear_Local, val_slot)
+	pop_scope(c) // releases the hidden reference to the map
+}
+
+// io.send(x), io.recv(), io.try_recv(), io.pending(), io.close(), io.closed()
+// The queue is already on the stack.
+@(private)
+compile_queue_method :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	prog := c.prog
+	name := n.a.name
+	want_args := 0
+	if name == "send" do want_args = 1
+	if len(n.list) != want_args {
+		c_error(c, n.line, "%s() expects %d argument(s), got %d", name, want_args, len(n.list))
+		return prog.t_void
+	}
+	switch name {
+	case "send":
+		expr_to(c, n.list[0], prog.t_any)
+		emit(c, .Queue_Send)
+		return prog.t_bool
+	case "recv":
+		emit(c, .Queue_Recv, 0)
+		return prog.t_any
+	case "try_recv":
+		emit(c, .Queue_Recv, 1)
+		return prog.t_any
+	case "pending":
+		emit(c, .Queue_Pending)
+		return prog.t_int
+	case "close":
+		emit(c, .Queue_Close)
+		return prog.t_void
+	case "closed":
+		emit(c, .Queue_Closed)
+		return prog.t_bool
+	}
+	c_error(c, n.line, "MessageQueue has no method '%s' (it has send, recv, try_recv, pending, close and closed)", name)
+	return prog.t_void
+}
+
+// for (string ch : s): characters (grapheme clusters), as views of s
+// for (rune r : s):    code points, like Odin's `for r in s` (invalid bytes give U+FFFD)
+// With two variables the first is the byte offset where the item starts.
+// `auto` means characters.
+@(private)
+compile_for_each_string :: proc(c: ^Compiler, n: ^Node) {
+	prog := c.prog
+	seq_slot := alloc_slot(c)
+	emit(c, .Store_Local, seq_slot)
+	cursor := alloc_slot(c)
+	emit_int(c, 0)
+	emit(c, .Store_Local, cursor)
+
+	elem_texpr := n.texpr
+	elem_name := n.name
+	if n.c != nil {
+		if n.texpr != nil && resolve_type(c, n.texpr).kind != .Int {
+			c_error(c, n.line, "the first variable of a two-variable string loop is the byte offset (an int)")
+		}
+		elem_texpr = n.c.texpr
+		elem_name = n.c.name
+	}
+	elem_t := prog.t_string
+	if elem_texpr != nil {
+		elem_t = resolve_type(c, elem_texpr)
+		if elem_t.kind != .Rune && elem_t.kind != .String {
+			c_error(c, n.line, "iterate a string as characters, `for (string ch : s)`, or as code points, `for (rune r : s)` (use s[i] for bytes)")
+			pop_scope(c)
+			return
+		}
+	}
+
+	top := here(c)
+	emit(c, .Load_Local, seq_slot)
+	emit(c, Op.Str_Next_Char if elem_t.kind == .String else Op.Str_Next, cursor) // -> byte_index item true | false
+	jf := emit(c, .Jmp_False)
+
+	push_scope(c)
+	rune_slot := declare_local(c, elem_name, elem_t, n.line)
+	emit(c, .Store_Local, rune_slot)
+	if n.c != nil {
+		emit(c, .Store_Local, declare_local(c, n.name, prog.t_int, n.line))
+	} else {
+		emit(c, .Pop)
+	}
+
+	append(&c.loops, Loop_Ctx{})
+	stmt(c, n.b)
+	cont := here(c)
+	pop_scope(c)
+	emit(c, .Jmp, top)
+	end_loop(c, cont, here(c))
+	patch(c, jf, here(c))
+	pop_scope(c)
+}

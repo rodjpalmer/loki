@@ -1,0 +1,334 @@
+// game.loki - Loki demo script (version 1)
+
+// Modules: each file is a namespace named after the file.
+import "loot";              // ./loot.loki            -> loot.roll(...)
+import "std:strings";       // the std collection      -> strings.join(...)
+import v "std:vec2";        // with a name of our own -> v.Vec2 (our Vec2 below is separate)
+
+extern void draw_text(string text, int x, int y);
+extern float delta_time();
+
+struct Vec2 {
+    float x, y;
+
+    Vec2 add(Vec2 o)    { return Vec2{x + o.x, y + o.y}; }
+    Vec2 scale(float s) { return {x * s, y * s}; }      // type comes from the return type
+    float length()      { return sqrt(x * x + y * y); }
+}
+
+// Interfaces are duck typed: anything with these members satisfies them.
+// No "implements" declaration anywhere.
+interface Entity {
+    string name;
+    void update(float dt);
+    string describe();
+}
+
+// A field requirement of `int len` is satisfied by strings and slices too.
+interface Sized {
+    int len;
+}
+
+struct Player {
+    string name;
+    Vec2 pos, vel;
+    int hp;
+
+    void update(float dt) {
+        pos = pos.add(vel.scale(dt));   // fields are in scope inside methods
+    }
+    string describe() {
+        return name + " hp=" + string(hp) + " at " + string(pos);
+    }
+}
+
+struct Slime {
+    string name;
+    Vec2 pos;
+    int size;
+
+    void update(float dt) { size++; }
+    string describe()     { return name + " (size " + string(size) + ")"; }
+}
+
+struct Inventory {
+    string[] items;
+    int len;            // so an Inventory is Sized as well
+}
+
+int size_of(Sized s) { return s.len; }
+
+// A tree with parent pointers: every child points back at its parent, so the
+// whole tree is one big reference cycle. Refcounting alone can't free it;
+// the cycle collector can.
+struct Node {
+    string name;
+    Node parent;        // structs are references, so this is fine (null by default)
+    Node[] children;
+
+    Node add(string child_name) {
+        Node c = {.name = child_name, .parent = this};
+        children.push(c);
+        return c;
+    }
+}
+
+int count(Node n) {
+    int total = 1;
+    for (Node c : n.children) total += count(c);
+    return total;
+}
+
+enum Mood { Calm, Angry = 5, Fleeing }
+
+string react(Mood m, int hp) {
+    switch (m) {
+        case .Calm:              return "zzz";
+        case .Angry if hp < 20:  return "too weak to fight";   // guard
+        case .Angry:             return "grr";
+        default:                 return "runs away";
+    }
+    return "";
+}
+
+string grade(int score) {
+    switch (score) {
+        case 90..100: return "A";      // inclusive ranges
+        case 75..89:  return "B";
+        case 0..74:   return "C";
+    }
+    return "?";
+}
+
+// Called by the host with player input.
+string command(string line) {
+    switch (line) {
+        case "quit", "exit":                  return "bye";
+        case ilike "go *" (dir):              return "walking " + dir;            // case-insensitive
+        case like "give * to *" (item, who):  return who + " receives " + item;  // captures are views, no copies
+        case like "* apples" (count):         return "you have " + count + " apples";
+        case like "[0-9]*":                   return "starts with a digit";       // character class
+        case like "*?":                       return "that's a question";
+        default:                              return "unknown command: " + line;
+    }
+    return "";
+}
+
+// --- function values ------------------------------------------------------------
+
+// One behaviour, reused by any struct that stores it: no wrapper methods.
+typedef fn(Walker, float) -> void Brain;
+
+struct Walker {
+    string name;
+    float x, speed;
+    Brain update;       // a function field whose first parameter is Walker,
+                        // so w.update(dt) passes w, and Walker satisfies Entity
+    string describe() { return name + " at x=" + string(x); }
+}
+
+void wander(Walker w, float dt) { w.x += w.speed * dt; }
+void chase(Walker w, float dt)  { w.x += w.speed * 3.0 * dt; }
+
+// Returns a closure: the lambda keeps its own copy of n.
+fn(int) -> int make_adder(int n) {
+    return fn(int x) -> int { return x + n; };
+}
+
+int[] sort_ints(int[] xs, fn(int, int) -> int cmp) {
+    for (int i = 1; i < xs.len; i++) {
+        int v = xs[i];
+        int j = i - 1;
+        while (j >= 0 && cmp(xs[j], v) > 0) {
+            xs[j + 1] = xs[j];
+            j--;
+        }
+        xs[j + 1] = v;
+    }
+    return xs;
+}
+
+void functions() {
+    Walker ghost = {.name = "ghost", .speed = 10, .update = wander};
+    Walker hound = {.name = "hound", .speed = 10, .update = chase};
+    Entity[] pack = [ghost, hound];
+    for (Entity e : pack) e.update(1.0);       // interface call lands on the function field
+    print("   ", ghost.describe(), "|", hound.describe());
+
+    fn(int) -> int add5 = make_adder(5);
+    print("    add5(10) =", add5(10));
+
+    Player p = {.name = "runner", .pos = {0, 0}, .vel = {1, 0}, .hp = 3};
+    fn(float) step = p.update;                 // a delegate bound to p
+    step(2.0);
+    print("    after step:", p.pos);
+
+    print("    descending:", sort_ints([5, 2, 9, 1], fn(int a, int b) -> int { return b - a; }));
+}
+
+// --- spawn: functions on their own threads ------------------------------------------
+
+struct PrimeResult { int n; int primes; int seen_score; }
+
+int count_primes(int n) {
+    int count = 0;
+    for (int i = 2; i <= n; i++) {
+        bool prime = true;
+        for (int d = 2; d * d <= i; d++) {
+            if (i % d == 0) {
+                prime = false;
+                break;
+            }
+        }
+        if (prime) count++;
+    }
+    return count;
+}
+
+// Runs on its own thread with its own copy of the globals (like a fork).
+void prime_worker(MessageQueue io, Any state) {
+    score += 1000;                 // changes the worker's copy only
+    while (true) {
+        Any msg = io.recv();       // waits; null once the parent drops its end
+        if (msg == null) return;
+        int n = int(msg);          // checked cast out of Any
+        io.send(PrimeResult{n, count_primes(n), score});
+    }
+}
+
+void workers() {
+    MessageQueue q = spawn(prime_worker, null);
+    q.send(1000);
+    q.send(100000);
+    for (int i = 0; i < 2; i++) {
+        PrimeResult r = PrimeResult(q.recv());
+        print("    primes up to", r.n, "=", r.primes, "| worker's score", r.seen_score, "| ours", score);
+    }
+
+    // A lambda works too; its captures are copied into the worker.
+    string greeting = "hello";
+    MessageQueue echo = spawn(fn(MessageQueue io, Any who) {
+        io.send(greeting + " from a worker, " + string(who));
+    }, "world");
+    print("   ", echo.recv());
+}   // q and echo are released here: prime_worker's recv() returns null and it exits
+
+// --- UTF-8 text ------------------------------------------------------------------
+
+void text() {
+    string s = "héllo wörld 👋";
+    print("    bytes:", s.len, "| runes:", rune_count(s), "| s[1] is a byte:", s[1]);
+    for (int i, rune r : s) {                      // decodes UTF-8; i is the byte offset
+        if (r > 127) print("    byte", i, "starts", r, "code point", int(r), "(" + string(rune_size(r)) + " bytes)");
+    }
+    print("    upper:", upper(s), "| ilike:", "ÉCOLE" ilike "éc*", "| ? is one rune:", "ñ" like "?");
+    rune heart = '\u2764';
+    print("    escapes:", "caf\u00e9", string(heart), char('é'), "| code points:", runes("añb"));
+
+    // Characters: what a reader sees, however many code points it takes.
+    string mixed = "👨‍👩‍👧 e\u0301 🇯🇵 👍🏽";
+    print("    chars:", char_count(mixed), "| runes:", rune_count(mixed), "| bytes:", mixed.len);
+    for (string ch : mixed) {
+        if (ch != " ") print("    character", ch, "is", ch.len, "bytes,", rune_count(ch), "runes");
+    }
+    print("    reverse:", reverse("ab👍🏽c"), "| truncate:", truncate("👍🏽👍🏽👍🏽", 2), "| char_at:", char_at(mixed, 2),
+          "| width of 日本:", text_width("日本"), "| ? is one character:", "👍🏽" like "?");
+}
+
+// Globals: initialised once when the script loads. On hot reload they keep
+// their values if their name and type are unchanged.
+int score = 0;
+Entity[] world;
+bool spawned = false;
+
+void spawn_world() {
+    world.push(Player{.name = "hero", .pos = {0, 0}, .vel = {60, 30}, .hp = 100});
+    world.push(Slime{"blob", {5, 5}, 1});
+}
+
+void references() {
+    Vec2 a = {1, 2};
+    Vec2 b = a;              // same object
+    Vec2 c = clone(a);       // a copy
+    b.x = 10;
+    print("a.x =", a.x, "| c.x =", c.x, "| a == b:", a == b, "| a == c:", a == c);
+
+    Node root = {.name = "root"};
+    Node arm = root.add("arm");
+    arm.add("hand");
+    root.add("head");
+    print("scene has", count(root), "nodes; hand's grandparent is", arm.children[0].parent.parent.name);
+    // root and arm go out of scope here. The parent links keep the tree's
+    // refcounts above zero, so it becomes a garbage cycle...
+}
+
+void modules() {
+    loot.Item[] bag = make(loot.Item[], 0);
+    for (string name : strings.split("sword,shield,ring", ",")) bag.push(loot.roll(name));
+    for (loot.Item it : bag) print("   ", it.label());
+    print("rolled", loot.rolls, "items | epic is", loot.Rarity.Epic,
+          "| '" + strings.trim("  padded  ") + "' | " + strings.join(["a", "b", "c"], "-"));
+
+    v.Vec2 a = v.of(3, 4);
+    v.Vec2 b = v.Vec2{.x = 1, .y = 1};
+    Vec2 ours = Vec2{6, 8};
+    print("v.Vec2", a.str(), "length", a.length(), "| distance", v.distance(a, b),
+          "| our own Vec2:", ours.length());
+}
+
+void update(int frame) {
+    if (!spawned) {
+        spawn_world();
+        spawned = true;
+    }
+    if (frame == 0) {
+        references();
+        print("...which collect() reclaims:", collect(), "objects freed");
+
+        Mood m = Mood.Angry;
+        print("mood", m, "=", int(m), "| reacts:", react(m, 10), "/", react(.Calm, 50),
+              "| grades:", grade(95), grade(80), grade(12));
+        print("is it a greeting?", "hello there" like "hello*", "HELLO" ilike "hello");
+
+        map[string]int stock = {"sword": 1, "potion": 3};
+        stock["potion"] -= 1;
+        stock["arrow"] += 20;               // a missing key reads as 0
+        stock.remove("sword");
+        for (string item, int n : stock) print("   stock:", item, "x", n);   // insertion order
+        print("has sword?", stock.has("sword"), "| keys", stock.keys(), "| all", stock);
+
+        functions();
+        workers();
+        text();
+        modules();
+    }
+
+    float dt = delta_time();
+    for (int i = 0; i < world.len; i++) {
+        world[i].update(dt);             // dynamic dispatch on the shared entity
+    }
+    score += 10;
+
+    // Plain locals. Their objects are freed the moment the last reference
+    // goes away, here at the end of update().
+    int[] squares = make(int[], 0);
+    for (int i = 1; i <= 4; i++) squares.push(i * i);
+
+    Inventory inv = {["sword", "rope"], 2};
+    string msg = "frame " + string(frame) + " score " + string(score);
+    draw_text(msg, 10, 10);
+    print(msg, "| squares", squares, "| sized:", size_of(squares), size_of(msg), size_of(inv));
+
+    for (Entity e : world) {
+        if (e is Player) {
+            Player p = Player(e);        // checked downcast; same object as e
+            print("   ", e.describe(), "speed", p.vel.length());
+        } else {
+            print("   ", e.describe());
+        }
+    }
+}
+
+string summary() {
+    return "world has " + string(world.len) + " entities, score " + string(score);
+}

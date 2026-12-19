@@ -1,0 +1,39 @@
+// loot.loki - a module. game.loki imports it with `import "loot";` and reaches
+// everything here as loot.Item, loot.roll(), loot.Rarity.Epic, loot.rolls.
+// Inside this file the names need no prefix.
+
+import "std:strings";   // a module imports what it uses itself
+
+enum Rarity { Common, Rare, Epic }
+
+struct Item {
+    string name;
+    Rarity rarity;
+    int value;
+
+    string label() {
+        return strings.pad_right(name, 8, ".") + " " + rarity_name(rarity) + " " + strings.pad_int(value, 4);
+    }
+}
+
+int rolls = 0;   // module global: initialised before game.loki's globals
+
+string rarity_name(Rarity r) {
+    switch (r) {
+        case .Common: return "common";
+        case .Rare:   return "rare  ";
+        default:      return "epic  ";
+    }
+    return "";
+}
+
+// A random item, more valuable the rarer it is.
+Item roll(string name) {
+    rolls++;
+    int r = rand_int(0, 9);
+    Rarity rarity = Rarity.Common;
+    if (r >= 6) rarity = Rarity.Rare;
+    if (r == 9) rarity = Rarity.Epic;
+    int value = rand_int(1, 10) * (1 + int(rarity) * 10);
+    return Item{name, rarity, value};
+}

@@ -1,0 +1,97 @@
+// std:strings - everyday string helpers.
+//
+//     import "std:strings";
+//     strings.pad_int(42, 5)             // "00042"
+//     strings.split("a,b,c", ",")        // {"a", "b", "c"}
+//
+// Lengths and widths count characters (what a reader sees), so emoji and
+// accented letters line up. Searching and splitting work on whole strings,
+// so they are safe for any UTF-8 text.
+
+// s repeated n times
+string repeat(string s, int n) {
+    string out = "";
+    for (int i = 0; i < n; i++) out = out + s;
+    return out;
+}
+
+// s padded on the left with fill until it is width characters wide
+string pad_left(string s, int width, string fill) {
+    while (char_count(s) < width) s = fill + s;
+    return s;
+}
+
+// s padded on the right with fill until it is width characters wide
+string pad_right(string s, int width, string fill) {
+    while (char_count(s) < width) s = s + fill;
+    return s;
+}
+
+// n with leading zeros: pad_int(7, 3) is "007"
+string pad_int(int n, int width) {
+    if (n < 0) return "-" + pad_left(string(-n), width - 1, "0");
+    return pad_left(string(n), width, "0");
+}
+
+bool starts_with(string s, string prefix) {
+    return prefix.len <= s.len && s[0:prefix.len] == prefix;
+}
+
+bool ends_with(string s, string suffix) {
+    return suffix.len <= s.len && s[s.len - suffix.len:] == suffix;
+}
+
+bool contains(string s, string sub) {
+    return str_find(s, sub) >= 0;
+}
+
+// byte index of sub in s at or after `from`, or -1
+int find_from(string s, string sub, int from) {
+    if (from >= s.len) return sub.len == 0 ? s.len : -1;
+    int i = str_find(s[from:], sub);
+    return i < 0 ? -1 : from + i;
+}
+
+bool is_space(int b) {
+    return b == 32 || b == 9 || b == 10 || b == 13;
+}
+
+// s without leading and trailing spaces, tabs and newlines
+string trim(string s) {
+    int a = 0;
+    int b = s.len;
+    while (a < b && is_space(s[a])) a++;
+    while (b > a && is_space(s[b - 1])) b--;
+    return s[a:b];
+}
+
+// the pieces of s between each sep: split("a,,b", ",") is {"a", "", "b"}
+string[] split(string s, string sep) {
+    string[] out = make(string[], 0);
+    if (sep.len == 0) return chars(s);
+    int start = 0;
+    while (true) {
+        int i = find_from(s, sep, start);
+        if (i < 0) break;
+        out.push(s[start:i]);
+        start = i + sep.len;
+    }
+    out.push(s[start:]);
+    return out;
+}
+
+// the parts joined with sep between them
+string join(string[] parts, string sep) {
+    string out = "";
+    for (int i, string p : parts) {
+        if (i > 0) out = out + sep;
+        out = out + p;
+    }
+    return out;
+}
+
+// s with every `from` replaced by `to`
+string replace(string s, string from, string to) {
+    if (from.len == 0) return s;
+    return join(split(s, from), to);
+}

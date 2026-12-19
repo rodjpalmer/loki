@@ -1,0 +1,50 @@
+// std:timer - countdowns and repeating timers for frame-based code.
+//
+//     import "std:timer";
+//     timer.Timer spawn_clock = timer.every(1.5);
+//     ...
+//     if (spawn_clock.tick(dt)) add_enemy();      // true once per 1.5s
+//
+//     timer.Timer fuse = timer.after(3);
+//     if (fuse.tick(dt)) explode();               // true once, after 3s
+
+struct Timer {
+    float duration;
+    float elapsed;
+    bool repeat;
+    bool done;
+
+    // Advances the timer; true on the frame it fires.
+    bool tick(float dt) {
+        if (done) return false;
+        elapsed += dt;
+        if (elapsed < duration) return false;
+        if (repeat) {
+            elapsed -= duration;
+            if (elapsed > duration) elapsed = 0; // after a long stall, don't fire in a burst
+        } else {
+            elapsed = duration;
+            done = true;
+        }
+        return true;
+    }
+
+    void reset() {
+        elapsed = 0;
+        done = false;
+    }
+
+    // 0 at the start, 1 when it fires
+    float progress() {
+        if (duration <= 0) return 1;
+        return clamp(elapsed / duration, 0, 1);
+    }
+
+    float remaining() { return max(duration - elapsed, 0); }
+}
+
+// fires every `seconds`
+Timer every(float seconds) { return Timer{seconds, 0, true, false}; }
+
+// fires once, `seconds` from now
+Timer after(float seconds) { return Timer{seconds, 0, false, false}; }

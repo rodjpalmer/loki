@@ -1,0 +1,202 @@
+// game.loki - a tiny dodge game using loki/sdl3.
+//
+// Edit this file and save it while the game is running: the host reloads it
+// and every global (the player, the balls, the best time) keeps its value.
+// Try changing the colors, the player speed or spawn_interval.
+
+enum Mode { Title, Playing, Paused }
+
+struct Vec2 { float x, y; }
+
+struct Ball {
+    Vec2 pos, vel;
+    float size;
+    int r, g, b;
+
+    void update(float dt, float w, float h) {
+        pos.x += vel.x * dt;
+        pos.y += vel.y * dt;
+        if (pos.x < 0 || pos.x + size > w) {
+            vel.x = -vel.x;
+            pos.x = clamp(pos.x, 0, w - size);
+        }
+        if (pos.y < 0 || pos.y + size > h) {
+            vel.y = -vel.y;
+            pos.y = clamp(pos.y, 0, h - size);
+        }
+    }
+
+    void draw() {
+        set_color(r, g, b, 255);
+        fill_rect(pos.x, pos.y, size, size);
+    }
+
+    bool touches(Vec2 p, float half) {
+        return p.x + half > pos.x && p.x - half < pos.x + size &&
+               p.y + half > pos.y && p.y - half < pos.y + size;
+    }
+}
+
+struct Player {
+    Vec2 pos;
+    float speed;
+    int hits;
+
+    void update(float dt, float w, float h) {
+        float dx = 0;
+        float dy = 0;
+        if (key_down(.Left)  || key_down(.A)) dx -= 1;
+        if (key_down(.Right) || key_down(.D)) dx += 1;
+        if (key_down(.Up)    || key_down(.W)) dy -= 1;
+        if (key_down(.Down)  || key_down(.S)) dy += 1;
+        pos.x = clamp(pos.x + dx * speed * dt, 10, w - 10);
+        pos.y = clamp(pos.y + dy * speed * dt, 10, h - 10);
+    }
+}
+
+// --- state: globals survive hot reload --------------------------------------
+
+Mode mode = Mode.Title;
+Player player = {.pos = {400, 300}, .speed = 260};
+Ball[] balls;
+Event ev = {};
+float survive = 0;
+float next_spawn = 0;
+int best = 0;
+
+float spawn_interval = 1.5;     // seconds between new balls
+Font ui;                        // optional: put a .ttf at examples/sdl/font.ttf
+int max_hits = 3;
+
+// --- called by the host -------------------------------------------------------
+
+bool init() {
+    if (!window_open("Loki + SDL3", 800, 600)) {
+        print("could not open a window:", sdl_error());
+        return false;
+    }
+    ui = load_font("examples/sdl/font.ttf", 18);   // null if missing: label() falls back
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+            case .KeyDown:
+                switch (ev.key) {
+                    case .Escape:
+                        return false;
+                    case .Space, .Return:
+                        switch (mode) {
+                            case .Title:   start();
+                            case .Playing: mode = .Paused;
+                            case .Paused:  mode = .Playing;
+                        }
+                }
+            case .MouseDown:
+                if (mode == .Playing) spawn_ball(ev.x, ev.y);
+        }
+    }
+
+    float w = float(window_width());
+    float h = float(window_height());
+    switch (mode) {
+        case .Title:
+            draw_world(w, h);
+            banner("Loki + SDL3  -  press SPACE", w, h, 0);
+            banner("move: arrows/WASD   pause: SPACE   click: add a ball", w, h, 16);
+            if (best > 0) banner("best: " + string(best) + "s", w, h, 32);
+        case .Paused:
+            draw_world(w, h);
+            banner("PAUSED", w, h, 0);
+        case .Playing:
+            update(dt, w, h);
+            draw_world(w, h);
+    }
+    present();
+    return true;
+}
+
+// --- game -----------------------------------------------------------------------
+
+void start() {
+    balls.clear();
+    player.hits = 0;
+    player.pos = {float(window_width()) / 2, float(window_height()) / 2};
+    survive = 0;
+    next_spawn = 0;
+    mode = .Playing;
+}
+
+void spawn_ball(float x, float y) {
+    float angle = rand() * 6.2831;
+    float speed = 120 + rand() * 180;
+    balls.push(Ball{
+        .pos = {x, y},
+        .vel = {cos(angle) * speed, sin(angle) * speed},
+        .size = 10 + rand() * 20,
+        .r = rand_int(80, 255), .g = rand_int(80, 255), .b = rand_int(80, 255),
+    });
+}
+
+void update(float dt, float w, float h) {
+    survive += dt;
+    next_spawn -= dt;
+    if (next_spawn <= 0) {
+        // spawn at a random edge, away from the player
+        float x = rand() < 0.5 ? 0 : w - 30;
+        spawn_ball(x, rand() * (h - 30));
+        next_spawn = spawn_interval;
+    }
+
+    player.update(dt, w, h);
+    for (int i = balls.len - 1; i >= 0; i--) {
+        Ball b = balls[i];
+        b.update(dt, w, h);
+        if (b.touches(player.pos, 10)) {
+            balls.remove(i);
+            player.hits++;
+        }
+    }
+
+    if (player.hits >= max_hits) {
+        best = imax(best, int(survive));
+        mode = .Title;
+    }
+}
+
+void draw_world(float w, float h) {
+    set_color(18, 18, 30, 255);
+    clear();
+    for (Ball b : balls) b.draw();
+
+    set_color(240, 240, 255, 255);
+    fill_rect(player.pos.x - 10, player.pos.y - 10, 20, 20);
+
+    set_color(255, 255, 255, 255);
+    label("time " + string(int(survive)) + "s   hits " + string(player.hits) + "/" + string(max_hits) +
+          "   balls " + string(balls.len), 10, 10);
+}
+
+// TTF text when a font is available (any language), else the built-in ASCII font.
+void label(string text, float x, float y) {
+    if (ui != null) {
+        draw_string(ui, text, x, y);
+    } else {
+        draw_text(text, x, y);
+    }
+}
+
+void banner(string text, float w, float h, float dy) {
+    // measure in pixels with the font, or 8 px per character for the built-in one
+    float tw = ui != null ? float(string_width(ui, text)) : float(char_count(text) * 8);
+    float th = ui != null ? float(ui.height) : 8.0;
+    float x = (w - tw) / 2;
+    float y = h / 2 - 40 + dy * (th + 8.0) / 16.0;   // dy is in lines of the built-in font
+    set_color(0, 0, 0, 160);
+    fill_rect(x - 6, y - 4, tw + 12, th + 8);
+    set_color(255, 220, 120, 255);
+    label(text, x, y);
+}

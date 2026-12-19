@@ -1,0 +1,854 @@
+# Loki
+
+A small, statically typed scripting language for games, written in Odin.
+
+- **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, structs, enums, `typedef`, `//` and `/* */`
+- **`spawn`**: run a function on its own thread, fork-style, and talk to it through a locked `MessageQueue`, like goroutines and channels
+- **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let structs reuse behaviour without wrapper methods
+- **`switch` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
+- **Duck-typed interfaces**: a struct (or a string or slice, for `int len`) satisfies an interface just by having the members. There is no `implements`.
+- **Strings and arrays are slices**: every one carries its length (`s.len`), and slicing (`a[1:3]`) never copies.
+- **Refcounted memory**: every string, slice and struct is a refcounted object, freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
+- **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
+- **Bytecode**: source compiles to a compact stack-machine bytecode with static types resolved up front, so the VM never looks up names or types at runtime, except for interface dispatch.
+
+```c
+interface Shape { float area(); }
+
+struct Circle { float r;    float area() { return 3.14159 * r * r; } }
+struct Rect   { float w, h; float area() { return w * h; } }
+
+int frames = 0;              // a global
+
+void update() {
+    frames++;
+    Shape[] shapes = [Circle{2}, Rect{3, 4}];
+    float total = 0;
+    for (Shape s : shapes) total += s.area();
+    print("frame", frames, "total area", total);
+}                            // shapes and both structs are freed here
+```
+
+---
+
+## Status
+
+> ⚠️ **Partly untested.** I wrote this without an Odin compiler, checking every standard library and SDL3 call against Odin's source and reviewing the code by hand. Expect small compile errors, particularly in the newest parts: the SDL3 modules and 3D (`loki/sdl3`; its 2D calls are carried over from the version that compiled) and in-memory modules. The shaders are the exception: they're compiled and validated with glslang and spirv-val.
+
+## Layout
+
+```
+loki/               the package (import it from your game)
+  sdl3/           optional SDL3 library for scripts (package loki_sdl3)
+  lexer.odin      tokens
+  parser.odin     AST + recursive-descent parser
+  value.odin      types, values, refcounting, cycle collector, interface checks
+  program.odin    bytecode format, Program, Func
+  compiler.odin   type checker + bytecode emitter (one pass over the AST)
+  map.odin        insertion-ordered hash maps
+  spawn.odin      spawn, worker threads, MessageQueue and message encoding
+  module.odin     import: module loading, paths, collections
+  synth/          loki:synth, a 4-channel synthesizer (package loki_synth)
+  fs/             loki:fs, files and folders behind interfaces (package loki_fs)
+  match.odin      glob matcher behind like / ilike
+  vm.odin         the interpreter loop
+  api.odin        host API, hot reload, stdlib, disassembler
+std/              the std collection: import "std:strings", "std:vec2", "std:timer"
+examples/demo/    console host + two script versions showing hot reload, and a module (loot.loki)
+examples/sdl/     SDL3 dodge game, with the smallest SDL host to copy when embedding
+examples/hello/    a console script (main) with a local module and std imports
+examples/files/   lists, writes and deletes files through loki:fs
+examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
+examples/synth/   a 4-channel tune from tracker patterns, a playable keyboard, distortion, reverb
+examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
+tools/loki/       the runner: runs any script, with SDL3 and hot reload
+tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
+tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
+```
+
+Scripts use the `.loki` extension. Build the runner once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
+
+```sh
+build.bat                 # Windows: builds loki.exe and copies the SDL3 DLLs from your Odin install
+loki examples\loderunner\loderunner.loki
+loki examples\3d\scene.loki
+loki examples\synth\song.loki
+
+./build.sh                # Linux / macOS: builds bin/loki
+bin/loki examples/loderunner/loderunner.loki
+```
+
+Extra arguments go to `odin build`, so `build.bat -o:speed` or `build.bat -debug` work.
+
+The output can't be called plain `loki` at the repository root, because the `loki/` package folder already has that name.
+
+On Windows the runner needs `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to `loki.exe`, which `build.bat` takes care of (it asks `odin root` where Odin is installed). Without them, Windows exits at once without a message (`echo %errorlevel%` shows -1073741515).
+
+```sh
+loki examples/sdl/game.loki
+```
+
+The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Options:
+
+| Option | |
+|---|---|
+| `-fps:N` | at most N frames a second (default: vsync) |
+| `-tick:N` | call the script's `tick()` N times a second (default 60) |
+| `-collection:name=dir` | add an import collection |
+| `-check` | compile only, report errors and the files used |
+| `-dis:function` | print a function's bytecode |
+
+The runner finds `std` in `./std`, next to the executable, or one folder above it.
+
+**Frame rate and ticks.** Without a cap, frames follow the display through vsync. With `-fps:N`, or `set_fps(N)` from the script, the runner turns vsync off and paces frames itself with `SDL_DelayPrecise`, which sleeps and then spins the last stretch, so frames land within a fraction of a millisecond. If the script defines `void tick()`, the runner calls it at a fixed rate, 60 a second unless `-tick:N` or `set_tick_rate(N)` says otherwise, however fast frames come. A slow frame runs the ticks it owes. After a stall of more than 8 ticks the backlog is dropped rather than run in a burst. Put game logic in `tick()` and drawing in `frame(dt)`; `tick_alpha()` says how far the frame is between two ticks, for drawing smooth motion. The runner gives scripts these globals:
+
+```c
+void  set_fps(int fps);        // 0: back to vsync
+void  set_tick_rate(int hz);
+float tick_alpha();            // 0..1
+int   ticks();                 // tick() calls so far
+float fps();                   // measured
+```
+
+The demo shows embedding in a console program with its own natives:
+
+```sh
+odin run examples/demo
+odin run examples/sdl      # the same dodge game as above, through its own small host
+```
+
+---
+
+## Language
+
+### Types
+
+| Type | Kind | Default value |
+|---|---|---|
+| `MessageQueue` | one end of a channel to a spawned function | `null` |
+| `Any` | interface satisfied by every value | `null` |
+| `int` | 64-bit signed | `0` |
+| `float` | 64-bit | `0.0` |
+| `bool` | | `false` |
+| `string` | immutable UTF-8, refcounted view; `for (string ch : s)` gives characters, `s.len`/`s[i]` are bytes | `""` |
+| `rune` | a Unicode code point (`'é'`) | `0` |
+| `T[]` | refcounted array, held through a view (e.g. `int[][]`) | empty |
+| `map[K]V` | refcounted, insertion-ordered hash map | empty |
+| `struct` | refcounted reference | `null` |
+| `interface` | reference to anything that satisfies it | `null` |
+| `void` | function return only | |
+
+`int` converts to `float` implicitly. Everything else needs an explicit conversion: `int(f)`, `float(i)`, `bool(i)`, `string(anything)`.
+
+### Declarations
+
+```c
+int a = 1;
+float b;                 // zero value
+auto c = "inferred";     // type from the initialiser
+Node n = null;
+
+int add(int x, int y) { return x + y; }
+extern float rand();     // implemented by the host, see vm_bind
+
+int high_score = 0;      // top level: a global
+```
+
+Functions and types can be used before their declaration. Globals are initialised in source order when the script loads.
+
+### Structs are references
+
+```c
+struct Vec2 {
+    float x, y;
+    float length() { return sqrt(x * x + y * y); }  // fields are in scope
+    void  scale(float s) { x *= s; y *= s; }          // methods mutate the object
+}
+
+Vec2 a = Vec2{3, 4};          // positional
+Vec2 b = {.y = 1, .x = 2};    // designated, untyped (type from context)
+Vec2 c = a;                   // same object as a
+Vec2 d = clone(a);            // a shallow copy
+c.scale(2);
+print(a.x, d.x);              // 6.0 3.0
+print(a == c, a == d);        // true false  (== on structs is identity)
+```
+
+Because structs are references, they can point at each other and at themselves. That's how you build linked lists, trees and parent pointers:
+
+```c
+struct Node {
+    string name;
+    Node parent;              // null until set
+    Node[] children;
+    Node add(string n) { Node c = {.name = n, .parent = this}; children.push(c); return c; }
+}
+```
+
+Reading a field of, or calling a method on, `null` is a runtime error (`null reference`). Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
+
+### Interfaces (duck typing)
+
+```c
+interface Entity {
+    string name;             // required field
+    void update(float dt);   // required method
+}
+interface Sized { int len; } // also satisfied by every string and slice
+interface Any {}             // satisfied by everything
+
+Entity e = Player{...};      // checked at compile time: does Player have these members?
+e.update(0.016);             // dynamic dispatch
+e.name = "renamed";          // fields are readable and writable through the interface
+
+if (e is Player) {           // runtime type test
+    Player p = Player(e);    // checked downcast: same object
+}
+```
+
+Satisfaction is structural and decided at compile time when a concrete value is converted. Field types and method signatures must match exactly. Converting from one interface to another is implicit when the target's requirements are a subset of the source's. Otherwise use a checked cast, `Target(x)`.
+
+### Strings: UTF-8, safe with emoji and every language
+
+A string is immutable UTF-8 text. What a reader sees as one **character**, a grapheme cluster, can be several code points. Loki works in characters wherever it matters, so emoji and non-Latin text never get cut in half:
+
+```c
+string s = "👨‍👩‍👧 é 🇯🇵 👍🏽 한";    // the family emoji is 5 code points, the flag 2, 👍🏽 2
+
+char_count(s)              // 9 characters (5 visible ones plus 4 spaces)
+for (string ch : s) ...    // each whole character, as a view of s (no copying)
+chars(s)                   // string[] of characters
+char_at(s, 4)              // "🇯🇵"
+substr(s, 2, 3)            // "é 🇯🇵": counts in characters (clamped)
+truncate(s, 1)             // "👨‍👩‍👧"
+reverse("ab👍🏽c")            // "c👍🏽ba"; reversing code points would detach the skin tone
+text_width("日本")          // 4 monospace cells
+"👍🏽" like "?"              // true: ? is one character
+
+s[0:4]                     // runtime error: that would cut the family emoji in half
+```
+
+**Layers, from safest to lowest:**
+
+| | unit | |
+|---|---|---|
+| `for (string ch : s)`, `char_count`, `chars`, `char_at`, `substr`, `truncate`, `reverse`, `text_width`, patterns | **character** (grapheme cluster) | use for anything a player sees |
+| `for (rune r : s)`, `rune_count`, `runes`, `rune_at`, `char(r)`, `'é'` literals | **code point** (`rune`) | Unicode processing, like Odin's `for r in s` |
+| `s.len`, `s[i]`, `s[a:b]` | **byte** | parsing ASCII-structured text, sizes, offsets |
+
+- **Slicing is checked:** `s[a:b]` must start and end between characters, or it's a runtime error that names `substr()`. Offsets from `str_find`, from `for (int i, string ch : s)`, and from `like` captures are always safe. `is_char_boundary(s, i)` checks any other offset.
+- **`s[i]` is a byte, typed `int`,** so it can't be mistaken for a character. Rune literals adapt to it as an untyped constant: `s[i] == ','` works.
+- **`s.len` is bytes,** as in Odin. Use `char_count(s)` for characters.
+- **Patterns work per character.** `?`, `*` growth and captures move by whole characters. `[a-z]` tests a character's base letter, and `ilike` folds case for all of Unicode.
+- **Source files must be valid UTF-8.** Escapes: `\u00e9`, `\U0001F600`, and `\x41` (one raw byte).
+- **Iterating runes over invalid bytes gives U+FFFD,** one per bad byte, as in Odin. `utf8_valid(s)` checks a string.
+- **Characters follow Unicode's extended grapheme cluster rules (UAX #29)**, using Odin's `core:unicode/utf8` grapheme iterator: emoji modifiers and ZWJ sequences, flags, combining marks, Hangul and Indic conjuncts.
+- **To draw this text, use a real font:** `loki/sdl3`'s `load_font` / `draw_string` (below). The built-in `draw_text` font is ASCII-only.
+
+### Slices and strings
+
+```c
+int[] a = [1, 2, 3];          // literal (or C style: int[] a = {1, 2, 3};)
+int[] z = make(int[], 10);    // 10 zeroed elements
+a.push(4);  a.pop();  a.remove(0);  a.clear();
+int[] mid = a[1:3];           // view sharing a's storage
+for (int x : a) print(x);
+for (int i, int x : a) print(i, x);   // index and element
+```
+
+A slice is a view `(array, offset, length)`. Copying a slice shares its elements, and writing `a[i] = v` is visible through every view. `push`/`pop`/`remove`/`clear` update the view stored in the variable, field or element you call them on. `push` grows the array in place when nothing else can see the extra space. Otherwise it copies first, so it never overwrites an element another view can see.
+
+### Maps
+
+```c
+map[string]int stock = {"sword": 1, "potion": 3};
+stock["arrow"] += 20;              // a missing key reads as the zero value (0 here)
+stock.remove("sword");             // true if it was there
+if (stock.has("potion")) print(stock["potion"]);
+int n = stock.get("shield", -1);   // with a default
+print(stock.len, stock.keys(), stock.values(), stock);   // 2 ["potion", "arrow"] [3, 20] {"potion": 3, "arrow": 20}
+
+for (string item, int count : stock) print(item, count);   // insertion order
+for (string item : stock) print(item);                       // keys only
+
+map[Key]string bindings;           // keys: int, enum, bool or string
+map[string]Enemy[] by_kind;        // values: anything
+by_kind["slime"].push(e);          // works: the updated slice is stored back
+```
+
+- Maps are refcounted references, like structs. Assigning one shares it, `clone(m)` makes a shallow copy, and `==` isn't defined on maps.
+- A map is never null. A map variable or field you don't initialise starts out empty.
+- Iteration follows insertion order, which keeps game logic deterministic.
+- Removing keys while you iterate is safe. Adding keys while you iterate may skip or repeat entries.
+- Reading `m[k]` for a missing key returns the zero value without inserting it, so for nested maps write the inner map back yourself: `map[string]int row = grid["a"]; row["b"] = 1; grid["a"] = row;`.
+- Under the hood, each map is an open-addressing hash table over a flat key/value array, using FNV-1a for strings and splitmix64 for ints. Removed entries are squeezed out when the table grows.
+- The two-variable `for` also works on slices and strings, giving the index and the element: `for (int i, Enemy e : enemies)`.
+
+### Functions as values
+
+```c
+typedef fn(float) -> void Tick;          // name a function type (typedef works for any type)
+
+fn(int, int) -> int add = plus;          // a named function
+fn(float) step = player.update;          // a delegate: method + the object it's bound to
+fn(Player, float) upd = Player.update;   // a method as a function taking the receiver first
+fn(int) -> int twice = fn(int x) -> int { return x * 2; };   // a lambda
+Tick nothing = null;                     // function values can be null
+
+print(add(2, 3), twice(4));              // 5 8
+upd(player, 0.016);                      // same as player.update(0.016)
+```
+
+**Lambdas** are written `fn(params) -> ret { body }`. Leave out `-> ret` for `void`. A lambda captures the enclosing variables it uses by value when it's created, and `this` too inside a method, so it can outlive the call that made it:
+
+```c
+fn(int) -> int make_adder(int n) {
+    return fn(int x) -> int { return x + n; };
+}
+fn(int) -> int add5 = make_adder(5);
+print(add5(10));                          // 15
+```
+
+Captured variables are read-only copies. A captured struct or map is still the same object, though, so to share mutable state, capture one and change its fields. Lambdas can nest, and an inner lambda captures through its parent.
+
+**Reusing code without wrappers.** A struct can store behaviour in a function-typed field. If that function takes the struct as its first parameter, calling it like a method passes the object for you. Such a field also counts as the method when checking an interface:
+
+```c
+typedef fn(Walker, float) -> void Brain;
+
+struct Walker {
+    string name;
+    float x, speed;
+    Brain update;                         // satisfies `void update(float dt)` in Entity
+}
+
+void wander(Walker w, float dt) { w.x += w.speed * dt; }
+void chase(Walker w, float dt)  { w.x += w.speed * 3.0 * dt; }
+
+Walker ghost = {.name = "ghost", .speed = 10, .update = wander};
+Walker hound = {.name = "hound", .speed = 10, .update = chase};
+ghost.update(1.0);                        // calls wander(ghost, 1.0)
+Entity[] pack = [ghost, hound];           // both are Entities: no wrapper methods
+for (Entity e : pack) e.update(1.0);
+```
+
+A field whose function doesn't take the struct (`fn(float) update`) is called with exactly its own parameters. That's the form to use for a delegate bound to something else.
+
+- Function values are refcounted references. Plain function references cost no allocation, while delegates and capturing lambdas are small objects.
+- `==` compares identity.
+- `print` shows `<fn name>`.
+- Cycles formed through captures (a button whose `on_click` lambda captures the button) are reclaimed by the cycle collector.
+- Natives (`extern`s) are values too: `fn(float) -> float f = sqrt;`.
+- Hosts can call a callback a script hands them with `loki.vm_call_value(vm, fn_value, args...)`.
+- On hot reload, function values in globals are re-pointed at the new code by name. Lambdas are named by their position in the enclosing function, so moving them around can make a global that holds one fall back to its initialiser.
+
+### spawn and MessageQueue
+
+`spawn(f, state)` runs `f` on its own OS thread and returns a `MessageQueue` for talking to it. The function takes the other end of the queue and the state:
+
+```c
+void worker(MessageQueue io, Any state) {
+    int limit = int(state);                // checked cast out of Any
+    while (true) {
+        Any msg = io.recv();               // waits; null once the parent lets go of its end
+        if (msg == null) return;
+        io.send(count_primes(int(msg)));
+    }
+}
+
+MessageQueue q = spawn(worker, 100);
+q.send(50000);
+int primes = int(q.recv());
+```
+
+**Like a forked process.** The child runs in its own VM with its own heap. It shares the compiled code, but starts with a **copy** of the parent's globals and of `state`. Nothing the child does changes the parent's memory, and the reverse is true too. The only link between them is the queue. That's also why spawned functions really run in parallel while refcounting stays single-threaded and fast: no object is ever reachable from two threads.
+
+**The queue** is a duplex channel guarded by a mutex and a condition variable:
+
+| method | |
+|---|---|
+| `send(Any v) -> bool` | copies `v` to the other side; never waits. `false` if the other side is gone |
+| `recv() -> Any` | waits for the next message; `null` when the other side has closed or gone and nothing is left |
+| `try_recv() -> Any` | the next message, or `null` straight away. Use this, or `pending()`, in a game loop |
+| `pending() -> int` | messages waiting |
+| `close()` | this end won't send any more; the other side's `recv()` returns `null` once it has drained |
+| `closed() -> bool` | the other side has closed or gone and nothing is left to receive |
+
+- **What can travel:** messages can be any value. Ints, strings, slices, structs, maps and function values (including closures and bound delegates) are deep-copied. Shared references and cycles inside one message stay shared. A `MessageQueue` can be sent too, giving channels of channels as in Go: the receiver gets a working end.
+- **`Any`** is the built-in empty interface. Use `is` to test what arrived, and casts to get it out: `int(m)`, `Player(m)`, `string(m)`.
+- **`spawn` also takes lambdas.** Their captures are copied in: `spawn(fn(MessageQueue io, Any s) { io.send(greeting); }, null)`.
+- **Ending:** a worker ends when its function returns. A runtime error in a worker is printed to stderr, and its queue closes. A queue end is released like any other value when the last reference to it goes, so a parent that drops its queue makes the worker's `recv()` return `null`. `vm_destroy` waits for all workers, so **write workers to return when `recv()` gives `null`.**
+- **Main-thread-only natives:** natives bound with `vm_bind(..., thread_safe = false)` raise an error if a spawned function calls them. All of `loki/sdl3` except `time` and `sleep` is bound that way, so workers compute and the main script draws.
+- **Host side:** `loki.queue_send(vm, q, v)` and `loki.queue_try_recv(vm, q)` let the host use a queue the script gave it. The allocator passed to `vm_create` must be thread-safe (the default heap allocator is).
+- **Hot reload:** workers keep running the code they were spawned with. Messages between old and new code are rejected with an error, so restart workers after a reload.
+
+### Modules and import
+
+Every file is a module, named after its file name. `import` makes another file's names available behind that name:
+
+```c
+import "enemies";            // ./enemies.loki, next to this file
+import "ai/pathfinding";     // ./ai/pathfinding.loki  -> pathfinding.find(...)
+import pf "ai/pathfinding";  // the same file, called pf here
+import "std:vec2";           // vec2.loki from the std collection
+
+enemies.Guard g = enemies.spawn(3, 4);   // functions, types and globals
+enemies.wave += 1;
+vec2.Vec2 p = vec2.of(1, 2);
+if (g.state == enemies.State.Chasing) { ... }
+```
+
+- Inside a module, its own names need no prefix. A module sees its own names, the built-ins and the preludes (the standard functions and host libraries like SDL3). It doesn't see the names of the file that imported it. A module that needs another one imports it itself.
+- Imports go at the top level, anywhere in the file. A path is relative to the importing file, and `.loki` is added if it's missing.
+- A file is loaded once, however many files import it. Import cycles are allowed, because every module is compiled together. Global initialisers run with imported modules first.
+- A local variable, field, global or function with the same name as an import hides the module in that scope.
+- If the file name isn't a valid name (`my-utils.loki`) or is a reserved word (`map.loki`), give the import one: `import utils "my-utils";`. If two imported files share a file name, the names keep them apart.
+- Names declared in a module are stored as `module.name`. Hosts use that form: `vm_call(vm, "enemies.spawn", ...)`, `vm_new_struct(vm, "vec2.Vec2")`. Names in the main script have no prefix. An `extern` declared in a module is namespaced too (`physics.raycast`); its native is looked up as `"physics.raycast"` first, then by its plain name, so one `vm_bind(vm, "raycast", ...)` serves either.
+- Hosts and libraries can also register modules held in memory with `vm_add_module(vm, "name:module", source)`; scripts import them like files from a collection. `loki/sdl3` ships its API that way (`import "sdl:gpu";`). The name stays reserved: a script file called `gpu.loki` gets the internal name `gpu_2`, though scripts still import it as `gpu`.
+- Hot reload covers every file: `vm_source_files(vm)` lists them, so a host can watch them all, as the runner and `examples/sdl` do.
+
+#### Collections: libraries of reusable modules
+
+A collection is a named folder of modules, like Odin's `core:` and `vendor:`. `import "name:path";` loads `path.loki` from it:
+
+```odin
+loki.vm_add_collection(vm, "std", "std")          // Loki's own: std/strings, std/vec2, std/timer
+loki.vm_add_collection(vm, "game", "assets/scripts/lib")
+```
+
+`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `vec2` (2D vectors) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
+
+### Enums
+
+```c
+enum Mood { Calm, Angry = 5, Fleeing }   // Fleeing = 6
+
+Mood m = Mood.Angry;
+m = .Calm;                   // shorthand wherever the enum type is known
+if (m == .Calm) print(m);    // prints "Calm"
+int n = int(m);              // explicit conversions both ways
+Mood back = Mood(6);
+string s = string(m);        // "Calm"
+```
+
+Enums are their own type. You can't mix them with ints or other enums without a conversion, and they support comparisons but not arithmetic. At runtime they're plain ints, so they cost nothing. `print` and `string()` show the member's name, which comes from a preallocated string, so no allocation.
+
+### Switch and string matching
+
+```c
+switch (line) {
+    case "quit", "exit":                  // several values
+        running = false;
+    case ilike "go *" (dir):              // glob pattern, case-insensitive, with a capture
+        walk(dir);
+    case like "give * to *" (item, who):  // one capture per *, in order
+        give(item, who);
+    case like "[0-9]*":                   // character classes
+        print("starts with a digit");
+    case like "*?" if !muted:             // any case can have a guard
+        print("a question");
+    default:
+        print("unknown:", line);
+}
+
+switch (score) {
+    case 90..100: grade = "A";            // inclusive ranges: ints, floats, enums, strings, chars ('a'..'z')
+    case 75..89:  grade = "B";
+    default:      grade = "C";
+}
+```
+
+- Switch works on `int`, `enum`, `string`, `float` and `bool`.
+- Cases are tested top to bottom, and only the first match runs. There's no fallthrough, so you never need `break` at the end of a case.
+- `break` leaves the switch early. `continue` passes through it to the enclosing loop.
+- Pattern syntax:
+  - `*` matches any run of characters.
+  - `?` matches exactly one character.
+  - `[abc]`, `[a-z]` and `[^0-9]` (or `[!...]`) are character classes.
+  - `\` escapes the next character.
+- Stars match lazily with backtracking, so in `"give * to *"` the first capture stops at the first `" to "`.
+- Captures are string locals scoped to their case. They're views into the subject string, so matching never allocates.
+- `like` / `ilike` also work as plain expressions: `if (name ilike "*.png") ...`. They're contextual keywords, so you can still use them as variable names.
+
+### Statements and operators
+
+`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `switch`, `break`, `continue`, `return`.
+Operators follow C precedence: `?:`, `||`, `&&`, `|`, `^`, `&`, `== !=`, `< <= > >=` and `is` and `like`/`ilike`, `<< >>`, `+ -`, `* / %`, and unary `- ! ~`.
+Assignments (`= += -= *= /= %=`) and `++`/`--` are statements, not expressions.
+
+---
+
+## Memory model: refcounting
+
+Ints, floats and bools are stored inline. Everything else is a heap object with a reference count: string bytes, array storage and struct instances.
+
+- **Copying a value** (assignment, passing an argument, storing it in a field or array) adds a reference.
+- **Overwriting or dropping one** removes a reference. When the count reaches zero, the object is freed immediately and its own references are released in turn.
+- **Locals** are released when their block ends, and parameters when the function returns. Objects die exactly when the last variable, field or element holding them lets go. There are no pauses and no "eventually".
+- **Globals** hold their references until they're overwritten or the VM is destroyed.
+- **String literals** are immortal and owned by the loaded program, so they cost nothing to copy.
+
+### Cycles
+
+Plain refcounting can't free a group of objects that only reference each other, like a tree whose children point back at their parents. Loki includes a synchronous cycle collector based on Bacon and Rajan's trial-deletion algorithm:
+
+1. Whenever an object's count drops but doesn't reach zero, it might now be the only way into a garbage cycle, so it's remembered as a candidate.
+2. On collection, the collector subtracts every reference that comes from inside the candidates' subgraphs. Anything that falls to zero is only being kept alive by itself and gets freed. Everything else has its counts restored.
+
+It only looks at candidates, never the whole heap. It runs:
+- automatically between top-level `vm_call`s once 10,000 candidates have piled up (`vm.gc.threshold`)
+- whenever the host calls `vm_collect(vm)`
+- whenever a script calls `collect()`, which returns the number of objects freed
+
+If you never build cycles, the collector never finds anything to do.
+
+---
+
+## Hot reload
+
+Calling `vm_load` again (it re-reads every imported file) with new source swaps the program while the game keeps running. By default (`keep_globals = true`), every global whose name and type are unchanged keeps its current value and skips its initialiser. Struct layouts must match field for field, but methods and code can change freely. New globals get initialised, and globals whose type changed are re-initialised. Pass `keep_globals = false` for a clean restart. If the new source fails to compile, the old program keeps running.
+
+---
+
+## Bytecode
+
+Every instruction is a fixed 12 bytes: `{op: u8, a: i32, b: i32}`. That keeps dispatch to one load and a `switch`. Every value is either inline or a reference, so there are no addresses or pointers in the bytecode:
+
+- Locals are slot indices and globals are table indices, so there are no name lookups.
+- Arithmetic is specialised by type (`Add_I`, `Add_F`, `Concat`, …). The VM never checks operand types.
+- Field access is by index (`Field 2`, `Set_Field 2`).
+- An assignment evaluates its target's container, then the value, then stores: `obj.hp -= 1` compiles to `Load obj · Dup · Field hp · Const 1 · Sub_I · Set_Field hp`.
+- Slice updates (`Slice_Push`, `Slice_Pop`, …) take a slice header and produce a new one, which is stored back where it came from.
+- Method calls pass the receiver as argument 0. `Call_Method` checks it for null, and `Call_Iface` looks the method up on the receiver's dynamic type.
+- `Clear_Local` runs at the end of each block, which is what makes block-scoped release deterministic.
+
+You can inspect the output:
+
+```odin
+fmt.println(loki.vm_disassemble(vm, "Vec2.length"))
+```
+
+---
+
+## Host API
+
+```odin
+import loki "loki"
+
+vm := loki.vm_create()
+defer loki.vm_destroy(vm)
+
+// Natives: declared in script as `extern float spawn(string kind, float x);`
+loki.vm_bind(vm, "spawn", proc(vm: ^loki.VM, args: []loki.Value) -> loki.Value {
+    kind := loki.as_string(args[0])   // args are borrowed
+    x    := loki.as_float(args[1])
+    return loki.float_value(42)       // the return value is handed over (owned)
+})
+
+if !loki.vm_load(vm, source, "game.loki") do fmt.eprintln(loki.vm_error(vm))
+
+result, ok := loki.vm_call(vm, "update", loki.float_value(dt))
+if !ok do fmt.eprintln(loki.vm_error(vm))
+loki.vm_release(vm, result)            // you own results; no-op for ints/floats/bools
+
+v, _ := loki.vm_get_global(vm, "score")   // borrowed
+loki.vm_set_global(vm, "score", loki.int_value(0))
+
+free_all(context.temp_allocator)     // once per frame: formatting uses the temp allocator
+```
+
+| Proc | Purpose |
+|---|---|
+| `vm_create(allocator)` / `vm_destroy` | lifetime; every runtime object uses the given allocator |
+| `vm_bind(vm, name, proc, thread_safe = true)` | register a native; must come before `vm_load`. `thread_safe = false` keeps it out of spawned functions |
+| `vm_add_prelude(vm, name, src)` | declarations every later script can use (how libraries publish their API) |
+| `vm_add_collection(vm, name, dir)` | a folder of modules for `import "name:module";` |
+| `vm_add_module(vm, "name:module", source)` | a module held in memory, imported like a file |
+| `vm_new_slice(vm, elem_type, items)` | build a `float[]`, `string[]`, ... from a native |
+| `vm_source_files(vm)` | every file of the loaded program, for hot reload watchers |
+| `vm.read_file` | how imports are read; replace it to load from an archive or memory |
+| `vm_has_function(vm, name)` | does the program define it (`"module.name"` for a module's) |
+| `vm_new_struct(vm, type)`, `struct_set(v, field, x)` | build and fill script structs from natives |
+| `vm_new_map(vm, "map[string]int")`, `map_get`, `map_set`, `map_count`, `map_iterate` | build, read and walk script maps from the host |
+| `vm_load(vm, src, file, keep_globals)` | compile + load, or hot reload |
+| `vm_call(vm, name, args..)` | call a script function; the result is owned by the caller |
+| `vm_call_value(vm, fn, args..)` | call a function value (a callback the script gave you) |
+| `queue_send(vm, q, v)`, `queue_try_recv(vm, q)` | use a `MessageQueue` from the host |
+| `vm_release` / `vm_retain` | drop or add a reference to a value the host holds |
+| `vm_get_global` / `vm_set_global` | read (borrowed) or write a global |
+| `vm_collect(vm)` | run the cycle collector now; returns objects freed |
+| `vm_string`, `int_value`, `float_value`, `bool_value` | make values |
+| `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `struct_field` | read values (borrowed) |
+| `is_int`, `is_float`, `is_bool`, `is_string` | check a value's kind |
+| `vm_raise(vm, fmt, ..)` | raise a script runtime error from inside a native |
+| `vm_disassemble(vm, name)` | bytecode listing |
+| `vm.print_proc` | redirect `print()` output, e.g. to an in-game console |
+
+Runtime errors such as null references, out-of-range indexes, division by zero or a bad downcast unwind the call cleanly, releasing everything on the stack. They report `file:line: in func(): runtime error: …` through `vm_error`.
+
+Values returned to the host that contain string literals point into the loaded program, so release them before the next `vm_load`.
+
+### Libraries
+
+A library is a set of natives plus a prelude: `extern` declarations, and any structs, enums or interfaces they use. Scripts loaded afterwards can use it without declaring anything:
+
+```odin
+loki.vm_bind(vm, "spawn", spawn_proc)
+loki.vm_add_prelude(vm, "mygame", `
+    struct Enemy { string kind; float x, y; }
+    extern Enemy spawn(string kind, float x, float y);
+`)
+```
+
+Natives can build and fill script structs with `vm_new_struct(vm, "Enemy")` and `struct_set(v, "x", loki.float_value(3))`. Because structs are references, a native can also fill in a struct the script passes to it. That's how `poll_event(Event e)` works.
+
+### Standard library
+
+`sqrt sin cos tan atan2 abs floor ceil round pow min max clamp lerp` (float), `imin imax iabs` (int), `rand()` in [0,1), `rand_int(lo, hi)` inclusive, `str_find` (byte offset), `parse_int`, `parse_float`, `upper`, `lower`, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`. Built-ins: `print(...)` (any number of values of any type), `clone(x)` and `collect()`. More, written in Loki itself, is in the `std` collection (see Modules).
+
+---
+
+## SDL3 library (`loki/sdl3`)
+
+```odin
+import loki      "loki"
+import loki_sdl3 "loki/sdl3"
+
+vm := loki.vm_create()
+loki_sdl3.register(vm)        // before vm_load
+defer loki_sdl3.shutdown()
+```
+
+It's built on Odin's `vendor:sdl3`, `vendor:sdl3/image` and `vendor:sdl3/ttf` (SDL 3.4). On Windows, `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` need to be next to your executable (`build.bat` copies them for the runner). On Linux and macOS, install SDL3, SDL3_image and SDL3_ttf from your package manager. 3D needs a Vulkan driver.
+
+Scripts get a global API for the basics, and modules for everything else:
+
+| | |
+|---|---|
+| global (no import) | window, events, keyboard and mouse basics, 2D drawing, textures, fonts, simple sounds |
+| `import "sdl:input";` | relative mouse (mouse look), cursors, mouse capture, modifiers, key names for the user's layout, IME text area, touch |
+| `import "sdl:gamepad";` | gamepads by slot 0..7: buttons, sticks and triggers (dead zone applied), rumble, LED, name |
+| `import "sdl:audio";` | a mixer: any number of voices with volume, pitch, pan and looping, fades, pause, master volume, crossfading music |
+| `import "sdl:desktop";` | clipboard, message boxes (with buttons), file and folder dialogs, fullscreen, window size, position, opacity and icon, display size, scale and refresh rate, open URL, platform, locale, battery |
+| `import "sdl:files";` | read and write text files, list and find, make, remove, rename and copy, size and date, a per-user save folder |
+| `import "sdl:gpu";` | SDL_GPU: SPIR-V shaders, pipelines, vertex and index buffers, uniforms, textures, render targets with MSAA, passes |
+| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, OBJ files, your own meshes; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; lines and grids; `project()` for labels |
+
+Each module's source is its documentation: the declarations, with comments, are at the top of `loki/sdl3/<module>.odin`.
+
+### The global API
+
+| Area | API |
+|---|---|
+| Window | `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_close()`, `window_title(s)`, `window_width()`, `window_height()`, `set_vsync(b)`, `show_cursor(b)`, `text_input(b)` |
+| Input | `poll_event(Event e)`, `key_down(Key)`, `mouse_x()`, `mouse_y()`, `mouse_down(button)` |
+| Time | `time()` (seconds since SDL started), `sleep(ms)` |
+| Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, `draw_text(s, x, y)` (SDL's built-in 8×8 font, ASCII only) |
+| Fonts | `load_font(path, size)` (TTF/OTF), `free_font`, `add_fallback_font(f, fallback)`, `draw_string(f, s, x, y)`, `draw_string_wrapped(f, s, x, y, width)`, `string_width(f, s)`; `struct Font { int id, height; }` |
+| Textures | `load_texture(path)` (PNG, JPG, BMP, …), `free_texture`, `draw_texture(t, x, y, w, h)`, `draw_texture_ex(t, sx, sy, sw, sh, x, y, w, h, angle, flip_x)`, `tint_texture`, `smooth_texture` |
+| Sound | `load_sound(path)` (WAV), `free_sound`, `play_sound`, `stop_sound`, `sound_volume(s, gain)`, on the same mixer as `sdl:audio` |
+| Types | `enum Key`, `enum EventType`, `struct Event`, `enum Blend`, `struct Texture { int id, w, h; }`, `struct Sound` |
+
+`poll_event` reports keys, mouse, text and IME composition, window resize and focus, dropped files, gamepads (`GamepadAdded/Removed/Down/Up/Axis`, with `Event.id` the pad and `Event.control` the button or axis), touch (`TouchDown/Up/Move`, in pixels, with pressure in `Event.value`) and finished file dialogs (`Dialog`).
+
+```c
+Event ev = {};
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:    return false;
+            case .KeyDown: if (ev.key == Key.Escape) return false;
+        }
+    }
+    set_color(20, 20, 30, 255);
+    clear();
+    set_color(255, 200, 0, 255);
+    fill_rect(mouse_x() - 8, mouse_y() - 8, 16, 16);
+    draw_text("hello from Loki", 10, 10);
+    present();
+    return true;
+}
+```
+
+`load_texture`, `load_font` and `load_sound` return `null` on failure, and `sdl_error()` says why. The global names are reserved while the library is registered, so a script can't declare its own `clear()` or `Key`. The modules' names aren't: they're behind their prefix.
+
+**Text in any language:** SDL3_ttf shapes text with HarfBuzz, so Arabic and Hebrew (right to left), Hindi, Thai and other complex scripts render correctly, and it draws colour emoji. A font only covers the characters it contains, so chain fallbacks for the rest:
+
+```c
+Font ui    = load_font("fonts/NotoSans-Regular.ttf", 18);
+Font cjk   = load_font("fonts/NotoSansJP-Regular.ttf", 18);
+Font emoji = load_font("fonts/NotoColorEmoji.ttf", 18);
+add_fallback_font(ui, cjk);
+add_fallback_font(ui, emoji);
+draw_string(ui, "Score: 100 点 🎉", 10, 10);
+```
+
+Loki doesn't ship fonts. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
+
+### 3D
+
+`window_open_3d` creates an SDL_GPU device (Vulkan, with SPIR-V shaders) and runs SDL's 2D renderer on that same device. 3D is drawn into render targets, which are GPU textures the 2D renderer can draw too, so the usual frame is: draw 3D into a target, draw the target with `draw_texture`, draw the HUD over it, `present()`. A target's `.texture` also works as a material, for mirrors, screens and minimaps.
+
+```c
+import "sdl:gpu";
+import "sdl:g3d";
+
+gpu.Target view;
+g3d.Mesh box;
+
+bool init() {
+    if (!window_open_3d("3D", 1280, 720)) return false;
+    view = gpu.window_target(4);              // 4x MSAA, follows the window size
+    box = g3d.cube(1);
+    return true;
+}
+
+bool frame(float dt) {
+    // ... poll_event ...
+    g3d.Camera cam = g3d.Camera{.x = 3, .y = 2, .z = 5};          // looks at the origin
+    g3d.begin(view, cam, 20, 24, 32);                              // sky colour
+    g3d.point_light(0, 2, 0, 255, 160, 80, 2, 6);
+    g3d.draw(box, g3d.Transform{.y = 0.5, .yaw = time() * 45}, g3d.material(220, 120, 60));
+    g3d.grid(10, 10, 80, 80, 90);
+    g3d.end();
+
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    draw_text("2D on top", 10, 10);
+    present();
+    return true;
+}
+```
+
+Struct fields left at zero mean sensible defaults (`Camera{}` has a 60° view, `Transform{}` has scale 1), and angles are in degrees. The coordinate system is right-handed with y up, and triangles are counter-clockwise from the front.
+
+For your own shaders, `sdl:gpu` takes SPIR-V (see `tools/shaders`: compile scripts and SDL's binding rules). `gpu.bind`, `gpu.vertex_uniforms` and `gpu.draw` also work inside a `g3d.begin`/`g3d.end` pass, with `g3d.mvp(camera, target, transform)` providing the matrix, so custom effects mix with g3d's meshes and depth buffer. `examples/3d/scene.loki` does this with a rippling surface.
+
+A pass's command buffer is submitted at `end()` (or at `present()` if a pass is left open), before the 2D renderer submits its frame. At `begin`, the 2D renderer is flushed first, so textures loaded this frame are on the GPU before 3D samples them.
+
+### On the Odin side
+
+`loki_sdl3` is one package in clear parts: `sdl3.odin` (setup, shared state and the host API), `core.odin` (the global API and events), `input.odin`, `gamepad.odin`, `audio.odin`, `desktop.odin`, `files.odin`, `gpu.odin` and `g3d.odin`. Each file holds its module's Loki declarations and their natives side by side. Host procs:
+
+| Proc | |
+|---|---|
+| `register(vm)` / `shutdown()` | add everything / release everything and quit SDL |
+| `open_window(title, w, h, gpu = false)` | open the window from Odin (the script's `window_open` then returns true) |
+| `window()`, `renderer()`, `gpu_device()` | the SDL objects, for drawing with SDL yourself next to the scripts |
+| `window_is_open()` | for host main loops |
+| `load_text_file(path)`, `file_modified(path)` | for loading and hot-reloading scripts |
+
+`examples/sdl/main.odin` is the smallest host, and `tools/loki` is a complete one: a script that hits a runtime error pauses until you fix and save it, without restarting the game.
+
+---
+
+## Synthesizer (`loki:synth`)
+
+```odin
+import loki_synth "loki/synth"
+
+loki_synth.register(vm)       // before vm_load; the runner does this
+defer loki_synth.shutdown()
+```
+
+```c
+import "loki:synth";
+```
+
+Four channels, each playing its own instrument (multi-timbral), made in code: nothing is sampled. SDL only provides the audio output, and the synth plays alongside `sdl:audio`'s sound effects.
+
+| Part | What it does |
+|---|---|
+| Oscillator | square with adjustable duty, saw, triangle, sine, pitched noise (a 15-bit LFSR, like old consoles), or a wavetable from a `float[]`; square and saw are band-limited (PolyBLEP) |
+| Envelope | attack, decay, sustain, release |
+| Pitch | vibrato, arpeggio (each tick, like trackers), portamento (`slide`) |
+| Filter | resonant low-pass (a state-variable filter), cutoff in Hz |
+| Distortion | tanh waveshaping per channel (`drive`), and on the whole mix (`master`). More drive clips harder without getting louder |
+| Reverb | a stereo Freeverb shared by all channels, with a send level per instrument |
+| Mix | pan, channel volume, master volume, soft clipping |
+
+```c
+synth.Instrument bass = synth.instrument(synth.Wave.Saw);   // sensible defaults
+bass.cutoff = 700;
+bass.resonance = 0.6;
+bass.drive = 0.4;
+synth.set_instrument(2, bass);
+
+synth.note(2, synth.note_number("A2"), 1.0);   // on the next synth tick
+synth.note_at(synth.now() + 8, 2, 45, 0.8);     // 8 ticks later, sample-exact
+synth.release(2);
+```
+
+**Timing.** The synth runs in SDL's audio callback and counts its ticks in samples. Its tick rate defaults to 60 a second, set with `set_tick_rate`, or with `set_bpm` for songs. Every note, row and effect step therefore lands exactly on a tick, whatever the frame rate and however late a frame is. `note()` plays on the next tick. `note_at(tick, ...)` plays on a given tick, so game code can schedule a phrase ahead: from `tick()`, for instance, at the same rate. The main thread and the audio thread share one lock, which the audio thread holds only while it renders 512 samples at a time.
+
+**Songs.** Up to 64 patterns of up to 128 rows. A row has one cell per channel:
+
+```c
+synth.define(1, arp);                            // instruments 0..31
+synth.pattern(0, [
+    "E-5 0     | A-3 1 40 a37 | A-2 2 | C-2 3",  // note, instrument, volume 0..64, arpeggio +3 +7
+    ".         | .            | off   | .",      // "." nothing, "off" release
+]);
+synth.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
+synth.set_bpm(120, 4);                           // 4 rows a beat
+```
+
+A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names.
+
+---
+
+## Files and folders (`loki:fs`)
+
+```odin
+import loki_fs "loki/fs"
+
+loki_fs.register(vm)          // before vm_load; the runner does this. Needs no SDL
+```
+
+Two interfaces, `fs.Path` and `fs.File`, stand between a script and wherever its files live. Code that takes an `fs.Path` works with any provider: local folders, a network protocol, or a sandboxed virtual filesystem. The local one is built in:
+
+```c
+import "loki:fs";
+
+fs.Path saves = fs.local("saves");             // null if it doesn't exist
+fs.File f = saves.create("slot1.txt", "rw");   // null if it fails: see saves.error
+f.write("level=3");
+for (fs.Path p : saves.list("*.txt")) print(p.name, p.open("r").read());
+```
+
+| `fs.Path` | |
+|---|---|
+| `type`, `name`, `error` | `fs.PathType.File` or `.Directory`; its own name, without the folder; what went wrong in the last call, `""` if nothing |
+| `list(pattern) -> fs.Path[]` | entries matching a `like` pattern (case matters), sorted; `""` or `"*"` for all |
+| `mkdir(name) -> fs.Path` | the new folder, or the one already there |
+| `rmdir(name) -> fs.Path` | removes an empty folder and returns the folder it was in |
+| `create(name, mode) -> fs.File` | makes the file if it's missing, and opens it. An existing file keeps its contents |
+| `open(mode) -> fs.File` | opens the file this path stands for |
+
+| `fs.File` | |
+|---|---|
+| `type`, `name`, `error` | as above |
+| `read() -> string` | all of it |
+| `write(content)`, `append(content)` | replace the contents, or add to the end |
+| `delete()` | |
+
+- **Modes** combine `r` (read), `w` (write, append, delete) and `a` (append). Opening never empties a file. There is nothing to close: no file stays open between calls.
+- **Errors** never stop the script. Calls that return a path or file return `null`, `list` returns an empty slice, and `error` says why.
+- **Names** are single names. Separators, `..` and characters Windows can't store are refused, so the methods of a path don't name anything outside it. Links are followed, and any script can call `fs.local` on another folder, so this alone is not a sandbox.
+- **Your own provider** is any two structs with these members; interfaces are duck-typed, so nothing has to be declared. Write it in Loki, or as a host library like `loki/fs/fs.odin`.
+
+---
+
+## Limitations / ideas for next steps
+
+- Captured variables are copies. Capture a struct to share mutable state.
+- `fn(int) -> int[]` returns an `int[]`. Write a slice of non-void functions through a typedef: `typedef fn(int) -> int F;  F[] fs;`.
+- Patterns backtrack, so a pattern with many stars against a long string can be slow. That's fine for commands and file names.
+- Character functions scan from the start of the string: `char_at`, `substr` and slice checks are O(n) in the string's length. That's fine for UI text, but loop with `for (string ch : s)` over long text instead of calling `char_at` in a loop.
+- Freeing a very long chain of objects (for example a 100,000-node linked list) recurses once per node, as do the collector's traversals. That's fine for game-sized data, and an explicit work list would remove the limit.
+- The value stack is fixed at 64K slots, with 256 slots of headroom per frame for expression temporaries.
+- Interface dispatch looks methods up by name on each call. An inline cache per call site (type → func) would make it O(1).
+- Module names can't be shadowed selectively: a local named like an import hides the whole module in that scope.
+- `import` reads files when `vm_load` runs. For a game that ships scripts in an archive, set `vm.read_file`.
+- One VM per thread at a time: the active collector is tracked in a thread-local variable.

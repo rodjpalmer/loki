@@ -1,0 +1,253 @@
+package loki
+
+import "core:mem"
+import "core:mem/virtual"
+
+// ---------------------------------------------------------------------------
+// Bytecode
+// ---------------------------------------------------------------------------
+//
+// Stack machine. Every instruction is a fixed 12 bytes (op + two i32 operands),
+// which keeps decoding to a single load and a switch.
+//
+// There are no addresses: every value is either inline (int/float/bool) or a
+// refcounted reference, so assignment is "evaluate container, evaluate value,
+// store" (Store_Local, Store_Global, Set_Field, Set_Index).
+
+Op :: enum u8 {
+	Nop,
+	Const,        // a: const index                       -> v
+	Push_Nil,     //                                      -> null
+	Pop,          // v ->
+	Dup,          // a: how many values to duplicate (1 or 2)
+	Load_Local,   // a: slot                              -> v
+	Store_Local,  // a: slot                          v   ->
+	Take_Local,   // a: slot (moves out, slot = null)     -> v
+	Clear_Local,  // a: slot (release, slot = null)
+	Load_Global,  // a: global                            -> v
+	Store_Global, // a: global                        v   ->
+	Field,        // a: field index                   s   -> s.field
+	Set_Field,    // a: field index                s  v   ->            (s.field = v)
+	Index,        //                               s  i   -> s[i]
+	Set_Index,    //                            s  i  v   ->            (s[i] = v)
+	Str_Index,    //                               s  i   -> int byte
+	Slice,        // a: bit0 has lo, bit1 has hi   s lo hi -> view
+	Len,          //                                  s   -> int
+
+	Add_I, Sub_I, Mul_I, Div_I, Mod_I, And_I, Or_I, Xor_I, Shl_I, Shr_I,
+	Add_F, Sub_F, Mul_F, Div_F, Mod_F,
+	Neg_I, Neg_F, Not, BNot,
+	Eq_I, Ne_I, Lt_I, Le_I, Gt_I, Ge_I,
+	Eq_F, Ne_F, Lt_F, Le_F, Gt_F, Ge_F,
+	Eq_B, Ne_B,
+	Eq_Ref, Ne_Ref, // identity (structs, interfaces, null)
+	Cmp_S,        // a: 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=
+	Concat,
+	I2F,          // a: depth below top to convert (0 = top)
+	F2I, B2I,
+
+	Jmp,          // a: target
+	Jmp_False,    // a: target                        b   ->
+	Jmp_True,     // a: target                        b   ->
+
+	Call,         // a: func index, b: argc
+	Call_Method,  // a: func index, b: argc incl. receiver (receiver first)
+	Call_Iface,   // a: name index, b: argc incl. receiver (receiver first)
+	Ret,          // v ->   (return v)
+	Ret_Void,
+	Missing_Ret,
+
+	Make_Struct,  // a: type index (pops len(fields) values)
+	Make_Array,   // a: slice type index, b: count
+	Make_Slice,   // a: slice type index              n   -> zeroed slice
+	Zero,         // a: type index                        -> zero value
+
+	Init_Check,   // a: global, b: jump target if it already has a value (hot reload)
+
+	Enum_Str,     // a: enum type index               i   -> member name
+	Rune_Str,     //                                  r   -> the rune encoded as UTF-8
+	Str_Next,     // a: cursor slot (byte offset)     s   -> byte_index rune true | false
+	Str_Next_Char,// a: cursor slot (byte offset)     s   -> byte_index character true | false
+	Glob_Match,   // a: pattern const, b: slot | count<<16 | ci<<30
+	              //                                  s   -> bool (captures stored in slots)
+
+	Print,        // a: argc
+	To_Str,       //                                  v   -> string
+	Clone,        //                                  v   -> shallow copy
+	Collect,      //                                      -> int (objects freed)
+
+	Iface_Field,     // a: name index                 v   -> field
+	Iface_Set_Field, // a: name index              v  x   ->
+	Is,           // a: type index                    v   -> bool
+	Cast,         // a: type index                    v   -> v (checked)
+
+	// Slice updates: consume a header (and operand), push the new header,
+	// which the compiler stores back where the slice came from.
+	Slice_Push,   // a: slice type index           s  v   -> s'
+	Slice_Pop,    //                                  s   -> s' v
+	Slice_Clear,  //                                  s   -> s'
+	Slice_Remove, // a: slice type index           s  i   -> s'
+
+	// Maps are references: these mutate the map object directly.
+	Make_Map,     // a: map type index, b: pairs  k v k v ... -> m
+	Map_Get,      //                               m  k   -> v (zero value if missing)
+	Map_Get_Or,   //                            m  k  d   -> v (d if missing)
+	Map_Set,      //                            m  k  v   ->
+	Map_Has,      //                               m  k   -> bool
+	Map_Remove,   //                               m  k   -> bool
+	Map_Clear,    //                                  m   ->
+	Map_Keys,     // a: slice type index              m   -> K[]
+	Map_Values,   // a: slice type index              m   -> V[]
+	Map_Next,     // a: cursor slot                   m   -> k v true | false
+
+	// Function values.
+	Call_Value,   // b: argc                     f  args  -> result
+	Call_Field,   // a: field, b: argc | self<<16  s args  -> result (calls s.field)
+	Make_Bound,   // a: func index                    r   -> fn bound to r
+	Make_Bound_Iface, // a: name index                r   -> fn bound to r's method
+	Make_Closure, // a: func index, b: captures    c...   -> fn with captures
+	Load_Capture, // a: capture index                     -> v
+
+	// Concurrency.
+	Spawn,        //                           f  state  -> MessageQueue
+	Queue_Send,   //                               q  v   -> bool (false: other side gone)
+	Queue_Recv,   // a: 1 = don't wait                q   -> Any (null: nothing / closed)
+	Queue_Pending,//                                  q   -> int
+	Queue_Close,  //                                  q   ->
+	Queue_Closed, //                                  q   -> bool
+}
+
+Instr :: struct {
+	op: Op,
+	a:  i32,
+	b:  i32,
+}
+
+Native_Proc :: #type proc(vm: ^VM, args: []Value) -> Value
+
+Func :: struct {
+	name:     string,
+	index:    int,
+	params:   [dynamic]^Type,
+	ret:      ^Type,
+	owner:    ^Type, // receiver type for methods
+	code:     [dynamic]Instr,
+	lines:    [dynamic]i32,
+	n_locals: int,
+	native:   Native_Proc,
+	decl:     ^Func_Decl,
+	file:     string,
+	ref:      ^Func_Obj, // immortal plain reference, created on first use
+	native_safe: bool,   // native may run on a spawned worker thread
+	n_captures: int,     // lambdas
+	is_lambda:  bool,
+}
+
+Global_Info :: struct {
+	name: string,
+	type: ^Type,
+}
+
+Program :: struct {
+	arena:        virtual.Arena,
+	refs:         int,           // the VM that loaded it, plus workers and in-flight messages
+	allocator:    mem.Allocator, // where the Program struct itself lives
+	types:        [dynamic]^Type,
+	type_by_name: map[string]^Type,
+	slice_types:  map[^Type]^Type,
+	map_types:    map[[2]^Type]^Type,
+	func_types:   map[string]^Type,
+	funcs:        [dynamic]^Func,
+	func_by_name: map[string]^Func,
+	consts:       [dynamic]Value,
+	str_consts:   map[string]int,
+	names:        [dynamic]string, // member names for dynamic lookups
+	files:        [dynamic]string, // source files: the main script and its imports
+	prelude_names: map[string]bool, // functions, globals and types visible from every module
+	name_index:   map[string]int,
+	globals:      [dynamic]Global_Info,
+	global_by_name: map[string]int,
+	init:         ^Func,
+
+	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
+	t_queue, t_any, t_rune: ^Type,
+}
+
+// All of these allocate from context.allocator, which is the program arena
+// while compiling.
+
+program_add_type :: proc(prog: ^Program, kind: Type_Kind, name: string) -> ^Type {
+	t := new(Type)
+	t.kind = kind
+	t.name = name
+	t.index = len(prog.types)
+	append(&prog.types, t)
+	if kind != .Slice && kind != .Map && kind != .Func do prog.type_by_name[name] = t
+	return t
+}
+
+slice_of :: proc(prog: ^Program, elem: ^Type) -> ^Type {
+	if t, ok := prog.slice_types[elem]; ok do return t
+	t := program_add_type(prog, .Slice, "")
+	t.elem = elem
+	prog.slice_types[elem] = t
+	return t
+}
+
+map_of :: proc(prog: ^Program, key, val: ^Type) -> ^Type {
+	k := [2]^Type{key, val}
+	if t, ok := prog.map_types[k]; ok do return t
+	t := program_add_type(prog, .Map, "")
+	t.key = key
+	t.elem = val
+	prog.map_types[k] = t
+	return t
+}
+
+func_type_of :: proc(prog: ^Program, params: []^Type, ret: ^Type) -> ^Type {
+	key := func_type_name(params, ret)
+	if t, ok := prog.func_types[key]; ok do return t
+	t := program_add_type(prog, .Func, key)
+	t.params = make([]^Type, len(params))
+	copy(t.params, params)
+	t.ret = ret
+	prog.func_types[key] = t
+	return t
+}
+
+// The immortal function value for a plain reference to f (no receiver,
+// no captures). Allocated in the program arena (context.allocator).
+func_ref :: proc(f: ^Func) -> Value {
+	if f.ref == nil {
+		fo := new(Func_Obj)
+		fo.rc = -1
+		fo.kind = .Func
+		fo.func = f
+		f.ref = fo
+	}
+	return val_obj(.Func, &f.ref.hdr)
+}
+
+program_init_builtins :: proc(prog: ^Program) {
+	prog.t_void   = program_add_type(prog, .Void, "void")
+	prog.t_null   = program_add_type(prog, .Null, "null")
+	prog.t_int    = program_add_type(prog, .Int, "int")
+	prog.t_float  = program_add_type(prog, .Float, "float")
+	prog.t_bool   = program_add_type(prog, .Bool, "bool")
+	prog.t_string = program_add_type(prog, .String, "string")
+	prog.t_rune   = program_add_type(prog, .Rune, "rune")
+	prog.t_queue  = program_add_type(prog, .Queue, "MessageQueue")
+	prog.t_any    = program_add_type(prog, .Interface, "Any") // satisfied by every value
+}
+
+program_name_index :: proc(prog: ^Program, name: string) -> int {
+	if i, ok := prog.name_index[name]; ok do return i
+	i := len(prog.names)
+	append(&prog.names, name)
+	prog.name_index[name] = i
+	return i
+}
+
+program_destroy :: proc(prog: ^Program) {
+	virtual.arena_destroy(&prog.arena)
+}

@@ -1,0 +1,22 @@
+// words.loki - a module of hello.loki: reached there as words.longest(...)
+
+string longest(string[] ws) {
+    string best = "";
+    for (string w : ws) {
+        if (char_count(w) > char_count(best)) best = w;
+    }
+    return best;
+}
+
+string shout(string[] ws) {
+    string[] out = make(string[], 0);
+    for (string w : ws) out.push(upper(w));
+    return join_all(out);
+}
+
+// private helpers are just functions: callers outside reach them as words.join_all
+string join_all(string[] ws) {
+    string out = "";
+    for (string w : ws) out = out + w + "!";
+    return out;
+}

@@ -1,0 +1,38 @@
+// std:vec2 - 2D vectors.
+//
+//     import "std:vec2";
+//     vec2.Vec2 p = vec2.of(10, 20);
+//     p = p.add(vel.scale(dt));
+//     float d = vec2.distance(p, target);
+//
+// Vec2 values are references like every struct: the methods return new
+// vectors and leave the receiver unchanged, so sharing one is safe.
+
+struct Vec2 {
+    float x, y;
+
+    Vec2 add(Vec2 o)      { return Vec2{x + o.x, y + o.y}; }
+    Vec2 sub(Vec2 o)      { return Vec2{x - o.x, y - o.y}; }
+    Vec2 scale(float k)   { return Vec2{x * k, y * k}; }
+    float dot(Vec2 o)     { return x * o.x + y * o.y; }
+    float length()        { return sqrt(x * x + y * y); }
+    float angle()         { return atan2(y, x); }
+
+    // the same direction with length 1 (or zero for a zero vector)
+    Vec2 normalized() {
+        float l = length();
+        if (l == 0) return Vec2{0, 0};
+        return Vec2{x / l, y / l};
+    }
+
+    string str() { return "(" + string(x) + ", " + string(y) + ")"; }
+}
+
+Vec2 of(float x, float y)         { return Vec2{x, y}; }
+Vec2 zero()                       { return Vec2{0, 0}; }
+Vec2 from_angle(float radians)    { return Vec2{cos(radians), sin(radians)}; }
+float distance(Vec2 a, Vec2 b)    { return a.sub(b).length(); }
+
+Vec2 lerp(Vec2 a, Vec2 b, float t) {
+    return Vec2{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+}

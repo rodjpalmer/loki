@@ -1,0 +1,9 @@
+# Build output: build.bat / build.sh recreate all of it
+*.exe
+*.pdb
+*.obj
+*.o
+/bin/
+
+# SDL3 libraries, copied from the Odin install by build.bat
+/*.dll

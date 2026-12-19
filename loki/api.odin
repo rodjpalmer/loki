@@ -1,0 +1,833 @@
+package loki
+
+import "core:fmt"
+import "core:math"
+import "core:math/rand"
+import "core:mem/virtual"
+import "core:strconv"
+import "core:strings"
+import "core:unicode/utf8"
+
+// ---------------------------------------------------------------------------
+// Host API
+// ---------------------------------------------------------------------------
+
+vm_create :: proc(allocator := context.allocator) -> ^VM {
+	context.allocator = allocator
+	vm := new(VM)
+	vm.allocator = allocator
+	vm.stack = make([]Value, STACK_SIZE)
+	vm.frames = make([]Frame, MAX_FRAMES)
+	vm.print_proc = default_print
+	vm.read_file = default_read_file
+	vm.gc.threshold = 10_000
+	register_stdlib(vm)
+	register_text(vm)
+	return vm
+}
+
+// Makes `vm` the one whose collector receives possible cycle roots.
+// Every entry point that can drop references calls this.
+@(private, deferred_out = leave_vm)
+enter_vm :: proc(vm: ^VM) -> ^Collector {
+	prev := current_gc
+	current_gc = &vm.gc
+	return prev
+}
+
+@(private)
+leave_vm :: proc(prev: ^Collector) {
+	current_gc = prev
+}
+
+vm_destroy :: proc(vm: ^VM) {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	for i in 0 ..< vm.sp do release(vm.stack[i])
+	vm.sp = 0
+	for v in vm.globals do release(v)
+	clear(&vm.globals)
+	gc_collect(&vm.gc) // whatever is left is cyclic garbage (this closes queues too)
+	// Workers see their queues close and return; wait for them.
+	join_workers(vm)
+	gc_collect(&vm.gc)
+	delete(vm.gc.roots)
+	delete(vm.globals)
+	delete(vm.inited)
+	if vm.prog != nil do program_release(vm.prog)
+	delete(vm.stack)
+	delete(vm.frames)
+	delete(vm.natives)
+	for p in vm.preludes {
+		delete(p.name)
+		delete(p.source)
+	}
+	delete(vm.preludes)
+	for k, v in vm.collections {
+		delete(k)
+		delete(v)
+	}
+	delete(vm.collections)
+	for k, v in vm.modules {
+		delete(k)
+		delete(v)
+	}
+	delete(vm.modules)
+	delete(vm.err)
+	free(vm)
+}
+
+// Make a host procedure callable from scripts. The script declares it with
+// `extern <ret> name(<params>);`. Bind before vm_load.
+// Natives are thread_safe by default, meaning spawned functions may call them
+// from their own threads (each with its own VM). Bind anything that touches
+// shared host state (rendering, a window, game objects) with
+// thread_safe = false: spawned functions then get a runtime error instead.
+vm_bind :: proc(vm: ^VM, name: string, p: Native_Proc, thread_safe := true) {
+	context.allocator = vm.allocator
+	vm.natives[name] = Native_Entry{p = p, thread_safe = thread_safe}
+}
+
+vm_error :: proc(vm: ^VM) -> string { return vm.err }
+
+// Adds declarations (structs, enums, interfaces, externs, functions) that
+// every script loaded afterwards can use, as if they were written at the top
+// of the script. This is how libraries such as loki/sdl3 expose their API:
+// vm_bind the natives, then vm_add_prelude their `extern` declarations.
+vm_add_prelude :: proc(vm: ^VM, name: string, source: string) {
+	context.allocator = vm.allocator
+	append(&vm.preludes, Prelude_Source{name = strings.clone(name), source = strings.clone(source)})
+}
+
+// Compile and load a script. Calling it again with new source hot-reloads.
+// With keep_globals, every global whose name and type are unchanged keeps its
+// value (struct layouts must match; methods and code may change freely) and
+// skips its initialiser. On a compile error the previous program stays active.
+vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true) -> bool {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	vm.failed = false
+
+	prog := new(Program)
+	prog.refs = 1
+	prog.allocator = vm.allocator
+	if virtual.arena_init_growing(&prog.arena) != .None {
+		free(prog)
+		set_error(vm, "out of memory")
+		return false
+	}
+
+	err := build_program_in_arena(vm, prog, source, file)
+	if err != "" {
+		set_error(vm, err) // copy out before the arena goes away
+		program_destroy(prog)
+		free(prog)
+		return false
+	}
+
+	// Carry global state across from the previous program.
+	new_globals := make([dynamic]Value, len(prog.globals))
+	new_inited := make([dynamic]bool, len(prog.globals))
+	if old := vm.prog; old != nil {
+		visited := make(map[^Obj]bool, allocator = context.temp_allocator)
+		for gi, i in prog.globals {
+			if !keep_globals do break
+			oi, found := old.global_by_name[gi.name]
+			if !found || !vm.inited[oi] do continue
+			if !type_sig_equal(old.globals[oi].type, gi.type) do continue
+			if remap_type(old.globals[oi].type, prog) == nil do continue
+			v := vm.globals[oi]
+			if !migrate_value(&v, prog, &visited) do continue
+			new_globals[i] = v
+			new_inited[i] = true
+			vm.globals[oi] = {} // moved
+		}
+		for v in vm.globals do release(v)
+		delete(vm.globals)
+		delete(vm.inited)
+		program_release(old) // workers still running the old code keep it alive
+	}
+	vm.globals = new_globals
+	vm.inited = new_inited
+	vm.prog = prog
+
+	// Initialise any globals that were not carried over.
+	if !execute(vm, prog.init, 0) do return false
+	release(pop_v(vm))
+	return true
+}
+
+// Call a script function by name. The returned value is owned by the caller:
+// pass it to vm_release when done (ints/floats/bools need no release).
+vm_call :: proc(vm: ^VM, name: string, args: ..Value) -> (result: Value, ok: bool) {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	vm.failed = false
+	if vm.prog == nil {
+		set_error(vm, "no program loaded")
+		return {}, false
+	}
+	f, found := vm.prog.func_by_name[name]
+	if !found {
+		set_error(vm, fmt.tprintf("no function named '%s'", name))
+		return {}, false
+	}
+	if len(args) != len(f.params) {
+		set_error(vm, fmt.tprintf("'%s' expects %d argument(s), got %d", name, len(f.params), len(args)))
+		return {}, false
+	}
+	if vm.sp + len(args) + 256 >= len(vm.stack) {
+		set_error(vm, "stack overflow")
+		return {}, false
+	}
+	for a, i in args {
+		a := a
+		pt := f.params[i]
+		if pt.kind == .Float && a.kind == .Int do a = val_float(f64(a.i))
+		if !dyn_is(a, pt) && !(a.kind == .Nil && is_ref_type(pt)) {
+			set_error(vm, fmt.tprintf("argument %d of '%s' must be a '%s'", i + 1, name, type_name(pt)))
+			for j in 0 ..< i do release(pop_v(vm))
+			return {}, false
+		}
+		retain(a)
+		vm.stack[vm.sp] = a
+		vm.sp += 1
+	}
+	if !execute(vm, f, len(args)) do return {}, false
+	result = pop_v(vm)
+	// Between top-level calls is a good moment to look for garbage cycles.
+	if vm.fc == 0 && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
+	return result, true
+}
+
+// Reclaims unreachable reference cycles now. Returns the number of objects freed.
+// (Also runs automatically after vm_call once enough candidates pile up, and
+// scripts can call collect().)
+vm_collect :: proc(vm: ^VM) -> int {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	return gc_collect(&vm.gc)
+}
+
+// Calls a function value the script handed over (a callback). Bound
+// receivers and captures work as in the script. The result is owned.
+vm_call_value :: proc(vm: ^VM, fv: Value, args: ..Value) -> (result: Value, ok: bool) {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	vm.failed = false
+	if fv.kind != .Func {
+		set_error(vm, "vm_call_value: not a function (null?)")
+		return {}, false
+	}
+	fo := (^Func_Obj)(fv.obj)
+	f := fo.func
+	recv, bound := func_bound(fo)
+	expect := len(f.params) + (1 if f.owner != nil else 0)
+	if len(args) + (1 if bound else 0) != expect {
+		set_error(vm, fmt.tprintf("'%s' expects %d argument(s), got %d", f.name, expect - (1 if bound else 0), len(args)))
+		return {}, false
+	}
+	if vm.sp + len(args) + 257 >= len(vm.stack) {
+		set_error(vm, "stack overflow")
+		return {}, false
+	}
+	argc := 0
+	if bound {
+		retain(recv)
+		vm.stack[vm.sp] = recv
+		vm.sp += 1
+		argc += 1
+	}
+	for a in args {
+		retain(a)
+		vm.stack[vm.sp] = a
+		vm.sp += 1
+		argc += 1
+	}
+	closure: ^Func_Obj
+	if f.n_captures > 0 {
+		retain(fv)
+		closure = fo
+	}
+	if !execute(vm, f, argc, closure) do return {}, false
+	result = pop_v(vm)
+	if vm.fc == 0 && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
+	return result, true
+}
+
+// --- message queues from the host ---
+
+// Sends a value through a MessageQueue the script gave you (for example the
+// result of a spawn() stored in a global). The value is copied.
+queue_send :: proc(vm: ^VM, q: Value, v: Value) -> bool {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	if q.kind != .Queue || vm.prog == nil do return false
+	qo := (^Queue_Obj)(q.obj)
+	return channel_send(qo.ch, qo.side, encode_for(vm.prog, v))
+}
+
+// Takes the next message without waiting. The value is owned.
+queue_try_recv :: proc(vm: ^VM, q: Value) -> (Value, bool) {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	if q.kind != .Queue || vm.prog == nil do return {}, false
+	qo := (^Queue_Obj)(q.obj)
+	msg, got := channel_recv(qo.ch, qo.side, false)
+	if !got do return {}, false
+	vals, ok := decode_and_free(msg, qo.ch.allocator, vm.prog)
+	if !ok || len(vals) == 0 do return {}, false
+	return vals[0], true
+}
+
+vm_has_function :: proc(vm: ^VM, name: string) -> bool {
+	if vm.prog == nil do return false
+	_, ok := vm.prog.func_by_name[name]
+	return ok
+}
+
+vm_release :: proc(vm: ^VM, v: Value) {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	release(v)
+}
+
+// Takes an extra reference (for hosts that store a value they were lent).
+vm_retain :: proc(vm: ^VM, v: Value) {
+	retain(v)
+}
+
+// Borrowed view of a global (no release needed; valid until it changes).
+vm_get_global :: proc(vm: ^VM, name: string) -> (Value, bool) {
+	if vm.prog == nil do return {}, false
+	i, ok := vm.prog.global_by_name[name]
+	if !ok do return {}, false
+	return vm.globals[i], true
+}
+
+// Sets a global. `v` is retained, so the caller still owns its copy.
+vm_set_global :: proc(vm: ^VM, name: string, v: Value) -> bool {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	if vm.prog == nil do return false
+	i, ok := vm.prog.global_by_name[name]
+	if !ok do return false
+	v := v
+	t := vm.prog.globals[i].type
+	if t.kind == .Float && v.kind == .Int do v = val_float(f64(v.i))
+	if !dyn_is(v, t) && !(v.kind == .Nil && is_ref_type(t)) do return false
+	retain(v)
+	release(vm.globals[i])
+	vm.globals[i] = v
+	vm.inited[i] = true
+	return true
+}
+
+// --- value helpers for hosts and natives -----------------------------------------------
+
+vm_string :: proc(vm: ^VM, s: string) -> Value {
+	context.allocator = vm.allocator
+	return make_string(s)
+}
+
+as_int :: proc(v: Value) -> i64 {
+	#partial switch v.kind {
+	case .Int:   return v.i
+	case .Float: return i64(v.f)
+	case .Bool:  return 1 if v.b else 0
+	}
+	return 0
+}
+
+as_float :: proc(v: Value) -> f64 {
+	#partial switch v.kind {
+	case .Float: return v.f
+	case .Int:   return f64(v.i)
+	}
+	return 0
+}
+
+as_bool :: proc(v: Value) -> bool { return v.kind == .Bool && v.b }
+
+is_int    :: proc(v: Value) -> bool { return v.kind == .Int }
+is_float  :: proc(v: Value) -> bool { return v.kind == .Float }
+is_bool   :: proc(v: Value) -> bool { return v.kind == .Bool }
+is_string :: proc(v: Value) -> bool { return v.kind == .Str }
+
+// Borrowed; copy it if you keep it past the value's lifetime.
+as_string :: proc(v: Value) -> string {
+	if v.kind != .Str do return ""
+	return str_view(v)
+}
+
+// Elements of a slice value (borrowed).
+as_slice :: proc(v: Value) -> []Value {
+	if v.kind != .Slice do return nil
+	return slice_items(v)
+}
+
+// Creates a struct of the named script type with every field at its zero
+// value (for natives that return structs). Owned. Returns null if the loaded
+// program has no struct with that name.
+vm_new_struct :: proc(vm: ^VM, type_name: string) -> Value {
+	context.allocator = vm.allocator
+	if vm.prog == nil do return {}
+	t, ok := vm.prog.type_by_name[type_name]
+	if !ok || t.kind != .Struct do return {}
+	so := new_struct(t)
+	for f, i in t.fields do so.fields[i] = zero_value(f.type)
+	return val_obj(.Struct, &so.hdr)
+}
+
+// Sets a struct field by name, taking ownership of `x` and releasing the old
+// value. The caller must pass a value of the field's type (ints for enums).
+// Call it from a native, or from the host between calls.
+struct_set :: proc(v: Value, name: string, x: Value) -> bool {
+	if v.kind != .Struct {
+		release(x)
+		return false
+	}
+	so := (^Struct_Obj)(v.obj)
+	i := field_index(so.type, name)
+	if i < 0 {
+		release(x)
+		return false
+	}
+	old := so.fields[i]
+	so.fields[i] = x
+	release(old)
+	return true
+}
+
+// A new slice of the named element type ("float", "int", "string",
+// "vec2.Vec2", ...), taking ownership of `items`, which must be values of
+// that type. Owned. Null if the program has no such slice type: one exists
+// whenever a script or prelude mentions it (e.g. a `float[]` parameter).
+vm_new_slice :: proc(vm: ^VM, elem: string, items: []Value) -> Value {
+	context.allocator = vm.allocator
+	if vm.prog == nil do return {}
+	et, ok := vm.prog.type_by_name[elem]
+	if !ok do return {}
+	st, has := vm.prog.slice_types[et]
+	if !has {
+		for x in items do release(x)
+		return {}
+	}
+	v := new_array(st.elem, 0)
+	a := (^Array_Obj)(v.obj)
+	append(&a.items, ..items)
+	v.len = i32(len(items))
+	return v
+}
+
+// Field of a struct value by name (borrowed).
+struct_field :: proc(v: Value, name: string) -> (Value, bool) {
+	if v.kind != .Struct do return {}, false
+	so := (^Struct_Obj)(v.obj)
+	i := field_index(so.type, name)
+	if i < 0 do return {}, false
+	return so.fields[i], true
+}
+
+// --- maps (for hosts and natives) ---
+
+// Value stored under `key` (borrowed).
+map_get :: proc(m: Value, key: Value) -> (Value, bool) {
+	if m.kind != .Map do return {}, false
+	return map_lookup((^Map_Obj)(m.obj), key)
+}
+
+// Stores `val` under `key`, taking ownership of both. Keys must be the map's
+// key type (ints for enums); use vm_string for string keys.
+map_set :: proc(vm: ^VM, m: Value, key, val: Value) -> bool {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	if m.kind != .Map {
+		release(key)
+		release(val)
+		return false
+	}
+	map_put((^Map_Obj)(m.obj), key, val)
+	return true
+}
+
+map_count :: proc(m: Value) -> int {
+	if m.kind != .Map do return 0
+	return (^Map_Obj)(m.obj).count
+}
+
+// Iterates in insertion order (borrowed keys and values):
+//     cursor := 0
+//     for k, v in loki.map_iterate(m, &cursor) { ... }
+map_iterate :: proc(m: Value, cursor: ^int) -> (key: Value, val: Value, ok: bool) {
+	if m.kind != .Map do return
+	mo := (^Map_Obj)(m.obj)
+	e := map_next(mo, cursor^)
+	if e < 0 do return
+	cursor^ = e + 1
+	return mo.kv[2 * e], mo.kv[2 * e + 1], true
+}
+
+// Creates an empty map for a script type name such as "map[string]int"
+// (the type must appear somewhere in the loaded program). Owned.
+vm_new_map :: proc(vm: ^VM, type_name_: string) -> Value {
+	context.allocator = vm.allocator
+	if vm.prog == nil do return {}
+	for t in vm.prog.types {
+		if t.kind == .Map && type_name(t) == type_name_ do return new_map(t)
+	}
+	return {}
+}
+
+// Formats any value, e.g. for logging from the host. Temp-allocated.
+value_format :: proc(v: Value) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	format_value(&b, v, true)
+	return strings.to_string(b)
+}
+
+int_value   :: val_int
+float_value :: val_float
+bool_value  :: val_bool
+
+// ---------------------------------------------------------------------------
+// internals
+// ---------------------------------------------------------------------------
+
+@(private)
+set_error :: proc(vm: ^VM, msg: string) {
+	delete(vm.err, vm.allocator)
+	vm.err = strings.clone(msg, vm.allocator)
+	vm.failed = true
+}
+
+@(private)
+default_print :: proc(vm: ^VM, s: string) {
+	fmt.println(s)
+}
+
+@(private)
+build_program_in_arena :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> string {
+	context.allocator = virtual.arena_allocator(&prog.arena)
+	// Names in the program point into the source text, so the program keeps
+	// its own copy: the host may free its buffer as soon as vm_load returns.
+	return build_program(vm, prog, strings.clone(source), strings.clone(file))
+}
+
+@(private)
+build_program :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> string {
+	program_init_builtins(prog)
+	ast: File_AST
+	type_names: map[string]bool    // every declared type by full name
+	prelude_types: map[string]bool // prelude types, visible from every module
+
+	// preludes: the standard library and host libraries, shared by every module
+	preludes: [dynamic]^Module
+	add_prelude :: proc(list: ^[dynamic]^Module, text, name: string) {
+		m := new(Module)
+		m.path = name
+		m.source = text
+		m.is_prelude = true
+		append(list, m)
+	}
+	add_prelude(&preludes, PRELUDE, "prelude")
+	add_prelude(&preludes, TEXT_PRELUDE, "prelude")
+	for lib in vm.preludes do add_prelude(&preludes, lib.source, lib.name)
+	for m in preludes {
+		toks, err := tokenize(m.source, m.path)
+		if err != "" do return err
+		m.toks = toks
+		collect_type_names(m, &type_names, &prelude_types)
+	}
+
+	// the script and everything it imports, dependencies first
+	modules, lerr := load_modules(vm, source, file)
+	if lerr != "" do return lerr
+	for m in modules {
+		collect_type_names(m, &type_names, &prelude_types)
+		if !m.virtual do append(&prog.files, m.path)
+	}
+
+	for m in preludes {
+		if err := parse_module(&ast, m, &type_names, &prelude_types); err != "" do return err
+	}
+	for m in modules {
+		if err := parse_module(&ast, m, &type_names, &prelude_types); err != "" do return err
+	}
+	for name in prelude_types do prog.prelude_names[name] = true
+	return compile_program(vm, prog, &ast, file)
+}
+
+// Finds the equivalent of an old program's type in a new program.
+// Struct layouts must match exactly; methods may differ.
+@(private)
+remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
+	context.allocator = virtual.arena_allocator(&np.arena)
+	if t.kind == .Slice {
+		e := remap_type(t.elem, np)
+		if e == nil do return nil
+		return slice_of(np, e)
+	}
+	if t.kind == .Map {
+		k := remap_type(t.key, np)
+		v := remap_type(t.elem, np)
+		if k == nil || v == nil do return nil
+		return map_of(np, k, v)
+	}
+	if t.kind == .Func {
+		params := make([]^Type, len(t.params), context.temp_allocator)
+		for p, i in t.params {
+			params[i] = remap_type(p, np)
+			if params[i] == nil do return nil
+		}
+		ret := remap_type(t.ret, np)
+		if ret == nil do return nil
+		return func_type_of(np, params, ret)
+	}
+	nt, ok := np.type_by_name[t.name]
+	if !ok || nt.kind != t.kind do return nil
+	if t.kind == .Struct {
+		if len(t.fields) != len(nt.fields) do return nil
+		for f, i in t.fields {
+			if f.name != nt.fields[i].name || !type_sig_equal(f.type, nt.fields[i].type) do return nil
+		}
+	}
+	return nt
+}
+
+// Re-points a value's runtime type info at the new program and detaches it
+// from the old program's immortal string constants.
+@(private)
+migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool {
+	#partial switch v.kind {
+	case .Str:
+		if v.obj != nil && v.obj.rc < 0 {
+			v^ = make_string(str_view(v^))
+		}
+		return true
+	case .Slice:
+		if v.obj == nil do return true
+		if r, seen := visited[v.obj]; seen do return r
+		visited[v.obj] = true
+		a := (^Array_Obj)(v.obj)
+		ne := remap_type(a.elem, np)
+		if ne == nil { visited[v.obj] = false; return false }
+		a.elem = ne
+		for &item in a.items {
+			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+		}
+		return true
+	case .Map:
+		if r, seen := visited[v.obj]; seen do return r
+		visited[v.obj] = true
+		m := (^Map_Obj)(v.obj)
+		nk := remap_type(m.key_type, np)
+		nv := remap_type(m.val_type, np)
+		if nk == nil || nv == nil { visited[v.obj] = false; return false }
+		m.key_type = nk
+		m.val_type = nv
+		// Keys' bytes don't change (constant strings are copied, not altered),
+		// so the stored hashes stay valid.
+		for &item in m.kv {
+			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+		}
+		return true
+	case .Func:
+		fo := (^Func_Obj)(v.obj)
+		nf := find_func_named(np, fo.func.name)
+		// Same name, same shape (lambdas are named by position, so check).
+		if nf == nil || len(nf.params) != len(fo.func.params) || nf.n_captures != fo.func.n_captures ||
+		   (nf.owner == nil) != (fo.func.owner == nil) {
+			return false
+		}
+		if fo.rc < 0 {
+			v^ = func_ref_in(np, nf) // plain reference: the new program's immortal one
+			return true
+		}
+		if r, seen := visited[v.obj]; seen do return r
+		visited[v.obj] = true
+		fo.func = nf
+		for &item in fo.vals {
+			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+		}
+		return true
+	case .Struct:
+		if r, seen := visited[v.obj]; seen do return r
+		visited[v.obj] = true
+		so := (^Struct_Obj)(v.obj)
+		nt := remap_type(so.type, np)
+		if nt == nil { visited[v.obj] = false; return false }
+		so.type = nt
+		for &f in so.fields {
+			if !migrate_value(&f, np, visited) { visited[v.obj] = false; return false }
+		}
+		return true
+	}
+	return true
+}
+
+@(private)
+find_func_named :: proc(prog: ^Program, name: string) -> ^Func {
+	for f in prog.funcs {
+		if f.name == name do return f
+	}
+	return nil
+}
+
+@(private)
+func_ref_in :: proc(np: ^Program, f: ^Func) -> Value {
+	context.allocator = virtual.arena_allocator(&np.arena)
+	return func_ref(f)
+}
+
+// ---------------------------------------------------------------------------
+// Standard library (declared in the prelude, implemented here)
+// ---------------------------------------------------------------------------
+
+PRELUDE :: `
+extern float sqrt(float x);
+extern float sin(float x);
+extern float cos(float x);
+extern float tan(float x);
+extern float atan2(float y, float x);
+extern float abs(float x);
+extern float floor(float x);
+extern float ceil(float x);
+extern float round(float x);
+extern float pow(float x, float y);
+extern float min(float a, float b);
+extern float max(float a, float b);
+extern float clamp(float x, float lo, float hi);
+extern float lerp(float a, float b, float t);
+extern int imin(int a, int b);
+extern int imax(int a, int b);
+extern int iabs(int x);
+extern float rand();
+extern int rand_int(int lo, int hi);
+extern int str_find(string s, string sub);
+extern int parse_int(string s);
+extern float parse_float(string s);
+extern string char(rune r);
+extern int rune_count(string s);
+extern rune[] runes(string s);
+extern string runes_to_string(rune[] rs);
+extern rune rune_at(string s, int byte_index);
+extern int rune_size(rune r);
+extern bool utf8_valid(string s);
+extern string upper(string s);
+extern string lower(string s);
+`
+
+@(private)
+register_stdlib :: proc(vm: ^VM) {
+	vm_bind(vm, "sqrt",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.sqrt(a[0].f)) })
+	vm_bind(vm, "sin",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.sin(a[0].f)) })
+	vm_bind(vm, "cos",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.cos(a[0].f)) })
+	vm_bind(vm, "tan",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.tan(a[0].f)) })
+	vm_bind(vm, "atan2", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.atan2(a[0].f, a[1].f)) })
+	vm_bind(vm, "abs",   proc(vm: ^VM, a: []Value) -> Value { return val_float(abs(a[0].f)) })
+	vm_bind(vm, "floor", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.floor(a[0].f)) })
+	vm_bind(vm, "ceil",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.ceil(a[0].f)) })
+	vm_bind(vm, "round", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.round(a[0].f)) })
+	vm_bind(vm, "pow",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.pow(a[0].f, a[1].f)) })
+	vm_bind(vm, "min",   proc(vm: ^VM, a: []Value) -> Value { return val_float(min(a[0].f, a[1].f)) })
+	vm_bind(vm, "max",   proc(vm: ^VM, a: []Value) -> Value { return val_float(max(a[0].f, a[1].f)) })
+	vm_bind(vm, "clamp", proc(vm: ^VM, a: []Value) -> Value { return val_float(clamp(a[0].f, a[1].f, a[2].f)) })
+	vm_bind(vm, "lerp",  proc(vm: ^VM, a: []Value) -> Value { return val_float(a[0].f + (a[1].f - a[0].f) * a[2].f) })
+	vm_bind(vm, "imin",  proc(vm: ^VM, a: []Value) -> Value { return val_int(min(a[0].i, a[1].i)) })
+	vm_bind(vm, "imax",  proc(vm: ^VM, a: []Value) -> Value { return val_int(max(a[0].i, a[1].i)) })
+	vm_bind(vm, "iabs",  proc(vm: ^VM, a: []Value) -> Value { return val_int(abs(a[0].i)) })
+	vm_bind(vm, "rand",  proc(vm: ^VM, a: []Value) -> Value { return val_float(rand.float64()) })
+	vm_bind(vm, "rand_int", proc(vm: ^VM, a: []Value) -> Value {
+		lo, hi := a[0].i, a[1].i
+		if hi < lo {
+			vm_raise(vm, "rand_int(%d, %d): hi < lo", lo, hi)
+			return {}
+		}
+		return val_int(lo + rand.int63_max(hi - lo + 1))
+	})
+	vm_bind(vm, "str_find", proc(vm: ^VM, a: []Value) -> Value {
+		return val_int(i64(strings.index(str_view(a[0]), str_view(a[1]))))
+	})
+	vm_bind(vm, "parse_int", proc(vm: ^VM, a: []Value) -> Value {
+		v, _ := strconv.parse_i64(str_view(a[0]))
+		return val_int(v)
+	})
+	vm_bind(vm, "parse_float", proc(vm: ^VM, a: []Value) -> Value {
+		v, _ := strconv.parse_f64(str_view(a[0]))
+		return val_float(v)
+	})
+	vm_bind(vm, "char", proc(vm: ^VM, a: []Value) -> Value {
+		buf, w := utf8.encode_rune(rune(a[0].i))
+		return make_string(string(buf[:w]))
+	})
+	vm_bind(vm, "rune_count", proc(vm: ^VM, a: []Value) -> Value {
+		return val_int(i64(utf8.rune_count_in_string(str_view(a[0]))))
+	})
+	vm_bind(vm, "runes", proc(vm: ^VM, a: []Value) -> Value {
+		st := vm.prog.slice_types[vm.prog.t_rune] // rune[] exists: the prelude uses it
+		out := new_array(st.elem, 0)
+		arr := (^Array_Obj)(out.obj)
+		for r in str_view(a[0]) do append(&arr.items, val_int(i64(r)))
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "runes_to_string", proc(vm: ^VM, a: []Value) -> Value {
+		b := strings.builder_make(context.temp_allocator)
+		for v in slice_items(a[0]) do strings.write_rune(&b, rune(v.i))
+		return make_string(strings.to_string(b))
+	})
+	vm_bind(vm, "rune_at", proc(vm: ^VM, a: []Value) -> Value {
+		s := str_view(a[0])
+		i := a[1].i
+		if i < 0 || i >= i64(len(s)) {
+			vm_raise(vm, "rune_at(%d) out of range (len %d)", i, len(s))
+			return {}
+		}
+		r, _ := utf8.decode_rune_in_string(s[i:])
+		return val_int(i64(r))
+	})
+	vm_bind(vm, "rune_size", proc(vm: ^VM, a: []Value) -> Value {
+		return val_int(i64(utf8.rune_size(rune(a[0].i))))
+	})
+	vm_bind(vm, "utf8_valid", proc(vm: ^VM, a: []Value) -> Value {
+		return val_bool(utf8.valid_string(str_view(a[0])))
+	})
+	vm_bind(vm, "upper", proc(vm: ^VM, a: []Value) -> Value {
+		return make_string(strings.to_upper(str_view(a[0]), context.temp_allocator))
+	})
+	vm_bind(vm, "lower", proc(vm: ^VM, a: []Value) -> Value {
+		return make_string(strings.to_lower(str_view(a[0]), context.temp_allocator))
+	})
+}
+
+// Human-readable bytecode listing for a function ("update", "Player.update",
+// or "__init"). Temp-allocated.
+vm_disassemble :: proc(vm: ^VM, name: string) -> string {
+	if vm.prog == nil do return ""
+	f: ^Func
+	for g in vm.prog.funcs {
+		if g.name == name {
+			f = g
+			break
+		}
+	}
+	if f == nil do return fmt.tprintf("no function '%s'", name)
+	if f.native != nil do return fmt.tprintf("%s: native", name)
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "%s  (locals: %d)\n", f.name, f.n_locals)
+	for ins, i in f.code {
+		fmt.sbprintf(&b, "%4d  line %-4d %-13v %d %d", i, f.lines[i], ins.op, ins.a, ins.b)
+		#partial switch ins.op {
+		case .Const:
+			strings.write_string(&b, "    ; ")
+			format_value(&b, vm.prog.consts[ins.a], true)
+		case .Call, .Call_Method, .Make_Bound, .Make_Closure:
+			fmt.sbprintf(&b, "    ; %s", vm.prog.funcs[ins.a].name)
+		case .Call_Iface, .Iface_Field, .Iface_Set_Field, .Make_Bound_Iface:
+			fmt.sbprintf(&b, "    ; .%s", vm.prog.names[ins.a])
+		}
+		strings.write_byte(&b, '\n')
+	}
+	return strings.to_string(b)
+}
