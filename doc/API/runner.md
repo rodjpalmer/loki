@@ -47,7 +47,14 @@ Every script run under `loki.exe` or `loki-cli.exe` can import:
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
 | `-check` | compile only, and report errors |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
+| `-i` / `-repl` | start the interactive Python-style Loki REPL (with `loki-cli`, running with no script enters the REPL automatically; with a script, runs `main()` first and keeps all live state) |
 | `-dis:function` | print a function's bytecode |
+
+## Interactive REPL (`loki-cli` / `loki -repl`)
+
+Running `loki-cli` with no script (or `loki-cli -i script.loki`, or `loki -repl`) launches a stateful, hot-reload-backed REPL with:
+- Auto-printed expressions (including `T!` results), persistent `import`s, variables, `struct`s, `enum`s, functions (with redefinition), multiline `{`/`(`/`[`/`` ` `` continuation, and Up/Down command history with cursor editing.
+- Meta-commands: `:help`, `:vars`, `:funcs`, `:types`, `:imports`, `:source`, `:load <file>`, `:dis <fn>`, `:clear`, `:reset`, `:quit`.
 
 Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](sys.md):
 

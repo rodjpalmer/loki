@@ -246,6 +246,79 @@ vm_run_test :: proc(vm: ^VM, index: int) -> (name: string, err: string, ok: bool
 	return t.name, "", true
 }
 
+// Formats any runtime Value as Loki text (for REPLs, debuggers, and hosts).
+vm_format_value :: proc(v: Value, quote_strings := false, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	format_value(&b, v, quote_strings)
+	return strings.to_string(b)
+}
+
+Global_Summary :: struct {
+	name:      string,
+	type_name: string,
+	value_str: string,
+	is_const:  bool,
+}
+
+// Lists top-level user globals (excluding prelude and module-qualified names).
+vm_list_globals :: proc(vm: ^VM, allocator := context.temp_allocator) -> []Global_Summary {
+	if vm.prog == nil do return nil
+	out := make([dynamic]Global_Summary, 0, len(vm.prog.globals), allocator)
+	for gi, i in vm.prog.globals {
+		if strings.index_byte(gi.name, '.') >= 0 do continue
+		if gi.name == "PI" || gi.name == "TAU" do continue
+		val_s := vm_format_value(vm.globals[i], true, allocator) if i < len(vm.globals) else "null"
+		append(&out, Global_Summary{
+			name      = gi.name,
+			type_name = type_name(gi.type),
+			value_str = val_s,
+			is_const  = gi.is_const,
+		})
+	}
+	return out[:]
+}
+
+Func_Summary :: struct {
+	name:      string,
+	signature: string,
+}
+
+// Lists top-level user functions (excluding prelude, externs, methods, and internal helpers).
+vm_list_functions :: proc(vm: ^VM, allocator := context.temp_allocator) -> []Func_Summary {
+	if vm.prog == nil do return nil
+	out := make([dynamic]Func_Summary, 0, 16, allocator)
+	for f in vm.prog.funcs {
+		if f.native != nil || f.is_lambda || f.owner != nil do continue
+		if strings.has_prefix(f.name, "__") || strings.index_byte(f.name, '.') >= 0 do continue
+		if f.decl != nil && f.decl.module != nil && (f.decl.module.is_prelude || f.decl.module.key != "") do continue
+		b := strings.builder_make(allocator)
+		fmt.sbprintf(&b, "%s %s(", type_name(f.ret), f.name)
+		for p, pi in f.params {
+			if pi > 0 do strings.write_string(&b, ", ")
+			strings.write_string(&b, type_name(p))
+		}
+		strings.write_byte(&b, ')')
+		append(&out, Func_Summary{name = f.name, signature = strings.to_string(b)})
+	}
+	return out[:]
+}
+
+// Lists top-level user types (structs, interfaces, enums; excluding prelude and modules).
+vm_list_types :: proc(vm: ^VM, allocator := context.temp_allocator) -> []string {
+	if vm.prog == nil do return nil
+	out := make([dynamic]string, 0, 16, allocator)
+	for t in vm.prog.types {
+		if t.kind != .Struct && t.kind != .Interface && t.kind != .Enum do continue
+		if t.name == "Any" || strings.index_byte(t.name, '.') >= 0 do continue
+		if t.name in vm.prog.prelude_names do continue
+		kind_s := "struct"
+		if t.kind == .Interface do kind_s = "interface"
+		if t.kind == .Enum do kind_s = "enum"
+		append(&out, fmt.aprintf("%s %s", kind_s, t.name, allocator = allocator))
+	}
+	return out[:]
+}
+
 // Reclaims unreachable reference cycles now. Returns the number of objects freed.
 // (Also runs automatically after vm_call once enough candidates pile up, and
 // scripts can call collect().)

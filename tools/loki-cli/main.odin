@@ -17,11 +17,14 @@ import loki "../../loki"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_net "../../loki/net"
+import loki_repl "../../loki/repl"
 import loki_sys "../../loki/sys"
 import loki_term "../../loki/term"
 import loki_time "../../loki/time"
 
-USAGE :: `usage: loki-cli [options] script.loki [-- script args...]
+USAGE :: `usage: loki-cli [options] [script.loki [-- script args...]]
+  (no script)            start the interactive Loki REPL
+  -i                     run script (if given) and enter the interactive REPL
   -collection:name=dir   add an import collection (import "name:module";)
   -check                 compile only
   -test                  run all test "..." { ... } blocks
@@ -36,6 +39,7 @@ run :: proc() -> int {
 	script := ""
 	check_only := false
 	run_tests := false
+	interactive := false
 	dis := ""
 	has_std := false
 	collections: [dynamic][2]string
@@ -63,6 +67,8 @@ run :: proc() -> int {
 			check_only = true
 		case arg == "-test":
 			run_tests = true
+		case arg == "-i" || arg == "-repl":
+			interactive = true
 		case strings.has_prefix(arg, "-dis:"):
 			dis = arg[len("-dis:"):]
 		case arg == "-h" || arg == "-help" || arg == "--help":
@@ -76,7 +82,7 @@ run :: proc() -> int {
 			script = arg
 		}
 	}
-	if script == "" {
+	if script == "" && (check_only || run_tests || dis != "") {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -98,6 +104,10 @@ run :: proc() -> int {
 		}
 	}
 	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+
+	if script == "" {
+		return loki_repl.run(vm, "Loki REPL (loki-cli)")
+	}
 
 	src_bytes, rerr := os.read_entire_file(script, context.allocator)
 	if rerr != nil {
@@ -143,21 +153,28 @@ run :: proc() -> int {
 		return 0 if passed == total else 1
 	}
 
-	if !loki.vm_has_function(vm, "main") {
+	if loki.vm_has_function(vm, "main") {
+		r, ok := loki.vm_call(vm, "main")
+		if !ok {
+			fmt.eprintln(loki.vm_error(vm))
+			if !interactive do return 1
+		} else {
+			defer loki.vm_release(vm, r)
+			if loki.is_error(r) {
+				fmt.eprintln("error:", loki.error_message(r))
+				if !interactive do return 1
+			} else if !interactive && loki.is_int(r) {
+				return int(loki.as_int(r))
+			}
+		}
+	} else if !interactive {
 		fmt.eprintln("loki-cli:", script, "does not define main()")
 		return 1
 	}
-	r, ok := loki.vm_call(vm, "main")
-	if !ok {
-		fmt.eprintln(loki.vm_error(vm))
-		return 1
+
+	if interactive {
+		return loki_repl.run(vm, "Loki REPL (loki-cli)", script, string(src_bytes))
 	}
-	defer loki.vm_release(vm, r)
-	if loki.is_error(r) {
-		fmt.eprintln("error:", loki.error_message(r))
-		return 1
-	}
-	if loki.is_int(r) do return int(loki.as_int(r))
 	return 0
 }
 

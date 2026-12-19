@@ -420,6 +420,13 @@ style_field_i :: proc(v: loki.Value, name: string) -> i64 {
 	return loki.as_int(f)
 }
 
+// --- Host helpers (used by loki/repl and CLI tools) --------------------------
+
+init_console :: proc() { os_init_term() }
+is_tty :: proc() -> bool { return os_is_tty() }
+colors_active :: proc() -> bool { return should_color() }
+read_key_raw :: proc() -> (name: string, text: string, ctrl: bool, alt: bool) { return os_read_key() }
+
 // --- Registration ------------------------------------------------------------
 
 register :: proc(vm: ^loki.VM) {

@@ -53,6 +53,7 @@ import loki "../../loki"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_net "../../loki/net"
+import loki_repl "../../loki/repl"
 import loki_sdl3 "../../loki/sdl3"
 import loki_synth "../../loki/synth"
 import loki_sys "../../loki/sys"
@@ -66,6 +67,7 @@ USAGE :: `usage: loki [options] script.loki [-- script args...]
   -collection:name=dir   add an import collection (import "name:module";)
   -check                 compile only
   -test                  run all test "..." { ... } blocks
+  -repl                  start the interactive Loki REPL (with synth/SDL modules)
   -dis:function          print a function's bytecode
 `
 
@@ -77,6 +79,7 @@ run :: proc() -> int {
 	script := ""
 	check_only := false
 	run_tests := false
+	run_repl := false
 	dis := ""
 	has_std := false
 	collections: [dynamic][2]string
@@ -118,6 +121,8 @@ run :: proc() -> int {
 			check_only = true
 		case arg == "-test":
 			run_tests = true
+		case arg == "-repl" || arg == "-i":
+			run_repl = true
 		case strings.has_prefix(arg, "-dis:"):
 			dis = arg[len("-dis:"):]
 		case arg == "-h" || arg == "-help" || arg == "--help":
@@ -131,7 +136,7 @@ run :: proc() -> int {
 			script = arg
 		}
 	}
-	if script == "" {
+	if script == "" && !run_repl {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -158,6 +163,10 @@ run :: proc() -> int {
 		}
 	}
 	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+
+	if run_repl && script == "" {
+		return loki_repl.run(vm, "Loki REPL (loki)")
+	}
 
 	if !load(vm, script) do return 1
 
@@ -194,9 +203,19 @@ run :: proc() -> int {
 	}
 
 	if loki.vm_has_function(vm, "frame") do return run_game(vm, script)
-	if loki.vm_has_function(vm, "main") do return run_main(vm)
-	fmt.eprintln("loki:", script, "defines neither frame(float dt) nor main()")
-	return 1
+	if loki.vm_has_function(vm, "main") {
+		code := run_main(vm)
+		if !run_repl do return code
+	} else if !run_repl {
+		fmt.eprintln("loki:", script, "defines neither frame(float dt) nor main()")
+		return 1
+	}
+	if run_repl {
+		src, _ := loki_sdl3.load_text_file(script)
+		defer delete(src)
+		return loki_repl.run(vm, "Loki REPL (loki)", script, src)
+	}
+	return 0
 }
 
 run_main :: proc(vm: ^loki.VM) -> int {

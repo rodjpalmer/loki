@@ -53,6 +53,7 @@ loki/                  package loki: the language
     fs.odin zip.odin
   net/                 package loki_net: loki:net (TCP Connection/Listener)
     net.odin net_windows.odin net_posix.odin
+  repl/repl.odin       package loki_repl: interactive Python-style REPL (hot-reload backed)
   sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
   term/                package loki_term: loki:term (ANSI colors, TUI widgets, raw keys)
     term.odin term_windows.odin term_posix.odin
@@ -173,7 +174,7 @@ r, ok := loki.vm_call(vm, "update", loki.float_value(dt))
 | --- | --- |
 | VM | `vm_create`, `vm_destroy`, `vm_load(vm, src, file, keep_globals = true)`, `vm_error`, `vm_collect`, `vm_disassemble(vm, fn)` |
 | Binding | `vm_bind(vm, name, proc, thread_safe = true)`, `vm_add_prelude`, `vm_add_module`, `vm_add_collection`, `vm.read_file` (replaceable), `vm.print_proc` |
-| Calling | `vm_call(vm, name, args..)`, `vm_call_value(vm, fn_value, args..)`, `vm_has_function`, `vm_test_count`, `vm_run_test`, `vm_get_global`, `vm_set_global` |
+| Calling | `vm_call(vm, name, args..)`, `vm_call_value(vm, fn_value, args..)`, `vm_has_function`, `vm_test_count`, `vm_run_test`, `vm_get_global`, `vm_set_global`, `vm_format_value`, `vm_list_globals`, `vm_list_functions`, `vm_list_types` |
 | Values | `int_value`, `float_value`, `bool_value`, `vm_string`, `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `is_int`, `is_float`, `is_bool`, `is_string`, `vm_retain`, `vm_release` |
 | Structs, slices, maps | `vm_new_struct(vm, "vec2.Vec2")`, `struct_field`, `struct_set` (takes the reference), `vm_new_slice(vm, "float", items)` (takes ownership; null if the program has no such slice type), `vm_new_map`, `map_get`, `map_set`, `map_count`, `map_iterate` |
 | Threads | `queue_send`, `queue_try_recv`, `vm_spawn` |
@@ -256,8 +257,8 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 ## Runner, build and tooling
 
 **Runners:**
-- **`loki.exe`** (`tools/loki/main.odin`): registers `loki_sdl3`, `loki_synth`, `loki_fs`, `loki_net`, `loki_sys`, `loki_time`, `loki_data`, and its own clock prelude, adds the `std` collection, loads the script, then runs `-check`, `-test`, `-dis:fn`, `frame(float dt)` (game mode with hot reload), or `main()`.
-- **`loki-cli.exe`** (`tools/loki-cli/main.odin`): headless, **zero-DLL** runner registering all core + non-SDL host modules (`loki:fs`, `loki:net`, `loki:sys`, `loki:time`, `loki:data`, `std:`) with no SDL3/synth DLLs and no SDL prelude globals. Supports `-check`, `-test`, `-dis:function`, `-collection:name=dir`, `#!` shebangs, and script args.
+- **`loki.exe`** (`tools/loki/main.odin`): registers `loki_sdl3`, `loki_synth`, `loki_fs`, `loki_net`, `loki_sys`, `loki_term`, `loki_time`, `loki_data`, and its own clock prelude, adds the `std` collection, loads the script, then runs `-check`, `-test`, `-repl`, `-dis:fn`, `frame(float dt)` (game mode with hot reload), or `main()`.
+- **`loki-cli.exe`** (`tools/loki-cli/main.odin`): headless, **zero-DLL** runner registering all core + non-SDL host modules (`loki:fs`, `loki:net`, `loki:sys`, `loki:term`, `loki:time`, `loki:data`, `std:`) with no SDL3/synth DLLs and no SDL prelude globals. Running with no script enters the interactive Python-style REPL (`loki/repl/repl.odin`), and `-i script.loki` runs `main()` then drops into the REPL with live state. Also supports `-check`, `-test`, `-dis:function`, `-collection:name=dir`, `#!` shebangs, and script args.
 
 - `frame(float dt)` present: game mode. Optional `init()` (false aborts), `tick()` at a fixed rate, `shutdown()`. Hot reload of every source file; a runtime error pauses until a fix is saved.
 - otherwise `main()`: called once, an `int` result is the exit code.
