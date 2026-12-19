@@ -204,7 +204,7 @@ expect :: proc(p: ^Parser, k: Tok, what := "") -> Token {
 @(private="file")
 type_full :: proc(p: ^Parser, name: string) -> (string, bool) {
 	switch name {
-	case "int", "float", "bool", "string", "rune", "void", "MessageQueue", "Any": return name, true
+	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type": return name, true
 	}
 	if p.mod == nil || p.mod.key == "" {
 		if p.type_names^[name] do return name, true

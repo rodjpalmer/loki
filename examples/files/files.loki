@@ -4,6 +4,7 @@
 // tree() and save_note() only know fs.Path, so they work with any provider:
 // the local filesystem here, a network or in-memory one just the same.
 import "loki:fs";
+import "loki:io";
 import "std:strings";
 
 void tree(fs.Path dir, int depth) {
@@ -20,7 +21,7 @@ bool save_note(fs.Path dir, string name, string text) {
         print("can't create", name, "-", dir.error);
         return false;
     }
-    f.write(text);
+    io.text(f).write(text);
     if (f.error != "") print("can't write", name, "-", f.error);
     return f.error == "";
 }
@@ -43,11 +44,20 @@ int main() {
 
     for (fs.Path p : notes.list("*.txt")) {
         fs.File f = p.open("rwa");
-        f.append("one more line\n");
+        io.StringIO t = io.text(f);
         print(p.name + ":");
-        print(f.read());
+        t.write_line("one more line");          // "a": writes go to the end
+        while (!t.at_end()) print("  ", t.read_line());
         f.delete();
     }
+
+    fs.File wav = here.list("3d")[0].list("assets")[0].list("blip.wav")[0].open("r");
+    fs.File dup = notes.create("copy.wav", "rw");
+    print("copied:", io.copy(wav, dup));
+    binary header = dup.read(12);
+    print("header:", header, "=", string(header[0:4]), string(header[8:12]));
+    dup.delete();
+
     here.rmdir("notes_demo");
     return 0;
 }

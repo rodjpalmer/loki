@@ -1,0 +1,401 @@
+package loki
+
+// ---------------------------------------------------------------------------
+// Types as values: type_of(x), Type and TypeField
+// ---------------------------------------------------------------------------
+//
+// A Type value points at the program's own ^Type, so it costs nothing and
+// == is identity (types are unique within a program). Hot reload re-points it
+// by name; messages carry its index, since both sides share the program.
+//
+// The compiler turns t.name into __type_name(t) and t.field("x") into
+// __type_field(t, "x") for the natives declared here: those that take only
+// the Type are read like fields, the others (and create) are called.
+
+REFLECT_PRELUDE :: `
+enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Struct, Interface, Function, Queue, Type }
+
+struct TypeField {
+    string name;
+    Type type;
+    Any get(Any obj) { return __field_get(obj, name); }
+    void set(Any obj, Any value) { __field_set(obj, name, value); }
+}
+
+extern Type  find_type(string name);    // "Player", "enemies.Orc", "int[]"; null if there is none
+extern Any[] items_of(Any v);           // a slice's elements, or a map's values
+extern Any[] keys_of(Any map_value);    // in the same order as items_of
+
+extern string      __type_name(Type t);
+extern TypeKind    __type_kind(Type t);
+extern TypeField[] __type_fields(Type t);              // structs, and what interfaces require
+extern TypeField   __type_field(Type t, string name);  // null if there is none
+extern string[]    __type_methods(Type t);
+extern Type        __type_elem(Type t);                // slices and map values; else null
+extern Type        __type_key(Type t);                 // maps; else null
+extern string[]    __type_members(Type t);             // enums
+extern int[]       __type_values(Type t);              // enums
+extern bool        __type_accepts(Type t, Any v);
+extern Any         __type_create(Type t);
+extern Any         __type_from_items(Type t, Any[] items);
+extern Any         __type_from_entries(Type t, Any[] keys, Any[] values);
+extern Any         __field_get(Any obj, string name);
+extern void        __field_set(Any obj, string name, Any value);
+`
+
+// In the order of the script's TypeKind.
+@(private)
+Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Struct, Interface, Function, Queue, Type }
+
+val_type :: proc(t: ^Type) -> (v: Value) {
+	if t == nil do return
+	v.kind = .Type
+	v.type = t
+	return
+}
+
+// The type of a runtime value; nil for null. Enums and runes are plain ints
+// at runtime, so they come back as int.
+type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
+	switch v.kind {
+	case .Nil:    return nil
+	case .Int:    return prog.t_int
+	case .Float:  return prog.t_float
+	case .Bool:   return prog.t_bool
+	case .Str:    return prog.t_string
+	case .Bin:    return prog.t_binary
+	case .Queue:  return prog.t_queue
+	case .Type:   return prog.t_type
+	case .Struct: return (^Struct_Obj)(v.obj).type
+	case .Slice:
+		if v.obj == nil do return nil // boxed slices always have an array (Own_Slice)
+		return prog.slice_types[(^Array_Obj)(v.obj).elem]
+	case .Map:
+		m := (^Map_Obj)(v.obj)
+		return prog.map_types[{m.key_type, m.val_type}]
+	case .Func:
+		params, ret := func_value_sig(v)
+		return prog.func_types[func_type_name(params, ret, context.temp_allocator)]
+	}
+	return nil
+}
+
+// The type written as `name` ("Player", "int[]"), or nil.
+@(private)
+find_type_named :: proc(prog: ^Program, name: string) -> ^Type {
+	t, ok := prog.type_by_name[name]
+	if !ok { // slices, maps and functions have no entry of their own
+		for u in prog.types {
+			if type_name(u) == name {
+				t = u
+				break
+			}
+		}
+	}
+	if t == nil || t.kind == .Void || t.kind == .Null do return nil
+	return t
+}
+
+// What a function value takes when called (a bound receiver is already in).
+@(private)
+func_value_sig :: proc(v: Value) -> ([]^Type, ^Type) {
+	fo := (^Func_Obj)(v.obj)
+	f := fo.func
+	if f.owner == nil do return f.params[:], f.ret
+	if _, bound := func_bound(fo); bound do return f.params[:], f.ret
+	params := make([]^Type, len(f.params) + 1, context.temp_allocator)
+	params[0] = f.owner
+	copy(params[1:], f.params[:])
+	return params, f.ret
+}
+
+// `v` as an owned value that can be stored where a `t` belongs.
+@(private)
+value_for_type :: proc(v: Value, t: ^Type) -> (Value, bool) {
+	if v.kind == .Nil do return v, is_ref_type(t)
+	if t.kind == .Float && v.kind == .Int do return val_float(f64(v.i)), true
+	if t.kind == .Func {
+		if v.kind != .Func do return {}, false
+		params, ret := func_value_sig(v)
+		if len(params) != len(t.params) || !type_sig_equal(ret, t.ret) do return {}, false
+		for p, i in params {
+			if !type_sig_equal(p, t.params[i]) do return {}, false
+		}
+	} else if !dyn_is(v, t) {
+		return {}, false
+	}
+	retain(v)
+	return v, true
+}
+
+// A stored value of static type `t` as an owned Any.
+@(private)
+box_value :: proc(v: Value, t: ^Type) -> Value {
+	if v.kind == .Slice && v.obj == nil do return new_array(t.elem, 0)
+	retain(v)
+	return v
+}
+
+@(private)
+any_slice :: proc(vm: ^VM) -> (Value, ^Array_Obj) {
+	out := new_array(vm.prog.t_any, 0) // Any[] exists: the prelude uses it
+	return out, (^Array_Obj)(out.obj)
+}
+
+@(private)
+string_slice :: proc(vm: ^VM) -> (Value, ^Array_Obj) {
+	out := new_array(vm.prog.t_string, 0)
+	return out, (^Array_Obj)(out.obj)
+}
+
+@(private)
+type_arg :: proc(vm: ^VM, v: Value) -> (^Type, bool) {
+	if v.kind != .Type {
+		vm_raise(vm, "null reference (using a Type)")
+		return nil, false
+	}
+	return v.type, true
+}
+
+@(private)
+new_type_field :: proc(vm: ^VM, f: Field) -> Value {
+	v := vm_new_struct(vm, "TypeField")
+	struct_set(v, "name", make_string(f.name))
+	struct_set(v, "type", val_type(f.type))
+	return v
+}
+
+// Slot of obj.name, or nil with an error raised.
+@(private)
+field_slot :: proc(vm: ^VM, obj, name: Value) -> (^Value, ^Type) {
+	if obj.kind != .Struct {
+		if obj.kind == .Nil {
+			vm_raise(vm, "null reference (field '%s')", str_view(name))
+		} else {
+			vm_raise(vm, "only structs have fields (field '%s')", str_view(name))
+		}
+		return nil, nil
+	}
+	so := (^Struct_Obj)(obj.obj)
+	i := field_index(so.type, str_view(name))
+	if i < 0 {
+		vm_raise(vm, "'%s' has no field '%s'", so.type.name, str_view(name))
+		return nil, nil
+	}
+	return &so.fields[i], so.type.fields[i].type
+}
+
+@(private)
+register_reflect :: proc(vm: ^VM) {
+	vm_bind(vm, "find_type", proc(vm: ^VM, a: []Value) -> Value {
+		return val_type(find_type_named(vm.prog, str_view(a[0])))
+	})
+	vm_bind(vm, "items_of", proc(vm: ^VM, a: []Value) -> Value {
+		#partial switch a[0].kind {
+		case .Slice:
+			out, arr := any_slice(vm)
+			if a[0].obj != nil {
+				elem := (^Array_Obj)(a[0].obj).elem
+				for item in slice_items(a[0]) do append(&arr.items, box_value(item, elem))
+			}
+			out.len = i32(len(arr.items))
+			return out
+		case .Map:
+			out, arr := any_slice(vm)
+			vt := (^Map_Obj)(a[0].obj).val_type
+			cursor := 0
+			for _, x in map_iterate(a[0], &cursor) do append(&arr.items, box_value(x, vt))
+			out.len = i32(len(arr.items))
+			return out
+		}
+		vm_raise(vm, "items_of() needs a slice or a map")
+		return {}
+	})
+	vm_bind(vm, "keys_of", proc(vm: ^VM, a: []Value) -> Value {
+		if a[0].kind != .Map {
+			vm_raise(vm, "keys_of() needs a map")
+			return {}
+		}
+		out, arr := any_slice(vm)
+		cursor := 0
+		for k, _ in map_iterate(a[0], &cursor) {
+			retain(k)
+			append(&arr.items, k)
+		}
+		out.len = i32(len(arr.items))
+		return out
+	})
+
+	vm_bind(vm, "__type_name", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		return make_string(type_name(t))
+	})
+	vm_bind(vm, "__type_kind", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		k: Script_Kind
+		switch t.kind {
+		case .Int:       k = .Int
+		case .Float:     k = .Float
+		case .Bool:      k = .Bool
+		case .String:    k = .String
+		case .Binary:    k = .Binary
+		case .Rune:      k = .Rune
+		case .Enum:      k = .Enum
+		case .Slice:     k = .Slice
+		case .Map:       k = .Map
+		case .Struct:    k = .Struct
+		case .Interface: k = .Interface
+		case .Func:      k = .Function
+		case .Queue:     k = .Queue
+		case .Type:      k = .Type
+		case .Void, .Null: // never a Type value
+		}
+		return val_int(i64(k))
+	})
+	vm_bind(vm, "__type_fields", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out := new_array(vm.prog.type_by_name["TypeField"], 0)
+		arr := (^Array_Obj)(out.obj)
+		for f in t.fields do append(&arr.items, new_type_field(vm, f))
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_field", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		i := field_index(t, str_view(a[1]))
+		if i < 0 do return {}
+		return new_type_field(vm, t.fields[i])
+	})
+	vm_bind(vm, "__type_methods", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out, arr := string_slice(vm)
+		for m in t.methods do append(&arr.items, make_string(m.name))
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_elem", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		return val_type(t.elem)
+	})
+	vm_bind(vm, "__type_key", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		return val_type(t.key)
+	})
+	vm_bind(vm, "__type_members", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out, arr := string_slice(vm)
+		for n in t.enum_names do append(&arr.items, make_string(n))
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_values", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out := new_array(vm.prog.t_int, 0)
+		arr := (^Array_Obj)(out.obj)
+		for x in t.enum_vals do append(&arr.items, val_int(x))
+		out.len = i32(len(arr.items))
+		return out
+	})
+
+	// Could `v` be stored in a field or slice of this type?
+	vm_bind(vm, "__type_accepts", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		v, ok := value_for_type(a[1], t)
+		release(v)
+		return val_bool(ok)
+	})
+	// What `T x;` holds, except that a struct is a new one and not null.
+	vm_bind(vm, "__type_create", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		#partial switch t.kind {
+		case .Struct:
+			so := new_struct(t)
+			for f, i in t.fields do so.fields[i] = zero_value(f.type)
+			return val_obj(.Struct, &so.hdr)
+		case .Slice:
+			return new_array(t.elem, 0)
+		}
+		return zero_value(t)
+	})
+	vm_bind(vm, "__type_from_items", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		if t.kind != .Slice {
+			vm_raise(vm, "from_items() makes slices, not '%s'", type_name(t))
+			return {}
+		}
+		out := new_array(t.elem, 0)
+		arr := (^Array_Obj)(out.obj)
+		for item, i in slice_items(a[1]) {
+			v, ok := value_for_type(item, t.elem)
+			if !ok {
+				vm_raise(vm, "item %d is not a '%s'", i, type_name(t.elem))
+				return out // released by the caller, as the call failed
+			}
+			append(&arr.items, v)
+		}
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_from_entries", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		if t.kind != .Map {
+			vm_raise(vm, "from_entries() makes maps, not '%s'", type_name(t))
+			return {}
+		}
+		keys, vals := slice_items(a[1]), slice_items(a[2])
+		if len(keys) != len(vals) {
+			vm_raise(vm, "%d keys but %d values", len(keys), len(vals))
+			return {}
+		}
+		out := new_map(t)
+		for key, i in keys {
+			k, k_ok := value_for_type(key, t.key)
+			if !k_ok {
+				vm_raise(vm, "key %d is not a '%s'", i, type_name(t.key))
+				return out
+			}
+			v, v_ok := value_for_type(vals[i], t.elem)
+			if !v_ok {
+				release(k)
+				vm_raise(vm, "value %d is not a '%s'", i, type_name(t.elem))
+				return out
+			}
+			map_put((^Map_Obj)(out.obj), k, v)
+		}
+		return out
+	})
+
+	vm_bind(vm, "__field_get", proc(vm: ^VM, a: []Value) -> Value {
+		slot, t := field_slot(vm, a[0], a[1])
+		if slot == nil do return {}
+		return box_value(slot^, t)
+	})
+	vm_bind(vm, "__field_set", proc(vm: ^VM, a: []Value) -> Value {
+		slot, t := field_slot(vm, a[0], a[1])
+		if slot == nil do return {}
+		v, ok := value_for_type(a[2], t)
+		if !ok {
+			have := "null"
+			if ht := type_of_value(vm.prog, a[2]); ht != nil do have = type_name(ht)
+			vm_raise(vm, "field '%s' is a '%s', not a '%s'", str_view(a[1]), type_name(t), have)
+			return {}
+		}
+		old := slot^
+		slot^ = v
+		release(old)
+		return {}
+	})
+}

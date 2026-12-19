@@ -1,0 +1,113 @@
+// Types as values: one save() and one load() for every struct, written with
+// type_of() and no knowledge of the structs themselves. Run with:
+//     loki examples/types/types.loki
+import "loki:io";
+
+enum Class { Fighter, Mage, Thief }
+struct Item   { string name; float weight; }
+struct Player {
+    string name;
+    Class class;
+    int hp;
+    bool alive;
+    Item weapon;
+    Item shield;             // null in this example
+    Item[] bag;
+    map[string]int skills;
+    void hit(int damage) { hp -= damage; }
+}
+
+// --- looking -------------------------------------------------------------------
+
+void describe(Type t) {
+    print(t.name);
+    for (TypeField f : t.fields) print("   ", f.type, f.name);
+    for (string m : t.methods) print("   ", m + "()");
+}
+
+// --- editing by name, as a console or an editor would -----------------------------
+
+bool edit(Any obj, string field, string text) {
+    TypeField f = type_of(obj).field(field);
+    if (f == null) { print("no field", field); return false; }
+    switch (f.type.kind) {
+        case .Int:    f.set(obj, parse_int(text));
+        case .Float:  f.set(obj, parse_float(text));
+        case .Bool:   f.set(obj, text == "true");
+        case .String: f.set(obj, text);
+        case .Enum:
+            for (int i, string m : f.type.members) if (m == text) f.set(obj, f.type.values[i]);
+        default: print("can't edit a", f.type); return false;
+    }
+    return true;
+}
+
+// --- saving: one line per value (so no line breaks in strings) ----------------------
+
+void save(io.StringIO to, Type t, Any v) {
+    switch (t.kind) {
+        case .Slice:
+            to.write_line(string(items_of(v).len));
+            for (Any x : items_of(v)) save(to, t.elem, x);
+        case .Map:
+            Any[] keys = keys_of(v);
+            to.write_line(string(keys.len));
+            for (int i, Any x : items_of(v)) {
+                save(to, t.key, keys[i]);
+                save(to, t.elem, x);
+            }
+        case .Struct:
+            to.write_line(v == null ? "null" : t.name);
+            if (v != null) for (TypeField f : t.fields) save(to, f.type, f.get(v));
+        default:
+            to.write_line(string(v));
+    }
+}
+
+Any load(io.StringIO from, Type t) {
+    string line = from.read_line();
+    switch (t.kind) {
+        case .Int, .Enum: return parse_int(line);
+        case .Float:      return parse_float(line);
+        case .Bool:       return line == "true";
+        case .String:     return line;
+        case .Slice:
+            Any[] items;
+            for (int i = 0; i < parse_int(line); i++) items.push(load(from, t.elem));
+            return t.from_items(items);
+        case .Map:
+            Any[] keys; Any[] values;
+            for (int i = 0; i < parse_int(line); i++) {
+                keys.push(load(from, t.key));
+                values.push(load(from, t.elem));
+            }
+            return t.from_entries(keys, values);
+        case .Struct:
+            if (line == "null") return null;
+            Any obj = t.create();
+            for (TypeField f : t.fields) f.set(obj, load(from, f.type));
+            return obj;
+    }
+    print("can't load a", t);
+    return null;
+}
+
+int main() {
+    Player p = {.name = "Zoë", .class = .Mage, .hp = 30, .alive = true,
+                .weapon = Item{"staff", 2.5}, .skills = {"fire": 3, "ice": 1}};
+    p.bag.push(Item{"potion", 0.5});
+    p.bag.push(Item{"map", 0.1});
+
+    describe(type_of(Player));
+    edit(p, "hp", "25");
+    edit(p, "class", "Thief");
+    edit(p, "bag", "full");
+
+    io.MemoryIO file = io.memory(binary(""));      // or a file, or a socket
+    save(io.text(file), type_of(p), p);
+    Player q = Player(load(io.text(file), type_of(Player)));
+
+    print(q);
+    print("same contents:", string(p) == string(q), "| same object:", p == q);
+    return 0;
+}

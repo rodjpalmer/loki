@@ -178,6 +178,8 @@ new_queue_value :: proc(ch: ^Channel, side: int) -> Value {
 @(private) M_FUNC_REF :: 9 // plain function reference
 @(private) M_QUEUE  :: 10
 @(private) M_EMPTY_SLICE :: 11
+@(private) M_BIN    :: 12
+@(private) M_TYPE   :: 13
 
 @(private) M_NEW :: 0
 @(private) M_OLD :: 1
@@ -224,9 +226,9 @@ w_value :: proc(w: ^Writer, v: Value) {
 	case .Bool:
 		w_u8(w, M_BOOL)
 		w_u8(w, 1 if v.b else 0)
-	case .Str:
+	case .Str, .Bin:
 		s := str_view(v)
-		w_u8(w, M_STR)
+		w_u8(w, M_STR if v.kind == .Str else M_BIN)
 		w_u32(w, u32(len(s)))
 		if len(s) > 0 do w_bytes(w, raw_data(s), len(s))
 	case .Slice:
@@ -276,6 +278,9 @@ w_value :: proc(w: ^Writer, v: Value) {
 			w_u32(w, u32(len(fo.vals)))
 			for item in fo.vals do w_value(w, item)
 		}
+	case .Type:
+		w_u8(w, M_TYPE)
+		w_u32(w, u32(v.type.index))
 	case .Queue:
 		q := (^Queue_Obj)(v.obj)
 		channel_ref(q.ch, q.side) // the message carries its own reference
@@ -326,12 +331,15 @@ r_value :: proc(r: ^Reader) -> Value {
 		return val_float(f)
 	case M_BOOL:
 		return val_bool(r_u8(r) != 0)
-	case M_STR:
+	case M_STR, M_BIN:
 		n := int(r_u32(r))
 		s := string(r.buf[r.pos:r.pos + n])
 		r.pos += n
 		if !r.build do return {}
+		if tag == M_BIN do return make_binary(transmute([]u8)s)
 		return make_string(s)
+	case M_TYPE:
+		return val_type(r.prog.types[r_u32(r)])
 	case M_EMPTY_SLICE:
 		v: Value
 		v.kind = .Slice

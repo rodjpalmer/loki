@@ -29,8 +29,8 @@
 // The std collection is found automatically: ./std, then next to the
 // executable, then one folder above it. -collection:std=dir overrides it.
 // Every script gets the SDL3 library (window, drawing, input, sound, text),
-// the synthesizer (import "loki:synth";), files and folders (import "loki:fs";)
-// and these, from the runner:
+// the synthesizer (import "loki:synth";), files and folders (import "loki:fs";),
+// TCP connections (import "loki:net";) and these, from the runner:
 //
 //     void  set_fps(int fps);          // 0: back to vsync
 //     void  set_tick_rate(int hz);     // how often tick() runs
@@ -46,6 +46,7 @@ import "core:strconv"
 import "core:strings"
 import loki "../../loki"
 import loki_fs "../../loki/fs"
+import loki_net "../../loki/net"
 import loki_sdl3 "../../loki/sdl3"
 import loki_synth "../../loki/synth"
 import SDL "vendor:sdl3"
@@ -126,6 +127,8 @@ run :: proc() -> int {
 	loki_synth.register(vm)
 	defer loki_synth.shutdown()
 	loki_fs.register(vm)
+	loki_net.register(vm)
+	defer loki_net.shutdown() // before vm_destroy, which waits for workers
 	register_clock(vm)
 
 	if !has_std {

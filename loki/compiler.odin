@@ -349,10 +349,11 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		emit(c, .I2F, 0)
 		return true
 	}
-	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func) {
+	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func || want.kind == .Type) {
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
+		if have.kind == .Slice do emit(c, .Own_Slice, have.index)
 		return true // an interface value is just the underlying reference
 	}
 	if want.kind == .Interface && have.kind == .Interface {
@@ -380,7 +381,7 @@ missing_member :: proc(have, iface: ^Type) -> string {
 			if i < 0 || !type_sig_equal(have.fields[i].type, f.type) {
 				return fmt.tprintf(" (missing field '%s %s')", type_name(f.type), f.name)
 			}
-		} else if !((have.kind == .String || have.kind == .Slice) && f.name == "len") {
+		} else if !((have.kind == .String || have.kind == .Binary || have.kind == .Slice) && f.name == "len") {
 			return fmt.tprintf(" (missing field '%s %s')", type_name(f.type), f.name)
 		}
 	}
@@ -564,7 +565,7 @@ find_type :: proc(c: ^Compiler, name: string) -> (^Type, bool) {
 @(private)
 is_builtin_type_name :: proc(name: string) -> bool {
 	switch name {
-	case "int", "float", "bool", "string", "rune", "void", "MessageQueue", "Any": return true
+	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type": return true
 	}
 	return false
 }
@@ -785,7 +786,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	elem_t: ^Type
 	#partial switch seq_t.kind {
 	case .Slice:  elem_t = seq_t.elem
-	case .String: elem_t = c.prog.t_int
+	case .Binary: elem_t = c.prog.t_int // for (int b : data)
 	case:
 		c_error(c, n.line, "cannot iterate over '%s'", type_name(seq_t))
 		pop_scope(c)
@@ -845,7 +846,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 
 @(private)
 compound_op :: proc(c: ^Compiler, op: Tok, t: ^Type, line: int) -> Op {
-	if t.kind == .String && op == .PlusEq do return .Concat
+	if (t.kind == .String || t.kind == .Binary) && op == .PlusEq do return .Concat
 	if t.kind == .Rune {
 		#partial switch op {
 		case .PlusEq:  return .Add_I
@@ -924,7 +925,7 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 				return LValue{.Iface_Field, program_name_index(prog, n.name), bt.fields[fi].type}, true
 			}
 		}
-		if n.name == "len" && (bt.kind == .Slice || bt.kind == .String) {
+		if n.name == "len" && (bt.kind == .Slice || bt.kind == .String || bt.kind == .Binary) {
 			c_error(c, n.line, "'len' is read-only")
 			return
 		}
@@ -944,6 +945,8 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 		}
 		if bt.kind == .String {
 			c_error(c, n.line, "strings are immutable")
+		} else if bt.kind == .Binary {
+			c_error(c, n.line, "binaries are immutable")
 		} else {
 			c_error(c, n.line, "cannot index '%s'", type_name(bt))
 		}
@@ -1159,14 +1162,14 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		expr_to(c, n.b, prog.t_int)
 		#partial switch bt.kind {
 		case .Slice:  emit(c, .Index);     return bt.elem
-		case .String: emit(c, .Str_Index); return prog.t_int
+		case .String, .Binary: emit(c, .Str_Index); return prog.t_int
 		}
 		c_error(c, n.line, "cannot index '%s'", type_name(bt))
 		return prog.t_void
 
 	case .Slice:
 		bt := expr(c, n.a, nil)
-		if bt.kind != .Slice && bt.kind != .String {
+		if bt.kind != .Slice && bt.kind != .String && bt.kind != .Binary {
 			c_error(c, n.line, "cannot slice '%s'", type_name(bt))
 			return prog.t_void
 		}
@@ -1214,7 +1217,7 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			return et
 		}
 		bt := expr(c, n.a, nil)
-		if (bt.kind == .String || bt.kind == .Slice || bt.kind == .Map) && n.name == "len" {
+		if (bt.kind == .String || bt.kind == .Binary || bt.kind == .Slice || bt.kind == .Map) && n.name == "len" {
 			emit(c, .Len)
 			return prog.t_int
 		}
@@ -1227,6 +1230,12 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 				// obj.method without a call: a delegate bound to obj
 				emit(c, .Make_Bound, m.func.index)
 				return func_type_of(prog, m.params, m.ret)
+			}
+		}
+		if bt.kind == .Type {
+			if f, ok := prog.func_by_name[fmt.tprintf("__type_%s", n.name)]; ok && len(f.params) == 1 && n.name != "create" {
+				emit(c, .Call, f.index, 1) // t.name, t.fields, ...: see reflect.odin
+				return f.ret
 			}
 		}
 		if bt.kind == .Interface {
@@ -1251,7 +1260,7 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		}
 		for v in n.vals {
 			if v != nil {
-				c_error(c, n.line, "'key: value' entries need a map type; e.g. map[string]int m = {\"a\": 1};")
+				c_error(c, n.line, "'key: value' entries need a map type; e.g. map[string]int m = {{\"a\": 1}};")
 				return prog.t_void
 			}
 		}
@@ -1270,7 +1279,7 @@ expr :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		} else if want != nil && want.kind == .Struct {
 			st = want
 		} else {
-			c_error(c, n.line, "cannot infer the type of '{...}'; write it as Type{...}")
+			c_error(c, n.line, "cannot infer the type of '{{...}}'; write it as Type{{...}}")
 			return prog.t_void
 		}
 		if st.kind != .Struct {
@@ -1416,7 +1425,7 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		#partial switch k {
 		case .Int, .Rune: emit(c, .Add_I); return lt
 		case .Float:  emit(c, .Add_F); return lt
-		case .String: emit(c, .Concat); return lt
+		case .String, .Binary: emit(c, .Concat); return lt
 		}
 	case .Minus:
 		if k == .Int || k == .Rune { emit(c, .Sub_I); return lt }
@@ -1454,7 +1463,7 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			ops := [6]Op{.Eq_F, .Ne_F, .Lt_F, .Le_F, .Gt_F, .Ge_F}
 			emit(c, ops[ci])
 			return prog.t_bool
-		case .String:
+		case .String, .Binary:
 			emit(c, .Cmp_S, ci)
 			return prog.t_bool
 		case .Bool:
@@ -1516,6 +1525,29 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 			emit(c, .Clone)
 			return t
+		case "type_of":
+			if len(n.list) != 1 {
+				c_error(c, n.line, "type_of() takes one value or type name")
+				return prog.t_void
+			}
+			// A type name, or the static type: exact, also for enums and runes.
+			// Only an interface has to be asked at runtime.
+			t := type_named(c, n.list[0])
+			if t == nil {
+				t = expr(c, n.list[0], nil)
+				if c.failed do return prog.t_void
+				if t.kind == .Interface {
+					emit(c, .Type_Of)
+					return prog.t_type
+				}
+				if t.kind != .Void do emit(c, .Pop)
+			}
+			if t.kind == .Void || t.kind == .Null {
+				c_error(c, n.line, "'%s' has no Type", type_name(t))
+				return prog.t_void
+			}
+			emit(c, .Const, const_value(c, val_type(t)))
+			return prog.t_type
 		case "collect":
 			if len(n.list) != 0 {
 				c_error(c, n.line, "collect() takes no arguments")
@@ -1610,6 +1642,12 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			return compile_map_method(c, n, bt)
 		case .Queue:
 			return compile_queue_method(c, n)
+		case .Type:
+			if f, ok := prog.func_by_name[fmt.tprintf("__type_%s", name)]; ok && (len(f.params) > 1 || name == "create") {
+				compile_args(c, n, f.params[1:], name)
+				emit(c, .Call, f.index, len(f.params))
+				return f.ret
+			}
 		case .Struct:
 			if m := find_method(bt, name); m != nil {
 				compile_args(c, n, m.params, name)
@@ -1909,11 +1947,19 @@ compile_cast :: proc(c: ^Compiler, to: ^Type, arg: ^Node) -> ^Type {
 			emit(c, .To_Str)
 		}
 		return to
+	case .Binary:
+		if from.kind == .String || (from.kind == .Slice && from.elem.kind == .Int) {
+			emit(c, .To_Bin)
+			return to
+		}
 	case .Struct, .Slice, .Map:
 		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
 		if from.kind == .Null && to.kind == .Struct do return to
 	case .Interface:
-		if satisfies(from, to) do return to
+		if satisfies(from, to) {
+			if from.kind == .Slice do emit(c, .Own_Slice, from.index)
+			return to
+		}
 		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
 		if from.kind == .Null do return to
 	}

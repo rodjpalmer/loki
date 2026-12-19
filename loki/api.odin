@@ -23,6 +23,9 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	vm.gc.threshold = 10_000
 	register_stdlib(vm)
 	register_text(vm)
+	register_io(vm)
+	register_reflect(vm)
+	register_serial(vm)
 	return vm
 }
 
@@ -330,6 +333,12 @@ vm_string :: proc(vm: ^VM, s: string) -> Value {
 	return make_string(s)
 }
 
+// A binary value holding a copy of `data`. Owned.
+vm_binary :: proc(vm: ^VM, data: []u8) -> Value {
+	context.allocator = vm.allocator
+	return make_binary(data)
+}
+
 as_int :: proc(v: Value) -> i64 {
 	#partial switch v.kind {
 	case .Int:   return v.i
@@ -353,11 +362,18 @@ is_int    :: proc(v: Value) -> bool { return v.kind == .Int }
 is_float  :: proc(v: Value) -> bool { return v.kind == .Float }
 is_bool   :: proc(v: Value) -> bool { return v.kind == .Bool }
 is_string :: proc(v: Value) -> bool { return v.kind == .Str }
+is_binary :: proc(v: Value) -> bool { return v.kind == .Bin }
 
 // Borrowed; copy it if you keep it past the value's lifetime.
 as_string :: proc(v: Value) -> string {
 	if v.kind != .Str do return ""
 	return str_view(v)
+}
+
+// The bytes of a binary (or string). Borrowed, and read-only.
+as_bytes :: proc(v: Value) -> []u8 {
+	if v.kind != .Bin && v.kind != .Str do return nil
+	return transmute([]u8)str_view(v)
 }
 
 // Elements of a slice value (borrowed).
@@ -532,6 +548,7 @@ build_program :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> 
 	}
 	add_prelude(&preludes, PRELUDE, "prelude")
 	add_prelude(&preludes, TEXT_PRELUDE, "prelude")
+	add_prelude(&preludes, REFLECT_PRELUDE, "prelude")
 	for lib in vm.preludes do add_prelude(&preludes, lib.source, lib.name)
 	for m in preludes {
 		toks, err := tokenize(m.source, m.path)
@@ -545,7 +562,11 @@ build_program :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> 
 	if lerr != "" do return lerr
 	for m in modules {
 		collect_type_names(m, &type_names, &prelude_types)
-		if !m.virtual do append(&prog.files, m.path)
+		if m.virtual {
+			prog.library_keys[m.key] = true
+		} else {
+			append(&prog.files, m.path)
+		}
 	}
 
 	for m in preludes {
@@ -600,9 +621,18 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 @(private)
 migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool {
 	#partial switch v.kind {
-	case .Str:
+	case .Type:
+		// By name: unlike a value, a type may change its fields.
+		nt, ok := np.type_by_name[v.type.name]
+		if !ok || nt.kind != v.type.kind do nt = remap_type(v.type, np)
+		if nt == nil do return false
+		v.type = nt
+		return true
+	case .Str, .Bin:
 		if v.obj != nil && v.obj.rc < 0 {
+			kind := v.kind
 			v^ = make_string(str_view(v^))
+			v.kind = kind
 		}
 		return true
 	case .Slice:
@@ -714,6 +744,8 @@ extern string runes_to_string(rune[] rs);
 extern rune rune_at(string s, int byte_index);
 extern int rune_size(rune r);
 extern bool utf8_valid(string s);
+extern bool is_utf8(binary b);
+extern string decode_utf8(binary b);
 extern string upper(string s);
 extern string lower(string s);
 `
@@ -792,6 +824,13 @@ register_stdlib :: proc(vm: ^VM) {
 	})
 	vm_bind(vm, "utf8_valid", proc(vm: ^VM, a: []Value) -> Value {
 		return val_bool(utf8.valid_string(str_view(a[0])))
+	})
+	vm_bind(vm, "is_utf8", proc(vm: ^VM, a: []Value) -> Value {
+		return val_bool(utf8.valid_string(str_view(a[0])))
+	})
+	vm_bind(vm, "decode_utf8", proc(vm: ^VM, a: []Value) -> Value {
+		// bytes that aren't UTF-8 become U+FFFD
+		return make_string(strings.to_valid_utf8(str_view(a[0]), "\uFFFD", context.temp_allocator))
 	})
 	vm_bind(vm, "upper", proc(vm: ^VM, a: []Value) -> Value {
 		return make_string(strings.to_upper(str_view(a[0]), context.temp_allocator))

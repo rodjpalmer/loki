@@ -426,7 +426,7 @@ Ev :: enum i64 {
 poll_event :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	e := a[0]
 	if e.kind != .Struct {
-		loki.vm_raise(vm, "poll_event: the event is null (create one with Event e = {};)")
+		loki.vm_raise(vm, "poll_event: the event is null (create one with Event e = {{}};)")
 		return {}
 	}
 	audio_update()

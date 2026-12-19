@@ -72,7 +72,11 @@ Op :: enum u8 {
 	              //                                  s   -> bool (captures stored in slots)
 
 	Print,        // a: argc
-	To_Str,       //                                  v   -> string
+	To_Str,       //                                  v   -> string (a binary must be UTF-8)
+	To_Bin,       // string or int[]                  v   -> binary
+	Type_Of,      //                                  v   -> its Type (null for null)
+	Own_Slice,    // a: slice type index              s   -> s, never without an array, so as
+	              // an Any it still knows its element type
 	Clone,        //                                  v   -> shallow copy
 	Collect,      //                                      -> int (objects freed)
 
@@ -163,6 +167,7 @@ Program :: struct {
 	str_consts:   map[string]int,
 	names:        [dynamic]string, // member names for dynamic lookups
 	files:        [dynamic]string, // source files: the main script and its imports
+	library_keys: map[string]bool, // in-memory modules a host or the core registered ("fs", "io")
 	prelude_names: map[string]bool, // functions, globals and types visible from every module
 	name_index:   map[string]int,
 	globals:      [dynamic]Global_Info,
@@ -170,7 +175,7 @@ Program :: struct {
 	init:         ^Func,
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
-	t_queue, t_any, t_rune: ^Type,
+	t_queue, t_any, t_rune, t_binary, t_type: ^Type,
 }
 
 // All of these allocate from context.allocator, which is the program arena
@@ -236,6 +241,8 @@ program_init_builtins :: proc(prog: ^Program) {
 	prog.t_bool   = program_add_type(prog, .Bool, "bool")
 	prog.t_string = program_add_type(prog, .String, "string")
 	prog.t_rune   = program_add_type(prog, .Rune, "rune")
+	prog.t_binary = program_add_type(prog, .Binary, "binary")
+	prog.t_type   = program_add_type(prog, .Type, "Type")
 	prog.t_queue  = program_add_type(prog, .Queue, "MessageQueue")
 	prog.t_any    = program_add_type(prog, .Interface, "Any") // satisfied by every value
 }

@@ -235,7 +235,7 @@
           }
         },
         {
-          "match": "\\b(print|clone|collect|make|spawn)\\s*(?=\\()",
+          "match": "\\b(print|clone|collect|make|spawn|type_of)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.loki"
@@ -296,11 +296,11 @@
       "patterns": [
         {
           "name": "storage.type.builtin.loki",
-          "match": "\\b(int|float|bool|string|rune|void)\\b"
+          "match": "\\b(int|float|bool|string|binary|rune|void)\\b"
         },
         {
           "name": "support.type.loki",
-          "match": "\\b(MessageQueue|Any)\\b"
+          "match": "\\b(MessageQueue|Any|Type)\\b"
         },
         {
           "match": "\\b(map)\\s*(?=\\[)",

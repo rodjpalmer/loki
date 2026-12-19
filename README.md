@@ -50,14 +50,23 @@ loki/               the package (import it from your game)
   module.odin     import: module loading, paths, collections
   synth/          loki:synth, a 4-channel synthesizer (package loki_synth)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
+  net/            loki:net, TCP clients and servers (package loki_net)
+  io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
+  reflect.odin    type_of, Type and TypeField: types as values
+  serial.odin     loki:json and loki:pack (MessagePack)
   match.odin      glob matcher behind like / ilike
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
 std/              the std collection: import "std:strings", "std:vec2", "std:timer"
+doc/API/          every module's calls, one page each
+doc/HOWTO/        guides with complete example scripts
 examples/demo/    console host + two script versions showing hot reload, and a module (loot.loki)
 examples/sdl/     SDL3 dodge game, with the smallest SDL host to copy when embedding
 examples/hello/    a console script (main) with a local module and std imports
 examples/files/   lists, writes and deletes files through loki:fs
+examples/chat/    a chat server and its clients, over loki:net
+examples/saving/  saves a game as JSON and as binary, and loads it back
+examples/types/   one save and load for every struct, through type_of
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/synth/   a 4-channel tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
@@ -127,10 +136,12 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 |---|---|---|
 | `MessageQueue` | one end of a channel to a spawned function | `null` |
 | `Any` | interface satisfied by every value | `null` |
+| `Type` | a type as a value, see Types as values | `null` |
 | `int` | 64-bit signed | `0` |
 | `float` | 64-bit | `0.0` |
 | `bool` | | `false` |
 | `string` | immutable UTF-8, refcounted view; `for (string ch : s)` gives characters, `s.len`/`s[i]` are bytes | `""` |
+| `binary` | immutable bytes, refcounted view; `b.len`, `b[i]`, `b[1:3]` | empty |
 | `rune` | a Unicode code point (`'é'`) | `0` |
 | `T[]` | refcounted array, held through a view (e.g. `int[][]`) | empty |
 | `map[K]V` | refcounted, insertion-ordered hash map | empty |
@@ -138,7 +149,7 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 | `interface` | reference to anything that satisfies it | `null` |
 | `void` | function return only | |
 
-`int` converts to `float` implicitly. Everything else needs an explicit conversion: `int(f)`, `float(i)`, `bool(i)`, `string(anything)`.
+`int` converts to `float` implicitly. Everything else needs an explicit conversion: `int(f)`, `float(i)`, `bool(i)`, `string(anything)`, `binary(s)`.
 
 ### Declarations
 
@@ -194,7 +205,7 @@ interface Entity {
     string name;             // required field
     void update(float dt);   // required method
 }
-interface Sized { int len; } // also satisfied by every string and slice
+interface Sized { int len; } // also satisfied by every string, binary and slice
 interface Any {}             // satisfied by everything
 
 Entity e = Player{...};      // checked at compile time: does Player have these members?
@@ -245,8 +256,28 @@ s[0:4]                     // runtime error: that would cut the family emoji in 
 - **Characters follow Unicode's extended grapheme cluster rules (UAX #29)**, using Odin's `core:unicode/utf8` grapheme iterator: emoji modifiers and ZWJ sequences, flags, combining marks, Hangul and Indic conjuncts.
 - **To draw this text, use a real font:** `loki/sdl3`'s `load_font` / `draw_string` (below). The built-in `draw_text` font is ASCII-only.
 
-### Slices and strings
+### Binary: bytes
 
+A `binary` is an immutable view of bytes with any values: file contents, packets, images. It works like a string with the text rules taken off:
+
+```c
+binary b = binary([0x89, 0x50, 0x4E, 0x47]);   // from int[], each 0..255
+b.len                         // 4
+b[0]                          // 137, an int
+b[1:3]                        // a view, no copying; may cut anywhere
+b + binary("!")               // joins; == and < compare bytes
+for (int x : b) print(x);     // or (int i, int x : b)
+print(b);                     // <binary 4: 89 50 4e 47>
+
+binary raw = binary("zoë");   // a string's UTF-8 bytes, no copying
+string s = string(raw);       // back again; a runtime error if it isn't UTF-8
+is_utf8(raw)                  // check first
+decode_utf8(raw)              // or never fail: bad bytes become U+FFFD
+```
+
+Bytes can't be changed in place. To build a binary from parts, join them with `+` or `+=`, or fill an `int[]` and convert it. A slice keeps the whole original alive, as with strings. Binaries can be sent through a `MessageQueue`, but can't be map keys.
+
+### Slices and strings
 ```c
 int[] a = [1, 2, 3];          // literal (or C style: int[] a = {1, 2, 3};)
 int[] z = make(int[], 10);    // 10 zeroed elements
@@ -283,6 +314,42 @@ by_kind["slime"].push(e);          // works: the updated slice is stored back
 - Reading `m[k]` for a missing key returns the zero value without inserting it, so for nested maps write the inner map back yourself: `map[string]int row = grid["a"]; row["b"] = 1; grid["a"] = row;`.
 - Under the hood, each map is an open-addressing hash table over a flat key/value array, using FNV-1a for strings and splitmix64 for ints. Removed entries are squeezed out when the table grows.
 - The two-variable `for` also works on slices and strings, giving the index and the element: `for (int i, Enemy e : enemies)`.
+
+### Types as values
+
+Any value can be passed as `Any`. `type_of` tells you what it is, so one function can handle every struct: savers, editors, debug views, network messages.
+
+```c
+void show(Any obj) {
+    Type t = type_of(obj);                 // null if obj is null
+    print(t.name);
+    for (TypeField f : t.fields) print(f.type, f.name, "=", f.get(obj));
+}
+
+TypeField hp = type_of(Player).field("hp");   // null if there is no such field
+hp.set(player, 50);                           // checked: a wrong type is a runtime error
+
+if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
+```
+
+`type_of(x)` takes a value or a type name. `find_type("Player")` looks one up by name, with the module in front for imported types (`"enemies.Orc"`), and gives `null` if there is none.
+
+| On a `Type t` | |
+|---|---|
+| `t.name`, `t.kind` | the name as written in code; a `TypeKind`: `Int Float Bool String Binary Rune Enum Slice Map Struct Interface Function Queue Type` |
+| `t.fields`, `t.field(name)` | `TypeField`s of a struct in order (or the fields an interface requires), each with `name`, `type`, `get(obj)` and `set(obj, value)` |
+| `t.methods` | method names |
+| `t.elem`, `t.key` | what a slice or map holds, and a map's key type; otherwise `null` |
+| `t.members`, `t.values` | an enum's names and their values |
+| `t.accepts(value)` | would `set` take this value? |
+| `t.create()` | a new struct with every field at its default, or the default value of any other type |
+| `t.from_items(Any[])`, `t.from_entries(Any[] keys, Any[] values)` | a new slice or map of this type, each value checked |
+
+`items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/types/types.loki` uses all this to save and load any struct.
+
+- **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
+- **To get a slice or map back out of an `Any`,** name its type first: `typedef int[] Ints;`, then `Ints(x)`.
+- **Methods can be listed but not called by name.** To call one on an unknown struct, cast it to an interface that has the method.
 
 ### Functions as values
 
@@ -577,9 +644,9 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `vm_release` / `vm_retain` | drop or add a reference to a value the host holds |
 | `vm_get_global` / `vm_set_global` | read (borrowed) or write a global |
 | `vm_collect(vm)` | run the cycle collector now; returns objects freed |
-| `vm_string`, `int_value`, `float_value`, `bool_value` | make values |
-| `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `struct_field` | read values (borrowed) |
-| `is_int`, `is_float`, `is_bool`, `is_string` | check a value's kind |
+| `vm_string`, `vm_binary(vm, bytes)`, `int_value`, `float_value`, `bool_value` | make values |
+| `as_int`, `as_float`, `as_bool`, `as_string`, `as_bytes`, `as_slice`, `struct_field` | read values (borrowed) |
+| `is_int`, `is_float`, `is_bool`, `is_string`, `is_binary` | check a value's kind |
 | `vm_raise(vm, fmt, ..)` | raise a script runtime error from inside a native |
 | `vm_disassemble(vm, name)` | bytecode listing |
 | `vm.print_proc` | redirect `print()` output, e.g. to an in-game console |
@@ -604,7 +671,7 @@ Natives can build and fill script structs with `vm_new_struct(vm, "Enemy")` and 
 
 ### Standard library
 
-`sqrt sin cos tan atan2 abs floor ceil round pow min max clamp lerp` (float), `imin imax iabs` (int), `rand()` in [0,1), `rand_int(lo, hi)` inclusive, `str_find` (byte offset), `parse_int`, `parse_float`, `upper`, `lower`, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`. Built-ins: `print(...)` (any number of values of any type), `clone(x)` and `collect()`. More, written in Loki itself, is in the `std` collection (see Modules).
+`sqrt sin cos tan atan2 abs floor ceil round pow min max clamp lerp` (float), `imin imax iabs` (int), `rand()` in [0,1), `rand_int(lo, hi)` inclusive, `str_find` (byte offset), `parse_int`, `parse_float`, `upper`, `lower`, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`, `is_utf8(binary)`, `decode_utf8(binary)`. Built-ins: `print(...)` (any number of values of any type), `clone(x)`, `type_of(x)` and `collect()`. More, written in Loki itself, is in the `std` collection (see Modules).
 
 ---
 
@@ -798,6 +865,90 @@ A cell's instrument switches the channel's sound, so one channel can play kick, 
 
 ---
 
+## Streams and text (`loki:io`)
+
+```c
+import "loki:io";        // built in: no library to register
+```
+
+**`io.BinaryIO`** is the interface for anything that moves bytes: a file, a socket, a pipe, a buffer. It only knows `binary`:
+
+| `io.BinaryIO` | |
+|---|---|
+| `string error` | what went wrong in the last call, `""` if nothing |
+| `read(int count) -> binary` | up to `count` bytes. It may give fewer at any time; empty means the end, or an error |
+| `write(binary)` | all of it, after what was written before |
+| `close()` | |
+
+**`io.StringIO`** is a helper object that wraps any `BinaryIO` and turns it into UTF-8 text:
+
+```c
+io.StringIO t = io.text(file);
+while (!t.at_end()) print(t.read_line());   // without the line ending, \n or \r\n
+string rest = t.read_all();
+t.write("hp=");  t.write_line("100");
+if (t.error != "") print(t.error);          // the stream's error, or "not UTF-8 text"
+```
+
+It reads ahead, so after reading through a `StringIO`, don't read from the stream underneath. A character that arrives split between two reads is put back together.
+
+| Also in `loki:io` | |
+|---|---|
+| `memory(binary) -> MemoryIO` | a `BinaryIO` in memory: `read` takes from the front what `write` added. `contents()` gives what is left. For building packets and save data, and for tests |
+| `read_all(from) -> binary` | everything left in a stream |
+| `copy(from, to) -> bool` | the rest of one stream into another, in pieces |
+| `join(binary[]) -> binary`, `find_byte(b, value, from) -> int` | fast helpers. Joining many pieces at once beats `+=` in a loop |
+
+Code that saves or sends something should take an `io.BinaryIO`. The same function then works for a file, a socket and a `MemoryIO`.
+
+---
+
+## Saving and sending values (`loki:json`, `loki:pack`)
+
+Both turn any value into data and back, guided by its type, with nothing to declare on your structs. `loki:json` writes JSON text. `loki:pack` writes compact binary in the standard [MessagePack](https://msgpack.org) format, which most languages have a library for. Both are built in.
+
+```c
+import "loki:json";
+import "loki:pack";
+
+string text = json.encode(world);             // or encode_pretty(world)
+json.Result r = json.decode(text, type_of(World));
+if (r.error != "") print(r.error);            // "player.hp: expected a 'int', got text (line 4)"
+else world = World(r.value);
+
+pack.write(file, world);                      // to any io.BinaryIO: a file, a socket, io.memory()
+pack.Result p = pack.read(file, type_of(World));
+```
+
+| | |
+|---|---|
+| `json.encode(v)`, `json.encode_pretty(v) -> string` | on one line, or indented |
+| `json.decode(string, Type) -> json.Result` | `value`, and `error`, which is `""` if it worked |
+| `json.write(to, v) -> bool`, `json.read(from, Type) -> json.Result` | one value as the rest of a stream |
+| `pack.encode(v) -> binary`, `pack.decode(binary, Type) -> pack.Result` | plain MessagePack |
+| `pack.write(to, v) -> bool`, `pack.read(from, Type) -> pack.Result` | one value with its length in front (4 bytes, highest first), so any number can follow each other. `r.at_end` is true when there are no more |
+| `pack.max_size` | `pack.read` refuses anything longer (256 MB unless you change it). Lower it for data from a network |
+
+To send several JSON values over one stream, send lines: `encode` never contains a line break, so `io.text(s).write_line(json.encode(v))` pairs with `json.decode(t.read_line(), ...)`.
+
+**The same on every platform.** The format has no trace of the machine: byte order is fixed, ints are 64-bit, floats come back exactly, and text is UTF-8. Line endings and a byte order mark in edited JSON don't matter.
+
+**Versions.** Fields and enum members are saved by name, so you can reorder them. On loading, unknown fields are ignored and missing ones keep their default. Renaming a field or enum member breaks old data.
+
+**What becomes what:**
+
+- **A struct behind `Any` or another interface** is saved with its name as `"$type"`, and comes back as that struct. Structs from library modules (`fs.LocalFile`) are refused there, in both directions, so data can't create things like file handles.
+- **Enums** are text, **runes** one-character text, and **binaries** base64 in JSON. Map keys are text in JSON, whatever their type.
+- **`NaN` and infinity** are the texts `"NaN"`, `"Infinity"` and `"-Infinity"` in JSON, which has no numbers for them.
+- **Function and `MessageQueue` fields** are left out, and are at their default after loading.
+- **An object used in two places** comes back as two objects. One that contains itself, or anything nested more than 256 deep, is a runtime error in `encode`.
+
+**Without a type.** `decode(data, null)` gives whatever is there: ints, floats, strings, bools, `null`, `json.Array` (`Any[]`) and `json.Object` (`map[string]Any`). A slice or map held in an `Any` also comes back as these.
+
+JavaScript and some other JSON readers round ints beyond 2^53. Send those as strings if such a program reads them.
+
+---
+
 ## Files and folders (`loki:fs`)
 
 ```odin
@@ -810,11 +961,12 @@ Two interfaces, `fs.Path` and `fs.File`, stand between a script and wherever its
 
 ```c
 import "loki:fs";
+import "loki:io";
 
 fs.Path saves = fs.local("saves");             // null if it doesn't exist
 fs.File f = saves.create("slot1.txt", "rw");   // null if it fails: see saves.error
-f.write("level=3");
-for (fs.Path p : saves.list("*.txt")) print(p.name, p.open("r").read());
+io.text(f).write("level=3");
+for (fs.Path p : saves.list("*.txt")) print(p.name, io.text(p.open("r")).read_all());
 ```
 
 | `fs.Path` | |
@@ -829,14 +981,56 @@ for (fs.Path p : saves.list("*.txt")) print(p.name, p.open("r").read());
 | `fs.File` | |
 |---|---|
 | `type`, `name`, `error` | as above |
-| `read() -> string` | all of it |
-| `write(content)`, `append(content)` | replace the contents, or add to the end |
+| `read(int count) -> binary` | the next `count` bytes: fewer at the end of the file, then empty |
+| `write(binary)` | the first call replaces the contents and later calls continue, so a loop can write a file in pieces. With `a` in the mode, every call adds to the end |
+| `close()` | no more reading or writing |
 | `delete()` | |
 
-- **Modes** combine `r` (read), `w` (write, append, delete) and `a` (append). Opening never empties a file. There is nothing to close: no file stays open between calls.
+A file is an `io.BinaryIO`, so it only deals in bytes. Wrap it with `io.text(file)` to read and write text (see `loki:io` above).
+
+- **Modes** combine `r` (read), `w` (write, delete) and `a` (write at the end). Opening never empties a file. Local files aren't held open between calls, so a forgotten `close()` does no harm, but each call opens the file again: read in large pieces, or through `io.text`, which reads ahead.
 - **Errors** never stop the script. Calls that return a path or file return `null`, `list` returns an empty slice, and `error` says why.
 - **Names** are single names. Separators, `..` and characters Windows can't store are refused, so the methods of a path don't name anything outside it. Links are followed, and any script can call `fs.local` on another folder, so this alone is not a sandbox.
 - **Your own provider** is any two structs with these members; interfaces are duck-typed, so nothing has to be declared. Write it in Loki, or as a host library like `loki/fs/fs.odin`.
+
+---
+
+## Connections (`loki:net`)
+
+```odin
+import loki_net "loki/net"
+
+loki_net.register(vm)         // before vm_load; the runner does this. Needs no SDL
+defer loki_net.shutdown()     // before vm_destroy, which waits for spawned functions
+```
+
+TCP clients and servers. A `net.Connection` is an `io.BinaryIO`, so text, JSON and `loki:pack` work over it as they do on a file:
+
+```c
+import "loki:net";
+import "loki:pack";
+
+net.Connection c = net.connect("localhost", 4000);      // never null: see c.error
+pack.write(c, Move{"ann", 1, 2});
+pack.Result r = pack.read(c, type_of(Move));            // waits for the answer
+c.close();
+
+net.Listener server = net.listen("localhost", 4000);    // "" instead accepts other computers too
+net.Connection client = server.accept();                // waits for a client
+```
+
+| | |
+|---|---|
+| `net.connect(host, port) -> net.Connection` | gives up after 10 seconds |
+| `net.listen(address, port) -> net.Listener` | port 0 picks a free one |
+| `net.Connection` | `error`, `address`, `port`, `timeout` (ms, 0: none), `read`, `write`, `close`, `ready(ms)`, `finish()` |
+| `net.Listener` | `error`, `address`, `port`, `accept()`, `ready(ms)`, `close()` |
+
+- **Calls wait.** In a game loop ask `ready(0)` first, or let a spawned function wait. Connections and listeners can be sent to spawned functions, and closing one in another thread ends the wait.
+- **Close what you open.** The other side only notices when you do. The runner closes what is left when the program ends.
+- **No TLS and no UDP.**
+
+`doc/API/net.md` lists every call and error, and `doc/HOWTO/networking.md` has a client, a server, and both ways to network a game.
 
 ---
 

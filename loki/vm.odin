@@ -63,7 +63,10 @@ vm_raise :: proc(vm: ^VM, format: string, args: ..any) {
 	vm.failed = true
 	loc := ""
 	if vm.fc > 0 {
-		fr := &vm.frames[vm.fc - 1]
+		// Report the script's line, not one inside a built-in helper.
+		at := vm.fc - 1
+		for at > 0 && vm.frames[at].func.file == "prelude" do at -= 1
+		fr := &vm.frames[at]
 		ip := max(fr.ip - 1, 0)
 		line := fr.func.lines[ip] if ip < len(fr.func.lines) else 0
 		loc = fmt.tprintf("%s:%d: in %s(): ", fr.func.file if fr.func.file != "" else "script", line, fr.func.name)
@@ -350,7 +353,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			idx := stack[sp - 1].i
 			s := stack[sp - 2]
 			if idx < 0 || idx >= i64(s.len) {
-				vm_raise(vm, "string index %d out of range (len %d)", idx, s.len)
+				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
 				return unwind(vm, base_sp, start_fc)
 			}
 			b := (^Str_Obj)(s.obj).data[int(s.off) + int(idx)]
@@ -855,10 +858,43 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 
 		case .To_Str:
 			v := stack[sp - 1]
-			if v.kind != .Str {
+			if v.kind == .Bin {
+				if !utf8.valid_string(str_view(v)) {
+					vm_raise(vm, "the binary is not valid UTF-8 (check with is_utf8(), or use decode_utf8())")
+					return unwind(vm, base_sp, start_fc)
+				}
+				stack[sp - 1].kind = .Str // same bytes, same object
+			} else if v.kind != .Str {
 				stack[sp - 1] = value_to_string(v)
 				release(v)
 			}
+
+		case .To_Bin:
+			v := stack[sp - 1]
+			if v.kind == .Str {
+				stack[sp - 1].kind = .Bin // same bytes, same object
+			} else {
+				items := slice_items(v)
+				data := make([]u8, len(items))
+				defer delete(data)
+				for item, i in items {
+					if item.i < 0 || item.i > 255 {
+						vm_raise(vm, "%d at index %d is not a byte (0 to 255)", item.i, i)
+						return unwind(vm, base_sp, start_fc)
+					}
+					data[i] = u8(item.i)
+				}
+				stack[sp - 1] = make_binary(data)
+				release(v)
+			}
+
+		case .Type_Of:
+			v := stack[sp - 1]
+			stack[sp - 1] = val_type(type_of_value(prog, v))
+			release(v)
+
+		case .Own_Slice:
+			if stack[sp - 1].obj == nil do stack[sp - 1] = new_array(prog.types[ins.a].elem, 0)
 
 		case .Clone:
 			v := stack[sp - 1]
@@ -884,7 +920,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				retain(f)
 				stack[sp - 1] = f
 				release(v)
-			case .Str, .Slice:
+			case .Str, .Bin, .Slice:
 				stack[sp - 1] = val_int(i64(v.len))
 				release(v)
 			case .Map:

@@ -61,7 +61,7 @@ Largest files: `compiler.odin` (about 2,290 lines), `synth.odin` (1,110), `vm.od
 
 Loki is statically typed with C syntax; the README’s Language section is the full reference. The points below are the ones a new session needs to get right.
 
-**Types.** `int` (64-bit), `float` (64-bit), `bool`, `string` (immutable UTF-8 view), `rune` (code point), `T[]` (refcounted array behind a view), `map[K]V` (insertion-ordered), `struct` (reference, default `null`), `interface` (duck-typed, default `null`), `MessageQueue`, `Any`, `void`, plus `enum`, `typedef` and function types `fn(int, float) -> bool`. Only `int` converts to `float` implicitly; everything else uses `int(x)`, `float(x)`, `bool(x)`, `string(x)`.
+**Types.** `int` (64-bit), `float` (64-bit), `bool`, `string` (immutable UTF-8 view), `binary` (immutable byte view), `rune` (code point), `T[]` (refcounted array behind a view), `map[K]V` (insertion-ordered), `struct` (reference, default `null`), `interface` (duck-typed, default `null`), `MessageQueue`, `Any`, `Type` (a type as a value), `void`, plus `enum`, `typedef` and function types `fn(int, float) -> bool`. Only `int` converts to `float` implicitly; everything else uses `int(x)`, `float(x)`, `bool(x)`, `string(x)`.
 
 **Declarations.** `int a = 1;`, `auto c = ...;`, `extern float rand();` (host native), globals at top level, initialised in source order. Functions and types can be used before they are declared.
 
@@ -97,7 +97,9 @@ The host feeds preludes and in-memory modules to the parser and binds natives th
 
 **VM** (`vm.odin`). 64K-value stack, 1,024 frames (each can carry a closure), `execute`, `invoke`, `call_native` (refuses non-thread-safe natives on worker VMs), `unwind` on errors. Context allocator inside calls is the VM’s.
 
-**Values** (`value.odin`). Tagged: Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue. Heap objects (`Str_Obj`, `Array_Obj`, `Struct_Obj`, `Map_Obj`, `Func_Obj`, `Queue_Obj`) share a header: `rc`, `kind`, `color`, `buffered`. `rc < 0` means immortal (string constants, plain function references).
+**Values** (`value.odin`). Tagged: Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue, Bin. A `binary` (Bin) uses a `Str_Obj` like a string, so `binary(s)` and `string(b)` only change the tag (`To_Bin`, `To_Str`, which checks UTF-8). Heap objects (`Str_Obj`, `Array_Obj`, `Struct_Obj`, `Map_Obj`, `Func_Obj`, `Queue_Obj`) share a header: `rc`, `kind`, `color`, `buffered`. `rc < 0` means immortal (string constants, plain function references).
+
+**Types as values** (`reflect.odin`). A `Type` value (kind Type) is a bare `^Type` into the program, not refcounted: workers get its index, hot reload re-points it by name. The compiler maps `t.name` / `t.field(x)` to the natives `__type_name` / `__type_field`, so adding a member means adding a native there. `type_of` uses the static type unless it is an interface. `Own_Slice` gives an empty slice an array when it becomes an interface value, so it keeps its element type. Enums and runes are untagged ints at runtime, so an `Any` can't tell them from `int`.
 
 **Memory.** Refcounting everywhere, freed at once; a synchronous Bacon-Rajan trial-deletion cycle collector over candidates only, run between top-level calls past 10,000 candidates, on `vm_collect`, or by the script’s `collect()`. The collector state is thread-local (`current_gc`).
 
@@ -209,9 +211,25 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 **Verification:** `/home/claude/synthcheck/render.c` in the old workspace was a line-for-line C port of `render`, `voice_sample`, `do_tick`, `play_row` and the reverb; rendering `examples/synth/song.loki` gave 432 ticks in 9 s (8 rows/s = 120 BPM at 4 rows a beat), peak 0.75, RMS 0.20, no samples over 1.0, no NaN. That workspace won’t carry over; the preview mp3 was sent to the user.
 
+## Streams (loki:io)
+
+`loki/io.odin`, registered by `vm_create` in every VM and written in Loki apart from `join` and `find_byte`. Layering decided by the user: `BinaryIO` is the low-level interface for anything that moves bytes (files, sockets, serialisation), and `StringIO` is a helper object wrapping any `BinaryIO` for text. New stream types implement only `BinaryIO`. `MemoryIO` is an in-memory one.
+
+## Serialisation (loki:json, loki:pack)
+
+`loki/serial.odin`, registered by `vm_create`. Requirement from the user: it must work across platforms. One encoder walks a value along its static type and writes either format; each format has a small parser into `Data_Node`s, and one builder (`dec_value`) makes typed values from them. `loki:pack` is standard MessagePack; `pack.write` adds a 4-byte big-endian length. All multi-byte numbers go through shifts (`put_be`, `pack_be`): never `transmute` or copy memory into the output. Structs in interface positions carry `"$type"`; structs of in-memory modules (`Program.library_keys`) can't be named by data. Bad input gives `Result.error`, never a runtime error.
+
 ## Filesystem (loki:fs)
 
-`loki_fs.register(vm)` adds the in-memory module `loki:fs` (package `loki_fs`, `loki/fs/fs.odin`, `core:os` only, no SDL). It declares the `fs.Path` and `fs.File` interfaces that every provider implements (local, network, virtual) and the local provider: `fs.local(path)` returns an `fs.LocalPath`. `LocalPath` and `LocalFile` are Loki structs whose methods call Odin natives with `this`; natives report failure through the object's `error` field. The README section is the contract a new provider must follow. `name` and `error` were added to the user's original interface sketch.
+`loki_fs.register(vm)` adds the in-memory module `loki:fs` (package `loki_fs`, `loki/fs/fs.odin`, `core:os` only, no SDL). It declares the `fs.Path` and `fs.File` interfaces that every provider implements (local, network, virtual) and the local provider: `fs.local(path)` returns an `fs.LocalPath`. `LocalPath` and `LocalFile` are Loki structs whose methods call Odin natives with `this`; natives report failure through the object's `error` field. The README section is the contract a new provider must follow. `fs.File` is an `io.BinaryIO` plus `type`, `name` and `delete`; it has no text calls by design. The read position, "already replaced" and closed flags live in the `LocalFile` struct, since no OS handle stays open. `name` and `error` were added to the user's original interface sketch.
+
+## Networking (loki:net)
+
+`loki_net.register(vm)` adds the in-memory module `loki:net` (package `loki_net`, `loki/net/`, on `core:net`, no SDL). `net.Connection` is an `io.BinaryIO` plus `address`, `port`, `timeout`, `ready` and `finish`; `net.Listener` hands them out. TCP only: UDP isn't a byte stream, so it would need its own interface.
+
+- **Handles.** Script objects hold a number naming an entry in one mutex-guarded table for the whole process, so a copy sent to a worker is the same connection. Numbers are never reused. An entry counts the calls using it, and the last one closes the OS socket, so `close()` is safe while another thread waits.
+- **Waiting.** Sockets are non-blocking. Waiting calls poll in slices of at most 100 ms and check the entry's `closed` flag. `shutdown()` sets that flag everywhere, so it must run before `vm_destroy`, which joins the workers.
+- **Platform code.** `net_windows.odin` and `net_posix.odin` hold only what `core:net` lacks: poll, and a connect with a time limit. The posix file has been type-checked for Linux, macOS and FreeBSD but never run.
 
 ## Runner, build and tooling
 

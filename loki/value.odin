@@ -7,7 +7,7 @@ import "core:fmt"
 // Static types (owned by a Program's arena)
 // ---------------------------------------------------------------------------
 
-Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune }
+Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type }
 
 Type :: struct {
 	kind:    Type_Kind,
@@ -47,7 +47,7 @@ Method :: struct {
 
 // Types whose values are references (and may be null).
 is_ref_type :: #force_inline proc(t: ^Type) -> bool {
-	return t.kind == .Struct || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue
+	return t.kind == .Struct || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue || t.kind == .Type
 }
 
 // ---------------------------------------------------------------------------
@@ -60,24 +60,28 @@ is_ref_type :: #force_inline proc(t: ^Type) -> bool {
 // are reclaimed by the cycle collector at the bottom of this file.
 //
 //   string  -> immutable bytes; the value is a view (obj, off, len)
+//   binary  -> immutable bytes, any values; shares the string's object, so the
+//              two convert without copying
 //   T[]     -> array object;    the value is a view (obj, off, len)
 //   struct  -> struct object, shared by assignment (use clone() to copy)
 //   map     -> map object, shared by assignment (never null)
 //   fn(..)  -> function object: a function plus an optional bound receiver
 //              and captured values (null when unset)
+//   Type    -> points at a type of the program; not refcounted (reflect.odin)
 //   null    -> kind .Nil
 
-Value_Kind :: enum u8 { Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue }
+Value_Kind :: enum u8 { Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue, Bin, Type }
 
 Value :: struct {
 	kind: Value_Kind,
-	off:  i32, // view offset (Str, Slice)
-	len:  i32, // view length (Str, Slice)
+	off:  i32, // view offset (Str, Bin, Slice)
+	len:  i32, // view length (Str, Bin, Slice)
 	using u: struct #raw_union {
 		i:   i64,
 		f:   f64,
 		b:   bool,
 		obj: ^Obj,
+		type: ^Type,
 	},
 }
 
@@ -142,7 +146,7 @@ val_obj :: #force_inline proc(kind: Value_Kind, o: ^Obj) -> (v: Value) {
 }
 
 is_ref :: #force_inline proc(k: Value_Kind) -> bool {
-	return k == .Str || k == .Slice || k == .Struct || k == .Map || k == .Func || k == .Queue
+	return k == .Str || k == .Bin || k == .Slice || k == .Struct || k == .Map || k == .Func || k == .Queue
 }
 
 // Live (non-null, non-immortal) object behind a value, or nil.
@@ -361,6 +365,13 @@ make_string :: proc(s: string) -> (v: Value) {
 	return
 }
 
+// A binary holding a copy of `data`.
+make_binary :: proc(data: []u8) -> Value {
+	v := make_string(string(data))
+	v.kind = .Bin
+	return v
+}
+
 // Immortal string owned by a program arena (string constants).
 make_const_string :: proc(s: string) -> (v: Value) {
 	v.kind = .Str
@@ -374,13 +385,14 @@ make_const_string :: proc(s: string) -> (v: Value) {
 	return
 }
 
-// Borrowed view of a string value's bytes. Valid while the value is alive.
+// Borrowed view of a string or binary value's bytes. Valid while the value is alive.
 str_view :: #force_inline proc(v: Value) -> string {
 	if v.obj == nil do return ""
 	so := (^Str_Obj)(v.obj)
 	return string(so.data[v.off:v.off + v.len])
 }
 
+// Two strings or two binaries.
 concat :: proc(x, y: Value) -> Value {
 	a, b := str_view(x), str_view(y)
 	if len(b) == 0 { retain(x); return x }
@@ -391,7 +403,7 @@ concat :: proc(x, y: Value) -> Value {
 	so.data = make([]u8, len(a) + len(b))
 	copy(so.data, a)
 	copy(so.data[len(a):], b)
-	v := val_obj(.Str, &so.hdr)
+	v := val_obj(x.kind, &so.hdr)
 	v.len = i32(len(so.data))
 	return v
 }
@@ -538,6 +550,7 @@ zero_value :: proc(t: ^Type) -> (v: Value) {
 	case .Float:  v.kind = .Float
 	case .Bool:   v.kind = .Bool
 	case .String: v.kind = .Str
+	case .Binary: v.kind = .Bin
 	case .Slice:  v.kind = .Slice
 	}
 	return
@@ -559,6 +572,11 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		if quote_strings do strings.write_byte(b, '"')
 		strings.write_string(b, str_view(v))
 		if quote_strings do strings.write_byte(b, '"')
+	case .Bin:
+		data := transmute([]u8)str_view(v)
+		fmt.sbprintf(b, "<binary %d:", len(data))
+		for x in data[:min(len(data), 16)] do fmt.sbprintf(b, " %02x", x)
+		strings.write_string(b, " ...>" if len(data) > 16 else ">")
 	case .Slice:
 		strings.write_byte(b, '[')
 		for item, i in slice_items(v) {
@@ -594,6 +612,8 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		fmt.sbprintf(b, "<fn %s>", fo.func.name)
 	case .Queue:
 		strings.write_string(b, "<MessageQueue>")
+	case .Type:
+		strings.write_string(b, type_name(v.type))
 	}
 }
 
@@ -625,6 +645,7 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 	case .Float:  return v.kind == .Float
 	case .Bool:   return v.kind == .Bool
 	case .String: return v.kind == .Str
+	case .Binary: return v.kind == .Bin
 	case .Slice:
 		if v.kind != .Slice do return false
 		if v.obj == nil do return true
@@ -635,6 +656,8 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 		return v.kind == .Func
 	case .Queue:
 		return v.kind == .Queue
+	case .Type:
+		return v.kind == .Type
 	case .Map:
 		if v.kind != .Map do return false
 		m := (^Map_Obj)(v.obj)
@@ -650,7 +673,7 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 // Structural (duck typed) interface check.
 //  - a struct satisfies an interface if it has every required field (same
 //    name and type) and every required method (same name and signature)
-//  - strings and slices satisfy a required `int len;` field
+//  - strings, binaries and slices satisfy a required `int len;` field
 //  - anything satisfies an empty interface
 // `rv` is used when `t` is nil (primitive / string / slice runtime values).
 satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
@@ -663,10 +686,12 @@ satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
 		case .Float: kind = .Float
 		case .Bool:  kind = .Bool
 		case .Str:   kind = .String
+		case .Bin:   kind = .Binary
 		case .Slice: kind = .Slice
 		case .Map:   kind = .Map
 		case .Func:  kind = .Func
 		case .Queue: kind = .Queue
+		case .Type:  kind = .Type
 		case:        return false
 		}
 	}
@@ -681,7 +706,7 @@ satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
 					break
 				}
 			}
-		} else if (kind == .String || kind == .Slice || kind == .Map) && f.name == "len" && f.type.kind == .Int {
+		} else if (kind == .String || kind == .Binary || kind == .Slice || kind == .Map) && f.name == "len" && f.type.kind == .Int {
 			ok = true
 		}
 		if !ok do return false

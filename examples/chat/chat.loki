@@ -1,0 +1,100 @@
+// A chat server and its clients in one program, over real sockets.
+//
+//     loki examples/chat/chat.loki
+//
+// Run it on its own and it talks to itself. The pieces are what a game needs:
+//
+//   - messages are structs, sent with loki:pack
+//   - the server never blocks: each turn it asks every connection ready(0), as
+//     a game would once a frame
+//   - each client waits for messages in its own thread
+import "loki:net";
+import "loki:pack";
+
+struct Message { string from; string text; }
+
+struct User { net.Connection c; string name; }
+
+// --- server -------------------------------------------------------------------
+
+struct Server {
+    net.Listener listener;
+    User[] users;
+
+    void turn() {
+        if (listener.ready(10)) {               // the only wait: 10 ms at most
+            net.Connection c = listener.accept();
+            if (c != null) {
+                c.timeout = 1000;               // don't let one slow client hold up the rest
+                users.push(User{.c = c, .name = "?"});
+            }
+        }
+        User[] still_here;
+        for (User u : users) if (serve(u)) still_here.push(u);
+        users = still_here;
+    }
+
+    // False once this user is gone.
+    bool serve(User u) {
+        while (u.c.ready(0)) {
+            pack.Result r = pack.read(u.c, type_of(Message));
+            if (r.at_end || r.error != "") {
+                u.c.close();
+                print("[server]", u.name, "left", r.error);
+                return false;
+            }
+            Message m = Message(r.value);
+            u.name = m.from;
+            print("[server]", m.from + ":", m.text);
+            for (User other : users) if (other != u) pack.write(other.c, m);
+        }
+        return true;
+    }
+}
+
+// --- client -------------------------------------------------------------------
+
+struct Login { string name; int port; string[] lines; int expect; }
+
+void client(MessageQueue q, Any state) {
+    Login me = Login(state);
+    net.Connection c = net.connect("localhost", me.port);
+    if (c.error != "") {
+        print(me.name, "can't connect:", c.error);
+        return;
+    }
+    pack.write(c, Message{me.name, "hi, I'm " + me.name});
+    q.recv();                                   // until everyone is here
+    for (string line : me.lines) pack.write(c, Message{me.name, line});
+
+    int heard = 0;
+    while (heard < me.expect) {
+        pack.Result r = pack.read(c, type_of(Message));     // waits
+        if (r.at_end || r.error != "") break;
+        Message m = Message(r.value);
+        if (!(m.text like "hi, I'm *")) {
+            print("   ", me.name, "hears", m.from + ":", m.text);
+            heard++;
+        }
+    }
+    c.close();
+}
+
+int main() {
+    Server s = Server{.listener = net.listen("localhost", 0)};      // 0: any free port
+    if (s.listener.error != "") {
+        print("can't listen:", s.listener.error);
+        return 1;
+    }
+    pack.max_size = 65536;                      // nobody needs to send more than this
+    print("[server] listening on port", s.listener.port);
+
+    MessageQueue ann = spawn(client, Login{"ann", s.listener.port, ["shall we play?", "bring a torch"], 1});
+    MessageQueue bob = spawn(client, Login{"bob", s.listener.port, ["yes! 🎮"], 2});
+    while (s.users.len < 2) s.turn();
+    ann.send("go");
+    bob.send("go");
+    while (s.users.len > 0) s.turn();
+    s.listener.close();
+    return 0;
+}

@@ -16,8 +16,8 @@ MODULE :: `
 //     fs.Path saves = fs.local("saves");             // null if it doesn't exist
 //     fs.File f = saves.create("slot1.txt", "rw");
 //     if (f == null) print(saves.error);
-//     f.write("level=3");
-//     for (fs.Path p : saves.list("*.txt")) print(p.name, p.open("r").read());
+//     io.text(f).write("level=3");                // with import "loki:io";
+//     for (fs.Path p : saves.list("*.txt")) print(p.name, io.text(p.open("r")).read_all());
 //
 // Take fs.Path and fs.File in your own functions and they work with every
 // provider. A provider is any two structs with these members.
@@ -26,20 +26,24 @@ MODULE :: `
 // return a Path or File return null when they fail.
 //
 // mode says what a File may do, as a combination of:
-//     r  read     w  write, append, delete     a  append
-// Opening never changes the file: write() replaces the contents.
+//     r  read     w  write, delete     a  write at the end
+// Opening never changes the file. With w, the first write() replaces the
+// contents and the next ones continue; with a, every write() adds to the end.
 //
 // Names are single names, not paths: no separators and no "..".
 
 enum PathType { File, Directory }
 
+// A file is an io.BinaryIO: a stream of bytes. For text, wrap it in io.text().
 interface File {
     PathType type;
     string name;
+    // io.BinaryIO
     string error;
-    string read();                  // all of it
-    void write(string content);     // replaces the contents
-    void append(string content);    // adds to the end
+    binary read(int count);
+    void write(binary data);
+    void close();
+
     void delete();
 }
 
@@ -65,9 +69,12 @@ struct LocalFile {
     string error;
     string path;
     string mode;
-    string read() { return local_read(this); }
-    void write(string content) { local_write(this, content); }
-    void append(string content) { local_append(this, content); }
+    int pos;         // where read() continues
+    bool started;    // write() has replaced the old contents
+    bool closed;
+    binary read(int count) { return local_read(this, count); }
+    void write(binary data) { local_write(this, data); }
+    void close() { closed = true; error = ""; }
     void delete() { local_delete(this); }
 }
 
@@ -83,9 +90,8 @@ struct LocalPath {
     File open(string mode) { return local_open(this, mode); }
 }
 
-extern string    local_read(LocalFile f);
-extern void      local_write(LocalFile f, string content);
-extern void      local_append(LocalFile f, string content);
+extern binary    local_read(LocalFile f, int count);
+extern void      local_write(LocalFile f, binary data);
 extern void      local_delete(LocalFile f);
 extern Path[]    local_list(LocalPath p, string pattern);
 extern LocalPath local_mkdir(LocalPath p, string name);
@@ -100,7 +106,6 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "fs.local", local)
 	loki.vm_bind(vm, "fs.local_read", local_read)
 	loki.vm_bind(vm, "fs.local_write", local_write)
-	loki.vm_bind(vm, "fs.local_append", local_append)
 	loki.vm_bind(vm, "fs.local_delete", local_delete)
 	loki.vm_bind(vm, "fs.local_list", local_list)
 	loki.vm_bind(vm, "fs.local_mkdir", local_mkdir)
@@ -320,38 +325,72 @@ local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 // --- File ---------------------------------------------------------------------
 
 @(private)
-local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self := a[0]
-	if !allowed(vm, self, "r", "not opened for reading") do return loki.vm_string(vm, "")
-	data, err := os.read_entire_file(field(self, "path"), context.allocator)
-	defer delete(data)
-	if !check(vm, self, err) do return loki.vm_string(vm, "")
-	if len(data) > int(max(i32)) { // string lengths are 32-bit
-		set_error(vm, self, "file too large")
-		return loki.vm_string(vm, "")
-	}
-	return loki.vm_string(vm, string(data))
+is_open :: proc(vm: ^loki.VM, self: loki.Value) -> bool {
+	closed, _ := loki.struct_field(self, "closed")
+	if loki.as_bool(closed) do set_error(vm, self, "closed")
+	return !loki.as_bool(closed)
 }
 
+// The next `count` bytes. The file is only open during the call: the object
+// keeps the position.
+@(private)
+local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	self, count := a[0], loki.as_int(a[1])
+	if !is_open(vm, self) || !allowed(vm, self, "r", "not opened for reading") do return loki.vm_binary(vm, nil)
+	if count < 0 {
+		set_error(vm, self, "count is negative")
+		return loki.vm_binary(vm, nil)
+	}
+	f, err := os.open(field(self, "path"))
+	if !check(vm, self, err) do return loki.vm_binary(vm, nil)
+	defer os.close(f)
+	size, serr := os.file_size(f)
+	if !check(vm, self, serr) do return loki.vm_binary(vm, nil)
+
+	pos_v, _ := loki.struct_field(self, "pos")
+	pos := loki.as_int(pos_v)
+	n := min(count, size - pos) // never allocates more than the file holds
+	if n <= 0 do return loki.vm_binary(vm, nil)
+	if n > i64(max(i32)) {
+		set_error(vm, self, "count is too large")
+		return loki.vm_binary(vm, nil)
+	}
+	buf := make([]u8, n)
+	defer delete(buf)
+	got := 0
+	for got < len(buf) {
+		k, rerr := os.read_at(f, buf[got:], pos + i64(got))
+		got += k
+		if rerr == .EOF || (rerr == nil && k == 0) do break // it shrank meanwhile
+		if !check(vm, self, rerr) do return loki.vm_binary(vm, nil)
+	}
+	loki.struct_set(self, "pos", loki.int_value(pos + i64(got)))
+	return loki.vm_binary(vm, buf[:got])
+}
+
+@(private)
+put :: proc(vm: ^loki.VM, self: loki.Value, data: []u8, replace: bool) -> bool {
+	flags := os.O_WRONLY | os.O_CREATE | (os.O_TRUNC if replace else os.O_APPEND)
+	f, err := os.open(field(self, "path"), flags, os.Permissions_Read_All + {.Write_User})
+	if !check(vm, self, err) do return false
+	defer os.close(f)
+	if replace do loki.struct_set(self, "pos", loki.int_value(0))
+	if len(data) == 0 do return true
+	_, werr := os.write(f, data)
+	return check(vm, self, werr)
+}
+
+// The first call replaces the contents and later ones continue, so a loop of
+// writes builds the file. With "a" in the mode every call adds to the end.
 @(private)
 local_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self := a[0]
-	if allowed(vm, self, "w", "not opened for writing") {
-		check(vm, self, os.write_entire_file(field(self, "path"), loki.as_string(a[1])))
+	if !is_open(vm, self) || !allowed(vm, self, "wa", "not opened for writing") do return {}
+	started, _ := loki.struct_field(self, "started")
+	replace := !loki.as_bool(started) && !strings.contains_any(field(self, "mode"), "a")
+	if put(vm, self, loki.as_bytes(a[1]), replace) {
+		loki.struct_set(self, "started", loki.bool_value(true))
 	}
-	return {}
-}
-
-@(private)
-local_append :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	self := a[0]
-	if !allowed(vm, self, "wa", "not opened for appending") do return {}
-	flags := os.O_WRONLY | os.O_APPEND | os.O_CREATE
-	f, err := os.open(field(self, "path"), flags, os.Permissions_Read_All + {.Write_User})
-	if !check(vm, self, err) do return {}
-	defer os.close(f)
-	_, werr := os.write_string(f, loki.as_string(a[1]))
-	check(vm, self, werr)
 	return {}
 }
 

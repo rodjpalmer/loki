@@ -1,0 +1,52 @@
+// Saving and loading a game: as JSON to read and edit, and as compact binary.
+// Run from the repository root:
+//     loki examples/saving/saving.loki
+import "loki:fs";
+import "loki:io";
+import "loki:json";
+import "loki:pack";
+
+enum Class { Fighter, Mage, Thief }
+
+interface Entity { string name; void update(); }
+struct Slime  { string name; int size; void update() { size++; } }
+struct Ghost  { string name; bool visible; void update() { visible = !visible; } }
+
+struct Player { string name; Class class; int hp; map[string]int bag; }
+struct World  { int level; Player player; Entity[] entities; }
+
+World new_world() {
+    World w = {.level = 3, .player = Player{"Zoë", .Mage, 25, {"potion": 2, "key": 1}}};
+    w.entities.push(Slime{"Blob", 4});
+    w.entities.push(Ghost{"Boo", true});
+    return w;
+}
+
+int main() {
+    fs.Path here = fs.local("examples/saving");
+    if (here == null) { print("run this from the repository root"); return 1; }
+    World world = new_world();
+
+    // JSON, laid out for people
+    string text = json.encode_pretty(world);
+    print(text);
+    json.Result edited = json.decode(text, type_of(World));
+    print("the entities are themselves again:", World(edited.value).entities);
+
+    // the same world as binary, in a file
+    fs.File save = here.create("world.save", "rw");
+    if (save == null) { print("can't save:", here.error); return 1; }
+    if (!pack.write(save, world)) print("can't save:", save.error);
+
+    pack.Result r = pack.read(save, type_of(World));
+    if (r.error != "") { print("can't load:", r.error); return 1; }
+    World loaded = World(r.value);
+    for (Entity e : loaded.entities) e.update();
+    print("loaded:", loaded);
+    print("bytes as JSON:", json.encode(world).len, "| as binary:", pack.encode(world).len);
+    save.delete();
+
+    // a mistake in the data says where it is
+    print(json.decode("{\"player\": {\"hp\": \"lots\"}}", type_of(World)).error);
+    return 0;
+}
