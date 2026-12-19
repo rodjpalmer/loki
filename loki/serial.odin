@@ -213,7 +213,7 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 	case .Struct:
 		so := (^Struct_Obj)(v.obj)
 		n := 1 if tagged else 0
-		for f in t.fields do if is_saved_field(f.type) do n += 1
+		for f in t.fields do if is_saved_field(f.type) && !field_skipped(f) do n += 1
 		enc_open(e, n, true)
 		i := 0
 		if tagged {
@@ -223,10 +223,10 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 			enc_str(e, t.name)
 		}
 		for f, fi in t.fields {
-			if !is_saved_field(f.type) do continue
+			if !is_saved_field(f.type) || field_skipped(f) do continue
 			enc_item(e, i)
 			i += 1
-			enc_key(e, f.name)
+			enc_key(e, field_wire_name(f))
 			if !enc_value(e, so.fields[fi], f.type) {
 				e.path = fmt.tprintf(".%s%s", f.name, e.path)
 				return false
@@ -974,8 +974,8 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 			for i := 0; i < len(n.items); i += 2 {
 				key := &n.items[i]
 				if key.type != .Str do continue
-				fi := field_index(t, key.s)
-				if fi < 0 || !is_saved_field(t.fields[fi].type) do continue // from another version
+				fi := field_index_wire(t, key.s)
+				if fi < 0 do continue // from another version or @skip
 				x, good := dec_value(d, &n.items[i + 1], t.fields[fi].type)
 				if !good {
 					d.path = fmt.tprintf(".%s%s", key.s, d.path)
@@ -990,6 +990,27 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 		}
 	}
 	return {}, dec_fail(d, n.at, "expected a '%s', got %s", type_name(t), node_name(n))
+}
+
+@(private)
+field_skipped :: proc(f: Field) -> bool {
+	_, ok := field_tag(f, "skip")
+	return ok
+}
+
+@(private)
+field_wire_name :: proc(f: Field) -> string {
+	if v, ok := field_tag(f, "rename"); ok && v != "" do return v
+	return f.name
+}
+
+@(private)
+field_index_wire :: proc(t: ^Type, wire: string) -> int {
+	for f, i in t.fields {
+		if !is_saved_field(f.type) || field_skipped(f) do continue
+		if field_wire_name(f) == wire do return i
+	}
+	return -1
 }
 
 @(private)

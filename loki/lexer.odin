@@ -10,7 +10,7 @@ Tok :: enum u8 {
 	Ident, Int, Float, String, Char,
 
 	LParen, RParen, LBrace, RBrace, LBracket, RBracket,
-	Comma, Semi, Colon, Dot, DotDot, Question,
+	Comma, Semi, Colon, Dot, DotDot, Question, QuestionDot, QuestionQuestion, At,
 
 	Plus, Minus, Star, Slash, Percent,
 	Amp, Pipe, Caret, Tilde, Bang, Shl, Shr,
@@ -23,6 +23,7 @@ Tok :: enum u8 {
 	K_If, K_Else, K_While, K_For, K_Return, K_Break, K_Continue,
 	K_True, K_False, K_Auto, K_This, K_Is, K_Make,
 	K_Enum, K_Switch, K_Case, K_Default, K_Map, K_Fn, K_Typedef, K_Spawn, K_Import, K_Try,
+	K_Const, K_Defer,
 }
 
 Token :: struct {
@@ -59,6 +60,8 @@ keyword_kind :: proc(word: string) -> (Tok, bool) {
 	case "spawn":     return .K_Spawn, true
 	case "import":    return .K_Import, true
 	case "try":       return .K_Try, true
+	case "const":     return .K_Const, true
+	case "defer":     return .K_Defer, true
 	case "switch":    return .K_Switch, true
 	case "case":      return .K_Case, true
 	case "default":   return .K_Default, true
@@ -86,6 +89,11 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 
 	add :: proc(toks: ^[dynamic]Token, k: Tok, line: int) {
 		append(toks, Token{kind = k, line = line})
+	}
+
+	// Skip optional Unix shebang on line 1 (#!/usr/bin/env loki)
+	if n >= 2 && src[0] == '#' && src[1] == '!' {
+		for i < n && src[i] != '\n' do i += 1
 	}
 
 	for i < n {
@@ -246,6 +254,8 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 		case c == '-' && next == '>': kind = .Arrow
 		case c == '|' && next == '>': kind = .PipeGt
 		case c == '.' && next == '.': kind = .DotDot
+		case c == '?' && next == '.': kind = .QuestionDot
+		case c == '?' && next == '?': kind = .QuestionQuestion
 		case:
 			two = false
 			switch c {
@@ -260,6 +270,7 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 			case ':': kind = .Colon
 			case '.': kind = .Dot
 			case '?': kind = .Question
+			case '@': kind = .At
 			case '+': kind = .Plus
 			case '-': kind = .Minus
 			case '*': kind = .Star
@@ -360,6 +371,9 @@ tok_name :: proc(k: Tok) -> string {
 	case .Dot: return "'.'"
 	case .DotDot: return "'..'"
 	case .PipeGt: return "'|>'"
+	case .QuestionDot: return "'?.'"
+	case .QuestionQuestion: return "'??'"
+	case .At: return "'@'"
 	case .Eq: return "'='"
 	}
 	return fmt.tprintf("%v", k)

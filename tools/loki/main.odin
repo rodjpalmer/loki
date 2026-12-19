@@ -28,6 +28,7 @@
 //     -tick:N                call tick() N times a second (default 60)
 //     -collection:name=dir   add an import collection: import "name:module";
 //     -check                 compile only: report errors and exit
+//     -test                  run all `test "..." { ... }` blocks and exit
 //     -dis:function          print a function's bytecode and exit
 //
 // The std collection is found automatically: ./std, then next to the
@@ -54,13 +55,15 @@ import loki_fs "../../loki/fs"
 import loki_net "../../loki/net"
 import loki_sdl3 "../../loki/sdl3"
 import loki_synth "../../loki/synth"
+import loki_sys "../../loki/sys"
 import SDL "vendor:sdl3"
 
-USAGE :: `usage: loki [options] script.loki
+USAGE :: `usage: loki [options] script.loki [-- script args...]
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
   -collection:name=dir   add an import collection (import "name:module";)
   -check                 compile only
+  -test                  run all test "..." { ... } blocks
   -dis:function          print a function's bytecode
 `
 
@@ -71,12 +74,20 @@ main :: proc() {
 run :: proc() -> int {
 	script := ""
 	check_only := false
+	run_tests := false
 	dis := ""
 	has_std := false
 	collections: [dynamic][2]string
 	defer delete(collections)
+	script_args: [dynamic]string
+	defer delete(script_args)
 
 	for arg in os.args[1:] {
+		if script != "" {
+			if len(script_args) == 0 && arg == "--" do continue
+			append(&script_args, arg)
+			continue
+		}
 		switch {
 		case strings.has_prefix(arg, "-collection:"):
 			spec := arg[len("-collection:"):]
@@ -103,6 +114,8 @@ run :: proc() -> int {
 			clock.tick_rate = n
 		case arg == "-check":
 			check_only = true
+		case arg == "-test":
+			run_tests = true
 		case strings.has_prefix(arg, "-dis:"):
 			dis = arg[len("-dis:"):]
 		case arg == "-h" || arg == "-help" || arg == "--help":
@@ -113,10 +126,6 @@ run :: proc() -> int {
 			fmt.eprint(USAGE)
 			return 2
 		case:
-			if script != "" {
-				fmt.eprintln("loki: one script at a time (got", script, "and", arg, ")")
-				return 2
-			}
 			script = arg
 		}
 	}
@@ -132,6 +141,7 @@ run :: proc() -> int {
 	loki_synth.register(vm)
 	defer loki_synth.shutdown()
 	loki_fs.register(vm)
+	loki_sys.register(vm, script_args[:])
 	loki_data.register(vm)
 	defer loki_data.shutdown()
 	loki_net.register(vm)
@@ -158,6 +168,25 @@ run :: proc() -> int {
 		}
 		fmt.print(loki.vm_disassemble(vm, dis))
 		return 0
+	}
+	if run_tests {
+		total := loki.vm_test_count(vm)
+		if total == 0 {
+			fmt.println("0 tests found")
+			return 0
+		}
+		passed := 0
+		for i in 0 ..< total {
+			name, err, ok := loki.vm_run_test(vm, i)
+			if ok {
+				fmt.printf("PASS  %s\n", name)
+				passed += 1
+			} else {
+				fmt.printf("FAIL  %s\n  %s\n", name, err)
+			}
+		}
+		fmt.printf("%d/%d tests passed\n", passed, total)
+		return 0 if passed == total else 1
 	}
 
 	if loki.vm_has_function(vm, "frame") do return run_game(vm, script)

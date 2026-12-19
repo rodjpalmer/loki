@@ -19,7 +19,32 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 | `MessageQueue` | one end of a channel to a spawned function | `null` |
 | `Any` | any value | `null` |
 | `Type` | a type as a value | `null` |
+| `T!` | a function return type: either a `T` or an `Error` | |
 | `void` | no value; for functions only | |
+
+## Errors (`T!`)
+
+Functions that can fail return `T!` (or `void!`). Callers must handle the error with `try` (pass it on) or `else` (provide a fallback or block):
+
+```c
+enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
+struct Error { ErrorKind kind; string message; }
+
+int! read_port(string text) {
+    int p = try parse_int(text);
+    if (p < 1 || p > 65535) return error(.Invalid, "port out of range");
+    return p;
+}
+
+int port = read_port(raw) else 8080;
+```
+
+Runtime errors (`assert`, null dereference, bounds check) include a full call-stack traceback (`called from file:line in func()`).
+
+### Literals
+
+- **Raw / multiline strings:** backtick strings `` `line 1\nline 2` `` preserve characters verbatim (no escape processing; CRLF normalized to LF).
+- **Binary & hex integers:** `0b1010_0101`, `0xFF_80`, `1_000_000`.
 
 ### Conversions
 
@@ -27,26 +52,36 @@ Only `int` becomes `float` by itself. Everything else is written out: `int(x)`, 
 
 ## Declarations
 
-The type comes first. `auto` takes it from the value. Functions have no keyword in front.
+The type comes first. `auto` takes it from the value. Prefix with `const` to make a global or local read-only (reassignment is a compile error, and `const` globals re-evaluate on hot reload instead of keeping stale values). Functions have no keyword in front and may have trailing default parameter values.
 
 ```c
 int lives = 3;
+const int MAX_LIVES = 5;
 auto title = "Loki";
 int[] scores = [10, 20, 30];
 map[string]int stock = {"sword": 1, "potion": 3};
 
-int add(int a, int b) { return a + b; }
+int add(int a, int b = 1) { return a + b; }
 
-void greet(string who) { print("hello", who); }
+void greet(string who = "world") { print("hello", who); }
 ```
 
-## Structs
+## Structs and Field Tags
 
 ```c
 struct Vec2 {
     float x, y;
     float length() { return sqrt(x * x + y * y); }      // fields are in scope
-    void move(float dx, float dy) { x += dx; y += dy; }
+    void move(float dx, float dy = 0.0) { x += dx; y += dy; }
+}
+
+struct Player {
+    @rename("hp")
+    @range(0, 100)
+    int health;
+
+    @skip
+    string cached_label;
 }
 
 void main() {
@@ -60,20 +95,43 @@ void main() {
 
 Structs are references: `==` asks whether two are the same object. `clone` is shallow. `this` is available inside methods.
 
+Struct fields may carry `@tag` or `@tag(arg)` metadata annotations before the field type. Tags are exposed via reflection (`TypeField.tags`, `has_tag`, `tag`) and honored by `loki:json` and `loki:pack` (`@skip`, `@rename("wire_name")`).
+
+## Null Safety (`?.`, `??`)
+
+- **`a ?? b`** (null coalescing): evaluates `a`; if non-null, returns `a` without evaluating `b`; if `null`, evaluates and returns `b`.
+- **`x?.field` / `x?.method(args)`** (null-conditional access): if `x` is `null`, short-circuits without evaluating arguments and yields `null` (for reference types) or the field/return type's zero value (for value types; no-op for `void` methods).
+
+```c
+string label = node?.next?.label ?? "none";
+node?.bump(1);
+```
+
 ## Interfaces
 
 ```c
 interface Shape { float area(); }
 
-struct Circle { float r; float area() { return 3.14159 * r * r; } }
+struct Circle { float r; float area() { return PI * r * r; } }
 
 void show(Shape s) {
     print(s.area());
-    if (s is Circle) print("radius", Circle(s).r);      // test, then cast
+    if (s is Circle c) print("radius", c.r);            // smart `is` binding
 }
 ```
 
 Any struct with the members fits. Nothing is declared on the struct.
+
+## Defer
+
+`defer stmt;` or `defer { ... }` schedules cleanup to run in **LIFO** order when the enclosing scope exits — whether via normal block end, `return` (after evaluating any return expression), `try` error propagation, `break`, or `continue`. `return`, `break`, and `continue` are not allowed inside a `defer`.
+
+```c
+void! save_data(fs.File f, string text) {
+    defer f.close();
+    try io.StringIO{f}.write_line(text);
+}
+```
 
 ## Slices and Maps
 
@@ -126,11 +184,25 @@ void act(Mood m, string line) {
 
 There is no fallthrough. Cases can also be ranges (`case 90..100:`) and have guards (`case like "*?" if !muted:`). `like` matches case exactly, `ilike` ignores it.
 
+Use `switch! (enum_val) { ... }` to require **exhaustive** handling of every enum member at compile time (when there is no `default:`).
+
+On an `interface` or `Any` value, `switch` supports **type cases** with optional variable binding and guards:
+
+```c
+switch (enemy) {
+    case Orc o: print("orc rage", o.rage);
+    case Slime s if s.size > 3: print("big slime");
+    case Ghost: print("ghost");
+    default: print("unknown");
+}
+```
+
 ## Loops
 
 ```c
 void loops(int[] list, map[string]int stock, string text) {
     for (int i = 0; i < 3; i++) print(i);
+    for (int i : 0..5) print(i);                    // half-open range [0, 5)
     for (int x : list) print(x);                    // elements
     for (int i, int x : list) print(i, x);          // index and element
     for (string k, int v : stock) print(k, v);      // keys and values
@@ -150,7 +222,19 @@ void loops(int[] list, map[string]int stock, string text) {
 | `Any[] items_of(Any v)` | a slice's elements, or a map's values |
 | `Any[] keys_of(Any map_value)` | in the same order |
 
-A `TypeField` has `name`, `type`, `get(obj)` and `set(obj, value)`.
+A `TypeField` has `name`, `type`, `tags` (`map[string]string`), `has_tag(key)`, `tag(key, fallback = "")`, `get(obj)` and `set(obj, value)`.
+
+## Built-in Tests
+
+Top-level `test "description" { ... }` blocks compile as `void!` test functions (so both `assert(...)` and `try` work inside them) and are run with `loki -test script.loki`:
+
+```c
+test "math basics" {
+    assert(add(2, 3) == 5);
+    int n = try parse_int("42");
+    assert(n == 42);
+}
+```
 
 ## Spawned Functions
 
@@ -165,21 +249,32 @@ A `TypeField` has `name`, `type`, `get(obj)` and `set(obj, value)`.
 | `void close()` | this end won't send any more |
 | `bool closed()` | the other side is gone and nothing is left |
 
+## Pipes, Comprehensions, and Queries
+
+- **Function pipe (`|>`):** `raw |> trim |> lower |> replace("-", "_")` desugars left-to-right (`x |> f(a)` → `f(x, a)`).
+- **List comprehension:** `[e.name for e in enemies if e.hp > 0]` and `[x * 2 for x in nums]`.
+- **Query pipelines (`from ... |> ...`):** `where`, `[left] join ... on`, `derive`, `group ... aggregate`, `distinct [by]`, `order`, `skip`, `take`, `select`, `union [all]` / `intersect` / `except`, and `to_batch` — works over slices (`T[]`), `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>`. See [`loki:data`](data.md).
+
 ## Global Functions
 
-`print(...)` writes its arguments with spaces between them. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
+`print(...)` writes its arguments with spaces between them. `format(tmpl, ...)` formats a string supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names and runes). `assert(cond)` / `assert(cond, msg)` checks invariants and raises a runtime error with a full stack trace on failure. `sort(slice)` sorts primitive slices in place; `sort(slice, cmp)` performs a stable in-place sort using `fn(T, T) -> bool`. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
 
 ### Numbers
 
+Constants: `const float PI`, `const float TAU`.
+
 | Signature | Notes |
 |---|---|
-| `float sqrt(float x)`, `float pow(float x, float y)`, `float abs(float x)` | |
-| `float sin(float x)`, `float cos(float x)`, `float tan(float x)`, `float atan2(float y, float x)` | radians |
+| `float sqrt(float x)`, `float pow(float x, float y)`, `float abs(float x)`, `float sign(float x)` | |
+| `float sin(float x)`, `float cos(float x)`, `float tan(float x)`, `float asin(float x)`, `float acos(float x)`, `float atan2(float y, float x)` | radians |
+| `float log(float x)`, `float log2(float x)`, `float log10(float x)`, `float exp(float x)` | |
 | `float floor(float x)`, `float ceil(float x)`, `float round(float x)` | |
 | `float min(float a, float b)`, `float max(float a, float b)`, `float clamp(float x, float lo, float hi)` | |
-| `float lerp(float a, float b, float t)` | from `a` to `b` as `t` goes from 0 to 1 |
+| `float lerp(float a, float b, float t)`, `float move_toward(float cur, float target, float max_delta)` | |
+| `float remap(float x, float in_lo, float in_hi, float out_lo, float out_hi)`, `float wrap(float x, float lo, float hi)` | |
+| `bool is_nan(float x)`, `bool is_inf(float x)` | |
 | `int imin(int a, int b)`, `int imax(int a, int b)`, `int iabs(int x)` | the same for ints |
-| `float rand()`, `int rand_int(int lo, int hi)` | random numbers |
+| `float rand()`, `int rand_int(int lo, int hi)`, `void rand_seed(int seed)` | random numbers (for per-instance PRNGs see [`loki:math`](math.md)) |
 
 ### Text, in characters
 
@@ -197,7 +292,7 @@ A character is what a reader sees: an emoji made of several code points is one.
 | `bool is_char_boundary(string s, int byte_offset)` | is it safe to slice here? |
 | `string upper(string s)`, `string lower(string s)` | |
 | `int str_find(string s, string sub)` | byte index, or -1 |
-| `int parse_int(string s)`, `float parse_float(string s)` | |
+| `int! parse_int(string s)`, `float! parse_float(string s)` | `.Invalid` on bad text |
 
 ### Code points and bytes
 
@@ -211,4 +306,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`struct`, `interface`, `extern`, `null`, `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`.
+`struct`, `interface`, `extern`, `null`, `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`.

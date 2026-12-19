@@ -58,7 +58,7 @@ Centred on the origin.
 | `Mesh sphere(float radius, int segments)` | 16 to 64 segments |
 | `Mesh cylinder(float radius, float height, int segments)` | |
 | `Mesh mesh(float[] vertices, int[] indices)` | your own: 12 floats a vertex, `x y z nx ny nz u v r g b a`, with colours 0..1 |
-| `Mesh load_obj(string path)` | a Wavefront `.obj`. **null on failure** |
+| `Mesh! load_obj(string path)` | a Wavefront `.obj`; returns `.NotFound` / `.Invalid` on error |
 | `void free_mesh(Mesh m)` | |
 
 ## Drawing

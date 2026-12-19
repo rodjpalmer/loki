@@ -1,6 +1,6 @@
 # API — `sdl:audio`
 
-Plays up to 48 sounds at once, each with its own volume, pitch, pan and looping. WAV files. Source of truth: [`loki/sdl3/audio.odin`](../../loki/sdl3/audio.odin).
+Plays up to 48 sounds at once, each with its own volume, pitch, pan and looping. WAV and OGG Vorbis files. Source of truth: [`loki/sdl3/audio.odin`](../../loki/sdl3/audio.odin).
 
 ```c
 import "sdl:audio";
@@ -20,7 +20,7 @@ Call these with the module's name in front: `audio.play(boom)`. `audio.Sound` is
 | Signature | Notes |
 |---|---|
 | `bool available()` | false if there's no audio device |
-| `Sound load(string path)` | **null on failure** |
+| `Sound! load(string path)` | WAV or OGG Vorbis; returns `.NotFound` / `.Failed` on error |
 | `void free(Sound s)` | |
 | `Voice play(Sound s)` | |
 | `Voice play_ex(Sound s, float volume, float pitch, float pan, bool loop)` | pan: -1 left, 0 centre, 1 right |

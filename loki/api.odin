@@ -26,6 +26,10 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	register_io(vm)
 	register_reflect(vm)
 	register_serial(vm)
+	register_uuid(vm)
+	register_math(vm)
+	register_compress(vm)
+	register_encode(vm)
 	return vm
 }
 
@@ -144,6 +148,7 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true)
 		visited := make(map[^Obj]bool, allocator = context.temp_allocator)
 		for gi, i in prog.globals {
 			if !keep_globals do break
+			if gi.is_const do continue
 			oi, found := old.global_by_name[gi.name]
 			if !found || !vm.inited[oi] do continue
 			if !type_sig_equal(old.globals[oi].type, gi.type) do continue
@@ -210,6 +215,33 @@ vm_call :: proc(vm: ^VM, name: string, args: ..Value) -> (result: Value, ok: boo
 	// Between top-level calls is a good moment to look for garbage cycles.
 	if vm.fc == 0 && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
 	return result, true
+}
+
+// Number of `test "..." { ... }` blocks declared in the loaded program.
+vm_test_count :: proc(vm: ^VM) -> int {
+	if vm.prog == nil do return 0
+	return len(vm.prog.tests)
+}
+
+// Runs the i-th `test "..." { ... }` block. Returns the test's name, an error
+// message if it failed (owned by the VM until the next call), and whether it
+// passed.
+vm_run_test :: proc(vm: ^VM, index: int) -> (name: string, err: string, ok: bool) {
+	if vm.prog == nil || index < 0 || index >= len(vm.prog.tests) {
+		set_error(vm, "test index out of range")
+		return "", vm_error(vm), false
+	}
+	t := vm.prog.tests[index]
+	res, call_ok := vm_call(vm, t.func.name)
+	if !call_ok do return t.name, vm_error(vm), false
+	if is_error(res) {
+		msg := strings.clone(error_message(res), context.temp_allocator)
+		vm_release(vm, res)
+		set_error(vm, msg)
+		return t.name, vm_error(vm), false
+	}
+	vm_release(vm, res)
+	return t.name, "", true
 }
 
 // Reclaims unreachable reference cycles now. Returns the number of objects freed.
@@ -825,8 +857,8 @@ struct Error {
     string message;      // to show
 }
 
-float PI  = 3.14159265358979323846;
-float TAU = 6.28318530717958647692;
+const float PI  = 3.14159265358979323846;
+const float TAU = 6.28318530717958647692;
 
 extern float sqrt(float x);
 extern float sin(float x);

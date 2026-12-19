@@ -257,13 +257,14 @@ Every `Op` in [program.odin](loki/program.odin) maps 1:1 to its lowercase name:
 | Control flow | `jmp @lbl`, `jmp_false @lbl`, `jmp_true @lbl`, `jmp_ok @lbl` |
 | Calls / returns | `call <fn> <argc>`, `call_method <Type.m> <argc>`, `call_iface <name> <argc>`, `call_value <argc>`, `call_field <Type.f> <argc> [self]`, `ret`, `ret_void`, `missing_ret` |
 | Results (`T!`) | `to_err`, `from_err`, `mark <slot>`, `drop_to <slot\|frame>` |
-| Construction / misc | `make_struct <Type>`, `make_array <T[]> <count>`, `make_slice <T[]>`, `zero <Type>`, `clone`, `collect`, `print <argc>`, `type_of`, `own_slice <T[]>` |
+| Construction / misc | `make_struct <Type>`, `make_array <T[]> <count>`, `make_slice <T[]>`, `zero <Type>`, `clone`, `collect`, `print <argc>`, `format <argc>`, `assert [msg]`, `type_of`, `own_slice <T[]>` |
 | Interfaces / casts | `iface_field <name>`, `iface_set_field <name>`, `is <Type>`, `cast <Type>` |
 | Iteration / globs | `str_next <cursor>`, `str_next_char <cursor>`, `glob_match "pat" <slot> <count> [ci]` |
-| Slices | `slice_push <T[]>`, `slice_pop`, `slice_clear`, `slice_remove <T[]>` |
+| Slices | `slice_push <T[]>`, `slice_pop`, `slice_clear`, `slice_remove <T[]>`, `slice_sort [cmp]` |
 | Maps | `make_map <map[K]V> <pairs>`, `map_get`, `map_get_or`, `map_set`, `map_has`, `map_remove`, `map_clear`, `map_keys <K[]>`, `map_values <V[]>`, `map_next <cursor>` |
 | Function values | `make_bound <fn>`, `make_bound_iface <name>`, `make_closure <fn> <captures>`, `load_capture <idx>` |
 | Concurrency | `spawn`, `queue_send`, `queue_recv [nowait]`, `queue_pending`, `queue_close`, `queue_closed` |
+| Data queries | `run_query <plan> <n_sources> <n_params>` |
 
 *(Check `loki/vm.odin` for exact stack effects on `Call_Iface`, `Ret`, and `Slice_*` when implementing the assembler and verifier.)*
 

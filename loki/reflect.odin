@@ -18,8 +18,11 @@ enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Struct
 struct TypeField {
     string name;
     Type type;
+    map[string]string tags;
     Any get(Any obj) { return __field_get(obj, name); }
     void set(Any obj, Any value) { __field_set(obj, name, value); }
+    bool has_tag(string key) { return tags.has(key); }
+    string tag(string key, string fallback = "") { return tags.get(key, fallback); }
 }
 
 extern Type  find_type(string name);    // "Player", "enemies.Orc", "int[]"; null if there is none
@@ -162,6 +165,15 @@ new_type_field :: proc(vm: ^VM, f: Field) -> Value {
 	v := vm_new_struct(vm, "TypeField")
 	struct_set(v, "name", make_string(f.name))
 	struct_set(v, "type", val_type(f.type))
+	if len(f.tags) > 0 && v.kind == .Struct {
+		so := (^Struct_Obj)(v.obj)
+		if fi := field_index(so.type, "tags"); fi >= 0 && so.fields[fi].kind == .Map {
+			m := (^Map_Obj)(so.fields[fi].obj)
+			for t in f.tags {
+				map_put(m, make_string(t.name), make_string(t.value))
+			}
+		}
+	}
 	return v
 }
 

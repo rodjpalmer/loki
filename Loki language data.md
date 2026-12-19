@@ -2,6 +2,8 @@
 
 Dec 19, 2026 · design exploration companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
 
+> **Implementation status (live):** Stages 1–3 and the core of Stage 4 are now implemented and verified in `loki/query.odin`, `loki/query_compile.odin`, `loki/data/` (`data.odin`, `sqlite.odin`, `column.odin`), and `loki/sdl3/gpu.odin` (`vertex_buffer_bytes` / `update_buffer_bytes`). See [doc/API/data.md](doc/API/data.md) and [examples/data/data_demo.loki](examples/data/data_demo.loki). Remaining optional items: `window` functions, composable `Query<T>` values, DB mutation stages, mutable ECS archetype tables, Arrow C export procs, and Datalog rules.
+
 ## State of the art: set theory, SQL, comprehensions, and FP
 
 The field has largely converged on a hybrid:
@@ -274,9 +276,9 @@ string clean = raw |> trim |> lower |> replace("-", "_");
 - **Live ECS vs. historical segments:** build the immutable append-only telemetry store first (closest to ClickHouse), or mutable SoA archetypes first (closest to live game simulation)?
 - **How much SQL translation:** support single-table + `join` + `group`/`aggregate` first, and defer `window` functions and composable `Query<T>` fragments?
 
-**Suggested staging (when ready to build):**
-1. **Stage 1 (library only):** `loki:sqlite` with parameterized raw SQL + `T!` (`open`, `exec`, `prepare`, `step`, `bind_*`, `column_*`) and `sort(slice, cmp)` for in-memory data.
-2. **Stage 2 (columnar core in Odin):** `loki/column` with Arrow-aligned `RecordBatch` buffers (`f32`/`i32`/`i64`/`bool`/dict strings), min/max zone maps, delta/LZ4 segment flushing, vectorized `where`/`bucket`/`aggregate`/`top-k`, and direct `sdl:gpu` vertex/instance buffer upload.
-3. **Stage 3 (query syntax, unified):** `|>` pipe operator + `from |> where |> order |> skip |> take |> select` (and `[expr for x in xs if cond]` shorthand) dispatching over `T[]`, `ColumnTable`/`ArrowBatch`, and `Table<T>` (`loki:sqlite`).
-4. **Stage 4 (relational + interop):** `join`, `derive`, `group`/`aggregate`, `distinct`, `union`/`intersect`/`except`, plus Arrow C Data Interface (`ArrowSchema`/`ArrowArray`) for zero-copy DuckDB/Polars/ClickHouse/Parquet interop.
-5. **Stage 5 (optional):** `window` functions, LTTB downsampling, composable `Query<T>` values, DB mutation stages, mutable ECS archetype tables, and/or a tiny Datalog rule solver module.
+**Suggested staging (updated status):**
+1. **Stage 1 (done):** `loki:sqlite` inside `loki:data` with dynamic `core:dynlib` loading (`sqlite3.dll` → Windows `winsqlite3.dll`), parameterized raw SQL + `T!`, and built-in `sort(slice[, cmp])`.
+2. **Stage 2 (done):** `loki/data/column.odin` with Arrow-aligned `Col_Segment` / `Batch<T>`, 4,096-row min/max zone maps, delta + LZ4 persistence (`.lkc`), vectorized `where`/`join`/`derive`/`group`/`bucket`/`aggregate`/`distinct`/`order`/`skip`/`take`/`select`/`to_batch`, LTTB downsampling, and `pack_f32` → `gpu.vertex_buffer_bytes`.
+3. **Stage 3 (done):** `|>` pipe operator + `from ... |> ...` query pipelines + `[expr for x in xs if cond]` comprehensions dispatching over `T[]`, `data.ColumnTable<T>`, `data.Batch<T>`, and `data.Table<T>` (compiled to parameterized SQLite).
+4. **Stage 4 (partial):** `join`/`left join`, `derive`, `group`/`aggregate`, `distinct`, `union`/`intersect`/`except` are done; Arrow C Data Interface structs are defined (runtime C export/import procs still optional).
+5. **Stage 5 (optional future):** `window` functions, composable `Query<T>` values, DB mutation stages, compact per-column storage overrides via struct field `@tag` annotations (`f32`/`i32`/`u16`/`u8` — `@tag` syntax & reflection are now live), mutable ECS archetype tables, and/or a tiny Datalog rule solver module.

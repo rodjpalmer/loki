@@ -33,16 +33,30 @@ enum_value :: proc(t: ^Type, name: string) -> (i64, bool) {
 	return 0, false
 }
 
+Field_Tag :: struct {
+	name:  string,
+	value: string,
+}
+
 Field :: struct {
 	name: string,
 	type: ^Type,
+	tags: []Field_Tag,
+}
+
+field_tag :: proc(f: Field, name: string) -> (string, bool) {
+	for t in f.tags {
+		if t.name == name do return t.value, true
+	}
+	return "", false
 }
 
 Method :: struct {
-	name:   string,
-	func:   ^Func, // nil for interface requirements
-	params: []^Type,
-	ret:    ^Type,
+	name:     string,
+	func:     ^Func, // nil for interface requirements
+	params:   []^Type,
+	defaults: []^Node,
+	ret:      ^Type,
 }
 
 // Types whose values are references (and may be null).

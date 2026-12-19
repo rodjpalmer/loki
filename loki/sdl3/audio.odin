@@ -5,9 +5,11 @@
 package loki_sdl3
 
 import "core:c"
+import "core:c/libc"
 import "core:strings"
 import loki ".."
 import SDL "vendor:sdl3"
+import vorbis "vendor:stb/vorbis"
 
 AUDIO_MODULE :: `
 // sdl:audio - sound effects and music, mixed: any number of sounds at once,
@@ -20,8 +22,9 @@ AUDIO_MODULE :: `
 //     audio.set_pitch(engine, 1 + speed / 100);          // change it while it plays
 //     audio.play_music(theme, 0.7, 2.0);                  // loops, fades in over 2s
 //
-// WAV files. A Voice is one playing copy of a sound; once it ends its handle
-// does nothing (playing() returns false), so it's always safe to keep.
+// WAV and OGG Vorbis files. A Voice is one playing copy of a sound; once it
+// ends its handle does nothing (playing() returns false), so it's always safe
+// to keep.
 
 struct Sound { int id; float length; }   // length in seconds
 struct Voice { int id; int gen; }
@@ -260,19 +263,33 @@ audio_update :: proc() {
 
 // --- sounds -----------------------------------------------------------------------------
 
-// Loads a WAV and converts it to stereo f32. Returns the id, or 0.
+// Loads a WAV or OGG Vorbis file and converts it to stereo f32. Returns the id, or 0.
 @(private)
 sound_load :: proc(path: string) -> int {
 	if !state.sdl_ok do _ = init_sdl()
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	src: SDL.AudioSpec
-	buf: [^]u8
-	n: u32
-	if !SDL.LoadWAV(strings.clone_to_cstring(path, context.temp_allocator), &src, &buf, &n) do return 0
-	defer SDL.free(buf)
-	dst := SDL.AudioSpec{format = .F32, channels = 2, freq = src.freq}
 	out: [^]u8
 	out_len: c.int
-	if !SDL.ConvertAudioSamples(&src, buf, c.int(n), &dst, &out, &out_len) do return 0
+
+	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".ogg") {
+		ch, rate: c.int
+		pcm: [^]c.short
+		frames := vorbis.decode_filename(cpath, &ch, &rate, &pcm)
+		if frames <= 0 || pcm == nil do return 0
+		defer libc.free(pcm)
+		src = SDL.AudioSpec{format = .S16, channels = ch, freq = rate}
+		dst := SDL.AudioSpec{format = .F32, channels = 2, freq = rate}
+		in_bytes := frames * ch * size_of(c.short)
+		if !SDL.ConvertAudioSamples(&src, ([^]u8)(pcm), in_bytes, &dst, &out, &out_len) do return 0
+	} else {
+		buf: [^]u8
+		n: u32
+		if !SDL.LoadWAV(cpath, &src, &buf, &n) do return 0
+		defer SDL.free(buf)
+		dst := SDL.AudioSpec{format = .F32, channels = 2, freq = src.freq}
+		if !SDL.ConvertAudioSamples(&src, buf, c.int(n), &dst, &out, &out_len) do return 0
+	}
 	append(&audio.sounds, Sound_Data{samples = ([^]f32)(out), bytes = out_len, freq = src.freq, used = true})
 	return len(audio.sounds)
 }

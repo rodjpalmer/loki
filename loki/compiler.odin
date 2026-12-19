@@ -8,23 +8,26 @@ import "core:fmt"
 
 @(private)
 Local :: struct {
-	slot: int,
-	type: ^Type,
+	slot:     int,
+	type:     ^Type,
+	is_const: bool,
 }
 
 @(private)
 Scope :: struct {
 	names:      map[string]Local,
 	start_slot: int,
+	defers:     [dynamic]^Node,
 }
 
 @(private)
 Loop_Ctx :: struct {
-	breaks:    [dynamic]int,
-	continues: [dynamic]int,
-	is_switch: bool, // `break` leaves a switch; `continue` passes through it
-	handlers:  int,  // how many `else` handlers it is inside of
-	mark:      int,  // inside one: the slot of its Mark; else -1
+	breaks:      [dynamic]int,
+	continues:   [dynamic]int,
+	is_switch:   bool, // `break` leaves a switch; `continue` passes through it
+	handlers:    int,  // how many `else` handlers it is inside of
+	mark:        int,  // inside one: the slot of its Mark; else -1
+	scope_depth: int,  // len(c.scopes) when the loop started, for defer unwinding
 }
 
 // Where an assignment goes. lv_prepare emits the container (nothing for
@@ -75,6 +78,7 @@ Compiler :: struct {
 	loops:     [dynamic]Loop_Ctx,
 	handlers:  int, // `else (e) { ... }` blocks being compiled: values of an unfinished
 	                // expression may be on the stack below their statements
+	in_defer:  int, // > 0 while compiling a deferred statement (forbids return/break/continue)
 	this_type: ^Type,
 	this_slot: int, // -1 outside methods (and inside lambdas: `this` is captured)
 	file:      string,
@@ -144,7 +148,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			ft := resolve_type(&c, f.texpr)
 			if ft.kind == .Void do c_error(&c, f.line, "field '%s' cannot be void", f.name)
 			if field_index(t, f.name) >= 0 do c_error(&c, f.line, "duplicate field '%s'", f.name)
-			append(&t.fields, Field{name = f.name, type = ft})
+			append(&t.fields, Field{name = f.name, type = ft, tags = f.tags[:]})
 		}
 	}
 	for sd in ast.structs {
@@ -155,7 +159,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			}
 			f := make_func(&c, fd, fmt.aprintf("%s.%s", sd.name, fd.name))
 			f.owner = t
-			append(&t.methods, Method{name = fd.name, func = f, params = f.params[:], ret = f.ret})
+			append(&t.methods, Method{name = fd.name, func = f, params = f.params[:], defaults = f.defaults[:], ret = f.ret})
 		}
 	}
 	for id in ast.ifaces {
@@ -214,6 +218,11 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 	for f in prog.funcs {
 		if f.decl == nil || f.decl.body == nil || f.is_lambda do continue
 		compile_func_body(&c, f)
+	}
+	for td in ast.tests {
+		if f, ok := prog.func_by_name[td.fdecl.name]; ok {
+			append(&prog.tests, Test_Info{name = td.name, func = f})
+		}
 	}
 	return c.err
 }
@@ -366,10 +375,17 @@ make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
 	f.decl = fd
 	f.file = fd.file
 	f.ret = resolve_type(c, fd.ret, true)
+	seen_default := false
 	for p in fd.params {
 		pt := resolve_type(c, p.texpr)
 		if pt.kind == .Void do c_error(c, p.line, "parameter '%s' cannot be void", p.name)
+		if p.def_val != nil {
+			seen_default = true
+		} else if seen_default {
+			c_error(c, p.line, "parameter '%s' needs a default value because a previous parameter has one", p.name)
+		}
 		append(&f.params, pt)
+		append(&f.defaults, p.def_val)
 	}
 	f.index = len(c.prog.funcs)
 	append(&c.prog.funcs, f)
@@ -489,10 +505,35 @@ push_scope :: proc(c: ^Compiler) {
 	append(&c.scopes, Scope{start_slot = c.next_slot})
 }
 
+@(private)
+emit_defers_from :: proc(c: ^Compiler, target_depth: int) {
+	if len(c.scopes) <= target_depth do return
+	c.in_defer += 1
+	defer c.in_defer -= 1
+	for si := len(c.scopes) - 1; si >= target_depth; si -= 1 {
+		ds := c.scopes[si].defers
+		for di := len(ds) - 1; di >= 0; di -= 1 {
+			stmt(c, ds[di])
+		}
+	}
+}
+
+@(private)
+has_any_defers :: proc(c: ^Compiler) -> bool {
+	for s in c.scopes {
+		if len(s.defers) > 0 do return true
+	}
+	return false
+}
+
 // Leaving a block releases the references its locals hold, so objects die at
 // the end of the scope that owned them rather than at function return.
 @(private)
 pop_scope :: proc(c: ^Compiler) {
+	top := len(c.scopes) - 1
+	if len(c.scopes[top].defers) > 0 {
+		emit_defers_from(c, top)
+	}
 	s := pop(&c.scopes)
 	for slot in s.start_slot ..< c.next_slot do emit(c, .Clear_Local, slot)
 	c.next_slot = s.start_slot
@@ -507,13 +548,13 @@ alloc_slot :: proc(c: ^Compiler) -> int {
 }
 
 @(private)
-declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int) -> int {
+declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int, is_const := false) -> int {
 	scope := &c.scopes[len(c.scopes) - 1]
 	if _, exists := scope.names[name]; exists {
 		c_error(c, line, "'%s' is already declared in this scope", name)
 	}
 	slot := alloc_slot(c)
-	scope.names[name] = Local{slot = slot, type = t}
+	scope.names[name] = Local{slot = slot, type = t, is_const = is_const}
 	return slot
 }
 
@@ -542,6 +583,7 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 	}
 	c.line = f.decl.line
 	for s in f.decl.body.list do stmt(c, s)
+	if has_any_defers(c) do emit_defers_from(c, 0)
 	emit_end(c, f)
 	end_func(c)
 }
@@ -578,7 +620,7 @@ compile_global :: proc(c: ^Compiler, n: ^Node) {
 		if t.kind == .Void do c_error(c, n.line, "variable '%s' cannot be void", n.name)
 	}
 	g := len(c.prog.globals)
-	append(&c.prog.globals, Global_Info{name = n.name, type = t})
+	append(&c.prog.globals, Global_Info{name = n.name, type = t, is_const = n.bval})
 
 	check := emit(c, .Init_Check, g, 0)
 	if n.a != nil {
@@ -713,7 +755,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		} else {
 			emit(c, .Zero, t.index)
 		}
-		slot := declare_local(c, n.name, t, n.line)
+		slot := declare_local(c, n.name, t, n.line, n.bval)
 		emit(c, .Store_Local, slot)
 
 	case .Expr_Stmt:
@@ -760,6 +802,37 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		lv_store(c, lv)
 
 	case .If:
+		// Smart `is` binding: `if (e is Orc orc) { ... }`
+		if n.a.kind == .Is && n.a.name != "" {
+			push_scope(c)
+			ft := expr(c, n.a.a, nil)
+			target_t := resolve_type(c, n.a.texpr)
+			if ft.kind != .Interface {
+				c_error(c, n.a.line, "'is' needs an interface value, got '%s'", type_name(ft))
+			}
+			tmp := alloc_slot(c)
+			emit(c, .Store_Local, tmp)
+			emit(c, .Load_Local, tmp)
+			emit(c, .Is, target_t.index)
+			jf := emit(c, .Jmp_False)
+			push_scope(c)
+			bslot := declare_local(c, n.a.name, target_t, n.a.line)
+			emit(c, .Load_Local, tmp)
+			emit(c, .Cast, target_t.index)
+			emit(c, .Store_Local, bslot)
+			stmt(c, n.b)
+			pop_scope(c)
+			if n.c != nil {
+				jend := emit(c, .Jmp)
+				patch(c, jf, here(c))
+				stmt(c, n.c)
+				patch(c, jend, here(c))
+			} else {
+				patch(c, jf, here(c))
+			}
+			pop_scope(c)
+			return
+		}
 		expr_to(c, n.a, c.prog.t_bool)
 		jf := emit(c, .Jmp_False)
 		stmt(c, n.b)
@@ -808,16 +881,29 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 	case .Switch:
 		compile_switch(c, n)
 
+	case .Defer:
+		if c.fn == c.prog.init {
+			c_error(c, n.line, "'defer' can only be used inside a function")
+			return
+		}
+		append(&c.scopes[len(c.scopes) - 1].defers, n.a)
+
 	case .Return:
+		if c.in_defer > 0 {
+			c_error(c, n.line, "'return' is not allowed inside a 'defer'")
+			return
+		}
 		if c.fn == c.prog.init {
 			c_error(c, n.line, "'return' outside of a function")
 			return
 		}
 		if c.fn.ret.kind == .Void {
 			if n.a != nil do c_error(c, n.line, "void function '%s' cannot return a value", c.fn.name)
+			if has_any_defers(c) do emit_defers_from(c, 0)
 			emit(c, .Ret_Void)
 		} else {
 			if n.a == nil && c.fn.ret.kind == .Result && c.fn.ret.elem.kind == .Void {
+				if has_any_defers(c) do emit_defers_from(c, 0)
 				emit(c, .Push_Nil) // it worked
 				emit(c, .Ret)
 				return
@@ -827,16 +913,29 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 				return
 			}
 			expr_to(c, n.a, c.fn.ret)
+			if has_any_defers(c) {
+				// Evaluate return expression BEFORE running deferred cleanup!
+				ret_slot := alloc_slot(c)
+				emit(c, .Store_Local, ret_slot)
+				emit_defers_from(c, 0)
+				emit(c, .Take_Local, ret_slot)
+			}
 			emit(c, .Ret)
 		}
 
 	case .Break, .Continue:
+		if c.in_defer > 0 {
+			c_error(c, n.line, "'%s' is not allowed inside a 'defer'", "break" if n.kind == .Break else "continue")
+			return
+		}
 		if len(c.loops) == 0 {
 			c_error(c, n.line, "'%s' outside of a loop", "break" if n.kind == .Break else "continue")
 			return
 		}
 		if n.kind == .Break {
-			leave_handlers(c, c.loops[len(c.loops) - 1])
+			lp := c.loops[len(c.loops) - 1]
+			emit_defers_from(c, lp.scope_depth)
+			leave_handlers(c, lp)
 			append(&c.loops[len(c.loops) - 1].breaks, emit(c, .Jmp))
 		} else {
 			// continue skips past enclosing switches to the nearest loop
@@ -851,7 +950,9 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 				c_error(c, n.line, "'continue' outside of a loop")
 				return
 			}
-			leave_handlers(c, c.loops[target])
+			lp := c.loops[target]
+			emit_defers_from(c, lp.scope_depth)
+			leave_handlers(c, lp)
 			append(&c.loops[target].continues, emit(c, .Jmp))
 		}
 
@@ -863,7 +964,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 // Call before emitting a loop's first instruction (or a switch's).
 @(private)
 new_loop :: proc(c: ^Compiler, is_switch := false) -> Loop_Ctx {
-	l := Loop_Ctx{is_switch = is_switch, handlers = c.handlers, mark = -1}
+	l := Loop_Ctx{is_switch = is_switch, handlers = c.handlers, mark = -1, scope_depth = len(c.scopes)}
 	if c.handlers > 0 {
 		l.mark = alloc_slot(c)
 		emit(c, .Mark, l.mark)
@@ -931,6 +1032,13 @@ compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		return c.prog.t_void
 	}
 	ok := emit(c, .Jmp_Ok)
+	if has_any_defers(c) {
+		err_slot := alloc_slot(c)
+		emit(c, .Store_Local, err_slot)
+		emit(c, .Drop_To, -1) // discard any unfinished expression operands before defers
+		emit_defers_from(c, 0)
+		emit(c, .Take_Local, err_slot)
+	}
 	emit(c, .Ret)
 	patch(c, ok, here(c))
 	if t.elem.kind == .Void do emit(c, .Pop)
@@ -1127,6 +1235,10 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 	#partial switch n.kind {
 	case .Ident:
 		if l, found := lookup(c, n.name); found {
+			if l.is_const {
+				c_error(c, n.line, "cannot assign to constant '%s'", n.name)
+				return
+			}
 			return LValue{.Local, l.slot, l.type}, true
 		}
 		if c.is_lambda && n.name != "this" {
@@ -1142,6 +1254,10 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 			}
 		}
 		if g, found := find_global(c, n.name); found {
+			if prog.globals[g].is_const {
+				c_error(c, n.line, "cannot assign to constant '%s'", n.name)
+				return
+			}
 			return LValue{.Global, g, prog.globals[g].type}, true
 		}
 		c_error(c, n.line, "unknown variable '%s'", n.name)
@@ -1150,6 +1266,10 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 	case .Member:
 		if key, is_mod := module_key(c, n.a); is_mod {
 			if g, found := prog.global_by_name[fmt.tprintf("%s.%s", key, n.name)]; found {
+				if prog.globals[g].is_const {
+					c_error(c, n.line, "cannot assign to constant '%s.%s'", n.a.name, n.name)
+					return
+				}
 				return LValue{.Global, g, prog.globals[g].type}, true
 			}
 			c_error(c, n.line, "module '%s' has no variable '%s'", n.a.name, n.name)
@@ -1605,6 +1725,114 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		emit(c, .Is, t.index)
 		return prog.t_bool
 
+	case .Opt_Member:
+		bt := expr(c, n.a, nil)
+		if c.failed do return prog.t_void
+		if !is_ref_type(bt) {
+			c_error(c, n.line, "'?.' requires a nullable reference, got '%s'", type_name(bt))
+			return prog.t_void
+		}
+		emit(c, .Dup, 1)
+		emit(c, .Push_Nil)
+		emit(c, .Eq_Ref)
+		jnull := emit(c, .Jmp_True)
+		st := bt.key if bt.kind == .Table else bt
+		ft: ^Type
+		if st.kind == .Struct {
+			if fi := field_index(st, n.name); fi >= 0 {
+				emit(c, .Field, fi)
+				ft = st.fields[fi].type
+			} else if m := find_method(st, n.name); m != nil {
+				emit(c, .Make_Bound, m.func.index)
+				ft = func_type_of(prog, m.params, m.ret)
+			} else {
+				c_error(c, n.line, "'%s' has no member '%s'", type_name(bt), n.name)
+				return prog.t_void
+			}
+		} else if st.kind == .Interface {
+			if fi := field_index(st, n.name); fi >= 0 {
+				emit(c, .Iface_Field, program_name_index(prog, n.name))
+				ft = st.fields[fi].type
+			} else if m := find_method(st, n.name); m != nil {
+				emit(c, .Make_Bound_Iface, program_name_index(prog, n.name))
+				ft = func_type_of(prog, m.params, m.ret)
+			} else {
+				c_error(c, n.line, "interface '%s' has no member '%s'", type_name(bt), n.name)
+				return prog.t_void
+			}
+		} else {
+			c_error(c, n.line, "cannot access '.%s' on '%s'", n.name, type_name(bt))
+			return prog.t_void
+		}
+		jend := emit(c, .Jmp)
+		patch(c, jnull, here(c))
+		emit(c, .Pop)
+		if is_ref_type(ft) {
+			emit(c, .Push_Nil)
+		} else {
+			emit(c, .Zero, ft.index)
+		}
+		patch(c, jend, here(c))
+		return ft
+
+	case .Opt_Call:
+		bt := expr(c, n.a, nil)
+		if c.failed do return prog.t_void
+		if !is_ref_type(bt) {
+			c_error(c, n.line, "'?.' requires a nullable reference, got '%s'", type_name(bt))
+			return prog.t_void
+		}
+		emit(c, .Dup, 1)
+		emit(c, .Push_Nil)
+		emit(c, .Eq_Ref)
+		jnull := emit(c, .Jmp_True)
+		st := bt.key if bt.kind == .Table else bt
+		ret_t: ^Type
+		if st.kind == .Struct {
+			if m := find_method(st, n.name); m != nil {
+				compile_args(c, n, m.params, n.name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil)
+				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
+				ret_t = m.ret
+			} else if fi := field_index(st, n.name); fi >= 0 && st.fields[fi].type.kind == .Func {
+				ret_t = compile_field_call(c, n, st, fi)
+			} else {
+				c_error(c, n.line, "'%s' has no method '%s'", type_name(bt), n.name)
+				return prog.t_void
+			}
+		} else if st.kind == .Interface {
+			if m := find_method(st, n.name); m != nil {
+				compile_args(c, n, m.params, n.name)
+				emit(c, .Call_Iface, program_name_index(prog, n.name), len(m.params) + 1)
+				ret_t = m.ret
+			} else {
+				c_error(c, n.line, "interface '%s' has no method '%s'", type_name(bt), n.name)
+				return prog.t_void
+			}
+		} else {
+			c_error(c, n.line, "'%s' has no method '%s'", type_name(bt), n.name)
+			return prog.t_void
+		}
+		jend := emit(c, .Jmp)
+		patch(c, jnull, here(c))
+		emit(c, .Pop)
+		if ret_t.kind != .Void {
+			if ret_t.kind == .Result {
+				if ret_t.elem.kind == .Void {
+					emit(c, .Push_Nil)
+				} else if is_ref_type(ret_t.elem) {
+					emit(c, .Push_Nil)
+				} else {
+					emit(c, .Zero, ret_t.elem.index)
+				}
+			} else if is_ref_type(ret_t) {
+				emit(c, .Push_Nil)
+			} else {
+				emit(c, .Zero, ret_t.index)
+			}
+		}
+		patch(c, jend, here(c))
+		return ret_t
+
 	case .Assign, .Inc_Dec:
 		c_error(c, n.line, "assignments are statements, not expressions")
 		return prog.t_void
@@ -1642,6 +1870,28 @@ compile_array_lit :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 @(private)
 compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	prog := c.prog
+	if n.op == .QuestionQuestion {
+		lt := expr(c, n.a, nil)
+		if c.failed do return prog.t_void
+		if !is_ref_type(lt) {
+			c_error(c, n.line, "'??' requires a nullable reference on the left, got '%s'", type_name(lt))
+			return prog.t_void
+		}
+		emit(c, .Dup, 1)
+		emit(c, .Push_Nil)
+		emit(c, .Ne_Ref)
+		jkeep := emit(c, .Jmp_True)
+		emit(c, .Pop)
+		res_t: ^Type
+		if lt.kind == .Null {
+			res_t = expr(c, n.b, nil)
+		} else {
+			expr_to(c, n.b, lt)
+			res_t = lt
+		}
+		patch(c, jkeep, here(c))
+		return res_t
+	}
 	if n.op == .AndAnd || n.op == .OrOr {
 		expr_to(c, n.a, prog.t_bool)
 		j := emit(c, Op.Jmp_False if n.op == .AndAnd else Op.Jmp_True)
@@ -1743,12 +1993,28 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 }
 
 @(private)
-compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string) {
-	if len(n.list) != len(params) {
-		c_error(c, n.line, "%s expects %d argument(s), got %d", what, len(params), len(n.list))
+compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defaults: []^Node = nil, def_mod: ^Module = nil) {
+	min_args := len(params)
+	if len(defaults) == len(params) {
+		for min_args > 0 && defaults[min_args - 1] != nil do min_args -= 1
+	}
+	if len(n.list) < min_args || len(n.list) > len(params) {
+		if min_args == len(params) {
+			c_error(c, n.line, "%s expects %d argument(s), got %d", what, len(params), len(n.list))
+		} else {
+			c_error(c, n.line, "%s expects %d..%d argument(s), got %d", what, min_args, len(params), len(n.list))
+		}
 		return
 	}
 	for a, i in n.list do expr_to(c, a, params[i])
+	if len(n.list) < len(params) {
+		saved_mod := c.mod
+		if def_mod != nil do c.mod = def_mod
+		for i in len(n.list) ..< len(params) {
+			expr_to(c, defaults[i], params[i])
+		}
+		c.mod = saved_mod
+	}
 }
 
 @(private)
@@ -1900,7 +2166,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		if c.this_type != nil {
 			if m := find_method(c.this_type, name); m != nil {
 				emit_this(c, callee.line)
-				compile_args(c, n, m.params, name)
+				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
 				return m.ret
 			}
@@ -1911,7 +2177,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 
 		if f, ok := find_func(c, name); ok {
-			compile_args(c, n, f.params[:], name)
+			compile_args(c, n, f.params[:], name, f.defaults[:], f.decl.module if f.decl != nil else nil)
 			emit(c, .Call, f.index, len(f.params))
 			return f.ret
 		}
@@ -1930,7 +2196,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		if key, is_mod := module_key(c, callee.a); is_mod {
 			full := fmt.aprintf("%s.%s", key, name)
 			if f, ok := prog.func_by_name[full]; ok {
-				compile_args(c, n, f.params[:], full)
+				compile_args(c, n, f.params[:], full, f.defaults[:], f.decl.module if f.decl != nil else nil)
 				emit(c, .Call, f.index, len(f.params))
 				return infer_table_ret(c, n, f.ret, nil)
 			}
@@ -1984,7 +2250,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			row_t := bt.elem if bt.kind == .Table else nil
 			st := bt.key if bt.kind == .Table else bt
 			if m := find_method(st, name); m != nil {
-				compile_args(c, n, m.params, name)
+				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
 				return infer_table_ret(c, n, m.ret, row_t)
 			}
@@ -2379,9 +2645,9 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 	push_scope(c)
 	st := expr(c, n.a, nil)
 	#partial switch st.kind {
-	case .Int, .Enum, .String, .Float, .Bool, .Rune:
+	case .Int, .Enum, .String, .Float, .Bool, .Rune, .Interface:
 	case:
-		if !c.failed do c_error(c, n.line, "cannot switch on '%s' (use int, enum, string, float or bool)", type_name(st))
+		if !c.failed do c_error(c, n.line, "cannot switch on '%s' (use int, enum, string, float, bool or interface)", type_name(st))
 		pop_scope(c)
 		return
 	}
@@ -2415,10 +2681,28 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 			}
 		}
 
+		type_bind_name := ""
+		type_bind_t: ^Type
 		success := make([dynamic]int, context.temp_allocator)
 		for lab in cl.list {
 			c.line = lab.line
 			#partial switch lab.kind {
+			case .Is:
+				if st.kind != .Interface {
+					c_error(c, lab.line, "type case requires an interface or Any subject, got '%s'", type_name(st))
+					break
+				}
+				tt := resolve_type(c, lab.texpr)
+				if lab.name != "" {
+					if len(cl.list) != 1 {
+						c_error(c, lab.line, "type case binding '%s' needs a case with a single type", lab.name)
+					}
+					type_bind_name = lab.name
+					type_bind_t = tt
+				}
+				emit(c, .Load_Local, subj)
+				emit(c, .Is, tt.index)
+				append(&success, emit(c, .Jmp_True))
 			case .Like:
 				if st.kind != .String {
 					c_error(c, lab.line, "like/ilike patterns need a string subject, got '%s'", type_name(st))
@@ -2446,6 +2730,12 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 		}
 		append(&fails, emit(c, .Jmp))
 		for j in success do patch(c, j, here(c))
+		if type_bind_name != "" && type_bind_t != nil {
+			bslot := declare_local(c, type_bind_name, type_bind_t, cl.line)
+			emit(c, .Load_Local, subj)
+			emit(c, .Cast, type_bind_t.index)
+			emit(c, .Store_Local, bslot)
+		}
 		if cl.b != nil {
 			expr_to(c, cl.b, prog.t_bool)
 			append(&fails, emit(c, .Jmp_False))

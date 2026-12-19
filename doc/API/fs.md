@@ -12,7 +12,7 @@ import "loki:fs";
 
 | Signature | Notes |
 |---|---|
-| `LocalPath local(string path)` | a local file or folder, as an `fs.Path`. **null if it doesn't exist** |
+| `LocalPath! local(string path)` | a local file or folder, as an `fs.Path`. Returns `.NotFound` if it doesn't exist |
 
 ## `fs.Path`
 
@@ -20,17 +20,14 @@ import "loki:fs";
 |---|---|
 | `PathType type` | `fs.PathType.File` or `fs.PathType.Directory` |
 | `string name` | its own name, without the folder |
-| `string error` | what went wrong in the last call on this object, `""` if nothing |
 
 | Method | Notes |
 |---|---|
-| `Path[] list(string pattern)` | on a folder: entries matching a pattern such as `"*.png"`, sorted. `""` or `"*"` for all |
-| `Path mkdir(string name)` | the new folder, or the one already there |
-| `Path rmdir(string name)` | removes an empty folder. Returns the folder it was in |
-| `File create(string name, string mode)` | makes the file if it's missing, and opens it. An existing file keeps its contents |
-| `File open(string mode)` | on a file: opens it |
-
-Calls that return a path or a file return `null` when they fail; `list` returns an empty slice. `error` says why.
+| `Path[]! list(string pattern)` | on a folder: entries matching a pattern such as `"*.png"`, sorted. `""` or `"*"` for all |
+| `Path! mkdir(string name)` | the new folder, or the one already there |
+| `Path! rmdir(string name)` | removes an empty folder. Returns the folder it was in |
+| `File! create(string name, string mode)` | makes the file if it's missing, and opens it |
+| `File! open(string mode)` | on a file: opens it |
 
 ## `fs.File`
 
@@ -38,26 +35,15 @@ An `io.BinaryIO`: it deals in bytes. For text, wrap it with `io.text(file)`, see
 
 | Field | Notes |
 |---|---|
-| `PathType type`, `string name`, `string error` | as above |
+| `PathType type`, `string name` | as above |
 
 | Method | Notes |
 |---|---|
-| `binary read(int count)` | the next `count` bytes: fewer at the end of the file, then empty |
-| `void write(binary data)` | the first call replaces the contents, later calls continue |
-| `void close()` | no more reading or writing |
-| `void delete()` | deletes the file |
+| `binary! read(int count)` | the next `count` bytes: fewer at the end of the file, then empty |
+| `void! write(binary data)` | writes `data` |
+| `void close()` | |
+| `void! delete()` | deletes the file |
 
-## Modes
+`mode` is any combination of `r` (read), `w` (write/delete; first write replaces contents), and `a` (append). Names passed to `mkdir`, `rmdir`, and `create` must be single names (no separators or `".."`).
 
-A mode combines these letters. Opening never changes the file.
-
-| Letter | Allows |
-|---|---|
-| `r` | `read` |
-| `w` | `write`, `delete` |
-| `a` | `write`, always at the end of the file |
-
-## Notes
-
-- Names are single names. Separators, `..` and characters Windows can't store are refused.
-- A provider is any two structs with these members. Nothing has to be declared.
+Errors use `ErrorKind`: `.NotFound`, `.Exists`, `.Denied`, `.Invalid`, `.Closed`, or `.Failed`.

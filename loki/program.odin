@@ -147,6 +147,7 @@ Func :: struct {
 	name:     string,
 	index:    int,
 	params:   [dynamic]^Type,
+	defaults: [dynamic]^Node, // nil for required params; AST expr for default value
 	ret:      ^Type,
 	owner:    ^Type, // receiver type for methods
 	code:     [dynamic]Instr,
@@ -162,8 +163,14 @@ Func :: struct {
 }
 
 Global_Info :: struct {
+	name:     string,
+	type:     ^Type,
+	is_const: bool,
+}
+
+Test_Info :: struct {
 	name: string,
-	type: ^Type,
+	func: ^Func,
 }
 
 Program :: struct {
@@ -189,6 +196,7 @@ Program :: struct {
 	name_index:   map[string]int,
 	globals:      [dynamic]Global_Info,
 	global_by_name: map[string]int,
+	tests:        [dynamic]Test_Info,
 	init:         ^Func,
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,

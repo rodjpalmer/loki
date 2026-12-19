@@ -43,9 +43,9 @@ struct Event {
     float     value;      // GamepadAxis: -1..1 (triggers 0..1); Touch*: pressure 0..1
 }
 
-struct Font    { int id; int height; }   // null when load_font failed
-struct Texture { int id; int w; int h; } // null on failure
-struct Sound   { int id; }               // null on failure
+struct Font    { int id; int height; }
+struct Texture { int id; int w; int h; }
+struct Sound   { int id; }
 ```
 
 `Key` values are SDL scancodes, so they follow the physical key, not your layout. Use
@@ -57,8 +57,8 @@ struct Sound   { int id; }               // null on failure
 
 | Signature | Notes |
 |---|---|
-| `bool   window_open(string title, int w, int h)` | false if SDL could not start; see `sdl_error()` |
-| `bool   window_open_3d(string title, int w, int h)` | also creates the GPU device (Vulkan) for `sdl:gpu` / `sdl:g3d` |
+| `void!  window_open(string title, int w, int h)` | returns `Error` if SDL could not start |
+| `void!  window_open_3d(string title, int w, int h)` | also creates the GPU device (Vulkan) for `sdl:gpu` / `sdl:g3d` |
 | `void   window_close()` | |
 | `void   window_title(string title)` | |
 | `int    window_width()` | logical pixels; `desktop.pixel_width()` gives physical ones |
@@ -106,7 +106,7 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 
 | Signature | Notes |
 |---|---|
-| `Font load_font(string path, float size)` | TTF/OTF; **null on failure**, reason in `sdl_error()` |
+| `Font! load_font(string path, float size)` | TTF/OTF; returns `.NotFound` / `.Failed` on error |
 | `void free_font(Font f)` | |
 | `void add_fallback_font(Font f, Font fallback)` | used for characters `f` lacks (CJK, emoji) |
 | `void draw_string(Font f, string s, float x, float y)` | in the current colour |
@@ -120,7 +120,7 @@ missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 
 | Signature | Notes |
 |---|---|
-| `Texture load_texture(string path)` | **null on failure** |
+| `Texture! load_texture(string path)` | returns `.NotFound` / `.Failed` on error |
 | `void free_texture(Texture t)` | |
 | `void draw_texture(Texture t, float x, float y, float w, float h)` | whole image into a box |
 | `void draw_texture_ex(Texture t, float sx, float sy, float sw, float sh, float x, float y, float w, float h, float angle, bool flip_x)` | source rect, destination box, rotation in degrees |
@@ -129,11 +129,11 @@ missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 
 A GPU render target's `.texture` is an ordinary `Texture`, so 3D output draws with these calls.
 
-## Sound (WAV; for mixing use `sdl:audio`)
+## Sound (WAV and OGG Vorbis; for mixing use `sdl:audio`)
 
 | Signature | Notes |
 |---|---|
-| `Sound load_sound(string path)` | **null on failure** |
+| `Sound! load_sound(string path)` | WAV or OGG Vorbis; returns `.NotFound` / `.Failed` on error |
 | `void free_sound(Sound s)` | |
 | `void play_sound(Sound s)` | restarts it |
 | `void stop_sound(Sound s)` | |
@@ -141,15 +141,13 @@ A GPU render target's `.texture` is an ordinary `Texture`, so 3D output draws wi
 
 ## Errors
 
-| Signature | Notes |
-|---|---|
-| `string sdl_error()` | why the last SDL call failed; read it right after a failure |
-
-`load_texture`, `load_font` and `load_sound` return `null` rather than raising, so check them:
+`window_open`, `window_open_3d`, `load_texture`, `load_font`, and `load_sound` return `T!` results rather than raising, so handle them with `try` or `else`:
 
 ```c
 void load_fonts() {
-    Font ui = load_font("font.ttf", 18);          // null when there is no font file
-    if (ui == null) print("no font:", sdl_error());
+    Font ui = load_font("font.ttf", 18) else (e) {
+        print("no font:", e.message);
+        return;
+    };
 }
 ```

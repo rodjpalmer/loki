@@ -8,9 +8,9 @@ Loki is a small, statically typed, C-syntax scripting language for games, writte
 
 **Where things stand:**
 
-- **Compiled and run by the user (Windows, Odin with SDL 3.4):** the core language, the console demo, the 2D SDL library, the runner (`loki.exe`) The user’s last run (loki.exe examples\\demo\\game.loki) came after the SDL3 modules and 3D code were delivered and reached the script compiler, so that code most likely compiles, but this wasn’t confirmed.
-- **Written but not yet run by the user:** 3D rendering on a real GPU, `loki:synth`, the runner’s `-fps`/`-tick` clock, the Lode Runner fix for false “caught” deaths. Each was checked statically (see Verification).
-- **Checked by tools here:** the SPIR-V shaders (glslang + spirv-val), the synth’s DSP (a line-for-line C port rendered the example song: 120 BPM exact, peak 0.75, no NaN), the VS Code grammar (vscode-textmate), the Lode Runner levels (a Python solver).
+- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -out:loki.exe` builds cleanly with zero errors/warnings. The core language (including `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, struct `@tag` annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`), and all new zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys`) compile and run cleanly. Every runner example in `examples/` passes `.\loki.exe -check`.
+- **Written and compile-checked, awaiting interactive GPU/audio verification by the user:** `examples/3d/scene.loki` on a real GPU, `examples/synth/song.loki` live audio playback, OGG Vorbis audio playback (`vendor:stb/vorbis` in `sdl:audio`), and the Lode Runner fix for false "caught" deaths.
+- **Companion design docs in repo root:** [Loki language todo.md](Loki%20language%20todo.md), [Loki language data.md](Loki%20language%20data.md), and [Loki language assembler.md](Loki%20language%20assembler.md). Full API reference lives in `doc/API/`.
 
 **To resume in a new session:**
 
@@ -24,35 +24,47 @@ Loki is a small, statically typed, C-syntax scripting language for games, writte
 
 ```
 loki/                  package loki: the language
-  lexer.odin           tokens, keywords, UTF-8 validation, escapes
-  parser.odin          fat-node AST, module-aware type names
-  program.odin         Op enum, Func, Program, type tables
+  lexer.odin           tokens, keywords, UTF-8, raw strings, 0b literals, shebang
+  parser.odin          fat-node AST, typed tables, |> pipes, queries, comprehensions
+  program.odin         Op enum, Func, Program, type tables, Query_Plan table
   compiler.odin        type checker + bytecode emitter (single pass)
-  vm.odin              stack VM, calls, natives
+  query.odin           Query_Plan IR + in-memory slice query execution engine
+  query_compile.odin   query pipeline & QExpr compiler (slices + SQL/columnar backends)
+  vm.odin              stack VM, full stack tracebacks, format, assert, sort, queries
   value.odin           values, refcounting, cycle collector, formatting
+  reflect.odin         Type / TypeField runtime reflection
+  io.odin              loki:io (BinaryIO, StringIO, MemoryIO)
+  serial.odin          loki:json and loki:pack (cross-platform)
+  uuid.odin            loki:uuid (v4, v7, parse/format)
+  math_mod.odin        loki:math (OpenSimplex2 noise, fbm, Ease, seedable Rng)
+  compress.odin        loki:compress (LZ4, zlib, gzip)
+  encode.odin          loki:encode (base64, hex, CSV, INI, CRC32, FNV64, SHA256, BLAKE2b)
   map.odin             ordered hash maps
   match.odin           like/ilike glob matching per grapheme
   text.odin            grapheme helpers, TEXT_PRELUDE
   spawn.odin           spawn, worker threads, MessageQueue, message encoding
   module.odin          import: loader, paths, collections, in-memory modules
-  api.odin             host API, PRELUDE, build_program, hot reload
-  sdl3/                package loki_sdl3 (see the SDL3 section)
+  api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
+  data/                package loki_data: loki:data (SQLite dynlib + ClickHouse/Arrow columnar)
+    data.odin sqlite.odin column.odin
+  fs/fs.odin           package loki_fs: loki:fs (Path/File interfaces + local provider)
+  net/                 package loki_net: loki:net (TCP Connection/Listener)
+    net.odin net_windows.odin net_posix.odin
+  sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
+  sdl3/                package loki_sdl3 (2D, 3D GPU, OGG/WAV audio, input, desktop, files)
     sdl3.odin core.odin input.odin gamepad.odin audio.odin
     desktop.odin files.odin gpu.odin g3d.odin
     shaders/mesh.vert|frag (+ .spv, embedded with #load)
   synth/synth.odin     package loki_synth: loki:synth
 std/                   std collection: strings.loki vec2.loki timer.loki
-tools/loki/main.odin   the runner (loki.exe)
+tools/loki/main.odin   the runner (loki.exe) with script arg passthrough
 tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
 tools/vscode-loki/     VS Code extension (grammar, snippets), 0.2.0 vsix
-examples/demo/         console host (main.odin) + game.loki, game_v2.loki, loot.loki
-examples/hello/        console script for the runner (main()) + words.loki
-examples/sdl/          smallest SDL host (main.odin) + dodge game
-examples/loderunner/   Lode Runner clone, 3 levels (runner only)
-examples/3d/           3D scene, custom shader, assets/blip.wav hum.wav
-examples/synth/        song.loki: tracker song + keyboard (runner only)
+doc/API/ & doc/HOWTO/  API references and guides
+examples/              demo, hello, sdl, loderunner, 3d, synth, files, saving, types, chat, data
 build.bat / build.sh   build the runner; build.bat copies SDL3 DLLs via `odin root`
 README.md              user-facing reference
+Loki language *.md     handover, todo, data, and assembler design documents
 ```
 
 Largest files: `compiler.odin` (about 2,290 lines), `synth.odin` (1,110), `vm.odin` (1,070), `parser.odin` (1,020), `gpu.odin` (960), `g3d.odin` (880), `loderunner.loki` (860).
@@ -61,23 +73,15 @@ Largest files: `compiler.odin` (about 2,290 lines), `synth.odin` (1,110), `vm.od
 
 Loki is statically typed with C syntax; the README’s Language section is the full reference. The points below are the ones a new session needs to get right.
 
-**Types.** `int` (64-bit), `float` (64-bit), `bool`, `string` (immutable UTF-8 view), `binary` (immutable byte view), `rune` (code point), `T[]` (refcounted array behind a view), `map[K]V` (insertion-ordered), `struct` (reference, default `null`), `interface` (duck-typed, default `null`), `MessageQueue`, `Any`, `Type` (a type as a value), `void`, plus `enum`, `typedef` and function types `fn(int, float) -> bool`. Only `int` converts to `float` implicitly; everything else uses `int(x)`, `float(x)`, `bool(x)`, `string(x)`.
+**Types.** `int` (64-bit), `float` (64-bit), `bool`, `string` (immutable UTF-8 view; raw multiline `` `...` `` strings supported), `binary` (immutable byte view), `rune` (code point), `T[]` (refcounted array behind a view), `map[K]V` (insertion-ordered), `struct` (reference, default `null`), `interface` (duck-typed, default `null`), `MessageQueue`, `Any`, `Type` (a type as a value), `T!` (result type: `T` or `Error`, handled with `try`/`else`), parameterized table types (`data.Table<T>`, `data.ColumnTable<T>`, `data.Batch<T>`), `void`, plus `enum`, `typedef` and function types `fn(int, float) -> bool`. Binary integer literals (`0b1010_0101`) and hex (`0xFF`) are supported. Only `int` converts to `float` implicitly; everything else uses `int(x)`, `float(x)`, `bool(x)`, `string(x)`.
 
-**Declarations.** `int a = 1;`, `auto c = ...;`, `extern float rand();` (host native), globals at top level, initialised in source order. Functions and types can be used before they are declared.
+**Built-ins & query language.** `format(tmpl, ...)` (`{}`/`{:.2f}`/`{:X}` and `%s`/`%d`/`%f`/`%x`/`%v`), `assert(cond[, msg])`, `sort(slice[, cmp])` (stable in-place merge sort), `const float PI`/`TAU`, `asin`/`acos`/`log`/`log2`/`log10`/`exp`/`sign`/`move_toward`/`remap`/`wrap`/`is_nan`/`is_inf`, `rand_seed(int)`. Trailing default parameter values on functions and methods (`void f(int a, int b = 10)`), struct field tags (`@skip`, `@rename("...")`, `@range(...)` exposed on `TypeField` and honored by `loki:json`/`loki:pack`), null-safety operators (`?.` field/method short-circuit, `??` null coalescing), and top-level `test "name" { ... }` blocks (returning `void!`, run via `loki -test`). Left-to-right `|>` function pipes, `[expr for x in xs if cond]` list comprehensions, and unified `from ... |> ...` query pipelines (`where`, `[left] join`, `derive`, `group`/`aggregate`/`bucket`, `distinct`, `order`, `skip`/`take`, `select`, `union`/`intersect`/`except`, `to_batch`) over slices, SQLite tables, and columnar tables/batches. Runtime errors include full call-stack tracebacks.
 
-**Structs** are references: `==` is identity, `clone(x)` copies, fields default to null for struct-typed fields. Methods see fields bare and `this`. Literals: `Vec2{3, 4}`, `Vec2{.x = 1}`, untyped `{...}` from context, trailing commas allowed. Function-typed fields can self-bind (Plain/Self mode) so a field satisfies an interface method: structs reuse code without wrappers.
+**Enums, interfaces, and switch.** `enum Mode { Title, Playing }` with `.Member` shorthand where the type is known. `switch` has no fallthrough, comma lists (`case .Z, .Q:`), ranges, guards, `like`/`ilike` glob patterns with zero-copy captures (`case like "give * to *" (item, who):`, matched per grapheme), and **type cases** on `interface` and `Any` (`case Orc o:` / `case Slime s if s.size > 3:` / `case Ghost:`). `if (e is Orc o)` binds `o` in the `then` branch. `switch! (enum_val)` enforces compile-time exhaustiveness when there is no `default:`. `continue` inside a switch inside a loop continues the loop.
 
-**Interfaces** are satisfied by any struct (or string/slice for `int len`) with the members; no `implements`. `x is T` tests, casts narrow.
+**Statements.** `const` declarations (read-only globals & locals; `const` globals re-run their initializer on hot reload), `defer` (LIFO cleanup on block exit, `return` after capturing return value, `try` error propagation, `break`, and `continue`), `if/else`, `while`, `for (;;)`, `for (int i : lo..hi)` (half-open range), `for (T x : seq)`, `for (int i, T x : seq)`, `for (K k, V v : map)`, `for (string ch : s)` (graphemes), `for (rune r : s)` (code points). Assignments and `++` are statements, not expressions. C operator precedence plus `?.`, `??`, `is`, `like`, `ilike`, `|>`.
 
-**Slices and strings.** `s.len`, `a[1:3]` (no copy), `push`, `pop`, `remove`, `clear`. Slices are (object, offset, length) views; `push` updates the header and stores it back, and copies when the array isn’t exclusive (`rc <= 2`). Consequence: pushing to a slice parameter doesn’t change the caller’s length, so helpers return the slice (`v = add(v, x)`), as `examples/3d/scene.loki` does.
-
-**Functions as values.** Function references, bound-method delegates, capturing lambdas (`fn(int x) -> int { return x * k; }`, captures by value).
-
-**Enums and switch.** `enum Mode { Title, Playing }` with `.Member` shorthand where the type is known. `switch` has no fallthrough, comma lists (`case .Z, .Q:`), ranges, guards, and `like`/`ilike` glob patterns with zero-copy captures (`case like "give * to *" (item, who):`), matched per grapheme. `continue` inside a switch inside a loop continues the loop.
-
-**Statements.** `if/else`, `while`, `for (;;)`, `for (T x : seq)`, `for (int i, T x : seq)`, `for (K k, V v : map)`, `for (string ch : s)` (graphemes), `for (rune r : s)` (code points). Assignments and `++` are statements, not expressions. C operator precedence plus `is`, `like`, `ilike`.
-
-**Reserved words:** struct interface extern null if else while for return break continue true false auto this is make enum switch case default map fn typedef spawn import. Using one as a name gives “‘X’ is a reserved word”.
+**Reserved words:** struct interface extern null if else while for return break continue true false auto this is make enum switch case default map fn typedef spawn import try const defer. Using one as a name gives “‘X’ is a reserved word”. (Query stage words, `like`/`ilike`, and top-level `test "..." { ... }` are contextual so existing variable names like `from`, `order`, and `test` keep working.)
 
 **Names a host or library adds** (preludes) are global and can’t be redeclared: the error says which library declared it. Module names (`gpu.`, `synth.`) are behind their prefix.
 
@@ -161,7 +165,7 @@ r, ok := loki.vm_call(vm, "update", loki.float_value(dt))
 | --- | --- |
 | VM | `vm_create`, `vm_destroy`, `vm_load(vm, src, file, keep_globals = true)`, `vm_error`, `vm_collect`, `vm_disassemble(vm, fn)` |
 | Binding | `vm_bind(vm, name, proc, thread_safe = true)`, `vm_add_prelude`, `vm_add_module`, `vm_add_collection`, `vm.read_file` (replaceable), `vm.print_proc` |
-| Calling | `vm_call(vm, name, args..)`, `vm_call_value(vm, fn_value, args..)`, `vm_has_function`, `vm_get_global`, `vm_set_global` |
+| Calling | `vm_call(vm, name, args..)`, `vm_call_value(vm, fn_value, args..)`, `vm_has_function`, `vm_test_count`, `vm_run_test`, `vm_get_global`, `vm_set_global` |
 | Values | `int_value`, `float_value`, `bool_value`, `vm_string`, `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `is_int`, `is_float`, `is_bool`, `is_string`, `vm_retain`, `vm_release` |
 | Structs, slices, maps | `vm_new_struct(vm, "vec2.Vec2")`, `struct_field`, `struct_set` (takes the reference), `vm_new_slice(vm, "float", items)` (takes ownership; null if the program has no such slice type), `vm_new_map`, `map_get`, `map_set`, `map_count`, `map_iterate` |
 | Threads | `queue_send`, `queue_try_recv`, `vm_spawn` |
@@ -231,6 +235,13 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 - **Waiting.** Sockets are non-blocking. Waiting calls poll in slices of at most 100 ms and check the entry's `closed` flag. `shutdown()` sets that flag everywhere, so it must run before `vm_destroy`, which joins the workers.
 - **Platform code.** `net_windows.odin` and `net_posix.odin` hold only what `core:net` lacks: poll, and a connect with a time limit. The posix file has been type-checked for Linux, macOS and FreeBSD but never run.
 
+## Data, Utilities & System (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys`)
+
+- **`loki:data`** (`loki/data/`, package `loki_data`): SQLite3 via `core:dynlib` (prefers `sqlite3.dll`, auto-falls back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3`) + ClickHouse/Arrow-style high-frequency columnar engine (`ColumnTable<T>`, `Batch<T>` with 4,096-row granule min/max zone maps, delta+LZ4 persistence, vectorized hash joins/bucketing/aggregation, LTTB downsampling, and `pack_f32` -> `gpu.vertex_buffer_bytes`). Both register as `vm_register_query_backend` backends for `from ... |> ...`. See [Loki language data.md](Loki%20language%20data.md) and `doc/API/data.md`.
+- **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 noise, fbm, 31 `Ease` curves, deterministic `Rng`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b).
+- **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by the runner): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runner passes args after `script.loki` (or `--`) to `sys.args()`, and lexer skips leading `#!` shebang lines.
+- **`sdl:audio` OGG support:** `vendor:stb/vorbis` wired into `sound_load` (decodes `.ogg` alongside `.wav`, zero extra DLLs).
+
 ## Runner, build and tooling
 
 **Runner** (`tools/loki/main.odin`, `loki.exe`). Registers `loki_sdl3`, `loki_synth` and its own clock prelude, adds the `std` collection, loads the script, then picks a mode from what the script defines:
@@ -238,7 +249,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 - `frame(float dt)` present: game mode. Optional `init()` (false aborts), `tick()` at a fixed rate, `shutdown()`. Hot reload of every source file; a runtime error pauses until a fix is saved.
 - otherwise `main()`: called once, an `int` result is the exit code.
 
-Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-check` (compile only), `-dis:function`. Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
+Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-check` (compile only), `-test` (run all `test "..." { ... }` blocks), `-dis:function`. Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
 
 **Build.** `build.bat` (Windows) runs `odin build tools\loki -out:loki.exe`, finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` next to the exe (missing DLLs make Windows exit silently with code -1073741515). `build.sh` builds `bin/loki`. Output can’t be `-out:loki` at the repo root because the `loki/` package folder exists.
 

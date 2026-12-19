@@ -24,24 +24,19 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
 - [ ] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (currently v0.2.0).
-- [ ] Optional: OGG Vorbis music streaming (see `vendor:stb/vorbis` below).
+- [x] Optional: OGG Vorbis music streaming (implemented via `vendor:stb/vorbis` in `loki/sdl3/audio.odin`, zero extra DLLs).
 
 ## 3. Candidate features from Odin `core:` (zero extra DLLs, cross-platform)
 
 All packages below were confirmed present in the local Odin installation (`odin root`).
 
-- [ ] **Compression** — `core:compress/zlib`, `gzip`, `lz4`, `deflate`
-  - Pairs directly with `loki:pack` and `io.BinaryIO` for save files, tilemaps, replays, and network packets. Corrupt streams return `T!`.
+- [x] **Compression** — `loki:compress` (`loki/compress.odin`, `core:compress/lz4`, `core:compress/deflate`): `lz4_compress`/`decompress`, `zlib_compress`/`decompress`, `gzip_compress`/`decompress`, returning `binary!`.
 - [ ] **Archive-backed `fs` provider** — `core:archive/zip` (and/or `tar`)
   - Implement `fs.Path` / `fs.File` over a `.zip`/`.pak` archive so games load assets with the same API as local folders.
-- [ ] **Game math & seedable RNG** — `core:math/noise`, `core:math/ease`, `core:math/rand`
-  - Expose Perlin/Simplex noise, standard easing functions, and a seedable RNG for deterministic levels and replays.
-- [ ] **Encodings** — `core:encoding/base64`, `hex`, `ini`, `csv`, `xml`
-  - `base64`/`hex` for `binary` interop; `ini`/`csv`/`xml` for configs, localization tables, and Tiled `.tmx` maps.
-- [ ] **`loki:uuid` (UUID support)** — `core:encoding/uuid` (tiny, ~100–200 lines)
-  - Expose `v4()` (random), `v7()` (time-ordered, sortable), optional `v8_hash()`, `parse(string) -> UUID!`, `to_string()`, `to_bytes()` / `from_bytes(binary) -> UUID!`, `version()`, and `time_v7()` (pairs cleanly with `loki:time`, saves, and entity/network IDs). Zero DLLs, thread-safe.
-- [ ] **Hashing & checksums** — `core:hash`, `core:crypto/sha2`, `blake2b`, `hmac`
-  - Save integrity checksums, cache keys, and deterministic hashing.
+- [x] **Game math & seedable RNG** — `loki:math` (`loki/math_mod.odin`, `core:math/noise`, `core:math/ease`): `noise2`/`3`/`4`, `fbm2`/`3`, `ease(Ease, t)`, and deterministic serializable `math.Rng` (`rng(seed)`).
+- [x] **Encodings** — `loki:encode` (`loki/encode.odin`): `base64_encode`/`decode`, `base64_url_encode`/`decode`, `hex_encode`/`decode`, `csv_parse`/`encode`, `ini_parse` (XML still optional).
+- [x] **`loki:uuid` (UUID support)** — `loki/uuid.odin` (`core:encoding/uuid`): `v4()`, `v7()`, `nil_uuid()`, `parse(string) -> UUID!`, `from_bytes(binary) -> UUID!`, `to_string()`, `version()`, `time_ms()`, `equals()`.
+- [x] **Hashing & checksums** — included in `loki:encode`: `crc32`, `fnv64`, `sha256`/`sha256_hex`, `blake2b`/`blake2b_hex` (`core:hash`, `core:crypto/hash`).
 - [ ] **TLS for `loki:net`** — `core:crypto/tls`, `core:crypto/cert_store`
   - Upgrade TCP connections in `loki:net` to TLS/HTTPS without pulling in OpenSSL DLLs. (Optional later: `core:crypto/chacha20poly1305` / `ed25519` for encrypted saves or signed asset packs.)
 - [ ] **Regex** — `core:text/regex`
@@ -56,8 +51,7 @@ All packages below were confirmed present in the local Odin installation (`odin 
 
 Keep heavy or specialized bindings as separate opt-in packages (matching `loki/fs`, `loki/net`, `loki/synth`) so minimal hosts stay small.
 
-- [ ] **OGG Vorbis streaming** — `vendor:stb/vorbis`
-  - Zero extra DLLs; decodes stereo `f32` directly into `sdl:audio`'s `SDL_AudioStream`. Closes the handover's music-streaming item.
+- [x] **OGG Vorbis decoding** — `vendor:stb/vorbis` wired into `loki/sdl3/audio.odin` (`audio.load` / `load_sound` support `.ogg` alongside `.wav`, zero extra DLLs).
 - [ ] **UDP / game networking** — `vendor:ENet`
   - Fills the gap left by TCP-only `loki:net` with reliable/unreliable channels, fragmentation, and low-latency state sync.
 - [ ] **glTF 2.0 / `.glb` loading** — `vendor:cgltf`
@@ -84,15 +78,15 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 ### High impact
 - [x] **Full call-stack tracebacks** — `vm_raise` in `loki/vm.odin` now appends full caller frame tracebacks (`called from file:line in func()`).
 - [ ] **Coroutines / `yield` / `await`** — lightweight single-threaded frame-stepped pauses for cutscenes, dialogue, AI behaviors, and async waits (distinct from OS-thread `spawn`).
-- [ ] **`defer`** — deterministic cleanup (`file.close()`, `conn.close()`, `gpu.end()`) on early returns and `try` error propagation.
+- [x] **`defer`** — LIFO scope cleanup (`file.close()`, `conn.close()`, `gpu.end()`) on block exit, `return` (after capturing return expression), `try` error propagation, `break`, and `continue`.
 - [x] **String formatting** — built-in `format(tmpl, ...)` supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names & runes).
-- [ ] **`const` / read-only constants** — avoid storing fixed constants as mutable globals (also avoids hot-reload state-preservation surprises).
+- [x] **`const` / read-only constants** — read-only globals & locals (`PI`/`TAU` now `const`); reassigning is a compile error and `const` globals re-run their initializer on hot reload instead of keeping stale values.
 - [x] **Built-in `sort(slice)` / `sort(slice, cmp)`** — stable in-place merge sort for primitive slices and arbitrary `T[]` with `fn(T, T) -> bool`.
 - [x] **`assert(cond)` / `assert(cond, msg)`** — invariant checks raising runtime errors with full call-stack tracebacks.
 - [ ] **Debugger / profiler / LSP** — step debugging, breakpoints, and autocomplete/go-to-definition beyond the TextMate grammar.
 
 ### Medium priority
-- [ ] **Default parameter values & named arguments** — reduces `foo` / `foo_ex` overloads (especially in `sdl3`).
+- [x] **Default parameter values** *(named arguments still open)* — trailing default parameter expressions on functions and methods (evaluated in the callee's module scope).
 - [x] **Missing math constants & helpers** — `PI`, `TAU`, `asin`, `acos`, `log`, `log2`, `log10`, `exp`, `sign`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`, plus `rand_seed(int)`.
 - [ ] **Instruction-budget / interrupt hook** — lets embedding hosts cap per-frame work or abort infinite loops (sandboxing, like Lua's `debug.sethook`).
 - [ ] **Enum / `Any` formatting & runtime tag awareness** — enums and runes are untagged ints at runtime, so `print(mode)` prints a number rather than the member name.
@@ -111,11 +105,11 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 ### High fit, smaller compiler lift
 - [x] **Raw / multiline strings (`` `...` ``)** — verbatim multiline strings in `loki/lexer.odin` (CRLF normalized to LF).
 - [x] **Exhaustive `enum` `switch` checking** — opt-in `switch! (e) { ... }` checks all enum members are covered when there is no `default:` (keeps `switch (ev.type)` backwards compatible).
-- [ ] **Null-safety operators (`?.`, `??`)** — reduce guard boilerplate and null derefs for Loki's nullable reference structs/interfaces.
-- [ ] **Smart `is` binding & type `switch`** — e.g., `if (e is Orc orc)` and `switch (e) { case Orc orc: ... }` to avoid redundant casts on `interface` and `Any`.
+- [x] **Null-safety operators (`?.`, `??`)** — short-circuiting null-conditional field/method access (`?.`) and null coalescing (`??`) for nullable structs and interfaces.
+- [x] **Smart `is` binding & type `switch`** — `if (e is Orc orc)` and `switch (e) { case Orc orc: ... case Slime s if s.size > 3: ... case Ghost: ... }` on `interface` and `Any`.
 - [x] **Range loops (`for (int i : lo..hi)`)** — half-open `[lo, hi)` integer range loops reusing `.DotDot`.
-- [ ] **Struct field tags / annotations** — e.g., `@skip`, `@rename("hp")`, `@range(0, 100)` integrated with `Type` reflection, `loki:json` / `loki:pack`, and debug/tuning UIs.
-- [ ] **Built-in `test "..." { ... }` blocks** — run module/stdlib tests via `loki -test` without opening a window.
+- [x] **Struct field tags / annotations** — `@skip`, `@rename("hp")`, `@range(0, 100)`, etc., exposed on `TypeField` (`tags`, `has_tag`, `tag`) and honored by `loki:json` & `loki:pack` (`@skip`, `@rename`).
+- [x] **Built-in `test "..." { ... }` blocks** — top-level `void!` test blocks run via `loki -test <script>` (and host `vm_test_count`/`vm_run_test`) without opening a window.
 - [x] **Binary literals (`0b1010`)** — binary integer literals with `_` digit separators in `loki/lexer.odin`.
 
 ### High impact, bigger design lift
@@ -133,18 +127,19 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 
 Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/main.odin`. What is missing for everyday CLI and automation scripts:
 
-- [ ] **`loki:sys` (or `loki:os`) module** — command-line `args()`, `env(name)` / `set_env`, `cwd()` / `chdir()`, `exit(code)`, `stdin` / `stdout` / `stderr` as `io.BinaryIO` streams, and subprocess execution (`exec`).
-- [ ] **Script argument passthrough in runner** — allow `loki script.loki -- arg1 arg2` (or trailing args after the script path; currently `tools/loki/main.odin` rejects extra positional arguments).
+- [x] **`loki:sys` module** — `loki/sys/sys.odin` (`args`, `env`, `has_env`, `set_env`, `cwd`, `chdir`, `exit`, `stdin`/`stdout`/`stderr` implementing `io.BinaryIO`, and `exec`).
+- [x] **Script argument passthrough in runner** — `tools/loki/main.odin` passes arguments after `script.loki` (or `--`) to `sys.args()`.
 - [ ] **Optional headless runner (zero DLLs)** — a lightweight host (`loki-cli` or build target) registering `loki`, `loki:fs`, `loki:net`, and `loki:sys` without `loki_sdl3`/`loki_synth` DLLs or SDL's global prelude names (`draw_text`, `time`, `sleep`, etc.).
-- [ ] **CLI polish** — skip leading `#!` shebang lines in the lexer for Unix executable scripts, and optionally add a simple REPL when run with no script.
+- [ ] **CLI polish** — `#!` shebang skipping done in `loki/lexer.odin`; simple REPL still optional.
 
 *(Also note the separate `.lasm` bytecode assembler exploration in [Loki language assembler.md](Loki%20language%20assembler.md).)*
 
 ## 8. Suggested order
 
-1. **Finish the `T!` audit** across `loki/sdl3/gpu.odin`, `loki/sdl3/g3d.odin`, and `loki/synth/synth.odin`, and verify `3d` / `synth` / Lode Runner on Windows.
-2. **Quick, high-leverage language wins:** full call-stack tracebacks in `vm_raise`, `format()`/`sprintf()`, `assert()`, missing math constants/helpers, `sort(slice, cmp)`, raw/multiline strings, `0b` literals, range loops, and exhaustive `enum` `switch` checking.
-3. **Low-hanging, zero-DLL library wins:** `vendor:stb/vorbis` (closes an existing open item), `loki:uuid`, `core:math/noise` + `core:math/ease` + seedable `rand`, `core:compress/*` + `core:encoding/base64`/`hex`, and `loki:sys` + CLI arg passthrough (plus optional headless runner).
-4. **Core language ergonomics:** `const`, `defer`, default parameter values, `?.`/`??`, smart `is` binding, field tags, and `test` blocks; later coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
-5. **Architecture showcases:** `core:archive/zip` as an `fs.Path`/`fs.File` provider, and `vendor:cgltf` in `sdl:g3d`.
-6. **Opt-in modules & tooling as needed:** `loki:sqlite`, `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `text/regex`, `loki:time`, `.lasm` assembler/verifier, and LSP/debugger.
+1. ~~**Finish the `T!` audit**~~ *(done — `gpu.odin`, `g3d.odin`, `synth.odin`, `doc/API/*.md`, and all runner examples updated and checked; interactive GPU/audio verification of `3d`, `synth`, and Lode Runner remains for the user).*
+2. ~~**Quick, high-leverage language wins**~~ *(done — full call-stack tracebacks, `format()`, `assert()`, `PI`/`TAU`/math helpers/`rand_seed`, `sort(slice[, cmp])`, raw `` `...` `` strings, `0b` literals, `lo..hi` range loops, exhaustive `switch!`).*
+3. ~~**Low-hanging, zero-DLL library wins**~~ *(done — `vendor:stb/vorbis` OGG audio, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys` + CLI arg passthrough + `#!` shebang; optional headless `loki-cli` runner still open).*
+4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*
+   - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
+5. **Next up — Architecture showcases:** `core:archive/zip` as an `fs.Path`/`fs.File` provider, `loki:time` (Scope 1 + Scope 2), `core:text/regex`, headless `loki-cli` runner, and `vendor:cgltf` in `sdl:g3d`.
+6. **Opt-in modules & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `.lasm` assembler/verifier, and LSP/debugger.

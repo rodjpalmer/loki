@@ -11,7 +11,7 @@ Node_Kind :: enum u8 {
 	// expressions
 	Int_Lit, Float_Lit, Str_Lit, Bool_Lit, Null_Lit, Char_Lit,
 	Ident, This, Unary, Binary, Ternary,
-	Call, Index, Slice, Member,
+	Call, Index, Slice, Member, Opt_Member, Opt_Call,
 	Array_Lit, Struct_Lit, Make, Is,
 	Enum_Sel,   // .Member (enum type from context)
 	Like,       // a like "pattern"  (bval: case-insensitive)
@@ -26,7 +26,7 @@ Node_Kind :: enum u8 {
 	Assign, Inc_Dec,
 	// statements
 	Block, Var_Decl, Expr_Stmt, If, While, For, For_Each,
-	Return, Break, Continue,
+	Return, Break, Continue, Defer,
 	Switch,     // a: subject, list: Case nodes
 	Case,       // list: labels, names: captures, b: guard, c: body, bval: default
 }
@@ -73,9 +73,16 @@ Typedef_Decl :: struct {
 }
 
 Param :: struct {
+	name:    string,
+	texpr:   ^Type_Expr,
+	line:    int,
+	def_val: ^Node,
+	tags:    [dynamic]Field_Tag,
+}
+
+Test_Decl :: struct {
 	name:  string,
-	texpr: ^Type_Expr,
-	line:  int,
+	fdecl: ^Func_Decl,
 }
 
 Func_Decl :: struct {
@@ -124,6 +131,7 @@ File_AST :: struct {
 	ifaces:  [dynamic]^Iface_Decl,
 	funcs:   [dynamic]^Func_Decl,
 	globals: [dynamic]^Node, // top-level Var_Decl nodes
+	tests:   [dynamic]Test_Decl,
 }
 
 // ---------------------------------------------------------------------------
@@ -342,7 +350,7 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 @(private="file")
 looks_like_decl :: proc(p: ^Parser) -> bool {
 	t := peek(p)
-	if t.kind == .K_Auto || t.kind == .K_Map || t.kind == .K_Fn do return true
+	if t.kind == .K_Auto || t.kind == .K_Const || t.kind == .K_Map || t.kind == .K_Fn do return true
 	k := type_name_len(p)
 	if k == 0 do return false
 	if peek(p, k).kind == .Lt {
@@ -373,7 +381,11 @@ parse_params :: proc(p: ^Parser) -> [dynamic]Param {
 		line := peek(p).line
 		te := parse_type(p)
 		name := expect(p, .Ident, "parameter name")
-		append(&params, Param{name = name.text, texpr = te, line = line})
+		def_val: ^Node
+		if accept(p, .Eq) {
+			def_val = parse_expr(p)
+		}
+		append(&params, Param{name = name.text, texpr = te, line = line, def_val = def_val})
 		if !accept(p, .Comma) do break
 	}
 	expect(p, .RParen)
@@ -391,10 +403,38 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		sd.line = t.line
 		expect(p, .LBrace)
 		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
+			tags: [dynamic]Field_Tag
+			for !p.failed && accept(p, .At) {
+				tname := expect(p, .Ident, "tag name").text
+				tval := ""
+				if accept(p, .LParen) {
+					tb := strings.builder_make()
+					first := true
+					for !p.failed && !at(p, .RParen) && !at(p, .EOF) {
+						if !first do strings.write_string(&tb, ", ")
+						first = false
+						tk := advance(p)
+						#partial switch tk.kind {
+						case .String: strings.write_string(&tb, tk.text)
+						case .Minus:
+							nt := advance(p)
+							strings.write_byte(&tb, '-')
+							strings.write_string(&tb, nt.text)
+						case:
+							strings.write_string(&tb, tk.text)
+						}
+						if !accept(p, .Comma) do break
+					}
+					expect(p, .RParen)
+					tval = strings.to_string(tb)
+				}
+				append(&tags, Field_Tag{name = tname, value = tval})
+			}
 			line := peek(p).line
 			te := parse_type(p)
 			name := expect(p, .Ident, "member name")
 			if at(p, .LParen) {
+				if len(tags) > 0 do error(p, line, "field tags (@...) can only be placed on struct fields, not methods")
 				fd := new(Func_Decl)
 				fd.name = name.text
 				fd.line = line
@@ -405,11 +445,11 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				fd.body = parse_block(p)
 				append(&sd.methods, fd)
 			} else {
-				append(&sd.fields, Param{name = name.text, texpr = te, line = line})
+				append(&sd.fields, Param{name = name.text, texpr = te, line = line, tags = tags})
 				// `float x, y;` shorthand
 				for accept(p, .Comma) {
 					n2 := expect(p, .Ident, "field name")
-					append(&sd.fields, Param{name = n2.text, texpr = te, line = line})
+					append(&sd.fields, Param{name = n2.text, texpr = te, line = line, tags = tags})
 				}
 				expect(p, .Semi)
 			}
@@ -481,7 +521,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		expect(p, .Semi)
 		append(&ast.funcs, fd)
 
-	case .K_Auto:
+	case .K_Auto, .K_Const:
 		n := parse_var_decl(p)
 		n.name = qual(p, n.name)
 		n.module = p.mod
@@ -503,6 +543,24 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		append(&ast.typedefs, Typedef_Decl{name = qual(p, name.text), line = t.line, texpr = te})
 
 	case .Ident, .K_Map, .K_Fn:
+		// Contextual top-level test block: `test "description" { ... }`
+		if t.kind == .Ident && t.text == "test" && peek(p, 1).kind == .String {
+			advance(p)
+			tname := advance(p).text
+			fd := new(Func_Decl)
+			fd.name = qual(p, fmt.aprintf("__test_%d", len(ast.tests)))
+			fd.line = t.line
+			fd.ret = new(Type_Expr)
+			fd.ret.name = "void"
+			fd.ret.result = true // void! so `try` works inside test blocks
+			fd.ret.line = t.line
+			fd.file = p.file
+			fd.module = p.mod
+			fd.body = parse_block(p)
+			append(&ast.funcs, fd)
+			append(&ast.tests, Test_Decl{name = tname, fdecl = fd})
+			return
+		}
 		if t.kind == .Ident && type_name_len(p) == 0 {
 			error(p, t.line, "expected a declaration, got '%s'", t.text)
 			return
@@ -546,11 +604,12 @@ parse_block :: proc(p: ^Parser) -> ^Node {
 	return blk
 }
 
-// (auto | Type) name [= expr]
+// [const] (auto | Type) name [= expr]
 @(private="file")
 parse_var_decl :: proc(p: ^Parser) -> ^Node {
 	line := peek(p).line
 	n := new_node(.Var_Decl, line)
+	n.bval = accept(p, .K_Const)
 	if !accept(p, .K_Auto) {
 		n.texpr = parse_type(p)
 	}
@@ -558,7 +617,9 @@ parse_var_decl :: proc(p: ^Parser) -> ^Node {
 	if accept(p, .Eq) {
 		n.a = parse_expr(p)
 	}
-	if n.texpr == nil && n.a == nil {
+	if n.bval && n.a == nil {
+		error(p, line, "'const' declaration of '%s' needs an initializer", n.name)
+	} else if n.texpr == nil && n.a == nil {
 		error(p, line, "'auto' declaration of '%s' needs an initializer", n.name)
 	}
 	return n
@@ -659,6 +720,11 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 		advance(p)
 		expect(p, .Semi)
 		return new_node(.Continue, t.line)
+	case .K_Defer:
+		advance(p)
+		n := new_node(.Defer, t.line)
+		n.a = parse_stmt(p)
+		return n
 	}
 
 	if looks_like_decl(p) {
@@ -796,16 +862,17 @@ parse_pipe :: proc(p: ^Parser) -> ^Node {
 @(private="file")
 binary_prec :: proc(k: Tok) -> int {
 	#partial switch k {
-	case .OrOr:   return 1
-	case .AndAnd: return 2
-	case .Pipe:   return 3
-	case .Caret:  return 4
-	case .Amp:    return 5
-	case .EqEq, .NotEq: return 6
-	case .Lt, .LtEq, .Gt, .GtEq, .K_Is: return 7
-	case .Shl, .Shr: return 8
-	case .Plus, .Minus: return 9
-	case .Star, .Slash, .Percent: return 10
+	case .QuestionQuestion: return 1
+	case .OrOr:   return 2
+	case .AndAnd: return 3
+	case .Pipe:   return 4
+	case .Caret:  return 5
+	case .Amp:    return 6
+	case .EqEq, .NotEq: return 7
+	case .Lt, .LtEq, .Gt, .GtEq, .K_Is: return 8
+	case .Shl, .Shr: return 9
+	case .Plus, .Minus: return 10
+	case .Star, .Slash, .Percent: return 11
 	}
 	return 0
 }
@@ -816,7 +883,7 @@ parse_binary :: proc(p: ^Parser, min_prec: int) -> ^Node {
 	for !p.failed {
 		t := peek(p)
 		// `s like "pattern"` / `s ilike "pattern"` (contextual keywords)
-		if min_prec <= 7 && at_like(p) {
+		if min_prec <= 8 && at_like(p) {
 			advance(p)
 			n := new_node(.Like, t.line)
 			n.bval = t.text == "ilike"
@@ -832,6 +899,10 @@ parse_binary :: proc(p: ^Parser, min_prec: int) -> ^Node {
 			n := new_node(.Is, t.line)
 			n.a = left
 			n.texpr = parse_type(p)
+			// Smart binding: `if (e is Orc orc)`
+			if at(p, .Ident) && !at_like(p) {
+				n.name = advance(p).text
+			}
 			left = n
 			continue
 		}
@@ -908,6 +979,25 @@ parse_postfix :: proc(p: ^Parser) -> ^Node {
 			n.a = e
 			n.name = expect(p, .Ident, "member name").text
 			e = n
+		case .QuestionDot:
+			advance(p)
+			mname := expect(p, .Ident, "member name").text
+			if accept(p, .LParen) {
+				n := new_node(.Opt_Call, t.line)
+				n.a = e
+				n.name = mname
+				for !p.failed && !at(p, .RParen) {
+					append(&n.list, parse_expr(p))
+					if !accept(p, .Comma) do break
+				}
+				expect(p, .RParen)
+				e = n
+			} else {
+				n := new_node(.Opt_Member, t.line)
+				n.a = e
+				n.name = mname
+				e = n
+			}
 		case:
 			return e
 		}
@@ -1107,6 +1197,21 @@ at_like :: proc(p: ^Parser) -> bool {
 	return t.kind == .Ident && (t.text == "like" || t.text == "ilike") && peek(p, 1).kind == .String
 }
 
+// Is a switch case label a type case (`case Orc:` or `case Orc o:`)?
+@(private="file")
+looks_like_type_case :: proc(p: ^Parser) -> bool {
+	k := type_name_len(p)
+	if k == 0 do return false
+	for peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket do k += 2
+	after := peek(p, k).kind
+	if after == .Colon || after == .Comma || after == .K_If do return true
+	if after == .Ident {
+		next := peek(p, k + 1).kind
+		return next == .Colon || next == .K_If
+	}
+	return false
+}
+
 // switch (subject) {
 //     case 1, 2, 5..9:                 values and inclusive ranges
 //     case like "go *" (dir):          glob pattern with captures
@@ -1137,6 +1242,13 @@ parse_switch :: proc(p: ^Parser) -> ^Node {
 					lab := new_node(.Like, lt.line)
 					lab.bval = lt.text == "ilike"
 					lab.sval = advance(p).text
+					append(&cl.list, lab)
+				} else if looks_like_type_case(p) {
+					lab := new_node(.Is, lt.line)
+					lab.texpr = parse_plain_type(p)
+					if at(p, .Ident) && !at_like(p) {
+						lab.name = advance(p).text
+					}
 					append(&cl.list, lab)
 				} else {
 					e := parse_expr(p)

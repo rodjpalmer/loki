@@ -19,7 +19,13 @@ The runner doesn't open a window: call `window_open` in `init`. Saving the scrip
 
 ## A Program
 
-A script without `frame` is a program: `main()` is called once. If it returns an `int`, that is the exit code.
+A script without `frame` is a program: `main()` is called once (may return `void`, `int`, `void!`, or `int!`). If it returns an `int`, that is the exit code; an unhandled `Error` prints the message and exits with code 1. A leading `#!` shebang line on line 1 is skipped automatically.
+
+## Built-in Modules Registered by the Runner
+
+Every script run under `loki.exe` can import:
+- Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md).
+- Host modules registered by the runner: [`loki:fs`](fs.md), [`loki:net`](net.md), [`loki:sys`](sys.md), [`loki:data`](data.md), [`loki:synth`](synth.md), plus `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)) and the `std:` collection ([`std`](std.md)).
 
 ## Functions
 
@@ -39,6 +45,11 @@ A script without `frame` is a program: `main()` is called once. If it returns an
 | `-tick:N` | call `tick` N times a second. Default: 60 |
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
 | `-check` | compile only, and report errors |
+| `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-dis:function` | print a function's bytecode |
 
-Options can go before or after the script.
+Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](sys.md):
+
+```text
+loki [options] script.loki [-- script args...]
+```
