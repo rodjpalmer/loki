@@ -24,8 +24,8 @@ A script without `frame` is a program: `main()` is called once (may return `void
 ## Built-in Modules Registered by the Runners
 
 Every script run under `loki.exe` or `loki-cli.exe` can import:
-- Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md).
-- Headless host modules (both `loki.exe` and `loki-cli.exe`): [`loki:fs`](fs.md) (local + zip/pak), [`loki:net`](net.md), [`loki:sys`](sys.md), [`loki:time`](time.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
+- Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md), [`loki:argparse`](argparse.md).
+- Headless host modules (both `loki.exe` and `loki-cli.exe`): [`loki:fs`](fs.md) (local + zip/pak), [`loki:net`](net.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:time`](time.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
 - Graphics & audio modules (`loki.exe` only): [`loki:synth`](synth.md) and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
 
 ## Functions

@@ -56,6 +56,7 @@ import loki_net "../../loki/net"
 import loki_sdl3 "../../loki/sdl3"
 import loki_synth "../../loki/synth"
 import loki_sys "../../loki/sys"
+import loki_term "../../loki/term"
 import loki_time "../../loki/time"
 import SDL "vendor:sdl3"
 
@@ -143,6 +144,7 @@ run :: proc() -> int {
 	defer loki_synth.shutdown()
 	loki_fs.register(vm)
 	loki_sys.register(vm, script_args[:])
+	loki_term.register(vm)
 	loki_time.register(vm)
 	loki_data.register(vm)
 	defer loki_data.shutdown()

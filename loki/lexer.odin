@@ -91,8 +91,13 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 		append(toks, Token{kind = k, line = line})
 	}
 
-	// Skip optional Unix shebang on line 1 (#!/usr/bin/env loki)
-	if n >= 2 && src[0] == '#' && src[1] == '!' {
+	// Skip optional UTF-8 BOM
+	if n >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
+		i = 3
+	}
+
+	// Skip optional Unix shebang on line 1 (#!/usr/bin/env loki-cli)
+	if i + 1 < n && src[i] == '#' && src[i + 1] == '!' {
 		for i < n && src[i] != '\n' do i += 1
 	}
 

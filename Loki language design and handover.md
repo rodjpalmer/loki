@@ -8,7 +8,7 @@ Loki is a small, statically typed, C-syntax scripting language for games, writte
 
 **Where things stand:**
 
-- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -out:loki.exe` and `odin build tools\loki-cli -out:loki-cli.exe` both build cleanly with zero errors/warnings. The core language (including `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, struct `@tag` annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`), and all zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:time`, `loki:fs` local + zip/pak, `loki:sys`) compile and run cleanly on both `loki.exe` and zero-DLL `loki-cli.exe`. Every runner example in `examples/` passes `.\loki.exe -check`.
+- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -out:loki.exe` and `odin build tools\loki-cli -out:loki-cli.exe` both build cleanly with zero errors/warnings. The core language (including `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, struct `@tag` annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`, `cli_demo`), and all zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:argparse`, `loki:term`, `loki:time`, `loki:fs` local + zip/pak, `loki:sys`) compile and run cleanly on both `loki.exe` and zero-DLL `loki-cli.exe`. Every runner example in `examples/` passes `.\loki.exe -check`.
 - **Written and compile-checked, awaiting interactive GPU/audio verification by the user:** `examples/3d/scene.loki` and `g3d.load_gltf` / `load_gltf_mesh` (`vendor:cgltf`) on a real GPU, `examples/synth/song.loki` live audio playback, OGG Vorbis audio playback (`vendor:stb/vorbis` in `sdl:audio`), and the Lode Runner fix for false "caught" deaths.
 - **Companion design docs in repo root:** [Loki language todo.md](Loki%20language%20todo.md), [Loki language data.md](Loki%20language%20data.md), and [Loki language assembler.md](Loki%20language%20assembler.md). Full API reference lives in `doc/API/`.
 
@@ -40,6 +40,7 @@ loki/                  package loki: the language
   compress.odin        loki:compress (LZ4, zlib, gzip)
   encode.odin          loki:encode (base64, hex, CSV, INI, CRC32, FNV64, SHA256, BLAKE2b)
   regex.odin           loki:regex (core:text/regex with cached compilation)
+  argparse.odin        loki:argparse (Python-style CLI argument parser, pure Loki)
   map.odin             ordered hash maps
   match.odin           like/ilike glob matching per grapheme
   text.odin            grapheme helpers, TEXT_PRELUDE
@@ -53,6 +54,8 @@ loki/                  package loki: the language
   net/                 package loki_net: loki:net (TCP Connection/Listener)
     net.odin net_windows.odin net_posix.odin
   sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
+  term/                package loki_term: loki:term (ANSI colors, TUI widgets, raw keys)
+    term.odin term_windows.odin term_posix.odin
   time/                package loki_time: loki:time (Date/Time/DateTime/TimeSpan/TZ + OS locales)
     time.odin locale_windows.odin locale_posix.odin
   sdl3/                package loki_sdl3 (2D, 3D GPU + glTF, OGG/WAV audio, input, desktop, files)
@@ -243,10 +246,11 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 ## Data, Utilities & System (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:time`, `loki:sys`)
 
 - **`loki:data`** (`loki/data/`, package `loki_data`): SQLite3 via `core:dynlib` (prefers `sqlite3.dll`, auto-falls back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3`) + ClickHouse/Arrow-style high-frequency columnar engine (`ColumnTable<T>`, `Batch<T>` with 4,096-row granule min/max zone maps, delta+LZ4 persistence, vectorized hash joins/bucketing/aggregation, LTTB downsampling, and `pack_f32` -> `gpu.vertex_buffer_bytes`). Both register as `vm_register_query_backend` backends for `from ... |> ...`. See [Loki language data.md](Loki%20language%20data.md) and `doc/API/data.md`.
-- **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 noise, fbm, 31 `Ease` curves, deterministic `Rng`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b), and `loki:regex` (`core:text/regex` with mutex-guarded compiled cache, `compile`, `is_match`, `find`, `find_all`, `replace`/`replace_all`, `split`).
+- **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 noise, fbm, 31 `Ease` curves, deterministic `Rng`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b), `loki:regex` (`core:text/regex` with mutex-guarded compiled cache, `compile`, `is_match`, `find`, `find_all`, `replace`/`replace_all`, `split`), and `loki:argparse` (Python-style CLI argument parser with flags, counts, typed options, choices, positionals, variadic `rest`, subcommands, `--` separator, and auto `--help`/`--version`).
+- **`loki:term`** (`loki/term/`, package `loki_term`, registered by both runners): ANSI 16/256/TrueColor RGB styling (respecting `NO_COLOR`/`FORCE_COLOR`/TTY, enabling VT100 + UTF-8 on Windows), terminal size/cursor/alt-screen control, raw key input (`read_key`), `strip_ansi`/`visible_width`, and TUI widgets (`box`, `rule`, `table`, `progress_bar`, `spinner_frame`, `confirm`, `select`).
 - **`loki:fs` zip/pak provider** (`loki/fs/zip.odin`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives via `core:archive/zip`.
 - **`loki:time`** (`loki/time/`, package `loki_time`): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA names, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`locale_windows.odin` using Win32 `GetDateFormatEx`/`GetTimeFormatEx`/`GetLocaleInfoEx`, `locale_posix.odin` fallback).
-- **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by both runners): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runners pass args after `script.loki` (or `--`) to `sys.args()`, and lexer skips leading `#!` shebang lines.
+- **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by both runners): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runners pass args after `script.loki` (or `--`) to `sys.args()`, and lexer skips optional UTF-8 BOM + leading `#!` shebang lines.
 - **`sdl:audio` OGG support:** `vendor:stb/vorbis` wired into `sound_load` (decodes `.ogg` alongside `.wav`, zero extra DLLs).
 
 ## Runner, build and tooling
