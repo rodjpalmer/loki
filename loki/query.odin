@@ -213,7 +213,7 @@ clone_row :: proc(r: QRow, extra := 0) -> QRow {
 }
 
 // Calls a compiled stage closure on the active VM without resetting vm.failed.
-@(private="file")
+@(private)
 call_qfn :: proc(vm: ^VM, fv: Value, args: []Value) -> (Value, bool) {
 	if fv.kind != .Func {
 		vm_raise(vm, "query internal error: stage function is null")

@@ -41,8 +41,8 @@ struct PipelineDesc {
 |---|---|
 | `bool available()` | a 3D window is open |
 | `string driver()` | `"vulkan"` |
-| `Shader load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers)` | a compiled SPIR-V file. The numbers say how many of each the shader uses |
-| `Pipeline create_pipeline(PipelineDesc d)` | |
+| `Shader! load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers)` | a compiled SPIR-V file. The numbers say how many of each the shader uses |
+| `Pipeline! create_pipeline(PipelineDesc d)` | |
 | `void free_shader(Shader s)`, `void free_pipeline(Pipeline p)` | |
 
 Compile GLSL to SPIR-V with the scripts in `tools/shaders`. Bindings follow SDL's rules: vertex samplers in set 0 and uniforms in set 1, fragment samplers in set 2 and uniforms in set 3.
@@ -64,9 +64,9 @@ An image to draw into, with a depth buffer. `msaa` is 1, 2, 4 or 8. `texture` is
 
 | Signature | Notes |
 |---|---|
-| `Target create_target(int w, int h, int msaa)` | |
-| `Target window_target(int msaa)` | follows the window's size in pixels |
-| `void resize_target(Target t, int w, int h)` | |
+| `Target! create_target(int w, int h, int msaa)` | |
+| `Target! window_target(int msaa)` | follows the window's size in pixels |
+| `void! resize_target(Target t, int w, int h)` | |
 | `void free_target(Target t)` | |
 
 ## Drawing

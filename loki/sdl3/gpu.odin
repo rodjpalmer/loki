@@ -67,8 +67,8 @@ struct PipelineDesc {
 extern bool     available();          // a 3D window is open
 extern string   driver();             // "vulkan"
 
-extern Shader!  load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
-extern Pipeline create_pipeline(PipelineDesc d);
+extern Shader!   load_shader(string spv_path, Stage stage, int samplers, int uniform_buffers);
+extern Pipeline! create_pipeline(PipelineDesc d);
 extern Buffer   vertex_buffer(float[] data);
 extern Buffer   vertex_buffer_bytes(binary data);        // raw packed f32/i32 bytes (e.g. from loki:data)
 extern Buffer   index_buffer(int[] indices);
@@ -79,9 +79,9 @@ extern void     free_pipeline(Pipeline p);
 extern void     free_buffer(Buffer b);
 
 // targets: an image to draw into, with a depth buffer. msaa: 1, 2, 4 or 8
-extern Target   create_target(int w, int h, int msaa);
-extern Target   window_target(int msaa);      // follows the window's size in pixels
-extern void     resize_target(Target t, int w, int h);
+extern Target!  create_target(int w, int h, int msaa);
+extern Target!  window_target(int msaa);      // follows the window's size in pixels
+extern void!    resize_target(Target t, int w, int h);
 extern void     free_target(Target t);
 
 // passes: everything between begin and end draws into the target
@@ -206,8 +206,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		id := add_pipeline(kind)
 		// Build it now, so a mistake shows up here and not in the first draw.
 		if pipeline_variant(id, ._1) == nil {
-			loki.vm_raise(vm, "create_pipeline: %s", string(SDL.GetError()))
-			return {}
+			return loki.vm_fail(vm, .Failed, "create_pipeline: %s", string(SDL.GetError()))
 		}
 		return new_handle(vm, "gpu.Pipeline", id)
 	})
@@ -275,8 +274,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		if no_gpu(vm) do return {}
 		id := create_target(u32(max(a[0].i, 1)), u32(max(a[1].i, 1)), int(a[2].i), false)
 		if id == 0 {
-			loki.vm_raise(vm, "create_target: %s", string(SDL.GetError()))
-			return {}
+			return loki.vm_fail(vm, .Failed, "create_target: %s", string(SDL.GetError()))
 		}
 		return target_handle(vm, id)
 	})
@@ -285,8 +283,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		w, h := window_pixels()
 		id := create_target(w, h, int(a[0].i), true)
 		if id == 0 {
-			loki.vm_raise(vm, "window_target: %s", string(SDL.GetError()))
-			return {}
+			return loki.vm_fail(vm, .Failed, "window_target: %s", string(SDL.GetError()))
 		}
 		return target_handle(vm, id)
 	})
@@ -294,8 +291,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		id := handle_id(a[0])
 		if !target_valid(vm, id) do return {}
 		if !resize_target(id, u32(max(a[1].i, 1)), u32(max(a[2].i, 1))) {
-			loki.vm_raise(vm, "resize_target: %s", string(SDL.GetError()))
-			return {}
+			return loki.vm_fail(vm, .Failed, "resize_target: %s", string(SDL.GetError()))
 		}
 		refresh_target_handle(vm, a[0], id)
 		return {}

@@ -71,11 +71,11 @@ int max_hits = 3;
 // --- called by the host -------------------------------------------------------
 
 bool init() {
-    if (!window_open("Loki + SDL3", 800, 600)) {
-        print("could not open a window:", sdl_error());
+    window_open("Loki + SDL3", 800, 600) else (e) {
+        print("could not open a window:", e.message);
         return false;
-    }
-    ui = load_font("examples/sdl/font.ttf", 18);   // null if missing: label() falls back
+    };
+    ui = load_font("examples/sdl/font.ttf", 18) else null;   // null if missing: label() falls back
     return true;
 }
 

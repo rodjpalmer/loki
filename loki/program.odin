@@ -80,6 +80,8 @@ Op :: enum u8 {
 	              //                                  s   -> bool (captures stored in slots)
 
 	Print,        // a: argc
+	Format,       // a: argc (fmt + args)             fmt args... -> string
+	Assert,       // a: 1 = has message               cond [msg]  ->
 	To_Str,       //                                  v   -> string (a binary must be UTF-8)
 	To_Bin,       // string or int[]                  v   -> binary
 	Type_Of,      //                                  v   -> its Type (null for null)
@@ -99,6 +101,7 @@ Op :: enum u8 {
 	Slice_Pop,    //                                  s   -> s' v
 	Slice_Clear,  //                                  s   -> s'
 	Slice_Remove, // a: slice type index           s  i   -> s'
+	Slice_Sort,   // a: 1 = has comparator      s [cmp]   ->
 
 	// Maps are references: these mutate the map object directly.
 	Make_Map,     // a: map type index, b: pairs  k v k v ... -> m

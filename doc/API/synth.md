@@ -48,7 +48,7 @@ Call these with the module's name in front: `synth.note(0, 60, 1.0)`. Channels a
 | `void drive(int channel, float amount)` | distortion, instead of the instrument's |
 | `void channel_volume(int channel, float volume)`, `void channel_pan(int channel, float pan)` | |
 | `float level(int channel)` | what it's putting out now, for meters |
-| `int note_number(string name)` | `"C4"`, `"F#3"`, `"Bb2"` as a MIDI number. A runtime error if it isn't a note |
+| `int! note_number(string name)` | `"C4"`, `"F#3"`, `"Bb2"` as a MIDI number. `.Invalid` if it isn't a note |
 
 ## The Mix
 
@@ -71,7 +71,7 @@ A pattern is up to 128 rows. A row has a cell for each channel, separated by `|`
 
 | Signature | Notes |
 |---|---|
-| `void pattern(int id, string[] rows)` | sets pattern 0..63 |
+| `void! pattern(int id, string[] rows)` | sets pattern 0..63; `.Invalid` if a row can't be parsed |
 | `void play_song(int[] order, int ticks_per_row, bool loop)` | plays patterns in this order |
 | `void stop_song()` | |
 | `void set_speed(int ticks_per_row)` | |

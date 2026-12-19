@@ -1013,6 +1013,10 @@ end_loop :: proc(c: ^Compiler, cont_target, break_target: int) {
 @(private)
 compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	push_scope(c)
+	if n.a.kind == .Range {
+		compile_for_range(c, n)
+		return
+	}
 	seq_t := expr(c, n.a, nil)
 	if seq_t.kind == .Map {
 		compile_for_each_map(c, n, seq_t)
@@ -1777,6 +1781,57 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 			emit(c, .Print, len(n.list))
 			return prog.t_void
+		case "format":
+			if len(n.list) < 1 {
+				c_error(c, n.line, "format() expects a format string and optional values")
+				return prog.t_string
+			}
+			expr_to(c, n.list[0], prog.t_string)
+			for a in n.list[1:] {
+				t := expr(c, a, nil)
+				if t.kind == .Void do c_error(c, a.line, "cannot format a void value")
+				if t.kind == .Enum do emit(c, .Enum_Str, t.index)
+				if t.kind == .Rune do emit(c, .Rune_Str)
+			}
+			emit(c, .Format, len(n.list))
+			return prog.t_string
+		case "assert":
+			if len(n.list) != 1 && len(n.list) != 2 {
+				c_error(c, n.line, "assert() takes a bool condition and an optional message")
+				return prog.t_void
+			}
+			expr_to(c, n.list[0], prog.t_bool)
+			if len(n.list) == 2 {
+				expr_to(c, n.list[1], prog.t_string)
+			}
+			emit(c, .Assert, 1 if len(n.list) == 2 else 0)
+			return prog.t_void
+		case "sort":
+			if len(n.list) != 1 && len(n.list) != 2 {
+				c_error(c, n.line, "sort() takes a slice, or a slice and a comparator fn(T, T) -> bool")
+				return prog.t_void
+			}
+			st := expr(c, n.list[0], nil)
+			if c.failed do return prog.t_void
+			if st.kind != .Slice {
+				c_error(c, n.list[0].line, "sort() requires a slice, got '%s'", type_name(st))
+				return prog.t_void
+			}
+			if len(n.list) == 1 {
+				#partial switch st.elem.kind {
+				case .Int, .Float, .Bool, .String, .Enum, .Rune, .Binary:
+				case:
+					c_error(c, n.line, "sort() on '%s' needs a comparator: sort(xs, fn(%s a, %s b) -> bool { ... })",
+						type_name(st), type_name(st.elem), type_name(st.elem))
+					return prog.t_void
+				}
+				emit(c, .Slice_Sort, 0)
+			} else {
+				want_cmp := func_type_of(prog, []^Type{st.elem, st.elem}, prog.t_bool)
+				expr_to(c, n.list[1], want_cmp)
+				emit(c, .Slice_Sort, 1)
+			}
+			return prog.t_void
 		case "clone":
 			if len(n.list) != 1 {
 				c_error(c, n.line, "clone() takes exactly one argument")
@@ -2410,6 +2465,31 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 	for j in ends do patch(c, j, end)
 	end_loop(c, end, end)
 	pop_scope(c) // releases the subject
+
+	// Exhaustive enum switch checking: `switch! (mode) { ... }`
+	if n.bval && st.kind == .Enum && default_case == nil {
+		covered := make(map[i64]bool, len(st.enum_vals), context.temp_allocator)
+		for cl in n.list {
+			if cl.bval || cl.b != nil do continue // guarded cases don't guarantee coverage
+			for lab in cl.list {
+				if lab.kind == .Enum_Sel {
+					if ev, ok := enum_value(st, lab.name); ok do covered[ev] = true
+				} else if lab.kind == .Member && enum_type_named(c, lab.a) == st {
+					if ev, ok := enum_value(st, lab.name); ok do covered[ev] = true
+				} else if lab.kind == .Int_Lit {
+					covered[lab.ival] = true
+				}
+			}
+		}
+		missing := make([dynamic]string, context.temp_allocator)
+		for mname, mi in st.enum_names {
+			if !covered[st.enum_vals[mi]] do append(&missing, mname)
+		}
+		if len(missing) > 0 {
+			c_error(c, n.line, "exhaustive switch! on enum '%s' is missing case(s): %s (add them or a 'default:')",
+				st.name, fmt.tprintf("%v", missing[:]))
+		}
+	}
 }
 
 // --- maps -------------------------------------------------------------------------------
@@ -2613,6 +2693,58 @@ compile_for_each_string :: proc(c: ^Compiler, n: ^Node) {
 	cont := here(c)
 	pop_scope(c)
 	emit(c, .Jmp, top)
+	end_loop(c, cont, here(c))
+	patch(c, jf, here(c))
+	pop_scope(c)
+}
+
+// for (int i : lo..hi) — half-open [lo, hi) integer range loop.
+@(private)
+compile_for_range :: proc(c: ^Compiler, n: ^Node) {
+	prog := c.prog
+	if n.c != nil {
+		c_error(c, n.line, "range loop 'for (int i : lo..hi)' takes one loop variable")
+		pop_scope(c)
+		return
+	}
+	var_t := prog.t_int
+	if n.texpr != nil {
+		var_t = resolve_type(c, n.texpr)
+		if var_t.kind != .Int {
+			c_error(c, n.line, "range loop variable must be 'int', got '%s'", type_name(var_t))
+			pop_scope(c)
+			return
+		}
+	}
+	expr_to(c, n.a.a, prog.t_int)
+	idx_slot := alloc_slot(c)
+	emit(c, .Store_Local, idx_slot)
+	expr_to(c, n.a.b, prog.t_int)
+	end_slot := alloc_slot(c)
+	emit(c, .Store_Local, end_slot)
+
+	loop_ctx := new_loop(c)
+	top := here(c)
+	emit(c, .Load_Local, idx_slot)
+	emit(c, .Load_Local, end_slot)
+	emit(c, .Lt_I)
+	jf := emit(c, .Jmp_False)
+
+	push_scope(c)
+	var_slot := declare_local(c, n.name, prog.t_int, n.line)
+	emit(c, .Load_Local, idx_slot)
+	emit(c, .Store_Local, var_slot)
+
+	append(&c.loops, loop_ctx)
+	stmt(c, n.b)
+	cont := here(c)
+	pop_scope(c)
+	emit(c, .Load_Local, idx_slot)
+	emit_int(c, 1)
+	emit(c, .Add_I)
+	emit(c, .Store_Local, idx_slot)
+	emit(c, .Jmp, top)
+
 	end_loop(c, cont, here(c))
 	patch(c, jf, here(c))
 	pop_scope(c)

@@ -825,12 +825,22 @@ struct Error {
     string message;      // to show
 }
 
+float PI  = 3.14159265358979323846;
+float TAU = 6.28318530717958647692;
+
 extern float sqrt(float x);
 extern float sin(float x);
 extern float cos(float x);
 extern float tan(float x);
+extern float asin(float x);
+extern float acos(float x);
 extern float atan2(float y, float x);
+extern float log(float x);
+extern float log2(float x);
+extern float log10(float x);
+extern float exp(float x);
 extern float abs(float x);
+extern float sign(float x);
 extern float floor(float x);
 extern float ceil(float x);
 extern float round(float x);
@@ -839,11 +849,17 @@ extern float min(float a, float b);
 extern float max(float a, float b);
 extern float clamp(float x, float lo, float hi);
 extern float lerp(float a, float b, float t);
+extern float move_toward(float current, float target, float max_delta);
+extern float remap(float x, float in_lo, float in_hi, float out_lo, float out_hi);
+extern float wrap(float x, float lo, float hi);
+extern bool  is_nan(float x);
+extern bool  is_inf(float x);
 extern int imin(int a, int b);
 extern int imax(int a, int b);
 extern int iabs(int x);
 extern float rand();
 extern int rand_int(int lo, int hi);
+extern void rand_seed(int seed);
 extern int str_find(string s, string sub);
 extern int! parse_int(string s);
 extern float! parse_float(string s);
@@ -866,8 +882,19 @@ register_stdlib :: proc(vm: ^VM) {
 	vm_bind(vm, "sin",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.sin(a[0].f)) })
 	vm_bind(vm, "cos",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.cos(a[0].f)) })
 	vm_bind(vm, "tan",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.tan(a[0].f)) })
+	vm_bind(vm, "asin",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.asin(a[0].f)) })
+	vm_bind(vm, "acos",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.acos(a[0].f)) })
 	vm_bind(vm, "atan2", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.atan2(a[0].f, a[1].f)) })
+	vm_bind(vm, "log",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.ln(a[0].f)) })
+	vm_bind(vm, "log2",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.log2(a[0].f)) })
+	vm_bind(vm, "log10", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.log10(a[0].f)) })
+	vm_bind(vm, "exp",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.exp(a[0].f)) })
 	vm_bind(vm, "abs",   proc(vm: ^VM, a: []Value) -> Value { return val_float(abs(a[0].f)) })
+	vm_bind(vm, "sign",  proc(vm: ^VM, a: []Value) -> Value {
+		if a[0].f > 0 do return val_float(1)
+		if a[0].f < 0 do return val_float(-1)
+		return val_float(0)
+	})
 	vm_bind(vm, "floor", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.floor(a[0].f)) })
 	vm_bind(vm, "ceil",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.ceil(a[0].f)) })
 	vm_bind(vm, "round", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.round(a[0].f)) })
@@ -876,6 +903,26 @@ register_stdlib :: proc(vm: ^VM) {
 	vm_bind(vm, "max",   proc(vm: ^VM, a: []Value) -> Value { return val_float(max(a[0].f, a[1].f)) })
 	vm_bind(vm, "clamp", proc(vm: ^VM, a: []Value) -> Value { return val_float(clamp(a[0].f, a[1].f, a[2].f)) })
 	vm_bind(vm, "lerp",  proc(vm: ^VM, a: []Value) -> Value { return val_float(a[0].f + (a[1].f - a[0].f) * a[2].f) })
+	vm_bind(vm, "move_toward", proc(vm: ^VM, a: []Value) -> Value {
+		cur, target, delta := a[0].f, a[1].f, abs(a[2].f)
+		diff := target - cur
+		if abs(diff) <= delta do return val_float(target)
+		return val_float(cur + (delta if diff > 0 else -delta))
+	})
+	vm_bind(vm, "remap", proc(vm: ^VM, a: []Value) -> Value {
+		x, in_lo, in_hi, out_lo, out_hi := a[0].f, a[1].f, a[2].f, a[3].f, a[4].f
+		if in_hi == in_lo do return val_float(out_lo)
+		t := (x - in_lo) / (in_hi - in_lo)
+		return val_float(out_lo + (out_hi - out_lo) * t)
+	})
+	vm_bind(vm, "wrap", proc(vm: ^VM, a: []Value) -> Value {
+		x, lo, hi := a[0].f, a[1].f, a[2].f
+		span := hi - lo
+		if span <= 0 do return val_float(lo)
+		return val_float(x - span * math.floor((x - lo) / span))
+	})
+	vm_bind(vm, "is_nan", proc(vm: ^VM, a: []Value) -> Value { return val_bool(math.is_nan(a[0].f)) })
+	vm_bind(vm, "is_inf", proc(vm: ^VM, a: []Value) -> Value { return val_bool(math.is_inf(a[0].f)) })
 	vm_bind(vm, "imin",  proc(vm: ^VM, a: []Value) -> Value { return val_int(min(a[0].i, a[1].i)) })
 	vm_bind(vm, "imax",  proc(vm: ^VM, a: []Value) -> Value { return val_int(max(a[0].i, a[1].i)) })
 	vm_bind(vm, "iabs",  proc(vm: ^VM, a: []Value) -> Value { return val_int(abs(a[0].i)) })
@@ -887,6 +934,10 @@ register_stdlib :: proc(vm: ^VM) {
 			return {}
 		}
 		return val_int(lo + rand.int63_max(hi - lo + 1))
+	})
+	vm_bind(vm, "rand_seed", proc(vm: ^VM, a: []Value) -> Value {
+		rand.reset(u64(a[0].i))
+		return {}
 	})
 	vm_bind(vm, "str_find", proc(vm: ^VM, a: []Value) -> Value {
 		return val_int(i64(strings.index(str_view(a[0]), str_view(a[1]))))

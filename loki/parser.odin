@@ -612,6 +612,12 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 				n.name = name.text
 				n.c = second
 				n.a = parse_expr(p)
+				if accept(p, .DotDot) {
+					r := new_node(.Range, t.line)
+					r.a = n.a
+					r.b = parse_expr(p)
+					n.a = r
+				}
 				expect(p, .RParen)
 				n.b = parse_stmt(p)
 				return n
@@ -1112,6 +1118,7 @@ at_like :: proc(p: ^Parser) -> bool {
 parse_switch :: proc(p: ^Parser) -> ^Node {
 	t := advance(p)
 	n := new_node(.Switch, t.line)
+	n.bval = accept(p, .Bang) // switch! (x): exhaustive enum check
 	expect(p, .LParen)
 	n.a = parse_expr(p)
 	expect(p, .RParen)

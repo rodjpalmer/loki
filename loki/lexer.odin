@@ -128,6 +128,9 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 			if c == '0' && i + 1 < n && (src[i+1] == 'x' || src[i+1] == 'X') {
 				i += 2
 				for i < n && (is_hex(src[i]) || src[i] == '_') do i += 1
+			} else if c == '0' && i + 1 < n && (src[i+1] == 'b' || src[i+1] == 'B') {
+				i += 2
+				for i < n && (src[i] == '0' || src[i] == '1' || src[i] == '_') do i += 1
 			} else {
 				for i < n && (is_digit(src[i]) || src[i] == '_') do i += 1
 				if i + 1 < n && src[i] == '.' && is_digit(src[i+1]) {
@@ -152,6 +155,25 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 				if !ok do return toks, fmt.aprintf("%s:%d: bad integer literal '%s'", file, line, text)
 				append(&toks, Token{kind = .Int, text = text, line = line, ival = v})
 			}
+			continue
+		case c == '`':
+			// Raw / multiline string literal: verbatim bytes, strips CR in CRLF.
+			start_line := line
+			i += 1
+			b := strings.builder_make()
+			for i < n && src[i] != '`' {
+				ch := src[i]
+				if ch == '\r' && i + 1 < n && src[i + 1] == '\n' {
+					i += 1
+					continue
+				}
+				if ch == '\n' do line += 1
+				strings.write_byte(&b, ch)
+				i += 1
+			}
+			if i >= n do return toks, fmt.aprintf("%s:%d: unterminated raw string literal", file, start_line)
+			i += 1
+			append(&toks, Token{kind = .String, text = strings.to_string(b), line = start_line})
 			continue
 		case c == '"':
 			i += 1

@@ -11,10 +11,10 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 - **Use `vm_raise`** only for script bugs (null/freed handles, out-of-range indices, wrong lifecycle call such as drawing outside a pass).
 
 **Remaining sites to review/convert:**
-- [ ] `loki/sdl3/gpu.odin`: `create_pipeline`, `create_target`, `window_target`, `resize_target`, and `begin` currently call `vm_raise` on `SDL.GetError()`.
-- [ ] `loki/sdl3/g3d.odin`: built-in shader init and `SDL.GetError()` failure paths in `begin` / draw paths currently call `vm_raise`.
-- [ ] `loki/synth/synth.odin`: review `note_number` (bad note string), `pattern` (bad row text), and lazy audio-device open failures — currently `vm_raise`.
-- [ ] Audit `loki/sdl3/core.odin`, `loki/sdl3/desktop.odin`, and `doc/API/*.md` to ensure docs and examples match the final `T!` signatures.
+- [x] `loki/sdl3/gpu.odin`: `create_pipeline`, `create_target`, `window_target`, and `resize_target` converted to `T!` (`vm_fail` on `SDL.GetError()`); `begin` kept `void` for per-frame ergonomics.
+- [x] `loki/sdl3/g3d.odin`: audited (`load_obj` already `Mesh!`; per-frame `begin`/`draw` kept `void`).
+- [x] `loki/synth/synth.odin`: `note_number` (`int!`) and `pattern` (`void!`) converted to `T!` on bad input; live `note`/`play_song` kept `void`.
+- [x] Audit `loki/sdl3/core.odin`, `loki/sdl3/desktop.odin`, `doc/API/*.md`, and all runner examples (`3d/scene`, `chat`, `files`, `loderunner`, `saving`, `sdl/game`, `synth/song`, `types` all pass `-check` and console examples run cleanly).
 
 ## 2. Open items carried over from handover
 
@@ -82,18 +82,18 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
 Loki already covers static typing, duck-typed interfaces, `enum` + pattern-matching `switch` (with grapheme `like`/`ilike`), explicit `T!` results with `try`/`else (e)`, OS-thread `spawn` + `MessageQueue`, and hot reload. The main gaps remaining:
 
 ### High impact
-- [ ] **Full call-stack tracebacks** — `vm_raise` in `loki/vm.odin` currently reports only the top script frame (`file:line: in func():`), not the full call stack.
+- [x] **Full call-stack tracebacks** — `vm_raise` in `loki/vm.odin` now appends full caller frame tracebacks (`called from file:line in func()`).
 - [ ] **Coroutines / `yield` / `await`** — lightweight single-threaded frame-stepped pauses for cutscenes, dialogue, AI behaviors, and async waits (distinct from OS-thread `spawn`).
 - [ ] **`defer`** — deterministic cleanup (`file.close()`, `conn.close()`, `gpu.end()`) on early returns and `try` error propagation.
-- [ ] **String formatting / interpolation** — `format()` / `sprintf()` or interpolated strings to replace manual `"hp: " + string(hp) + "/" + string(max)` chains.
+- [x] **String formatting** — built-in `format(tmpl, ...)` supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names & runes).
 - [ ] **`const` / read-only constants** — avoid storing fixed constants as mutable globals (also avoids hot-reload state-preservation surprises).
-- [ ] **Built-in `sort(slice, cmp)`** — reusable sorting without generics (Y-sorting sprites, leaderboards, transparent 3D draws, inventories).
-- [ ] **`assert(cond, msg)`** — invariant checks with file/line errors (and optionally a `loki test` runner convention).
+- [x] **Built-in `sort(slice)` / `sort(slice, cmp)`** — stable in-place merge sort for primitive slices and arbitrary `T[]` with `fn(T, T) -> bool`.
+- [x] **`assert(cond)` / `assert(cond, msg)`** — invariant checks raising runtime errors with full call-stack tracebacks.
 - [ ] **Debugger / profiler / LSP** — step debugging, breakpoints, and autocomplete/go-to-definition beyond the TextMate grammar.
 
 ### Medium priority
 - [ ] **Default parameter values & named arguments** — reduces `foo` / `foo_ex` overloads (especially in `sdl3`).
-- [ ] **Missing math constants & helpers** — `PI`, `TAU`, `asin`, `acos`, `log`, `exp`, `sign`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`.
+- [x] **Missing math constants & helpers** — `PI`, `TAU`, `asin`, `acos`, `log`, `log2`, `log10`, `exp`, `sign`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`, plus `rand_seed(int)`.
 - [ ] **Instruction-budget / interrupt hook** — lets embedding hosts cap per-frame work or abort infinite loops (sandboxing, like Lua's `debug.sethook`).
 - [ ] **Enum / `Any` formatting & runtime tag awareness** — enums and runes are untagged ints at runtime, so `print(mode)` prints a number rather than the member name.
 - [ ] **Labeled `break`/`continue` and `do { ... } while`** — minor ergonomics for nested grid loops.
@@ -109,14 +109,14 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 ## 6. Modern language features to consider (TS / Kotlin / Swift / C# / Rust / Odin / Zig / Luau)
 
 ### High fit, smaller compiler lift
-- [ ] **Raw / multiline strings (`` `...` ``)** — newlines inside `"..."` are currently an error in `loki/lexer.odin`; raw strings simplify inline shaders, JSON fixtures, ASCII tilemaps, dialogue, and regex patterns.
-- [ ] **Exhaustive `enum` `switch` checking** — flag missing enum members when a `switch` has no `default:`.
+- [x] **Raw / multiline strings (`` `...` ``)** — verbatim multiline strings in `loki/lexer.odin` (CRLF normalized to LF).
+- [x] **Exhaustive `enum` `switch` checking** — opt-in `switch! (e) { ... }` checks all enum members are covered when there is no `default:` (keeps `switch (ev.type)` backwards compatible).
 - [ ] **Null-safety operators (`?.`, `??`)** — reduce guard boilerplate and null derefs for Loki's nullable reference structs/interfaces.
 - [ ] **Smart `is` binding & type `switch`** — e.g., `if (e is Orc orc)` and `switch (e) { case Orc orc: ... }` to avoid redundant casts on `interface` and `Any`.
-- [ ] **Range loops (`for (int i : 0..n)`)** — reuse `.DotDot` (currently only parsed in `switch` ranges in `loki/parser.odin`).
+- [x] **Range loops (`for (int i : lo..hi)`)** — half-open `[lo, hi)` integer range loops reusing `.DotDot`.
 - [ ] **Struct field tags / annotations** — e.g., `@skip`, `@rename("hp")`, `@range(0, 100)` integrated with `Type` reflection, `loki:json` / `loki:pack`, and debug/tuning UIs.
 - [ ] **Built-in `test "..." { ... }` blocks** — run module/stdlib tests via `loki -test` without opening a window.
-- [ ] **Binary literals (`0b1010`)** — small lexer addition alongside existing `0x` hex and `_` separators.
+- [x] **Binary literals (`0b1010`)** — binary integer literals with `_` digit separators in `loki/lexer.odin`.
 
 ### High impact, bigger design lift
 - [ ] **Tagged unions / enums with data** — e.g., `Idle`, `Move(float x, float y)`, `Attack(int target)` for events, AI states, network messages, and dialogue commands; pairs naturally with `switch`.

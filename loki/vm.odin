@@ -63,22 +63,43 @@ VM :: struct {
 	user_data:  rawptr,
 }
 
-// Raises a runtime error from inside a native procedure.
+// Raises a runtime error from inside a native procedure, including a full
+// call-stack traceback across all active script frames.
 vm_raise :: proc(vm: ^VM, format: string, args: ..any) {
 	if vm.failed do return
 	vm.failed = true
-	loc := ""
-	if vm.fc > 0 {
-		// Report the script's line, not one inside a built-in helper.
-		at := vm.fc - 1
-		for at > 0 && vm.frames[at].func.file == "prelude" do at -= 1
-		fr := &vm.frames[at]
+	b := strings.builder_make(context.temp_allocator)
+	top := vm.fc - 1
+	for top > 0 && vm.frames[top].func.file == "prelude" do top -= 1
+	if top >= 0 {
+		fr := &vm.frames[top]
 		ip := max(fr.ip - 1, 0)
 		line := fr.func.lines[ip] if ip < len(fr.func.lines) else 0
-		loc = fmt.tprintf("%s:%d: in %s(): ", fr.func.file if fr.func.file != "" else "script", line, fr.func.name)
+		file := fr.func.file if fr.func.file != "" else "script"
+		fmt.sbprintf(&b, "%s:%d: in %s(): ", file, line, fr.func.name)
+	}
+	fmt.sbprintf(&b, "runtime error: ")
+	fmt.sbprintf(&b, format, ..args)
+	// Append caller frames for full traceback.
+	if top > 0 {
+		shown := 0
+		MAX_TRACE :: 16
+		for i := top - 1; i >= 0; i -= 1 {
+			fr := &vm.frames[i]
+			if fr.func.file == "prelude" do continue
+			if shown >= MAX_TRACE {
+				fmt.sbprintf(&b, "\n  ... (%d more frame(s))", i + 1)
+				break
+			}
+			ip := max(fr.ip - 1, 0)
+			line := fr.func.lines[ip] if ip < len(fr.func.lines) else 0
+			file := fr.func.file if fr.func.file != "" else "script"
+			fmt.sbprintf(&b, "\n  called from %s:%d in %s()", file, line, fr.func.name)
+			shown += 1
+		}
 	}
 	delete(vm.err, vm.allocator)
-	vm.err = fmt.aprintf("%sruntime error: %s", loc, fmt.tprintf(format, ..args), allocator = vm.allocator)
+	vm.err = strings.clone(strings.to_string(b), vm.allocator)
 }
 
 @(private)
@@ -883,6 +904,37 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			vm.sp -= n
 			vm.print_proc(vm, strings.to_string(b))
 
+		case .Format:
+			n := int(ins.a)
+			base := sp - n
+			tmpl := str_view(stack[base])
+			out := format_template(tmpl, stack[base + 1 : sp])
+			for i in 0 ..< n do release(stack[base + i])
+			vm.sp = base
+			stack[vm.sp] = make_string(out)
+			vm.sp += 1
+
+		case .Assert:
+			has_msg := ins.a != 0
+			msg_v: Value
+			if has_msg {
+				msg_v = stack[sp - 1]
+				vm.sp -= 1
+			}
+			cond := stack[vm.sp - 1].b
+			vm.sp -= 1
+			if !cond {
+				if has_msg {
+					msg := strings.clone(str_view(msg_v), context.temp_allocator)
+					release(msg_v)
+					vm_raise(vm, "assertion failed: %s", msg)
+				} else {
+					vm_raise(vm, "assertion failed")
+				}
+				return unwind(vm, base_sp, start_fc)
+			}
+			if has_msg do release(msg_v)
+
 		case .To_Str:
 			v := stack[sp - 1]
 			if v.kind == .Bin {
@@ -1118,6 +1170,20 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			stack[sp - 2] = hdr
 			vm.sp -= 1
 
+		case .Slice_Sort:
+			has_cmp := ins.a != 0
+			cmp_v: Value
+			if has_cmp {
+				cmp_v = stack[sp - 1]
+				vm.sp -= 1
+			}
+			sv := stack[vm.sp - 1]
+			vm.sp -= 1
+			ok := slice_sort_in_place(vm, sv, has_cmp, cmp_v)
+			if has_cmp do release(cmp_v)
+			release(sv)
+			if !ok do return unwind(vm, base_sp, start_fc)
+
 		case .Run_Query:
 			plan := prog.queries[ins.a]
 			n_src := int(ins.b & 0xFFFF)
@@ -1159,4 +1225,152 @@ unwind :: proc(vm: ^VM, base_sp, start_fc: int) -> bool {
 	vm.sp = base_sp
 	vm.fc = start_fc
 	return false
+}
+
+// Formats a template string supporting both `{}` / `{:.2f}` / `{:x}` and
+// C-style `%s`, `%d`, `%f`, `%.2f`, `%x`, `%X`, `%v` (plus `%%`, `{{`, `}}`).
+@(private)
+format_template :: proc(tmpl: string, args: []Value) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	ai := 0
+	n := len(tmpl)
+	i := 0
+	write_spec :: proc(b: ^strings.Builder, v: Value, spec: string) {
+		if spec == "" {
+			format_value(b, v)
+			return
+		}
+		last := spec[len(spec) - 1]
+		switch last {
+		case 'x':
+			fmt.sbprintf(b, "%x", v.i if v.kind == .Int else i64(v.f))
+		case 'X':
+			fmt.sbprintf(b, "%X", v.i if v.kind == .Int else i64(v.f))
+		case 'd':
+			fmt.sbprintf(b, "%d", v.i if v.kind == .Int else i64(v.f))
+		case 'f':
+			prec := -1
+			for k := 0; k < len(spec) - 1; k += 1 {
+				if spec[k] == '.' {
+					prec = 0
+					for m := k + 1; m < len(spec) - 1; m += 1 {
+						if spec[m] >= '0' && spec[m] <= '9' do prec = prec * 10 + int(spec[m] - '0')
+					}
+					break
+				}
+			}
+			fv := v.f if v.kind == .Float else f64(v.i)
+			if prec >= 0 {
+				fmt.sbprintf(b, "%.*f", prec, fv)
+			} else {
+				fmt.sbprintf(b, "%f", fv)
+			}
+		case:
+			format_value(b, v)
+		}
+	}
+	for i < n {
+		c := tmpl[i]
+		if c == '{' {
+			if i + 1 < n && tmpl[i + 1] == '{' {
+				strings.write_byte(&b, '{')
+				i += 2
+				continue
+			}
+			end := i + 1
+			for end < n && tmpl[end] != '}' do end += 1
+			if end < n {
+				spec := tmpl[i + 1 : end]
+				if len(spec) > 0 && spec[0] == ':' do spec = spec[1:]
+				if ai < len(args) {
+					write_spec(&b, args[ai], spec)
+					ai += 1
+				} else {
+					strings.write_string(&b, tmpl[i : end + 1])
+				}
+				i = end + 1
+				continue
+			}
+		} else if c == '}' && i + 1 < n && tmpl[i + 1] == '}' {
+			strings.write_byte(&b, '}')
+			i += 2
+			continue
+		} else if c == '%' && i + 1 < n {
+			if tmpl[i + 1] == '%' {
+				strings.write_byte(&b, '%')
+				i += 2
+				continue
+			}
+			k := i + 1
+			for k < n && ((tmpl[k] >= '0' && tmpl[k] <= '9') || tmpl[k] == '.' || tmpl[k] == '-' || tmpl[k] == '+') do k += 1
+			if k < n && (tmpl[k] == 's' || tmpl[k] == 'd' || tmpl[k] == 'f' || tmpl[k] == 'x' || tmpl[k] == 'X' || tmpl[k] == 'v') {
+				spec := tmpl[i + 1 : k + 1]
+				if ai < len(args) {
+					write_spec(&b, args[ai], spec)
+					ai += 1
+				} else {
+					strings.write_string(&b, tmpl[i : k + 1])
+				}
+				i = k + 1
+				continue
+			}
+		}
+		strings.write_byte(&b, c)
+		i += 1
+	}
+	return strings.to_string(b)
+}
+
+// Stable in-place merge sort over a slice's view [off : off + len].
+// Safely handles runtime errors raised inside a user comparator.
+@(private)
+slice_sort_in_place :: proc(vm: ^VM, sv: Value, has_cmp: bool, cmp_v: Value) -> bool {
+	if sv.kind != .Slice || sv.obj == nil || sv.len <= 1 do return true
+	items := slice_items(sv)
+	n := len(items)
+	if n <= 1 do return true
+
+	// Snapshot into a working buffer (borrowing refs; `items` stays intact until final copy).
+	buf := make([]Value, n, vm.allocator)
+	tmp := make([]Value, n, vm.allocator)
+	defer delete(buf, vm.allocator)
+	defer delete(tmp, vm.allocator)
+	copy(buf, items)
+
+	less :: proc(vm: ^VM, a, b: Value, has_cmp: bool, cmp_v: Value) -> (bool, bool) {
+		if !has_cmp do return q_cmp_value(a, b) < 0, true
+		args := [2]Value{a, b}
+		res, ok := call_qfn(vm, cmp_v, args[:])
+		if !ok do return false, false
+		r := res.kind == .Bool && res.b
+		release(res)
+		return r, true
+	}
+
+	// Bottom-up stable merge sort
+	for width := 1; width < n; width *= 2 {
+		for lo := 0; lo < n; lo += 2 * width {
+			mid := min(lo + width, n)
+			hi  := min(lo + 2 * width, n)
+			i, j, k := lo, mid, lo
+			for i < mid && j < hi {
+				// Use !(buf[j] < buf[i]) to preserve stability when equal.
+				j_lt_i, ok := less(vm, buf[j], buf[i], has_cmp, cmp_v)
+				if !ok do return false
+				if j_lt_i {
+					tmp[k] = buf[j]
+					j += 1
+				} else {
+					tmp[k] = buf[i]
+					i += 1
+				}
+				k += 1
+			}
+			for i < mid { tmp[k] = buf[i]; i += 1; k += 1 }
+			for j < hi  { tmp[k] = buf[j]; j += 1; k += 1 }
+			copy(buf[lo:hi], tmp[lo:hi])
+		}
+	}
+	copy(items, buf)
+	return true
 }

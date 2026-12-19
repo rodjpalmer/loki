@@ -18,7 +18,6 @@ import "sdl:desktop";
 import "std:strings";
 
 string DIR = "examples/3d/";
-float PI = 3.14159265;
 
 gpu.Target view;            // 3D is drawn here, then shown with draw_texture
 g3d.Mesh cube;
@@ -41,20 +40,20 @@ bool wire = false;
 float clock = 0;
 float shown_fps = 60;
 
-bool init() {
-    if (!window_open_3d("Loki 3D", 1280, 720)) {
-        print("could not open a 3D window:", sdl_error());
+bool! init() {
+    window_open_3d("Loki 3D", 1280, 720) else (e) {
+        print("could not open a 3D window:", e.message);
         return false;
-    }
-    view = gpu.window_target(4);              // 4x MSAA, follows the window size
+    };
+    view = try gpu.window_target(4);              // 4x MSAA, follows the window size
     cube = g3d.cube(1);
     ball = g3d.sphere(0.5, 32);
     pillar = g3d.cylinder(0.25, 2, 24);
     ground = g3d.plane(16, 16, 8);
-    hud = load_font(DIR + "font.ttf", 18);
-    blip = audio.load(DIR + "assets/blip.wav");
-    hum = audio.load(DIR + "assets/hum.wav");
-    make_wave();
+    hud = load_font(DIR + "font.ttf", 18) else null;
+    blip = audio.load(DIR + "assets/blip.wav") else null;
+    hum = audio.load(DIR + "assets/hum.wav") else null;
+    try make_wave();
     return true;
 }
 
@@ -62,10 +61,10 @@ bool init() {
 // The custom shader: a grid of triangles that shaders/wave.vert ripples.
 // ---------------------------------------------------------------------------
 
-void make_wave() {
-    gpu.Shader vs = gpu.load_shader(DIR + "shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
-    gpu.Shader fs = gpu.load_shader(DIR + "shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
-    wave = gpu.create_pipeline(gpu.PipelineDesc{
+void! make_wave() {
+    gpu.Shader vs = try gpu.load_shader(DIR + "shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
+    gpu.Shader fs = try gpu.load_shader(DIR + "shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
+    wave = try gpu.create_pipeline(gpu.PipelineDesc{
         .vertex = vs,
         .fragment = fs,
         .attributes = [gpu.Format.Float3, gpu.Format.Float4],   // position, colour

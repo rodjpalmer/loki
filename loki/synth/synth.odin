@@ -80,7 +80,7 @@ extern void  drive(int channel, float amount);              // distortion, overr
 extern void  channel_volume(int channel, float volume);
 extern void  channel_pan(int channel, float pan);
 extern float level(int channel);                            // what it's outputting now, for meters
-extern int   note_number(string name);                      // "C4", "F#3", "Bb2", "C-4" -> MIDI
+extern int!  note_number(string name);                      // "C4", "F#3", "Bb2", "C-4" -> MIDI
 
 // the mix
 extern void  reverb(float room, float damping, float wet);  // room and damping 0..1
@@ -97,7 +97,7 @@ extern int   now();                                         // ticks so far
 //   instrument  0..31 (optional: keeps the channel's)
 //   volume      0..64 (optional: 64)
 //   aXY         arpeggio +X +Y semitones, hex (optional)
-extern void  pattern(int id, string[] rows);
+extern void! pattern(int id, string[] rows);
 extern void  play_song(int[] order, int ticks_per_row, bool loop);
 extern void  stop_song();
 extern void  set_speed(int ticks_per_row);
@@ -442,8 +442,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "synth.note_number", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		n, ok := parse_note(loki.as_string(a[0]))
 		if !ok {
-			loki.vm_raise(vm, "synth.note_number: '%s' isn't a note (try \"C4\", \"F#3\", \"Bb2\")", loki.as_string(a[0]))
-			return {}
+			return loki.vm_fail(vm, .Invalid, "synth.note_number: '%s' isn't a note (try \"C4\", \"F#3\", \"Bb2\")", loki.as_string(a[0]))
 		}
 		return loki.int_value(i64(n))
 	})
@@ -504,8 +503,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		for r, i in rows {
 			cells, err := parse_row(loki.as_string(r))
 			if err != "" {
-				loki.vm_raise(vm, "synth.pattern %d, row %d: %s", id, i, err)
-				return {}
+				return loki.vm_fail(vm, .Invalid, "synth.pattern %d, row %d: %s", id, i, err)
 			}
 			p.rows[i] = cells
 		}

@@ -594,11 +594,11 @@ void check_caught() {
 bool init() {
     int width = int(float(W) * TS);
     int height = int(TOP + float(H) * TS);
-    if (!window_open("Lode Runner in Loki", width, height)) {
-        print("could not open a window:", sdl_error());
+    window_open("Lode Runner in Loki", width, height) else (e) {
+        print("could not open a window:", e.message);
         return false;
-    }
-    ui = load_font("examples/loderunner/font.ttf", 18);
+    };
+    ui = load_font("examples/loderunner/font.ttf", 18) else null;
     tuning();
     load_level(0);
     set_mode(.Title);

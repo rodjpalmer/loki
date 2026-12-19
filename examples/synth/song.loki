@@ -25,8 +25,8 @@ float wet = 0.35;
 int cap = 0;              // index into CAPS
 int[] CAPS = [0, 30, 60, 144];
 
-bool init() {
-    if (!window_open("loki:synth", 920, 600)) return false;
+bool! init() {
+    window_open("loki:synth", 920, 600) else return false;
     set_tick_rate(60);
 
     // Instruments 0..5. Each channel plays one at a time, and a song row can
@@ -85,13 +85,13 @@ bool init() {
     synth.reverb(0.75, 0.4, wet);
 
     // Four bars: Am, F, C, G. Lead melody, arpeggiated chord, bass, drums.
-    add_bar(0, ["E-5 0", ".", ".", "off", "C-5", ".", "D-5", ".", "E-5", ".", ".", ".", "A-4", ".", ".", "off"],
+    try add_bar(0, ["E-5 0", ".", ".", "off", "C-5", ".", "D-5", ".", "E-5", ".", ".", ".", "A-4", ".", ".", "off"],
             "A-3", "a37", "A-2");
-    add_bar(1, ["F-5 0", ".", ".", "off", "E-5", ".", "C-5", ".", "A-4", ".", ".", "off", "C-5", ".", "D-5", "."],
+    try add_bar(1, ["F-5 0", ".", ".", "off", "E-5", ".", "C-5", ".", "A-4", ".", ".", "off", "C-5", ".", "D-5", "."],
             "F-3", "a47", "F-2");
-    add_bar(2, ["E-5 0", ".", ".", ".", "G-5", ".", ".", "off", "E-5", ".", "D-5", ".", "C-5", ".", ".", "off"],
+    try add_bar(2, ["E-5 0", ".", ".", ".", "G-5", ".", ".", "off", "E-5", ".", "D-5", ".", "C-5", ".", ".", "off"],
             "C-4", "a47", "C-3");
-    add_bar(3, ["D-5 0", ".", ".", "off", "B-4", ".", ".", ".", "G-4", ".", "A-4", ".", "B-4", ".", "D-5", "."],
+    try add_bar(3, ["D-5 0", ".", ".", "off", "B-4", ".", ".", ".", "G-4", ".", "A-4", ".", "B-4", ".", "D-5", "."],
             "G-3", "a47", "G-2");
 
     start_song();
@@ -99,7 +99,7 @@ bool init() {
 }
 
 // One 16-row pattern: a row is four cells, "lead | chord | bass | drums".
-void add_bar(int id, string[] lead, string chord, string arp, string bass) {
+void! add_bar(int id, string[] lead, string chord, string arp, string bass) {
     string[] pattern = make(string[], 0);
     for (int r = 0; r < 16; r++) {
         string c = ".";
@@ -118,7 +118,7 @@ void add_bar(int id, string[] lead, string chord, string arp, string bass) {
         pattern.push(row);
         rows.push(row);
     }
-    synth.pattern(id, pattern);
+    try synth.pattern(id, pattern);
 }
 
 void start_song() {

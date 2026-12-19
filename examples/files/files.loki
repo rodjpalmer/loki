@@ -7,57 +7,57 @@ import "loki:fs";
 import "loki:io";
 import "std:strings";
 
-void tree(fs.Path dir, int depth) {
-    for (fs.Path p : dir.list("*")) {
+void! tree(fs.Path dir, int depth) {
+    for (fs.Path p : try dir.list("*")) {
         bool folder = p.type == fs.PathType.Directory;
         print(strings.repeat("  ", depth) + p.name + (folder ? "/" : ""));
-        if (folder) tree(p, depth + 1);
+        if (folder) try tree(p, depth + 1);
     }
 }
 
 bool save_note(fs.Path dir, string name, string text) {
-    fs.File f = dir.create(name, "w");
-    if (f == null) {
-        print("can't create", name, "-", dir.error);
+    fs.File f = dir.create(name, "w") else (e) {
+        print("can't create", name, "-", e.message);
         return false;
-    }
-    io.text(f).write(text);
-    if (f.error != "") print("can't write", name, "-", f.error);
-    return f.error == "";
+    };
+    io.text(f).write(text) else (e) {
+        print("can't write", name, "-", e.message);
+        return false;
+    };
+    return true;
 }
 
-int main() {
-    fs.Path here = fs.local("examples");
-    if (here == null) {
-        print("run this from the repository root");
+int! main() {
+    fs.Path here = fs.local("examples") else (e) {
+        print("run this from the repository root:", e.message);
         return 1;
-    }
-    tree(here, 0);
+    };
+    try tree(here, 0);
 
-    fs.Path notes = here.mkdir("notes_demo");
-    if (notes == null) {
-        print("can't make a folder:", here.error);
+    fs.Path notes = here.mkdir("notes_demo") else (e) {
+        print("can't make a folder:", e.message);
         return 1;
-    }
+    };
     save_note(notes, "hello.txt", "hello 🙂\n");
     save_note(notes, "../escape.txt", "no");       // refused: not a single name
 
-    for (fs.Path p : notes.list("*.txt")) {
-        fs.File f = p.open("rwa");
+    for (fs.Path p : try notes.list("*.txt")) {
+        fs.File f = try p.open("rwa");
         io.StringIO t = io.text(f);
         print(p.name + ":");
-        t.write_line("one more line");          // "a": writes go to the end
-        while (!t.at_end()) print("  ", t.read_line());
-        f.delete();
+        try t.write_line("one more line");          // "a": writes go to the end
+        while (!t.at_end()) print("  ", try t.read_line());
+        try f.delete();
     }
 
-    fs.File wav = here.list("3d")[0].list("assets")[0].list("blip.wav")[0].open("r");
-    fs.File dup = notes.create("copy.wav", "rw");
-    print("copied:", io.copy(wav, dup));
-    binary header = dup.read(12);
+    fs.File wav = try (try (try (try here.list("3d"))[0].list("assets"))[0].list("blip.wav"))[0].open("r");
+    fs.File dup = try notes.create("copy.wav", "rw");
+    try io.copy(wav, dup);
+    print("copied blip.wav");
+    binary header = try dup.read(12);
     print("header:", header, "=", string(header[0:4]), string(header[8:12]));
-    dup.delete();
+    try dup.delete();
 
-    here.rmdir("notes_demo");
+    try here.rmdir("notes_demo");
     return 0;
 }
