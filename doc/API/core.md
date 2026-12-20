@@ -6,13 +6,15 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 
 | Type | Description | Starts as |
 |---|---|---|
-| `int` | 64-bit signed integer | `0` |
-| `float` | 64-bit floating point | `0.0` |
+| `int` / `i64`, `i8`, `i16`, `i32` | signed integers (64, 8, 16, 32-bit; `int` is an alias for `i64`) | `0` |
+| `u8`, `u16`, `u32`, `u64` | unsigned integers (8, 16, 32, 64-bit) | `0` |
+| `float` / `f64`, `f32` | IEEE-754 floating point (64-bit / 32-bit; `float` is an alias for `f64`) | `0.0` |
 | `bool` | `true` or `false` | `false` |
 | `string` | immutable UTF-8 text | `""` |
 | `binary` | immutable bytes | empty |
 | `rune` | a Unicode code point, `'é'` | `0` |
-| `T[]` | a slice: a view of an array | empty |
+| `T[]` | a slice: a view of an array (contiguous raw bytes for POD structs & narrow/unsigned scalars) | empty |
+| `T[N]` | fixed-size value array (`f32[4]`, `u8[16]`, `f32[4][4]`; embeds inline inside POD `struct`s, ≤ 8B inline in `Value`, never `null`, structural `==`) | `N` zeroed elements |
 | `map[K]V` | a hash map that keeps insertion order | empty |
 | a `class` | a heap-allocated reference (nullable, identity `==`) | `null` |
 | a `struct` | a value type (copy-on-write, structural `==`, never `null`) | zeroed fields |
@@ -49,7 +51,7 @@ Runtime errors (`assert`, null dereference, bounds check) include a full call-st
 
 ### Conversions
 
-Only `int` becomes `float` by itself. Everything else is written out: `int(x)`, `float(x)`, `bool(x)`, `string(x)`, `binary(x)`.
+Only `int` (`i64`) becomes `float` (`f64`) implicitly; untyped numeric literals (`255`, `-128`, `1.5`, `0xFFFF`) automatically adapt and range-check to any sized integer or float type. Explicit conversions work across all numeric types (`i8(x)`..`u64(x)`, `f32(x)`, `f64(x)`, `int(x)`, `float(x)`, `bool(x)`, `string(x)`, `binary(x)`) and slice casts (`Vertex[](any_val)`).
 
 ## Declarations
 
@@ -110,7 +112,9 @@ void main() {
 ```
 
 - **`class`**: heap reference, default `null`, `==` compares identity, methods can mutate `this` fields directly, recursive fields allowed (`class Node { Node next; }`).
-- **`struct`**: value type (copy-on-write), default is zero-initialized fields (never `null`), `==` / `!=` compare fields recursively, usable as `map[K]V` keys when all fields are comparable, cannot contain itself recursively. Inside `struct` methods, `this` is read-only — return a modified copy with `this with { field = val }` (or `Type{ ..this, field = val }`). Direct field writes on mutable variables/fields/slices/maps (`v.x = 10`, `pts[i].x += 1`, `player.pos.x = 5`) work seamlessly via copy-on-write.
+- **`struct`**: value type (never `null`, zero-initialized default, structural `==`/`!=`, usable as `map[K]V` keys when comparable, no recursive self-containment, read-only `this` inside methods — return a modified copy with `this with { field = val }`). Direct field writes on mutable variables/fields/slices/maps (`v.x = 10`, `pts[i].x += 1`, `player.pos.x = 5`) work seamlessly.
+  - **Automatic packed memory layouts & fixed-size arrays (`T[N]`):** pure-scalar/POD `struct`s and fixed arrays (`T[N]`) with packed size ≤ 8 bytes (e.g. `Color8 { u8 r, g, b, a; }` = 4B, `Color16 { u16 r, g, b, a; }` = 8B, `u16[4]` = 8B, `f32[2]` = 8B) are stored **100% inline** inside a VM `Value` with **zero heap allocation and zero refcounting**. Larger POD `struct`s and fixed arrays (e.g. `f32[4]` = 16B, `u8[16]` = 16B, `f32[4][4]` = 64B, `struct Transform { f32[3] pos; f32[4] rot; f32[3] scale; }` = 40B) use flat CoW byte buffers and embed inline inside outer POD `struct`s; slices of POD `struct`s, POD fixed arrays (`f32[4][]`), or narrow/unsigned scalars (`Vertex[]`, `Color16[]`, `f32[]`, `u16[]`) are backed by contiguous raw byte arrays. Slicing a fixed array (`q[:]` or `q[1:3]`) produces a `T[]` slice.
+  - **Raw byte interop (`sizeof`, `binary`, `from_bytes`):** `sizeof(T)` returns the packed byte size at compile time (`sizeof(Color16) == 8`, `sizeof(Vertex) == 24`); `binary(v)` converts any POD `struct` or packed slice (or sub-slice) directly into little-endian bytes for `sdl:gpu`, `loki:net`, or `loki:fs`; `from_bytes(type_of(T), bin)` / `type_of(T[]).from_bytes(bin)` unpacks bytes back with size validation (returning `Any!`).
 - **`with` & `..base` spread**: `expr with { field = val, ... }` (accepts `field = val` or `.field = val`) and `Type{ ..base, field = val }` work on both `struct` and `class`.
 - **Field tags**: `@tag` or `@tag(arg)` metadata annotations before any `class` or `struct` field are exposed via reflection (`TypeField.tags`, `has_tag`, `tag`) and honored by `loki:json` and `loki:pack` (`@skip`, `@rename("wire_name")`).
 
@@ -231,10 +235,12 @@ void loops(int[] list, map[string]int stock, string text) {
 
 ## Types as Values
 
-`type_of(x)` takes a value or a type name and gives a `Type`, with `name`, `kind` (`TypeKind` distinguishes `.Class` vs `.Struct`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)` and `from_entries(keys, values)`.
+`type_of(x)` takes a value or a type expression (`Player`, `Vertex[]`, `f32[4]`, `u16[]`) and gives a `Type`, with `name`, `kind` (`TypeKind` includes `.Class`, `.Struct`, and `.Array`), `size` (packed byte size for POD types), `len` (element count `N` for `T[N]`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)`, `from_entries(keys, values)` and `from_bytes(binary)`.
 
 | Signature | Notes |
 |---|---|
+| `int sizeof(T)` | compile-time packed byte size of any scalar or POD `struct` |
+| `Any! from_bytes(Type t, binary data)` | unpacks little-endian bytes into a POD type or packed slice (`T[]`), returning `.Invalid` on size mismatch |
 | `Type find_type(string name)` | null if there is none |
 | `Any[] items_of(Any v)` | a slice's elements, or a map's values |
 | `Any[] keys_of(Any map_value)` | in the same order |

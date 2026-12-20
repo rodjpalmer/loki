@@ -279,7 +279,7 @@ weekday_of :: proc(year, month, day: i64) -> int {
 @(private)
 make_span :: proc(vm: ^loki.VM, nanos: i64) -> loki.Value {
 	v := loki.vm_new_struct(vm, "time.TimeSpan")
-	loki.struct_set(v, "nanos", loki.int_value(nanos))
+	loki.struct_set_ptr(&v, "nanos", loki.int_value(nanos))
 	return v
 }
 

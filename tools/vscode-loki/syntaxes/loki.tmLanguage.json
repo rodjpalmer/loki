@@ -312,7 +312,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -341,7 +341,7 @@
           }
         },
         {
-          "match": "\\b(print|format|assert|sort|error|clone|collect|make|spawn|type_of|find_type|items_of|keys_of)\\s*(?=\\()",
+          "match": "\\b(print|format|assert|sort|error|clone|collect|make|spawn|sizeof|from_bytes|type_of|find_type|items_of|keys_of)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.loki"
@@ -410,7 +410,7 @@
       "patterns": [
         {
           "name": "storage.type.builtin.loki",
-          "match": "\\b(int|float|bool|string|binary|rune|void)\\b"
+          "match": "\\b(int|float|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|string|binary|rune|void)\\b"
         },
         {
           "name": "support.type.loki",

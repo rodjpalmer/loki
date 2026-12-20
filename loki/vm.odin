@@ -230,6 +230,9 @@ invoke :: proc(vm: ^VM, fv: Value, argc: int) -> (pushed: bool, ok: bool) {
 @(private)
 same_ref :: #force_inline proc(x, y: Value) -> bool {
 	if x.kind == .Nil || y.kind == .Nil do return x.kind == y.kind
+	if x.kind == .Packed || y.kind == .Packed || x.kind == .Pod || y.kind == .Pod {
+		return val_equal(x, y)
+	}
 	if x.kind == .Struct && y.kind == .Struct && (^Struct_Obj)(x.obj).type.is_value {
 		return val_equal(x, y)
 	}
@@ -348,14 +351,28 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 
 		case .Field:
 			s := stack[sp - 1]
-			if s.kind != .Struct {
+			#partial switch s.kind {
+			case .Struct:
+				v := (^Struct_Obj)(s.obj).fields[ins.a]
+				retain(v)
+				stack[sp - 1] = v
+				release(s)
+			case .Packed:
+				t := prog.types[s.off]
+				f := t.fields[ins.a]
+				buf: [8]u8
+				raw := s.uv
+				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+				stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+			case .Pod:
+				po := (^Pod_Obj)(s.obj)
+				f := po.type.fields[ins.a]
+				stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+				release(s)
+			case:
 				vm_raise(vm, "null reference (reading a field)")
 				return unwind(vm, base_sp, start_fc)
 			}
-			v := (^Struct_Obj)(s.obj).fields[ins.a]
-			retain(v)
-			stack[sp - 1] = v
-			release(s)
 
 		case .Set_Field:
 			s := stack[sp - 2]
@@ -373,44 +390,89 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Set_Val_Field:
 			s := stack[sp - 2]
 			val := stack[sp - 1]
-			so := (^Struct_Obj)(s.obj)
-			if so.rc > 1 {
-				ns := new_struct(so.type)
-				for f, i in so.fields {
-					retain(f)
-					ns.fields[i] = f
+			#partial switch s.kind {
+			case .Packed:
+				t := prog.types[s.off]
+				f := t.fields[ins.a]
+				buf: [8]u8
+				raw := s.uv
+				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+				pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], val)
+				release(val)
+				raw = 0
+				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+				s.uv = raw
+				stack[sp - 2] = s
+				vm.sp -= 1
+			case .Pod:
+				po := (^Pod_Obj)(s.obj)
+				if po.rc > 1 {
+					np := new_pod(po.type)
+					copy(np.data, po.data)
+					release(s)
+					po = np
+					s = val_obj(.Pod, &np.hdr)
 				}
-				release(s)
-				so = ns
-				s = val_obj(.Struct, &ns.hdr)
+				f := po.type.fields[ins.a]
+				pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], val)
+				release(val)
+				stack[sp - 2] = s
+				vm.sp -= 1
+			case .Struct:
+				so := (^Struct_Obj)(s.obj)
+				if so.rc > 1 {
+					ns := new_struct(so.type)
+					for f, i in so.fields {
+						retain(f)
+						ns.fields[i] = f
+					}
+					release(s)
+					so = ns
+					s = val_obj(.Struct, &ns.hdr)
+				}
+				old := so.fields[ins.a]
+				so.fields[ins.a] = val
+				release(old)
+				stack[sp - 2] = s
+				vm.sp -= 1
 			}
-			old := so.fields[ins.a]
-			so.fields[ins.a] = val
-			release(old)
-			stack[sp - 2] = s
-			vm.sp -= 1
 
 		case .Copy_Struct:
 			s := stack[sp - 1]
-			if s.kind != .Struct {
+			#partial switch s.kind {
+			case .Packed:
+				// Already an inline value on the stack: zero-alloc copy!
+			case .Pod, .Struct:
+				stack[sp - 1] = clone_value(s)
+				release(s)
+			case:
 				vm_raise(vm, "null reference (copying struct/class)")
 				return unwind(vm, base_sp, start_fc)
 			}
-			stack[sp - 1] = clone_value(s)
-			release(s)
 
 		case .Index:
 			idx := stack[sp - 1].i
 			s := stack[sp - 2]
-			if idx < 0 || idx >= i64(s.len) {
-				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
-				return unwind(vm, base_sp, start_fc)
+			if s.kind == .Slice {
+				if idx < 0 || idx >= i64(s.len) {
+					vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+					return unwind(vm, base_sp, start_fc)
+				}
+				v := slice_get(s, int(idx))
+				stack[sp - 2] = v
+				vm.sp -= 1
+				release(s)
+			} else {
+				flen := fixed_array_len(s, prog)
+				if idx < 0 || idx >= i64(flen) {
+					vm_raise(vm, "index %d out of range (len %d)", idx, flen)
+					return unwind(vm, base_sp, start_fc)
+				}
+				v := fixed_array_get(s, int(idx), prog)
+				stack[sp - 2] = v
+				vm.sp -= 1
+				release(s)
 			}
-			v := (^Array_Obj)(s.obj).items[int(s.off) + int(idx)]
-			retain(v)
-			stack[sp - 2] = v
-			vm.sp -= 1
-			release(s)
 
 		case .Set_Index:
 			s := stack[sp - 3]
@@ -419,12 +481,22 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
 				return unwind(vm, base_sp, start_fc)
 			}
-			slot := &(^Array_Obj)(s.obj).items[int(s.off) + int(idx)]
-			old := slot^
-			slot^ = stack[sp - 1]
+			slice_set(s, int(idx), stack[sp - 1])
 			vm.sp = sp - 3
-			release(old)
 			release(s)
+
+		case .Set_Val_Index:
+			s := stack[sp - 3]
+			idx := stack[sp - 2].i
+			val := stack[sp - 1]
+			flen := fixed_array_len(s, prog)
+			if idx < 0 || idx >= i64(flen) {
+				vm_raise(vm, "index %d out of range (len %d)", idx, flen)
+				return unwind(vm, base_sp, start_fc)
+			}
+			fixed_array_set_cow(&s, int(idx), val, prog)
+			stack[sp - 3] = s
+			vm.sp = sp - 2
 
 		case .Index_Local:
 			s := stack[fr.base + int(ins.a)]
@@ -494,7 +566,11 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Len:
 			s := stack[sp - 1]
 			n := i64(s.len)
-			if s.kind == .Map do n = i64((^Map_Obj)(s.obj).count)
+			if s.kind == .Map {
+				n = i64((^Map_Obj)(s.obj).count)
+			} else if flen := fixed_array_len(s, prog); flen >= 0 {
+				n = i64(flen)
+			}
 			stack[sp - 1] = val_int(n)
 			release(s)
 
@@ -519,6 +595,19 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Xor_I: stack[sp-2].i ~= stack[sp-1].i; vm.sp -= 1
 		case .Shl_I: stack[sp-2].i <<= u64(stack[sp-1].i & 63); vm.sp -= 1
 		case .Shr_I: stack[sp-2].i >>= u64(stack[sp-1].i & 63); vm.sp -= 1
+		case .Div_U:
+			if stack[sp-1].uv == 0 {
+				vm_raise(vm, "integer division by zero")
+				return unwind(vm, base_sp, start_fc)
+			}
+			stack[sp-2].uv /= stack[sp-1].uv; vm.sp -= 1
+		case .Mod_U:
+			if stack[sp-1].uv == 0 {
+				vm_raise(vm, "integer modulo by zero")
+				return unwind(vm, base_sp, start_fc)
+			}
+			stack[sp-2].uv %= stack[sp-1].uv; vm.sp -= 1
+		case .Shr_U: stack[sp-2].uv >>= u64(stack[sp-1].i & 63); vm.sp -= 1
 		case .Add_F: stack[sp-2].f += stack[sp-1].f; vm.sp -= 1
 		case .Sub_F: stack[sp-2].f -= stack[sp-1].f; vm.sp -= 1
 		case .Mul_F: stack[sp-2].f *= stack[sp-1].f; vm.sp -= 1
@@ -535,6 +624,10 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Le_I: stack[sp-2] = val_bool(stack[sp-2].i <= stack[sp-1].i); vm.sp -= 1
 		case .Gt_I: stack[sp-2] = val_bool(stack[sp-2].i >  stack[sp-1].i); vm.sp -= 1
 		case .Ge_I: stack[sp-2] = val_bool(stack[sp-2].i >= stack[sp-1].i); vm.sp -= 1
+		case .Lt_U: stack[sp-2] = val_bool(stack[sp-2].uv <  stack[sp-1].uv); vm.sp -= 1
+		case .Le_U: stack[sp-2] = val_bool(stack[sp-2].uv <= stack[sp-1].uv); vm.sp -= 1
+		case .Gt_U: stack[sp-2] = val_bool(stack[sp-2].uv >  stack[sp-1].uv); vm.sp -= 1
+		case .Ge_U: stack[sp-2] = val_bool(stack[sp-2].uv >= stack[sp-1].uv); vm.sp -= 1
 		case .Eq_F: stack[sp-2] = val_bool(stack[sp-2].f == stack[sp-1].f); vm.sp -= 1
 		case .Ne_F: stack[sp-2] = val_bool(stack[sp-2].f != stack[sp-1].f); vm.sp -= 1
 		case .Lt_F: stack[sp-2] = val_bool(stack[sp-2].f <  stack[sp-1].f); vm.sp -= 1
@@ -581,10 +674,17 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .I2F:
 			i := sp - 1 - int(ins.a)
 			stack[i] = val_float(f64(stack[i].i))
+		case .U2F:
+			i := sp - 1 - int(ins.a)
+			stack[i] = val_float(f64(stack[i].uv))
 		case .F2I:
 			stack[sp-1] = val_int(i64(stack[sp-1].f))
+		case .F2U:
+			stack[sp-1] = val_uint(u64(stack[sp-1].f))
 		case .B2I:
 			stack[sp-1] = val_int(1 if stack[sp-1].b else 0)
+		case .Narrow:
+			stack[sp-1] = narrow_value(stack[sp-1], Scalar_Kind(ins.a))
 
 		case .Jmp:
 			fr.ip = int(ins.a)
@@ -603,19 +703,29 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				f = prog.funcs[ins.a]
 			case .Call_Method:
 				f = prog.funcs[ins.a]
-				if stack[sp - argc].kind != .Struct {
+				rk := stack[sp - argc].kind
+				if rk != .Struct && rk != .Packed && rk != .Pod {
 					vm_raise(vm, "null reference (calling %s)", f.name)
 					return unwind(vm, base_sp, start_fc)
 				}
 			case .Call_Iface:
 				recv := stack[sp - argc]
-				if recv.kind != .Struct {
+				rt: ^Type
+				#partial switch recv.kind {
+				case .Struct: rt = (^Struct_Obj)(recv.obj).type
+				case .Packed: rt = prog.types[recv.off]
+				case .Pod:    rt = (^Pod_Obj)(recv.obj).type
+				case:
 					vm_raise(vm, "method '%s' called on a null interface", prog.names[ins.a])
 					return unwind(vm, base_sp, start_fc)
 				}
-				so := (^Struct_Obj)(recv.obj)
-				f = find_method_func(so.type, prog.names[ins.a])
+				f = find_method_func(rt, prog.names[ins.a])
 				if f == nil {
+					if recv.kind != .Struct {
+						vm_raise(vm, "value has no method '%s'", prog.names[ins.a])
+						return unwind(vm, base_sp, start_fc)
+					}
+					so := (^Struct_Obj)(recv.obj)
 					// No method: a function-typed field stands in for it.
 					fi := field_index(so.type, prog.names[ins.a])
 					if fi < 0 || so.fields[fi].kind != .Func {
@@ -682,7 +792,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 
 		case .Make_Bound:
 			recv := stack[sp - 1]
-			if recv.kind != .Struct {
+			if recv.kind != .Struct && recv.kind != .Packed && recv.kind != .Pod {
 				vm_raise(vm, "null reference (taking method %s)", prog.funcs[ins.a].name)
 				return unwind(vm, base_sp, start_fc)
 			}
@@ -691,14 +801,23 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Make_Bound_Iface:
 			recv := stack[sp - 1]
 			name := prog.names[ins.a]
-			if recv.kind != .Struct {
+			rt: ^Type
+			#partial switch recv.kind {
+			case .Struct: rt = (^Struct_Obj)(recv.obj).type
+			case .Packed: rt = prog.types[recv.off]
+			case .Pod:    rt = (^Pod_Obj)(recv.obj).type
+			case:
 				vm_raise(vm, "null reference (taking method '%s')", name)
 				return unwind(vm, base_sp, start_fc)
 			}
-			so := (^Struct_Obj)(recv.obj)
-			if f := find_method_func(so.type, name); f != nil {
+			if f := find_method_func(rt, name); f != nil {
 				stack[sp - 1] = new_func_value(f, recv, nil)
 			} else {
+				if recv.kind != .Struct {
+					vm_raise(vm, "value has no method '%s'", name)
+					return unwind(vm, base_sp, start_fc)
+				}
+				so := (^Struct_Obj)(recv.obj)
 				fi := field_index(so.type, name)
 				if fi < 0 || so.fields[fi].kind != .Func {
 					vm_raise(vm, "value has no method '%s'", name)
@@ -865,22 +984,135 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Make_Struct:
 			t := prog.types[ins.a]
 			n := len(t.fields)
-			so := new_struct(t)
-			copy(so.fields, stack[sp - n:sp]) // ownership moves into the struct
-			vm.sp -= n
-			stack[vm.sp] = val_obj(.Struct, &so.hdr)
-			vm.sp += 1
+			base := sp - n
+			switch t.layout {
+			case .Inline:
+				buf: [8]u8
+				for f, i in t.fields {
+					fv := stack[base + i]
+					pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], fv)
+					release(fv)
+				}
+				raw: u64 = 0
+				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+				vm.sp = base
+				stack[vm.sp] = val_packed(t, raw)
+				vm.sp += 1
+			case .Pod:
+				po := new_pod(t)
+				for f, i in t.fields {
+					fv := stack[base + i]
+					pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], fv)
+					release(fv)
+				}
+				vm.sp = base
+				stack[vm.sp] = val_obj(.Pod, &po.hdr)
+				vm.sp += 1
+			case .Heap, .Ref:
+				so := new_struct(t)
+				copy(so.fields, stack[base:sp]) // ownership moves into the struct
+				vm.sp = base
+				stack[vm.sp] = val_obj(.Struct, &so.hdr)
+				vm.sp += 1
+			}
 
 		case .Make_Array:
 			t := prog.types[ins.a]
 			n := int(ins.b)
-			v := new_array(t.elem, 0)
-			a := (^Array_Obj)(v.obj)
-			append(&a.items, ..stack[sp - n:sp])
-			v.len = i32(n)
-			vm.sp -= n
-			stack[vm.sp] = v
-			vm.sp += 1
+			base := sp - n
+			if is_packed_slice(t.elem) {
+				v := new_array(t.elem, n)
+				a := (^Array_Obj)(v.obj)
+				stride := t.elem.byte_size
+				for i in 0 ..< n {
+					ev := stack[base + i]
+					if stride > 0 do pack_value(t.elem, a.raw[i * stride : (i + 1) * stride], ev)
+					release(ev)
+				}
+				vm.sp = base
+				stack[vm.sp] = v
+				vm.sp += 1
+			} else {
+				v := new_array(t.elem, 0)
+				a := (^Array_Obj)(v.obj)
+				append(&a.items, ..stack[base:sp])
+				v.len = i32(n)
+				vm.sp = base
+				stack[vm.sp] = v
+				vm.sp += 1
+			}
+
+		case .Make_Fixed_Array:
+			t := prog.types[ins.a]
+			n := int(ins.b)
+			base := sp - n
+			switch t.layout {
+			case .Inline:
+				buf: [8]u8
+				stride := t.elem.byte_size
+				for i in 0 ..< n {
+					ev := stack[base + i]
+					if stride > 0 do pack_value(t.elem, buf[i * stride : (i + 1) * stride], ev)
+					release(ev)
+				}
+				raw: u64 = 0
+				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+				vm.sp = base
+				stack[vm.sp] = val_packed(t, raw)
+				vm.sp += 1
+			case .Pod:
+				po := new_pod(t)
+				stride := t.elem.byte_size
+				for i in 0 ..< n {
+					ev := stack[base + i]
+					if stride > 0 do pack_value(t.elem, po.data[i * stride : (i + 1) * stride], ev)
+					release(ev)
+				}
+				vm.sp = base
+				stack[vm.sp] = val_obj(.Pod, &po.hdr)
+				vm.sp += 1
+			case .Heap, .Ref:
+				so := new_struct(t)
+				for i in 0 ..< n do so.fields[i] = stack[base + i]
+				for i in n ..< t.array_len do so.fields[i] = zero_value(t.elem)
+				vm.sp = base
+				stack[vm.sp] = val_obj(.Struct, &so.hdr)
+				vm.sp += 1
+			}
+
+		case .Fixed_To_Slice:
+			st := prog.types[ins.a]
+			flags := ins.b
+			n := 0
+			hi_v, lo_v: i64 = -1, 0
+			if flags & 2 != 0 { hi_v = stack[sp - 1 - n].i; n += 1 }
+			if flags & 1 != 0 { lo_v = stack[sp - 1 - n].i; n += 1 }
+			si := sp - 1 - n
+			s := stack[si]
+			flen := fixed_array_len(s, prog)
+			if hi_v < 0 do hi_v = i64(flen)
+			if lo_v < 0 || lo_v > hi_v || hi_v > i64(flen) {
+				vm_raise(vm, "slice bounds [%d:%d] out of range (len %d)", lo_v, hi_v, flen)
+				return unwind(vm, base_sp, start_fc)
+			}
+			cnt := int(hi_v - lo_v)
+			out := new_array(st.elem, cnt)
+			if is_packed_slice(st.elem) && (s.kind == .Packed || s.kind == .Pod) {
+				stride := st.elem.byte_size
+				if stride > 0 && cnt > 0 {
+					scratch: [8]u8
+					raw, _ := val_raw_bytes(s, &scratch, prog)
+					a := (^Array_Obj)(out.obj)
+					copy(a.raw[:], raw[int(lo_v) * stride : int(hi_v) * stride])
+				}
+			} else {
+				for i in 0 ..< cnt {
+					slice_set(out, i, fixed_array_get(s, int(lo_v) + i, prog))
+				}
+			}
+			release(s)
+			stack[si] = out
+			vm.sp = si + 1
 
 		case .Make_Slice:
 			t := prog.types[ins.a]
@@ -1043,19 +1275,24 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			v := stack[sp - 1]
 			if v.kind == .Str {
 				stack[sp - 1].kind = .Bin // same bytes, same object
-			} else {
-				items := slice_items(v)
-				data := make([]u8, len(items))
-				defer delete(data)
-				for item, i in items {
-					if item.i < 0 || item.i > 255 {
-						vm_raise(vm, "%d at index %d is not a byte (0 to 255)", item.i, i)
-						return unwind(vm, base_sp, start_fc)
+			} else if raw_scratch: [8]u8; true {
+				if raw, ok := val_raw_bytes(v, &raw_scratch, prog); ok {
+					stack[sp - 1] = make_binary(raw)
+					release(v)
+				} else {
+					items := slice_items(v)
+					data := make([]u8, len(items))
+					defer delete(data)
+					for item, i in items {
+						if item.i < 0 || item.i > 255 {
+							vm_raise(vm, "%d at index %d is not a byte (0 to 255)", item.i, i)
+							return unwind(vm, base_sp, start_fc)
+						}
+						data[i] = u8(item.i)
 					}
-					data[i] = u8(item.i)
+					stack[sp - 1] = make_binary(data)
+					release(v)
 				}
-				stack[sp - 1] = make_binary(data)
-				release(v)
 			}
 
 		case .Type_Of:
@@ -1078,6 +1315,13 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Iface_Field:
 			v := stack[sp - 1]
 			name := prog.names[ins.a]
+			if name == "len" {
+				if flen := fixed_array_len(v, prog); flen >= 0 {
+					stack[sp - 1] = val_int(i64(flen))
+					release(v)
+					continue
+				}
+			}
 			#partial switch v.kind {
 			case .Struct:
 				so := (^Struct_Obj)(v.obj)
@@ -1089,6 +1333,28 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				f := so.fields[fi]
 				retain(f)
 				stack[sp - 1] = f
+				release(v)
+			case .Packed:
+				t := prog.types[v.off]
+				fi := field_index(t, name)
+				if fi < 0 {
+					vm_raise(vm, "value has no field '%s'", name)
+					return unwind(vm, base_sp, start_fc)
+				}
+				f := t.fields[fi]
+				buf: [8]u8
+				raw := v.uv
+				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+				stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+			case .Pod:
+				po := (^Pod_Obj)(v.obj)
+				fi := field_index(po.type, name)
+				if fi < 0 {
+					vm_raise(vm, "value has no field '%s'", name)
+					return unwind(vm, base_sp, start_fc)
+				}
+				f := po.type.fields[fi]
+				stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
 				release(v)
 			case .Str, .Bin, .Slice:
 				stack[sp - 1] = val_int(i64(v.len))
@@ -1104,6 +1370,11 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Iface_Set_Field:
 			s := stack[sp - 2]
 			name := prog.names[ins.a]
+			if s.kind == .Packed || s.kind == .Pod {
+				tn := prog.types[s.off].name if s.kind == .Packed else (^Pod_Obj)(s.obj).type.name
+				vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, tn)
+				return unwind(vm, base_sp, start_fc)
+			}
 			if s.kind != .Struct {
 				if s.kind == .Nil {
 					vm_raise(vm, "null reference (writing field '%s')", name)
@@ -1338,11 +1609,14 @@ format_template :: proc(tmpl: string, args: []Value) -> string {
 		last := spec[len(spec) - 1]
 		switch last {
 		case 'x':
-			fmt.sbprintf(b, "%x", v.i if v.kind == .Int else i64(v.f))
+			if v.kind == .UInt do fmt.sbprintf(b, "%x", v.uv)
+			else do fmt.sbprintf(b, "%x", v.i if v.kind == .Int else i64(v.f))
 		case 'X':
-			fmt.sbprintf(b, "%X", v.i if v.kind == .Int else i64(v.f))
+			if v.kind == .UInt do fmt.sbprintf(b, "%X", v.uv)
+			else do fmt.sbprintf(b, "%X", v.i if v.kind == .Int else i64(v.f))
 		case 'd':
-			fmt.sbprintf(b, "%d", v.i if v.kind == .Int else i64(v.f))
+			if v.kind == .UInt do fmt.sbprintf(b, "%d", v.uv)
+			else do fmt.sbprintf(b, "%d", v.i if v.kind == .Int else i64(v.f))
 		case 'f':
 			prec := -1
 			for k := 0; k < len(spec) - 1; k += 1 {
@@ -1354,7 +1628,7 @@ format_template :: proc(tmpl: string, args: []Value) -> string {
 					break
 				}
 			}
-			fv := v.f if v.kind == .Float else f64(v.i)
+			fv := v.f if v.kind == .Float else (f64(v.uv) if v.kind == .UInt else f64(v.i))
 			if prec >= 0 {
 				fmt.sbprintf(b, "%.*f", prec, fv)
 			} else {
@@ -1421,16 +1695,26 @@ format_template :: proc(tmpl: string, args: []Value) -> string {
 @(private)
 slice_sort_in_place :: proc(vm: ^VM, sv: Value, has_cmp: bool, cmp_v: Value) -> bool {
 	if sv.kind != .Slice || sv.obj == nil || sv.len <= 1 do return true
-	items := slice_items(sv)
-	n := len(items)
+	n := slice_len(sv)
 	if n <= 1 do return true
+	a := (^Array_Obj)(sv.obj)
+	packed := is_packed_slice(a.elem)
 
-	// Snapshot into a working buffer (borrowing refs; `items` stays intact until final copy).
+	// Snapshot into a working buffer.
 	buf := make([]Value, n, vm.allocator)
 	tmp := make([]Value, n, vm.allocator)
-	defer delete(buf, vm.allocator)
-	defer delete(tmp, vm.allocator)
-	copy(buf, items)
+	defer {
+		if packed {
+			for v in buf do release(v)
+		}
+		delete(buf, vm.allocator)
+		delete(tmp, vm.allocator)
+	}
+	if packed {
+		for i in 0 ..< n do buf[i] = slice_get(sv, i)
+	} else {
+		copy(buf, slice_items(sv))
+	}
 
 	less :: proc(vm: ^VM, a, b: Value, has_cmp: bool, cmp_v: Value) -> (bool, bool) {
 		if !has_cmp do return q_cmp_value(a, b) < 0, true
@@ -1466,6 +1750,16 @@ slice_sort_in_place :: proc(vm: ^VM, sv: Value, has_cmp: bool, cmp_v: Value) -> 
 			copy(buf[lo:hi], tmp[lo:hi])
 		}
 	}
-	copy(items, buf)
+	if packed {
+		stride := a.elem.byte_size
+		if stride > 0 {
+			for i in 0 ..< n {
+				pos := int(sv.off) + i
+				pack_value(a.elem, a.raw[pos * stride : (pos + 1) * stride], buf[i])
+			}
+		}
+	} else {
+		copy(slice_items(sv), buf)
+	}
 	return true
 }

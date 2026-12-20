@@ -624,7 +624,7 @@ bind_loki_value :: proc(stmt: rawptr, idx: c.int, v: loki.Value) -> c.int {
 	#partial switch v.kind {
 	case .Nil:
 		return sq.bind_null(stmt, idx)
-	case .Int:
+	case .Int, .UInt:
 		return sq.bind_int64(stmt, idx, loki.as_int(v))
 	case .Float:
 		return sq.bind_double(stmt, idx, loki.as_float(v))
@@ -667,8 +667,7 @@ table_insert :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	db, ok := get_db_locked(db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 	if row_t == nil || row_t.kind != .Struct do return loki.vm_fail(vm, .Invalid, "table has no struct row type")
-	fields := loki.struct_fields(a[1])
-	if len(fields) != len(row_t.fields) {
+	if loki.struct_field_count(a[1]) != len(row_t.fields) {
 		return loki.vm_fail(vm, .Invalid, "insert into '%s': row does not match '%s'", name, row_t.name)
 	}
 
@@ -680,8 +679,10 @@ table_insert :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	defer sq.finalize(stmt)
 
-	for fv, i in fields {
+	for i in 0 ..< len(row_t.fields) {
+		fv := loki.struct_get_index(a[1], i)
 		bind_loki_value(stmt, c.int(i + 1), fv)
+		loki.vm_release(vm, fv)
 	}
 	if sq.step(stmt) != SQLITE_DONE {
 		return loki.vm_fail(vm, .Failed, "insert into '%s': %s", name, sq_err_str(db.handle))
@@ -699,8 +700,8 @@ table_insert_many :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if row_t == nil || row_t.kind != .Struct do return loki.vm_fail(vm, .Invalid, "table has no struct row type")
 
 	if a[1].kind != .Slice do return loki.vm_fail(vm, .Invalid, "insert_many into '%s': expected a slice of rows", name)
-	rows := loki.as_slice(a[1])
-	if len(rows) == 0 do return {}
+	nrows := loki.slice_len(a[1])
+	if nrows == 0 do return {}
 
 	sql := prepare_insert_sql(name, row_t)
 	csql := strings.clone_to_cstring(sql, context.temp_allocator)
@@ -711,15 +712,19 @@ table_insert_many :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	defer sq.finalize(stmt)
 
 	in_tx := sq.exec(db.handle, "BEGIN", nil, nil, nil) == SQLITE_OK
-	for rv in rows {
-		fields := loki.struct_fields(rv)
-		if len(fields) != len(row_t.fields) {
+	for ridx in 0 ..< nrows {
+		rv := loki.slice_get(a[1], ridx)
+		if loki.struct_field_count(rv) != len(row_t.fields) {
+			loki.vm_release(vm, rv)
 			if in_tx do sq.exec(db.handle, "ROLLBACK", nil, nil, nil)
 			return loki.vm_fail(vm, .Invalid, "insert_many into '%s': row does not match '%s'", name, row_t.name)
 		}
-		for fv, i in fields {
+		for i in 0 ..< len(row_t.fields) {
+			fv := loki.struct_get_index(rv, i)
 			bind_loki_value(stmt, c.int(i + 1), fv)
+			loki.vm_release(vm, fv)
 		}
+		loki.vm_release(vm, rv)
 		if sq.step(stmt) != SQLITE_DONE {
 			msg := sq_err_str(db.handle)
 			if in_tx do sq.exec(db.handle, "ROLLBACK", nil, nil, nil)
@@ -1006,10 +1011,12 @@ read_sql_val :: proc(vm: ^loki.VM, stmt: rawptr, col: c.int, t: ^loki.Type) -> l
 		}
 	}
 	#partial switch t.kind {
-	case .Int, .Enum, .Rune:
+	case .Int:
+		return loki.narrow_value(loki.int_value(sq.column_int64(stmt, col)), t.scalar)
+	case .Enum, .Rune:
 		return loki.int_value(sq.column_int64(stmt, col))
 	case .Float:
-		return loki.float_value(sq.column_double(stmt, col))
+		return loki.narrow_value(loki.float_value(sq.column_double(stmt, col)), t.scalar)
 	case .Bool:
 		return loki.bool_value(sq.column_int64(stmt, col) != 0)
 	case .String:
@@ -1254,11 +1261,11 @@ run_sqlite_query :: proc(vm: ^loki.VM, plan: ^loki.Query_Plan, sources, params: 
 			return loki.vm_fail(vm, .Failed, "sqlite query step: %s", sq_err_str(db.handle))
 		}
 		if is_struct {
-			sv := loki.vm_new_struct_type(vm, out_t)
+			fvals := make([]loki.Value, len(out_t.fields), context.temp_allocator)
 			for f, fi in out_t.fields {
-				loki.struct_set_index(sv, fi, read_sql_val(vm, stmt, c.int(fi), f.type))
+				fvals[fi] = read_sql_val(vm, stmt, c.int(fi), f.type)
 			}
-			append(&items, sv)
+			append(&items, loki.vm_make_struct_values(vm, out_t, fvals))
 		} else {
 			append(&items, read_sql_val(vm, stmt, 0, out_t))
 		}
@@ -1267,8 +1274,12 @@ run_sqlite_query :: proc(vm: ^loki.VM, plan: ^loki.Query_Plan, sources, params: 
 	// Apply any trailing set operations (union / union all / intersect / except)
 	if len(set_ops) > 0 {
 		for sop in set_ops {
-			rhs_vals := loki.as_slice(sources[sop.source_idx])
+			rhs_src := sources[sop.source_idx]
+			nr := loki.slice_len(rhs_src)
+			rhs_vals := make([]loki.Value, nr, context.temp_allocator)
+			for ri in 0 ..< nr do rhs_vals[ri] = loki.slice_get(rhs_src, ri)
 			apply_set_op_values(vm, &items, rhs_vals, sop.set_op)
+			for rv in rhs_vals do loki.vm_release(vm, rv)
 		}
 	}
 

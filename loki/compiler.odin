@@ -43,7 +43,7 @@ Loop_Ctx :: struct {
 // Where an assignment goes. lv_prepare emits the container (nothing for
 // variables, the object for fields, object + index for elements).
 @(private)
-LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Index_Local, Map_Index, Value_Field }
+LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Index_Local, Map_Index, Value_Field, Value_Index }
 
 @(private)
 LValue :: struct {
@@ -134,6 +134,8 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			continue
 		}
 		t := program_add_type(prog, .Enum, ed.name)
+		t.byte_size = 8
+		t.byte_align = 8
 		next: i64 = 0
 		for m in ed.members {
 			if _, dup := enum_value(t, m.name); dup {
@@ -176,12 +178,14 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			if state^[t] == 2 do return
 			state^[t] = 1
 			for f in t.fields {
-				if is_value_struct(f.type) {
-					if state^[f.type] == 1 {
+				ft := f.type
+				for ft.kind == .Fixed_Array do ft = ft.elem
+				if is_value_struct(ft) {
+					if state^[ft] == 1 {
 						c_error(c, line, "value struct '%s' cannot contain itself (use 'class' or '%s[]' for recursive types)", t.name, t.name)
 						return
 					}
-					check_val_cycle(c, f.type, state, line)
+					check_val_cycle(c, ft, state, line)
 					if c.failed do return
 				}
 			}
@@ -192,6 +196,73 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			t := prog.type_by_name[sd.name]
 			check_val_cycle(&c, t, &visit_state, sd.line)
 			if c.failed do break
+		}
+	}
+	// Compute POD packed byte layouts for value structs and fixed arrays (Inline <= 8B, Pod > 8B, Heap if ref fields).
+	if !c.failed {
+		laid_out := make(map[^Type]bool, len(prog.types), context.temp_allocator)
+		compute_layout :: proc(t: ^Type, laid_out: ^map[^Type]bool) {
+			if t == nil || laid_out^[t] do return
+			laid_out^[t] = true
+			if t.kind == .Fixed_Array {
+				if t.elem.kind == .Struct || t.elem.kind == .Fixed_Array do compute_layout(t.elem, laid_out)
+				if is_pod_type(t.elem) {
+					t.byte_align = max(t.elem.byte_align, 1)
+					t.byte_size  = t.elem.byte_size * t.array_len
+					t.has_float  = t.elem.kind == .Float || t.elem.has_float
+					t.layout     = .Inline if t.byte_size <= 8 else .Pod
+				} else {
+					t.layout = .Heap
+				}
+				return
+			}
+			if !t.is_value {
+				t.layout = .Ref
+				return
+			}
+			all_pod := true
+			has_flt := false
+			for f in t.fields {
+				ft := f.type
+				if ft.kind == .Struct || ft.kind == .Fixed_Array {
+					compute_layout(ft, laid_out)
+					if !is_pod_type(ft) {
+						all_pod = false
+						break
+					}
+					if ft.has_float do has_flt = true
+				} else if is_pod_type(ft) {
+					if ft.kind == .Float do has_flt = true
+				} else {
+					all_pod = false
+					break
+				}
+			}
+			if !all_pod {
+				t.layout = .Heap
+				return
+			}
+			off := 0
+			max_align := 1
+			for &f in t.fields {
+				align := max(f.type.byte_align, 1)
+				off = (off + align - 1) & ~(align - 1)
+				f.byte_off = off
+				off += f.type.byte_size
+				if align > max_align do max_align = align
+			}
+			total := (off + max_align - 1) & ~(max_align - 1)
+			t.byte_size = total
+			t.byte_align = max_align
+			t.has_float = has_flt
+			t.layout = .Inline if total <= 8 else .Pod
+		}
+		for sd in ast.structs {
+			t := prog.type_by_name[sd.name]
+			compute_layout(t, &laid_out)
+		}
+		for _, fa in prog.fixed_types {
+			compute_layout(fa, &laid_out)
 		}
 	}
 	for sd in ast.structs {
@@ -370,6 +441,8 @@ is_map_key_type :: proc(t: ^Type) -> bool {
 			if !is_map_key_type(f.type) do return false
 		}
 		return true
+	case .Fixed_Array:
+		return is_map_key_type(t.elem)
 	}
 	return false
 }
@@ -385,7 +458,9 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		ret := c.prog.t_void
 		if te.ret != nil do ret = resolve_type(c, te.ret, true)
 		t := func_type_of(c.prog, params, ret)
-		for _ in 0 ..< te.dims do t = slice_of(c.prog, t)
+		for d in te.dims {
+			t = slice_of(c.prog, t) if d < 0 else fixed_array_of(c.prog, t, d)
+		}
 		return t
 	}
 	if te.key != nil {
@@ -418,11 +493,13 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		}
 		t = table_of(c.prog, t, row)
 	}
-	if te.dims > 0 && t.kind == .Void {
-		c_error(c, te.line, "cannot make a slice of void")
+	if len(te.dims) > 0 && t.kind == .Void {
+		c_error(c, te.line, "cannot make a slice or array of void")
 		return c.prog.t_void
 	}
-	for _ in 0 ..< te.dims do t = slice_of(c.prog, t)
+	for d in te.dims {
+		t = slice_of(c.prog, t) if d < 0 else fixed_array_of(c.prog, t, d)
+	}
 	return t
 }
 
@@ -772,7 +849,8 @@ find_type :: proc(c: ^Compiler, name: string) -> (^Type, bool) {
 @(private)
 is_builtin_type_name :: proc(name: string) -> bool {
 	switch name {
-	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type": return true
+	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type",
+	     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64": return true
 	}
 	return false
 }
@@ -798,6 +876,7 @@ module_key :: proc(c: ^Compiler, n: ^Node) -> (string, bool) {
 // The type a node names: `Player`, or `entities.Player`, unless shadowed.
 @(private)
 type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	if n.kind == .Type_Ref do return resolve_type(c, n.texpr)
 	if n.kind == .Member {
 		key, ok := module_key(c, n.a)
 		if !ok do return nil
@@ -869,6 +948,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			lv_load(c, lv)
 			expr_to(c, n.b, lv.type)
 			emit(c, op)
+			if is_narrow_scalar(lv.type.scalar) do emit(c, .Narrow, int(lv.type.scalar))
 		}
 		lv_store(c, lv)
 
@@ -876,18 +956,24 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		lv, ok := lv_prepare(c, n.a)
 		if !ok do return
 		up := n.op == .PlusPlus
-		if lv.kind == .Local && (lv.type.kind == .Int || lv.type.kind == .Rune) {
+		if lv.kind == .Local && (lv.type == c.prog.t_int || lv.type.kind == .Rune) {
 			emit(c, .Inc_Local_I, lv.slot, 1 if up else -1)
 			return
 		}
 		lv_load(c, lv)
 		#partial switch lv.type.kind {
 		case .Int, .Rune:
-			emit_int(c, 1)
+			if is_unsigned_scalar(lv.type.scalar) {
+				emit(c, .Const_Val, const_value(c, val_uint(1)))
+			} else {
+				emit_int(c, 1)
+			}
 			emit(c, Op.Add_I if up else Op.Sub_I)
+			if is_narrow_scalar(lv.type.scalar) do emit(c, .Narrow, int(lv.type.scalar))
 		case .Float:
 			emit(c, .Const_Val, const_value(c, val_float(1)))
 			emit(c, Op.Add_F if up else Op.Sub_F)
+			if lv.type.scalar == .F32 do emit(c, .Narrow, int(Scalar_Kind.F32))
 		case:
 			c_error(c, n.line, "'++'/'--' needs an int or float, got '%s'", type_name(lv.type))
 			return
@@ -1231,7 +1317,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	}
 	elem_t: ^Type
 	#partial switch seq_t.kind {
-	case .Slice:  elem_t = seq_t.elem
+	case .Slice, .Fixed_Array: elem_t = seq_t.elem
 	case .Binary: elem_t = c.prog.t_int // for (int b : data)
 	case:
 		c_error(c, n.line, "cannot iterate over '%s'", type_name(seq_t))
@@ -1270,7 +1356,7 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 	if elem_texpr != nil do var_t = resolve_type(c, elem_texpr)
 	emit(c, .Load_Local, seq_slot)
 	emit(c, .Load_Local, idx_slot)
-	emit(c, Op.Index if seq_t.kind == .Slice else Op.Str_Index)
+	emit(c, Op.Index if (seq_t.kind == .Slice || seq_t.kind == .Fixed_Array) else Op.Str_Index)
 	coerce(c, elem_t, var_t, n.line)
 	var_slot := declare_local(c, elem_name, var_t, n.line)
 	emit(c, .Store_Local, var_slot)
@@ -1301,12 +1387,13 @@ compound_op :: proc(c: ^Compiler, op: Tok, t: ^Type, line: int) -> Op {
 		}
 	}
 	if t.kind == .Int {
+		uns := is_unsigned_scalar(t.scalar)
 		#partial switch op {
 		case .PlusEq:    return .Add_I
 		case .MinusEq:   return .Sub_I
 		case .StarEq:    return .Mul_I
-		case .SlashEq:   return .Div_I
-		case .PercentEq: return .Mod_I
+		case .SlashEq:   return .Div_U if uns else .Div_I
+		case .PercentEq: return .Mod_U if uns else .Mod_I
 		}
 	}
 	if t.kind == .Float {
@@ -1398,7 +1485,7 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 				return LValue{.Iface_Field, program_name_index(prog, n.name), bt.fields[fi].type, nil}, true
 			}
 		}
-		if n.name == "len" && (bt.kind == .Slice || bt.kind == .String || bt.kind == .Binary) {
+		if n.name == "len" && (bt.kind == .Slice || bt.kind == .Fixed_Array || bt.kind == .String || bt.kind == .Binary) {
 			c_error(c, n.line, "'len' is read-only")
 			return
 		}
@@ -1407,15 +1494,28 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 
 	case .Index:
 		if n.a.kind == .Ident {
-			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice {
-				expr_to(c, n.b, prog.t_int)
+			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice && !is_packed_slice(l.type.elem) {
+				expr_to_int_index(c, n.b)
 				return LValue{.Index_Local, l.slot, l.type.elem, nil}, true
 			}
 		}
-		bt := expr(c, n.a, nil)
-		if c.failed do return
+		is_val_parent, parent_lv, bt, base_ok := lv_prepare_field_base(c, n.a)
+		if !base_ok || c.failed do return
+		if bt.kind == .Fixed_Array {
+			if !is_val_parent {
+				c_error(c, n.line, "cannot assign to element of temporary fixed array '%s'", type_name(bt))
+				return
+			}
+			expr_to_int_index(c, n.b)
+			if c.failed do return
+			idx_slot := alloc_slot(c, true)
+			emit(c, .Store_Local_Val, idx_slot)
+			p := new(LValue)
+			p^ = parent_lv
+			return LValue{.Value_Index, idx_slot, bt.elem, p}, true
+		}
 		if bt.kind == .Slice {
-			expr_to(c, n.b, prog.t_int)
+			expr_to_int_index(c, n.b)
 			return LValue{.Index, 0, bt.elem, nil}, true
 		}
 		if bt.kind == .Map {
@@ -1439,8 +1539,8 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 	return
 }
 
-// Prepares the receiver `n` of a field assignment `n.field = rhs`.
-// If `n` evaluates to a value struct, prepares `n` as an assignable LValue
+// Prepares the receiver `n` of a field or element assignment (`n.field = rhs` / `n[i] = rhs`).
+// If `n` evaluates to a value struct or fixed array, prepares `n` as an assignable LValue
 // (rejecting const/rvalue/this-struct bases) and returns is_val_parent = true.
 // Otherwise evaluates `n` onto the stack as a regular container reference.
 @(private)
@@ -1456,7 +1556,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 		} else if g, found := find_global(c, n.name); found {
 			var_t = prog.globals[g].type
 		}
-		if is_value_struct(var_t) {
+		if is_value_agg(var_t) {
 			lv, lv_ok := lv_prepare(c, n)
 			return true, lv, var_t, lv_ok
 		}
@@ -1475,7 +1575,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 		if key, is_mod := module_key(c, n.a); is_mod {
 			if g, found := prog.global_by_name[fmt.tprintf("%s.%s", key, n.name)]; found {
 				gt := prog.globals[g].type
-				if is_value_struct(gt) {
+				if is_value_agg(gt) {
 					lv, lv_ok := lv_prepare(c, n)
 					return true, lv, gt, lv_ok
 				}
@@ -1493,7 +1593,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 				return false, {}, nil, false
 			}
 			ft := sub_bt.fields[fi].type
-			if is_value_struct(ft) {
+			if is_value_agg(ft) {
 				if sub_is_val {
 					p := new(LValue)
 					p^ = sub_parent
@@ -1501,7 +1601,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 				}
 				return true, LValue{.Field, fi, ft, nil}, ft, true
 			}
-			// ft is a class / interface / other reference: consume container and leave ft on stack.
+			// ft is a class / slice / map / interface: consume container and leave ft on stack.
 			if sub_is_val do lv_consume(c, sub_parent)
 			emit(c, .Field, fi)
 			return false, {}, ft, true
@@ -1514,7 +1614,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 			}
 			ft := sub_bt.fields[fi].type
 			ni := program_name_index(prog, n.name)
-			if is_value_struct(ft) {
+			if is_value_agg(ft) {
 				return true, LValue{.Iface_Field, ni, ft, nil}, ft, true
 			}
 			emit(c, .Iface_Field, ni)
@@ -1525,22 +1625,45 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 
 	case .Index:
 		if n.a.kind == .Ident {
-			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice {
-				expr_to(c, n.b, prog.t_int)
+			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice && !is_packed_slice(l.type.elem) {
+				expr_to_int_index(c, n.b)
 				if c.failed do return false, {}, nil, false
-				if is_value_struct(l.type.elem) {
+				if is_value_agg(l.type.elem) {
 					return true, LValue{.Index_Local, l.slot, l.type.elem, nil}, l.type.elem, true
 				}
 				emit(c, .Index_Local, l.slot, 1 if is_prim_val(l.type.elem) else 0)
 				return false, {}, l.type.elem, true
 			}
 		}
-		abt := expr(c, n.a, nil)
-		if c.failed do return false, {}, nil, false
-		if abt.kind == .Slice {
-			expr_to(c, n.b, prog.t_int)
+		sub_is_val, sub_parent, abt, sub_ok := lv_prepare_field_base(c, n.a)
+		if !sub_ok || c.failed do return false, {}, nil, false
+		if abt.kind == .Fixed_Array {
+			expr_to_int_index(c, n.b)
 			if c.failed do return false, {}, nil, false
-			if is_value_struct(abt.elem) {
+			if is_value_agg(abt.elem) {
+				if !sub_is_val {
+					c_error(c, n.line, "cannot mutate element of temporary fixed array '%s'", type_name(abt))
+					return false, {}, nil, false
+				}
+				idx_slot := alloc_slot(c, true)
+				emit(c, .Store_Local_Val, idx_slot)
+				p := new(LValue)
+				p^ = sub_parent
+				return true, LValue{.Value_Index, idx_slot, abt.elem, p}, abt.elem, true
+			}
+			if sub_is_val {
+				idx_slot := alloc_slot(c, true)
+				emit(c, .Store_Local_Val, idx_slot)
+				lv_consume(c, sub_parent)
+				emit(c, .Load_Local_Val, idx_slot)
+			}
+			emit(c, .Index)
+			return false, {}, abt.elem, true
+		}
+		if abt.kind == .Slice {
+			expr_to_int_index(c, n.b)
+			if c.failed do return false, {}, nil, false
+			if is_value_agg(abt.elem) {
 				return true, LValue{.Index, 0, abt.elem, nil}, abt.elem, true
 			}
 			emit(c, .Index)
@@ -1549,7 +1672,7 @@ lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, p
 		if abt.kind == .Map {
 			expr_to(c, n.b, abt.key)
 			if c.failed do return false, {}, nil, false
-			if is_value_struct(abt.elem) {
+			if is_value_agg(abt.elem) {
 				return true, LValue{.Map_Index, 0, abt.elem, nil}, abt.elem, true
 			}
 			emit(c, .Map_Get)
@@ -1574,6 +1697,7 @@ lv_consume :: proc(c: ^Compiler, lv: LValue) {
 	case .Index_Local: emit(c, .Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Map_Get)
 	case .Value_Field: lv_consume(c, lv.parent^); emit(c, .Field, lv.slot)
+	case .Value_Index: lv_consume(c, lv.parent^); emit(c, .Load_Local_Val, lv.slot); emit(c, .Index)
 	}
 }
 
@@ -1589,6 +1713,7 @@ lv_load :: proc(c: ^Compiler, lv: LValue) {
 	case .Index_Local: emit(c, .Dup, 1); emit(c, .Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Dup, 2); emit(c, .Map_Get)
 	case .Value_Field: lv_load(c, lv.parent^); emit(c, .Field, lv.slot)
+	case .Value_Index: lv_load(c, lv.parent^); emit(c, .Load_Local_Val, lv.slot); emit(c, .Index)
 	}
 }
 
@@ -1609,8 +1734,12 @@ lv_store :: proc(c: ^Compiler, lv: LValue) {
 		tmp := alloc_slot(c, is_prim)
 		emit(c, Op.Store_Local_Val if is_prim else Op.Store_Local, tmp)
 		if lv.parent.kind == .Local {
-			// Move out of local so unaliased value structs stay at rc == 1 (zero-alloc CoW).
-			emit(c, .Take_Local, lv.parent.slot)
+			if is_prim_val(lv.parent.type) {
+				emit(c, .Load_Local_Val, lv.parent.slot)
+			} else {
+				// Move out of local so unaliased value structs stay at rc == 1 (zero-alloc CoW).
+				emit(c, .Take_Local, lv.parent.slot)
+			}
 		} else {
 			lv_load(c, lv.parent^)
 		}
@@ -1621,10 +1750,139 @@ lv_store :: proc(c: ^Compiler, lv: LValue) {
 		}
 		emit(c, .Set_Val_Field, lv.slot)
 		lv_store(c, lv.parent^)
+	case .Value_Index:
+		is_prim := is_prim_val(lv.type)
+		tmp := alloc_slot(c, is_prim)
+		emit(c, Op.Store_Local_Val if is_prim else Op.Store_Local, tmp)
+		if lv.parent.kind == .Local {
+			if is_prim_val(lv.parent.type) {
+				emit(c, .Load_Local_Val, lv.parent.slot)
+			} else {
+				emit(c, .Take_Local, lv.parent.slot)
+			}
+		} else {
+			lv_load(c, lv.parent^)
+		}
+		emit(c, .Load_Local_Val, lv.slot)
+		if is_prim {
+			emit(c, .Load_Local_Val, tmp)
+		} else {
+			emit(c, .Take_Local, tmp)
+		}
+		emit(c, .Set_Val_Index)
+		lv_store(c, lv.parent^)
 	}
 }
 
 // --- expressions ------------------------------------------------------------------------
+
+@(private)
+expr_to_int_index :: proc(c: ^Compiler, n: ^Node) {
+	t := expr(c, n, c.prog.t_int)
+	if c.failed do return
+	if t.kind != .Int {
+		c_error(c, n.line, "expected an integer index, got '%s'", type_name(t))
+	}
+}
+
+@(private)
+is_int_lit_node :: proc(n: ^Node) -> bool {
+	return n.kind == .Int_Lit || (n.kind == .Unary && n.op == .Minus && n.a.kind == .Int_Lit)
+}
+
+@(private)
+is_float_lit_node :: proc(n: ^Node) -> bool {
+	return n.kind == .Float_Lit || (n.kind == .Unary && n.op == .Minus && n.a.kind == .Float_Lit)
+}
+
+// Emits an integer literal (possibly negated) adapted to `want`, range-checking sized types.
+@(private)
+emit_int_lit_as :: proc(c: ^Compiler, n: ^Node, want: ^Type, negated: bool) -> ^Type {
+	prog := c.prog
+	if want != nil && want.kind == .Float {
+		fv := -f64(n.uval) if negated else f64(n.uval)
+		if want.scalar == .F32 {
+			emit(c, .Const_Val, const_value(c, val_float(f64(f32(fv)))))
+			return prog.t_f32
+		}
+		emit(c, .Const_Val, const_value(c, val_float(fv)))
+		return prog.t_float
+	}
+	if want != nil && want.kind == .Int {
+		if is_unsigned_scalar(want.scalar) {
+			if negated && n.uval != 0 {
+				c_error(c, n.line, "negative integer literal does not fit in unsigned '%s'", type_name(want))
+				return want
+			}
+			max_u: u64
+			switch want.scalar {
+			case .U8:  max_u = 0xFF
+			case .U16: max_u = 0xFFFF
+			case .U32: max_u = 0xFFFF_FFFF
+			case .U64: max_u = 0xFFFF_FFFF_FFFF_FFFF
+			case .None, .I8, .I16, .I32, .I64, .F32, .F64, .Bool:
+			}
+			if n.uval > max_u {
+				c_error(c, n.line, "integer literal %d does not fit in '%s' (0..%d)", n.uval, type_name(want), max_u)
+				return want
+			}
+			emit(c, .Const_Val, const_value(c, val_uint(n.uval)))
+			return want
+		}
+		// Signed target (i8, i16, i32, i64 / int)
+		if negated {
+			if n.uval > 0x8000_0000_0000_0000 {
+				c_error(c, n.line, "integer literal -%d does not fit in '%s'", n.uval, type_name(want))
+				return want
+			}
+			iv := i64(0 - n.uval)
+			min_s: i64
+			switch want.scalar {
+			case .I8:  min_s = -128
+			case .I16: min_s = -32768
+			case .I32: min_s = -2147483648
+			case .I64, .None: min_s = min(i64)
+			case .U8, .U16, .U32, .U64, .F32, .F64, .Bool:
+			}
+			if iv < min_s {
+				c_error(c, n.line, "integer literal %d does not fit in '%s'", iv, type_name(want))
+				return want
+			}
+			emit_int(c, iv)
+			return want
+		}
+		max_s: u64
+		switch want.scalar {
+		case .I8:  max_s = 127
+		case .I16: max_s = 32767
+		case .I32: max_s = 2147483647
+		case .I64, .None: max_s = 0x7FFF_FFFF_FFFF_FFFF
+		case .U8, .U16, .U32, .U64, .F32, .F64, .Bool:
+		}
+		if n.uval > max_s {
+			c_error(c, n.line, "integer literal %d does not fit in '%s'", n.uval, type_name(want))
+			return want
+		}
+		emit_int(c, i64(n.uval))
+		return want
+	}
+	// Default (want is nil, Rune, Any, etc.)
+	if negated {
+		if n.uval > 0x8000_0000_0000_0000 {
+			c_error(c, n.line, "integer literal -%d overflows 64-bit signed int", n.uval)
+			return prog.t_int
+		}
+		emit_int(c, i64(0 - n.uval))
+		return prog.t_int
+	}
+	if n.is_u64 {
+		emit(c, .Const_Val, const_value(c, val_uint(n.uval)))
+		return prog.t_u64
+	}
+	emit_int(c, n.ival)
+	if want != nil && want.kind == .Rune do return prog.t_rune // rune r = 65;
+	return prog.t_int
+}
 
 @(private)
 expr_to :: proc(c: ^Compiler, n: ^Node, want: ^Type) {
@@ -1652,13 +1910,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 
 	#partial switch n.kind {
 	case .Int_Lit:
-		if want != nil && want.kind == .Float {
-			emit(c, .Const, const_value(c, val_float(f64(n.ival))))
-			return prog.t_float
-		}
-		emit_int(c, n.ival)
-		if want != nil && want.kind == .Rune do return prog.t_rune // rune r = 65;
-		return prog.t_int
+		return emit_int_lit_as(c, n, want, false)
 
 	case .Char_Lit:
 		// 'é' is a rune; like an untyped Odin constant it becomes an int
@@ -1668,6 +1920,10 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return prog.t_rune
 
 	case .Float_Lit:
+		if want != nil && want.kind == .Float && want.scalar == .F32 {
+			emit(c, .Const_Val, const_value(c, val_float(f64(f32(n.fval)))))
+			return prog.t_f32
+		}
 		emit(c, .Const_Val, const_value(c, val_float(n.fval)))
 		return prog.t_float
 
@@ -1777,15 +2033,43 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return prog.t_queue
 
 	case .Unary:
+		if n.op == .Minus && n.a.kind == .Int_Lit {
+			return emit_int_lit_as(c, n.a, want, true)
+		}
+		if n.op == .Minus && n.a.kind == .Float_Lit {
+			fv := -n.a.fval
+			if want != nil && want.kind == .Float && want.scalar == .F32 {
+				emit(c, .Const_Val, const_value(c, val_float(f64(f32(fv)))))
+				return prog.t_f32
+			}
+			emit(c, .Const_Val, const_value(c, val_float(fv)))
+			return prog.t_float
+		}
 		t := expr(c, n.a, want)
 		#partial switch n.op {
 		case .Minus:
-			if t.kind == .Int   { emit(c, .Neg_I); return t }
-			if t.kind == .Float { emit(c, .Neg_F); return t }
+			if t.kind == .Int {
+				if is_unsigned_scalar(t.scalar) {
+					c_error(c, n.line, "cannot negate unsigned '%s'", type_name(t))
+					return prog.t_void
+				}
+				emit(c, .Neg_I)
+				if is_narrow_scalar(t.scalar) do emit(c, .Narrow, int(t.scalar))
+				return t
+			}
+			if t.kind == .Float {
+				emit(c, .Neg_F)
+				if t.scalar == .F32 do emit(c, .Narrow, int(Scalar_Kind.F32))
+				return t
+			}
 		case .Bang:
 			if t.kind == .Bool { emit(c, .Not); return t }
 		case .Tilde:
-			if t.kind == .Int { emit(c, .BNot); return t }
+			if t.kind == .Int {
+				emit(c, .BNot)
+				if is_narrow_scalar(t.scalar) do emit(c, .Narrow, int(t.scalar))
+				return t
+			}
 		}
 		c_error(c, n.line, "invalid operand '%s' for unary operator", type_name(t))
 		return prog.t_void
@@ -1821,8 +2105,8 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		c.escape_depth = 0
 		defer c.escape_depth = saved_esc
 		if n.a.kind == .Ident {
-			if l, ok := lookup(c, n.a.name); ok && l.type.kind == .Slice {
-				expr_to(c, n.b, prog.t_int)
+			if l, ok := lookup(c, n.a.name); ok && l.type.kind == .Slice && !is_packed_slice(l.type.elem) {
+				expr_to_int_index(c, n.b)
 				emit(c, .Index_Local, l.slot, 1 if is_prim_val(l.type.elem) else 0)
 				return l.type.elem
 			}
@@ -1833,9 +2117,9 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			emit(c, .Map_Get)
 			return bt.elem
 		}
-		expr_to(c, n.b, prog.t_int)
+		expr_to_int_index(c, n.b)
 		#partial switch bt.kind {
-		case .Slice:  emit(c, .Index);     return bt.elem
+		case .Slice, .Fixed_Array: emit(c, .Index); return bt.elem
 		case .String, .Binary: emit(c, .Str_Index); return prog.t_int
 		}
 		c_error(c, n.line, "cannot index '%s'", type_name(bt))
@@ -1843,13 +2127,21 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 
 	case .Slice:
 		bt := expr(c, n.a, nil)
+		if bt.kind == .Fixed_Array {
+			flags := 0
+			if n.b != nil { expr_to_int_index(c, n.b); flags |= 1 }
+			if n.c != nil { expr_to_int_index(c, n.c); flags |= 2 }
+			st := slice_of(prog, bt.elem)
+			emit(c, .Fixed_To_Slice, st.index, flags)
+			return st
+		}
 		if bt.kind != .Slice && bt.kind != .String && bt.kind != .Binary {
 			c_error(c, n.line, "cannot slice '%s'", type_name(bt))
 			return prog.t_void
 		}
 		flags := 0
-		if n.b != nil { expr_to(c, n.b, prog.t_int); flags |= 1 }
-		if n.c != nil { expr_to(c, n.c, prog.t_int); flags |= 2 }
+		if n.b != nil { expr_to_int_index(c, n.b); flags |= 1 }
+		if n.c != nil { expr_to_int_index(c, n.c); flags |= 2 }
 		emit(c, .Slice, flags)
 		return bt
 
@@ -1894,7 +2186,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		c.escape_depth = 0
 		bt := expr(c, n.a, nil)
 		c.escape_depth = saved_esc
-		if (bt.kind == .String || bt.kind == .Binary || bt.kind == .Slice || bt.kind == .Map) && n.name == "len" {
+		if (bt.kind == .String || bt.kind == .Binary || bt.kind == .Slice || bt.kind == .Fixed_Array || bt.kind == .Map) && n.name == "len" {
 			emit(c, .Len)
 			return prog.t_int
 		}
@@ -2013,8 +2305,17 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		st: ^Type
 		if n.texpr != nil {
 			st = resolve_type(c, n.texpr)
-		} else if want != nil && want.kind == .Slice {
-			// `int[] a = {1, 2, 3};` C-style brace initialiser for slices
+			if st.kind == .Slice || st.kind == .Fixed_Array {
+				for name in n.names {
+					if name != "" {
+						c_error(c, n.line, "designators are only valid for structs and classes")
+						return prog.t_void
+					}
+				}
+				return compile_array_lit(c, n, st)
+			}
+		} else if want != nil && (want.kind == .Slice || want.kind == .Fixed_Array) {
+			// `int[] a = {1, 2, 3};` / `f32[4] q = {1, 0, 0, 0};` C-style brace initialiser
 			for name in n.names {
 				if name != "" {
 					c_error(c, n.line, "designators are only valid for structs and classes")
@@ -2070,7 +2371,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			c_error(c, n.line, "make() needs a slice type like int[], got '%s'", type_name(t))
 			return prog.t_void
 		}
-		expr_to(c, n.a, prog.t_int)
+		expr_to_int_index(c, n.a)
 		emit(c, .Make_Slice, t.index)
 		return t
 
@@ -2203,6 +2504,17 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 @(private)
 compile_array_lit :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	prog := c.prog
+	if want != nil && want.kind == .Fixed_Array {
+		if len(n.list) > want.array_len {
+			c_error(c, n.line, "too many elements for '%s' (got %d, max %d)", type_name(want), len(n.list), want.array_len)
+			return prog.t_void
+		}
+		for v in n.list {
+			expr_to(c, v, want.elem)
+		}
+		emit(c, .Make_Fixed_Array, want.index, len(n.list))
+		return want
+	}
 	elem: ^Type
 	if want != nil && want.kind == .Slice {
 		elem = want.elem
@@ -2262,15 +2574,38 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		return prog.t_bool
 	}
 
+	lhs_start := here(c)
 	lt := expr(c, n.a, nil)
-	// context for the right side: `state == .Idle`, `r == 'a'`, `r + 1`, `s[i] == 'x'`
+	// context for the right side: `state == .Idle`, `r == 'a'`, `r + 1`, `u16_v + 1`, `f32_v * 0.5`
 	rt_want: ^Type
-	if lt.kind == .Enum || lt.kind == .Rune || (lt.kind == .Int && n.b.kind == .Char_Lit) do rt_want = lt
+	if lt.kind == .Enum || lt.kind == .Rune || (lt.kind == .Int && n.b.kind == .Char_Lit) {
+		rt_want = lt
+	} else if (lt.kind == .Int || lt.kind == .Float) && (is_int_lit_node(n.b) || is_float_lit_node(n.b)) && n.op != .Shl && n.op != .Shr {
+		rt_want = lt
+	}
 	rt := expr(c, n.b, rt_want)
 	if c.failed do return prog.t_void
-	// a literal on the left adapts too (ints and runes are the same at runtime)
+	// a literal on the left adapts too (`1 + u16_v`, `0.5 * f32_v`, `'a' == x`)
 	if lt.kind == .Rune && rt.kind == .Int && n.a.kind == .Char_Lit do lt = rt
 	if lt.kind == .Int && rt.kind == .Rune && n.a.kind == .Int_Lit do lt = rt
+	if lt != rt && n.op != .Shl && n.op != .Shr {
+		if is_int_lit_node(n.a) && (rt.kind == .Int || rt.kind == .Float) && lhs_start < len(c.fn.code) && c.fn.code[lhs_start].op == .Const_Val {
+			lit := n.a.a if n.a.kind == .Unary else n.a
+			neg := n.a.kind == .Unary
+			saved_len := len(c.fn.code)
+			adapted := emit_int_lit_as(c, lit, rt, neg)
+			if c.failed do return prog.t_void
+			if len(c.fn.code) == saved_len + 1 {
+				c.fn.code[lhs_start] = c.fn.code[saved_len]
+				truncate(c, saved_len)
+				lt = adapted
+			}
+		} else if is_float_lit_node(n.a) && rt == prog.t_f32 && lhs_start < len(c.fn.code) && c.fn.code[lhs_start].op == .Const_Val {
+			fv := -n.a.a.fval if n.a.kind == .Unary else n.a.fval
+			c.prog.consts[c.fn.code[lhs_start].a] = val_float(f64(f32(fv)))
+			lt = prog.t_f32
+		}
+	}
 
 	// Reference identity: classes, interfaces and null.
 	if (n.op == .EqEq || n.op == .NotEq) && is_ref_type(lt) && is_ref_type(rt) {
@@ -2283,23 +2618,34 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		emit(c, Op.Eq_Ref if n.op == .EqEq else Op.Ne_Ref)
 		return prog.t_bool
 	}
-	// Value struct compared with interface/Any, or null check error.
-	if (n.op == .EqEq || n.op == .NotEq) && (is_value_struct(lt) || is_value_struct(rt)) {
+	// Value struct or fixed array compared with interface/Any, or null check error.
+	if (n.op == .EqEq || n.op == .NotEq) && (is_value_agg(lt) || is_value_agg(rt)) {
 		if lt.kind == .Null || rt.kind == .Null {
-			st := lt if is_value_struct(lt) else rt
-			c_error(c, n.line, "value struct '%s' cannot be null", type_name(st))
+			st := lt if is_value_agg(lt) else rt
+			c_error(c, n.line, "'%s' cannot be null", type_name(st))
 			return prog.t_void
 		}
-		if (is_value_struct(lt) && rt.kind == .Interface) || (is_value_struct(rt) && lt.kind == .Interface) {
+		if (is_value_agg(lt) && rt.kind == .Interface) || (is_value_agg(rt) && lt.kind == .Interface) {
 			emit(c, Op.Eq_Val if n.op == .EqEq else Op.Ne_Val)
 			return prog.t_bool
 		}
 	}
 
-	if lt.kind == .Int && rt.kind == .Float {
+	// Bit shifts allow any integer type on the right-hand side.
+	if (n.op == .Shl || n.op == .Shr) && lt.kind == .Int && rt.kind == .Int {
+		if n.op == .Shl {
+			emit(c, .Shl_I)
+		} else {
+			emit(c, Op.Shr_U if is_unsigned_scalar(lt.scalar) else Op.Shr_I)
+		}
+		if is_narrow_scalar(lt.scalar) do emit(c, .Narrow, int(lt.scalar))
+		return lt
+	}
+
+	if lt == prog.t_int && rt == prog.t_float {
 		emit(c, .I2F, 1)
 		lt = prog.t_float
-	} else if lt.kind == .Float && rt.kind == .Int {
+	} else if lt == prog.t_float && rt == prog.t_int {
 		emit(c, .I2F, 0)
 		rt = prog.t_float
 	}
@@ -2308,30 +2654,70 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		return prog.t_void
 	}
 	k := lt.kind
+	uns := is_unsigned_scalar(lt.scalar)
+	narrow := is_narrow_scalar(lt.scalar)
 	#partial switch n.op {
 	case .Plus:
 		#partial switch k {
-		case .Int, .Rune: emit(c, .Add_I); return lt
-		case .Float:  emit(c, .Add_F); return lt
+		case .Int, .Rune:
+			emit(c, .Add_I)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		case .Float:
+			emit(c, .Add_F)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
 		case .String, .Binary: emit(c, .Concat); return lt
 		}
 	case .Minus:
-		if k == .Int || k == .Rune { emit(c, .Sub_I); return lt }
-		if k == .Float { emit(c, .Sub_F); return lt }
+		if k == .Int || k == .Rune {
+			emit(c, .Sub_I)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
+		if k == .Float {
+			emit(c, .Sub_F)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
 	case .Star:
-		if k == .Int   { emit(c, .Mul_I); return lt }
-		if k == .Float { emit(c, .Mul_F); return lt }
+		if k == .Int {
+			emit(c, .Mul_I)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
+		if k == .Float {
+			emit(c, .Mul_F)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
 	case .Slash:
-		if k == .Int   { emit(c, .Div_I); return lt }
-		if k == .Float { emit(c, .Div_F); return lt }
+		if k == .Int {
+			emit(c, Op.Div_U if uns else Op.Div_I)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
+		if k == .Float {
+			emit(c, .Div_F)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
 	case .Percent:
-		if k == .Int   { emit(c, .Mod_I); return lt }
-		if k == .Float { emit(c, .Mod_F); return lt }
-	case .Amp:   if k == .Int { emit(c, .And_I); return lt }
-	case .Pipe:  if k == .Int { emit(c, .Or_I);  return lt }
-	case .Caret: if k == .Int { emit(c, .Xor_I); return lt }
-	case .Shl:   if k == .Int { emit(c, .Shl_I); return lt }
-	case .Shr:   if k == .Int { emit(c, .Shr_I); return lt }
+		if k == .Int {
+			emit(c, Op.Mod_U if uns else Op.Mod_I)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
+		if k == .Float {
+			emit(c, .Mod_F)
+			if narrow do emit(c, .Narrow, int(lt.scalar))
+			return lt
+		}
+	case .Amp:   if k == .Int { emit(c, .And_I); if narrow do emit(c, .Narrow, int(lt.scalar)); return lt }
+	case .Pipe:  if k == .Int { emit(c, .Or_I);  if narrow do emit(c, .Narrow, int(lt.scalar)); return lt }
+	case .Caret: if k == .Int { emit(c, .Xor_I); if narrow do emit(c, .Narrow, int(lt.scalar)); return lt }
+	case .Shl:   if k == .Int { emit(c, .Shl_I); if narrow do emit(c, .Narrow, int(lt.scalar)); return lt }
+	case .Shr:   if k == .Int { emit(c, Op.Shr_U if uns else Op.Shr_I); if narrow do emit(c, .Narrow, int(lt.scalar)); return lt }
 	case .EqEq, .NotEq, .Lt, .LtEq, .Gt, .GtEq:
 		ci := 0
 		#partial switch n.op {
@@ -2344,7 +2730,7 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 		#partial switch k {
 		case .Int, .Enum, .Rune:
-			ops := [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
+			ops := [6]Op{.Eq_I, .Ne_I, .Lt_U, .Le_U, .Gt_U, .Ge_U} if uns else [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
 			emit(c, ops[ci])
 			return prog.t_bool
 		case .Float:
@@ -2359,6 +2745,11 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			if ci == 1 { emit(c, .Ne_B); return prog.t_bool }
 		case .Struct:
 			if lt.is_value && (ci == 0 || ci == 1) {
+				emit(c, Op.Eq_Val if ci == 0 else Op.Ne_Val)
+				return prog.t_bool
+			}
+		case .Fixed_Array:
+			if ci == 0 || ci == 1 {
 				emit(c, Op.Eq_Val if ci == 0 else Op.Ne_Val)
 				return prog.t_bool
 			}
@@ -2397,6 +2788,15 @@ compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defa
 compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	prog := c.prog
 	callee := n.a
+
+	if callee.kind == .Type_Ref {
+		to := resolve_type(c, callee.texpr)
+		if len(n.list) != 1 {
+			c_error(c, n.line, "conversion to '%s' takes exactly one argument", type_name(to))
+			return prog.t_void
+		}
+		return compile_cast(c, to, n.list[0])
+	}
 
 	if callee.kind == .Ident {
 		name := callee.name
@@ -2485,6 +2885,23 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 			emit(c, .Clone)
 			return t
+		case "sizeof":
+			if len(n.list) != 1 {
+				c_error(c, n.line, "sizeof() takes one type name or value")
+				return prog.t_void
+			}
+			t := type_named(c, n.list[0])
+			if t == nil {
+				t = expr(c, n.list[0], nil)
+				if c.failed do return prog.t_void
+				if t.kind != .Void do emit(c, .Pop)
+			}
+			if !is_pod_type(t) {
+				c_error(c, n.line, "sizeof() requires a scalar or POD struct type, got '%s'", type_name(t))
+				return prog.t_void
+			}
+			emit_int(c, i64(t.byte_size))
+			return prog.t_int
 		case "type_of":
 			if len(n.list) != 1 {
 				c_error(c, n.line, "type_of() takes one value or type name")
@@ -2708,7 +3125,7 @@ unbound_method_type :: proc(c: ^Compiler, owner: ^Type, m: ^Method) -> ^Type {
 @(private)
 emit_this :: proc(c: ^Compiler, line: int) {
 	if c.this_slot >= 0 {
-		emit(c, .Load_Local, c.this_slot)
+		emit(c, Op.Load_Local_Val if is_prim_val(c.this_type) else Op.Load_Local, c.this_slot)
 		return
 	}
 	if c.is_lambda {
@@ -2917,21 +3334,47 @@ compile_cast :: proc(c: ^Compiler, to: ^Type, arg: ^Node) -> ^Type {
 	// Out of an interface (e.g. a message: int(m), Player(m)): checked at runtime.
 	if from.kind == .Interface && to.kind != .Interface && to.kind != .String {
 		emit(c, .Cast, to.index)
+		if to.kind == .Int || to.kind == .Float do emit(c, .Narrow, int(to.scalar))
 		return to
 	}
 	#partial switch to.kind {
 	case .Int:
 		#partial switch from.kind {
-		case .Float: emit(c, .F2I); return to
-		case .Bool:  emit(c, .B2I); return to
-		case .Enum, .Rune: return to
+		case .Int:
+			emit(c, .Narrow, int(to.scalar))
+			return to
+		case .Float:
+			emit(c, Op.F2U if is_unsigned_scalar(to.scalar) else Op.F2I)
+			if is_narrow_scalar(to.scalar) do emit(c, .Narrow, int(to.scalar))
+			return to
+		case .Bool:
+			emit(c, .B2I)
+			if to.scalar != .I64 do emit(c, .Narrow, int(to.scalar))
+			return to
+		case .Enum, .Rune:
+			if to.scalar != .I64 do emit(c, .Narrow, int(to.scalar))
+			return to
 		}
 	case .Enum:
-		if from.kind == .Int do return to // unchecked, like C
+		if from.kind == .Int {
+			if is_unsigned_scalar(from.scalar) do emit(c, .Narrow, int(Scalar_Kind.I64))
+			return to // unchecked, like C
+		}
 	case .Rune:
-		if from.kind == .Int do return to // a code point; not validated, like Odin
+		if from.kind == .Int {
+			if is_unsigned_scalar(from.scalar) do emit(c, .Narrow, int(Scalar_Kind.I64))
+			return to // a code point; not validated, like Odin
+		}
 	case .Float:
-		if from.kind == .Int { emit(c, .I2F, 0); return to }
+		if from.kind == .Float {
+			if to.scalar == .F32 do emit(c, .Narrow, int(Scalar_Kind.F32))
+			return to
+		}
+		if from.kind == .Int {
+			emit(c, Op.U2F if is_unsigned_scalar(from.scalar) else Op.I2F, 0)
+			if to.scalar == .F32 do emit(c, .Narrow, int(Scalar_Kind.F32))
+			return to
+		}
 	case .Bool:
 		if from.kind == .Int {
 			emit_int(c, 0)
@@ -2948,13 +3391,15 @@ compile_cast :: proc(c: ^Compiler, to: ^Type, arg: ^Node) -> ^Type {
 		}
 		return to
 	case .Binary:
-		if from.kind == .String || (from.kind == .Slice && from.elem.kind == .Int) {
+		if from.kind == .String ||
+		   (from.kind == .Slice && (from.elem.kind == .Int || is_packed_slice(from.elem))) ||
+		   ((from.kind == .Struct || from.kind == .Fixed_Array) && (from.layout == .Inline || from.layout == .Pod)) {
 			emit(c, .To_Bin)
 			return to
 		}
-	case .Struct, .Slice, .Map:
+	case .Struct, .Fixed_Array, .Slice, .Map:
 		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
-		if from.kind == .Null && to.kind == .Struct do return to
+		if from.kind == .Null && to.kind == .Struct && !to.is_value do return to
 	case .Interface:
 		if satisfies(from, to) {
 			if from.kind == .Slice do emit(c, .Own_Slice, from.index)
@@ -3012,7 +3457,7 @@ emit_glob :: proc(c: ^Compiler, pattern: string, ci: bool, slot, ncaps: int, lin
 emit_compare :: proc(c: ^Compiler, t: ^Type, ci: int, line: int) {
 	#partial switch t.kind {
 	case .Int, .Enum, .Rune:
-		ops := [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
+		ops := [6]Op{.Eq_I, .Ne_I, .Lt_U, .Le_U, .Gt_U, .Ge_U} if is_unsigned_scalar(t.scalar) else [6]Op{.Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I}
 		emit(c, ops[ci])
 		return
 	case .Float:

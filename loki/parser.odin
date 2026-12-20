@@ -12,7 +12,7 @@ Node_Kind :: enum u8 {
 	Int_Lit, Float_Lit, Str_Lit, Bool_Lit, Null_Lit, Char_Lit,
 	Ident, This, Unary, Binary, Ternary,
 	Call, Index, Slice, Member, Opt_Member, Opt_Call,
-	Array_Lit, Struct_Lit, With, Make, Is,
+	Array_Lit, Struct_Lit, With, Make, Is, Type_Ref,
 	Enum_Sel,   // .Member (enum type from context)
 	Like,       // a like "pattern"  (bval: case-insensitive)
 	Range,      // a .. b in a case label
@@ -33,14 +33,16 @@ Node_Kind :: enum u8 {
 
 // One fat node type keeps the parser and compiler simple.
 Node :: struct {
-	kind:  Node_Kind,
-	line:  int,
-	op:    Tok,
-	name:  string,
-	ival:  i64,
-	fval:  f64,
-	sval:  string,
-	bval:  bool,
+	kind:   Node_Kind,
+	line:   int,
+	op:     Tok,
+	name:   string,
+	ival:   i64,
+	uval:   u64,
+	fval:   f64,
+	sval:   string,
+	bval:   bool,
+	is_u64: bool,
 	a, b, c, d: ^Node,
 	list:  [dynamic]^Node,
 	vals:  [dynamic]^Node,  // `key: value` entries of a brace literal (nil when absent)
@@ -55,7 +57,7 @@ Node :: struct {
 
 Type_Expr :: struct {
 	name: string,
-	dims: int, // number of trailing [] (slice depth)
+	dims: [dynamic]int, // trailing dimensions: -1 = dynamic slice `[]`, >= 0 = fixed array `[N]`
 	line: int,
 	key:  ^Type_Expr, // map[key]val
 	val:  ^Type_Expr,
@@ -222,7 +224,8 @@ expect :: proc(p: ^Parser, k: Tok, what := "") -> Token {
 @(private="file")
 type_full :: proc(p: ^Parser, name: string) -> (string, bool) {
 	switch name {
-	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type": return name, true
+	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type",
+	     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64": return name, true
 	}
 	if p.mod == nil || p.mod.key == "" {
 		if p.type_names^[name] do return name, true
@@ -297,11 +300,8 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 		if accept(p, .Arrow) {
 			te.ret = parse_type(p)
 		} else {
-			// without '->' (void), trailing [] makes a slice of functions: fn(int)[]
-			for at(p, .LBracket) && peek(p, 1).kind == .RBracket {
-				advance(p); advance(p)
-				te.dims += 1
-			}
+			// without '->' (void), trailing [] or [N] makes a slice/array of functions: fn(int)[]
+			parse_array_dims(p, &te.dims)
 		}
 		return te
 	}
@@ -340,11 +340,59 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 		te.arg = parse_plain_type(p)
 		expect(p, .Gt, "after type argument")
 	}
-	for at(p, .LBracket) && peek(p, 1).kind == .RBracket {
-		advance(p); advance(p)
-		te.dims += 1
-	}
+	parse_array_dims(p, &te.dims)
 	return te
+}
+
+@(private="file")
+parse_array_dims :: proc(p: ^Parser, dims: ^[dynamic]int) {
+	for !p.failed && at(p, .LBracket) {
+		if peek(p, 1).kind == .RBracket {
+			advance(p); advance(p)
+			append(dims, -1)
+		} else if peek(p, 1).kind == .Int && peek(p, 2).kind == .RBracket {
+			advance(p)
+			nt := advance(p)
+			advance(p)
+			if nt.is_u64 || nt.ival < 0 || nt.ival > 1 << 20 {
+				error(p, nt.line, "fixed array length must be between 0 and %d", 1 << 20)
+				return
+			}
+			append(dims, int(nt.ival))
+		} else {
+			break
+		}
+	}
+}
+
+@(private="file")
+skip_array_dims :: proc(p: ^Parser, k: int) -> int {
+	k := k
+	for {
+		if peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket {
+			k += 2
+		} else if peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .Int && peek(p, k + 2).kind == .RBracket {
+			k += 3
+		} else {
+			break
+		}
+	}
+	return k
+}
+
+// True when the argument inside `type_of(...)` / `sizeof(...)` is unambiguously a type
+// expression (e.g. `Vertex[]`, `f32[4]`, `u8[16]`, `map[K]V`, `fn(...)`).
+@(private="file")
+looks_like_type_arg :: proc(p: ^Parser) -> bool {
+	t := peek(p)
+	if t.kind == .K_Map || t.kind == .K_Fn do return true
+	k := type_name_len(p)
+	if k == 0 do return false
+	k2 := skip_array_dims(p, k)
+	if k2 > k {
+		return peek(p, k2).kind == .RParen
+	}
+	return false
 }
 
 // Is the upcoming token sequence a type followed by an identifier?
@@ -365,7 +413,7 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 			k += 1
 		}
 	}
-	for peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket do k += 2
+	k = skip_array_dims(p, k)
 	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
 	return peek(p, k).kind == .Ident
 }
@@ -950,6 +998,15 @@ parse_postfix :: proc(p: ^Parser) -> ^Node {
 			advance(p)
 			n := new_node(.Call, t.line)
 			n.a = e
+			// Allow type expressions (including slices/maps like `Vertex[]`, `u16[]`) in `type_of(...)` and `sizeof(...)`.
+			if e.kind == .Ident && (e.name == "type_of" || e.name == "sizeof") && looks_like_type_arg(p) {
+				tn := new_node(.Type_Ref, peek(p).line)
+				tn.texpr = parse_plain_type(p)
+				append(&n.list, tn)
+				expect(p, .RParen)
+				e = n
+				continue
+			}
 			for !p.failed && !at(p, .RParen) {
 				append(&n.list, parse_expr(p))
 				if !accept(p, .Comma) do break
@@ -1069,6 +1126,8 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		advance(p)
 		n := new_node(.Int_Lit, t.line)
 		n.ival = t.ival
+		n.uval = t.uval
+		n.is_u64 = t.is_u64
 		return n
 	case .Char:
 		advance(p)
@@ -1193,6 +1252,21 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		if t.text == "from" && looks_like_query_from(p) {
 			return parse_query(p)
 		}
+		// Slice / fixed-array type cast (`Vertex[](x)`, `f32[4](x)`) or typed literal (`f32[4]{1, 2, 3, 4}`)
+		if tlen := type_name_len(p); tlen > 0 {
+			k := skip_array_dims(p, tlen)
+			if k > tlen && peek(p, k).kind == .LParen {
+				tn := new_node(.Type_Ref, t.line)
+				tn.texpr = parse_plain_type(p)
+				return tn
+			}
+			if k > tlen && peek(p, k).kind == .LBrace {
+				n := new_node(.Struct_Lit, t.line)
+				n.texpr = parse_plain_type(p)
+				parse_compound_body(p, n)
+				return n
+			}
+		}
 		// Typed compound literal: Vec2{1, 2}, Vec2{.x = 1}, vec2.Vec2{1, 2}
 		if full, ok := qualified_type_at(p, 0); ok && peek(p, 3).kind == .LBrace {
 			advance(p); advance(p); advance(p)
@@ -1234,7 +1308,7 @@ at_like :: proc(p: ^Parser) -> bool {
 looks_like_type_case :: proc(p: ^Parser) -> bool {
 	k := type_name_len(p)
 	if k == 0 do return false
-	for peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket do k += 2
+	k = skip_array_dims(p, k)
 	after := peek(p, k).kind
 	if after == .Colon || after == .Comma || after == .K_If do return true
 	if after == .Ident {

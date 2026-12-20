@@ -250,13 +250,12 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 	}
 
 	// Build initial rows: one slot per element of sources[0].
-	src0 := slice_items(sources[0])
-	rows := make([dynamic]QRow, 0, len(src0))
+	n0 := slice_len(sources[0])
+	rows := make([dynamic]QRow, 0, n0)
 	defer free_rows(&rows)
-	for item in src0 {
+	for i in 0 ..< n0 {
 		r := make([]Value, 1)
-		retain(item)
-		r[0] = item
+		r[0] = slice_get(sources[0], i)
 		append(&rows, r)
 	}
 
@@ -284,19 +283,23 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 			rows = next
 
 		case .Join:
-			right_items := slice_items(sources[st.source_idx]) if st.source_idx < len(sources) && sources[st.source_idx].kind == .Slice else nil
+			has_right := st.source_idx < len(sources) && sources[st.source_idx].kind == .Slice
+			right_src := sources[st.source_idx] if has_right else Value{}
+			n_right := slice_len(right_src) if has_right else 0
 			fn_v := params[st.fn_idx]
 			next := make([dynamic]QRow, 0, len(rows))
 			arg_buf := make([dynamic]Value)
 			defer delete(arg_buf)
 			for r in rows {
 				matched := false
-				for ri in right_items {
+				for ridx in 0 ..< n_right {
+					ri := slice_get(right_src, ridx)
 					clear(&arg_buf)
 					append(&arg_buf, ..r)
 					append(&arg_buf, ri)
 					res, ok := call_qfn(vm, fn_v, arg_buf[:])
 					if !ok {
+						release(ri)
 						free_rows(&next)
 						return {}, false
 					}
@@ -305,9 +308,10 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 					if hit {
 						matched = true
 						nr := clone_row(r, 1)
-						retain(ri)
 						nr[len(r)] = ri
 						append(&next, nr)
+					} else {
+						release(ri)
 					}
 				}
 				if st.left_join && !matched {
@@ -639,7 +643,12 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 			rows = next
 
 		case .Set_Op:
-			rhs := slice_items(sources[st.source_idx]) if st.source_idx < len(sources) && sources[st.source_idx].kind == .Slice else nil
+			has_rhs := st.source_idx < len(sources) && sources[st.source_idx].kind == .Slice
+			rhs_src := sources[st.source_idx] if has_rhs else Value{}
+			n_rhs := slice_len(rhs_src) if has_rhs else 0
+			rhs := make([]Value, n_rhs, context.temp_allocator)
+			for ri in 0 ..< n_rhs do rhs[ri] = slice_get(rhs_src, ri)
+			defer for rv in rhs do release(rv)
 			switch st.set_op {
 			case .Union_All:
 				for item in rhs {
@@ -792,6 +801,16 @@ q_hash_value :: proc(v: Value) -> u64 {
 			h ~= q_hash_value(fv) + 0x9e3779b97f4a7c15 + (h << 6) + (h >> 2)
 		}
 		return h
+	case .UInt:
+		x := v.uv
+		x ~= x >> 30
+		x *= 0xbf58476d1ce4e5b9
+		x ~= x >> 27
+		x *= 0x94d049bb133111eb
+		x ~= x >> 31
+		return x
+	case .Packed, .Pod:
+		return hash_key(v)
 	case .Slice, .Map, .Func, .Queue, .Type:
 		return u64(uintptr(v.obj))
 	}
@@ -815,9 +834,11 @@ q_equal_value :: proc(a, b: Value) -> bool {
 	switch a.kind {
 	case .Nil, .Err: return true
 	case .Int:       return a.i == b.i
+	case .UInt:      return a.uv == b.uv
 	case .Float:     return a.f == b.f || (math.is_nan(a.f) && math.is_nan(b.f))
 	case .Bool:      return a.b == b.b
 	case .Str, .Bin: return str_view(a) == str_view(b)
+	case .Packed, .Pod: return val_equal(a, b)
 	case .Struct:
 		if a.obj == b.obj do return true
 		sa, sb := (^Struct_Obj)(a.obj), (^Struct_Obj)(b.obj)
@@ -851,9 +872,14 @@ q_cmp_value :: proc(a, b: Value) -> int {
 		if a.i > b.i do return 1
 		return 0
 	}
-	if (a.kind == .Float || a.kind == .Int) && (b.kind == .Float || b.kind == .Int) {
-		fa := a.f if a.kind == .Float else f64(a.i)
-		fb := b.f if b.kind == .Float else f64(b.i)
+	if a.kind == .UInt && b.kind == .UInt {
+		if a.uv < b.uv do return -1
+		if a.uv > b.uv do return 1
+		return 0
+	}
+	if (a.kind == .Float || a.kind == .Int || a.kind == .UInt) && (b.kind == .Float || b.kind == .Int || b.kind == .UInt) {
+		fa := a.f if a.kind == .Float else (f64(a.uv) if a.kind == .UInt else f64(a.i))
+		fb := b.f if b.kind == .Float else (f64(b.uv) if b.kind == .UInt else f64(b.i))
 		if fa < fb do return -1
 		if fa > fb do return 1
 		return 0

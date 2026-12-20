@@ -90,9 +90,9 @@ fn __init() -> void {
 
 ### Type syntax
 Reuses Loki's exact type spellings so `program_add_type`, `slice_of`, `map_of`, `func_type_of`, and `result_of` build identical `^Type` entries:
-- Primitives: `void`, `null`, `int`, `float`, `bool`, `string`, `binary`, `rune`, `Type`, `MessageQueue`, `Any`
+- Primitives: `void`, `null`, `int`/`i64`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float`/`f64`, `f32`, `bool`, `string`, `binary`, `rune`, `Type`, `MessageQueue`, `Any`
 - Named types: `Vec2`, `enemies.Orc`, `Mode`
-- Parameterized types: `int[]`, `map[string]int`, `int!`, `void!`, `fn(int, float) -> bool`
+- Parameterized types: `int[]`, `f32[4]`, `u8[16]`, `map[string]int`, `int!`, `void!`, `fn(int, float) -> bool`
 
 ### Functions, locals, captures, and labels
 
@@ -163,6 +163,13 @@ Several opcodes in `loki/program.odin` pack multiple fields into `a` or `b`. The
 | `Set_Val_Field` | `set_val_field <Type.field>` | `a = field idx` (CoW value struct field write, pushes updated struct) |
 | `Copy_Struct` | `copy_struct` | shallow copy of struct/class on top of stack (null-checked) |
 | `Eq_Val` / `Ne_Val` | `eq_val` / `ne_val` | recursive structural equality for value structs |
+| `Div_U` / `Mod_U` / `Shr_U` | `div_u` / `mod_u` / `shr_u` | unsigned 64-bit arithmetic & logical right shift |
+| `Lt_U` / `Le_U` / `Gt_U` / `Ge_U` | `lt_u` / `le_u` / `gt_u` / `ge_u` | unsigned 64-bit comparisons |
+| `U2F` / `F2U` | `u2f [depth]` / `f2u` | unsigned integer ↔ float conversions |
+| `Narrow` | `narrow <scalar>` | `a = Scalar_Kind` (masks/sign-extends/rounds scalar & sets `Value_Kind`) |
+| `Make_Fixed_Array` | `make_fixed_array <T[N]> <count>` | `a = fixed array type idx`, `b = pushed count <= N` |
+| `Set_Val_Index` | `set_val_index` | `s i v -> s'` (CoW fixed array element write) |
+| `Fixed_To_Slice` | `fixed_to_slice <T[]> [lo] [hi]` | `a = slice type idx`, `b = bit0 lo \| bit1 hi` |
 
 ### Worked examples
 

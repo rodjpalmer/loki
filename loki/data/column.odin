@@ -461,11 +461,14 @@ col_append :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	defer sync.mutex_unlock(&col_mu)
 	t, ok := get_col_table_locked(a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
-	fields := loki.struct_fields(a[1])
-	if len(fields) != len(t.schema) {
+	if loki.struct_field_count(a[1]) != len(t.schema) {
 		return loki.vm_fail(vm, .Invalid, "append to '%s': row does not match schema (%d fields)", t.name, len(t.schema))
 	}
-	for fv, i in fields do col_buf_push_loki(&t.hot.cols[i], fv)
+	for i in 0 ..< len(t.schema) {
+		fv := loki.struct_get_index(a[1], i)
+		col_buf_push_loki(&t.hot.cols[i], fv)
+		loki.vm_release(vm, fv)
+	}
 	t.hot.n_rows += 1
 	return {}
 }
@@ -477,13 +480,19 @@ col_append_many :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	t, ok := get_col_table_locked(a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	if a[1].kind != .Slice do return loki.vm_fail(vm, .Invalid, "append_many to '%s': expected a slice of rows", t.name)
-	rows := loki.as_slice(a[1])
-	for rv in rows {
-		fields := loki.struct_fields(rv)
-		if len(fields) != len(t.schema) {
+	nrows := loki.slice_len(a[1])
+	for ridx in 0 ..< nrows {
+		rv := loki.slice_get(a[1], ridx)
+		if loki.struct_field_count(rv) != len(t.schema) {
+			loki.vm_release(vm, rv)
 			return loki.vm_fail(vm, .Invalid, "append_many to '%s': row does not match schema", t.name)
 		}
-		for fv, i in fields do col_buf_push_loki(&t.hot.cols[i], fv)
+		for i in 0 ..< len(t.schema) {
+			fv := loki.struct_get_index(rv, i)
+			col_buf_push_loki(&t.hot.cols[i], fv)
+			loki.vm_release(vm, fv)
+		}
+		loki.vm_release(vm, rv)
 		t.hot.n_rows += 1
 	}
 	return {}
@@ -1214,10 +1223,12 @@ cval_from_col :: #force_inline proc(cb: ^Col_Buf, row: int) -> CVal {
 @(private)
 cval_to_loki :: proc(vm: ^loki.VM, v: CVal, t: ^loki.Type) -> loki.Value {
 	#partial switch t.kind {
-	case .Int, .Enum, .Rune:
+	case .Int:
+		return loki.narrow_value(loki.int_value(v.i if v.kind == .Int else i64(v.f)), t.scalar)
+	case .Enum, .Rune:
 		return loki.int_value(v.i if v.kind == .Int else i64(v.f))
 	case .Float:
-		return loki.float_value(v.f if v.kind == .Float else f64(v.i))
+		return loki.narrow_value(loki.float_value(v.f if v.kind == .Float else f64(v.i)), t.scalar)
 	case .Bool:
 		return loki.bool_value(v.b)
 	case .String:
@@ -2075,13 +2086,13 @@ run_column_engine :: proc(
 	out_t := plan.out_elem
 	items := make([dynamic]loki.Value, 0, wf.seg.n_rows, context.temp_allocator)
 	if out_t.kind == .Struct {
+		fvals := make([]loki.Value, len(out_t.fields), context.temp_allocator)
 		for r in 0 ..< wf.seg.n_rows {
-			sv := loki.vm_new_struct_type(vm, out_t)
 			for f, fi in out_t.fields {
 				cv := cval_from_col(&wf.seg.cols[fi], r)
-				loki.struct_set_index(sv, fi, cval_to_loki(vm, cv, f.type))
+				fvals[fi] = cval_to_loki(vm, cv, f.type)
 			}
-			append(&items, sv)
+			append(&items, loki.vm_make_struct_values(vm, out_t, fvals))
 		}
 	} else {
 		for r in 0 ..< wf.seg.n_rows {
@@ -2092,8 +2103,12 @@ run_column_engine :: proc(
 
 	if len(set_ops) > 0 {
 		for sop in set_ops {
-			rhs_vals := loki.as_slice(sources[sop.source_idx])
+			rhs_src := sources[sop.source_idx]
+			nr := loki.slice_len(rhs_src)
+			rhs_vals := make([]loki.Value, nr, context.temp_allocator)
+			for ri in 0 ..< nr do rhs_vals[ri] = loki.slice_get(rhs_src, ri)
 			apply_set_op_values(vm, &items, rhs_vals, sop.set_op)
+			for rv in rhs_vals do loki.vm_release(vm, rv)
 		}
 	}
 

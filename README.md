@@ -137,20 +137,22 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 | `MessageQueue` | one end of a channel to a spawned function | `null` |
 | `Any` | interface satisfied by every value | `null` |
 | `Type` | a type as a value, see Types as values | `null` |
-| `int` | 64-bit signed | `0` |
-| `float` | 64-bit | `0.0` |
+| `int` / `i64`, `i8`, `i16`, `i32` | signed integers (64/8/16/32-bit; `int` = `i64`) | `0` |
+| `u8`, `u16`, `u32`, `u64` | unsigned integers (8/16/32/64-bit) | `0` |
+| `float` / `f64`, `f32` | IEEE-754 floats (64/32-bit; `float` = `f64`) | `0.0` |
 | `bool` | | `false` |
 | `string` | immutable UTF-8, refcounted view; `for (string ch : s)` gives characters, `s.len`/`s[i]` are bytes | `""` |
 | `binary` | immutable bytes, refcounted view; `b.len`, `b[i]`, `b[1:3]` | empty |
 | `rune` | a Unicode code point (`'é'`) | `0` |
-| `T[]` | refcounted array, held through a view (e.g. `int[][]`) | empty |
+| `T[]` | refcounted array, held through a view (contiguous raw bytes for POD structs, POD `T[N]`, and narrow/unsigned scalars) | empty |
+| `T[N]` | fixed-size value array (`f32[4]`, `u8[16]`, `f32[4][4]`; embeds inline in POD structs, ≤ 8B inline in `Value`, structural `==`) | `N` zeroed elements |
 | `map[K]V` | refcounted, insertion-ordered hash map | empty |
 | `class` | refcounted heap reference (nullable, identity `==`) | `null` |
-| `struct` | value type (copy-on-write, structural `==`, never `null`, map-key eligible) | zeroed fields |
+| `struct` | value type (inline ≤ 8B / flat POD / CoW, structural `==`, never `null`, map-key eligible) | zeroed fields |
 | `interface` | reference to anything that satisfies it | `null` |
 | `void` | function return only | |
 
-`int` converts to `float` implicitly. Everything else needs an explicit conversion: `int(f)`, `float(i)`, `bool(i)`, `string(anything)`, `binary(s)`.
+`int` converts to `float` implicitly; untyped numeric literals adapt and range-check to any sized integer or float type. Everything else needs an explicit conversion: `i8(x)`..`u64(x)`, `f32(x)`, `f64(x)`, `int(f)`, `float(i)`, `bool(i)`, `string(anything)`, `binary(s_or_pod_or_slice)`, `T[](any_val)`. Use `sizeof(T)` for packed POD byte size and `from_bytes(type_of(T), bin)` to unpack raw bytes.
 
 ### Declarations
 

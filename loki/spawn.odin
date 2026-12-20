@@ -180,6 +180,10 @@ new_queue_value :: proc(ch: ^Channel, side: int) -> Value {
 @(private) M_EMPTY_SLICE :: 11
 @(private) M_BIN    :: 12
 @(private) M_TYPE   :: 13
+@(private) M_UINT   :: 14
+@(private) M_PACKED :: 15
+@(private) M_POD    :: 16
+@(private) M_RAW_SLICE :: 17
 
 @(private) M_NEW :: 0
 @(private) M_OLD :: 1
@@ -219,6 +223,21 @@ w_value :: proc(w: ^Writer, v: Value) {
 	case .Int:
 		w_u8(w, M_INT)
 		w_i64(w, v.i)
+	case .UInt:
+		w_u8(w, M_UINT)
+		w_i64(w, i64(v.uv))
+	case .Packed:
+		w_u8(w, M_PACKED)
+		w_u32(w, u32(v.off))
+		w_i64(w, i64(v.uv))
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		w_u8(w, M_POD)
+		if w_obj(w, v.obj) {
+			w_u32(w, u32(po.type.index))
+			w_u32(w, u32(len(po.data)))
+			if len(po.data) > 0 do w_bytes(w, raw_data(po.data), len(po.data))
+		}
 	case .Float:
 		w_u8(w, M_FLOAT)
 		f := v.f
@@ -237,6 +256,17 @@ w_value :: proc(w: ^Writer, v: Value) {
 			return
 		}
 		a := (^Array_Obj)(v.obj)
+		if is_packed_slice(a.elem) {
+			w_u8(w, M_RAW_SLICE)
+			if w_obj(w, v.obj) {
+				w_u32(w, u32(a.elem.index))
+				w_u32(w, u32(len(a.raw)))
+				if len(a.raw) > 0 do w_bytes(w, raw_data(a.raw), len(a.raw))
+			}
+			w_u32(w, u32(v.off))
+			w_u32(w, u32(v.len))
+			return
+		}
 		w_u8(w, M_SLICE)
 		if w_obj(w, v.obj) {
 			w_u32(w, u32(a.elem.index))
@@ -324,6 +354,54 @@ r_value :: proc(r: ^Reader) -> Value {
 		return {}
 	case M_INT:
 		return val_int(r_i64(r))
+	case M_UINT:
+		return val_uint(u64(r_i64(r)))
+	case M_PACKED:
+		ti := i32(r_u32(r))
+		raw := u64(r_i64(r))
+		if !r.build do return {}
+		return val_packed(r.prog.types[ti], raw)
+	case M_POD:
+		o, is_new := r_obj(r)
+		if is_new {
+			ti := r_u32(r)
+			n := int(r_u32(r))
+			if r.build {
+				po := new_pod(r.prog.types[ti])
+				copy(po.data, r.buf[r.pos : r.pos + n])
+				o = &po.hdr
+				append(&r.objs, o)
+			} else {
+				append(&r.objs, nil)
+			}
+			r.pos += n
+		}
+		if !r.build do return {}
+		return val_obj(.Pod, o)
+	case M_RAW_SLICE:
+		o, is_new := r_obj(r)
+		if is_new {
+			elem_i := r_u32(r)
+			nbytes := int(r_u32(r))
+			if r.build {
+				nv := new_array(r.prog.types[elem_i], 0)
+				o = nv.obj
+				append(&r.objs, o)
+				a := (^Array_Obj)(o)
+				resize(&a.raw, nbytes)
+				if nbytes > 0 do copy(a.raw[:], r.buf[r.pos : r.pos + nbytes])
+			} else {
+				append(&r.objs, nil)
+			}
+			r.pos += nbytes
+		}
+		off := i32(r_u32(r))
+		ln := i32(r_u32(r))
+		if !r.build do return {}
+		v := val_obj(.Slice, o)
+		v.off = off
+		v.len = ln
+		return v
 	case M_FLOAT:
 		f: f64
 		mem.copy(&f, &r.buf[r.pos], 8)
@@ -372,16 +450,16 @@ r_value :: proc(r: ^Reader) -> Value {
 		o, is_new := r_obj(r)
 		if is_new {
 			ti := r_u32(r)
+			t := r.prog.types[ti]
+			nf := t.array_len if t.kind == .Fixed_Array else len(t.fields)
 			if r.build {
-				t := r.prog.types[ti]
 				so := new_struct(t)
 				o = &so.hdr
 				append(&r.objs, o)
-				for i in 0 ..< len(t.fields) do so.fields[i] = r_value(r)
+				for i in 0 ..< nf do so.fields[i] = r_value(r)
 			} else {
 				append(&r.objs, nil)
-				t := r.prog.types[ti]
-				for _ in 0 ..< len(t.fields) do r_value(r)
+				for _ in 0 ..< nf do r_value(r)
 			}
 		}
 		if !r.build do return {}

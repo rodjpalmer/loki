@@ -1,5 +1,7 @@
 package loki
 
+import "core:mem"
+
 // ---------------------------------------------------------------------------
 // Maps: refcounted, insertion-ordered hash maps
 // ---------------------------------------------------------------------------
@@ -63,9 +65,66 @@ hash_key :: proc(k: Value) -> u64 {
 			h *= 0x100000001b3
 		}
 		return h
+	case .Packed:
+		t := packed_type(k)
+		if t == nil || !t.has_float {
+			x := k.uv
+			x ~= x >> 30
+			x *= 0xbf58476d1ce4e5b9
+			x ~= x >> 27
+			x *= 0x94d049bb133111eb
+			x ~= x >> 31
+			return x
+		}
+		buf: [8]u8
+		raw := k.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		h: u64 = 0xcbf29ce484222325
+		if t.kind == .Fixed_Array {
+			for i in 0 ..< t.array_len {
+				ev := fixed_array_get(k, i)
+				h ~= hash_key(ev)
+				h *= 0x100000001b3
+				release(ev)
+			}
+			return h
+		}
+		for f in t.fields {
+			fv := unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+			h ~= hash_key(fv)
+			h *= 0x100000001b3
+			release(fv)
+		}
+		return h
+	case .Pod:
+		po := (^Pod_Obj)(k.obj)
+		h: u64 = 0xcbf29ce484222325
+		if !po.type.has_float {
+			for b in po.data {
+				h ~= u64(b)
+				h *= 0x100000001b3
+			}
+			return h
+		}
+		if po.type.kind == .Fixed_Array {
+			for i in 0 ..< po.type.array_len {
+				ev := fixed_array_get(k, i)
+				h ~= hash_key(ev)
+				h *= 0x100000001b3
+				release(ev)
+			}
+			return h
+		}
+		for f in po.type.fields {
+			fv := unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+			h ~= hash_key(fv)
+			h *= 0x100000001b3
+			release(fv)
+		}
+		return h
 	}
-	// splitmix64 finaliser for ints and enums
-	x := u64(k.i)
+	// splitmix64 finaliser for ints, uints, and enums
+	x := k.uv
 	x ~= x >> 30
 	x *= 0xbf58476d1ce4e5b9
 	x ~= x >> 27
@@ -81,9 +140,9 @@ key_equal :: #force_inline proc(a, b: Value) -> bool {
 	case .Str, .Bin: return str_view(a) == str_view(b)
 	case .Bool:   return a.b == b.b
 	case .Float:  return a.f == b.f
-	case .Struct: return val_equal(a, b)
+	case .Struct, .Packed, .Pod: return val_equal(a, b)
 	}
-	return a.i == b.i
+	return a.uv == b.uv
 }
 
 // Entry number of `k`, or -1.
@@ -199,14 +258,12 @@ map_next :: proc(m: ^Map_Obj, cursor: int) -> int {
 // Keys or values in insertion order, as a new slice (owned).
 map_column :: proc(m: ^Map_Obj, slice_type: ^Type, values: bool) -> Value {
 	out := new_array(slice_type.elem, 0)
-	a := (^Array_Obj)(out.obj)
 	for e in 0 ..< len(m.hashes) {
 		if m.kv[2 * e].kind == .Nil do continue
 		v := m.kv[2 * e + (1 if values else 0)]
 		retain(v)
-		append(&a.items, v)
+		slice_push(&out, v, slice_type.elem)
 	}
-	out.len = i32(len(a.items))
 	return out
 }
 

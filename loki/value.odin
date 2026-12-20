@@ -1,5 +1,6 @@
 package loki
 
+import "core:mem"
 import "core:strings"
 import "core:fmt"
 
@@ -7,19 +8,40 @@ import "core:fmt"
 // Static types (owned by a Program's arena)
 // ---------------------------------------------------------------------------
 
-Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result, Table }
+Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Fixed_Array, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result, Table }
+
+Scalar_Kind :: enum u8 {
+	None,
+	I8, I16, I32, I64,
+	U8, U16, U32, U64,
+	F32, F64,
+	Bool,
+}
+
+Struct_Layout :: enum u8 {
+	Ref,    // `class` (reference type): heap Struct_Obj with []Value
+	Heap,   // `struct` with ref fields (string, slice, class, ...): CoW Struct_Obj with []Value
+	Inline, // Pure-POD `struct` <= 8 bytes: stored 100% inline in Value (zero heap alloc!)
+	Pod,    // Pure-POD `struct` > 8 bytes: flat CoW Pod_Obj with []u8
+}
 
 Type :: struct {
-	kind:     Type_Kind,
-	is_value: bool,            // true for `struct` (value type), false for `class` (reference type)
-	name:     string,
-	elem:    ^Type,           // slices; map values; results: the T of T!
-	key:     ^Type,           // map keys
-	params:  []^Type,         // function types
-	ret:     ^Type,           // function types
-	fields:  [dynamic]Field,  // struct fields, or fields an interface requires
-	methods: [dynamic]Method, // struct methods, or methods an interface requires
-	index:   int,             // index into Program.types (used by bytecode operands)
+	kind:       Type_Kind,
+	is_value:   bool,            // true for `struct` (value type), false for `class` (reference type)
+	scalar:     Scalar_Kind,     // width/signedness for Int/Float/Bool
+	layout:     Struct_Layout,   // memory layout for .Struct types
+	has_float:  bool,            // true if POD struct contains any f32/f64 field (for -0.0/NaN equality)
+	byte_size:  int,             // packed C/Odin byte size (0 for non-POD / void)
+	byte_align: int,             // natural byte alignment (1, 2, 4, or 8)
+	array_len:  int,             // element count for .Fixed_Array (T[N])
+	name:       string,
+	elem:       ^Type,           // slices; map values; results: the T of T!
+	key:        ^Type,           // map keys
+	params:     []^Type,         // function types
+	ret:        ^Type,           // function types
+	fields:     [dynamic]Field,  // struct fields, or fields an interface requires
+	methods:    [dynamic]Method, // struct methods, or methods an interface requires
+	index:      int,             // index into Program.types (used by bytecode operands)
 
 	// enums: members in declaration order. Values are plain ints at runtime.
 	enum_names: [dynamic]string,
@@ -40,9 +62,10 @@ Field_Tag :: struct {
 }
 
 Field :: struct {
-	name: string,
-	type: ^Type,
-	tags: []Field_Tag,
+	name:     string,
+	type:     ^Type,
+	tags:     []Field_Tag,
+	byte_off: int, // byte offset inside Inline / Pod struct layout
 }
 
 field_tag :: proc(f: Field, name: string) -> (string, bool) {
@@ -69,6 +92,42 @@ is_value_struct :: #force_inline proc(t: ^Type) -> bool {
 	return t != nil && t.kind == .Struct && t.is_value
 }
 
+is_value_agg :: #force_inline proc(t: ^Type) -> bool {
+	return t != nil && ((t.kind == .Struct && t.is_value) || t.kind == .Fixed_Array)
+}
+
+is_unsigned_scalar :: #force_inline proc(s: Scalar_Kind) -> bool {
+	return s == .U8 || s == .U16 || s == .U32 || s == .U64
+}
+
+is_narrow_scalar :: #force_inline proc(s: Scalar_Kind) -> bool {
+	return s == .I8 || s == .I16 || s == .I32 || s == .U8 || s == .U16 || s == .U32 || s == .F32
+}
+
+is_pod_type :: #force_inline proc(t: ^Type) -> bool {
+	if t == nil do return false
+	#partial switch t.kind {
+	case .Int, .Float, .Bool, .Enum, .Rune: return true
+	case .Struct:      return t.is_value && (t.layout == .Inline || t.layout == .Pod)
+	case .Fixed_Array: return t.layout == .Inline || t.layout == .Pod
+	}
+	return false
+}
+
+// Slices of POD structs/fixed arrays (Color8[], Vertex[], f32[4][]) and narrow/unsigned
+// scalars (u8[], u16[], u32[], u64[], i8[], i16[], i32[], f32[]) are stored as
+// contiguous raw bytes in Array_Obj.raw (byte_size bytes per element).
+is_packed_slice :: #force_inline proc(elem: ^Type) -> bool {
+	if elem == nil do return false
+	#partial switch elem.kind {
+	case .Struct:      return elem.is_value && (elem.layout == .Inline || elem.layout == .Pod)
+	case .Fixed_Array: return elem.layout == .Inline || elem.layout == .Pod
+	case .Int:         return elem.scalar != .None && elem.scalar != .I64
+	case .Float:       return elem.scalar == .F32
+	}
+	return false
+}
+
 // ---------------------------------------------------------------------------
 // Runtime values
 // ---------------------------------------------------------------------------
@@ -92,22 +151,23 @@ is_value_struct :: #force_inline proc(t: ^Type) -> bool {
 //              function results are ever one: the compiler makes the caller
 //              take it apart at once, so no variable, field or message has it.
 
-Value_Kind :: enum u8 { Nil, Int, Float, Bool, Str, Slice, Struct, Map, Func, Queue, Bin, Type, Err }
+Value_Kind :: enum u8 { Nil, Int, UInt, Float, Bool, Str, Slice, Struct, Packed, Pod, Map, Func, Queue, Bin, Type, Err }
 
 Value :: struct {
 	kind: Value_Kind,
-	off:  i32, // view offset (Str, Bin, Slice)
+	off:  i32, // view offset (Str, Bin, Slice) or Type index (Packed)
 	len:  i32, // view length (Str, Bin, Slice)
 	using u: struct #raw_union {
-		i:   i64,
-		f:   f64,
-		b:   bool,
-		obj: ^Obj,
+		i:    i64,
+		uv:   u64,
+		f:    f64,
+		b:    bool,
+		obj:  ^Obj,
 		type: ^Type,
 	},
 }
 
-Obj_Kind :: enum u8 { Str, Array, Struct, Map, Func, Queue }
+Obj_Kind :: enum u8 { Str, Array, Struct, Pod, Map, Func, Queue }
 
 // Colours for the synchronous cycle collector (Bacon & Rajan, 2001).
 Color :: enum u8 {
@@ -134,12 +194,19 @@ Array_Obj :: struct {
 	using hdr: Obj,
 	elem:  ^Type,
 	items: [dynamic]Value,
+	raw:   [dynamic]u8, // contiguous packed element bytes when is_packed_slice(elem)
 }
 
 Struct_Obj :: struct {
 	using hdr: Obj,
 	type:   ^Type,
 	fields: []Value,
+}
+
+Pod_Obj :: struct {
+	using hdr: Obj,
+	type: ^Type,
+	data: []u8, // exact length = type.byte_size (zero-initialized padding)
 }
 
 // A function value. vals[0] is the bound receiver (null if none) and
@@ -157,9 +224,16 @@ func_bound :: #force_inline proc(fo: ^Func_Obj) -> (Value, bool) {
 	return {}, false
 }
 
-val_int   :: #force_inline proc(i: i64) -> (v: Value) { v.kind = .Int; v.i = i; return }
-val_float :: #force_inline proc(f: f64) -> (v: Value) { v.kind = .Float; v.f = f; return }
-val_bool  :: #force_inline proc(b: bool) -> (v: Value) { v.kind = .Bool; v.b = b; return }
+val_int    :: #force_inline proc(i: i64) -> (v: Value) { v.kind = .Int; v.i = i; return }
+val_uint   :: #force_inline proc(x: u64) -> (v: Value) { v.kind = .UInt; v.uv = x; return }
+val_float  :: #force_inline proc(f: f64) -> (v: Value) { v.kind = .Float; v.f = f; return }
+val_bool   :: #force_inline proc(b: bool) -> (v: Value) { v.kind = .Bool; v.b = b; return }
+val_packed :: #force_inline proc(t: ^Type, raw: u64) -> (v: Value) {
+	v.kind = .Packed
+	v.off = i32(t.index)
+	v.uv = raw
+	return
+}
 
 val_obj :: #force_inline proc(kind: Value_Kind, o: ^Obj) -> (v: Value) {
 	v.kind = kind
@@ -168,7 +242,7 @@ val_obj :: #force_inline proc(kind: Value_Kind, o: ^Obj) -> (v: Value) {
 }
 
 is_ref :: #force_inline proc(k: Value_Kind) -> bool {
-	return k == .Str || k == .Bin || k == .Slice || k == .Struct || k == .Map || k == .Func || k == .Queue || k == .Err
+	return k == .Str || k == .Bin || k == .Slice || k == .Struct || k == .Pod || k == .Map || k == .Func || k == .Queue || k == .Err
 }
 
 // Live (non-null, non-immortal) object behind a value, or nil.
@@ -194,6 +268,8 @@ is_prim_val :: #force_inline proc(t: ^Type) -> bool {
 	if t == nil do return false
 	#partial switch t.kind {
 	case .Int, .Float, .Bool, .Enum, .Rune, .Type: return true
+	case .Struct:      return t.is_value && t.layout == .Inline
+	case .Fixed_Array: return t.layout == .Inline
 	}
 	return false
 }
@@ -206,7 +282,7 @@ obj_dec :: proc(o: ^Obj) {
 		o.color = .Black
 		// If the collector holds a pointer to it, it frees it later.
 		if !o.buffered do obj_dealloc(o)
-	} else if o.kind != .Str && !(o.kind == .Array && is_prim_val((^Array_Obj)(o).elem)) {
+	} else if o.kind != .Str && o.kind != .Pod && !(o.kind == .Array && is_prim_val((^Array_Obj)(o).elem)) && !(o.kind == .Array && is_packed_slice((^Array_Obj)(o).elem)) {
 		possible_root(o)
 	}
 }
@@ -214,11 +290,14 @@ obj_dec :: proc(o: ^Obj) {
 @(private)
 obj_children :: #force_inline proc(o: ^Obj) -> []Value {
 	switch o.kind {
-	case .Array:  return (^Array_Obj)(o).items[:]
+	case .Array:
+		a := (^Array_Obj)(o)
+		if is_packed_slice(a.elem) do return nil
+		return a.items[:]
 	case .Struct: return (^Struct_Obj)(o).fields
 	case .Map:    return (^Map_Obj)(o).kv[:]
 	case .Func:   return (^Func_Obj)(o).vals
-	case .Str, .Queue: return nil
+	case .Str, .Pod, .Queue: return nil
 	}
 	return nil
 }
@@ -240,11 +319,16 @@ obj_dealloc :: proc(o: ^Obj) {
 	case .Array:
 		a := (^Array_Obj)(o)
 		delete(a.items)
+		delete(a.raw)
 		free(a)
 	case .Struct:
 		so := (^Struct_Obj)(o)
 		delete(so.fields)
 		free(so)
+	case .Pod:
+		po := (^Pod_Obj)(o)
+		delete(po.data)
+		free(po)
 	case .Map:
 		m := (^Map_Obj)(o)
 		delete(m.kv)
@@ -291,8 +375,230 @@ Collector :: struct {
 	freed:     int, // total objects freed by cycle collection
 }
 
-// The collector of the VM that is currently running (set by every API entry).
-@(thread_local) current_gc: ^Collector
+// The collector & program of the VM that is currently running (set by every API entry).
+@(thread_local) current_gc:   ^Collector
+@(thread_local) current_prog: ^Program
+
+packed_type :: #force_inline proc(v: Value, prog: ^Program = nil) -> ^Type {
+	p := prog if prog != nil else current_prog
+	if p == nil || v.off < 0 || int(v.off) >= len(p.types) do return nil
+	return p.types[v.off]
+}
+
+// Narrow / mask / sign-extend a scalar value to target width and set .Int / .UInt / .Float.
+narrow_value :: #force_inline proc(v: Value, s: Scalar_Kind) -> Value {
+	switch s {
+	case .None, .Bool: return v
+	case .I8:  return val_int(i64(i8(v.i)))
+	case .I16: return val_int(i64(i16(v.i)))
+	case .I32: return val_int(i64(i32(v.i)))
+	case .I64: return val_int(v.i)
+	case .U8:  return val_uint(u64(u8(v.uv)))
+	case .U16: return val_uint(u64(u16(v.uv)))
+	case .U32: return val_uint(u64(u32(v.uv)))
+	case .U64: return val_uint(v.uv)
+	case .F32: return val_float(f64(f32(v.f)))
+	case .F64: return val_float(v.f)
+	}
+	return v
+}
+
+// Writes `v` into packed little-endian bytes `dst[:t.byte_size]`.
+pack_value :: proc(t: ^Type, dst: []u8, v: Value) {
+	if t.byte_size == 0 do return
+	#partial switch t.kind {
+	case .Int:
+		switch t.scalar {
+		case .I8:  dst[0] = u8(i8(v.i))
+		case .I16: x := i16(v.i); mem.copy(&dst[0], &x, 2)
+		case .I32: x := i32(v.i); mem.copy(&dst[0], &x, 4)
+		case .I64, .None: x := v.i; mem.copy(&dst[0], &x, 8)
+		case .U8:  dst[0] = u8(v.uv)
+		case .U16: x := u16(v.uv); mem.copy(&dst[0], &x, 2)
+		case .U32: x := u32(v.uv); mem.copy(&dst[0], &x, 4)
+		case .U64: x := v.uv; mem.copy(&dst[0], &x, 8)
+		case .F32, .F64, .Bool:
+		}
+	case .Enum:
+		x := v.i
+		mem.copy(&dst[0], &x, 8)
+	case .Rune:
+		x := i32(v.i)
+		mem.copy(&dst[0], &x, 4)
+	case .Float:
+		if t.scalar == .F32 {
+			x := f32(v.f)
+			mem.copy(&dst[0], &x, 4)
+		} else {
+			x := v.f
+			mem.copy(&dst[0], &x, 8)
+		}
+	case .Bool:
+		dst[0] = 1 if v.b else 0
+	case .Struct, .Fixed_Array:
+		if t.layout == .Inline {
+			raw := v.uv
+			mem.copy(&dst[0], &raw, t.byte_size)
+		} else if t.layout == .Pod {
+			po := (^Pod_Obj)(v.obj)
+			copy(dst[:t.byte_size], po.data[:t.byte_size])
+		}
+	}
+}
+
+// Reads an owned Value of POD type `t` from packed little-endian bytes `src[:t.byte_size]`.
+unpack_value :: proc(t: ^Type, src: []u8) -> Value {
+	#partial switch t.kind {
+	case .Int:
+		switch t.scalar {
+		case .I8:  return val_int(i64(i8(src[0])))
+		case .I16: x: i16; mem.copy(&x, &src[0], 2); return val_int(i64(x))
+		case .I32: x: i32; mem.copy(&x, &src[0], 4); return val_int(i64(x))
+		case .I64, .None: x: i64; mem.copy(&x, &src[0], 8); return val_int(x)
+		case .U8:  return val_uint(u64(src[0]))
+		case .U16: x: u16; mem.copy(&x, &src[0], 2); return val_uint(u64(x))
+		case .U32: x: u32; mem.copy(&x, &src[0], 4); return val_uint(u64(x))
+		case .U64: x: u64; mem.copy(&x, &src[0], 8); return val_uint(x)
+		case .F32, .F64, .Bool:
+		}
+	case .Enum:
+		x: i64
+		mem.copy(&x, &src[0], 8)
+		return val_int(x)
+	case .Rune:
+		x: i32
+		mem.copy(&x, &src[0], 4)
+		return val_int(i64(x))
+	case .Float:
+		if t.scalar == .F32 {
+			x: f32
+			mem.copy(&x, &src[0], 4)
+			return val_float(f64(x))
+		}
+		x: f64
+		mem.copy(&x, &src[0], 8)
+		return val_float(x)
+	case .Bool:
+		return val_bool(src[0] != 0)
+	case .Struct, .Fixed_Array:
+		if t.layout == .Inline {
+			raw: u64 = 0
+			if t.byte_size > 0 do mem.copy(&raw, &src[0], t.byte_size)
+			return val_packed(t, raw)
+		} else if t.layout == .Pod {
+			po := new_pod(t)
+			copy(po.data, src[:t.byte_size])
+			return val_obj(.Pod, &po.hdr)
+		}
+	}
+	return {}
+}
+
+// Element count of a fixed-size array value (or -1 if not a fixed array).
+fixed_array_len :: proc(v: Value, prog: ^Program = nil) -> int {
+	#partial switch v.kind {
+	case .Packed:
+		t := packed_type(v, prog)
+		if t != nil && t.kind == .Fixed_Array do return t.array_len
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		if po.type.kind == .Fixed_Array do return po.type.array_len
+	case .Struct:
+		so := (^Struct_Obj)(v.obj)
+		if so.type.kind == .Fixed_Array do return so.type.array_len
+	}
+	return -1
+}
+
+// Returns an OWNED element at index `idx` of a fixed-size array value.
+fixed_array_get :: proc(v: Value, idx: int, prog: ^Program = nil) -> Value {
+	#partial switch v.kind {
+	case .Packed:
+		t := packed_type(v, prog)
+		stride := t.elem.byte_size
+		buf: [8]u8
+		raw := v.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		return unpack_value(t.elem, buf[idx * stride : (idx + 1) * stride] if stride > 0 else nil)
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		stride := po.type.elem.byte_size
+		return unpack_value(po.type.elem, po.data[idx * stride : (idx + 1) * stride] if stride > 0 else nil)
+	case .Struct:
+		so := (^Struct_Obj)(v.obj)
+		out := so.fields[idx]
+		retain(out)
+		return out
+	}
+	return {}
+}
+
+// Copy-on-Write element write into a fixed-size array value (takes ownership of `val`).
+fixed_array_set_cow :: proc(v: ^Value, idx: int, val: Value, prog: ^Program = nil) {
+	#partial switch v.kind {
+	case .Packed:
+		t := packed_type(v^, prog)
+		stride := t.elem.byte_size
+		buf: [8]u8
+		raw := v.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		if stride > 0 do pack_value(t.elem, buf[idx * stride : (idx + 1) * stride], val)
+		release(val)
+		raw = 0
+		if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+		v.uv = raw
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		if po.rc > 1 {
+			np := new_pod(po.type)
+			copy(np.data, po.data)
+			release(v^)
+			po = np
+			v^ = val_obj(.Pod, &np.hdr)
+		}
+		stride := po.type.elem.byte_size
+		if stride > 0 do pack_value(po.type.elem, po.data[idx * stride : (idx + 1) * stride], val)
+		release(val)
+	case .Struct:
+		so := (^Struct_Obj)(v.obj)
+		if so.rc > 1 {
+			ns := new_struct(so.type)
+			for f, i in so.fields {
+				retain(f)
+				ns.fields[i] = f
+			}
+			release(v^)
+			so = ns
+			v^ = val_obj(.Struct, &ns.hdr)
+		}
+		old := so.fields[idx]
+		so.fields[idx] = val
+		release(old)
+	}
+}
+
+// Returns raw little-endian bytes for an inline packed struct, POD struct, or packed slice.
+val_raw_bytes :: proc(v: Value, scratch: ^[8]u8, prog: ^Program = nil) -> ([]u8, bool) {
+	#partial switch v.kind {
+	case .Packed:
+		t := packed_type(v, prog)
+		if t == nil do return nil, false
+		raw := v.uv
+		mem.copy(&scratch[0], &raw, t.byte_size)
+		return scratch[:t.byte_size], true
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		return po.data, true
+	case .Slice:
+		if v.obj == nil do return nil, false
+		a := (^Array_Obj)(v.obj)
+		if !is_packed_slice(a.elem) do return nil, false
+		stride := a.elem.byte_size
+		if stride == 0 || v.len == 0 do return nil, true
+		return a.raw[int(v.off) * stride : (int(v.off) + int(v.len)) * stride], true
+	}
+	return nil, false
+}
 
 @(private)
 possible_root :: proc(o: ^Obj) {
@@ -446,8 +752,14 @@ new_array :: proc(elem: ^Type, n: int) -> Value {
 	a.rc = 1
 	a.kind = .Array
 	a.elem = elem
-	a.items = make([dynamic]Value, n, max(n, 4))
-	for i in 0 ..< n do a.items[i] = zero_value(elem)
+	if is_packed_slice(elem) {
+		stride := elem.byte_size
+		a.raw = make([dynamic]u8, n * stride, max(n, 4) * stride)
+		// Odin zero-initializes newly allocated memory, which matches zero_value for all POD types!
+	} else {
+		a.items = make([dynamic]Value, n, max(n, 4))
+		for i in 0 ..< n do a.items[i] = zero_value(elem)
+	}
 	v := val_obj(.Slice, &a.hdr)
 	v.len = i32(n)
 	return v
@@ -457,6 +769,50 @@ slice_items :: #force_inline proc(v: Value) -> []Value {
 	if v.obj == nil do return nil
 	a := (^Array_Obj)(v.obj)
 	return a.items[v.off:v.off + v.len]
+}
+
+// Element count of any slice (packed or boxed).
+slice_len :: #force_inline proc(v: Value) -> int {
+	return int(v.len)
+}
+
+// Returns an OWNED element at index `idx` of any slice (packed or boxed).
+slice_get :: proc(v: Value, idx: int) -> Value {
+	a := (^Array_Obj)(v.obj)
+	pos := int(v.off) + idx
+	if is_packed_slice(a.elem) {
+		stride := a.elem.byte_size
+		if stride == 0 do return unpack_value(a.elem, nil)
+		return unpack_value(a.elem, a.raw[pos * stride : (pos + 1) * stride])
+	}
+	out := a.items[pos]
+	retain(out)
+	return out
+}
+
+// Writes `val` (taking ownership) into index `idx` of any slice (packed or boxed).
+slice_set :: proc(v: Value, idx: int, val: Value) {
+	a := (^Array_Obj)(v.obj)
+	pos := int(v.off) + idx
+	if is_packed_slice(a.elem) {
+		stride := a.elem.byte_size
+		if stride > 0 do pack_value(a.elem, a.raw[pos * stride : (pos + 1) * stride], val)
+		release(val)
+		return
+	}
+	old := a.items[pos]
+	a.items[pos] = val
+	release(old)
+}
+
+// Contiguous raw bytes of a packed slice view (zero-copy).
+slice_raw_bytes :: proc(v: Value) -> ([]u8, bool) {
+	if v.kind != .Slice || v.obj == nil do return nil, false
+	a := (^Array_Obj)(v.obj)
+	if !is_packed_slice(a.elem) do return nil, false
+	stride := a.elem.byte_size
+	if stride == 0 || v.len == 0 do return nil, true
+	return a.raw[int(v.off) * stride : (int(v.off) + int(v.len)) * stride], true
 }
 
 // The slice operations below take an owned slice header, update it, and
@@ -477,6 +833,20 @@ slice_own_tail :: proc(s: ^Value, elem: ^Type) -> ^Array_Obj {
 		return (^Array_Obj)(s.obj)
 	}
 	a := (^Array_Obj)(s.obj)
+	if is_packed_slice(elem) {
+		stride := elem.byte_size
+		total_elems := len(a.raw) / stride if stride > 0 else int(s.off) + int(s.len)
+		if int(s.off) + int(s.len) == total_elems do return a
+		nv := new_array(elem, int(s.len))
+		na := (^Array_Obj)(nv.obj)
+		if stride > 0 && s.len > 0 {
+			copy(na.raw[:], a.raw[int(s.off) * stride : (int(s.off) + int(s.len)) * stride])
+		}
+		old := s^
+		s^ = nv
+		release(old)
+		return na
+	}
 	if int(s.off) + int(s.len) == len(a.items) do return a
 
 	nv := new_array(elem, 0)
@@ -495,6 +865,17 @@ slice_own_tail :: proc(s: ^Value, elem: ^Type) -> ^Array_Obj {
 // Takes ownership of `v`.
 slice_push :: proc(s: ^Value, v: Value, elem: ^Type) {
 	a := slice_own_tail(s, elem)
+	if is_packed_slice(elem) {
+		stride := elem.byte_size
+		if stride > 0 {
+			off := len(a.raw)
+			resize(&a.raw, off + stride)
+			pack_value(elem, a.raw[off : off + stride], v)
+		}
+		release(v)
+		s.len += 1
+		return
+	}
 	append(&a.items, v)
 	s.len += 1
 }
@@ -503,6 +884,16 @@ slice_push :: proc(s: ^Value, v: Value, elem: ^Type) {
 slice_pop :: proc(s: ^Value) -> Value {
 	a := (^Array_Obj)(s.obj)
 	last := int(s.off) + int(s.len) - 1
+	if is_packed_slice(a.elem) {
+		stride := a.elem.byte_size
+		v := unpack_value(a.elem, a.raw[last * stride : (last + 1) * stride] if stride > 0 else nil)
+		total_elems := len(a.raw) / stride if stride > 0 else last + 1
+		if last == total_elems - 1 && slice_exclusive(a) && stride > 0 {
+			resize(&a.raw, last * stride)
+		}
+		s.len -= 1
+		return v
+	}
 	v := a.items[last]
 	if last == len(a.items) - 1 && slice_exclusive(a) {
 		pop(&a.items) // nobody else can see it: ownership moves to the result
@@ -516,6 +907,15 @@ slice_pop :: proc(s: ^Value) -> Value {
 slice_clear :: proc(s: ^Value) {
 	if s.obj == nil do return
 	a := (^Array_Obj)(s.obj)
+	if is_packed_slice(a.elem) {
+		stride := a.elem.byte_size
+		total_elems := len(a.raw) / stride if stride > 0 else int(s.off) + int(s.len)
+		if slice_exclusive(a) && int(s.off) + int(s.len) == total_elems && stride > 0 {
+			resize(&a.raw, int(s.off) * stride)
+		}
+		s.len = 0
+		return
+	}
 	if slice_exclusive(a) && int(s.off) + int(s.len) == len(a.items) {
 		for item in a.items[s.off:] do release(item)
 		resize(&a.items, int(s.off))
@@ -526,24 +926,47 @@ slice_clear :: proc(s: ^Value) {
 slice_remove :: proc(s: ^Value, idx: int, elem: ^Type) {
 	a := slice_own_tail(s, elem)
 	i := int(s.off) + idx
+	if is_packed_slice(elem) {
+		stride := elem.byte_size
+		if stride > 0 {
+			dst_off := i * stride
+			src_off := (i + 1) * stride
+			if src_off < len(a.raw) {
+				copy(a.raw[dst_off:], a.raw[src_off:])
+			}
+			resize(&a.raw, len(a.raw) - stride)
+		}
+		s.len -= 1
+		return
+	}
 	release(a.items[i])
 	ordered_remove(&a.items, i)
 	s.len -= 1
 }
 
-// --- structs --------------------------------------------------------------------
+// --- structs / PODs -------------------------------------------------------------
 
 new_struct :: proc(t: ^Type) -> ^Struct_Obj {
 	so := new(Struct_Obj)
 	so.rc = 1
 	so.kind = .Struct
 	so.type = t
-	so.fields = make([]Value, len(t.fields))
+	n := t.array_len if t.kind == .Fixed_Array else len(t.fields)
+	so.fields = make([]Value, n)
 	return so
 }
 
-// Shallow copy: a new struct or array whose fields/elements reference the same
-// objects. Strings are immutable, so they are returned as they are. Owned result.
+new_pod :: proc(t: ^Type) -> ^Pod_Obj {
+	po := new(Pod_Obj)
+	po.rc = 1
+	po.kind = .Pod
+	po.type = t
+	po.data = make([]u8, t.byte_size)
+	return po
+}
+
+// Shallow copy: a new struct, POD or array whose fields/elements reference the same
+// objects. Strings and inline packed structs are returned as they are. Owned result.
 clone_value :: proc(v: Value) -> Value {
 	#partial switch v.kind {
 	case .Struct:
@@ -554,9 +977,23 @@ clone_value :: proc(v: Value) -> Value {
 			ns.fields[i] = f
 		}
 		return val_obj(.Struct, &ns.hdr)
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		np := new_pod(po.type)
+		copy(np.data, po.data)
+		return val_obj(.Pod, &np.hdr)
 	case .Slice:
 		if v.obj == nil do return v
 		a := (^Array_Obj)(v.obj)
+		if is_packed_slice(a.elem) {
+			nv := new_array(a.elem, int(v.len))
+			na := (^Array_Obj)(nv.obj)
+			stride := a.elem.byte_size
+			if stride > 0 && v.len > 0 {
+				copy(na.raw[:], a.raw[int(v.off) * stride : (int(v.off) + int(v.len)) * stride])
+			}
+			return nv
+		}
 		nv := new_array(a.elem, 0)
 		na := (^Array_Obj)(nv.obj)
 		for item in slice_items(v) {
@@ -577,32 +1014,106 @@ clone_value :: proc(v: Value) -> Value {
 zero_value :: proc(t: ^Type) -> (v: Value) {
 	#partial switch t.kind {
 	case .Map:    v = new_map(t)
-	case .Int, .Enum, .Rune: v.kind = .Int
+	case .Int:
+		if is_unsigned_scalar(t.scalar) do v.kind = .UInt
+		else do v.kind = .Int
+	case .Enum, .Rune: v.kind = .Int
 	case .Float:  v.kind = .Float
 	case .Bool:   v.kind = .Bool
 	case .String: v.kind = .Str
 	case .Binary: v.kind = .Bin
 	case .Slice:  v.kind = .Slice
+	case .Fixed_Array:
+		switch t.layout {
+		case .Inline:
+			v = val_packed(t, 0)
+		case .Pod:
+			po := new_pod(t)
+			v = val_obj(.Pod, &po.hdr)
+		case .Heap, .Ref:
+			so := new_struct(t)
+			for i in 0 ..< t.array_len do so.fields[i] = zero_value(t.elem)
+			v = val_obj(.Struct, &so.hdr)
+		}
 	case .Struct:
 		if t.is_value {
-			so := new_struct(t)
-			for f, i in t.fields do so.fields[i] = zero_value(f.type)
-			v = val_obj(.Struct, &so.hdr)
+			switch t.layout {
+			case .Inline:
+				v = val_packed(t, 0)
+			case .Pod:
+				po := new_pod(t)
+				v = val_obj(.Pod, &po.hdr)
+			case .Heap, .Ref:
+				so := new_struct(t)
+				for f, i in t.fields do so.fields[i] = zero_value(f.type)
+				v = val_obj(.Struct, &so.hdr)
+			}
 		}
 	}
 	return
 }
 
-// Structural value equality (for value structs, maps, and boxed values).
+// Structural value equality (for value structs, PODs, maps, and boxed values).
 val_equal :: proc(a, b: Value) -> bool {
 	if a.kind != b.kind do return false
 	switch a.kind {
 	case .Nil:       return true
 	case .Int:       return a.i == b.i
+	case .UInt:      return a.uv == b.uv
 	case .Float:     return a.f == b.f
 	case .Bool:      return a.b == b.b
 	case .Str, .Bin: return str_view(a) == str_view(b)
 	case .Type:      return a.type == b.type
+	case .Packed:
+		if a.off != b.off do return false
+		t := packed_type(a)
+		if t == nil || !t.has_float do return a.uv == b.uv
+		ab, bb: [8]u8
+		au, bu := a.uv, b.uv
+		mem.copy(&ab[0], &au, t.byte_size)
+		mem.copy(&bb[0], &bu, t.byte_size)
+		if t.kind == .Fixed_Array {
+			stride := t.elem.byte_size
+			for i in 0 ..< t.array_len {
+				fa := unpack_value(t.elem, ab[i * stride : (i + 1) * stride])
+				fb := unpack_value(t.elem, bb[i * stride : (i + 1) * stride])
+				if !val_equal(fa, fb) do return false
+			}
+			return true
+		}
+		for f in t.fields {
+			fa := unpack_value(f.type, ab[f.byte_off : f.byte_off + f.type.byte_size])
+			fb := unpack_value(f.type, bb[f.byte_off : f.byte_off + f.type.byte_size])
+			if !val_equal(fa, fb) do return false
+		}
+		return true
+	case .Pod:
+		if a.obj == b.obj do return true
+		pa := (^Pod_Obj)(a.obj)
+		pb := (^Pod_Obj)(b.obj)
+		if pa.type != pb.type do return false
+		if !pa.type.has_float do return mem.compare(pa.data, pb.data) == 0
+		if pa.type.kind == .Fixed_Array {
+			stride := pa.type.elem.byte_size
+			for i in 0 ..< pa.type.array_len {
+				fa := unpack_value(pa.type.elem, pa.data[i * stride : (i + 1) * stride])
+				fb := unpack_value(pa.type.elem, pb.data[i * stride : (i + 1) * stride])
+				eq := val_equal(fa, fb)
+				release(fa)
+				release(fb)
+				if !eq do return false
+			}
+			return true
+		}
+		for f in pa.type.fields {
+			fa := unpack_value(f.type, pa.data[f.byte_off : f.byte_off + f.type.byte_size])
+			fb := unpack_value(f.type, pb.data[f.byte_off : f.byte_off + f.type.byte_size])
+			eq := val_equal(fa, fb)
+			release(fa)
+			release(fb)
+			if !eq do return false
+		}
+		return true
 	case .Struct:
 		if a.obj == b.obj do return true
 		sa := (^Struct_Obj)(a.obj)
@@ -630,6 +1141,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 	switch v.kind {
 	case .Nil:   strings.write_string(b, "null")
 	case .Int:   fmt.sbprintf(b, "%d", v.i)
+	case .UInt:  fmt.sbprintf(b, "%d", v.uv)
 	case .Bool:  strings.write_string(b, "true" if v.b else "false")
 	case .Float: format_float(b, v.f)
 	case .Str:
@@ -643,21 +1155,84 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		strings.write_string(b, " ...>" if len(data) > 16 else ">")
 	case .Slice:
 		strings.write_byte(b, '[')
-		for item, i in slice_items(v) {
+		n := slice_len(v)
+		for i in 0 ..< n {
 			if i > 0 do strings.write_string(b, ", ")
+			item := slice_get(v, i)
 			format_value(b, item, true, depth + 1)
+			release(item)
 		}
 		strings.write_byte(b, ']')
+	case .Packed:
+		t := packed_type(v)
+		if t == nil {
+			fmt.sbprintf(b, "<packed 0x%x>", v.uv)
+		} else if t.kind == .Fixed_Array {
+			strings.write_byte(b, '[')
+			for i in 0 ..< t.array_len {
+				if i > 0 do strings.write_string(b, ", ")
+				ev := fixed_array_get(v, i)
+				format_value(b, ev, true, depth + 1)
+				release(ev)
+			}
+			strings.write_byte(b, ']')
+		} else {
+			buf: [8]u8
+			raw := v.uv
+			if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+			strings.write_string(b, t.name)
+			strings.write_byte(b, '{')
+			for f, i in t.fields {
+				if i > 0 do strings.write_string(b, ", ")
+				fmt.sbprintf(b, ".%s = ", f.name)
+				fv := unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+				format_value(b, fv, true, depth + 1)
+				release(fv)
+			}
+			strings.write_byte(b, '}')
+		}
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		if po.type.kind == .Fixed_Array {
+			strings.write_byte(b, '[')
+			for i in 0 ..< po.type.array_len {
+				if i > 0 do strings.write_string(b, ", ")
+				ev := fixed_array_get(v, i)
+				format_value(b, ev, true, depth + 1)
+				release(ev)
+			}
+			strings.write_byte(b, ']')
+		} else {
+			strings.write_string(b, po.type.name)
+			strings.write_byte(b, '{')
+			for f, i in po.type.fields {
+				if i > 0 do strings.write_string(b, ", ")
+				fmt.sbprintf(b, ".%s = ", f.name)
+				fv := unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+				format_value(b, fv, true, depth + 1)
+				release(fv)
+			}
+			strings.write_byte(b, '}')
+		}
 	case .Struct:
 		so := (^Struct_Obj)(v.obj)
-		strings.write_string(b, so.type.name)
-		strings.write_byte(b, '{')
-		for f, i in so.fields {
-			if i > 0 do strings.write_string(b, ", ")
-			fmt.sbprintf(b, ".%s = ", so.type.fields[i].name)
-			format_value(b, f, true, depth + 1)
+		if so.type.kind == .Fixed_Array {
+			strings.write_byte(b, '[')
+			for f, i in so.fields {
+				if i > 0 do strings.write_string(b, ", ")
+				format_value(b, f, true, depth + 1)
+			}
+			strings.write_byte(b, ']')
+		} else {
+			strings.write_string(b, so.type.name)
+			strings.write_byte(b, '{')
+			for f, i in so.fields {
+				if i > 0 do strings.write_string(b, ", ")
+				fmt.sbprintf(b, ".%s = ", so.type.fields[i].name)
+				format_value(b, f, true, depth + 1)
+			}
+			strings.write_byte(b, '}')
 		}
-		strings.write_byte(b, '}')
 	case .Map:
 		m := (^Map_Obj)(v.obj)
 		strings.write_byte(b, '{')
@@ -707,7 +1282,10 @@ value_to_string :: proc(v: Value) -> Value {
 // Does the runtime value `v` have static type `t`, or satisfy interface `t`?
 dyn_is :: proc(v: Value, t: ^Type) -> bool {
 	#partial switch t.kind {
-	case .Int, .Enum, .Rune: return v.kind == .Int
+	case .Int:
+		if is_unsigned_scalar(t.scalar) do return v.kind == .UInt || v.kind == .Int
+		return v.kind == .Int || v.kind == .UInt
+	case .Enum, .Rune: return v.kind == .Int
 	case .Float:  return v.kind == .Float
 	case .Bool:   return v.kind == .Bool
 	case .String: return v.kind == .Str
@@ -716,8 +1294,11 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 		if v.kind != .Slice do return false
 		if v.obj == nil do return true
 		return type_sig_equal((^Array_Obj)(v.obj).elem, t.elem)
-	case .Struct:
-		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t
+	case .Struct, .Fixed_Array:
+		if v.kind == .Struct do return (^Struct_Obj)(v.obj).type == t
+		if v.kind == .Packed do return packed_type(v) == t
+		if v.kind == .Pod    do return (^Pod_Obj)(v.obj).type == t
+		return false
 	case .Table:
 		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t.key
 	case .Func:
@@ -733,6 +1314,8 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 	case .Interface:
 		if v.kind == .Nil do return false
 		if v.kind == .Struct do return satisfies((^Struct_Obj)(v.obj).type, t)
+		if v.kind == .Packed do return satisfies(packed_type(v), t)
+		if v.kind == .Pod    do return satisfies((^Pod_Obj)(v.obj).type, t)
 		return satisfies(nil, t, v)
 	}
 	return false
@@ -752,7 +1335,7 @@ satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
 		kind = t.kind
 	} else {
 		#partial switch rv.kind {
-		case .Int:   kind = .Int
+		case .Int, .UInt: kind = .Int
 		case .Float: kind = .Float
 		case .Bool:  kind = .Bool
 		case .Str:   kind = .String
@@ -776,7 +1359,7 @@ satisfies :: proc(t: ^Type, iface: ^Type, rv: Value = {}) -> bool {
 					break
 				}
 			}
-		} else if (kind == .String || kind == .Binary || kind == .Slice || kind == .Map) && f.name == "len" && f.type.kind == .Int {
+		} else if (kind == .String || kind == .Binary || kind == .Slice || kind == .Fixed_Array || kind == .Map) && f.name == "len" && f.type.kind == .Int {
 			ok = true
 		}
 		if !ok do return false
@@ -859,6 +1442,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 	if a.kind != b.kind do return false
 	#partial switch a.kind {
 	case .Slice, .Result: return type_sig_equal(a.elem, b.elem)
+	case .Fixed_Array:    return a.array_len == b.array_len && type_sig_equal(a.elem, b.elem)
 	case .Map, .Table: return type_sig_equal(a.key, b.key) && type_sig_equal(a.elem, b.elem)
 	case .Func:
 		if len(a.params) != len(b.params) || !type_sig_equal(a.ret, b.ret) do return false
@@ -866,7 +1450,8 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 			if !type_sig_equal(p, b.params[i]) do return false
 		}
 		return true
-	case .Struct: return a.name == b.name && a.is_value == b.is_value
+	case .Int, .Float: return a.scalar == b.scalar
+	case .Struct: return a.name == b.name && a.is_value == b.is_value && a.layout == b.layout && a.byte_size == b.byte_size
 	case .Interface, .Enum: return a.name == b.name
 	}
 	return true
@@ -875,6 +1460,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 type_name :: proc(t: ^Type) -> string {
 	if t == nil do return "?"
 	if t.kind == .Slice do return fmt.tprintf("%s[]", type_name(t.elem))
+	if t.kind == .Fixed_Array do return fmt.tprintf("%s[%d]", type_name(t.elem), t.array_len)
 	if t.kind == .Result do return fmt.tprintf("%s!", type_name(t.elem))
 	if t.kind == .Map do return fmt.tprintf("map[%s]%s", type_name(t.key), type_name(t.elem))
 	if t.kind == .Table do return fmt.tprintf("%s<%s>", type_name(t.key), type_name(t.elem))

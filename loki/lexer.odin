@@ -27,11 +27,13 @@ Tok :: enum u8 {
 }
 
 Token :: struct {
-	kind: Tok,
-	text: string, // identifier text / processed string literal
-	line: int,
-	ival: i64,
-	fval: f64,
+	kind:   Tok,
+	text:   string, // identifier text / processed string literal
+	line:   int,
+	ival:   i64,
+	uval:   u64,
+	is_u64: bool,   // integer literal > max(i64), fits in u64
+	fval:   f64,
 }
 
 keyword_kind :: proc(word: string) -> (Tok, bool) {
@@ -166,8 +168,13 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 				append(&toks, Token{kind = .Float, text = text, line = line, fval = v})
 			} else {
 				v, ok := strconv.parse_i64(text)
-				if !ok do return toks, fmt.aprintf("%s:%d: bad integer literal '%s'", file, line, text)
-				append(&toks, Token{kind = .Int, text = text, line = line, ival = v})
+				if ok {
+					append(&toks, Token{kind = .Int, text = text, line = line, ival = v, uval = u64(v)})
+				} else if uv, uok := strconv.parse_u64(text); uok {
+					append(&toks, Token{kind = .Int, text = text, line = line, ival = i64(uv), uval = uv, is_u64 = true})
+				} else {
+					return toks, fmt.aprintf("%s:%d: bad integer literal '%s'", file, line, text)
+				}
 			}
 			continue
 		case c == '`':

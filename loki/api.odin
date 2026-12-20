@@ -3,6 +3,7 @@ package loki
 import "core:fmt"
 import "core:math"
 import "core:math/rand"
+import "core:mem"
 import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
@@ -35,18 +36,26 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	return vm
 }
 
-// Makes `vm` the one whose collector receives possible cycle roots.
-// Every entry point that can drop references calls this.
+@(private)
+VM_Thread_State :: struct {
+	gc:   ^Collector,
+	prog: ^Program,
+}
+
+// Makes `vm` the one whose collector and program are active on this thread.
+// Every entry point that can drop references or inspect packed values calls this.
 @(private, deferred_out = leave_vm)
-enter_vm :: proc(vm: ^VM) -> ^Collector {
-	prev := current_gc
+enter_vm :: proc(vm: ^VM) -> VM_Thread_State {
+	prev := VM_Thread_State{gc = current_gc, prog = current_prog}
 	current_gc = &vm.gc
+	current_prog = vm.prog
 	return prev
 }
 
 @(private)
-leave_vm :: proc(prev: ^Collector) {
-	current_gc = prev
+leave_vm :: proc(prev: VM_Thread_State) {
+	current_gc = prev.gc
+	current_prog = prev.prog
 }
 
 vm_destroy :: proc(vm: ^VM) {
@@ -175,6 +184,7 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true)
 	vm.globals = new_globals
 	vm.inited = new_inited
 	vm.prog = prog
+	current_prog = prog
 
 	// Initialise any globals that were not carried over.
 	if !execute(vm, prog.init, 0) do return false
@@ -464,7 +474,18 @@ vm_binary :: proc(vm: ^VM, data: []u8) -> Value {
 as_int :: proc(v: Value) -> i64 {
 	#partial switch v.kind {
 	case .Int:   return v.i
+	case .UInt:  return i64(v.uv)
 	case .Float: return i64(v.f)
+	case .Bool:  return 1 if v.b else 0
+	}
+	return 0
+}
+
+as_uint :: proc(v: Value) -> u64 {
+	#partial switch v.kind {
+	case .UInt:  return v.uv
+	case .Int:   return u64(v.i)
+	case .Float: return u64(v.f)
 	case .Bool:  return 1 if v.b else 0
 	}
 	return 0
@@ -474,13 +495,14 @@ as_float :: proc(v: Value) -> f64 {
 	#partial switch v.kind {
 	case .Float: return v.f
 	case .Int:   return f64(v.i)
+	case .UInt:  return f64(v.uv)
 	}
 	return 0
 }
 
 as_bool :: proc(v: Value) -> bool { return v.kind == .Bool && v.b }
 
-is_int    :: proc(v: Value) -> bool { return v.kind == .Int }
+is_int    :: proc(v: Value) -> bool { return v.kind == .Int || v.kind == .UInt }
 is_float  :: proc(v: Value) -> bool { return v.kind == .Float }
 is_bool   :: proc(v: Value) -> bool { return v.kind == .Bool }
 is_string :: proc(v: Value) -> bool { return v.kind == .Str }
@@ -557,9 +579,52 @@ vm_new_struct :: proc(vm: ^VM, type_name: string) -> Value {
 vm_new_struct_type :: proc(vm: ^VM, t: ^Type) -> Value {
 	context.allocator = vm.allocator
 	if t == nil || t.kind != .Struct do return {}
+	if t.is_value do return zero_value(t)
 	so := new_struct(t)
 	for f, i in t.fields do so.fields[i] = zero_value(f.type)
 	return val_obj(.Struct, &so.hdr)
+}
+
+// Creates a struct/class/POD/inline value of type `t` from owned field values `fields`.
+vm_make_struct_values :: proc(vm: ^VM, t: ^Type, fields: []Value) -> Value {
+	context.allocator = vm.allocator
+	if t == nil || t.kind != .Struct {
+		for x in fields do release(x)
+		return {}
+	}
+	switch t.layout {
+	case .Inline:
+		buf: [8]u8
+		for f, i in t.fields {
+			if i < len(fields) {
+				pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], fields[i])
+				release(fields[i])
+			}
+		}
+		raw: u64 = 0
+		if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+		return val_packed(t, raw)
+	case .Pod:
+		po := new_pod(t)
+		for f, i in t.fields {
+			if i < len(fields) {
+				pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], fields[i])
+				release(fields[i])
+			}
+		}
+		return val_obj(.Pod, &po.hdr)
+	case .Heap, .Ref:
+		so := new_struct(t)
+		for f, i in t.fields {
+			if i < len(fields) {
+				so.fields[i] = fields[i]
+			} else {
+				so.fields[i] = zero_value(f.type)
+			}
+		}
+		return val_obj(.Struct, &so.hdr)
+	}
+	return {}
 }
 
 // Creates a slice with element type `elem`, taking ownership of `items`.
@@ -569,6 +634,16 @@ vm_new_slice_type :: proc(vm: ^VM, elem: ^Type, items: []Value) -> Value {
 		for x in items do release(x)
 		return {}
 	}
+	if is_packed_slice(elem) {
+		v := new_array(elem, len(items))
+		a := (^Array_Obj)(v.obj)
+		stride := elem.byte_size
+		for item, i in items {
+			if stride > 0 do pack_value(elem, a.raw[i * stride : (i + 1) * stride], item)
+			release(item)
+		}
+		return v
+	}
 	v := new_array(elem, 0)
 	a := (^Array_Obj)(v.obj)
 	append(&a.items, ..items)
@@ -576,8 +651,19 @@ vm_new_slice_type :: proc(vm: ^VM, elem: ^Type, items: []Value) -> Value {
 	return v
 }
 
-// Sets field `i` of a struct value directly, taking ownership of `x`.
+// Sets field `i` of a struct/POD value directly, taking ownership of `x`.
 struct_set_index :: proc(v: Value, i: int, x: Value) -> bool {
+	if v.kind == .Pod {
+		po := (^Pod_Obj)(v.obj)
+		if i < 0 || i >= len(po.type.fields) {
+			release(x)
+			return false
+		}
+		f := po.type.fields[i]
+		pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], x)
+		release(x)
+		return true
+	}
 	if v.kind != .Struct {
 		release(x)
 		return false
@@ -593,16 +679,87 @@ struct_set_index :: proc(v: Value, i: int, x: Value) -> bool {
 	return true
 }
 
-// Borrowed slice of a struct value's fields.
+// Sets a field by name on a struct, POD, or inline packed struct pointer, taking ownership of `x`.
+struct_set_ptr :: proc(v: ^Value, name: string, x: Value) -> bool {
+	if v.kind == .Packed {
+		t := packed_type(v^)
+		if t == nil { release(x); return false }
+		i := field_index(t, name)
+		if i < 0 { release(x); return false }
+		f := t.fields[i]
+		buf: [8]u8
+		raw := v.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], x)
+		release(x)
+		raw = 0
+		if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+		v.uv = raw
+		return true
+	}
+	return struct_set(v^, name, x)
+}
+
+// Reads an OWNED field value by index from any struct, POD, or inline packed struct.
+struct_get_index :: proc(v: Value, i: int) -> Value {
+	#partial switch v.kind {
+	case .Struct:
+		so := (^Struct_Obj)(v.obj)
+		if i < 0 || i >= len(so.fields) do return {}
+		out := so.fields[i]
+		retain(out)
+		return out
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		if i < 0 || i >= len(po.type.fields) do return {}
+		f := po.type.fields[i]
+		return unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+	case .Packed:
+		t := packed_type(v)
+		if t == nil || i < 0 || i >= len(t.fields) do return {}
+		f := t.fields[i]
+		buf: [8]u8
+		raw := v.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		return unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+	}
+	return {}
+}
+
+// Number of fields on a struct/POD/inline value (0 if not a struct/class).
+struct_field_count :: proc(v: Value) -> int {
+	#partial switch v.kind {
+	case .Struct: return len((^Struct_Obj)(v.obj).fields)
+	case .Pod:    return len((^Pod_Obj)(v.obj).type.fields)
+	case .Packed:
+		t := packed_type(v)
+		return len(t.fields) if t != nil else 0
+	}
+	return 0
+}
+
+// Borrowed slice of a struct value's fields (only for heap Struct_Obj).
 struct_fields :: proc(v: Value) -> []Value {
 	if v.kind != .Struct do return nil
 	return (^Struct_Obj)(v.obj).fields
 }
 
-// Sets a struct field by name, taking ownership of `x` and releasing the old
+// Sets a struct/POD field by name, taking ownership of `x` and releasing the old
 // value. The caller must pass a value of the field's type (ints for enums).
-// Call it from a native, or from the host between calls.
+// For inline packed structs (<= 8 bytes), use struct_set_ptr(&v, name, x).
 struct_set :: proc(v: Value, name: string, x: Value) -> bool {
+	if v.kind == .Pod {
+		po := (^Pod_Obj)(v.obj)
+		i := field_index(po.type, name)
+		if i < 0 {
+			release(x)
+			return false
+		}
+		f := po.type.fields[i]
+		pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], x)
+		release(x)
+		return true
+	}
 	if v.kind != .Struct {
 		release(x)
 		return false
@@ -633,20 +790,35 @@ vm_new_slice :: proc(vm: ^VM, elem: string, items: []Value) -> Value {
 		for x in items do release(x)
 		return {}
 	}
-	v := new_array(st.elem, 0)
-	a := (^Array_Obj)(v.obj)
-	append(&a.items, ..items)
-	v.len = i32(len(items))
-	return v
+	return vm_new_slice_type(vm, st.elem, items)
 }
 
-// Field of a struct value by name (borrowed).
+// Field of a struct/POD/inline value by name.
 struct_field :: proc(v: Value, name: string) -> (Value, bool) {
-	if v.kind != .Struct do return {}, false
-	so := (^Struct_Obj)(v.obj)
-	i := field_index(so.type, name)
-	if i < 0 do return {}, false
-	return so.fields[i], true
+	#partial switch v.kind {
+	case .Struct:
+		so := (^Struct_Obj)(v.obj)
+		i := field_index(so.type, name)
+		if i < 0 do return {}, false
+		return so.fields[i], true
+	case .Pod:
+		po := (^Pod_Obj)(v.obj)
+		i := field_index(po.type, name)
+		if i < 0 do return {}, false
+		f := po.type.fields[i]
+		return unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size]), true
+	case .Packed:
+		t := packed_type(v)
+		if t == nil do return {}, false
+		i := field_index(t, name)
+		if i < 0 do return {}, false
+		f := t.fields[i]
+		buf: [8]u8
+		raw := v.uv
+		if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+		return unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size]), true
+	}
+	return {}, false
 }
 
 // --- maps (for hosts and natives) ---
@@ -793,6 +965,11 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 		if e == nil do return nil
 		return slice_of(np, e)
 	}
+	if t.kind == .Fixed_Array {
+		e := remap_type(t.elem, np)
+		if e == nil do return nil
+		return fixed_array_of(np, e, t.array_len)
+	}
 	if t.kind == .Result {
 		e := remap_type(t.elem, np)
 		if e == nil do return nil
@@ -823,7 +1000,7 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 	nt, ok := np.type_by_name[t.name]
 	if !ok || nt.kind != t.kind do return nil
 	if t.kind == .Struct {
-		if t.is_value != nt.is_value || len(t.fields) != len(nt.fields) do return nil
+		if t.is_value != nt.is_value || t.layout != nt.layout || t.byte_size != nt.byte_size || len(t.fields) != len(nt.fields) do return nil
 		for f, i in t.fields {
 			if f.name != nt.fields[i].name || !type_sig_equal(f.type, nt.fields[i].type) do return nil
 		}
@@ -858,8 +1035,10 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		ne := remap_type(a.elem, np)
 		if ne == nil { visited[v.obj] = false; return false }
 		a.elem = ne
-		for &item in a.items {
-			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+		if !is_packed_slice(ne) {
+			for &item in a.items {
+				if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+			}
 		}
 		return true
 	case .Map:
@@ -895,6 +1074,21 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		for &item in fo.vals {
 			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
 		}
+		return true
+	case .Packed:
+		ot := packed_type(v^)
+		if ot == nil do return false
+		nt := remap_type(ot, np)
+		if nt == nil do return false
+		v.off = i32(nt.index)
+		return true
+	case .Pod:
+		if r, seen := visited[v.obj]; seen do return r
+		visited[v.obj] = true
+		po := (^Pod_Obj)(v.obj)
+		nt := remap_type(po.type, np)
+		if nt == nil { visited[v.obj] = false; return false }
+		po.type = nt
 		return true
 	case .Struct:
 		if r, seen := visited[v.obj]; seen do return r

@@ -169,7 +169,9 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 	}
 
 	switch t.kind {
-	case .Int:    enc_int(e, v.i)
+	case .Int:
+		if v.kind == .UInt do enc_uint(e, v.uv)
+		else do enc_int(e, v.i)
 	case .Float:  enc_float(e, v.f)
 	case .Bool:   enc_bool(e, v.b)
 	case .String: enc_str(e, str_view(v))
@@ -184,17 +186,34 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		} else {
 			enc_int(e, v.i)
 		}
-	case .Slice:
-		items := slice_items(v)
-		enc_open(e, len(items), false)
-		for item, i in items {
+	case .Fixed_Array:
+		n := t.array_len
+		enc_open(e, n, false)
+		for i in 0 ..< n {
 			enc_item(e, i)
-			if !enc_value(e, item, t.elem) {
+			item := fixed_array_get(v, i, e.prog)
+			ok := enc_value(e, item, t.elem)
+			release(item)
+			if !ok {
 				e.path = fmt.tprintf("[%d]%s", i, e.path)
 				return false
 			}
 		}
-		enc_close(e, len(items), false)
+		enc_close(e, n, false)
+	case .Slice:
+		n := slice_len(v)
+		enc_open(e, n, false)
+		for i in 0 ..< n {
+			enc_item(e, i)
+			item := slice_get(v, i)
+			ok := enc_value(e, item, t.elem)
+			release(item)
+			if !ok {
+				e.path = fmt.tprintf("[%d]%s", i, e.path)
+				return false
+			}
+		}
+		enc_close(e, n, false)
 	case .Map:
 		n := map_count(v)
 		enc_open(e, n, true)
@@ -211,7 +230,6 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		}
 		enc_close(e, n, true)
 	case .Struct:
-		so := (^Struct_Obj)(v.obj)
 		n := 1 if tagged else 0
 		for f in t.fields do if is_saved_field(f.type) && !field_skipped(f) do n += 1
 		enc_open(e, n, true)
@@ -227,7 +245,10 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 			enc_item(e, i)
 			i += 1
 			enc_key(e, field_wire_name(f))
-			if !enc_value(e, so.fields[fi], f.type) {
+			fv := struct_get_index(v, fi)
+			ok := enc_value(e, fv, f.type)
+			release(fv)
+			if !ok {
 				e.path = fmt.tprintf(".%s%s", f.name, e.path)
 				return false
 			}
@@ -352,6 +373,22 @@ enc_bool :: proc(e: ^Encoder, x: bool) {
 		strings.write_string(&e.b, "true" if x else "false")
 	} else {
 		strings.write_byte(&e.b, 0xc3 if x else 0xc2)
+	}
+}
+
+@(private)
+enc_uint :: proc(e: ^Encoder, u: u64) {
+	if e.format == .Json {
+		buf: [32]u8
+		strings.write_string(&e.b, strconv.write_uint(buf[:], u, 10))
+		return
+	}
+	switch {
+	case u < 128:     put_be(e, 0x00, u, 0)
+	case u < 1 << 8:  put_be(e, 0xcc, u, 1)
+	case u < 1 << 16: put_be(e, 0xcd, u, 2)
+	case u < 1 << 32: put_be(e, 0xce, u, 4)
+	case:             put_be(e, 0xcf, u, 8)
 	}
 }
 
@@ -884,20 +921,20 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 	#partial switch t.kind {
 	case .Int:
 		#partial switch n.type {
-		case .Int: return val_int(n.i), true
+		case .Int: return narrow_value(val_int(n.i), t.scalar), true
 		case .Float:
 			LIMIT :: 9223372036854775808.0 // 2^63
-			if n.f == math.trunc(n.f) && n.f >= -LIMIT && n.f < LIMIT do return val_int(i64(n.f)), true
+			if n.f == math.trunc(n.f) && n.f >= -LIMIT && n.f < LIMIT do return narrow_value(val_int(i64(n.f)), t.scalar), true
 		}
 	case .Float:
 		#partial switch n.type {
-		case .Float: return val_float(n.f), true
-		case .Int:   return val_float(f64(n.i)), true
+		case .Float: return narrow_value(val_float(n.f), t.scalar), true
+		case .Int:   return narrow_value(val_float(f64(n.i)), t.scalar), true
 		case .Str:
 			switch n.s {
-			case "NaN":       return val_float(math.nan_f64()), true
-			case "Infinity":  return val_float(math.inf_f64(1)), true
-			case "-Infinity": return val_float(math.inf_f64(-1)), true
+			case "NaN":       return narrow_value(val_float(math.nan_f64()), t.scalar), true
+			case "Infinity":  return narrow_value(val_float(math.inf_f64(1)), t.scalar), true
+			case "-Infinity": return narrow_value(val_float(math.inf_f64(-1)), t.scalar), true
 			}
 		}
 	case .Bool:
@@ -929,10 +966,12 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 			if x := find_type_named(d.prog, n.s); x != nil do return val_type(x), true
 			return {}, dec_fail(d, n.at, "there is no type '%s'", n.s)
 		}
-	case .Slice:
+	case .Fixed_Array:
 		if n.type == .Array {
-			out = new_array(t.elem, 0)
-			a := (^Array_Obj)(out.obj)
+			if len(n.items) != t.array_len {
+				return {}, dec_fail(d, n.at, "expected %d items for '%s', got %d", t.array_len, type_name(t), len(n.items))
+			}
+			out = zero_value(t)
 			for &item, i in n.items {
 				x, good := dec_value(d, &item, t.elem)
 				if !good {
@@ -940,9 +979,22 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 					release(out)
 					return {}, false
 				}
-				append(&a.items, x)
+				fixed_array_set_cow(&out, i, x, d.prog)
 			}
-			out.len = i32(len(a.items))
+			return out, true
+		}
+	case .Slice:
+		if n.type == .Array {
+			out = new_array(t.elem, 0)
+			for &item, i in n.items {
+				x, good := dec_value(d, &item, t.elem)
+				if !good {
+					d.path = fmt.tprintf("[%d]%s", i, d.path)
+					release(out)
+					return {}, false
+				}
+				slice_push(&out, x, t.elem)
+			}
 			return out, true
 		}
 	case .Map:
@@ -968,6 +1020,23 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 		}
 	case .Struct:
 		if n.type == .Map {
+			if t.layout == .Inline || t.layout == .Pod {
+				out = zero_value(t)
+				for i := 0; i < len(n.items); i += 2 {
+					key := &n.items[i]
+					if key.type != .Str do continue
+					fi := field_index_wire(t, key.s)
+					if fi < 0 do continue
+					x, good := dec_value(d, &n.items[i + 1], t.fields[fi].type)
+					if !good {
+						d.path = fmt.tprintf(".%s%s", key.s, d.path)
+						release(out)
+						return {}, false
+					}
+					struct_set_ptr(&out, t.fields[fi].name, x)
+				}
+				return out, true
+			}
 			so := new_struct(t)
 			out = val_obj(.Struct, &so.hdr)
 			for f, i in t.fields do so.fields[i] = zero_value(f.type)

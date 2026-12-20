@@ -70,6 +70,7 @@ Key rules for value `struct`s:
 - **Immutable `this` in methods**: mutating `this` inside a `struct` method is a compile error; return a new value using `this with { ... }` (or use `class` for mutable methods).
 - **Direct field assignment**: `v.x = 10`, `v.x += 5`, `pts[i].x = 10`, and `player.pos.x = 10` all work via copy-on-write (zero allocations when unaliased, never mutating aliases).
 - **Value equality (`==` / `!=`)**: compares fields recursively.
+- **Zero-alloc inline packing, fixed-size arrays (`T[N]`), & contiguous byte slices**: pure-POD `struct`s and fixed arrays up to 8 bytes (e.g., `struct Color16 { u16 r, g, b, a; }` = 8B, `u16[4]` = 8B, `struct Vec2f { f32 x, y; }` = 8B) live 100% inline inside a VM `Value` with zero heap allocation. Larger POD types — including fixed-size arrays embedded inline inside structs like `struct Transform { f32[3] pos; f32[4] rot; f32[3] scale; }` (40B) or `struct Hash128 { u8[16] bytes; }` (16B) — and slices of them (`Transform[]`, `Vertex[]`, `f32[4][]`) store elements in contiguous little-endian byte buffers; use `sizeof(Transform)`, `binary(transforms)`, and `Transform[](try from_bytes(type_of(Transform[]), raw))` for zero-marshaling GPU/network/file interop.
 
 ## Interfaces
 

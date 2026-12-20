@@ -36,6 +36,7 @@ Op :: enum u8 {
 	Copy_Struct,    //                               s      -> s'         (shallow copy, null-checked)
 	Index,          //                               s  i   -> s[i]
 	Set_Index,      //                            s  i  v   ->            (s[i] = v)
+	Set_Val_Index,  //                            s  i  v   -> s'         (CoW fixed array write)
 	Index_Local,    // a: local slice slot, b: prim elem i  -> local[a][i]
 	Set_Index_Local,// a: local slice slot, b: prim elem i v ->
 	Str_Index,      //                               s  i   -> int byte
@@ -43,9 +44,11 @@ Op :: enum u8 {
 	Len,          //                                  s   -> int
 
 	Add_I, Sub_I, Mul_I, Div_I, Mod_I, And_I, Or_I, Xor_I, Shl_I, Shr_I,
+	Div_U, Mod_U, Shr_U,
 	Add_F, Sub_F, Mul_F, Div_F, Mod_F,
 	Neg_I, Neg_F, Not, BNot,
 	Eq_I, Ne_I, Lt_I, Le_I, Gt_I, Ge_I,
+	Lt_U, Le_U, Gt_U, Ge_U,
 	Eq_F, Ne_F, Lt_F, Le_F, Gt_F, Ge_F,
 	Eq_B, Ne_B,
 	Eq_Ref, Ne_Ref, // identity (classes, interfaces, null)
@@ -53,7 +56,9 @@ Op :: enum u8 {
 	Cmp_S,        // a: 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=
 	Concat,
 	I2F,          // a: depth below top to convert (0 = top)
-	F2I, B2I,
+	U2F,          // a: depth below top to convert unsigned to float (0 = top)
+	F2I, F2U, B2I,
+	Narrow,       // a: Scalar_Kind — mask/sign-extend/round scalar and set Value_Kind
 
 	Jmp,          // a: target
 	Jmp_False,    // a: target                        b   ->
@@ -74,9 +79,11 @@ Op :: enum u8 {
 	Drop_To,      // a: slot of a Mark, or -1: the function's own level. Releases what is
 	              // above it: break out of the middle of an expression
 
-	Make_Struct,  // a: type index (pops len(fields) values)
-	Make_Array,   // a: slice type index, b: count
-	Make_Slice,   // a: slice type index              n   -> zeroed slice
+	Make_Struct,      // a: type index (pops len(fields) values)
+	Make_Array,       // a: slice type index, b: count
+	Make_Fixed_Array, // a: fixed array type index, b: count (<= array_len; rest zeroed)
+	Make_Slice,       // a: slice type index              n   -> zeroed slice
+	Fixed_To_Slice,   // a: slice type index, b: bit0 lo | bit1 hi  a [lo] [hi] -> T[]
 	Zero,         // a: type index                        -> zero value
 
 	Init_Check,   // a: global, b: jump target if it already has a value (hot reload)
@@ -190,6 +197,7 @@ Program :: struct {
 	types:        [dynamic]^Type,
 	type_by_name: map[string]^Type,
 	slice_types:  map[^Type]^Type,
+	fixed_types:  map[Fixed_Key]^Type,
 	map_types:    map[[2]^Type]^Type,
 	table_types:  map[[2]^Type]^Type,
 	func_types:   map[string]^Type,
@@ -211,12 +219,18 @@ Program :: struct {
 	init:         ^Func,
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
+	t_i8, t_i16, t_i32, t_u8, t_u16, t_u32, t_u64, t_f32: ^Type,
 	t_queue, t_any, t_rune, t_binary, t_type: ^Type,
-	t_error: ^Type, // struct Error, declared in the prelude
+	t_error: ^Type, // class Error, declared in the prelude
 }
 
 // All of these allocate from context.allocator, which is the program arena
 // while compiling.
+
+Fixed_Key :: struct {
+	elem: ^Type,
+	len:  int,
+}
 
 program_add_type :: proc(prog: ^Program, kind: Type_Kind, name: string) -> ^Type {
 	t := new(Type)
@@ -224,7 +238,7 @@ program_add_type :: proc(prog: ^Program, kind: Type_Kind, name: string) -> ^Type
 	t.name = name
 	t.index = len(prog.types)
 	append(&prog.types, t)
-	if kind != .Slice && kind != .Map && kind != .Func && kind != .Result && kind != .Table do prog.type_by_name[name] = t
+	if kind != .Slice && kind != .Fixed_Array && kind != .Map && kind != .Func && kind != .Result && kind != .Table do prog.type_by_name[name] = t
 	return t
 }
 
@@ -233,6 +247,25 @@ slice_of :: proc(prog: ^Program, elem: ^Type) -> ^Type {
 	t := program_add_type(prog, .Slice, "")
 	t.elem = elem
 	prog.slice_types[elem] = t
+	return t
+}
+
+fixed_array_of :: proc(prog: ^Program, elem: ^Type, n: int) -> ^Type {
+	k := Fixed_Key{elem, n}
+	if t, ok := prog.fixed_types[k]; ok do return t
+	t := program_add_type(prog, .Fixed_Array, "")
+	t.is_value = true
+	t.elem = elem
+	t.array_len = n
+	if is_pod_type(elem) {
+		t.byte_align = max(elem.byte_align, 1)
+		t.byte_size  = elem.byte_size * n
+		t.has_float  = elem.kind == .Float || elem.has_float
+		t.layout     = .Inline if t.byte_size <= 8 else .Pod
+	} else {
+		t.layout = .Heap
+	}
+	prog.fixed_types[k] = t
 	return t
 }
 
@@ -289,13 +322,32 @@ func_ref :: proc(f: ^Func) -> Value {
 }
 
 program_init_builtins :: proc(prog: ^Program) {
+	add_scalar :: proc(prog: ^Program, kind: Type_Kind, name: string, s: Scalar_Kind, size: int) -> ^Type {
+		t := program_add_type(prog, kind, name)
+		t.scalar = s
+		t.byte_size = size
+		t.byte_align = size
+		return t
+	}
 	prog.t_void   = program_add_type(prog, .Void, "void")
 	prog.t_null   = program_add_type(prog, .Null, "null")
-	prog.t_int    = program_add_type(prog, .Int, "int")
-	prog.t_float  = program_add_type(prog, .Float, "float")
-	prog.t_bool   = program_add_type(prog, .Bool, "bool")
+	prog.t_int    = add_scalar(prog, .Int,   "int",   .I64, 8)
+	prog.type_by_name["i64"] = prog.t_int
+	prog.t_i8     = add_scalar(prog, .Int,   "i8",    .I8,  1)
+	prog.t_i16    = add_scalar(prog, .Int,   "i16",   .I16, 2)
+	prog.t_i32    = add_scalar(prog, .Int,   "i32",   .I32, 4)
+	prog.t_u8     = add_scalar(prog, .Int,   "u8",    .U8,  1)
+	prog.t_u16    = add_scalar(prog, .Int,   "u16",   .U16, 2)
+	prog.t_u32    = add_scalar(prog, .Int,   "u32",   .U32, 4)
+	prog.t_u64    = add_scalar(prog, .Int,   "u64",   .U64, 8)
+	prog.t_float  = add_scalar(prog, .Float, "float", .F64, 8)
+	prog.type_by_name["f64"] = prog.t_float
+	prog.t_f32    = add_scalar(prog, .Float, "f32",   .F32, 4)
+	prog.t_bool   = add_scalar(prog, .Bool,  "bool",  .Bool, 1)
 	prog.t_string = program_add_type(prog, .String, "string")
 	prog.t_rune   = program_add_type(prog, .Rune, "rune")
+	prog.t_rune.byte_size = 4
+	prog.t_rune.byte_align = 4
 	prog.t_binary = program_add_type(prog, .Binary, "binary")
 	prog.t_type   = program_add_type(prog, .Type, "Type")
 	prog.t_queue  = program_add_type(prog, .Queue, "MessageQueue")

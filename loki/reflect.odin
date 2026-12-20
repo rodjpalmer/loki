@@ -1,5 +1,7 @@
 package loki
 
+import "core:mem"
+
 // ---------------------------------------------------------------------------
 // Types as values: type_of(x), Type and TypeField
 // ---------------------------------------------------------------------------
@@ -13,7 +15,7 @@ package loki
 // the Type are read like fields, the others (and create) are called.
 
 REFLECT_PRELUDE :: `
-enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type }
+enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
 
 class TypeField {
     string name;
@@ -28,10 +30,13 @@ class TypeField {
 extern Type  find_type(string name);    // "Player", "enemies.Orc", "int[]"; null if there is none
 extern Any[] items_of(Any v);           // a slice's elements, or a map's values
 extern Any[] keys_of(Any map_value);    // in the same order as items_of
+extern Any!  from_bytes(Type t, binary data); // unpack POD struct or packed slice from raw bytes
 
 extern string      __type_name(Type t);
 extern TypeKind    __type_kind(Type t);
-extern TypeField[] __type_fields(Type t);              // structs, and what interfaces require
+extern int         __type_size(Type t);                // packed byte size for POD types; 0 otherwise
+extern int         __type_len(Type t);                 // fixed array length for T[N]; 0 otherwise
+extern TypeField[] __type_fields(Type t);              // structs/classes, and what interfaces require
 extern TypeField   __type_field(Type t, string name);  // null if there is none
 extern string[]    __type_methods(Type t);
 extern Type        __type_elem(Type t);                // slices and map values; else null
@@ -42,13 +47,14 @@ extern bool        __type_accepts(Type t, Any v);
 extern Any         __type_create(Type t);
 extern Any         __type_from_items(Type t, Any[] items);
 extern Any         __type_from_entries(Type t, Any[] keys, Any[] values);
+extern Any!        __type_from_bytes(Type t, binary data);
 extern Any         __field_get(Any obj, string name);
 extern void        __field_set(Any obj, string name, Any value);
 `
 
 // In the order of the script's TypeKind.
 @(private)
-Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type }
+Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
 
 val_type :: proc(t: ^Type) -> (v: Value) {
 	if t == nil do return
@@ -63,6 +69,7 @@ type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
 	switch v.kind {
 	case .Nil, .Err: return nil
 	case .Int:    return prog.t_int
+	case .UInt:   return prog.t_u64
 	case .Float:  return prog.t_float
 	case .Bool:   return prog.t_bool
 	case .Str:    return prog.t_string
@@ -70,6 +77,8 @@ type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
 	case .Queue:  return prog.t_queue
 	case .Type:   return prog.t_type
 	case .Struct: return (^Struct_Obj)(v.obj).type
+	case .Packed: return packed_type(v, prog)
+	case .Pod:    return (^Pod_Obj)(v.obj).type
 	case .Slice:
 		if v.obj == nil do return nil // boxed slices always have an array (Own_Slice)
 		return prog.slice_types[(^Array_Obj)(v.obj).elem]
@@ -116,7 +125,10 @@ func_value_sig :: proc(v: Value) -> ([]^Type, ^Type) {
 @(private)
 value_for_type :: proc(v: Value, t: ^Type) -> (Value, bool) {
 	if v.kind == .Nil do return v, is_ref_type(t)
-	if t.kind == .Float && v.kind == .Int do return val_float(f64(v.i)), true
+	if t.kind == .Float && v.kind == .Int  do return narrow_value(val_float(f64(v.i)), t.scalar), true
+	if t.kind == .Float && v.kind == .UInt do return narrow_value(val_float(f64(v.uv)), t.scalar), true
+	if t.kind == .Float && v.kind == .Float do return narrow_value(v, t.scalar), true
+	if t.kind == .Int && (v.kind == .Int || v.kind == .UInt) do return narrow_value(v, t.scalar), true
 	if t.kind == .Func {
 		if v.kind != .Func do return {}, false
 		params, ret := func_value_sig(v)
@@ -208,7 +220,12 @@ register_reflect :: proc(vm: ^VM) {
 			out, arr := any_slice(vm)
 			if a[0].obj != nil {
 				elem := (^Array_Obj)(a[0].obj).elem
-				for item in slice_items(a[0]) do append(&arr.items, box_value(item, elem))
+				n := slice_len(a[0])
+				for i in 0 ..< n {
+					item := slice_get(a[0], i)
+					append(&arr.items, box_value(item, elem))
+					release(item)
+				}
 			}
 			out.len = i32(len(arr.items))
 			return out
@@ -219,6 +236,18 @@ register_reflect :: proc(vm: ^VM) {
 			for _, x in map_iterate(a[0], &cursor) do append(&arr.items, box_value(x, vt))
 			out.len = i32(len(arr.items))
 			return out
+		case .Packed, .Pod, .Struct:
+			if flen := fixed_array_len(a[0], vm.prog); flen >= 0 {
+				t := type_of_value(vm.prog, a[0])
+				out, arr := any_slice(vm)
+				for i in 0 ..< flen {
+					item := fixed_array_get(a[0], i, vm.prog)
+					append(&arr.items, box_value(item, t.elem))
+					release(item)
+				}
+				out.len = i32(len(arr.items))
+				return out
+			}
 		}
 		vm_raise(vm, "items_of() needs a slice or a map")
 		return {}
@@ -256,6 +285,7 @@ register_reflect :: proc(vm: ^VM) {
 		case .Rune:      k = .Rune
 		case .Enum:      k = .Enum
 		case .Slice:     k = .Slice
+		case .Fixed_Array: k = .Array
 		case .Map:       k = .Map
 		case .Struct:    k = .Struct if t.is_value else .Class
 		case .Table:     k = .Class
@@ -266,6 +296,16 @@ register_reflect :: proc(vm: ^VM) {
 		case .Void, .Null, .Result: // never a Type value
 		}
 		return val_int(i64(k))
+	})
+	vm_bind(vm, "__type_size", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		return val_int(i64(t.byte_size))
+	})
+	vm_bind(vm, "__type_len", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		return val_int(i64(t.array_len))
 	})
 	vm_bind(vm, "__type_fields", proc(vm: ^VM, a: []Value) -> Value {
 		t := type_arg(vm, a[0]) or_else nil
@@ -327,12 +367,13 @@ register_reflect :: proc(vm: ^VM) {
 		release(v)
 		return val_bool(ok)
 	})
-	// What `T x;` holds, except that a struct is a new one and not null.
+	// What `T x;` holds, except that a class is a new one and not null.
 	vm_bind(vm, "__type_create", proc(vm: ^VM, a: []Value) -> Value {
 		t := type_arg(vm, a[0]) or_else nil
 		if t == nil do return {}
 		#partial switch t.kind {
 		case .Struct:
+			if t.is_value do return zero_value(t)
 			so := new_struct(t)
 			for f, i in t.fields do so.fields[i] = zero_value(f.type)
 			return val_obj(.Struct, &so.hdr)
@@ -344,23 +385,67 @@ register_reflect :: proc(vm: ^VM) {
 	vm_bind(vm, "__type_from_items", proc(vm: ^VM, a: []Value) -> Value {
 		t := type_arg(vm, a[0]) or_else nil
 		if t == nil do return {}
+		if t.kind == .Fixed_Array {
+			items := slice_items(a[1])
+			if len(items) != t.array_len {
+				vm_raise(vm, "from_items(%s) expects %d items, got %d", type_name(t), t.array_len, len(items))
+				return {}
+			}
+			out := zero_value(t)
+			for item, i in items {
+				v, ok := value_for_type(item, t.elem)
+				if !ok {
+					vm_raise(vm, "item %d is not a '%s'", i, type_name(t.elem))
+					return out
+				}
+				fixed_array_set_cow(&out, i, v, vm.prog)
+			}
+			return out
+		}
 		if t.kind != .Slice {
 			vm_raise(vm, "from_items() makes slices, not '%s'", type_name(t))
 			return {}
 		}
 		out := new_array(t.elem, 0)
-		arr := (^Array_Obj)(out.obj)
 		for item, i in slice_items(a[1]) {
 			v, ok := value_for_type(item, t.elem)
 			if !ok {
 				vm_raise(vm, "item %d is not a '%s'", i, type_name(t.elem))
 				return out // released by the caller, as the call failed
 			}
-			append(&arr.items, v)
+			slice_push(&out, v, t.elem)
 		}
-		out.len = i32(len(arr.items))
 		return out
 	})
+	from_bytes_impl :: proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		raw := as_bytes(a[1])
+		if is_pod_type(t) {
+			if len(raw) != t.byte_size {
+				return vm_fail(vm, .Invalid, "from_bytes(%s): expected %d bytes, got %d", type_name(t), t.byte_size, len(raw))
+			}
+			return unpack_value(t, raw)
+		}
+		if t.kind == .Slice && is_packed_slice(t.elem) {
+			stride := t.elem.byte_size
+			if stride == 0 {
+				if len(raw) != 0 do return vm_fail(vm, .Invalid, "from_bytes(%s): zero-sized element cannot consume %d bytes", type_name(t), len(raw))
+				return new_array(t.elem, 0)
+			}
+			if len(raw) % stride != 0 {
+				return vm_fail(vm, .Invalid, "from_bytes(%s): %d bytes is not a multiple of element size %d", type_name(t), len(raw), stride)
+			}
+			n := len(raw) / stride
+			out := new_array(t.elem, n)
+			arr := (^Array_Obj)(out.obj)
+			copy(arr.raw[:], raw)
+			return out
+		}
+		return vm_fail(vm, .Invalid, "from_bytes(): '%s' is not a POD type or packed slice", type_name(t))
+	}
+	vm_bind(vm, "from_bytes", from_bytes_impl)
+	vm_bind(vm, "__type_from_bytes", from_bytes_impl)
 	vm_bind(vm, "__type_from_entries", proc(vm: ^VM, a: []Value) -> Value {
 		t := type_arg(vm, a[0]) or_else nil
 		if t == nil do return {}
@@ -392,11 +477,46 @@ register_reflect :: proc(vm: ^VM) {
 	})
 
 	vm_bind(vm, "__field_get", proc(vm: ^VM, a: []Value) -> Value {
+		if a[0].kind == .Packed || a[0].kind == .Pod {
+			name := str_view(a[1])
+			v, found := struct_field(a[0], name)
+			if !found {
+				t := packed_type(a[0], vm.prog) if a[0].kind == .Packed else (^Pod_Obj)(a[0].obj).type
+				vm_raise(vm, "'%s' has no field '%s'", t.name if t != nil else "?", name)
+				return {}
+			}
+			return v
+		}
 		slot, t := field_slot(vm, a[0], a[1])
 		if slot == nil do return {}
 		return box_value(slot^, t)
 	})
 	vm_bind(vm, "__field_set", proc(vm: ^VM, a: []Value) -> Value {
+		if a[0].kind == .Pod {
+			po := (^Pod_Obj)(a[0].obj)
+			name := str_view(a[1])
+			i := field_index(po.type, name)
+			if i < 0 {
+				vm_raise(vm, "'%s' has no field '%s'", po.type.name, name)
+				return {}
+			}
+			f := po.type.fields[i]
+			v, ok := value_for_type(a[2], f.type)
+			if !ok {
+				have := "null"
+				if ht := type_of_value(vm.prog, a[2]); ht != nil do have = type_name(ht)
+				vm_raise(vm, "field '%s' is a '%s', not a '%s'", name, type_name(f.type), have)
+				return {}
+			}
+			pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], v)
+			release(v)
+			return {}
+		}
+		if a[0].kind == .Packed {
+			t := packed_type(a[0], vm.prog)
+			vm_raise(vm, "cannot mutate inline packed struct '%s' in place via TypeField.set()", t.name if t != nil else "?")
+			return {}
+		}
 		slot, t := field_slot(vm, a[0], a[1])
 		if slot == nil do return {}
 		v, ok := value_for_type(a[2], t)
