@@ -23,7 +23,7 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 - [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer trigger false "caught" deaths).
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
-- [x] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (updated to v0.3.0 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:synth`/modern Loki snippets, packaged as `loki-language-0.3.0.vsix`).
+- [x] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (updated to v0.3.1 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:synth`/modern Loki snippets, packaged as `loki-language-0.3.1.vsix`).
 - [x] Optional: OGG Vorbis music streaming (implemented via `vendor:stb/vorbis` in `loki/sdl3/audio.odin`, zero extra DLLs).
 
 ## 3. Candidate features from Odin `core:` (zero extra DLLs, cross-platform)
@@ -115,7 +115,7 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 - [ ] **Tagged unions / enums with data** — e.g., `Idle`, `Move(float x, float y)`, `Attack(int target)` for events, AI states, network messages, and dialogue commands; pairs naturally with `switch`.
 - [ ] **Lightweight generics** — user-defined generic functions/structs (`Pool<T>`, `Set<T>`, `RingBuffer<T>`, `Signal<T>`) alongside existing built-ins (`T[]`, `map[K]V`, `T!`).
 - [ ] **Expression-oriented `switch` (and `if`)** — composes cleanly with exhaustiveness checking.
-- [ ] **Value-type structs** — small copy-by-value structs (`Vec2`, `Vec3`, `Rect`, `Color`) to reduce heap churn and aliasing surprises in tight game loops.
+- [x] **Value-type structs (`struct`) & reference classes (`class`) + `with` update syntax** — existing reference types renamed to `class` (nullable, identity `==`, mutable methods, recursive fields); new `struct` is a copy-on-write value type (never `null`, zero-initialized default, structural `==`/`!=`, comparable `struct` map keys, read-only `this` inside methods, recursive cycle check, and `expr with { x = 10 }` / `Type{ ..base, .x = 10 }` copy-update sugar). Pure-data stdlib types (`std:vec2`, `loki:time` types, `loki:uuid.UUID`, `loki:term` `Style`/`Key`) are value `struct`s; stateful/nullable types are `class`es; `TypeKind` distinguishes `.Class` vs `.Struct`.
 
 ### Better as `std` / conventions (not new keywords)
 - [ ] **Signals / observers** — lightweight `Signal` helper over bound delegates and closures (and typed via generics later).
@@ -141,4 +141,4 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*
    - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
 5. ~~**Architecture showcases & CLI polish**~~ *(done — `loki:fs` zip/pak `Path`/`File` provider via `core:archive/zip`, `loki:regex` via `core:text/regex`, `loki:time` Scope 1 + Scope 2 with Win32/POSIX locale formatting, `sdl:g3d` glTF 2.0 / `.glb` loader via `vendor:cgltf`, zero-DLL headless `loki-cli` runner + interactive REPL (`loki/repl`), UTF-8 BOM + `#!` shebang support, `loki:argparse`, `loki:term` ANSI/TrueColor/TUI, and VS Code extension v0.3.0).*
-6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, value structs, and LSP/debugger. *(TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, and `loki:mqtt` are now done!)*
+6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, and LSP/debugger. *(TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, `loki:mqtt`, and `class` vs value `struct` + `with` update syntax are now done!)*

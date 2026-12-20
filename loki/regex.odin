@@ -29,14 +29,14 @@ REGEX_MODULE :: `
 //     u   Unicode rune matching
 //     x   ignore unescaped whitespace and # comments
 
-struct Match {
+class Match {
     string text;
     int start;          // byte offset, inclusive
     int end;            // byte offset, exclusive
     string[] groups;    // groups[0] is the whole match; groups[1..] are capture groups
 }
 
-struct Regex {
+class Regex {
     string pattern;
     string flags;
 

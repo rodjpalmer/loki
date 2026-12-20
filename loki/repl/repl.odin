@@ -225,7 +225,7 @@ is_stmt_keyword :: proc(w: string) -> bool {
 @(private)
 is_top_decl_keyword :: proc(w: string) -> bool {
 	switch w {
-	case "struct", "interface", "enum", "typedef", "extern", "const", "test":
+	case "class", "struct", "interface", "enum", "typedef", "extern", "const", "test":
 		return true
 	}
 	return false
@@ -237,7 +237,7 @@ is_top_decl_keyword :: proc(w: string) -> bool {
 extract_decl_name :: proc(code: string) -> (name: string, rhs: string, is_var_init: bool) {
 	t := strings.trim_space(code)
 	w := first_word(t)
-	if w == "struct" || w == "interface" || w == "enum" {
+	if w == "class" || w == "struct" || w == "interface" || w == "enum" {
 		rest := strings.trim_space(t[len(w):])
 		return first_word(rest), "", false
 	}

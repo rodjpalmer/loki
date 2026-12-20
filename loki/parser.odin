@@ -12,7 +12,7 @@ Node_Kind :: enum u8 {
 	Int_Lit, Float_Lit, Str_Lit, Bool_Lit, Null_Lit, Char_Lit,
 	Ident, This, Unary, Binary, Ternary,
 	Call, Index, Slice, Member, Opt_Member, Opt_Call,
-	Array_Lit, Struct_Lit, Make, Is,
+	Array_Lit, Struct_Lit, With, Make, Is,
 	Enum_Sel,   // .Member (enum type from context)
 	Like,       // a like "pattern"  (bval: case-insensitive)
 	Range,      // a .. b in a case label
@@ -98,10 +98,11 @@ Func_Decl :: struct {
 }
 
 Struct_Decl :: struct {
-	name:    string,
-	line:    int,
-	fields:  [dynamic]Param,
-	methods: [dynamic]^Func_Decl,
+	name:     string,
+	line:     int,
+	is_value: bool, // true for `struct` (value type), false for `class` (reference type)
+	fields:   [dynamic]Param,
+	methods:  [dynamic]^Func_Decl,
 }
 
 Iface_Decl :: struct {
@@ -396,10 +397,11 @@ parse_params :: proc(p: ^Parser) -> [dynamic]Param {
 parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 	t := peek(p)
 	#partial switch t.kind {
-	case .K_Struct:
+	case .K_Class, .K_Struct:
 		advance(p)
 		sd := new(Struct_Decl)
-		sd.name = qual(p, expect(p, .Ident, "struct name").text)
+		sd.is_value = t.kind == .K_Struct
+		sd.name = qual(p, expect(p, .Ident, "struct name" if sd.is_value else "class name").text)
 		sd.line = t.line
 		expect(p, .LBrace)
 		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
@@ -999,6 +1001,24 @@ parse_postfix :: proc(p: ^Parser) -> ^Node {
 				e = n
 			}
 		case:
+			// Contextual postfix copy-update: `expr with { x = 10, .y = 20 }`
+			if at_ident(p, "with") && peek(p, 1).kind == .LBrace {
+				wt := advance(p)
+				n := new_node(.With, wt.line)
+				n.a = e
+				expect(p, .LBrace)
+				for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
+					accept(p, .Dot) // allow both `x = 10` and `.x = 10`
+					fname := expect(p, .Ident, "field name").text
+					expect(p, .Eq)
+					append(&n.names, fname)
+					append(&n.list, parse_expr(p))
+					if !accept(p, .Comma) do break
+				}
+				expect(p, .RBrace)
+				e = n
+				continue
+			}
 			return e
 		}
 	}
@@ -1009,9 +1029,21 @@ parse_postfix :: proc(p: ^Parser) -> ^Node {
 parse_compound_body :: proc(p: ^Parser, n: ^Node) {
 	expect(p, .LBrace)
 	for !p.failed && !at(p, .RBrace) {
+		if accept(p, .DotDot) {
+			if n.a != nil {
+				error(p, peek(p).line, "only one '..base' spread is allowed in a struct/class literal")
+			}
+			n.a = parse_expr(p)
+			if !accept(p, .Comma) do break
+			continue
+		}
 		if at(p, .Dot) && peek(p, 1).kind == .Ident && peek(p, 2).kind == .Eq {
 			advance(p)
 			name := expect(p, .Ident, "field name").text
+			expect(p, .Eq)
+			append(&n.names, name)
+		} else if at(p, .Ident) && peek(p, 1).kind == .Eq {
+			name := advance(p).text
 			expect(p, .Eq)
 			append(&n.names, name)
 		} else {

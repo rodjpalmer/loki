@@ -46,7 +46,7 @@ MODULE :: `
 
 enum Wave { Square, Saw, Triangle, Sine, Noise, Table }
 
-struct Instrument {
+class Instrument {
     Wave wave;
     float duty;               // Square: 0.5 square .. 0.125 thin (0: 0.5)
     float attack;             // seconds to full level

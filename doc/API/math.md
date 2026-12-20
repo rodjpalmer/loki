@@ -26,7 +26,7 @@ import "loki:math";
 
 ## Seedable `math.Rng`
 
-A deterministic SplitMix64 generator stored inside a plain struct (`int state`), so it can be serialized with `loki:json`/`loki:pack` or passed to `spawn` workers without global state.
+A deterministic SplitMix64 generator stored inside a plain `class` (`int state`), so it can be serialized with `loki:json`/`loki:pack` or passed to `spawn` workers without global state.
 
 | Signature | Notes |
 |---|---|

@@ -21,7 +21,7 @@ struct UUID {
     string to_string()         { return uuid_to_string(this); }
     int    version()           { return uuid_version(this); }
     int    time_ms()           { return uuid_time_ms(this); }
-    bool   equals(UUID other)  { return other != null && bytes == other.bytes; }
+    bool   equals(UUID other)  { return bytes == other.bytes; }
 }
 
 extern UUID  v4();

@@ -1,8 +1,8 @@
 {
-  "struct": {
-    "prefix": "struct",
+  "class": {
+    "prefix": "class",
     "body": [
-      "struct ${1:Name} {",
+      "class ${1:Name} {",
       "\t${2:float} ${3:x};",
       "",
       "\t${4:void} ${5:update}(${6:float dt}) {",
@@ -10,7 +10,28 @@
       "\t}",
       "}"
     ],
-    "description": "Struct with a field and a method"
+    "description": "Reference-typed class with a field and a mutable method"
+  },
+  "struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t${2:float} ${3:x};",
+      "\t${4:float} ${5:y};",
+      "",
+      "\t${1:Name} ${6:with_x}(${2:float} nx) {",
+      "\t\treturn this with { ${3:x} = nx };",
+      "\t}",
+      "}"
+    ],
+    "description": "Value-typed struct (copy-on-write, structural ==, immutable this)"
+  },
+  "with": {
+    "prefix": "with",
+    "body": [
+      "${1:this} with { ${2:field} = ${3:value} }$0"
+    ],
+    "description": "Copy a struct or class with updated fields"
   },
   "interface": {
     "prefix": "interface",

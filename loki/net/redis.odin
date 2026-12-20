@@ -17,7 +17,7 @@ import "net";
 
 enum ReplyKind { Simple, Bulk, Int, Array, Null }
 
-struct Reply {
+class Reply {
     ReplyKind kind;
     string str;
     binary data;
@@ -27,17 +27,17 @@ struct Reply {
     bool is_null() { return kind == .Null; }
 }
 
-struct PubSubMessage {
+class PubSubMessage {
     string channel;
     string payload;
 }
 
-struct StreamEntry {
+class StreamEntry {
     string id;
     map[string]string fields;
 }
 
-struct __RespBuf {
+class __RespBuf {
     net.Connection conn;
     binary buf;
 
@@ -110,7 +110,7 @@ binary __encode_cmd(string[] args) {
     return binary(out);
 }
 
-struct Client {
+class Client {
     net.Connection conn;
     __RespBuf br;
     bool closed;

@@ -47,12 +47,12 @@ enum Primitive { Triangles, TriangleStrip, Lines, LineStrip, Points }
 enum Cull { None, Front, Back }
 enum BlendMode { Opaque, Alpha, Additive }
 
-struct Shader   { int id; }
-struct Pipeline { int id; }
-struct Buffer   { int id; int count; }               // count: numbers in it
-struct Target   { int id; int w; int h; Texture texture; }
+class Shader   { int id; }
+class Pipeline { int id; }
+class Buffer   { int id; int count; }               // count: numbers in it
+class Target   { int id; int w; int h; Texture texture; }
 
-struct PipelineDesc {
+class PipelineDesc {
     Shader vertex;
     Shader fragment;
     Format[] attributes;    // vertex layout: one per location, packed in this order

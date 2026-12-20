@@ -1,18 +1,20 @@
-# HOWTO — Structs and Interfaces
+# HOWTO — Classes, Structs, and Interfaces
 
-Structs hold data and the methods that work on it. Interfaces let one function work with many structs. The full syntax is in [API — core language](../API/core.md).
+Loki separates **reference types (`class`)** from **value types (`struct`)**, like C# and Swift. Interfaces let one function work with any `class` or `struct` that has the required members. The full syntax is in [API — core language](../API/core.md).
 
 Each example is a whole script. Run it with `loki name.loki`.
 
-## Structs
+## Classes (Reference Types)
+
+Use `class` for entities, stateful handles, and mutable objects shared by reference:
 
 ```c
-struct Player {
+class Player {
     string name;
     float x, y;
     int hp;                                 // 0 until you set it
 
-    void move(float dx, float dy) {         // methods see the fields directly
+    void move(float dx, float dy) {         // methods see and mutate fields directly
         x += dx;
         y += dy;
     }
@@ -24,18 +26,54 @@ void main() {
     p2.move(10, 0);
     print(p1.x);                            // 10.0
 
-    Player p3 = clone(p1);                  // a copy
+    Player p3 = clone(p1);                  // shallow copy
+    Player p4 = p1 with { name = "Copy" };  // shallow copy with field overrides
     p3.move(5, 0);
     print(p1.x, p3.x);                      // 10.0 15.0
-    print(p1 == p2, p1 == p3);              // true false
+    print(p1 == p2, p1 == p3);              // true false (reference identity)
 }
 ```
 
-A struct variable you don't set is `null`, and using it is a runtime error. `clone` copies one level: a struct inside the struct is still shared.
+A `class` variable you don't set is `null`, and using it is a runtime error. `clone` copies one level: a `class` field inside a `class` is still shared.
+
+## Structs (Value Types)
+
+Use `struct` for plain data (vectors, colors, dates, coordinates, table rows):
+
+```c
+struct Vec2 {
+    float x, y;
+
+    float length() { return sqrt(x * x + y * y); }
+    Vec2 scaled(float s) { return this with { x = x * s, y = y * s }; }
+}
+
+void main() {
+    Vec2 a = Vec2{3, 4};
+    Vec2 b = a;                             // independent value (copy-on-write)
+    b.x = 10;
+    print(a.x, b.x);                        // 3.0 10.0
+    print(a == Vec2{3, 4}, a == b);         // true false (structural equality)
+
+    // Copy-with sugar & spread literals
+    Vec2 c = a with { y = 20 };             // Vec2{3, 20}
+    Vec2 d = Vec2{ ..a, .x = 99 };          // Vec2{99, 4}
+
+    // Comparable value structs work directly as map keys!
+    map[Vec2]string tiles = {Vec2{0, 0}: "grass", Vec2{1, 0}: "water"};
+    print(tiles[Vec2{0, 0}]);               // grass
+}
+```
+
+Key rules for value `struct`s:
+- **Never `null`**: an uninitialized `struct` starts zero-initialized (`Vec2{0, 0}`), never `null`.
+- **Immutable `this` in methods**: mutating `this` inside a `struct` method is a compile error; return a new value using `this with { ... }` (or use `class` for mutable methods).
+- **Direct field assignment**: `v.x = 10`, `v.x += 5`, `pts[i].x = 10`, and `player.pos.x = 10` all work via copy-on-write (zero allocations when unaliased, never mutating aliases).
+- **Value equality (`==` / `!=`)**: compares fields recursively.
 
 ## Interfaces
 
-An interface lists members. Every struct that has them fits, without saying so.
+An interface lists members. Every `class` or `struct` that has them fits, without saying so.
 
 ```c
 interface Shape { float area(); }
@@ -67,7 +105,7 @@ Types and parameters must match exactly. If a member is missing, the compiler sa
 
 ## Finding Out What It Is
 
-`is` tests a value, and a cast in the form `Type(value)` gets it out.
+`is` tests a value (with optional smart binding `if (thing is Circle c)`), and a cast in the form `Type(value)` gets it out.
 
 ```c
 interface Shape { float area(); }
@@ -75,8 +113,8 @@ struct Circle { float radius; float area() { return 3.14159 * radius * radius; }
 struct Rock { int weight; }
 
 void describe(Any thing) {                      // Any accepts every value
-    if (thing is Circle) print("a circle of radius", Circle(thing).radius);
-    else if (thing is Shape) print("some shape of area", Shape(thing).area());
+    if (thing is Circle c) print("a circle of radius", c.radius);
+    else if (thing is Shape s) print("some shape of area", s.area());
     else print("not a shape:", type_of(thing).name);
 }
 

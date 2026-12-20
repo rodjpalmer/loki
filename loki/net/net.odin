@@ -45,7 +45,7 @@ MODULE :: `
 // Close what you open: the other side only notices when you do.
 
 // An io.BinaryIO.
-struct Connection {
+class Connection {
     string address;      // the other side
     int port;
     int timeout;         // how long read() and write() may wait, in ms; 0: no limit
@@ -62,7 +62,7 @@ struct Connection {
     void! finish() { return conn_finish(this); }
 }
 
-struct Listener {
+class Listener {
     string address;      // where it listens
     int port;
     int handle;

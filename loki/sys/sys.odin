@@ -21,7 +21,7 @@ MODULE :: `
 //     print(r.exit_code, r.stdout);
 
 // Implements io.BinaryIO for stdin (fd 0), stdout (fd 1), and stderr (fd 2).
-struct StdStream {
+class StdStream {
     int fd;
 
     binary! read(int count)    { return std_read(this, count); }
@@ -29,7 +29,7 @@ struct StdStream {
     void    close()            {}
 }
 
-struct ExecResult {
+class ExecResult {
     int    exit_code;
     string stdout;
     string stderr;

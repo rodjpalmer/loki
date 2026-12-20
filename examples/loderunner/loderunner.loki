@@ -31,7 +31,7 @@ float TS = 32.0;       // cell size in pixels
 float TOP = 40.0;      // HUD height
 
 // A runner on the grid: it sits in a cell, or is part way to the next one.
-struct Actor {
+class Actor {
     int cx, cy;        // current cell
     int tx, ty;        // target cell (same as current when idle)
     float t;           // progress to the target, 0..1
@@ -69,7 +69,7 @@ struct Actor {
     bool at(int x, int y) { return (cx == x && cy == y) || (moving && tx == x && ty == y); }
 }
 
-struct Guard {
+class Guard {
     Actor a;
     bool trapped;       // stuck in a hole
     float trap_left;

@@ -230,6 +230,9 @@ invoke :: proc(vm: ^VM, fv: Value, argc: int) -> (pushed: bool, ok: bool) {
 @(private)
 same_ref :: #force_inline proc(x, y: Value) -> bool {
 	if x.kind == .Nil || y.kind == .Nil do return x.kind == y.kind
+	if x.kind == .Struct && y.kind == .Struct && (^Struct_Obj)(x.obj).type.is_value {
+		return val_equal(x, y)
+	}
 	return x.obj == y.obj
 }
 
@@ -365,6 +368,35 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			slot^ = stack[sp - 1]
 			vm.sp -= 2
 			release(old)
+			release(s)
+
+		case .Set_Val_Field:
+			s := stack[sp - 2]
+			val := stack[sp - 1]
+			so := (^Struct_Obj)(s.obj)
+			if so.rc > 1 {
+				ns := new_struct(so.type)
+				for f, i in so.fields {
+					retain(f)
+					ns.fields[i] = f
+				}
+				release(s)
+				so = ns
+				s = val_obj(.Struct, &ns.hdr)
+			}
+			old := so.fields[ins.a]
+			so.fields[ins.a] = val
+			release(old)
+			stack[sp - 2] = s
+			vm.sp -= 1
+
+		case .Copy_Struct:
+			s := stack[sp - 1]
+			if s.kind != .Struct {
+				vm_raise(vm, "null reference (copying struct/class)")
+				return unwind(vm, base_sp, start_fc)
+			}
+			stack[sp - 1] = clone_value(s)
 			release(s)
 
 		case .Index:
@@ -516,6 +548,15 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			x, y := stack[sp-2], stack[sp-1]
 			r := same_ref(x, y)
 			if ins.op == .Ne_Ref do r = !r
+			release(x)
+			release(y)
+			stack[sp-2] = val_bool(r)
+			vm.sp -= 1
+
+		case .Eq_Val, .Ne_Val:
+			x, y := stack[sp-2], stack[sp-1]
+			r := val_equal(x, y)
+			if ins.op == .Ne_Val do r = !r
 			release(x)
 			release(y)
 			stack[sp-2] = val_bool(r)
@@ -1072,6 +1113,10 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				return unwind(vm, base_sp, start_fc)
 			}
 			so := (^Struct_Obj)(s.obj)
+			if so.type.is_value {
+				vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, so.type.name)
+				return unwind(vm, base_sp, start_fc)
+			}
 			fi := field_index(so.type, name)
 			if fi < 0 {
 				vm_raise(vm, "value has no field '%s'", name)

@@ -281,7 +281,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(struct|interface|enum)\\s+([A-Za-z_]\\w*)",
+          "match": "\\b(class|struct|interface|enum)\\s+([A-Za-z_]\\w*)",
           "captures": {
             "1": {
               "name": "storage.type.$1.loki"
@@ -312,7 +312,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -383,6 +383,10 @@
         {
           "name": "keyword.operator.word.loki",
           "match": "\\b(is|like|ilike)\\b"
+        },
+        {
+          "name": "keyword.operator.word.with.loki",
+          "match": "\\b(with)\\b(?=\\s*\\{)"
         },
         {
           "name": "keyword.other.loki",

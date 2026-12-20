@@ -2,7 +2,7 @@
 
 Dec 19, 2026 · design exploration companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
 
-> **Implementation status (live):** Stages 1–3 and the core of Stage 4 are now implemented and verified in `loki/query.odin`, `loki/query_compile.odin`, `loki/data/` (`data.odin`, `sqlite.odin`, `column.odin`), and `loki/sdl3/gpu.odin` (`vertex_buffer_bytes` / `update_buffer_bytes`). See [doc/API/data.md](doc/API/data.md) and [examples/data/data_demo.loki](examples/data/data_demo.loki). Remaining optional items: `window` functions, composable `Query<T>` values, DB mutation stages, mutable ECS archetype tables, Arrow C export procs, and Datalog rules.
+> **Implementation status (live):** Stages 1–3 and the core of Stage 4 are now implemented and verified in `loki/query.odin`, `loki/query_compile.odin`, `loki/data/` (`data.odin`, `sqlite.odin`, `column.odin`), and `loki/sdl3/gpu.odin` (`vertex_buffer_bytes` / `update_buffer_bytes`). Row schemas work with both value `struct`s (recommended for rows/records) and reference `class`es (`data.DB`/`Table`/`ColumnTable`/`Batch` handles are `class`es). See [doc/API/data.md](doc/API/data.md) and [examples/data/data_demo.loki](examples/data/data_demo.loki). Remaining optional items: `window` functions, composable `Query<T>` values, DB mutation stages, mutable ECS archetype tables, Arrow C export procs, and Datalog rules.
 
 ## State of the art: set theory, SQL, comprehensions, and FP
 

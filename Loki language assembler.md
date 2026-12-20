@@ -53,10 +53,15 @@ A `.lasm` file lists declarations in any order (resolved in two passes, just lik
 extern fn sqrt(float) -> float
 extern fn parse_int(string) -> int!
 
-// Types
+// Types (`struct` for value types, `class` for reference types)
 struct Vec2 {
     float x
     float y
+}
+
+class Player {
+    string name
+    Vec2 pos
 }
 
 enum Mode {
@@ -155,6 +160,9 @@ Several opcodes in `loki/program.odin` pack multiple fields into `a` or `b`. The
 | `Call_Field` | `call_field <Type.field> <argc>` `[self]` | `a = field idx`, `b = argc \| self<<16` |
 | `Queue_Recv` | `queue_recv` / `queue_recv nowait` | `a = 0` / `1` |
 | `Init_Check` | `init_check <global> @label` | `a = global idx`, `b = target ip` |
+| `Set_Val_Field` | `set_val_field <Type.field>` | `a = field idx` (CoW value struct field write, pushes updated struct) |
+| `Copy_Struct` | `copy_struct` | shallow copy of struct/class on top of stack (null-checked) |
+| `Eq_Val` / `Ne_Val` | `eq_val` / `ne_val` | recursive structural equality for value structs |
 
 ### Worked examples
 

@@ -11,13 +11,13 @@
 import "loki:net";
 import "loki:pack";
 
-struct Message { string from; string text; }
+class Message { string from; string text; }
 
-struct User { net.Connection c; string name; }
+class User { net.Connection c; string name; }
 
 // --- server -------------------------------------------------------------------
 
-struct Server {
+class Server {
     net.Listener listener;
     User[] users;
 
@@ -53,7 +53,7 @@ struct Server {
 
 // --- client -------------------------------------------------------------------
 
-struct Login { string name; int port; string[] lines; int expect; }
+class Login { string name; int port; string[] lines; int expect; }
 
 void client(MessageQueue q, Any state) {
     Login me = Login(state);

@@ -8,7 +8,7 @@
 //     timer.Timer fuse = timer.after(3);
 //     if (fuse.tick(dt)) explode();               // true once, after 3s
 
-struct Timer {
+class Timer {
     float duration;
     float elapsed;
     bool repeat;

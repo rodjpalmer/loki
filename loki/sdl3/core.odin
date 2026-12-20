@@ -34,7 +34,7 @@ enum EventType {
 }
 
 // Filled in by poll_event(). Only the fields that matter for each type are set.
-struct Event {
+class Event {
     EventType type;
     Key key;          // KeyDown, KeyUp
     bool repeat;      // KeyDown: auto-repeat
@@ -51,8 +51,8 @@ struct Event {
 
 enum Blend { None, Alpha, Add, Multiply }
 
-struct Texture { int id; int w; int h; }
-struct Sound   { int id; }
+class Texture { int id; int w; int h; }
+class Sound   { int id; }
 
 // window
 extern void!  window_open(string title, int w, int h);
@@ -89,7 +89,7 @@ extern void   fill_rect(float x, float y, float w, float h);
 extern void   draw_text(string s, float x, float y);      // built-in 8x8 font, ASCII only
 
 // fonts (TTF/OTF via SDL3_ttf): any language, emoji with a fallback font
-struct Font { int id; int height; }
+class Font { int id; int height; }
 extern Font!  load_font(string path, float size);
 extern void   free_font(Font f);
 extern void   add_fallback_font(Font f, Font fallback);    // used for characters f lacks

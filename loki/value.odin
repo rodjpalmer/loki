@@ -10,8 +10,9 @@ import "core:fmt"
 Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result, Table }
 
 Type :: struct {
-	kind:    Type_Kind,
-	name:    string,
+	kind:     Type_Kind,
+	is_value: bool,            // true for `struct` (value type), false for `class` (reference type)
+	name:     string,
 	elem:    ^Type,           // slices; map values; results: the T of T!
 	key:     ^Type,           // map keys
 	params:  []^Type,         // function types
@@ -61,7 +62,11 @@ Method :: struct {
 
 // Types whose values are references (and may be null).
 is_ref_type :: #force_inline proc(t: ^Type) -> bool {
-	return t.kind == .Struct || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue || t.kind == .Type || t.kind == .Table
+	return (t.kind == .Struct && !t.is_value) || t.kind == .Interface || t.kind == .Null || t.kind == .Func || t.kind == .Queue || t.kind == .Type || t.kind == .Table
+}
+
+is_value_struct :: #force_inline proc(t: ^Type) -> bool {
+	return t != nil && t.kind == .Struct && t.is_value
 }
 
 // ---------------------------------------------------------------------------
@@ -568,7 +573,7 @@ clone_value :: proc(v: Value) -> Value {
 }
 
 // Ints are 0, strings and slices are empty, maps are new and empty,
-// structs and interfaces are null.
+// value structs are zero-initialized instances, classes and interfaces are null.
 zero_value :: proc(t: ^Type) -> (v: Value) {
 	#partial switch t.kind {
 	case .Map:    v = new_map(t)
@@ -578,8 +583,41 @@ zero_value :: proc(t: ^Type) -> (v: Value) {
 	case .String: v.kind = .Str
 	case .Binary: v.kind = .Bin
 	case .Slice:  v.kind = .Slice
+	case .Struct:
+		if t.is_value {
+			so := new_struct(t)
+			for f, i in t.fields do so.fields[i] = zero_value(f.type)
+			v = val_obj(.Struct, &so.hdr)
+		}
 	}
 	return
+}
+
+// Structural value equality (for value structs, maps, and boxed values).
+val_equal :: proc(a, b: Value) -> bool {
+	if a.kind != b.kind do return false
+	switch a.kind {
+	case .Nil:       return true
+	case .Int:       return a.i == b.i
+	case .Float:     return a.f == b.f
+	case .Bool:      return a.b == b.b
+	case .Str, .Bin: return str_view(a) == str_view(b)
+	case .Type:      return a.type == b.type
+	case .Struct:
+		if a.obj == b.obj do return true
+		sa := (^Struct_Obj)(a.obj)
+		sb := (^Struct_Obj)(b.obj)
+		if sa.type != sb.type || !sa.type.is_value do return false
+		for i in 0 ..< len(sa.fields) {
+			if !val_equal(sa.fields[i], sb.fields[i]) do return false
+		}
+		return true
+	case .Slice:
+		return a.obj == b.obj && a.off == b.off && a.len == b.len
+	case .Map, .Func, .Queue, .Err:
+		return a.obj == b.obj
+	}
+	return false
 }
 
 // --- formatting ------------------------------------------------------------------
@@ -828,7 +866,8 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 			if !type_sig_equal(p, b.params[i]) do return false
 		}
 		return true
-	case .Struct, .Interface, .Enum: return a.name == b.name
+	case .Struct: return a.name == b.name && a.is_value == b.is_value
+	case .Interface, .Enum: return a.name == b.name
 	}
 	return true
 }

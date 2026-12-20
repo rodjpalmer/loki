@@ -19,7 +19,7 @@ Tok :: enum u8 {
 	PlusPlus, MinusMinus, Arrow, PipeGt,
 
 	// keywords
-	K_Struct, K_Interface, K_Extern, K_Null,
+	K_Class, K_Struct, K_Interface, K_Extern, K_Null,
 	K_If, K_Else, K_While, K_For, K_Return, K_Break, K_Continue,
 	K_True, K_False, K_Auto, K_This, K_Is, K_Make,
 	K_Enum, K_Switch, K_Case, K_Default, K_Map, K_Fn, K_Typedef, K_Spawn, K_Import, K_Try,
@@ -36,6 +36,7 @@ Token :: struct {
 
 keyword_kind :: proc(word: string) -> (Tok, bool) {
 	switch word {
+	case "class":     return .K_Class, true
 	case "struct":    return .K_Struct, true
 	case "interface": return .K_Interface, true
 	case "null":      return .K_Null, true

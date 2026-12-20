@@ -317,7 +317,7 @@ vm_list_types :: proc(vm: ^VM, allocator := context.temp_allocator) -> []string 
 		if t.kind != .Struct && t.kind != .Interface && t.kind != .Enum do continue
 		if t.name == "Any" || strings.index_byte(t.name, '.') >= 0 do continue
 		if t.name in vm.prog.prelude_names do continue
-		kind_s := "struct"
+		kind_s := "struct" if t.is_value else "class"
 		if t.kind == .Interface do kind_s = "interface"
 		if t.kind == .Enum do kind_s = "enum"
 		append(&out, fmt.aprintf("%s %s", kind_s, t.name, allocator = allocator))
@@ -823,7 +823,7 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 	nt, ok := np.type_by_name[t.name]
 	if !ok || nt.kind != t.kind do return nil
 	if t.kind == .Struct {
-		if len(t.fields) != len(nt.fields) do return nil
+		if t.is_value != nt.is_value || len(t.fields) != len(nt.fields) do return nil
 		for f, i in t.fields {
 			if f.name != nt.fields[i].name || !type_sig_equal(f.type, nt.fields[i].type) do return nil
 		}
@@ -933,7 +933,7 @@ PRELUDE :: `
 // Why something failed. A function that returns T! gives a T or an Error.
 enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
 
-struct Error {
+class Error {
     ErrorKind kind;      // to test
     string message;      // to show
 }

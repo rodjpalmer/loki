@@ -32,6 +32,8 @@ Op :: enum u8 {
 	Store_Global,   // a: global                        v   ->
 	Field,          // a: field index                   s   -> s.field
 	Set_Field,      // a: field index                s  v   ->            (s.field = v)
+	Set_Val_Field,  // a: field index                s  v   -> s'         (CoW value struct field write)
+	Copy_Struct,    //                               s      -> s'         (shallow copy, null-checked)
 	Index,          //                               s  i   -> s[i]
 	Set_Index,      //                            s  i  v   ->            (s[i] = v)
 	Index_Local,    // a: local slice slot, b: prim elem i  -> local[a][i]
@@ -46,7 +48,8 @@ Op :: enum u8 {
 	Eq_I, Ne_I, Lt_I, Le_I, Gt_I, Ge_I,
 	Eq_F, Ne_F, Lt_F, Le_F, Gt_F, Ge_F,
 	Eq_B, Ne_B,
-	Eq_Ref, Ne_Ref, // identity (structs, interfaces, null)
+	Eq_Ref, Ne_Ref, // identity (classes, interfaces, null)
+	Eq_Val, Ne_Val, // structural equality (value structs)
 	Cmp_S,        // a: 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=
 	Concat,
 	I2F,          // a: depth below top to convert (0 = top)

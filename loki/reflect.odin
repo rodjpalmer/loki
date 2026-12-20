@@ -13,9 +13,9 @@ package loki
 // the Type are read like fields, the others (and create) are called.
 
 REFLECT_PRELUDE :: `
-enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Struct, Interface, Function, Queue, Type }
+enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type }
 
-struct TypeField {
+class TypeField {
     string name;
     Type type;
     map[string]string tags;
@@ -48,7 +48,7 @@ extern void        __field_set(Any obj, string name, Any value);
 
 // In the order of the script's TypeKind.
 @(private)
-Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Struct, Interface, Function, Queue, Type }
+Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type }
 
 val_type :: proc(t: ^Type) -> (v: Value) {
 	if t == nil do return
@@ -257,7 +257,8 @@ register_reflect :: proc(vm: ^VM) {
 		case .Enum:      k = .Enum
 		case .Slice:     k = .Slice
 		case .Map:       k = .Map
-		case .Struct, .Table: k = .Struct
+		case .Struct:    k = .Struct if t.is_value else .Class
+		case .Table:     k = .Class
 		case .Interface: k = .Interface
 		case .Func:      k = .Function
 		case .Queue:     k = .Queue

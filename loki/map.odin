@@ -37,7 +37,7 @@ new_map :: proc(t: ^Type) -> Value {
 @(private)
 hash_key :: proc(k: Value) -> u64 {
 	#partial switch k.kind {
-	case .Str:
+	case .Str, .Bin:
 		h: u64 = 0xcbf29ce484222325 // FNV-1a
 		for b in transmute([]u8)str_view(k) {
 			h ~= u64(b)
@@ -46,6 +46,23 @@ hash_key :: proc(k: Value) -> u64 {
 		return h
 	case .Bool:
 		return u64(0x9e3779b97f4a7c15) if k.b else u64(0x632be59bd9b4e019)
+	case .Float:
+		f := 0.0 if k.f == 0.0 else k.f // normalize -0.0 == +0.0
+		x := transmute(u64)f
+		x ~= x >> 30
+		x *= 0xbf58476d1ce4e5b9
+		x ~= x >> 27
+		x *= 0x94d049bb133111eb
+		x ~= x >> 31
+		return x
+	case .Struct:
+		so := (^Struct_Obj)(k.obj)
+		h: u64 = 0xcbf29ce484222325
+		for f in so.fields {
+			h ~= hash_key(f)
+			h *= 0x100000001b3
+		}
+		return h
 	}
 	// splitmix64 finaliser for ints and enums
 	x := u64(k.i)
@@ -61,8 +78,10 @@ hash_key :: proc(k: Value) -> u64 {
 key_equal :: #force_inline proc(a, b: Value) -> bool {
 	if a.kind != b.kind do return false
 	#partial switch a.kind {
-	case .Str:  return str_view(a) == str_view(b)
-	case .Bool: return a.b == b.b
+	case .Str, .Bin: return str_view(a) == str_view(b)
+	case .Bool:   return a.b == b.b
+	case .Float:  return a.f == b.f
+	case .Struct: return val_equal(a, b)
 	}
 	return a.i == b.i
 }

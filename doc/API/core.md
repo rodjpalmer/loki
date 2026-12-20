@@ -14,7 +14,8 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 | `rune` | a Unicode code point, `'é'` | `0` |
 | `T[]` | a slice: a view of an array | empty |
 | `map[K]V` | a hash map that keeps insertion order | empty |
-| a `struct` | a reference | `null` |
+| a `class` | a heap-allocated reference (nullable, identity `==`) | `null` |
+| a `struct` | a value type (copy-on-write, structural `==`, never `null`) | zeroed fields |
 | an `interface` | a reference to anything with the right members | `null` |
 | `MessageQueue` | one end of a channel to a spawned function | `null` |
 | `Any` | any value | `null` |
@@ -28,7 +29,7 @@ Functions that can fail return `T!` (or `void!`). Callers must handle the error 
 
 ```c
 enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
-struct Error { ErrorKind kind; string message; }
+class Error { ErrorKind kind; string message; }
 
 int! read_port(string text) {
     int p = try parse_int(text);
@@ -66,36 +67,52 @@ int add(int a, int b = 1) { return a + b; }
 void greet(string who = "world") { print("hello", who); }
 ```
 
-## Structs and Field Tags
+## Classes, Structs, `with`, and Field Tags
+
+Loki separates **reference types (`class`)** from **value types (`struct`)**:
 
 ```c
+// Value type: copy-on-write, never null, structural ==, map-key eligible.
 struct Vec2 {
     float x, y;
-    float length() { return sqrt(x * x + y * y); }      // fields are in scope
-    void move(float dx, float dy = 0.0) { x += dx; y += dy; }
+    float length() { return sqrt(x * x + y * y); }          // fields are in scope
+    Vec2 scaled(float s) { return this with { x = x * s, y = y * s }; }
 }
 
-struct Player {
+// Reference type: shared by assignment, nullable, identity ==, mutable methods.
+class Player {
     @rename("hp")
     @range(0, 100)
     int health;
 
     @skip
     string cached_label;
+
+    Vec2 pos;
+    void move(float dx, float dy = 0.0) { pos.x += dx; pos.y += dy; }
 }
 
 void main() {
-    Vec2 a = Vec2{3, 4};            // in order
-    Vec2 b = {.y = 1, .x = 2};      // by name, type from the declaration
-    Vec2 c = a;                     // the same object as a
-    Vec2 d = clone(a);              // a copy
-    print(a == c, a == d, a.length(), b.x, d.x);
+    Vec2 a = Vec2{3, 4};                // positional
+    Vec2 b = {.y = 1, .x = 2};          // named (leading dot optional: { x = 2, y = 1 })
+    Vec2 c = a;                         // independent value (copy-on-write)
+    c.x = 10;                           // does not change a
+    Vec2 d = a with { y = 9 };          // copy-with sugar -> Vec2{3, 9}
+    Vec2 e = Vec2{ ..a, .x = 7 };       // spread literal  -> Vec2{7, 4}
+    print(a == Vec2{3, 4}, a == c);     // true false (structural equality)
+
+    Player p1 = Player{.health = 100};
+    Player p2 = p1;                     // same object as p1
+    Player p3 = clone(p1);              // shallow copy
+    Player p4 = p1 with { health = 50 };// shallow copy with field overrides
+    print(p1 == p2, p1 == p3);          // true false (reference identity)
 }
 ```
 
-Structs are references: `==` asks whether two are the same object. `clone` is shallow. `this` is available inside methods.
-
-Struct fields may carry `@tag` or `@tag(arg)` metadata annotations before the field type. Tags are exposed via reflection (`TypeField.tags`, `has_tag`, `tag`) and honored by `loki:json` and `loki:pack` (`@skip`, `@rename("wire_name")`).
+- **`class`**: heap reference, default `null`, `==` compares identity, methods can mutate `this` fields directly, recursive fields allowed (`class Node { Node next; }`).
+- **`struct`**: value type (copy-on-write), default is zero-initialized fields (never `null`), `==` / `!=` compare fields recursively, usable as `map[K]V` keys when all fields are comparable, cannot contain itself recursively. Inside `struct` methods, `this` is read-only — return a modified copy with `this with { field = val }` (or `Type{ ..this, field = val }`). Direct field writes on mutable variables/fields/slices/maps (`v.x = 10`, `pts[i].x += 1`, `player.pos.x = 5`) work seamlessly via copy-on-write.
+- **`with` & `..base` spread**: `expr with { field = val, ... }` (accepts `field = val` or `.field = val`) and `Type{ ..base, field = val }` work on both `struct` and `class`.
+- **Field tags**: `@tag` or `@tag(arg)` metadata annotations before any `class` or `struct` field are exposed via reflection (`TypeField.tags`, `has_tag`, `tag`) and honored by `loki:json` and `loki:pack` (`@skip`, `@rename("wire_name")`).
 
 ## Null Safety (`?.`, `??`)
 
@@ -120,7 +137,7 @@ void show(Shape s) {
 }
 ```
 
-Any struct with the members fits. Nothing is declared on the struct.
+Any `class` or `struct` with the required members fits. Nothing is declared on the type.
 
 ## Defer
 
@@ -144,7 +161,7 @@ void! save_data(fs.File f, string text) {
 | `m.has(k)`, `m.get(k, default)`, `m.remove(k)`, `m.clear()` | |
 | `m.len`, `m.keys()`, `m.values()` | |
 
-Pushing to (or popping/removing/clearing) a slice parameter doesn't change the caller's slice (the compiler emits a warning if the mutated parameter isn't returned or stored). Return it instead: `list = add_item(list, x);`, or store the slice on a `struct`.
+Pushing to (or popping/removing/clearing) a slice parameter doesn't change the caller's slice (the compiler emits a warning if the mutated parameter isn't returned or stored). Return it instead: `list = add_item(list, x);`, or store the slice on a `class`.
 
 For strings, `s.len` and `s[i]` count bytes. Use the text functions below for characters.
 
@@ -214,7 +231,7 @@ void loops(int[] list, map[string]int stock, string text) {
 
 ## Types as Values
 
-`type_of(x)` takes a value or a type name and gives a `Type`, with `name`, `kind`, `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)` and `from_entries(keys, values)`.
+`type_of(x)` takes a value or a type name and gives a `Type`, with `name`, `kind` (`TypeKind` distinguishes `.Class` vs `.Struct`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)` and `from_entries(keys, values)`.
 
 | Signature | Notes |
 |---|---|
@@ -306,4 +323,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`struct`, `interface`, `extern`, `null`, `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`.
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)

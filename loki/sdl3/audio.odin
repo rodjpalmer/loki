@@ -26,8 +26,8 @@ AUDIO_MODULE :: `
 // ends its handle does nothing (playing() returns false), so it's always safe
 // to keep.
 
-struct Sound { int id; float length; }   // length in seconds
-struct Voice { int id; int gen; }
+class Sound { int id; float length; }   // length in seconds
+class Voice { int id; int gen; }
 
 extern bool  available();                        // false if there's no audio device
 extern Sound! load(string path);                 // works without a device too

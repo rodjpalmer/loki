@@ -64,7 +64,7 @@ interface Path {
 // The local filesystem. path can be relative or absolute, a folder or a file.
 extern LocalPath! local(string path);
 
-struct LocalFile {
+class LocalFile {
     PathType type;
     string name;
     string path;
@@ -78,7 +78,7 @@ struct LocalFile {
     void! delete() { return local_delete(this); }
 }
 
-struct LocalPath {
+class LocalPath {
     PathType type;
     string name;
     string path;
@@ -103,7 +103,7 @@ extern ZipPath! zip(string path, bool writable = false);
 extern ZipPath! zip_create(string path);
 extern ZipPath! zip_bytes(binary data);
 
-struct ZipFile {
+class ZipFile {
     PathType type;
     string name;
     string archive;
@@ -120,7 +120,7 @@ struct ZipFile {
     void! delete() { return zip_delete(this); }
 }
 
-struct ZipPath {
+class ZipPath {
     PathType type;
     string name;
     string archive;

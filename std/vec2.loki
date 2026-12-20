@@ -5,8 +5,8 @@
 //     p = p.add(vel.scale(dt));
 //     float d = vec2.distance(p, target);
 //
-// Vec2 values are references like every struct: the methods return new
-// vectors and leave the receiver unchanged, so sharing one is safe.
+// Vec2 is a value struct: assignments and arguments copy by value, `==` compares
+// x and y, and `v with { x = 5 }` returns an updated copy.
 
 struct Vec2 {
     float x, y;

@@ -4,10 +4,10 @@
 import "loki:io";
 
 enum Class { Fighter, Mage, Thief }
-struct Item   { string name; float weight; }
-struct Player {
+class Item   { string name; float weight; }
+class Player {
     string name;
-    Class class;
+    Class role;
     int hp;
     bool alive;
     Item weapon;
@@ -56,7 +56,7 @@ void! save(io.StringIO to, Type t, Any v) {
                 try save(to, t.key, keys[i]);
                 try save(to, t.elem, x);
             }
-        case .Struct:
+        case .Class, .Struct:
             try to.write_line(v == null ? "null" : t.name);
             if (v != null) for (TypeField f : t.fields) try save(to, f.type, f.get(v));
         default:
@@ -82,7 +82,7 @@ Any! load(io.StringIO from, Type t) {
                 values.push(try load(from, t.elem));
             }
             return t.from_entries(keys, values);
-        case .Struct:
+        case .Class, .Struct:
             if (line == "null") return null;
             Any obj = t.create();
             for (TypeField f : t.fields) f.set(obj, try load(from, f.type));
@@ -92,14 +92,14 @@ Any! load(io.StringIO from, Type t) {
 }
 
 int! main() {
-    Player p = {.name = "Zoë", .class = .Mage, .hp = 30, .alive = true,
+    Player p = {.name = "Zoë", .role = .Mage, .hp = 30, .alive = true,
                 .weapon = Item{"staff", 2.5}, .skills = {"fire": 3, "ice": 1}};
     p.bag.push(Item{"potion", 0.5});
     p.bag.push(Item{"map", 0.1});
 
     describe(type_of(Player));
     edit(p, "hp", "25");
-    edit(p, "class", "Thief");
+    edit(p, "role", "Thief");
     edit(p, "bag", "full");
 
     io.MemoryIO file = io.memory(binary(""));      // or a file, or a socket

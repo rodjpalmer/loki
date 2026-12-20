@@ -145,7 +145,8 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 | `rune` | a Unicode code point (`'é'`) | `0` |
 | `T[]` | refcounted array, held through a view (e.g. `int[][]`) | empty |
 | `map[K]V` | refcounted, insertion-ordered hash map | empty |
-| `struct` | refcounted reference | `null` |
+| `class` | refcounted heap reference (nullable, identity `==`) | `null` |
+| `struct` | value type (copy-on-write, structural `==`, never `null`, map-key eligible) | zeroed fields |
 | `interface` | reference to anything that satisfies it | `null` |
 | `void` | function return only | |
 
@@ -167,28 +168,33 @@ int high_score = 0;      // top level: a global
 
 Functions and types can be used before their declaration. Globals are initialised in source order when the script loads.
 
-### Structs are references
+### Classes (references) and Structs (values)
+
+Loki separates **reference types (`class`)** from **value types (`struct`)**, like C# and Swift:
 
 ```c
+// Value type: copy-on-write, never null, structural ==, usable as map keys.
 struct Vec2 {
     float x, y;
-    float length() { return sqrt(x * x + y * y); }  // fields are in scope
-    void  scale(float s) { x *= s; y *= s; }          // methods mutate the object
+    float length() { return sqrt(x * x + y * y); }               // fields are in scope
+    Vec2  scaled(float s) { return this with { x = x * s, y = y * s }; }
 }
 
 Vec2 a = Vec2{3, 4};          // positional
-Vec2 b = {.y = 1, .x = 2};    // designated, untyped (type from context)
-Vec2 c = a;                   // same object as a
-Vec2 d = clone(a);            // a shallow copy
-c.scale(2);
-print(a.x, d.x);              // 6.0 3.0
-print(a == c, a == d);        // true false  (== on structs is identity)
+Vec2 b = {.y = 1, .x = 2};    // designated (leading dot optional: { x = 2, y = 1 })
+Vec2 c = a;                   // independent value (copy-on-write)
+c.x = 10;                     // mutates c only; a.x stays 3.0
+Vec2 d = a with { y = 9 };    // copy-with sugar -> Vec2{3, 9}
+Vec2 e = Vec2{ ..a, .x = 7 }; // spread literal  -> Vec2{7, 4}
+print(a.x, c.x, d.y);         // 3.0 10.0 9.0
+print(a == Vec2{3, 4}, a == c); // true false  (== on structs is structural)
 ```
 
-Because structs are references, they can point at each other and at themselves. That's how you build linked lists, trees and parent pointers:
+- **`struct`** (value type): never `null` (zero-initialized fields by default), copy-on-write on field mutation (`v.x = 10`, `pts[i].x += 1`, `player.pos.x = 5`), structural `==`/`!=`, usable as `map[K]V` keys when all fields are comparable, and read-only `this` inside methods (return a modified copy via `this with { ... }`).
+- **`class`** (reference type): heap-allocated, nullable (`null` by default), shared by assignment, `==` compares identity, `clone(x)` / `x with { ... }` makes a shallow copy, and methods mutate fields directly. Because classes are references, they can point at each other and at themselves (linked lists, trees, parent pointers):
 
 ```c
-struct Node {
+class Node {
     string name;
     Node parent;              // null until set
     Node[] children;
@@ -196,7 +202,7 @@ struct Node {
 }
 ```
 
-Reading a field of, or calling a method on, `null` is a runtime error (`null reference`). Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
+Reading a field of, or calling a method on, a `null` `class` or `interface` is a runtime error (`null reference`). Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
 
 ### Interfaces (duck typing)
 

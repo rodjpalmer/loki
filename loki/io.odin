@@ -26,7 +26,7 @@ interface BinaryIO {
 
 // Text (UTF-8) over any BinaryIO. It reads ahead, so once you read through
 // it, don't read from base directly.
-struct StringIO {
+class StringIO {
     BinaryIO base;
     binary ahead;                // read from base, not handed out yet
     Error failed;                // base.read() gave this; the next read returns it
@@ -102,7 +102,7 @@ struct StringIO {
 StringIO text(BinaryIO base) { return StringIO{.base = base}; }
 
 // A BinaryIO in memory: read() takes from the front what write() added.
-struct MemoryIO {
+class MemoryIO {
     binary[] parts;
 
     binary! read(int count) {

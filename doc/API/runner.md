@@ -53,7 +53,7 @@ Every script run under `loki.exe` or `loki-cli.exe` can import:
 ## Interactive REPL (`loki-cli` / `loki -repl`)
 
 Running `loki-cli` with no script (or `loki-cli -i script.loki`, or `loki -repl`) launches a stateful, hot-reload-backed REPL with:
-- Auto-printed expressions (including `T!` results), persistent `import`s, variables, `struct`s, `enum`s, functions (with redefinition), multiline `{`/`(`/`[`/`` ` `` continuation, and Up/Down command history with cursor editing.
+- Auto-printed expressions (including `T!` results), persistent `import`s, variables, `class`es, `struct`s, `enum`s, functions (with redefinition), multiline `{`/`(`/`[`/`` ` `` continuation, and Up/Down command history with cursor editing.
 - Meta-commands: `:help`, `:vars`, `:funcs`, `:types`, `:imports`, `:source`, `:load <file>`, `:dis <fn>`, `:clear`, `:reset`, `:quit`.
 
 Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](sys.md):

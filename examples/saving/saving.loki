@@ -9,11 +9,11 @@ import "loki:pack";
 enum Class { Fighter, Mage, Thief }
 
 interface Entity { string name; void update(); }
-struct Slime  { string name; int size; void update() { size++; } }
-struct Ghost  { string name; bool visible; void update() { visible = !visible; } }
+class Slime  { string name; int size; void update() { size++; } }
+class Ghost  { string name; bool visible; void update() { visible = !visible; } }
 
-struct Player { string name; Class class; int hp; map[string]int bag; }
-struct World  { int level; Player player; Entity[] entities; }
+class Player { string name; Class role; int hp; map[string]int bag; }
+class World  { int level; Player player; Entity[] entities; }
 
 World new_world() {
     World w = {.level = 3, .player = Player{"Zoë", .Mage, 25, {"potion": 2, "key": 1}}};

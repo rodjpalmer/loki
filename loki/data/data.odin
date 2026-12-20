@@ -32,7 +32,7 @@ MODULE :: `
 //     binary verts = try batch.pack_f32(["x", "y"]);
 
 // SQLite database handle.
-struct DB {
+class DB {
     int id;
 
     void!  exec(string sql)                        { return db_exec(this, sql); }
@@ -48,7 +48,7 @@ struct DB {
 }
 
 // Prepared SQLite statement.
-struct Stmt {
+class Stmt {
     int id;
 
     void!   bind_int(int index, int v)             { return stmt_bind_int(this, index, v); }
@@ -69,7 +69,7 @@ struct Stmt {
 }
 
 // Typed SQLite table handle (also usable as data.Table<Row>).
-struct Table {
+class Table {
     int    db;
     string name;
     Type   row_type;
@@ -81,7 +81,7 @@ struct Table {
 }
 
 // High-frequency ClickHouse/Arrow-style columnar table (data.ColumnTable<Row>).
-struct ColumnTable {
+class ColumnTable {
     int    id;
     string name;
     Type   row_type;
@@ -101,7 +101,7 @@ struct ColumnTable {
 
 // Immutable Arrow-aligned columnar batch (data.Batch<Row>).
 // Zero-copy bridge from columnar queries to GPU vertex/instance buffers.
-struct Batch {
+class Batch {
     int  id;
     Type row_type;
 

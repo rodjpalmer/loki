@@ -31,7 +31,7 @@ enum Ease {
 }
 
 // Deterministic per-instance PRNG (SplitMix64): safe to serialize or pass to workers.
-struct Rng {
+class Rng {
     int state;
 
     int   next_u63()               { return rng_next_u63(this); }

@@ -33,7 +33,7 @@ G3D_MODULE :: `
 
 import "gpu";
 
-struct Camera {
+class Camera {
     float x, y, z;          // where it is
     float tx, ty, tz;       // what it looks at
     float fov;              // vertical field of view in degrees (0: 60)
@@ -42,14 +42,14 @@ struct Camera {
     float size;             // ortho: the height it sees (0: 10)
 }
 
-struct Transform {
+class Transform {
     float x, y, z;
     float yaw, pitch, roll; // degrees: around y, then x, then z
     float scale;            // 0: 1
     float sx, sy, sz;       // per-axis scale (0: use scale)
 }
 
-struct Material {
+class Material {
     int r, g, b, a;         // a: 0 means opaque; below 255 blends (draw those last, far to near)
     Texture texture;        // optional: from load_texture(), or a gpu.Target's .texture
     bool smooth;            // filter the texture (false: crisp pixels)
@@ -59,15 +59,15 @@ struct Material {
     bool wireframe;
 }
 
-struct Mesh { int id; int vertices; int triangles; }
+class Mesh { int id; int vertices; int triangles; }
 
-struct ModelPart {
+class ModelPart {
     string name;
     Mesh mesh;
     Material material;
 }
 
-struct Model {
+class Model {
     ModelPart[] parts;
 }
 

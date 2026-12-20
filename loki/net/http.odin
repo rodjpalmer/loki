@@ -21,7 +21,7 @@ import "net";
 import "encode";
 import "json";
 
-struct Url {
+class Url {
     string scheme;    // "http", "https", "ws", "wss"
     string host;
     int port;
@@ -29,7 +29,7 @@ struct Url {
     bool tls;
 }
 
-struct Response {
+class Response {
     int status;
     string reason;
     map[string]string headers;   // keys stored lowercased
@@ -42,13 +42,13 @@ struct Response {
     bool ok() { return status >= 200 && status < 300; }
 }
 
-struct WsMessage {
+class WsMessage {
     bool is_binary;
     string text;
     binary data;
 }
 
-struct __BufReader {
+class __BufReader {
     net.Connection conn;
     binary buf;
 
@@ -357,7 +357,7 @@ binary __ws_encode_frame(int opcode, binary payload) {
     return binary(hdr);
 }
 
-struct WebSocket {
+class WebSocket {
     net.Connection conn;
     __BufReader br;
     bool closed;

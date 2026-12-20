@@ -32,7 +32,7 @@ ARGPARSE_MODULE :: `
 
 enum ArgKind { Flag, Count, Str, Int, Float, Multi }
 
-struct OptionSpec {
+class OptionSpec {
     string name;
     string short_opt;
     ArgKind kind;
@@ -45,7 +45,7 @@ struct OptionSpec {
     string metavar;
 }
 
-struct PosSpec {
+class PosSpec {
     string name;
     string help;
     bool required;
@@ -54,7 +54,7 @@ struct PosSpec {
     string[] choices;
 }
 
-struct Parsed {
+class Parsed {
     bool help_requested;
     bool version_requested;
     string help_text;
@@ -79,7 +79,7 @@ struct Parsed {
     }
 }
 
-struct Parser {
+class Parser {
     string prog;
     string description;
     string version;

@@ -20,7 +20,7 @@ interface Entity {
     string describe();
 }
 
-struct Player {
+class Player {
     string name;
     Vec2 pos, vel;
     int hp;
@@ -34,7 +34,7 @@ struct Player {
     }
 }
 
-struct Slime {
+class Slime {
     string name;
     Vec2 pos;
     int size;

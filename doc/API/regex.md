@@ -22,7 +22,7 @@ Pass a string containing any combination of:
 
 ## Types
 
-| Struct | Fields |
+| Class | Fields |
 |---|---|
 | `regex.Match` | `string text`, `int start`, `int end`, `string[] groups` (`groups[0]` is the full match; `groups[1..]` are capture groups) |
 | `regex.Regex` | `string pattern`, `string flags` (copyable across `spawn` workers; compiled bytecode is cached automatically) |

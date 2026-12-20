@@ -29,7 +29,7 @@ enum EventType { None, Quit, KeyDown, KeyUp, MouseDown, MouseUp, MouseMove, Mous
 
 enum Blend { None, Alpha, Add, Multiply }
 
-struct Event {
+class Event {
     EventType type;
     Key       key;        // KeyDown, KeyUp
     bool      repeat;     // KeyDown: auto-repeat
@@ -43,9 +43,9 @@ struct Event {
     float     value;      // GamepadAxis: -1..1 (triggers 0..1); Touch*: pressure 0..1
 }
 
-struct Font    { int id; int height; }
-struct Texture { int id; int w; int h; }
-struct Sound   { int id; }
+class Font    { int id; int height; }
+class Texture { int id; int w; int h; }
+class Sound   { int id; }
 ```
 
 `Key` values are SDL scancodes, so they follow the physical key, not your layout. Use

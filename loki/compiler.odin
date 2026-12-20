@@ -43,13 +43,14 @@ Loop_Ctx :: struct {
 // Where an assignment goes. lv_prepare emits the container (nothing for
 // variables, the object for fields, object + index for elements).
 @(private)
-LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Index_Local, Map_Index }
+LValue_Kind :: enum u8 { Local, Global, Field, Iface_Field, Index, Index_Local, Map_Index, Value_Field }
 
 @(private)
 LValue :: struct {
-	kind: LValue_Kind,
-	slot: int, // local slot, global index, field index or name index
-	type: ^Type,
+	kind:   LValue_Kind,
+	slot:   int,     // local slot, global index, field index or name index
+	type:   ^Type,
+	parent: ^LValue, // for .Value_Field: the assignable container holding the value struct
 }
 
 // A variable a lambda copies from an enclosing function when it is created.
@@ -117,7 +118,8 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			c_error(&c, sd.line, "type '%s' is already declared", sd.name)
 			continue
 		}
-		program_add_type(prog, .Struct, sd.name)
+		t := program_add_type(prog, .Struct, sd.name)
+		t.is_value = sd.is_value
 	}
 	for id in ast.ifaces {
 		if _, exists := prog.type_by_name[id.name]; exists {
@@ -157,7 +159,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 	prog.t_error = prog.type_by_name["Error"]
 
 	// Pass 2: fields, method signatures, function signatures.
-	// Structs are references, so a struct may contain fields of its own type.
+	// Classes are references (may be recursive); value structs are checked for cycles below.
 	for sd in ast.structs {
 		t := prog.type_by_name[sd.name]
 		for f in sd.fields {
@@ -165,6 +167,31 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			if ft.kind == .Void do c_error(&c, f.line, "field '%s' cannot be void", f.name)
 			if field_index(t, f.name) >= 0 do c_error(&c, f.line, "duplicate field '%s'", f.name)
 			append(&t.fields, Field{name = f.name, type = ft, tags = f.tags[:]})
+		}
+	}
+	// Value structs cannot contain themselves directly or indirectly.
+	{
+		visit_state := make(map[^Type]u8, len(prog.types), context.temp_allocator)
+		check_val_cycle :: proc(c: ^Compiler, t: ^Type, state: ^map[^Type]u8, line: int) {
+			if state^[t] == 2 do return
+			state^[t] = 1
+			for f in t.fields {
+				if is_value_struct(f.type) {
+					if state^[f.type] == 1 {
+						c_error(c, line, "value struct '%s' cannot contain itself (use 'class' or '%s[]' for recursive types)", t.name, t.name)
+						return
+					}
+					check_val_cycle(c, f.type, state, line)
+					if c.failed do return
+				}
+			}
+			state^[t] = 2
+		}
+		for sd in ast.structs {
+			if !sd.is_value do continue
+			t := prog.type_by_name[sd.name]
+			check_val_cycle(&c, t, &visit_state, sd.line)
+			if c.failed do break
 		}
 	}
 	for sd in ast.structs {
@@ -265,7 +292,7 @@ c_warn :: proc(c: ^Compiler, line: int, format: string, args: ..any) {
 check_slice_param_warnings :: proc(c: ^Compiler) {
 	for m in c.slice_muts {
 		if !m.saved {
-			c_warn(c, m.line, "calling %s.%s() mutates only this function's copy of slice parameter '%s' (the caller's slice is unchanged); return '%s' or store the slice on a struct", m.name, m.method, m.name, m.name)
+			c_warn(c, m.line, "calling %s.%s() mutates only this function's copy of slice parameter '%s' (the caller's slice is unchanged); return '%s' or store the slice on a class", m.name, m.method, m.name, m.name)
 		}
 	}
 }
@@ -334,6 +361,20 @@ resolve_type :: proc(c: ^Compiler, te: ^Type_Expr, returned := false) -> ^Type {
 }
 
 @(private)
+is_map_key_type :: proc(t: ^Type) -> bool {
+	#partial switch t.kind {
+	case .Int, .Float, .Enum, .Bool, .String, .Binary, .Rune: return true
+	case .Struct:
+		if !t.is_value do return false
+		for f in t.fields {
+			if !is_map_key_type(f.type) do return false
+		}
+		return true
+	}
+	return false
+}
+
+@(private)
 resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 	if te.is_fn {
 		params := make([]^Type, len(te.params), context.temp_allocator)
@@ -350,10 +391,8 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 	if te.key != nil {
 		k := resolve_type(c, te.key)
 		v := resolve_type(c, te.val)
-		#partial switch k.kind {
-		case .Int, .Enum, .Bool, .String, .Rune:
-		case:
-			c_error(c, te.line, "map keys must be int, enum, rune, bool or string, not '%s'", type_name(k))
+		if !is_map_key_type(k) {
+			c_error(c, te.line, "map keys must be int, float, enum, rune, bool, string, or a comparable value struct, not '%s'", type_name(k))
 			return c.prog.t_void
 		}
 		if v.kind == .Void {
@@ -453,7 +492,7 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		emit(c, .I2F, 0)
 		return true
 	}
-	if have.kind == .Null && (want.kind == .Struct || want.kind == .Interface || want.kind == .Func || want.kind == .Type || want.kind == .Table) {
+	if have.kind == .Null && is_ref_type(want) {
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
@@ -1295,18 +1334,22 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 				c_error(c, n.line, "cannot assign to constant '%s'", n.name)
 				return
 			}
-			return LValue{.Local, l.slot, l.type}, true
+			return LValue{.Local, l.slot, l.type, nil}, true
 		}
 		if c.is_lambda && n.name != "this" {
 			if i, _ := capture_at(c, len(c.outer), n.name); i >= 0 {
-				c_error(c, n.line, "'%s' is captured by value and can't be assigned in the lambda (capture a struct and change its fields instead)", n.name)
+				c_error(c, n.line, "'%s' is captured by value and can't be assigned in the lambda (capture a class and change its fields instead)", n.name)
 				return
 			}
 		}
 		if c.this_type != nil {
 			if fi := field_index(c.this_type, n.name); fi >= 0 {
+				if c.this_type.is_value {
+					c_error(c, n.line, "cannot mutate field '%s' of value struct '%s' inside a method; return a modified copy with 'this with {{ %s = ... }}', or use 'class' for mutable reference types", n.name, type_name(c.this_type), n.name)
+					return
+				}
 				emit_this(c, n.line)
-				return LValue{.Field, fi, c.this_type.fields[fi].type}, true
+				return LValue{.Field, fi, c.this_type.fields[fi].type, nil}, true
 			}
 		}
 		if g, found := find_global(c, n.name); found {
@@ -1314,7 +1357,7 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 				c_error(c, n.line, "cannot assign to constant '%s'", n.name)
 				return
 			}
-			return LValue{.Global, g, prog.globals[g].type}, true
+			return LValue{.Global, g, prog.globals[g].type, nil}, true
 		}
 		c_error(c, n.line, "unknown variable '%s'", n.name)
 		return
@@ -1326,24 +1369,33 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 					c_error(c, n.line, "cannot assign to constant '%s.%s'", n.a.name, n.name)
 					return
 				}
-				return LValue{.Global, g, prog.globals[g].type}, true
+				return LValue{.Global, g, prog.globals[g].type, nil}, true
 			}
 			c_error(c, n.line, "module '%s' has no variable '%s'", n.a.name, n.name)
 			return
 		}
-		bt := expr(c, n.a, nil)
-		if c.failed do return
+		is_val_parent, parent_lv, bt, base_ok := lv_prepare_field_base(c, n.a)
+		if !base_ok || c.failed do return
 		if bt.kind == .Table do bt = bt.key
 		if bt.kind == .Struct {
 			if fi := field_index(bt, n.name); fi >= 0 {
-				return LValue{.Field, fi, bt.fields[fi].type}, true
+				if bt.is_value {
+					if !is_val_parent {
+						c_error(c, n.line, "cannot assign to field '%s' of temporary value struct '%s'", n.name, type_name(bt))
+						return
+					}
+					p := new(LValue)
+					p^ = parent_lv
+					return LValue{.Value_Field, fi, bt.fields[fi].type, p}, true
+				}
+				return LValue{.Field, fi, bt.fields[fi].type, nil}, true
 			}
 			c_error(c, n.line, "'%s' has no field '%s'", type_name(bt), n.name)
 			return
 		}
 		if bt.kind == .Interface {
 			if fi := field_index(bt, n.name); fi >= 0 {
-				return LValue{.Iface_Field, program_name_index(prog, n.name), bt.fields[fi].type}, true
+				return LValue{.Iface_Field, program_name_index(prog, n.name), bt.fields[fi].type, nil}, true
 			}
 		}
 		if n.name == "len" && (bt.kind == .Slice || bt.kind == .String || bt.kind == .Binary) {
@@ -1357,18 +1409,18 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 		if n.a.kind == .Ident {
 			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice {
 				expr_to(c, n.b, prog.t_int)
-				return LValue{.Index_Local, l.slot, l.type.elem}, true
+				return LValue{.Index_Local, l.slot, l.type.elem, nil}, true
 			}
 		}
 		bt := expr(c, n.a, nil)
 		if c.failed do return
 		if bt.kind == .Slice {
 			expr_to(c, n.b, prog.t_int)
-			return LValue{.Index, 0, bt.elem}, true
+			return LValue{.Index, 0, bt.elem, nil}, true
 		}
 		if bt.kind == .Map {
 			expr_to(c, n.b, bt.key)
-			return LValue{.Map_Index, 0, bt.elem}, true
+			return LValue{.Map_Index, 0, bt.elem, nil}, true
 		}
 		if bt.kind == .String {
 			c_error(c, n.line, "strings are immutable")
@@ -1387,6 +1439,144 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 	return
 }
 
+// Prepares the receiver `n` of a field assignment `n.field = rhs`.
+// If `n` evaluates to a value struct, prepares `n` as an assignable LValue
+// (rejecting const/rvalue/this-struct bases) and returns is_val_parent = true.
+// Otherwise evaluates `n` onto the stack as a regular container reference.
+@(private)
+lv_prepare_field_base :: proc(c: ^Compiler, n: ^Node) -> (is_val_parent: bool, parent_lv: LValue, bt: ^Type, ok: bool) {
+	prog := c.prog
+	#partial switch n.kind {
+	case .Ident:
+		var_t: ^Type
+		if l, found := lookup(c, n.name); found {
+			var_t = l.type
+		} else if c.this_type != nil && field_index(c.this_type, n.name) >= 0 {
+			var_t = c.this_type.fields[field_index(c.this_type, n.name)].type
+		} else if g, found := find_global(c, n.name); found {
+			var_t = prog.globals[g].type
+		}
+		if is_value_struct(var_t) {
+			lv, lv_ok := lv_prepare(c, n)
+			return true, lv, var_t, lv_ok
+		}
+		bt = expr(c, n, nil)
+		return false, {}, bt, !c.failed
+
+	case .This:
+		if c.this_type != nil && c.this_type.is_value {
+			c_error(c, n.line, "cannot mutate field of value struct '%s' via 'this'; return a modified copy with 'this with {{ ... }}', or use 'class' for mutable reference types", type_name(c.this_type))
+			return false, {}, nil, false
+		}
+		bt = expr(c, n, nil)
+		return false, {}, bt, !c.failed
+
+	case .Member:
+		if key, is_mod := module_key(c, n.a); is_mod {
+			if g, found := prog.global_by_name[fmt.tprintf("%s.%s", key, n.name)]; found {
+				gt := prog.globals[g].type
+				if is_value_struct(gt) {
+					lv, lv_ok := lv_prepare(c, n)
+					return true, lv, gt, lv_ok
+				}
+			}
+			bt = expr(c, n, nil)
+			return false, {}, bt, !c.failed
+		}
+		sub_is_val, sub_parent, sub_bt, sub_ok := lv_prepare_field_base(c, n.a)
+		if !sub_ok || c.failed do return false, {}, nil, false
+		if sub_bt.kind == .Table do sub_bt = sub_bt.key
+		if sub_bt.kind == .Struct {
+			fi := field_index(sub_bt, n.name)
+			if fi < 0 {
+				c_error(c, n.line, "'%s' has no field '%s'", type_name(sub_bt), n.name)
+				return false, {}, nil, false
+			}
+			ft := sub_bt.fields[fi].type
+			if is_value_struct(ft) {
+				if sub_is_val {
+					p := new(LValue)
+					p^ = sub_parent
+					return true, LValue{.Value_Field, fi, ft, p}, ft, true
+				}
+				return true, LValue{.Field, fi, ft, nil}, ft, true
+			}
+			// ft is a class / interface / other reference: consume container and leave ft on stack.
+			if sub_is_val do lv_consume(c, sub_parent)
+			emit(c, .Field, fi)
+			return false, {}, ft, true
+		}
+		if sub_bt.kind == .Interface {
+			fi := field_index(sub_bt, n.name)
+			if fi < 0 {
+				c_error(c, n.line, "'%s' has no field '%s'", type_name(sub_bt), n.name)
+				return false, {}, nil, false
+			}
+			ft := sub_bt.fields[fi].type
+			ni := program_name_index(prog, n.name)
+			if is_value_struct(ft) {
+				return true, LValue{.Iface_Field, ni, ft, nil}, ft, true
+			}
+			emit(c, .Iface_Field, ni)
+			return false, {}, ft, true
+		}
+		c_error(c, n.line, "'%s' has no field '%s'", type_name(sub_bt), n.name)
+		return false, {}, nil, false
+
+	case .Index:
+		if n.a.kind == .Ident {
+			if l, found := lookup(c, n.a.name); found && l.type.kind == .Slice {
+				expr_to(c, n.b, prog.t_int)
+				if c.failed do return false, {}, nil, false
+				if is_value_struct(l.type.elem) {
+					return true, LValue{.Index_Local, l.slot, l.type.elem, nil}, l.type.elem, true
+				}
+				emit(c, .Index_Local, l.slot, 1 if is_prim_val(l.type.elem) else 0)
+				return false, {}, l.type.elem, true
+			}
+		}
+		abt := expr(c, n.a, nil)
+		if c.failed do return false, {}, nil, false
+		if abt.kind == .Slice {
+			expr_to(c, n.b, prog.t_int)
+			if c.failed do return false, {}, nil, false
+			if is_value_struct(abt.elem) {
+				return true, LValue{.Index, 0, abt.elem, nil}, abt.elem, true
+			}
+			emit(c, .Index)
+			return false, {}, abt.elem, true
+		}
+		if abt.kind == .Map {
+			expr_to(c, n.b, abt.key)
+			if c.failed do return false, {}, nil, false
+			if is_value_struct(abt.elem) {
+				return true, LValue{.Map_Index, 0, abt.elem, nil}, abt.elem, true
+			}
+			emit(c, .Map_Get)
+			return false, {}, abt.elem, true
+		}
+		c_error(c, n.line, "cannot index '%s'", type_name(abt))
+		return false, {}, nil, false
+	}
+	bt = expr(c, n, nil)
+	return false, {}, bt, !c.failed
+}
+
+// Loads the current value, consuming the container on the stack.
+@(private)
+lv_consume :: proc(c: ^Compiler, lv: LValue) {
+	switch lv.kind {
+	case .Local:       emit(c, Op.Load_Local_Val if is_prim_val(lv.type) else Op.Load_Local, lv.slot)
+	case .Global:      emit(c, .Load_Global, lv.slot)
+	case .Field:       emit(c, .Field, lv.slot)
+	case .Iface_Field: emit(c, .Iface_Field, lv.slot)
+	case .Index:       emit(c, .Index)
+	case .Index_Local: emit(c, .Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
+	case .Map_Index:   emit(c, .Map_Get)
+	case .Value_Field: lv_consume(c, lv.parent^); emit(c, .Field, lv.slot)
+	}
+}
+
 // Loads the current value, keeping the container on the stack for lv_store.
 @(private)
 lv_load :: proc(c: ^Compiler, lv: LValue) {
@@ -1398,6 +1588,7 @@ lv_load :: proc(c: ^Compiler, lv: LValue) {
 	case .Index:       emit(c, .Dup, 2); emit(c, .Index)
 	case .Index_Local: emit(c, .Dup, 1); emit(c, .Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Dup, 2); emit(c, .Map_Get)
+	case .Value_Field: lv_load(c, lv.parent^); emit(c, .Field, lv.slot)
 	}
 }
 
@@ -1412,6 +1603,24 @@ lv_store :: proc(c: ^Compiler, lv: LValue) {
 	case .Index:       emit(c, .Set_Index)
 	case .Index_Local: emit(c, .Set_Index_Local, lv.slot, 1 if is_prim_val(lv.type) else 0)
 	case .Map_Index:   emit(c, .Map_Set)
+	case .Value_Field:
+		// Save RHS value in a temp local so parent container is exposed on top of stack.
+		is_prim := is_prim_val(lv.type)
+		tmp := alloc_slot(c, is_prim)
+		emit(c, Op.Store_Local_Val if is_prim else Op.Store_Local, tmp)
+		if lv.parent.kind == .Local {
+			// Move out of local so unaliased value structs stay at rc == 1 (zero-alloc CoW).
+			emit(c, .Take_Local, lv.parent.slot)
+		} else {
+			lv_load(c, lv.parent^)
+		}
+		if is_prim {
+			emit(c, .Load_Local_Val, tmp)
+		} else {
+			emit(c, .Take_Local, tmp)
+		}
+		emit(c, .Set_Val_Field, lv.slot)
+		lv_store(c, lv.parent^)
 	}
 }
 
@@ -1723,7 +1932,75 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	case .Array_Lit:
 		return compile_array_lit(c, n, want)
 
+	case .With:
+		st := expr(c, n.a, want)
+		if c.failed do return prog.t_void
+		if st.kind == .Table do st = st.key
+		if st.kind != .Struct {
+			c_error(c, n.line, "'with' requires a struct or class, got '%s'", type_name(st))
+			return prog.t_void
+		}
+		emit(c, .Copy_Struct)
+		seen := make([]bool, len(st.fields), context.temp_allocator)
+		for v, i in n.list {
+			fi := field_index(st, n.names[i])
+			if fi < 0 {
+				c_error(c, v.line, "'%s' has no field '%s'", type_name(st), n.names[i])
+				return prog.t_void
+			}
+			if seen[fi] {
+				c_error(c, v.line, "field '%s' is set twice in 'with'", st.fields[fi].name)
+				return prog.t_void
+			}
+			seen[fi] = true
+			expr_to(c, v, st.fields[fi].type)
+			emit(c, .Set_Val_Field, fi)
+		}
+		return st
+
 	case .Struct_Lit:
+		if n.a != nil {
+			// Spread literal: `Vec2{ ..base, .x = 10 }` or `{ ..base, x = 10 }`
+			st: ^Type
+			if n.texpr != nil {
+				st = resolve_type(c, n.texpr)
+			} else if want != nil && want.kind == .Struct {
+				st = want
+			}
+			bt := expr(c, n.a, st)
+			if c.failed do return prog.t_void
+			if bt.kind == .Table do bt = bt.key
+			if st == nil do st = bt
+			if st.kind != .Struct {
+				c_error(c, n.line, "'%s' is not a struct or class", type_name(st))
+				return prog.t_void
+			}
+			if bt != st {
+				c_error(c, n.a.line, "cannot spread '%s' into '%s'", type_name(bt), type_name(st))
+				return prog.t_void
+			}
+			emit(c, .Copy_Struct)
+			seen := make([]bool, len(st.fields), context.temp_allocator)
+			for v, i in n.list {
+				if n.names[i] == "" {
+					c_error(c, v.line, "fields after '..base' must be named (e.g. .x = ... or x = ...)")
+					return prog.t_void
+				}
+				fi := field_index(st, n.names[i])
+				if fi < 0 {
+					c_error(c, v.line, "'%s' has no field '%s'", type_name(st), n.names[i])
+					return prog.t_void
+				}
+				if seen[fi] {
+					c_error(c, v.line, "field '%s' is initialised twice", st.fields[fi].name)
+					return prog.t_void
+				}
+				seen[fi] = true
+				expr_to(c, v, st.fields[fi].type)
+				emit(c, .Set_Val_Field, fi)
+			}
+			return st
+		}
 		if n.texpr == nil && want != nil && want.kind == .Map {
 			return compile_map_lit(c, n, want)
 		}
@@ -1740,7 +2017,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			// `int[] a = {1, 2, 3};` C-style brace initialiser for slices
 			for name in n.names {
 				if name != "" {
-					c_error(c, n.line, "designators are only valid for structs")
+					c_error(c, n.line, "designators are only valid for structs and classes")
 					return prog.t_void
 				}
 			}
@@ -1752,7 +2029,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			return prog.t_void
 		}
 		if st.kind != .Struct {
-			c_error(c, n.line, "'%s' is not a struct", type_name(st))
+			c_error(c, n.line, "'%s' is not a struct or class", type_name(st))
 			return prog.t_void
 		}
 		vals := make([]^Node, len(st.fields), context.temp_allocator)
@@ -1995,7 +2272,7 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	if lt.kind == .Rune && rt.kind == .Int && n.a.kind == .Char_Lit do lt = rt
 	if lt.kind == .Int && rt.kind == .Rune && n.a.kind == .Int_Lit do lt = rt
 
-	// Reference identity: structs, interfaces and null.
+	// Reference identity: classes, interfaces and null.
 	if (n.op == .EqEq || n.op == .NotEq) && is_ref_type(lt) && is_ref_type(rt) {
 		compatible := lt == rt || lt.kind == .Null || rt.kind == .Null ||
 			lt.kind == .Interface || rt.kind == .Interface
@@ -2005,6 +2282,18 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 		emit(c, Op.Eq_Ref if n.op == .EqEq else Op.Ne_Ref)
 		return prog.t_bool
+	}
+	// Value struct compared with interface/Any, or null check error.
+	if (n.op == .EqEq || n.op == .NotEq) && (is_value_struct(lt) || is_value_struct(rt)) {
+		if lt.kind == .Null || rt.kind == .Null {
+			st := lt if is_value_struct(lt) else rt
+			c_error(c, n.line, "value struct '%s' cannot be null", type_name(st))
+			return prog.t_void
+		}
+		if (is_value_struct(lt) && rt.kind == .Interface) || (is_value_struct(rt) && lt.kind == .Interface) {
+			emit(c, Op.Eq_Val if n.op == .EqEq else Op.Ne_Val)
+			return prog.t_bool
+		}
 	}
 
 	if lt.kind == .Int && rt.kind == .Float {
@@ -2068,6 +2357,11 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		case .Bool:
 			if ci == 0 { emit(c, .Eq_B); return prog.t_bool }
 			if ci == 1 { emit(c, .Ne_B); return prog.t_bool }
+		case .Struct:
+			if lt.is_value && (ci == 0 || ci == 1) {
+				emit(c, Op.Eq_Val if ci == 0 else Op.Ne_Val)
+				return prog.t_bool
+			}
 		}
 	}
 	c_error(c, n.line, "operator not defined for '%s'", type_name(lt))
@@ -2585,7 +2879,7 @@ compile_slice_method :: proc(c: ^Compiler, n: ^Node, st: ^Type) -> ^Type {
 		expr(c, target, nil)
 		temp = alloc_slot(c)
 		emit(c, .Store_Local, temp)
-		lv = LValue{.Local, temp, st}
+		lv = LValue{.Local, temp, st, nil}
 	}
 
 	lv_load(c, lv)

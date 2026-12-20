@@ -18,7 +18,7 @@ MQTT_MODULE :: `
 import "net";
 import "uuid";
 
-struct Message {
+class Message {
     string topic;
     binary data;
     int qos;
@@ -27,13 +27,13 @@ struct Message {
     string text() { return decode_utf8(data); }
 }
 
-struct __MqttPacket {
+class __MqttPacket {
     int ptype;
     int flags;
     binary body;
 }
 
-struct __MqttBuf {
+class __MqttBuf {
     net.Connection conn;
     binary buf;
 
@@ -97,7 +97,7 @@ binary __mqtt_frame(int header_byte, binary body) {
     return binary(hdr) + body;
 }
 
-struct Client {
+class Client {
     net.Connection conn;
     __MqttBuf br;
     int next_pid;

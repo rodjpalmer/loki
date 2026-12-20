@@ -19,7 +19,7 @@ import "net";
 import "json";
 import "uuid";
 
-struct Message {
+class Message {
     string subject;
     int sid;
     string reply;
@@ -28,7 +28,7 @@ struct Message {
     string text() { return decode_utf8(data); }
 }
 
-struct __NatsBuf {
+class __NatsBuf {
     net.Connection conn;
     binary buf;
 
@@ -74,7 +74,7 @@ string[] __split_spaces(string s) {
     return out;
 }
 
-struct Client {
+class Client {
     net.Connection conn;
     __NatsBuf br;
     string server_info;
