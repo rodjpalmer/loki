@@ -95,7 +95,26 @@ extern void     draw(Buffer vertices, int first, int count);
 extern void     draw_indexed(Buffer vertices, Buffer indices, int count);
 extern void     draw_instanced(Buffer vertices, Buffer indices, int count, int instances);
 extern void     viewport(float x, float y, float w, float h);
+extern void     scissor(int x, int y, int w, int h);
+extern void     clear_scissor();
 extern void     end();
+
+// batched 2D GPU overlay pass (pixel coordinates, y down, alpha blended, MSAA-safe)
+extern void     begin_2d(Target t, bool clear = false, float r = 0, float g = 0, float b = 0, float a = 0);
+extern void     ui_clip(float x, float y, float w, float h);
+extern void     ui_clear_clip();
+extern void     ui_rect(float x, float y, float w, float h, int r, int g, int b, int a);
+extern void     ui_rounded_rect(float x, float y, float w, float h, float radius, int r, int g, int b, int a);
+extern void     ui_rounded_outline(float x, float y, float w, float h, float radius, float thickness, int r, int g, int b, int a);
+extern void     ui_circle(float cx, float cy, float radius, int r, int g, int b, int a);
+extern void     ui_circle_outline(float cx, float cy, float radius, float thickness, int r, int g, int b, int a);
+extern void     ui_triangle(float x1, float y1, float x2, float y2, float x3, float y3, int r, int g, int b, int a);
+extern void     ui_gradient_rect(float x, float y, float w, float h,
+                                 int r1, int g1, int b1, int a1,
+                                 int r2, int g2, int b2, int a2, bool horizontal = false);
+extern void     ui_line(float x1, float y1, float x2, float y2, float thickness, int r, int g, int b, int a);
+extern void     ui_texture(Texture t, float x, float y, float w, float h, int r, int g, int b, int a, bool smooth = true);
+extern void     end_2d();
 `
 
 @(private) COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM
@@ -380,6 +399,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		end_pass()
 		return {}
 	})
+	register_gpu_ui2d(vm)
 }
 
 // --- lifetime -------------------------------------------------------------------------------
@@ -417,6 +437,7 @@ gpu_on_open :: proc() {
 @(private)
 gpu_on_close :: proc() {
 	if gpu.pass != nil do end_pass()
+	gpu2d_release()
 	g3d_release()
 	dev := state.gpu
 	for &t in gpu.targets do free_target(&t)

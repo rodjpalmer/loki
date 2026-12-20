@@ -49,6 +49,7 @@ loki/               the package (import it from your game)
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
   audio/          loki:audio, dynamic music handler & unlimited 3-oscillator analog synth (package loki_audio)
+  ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
   net/            loki:net, TCP clients and servers (package loki_net)
   io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
@@ -69,6 +70,7 @@ examples/saving/  saves a game as JSON and as binary, and loads it back
 examples/types/   one save and load for every struct, through type_of
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/synth/   a 4-channel tune from tracker patterns, a playable keyboard, distortion, reverb
+examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu

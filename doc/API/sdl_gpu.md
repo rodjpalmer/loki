@@ -85,4 +85,24 @@ Everything between `begin` and `end` draws into the target.
 | `void draw_indexed(Buffer vertices, Buffer indices, int count)` | |
 | `void draw_instanced(Buffer vertices, Buffer indices, int count, int instances)` | |
 | `void viewport(float x, float y, float w, float h)` | |
+| `void scissor(int x, int y, int w, int h)`, `void clear_scissor()` | hardware scissor rect inside an open pass |
 | `void end()` | |
+
+## Batched 2D GPU Overlay
+
+Draws pixel-space (y-down, alpha-blended, MSAA-safe) 2D vector primitives and textures directly into a `gpu.Target` in a single batched vertex buffer upload (used by [`loki:ui_sdl`](ui.md) `GpuRenderer`):
+
+| Signature | Notes |
+|---|---|
+| `void begin_2d(Target t, bool clear = false, float r = 0, float g = 0, float b = 0, float a = 0)` | starts recording a 2D GPU batch on `t` |
+| `void ui_clip(float x, float y, float w, float h)`, `void ui_clear_clip()` | scissor clipping for subsequent batched draws |
+| `void ui_rect(x, y, w, h, r, g, b, a)` | solid rectangle |
+| `void ui_rounded_rect(x, y, w, h, radius, r, g, b, a)` | smooth rounded rectangle |
+| `void ui_rounded_outline(x, y, w, h, radius, thickness, r, g, b, a)` | rounded rectangle outline |
+| `void ui_circle(cx, cy, radius, r, g, b, a)` | filled circle |
+| `void ui_circle_outline(cx, cy, radius, thickness, r, g, b, a)` | circle outline |
+| `void ui_triangle(x1, y1, x2, y2, x3, y3, r, g, b, a)` | filled triangle |
+| `void ui_gradient_rect(x, y, w, h, r1, g1, b1, a1, r2, g2, b2, a2, horizontal = false)` | linear RGBA gradient |
+| `void ui_line(x1, y1, x2, y2, thickness, r, g, b, a)` | thick anti-clipped line quad |
+| `void ui_texture(Texture t, x, y, w, h, r, g, b, a, smooth = true)` | tinted textured quad (icons, `render_text_texture`, canvases) |
+| `void end_2d()` | uploads the vertex buffer and executes the GPU render pass |

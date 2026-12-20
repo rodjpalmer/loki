@@ -22,6 +22,7 @@ import loki_repl "../../loki/repl"
 import loki_sys "../../loki/sys"
 import loki_term "../../loki/term"
 import loki_time "../../loki/time"
+import loki_ui "../../loki/ui"
 
 USAGE :: `usage: loki-cli [options] [script.loki [-- script args...]]
   (no script)            start the interactive Loki REPL
@@ -95,6 +96,7 @@ run :: proc() -> int {
 	loki_sys.register(vm, script_args[:])
 	loki_term.register(vm)
 	loki_time.register(vm)
+	loki_ui.register(vm)
 	loki_data.register(vm)
 	defer loki_data.shutdown()
 	loki_net.register(vm)

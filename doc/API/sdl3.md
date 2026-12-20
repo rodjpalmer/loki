@@ -100,6 +100,14 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 | `void draw_line(float x1, float y1, float x2, float y2)` | 1 px wide |
 | `void draw_rect(float x, float y, float w, float h)` | outline |
 | `void fill_rect(float x, float y, float w, float h)` | solid |
+| `void set_clip_rect(float x, float y, float w, float h)` | restricts subsequent 2D drawing to a pixel rect |
+| `void clear_clip_rect()` | removes the clip rectangle |
+| `void fill_rounded_rect(float x, float y, float w, float h, float radius)` | smooth rounded rect via `SDL_RenderGeometry` |
+| `void draw_rounded_rect(float x, float y, float w, float h, float radius, float thickness = 1)` | rounded outline |
+| `void fill_circle(float cx, float cy, float radius)` | filled circle |
+| `void draw_circle(float cx, float cy, float radius, float thickness = 1)` | circle outline |
+| `void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3)` | filled triangle |
+| `void fill_gradient_rect(float x, float y, float w, float h, int r1, int g1, int b1, int a1, int r2, int g2, int b2, int a2, bool horizontal = false)` | vertical or horizontal linear RGBA gradient |
 | `void draw_text(string s, float x, float y)` | SDL's built-in 8x8 font: **ASCII only** |
 
 ## Fonts (SDL3_ttf — any language, colour emoji with a fallback)
@@ -112,6 +120,7 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 | `void draw_string(Font f, string s, float x, float y)` | in the current colour |
 | `void draw_string_wrapped(Font f, string s, float x, float y, int width)` | wraps at `width` pixels |
 | `int  string_width(Font f, string s)` | pixels; for the built-in font use `char_count(s) * 8` |
+| `Texture! render_text_texture(Font f, string s)` | renders UTF-8 text (or built-in 8×8 font when `f == null`) to a white RGBA32 `Texture` |
 
 Loki ships no fonts. Put a `font.ttf` next to your script and fall back to `draw_text` when it is
 missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
@@ -121,6 +130,8 @@ missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 | Signature | Notes |
 |---|---|
 | `Texture! load_texture(string path)` | returns `.NotFound` / `.Failed` on error |
+| `Texture! create_canvas(int w, int h)` | offscreen RGBA32 render-target `Texture` (usable in 2D and as a 3D `sdl:g3d` material texture) |
+| `void set_target(Texture t)` | redirects 2D drawing to a canvas texture (`null` restores the window backbuffer) |
 | `void free_texture(Texture t)` | |
 | `void draw_texture(Texture t, float x, float y, float w, float h)` | whole image into a box |
 | `void draw_texture_ex(Texture t, float sx, float sy, float sw, float sh, float x, float y, float w, float h, float angle, bool flip_x)` | source rect, destination box, rotation in degrees |

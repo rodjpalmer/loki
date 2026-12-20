@@ -1,0 +1,314 @@
+// ui_demo.loki - 2D widget showcase for loki:ui, loki:ui_themes, and loki:ui_sdl.
+//
+//   loki examples/ui/ui_demo.loki
+//
+// Demonstrates:
+//   * Draggable, resizable, collapsible Z-ordered floating windows
+//   * GTK-style containers (vbox, hbox, panel, scroll, notebook tabs, expander)
+//   * Microui-style rows & columns
+//   * Live switching of pluggable Draw Plugins (Modern / Classic / Minimal / Custom)
+//   * Live Theme presets + value-struct `with` accent overrides + JSON export
+
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:ui_sdl";
+
+// ---------------------------------------------------------------------------
+// Custom user-defined Draw Plugin (wraps ModernPainter with neon accents)
+// ---------------------------------------------------------------------------
+
+class NeonPainter {
+    ui_themes.ModernPainter base;
+
+    string name() { return "Neon Custom"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        this.base.draw_window(r, t, body, titlebar, title, focused, collapsed, can_collapse, can_resize);
+        if (focused) {
+            r.stroke_rounded_rect(body, t.window_radius, t.accent, 2.0);
+        }
+    }
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        this.base.draw_panel(r, t, bounds, title);
+    }
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.with_alpha(t.accent, 140));
+        } else {
+            this.base.draw_separator(r, t, bounds, horizontal);
+        }
+    }
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color ov, bool has_ov) {
+        this.base.draw_label(r, t, bounds, text, align, muted, ov, has_ov);
+    }
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        ui.Color fill = st.hovered ? ui.with_alpha(t.accent, 65) : ui.with_alpha(t.surface, 220);
+        if (st.variant == ui.Variant.Primary) fill = st.active ? t.accent_active : (st.hovered ? t.accent_hover : t.accent);
+        r.fill_rounded_rect(bounds, bounds.h * 0.45, fill);
+        r.stroke_rounded_rect(bounds, bounds.h * 0.45, st.hovered || st.focused ? t.accent : t.border, 1.5);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            st.variant == ui.Variant.Primary ? t.text_on_accent : t.text);
+    }
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        this.base.draw_checkbox(r, t, bounds, box, label, st);
+    }
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        this.base.draw_toggle(r, t, bounds, track, label, st);
+    }
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        this.base.draw_radio(r, t, bounds, circle, label, st);
+    }
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        this.base.draw_slider(r, t, bounds, track, ratio, label, value_text, st);
+    }
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        this.base.draw_progress(r, t, bounds, ratio, label);
+    }
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        this.base.draw_textbox(r, t, bounds, text, placeholder, caret, show_caret, st);
+    }
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        this.base.draw_header(r, t, bounds, label, open, st);
+    }
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        this.base.draw_tab(r, t, bounds, label, selected, st);
+    }
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        this.base.draw_dropdown(r, t, bounds, text, open, st);
+    }
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        this.base.draw_dropdown_popup(r, t, bounds);
+    }
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        this.base.draw_dropdown_item(r, t, bounds, text, selected, hovered);
+    }
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        this.base.draw_scrollbar(r, t, track, thumb, horizontal, st);
+    }
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        this.base.draw_tooltip(r, t, bounds, text);
+    }
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        this.base.draw_badge(r, t, bounds, text, variant);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// App state
+// ---------------------------------------------------------------------------
+
+ui.Context ctx;
+ui_sdl.Renderer2D ren;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+
+int painter_idx = 0;
+int theme_idx = 0;
+int active_tab = 0;
+int quality_idx = 1;
+int radio_choice = 0;
+bool opt_shadows = true;
+bool opt_vsync = true;
+bool opt_disabled = false;
+float volume = 0.72;
+float radius_override = 6.0;
+int click_count = 0;
+string user_name = "Loki";
+string status_msg = "Try dragging windows, switching painters, or editing themes.";
+ui.Color custom_accent = ui.hex(0x3584E4);
+
+string[] PAINTER_NAMES = ["Modern (GTK4)", "Classic (90s)", "Minimal (HUD)", "Neon (Custom)"];
+string[] THEME_NAMES   = ["Adwaita Dark", "Adwaita Light", "Nord", "Retro", "HUD Glass"];
+string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
+string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
+
+string[] log_lines = make(string[], 0);
+
+void apply_style() {
+    switch (painter_idx) {
+        case 0: ctx.set_painter(ui_themes.modern_painter());
+        case 1: ctx.set_painter(ui_themes.classic_painter());
+        case 2: ctx.set_painter(ui_themes.minimal_painter());
+        case 3: ctx.set_painter(NeonPainter{ .base = ui_themes.ModernPainter{} });
+    }
+    ui.Theme t = ui_themes.adwaita_dark();
+    switch (theme_idx) {
+        case 0: t = ui_themes.adwaita_dark();
+        case 1: t = ui_themes.adwaita_light();
+        case 2: t = ui_themes.nord();
+        case 3: t = ui_themes.retro();
+        case 4: t = ui_themes.hud();
+    }
+    t = t with {
+        accent = custom_accent,
+        accent_hover = ui.brighten(custom_accent, 22),
+        accent_active = ui.brighten(custom_accent, -24),
+        border_focus = ui.brighten(custom_accent, 28),
+        radius = radius_override,
+    };
+    ctx.set_theme(t);
+}
+
+bool! init() {
+    try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
+    Font f = load_font("examples/3d/font.ttf", 15) else null;
+    ren = ui_sdl.renderer_2d(f);
+    ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    log_lines.push("Initialized loki:ui with ModernPainter");
+    apply_style();
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == EventType.Quit) return false;
+        if (ev.type == EventType.KeyDown && ev.key == Key.Escape && !ctx.wants_text_input) return false;
+        ui_sdl.feed_event(ctx, ev);
+    }
+
+    // Background matched subtly to active theme
+    ui.Color bg = ui.brighten(ctx.theme.bg, -12);
+    set_color(int(bg.r), int(bg.g), int(bg.b), 255);
+    clear();
+
+    ctx.begin(float(window_width()), float(window_height()), dt);
+
+    // Window 1: Style & Plugin Switcher
+    if (ctx.begin_window("style_win", "Style & Draw Plugin", ui.rect(24, 24, 340, 470))) {
+        ctx.muted_label("Swap draw plugin or theme live:");
+        int np = ctx.dropdown("painter", PAINTER_NAMES, painter_idx);
+        if (np != painter_idx) {
+            painter_idx = np;
+            apply_style();
+            log_lines.push("Switched painter -> " + PAINTER_NAMES[painter_idx]);
+        }
+        int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
+        if (nt != theme_idx) {
+            theme_idx = nt;
+            // Sync accent swatch to the new preset's accent
+            ui.Theme base = ui_themes.adwaita_dark();
+            switch (theme_idx) {
+                case 0: base = ui_themes.adwaita_dark();
+                case 1: base = ui_themes.adwaita_light();
+                case 2: base = ui_themes.nord();
+                case 3: base = ui_themes.retro();
+                case 4: base = ui_themes.hud();
+            }
+            custom_accent = base.accent;
+            radius_override = base.radius;
+            apply_style();
+            log_lines.push("Switched theme -> " + THEME_NAMES[theme_idx]);
+        }
+
+        ctx.separator();
+        float nr = ctx.slider("Corner Radius", radius_override, 0.0, 14.0, "{:.1f} px");
+        if (nr != radius_override) {
+            radius_override = nr;
+            apply_style();
+        }
+
+        if (ctx.header("Accent Color Picker", true)) {
+            ui.Color nc = ctx.color_picker("accent", custom_accent);
+            if (nc != custom_accent) {
+                custom_accent = nc;
+                apply_style();
+            }
+        }
+
+        ctx.separator();
+        if (ctx.button("Test JSON Theme Round-Trip", ui.Variant.Secondary)) {
+            string j = ui_themes.to_json(ctx.theme);
+            ui.Theme loaded = ui_themes.from_json(j) else ctx.theme;
+            ctx.set_theme(loaded);
+            status_msg = format("Theme JSON round-trip ok ({} bytes)", j.len);
+            log_lines.push(status_msg);
+        }
+        ctx.tooltip("Serializes ui.Theme to JSON via loki:json and reloads it");
+        ctx.end_window();
+    }
+
+    // Window 2: Widget Showcase (Tabs + Boxes + Controls)
+    if (ctx.begin_window("widgets_win", "Widget Gallery", ui.rect(390, 24, 460, 560))) {
+        active_tab = ctx.tabs("main_tabs", TAB_NAMES, active_tab);
+        ctx.spacer(4);
+
+        if (active_tab == 0) {
+            ctx.columns(3);
+            if (ctx.button("Primary", ui.Variant.Primary)) { click_count += 1; log_lines.push("Primary clicked"); }
+            ctx.tooltip("Primary accent button");
+            if (ctx.button("Success", ui.Variant.Success)) { click_count += 1; log_lines.push("Success clicked"); }
+            if (ctx.button("Danger", ui.Variant.Danger))   { click_count = 0; log_lines.push("Counter reset"); }
+            ctx.reset_row();
+
+            ctx.row([0.0, 90.0]);
+            ctx.label(format("Clicks: {}", click_count));
+            ctx.badge(click_count > 0 ? "ACTIVE" : "IDLE", click_count > 0 ? ui.Variant.Success : ui.Variant.Secondary);
+            ctx.reset_row();
+
+            ctx.separator();
+            opt_shadows = ctx.checkbox("Enable soft shadows", opt_shadows);
+            opt_vsync   = ctx.toggle("VSync enabled", opt_vsync);
+            opt_disabled = ctx.toggle("Disable inputs below", opt_disabled);
+
+            ctx.push_disabled(opt_disabled);
+            ctx.separator();
+            volume = ctx.slider("Master Volume", volume, 0.0, 1.0, "{:.0%}");
+            ctx.progress(volume, format("Output {:.0f}%", volume * 100.0));
+
+            ctx.label("Display Name:");
+            user_name = ctx.textbox("username", user_name, "Enter your name...");
+            if (ctx.submitted) {
+                status_msg = "Hello, " + user_name + "!";
+                log_lines.push(status_msg);
+            }
+
+            ctx.label("Graphics Quality:");
+            quality_idx = ctx.dropdown("quality", QUALITIES, quality_idx);
+
+            if (ctx.header("Radio Group", true)) {
+                ctx.columns(3);
+                if (ctx.radio("2D", radio_choice == 0)) radio_choice = 0;
+                if (ctx.radio("Canvas", radio_choice == 1)) radio_choice = 1;
+                if (ctx.radio("GPU", radio_choice == 2)) radio_choice = 2;
+                ctx.reset_row();
+            }
+            ctx.pop_disabled();
+        } else if (active_tab == 1) {
+            ctx.label("Current Painter: " + ctx.painter.name());
+            ctx.muted_label("loki:ui separates layout/state from rendering and painting.");
+            ctx.separator();
+            ctx.begin_panel("palette_preview", "Palette Swatches", 220.0, true);
+            ctx.colored_label("Primary Text", ctx.theme.text);
+            ctx.colored_label("Muted Text", ctx.theme.text_muted);
+            ctx.colored_label("Accent Color", ctx.theme.accent);
+            ctx.colored_label("Success Color", ctx.theme.success);
+            ctx.colored_label("Warning Color", ctx.theme.warning);
+            ctx.colored_label("Danger Color", ctx.theme.danger);
+            ctx.end_panel();
+        } else {
+            ctx.begin_panel("event_log", "Event Log", 380.0, true);
+            for (int i = 0; i < log_lines.len; i++) {
+                ctx.muted_label(format("{}. {}", i + 1, log_lines[i]));
+            }
+            ctx.end_panel();
+            if (ctx.button("Clear Log", ui.Variant.Ghost)) log_lines.clear();
+        }
+        ctx.end_window();
+    }
+
+    // Docked bottom status bar (no window frame needed)
+    float wh = float(window_height());
+    float ww = float(window_width());
+    ctx.begin_area(ui.rect(0, wh - 34, ww, 34), 4.0, false);
+    ctx.row([0.0, 220.0], 26.0);
+    ctx.muted_label("  " + status_msg);
+    ctx.muted_label(format("Painter: {}  ", ctx.painter.name()), ui.Align.End);
+    ctx.end_area();
+
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
+}

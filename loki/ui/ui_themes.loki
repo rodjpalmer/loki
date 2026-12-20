@@ -1,0 +1,924 @@
+// loki:ui_themes - Separate pluggable draw plugins (ui.Painter implementations),
+// curated GTK/microui/HUD theme presets, and JSON theme load/save.
+
+import "loki:ui";
+import "loki:json";
+
+// ---------------------------------------------------------------------------
+// Theme presets (all ui.Theme value structs — tweak with `t with { ... }`)
+// ---------------------------------------------------------------------------
+
+ui.Theme dark() {
+    return ui.default_theme();
+}
+
+ui.Theme adwaita_dark() {
+    return ui.Theme{
+        .bg                = ui.hex(0x242424, 248),
+        .panel             = ui.hex(0x2D2D2D, 248),
+        .surface           = ui.hex(0x383838, 255),
+        .surface_hover     = ui.hex(0x454545, 255),
+        .surface_active    = ui.hex(0x2E2E2E, 255),
+        .accent            = ui.hex(0x3584E4, 255),
+        .accent_hover      = ui.hex(0x4D94EB, 255),
+        .accent_active     = ui.hex(0x1C71D8, 255),
+        .text              = ui.hex(0xFFFFFF, 255),
+        .text_muted        = ui.hex(0xA6A6A6, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x4A4A4A, 255),
+        .border_focus      = ui.hex(0x78AEED, 255),
+        .title_bg          = ui.hex(0x303030, 255),
+        .title_bg_inactive = ui.hex(0x262626, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0x1E1E1E, 180),
+        .scrollbar_thumb   = ui.hex(0x636363, 220),
+        .danger            = ui.hex(0xE01B24, 255),
+        .success           = ui.hex(0x2EC27E, 255),
+        .warning           = ui.hex(0xE5A50A, 255),
+        .shadow            = ui.rgba(0, 0, 0, 125),
+
+        .radius            = 6.0,
+        .window_radius     = 10.0,
+        .border_width      = 1.0,
+        .padding           = 12.0,
+        .spacing           = 6.0,
+        .row_height        = 30.0,
+        .title_height      = 32.0,
+        .scrollbar_size    = 9.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 8.5,
+        .checkbox_size     = 18.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+ui.Theme adwaita_light() {
+    return ui.Theme{
+        .bg                = ui.hex(0xFAFAFA, 250),
+        .panel             = ui.hex(0xF0F0F0, 250),
+        .surface           = ui.hex(0xE4E4E6, 255),
+        .surface_hover     = ui.hex(0xD8D8DC, 255),
+        .surface_active    = ui.hex(0xC9C9CF, 255),
+        .accent            = ui.hex(0x3584E4, 255),
+        .accent_hover      = ui.hex(0x1C71D8, 255),
+        .accent_active     = ui.hex(0x1A5FB4, 255),
+        .text              = ui.hex(0x242424, 255),
+        .text_muted        = ui.hex(0x6B6B72, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0xC8C8CE, 255),
+        .border_focus      = ui.hex(0x3584E4, 255),
+        .title_bg          = ui.hex(0xEBEBEC, 255),
+        .title_bg_inactive = ui.hex(0xF5F5F6, 255),
+        .title_text        = ui.hex(0x242424, 255),
+        .scrollbar_bg      = ui.hex(0xE8E8EA, 200),
+        .scrollbar_thumb   = ui.hex(0xAEAEB6, 230),
+        .danger            = ui.hex(0xC01C28, 255),
+        .success           = ui.hex(0x26A269, 255),
+        .warning           = ui.hex(0xC64600, 255),
+        .shadow            = ui.rgba(0, 0, 0, 55),
+
+        .radius            = 6.0,
+        .window_radius     = 10.0,
+        .border_width      = 1.0,
+        .padding           = 12.0,
+        .spacing           = 6.0,
+        .row_height        = 30.0,
+        .title_height      = 32.0,
+        .scrollbar_size    = 9.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 8.5,
+        .checkbox_size     = 18.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+ui.Theme light() {
+    return adwaita_light();
+}
+
+ui.Theme nord() {
+    return ui.Theme{
+        .bg                = ui.hex(0x2E3440, 246),
+        .panel             = ui.hex(0x3B4252, 246),
+        .surface           = ui.hex(0x434C5E, 255),
+        .surface_hover     = ui.hex(0x4C566A, 255),
+        .surface_active    = ui.hex(0x353C4A, 255),
+        .accent            = ui.hex(0x88C0D0, 255),
+        .accent_hover      = ui.hex(0x8FBCBB, 255),
+        .accent_active     = ui.hex(0x5E81AC, 255),
+        .text              = ui.hex(0xECEFF4, 255),
+        .text_muted        = ui.hex(0xB8C2D4, 255),
+        .text_on_accent    = ui.hex(0x2E3440, 255),
+        .border            = ui.hex(0x556077, 255),
+        .border_focus      = ui.hex(0x88C0D0, 255),
+        .title_bg          = ui.hex(0x3B4252, 255),
+        .title_bg_inactive = ui.hex(0x2E3440, 255),
+        .title_text        = ui.hex(0xECEFF4, 255),
+        .scrollbar_bg      = ui.hex(0x272C36, 180),
+        .scrollbar_thumb   = ui.hex(0x5E81AC, 220),
+        .danger            = ui.hex(0xBF616A, 255),
+        .success           = ui.hex(0xA3BE8C, 255),
+        .warning           = ui.hex(0xEBCB8B, 255),
+        .shadow            = ui.rgba(10, 14, 22, 120),
+
+        .radius            = 5.0,
+        .window_radius     = 7.0,
+        .border_width      = 1.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 28.0,
+        .title_height      = 30.0,
+        .scrollbar_size    = 9.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 8.0,
+        .checkbox_size     = 18.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+// 90s workstation / GTK2 / microui classic palette (pairs with ClassicPainter)
+ui.Theme retro() {
+    return ui.Theme{
+        .bg                = ui.hex(0xC6C3C6, 255),
+        .panel             = ui.hex(0xD4D0C8, 255),
+        .surface           = ui.hex(0xD4D0C8, 255),
+        .surface_hover     = ui.hex(0xDFDCD5, 255),
+        .surface_active    = ui.hex(0xB8B4AC, 255),
+        .accent            = ui.hex(0x0A246A, 255),
+        .accent_hover      = ui.hex(0x1E4296, 255),
+        .accent_active     = ui.hex(0x06184A, 255),
+        .text              = ui.hex(0x101010, 255),
+        .text_muted        = ui.hex(0x585858, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x6E6C68, 255),
+        .border_focus      = ui.hex(0x0A246A, 255),
+        .title_bg          = ui.hex(0x0A246A, 255),
+        .title_bg_inactive = ui.hex(0x808080, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0xE8E6E0, 255),
+        .scrollbar_thumb   = ui.hex(0xC0BCB4, 255),
+        .danger            = ui.hex(0xB02020, 255),
+        .success           = ui.hex(0x1E7A38, 255),
+        .warning           = ui.hex(0xB87A00, 255),
+        .shadow            = ui.rgba(0, 0, 0, 80),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 8.0,
+        .spacing           = 5.0,
+        .row_height        = 26.0,
+        .title_height      = 26.0,
+        .scrollbar_size    = 14.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 1.0,
+    };
+}
+
+// Translucent glass HUD palette (pairs with MinimalPainter for 3D overlays)
+ui.Theme hud() {
+    return ui.Theme{
+        .bg                = ui.rgba(12, 18, 28, 195),
+        .panel             = ui.rgba(18, 26, 40, 185),
+        .surface           = ui.rgba(26, 38, 56, 200),
+        .surface_hover     = ui.rgba(38, 58, 86, 220),
+        .surface_active    = ui.rgba(20, 32, 48, 230),
+        .accent            = ui.hex(0x00D4FF, 255),
+        .accent_hover      = ui.hex(0x5CE5FF, 255),
+        .accent_active     = ui.hex(0x009EC2, 255),
+        .text              = ui.hex(0xE8F6FF, 255),
+        .text_muted        = ui.hex(0x7EA4BE, 255),
+        .text_on_accent    = ui.hex(0x061622, 255),
+        .border            = ui.rgba(0, 212, 255, 110),
+        .border_focus      = ui.hex(0x00D4FF, 255),
+        .title_bg          = ui.rgba(0, 180, 220, 48),
+        .title_bg_inactive = ui.rgba(20, 32, 48, 140),
+        .title_text        = ui.hex(0xA6F2FF, 255),
+        .scrollbar_bg      = ui.rgba(10, 16, 24, 140),
+        .scrollbar_thumb   = ui.rgba(0, 212, 255, 150),
+        .danger            = ui.hex(0xFF4D6D, 255),
+        .success           = ui.hex(0x00E59B, 255),
+        .warning           = ui.hex(0xFFB703, 255),
+        .shadow            = ui.rgba(0, 0, 0, 100),
+
+        .radius            = 2.0,
+        .window_radius     = 2.0,
+        .border_width      = 1.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 28.0,
+        .scrollbar_size    = 7.0,
+        .slider_height     = 4.0,
+        .slider_knob       = 6.5,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 1.5,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// JSON theme serialization
+// ---------------------------------------------------------------------------
+
+string to_json(ui.Theme t) {
+    return json.encode_pretty(t);
+}
+
+ui.Theme! from_json(string text) {
+    Any raw = try json.decode(text, type_of(ui.Theme));
+    return ui.Theme(raw);
+}
+
+// ---------------------------------------------------------------------------
+// Shared helper
+// ---------------------------------------------------------------------------
+
+ui.Color _variant_fill(ui.Theme t, ui.WidgetState st) {
+    ui.Color base = t.surface;
+    if (st.variant == ui.Variant.Primary) base = t.accent;
+    else if (st.variant == ui.Variant.Danger) base = t.danger;
+    else if (st.variant == ui.Variant.Success) base = t.success;
+    else if (st.variant == ui.Variant.Ghost) base = ui.with_alpha(t.surface, 0);
+
+    if (st.disabled) return ui.with_alpha(base, int(base.a) / 2);
+    if (st.active) {
+        if (st.variant == ui.Variant.Primary) return t.accent_active;
+        if (st.variant == ui.Variant.Ghost) return ui.with_alpha(t.surface_active, 160);
+        return ui.brighten(base, -18);
+    }
+    if (st.hovered) {
+        if (st.variant == ui.Variant.Primary) return t.accent_hover;
+        if (st.variant == ui.Variant.Ghost) return ui.with_alpha(t.surface_hover, 150);
+        return ui.brighten(base, 14);
+    }
+    return base;
+}
+
+ui.Color _variant_text(ui.Theme t, ui.WidgetState st) {
+    ui.Color c = t.text;
+    if (st.variant == ui.Variant.Primary || st.variant == ui.Variant.Danger || st.variant == ui.Variant.Success) {
+        c = t.text_on_accent;
+    }
+    if (st.disabled) return ui.with_alpha(c, 130);
+    return c;
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 1: ModernPainter (GTK4 / Adwaita-inspired rounded + soft shadows)
+// ---------------------------------------------------------------------------
+
+class ModernPainter {
+    string name() { return "Modern"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        // Soft drop shadow
+        ui.Rect sh = ui.Rect{ .x = body.x + 3.0, .y = body.y + 5.0, .w = body.w, .h = body.h };
+        r.fill_rounded_rect(sh, t.window_radius + 2.0, t.shadow);
+
+        // Body
+        r.fill_rounded_rect(body, t.window_radius, t.bg);
+
+        // Titlebar
+        if (titlebar.h > 0.0) {
+            ui.Color tb = focused ? t.title_bg : t.title_bg_inactive;
+            r.fill_rounded_rect(titlebar, t.window_radius, tb);
+            if (!collapsed && t.window_radius > 0.0) {
+                // Square off bottom edge of titlebar
+                float sq = min(t.window_radius, titlebar.h * 0.5);
+                r.fill_rect(ui.Rect{ .x = titlebar.x, .y = titlebar.y + titlebar.h - sq, .w = titlebar.w, .h = sq }, tb);
+                r.draw_line(titlebar.x, titlebar.y + titlebar.h, titlebar.x + titlebar.w, titlebar.y + titlebar.h, ui.with_alpha(t.border, 150));
+            }
+            float ty = titlebar.y + (titlebar.h - r.line_height()) * 0.5;
+            r.draw_text(title, titlebar.x + t.padding, ty, focused ? t.title_text : t.text_muted);
+
+            if (can_collapse) {
+                float cx = titlebar.x + titlebar.w - titlebar.h * 0.5;
+                float cy = titlebar.y + titlebar.h * 0.5;
+                float s = 4.5;
+                if (collapsed) {
+                    r.fill_triangle(cx - s * 0.6, cy - s, cx + s, cy, cx - s * 0.6, cy + s, t.text_muted);
+                } else {
+                    r.fill_triangle(cx - s, cy - s * 0.5, cx + s, cy - s * 0.5, cx, cy + s * 0.8, t.text_muted);
+                }
+            }
+        }
+
+        // Border
+        r.stroke_rounded_rect(body, t.window_radius, focused ? t.border_focus : t.border, t.border_width);
+
+        // Subtle resize grip
+        if (!collapsed && can_resize) {
+            float rx = body.x + body.w - 4.0;
+            float ry = body.y + body.h - 4.0;
+            ui.Color gc = ui.with_alpha(t.text_muted, 130);
+            r.draw_line(rx - 9.0, ry, rx, ry - 9.0, gc);
+            r.draw_line(rx - 5.0, ry, rx, ry - 5.0, gc);
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rounded_rect(bounds, t.radius, t.panel);
+        r.stroke_rounded_rect(bounds, t.radius, ui.with_alpha(t.border, 180), t.border_width);
+        if (title != "") {
+            r.draw_text(title, bounds.x + t.padding, bounds.y + 5.0, t.text_muted);
+        }
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        ui.Color c = ui.with_alpha(t.border, 140);
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, c);
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, c);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        r.draw_text(text, tx, ty, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        ui.Color fill = _variant_fill(t, st);
+        if (fill.a > 0) {
+            r.fill_rounded_rect(bounds, t.radius, fill);
+            // Subtle top highlight sheen for depth
+            if (!st.active && !st.disabled && st.variant != ui.Variant.Ghost) {
+                ui.Rect hi = ui.Rect{ .x = bounds.x + 1.0, .y = bounds.y + 1.0, .w = max(bounds.w - 2.0, 0.0), .h = max(bounds.h * 0.45, 0.0) };
+                r.fill_gradient_rect(hi, ui.rgba(255, 255, 255, 22), ui.rgba(255, 255, 255, 0), false);
+            }
+        }
+        if (st.variant != ui.Variant.Ghost || st.hovered || st.focused) {
+            ui.Color bc = st.focused ? t.border_focus : (st.variant == ui.Variant.Primary ? ui.with_alpha(t.accent_hover, 180) : t.border);
+            r.stroke_rounded_rect(bounds, t.radius, bc, st.focused ? t.focus_ring : t.border_width);
+        }
+        float tw = r.measure_text(label);
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5 + (st.active ? 1.0 : 0.0);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, ty, _variant_text(t, st));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        ui.Color bg = st.checked ? t.accent : (st.hovered ? t.surface_hover : t.surface);
+        if (st.disabled) bg = ui.with_alpha(bg, 120);
+        r.fill_rounded_rect(box, min(t.radius, 4.0), bg);
+        r.stroke_rounded_rect(box, min(t.radius, 4.0), st.focused || st.hovered ? t.border_focus : t.border, st.focused ? t.focus_ring : t.border_width);
+        if (st.checked) {
+            float x0 = box.x + box.w * 0.22;
+            float y0 = box.y + box.h * 0.52;
+            float x1 = box.x + box.w * 0.42;
+            float y1 = box.y + box.h * 0.74;
+            float x2 = box.x + box.w * 0.78;
+            float y2 = box.y + box.h * 0.28;
+            r.draw_line(x0, y0, x1, y1, t.text_on_accent);
+            r.draw_line(x1, y1, x2, y2, t.text_on_accent);
+            r.draw_line(x0, y0 + 1.0, x1, y1 + 1.0, t.text_on_accent);
+            r.draw_line(x1, y1 + 1.0, x2, y2 + 1.0, t.text_on_accent);
+        }
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        float rad = track.h * 0.5;
+        ui.Color bg = st.checked ? (st.hovered ? t.accent_hover : t.accent) : (st.hovered ? t.surface_hover : t.surface);
+        r.fill_rounded_rect(track, rad, bg);
+        r.stroke_rounded_rect(track, rad, st.focused ? t.border_focus : ui.with_alpha(t.border, 180), t.border_width);
+        float kr = track.h * 0.36;
+        float kx = st.checked ? (track.x + track.w - rad) : (track.x + rad);
+        float cy = track.y + rad;
+        r.fill_circle(kx, cy + 1.0, kr, ui.rgba(0, 0, 0, 55));
+        r.fill_circle(kx, cy, kr, t.text_on_accent);
+        r.draw_text(label, track.x + track.w + 10.0, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(cx, cy, rad, st.checked ? t.accent : (st.hovered ? t.surface_hover : t.surface));
+        r.stroke_circle(cx, cy, rad, st.focused || st.checked ? t.border_focus : t.border, t.border_width);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.4, t.text_on_accent);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y + 1.0, st.disabled ? t.text_muted : t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y + 1.0, t.text_muted);
+        }
+        float rad = track.h * 0.5;
+        r.fill_rounded_rect(track, rad, t.surface);
+        ui.Rect filled = ui.Rect{ .x = track.x, .y = track.y, .w = max(track.w * ratio, track.h), .h = track.h };
+        if (ratio > 0.001) r.fill_rounded_rect(filled, rad, st.active ? t.accent_hover : t.accent);
+        float kx = track.x + track.w * ratio;
+        float ky = track.y + track.h * 0.5;
+        float kr = st.active ? t.slider_knob + 1.0 : t.slider_knob;
+        r.fill_circle(kx, ky + 1.0, kr, ui.rgba(0, 0, 0, 70));
+        r.fill_circle(kx, ky, kr, t.text_on_accent);
+        r.stroke_circle(kx, ky, kr, st.hovered || st.active || st.focused ? t.accent : t.border, 1.5);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        float rad = min(t.radius, bounds.h * 0.5);
+        r.fill_rounded_rect(bounds, rad, t.surface);
+        if (ratio > 0.005) {
+            ui.Rect fill = ui.Rect{ .x = bounds.x, .y = bounds.y, .w = max(bounds.w * ratio, rad * 2.0), .h = bounds.h };
+            r.fill_rounded_rect(fill, rad, t.accent);
+        }
+        r.stroke_rounded_rect(bounds, rad, ui.with_alpha(t.border, 180), t.border_width);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rounded_rect(bounds, t.radius, ui.brighten(t.bg, -6));
+        r.stroke_rounded_rect(bounds, t.radius, st.focused ? t.border_focus : (st.hovered ? ui.brighten(t.border, 20) : t.border),
+            st.focused ? t.focus_ring : t.border_width);
+        float tx = bounds.x + 8.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) {
+            r.draw_text(placeholder, tx, ty, t.text_muted);
+        } else {
+            r.draw_text(text, tx, ty, st.disabled ? t.text_muted : t.text);
+        }
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.fill_rect(ui.Rect{ .x = cx, .y = bounds.y + 5.0, .w = 2.0, .h = max(bounds.h - 10.0, 2.0) }, t.accent);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rounded_rect(bounds, t.radius, st.hovered ? t.surface_hover : t.surface);
+        float cx = bounds.x + 12.0;
+        float cy = bounds.y + bounds.h * 0.5;
+        float s = 4.0;
+        if (open) {
+            r.fill_triangle(cx - s, cy - s * 0.5, cx + s, cy - s * 0.5, cx, cy + s * 0.8, t.accent);
+        } else {
+            r.fill_triangle(cx - s * 0.5, cy - s, cx + s * 0.9, cy, cx - s * 0.5, cy + s, t.text_muted);
+        }
+        r.draw_text(label, bounds.x + 24.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        if (selected) {
+            r.fill_rounded_rect(bounds, min(t.radius, 5.0), t.surface);
+            r.fill_rect(ui.Rect{ .x = bounds.x + 4.0, .y = bounds.y + bounds.h - 2.5, .w = max(bounds.w - 8.0, 0.0), .h = 2.5 }, t.accent);
+        } else if (st.hovered) {
+            r.fill_rounded_rect(bounds, min(t.radius, 5.0), ui.with_alpha(t.surface_hover, 140));
+        }
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            selected ? t.text : t.text_muted);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rounded_rect(bounds, t.radius, st.hovered || open ? t.surface_hover : t.surface);
+        r.stroke_rounded_rect(bounds, t.radius, open || st.focused ? t.border_focus : t.border, open || st.focused ? t.focus_ring : t.border_width);
+        r.draw_text(text, bounds.x + 10.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        float cx = bounds.x + bounds.w - 14.0;
+        float cy = bounds.y + bounds.h * 0.5;
+        float s = 4.0;
+        if (open) r.fill_triangle(cx - s, cy + s * 0.5, cx + s, cy + s * 0.5, cx, cy - s * 0.8, t.accent);
+        else r.fill_triangle(cx - s, cy - s * 0.5, cx + s, cy - s * 0.5, cx, cy + s * 0.8, t.text_muted);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        ui.Rect sh = ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 4.0, .w = bounds.w, .h = bounds.h };
+        r.fill_rounded_rect(sh, t.radius, t.shadow);
+        r.fill_rounded_rect(bounds, t.radius, t.panel);
+        r.stroke_rounded_rect(bounds, t.radius, t.border_focus, t.border_width);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rounded_rect(bounds, min(t.radius, 4.0), t.accent);
+        else if (selected) r.fill_rounded_rect(bounds, min(t.radius, 4.0), t.surface_hover);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            hovered ? t.text_on_accent : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        float rad = min(track.w, track.h) * 0.5;
+        r.fill_rounded_rect(track, rad, t.scrollbar_bg);
+        ui.Rect inset = thumb.inset(1.0);
+        r.fill_rounded_rect(inset, max(rad - 1.0, 1.0), st.hovered || st.active ? t.accent : t.scrollbar_thumb);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rounded_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 3.0, .w = bounds.w, .h = bounds.h }, t.radius, t.shadow);
+        r.fill_rounded_rect(bounds, t.radius, t.panel);
+        r.stroke_rounded_rect(bounds, t.radius, t.border_focus, t.border_width);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        ui.Color bg = t.accent;
+        if (variant == ui.Variant.Danger) bg = t.danger;
+        else if (variant == ui.Variant.Success) bg = t.success;
+        else if (variant == ui.Variant.Secondary) bg = t.surface_hover;
+        float rad = bounds.h * 0.5;
+        r.fill_rounded_rect(bounds, rad, bg);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            variant == ui.Variant.Secondary ? t.text : t.text_on_accent);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 2: ClassicPainter (90s beveled / GTK2 / microui workstation style)
+// ---------------------------------------------------------------------------
+
+class ClassicPainter {
+    string name() { return "Classic"; }
+
+    void _bevel(ui.Renderer r, ui.Rect b, bool sunken, ui.Theme t) {
+        ui.Color hi = sunken ? ui.brighten(t.border, -35) : ui.brighten(t.surface, 42);
+        ui.Color lo = sunken ? ui.brighten(t.surface, 42) : ui.brighten(t.border, -35);
+        r.draw_line(b.x, b.y, b.x + b.w - 1.0, b.y, hi);
+        r.draw_line(b.x, b.y, b.x, b.y + b.h - 1.0, hi);
+        r.draw_line(b.x, b.y + b.h - 1.0, b.x + b.w - 1.0, b.y + b.h - 1.0, lo);
+        r.draw_line(b.x + b.w - 1.0, b.y, b.x + b.w - 1.0, b.y + b.h - 1.0, lo);
+    }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(ui.Rect{ .x = body.x + 2.0, .y = body.y + 2.0, .w = body.w, .h = body.h }, t.shadow);
+        r.fill_rect(body, t.bg);
+        this._bevel(r, body, false, t);
+        if (titlebar.h > 0.0) {
+            ui.Rect tb = ui.Rect{ .x = titlebar.x + 2.0, .y = titlebar.y + 2.0, .w = max(titlebar.w - 4.0, 0.0), .h = max(titlebar.h - 3.0, 0.0) };
+            ui.Color c1 = focused ? t.title_bg : t.title_bg_inactive;
+            ui.Color c2 = ui.brighten(c1, 36);
+            r.fill_gradient_rect(tb, c1, c2, true);
+            r.draw_text(title, tb.x + 6.0, tb.y + (tb.h - r.line_height()) * 0.5, t.title_text);
+            if (can_collapse) {
+                ui.Rect cb = ui.Rect{ .x = tb.x + tb.w - tb.h + 2.0, .y = tb.y + 2.0, .w = tb.h - 4.0, .h = tb.h - 4.0 };
+                r.fill_rect(cb, t.surface);
+                this._bevel(r, cb, false, t);
+                string sym = collapsed ? "+" : "-";
+                float sw = r.measure_text(sym);
+                r.draw_text(sym, cb.x + (cb.w - sw) * 0.5, cb.y + (cb.h - r.line_height()) * 0.5, t.text);
+            }
+        }
+        if (!collapsed && can_resize) {
+            float rx = body.x + body.w - 3.0;
+            float ry = body.y + body.h - 3.0;
+            r.draw_line(rx - 9.0, ry, rx, ry - 9.0, t.border);
+            r.draw_line(rx - 5.0, ry, rx, ry - 5.0, t.border);
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        this._bevel(r, bounds, true, t);
+        if (title != "") r.draw_text(title, bounds.x + 6.0, bounds.y + 4.0, t.text_muted);
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.brighten(t.border, -20));
+            r.draw_line(bounds.x, y + 1.0, bounds.x + bounds.w, y + 1.0, ui.brighten(t.surface, 36));
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, ui.brighten(t.border, -20));
+            r.draw_line(x + 1.0, bounds.y, x + 1.0, bounds.y + bounds.h, ui.brighten(t.surface, 36));
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        r.fill_rect(bounds, _variant_fill(t, st));
+        this._bevel(r, bounds, st.active, t);
+        if (st.focused) r.stroke_rect(bounds.inset(2.0), t.border_focus, 1.0);
+        float tw = r.measure_text(label);
+        float off = st.active ? 1.0 : 0.0;
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5 + off, bounds.y + (bounds.h - r.line_height()) * 0.5 + off, _variant_text(t, st));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, ui.brighten(t.bg, 25));
+        this._bevel(r, box, true, t);
+        if (st.checked) {
+            r.fill_rect(box.inset(4.0), t.accent);
+        }
+        r.draw_text(label, box.x + box.w + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, st.checked ? t.accent : ui.brighten(t.bg, -12));
+        this._bevel(r, track, true, t);
+        float kw = track.w * 0.45;
+        ui.Rect knob = ui.Rect{ .x = st.checked ? (track.x + track.w - kw - 1.0) : (track.x + 1.0), .y = track.y + 1.0, .w = kw, .h = track.h - 2.0 };
+        r.fill_rect(knob, t.surface);
+        this._bevel(r, knob, false, t);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(cx, cy, rad, ui.brighten(t.bg, 25));
+        r.stroke_circle(cx, cy, rad, t.border, 1.5);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.45, t.accent);
+        r.draw_text(label, circle.x + circle.w + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.text_muted);
+        }
+        r.fill_rect(track, ui.brighten(t.bg, -18));
+        this._bevel(r, track, true, t);
+        float kw = 12.0;
+        float kh = 18.0;
+        ui.Rect knob = ui.Rect{ .x = track.x + track.w * ratio - kw * 0.5, .y = track.y + (track.h - kh) * 0.5, .w = kw, .h = kh };
+        r.fill_rect(knob, st.hovered || st.active ? t.surface_hover : t.surface);
+        this._bevel(r, knob, st.active, t);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, ui.brighten(t.bg, -14));
+        this._bevel(r, bounds, true, t);
+        ui.Rect inner = bounds.inset(2.0);
+        r.fill_rect(ui.Rect{ .x = inner.x, .y = inner.y, .w = inner.w * ratio, .h = inner.h }, t.accent);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+                ratio > 0.5 ? t.text_on_accent : t.text);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.brighten(t.bg, 30));
+        this._bevel(r, bounds, true, t);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.text);
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.draw_line(cx, bounds.y + 4.0, cx, bounds.y + bounds.h - 4.0, t.text);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, st.hovered ? t.surface_hover : t.surface);
+        this._bevel(r, bounds, false, t);
+        r.draw_text((open ? "[-] " : "[+] ") + label, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.bg : t.surface);
+        this._bevel(r, bounds, !selected, t);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.text : t.text_muted);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.brighten(t.bg, 25));
+        this._bevel(r, bounds, true, t);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        ui.Rect btn = ui.Rect{ .x = bounds.x + bounds.w - bounds.h + 2.0, .y = bounds.y + 2.0, .w = bounds.h - 4.0, .h = bounds.h - 4.0 };
+        r.fill_rect(btn, t.surface);
+        this._bevel(r, btn, open, t);
+        float cx = btn.x + btn.w * 0.5;
+        float cy = btn.y + btn.h * 0.5;
+        r.fill_triangle(cx - 4.0, cy - 2.0, cx + 4.0, cy - 2.0, cx, cy + 3.0, t.text);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, ui.brighten(t.bg, 25));
+        r.stroke_rect(bounds, t.border, 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered || selected) r.fill_rect(bounds, t.accent);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            hovered || selected ? t.text_on_accent : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        r.fill_rect(thumb, t.scrollbar_thumb);
+        this._bevel(r, thumb, false, t);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, ui.hex(0xFFFFE1, 255));
+        r.stroke_rect(bounds, ui.hex(0x000000, 255), 1.0);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0x101010, 255));
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        ui.Color bg = t.accent;
+        if (variant == ui.Variant.Danger) bg = t.danger;
+        else if (variant == ui.Variant.Success) bg = t.success;
+        r.fill_rect(bounds, bg);
+        this._bevel(r, bounds, false, t);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text_on_accent);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 3: MinimalPainter (flat translucent wireframe — ideal for 3D HUDs)
+// ---------------------------------------------------------------------------
+
+class MinimalPainter {
+    string name() { return "Minimal"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(body, t.bg);
+        if (titlebar.h > 0.0) {
+            r.fill_rect(titlebar, focused ? t.title_bg : t.title_bg_inactive);
+            // Crisp accent top bar
+            if (focused) r.fill_rect(ui.Rect{ .x = titlebar.x, .y = titlebar.y, .w = titlebar.w, .h = 2.0 }, t.accent);
+            r.draw_text(title, titlebar.x + 8.0, titlebar.y + (titlebar.h - r.line_height()) * 0.5, t.title_text);
+            if (can_collapse) {
+                string sym = collapsed ? "+" : "-";
+                r.draw_text(sym, titlebar.x + titlebar.w - 16.0, titlebar.y + (titlebar.h - r.line_height()) * 0.5, t.accent);
+            }
+        }
+        r.stroke_rect(body, focused ? t.border_focus : t.border, 1.0);
+        if (!collapsed && can_resize) {
+            float rx = body.x + body.w;
+            float ry = body.y + body.h;
+            r.fill_triangle(rx - 10.0, ry, rx, ry - 10.0, rx, ry, ui.with_alpha(t.accent, 140));
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, t.border, 1.0);
+        if (title != "") r.draw_text(title, bounds.x + 8.0, bounds.y + 4.0, t.accent);
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, t.border);
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, t.border);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        ui.Color fill = _variant_fill(t, st);
+        r.fill_rect(bounds, fill);
+        r.stroke_rect(bounds, st.hovered || st.focused ? t.accent : t.border, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, _variant_text(t, st));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, t.surface);
+        r.stroke_rect(box, st.checked || st.hovered ? t.accent : t.border, 1.0);
+        if (st.checked) r.fill_rect(box.inset(3.0), t.accent);
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, t.surface);
+        r.stroke_rect(track, st.checked ? t.accent : t.border, 1.0);
+        float kw = track.w * 0.45;
+        ui.Rect knob = ui.Rect{ .x = st.checked ? (track.x + track.w - kw - 2.0) : (track.x + 2.0), .y = track.y + 2.0, .w = kw, .h = track.h - 4.0 };
+        r.fill_rect(knob, st.checked ? t.accent : t.text_muted);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.stroke_circle(cx, cy, rad, st.checked || st.hovered ? t.accent : t.border, 1.0);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.48, t.accent);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.accent);
+        }
+        r.fill_rect(track, t.surface);
+        r.fill_rect(ui.Rect{ .x = track.x, .y = track.y, .w = track.w * ratio, .h = track.h }, t.accent);
+        float kx = track.x + track.w * ratio;
+        r.fill_rect(ui.Rect{ .x = kx - 3.0, .y = track.y - 4.0, .w = 6.0, .h = track.h + 8.0 }, st.active ? t.text : t.accent);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.surface);
+        r.fill_rect(ui.Rect{ .x = bounds.x, .y = bounds.y, .w = bounds.w * ratio, .h = bounds.h }, ui.with_alpha(t.accent, 180));
+        r.stroke_rect(bounds, t.border, 1.0);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.with_alpha(t.bg, 220));
+        r.stroke_rect(bounds, st.focused ? t.accent : t.border, 1.0);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.text);
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.fill_rect(ui.Rect{ .x = cx, .y = bounds.y + 4.0, .w = 1.5, .h = max(bounds.h - 8.0, 2.0) }, t.accent);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, st.hovered ? t.surface_hover : t.surface);
+        r.fill_rect(ui.Rect{ .x = bounds.x, .y = bounds.y, .w = 3.0, .h = bounds.h }, open ? t.accent : t.border);
+        r.draw_text((open ? "v " : "> ") + label, bounds.x + 10.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.surface : t.bg);
+        if (selected) r.fill_rect(ui.Rect{ .x = bounds.x, .y = bounds.y + bounds.h - 2.0, .w = bounds.w, .h = 2.0 }, t.accent);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.accent : t.text_muted);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, st.hovered ? t.surface_hover : t.surface);
+        r.stroke_rect(bounds, open ? t.accent : t.border, 1.0);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        r.draw_text(open ? "^" : "v", bounds.x + bounds.w - 14.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.accent);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.accent, 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.accent);
+        else if (selected) r.fill_rect(bounds, t.surface_hover);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? t.text_on_accent : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        r.fill_rect(thumb, st.hovered || st.active ? t.accent : t.scrollbar_thumb);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.accent, 1.0);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        ui.Color c = t.accent;
+        if (variant == ui.Variant.Danger) c = t.danger;
+        else if (variant == ui.Variant.Success) c = t.success;
+        r.fill_rect(bounds, ui.with_alpha(c, 50));
+        r.stroke_rect(bounds, c, 1.0);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, c);
+    }
+}
+
+// Convenience plugin constructors
+ui.Painter modern_painter()  { return ModernPainter{}; }
+ui.Painter classic_painter() { return ClassicPainter{}; }
+ui.Painter minimal_painter() { return MinimalPainter{}; }

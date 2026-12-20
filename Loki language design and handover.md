@@ -59,11 +59,13 @@ loki/                  package loki: the language
     term.odin term_windows.odin term_posix.odin
   time/                package loki_time: loki:time (Date/Time/DateTime/TimeSpan/TZ + OS locales)
     time.odin locale_windows.odin locale_posix.odin
-  sdl3/                package loki_sdl3 (2D, 3D GPU + glTF, OGG/WAV audio, input, desktop, files)
-    sdl3.odin core.odin input.odin gamepad.odin audio.odin
+  sdl3/                package loki_sdl3 (2D + vector/clip/canvas, 3D GPU + 2D overlay + glTF, OGG/WAV audio, input, desktop, files)
+    sdl3.odin core.odin ui2d.odin input.odin gamepad.odin audio.odin
     desktop.odin files.odin gpu.odin g3d.odin gltf.odin
     shaders/mesh.vert|frag (+ .spv, embedded with #load)
   markdown/markdown.odin package loki_markdown: loki:markdown (vendor:commonmark AST, HTML/XML/LaTeX/man/plain/ANSI)
+  ui/                  package loki_ui: loki:ui, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
+    ui.odin ui.loki ui_themes.loki ui_sdl.loki
   audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, unlimited 3-osc analog synth)
     synth.odin dsp.odin sample.odin midi.odin music.odin
 std/                   std collection: strings.loki vec2.loki timer.loki
@@ -287,6 +289,8 @@ Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, r
 | `loderunner/` | runner | 3 levels, digging, guards, `tuning()`, uses `std:strings` |
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
+| `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |
+| `ui/ui_3d_demo.loki` | runner | 3D scene showcasing all 3 pluggable UI renderers: 2D HUD, direct batched `sdl:gpu`, and diegetic 3D `CanvasRenderer` panel |
 
 ## Verification, risks and Odin pitfalls
 

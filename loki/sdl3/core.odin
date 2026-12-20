@@ -86,6 +86,16 @@ extern void   draw_point(float x, float y);
 extern void   draw_line(float x1, float y1, float x2, float y2);
 extern void   draw_rect(float x, float y, float w, float h);
 extern void   fill_rect(float x, float y, float w, float h);
+extern void   set_clip_rect(float x, float y, float w, float h);
+extern void   clear_clip_rect();
+extern void   fill_rounded_rect(float x, float y, float w, float h, float radius);
+extern void   draw_rounded_rect(float x, float y, float w, float h, float radius, float thickness = 1);
+extern void   fill_circle(float cx, float cy, float radius);
+extern void   draw_circle(float cx, float cy, float radius, float thickness = 1);
+extern void   fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3);
+extern void   fill_gradient_rect(float x, float y, float w, float h,
+                                 int r1, int g1, int b1, int a1,
+                                 int r2, int g2, int b2, int a2, bool horizontal = false);
 extern void   draw_text(string s, float x, float y);      // built-in 8x8 font, ASCII only
 
 // fonts (TTF/OTF via SDL3_ttf): any language, emoji with a fallback font
@@ -96,10 +106,13 @@ extern void   add_fallback_font(Font f, Font fallback);    // used for character
 extern void   draw_string(Font f, string s, float x, float y);              // current color
 extern void   draw_string_wrapped(Font f, string s, float x, float y, int width);
 extern int    string_width(Font f, string s);
+extern Texture! render_text_texture(Font f, string s);     // white RGBA32 texture (f == null -> 8x8 font)
 
 // textures (PNG, JPG, BMP, ... via SDL3_image).
 // In a 3D window they can also be used as materials (sdl:g3d, sdl:gpu).
 extern Texture! load_texture(string path);
+extern Texture! create_canvas(int w, int h);               // offscreen 2D render target texture
+extern void   set_target(Texture t);                       // redirect 2D drawing to canvas (null = window)
 extern void   free_texture(Texture t);
 extern void   draw_texture(Texture t, float x, float y, float w, float h);
 extern void   draw_texture_ex(Texture t, float sx, float sy, float sw, float sh,
@@ -380,6 +393,7 @@ register_core :: proc(vm: ^loki.VM) {
 		sound_set_simple_volume(handle_id(a[0]), num(a[1]))
 		return {}
 	})
+	register_core_ui2d(vm)
 }
 
 // Every texture, before the renderer goes (render targets' are already gone).
