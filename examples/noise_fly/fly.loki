@@ -1,0 +1,343 @@
+// examples/noise_fly/fly.loki
+//
+// Endless noise flight: a 3D landscape made from loki:math noise, with procedural
+// terrain textures generated from the same noise suite.
+//
+// Run from the repository root:
+//     loki examples/noise_fly/fly.loki
+//
+// Controls:
+//   A / D        turn left / right
+//   Space        pause the fly-through
+//   W            wireframe on / off
+//   Esc          quit
+//   gamepad      right stick turns, right trigger speeds up
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:gamepad";
+import "loki:fs";
+import "loki:math";
+
+string DIR = "examples/noise_fly/";
+
+float TILE = 70.0;
+int   RES = 44;
+float MAX_H = 45.0;
+float BASE_SPEED = 35.0;
+
+gpu.Target  view;
+Texture     terrain_tex;
+g3d.Material ground_mat;
+Font        hud;
+Event       ev = {};
+
+float clock = 0;
+float yaw = 0;
+float cam_x = 0;
+float cam_y = 40;
+float cam_z = 0;
+bool wire = false;
+int  last_cx = -999999;
+int  last_cz = -999999;
+
+class Chunk {
+    int       gx;
+    int       gz;
+    g3d.Mesh  mesh;
+}
+
+Chunk[] chunks;
+
+// ---------------------------------------------------------------------------
+// Procedural terrain and texture
+// ---------------------------------------------------------------------------
+
+float terrain_height(float x, float z) {
+    float u = x * 0.014;
+    float v = z * 0.014;
+
+    // Big rolling hills plus sharper ridged mountains.
+    float hills = math.fbm2(u, v, 5, 2.0, 0.55, 1234);
+    float ridges = math.ridged2(u * 0.38, v * 0.38, 5, 2.0, 0.62, 9337);
+
+    // Domain warping bends the contours into something less grid-like.
+    float warped = math.warp2(u + hills, v + ridges, 0.85, 3, 2.0, 0.5, 555);
+
+    // Billow adds scattered turbulence in the valleys.
+    float turbulence = math.billow2(u * 2.0, v * 2.0, 4, 2.0, 0.5, 777);
+
+    return hills * 13.0 + ridges * 24.0 * (0.25 + 0.75 * turbulence) + warped * 2.5;
+}
+
+void! write_noise_texture(string dir_path, string filename) {
+    // Generate a tileable 128x128 detail noise grid with loki:math.
+    f32[] grid = math.noise_grid2(128, 128, 0.05, .TileableFbm, 4, 2.0, 0.55, 0.0, 0.0, 4242);
+
+    // Pack as a fast binary P6 PPM (180..255 brightness so it adds subtle grain
+    // on top of the terrain vertex colours rather than darkening them to black).
+    u8[] rgb = make(u8[], grid.len * 3);
+    for (int i = 0; i < grid.len; i++) {
+        float v01 = clamp(float(grid[i]) * 0.5 + 0.5, 0.0, 1.0);
+        u8 p = u8(180.0 + v01 * 75.0);
+        rgb[i * 3]     = p;
+        rgb[i * 3 + 1] = p;
+        rgb[i * 3 + 2] = p;
+    }
+
+    auto dir = try fs.local(dir_path);
+    auto f = try dir.create(filename, "w");
+    defer f.close();
+    try f.write(binary("P6\n128 128\n255\n") + binary(rgb));
+}
+
+// ---------------------------------------------------------------------------
+// Mesh building
+// ---------------------------------------------------------------------------
+
+g3d.Mesh build_chunk(int gx, int gz) {
+    float[] verts;
+    int[]   tris;
+    int     n = RES;
+    float   step = TILE / float(n);
+    float   ox = float(gx) * TILE;
+    float   oz = float(gz) * TILE;
+
+    int seed = (gx * 73856087) ^ (gz * 19349663);
+
+    for (int j = 0; j <= n; j++) {
+        for (int i = 0; i <= n; i++) {
+            float lx = -TILE * 0.5 + step * float(i);
+            float lz = -TILE * 0.5 + step * float(j);
+            float wx = ox + lx;
+            float wz = oz + lz;
+
+            float h = terrain_height(wx, wz);
+
+            // Grid normals from neighbouring heights.
+            float h_l = terrain_height(wx - step, wz);
+            float h_r = terrain_height(wx + step, wz);
+            float h_d = terrain_height(wx, wz - step);
+            float h_u = terrain_height(wx, wz + step);
+
+            float nx = h_l - h_r;
+            float ny = 2.0 * step;
+            float nz = h_d - h_u;
+            float nl = sqrt(nx * nx + ny * ny + nz * nz);
+            if (nl > 0.0) {
+                nx /= nl;
+                ny /= nl;
+                nz /= nl;
+            }
+
+            // Procedural vertex-colour "texture": grass, rock and snow from noise.
+            float h01 = clamp(h / MAX_H, 0.0, 1.0);
+            float slope = 1.0 - clamp(ny, 0.0, 1.0);
+            float rock = math.billow2(wx * 0.12, wz * 0.12, 4, 2.0, 0.6, seed + 123);
+            float speck = math.noise2_01(wx * 1.35, wz * 1.35, seed + 777);
+            float grain = math.noise2_01(wx * 7.0, wz * 7.0, seed + 4444);
+
+            float grass = clamp(1.0 - h01 * 1.35 - slope * 0.9, 0.0, 1.0);
+            float snow = clamp(h01 * 1.65 - 0.42, 0.0, 1.0);
+            float rocky = clamp(0.78 - h01 * 0.55 + slope * 0.55 + rock * 0.22, 0.0, 1.0);
+
+            float r = grass * 0.20 + snow * 0.95 + rocky * 0.46 + speck * 0.07 + grain * 0.025;
+            float g = grass * 0.44 + snow * 0.97 + rocky * 0.42 + speck * 0.08 + grain * 0.030;
+            float b = grass * 0.18 + snow * 1.00 + rocky * 0.37 + speck * 0.06 + grain * 0.020;
+
+            verts.push(lx);
+            verts.push(h);
+            verts.push(lz);
+            verts.push(nx);
+            verts.push(ny);
+            verts.push(nz);
+            verts.push((lx + TILE * 0.5) / TILE);
+            verts.push((lz + TILE * 0.5) / TILE);
+            verts.push(clamp(r, 0.0, 1.0));
+            verts.push(clamp(g, 0.0, 1.0));
+            verts.push(clamp(b, 0.0, 1.0));
+            verts.push(1.0);
+        }
+    }
+
+    for (int j = 0; j < n; j++) {
+        for (int i = 0; i < n; i++) {
+            int a = j * (n + 1) + i;
+            int b = a + 1;
+            int c = a + (n + 1);
+            int d = c + 1;
+            tris.push(a); tris.push(d); tris.push(b);
+            tris.push(a); tris.push(c); tris.push(d);
+        }
+    }
+
+    return g3d.mesh(verts, tris);
+}
+
+void ensure_chunks() {
+    int cx = int(floor((cam_x + TILE * 0.5) / TILE));
+    int cz = int(floor((cam_z + TILE * 0.5) / TILE));
+
+    if (cx == last_cx && cz == last_cz) return;
+
+    for (int slot, Chunk c : chunks) {
+        int gx = cx + (slot % 3) - 1;
+        int gz = cz + (slot / 3) - 1;
+
+        if (c.gx != gx || c.gz != gz || c.mesh == null) {
+            if (c.mesh != null) g3d.free_mesh(c.mesh);
+            c.gx = gx;
+            c.gz = gz;
+            c.mesh = build_chunk(gx, gz);
+        }
+    }
+
+    last_cx = cx;
+    last_cz = cz;
+}
+
+// ---------------------------------------------------------------------------
+// Window and frame loop
+// ---------------------------------------------------------------------------
+
+Texture load_texture_or_null(string path) {
+    Texture t = load_texture(path) else (e) {
+        print("could not load generated texture:", e.message);
+        return null;
+    };
+    return t;
+}
+
+bool! init() {
+    window_open_3d("Endless Noise Fly", 1280, 720) else (e) {
+        print("could not open a 3D window:", e.message);
+        return false;
+    };
+
+    view = try gpu.window_target(4);
+    hud = load_font(DIR + "font.ttf", 18) else null;
+
+    // Create the procedural noise texture file and load it as a terrain texture.
+    // If SDL cannot read the generated PPM, fall back to plain vertex colours.
+    write_noise_texture(DIR, "terrain_noise.ppm") else (e) {
+        print("could not write generated texture:", e.message);
+        return false;
+    };
+
+    terrain_tex = load_texture_or_null(DIR + "terrain_noise.ppm");
+
+    if (terrain_tex != null) {
+        ground_mat = g3d.textured(terrain_tex);
+    } else {
+        ground_mat = g3d.material(255, 255, 255);
+    }
+    ground_mat.smooth = true;
+
+    for (int i = 0; i < 9; i++) chunks.push(Chunk{});
+    return true;
+}
+
+bool frame(float dt) {
+    clock += dt;
+
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+            case .KeyDown:
+                if (ev.key == Key.Escape) return false;
+                if (ev.key == Key.W) wire = !wire;
+        }
+    }
+
+    float speed = BASE_SPEED;
+    float turn = 0;
+    if (key_down(Key.A)) turn -= 1.5;
+    if (key_down(Key.D)) turn += 1.5;
+    if (key_down(Key.Space)) speed = 0;
+
+    if (gamepad.connected(0)) {
+        turn += gamepad.axis(0, gamepad.Axis.RightX) * 1.5;
+        speed = 15.0 + gamepad.axis(0, gamepad.Axis.RightTrigger) * 45.0;
+    }
+
+    yaw += (turn + 0.12) * dt;
+
+    cam_x += sin(yaw) * speed * dt;
+    cam_z += cos(yaw) * speed * dt;
+
+    ensure_chunks();
+
+    // Smoothly follow the noise height.
+    float ground_y = terrain_height(cam_x, cam_z);
+    float target_y = ground_y + 10.0 + sin(clock * 0.55) * 2.5;
+    float blend = dt * 2.5;
+    if (blend > 1.0) blend = 1.0;
+    cam_y += (target_y - cam_y) * blend;
+
+    g3d.Camera cam = g3d.Camera{
+        .x = cam_x,
+        .y = cam_y,
+        .z = cam_z,
+        .tx = cam_x + sin(yaw) * 30.0,
+        .ty = ground_y + 2.0,
+        .tz = cam_z + cos(yaw) * 30.0,
+        .fov = 68,
+        .far = 400,
+    };
+
+    g3d.begin(view, cam, 52, 74, 112);
+    g3d.fog(52, 74, 112, 35, 170);
+    g3d.sun(-0.45, -0.85, -0.30, 255, 238, 210, 0.92);
+    g3d.ambient(75, 95, 120, 1.0);
+
+    ground_mat.wireframe = wire;
+
+    for (Chunk c : chunks) {
+        if (c.mesh != null) {
+            g3d.draw(
+                c.mesh,
+                g3d.Transform{
+                    .x = float(c.gx) * TILE,
+                    .y = 0.0,
+                    .z = float(c.gz) * TILE,
+                    .scale = 1.0,
+                },
+                ground_mat
+            );
+        }
+    }
+
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    hud_text("Endless Noise Fly - A/D turn, Space pause, W wireframe, Esc quit",
+             12, 12, 230, 235, 245);
+    hud_text("chunk tiles: " + string(int(floor(cam_x / TILE))) + ", " + string(int(floor(cam_z / TILE))),
+             12, float(window_height()) - 26, 165, 180, 210);
+    if (gamepad.connected(0)) {
+        hud_text("gamepad: " + gamepad.name(0), 12, 34, 150, 220, 150);
+    }
+
+    present();
+    return true;
+}
+
+void shutdown() {
+    if (terrain_tex != null) free_texture(terrain_tex);
+    for (Chunk c : chunks) {
+        if (c.mesh != null) g3d.free_mesh(c.mesh);
+    }
+}
+
+void hud_text(string s, float x, float y, int r, int g, int b) {
+    set_color(r, g, b, 255);
+    if (hud != null) {
+        draw_string(hud, s, x, y);
+    } else {
+        draw_text(s, x, y);
+    }
+}

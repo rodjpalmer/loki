@@ -142,7 +142,11 @@ load_gltf_image :: proc(vm: ^loki.VM, img: ^cgltf.image, base_dir: string, cache
 		if ptr != nil {
 			io := SDL.IOFromConstMem(rawptr(ptr), img.buffer_view.size)
 			if io != nil {
-				tex = IMG.LoadTexture_IO(state.renderer, io, true)
+				surf := IMG.Load_IO(io, true)
+				if surf != nil {
+					defer SDL.DestroySurface(surf)
+					tex = texture_from_surface(state.renderer, surf)
+				}
 			}
 		}
 	} else if img.uri != nil {
@@ -150,7 +154,11 @@ load_gltf_image :: proc(vm: ^loki.VM, img: ^cgltf.image, base_dir: string, cache
 		if !strings.has_prefix(uri, "data:") {
 			full := strings.concatenate({base_dir, uri}, context.temp_allocator)
 			full_c := strings.clone_to_cstring(full, context.temp_allocator)
-			tex = IMG.LoadTexture(state.renderer, full_c)
+			surf := IMG.Load(full_c)
+			if surf != nil {
+				defer SDL.DestroySurface(surf)
+				tex = texture_from_surface(state.renderer, surf)
+			}
 		}
 	}
 	if tex == nil do return {}, false

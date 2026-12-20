@@ -545,11 +545,30 @@ set_event :: proc(vm: ^loki.VM, e: loki.Value, f: Event_Fields) {
 // Textures and fonts
 // ---------------------------------------------------------------------------
 
+// Converts opaque (non-alpha) surfaces to RGBA32 when running on SDL_GPU so
+// 3D shaders sampling the underlying GPUTexture always see alpha = 1.0 instead
+// of 0.0 from an XRGB padding byte (JPEG, 24-bit PNG/BMP, PPM, etc.).
+@(private)
+texture_from_surface :: proc(r: ^SDL.Renderer, surf: ^SDL.Surface) -> ^SDL.Texture {
+	if surf == nil do return nil
+	if state.gpu != nil && !SDL.ISPIXELFORMAT_ALPHA(surf.format) {
+		rgba := SDL.ConvertSurface(surf, .RGBA32)
+		if rgba != nil {
+			defer SDL.DestroySurface(rgba)
+			return SDL.CreateTextureFromSurface(r, rgba)
+		}
+	}
+	return SDL.CreateTextureFromSurface(r, surf)
+}
+
 @(private)
 load_texture :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	r := renderer_or_raise(vm)
 	if r == nil do return {}
-	t := IMG.LoadTexture(r, cstr(a[0]))
+	surf := IMG.Load(cstr(a[0]))
+	if surf == nil do return load_failed(vm, a[0])
+	defer SDL.DestroySurface(surf)
+	t := texture_from_surface(r, surf)
 	if t == nil do return load_failed(vm, a[0])
 	_ = SDL.SetTextureScaleMode(t, .NEAREST) // crisp pixel art by default
 	return texture_handle(vm, t)
