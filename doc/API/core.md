@@ -144,7 +144,7 @@ void! save_data(fs.File f, string text) {
 | `m.has(k)`, `m.get(k, default)`, `m.remove(k)`, `m.clear()` | |
 | `m.len`, `m.keys()`, `m.values()` | |
 
-Pushing to a slice parameter doesn't change the caller's slice. Return it instead: `list = add_item(list, x);`.
+Pushing to (or popping/removing/clearing) a slice parameter doesn't change the caller's slice (the compiler emits a warning if the mutated parameter isn't returned or stored). Return it instead: `list = add_item(list, x);`, or store the slice on a `struct`.
 
 For strings, `s.len` and `s[i]` count bytes. Use the text functions below for characters.
 

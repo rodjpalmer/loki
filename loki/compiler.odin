@@ -11,6 +11,16 @@ Local :: struct {
 	slot:     int,
 	type:     ^Type,
 	is_const: bool,
+	is_param: bool,
+}
+
+@(private)
+Slice_Param_Mut :: struct {
+	slot:   int,
+	name:   string,
+	method: string,
+	line:   int,
+	saved:  bool, // true if the mutated slice header escaped (returned or stored)
 }
 
 @(private)
@@ -54,16 +64,18 @@ Capture :: struct {
 // The per-function part of the compiler, saved while a lambda is compiled.
 @(private)
 Fn_State :: struct {
-	fn:        ^Func,
-	scopes:    [dynamic]Scope,
-	slot_prim: [dynamic]bool,
-	next_slot: int,
-	loops:     [dynamic]Loop_Ctx,
-	this_type: ^Type,
-	this_slot: int,
-	captures:  [dynamic]Capture,
-	is_lambda: bool,
-	line:      int,
+	fn:           ^Func,
+	scopes:       [dynamic]Scope,
+	slot_prim:    [dynamic]bool,
+	slice_muts:   [dynamic]Slice_Param_Mut,
+	escape_depth: int,
+	next_slot:    int,
+	loops:        [dynamic]Loop_Ctx,
+	this_type:    ^Type,
+	this_slot:    int,
+	captures:     [dynamic]Capture,
+	is_lambda:    bool,
+	line:         int,
 	handlers:  int,
 }
 
@@ -74,9 +86,11 @@ Compiler :: struct {
 	err:       string,
 	failed:    bool,
 	fn:        ^Func,
-	scopes:    [dynamic]Scope,
-	slot_prim: [dynamic]bool,
-	next_slot: int,
+	scopes:       [dynamic]Scope,
+	slot_prim:    [dynamic]bool,
+	slice_muts:   [dynamic]Slice_Param_Mut,
+	escape_depth: int,
+	next_slot:    int,
 	loops:     [dynamic]Loop_Ctx,
 	handlers:  int, // `else (e) { ... }` blocks being compiled: values of an unfinished
 	                // expression may be on the stack below their statements
@@ -237,6 +251,23 @@ c_error :: proc(c: ^Compiler, line: int, format: string, args: ..any) {
 	c.failed = true
 	file := c.file if c.file != "" else "script"
 	c.err = fmt.aprintf("%s:%d: %s", file, line, fmt.tprintf(format, ..args))
+}
+
+@(private)
+c_warn :: proc(c: ^Compiler, line: int, format: string, args: ..any) {
+	if c.failed do return
+	if c.mod != nil && (c.mod.is_prelude || c.mod.virtual) do return
+	file := c.file if c.file != "" else "script"
+	append(&c.prog.warnings, fmt.aprintf("%s:%d: warning: %s", file, line, fmt.tprintf(format, ..args)))
+}
+
+@(private)
+check_slice_param_warnings :: proc(c: ^Compiler) {
+	for m in c.slice_muts {
+		if !m.saved {
+			c_warn(c, m.line, "calling %s.%s() mutates only this function's copy of slice parameter '%s' (the caller's slice is unchanged); return '%s' or store the slice on a struct", m.name, m.method, m.name, m.name)
+		}
+	}
 }
 
 @(private)
@@ -487,6 +518,8 @@ begin_func :: proc(c: ^Compiler, f: ^Func) {
 	c.fn = f
 	clear(&c.scopes)
 	clear(&c.slot_prim)
+	clear(&c.slice_muts)
+	c.escape_depth = 0
 	clear(&c.loops)
 	c.next_slot = 0
 	c.this_type = nil
@@ -561,13 +594,13 @@ alloc_slot :: proc(c: ^Compiler, is_prim := false) -> int {
 }
 
 @(private)
-declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int, is_const := false) -> int {
+declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int, is_const := false, is_param := false) -> int {
 	scope := &c.scopes[len(c.scopes) - 1]
 	if _, exists := scope.names[name]; exists {
 		c_error(c, line, "'%s' is already declared in this scope", name)
 	}
 	slot := alloc_slot(c, is_prim_val(t))
-	scope.names[name] = Local{slot = slot, type = t, is_const = is_const}
+	scope.names[name] = Local{slot = slot, type = t, is_const = is_const, is_param = is_param}
 	return slot
 }
 
@@ -592,12 +625,13 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 		c.this_slot = alloc_slot(c) // receiver is passed first
 	}
 	for p, i in f.decl.params {
-		declare_local(c, p.name, f.params[i], p.line)
+		declare_local(c, p.name, f.params[i], p.line, is_param = true)
 	}
 	c.line = f.decl.line
 	for s in f.decl.body.list do stmt(c, s)
 	if has_any_defers(c) do emit_defers_from(c, 0)
 	emit_end(c, f)
+	check_slice_param_warnings(c)
 	end_func(c)
 }
 
@@ -788,7 +822,9 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		lv, ok := lv_prepare(c, n.a)
 		if !ok do return
 		if n.op == .Eq {
+			if lv.kind != .Local do c.escape_depth += 1
 			expr_to(c, n.b, lv.type)
+			if lv.kind != .Local do c.escape_depth -= 1
 		} else {
 			op := compound_op(c, n.op, lv.type, n.line)
 			lv_load(c, lv)
@@ -930,7 +966,9 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 				c_error(c, n.line, "function '%s' must return a '%s'", c.fn.name, type_name(c.fn.ret))
 				return
 			}
+			c.escape_depth += 1
 			expr_to(c, n.a, c.fn.ret)
+			c.escape_depth -= 1
 			if has_any_defers(c) {
 				// Evaluate return expression BEFORE running deferred cleanup!
 				ret_slot := alloc_slot(c)
@@ -1456,6 +1494,11 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 
 	case .Ident:
 		if l, ok := lookup(c, n.name); ok {
+			if c.escape_depth > 0 && l.is_param {
+				for &m in c.slice_muts {
+					if m.slot == l.slot do m.saved = true
+				}
+			}
 			emit(c, Op.Load_Local_Val if is_prim_val(l.type) else Op.Load_Local, l.slot)
 			return l.type
 		}
@@ -1565,6 +1608,9 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return compile_call(c, n)
 
 	case .Index:
+		saved_esc := c.escape_depth
+		c.escape_depth = 0
+		defer c.escape_depth = saved_esc
 		if n.a.kind == .Ident {
 			if l, ok := lookup(c, n.a.name); ok && l.type.kind == .Slice {
 				expr_to(c, n.b, prog.t_int)
@@ -1635,7 +1681,10 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			emit_int(c, v)
 			return et
 		}
+		saved_esc := c.escape_depth
+		c.escape_depth = 0
 		bt := expr(c, n.a, nil)
+		c.escape_depth = saved_esc
 		if (bt.kind == .String || bt.kind == .Binary || bt.kind == .Slice || bt.kind == .Map) && n.name == "len" {
 			emit(c, .Len)
 			return prog.t_int
@@ -2437,7 +2486,8 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	if c.failed do return prog.t_void
 
 	append(&c.outer, Fn_State{
-		fn = c.fn, scopes = c.scopes, next_slot = c.next_slot, loops = c.loops,
+		fn = c.fn, scopes = c.scopes, slot_prim = c.slot_prim, slice_muts = c.slice_muts,
+		escape_depth = c.escape_depth, next_slot = c.next_slot, loops = c.loops,
 		this_type = c.this_type, this_slot = c.this_slot,
 		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
 		handlers = c.handlers,
@@ -2445,21 +2495,28 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.handlers = 0
 	c.fn = f
 	c.scopes = {}
+	c.slot_prim = {}
+	c.slice_muts = {}
+	c.escape_depth = 0
 	c.loops = {}
 	c.captures = {}
 	c.next_slot = 0
 	c.is_lambda = true
 	c.this_slot = -1 // this_type stays: fields and `this` are reached through a capture
 	append(&c.scopes, Scope{})
-	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line)
+	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line, is_param = true)
 	for st in fd.body.list do stmt(c, st)
 	emit_end(c, f)
+	check_slice_param_warnings(c)
 	f.n_captures = len(c.captures)
 	caps := c.captures
 
 	saved := pop(&c.outer)
 	c.fn = saved.fn
 	c.scopes = saved.scopes
+	c.slot_prim = saved.slot_prim
+	c.slice_muts = saved.slice_muts
+	c.escape_depth = saved.escape_depth
 	c.next_slot = saved.next_slot
 	c.loops = saved.loops
 	c.this_type = saved.this_type
@@ -2511,6 +2568,19 @@ compile_slice_method :: proc(c: ^Compiler, n: ^Node, st: ^Type) -> ^Type {
 		ok: bool
 		lv, ok = lv_prepare(c, target)
 		if !ok do return prog.t_void
+		if target.kind == .Ident && lv.kind == .Local {
+			if l, found := lookup(c, target.name); found && l.is_param {
+				already := false
+				for m in c.slice_muts {
+					if m.slot == l.slot { already = true; break }
+				}
+				if !already {
+					append(&c.slice_muts, Slice_Param_Mut{
+						slot = l.slot, name = target.name, method = name, line = n.line,
+					})
+				}
+			}
+		}
 	case:
 		expr(c, target, nil)
 		temp = alloc_slot(c)

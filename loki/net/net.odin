@@ -11,7 +11,9 @@
 package loki_net
 
 import "base:runtime"
+import "core:crypto/tls"
 import "core:fmt"
+import "core:io"
 import "core:net"
 import "core:sync"
 import "core:time"
@@ -47,6 +49,7 @@ struct Connection {
     string address;      // the other side
     int port;
     int timeout;         // how long read() and write() may wait, in ms; 0: no limit
+    bool is_tls;         // true when opened with connect_tls()
     int handle;
     binary! read(int count) { return conn_read(this, count); }  // what has arrived; waits if nothing has
     void! write(binary data) { return conn_write(this, data); }
@@ -71,6 +74,9 @@ struct Listener {
 // host is a name or an address. Gives up after 10 seconds.
 extern Connection! connect(string host, int port);
 
+// TLS 1.3 encrypted TCP connection (verifies against the OS certificate store unless insecure = true).
+extern Connection! connect_tls(string host, int port, bool insecure = false);
+
 // "localhost" accepts this computer only, and "" any computer that can reach
 // this one. Port 0 picks a free one: see port.
 extern Listener! listen(string address, int port);
@@ -90,6 +96,7 @@ register :: proc(vm: ^loki.VM) {
 	sync.atomic_store(&table.stopping, false)
 	loki.vm_add_module(vm, "loki:net", MODULE)
 	loki.vm_bind(vm, "net.connect", connect)
+	loki.vm_bind(vm, "net.connect_tls", connect_tls)
 	loki.vm_bind(vm, "net.listen", listen)
 	loki.vm_bind(vm, "net.conn_read", conn_read)
 	loki.vm_bind(vm, "net.conn_write", conn_write)
@@ -99,6 +106,10 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "net.listener_accept", listener_accept)
 	loki.vm_bind(vm, "net.listener_ready", handle_ready)
 	loki.vm_bind(vm, "net.listener_close", close_handle)
+	register_http(vm)
+	register_nats(vm)
+	register_redis(vm)
+	register_mqtt(vm)
 }
 
 // Closes everything and ends every call that is waiting. Call it before
@@ -120,9 +131,10 @@ shutdown :: proc() {
 
 @(private)
 Entry :: struct {
-	sock:   net.TCP_Socket,
-	users:  int,  // calls using it now; guarded by table.mutex
-	closed: bool, // atomic
+	sock:     net.TCP_Socket,
+	tls_sock: ^tls.Socket, // non-nil for TLS connections
+	users:    int,         // calls using it now; guarded by table.mutex
+	closed:   bool,        // atomic
 }
 
 @(private)
@@ -138,17 +150,23 @@ table: Table
 
 // Takes over the socket. 0 if shutdown() has run.
 @(private)
-add :: proc(sock: net.TCP_Socket) -> i64 {
+add :: proc(sock: net.TCP_Socket, tls_sock: ^tls.Socket = nil) -> i64 {
 	sync.mutex_lock(&table.mutex)
 	defer sync.mutex_unlock(&table.mutex)
 	if sync.atomic_load(&table.stopping) {
-		net.close(sock)
+		if tls_sock != nil {
+			tls.close(tls_sock)
+			free(tls_sock, runtime.heap_allocator())
+		} else {
+			net.close(sock)
+		}
 		return 0
 	}
 	// Entries outlive the VM that made them, so they don't use its allocator.
 	if table.entries == nil do table.entries = make(map[i64]^Entry, runtime.heap_allocator())
 	e := new(Entry, runtime.heap_allocator())
 	e.sock = sock
+	e.tls_sock = tls_sock
 	table.last += 1
 	table.entries[table.last] = e
 	return table.last
@@ -187,7 +205,12 @@ retire :: proc(e: ^Entry) {
 
 @(private)
 destroy :: proc(e: ^Entry) {
-	net.close(e.sock)
+	if e.tls_sock != nil {
+		tls.close(e.tls_sock)
+		free(e.tls_sock, runtime.heap_allocator())
+	} else {
+		net.close(e.sock)
+	}
 	free(e, runtime.heap_allocator())
 }
 
@@ -278,17 +301,20 @@ describe :: proc(err: net.Network_Error) -> (loki.Error_Kind, string) {
 }
 
 @(private)
-new_connection :: proc(vm: ^loki.VM, sock: net.TCP_Socket, peer: net.Endpoint) -> loki.Value {
+new_connection :: proc(vm: ^loki.VM, sock: net.TCP_Socket, peer: net.Endpoint, tls_sock: ^tls.Socket = nil) -> loki.Value {
 	_ = net.set_option(sock, .TCP_Nodelay, true) // small messages go out at once
-	if err := net.set_blocking(sock, false); err != nil {
-		net.close(sock)
-		kind, text := describe(err)
-		return loki.vm_fail(vm, kind, "%s", text)
+	if tls_sock == nil {
+		if err := net.set_blocking(sock, false); err != nil {
+			net.close(sock)
+			kind, text := describe(err)
+			return loki.vm_fail(vm, kind, "%s", text)
+		}
 	}
-	h := add(sock)
+	h := add(sock, tls_sock)
 	if h == 0 do return closed(vm)
 	v := loki.vm_new_struct(vm, "net.Connection")
 	loki.struct_set(v, "handle", loki.int_value(h))
+	loki.struct_set(v, "is_tls", loki.bool_value(tls_sock != nil))
 	set_endpoint(vm, v, peer)
 	return v
 }
@@ -306,9 +332,8 @@ set_endpoint :: proc(vm: ^loki.VM, v: loki.Value, ep: net.Endpoint) {
 Connect_State :: enum { Connected, Pending, Refused, Unreachable, Timed_Out, Closed, Failed }
 
 @(private)
-connect :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, insecure: bool) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	host, port := loki.as_string(a[0]), loki.as_int(a[1])
 	if host == "" do return loki.vm_fail(vm, .Invalid, "no host given")
 	if port < 1 || port > 65535 do return loki.vm_fail(vm, .Invalid, "port %d is not 1 to 65535", port)
 
@@ -330,7 +355,22 @@ connect :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if addr == nil do continue
 		ep := net.Endpoint{addr, int(port)}
 		sock, s := dial(ep, d)
-		if s == .Connected do return new_connection(vm, sock, ep)
+		if s == .Connected {
+			if !use_tls do return new_connection(vm, sock, ep)
+			ts := new(tls.Socket, runtime.heap_allocator())
+			terr := tls.client_handshake(
+				ts, sock, host,
+				store = nil,
+				unsafe_skip_verify = insecure,
+				allocator = runtime.heap_allocator(),
+			)
+			if terr != nil {
+				tls.close(ts)
+				free(ts, runtime.heap_allocator())
+				return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
+			}
+			return new_connection(vm, sock, ep, ts)
+		}
 		// The first address tells best what is wrong.
 		if state == .Failed do state = s
 		if s == .Timed_Out || s == .Closed do break
@@ -342,6 +382,16 @@ connect :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	case .Closed:      return closed(vm)
 	}
 	return loki.vm_fail(vm, .Failed, "%s:%d: can't connect", host, port)
+}
+
+@(private)
+connect :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	return connect_common(vm, loki.as_string(a[0]), loki.as_int(a[1]), false, false)
+}
+
+@(private)
+connect_tls :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	return connect_common(vm, loki.as_string(a[0]), loki.as_int(a[1]), true, loki.as_bool(a[2]))
 }
 
 @(private)
@@ -384,6 +434,19 @@ conn_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if count == 0 do return loki.vm_binary(vm, nil)
 	buf := make([]u8, min(count, CHUNK))
 	defer delete(buf)
+	if e.tls_sock != nil {
+		if sync.atomic_load(&e.closed) do return closed(vm)
+		n, terr := tls.recv(e.tls_sock, buf)
+		if terr == nil {
+			if n == 0 && sync.atomic_load(&e.closed) do return closed(vm)
+			return loki.vm_binary(vm, buf[:n])
+		}
+		if terr == tls.Protocol_Error.Close_Notify || terr == io.Error.EOF {
+			return loki.vm_binary(vm, buf[:n])
+		}
+		if sync.atomic_load(&e.closed) || terr == io.Error.Closed do return closed(vm)
+		return loki.vm_fail(vm, .Failed, "TLS read error: %v", terr)
+	}
 	d := deadline(timeout_of(self))
 	for {
 		if sync.atomic_load(&e.closed) do return closed(vm)
@@ -406,6 +469,18 @@ conn_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	e := acquire(self)
 	if e == nil do return closed(vm)
 	defer release(e)
+	if e.tls_sock != nil {
+		for len(data) > 0 {
+			if sync.atomic_load(&e.closed) do return closed(vm)
+			n, terr := tls.send(e.tls_sock, data[:min(len(data), CHUNK)])
+			data = data[n:]
+			if terr != nil {
+				if sync.atomic_load(&e.closed) || terr == io.Error.Closed do return closed(vm)
+				return loki.vm_fail(vm, .Failed, "TLS write error: %v", terr)
+			}
+		}
+		return {}
+	}
 	limit := timeout_of(self)
 	d := deadline(limit)
 	for len(data) > 0 {

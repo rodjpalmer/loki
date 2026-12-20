@@ -431,6 +431,7 @@ load :: proc(vm: ^loki.VM, script: string) -> bool {
 		fmt.eprintln(loki.vm_error(vm))
 		return false
 	}
+	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 	return true
 }
 

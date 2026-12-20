@@ -31,5 +31,6 @@ import "loki:encode";
 |---|---|
 | `int crc32(binary data)` | IEEE CRC-32 |
 | `int fnv64(binary data)` | 64-bit FNV-1a hash |
+| `binary sha1(binary data)`, `string sha1_hex(binary data)` | 20-byte SHA-1 digest / lowercase hex (for legacy protocols such as RFC 6455 WebSocket handshakes) |
 | `binary sha256(binary data)`, `string sha256_hex(binary data)` | 32-byte SHA-256 digest / lowercase hex |
 | `binary blake2b(binary data)`, `string blake2b_hex(binary data)` | 64-byte BLAKE2b-512 digest / lowercase hex |

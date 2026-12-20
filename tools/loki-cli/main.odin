@@ -120,6 +120,7 @@ run :: proc() -> int {
 		fmt.eprintln(loki.vm_error(vm))
 		return 1
 	}
+	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))

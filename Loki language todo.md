@@ -36,8 +36,13 @@ All packages below were confirmed present in the local Odin installation (`odin 
 - [x] **Encodings** — `loki:encode` (`loki/encode.odin`): `base64_encode`/`decode`, `base64_url_encode`/`decode`, `hex_encode`/`decode`, `csv_parse`/`encode`, `ini_parse` (XML still optional).
 - [x] **`loki:uuid` (UUID support)** — `loki/uuid.odin` (`core:encoding/uuid`): `v4()`, `v7()`, `nil_uuid()`, `parse(string) -> UUID!`, `from_bytes(binary) -> UUID!`, `to_string()`, `version()`, `time_ms()`, `equals()`.
 - [x] **Hashing & checksums** — included in `loki:encode`: `crc32`, `fnv64`, `sha256`/`sha256_hex`, `blake2b`/`blake2b_hex` (`core:hash`, `core:crypto/hash`).
-- [ ] **TLS for `loki:net`** — `core:crypto/tls`, `core:crypto/cert_store`
-  - Upgrade TCP connections in `loki:net` to TLS/HTTPS without pulling in OpenSSL DLLs. (Optional later: `core:crypto/chacha20poly1305` / `ed25519` for encrypted saves or signed asset packs.)
+- [x] **TLS, HTTP/WebSockets & Messaging Queues** — `loki/net/` (`core:crypto/tls`, `core:crypto/cert_store`, zero DLLs):
+  - `net.connect_tls(host, port, insecure = false)` upgrades `loki:net` with TLS 1.3 and OS certificate store verification.
+  - **`loki:http`** (`loki/net/http.odin`): HTTP/1.1 + HTTPS client (`get`, `post`, `post_json`, `put`, `del`, chunked decoding, redirects) and RFC 6455 WebSocket (`ws://`/`wss://`) client (unlocks AWS SQS, GCP Pub/Sub, ClickHouse HTTP, REST APIs, and live browser dashboards).
+  - **`loki:nats`** (`loki/net/nats.odin`): NATS Core pub/sub, queue groups, and `_INBOX.*` request-reply over TCP/TLS.
+  - **`loki:redis`** (`loki/net/redis.odin`): Redis / Valkey RESP2 client (KV, lists, pub/sub, and Redis Streams `XADD`/`XREAD`) over TCP/TLS.
+  - **`loki:mqtt`** (`loki/net/mqtt.odin`): MQTT 3.1.1 client (QoS 0/1, pub/sub, keepalive ping) over TCP/TLS.
+  - *(Optional later: `core:crypto/chacha20poly1305` / `ed25519` for encrypted saves or signed asset packs; `librdkafka` / AMQP only if needed.)*
 - [x] **Regex** — `loki:regex` (`loki/regex.odin`, `core:text/regex`, zero DLLs, thread-safe): `compile`, `is_match`, `find`, `find_all`, `replace`, `replace_all`, `split`, flags `i`/`m`/`u`/`x`, returning `T!` on bad patterns/flags.
 - [x] **`loki:time` (Date, Time, DateTime, TimeSpan + locale display)** — `loki/time/` (`time.odin`, `locale_windows.odin`, `locale_posix.odin`, zero DLLs, thread-safe): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`format_locale`, `system_locale`, `month_names`, `weekday_names`, `uses_24h_clock`).
 - [ ] **Path helpers** — `core:path/slashpath`, `core:path/filepath`
@@ -59,8 +64,7 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
   - Runtime sprite/glyph atlas packing for 2D/UI tooling.
 - [ ] **Markdown parsing** — `vendor:commonmark`
   - Formatted in-game help, dialogue, or documentation UIs.
-- [ ] **HTTP/HTTPS client** — `vendor:curl`
-  - Simpler than implementing HTTP on top of `loki:net` + `core:crypto/tls`, though it adds a Windows DLL to ship.
+- [ ] **HTTP/HTTPS client (cURL)** — `vendor:curl` *(mostly superseded by zero-DLL `loki:http` on `loki:net` + `core:crypto/tls`; only needed if HTTP/2 or exotic curl features are required)*.
 - [ ] **Rollback netcode** — `vendor:ggpo`
   - Niche, for fighting/arcade multiplayer if ever needed.
 - [x] **`loki:sqlite` / `loki:data` (SQLite3 + high-frequency ClickHouse/Arrow columnar engine + query language)**
@@ -87,7 +91,7 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 - [ ] **Enum / `Any` formatting & runtime tag awareness** — enums and runes are untagged ints at runtime, so `print(mode)` prints a number rather than the member name.
 - [ ] **Labeled `break`/`continue` and `do { ... } while`** — minor ergonomics for nested grid loops.
 - [ ] **Bytecode serialization / caching** — optional compiled script output for shipping without source or faster startup.
-- [ ] **Watch out for slice-parameter `push` footgun** — document/consider ergonomics for helpers mutating caller slices (currently value headers require returning the slice).
+- [x] **Watch out for slice-parameter `push` footgun** — compiler warning channel (`prog.warnings` / `vm_warnings`) added; warns whenever a function or lambda calls `.push`/`.pop`/`.remove`/`.clear` on a slice parameter without returning or storing the updated slice header.
 
 ### Deliberate non-goals (skip copying from Lua / GDScript)
 - Metatables / operator overloading (hurts readability and VM speed; keep explicit methods + interfaces).
@@ -137,4 +141,4 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*
    - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
 5. ~~**Architecture showcases & CLI polish**~~ *(done — `loki:fs` zip/pak `Path`/`File` provider via `core:archive/zip`, `loki:regex` via `core:text/regex`, `loki:time` Scope 1 + Scope 2 with Win32/POSIX locale formatting, `sdl:g3d` glTF 2.0 / `.glb` loader via `vendor:cgltf`, zero-DLL headless `loki-cli` runner + interactive REPL (`loki/repl`), UTF-8 BOM + `#!` shebang support, `loki:argparse`, `loki:term` ANSI/TrueColor/TUI, and VS Code extension v0.3.0).*
-6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `crypto/tls`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, value structs, and LSP/debugger.
+6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `microui`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, generics, expression `switch`, value structs, and LSP/debugger. *(TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, and `loki:mqtt` are now done!)*

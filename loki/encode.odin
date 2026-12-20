@@ -1,6 +1,7 @@
 package loki
 
 import chash "core:crypto/hash"
+import "core:crypto/legacy/sha1"
 import "core:encoding/base64"
 import "core:encoding/csv"
 import "core:encoding/hex"
@@ -34,6 +35,8 @@ extern map[string]map[string]string ini_parse(string text);
 
 extern int        crc32(binary data);
 extern int        fnv64(binary data);
+extern binary     sha1(binary data);
+extern string     sha1_hex(binary data);
 extern binary     sha256(binary data);
 extern string     sha256_hex(binary data);
 extern binary     blake2b(binary data);
@@ -129,6 +132,22 @@ register_encode :: proc(vm: ^VM) {
 	})
 	vm_bind(vm, "encode.fnv64", proc(vm: ^VM, a: []Value) -> Value {
 		return val_int(transmute(i64)hash.fnv64a(as_bytes(a[0])))
+	})
+	vm_bind(vm, "encode.sha1", proc(vm: ^VM, a: []Value) -> Value {
+		ctx: sha1.Context
+		sha1.init(&ctx)
+		sha1.update(&ctx, as_bytes(a[0]))
+		digest: [sha1.DIGEST_SIZE]u8
+		sha1.final(&ctx, digest[:])
+		return vm_binary(vm, digest[:])
+	})
+	vm_bind(vm, "encode.sha1_hex", proc(vm: ^VM, a: []Value) -> Value {
+		ctx: sha1.Context
+		sha1.init(&ctx)
+		sha1.update(&ctx, as_bytes(a[0]))
+		digest: [sha1.DIGEST_SIZE]u8
+		sha1.final(&ctx, digest[:])
+		return vm_string(vm, string(hex.encode(digest[:], context.temp_allocator)))
 	})
 	vm_bind(vm, "encode.sha256", proc(vm: ^VM, a: []Value) -> Value {
 		d := chash.hash_bytes(.SHA256, as_bytes(a[0]), context.temp_allocator)

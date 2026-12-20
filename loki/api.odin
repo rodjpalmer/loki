@@ -108,6 +108,12 @@ vm_register_query_backend :: proc(vm: ^VM, base_type: string, p: Query_Backend_P
 
 vm_error :: proc(vm: ^VM) -> string { return vm.err }
 
+// Non-fatal compile warnings emitted during the last successful vm_load.
+vm_warnings :: proc(vm: ^VM) -> []string {
+	if vm.prog == nil do return nil
+	return vm.prog.warnings[:]
+}
+
 // Adds declarations (structs, enums, interfaces, externs, functions) that
 // every script loaded afterwards can use, as if they were written at the top
 // of the script. This is how libraries such as loki/sdl3 expose their API:

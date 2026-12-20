@@ -198,6 +198,7 @@ Program :: struct {
 	str_consts:   map[string]int,
 	names:        [dynamic]string, // member names for dynamic lookups
 	files:        [dynamic]string, // source files: the main script and its imports
+	warnings:     [dynamic]string, // non-fatal compile warnings (e.g. slice parameter push)
 	library_keys: map[string]bool, // in-memory modules a host or the core registered ("fs", "io")
 	prelude_names: map[string]bool, // functions, globals and types visible from every module
 	name_index:   map[string]int,

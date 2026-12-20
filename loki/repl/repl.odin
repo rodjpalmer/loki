@@ -464,6 +464,10 @@ try_commit_decl :: proc(s: ^Session, code: string, report_err: bool) -> bool {
 		delete(old_item.name)
 		delete(old_item.code)
 	}
+	for w in loki.vm_warnings(s.vm) {
+		if s.use_color do fmt.eprintf("\x1b[33m%s\x1b[0m\n", w)
+		else do fmt.eprintln(w)
+	}
 	if extra != "" {
 		run_eval_func(s, false)
 	}

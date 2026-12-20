@@ -51,8 +51,8 @@ loki/                  package loki: the language
     data.odin sqlite.odin column.odin
   fs/                  package loki_fs: loki:fs (Path/File interfaces, local + zip/pak providers)
     fs.odin zip.odin
-  net/                 package loki_net: loki:net (TCP Connection/Listener)
-    net.odin net_windows.odin net_posix.odin
+  net/                 package loki_net: loki:net (TCP+TLS 1.3), loki:http (+WebSockets), loki:nats, loki:redis, loki:mqtt
+    net.odin net_windows.odin net_posix.odin http.odin nats.odin redis.odin mqtt.odin
   repl/repl.odin       package loki_repl: interactive Python-style REPL (hot-reload backed)
   sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
   term/                package loki_term: loki:term (ANSI colors, TUI widgets, raw keys)
@@ -172,7 +172,7 @@ r, ok := loki.vm_call(vm, "update", loki.float_value(dt))
 
 | Group | Procs |
 | --- | --- |
-| VM | `vm_create`, `vm_destroy`, `vm_load(vm, src, file, keep_globals = true)`, `vm_error`, `vm_collect`, `vm_disassemble(vm, fn)` |
+| VM | `vm_create`, `vm_destroy`, `vm_load(vm, src, file, keep_globals = true)`, `vm_error`, `vm_warnings`, `vm_collect`, `vm_disassemble(vm, fn)` |
 | Binding | `vm_bind(vm, name, proc, thread_safe = true)`, `vm_add_prelude`, `vm_add_module`, `vm_add_collection`, `vm.read_file` (replaceable), `vm.print_proc` |
 | Calling | `vm_call(vm, name, args..)`, `vm_call_value(vm, fn_value, args..)`, `vm_has_function`, `vm_test_count`, `vm_run_test`, `vm_get_global`, `vm_set_global`, `vm_format_value`, `vm_list_globals`, `vm_list_functions`, `vm_list_types` |
 | Values | `int_value`, `float_value`, `bool_value`, `vm_string`, `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `is_int`, `is_float`, `is_bool`, `is_string`, `vm_retain`, `vm_release` |
@@ -236,9 +236,14 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 `loki_fs.register(vm)` adds the in-memory module `loki:fs` (package `loki_fs`, `loki/fs/fs.odin`, `core:os` only, no SDL). It declares the `fs.Path` and `fs.File` interfaces that every provider implements (local, network, virtual) and the local provider: `fs.local(path)` returns an `fs.LocalPath`. `LocalPath` and `LocalFile` are Loki structs whose methods call Odin natives with `this`; natives report failure through the object's `error` field. The README section is the contract a new provider must follow. `fs.File` is an `io.BinaryIO` plus `type`, `name` and `delete`; it has no text calls by design. The read position, "already replaced" and closed flags live in the `LocalFile` struct, since no OS handle stays open. `name` and `error` were added to the user's original interface sketch.
 
-## Networking (loki:net)
+## Networking & Messaging (`loki:net`, `loki:http`, `loki:nats`, `loki:redis`, `loki:mqtt`)
 
-`loki_net.register(vm)` adds the in-memory module `loki:net` (package `loki_net`, `loki/net/`, on `core:net`, no SDL). `net.Connection` is an `io.BinaryIO` plus `address`, `port`, `timeout`, `ready` and `finish`; `net.Listener` hands them out. TCP only: UDP isn't a byte stream, so it would need its own interface.
+`loki_net.register(vm)` adds `loki:net` (package `loki_net`, `loki/net/`, on `core:net` + `core:crypto/tls` + `core:crypto/cert_store`, no SDL, zero extra DLLs) along with four pure-Loki protocol clients layered directly on `net.Connection` (`io.BinaryIO`):
+- **`loki:net`** (`net.odin`): `net.connect` (TCP), `net.connect_tls(host, port, insecure = false)` (TLS 1.3 with OS root certificate verification), and `net.listen`. Both TCP and TLS `Connection`s share the same `io.BinaryIO` interface.
+- **`loki:http`** (`http.odin`): HTTP/1.1 + HTTPS client (`get`, `post`, `post_json`, `put`, `del`, `request` with chunked decoding & redirect following) plus RFC 6455 WebSocket (`ws://` / `wss://`) client (`ws_connect`, masked frames, auto-pong, fragmentation).
+- **`loki:nats`** (`nats.odin`): NATS pub/sub, queue groups, `PING`/`PONG` keepalive, and `_INBOX.*` `request()` over TCP or TLS.
+- **`loki:redis`** (`redis.odin`): Redis / Valkey RESP2 client (raw `cmd`, KV, lists, pub/sub, and Redis Streams `xadd`/`xread`) over TCP or TLS.
+- **`loki:mqtt`** (`mqtt.odin`): MQTT 3.1.1 client (`connect`, `publish` QoS 0/1 with `PUBACK`, `subscribe`/`unsubscribe`, `next_message`, `ping`, `disconnect`) over TCP or TLS.
 
 - **Handles.** Script objects hold a number naming an entry in one mutex-guarded table for the whole process, so a copy sent to a worker is the same connection. Numbers are never reused. An entry counts the calls using it, and the last one closes the OS socket, so `close()` is safe while another thread waits.
 - **Waiting.** Sockets are non-blocking. Waiting calls poll in slices of at most 100 ms and check the entry's `closed` flag. `shutdown()` sets that flag everywhere, so it must run before `vm_destroy`, which joins the workers.
