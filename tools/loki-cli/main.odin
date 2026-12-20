@@ -16,6 +16,7 @@ import "core:strings"
 import loki "../../loki"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
+import loki_markdown "../../loki/markdown"
 import loki_net "../../loki/net"
 import loki_repl "../../loki/repl"
 import loki_sys "../../loki/sys"
@@ -90,6 +91,7 @@ run :: proc() -> int {
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
 	loki_fs.register(vm)
+	loki_markdown.register(vm)
 	loki_sys.register(vm, script_args[:])
 	loki_term.register(vm)
 	loki_time.register(vm)

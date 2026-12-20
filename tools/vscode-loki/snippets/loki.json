@@ -263,54 +263,51 @@
     ],
     "description": "init/frame skeleton for loki/sdl3"
   },
-  "synth-setup": {
-    "prefix": "synthinit",
+  "audio-setup": {
+    "prefix": "audioinit",
     "body": [
-      "import \"loki:synth\";",
+      "import \"loki:audio\";",
       "",
-      "void setup_synth() {",
-      "\tsynth.Instrument lead = synth.instrument(.Square);",
-      "\tlead.duty = ${1:0.25};",
-      "\tlead.attack = ${2:0.01};",
-      "\tlead.decay = ${3:0.15};",
-      "\tlead.sustain = ${4:0.4};",
-      "\tlead.release = ${5:0.2};",
-      "\tlead.cutoff = ${6:2400};",
-      "\tlead.reverb = ${7:0.25};",
-      "\tsynth.define(0, lead);",
-      "\tsynth.set_instrument(0, lead);",
-      "\tsynth.reverb(0.6, 0.4, 0.25);",
-      "\tsynth.set_bpm(${8:120}, 4);",
+      "void setup_audio() {",
+      "\taudio.Instrument lead = audio.analog_timbre();",
+      "\tlead.cutoff = ${1:1100};",
+      "\tlead.resonance = ${2:0.55};",
+      "\tlead.drive = ${3:0.25};",
+      "\tlead.reverb = ${4:0.35};",
+      "\taudio.define(0, lead);",
+      "\taudio.set_instrument(0, lead);",
+      "\taudio.reverb(0.6, 0.4, 0.25);",
+      "\taudio.set_music_bpm(${5:120}, 4);",
       "\t$0",
       "}"
     ],
-    "description": "Set up a loki:synth instrument, reverb, and BPM"
+    "description": "Set up a loki:audio 3-oscillator timbre, reverb, and BPM"
   },
-  "synth-instrument": {
-    "prefix": "synthinst",
+  "audio-instrument": {
+    "prefix": "audioinst",
     "body": [
-      "synth.Instrument ${1:inst} = synth.Instrument{",
-      "\t.wave = .${2|Square,Saw,Triangle,Sine,Noise,Table|},",
-      "\t.duty = ${3:0.5},",
-      "\t.attack = ${4:0.01}, .decay = ${5:0.1}, .sustain = ${6:0.5}, .release = ${7:0.15},",
-      "\t.cutoff = ${8:3000}, .resonance = ${9:0.2},",
-      "\t.volume = ${10:0.8}, .reverb = ${11:0.2}",
+      "audio.Instrument ${1:inst} = audio.Instrument{",
+      "\t.osc1 = audio.osc(.${2|Saw,Square,Triangle,Sine,Noise,Table|}, 0.8, 0, -7.0),",
+      "\t.osc2 = audio.osc(.${3|Saw,Square,Triangle,Sine,Noise,Table|}, 0.8, 0,  7.0),",
+      "\t.osc3 = audio.osc(.${4|Square,Saw,Triangle,Sine,Noise,Off|}, 0.45, -12, 0.0),",
+      "\t.cutoff = ${5:1200}, .resonance = ${6:0.5},",
+      "\t.attack = 0.01, .decay = 0.2, .sustain = 0.6, .release = 0.25",
       "};$0"
     ],
-    "description": "loki:synth Instrument literal"
+    "description": "loki:audio 3-oscillator Instrument literal"
   },
-  "synth-pattern": {
-    "prefix": "synthpat",
+  "audio-pattern": {
+    "prefix": "audiopat",
     "body": [
-      "try synth.pattern(${1:0}, [",
+      "try audio.pattern(${1:0}, [",
       "\t\"${2:C-4 0 56} | .        | .        | .\",",
       "\t\"${3:E-4 0 52} | .        | .        | .\",",
       "\t\"${4:G-4 0 56} | .        | .        | .\",",
       "\t\"${5:C-5 0 60} | .        | .        | .\"",
       "]);",
-      "synth.play_song([${1:0}], ${6:6}, ${7:true});$0"
+      "audio.play_song([${1:0}], ${6:6}, ${7:true});$0"
     ],
-    "description": "loki:synth tracker pattern and play_song"
+    "description": "loki:audio tracker pattern and play_song"
   },
   "import": {
     "prefix": "import",

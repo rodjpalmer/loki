@@ -34,7 +34,7 @@
 // The std collection is found automatically: ./std, then next to the
 // executable, then one folder above it. -collection:std=dir overrides it.
 // Every script gets the SDL3 library (window, drawing, input, sound, text),
-// the synthesizer (import "loki:synth";), files and folders (import "loki:fs";),
+// the dynamic music/synth engine (import "loki:audio";), files and folders (import "loki:fs";),
 // TCP connections (import "loki:net";) and these, from the runner:
 //
 //     void  set_fps(int fps);          // 0: back to vsync
@@ -52,10 +52,11 @@ import "core:strings"
 import loki "../../loki"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
+import loki_markdown "../../loki/markdown"
 import loki_net "../../loki/net"
 import loki_repl "../../loki/repl"
 import loki_sdl3 "../../loki/sdl3"
-import loki_synth "../../loki/synth"
+import loki_audio "../../loki/audio"
 import loki_sys "../../loki/sys"
 import loki_term "../../loki/term"
 import loki_time "../../loki/time"
@@ -145,9 +146,10 @@ run :: proc() -> int {
 	defer loki.vm_destroy(vm)
 	loki_sdl3.register(vm) // before vm_load: the window/draw/input API
 	defer loki_sdl3.shutdown()
-	loki_synth.register(vm)
-	defer loki_synth.shutdown()
+	loki_audio.register(vm)
+	defer loki_audio.shutdown()
 	loki_fs.register(vm)
+	loki_markdown.register(vm)
 	loki_sys.register(vm, script_args[:])
 	loki_term.register(vm)
 	loki_time.register(vm)

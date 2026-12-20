@@ -1,21 +1,77 @@
 # HOWTO — Music and Synth
 
-`loki:synth` makes sound from code: notes, instruments and whole songs. For recorded sounds, play WAV files. Every call is in [API — `loki:synth`](../API/synth.md) and [API — `sdl:audio`](../API/sdl_audio.md).
+`loki:audio` is Loki's dynamic music engine and unlimited-track, 3-oscillator analog synthesizer. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
 
 Each example is a whole script. `examples/synth/song.loki` is a full song with a playable keyboard.
 
-## Playing a Note
+## Playing a Note & Building a 3-Oscillator Timbre
 
-There are 4 channels, 0 to 3. Each plays one note at a time with the instrument you give it.
+Tracks (`>= 0`) and timbres (`>= 0`) grow dynamically with no fixed cap, and tracks are polyphonic by default (set `mono = true` for legato/portamento). Each timbre has 3 independent oscillators (`osc1`, `osc2`, `osc3`), a 4-pole analog resonant ladder filter (`LowPass24`, plus `LowPass12`/`BandPass`/`HighPass`), a filter ADSR envelope, analog distortion (`drive`), and reverb send:
 
 ```c
-import "loki:synth";
+import "loki:audio";
+
+void main() {
+    audio.Instrument pad = audio.analog_timbre();
+    pad.osc1 = audio.osc(.Saw, 0.8, 0, -9.0);          // detuned saw
+    pad.osc2 = audio.osc(.Saw, 0.8, 0,  9.0);          // detuned saw
+    pad.osc3 = audio.osc(.Square, 0.45, -12, 0.0, 0.4);// sub-octave square
+    pad.cutoff = 900;
+    pad.resonance = 0.65;
+    pad.filter_env = 2600;
+    pad.drive = 0.25;
+    pad.reverb = 0.45;
+    audio.set_instrument(0, pad);
+
+    audio.note(0, try audio.note_number("A3"), 0.9);
+    audio.note(0, try audio.note_number("C#4"), 0.85);
+    audio.note(0, try audio.note_number("E4"), 0.85);
+    sleep(800);
+    audio.release(0);
+    sleep(700);
+}
+```
+
+## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
+
+Combine WAV/OGG stems and inline MIDI snippets (or `.mid` files) into phase-synced vertical layers, then crossfade or fire stingers locked to the next beat or bar:
+
+```c
+import "loki:audio";
+
+void! setup_music() {
+    audio.set_music_bpm(120, 4);
+
+    audio.Sample drums = try audio.load_sample("assets/drums_120bpm.ogg");
+    audio.MidiClip explore = try audio.midi_snippet("A3:1/4 C4:1/4 E4:1/4 A4:1/4", 120);
+    audio.MidiClip combat  = try audio.midi_snippet("(A4,E5):1/4 G4:1/4 A4:1/4 C5:1/4", 120);
+    audio.MidiClip hit     = try audio.midi_snippet("C5:1/8 E5:1/8 G5:1/4", 120);
+
+    int t_exp = audio.add_track(audio.analog_timbre());
+    int t_cbt = audio.add_track(audio.analog_timbre());
+
+    audio.add_sample_layer("drums", drums, -1, 0.8, true);
+    audio.add_midi_layer("explore", explore, t_exp, 0.8, true);
+    audio.add_midi_layer("combat",  combat,  t_cbt, 0.9, false); // muted until combat
+
+    audio.start_music(0.5);
+
+    // Later, when enemies engage: fire a beat-locked stinger and crossfade on the next bar!
+    audio.play_midi_stinger(hit, .Beat, t_cbt, 0.95);
+    audio.transition_to(["drums", "combat"], 1.0, .Bar);
+}
+```
+
+## Interactive Keyboard Example
+
+```c
+import "loki:audio";
 
 Event ev = {};
 
-bool init() {
-    if (!window_open("Press Space", 400, 200)) return false;
-    synth.set_instrument(0, synth.instrument(.Square));
+bool! init() {
+    window_open("Press Space", 400, 200) else return false;
+    audio.set_instrument(0, audio.instrument(.Square));
     return true;
 }
 
@@ -23,9 +79,9 @@ bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown && ev.key == .Space && !ev.repeat) {
-            synth.note(0, synth.note_number("C4"), 1.0);    // channel, note, how hard
+            audio.note(0, audio.note_number("C4") else 60, 1.0);
         }
-        if (ev.type == .KeyUp && ev.key == .Space) synth.release(0);
+        if (ev.type == .KeyUp && ev.key == .Space) audio.release(0);
     }
     set_color(0, 0, 0, 255);
     clear();
@@ -38,23 +94,23 @@ Use events, not `key_down`: `note` starts the sound again every time you call it
 
 ## Making an Instrument
 
-Start from `synth.instrument(wave)`, which already sounds reasonable, and change what you like.
+Start from `audio.instrument(wave)`, which already sounds reasonable, and change what you like.
 
 ```c
-import "loki:synth";
+import "loki:audio";
 
 void main() {
-    synth.Instrument bell = synth.instrument(.Sine);
+    audio.Instrument bell = audio.instrument(.Sine);
     bell.attack = 0.01;             // seconds to full level
     bell.decay = 0.3;               // seconds down to the sustain level
     bell.sustain = 0.4;             // level while the note is held
     bell.release = 0.8;             // seconds to silence after release()
     bell.reverb = 0.3;
-    synth.set_instrument(0, bell);
+    audio.set_instrument(0, bell);
 
-    synth.note(0, 72, 0.8);         // 72 is C5
+    audio.note(0, 72, 0.8);         // 72 is C5
     sleep(500);
-    synth.release(0);
+    audio.release(0);
     sleep(1000);                    // let it ring before the program ends
 }
 ```
@@ -64,29 +120,29 @@ void main() {
 A song is made of patterns. A pattern is a list of rows, and a row has a cell for each channel, separated by `|`. In a cell, the note comes first and the instrument's number second. `.` leaves the channel alone, and `off` releases its note.
 
 ```c
-import "loki:synth";
+import "loki:audio";
 
 void main() {
-    synth.define(0, synth.instrument(.Square));
-    synth.define(1, synth.instrument(.Triangle));
+    audio.define(0, audio.instrument(.Square));
+    audio.define(1, audio.instrument(.Triangle));
 
-    synth.pattern(0, [
+    audio.pattern(0, [
         "C-4 0 | C-2 1",
         "E-4   | .",
         "G-4   | G-2",
         "off   | .",
     ]);
-    synth.pattern(1, [
+    audio.pattern(1, [
         "F-4 0 | F-2 1",
         "A-4   | .",
         "C-5   | C-3",
         "off   | .",
     ]);
 
-    synth.set_speed(6);                     // ticks for each row
-    synth.set_bpm(120, 4);                  // 4 rows to a beat
-    synth.play_song([0, 0, 1, 0], 6, false);   // patterns in order, ticks for each row, repeat or not
-    while (synth.song_playing()) sleep(50);
+    audio.set_speed(6);                     // ticks for each row
+    audio.set_bpm(120, 4);                  // 4 rows to a beat
+    audio.play_song([0, 0, 1, 0], 6, false);   // patterns in order, ticks for each row, repeat or not
+    while (audio.song_playing()) sleep(50);
     sleep(500);
 }
 ```

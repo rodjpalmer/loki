@@ -92,6 +92,11 @@ vm_destroy :: proc(vm: ^VM) {
 		delete(v)
 	}
 	delete(vm.modules)
+	for k, v in vm.module_keys {
+		delete(k)
+		delete(v)
+	}
+	delete(vm.module_keys)
 	delete(vm.err)
 	free(vm)
 }

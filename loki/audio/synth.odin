@@ -1,0 +1,1957 @@
+// loki/audio: Dynamic music handler & unlimited-track 3-oscillator analog
+// synthesizer for Loki scripts, imported as `import "loki:audio";`.
+//
+//     vm := loki.vm_create()
+//     loki_audio.register(vm)      // before loki.vm_load
+//     defer loki_audio.shutdown()
+//
+// Features:
+//   - Unlimited dynamic tracks, timbres, polyphonic voices, patterns, samples & MIDI clips
+//   - 3 independent oscillators per timbre (Square/Saw/Triangle/Sine/Noise/Table/Off)
+//     with semitone offset, cent detune, pulse width, and custom wavetables
+//   - Analog 4-pole 24 dB/oct resonant ladder filter + 2-pole SVF (LP/BP/HP),
+//     filter ADSR envelope, keyboard tracking, warm analog distortion, stereo Freeverb
+//   - WAV & OGG Vorbis sample/loop playback (file, memory, or float[] PCM) with loop points
+//   - Standard MIDI File (SMF 0/1) loader, inline text MIDI snippets, and programmatic builder
+//   - Dynamic interactive music handler: vertical layers/stems, smooth crossfades,
+//     and beat/bar quantized stingers & scene transitions
+//   - Backwards-compatible tracker song player (unlimited channels & patterns)
+package loki_audio
+
+import "base:runtime"
+import "core:c"
+import "core:math"
+import "core:strconv"
+import "core:strings"
+import "core:sync"
+import loki ".."
+import SDL "vendor:sdl3"
+
+MODULE :: `
+// loki:audio - dynamic music engine & unlimited-track 3-oscillator analog synth:
+// wave samples/loops (WAV/OGG), Standard MIDI & inline MIDI snippets, dynamic
+// vertical layers & quantized transitions, analog resonant filter, distortion & reverb.
+
+enum Wave       { Square, Saw, Triangle, Sine, Noise, Table, Off }
+enum FilterMode { LowPass24, LowPass12, BandPass, HighPass }
+enum Quantize   { Immediate, Beat, Bar }
+
+class Osc {
+    Wave    wave;             // Square, Saw, Triangle, Sine, Noise, Table, Off
+    float   level;            // 0..1 mix level
+    int     semi;             // coarse pitch offset in semitones (-48..+48)
+    float   detune;           // fine pitch offset in cents (-100..+100)
+    float   duty;             // Square pulse width (0.05..0.95; 0 -> 0.5)
+    float[] table;            // Wave.Table: one cycle of the waveform
+}
+
+// Instrument / Timbre: 3 oscillators (osc1/osc2/osc3) + analog resonant filter +
+// filter ADSR + amp ADSR + analog distortion + reverb send.
+// Setting the legacy top-level 'wave', 'duty', or 'table' configures osc1 directly.
+class Instrument {
+    // Legacy single-oscillator shorthand (maps to osc1 when osc1 is null)
+    Wave    wave;
+    float   duty;
+    float[] table;
+
+    // 3 independent oscillators per timbre
+    Osc     osc1;
+    Osc     osc2;
+    Osc     osc3;
+
+    // Amp ADSR
+    float   attack;           // seconds to full level
+    float   decay;            // seconds from full to sustain
+    float   sustain;          // 0..1
+    float   release;          // seconds to silence after release
+
+    // Analog resonant filter + filter ADSR
+    FilterMode filter_mode;   // LowPass24 (4-pole analog ladder), LowPass12, BandPass, HighPass
+    float   cutoff;           // base cutoff in Hz (0: bypass)
+    float   resonance;        // 0..1 (warm analog resonance)
+    float   filter_env;       // filter envelope sweep in Hz (can be positive or negative)
+    float   filter_attack;    // 0: inherit amp attack
+    float   filter_decay;     // 0: inherit amp decay
+    float   filter_sustain;   // < 0: inherit amp sustain
+    float   filter_release;   // 0: inherit amp release
+    float   key_track;        // 0..1 keyboard tracking around C4
+
+    // Mix, expression, FX
+    float   volume;           // 0..1 (0: 1)
+    float   pan;              // -1 .. 1
+    float   vibrato_rate;     // Hz
+    float   vibrato_depth;    // semitones
+    float   drive;            // analog distortion 0..1
+    float   reverb;           // reverb send 0..1
+    bool    mono;             // true: monophonic/legato; false: polyphonic
+}
+
+class Sample {
+    int   id;
+    float length;             // duration in seconds
+    int   frames;
+    int   sample_rate;
+}
+
+class MidiClip {
+    int   id;
+    float length_beats;
+    float length_seconds;
+    float bpm;
+    int   tracks;
+    int   events;
+}
+
+// --- Timbres & Oscillators (unlimited count) ---
+extern Osc        osc(Wave w, float level = 1.0, int semi = 0, float detune = 0.0, float duty = 0.5);
+extern Instrument instrument(Wave w = .Saw);                // 1-osc starter (osc2/osc3 ready to enable)
+extern Instrument analog_timbre();                          // rich 3-osc detuned saw + sub square preset
+extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
+extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
+extern int        add_timbre(Instrument i);                 // append a new timbre and return its id
+extern int        add_track(Instrument i = null);           // append a new track and return its index
+extern int        track_count();
+
+// --- Live Playing & Per-Track Mixer (unlimited tracks >= 0) ---
+extern void  note(int track, int note, float velocity = 0.85);
+extern void  note_at(int tick, int track, int note, float velocity = 0.85);
+extern void  release(int track);                            // release all voices on track
+extern void  release_note(int track, int note);             // release a specific MIDI note on track
+extern void  release_at(int tick, int track);
+extern void  slide(int track, int note, float seconds);
+extern void  arpeggio(int track, int a, int b);
+extern void  vibrato(int track, float rate, float depth);
+extern void  drive(int track, float amount);
+extern void  track_filter(int track, float cutoff, float resonance = -1.0);
+extern void  track_reverb(int track, float send);
+extern void  channel_volume(int track, float volume);
+extern void  fade_track(int track, float volume, float seconds);
+extern void  channel_pan(int track, float pan);
+extern void  mute_track(int track, bool muted);
+extern void  solo_track(int track, bool soloed);
+extern float level(int track);
+extern int!  note_number(string name);
+
+// --- Wave Samples & Loops (WAV / OGG Vorbis, zero DLLs) ---
+extern Sample! load_sample(string path);
+extern Sample! load_sample_bytes(binary data, bool is_ogg = false);
+extern Sample  sample_from_floats(float[] pcm, int channels = 1, int sample_rate = 48000);
+extern void    set_loop_region(Sample s, float start_sec, float end_sec);
+extern void    free_sample(Sample s);
+extern int     play_sample(Sample s, int track = 0, float volume = 1.0, float pitch = 1.0, float pan = 0.0, bool loop = false, float fade_in = 0.0);
+extern int     play_sample_at(int tick, Sample s, int track = 0, float volume = 1.0, float pitch = 1.0, float pan = 0.0, bool loop = false);
+extern void    stop_sample(int voice_id, float fade_out = 0.0);
+extern void    set_sample_volume(int voice_id, float volume, float fade = 0.0);
+extern void    set_sample_pitch(int voice_id, float pitch);
+extern bool    sample_playing(int voice_id);
+
+// --- Standard MIDI Files (.mid) & Inline MIDI Snippets ---
+extern MidiClip! load_midi(string path);
+extern MidiClip! load_midi_bytes(binary data);
+extern MidiClip! midi_snippet(string notation, float bpm = 120.0);
+extern MidiClip  midi_new(int ppq = 480, float bpm = 120.0);
+extern void      midi_add_note(MidiClip clip, int channel, int note, float start_beat, float duration_beats, float velocity = 0.85);
+extern void      midi_add_cc(MidiClip clip, int channel, int cc, int value, float beat);
+extern void      midi_set_length(MidiClip clip, float beats);
+extern void      free_midi(MidiClip clip);
+extern int       play_midi(MidiClip clip, int base_track = 0, bool loop = false, float bpm = 0.0, float volume = 1.0, float fade_in = 0.0);
+extern void      midi_map_channel(int player_id, int midi_ch, int track);
+extern void      stop_midi(int player_id, float fade_out = 0.0);
+extern void      set_midi_volume(int player_id, float volume, float fade = 0.0);
+extern void      set_midi_bpm(int player_id, float bpm);
+extern bool      midi_playing(int player_id);
+extern float     midi_beat(int player_id);
+
+// --- Dynamic Music Handler (vertical layers/stems, crossfades, quantized cues) ---
+extern void  set_music_bpm(float bpm, int beats_per_bar = 4);
+extern float music_bpm();
+extern float music_beat();
+extern int   music_bar();
+extern void  add_sample_layer(string name, Sample s, int track = -1, float volume = 1.0, bool enabled = true, bool sync = true);
+extern void  add_midi_layer(string name, MidiClip clip, int base_track = -1, float volume = 1.0, bool enabled = true, bool sync = true);
+extern void  set_layer_volume(string name, float volume, float fade_seconds = 0.5);
+extern void  set_layer_state(string name, bool active, float fade_seconds = 0.5);
+extern void  remove_layer(string name, float fade_seconds = 0.0);
+extern void  play_stinger(Sample s, Quantize q = .Beat, int track = -1, float volume = 1.0);
+extern void  play_midi_stinger(MidiClip clip, Quantize q = .Beat, int base_track = -1, float volume = 1.0);
+extern void  transition_to(string[] active_layers, float fade_seconds = 1.0, Quantize q = .Bar);
+extern void  start_music(float fade_in = 0.0);
+extern void  stop_music(float fade_out = 0.0);
+extern bool  music_playing();
+
+// --- Global Mix & Clock ---
+extern void  reverb(float room, float damping, float wet);
+extern void  master(float volume, float drive = 0.0);
+extern void  stop_all();
+extern void  set_tick_rate(float hz);
+extern int   now();
+
+// --- Offline Rendering (renders stereo interleaved f32 frames without needing audio hardware) ---
+extern void    set_offline(bool on);
+extern float[] render_offline(int frames);
+
+// --- Tracker Songs (unlimited patterns, unlimited rows, unlimited channels) ---
+extern void! pattern(int id, string[] rows);
+extern void  play_song(int[] order, int ticks_per_row, bool loop);
+extern void  stop_song();
+extern void  set_speed(int ticks_per_row);
+extern void  set_bpm(float bpm, int rows_per_beat);
+extern bool  song_playing();
+extern int   song_position();
+extern int   song_row();
+`
+
+// --- Odin host API ----------------------------------------------------------------------
+
+register :: proc(vm: ^loki.VM) {
+	loki.vm_add_module(vm, "loki:audio", MODULE, "loki_audio")
+	bind_natives(vm)
+}
+
+shutdown :: proc() {
+	if syn == nil do return
+	if syn.stream != nil do SDL.DestroyAudioStream(syn.stream)
+	reverb_destroy(&syn.rev)
+	for &sd in syn.samples {
+		if sd.used do delete(sd.data, runtime.heap_allocator())
+	}
+	delete(syn.samples)
+	for &mc in syn.midi_clips {
+		if mc.used do delete(mc.events)
+	}
+	delete(syn.midi_clips)
+	for &p in syn.patterns {
+		for &row in p.rows do delete(row)
+		delete(p.rows)
+	}
+	delete(syn.patterns)
+	delete(syn.order)
+	music_clear(syn)
+	delete(syn.layers)
+	delete(syn.music_queue)
+	delete(syn.tracks)
+	delete(syn.timbres)
+	delete(syn.timbre_defined)
+	delete(syn.voices)
+	delete(syn.sample_voices)
+	delete(syn.midi_players)
+	delete(syn.events)
+	if syn.audio_init do SDL.QuitSubSystem(SDL.INIT_AUDIO)
+	free(syn, runtime.heap_allocator())
+	syn = nil
+}
+
+// --- Engine State -----------------------------------------------------------------------
+
+@(private) Event_Kind :: enum u8 { Note, Release, Sample }
+
+@(private)
+Event :: struct {
+	tick:      i64,
+	kind:      Event_Kind,
+	track:     int,
+	note:      f32,
+	velocity:  f32,
+	sample_id: int,
+	pitch:     f32,
+	pan:       f32,
+	loop:      bool,
+}
+
+@(private)
+Cell :: struct {
+	note: i16, // -1 nothing, -2 release
+	inst: i32, // -1 keep
+	vol:  i8,  // -1 full
+	arp:  u8,  // 0xXY, 0: none
+}
+
+@(private)
+Pattern :: struct {
+	rows: [dynamic][dynamic]Cell,
+}
+
+@(private)
+Synth :: struct {
+	lock:           sync.Mutex,
+	stream:         ^SDL.AudioStream,
+	audio_init:     bool,
+	headless:       bool, // true when running offline or no audio device available
+	offline:        bool, // pauses live audio callback for deterministic render_offline()
+
+	// Unlimited dynamic pools
+	tracks:         [dynamic]Track,
+	timbres:        [dynamic]Timbre,
+	timbre_defined: [dynamic]bool,
+	voices:         [dynamic]Synth_Voice,
+	samples:        [dynamic]Sample_Data,
+	sample_voices:  [dynamic]Sample_Voice,
+	midi_clips:     [dynamic]Midi_Clip_Data,
+	midi_players:   [dynamic]Midi_Player,
+	next_handle_id: int,
+
+	// Dynamic music handler
+	music_on:       bool,
+	music_bpm:      f64,
+	beats_per_bar:  int,
+	music_beat:     f64,
+	layers:         [dynamic]Music_Layer,
+	music_queue:    [dynamic]Queued_Action,
+
+	// Tick clock & scheduled events
+	tick_rate:      f64,
+	tick_pos:       f64,
+	tick:           i64,
+	events:         [dynamic]Event,
+
+	// Tracker song player (unlimited patterns/rows/channels)
+	patterns:       [dynamic]Pattern,
+	order:          [dynamic]int,
+	position:       int,
+	row:            int,
+	row_tick:       int,
+	speed:          int,
+	song_on:        bool,
+	song_loop:      bool,
+
+	// Master bus & shared stereo reverb
+	master:         f32,
+	master_drive:   f32,
+	rev:            Reverb,
+}
+
+@(private) syn: ^Synth
+
+@(private)
+ensure_engine :: proc(open_audio := true) -> ^Synth {
+	if syn != nil {
+		if open_audio && syn.stream == nil && !syn.headless && !syn.offline {
+			open_audio_stream(syn)
+		}
+		return syn
+	}
+	a := runtime.heap_allocator()
+	s := new(Synth, a)
+	s.tracks         = make([dynamic]Track, 0, 16, a)
+	s.timbres        = make([dynamic]Timbre, 0, 32, a)
+	s.timbre_defined = make([dynamic]bool, 0, 32, a)
+	s.voices         = make([dynamic]Synth_Voice, 0, 64, a)
+	s.samples        = make([dynamic]Sample_Data, 0, 16, a)
+	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
+	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
+	s.midi_players   = make([dynamic]Midi_Player, 0, 16, a)
+	s.layers         = make([dynamic]Music_Layer, 0, 16, a)
+	s.music_queue    = make([dynamic]Queued_Action, 0, 16, a)
+	s.events         = make([dynamic]Event, 0, 128, a)
+	s.patterns       = make([dynamic]Pattern, 0, 16, a)
+	s.order          = make([dynamic]int, 0, 32, a)
+
+	s.tick_rate = 60
+	s.speed = 6
+	s.master = 0.8
+	s.music_bpm = 120.0
+	s.beats_per_bar = 4
+	s.tick_pos = RATE / s.tick_rate
+
+	// Seed 4 default tracks so channel 0..3 exist immediately
+	for _ in 0 ..< 4 do append(&s.tracks, default_track())
+
+	reverb_init(&s.rev)
+	reverb_set(&s.rev, 0.6, 0.5, 0.3)
+
+	syn = s
+	if open_audio do open_audio_stream(s)
+	return s
+}
+
+@(private)
+open_audio_stream :: proc(s: ^Synth) {
+	if s.stream != nil do return
+	s.audio_init = SDL.InitSubSystem(SDL.INIT_AUDIO)
+	spec := SDL.AudioSpec{format = .F32, channels = 2, freq = RATE}
+	if s.audio_init {
+		s.stream = SDL.OpenAudioDeviceStream(SDL.AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_callback, nil)
+	}
+	if s.stream != nil {
+		_ = SDL.ResumeAudioStreamDevice(s.stream)
+	} else {
+		// Fall back gracefully to headless/offline mode (keeps tests & headless servers working!)
+		s.headless = true
+	}
+}
+
+@(private)
+ensure_track :: proc(s: ^Synth, idx: int) {
+	if idx < 0 do return
+	for len(s.tracks) <= idx {
+		append(&s.tracks, default_track())
+	}
+}
+
+@(private)
+ensure_timbre :: proc(s: ^Synth, id: int) {
+	if id < 0 do return
+	for len(s.timbres) <= id {
+		append(&s.timbres, default_timbre(.Square))
+		append(&s.timbre_defined, false)
+	}
+}
+
+@(private)
+ensure_pattern :: proc(s: ^Synth, id: int) {
+	if id < 0 do return
+	for len(s.patterns) <= id {
+		append(&s.patterns, Pattern{})
+	}
+}
+
+@(private)
+trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_note: i16, player_id := 0, midi_ch: u8 = 0) {
+	ensure_track(s, track_idx)
+	tr := &s.tracks[track_idx]
+	// In mono mode, reuse the track's active voice (for legato/portamento/tracker feel)
+	if tr.timbre.mono {
+		for &v in s.voices {
+			if v.active && v.track == track_idx {
+				voice_start(&v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+				v.arp = tr.arp
+				return
+			}
+		}
+	}
+	// Polyphonic: reuse any inactive voice slot, or append a new one (unlimited polyphony!)
+	for &v in s.voices {
+		if !v.active {
+			voice_start(&v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+			v.arp = tr.arp
+			return
+		}
+	}
+	nv: Synth_Voice
+	voice_start(&nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+	nv.arp = tr.arp
+	append(&s.voices, nv)
+}
+
+@(private) lock   :: proc() { sync.mutex_lock(&syn.lock) }
+@(private) unlock :: proc() { sync.mutex_unlock(&syn.lock) }
+
+@(private)
+num :: proc(v: loki.Value) -> f32 { return f32(loki.as_float(v)) }
+
+@(private)
+track_index :: proc(vm: ^loki.VM, v: loki.Value) -> (int, bool) {
+	ch := int(v.i)
+	if ch < 0 {
+		loki.vm_raise(vm, "audio: track index must be >= 0 (got %d)", ch)
+		return 0, false
+	}
+	return ch, true
+}
+
+// --- Native Bindings --------------------------------------------------------------------
+
+@(private)
+bind :: proc(vm: ^loki.VM, name: string, p: loki.Native_Proc) {
+	loki.vm_bind(vm, name, p, thread_safe = false)
+}
+
+@(private)
+make_osc_value :: proc(vm: ^loki.VM, o: Osc_Spec) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.Osc")
+	loki.struct_set(v, "wave", loki.int_value(i64(o.wave)))
+	loki.struct_set(v, "level", loki.float_value(f64(o.level)))
+	loki.struct_set(v, "semi", loki.int_value(i64(o.semi)))
+	loki.struct_set(v, "detune", loki.float_value(f64(o.detune)))
+	loki.struct_set(v, "duty", loki.float_value(f64(o.duty)))
+	return v
+}
+
+@(private)
+make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.Instrument")
+	set_f :: proc(v: loki.Value, name: string, x: f32) { loki.struct_set(v, name, loki.float_value(f64(x))) }
+	loki.struct_set(v, "wave", loki.int_value(i64(t.oscs[0].wave)))
+	set_f(v, "duty", t.oscs[0].duty)
+	loki.struct_set(v, "osc1", make_osc_value(vm, t.oscs[0]))
+	loki.struct_set(v, "osc2", make_osc_value(vm, t.oscs[1]))
+	loki.struct_set(v, "osc3", make_osc_value(vm, t.oscs[2]))
+	set_f(v, "attack", t.attack)
+	set_f(v, "decay", t.decay)
+	set_f(v, "sustain", t.sustain)
+	set_f(v, "release", t.release)
+	loki.struct_set(v, "filter_mode", loki.int_value(i64(t.filter_mode)))
+	set_f(v, "cutoff", t.cutoff)
+	set_f(v, "resonance", t.resonance)
+	set_f(v, "filter_env", t.filter_env)
+	set_f(v, "filter_attack", t.filter_attack)
+	set_f(v, "filter_decay", t.filter_decay)
+	set_f(v, "filter_sustain", t.filter_sustain)
+	set_f(v, "filter_release", t.filter_release)
+	set_f(v, "key_track", t.key_track)
+	set_f(v, "volume", t.volume)
+	set_f(v, "pan", t.pan)
+	set_f(v, "vibrato_rate", t.vibrato_rate)
+	set_f(v, "vibrato_depth", t.vibrato_depth)
+	set_f(v, "drive", t.drive)
+	set_f(v, "reverb", t.reverb)
+	loki.struct_set(v, "mono", loki.bool_value(t.mono))
+	return v
+}
+
+@(private)
+make_sample_handle :: proc(vm: ^loki.VM, id: int, sd: Sample_Data) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.Sample")
+	loki.struct_set(v, "id", loki.int_value(i64(id)))
+	loki.struct_set(v, "length", loki.float_value(f64(sd.frames) / f64(RATE)))
+	loki.struct_set(v, "frames", loki.int_value(i64(sd.frames)))
+	loki.struct_set(v, "sample_rate", loki.int_value(i64(sd.src_rate)))
+	return v
+}
+
+@(private)
+make_midi_handle :: proc(vm: ^loki.VM, id: int, mc: ^Midi_Clip_Data) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.MidiClip")
+	loki.struct_set(v, "id", loki.int_value(i64(id)))
+	loki.struct_set(v, "length_beats", loki.float_value(mc.length_beats))
+	secs := mc.length_beats * 60.0 / max(mc.default_bpm, 1.0)
+	loki.struct_set(v, "length_seconds", loki.float_value(secs))
+	loki.struct_set(v, "bpm", loki.float_value(mc.default_bpm))
+	loki.struct_set(v, "tracks", loki.int_value(i64(mc.tracks)))
+	loki.struct_set(v, "events", loki.int_value(i64(len(mc.events))))
+	return v
+}
+
+@(private)
+handle_id :: proc(v: loki.Value) -> int {
+	x, ok := loki.struct_field(v, "id")
+	return int(loki.as_int(x)) if ok else 0
+}
+
+@(private)
+bind_natives :: proc(vm: ^loki.VM) {
+	// --- Timbres & Tracks ---
+	loki.vm_bind(vm, "loki_audio.osc", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		o := default_osc(Wave(clamp(a[0].i, 0, i64(Wave.Off))), clamp(num(a[1]), 0, 1))
+		o.semi = f32(clamp(a[2].i, -48, 48))
+		o.detune = clamp(num(a[3]), -100, 100)
+		d := num(a[4])
+		o.duty = d if (d > 0.01 && d < 0.99) else 0.5
+		return make_osc_value(vm, o)
+	})
+	loki.vm_bind(vm, "loki_audio.instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		w := Wave(clamp(a[0].i, 0, i64(Wave.Off)))
+		return make_instrument_value(vm, default_timbre(w))
+	})
+	loki.vm_bind(vm, "loki_audio.analog_timbre", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, default_analog_timbre())
+	})
+	bind(vm, "loki_audio.set_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		timbre := timbre_of(a[1])
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].timbre = timbre
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.define", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := int(a[0].i)
+		if id < 0 {
+			loki.vm_raise(vm, "audio.define: timbre id must be >= 0")
+			return {}
+		}
+		s := ensure_engine()
+		timbre := timbre_of(a[1])
+		lock()
+		ensure_timbre(s, id)
+		s.timbres[id] = timbre
+		s.timbre_defined[id] = true
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.add_timbre", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		timbre := timbre_of(a[0])
+		lock()
+		id := len(s.timbres)
+		append(&s.timbres, timbre)
+		append(&s.timbre_defined, true)
+		unlock()
+		return loki.int_value(i64(id))
+	})
+	bind(vm, "loki_audio.add_track", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		tr := default_track()
+		if a[0].kind == .Struct do tr.timbre = timbre_of(a[0])
+		lock()
+		idx := len(s.tracks)
+		append(&s.tracks, tr)
+		unlock()
+		return loki.int_value(i64(idx))
+	})
+	bind(vm, "loki_audio.track_count", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		lock()
+		n := len(syn.tracks)
+		unlock()
+		return loki.int_value(i64(n))
+	})
+
+	// --- Live Playing & Per-Track Mixer ---
+	bind(vm, "loki_audio.note", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		schedule_note(vm, -1, a[0], .Note, f32(a[1].i), num(a[2]))
+		return {}
+	})
+	bind(vm, "loki_audio.note_at", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		schedule_note(vm, a[0].i, a[1], .Note, f32(a[2].i), num(a[3]))
+		return {}
+	})
+	bind(vm, "loki_audio.release", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		schedule_note(vm, -1, a[0], .Release, 0, 0)
+		return {}
+	})
+	bind(vm, "loki_audio.release_note", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok || syn == nil do return {}
+		mn := i16(a[1].i)
+		lock()
+		for &v in syn.voices {
+			if v.active && v.track == tr && v.midi_note == mn do voice_release(&v)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.release_at", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		schedule_note(vm, a[0].i, a[1], .Release, 0, 0)
+		return {}
+	})
+	bind(vm, "loki_audio.slide", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		target := f32(a[1].i)
+		secs := max(num(a[2]), 0.001)
+		lock()
+		ensure_track(s, tr)
+		for &v in s.voices {
+			if v.active && v.track == tr {
+				v.target = target
+				v.slide_rate = abs(target - v.note) / (secs * RATE)
+			}
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.arpeggio", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		arp := [2]f32{f32(a[1].i), f32(a[2].i)}
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].arp = arp
+		for &v in s.voices {
+			if v.active && v.track == tr do v.arp = arp
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.vibrato", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].vib_rate = max(num(a[1]), 0)
+		s.tracks[tr].vib_depth = num(a[2])
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.drive", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].drive = clamp(num(a[1]), 0, 1)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.track_filter", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].cutoff_override = num(a[1])
+		if num(a[2]) >= 0 do s.tracks[tr].res_override = clamp(num(a[2]), 0, 1)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.track_reverb", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].reverb_send = clamp(num(a[1]), 0, 1)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.channel_volume", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		vol := max(num(a[1]), 0)
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].volume = vol
+		s.tracks[tr].vol_target = vol
+		s.tracks[tr].vol_rate = 0
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.fade_track", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		target := max(num(a[1]), 0)
+		secs := num(a[2])
+		lock()
+		ensure_track(s, tr)
+		t := &s.tracks[tr]
+		t.vol_target = target
+		if secs <= 0.001 {
+			t.volume = target
+			t.vol_rate = 0
+		} else {
+			t.vol_rate = (target - t.volume) / (secs * RATE)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.channel_pan", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].pan = clamp(num(a[1]), -1, 1)
+		s.tracks[tr].pan_set = true
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.mute_track", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].mute = a[1].b
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.solo_track", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		ensure_track(s, tr)
+		s.tracks[tr].solo = a[1].b
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.level", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok || syn == nil do return loki.float_value(0)
+		lock()
+		m: f32 = syn.tracks[tr].meter if tr < len(syn.tracks) else 0
+		unlock()
+		return loki.float_value(f64(m))
+	})
+	loki.vm_bind(vm, "loki_audio.note_number", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		n, ok := parse_note(loki.as_string(a[0]))
+		if !ok {
+			return loki.vm_fail(vm, .Invalid, "audio.note_number: '%s' isn't a note (try \"C4\", \"F#3\", \"Bb2\")", loki.as_string(a[0]))
+		}
+		return loki.int_value(i64(n))
+	})
+
+	// --- Wave Samples & Loops ---
+	bind(vm, "loki_audio.load_sample", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		path := loki.as_string(a[0])
+		data, frames, sr, ok := decode_sample_file(path)
+		if !ok {
+			return loki.vm_fail(vm, .Failed, "audio.load_sample: could not decode '%s'", path)
+		}
+		s := ensure_engine()
+		lock()
+		id := sample_register(s, data, frames, sr)
+		sd := s.samples[id - 1]
+		unlock()
+		return make_sample_handle(vm, id, sd)
+	})
+	bind(vm, "loki_audio.load_sample_bytes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		raw := loki.as_bytes(a[0])
+		data, frames, sr, ok := decode_sample_bytes(raw, a[1].b)
+		if !ok {
+			return loki.vm_fail(vm, .Invalid, "audio.load_sample_bytes: invalid WAV/OGG data")
+		}
+		s := ensure_engine()
+		lock()
+		id := sample_register(s, data, frames, sr)
+		sd := s.samples[id - 1]
+		unlock()
+		return make_sample_handle(vm, id, sd)
+	})
+	bind(vm, "loki_audio.sample_from_floats", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		items := loki.as_slice(a[0])
+		pcm := make([]f32, len(items), context.temp_allocator)
+		for x, i in items do pcm[i] = f32(loki.as_float(x))
+		ch := int(a[1].i)
+		sr := int(a[2].i)
+		data, frames := resample_pcm_to_stereo(pcm, ch, sr)
+		if frames <= 0 {
+			data = make([]f32, 2, runtime.heap_allocator())
+			frames = 1
+		}
+		s := ensure_engine()
+		lock()
+		id := sample_register(s, data, frames, sr if sr > 0 else RATE)
+		sd := s.samples[id - 1]
+		unlock()
+		return make_sample_handle(vm, id, sd)
+	})
+	bind(vm, "loki_audio.set_loop_region", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		if syn == nil || sid < 1 do return {}
+		lock()
+		if sid <= len(syn.samples) && syn.samples[sid - 1].used {
+			sd := &syn.samples[sid - 1]
+			st := clamp(int(num(a[1]) * RATE), 0, max(sd.frames - 1, 0))
+			en := clamp(int(num(a[2]) * RATE), st + 1, sd.frames) if num(a[2]) > 0 else sd.frames
+			sd.loop_start = st
+			sd.loop_end = en
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.free_sample", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		sample_free_id(syn, handle_id(a[0]))
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.play_sample", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		tr, ok := track_index(vm, a[1])
+		if !ok do return loki.int_value(0)
+		s := ensure_engine()
+		lock()
+		hid := sample_voice_spawn(s, sid, tr, num(a[2]), num(a[3]), num(a[4]), a[5].b, num(a[6]))
+		unlock()
+		return loki.int_value(i64(hid))
+	})
+	bind(vm, "loki_audio.play_sample_at", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[1])
+		tr, ok := track_index(vm, a[2])
+		if !ok do return loki.int_value(0)
+		s := ensure_engine()
+		lock()
+		t := a[0].i
+		if t <= s.tick do t = s.tick + 1
+		append(&s.events, Event{
+			tick = t, kind = .Sample, track = tr, sample_id = sid,
+			velocity = clamp(num(a[3]), 0, 4), pitch = num(a[4]), pan = num(a[5]), loop = a[6].b,
+		})
+		unlock()
+		return loki.int_value(0)
+	})
+	bind(vm, "loki_audio.stop_sample", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if sv := sample_voice_find(syn, int(a[0].i)); sv != nil {
+			set_sample_voice_fade(sv, 0, num(a[1]), true)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_sample_volume", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if sv := sample_voice_find(syn, int(a[0].i)); sv != nil {
+			set_sample_voice_fade(sv, num(a[1]), num(a[2]), false)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_sample_pitch", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if sv := sample_voice_find(syn, int(a[0].i)); sv != nil {
+			sv.pitch = clamp(f64(num(a[1])), 0.05, 16.0)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.sample_playing", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.bool_value(false)
+		lock()
+		playing := sample_voice_find(syn, int(a[0].i)) != nil
+		unlock()
+		return loki.bool_value(playing)
+	})
+
+	// --- MIDI Files & Snippets ---
+	bind(vm, "loki_audio.load_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		path := loki.as_string(a[0])
+		clip, err := parse_smf_file(path)
+		if err != "" {
+			return loki.vm_fail(vm, .Invalid, "audio.load_midi '%s': %s", path, err)
+		}
+		s := ensure_engine()
+		lock()
+		id := midi_clip_register(s, clip)
+		mc := &s.midi_clips[id - 1]
+		unlock()
+		return make_midi_handle(vm, id, mc)
+	})
+	bind(vm, "loki_audio.load_midi_bytes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		clip, err := parse_smf_bytes(loki.as_bytes(a[0]))
+		if err != "" {
+			return loki.vm_fail(vm, .Invalid, "audio.load_midi_bytes: %s", err)
+		}
+		s := ensure_engine()
+		lock()
+		id := midi_clip_register(s, clip)
+		mc := &s.midi_clips[id - 1]
+		unlock()
+		return make_midi_handle(vm, id, mc)
+	})
+	bind(vm, "loki_audio.midi_snippet", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		clip, err := parse_midi_snippet(loki.as_string(a[0]), loki.as_float(a[1]))
+		if err != "" {
+			return loki.vm_fail(vm, .Invalid, "audio.midi_snippet: %s", err)
+		}
+		s := ensure_engine()
+		lock()
+		id := midi_clip_register(s, clip)
+		mc := &s.midi_clips[id - 1]
+		unlock()
+		return make_midi_handle(vm, id, mc)
+	})
+	bind(vm, "loki_audio.midi_new", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		ppq := int(max(a[0].i, 1))
+		bpm := loki.as_float(a[1])
+		if bpm <= 0 do bpm = 120.0
+		clip := Midi_Clip_Data{
+			used = true, ppq = ppq, default_bpm = bpm, tracks = 1, length_beats = 4.0,
+			events = make([dynamic]Midi_Event, 0, 32, runtime.heap_allocator()),
+		}
+		s := ensure_engine()
+		lock()
+		id := midi_clip_register(s, clip)
+		mc := &s.midi_clips[id - 1]
+		unlock()
+		return make_midi_handle(vm, id, mc)
+	})
+	bind(vm, "loki_audio.midi_add_note", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		if syn == nil || cid < 1 do return {}
+		ch := u8(clamp(a[1].i, 0, 15))
+		note := u8(clamp(a[2].i, 0, 127))
+		start_b := max(loki.as_float(a[3]), 0.0)
+		dur_b := max(loki.as_float(a[4]), 0.01)
+		vel := clamp(num(a[5]), 0.0, 1.0)
+		lock()
+		if cid <= len(syn.midi_clips) && syn.midi_clips[cid - 1].used {
+			mc := &syn.midi_clips[cid - 1]
+			append(&mc.events, Midi_Event{beat = start_b, kind = .Note_On, ch = ch, d1 = note, d2 = u8(vel * 127), val = vel})
+			append(&mc.events, Midi_Event{beat = start_b + dur_b, kind = .Note_Off, ch = ch, d1 = note})
+			sort_midi_events(&mc.events)
+			if start_b + dur_b > mc.length_beats do mc.length_beats = start_b + dur_b
+			loki.struct_set(a[0], "length_beats", loki.float_value(mc.length_beats))
+			loki.struct_set(a[0], "length_seconds", loki.float_value(mc.length_beats * 60.0 / max(mc.default_bpm, 1.0)))
+			loki.struct_set(a[0], "events", loki.int_value(i64(len(mc.events))))
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_add_cc", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		if syn == nil || cid < 1 do return {}
+		ch := u8(clamp(a[1].i, 0, 15))
+		cc := u8(clamp(a[2].i, 0, 127))
+		val := u8(clamp(a[3].i, 0, 127))
+		beat := max(loki.as_float(a[4]), 0.0)
+		lock()
+		if cid <= len(syn.midi_clips) && syn.midi_clips[cid - 1].used {
+			mc := &syn.midi_clips[cid - 1]
+			append(&mc.events, Midi_Event{beat = beat, kind = .CC, ch = ch, d1 = cc, d2 = val})
+			sort_midi_events(&mc.events)
+			loki.struct_set(a[0], "events", loki.int_value(i64(len(mc.events))))
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_set_length", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		if syn == nil || cid < 1 do return {}
+		beats := max(loki.as_float(a[1]), 0.25)
+		lock()
+		if cid <= len(syn.midi_clips) && syn.midi_clips[cid - 1].used {
+			mc := &syn.midi_clips[cid - 1]
+			mc.length_beats = beats
+			loki.struct_set(a[0], "length_beats", loki.float_value(beats))
+			loki.struct_set(a[0], "length_seconds", loki.float_value(beats * 60.0 / max(mc.default_bpm, 1.0)))
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.free_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		midi_clip_free_id(syn, handle_id(a[0]))
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.play_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		tr, ok := track_index(vm, a[1])
+		if !ok do return loki.int_value(0)
+		s := ensure_engine()
+		lock()
+		hid := midi_player_spawn(s, cid, tr, a[2].b, loki.as_float(a[3]), num(a[4]), num(a[5]))
+		unlock()
+		return loki.int_value(i64(hid))
+	})
+	bind(vm, "loki_audio.midi_map_channel", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		ch := int(clamp(a[1].i, 0, 15))
+		tr, ok := track_index(vm, a[2])
+		if !ok do return {}
+		lock()
+		ensure_track(syn, tr)
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			mp.ch_map[ch] = tr
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.stop_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			fade := num(a[1])
+			set_midi_player_fade(mp, 0, fade, true)
+			if fade <= 0.001 do midi_player_release_voices(syn, mp.id)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_midi_volume", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			set_midi_player_fade(mp, num(a[1]), num(a[2]), false)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_midi_bpm", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		bpm := max(loki.as_float(a[1]), 1.0)
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			mp.bpm = bpm
+			mp.bpm_override = bpm
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_playing", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.bool_value(false)
+		lock()
+		playing := midi_player_find(syn, int(a[0].i)) != nil
+		unlock()
+		return loki.bool_value(playing)
+	})
+	bind(vm, "loki_audio.midi_beat", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.float_value(0)
+		lock()
+		b: f64 = 0
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil do b = mp.beat
+		unlock()
+		return loki.float_value(b)
+	})
+
+	// --- Dynamic Music Handler ---
+	bind(vm, "loki_audio.set_music_bpm", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		bpm := clamp(loki.as_float(a[0]), 10.0, 600.0)
+		bpb := int(clamp(a[1].i, 1, 32))
+		lock()
+		s.music_bpm = bpm
+		s.beats_per_bar = bpb
+		// Keep synced MIDI music layers locked to the transport BPM
+		for &l in s.layers {
+			if l.kind == .Midi {
+				if mp := midi_player_find(s, l.handle_id); mp != nil {
+					mp.bpm = bpm
+					mp.bpm_override = bpm
+				}
+			}
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.music_bpm", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.float_value(120)
+		lock()
+		b := syn.music_bpm
+		unlock()
+		return loki.float_value(b)
+	})
+	bind(vm, "loki_audio.music_beat", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.float_value(0)
+		lock()
+		b := syn.music_beat
+		unlock()
+		return loki.float_value(b)
+	})
+	bind(vm, "loki_audio.music_bar", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		lock()
+		bar := int(math.floor(syn.music_beat / f64(max(syn.beats_per_bar, 1))))
+		unlock()
+		return loki.int_value(i64(bar))
+	})
+	bind(vm, "loki_audio.add_sample_layer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		name := loki.as_string(a[0])
+		sid := handle_id(a[1])
+		req_track := int(a[2].i)
+		vol := max(num(a[3]), 0)
+		enabled := a[4].b
+		sync_phase := a[5].b
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		tr := req_track
+		if tr < 0 {
+			tr = len(s.tracks)
+			append(&s.tracks, default_track())
+		} else {
+			ensure_track(s, tr)
+		}
+		if idx, existing := find_layer(s, name); existing != nil {
+			apply_layer_volume(s, existing, 0, 0, true)
+			existing.kind = .Sample
+			existing.source_id = sid
+			existing.track = tr
+			existing.volume = vol
+			existing.enabled = enabled
+			existing.sync = sync_phase
+			existing.handle_id = 0
+			if s.music_on do start_layer_playback(s, idx, 0)
+		} else {
+			idx = len(s.layers)
+			append(&s.layers, Music_Layer{
+				name = strings.clone(name, runtime.heap_allocator()),
+				kind = .Sample, source_id = sid, track = tr, volume = vol, enabled = enabled, sync = sync_phase,
+			})
+			if s.music_on do start_layer_playback(s, idx, 0)
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.add_midi_layer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		name := loki.as_string(a[0])
+		cid := handle_id(a[1])
+		req_track := int(a[2].i)
+		vol := max(num(a[3]), 0)
+		enabled := a[4].b
+		sync_phase := a[5].b
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		tr := req_track
+		if tr < 0 {
+			tr = len(s.tracks)
+			append(&s.tracks, default_track())
+		} else {
+			ensure_track(s, tr)
+		}
+		if idx, existing := find_layer(s, name); existing != nil {
+			apply_layer_volume(s, existing, 0, 0, true)
+			existing.kind = .Midi
+			existing.source_id = cid
+			existing.track = tr
+			existing.volume = vol
+			existing.enabled = enabled
+			existing.sync = sync_phase
+			existing.handle_id = 0
+			if s.music_on do start_layer_playback(s, idx, 0)
+		} else {
+			idx = len(s.layers)
+			append(&s.layers, Music_Layer{
+				name = strings.clone(name, runtime.heap_allocator()),
+				kind = .Midi, source_id = cid, track = tr, volume = vol, enabled = enabled, sync = sync_phase,
+			})
+			if s.music_on do start_layer_playback(s, idx, 0)
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.set_layer_volume", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		name := loki.as_string(a[0])
+		vol := max(num(a[1]), 0)
+		fade := max(num(a[2]), 0)
+		lock()
+		if _, l := find_layer(syn, name); l != nil {
+			l.volume = vol
+			if l.enabled do apply_layer_volume(syn, l, vol, fade, false)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_layer_state", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		name := loki.as_string(a[0])
+		on := a[1].b
+		fade := max(num(a[2]), 0)
+		lock()
+		if _, l := find_layer(syn, name); l != nil {
+			l.enabled = on
+			apply_layer_volume(syn, l, l.volume if on else 0.0, fade, false)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.remove_layer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		name := loki.as_string(a[0])
+		fade := max(num(a[1]), 0)
+		lock()
+		if idx, l := find_layer(syn, name); l != nil {
+			apply_layer_volume(syn, l, 0, fade, true)
+			delete(l.name, runtime.heap_allocator())
+			ordered_remove(&syn.layers, idx)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.play_stinger", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		q := Quantize(clamp(a[1].i, 0, 2))
+		req_track := int(a[2].i)
+		vol := max(num(a[3]), 0)
+		s := ensure_engine()
+		lock()
+		tr := req_track if req_track >= 0 else 0
+		ensure_track(s, tr)
+		if !s.music_on || q == .Immediate {
+			_ = sample_voice_spawn(s, sid, tr, vol, 1.0, 0.0, false, 0.0)
+		} else {
+			append(&s.music_queue, Queued_Action{
+				target_beat = next_quantized_beat(s, q),
+				kind = .Sample_Stinger, source_id = sid, track = tr, volume = vol,
+			})
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.play_midi_stinger", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		q := Quantize(clamp(a[1].i, 0, 2))
+		req_track := int(a[2].i)
+		vol := max(num(a[3]), 0)
+		s := ensure_engine()
+		lock()
+		tr := req_track if req_track >= 0 else 0
+		ensure_track(s, tr)
+		if !s.music_on || q == .Immediate {
+			_ = midi_player_spawn(s, cid, tr, false, s.music_bpm, vol, 0.0)
+		} else {
+			append(&s.music_queue, Queued_Action{
+				target_beat = next_quantized_beat(s, q),
+				kind = .Midi_Stinger, source_id = cid, track = tr, volume = vol,
+			})
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.transition_to", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		items := loki.as_slice(a[0])
+		fade := max(num(a[1]), 0)
+		q := Quantize(clamp(a[2].i, 0, 2))
+		names := make([]string, len(items), runtime.heap_allocator())
+		for x, i in items do names[i] = strings.clone(loki.as_string(x), runtime.heap_allocator())
+		lock()
+		if !s.music_on || q == .Immediate {
+			for &l in s.layers {
+				want := false
+				for nm in names {
+					if l.name == nm { want = true; break }
+				}
+				l.enabled = want
+				apply_layer_volume(s, &l, l.volume if want else 0.0, fade, false)
+			}
+			for nm in names do delete(nm, runtime.heap_allocator())
+			delete(names, runtime.heap_allocator())
+		} else {
+			append(&s.music_queue, Queued_Action{
+				target_beat = next_quantized_beat(s, q),
+				kind = .Transition, fade = fade, active_names = names,
+			})
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.start_music", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		fade := max(num(a[0]), 0)
+		lock()
+		s.music_on = true
+		s.music_beat = 0
+		for idx in 0 ..< len(s.layers) {
+			start_layer_playback(s, idx, fade)
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.stop_music", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		fade := max(num(a[0]), 0)
+		lock()
+		syn.music_on = false
+		for &act in syn.music_queue do free_queued_action(&act)
+		clear(&syn.music_queue)
+		for &l in syn.layers {
+			apply_layer_volume(syn, &l, 0, fade, true)
+			l.handle_id = 0
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.music_playing", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.bool_value(false)
+		lock()
+		on := syn.music_on
+		unlock()
+		return loki.bool_value(on)
+	})
+
+	// --- Mix, Clock & Offline Rendering ---
+	bind(vm, "loki_audio.reverb", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		reverb_set(&s.rev, num(a[0]), num(a[1]), num(a[2]))
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.master", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		s.master = max(num(a[0]), 0)
+		s.master_drive = clamp(num(a[1]), 0, 1)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.stop_all", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		syn.song_on = false
+		syn.music_on = false
+		clear(&syn.events)
+		for &act in syn.music_queue do free_queued_action(&act)
+		clear(&syn.music_queue)
+		for &v in syn.voices do voice_release(&v)
+		for &sv in syn.sample_voices do sv.active = false
+		for &mp in syn.midi_players do mp.active = false
+		for &l in syn.layers do l.handle_id = 0
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_tick_rate", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		s.tick_rate = clamp(f64(num(a[0])), 1, 1000)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.now", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		lock()
+		t := syn.tick
+		unlock()
+		return loki.int_value(t)
+	})
+	bind(vm, "loki_audio.set_offline", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		on := a[0].b
+		s := ensure_engine(open_audio = !on)
+		lock()
+		s.offline = on
+		if s.stream != nil {
+			if on {
+				_ = SDL.PauseAudioStreamDevice(s.stream)
+			} else {
+				_ = SDL.ResumeAudioStreamDevice(s.stream)
+			}
+		}
+		unlock()
+		if !on && s.stream == nil && !s.headless do open_audio_stream(s)
+		return {}
+	})
+	bind(vm, "loki_audio.render_offline", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		frames := int(clamp(a[0].i, 0, RATE * 30))
+		s := ensure_engine(open_audio = false)
+		buf := make([]f32, frames * 2, context.temp_allocator)
+		lock()
+		render(buf)
+		unlock()
+		vals := make([]loki.Value, len(buf), context.temp_allocator)
+		for x, i in buf do vals[i] = loki.float_value(f64(x))
+		return loki.vm_new_slice(vm, "float", vals)
+	})
+
+	// --- Unlimited Tracker Songs ---
+	bind(vm, "loki_audio.pattern", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := int(a[0].i)
+		if id < 0 {
+			loki.vm_raise(vm, "audio.pattern: pattern id must be >= 0")
+			return {}
+		}
+		rows := loki.as_slice(a[1])
+		p: Pattern
+		p.rows = make([dynamic][dynamic]Cell, len(rows), runtime.heap_allocator())
+		for r, i in rows {
+			cells, err := parse_row(loki.as_string(r))
+			if err != "" {
+				for &pr in p.rows do delete(pr)
+				delete(p.rows)
+				return loki.vm_fail(vm, .Invalid, "audio.pattern %d, row %d: %s", id, i, err)
+			}
+			p.rows[i] = cells
+		}
+		s := ensure_engine()
+		lock()
+		ensure_pattern(s, id)
+		for &old_r in s.patterns[id].rows do delete(old_r)
+		delete(s.patterns[id].rows)
+		s.patterns[id] = p
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.play_song", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		order := loki.as_slice(a[0])
+		if len(order) == 0 {
+			loki.vm_raise(vm, "audio.play_song: order needs at least 1 pattern id")
+			return {}
+		}
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		clear(&s.order)
+		for x in order {
+			id := int(loki.as_int(x))
+			if id < 0 || id >= len(s.patterns) || len(s.patterns[id].rows) == 0 {
+				s.song_on = false
+				loki.vm_raise(vm, "audio.play_song: pattern %d is empty or doesn't exist", id)
+				return {}
+			}
+			append(&s.order, id)
+		}
+		s.position, s.row, s.row_tick = 0, 0, 0
+		s.speed = int(clamp(a[1].i, 1, 255))
+		s.song_loop = a[2].b
+		s.song_on = true
+		return {}
+	})
+	bind(vm, "loki_audio.stop_song", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		syn.song_on = false
+		for &v in syn.voices do voice_release(&v)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_speed", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		s.speed = int(clamp(a[0].i, 1, 255))
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_bpm", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		rows_per_second := f64(max(num(a[0]), 1)) * f64(max(a[1].i, 1)) / 60.0
+		s.tick_rate = clamp(rows_per_second * f64(s.speed), 1, 1000)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.song_playing", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.bool_value(false)
+		lock()
+		on := syn.song_on
+		unlock()
+		return loki.bool_value(on)
+	})
+	bind(vm, "loki_audio.song_position", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		lock()
+		p := syn.position
+		unlock()
+		return loki.int_value(i64(p))
+	})
+	bind(vm, "loki_audio.song_row", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		lock()
+		r := syn.row
+		unlock()
+		return loki.int_value(i64(r))
+	})
+}
+
+@(private)
+schedule_note :: proc(vm: ^loki.VM, tick: i64, chv: loki.Value, kind: Event_Kind, note, velocity: f32) {
+	tr, ok := track_index(vm, chv)
+	if !ok do return
+	s := ensure_engine()
+	lock()
+	defer unlock()
+	ensure_track(s, tr)
+	t := tick
+	if t <= s.tick do t = s.tick + 1
+	append(&s.events, Event{tick = t, kind = kind, track = tr, note = note, velocity = clamp(velocity, 0, 1)})
+}
+
+// --- Script Struct -> Timbre Conversion -------------------------------------------------
+
+@(private)
+load_table :: proc(dst: ^[TABLE_SIZE]f32, tv: loki.Value) {
+	src := loki.as_slice(tv)
+	if len(src) > 0 {
+		for k in 0 ..< TABLE_SIZE {
+			p := f32(k) / TABLE_SIZE * f32(len(src))
+			a := int(p)
+			b := (a + 1) % len(src)
+			t := p - f32(a)
+			dst[k] = f32(loki.as_float(src[a])) * (1 - t) + f32(loki.as_float(src[b])) * t
+		}
+	} else {
+		for k in 0 ..< TABLE_SIZE do dst[k] = math.sin(f32(k) / TABLE_SIZE * 2 * math.PI)
+	}
+}
+
+@(private)
+osc_of :: proc(v: loki.Value) -> Osc_Spec {
+	f :: proc(v: loki.Value, name: string) -> f32 {
+		x, _ := loki.struct_field(v, name)
+		return f32(loki.as_float(x))
+	}
+	w, _ := loki.struct_field(v, "wave")
+	semi, _ := loki.struct_field(v, "semi")
+	o := Osc_Spec{
+		wave   = Wave(clamp(loki.as_int(w), 0, i64(Wave.Off))),
+		level  = clamp(f(v, "level"), 0, 1),
+		semi   = f32(clamp(loki.as_int(semi), -48, 48)),
+		detune = clamp(f(v, "detune"), -100, 100),
+		duty   = f(v, "duty"),
+	}
+	if o.duty <= 0 || o.duty >= 1 do o.duty = 0.5
+	tv, _ := loki.struct_field(v, "table")
+	load_table(&o.table, tv)
+	return o
+}
+
+@(private)
+timbre_of :: proc(v: loki.Value) -> Timbre {
+	if v.kind != .Struct do return default_timbre(.Square)
+	f :: proc(v: loki.Value, name: string) -> f32 {
+		x, _ := loki.struct_field(v, name)
+		return f32(loki.as_float(x))
+	}
+	fm, _ := loki.struct_field(v, "filter_mode")
+	mono_v, _ := loki.struct_field(v, "mono")
+	t := Timbre{
+		attack         = max(f(v, "attack"), 0),
+		decay          = max(f(v, "decay"), 0),
+		sustain        = clamp(f(v, "sustain"), 0, 1),
+		release        = max(f(v, "release"), 0),
+		filter_mode    = Filter_Mode(clamp(loki.as_int(fm), 0, i64(Filter_Mode.HighPass))),
+		cutoff         = max(f(v, "cutoff"), 0),
+		resonance      = clamp(f(v, "resonance"), 0, 1),
+		filter_env     = f(v, "filter_env"),
+		filter_attack  = max(f(v, "filter_attack"), 0),
+		filter_decay   = max(f(v, "filter_decay"), 0),
+		filter_sustain = f(v, "filter_sustain"),
+		filter_release = max(f(v, "filter_release"), 0),
+		key_track      = clamp(f(v, "key_track"), 0, 1),
+		volume         = f(v, "volume"),
+		pan            = clamp(f(v, "pan"), -1, 1),
+		vibrato_rate   = max(f(v, "vibrato_rate"), 0),
+		vibrato_depth  = f(v, "vibrato_depth"),
+		drive          = clamp(f(v, "drive"), 0, 1),
+		reverb         = clamp(f(v, "reverb"), 0, 1),
+		mono           = loki.as_bool(mono_v),
+	}
+	if t.volume <= 0 do t.volume = 1
+
+	// Support both the 3-oscillator API (osc1/osc2/osc3) and legacy single-osc fields (wave/duty/table).
+	o1, has1 := loki.struct_field(v, "osc1")
+	o2, has2 := loki.struct_field(v, "osc2")
+	o3, has3 := loki.struct_field(v, "osc3")
+
+	w_legacy, _ := loki.struct_field(v, "wave")
+	duty_legacy := f(v, "duty")
+	tv_legacy, _ := loki.struct_field(v, "table")
+
+	if has1 && o1.kind == .Struct {
+		t.oscs[0] = osc_of(o1)
+		// If user tweaked legacy `inst.duty` / `inst.wave` / `inst.table` on an `instrument()` result,
+		// honor it when osc1 wasn't replaced and legacy differs.
+		lw := Wave(clamp(loki.as_int(w_legacy), 0, i64(Wave.Off)))
+		if lw != t.oscs[0].wave && o2.kind != .Struct {
+			t.oscs[0].wave = lw
+		}
+		if duty_legacy > 0 && duty_legacy < 1 && abs(duty_legacy - 0.5) > 0.001 && abs(t.oscs[0].duty - 0.5) < 0.001 {
+			t.oscs[0].duty = duty_legacy
+		}
+		if len(loki.as_slice(tv_legacy)) > 0 {
+			load_table(&t.oscs[0].table, tv_legacy)
+		}
+	} else {
+		lw := Wave(clamp(loki.as_int(w_legacy), 0, i64(Wave.Off)))
+		t.oscs[0] = default_osc(lw, 1.0)
+		if duty_legacy > 0 && duty_legacy < 1 do t.oscs[0].duty = duty_legacy
+		load_table(&t.oscs[0].table, tv_legacy)
+	}
+	t.oscs[1] = osc_of(o2) if (has2 && o2.kind == .Struct) else default_osc(.Off, 0.0)
+	t.oscs[2] = osc_of(o3) if (has3 && o3.kind == .Struct) else default_osc(.Off, 0.0)
+	return t
+}
+
+// --- Notes & Unlimited-Channel Tracker Rows ---------------------------------------------
+
+@(private)
+parse_note :: proc(s: string) -> (int, bool) {
+	s := strings.trim_space(s)
+	if len(s) < 2 do return 0, false
+	base: int
+	switch s[0] | 0x20 {
+	case 'c': base = 0
+	case 'd': base = 2
+	case 'e': base = 4
+	case 'f': base = 5
+	case 'g': base = 7
+	case 'a': base = 9
+	case 'b': base = 11
+	case: return 0, false
+	}
+	rest := s[1:]
+	switch rest[0] {
+	case '#':
+		base += 1
+		rest = rest[1:]
+	case 'b':
+		base -= 1
+		rest = rest[1:]
+	case '-':
+		if len(rest) > 1 && rest[1] != '1' do rest = rest[1:]
+	}
+	octave, ok := strconv.parse_int(rest, 10)
+	if !ok do return 0, false
+	n := (octave + 1) * 12 + base
+	if n < 0 || n > 127 do return 0, false
+	return n, true
+}
+
+@(private)
+parse_row :: proc(row: string) -> (cells: [dynamic]Cell, err: string) {
+	parts := strings.split(row, "|", context.temp_allocator)
+	cells = make([dynamic]Cell, len(parts), runtime.heap_allocator())
+	for &c in cells do c = Cell{note = -1, inst = -1, vol = -1}
+	for part, ch in parts {
+		fields := strings.fields(part, context.temp_allocator)
+		if len(fields) == 0 do continue
+		c := &cells[ch]
+		switch fields[0] {
+		case ".", "...", "---", "-":
+		case "off", "OFF", "===", "^^^":
+			c.note = -2
+		case:
+			n, ok := parse_note(fields[0])
+			if !ok {
+				delete(cells)
+				return nil, fmt_err("'%s' isn't a note", fields[0])
+			}
+			c.note = i16(n)
+		}
+		for f in fields[1:] {
+			if (f[0] == 'a' || f[0] == 'A') && len(f) == 3 {
+				x, xok := strconv.parse_int(f[1:2], 16)
+				y, yok := strconv.parse_int(f[2:3], 16)
+				if !xok || !yok {
+					delete(cells)
+					return nil, fmt_err("'%s': arpeggio is a and two hex digits, like a37", f)
+				}
+				c.arp = u8(x * 16 + y)
+				continue
+			}
+			k, ok := strconv.parse_int(f, 10)
+			if !ok {
+				delete(cells)
+				return nil, fmt_err("'%s' isn't an instrument, volume or effect", f)
+			}
+			if c.inst < 0 && k >= 0 && f == fields[1] {
+				c.inst = i32(k)
+			} else if k >= 0 && k <= 64 {
+				c.vol = i8(k)
+			} else {
+				delete(cells)
+				return nil, fmt_err("'%s' is out of range (volume 0..64)", f)
+			}
+		}
+	}
+	return cells, ""
+}
+
+@(private)
+fmt_err :: proc(format: string, args: ..any) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	ai := 0
+	for i := 0; i < len(format); i += 1 {
+		if format[i] == '%' && i + 1 < len(format) && ai < len(args) {
+			switch x in args[ai] {
+			case string: strings.write_string(&b, x)
+			case int:    strings.write_int(&b, x)
+			case:        strings.write_string(&b, "?")
+			}
+			ai += 1
+			i += 1
+			continue
+		}
+		strings.write_byte(&b, format[i])
+	}
+	return strings.to_string(b)
+}
+
+// --- Audio Callback & Master Render Loop ------------------------------------------------
+
+@(private)
+audio_callback :: proc "c" (userdata: rawptr, stream: ^SDL.AudioStream, additional, total: c.int) {
+	context = runtime.default_context()
+	frames := int(additional) / 8
+	buf: [512 * 2]f32
+	for frames > 0 {
+		n := min(frames, 512)
+		sync.mutex_lock(&syn.lock)
+		render(buf[:n * 2])
+		sync.mutex_unlock(&syn.lock)
+		_ = SDL.PutAudioStreamData(stream, &buf, c.int(n * 8))
+		frames -= n
+	}
+}
+
+@(private)
+render :: proc(out: []f32) {
+	s := syn
+	spt := RATE / s.tick_rate
+
+	// Check if any track is soloed
+	any_solo := false
+	for tr in s.tracks {
+		if tr.solo { any_solo = true; break }
+	}
+
+	for i := 0; i < len(out); i += 2 {
+		// 1. Tick clock (scheduled notes & tracker song)
+		if s.tick_pos >= spt {
+			s.tick_pos -= spt
+			do_tick(s)
+		}
+		s.tick_pos += 1
+
+		// 2. Dynamic music transport & quantized cues
+		music_step(s)
+
+		// 3. MIDI clip players (sample-accurate beat stepping)
+		for &mp in s.midi_players {
+			if mp.active do midi_player_step(s, &mp)
+		}
+
+		// 4. Step per-track volume fades and meter decay
+		for &tr in s.tracks {
+			if tr.vol_rate != 0 {
+				tr.volume += tr.vol_rate
+				if (tr.vol_rate > 0 && tr.volume >= tr.vol_target) ||
+				   (tr.vol_rate < 0 && tr.volume <= tr.vol_target) {
+					tr.volume = tr.vol_target
+					tr.vol_rate = 0
+				}
+			}
+			tr.meter *= 0.9995
+		}
+
+		l, r, send: f32
+
+		// 5. Polyphonic 3-oscillator synth voices
+		for &v in s.voices {
+			if !v.active do continue
+			if v.track < 0 || v.track >= len(s.tracks) {
+				v.active = false
+				continue
+			}
+			tr := &s.tracks[v.track]
+			x := synth_voice_sample(&v, tr)
+			if x == 0 do continue
+			if tr.mute || (any_solo && !tr.solo) do continue
+			x *= tr.volume
+			if abs(x) > tr.meter do tr.meter = abs(x)
+			pan := tr.pan if tr.pan_set else v.timbre.pan
+			angle := (pan + 1) * math.PI / 4
+			l += x * math.cos(angle)
+			r += x * math.sin(angle)
+			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else v.timbre.reverb
+			send += x * rev_amt
+		}
+
+		// 6. Wave sample & loop voices (routed through track mixer & reverb)
+		for &sv in s.sample_voices {
+			if !sv.active do continue
+			if sv.track < 0 || sv.track >= len(s.tracks) {
+				sv.active = false
+				continue
+			}
+			tr := &s.tracks[sv.track]
+			sl, sr := sample_voice_render(s, &sv)
+			if sl == 0 && sr == 0 do continue
+			if tr.mute || (any_solo && !tr.solo) do continue
+			sl *= tr.volume
+			sr *= tr.volume
+			if tr.drive > 0 {
+				sl = shape(sl, tr.drive)
+				sr = shape(sr, tr.drive)
+			}
+			peak := max(abs(sl), abs(sr))
+			if peak > tr.meter do tr.meter = peak
+			if tr.pan_set {
+				angle := (tr.pan + 1) * math.PI / 4
+				sl *= math.cos(angle) * 1.41421356
+				sr *= math.sin(angle) * 1.41421356
+			}
+			l += sl
+			r += sr
+			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else tr.timbre.reverb
+			if rev_amt > 0 do send += (sl + sr) * 0.5 * rev_amt
+		}
+
+		// 7. Shared stereo Freeverb + master volume + master distortion + soft clipper
+		if send != 0 || s.rev.wet > 0 {
+			rl, rr := reverb_sample(&s.rev, send)
+			l += rl
+			r += rr
+		}
+		l *= s.master
+		r *= s.master
+		if s.master_drive > 0 {
+			l = shape(l, s.master_drive)
+			r = shape(r, s.master_drive)
+		}
+		out[i] = soft_clip(l)
+		out[i + 1] = soft_clip(r)
+	}
+}
+
+@(private)
+do_tick :: proc(s: ^Synth) {
+	s.tick += 1
+
+	// Fire scheduled events
+	kept := 0
+	for k in 0 ..< len(s.events) {
+		e := s.events[k]
+		if e.tick > s.tick {
+			s.events[kept] = e
+			kept += 1
+			continue
+		}
+		switch e.kind {
+		case .Note:
+			trigger_track_note(s, e.track, e.note, e.velocity, i16(e.note))
+		case .Release:
+			for &v in s.voices {
+				if v.active && v.track == e.track do voice_release(&v)
+			}
+		case .Sample:
+			_ = sample_voice_spawn(s, e.sample_id, e.track, e.velocity, e.pitch, e.pan, e.loop, 0.0)
+		}
+	}
+	resize(&s.events, kept)
+
+	// Tracker song progression (unlimited channels & patterns)
+	if s.song_on && s.position < len(s.order) {
+		if s.row_tick == 0 do play_row(s)
+		s.row_tick += 1
+		if s.row_tick >= s.speed {
+			s.row_tick = 0
+			s.row += 1
+			pat := &s.patterns[s.order[s.position]]
+			if s.row >= len(pat.rows) {
+				s.row = 0
+				s.position += 1
+				if s.position >= len(s.order) {
+					s.position = 0
+					if !s.song_loop {
+						s.song_on = false
+						for &v in s.voices do voice_release(&v)
+					}
+				}
+			}
+		}
+	}
+
+	// Step arpeggios
+	for &v in s.voices {
+		if v.active && (v.arp[0] != 0 || v.arp[1] != 0) {
+			v.arp_step = (v.arp_step + 1) % 3
+		}
+	}
+}
+
+@(private)
+play_row :: proc(s: ^Synth) {
+	pat := &s.patterns[s.order[s.position]]
+	if s.row >= len(pat.rows) do return
+	cells := pat.rows[s.row]
+	for c, ch in cells {
+		ensure_track(s, ch)
+		tr := &s.tracks[ch]
+		if c.inst >= 0 && int(c.inst) < len(s.timbres) {
+			tr.timbre = s.timbres[c.inst]
+			// Tracker channels default to monophonic retrigger so classic 4-ch songs behave identically
+			tr.timbre.mono = true
+		}
+		switch {
+		case c.note >= 0:
+			vel := f32(c.vol) / 64.0 if c.vol >= 0 else 1.0
+			tr.arp = {f32(c.arp >> 4), f32(c.arp & 15)}
+			tr.timbre.mono = true
+			trigger_track_note(s, ch, f32(c.note), vel, c.note)
+		case c.note == -2:
+			for &v in s.voices {
+				if v.active && v.track == ch do voice_release(&v)
+			}
+		case c.vol >= 0:
+			vel := f32(c.vol) / 64.0
+			for &v in s.voices {
+				if v.active && v.track == ch do v.velocity = vel
+			}
+		}
+	}
+}

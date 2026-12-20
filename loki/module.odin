@@ -75,14 +75,22 @@ vm_add_collection :: proc(vm: ^VM, name: string, dir: string) {
 // like a file from a collection. Libraries use this to ship their script
 // API in namespaces (loki_sdl3 adds "sdl:gpu", "sdl:audio", ...). The
 // module's name is reserved: a script file with the same name gets another.
-vm_add_module :: proc(vm: ^VM, path: string, source: string) {
+vm_add_module :: proc(vm: ^VM, path: string, source: string, key := "") {
 	context.allocator = vm.allocator
 	if old, ok := vm.modules[path]; ok {
 		delete(old)
 		vm.modules[path] = strings.clone(source)
-		return
+	} else {
+		vm.modules[strings.clone(path)] = strings.clone(source)
 	}
-	vm.modules[strings.clone(path)] = strings.clone(source)
+	if key != "" {
+		if oldk, ok := vm.module_keys[path]; ok {
+			delete(oldk)
+			vm.module_keys[path] = strings.clone(key)
+		} else {
+			vm.module_keys[strings.clone(path)] = strings.clone(key)
+		}
+	}
 }
 
 // Paths of every file the loaded program was built from (the main script
@@ -249,7 +257,7 @@ visit_module :: proc(l: ^Loader, m: ^Module) -> bool {
 			dep.path = path
 			dep.source = l.vm.modules[path]
 			dep.virtual = true
-			dep.key = virtual_key(path) // reserved in load_modules
+			dep.key = module_internal_key(l.vm, path) // reserved in load_modules
 			l.by_path[path] = dep
 		} else if !seen {
 			text, ok := l.vm.read_file(path, context.allocator)
@@ -290,7 +298,7 @@ visit_module :: proc(l: ^Loader, m: ^Module) -> bool {
 load_modules :: proc(vm: ^VM, source: string, file: string) -> (order: [dynamic]^Module, err: string) {
 	l := Loader{vm = vm}
 	// in-memory modules keep their own names, so natives can find their types
-	for path in vm.modules do l.keys[virtual_key(path)] = true
+	for path in vm.modules do l.keys[module_internal_key(vm, path)] = true
 	root := new(Module)
 	root.path = file
 	root.dir = path_dir(file)
@@ -307,6 +315,12 @@ virtual_key :: proc(path: string) -> string {
 	rest := path[strings.index_byte(path, ':') + 1:]
 	if i := strings.last_index_byte(rest, '/'); i >= 0 do rest = rest[i + 1:]
 	return rest
+}
+
+@(private)
+module_internal_key :: proc(vm: ^VM, path: string) -> string {
+	if k, ok := vm.module_keys[path]; ok do return k
+	return virtual_key(path)
 }
 
 // Records every type a module declares, by full name, so the parser can

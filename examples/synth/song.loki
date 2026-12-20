@@ -1,4 +1,4 @@
-// song.loki - loki:synth: a 4-channel song from tracker patterns, a
+// song.loki - loki:audio: a 4-channel song from tracker patterns, a
 // playable keyboard, distortion and reverb, and the runner's frame clock.
 //
 //   loki examples/synth/song.loki        (from the repository root; it uses the
@@ -15,7 +15,7 @@
 // its ticks in samples on the audio thread. The meters are smoothed in
 // tick(), which the runner calls 60 times a second however fast frames come.
 
-import "loki:synth";
+import "loki:audio";
 
 Event ev = {};
 float[] meters = [0.0, 0.0, 0.0, 0.0];
@@ -26,12 +26,12 @@ int cap = 0;              // index into CAPS
 int[] CAPS = [0, 30, 60, 144];
 
 bool! init() {
-    window_open("loki:synth", 920, 600) else return false;
+    window_open("loki:audio", 920, 600) else return false;
     set_tick_rate(60);
 
     // Instruments 0..5. Each channel plays one at a time, and a song row can
     // switch it: channel 3 here plays kick, snare and hat.
-    synth.Instrument lead = synth.instrument(synth.Wave.Square);
+    audio.Instrument lead = audio.instrument(audio.Wave.Square);
     lead.duty = 0.25;
     lead.decay = 0.2;
     lead.sustain = 0.5;
@@ -40,17 +40,17 @@ bool! init() {
     lead.vibrato_depth = 0.15;
     lead.reverb = 0.35;
     lead.volume = 0.55;
-    synth.define(0, lead);
+    audio.define(0, lead);
 
-    synth.Instrument arp = synth.instrument(synth.Wave.Triangle);
+    audio.Instrument arp = audio.instrument(audio.Wave.Triangle);
     arp.decay = 0.3;
     arp.sustain = 0.45;
     arp.release = 0.4;
     arp.reverb = 0.5;
     arp.volume = 0.5;
-    synth.define(1, arp);
+    audio.define(1, arp);
 
-    synth.Instrument bass = synth.instrument(synth.Wave.Saw);
+    audio.Instrument bass = audio.instrument(audio.Wave.Saw);
     bass.attack = 0.002;
     bass.decay = 0.25;
     bass.sustain = 0.3;
@@ -59,30 +59,30 @@ bool! init() {
     bass.resonance = 0.6;
     bass.drive = drive;
     bass.volume = 0.7;
-    synth.define(2, bass);
+    audio.define(2, bass);
 
-    synth.Instrument kick = synth.instrument(synth.Wave.Sine);
+    audio.Instrument kick = audio.instrument(audio.Wave.Sine);
     kick.attack = 0.001;
     kick.decay = 0.14;
     kick.sustain = 0;
     kick.drive = 0.5;
     kick.volume = 1;
-    synth.define(3, kick);
+    audio.define(3, kick);
 
-    synth.Instrument snare = synth.instrument(synth.Wave.Noise);
+    audio.Instrument snare = audio.instrument(audio.Wave.Noise);
     snare.decay = 0.14;
     snare.cutoff = 6000;
     snare.reverb = 0.25;
     snare.volume = 0.55;
-    synth.define(4, snare);
+    audio.define(4, snare);
 
-    synth.Instrument hat = synth.instrument(synth.Wave.Noise);
+    audio.Instrument hat = audio.instrument(audio.Wave.Noise);
     hat.decay = 0.035;
     hat.volume = 0.25;
-    synth.define(5, hat);
+    audio.define(5, hat);
 
-    synth.set_instrument(0, lead);     // the keyboard plays the lead sound
-    synth.reverb(0.75, 0.4, wet);
+    audio.set_instrument(0, lead);     // the keyboard plays the lead sound
+    audio.reverb(0.75, 0.4, wet);
 
     // Four bars: Am, F, C, G. Lead melody, arpeggiated chord, bass, drums.
     try add_bar(0, ["E-5 0", ".", ".", "off", "C-5", ".", "D-5", ".", "E-5", ".", ".", ".", "A-4", ".", ".", "off"],
@@ -118,19 +118,19 @@ void! add_bar(int id, string[] lead, string chord, string arp, string bass) {
         pattern.push(row);
         rows.push(row);
     }
-    try synth.pattern(id, pattern);
+    try audio.pattern(id, pattern);
 }
 
 void start_song() {
-    synth.set_speed(6);              // ticks per row
-    synth.set_bpm(120, 4);           // 4 rows a beat: sets the synth's tick rate
-    synth.play_song([0, 1, 2, 3], 6, true);
+    audio.set_speed(6);              // ticks per row
+    audio.set_bpm(120, 4);           // 4 rows a beat: sets the synth's tick rate
+    audio.play_song([0, 1, 2, 3], 6, true);
 }
 
 // Fixed rate (60 a second): smooth the meters.
 void tick() {
     for (int ch = 0; ch < 4; ch++) {
-        meters[ch] = max(meters[ch] * 0.88, min(synth.level(ch) * 2.5, 1));
+        meters[ch] = max(meters[ch] * 0.88, min(audio.level(ch) * 2.5, 1));
     }
 }
 
@@ -143,8 +143,8 @@ bool frame(float dt) {
                 if (ev.repeat) continue;
                 if (ev.key == Key.Escape) return false;
                 if (ev.key == Key.Space) {
-                    if (synth.song_playing()) {
-                        synth.stop_song();
+                    if (audio.song_playing()) {
+                        audio.stop_song();
                     } else {
                         start_song();
                     }
@@ -158,9 +158,9 @@ bool frame(float dt) {
                     set_fps(CAPS[cap]);
                 }
                 int n = piano(ev.key);
-                if (n >= 0) synth.note(0, n, 0.9);
+                if (n >= 0) audio.note(0, n, 0.9);
             case .KeyUp:
-                if (piano(ev.key) >= 0) synth.release(0);
+                if (piano(ev.key) >= 0) audio.release(0);
         }
     }
 
@@ -168,7 +168,7 @@ bool frame(float dt) {
     clear();
     set_scale(2, 2);
     set_color(230, 230, 240, 255);
-    draw_text("loki:synth", 12, 10);
+    draw_text("loki:audio", 12, 10);
     set_color(140, 150, 170, 255);
     string cap_text = "vsync";
     if (CAPS[cap] > 0) cap_text = string(CAPS[cap]);
@@ -189,13 +189,13 @@ bool frame(float dt) {
     }
 
     // the pattern playing now, tracker style
-    int pos = synth.song_position();
-    int row = synth.song_row();
+    int pos = audio.song_position();
+    int row = audio.song_row();
     set_color(140, 150, 170, 255);
-    draw_text("pattern " + string(pos) + "   row " + string(row) + (synth.song_playing() ? "" : "   (stopped)"), 450, 84);
+    draw_text("pattern " + string(pos) + "   row " + string(row) + (audio.song_playing() ? "" : "   (stopped)"), 450, 84);
     for (int r = 0; r < 16; r++) {
         float y = 104 + float(r) * 14;
-        if (r == row && synth.song_playing()) {
+        if (r == row && audio.song_playing()) {
             set_color(50, 60, 90, 255);
             fill_rect(444, y - 3, 460, 14);
             set_color(255, 230, 150, 255);
@@ -214,12 +214,12 @@ bool frame(float dt) {
 
 void set_drive(float d) {
     drive = clamp(d, 0, 1);
-    synth.drive(2, drive);           // overrides the bass instrument's drive, live
+    audio.drive(2, drive);           // overrides the bass instrument's drive, live
 }
 
 void set_wet(float w) {
     wet = clamp(w, 0, 1);
-    synth.reverb(0.75, 0.4, wet);
+    audio.reverb(0.75, 0.4, wet);
 }
 
 // A piano on the home row: A = C4 ... K = C5. -1 for other keys.

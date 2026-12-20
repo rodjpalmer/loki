@@ -53,7 +53,8 @@ VM :: struct {
 	query_backends: map[string]Query_Backend_Entry,
 	preludes: [dynamic]Prelude_Source, // declarations libraries add (vm_add_prelude)
 	collections: map[string]string,   // import "name:..." -> folder (vm_add_collection)
-	modules:     map[string]string,   // in-memory modules: "sdl:gpu" -> source (vm_add_module)
+	modules:     map[string]string,   // in-memory modules: "sdl:gpu" -> source
+	module_keys: map[string]string,   // optional internal key override (e.g. "loki:audio" -> "loki_audio") (vm_add_module)
 	read_file:   Read_File_Proc,      // loads imported modules; default reads from disk
 	err:      string,
 	failed:  bool,

@@ -13,17 +13,17 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 **Remaining sites to review/convert:**
 - [x] `loki/sdl3/gpu.odin`: `create_pipeline`, `create_target`, `window_target`, and `resize_target` converted to `T!` (`vm_fail` on `SDL.GetError()`); `begin` kept `void` for per-frame ergonomics.
 - [x] `loki/sdl3/g3d.odin`: audited (`load_obj` already `Mesh!`; per-frame `begin`/`draw` kept `void`).
-- [x] `loki/synth/synth.odin`: `note_number` (`int!`) and `pattern` (`void!`) converted to `T!` on bad input; live `note`/`play_song` kept `void`.
+- [x] `loki/audio/synth.odin`: `note_number` (`int!`) and `pattern` (`void!`) converted to `T!` on bad input; live `note`/`play_song` kept `void`.
 - [x] Audit `loki/sdl3/core.odin`, `loki/sdl3/desktop.odin`, `doc/API/*.md`, and all runner examples (`3d/scene`, `chat`, `files`, `loderunner`, `saving`, `sdl/game`, `synth/song`, `types` all pass `-check` and console examples run cleanly).
 
 ## 2. Open items carried over from handover
 
 - [ ] Build and run `examples/3d/scene.loki` on a real GPU; verify `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` wrapping, command buffer submission order, and triangle winding (`front_face` in `gpu.odin`).
-- [ ] Build and run `examples/synth/song.loki`; confirm `loki:synth` and the runner clock (`-fps` / `-tick`) compile cleanly and sound right.
+- [ ] Build and run `examples/synth/song.loki`; confirm `loki:audio` and the runner clock (`-fps` / `-tick`) compile cleanly and sound right.
 - [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer trigger false "caught" deaths).
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
-- [x] Optional: add a `.loki` file icon and `loki:synth` snippets to `tools/vscode-loki` (updated to v0.3.2 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:synth`/modern Loki snippets, packaged as `loki-language-0.3.2.vsix`).
+- [x] Optional: add a `.loki` file icon and `loki:audio` snippets to `tools/vscode-loki` (updated to v0.3.2 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:audio`/modern Loki snippets, packaged as `loki-language-0.3.2.vsix`).
 - [x] Optional: OGG Vorbis music streaming (implemented via `vendor:stb/vorbis` in `loki/sdl3/audio.odin`, zero extra DLLs).
 
 ## 3. Candidate features from Odin `core:` (zero extra DLLs, cross-platform)
@@ -50,7 +50,7 @@ All packages below were confirmed present in the local Odin installation (`odin 
 
 ## 4. Candidate features from Odin `vendor:` (confirmed in local install)
 
-Keep heavy or specialized bindings as separate opt-in packages (matching `loki/fs`, `loki/net`, `loki/synth`) so minimal hosts stay small.
+Keep heavy or specialized bindings as separate opt-in packages (matching `loki/fs`, `loki/net`, `loki/audio`) so minimal hosts stay small.
 
 - [x] **OGG Vorbis decoding** — `vendor:stb/vorbis` wired into `loki/sdl3/audio.odin` (`audio.load` / `load_sound` support `.ogg` alongside `.wav`, zero extra DLLs).
 - [ ] **UDP / game networking** — `vendor:ENet`
@@ -62,8 +62,7 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
   - Lightweight panels, inspectors, and live tuning UIs rendered through `sdl3`.
 - [ ] **Atlas packing** — `vendor:stb/rect_pack`
   - Runtime sprite/glyph atlas packing for 2D/UI tooling.
-- [ ] **Markdown parsing** — `vendor:commonmark`
-  - Formatted in-game help, dialogue, or documentation UIs.
+- [x] **Markdown parsing & rendering** — `loki:markdown` (`loki/markdown/markdown.odin`, statically-linked `vendor:commonmark`, zero extra DLLs, registered in both `loki` and `loki-cli`): `to_html` (safe/unsafe + smart punctuation), `to_xml`, `to_latex`, `to_man`, `format`, `to_plain`, styled terminal `to_ansi(md, width, color)`, and full AST `parse(md) -> Node` (`headings()`, `links()`, `plain_text()`). See [doc/API/markdown.md](doc/API/markdown.md).
 - [ ] **HTTP/HTTPS client (cURL)** — `vendor:curl` *(mostly superseded by zero-DLL `loki:http` on `loki:net` + `core:crypto/tls`; only needed if HTTP/2 or exotic curl features are required)*.
 - [ ] **Rollback netcode** — `vendor:ggpo`
   - Niche, for fighting/arcade multiplayer if ever needed.

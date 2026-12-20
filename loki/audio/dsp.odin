@@ -1,0 +1,550 @@
+// loki/audio/dsp.odin: 3-oscillator analog-modeled synthesizer DSP engine:
+// - 3 independent oscillators per timbre (PolyBLEP Square/Saw, Triangle, Sine,
+//   pitched LFSR Noise, and custom 256-sample wavetables) with coarse semitone
+//   offset, fine cent detune, pulse width, and mix level.
+// - Nonlinear 4-pole 24 dB/oct Moog-style analog ladder filter + 2-pole SVF
+//   (LowPass24, LowPass12, BandPass, HighPass), dedicated filter ADSR envelope,
+//   and keyboard tracking.
+// - Asymmetric warm analog distortion (drive) and stereo Freeverb reverb.
+// - Unlimited polyphonic voices and unlimited dynamic tracks/timbres.
+package loki_audio
+
+import "base:runtime"
+import "core:math"
+
+RATE       :: 48000
+TABLE_SIZE :: 256
+
+Wave :: enum i32 {
+	Square   = 0,
+	Saw      = 1,
+	Triangle = 2,
+	Sine     = 3,
+	Noise    = 4,
+	Table    = 5,
+	Off      = 6,
+}
+
+Filter_Mode :: enum i32 {
+	LowPass24 = 0, // 4-pole nonlinear analog ladder (24 dB/oct)
+	LowPass12 = 1, // 2-pole topology-preserving SVF (12 dB/oct)
+	BandPass  = 2, // 2-pole SVF bandpass
+	HighPass  = 3, // 2-pole SVF highpass
+}
+
+Osc_Spec :: struct {
+	wave:   Wave,
+	level:  f32,
+	semi:   f32, // coarse pitch offset in semitones (-48..+48)
+	detune: f32, // fine detune in cents (-100..+100)
+	duty:   f32, // Square pulse width (0.05..0.95)
+	table:  [TABLE_SIZE]f32,
+}
+
+Timbre :: struct {
+	oscs:           [3]Osc_Spec,
+	// Amp ADSR
+	attack:         f32,
+	decay:          f32,
+	sustain:        f32,
+	release:        f32,
+	// Filter & Filter ADSR
+	filter_mode:    Filter_Mode,
+	cutoff:         f32, // Hz (0 = bypass)
+	resonance:      f32, // 0..1
+	filter_env:     f32, // envelope modulation depth in Hz (positive or negative)
+	filter_attack:  f32, // <= 0 inherits amp attack
+	filter_decay:   f32, // <= 0 inherits amp decay
+	filter_sustain: f32, // < 0 inherits amp sustain
+	filter_release: f32, // <= 0 inherits amp release
+	key_track:      f32, // 0..1 keyboard tracking around C4 (MIDI 60)
+	// Pitch / Expression / FX
+	vibrato_rate:   f32,
+	vibrato_depth:  f32,
+	drive:          f32, // 0..1 analog saturation/distortion
+	reverb:         f32, // 0..1 reverb send
+	volume:         f32, // 0..1
+	pan:            f32, // -1..1
+	mono:           bool, // true = monophonic/legato track voice; false = polyphonic
+}
+
+@(private) Stage :: enum u8 { Off, Attack, Decay, Sustain, Release }
+
+@(private)
+Synth_Voice :: struct {
+	active:       bool,
+	track:        int,
+	timbre:       Timbre,
+	midi_note:    i16,    // original MIDI note key (for targeted note-off)
+	midi_player:  int,    // > 0 if spawned by a Midi_Player (for targeted stop/sustain)
+	midi_ch:      u8,     // MIDI channel (0..15) if spawned by a Midi_Player
+	sustained:    bool,   // held by MIDI CC64 sustain pedal
+
+	// Amp envelope
+	stage:        Stage,
+	level:        f32,
+	release_step: f32,
+
+	// Filter envelope
+	f_stage:      Stage,
+	f_level:      f32,
+	f_rel_step:   f32,
+
+	// Pitch & modulation
+	note:         f32,
+	target:       f32,
+	slide_rate:   f32,
+	velocity:     f32,
+	vib_phase:    f32,
+	arp:          [2]f32,
+	arp_step:     int,
+
+	// 3 independent oscillator states
+	phase:        [3]f32,
+	noise_reg:    [3]u32,
+	noise_out:    [3]f32,
+
+	// Filter state: 4-pole ladder stages + 2-pole SVF state
+	ladder:       [4]f32,
+	ic1, ic2:     f32,
+}
+
+@(private)
+Track :: struct {
+	timbre:          Timbre,
+	// Track-level mixer & live overrides
+	volume:          f32,
+	vol_target:      f32,
+	vol_rate:        f32, // per sample (0 = no fade)
+	pan:             f32,
+	pan_set:         bool,
+	mute:            bool,
+	solo:            bool,
+	drive:           f32, // < 0: use timbre's drive
+	reverb_send:     f32, // < 0: use timbre's reverb
+	cutoff_override: f32, // < 0: use timbre's cutoff
+	res_override:    f32, // < 0: use timbre's resonance
+	vib_rate:        f32, // < 0: use timbre's vibrato
+	vib_depth:       f32,
+	pitch_bend:      f32, // semitones (-2..+2 by default from MIDI pitch bend)
+	mod_wheel:       f32, // 0..1 (adds subtle vibrato depth)
+	sustain_pedal:   bool,
+	arp:             [2]f32,
+	meter:           f32,
+}
+
+@(private) Comb    :: struct { buf: []f32, idx: int, store: f32 }
+@(private) Allpass :: struct { buf: []f32, idx: int }
+
+@(private)
+Reverb :: struct {
+	combs:    [2][8]Comb,
+	alls:     [2][4]Allpass,
+	feedback: f32,
+	damp:     f32,
+	wet:      f32,
+}
+
+@(private)
+default_osc :: proc(w: Wave, level: f32 = 1.0) -> Osc_Spec {
+	o := Osc_Spec{wave = w, level = level, duty = 0.5}
+	for k in 0 ..< TABLE_SIZE do o.table[k] = math.sin(f32(k) / TABLE_SIZE * 2 * math.PI)
+	return o
+}
+
+@(private)
+default_timbre :: proc(w: Wave) -> Timbre {
+	t := Timbre{
+		attack         = 0.005,
+		decay          = 0.15,
+		sustain        = 0.6,
+		release        = 0.2,
+		volume         = 0.8,
+		filter_mode    = .LowPass24,
+		filter_sustain = -1,
+	}
+	t.oscs[0] = default_osc(w, 1.0)
+	t.oscs[1] = default_osc(.Off, 0.0)
+	t.oscs[2] = default_osc(.Off, 0.0)
+	#partial switch w {
+	case .Noise:
+		t.decay, t.sustain, t.release = 0.12, 0, 0.05
+	case .Sine, .Triangle:
+		t.sustain = 0.8
+	case .Saw:
+		t.cutoff, t.resonance = 2400, 0.3
+	}
+	return t
+}
+
+// A rich 3-oscillator analog preset (detuned dual saws + sub square + resonant ladder filter).
+@(private)
+default_analog_timbre :: proc() -> Timbre {
+	t := default_timbre(.Saw)
+	t.oscs[0] = default_osc(.Saw, 0.75)
+	t.oscs[0].detune = -7.0
+	t.oscs[1] = default_osc(.Saw, 0.75)
+	t.oscs[1].detune = +7.0
+	t.oscs[2] = default_osc(.Square, 0.45)
+	t.oscs[2].semi = -12
+	t.oscs[2].duty = 0.5
+	t.attack = 0.008
+	t.decay = 0.28
+	t.sustain = 0.55
+	t.release = 0.30
+	t.filter_mode = .LowPass24
+	t.cutoff = 1100
+	t.resonance = 0.45
+	t.filter_env = 2600
+	t.filter_decay = 0.25
+	t.filter_sustain = 0.2
+	t.key_track = 0.35
+	t.drive = 0.18
+	t.reverb = 0.25
+	t.volume = 0.75
+	return t
+}
+
+@(private)
+default_track :: proc() -> Track {
+	return Track{
+		timbre          = default_timbre(.Square),
+		volume          = 1.0,
+		vol_target      = 1.0,
+		drive           = -1,
+		reverb_send     = -1,
+		cutoff_override = -1,
+		res_override    = -1,
+		vib_rate        = -1,
+	}
+}
+
+@(private)
+voice_start :: proc(v: ^Synth_Voice, track_idx: int, timbre: Timbre, note, velocity: f32, midi_note: i16, player_id := 0, midi_ch: u8 = 0) {
+	reuse := v.active && v.track == track_idx && timbre.mono
+	v.active = true
+	v.track = track_idx
+	v.timbre = timbre
+	v.midi_note = midi_note
+	v.midi_player = player_id
+	v.midi_ch = midi_ch
+	v.sustained = false
+	v.note = note
+	v.target = note
+	v.slide_rate = 0
+	v.velocity = clamp(velocity, 0, 1)
+	v.stage = .Attack
+	v.f_stage = .Attack
+	if !reuse {
+		v.level = 0
+		v.f_level = 0
+		v.phase = {0, 0, 0}
+		v.noise_reg = {1, 0x4001, 0x2A55}
+		v.noise_out = {1, 1, 1}
+		v.ladder = {}
+		v.ic1, v.ic2 = 0, 0
+	}
+	v.arp_step = 0
+	v.vib_phase = 0
+}
+
+@(private)
+voice_release :: proc(v: ^Synth_Voice) {
+	if !v.active || v.stage == .Off || v.stage == .Release do return
+	v.stage = .Release
+	v.release_step = v.level / (max(v.timbre.release, 0.002) * RATE)
+	if v.f_stage != .Off && v.f_stage != .Release {
+		v.f_stage = .Release
+		frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
+		v.f_rel_step = v.f_level / (max(frel, 0.002) * RATE)
+	}
+}
+
+@(private)
+osc_sample :: proc(o: ^Osc_Spec, phase: ^f32, nreg: ^u32, nout: ^f32, base_pitch: f32) -> f32 {
+	if o.wave == .Off || o.level <= 0 do return 0
+	pitch := base_pitch + o.semi + o.detune * 0.01
+	freq := 440.0 * math.pow(2.0, (pitch - 69.0) / 12.0)
+	dt := clamp(freq / RATE, 0.0, 0.5)
+
+	x: f32
+	switch o.wave {
+	case .Square:
+		duty := o.duty if (o.duty > 0.01 && o.duty < 0.99) else 0.5
+		x = 1 if phase^ < duty else -1
+		x += poly_blep(phase^, dt)
+		x -= poly_blep(fract(phase^ + 1 - duty), dt)
+	case .Saw:
+		x = 2 * phase^ - 1 - poly_blep(phase^, dt)
+	case .Triangle:
+		x = 1 - 4 * abs(phase^ - 0.5)
+	case .Sine:
+		x = math.sin(phase^ * 2 * math.PI)
+	case .Noise:
+		x = nout^
+		dt = clamp(freq * 8 / RATE, 0.0, 1.0)
+	case .Table:
+		p := phase^ * TABLE_SIZE
+		a := int(p) % TABLE_SIZE
+		t := p - f32(int(p))
+		x = o.table[a] * (1 - t) + o.table[(a + 1) % TABLE_SIZE] * t
+	case .Off:
+		return 0
+	}
+
+	phase^ += dt
+	if phase^ >= 1 {
+		phase^ -= 1
+		if o.wave == .Noise {
+			if nreg^ == 0 do nreg^ = 1
+			bit := (nreg^ ~ (nreg^ >> 1)) & 1
+			nreg^ = (nreg^ >> 1) | (bit << 14)
+			nout^ = 1 if (nreg^ & 1) == 1 else -1
+		}
+	}
+	return x * o.level
+}
+
+@(private)
+step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32) {
+	switch stage^ {
+	case .Attack:
+		level^ += 1.0 / (max(atk, 0.001) * RATE)
+		if level^ >= 1 {
+			level^ = 1
+			stage^ = .Decay
+		}
+	case .Decay:
+		level^ -= (1 - sus) / (max(dec, 0.001) * RATE)
+		if level^ <= sus {
+			level^ = sus
+			stage^ = Stage.Sustain if sus > 0 else Stage.Off
+		}
+	case .Sustain:
+		level^ = sus
+	case .Release:
+		level^ -= rel_step
+		if level^ <= 0 {
+			level^ = 0
+			stage^ = .Off
+		}
+	case .Off:
+	}
+}
+
+// Renders one sample for a polyphonic synth voice (3 oscillators -> analog filter -> distortion).
+@(private)
+synth_voice_sample :: proc(v: ^Synth_Voice, tr: ^Track) -> f32 {
+	if !v.active || v.stage == .Off {
+		v.active = false
+		return 0
+	}
+	t := &v.timbre
+
+	// Portamento
+	if v.slide_rate > 0 {
+		if v.note < v.target {
+			v.note = min(v.note + v.slide_rate, v.target)
+		} else {
+			v.note = max(v.note - v.slide_rate, v.target)
+		}
+		if v.note == v.target do v.slide_rate = 0
+	}
+
+	pitch := v.note + tr.pitch_bend
+	if v.arp_step > 0 do pitch += v.arp[v.arp_step - 1]
+
+	vib_rate := tr.vib_rate if tr.vib_rate >= 0 else t.vibrato_rate
+	vib_depth := tr.vib_depth if tr.vib_rate >= 0 else t.vibrato_depth
+	if tr.mod_wheel > 0 {
+		if vib_rate <= 0 do vib_rate = 5.5
+		vib_depth += tr.mod_wheel * 0.75
+	}
+	if vib_rate > 0 && vib_depth != 0 {
+		v.vib_phase += vib_rate / RATE
+		if v.vib_phase >= 1 do v.vib_phase -= 1
+		pitch += vib_depth * math.sin(v.vib_phase * 2 * math.PI)
+	}
+
+	// Mix all 3 oscillators with automatic normalization when > 1 active
+	x: f32
+	gain_sum: f32
+	for k in 0 ..< 3 {
+		if t.oscs[k].wave != .Off && t.oscs[k].level > 0 {
+			x += osc_sample(&t.oscs[k], &v.phase[k], &v.noise_reg[k], &v.noise_out[k], pitch)
+			gain_sum += t.oscs[k].level
+		}
+	}
+	if gain_sum > 1.0 do x /= math.sqrt(gain_sum)
+
+	// Amp ADSR
+	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+	if v.stage == .Off {
+		v.active = false
+		return 0
+	}
+
+	// Filter ADSR (only stepped if filter_env is active)
+	if t.filter_env != 0 {
+		fatk := t.filter_attack if t.filter_attack > 0 else t.attack
+		fdec := t.filter_decay if t.filter_decay > 0 else t.decay
+		fsus := t.filter_sustain if t.filter_sustain >= 0 else t.sustain
+		step_adsr(&v.f_stage, &v.f_level, v.f_rel_step, fatk, fdec, fsus)
+	}
+
+	// Analog resonant filter (cutoff + filter envelope + keyboard tracking)
+	base_cut := tr.cutoff_override if tr.cutoff_override >= 0 else t.cutoff
+	res := tr.res_override if tr.res_override >= 0 else t.resonance
+	if base_cut > 0 {
+		fc := base_cut + t.filter_env * v.f_level
+		if t.key_track > 0 {
+			fc *= math.pow(2.0, (pitch - 60.0) / 12.0 * t.key_track)
+		}
+		fc = clamp(fc, 20.0, RATE * 0.44)
+		res = clamp(res, 0.0, 0.995)
+
+		switch t.filter_mode {
+		case .LowPass24:
+			// 2x oversampled 4-pole nonlinear analog ladder filter (Huovilainen/Moog style)
+			// Soft tanh saturation in feedback & stages yields warm analog resonance.
+			f := clamp(2.0 * math.sin(math.PI * fc / (RATE * 2.0)), 0.0005, 0.85)
+			k := res * 3.85 // near self-oscillation at res = 1.0
+			for _ in 0 ..< 2 {
+				fb := math.tanh(v.ladder[3])
+				inp := math.tanh(x - k * fb)
+				v.ladder[0] += f * (inp - math.tanh(v.ladder[0]))
+				v.ladder[1] += f * (math.tanh(v.ladder[0]) - math.tanh(v.ladder[1]))
+				v.ladder[2] += f * (math.tanh(v.ladder[1]) - math.tanh(v.ladder[2]))
+				v.ladder[3] += f * (math.tanh(v.ladder[2]) - math.tanh(v.ladder[3]))
+			}
+			// Makeup gain for ladder resonance passband dip
+			x = v.ladder[3] * (1.0 + k * 0.25)
+
+		case .LowPass12, .BandPass, .HighPass:
+			// Zavalishin topology-preserving 2-pole SVF with soft feedback saturation
+			g := math.tan(math.PI * fc / RATE)
+			k := 2.0 - 1.96 * res
+			a1 := 1.0 / (1.0 + g * (g + k))
+			a2 := g * a1
+			a3 := g * a2
+			v3 := x - v.ic2
+			v1 := a1 * v.ic1 + a2 * v3
+			v2 := v.ic2 + a2 * v.ic1 + a3 * v3
+			v.ic1 = math.tanh(2 * v1 - v.ic1)
+			v.ic2 = math.tanh(2 * v2 - v.ic2)
+			#partial switch t.filter_mode {
+			case .LowPass12: x = v2
+			case .BandPass:  x = v1
+			case .HighPass:  x = x - k * v1 - v2
+			}
+		}
+	}
+
+	// Apply envelope, velocity, timbre volume
+	x *= v.level * v.velocity * t.volume * 0.5
+
+	// Warm analog distortion (voice-level drive)
+	drv := tr.drive if tr.drive >= 0 else t.drive
+	if drv > 0 do x = shape(x, drv)
+
+	return x
+}
+
+// Asymmetric warm analog waveshaping distortion (adds subtle 2nd + 3rd harmonics).
+@(private)
+shape :: proc(x, drive: f32) -> f32 {
+	REF :: 0.4
+	g := 1.0 + drive * 24.0
+	bias := drive * 0.08
+	return (math.tanh((x + bias) * g) - math.tanh(bias * g)) / math.tanh(g * REF) * REF
+}
+
+@(private)
+soft_clip :: proc(x: f32) -> f32 {
+	if x > -0.9 && x < 0.9 do return x
+	return math.tanh(x)
+}
+
+@(private)
+fract :: proc(x: f32) -> f32 { return x - math.floor(x) }
+
+// Band-limits discontinuities in square and saw waves to suppress aliasing.
+@(private)
+poly_blep :: proc(t, dt: f32) -> f32 {
+	if dt <= 0 do return 0
+	if t < dt {
+		x := t / dt
+		return x + x - x * x - 1
+	}
+	if t > 1 - dt {
+		x := (t - 1) / dt
+		return x * x + x + x + 1
+	}
+	return 0
+}
+
+// --- reverb: Freeverb (Jezar at Dreampoint), 8 combs and 4 allpasses per side ---
+
+@(private) COMB_TUNING    :: [8]int{1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617}
+@(private) ALLPASS_TUNING :: [4]int{556, 441, 341, 225}
+@(private) STEREO_SPREAD  :: 23
+
+@(private)
+reverb_init :: proc(r: ^Reverb) {
+	scale := f32(RATE) / 44100.0
+	combs := COMB_TUNING
+	alls := ALLPASS_TUNING
+	for side in 0 ..< 2 {
+		for k in 0 ..< 8 {
+			n := int(f32(combs[k] + side * STEREO_SPREAD) * scale)
+			r.combs[side][k].buf = make([]f32, n, runtime.heap_allocator())
+		}
+		for k in 0 ..< 4 {
+			n := int(f32(alls[k] + side * STEREO_SPREAD) * scale)
+			r.alls[side][k].buf = make([]f32, n, runtime.heap_allocator())
+		}
+	}
+}
+
+@(private)
+reverb_destroy :: proc(r: ^Reverb) {
+	for &side in r.combs {
+		for &cb in side do delete(cb.buf, runtime.heap_allocator())
+	}
+	for &side in r.alls {
+		for &ap in side do delete(ap.buf, runtime.heap_allocator())
+	}
+}
+
+@(private)
+reverb_set :: proc(r: ^Reverb, room, damping, wet: f32) {
+	r.feedback = clamp(room, 0, 1) * 0.28 + 0.7
+	r.damp = clamp(damping, 0, 1) * 0.4
+	r.wet = clamp(wet, 0, 1) * 3.0
+}
+
+@(private)
+reverb_sample :: proc(r: ^Reverb, input: f32) -> (f32, f32) {
+	x := input * 0.015
+	out: [2]f32
+	for side in 0 ..< 2 {
+		acc: f32
+		for &cb in r.combs[side] {
+			y := cb.buf[cb.idx]
+			cb.store = y * (1 - r.damp) + cb.store * r.damp
+			cb.buf[cb.idx] = x + cb.store * r.feedback
+			cb.idx += 1
+			if cb.idx >= len(cb.buf) do cb.idx = 0
+			acc += y
+		}
+		for &ap in r.alls[side] {
+			b := ap.buf[ap.idx]
+			ap.buf[ap.idx] = acc + b * 0.5
+			ap.idx += 1
+			if ap.idx >= len(ap.buf) do ap.idx = 0
+			acc = b - acc
+		}
+		out[side] = acc * r.wet
+	}
+	return out[0], out[1]
+}

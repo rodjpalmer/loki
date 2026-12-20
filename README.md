@@ -48,7 +48,7 @@ loki/               the package (import it from your game)
   map.odin        insertion-ordered hash maps
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
-  synth/          loki:synth, a 4-channel synthesizer (package loki_synth)
+  audio/          loki:audio, dynamic music handler & unlimited 3-oscillator analog synth (package loki_audio)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
   net/            loki:net, TCP clients and servers (package loki_net)
   io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
@@ -818,20 +818,20 @@ A pass's command buffer is submitted at `end()` (or at `present()` if a pass is 
 
 ---
 
-## Synthesizer (`loki:synth`)
+## Dynamic Music & Synthesizer (`loki:audio`)
 
 ```odin
-import loki_synth "loki/synth"
+import loki_audio "loki/audio"
 
-loki_synth.register(vm)       // before vm_load; the runner does this
-defer loki_synth.shutdown()
+loki_audio.register(vm)       // before vm_load; the runner does this
+defer loki_audio.shutdown()
 ```
 
 ```c
-import "loki:synth";
+import "loki:audio";
 ```
 
-Four channels, each playing its own instrument (multi-timbral), made in code: nothing is sampled. SDL only provides the audio output, and the synth plays alongside `sdl:audio`'s sound effects.
+An unlimited-track dynamic music handler and 3-oscillator analog synthesizer supporting WAV/OGG samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, analog resonant filtering, distortion, and stereo reverb. SDL only provides audio output and WAV decoding, and it mixes cleanly alongside `sdl:audio`.
 
 | Part | What it does |
 |---|---|
@@ -844,29 +844,29 @@ Four channels, each playing its own instrument (multi-timbral), made in code: no
 | Mix | pan, channel volume, master volume, soft clipping |
 
 ```c
-synth.Instrument bass = synth.instrument(synth.Wave.Saw);   // sensible defaults
+audio.Instrument bass = audio.analog_timbre();   // 3-osc detuned saws + sub square + ladder filter
 bass.cutoff = 700;
 bass.resonance = 0.6;
 bass.drive = 0.4;
-synth.set_instrument(2, bass);
+audio.set_instrument(2, bass);
 
-synth.note(2, synth.note_number("A2"), 1.0);   // on the next synth tick
-synth.note_at(synth.now() + 8, 2, 45, 0.8);     // 8 ticks later, sample-exact
-synth.release(2);
+audio.note(2, try audio.note_number("A2"), 1.0); // on the next tick
+audio.note_at(audio.now() + 8, 2, 45, 0.8);      // 8 ticks later, sample-exact
+audio.release(2);
 ```
 
-**Timing.** The synth runs in SDL's audio callback and counts its ticks in samples. Its tick rate defaults to 60 a second, set with `set_tick_rate`, or with `set_bpm` for songs. Every note, row and effect step therefore lands exactly on a tick, whatever the frame rate and however late a frame is. `note()` plays on the next tick. `note_at(tick, ...)` plays on a given tick, so game code can schedule a phrase ahead: from `tick()`, for instance, at the same rate. The main thread and the audio thread share one lock, which the audio thread holds only while it renders 512 samples at a time.
+**Timing.** The engine runs in SDL's audio callback and counts ticks & beats in samples. Its tick rate defaults to 60 a second, set with `set_tick_rate`, or with `set_bpm` / `set_music_bpm`. Every note, sample loop, MIDI event, quantized stinger, and tracker row lands sample-accurately regardless of frame rate.
 
-**Songs.** Up to 64 patterns of up to 128 rows. A row has one cell per channel:
+**Tracker songs (unlimited patterns, rows, and channels):**
 
 ```c
-synth.define(1, arp);                            // instruments 0..31
-synth.pattern(0, [
-    "E-5 0     | A-3 1 40 a37 | A-2 2 | C-2 3",  // note, instrument, volume 0..64, arpeggio +3 +7
+audio.define(1, arp);
+try audio.pattern(0, [
+    "E-5 0     | A-3 1 40 a37 | A-2 2 | C-2 3",  // note, timbre, volume 0..64, arpeggio +3 +7
     ".         | .            | off   | .",      // "." nothing, "off" release
 ]);
-synth.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
-synth.set_bpm(120, 4);                           // 4 rows a beat
+audio.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
+audio.set_bpm(120, 4);                           // 4 rows a beat
 ```
 
 A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names.

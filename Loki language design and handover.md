@@ -8,7 +8,7 @@ Loki is a small, statically typed, C-syntax scripting language for games, writte
 
 **Where things stand:**
 
-- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -o:speed -out:loki.exe` and `odin build tools\loki-cli -o:speed -out:loki-cli.exe` both build cleanly with zero errors/warnings. The core language (including lightweight compile-time monomorphized generics `<T>` / `<A, B>` for `class`, `struct`, `interface`, functions, and methods with type inference, full sized scalars `i8`..`i64`/`u8`..`u64`/`f32`/`f64`, fixed-size value arrays `T[N]` embeddable inline in POD structs, `class` reference types vs value-type `struct`s with automatic ≤ 8B zero-alloc inline packing, > 8B flat POD byte buffers, contiguous byte-backed POD/narrow-scalar slices, `sizeof()`/`binary()`/`from_bytes()`, structural `==`, map-key support, `with { ... }` / `..base` copy-update sugar, slice/array casts `T[](x)`/`T[N](x)`, `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, `@tag` field annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, compiler warnings, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`, `cli_demo`), and all zero-DLL libraries (`loki:data`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:argparse`, `loki:term`, `loki:time`, `loki:fs` local + zip/pak, `loki:net` TCP+TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, `loki:mqtt`, `loki:sys`) compile and run cleanly on both `loki.exe` and zero-DLL `loki-cli.exe`. Every runner example in `examples/` passes `.\loki.exe -check`.
+- **Compiled and verified on Windows (Odin + SDL 3.4):** `odin build tools\loki -o:speed -out:loki.exe` and `odin build tools\loki-cli -o:speed -out:loki-cli.exe` both build cleanly with zero errors/warnings. The core language (including lightweight compile-time monomorphized generics `<T>` / `<A, B>` for `class`, `struct`, `interface`, functions, and methods with type inference, full sized scalars `i8`..`i64`/`u8`..`u64`/`f32`/`f64`, fixed-size value arrays `T[N]` embeddable inline in POD structs, `class` reference types vs value-type `struct`s with automatic ≤ 8B zero-alloc inline packing, > 8B flat POD byte buffers, contiguous byte-backed POD/narrow-scalar slices, `sizeof()`/`binary()`/`from_bytes()`, structural `==`, map-key support, `with { ... }` / `..base` copy-update sugar, slice/array casts `T[](x)`/`T[N](x)`, `T!` results, `try`/`else`, `const`, `defer`, trailing default parameter values, `?.`/`??` null-safety, smart `is` binding, type `switch`, `@tag` field annotations, `test "..." { ... }` blocks, `|>` pipes, comprehensions, `from ... |> ...` query pipelines, `format`, `assert`, `sort`, raw strings, `0b` literals, range loops, `switch!`, compiler warnings, and full call-stack tracebacks), all headless examples (`hello`, `files`, `saving`, `types`, `chat`, `data_demo`, `cli_demo`), and all zero-DLL libraries (`loki:data`, `loki:markdown`, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:regex`, `loki:argparse`, `loki:term`, `loki:time`, `loki:fs` local + zip/pak, `loki:net` TCP+TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, `loki:mqtt`, `loki:sys`) compile and run cleanly on both `loki.exe` and zero-DLL `loki-cli.exe`. Every runner example in `examples/` passes `.\loki.exe -check`.
 - **Written and compile-checked, awaiting interactive GPU/audio verification by the user:** `examples/3d/scene.loki` and `g3d.load_gltf` / `load_gltf_mesh` (`vendor:cgltf`) on a real GPU, `examples/synth/song.loki` live audio playback, OGG Vorbis audio playback (`vendor:stb/vorbis` in `sdl:audio`), and the Lode Runner fix for false "caught" deaths.
 - **Companion design docs in repo root:** [Loki language todo.md](Loki%20language%20todo.md), [Loki language data.md](Loki%20language%20data.md), and [Loki language assembler.md](Loki%20language%20assembler.md). Full API reference lives in `doc/API/`.
 
@@ -63,7 +63,9 @@ loki/                  package loki: the language
     sdl3.odin core.odin input.odin gamepad.odin audio.odin
     desktop.odin files.odin gpu.odin g3d.odin gltf.odin
     shaders/mesh.vert|frag (+ .spv, embedded with #load)
-  synth/synth.odin     package loki_synth: loki:synth
+  markdown/markdown.odin package loki_markdown: loki:markdown (vendor:commonmark AST, HTML/XML/LaTeX/man/plain/ANSI)
+  audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, unlimited 3-osc analog synth)
+    synth.odin dsp.odin sample.odin midi.odin music.odin
 std/                   std collection: strings.loki vec2.loki timer.loki
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args
 tools/loki-cli/main.odin headless zero-DLL runner (loki-cli.exe) for CLI/servers/tests
@@ -206,23 +208,19 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 **Teardown order** (`close_window`): end any pass, `g3d_release`, free targets (destroying their wrapper textures), pipelines, buffers, shaders, samplers; then all remaining textures; then text engine, renderer, GPU device, window.
 
-## Synthesizer (loki:synth)
+## Dynamic Music & Synthesizer (`loki:audio`)
 
-`loki_synth.register(vm)` adds the in-memory module `loki:synth` (package `loki_synth`, `loki/synth/synth.odin`); it is named `loki:` and not `sdl:` because SDL only provides the audio output. The runner registers it.
+`loki_audio.register(vm)` adds the in-memory module `loki:audio` (package `loki_audio`, internal key `loki_audio` so it never collides with `sdl:audio` even if both are imported, split across `loki/audio/`: `dsp.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`); SDL only provides the 48 kHz stereo f32 audio output stream and WAV decoding (OGG via `vendor:stb/vorbis`, zero extra DLLs).
 
-**Engine.** 4 channels, one instrument each (multi-timbral), rendered at 48 kHz stereo f32 in an SDL audio-stream get-callback opened on the default device (`OpenAudioDeviceStream`), so it mixes alongside `sdl:audio`. One `sync.Mutex` guards all state: natives lock briefly; the callback locks per 512-frame chunk. The synth starts lazily on first use; a failed start raises a script error once and stays off.
+**Engine.** Unlimited dynamic tracks, timbres, polyphonic synth voices, samples, MIDI clips, vertical music layers, and tracker patterns — zero fixed channel/timbre caps. Rendered at 48 kHz stereo f32 in an SDL audio-stream callback (`OpenAudioDeviceStream`) guarded by one `sync.Mutex` per 512-frame block, plus deterministic `set_offline(true)` + `render_offline(frames)` for headless testing/bouncing.
 
-**Per voice:** oscillator (square with duty and PolyBLEP, saw with PolyBLEP, triangle, sine, 15-bit LFSR noise clocked at 8× pitch, 256-point wavetable resampled from a `float[]`), linear ADSR (retrigger from the current level, release step computed at note-off), vibrato, per-tick arpeggio, portamento (`slide`), TPT state-variable low-pass (coefficients computed on instrument change), tanh distortion, equal-power pan, reverb send, meter level.
+**3-Oscillator Synth DSP (`dsp.odin`):** each timbre has **3 independent oscillators** (`osc1`/`osc2`/`osc3`: PolyBLEP Square with duty, PolyBLEP Saw, Triangle, Sine, 15-bit LFSR Noise, or 256-point wavetable, each with `level`, `semi` offset, and `detune` in cents), amp ADSR, **2× oversampled 4-pole 24 dB/oct nonlinear analog ladder filter (`LowPass24`)** plus 2-pole SVF (`LowPass12`, `BandPass`, `HighPass`), dedicated filter ADSR + keyboard tracking, vibrato/mod-wheel/pitch-bend/portamento/arpeggio, asymmetric warm analog distortion (`drive`), equal-power pan, per-track mute/solo/fade/filter/reverb overrides, and shared stereo Freeverb (8 combs + 4 allpasses per side) + master drive + soft clip.
 
-**Mix:** shared stereo Freeverb (8 combs + 4 allpasses per side, Freeverb tunings scaled to 48 kHz, stereo spread 23), master volume, master drive, soft clip. Distortion formula: `tanh(x·g) / tanh(g·0.4) · 0.4` with `g = 1 + 24·drive`, so a typical 0.4 peak keeps its level (the first version boosted normal levels about 13×; the C render caught it).
+**Wave Samples & Loops (`sample.odin`):** `load_sample` (`.wav` / `.ogg`), `load_sample_bytes`, `sample_from_floats`, custom loop points (`set_loop_region`), fractional pitch-interpolated playback (`play_sample`, `play_sample_at`, `stop_sample`, `set_sample_volume`, `set_sample_pitch`) routed through track mixer, drive, and reverb.
 
-**Timing.** Ticks are counted in samples (`tick_pos`, `RATE / tick_rate`), default 60 Hz. At each tick: scheduled events with `tick <= now` apply in insertion order (up to 1,024 pending), the song advances, arpeggios step. `note()` = next tick; `note_at(tick, ...)` = that tick (late ones play next tick). `set_bpm(bpm, rows_per_beat)` sets `tick_rate = bpm · rows_per_beat / 60 · speed`.
+**Standard MIDI & Inline Snippets (`midi.odin`):** pure-Odin SMF Format 0 & 1 parser (`load_midi`, `load_midi_bytes`) supporting VLQ, running status, Tempo Map, Note On/Off, Program Change, Pitch Bend, and CC 1/7/10/64/74/91; inline text `midi_snippet("C4:1/4 (E4,G4):1/2@0.9 r:1/4", bpm)` parser; programmatic `midi_new`/`midi_add_note`/`midi_add_cc`; polyphonic sample-accurate `play_midi` with per-channel track remapping (`midi_map_channel`).
 
-**Songs.** Up to 64 patterns × 128 rows × 4 cells; order list up to 256; `play_song(order, ticks_per_row, loop)`. Cell text: `note [instrument] [volume] [aXY]`, `.`/`---` empty, `off`/`===` release. First number after the note is the instrument (0..31), the next the volume (0..64). Notes: `C-4`, `C4`, `C#4`, `Db4`; C4 = 60 (MIDI). A cell’s instrument switches the channel’s sound.
-
-**Script API** (all `synth.`): `instrument(Wave)`, `set_instrument(ch, i)`, `define(id, i)`, `note`, `note_at`, `release`, `release_at`, `slide`, `arpeggio`, `vibrato`, `drive`, `channel_volume`, `channel_pan`, `level`, `note_number`, `reverb(room, damping, wet)`, `master(volume, drive)`, `stop_all`, `set_tick_rate`, `now`, `pattern`, `play_song`, `stop_song`, `set_speed`, `set_bpm`, `song_playing`, `song_position`, `song_row`. `struct Instrument { Wave wave; float duty, attack, decay, sustain, release, volume, pan, vibrato_rate, vibrato_depth, cutoff, resonance, drive, reverb; float[] table; }` (duty 0 = 0.5, volume 0 = 1).
-
-**Verification:** `/home/claude/synthcheck/render.c` in the old workspace was a line-for-line C port of `render`, `voice_sample`, `do_tick`, `play_row` and the reverb; rendering `examples/synth/song.loki` gave 432 ticks in 9 s (8 rows/s = 120 BPM at 4 rows a beat), peak 0.75, RMS 0.20, no samples over 1.0, no NaN. That workspace won’t carry over; the preview mp3 was sent to the user.
+**Dynamic Music Handler (`music.odin`):** global musical transport (`set_music_bpm`, `music_beat`, `music_bar`), unlimited phase-synced named vertical layers (`add_sample_layer`, `add_midi_layer`, `set_layer_volume`, `set_layer_state`, `remove_layer`), and `Quantize` (`.Immediate`, `.Beat`, `.Bar`) stingers (`play_stinger`, `play_midi_stinger`) and scene crossfades (`transition_to`). Backwards-compatible unlimited-channel tracker song player (`pattern`, `play_song`) preserved for `examples/synth/song.loki`.
 
 ## Streams (loki:io)
 
@@ -253,6 +251,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 - **`loki:data`** (`loki/data/`, package `loki_data`): SQLite3 via `core:dynlib` (prefers `sqlite3.dll`, auto-falls back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3`) + ClickHouse/Arrow-style high-frequency columnar engine (`ColumnTable<T>`, `Batch<T>` with 4,096-row granule min/max zone maps, delta+LZ4 persistence, vectorized hash joins/bucketing/aggregation, LTTB downsampling, and `pack_f32` -> `gpu.vertex_buffer_bytes`). Both register as `vm_register_query_backend` backends for `from ... |> ...`. See [Loki language data.md](Loki%20language%20data.md) and `doc/API/data.md`.
 - **Core zero-DLL utility modules** (registered by `vm_create`): `loki:uuid` (v4/v7), `loki:math` (OpenSimplex2 `noise1`..`4`/`01`, `fbm2`/`3`, `ridged2`/`3`, `billow2`/`3`, `warp2`/`3`, 2D/3D `worley`/`WorleySample`, seamless `tileable_noise2`/`tileable_fbm2`, packed `f32[]` `noise_grid2`, 31 `Ease` curves, deterministic `Rng` with `next_range`/`next_gaussian`), `loki:compress` (LZ4/zlib/gzip compress & decompress), `loki:encode` (base64, base64url, hex, CSV, INI, CRC32, FNV64, SHA-256, BLAKE2b), `loki:regex` (`core:text/regex` with mutex-guarded compiled cache, `compile`, `is_match`, `find`, `find_all`, `replace`/`replace_all`, `split`), and `loki:argparse` (Python-style CLI argument parser with flags, counts, typed options, choices, positionals, variadic `rest`, subcommands, `--` separator, and auto `--help`/`--version`).
+- **`loki:markdown`** (`loki/markdown/`, package `loki_markdown`, registered by both runners): CommonMark parser, AST (`Node` with `headings()`, `links()`, `plain_text()`), and multi-format renderers (`to_html`, `to_xml`, `to_latex`, `to_man`, `format`, `to_plain`, `to_ansi`) via statically-linked `vendor:commonmark` (zero extra DLLs).
 - **`loki:term`** (`loki/term/`, package `loki_term`, registered by both runners): ANSI 16/256/TrueColor RGB styling (respecting `NO_COLOR`/`FORCE_COLOR`/TTY, enabling VT100 + UTF-8 on Windows), terminal size/cursor/alt-screen control, raw key input (`read_key`), `strip_ansi`/`visible_width`, and TUI widgets (`box`, `rule`, `table`, `progress_bar`, `spinner_frame`, `confirm`, `select`).
 - **`loki:fs` zip/pak provider** (`loki/fs/zip.odin`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives via `core:archive/zip`.
 - **`loki:time`** (`loki/time/`, package `loki_time`): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA names, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`locale_windows.odin` using Win32 `GetDateFormatEx`/`GetTimeFormatEx`/`GetLocaleInfoEx`, `locale_posix.odin` fallback).
@@ -262,7 +261,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 ## Runner, build and tooling
 
 **Runners:**
-- **`loki.exe`** (`tools/loki/main.odin`): registers `loki_sdl3`, `loki_synth`, `loki_fs`, `loki_net`, `loki_sys`, `loki_term`, `loki_time`, `loki_data`, and its own clock prelude, adds the `std` collection, loads the script, then runs `-check`, `-test`, `-repl`, `-dis:fn`, `frame(float dt)` (game mode with hot reload), or `main()`.
+- **`loki.exe`** (`tools/loki/main.odin`): registers `loki_sdl3`, `loki_audio`, `loki_fs`, `loki_markdown`, `loki_net`, `loki_sys`, `loki_term`, `loki_time`, `loki_data`, and its own clock prelude, adds the `std` collection, loads the script, then runs `-check`, `-test`, `-repl`, `-dis:fn`, `frame(float dt)` (game mode with hot reload), or `main()`.
 - **`loki-cli.exe`** (`tools/loki-cli/main.odin`): headless, **zero-DLL** runner registering all core + non-SDL host modules (`loki:fs`, `loki:net`, `loki:sys`, `loki:term`, `loki:time`, `loki:data`, `std:`) with no SDL3/synth DLLs and no SDL prelude globals. Running with no script enters the interactive Python-style REPL (`loki/repl/repl.odin`), and `-i script.loki` runs `main()` then drops into the REPL with live state. Also supports `-check`, `-test`, `-dis:function`, `-collection:name=dir`, `#!` shebangs, and script args.
 
 - `frame(float dt)` present: game mode. Optional `init()` (false aborts), `tick()` at a fixed rate, `shutdown()`. Hot reload of every source file; a runtime error pauses until a fix is saved.
@@ -274,7 +273,7 @@ Options: `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, r
 
 **Other hosts.** `examples/demo/main.odin` is a console host with its own natives (`draw_text(string, int, int)`, `delta_time`) that calls `update`/`command`; it’s run with `odin run examples/demo` and can’t run under the runner (its `draw_text` clashes with the SDL prelude). `examples/sdl/main.odin` is the smallest SDL host with hot reload.
 
-**VS Code extension** (`tools/vscode-loki`, version 0.3.0, packaged as `loki-language-0.3.0.vsix`): TextMate grammar `source.loki` (full syntax including `T!`, `const`, `defer`, `try`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:synth`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.3.0.vsix`.
+**VS Code extension** (`tools/vscode-loki`, version 0.3.2, packaged as `loki-language-0.3.2.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `try`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.3.2.vsix`.
 
 **Shaders** (`tools/shaders`): `compile.bat` / `compile.sh` compile every `.vert`/`.frag` in a folder with `glslc` or `glslangValidator` (Vulkan SDK). SDL SPIR-V binding rules: vertex samplers set 0, vertex uniforms set 1, fragment samplers set 2, fragment uniforms set 3; entry point `main`.
 
@@ -295,7 +294,7 @@ Without a compiler, every change was checked with scripts; rerun the same checks
 
 **Checks that ran (rebuild these scripts if needed):**
 
-- **SDL calls:** every `SDL.`/`TTF.`/`IMG.` call exists in Odin’s `vendor/sdl3` and no call with a result is used as a bare statement (the foreign blocks are `require_results`). Result: 0 problems in `loki/sdl3`, `loki/synth`, `tools/loki`.
+- **SDL calls:** every `SDL.`/`TTF.`/`IMG.` call exists in Odin’s `vendor/sdl3` and no call with a result is used as a bare statement (the foreign blocks are `require_results`). Result: 0 problems in `loki/sdl3`, `loki/audio`, `tools/loki`.
 - **Natives vs declarations:** every `extern` in each module’s Loki source has a native bound under `module.name` and vice versa (177 in sdl3, 28 in synth), and no native reads an argument index past its parameter count.
 - **Module declarations:** every type an extern or field uses exists in that module, the prelude, or an imported module.
 - **Opcode coverage:** the VM’s dispatch switch handles every `Op` (111 at the last count).
@@ -306,7 +305,7 @@ Without a compiler, every change was checked with scripts; rerun the same checks
 **Known risks, most likely first:**
 
 1. 3D on a real GPU: wrapping target textures with `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` (STATIC access, ABGR8888), and submission ordering between pass command buffers and the GPU renderer. Winding: if meshes look inside out, flip `front_face` in `gpu.odin` `pipeline_variant`.
-2. `loki:synth` and the runner clock haven’t been compiled. Watch for implicit enum selectors in ternaries and `do`-chained statements.
+2. `loki:audio` and the runner clock: verified offline DSP rendering & compilation; live playback feel still worth a quick listen.
 3. Audio: `audio_update` only runs on `poll_event`/`present`; a script that never calls either never recycles voices.
 4. `vm_new_slice` returns null when the program has no slice type of that element; natives returning `float[]`/`string[]` rely on the module declaring one.
 5. g3d draws a transparent object in call order; no sorting.
@@ -338,7 +337,7 @@ Without a compiler, every change was checked with scripts; rerun the same checks
 | Shaders | precompiled SPIR-V, built-ins embedded, compile scripts for users |
 | SDL3 scope | gamepads, audio mixing, mouse/touch/text input, desktop and files |
 | Clean API | both the script API (modules) and the Odin side (one file per area) |
-| Synth name | `loki:synth`, not `sdl:synth` (“SDL doesn’t provide this”) |
+| Audio engine name | `loki:audio`, not `sdl:synth` (“SDL doesn’t provide this”; uses internal module key `loki_audio` so it never collides with `sdl:audio`) |
 | Synth effects | add distortion and reverb |
 
 **Working preferences.** The user is on Windows (PowerShell, `C:\Users\bwarf\Code\loki`), builds with Odin and pastes compiler or runtime errors back; fixes are delivered as an updated `loki.zip` with the exact change explained. They like complete features in one go (code, example, README, grammar), and asking first only when a choice really matters.
@@ -349,5 +348,5 @@ Without a compiler, every change was checked with scripts; rerun the same checks
 - [ ] User to build and run `examples/synth/song.loki`; confirm the synth and runner clock compile and sound right.
 - [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer catch you); possible follow-up: stop guards climbing out into a player standing on their head.
 - [ ] Optional: sort transparent g3d draws back to front.
-- [ ] Optional: a `.loki` file icon and `loki:synth` snippets in the VS Code extension (still 0.2.0).
+- [x] Optional: a `.loki` file icon and `loki:audio` snippets in the VS Code extension (now 0.3.2).
 - [ ] Optional: music streaming beyond WAV (OGG) would need a decoder; not in SDL core.

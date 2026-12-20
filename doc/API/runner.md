@@ -1,6 +1,6 @@
 # API — Runner
 
-`loki.exe` runs any script (games and CLI programs). `loki-cli.exe` is the **headless, zero-DLL** runner for CLI tools, servers, data jobs, and tests — it omits SDL3 and `loki:synth` (so it needs no external DLLs and adds no SDL global prelude names such as `draw_text` or `time`). Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin) and [`tools/loki-cli/main.odin`](../../tools/loki-cli/main.odin).
+`loki.exe` runs any script (games and CLI programs). `loki-cli.exe` is the **headless, zero-DLL** runner for CLI tools, servers, data jobs, and tests — it omits SDL3 and `loki:audio` (so it needs no external DLLs and adds no SDL global prelude names such as `draw_text` or `time`). Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin) and [`tools/loki-cli/main.odin`](../../tools/loki-cli/main.odin).
 
 How to use it: [HOWTO — a window and the frame loop](../HOWTO/window-and-loop.md).
 
@@ -25,8 +25,8 @@ A script without `frame` is a program: `main()` is called once (may return `void
 
 Every script run under `loki.exe` or `loki-cli.exe` can import:
 - Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md), [`loki:argparse`](argparse.md).
-- Headless host modules (both `loki.exe` and `loki-cli.exe`): [`loki:fs`](fs.md) (local + zip/pak), [`loki:net`](net.md) (TCP + TLS 1.3), [`loki:http`](http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](nats.md), [`loki:redis`](redis.md), [`loki:mqtt`](mqtt.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:time`](time.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
-- Graphics & audio modules (`loki.exe` only): [`loki:synth`](synth.md) and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
+- Headless host modules (both `loki.exe` and `loki-cli.exe`): [`loki:fs`](fs.md) (local + zip/pak), [`loki:markdown`](markdown.md), [`loki:net`](net.md) (TCP + TLS 1.3), [`loki:http`](http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](nats.md), [`loki:redis`](redis.md), [`loki:mqtt`](mqtt.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:time`](time.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
+- Graphics & audio modules (`loki.exe` only): [`loki:audio`](audio.md) and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
 
 ## Functions
 
