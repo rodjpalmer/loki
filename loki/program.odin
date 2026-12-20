@@ -176,6 +176,7 @@ Func :: struct {
 	native_safe: bool,   // native may run on a spawned worker thread
 	n_captures:     int,  // lambdas
 	is_lambda:      bool,
+	is_inst:        bool, // monomorphized generic function or method of a generic struct
 	has_ref_locals: bool, // false when all locals/params are non-ref primitives (fast Ret)
 }
 

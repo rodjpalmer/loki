@@ -51,6 +51,7 @@ Node :: struct {
 	stage: Query_Stage_Kind,// Query_Stage kind
 	set_op: Query_Set_Kind, // Query_Stage Set_Op kind
 	texpr: ^Type_Expr,
+	type_args: [dynamic]^Type_Expr, // explicit generic call type args: f<int>(x)
 	fdecl: ^Func_Decl, // Lambda
 	module: ^Module,   // global Var_Decl: the module it belongs to
 }
@@ -61,7 +62,7 @@ Type_Expr :: struct {
 	line: int,
 	key:  ^Type_Expr, // map[key]val
 	val:  ^Type_Expr,
-	arg:  ^Type_Expr, // parameterized table type: Table<T> / ColumnTable<T> / Batch<T>
+	type_args: [dynamic]^Type_Expr, // generic / table type args: Pool<int>, Pair<A, B>, Table<Row>
 	is_fn:  bool,     // fn(params) -> ret
 	params: [dynamic]^Type_Expr,
 	ret:    ^Type_Expr, // nil = void
@@ -88,30 +89,37 @@ Test_Decl :: struct {
 }
 
 Func_Decl :: struct {
-	name:      string,
-	line:      int,
-	ret:       ^Type_Expr,
-	params:    [dynamic]Param,
-	body:      ^Node, // nil for extern / interface method
-	is_extern: bool,
-	native:    string, // extern: the plain name, for natives bound without a module prefix
-	file:      string,
-	module:    ^Module,
+	name:        string,
+	line:        int,
+	type_params: [dynamic]string,
+	ret:         ^Type_Expr,
+	params:      [dynamic]Param,
+	body:        ^Node, // nil for extern / interface method
+	is_extern:   bool,
+	native:      string, // extern: the plain name, for natives bound without a module prefix
+	file:        string,
+	module:      ^Module,
 }
 
 Struct_Decl :: struct {
-	name:     string,
-	line:     int,
-	is_value: bool, // true for `struct` (value type), false for `class` (reference type)
-	fields:   [dynamic]Param,
-	methods:  [dynamic]^Func_Decl,
+	name:        string,
+	line:        int,
+	type_params: [dynamic]string,
+	is_value:    bool, // true for `struct` (value type), false for `class` (reference type)
+	fields:      [dynamic]Param,
+	methods:     [dynamic]^Func_Decl,
+	file:        string,
+	module:      ^Module,
 }
 
 Iface_Decl :: struct {
-	name:    string,
-	line:    int,
-	fields:  [dynamic]Param,
-	methods: [dynamic]^Func_Decl,
+	name:        string,
+	line:        int,
+	type_params: [dynamic]string,
+	fields:      [dynamic]Param,
+	methods:     [dynamic]^Func_Decl,
+	file:        string,
+	module:      ^Module,
 }
 
 Enum_Member :: struct {
@@ -144,12 +152,14 @@ File_AST :: struct {
 Parser :: struct {
 	toks:          []Token,
 	pos:           int,
+	gt_split:      bool, // true when first '>' of a '>>' (.Shr) token was consumed
 	file:          string,
 	err:           string,
 	failed:        bool,
 	mod:           ^Module,
 	type_names:    ^map[string]bool, // every declared type, by full name ("vec2.Vec2")
 	prelude_types: ^map[string]bool, // types from preludes: visible in every module
+	type_params:   [dynamic]string,  // active generic type parameter names in current scope
 }
 
 // Parses one module's tokens. Type names were collected beforehand for all
@@ -172,6 +182,9 @@ qual :: proc(p: ^Parser, name: string) -> string {
 
 @(private="file")
 peek :: #force_inline proc(p: ^Parser, k := 0) -> Token {
+	if p.gt_split && k == 0 {
+		return Token{kind = .Gt, text = ">", line = p.toks[p.pos].line}
+	}
 	i := p.pos + k
 	if i >= len(p.toks) do return p.toks[len(p.toks) - 1]
 	return p.toks[i]
@@ -179,9 +192,27 @@ peek :: #force_inline proc(p: ^Parser, k := 0) -> Token {
 
 @(private="file")
 advance :: proc(p: ^Parser) -> Token {
+	if p.gt_split {
+		t := Token{kind = .Gt, text = ">", line = p.toks[p.pos].line}
+		p.gt_split = false
+		if p.pos < len(p.toks) - 1 do p.pos += 1
+		return t
+	}
 	t := peek(p)
 	if p.pos < len(p.toks) - 1 do p.pos += 1
 	return t
+}
+
+@(private="file")
+expect_gt :: proc(p: ^Parser, what := "") -> Token {
+	if p.gt_split do return advance(p)
+	t := peek(p)
+	if t.kind == .Gt do return advance(p)
+	if t.kind == .Shr {
+		p.gt_split = true
+		return Token{kind = .Gt, text = ">", line = t.line}
+	}
+	return expect(p, .Gt, what)
 }
 
 @(private="file")
@@ -226,6 +257,9 @@ type_full :: proc(p: ^Parser, name: string) -> (string, bool) {
 	switch name {
 	case "int", "float", "bool", "string", "binary", "rune", "void", "MessageQueue", "Any", "Type",
 	     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64": return name, true
+	}
+	for tp in p.type_params {
+		if tp == name do return name, true
 	}
 	if p.mod == nil || p.mod.key == "" {
 		if p.type_names^[name] do return name, true
@@ -337,11 +371,167 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 	}
 	if at(p, .Lt) {
 		advance(p)
-		te.arg = parse_plain_type(p)
-		expect(p, .Gt, "after type argument")
+		for !p.failed {
+			append(&te.type_args, parse_plain_type(p))
+			if !accept(p, .Comma) do break
+		}
+		expect_gt(p, "after type argument")
 	}
 	parse_array_dims(p, &te.dims)
 	return te
+}
+
+@(private="file")
+parse_type_params :: proc(p: ^Parser) -> [dynamic]string {
+	params: [dynamic]string
+	if !accept(p, .Lt) do return params
+	for !p.failed {
+		nt := expect(p, .Ident, "type parameter name")
+		for existing in params {
+			if existing == nt.text {
+				error(p, nt.line, "duplicate type parameter '%s'", nt.text)
+			}
+		}
+		append(&params, nt.text)
+		if !accept(p, .Comma) do break
+	}
+	expect_gt(p, "after type parameter list")
+	return params
+}
+
+@(private="file")
+peek_generic_func_params :: proc(p: ^Parser) -> [dynamic]string {
+	k := 0
+	paren := 0
+	bracket := 0
+	for {
+		t := peek(p, k)
+		#partial switch t.kind {
+		case .EOF, .Semi, .LBrace, .RBrace:
+			return nil
+		case .Eq:
+			if paren == 0 && bracket == 0 do return nil
+		case .LParen:   paren += 1
+		case .RParen:   if paren > 0 do paren -= 1
+		case .LBracket: bracket += 1
+		case .RBracket: if bracket > 0 do bracket -= 1
+		case .Ident:
+			if paren == 0 && bracket == 0 && peek(p, k + 1).kind == .Lt {
+				j := k + 2
+				params: [dynamic]string
+				ok := true
+				for {
+					if peek(p, j).kind != .Ident { ok = false; break }
+					append(&params, peek(p, j).text)
+					j += 1
+					if peek(p, j).kind == .Comma { j += 1; continue }
+					break
+				}
+				if ok && len(params) > 0 && peek(p, j).kind == .Gt && peek(p, j + 1).kind == .LParen {
+					return params
+				}
+				delete(params)
+			}
+		}
+		k += 1
+	}
+	return nil
+}
+
+@(private="file")
+skip_type_expr :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
+	k := k
+	if gt_rem^ > 0 do return k, false
+	t := peek(p, k)
+	if t.kind == .K_Fn {
+		k += 1
+		if peek(p, k).kind != .LParen do return k, false
+		k += 1
+		if peek(p, k).kind != .RParen {
+			for {
+				ok: bool
+				k, ok = skip_type_expr(p, k, gt_rem)
+				if !ok do return k, false
+				if gt_rem^ == 0 && peek(p, k).kind == .Bang do k += 1
+				if gt_rem^ == 0 && peek(p, k).kind == .Ident do k += 1
+				if gt_rem^ == 0 && peek(p, k).kind == .Comma { k += 1; continue }
+				break
+			}
+		}
+		if gt_rem^ > 0 || peek(p, k).kind != .RParen do return k, false
+		k += 1
+		if peek(p, k).kind == .Arrow {
+			k += 1
+			ok: bool
+			k, ok = skip_type_expr(p, k, gt_rem)
+			if !ok do return k, false
+			if gt_rem^ == 0 && peek(p, k).kind == .Bang do k += 1
+		} else {
+			k = skip_array_dims(p, k)
+		}
+		return k, true
+	}
+	if t.kind == .K_Map {
+		k += 1
+		if peek(p, k).kind != .LBracket do return k, false
+		k += 1
+		ok: bool
+		k, ok = skip_type_expr(p, k, gt_rem)
+		if !ok || gt_rem^ > 0 || peek(p, k).kind != .RBracket do return k, false
+		k += 1
+		return skip_type_expr(p, k, gt_rem)
+	}
+	tlen := type_name_len(p, k)
+	if tlen == 0 do return k, false
+	k += tlen
+	if peek(p, k).kind == .Lt {
+		ok: bool
+		k, ok = skip_type_args_inner(p, k, gt_rem)
+		if !ok do return k, false
+	}
+	if gt_rem^ == 0 {
+		k = skip_array_dims(p, k)
+	}
+	return k, true
+}
+
+@(private="file")
+skip_type_args_inner :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
+	k := k
+	if gt_rem^ > 0 || peek(p, k).kind != .Lt do return k, false
+	k += 1
+	for {
+		ok: bool
+		k, ok = skip_type_expr(p, k, gt_rem)
+		if !ok do return k, false
+		if gt_rem^ == 0 && peek(p, k).kind == .Comma {
+			k += 1
+			continue
+		}
+		break
+	}
+	if gt_rem^ > 0 {
+		gt_rem^ -= 1
+		if gt_rem^ == 0 do k += 1
+		return k, true
+	}
+	tk := peek(p, k).kind
+	if tk == .Gt {
+		return k + 1, true
+	}
+	if tk == .Shr {
+		gt_rem^ = 1
+		return k, true
+	}
+	return k, false
+}
+
+@(private="file")
+skip_type_args :: proc(p: ^Parser, k: int) -> (int, bool) {
+	gt_rem := 0
+	k2, ok := skip_type_args_inner(p, k, &gt_rem)
+	if !ok || gt_rem != 0 do return k, false
+	return k2, true
 }
 
 @(private="file")
@@ -381,15 +571,16 @@ skip_array_dims :: proc(p: ^Parser, k: int) -> int {
 }
 
 // True when the argument inside `type_of(...)` / `sizeof(...)` is unambiguously a type
-// expression (e.g. `Vertex[]`, `f32[4]`, `u8[16]`, `map[K]V`, `fn(...)`).
+// expression (e.g. `Vertex[]`, `f32[4]`, `Pair<int, string>`, `map[K]V`, `fn(...)`).
 @(private="file")
 looks_like_type_arg :: proc(p: ^Parser) -> bool {
 	t := peek(p)
 	if t.kind == .K_Map || t.kind == .K_Fn do return true
 	k := type_name_len(p)
 	if k == 0 do return false
-	k2 := skip_array_dims(p, k)
-	if k2 > k {
+	k_ta, has_ta := skip_type_args(p, k)
+	k2 := skip_array_dims(p, k_ta)
+	if has_ta || k2 > k {
 		return peek(p, k2).kind == .RParen
 	}
 	return false
@@ -403,15 +594,9 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 	k := type_name_len(p)
 	if k == 0 do return false
 	if peek(p, k).kind == .Lt {
-		depth := 1
-		k += 1
-		for depth > 0 {
-			tk := peek(p, k).kind
-			if tk == .EOF || tk == .Semi || tk == .LBrace || tk == .RBrace do return false
-			if tk == .Lt do depth += 1
-			else if tk == .Gt do depth -= 1
-			k += 1
-		}
+		k2, ok := skip_type_args(p, k)
+		if !ok do return false
+		k = k2
 	}
 	k = skip_array_dims(p, k)
 	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
@@ -451,6 +636,12 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		sd.is_value = t.kind == .K_Struct
 		sd.name = qual(p, expect(p, .Ident, "struct name" if sd.is_value else "class name").text)
 		sd.line = t.line
+		sd.file = p.file
+		sd.module = p.mod
+		sd.type_params = parse_type_params(p)
+		tp_mark := len(p.type_params)
+		append(&p.type_params, ..sd.type_params[:])
+		defer resize(&p.type_params, tp_mark)
 		expect(p, .LBrace)
 		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
 			tags: [dynamic]Field_Tag
@@ -481,9 +672,12 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				append(&tags, Field_Tag{name = tname, value = tval})
 			}
 			line := peek(p).line
+			m_tp_mark := len(p.type_params)
+			m_tp := peek_generic_func_params(p)
+			if len(m_tp) > 0 do append(&p.type_params, ..m_tp[:])
 			te := parse_type(p)
 			name := expect(p, .Ident, "member name")
-			if at(p, .LParen) {
+			if at(p, .LParen) || (len(m_tp) > 0 && at(p, .Lt)) {
 				if len(tags) > 0 do error(p, line, "field tags (@...) can only be placed on struct fields, not methods")
 				fd := new(Func_Decl)
 				fd.name = name.text
@@ -491,6 +685,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				fd.ret = te
 				fd.file = p.file
 				fd.module = p.mod
+				if at(p, .Lt) do fd.type_params = parse_type_params(p)
 				fd.params = parse_params(p)
 				fd.body = parse_block(p)
 				append(&sd.methods, fd)
@@ -503,6 +698,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				}
 				expect(p, .Semi)
 			}
+			resize(&p.type_params, m_tp_mark)
 		}
 		expect(p, .RBrace)
 		accept(p, .Semi)
@@ -535,6 +731,12 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		id := new(Iface_Decl)
 		id.name = qual(p, expect(p, .Ident, "interface name").text)
 		id.line = t.line
+		id.file = p.file
+		id.module = p.mod
+		id.type_params = parse_type_params(p)
+		tp_mark := len(p.type_params)
+		append(&p.type_params, ..id.type_params[:])
+		defer resize(&p.type_params, tp_mark)
 		expect(p, .LBrace)
 		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
 			line := peek(p).line
@@ -611,13 +813,17 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 			append(&ast.tests, Test_Decl{name = tname, fdecl = fd})
 			return
 		}
+		tp_mark := len(p.type_params)
+		fn_tp := peek_generic_func_params(p)
+		if len(fn_tp) > 0 do append(&p.type_params, ..fn_tp[:])
+		defer resize(&p.type_params, tp_mark)
 		if t.kind == .Ident && type_name_len(p) == 0 {
 			error(p, t.line, "expected a declaration, got '%s'", t.text)
 			return
 		}
 		te := parse_type(p)
 		name := expect(p, .Ident, "function or variable name")
-		if !at(p, .LParen) {
+		if !at(p, .LParen) && !(len(fn_tp) > 0 && at(p, .Lt)) {
 			// global variable: Type name [= expr];
 			n := new_node(.Var_Decl, t.line)
 			n.texpr = te
@@ -634,6 +840,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		fd.ret = te
 		fd.file = p.file
 		fd.module = p.mod
+		if at(p, .Lt) do fd.type_params = parse_type_params(p)
 		fd.params = parse_params(p)
 		fd.body = parse_block(p)
 		append(&ast.funcs, fd)
@@ -707,6 +914,7 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 		// for (Type x : seq)   for (K k, V v : map)   for (int i, T x : slice)
 		if looks_like_decl(p) {
 			save := p.pos
+			save_gt := p.gt_split
 			te: ^Type_Expr
 			if !accept(p, .K_Auto) do te = parse_type(p)
 			name := expect(p, .Ident)
@@ -738,6 +946,7 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 				return new_node(.Block, t.line)
 			}
 			p.pos = save
+			p.gt_split = save_gt
 		}
 		n := new_node(.For, t.line)
 		if !at(p, .Semi) {
@@ -994,6 +1203,31 @@ parse_postfix :: proc(p: ^Parser) -> ^Node {
 	for !p.failed {
 		t := peek(p)
 		#partial switch t.kind {
+		case .Lt:
+			// Explicit generic call: `first<int>(xs)`, `mod.first<int>(xs)`, `box.map<string>(f)`
+			if (e.kind == .Ident || e.kind == .Member) {
+				if k_end, ok := skip_type_args(p, 0); ok && peek(p, k_end).kind == .LParen {
+					advance(p) // '<'
+					targs: [dynamic]^Type_Expr
+					for !p.failed {
+						append(&targs, parse_plain_type(p))
+						if !accept(p, .Comma) do break
+					}
+					expect_gt(p, "after type arguments")
+					expect(p, .LParen)
+					n := new_node(.Call, t.line)
+					n.a = e
+					n.type_args = targs
+					for !p.failed && !at(p, .RParen) {
+						append(&n.list, parse_expr(p))
+						if !accept(p, .Comma) do break
+					}
+					expect(p, .RParen)
+					e = n
+					continue
+				}
+			}
+			return e
 		case .LParen:
 			advance(p)
 			n := new_node(.Call, t.line)
@@ -1252,19 +1486,24 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		if t.text == "from" && looks_like_query_from(p) {
 			return parse_query(p)
 		}
-		// Slice / fixed-array type cast (`Vertex[](x)`, `f32[4](x)`) or typed literal (`f32[4]{1, 2, 3, 4}`)
+		// Generic / slice / fixed-array type cast (`Pair<int, string>(x)`, `Vertex[](x)`, `f32[4](x)`),
+		// unbound generic method (`Pair<int, string>.swap`), or typed literal (`Pair<int, string>{...}`, `f32[4]{...}`)
 		if tlen := type_name_len(p); tlen > 0 {
-			k := skip_array_dims(p, tlen)
-			if k > tlen && peek(p, k).kind == .LParen {
-				tn := new_node(.Type_Ref, t.line)
-				tn.texpr = parse_plain_type(p)
-				return tn
-			}
-			if k > tlen && peek(p, k).kind == .LBrace {
-				n := new_node(.Struct_Lit, t.line)
-				n.texpr = parse_plain_type(p)
-				parse_compound_body(p, n)
-				return n
+			k_ta, has_ta := skip_type_args(p, tlen)
+			k := skip_array_dims(p, k_ta)
+			if has_ta || k > tlen {
+				after := peek(p, k).kind
+				if after == .LParen || (has_ta && k == k_ta && after == .Dot) {
+					tn := new_node(.Type_Ref, t.line)
+					tn.texpr = parse_plain_type(p)
+					return tn
+				}
+				if after == .LBrace {
+					n := new_node(.Struct_Lit, t.line)
+					n.texpr = parse_plain_type(p)
+					parse_compound_body(p, n)
+					return n
+				}
 			}
 		}
 		// Typed compound literal: Vec2{1, 2}, Vec2{.x = 1}, vec2.Vec2{1, 2}
@@ -1303,11 +1542,12 @@ at_like :: proc(p: ^Parser) -> bool {
 	return t.kind == .Ident && (t.text == "like" || t.text == "ilike") && peek(p, 1).kind == .String
 }
 
-// Is a switch case label a type case (`case Orc:` or `case Orc o:`)?
+// Is a switch case label a type case (`case Orc:`, `case Orc o:`, `case Pair<int, string> p:`)?
 @(private="file")
 looks_like_type_case :: proc(p: ^Parser) -> bool {
 	k := type_name_len(p)
 	if k == 0 do return false
+	k, _ = skip_type_args(p, k)
 	k = skip_array_dims(p, k)
 	after := peek(p, k).kind
 	if after == .Colon || after == .Comma || after == .K_If do return true

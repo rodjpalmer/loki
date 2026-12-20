@@ -1,6 +1,7 @@
 package loki
 
 import "core:fmt"
+import "core:strings"
 
 // ---------------------------------------------------------------------------
 // Compiler: type checks the AST and emits bytecode in a single walk.
@@ -80,6 +81,13 @@ Fn_State :: struct {
 	handlers:  int,
 }
 
+// A monomorphized generic function or method body queued for Pass 4.
+@(private)
+Pending_Func :: struct {
+	fn:       ^Func,
+	type_env: map[string]^Type,
+}
+
 @(private)
 Compiler :: struct {
 	vm:        ^VM,
@@ -107,29 +115,46 @@ Compiler :: struct {
 	is_lambda:    bool,
 	outer:        [dynamic]Fn_State, // enclosing functions, innermost last
 	lambda_count: int,
+
+	// generics (compile-time monomorphization)
+	generic_structs: map[string]^Struct_Decl,
+	generic_ifaces:  map[string]^Iface_Decl,
+	generic_funcs:   map[string]^Func_Decl,
+	type_env:        map[string]^Type,
+	inst_structs:    [dynamic]^Type,
+	pending_bodies:  [dynamic]Pending_Func,
+	layouts_done:    bool,
 }
 
 compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -> string {
 	c := Compiler{vm = vm, prog = prog, this_slot = -1, file = file}
 
-	// Pass 1: declare all named types.
+	// Pass 1: declare all named types (concrete types in prog, generic templates in c).
 	for sd in ast.structs {
-		if _, exists := prog.type_by_name[sd.name]; exists {
+		if _, exists := prog.type_by_name[sd.name]; exists || sd.name in c.generic_structs || sd.name in c.generic_ifaces {
 			c_error(&c, sd.line, "type '%s' is already declared", sd.name)
+			continue
+		}
+		if len(sd.type_params) > 0 {
+			c.generic_structs[sd.name] = sd
 			continue
 		}
 		t := program_add_type(prog, .Struct, sd.name)
 		t.is_value = sd.is_value
 	}
 	for id in ast.ifaces {
-		if _, exists := prog.type_by_name[id.name]; exists {
+		if _, exists := prog.type_by_name[id.name]; exists || id.name in c.generic_structs || id.name in c.generic_ifaces {
 			c_error(&c, id.line, "type '%s' is already declared", id.name)
+			continue
+		}
+		if len(id.type_params) > 0 {
+			c.generic_ifaces[id.name] = id
 			continue
 		}
 		program_add_type(prog, .Interface, id.name)
 	}
 	for ed in ast.enums {
-		if _, exists := prog.type_by_name[ed.name]; exists {
+		if _, exists := prog.type_by_name[ed.name]; exists || ed.name in c.generic_structs || ed.name in c.generic_ifaces {
 			c_error(&c, ed.line, "type '%s' is already declared", ed.name)
 			continue
 		}
@@ -149,9 +174,9 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		if len(ed.members) == 0 do c_error(&c, ed.line, "enum '%s' has no members", ed.name)
 	}
-	// typedef <type> Name;  (in source order; may use any struct/enum/interface)
+	// typedef <type> Name;  (in source order; may use any struct/enum/interface/generic instantiation)
 	for td in ast.typedefs {
-		if _, exists := prog.type_by_name[td.name]; exists {
+		if _, exists := prog.type_by_name[td.name]; exists || td.name in c.generic_structs || td.name in c.generic_ifaces {
 			c_error(&c, td.line, "type '%s' is already declared", td.name)
 			continue
 		}
@@ -160,10 +185,13 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 	if c.failed do return c.err
 	prog.t_error = prog.type_by_name["Error"]
 
-	// Pass 2: fields, method signatures, function signatures.
+	// Pass 2: fields, method signatures, interfaces, and function signatures.
 	// Classes are references (may be recursive); value structs are checked for cycles below.
 	for sd in ast.structs {
+		if len(sd.type_params) > 0 do continue
 		t := prog.type_by_name[sd.name]
+		c.file = sd.file
+		c.mod = sd.module
 		for f in sd.fields {
 			ft := resolve_type(&c, f.texpr)
 			if ft.kind == .Void do c_error(&c, f.line, "field '%s' cannot be void", f.name)
@@ -171,105 +199,18 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			append(&t.fields, Field{name = f.name, type = ft, tags = f.tags[:]})
 		}
 	}
-	// Value structs cannot contain themselves directly or indirectly.
-	{
-		visit_state := make(map[^Type]u8, len(prog.types), context.temp_allocator)
-		check_val_cycle :: proc(c: ^Compiler, t: ^Type, state: ^map[^Type]u8, line: int) {
-			if state^[t] == 2 do return
-			state^[t] = 1
-			for f in t.fields {
-				ft := f.type
-				for ft.kind == .Fixed_Array do ft = ft.elem
-				if is_value_struct(ft) {
-					if state^[ft] == 1 {
-						c_error(c, line, "value struct '%s' cannot contain itself (use 'class' or '%s[]' for recursive types)", t.name, t.name)
-						return
-					}
-					check_val_cycle(c, ft, state, line)
-					if c.failed do return
-				}
-			}
-			state^[t] = 2
-		}
-		for sd in ast.structs {
-			if !sd.is_value do continue
-			t := prog.type_by_name[sd.name]
-			check_val_cycle(&c, t, &visit_state, sd.line)
-			if c.failed do break
-		}
-	}
-	// Compute POD packed byte layouts for value structs and fixed arrays (Inline <= 8B, Pod > 8B, Heap if ref fields).
-	if !c.failed {
-		laid_out := make(map[^Type]bool, len(prog.types), context.temp_allocator)
-		compute_layout :: proc(t: ^Type, laid_out: ^map[^Type]bool) {
-			if t == nil || laid_out^[t] do return
-			laid_out^[t] = true
-			if t.kind == .Fixed_Array {
-				if t.elem.kind == .Struct || t.elem.kind == .Fixed_Array do compute_layout(t.elem, laid_out)
-				if is_pod_type(t.elem) {
-					t.byte_align = max(t.elem.byte_align, 1)
-					t.byte_size  = t.elem.byte_size * t.array_len
-					t.has_float  = t.elem.kind == .Float || t.elem.has_float
-					t.layout     = .Inline if t.byte_size <= 8 else .Pod
-				} else {
-					t.layout = .Heap
-				}
-				return
-			}
-			if !t.is_value {
-				t.layout = .Ref
-				return
-			}
-			all_pod := true
-			has_flt := false
-			for f in t.fields {
-				ft := f.type
-				if ft.kind == .Struct || ft.kind == .Fixed_Array {
-					compute_layout(ft, laid_out)
-					if !is_pod_type(ft) {
-						all_pod = false
-						break
-					}
-					if ft.has_float do has_flt = true
-				} else if is_pod_type(ft) {
-					if ft.kind == .Float do has_flt = true
-				} else {
-					all_pod = false
-					break
-				}
-			}
-			if !all_pod {
-				t.layout = .Heap
-				return
-			}
-			off := 0
-			max_align := 1
-			for &f in t.fields {
-				align := max(f.type.byte_align, 1)
-				off = (off + align - 1) & ~(align - 1)
-				f.byte_off = off
-				off += f.type.byte_size
-				if align > max_align do max_align = align
-			}
-			total := (off + max_align - 1) & ~(max_align - 1)
-			t.byte_size = total
-			t.byte_align = max_align
-			t.has_float = has_flt
-			t.layout = .Inline if total <= 8 else .Pod
-		}
-		for sd in ast.structs {
-			t := prog.type_by_name[sd.name]
-			compute_layout(t, &laid_out)
-		}
-		for _, fa in prog.fixed_types {
-			compute_layout(fa, &laid_out)
-		}
-	}
 	for sd in ast.structs {
+		if len(sd.type_params) > 0 do continue
 		t := prog.type_by_name[sd.name]
+		c.file = sd.file
+		c.mod = sd.module
 		for fd in sd.methods {
-			if field_index(t, fd.name) >= 0 || find_method(t, fd.name) != nil {
+			if field_index(t, fd.name) >= 0 || find_method(t, fd.name) != nil || find_generic_method(t, fd.name) != nil {
 				c_error(&c, fd.line, "'%s' is already a member of '%s'", fd.name, sd.name)
+			}
+			if len(fd.type_params) > 0 {
+				append(&t.generic_methods, fd)
+				continue
 			}
 			f := make_func(&c, fd, fmt.aprintf("%s.%s", sd.name, fd.name))
 			f.owner = t
@@ -277,7 +218,10 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 	}
 	for id in ast.ifaces {
+		if len(id.type_params) > 0 do continue
 		t := prog.type_by_name[id.name]
+		c.file = id.file
+		c.mod = id.module
 		for f in id.fields {
 			append(&t.fields, Field{name = f.name, type = resolve_type(&c, f.texpr)})
 		}
@@ -297,6 +241,20 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			}
 			continue
 		}
+		if _, exists := c.generic_funcs[fd.name]; exists {
+			c.file = fd.file
+			c_error(&c, fd.line, "function '%s' is already declared", fd.name)
+			continue
+		}
+		if len(fd.type_params) > 0 {
+			c.generic_funcs[fd.name] = fd
+			if fd.module != nil && fd.module.is_prelude {
+				prog.prelude_names[fd.name] = true
+			}
+			continue
+		}
+		c.file = fd.file
+		c.mod = fd.module
 		f := make_func(&c, fd, fd.name)
 		prog.func_by_name[fd.name] = f
 		if fd.module != nil && fd.module.is_prelude {
@@ -313,6 +271,42 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			f.native_safe = native.thread_safe
 		}
 	}
+	// Value structs cannot contain themselves directly or indirectly.
+	if !c.failed {
+		visit_state := make(map[^Type]u8, len(prog.types), context.temp_allocator)
+		for sd in ast.structs {
+			if len(sd.type_params) > 0 || !sd.is_value do continue
+			t := prog.type_by_name[sd.name]
+			c.file = sd.file
+			check_val_cycle(&c, t, &visit_state, sd.line)
+			if c.failed do break
+		}
+		if !c.failed {
+			for i := 0; i < len(c.inst_structs); i += 1 {
+				t := c.inst_structs[i]
+				if !t.is_value do continue
+				line := t.origin_decl.line if t.origin_decl != nil else 1
+				if t.origin_decl != nil do c.file = t.origin_decl.file
+				check_val_cycle(&c, t, &visit_state, line)
+				if c.failed do break
+			}
+		}
+	}
+	// Compute POD packed byte layouts for value structs and fixed arrays (Inline <= 8B, Pod > 8B, Heap if ref fields).
+	if !c.failed {
+		laid_out := make(map[^Type]bool, len(prog.types), context.temp_allocator)
+		for sd in ast.structs {
+			if len(sd.type_params) > 0 do continue
+			compute_type_layout(prog.type_by_name[sd.name], &laid_out)
+		}
+		for i := 0; i < len(c.inst_structs); i += 1 {
+			compute_type_layout(c.inst_structs[i], &laid_out)
+		}
+		for _, fa in prog.fixed_types {
+			compute_type_layout(fa, &laid_out)
+		}
+		c.layouts_done = true
+	}
 	if c.failed do return c.err
 
 	// Pass 3: global initialisers run in a hidden __init function.
@@ -328,10 +322,19 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 	emit(&c, .Ret_Void)
 	end_func(&c)
 
-	// Pass 4: function and method bodies.
-	for f in prog.funcs {
-		if f.decl == nil || f.decl.body == nil || f.is_lambda do continue
+	// Pass 4: concrete function and method bodies, then monomorphized generic bodies.
+	for i := 0; i < len(prog.funcs); i += 1 {
+		f := prog.funcs[i]
+		if f.decl == nil || f.decl.body == nil || f.is_lambda || f.is_inst do continue
 		compile_func_body(&c, f)
+	}
+	for i := 0; i < len(c.pending_bodies); i += 1 {
+		pf := c.pending_bodies[i]
+		saved_env := c.type_env
+		c.type_env = pf.type_env
+		compile_func_body(&c, pf.fn)
+		c.type_env = saved_env
+		if c.failed do break
 	}
 	for td in ast.tests {
 		if f, ok := prog.func_by_name[td.fdecl.name]; ok {
@@ -339,6 +342,83 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 	}
 	return c.err
+}
+
+@(private)
+check_val_cycle :: proc(c: ^Compiler, t: ^Type, state: ^map[^Type]u8, line: int) {
+	if state^[t] == 2 do return
+	state^[t] = 1
+	for f in t.fields {
+		ft := f.type
+		for ft.kind == .Fixed_Array do ft = ft.elem
+		if is_value_struct(ft) {
+			if state^[ft] == 1 {
+				c_error(c, line, "value struct '%s' cannot contain itself (use 'class' or '%s[]' for recursive types)", t.name, t.name)
+				return
+			}
+			check_val_cycle(c, ft, state, line)
+			if c.failed do return
+		}
+	}
+	state^[t] = 2
+}
+
+@(private)
+compute_type_layout :: proc(t: ^Type, laid_out: ^map[^Type]bool) {
+	if t == nil || laid_out^[t] do return
+	laid_out^[t] = true
+	if t.kind == .Fixed_Array {
+		if t.elem.kind == .Struct || t.elem.kind == .Fixed_Array do compute_type_layout(t.elem, laid_out)
+		if is_pod_type(t.elem) {
+			t.byte_align = max(t.elem.byte_align, 1)
+			t.byte_size  = t.elem.byte_size * t.array_len
+			t.has_float  = t.elem.kind == .Float || t.elem.has_float
+			t.layout     = .Inline if t.byte_size <= 8 else .Pod
+		} else {
+			t.layout = .Heap
+		}
+		return
+	}
+	if !t.is_value {
+		t.layout = .Ref
+		return
+	}
+	all_pod := true
+	has_flt := false
+	for f in t.fields {
+		ft := f.type
+		if ft.kind == .Struct || ft.kind == .Fixed_Array {
+			compute_type_layout(ft, laid_out)
+			if !is_pod_type(ft) {
+				all_pod = false
+				break
+			}
+			if ft.has_float do has_flt = true
+		} else if is_pod_type(ft) {
+			if ft.kind == .Float do has_flt = true
+		} else {
+			all_pod = false
+			break
+		}
+	}
+	if !all_pod {
+		t.layout = .Heap
+		return
+	}
+	off := 0
+	max_align := 1
+	for &f in t.fields {
+		align := max(f.type.byte_align, 1)
+		off = (off + align - 1) & ~(align - 1)
+		f.byte_off = off
+		off += f.type.byte_size
+		if align > max_align do max_align = align
+	}
+	total := (off + max_align - 1) & ~(max_align - 1)
+	t.byte_size = total
+	t.byte_align = max_align
+	t.has_float = has_flt
+	t.layout = .Inline if total <= 8 else .Pod
 }
 
 // --- errors / emission ---------------------------------------------------------
@@ -476,22 +556,50 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		}
 		return map_of(c.prog, k, v)
 	}
-	t, ok := c.prog.type_by_name[te.name]
-	if !ok || t.kind == .Null {
-		c_error(c, te.line, "unknown type '%s'", te.name)
-		return c.prog.t_void
-	}
-	if te.arg != nil {
-		if t.kind != .Struct {
-			c_error(c, te.line, "'%s' is not a table type and cannot take a type argument", type_name(t))
+	t: ^Type
+	if sub, is_tp := c.type_env[te.name]; is_tp {
+		if len(te.type_args) > 0 {
+			c_error(c, te.line, "type parameter '%s' cannot take type arguments", te.name)
 			return c.prog.t_void
 		}
-		row := resolve_type(c, te.arg)
-		if row.kind == .Void || row.kind == .Null {
-			c_error(c, te.line, "table row type cannot be '%s'", type_name(row))
+		t = sub
+	} else if sd, is_gen_s := c.generic_structs[te.name]; is_gen_s {
+		if len(te.type_args) == 0 {
+			c_error(c, te.line, "generic type '%s' requires %d type argument(s), e.g. %s<...>", te.name, len(sd.type_params), te.name)
 			return c.prog.t_void
 		}
-		t = table_of(c.prog, t, row)
+		args := make([]^Type, len(te.type_args), context.temp_allocator)
+		for ta, i in te.type_args do args[i] = resolve_type(c, ta)
+		if c.failed do return c.prog.t_void
+		t = instantiate_struct(c, sd, args, te.line)
+	} else if id, is_gen_i := c.generic_ifaces[te.name]; is_gen_i {
+		if len(te.type_args) == 0 {
+			c_error(c, te.line, "generic interface '%s' requires %d type argument(s), e.g. %s<...>", te.name, len(id.type_params), te.name)
+			return c.prog.t_void
+		}
+		args := make([]^Type, len(te.type_args), context.temp_allocator)
+		for ta, i in te.type_args do args[i] = resolve_type(c, ta)
+		if c.failed do return c.prog.t_void
+		t = instantiate_iface(c, id, args, te.line)
+	} else {
+		ok: bool
+		t, ok = c.prog.type_by_name[te.name]
+		if !ok || t.kind == .Null {
+			c_error(c, te.line, "unknown type '%s'", te.name)
+			return c.prog.t_void
+		}
+		if len(te.type_args) > 0 {
+			if t.kind != .Struct || len(te.type_args) != 1 {
+				c_error(c, te.line, "'%s' is not a generic type", type_name(t))
+				return c.prog.t_void
+			}
+			row := resolve_type(c, te.type_args[0])
+			if row.kind == .Void || row.kind == .Null {
+				c_error(c, te.line, "table row type cannot be '%s'", type_name(row))
+				return c.prog.t_void
+			}
+			t = table_of(c.prog, t, row)
+		}
 	}
 	if len(te.dims) > 0 && t.kind == .Void {
 		c_error(c, te.line, "cannot make a slice or array of void")
@@ -501,6 +609,253 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		t = slice_of(c.prog, t) if d < 0 else fixed_array_of(c.prog, t, d)
 	}
 	return t
+}
+
+MAX_GENERIC_DEPTH :: 16
+
+@(private)
+type_nesting_depth :: proc(t: ^Type) -> int {
+	if t == nil do return 0
+	best := 0
+	for a in t.origin_args {
+		d := type_nesting_depth(a) + 1
+		if d > best do best = d
+	}
+	#partial switch t.kind {
+	case .Slice, .Fixed_Array, .Result:
+		d := type_nesting_depth(t.elem) + 1
+		if d > best do best = d
+	case .Map:
+		dk := type_nesting_depth(t.key) + 1
+		dv := type_nesting_depth(t.elem) + 1
+		if dk > best do best = dk
+		if dv > best do best = dv
+	case .Table:
+		d := type_nesting_depth(t.elem) + 1
+		if d > best do best = d
+	case .Func:
+		for p in t.params {
+			d := type_nesting_depth(p) + 1
+			if d > best do best = d
+		}
+		d := type_nesting_depth(t.ret) + 1
+		if d > best do best = d
+	}
+	return best
+}
+
+@(private)
+mangle_generic_name :: proc(base: string, args: []^Type) -> string {
+	b := strings.builder_make()
+	strings.write_string(&b, base)
+	strings.write_byte(&b, '<')
+	for a, i in args {
+		if i > 0 do strings.write_string(&b, ", ")
+		strings.write_string(&b, type_name(a))
+	}
+	strings.write_byte(&b, '>')
+	return strings.to_string(b)
+}
+
+@(private)
+instantiate_struct :: proc(c: ^Compiler, sd: ^Struct_Decl, args: []^Type, line: int) -> ^Type {
+	if len(args) != len(sd.type_params) {
+		c_error(c, line, "generic type '%s' expects %d type argument(s), got %d", sd.name, len(sd.type_params), len(args))
+		return c.prog.t_void
+	}
+	for a in args {
+		if a.kind == .Void || a.kind == .Null {
+			c_error(c, line, "cannot instantiate '%s' with '%s'", sd.name, type_name(a))
+			return c.prog.t_void
+		}
+		if type_nesting_depth(a) >= MAX_GENERIC_DEPTH {
+			c_error(c, line, "generic type nesting depth exceeded while instantiating '%s' (infinite recursive generic?)", sd.name)
+			return c.prog.t_void
+		}
+	}
+	mangled := mangle_generic_name(sd.name, args)
+	if existing, ok := c.prog.type_by_name[mangled]; ok do return existing
+
+	t := program_add_type(c.prog, .Struct, mangled)
+	t.is_value = sd.is_value
+	t.origin_decl = sd
+	t.origin_args = make([]^Type, len(args))
+	copy(t.origin_args, args)
+
+	env := make(map[string]^Type, len(args))
+	for tp, i in sd.type_params do env[tp] = args[i]
+	t.type_env = env
+	append(&c.inst_structs, t)
+
+	saved_env := c.type_env
+	saved_mod := c.mod
+	saved_file := c.file
+	saved_line := c.line
+	c.type_env = env
+	c.mod = sd.module
+	c.file = sd.file
+	c.line = sd.line
+	defer {
+		c.type_env = saved_env
+		c.mod = saved_mod
+		c.file = saved_file
+		c.line = saved_line
+	}
+
+	for f in sd.fields {
+		ft := resolve_type(c, f.texpr)
+		if c.failed do return t
+		if ft.kind == .Void do c_error(c, f.line, "field '%s' cannot be void", f.name)
+		if field_index(t, f.name) >= 0 do c_error(c, f.line, "duplicate field '%s'", f.name)
+		append(&t.fields, Field{name = f.name, type = ft, tags = f.tags[:]})
+	}
+	if c.failed do return t
+
+	if c.layouts_done {
+		if t.is_value {
+			visit_state := make(map[^Type]u8, len(c.prog.types), context.temp_allocator)
+			check_val_cycle(c, t, &visit_state, sd.line)
+			if c.failed do return t
+		}
+		laid_out := make(map[^Type]bool, len(c.prog.types), context.temp_allocator)
+		compute_type_layout(t, &laid_out)
+	}
+
+	for fd in sd.methods {
+		if field_index(t, fd.name) >= 0 || find_method(t, fd.name) != nil || find_generic_method(t, fd.name) != nil {
+			c_error(c, fd.line, "'%s' is already a member of '%s'", fd.name, mangled)
+			continue
+		}
+		if len(fd.type_params) > 0 {
+			append(&t.generic_methods, fd)
+			continue
+		}
+		f := make_func(c, fd, fmt.aprintf("%s.%s", mangled, fd.name))
+		f.owner = t
+		f.is_inst = true
+		append(&t.methods, Method{name = fd.name, func = f, params = f.params[:], defaults = f.defaults[:], ret = f.ret})
+		append(&c.pending_bodies, Pending_Func{fn = f, type_env = env})
+	}
+	return t
+}
+
+@(private)
+instantiate_iface :: proc(c: ^Compiler, id: ^Iface_Decl, args: []^Type, line: int) -> ^Type {
+	if len(args) != len(id.type_params) {
+		c_error(c, line, "generic interface '%s' expects %d type argument(s), got %d", id.name, len(id.type_params), len(args))
+		return c.prog.t_void
+	}
+	for a in args {
+		if a.kind == .Void || a.kind == .Null {
+			c_error(c, line, "cannot instantiate '%s' with '%s'", id.name, type_name(a))
+			return c.prog.t_void
+		}
+		if type_nesting_depth(a) >= MAX_GENERIC_DEPTH {
+			c_error(c, line, "generic type nesting depth exceeded while instantiating '%s'", id.name)
+			return c.prog.t_void
+		}
+	}
+	mangled := mangle_generic_name(id.name, args)
+	if existing, ok := c.prog.type_by_name[mangled]; ok do return existing
+
+	t := program_add_type(c.prog, .Interface, mangled)
+	t.origin_iface = id
+	t.origin_args = make([]^Type, len(args))
+	copy(t.origin_args, args)
+
+	env := make(map[string]^Type, len(args))
+	for tp, i in id.type_params do env[tp] = args[i]
+	t.type_env = env
+
+	saved_env := c.type_env
+	saved_mod := c.mod
+	saved_file := c.file
+	saved_line := c.line
+	c.type_env = env
+	c.mod = id.module
+	c.file = id.file
+	c.line = id.line
+	defer {
+		c.type_env = saved_env
+		c.mod = saved_mod
+		c.file = saved_file
+		c.line = saved_line
+	}
+
+	for f in id.fields {
+		append(&t.fields, Field{name = f.name, type = resolve_type(c, f.texpr)})
+	}
+	for fd in id.methods {
+		params := make([]^Type, len(fd.params))
+		for p, i in fd.params do params[i] = resolve_type(c, p.texpr)
+		append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(c, fd.ret, true)})
+	}
+	return t
+}
+
+@(private)
+instantiate_func :: proc(c: ^Compiler, fd: ^Func_Decl, args: []^Type, owner: ^Type, base_env: map[string]^Type, line: int) -> ^Func {
+	if len(args) != len(fd.type_params) {
+		c_error(c, line, "generic function '%s' expects %d type argument(s), got %d", fd.name, len(fd.type_params), len(args))
+		return nil
+	}
+	for a in args {
+		if a.kind == .Void || a.kind == .Null {
+			c_error(c, line, "cannot instantiate '%s' with '%s'", fd.name, type_name(a))
+			return nil
+		}
+		if type_nesting_depth(a) >= MAX_GENERIC_DEPTH {
+			c_error(c, line, "generic nesting depth exceeded while instantiating '%s' (infinite generic recursion?)", fd.name)
+			return nil
+		}
+	}
+	base_name := fmt.aprintf("%s.%s", owner.name, fd.name) if owner != nil else fd.name
+	mangled := mangle_generic_name(base_name, args)
+	if existing, ok := c.prog.func_by_name[mangled]; ok do return existing
+
+	env := make(map[string]^Type, len(base_env) + len(args))
+	for k, v in base_env do env[k] = v
+	for tp, i in fd.type_params do env[tp] = args[i]
+
+	saved_env := c.type_env
+	saved_mod := c.mod
+	saved_file := c.file
+	saved_line := c.line
+	c.type_env = env
+	c.mod = fd.module
+	c.file = fd.file
+	c.line = fd.line
+	defer {
+		c.type_env = saved_env
+		c.mod = saved_mod
+		c.file = saved_file
+		c.line = saved_line
+	}
+
+	f := make_func(c, fd, mangled)
+	f.owner = owner
+	f.is_inst = true
+	c.prog.func_by_name[mangled] = f
+	append(&c.pending_bodies, Pending_Func{fn = f, type_env = env})
+	return f
+}
+
+@(private)
+find_generic_method :: proc(t: ^Type, name: string) -> ^Func_Decl {
+	for fd in t.generic_methods {
+		if fd.name == name do return fd
+	}
+	return nil
+}
+
+@(private)
+find_generic_func :: proc(c: ^Compiler, name: string) -> (^Func_Decl, bool) {
+	if full, qualified := own_name(c, name); qualified {
+		if fd, ok := c.generic_funcs[full]; ok do return fd, true
+		if !c.prog.prelude_names[name] do return nil, false
+	}
+	fd, ok := c.generic_funcs[name]
+	return fd, ok
 }
 
 field_index :: proc(t: ^Type, name: string) -> int {
@@ -838,6 +1193,7 @@ find_global :: proc(c: ^Compiler, name: string) -> (int, bool) {
 
 @(private)
 find_type :: proc(c: ^Compiler, name: string) -> (^Type, bool) {
+	if t, ok := c.type_env[name]; ok do return t, true
 	if full, qualified := own_name(c, name); qualified {
 		if t, ok := c.prog.type_by_name[full]; ok do return t, true
 		if !c.prog.prelude_names[name] && !is_builtin_type_name(name) do return nil, false
@@ -1995,6 +2351,10 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			emit(c, .Const, const_value(c, func_ref(f)))
 			return func_type_of(prog, f.params[:], f.ret)
 		}
+		if _, ok := find_generic_func(c, n.name); ok {
+			c_error(c, n.line, "'%s' is a generic function and must be called with arguments or explicit type arguments", n.name)
+			return prog.t_void
+		}
 		if c.mod != nil && n.name in c.mod.aliases {
 			c_error(c, n.line, "'%s' is a module; use one of its names: %s.name", n.name, n.name)
 			return prog.t_void
@@ -2156,6 +2516,10 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			if f, ok := prog.func_by_name[full]; ok {
 				emit(c, .Const, const_value(c, func_ref(f)))
 				return func_type_of(prog, f.params[:], f.ret)
+			}
+			if _, ok := c.generic_funcs[full]; ok {
+				c_error(c, n.line, "'%s.%s' is a generic function and must be called with arguments or explicit type arguments", n.a.name, n.name)
+				return prog.t_void
 			}
 			if _, ok := prog.type_by_name[full]; ok {
 				c_error(c, n.line, "'%s.%s' is a type, not a value", n.a.name, n.name)
@@ -2760,7 +3124,226 @@ compile_binary :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 }
 
 @(private)
-compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defaults: []^Node = nil, def_mod: ^Module = nil) {
+is_in_type_params :: proc(name: string, tparams: []string) -> bool {
+	for tp in tparams {
+		if tp == name do return true
+	}
+	return false
+}
+
+@(private)
+texpr_fully_bound :: proc(te: ^Type_Expr, tparams: []string, bound: ^map[string]bool) -> bool {
+	if te == nil do return true
+	if te.is_fn {
+		for p in te.params {
+			if !texpr_fully_bound(p, tparams, bound) do return false
+		}
+		return texpr_fully_bound(te.ret, tparams, bound)
+	}
+	if te.key != nil {
+		return texpr_fully_bound(te.key, tparams, bound) && texpr_fully_bound(te.val, tparams, bound)
+	}
+	if len(te.type_args) > 0 {
+		for ta in te.type_args {
+			if !texpr_fully_bound(ta, tparams, bound) do return false
+		}
+		return true
+	}
+	if is_in_type_params(te.name, tparams) {
+		return bound^[te.name]
+	}
+	return true
+}
+
+@(private)
+unify_type_expr :: proc(c: ^Compiler, te: ^Type_Expr, got: ^Type, inferred: ^map[string]^Type, bound: ^map[string]bool, tparams: []string, line: int) {
+	if te == nil || got == nil || c.failed do return
+	g := got
+	if te.result {
+		if g.kind != .Result do return
+		g = g.elem
+	}
+	if len(te.dims) > 0 {
+		for i := len(te.dims) - 1; i >= 0; i -= 1 {
+			d := te.dims[i]
+			if d < 0 {
+				if g.kind != .Slice do return
+				g = g.elem
+			} else {
+				if g.kind != .Fixed_Array || g.array_len != d do return
+				g = g.elem
+			}
+		}
+	}
+	if te.is_fn {
+		if g.kind != .Func || len(g.params) != len(te.params) do return
+		for p, i in te.params {
+			unify_type_expr(c, p, g.params[i], inferred, bound, tparams, line)
+		}
+		if te.ret != nil {
+			unify_type_expr(c, te.ret, g.ret, inferred, bound, tparams, line)
+		}
+		return
+	}
+	if te.key != nil {
+		if g.kind != .Map do return
+		unify_type_expr(c, te.key, g.key, inferred, bound, tparams, line)
+		unify_type_expr(c, te.val, g.elem, inferred, bound, tparams, line)
+		return
+	}
+	if len(te.type_args) > 0 {
+		if sd, is_gen := c.generic_structs[te.name]; is_gen {
+			if g.origin_decl == sd && len(g.origin_args) == len(te.type_args) {
+				for ta, i in te.type_args {
+					unify_type_expr(c, ta, g.origin_args[i], inferred, bound, tparams, line)
+				}
+			}
+			return
+		}
+		if id, is_gen_i := c.generic_ifaces[te.name]; is_gen_i {
+			if g.origin_iface == id && len(g.origin_args) == len(te.type_args) {
+				for ta, i in te.type_args {
+					unify_type_expr(c, ta, g.origin_args[i], inferred, bound, tparams, line)
+				}
+			}
+			return
+		}
+		if len(te.type_args) == 1 && g.kind == .Table {
+			unify_type_expr(c, te.type_args[0], g.elem, inferred, bound, tparams, line)
+		}
+		return
+	}
+	if is_in_type_params(te.name, tparams) {
+		if !bound^[te.name] {
+			if g.kind == .Void || g.kind == .Null {
+				c_error(c, line, "cannot infer type parameter '%s' from '%s' (specify explicit type arguments)", te.name, type_name(g))
+				return
+			}
+			inferred^[te.name] = g
+			bound^[te.name] = true
+		} else if inferred^[te.name] != g {
+			c_error(c, line, "conflicting types inferred for '%s': '%s' vs '%s'", te.name, type_name(inferred^[te.name]), type_name(g))
+		}
+	}
+}
+
+@(private)
+compile_generic_call :: proc(c: ^Compiler, n: ^Node, fd: ^Func_Decl, owner: ^Type, base_env: map[string]^Type) -> ^Type {
+	prog := c.prog
+
+	// Explicit type arguments: `first<int>(xs)`, `box.map<string>(f)`
+	if len(n.type_args) > 0 {
+		targs := make([]^Type, len(n.type_args), context.temp_allocator)
+		for ta, i in n.type_args do targs[i] = resolve_type(c, ta)
+		if c.failed do return prog.t_void
+		f := instantiate_func(c, fd, targs, owner, base_env, n.line)
+		if c.failed || f == nil do return prog.t_void
+
+		// Build env in case default args need to be compiled
+		env := make(map[string]^Type, len(base_env) + len(targs), context.temp_allocator)
+		for k, v in base_env do env[k] = v
+		for tp, i in fd.type_params do env[tp] = targs[i]
+
+		compile_args(c, n, f.params[:], f.name, f.defaults[:], fd.module, env)
+		if owner != nil {
+			emit(c, .Call_Method, f.index, len(f.params) + 1)
+		} else {
+			emit(c, .Call, f.index, len(f.params))
+		}
+		return f.ret
+	}
+
+	// Type argument inference: `first(xs)`, `make_pair("hp", 100)`, `box.map(f)`
+	min_args := len(fd.params)
+	for min_args > 0 && fd.params[min_args - 1].def_val != nil do min_args -= 1
+	if len(n.list) < min_args || len(n.list) > len(fd.params) {
+		if min_args == len(fd.params) {
+			c_error(c, n.line, "%s expects %d argument(s), got %d", fd.name, len(fd.params), len(n.list))
+		} else {
+			c_error(c, n.line, "%s expects %d..%d argument(s), got %d", fd.name, min_args, len(fd.params), len(n.list))
+		}
+		return prog.t_void
+	}
+
+	inferred := make(map[string]^Type, len(base_env) + len(fd.type_params), context.temp_allocator)
+	for k, v in base_env do inferred[k] = v
+	bound := make(map[string]bool, len(fd.type_params), context.temp_allocator)
+	arg_types := make([]^Type, len(n.list), context.temp_allocator)
+
+	for arg, i in n.list {
+		pte := fd.params[i].texpr
+		if texpr_fully_bound(pte, fd.type_params[:], &bound) {
+			saved_env := c.type_env
+			saved_mod := c.mod
+			saved_file := c.file
+			c.type_env = inferred
+			c.mod = fd.module
+			c.file = fd.file
+			want := resolve_type(c, pte)
+			c.type_env = saved_env
+			c.mod = saved_mod
+			c.file = saved_file
+			if c.failed do return prog.t_void
+			expr_to(c, arg, want)
+			arg_types[i] = want
+		} else {
+			got := expr(c, arg, nil)
+			if c.failed do return prog.t_void
+			arg_types[i] = got
+			unify_type_expr(c, pte, got, &inferred, &bound, fd.type_params[:], arg.line)
+			if c.failed do return prog.t_void
+		}
+	}
+
+	targs := make([]^Type, len(fd.type_params), context.temp_allocator)
+	for tp, i in fd.type_params {
+		if !bound[tp] {
+			c_error(c, n.line, "cannot infer type parameter '%s' for '%s'; specify explicit type arguments like %s<...>(...)", tp, fd.name, fd.name)
+			return prog.t_void
+		}
+		targs[i] = inferred[tp]
+	}
+
+	f := instantiate_func(c, fd, targs, owner, base_env, n.line)
+	if c.failed || f == nil do return prog.t_void
+
+	for i in 0 ..< len(n.list) {
+		have := arg_types[i]
+		want := f.params[i]
+		if have == want do continue
+		if want.kind == .Table && have == want.key do continue
+		if have.kind == .Table && want == have.key do continue
+		if want.kind == .Interface && have.kind != .Slice && satisfies(have, want) do continue
+		c_error(c, n.list[i].line, "cannot use '%s' as '%s'", type_name(have), type_name(want))
+		return prog.t_void
+	}
+
+	// Evaluate any omitted trailing default arguments under the generic's module & type env.
+	if len(n.list) < len(f.params) {
+		saved_env := c.type_env
+		saved_mod := c.mod
+		saved_file := c.file
+		c.type_env = inferred
+		if fd.module != nil do c.mod = fd.module
+		c.file = fd.file
+		for i in len(n.list) ..< len(f.params) {
+			expr_to(c, f.defaults[i], f.params[i])
+		}
+		c.type_env = saved_env
+		c.mod = saved_mod
+		c.file = saved_file
+	}
+
+	if owner != nil {
+		emit(c, .Call_Method, f.index, len(f.params) + 1)
+	} else {
+		emit(c, .Call, f.index, len(f.params))
+	}
+	return f.ret
+}
+
+@(private)
+compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defaults: []^Node = nil, def_mod: ^Module = nil, def_env: map[string]^Type = nil) {
 	min_args := len(params)
 	if len(defaults) == len(params) {
 		for min_args > 0 && defaults[min_args - 1] != nil do min_args -= 1
@@ -2776,11 +3359,14 @@ compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defa
 	for a, i in n.list do expr_to(c, a, params[i])
 	if len(n.list) < len(params) {
 		saved_mod := c.mod
+		saved_env := c.type_env
 		if def_mod != nil do c.mod = def_mod
+		if def_env != nil do c.type_env = def_env
 		for i in len(n.list) ..< len(params) {
 			expr_to(c, defaults[i], params[i])
 		}
 		c.mod = saved_mod
+		c.type_env = saved_env
 	}
 }
 
@@ -2957,9 +3543,17 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 
 		if c.this_type != nil {
-			if m := find_method(c.this_type, name); m != nil {
+			if gfd := find_generic_method(c.this_type, name); gfd != nil {
 				emit_this(c, callee.line)
-				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil)
+				return compile_generic_call(c, n, gfd, c.this_type, c.this_type.type_env)
+			}
+			if m := find_method(c.this_type, name); m != nil {
+				if len(n.type_args) > 0 {
+					c_error(c, n.line, "method '%s' is not generic", name)
+					return prog.t_void
+				}
+				emit_this(c, callee.line)
+				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil, c.this_type.type_env)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
 				return m.ret
 			}
@@ -2969,7 +3563,14 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 		}
 
+		if gfd, ok := find_generic_func(c, name); ok {
+			return compile_generic_call(c, n, gfd, nil, nil)
+		}
 		if f, ok := find_func(c, name); ok {
+			if len(n.type_args) > 0 {
+				c_error(c, n.line, "function '%s' is not generic", name)
+				return prog.t_void
+			}
 			compile_args(c, n, f.params[:], name, f.defaults[:], f.decl.module if f.decl != nil else nil)
 			emit(c, .Call, f.index, len(f.params))
 			return f.ret
@@ -2988,7 +3589,14 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		// module.function(args...)
 		if key, is_mod := module_key(c, callee.a); is_mod {
 			full := fmt.aprintf("%s.%s", key, name)
+			if gfd, ok := c.generic_funcs[full]; ok {
+				return compile_generic_call(c, n, gfd, nil, nil)
+			}
 			if f, ok := prog.func_by_name[full]; ok {
+				if len(n.type_args) > 0 {
+					c_error(c, n.line, "function '%s' is not generic", full)
+					return prog.t_void
+				}
 				compile_args(c, n, f.params[:], full, f.defaults[:], f.decl.module if f.decl != nil else nil)
 				emit(c, .Call, f.index, len(f.params))
 				return infer_table_ret(c, n, f.ret, nil)
@@ -3042,8 +3650,15 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		case .Struct, .Table:
 			row_t := bt.elem if bt.kind == .Table else nil
 			st := bt.key if bt.kind == .Table else bt
+			if gfd := find_generic_method(st, name); gfd != nil {
+				return compile_generic_call(c, n, gfd, st, st.type_env)
+			}
 			if m := find_method(st, name); m != nil {
-				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil)
+				if len(n.type_args) > 0 {
+					c_error(c, n.line, "method '%s' is not generic", name)
+					return prog.t_void
+				}
+				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil, st.type_env)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
 				return infer_table_ret(c, n, m.ret, row_t)
 			}

@@ -147,9 +147,9 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 | `T[]` | refcounted array, held through a view (contiguous raw bytes for POD structs, POD `T[N]`, and narrow/unsigned scalars) | empty |
 | `T[N]` | fixed-size value array (`f32[4]`, `u8[16]`, `f32[4][4]`; embeds inline in POD structs, ≤ 8B inline in `Value`, structural `==`) | `N` zeroed elements |
 | `map[K]V` | refcounted, insertion-ordered hash map | empty |
-| `class` | refcounted heap reference (nullable, identity `==`) | `null` |
-| `struct` | value type (inline ≤ 8B / flat POD / CoW, structural `==`, never `null`, map-key eligible) | zeroed fields |
-| `interface` | reference to anything that satisfies it | `null` |
+| `class` | refcounted heap reference (nullable, identity `==`; supports generics `Pool<T>`) | `null` |
+| `struct` | value type (inline ≤ 8B / flat POD / CoW, structural `==`, never `null`, map-key eligible; supports generics `Pair<A, B>`) | zeroed fields |
+| `interface` | reference to anything that satisfies it (supports generics `Getter<T>`) | `null` |
 | `void` | function return only | |
 
 `int` converts to `float` implicitly; untyped numeric literals adapt and range-check to any sized integer or float type. Everything else needs an explicit conversion: `i8(x)`..`u64(x)`, `f32(x)`, `f64(x)`, `int(f)`, `float(i)`, `bool(i)`, `string(anything)`, `binary(s_or_pod_or_slice)`, `T[](any_val)`. Use `sizeof(T)` for packed POD byte size and `from_bytes(type_of(T), bin)` to unpack raw bytes.

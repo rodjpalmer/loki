@@ -104,6 +104,35 @@ void main() {
 
 Types and parameters must match exactly. If a member is missing, the compiler says which one.
 
+## Lightweight Generics (`<T>`)
+
+Classes, value structs, interfaces, functions, and methods can declare type parameters in `<...>`. Generics are monomorphized at compile time (zero runtime overhead), so `struct Pair<u16, u16>` still packs inline into 4 bytes with zero heap allocation.
+
+```c
+class Pool<T> {
+    T[] items;
+    void add(T item) { items.push(item); }
+    T get(int i) { return items[i]; }
+}
+
+struct Pair<A, B> {
+    A first;
+    B second;
+    Pair<B, A> swap() { return Pair<B, A>{second, first}; }
+}
+
+T first<T>(T[] xs) { return xs[0]; }
+Pair<A, B> make_pair<A, B>(A a, B b) { return Pair<A, B>{a, b}; }
+
+void main() {
+    Pool<int> p = Pool<int>{};
+    p.add(42);
+    auto pr = make_pair("hp", 100);     // inferred as Pair<string, int>
+    int x = first([10, 20, 30]);        // inferred as first<int>
+    auto swapped = pr.swap();           // Pair<int, string>{100, "hp"}
+}
+```
+
 ## Finding Out What It Is
 
 `is` tests a value (with optional smart binding `if (thing is Circle c)`), and a cast in the form `Type(value)` gets it out.

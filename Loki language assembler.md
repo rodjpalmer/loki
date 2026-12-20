@@ -91,7 +91,7 @@ fn __init() -> void {
 ### Type syntax
 Reuses Loki's exact type spellings so `program_add_type`, `slice_of`, `map_of`, `func_type_of`, and `result_of` build identical `^Type` entries:
 - Primitives: `void`, `null`, `int`/`i64`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float`/`f64`, `f32`, `bool`, `string`, `binary`, `rune`, `Type`, `MessageQueue`, `Any`
-- Named types: `Vec2`, `enemies.Orc`, `Mode`
+- Named types: `Vec2`, `enemies.Orc`, `Mode`, and monomorphized generic instantiations (`Pair<int, string>`, `Pool<int>` — generics are monomorphized at compile time with zero new VM opcodes)
 - Parameterized types: `int[]`, `f32[4]`, `u8[16]`, `map[string]int`, `int!`, `void!`, `fn(int, float) -> bool`
 
 ### Functions, locals, captures, and labels
