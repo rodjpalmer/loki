@@ -1,7 +1,7 @@
 // examples/noise_fly/fly.loki
 //
-// Endless noise flight: a 3D landscape made from loki:math noise, with procedural
-// terrain textures generated from the same noise suite.
+// Endless noise flight: a 3D landscape made from loki:math noise, with
+// procedural terrain textures and background chunk streaming via spawn().
 //
 // Run from the repository root:
 //     loki examples/noise_fly/fly.loki
@@ -21,53 +21,67 @@ import "loki:math";
 
 string DIR = "examples/noise_fly/";
 
-float TILE = 70.0;
-int   RES = 44;
-float MAX_H = 45.0;
-float BASE_SPEED = 35.0;
+const int   GRID       = 5;       // 5x5 cached chunk grid around the camera
+const int   HALF_GRID  = 2;
+const float TILE       = 60.0;
+const int   RES        = 32;      // 33x33 vertices per chunk (smooth shaded)
+const float MAX_H      = 45.0;
+const float BASE_SPEED = 35.0;
 
-gpu.Target  view;
-Texture     terrain_tex;
+gpu.Target   view;
+Texture      terrain_tex;
 g3d.Material ground_mat;
-Font        hud;
-Event       ev = {};
+Font         hud;
+Event        ev = {};
 
 float clock = 0;
 float yaw = 0;
 float cam_x = 0;
 float cam_y = 40;
 float cam_z = 0;
-bool wire = false;
-int  last_cx = -999999;
-int  last_cz = -999999;
+float shown_fps = 60;
+bool  wire = false;
+int   last_cx = -999999;
+int   last_cz = -999999;
 
 class Chunk {
-    int       gx;
-    int       gz;
-    g3d.Mesh  mesh;
+    int      gx;
+    int      gz;
+    int      pending_gx;
+    int      pending_gz;
+    bool     has_mesh;
+    bool     pending;
+    g3d.Mesh mesh;
 }
 
-Chunk[] chunks;
+class ChunkReq {
+    int gx;
+    int gz;
+}
+
+class ChunkData {
+    int     gx;
+    int     gz;
+    float[] verts;
+}
+
+Chunk[]      chunks;
+int[]        shared_tris;
+MessageQueue worker_io;
 
 // ---------------------------------------------------------------------------
 // Procedural terrain and texture
 // ---------------------------------------------------------------------------
 
+// Matches the noise_grid2 layers in build_chunk_verts so camera height
+// tracking matches the terrain surface exactly.
 float terrain_height(float x, float z) {
     float u = x * 0.014;
     float v = z * 0.014;
-
-    // Big rolling hills plus sharper ridged mountains.
-    float hills = math.fbm2(u, v, 5, 2.0, 0.55, 1234);
-    float ridges = math.ridged2(u * 0.38, v * 0.38, 5, 2.0, 0.62, 9337);
-
-    // Domain warping bends the contours into something less grid-like.
-    float warped = math.warp2(u + hills, v + ridges, 0.85, 3, 2.0, 0.5, 555);
-
-    // Billow adds scattered turbulence in the valleys.
-    float turbulence = math.billow2(u * 2.0, v * 2.0, 4, 2.0, 0.5, 777);
-
-    return hills * 13.0 + ridges * 24.0 * (0.25 + 0.75 * turbulence) + warped * 2.5;
+    float hills      = math.fbm2(u, v, 5, 2.0, 0.55, 1234);
+    float ridges     = math.ridged2(u * 0.38, v * 0.38, 5, 2.0, 0.62, 9337);
+    float turbulence = math.billow2(u * 2.0, v * 2.0, 4, 2.0, 0.50, 777);
+    return hills * 14.0 + ridges * 26.0 * (0.25 + 0.75 * turbulence);
 }
 
 void! write_noise_texture(string dir_path, string filename) {
@@ -92,108 +106,162 @@ void! write_noise_texture(string dir_path, string filename) {
 }
 
 // ---------------------------------------------------------------------------
-// Mesh building
+// Fast chunk mesh building (shared indices + native noise_grid2 + worker thread)
 // ---------------------------------------------------------------------------
 
-g3d.Mesh build_chunk(int gx, int gz) {
-    float[] verts;
-    int[]   tris;
-    int     n = RES;
-    float   step = TILE / float(n);
-    float   ox = float(gx) * TILE;
-    float   oz = float(gz) * TILE;
-
-    int seed = (gx * 73856087) ^ (gz * 19349663);
-
-    for (int j = 0; j <= n; j++) {
-        for (int i = 0; i <= n; i++) {
-            float lx = -TILE * 0.5 + step * float(i);
-            float lz = -TILE * 0.5 + step * float(j);
-            float wx = ox + lx;
-            float wz = oz + lz;
-
-            float h = terrain_height(wx, wz);
-
-            // Grid normals from neighbouring heights.
-            float h_l = terrain_height(wx - step, wz);
-            float h_r = terrain_height(wx + step, wz);
-            float h_d = terrain_height(wx, wz - step);
-            float h_u = terrain_height(wx, wz + step);
-
-            float nx = h_l - h_r;
-            float ny = 2.0 * step;
-            float nz = h_d - h_u;
-            float nl = sqrt(nx * nx + ny * ny + nz * nz);
-            if (nl > 0.0) {
-                nx /= nl;
-                ny /= nl;
-                nz /= nl;
-            }
-
-            // Procedural vertex-colour "texture": grass, rock and snow from noise.
-            float h01 = clamp(h / MAX_H, 0.0, 1.0);
-            float slope = 1.0 - clamp(ny, 0.0, 1.0);
-            float rock = math.billow2(wx * 0.12, wz * 0.12, 4, 2.0, 0.6, seed + 123);
-            float speck = math.noise2_01(wx * 1.35, wz * 1.35, seed + 777);
-            float grain = math.noise2_01(wx * 7.0, wz * 7.0, seed + 4444);
-
-            float grass = clamp(1.0 - h01 * 1.35 - slope * 0.9, 0.0, 1.0);
-            float snow = clamp(h01 * 1.65 - 0.42, 0.0, 1.0);
-            float rocky = clamp(0.78 - h01 * 0.55 + slope * 0.55 + rock * 0.22, 0.0, 1.0);
-
-            float r = grass * 0.20 + snow * 0.95 + rocky * 0.46 + speck * 0.07 + grain * 0.025;
-            float g = grass * 0.44 + snow * 0.97 + rocky * 0.42 + speck * 0.08 + grain * 0.030;
-            float b = grass * 0.18 + snow * 1.00 + rocky * 0.37 + speck * 0.06 + grain * 0.020;
-
-            verts.push(lx);
-            verts.push(h);
-            verts.push(lz);
-            verts.push(nx);
-            verts.push(ny);
-            verts.push(nz);
-            verts.push((lx + TILE * 0.5) / TILE);
-            verts.push((lz + TILE * 0.5) / TILE);
-            verts.push(clamp(r, 0.0, 1.0));
-            verts.push(clamp(g, 0.0, 1.0));
-            verts.push(clamp(b, 0.0, 1.0));
-            verts.push(1.0);
-        }
-    }
-
+int[] make_shared_tris(int n) {
+    int[] tris = make(int[], n * n * 6);
+    int k = 0;
     for (int j = 0; j < n; j++) {
         for (int i = 0; i < n; i++) {
             int a = j * (n + 1) + i;
             int b = a + 1;
             int c = a + (n + 1);
             int d = c + 1;
-            tris.push(a); tris.push(d); tris.push(b);
-            tris.push(a); tris.push(c); tris.push(d);
+            // Counter-clockwise viewed from above (+Y normal).
+            tris[k]     = a; tris[k + 1] = d; tris[k + 2] = b;
+            tris[k + 3] = a; tris[k + 4] = c; tris[k + 5] = d;
+            k += 6;
         }
     }
-
-    return g3d.mesh(verts, tris);
+    return tris;
 }
 
-void ensure_chunks() {
-    int cx = int(floor((cam_x + TILE * 0.5) / TILE));
-    int cz = int(floor((cam_z + TILE * 0.5) / TILE));
+float[] build_chunk_verts(int gx, int gz) {
+    int   n    = RES;
+    int   gw   = n + 3; // 1-sample border on each side for finite-difference normals
+    float step = TILE / float(n);
+    float half = TILE * 0.5;
+    float ox   = float(gx) * TILE;
+    float oz   = float(gz) * TILE;
+    float x0   = ox - half - step;
+    float z0   = oz - half - step;
 
-    if (cx == last_cx && cz == last_cz) return;
+    // Generate all noise layers in native Odin speed via noise_grid2.
+    f32[] hills  = math.noise_grid2(gw, gw, step * 0.014,        .Fbm,    5, 2.0, 0.55, x0 * 0.014,        z0 * 0.014,        1234);
+    f32[] ridges = math.noise_grid2(gw, gw, step * 0.014 * 0.38, .Ridged, 5, 2.0, 0.62, x0 * 0.014 * 0.38, z0 * 0.014 * 0.38, 9337);
+    f32[] turb   = math.noise_grid2(gw, gw, step * 0.014 * 2.0,  .Billow, 4, 2.0, 0.50, x0 * 0.014 * 2.0,  z0 * 0.014 * 2.0,  777);
+    f32[] rock   = math.noise_grid2(n + 1, n + 1, step * 0.12,   .Billow, 3, 2.0, 0.60, (ox - half) * 0.12, (oz - half) * 0.12, 123);
 
-    for (int slot, Chunk c : chunks) {
-        int gx = cx + (slot % 3) - 1;
-        int gz = cz + (slot / 3) - 1;
-
-        if (c.gx != gx || c.gz != gz || c.mesh == null) {
-            if (c.mesh != null) g3d.free_mesh(c.mesh);
-            c.gx = gx;
-            c.gz = gz;
-            c.mesh = build_chunk(gx, gz);
-        }
+    float[] hgrid = make(float[], gw * gw);
+    for (int k = 0; k < gw * gw; k++) {
+        hgrid[k] = float(hills[k]) * 14.0 + float(ridges[k]) * 26.0 * (0.25 + 0.75 * float(turb[k]));
     }
 
+    int     vcount = (n + 1) * (n + 1);
+    float[] verts  = make(float[], vcount * 12);
+    float   inv_n  = 1.0 / float(n);
+    float   ny_val = 2.0 * step;
+    int     vo     = 0;
+
+    for (int j = 0; j <= n; j++) {
+        float lz = -half + step * float(j);
+        float uv = float(j) * inv_n;
+        int   row_g = (j + 1) * gw;
+        int   row_r = j * (n + 1);
+
+        for (int i = 0; i <= n; i++) {
+            int   gi = row_g + (i + 1);
+            float h  = hgrid[gi];
+
+            float nx = hgrid[gi - 1] - hgrid[gi + 1];
+            float ny = ny_val;
+            float nz = hgrid[gi - gw] - hgrid[gi + gw];
+            float inv_len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+            nx *= inv_len;
+            ny *= inv_len;
+            nz *= inv_len;
+
+            // Seamless procedural vertex colours: grass, rock, snow.
+            float h01   = clamp(h / MAX_H, 0.0, 1.0);
+            float slope = 1.0 - clamp(ny, 0.0, 1.0);
+            float rk    = float(rock[row_r + i]);
+
+            float grass = clamp(1.0 - h01 * 1.35 - slope * 0.9, 0.0, 1.0);
+            float snow  = clamp(h01 * 1.65 - 0.42, 0.0, 1.0);
+            float rocky = clamp(0.78 - h01 * 0.55 + slope * 0.55 + rk * 0.25, 0.0, 1.0);
+
+            float r = grass * 0.22 + snow * 0.95 + rocky * 0.48;
+            float g = grass * 0.48 + snow * 0.97 + rocky * 0.43;
+            float b = grass * 0.20 + snow * 1.00 + rocky * 0.38;
+
+            verts[vo]      = -half + step * float(i);
+            verts[vo + 1]  = h;
+            verts[vo + 2]  = lz;
+            verts[vo + 3]  = nx;
+            verts[vo + 4]  = ny;
+            verts[vo + 5]  = nz;
+            verts[vo + 6]  = float(i) * inv_n;
+            verts[vo + 7]  = uv;
+            verts[vo + 8]  = clamp(r, 0.0, 1.0);
+            verts[vo + 9]  = clamp(g, 0.0, 1.0);
+            verts[vo + 10] = clamp(b, 0.0, 1.0);
+            verts[vo + 11] = 1.0;
+            vo += 12;
+        }
+    }
+    return verts;
+}
+
+void chunk_worker(MessageQueue io, Any state) {
+    while (true) {
+        Any msg = io.recv();
+        if (msg == null) break;
+        ChunkReq req = ChunkReq(msg);
+        float[] verts = build_chunk_verts(req.gx, req.gz);
+        if (!io.send(ChunkData{req.gx, req.gz, verts})) break;
+    }
+}
+
+int chunk_slot(int gx, int gz) {
+    int sx = ((gx % GRID) + GRID) % GRID;
+    int sz = ((gz % GRID) + GRID) % GRID;
+    return sz * GRID + sx;
+}
+
+void request_missing_chunks() {
+    int cx = int(floor((cam_x + TILE * 0.5) / TILE));
+    int cz = int(floor((cam_z + TILE * 0.5) / TILE));
+    if (cx == last_cx && cz == last_cz) return;
     last_cx = cx;
     last_cz = cz;
+
+    for (int dz = -HALF_GRID; dz <= HALF_GRID; dz++) {
+        for (int dx = -HALF_GRID; dx <= HALF_GRID; dx++) {
+            int gx = cx + dx;
+            int gz = cz + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            bool already_loaded  = c.has_mesh && c.gx == gx && c.gz == gz;
+            bool already_pending = c.pending && c.pending_gx == gx && c.pending_gz == gz;
+            if (!already_loaded && !already_pending) {
+                c.pending = true;
+                c.pending_gx = gx;
+                c.pending_gz = gz;
+                worker_io.send(ChunkReq{gx, gz});
+            }
+        }
+    }
+}
+
+void poll_ready_chunks() {
+    // Upload at most 2 completed chunks per frame to keep frame times flat.
+    int uploaded = 0;
+    while (uploaded < 2) {
+        Any msg = worker_io.try_recv();
+        if (msg == null) break;
+        ChunkData cd = ChunkData(msg);
+        Chunk c = chunks[chunk_slot(cd.gx, cd.gz)];
+        // Ignore stale chunks if the camera moved past them before they finished.
+        if (c.pending && c.pending_gx == cd.gx && c.pending_gz == cd.gz) {
+            if (c.mesh != null) g3d.free_mesh(c.mesh);
+            c.gx = cd.gx;
+            c.gz = cd.gz;
+            c.has_mesh = true;
+            c.pending = false;
+            c.mesh = g3d.mesh(cd.verts, shared_tris);
+            uploaded += 1;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -217,15 +285,12 @@ bool! init() {
     view = try gpu.window_target(4);
     hud = load_font(DIR + "font.ttf", 18) else null;
 
-    // Create the procedural noise texture file and load it as a terrain texture.
-    // If SDL cannot read the generated PPM, fall back to plain vertex colours.
     write_noise_texture(DIR, "terrain_noise.ppm") else (e) {
         print("could not write generated texture:", e.message);
         return false;
     };
 
     terrain_tex = load_texture_or_null(DIR + "terrain_noise.ppm");
-
     if (terrain_tex != null) {
         ground_mat = g3d.textured(terrain_tex);
     } else {
@@ -233,12 +298,34 @@ bool! init() {
     }
     ground_mat.smooth = true;
 
-    for (int i = 0; i < 9; i++) chunks.push(Chunk{});
+    shared_tris = make_shared_tris(RES);
+    for (int i = 0; i < GRID * GRID; i++) chunks.push(Chunk{});
+
+    // Synchronously build the initial 5x5 grid once (~50ms total) so frame 1 is full.
+    int cx0 = int(floor((cam_x + TILE * 0.5) / TILE));
+    int cz0 = int(floor((cam_z + TILE * 0.5) / TILE));
+    for (int dz = -HALF_GRID; dz <= HALF_GRID; dz++) {
+        for (int dx = -HALF_GRID; dx <= HALF_GRID; dx++) {
+            int gx = cx0 + dx;
+            int gz = cz0 + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            c.gx = gx;
+            c.gz = gz;
+            c.has_mesh = true;
+            c.mesh = g3d.mesh(build_chunk_verts(gx, gz), shared_tris);
+        }
+    }
+    last_cx = cx0;
+    last_cz = cz0;
+
+    // Stream all future chunks asynchronously on a worker thread.
+    worker_io = spawn(chunk_worker, null);
     return true;
 }
 
 bool frame(float dt) {
     clock += dt;
+    shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
 
     while (poll_event(ev)) {
         switch (ev.type) {
@@ -266,13 +353,13 @@ bool frame(float dt) {
     cam_x += sin(yaw) * speed * dt;
     cam_z += cos(yaw) * speed * dt;
 
-    ensure_chunks();
+    request_missing_chunks();
+    poll_ready_chunks();
 
     // Smoothly follow the noise height.
     float ground_y = terrain_height(cam_x, cam_z);
-    float target_y = ground_y + 10.0 + sin(clock * 0.55) * 2.5;
-    float blend = dt * 2.5;
-    if (blend > 1.0) blend = 1.0;
+    float target_y = ground_y + 12.0 + sin(clock * 0.55) * 2.5;
+    float blend = clamp(dt * 2.5, 0.0, 1.0);
     cam_y += (target_y - cam_y) * blend;
 
     g3d.Camera cam = g3d.Camera{
@@ -283,11 +370,11 @@ bool frame(float dt) {
         .ty = ground_y + 2.0,
         .tz = cam_z + cos(yaw) * 30.0,
         .fov = 68,
-        .far = 400,
+        .far = 360,
     };
 
     g3d.begin(view, cam, 52, 74, 112);
-    g3d.fog(52, 74, 112, 35, 170);
+    g3d.fog(52, 74, 112, 45, 145);
     g3d.sun(-0.45, -0.85, -0.30, 255, 238, 210, 0.92);
     g3d.ambient(75, 95, 120, 1.0);
 
@@ -314,9 +401,9 @@ bool frame(float dt) {
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
 
-    hud_text("Endless Noise Fly - A/D turn, Space pause, W wireframe, Esc quit",
+    hud_text(format("Endless Noise Fly  ({:.0f} fps)  -  A/D turn, Space pause, W wireframe, Esc quit", shown_fps),
              12, 12, 230, 235, 245);
-    hud_text("chunk tiles: " + string(int(floor(cam_x / TILE))) + ", " + string(int(floor(cam_z / TILE))),
+    hud_text(format("chunk: {}, {}", last_cx, last_cz),
              12, float(window_height()) - 26, 165, 180, 210);
     if (gamepad.connected(0)) {
         hud_text("gamepad: " + gamepad.name(0), 12, 34, 150, 220, 150);
@@ -327,6 +414,7 @@ bool frame(float dt) {
 }
 
 void shutdown() {
+    if (worker_io != null) worker_io.close();
     if (terrain_tex != null) free_texture(terrain_tex);
     for (Chunk c : chunks) {
         if (c.mesh != null) g3d.free_mesh(c.mesh);
