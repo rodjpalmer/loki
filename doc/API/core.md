@@ -121,11 +121,12 @@ void main() {
 
 ## Null Safety (`?.`, `??`)
 
-- **`a ?? b`** (null coalescing): evaluates `a`; if non-null, returns `a` without evaluating `b`; if `null`, evaluates and returns `b`.
+- **`a ?? b`** (null coalescing; `a` must be a type that can be `null`): evaluates `a`; if non-null, returns `a` without evaluating `b`; if `null`, evaluates and returns `b`.
 - **`x?.field` / `x?.method(args)`** (null-conditional access): if `x` is `null`, short-circuits without evaluating arguments and yields `null` (for reference types) or the field/return type's zero value (for value types; no-op for `void` methods).
 
 ```c
-string label = node?.next?.label ?? "none";
+Node next = node?.next ?? Node{.label = "none"};   // ?? needs a type that can be null
+string label = node?.next?.label;                 // "" if node or next is null
 node?.bump(1);
 ```
 

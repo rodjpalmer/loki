@@ -9,17 +9,16 @@ The calls are in [API — `sdl:files`](../API/sdl_files.md), [API — `loki:fs`]
 ```c
 import "sdl:files";
 
-void main() {
-    if (!files.write_text("notes.txt", "first line\nsecond line\n")) {
-        print("can't write:", sdl_error());
-        return;
-    }
-    if (files.exists("notes.txt")) print(files.read_text("notes.txt"));
-    files.remove("notes.txt");
+void! main() {
+    try files.write_text("notes.txt", "first line\nsecond line\n");
+    if (files.exists("notes.txt")) print(try files.read_text("notes.txt"));
+    try files.remove("notes.txt");
 }
 ```
 
 Put saved games and settings in `files.save_dir("MyStudio", "MyGame")`, a folder the player can always write to.
+
+Most of these calls can fail, so they return a `T!`. `try` passes the error on to the caller, and an error that leaves `main` is printed. To deal with it yourself, use `else`: `string s = files.read_text("notes.txt") else "";`.
 
 ## Line by Line
 
@@ -29,40 +28,37 @@ A file from `loki:fs` is a stream of bytes. `io.text` turns it into lines. Readi
 import "loki:fs";
 import "loki:io";
 
-void main() {
-    fs.Path dir = fs.local(".");
-    fs.File f = dir.create("log.txt", "rw");        // r: read, w: write and delete
-    if (f == null) {
-        print("can't create it:", dir.error);
+void! main() {
+    fs.Path dir = try fs.local(".");
+    fs.File f = dir.create("log.txt", "rw") else (e) {      // r: read, w: write and delete
+        print("can't create it:", e.message);
         return;
-    }
+    };
     io.StringIO t = io.text(f);
-    t.write_line("started");
-    t.write_line("finished");
+    try t.write_line("started");
+    try t.write_line("finished");
 
-    while (!t.at_end()) print("line:", t.read_line());
-    if (t.error != "") print("can't read it:", t.error);
-    f.delete();
+    while (!t.at_end()) print("line:", try t.read_line());
+    try f.delete();
 }
 ```
 
-Files never stop the script. A call that should return a file or folder returns `null` instead, and `error` on the object you called says why.
+In the `else` block, `e.message` says what went wrong, and `e.kind` is something to test for, such as `.NotFound` or `.Denied`.
 
 ## Folders
 
 ```c
 import "loki:fs";
 
-void show(fs.Path dir, string indent) {
-    for (fs.Path p : dir.list("*")) {
+void! show(fs.Path dir, string indent) {
+    for (fs.Path p : try dir.list("*")) {
         print(indent + p.name);
-        if (p.type == .Directory) show(p, indent + "  ");
+        if (p.type == .Directory) try show(p, indent + "  ");
     }
 }
 
-void main() {
-    fs.Path dir = fs.local("examples");             // null if it doesn't exist
-    if (dir != null) show(dir, "");
+void! main() {
+    try show(try fs.local("examples"), "");         // .NotFound if it doesn't exist
 }
 ```
 
@@ -78,23 +74,21 @@ struct GameState {
     string[] items;
 }
 
-bool save(GameState s) { return files.write_text("save.json", json.encode_pretty(s)); }
+void! save(GameState s) { try files.write_text("save.json", json.encode_pretty(s)); }
 
-// null if there is no usable save
-GameState load() {
-    json.Result r = json.decode(files.read_text("save.json"), type_of(GameState));
-    if (r.error != "") {
-        print("can't load:", r.error);
-        return null;
-    }
-    return GameState(r.value);
+GameState! load() {
+    string text = try files.read_text("save.json");
+    return GameState(try json.decode(text, type_of(GameState)));
 }
 
-void main() {
-    save(GameState{.score = 120, .x = 3.5, .items = ["key", "torch"]});
-    GameState s = load();
-    if (s != null) print(s.score, s.items);
-    files.remove("save.json");
+void! main() {
+    try save(GameState{.score = 120, .x = 3.5, .items = ["key", "torch"]});
+    GameState s = load() else (e) {
+        print("can't load:", e.message);            // no file, or a damaged one
+        return;
+    };
+    print(s.score, s.items);
+    try files.remove("save.json");
 }
 ```
 
@@ -110,19 +104,20 @@ import "loki:pack";
 
 struct Score { string name; int points; }
 
-void main() {
-    fs.File f = fs.local(".").create("scores.bin", "rw");
-    if (f == null) return;
-    pack.write(f, Score{"ann", 300});
-    pack.write(f, Score{"bob", 250});
+void! main() {
+    fs.Path dir = try fs.local(".");
+    fs.File f = try dir.create("scores.bin", "rw");
+    try pack.write(f, Score{"ann", 300});
+    try pack.write(f, Score{"bob", 250});
 
-    pack.Result r = pack.read(f, type_of(Score));
-    while (!r.at_end && r.error == "") {
-        Score s = Score(r.value);
+    while (true) {
+        Any v = pack.read(f, type_of(Score)) else (e) {
+            if (e.kind != .End) print("damaged file:", e.message);
+            break;                                  // .End: there are no more
+        };
+        Score s = Score(v);
         print(s.name, s.points);
-        r = pack.read(f, type_of(Score));
     }
-    if (r.error != "") print("damaged file:", r.error);
-    f.delete();
+    try f.delete();
 }
 ```

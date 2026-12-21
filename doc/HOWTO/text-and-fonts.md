@@ -9,7 +9,7 @@ There are two ways to draw text: a built-in font for quick output, and your own 
 ```c
 Event ev = {};
 
-bool init() { return window_open("Text", 640, 480); }
+bool! init() { try window_open("Text", 640, 480); return true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) if (ev.type == .Quit) return false;
@@ -28,16 +28,18 @@ bool frame(float dt) {
 
 ## Your Own Font
 
-`load_font` reads TTF and OTF files, and gives `null` if it can't. Loki doesn't come with any fonts. Load after opening the window.
+`load_font` reads TTF and OTF files, and returns an error if it can't. Loki doesn't come with any fonts. Load after opening the window.
 
 ```c
 Event ev = {};
 Font ui;
 
-bool init() {
-    if (!window_open("Fonts", 640, 480)) return false;
-    ui = load_font("font.ttf", 24);
-    if (ui == null) print("no font:", sdl_error());
+bool! init() {
+    try window_open("Fonts", 640, 480);
+    ui = load_font("font.ttf", 24) else (e) {
+        print("no font:", e.message);
+        return true;                                // carry on without: ui stays null
+    };
     return true;
 }
 
@@ -80,11 +82,9 @@ Few fonts have every character. Add a second font for the ones the first lacks:
 ```c
 Font ui;
 
-bool load_fonts() {
-    ui = load_font("main.ttf", 24);
-    Font emoji = load_font("emoji.ttf", 24);
-    if (ui == null) return false;
-    if (emoji != null) add_fallback_font(ui, emoji);
-    return true;                                    // draw_string(ui, "Hello 🚀", 10, 10) now works
+void! load_fonts() {
+    ui = try load_font("main.ttf", 24);
+    add_fallback_font(ui, try load_font("emoji.ttf", 24));
+    // draw_string(ui, "Hello 🚀", 10, 10) now works
 }
 ```

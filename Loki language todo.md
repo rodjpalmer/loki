@@ -1,8 +1,8 @@
 # Loki language: todo and roadmap
 
-Dec 19, 2026 · companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
+Updated Dec 21, 2026 · companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
 
-## 1. Finish the `T!` (`Result`) refactor
+## 1. The `T!` refactor (done)
 
 Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...)`, `vm_fail`) is in place and already used across `loki/api.odin` (`parse_int`, `parse_float`), `loki/io.odin`, `loki/serial.odin` (`loki:json`, `loki:pack`), `loki/fs/fs.odin`, `loki/net/net.odin`, `loki/sdl3/files.odin`, `loki/sdl3/audio.odin` (`load`), `loki/sdl3/core.odin` (`window_open`, `window_open_3d`), `loki/sdl3/desktop.odin` (`set_icon`, `open_url`), `loki/sdl3/gpu.odin` (`load_shader`), and `loki/sdl3/g3d.odin` (`load_obj`).
 
@@ -10,7 +10,7 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 - **Return `T!` (`vm_fail` with `ErrorKind`)** for external, OS, GPU, I/O, network, or data-format failures.
 - **Use `vm_raise`** only for script bugs (null/freed handles, out-of-range indices, wrong lifecycle call such as drawing outside a pass).
 
-**Remaining sites to review/convert:**
+**Sites reviewed and converted:**
 - [x] `loki/sdl3/gpu.odin`: `create_pipeline`, `create_target`, `window_target`, and `resize_target` converted to `T!` (`vm_fail` on `SDL.GetError()`); `begin` kept `void` for per-frame ergonomics.
 - [x] `loki/sdl3/g3d.odin`: audited (`load_obj` already `Mesh!`; per-frame `begin`/`draw` kept `void`).
 - [x] `loki/audio/synth.odin`: `note_number` (`int!`) and `pattern` (`void!`) converted to `T!` on bad input; live `note`/`play_song` kept `void`.
@@ -18,8 +18,8 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 
 ## 2. Open items carried over from handover
 
-- [ ] Build and run `examples/3d/scene.loki` on a real GPU; verify `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` wrapping, command buffer submission order, and triangle winding (`front_face` in `gpu.odin`).
-- [ ] Build and run `examples/synth/song.loki`; confirm `loki:audio` and the runner clock (`-fps` / `-tick`) compile cleanly and sound right.
+- [ ] Run `examples/3d/scene.loki` on a real GPU (it compiles); verify `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` wrapping, command buffer submission order, and triangle winding (`front_face` in `gpu.odin`).
+- [ ] Run `examples/synth/song.loki` (it compiles); confirm `loki:audio` and the runner clock (`-fps` / `-tick`) sound right.
 - [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer trigger false "caught" deaths).
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
@@ -86,7 +86,7 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 - [x] **Default parameter values** *(named arguments still open)* — trailing default parameter expressions on functions and methods (evaluated in the callee's module scope).
 - [x] **Missing math constants & helpers** — `PI`, `TAU`, `asin`, `acos`, `log`, `log2`, `log10`, `exp`, `sign`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`, plus `rand_seed(int)`.
 - [ ] **Instruction-budget / interrupt hook** — lets embedding hosts cap per-frame work or abort infinite loops (sandboxing, like Lua's `debug.sethook`).
-- [ ] **Enum / `Any` formatting & runtime tag awareness** — enums and runes are untagged ints at runtime, so `print(mode)` prints a number rather than the member name.
+- [ ] **Enum / `Any` formatting & runtime tag awareness** — enums and runes are untagged ints at runtime. `print(mode)` shows the member name where the type is known, but an enum held in an `Any` (or printed through reflection) shows a number.
 - [ ] **Labeled `break`/`continue` and `do { ... } while`** — minor ergonomics for nested grid loops.
 - [ ] **Bytecode serialization / caching** — optional compiled script output for shipping without source or faster startup.
 - [x] **Watch out for slice-parameter `push` footgun** — compiler warning channel (`prog.warnings` / `vm_warnings`) added; warns whenever a function or lambda calls `.push`/`.pop`/`.remove`/`.clear` on a slice parameter without returning or storing the updated slice header.
@@ -116,13 +116,13 @@ Loki already covers static typing, duck-typed interfaces, `enum` + pattern-match
 - [x] **Value-type structs (`struct`), reference classes (`class`), `with` update syntax, sized scalars (`i8`..`u64`, `f32`/`f64`), fixed-size arrays (`T[N]`), & packed POD memory layouts** — existing reference types renamed to `class` (nullable, identity `==`, mutable methods, recursive fields); new `struct` is a value type (never `null`, zero-initialized default, structural `==`/`!=`, comparable `struct` map keys, read-only `this` inside methods, recursive cycle check, and `expr with { x = 10 }` / `Type{ ..base, .x = 10 }` copy-update sugar). Added full sized scalars (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64`), fixed-size value arrays `T[N]` (e.g. `f32[4]`, `u8[16]`, `f32[4][4]`, embeddable inline inside POD `struct`s like `Transform` = 40B or `Hash128` = 16B, slicing `a[lo:hi]` -> `T[]`), automatic **≤ 8-byte zero-alloc inline packed `struct`s & `T[N]`** (e.g. `Color16 { u16 r, g, b, a; }` = 8B, `u16[4]` = 8B inline in `Value`), **> 8-byte flat POD `Pod_Obj` byte buffers** (e.g. `Vertex` = 24B, `f32[4]` = 16B), **contiguous byte-backed POD/narrow-scalar slices** (`Array_Obj.raw`), `sizeof(T)`, `binary(pod_or_slice)`, `from_bytes(type_of(T), bin)`, `Type.size`/`Type.len`/`TypeKind.Array`, and slice/array casts `T[](x)`/`T[N](x)`. Pure-data stdlib types (`std:vec2`, `loki:time`, `loki:uuid.UUID`, `loki:term` `Style`/`Key`) are value `struct`s; stateful/nullable types are `class`es; `TypeKind` distinguishes `.Class`, `.Struct`, and `.Array`.
 
 ### Better as `std` / conventions (not new keywords)
-- [ ] **Signals / observers** — lightweight `Signal` helper over bound delegates and closures (and typed via generics later).
-- [ ] **Sets** — `Set` helper or `map[K]void` convention for visited grids, tags, and unique IDs.
+- [ ] **Signals / observers** — lightweight `Signal` helper over bound delegates and closures (typed, now that generics are in).
+- [ ] **Sets** — a generic `Set<T>` in `std`, or a `map[K]bool` convention, for visited grids, tags, and unique IDs.
 - [ ] **Doc comments (`///`)** — convention for future LSP hover docs and generated API docs.
 
 ## 7. General-purpose / CLI scripting support
 
-Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/main.odin`. What is missing for everyday CLI and automation scripts:
+Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/main.odin`. What everyday CLI and automation scripts needed, all done:
 
 - [x] **`loki:sys` module** — `loki/sys/sys.odin` (`args`, `env`, `has_env`, `set_env`, `cwd`, `chdir`, `exit`, `stdin`/`stdout`/`stderr` implementing `io.BinaryIO`, and `exec`).
 - [x] **Script argument passthrough in runner** — `tools/loki/main.odin` passes arguments after `script.loki` (or `--`) to `sys.args()`.
@@ -135,9 +135,9 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 
 1. ~~**Finish the `T!` audit**~~ *(done — `gpu.odin`, `g3d.odin`, `synth.odin`, `doc/API/*.md`, and all runner examples updated and checked; interactive GPU/audio verification of `3d`, `synth`, and Lode Runner remains for the user).*
 2. ~~**Quick, high-leverage language wins**~~ *(done — full call-stack tracebacks, `format()`, `assert()`, `PI`/`TAU`/math helpers/`rand_seed`, `sort(slice[, cmp])`, raw `` `...` `` strings, `0b` literals, `lo..hi` range loops, exhaustive `switch!`).*
-3. ~~**Low-hanging, zero-DLL library wins**~~ *(done — `vendor:stb/vorbis` OGG audio, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys` + CLI arg passthrough + `#!` shebang; optional headless `loki-cli` runner still open).*
+3. ~~**Low-hanging, zero-DLL library wins**~~ *(done — `vendor:stb/vorbis` OGG audio, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys` + CLI arg passthrough + `#!` shebang, and the headless `loki-cli` runner).*
 4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*
-   - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, generics, expression `switch`, and value structs.
+   - *Bigger language features still open for later:* coroutines/`yield`, named arguments, instruction-budget hook, tagged unions, and expression `switch`.
 5. ~~**Architecture showcases & CLI polish**~~ *(done — `loki:fs` zip/pak `Path`/`File` provider via `core:archive/zip`, `loki:regex` via `core:text/regex`, `loki:time` Scope 1 + Scope 2 with Win32/POSIX locale formatting, `sdl:g3d` glTF 2.0 / `.glb` loader via `vendor:cgltf`, zero-DLL headless `loki-cli` runner + interactive REPL (`loki/repl`), UTF-8 BOM + `#!` shebang support, `loki:argparse`, `loki:term` ANSI/TrueColor/TUI, and VS Code extension v0.3.0).*
 - [x] **Pluggable themable UI widget library (`loki:ui`, `loki:ui_themes`, `loki:ui_sdl`)** — pure-Loki immediate-mode core inspired by `microui` (Z-ordered floating windows, deferred command-buffer replay, rows/columns) & GTK (`vbox`/`hbox`/`panel`/`tabs`/`header`, value-struct `Theme` with `with` updates & JSON load/save, separate pluggable `Painter` draw plugins: `ModernPainter`, `ClassicPainter`, `MinimalPainter`, or user-written plugins), backed by new SDL3 2D/GPU primitives (`set_clip_rect`, `fill_rounded_rect`/`draw_rounded_rect`, `fill_circle`/`draw_circle`, `fill_triangle`, `fill_gradient_rect`, `create_canvas`/`set_target`, `render_text_texture`, and batched `gpu.begin_2d`/`ui_*`/`end_2d` + `gpu.scissor`). Ships 3 pluggable SDL3 renderers (`Renderer2D` for 2D & 2D HUD over 3D, `CanvasRenderer` for offscreen `Texture` / diegetic 3D panels, and `GpuRenderer` for direct MSAA `sdl:gpu` overlays) + `examples/ui/ui_demo.loki` & `examples/ui/ui_3d_demo.loki`.
 6. **Next up — Opt-in modules, bigger language features, & tooling as needed:** `ENet`, `box2d`/`box3d`, `.lasm` assembler/verifier, coroutines/`yield`, instruction-budget hook, tagged unions, expression `switch`, and LSP/debugger. *(TLS 1.3, `loki:http`+WebSockets, `loki:nats`, `loki:redis`, `loki:mqtt`, `class` vs value `struct` + `with`, sized scalars + packed POD + `T[N]`, lightweight `<T>` generics, `loki:markdown`, `loki:audio` dynamic music/3-osc synth, and `loki:ui`/`loki:ui_themes`/`loki:ui_sdl` are now done!)*

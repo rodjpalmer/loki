@@ -12,19 +12,16 @@ A connection carries bytes. Wrap it in `io.text` for text.
 import "loki:net";
 import "loki:io";
 
-int main() {
-    net.Connection c = net.connect("localhost", 4000);
-    if (c.error != "") {
-        print("can't connect:", c.error);
-        return 1;
-    }
+void! main() {
+    net.Connection c = try net.connect("localhost", 4000);
+    defer c.close();
     io.StringIO t = io.text(c);
-    t.write_line("hello");
-    print(t.read_line());
-    c.close();
-    return 0;
+    try t.write_line("hello");
+    print(try t.read_line());
 }
 ```
+
+`try` passes an error on, and one that leaves `main` is printed: here, that nothing is listening on that port. For an encrypted connection, use `net.connect_tls` instead. Everything else stays the same.
 
 ## A server
 
@@ -34,30 +31,26 @@ Give each client its own spawned function. It can then wait for that client with
 import "loki:net";
 import "loki:io";
 
-void serve(MessageQueue q, Any state) {
-    net.Connection c = net.Connection(state);
+void! talk(net.Connection c) {
     io.StringIO t = io.text(c);
-    while (!t.at_end()) t.write_line("you said: " + t.read_line());
-    c.close();
+    while (!t.at_end()) try t.write_line("you said: " + try t.read_line());
 }
 
-int main() {
-    net.Listener server = net.listen("localhost", 4000);
-    if (server.error != "") {
-        print("can't listen:", server.error);
-        return 1;
-    }
-    net.Connection c = server.accept();
-    while (c != null) {
-        spawn(serve, c);
-        c = server.accept();
-    }
-    print(server.error);
-    return 1;
+void serve(MessageQueue q, Any state) {
+    net.Connection c = net.Connection(state);
+    defer c.close();
+    talk(c) else (e) { print("lost a client:", e.message); };
+}
+
+void! main() {
+    net.Listener server = try net.listen("localhost", 4000);
+    while (true) spawn(serve, try server.accept());
 }
 ```
 
 `"localhost"` only lets in programs on the same computer. Use `""` to accept others; your firewall may ask you to allow it.
+
+A spawned function can't pass an error on, so `serve` handles whatever `talk` returns.
 
 Name the queue something other than `io`, or it hides the `io` module inside that function.
 
@@ -71,32 +64,37 @@ import "loki:pack";
 
 struct Move { string who; float x, y; }
 
-void receive(MessageQueue q, Any state) {
-    net.Connection c = net.Listener(state).accept();
-    pack.Result r = pack.read(c, type_of(Move));
-    while (!r.at_end && r.error == "") {
-        Move m = Move(r.value);
+void! read_moves(net.Connection c) {
+    while (true) {
+        Any v = pack.read(c, type_of(Move)) else (e) {
+            if (e.kind == .End) return;                     // the other side closed: all done
+            return e;
+        };
+        Move m = Move(v);
         print(m.who, "is at", m.x, m.y);
-        r = pack.read(c, type_of(Move));
     }
-    if (r.error != "") print("lost the client:", r.error);
+}
+
+void receive(MessageQueue q, Any state) {
+    net.Connection c = net.Listener(state).accept() else (e) { print(e.message); return; };
+    read_moves(c) else (e) { print("lost the client:", e.message); };
     c.close();
     q.send("done");
 }
 
-void main() {
-    net.Listener server = net.listen("localhost", 0);       // 0: any free port
+void! main() {
+    net.Listener server = try net.listen("localhost", 0);   // 0: any free port
     MessageQueue q = spawn(receive, server);
 
-    net.Connection c = net.connect("localhost", server.port);
-    pack.write(c, Move{"ann", 1, 2});
-    pack.write(c, Move{"ann", 1.5, 2});
+    net.Connection c = try net.connect("localhost", server.port);
+    try pack.write(c, Move{"ann", 1, 2});
+    try pack.write(c, Move{"ann", 1.5, 2});
     c.close();
     q.recv();                                               // until it has read them
 }
 ```
 
-To talk to programs that expect JSON, send one value per line: `t.write_line(json.encode(v))` on one side, `json.decode(t.read_line(), type_of(Move))` on the other.
+To talk to programs that expect JSON, send one value per line: `t.write_line(json.encode(v))` on one side, `json.decode(try t.read_line(), type_of(Move))` on the other.
 
 ## In a game
 
@@ -114,38 +112,36 @@ MessageQueue network;
 net.Connection server;      // null until connected
 map[string]Move players;
 
-void listen_to_server(MessageQueue q, Any state) {
-    net.Connection c = net.connect("localhost", 4000);
-    if (c.error == "") {
-        q.send(c);                                          // the game writes to it
-        pack.Result r = pack.read(c, type_of(Move));        // waits
-        while (!r.at_end && r.error == "") {
-            q.send(r.value);
-            r = pack.read(c, type_of(Move));
-        }
-        q.send("disconnected " + r.error);
-    } else {
-        q.send(c.error);
-    }
-    c.close();
+void! follow(MessageQueue q) {
+    net.Connection c = try net.connect("localhost", 4000);
+    defer c.close();
+    q.send(c);                                              // the game writes to it
+    while (true) q.send(try pack.read(c, type_of(Move)));   // waits
 }
 
-bool init() {
+void listen_to_server(MessageQueue q, Any state) {
+    follow(q) else (e) { q.send("offline: " + e.message); };
+}
+
+bool! init() {
+    try window_open("Online", 640, 480);
     network = spawn(listen_to_server, null);
-    return window_open("Online", 640, 480);
+    return true;
 }
 
 bool frame(float dt) {
     Event e = {};
     while (poll_event(e)) {
         if (e.type == .Quit) return false;
-        if (e.type == .MouseDown && server != null) pack.write(server, Move{"me", e.x, e.y});
+        if (e.type == .MouseDown && server != null) {
+            pack.write(server, Move{"me", e.x, e.y}) else (err) { print(err.message); };
+        }
     }
 
     Any news = network.try_recv();                          // never waits
     while (news != null) {
-        if (news is net.Connection) server = net.Connection(news);
-        else if (news is Move) players[Move(news).who] = Move(news);
+        if (news is net.Connection c) server = c;
+        else if (news is Move m) players[m.who] = m;
         else { print(news); server = null; }
         news = network.try_recv();
     }
@@ -171,13 +167,11 @@ net.Listener server;
 net.Connection[] clients;
 
 // Call once a frame.
-void network_turn() {
+void! network_turn() {
     if (server.ready(0)) {
-        net.Connection c = server.accept();
-        if (c != null) {
-            c.timeout = 1000;
-            clients.push(c);
-        }
+        net.Connection c = try server.accept();
+        c.timeout = 1000;
+        clients.push(c);
     }
     net.Connection[] still_here;
     for (net.Connection c : clients) if (serve(c)) still_here.push(c);
@@ -187,24 +181,25 @@ void network_turn() {
 // False once this client is gone.
 bool serve(net.Connection c) {
     while (c.ready(0)) {
-        pack.Result r = pack.read(c, type_of(Move));
-        if (r.at_end || r.error != "") {
+        Any v = pack.read(c, type_of(Move)) else (e) {      // .End, or a lost connection
             c.close();
             return false;
+        };
+        for (net.Connection other : clients) {
+            // if this fails, that client is dropped on its own turn
+            if (other != c) pack.write(other, v) else (e) { print(e.message); };
         }
-        for (net.Connection other : clients) if (other != c) pack.write(other, r.value);
     }
     return true;
 }
 
-void main() {
+void! main() {
     pack.max_size = 65536;
-    server = net.listen("localhost", 4000);
-    while (server.error == "") {
-        network_turn();
+    server = try net.listen("localhost", 4000);
+    while (true) {
+        try network_turn();
         sleep(16);
     }
-    print(server.error);
 }
 ```
 
@@ -219,4 +214,4 @@ If other people's computers can connect to your server:
 - **Set `timeout`** on every connection, so a client that goes silent can't hold a thread or your loop.
 - **Lower `pack.max_size`** (it starts at 256 MB) to a little more than your largest message. Set it before you spawn: each spawned function starts with a copy.
 - **Check what you receive.** The types are right when `pack.read` succeeds, but the values can be anything.
-- **Don't send secrets.** Nothing is encrypted.
+- **Don't send secrets** over a plain connection. `net.connect_tls` encrypts, but only as a client: a `net.Listener` can't accept TLS.

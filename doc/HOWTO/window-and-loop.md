@@ -11,8 +11,9 @@ Open the window in `init`. The runner doesn't do it for you, and drawing without
 ```c
 Event ev = {};
 
-bool init() {
-    return window_open("My game", 800, 600);        // false ends the program
+bool! init() {
+    try window_open("My game", 800, 600);           // an error is printed, and ends the program
+    return true;                                    // so does false, without a message
 }
 
 bool frame(float dt) {
@@ -39,7 +40,7 @@ Event ev = {};
 float x = 100;
 float speed = 200;                                  // pixels a second
 
-bool init() { return window_open("Move", 800, 600); }
+bool! init() { try window_open("Move", 800, 600); return true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) if (ev.type == .Quit) return false;
@@ -67,9 +68,10 @@ Event ev = {};
 float x = 0;
 float last_x = 0;
 
-bool init() {
+bool! init() {
     set_tick_rate(30);                              // the default is 60
-    return window_open("Ticks", 800, 600);
+    try window_open("Ticks", 800, 600);
+    return true;
 }
 
 void tick() {

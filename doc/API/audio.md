@@ -1,8 +1,8 @@
 # API — `loki:audio` (Dynamic Music Engine & 3-Oscillator Analog Synth)
 
-A dynamic interactive music handler and polyphonic 3-oscillator analog synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/audio.odin) (`dsp.odin`, `sample.odin`, `midi.odin`, `music.odin`, `audio.odin`).
+A dynamic interactive music handler and polyphonic 3-oscillator analog synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
 
-How to use it: [HOWTO — music and synth](../HOWTO/music-audio.md).
+How to use it: [HOWTO — music and synth](../HOWTO/music-synth.md).
 
 ```c
 import "loki:audio";

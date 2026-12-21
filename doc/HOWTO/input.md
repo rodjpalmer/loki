@@ -11,7 +11,7 @@ Event ev = {};
 float x = 300;
 float y = 200;
 
-bool init() { return window_open("Held", 640, 480); }
+bool! init() { try window_open("Held", 640, 480); return true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) if (ev.type == .Quit) return false;
@@ -43,8 +43,8 @@ bool frame(float dt) {
 ```c
 Event ev = {};
 
-bool init() {
-    if (!window_open("Events", 640, 480)) return false;
+bool! init() {
+    try window_open("Events", 640, 480);
     text_input(true);                               // ask for Text events
     return true;
 }
@@ -84,7 +84,7 @@ import "sdl:gamepad";
 Event ev = {};
 float x = 300;
 
-bool init() { return window_open("Gamepad", 640, 480); }
+bool! init() { try window_open("Gamepad", 640, 480); return true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) {
@@ -118,8 +118,8 @@ Event ev = {};
 float yaw = 0;
 float pitch = 0;
 
-bool init() {
-    if (!window_open("Look", 640, 480)) return false;
+bool! init() {
+    try window_open("Look", 640, 480);
     input.set_relative_mouse(true);
     return true;
 }

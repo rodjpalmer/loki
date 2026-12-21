@@ -1,7 +1,7 @@
 @echo off
 rem Builds the loki runner (loki.exe) and copies the SDL3 DLLs it needs from
 rem your Odin install next to it. Run from anywhere:  build.bat [extra odin flags]
-rem   e.g.  build.bat -o:speed      build.bat -debug
+rem   e.g.  build.bat -debug      (not -o: flags: -o:speed is already set)
 setlocal
 cd /d "%~dp0"
 

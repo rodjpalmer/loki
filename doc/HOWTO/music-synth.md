@@ -11,7 +11,7 @@ Tracks (`>= 0`) and timbres (`>= 0`) grow dynamically with no fixed cap, and tra
 ```c
 import "loki:audio";
 
-void main() {
+void! main() {
     audio.Instrument pad = audio.analog_timbre();
     pad.osc1 = audio.osc(.Saw, 0.8, 0, -9.0);          // detuned saw
     pad.osc2 = audio.osc(.Saw, 0.8, 0,  9.0);          // detuned saw
@@ -122,17 +122,17 @@ A song is made of patterns. A pattern is a list of rows, and a row has a cell fo
 ```c
 import "loki:audio";
 
-void main() {
+void! main() {
     audio.define(0, audio.instrument(.Square));
     audio.define(1, audio.instrument(.Triangle));
 
-    audio.pattern(0, [
+    try audio.pattern(0, [
         "C-4 0 | C-2 1",
         "E-4   | .",
         "G-4   | G-2",
         "off   | .",
     ]);
-    audio.pattern(1, [
+    try audio.pattern(1, [
         "F-4 0 | F-2 1",
         "A-4   | .",
         "C-5   | C-3",
@@ -157,10 +157,12 @@ import "sdl:audio";
 Event ev = {};
 audio.Sound jump;
 
-bool init() {
-    if (!window_open("Press Space", 400, 200)) return false;
-    jump = audio.load("examples/3d/assets/blip.wav");
-    if (jump == null) print("no sound:", sdl_error());
+bool! init() {
+    try window_open("Press Space", 400, 200);
+    jump = audio.load("examples/3d/assets/blip.wav") else (e) {
+        print("no sound:", e.message);
+        return true;                // carry on without: jump stays null
+    };
     return true;
 }
 

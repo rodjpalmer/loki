@@ -22,12 +22,9 @@ g3d.Camera cam;
 g3d.Mesh cube;
 float angle = 0;
 
-bool init() {
-    if (!window_open_3d("3D", 800, 600)) {
-        print("no 3D window:", sdl_error());
-        return false;
-    }
-    view = gpu.window_target(4);                        // follows the window; 4: smooth edges
+bool! init() {
+    try window_open_3d("3D", 800, 600);
+    view = try gpu.window_target(4);                    // follows the window; 4: smooth edges
     cam = g3d.Camera{.x = 3, .y = 2, .z = 5};           // looks at 0, 0, 0
     cube = g3d.cube(1);
     return true;
@@ -81,7 +78,7 @@ g3d.Material crate(Texture t) {
 
 ## Models from Files
 
-`g3d.load_obj` reads Wavefront `.obj` files, and gives `null` if it can't. Load models in `init`, after opening the window.
+`g3d.load_obj` reads Wavefront `.obj` files, and returns an error if it can't. For glTF (`.gltf`, `.glb`) use `g3d.load_gltf`, which keeps materials and textures, or `g3d.load_gltf_mesh` for a single mesh. Load models in `init`, after opening the window.
 
 ```c
 import "sdl:g3d";
@@ -89,11 +86,7 @@ import "sdl:g3d";
 g3d.Mesh tree;
 
 void load_models() {
-    tree = g3d.load_obj("tree.obj");
-    if (tree == null) {
-        print("no model:", sdl_error());
-        tree = g3d.cylinder(0.2, 2, 16);            // something to look at meanwhile
-    }
+    tree = g3d.load_obj("tree.obj") else g3d.cylinder(0.2, 2, 16);     // something to look at meanwhile
 }
 
 // call between g3d.begin and g3d.end

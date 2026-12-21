@@ -11,7 +11,7 @@ Positions are in pixels, with `(0, 0)` at the top left and y going down.
 ```c
 Event ev = {};
 
-bool init() { return window_open("Shapes", 800, 600); }
+bool! init() { try window_open("Shapes", 800, 600); return true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) if (ev.type == .Quit) return false;
@@ -68,16 +68,18 @@ void draw_big() {
 
 ## Images
 
-Load an image once, in `init`. `load_texture` reads PNG, JPG, BMP and others, and gives `null` if it can't.
+Load an image once, in `init`. `load_texture` reads PNG, JPG, BMP and others, and returns an error if it can't.
 
 ```c
 Event ev = {};
 Texture player;
 
-bool init() {
-    if (!window_open("Images", 800, 600)) return false;
-    player = load_texture("player.png");
-    if (player == null) print("no image:", sdl_error());
+bool! init() {
+    try window_open("Images", 800, 600);
+    player = load_texture("player.png") else (e) {
+        print("no image:", e.message);
+        return true;                    // carry on without: player stays null
+    };
     return true;
 }
 

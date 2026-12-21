@@ -2,14 +2,20 @@
 
 A small, statically typed scripting language for games, written in Odin.
 
-- **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, structs, enums, `typedef`, `//` and `/* */`
+- **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, classes, structs, enums, `typedef`, `//` and `/* */`
 - **`spawn`**: run a function on its own thread, fork-style, and talk to it through a locked `MessageQueue`, like goroutines and channels
-- **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let structs reuse behaviour without wrapper methods
+- **Values and references**: a `struct` is a value and is never null, a `class` is a shared reference. Sized numbers (`u8`, `f32`, ...) and `T[N]` arrays pack into plain bytes, ready for a GPU or a socket.
+- **Generics**: `Pool<T>`, `Pair<A, B>`, `first(xs)`, compiled once per type, with no cost at runtime
+- **Errors you can't miss**: a function that can fail returns `T!`, and the caller handles it with `try` or `else`
+- **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let classes reuse behaviour without wrapper methods
+- **Queries**: `from enemies as e |> where e.hp > 0 |> order e.dist |> take 5`, over slices, SQLite tables and columnar tables
 - **`switch` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
-- **Duck-typed interfaces**: a struct (or a string or slice, for `int len`) satisfies an interface just by having the members. There is no `implements`.
+- **Duck-typed interfaces**: a class or struct (or a string or slice, for `int len`) satisfies an interface just by having the members. There is no `implements`.
 - **Strings and arrays are slices**: every one carries its length (`s.len`), and slicing (`a[1:3]`) never copies.
-- **Refcounted memory**: every string, slice and struct is a refcounted object, freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
+- **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
+- **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
+- **Two runners**: `loki` for games, and `loki-cli`, which needs no DLLs, for tools, servers and tests, with a REPL
 - **Bytecode**: source compiles to a compact stack-machine bytecode with static types resolved up front, so the VM never looks up names or types at runtime, except for interface dispatch.
 
 ```c
@@ -26,14 +32,19 @@ void update() {
     float total = 0;
     for (Shape s : shapes) total += s.area();
     print("frame", frames, "total area", total);
-}                            // shapes and both structs are freed here
+}                            // shapes and what it holds are freed here
 ```
 
 ---
 
 ## Status
 
-> ⚠️ **Partly untested.** I wrote this without an Odin compiler, checking every standard library and SDL3 call against Odin's source and reviewing the code by hand. Expect small compile errors, particularly in the newest parts: the SDL3 modules and 3D (`loki/sdl3`; its 2D calls are carried over from the version that compiled) and in-memory modules. The shaders are the exception: they're compiled and validated with glslang and spirv-val.
+Loki is developed on Windows, where both runners build with Odin and SDL 3.4. The headless examples run in `loki-cli`, and every runner example passes `loki -check`.
+
+Some parts are less proven:
+
+- **3D and live audio** (`examples/3d`, `examples/synth`) compile, but still need checking on real hardware.
+- **Linux and macOS** have a build script, but the platform-specific code has been type-checked rather than run.
 
 ## Layout
 
@@ -45,16 +56,26 @@ loki/               the package (import it from your game)
   value.odin      types, values, refcounting, cycle collector, interface checks
   program.odin    bytecode format, Program, Func
   compiler.odin   type checker + bytecode emitter (one pass over the AST)
+  query.odin      query plans, and running them over slices
+  query_compile.odin  compiles from ... |> ... queries
   map.odin        insertion-ordered hash maps
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
   audio/          loki:audio, dynamic music handler & unlimited 3-oscillator analog synth (package loki_audio)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
-  net/            loki:net, TCP clients and servers (package loki_net)
+  net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
+  data/           loki:data, SQLite and columnar tables (package loki_data)
+  sys/            loki:sys, arguments, environment, standard streams, subprocesses (package loki_sys)
+  term/           loki:term, colours, keys and widgets in a terminal (package loki_term)
+  time/           loki:time, dates, times and time zones (package loki_time)
+  markdown/       loki:markdown (package loki_markdown)
+  repl/           the interactive prompt (package loki_repl)
   io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
   reflect.odin    type_of, Type and TypeField: types as values
   serial.odin     loki:json and loki:pack (MessagePack)
+  math_mod.odin   loki:math; also uuid.odin, compress.odin, encode.odin, regex.odin and
+                  argparse.odin, one built-in module each
   match.odin      glob matcher behind like / ilike
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
@@ -67,29 +88,34 @@ examples/hello/    a console script (main) with a local module and std imports
 examples/files/   lists, writes and deletes files through loki:fs
 examples/chat/    a chat server and its clients, over loki:net
 examples/saving/  saves a game as JSON and as binary, and loads it back
-examples/types/   one save and load for every struct, through type_of
+examples/types/   one save and load for every type, through type_of
+examples/cli/     argument parsing, colours and widgets in a terminal
+examples/data/    SQLite and columnar tables, and queries over them
+examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
+examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
-examples/synth/   a 4-channel tune from tracker patterns, a playable keyboard, distortion, reverb
+examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
+tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 ```
 
-Scripts use the `.loki` extension. Build the runner once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
+Scripts use the `.loki` extension. Build the runners once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
 
 ```sh
-build.bat                 # Windows: builds loki.exe and copies the SDL3 DLLs from your Odin install
+build.bat                 # Windows: builds loki.exe and loki-cli.exe, and copies the SDL3 DLLs from your Odin install
 loki examples\loderunner\loderunner.loki
 loki examples\3d\scene.loki
 loki examples\synth\song.loki
 
-./build.sh                # Linux / macOS: builds bin/loki
+./build.sh                # Linux / macOS: builds bin/loki and bin/loki-cli
 bin/loki examples/loderunner/loderunner.loki
 ```
 
-Extra arguments go to `odin build`, so `build.bat -o:speed` or `build.bat -debug` work.
+Both are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
 
 The output can't be called plain `loki` at the repository root, because the `loki/` package folder already has that name.
 
@@ -99,7 +125,9 @@ On Windows the runner needs `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next
 loki examples/sdl/game.loki
 ```
 
-The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Options:
+The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Any of these may return an error (`void! main()`, `bool! frame(float dt)`): from `main` it is printed and the exit code is 1, and in a game it is handled like a runtime error.
+
+Options go before the script, and anything after it reaches the script through `sys.args()`:
 
 | Option | |
 |---|---|
@@ -107,9 +135,13 @@ The runner looks at what the script defines. A script with `bool frame(float dt)
 | `-tick:N` | call the script's `tick()` N times a second (default 60) |
 | `-collection:name=dir` | add an import collection |
 | `-check` | compile only, report errors and the files used |
+| `-test` | run the script's `test "..." { ... }` blocks; the exit code is 1 if any fail |
+| `-repl` or `-i` | start the interactive prompt |
 | `-dis:function` | print a function's bytecode |
 
 The runner finds `std` in `./std`, next to the executable, or one folder above it.
+
+**`loki-cli`** takes the same options, except `-fps` and `-tick`, and runs `main()` scripts that don't use SDL3 or `loki:audio`. It needs no DLLs. Without a script it starts the prompt, where `:help` lists the commands; `loki-cli -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
 **Frame rate and ticks.** Without a cap, frames follow the display through vsync. With `-fps:N`, or `set_fps(N)` from the script, the runner turns vsync off and paces frames itself with `SDL_DelayPrecise`, which sleeps and then spins the last stretch, so frames land within a fraction of a millisecond. If the script defines `void tick()`, the runner calls it at a fixed rate, 60 a second unless `-tick:N` or `set_tick_rate(N)` says otherwise, however fast frames come. A slow frame runs the ticks it owes. After a stall of more than 8 ticks the backlog is dropped rather than run in a burst. Put game logic in `tick()` and drawing in `frame(dt)`; `tick_alpha()` says how far the frame is between two ticks, for drawing smooth motion. The runner gives scripts these globals:
 
@@ -152,6 +184,7 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 | `class` | refcounted heap reference (nullable, identity `==`; supports generics `Pool<T>`) | `null` |
 | `struct` | value type (inline ≤ 8B / flat POD / CoW, structural `==`, never `null`, map-key eligible; supports generics `Pair<A, B>`) | zeroed fields |
 | `interface` | reference to anything that satisfies it (supports generics `Getter<T>`) | `null` |
+| `T!` | function return only: a `T` or an `Error`, see Errors | |
 | `void` | function return only | |
 
 `int` converts to `float` implicitly; untyped numeric literals adapt and range-check to any sized integer or float type. Everything else needs an explicit conversion: `i8(x)`..`u64(x)`, `f32(x)`, `f64(x)`, `int(f)`, `float(i)`, `bool(i)`, `string(anything)`, `binary(s_or_pod_or_slice)`, `T[](any_val)`. Use `sizeof(T)` for packed POD byte size and `from_bytes(type_of(T), bin)` to unpack raw bytes.
@@ -161,16 +194,49 @@ odin run examples/sdl      # the same dodge game as above, through its own small
 ```c
 int a = 1;
 float b;                 // zero value
+const int MAX = 5;       // read-only, as a local or a global
 auto c = "inferred";     // type from the initialiser
 Node n = null;
 
-int add(int x, int y) { return x + y; }
+int add(int x, int y = 1) { return x + y; }   // add(2) is 3: trailing parameters can have defaults
 extern float rand();     // implemented by the host, see vm_bind
 
 int high_score = 0;      // top level: a global
 ```
 
-Functions and types can be used before their declaration. Globals are initialised in source order when the script loads.
+Functions and types can be used before their declaration. Globals are initialised in source order when the script loads. Integers can be written `0xFF`, `0b1010` and `1_000_000`, and text between backticks is taken literally, over as many lines as you like.
+
+### Errors
+
+A function that can fail returns `T!`: either a `T` or an `Error`. The caller has to say what happens on failure:
+
+```c
+int! read_port(string text) {
+    int p = try parse_int(text);              // try: pass the error on to my caller
+    if (p < 1 || p > 65535) return error(.Invalid, "port out of range");
+    return p;
+}
+
+int port = read_port(raw) else 8080;          // else: use this instead
+int other = read_port(raw) else (e) {         // or handle it, and leave
+    print(e.kind, e.message);
+    return;
+};
+```
+
+`Error` has a `kind` and a `message`. The kinds are `Failed`, `NotFound`, `Exists`, `Denied`, `Invalid`, `Closed`, `Timeout`, `Unreachable` and `End`. A function that returns nothing but can fail is `void!`.
+
+Mistakes in the script itself, such as an index out of range or a `null` reference, are runtime errors instead. They stop the call and report every function it went through. `assert(cond, "message")` raises one.
+
+`defer` runs a statement when its block ends, however it ends: normally, by `return`, `break` or `continue`, or by a `try` that passes an error on. The last one deferred runs first.
+
+```c
+void! save(fs.Path folder, string text) {
+    fs.File f = try folder.create("notes.txt", "w");
+    defer f.close();
+    try io.text(f).write(text);
+}
+```
 
 ### Classes (references) and Structs (values)
 
@@ -206,7 +272,29 @@ class Node {
 }
 ```
 
-Reading a field of, or calling a method on, a `null` `class` or `interface` is a runtime error (`null reference`). Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
+Reading a field of, or calling a method on, a `null` `class` or `interface` is a runtime error (`null reference`). `x?.field` and `x?.method()` skip the access instead and give `null`, or the zero value for a type that has no `null`. `a ?? b` is `a` unless it is `null`, so `a` has to be a type that can be `null`. Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
+
+**Tags** in front of a field are kept for reflection, and `loki:json` and `loki:pack` follow two of them: `@skip` leaves the field out, and `@rename("hp")` saves it under another name.
+
+### Generics
+
+Classes, structs, interfaces, functions and methods can take types as parameters. Each combination you use is compiled separately, and calls work out the types from their arguments:
+
+```c
+struct Pair<A, B> { A first; B second; }
+
+class Stack<T> {
+    T[] items;
+    void push(T x) { items.push(x); }
+    T pop() { return items.pop(); }
+}
+
+T first<T>(T[] xs) { return xs[0]; }
+
+Stack<int> s = Stack<int>{};
+s.push(4);
+print(s.pop(), first([7, 8]), Pair<string, int>{"hp", 100}.second);   // 4 7 100
+```
 
 ### Interfaces (duck typing)
 
@@ -225,6 +313,7 @@ e.name = "renamed";          // fields are readable and writable through the int
 if (e is Player) {           // runtime type test
     Player p = Player(e);    // checked downcast: same object
 }
+if (e is Player p) p.heal(); // or both at once
 ```
 
 Satisfaction is structural and decided at compile time when a concrete value is converted. Field types and method signatures must match exactly. Converting from one interface to another is implicit when the target's requirements are a subset of the source's. Otherwise use a checked cast, `Target(x)`.
@@ -285,7 +374,7 @@ is_utf8(raw)                  // check first
 decode_utf8(raw)              // or never fail: bad bytes become U+FFFD
 ```
 
-Bytes can't be changed in place. To build a binary from parts, join them with `+` or `+=`, or fill an `int[]` and convert it. A slice keeps the whole original alive, as with strings. Binaries can be sent through a `MessageQueue`, but can't be map keys.
+Bytes can't be changed in place. To build a binary from parts, join them with `+` or `+=`, or fill an `int[]` and convert it. A slice keeps the whole original alive, as with strings. Binaries can be sent through a `MessageQueue`. `binary(x)` also gives the bytes of a struct or slice of plain numbers, little-endian, and `from_bytes(type_of(T), b)` reads them back.
 
 ### Slices and strings
 ```c
@@ -295,9 +384,13 @@ a.push(4);  a.pop();  a.remove(0);  a.clear();
 int[] mid = a[1:3];           // view sharing a's storage
 for (int x : a) print(x);
 for (int i, int x : a) print(i, x);   // index and element
+sort(a);                              // in place; sort(a, less) takes a fn(T, T) -> bool
+int[] big = [x * 2 for x in a if x > 1];
 ```
 
-A slice is a view `(array, offset, length)`. Copying a slice shares its elements, and writing `a[i] = v` is visible through every view. `push`/`pop`/`remove`/`clear` update the view stored in the variable, field or element you call them on. `push` grows the array in place when nothing else can see the extra space. Otherwise it copies first, so it never overwrites an element another view can see.
+A slice is a view `(array, offset, length)`. Copying a slice shares its elements, and writing `a[i] = v` is visible through every view. `push`/`pop`/`remove`/`clear` update the view stored in the variable, field or element you call them on. `push` grows the array in place when nothing else can see the extra space. Otherwise it copies first, so it never overwrites an element another view can see. A function that pushes to a slice parameter only changes its own view, so return the slice. The compiler warns if you forget.
+
+A `T[N]` array has a fixed length and is a value, like a struct: `f32[4] q = [0, 0, 0, 1];`. Inside a struct of plain numbers it is stored in place, and `q[1:3]` makes a slice of it.
 
 ### Maps
 
@@ -312,12 +405,12 @@ print(stock.len, stock.keys(), stock.values(), stock);   // 2 ["potion", "arrow"
 for (string item, int count : stock) print(item, count);   // insertion order
 for (string item : stock) print(item);                       // keys only
 
-map[Key]string bindings;           // keys: int, enum, bool or string
+map[Key]string bindings;           // keys: numbers, enums, bools, strings, binaries, comparable structs
 map[string]Enemy[] by_kind;        // values: anything
 by_kind["slime"].push(e);          // works: the updated slice is stored back
 ```
 
-- Maps are refcounted references, like structs. Assigning one shares it, `clone(m)` makes a shallow copy, and `==` isn't defined on maps.
+- Maps are refcounted references, like classes. Assigning one shares it, `clone(m)` makes a shallow copy, and `==` isn't defined on maps.
 - A map is never null. A map variable or field you don't initialise starts out empty.
 - Iteration follows insertion order, which keeps game logic deterministic.
 - Removing keys while you iterate is safe. Adding keys while you iterate may skip or repeat entries.
@@ -327,7 +420,7 @@ by_kind["slime"].push(e);          // works: the updated slice is stored back
 
 ### Types as values
 
-Any value can be passed as `Any`. `type_of` tells you what it is, so one function can handle every struct: savers, editors, debug views, network messages.
+Any value can be passed as `Any`. `type_of` tells you what it is, so one function can handle every type: savers, editors, debug views, network messages.
 
 ```c
 void show(Any obj) {
@@ -337,7 +430,7 @@ void show(Any obj) {
 }
 
 TypeField hp = type_of(Player).field("hp");   // null if there is no such field
-hp.set(player, 50);                           // checked: a wrong type is a runtime error
+hp.set(player, 50);                           // player is a class; a wrong type is a runtime error
 
 if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 ```
@@ -346,20 +439,22 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 
 | On a `Type t` | |
 |---|---|
-| `t.name`, `t.kind` | the name as written in code; a `TypeKind`: `Int Float Bool String Binary Rune Enum Slice Map Struct Interface Function Queue Type` |
-| `t.fields`, `t.field(name)` | `TypeField`s of a struct in order (or the fields an interface requires), each with `name`, `type`, `get(obj)` and `set(obj, value)` |
+| `t.name`, `t.kind` | the name as written in code; a `TypeKind`: `Int Float Bool String Binary Rune Enum Slice Map Class Struct Interface Function Queue Type Array` |
+| `t.size`, `t.len` | the packed size in bytes, for types made of plain numbers; the `N` of a `T[N]` |
+| `t.fields`, `t.field(name)` | `TypeField`s of a class or struct in order (or the fields an interface requires), each with `name`, `type`, `tags`, `get(obj)` and `set(obj, value)` |
 | `t.methods` | method names |
 | `t.elem`, `t.key` | what a slice or map holds, and a map's key type; otherwise `null` |
 | `t.members`, `t.values` | an enum's names and their values |
 | `t.accepts(value)` | would `set` take this value? |
-| `t.create()` | a new struct with every field at its default, or the default value of any other type |
+| `t.create()` | a new class or struct with every field at its default, or the default value of any other type |
 | `t.from_items(Any[])`, `t.from_entries(Any[] keys, Any[] values)` | a new slice or map of this type, each value checked |
 
-`items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/types/types.loki` uses all this to save and load any struct.
+`items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/types/types.loki` uses all this to save and load any type.
 
+- **Use `set` on classes.** Structs are values, and setting a field of a small one is a runtime error.
 - **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
 - **To get a slice or map back out of an `Any`,** name its type first: `typedef int[] Ints;`, then `Ints(x)`.
-- **Methods can be listed but not called by name.** To call one on an unknown struct, cast it to an interface that has the method.
+- **Methods can be listed but not called by name.** To call one on an unknown object, cast it to an interface that has the method.
 
 ### Functions as values
 
@@ -386,14 +481,14 @@ fn(int) -> int add5 = make_adder(5);
 print(add5(10));                          // 15
 ```
 
-Captured variables are read-only copies. A captured struct or map is still the same object, though, so to share mutable state, capture one and change its fields. Lambdas can nest, and an inner lambda captures through its parent.
+Captured variables are read-only copies. A captured class or map is still the same object, though, so to share mutable state, capture one and change its contents. Lambdas can nest, and an inner lambda captures through its parent.
 
-**Reusing code without wrappers.** A struct can store behaviour in a function-typed field. If that function takes the struct as its first parameter, calling it like a method passes the object for you. Such a field also counts as the method when checking an interface:
+**Reusing code without wrappers.** A class can store behaviour in a function-typed field. If that function takes the class as its first parameter, calling it like a method passes the object for you. Such a field also counts as the method when checking an interface:
 
 ```c
 typedef fn(Walker, float) -> void Brain;
 
-struct Walker {
+class Walker {
     string name;
     float x, speed;
     Brain update;                         // satisfies `void update(float dt)` in Entity
@@ -409,7 +504,9 @@ Entity[] pack = [ghost, hound];           // both are Entities: no wrapper metho
 for (Entity e : pack) e.update(1.0);
 ```
 
-A field whose function doesn't take the struct (`fn(float) update`) is called with exactly its own parameters. That's the form to use for a delegate bound to something else.
+`Walker` has to be a `class` here. With a `struct`, `wander` would move its own copy.
+
+A field whose function doesn't take the class (`fn(float) update`) is called with exactly its own parameters. That's the form to use for a delegate bound to something else.
 
 - Function values are refcounted references. Plain function references cost no allocation, while delegates and capturing lambdas are small objects.
 - `==` compares identity.
@@ -451,11 +548,11 @@ int primes = int(q.recv());
 | `close()` | this end won't send any more; the other side's `recv()` returns `null` once it has drained |
 | `closed() -> bool` | the other side has closed or gone and nothing is left to receive |
 
-- **What can travel:** messages can be any value. Ints, strings, slices, structs, maps and function values (including closures and bound delegates) are deep-copied. Shared references and cycles inside one message stay shared. A `MessageQueue` can be sent too, giving channels of channels as in Go: the receiver gets a working end.
+- **What can travel:** messages can be any value. Ints, strings, slices, classes, structs, maps and function values (including closures and bound delegates) are deep-copied. Shared references and cycles inside one message stay shared. A `MessageQueue` can be sent too, giving channels of channels as in Go: the receiver gets a working end.
 - **`Any`** is the built-in empty interface. Use `is` to test what arrived, and casts to get it out: `int(m)`, `Player(m)`, `string(m)`.
 - **`spawn` also takes lambdas.** Their captures are copied in: `spawn(fn(MessageQueue io, Any s) { io.send(greeting); }, null)`.
 - **Ending:** a worker ends when its function returns. A runtime error in a worker is printed to stderr, and its queue closes. A queue end is released like any other value when the last reference to it goes, so a parent that drops its queue makes the worker's `recv()` return `null`. `vm_destroy` waits for all workers, so **write workers to return when `recv()` gives `null`.**
-- **Main-thread-only natives:** natives bound with `vm_bind(..., thread_safe = false)` raise an error if a spawned function calls them. All of `loki/sdl3` except `time` and `sleep` is bound that way, so workers compute and the main script draws.
+- **Main-thread-only natives:** natives bound with `vm_bind(..., thread_safe = false)` raise an error if a spawned function calls them. All of `loki/sdl3` that touches the window, input or sound is bound that way, so workers compute and the main script draws.
 - **Host side:** `loki.queue_send(vm, q, v)` and `loki.queue_try_recv(vm, q)` let the host use a queue the script gave it. The allocator passed to `vm_create` must be thread-safe (the default heap allocator is).
 - **Hot reload:** workers keep running the code they were spawned with. Messages between old and new code are rejected with an error, so restart workers after a reload.
 
@@ -535,7 +632,8 @@ switch (score) {
 }
 ```
 
-- Switch works on `int`, `enum`, `string`, `float` and `bool`.
+- Switch works on `int`, `enum`, `string`, `float` and `bool`, and on the type of an interface or `Any`, as below.
+- `switch! (mode) { ... }` on an enum is a compile error if a member has no case and there is no `default`.
 - Cases are tested top to bottom, and only the first match runs. There's no fallthrough, so you never need `break` at the end of a case.
 - `break` leaves the switch early. `continue` passes through it to the enclosing loop.
 - Pattern syntax:
@@ -547,17 +645,53 @@ switch (score) {
 - Captures are string locals scoped to their case. They're views into the subject string, so matching never allocates.
 - `like` / `ilike` also work as plain expressions: `if (name ilike "*.png") ...`. They're contextual keywords, so you can still use them as variable names.
 
+```c
+switch (enemy) {                          // enemy is an interface or an Any
+    case Orc o: print("rage", o.rage);
+    case Slime s if s.size > 3: print("a big slime");
+    case Ghost: print("a ghost");
+    default: print("something else");
+}
+```
+
 ### Statements and operators
 
-`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `switch`, `break`, `continue`, `return`.
-Operators follow C precedence: `?:`, `||`, `&&`, `|`, `^`, `&`, `== !=`, `< <= > >=` and `is` and `like`/`ilike`, `<< >>`, `+ -`, `* / %`, and unary `- ! ~`.
+`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `for (int i : 0..5)` (0 to 4), `switch`, `defer`, `break`, `continue`, `return`.
+Operators follow C precedence: `?:`, `??`, `||`, `&&`, `|`, `^`, `&`, `== !=`, `< <= > >=` and `is` and `like`/`ilike`, `<< >>`, `+ -`, `* / %`, and unary `- ! ~`.
 Assignments (`= += -= *= /= %=`) and `++`/`--` are statements, not expressions.
+
+### Pipes and queries
+
+`x |> f(a)` is another way to write `f(x, a)`, so a chain reads from left to right: `raw |> lower |> truncate(20)`.
+
+`from` starts a query. Each stage takes the rows of the one before:
+
+```c
+Enemy[] threats =
+    from enemies as e
+    |> where e.hp > 0 && e.kind != .Friend
+    |> order e.dist, e.hp desc
+    |> take 5;
+```
+
+The other stages are `join`, `left join`, `derive`, `group ... aggregate`, `distinct`, `skip`, `select`, `union`, `intersect` and `except`. The same syntax queries SQLite and columnar tables from `loki:data`. There the variables you use are sent as parameters, never pasted into the SQL, and the result is a `T!`. `doc/API/data.md` has every stage.
+
+### Tests
+
+```c
+test "add" {
+    assert(add(2, 3) == 5);
+    assert(try parse_int("42") == 42);
+}
+```
+
+`loki -test script.loki` runs them without opening a window.
 
 ---
 
 ## Memory model: refcounting
 
-Ints, floats and bools are stored inline. Everything else is a heap object with a reference count: string bytes, array storage and struct instances.
+Ints, floats and bools are stored inline, and so are structs and `T[N]` arrays of plain numbers up to 8 bytes. Everything else is a heap object with a reference count: string bytes, array storage, maps, class instances and larger structs. A larger struct is shared until someone changes it, and only then copied.
 
 - **Copying a value** (assignment, passing an argument, storing it in a field or array) adds a reference.
 - **Overwriting or dropping one** removes a reference. When the count reaches zero, the object is freed immediately and its own references are released in turn.
@@ -583,7 +717,7 @@ If you never build cycles, the collector never finds anything to do.
 
 ## Hot reload
 
-Calling `vm_load` again (it re-reads every imported file) with new source swaps the program while the game keeps running. By default (`keep_globals = true`), every global whose name and type are unchanged keeps its current value and skips its initialiser. Struct layouts must match field for field, but methods and code can change freely. New globals get initialised, and globals whose type changed are re-initialised. Pass `keep_globals = false` for a clean restart. If the new source fails to compile, the old program keeps running.
+Calling `vm_load` again (it re-reads every imported file) with new source swaps the program while the game keeps running. By default (`keep_globals = true`), every global whose name and type are unchanged keeps its current value and skips its initialiser. Class and struct layouts must match field for field, but methods and code can change freely. New globals get initialised, and globals whose type changed are re-initialised. Pass `keep_globals = false` for a clean restart. If the new source fails to compile, the old program keeps running.
 
 ---
 
@@ -645,7 +779,7 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `vm_source_files(vm)` | every file of the loaded program, for hot reload watchers |
 | `vm.read_file` | how imports are read; replace it to load from an archive or memory |
 | `vm_has_function(vm, name)` | does the program define it (`"module.name"` for a module's) |
-| `vm_new_struct(vm, type)`, `struct_set(v, field, x)` | build and fill script structs from natives |
+| `vm_new_struct(vm, type)`, `struct_set(v, field, x)` | build and fill script classes and structs from natives |
 | `vm_new_map(vm, "map[string]int")`, `map_get`, `map_set`, `map_count`, `map_iterate` | build, read and walk script maps from the host |
 | `vm_load(vm, src, file, keep_globals)` | compile + load, or hot reload |
 | `vm_call(vm, name, args..)` | call a script function; the result is owned by the caller |
@@ -657,31 +791,39 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `vm_string`, `vm_binary(vm, bytes)`, `int_value`, `float_value`, `bool_value` | make values |
 | `as_int`, `as_float`, `as_bool`, `as_string`, `as_bytes`, `as_slice`, `struct_field` | read values (borrowed) |
 | `is_int`, `is_float`, `is_bool`, `is_string`, `is_binary` | check a value's kind |
-| `vm_raise(vm, fmt, ..)` | raise a script runtime error from inside a native |
+| `vm_fail(vm, kind, fmt, ..)` | what a native declared `T!` returns when it fails |
+| `is_error(v)`, `error_message(v)` | did a `T!` function you called fail, and why |
+| `vm_raise(vm, fmt, ..)` | raise a script runtime error from inside a native: for mistakes in the script |
+| `vm_warnings(vm)` | the compiler's warnings from the last load |
+| `vm_test_count(vm)`, `vm_run_test(vm, i)` | run the script's `test` blocks |
 | `vm_disassemble(vm, name)` | bytecode listing |
 | `vm.print_proc` | redirect `print()` output, e.g. to an in-game console |
 
-Runtime errors such as null references, out-of-range indexes, division by zero or a bad downcast unwind the call cleanly, releasing everything on the stack. They report `file:line: in func(): runtime error: …` through `vm_error`.
+Runtime errors such as null references, out-of-range indexes, division by zero or a bad downcast unwind the call cleanly, releasing everything on the stack. They report `file:line: in func(): runtime error: …`, followed by the calls that led there, through `vm_error`.
 
 Values returned to the host that contain string literals point into the loaded program, so release them before the next `vm_load`.
 
 ### Libraries
 
-A library is a set of natives plus a prelude: `extern` declarations, and any structs, enums or interfaces they use. Scripts loaded afterwards can use it without declaring anything:
+A library is a set of natives plus a prelude: `extern` declarations, and any classes, structs, enums or interfaces they use. Scripts loaded afterwards can use it without declaring anything:
 
 ```odin
 loki.vm_bind(vm, "spawn", spawn_proc)
 loki.vm_add_prelude(vm, "mygame", `
-    struct Enemy { string kind; float x, y; }
+    class Enemy { string kind; float x, y; }
     extern Enemy spawn(string kind, float x, float y);
 `)
 ```
 
-Natives can build and fill script structs with `vm_new_struct(vm, "Enemy")` and `struct_set(v, "x", loki.float_value(3))`. Because structs are references, a native can also fill in a struct the script passes to it. That's how `poll_event(Event e)` works.
+Natives can build and fill script classes and structs with `vm_new_struct(vm, "Enemy")` and `struct_set(v, "x", loki.float_value(3))`. Because classes are references, a native can also fill in one the script passes to it. That's how `poll_event(Event e)` works.
 
 ### Standard library
 
-`sqrt sin cos tan atan2 abs floor ceil round pow min max clamp lerp` (float), `imin imax iabs` (int), `rand()` in [0,1), `rand_int(lo, hi)` inclusive, `str_find` (byte offset), `parse_int`, `parse_float`, `upper`, `lower`, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`, `is_utf8(binary)`, `decode_utf8(binary)`. Built-ins: `print(...)` (any number of values of any type), `clone(x)`, `type_of(x)` and `collect()`. More, written in Loki itself, is in the `std` collection (see Modules).
+- **Numbers:** `PI`, `TAU`, `sqrt pow abs sign floor ceil round min max clamp lerp move_toward remap wrap sin cos tan asin acos atan2 log log2 log10 exp is_nan is_inf` (float), `imin imax iabs` (int), `rand()` in [0,1), `rand_int(lo, hi)` inclusive, `rand_seed(n)`.
+- **Text:** `str_find` (byte offset), `parse_int` and `parse_float` (both can fail), `upper`, `lower`, the character functions above, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`, `is_utf8(binary)`, `decode_utf8(binary)`.
+- **Built-ins:** `print(...)` (any number of values of any type), `format("{:.2f} {}", x, name)`, `assert(cond, message)`, `sort(slice)`, `clone(x)`, `type_of(x)`, `sizeof(T)`, `from_bytes(type, binary)` and `collect()`.
+
+More, written in Loki itself, is in the `std` collection (see Modules). `doc/API/core.md` has the full signatures.
 
 ---
 
@@ -709,7 +851,7 @@ Scripts get a global API for the basics, and modules for everything else:
 | `import "sdl:desktop";` | clipboard, message boxes (with buttons), file and folder dialogs, fullscreen, window size, position, opacity and icon, display size, scale and refresh rate, open URL, platform, locale, battery |
 | `import "sdl:files";` | read and write text files, list and find, make, remove, rename and copy, size and date, a per-user save folder |
 | `import "sdl:gpu";` | SDL_GPU: SPIR-V shaders, pipelines, vertex and index buffers, uniforms, textures, render targets with MSAA, passes |
-| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, OBJ files, your own meshes; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; lines and grids; `project()` for labels |
+| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, OBJ and glTF files, your own meshes; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; lines and grids; `project()` for labels |
 
 Each module's source is its documentation: the declarations, with comments, are at the top of `loki/sdl3/<module>.odin`.
 
@@ -720,16 +862,21 @@ Each module's source is its documentation: the declarations, with comments, are 
 | Window | `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_close()`, `window_title(s)`, `window_width()`, `window_height()`, `set_vsync(b)`, `show_cursor(b)`, `text_input(b)` |
 | Input | `poll_event(Event e)`, `key_down(Key)`, `mouse_x()`, `mouse_y()`, `mouse_down(button)` |
 | Time | `time()` (seconds since SDL started), `sleep(ms)` |
-| Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, `draw_text(s, x, y)` (SDL's built-in 8×8 font, ASCII only) |
-| Fonts | `load_font(path, size)` (TTF/OTF), `free_font`, `add_fallback_font(f, fallback)`, `draw_string(f, s, x, y)`, `draw_string_wrapped(f, s, x, y, width)`, `string_width(f, s)`; `struct Font { int id, height; }` |
-| Textures | `load_texture(path)` (PNG, JPG, BMP, …), `free_texture`, `draw_texture(t, x, y, w, h)`, `draw_texture_ex(t, sx, sy, sw, sh, x, y, w, h, angle, flip_x)`, `tint_texture`, `smooth_texture` |
-| Sound | `load_sound(path)` (WAV), `free_sound`, `play_sound`, `stop_sound`, `sound_volume(s, gain)`, on the same mixer as `sdl:audio` |
-| Types | `enum Key`, `enum EventType`, `struct Event`, `enum Blend`, `struct Texture { int id, w, h; }`, `struct Sound` |
+| Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, rounded rectangles, circles, triangles, gradients, `set_clip_rect`, `draw_text(s, x, y)` (SDL's built-in 8×8 font, ASCII only) |
+| Fonts | `load_font(path, size)` (TTF/OTF), `free_font`, `add_fallback_font(f, fallback)`, `draw_string(f, s, x, y)`, `draw_string_wrapped(f, s, x, y, width)`, `string_width(f, s)`; `class Font { int id, height; }` |
+| Textures | `load_texture(path)` (PNG, JPG, BMP, …), `free_texture`, `draw_texture(t, x, y, w, h)`, `draw_texture_ex(t, sx, sy, sw, sh, x, y, w, h, angle, flip_x)`, `tint_texture`, `smooth_texture`; `create_canvas(w, h)` and `set_target(t)` draw into a texture |
+| Sound | `load_sound(path)` (WAV, OGG), `free_sound`, `play_sound`, `stop_sound`, `sound_volume(s, gain)`, on the same mixer as `sdl:audio` |
+| Types | `enum Key`, `enum EventType`, `class Event`, `enum Blend`, `class Texture { int id, w, h; }`, `class Sound` |
 
 `poll_event` reports keys, mouse, text and IME composition, window resize and focus, dropped files, gamepads (`GamepadAdded/Removed/Down/Up/Axis`, with `Event.id` the pad and `Event.control` the button or axis), touch (`TouchDown/Up/Move`, in pixels, with pressure in `Event.value`) and finished file dialogs (`Dialog`).
 
 ```c
 Event ev = {};
+
+bool! init() {
+    try window_open("Hello", 640, 480);
+    return true;
+}
 
 bool frame(float dt) {
     while (poll_event(ev)) {
@@ -748,14 +895,14 @@ bool frame(float dt) {
 }
 ```
 
-`load_texture`, `load_font` and `load_sound` return `null` on failure, and `sdl_error()` says why. The global names are reserved while the library is registered, so a script can't declare its own `clear()` or `Key`. The modules' names aren't: they're behind their prefix.
+`window_open`, `load_texture`, `load_font` and `load_sound` can fail, so call them with `try` or `else`. The global names are reserved while the library is registered, so a script can't declare its own `clear()` or `Key`. The modules' names aren't: they're behind their prefix.
 
 **Text in any language:** SDL3_ttf shapes text with HarfBuzz, so Arabic and Hebrew (right to left), Hindi, Thai and other complex scripts render correctly, and it draws colour emoji. A font only covers the characters it contains, so chain fallbacks for the rest:
 
 ```c
-Font ui    = load_font("fonts/NotoSans-Regular.ttf", 18);
-Font cjk   = load_font("fonts/NotoSansJP-Regular.ttf", 18);
-Font emoji = load_font("fonts/NotoColorEmoji.ttf", 18);
+Font ui    = try load_font("fonts/NotoSans-Regular.ttf", 18);
+Font cjk   = try load_font("fonts/NotoSansJP-Regular.ttf", 18);
+Font emoji = try load_font("fonts/NotoColorEmoji.ttf", 18);
 add_fallback_font(ui, cjk);
 add_fallback_font(ui, emoji);
 draw_string(ui, "Score: 100 点 🎉", 10, 10);
@@ -774,9 +921,9 @@ import "sdl:g3d";
 gpu.Target view;
 g3d.Mesh box;
 
-bool init() {
-    if (!window_open_3d("3D", 1280, 720)) return false;
-    view = gpu.window_target(4);              // 4x MSAA, follows the window size
+bool! init() {
+    try window_open_3d("3D", 1280, 720);
+    view = try gpu.window_target(4);          // 4x MSAA, follows the window size
     box = g3d.cube(1);
     return true;
 }
@@ -798,7 +945,7 @@ bool frame(float dt) {
 }
 ```
 
-Struct fields left at zero mean sensible defaults (`Camera{}` has a 60° view, `Transform{}` has scale 1), and angles are in degrees. The coordinate system is right-handed with y up, and triangles are counter-clockwise from the front.
+Fields left at zero mean sensible defaults (`Camera{}` has a 60° view, `Transform{}` has scale 1), and angles are in degrees. The coordinate system is right-handed with y up, and triangles are counter-clockwise from the front.
 
 For your own shaders, `sdl:gpu` takes SPIR-V (see `tools/shaders`: compile scripts and SDL's binding rules). `gpu.bind`, `gpu.vertex_uniforms` and `gpu.draw` also work inside a `g3d.begin`/`g3d.end` pass, with `g3d.mvp(camera, target, transform)` providing the matrix, so custom effects mix with g3d's meshes and depth buffer. `examples/3d/scene.loki` does this with a rippling surface.
 
@@ -806,7 +953,7 @@ A pass's command buffer is submitted at `end()` (or at `present()` if a pass is 
 
 ### On the Odin side
 
-`loki_sdl3` is one package in clear parts: `sdl3.odin` (setup, shared state and the host API), `core.odin` (the global API and events), `input.odin`, `gamepad.odin`, `audio.odin`, `desktop.odin`, `files.odin`, `gpu.odin` and `g3d.odin`. Each file holds its module's Loki declarations and their natives side by side. Host procs:
+`loki_sdl3` is one package in clear parts: `sdl3.odin` (setup, shared state and the host API), `core.odin` (the global API and events), `input.odin`, `gamepad.odin`, `audio.odin`, `desktop.odin`, `files.odin`, `gpu.odin`, `g3d.odin` and `gltf.odin`, plus `ui2d.odin` with shapes, clipping and canvases. Each file holds its module's Loki declarations and their natives side by side. Host procs:
 
 | Proc | |
 |---|---|
@@ -837,13 +984,15 @@ An unlimited-track dynamic music handler and 3-oscillator analog synthesizer sup
 
 | Part | What it does |
 |---|---|
-| Oscillator | square with adjustable duty, saw, triangle, sine, pitched noise (a 15-bit LFSR, like old consoles), or a wavetable from a `float[]`; square and saw are band-limited (PolyBLEP) |
-| Envelope | attack, decay, sustain, release |
+| Oscillators | three per timbre, each with its own level, pitch offset and detune: square with adjustable duty, saw, triangle, sine, pitched noise, or a wavetable from a `float[]`; square and saw are band-limited (PolyBLEP) |
+| Envelopes | attack, decay, sustain and release, one for volume and one for the filter |
 | Pitch | vibrato, arpeggio (each tick, like trackers), portamento (`slide`) |
-| Filter | resonant low-pass (a state-variable filter), cutoff in Hz |
-| Distortion | tanh waveshaping per channel (`drive`), and on the whole mix (`master`). More drive clips harder without getting louder |
-| Reverb | a stereo Freeverb shared by all channels, with a send level per instrument |
-| Mix | pan, channel volume, master volume, soft clipping |
+| Filter | an analog-style 24 dB ladder low-pass, or 12 dB low-pass, band-pass and high-pass; cutoff in Hz, resonance, keyboard tracking |
+| Distortion | per track (`drive`), and on the whole mix (`master`) |
+| Reverb | a stereo Freeverb shared by all tracks, with a send level per instrument |
+| Samples and MIDI | `load_sample` (WAV, OGG), `load_midi` (`.mid`), and `midi_snippet("C4:1/4 E4:1/4 G4:1/2")` |
+| Music | named layers that stay in time with each other, `transition_to` another set on the next bar, and stingers on the next beat |
+| Mix | pan, volume, fades, mute and solo per track, master volume, soft clipping |
 
 ```c
 audio.Instrument bass = audio.analog_timbre();   // 3-osc detuned saws + sub square + ladder filter
@@ -871,7 +1020,7 @@ audio.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
 audio.set_bpm(120, 4);                           // 4 rows a beat
 ```
 
-A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names.
+A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names. `doc/API/audio.md` has every call.
 
 ---
 
@@ -885,19 +1034,17 @@ import "loki:io";        // built in: no library to register
 
 | `io.BinaryIO` | |
 |---|---|
-| `string error` | what went wrong in the last call, `""` if nothing |
-| `read(int count) -> binary` | up to `count` bytes. It may give fewer at any time; empty means the end, or an error |
-| `write(binary)` | all of it, after what was written before |
+| `read(int count) -> binary!` | up to `count` bytes. It may give fewer at any time; empty means the end |
+| `write(binary) -> void!` | all of it, after what was written before |
 | `close()` | |
 
 **`io.StringIO`** is a helper object that wraps any `BinaryIO` and turns it into UTF-8 text:
 
 ```c
 io.StringIO t = io.text(file);
-while (!t.at_end()) print(t.read_line());   // without the line ending, \n or \r\n
-string rest = t.read_all();
-t.write("hp=");  t.write_line("100");
-if (t.error != "") print(t.error);          // the stream's error, or "not UTF-8 text"
+while (!t.at_end()) print(try t.read_line());   // without the line ending, \n or \r\n
+try t.write("hp=");
+try t.write_line("100");
 ```
 
 It reads ahead, so after reading through a `StringIO`, don't read from the stream underneath. A character that arrives split between two reads is put back together.
@@ -905,8 +1052,8 @@ It reads ahead, so after reading through a `StringIO`, don't read from the strea
 | Also in `loki:io` | |
 |---|---|
 | `memory(binary) -> MemoryIO` | a `BinaryIO` in memory: `read` takes from the front what `write` added. `contents()` gives what is left. For building packets and save data, and for tests |
-| `read_all(from) -> binary` | everything left in a stream |
-| `copy(from, to) -> bool` | the rest of one stream into another, in pieces |
+| `read_all(from) -> binary!` | everything left in a stream |
+| `copy(from, to) -> void!` | the rest of one stream into another, in pieces |
 | `join(binary[]) -> binary`, `find_byte(b, value, from) -> int` | fast helpers. Joining many pieces at once beats `+=` in a loop |
 
 Code that saves or sends something should take an `io.BinaryIO`. The same function then works for a file, a socket and a `MemoryIO`.
@@ -915,39 +1062,38 @@ Code that saves or sends something should take an `io.BinaryIO`. The same functi
 
 ## Saving and sending values (`loki:json`, `loki:pack`)
 
-Both turn any value into data and back, guided by its type, with nothing to declare on your structs. `loki:json` writes JSON text. `loki:pack` writes compact binary in the standard [MessagePack](https://msgpack.org) format, which most languages have a library for. Both are built in.
+Both turn any value into data and back, guided by its type, with nothing to declare on your classes and structs. `loki:json` writes JSON text. `loki:pack` writes compact binary in the standard [MessagePack](https://msgpack.org) format, which most languages have a library for. Both are built in.
 
 ```c
 import "loki:json";
 import "loki:pack";
 
 string text = json.encode(world);             // or encode_pretty(world)
-json.Result r = json.decode(text, type_of(World));
-if (r.error != "") print(r.error);            // "player.hp: expected a 'int', got text (line 4)"
-else world = World(r.value);
+world = World(try json.decode(text, type_of(World)));
+                                              // bad data: "player.hp: expected a 'int', got text (line 4)"
 
-pack.write(file, world);                      // to any io.BinaryIO: a file, a socket, io.memory()
-pack.Result p = pack.read(file, type_of(World));
+try pack.write(file, world);                  // to any io.BinaryIO: a file, a socket, io.memory()
+world = World(try pack.read(file, type_of(World)));
 ```
 
 | | |
 |---|---|
 | `json.encode(v)`, `json.encode_pretty(v) -> string` | on one line, or indented |
-| `json.decode(string, Type) -> json.Result` | `value`, and `error`, which is `""` if it worked |
-| `json.write(to, v) -> bool`, `json.read(from, Type) -> json.Result` | one value as the rest of a stream |
-| `pack.encode(v) -> binary`, `pack.decode(binary, Type) -> pack.Result` | plain MessagePack |
-| `pack.write(to, v) -> bool`, `pack.read(from, Type) -> pack.Result` | one value with its length in front (4 bytes, highest first), so any number can follow each other. `r.at_end` is true when there are no more |
+| `json.decode(string, Type) -> Any!` | cast the result to the type you asked for |
+| `json.write(to, v) -> void!`, `json.read(from, Type) -> Any!` | one value as the rest of a stream |
+| `pack.encode(v) -> binary`, `pack.decode(binary, Type) -> Any!` | plain MessagePack |
+| `pack.write(to, v) -> void!`, `pack.read(from, Type) -> Any!` | one value with its length in front (4 bytes, highest first), so any number can follow each other. The error is `.End` when there are no more |
 | `pack.max_size` | `pack.read` refuses anything longer (256 MB unless you change it). Lower it for data from a network |
 
-To send several JSON values over one stream, send lines: `encode` never contains a line break, so `io.text(s).write_line(json.encode(v))` pairs with `json.decode(t.read_line(), ...)`.
+To send several JSON values over one stream, send lines: `encode` never contains a line break, so `io.text(s).write_line(json.encode(v))` pairs with `json.decode(try t.read_line(), ...)`.
 
 **The same on every platform.** The format has no trace of the machine: byte order is fixed, ints are 64-bit, floats come back exactly, and text is UTF-8. Line endings and a byte order mark in edited JSON don't matter.
 
-**Versions.** Fields and enum members are saved by name, so you can reorder them. On loading, unknown fields are ignored and missing ones keep their default. Renaming a field or enum member breaks old data.
+**Versions.** Fields and enum members are saved by name, so you can reorder them. On loading, unknown fields are ignored and missing ones keep their default. Renaming an enum member breaks old data, and so does renaming a field, unless you tag it `@rename("old_name")`. Fields tagged `@skip` are left out.
 
 **What becomes what:**
 
-- **A struct behind `Any` or another interface** is saved with its name as `"$type"`, and comes back as that struct. Structs from library modules (`fs.LocalFile`) are refused there, in both directions, so data can't create things like file handles.
+- **A class or struct behind `Any` or another interface** is saved with its name as `"$type"`, and comes back as that type. Types from library modules (`fs.LocalFile`) are refused there, in both directions, so data can't create things like file handles.
 - **Enums** are text, **runes** one-character text, and **binaries** base64 in JSON. Map keys are text in JSON, whatever their type.
 - **`NaN` and infinity** are the texts `"NaN"`, `"Infinity"` and `"-Infinity"` in JSON, which has no numbers for them.
 - **Function and `MessageQueue` fields** are left out, and are at their default after loading.
@@ -967,41 +1113,43 @@ import loki_fs "loki/fs"
 loki_fs.register(vm)          // before vm_load; the runner does this. Needs no SDL
 ```
 
-Two interfaces, `fs.Path` and `fs.File`, stand between a script and wherever its files live. Code that takes an `fs.Path` works with any provider: local folders, a network protocol, or a sandboxed virtual filesystem. The local one is built in:
+Two interfaces, `fs.Path` and `fs.File`, stand between a script and wherever its files live. Code that takes an `fs.Path` works with any provider: local folders, a network protocol, or a sandboxed virtual filesystem. Local folders and zip archives are built in:
 
 ```c
 import "loki:fs";
 import "loki:io";
 
-fs.Path saves = fs.local("saves");             // null if it doesn't exist
-fs.File f = saves.create("slot1.txt", "rw");   // null if it fails: see saves.error
-io.text(f).write("level=3");
-for (fs.Path p : saves.list("*.txt")) print(p.name, io.text(p.open("r")).read_all());
+fs.Path saves = try fs.local("saves");             // .NotFound if it doesn't exist
+fs.File f = try saves.create("slot1.txt", "rw");
+try io.text(f).write("level=3");
+for (fs.Path p : try saves.list("*.txt")) print(p.name, try io.text(try p.open("r")).read_all());
 ```
 
 | `fs.Path` | |
 |---|---|
-| `type`, `name`, `error` | `fs.PathType.File` or `.Directory`; its own name, without the folder; what went wrong in the last call, `""` if nothing |
-| `list(pattern) -> fs.Path[]` | entries matching a `like` pattern (case matters), sorted; `""` or `"*"` for all |
-| `mkdir(name) -> fs.Path` | the new folder, or the one already there |
-| `rmdir(name) -> fs.Path` | removes an empty folder and returns the folder it was in |
-| `create(name, mode) -> fs.File` | makes the file if it's missing, and opens it. An existing file keeps its contents |
-| `open(mode) -> fs.File` | opens the file this path stands for |
+| `type`, `name` | `fs.PathType.File` or `.Directory`; its own name, without the folder |
+| `list(pattern) -> fs.Path[]!` | entries matching a `like` pattern (case matters), sorted; `""` or `"*"` for all |
+| `mkdir(name) -> fs.Path!` | the new folder, or the one already there |
+| `rmdir(name) -> fs.Path!` | removes an empty folder and returns the folder it was in |
+| `create(name, mode) -> fs.File!` | makes the file if it's missing, and opens it. An existing file keeps its contents |
+| `open(mode) -> fs.File!` | opens the file this path stands for |
 
 | `fs.File` | |
 |---|---|
-| `type`, `name`, `error` | as above |
-| `read(int count) -> binary` | the next `count` bytes: fewer at the end of the file, then empty |
-| `write(binary)` | the first call replaces the contents and later calls continue, so a loop can write a file in pieces. With `a` in the mode, every call adds to the end |
+| `type`, `name` | as above |
+| `read(int count) -> binary!` | the next `count` bytes: fewer at the end of the file, then empty |
+| `write(binary) -> void!` | the first call replaces the contents and later calls continue, so a loop can write a file in pieces. With `a` in the mode, every call adds to the end |
 | `close()` | no more reading or writing |
-| `delete()` | |
+| `delete() -> void!` | |
+
+Zip archives (`.zip`, `.pak`) are a second provider: `fs.zip(path)` opens one, read-only unless you add `true`, `fs.zip_create(path)` makes one, and `fs.zip_bytes(binary)` reads one from memory.
 
 A file is an `io.BinaryIO`, so it only deals in bytes. Wrap it with `io.text(file)` to read and write text (see `loki:io` above).
 
 - **Modes** combine `r` (read), `w` (write, delete) and `a` (write at the end). Opening never empties a file. Local files aren't held open between calls, so a forgotten `close()` does no harm, but each call opens the file again: read in large pieces, or through `io.text`, which reads ahead.
-- **Errors** never stop the script. Calls that return a path or file return `null`, `list` returns an empty slice, and `error` says why.
+- **Errors** are `.NotFound`, `.Exists`, `.Denied`, `.Invalid`, `.Closed` or `.Failed`.
 - **Names** are single names. Separators, `..` and characters Windows can't store are refused, so the methods of a path don't name anything outside it. Links are followed, and any script can call `fs.local` on another folder, so this alone is not a sandbox.
-- **Your own provider** is any two structs with these members; interfaces are duck-typed, so nothing has to be declared. Write it in Loki, or as a host library like `loki/fs/fs.odin`.
+- **Your own provider** is any two classes with these members; interfaces are duck-typed, so nothing has to be declared. Write it in Loki, or as a host library like `loki/fs/fs.odin`.
 
 ---
 
@@ -1014,39 +1162,71 @@ loki_net.register(vm)         // before vm_load; the runner does this. Needs no 
 defer loki_net.shutdown()     // before vm_destroy, which waits for spawned functions
 ```
 
-TCP clients and servers. A `net.Connection` is an `io.BinaryIO`, so text, JSON and `loki:pack` work over it as they do on a file:
+TCP clients and servers, and TLS 1.3 clients. A `net.Connection` is an `io.BinaryIO`, so text, JSON and `loki:pack` work over it as they do on a file:
 
 ```c
 import "loki:net";
 import "loki:pack";
 
-net.Connection c = net.connect("localhost", 4000);      // never null: see c.error
-pack.write(c, Move{"ann", 1, 2});
-pack.Result r = pack.read(c, type_of(Move));            // waits for the answer
-c.close();
+net.Connection c = try net.connect("localhost", 4000);
+defer c.close();
+try pack.write(c, Move{"ann", 1, 2});
+Move answer = Move(try pack.read(c, type_of(Move)));        // waits for it
 
-net.Listener server = net.listen("localhost", 4000);    // "" instead accepts other computers too
-net.Connection client = server.accept();                // waits for a client
+net.Listener server = try net.listen("localhost", 4000);    // "" instead accepts other computers too
+net.Connection client = try server.accept();                // waits for a client
 ```
 
 | | |
 |---|---|
-| `net.connect(host, port) -> net.Connection` | gives up after 10 seconds |
-| `net.listen(address, port) -> net.Listener` | port 0 picks a free one |
-| `net.Connection` | `error`, `address`, `port`, `timeout` (ms, 0: none), `read`, `write`, `close`, `ready(ms)`, `finish()` |
-| `net.Listener` | `error`, `address`, `port`, `accept()`, `ready(ms)`, `close()` |
+| `net.connect(host, port) -> net.Connection!` | gives up after 10 seconds |
+| `net.connect_tls(host, port) -> net.Connection!` | the same over TLS 1.3, checked against the system's certificates |
+| `net.listen(address, port) -> net.Listener!` | port 0 picks a free one |
+| `net.Connection` | `address`, `port`, `is_tls`, `timeout` (ms, 0: none), `read`, `write`, `close`, `ready(ms)`, `finish()` |
+| `net.Listener` | `address`, `port`, `accept()`, `ready(ms)`, `close()` |
 
 - **Calls wait.** In a game loop ask `ready(0)` first, or let a spawned function wait. Connections and listeners can be sent to spawned functions, and closing one in another thread ends the wait.
 - **Close what you open.** The other side only notices when you do. The runner closes what is left when the program ends.
-- **No TLS and no UDP.**
+- **No UDP,** and servers can't accept TLS.
 
-`doc/API/net.md` lists every call and error, and `doc/HOWTO/networking.md` has a client, a server, and both ways to network a game.
+`doc/API/net.md` lists every call and error, and `doc/HOWTO/networking.md` has a client, a server, and both ways to network a game. `loki:http`, `loki:nats`, `loki:redis` and `loki:mqtt` are built on these connections.
+
+---
+
+## More modules
+
+`doc/API` has a page for each. These are part of every VM:
+
+| | |
+|---|---|
+| [`loki:math`](doc/API/math.md) | noise (simplex, fractal, ridged, cellular, tileable), easing curves, and a random generator you can seed and save |
+| [`loki:regex`](doc/API/regex.md) | find, replace and split with regular expressions |
+| [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
+| [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |
+| [`loki:uuid`](doc/API/uuid.md) | UUIDs, version 4 and 7 |
+| [`loki:argparse`](doc/API/argparse.md) | command-line options, subcommands and `--help` |
+
+These are host packages, registered like `loki_fs`. Both runners include them:
+
+| | |
+|---|---|
+| [`loki:http`](doc/API/http.md) | HTTP and HTTPS requests, and WebSockets, as a client |
+| [`loki:nats`](doc/API/nats.md), [`loki:redis`](doc/API/redis.md), [`loki:mqtt`](doc/API/mqtt.md) | clients for these message brokers and stores |
+| [`loki:data`](doc/API/data.md) | SQLite, and columnar tables for large amounts of data, both queried with `from` |
+| [`loki:time`](doc/API/time.md) | dates, times, durations, time zones, and display in the user's locale |
+| [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
+| [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
+| [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
+| [`loki:ui`, `loki:ui_themes`](doc/API/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
+
+`loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene. It needs the `loki` runner.
 
 ---
 
 ## Limitations / ideas for next steps
 
-- Captured variables are copies. Capture a struct to share mutable state.
+- Captured variables are copies. Capture a class to share mutable state.
+- No coroutines yet: a function can't pause and carry on in the next frame.
 - `fn(int) -> int[]` returns an `int[]`. Write a slice of non-void functions through a typedef: `typedef fn(int) -> int F;  F[] fs;`.
 - Patterns backtrack, so a pattern with many stars against a long string can be slow. That's fine for commands and file names.
 - Character functions scan from the start of the string: `char_at`, `substr` and slice checks are O(n) in the string's length. That's fine for UI text, but loop with `for (string ch : s)` over long text instead of calling `char_at` in a loop.
