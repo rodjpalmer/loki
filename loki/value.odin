@@ -832,18 +832,21 @@ slice_exclusive :: #force_inline proc(a: ^Array_Obj) -> bool { return a.rc <= 2 
 
 // Make sure `s` is the tail of its backing array so it can grow in place;
 // otherwise copy its elements into a fresh backing array first. This keeps a
-// push from overwriting elements that another, longer view can see.
+// push from overwriting elements that another, longer view can see. With
+// `exclusive` it also copies if any other slice shares the array: for changes
+// to elements that are already there.
 @(private)
-slice_own_tail :: proc(s: ^Value, elem: ^Type) -> ^Array_Obj {
+slice_own_tail :: proc(s: ^Value, elem: ^Type, exclusive := false) -> ^Array_Obj {
 	if s.obj == nil {
 		s^ = new_array(elem, 0)
 		return (^Array_Obj)(s.obj)
 	}
 	a := (^Array_Obj)(s.obj)
+	in_place := !exclusive || slice_exclusive(a)
 	if is_packed_slice(elem) {
 		stride := elem.byte_size
 		total_elems := len(a.raw) / stride if stride > 0 else int(s.off) + int(s.len)
-		if int(s.off) + int(s.len) == total_elems do return a
+		if in_place && int(s.off) + int(s.len) == total_elems do return a
 		nv := new_array(elem, int(s.len))
 		na := (^Array_Obj)(nv.obj)
 		if stride > 0 && s.len > 0 {
@@ -854,7 +857,7 @@ slice_own_tail :: proc(s: ^Value, elem: ^Type) -> ^Array_Obj {
 		release(old)
 		return na
 	}
-	if int(s.off) + int(s.len) == len(a.items) do return a
+	if in_place && int(s.off) + int(s.len) == len(a.items) do return a
 
 	nv := new_array(elem, 0)
 	na := (^Array_Obj)(nv.obj)
@@ -931,7 +934,7 @@ slice_clear :: proc(s: ^Value) {
 }
 
 slice_remove :: proc(s: ^Value, idx: int, elem: ^Type) {
-	a := slice_own_tail(s, elem)
+	a := slice_own_tail(s, elem, exclusive = true)
 	i := int(s.off) + idx
 	if is_packed_slice(elem) {
 		stride := elem.byte_size
@@ -1061,13 +1064,14 @@ zero_value :: proc(t: ^Type) -> (v: Value) {
 }
 
 // Structural value equality (for value structs, PODs, maps, and boxed values).
-val_equal :: proc(a, b: Value) -> bool {
+// `nan_equal` makes NaN equal to NaN, as queries group them.
+val_equal :: proc(a, b: Value, nan_equal := false) -> bool {
 	if a.kind != b.kind do return false
 	switch a.kind {
 	case .Nil:       return true
 	case .Int:       return a.i == b.i
 	case .UInt:      return a.uv == b.uv
-	case .Float:     return a.f == b.f
+	case .Float:     return a.f == b.f || (nan_equal && a.f != a.f && b.f != b.f)
 	case .Bool:      return a.b == b.b
 	case .Str, .Bin: return str_view(a) == str_view(b)
 	case .Type:      return a.type == b.type
@@ -1084,14 +1088,14 @@ val_equal :: proc(a, b: Value) -> bool {
 			for i in 0 ..< t.array_len {
 				fa := unpack_value(t.elem, ab[i * stride : (i + 1) * stride])
 				fb := unpack_value(t.elem, bb[i * stride : (i + 1) * stride])
-				if !val_equal(fa, fb) do return false
+				if !val_equal(fa, fb, nan_equal) do return false
 			}
 			return true
 		}
 		for f in t.fields {
 			fa := unpack_value(f.type, ab[f.byte_off : f.byte_off + f.type.byte_size])
 			fb := unpack_value(f.type, bb[f.byte_off : f.byte_off + f.type.byte_size])
-			if !val_equal(fa, fb) do return false
+			if !val_equal(fa, fb, nan_equal) do return false
 		}
 		return true
 	case .Pod:
@@ -1105,7 +1109,7 @@ val_equal :: proc(a, b: Value) -> bool {
 			for i in 0 ..< pa.type.array_len {
 				fa := unpack_value(pa.type.elem, pa.data[i * stride : (i + 1) * stride])
 				fb := unpack_value(pa.type.elem, pb.data[i * stride : (i + 1) * stride])
-				eq := val_equal(fa, fb)
+				eq := val_equal(fa, fb, nan_equal)
 				release(fa)
 				release(fb)
 				if !eq do return false
@@ -1115,7 +1119,7 @@ val_equal :: proc(a, b: Value) -> bool {
 		for f in pa.type.fields {
 			fa := unpack_value(f.type, pa.data[f.byte_off : f.byte_off + f.type.byte_size])
 			fb := unpack_value(f.type, pb.data[f.byte_off : f.byte_off + f.type.byte_size])
-			eq := val_equal(fa, fb)
+			eq := val_equal(fa, fb, nan_equal)
 			release(fa)
 			release(fb)
 			if !eq do return false
@@ -1127,7 +1131,7 @@ val_equal :: proc(a, b: Value) -> bool {
 		sb := (^Struct_Obj)(b.obj)
 		if sa.type != sb.type || !sa.type.is_value do return false
 		for i in 0 ..< len(sa.fields) {
-			if !val_equal(sa.fields[i], sb.fields[i]) do return false
+			if !val_equal(sa.fields[i], sb.fields[i], nan_equal) do return false
 		}
 		return true
 	case .Slice:

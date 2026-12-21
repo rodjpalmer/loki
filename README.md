@@ -97,6 +97,7 @@ examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
+tests/            regression tests: tests/run.sh runs them all with loki-cli
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
 tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu

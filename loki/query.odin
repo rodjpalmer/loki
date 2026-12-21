@@ -777,8 +777,7 @@ q_hash_value :: proc(v: Value) -> u64 {
 		x ~= x >> 31
 		return x
 	case .Float:
-		f := 0.0 if v.f == 0.0 else v.f
-		x := transmute(u64)f
+		x := float_hash_bits(v.f)
 		x ~= x >> 30
 		x *= 0xbf58476d1ce4e5b9
 		x ~= x >> 27
@@ -838,7 +837,7 @@ q_equal_value :: proc(a, b: Value) -> bool {
 	case .Float:     return a.f == b.f || (math.is_nan(a.f) && math.is_nan(b.f))
 	case .Bool:      return a.b == b.b
 	case .Str, .Bin: return str_view(a) == str_view(b)
-	case .Packed, .Pod: return val_equal(a, b)
+	case .Packed, .Pod: return val_equal(a, b, nan_equal = true)
 	case .Struct:
 		if a.obj == b.obj do return true
 		sa, sb := (^Struct_Obj)(a.obj), (^Struct_Obj)(b.obj)

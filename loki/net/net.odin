@@ -8,12 +8,12 @@
 //
 // Every socket is non-blocking underneath. Calls that wait do so in short
 // slices (SLICE_MS), so closing the connection, or shutdown(), ends them.
+// TLS connections are the exception: see tls.odin.
 package loki_net
 
 import "base:runtime"
 import "core:crypto/tls"
 import "core:fmt"
-import "core:io"
 import "core:net"
 import "core:sync"
 import "core:time"
@@ -118,7 +118,7 @@ shutdown :: proc() {
 	sync.mutex_lock(&table.mutex)
 	defer sync.mutex_unlock(&table.mutex)
 	sync.atomic_store(&table.stopping, true)
-	for _, e in table.entries do retire(e)
+	for _, e in table.entries do if retire(e) do destroy(e)
 	delete(table.entries)
 	table.entries = nil
 }
@@ -132,9 +132,9 @@ shutdown :: proc() {
 @(private)
 Entry :: struct {
 	sock:     net.TCP_Socket,
-	tls_sock: ^tls.Socket, // non-nil for TLS connections
-	users:    int,         // calls using it now; guarded by table.mutex
-	closed:   bool,        // atomic
+	tls:      ^Tls_Conn, // non-nil for TLS connections
+	users:    int,       // calls using it now; guarded by table.mutex
+	closed:   bool,      // atomic
 }
 
 @(private)
@@ -150,23 +150,19 @@ table: Table
 
 // Takes over the socket. 0 if shutdown() has run.
 @(private)
-add :: proc(sock: net.TCP_Socket, tls_sock: ^tls.Socket = nil) -> i64 {
+add :: proc(sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
 	sync.mutex_lock(&table.mutex)
 	defer sync.mutex_unlock(&table.mutex)
 	if sync.atomic_load(&table.stopping) {
-		if tls_sock != nil {
-			tls.close(tls_sock)
-			free(tls_sock, runtime.heap_allocator())
-		} else {
-			net.close(sock)
-		}
+		if conn != nil do tls_destroy(conn)
+		else do net.close(sock)
 		return 0
 	}
 	// Entries outlive the VM that made them, so they don't use its allocator.
 	if table.entries == nil do table.entries = make(map[i64]^Entry, runtime.heap_allocator())
 	e := new(Entry, runtime.heap_allocator())
 	e.sock = sock
-	e.tls_sock = tls_sock
+	e.tls = conn
 	table.last += 1
 	table.entries[table.last] = e
 	return table.last
@@ -186,31 +182,28 @@ acquire :: proc(self: loki.Value) -> ^Entry {
 @(private)
 release :: proc(e: ^Entry) {
 	sync.mutex_lock(&table.mutex)
-	defer sync.mutex_unlock(&table.mutex)
 	e.users -= 1
-	if e.users == 0 && sync.atomic_load(&e.closed) do destroy(e)
+	last := e.users == 0 && sync.atomic_load(&e.closed)
+	sync.mutex_unlock(&table.mutex)
+	if last do destroy(e)
 }
 
 // Closes an entry that has left the table; the last call using it frees it.
-// The mutex must be held.
+// The mutex must be held. True if nothing uses it: the caller must destroy() it,
+// best without the mutex, because ending a TLS connection can take a moment.
 @(private)
-retire :: proc(e: ^Entry) {
+retire :: proc(e: ^Entry) -> (unused: bool) {
 	sync.atomic_store(&e.closed, true)
-	if e.users == 0 {
-		destroy(e)
-	} else {
-		_ = net.shutdown(e.sock, .Both) // wakes the calls waiting on it
-	}
+	if e.users == 0 do return true
+	// Wakes the calls waiting on it. Those on TLS look at `closed` by themselves.
+	if e.tls == nil do _ = net.shutdown(e.sock, .Both)
+	return false
 }
 
 @(private)
 destroy :: proc(e: ^Entry) {
-	if e.tls_sock != nil {
-		tls.close(e.tls_sock)
-		free(e.tls_sock, runtime.heap_allocator())
-	} else {
-		net.close(e.sock)
-	}
+	if e.tls != nil do tls_destroy(e.tls)
+	else do net.close(e.sock)
 	free(e, runtime.heap_allocator())
 }
 
@@ -301,20 +294,20 @@ describe :: proc(err: net.Network_Error) -> (loki.Error_Kind, string) {
 }
 
 @(private)
-new_connection :: proc(vm: ^loki.VM, sock: net.TCP_Socket, peer: net.Endpoint, tls_sock: ^tls.Socket = nil) -> loki.Value {
+new_connection :: proc(vm: ^loki.VM, sock: net.TCP_Socket, peer: net.Endpoint, conn: ^Tls_Conn = nil) -> loki.Value {
 	_ = net.set_option(sock, .TCP_Nodelay, true) // small messages go out at once
-	if tls_sock == nil {
+	if conn == nil {
 		if err := net.set_blocking(sock, false); err != nil {
 			net.close(sock)
 			kind, text := describe(err)
 			return loki.vm_fail(vm, kind, "%s", text)
 		}
 	}
-	h := add(sock, tls_sock)
+	h := add(sock, conn)
 	if h == 0 do return closed(vm)
 	v := loki.vm_new_struct(vm, "net.Connection")
 	loki.struct_set(v, "handle", loki.int_value(h))
-	loki.struct_set(v, "is_tls", loki.bool_value(tls_sock != nil))
+	loki.struct_set(v, "is_tls", loki.bool_value(conn != nil))
 	set_endpoint(vm, v, peer)
 	return v
 }
@@ -357,19 +350,11 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 		sock, s := dial(ep, d)
 		if s == .Connected {
 			if !use_tls do return new_connection(vm, sock, ep)
-			ts := new(tls.Socket, runtime.heap_allocator())
-			terr := tls.client_handshake(
-				ts, sock, host,
-				store = nil,
-				unsafe_skip_verify = insecure,
-				allocator = runtime.heap_allocator(),
-			)
-			if terr != nil {
-				tls.close(ts)
-				free(ts, runtime.heap_allocator())
-				return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
-			}
-			return new_connection(vm, sock, ep, ts)
+			conn, w, terr := tls_connect(sock, host, insecure, d)
+			if w == .Timed_Out do return loki.vm_fail(vm, .Timeout, "%s:%d: timed out in the TLS handshake", host, port)
+			if w == .Closed do return closed(vm)
+			if conn == nil do return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
+			return new_connection(vm, sock, ep, conn)
 		}
 		// The first address tells best what is wrong.
 		if state == .Failed do state = s
@@ -434,20 +419,13 @@ conn_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if count == 0 do return loki.vm_binary(vm, nil)
 	buf := make([]u8, min(count, CHUNK))
 	defer delete(buf)
-	if e.tls_sock != nil {
-		if sync.atomic_load(&e.closed) do return closed(vm)
-		n, terr := tls.recv(e.tls_sock, buf)
-		if terr == nil {
-			if n == 0 && sync.atomic_load(&e.closed) do return closed(vm)
-			return loki.vm_binary(vm, buf[:n])
-		}
-		if terr == tls.Protocol_Error.Close_Notify || terr == io.Error.EOF {
-			return loki.vm_binary(vm, buf[:n])
-		}
-		if sync.atomic_load(&e.closed) || terr == io.Error.Closed do return closed(vm)
+	d := deadline(timeout_of(self))
+	if e.tls != nil {
+		n, w, terr := tls_read(e, buf, d)
+		if w != .Ready do return not_ready(vm, w)
+		if terr == nil || terr == tls.Protocol_Error.Close_Notify do return loki.vm_binary(vm, buf[:n])
 		return loki.vm_fail(vm, .Failed, "TLS read error: %v", terr)
 	}
-	d := deadline(timeout_of(self))
 	for {
 		if sync.atomic_load(&e.closed) do return closed(vm)
 		n, err := net.recv_tcp(e.sock, buf)
@@ -469,19 +447,16 @@ conn_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	e := acquire(self)
 	if e == nil do return closed(vm)
 	defer release(e)
-	if e.tls_sock != nil {
+	limit := timeout_of(self)
+	if e.tls != nil {
 		for len(data) > 0 {
-			if sync.atomic_load(&e.closed) do return closed(vm)
-			n, terr := tls.send(e.tls_sock, data[:min(len(data), CHUNK)])
+			n, w, terr := tls_write(e, data, deadline(limit))
+			if w != .Ready do return not_ready(vm, w)
+			if terr != nil do return loki.vm_fail(vm, .Failed, "TLS write error: %v", terr)
 			data = data[n:]
-			if terr != nil {
-				if sync.atomic_load(&e.closed) || terr == io.Error.Closed do return closed(vm)
-				return loki.vm_fail(vm, .Failed, "TLS write error: %v", terr)
-			}
 		}
 		return {}
 	}
-	limit := timeout_of(self)
 	d := deadline(limit)
 	for len(data) > 0 {
 		if sync.atomic_load(&e.closed) do return closed(vm)
@@ -512,7 +487,9 @@ handle_ready :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	e := acquire(a[0])
 	if e == nil do return loki.bool_value(true) // the next call fails at once
 	defer release(e)
-	return loki.bool_value(wait(e, .Read, deadline(a[1].i)) != .Timed_Out)
+	d := deadline(a[1].i)
+	w := tls_ready(e, d) if e.tls != nil else wait(e, .Read, d)
+	return loki.bool_value(w != .Timed_Out)
 }
 
 // Closing twice is fine.
@@ -520,11 +497,14 @@ handle_ready :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 close_handle :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	h, _ := loki.struct_field(a[0], "handle")
 	sync.mutex_lock(&table.mutex)
-	defer sync.mutex_unlock(&table.mutex)
-	if e, ok := table.entries[loki.as_int(h)]; ok {
+	e, ok := table.entries[loki.as_int(h)]
+	unused := false
+	if ok {
 		delete_key(&table.entries, loki.as_int(h))
-		retire(e)
+		unused = retire(e)
 	}
+	sync.mutex_unlock(&table.mutex)
+	if unused do destroy(e)
 	return {}
 }
 

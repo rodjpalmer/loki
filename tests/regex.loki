@@ -1,0 +1,29 @@
+import "loki:regex";
+
+// Every match as "start-end", then the pieces split() gives.
+string! show(string p, string t, string f = "") {
+    string s = "";
+    for (regex.Match m : try regex.find_all(p, t, f)) s += format("{}-{} ", m.start, m.end);
+    for (string part : try regex.split(p, t, f)) s += "[" + part + "]";
+    return s;
+}
+test "^ matches only at the start" {
+    assert(try show("^", "éx") == "0-0 [][éx]");
+    assert(try show("^a", "aaa") == "0-1 [][aa]");
+}
+test "$ matches once" { assert(try show("$", "abc") == "3-3 [abc][]"); }
+test "empty matches keep characters whole" {
+    assert(try show("", "éx") == "0-0 2-2 3-3 [][é][x][]");
+    assert(try show("x*", "éxxé") == "0-0 2-4 4-4 6-6 [][é][][é][]");
+    assert(try show("\\B", "aé x") == "3-3 [aé][ x]");
+    assert(try show("", "") == "0-0 [][]");
+}
+test "word boundaries see what comes before" {
+    assert(try show("\\bfoo", "foofoo foo") == "0-3 7-10 [][foo ][]");
+}
+test "ordinary matches" {
+    assert(try show("[0-9]+", "a12b345") == "1-3 4-7 [a][b][]");
+    assert(try show("a*", "baac") == "0-0 1-3 3-3 4-4 [][b][][c][]");
+    assert(try show(".", "éx", "u") == "0-2 2-3 [][][]");
+    assert(try regex.replace_all("a+", "baac", "<$0>") == "b<aa>c");
+}

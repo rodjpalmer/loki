@@ -285,6 +285,7 @@ key_text :: proc(k: Value, t: ^Type, buf: []u8) -> string {
 	case .Enum:
 		if name, ok := enum_name(t, k.i); ok do return name
 	}
+	if k.kind == .UInt do return strconv.write_uint(buf, k.uv, 10)
 	return strconv.write_int(buf, k.i, 10)
 }
 
@@ -294,7 +295,8 @@ enc_map_key :: proc(e: ^Encoder, k: Value, t: ^Type) {
 	if e.format == .Pack {
 		#partial switch t.kind {
 		case .Int:
-			enc_int(e, k.i)
+			if k.kind == .UInt do enc_uint(e, k.uv)
+			else do enc_int(e, k.i)
 			return
 		case .Bool:
 			enc_bool(e, k.b)
@@ -547,14 +549,16 @@ base64_decode :: proc(s: string, allocator: mem.Allocator) -> ([]u8, bool) {
 // ---------------------------------------------------------------------------
 
 @(private)
-Node_Type :: enum u8 { Null, Bool, Int, Float, Str, Bin, Array, Map }
+Node_Type :: enum u8 { Null, Bool, Int, UInt, Float, Str, Bin, Array, Map }
 
 @(private)
 Data_Node :: struct {
 	type:  Node_Type,
 	at:    int, // offset in the input, for error messages
 	i:     i64, // Int, Bool
+	u:     u64, // UInt: a whole number above max(i64)
 	f:     f64,
+	big:   bool, // Float: written as a whole number, but too big for 64 bits
 	s:     string, // Str, Bin
 	items: [dynamic]Data_Node, // Array; Map: key, value, key, value, ...
 }
@@ -704,7 +708,7 @@ json_number :: proc(d: ^Decoder) -> (n: Data_Node, ok: bool) {
 	if is_int {
 		x: u64
 		fits := true
-		limit := u64(1 << 63) if neg else u64(1 << 63 - 1)
+		limit := u64(1 << 63) if neg else max(u64)
 		for c in transmute([]u8)whole {
 			digit := u64(c - '0')
 			if x > (limit - digit) / 10 {
@@ -712,6 +716,11 @@ json_number :: proc(d: ^Decoder) -> (n: Data_Node, ok: bool) {
 				break
 			}
 			x = x * 10 + digit
+		}
+		if fits && !neg && x > u64(max(i64)) {
+			n.type = .UInt
+			n.u = x
+			return n, true
 		}
 		if fits {
 			n.type = .Int
@@ -726,6 +735,7 @@ json_number :: proc(d: ^Decoder) -> (n: Data_Node, ok: bool) {
 	}
 	n.type = .Float
 	n.f = f
+	n.big = is_int
 	return n, true
 }
 
@@ -844,8 +854,8 @@ pack_node :: proc(d: ^Decoder) -> (n: Data_Node, ok: bool) {
 	case 0xcc ..= 0xcf:
 		x := pack_be(d, 1 << (tag - 0xcc)) or_return
 		if x > u64(max(i64)) { // doesn't fit an int
-			n.type = .Float
-			n.f = f64(x)
+			n.type = .UInt
+			n.u = x
 		} else {
 			n.type = .Int
 			n.i = i64(x)
@@ -898,7 +908,7 @@ node_name :: proc(n: ^Data_Node) -> string {
 	switch n.type {
 	case .Null:  return "null"
 	case .Bool:  return "true or false"
-	case .Int:   return "a whole number"
+	case .Int, .UInt: return "a whole number"
 	case .Float: return "a number"
 	case .Str:   return "text"
 	case .Bin:   return "bytes"
@@ -906,6 +916,51 @@ node_name :: proc(n: ^Data_Node) -> string {
 	case .Map:   return "an object"
 	}
 	return "?"
+}
+
+// A number for an int type, or an error if the type can't hold it.
+@(private)
+dec_int :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool) {
+	lo, hi := min(i64), u64(max(i64))
+	switch t.scalar {
+	case .I8:  lo, hi = i64(min(i8)), u64(max(i8))
+	case .I16: lo, hi = i64(min(i16)), u64(max(i16))
+	case .I32: lo, hi = i64(min(i32)), u64(max(i32))
+	case .U8:  lo, hi = 0, u64(max(u8))
+	case .U16: lo, hi = 0, u64(max(u16))
+	case .U32: lo, hi = 0, u64(max(u32))
+	case .U64: lo, hi = 0, max(u64)
+	case .None, .Bool, .I64, .F32, .F64:
+	}
+
+	neg: i64 // the number, if it's below zero
+	pos: u64 // and if it isn't
+	fits := true
+	#partial switch n.type {
+	case .Int:  if n.i < 0 do neg = n.i
+	            else do pos = u64(n.i)
+	case .UInt: pos = n.u
+	case .Float: // 1e3 and 2.0 are whole numbers too
+		LIMIT :: 9223372036854775808.0 // 2^63
+		switch {
+		case n.big:                    fits = false
+		case n.f != math.trunc(n.f):   return {}, dec_fail(d, n.at, "expected a '%s', got a number", type_name(t))
+		case n.f < -LIMIT || n.f >= 2 * LIMIT: fits = false
+		case n.f < 0:                  neg = i64(n.f)
+		case:                          pos = u64(n.f)
+		}
+	case: return {}, dec_fail(d, n.at, "expected a '%s', got %s", type_name(t), node_name(n))
+	}
+	if !fits || neg < lo || pos > hi do return {}, dec_fail(d, n.at, "the number is out of range for '%s'", type_name(t))
+	v := val_int(neg if neg < 0 else i64(pos)) // the same bits, which a u64 reads back
+	return narrow_value(v, t.scalar), true
+}
+
+@(private)
+dec_float :: proc(d: ^Decoder, n: ^Data_Node, f: f64, t: ^Type) -> (out: Value, ok: bool) {
+	v := narrow_value(val_float(f), t.scalar)
+	if math.is_inf(v.f) && !math.is_inf(f) do return {}, dec_fail(d, n.at, "the number is out of range for '%s'", type_name(t))
+	return v, true
 }
 
 // An owned value of type `t`, or false with nothing to release.
@@ -919,17 +974,12 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 	}
 
 	#partial switch t.kind {
-	case .Int:
-		#partial switch n.type {
-		case .Int: return narrow_value(val_int(n.i), t.scalar), true
-		case .Float:
-			LIMIT :: 9223372036854775808.0 // 2^63
-			if n.f == math.trunc(n.f) && n.f >= -LIMIT && n.f < LIMIT do return narrow_value(val_int(i64(n.f)), t.scalar), true
-		}
+	case .Int: return dec_int(d, n, t)
 	case .Float:
 		#partial switch n.type {
-		case .Float: return narrow_value(val_float(n.f), t.scalar), true
-		case .Int:   return narrow_value(val_float(f64(n.i)), t.scalar), true
+		case .Float: return dec_float(d, n, n.f, t)
+		case .Int:   return dec_float(d, n, f64(n.i), t)
+		case .UInt:  return dec_float(d, n, f64(n.u), t)
 		case .Str:
 			switch n.s {
 			case "NaN":       return narrow_value(val_float(math.nan_f64()), t.scalar), true
@@ -1089,7 +1139,10 @@ dec_key :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool) 
 		case .Int:
 			num := Decoder{format = .Json, s = n.s}
 			if n.s != "" && (n.s[0] == '-' || (n.s[0] >= '0' && n.s[0] <= '9')) {
-				if x, good := json_number(&num); good && x.type == .Int && num.i == len(n.s) do return val_int(x.i), true
+				if x, good := json_number(&num); good && num.i == len(n.s) && (x.type == .Int || x.type == .UInt || x.big) {
+					x.at = n.at
+					return dec_int(d, &x, t)
+				}
 			}
 			return {}, dec_fail(d, n.at, "'%s' is not a whole number", n.s)
 		case .Bool:
@@ -1130,6 +1183,7 @@ dec_any :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool) 
 		case .Null:  return {}, true
 		case .Bool:  return val_bool(n.i != 0), true
 		case .Int:   return val_int(n.i), true
+		case .UInt:  return val_float(f64(n.u)), true // doesn't fit an int
 		case .Float: return val_float(n.f), true
 		case .Str:   return make_string(n.s), true
 		case .Bin:   return make_binary(transmute([]u8)n.s), true
@@ -1144,6 +1198,7 @@ dec_any :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool) 
 				#partial switch key.type {
 				case .Str:  k = make_string(key.s)
 				case .Int:  k = make_string(strconv.write_int(buf[:], key.i, 10))
+				case .UInt: k = make_string(strconv.write_uint(buf[:], key.u, 10))
 				case .Bool: k = make_string("true" if key.i != 0 else "false")
 				case:
 					release(out)

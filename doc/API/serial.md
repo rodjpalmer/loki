@@ -43,4 +43,5 @@ import "loki:pack";
 - Fields and enum members are saved by name. On loading, unknown fields are ignored and missing ones keep their default.
 - Field tags on `class` and `struct` are honored by both `loki:json` and `loki:pack`: `@skip` omits the field from encoding and decoding, and `@rename("wire_name")` uses `wire_name` as the serialized key.
 - A `class` or `struct` held in an interface or `Any` is saved with its name as `"$type"`, and comes back as that type. Decoding `null` is allowed for `class`es and rejected for value `struct`s.
+- A number that doesn't fit the type asked for (`128` for an `i8`, `-1` for a `u64`, `1.5` for an `int`) is an `.Invalid` error, never wrapped or cut off. With `null` as the type, a whole number too big for an `int` becomes a `float`.
 - With `null` as the type, objects become `json.Object` (`map[string]Any`) and lists `json.Array` (`Any[]`). `loki:pack` has the same two.

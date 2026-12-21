@@ -36,6 +36,14 @@ new_map :: proc(t: ^Type) -> Value {
 	return val_obj(.Map, &m.hdr)
 }
 
+// Bits to hash a float by: the same for -0.0 and 0.0, and for every NaN.
+@(private)
+float_hash_bits :: #force_inline proc(f: f64) -> u64 {
+	if f == 0 do return 0
+	if f != f do return 0x7ff8_0000_0000_0000
+	return transmute(u64)f
+}
+
 @(private)
 hash_key :: proc(k: Value) -> u64 {
 	#partial switch k.kind {
@@ -49,8 +57,7 @@ hash_key :: proc(k: Value) -> u64 {
 	case .Bool:
 		return u64(0x9e3779b97f4a7c15) if k.b else u64(0x632be59bd9b4e019)
 	case .Float:
-		f := 0.0 if k.f == 0.0 else k.f // normalize -0.0 == +0.0
-		x := transmute(u64)f
+		x := float_hash_bits(k.f)
 		x ~= x >> 30
 		x *= 0xbf58476d1ce4e5b9
 		x ~= x >> 27

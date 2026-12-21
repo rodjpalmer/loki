@@ -1,0 +1,32 @@
+#!/bin/sh
+# Runs every test here:  tests/run.sh [runner]     (default: ./loki-cli.exe or ./loki-cli)
+# The TLS tests need openssl, and are skipped without it.
+cd "$(dirname "$0")/.." || exit 1
+cli=${1:-./loki-cli}
+failed=0
+for f in tests/*.loki; do
+    echo "== $f"
+    "$cli" -test "$f" || failed=1
+done
+if command -v openssl >/dev/null; then
+    tmp=$(mktemp -d)
+    # // keeps Git Bash from taking the name for a path
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 2 -subj "//CN=localhost" 2>/dev/null ||
+        openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 2 -subj "/CN=localhost" 2>/dev/null
+    # -rev answers every line with the same line backwards
+    openssl s_server -accept 47312 -cert "$tmp/cert.pem" -key "$tmp/key.pem" -tls1_3 -rev -quiet >/dev/null 2>&1 &
+    server=$!
+    sleep 1
+    echo "== tests/tls"
+    "$cli" tests/tls/handshake.loki & a=$!
+    "$cli" tests/tls/timeouts.loki & b=$!
+    wait $a || failed=1
+    wait $b || failed=1
+    kill $server
+    rm -f "$tmp/key.pem" "$tmp/cert.pem"
+    rmdir "$tmp"
+else
+    echo "== tests/tls skipped: no openssl"
+fi
+[ $failed = 0 ] && echo "all passed" || echo "FAILED"
+exit $failed

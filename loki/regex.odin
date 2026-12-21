@@ -14,6 +14,9 @@ import "core:fmt"
 import "core:strings"
 import "core:sync"
 import "core:text/regex"
+import "core:text/regex/common"
+import "core:text/regex/virtual_machine"
+import "core:unicode/utf8"
 
 REGEX_MODULE :: `
 // loki:regex — regular expressions (PCRE-like, backed by Odin core:text/regex).
@@ -142,26 +145,77 @@ make_match_value :: proc(vm: ^VM, cap: regex.Capture) -> Value {
 	return m
 }
 
+// The first match at `offset` or later. Unlike matching text[offset:], this
+// lets ^ and \b see what comes before. An empty match inside a character is
+// skipped, so cutting the text at a match never breaks one.
+@(private)
+re_match_from :: proc(re: regex.Regular_Expression, text: string, offset: int) -> (cap: regex.Capture, ok: bool) {
+	context.allocator = context.temp_allocator
+	at := offset
+	for {
+		m := virtual_machine.create(re.program, text)
+		m.class_data = re.class_data
+		m.string_pointer = at
+		if at > 0 {
+			if .Unicode in re.flags {
+				m.current_rune, _ = utf8.decode_last_rune_in_string(text[:at])
+			} else {
+				m.current_rune = rune(text[at - 1])
+			}
+			m.last_rune = m.current_rune
+		}
+		saved: ^[2 * common.MAX_CAPTURE_GROUPS]int
+		// At the end there is no byte to look at; only this mode checks that.
+		if .Unicode in re.flags || at == len(text) {
+			saved, ok = virtual_machine.run(&m, true)
+		} else {
+			saved, ok = virtual_machine.run(&m, false)
+		}
+		if !ok || saved == nil do return {}, ok
+
+		if s, e := saved[0], saved[1]; s == e && !on_char_boundary(text, s) {
+			at = s + 1
+			for !on_char_boundary(text, at) do at += 1
+			continue
+		}
+		groups := make([dynamic]string)
+		pos := make([dynamic][2]int)
+		for i := 0; i < len(saved); i += 2 {
+			a, b := saved[i], saved[i + 1]
+			if a == -1 || b == -1 do continue
+			append(&groups, text[a:b])
+			append(&pos, [2]int{a, b})
+		}
+		return {pos = pos[:], groups = groups[:]}, true
+	}
+}
+
+// False between the bytes of one UTF-8 character. Bytes that aren't UTF-8
+// count as a character each.
+@(private)
+on_char_boundary :: proc(text: string, at: int) -> bool {
+	if at <= 0 || at >= len(text) || text[at] & 0xC0 != 0x80 do return true
+	for start := at - 1; start >= max(0, at - 3); start -= 1 {
+		if text[start] & 0xC0 == 0x80 do continue
+		_, w := utf8.decode_rune_in_string(text[start:])
+		return start + w <= at
+	}
+	return true
+}
+
 @(private)
 re_exec_find_all :: proc(re: regex.Regular_Expression, text: string) -> [dynamic]regex.Capture {
 	out := make([dynamic]regex.Capture, context.temp_allocator)
 	offset := 0
 	for offset <= len(text) {
-		cap, matched := regex.match(re, text[offset:], context.temp_allocator, context.temp_allocator)
+		cap, matched := re_match_from(re, text, offset)
 		if !matched || len(cap.pos) == 0 do break
-		// Shift positions from slice-relative to full-text offsets.
-		for i in 0 ..< len(cap.pos) {
-			cap.pos[i][0] += offset
-			cap.pos[i][1] += offset
-		}
 		append(&out, cap)
-		next := cap.pos[0][1]
-		if next <= offset {
-			// Guard against zero-length matches making infinite loops: advance by 1 byte.
-			if offset >= len(text) do break
+		offset = cap.pos[0][1]
+		if cap.pos[0][0] == offset {
+			// An empty match: go on after the next character, or it would be found again.
 			offset += 1
-		} else {
-			offset = next
+			for !on_char_boundary(text, offset) do offset += 1
 		}
 	}
 	return out
@@ -194,7 +248,7 @@ write_replacement :: proc(b: ^strings.Builder, repl: string, cap: regex.Capture)
 re_do_replace :: proc(re: regex.Regular_Expression, text, repl: string, all: bool) -> string {
 	b := strings.builder_make(context.temp_allocator)
 	if !all {
-		cap, matched := regex.match(re, text, context.temp_allocator, context.temp_allocator)
+		cap, matched := re_match_from(re, text, 0)
 		if !matched || len(cap.pos) == 0 do return text
 		strings.write_string(&b, text[:cap.pos[0][0]])
 		write_replacement(&b, repl, cap)
@@ -252,7 +306,7 @@ register_regex :: proc(vm: ^VM) {
 	vm_bind(vm, "regex.find", proc(vm: ^VM, a: []Value) -> Value {
 		re, err, ok := compile_or_get_regex(str_view(a[0]), str_view(a[2]))
 		if !ok do return vm_fail(vm, .Invalid, "%s", err)
-		cap, matched := regex.match(re, str_view(a[1]), context.temp_allocator, context.temp_allocator)
+		cap, matched := re_match_from(re, str_view(a[1]), 0)
 		if !matched do return {}
 		return make_match_value(vm, cap)
 	})
@@ -295,7 +349,7 @@ register_regex :: proc(vm: ^VM) {
 	vm_bind(vm, "regex.__re_find", proc(vm: ^VM, a: []Value) -> Value {
 		re, err, ok := compile_or_get_regex(str_view(a[0]), str_view(a[1]))
 		if !ok { vm_raise(vm, "%s", err); return {} }
-		cap, matched := regex.match(re, str_view(a[2]), context.temp_allocator, context.temp_allocator)
+		cap, matched := re_match_from(re, str_view(a[2]), 0)
 		if !matched do return {}
 		return make_match_value(vm, cap)
 	})

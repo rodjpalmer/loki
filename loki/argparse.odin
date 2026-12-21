@@ -402,7 +402,10 @@ class Parser {
                     res.version_requested = true;
                     res.help_text = sub_res.help_text;
                 }
-                return res;
+                // Help needs nothing else to be right. Otherwise the parent's own
+                // options and positionals are checked and bound below.
+                if (res.help_requested || res.version_requested) return res;
+                break;
             }
 
             pos_vals.push(tok);

@@ -1,0 +1,13 @@
+struct V { f32 x; f32 y; }
+test "nan" {
+    float z = 0.0; float a = z / z; float b = -a;
+    float[] xs = [a, b, 1.0, a, 0.0, -0.0];
+    auto r = from xs |> distinct;
+    assert(r.len == 3);
+}
+test "nan in struct" {
+    float z = 0.0; f32 a = f32(z / z);
+    V[] xs = [V{.x=a,.y=1.0}, V{.x=-a,.y=1.0}];
+    auto r = from xs |> distinct;
+    assert(r.len == 1);
+}

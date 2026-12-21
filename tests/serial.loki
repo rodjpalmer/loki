@@ -1,0 +1,42 @@
+import "loki:json";
+import "loki:pack";
+typedef map[u64]string MU;
+typedef map[u8]int MB;
+enum E { A, B }
+bool bad8(string s) { i8 x = i8(json.decode(s, type_of(i8)) else (e) { return true; }); return false; }
+bool badint(string s) { int x = int(json.decode(s, type_of(int)) else (e) { return true; }); return false; }
+bool badu(string s) { u64 x = u64(json.decode(s, type_of(u64)) else (e) { return true; }); return false; }
+bool badf(string s) { f32 x = f32(json.decode(s, type_of(f32)) else (e) { return true; }); return false; }
+test "u64 keys" {
+    map[u64]string m; m[0xFFFFFFFFFFFFFFFF] = "x"; m[5] = "y";
+    string j = json.encode(m);
+    assert(j == "{\"18446744073709551615\":\"x\",\"5\":\"y\"}");
+    MU back = MU(try json.decode(j, type_of(MU)));
+    assert(back.get(0xFFFFFFFFFFFFFFFF, "?") == "x"); assert(back.get(5, "?") == "y");
+    binary p = pack.encode(m); assert(p[1] == 0xcf);
+    MU b2 = MU(try pack.decode(p, type_of(MU)));
+    assert(b2.get(0xFFFFFFFFFFFFFFFF, "?") == "x"); assert(b2.get(5, "?") == "y");
+}
+test "u8 and i8 keys" {
+    map[u8]int m; m[200] = 1;
+    MB b = MB(try json.decode(json.encode(m), type_of(MB)));
+    assert(b.get(200, 0) == 1);
+    json.decode("{\"300\":1}", type_of(MB)) else (e) { return; };
+    assert(false);
+}
+test "u64 values" {
+    u64 x = 0xFFFFFFFFFFFFFFFF;
+    assert(u64(try pack.decode(pack.encode(x), type_of(u64))) == x);
+    assert(u64(try json.decode(json.encode(x), type_of(u64))) == x);
+    u64 y = 9223372036854775808;
+    assert(u64(try pack.decode(pack.encode(y), type_of(u64))) == y);
+    assert(float(try pack.decode(pack.encode(y), type_of(float))) == 9223372036854775808.0);
+    Any a = try pack.decode(pack.encode(y)  , null); assert(float(a) == 9223372036854775808.0);
+}
+test "ranges" {
+    assert(bad8("128")); assert(bad8("-129")); assert(!bad8("127")); assert(!bad8("-128")); assert(bad8("1e3")); assert(!bad8("1e2"));
+    assert(badint("-9223372036854775809")); assert(!badint("-9223372036854775808")); assert(badint("9223372036854775808")); assert(!badint("9223372036854775807"));
+    assert(badu("-1")); assert(badu("18446744073709551616")); assert(!badu("18446744073709551615")); assert(!badu("1e19"));
+    assert(badint("1.5")); assert(!badint("1.0"));
+    assert(badf("1e300")); assert(!badf("1.5"));
+}
