@@ -27,7 +27,7 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 
 ## Errors (`T!`)
 
-Functions that can fail return `T!` (or `void!`). Callers must handle the error with `try` (pass it on) or `else` (provide a fallback or block):
+Functions that can fail return `T!` (or `void!`). Callers must handle the error with `try` (pass it on) or `catch` (provide a fallback or block):
 
 ```c
 enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
@@ -39,10 +39,12 @@ int! read_port(string text) {
     return p;
 }
 
-int port = read_port(raw) else 8080;
+int port = read_port(raw) catch 8080;
 ```
 
 Runtime errors (`assert`, null dereference, bounds check) include a full call-stack traceback (`called from file:line in func()`).
+
+How to use it: [HOWTO — error handling](../HOWTO/error-handling.md).
 
 ### Literals
 
@@ -331,4 +333,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)

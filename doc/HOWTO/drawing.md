@@ -76,7 +76,7 @@ Texture player;
 
 bool! init() {
     try window_open("Images", 800, 600);
-    player = load_texture("player.png") else (e) {
+    player = load_texture("player.png") catch (e) {
         print("no image:", e.message);
         return true;                    // carry on without: player stays null
     };

@@ -281,7 +281,7 @@ string spinner_frame(int tick, string label = "", Color color = .Cyan) {
 // Interactive [Y/n] or [y/N] confirmation prompt.
 bool confirm(string question, bool default_yes = true) {
     string hint = default_yes ? "[Y/n]" : "[y/N]";
-    string line = read_line(bold(question) + " " + gray(hint) + " ") else "";
+    string line = read_line(bold(question) + " " + gray(hint) + " ") catch "";
     string lo = lower(line);
     if (lo.len == 0) return default_yes;
     if (lo == "y" || lo == "yes") return true;

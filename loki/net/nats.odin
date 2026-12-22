@@ -227,7 +227,7 @@ Client! connect(
     __NatsBuf br = __NatsBuf{ .conn = conn, .buf = binary("") };
 
     // NATS servers send INFO {...}\r\n immediately upon connect.
-    string info_line = br.read_line() else (e) {
+    string info_line = br.read_line() catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
@@ -244,7 +244,7 @@ Client! connect(
     if (pass.len > 0) cfg["pass"] = pass;
 
     string connect_cmd = "CONNECT " + json.encode(cfg) + "\r\n";
-    conn.write(binary(connect_cmd)) else (e) {
+    conn.write(binary(connect_cmd)) catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
@@ -253,7 +253,7 @@ Client! connect(
         .conn = conn, .br = br, .server_info = info_json,
         .next_sid = 1, .closed = false
     };
-    c.flush(timeout_ms) else (e) {
+    c.flush(timeout_ms) catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };

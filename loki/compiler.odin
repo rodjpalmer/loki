@@ -36,7 +36,7 @@ Loop_Ctx :: struct {
 	breaks:      [dynamic]int,
 	continues:   [dynamic]int,
 	is_switch:   bool, // `break` leaves a switch; `continue` passes through it
-	handlers:    int,  // how many `else` handlers it is inside of
+	handlers:    int,  // how many `catch` handlers it is inside of
 	mark:        int,  // inside one: the slot of its Mark; else -1
 	scope_depth: int,  // len(c.scopes) when the loop started, for defer unwinding
 }
@@ -101,7 +101,7 @@ Compiler :: struct {
 	escape_depth: int,
 	next_slot:    int,
 	loops:     [dynamic]Loop_Ctx,
-	handlers:  int, // `else (e) { ... }` blocks being compiled: values of an unfinished
+	handlers:  int, // `catch (e) { ... }` blocks being compiled: values of an unfinished
 	                // expression may be on the stack below their statements
 	in_defer:  int, // > 0 while compiling a deferred statement (forbids return/break/continue)
 	this_type: ^Type,
@@ -952,10 +952,10 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 @(private)
 unhandled :: proc(c: ^Compiler, t: ^Type, line: int) {
 	if t.elem.kind == .Void {
-		c_error(c, line, "this may be an error ('void!'): pass it on with `try`, or handle it with `else (e) {{ ... }}`")
+		c_error(c, line, "this may be an error ('void!'): pass it on with `try`, or handle it with `catch (e) {{ ... }}`")
 		return
 	}
-	c_error(c, line, "this may be an error ('%s'): write (try ...) to pass it on, or (... else value) to handle it", type_name(t))
+	c_error(c, line, "this may be an error ('%s'): write (try ...) to pass it on, or (... catch value) to handle it", type_name(t))
 }
 
 @(private)
@@ -1287,7 +1287,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		}
 		t := expr_raw(c, n.a, nil)
 		if t.kind == .Result {
-			c_error(c, n.line, "this may fail (it gives '%s'), and the error would go unnoticed: pass it on with `try`, or handle it with `else (e) {{ ... }}`", type_name(t))
+			c_error(c, n.line, "this may fail (it gives '%s'), and the error would go unnoticed: pass it on with `try`, or handle it with `catch (e) {{ ... }}`", type_name(t))
 			return
 		}
 		if t.kind != .Void do emit(c, .Pop)
@@ -1509,7 +1509,7 @@ new_loop :: proc(c: ^Compiler, is_switch := false) -> Loop_Ctx {
 	return l
 }
 
-// Jumping out of an `else` handler abandons the expression it belongs to.
+// Jumping out of an `catch` handler abandons the expression it belongs to.
 @(private)
 leave_handlers :: proc(c: ^Compiler, target: Loop_Ctx) {
 	if c.handlers > target.handlers do emit(c, .Drop_To, target.mark)
@@ -1561,11 +1561,11 @@ compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		return c.prog.t_void
 	}
 	if c.fn == c.prog.init {
-		c_error(c, n.line, "`try` passes an error to the caller, and a global has none: use `else`")
+		c_error(c, n.line, "`try` passes an error to the caller, and a global has none: use `catch`")
 		return c.prog.t_void
 	}
 	if c.fn.ret.kind != .Result {
-		c_error(c, n.line, "`try` passes an error to the caller, but this function returns '%s': make that '%s!', or use `else`", type_name(c.fn.ret), type_name(c.fn.ret))
+		c_error(c, n.line, "`try` passes an error to the caller, but this function returns '%s': make that '%s!', or use `catch`", type_name(c.fn.ret), type_name(c.fn.ret))
 		return c.prog.t_void
 	}
 	ok := emit(c, .Jmp_Ok)
@@ -1582,9 +1582,9 @@ compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	return t.elem
 }
 
-// a else b: a's T, or b if it is an error. b may be a T! itself, and then so
+// a catch b: a's T, or b if it is an error. b may be a T! itself, and then so
 // is the whole.
-// a else (e) { ... }: a's T; the block has to leave, unless no value is
+// a catch (e) { ... }: a's T; the block has to leave, unless no value is
 // wanted (a is void!, or the expression is a statement).
 @(private)
 compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^Type {
@@ -1592,16 +1592,16 @@ compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^
 	t := expr_raw(c, n.a, want)
 	if c.failed do return prog.t_void
 	if t.kind != .Result {
-		c_error(c, n.line, "`else` needs something that may be an error, like 'int!', got '%s'", type_name(t))
+		c_error(c, n.line, "`catch` needs something that may be an error, like 'int!', got '%s'", type_name(t))
 		return prog.t_void
 	}
 	has_value := want_value && t.elem.kind != .Void
 	if !has_value && t.elem.kind != .Void && n.b != nil {
-		c_error(c, n.line, "this value is not used: handle the error with `else (e) {{ ... }}`")
+		c_error(c, n.line, "this value is not used: handle the error with `catch (e) {{ ... }}`")
 		return prog.t_void
 	}
 	if t.elem.kind == .Void && n.b != nil {
-		c_error(c, n.line, "'void!' has no value to replace: handle the error with `else (e) {{ ... }}`")
+		c_error(c, n.line, "'void!' has no value to replace: handle the error with `catch (e) {{ ... }}`")
 		return prog.t_void
 	}
 
@@ -1622,7 +1622,7 @@ compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^
 	}
 
 	if has_value && !leaves(n.c) {
-		c_error(c, n.line, "there is no '%s' after this block: end it with return, break or continue, or write `else value`", type_name(t.elem))
+		c_error(c, n.line, "there is no '%s' after this block: end it with return, break or continue, or write `catch value`", type_name(t.elem))
 		return prog.t_void
 	}
 	c.handlers += 1

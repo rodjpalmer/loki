@@ -18,7 +18,7 @@ void! main() {
 
 Put saved games and settings in `files.save_dir("MyStudio", "MyGame")`, a folder the player can always write to.
 
-Most of these calls can fail, so they return a `T!`. `try` passes the error on to the caller, and an error that leaves `main` is printed. To deal with it yourself, use `else`: `string s = files.read_text("notes.txt") else "";`.
+Most of these calls can fail, so they return a `T!`. `try` passes the error on to the caller, and an error that leaves `main` is printed. To deal with it yourself, use `catch`: `string s = files.read_text("notes.txt") catch "";`.
 
 ## Line by Line
 
@@ -30,7 +30,7 @@ import "loki:io";
 
 void! main() {
     fs.Path dir = try fs.local(".");
-    fs.File f = dir.create("log.txt", "rw") else (e) {      // r: read, w: write and delete
+    fs.File f = dir.create("log.txt", "rw") catch (e) {      // r: read, w: write and delete
         print("can't create it:", e.message);
         return;
     };
@@ -43,7 +43,7 @@ void! main() {
 }
 ```
 
-In the `else` block, `e.message` says what went wrong, and `e.kind` is something to test for, such as `.NotFound` or `.Denied`.
+In the `catch` block, `e.message` says what went wrong, and `e.kind` is something to test for, such as `.NotFound` or `.Denied`.
 
 ## Folders
 
@@ -83,7 +83,7 @@ GameState! load() {
 
 void! main() {
     try save(GameState{.score = 120, .x = 3.5, .items = ["key", "torch"]});
-    GameState s = load() else (e) {
+    GameState s = load() catch (e) {
         print("can't load:", e.message);            // no file, or a damaged one
         return;
     };
@@ -111,7 +111,7 @@ void! main() {
     try pack.write(f, Score{"bob", 250});
 
     while (true) {
-        Any v = pack.read(f, type_of(Score)) else (e) {
+        Any v = pack.read(f, type_of(Score)) catch (e) {
             if (e.kind != .End) print("damaged file:", e.message);
             break;                                  // .End: there are no more
         };

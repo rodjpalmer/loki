@@ -6,7 +6,7 @@ A small, statically typed scripting language for games, written in Odin.
 - **`spawn`**: run a function on its own thread, fork-style, and talk to it through a locked `MessageQueue`, like goroutines and channels
 - **Values and references**: a `struct` is a value and is never null, a `class` is a shared reference. Sized numbers (`u8`, `f32`, ...) and `T[N]` arrays pack into plain bytes, ready for a GPU or a socket.
 - **Generics**: `Pool<T>`, `Pair<A, B>`, `first(xs)`, compiled once per type, with no cost at runtime
-- **Errors you can't miss**: a function that can fail returns `T!`, and the caller handles it with `try` or `else`
+- **Errors you can't miss**: a function that can fail returns `T!`, and the caller handles it with `try` or `catch`
 - **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let classes reuse behaviour without wrapper methods
 - **Queries**: `from enemies as e |> where e.hp > 0 |> order e.dist |> take 5`, over slices, SQLite tables and columnar tables
 - **`switch` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
@@ -218,8 +218,8 @@ int! read_port(string text) {
     return p;
 }
 
-int port = read_port(raw) else 8080;          // else: use this instead
-int other = read_port(raw) else (e) {         // or handle it, and leave
+int port = read_port(raw) catch 8080;          // catch: use this instead
+int other = read_port(raw) catch (e) {         // or handle it, and leave
     print(e.kind, e.message);
     return;
 };
@@ -896,7 +896,7 @@ bool frame(float dt) {
 }
 ```
 
-`window_open`, `load_texture`, `load_font` and `load_sound` can fail, so call them with `try` or `else`. The global names are reserved while the library is registered, so a script can't declare its own `clear()` or `Key`. The modules' names aren't: they're behind their prefix.
+`window_open`, `load_texture`, `load_font` and `load_sound` can fail, so call them with `try` or `catch`. The global names are reserved while the library is registered, so a script can't declare its own `clear()` or `Key`. The modules' names aren't: they're behind their prefix.
 
 **Text in any language:** SDL3_ttf shapes text with HarfBuzz, so Arabic and Hebrew (right to left), Hindi, Thai and other complex scripts render correctly, and it draws colour emoji. A font only covers the characters it contains, so chain fallbacks for the rest:
 

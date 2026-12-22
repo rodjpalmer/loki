@@ -41,7 +41,7 @@ float clock = 0;
 float shown_fps = 60;
 
 bool! init() {
-    window_open_3d("Loki 3D", 1280, 720) else (e) {
+    window_open_3d("Loki 3D", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;
     };
@@ -50,9 +50,9 @@ bool! init() {
     ball = g3d.sphere(0.5, 32);
     pillar = g3d.cylinder(0.25, 2, 24);
     ground = g3d.plane(16, 16, 8);
-    hud = load_font(DIR + "font.ttf", 18) else null;
-    blip = audio.load(DIR + "assets/blip.wav") else null;
-    hum = audio.load(DIR + "assets/hum.wav") else null;
+    hud = load_font(DIR + "font.ttf", 18) catch null;
+    blip = audio.load(DIR + "assets/blip.wav") catch null;
+    hum = audio.load(DIR + "assets/hum.wav") catch null;
     try make_wave();
     return true;
 }

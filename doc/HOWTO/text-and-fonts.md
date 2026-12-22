@@ -36,7 +36,7 @@ Font ui;
 
 bool! init() {
     try window_open("Fonts", 640, 480);
-    ui = load_font("font.ttf", 24) else (e) {
+    ui = load_font("font.ttf", 24) catch (e) {
         print("no font:", e.message);
         return true;                                // carry on without: ui stays null
     };

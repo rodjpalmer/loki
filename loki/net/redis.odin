@@ -274,13 +274,13 @@ Client! connect(
         .closed = false
     };
     if (password.len > 0) {
-        c.cmd(["AUTH", password]) else (e) {
+        c.cmd(["AUTH", password]) catch (e) {
             conn.close();
             return error(e.kind, e.message);
         };
     }
     if (db > 0) {
-        c.cmd(["SELECT", string(db)]) else (e) {
+        c.cmd(["SELECT", string(db)]) catch (e) {
             conn.close();
             return error(e.kind, e.message);
         };

@@ -77,7 +77,7 @@ class StringIO {
 
     bool fill() {
         if (stopped || failed != null) return false;
-        binary more = base.read(65536) else (e) {
+        binary more = base.read(65536) catch (e) {
             failed = e;
             return false;
         };

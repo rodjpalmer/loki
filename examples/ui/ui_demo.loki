@@ -153,7 +153,7 @@ void apply_style() {
 
 bool! init() {
     try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
-    Font f = load_font("examples/3d/font.ttf", 15) else null;
+    Font f = load_font("examples/3d/font.ttf", 15) catch null;
     ren = ui_sdl.renderer_2d(f);
     ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     log_lines.push("Initialized loki:ui with ModernPainter");
@@ -220,7 +220,7 @@ bool frame(float dt) {
         ctx.separator();
         if (ctx.button("Test JSON Theme Round-Trip", ui.Variant.Secondary)) {
             string j = ui_themes.to_json(ctx.theme);
-            ui.Theme loaded = ui_themes.from_json(j) else ctx.theme;
+            ui.Theme loaded = ui_themes.from_json(j) catch ctx.theme;
             ctx.set_theme(loaded);
             status_msg = format("Theme JSON round-trip ok ({} bytes)", j.len);
             log_lines.push(status_msg);

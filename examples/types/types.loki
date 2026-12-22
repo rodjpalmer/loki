@@ -31,8 +31,8 @@ bool edit(Any obj, string field, string text) {
     TypeField f = type_of(obj).field(field);
     if (f == null) { print("no field", field); return false; }
     switch (f.type.kind) {
-        case .Int:    f.set(obj, parse_int(text) else return false);
-        case .Float:  f.set(obj, parse_float(text) else return false);
+        case .Int:    f.set(obj, parse_int(text) catch return false);
+        case .Float:  f.set(obj, parse_float(text) catch return false);
         case .Bool:   f.set(obj, text == "true");
         case .String: f.set(obj, text);
         case .Enum:

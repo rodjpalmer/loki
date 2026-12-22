@@ -329,7 +329,7 @@ class GpuRenderer {
         if (this.cache_order.len >= limit) {
             this.clear_cache();
         }
-        Texture tex = render_text_texture(this.font, text) else null;
+        Texture tex = render_text_texture(this.font, text) catch null;
         if (tex != null) {
             this.text_cache[text] = tex;
             this.cache_order.push(text);

@@ -16,11 +16,11 @@ void! tree(fs.Path dir, int depth) {
 }
 
 bool save_note(fs.Path dir, string name, string text) {
-    fs.File f = dir.create(name, "w") else (e) {
+    fs.File f = dir.create(name, "w") catch (e) {
         print("can't create", name, "-", e.message);
         return false;
     };
-    io.text(f).write(text) else (e) {
+    io.text(f).write(text) catch (e) {
         print("can't write", name, "-", e.message);
         return false;
     };
@@ -28,13 +28,13 @@ bool save_note(fs.Path dir, string name, string text) {
 }
 
 int! main() {
-    fs.Path here = fs.local("examples") else (e) {
+    fs.Path here = fs.local("examples") catch (e) {
         print("run this from the repository root:", e.message);
         return 1;
     };
     try tree(here, 0);
 
-    fs.Path notes = here.mkdir("notes_demo") else (e) {
+    fs.Path notes = here.mkdir("notes_demo") catch (e) {
         print("can't make a folder:", e.message);
         return 1;
     };

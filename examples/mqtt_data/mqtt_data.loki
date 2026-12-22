@@ -44,7 +44,7 @@ struct FactRow {
 FactRow[] pending;
 
 Any! parse_json_or_null(string text, string topic, int ts) {
-    Any v = json.decode(text, null) else (e) {
+    Any v = json.decode(text, null) catch (e) {
         print("invalid JSON:", e.message, "| storing raw text");
         pending.push(FactRow{
             .ts            = ts,
@@ -147,7 +147,7 @@ void! main() {
         // Wait up to 1 second for an incoming message.
         if (!m.ready(1000)) continue;
 
-        mqtt.Message msg = m.next_message(0) else (e) {
+        mqtt.Message msg = m.next_message(0) catch (e) {
             print("error reading MQTT message:", e.kind, e.message);
             break;
         };

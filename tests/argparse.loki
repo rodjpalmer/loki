@@ -3,7 +3,7 @@ argparse.Parser mk() {
     auto p = argparse.parser("t"); p.option("token", "t", "", "", true); p.positional("input");
     auto s = p.subcommand("run"); s.option("must", "m", "", "", true); return p;
 }
-test "required" { mk().parse(["f","run","-m","1"]) else (e) { assert(str_find(e.message, "token") >= 0); return; }; assert(false); }
+test "required" { mk().parse(["f","run","-m","1"]) catch (e) { assert(str_find(e.message, "token") >= 0); return; }; assert(false); }
 test "bind" { auto r = try mk().parse(["-t","T","file","run","-m","1"]); assert(r.get_string("input") == "file"); assert(r.command == "run"); assert(r.has("input")); assert(r.sub.get_string("must") == "1"); }
 test "sub help" { auto r = try mk().parse(["f","run","--help"]); assert(r.help_requested && str_find(r.help_text, "t run") >= 0); }
-test "missing command" { mk().parse(["-t","T","file"]) else (e) { assert(str_find(e.message, "missing command") >= 0); return; }; assert(false); }
+test "missing command" { mk().parse(["-t","T","file"]) catch (e) { assert(str_find(e.message, "missing command") >= 0); return; }; assert(false); }

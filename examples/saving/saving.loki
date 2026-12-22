@@ -23,7 +23,7 @@ World new_world() {
 }
 
 int! main() {
-    fs.Path here = fs.local("examples/saving") else (e) {
+    fs.Path here = fs.local("examples/saving") catch (e) {
         print("run this from the repository root:", e.message);
         return 1;
     };
@@ -46,7 +46,7 @@ int! main() {
     try save.delete();
 
     // a mistake in the data says where it is
-    json.decode("{\"player\": {\"hp\": \"lots\"}}", type_of(World)) else (e) {
+    json.decode("{\"player\": {\"hp\": \"lots\"}}", type_of(World)) catch (e) {
         print(e.message);
     };
     return 0;

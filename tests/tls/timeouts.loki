@@ -1,18 +1,18 @@
 // TLS timeouts, closing and lost peers. Needs the server that run.sh starts.
 import "loki:net";
 import "loki:time";
-int now() { time.DateTime d = time.now() else (e) { return 0; }; return d.unix_ms(); }
+int now() { time.DateTime d = time.now() catch (e) { return 0; }; return d.unix_ms(); }
 int ms(int t0) { return now() - t0; }
 // Passes bytes on until told to stop, then does nothing until told to go or drop.
 void proxy(MessageQueue io, Any s) {
-    net.Connection a = (net.Listener(s)).accept() else (e) { return; };
-    net.Connection b = net.connect("localhost", 47312) else (e) { return; };
+    net.Connection a = (net.Listener(s)).accept() catch (e) { return; };
+    net.Connection b = net.connect("localhost", 47312) catch (e) { return; };
     bool on = true;
     while (true) {
         Any m = io.try_recv();
         if (m != null) { string w = string(m); if (w == "stop") on = false; if (w == "go") on = true; if (w == "drop") { a.close(); b.close(); return; } io.send("ok"); }
-        if (on && a.ready(1)) { binary d = a.read(65536) else (e) { return; }; if (d.len == 0) return; b.write(d) else (e) { return; }; }
-        if (on && b.ready(1)) { binary d = b.read(65536) else (e) { return; }; if (d.len == 0) return; a.write(d) else (e) { return; }; }
+        if (on && a.ready(1)) { binary d = a.read(65536) catch (e) { return; }; if (d.len == 0) return; b.write(d) catch (e) { return; }; }
+        if (on && b.ready(1)) { binary d = b.read(65536) catch (e) { return; }; if (d.len == 0) return; a.write(d) catch (e) { return; }; }
     }
 }
 void closer(MessageQueue io, Any s) { io.send(1); int t = now(); while (ms(t) < 300) {} net.Connection(s).close(); }
@@ -26,9 +26,9 @@ void! main() {
     string k = "x"; for (int i : 0..20) k += k;     // 1 MB
     string line = k[0:15000] + "\n";
     int sent = 0; int t = now(); bool more = true;
-    while (more && sent < 4000) { t = now(); c.write(binary(line)) else (e) { errors++; assert(e.kind == .Timeout); more = false; }; if (more) sent++; }
+    while (more && sent < 4000) { t = now(); c.write(binary(line)) catch (e) { errors++; assert(e.kind == .Timeout); more = false; }; if (more) sent++; }
     assert(sent > 0 && sent < 4000);
-    t = now(); c.write(binary("more\n")) else (e) { errors++; assert(e.kind == .Timeout); };
+    t = now(); c.write(binary("more\n")) catch (e) { errors++; assert(e.kind == .Timeout); };
     q.send("go"); q.recv();
     c.timeout = 5000;
     try c.write(binary("abc\n"));
@@ -38,19 +38,19 @@ void! main() {
     // close from another thread while a read waits for ever
     c.timeout = 0;
     auto z = spawn(closer, c); z.recv(); t = now();
-    c.read(10) else (e) { errors++; assert(e.kind == .Closed && ms(t) < 3000); };
+    c.read(10) catch (e) { errors++; assert(e.kind == .Closed && ms(t) < 3000); };
     // peer vanishes without saying goodbye
     net.Listener l2 = try net.listen("localhost", 0);
     auto q2 = spawn(proxy, l2);
     net.Connection d = try net.connect_tls("localhost", l2.port, true);
     d.timeout = 500; q2.send("drop"); t = now();
-    d.read(10) else (e) { errors++; assert(ms(t) < 3000); };
+    d.read(10) catch (e) { errors++; assert(ms(t) < 3000); };
     t = now(); d.close(); assert(ms(t) < 3000);
     // left open at exit, with a read pending
     net.Listener l3 = try net.listen("localhost", 0);
     auto q3 = spawn(proxy, l3);
     net.Connection f = try net.connect_tls("localhost", l3.port, true);
-    f.timeout = 50; f.read(1) else (e) { errors++; assert(e.kind == .Timeout); };
+    f.timeout = 50; f.read(1) catch (e) { errors++; assert(e.kind == .Timeout); };
     assert(errors == 5);
     print("ok");
 }

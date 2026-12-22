@@ -256,7 +256,7 @@ void! run_demo() {
 }
 
 int main() {
-    run_demo() else (e) {
+    run_demo() catch (e) {
         print("FAILED:", e.kind, e.message);
         return 1;
     };

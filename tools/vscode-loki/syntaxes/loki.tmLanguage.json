@@ -312,7 +312,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<[^>]+>\\s*)?(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|else|catch|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<[^>]+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -370,7 +370,7 @@
       "patterns": [
         {
           "name": "keyword.control.loki",
-          "match": "\\bswitch!|\\b(if|else|while|for|switch|case|default|return|break|continue|import|try|defer)\\b"
+          "match": "\\bswitch!|\\b(if|else|catch|while|for|switch|case|default|return|break|continue|import|try|defer)\\b"
         },
         {
           "name": "keyword.control.spawn.loki",

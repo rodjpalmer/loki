@@ -26,7 +26,7 @@ JSON_MODULE :: `
 //
 //     import "loki:json";
 //     string text = json.encode(player);
-//     Any v = json.decode(text, type_of(Player)) else (e) {
+//     Any v = json.decode(text, type_of(Player)) catch (e) {
 //         print(e.message);                    // "bag[1].weight: expected ..."
 //         return;
 //     };

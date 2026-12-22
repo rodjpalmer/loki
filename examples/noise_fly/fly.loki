@@ -269,7 +269,7 @@ void poll_ready_chunks() {
 // ---------------------------------------------------------------------------
 
 Texture load_texture_or_null(string path) {
-    Texture t = load_texture(path) else (e) {
+    Texture t = load_texture(path) catch (e) {
         print("could not load generated texture:", e.message);
         return null;
     };
@@ -277,15 +277,15 @@ Texture load_texture_or_null(string path) {
 }
 
 bool! init() {
-    window_open_3d("Endless Noise Fly", 1280, 720) else (e) {
+    window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;
     };
 
     view = try gpu.window_target(4);
-    hud = load_font(DIR + "font.ttf", 18) else null;
+    hud = load_font(DIR + "font.ttf", 18) catch null;
 
-    write_noise_texture(DIR, "terrain_noise.ppm") else (e) {
+    write_noise_texture(DIR, "terrain_noise.ppm") catch (e) {
         print("could not write generated texture:", e.message);
         return false;
     };

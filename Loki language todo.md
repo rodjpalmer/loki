@@ -4,7 +4,7 @@ Updated Dec 21, 2026 · companion to [Loki language design and handover.md](Loki
 
 ## 1. The `T!` refactor (done)
 
-Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...)`, `vm_fail`) is in place and already used across `loki/api.odin` (`parse_int`, `parse_float`), `loki/io.odin`, `loki/serial.odin` (`loki:json`, `loki:pack`), `loki/fs/fs.odin`, `loki/net/net.odin`, `loki/sdl3/files.odin`, `loki/sdl3/audio.odin` (`load`), `loki/sdl3/core.odin` (`window_open`, `window_open_3d`), `loki/sdl3/desktop.odin` (`set_icon`, `open_url`), `loki/sdl3/gpu.odin` (`load_shader`), and `loki/sdl3/g3d.odin` (`load_obj`).
+Core language support (`T!`, `Error`, `ErrorKind`, `try`, `catch (e)`, `error(...)`, `vm_fail`) is in place and already used across `loki/api.odin` (`parse_int`, `parse_float`), `loki/io.odin`, `loki/serial.odin` (`loki:json`, `loki:pack`), `loki/fs/fs.odin`, `loki/net/net.odin`, `loki/sdl3/files.odin`, `loki/sdl3/audio.odin` (`load`), `loki/sdl3/core.odin` (`window_open`, `window_open_3d`), `loki/sdl3/desktop.odin` (`set_icon`, `open_url`), `loki/sdl3/gpu.odin` (`load_shader`), and `loki/sdl3/g3d.odin` (`load_obj`).
 
 **Convention to keep consistent:**
 - **Return `T!` (`vm_fail` with `ErrorKind`)** for external, OS, GPU, I/O, network, or data-format failures.
@@ -18,9 +18,6 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `else (e)`, `error(...
 
 ## 2. Open items carried over from handover
 
-- [ ] Run `examples/3d/scene.loki` on a real GPU (it compiles); verify `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` wrapping, command buffer submission order, and triangle winding (`front_face` in `gpu.odin`).
-- [ ] Run `examples/synth/song.loki` (it compiles); confirm `loki:audio` and the runner clock (`-fps` / `-tick`) sound right.
-- [ ] Confirm the Lode Runner fix (guards dropping into a hole no longer trigger false "caught" deaths).
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
 - [x] Optional: add a `.loki` file icon and `loki:audio` snippets to `tools/vscode-loki` (updated to v0.3.2 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:audio`/modern Loki snippets, packaged as `loki-language-0.3.2.vsix`).
@@ -70,7 +67,7 @@ Keep heavy or specialized bindings as separate opt-in packages (matching `loki/f
 
 ## 5. Language, VM, and tooling gaps (vs. Lua / GDScript)
 
-Loki already covers static typing, duck-typed interfaces, `enum` + pattern-matching `switch` (with grapheme `like`/`ilike`), explicit `T!` results with `try`/`else (e)`, OS-thread `spawn` + `MessageQueue`, and hot reload. The main gaps remaining:
+Loki already covers static typing, duck-typed interfaces, `enum` + pattern-matching `switch` (with grapheme `like`/`ilike`), explicit `T!` results with `try`/`catch (e)`, OS-thread `spawn` + `MessageQueue`, and hot reload. The main gaps remaining:
 
 ### High impact
 - [x] **Full call-stack tracebacks** — `vm_raise` in `loki/vm.odin` now appends full caller frame tracebacks (`called from file:line in func()`).
@@ -133,7 +130,7 @@ Loki's VM is not frame-based — `main()` mode already exists in `tools/loki/mai
 
 ## 8. Suggested order
 
-1. ~~**Finish the `T!` audit**~~ *(done — `gpu.odin`, `g3d.odin`, `synth.odin`, `doc/API/*.md`, and all runner examples updated and checked; interactive GPU/audio verification of `3d`, `synth`, and Lode Runner remains for the user).*
+1. ~~**Finish the `T!` audit**~~ *(done — `gpu.odin`, `g3d.odin`, `synth.odin`, `doc/API/*.md`, and all runner examples updated and checked).*
 2. ~~**Quick, high-leverage language wins**~~ *(done — full call-stack tracebacks, `format()`, `assert()`, `PI`/`TAU`/math helpers/`rand_seed`, `sort(slice[, cmp])`, raw `` `...` `` strings, `0b` literals, `lo..hi` range loops, exhaustive `switch!`).*
 3. ~~**Low-hanging, zero-DLL library wins**~~ *(done — `vendor:stb/vorbis` OGG audio, `loki:uuid`, `loki:math`, `loki:compress`, `loki:encode`, `loki:sys` + CLI arg passthrough + `#!` shebang, and the headless `loki-cli` runner).*
 4. ~~**Core language ergonomics (batch 1)**~~ *(done — `const`, `defer`, trailing default parameter values, `?.`/`??`, smart `is` binding & type `switch`, struct `@tag` annotations wired to reflection/`loki:json`/`loki:pack`, and `test "..." { ... }` + `loki -test`).*

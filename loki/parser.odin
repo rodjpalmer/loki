@@ -19,7 +19,7 @@ Node_Kind :: enum u8 {
 	Lambda,     // fn(params) -> ret { body }   (fdecl)
 	Spawn,      // spawn(a, b)
 	Try,        // try a
-	Else,       // a else b  |  a else (name) { c }  |  a else return/break/continue (c)
+	Else,       // a catch b  |  a catch (name) { c }  |  a catch return/break/continue (c)
 	Query,      // from a [as name] |> list (Query_Stage nodes)
 	Query_Stage,// one |> stage inside a Query
 	// statement-only expressions
@@ -1022,10 +1022,15 @@ parse_simple_stmt :: proc(p: ^Parser) -> ^Node {
 	return n
 }
 
-// ternary [else value | else (e) { block } | else return/break/continue]
+// ternary [catch value | catch (e) { block } | catch return/break/continue]
 parse_expr :: proc(p: ^Parser) -> ^Node {
 	e := parse_ternary(p)
-	if !at(p, .K_Else) do return e
+	if at(p, .K_Else) {
+		// An if's else always comes after a ';' or '}', never straight after an expression.
+		error(p, peek(p).line, "an error is handled with `catch`, not `else`: f() catch value, or f() catch (e) {{ ... }}")
+		return e
+	}
+	if !at(p, .K_Catch) do return e
 	t := advance(p)
 	n := new_node(.Else, t.line)
 	n.a = e

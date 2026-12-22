@@ -152,11 +152,11 @@ A GPU render target's `.texture` is an ordinary `Texture`, so 3D output draws wi
 
 ## Errors
 
-`window_open`, `window_open_3d`, `load_texture`, `load_font`, and `load_sound` return `T!` results rather than raising, so handle them with `try` or `else`:
+`window_open`, `window_open_3d`, `load_texture`, `load_font`, and `load_sound` return `T!` results rather than raising, so handle them with `try` or `catch`:
 
 ```c
 void load_fonts() {
-    Font ui = load_font("font.ttf", 18) else (e) {
+    Font ui = load_font("font.ttf", 18) catch (e) {
         print("no font:", e.message);
         return;
     };

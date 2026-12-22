@@ -26,7 +26,7 @@ int cap = 0;              // index into CAPS
 int[] CAPS = [0, 30, 60, 144];
 
 bool! init() {
-    window_open("loki:audio", 920, 600) else return false;
+    window_open("loki:audio", 920, 600) catch return false;
     set_tick_rate(60);
 
     // Instruments 0..5. Each channel plays one at a time, and a song row can

@@ -255,7 +255,7 @@ Response! request(
                     if (csz == 0) {
                         // Drain optional trailer headers until blank line
                         while (true) {
-                            string tr = br.read_line_crlf() else "";
+                            string tr = br.read_line_crlf() catch "";
                             if (tr.len == 0) break;
                         }
                         break;
@@ -415,7 +415,7 @@ class WebSocket {
 
             if (opcode == 8) { // Close
                 closed = true;
-                conn.write(__ws_encode_frame(8, binary(""))) else (e) {};
+                conn.write(__ws_encode_frame(8, binary(""))) catch (e) {};
                 conn.close();
                 return error(.Closed, "websocket closed by peer");
             }
@@ -446,7 +446,7 @@ class WebSocket {
     void close() {
         if (closed) return;
         closed = true;
-        conn.write(__ws_encode_frame(8, binary(""))) else (e) {};
+        conn.write(__ws_encode_frame(8, binary(""))) catch (e) {};
         conn.close();
     }
 }
@@ -474,13 +474,13 @@ WebSocket! ws_connect(string url, map[string]string headers = {}, int timeout_ms
     }
     req += "\r\n";
 
-    conn.write(binary(req)) else (e) {
+    conn.write(binary(req)) catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
 
     __BufReader br = __BufReader{ .conn = conn, .buf = binary("") };
-    string status_line = br.read_line_crlf() else (e) {
+    string status_line = br.read_line_crlf() catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
@@ -491,7 +491,7 @@ WebSocket! ws_connect(string url, map[string]string headers = {}, int timeout_ms
 
     string got_accept = "";
     while (true) {
-        string line = br.read_line_crlf() else (e) {
+        string line = br.read_line_crlf() catch (e) {
             conn.close();
             return error(e.kind, e.message);
         };

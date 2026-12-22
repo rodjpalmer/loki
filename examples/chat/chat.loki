@@ -23,7 +23,7 @@ class Server {
 
     void turn() {
         if (listener.ready(10)) {               // the only wait: 10 ms at most
-            net.Connection c = listener.accept() else null;
+            net.Connection c = listener.accept() catch null;
             if (c != null) {
                 c.timeout = 1000;               // don't let one slow client hold up the rest
                 users.push(User{.c = c, .name = "?"});
@@ -37,7 +37,7 @@ class Server {
     // False once this user is gone.
     bool serve(User u) {
         while (u.c.ready(0)) {
-            Any v = pack.read(u.c, type_of(Message)) else (e) {
+            Any v = pack.read(u.c, type_of(Message)) catch (e) {
                 u.c.close();
                 print("[server]", u.name, "left", e.kind == .End ? "" : e.message);
                 return false;
@@ -45,7 +45,7 @@ class Server {
             Message m = Message(v);
             u.name = m.from;
             print("[server]", m.from + ":", m.text);
-            for (User other : users) if (other != u) pack.write(other.c, m) else (e) {};
+            for (User other : users) if (other != u) pack.write(other.c, m) catch (e) {};
         }
         return true;
     }
@@ -57,17 +57,17 @@ class Login { string name; int port; string[] lines; int expect; }
 
 void client(MessageQueue q, Any state) {
     Login me = Login(state);
-    net.Connection c = net.connect("localhost", me.port) else (e) {
+    net.Connection c = net.connect("localhost", me.port) catch (e) {
         print(me.name, "can't connect:", e.message);
         return;
     };
-    pack.write(c, Message{me.name, "hi, I'm " + me.name}) else (e) { return; };
+    pack.write(c, Message{me.name, "hi, I'm " + me.name}) catch (e) { return; };
     q.recv();                                   // until everyone is here
-    for (string line : me.lines) pack.write(c, Message{me.name, line}) else (e) { break; };
+    for (string line : me.lines) pack.write(c, Message{me.name, line}) catch (e) { break; };
 
     int heard = 0;
     while (heard < me.expect) {
-        Any v = pack.read(c, type_of(Message)) else break;     // waits
+        Any v = pack.read(c, type_of(Message)) catch break;     // waits
         Message m = Message(v);
         if (!(m.text like "hi, I'm *")) {
             print("   ", me.name, "hears", m.from + ":", m.text);
@@ -78,7 +78,7 @@ void client(MessageQueue q, Any state) {
 }
 
 int! main() {
-    net.Listener l = net.listen("localhost", 0) else (e) {      // 0: any free port
+    net.Listener l = net.listen("localhost", 0) catch (e) {      // 0: any free port
         print("can't listen:", e.message);
         return 1;
     };

@@ -3,10 +3,10 @@ import "loki:pack";
 typedef map[u64]string MU;
 typedef map[u8]int MB;
 enum E { A, B }
-bool bad8(string s) { i8 x = i8(json.decode(s, type_of(i8)) else (e) { return true; }); return false; }
-bool badint(string s) { int x = int(json.decode(s, type_of(int)) else (e) { return true; }); return false; }
-bool badu(string s) { u64 x = u64(json.decode(s, type_of(u64)) else (e) { return true; }); return false; }
-bool badf(string s) { f32 x = f32(json.decode(s, type_of(f32)) else (e) { return true; }); return false; }
+bool bad8(string s) { i8 x = i8(json.decode(s, type_of(i8)) catch (e) { return true; }); return false; }
+bool badint(string s) { int x = int(json.decode(s, type_of(int)) catch (e) { return true; }); return false; }
+bool badu(string s) { u64 x = u64(json.decode(s, type_of(u64)) catch (e) { return true; }); return false; }
+bool badf(string s) { f32 x = f32(json.decode(s, type_of(f32)) catch (e) { return true; }); return false; }
 test "u64 keys" {
     map[u64]string m; m[0xFFFFFFFFFFFFFFFF] = "x"; m[5] = "y";
     string j = json.encode(m);
@@ -21,7 +21,7 @@ test "u8 and i8 keys" {
     map[u8]int m; m[200] = 1;
     MB b = MB(try json.decode(json.encode(m), type_of(MB)));
     assert(b.get(200, 0) == 1);
-    json.decode("{\"300\":1}", type_of(MB)) else (e) { return; };
+    json.decode("{\"300\":1}", type_of(MB)) catch (e) { return; };
     assert(false);
 }
 test "u64 values" {

@@ -1,20 +1,20 @@
 // A server that says nothing, and one that hangs up. Takes 10 seconds.
 import "loki:net";
 import "loki:time";
-int now() { time.DateTime d = time.now() else (e) { return 0; }; return d.unix_ms(); }
+int now() { time.DateTime d = time.now() catch (e) { return 0; }; return d.unix_ms(); }
 int ms(int t0) { return now() - t0; }
-void quiet(MessageQueue io, Any s) { net.Connection c = (net.Listener(s)).accept() else (e) { return; }; io.recv(); c.close(); }
-void drop(MessageQueue io, Any s) { net.Connection c = (net.Listener(s)).accept() else (e) { return; }; c.close(); io.recv(); }
+void quiet(MessageQueue io, Any s) { net.Connection c = (net.Listener(s)).accept() catch (e) { return; }; io.recv(); c.close(); }
+void drop(MessageQueue io, Any s) { net.Connection c = (net.Listener(s)).accept() catch (e) { return; }; c.close(); io.recv(); }
 void! main() {
     int errors = 0;      // each call that must fail counts itself
     net.Listener l = try net.listen("localhost", 0);
     auto q = spawn(quiet, l);
     int t = now();
-    net.connect_tls("localhost", l.port, true) else (e) { errors++; assert(e.kind == .Timeout && ms(t) < 15000); };
+    net.connect_tls("localhost", l.port, true) catch (e) { errors++; assert(e.kind == .Timeout && ms(t) < 15000); };
     net.Listener l2 = try net.listen("localhost", 0);
     auto q2 = spawn(drop, l2);
     t = now();
-    net.connect_tls("localhost", l2.port, true) else (e) { errors++; assert(ms(t) < 15000); };
+    net.connect_tls("localhost", l2.port, true) catch (e) { errors++; assert(ms(t) < 15000); };
     assert(errors == 2);
     print("ok");
 }

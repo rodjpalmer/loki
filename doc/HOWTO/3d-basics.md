@@ -86,7 +86,7 @@ import "sdl:g3d";
 g3d.Mesh tree;
 
 void load_models() {
-    tree = g3d.load_obj("tree.obj") else g3d.cylinder(0.2, 2, 16);     // something to look at meanwhile
+    tree = g3d.load_obj("tree.obj") catch g3d.cylinder(0.2, 2, 16);     // something to look at meanwhile
 }
 
 // call between g3d.begin and g3d.end

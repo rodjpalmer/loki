@@ -139,14 +139,14 @@
     ],
     "description": "Deferred scope cleanup block (LIFO)"
   },
-  "try-else": {
-    "prefix": "tryelse",
+  "try-catch": {
+    "prefix": "trycatch",
     "body": [
-      "${1:auto} ${2:value} = ${3:expr} else (e) {",
+      "${1:auto} ${2:value} = ${3:expr} catch (e) {",
       "\t$0",
       "};"
     ],
-    "description": "Handle a T! result with else (e)"
+    "description": "Handle a T! result with catch (e)"
   },
   "switch": {
     "prefix": "switch",

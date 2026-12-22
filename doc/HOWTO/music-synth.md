@@ -70,7 +70,7 @@ import "loki:audio";
 Event ev = {};
 
 bool! init() {
-    window_open("Press Space", 400, 200) else return false;
+    window_open("Press Space", 400, 200) catch return false;
     audio.set_instrument(0, audio.instrument(.Square));
     return true;
 }
@@ -79,7 +79,7 @@ bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown && ev.key == .Space && !ev.repeat) {
-            audio.note(0, audio.note_number("C4") else 60, 1.0);
+            audio.note(0, audio.note_number("C4") catch 60, 1.0);
         }
         if (ev.type == .KeyUp && ev.key == .Space) audio.release(0);
     }
@@ -159,7 +159,7 @@ audio.Sound jump;
 
 bool! init() {
     try window_open("Press Space", 400, 200);
-    jump = audio.load("examples/3d/assets/blip.wav") else (e) {
+    jump = audio.load("examples/3d/assets/blip.wav") catch (e) {
         print("no sound:", e.message);
         return true;                // carry on without: jump stays null
     };

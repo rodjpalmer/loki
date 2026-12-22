@@ -39,7 +39,7 @@ void! talk(net.Connection c) {
 void serve(MessageQueue q, Any state) {
     net.Connection c = net.Connection(state);
     defer c.close();
-    talk(c) else (e) { print("lost a client:", e.message); };
+    talk(c) catch (e) { print("lost a client:", e.message); };
 }
 
 void! main() {
@@ -66,7 +66,7 @@ struct Move { string who; float x, y; }
 
 void! read_moves(net.Connection c) {
     while (true) {
-        Any v = pack.read(c, type_of(Move)) else (e) {
+        Any v = pack.read(c, type_of(Move)) catch (e) {
             if (e.kind == .End) return;                     // the other side closed: all done
             return e;
         };
@@ -76,8 +76,8 @@ void! read_moves(net.Connection c) {
 }
 
 void receive(MessageQueue q, Any state) {
-    net.Connection c = net.Listener(state).accept() else (e) { print(e.message); return; };
-    read_moves(c) else (e) { print("lost the client:", e.message); };
+    net.Connection c = net.Listener(state).accept() catch (e) { print(e.message); return; };
+    read_moves(c) catch (e) { print("lost the client:", e.message); };
     c.close();
     q.send("done");
 }
@@ -120,7 +120,7 @@ void! follow(MessageQueue q) {
 }
 
 void listen_to_server(MessageQueue q, Any state) {
-    follow(q) else (e) { q.send("offline: " + e.message); };
+    follow(q) catch (e) { q.send("offline: " + e.message); };
 }
 
 bool! init() {
@@ -134,7 +134,7 @@ bool frame(float dt) {
     while (poll_event(e)) {
         if (e.type == .Quit) return false;
         if (e.type == .MouseDown && server != null) {
-            pack.write(server, Move{"me", e.x, e.y}) else (err) { print(err.message); };
+            pack.write(server, Move{"me", e.x, e.y}) catch (err) { print(err.message); };
         }
     }
 
@@ -181,13 +181,13 @@ void! network_turn() {
 // False once this client is gone.
 bool serve(net.Connection c) {
     while (c.ready(0)) {
-        Any v = pack.read(c, type_of(Move)) else (e) {      // .End, or a lost connection
+        Any v = pack.read(c, type_of(Move)) catch (e) {      // .End, or a lost connection
             c.close();
             return false;
         };
         for (net.Connection other : clients) {
             // if this fails, that client is dropped on its own turn
-            if (other != c) pack.write(other, v) else (e) { print(e.message); };
+            if (other != c) pack.write(other, v) catch (e) { print(e.message); };
         }
     }
     return true;

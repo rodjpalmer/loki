@@ -258,13 +258,13 @@ class Parser {
                 res.present[opt.name] = true;
                 res.strings[opt.name] = raw;
             case .Int:
-                int v = parse_int(raw) else (e) {
+                int v = parse_int(raw) catch (e) {
                     return error(.Invalid, format("option --{} expects an integer, got '{}'", opt.name, raw));
                 };
                 res.present[opt.name] = true;
                 res.ints[opt.name] = v;
             case .Float:
-                float v = parse_float(raw) else (e) {
+                float v = parse_float(raw) catch (e) {
                     return error(.Invalid, format("option --{} expects a number, got '{}'", opt.name, raw));
                 };
                 res.present[opt.name] = true;

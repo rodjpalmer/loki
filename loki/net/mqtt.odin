@@ -226,7 +226,7 @@ class Client {
     void disconnect() {
         if (closed) return;
         closed = true;
-        conn.write(binary([0xE0, 0x00])) else (e) {};
+        conn.write(binary([0xE0, 0x00])) catch (e) {};
         conn.close();
     }
 }
@@ -259,13 +259,13 @@ Client! connect(
     if (user.len > 0) payload = payload + __mqtt_str(user);
     if (pass.len > 0) payload = payload + __mqtt_str(pass);
 
-    conn.write(__mqtt_frame(0x10, vhdr + payload)) else (e) {
+    conn.write(__mqtt_frame(0x10, vhdr + payload)) catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
 
     __MqttBuf br = __MqttBuf{ .conn = conn, .buf = binary("") };
-    __MqttPacket ack = br.read_packet() else (e) {
+    __MqttPacket ack = br.read_packet() catch (e) {
         conn.close();
         return error(e.kind, e.message);
     };
