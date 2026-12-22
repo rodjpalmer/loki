@@ -236,7 +236,7 @@ error :: proc(p: ^Parser, line: int, format: string, args: ..any) {
 expect :: proc(p: ^Parser, k: Tok, what := "") -> Token {
 	t := peek(p)
 	if t.kind != k {
-		if k == .Ident && t.kind >= .K_Struct {
+		if k == .Ident && t.kind >= .K_Class {
 			error(p, t.line, "'%s' is a reserved word and can't be used as a name", t.text)
 			return t
 		}
@@ -600,7 +600,15 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 	}
 	k = skip_array_dims(p, k)
 	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
-	return peek(p, k).kind == .Ident
+	if peek(p, k).kind == .Ident do return true
+	// `int catch = 1;`: a reserved word where the name goes. Say so, instead of
+	// parsing an expression. Not `x is T`: a declaration has = ; , or : next.
+	if peek(p, k).kind >= .K_Class {
+		#partial switch peek(p, k + 1).kind {
+		case .Eq, .Semi, .Comma, .Colon: return true
+		}
+	}
+	return false
 }
 
 @(private="file")
