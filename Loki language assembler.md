@@ -1,6 +1,8 @@
 # Loki language: bytecode assembler (`.lasm`)
 
-Dec 19, 2026 · design exploration companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
+Dec 19, 2026 (note updated Dec 28, 2026) · design exploration companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
+
+> **Status note:** This document explores a symbolic `.lasm` **VM bytecode** assembler (still unimplemented / optional). Separately, Loki now includes a **native x86-64** assembler, W^X JIT runner, and ELF64/PE64 emitter ([`loki:asm`](doc/API/asm.md) in `loki/asm/`), an automatic x86-64 numeric VM JIT ([`doc/JIT.md`](doc/JIT.md) in `loki/jit.odin`), and a standalone binary + direct x86-64 AOT compiler ([`loki-c`](doc/API/loki_c.md) in `tools/loki-c/`).
 
 ## Should Loki expose its bytecode as an assembler?
 

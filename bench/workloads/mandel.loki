@@ -19,4 +19,4 @@ int mandel(int size) {
     }
     return total;
 }
-void main() { print(mandel(400)); }
+void main() { print(mandel(800)); }

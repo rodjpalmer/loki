@@ -15,4 +15,4 @@ def mandel(size):
             total += i
     return total
 
-print(mandel(400))
+print(mandel(800))

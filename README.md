@@ -15,8 +15,8 @@ A small, statically typed scripting language for games, written in Odin.
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Two runners**: `loki` for games, and `loki-cli`, which needs no DLLs, for tools, servers and tests, with a REPL
-- **Bytecode**: source compiles to a compact stack-machine bytecode with static types resolved up front, so the VM never looks up names or types at runtime, except for interface dispatch.
+- **Two runners and a compiler**: `loki` for games, `loki-cli` (no DLLs) for tools, servers, tests and a REPL, and `loki-c` to compile scripts into standalone executables (see [`loki-c`](doc/API/loki_c.md))
+- **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
 interface Shape { float area(); }
@@ -39,7 +39,7 @@ void update() {
 
 ## Status
 
-Loki is developed on Windows, where both runners build with Odin and SDL 3.4. The headless examples run in `loki-cli`, and every runner example passes `loki -check`.
+Loki is developed on Windows, where `loki`, `loki-cli`, and `loki-c` build with Odin and SDL 3.4. The regression suite (`tests/run.sh`) and headless examples run in `loki-cli`, and every runner example passes `loki -check`.
 
 Some parts are less proven:
 
@@ -78,9 +78,12 @@ loki/               the package (import it from your game)
   math_mod.odin   loki:math; also uuid.odin, compress.odin, encode.odin, regex.odin and
                   argparse.odin, one built-in module each
   match.odin      glob matcher behind like / ilike
+  jit.odin        x86-64 numeric JIT compiler for pure-compute VM functions (see doc/JIT.md)
+  bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
 std/              the std collection: import "std:strings", "std:vec2", "std:timer"
+doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
 examples/demo/    console host + two script versions showing hot reload, and a module (loot.loki)
@@ -111,16 +114,16 @@ tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 Scripts use the `.loki` extension. Build the runners once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
 
 ```sh
-build.bat                 # Windows: builds loki.exe and loki-cli.exe, and copies the SDL3 DLLs from your Odin install
+build.bat                 # Windows: builds loki.exe, loki-cli.exe and loki-c.exe, and copies the SDL3 DLLs from your Odin install
 loki examples\loderunner\loderunner.loki
 loki examples\3d\scene.loki
 loki examples\synth\song.loki
 
-./build.sh                # Linux / macOS: builds bin/loki and bin/loki-cli
+./build.sh                # Linux / macOS: builds bin/loki, bin/loki-cli and bin/loki-c
 bin/loki examples/loderunner/loderunner.loki
 ```
 
-Both are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
+All three are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
 
 The output can't be called plain `loki` at the repository root, because the `loki/` package folder already has that name.
 
@@ -148,6 +151,8 @@ Options go before the script, and anything after it reaches the script through `
 The runner finds `std` in `./std`, next to the executable, or one folder above it.
 
 **`loki-cli`** takes the same options, except `-fps` and `-tick`, and runs `main()` scripts that don't use SDL3 or `loki:audio`. It needs no DLLs. Without a script it starts the prompt, where `:help` lists the commands; `loki-cli -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
+
+**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki-cli` or `loki` with `-gui`) that supports 100% of Loki with no source files at runtime, or with `-native` compiles pure-compute scalar/SSE2 scripts directly to tiny (~2 KB) x86-64 PE64/ELF64 machine code with no VM. See [`doc/API/loki_c.md`](doc/API/loki_c.md).
 
 **Frame rate and ticks.** Without a cap, frames follow the display through vsync. With `-fps:N`, or `set_fps(N)` from the script, the runner turns vsync off and paces frames itself with `SDL_DelayPrecise`, which sleeps and then spins the last stretch, so frames land within a fraction of a millisecond. If the script defines `void tick()`, the runner calls it at a fixed rate, 60 a second unless `-tick:N` or `set_tick_rate(N)` says otherwise, however fast frames come. A slow frame runs the ticks it owes. After a stall of more than 8 ticks the backlog is dropped rather than run in a burst. Put game logic in `tick()` and drawing in `frame(dt)`; `tick_alpha()` says how far the frame is between two ticks, for drawing smooth motion. The runner gives scripts these globals:
 
@@ -1225,6 +1230,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
 | [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
+| [`loki:asm`](doc/API/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
 | [`loki:ui`, `loki:ui_themes`](doc/API/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
 
 `loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene. It needs the `loki` runner.
