@@ -46,6 +46,7 @@ loki/                  package loki: the language
   text.odin            grapheme helpers, TEXT_PRELUDE
   spawn.odin           spawn, worker threads, MessageQueue, message encoding
   module.odin          import: loader, paths, collections, in-memory modules
+  bundle.odin          LOKIBIN1 self-extracting standalone executable bundle format (with bundle_windows.odin)
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
   asm/                 package loki_asm: loki:asm (x86-64 assembler, 8/16/32/64-bit + SIB + SSE2, W^X JIT with Win64/SysV ABI, ELF64/PE64)
     asm.odin encoder.odin parser.odin jit.odin jit_windows.odin jit_posix.odin binary.odin
@@ -71,8 +72,9 @@ loki/                  package loki: the language
   audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, unlimited 3-osc analog synth)
     synth.odin dsp.odin sample.odin midi.odin music.odin
 std/                   std collection: strings.loki vec2.loki timer.loki
-tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args
-tools/loki-cli/main.odin headless zero-DLL runner (loki-cli.exe) for CLI/servers/tests
+tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, embedded bundle boot
+tools/loki-cli/main.odin headless zero-DLL runner (loki-cli.exe) for CLI/servers/tests, embedded bundle boot
+tools/loki-c/          standalone binary compiler (loki-c.exe): full-Loki executables + -native x86-64 AOT (PE64/ELF64)
 tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
 tools/vscode-loki/     VS Code extension (grammar, icons, snippets), 0.3.2 vsix
 doc/API/ & doc/HOWTO/  API references and guides

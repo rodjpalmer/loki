@@ -59,6 +59,13 @@ VM :: struct {
 	err:      string,
 	failed:  bool,
 
+	// Run functions that only compute with numbers as native code (jit.odin).
+	// On by default. vm_load compiles only while this is on, so set it before
+	// loading; turning it off (and on again) later works at any time.
+	use_jit:       bool,
+	jit_suspended: bool, // interpreting a call that native code gave up on
+	jit_initing:   bool, // globals may not have their values yet
+
 	// Where print() output goes. Defaults to stdout.
 	print_proc: proc(vm: ^VM, s: string),
 	user_data:  rawptr,
@@ -220,6 +227,7 @@ invoke :: proc(vm: ^VM, fv: Value, argc: int) -> (pushed: bool, ok: bool) {
 	if f.native != nil {
 		return false, call_native(vm, f, argc)
 	}
+	if jit_ready(vm, f) do return false, jit_run(vm, f, argc)
 	if !push_frame(vm, f, argc) {
 		if closure != nil do release(val_obj(.Func, &closure.hdr))
 		return false, false
@@ -249,6 +257,14 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 
 	if entry.native != nil {
 		if !call_native(vm, entry, argc) do return unwind(vm, base_sp, start_fc)
+		if entry.ret.kind == .Void {
+			vm.stack[vm.sp] = {}
+			vm.sp += 1
+		}
+		return true
+	}
+	if jit_ready(vm, entry) {
+		if !jit_run(vm, entry, argc) do return unwind(vm, base_sp, start_fc)
 		if entry.ret.kind == .Void {
 			vm.stack[vm.sp] = {}
 			vm.sp += 1
@@ -751,6 +767,10 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			}
 			if f.native != nil {
 				if !call_native(vm, f, argc) do return unwind(vm, base_sp, start_fc)
+				continue
+			}
+			if jit_ready(vm, f) {
+				if !jit_run(vm, f, argc) do return unwind(vm, base_sp, start_fc)
 				continue
 			}
 			if !push_frame(vm, f, argc) do return unwind(vm, base_sp, start_fc)

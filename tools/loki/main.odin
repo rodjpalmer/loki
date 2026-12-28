@@ -71,7 +71,9 @@ USAGE :: `usage: loki [options] script.loki [-- script args...]
   -check                 compile only
   -test                  run all test "..." { ... } blocks
   -repl                  start the interactive Loki REPL (with synth/SDL modules)
-  -dis:function          print a function's bytecode
+  -jit, -no-jit          run functions that only compute with numbers as native
+                         code (default), or interpret everything
+  -dis:function          print a function's bytecode, and whether the JIT compiles it
 `
 
 main :: proc() {
@@ -79,12 +81,18 @@ main :: proc() {
 }
 
 run :: proc() -> int {
+	if bundle, has_bundle := loki.bundle_read_self(); has_bundle {
+		defer loki.bundle_destroy(&bundle)
+		return run_bundled(&bundle, os.args[1:])
+	}
+
 	script := ""
 	check_only := false
 	run_tests := false
 	run_repl := false
 	dis := ""
 	has_std := false
+	use_jit := true
 	collections: [dynamic][2]string
 	defer delete(collections)
 	script_args: [dynamic]string
@@ -120,6 +128,10 @@ run :: proc() -> int {
 				return 2
 			}
 			clock.tick_rate = n
+		case arg == "-jit":
+			use_jit = true
+		case arg == "-no-jit":
+			use_jit = false
 		case arg == "-check":
 			check_only = true
 		case arg == "-test":
@@ -146,6 +158,7 @@ run :: proc() -> int {
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
+	if !use_jit do vm.use_jit = false
 	loki_sdl3.register(vm) // before vm_load: the window/draw/input API
 	defer loki_sdl3.shutdown()
 	loki_audio.register(vm)
@@ -188,6 +201,7 @@ run :: proc() -> int {
 			return 1
 		}
 		fmt.print(loki.vm_disassemble(vm, dis))
+		fmt.println(loki.vm_jit_status(vm, dis))
 		return 0
 	}
 	if run_tests {
@@ -224,6 +238,38 @@ run :: proc() -> int {
 		return loki_repl.run(vm, "Loki REPL (loki)", script, src)
 	}
 	return 0
+}
+
+run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
+	vm := loki.vm_create()
+	defer loki.vm_destroy(vm)
+	loki_sdl3.register(vm)
+	defer loki_sdl3.shutdown()
+	loki_audio.register(vm)
+	defer loki_audio.shutdown()
+	loki_asm.register(vm)
+	defer loki_asm.shutdown()
+	loki_fs.register(vm)
+	loki_markdown.register(vm)
+	loki_sys.register(vm, args)
+	loki_term.register(vm)
+	loki_time.register(vm)
+	loki_ui.register(vm)
+	loki_ui.register_sdl(vm)
+	loki_data.register(vm)
+	defer loki_data.shutdown()
+	loki_net.register(vm)
+	defer loki_net.shutdown()
+	register_clock(vm)
+
+	if !loki.vm_load_bundle(vm, bundle) {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	if loki.vm_has_function(vm, "frame") do return run_game(vm, "")
+	if loki.vm_has_function(vm, "main") do return run_main(vm)
+	fmt.eprintln("error: bundled script defines neither frame(float dt) nor main()")
+	return 1
 }
 
 run_main :: proc(vm: ^loki.VM) -> int {
@@ -275,7 +321,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 		// Hot reload when any source file changes: globals keep their
 		// values, code is replaced. A file that fails to compile leaves the
 		// running program as it was.
-		if changed(stamps) {
+		if script != "" && changed(stamps) {
 			if load(vm, script) {
 				fmt.println("[loki] reloaded", script)
 				broken = false

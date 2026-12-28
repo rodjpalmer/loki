@@ -22,6 +22,7 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	vm.print_proc = default_print
 	vm.read_file = default_read_file
 	vm.gc.threshold = 10_000
+	vm.use_jit = JIT_SUPPORTED
 	register_stdlib(vm)
 	register_text(vm)
 	register_io(vm)
@@ -192,7 +193,10 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true)
 	current_prog = prog
 
 	// Initialise any globals that were not carried over.
-	if !execute(vm, prog.init, 0) do return false
+	vm.jit_initing = true
+	ok := execute(vm, prog.init, 0)
+	vm.jit_initing = false
+	if !ok do return false
 	release(pop_v(vm))
 	return true
 }
@@ -908,7 +912,9 @@ build_program_in_arena :: proc(vm: ^VM, prog: ^Program, source: string, file: st
 	context.allocator = virtual.arena_allocator(&prog.arena)
 	// Names in the program point into the source text, so the program keeps
 	// its own copy: the host may free its buffer as soon as vm_load returns.
-	return build_program(vm, prog, strings.clone(source), strings.clone(file))
+	err := build_program(vm, prog, strings.clone(source), strings.clone(file))
+	if err == "" && vm.use_jit do jit_compile_program(prog)
+	return err
 }
 
 @(private)
@@ -1190,7 +1196,7 @@ extern string lower(string s);
 
 @(private)
 register_stdlib :: proc(vm: ^VM) {
-	vm_bind(vm, "sqrt",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.sqrt(a[0].f)) })
+	vm_bind(vm, "sqrt",  native_sqrt)
 	vm_bind(vm, "sin",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.sin(a[0].f)) })
 	vm_bind(vm, "cos",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.cos(a[0].f)) })
 	vm_bind(vm, "tan",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.tan(a[0].f)) })
@@ -1201,7 +1207,7 @@ register_stdlib :: proc(vm: ^VM) {
 	vm_bind(vm, "log2",  proc(vm: ^VM, a: []Value) -> Value { return val_float(math.log2(a[0].f)) })
 	vm_bind(vm, "log10", proc(vm: ^VM, a: []Value) -> Value { return val_float(math.log10(a[0].f)) })
 	vm_bind(vm, "exp",   proc(vm: ^VM, a: []Value) -> Value { return val_float(math.exp(a[0].f)) })
-	vm_bind(vm, "abs",   proc(vm: ^VM, a: []Value) -> Value { return val_float(abs(a[0].f)) })
+	vm_bind(vm, "abs",   native_abs)
 	vm_bind(vm, "sign",  proc(vm: ^VM, a: []Value) -> Value {
 		if a[0].f > 0 do return val_float(1)
 		if a[0].f < 0 do return val_float(-1)

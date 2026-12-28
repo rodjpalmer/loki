@@ -1,6 +1,6 @@
 # API — Runner
 
-`loki.exe` runs any script (games and CLI programs). `loki-cli.exe` is the **headless, zero-DLL** runner for CLI tools, servers, data jobs, and tests — it omits SDL3 and `loki:audio` (so it needs no external DLLs and adds no SDL global prelude names such as `draw_text` or `time`). Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin) and [`tools/loki-cli/main.odin`](../../tools/loki-cli/main.odin).
+`loki.exe` runs any script (games and CLI programs). `loki-cli.exe` is the **headless, zero-DLL** runner for CLI tools, servers, data jobs, and tests — it omits SDL3 and `loki:audio` (so it needs no external DLLs and adds no SDL global prelude names such as `draw_text` or `time`). `loki-c.exe` compiles scripts into standalone executables (see [`loki-c`](loki_c.md)). Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin), [`tools/loki-cli/main.odin`](../../tools/loki-cli/main.odin), and [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin).
 
 How to use it: [HOWTO — a window and the frame loop](../HOWTO/window-and-loop.md).
 
@@ -48,7 +48,8 @@ Every script run under `loki.exe` or `loki-cli.exe` can import:
 | `-check` | compile only, and report errors |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with `loki-cli`, running with no script enters the REPL automatically; with a script, runs `main()` first and keeps all live state) |
-| `-dis:function` | print a function's bytecode |
+| `-jit` / `-no-jit` | run functions that only compute with numbers as native code (default), or interpret everything. See [JIT](../JIT.md) |
+| `-dis:function` | print a function's bytecode, and whether the JIT compiles it (or why not) |
 
 ## Interactive REPL (`loki-cli` / `loki -repl`)
 

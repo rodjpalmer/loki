@@ -31,7 +31,9 @@ USAGE :: `usage: loki-cli [options] [script.loki [-- script args...]]
   -collection:name=dir   add an import collection (import "name:module";)
   -check                 compile only
   -test                  run all test "..." { ... } blocks
-  -dis:function          print a function's bytecode
+  -jit, -no-jit          run functions that only compute with numbers as native
+                         code (default), or interpret everything
+  -dis:function          print a function's bytecode, and whether the JIT compiles it
 `
 
 main :: proc() {
@@ -39,12 +41,18 @@ main :: proc() {
 }
 
 run :: proc() -> int {
+	if bundle, has_bundle := loki.bundle_read_self(); has_bundle {
+		defer loki.bundle_destroy(&bundle)
+		return run_bundled(&bundle, os.args[1:])
+	}
+
 	script := ""
 	check_only := false
 	run_tests := false
 	interactive := false
 	dis := ""
 	has_std := false
+	use_jit := true
 	collections: [dynamic][2]string
 	defer delete(collections)
 	script_args: [dynamic]string
@@ -66,6 +74,10 @@ run :: proc() -> int {
 			}
 			append(&collections, [2]string{spec[:eq], spec[eq + 1:]})
 			if spec[:eq] == "std" do has_std = true
+		case arg == "-jit":
+			use_jit = true
+		case arg == "-no-jit":
+			use_jit = false
 		case arg == "-check":
 			check_only = true
 		case arg == "-test":
@@ -92,6 +104,7 @@ run :: proc() -> int {
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
+	if !use_jit do vm.use_jit = false
 	loki_asm.register(vm)
 	defer loki_asm.shutdown()
 	loki_fs.register(vm)
@@ -139,6 +152,7 @@ run :: proc() -> int {
 			return 1
 		}
 		fmt.print(loki.vm_disassemble(vm, dis))
+		fmt.println(loki.vm_jit_status(vm, dis))
 		return 0
 	}
 	if run_tests {
@@ -183,6 +197,44 @@ run :: proc() -> int {
 	if interactive {
 		return loki_repl.run(vm, "Loki REPL (loki-cli)", script, string(src_bytes))
 	}
+	return 0
+}
+
+run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
+	vm := loki.vm_create()
+	defer loki.vm_destroy(vm)
+	loki_asm.register(vm)
+	defer loki_asm.shutdown()
+	loki_fs.register(vm)
+	loki_markdown.register(vm)
+	loki_sys.register(vm, args)
+	loki_term.register(vm)
+	loki_time.register(vm)
+	loki_ui.register(vm)
+	loki_data.register(vm)
+	defer loki_data.shutdown()
+	loki_net.register(vm)
+	defer loki_net.shutdown()
+
+	if !loki.vm_load_bundle(vm, bundle) {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	if !loki.vm_has_function(vm, "main") {
+		fmt.eprintln("error: bundled script does not define main()")
+		return 1
+	}
+	r, ok := loki.vm_call(vm, "main")
+	if !ok {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	defer loki.vm_release(vm, r)
+	if loki.is_error(r) {
+		fmt.eprintln("error:", loki.error_message(r))
+		return 1
+	}
+	if loki.is_int(r) do return int(loki.as_int(r))
 	return 0
 }
 

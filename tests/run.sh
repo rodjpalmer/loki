@@ -1,12 +1,15 @@
 #!/bin/sh
 # Runs every test here:  tests/run.sh [runner]     (default: ./loki-cli.exe or ./loki-cli)
+# Each runs twice: with the JIT and without.
 # The TLS tests need openssl, and are skipped without it.
 cd "$(dirname "$0")/.." || exit 1
 cli=${1:-./loki-cli}
 failed=0
 for f in tests/*.loki; do
-    echo "== $f"
-    "$cli" -test "$f" || failed=1
+    for jit in -jit -no-jit; do
+        echo "== $f $jit"
+        "$cli" $jit -test "$f" || failed=1
+    done
 done
 if command -v openssl >/dev/null; then
     tmp=$(mktemp -d)

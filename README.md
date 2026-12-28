@@ -100,8 +100,10 @@ examples/synth/   a tune from tracker patterns, a playable keyboard, distortion,
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
 tests/            regression tests: tests/run.sh runs them all with loki-cli
+bench/            JIT, interpreter and Python compared: how, and the latest results
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
 tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
+tools/loki-c/     standalone binary compiler: full-Loki executables + -native x86-64 (PE64/ELF64)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 ```
@@ -140,7 +142,8 @@ Options go before the script, and anything after it reaches the script through `
 | `-check` | compile only, report errors and the files used |
 | `-test` | run the script's `test "..." { ... }` blocks; the exit code is 1 if any fail |
 | `-repl` or `-i` | start the interactive prompt |
-| `-dis:function` | print a function's bytecode |
+| `-jit`, `-no-jit` | run functions that only compute with numbers as native code (the default), or interpret everything: see [JIT](doc/JIT.md) |
+| `-dis:function` | print a function's bytecode, and whether the JIT compiles it (or why not) |
 
 The runner finds `std` in `./std`, next to the executable, or one folder above it.
 
@@ -800,6 +803,8 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `vm_warnings(vm)` | the compiler's warnings from the last load |
 | `vm_test_count(vm)`, `vm_run_test(vm, i)` | run the script's `test` blocks |
 | `vm_disassemble(vm, name)` | bytecode listing |
+| `vm.use_jit` | native code for functions that only compute with numbers. On by default (x86-64); set it to false before `vm_load` to compile nothing, or at any time to stop using it |
+| `vm_jit_status(vm, name)` | whether a function runs as native code, or why not |
 | `vm.print_proc` | redirect `print()` output, e.g. to an in-game console |
 
 Runtime errors such as null references, out-of-range indexes, division by zero or a bad downcast unwind the call cleanly, releasing everything on the stack. They report `file:line: in func(): runtime error: …`, followed by the calls that led there, through `vm_error`.

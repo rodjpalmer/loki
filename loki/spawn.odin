@@ -612,6 +612,7 @@ Worker_Start :: struct {
 	ch:         ^Channel,
 	print_proc: proc(vm: ^VM, s: string),
 	threshold:  int,
+	use_jit:    bool,
 }
 
 // The Spawn instruction: stack [fn, state] -> queue.
@@ -635,7 +636,7 @@ vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 	ws := new(Worker_Start)
 	ws^ = Worker_Start{
 		allocator = vm.allocator, prog = vm.prog, msg = msg, ch = ch,
-		print_proc = vm.print_proc, threshold = vm.gc.threshold,
+		print_proc = vm.print_proc, threshold = vm.gc.threshold, use_jit = vm.use_jit,
 	}
 	program_retain(vm.prog)
 
@@ -667,6 +668,7 @@ worker_main :: proc(t: ^thread.Thread) {
 	vm.print_proc = ws.print_proc
 	vm.gc.threshold = ws.threshold
 	vm.is_worker = true
+	vm.use_jit = ws.use_jit
 	vm.prog = ws.prog // the reference taken in vm_spawn now belongs to this VM
 
 	prev := current_gc

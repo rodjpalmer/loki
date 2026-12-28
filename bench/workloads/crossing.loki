@@ -1,0 +1,15 @@
+// An interpreted loop calling a small native function: the cost of getting
+// from the interpreter into native code and back, 10 million times.
+int mid(int a, int b) {
+    int c = a * b + 3;
+    int d = c ^ a;
+    if (d > b) { d = d - b; }
+    return d + c;
+}
+int crossing(int n) {
+    string interpreted = "";   // a string keeps this function out of the JIT
+    int s = 0;
+    for (int i = 0; i < n; i++) { s = mid(s & 1023, i); }
+    return s + interpreted.len;
+}
+void main() { print(crossing(10000000)); }

@@ -178,6 +178,9 @@ Func :: struct {
 	is_lambda:      bool,
 	is_inst:        bool, // monomorphized generic function or method of a generic struct
 	has_ref_locals: bool, // false when all locals/params are non-ref primitives (fast Ret)
+	jit:        ^Jit_Func, // native code, or nil: interpreted (jit.odin)
+	jit_why:    string,    // why it has none, and the instruction that rules it out (or -1)
+	jit_why_pc: int,
 }
 
 Global_Info :: struct {
@@ -218,6 +221,7 @@ Program :: struct {
 	global_by_name: map[string]int,
 	tests:        [dynamic]Test_Info,
 	init:         ^Func,
+	jit:          Jit_Program,
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
 	t_i8, t_i16, t_i32, t_u8, t_u16, t_u32, t_u64, t_f32: ^Type,
@@ -364,5 +368,6 @@ program_name_index :: proc(prog: ^Program, name: string) -> int {
 }
 
 program_destroy :: proc(prog: ^Program) {
+	jit_destroy(prog)
 	virtual.arena_destroy(&prog.arena)
 }

@@ -1,0 +1,157 @@
+// Functions the JIT compiles (they only compute with numbers), checked against
+// known results. tests/run.sh runs every test with -jit and with -no-jit.
+
+const int LIMIT = 7;
+float scale = 0.5;
+
+int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+int sieve_like(int n) {
+    int count = 0;
+    for (int i = 2; i < n; i++) {
+        bool prime = true;
+        for (int d = 2; d * d <= i; d++) {
+            if (i % d == 0) { prime = false; break; }
+        }
+        if (prime) count++;
+    }
+    return count;
+}
+
+int mandel(float cx, float cy, int max_iter) {
+    float x = 0.0;
+    float y = 0.0;
+    int i = 0;
+    while (i < max_iter && x * x + y * y <= 4.0) {
+        float t = x * x - y * y + cx;
+        y = 2.0 * x * y + cy;
+        x = t;
+        i++;
+    }
+    return i;
+}
+
+int divide(int a, int b) { int q = a; for (int i = 0; i < 1; i++) { q = a / b; } return q; }
+int modulo(int a, int b) { int q = a; for (int i = 0; i < 1; i++) { q = a % b; } return q; }
+int div8(int a) { int q = 0; for (int i = 0; i < 1; i++) { q = a / 8; } return q; }
+int mod8(int a) { int q = 0; for (int i = 0; i < 1; i++) { q = a % 8; } return q; }
+
+// The slot of `i` is reused for a float, and that of `x` for an int.
+float reuse(int n) {
+    float total = 0.0;
+    for (int i = 0; i < n; i++) { float x = i * scale; total += x; }
+    for (float f = 0.0; f < 3.0; f += 1.0) { int k = 2; total += f * k; }
+    return total;
+}
+
+int many(int a, float b, int c, float d, int e, float f, int g, float h, bool i, int j) {
+    int s = 0;
+    while (s < 1) { s++; }
+    return s + a + int(b) * 2 + c * 3 + int(d) * 4 + e * 5 + int(f) * 6 + g * 7 + int(h) * 8 + (i ? 9 : 0) + j * 10;
+}
+int call_many(int x) { return many(x, 2.0, x + 2, 4.0, x + 4, 6.0, x * 7, 8.0, x == 1, 10) + many(1, 1.0, 1, 1.0, 1, 1.0, 1, 1.0, false, 1); }
+
+// Which comparisons hold, as bits.
+int compare(float a, float b) {
+    int r = 0;
+    for (int i = 0; i < 1; i++) {
+        if (a < b) r += 1;
+        if (a <= b) r += 2;
+        if (a > b) r += 4;
+        if (a >= b) r += 8;
+        if (a == b) r += 16;
+        if (a != b) r += 32;
+        bool lt = a < b;
+        bool eq = a == b;
+        bool ne = a != b;
+        if (lt) r += 64;
+        if (eq) r += 128;
+        if (!ne) r += 256;
+        if (!(a < b)) r += 512;
+    }
+    return r;
+}
+
+u8 wrap8(u8 a, int n) { u8 x = a; for (int i = 0; i < n; i++) { x = x + 1; } return x; }
+i32 wrap32(i32 a) { i32 x = a; for (int i = 0; i < 2; i++) { x = x * 65537; } return x; }
+
+int logic(int a, int b) {
+    int r = 0;
+    for (int i = 0; i < 4; i++) {
+        bool p = a > i && b > i || a == b;
+        bool q = !(a > i) || b < i && a != 3;
+        if (p && !q) r += 1;
+        if (p || q) r += 10;
+        if (!p && (q || a > 100)) r += 100;
+        r += (a > i ? b : i) * 1000;
+    }
+    return r;
+}
+
+float norm(float x, float y) { float r = 0.0; for (int i = 0; i < 1; i++) { r = sqrt(abs(x) * abs(x) + y * y); } return -r; }
+int with_global(int n) { int s = 0; for (int i = 0; i < n; i++) { s += LIMIT; } return s; }
+int deep(int n) { return n == 0 ? 0 : 1 + deep(n - 1); }
+
+// Left operands still being computed survive the calls to their right.
+int nested(int n) { return n * 2 + (n + 1) * (fib(5) + (n + 2) * fib(n)) - fib(n + 1) * (n - fib(3)); }
+
+// No locals at all.
+void nothing() { }
+int pick() { return scale > 1.0 ? (LIMIT > 3 ? 1 : 2) : (LIMIT > 9 ? 3 : 4); }
+int spin() { while (scale > 100.0) { if (LIMIT == 0) return 1; } return 2; }
+
+test "functions without locals" {
+    nothing();
+    assert(pick() == 4);
+    assert(spin() == 2);
+}
+
+test "recursion and loops" {
+    assert(fib(20) == 6765);
+    assert(sieve_like(1000) == 168);
+    assert(mandel(-0.5, 0.5, 200) == 200);
+    assert(mandel(1.0, 1.0, 200) == 2);
+    assert(deep(900) == 900);
+}
+
+test "division rounds towards zero" {
+    assert(divide(7, 2) == 3 && divide(-7, 2) == -3 && divide(7, -2) == -3 && divide(-7, -1) == 7);
+    assert(modulo(7, 2) == 1 && modulo(-7, 2) == -1 && modulo(7, -2) == 1 && modulo(-7, -1) == 0);
+    int low = -9223372036854775807 - 1;
+    assert(divide(low, -1) == low && modulo(low, -1) == 0);
+    assert(divide(low, 10) == -922337203685477580);
+    for (int i : -20..20) {
+        assert(div8(i) == divide(i, 8));
+        assert(mod8(i) == modulo(i, 8));
+    }
+}
+
+test "slot reuse, many arguments, globals" {
+    assert(reuse(5) == 11.0);
+    assert(call_many(1) == 314 + 47);
+    assert(with_global(6) == 42);
+    scale = 2.0;
+    assert(reuse(5) == 26.0);
+    scale = 0.5;
+}
+
+test "float comparisons, also with NaN" {
+    float zero = 0.0;
+    float nan = zero / zero;
+    assert(compare(1.0, 2.0) == 1 + 2 + 32 + 64);
+    assert(compare(2.0, 1.0) == 4 + 8 + 32 + 512);
+    assert(compare(2.0, 2.0) == 2 + 8 + 16 + 128 + 256 + 512);
+    assert(compare(nan, 1.0) == 32 + 512);
+    assert(compare(nan, nan) == 32 + 512);
+}
+
+test "sized integers wrap" {
+    assert(wrap8(250, 10) == 4);
+    assert(wrap32(65537) == 196609);
+}
+
+test "conditions and evaluation order" {
+    assert(logic(3, 2) == 9132);
+    assert(nested(6) == 12 + 7 * (5 + 8 * 8) - 13 * (6 - 2));
+    assert(norm(-3.0, 4.0) == -5.0);
+}
