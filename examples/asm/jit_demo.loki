@@ -57,7 +57,22 @@ void! main() {
     float d = try dist.call_f64([0.0, 0.0, 3.0, 4.0]);
     print(format("SSE2 dist((0,0), (3,4)) = {:.4f}", d));
 
-    // 4. Build standalone ELF64 and PE64 executables in memory
+    // 4. Writable section .data (W^X: .text is RX, .data is RW)
+    asm.CodeBuf counter = try asm.compile(`
+        section .text
+        mov rax, qword [rip + hits]
+        inc rax
+        mov qword [rip + hits], rax
+        ret
+        section .data
+    hits:
+        dq 0
+    `);
+    defer counter.free();
+    print(format("Persistent .data counter: {}, {}, {}",
+        try counter.call(), try counter.call(), try counter.call()));
+
+    // 5. Build standalone ELF64 and PE64 executables in memory
     binary elf = asm.elf64(hello_code);
     binary pe  = asm.pe64(hello_code);
     print(format("Standalone ELF64: {} bytes, PE64: {} bytes", elf.len, pe.len));

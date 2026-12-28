@@ -7,6 +7,20 @@ string hex_of(binary b) {
     return upper(encode.hex_encode(b));
 }
 
+void assert_asm_fails(string src, string why) {
+    bool failed = false;
+    asm.assemble(src) catch (e) { failed = true; };
+    assert(failed, why);
+}
+
+void cleanup_file(string path) {
+    fs.LocalPath lp = fs.local(path) catch null;
+    if (lp != null) {
+        fs.File lf = lp.open("w") catch null;
+        if (lf != null) { lf.delete() catch (e) {}; lf.close(); }
+    }
+}
+
 test "asm.py parity: exact x86-64 byte encodings" {
     assert(hex_of(try asm.assemble("mov rax, 0x1122334455667788")) == "48B88877665544332211");
     assert(hex_of(try asm.assemble("mov rax, rcx")) == "4889C8");
@@ -41,12 +55,76 @@ test "asm.py parity: exact x86-64 byte encodings" {
     assert(hex_of(data_code) == "410A002AFF0807060504030201FFFFFFFFFFFFFFFF");
 }
 
-test "asm.py parity: error handling returns Error results" {
-    bool bad1 = false; asm.assemble("jmp missing_label") catch (e) { bad1 = true; }; assert(bad1);
-    bool bad2 = false; asm.assemble("mov [rax], [rbx]") catch (e) { bad2 = true; }; assert(bad2);
-    bool bad3 = false; asm.assemble("shl rax, 64") catch (e) { bad3 = true; }; assert(bad3);
-    bool bad4 = false; asm.assemble("db 300") catch (e) { bad4 = true; }; assert(bad4);
-    bool bad5 = false; asm.assemble("mov ah, r8b") catch (e) { bad5 = true; }; assert(bad5);
+test "strict input validation: range checks, extra args, mem sizes, align cap" {
+    assert_asm_fails("jmp missing_label", "undefined label");
+    assert_asm_fails("mov [rax], [rbx]", "mem-to-mem mov");
+    assert_asm_fails("shl rax, 64", "shift >= 64");
+    assert_asm_fails("db 300", "db > 255");
+    assert_asm_fails("mov ah, r8b", "high-byte + REX");
+
+    // Reported validation bugs:
+    assert_asm_fails("test al, 300", "test al overflow");
+    assert_asm_fails("test ax, 70000", "test ax overflow");
+    assert_asm_fails("imul ax, bx, 70000", "imul 16-bit imm overflow");
+    assert_asm_fails("ret 8", "zero-op ret must reject extra args");
+    assert_asm_fails("nop 1", "zero-op nop must reject extra args");
+    assert_asm_fails("imul rax, dword [rbx]", "imul must check memory size prefix");
+    assert_asm_fails("cmovg rax, dword [rbx]", "cmovcc must check memory size prefix");
+    assert_asm_fails("movsxd rax, qword [rbx]", "movsxd must require dword memory");
+    assert_asm_fails("addsd xmm0, dword [rbx]", "addsd must reject dword memory");
+    assert_asm_fails("movapd xmm0, qword [rbx]", "movapd must reject qword memory");
+    assert_asm_fails("setg dword [rbx]", "setcc must reject dword memory");
+    assert_asm_fails("mov rax, -0xFFFFFFFFFFFFFFFF", "negated u64 overflow");
+    assert_asm_fails("align 0x40000000", "huge align cap");
+    assert_asm_fails("section .data\nx: dq 1", "section .data rejected by flat assemble()");
+}
+
+test "valid unsigned 32-bit constants accepted on 32-bit ALU/test/mov/imul" {
+    if (!asm.jit_supported()) return;
+
+    assert((try asm.run(try asm.assemble(`
+        mov eax, 0xFFFFFFFF
+        xor eax, 0xEDB88320
+        and eax, 0xFFFFFFFF
+        test eax, 0x10000000
+        ret
+    `))) == 0x12477CDF);
+
+    // 32-bit memory immediate store with high bit set
+    assert((try asm.run(try asm.assemble(`
+        sub rsp, 16
+        mov dword [rsp], 0xFFFFFFFF
+        mov eax, dword [rsp]
+        add rsp, 16
+        ret
+    `))) == 0xFFFFFFFF);
+}
+
+test "CodeBuf monotonic handles prevent use-after-free and double-free aliasing" {
+    if (!asm.jit_supported()) return;
+
+    asm.CodeBuf a = try asm.compile("mov rax, 11\nret");
+    int old_id = a.id;
+    assert((try a.call()) == 11);
+    a.free();
+
+    asm.CodeBuf b = try asm.compile("mov rax, 22\nret");
+    defer b.free();
+    assert(b.id != old_id, "new CodeBuf must not reuse freed handle ID");
+
+    // Calling freed `a` must fail, NOT run `b`
+    bool failed = false;
+    a.call() catch (e) { failed = true; };
+    assert(failed, "calling freed CodeBuf must fail");
+
+    // Second free on `a` (and even a stale handle copy) must NOT destroy `b`
+    a.free();
+    asm.CodeBuf stale = asm.CodeBuf{ .id = old_id, .size = 12 };
+    bool stale_failed = false;
+    stale.call() catch (e) { stale_failed = true; };
+    assert(stale_failed, "stale handle ID must fail");
+    stale.free();
+    assert((try b.call()) == 22, "b must remain intact after freeing a/stale");
 }
 
 test "asm.py parity: JIT execution" {
@@ -220,30 +298,86 @@ test "SSE2 floating point, float constants, and reusable CodeBuf with native ABI
     assert((try fp_to_i.call()) == 30);
 }
 
-test "ELF64 and PE64 standalone executable emission" {
-    binary code = try asm.assemble("mov rax, 42\nret");
+test "writable section .data (resb + persistent state) in W^X JIT" {
+    if (!asm.jit_supported()) return;
 
-    binary elf = asm.elf64(code);
-    assert(elf.len > 120);
+    asm.CodeBuf counter = try asm.compile(`
+        section .text
+        mov rax, qword [rip + count]
+        inc rax
+        mov qword [rip + count], rax
+        lea r8, [rip + scratch]
+        mov qword [r8], rax
+        mov rax, qword [r8]
+        ret
+
+        section .data
+    count:
+        dq 10
+    scratch:
+        resb 64
+    `);
+    defer counter.free();
+
+    assert((try counter.call()) == 11);
+    assert((try counter.call()) == 12);
+    assert((try counter.call()) == 13);
+}
+
+test "ELF64 and PE64 alignment (movapd + align 16) and writable .data execution" {
+    // movapd requires strict 16-byte alignment in BOTH JIT and exported executables!
+    string aligned_src = `
+        movapd xmm0, [rip + vec]
+        cvttsd2si rax, xmm0
+        ret
+        align 16
+    vec:
+        dq 42.0, 99.0
+    `;
+    binary aligned_code = try asm.assemble(aligned_src);
+    if (asm.jit_supported()) {
+        assert((try asm.run(aligned_code)) == 42);
+    }
+
+    binary elf = asm.elf64(aligned_code);
+    assert(elf.len > 144);
     assert(elf[0] == 0x7F && elf[1] == 0x45 && elf[2] == 0x4C && elf[3] == 0x46);
 
-    binary pe = asm.pe64(code);
+    binary pe = asm.pe64(aligned_code);
     assert(pe.len >= 0x600);
     assert(pe[0] == 0x4D && pe[1] == 0x5A);
     assert(pe[0x40] == 0x50 && pe[0x41] == 0x45 && pe[0x42] == 0 && pe[0x43] == 0);
 
+    // Two-section ELF64 + PE64 with writable .data
+    string data_src = `
+        section .text
+        lea r8, [rip + buf]
+        mov qword [r8], 77
+        mov rax, qword [r8]
+        ret
+        section .data
+    buf:
+        resb 32
+    `;
+    binary elf_d = try asm.elf64_src(data_src);
+    assert(elf_d[0] == 0x7F && elf_d[1] == 0x45 && elf_d[2] == 0x4C && elf_d[3] == 0x46);
+
     if (asm.host_abi() == "win64") {
         string tmp = sys.env("TEMP");
         if (tmp != "") {
-            string exe_path = tmp + "/loki_asm_test_pe64.exe";
-            try asm.write_pe64(code, exe_path);
-            sys.ExecResult res = try sys.exec([exe_path]);
-            fs.LocalPath lp = fs.local(exe_path) catch null;
-            if (lp != null) {
-                fs.File lf = lp.open("w") catch null;
-                if (lf != null) { lf.delete() catch (e) {}; lf.close(); }
-            }
-            assert(res.exit_code == 42);
+            // 1. Run movapd aligned PE64 .exe (would #GP crash if entry stub wasn't 16B aligned!)
+            string exe1 = tmp + "/loki_asm_aligned_pe64.exe";
+            try asm.write_pe64(aligned_code, exe1);
+            sys.ExecResult r1 = try sys.exec([exe1]);
+            cleanup_file(exe1);
+            assert(r1.exit_code == 42, format("aligned PE64 returned {}, expected 42", r1.exit_code));
+
+            // 2. Run writable .data PE64 .exe (writes to resb buffer and returns 77!)
+            string exe2 = tmp + "/loki_asm_data_pe64.exe";
+            try asm.write_pe64_src(data_src, exe2);
+            sys.ExecResult r2 = try sys.exec([exe2]);
+            cleanup_file(exe2);
+            assert(r2.exit_code == 77, format(".data PE64 returned {}, expected 77", r2.exit_code));
         }
     }
 }

@@ -2,9 +2,12 @@
 package loki_asm
 
 Jit_Buf :: struct {
-	ptr:  rawptr,
-	size: int,
+	ptr:        rawptr,
+	size:       int, // user code length (bytes)
+	alloc_size: int, // total mapped region size (page-aligned, includes .data if present)
 }
+
+JIT_PAGE_SIZE :: 4096
 
 host_arch :: proc() -> string {
 	when ODIN_ARCH == .amd64 {
@@ -28,13 +31,33 @@ jit_supported :: proc() -> bool {
 	return ODIN_ARCH == .amd64
 }
 
-// Allocates W^X executable memory (RW -> copy -> RX) holding `code`.
+// Allocates W^X executable memory (RW -> copy -> RX) holding single-section `code`.
 jit_alloc :: proc(code: []u8) -> (buf: Jit_Buf, err: string) {
 	when ODIN_ARCH != .amd64 {
 		return {}, "JIT execution requires an x86-64 host"
 	} else {
 		if len(code) == 0 do return {}, "cannot execute empty machine code"
-		return platform_jit_alloc(code)
+		return platform_jit_alloc(code, nil)
+	}
+}
+
+// Allocates W^X memory for a Program: `.text` pages are RX, optional `.data`
+// pages immediately following `.text` are RW (non-executable), with all
+// cross-section RIP-relative fixups resolved to the exact page offset.
+jit_alloc_prog :: proc(p: ^Program) -> (buf: Jit_Buf, err: string) {
+	when ODIN_ARCH != .amd64 {
+		return {}, "JIT execution requires an x86-64 host"
+	} else {
+		if len(p.text) == 0 do return {}, "cannot execute empty machine code"
+		if !p.has_data || len(p.data) == 0 {
+			resolved, rerr := program_resolve_text(p, 0, 0, context.temp_allocator)
+			if rerr != "" do return {}, rerr
+			return platform_jit_alloc(resolved, nil)
+		}
+		text_aligned := align_up(u64(len(p.text)), JIT_PAGE_SIZE)
+		resolved, rerr := program_resolve_text(p, 0, text_aligned, context.temp_allocator)
+		if rerr != "" do return {}, rerr
+		return platform_jit_alloc(resolved, p.data[:])
 	}
 }
 
@@ -108,7 +131,7 @@ jit_call_f64 :: proc(buf: Jit_Buf, args: []f64) -> (res: f64, err: string) {
 	}
 }
 
-// One-shot assemble/execute helpers matching asm.py's run(code).
+// One-shot execute helpers matching asm.py's run(code).
 run :: proc(code: []u8, args: []i64 = nil) -> (res: i64, err: string) {
 	buf, aerr := jit_alloc(code)
 	if aerr != "" do return 0, aerr

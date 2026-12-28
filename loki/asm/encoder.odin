@@ -1,15 +1,17 @@
 // loki/asm - Reusable x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter.
 // Ported from py_mini_c/asm.py and extended with 8/16/32/64-bit operands,
 // SIB scaled-index addressing, unsigned jumps/setcc/cmovcc, indirect call/jmp,
-// SSE2 scalar floating-point (xmm0-xmm15), and Win64/SysV ABI invocation.
+// SSE2 scalar floating-point (xmm0-xmm15), writable .data sections, and
+// Win64/SysV ABI invocation.
 package loki_asm
 
 import "core:encoding/endian"
 import "core:fmt"
+import "core:mem"
 import "core:strings"
 
 // ---------------------------------------------------------------------------
-// Register & Operand Model
+// Register, Operand, & Section Model
 // ---------------------------------------------------------------------------
 
 Reg_Kind :: enum u8 {
@@ -48,34 +50,78 @@ Mem :: struct {
 	disp:      i64,
 }
 
+Section_Kind :: enum u8 {
+	Text,
+	Data,
+}
+
+Label_Def :: struct {
+	section: Section_Kind,
+	offset:  int,
+}
+
 Fixup :: struct {
+	section:      Section_Kind,
 	patch_offset: int,
 	label:        string,
 	extra_bytes:  int, // bytes after the 4-byte rel32 (e.g. trailing immediate on rip-rel)
 	line:         int,
 }
 
+// Assembled two-section program (.text RX + optional .data RW) with unresolved
+// cross-section fixups so JIT, ELF64, and PE64 can place .data at exact page/RVA offsets.
+Program :: struct {
+	text:       [dynamic]u8,
+	data:       [dynamic]u8,
+	labels:     map[string]Label_Def,
+	fixups:     [dynamic]Fixup,
+	has_data:   bool, // true if `section .data` was used
+	allocator:  mem.Allocator,
+}
+
 Assembler :: struct {
-	code:   [dynamic]u8,
-	labels: map[string]int,
-	fixups: [dynamic]Fixup,
-	err:    string,
+	section:  Section_Kind,
+	text:     [dynamic]u8,
+	data:     [dynamic]u8,
+	has_data: bool,
+	labels:   map[string]Label_Def,
+	fixups:   [dynamic]Fixup,
+	err:      string,
 }
 
 assembler_init :: proc(allocator := context.allocator) -> Assembler {
 	return Assembler{
-		code   = make([dynamic]u8, allocator),
-		labels = make(map[string]int, 32, allocator),
-		fixups = make([dynamic]Fixup, allocator),
+		section = .Text,
+		text    = make([dynamic]u8, allocator),
+		data    = make([dynamic]u8, allocator),
+		labels  = make(map[string]Label_Def, 32, allocator),
+		fixups  = make([dynamic]Fixup, allocator),
 	}
 }
 
 assembler_destroy :: proc(a: ^Assembler) {
-	delete(a.code)
+	for k in a.labels do delete(k, a.text.allocator)
+	for fx in a.fixups do delete(fx.label, a.text.allocator)
+	delete(a.text)
+	delete(a.data)
 	delete(a.labels)
 	delete(a.fixups)
 	if a.err != "" do delete(a.err)
 	a^ = {}
+}
+
+program_destroy :: proc(p: ^Program) {
+	for k in p.labels do delete(k, p.allocator)
+	for fx in p.fixups do delete(fx.label, p.allocator)
+	delete(p.text)
+	delete(p.data)
+	delete(p.labels)
+	delete(p.fixups)
+	p^ = {}
+}
+
+cur_buf :: proc(a: ^Assembler) -> ^[dynamic]u8 {
+	return &a.data if a.section == .Data else &a.text
 }
 
 // ---------------------------------------------------------------------------
@@ -201,47 +247,47 @@ reg_bytes :: proc(r: Reg) -> int {
 // ---------------------------------------------------------------------------
 
 emit_u8 :: proc(a: ^Assembler, v: u8) {
-	append(&a.code, v)
+	append(cur_buf(a), v)
 }
 
 emit_bytes :: proc(a: ^Assembler, bs: ..u8) {
-	append(&a.code, ..bs)
+	append(cur_buf(a), ..bs)
 }
 
 emit_i16 :: proc(a: ^Assembler, v: i16) {
 	buf: [2]u8
 	endian.put_i16(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 emit_u16 :: proc(a: ^Assembler, v: u16) {
 	buf: [2]u8
 	endian.put_u16(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 emit_i32 :: proc(a: ^Assembler, v: i32) {
 	buf: [4]u8
 	endian.put_i32(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 emit_u32 :: proc(a: ^Assembler, v: u32) {
 	buf: [4]u8
 	endian.put_u32(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 emit_i64 :: proc(a: ^Assembler, v: i64) {
 	buf: [8]u8
 	endian.put_i64(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 emit_u64 :: proc(a: ^Assembler, v: u64) {
 	buf: [8]u8
 	endian.put_u64(buf[:], .Little, v)
-	append(&a.code, ..buf[:])
+	append(cur_buf(a), ..buf[:])
 }
 
 rex_byte :: proc(w: bool, reg, index, rm: u8) -> u8 {
@@ -284,8 +330,9 @@ emit_mem_modrm :: proc(a: ^Assembler, reg_field: u8, m: Mem, extra_imm_bytes: in
 	if m.rip_rel {
 		emit_u8(a, ((reg_field & 7) << 3) | 0x05)
 		append(&a.fixups, Fixup{
-			patch_offset = len(a.code),
-			label        = strings.clone(m.label, a.code.allocator),
+			section      = a.section,
+			patch_offset = len(cur_buf(a)^),
+			label        = strings.clone(m.label, a.text.allocator),
 			extra_bytes  = extra_imm_bytes,
 			line         = line,
 		})
@@ -381,21 +428,29 @@ emit_sse_prefix_rm :: proc(a: ^Assembler, mand: u8, w: bool, reg_id: u8, m: Mem)
 	}
 }
 
-// Resolves all recorded label fixups in-place.
-assembler_finalize :: proc(a: ^Assembler) -> bool {
-	if a.err != "" do return false
-	for fx in a.fixups {
-		target, ok := a.labels[fx.label]
+// Resolves all fixups of a Program into a copy of `text` given the final virtual
+// addresses of `.text` (user code start) and `.data` (writable data start).
+program_resolve_text :: proc(p: ^Program, text_vaddr, data_vaddr: u64, allocator := context.allocator) -> (resolved: []u8, err: string) {
+	out := make([]u8, len(p.text), allocator)
+	copy(out, p.text[:])
+	for fx in p.fixups {
+		if fx.section != .Text {
+			delete(out, allocator)
+			return nil, fmt.aprintf("Line %d: fixups are only supported in .text", fx.line)
+		}
+		lbl, ok := p.labels[fx.label]
 		if !ok {
-			set_err(a, fx.line, "undefined label: '%s'", fx.label)
-			return false
+			delete(out, allocator)
+			return nil, fmt.aprintf("Line %d: undefined label: '%s'", fx.line, fx.label)
 		}
-		rel := i64(target) - i64(fx.patch_offset + 4 + fx.extra_bytes)
+		target_va := (text_vaddr if lbl.section == .Text else data_vaddr) + u64(lbl.offset)
+		next_rip := text_vaddr + u64(fx.patch_offset + 4 + fx.extra_bytes)
+		rel := i64(target_va) - i64(next_rip)
 		if rel < -2147483648 || rel > 2147483647 {
-			set_err(a, fx.line, "relative jump/rip offset to '%s' out of 32-bit range", fx.label)
-			return false
+			delete(out, allocator)
+			return nil, fmt.aprintf("Line %d: relative offset to '%s' out of 32-bit range", fx.line, fx.label)
 		}
-		endian.put_i32(a.code[fx.patch_offset : fx.patch_offset + 4], .Little, i32(rel))
+		endian.put_i32(out[fx.patch_offset : fx.patch_offset + 4], .Little, i32(rel))
 	}
-	return true
+	return out, ""
 }

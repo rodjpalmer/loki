@@ -4,27 +4,47 @@ package loki_asm
 import "core:strconv"
 import "core:strings"
 
-// Assembles Intel-syntax x86-64 source into machine code bytes.
-// Caller owns the returned slice (allocated with `allocator`).
-assemble :: proc(source: string, allocator := context.allocator) -> (code: []u8, err: string) {
+MAX_ALIGN :: 4096
+MAX_RESB  :: 16 * 1024 * 1024
+
+// Assembles source into a two-section Program (.text RX + optional .data RW).
+assemble_program :: proc(source: string, allocator := context.allocator) -> (prog: Program, err: string) {
 	a := assembler_init(allocator)
 	if !assemble_into(&a, source) {
 		e := strings.clone(a.err, allocator)
 		assembler_destroy(&a)
-		return nil, e
+		return {}, e
 	}
-	if !assembler_finalize(&a) {
-		e := strings.clone(a.err, allocator)
-		assembler_destroy(&a)
-		return nil, e
+	// Verify every referenced label exists upfront.
+	for fx in a.fixups {
+		if !(fx.label in a.labels) {
+			set_err(&a, fx.line, "undefined label: '%s'", fx.label)
+			e := strings.clone(a.err, allocator)
+			assembler_destroy(&a)
+			return {}, e
+		}
 	}
-	out := a.code[:]
-	// Release auxiliary tables, keep code buffer for caller.
-	for k in a.labels do delete(k, allocator)
-	delete(a.labels)
-	for fx in a.fixups do delete(fx.label, allocator)
-	delete(a.fixups)
-	return out, ""
+	return Program{
+		text      = a.text,
+		data      = a.data,
+		labels    = a.labels,
+		fixups    = a.fixups,
+		has_data  = a.has_data,
+		allocator = allocator,
+	}, ""
+}
+
+// Assembles single-section Intel-syntax x86-64 source into raw machine code bytes.
+// Programs using `section .data` must use compile() / build_elf64_prog() / build_pe64_prog().
+assemble :: proc(source: string, allocator := context.allocator) -> (code: []u8, err: string) {
+	prog, perr := assemble_program(source, context.temp_allocator)
+	if perr != "" {
+		return nil, strings.clone(perr, allocator)
+	}
+	if prog.has_data {
+		return nil, strings.clone("section .data requires compile(), elf64_src(), or pe64_src() (plain assemble() produces a single read-execute buffer)", allocator)
+	}
+	return program_resolve_text(&prog, 0, 0, allocator)
 }
 
 // Appends assembled instructions from `source` into an existing Assembler.
@@ -44,13 +64,15 @@ assemble_into :: proc(a: ^Assembler, source: string) -> bool {
 				set_err(a, lineno, "duplicate label '%s'", lbl)
 				return false
 			}
-			a.labels[strings.clone(lbl, a.code.allocator)] = len(a.code)
+			a.labels[strings.clone(lbl, a.text.allocator)] = Label_Def{
+				section = a.section,
+				offset  = len(cur_buf(a)^),
+			}
 			line = strings.trim_space(after)
 			if len(line) == 0 do break
 		}
 		if len(line) == 0 do continue
 
-		// Split mnemonic and argument string
 		op_raw, arg_str := split_op(line)
 		op := strings.to_lower(op_raw, context.temp_allocator)
 		args := split_args(arg_str, context.temp_allocator)
@@ -61,7 +83,7 @@ assemble_into :: proc(a: ^Assembler, source: string) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Lexing / line splitting helpers
+// Lexing / literal helpers
 // ---------------------------------------------------------------------------
 
 @(private)
@@ -190,6 +212,7 @@ parse_string_lit :: proc(token: string, a: ^Assembler, line: int) -> ([]u8, bool
 	return out[:], true
 }
 
+// Parses a signed 64-bit integer literal without silent wrap-around on overflow.
 @(private)
 parse_int_lit :: proc(raw: string) -> (i64, bool) {
 	s := strings.trim_space(raw)
@@ -221,11 +244,15 @@ parse_int_lit :: proc(raw: string) -> (i64, bool) {
 	uval, ok := strconv.parse_u64(s)
 	if !ok do return 0, false
 	if neg {
+		if uval > 0x8000000000000000 do return 0, false
+		if uval == 0x8000000000000000 do return min(i64), true
 		return -i64(uval), true
 	}
+	if uval > 0x7FFFFFFFFFFFFFFF do return 0, false
 	return i64(uval), true
 }
 
+// Parses a 64-bit literal: unsigned [0 .. 2^64-1] or signed [-2^63 .. -1].
 @(private)
 parse_u64_lit :: proc(raw: string) -> (u64, bool) {
 	s := strings.trim_space(raw)
@@ -234,7 +261,23 @@ parse_u64_lit :: proc(raw: string) -> (u64, bool) {
 		v, ok := parse_int_lit(s)
 		return u64(v), ok
 	}
+	if s[0] == '\'' {
+		v, ok := parse_int_lit(s)
+		return u64(v), ok
+	}
+	if s[0] == '+' do s = strings.trim_space(s[1:])
 	return strconv.parse_u64(s)
+}
+
+@(private)
+imm_fits_size :: proc(imm: i64, sz: int) -> bool {
+	switch sz {
+	case 1: return imm >= -128 && imm <= 255
+	case 2: return imm >= -32768 && imm <= 65535
+	case 4: return imm >= -2147483648 && imm <= 4294967295
+	case 8: return imm >= -2147483648 && imm <= 2147483647
+	}
+	return false
 }
 
 @(private)
@@ -252,13 +295,34 @@ is_float_lit :: proc(s: string) -> bool {
 
 // ---------------------------------------------------------------------------
 // Memory operand parsing: [base + index*scale ± disp] or [rip + label]
-// Optional size prefix: byte/word/dword/qword [ptr] [...]
+// Optional size prefix: byte/word/dword/qword/xmmword [ptr] [...]
 // ---------------------------------------------------------------------------
 
 @(private)
 is_mem_operand :: proc(raw: string) -> bool {
 	s := strings.trim_space(raw)
 	return strings.index_byte(s, '[') >= 0 && strings.has_suffix(s, "]")
+}
+
+@(private)
+check_mem_size :: proc(a: ^Assembler, m: Mem, expected: Mem_Size, op: string, line: int) -> bool {
+	if m.size != .Auto && m.size != expected {
+		set_err(a, line, "%s memory operand size mismatch (expected %d-byte operand, got %d-byte)", op, int(expected), int(m.size))
+		return false
+	}
+	return true
+}
+
+@(private)
+mem_size_from_bytes :: proc(sz: int) -> Mem_Size {
+	switch sz {
+	case 1:  return .Byte
+	case 2:  return .Word
+	case 4:  return .Dword
+	case 8:  return .Qword
+	case 16: return .Xmm
+	}
+	return .Auto
 }
 
 @(private)
@@ -295,7 +359,6 @@ parse_mem_operand :: proc(raw: string, a: ^Assembler, line: int) -> (Mem, bool) 
 		return {}, false
 	}
 
-	// Tokenize signed terms inside [...]
 	Term :: struct {
 		sign: i64,
 		text: string,
@@ -330,7 +393,7 @@ parse_mem_operand :: proc(raw: string, a: ^Assembler, line: int) -> (Mem, bool) 
 			return {}, false
 		}
 		m.rip_rel = true
-		m.label = terms[1].text // preserve exact label case
+		m.label = terms[1].text
 		return m, true
 	}
 
@@ -415,14 +478,44 @@ need_args :: proc(a: ^Assembler, args: []string, n: int, op: string, line: int) 
 
 @(private)
 emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: string, line: int) -> bool {
-	// --- Data & layout directives ---
+	// --- Section directives ---
+	if op == "section" {
+		if !need_args(a, args, 1, "section", line) do return false
+		sec := strings.to_lower(args[0], context.temp_allocator)
+		switch sec {
+		case ".text", "text":
+			a.section = .Text
+			return true
+		case ".data", "data":
+			a.section = .Data
+			a.has_data = true
+			return true
+		case:
+			set_err(a, line, "unknown section '%s' (supported: .text, .data)", args[0])
+			return false
+		}
+	}
+	if op == ".text" {
+		if !need_args(a, args, 0, ".text", line) do return false
+		a.section = .Text
+		return true
+	}
+	if op == ".data" {
+		if !need_args(a, args, 0, ".data", line) do return false
+		a.section = .Data
+		a.has_data = true
+		return true
+	}
+
+	// --- Data & layout directives (allowed in both .text and .data) ---
 	switch op {
 	case "db":
+		if len(args) == 0 { set_err(a, line, "db requires at least 1 operand"); return false }
 		for item in args {
 			if len(item) >= 2 && item[0] == '"' && item[len(item) - 1] == '"' {
 				bs, ok := parse_string_lit(item, a, line)
 				if !ok do return false
-				append(&a.code, ..bs)
+				append(cur_buf(a), ..bs)
 			} else {
 				val, ok := parse_int_lit(item)
 				if !ok || val < -128 || val > 255 {
@@ -435,6 +528,7 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 		return true
 
 	case "dw":
+		if len(args) == 0 { set_err(a, line, "dw requires at least 1 operand"); return false }
 		for item in args {
 			val, ok := parse_int_lit(item)
 			if !ok || val < -32768 || val > 65535 {
@@ -446,6 +540,7 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 		return true
 
 	case "dd":
+		if len(args) == 0 { set_err(a, line, "dd requires at least 1 operand"); return false }
 		for item in args {
 			if is_float_lit(item) {
 				fv, ok := strconv.parse_f32(item)
@@ -466,6 +561,7 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 		return true
 
 	case "dq":
+		if len(args) == 0 { set_err(a, line, "dq requires at least 1 operand"); return false }
 		for item in args {
 			if is_float_lit(item) {
 				fv, ok := strconv.parse_f64(item)
@@ -488,7 +584,7 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 	case "resb":
 		if !need_args(a, args, 1, op, line) do return false
 		n, ok := parse_int_lit(args[0])
-		if !ok || n < 0 || n > 16 * 1024 * 1024 {
+		if !ok || n < 0 || n > MAX_RESB {
 			set_err(a, line, "invalid resb count: '%s'", args[0])
 			return false
 		}
@@ -501,8 +597,8 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 			return false
 		}
 		al, ok := parse_int_lit(args[0])
-		if !ok || al <= 0 || (al & (al - 1)) != 0 {
-			set_err(a, line, "align value must be a power of 2: '%s'", args[0])
+		if !ok || al <= 0 || al > MAX_ALIGN || (al & (al - 1)) != 0 {
+			set_err(a, line, "align value must be a power of 2 in 1..%d: '%s'", MAX_ALIGN, args[0])
 			return false
 		}
 		pad_byte: u8 = 0x00
@@ -514,17 +610,47 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 			}
 			pad_byte = u8(pb)
 		}
-		for (len(a.code) % int(al)) != 0 do emit_u8(a, pad_byte)
+		buf := cur_buf(a)
+		for (len(buf^) % int(al)) != 0 do emit_u8(a, pad_byte)
 		return true
+	}
+
+	// Executable instructions are only allowed in .text.
+	if a.section == .Data {
+		set_err(a, line, "instruction '%s' is not allowed inside section .data (switch back with section .text)", op)
+		return false
+	}
 
 	// --- Zero-operand instructions ---
-	case "ret":     emit_u8(a, 0xC3); return true
-	case "nop":     emit_u8(a, 0x90); return true
-	case "syscall": emit_bytes(a, 0x0F, 0x05); return true
-	case "cqo":     emit_bytes(a, 0x48, 0x99); return true
-	case "cdq":     emit_u8(a, 0x99); return true
-	case "int3":    emit_u8(a, 0xCC); return true
-	case "ud2":     emit_bytes(a, 0x0F, 0x0B); return true
+	switch op {
+	case "ret":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_u8(a, 0xC3)
+		return true
+	case "nop":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_u8(a, 0x90)
+		return true
+	case "syscall":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_bytes(a, 0x0F, 0x05)
+		return true
+	case "cqo":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_bytes(a, 0x48, 0x99)
+		return true
+	case "cdq":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_u8(a, 0x99)
+		return true
+	case "int3":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_u8(a, 0xCC)
+		return true
+	case "ud2":
+		if !need_args(a, args, 0, op, line) do return false
+		emit_bytes(a, 0x0F, 0x0B)
+		return true
 
 	// --- Stack ---
 	case "push":
@@ -594,45 +720,45 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 	case "call":
 		return emit_jmp_call(a, args, true, line)
 
-	// --- SSE2 moves & conversions ---
-	case "movsd":     return emit_sse_mov(a, args, 0xF2, line)
-	case "movss":     return emit_sse_mov(a, args, 0xF3, line)
-	case "movapd":    return emit_sse_mov_packed(a, args, 0x66, 0x28, 0x29, line)
-	case "movupd":    return emit_sse_mov_packed(a, args, 0x66, 0x10, 0x11, line)
+	// --- SSE2 moves, arithmetic, comparisons, & conversions ---
+	case "movsd":     return emit_sse_mov(a, args, 0xF2, .Qword, "movsd", line)
+	case "movss":     return emit_sse_mov(a, args, 0xF3, .Dword, "movss", line)
+	case "movapd":    return emit_sse_mov_packed(a, args, 0x66, 0x28, 0x29, "movapd", line)
+	case "movupd":    return emit_sse_mov_packed(a, args, 0x66, 0x10, 0x11, "movupd", line)
 	case "movq":      return emit_movqd(a, args, true, line)
 	case "movd":      return emit_movqd(a, args, false, line)
-	case "addsd":     return emit_sse_binop(a, args, 0xF2, 0x58, line)
-	case "mulsd":     return emit_sse_binop(a, args, 0xF2, 0x59, line)
-	case "subsd":     return emit_sse_binop(a, args, 0xF2, 0x5C, line)
-	case "minsd":     return emit_sse_binop(a, args, 0xF2, 0x5D, line)
-	case "divsd":     return emit_sse_binop(a, args, 0xF2, 0x5E, line)
-	case "maxsd":     return emit_sse_binop(a, args, 0xF2, 0x5F, line)
-	case "sqrtsd":    return emit_sse_binop(a, args, 0xF2, 0x51, line)
-	case "addss":     return emit_sse_binop(a, args, 0xF3, 0x58, line)
-	case "mulss":     return emit_sse_binop(a, args, 0xF3, 0x59, line)
-	case "subss":     return emit_sse_binop(a, args, 0xF3, 0x5C, line)
-	case "minss":     return emit_sse_binop(a, args, 0xF3, 0x5D, line)
-	case "divss":     return emit_sse_binop(a, args, 0xF3, 0x5E, line)
-	case "maxss":     return emit_sse_binop(a, args, 0xF3, 0x5F, line)
-	case "sqrtss":    return emit_sse_binop(a, args, 0xF3, 0x51, line)
-	case "ucomisd":   return emit_sse_binop(a, args, 0x66, 0x2E, line)
-	case "comisd":    return emit_sse_binop(a, args, 0x66, 0x2F, line)
-	case "ucomiss":   return emit_sse_binop(a, args, 0x00, 0x2E, line)
-	case "comiss":    return emit_sse_binop(a, args, 0x00, 0x2F, line)
-	case "xorpd":     return emit_sse_binop(a, args, 0x66, 0x57, line)
-	case "andpd":     return emit_sse_binop(a, args, 0x66, 0x54, line)
-	case "orpd":      return emit_sse_binop(a, args, 0x66, 0x56, line)
-	case "xorps":     return emit_sse_binop(a, args, 0x00, 0x57, line)
-	case "andps":     return emit_sse_binop(a, args, 0x00, 0x54, line)
-	case "orps":      return emit_sse_binop(a, args, 0x00, 0x56, line)
-	case "cvtsi2sd":  return emit_cvtsi2fp(a, args, 0xF2, line)
-	case "cvtsi2ss":  return emit_cvtsi2fp(a, args, 0xF3, line)
-	case "cvtsd2si":  return emit_cvtfp2si(a, args, 0xF2, 0x2D, line)
-	case "cvttsd2si": return emit_cvtfp2si(a, args, 0xF2, 0x2C, line)
-	case "cvtss2si":  return emit_cvtfp2si(a, args, 0xF3, 0x2D, line)
-	case "cvttss2si": return emit_cvtfp2si(a, args, 0xF3, 0x2C, line)
-	case "cvtsd2ss":  return emit_sse_binop(a, args, 0xF2, 0x5A, line)
-	case "cvtss2sd":  return emit_sse_binop(a, args, 0xF3, 0x5A, line)
+	case "addsd":     return emit_sse_binop(a, args, 0xF2, 0x58, .Qword, "addsd", line)
+	case "mulsd":     return emit_sse_binop(a, args, 0xF2, 0x59, .Qword, "mulsd", line)
+	case "subsd":     return emit_sse_binop(a, args, 0xF2, 0x5C, .Qword, "subsd", line)
+	case "minsd":     return emit_sse_binop(a, args, 0xF2, 0x5D, .Qword, "minsd", line)
+	case "divsd":     return emit_sse_binop(a, args, 0xF2, 0x5E, .Qword, "divsd", line)
+	case "maxsd":     return emit_sse_binop(a, args, 0xF2, 0x5F, .Qword, "maxsd", line)
+	case "sqrtsd":    return emit_sse_binop(a, args, 0xF2, 0x51, .Qword, "sqrtsd", line)
+	case "addss":     return emit_sse_binop(a, args, 0xF3, 0x58, .Dword, "addss", line)
+	case "mulss":     return emit_sse_binop(a, args, 0xF3, 0x59, .Dword, "mulss", line)
+	case "subss":     return emit_sse_binop(a, args, 0xF3, 0x5C, .Dword, "subss", line)
+	case "minss":     return emit_sse_binop(a, args, 0xF3, 0x5D, .Dword, "minss", line)
+	case "divss":     return emit_sse_binop(a, args, 0xF3, 0x5E, .Dword, "divss", line)
+	case "maxss":     return emit_sse_binop(a, args, 0xF3, 0x5F, .Dword, "maxss", line)
+	case "sqrtss":    return emit_sse_binop(a, args, 0xF3, 0x51, .Dword, "sqrtss", line)
+	case "ucomisd":   return emit_sse_binop(a, args, 0x66, 0x2E, .Qword, "ucomisd", line)
+	case "comisd":    return emit_sse_binop(a, args, 0x66, 0x2F, .Qword, "comisd", line)
+	case "ucomiss":   return emit_sse_binop(a, args, 0x00, 0x2E, .Dword, "ucomiss", line)
+	case "comiss":    return emit_sse_binop(a, args, 0x00, 0x2F, .Dword, "comiss", line)
+	case "xorpd":     return emit_sse_binop(a, args, 0x66, 0x57, .Xmm, "xorpd", line)
+	case "andpd":     return emit_sse_binop(a, args, 0x66, 0x54, .Xmm, "andpd", line)
+	case "orpd":      return emit_sse_binop(a, args, 0x66, 0x56, .Xmm, "orpd", line)
+	case "xorps":     return emit_sse_binop(a, args, 0x00, 0x57, .Xmm, "xorps", line)
+	case "andps":     return emit_sse_binop(a, args, 0x00, 0x54, .Xmm, "andps", line)
+	case "orps":      return emit_sse_binop(a, args, 0x00, 0x56, .Xmm, "orps", line)
+	case "cvtsi2sd":  return emit_cvtsi2fp(a, args, 0xF2, "cvtsi2sd", line)
+	case "cvtsi2ss":  return emit_cvtsi2fp(a, args, 0xF3, "cvtsi2ss", line)
+	case "cvtsd2si":  return emit_cvtfp2si(a, args, 0xF2, 0x2D, .Qword, "cvtsd2si", line)
+	case "cvttsd2si": return emit_cvtfp2si(a, args, 0xF2, 0x2C, .Qword, "cvttsd2si", line)
+	case "cvtss2si":  return emit_cvtfp2si(a, args, 0xF3, 0x2D, .Dword, "cvtss2si", line)
+	case "cvttss2si": return emit_cvtfp2si(a, args, 0xF3, 0x2C, .Dword, "cvttss2si", line)
+	case "cvtsd2ss":  return emit_sse_binop(a, args, 0xF2, 0x5A, .Qword, "cvtsd2ss", line)
+	case "cvtss2sd":  return emit_sse_binop(a, args, 0xF3, 0x5A, .Dword, "cvtss2sd", line)
 	}
 
 	// Conditional jumps (jcc), setcc, cmovcc
@@ -640,8 +766,9 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 		if !need_args(a, args, 1, op, line) do return false
 		emit_bytes(a, 0x0F, 0x80 | cc)
 		append(&a.fixups, Fixup{
-			patch_offset = len(a.code),
-			label        = strings.clone(args[0], a.code.allocator),
+			section      = a.section,
+			patch_offset = len(cur_buf(a)^),
+			label        = strings.clone(args[0], a.text.allocator),
 			line         = line,
 		})
 		emit_i32(a, 0)
@@ -649,12 +776,12 @@ emit_instruction :: proc(a: ^Assembler, op: string, args: []string, full_line: s
 	}
 	if strings.has_prefix(op, "set") {
 		if cc, ok := cond_code_suffix(op[3:]); ok {
-			return emit_setcc(a, args, cc, line)
+			return emit_setcc(a, args, cc, op, line)
 		}
 	}
 	if strings.has_prefix(op, "cmov") {
 		if cc, ok := cond_code_suffix(op[4:]); ok {
-			return emit_cmovcc(a, args, cc, line)
+			return emit_cmovcc(a, args, cc, op, line)
 		}
 	}
 
@@ -715,48 +842,35 @@ emit_mov :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		s_low := strings.to_lower(s_raw, context.temp_allocator)
 		if sr, ok := parse_reg(s_low); ok && reg_is_gpr(sr) {
 			sz := reg_bytes(sr)
-			if m.size != .Auto && int(m.size) != sz {
-				set_err(a, line, "mov operand size mismatch")
-				return false
-			}
+			if !check_mem_size(a, m, mem_size_from_bytes(sz), "mov", line) do return false
 			if !emit_prefix_rm(a, sz, sr, m, line) do return false
 			emit_u8(a, 0x88 if sz == 1 else 0x89)
 			return emit_mem_modrm(a, sr.id, m, 0, line)
 		}
-		// Store immediate to memory: requires size prefix (or defaults to qword)
 		imm, iok := parse_int_lit(s_raw)
 		if !iok {
 			set_err(a, line, "invalid mov source operand: '%s'", s_raw)
 			return false
 		}
 		sz := int(m.size) if m.size != .Auto else 8
-		if sz == 1 {
-			if imm < -128 || imm > 255 { set_err(a, line, "byte immediate out of range"); return false }
-			if !emit_prefix_rm(a, 1, {}, m, line) do return false
-			emit_u8(a, 0xC6)
-			if !emit_mem_modrm(a, 0, m, 1, line) do return false
-			emit_u8(a, u8(imm & 0xFF))
-			return true
-		} else if sz == 2 {
-			if imm < -32768 || imm > 65535 { set_err(a, line, "word immediate out of range"); return false }
-			if !emit_prefix_rm(a, 2, {}, m, line) do return false
-			emit_u8(a, 0xC7)
-			if !emit_mem_modrm(a, 0, m, 2, line) do return false
-			emit_u16(a, u16(imm & 0xFFFF))
-			return true
-		} else if sz == 4 || sz == 8 {
-			if imm < -2147483648 || imm > 2147483647 {
-				set_err(a, line, "memory store immediate out of 32-bit signed range")
-				return false
-			}
-			if !emit_prefix_rm(a, sz, {}, m, line) do return false
-			emit_u8(a, 0xC7)
-			if !emit_mem_modrm(a, 0, m, 4, line) do return false
-			emit_i32(a, i32(imm))
-			return true
+		if sz != 1 && sz != 2 && sz != 4 && sz != 8 {
+			set_err(a, line, "unsupported memory size for mov")
+			return false
 		}
-		set_err(a, line, "unsupported memory size for mov")
-		return false
+		if !imm_fits_size(imm, sz) {
+			set_err(a, line, "mov immediate out of %d-bit range: '%s'", sz * 8, s_raw)
+			return false
+		}
+		if !emit_prefix_rm(a, sz, {}, m, line) do return false
+		emit_u8(a, 0xC6 if sz == 1 else 0xC7)
+		imm_bytes := 4 if sz == 8 else sz
+		if !emit_mem_modrm(a, 0, m, imm_bytes, line) do return false
+		switch sz {
+		case 1:    emit_u8(a, u8(imm & 0xFF))
+		case 2:    emit_u16(a, u16(imm & 0xFFFF))
+		case 4, 8: emit_u32(a, u32(imm & 0xFFFFFFFF))
+		}
+		return true
 	}
 
 	d_low := strings.to_lower(d_raw, context.temp_allocator)
@@ -770,10 +884,7 @@ emit_mov :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 	if s_mem {
 		m, mok := parse_mem_operand(s_raw, a, line)
 		if !mok do return false
-		if m.size != .Auto && int(m.size) != sz {
-			set_err(a, line, "mov operand size mismatch")
-			return false
-		}
+		if !check_mem_size(a, m, mem_size_from_bytes(sz), "mov", line) do return false
 		if !emit_prefix_rm(a, sz, dr, m, line) do return false
 		emit_u8(a, 0x8A if sz == 1 else 0x8B)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
@@ -801,7 +912,7 @@ emit_mov :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		emit_u64(a, uval)
 	case 4:
 		val, ok := parse_int_lit(s_raw)
-		if !ok || val < -2147483648 || val > 4294967295 {
+		if !ok || !imm_fits_size(val, 4) {
 			set_err(a, line, "invalid 32-bit immediate: '%s'", s_raw); return false
 		}
 		if !emit_rex_if_needed(a, false, 0, 0, dr.id, false, false, line) do return false
@@ -809,7 +920,7 @@ emit_mov :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		emit_u32(a, u32(val & 0xFFFFFFFF))
 	case 2:
 		val, ok := parse_int_lit(s_raw)
-		if !ok || val < -32768 || val > 65535 {
+		if !ok || !imm_fits_size(val, 2) {
 			set_err(a, line, "invalid 16-bit immediate: '%s'", s_raw); return false
 		}
 		emit_u8(a, 0x66)
@@ -818,7 +929,7 @@ emit_mov :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		emit_u16(a, u16(val & 0xFFFF))
 	case 1:
 		val, ok := parse_int_lit(s_raw)
-		if !ok || val < -128 || val > 255 {
+		if !ok || !imm_fits_size(val, 1) {
 			set_err(a, line, "invalid 8-bit immediate: '%s'", s_raw); return false
 		}
 		if !emit_rex_if_needed(a, false, 0, 0, dr.id, dr.needs_rex, dr.high_byte, line) do return false
@@ -899,13 +1010,14 @@ emit_movsxd :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, .Dword, "movsxd", line) do return false
 		if !emit_prefix_rm(a, 8, dr, m, line) do return false
 		emit_u8(a, 0x63)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 	if !sok || sr.kind != .Gpr32 {
-		set_err(a, line, "movsxd source must be 32-bit GPR or memory")
+		set_err(a, line, "movsxd source must be 32-bit GPR or dword memory")
 		return false
 	}
 	if !emit_prefix_rr(a, 8, dr, sr, line) do return false
@@ -942,7 +1054,7 @@ emit_alu :: proc(a: ^Assembler, op: string, args: []string, line: int) -> bool {
 		if !mok do return false
 		if sr, sok := parse_reg(strings.to_lower(s_raw, context.temp_allocator)); sok && reg_is_gpr(sr) {
 			sz := reg_bytes(sr)
-			if m.size != .Auto && int(m.size) != sz { set_err(a, line, "%s size mismatch", op); return false }
+			if !check_mem_size(a, m, mem_size_from_bytes(sz), op, line) do return false
 			if !emit_prefix_rm(a, sz, sr, m, line) do return false
 			emit_u8(a, (base_op - 1) if sz == 1 else base_op)
 			return emit_mem_modrm(a, sr.id, m, 0, line)
@@ -950,7 +1062,11 @@ emit_alu :: proc(a: ^Assembler, op: string, args: []string, line: int) -> bool {
 		imm, iok := parse_int_lit(s_raw)
 		if !iok { set_err(a, line, "invalid %s immediate: '%s'", op, s_raw); return false }
 		sz := int(m.size) if m.size != .Auto else 8
-		return emit_alu_imm_mem(a, ext, sz, m, imm, line)
+		if sz != 1 && sz != 2 && sz != 4 && sz != 8 {
+			set_err(a, line, "unsupported memory size for %s", op)
+			return false
+		}
+		return emit_alu_imm_mem(a, op, ext, sz, m, imm, line)
 	}
 
 	dr, dok := parse_reg(strings.to_lower(d_raw, context.temp_allocator))
@@ -963,7 +1079,7 @@ emit_alu :: proc(a: ^Assembler, op: string, args: []string, line: int) -> bool {
 	if s_mem {
 		m, mok := parse_mem_operand(s_raw, a, line)
 		if !mok do return false
-		if m.size != .Auto && int(m.size) != sz { set_err(a, line, "%s size mismatch", op); return false }
+		if !check_mem_size(a, m, mem_size_from_bytes(sz), op, line) do return false
 		if !emit_prefix_rm(a, sz, dr, m, line) do return false
 		emit_u8(a, (base_op + 1) if sz == 1 else (base_op + 2))
 		return emit_mem_modrm(a, dr.id, m, 0, line)
@@ -985,13 +1101,16 @@ emit_alu :: proc(a: ^Assembler, op: string, args: []string, line: int) -> bool {
 		set_err(a, line, "invalid %s source: '%s'", op, s_raw)
 		return false
 	}
-	return emit_alu_imm_reg(a, ext, sz, dr, imm, line)
+	return emit_alu_imm_reg(a, op, ext, sz, dr, imm, line)
 }
 
 @(private)
-emit_alu_imm_reg :: proc(a: ^Assembler, ext: u8, sz: int, dr: Reg, imm: i64, line: int) -> bool {
+emit_alu_imm_reg :: proc(a: ^Assembler, op: string, ext: u8, sz: int, dr: Reg, imm: i64, line: int) -> bool {
+	if !imm_fits_size(imm, sz) {
+		set_err(a, line, "%s immediate out of range for %d-bit operand: %d", op, sz * 8, imm)
+		return false
+	}
 	if sz == 1 {
-		if imm < -128 || imm > 255 { set_err(a, line, "8-bit immediate out of range"); return false }
 		if !emit_rex_if_needed(a, false, 0, 0, dr.id, dr.needs_rex, dr.high_byte, line) do return false
 		emit_bytes(a, 0x80, modrm_rr(ext, dr.id), u8(imm & 0xFF))
 		return true
@@ -1003,24 +1122,22 @@ emit_alu_imm_reg :: proc(a: ^Assembler, ext: u8, sz: int, dr: Reg, imm: i64, lin
 		return true
 	}
 	if sz == 2 {
-		if imm < -32768 || imm > 65535 { set_err(a, line, "16-bit immediate out of range"); return false }
 		emit_bytes(a, 0x81, modrm_rr(ext, dr.id))
 		emit_u16(a, u16(imm & 0xFFFF))
 		return true
 	}
-	if imm < -2147483648 || imm > 2147483647 {
-		set_err(a, line, "immediate out of 32-bit signed range: %d", imm)
-		return false
-	}
 	emit_bytes(a, 0x81, modrm_rr(ext, dr.id))
-	emit_i32(a, i32(imm))
+	emit_u32(a, u32(imm & 0xFFFFFFFF))
 	return true
 }
 
 @(private)
-emit_alu_imm_mem :: proc(a: ^Assembler, ext: u8, sz: int, m: Mem, imm: i64, line: int) -> bool {
+emit_alu_imm_mem :: proc(a: ^Assembler, op: string, ext: u8, sz: int, m: Mem, imm: i64, line: int) -> bool {
+	if !imm_fits_size(imm, sz) {
+		set_err(a, line, "%s immediate out of range for %d-bit memory operand: %d", op, sz * 8, imm)
+		return false
+	}
 	if sz == 1 {
-		if imm < -128 || imm > 255 { set_err(a, line, "8-bit immediate out of range"); return false }
 		if !emit_prefix_rm(a, 1, {}, m, line) do return false
 		emit_u8(a, 0x80)
 		if !emit_mem_modrm(a, ext, m, 1, line) do return false
@@ -1035,19 +1152,14 @@ emit_alu_imm_mem :: proc(a: ^Assembler, ext: u8, sz: int, m: Mem, imm: i64, line
 		return true
 	}
 	if sz == 2 {
-		if imm < -32768 || imm > 65535 { set_err(a, line, "16-bit immediate out of range"); return false }
 		emit_u8(a, 0x81)
 		if !emit_mem_modrm(a, ext, m, 2, line) do return false
 		emit_u16(a, u16(imm & 0xFFFF))
 		return true
 	}
-	if imm < -2147483648 || imm > 2147483647 {
-		set_err(a, line, "immediate out of 32-bit signed range: %d", imm)
-		return false
-	}
 	emit_u8(a, 0x81)
 	if !emit_mem_modrm(a, ext, m, 4, line) do return false
-	emit_i32(a, i32(imm))
+	emit_u32(a, u32(imm & 0xFFFFFFFF))
 	return true
 }
 
@@ -1068,16 +1180,17 @@ emit_test :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		return true
 	}
 	imm, iok := parse_int_lit(args[1])
-	if !iok { set_err(a, line, "invalid test immediate: '%s'", args[1]); return false }
+	if !iok || !imm_fits_size(imm, sz) {
+		set_err(a, line, "test immediate out of %d-bit range: '%s'", sz * 8, args[1])
+		return false
+	}
 	if sz == 2 do emit_u8(a, 0x66)
 	if !emit_rex_if_needed(a, sz == 8, 0, 0, dr.id, dr.needs_rex, dr.high_byte, line) do return false
 	emit_bytes(a, 0xF6 if sz == 1 else 0xF7, modrm_rr(0, dr.id))
 	switch sz {
-	case 1: emit_u8(a, u8(imm & 0xFF))
-	case 2: emit_u16(a, u16(imm & 0xFFFF))
-	case 4, 8:
-		if imm < -2147483648 || imm > 2147483647 { set_err(a, line, "test immediate out of 32-bit range"); return false }
-		emit_i32(a, i32(imm))
+	case 1:    emit_u8(a, u8(imm & 0xFF))
+	case 2:    emit_u16(a, u16(imm & 0xFFFF))
+	case 4, 8: emit_u32(a, u32(imm & 0xFFFFFFFF))
 	}
 	return true
 }
@@ -1096,6 +1209,10 @@ emit_unary :: proc(a: ^Assembler, op: string, args: []string, line: int) -> bool
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
 		sz := int(m.size) if m.size != .Auto else 8
+		if sz != 1 && sz != 2 && sz != 4 && sz != 8 {
+			set_err(a, line, "unsupported memory size for %s", op)
+			return false
+		}
 		if !emit_prefix_rm(a, sz, {}, m, line) do return false
 		emit_u8(a, op8 if sz == 1 else op64)
 		return emit_mem_modrm(a, ext, m, 0, line)
@@ -1128,6 +1245,7 @@ emit_imul :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		if is_mem_operand(args[1]) {
 			m, mok := parse_mem_operand(args[1], a, line)
 			if !mok do return false
+			if !check_mem_size(a, m, mem_size_from_bytes(sz), "imul", line) do return false
 			if !emit_prefix_rm(a, sz, dr, m, line) do return false
 			emit_bytes(a, 0x0F, 0xAF)
 			return emit_mem_modrm(a, dr.id, m, 0, line)
@@ -1144,8 +1262,8 @@ emit_imul :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 
 	// 3-operand imul dst, src, imm
 	imm, iok := parse_int_lit(args[2])
-	if !iok || imm < -2147483648 || imm > 2147483647 {
-		set_err(a, line, "imul immediate out of 32-bit range: '%s'", args[2])
+	if !iok || !imm_fits_size(imm, sz) {
+		set_err(a, line, "imul immediate out of %d-bit range: '%s'", sz * 8, args[2])
 		return false
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
@@ -1161,7 +1279,7 @@ emit_imul :: proc(a: ^Assembler, args: []string, line: int) -> bool {
 		emit_u16(a, u16(imm & 0xFFFF))
 	} else {
 		emit_bytes(a, 0x69, modrm_rr(dr.id, sr.id))
-		emit_i32(a, i32(imm))
+		emit_u32(a, u32(imm & 0xFFFFFFFF))
 	}
 	return true
 }
@@ -1216,7 +1334,6 @@ emit_jmp_call :: proc(a: ^Assembler, args: []string, is_call: bool, line: int) -
 	op := "call" if is_call else "jmp"
 	if !need_args(a, args, 1, op, line) do return false
 	low := strings.to_lower(args[0], context.temp_allocator)
-	// Indirect register call/jmp: call rax / jmp r11
 	if r, ok := parse_reg(low); ok {
 		if r.kind != .Gpr64 {
 			set_err(a, line, "indirect %s requires 64-bit GPR", op)
@@ -1226,19 +1343,19 @@ emit_jmp_call :: proc(a: ^Assembler, args: []string, is_call: bool, line: int) -
 		emit_bytes(a, 0xFF, modrm_rr(2 if is_call else 4, r.id))
 		return true
 	}
-	// Indirect memory call/jmp: call [rax + 8]
 	if is_mem_operand(args[0]) {
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
-		if !emit_prefix_rm(a, 4, {}, m, line) do return false // no REX.W needed for FF /2, /4
+		if !check_mem_size(a, m, .Qword, op, line) do return false
+		if !emit_prefix_rm(a, 4, {}, m, line) do return false
 		emit_u8(a, 0xFF)
 		return emit_mem_modrm(a, 2 if is_call else 4, m, 0, line)
 	}
-	// Direct relative label call/jmp
 	emit_u8(a, 0xE8 if is_call else 0xE9)
 	append(&a.fixups, Fixup{
-		patch_offset = len(a.code),
-		label        = strings.clone(args[0], a.code.allocator),
+		section      = a.section,
+		patch_offset = len(cur_buf(a)^),
+		label        = strings.clone(args[0], a.text.allocator),
 		line         = line,
 	})
 	emit_i32(a, 0)
@@ -1246,18 +1363,19 @@ emit_jmp_call :: proc(a: ^Assembler, args: []string, is_call: bool, line: int) -
 }
 
 @(private)
-emit_setcc :: proc(a: ^Assembler, args: []string, cc: u8, line: int) -> bool {
-	if !need_args(a, args, 1, "setcc", line) do return false
+emit_setcc :: proc(a: ^Assembler, args: []string, cc: u8, op: string, line: int) -> bool {
+	if !need_args(a, args, 1, op, line) do return false
 	if is_mem_operand(args[0]) {
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, .Byte, op, line) do return false
 		if !emit_prefix_rm(a, 1, {}, m, line) do return false
 		emit_bytes(a, 0x0F, 0x90 | cc)
 		return emit_mem_modrm(a, 0, m, 0, line)
 	}
 	r, ok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	if !ok || r.kind != .Gpr8 {
-		set_err(a, line, "setcc requires an 8-bit register or memory operand: '%s'", args[0])
+		set_err(a, line, "%s requires an 8-bit register or byte memory operand: '%s'", op, args[0])
 		return false
 	}
 	if !emit_rex_if_needed(a, false, 0, 0, r.id, r.needs_rex, r.high_byte, line) do return false
@@ -1266,24 +1384,25 @@ emit_setcc :: proc(a: ^Assembler, args: []string, cc: u8, line: int) -> bool {
 }
 
 @(private)
-emit_cmovcc :: proc(a: ^Assembler, args: []string, cc: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "cmovcc", line) do return false
+emit_cmovcc :: proc(a: ^Assembler, args: []string, cc: u8, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	if !dok || (dr.kind != .Gpr16 && dr.kind != .Gpr32 && dr.kind != .Gpr64) {
-		set_err(a, line, "cmovcc destination must be 16/32/64-bit GPR")
+		set_err(a, line, "%s destination must be 16/32/64-bit GPR", op)
 		return false
 	}
 	sz := reg_bytes(dr)
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, mem_size_from_bytes(sz), op, line) do return false
 		if !emit_prefix_rm(a, sz, dr, m, line) do return false
 		emit_bytes(a, 0x0F, 0x40 | cc)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 	if !sok || reg_bytes(sr) != sz {
-		set_err(a, line, "cmovcc source must match destination size")
+		set_err(a, line, "%s source must match destination size", op)
 		return false
 	}
 	if !emit_prefix_rr(a, sz, dr, sr, line) do return false
@@ -1296,56 +1415,60 @@ emit_cmovcc :: proc(a: ^Assembler, args: []string, cc: u8, line: int) -> bool {
 // ---------------------------------------------------------------------------
 
 @(private)
-emit_sse_mov :: proc(a: ^Assembler, args: []string, mand: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "movsd/movss", line) do return false
+emit_sse_mov :: proc(a: ^Assembler, args: []string, mand: u8, want_mem: Mem_Size, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	if is_mem_operand(args[0]) {
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
-		if !sok || sr.kind != .Xmm { set_err(a, line, "store source must be an XMM register"); return false }
+		if !sok || sr.kind != .Xmm { set_err(a, line, "%s store source must be an XMM register", op); return false }
 		emit_sse_prefix_rm(a, mand, false, sr.id, m)
 		emit_bytes(a, 0x0F, 0x11)
 		return emit_mem_modrm(a, sr.id, m, 0, line)
 	}
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
-	if !dok || dr.kind != .Xmm { set_err(a, line, "destination must be an XMM register"); return false }
+	if !dok || dr.kind != .Xmm { set_err(a, line, "%s destination must be an XMM register", op); return false }
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		emit_sse_prefix_rm(a, mand, false, dr.id, m)
 		emit_bytes(a, 0x0F, 0x10)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
-	if !sok || sr.kind != .Xmm { set_err(a, line, "source must be an XMM register or memory"); return false }
+	if !sok || sr.kind != .Xmm { set_err(a, line, "%s source must be an XMM register or memory", op); return false }
 	emit_sse_prefix_rr(a, mand, false, dr.id, sr.id)
 	emit_bytes(a, 0x0F, 0x10, modrm_rr(dr.id, sr.id))
 	return true
 }
 
 @(private)
-emit_sse_mov_packed :: proc(a: ^Assembler, args: []string, mand, load_op, store_op: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "movapd/movupd", line) do return false
+emit_sse_mov_packed :: proc(a: ^Assembler, args: []string, mand, load_op, store_op: u8, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	if is_mem_operand(args[0]) {
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, .Xmm, op, line) do return false
 		sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
-		if !sok || sr.kind != .Xmm { set_err(a, line, "store source must be XMM"); return false }
+		if !sok || sr.kind != .Xmm { set_err(a, line, "%s store source must be XMM", op); return false }
 		emit_sse_prefix_rm(a, mand, false, sr.id, m)
 		emit_bytes(a, 0x0F, store_op)
 		return emit_mem_modrm(a, sr.id, m, 0, line)
 	}
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
-	if !dok || dr.kind != .Xmm { set_err(a, line, "destination must be XMM"); return false }
+	if !dok || dr.kind != .Xmm { set_err(a, line, "%s destination must be XMM", op); return false }
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, .Xmm, op, line) do return false
 		emit_sse_prefix_rm(a, mand, false, dr.id, m)
 		emit_bytes(a, 0x0F, load_op)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
-	if !sok || sr.kind != .Xmm { set_err(a, line, "source must be XMM or memory"); return false }
+	if !sok || sr.kind != .Xmm { set_err(a, line, "%s source must be XMM or memory", op); return false }
 	emit_sse_prefix_rr(a, mand, false, dr.id, sr.id)
 	emit_bytes(a, 0x0F, load_op, modrm_rr(dr.id, sr.id))
 	return true
@@ -1354,33 +1477,31 @@ emit_sse_mov_packed :: proc(a: ^Assembler, args: []string, mand, load_op, store_
 @(private)
 emit_movqd :: proc(a: ^Assembler, args: []string, is_q: bool, line: int) -> bool {
 	op := "movq" if is_q else "movd"
+	want_mem: Mem_Size = .Qword if is_q else .Dword
 	if !need_args(a, args, 2, op, line) do return false
 	want_gpr: Reg_Kind = .Gpr64 if is_q else .Gpr32
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 
-	// movq xmm, xmm
 	if is_q && dok && sok && dr.kind == .Xmm && sr.kind == .Xmm {
 		emit_sse_prefix_rr(a, 0xF3, false, dr.id, sr.id)
 		emit_bytes(a, 0x0F, 0x7E, modrm_rr(dr.id, sr.id))
 		return true
 	}
-	// movq/movd xmm, r64/r32
 	if dok && dr.kind == .Xmm && sok && sr.kind == want_gpr {
 		emit_sse_prefix_rr(a, 0x66, is_q, dr.id, sr.id)
 		emit_bytes(a, 0x0F, 0x6E, modrm_rr(dr.id, sr.id))
 		return true
 	}
-	// movq/movd r64/r32, xmm
 	if dok && dr.kind == want_gpr && sok && sr.kind == .Xmm {
 		emit_sse_prefix_rr(a, 0x66, is_q, sr.id, dr.id)
 		emit_bytes(a, 0x0F, 0x7E, modrm_rr(sr.id, dr.id))
 		return true
 	}
-	// movq/movd xmm, [mem]
 	if dok && dr.kind == .Xmm && is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		if is_q {
 			emit_sse_prefix_rm(a, 0xF3, false, dr.id, m)
 			emit_bytes(a, 0x0F, 0x7E)
@@ -1390,10 +1511,10 @@ emit_movqd :: proc(a: ^Assembler, args: []string, is_q: bool, line: int) -> bool
 		}
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
-	// movq/movd [mem], xmm
 	if is_mem_operand(args[0]) && sok && sr.kind == .Xmm {
 		m, mok := parse_mem_operand(args[0], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		emit_sse_prefix_rm(a, 0x66, false, sr.id, m)
 		emit_bytes(a, 0x0F, 0xD6 if is_q else 0x7E)
 		return emit_mem_modrm(a, sr.id, m, 0, line)
@@ -1403,23 +1524,24 @@ emit_movqd :: proc(a: ^Assembler, args: []string, is_q: bool, line: int) -> bool
 }
 
 @(private)
-emit_sse_binop :: proc(a: ^Assembler, args: []string, mand, op2: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "sse op", line) do return false
+emit_sse_binop :: proc(a: ^Assembler, args: []string, mand, op2: u8, want_mem: Mem_Size, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	if !dok || dr.kind != .Xmm {
-		set_err(a, line, "SSE instruction destination must be an XMM register: '%s'", args[0])
+		set_err(a, line, "%s destination must be an XMM register: '%s'", op, args[0])
 		return false
 	}
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		emit_sse_prefix_rm(a, mand, false, dr.id, m)
 		emit_bytes(a, 0x0F, op2)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 	if !sok || sr.kind != .Xmm {
-		set_err(a, line, "SSE instruction source must be XMM or memory: '%s'", args[1])
+		set_err(a, line, "%s source must be XMM or memory: '%s'", op, args[1])
 		return false
 	}
 	emit_sse_prefix_rr(a, mand, false, dr.id, sr.id)
@@ -1428,24 +1550,28 @@ emit_sse_binop :: proc(a: ^Assembler, args: []string, mand, op2: u8, line: int) 
 }
 
 @(private)
-emit_cvtsi2fp :: proc(a: ^Assembler, args: []string, mand: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "cvtsi2sd/ss", line) do return false
+emit_cvtsi2fp :: proc(a: ^Assembler, args: []string, mand: u8, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	if !dok || dr.kind != .Xmm {
-		set_err(a, line, "cvtsi2sd/ss destination must be XMM")
+		set_err(a, line, "%s destination must be XMM", op)
 		return false
 	}
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
-		w := m.size != .Dword // default 64-bit integer unless `dword` specified
+		if m.size != .Auto && m.size != .Dword && m.size != .Qword {
+			set_err(a, line, "%s memory source must be dword or qword", op)
+			return false
+		}
+		w := m.size != .Dword
 		emit_sse_prefix_rm(a, mand, w, dr.id, m)
 		emit_bytes(a, 0x0F, 0x2A)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 	if !sok || (sr.kind != .Gpr32 && sr.kind != .Gpr64) {
-		set_err(a, line, "cvtsi2sd/ss source must be 32/64-bit GPR or memory")
+		set_err(a, line, "%s source must be 32/64-bit GPR or memory", op)
 		return false
 	}
 	emit_sse_prefix_rr(a, mand, sr.kind == .Gpr64, dr.id, sr.id)
@@ -1454,24 +1580,25 @@ emit_cvtsi2fp :: proc(a: ^Assembler, args: []string, mand: u8, line: int) -> boo
 }
 
 @(private)
-emit_cvtfp2si :: proc(a: ^Assembler, args: []string, mand, op2: u8, line: int) -> bool {
-	if !need_args(a, args, 2, "cvtsd2si/cvtss2si", line) do return false
+emit_cvtfp2si :: proc(a: ^Assembler, args: []string, mand, op2: u8, want_mem: Mem_Size, op: string, line: int) -> bool {
+	if !need_args(a, args, 2, op, line) do return false
 	dr, dok := parse_reg(strings.to_lower(args[0], context.temp_allocator))
 	if !dok || (dr.kind != .Gpr32 && dr.kind != .Gpr64) {
-		set_err(a, line, "cvtsd2si/ss2si destination must be 32/64-bit GPR")
+		set_err(a, line, "%s destination must be 32/64-bit GPR", op)
 		return false
 	}
 	w := dr.kind == .Gpr64
 	if is_mem_operand(args[1]) {
 		m, mok := parse_mem_operand(args[1], a, line)
 		if !mok do return false
+		if !check_mem_size(a, m, want_mem, op, line) do return false
 		emit_sse_prefix_rm(a, mand, w, dr.id, m)
 		emit_bytes(a, 0x0F, op2)
 		return emit_mem_modrm(a, dr.id, m, 0, line)
 	}
 	sr, sok := parse_reg(strings.to_lower(args[1], context.temp_allocator))
 	if !sok || sr.kind != .Xmm {
-		set_err(a, line, "cvtsd2si/ss2si source must be XMM or memory")
+		set_err(a, line, "%s source must be XMM or memory", op)
 		return false
 	}
 	emit_sse_prefix_rr(a, mand, w, dr.id, sr.id)
