@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (47) | 47 | 47 | 47 | 14 | 29 |
-| Programs (27) | 20 | 20 | 14 | 1 | 2 |
+| Programs (27) | 20 | 20 | 13 | 1 | 2 |
 
 ## Numbers
 
@@ -112,7 +112,7 @@ How many work:
 | `examples/asm/jit_demo.loki` | yes | yes | yes | no | no |
 | `examples/chat/chat.loki` | yes | yes | yes | no | no |
 | `examples/cli/cli_demo.loki` | yes | yes | yes | no | no |
-| `examples/daft/daft.loki` | no | no | yes | no | no |
+| `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | no | no |
 | `examples/data/data_demo.loki` | yes | yes | yes | no | no |
 | `examples/files/files.loki` | yes | yes | yes | no | no |
 | `examples/hello/hello.loki` | yes | yes | yes | no | yes |
@@ -144,10 +144,6 @@ How many work:
 ## Why not
 
 The first error of everything that says `no`, and what it stops.
-
-**Interpreter**
-
-- could not open 3D window: can't open a 3D window: No supported SDL_GPU backend found!: `examples/daft/daft.loki`
 
 **Native**
 

@@ -20,6 +20,7 @@ RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
 # Programs that can't run here by themselves: they are only compiled.
 ONLY_LOAD = {
     "examples/3d/scene.loki": "needs a GPU",
+    "examples/daft/daft.loki": "needs a GPU",
     "examples/noise_fly/fly.loki": "needs a GPU",
     "examples/ui/ui_3d_demo.loki": "needs a GPU",
     "examples/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
@@ -171,6 +172,8 @@ def program(tools, script, tmp):
         exe, no = tools.build(column, script, work, gui)
         if not exe:
             cells[column], why[column] = "no", no
+        elif not ok:
+            cells[column], why[column] = "no", "builds, but the interpreter can't run it to compare with"
         elif only_load or tests_only:
             cells[column] = "loads"
         else:
@@ -187,8 +190,13 @@ def program(tools, script, tmp):
 
 # --- the table -----------------------------------------------------------------
 
+def key(title):
+    """What a row is known by: a program's path, without the note after it."""
+    return re.sub(r"^(`(?:examples|tests)/[^`]*`).*", r"\1", title)
+
+
 def read_table():
-    """{title: {column: cell}} from the last features.md"""
+    """{key(title): {column: cell}} from the last features.md"""
     old = {}
     if TABLE.exists():
         columns = []
@@ -197,7 +205,7 @@ def read_table():
             if len(row) > 2 and row[1] == COLUMNS[0]:
                 columns = row[1:]
             elif columns and len(row) == len(columns) + 1 and row[1] in RANK:
-                old[row[0]] = dict(zip(columns, row[1:]))
+                old[key(row[0])] = dict(zip(columns, row[1:]))
             elif not row:
                 columns = []
     return old
@@ -271,7 +279,7 @@ def main():
     rows.sort(key=lambda r: order.index(r[0]))
 
     text = markdown(rows)
-    bad = regressions(read_table(), {r[1]: (r[2], r[3]) for r in rows}, not args.names)
+    bad = regressions(read_table(), {key(r[1]): (r[2], r[3]) for r in rows}, not args.names)
     print(text)
     if bad:
         print("REGRESSIONS:\n  " + "\n  ".join(bad))
