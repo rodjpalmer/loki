@@ -44,3 +44,10 @@ loki-tp -keep-odin out.odin app.loki -o app.exe       # build exe and keep stand
 - **Types:** all sized scalars (`int`/`i64`, `i8`..`i32`, `u8`..`u64`, `float`/`f64`, `f32`), `bool`, `rune`, `enum` (with name formatting), `string` (UTF-8 + grapheme-safe slicing & iteration), `binary`, value `struct`s (`with { ... }`, `..base`, methods, structural `==`), reference `class`es (`null`, identity `==`, methods), fixed arrays `T[N]` (`[N]T`), dynamic slices `T[]` (shared views, `push`/`pop`/`remove`/`clear`/`clone`/`sort` including capturing comparators), insertion-ordered `map[K]V` (`for (k, v : m)`, `keys`/`values`/`remove`/`clear`/`clone`), `T!` results (`try`/`catch`/`defer`/`Error`), function values / bound methods / capturing closures, duck-typed `interface`s & `Any` (with automatic devirtualization when the concrete type is known, `is`, casts), and monomorphized `<T>` generics.
 - **Built-ins & modules:** `print`, `format`, `assert`, `like`/`ilike` glob captures, full math prelude (`sqrt`, `sin`/`cos`/`tan`, `min`/`max`/`clamp`, `lerp`, `rand`, etc.), full UTF-8/grapheme `TEXT_PRELUDE`, `parse_int`/`parse_float`, `time`/`sleep`, `std:*` (`std:strings`, `std:vec2`, `std:timer`), `loki:io`, and `loki:sys` (`args`, `env`, `has_env`, `set_env`, `cwd`, `chdir`, `exit`).
 - **Not supported by `loki-tp`** (use [`loki-c`](loki_c.md) bundle mode instead): `spawn`/`MessageQueue`, `from ... |> ...` query pipelines, `type_of` reflection, and host C/library modules (`sdl:*`, `loki:audio`, `loki:data`, `loki:net`/`http`, `loki:fs`, `loki:asm`, etc.).
+
+---
+
+## Speed and coverage
+
+- [bench/latest.md](../../bench/latest.md): `loki-tp` timed against the JIT, `loki-c`, the interpreter and Python.
+- [bench/features.md](../../bench/features.md): every tested feature, and the reason for those that don't work in `loki-tp` yet.

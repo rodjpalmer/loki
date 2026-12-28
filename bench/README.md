@@ -1,8 +1,8 @@
 # Benchmarks
 
-Compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/loki_c.md) and Python on the same workloads. The last results are in [latest.md](latest.md).
+Compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/loki_c.md) and [`loki-tp`](../doc/API/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
 
-Build the runners and `loki-c` first (`build.bat` or `build.sh`), then from the repository root:
+Build the runners, `loki-c` and `loki-tp` first (`build.bat` or `build.sh`), then from the repository root:
 
 ```sh
 uv run --python 3.15 --no-project bench/run.py             # everything (about a minute); writes latest.md
@@ -11,7 +11,7 @@ uv run --python 3.15 --no-project bench/fuzz.py            # 30 s of JIT against
 uv run --python 3.15 --no-project bench/fuzz.py --native   # the same for loki-c -native
 ```
 
-The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path` and `--loki-c path` measure another build, for example an older one; without a `loki-c`, its columns are left out; `--rounds N` changes how often each program runs (default 5).
+The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path`, `--loki-c path` and `--loki-tp path` measure another build, for example an older one; without a `loki-c` or `loki-tp`, its columns are left out (`loki-tp` also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter and Python are slow and run 3 and 2 times).
 
 ## Modes
 
@@ -21,17 +21,19 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 | Interpreter | `loki-cli -no-jit` |
 | Bundle | an executable from `loki-c`: the `loki-cli` being measured with the script inside. It uses the JIT, so it should match the JIT column |
 | Native | an executable from `loki-c -native`: machine code only, no VM |
+| loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
 | Python | the `.py` twin |
 
 `-native` programs can't print, so `run.py` gives it a copy of the workload with `void main() { print(X); }` turned into `int main() { return X; }`. The full result comes from an untimed `loki-c -native -run`, and the exit code of every timed run must match its low bits. A workload that `-native` rejects gets a `-`, with the reason below the table.
 
 ## Method
 
-- **What is timed:** the whole process, from outside. The time of `workloads/empty` in the same mode is subtracted, so startup and loading the runner don't count. The JIT's compiling does, but takes well under a millisecond. `loki-c` compiles beforehand, untimed.
+- **What is timed:** the whole process, from outside. The time of `workloads/empty` in the same mode is subtracted, so startup and loading the runner don't count. The JIT's compiling does, but takes well under a millisecond. `loki-c` and `loki-tp` compile beforehand, untimed.
+- **Warm-up:** each program first runs once untimed, as Windows scans a new executable when it first starts.
 - **Best of N:** other programs can only make a run slower, so the fastest run is the closest to the truth.
-- **In turn:** each round runs every mode once, so a busy spell on the machine affects them all. Nothing runs in parallel.
+- **In turn:** each round runs every mode once (the slow ones only in some rounds), so a busy spell on the machine affects them all. Nothing runs in parallel.
 - **Same answer:** all modes must give the same result, or the run stops.
-- **Noise:** "Startup noise" is how much the empty program varied (median minus best). A time that isn't at least 5 times that, and at least 5 ms, gets no ratio: make the workload bigger.
+- **Noise:** "Noise" is how far apart the fastest quarter of the runs are, for the empty program or the workload, whichever is worse; the table shows it for the worst mode, without the slow ones. When those agree, the best run is the real time, however much a busy machine slowed the rest. A time that isn't at least 5 times the noise of its own mode, and at least 5 ms, gets no ratio: make the workload bigger.
 
 Close other programs and use an `-o:speed` build (what the build scripts make). Ratios are more stable than times, and only compare times from the same machine.
 
@@ -43,7 +45,7 @@ Close other programs and use an `-o:speed` build (what the build scripts make). 
 | `loops` | nested loops with integer arithmetic |
 | `primes` | integer remainder and early exits |
 | `mandel` | float arithmetic |
-| `crossing` | an interpreted loop calling a small native function: the cost of crossing over |
+| `crossing` | an interpreted loop calling a small native function: the cost of crossing over. `loki-tp` has nothing to cross, as it compiles both |
 
 These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and a script that mostly handles strings, arrays or objects runs at interpreter speed.
 

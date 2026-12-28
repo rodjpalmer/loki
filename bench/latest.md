@@ -3,23 +3,23 @@
 Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md).
 
 - Date: 2026-12-28
-- Loki: d82fda6
+- Loki: e31ecf5
 - Python: 3.15.3
 - CPU: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - OS: Windows 11
-- Rounds: 5 (Python: 2)
+- Rounds: 16 (interpreter: 3, Python: 2)
 
-Times are the best round, without process startup. "Nx" means the JIT is N times as fast. All modes gave the same results.
+Times are the best round, without process startup. "Nx" means the JIT is N times as fast, so below 1x it is slower. All modes gave the same results.
 
-| Workload | JIT ms | Bundle ms | Native ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs Python | Startup noise ms |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| crossing | 235.7 | 236.6 | - | 663 | 941 | 2.8x | - | 4.0x | 1.9 |
-| fib | 26.7 | 25.7 | 26.0 | 626 | 466 | 23.5x | 1.0x | 17.5x | 1.3 |
-| loops | 23.5 | 23.3 | 23.5 | 1133 | 1496 | 48.1x | 1.0x | 63.5x | 1.6 |
-| mandel | 71.3 | 70.6 | 70.4 | 2496 | 2128 | 35.0x | 1.0x | 29.9x | 1.7 |
-| primes | 40.6 | 39.4 | 39.6 | 610 | 699 | 15.0x | 1.0x | 17.2x | 1.3 |
+| Workload | JIT ms | Bundle ms | Native ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs loki-tp | JIT vs Python | Noise ms |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| crossing | 231.6 | 231.7 | - | 18.7 | 626 | 913 | 2.7x | - | 0.1x | 3.9x | 1.1 |
+| fib | 26.8 | 26.6 | 25.9 | 14.2 | 623 | 465 | 23.3x | 1.0x | 0.5x | 17.4x | 1.3 |
+| loops | 23.7 | 23.0 | 23.0 | 11.8 | 1102 | 1493 | 46.6x | 1.0x | 0.5x | 63.1x | 0.9 |
+| mandel | 70.6 | 69.9 | 70.1 | 59.8 | 2640 | 2136 | 37.4x | 1.0x | 0.8x | 30.2x | 1.3 |
+| primes | 39.9 | 39.8 | 39.6 | 40.0 | 607 | 696 | 15.2x | 1.0x | 1.0x | 17.4x | 1.0 |
 
-`crossing` has no native time, because `loki-c -native` rejects it: loki-c: native backend: function 'crossing' uses non-scalar constant (Str) — omit -native to build a full-Loki standalone binary
+`crossing` has no time for `loki-c -native`, which rejects it: loki-c: native backend: function 'crossing' uses non-scalar constant (Str) — omit -native to build a full-Loki standalone binary
 
 ## Startup
 
@@ -29,6 +29,7 @@ The empty program: starting the process, loading and exiting. Already subtracted
 |---|--:|
 | `loki-cli -jit` | 8.7 |
 | `loki-cli -no-jit` | 9.8 |
-| `loki-c` bundle | 10.1 |
-| `loki-c -native` | 4.5 |
-| Python | 22.2 |
+| `loki-c` bundle | 9.1 |
+| `loki-c -native` | 4.2 |
+| `loki-tp` | 5.4 |
+| Python | 21.7 |

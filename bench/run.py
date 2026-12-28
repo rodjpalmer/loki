@@ -1,16 +1,17 @@
 """Times every workload with the JIT, with the interpreter, compiled by loki-c (as
-a bundle and with -native) and in Python, checks that all give the same result,
-and writes latest.md. See README.md.
+a bundle and with -native), compiled by loki-tp and in Python, checks that all
+give the same result, and writes latest.md. See README.md.
 
     uv run --python 3.15 --no-project bench/run.py [--rounds N] [--no-write] [name ...]
 """
-import argparse, datetime, os, platform, re, statistics, subprocess, sys, tempfile, time
+import argparse, datetime, os, platform, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORK = HERE / "workloads"
-PYTHON_ROUNDS = 2  # it is slow, and only the yardstick
+# The slow modes take a second or more, and their ratios are large: a few rounds do
+SLOW_ROUNDS = {"interp": 3, "python": 2}
 
 
 def default_cli():
@@ -20,11 +21,35 @@ def default_cli():
     sys.exit("bench: no loki-cli found, build it first or pass --cli")
 
 
-def default_loki_c():
-    for p in ("loki-c.exe", "bin/loki-c", "loki-c"):
+def default_tool(name):
+    for p in (f"{name}.exe", f"bin/{name}", name):
         if (ROOT / p).exists():
             return ROOT / p
     return None
+
+
+def default_loki_c():
+    return default_tool("loki-c")
+
+
+class Transpiler:
+    """Builds workloads with loki-tp, by way of Odin, outside the timed part."""
+
+    def __init__(self, loki_tp, out):
+        self.loki_tp, self.out = loki_tp, out
+        self.empty, why = self.build("empty")
+        if why:
+            sys.exit(f"bench: loki-tp can't build the empty program: {why}")
+
+    def build(self, name):
+        """(exe, None), or (None, why) for a workload loki-tp doesn't support."""
+        exe = self.out / f"{name}-tp.exe"
+        # It makes a temporary folder where it runs
+        r = subprocess.run([str(self.loki_tp), "-o", str(exe), str(WORK / f"{name}.loki")],
+                           capture_output=True, text=True, cwd=self.out)
+        if r.returncode != 0:
+            return None, ((r.stderr or r.stdout).strip() or "no message").splitlines()[0]
+        return exe, None
 
 
 class Compiler:
@@ -94,28 +119,43 @@ def commit():
     return git("rev-parse", "--short", "HEAD") + (" + uncommitted changes" if changed else "")
 
 
-def measure(cli, compiler, name, rounds):
+def measure(cli, compiler, transpiler, name, rounds):
     """One run of each per round, in turn, so that a busy spell hits them all."""
     script, twin = WORK / f"{name}.loki", WORK / f"{name}.py"
     modes = {
-        "jit": ([cli, "-jit", script], [cli, "-jit", WORK / "empty.loki"], rounds),
-        "interp": ([cli, "-no-jit", script], [cli, "-no-jit", WORK / "empty.loki"], rounds),
+        "jit": ([cli, "-jit", script], [cli, "-jit", WORK / "empty.loki"]),
+        "interp": ([cli, "-no-jit", script], [cli, "-no-jit", WORK / "empty.loki"]),
     }
-    printed, codes, why = {}, {}, None
+    printed, codes, why = {}, {}, {}
     if compiler:
-        modes["bundle"] = ([compiler.bundle(name)], [compiler.bundle_empty], rounds)
-        exe, result, why = compiler.native(name)
+        modes["bundle"] = ([compiler.bundle(name)], [compiler.bundle_empty])
+        exe, result, no = compiler.native(name)
         if exe:
-            modes["native"] = ([exe], [compiler.native_empty], rounds)
+            modes["native"] = ([exe], [compiler.native_empty])
             printed["native"] = result
             codes["native"] = int(result) & (0xffffffff if os.name == "nt" else 0xff)
+        else:
+            why["native"] = no
+    if transpiler:
+        exe, no = transpiler.build(name)
+        if exe:
+            modes["tp"] = ([exe], [transpiler.empty])
+        else:
+            why["tp"] = no
     if twin.exists():
-        modes["python"] = ([sys.executable, twin], [sys.executable, WORK / "empty.py"], min(rounds, PYTHON_ROUNDS))
+        modes["python"] = ([sys.executable, twin], [sys.executable, WORK / "empty.py"])
     full = {m: [] for m in modes}
     empty = {m: [] for m in modes}
+    # Untimed: the first start of a new executable can take a second, as Windows scans it
+    for m, (cmd, base) in modes.items():
+        if m not in SLOW_ROUNDS:
+            timed(base)
+            timed(cmd, codes.get(m, 0))
     for r in range(rounds):
-        for m, (cmd, base, n) in modes.items():
-            if r >= n:
+        for m, (cmd, base) in modes.items():
+            # Spread the few rounds of a slow mode over the whole run
+            n = min(rounds, SLOW_ROUNDS.get(m, rounds))
+            if r % (rounds // n) or len(full[m]) >= n:
                 continue
             empty[m].append(timed(base)[0])
             t, out = timed(cmd, codes.get(m, 0))
@@ -124,36 +164,38 @@ def measure(cli, compiler, name, rounds):
     if len(set(printed.values())) != 1:
         sys.exit(f"bench: {name} gives different results: {printed}")
     net = {m: min(full[m]) - min(empty[m]) for m in modes}
-    # How far startup alone wanders. A time not well above this means nothing.
-    noise = max(statistics.median(empty[m]) - min(empty[m]) for m in modes if m != "python")
+    # How closely the fastest quarter of the runs agree. If they do, the best one is
+    # the real time, however slow the others were. A time not well above this means nothing.
+    spread = lambda ts: sorted(ts)[len(ts) // 4] - min(ts)
+    noise = {m: max(spread(empty[m]), spread(full[m])) for m in modes}
     return net, noise, {m: min(empty[m]) for m in modes}, why
 
 
-def run_all(cli, compiler, names, rounds):
+def run_all(cli, compiler, transpiler, names, rounds):
     """Measures the workloads, printing as it goes, and returns the tables as markdown."""
-    rows = ["| Workload | JIT ms | Bundle ms | Native ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs Python | Startup noise ms |",
-            "|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
+    rows = ["| Workload | JIT ms | Bundle ms | Native ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs loki-tp | JIT vs Python | Noise ms |",
+            "|---|" + "--:|" * 11]
     print("\n".join(rows))
+    labels = {"jit": "`loki-cli -jit`", "interp": "`loki-cli -no-jit`", "bundle": "`loki-c` bundle",
+              "native": "`loki-c -native`", "tp": "`loki-tp`", "python": "Python"}
     shaky, notes, startup = [], [], {}
     for name in names:
-        net, noise, empty, why = measure(cli, compiler, name, rounds)
+        net, noise, empty, why = measure(cli, compiler, transpiler, name, rounds)
         for m, t in empty.items():
             startup[m] = min(t, startup.get(m, t))
-        if why:
-            notes.append(f"`{name}` has no native time, because `loki-c -native` rejects it: {why}")
-        clear = lambda t: t > 5 * noise and t > 5
-        if not all(clear(net[m]) for m in ("jit", "native") if m in net):
+        for m, reason in why.items():
+            notes.append(f"`{name}` has no time for {labels[m]}, which rejects it: {reason}")
+        clear = lambda m: net[m] > 5 * noise[m] and net[m] > 5
+        if not all(clear(m) for m in ("jit", "native", "tp") if m in net):
             shaky.append(name)
-        ms = lambda m: "-" if m not in net else f"{net[m]:.1f}" if m in ("jit", "bundle", "native") else f"{net[m]:.0f}"
-        times = lambda m: f"{net[m] / net['jit']:.1f}x" if m in net and clear(net["jit"]) and clear(net[m]) else "-"
-        rows.append(f"| {name} | " + " | ".join(ms(m) for m in ("jit", "bundle", "native", "interp", "python")) +
-                    f" | {times('interp')} | {times('native')} | {times('python')} | {noise:.1f} |")
+        ms = lambda m: "-" if m not in net else f"{net[m]:.1f}" if m in ("jit", "bundle", "native", "tp") else f"{net[m]:.0f}"
+        times = lambda m: f"{net[m] / net['jit']:.1f}x" if m in net and clear("jit") and clear(m) else "-"
+        rows.append(f"| {name} | " + " | ".join(ms(m) for m in ("jit", "bundle", "native", "tp", "interp", "python")) +
+                    f" | {times('interp')} | {times('native')} | {times('tp')} | {times('python')} | {max(noise[m] for m in noise if m not in SLOW_ROUNDS):.1f} |")
         print(rows[-1], flush=True)
     if shaky:
-        notes.append("Too close to the startup noise to give every ratio: " + ", ".join(shaky) +
+        notes.append("Too close to the noise to give every ratio: " + ", ".join(shaky) +
                      ". Make the workload bigger, or run again on a quieter machine.")
-    labels = {"jit": "`loki-cli -jit`", "interp": "`loki-cli -no-jit`", "bundle": "`loki-c` bundle",
-              "native": "`loki-c -native`", "python": "Python"}
     tail = [""] + [n + "\n" for n in notes]
     tail += ["## Startup", "", "The empty program: starting the process, loading and exiting. Already subtracted above.", "",
              "| Mode | ms |", "|---|--:|"]
@@ -167,18 +209,25 @@ def main():
     ap.add_argument("names", nargs="*", help="workloads to run (default: all; latest.md is only written for all)")
     ap.add_argument("--cli", type=Path, help="the loki-cli to measure")
     ap.add_argument("--loki-c", type=Path, help="the loki-c to measure")
-    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--loki-tp", type=Path, help="the loki-tp to measure")
+    ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--no-write", action="store_true", help="only print")
     args = ap.parse_args()
+    if args.rounds < 4:
+        ap.error("--rounds must be at least 4, or the noise can't be judged")
     cli = (args.cli or default_cli()).resolve()
     names = args.names or sorted(p.stem for p in WORK.glob("*.loki") if p.stem != "empty")
 
     loki_c = args.loki_c or default_loki_c()
     if not loki_c:
         print("no loki-c found: leaving out bundle and native\n")
+    loki_tp = args.loki_tp or default_tool("loki-tp")
+    if not loki_tp:
+        print("no loki-tp found: leaving it out\n")
     with tempfile.TemporaryDirectory(prefix="loki-bench-", ignore_cleanup_errors=True) as tmp:
         compiler = Compiler(loki_c.resolve(), cli, Path(tmp)) if loki_c else None
-        report = run_all(cli, compiler, names, args.rounds)
+        transpiler = Transpiler(loki_tp.resolve(), Path(tmp)) if loki_tp else None
+        report = run_all(cli, compiler, transpiler, names, args.rounds)
     if args.names or args.no_write:
         return
     (HERE / "latest.md").write_text(f"""# Latest results
@@ -190,9 +239,9 @@ Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md
 - Python: {platform.python_version()}
 - CPU: {cpu_name()}
 - OS: {platform.system()} {platform.release()}
-- Rounds: {args.rounds} (Python: {min(args.rounds, PYTHON_ROUNDS)})
+- Rounds: {args.rounds} (interpreter: {min(args.rounds, SLOW_ROUNDS['interp'])}, Python: {min(args.rounds, SLOW_ROUNDS['python'])})
 
-Times are the best round, without process startup. "Nx" means the JIT is N times as fast. All modes gave the same results.
+Times are the best round, without process startup. "Nx" means the JIT is N times as fast, so below 1x it is slower. All modes gave the same results.
 
 """ + report, encoding="utf-8", newline="\n")
     print("wrote bench/latest.md")
