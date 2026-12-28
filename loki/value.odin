@@ -44,11 +44,11 @@ Type :: struct {
 	index:      int,             // index into Program.types (used by bytecode operands)
 
 	// generics (monomorphized instantiations & generic methods)
-	origin_decl:     ^Struct_Decl,       // template Struct_Decl for instantiated generic struct/class
-	origin_iface:    ^Iface_Decl,        // template Iface_Decl for instantiated generic interface
+	origin_decl:     ^Struct_Decl `image:"-"`,       // template Struct_Decl for instantiated generic struct/class
+	origin_iface:    ^Iface_Decl `image:"-"`,        // template Iface_Decl for instantiated generic interface
 	origin_args:     []^Type,            // concrete type arguments used to instantiate this type
-	type_env:        map[string]^Type,   // type-param bindings for this instantiation (e.g. "T" -> int)
-	generic_methods: [dynamic]^Func_Decl,// methods with their own <U, ...> type parameters
+	type_env:        map[string]^Type `image:"-"`,   // type-param bindings for this instantiation (e.g. "T" -> int)
+	generic_methods: [dynamic]^Func_Decl `image:"-"`,// methods with their own <U, ...> type parameters
 
 	// enums: members in declaration order. Values are plain ints at runtime.
 	enum_names: [dynamic]string,
@@ -86,7 +86,7 @@ Method :: struct {
 	name:     string,
 	func:     ^Func, // nil for interface requirements
 	params:   []^Type,
-	defaults: []^Node,
+	defaults: []^Node `image:"-"`,
 	ret:      ^Type,
 }
 
@@ -319,23 +319,13 @@ obj_release_children :: proc(o: ^Obj) {
 @(private)
 obj_dealloc :: proc(o: ^Obj) {
 	switch o.kind {
-	case .Str:
-		s := (^Str_Obj)(o)
-		delete(s.data)
-		free(s)
+	case .Str, .Struct, .Pod:
+		free(o) // what is in it is in the same block
 	case .Array:
 		a := (^Array_Obj)(o)
 		delete(a.items)
 		delete(a.raw)
 		free(a)
-	case .Struct:
-		so := (^Struct_Obj)(o)
-		delete(so.fields)
-		free(so)
-	case .Pod:
-		po := (^Pod_Obj)(o)
-		delete(po.data)
-		free(po)
 	case .Map:
 		m := (^Map_Obj)(o)
 		delete(m.kv)
@@ -696,13 +686,19 @@ gc_collect_white :: proc(o: ^Obj, out: ^[dynamic]^Obj) {
 
 // --- strings -----------------------------------------------------------------
 
+@(private)
+new_str :: proc(n: int) -> ^Str_Obj {
+	so := (^Str_Obj)(new_with_tail(size_of(Str_Obj), n))
+	so.rc = 1
+	so.kind = .Str
+	so.data = ([^]u8)(&([^]Str_Obj)(so)[1])[:n]
+	return so
+}
+
 make_string :: proc(s: string) -> (v: Value) {
 	v.kind = .Str
 	if len(s) == 0 do return
-	so := new(Str_Obj)
-	so.rc = 1
-	so.kind = .Str
-	so.data = make([]u8, len(s))
+	so := new_str(len(s))
 	copy(so.data, s)
 	v.obj = &so.hdr
 	v.len = i32(len(s))
@@ -741,10 +737,7 @@ concat :: proc(x, y: Value) -> Value {
 	a, b := str_view(x), str_view(y)
 	if len(b) == 0 { retain(x); return x }
 	if len(a) == 0 { retain(y); return y }
-	so := new(Str_Obj)
-	so.rc = 1
-	so.kind = .Str
-	so.data = make([]u8, len(a) + len(b))
+	so := new_str(len(a) + len(b))
 	copy(so.data, a)
 	copy(so.data[len(a):], b)
 	v := val_obj(x.kind, &so.hdr)
@@ -956,22 +949,30 @@ slice_remove :: proc(s: ^Value, idx: int, elem: ^Type) {
 
 // --- structs / PODs -------------------------------------------------------------
 
+// An object with `tail` more bytes behind it, all zero: one allocation, not two.
+@(private)
+new_with_tail :: proc(size, tail: int) -> rawptr {
+	p, err := mem.alloc(size + tail, align_of(Value))
+	assert(err == nil, "out of memory")
+	return p
+}
+
 new_struct :: proc(t: ^Type) -> ^Struct_Obj {
-	so := new(Struct_Obj)
+	n := t.array_len if t.kind == .Fixed_Array else len(t.fields)
+	so := (^Struct_Obj)(new_with_tail(size_of(Struct_Obj), n * size_of(Value)))
 	so.rc = 1
 	so.kind = .Struct
 	so.type = t
-	n := t.array_len if t.kind == .Fixed_Array else len(t.fields)
-	so.fields = make([]Value, n)
+	so.fields = ([^]Value)(&([^]Struct_Obj)(so)[1])[:n]
 	return so
 }
 
 new_pod :: proc(t: ^Type) -> ^Pod_Obj {
-	po := new(Pod_Obj)
+	po := (^Pod_Obj)(new_with_tail(size_of(Pod_Obj), t.byte_size))
 	po.rc = 1
 	po.kind = .Pod
 	po.type = t
-	po.data = make([]u8, t.byte_size)
+	po.data = ([^]u8)(&([^]Pod_Obj)(po)[1])[:t.byte_size]
 	return po
 }
 

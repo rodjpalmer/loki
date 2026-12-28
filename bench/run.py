@@ -31,7 +31,7 @@ Every column runs the same `bench/workloads/<name>.loki`, except Python.
 |---|---|---|
 | JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki -jit fib.loki` (`-jit` is the default) |
 | Bundle ms | One executable with `loki` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki.exe fib.loki -o fib.exe`, then `fib.exe` |
-| Native ms | Machine code made beforehand by the JIT's code generator, with no VM. Numbers only: it can't `print`, so the workload's `main()` is changed to return its result | `loki-c -native fib.loki -o fib.exe`, then `fib.exe` |
+| Native ms | All functions compiled to machine code beforehand, by the JIT's code generator. No bytecode is interpreted; the runtime is still the one of the VM | `loki-c -native fib.loki -o fib.exe`, then `fib.exe` |
 | loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
 | Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
 | Python ms | The same work written in Python, as a yardstick | `python fib.py` |
@@ -79,7 +79,8 @@ class Compiler:
 
     def __init__(self, loki_c, cli, out):
         self.loki_c, self.cli, self.out = loki_c, cli, out
-        self.native_empty = self.native("empty", "int main() { return 0; }\n")[0]
+        # The global keeps it from being the tiny kind without the runtime (doc/API/loki_c.md)
+        self.native_empty = self.native("empty", 'string s = "";\nvoid main() {}\n')
         self.bundle_empty = self.bundle("empty")
 
     def loki(self, *args):
@@ -93,32 +94,23 @@ class Compiler:
         return exe
 
     def native(self, name, source=None):
-        """(exe, result, None), or (None, None, why) for a workload -native doesn't support.
-
-        A -native program can't print, so main() returns the result instead. An exit
-        code is too small to hold it, so -run is what gives the whole number."""
-        if source is None:
-            text = (WORK / f"{name}.loki").read_text(encoding="utf-8")
-            source, n = re.subn(r"void main\(\) \{ print\((.*)\); \}", r"int main() { return \1; }", text)
-            if n != 1:
-                return None, None, "main() isn't `void main() { print(...); }`"
-        script, exe = self.out / f"{name}-native.loki", self.out / f"{name}-native.exe"
-        script.write_text(source, encoding="utf-8")
-        r = self.loki("-native", script, "-o", exe)
+        script = WORK / f"{name}.loki"
+        if source:
+            script = self.out / f"{name}-native.loki"
+            script.write_text(source, encoding="utf-8")
+        exe = self.out / f"{name}-native.exe"
+        r = self.loki("-native", f"-stub:{self.cli}", script, "-o", exe)
         if r.returncode != 0:
-            return None, None, (r.stderr or r.stdout).strip().splitlines()[0].replace(str(script), f"{name}.loki")
-        r = self.loki("-native", "-run", script)
-        if r.returncode != 0:
-            sys.exit(f"bench: {name} fails in loki-c -native -run (exit code {r.returncode})\n{r.stdout}{r.stderr}")
-        return exe, r.stdout.strip(), None
+            sys.exit(f"bench: loki-c -native can't build {name}\n{r.stdout}{r.stderr}")
+        return exe
 
 
-def timed(cmd, code=0):
+def timed(cmd):
     t = time.perf_counter()
     r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, cwd=ROOT)
     t = time.perf_counter() - t
-    if r.returncode != code:
-        sys.exit(f"bench: {cmd} gave exit code {r.returncode}, not {code}\n{r.stdout}{r.stderr}")
+    if r.returncode != 0:
+        sys.exit(f"bench: {cmd} gave exit code {r.returncode}\n{r.stdout}{r.stderr}")
     return t * 1000, r.stdout.strip()
 
 
@@ -148,16 +140,10 @@ def measure(cli, compiler, transpiler, name, rounds):
         "jit": ([cli, "-jit", script], [cli, "-jit", WORK / "empty.loki"]),
         "interp": ([cli, "-no-jit", script], [cli, "-no-jit", WORK / "empty.loki"]),
     }
-    printed, codes, why = {}, {}, {}
+    printed, why = {}, {}
     if compiler:
         modes["bundle"] = ([compiler.bundle(name)], [compiler.bundle_empty])
-        exe, result, no = compiler.native(name)
-        if exe:
-            modes["native"] = ([exe], [compiler.native_empty])
-            printed["native"] = result
-            codes["native"] = int(result) & (0xffffffff if os.name == "nt" else 0xff)
-        else:
-            why["native"] = no
+        modes["native"] = ([compiler.native(name)], [compiler.native_empty])
     if transpiler:
         exe, no = transpiler.build(name)
         if exe:
@@ -172,7 +158,7 @@ def measure(cli, compiler, transpiler, name, rounds):
     for m, (cmd, base) in modes.items():
         if m not in SLOW_ROUNDS:
             timed(base)
-            timed(cmd, codes.get(m, 0))
+            timed(cmd)
     for r in range(rounds):
         for m, (cmd, base) in modes.items():
             # Spread the few rounds of a slow mode over the whole run
@@ -180,9 +166,10 @@ def measure(cli, compiler, transpiler, name, rounds):
             if r % (rounds // n) or len(full[m]) >= n:
                 continue
             empty[m].append(timed(base)[0])
-            t, out = timed(cmd, codes.get(m, 0))
+            t, out = timed(cmd)
             full[m].append(t)
-            printed.setdefault(m, out)
+            if printed.setdefault(m, out) != out:
+                sys.exit(f"bench: {name} gives a different result each time in {m}")
     if len(set(printed.values())) != 1:
         sys.exit(f"bench: {name} gives different results: {printed}")
     net = {m: min(full[m]) - min(empty[m]) for m in modes}

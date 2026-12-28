@@ -9,6 +9,7 @@ import "core:os"
 import "core:strings"
 
 BUNDLE_MAGIC :: "LOKIBIN1"
+NATIVE_MAGIC :: "LOKINAT1" // a program from loki-c -native (native_image.odin)
 BUNDLE_FOOTER_SIZE :: 24 // 8B magic + 8B offset + 4B size + 4B crc32
 BUNDLE_VERSION :: u32(1)
 
@@ -129,24 +130,26 @@ bundle_decode :: proc(data: []u8, allocator := context.allocator) -> (b: Bundle,
 
 // Writes stub_bytes + encoded bundle payload + 24-byte LOKIBIN1 footer to out_path.
 bundle_write_executable :: proc(stub_bytes: []u8, b: ^Bundle, out_path: string) -> bool {
-	// If stub itself already has a bundle trailer, strip it first so re-bundling is clean.
+	return payload_write_executable(stub_bytes, bundle_encode(b, context.temp_allocator), BUNDLE_MAGIC, out_path)
+}
+
+// The runner followed by a payload and its footer. `magic` (8 bytes) says what it is.
+payload_write_executable :: proc(stub_bytes, payload: []u8, magic: string, out_path: string) -> bool {
+	// If stub itself already has a trailer, strip it first so re-bundling is clean.
 	base := stub_bytes
 	if len(base) >= BUNDLE_FOOTER_SIZE {
 		tail := base[len(base) - BUNDLE_FOOTER_SIZE:]
-		if string(tail[0:8]) == BUNDLE_MAGIC {
+		if m := string(tail[0:8]); m == BUNDLE_MAGIC || m == NATIVE_MAGIC {
 			off, _ := endian.get_u64(tail[8:16], .Little)
 			if off < u64(len(base)) do base = base[:int(off)]
 		}
 	}
 
-	payload := bundle_encode(b, context.temp_allocator)
-	crc := hash.crc32(payload)
-
 	footer: [BUNDLE_FOOTER_SIZE]u8
-	copy(footer[0:8], transmute([]u8)string(BUNDLE_MAGIC))
+	copy(footer[0:8], magic)
 	endian.put_u64(footer[8:16], .Little, u64(len(base)))
 	endian.put_u32(footer[16:20], .Little, u32(len(payload)))
-	endian.put_u32(footer[20:24], .Little, crc)
+	endian.put_u32(footer[20:24], .Little, hash.crc32(payload))
 
 	// core:os and not libc.fopen: that doesn't take UTF-8 paths on Windows.
 	f, err := os.open(out_path, {.Write, .Create, .Trunc})
@@ -164,12 +167,18 @@ bundle_write_executable :: proc(stub_bytes: []u8, b: ^Bundle, out_path: string) 
 
 // Inspects an executable file for an appended LOKIBIN1 bundle.
 bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b: Bundle, found: bool) {
+	payload := payload_read_file(exe_path, BUNDLE_MAGIC, context.temp_allocator) or_return
+	return bundle_decode(payload, allocator)
+}
+
+// The payload at the end of an executable file, if it has one of that kind.
+payload_read_file :: proc(exe_path, magic: string, allocator := context.allocator) -> (payload: []u8, found: bool) {
 	f, err := os.open(exe_path)
-	if err != nil do return {}, false
+	if err != nil do return nil, false
 	defer os.close(f)
 
 	file_size, serr := os.file_size(f)
-	if serr != nil || file_size < BUNDLE_FOOTER_SIZE do return {}, false
+	if serr != nil || file_size < BUNDLE_FOOTER_SIZE do return nil, false
 
 	read_all_at :: proc(f: ^os.File, buf: []u8, offset: i64) -> bool {
 		done := 0
@@ -182,20 +191,28 @@ bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b
 		return true
 	}
 	footer: [BUNDLE_FOOTER_SIZE]u8
-	if !read_all_at(f, footer[:], file_size - BUNDLE_FOOTER_SIZE) do return {}, false
+	if !read_all_at(f, footer[:], file_size - BUNDLE_FOOTER_SIZE) do return nil, false
 
-	if string(footer[0:8]) != BUNDLE_MAGIC do return {}, false
+	if string(footer[0:8]) != magic do return nil, false
 	off, _ := endian.get_u64(footer[8:16], .Little)
 	sz, _  := endian.get_u32(footer[16:20], .Little)
 	crc, _ := endian.get_u32(footer[20:24], .Little)
 
-	if i64(off) < 0 || i64(off) + i64(sz) + BUNDLE_FOOTER_SIZE != file_size do return {}, false
+	if i64(off) < 0 || i64(off) + i64(sz) + BUNDLE_FOOTER_SIZE != file_size do return nil, false
 
-	payload := make([]u8, int(sz), context.temp_allocator)
-	if !read_all_at(f, payload, i64(off)) do return {}, false
-	if hash.crc32(payload) != crc do return {}, false
+	payload = make([]u8, int(sz), allocator)
+	if !read_all_at(f, payload, i64(off)) || hash.crc32(payload) != crc {
+		delete(payload, allocator)
+		return nil, false
+	}
+	return payload, true
+}
 
-	return bundle_decode(payload, allocator)
+// The image of the running program, if loki-c -native made it.
+native_read_self :: proc(allocator := context.allocator) -> (image: []u8, found: bool) {
+	path := self_executable_path(context.temp_allocator)
+	if path == "" do return nil, false
+	return payload_read_file(path, NATIVE_MAGIC, allocator)
 }
 
 // Checks the currently running executable for an embedded LOKIBIN1 bundle.

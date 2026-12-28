@@ -35,11 +35,9 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 | JIT | `loki -jit`, the default |
 | Interpreter | `loki -no-jit` |
 | Bundle | an executable from `loki-c`: the `loki` being measured with the script inside. It uses the JIT, so it should match the JIT column |
-| Native | an executable from `loki-c -native`: machine code only, no VM |
+| Native | an executable from `loki-c -native`: machine code for every function, and no bytecode |
 | loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
 | Python | the `.py` twin |
-
-`-native` programs can't print, so `run.py` gives it a copy of the workload with `void main() { print(X); }` turned into `int main() { return X; }`. The full result comes from an untimed `loki-c -native -run`, and the exit code of every timed run must match its low bits. A workload that `-native` rejects gets a `-`, with the reason below the table.
 
 ## Method
 
@@ -62,7 +60,7 @@ Close other programs and use an `-o:speed` build (what the build scripts make). 
 | `mandel` | float arithmetic |
 | `crossing` | an interpreted loop calling a small native function: the cost of crossing over. `loki-tp` has nothing to cross, as it compiles both |
 
-These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and a script that mostly handles strings, arrays or objects runs at interpreter speed.
+These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and with `loki` a script that mostly handles strings, arrays or objects runs at interpreter speed. `loki-c -native` and `loki-tp` compile those too.
 
 To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as `void main() { print(X); }`, and a `name.py` that does the same work the same way (leave it out if there is no fair equivalent). It is picked up by itself. Aim for at least 30 ms with the JIT, and check with `loki -dis:function bench/workloads/name.loki` that the functions you mean to measure are compiled. Python's integers don't overflow and its `//` and `%` round down rather than towards zero, so keep results in 64 bits and operands of `/` and `%` positive.
 
@@ -70,9 +68,9 @@ To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as 
 
 `fuzz.py` checks the JIT rather than timing it. It writes random numeric functions, runs each program with `-jit` and `-no-jit`, and compares output, errors, line numbers and tracebacks. It prints its seed, and `--seed` repeats a run. Programs that differ are kept, and their paths printed.
 
-`fuzz.py --native` does the same for `loki-c -native`, against the interpreter: the result and, for errors, the first line, as native programs have no traceback.
+`fuzz.py --native` does the same for `loki-c -native`, against the interpreter. Every other program comes from `fuzz_values.py`, which writes functions with strings, slices, structs, classes, maps, closures, interfaces, errors and `defer`. For the ones that only use numbers, the result and the first line of an error are compared, as tiny native programs have no traceback; for the others everything is.
 
-When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `bench/tests/jit.loki` or `bench/tests/loki_c/native.loki`.
+When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements; `Values` in `fuzz_values.py` for anything but numbers) to write it, and add fixed cases to `bench/tests/jit.loki` or `bench/tests/loki_c/native.loki`.
 
 ## Features
 
@@ -100,7 +98,7 @@ int main() { return probe(); }
 ```
 
 - The first line is the section and the title. For a new section, add its place to `order` in `features.py`.
-- Check with `if` and a return value, not with `print`: `-native` has no `print`, and would fail for that and not for the feature. For the same reason, use as few other features as you can.
+- Check with `if` and a return value, and use as few other features as you can, so that a failure is about this one.
 - For output or an error, make the second line `// expect: exit=1 some text`: the exit code, and text that the output must contain.
 
 **Examples and tests** are found by themselves, and their output is compared with the interpreter's. Those that can't run unattended are listed at the top of `features.py` with the reason, and are only compiled. Programs with a window run for a few seconds with SDL's dummy drivers: that shows that they start and keep going, not that they look right.

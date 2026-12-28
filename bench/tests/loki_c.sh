@@ -115,6 +115,89 @@ x86_64|amd64)
     "$lokic" -native mutual.loki -o mutual.exe >/dev/null
     check "mutual recursion" "1" "$(./mutual.exe 2>&1 | grep -c 'call stack overflow')"
     error in_init 'int z() { return 0; }\nint g = 1 / z();\nint main() { return g; }\n'
+
+    # --- -native, programs that use more than numbers ---
+    native() { "$lokic" -native "-stub:$stub" "$@" 2>&1 </dev/null; }
+    PATH=$here/bin:$PATH # SDL3's DLLs, for the program with a window
+    SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy
+    export PATH SDL_VIDEO_DRIVER SDL_AUDIO_DRIVER
+    mkdir -p full/lib tests
+    cp "$here/bench/tests/loki_tp/semantics.loki" .
+    printf 'string twice(string s) { return s + s; } // only_in_the_source\n' >full/lib/m.loki
+    printf 'import "lib/m";\nimport "loki:sys";\nint! main() { print(m.twice("a"), sys.args()); if (sys.args().len == 0) return error(.Invalid, "no arguments"); return 3; }\n' >full/args.loki
+    cat >game.loki <<'END'
+int n = 0;
+bool init() { set_tick_rate(1000); print("init"); return true; }
+void tick() { n += 1; }
+bool! frame(float dt) { sleep(2); return ticks() < 5; }
+void shutdown() { print("shutdown", n == ticks()); }
+END
+    cat >fails.loki <<'END'
+int[] xs = [1];
+test "passes" { assert(xs[0] == 1); }
+test "stops" { print(xs[xs.len]); }
+test "goes on after that" { assert(1 + 1 == 2); }
+END
+    cat >trace.loki <<'END'
+class Node { int v; Node next; }
+interface Shape { int area(); }
+class Box { int[] w; int area() { return w[3]; } }
+int last(Node n) {
+    return n.next == null ? n.next.v : last(n.next);
+}
+int safe(fn() -> int f) { return f(); }
+int depth(string s) { return depth(s + "x"); }
+void main() {
+    print("start");
+    Node n = Node{1, Node{2, null}};
+    Shape s = Box{[1, 2]};
+    WHAT
+}
+END
+    for what in null:'print(last(n));' iface:'print(safe(fn() -> int { return s.area(); }));' key:'string t = "héé"; print(t[0:2]);' deep:'print(depth("a"));'; do
+        sed "s/WHAT/${what#*:}/" trace.loki >"trace_${what%%:*}.loki"
+    done
+    # Side by side, as each new program takes a while to start the first time
+    both() { out "$cli" $1 "$2" >"$3.want" & native $1 "$2" -o "$3.exe" >"$3.log"; { out "./$3.exe"; grep -i error "$3.log"; } >"$3.got"; wait; }
+    both "" semantics.loki semantics &
+    { out "$lokic" -native -run semantics.loki >run.got; } &
+    native full/args.loki -o full/args.exe >args.log &
+    native game.loki -o game.exe >game.log &
+    both -test fails.loki fails &
+    for t in null iface key deep; do both "" "trace_$t.loki" "trace_$t" & done
+    for f in "$here"/bench/tests/*.loki; do
+        n=$(basename "$f" .loki)
+        both -test "$f" "tests/$n" &
+    done
+    wait
+    mv full/lib full/args.loki else/ 2>/dev/null
+    check "semantics.loki" "$(cat semantics.want)" "$(cat semantics.got)"
+    check "semantics.loki with -run" "$(cat semantics.want)" "$(cat run.got)"
+    check "arguments and an exit code" 'aa ["-x", "two words"]| rc=3' "$(out ./full/args.exe -x "two words")"
+    check "an error from main" 'aa []|error: no arguments| rc=1' "$(out ./full/args.exe)"
+    check "no source in the program" 0 "$(grep -c only_in_the_source full/args.exe)"
+    printf 'import "std:strings";\nvoid main() { print(strings.repeat("ab", -1), strings.repeat("ab", 2)); }\n' >std.loki
+    native std.loki -o std.exe >/dev/null
+    check "the std collection" "$(out "$cli" std.loki)" "$(out ./std.exe)"
+    check "not where std is on this computer" 0 "$(grep -c "/std/strings.loki" std.exe)"
+    check "a program with frame()" "init|shutdown true| rc=0" "$(out ./game.exe)"
+    check "a failing test" "$(cat fails.want)" "$(cat fails.got)"
+    for t in null iface key; do
+        check "the traceback of trace_$t" "$(cat "trace_$t.want")" "$(cat "trace_$t.got")"
+    done
+    check "too much recursion" "start|call stack overflow" "$(tr '|' '\n' <trace_deep.got | head -2 | sed 's/.*error: \(call stack overflow\).*/\1/' | tr '\n' '|' | sed 's/|$//')"
+    for f in "$here"/bench/tests/*.loki; do
+        n=$(basename "$f" .loki)
+        check "$n.loki as a native test program" "$(cat "tests/$n.want")" "$(cat "tests/$n.got")"
+    done
+    check "-emit-asm" 1 "$(native -emit-asm semantics.loki | grep -c '^main: ; offset')"
+    case $(uname -s) in *NT*) other=elf64 ;; *) other=pe64 ;; esac
+    check "another system needs its runner" 1 "$("$lokic" -native -target:$other semantics.loki -o other 2>&1 | grep -c "pass that system's runner")"
+    bundle code.loki -o rebundled.exe >/dev/null
+    "$lokic" -stub:semantics.exe code.loki -o rebundled.exe >/dev/null 2>&1
+    check "a native program as the stub of a bundle" "hi| rc=7" "$(out ./rebundled.exe)"
+    printf 'int x = 1;\n' >nomain.loki
+    check "no main" 1 "$(native nomain.loki -o nomain.exe | grep -c 'neither main() nor frame')"
     ;;
 *) echo "native programs not run: this isn't x86-64" ;;
 esac

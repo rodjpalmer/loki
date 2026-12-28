@@ -2,8 +2,6 @@
 
 Open work only. Finished items are removed; how things work is in [handover.md](handover.md), and [workflow.md](workflow.md) says what a new feature comes with.
 
-`loki-c -native` is left out of new features for now: it will be redone the way `loki-tp` was.
-
 ## Language and VM
 
 - [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
@@ -13,7 +11,9 @@ Open work only. Finished items are removed; how things work is in [handover.md](
 - [ ] Instruction budget or interrupt hook, so a host can cap work per frame and stop endless loops.
 - [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
 - [ ] `==` on two `Any` values compares the values; now equal strings can differ and `0 == false` is true.
-- [ ] Save compiled bytecode, to ship without source or start faster.
+- [ ] Save compiled bytecode, to start faster or ship without source where there is no `loki-c -native` (ARM). `loki/native_image.odin` already writes and reads a whole `Program`.
+- [ ] Faster allocation in the VM and `loki-c -native`: every object is a call to the system's heap, which is most of the time in programs that make many. Size classes per thread would help both.
+- [ ] Run `loki-c -native` on Linux: its code is meant to work there, but has only run on Windows.
 - [ ] Doc comments (`///`), for hover text and generated API pages.
 
 ## Coroutines, generators, and async

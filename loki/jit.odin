@@ -45,7 +45,9 @@ JIT_SUPPORTED :: ODIN_ARCH == .amd64
 // Static kind of a local or stack entry. Tells apart exactly what Value_Kind
 // does, so results come back with the kind the interpreter gives them.
 @(private)
-Jit_Kind :: enum u8 { None, Int, UInt, Float, Bool }
+Jit_Kind :: enum u8 { None, Int, UInt, Float, Bool,
+	Ref, // any other Value, in memory (native.odin only)
+}
 
 @(private)
 Jit_Ctx :: struct {
@@ -183,7 +185,7 @@ jit_run :: proc(vm: ^VM, f: ^Func, argc: int) -> bool {
 			vm.sp = base
 			v: Value
 			switch jf.ret {
-			case .None:  return true
+			case .None, .Ref: return true
 			case .Int:   v = val_int(i64(r))
 			case .UInt:  v = val_uint(r)
 			case .Float: v = val_float(ctx.fret)
@@ -535,6 +537,8 @@ jit_compile_program :: proc(prog: ^Program) {
 		j.pool_fix = make([dynamic]Jit_Fix, alloc)
 		j.call_fix = make([dynamic]Jit_Fix, alloc)
 		j.ents = make([dynamic]Jit_Ent, alloc)
+		j.kinds = make([dynamic]Jit_Kind, alloc)
+		j.vars = make([dynamic]Jit_Var, alloc)
 		thunk := jit_emit_thunk(&j)
 
 		starts := make([]int, len(prog.funcs), alloc)
@@ -651,9 +655,11 @@ Jit_Opnd_Kind :: enum u8 { Reg, Mem, Pool }
 
 @(private)
 Jit_Opnd :: struct {
-	kind: Jit_Opnd_Kind,
-	reg:  int, // Reg; base for Mem
-	disp: int, // Mem; index for Pool
+	kind:  Jit_Opnd_Kind,
+	reg:   int, // Reg; base for Mem
+	disp:  int, // Mem; index for Pool
+	index: int, // Mem: a register times scale (1, 2, 4 or 8), if scale isn't 0
+	scale: int,
 }
 
 @(private)
@@ -662,6 +668,12 @@ Jit_Ent_Kind :: enum u8 {
 	Var,   // still in the local's home; copied out before the local changes
 	Temp,  // in temporary register reg
 	Spill, // in the spill slot of its own depth
+
+	// Only for kind Ref (native.odin), which can also be Var: borrowed from a local.
+	Slot,  // in the VM stack slot of its own depth, which owns a reference
+	Loan,  // the same, but without a reference of its own
+	Glob,  // still in global number reg
+	Const, // constant number reg, or null if that is -1
 }
 
 @(private)
@@ -700,21 +712,24 @@ Jit :: struct {
 	// the function being emitted
 	an:       ^Jit_Analysis,
 	ents:     [dynamic]Jit_Ent,
-	kinds:    [JIT_MAX_LOCALS]Jit_Kind, // of the locals, here
-	vars:     [JIT_MAX_LOCALS * 2]Jit_Var,
+	kinds:    [dynamic]Jit_Kind, // of the locals, here
+	vars:     [dynamic]Jit_Var,
 	jumps:    [dynamic]Jit_Fix,
 	saved:    [dynamic]int, // int registers to keep
 	fsaved:   [dynamic]int, // float registers to keep
 	fsave_at: int,
 	frame:    int,
+	spill_at: int, // where the spill slots start
+
+	nat: ^Nat, // native.odin: any Loki function. nil: only numbers
 }
 
 @(private)
-jreg :: #force_inline proc(r: int) -> Jit_Opnd { return {.Reg, r, 0} }
+jreg :: #force_inline proc(r: int) -> Jit_Opnd { return {kind = .Reg, reg = r} }
 @(private)
-jmem :: #force_inline proc(base, disp: int) -> Jit_Opnd { return {.Mem, base, disp} }
+jmem :: #force_inline proc(base, disp: int) -> Jit_Opnd { return {kind = .Mem, reg = base, disp = disp} }
 @(private)
-jctx :: #force_inline proc(off: uintptr) -> Jit_Opnd { return {.Mem, RBP, int(off)} }
+jctx :: #force_inline proc(off: uintptr) -> Jit_Opnd { return {kind = .Mem, reg = RBP, disp = int(off)} }
 
 @(private)
 jit_u8 :: #force_inline proc(j: ^Jit, bs: ..u8) { append(&j.code, ..bs) }
@@ -739,6 +754,7 @@ jit_ins :: proc(j: ^Jit, prefix: u8, w: bool, esc: bool, op: u8, reg: int, rm: J
 	if w do rex |= 8
 	if reg >= 8 do rex |= 4
 	if rm.kind != .Pool && rm.reg >= 8 do rex |= 1
+	if rm.scale != 0 && rm.index >= 8 do rex |= 2
 	if rex != 0x40 do append(&j.code, rex)
 	if esc do append(&j.code, 0x0F)
 	r := u8(reg & 7) << 3
@@ -752,8 +768,13 @@ jit_ins :: proc(j: ^Jit, prefix: u8, w: bool, esc: bool, op: u8, reg: int, rm: J
 	case .Mem:
 		b := u8(rm.reg & 7)
 		short := rm.disp >= -128 && rm.disp <= 127
-		append(&j.code, op, (0x40 if short else 0x80) | r | b)
-		if b == 4 do append(&j.code, 0x24)
+		if rm.scale != 0 {
+			ss: u8 = 0 if rm.scale == 1 else 1 if rm.scale == 2 else 2 if rm.scale == 4 else 3
+			append(&j.code, op, (0x40 if short else 0x80) | r | 4, ss << 6 | u8(rm.index & 7) << 3 | b)
+		} else {
+			append(&j.code, op, (0x40 if short else 0x80) | r | b)
+			if b == 4 do append(&j.code, 0x24)
+		}
 		if short do append(&j.code, u8(i8(rm.disp)))
 		else do jit_i32(j, rm.disp)
 	}
@@ -815,9 +836,9 @@ jit_shift_imm :: proc(j: ^Jit, digit, reg, n: int) { // shl 4, shr 5, sar 7
 
 @(private)
 jit_pool :: proc(j: ^Jit, bits: u64) -> Jit_Opnd {
-	for x, i in j.pool do if x == bits do return {.Pool, 0, i}
+	for x, i in j.pool do if x == bits do return {kind = .Pool, disp = i}
 	append(&j.pool, bits)
-	return {.Pool, 0, len(j.pool) - 1}
+	return {kind = .Pool, disp = len(j.pool) - 1}
 }
 
 @(private)
@@ -829,6 +850,10 @@ jit_aot_trap_msg :: proc(f: ^Func, pc: int, what: string) -> string {
 
 @(private)
 jit_trap_if :: proc(j: ^Jit, cc: u8, pc := -1, what := "") {
+	if j.nat != nil {
+		nat_trap(j, int(cc), pc, nat_error_of(what))
+		return
+	}
 	jit_u8(j, 0x0F, 0x80 | cc)
 	at := len(j.code)
 	jit_i32(j, 0)
@@ -841,6 +866,10 @@ jit_trap_if :: proc(j: ^Jit, cc: u8, pc := -1, what := "") {
 
 @(private)
 jit_trap_jmp :: proc(j: ^Jit, pc := -1, what := "") {
+	if j.nat != nil {
+		nat_trap(j, -1, pc, nat_error_of(what))
+		return
+	}
 	jit_u8(j, 0xE9)
 	at := len(j.code)
 	jit_i32(j, 0)
@@ -869,6 +898,7 @@ jit_land :: proc(j: ^Jit, from: int) {
 jit_jump :: proc(j: ^Jit, cc: int, target: int) {
 	if cc < 0 do jit_u8(j, 0xE9)
 	else do jit_u8(j, 0x0F, 0x80 | u8(cc))
+	if j.nat != nil && nat_edge(j, target) do return // by way of a conversion
 	append(&j.jumps, Jit_Fix{len(j.code), target})
 	jit_i32(j, 0)
 }
@@ -893,13 +923,14 @@ jit_opnd :: proc(j: ^Jit, d: int, scratch := -1) -> Jit_Opnd {
 	e := j.ents[d]
 	switch e.where_ {
 	case .Temp:  return jreg(e.reg)
-	case .Spill: return jmem(RSP, 8 * d)
+	case .Spill: return jmem(RSP, j.spill_at + 8 * d)
 	case .Var:   return jit_var_opnd(j, e.reg, e.kind)
 	case .Imm:
 		if e.kind == .Float do return jit_pool(j, e.bits)
 		assert(scratch >= 0)
 		jit_mov_imm(j, scratch, e.bits)
 		return jreg(scratch)
+	case .Slot, .Loan, .Glob, .Const:
 	}
 	unreachable()
 }
@@ -949,7 +980,11 @@ jit_to_mem :: proc(j: ^Jit, d: int, m: Jit_Opnd) {
 @(private)
 jit_spill :: proc(j: ^Jit, d: int) {
 	if j.ents[d].where_ == .Spill do return
-	jit_to_mem(j, d, jmem(RSP, 8 * d))
+	if j.ents[d].kind == .Ref {
+		nat_own(j, d)
+		return
+	}
+	jit_to_mem(j, d, jmem(RSP, j.spill_at + 8 * d))
 	j.ents[d].where_ = .Spill
 }
 
@@ -1127,6 +1162,8 @@ jit_emit_func :: proc(j: ^Jit, an: ^Jit_Analysis) {
 	j.saved = make([dynamic]int, alloc)
 	j.fsaved = make([dynamic]int, alloc)
 
+	resize(&j.kinds, f.n_locals)
+	resize(&j.vars, f.n_locals * 2)
 	jit_assign_vars(j)
 	j.fsave_at = j.frame
 	j.frame += 8 * len(j.fsaved)
@@ -2017,6 +2054,8 @@ jit_compile_aot :: proc(prog: ^Program, target: Aot_Target, allocator := context
 	j.pool_fix = make([dynamic]Jit_Fix, tmp)
 	j.call_fix = make([dynamic]Jit_Fix, tmp)
 	j.ents = make([dynamic]Jit_Ent, tmp)
+	j.kinds = make([dynamic]Jit_Kind, tmp)
+	j.vars = make([dynamic]Jit_Var, tmp)
 	j.aot_traps = make([dynamic]Jit_Aot_Trap, tmp)
 
 	fixups := make([dynamic]Aot_Fixup, tmp)

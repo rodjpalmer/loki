@@ -733,12 +733,12 @@ rewrite_qnode :: proc(n: ^Node, schema: ^QSchema) -> ^Node {
 		for arg, i in n.list do out.list[i] = rewrite_qnode(arg, schema)
 		return out
 
-	case .Unary, .Like, .Is, .Try:
+	case .Unary, .Like, .Is, .Try, .Opt_Member:
 		out := new_node_copy(n^)
 		out.a = rewrite_qnode(n.a, schema)
 		return out
 
-	case .Binary, .Index:
+	case .Binary, .Index, .Else: // of `a catch (e) { ... }` only a
 		out := new_node_copy(n^)
 		out.a = rewrite_qnode(n.a, schema)
 		out.b = rewrite_qnode(n.b, schema)
@@ -751,8 +751,9 @@ rewrite_qnode :: proc(n: ^Node, schema: ^QSchema) -> ^Node {
 		out.c = rewrite_qnode(n.c, schema)
 		return out
 
-	case .Struct_Lit, .Array_Lit:
+	case .Struct_Lit, .Array_Lit, .Opt_Call, .With:
 		out := new_node_copy(n^)
+		out.a = rewrite_qnode(n.a, schema)
 		out.list = make([dynamic]^Node, len(n.list))
 		for item, i in n.list do out.list[i] = rewrite_qnode(item, schema)
 		if len(n.vals) > 0 {
@@ -820,9 +821,9 @@ node_uses_schema :: proc(n: ^Node, schema: ^QSchema) -> bool {
 	case .Member:
 		if n.a.kind == .Ident && qschema_lookup_member(schema, n.a.name, n.name).found do return true
 		return node_uses_schema(n.a, schema)
-	case .Unary, .Like, .Is, .Try:
+	case .Unary, .Like, .Is, .Try, .Opt_Member:
 		return node_uses_schema(n.a, schema)
-	case .Binary, .Index:
+	case .Binary, .Index, .Else:
 		return node_uses_schema(n.a, schema) || node_uses_schema(n.b, schema)
 	case .Ternary, .Slice:
 		return node_uses_schema(n.a, schema) || node_uses_schema(n.b, schema) || node_uses_schema(n.c, schema)
@@ -832,7 +833,8 @@ node_uses_schema :: proc(n: ^Node, schema: ^QSchema) -> bool {
 		for arg in n.list {
 			if node_uses_schema(arg, schema) do return true
 		}
-	case .Struct_Lit, .Array_Lit:
+	case .Struct_Lit, .Array_Lit, .Opt_Call, .With:
+		if node_uses_schema(n.a, schema) do return true
 		for item in n.list {
 			if node_uses_schema(item, schema) do return true
 		}

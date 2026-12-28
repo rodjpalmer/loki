@@ -1,12 +1,15 @@
 """Runs random programs with -jit and -no-jit and compares everything they print:
 results, errors, line numbers and tracebacks. With --native it compares
-`loki-c -native -run` with the interpreter instead. See README.md.
+`loki-c -native -run` with the interpreter instead, also on programs that use
+more than numbers (fuzz_values.py). See README.md.
 
     uv run --python 3.15 --no-project bench/fuzz.py [--native] [--seconds N] [--workers N] [--seed N]
 """
 import argparse, random, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from fuzz_values import Values
 
 INTS=[0,1,-1,2,3,5,7,8,10,16,63,64,100,255,256,-128,1000,65536,2147483647,-2147483648,4294967296,9007199254740993,-9223372036854775807]
 FL=['0.0','1.0','-1.0','0.5','2.0','3.25','1000000.0','0.1','-7.75','123456789.125']
@@ -117,6 +120,8 @@ class G:
 
 
 def program(seed, native=False):
+    if native and seed % 2:
+        return Values(random.Random(seed)).program()
     return G(random.Random(seed), native).prog()
 
 
@@ -134,10 +139,19 @@ def compare_jit(cli, seed, path):
 
 
 def compare_native(cli, loki_c, seed, path):
-    """The runner doesn't show what main() returns, so it gets a main() that prints it.
-    Of an error only the first line counts: -native has no traceback."""
+    """In programs with only numbers main() returns the result: they go through the kind
+    of -native that has no runtime. The runner doesn't show it, so it gets a main() that
+    prints it. Of an error only the first line counts, as that kind has no traceback."""
     source = program(seed, native=True)
-    path.write_text(source)
+    path.write_text(source, encoding="utf-8")
+    if seed % 2:
+        def native_run():
+            try:
+                r = subprocess.run([str(loki_c), "-native", "-run", str(path)], capture_output=True, timeout=10)
+                return r.returncode, r.stdout, r.stderr
+            except subprocess.TimeoutExpired:
+                return "timeout", b"", b""
+        return run(cli, "-no-jit", path), native_run()
     try:
         r = subprocess.run([str(loki_c), "-native", "-run", str(path)], capture_output=True, timeout=10)
         native = r.returncode, r.stdout, r.stderr.split(b"\n")[0].strip()
@@ -159,7 +173,7 @@ def worker(cli, loki_c, first, until, out):
         results += interp[1].count(b"\n")
         errors += interp[0] != 0
         if interp != other:
-            (out / f"bad{seed}.loki").write_text(program(seed, bool(loki_c)))
+            (out / f"bad{seed}.loki").write_text(program(seed, bool(loki_c)), encoding="utf-8")
             bad.append(seed)
         seed += 1
     return ran, results, errors, bad

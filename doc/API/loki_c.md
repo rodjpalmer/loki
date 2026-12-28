@@ -1,11 +1,18 @@
 # API — `loki-c` (Standalone Binary Compiler)
 
-`loki-c` (`tools/loki-c`) compiles `.loki` scripts into standalone native executables with two modes:
+`loki-c` (`tools/loki-c`) compiles `.loki` scripts into standalone executables, in one of two ways. Both take the whole language and every module, need no `.loki` files, `std/` folder or Loki where they run, and need no Odin or linker to build:
 
-1. **Full-Loki standalone binary (default):** Validates and bundles your script plus every imported local module and `std:`/`-collection:` file into a single self-contained executable (`LOKIBIN1` CRC32-verified trailer appended to the runner, `loki`). Zero `.loki` files or `std/` folder needed at runtime — supports **100% of Loki** (classes, structs, generics, `spawn`, `loki:data`, `loki:net`/`http`/`tls`, `loki:ui`, `loki:audio`, `sdl:g3d`, etc.).
-2. **Direct native x86-64 binary (`-native`):** Shares the register-allocating x86-64 codegen pass from [`loki/jit.odin`](../JIT.md) and emits a tiny (~2–4 KB) **zero-VM** standalone Windows PE64 `.exe` or Linux ELF64 binary via [`loki/asm`](asm.md).
+| | Bundle (default) | Machine code (`-native`) |
+|---|---|---|
+| What is in it | the runner, `loki`, and the scripts | the runner, and every function that can be reached as x86-64 code |
+| How it runs | bytecode, and the [JIT](../JIT.md) for functions that only compute with numbers | no bytecode: only machine code, and the runtime for memory and modules |
+| Speed | that of `loki` | the same for pure arithmetic, and faster for everything else: see [the benchmarks](../../bench/latest.md) |
+| The source | is in it | isn't: only names, types and line numbers, for error messages |
+| Runs on | every system that `loki` does | x86-64 |
 
-Source: [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin), [`tools/loki-c/native.odin`](../../tools/loki-c/native.odin), [`loki/jit.odin`](../../loki/jit.odin), [`loki/bundle.odin`](../../loki/bundle.odin).
+For the fastest programs there is [`loki-tp`](loki_tp.md), which needs Odin to build them.
+
+Source: [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin), [`tools/loki-c/native.odin`](../../tools/loki-c/native.odin), [`loki/bundle.odin`](../../loki/bundle.odin), [`loki/native.odin`](../../loki/native.odin), [`loki/native_run.odin`](../../loki/native_run.odin), [`loki/native_amd64.odin`](../../loki/native_amd64.odin), [`loki/native_image.odin`](../../loki/native_image.odin), [`loki/infer.odin`](../../loki/infer.odin) and [`loki/jit.odin`](../../loki/jit.odin).
 
 ---
 
@@ -18,12 +25,13 @@ loki-c [options] script.loki
 | Option | Description |
 |---|---|
 | `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX). Never overwrites the script or the runner |
-| `-stub:<path>` | The runner to append the scripts to (default: `loki` in the current folder, next to `loki-c`, one folder up, or in `bin/`) |
+| `-stub:<path>` | The runner to put in the executable (default: `loki` in the current folder, next to `loki-c`, one folder up, or in `bin/`) |
 | `-collection:name=dir` | Add an import collection (`import "name:module";`) |
-| `-native` | Compile directly to zero-VM x86-64 machine code using the shared `loki/jit.odin` backend |
-| `-target:pe64\|elf64` | Output executable format for `-native` (default: `pe64` on Windows, `elf64` on POSIX) |
-| `-emit-asm` | Print generated x86-64 machine code listing (`-native` mode) |
-| `-run` | Assemble and run `-native` output immediately in memory via W^X JIT |
+| `-native` | Compile to x86-64 machine code instead of bundling the scripts |
+| `-test` | With `-native`: the executable runs the script's `test "..." { ... }` blocks, as `loki -test` does |
+| `-target:pe64\|elf64` | With `-native`: build for Windows or Linux (default: this system). For another one, `-stub` must name that system's `loki`, of the same version, unless the script only computes with numbers |
+| `-emit-asm` | With `-native`: print the machine code |
+| `-run` | With `-native`: run `main()` right away, in memory. Without `-o` it writes no file |
 
 Compiling runs no script code: global initialisers run when the executable starts.
 
@@ -44,24 +52,38 @@ loki-c examples/ui/ui_demo.loki -o ui_demo.exe
 ```
 On Windows, put the SDL3 DLLs next to the executable, as for `loki.exe`. `loki-c` says "uses SDL3" when a script needs them; other executables need no DLLs.
 
-### Direct native x86-64 zero-VM binary (`-native`)
+### Machine code (`-native`)
 ```sh
-loki-c -native math.loki -o math.exe              # tiny standalone Windows PE64 (~2 KB)
-loki-c -native -target:elf64 math.loki -o math    # tiny standalone Linux ELF64
-loki-c -native -emit-asm math.loki                # inspect generated x86-64 assembly
-loki-c -native -run math.loki                     # compile & execute via W^X JIT
+loki-c -native examples/hello/hello.loki -o hello.exe
+loki-c -native -test bench/tests/std.loki -o std_test.exe    # its test blocks
+loki-c -native -run math.loki                                # compile and run, without a file
+loki-c -native -target:elf64 -stub:linux/loki app.loki -o app
 ```
 
-### Supported `-native` subset
-- Scalar types: `int`/`i64`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float`/`f64`, `f32`, `bool`, `enum`, `rune`.
-- Locals, writable globals (`section .data`), `__init`, recursion, cross-module calls, monomorphized scalar generics, `if`/`else`, `while`, `for` (including `lo..hi`), `switch`, `?:`, bitwise/shift/narrowing ops, SSE2 floating point (with IEEE-754 NaN-safe comparisons), `assert(cond)`, and pure math builtins (`sqrt`, `abs`, `min`, `max`, `clamp`, `sign`, `imin`, `imax`, `iabs`).
-- [What works where](../../bench/features.md) lists every feature that is tested, with the reason for those that `-native` rejects.
-- `main()` returns `int`, `bool`, or `void`; its return value becomes the executable's process exit code (`0` for `void`).
-- Runtime errors (division by zero, a failed `assert`, a missing `return`, too much recursion) print `file:line: in f(): runtime error: ...` to stderr, as the runner does but without the traceback, and exit with code 1. The recursion limit is 512 KB of stack, usually several times deeper than the VM's 1024 calls.
-- Scripts using heap/refcounted features (`string`, `class`, `slice`, `map`, `spawn`, `print`, `loki:*`/`sdl:*` modules) are diagnosed clearly in `-native` mode — simply omit `-native` to build a full-Loki standalone binary.
+## How `-native` works
+
+- **The program is the same.** It prints what `loki` prints, with the same error messages, tracebacks and exit codes. `main()`, `frame()` with the rest of the [game mode](runner.md), `spawn` and every module work.
+- **Speed.** Numbers and bools are in registers; strings, arrays, maps and objects are the VM's own, with the same reference counting. Reading fields, elements and globals and calling functions is done by the machine code itself; the rest calls the runtime. Programs that mostly allocate gain the least.
+- **Every function is compiled** that `main()`, `frame()`, a global or a test can reach. The host can't call others: it gets an error that says so.
+- **Its own runner.** The executable only starts with the version of `loki` that was used as its stub. That is the one inside it, so this only matters when you give `-stub` yourself.
+- **Recursion** may use 512 KB of the machine's stack and the VM's 64K values, which is usually deeper than the 1,024 calls that `loki` allows. Beyond that it is the same `call stack overflow` error.
+- Files of a collection are named after it in tracebacks (`std/strings.loki`), and not by where they were on your computer.
+- There is no hot reload, as there is no source.
+- So far it has only been run on Windows. The code and the `elf64` output are meant for Linux as well, but that is untested, except for the tiny kind's file format.
+
+### Tiny executables
+
+A script that only uses numbers needs no runtime at all, and becomes an executable of 2 to 4 KB, written by [`loki/asm`](asm.md) for either system. `loki-c` does this by itself when it can:
+
+- Types: `int`, `float`, `bool`, all sized numbers, enums and `rune`, as locals, parameters and globals.
+- All control flow and operators, functions (also generic ones and those of other modules), `assert(cond)`, and `sqrt`, `abs`, `min`, `max`, `clamp`, `sign`, `imin`, `imax` and `iabs`.
+- `main()` returns `int`, `bool` or `void`; the result is the exit code. There is no `print`, which needs the runtime, but `-run` shows the result.
+- Runtime errors print the first line of what `loki` prints, without the calls that led there, and give exit code 1.
+
+[What works where](../../bench/features.md) lists the features and programs that are tested.
 
 ---
 
 ## Tests
 
-`bench/tests/loki_c.sh [runner [loki-c]]` (part of `bench/tests/run.sh`) builds and runs executables of both kinds and compares them with the runner. `bench/fuzz.py --native` compares `-native` with the interpreter on random programs.
+`bench/tests/loki_c.sh [runner [loki-c]]` (part of `bench/tests/run.sh`) builds executables of all kinds, among them every test script with `-native -test`, and compares what they do with the runner. `bench/fuzz.py --native` does so with random programs.

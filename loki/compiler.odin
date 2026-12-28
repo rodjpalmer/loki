@@ -79,6 +79,7 @@ Fn_State :: struct {
 	is_lambda:    bool,
 	line:         int,
 	handlers:  int,
+	in_defer:  int,
 }
 
 // A monomorphized generic function or method body queued for Pass 4.
@@ -262,8 +263,12 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		if fd.is_extern {
 			// a native bound as "module.name" first, then by its plain name
+			f.bound_as = fd.name
 			native, ok := vm.natives[fd.name]
-			if !ok do native, ok = vm.natives[fd.native]
+			if !ok {
+				f.bound_as = fd.native
+				native, ok = vm.natives[fd.native]
+			}
 			if !ok {
 				c_error(&c, fd.line, "extern '%s' has no host binding (call vm_bind before vm_load)", fd.name)
 			}
@@ -3843,9 +3848,10 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		escape_depth = c.escape_depth, next_slot = c.next_slot, loops = c.loops,
 		this_type = c.this_type, this_slot = c.this_slot,
 		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
-		handlers = c.handlers,
+		handlers = c.handlers, in_defer = c.in_defer,
 	})
 	c.handlers = 0
+	c.in_defer = 0 // its own returns are fine
 	c.fn = f
 	c.scopes = {}
 	c.slot_prim = {}
@@ -3877,6 +3883,7 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.captures = saved.captures
 	c.is_lambda = saved.is_lambda
 	c.handlers = saved.handlers
+	c.in_defer = saved.in_defer
 	c.line = saved.line
 
 	if len(caps) == 0 {

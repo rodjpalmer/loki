@@ -86,7 +86,7 @@ class Tools:
         exe = work / f"{column}.exe"
         cmd = {
             "Bundle": [self.c, f"-stub:{self.cli}", "-o", exe, script],
-            "Native": [self.c, "-native", "-o", exe, script],
+            "Native": [self.c, "-native", f"-stub:{self.cli}", *(["-test"] if tests else []), "-o", exe, script],
             "loki-tp": [self.tp, *(["-test"] if tests else []), "-o", exe, script],
         }[column]
         code, out = run(cmd, work, 180)  # loki-tp makes a temporary folder where it runs
@@ -174,17 +174,16 @@ def program(tools, script, tmp):
             cells[column], why[column] = "no", no
         elif not ok:
             cells[column], why[column] = "no", "builds, but the interpreter can't run it to compare with"
-        elif only_load or tests_only and column != "loki-tp":
+        elif only_load or tests_only and column == "Bundle":
             cells[column] = "loads"
         else:
             result = run([exe], work, seconds)
-            # Native programs can't print, so there is only the exit code to compare
-            if same(name, base, result) if column != "Native" else base[0] == result[0]:
+            if same(name, base, result):
                 cells[column] = "yes"
             else:
                 cells[column], why[column] = "no", f"exit code {result[0]}, output differs from the interpreter's"
     group = "Examples" if name.startswith("examples/") else "Tests"
-    note = ONLY_LOAD.get(name) or ("with `-test`, which `loki-c` doesn't have" if tests_only else "")
+    note = ONLY_LOAD.get(name) or ("with `-test`, which bundles don't have" if tests_only else "")
     return group, f"`{name}`" + (f" ({note})" if note else ""), cells, why
 
 

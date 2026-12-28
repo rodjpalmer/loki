@@ -75,6 +75,7 @@ vm_destroy :: proc(vm: ^VM) {
 	if vm.prog != nil do program_release(vm.prog)
 	delete(vm.stack)
 	delete(vm.frames)
+	free(vm.nat)
 	delete(vm.natives)
 	delete(vm.query_backends)
 	for p in vm.preludes {
@@ -244,7 +245,7 @@ vm_call :: proc(vm: ^VM, name: string, args: ..Value) -> (result: Value, ok: boo
 	if !execute(vm, f, len(args)) do return {}, false
 	result = pop_v(vm)
 	// Between top-level calls is a good moment to look for garbage cycles.
-	if vm.fc == 0 && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
+	if vm.fc == 0 && !nat_running(vm) && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
 	return result, true
 }
 
@@ -399,7 +400,7 @@ vm_call_value :: proc(vm: ^VM, fv: Value, args: ..Value) -> (result: Value, ok: 
 	}
 	if !execute(vm, f, argc, closure) do return {}, false
 	result = pop_v(vm)
-	if vm.fc == 0 && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
+	if vm.fc == 0 && !nat_running(vm) && len(vm.gc.roots) > vm.gc.threshold do gc_collect(&vm.gc)
 	return result, true
 }
 

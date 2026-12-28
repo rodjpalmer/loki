@@ -70,6 +70,7 @@ VM :: struct {
 	use_jit:       bool,
 	jit_suspended: bool, // interpreting a call that native code gave up on
 	jit_initing:   bool, // globals may not have their values yet
+	nat:           ^Nat_Ctx, // while running machine code from loki-c -native
 
 	// Where print() output goes. Defaults to stdout.
 	print_proc: proc(vm: ^VM, s: string),
@@ -82,34 +83,36 @@ vm_raise :: proc(vm: ^VM, format: string, args: ..any) {
 	if vm.failed do return
 	vm.failed = true
 	b := strings.builder_make(context.temp_allocator)
-	top := vm.fc - 1
-	for top > 0 && vm.frames[top].func.file == "prelude" do top -= 1
-	if top >= 0 {
-		fr := &vm.frames[top]
+
+	// Where every function that is running is, the innermost first
+	Place :: struct { func: ^Func, line: int }
+	places := make([dynamic]Place, context.temp_allocator)
+	for f in nat_frames(vm, true) do append(&places, Place{vm.prog.nat.funcs[f.site.func].func, int(f.site.line)})
+	#reverse for fr in vm.frames[:vm.fc] {
 		ip := max(fr.ip - 1, 0)
-		line := fr.func.lines[ip] if ip < len(fr.func.lines) else 0
-		file := fr.func.file if fr.func.file != "" else "script"
-		fmt.sbprintf(&b, "%s:%d: in %s(): ", file, line, fr.func.name)
+		append(&places, Place{fr.func, int(fr.func.lines[ip]) if ip < len(fr.func.lines) else 0})
+	}
+	file :: proc(f: ^Func) -> string { return f.file if f.file != "" else "script" }
+
+	top := 0
+	for top < len(places) - 1 && places[top].func.file == "prelude" do top += 1
+	if top < len(places) {
+		at := places[top]
+		fmt.sbprintf(&b, "%s:%d: in %s(): ", file(at.func), at.line, at.func.name)
 	}
 	fmt.sbprintf(&b, "runtime error: ")
 	fmt.sbprintf(&b, format, ..args)
 	// Append caller frames for full traceback.
-	if top > 0 {
-		shown := 0
-		MAX_TRACE :: 16
-		for i := top - 1; i >= 0; i -= 1 {
-			fr := &vm.frames[i]
-			if fr.func.file == "prelude" do continue
-			if shown >= MAX_TRACE {
-				fmt.sbprintf(&b, "\n  ... (%d more frame(s))", i + 1)
-				break
-			}
-			ip := max(fr.ip - 1, 0)
-			line := fr.func.lines[ip] if ip < len(fr.func.lines) else 0
-			file := fr.func.file if fr.func.file != "" else "script"
-			fmt.sbprintf(&b, "\n  called from %s:%d in %s()", file, line, fr.func.name)
-			shown += 1
+	MAX_TRACE :: 16
+	shown := 0
+	for at, i in places[min(top + 1, len(places)):] {
+		if at.func.file == "prelude" do continue
+		if shown >= MAX_TRACE {
+			fmt.sbprintf(&b, "\n  ... (%d more frame(s))", len(places) - top - 1 - i)
+			break
 		}
+		fmt.sbprintf(&b, "\n  called from %s:%d in %s()", file(at.func), at.line, at.func.name)
+		shown += 1
 	}
 	delete(vm.err, vm.allocator)
 	vm.err = strings.clone(strings.to_string(b), vm.allocator)
@@ -241,6 +244,58 @@ invoke :: proc(vm: ^VM, fv: Value, argc: int) -> (pushed: bool, ok: bool) {
 	return true, true
 }
 
+// What `name` calls on the receiver below the other argc - 1 arguments on the
+// stack: a method, or the function in a field of that name. If that function
+// doesn't take the receiver, it is removed. Neither if it raised an error.
+@(private)
+iface_target :: proc(vm: ^VM, name: string, argc: int) -> (f: ^Func, fv: Value, args: int) {
+	at := vm.sp - argc
+	recv := vm.stack[at]
+	rt: ^Type
+	#partial switch recv.kind {
+	case .Struct: rt = (^Struct_Obj)(recv.obj).type
+	case .Packed: rt = vm.prog.types[recv.off]
+	case .Pod:    rt = (^Pod_Obj)(recv.obj).type
+	case:
+		vm_raise(vm, "method '%s' called on a null interface", name)
+		return
+	}
+	f = find_method_func(rt, name)
+	if f != nil do return f, {}, argc
+	if recv.kind != .Struct {
+		vm_raise(vm, "value has no method '%s'", name)
+		return
+	}
+	so := (^Struct_Obj)(recv.obj)
+	fi := field_index(so.type, name)
+	if fi < 0 || so.fields[fi].kind != .Func {
+		vm_raise(vm, "value has no method '%s' (or the function field is null)", name)
+		return
+	}
+	fv = so.fields[fi]
+	retain(fv)
+	if len(so.type.fields[fi].type.params) == argc do return nil, fv, argc
+	drop_arg(vm, at)
+	return nil, fv, argc - 1
+}
+
+// The same for Call_Field, whose operand b is given.
+@(private)
+field_target :: proc(vm: ^VM, field: int, b: i32) -> (fv: Value, argc: int, ok: bool) {
+	argc = int(b & 0xFFFF)
+	at := vm.sp - argc - 1
+	obj := vm.stack[at]
+	if obj.kind != .Struct {
+		vm_raise(vm, "null reference (calling a function field)")
+		return
+	}
+	fv = (^Struct_Obj)(obj.obj).fields[field]
+	retain(fv)
+	if b >> 16 != 0 do return fv, argc + 1, true // obj stays as the first argument
+	drop_arg(vm, at)
+	return fv, argc, true
+}
+
 @(private)
 same_ref :: #force_inline proc(x, y: Value) -> bool {
 	if x.kind == .Nil || y.kind == .Nil do return x.kind == y.kind
@@ -257,6 +312,7 @@ same_ref :: #force_inline proc(x, y: Value) -> bool {
 // return value (or null for void) is left on top of the stack.
 // `closure` (if any) is a reference the frame takes over.
 execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> bool {
+	if entry.nat != nil do return nat_execute(vm, entry, argc, closure)
 	base_sp := vm.sp - argc
 	start_fc := vm.fc
 
@@ -275,6 +331,11 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			vm.sp += 1
 		}
 		return true
+	}
+	if len(entry.code) == 0 { // only in a program made by loki-c -native
+		vm_raise(vm, "%s() was not compiled, as nothing in the script calls it", entry.name)
+		if closure != nil do release(val_obj(.Func, &closure.hdr))
+		return unwind(vm, base_sp, start_fc)
 	}
 	if !push_frame(vm, entry, argc) {
 		if closure != nil do release(val_obj(.Func, &closure.hdr))
@@ -372,153 +433,22 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			release(old)
 
 		case .Field:
-			s := stack[sp - 1]
-			#partial switch s.kind {
-			case .Struct:
-				v := (^Struct_Obj)(s.obj).fields[ins.a]
-				retain(v)
-				stack[sp - 1] = v
-				release(s)
-			case .Packed:
-				t := prog.types[s.off]
-				f := t.fields[ins.a]
-				buf: [8]u8
-				raw := s.uv
-				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
-				stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
-			case .Pod:
-				po := (^Pod_Obj)(s.obj)
-				f := po.type.fields[ins.a]
-				stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
-				release(s)
-			case:
-				vm_raise(vm, "null reference (reading a field)")
-				return unwind(vm, base_sp, start_fc)
-			}
+			if !op_field(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Set_Field:
-			s := stack[sp - 2]
-			if s.kind != .Struct {
-				vm_raise(vm, "null reference (writing a field)")
-				return unwind(vm, base_sp, start_fc)
-			}
-			slot := &(^Struct_Obj)(s.obj).fields[ins.a]
-			old := slot^
-			slot^ = stack[sp - 1]
-			vm.sp -= 2
-			release(old)
-			release(s)
+			if !op_set_field(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Set_Val_Field:
-			s := stack[sp - 2]
-			val := stack[sp - 1]
-			#partial switch s.kind {
-			case .Packed:
-				t := prog.types[s.off]
-				f := t.fields[ins.a]
-				buf: [8]u8
-				raw := s.uv
-				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
-				pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], val)
-				release(val)
-				raw = 0
-				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
-				s.uv = raw
-				stack[sp - 2] = s
-				vm.sp -= 1
-			case .Pod:
-				po := (^Pod_Obj)(s.obj)
-				if po.rc > 1 {
-					np := new_pod(po.type)
-					copy(np.data, po.data)
-					release(s)
-					po = np
-					s = val_obj(.Pod, &np.hdr)
-				}
-				f := po.type.fields[ins.a]
-				pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], val)
-				release(val)
-				stack[sp - 2] = s
-				vm.sp -= 1
-			case .Struct:
-				so := (^Struct_Obj)(s.obj)
-				if so.rc > 1 {
-					ns := new_struct(so.type)
-					for f, i in so.fields {
-						retain(f)
-						ns.fields[i] = f
-					}
-					release(s)
-					so = ns
-					s = val_obj(.Struct, &ns.hdr)
-				}
-				old := so.fields[ins.a]
-				so.fields[ins.a] = val
-				release(old)
-				stack[sp - 2] = s
-				vm.sp -= 1
-			}
-
-		case .Copy_Struct:
-			s := stack[sp - 1]
-			#partial switch s.kind {
-			case .Packed:
-				// Already an inline value on the stack: zero-alloc copy!
-			case .Pod, .Struct:
-				stack[sp - 1] = clone_value(s)
-				release(s)
-			case:
-				vm_raise(vm, "null reference (copying struct/class)")
-				return unwind(vm, base_sp, start_fc)
-			}
+			if !op_set_val_field(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Index:
-			idx := stack[sp - 1].i
-			s := stack[sp - 2]
-			if s.kind == .Slice {
-				if idx < 0 || idx >= i64(s.len) {
-					vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
-					return unwind(vm, base_sp, start_fc)
-				}
-				v := slice_get(s, int(idx))
-				stack[sp - 2] = v
-				vm.sp -= 1
-				release(s)
-			} else {
-				flen := fixed_array_len(s, prog)
-				if idx < 0 || idx >= i64(flen) {
-					vm_raise(vm, "index %d out of range (len %d)", idx, flen)
-					return unwind(vm, base_sp, start_fc)
-				}
-				v := fixed_array_get(s, int(idx), prog)
-				stack[sp - 2] = v
-				vm.sp -= 1
-				release(s)
-			}
+			if !op_index(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Set_Index:
-			s := stack[sp - 3]
-			idx := stack[sp - 2].i
-			if idx < 0 || idx >= i64(s.len) {
-				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
-				return unwind(vm, base_sp, start_fc)
-			}
-			slice_set(s, int(idx), stack[sp - 1])
-			vm.sp = sp - 3
-			release(s)
+			if !op_set_index(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Set_Val_Index:
-			s := stack[sp - 3]
-			idx := stack[sp - 2].i
-			val := stack[sp - 1]
-			flen := fixed_array_len(s, prog)
-			if idx < 0 || idx >= i64(flen) {
-				vm_raise(vm, "index %d out of range (len %d)", idx, flen)
-				return unwind(vm, base_sp, start_fc)
-			}
-			fixed_array_set_cow(&s, int(idx), val, prog)
-			stack[sp - 3] = s
-			vm.sp = sp - 2
+			if !op_set_val_index(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Index_Local:
 			s := stack[fr.base + int(ins.a)]
@@ -550,53 +480,11 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			}
 
 		case .Str_Index:
-			idx := stack[sp - 1].i
-			s := stack[sp - 2]
-			if idx < 0 || idx >= i64(s.len) {
-				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
-				return unwind(vm, base_sp, start_fc)
-			}
-			b := (^Str_Obj)(s.obj).data[int(s.off) + int(idx)]
-			stack[sp - 2] = val_int(i64(b))
-			vm.sp -= 1
-			release(s)
-
-		case .Slice:
-			n := 0
-			hi_v, lo_v: i64 = -1, 0
-			if ins.a & 2 != 0 { hi_v = stack[sp - 1 - n].i; n += 1 }
-			if ins.a & 1 != 0 { lo_v = stack[sp - 1 - n].i; n += 1 }
-			si := sp - 1 - n
-			s := stack[si]
-			if hi_v < 0 do hi_v = i64(s.len)
-			if lo_v < 0 || lo_v > hi_v || hi_v > i64(s.len) {
-				vm_raise(vm, "slice bounds [%d:%d] out of range (len %d)", lo_v, hi_v, s.len)
-				return unwind(vm, base_sp, start_fc)
-			}
-			if s.kind == .Str {
-				text := str_view(s)
-				if !is_char_boundary(text, int(lo_v)) || !is_char_boundary(text, int(hi_v)) {
-					vm_raise(vm, "slice [%d:%d] would cut a character in half (byte offsets must fall between characters; see substr())", lo_v, hi_v)
-					return unwind(vm, base_sp, start_fc)
-				}
-			}
-			s.off += i32(lo_v)
-			s.len = i32(hi_v - lo_v)
-			stack[si] = s // the reference moves into the new view
-			vm.sp = si + 1
+			if !op_str_index(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Len:
-			s := stack[sp - 1]
-			n := i64(s.len)
-			if s.kind == .Map {
-				n = i64((^Map_Obj)(s.obj).count)
-			} else if flen := fixed_array_len(s, prog); flen >= 0 {
-				n = i64(flen)
-			}
-			stack[sp - 1] = val_int(n)
-			release(s)
+			if !op_len(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
-		// --- arithmetic (operand types are guaranteed by the compiler) ---
 		case .Add_I: stack[sp-2].i += stack[sp-1].i; vm.sp -= 1
 		case .Sub_I: stack[sp-2].i -= stack[sp-1].i; vm.sp -= 1
 		case .Mul_I: stack[sp-2].i *= stack[sp-1].i; vm.sp -= 1
@@ -660,38 +548,16 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Ne_B: stack[sp-2] = val_bool(stack[sp-2].b != stack[sp-1].b); vm.sp -= 1
 
 		case .Eq_Ref, .Ne_Ref:
-			x, y := stack[sp-2], stack[sp-1]
-			r := same_ref(x, y)
-			if ins.op == .Ne_Ref do r = !r
-			release(x)
-			release(y)
-			stack[sp-2] = val_bool(r)
-			vm.sp -= 1
+			if !op_eq_ref(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Eq_Val, .Ne_Val:
-			x, y := stack[sp-2], stack[sp-1]
-			r := val_equal(x, y)
-			if ins.op == .Ne_Val do r = !r
-			release(x)
-			release(y)
-			stack[sp-2] = val_bool(r)
-			vm.sp -= 1
+			if !op_eq_val(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Cmp_S:
-			x, y := stack[sp-2], stack[sp-1]
-			r := cmp_str(str_view(x), str_view(y), ins.a)
-			release(x)
-			release(y)
-			stack[sp-2] = val_bool(r)
-			vm.sp -= 1
+			if !op_cmp_s(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Concat:
-			x, y := stack[sp-2], stack[sp-1]
-			r := concat(x, y)
-			release(x)
-			release(y)
-			stack[sp-2] = r
-			vm.sp -= 1
+			if !op_concat(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .I2F:
 			i := sp - 1 - int(ins.a)
@@ -731,36 +597,10 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 					return unwind(vm, base_sp, start_fc)
 				}
 			case .Call_Iface:
-				recv := stack[sp - argc]
-				rt: ^Type
-				#partial switch recv.kind {
-				case .Struct: rt = (^Struct_Obj)(recv.obj).type
-				case .Packed: rt = prog.types[recv.off]
-				case .Pod:    rt = (^Pod_Obj)(recv.obj).type
-				case:
-					vm_raise(vm, "method '%s' called on a null interface", prog.names[ins.a])
-					return unwind(vm, base_sp, start_fc)
-				}
-				f = find_method_func(rt, prog.names[ins.a])
+				fv: Value
+				f, fv, argc = iface_target(vm, prog.names[ins.a], argc)
 				if f == nil {
-					if recv.kind != .Struct {
-						vm_raise(vm, "value has no method '%s'", prog.names[ins.a])
-						return unwind(vm, base_sp, start_fc)
-					}
-					so := (^Struct_Obj)(recv.obj)
-					// No method: a function-typed field stands in for it.
-					fi := field_index(so.type, prog.names[ins.a])
-					if fi < 0 || so.fields[fi].kind != .Func {
-						vm_raise(vm, "value has no method '%s' (or the function field is null)", prog.names[ins.a])
-						return unwind(vm, base_sp, start_fc)
-					}
-					fv := so.fields[fi]
-					retain(fv)
-					if len(so.type.fields[fi].type.params) != argc {
-						// Plain: the function doesn't take the receiver
-						drop_arg(vm, sp - argc)
-						argc -= 1
-					}
+					if fv.kind == .Nil do return unwind(vm, base_sp, start_fc)
 					pushed, ok := invoke(vm, fv, argc)
 					if !ok do return unwind(vm, base_sp, start_fc)
 					if pushed {
@@ -794,21 +634,8 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			}
 
 		case .Call_Field:
-			argc := int(ins.b & 0xFFFF)
-			self := ins.b >> 16 != 0
-			oi := sp - argc - 1
-			obj := stack[oi]
-			if obj.kind != .Struct {
-				vm_raise(vm, "null reference (calling a function field)")
-				return unwind(vm, base_sp, start_fc)
-			}
-			fv := (^Struct_Obj)(obj.obj).fields[ins.a]
-			retain(fv)
-			if self {
-				argc += 1 // obj stays as the first argument
-			} else {
-				drop_arg(vm, oi)
-			}
+			fv, argc, found := field_target(vm, int(ins.a), ins.b)
+			if !found do return unwind(vm, base_sp, start_fc)
 			pushed, ok := invoke(vm, fv, argc)
 			if !ok do return unwind(vm, base_sp, start_fc)
 			if pushed {
@@ -816,142 +643,11 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				code = fr.func.code[:]
 			}
 
-		case .Make_Bound:
-			recv := stack[sp - 1]
-			if recv.kind != .Struct && recv.kind != .Packed && recv.kind != .Pod {
-				vm_raise(vm, "null reference (taking method %s)", prog.funcs[ins.a].name)
-				return unwind(vm, base_sp, start_fc)
-			}
-			stack[sp - 1] = new_func_value(prog.funcs[ins.a], recv, nil) // recv's reference moves in
-
-		case .Make_Bound_Iface:
-			recv := stack[sp - 1]
-			name := prog.names[ins.a]
-			rt: ^Type
-			#partial switch recv.kind {
-			case .Struct: rt = (^Struct_Obj)(recv.obj).type
-			case .Packed: rt = prog.types[recv.off]
-			case .Pod:    rt = (^Pod_Obj)(recv.obj).type
-			case:
-				vm_raise(vm, "null reference (taking method '%s')", name)
-				return unwind(vm, base_sp, start_fc)
-			}
-			if f := find_method_func(rt, name); f != nil {
-				stack[sp - 1] = new_func_value(f, recv, nil)
-			} else {
-				if recv.kind != .Struct {
-					vm_raise(vm, "value has no method '%s'", name)
-					return unwind(vm, base_sp, start_fc)
-				}
-				so := (^Struct_Obj)(recv.obj)
-				fi := field_index(so.type, name)
-				if fi < 0 || so.fields[fi].kind != .Func {
-					vm_raise(vm, "value has no method '%s'", name)
-					return unwind(vm, base_sp, start_fc)
-				}
-				fv := so.fields[fi]
-				fo := (^Func_Obj)(fv.obj)
-				ft := so.type.fields[fi].type
-				if len(ft.params) == int(ins.b) + 1 {
-					// self-style field: bind the receiver, keep any captures
-					caps: []Value
-					if len(fo.vals) > 1 do caps = fo.vals[1:]
-					for cv in caps do retain(cv)
-					stack[sp - 1] = new_func_value(fo.func, recv, caps) // recv's reference moves in
-				} else {
-					retain(fv)
-					stack[sp - 1] = fv
-					release(recv)
-				}
-			}
-
-		case .Make_Closure:
-			n := int(ins.b)
-			v := new_func_value(prog.funcs[ins.a], {}, stack[sp - n:sp]) // captures move in
-			vm.sp -= n
-			stack[vm.sp] = v
-			vm.sp += 1
-
 		case .Load_Capture:
 			v := fr.closure.vals[1 + int(ins.a)]
 			retain(v)
 			stack[sp] = v
 			vm.sp += 1
-
-		case .Spawn:
-			fv, st := stack[sp - 2], stack[sp - 1]
-			q, ok := vm_spawn(vm, fv, st)
-			if !ok do return unwind(vm, base_sp, start_fc)
-			release(fv)
-			release(st)
-			stack[sp - 2] = q
-			vm.sp -= 1
-
-		case .Queue_Send:
-			q, v := stack[sp - 2], stack[sp - 1]
-			if q.kind != .Queue {
-				vm_raise(vm, "send() on a null MessageQueue")
-				return unwind(vm, base_sp, start_fc)
-			}
-			qo := (^Queue_Obj)(q.obj)
-			sent := channel_send(qo.ch, qo.side, encode_for(prog, v))
-			release(q)
-			release(v)
-			stack[sp - 2] = val_bool(sent)
-			vm.sp -= 1
-
-		case .Queue_Recv:
-			q := stack[sp - 1]
-			if q.kind != .Queue {
-				vm_raise(vm, "recv() on a null MessageQueue")
-				return unwind(vm, base_sp, start_fc)
-			}
-			qo := (^Queue_Obj)(q.obj)
-			block := ins.a == 0
-			// Only formatting scratch lives in the temp allocator, so a worker
-			// can reset it whenever it waits.
-			if block && vm.is_worker do free_all(context.temp_allocator)
-			result: Value
-			if msg, got := channel_recv(qo.ch, qo.side, block); got {
-				vals, ok := decode_and_free(msg, qo.ch.allocator, prog)
-				if !ok {
-					vm_raise(vm, "received a message from a different version of the script (restart workers after a hot reload)")
-					return unwind(vm, base_sp, start_fc)
-				}
-				if len(vals) > 0 do result = vals[0]
-			}
-			release(q)
-			stack[sp - 1] = result
-
-		case .Queue_Pending:
-			q := stack[sp - 1]
-			if q.kind != .Queue {
-				vm_raise(vm, "pending() on a null MessageQueue")
-				return unwind(vm, base_sp, start_fc)
-			}
-			qo := (^Queue_Obj)(q.obj)
-			n := channel_pending(qo.ch, qo.side)
-			release(q)
-			stack[sp - 1] = val_int(i64(n))
-
-		case .Queue_Close:
-			q := stack[sp - 1]
-			if q.kind == .Queue {
-				qo := (^Queue_Obj)(q.obj)
-				channel_close(qo.ch, qo.side)
-			}
-			release(q)
-			vm.sp -= 1
-
-		case .Queue_Closed:
-			q := stack[sp - 1]
-			closed := true
-			if q.kind == .Queue {
-				qo := (^Queue_Obj)(q.obj)
-				closed = channel_is_closed(qo.ch, qo.side)
-			}
-			release(q)
-			stack[sp - 1] = val_bool(closed)
 
 		case .Ret, .Ret_Void:
 			result: Value
@@ -985,13 +681,6 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Jmp_Ok:
 			if stack[sp - 1].kind != .Err do fr.ip = int(ins.a)
 
-		case .To_Err:
-			if stack[sp - 1].kind != .Struct {
-				vm_raise(vm, "returned a null Error")
-				return unwind(vm, base_sp, start_fc)
-			}
-			stack[sp - 1].kind = .Err // the same object
-
 		case .From_Err:
 			stack[sp - 1].kind = .Struct
 
@@ -1008,150 +697,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			return unwind(vm, base_sp, start_fc)
 
 		case .Make_Struct:
-			t := prog.types[ins.a]
-			n := len(t.fields)
-			base := sp - n
-			switch t.layout {
-			case .Inline:
-				buf: [8]u8
-				for f, i in t.fields {
-					fv := stack[base + i]
-					pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], fv)
-					release(fv)
-				}
-				raw: u64 = 0
-				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
-				vm.sp = base
-				stack[vm.sp] = val_packed(t, raw)
-				vm.sp += 1
-			case .Pod:
-				po := new_pod(t)
-				for f, i in t.fields {
-					fv := stack[base + i]
-					pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], fv)
-					release(fv)
-				}
-				vm.sp = base
-				stack[vm.sp] = val_obj(.Pod, &po.hdr)
-				vm.sp += 1
-			case .Heap, .Ref:
-				so := new_struct(t)
-				copy(so.fields, stack[base:sp]) // ownership moves into the struct
-				vm.sp = base
-				stack[vm.sp] = val_obj(.Struct, &so.hdr)
-				vm.sp += 1
-			}
-
-		case .Make_Array:
-			t := prog.types[ins.a]
-			n := int(ins.b)
-			base := sp - n
-			if is_packed_slice(t.elem) {
-				v := new_array(t.elem, n)
-				a := (^Array_Obj)(v.obj)
-				stride := t.elem.byte_size
-				for i in 0 ..< n {
-					ev := stack[base + i]
-					if stride > 0 do pack_value(t.elem, a.raw[i * stride : (i + 1) * stride], ev)
-					release(ev)
-				}
-				vm.sp = base
-				stack[vm.sp] = v
-				vm.sp += 1
-			} else {
-				v := new_array(t.elem, 0)
-				a := (^Array_Obj)(v.obj)
-				append(&a.items, ..stack[base:sp])
-				v.len = i32(n)
-				vm.sp = base
-				stack[vm.sp] = v
-				vm.sp += 1
-			}
-
-		case .Make_Fixed_Array:
-			t := prog.types[ins.a]
-			n := int(ins.b)
-			base := sp - n
-			switch t.layout {
-			case .Inline:
-				buf: [8]u8
-				stride := t.elem.byte_size
-				for i in 0 ..< n {
-					ev := stack[base + i]
-					if stride > 0 do pack_value(t.elem, buf[i * stride : (i + 1) * stride], ev)
-					release(ev)
-				}
-				raw: u64 = 0
-				if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
-				vm.sp = base
-				stack[vm.sp] = val_packed(t, raw)
-				vm.sp += 1
-			case .Pod:
-				po := new_pod(t)
-				stride := t.elem.byte_size
-				for i in 0 ..< n {
-					ev := stack[base + i]
-					if stride > 0 do pack_value(t.elem, po.data[i * stride : (i + 1) * stride], ev)
-					release(ev)
-				}
-				vm.sp = base
-				stack[vm.sp] = val_obj(.Pod, &po.hdr)
-				vm.sp += 1
-			case .Heap, .Ref:
-				so := new_struct(t)
-				for i in 0 ..< n do so.fields[i] = stack[base + i]
-				for i in n ..< t.array_len do so.fields[i] = zero_value(t.elem)
-				vm.sp = base
-				stack[vm.sp] = val_obj(.Struct, &so.hdr)
-				vm.sp += 1
-			}
-
-		case .Fixed_To_Slice:
-			st := prog.types[ins.a]
-			flags := ins.b
-			n := 0
-			hi_v, lo_v: i64 = -1, 0
-			if flags & 2 != 0 { hi_v = stack[sp - 1 - n].i; n += 1 }
-			if flags & 1 != 0 { lo_v = stack[sp - 1 - n].i; n += 1 }
-			si := sp - 1 - n
-			s := stack[si]
-			flen := fixed_array_len(s, prog)
-			if hi_v < 0 do hi_v = i64(flen)
-			if lo_v < 0 || lo_v > hi_v || hi_v > i64(flen) {
-				vm_raise(vm, "slice bounds [%d:%d] out of range (len %d)", lo_v, hi_v, flen)
-				return unwind(vm, base_sp, start_fc)
-			}
-			cnt := int(hi_v - lo_v)
-			out := new_array(st.elem, cnt)
-			if is_packed_slice(st.elem) && (s.kind == .Packed || s.kind == .Pod) {
-				stride := st.elem.byte_size
-				if stride > 0 && cnt > 0 {
-					scratch: [8]u8
-					raw, _ := val_raw_bytes(s, &scratch, prog)
-					a := (^Array_Obj)(out.obj)
-					copy(a.raw[:], raw[int(lo_v) * stride : int(hi_v) * stride])
-				}
-			} else {
-				for i in 0 ..< cnt {
-					slice_set(out, i, fixed_array_get(s, int(lo_v) + i, prog))
-				}
-			}
-			release(s)
-			stack[si] = out
-			vm.sp = si + 1
-
-		case .Make_Slice:
-			t := prog.types[ins.a]
-			n := stack[sp - 1].i
-			if n < 0 || n > 1 << 28 {
-				vm_raise(vm, "make(): bad length %d", n)
-				return unwind(vm, base_sp, start_fc)
-			}
-			stack[sp - 1] = new_array(t.elem, int(n))
-
-		case .Zero:
-			stack[sp] = zero_value(prog.types[ins.a])
-			vm.sp += 1
+			if !op_make_struct(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Init_Check:
 			if vm.inited[ins.a] {
@@ -1160,448 +706,1103 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 				vm.inited[ins.a] = true
 			}
 
-		case .Enum_Str:
-			t := prog.types[ins.a]
-			v := stack[sp - 1].i
-			r: Value
-			found := false
-			for ev, i in t.enum_vals {
-				if ev == v {
-					r = t.enum_strs[i] // immortal: no retain needed
-					found = true
-					break
-				}
-			}
-			if !found do r = make_string(fmt.tprintf("%s(%d)", t.name, v))
-			stack[sp - 1] = r
-
-		case .Rune_Str:
-			buf, w := utf8.encode_rune(rune(stack[sp - 1].i))
-			stack[sp - 1] = make_string(string(buf[:w]))
-
-		case .Str_Next:
-			s := stack[sp - 1]
-			cur := &stack[fr.base + int(ins.a)]
-			text := str_view(s)
-			at := int(cur.i)
-			if at >= len(text) {
-				release(s)
-				stack[sp - 1] = val_bool(false)
-			} else {
-				r, w := utf8.decode_rune_in_string(text[at:]) // invalid bytes give U+FFFD, width 1
-				cur.i = i64(at + w)
-				release(s) // the loop's hidden local still holds the string
-				stack[sp - 1] = val_int(i64(at))
-				stack[sp] = val_int(i64(r))
-				stack[sp + 1] = val_bool(true)
-				vm.sp += 2
-			}
-
-		case .Str_Next_Char:
-			s := stack[sp - 1]
-			cur := &stack[fr.base + int(ins.a)]
-			text := str_view(s)
-			at := int(cur.i)
-			if at >= len(text) {
-				release(s)
-				stack[sp - 1] = val_bool(false)
-			} else {
-				end := next_char_end(text, at)
-				cur.i = i64(end)
-				ch := s // a view of the character: no copying
-				ch.off = s.off + i32(at)
-				ch.len = i32(end - at)
-				stack[sp - 1] = val_int(i64(at)) // s's reference moves into ch
-				stack[sp] = ch
-				stack[sp + 1] = val_bool(true)
-				vm.sp += 2
-			}
-
-		case .Glob_Match:
-			s := stack[sp - 1]
-			pattern := str_view(prog.consts[ins.a])
-			slot := int(ins.b & 0xFFFF)
-			ncaps := int((ins.b >> 16) & 0x3FFF)
-			ci := (ins.b >> 30) & 1 != 0
-			caps: [MAX_CAPTURES][2]int
-			matched := glob_match(pattern, str_view(s), caps[:ncaps], ci)
-			if matched {
-				// Captures are views into the subject: no copying.
-				for k in 0 ..< ncaps {
-					cv := s
-					cv.off = s.off + i32(caps[k][0])
-					cv.len = i32(caps[k][1] - caps[k][0])
-					if cv.len == 0 do cv.obj = nil
-					retain(cv)
-					dst := &stack[fr.base + slot + k]
-					old := dst^
-					dst^ = cv
-					release(old)
-				}
-			}
-			stack[sp - 1] = val_bool(matched)
-			release(s)
-
-		case .Print:
-			n := int(ins.a)
-			b := strings.builder_make(context.temp_allocator)
-			for i in 0 ..< n {
-				if i > 0 do strings.write_byte(&b, ' ')
-				format_value(&b, stack[sp - n + i])
-				release(stack[sp - n + i])
-			}
-			vm.sp -= n
-			vm.print_proc(vm, strings.to_string(b))
-
-		case .Format:
-			n := int(ins.a)
-			base := sp - n
-			tmpl := str_view(stack[base])
-			out := format_template(tmpl, stack[base + 1 : sp])
-			for i in 0 ..< n do release(stack[base + i])
-			vm.sp = base
-			stack[vm.sp] = make_string(out)
-			vm.sp += 1
-
-		case .Assert:
-			has_msg := ins.a != 0
-			msg_v: Value
-			if has_msg {
-				msg_v = stack[sp - 1]
-				vm.sp -= 1
-			}
-			cond := stack[vm.sp - 1].b
-			vm.sp -= 1
-			if !cond {
-				if has_msg {
-					msg := strings.clone(str_view(msg_v), context.temp_allocator)
-					release(msg_v)
-					vm_raise(vm, "assertion failed: %s", msg)
-				} else {
-					vm_raise(vm, "assertion failed")
-				}
-				return unwind(vm, base_sp, start_fc)
-			}
-			if has_msg do release(msg_v)
-
-		case .To_Str:
-			v := stack[sp - 1]
-			if v.kind == .Bin {
-				if !utf8.valid_string(str_view(v)) {
-					vm_raise(vm, "the binary is not valid UTF-8 (check with is_utf8(), or use decode_utf8())")
-					return unwind(vm, base_sp, start_fc)
-				}
-				stack[sp - 1].kind = .Str // same bytes, same object
-			} else if v.kind != .Str {
-				stack[sp - 1] = value_to_string(v)
-				release(v)
-			}
-
-		case .To_Bin:
-			v := stack[sp - 1]
-			if v.kind == .Str {
-				stack[sp - 1].kind = .Bin // same bytes, same object
-			} else if raw_scratch: [8]u8; true {
-				if raw, ok := val_raw_bytes(v, &raw_scratch, prog); ok {
-					stack[sp - 1] = make_binary(raw)
-					release(v)
-				} else {
-					items := slice_items(v)
-					data := make([]u8, len(items))
-					defer delete(data)
-					for item, i in items {
-						if item.i < 0 || item.i > 255 {
-							vm_raise(vm, "%d at index %d is not a byte (0 to 255)", item.i, i)
-							return unwind(vm, base_sp, start_fc)
-						}
-						data[i] = u8(item.i)
-					}
-					stack[sp - 1] = make_binary(data)
-					release(v)
-				}
-			}
-
-		case .Type_Of:
-			v := stack[sp - 1]
-			stack[sp - 1] = val_type(type_of_value(prog, v))
-			release(v)
-
-		case .Own_Slice:
-			if stack[sp - 1].obj == nil do stack[sp - 1] = new_array(prog.types[ins.a].elem, 0)
-
-		case .Clone:
-			v := stack[sp - 1]
-			stack[sp - 1] = clone_value(v)
-			release(v)
-
-		case .Collect:
-			stack[sp] = val_int(i64(gc_collect(&vm.gc)))
-			vm.sp += 1
-
-		case .Iface_Field:
-			v := stack[sp - 1]
-			name := prog.names[ins.a]
-			if name == "len" {
-				if flen := fixed_array_len(v, prog); flen >= 0 {
-					stack[sp - 1] = val_int(i64(flen))
-					release(v)
-					continue
-				}
-			}
-			#partial switch v.kind {
-			case .Struct:
-				so := (^Struct_Obj)(v.obj)
-				fi := field_index(so.type, name)
-				if fi < 0 {
-					vm_raise(vm, "value has no field '%s'", name)
-					return unwind(vm, base_sp, start_fc)
-				}
-				f := so.fields[fi]
-				retain(f)
-				stack[sp - 1] = f
-				release(v)
-			case .Packed:
-				t := prog.types[v.off]
-				fi := field_index(t, name)
-				if fi < 0 {
-					vm_raise(vm, "value has no field '%s'", name)
-					return unwind(vm, base_sp, start_fc)
-				}
-				f := t.fields[fi]
-				buf: [8]u8
-				raw := v.uv
-				if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
-				stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
-			case .Pod:
-				po := (^Pod_Obj)(v.obj)
-				fi := field_index(po.type, name)
-				if fi < 0 {
-					vm_raise(vm, "value has no field '%s'", name)
-					return unwind(vm, base_sp, start_fc)
-				}
-				f := po.type.fields[fi]
-				stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
-				release(v)
-			case .Str, .Bin, .Slice:
-				stack[sp - 1] = val_int(i64(v.len))
-				release(v)
-			case .Map:
-				stack[sp - 1] = val_int(i64((^Map_Obj)(v.obj).count))
-				release(v)
-			case:
-				vm_raise(vm, "null reference (reading field '%s')", name)
-				return unwind(vm, base_sp, start_fc)
-			}
-
-		case .Iface_Set_Field:
-			s := stack[sp - 2]
-			name := prog.names[ins.a]
-			if s.kind == .Packed || s.kind == .Pod {
-				tn := prog.types[s.off].name if s.kind == .Packed else (^Pod_Obj)(s.obj).type.name
-				vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, tn)
-				return unwind(vm, base_sp, start_fc)
-			}
-			if s.kind != .Struct {
-				if s.kind == .Nil {
-					vm_raise(vm, "null reference (writing field '%s')", name)
-				} else {
-					vm_raise(vm, "'%s' is read-only on strings and slices", name)
-				}
-				return unwind(vm, base_sp, start_fc)
-			}
-			so := (^Struct_Obj)(s.obj)
-			if so.type.is_value {
-				vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, so.type.name)
-				return unwind(vm, base_sp, start_fc)
-			}
-			fi := field_index(so.type, name)
-			if fi < 0 {
-				vm_raise(vm, "value has no field '%s'", name)
-				return unwind(vm, base_sp, start_fc)
-			}
-			old := so.fields[fi]
-			so.fields[fi] = stack[sp - 1]
-			vm.sp -= 2
-			release(old)
-			release(s)
-
-		case .Is:
-			v := stack[sp - 1]
-			stack[sp - 1] = val_bool(dyn_is(v, prog.types[ins.a]))
-			release(v)
-
-		case .Cast:
-			t := prog.types[ins.a]
-			v := stack[sp - 1]
-			if !dyn_is(v, t) && !(v.kind == .Nil && is_ref_type(t)) {
-				vm_raise(vm, "interface value is not a '%s'", type_name(t))
-				return unwind(vm, base_sp, start_fc)
-			}
-
 		case .Slice_Push:
-			hdr := stack[sp - 2]
-			slice_push(&hdr, stack[sp - 1], prog.types[ins.a].elem)
-			stack[sp - 2] = hdr
-			vm.sp -= 1
-
-		case .Slice_Pop:
-			hdr := stack[sp - 1]
-			if hdr.len == 0 {
-				vm_raise(vm, "pop() from an empty slice")
-				return unwind(vm, base_sp, start_fc)
-			}
-			v := slice_pop(&hdr)
-			stack[sp - 1] = hdr
-			stack[sp] = v
-			vm.sp += 1
-
-		case .Slice_Clear:
-			hdr := stack[sp - 1]
-			slice_clear(&hdr)
-			stack[sp - 1] = hdr
-
-		case .Make_Map:
-			n := int(ins.b)
-			mv := new_map(prog.types[ins.a])
-			m := (^Map_Obj)(mv.obj)
-			for i in 0 ..< n {
-				map_put(m, stack[sp - 2 * n + 2 * i], stack[sp - 2 * n + 2 * i + 1]) // takes ownership
-			}
-			vm.sp -= 2 * n
-			stack[vm.sp] = mv
-			vm.sp += 1
+			if !op_slice_push(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
 		case .Map_Get:
-			mv, k := stack[sp - 2], stack[sp - 1]
-			m := (^Map_Obj)(mv.obj)
-			v, found := map_lookup(m, k)
-			if found {
-				retain(v)
-			} else {
-				v = zero_value(m.val_type)
+			if !op_map_get(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
+
+		case .Copy_Struct, .Slice, .Make_Bound, .Make_Bound_Iface, .Make_Closure, .Spawn, .Queue_Send,
+		     .Queue_Recv, .Queue_Pending, .Queue_Close, .Queue_Closed, .To_Err, .Make_Array, .Make_Fixed_Array,
+		     .Fixed_To_Slice, .Make_Slice, .Zero, .Enum_Str, .Rune_Str, .Str_Next, .Str_Next_Char, .Glob_Match,
+		     .Print, .Format, .Assert, .To_Str, .To_Bin, .Type_Of, .Own_Slice, .Clone, .Collect, .Iface_Field,
+		     .Iface_Set_Field, .Is, .Cast, .Slice_Pop, .Slice_Clear, .Make_Map, .Map_Get_Or, .Map_Set,
+		     .Map_Has, .Map_Remove, .Map_Clear, .Map_Keys, .Map_Values, .Map_Next, .Slice_Remove, .Slice_Sort,
+		     .Run_Query:
+			if !vm_op(vm, fr.base, ins) do return unwind(vm, base_sp, start_fc)
+		}
+	}
+}
+
+// The operations that native code (native.odin) shares with the interpreter.
+// They take their operands from the stack and leave the result there; false
+// means a runtime error was raised, and what is left of the operands is still
+// on the stack. The first ones are often used, so the interpreter has them
+// inline; vm_op has all of them.
+@(private)
+op_field :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 1]
+		#partial switch s.kind {
+		case .Struct:
+			v := (^Struct_Obj)(s.obj).fields[ins.a]
+			retain(v)
+			stack[sp - 1] = v
+			release(s)
+		case .Packed:
+			t := prog.types[s.off]
+			f := t.fields[ins.a]
+			buf: [8]u8
+			raw := s.uv
+			if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+			stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+		case .Pod:
+			po := (^Pod_Obj)(s.obj)
+			f := po.type.fields[ins.a]
+			stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+			release(s)
+		case:
+			vm_raise(vm, "null reference (reading a field)")
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+op_set_field :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 2]
+		if s.kind != .Struct {
+			vm_raise(vm, "null reference (writing a field)")
+			return false
+		}
+		slot := &(^Struct_Obj)(s.obj).fields[ins.a]
+		old := slot^
+		slot^ = stack[sp - 1]
+		vm.sp -= 2
+		release(old)
+		release(s)
+	}
+	return true
+}
+
+@(private)
+op_set_val_field :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 2]
+		val := stack[sp - 1]
+		#partial switch s.kind {
+		case .Packed:
+			t := prog.types[s.off]
+			f := t.fields[ins.a]
+			buf: [8]u8
+			raw := s.uv
+			if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+			pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], val)
+			release(val)
+			raw = 0
+			if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+			s.uv = raw
+			stack[sp - 2] = s
+			vm.sp -= 1
+		case .Pod:
+			po := (^Pod_Obj)(s.obj)
+			if po.rc > 1 {
+				np := new_pod(po.type)
+				copy(np.data, po.data)
+				release(s)
+				po = np
+				s = val_obj(.Pod, &np.hdr)
 			}
-			release(k)
-			release(mv)
+			f := po.type.fields[ins.a]
+			pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], val)
+			release(val)
+			stack[sp - 2] = s
+			vm.sp -= 1
+		case .Struct:
+			so := (^Struct_Obj)(s.obj)
+			if so.rc > 1 {
+				ns := new_struct(so.type)
+				for f, i in so.fields {
+					retain(f)
+					ns.fields[i] = f
+				}
+				release(s)
+				so = ns
+				s = val_obj(.Struct, &ns.hdr)
+			}
+			old := so.fields[ins.a]
+			so.fields[ins.a] = val
+			release(old)
+			stack[sp - 2] = s
+			vm.sp -= 1
+		}
+	}
+	return true
+}
+
+@(private)
+op_index :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		idx := stack[sp - 1].i
+		s := stack[sp - 2]
+		if s.kind == .Slice {
+			if idx < 0 || idx >= i64(s.len) {
+				vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+				return false
+			}
+			v := slice_get(s, int(idx))
 			stack[sp - 2] = v
 			vm.sp -= 1
-
-		case .Map_Get_Or:
-			mv, k, d := stack[sp - 3], stack[sp - 2], stack[sp - 1]
-			v, found := map_lookup((^Map_Obj)(mv.obj), k)
-			if found {
-				retain(v)
-				release(d)
-			} else {
-				v = d // the default's reference moves into the result
+			release(s)
+		} else {
+			flen := fixed_array_len(s, prog)
+			if idx < 0 || idx >= i64(flen) {
+				vm_raise(vm, "index %d out of range (len %d)", idx, flen)
+				return false
 			}
-			release(k)
-			release(mv)
-			stack[sp - 3] = v
-			vm.sp -= 2
-
-		case .Map_Set:
-			mv := stack[sp - 3]
-			map_put((^Map_Obj)(mv.obj), stack[sp - 2], stack[sp - 1]) // takes key and value
-			vm.sp -= 3
-			release(mv)
-
-		case .Map_Has:
-			mv, k := stack[sp - 2], stack[sp - 1]
-			_, found := map_lookup((^Map_Obj)(mv.obj), k)
-			release(k)
-			release(mv)
-			stack[sp - 2] = val_bool(found)
+			v := fixed_array_get(s, int(idx), prog)
+			stack[sp - 2] = v
 			vm.sp -= 1
+			release(s)
+		}
+	}
+	return true
+}
 
-		case .Map_Remove:
-			mv, k := stack[sp - 2], stack[sp - 1]
-			removed := map_delete((^Map_Obj)(mv.obj), k)
-			release(k)
-			release(mv)
-			stack[sp - 2] = val_bool(removed)
-			vm.sp -= 1
+@(private)
+op_set_index :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 3]
+		idx := stack[sp - 2].i
+		if idx < 0 || idx >= i64(s.len) {
+			vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+			return false
+		}
+		slice_set(s, int(idx), stack[sp - 1])
+		vm.sp = sp - 3
+		release(s)
+	}
+	return true
+}
 
-		case .Map_Clear:
-			mv := stack[sp - 1]
-			map_clear((^Map_Obj)(mv.obj))
-			vm.sp -= 1
-			release(mv)
+@(private)
+op_set_val_index :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 3]
+		idx := stack[sp - 2].i
+		val := stack[sp - 1]
+		flen := fixed_array_len(s, prog)
+		if idx < 0 || idx >= i64(flen) {
+			vm_raise(vm, "index %d out of range (len %d)", idx, flen)
+			return false
+		}
+		fixed_array_set_cow(&s, int(idx), val, prog)
+		stack[sp - 3] = s
+		vm.sp = sp - 2
+	}
+	return true
+}
 
-		case .Map_Keys, .Map_Values:
-			mv := stack[sp - 1]
-			stack[sp - 1] = map_column((^Map_Obj)(mv.obj), prog.types[ins.a], ins.op == .Map_Values)
-			release(mv)
+@(private)
+op_str_index :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		idx := stack[sp - 1].i
+		s := stack[sp - 2]
+		if idx < 0 || idx >= i64(s.len) {
+			vm_raise(vm, "index %d out of range (len %d)", idx, s.len)
+			return false
+		}
+		b := (^Str_Obj)(s.obj).data[int(s.off) + int(idx)]
+		stack[sp - 2] = val_int(i64(b))
+		vm.sp -= 1
+		release(s)
+	}
+	return true
+}
 
-		case .Map_Next:
-			mv := stack[sp - 1]
-			m := (^Map_Obj)(mv.obj)
-			cur := &stack[fr.base + int(ins.a)]
-			e := map_next(m, int(cur.i))
-			if e < 0 {
-				stack[sp - 1] = val_bool(false)
-			} else {
-				cur.i = i64(e + 1)
-				k, v := m.kv[2 * e], m.kv[2 * e + 1]
-				retain(k)
-				retain(v)
-				stack[sp - 1] = k
-				stack[sp] = v
-				stack[sp + 1] = val_bool(true)
-				vm.sp += 2
+@(private)
+op_len :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		s := stack[sp - 1]
+		n := i64(s.len)
+		if s.kind == .Map {
+			n = i64((^Map_Obj)(s.obj).count)
+		} else if flen := fixed_array_len(s, prog); flen >= 0 {
+			n = i64(flen)
+		}
+		stack[sp - 1] = val_int(n)
+		release(s)
+
+	// --- arithmetic (operand types are guaranteed by the compiler) ---
+	}
+	return true
+}
+
+@(private)
+op_eq_ref :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		x, y := stack[sp-2], stack[sp-1]
+		r := same_ref(x, y)
+		if ins.op == .Ne_Ref do r = !r
+		release(x)
+		release(y)
+		stack[sp-2] = val_bool(r)
+		vm.sp -= 1
+	}
+	return true
+}
+
+@(private)
+op_eq_val :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		x, y := stack[sp-2], stack[sp-1]
+		r := val_equal(x, y)
+		if ins.op == .Ne_Val do r = !r
+		release(x)
+		release(y)
+		stack[sp-2] = val_bool(r)
+		vm.sp -= 1
+	}
+	return true
+}
+
+@(private)
+op_cmp_s :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		x, y := stack[sp-2], stack[sp-1]
+		r := cmp_str(str_view(x), str_view(y), ins.a)
+		release(x)
+		release(y)
+		stack[sp-2] = val_bool(r)
+		vm.sp -= 1
+	}
+	return true
+}
+
+@(private)
+op_concat :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		x, y := stack[sp-2], stack[sp-1]
+		r := concat(x, y)
+		release(x)
+		release(y)
+		stack[sp-2] = r
+		vm.sp -= 1
+	}
+	return true
+}
+
+@(private)
+op_make_struct :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		t := prog.types[ins.a]
+		n := len(t.fields)
+		base := sp - n
+		switch t.layout {
+		case .Inline:
+			buf: [8]u8
+			for f, i in t.fields {
+				fv := stack[base + i]
+				pack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size], fv)
+				release(fv)
 			}
-			release(mv)
-
-		case .Slice_Remove:
-			hdr := stack[sp - 2]
-			idx := stack[sp - 1].i
-			if idx < 0 || idx >= i64(hdr.len) {
-				vm_raise(vm, "remove(%d) out of range (len %d)", idx, hdr.len)
-				return unwind(vm, base_sp, start_fc)
-			}
-			slice_remove(&hdr, int(idx), prog.types[ins.a].elem)
-			stack[sp - 2] = hdr
-			vm.sp -= 1
-
-		case .Slice_Sort:
-			has_cmp := ins.a != 0
-			cmp_v: Value
-			if has_cmp {
-				cmp_v = stack[sp - 1]
-				vm.sp -= 1
-			}
-			sv := stack[vm.sp - 1]
-			vm.sp -= 1
-			ok := slice_sort_in_place(vm, sv, has_cmp, cmp_v)
-			if has_cmp do release(cmp_v)
-			release(sv)
-			if !ok do return unwind(vm, base_sp, start_fc)
-
-		case .Run_Query:
-			plan := prog.queries[ins.a]
-			n_src := int(ins.b & 0xFFFF)
-			n_prm := int((ins.b >> 16) & 0xFFFF)
-			total := n_src + n_prm
-			base := sp - total
-			// Copy slices out of the stack before calling closures/backends, since
-			// in-memory query closures execute on this same VM stack.
-			sources := make([]Value, n_src, vm.allocator)
-			params  := make([]Value, n_prm, vm.allocator)
-			for i in 0 ..< n_src do sources[i] = stack[base + i]
-			for i in 0 ..< n_prm do params[i]  = stack[base + n_src + i]
+			raw: u64 = 0
+			if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
 			vm.sp = base
-			res, ok := execute_query(vm, plan, sources, params)
-			for v in sources do release(v)
-			for v in params do release(v)
-			delete(sources, vm.allocator)
-			delete(params, vm.allocator)
-			if !ok {
-				release(res)
-				return unwind(vm, base_sp, start_fc)
+			stack[vm.sp] = val_packed(t, raw)
+			vm.sp += 1
+		case .Pod:
+			po := new_pod(t)
+			for f, i in t.fields {
+				fv := stack[base + i]
+				pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], fv)
+				release(fv)
 			}
-			stack[vm.sp] = res
+			vm.sp = base
+			stack[vm.sp] = val_obj(.Pod, &po.hdr)
+			vm.sp += 1
+		case .Heap, .Ref:
+			so := new_struct(t)
+			copy(so.fields, stack[base:sp]) // ownership moves into the struct
+			vm.sp = base
+			stack[vm.sp] = val_obj(.Struct, &so.hdr)
 			vm.sp += 1
 		}
 	}
+	return true
+}
+
+@(private)
+op_slice_push :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		hdr := stack[sp - 2]
+		slice_push(&hdr, stack[sp - 1], prog.types[ins.a].elem)
+		stack[sp - 2] = hdr
+		vm.sp -= 1
+	}
+	return true
+}
+
+@(private)
+op_map_get :: #force_inline proc(vm: ^VM, prog: ^Program, stack: []Value, sp: int, ins: Instr) -> bool {
+	#no_bounds_check {
+		mv, k := stack[sp - 2], stack[sp - 1]
+		m := (^Map_Obj)(mv.obj)
+		v, found := map_lookup(m, k)
+		if found {
+			retain(v)
+		} else {
+			v = zero_value(m.val_type)
+		}
+		release(k)
+		release(mv)
+		stack[sp - 2] = v
+		vm.sp -= 1
+	}
+	return true
+}
+
+// `frame` is where the locals of the running function start.
+@(private)
+vm_op :: proc(vm: ^VM, frame: int, ins: Instr) -> bool #no_bounds_check {
+	prog := vm.prog
+	stack := vm.stack
+	sp := vm.sp
+
+	#partial switch ins.op {
+	case .Field:
+		return op_field(vm, prog, stack, sp, ins)
+	case .Set_Field:
+		return op_set_field(vm, prog, stack, sp, ins)
+	case .Set_Val_Field:
+		return op_set_val_field(vm, prog, stack, sp, ins)
+	case .Index:
+		return op_index(vm, prog, stack, sp, ins)
+	case .Set_Index:
+		return op_set_index(vm, prog, stack, sp, ins)
+	case .Set_Val_Index:
+		return op_set_val_index(vm, prog, stack, sp, ins)
+	case .Str_Index:
+		return op_str_index(vm, prog, stack, sp, ins)
+	case .Len:
+		return op_len(vm, prog, stack, sp, ins)
+	case .Eq_Ref, .Ne_Ref:
+		return op_eq_ref(vm, prog, stack, sp, ins)
+	case .Eq_Val, .Ne_Val:
+		return op_eq_val(vm, prog, stack, sp, ins)
+	case .Cmp_S:
+		return op_cmp_s(vm, prog, stack, sp, ins)
+	case .Concat:
+		return op_concat(vm, prog, stack, sp, ins)
+	case .Make_Struct:
+		return op_make_struct(vm, prog, stack, sp, ins)
+	case .Slice_Push:
+		return op_slice_push(vm, prog, stack, sp, ins)
+	case .Map_Get:
+		return op_map_get(vm, prog, stack, sp, ins)
+
+	case .Copy_Struct:
+		s := stack[sp - 1]
+		#partial switch s.kind {
+		case .Packed:
+			// Already an inline value on the stack: zero-alloc copy!
+		case .Pod, .Struct:
+			stack[sp - 1] = clone_value(s)
+			release(s)
+		case:
+			vm_raise(vm, "null reference (copying struct/class)")
+			return false
+		}
+
+	case .Slice:
+		n := 0
+		hi_v, lo_v: i64 = -1, 0
+		if ins.a & 2 != 0 { hi_v = stack[sp - 1 - n].i; n += 1 }
+		if ins.a & 1 != 0 { lo_v = stack[sp - 1 - n].i; n += 1 }
+		si := sp - 1 - n
+		s := stack[si]
+		if hi_v < 0 do hi_v = i64(s.len)
+		if lo_v < 0 || lo_v > hi_v || hi_v > i64(s.len) {
+			vm_raise(vm, "slice bounds [%d:%d] out of range (len %d)", lo_v, hi_v, s.len)
+			return false
+		}
+		if s.kind == .Str {
+			text := str_view(s)
+			if !is_char_boundary(text, int(lo_v)) || !is_char_boundary(text, int(hi_v)) {
+				vm_raise(vm, "slice [%d:%d] would cut a character in half (byte offsets must fall between characters; see substr())", lo_v, hi_v)
+				return false
+			}
+		}
+		s.off += i32(lo_v)
+		s.len = i32(hi_v - lo_v)
+		stack[si] = s // the reference moves into the new view
+		vm.sp = si + 1
+
+	case .Make_Bound:
+		recv := stack[sp - 1]
+		if recv.kind != .Struct && recv.kind != .Packed && recv.kind != .Pod {
+			vm_raise(vm, "null reference (taking method %s)", prog.funcs[ins.a].name)
+			return false
+		}
+		stack[sp - 1] = new_func_value(prog.funcs[ins.a], recv, nil) // recv's reference moves in
+
+	case .Make_Bound_Iface:
+		recv := stack[sp - 1]
+		name := prog.names[ins.a]
+		rt: ^Type
+		#partial switch recv.kind {
+		case .Struct: rt = (^Struct_Obj)(recv.obj).type
+		case .Packed: rt = prog.types[recv.off]
+		case .Pod:    rt = (^Pod_Obj)(recv.obj).type
+		case:
+			vm_raise(vm, "null reference (taking method '%s')", name)
+			return false
+		}
+		if f := find_method_func(rt, name); f != nil {
+			stack[sp - 1] = new_func_value(f, recv, nil)
+		} else {
+			if recv.kind != .Struct {
+				vm_raise(vm, "value has no method '%s'", name)
+				return false
+			}
+			so := (^Struct_Obj)(recv.obj)
+			fi := field_index(so.type, name)
+			if fi < 0 || so.fields[fi].kind != .Func {
+				vm_raise(vm, "value has no method '%s'", name)
+				return false
+			}
+			fv := so.fields[fi]
+			fo := (^Func_Obj)(fv.obj)
+			ft := so.type.fields[fi].type
+			if len(ft.params) == int(ins.b) + 1 {
+				// self-style field: bind the receiver, keep any captures
+				caps: []Value
+				if len(fo.vals) > 1 do caps = fo.vals[1:]
+				for cv in caps do retain(cv)
+				stack[sp - 1] = new_func_value(fo.func, recv, caps) // recv's reference moves in
+			} else {
+				retain(fv)
+				stack[sp - 1] = fv
+				release(recv)
+			}
+		}
+
+	case .Make_Closure:
+		n := int(ins.b)
+		v := new_func_value(prog.funcs[ins.a], {}, stack[sp - n:sp]) // captures move in
+		vm.sp -= n
+		stack[vm.sp] = v
+		vm.sp += 1
+
+	case .Spawn:
+		fv, st := stack[sp - 2], stack[sp - 1]
+		q, ok := vm_spawn(vm, fv, st)
+		if !ok do return false
+		release(fv)
+		release(st)
+		stack[sp - 2] = q
+		vm.sp -= 1
+
+	case .Queue_Send:
+		q, v := stack[sp - 2], stack[sp - 1]
+		if q.kind != .Queue {
+			vm_raise(vm, "send() on a null MessageQueue")
+			return false
+		}
+		qo := (^Queue_Obj)(q.obj)
+		sent := channel_send(qo.ch, qo.side, encode_for(prog, v))
+		release(q)
+		release(v)
+		stack[sp - 2] = val_bool(sent)
+		vm.sp -= 1
+
+	case .Queue_Recv:
+		q := stack[sp - 1]
+		if q.kind != .Queue {
+			vm_raise(vm, "recv() on a null MessageQueue")
+			return false
+		}
+		qo := (^Queue_Obj)(q.obj)
+		block := ins.a == 0
+		// Only formatting scratch lives in the temp allocator, so a worker
+		// can reset it whenever it waits.
+		if block && vm.is_worker do free_all(context.temp_allocator)
+		result: Value
+		if msg, got := channel_recv(qo.ch, qo.side, block); got {
+			vals, ok := decode_and_free(msg, qo.ch.allocator, prog)
+			if !ok {
+				vm_raise(vm, "received a message from a different version of the script (restart workers after a hot reload)")
+				return false
+			}
+			if len(vals) > 0 do result = vals[0]
+		}
+		release(q)
+		stack[sp - 1] = result
+
+	case .Queue_Pending:
+		q := stack[sp - 1]
+		if q.kind != .Queue {
+			vm_raise(vm, "pending() on a null MessageQueue")
+			return false
+		}
+		qo := (^Queue_Obj)(q.obj)
+		n := channel_pending(qo.ch, qo.side)
+		release(q)
+		stack[sp - 1] = val_int(i64(n))
+
+	case .Queue_Close:
+		q := stack[sp - 1]
+		if q.kind == .Queue {
+			qo := (^Queue_Obj)(q.obj)
+			channel_close(qo.ch, qo.side)
+		}
+		release(q)
+		vm.sp -= 1
+
+	case .Queue_Closed:
+		q := stack[sp - 1]
+		closed := true
+		if q.kind == .Queue {
+			qo := (^Queue_Obj)(q.obj)
+			closed = channel_is_closed(qo.ch, qo.side)
+		}
+		release(q)
+		stack[sp - 1] = val_bool(closed)
+
+	case .To_Err:
+		if stack[sp - 1].kind != .Struct {
+			vm_raise(vm, "returned a null Error")
+			return false
+		}
+		stack[sp - 1].kind = .Err // the same object
+
+	case .Make_Array:
+		t := prog.types[ins.a]
+		n := int(ins.b)
+		base := sp - n
+		if is_packed_slice(t.elem) {
+			v := new_array(t.elem, n)
+			a := (^Array_Obj)(v.obj)
+			stride := t.elem.byte_size
+			for i in 0 ..< n {
+				ev := stack[base + i]
+				if stride > 0 do pack_value(t.elem, a.raw[i * stride : (i + 1) * stride], ev)
+				release(ev)
+			}
+			vm.sp = base
+			stack[vm.sp] = v
+			vm.sp += 1
+		} else {
+			v := new_array(t.elem, 0)
+			a := (^Array_Obj)(v.obj)
+			append(&a.items, ..stack[base:sp])
+			v.len = i32(n)
+			vm.sp = base
+			stack[vm.sp] = v
+			vm.sp += 1
+		}
+
+	case .Make_Fixed_Array:
+		t := prog.types[ins.a]
+		n := int(ins.b)
+		base := sp - n
+		switch t.layout {
+		case .Inline:
+			buf: [8]u8
+			stride := t.elem.byte_size
+			for i in 0 ..< n {
+				ev := stack[base + i]
+				if stride > 0 do pack_value(t.elem, buf[i * stride : (i + 1) * stride], ev)
+				release(ev)
+			}
+			raw: u64 = 0
+			if t.byte_size > 0 do mem.copy(&raw, &buf[0], t.byte_size)
+			vm.sp = base
+			stack[vm.sp] = val_packed(t, raw)
+			vm.sp += 1
+		case .Pod:
+			po := new_pod(t)
+			stride := t.elem.byte_size
+			for i in 0 ..< n {
+				ev := stack[base + i]
+				if stride > 0 do pack_value(t.elem, po.data[i * stride : (i + 1) * stride], ev)
+				release(ev)
+			}
+			vm.sp = base
+			stack[vm.sp] = val_obj(.Pod, &po.hdr)
+			vm.sp += 1
+		case .Heap, .Ref:
+			so := new_struct(t)
+			for i in 0 ..< n do so.fields[i] = stack[base + i]
+			for i in n ..< t.array_len do so.fields[i] = zero_value(t.elem)
+			vm.sp = base
+			stack[vm.sp] = val_obj(.Struct, &so.hdr)
+			vm.sp += 1
+		}
+
+	case .Fixed_To_Slice:
+		st := prog.types[ins.a]
+		flags := ins.b
+		n := 0
+		hi_v, lo_v: i64 = -1, 0
+		if flags & 2 != 0 { hi_v = stack[sp - 1 - n].i; n += 1 }
+		if flags & 1 != 0 { lo_v = stack[sp - 1 - n].i; n += 1 }
+		si := sp - 1 - n
+		s := stack[si]
+		flen := fixed_array_len(s, prog)
+		if hi_v < 0 do hi_v = i64(flen)
+		if lo_v < 0 || lo_v > hi_v || hi_v > i64(flen) {
+			vm_raise(vm, "slice bounds [%d:%d] out of range (len %d)", lo_v, hi_v, flen)
+			return false
+		}
+		cnt := int(hi_v - lo_v)
+		out := new_array(st.elem, cnt)
+		if is_packed_slice(st.elem) && (s.kind == .Packed || s.kind == .Pod) {
+			stride := st.elem.byte_size
+			if stride > 0 && cnt > 0 {
+				scratch: [8]u8
+				raw, _ := val_raw_bytes(s, &scratch, prog)
+				a := (^Array_Obj)(out.obj)
+				copy(a.raw[:], raw[int(lo_v) * stride : int(hi_v) * stride])
+			}
+		} else {
+			for i in 0 ..< cnt {
+				slice_set(out, i, fixed_array_get(s, int(lo_v) + i, prog))
+			}
+		}
+		release(s)
+		stack[si] = out
+		vm.sp = si + 1
+
+	case .Make_Slice:
+		t := prog.types[ins.a]
+		n := stack[sp - 1].i
+		if n < 0 || n > 1 << 28 {
+			vm_raise(vm, "make(): bad length %d", n)
+			return false
+		}
+		stack[sp - 1] = new_array(t.elem, int(n))
+
+	case .Zero:
+		stack[sp] = zero_value(prog.types[ins.a])
+		vm.sp += 1
+
+	case .Enum_Str:
+		t := prog.types[ins.a]
+		v := stack[sp - 1].i
+		r: Value
+		found := false
+		for ev, i in t.enum_vals {
+			if ev == v {
+				r = t.enum_strs[i] // immortal: no retain needed
+				found = true
+				break
+			}
+		}
+		if !found do r = make_string(fmt.tprintf("%s(%d)", t.name, v))
+		stack[sp - 1] = r
+
+	case .Rune_Str:
+		buf, w := utf8.encode_rune(rune(stack[sp - 1].i))
+		stack[sp - 1] = make_string(string(buf[:w]))
+
+	case .Str_Next:
+		s := stack[sp - 1]
+		cur := &stack[frame + int(ins.a)]
+		text := str_view(s)
+		at := int(cur.i)
+		if at >= len(text) {
+			release(s)
+			stack[sp - 1] = val_bool(false)
+		} else {
+			r, w := utf8.decode_rune_in_string(text[at:]) // invalid bytes give U+FFFD, width 1
+			cur.i = i64(at + w)
+			release(s) // the loop's hidden local still holds the string
+			stack[sp - 1] = val_int(i64(at))
+			stack[sp] = val_int(i64(r))
+			stack[sp + 1] = val_bool(true)
+			vm.sp += 2
+		}
+
+	case .Str_Next_Char:
+		s := stack[sp - 1]
+		cur := &stack[frame + int(ins.a)]
+		text := str_view(s)
+		at := int(cur.i)
+		if at >= len(text) {
+			release(s)
+			stack[sp - 1] = val_bool(false)
+		} else {
+			end := next_char_end(text, at)
+			cur.i = i64(end)
+			ch := s // a view of the character: no copying
+			ch.off = s.off + i32(at)
+			ch.len = i32(end - at)
+			stack[sp - 1] = val_int(i64(at)) // s's reference moves into ch
+			stack[sp] = ch
+			stack[sp + 1] = val_bool(true)
+			vm.sp += 2
+		}
+
+	case .Glob_Match:
+		s := stack[sp - 1]
+		pattern := str_view(prog.consts[ins.a])
+		slot := int(ins.b & 0xFFFF)
+		ncaps := int((ins.b >> 16) & 0x3FFF)
+		ci := (ins.b >> 30) & 1 != 0
+		caps: [MAX_CAPTURES][2]int
+		matched := glob_match(pattern, str_view(s), caps[:ncaps], ci)
+		if matched {
+			// Captures are views into the subject: no copying.
+			for k in 0 ..< ncaps {
+				cv := s
+				cv.off = s.off + i32(caps[k][0])
+				cv.len = i32(caps[k][1] - caps[k][0])
+				if cv.len == 0 do cv.obj = nil
+				retain(cv)
+				dst := &stack[frame + slot + k]
+				old := dst^
+				dst^ = cv
+				release(old)
+			}
+		}
+		stack[sp - 1] = val_bool(matched)
+		release(s)
+
+	case .Print:
+		n := int(ins.a)
+		b := strings.builder_make(context.temp_allocator)
+		for i in 0 ..< n {
+			if i > 0 do strings.write_byte(&b, ' ')
+			format_value(&b, stack[sp - n + i])
+			release(stack[sp - n + i])
+		}
+		vm.sp -= n
+		vm.print_proc(vm, strings.to_string(b))
+
+	case .Format:
+		n := int(ins.a)
+		base := sp - n
+		tmpl := str_view(stack[base])
+		out := format_template(tmpl, stack[base + 1 : sp])
+		for i in 0 ..< n do release(stack[base + i])
+		vm.sp = base
+		stack[vm.sp] = make_string(out)
+		vm.sp += 1
+
+	case .Assert:
+		has_msg := ins.a != 0
+		msg_v: Value
+		if has_msg {
+			msg_v = stack[sp - 1]
+			vm.sp -= 1
+		}
+		cond := stack[vm.sp - 1].b
+		vm.sp -= 1
+		if !cond {
+			if has_msg {
+				msg := strings.clone(str_view(msg_v), context.temp_allocator)
+				release(msg_v)
+				vm_raise(vm, "assertion failed: %s", msg)
+			} else {
+				vm_raise(vm, "assertion failed")
+			}
+			return false
+		}
+		if has_msg do release(msg_v)
+
+	case .To_Str:
+		v := stack[sp - 1]
+		if v.kind == .Bin {
+			if !utf8.valid_string(str_view(v)) {
+				vm_raise(vm, "the binary is not valid UTF-8 (check with is_utf8(), or use decode_utf8())")
+				return false
+			}
+			stack[sp - 1].kind = .Str // same bytes, same object
+		} else if v.kind != .Str {
+			stack[sp - 1] = value_to_string(v)
+			release(v)
+		}
+
+	case .To_Bin:
+		v := stack[sp - 1]
+		if v.kind == .Str {
+			stack[sp - 1].kind = .Bin // same bytes, same object
+		} else if raw_scratch: [8]u8; true {
+			if raw, ok := val_raw_bytes(v, &raw_scratch, prog); ok {
+				stack[sp - 1] = make_binary(raw)
+				release(v)
+			} else {
+				items := slice_items(v)
+				data := make([]u8, len(items))
+				defer delete(data)
+				for item, i in items {
+					if item.i < 0 || item.i > 255 {
+						vm_raise(vm, "%d at index %d is not a byte (0 to 255)", item.i, i)
+						return false
+					}
+					data[i] = u8(item.i)
+				}
+				stack[sp - 1] = make_binary(data)
+				release(v)
+			}
+		}
+
+	case .Type_Of:
+		v := stack[sp - 1]
+		stack[sp - 1] = val_type(type_of_value(prog, v))
+		release(v)
+
+	case .Own_Slice:
+		if stack[sp - 1].obj == nil do stack[sp - 1] = new_array(prog.types[ins.a].elem, 0)
+
+	case .Clone:
+		v := stack[sp - 1]
+		stack[sp - 1] = clone_value(v)
+		release(v)
+
+	case .Collect:
+		stack[sp] = val_int(i64(gc_collect(&vm.gc)))
+		vm.sp += 1
+
+	case .Iface_Field:
+		v := stack[sp - 1]
+		name := prog.names[ins.a]
+		if name == "len" {
+			if flen := fixed_array_len(v, prog); flen >= 0 {
+				stack[sp - 1] = val_int(i64(flen))
+				release(v)
+				return true
+			}
+		}
+		#partial switch v.kind {
+		case .Struct:
+			so := (^Struct_Obj)(v.obj)
+			fi := field_index(so.type, name)
+			if fi < 0 {
+				vm_raise(vm, "value has no field '%s'", name)
+				return false
+			}
+			f := so.fields[fi]
+			retain(f)
+			stack[sp - 1] = f
+			release(v)
+		case .Packed:
+			t := prog.types[v.off]
+			fi := field_index(t, name)
+			if fi < 0 {
+				vm_raise(vm, "value has no field '%s'", name)
+				return false
+			}
+			f := t.fields[fi]
+			buf: [8]u8
+			raw := v.uv
+			if t.byte_size > 0 do mem.copy(&buf[0], &raw, t.byte_size)
+			stack[sp - 1] = unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
+		case .Pod:
+			po := (^Pod_Obj)(v.obj)
+			fi := field_index(po.type, name)
+			if fi < 0 {
+				vm_raise(vm, "value has no field '%s'", name)
+				return false
+			}
+			f := po.type.fields[fi]
+			stack[sp - 1] = unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
+			release(v)
+		case .Str, .Bin, .Slice:
+			stack[sp - 1] = val_int(i64(v.len))
+			release(v)
+		case .Map:
+			stack[sp - 1] = val_int(i64((^Map_Obj)(v.obj).count))
+			release(v)
+		case:
+			vm_raise(vm, "null reference (reading field '%s')", name)
+			return false
+		}
+
+	case .Iface_Set_Field:
+		s := stack[sp - 2]
+		name := prog.names[ins.a]
+		if s.kind == .Packed || s.kind == .Pod {
+			tn := prog.types[s.off].name if s.kind == .Packed else (^Pod_Obj)(s.obj).type.name
+			vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, tn)
+			return false
+		}
+		if s.kind != .Struct {
+			if s.kind == .Nil {
+				vm_raise(vm, "null reference (writing field '%s')", name)
+			} else {
+				vm_raise(vm, "'%s' is read-only on strings and slices", name)
+			}
+			return false
+		}
+		so := (^Struct_Obj)(s.obj)
+		if so.type.is_value {
+			vm_raise(vm, "cannot mutate field '%s' of value struct '%s' through an interface", name, so.type.name)
+			return false
+		}
+		fi := field_index(so.type, name)
+		if fi < 0 {
+			vm_raise(vm, "value has no field '%s'", name)
+			return false
+		}
+		old := so.fields[fi]
+		so.fields[fi] = stack[sp - 1]
+		vm.sp -= 2
+		release(old)
+		release(s)
+
+	case .Is:
+		v := stack[sp - 1]
+		stack[sp - 1] = val_bool(dyn_is(v, prog.types[ins.a]))
+		release(v)
+
+	case .Cast:
+		t := prog.types[ins.a]
+		v := stack[sp - 1]
+		if !dyn_is(v, t) && !(v.kind == .Nil && is_ref_type(t)) {
+			vm_raise(vm, "interface value is not a '%s'", type_name(t))
+			return false
+		}
+
+	case .Slice_Pop:
+		hdr := stack[sp - 1]
+		if hdr.len == 0 {
+			vm_raise(vm, "pop() from an empty slice")
+			return false
+		}
+		v := slice_pop(&hdr)
+		stack[sp - 1] = hdr
+		stack[sp] = v
+		vm.sp += 1
+
+	case .Slice_Clear:
+		hdr := stack[sp - 1]
+		slice_clear(&hdr)
+		stack[sp - 1] = hdr
+
+	case .Make_Map:
+		n := int(ins.b)
+		mv := new_map(prog.types[ins.a])
+		m := (^Map_Obj)(mv.obj)
+		for i in 0 ..< n {
+			map_put(m, stack[sp - 2 * n + 2 * i], stack[sp - 2 * n + 2 * i + 1]) // takes ownership
+		}
+		vm.sp -= 2 * n
+		stack[vm.sp] = mv
+		vm.sp += 1
+
+	case .Map_Get_Or:
+		mv, k, d := stack[sp - 3], stack[sp - 2], stack[sp - 1]
+		v, found := map_lookup((^Map_Obj)(mv.obj), k)
+		if found {
+			retain(v)
+			release(d)
+		} else {
+			v = d // the default's reference moves into the result
+		}
+		release(k)
+		release(mv)
+		stack[sp - 3] = v
+		vm.sp -= 2
+
+	case .Map_Set:
+		mv := stack[sp - 3]
+		map_put((^Map_Obj)(mv.obj), stack[sp - 2], stack[sp - 1]) // takes key and value
+		vm.sp -= 3
+		release(mv)
+
+	case .Map_Has:
+		mv, k := stack[sp - 2], stack[sp - 1]
+		_, found := map_lookup((^Map_Obj)(mv.obj), k)
+		release(k)
+		release(mv)
+		stack[sp - 2] = val_bool(found)
+		vm.sp -= 1
+
+	case .Map_Remove:
+		mv, k := stack[sp - 2], stack[sp - 1]
+		removed := map_delete((^Map_Obj)(mv.obj), k)
+		release(k)
+		release(mv)
+		stack[sp - 2] = val_bool(removed)
+		vm.sp -= 1
+
+	case .Map_Clear:
+		mv := stack[sp - 1]
+		map_clear((^Map_Obj)(mv.obj))
+		vm.sp -= 1
+		release(mv)
+
+	case .Map_Keys, .Map_Values:
+		mv := stack[sp - 1]
+		stack[sp - 1] = map_column((^Map_Obj)(mv.obj), prog.types[ins.a], ins.op == .Map_Values)
+		release(mv)
+
+	case .Map_Next:
+		mv := stack[sp - 1]
+		m := (^Map_Obj)(mv.obj)
+		cur := &stack[frame + int(ins.a)]
+		e := map_next(m, int(cur.i))
+		if e < 0 {
+			stack[sp - 1] = val_bool(false)
+		} else {
+			cur.i = i64(e + 1)
+			k, v := m.kv[2 * e], m.kv[2 * e + 1]
+			retain(k)
+			retain(v)
+			stack[sp - 1] = k
+			stack[sp] = v
+			stack[sp + 1] = val_bool(true)
+			vm.sp += 2
+		}
+		release(mv)
+
+	case .Slice_Remove:
+		hdr := stack[sp - 2]
+		idx := stack[sp - 1].i
+		if idx < 0 || idx >= i64(hdr.len) {
+			vm_raise(vm, "remove(%d) out of range (len %d)", idx, hdr.len)
+			return false
+		}
+		slice_remove(&hdr, int(idx), prog.types[ins.a].elem)
+		stack[sp - 2] = hdr
+		vm.sp -= 1
+
+	case .Slice_Sort:
+		has_cmp := ins.a != 0
+		cmp_v: Value
+		if has_cmp {
+			cmp_v = stack[sp - 1]
+			vm.sp -= 1
+		}
+		sv := stack[vm.sp - 1]
+		vm.sp -= 1
+		ok := slice_sort_in_place(vm, sv, has_cmp, cmp_v)
+		if has_cmp do release(cmp_v)
+		release(sv)
+		if !ok do return false
+
+	case .Run_Query:
+		plan := prog.queries[ins.a]
+		n_src := int(ins.b & 0xFFFF)
+		n_prm := int((ins.b >> 16) & 0xFFFF)
+		total := n_src + n_prm
+		base := sp - total
+		// Copy slices out of the stack before calling closures/backends, since
+		// in-memory query closures execute on this same VM stack.
+		sources := make([]Value, n_src, vm.allocator)
+		params  := make([]Value, n_prm, vm.allocator)
+		for i in 0 ..< n_src do sources[i] = stack[base + i]
+		for i in 0 ..< n_prm do params[i]  = stack[base + n_src + i]
+		vm.sp = base
+		res, ok := execute_query(vm, plan, sources, params)
+		for v in sources do release(v)
+		for v in params do release(v)
+		delete(sources, vm.allocator)
+		delete(params, vm.allocator)
+		if !ok {
+			release(res)
+			return false
+		}
+		stack[vm.sp] = res
+		vm.sp += 1
+	case:
+		unreachable()
+	}
+	return true
 }
 
 // Releases everything this execution pushed and reports failure.

@@ -7,10 +7,12 @@
 //      Loki features & modules supported): the runner with the scripts
 //      appended.
 //
-//   2. Direct native x86-64 (-native):
-//      Compiles pure-compute Loki bytecode directly to x86-64 machine code via
-//      loki/asm and emits a tiny zero-VM standalone PE64 (.exe) or ELF64 binary
-//      (or prints the assembly with -emit-asm, or runs via W^X JIT with -run).
+//   2. Machine code (-native):
+//      Compiles every function to x86-64 machine code (loki/native.odin). The
+//      executable is the runner, for the heap and the modules, with the code
+//      and the program's types appended: no source and no bytecode. A script
+//      that only computes with numbers gives a tiny executable (2 to 4 KB)
+//      without the runner instead. -emit-asm lists the code, -run runs it.
 //
 // Build:
 //   odin build tools/loki-c -o:speed -out:bin/loki-c.exe          (Windows)
@@ -29,10 +31,13 @@ USAGE :: `usage: loki-c [options] script.loki
   -o <path>              output executable path (default: <script>.exe on Windows, <script> on POSIX)
   -stub:<path>           override runtime stub executable path (for standalone bundle mode)
   -collection:name=dir   add an import collection (import "name:module";)
-  -native                compile directly to zero-VM x86-64 machine code via loki/asm (numeric/control-flow subset)
-  -target:pe64|elf64     output binary format for -native (default: pe64 on Windows, elf64 on POSIX)
-  -emit-asm              print generated x86-64 Intel assembly (-native mode)
-  -run                   assemble and execute -native code immediately via W^X JIT
+  -native                compile to x86-64 machine code instead of bundling the scripts
+  -test                  with -native: the executable runs the test "..." { ... } blocks
+  -target:pe64|elf64     with -native: the system to build for (default: this one). For
+                         another one, pass that system's runner with -stub, unless the
+                         script only computes with numbers
+  -emit-asm              with -native: print the machine code
+  -run                   with -native: run it now
 `
 
 main :: proc() {
@@ -46,6 +51,7 @@ run :: proc() -> int {
 	native_mode := false
 	emit_asm := false
 	run_native := false
+	tests := false
 	native_target := "pe64" when ODIN_OS == .Windows else "elf64"
 	has_std := false
 	collections: [dynamic][2]string
@@ -74,6 +80,8 @@ run :: proc() -> int {
 		case arg == "-run":
 			run_native = true
 			native_mode = true
+		case arg == "-test":
+			tests = true
 		case strings.has_prefix(arg, "-target:"):
 			t := strings.to_lower(arg[len("-target:"):], context.temp_allocator)
 			if t != "pe64" && t != "elf64" {
@@ -112,6 +120,11 @@ run :: proc() -> int {
 		return 2
 	}
 
+	if tests && !native_mode {
+		fmt.eprintln("loki-c: -test needs -native")
+		return 2
+	}
+
 	if !has_std {
 		if dir, ok := find_std(); ok {
 			append(&collections, [2]string{"std", dir})
@@ -127,7 +140,7 @@ run :: proc() -> int {
 	}
 
 	if native_mode {
-		return compile_native(script, out_path, native_target, emit_asm, run_native, collections[:])
+		return compile_native(script, out_path, native_target, stub_override, emit_asm, run_native, tests, collections[:])
 	}
 	return compile_standalone(script, out_path, stub_override, collections[:])
 }
@@ -137,8 +150,8 @@ run :: proc() -> int {
 // ---------------------------------------------------------------------------
 
 compile_native :: proc(
-	script, out_path, target: string,
-	emit_asm, run_now: bool,
+	script, out_path, target, stub_override: string,
+	emit_asm, run_now, tests: bool,
 	collections: [][2]string,
 ) -> int {
 	src_bytes, rerr := os.read_entire_file(script, context.allocator)
@@ -150,8 +163,10 @@ compile_native :: proc(
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
-	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
 	vm.use_jit = false
+	loki_modules.register(vm)
+	defer loki_modules.shutdown()
+	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
 
 	if !loki.vm_load(vm, string(src_bytes), script, run_init = false) {
 		fmt.eprintln(loki.vm_error(vm))
@@ -159,53 +174,113 @@ compile_native :: proc(
 	}
 	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
-	// What a runtime error does depends on the target, so -run gets its own code.
-	exe_target := loki.Aot_Target.Pe64 if target == "pe64" else loki.Aot_Target.Elf64
-
-	if emit_asm {
-		listing, nerr := format_native_listing(vm.prog, exe_target)
-		if nerr != "" {
-			fmt.eprintln("loki-c:", nerr)
-			return 1
-		}
-		defer delete(listing)
-		fmt.print(listing)
+	// Only numbers? Then it doesn't need the runner.
+	if !tests {
+		if code, ok := compile_tiny(vm.prog, out_path, target, emit_asm, run_now); ok do return code
 	}
-	if run_now {
-		if code := run_native_program(vm.prog); code != 0 do return code
-	}
-	if out_path == "" do return 0
 
-	prog, aot_info, nerr := compile_native_prog(vm.prog, exe_target)
+	image, info, nerr := loki.vm_native_image(vm, tests)
 	if nerr != "" {
 		fmt.eprintln("loki-c:", nerr)
 		return 1
 	}
+	defer delete(image)
+	if emit_asm do print_code(info)
+	if run_now {
+		if code := run_image(image); code != 0 do return code
+	}
+	if out_path == "" do return 0
+
+	if stub_override == "" && target != ("pe64" when ODIN_OS == .Windows else "elf64") {
+		fmt.eprintfln("loki-c: to build this script for %s, pass that system's runner with -stub:<path>", target)
+		return 1
+	}
+	stub_path, stub, serr := read_stub(stub_override, out_path)
+	if serr != 0 do return serr
+	defer delete(stub)
+	want := "MZ" if target == "pe64" else "\x7FELF"
+	if !strings.has_prefix(string(stub), want) {
+		fmt.eprintfln("loki-c: %s isn't a runner for %s", stub_path, target)
+		return 1
+	}
+	if !loki.payload_write_executable(stub, image, loki.NATIVE_MAGIC, out_path) {
+		fmt.eprintln("loki-c: failed to write output binary", out_path)
+		return 1
+	}
+	make_executable_if_posix(out_path)
+	fmt.printf("loki-c: built native %s binary '%s' (%d functions, %d bytes of code%s)\n",
+		target, out_path, len(info.funcs), len(info.text), ", uses SDL3" if loki_modules.uses_sdl(vm) else "")
+	return 0
+}
+
+// The program without a runner. ok = false: it needs one.
+compile_tiny :: proc(src: ^loki.Program, out_path, target: string, emit_asm, run_now: bool) -> (code: int, ok: bool) {
+	// What a runtime error does depends on the target, so -run gets its own code.
+	exe_target := loki.Aot_Target.Pe64 if target == "pe64" else loki.Aot_Target.Elf64
+	prog, aot_info, nerr := compile_native_prog(src, exe_target)
+	if nerr != "" do return 0, false
 	defer loki_asm.program_destroy(&prog)
 	defer loki.aot_output_destroy(&aot_info)
 
-	if out_path != "" {
-		if target == "pe64" {
-			ok, werr := loki_asm.write_pe64_prog(&prog, out_path)
-			if !ok {
-				fmt.eprintln("loki-c: failed to write PE64:", werr)
-				return 1
-			}
-		} else {
-			ok, werr := loki_asm.write_elf64_prog(&prog, out_path)
-			if !ok {
-				fmt.eprintln("loki-c: failed to write ELF64:", werr)
-				return 1
-			}
-		}
-		if fi, serr := os.stat(out_path, context.temp_allocator); serr == nil {
-			fmt.printf("loki-c: built native %s binary '%s' (%d bytes, .text=%dB, .data=%dB)\n",
-				target, out_path, fi.size, len(prog.text), len(prog.data))
-		} else {
-			fmt.printf("loki-c: built native %s binary '%s'\n", target, out_path)
+	if emit_asm {
+		listing, _ := format_native_listing(src, exe_target)
+		defer delete(listing)
+		fmt.print(listing)
+	}
+	if run_now {
+		if code = run_native_program(src); code != 0 do return code, true
+	}
+	if out_path == "" do return 0, true
+
+	written, werr := (loki_asm.write_pe64_prog if target == "pe64" else loki_asm.write_elf64_prog)(&prog, out_path)
+	if !written {
+		fmt.eprintln("loki-c: failed to write the executable:", werr)
+		return 1, true
+	}
+	size: i64
+	if fi, serr := os.stat(out_path, context.temp_allocator); serr == nil do size = i64(fi.size)
+	fmt.printf("loki-c: built native %s binary '%s' (%d bytes, .text=%dB, .data=%dB)\n",
+		target, out_path, size, len(prog.text), len(prog.data))
+	return 0, true
+}
+
+print_code :: proc(info: loki.Native_Info) {
+	fmt.printfln("; x86-64 code by loki-c -native: %d bytes", len(info.text))
+	for f in info.funcs {
+		fmt.printfln("%s: ; offset=0x%04X, size=%d bytes", f.name, f.offset, f.size)
+		for pos := f.offset; pos < f.offset + f.size; pos += 16 {
+			fmt.printf("    %04X:", pos)
+			for b in info.text[pos:min(pos + 16, f.offset + f.size)] do fmt.printf(" %02X", b)
+			fmt.println()
 		}
 	}
-	return 0
+}
+
+// Runs a program's main() in this process, as its executable would.
+run_image :: proc(image: []u8) -> int {
+	vm := loki.vm_create()
+	defer loki.vm_destroy(vm)
+	loki_modules.register(vm)
+	defer loki_modules.shutdown()
+	if !loki.vm_load_native(vm, image) {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	if !loki.vm_has_function(vm, "main") || loki.vm_native_tests(vm) {
+		fmt.eprintln("loki-c: -run only runs main(): build an executable with -o")
+		return 1
+	}
+	r, ok := loki.vm_call(vm, "main")
+	if !ok {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	defer loki.vm_release(vm, r)
+	if loki.is_error(r) {
+		fmt.eprintln("error:", loki.error_story(r))
+		return 1
+	}
+	return int(loki.as_int(r)) if loki.is_int(r) else 0
 }
 
 // Runs the program in memory and prints what main() returned.
@@ -310,6 +385,27 @@ load_for_bundle :: proc(src, entry: string, collections: map[string]string) -> (
 	return loki_modules.uses_sdl(vm), true
 }
 
+// The runner that goes in front of a program, or an exit code.
+read_stub :: proc(override, out_path: string) -> (path: string, bytes: []u8, code: int) {
+	ok: bool
+	path, ok = find_stub(override)
+	if !ok {
+		fmt.eprintln("loki-c: could not find the runner, 'loki' (build it first or pass -stub:<path>)")
+		return "", nil, 1
+	}
+	if same_file(out_path, path) {
+		fmt.eprintf("loki-c: the output '%s' would overwrite the runtime stub: choose another name with -o\n", out_path)
+		return "", nil, 2
+	}
+	err: os.Error
+	bytes, err = os.read_entire_file(path, context.allocator)
+	if err != nil {
+		fmt.eprintln("loki-c: can't read runtime stub", path)
+		return "", nil, 1
+	}
+	return path, bytes, 0
+}
+
 compile_standalone :: proc(
 	script, out_path: string,
 	stub_override: string,
@@ -363,24 +459,9 @@ compile_standalone :: proc(
 	uses_sdl, loaded := load_for_bundle(entry_src, virtual_entry, bundle_cols)
 	if !loaded do return 1
 
-	// The runner that goes in front of the scripts
-	stub_path, ok := find_stub(stub_override)
-	if !ok {
-		fmt.eprintln("loki-c: could not find the runner, 'loki' (build it first or pass -stub:<path>)")
-		return 1
-	}
-
-	stub_bytes, serr := os.read_entire_file(stub_path, context.allocator)
-	if serr != nil {
-		fmt.eprintln("loki-c: can't read runtime stub", stub_path)
-		return 1
-	}
+	stub_path, stub_bytes, serr := read_stub(stub_override, out_path)
+	if serr != 0 do return serr
 	defer delete(stub_bytes)
-
-	if same_file(out_path, stub_path) {
-		fmt.eprintf("loki-c: the output '%s' would overwrite the runtime stub: choose another name with -o\n", out_path)
-		return 2
-	}
 
 	bundle := loki.Bundle{
 		entry       = virtual_entry,

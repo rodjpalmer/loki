@@ -1,5 +1,5 @@
-// Things loki-tp has to get right that are easy to get wrong. bench/tests/loki_tp.sh
-// compares what this prints with the interpreter's output.
+// Things loki-tp and loki-c -native have to get right that are easy to get wrong.
+// bench/tests/loki_tp.sh and loki_c.sh compare what this prints with the interpreter's output.
 import "loki:json";
 
 interface Shape { float area(); string name; }
@@ -136,6 +136,15 @@ void empties() {
     print(f == null, zero ?? 5);
 }
 
+// `catch` and `with` see the variable of a comprehension; a lambda in a defer can return.
+int apply(fn(int) -> int f) { return f(4); }
+void inside() {
+    defer print("deferred", apply(fn(int x) -> int { if (x > 9) return 0; return x * 2; }));
+    print([risky(n) catch -n for n in [0, 1, 2]], [n for n in [0, 1, 2] if (risky(n) catch 0) > 2]);
+    Vec v = Vec{1, 2.0};
+    print([v with { y = f32(n) } for n in [5, 6]]);
+}
+
 int depth = 0;
 int nested_defer() {
     defer depth += 100;
@@ -188,6 +197,7 @@ int! main() {
     text();
     queries();
     empties();
+    inside();
     print(nested_defer(), depth);
     threads();
     garbage();

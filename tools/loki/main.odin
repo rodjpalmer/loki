@@ -90,6 +90,10 @@ main :: proc() {
 }
 
 run :: proc() -> int {
+	if image, is_native := loki.native_read_self(); is_native {
+		defer delete(image)
+		return run_native(image, os.args[1:])
+	}
 	if bundle, has_bundle := loki.bundle_read_self(); has_bundle {
 		defer loki.bundle_destroy(&bundle)
 		return run_bundled(&bundle, os.args[1:])
@@ -211,23 +215,7 @@ run :: proc() -> int {
 		return 0
 	}
 	if run_tests {
-		total := loki.vm_test_count(vm)
-		if total == 0 {
-			fmt.println("0 tests found")
-			return 0
-		}
-		passed := 0
-		for i in 0 ..< total {
-			name, err, ok := loki.vm_run_test(vm, i)
-			if ok {
-				fmt.printf("PASS  %s\n", name)
-				passed += 1
-			} else {
-				fmt.printf("FAIL  %s\n  %s\n", name, err)
-			}
-		}
-		fmt.printf("%d/%d tests passed\n", passed, total)
-		return 0 if passed == total else 1
+		return run_tests_of(vm)
 	}
 
 	when loki_modules.SDL_SUPPORTED {
@@ -265,6 +253,44 @@ run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
 	if loki.vm_has_function(vm, "main") do return run_main(vm)
 	fmt.eprintln("error: bundled script defines neither frame(float dt) nor main()")
 	return 1
+}
+
+// A program from loki-c -native: machine code, with this runner in front.
+run_native :: proc(image: []u8, args: []string) -> int {
+	vm := loki.vm_create()
+	defer loki.vm_destroy(vm)
+	loki_modules.register(vm, args)
+	defer loki_modules.shutdown()
+
+	if !loki.vm_load_native(vm, image) {
+		fmt.eprintln(loki.vm_error(vm))
+		return 1
+	}
+	if loki.vm_native_tests(vm) do return run_tests_of(vm)
+	when loki_modules.SDL_SUPPORTED {
+		if loki.vm_has_function(vm, "frame") do return run_game(vm, "")
+	}
+	return run_main(vm)
+}
+
+run_tests_of :: proc(vm: ^loki.VM) -> int {
+	total := loki.vm_test_count(vm)
+	if total == 0 {
+		fmt.println("0 tests found")
+		return 0
+	}
+	passed := 0
+	for i in 0 ..< total {
+		name, err, ok := loki.vm_run_test(vm, i)
+		if ok {
+			fmt.printf("PASS  %s\n", name)
+			passed += 1
+		} else {
+			fmt.printf("FAIL  %s\n  %s\n", name, err)
+		}
+	}
+	fmt.printf("%d/%d tests passed\n", passed, total)
+	return 0 if passed == total else 1
 }
 
 run_main :: proc(vm: ^loki.VM) -> int {
