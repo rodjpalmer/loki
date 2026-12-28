@@ -31,6 +31,21 @@ dir_of :: proc(path: string) -> string {
 	return path[:i + 1]
 }
 
+// A model names its buffers and images. The script must be allowed to read those too.
+@(private)
+gltf_may_read :: proc(vm: ^loki.VM, data: ^cgltf.data, dir: string) -> bool {
+	inside :: proc(vm: ^loki.VM, uri: cstring, dir: string) -> bool {
+		if uri == nil || strings.has_prefix(string(uri), "data:") do return true
+		decoded := strings.clone_to_cstring(string(uri), context.temp_allocator)
+		_ = cgltf.decode_uri(([^]u8)(rawptr(decoded)))
+		return loki.vm_path_from(vm, dir, string(uri)) && loki.vm_path_from(vm, dir, string(decoded))
+	}
+	if vm.root == "" && vm.bastion == nil do return true
+	for b in data.buffers do if !inside(vm, b.uri, dir) do return false
+	for i in data.images do if !inside(vm, i.uri, dir) do return false
+	return true
+}
+
 @(private)
 gltf_node_world :: proc(node: ^cgltf.node) -> Mat4 {
 	if node == nil do return linalg.MATRIX4F32_IDENTITY
@@ -216,6 +231,7 @@ load_gltf_mesh :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	data, res := cgltf.parse_file(opts, path_c)
 	if res != .success do return gltf_fail(vm, path, res)
 	defer cgltf.free(data)
+	if !gltf_may_read(vm, data, dir_of(path)) do return loki.vm_path_denied(vm, "a file that it refers to")
 	if lres := cgltf.load_buffers(opts, data, path_c); lres != .success {
 		return gltf_fail(vm, path, lres)
 	}
@@ -260,6 +276,7 @@ load_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	data, res := cgltf.parse_file(opts, path_c)
 	if res != .success do return gltf_fail(vm, path, res)
 	defer cgltf.free(data)
+	if !gltf_may_read(vm, data, dir_of(path)) do return loki.vm_path_denied(vm, "a file that it refers to")
 	if lres := cgltf.load_buffers(opts, data, path_c); lres != .success {
 		return gltf_fail(vm, path, lres)
 	}

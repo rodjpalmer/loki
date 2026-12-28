@@ -101,12 +101,14 @@ Column_Table_Entry :: struct {
 	hot:          Col_Segment,
 	segments:     [dynamic]Col_Segment,
 	last_pruned:  int,
+	owner:        loki.Owner,
 	closed:       bool,
 }
 
 Batch_Entry :: struct {
 	schema: []Col_Field,
 	seg:    Col_Segment,
+	owner:  loki.Owner,
 	closed: bool,
 }
 
@@ -370,6 +372,7 @@ column_shutdown :: proc() {
 		delete(t.segments)
 		free_schema(t.schema)
 		delete(t.name)
+		loki.owner_free(t.owner)
 		free(t)
 	}
 	delete(col_tables)
@@ -378,6 +381,7 @@ column_shutdown :: proc() {
 	for _, b in col_batches {
 		col_seg_destroy(&b.seg)
 		free_schema(b.schema)
+		loki.owner_free(b.owner)
 		free(b)
 	}
 	delete(col_batches)
@@ -385,20 +389,20 @@ column_shutdown :: proc() {
 }
 
 @(private)
-get_col_table_locked :: proc(v: loki.Value) -> (^Column_Table_Entry, bool) {
+get_col_table_locked :: proc(vm: ^loki.VM, v: loki.Value) -> (^Column_Table_Entry, bool) {
 	f, ok := loki.struct_field(v, "id")
 	if !ok do return nil, false
 	e, found := col_tables[loki.as_int(f)]
-	if !found || e.closed do return nil, false
+	if !found || e.closed || !loki.vm_may_use(vm, e.owner) do return nil, false
 	return e, true
 }
 
 @(private)
-get_batch_locked :: proc(v: loki.Value) -> (^Batch_Entry, bool) {
+get_batch_locked :: proc(vm: ^loki.VM, v: loki.Value) -> (^Batch_Entry, bool) {
 	f, ok := loki.struct_field(v, "id")
 	if !ok do return nil, false
 	e, found := col_batches[loki.as_int(f)]
-	if !found || e.closed do return nil, false
+	if !found || e.closed || !loki.vm_may_use(vm, e.owner) do return nil, false
 	return e, true
 }
 
@@ -424,6 +428,7 @@ col_create_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if err != "" do return loki.vm_fail(vm, .Invalid, "column_table: %s", err)
 
 	e := new(Column_Table_Entry, runtime.heap_allocator())
+	e.owner = loki.owner_make(vm)
 	e.name = strings.clone(name, runtime.heap_allocator())
 	e.schema = schema
 	e.sort_col = -1
@@ -446,7 +451,7 @@ col_create_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_set_sort_key :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	col_name := loki.as_string(a[1])
 	idx := find_col_index(t.schema, col_name)
@@ -459,7 +464,7 @@ col_set_sort_key :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_append :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	if loki.struct_field_count(a[1]) != len(t.schema) {
 		return loki.vm_fail(vm, .Invalid, "append to '%s': row does not match schema (%d fields)", t.name, len(t.schema))
@@ -477,7 +482,7 @@ col_append :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_append_many :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	if a[1].kind != .Slice do return loki.vm_fail(vm, .Invalid, "append_many to '%s': expected a slice of rows", t.name)
 	nrows := loki.slice_len(a[1])
@@ -544,7 +549,7 @@ col_flush_locked :: proc(t: ^Column_Table_Entry) {
 col_flush :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	col_flush_locked(t)
 	return {}
@@ -554,7 +559,7 @@ col_flush :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_row_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.int_value(0)
 	total := t.hot.n_rows
 	for s in t.segments do total += s.n_rows
@@ -565,7 +570,7 @@ col_row_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_segment_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.int_value(0)
 	return loki.int_value(i64(len(t.segments)))
 }
@@ -574,7 +579,7 @@ col_segment_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_last_pruned :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.int_value(0)
 	return loki.int_value(i64(t.last_pruned))
 }
@@ -583,7 +588,7 @@ col_last_pruned :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_clear :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return {}
 	col_seg_destroy(&t.hot)
 	for &s in t.segments do col_seg_destroy(&s)
@@ -597,7 +602,7 @@ col_clear :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 col_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return {}
 	col_seg_destroy(&t.hot)
 	for &s in t.segments do col_seg_destroy(&s)
@@ -692,7 +697,7 @@ rd_str :: proc(r: ^Bin_Reader) -> string {
 col_save :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	path := loki.as_string(a[1])
 
@@ -802,6 +807,7 @@ col_load_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 
 	e := new(Column_Table_Entry, runtime.heap_allocator())
+	e.owner = loki.owner_make(vm)
 	e.name = strings.clone(tname, runtime.heap_allocator())
 	e.schema = schema
 	e.sort_col = sort_encoded - 1
@@ -893,6 +899,7 @@ col_load_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 register_batch_locked :: proc(vm: ^loki.VM, schema: []Col_Field, seg: Col_Segment, row_t: ^loki.Type) -> loki.Value {
 	be := new(Batch_Entry, runtime.heap_allocator())
+	be.owner = loki.owner_make(vm)
 	be.schema = schema
 	be.seg = seg
 	id := col_next_id
@@ -910,7 +917,7 @@ register_batch_locked :: proc(vm: ^loki.VM, schema: []Col_Field, seg: Col_Segmen
 col_to_batch :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	t, ok := get_col_table_locked(a[0])
+	t, ok := get_col_table_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 	rt_f, _ := loki.struct_field(a[0], "row_type")
 	row_t := loki.as_type(rt_f)
@@ -936,7 +943,7 @@ col_to_batch :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_len :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.int_value(0)
 	return loki.int_value(i64(b.seg.n_rows))
 }
@@ -945,7 +952,7 @@ batch_len :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_columns :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_new_slice(vm, "string", nil)
 	items := make([]loki.Value, len(b.schema), context.temp_allocator)
 	for f, i in b.schema do items[i] = loki.vm_string(vm, f.name)
@@ -978,7 +985,7 @@ col_as_i64 :: #force_inline proc(cb: ^Col_Buf, row: int) -> i64 {
 batch_col_f32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	cname := loki.as_string(a[1])
 	ci := find_col_index(b.schema, cname)
@@ -997,7 +1004,7 @@ batch_col_f32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_col_i32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	cname := loki.as_string(a[1])
 	ci := find_col_index(b.schema, cname)
@@ -1012,7 +1019,7 @@ batch_col_i32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_col_f64 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	cname := loki.as_string(a[1])
 	ci := find_col_index(b.schema, cname)
@@ -1027,7 +1034,7 @@ batch_col_f64 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_col_i64 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	cname := loki.as_string(a[1])
 	ci := find_col_index(b.schema, cname)
@@ -1044,7 +1051,7 @@ batch_col_i64 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_pack_f32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	names := loki.as_slice(a[1])
 	k := len(names)
@@ -1076,7 +1083,7 @@ batch_pack_f32 :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_downsample_lttb :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 	rt_f, _ := loki.struct_field(a[0], "row_type")
 	row_t := loki.as_type(rt_f)
@@ -1154,7 +1161,7 @@ batch_downsample_lttb :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_arrow_info :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return loki.vm_string(vm, "Batch(closed)")
 	sb := strings.builder_make(context.temp_allocator)
 	fmt.sbprintf(&sb, "ArrowBatch(rows=%d, cols=[", b.seg.n_rows)
@@ -1170,7 +1177,7 @@ batch_arrow_info :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 batch_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
-	b, ok := get_batch_locked(a[0])
+	b, ok := get_batch_locked(vm, a[0])
 	if !ok do return {}
 	col_seg_destroy(&b.seg)
 	b.closed = true
@@ -1602,7 +1609,7 @@ run_column_table_query :: proc(vm: ^loki.VM, plan: ^loki.Query_Plan, sources, pa
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
 
-	t, ok := get_col_table_locked(sources[0])
+	t, ok := get_col_table_locked(vm, sources[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "column table is closed")
 
 	segs := make([dynamic]^Col_Segment, 0, len(t.segments) + 1, context.temp_allocator)
@@ -1618,7 +1625,7 @@ run_batch_query :: proc(vm: ^loki.VM, plan: ^loki.Query_Plan, sources, params: [
 	sync.mutex_lock(&col_mu)
 	defer sync.mutex_unlock(&col_mu)
 
-	b, ok := get_batch_locked(sources[0])
+	b, ok := get_batch_locked(vm, sources[0])
 	if !ok do return loki.vm_fail(vm, .Closed, "batch is closed")
 
 	segs := [1]^Col_Segment{&b.seg}
@@ -1673,11 +1680,11 @@ run_column_engine :: proc(
 			// Load right-hand ColumnTable or Batch into a temporary segment.
 			r_schema: []Col_Field
 			r_segs := make([dynamic]^Col_Segment, context.temp_allocator)
-			if rt, rok := get_col_table_locked(sources[st.source_idx]); rok {
+			if rt, rok := get_col_table_locked(vm, sources[st.source_idx]); rok {
 				r_schema = rt.schema
 				for i in 0 ..< len(rt.segments) do append(&r_segs, &rt.segments[i])
 				if rt.hot.n_rows > 0 do append(&r_segs, &rt.hot)
-			} else if rb, bok := get_batch_locked(sources[st.source_idx]); bok {
+			} else if rb, bok := get_batch_locked(vm, sources[st.source_idx]); bok {
 				r_schema = rb.schema
 				append(&r_segs, &rb.seg)
 			} else {

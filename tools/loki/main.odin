@@ -28,6 +28,8 @@
 //                            refresh rate, through vsync)
 //     -tick:N                call tick() N times a second (default 60)
 //     -collection:name=dir   add an import collection: import "name:module";
+//     -bastion:...           limit what the script can do to the system: see USAGE
+//                            and doc/API/bastion.md
 //     -check                 compile only: report errors and exit
 //     -test                  run all `test "..." { ... }` blocks and exit
 //     -i, -repl              start the prompt, after the script if there is one
@@ -52,6 +54,7 @@ import "core:strconv"
 import "core:strings"
 import "core:time"
 import loki "../../loki"
+import loki_bastion "../../loki/bastion"
 import loki_modules "../../loki/modules"
 import loki_repl "../../loki/repl"
 import loki_sdl3 "../../loki/sdl3"
@@ -62,6 +65,18 @@ USAGE :: `usage: loki [options] [script.loki [-- script args...]]
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
   -collection:name=dir   add an import collection (import "name:module";)
+  -bastion:strict        the script may only compute and print, plus what these allow:
+  -bastion:root=DIR        files in this folder, which is "/" for the script,
+                           and which the script itself is in
+  -bastion:read=PATHS      with a root: only these in there, like /assets,/saves
+  -bastion:write=PATHS       (-bastion:read alone: nothing can be written)
+  -bastion:allow-net=HOSTS connect to these: api.example.com:443,*.example.org,10.0.0.0/8
+  -bastion:allow-listen=HOSTS  listen on these: localhost:8080
+  -bastion:allow-env=NAMES read these environment variables: LANG,GAME_*
+  -bastion:allow-exec=PROGRAMS run these programs (not with a root)
+  -bastion:allow=THINGS    clipboard, desktop, asm, set_env (the last two not with a root)
+  -bastion:policy=FILE     the same as a JSON file
+  -bastion:log             tell what was denied
   -check                 compile only
   -test                  run all test "..." { ... } blocks
   -i, -repl              start the prompt, after running the script if there is one
@@ -85,6 +100,7 @@ run :: proc() -> int {
 	run_tests := false
 	run_repl := false
 	dis := ""
+	rules: ^loki_bastion.Profile
 	has_std := false
 	use_jit := true
 	collections: [dynamic][2]string
@@ -122,6 +138,12 @@ run :: proc() -> int {
 				return 2
 			}
 			loki_modules.clock.tick_rate = n
+		case strings.has_prefix(arg, "-bastion:"):
+			if rules == nil do rules = loki_bastion.make_profile()
+			if err := bastion_option(rules, arg[len("-bastion:"):]); err != "" {
+				fmt.eprintfln("loki: %s: %s", arg, err)
+				return 2
+			}
 		case arg == "-jit":
 			use_jit = true
 		case arg == "-no-jit":
@@ -162,6 +184,12 @@ run :: proc() -> int {
 		}
 	}
 	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+	if rules != nil {
+		if err := loki_bastion.apply(vm, rules); err != "" {
+			fmt.eprintln("loki:", err)
+			return 2
+		}
+	}
 
 	if script == "" {
 		return loki_repl.run(vm, "Loki")
@@ -213,7 +241,8 @@ run :: proc() -> int {
 		return 1
 	}
 	if run_repl {
-		src, _ := os.read_entire_file(script, context.allocator)
+		path := loki.vm_real_path(vm, script) or_else ""
+		src, _ := os.read_entire_file(path, context.allocator)
 		defer delete(src)
 		return loki_repl.run(vm, "Loki", script, string(src))
 	}
@@ -401,8 +430,41 @@ apply_vsync :: proc() {
 	clock.vsync_set = true
 }
 
+// One -bastion: option, without that. The first one denies everything else.
+bastion_option :: proc(rules: ^loki_bastion.Profile, option: string) -> (err: string) {
+	eq := strings.index_byte(option, '=')
+	name := option[:eq] if eq >= 0 else option
+	value := option[eq + 1:] if eq >= 0 else ""
+	if eq < 0 {
+		switch name {
+		case "strict": return ""
+		case "log":    return loki_bastion.allow(rules, "log", true)
+		}
+		return "unknown option, or it needs a value (see -help)"
+	}
+	if value == "" do return "it needs a value"
+	list := ""
+	switch name {
+	case "root":
+		rules.root = value // an argument of ours: it stays
+		return ""
+	case "policy":       return loki_bastion.read_file(rules, value)
+	case "read", "write": list = name
+	case "allow-net", "allow-listen", "allow-env", "allow-exec": list = name[len("allow-"):]
+	case "allow":
+	case: return "unknown option (see -help)"
+	}
+	for item in strings.split_iterator(&value, ",") {
+		if list != "" do err = loki_bastion.add(rules, list, item)
+		else do err = loki_bastion.allow(rules, item, true)
+		if err != "" do return
+	}
+	return ""
+}
+
 load :: proc(vm: ^loki.VM, script: string, run_init := true) -> bool {
-	src, err := os.read_entire_file(script, context.allocator)
+	path := loki.vm_real_path(vm, script) or_else ""
+	src, err := os.read_entire_file(path, context.allocator)
 	if err != nil {
 		fmt.eprintln("loki: can't read", script)
 		return false
@@ -424,7 +486,8 @@ Stamp :: struct {
 watch :: proc(vm: ^loki.VM) -> [dynamic]Stamp {
 	out: [dynamic]Stamp
 	for f in loki.vm_source_files(vm) {
-		append(&out, Stamp{strings.clone(f), modified(f)})
+		path := loki.vm_source_path(vm, f) or_else ""
+		append(&out, Stamp{strings.clone(path), modified(path)})
 	}
 	return out
 }

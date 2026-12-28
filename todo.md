@@ -4,10 +4,9 @@ Open work only. Finished items are removed; how things work is in [handover.md](
 
 ## Priorities, in order
 
-1. **Bastion (protected sandbox).** Expand the root jail into a capability-based sandbox where every system call routes through a pluggable `Bastion` interface that enforces safe rules (fail-closed, inherited by `spawn` and nested VMs). See [Bastion](#bastion-protected-sandbox) below.
-2. **`io.stream(from, to, bufsiz)`** between two `BinaryIO`s, with helpers to pick an efficient `bufsiz`.
-3. **Query language.** Engines beyond SQLite (Postgres and others), pluggable; in-memory statistics across queries, like numpy and ClickHouse.
-4. **Flesh out the `std` library.**
+1. **`io.stream(from, to, bufsiz)`** between two `BinaryIO`s, with helpers to pick an efficient `bufsiz`.
+2. **Query language.** Engines beyond SQLite (Postgres and others), pluggable; in-memory statistics across queries, like numpy and ClickHouse.
+3. **Flesh out the `std` library.**
 
 `loki-c -native` is left out of new features for now: it will be redone the way `loki-tp` was.
 
@@ -44,17 +43,8 @@ Single-threaded pause/resume functions (unlike `spawn`, which starts an OS threa
 
 ## Bastion (protected sandbox)
 
-All host/OS-touching operations route through a single pluggable `Bastion` interface attached to the `VM` (`vm.bastion`), returning `ErrorKind.Denied` when a rule rejects an action. Policies are **fail-closed**, **monotonically narrowed** (a child `spawn` worker or nested VM inherits the parent's policy and can only tighten it, never loosen it), and audit-loggable.
+What there is: [doc/API/bastion.md](doc/API/bastion.md). Still open:
 
-- [ ] **Pluggable `Bastion` interface (Odin core):**
-  - Single gatekeeper vtable covering: `fs_open` / `fs_stat` / `fs_mutate`, `import_resolve`, `net_connect` / `net_listen`, `proc_exec`, `env_read` / `env_write`, `sys_chdir`, `jit_asm`, `clipboard` / `desktop`, and `spawn_worker`.
-  - Built-in policy implementations: `AllowAll` (default unjailed dev mode), `DenyAll` (pure compute), `RulePolicy` (declarative capability rules / JSON profile), and custom host callbacks for embedding apps (virtualization, prompting, audit trails).
-  - Runner CLI flags (`-bastion:strict`, `-bastion:root=DIR`, `-bastion:policy=FILE`, `-bastion:allow-net=...`, `-bastion:allow-env=...`).
-- [ ] **Complete syscall coverage (no bypasses):**
-  - **Filesystem & paths:** root-jailed canonical path resolution (blocking `..` and symlink escapes, RO vs. RW path grants) applied uniformly across `loki:fs`, `import`, `loki:data` (SQLite + columnar files), `sdl:files` / `sdl3` asset loaders (`load_texture`, `load_font`, `load_sound`), and `loki:asm` binary writers.
-  - **Process & environment:** gate `sys.exec`, `sys.chdir`, `sys.env` / `sys.set_env` (allowlist or virtualized env so host secrets aren't exposed), `sys.exit`, and `sdl:desktop` (clipboard, open URL).
-  - **Network:** host/port/CIDR allowlists and bind restrictions across `loki:net`, `loki:http`, `loki:mqtt`, `loki:nats`, `loki:redis` (blocking loopback/LAN/cloud-metadata ranges by default).
-  - **Native execution & concurrency:** deny `loki:asm` JIT (`run`/`compile`/`load`) by default under Bastion; propagate Bastion policy automatically into `spawn()` workers and nested VMs.
 - [ ] **Resource limits (optional enforcement hooks):**
   - Instruction/step budget per call/frame, memory/allocation ceiling, max file/response sizes, max open handles/workers, and wall-clock/socket timeouts.
 

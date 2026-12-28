@@ -1,0 +1,21 @@
+// Modules: what `vm.Options.policy` lets a guest do (the bastion)
+import "loki:vm";
+string run(string body, string policy) {
+    vm.Options o = vm.Options{ .policy = policy };
+    return string(vm.exec("import \"loki:sys\"; import \"loki:fs\"; import \"loki:net\"; string! main() { " + body + " }", o) catch (e) { return string(e.kind) + ": " + e.message; });
+}
+int probe() {
+    if (run("try sys.exec([\"x\"]); return \"ran\";", "{}") != "Denied: sys.exec(): this script may not do that") return 1;
+    if (run("return \"[\" + sys.env(\"PATH\") + \"]\";", "{}") != "[]") return 2;
+    if (run("return \"[\" + sys.env(\"PATH\") + \"]\";", "{ env: ['PATH'] }") == "[]") return 3;
+    if (run("return try sys.cwd();", "{ root: '.' }") != "/") return 4;
+    if (run("try fs.local(\"C:/Windows\"); return \"\";", "{ root: '.' }") != "Denied: C:/Windows: this script may not use it") return 5;
+    if (!(run("try net.connect(\"127.0.0.1\", 9); return \"\";", "{ net: ['*'] }") like "Denied: *")) return 6;
+    if (!(run("return \"\";", "{ nett: [] }") like "Invalid: *nett*")) return 7;
+    vm.VM m = vm.create(vm.Options{ .policy = "{ spawn: false }" }) catch (e) { return 8; };
+    m.load("void w(MessageQueue io, Any s) {} void go() { spawn(w, null); }") catch (e) { return 9; };
+    bool stopped = false;
+    m.call("go", []) catch (e) { stopped = e.message like "*spawn: this script may not do that*"; };
+    return stopped ? 0 : 10;
+}
+int main() { return probe(); }

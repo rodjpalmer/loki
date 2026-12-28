@@ -252,7 +252,14 @@ visit_module :: proc(l: ^Loader, m: ^Module) -> bool {
 			dep.key = module_internal_key(l.vm, path) // reserved in load_modules
 			l.by_path[path] = dep
 		} else if !seen {
-			text, ok := l.vm.read_file(path, context.allocator)
+			text: string
+			real, ok := path, true
+			if l.vm.read_file == default_read_file do real, ok = import_path(l.vm, path)
+			if !ok {
+				l.err = fmt.aprintf("%s:%d: can't import \"%s\": this script may not use %s", m.path, line, spec, path)
+				return false
+			}
+			text, ok = l.vm.read_file(real, context.allocator)
 			if !ok {
 				l.err = fmt.aprintf("%s:%d: can't read module \"%s\" (looked for %s)", m.path, line, spec, path)
 				return false

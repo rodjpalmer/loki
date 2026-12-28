@@ -51,17 +51,20 @@ loki/                  package loki: the language
   bundle.odin          LOKIBIN1 self-extracting standalone executable bundle format (with bundle_windows.odin)
   host.odin            value conversion for programs made by loki-tp
   extension.odin       declarations added only to programs that need them (SDL3)
+  bastion.odin         the gate for everything that reaches the system (vm.bastion, vm_guard), owners of handles
+  root.odin            a folder as the whole disk: real and shown paths (with root_windows.odin, root_other.odin)
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
   asm/                 package loki_asm: loki:asm (x86-64 assembler, 8/16/32/64-bit + SIB + SSE2, W^X JIT with Win64/SysV ABI, ELF64/PE64)
     asm.odin encoder.odin parser.odin jit.odin jit_windows.odin jit_posix.odin binary.odin
+  bastion/bastion.odin package loki_bastion: policies for vm.bastion (JSON profiles, host rules)
   data/                package loki_data: loki:data (SQLite dynlib + ClickHouse/Arrow columnar)
-    data.odin sqlite.odin column.odin
+    data.odin sqlite.odin sqlite_guard.odin column.odin
   fs/                  package loki_fs: loki:fs (Path/File interfaces, local + zip/pak providers)
     fs.odin zip.odin
   net/                 package loki_net: loki:net (TCP+TLS 1.3), loki:http (+WebSockets), loki:nats, loki:redis, loki:mqtt
     net.odin net_windows.odin net_posix.odin http.odin nats.odin redis.odin mqtt.odin
   modules/             package loki_modules: registers everything below for the runner and loki-c, SDL3 as an extension; the frame clock
-    modules.odin clock.odin
+    modules.odin clock.odin vm.odin
   repl/repl.odin       package loki_repl: interactive Python-style REPL (hot-reload backed)
   sys/sys.odin         package loki_sys: loki:sys (args, env, cwd, stdio BinaryIO, exec)
   term/                package loki_term: loki:term (ANSI colors, TUI widgets, raw keys)
@@ -85,12 +88,12 @@ tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
 tools/vscode-loki/     VS Code extension (grammar, icons, snippets); build-vsix.ps1 packages it
 doc/API/ & doc/HOWTO/  API references and guides (plus doc/JIT.md)
 bench/                 everything that checks or measures; __main__.py is the entry point
-  tests/               regression tests: run.sh runs the .loki files with and without the JIT, tls/, runner.sh, loki_c.sh and loki_tp.sh
+  tests/               regression tests: run.sh runs the .loki files with and without the JIT, tls/, runner.sh, bastion.sh, loki_c.sh and loki_tp.sh
   features.py          every feature and program in every implementation -> features.md
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              demo, hello, sdl, loderunner, 3d, synth, ui, asm, noise_fly, files, saving, types, chat, cli, data, mqtt_data
+examples/              demo, hello, sdl, loderunner, 3d, synth, ui, asm, noise_fly, files, saving, types, chat, cli, data, mqtt_data, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
@@ -200,7 +203,8 @@ r, ok := loki.vm_call(vm, "update", loki.float_value(dt))
 | Values | `int_value`, `float_value`, `bool_value`, `vm_string`, `as_int`, `as_float`, `as_bool`, `as_string`, `as_slice`, `is_int`, `is_float`, `is_bool`, `is_string`, `vm_retain`, `vm_release` |
 | Structs, slices, maps | `vm_new_struct(vm, "vec2.Vec2")`, `struct_field`, `struct_set` (takes the reference), `vm_new_slice(vm, "float", items)` (takes ownership; null if the program has no such slice type), `vm_new_map`, `map_get`, `map_set`, `map_count`, `map_iterate` |
 | Threads | `queue_send`, `queue_try_recv`, `vm_spawn` |
-| Files | `vm_source_files(vm)` (main script + imports, for watchers) |
+| Files | `vm_source_files(vm)` (main script + imports, for watchers), `vm_source_path` (where one really is) |
+| Limits | `vm_set_root`, `vm_set_bastion`, `vm_guard`, `vm_guard_path`, `vm_path`, `vm_allows`, `owner_make`, `vm_may_use`; `loki_bastion.apply`, `deny_all` |
 
 Ownership: values passed to natives are borrowed; values returned are owned by the caller; `struct_set` takes a reference (retain a borrowed value first, as `g3d.textured` does). Natives raise script errors with `loki.vm_raise(vm, fmt, args..)` and return `{}`. Inside a native, `context.allocator` is the VM’s.
 
@@ -276,6 +280,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 - **`loki:fs` zip/pak provider** (`loki/fs/zip.odin`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives via `core:archive/zip`.
 - **`loki:time`** (`loki/time/`, package `loki_time`): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA names, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`locale_windows.odin` using Win32 `GetDateFormatEx`/`GetTimeFormatEx`/`GetLocaleInfoEx`, `locale_posix.odin` fallback).
 - **`loki:vm`** (`loki/modules/vm.odin`): VMs inside a script. It lives in `loki_modules` because a guest that isn't isolated gets every module. `vm_copy_value` moves values between two programs: the message encoding of `spawn` copies them, then `migrate_value(across = true)` maps their types by name and layout without adding types to the target, which running workers may be reading. A guest's `user_data` points to its `Guest`. `std` is embedded for guests that are isolated or in a standalone executable.
+- **The bastion** (`loki/bastion.odin`, `loki/root.odin`, `loki/bastion/`; see [doc/API/bastion.md](doc/API/bastion.md)): `vm.bastion == nil` is the raw system. Otherwise `native_call`, which the VM, the JIT and `loki-tp`'s host calls all go through, asks it about natives marked with `vm_guard` or `vm_guard_path`, and gives them real paths. **Every new native that reaches the system needs one of those, or a call of `vm_path`/`vm_allows`; nothing checks that it has one**, so add a line to `bench/tests/bastion/escape.loki` as well. Bastions form a chain (`outer`), are shared by threads, and compare paths in the root of the VM they were set on. Handles are numbers that a script can make up, so databases, tables, connections and guests have an `Owner`. SQLite gets a VFS of its own for each guarded database (`sqlite_guard.odin`), because SQL and journals name files too.
 - **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by the runner): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runners pass args after `script.loki` (or `--`) to `sys.args()`, and lexer skips optional UTF-8 BOM + leading `#!` shebang lines.
 - **`sdl:audio` OGG support:** `vendor:stb/vorbis` wired into `sound_load` (decodes `.ogg` alongside `.wav`, zero extra DLLs).
 
@@ -295,7 +300,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 - `frame(float dt)` present: game mode. Optional `init()` (false aborts), `tick()` at a fixed rate, `shutdown()`. Hot reload of every source file; a runtime error pauses until a fix is saved.
 - otherwise `main()`: called once, an `int` result is the exit code.
 
-Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-check` (compile only), `-test` (run all `test "..." { ... }` blocks), `-repl` / `-i`, `-jit` / `-no-jit` (toggle automatic x86-64 numeric JIT, on by default), `-dis:function` (bytecode + JIT compile status/reason). Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
+Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while capped, paced with `SDL_DelayPrecise`, resync if more than 4 periods behind), `-tick:N` (default 60), `-collection:name=dir`, `-bastion:...` (see The bastion), `-check` (compile only), `-test` (run all `test "..." { ... }` blocks), `-repl` / `-i`, `-jit` / `-no-jit` (toggle automatic x86-64 numeric JIT, on by default), `-dis:function` (bytecode + JIT compile status/reason). Fixed-tick loop: an accumulator of real dt, at most 8 ticks per frame (more drops the backlog), `tick_alpha` = leftover / step. Script globals from the runner: `set_fps(int)`, `set_tick_rate(int)`, `tick_alpha()`, `ticks()`, `fps()`. Scripts that use them only run under the runner.
 
 **Build.** `build.bat` (Windows) builds `loki.exe` (`tools\loki`), `loki-c.exe` (`tools\loki-c`), and `loki-tp.exe` (`tools\loki-tp`) with `-o:speed` (extra flags are passed on, so `-debug` works, but a second `-o:` fails with “Previous flag set”), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` into `bin\`. The DLLs are linked with `/DELAYLOAD`, so they are loaded at the first SDL call; `sdl_ready` in `loki/modules` checks for them first, because a missing one would then crash. `build.sh` builds `bin/loki`, `bin/loki-c`, and `bin/loki-tp` with `-o:speed`. `loki-c` and `loki-tp` look for `std` and for Loki's source next to themselves, one folder up, and in the current folder, so they work from `bin/`.
 
@@ -317,6 +322,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `noise_fly/fly.loki` | runner | endless 3D noise landscape, chunks built by spawned functions |
 | `files`, `saving`, `types`, `chat`, `cli`, `data` | runner | files, serialisation, reflection, networking, terminal UI, queries |
 | `mqtt_data/mqtt_data.loki` | runner | JSON from an MQTT broker into a columnar table |
+| `sandbox/sandbox.loki` | runner | the bastion: two mods with a policy, one tries to get out |
 | `plugins/plugins.loki` | runner | `loki:vm`: isolated plugins, one that doesn't compile, one that fails |
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
 | `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |

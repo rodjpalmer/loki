@@ -932,6 +932,8 @@ bind_natives :: proc(vm: ^loki.VM) {
 		unlock()
 		return make_midi_handle(vm, id, mc)
 	})
+	loki.vm_guard_path(vm, "loki_audio.load_sample", .Fs_Open, 0)
+	loki.vm_guard_path(vm, "loki_audio.load_midi", .Fs_Open, 0)
 	bind(vm, "loki_audio.midi_snippet", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		clip, err := parse_midi_snippet(loki.as_string(a[0]), loki.as_float(a[1]))
 		if err != "" {

@@ -16,7 +16,7 @@ void! main() {
 }
 ```
 
-How to use it: [HOWTO — plugins and scripts in scripts](../HOWTO/plugins.md). Example: [`examples/plugins`](../../examples/plugins/plugins.loki).
+How to use it: [HOWTO — plugins and scripts in scripts](../HOWTO/plugins.md), [HOWTO — limit what a script can do](../HOWTO/sandbox.md). Example: [`examples/plugins`](../../examples/plugins/plugins.loki).
 
 ## Functions
 
@@ -31,6 +31,8 @@ How to use it: [HOWTO — plugins and scripts in scripts](../HOWTO/plugins.md). 
 |---|---|
 | `string name` | the script's name in messages; its imports are relative to it. Default: `"script"` |
 | `bool isolated` | only modules that can't reach files, the network or the system: the core ones (`loki:io`, `loki:json`, `loki:math`...), `loki:markdown`, `loki:time`, `loki:ui` and `std:`. No other file can be imported |
+| `string root` | a folder it can't leave: `/` in its paths. The same as a policy with only that, so it can do nothing else to the system either. Relative to the caller's folder |
+| `string policy` | what it may do to the system, as JSON: see [the bastion](bastion.md). Default: the same as the caller. It can only take away from that |
 | `bool capture` | keep what the script prints for `output()` instead of printing it |
 
 ## `vm.VM`
@@ -62,7 +64,7 @@ What goes in or out is copied, so the two sides never share an object. Numbers, 
 ## Limits
 
 - An isolated script still shares the process: it can loop for ever, or use up the memory. There is no limit on running time yet.
-- A script that isn't isolated can do everything the program can, and `sys.exit()` ends the whole program.
+- A script that isn't isolated and has no policy can do everything the program can, and `sys.exit()` ends the whole program.
 - VMs can be nested 8 deep.
 - `exec` and `call` don't run the frame loop of a script with `frame()`; call its functions yourself.
 - In a spawned function you can make VMs, but those can't use what only the main script may, such as a window.

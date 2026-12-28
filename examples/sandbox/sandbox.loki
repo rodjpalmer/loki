@@ -1,0 +1,29 @@
+// Runs two mods, each locked into a folder of its own with a policy:
+//
+//     loki examples/sandbox/sandbox.loki
+//
+// The policy is in policy.json, next to the mod. The nosy one tries to get out.
+import "loki:fs";
+import "loki:io";
+import "loki:sys";
+import "loki:vm";
+
+const string HERE = "examples/sandbox/mods/";
+
+string! read(string path) {
+    fs.LocalPath p = try fs.local(path);
+    fs.File f = try p.open("r");
+    defer f.close();
+    return try io.text(f).read_all();
+}
+
+void! run_mod(string name) {
+    print("--", name);
+    string policy = try read(HERE + name + "/policy.json");
+    vm.Options o = vm.Options{ .name = name, .policy = policy, .root = HERE + name };
+    print("result:", try vm.exec(try read(HERE + name + "/main.loki"), o));
+}
+
+void main() {
+    for (string name : ["notes", "nosy"]) run_mod(name) catch (e) { print("stopped:", e.message); };
+}

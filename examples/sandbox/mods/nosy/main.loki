@@ -1,0 +1,13 @@
+// Tries what it shouldn't. Every attempt fails.
+import "loki:fs";
+import "loki:net";
+import "loki:sys";
+int! main() {
+    fs.local("../../sandbox.loki") catch (e) { print("up:", e.message); };
+    fs.local("C:/Windows/win.ini") catch (e) { print("drive:", e.message); };
+    (try fs.local("/")).create("new.txt", "w") catch (e) { print("write:", e.message); };
+    net.connect("example.com", 80) catch (e) { print("connect:", e.message); };
+    print("PATH is \"" + sys.env("PATH") + "\"");
+    try sys.exec(["whoami"]);
+    return 0;
+}

@@ -198,6 +198,9 @@ register :: proc(vm: ^loki.VM) {
 		free_buf(a[0].i)
 		return {}
 	})
+
+	loki.vm_guard(vm, .Jit_Asm, -1, "asm.run", "asm.run_args", "asm.run_f64", "asm.compile", "asm.load", "asm.__buf_call_i64", "asm.__buf_call_f64", "asm.__buf_free")
+	for name in ([]string{"asm.write_elf64", "asm.write_pe64", "asm.write_elf64_src", "asm.write_pe64_src"}) do loki.vm_guard_path(vm, name, .Fs_Mutate, 1)
 }
 
 shutdown :: proc() {

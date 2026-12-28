@@ -268,6 +268,8 @@ def main():
     tools = Tools()
     probes = sorted((HERE / "features").glob("*.loki"))
     programs = sorted((ROOT / "examples").rglob("*.loki")) + sorted((HERE / "tests").rglob("*.loki"))
+    # these only mean something with the policy they are run with
+    programs = [p for p in programs if not {"bastion", "mods"} & set(p.parts)]
     wanted = lambda p: not args.names or any(n in p.relative_to(ROOT).as_posix() for n in args.names)
     jobs = [(feature, p) for p in probes if wanted(p)] + [(program, p) for p in programs if wanted(p)]
 

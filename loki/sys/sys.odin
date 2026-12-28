@@ -94,12 +94,19 @@ register :: proc(vm: ^loki.VM, script_args: []string = nil) {
 		return {}
 	})
 	loki.vm_bind(vm, "sys.cwd", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if vm.root != "" do return loki.vm_string(vm, vm.cwd)
 		dir, err := os.get_working_directory(context.temp_allocator)
 		if err != nil do return loki.vm_fail(vm, .Failed, "cwd: %v", err)
 		return loki.vm_string(vm, dir)
 	})
 	loki.vm_bind(vm, "sys.chdir", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if err := os.set_working_directory(loki.as_string(a[0])); err != nil {
+		if vm.root != "" { // the VM's own, not the process's
+			if loki.vm_set_cwd(vm, loki.as_string(a[0])) do return {}
+			return loki.vm_fail(vm, .NotFound, "chdir '%s': no such folder", loki.as_string(a[0]))
+		}
+		path, allowed := loki.vm_path(vm, loki.as_string(a[0]), .Sys_Chdir)
+		if !allowed do return loki.vm_path_denied(vm, loki.as_string(a[0]))
+		if err := os.set_working_directory(path); err != nil {
 			return loki.vm_fail(vm, .NotFound, "chdir '%s': %v", loki.as_string(a[0]), err)
 		}
 		return {}
@@ -152,4 +159,8 @@ register :: proc(vm: ^loki.VM, script_args: []string = nil) {
 		}
 		return {}
 	})
+	loki.vm_guard(vm, .Env_Read, 0, "sys.env", "sys.has_env")
+	loki.vm_guard(vm, .Env_Write, 0, "sys.set_env")
+	loki.vm_guard(vm, .Proc_Exec, 0, "sys.exec")
+	loki.vm_guard(vm, .Sys_Exit, -1, "sys.exit")
 }

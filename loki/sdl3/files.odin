@@ -93,14 +93,29 @@ register_files :: proc(vm: ^loki.VM) {
 		return load_failed(vm, a[0])
 	})
 	loki.vm_bind(vm, "files.save_dir", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if vm.root != "" { // its own folder for this, inside the root
+			dir := strings.concatenate({"/", loki.as_string(a[0]), "/", loki.as_string(a[1])}, context.temp_allocator)
+			real, ok := loki.vm_path(vm, dir, .Fs_Mutate)
+			if !ok do return loki.vm_path_denied(vm, dir)
+			if !SDL.CreateDirectory(strings.clone_to_cstring(real, context.temp_allocator)) do return sdl_failed(vm, "no folder for saves")
+			return loki.vm_string(vm, strings.concatenate({strings.trim_right(loki.vm_shown_path(vm, real), "/"), "/"}, context.temp_allocator))
+		}
+		if !loki.vm_allows(vm, {op = .Fs_Mutate, what = "save_dir"}) do return loki.vm_path_denied(vm, "save_dir()")
 		p := SDL.GetPrefPath(cstr(a[0]), cstr(a[1]))
 		if p == nil do return sdl_failed(vm, "no folder for saves")
 		defer SDL.free(p)
 		return loki.vm_string(vm, string(cstring(p)))
 	})
 	loki.vm_bind(vm, "files.base_dir", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if vm.root != "" do return loki.vm_string(vm, "/")
 		return loki.vm_string(vm, string(SDL.GetBasePath()))
 	})
+	for name in ([]string{"files.exists", "files.is_dir", "files.size", "files.modified", "files.list", "files.find"}) do loki.vm_guard_path(vm, name, .Fs_Stat, 0)
+	for name in ([]string{"files.write_text", "files.make_dir", "files.remove"}) do loki.vm_guard_path(vm, name, .Fs_Mutate, 0)
+	loki.vm_guard_path(vm, "files.read_text", .Fs_Open, 0)
+	loki.vm_guard_path(vm, "files.rename", .Fs_Mutate, 0, 1)
+	loki.vm_guard_path(vm, "files.copy", .Fs_Open, 0)
+	loki.vm_guard_path(vm, "files.copy", .Fs_Mutate, 1)
 }
 
 @(private)

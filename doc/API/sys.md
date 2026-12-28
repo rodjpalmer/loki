@@ -20,6 +20,8 @@ import "loki:sys";
 | `ExecResult! exec(string[] cmd)` | Runs a subprocess (`cmd[0]` = executable, `cmd[1:]` = args) and captures stdout/stderr |
 | `StdStream stdin()`, `stdout()`, `stderr()` | Standard streams implementing `io.BinaryIO` (wrap with `io.text(...)` for lines) |
 
+With a [policy](bastion.md) these are limited: `env` only knows the variables it allows, `cwd` and `chdir` stay inside the root, and `exec`, `set_env` and `exit` may be denied.
+
 ## `sys.ExecResult`
 
 | Field | Notes |

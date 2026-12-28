@@ -1,0 +1,8 @@
+// Writes to its data folder, the only one it may change.
+import "loki:fs";
+string! main() {
+    fs.File f = try (try fs.local("/data")).create("note.txt", "w");
+    try f.write(binary("Written by the notes mod.\n"));
+    f.close();
+    return "wrote /data/note.txt";
+}

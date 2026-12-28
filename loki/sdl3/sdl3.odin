@@ -47,6 +47,9 @@ register :: proc(vm: ^loki.VM) {
 	register_files(vm)
 	register_gpu(vm)
 	register_g3d(vm)
+	for name in ([]string{"load_font", "load_texture", "load_sound", "audio.load", "desktop.set_icon", "gpu.load_shader", "g3d.load_obj", "g3d.load_gltf", "g3d.load_gltf_mesh"}) {
+		loki.vm_guard_path(vm, name, .Fs_Open, 0)
+	}
 }
 
 // Frees everything the scripts created, closes the window and shuts SDL

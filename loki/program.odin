@@ -174,6 +174,7 @@ Func :: struct {
 	decl:     ^Func_Decl,
 	file:     string,
 	ref:      ^Func_Obj, // immortal plain reference, created on first use
+	native_guard: Guard, // see bastion.odin
 	native_safe: bool,   // native may run on a spawned worker thread
 	n_captures:     int,  // lambdas
 	is_lambda:      bool,

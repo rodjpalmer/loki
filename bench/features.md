@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (49) | 49 | 49 | 49 | 14 | 49 |
-| Programs (29) | 21 | 21 | 13 | 1 | 21 |
+| Features (50) | 50 | 50 | 50 | 14 | 50 |
+| Programs (35) | 27 | 26 | 18 | 1 | 26 |
 
 ## Numbers
 
@@ -96,6 +96,7 @@ How many work:
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | no | yes |
 | `loki:asm` | yes | yes | yes | no | yes |
+| what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | no | yes |
 | `loki:data` tables | yes | yes | yes | no | yes |
 | `loki:encode`, `loki:compress` | yes | yes | yes | no | yes |
 | `loki:io`, `loki:fs` | yes | yes | yes | no | yes |
@@ -121,7 +122,10 @@ How many work:
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | no | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | no | loads |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | no | loads |
-| `examples/plugins/plugins.loki` | no | no | no | no | no |
+| `examples/plugins/plugins.loki` | yes | yes | yes | no | yes |
+| `examples/sandbox/mods/nosy/main.loki` | yes | yes | yes | no | yes |
+| `examples/sandbox/mods/notes/main.loki` | no | no | no | no | no |
+| `examples/sandbox/sandbox.loki` | yes | yes | yes | no | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | no | yes |
 | `examples/sdl/game.loki` | yes | yes | yes | no | yes |
 | `examples/synth/song.loki` | yes | yes | yes | no | yes |
@@ -135,6 +139,9 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `bench/tests/argparse.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `bench/tests/asm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/bastion/escape.loki` | yes | no | no | no | no |
+| `bench/tests/bastion/host.loki` | yes | yes | yes | no | yes |
+| `bench/tests/bastion/rules.loki` | yes | yes | yes | no | yes |
 | `bench/tests/jit.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `bench/tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
 | `bench/tests/query_nan.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
@@ -151,11 +158,16 @@ The first error of everything that says `no`, and what it stops.
 
 **Interpreter**
 
-- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`
+- error: data: doesn't exist: `examples/sandbox/mods/notes/main.loki`
+
+**JIT**
+
+- the output differs from the interpreter's: `bench/tests/bastion/escape.loki`
 
 **Bundle**
 
-- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`
+- builds, but the interpreter can't run it to compare with: `examples/sandbox/mods/notes/main.loki`
+- exit code 0, output differs from the interpreter's: `bench/tests/bastion/escape.loki`
 
 **Native**
 
@@ -174,16 +186,16 @@ The first error of everything that says `no`, and what it stops.
 - native function 'parse_int' is not available in -native mode: `T!`, `try`, `catch`
 - function 'probe' (line 6): unsupported (Collect): reclaiming reference cycles
 - native function 'chars' is not available in -native mode: the `std:` collection; `examples/hello/hello.loki`
-- no module `loki:asm`: `loki:asm`; `examples/asm/jit_demo.loki`; `bench/tests/asm.loki`
-- no module `loki:data`: `loki:data` tables; `examples/data/data_demo.loki`
+- no module `loki:asm`: `loki:asm`; `examples/asm/jit_demo.loki`; `bench/tests/asm.loki`; `bench/tests/bastion/escape.loki`
+- no module `loki:vm`: what `vm.Options.policy` lets a guest do (the bastion); `loki:vm`; `bench/tests/vm.loki`
+- no module `loki:data`: `loki:data` tables; `examples/data/data_demo.loki`; `bench/tests/bastion/host.loki`; `bench/tests/bastion/rules.loki`
 - native function 'encode.hex_encode' is not available in -native mode: `loki:encode`, `loki:compress`
-- no module `loki:fs`: `loki:io`, `loki:fs`; `examples/files/files.loki`; `examples/plugins/plugins.loki`; `examples/saving/saving.loki`
+- no module `loki:fs`: `loki:io`, `loki:fs`; `examples/files/files.loki`; `examples/plugins/plugins.loki`; `examples/sandbox/mods/nosy/main.loki`; `examples/sandbox/mods/notes/main.loki`; `examples/sandbox/sandbox.loki`; `examples/saving/saving.loki`
 - native function 'json.encode' is not available in -native mode: `loki:json`
 - no module `loki:net`: `loki:net`; `examples/chat/chat.loki`; `bench/tests/tls/handshake.loki`; `bench/tests/tls/timeouts.loki`
 - native function 'regex.compile' is not available in -native mode: `loki:regex`
 - no module `loki:sys`: `loki:sys`; `examples/cli/cli_demo.loki`
 - no module `loki:time`: `loki:time`
-- no module `loki:vm`: `loki:vm`; `bench/tests/vm.loki`
 - no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/daft/daft.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
 - loderunner.loki:97: expected a declaration, got 'Event': `examples/loderunner/loderunner.loki`
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
@@ -195,4 +207,5 @@ The first error of everything that says `no`, and what it stops.
 
 **loki-tp**
 
-- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`
+- builds, but the interpreter can't run it to compare with: `examples/sandbox/mods/notes/main.loki`
+- exit code 0, output differs from the interpreter's: `bench/tests/bastion/escape.loki`

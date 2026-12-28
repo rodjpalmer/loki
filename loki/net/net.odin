@@ -133,6 +133,7 @@ shutdown :: proc() {
 Entry :: struct {
 	sock:     net.TCP_Socket,
 	tls:      ^Tls_Conn, // non-nil for TLS connections
+	owner:    loki.Owner,
 	users:    int,       // calls using it now; guarded by table.mutex
 	closed:   bool,      // atomic
 }
@@ -150,7 +151,7 @@ table: Table
 
 // Takes over the socket. 0 if shutdown() has run.
 @(private)
-add :: proc(sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
+add :: proc(vm: ^loki.VM, sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
 	sync.mutex_lock(&table.mutex)
 	defer sync.mutex_unlock(&table.mutex)
 	if sync.atomic_load(&table.stopping) {
@@ -163,6 +164,8 @@ add :: proc(sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
 	e := new(Entry, runtime.heap_allocator())
 	e.sock = sock
 	e.tls = conn
+	e.tls = conn
+	e.owner = loki.owner_make(vm)
 	table.last += 1
 	table.entries[table.last] = e
 	return table.last
@@ -170,11 +173,12 @@ add :: proc(sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
 
 // The socket behind a script object, or nil if it is closed. Pair with release().
 @(private)
-acquire :: proc(self: loki.Value) -> ^Entry {
+acquire :: proc(vm: ^loki.VM, self: loki.Value) -> ^Entry {
 	h, _ := loki.struct_field(self, "handle")
 	sync.mutex_lock(&table.mutex)
 	defer sync.mutex_unlock(&table.mutex)
 	e := table.entries[loki.as_int(h)]
+	if e != nil && !loki.vm_may_use(vm, e.owner) do return nil
 	if e != nil do e.users += 1
 	return e
 }
@@ -204,6 +208,7 @@ retire :: proc(e: ^Entry) -> (unused: bool) {
 destroy :: proc(e: ^Entry) {
 	if e.tls != nil do tls_destroy(e.tls)
 	else do net.close(e.sock)
+	loki.owner_free(e.owner)
 	free(e, runtime.heap_allocator())
 }
 
@@ -303,7 +308,7 @@ new_connection :: proc(vm: ^loki.VM, sock: net.TCP_Socket, peer: net.Endpoint, c
 			return loki.vm_fail(vm, kind, "%s", text)
 		}
 	}
-	h := add(sock, conn)
+	h := add(vm, sock, conn)
 	if h == 0 do return closed(vm)
 	v := loki.vm_new_struct(vm, "net.Connection")
 	loki.struct_set(v, "handle", loki.int_value(h))
@@ -330,6 +335,12 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 	if host == "" do return loki.vm_fail(vm, .Invalid, "no host given")
 	if port < 1 || port > 65535 do return loki.vm_fail(vm, .Invalid, "port %d is not 1 to 65535", port)
 
+	not_allowed :: proc(vm: ^loki.VM, host: string, port: i64) -> loki.Value {
+		return loki.vm_fail(vm, .Denied, "%s:%d: this script may not connect to it", host, port)
+	}
+	ask := loki.Request{op = .Net_Connect, what = host, port = int(port)}
+	if !loki.vm_allows(vm, ask) do return not_allowed(vm, host, port)
+
 	// Up to one address of each family: a server may listen on either.
 	addrs: [2]net.Address
 	if host == "localhost" {
@@ -344,8 +355,13 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 
 	d := deadline(CONNECT_MS)
 	state := Connect_State.Failed
+	allowed := false
 	for addr in addrs {
 		if addr == nil do continue
+		// The address itself: the name may stand for something else by now
+		ask.address = net.address_to_string(addr, context.temp_allocator)
+		if !loki.vm_allows(vm, ask) do continue
+		allowed = true
 		ep := net.Endpoint{addr, int(port)}
 		sock, s := dial(ep, d)
 		if s == .Connected {
@@ -360,6 +376,7 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 		if state == .Failed do state = s
 		if s == .Timed_Out || s == .Closed do break
 	}
+	if !allowed do return not_allowed(vm, host, port)
 	#partial switch state {
 	case .Refused:     return loki.vm_fail(vm, .Unreachable, "%s:%d: connection refused", host, port)
 	case .Unreachable: return loki.vm_fail(vm, .Unreachable, "%s:%d: can't reach the host", host, port)
@@ -413,7 +430,7 @@ conn_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	self, count := a[0], loki.as_int(a[1])
 	if count < 0 do return loki.vm_fail(vm, .Invalid, "count is negative")
-	e := acquire(self)
+	e := acquire(vm, self)
 	if e == nil do return closed(vm)
 	defer release(e)
 	if count == 0 do return loki.vm_binary(vm, nil)
@@ -444,7 +461,7 @@ conn_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 conn_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	self, data := a[0], loki.as_bytes(a[1])
-	e := acquire(self)
+	e := acquire(vm, self)
 	if e == nil do return closed(vm)
 	defer release(e)
 	limit := timeout_of(self)
@@ -473,7 +490,7 @@ conn_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 conn_finish :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	e := acquire(a[0])
+	e := acquire(vm, a[0])
 	if e == nil do return closed(vm)
 	defer release(e)
 	if err := net.shutdown(e.sock, .Send); err != nil do return loki.vm_fail(vm, .Closed, "connection lost")
@@ -484,7 +501,7 @@ conn_finish :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 
 @(private)
 handle_ready :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-	e := acquire(a[0])
+	e := acquire(vm, a[0])
 	if e == nil do return loki.bool_value(true) // the next call fails at once
 	defer release(e)
 	d := deadline(a[1].i)
@@ -498,6 +515,7 @@ close_handle :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	h, _ := loki.struct_field(a[0], "handle")
 	sync.mutex_lock(&table.mutex)
 	e, ok := table.entries[loki.as_int(h)]
+	ok = ok && loki.vm_may_use(vm, e.owner)
 	unused := false
 	if ok {
 		delete_key(&table.entries, loki.as_int(h))
@@ -524,6 +542,9 @@ listen :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if addr == nil do return loki.vm_fail(vm, .Invalid, "\"%s\" is not an address", host)
 	if port < 0 || port > 65535 do return loki.vm_fail(vm, .Invalid, "port %d is not 0 to 65535", port)
 
+	if !loki.vm_allows(vm, {op = .Net_Listen, what = host, address = net.address_to_string(addr, context.temp_allocator), port = int(port)}) {
+		return loki.vm_fail(vm, .Denied, "port %d: this script may not listen on it", port)
+	}
 	sock, err := net.listen_tcp({addr, int(port)})
 	if err != nil {
 		kind, text := describe(err)
@@ -536,7 +557,7 @@ listen :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	ep, ierr := net.bound_endpoint(sock)
 	if ierr != nil do ep = {addr, int(port)}
-	h := add(sock)
+	h := add(vm, sock)
 	if h == 0 do return closed(vm)
 	v := loki.vm_new_struct(vm, "net.Listener")
 	loki.struct_set(v, "handle", loki.int_value(h))
@@ -547,7 +568,7 @@ listen :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 listener_accept :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	e := acquire(a[0])
+	e := acquire(vm, a[0])
 	if e == nil do return loki.vm_fail(vm, .Closed, "the listener is closed")
 	defer release(e)
 	for {

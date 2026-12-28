@@ -6,6 +6,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import loki ".."
+import loki_bastion "../bastion"
 import loki_markdown "../markdown"
 import loki_time "../time"
 import loki_ui "../ui"
@@ -25,6 +26,8 @@ VM_MODULE :: `
 struct Options {
     string name;       // the script's name in messages, and imports are relative to it ("script")
     bool   isolated;   // only modules that can't reach files, the network or the system
+    string root;       // a folder it can't leave: "/" in its paths. Then it can do nothing else either
+    string policy;     // what it may do, as JSON (doc/API/bastion.md). Default: all that we may
     bool   capture;    // keep what it prints for output(), instead of printing it
 }
 
@@ -46,7 +49,7 @@ class VM {
 }
 
 VM! create(Options options = Options{}) {
-    return VM{ .id = try vm_create(options.name == "" ? "script" : options.name, options.isolated, options.capture) };
+    return VM{ .id = try vm_create(options.name == "" ? "script" : options.name, options.isolated, options.capture, options.root, options.policy) };
 }
 
 // Runs a whole script: loads it, and gives what its main() returns (null if it
@@ -60,7 +63,7 @@ Any! exec(string source, Options options = Options{}) {
     return try v.call("main", none);
 }
 
-extern int!   vm_create(string name, bool isolated, bool capture);
+extern int!   vm_create(string name, bool isolated, bool capture, string root, string policy);
 extern void!  vm_load(int id, string source);
 extern Any!   vm_call(int id, string name, Any[] args);
 extern bool   vm_has(int id, string name);
@@ -137,6 +140,7 @@ guest_free :: proc(g: ^Guest) {
 guest_enter :: proc(vm: ^loki.VM, id: loki.Value) -> ^Guest {
 	sync.mutex_lock(&guests_lock)
 	g := guests[id.i]
+	if g != nil && !loki.vm_may_use(vm, {g.vm.root, g.vm.bastion}) do g = nil
 	busy := g != nil && g.busy
 	if g != nil && !busy do g.busy = true
 	sync.mutex_unlock(&guests_lock)
@@ -164,6 +168,30 @@ guest_leave :: proc(g: ^Guest) {
 @(private)
 guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if guest_depth >= MAX_GUEST_DEPTH do return loki.vm_fail(vm, .Failed, "too many VMs inside each other (%d)", MAX_GUEST_DEPTH)
+	// Rules of its own come on top of ours, and paths in them are ours too.
+	rules: ^loki_bastion.Profile
+	given_root, given_policy := loki.as_string(a[3]), loki.as_string(a[4])
+	if given_root != "" || given_policy != "" {
+		rules = loki_bastion.make_profile()
+		rules.exit = false // it would end us
+		if given_policy != "" {
+			if err := loki_bastion.read(rules, given_policy); err != "" {
+				loki_bastion.destroy_profile(rules)
+				return loki.vm_fail(vm, .Invalid, "%s", err)
+			}
+		}
+		if given_root != "" do rules.root = given_root
+		if rules.root != "" {
+			// Our rules still count for everything in it
+			real, ok := loki.vm_real_path(vm, rules.root)
+			if !ok || !os.is_directory(real) {
+				fail := loki.vm_fail(vm, .NotFound, "%s: not a folder", rules.root)
+				loki_bastion.destroy_profile(rules)
+				return fail
+			}
+			rules.root = real // apply() is done with it before this goes away
+		}
+	}
 	context.allocator = runtime.heap_allocator()
 	g := new(Guest)
 	g.name = strings.clone(loki.as_string(a[0]))
@@ -185,6 +213,19 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		for name, dir in vm.collections {
 			if name == "std" && !os.is_directory(dir) do add_std(g.vm)
 			else do loki.vm_add_collection(g.vm, name, dir)
+		}
+	}
+	// Ours first, then its own
+	if vm.root != "" && (!loki.vm_set_root(g.vm, vm.root) || !loki.vm_set_cwd(g.vm, vm.cwd)) {
+		guest_free(g)
+		loki_bastion.destroy_profile(rules)
+		return loki.vm_fail(vm, .NotFound, "the root folder is gone")
+	}
+	g.vm.bastion = loki.bastion_retain(vm.bastion)
+	if rules != nil {
+		if err := loki_bastion.apply(g.vm, rules); err != "" {
+			guest_free(g)
+			return loki.vm_fail(vm, .Invalid, "%s", err)
 		}
 	}
 	sync.mutex_lock(&guests_lock)
@@ -315,6 +356,7 @@ guest_output :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 guest_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&guests_lock)
 	g := guests[a[0].i]
+	if g != nil && !loki.vm_may_use(vm, {g.vm.root, g.vm.bastion}) do g = nil
 	busy := g != nil && g.busy
 	if g != nil && !busy do delete_key(&guests, a[0].i)
 	sync.mutex_unlock(&guests_lock)

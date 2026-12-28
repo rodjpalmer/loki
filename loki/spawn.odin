@@ -2,6 +2,7 @@ package loki
 
 import "core:fmt"
 import "core:mem"
+import "core:strings"
 import "core:sync"
 import "core:thread"
 
@@ -614,6 +615,8 @@ Worker_Start :: struct {
 	threshold:  int,
 	use_jit:    bool,
 	user_data:  rawptr,
+	root, cwd:  string,
+	bastion:    ^Bastion,
 }
 
 // The Spawn instruction: stack [fn, state] -> queue.
@@ -621,6 +624,10 @@ Worker_Start :: struct {
 vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 	if fv.kind != .Func {
 		vm_raise(vm, "spawn of a null function")
+		return {}, false
+	}
+	if !vm_allows(vm, {op = .Spawn}) {
+		vm_raise(vm, "spawn: this script may not do that")
 		return {}, false
 	}
 	reap_workers(vm)
@@ -638,7 +645,8 @@ vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 	ws^ = Worker_Start{
 		allocator = vm.allocator, prog = vm.prog, msg = msg, ch = ch,
 		print_proc = vm.print_proc, threshold = vm.gc.threshold, use_jit = vm.use_jit,
-		user_data = vm.user_data,
+		user_data = vm.user_data, root = strings.clone(vm.root), cwd = strings.clone(vm.cwd),
+		bastion = bastion_retain(vm.bastion),
 	}
 	program_retain(vm.prog)
 
@@ -649,6 +657,9 @@ vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 		message_drop(msg, vm.allocator)
 		channel_unref(ch, 1)
 		channel_unref(ch, 0)
+		delete(ws.root)
+		delete(ws.cwd)
+		bastion_release(ws.bastion)
 		free(ws)
 		return {}, false
 	}
@@ -672,6 +683,9 @@ worker_main :: proc(t: ^thread.Thread) {
 	vm.is_worker = true
 	vm.use_jit = ws.use_jit
 	vm.user_data = ws.user_data // what print_proc may need
+	vm.root = ws.root
+	vm.cwd = ws.cwd
+	vm.bastion = ws.bastion
 	vm.prog = ws.prog // the reference taken in vm_spawn now belongs to this VM
 
 	prev := current_gc

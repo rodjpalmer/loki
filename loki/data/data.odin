@@ -223,6 +223,8 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "data.col_append_many", col_append_many)
 	loki.vm_bind(vm, "data.col_flush", col_flush)
 	loki.vm_bind(vm, "data.col_save", col_save)
+	loki.vm_guard_path(vm, "data.load_column_table", .Fs_Open, 0)
+	loki.vm_guard_path(vm, "data.col_save", .Fs_Mutate, 1)
 	loki.vm_bind(vm, "data.col_to_batch", col_to_batch)
 	loki.vm_bind(vm, "data.col_row_count", col_row_count)
 	loki.vm_bind(vm, "data.col_segment_count", col_segment_count)

@@ -57,6 +57,7 @@ For games and other scripts with SDL3:
 | `-fps:N` | at most N frames a second. Default: vsync |
 | `-tick:N` | call `tick` N times a second. Default: 60 |
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
+| `-bastion:strict`, `-bastion:root=DIR`, ... | limit what the script can do to the system: files only in one folder, chosen hosts, nothing else. See [the bastion](bastion.md) |
 | `-check` | compile only, and report errors. Runs no script code |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |

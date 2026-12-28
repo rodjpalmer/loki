@@ -56,6 +56,11 @@ SQLite_API :: struct {
 	column_text:       proc "c" (stmt: rawptr, i: c.int) -> [^]u8,
 	column_blob:       proc "c" (stmt: rawptr, i: c.int) -> rawptr,
 	column_bytes:      proc "c" (stmt: rawptr, i: c.int) -> c.int,
+	// Only for VMs that are limited (sqlite_guard.odin), may be nil
+	vfs_find:          proc "c" (name: cstring) -> ^Sq_Vfs,
+	vfs_register:      proc "c" (vfs: ^Sq_Vfs, default: c.int) -> c.int,
+	vfs_unregister:    proc "c" (vfs: ^Sq_Vfs) -> c.int,
+	set_authorizer:    proc "c" (db: rawptr, cb: proc "c" (user: rawptr, action: c.int, a, b, db, trigger: cstring) -> c.int, user: rawptr) -> c.int,
 }
 
 @(private) sq: SQLite_API
@@ -64,6 +69,8 @@ SQLite_API :: struct {
 @(private)
 SQLite_DB_Entry :: struct {
 	handle: rawptr,
+	owner:  loki.Owner,
+	vfs:    ^Guarded_Vfs, // only if the VM is limited
 	closed: bool,
 }
 
@@ -71,6 +78,7 @@ SQLite_DB_Entry :: struct {
 SQLite_Stmt_Entry :: struct {
 	handle: rawptr,
 	db_id:  i64,
+	owner:  loki.Owner,
 	closed: bool,
 }
 
@@ -155,6 +163,11 @@ ensure_sqlite :: proc() -> bool {
 		dynlib.unload_library(lib)
 		return false
 	}
+	found_all := true
+	load(lib, "sqlite3_vfs_find", &sq.vfs_find, &found_all)
+	load(lib, "sqlite3_vfs_register", &sq.vfs_register, &found_all)
+	load(lib, "sqlite3_vfs_unregister", &sq.vfs_unregister, &found_all)
+	load(lib, "sqlite3_set_authorizer", &sq.set_authorizer, &found_all)
 	sq.lib = lib
 	sq.loaded = true
 	return true
@@ -169,6 +182,7 @@ sqlite_shutdown :: proc() {
 		if !s.closed && s.handle != nil && sq.loaded {
 			sq.finalize(s.handle)
 		}
+		loki.owner_free(s.owner)
 		free(s)
 	}
 	delete(sq_stmts)
@@ -178,6 +192,8 @@ sqlite_shutdown :: proc() {
 		if !d.closed && d.handle != nil && sq.loaded {
 			sq.close_v2(d.handle)
 		}
+		loki.owner_free(d.owner)
+		vfs_destroy(d.vfs)
 		free(d)
 	}
 	delete(sq_dbs)
@@ -204,16 +220,16 @@ get_db_id :: proc(v: loki.Value) -> i64 {
 }
 
 @(private)
-get_db_locked :: proc(id: i64) -> (^SQLite_DB_Entry, bool) {
+get_db_locked :: proc(vm: ^loki.VM, id: i64) -> (^SQLite_DB_Entry, bool) {
 	e, ok := sq_dbs[id]
-	if !ok || e.closed || e.handle == nil do return nil, false
+	if !ok || e.closed || e.handle == nil || !loki.vm_may_use(vm, e.owner) do return nil, false
 	return e, true
 }
 
 @(private)
-get_stmt_locked :: proc(id: i64) -> (^SQLite_Stmt_Entry, bool) {
+get_stmt_locked :: proc(vm: ^loki.VM, id: i64) -> (^SQLite_Stmt_Entry, bool) {
 	e, ok := sq_stmts[id]
-	if !ok || e.closed || e.handle == nil do return nil, false
+	if !ok || e.closed || e.handle == nil || !loki.vm_may_use(vm, e.owner) do return nil, false
 	return e, true
 }
 
@@ -251,18 +267,32 @@ db_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if path == "" do return loki.vm_fail(vm, .Invalid, "database path cannot be empty (use \":memory:\" for in-memory)")
 
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
+	vfs: ^Guarded_Vfs
+	if vm.root != "" || vm.bastion != nil {
+		if path != ":memory:" {
+			real, ok := loki.vm_path(vm, path, .Fs_Open)
+			if !ok do return loki.vm_path_denied(vm, path)
+			cpath = strings.clone_to_cstring(loki.vm_shown_path(vm, real), context.temp_allocator)
+		}
+		vfs = vfs_make(vm)
+		if vfs == nil do return loki.vm_fail(vm, .Denied, "sqlite open '%s': this SQLite library can't be guarded", path)
+	}
 	handle: rawptr
 	flags := SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-	rc := sq.open_v2(cpath, &handle, flags, nil)
+	rc := sq.open_v2(cpath, &handle, flags, vfs.name if vfs != nil else nil)
 	if rc != SQLITE_OK {
 		msg := sq_err_str(handle)
 		if handle != nil do sq.close_v2(handle)
+		vfs_destroy(vfs)
 		return loki.vm_fail(vm, .Failed, "sqlite open '%s': %s", path, msg)
 	}
 	sq.busy_timeout(handle, 5000)
+	if vfs != nil do sq.set_authorizer(handle, guarded_authorizer, nil)
 
 	entry := new(SQLite_DB_Entry, runtime.heap_allocator())
 	entry.handle = handle
+	entry.owner = loki.owner_make(vm)
+	entry.vfs = vfs
 	id := sq_next_id
 	sq_next_id += 1
 	if sq_dbs == nil do sq_dbs = make(map[i64]^SQLite_DB_Entry, 8, runtime.heap_allocator())
@@ -277,7 +307,7 @@ db_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 db_exec :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	db, ok := get_db_locked(get_db_id(a[0]))
+	db, ok := get_db_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 
 	csql := strings.clone_to_cstring(loki.as_string(a[1]), context.temp_allocator)
@@ -297,7 +327,7 @@ db_prepare :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	id := get_db_id(a[0])
-	db, ok := get_db_locked(id)
+	db, ok := get_db_locked(vm, id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 
 	sql := loki.as_string(a[1])
@@ -309,6 +339,7 @@ db_prepare :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 
 	entry := new(SQLite_Stmt_Entry, runtime.heap_allocator())
+	entry.owner = loki.owner_make(vm)
 	entry.handle = stmt
 	entry.db_id = id
 	sid := sq_next_id
@@ -336,7 +367,7 @@ sql_type_for :: proc(t: ^loki.Type) -> (string, bool) {
 db_create_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	db, ok := get_db_locked(get_db_id(a[0]))
+	db, ok := get_db_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 
 	name := loki.as_string(a[1])
@@ -378,7 +409,7 @@ db_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	db_id := get_db_id(a[0])
-	if _, ok := get_db_locked(db_id); !ok {
+	if _, ok := get_db_locked(vm, db_id); !ok {
 		return loki.vm_fail(vm, .Closed, "database is closed")
 	}
 	name := loki.as_string(a[1])
@@ -399,7 +430,7 @@ db_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 db_changes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	db, ok := get_db_locked(get_db_id(a[0]))
+	db, ok := get_db_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.int_value(0)
 	return loki.int_value(i64(sq.changes(db.handle)))
 }
@@ -408,7 +439,7 @@ db_changes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 db_last_insert_id :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	db, ok := get_db_locked(get_db_id(a[0]))
+	db, ok := get_db_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.int_value(0)
 	return loki.int_value(sq.last_insert_rowid(db.handle))
 }
@@ -418,6 +449,7 @@ db_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	id := get_db_id(a[0])
+	if _, ok := get_db_locked(vm, id); !ok do return {}
 	// Close any statements belonging to this DB first.
 	for _, s in sq_stmts {
 		if s.db_id == id && !s.closed && s.handle != nil {
@@ -428,6 +460,8 @@ db_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	if db, ok := sq_dbs[id]; ok && !db.closed {
 		if db.handle != nil do sq.close_v2(db.handle)
+		vfs_destroy(db.vfs)
+		db.vfs = nil
 		db.handle = nil
 		db.closed = true
 	}
@@ -440,7 +474,7 @@ db_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_bind_int :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	if sq.bind_int64(s.handle, c.int(loki.as_int(a[1])), loki.as_int(a[2])) != SQLITE_OK {
 		return loki.vm_fail(vm, .Invalid, "bind_int failed at index %d", loki.as_int(a[1]))
@@ -452,7 +486,7 @@ stmt_bind_int :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_bind_float :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	if sq.bind_double(s.handle, c.int(loki.as_int(a[1])), loki.as_float(a[2])) != SQLITE_OK {
 		return loki.vm_fail(vm, .Invalid, "bind_float failed at index %d", loki.as_int(a[1]))
@@ -464,7 +498,7 @@ stmt_bind_float :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_bind_string :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	txt := loki.as_string(a[2])
 	ptr: rawptr = raw_data(txt) if len(txt) > 0 else &empty_byte
@@ -478,7 +512,7 @@ stmt_bind_string :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_bind_bytes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	bs := loki.as_bytes(a[2])
 	ptr: rawptr = raw_data(bs) if len(bs) > 0 else &empty_byte
@@ -492,7 +526,7 @@ stmt_bind_bytes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_bind_null :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	if sq.bind_null(s.handle, c.int(loki.as_int(a[1]))) != SQLITE_OK {
 		return loki.vm_fail(vm, .Invalid, "bind_null failed at index %d", loki.as_int(a[1]))
@@ -504,12 +538,12 @@ stmt_bind_null :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_step :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	rc := sq.step(s.handle)
 	if rc == SQLITE_ROW do return loki.bool_value(true)
 	if rc == SQLITE_DONE do return loki.bool_value(false)
-	db, _ := get_db_locked(s.db_id)
+	db, _ := get_db_locked(vm, s.db_id)
 	return loki.vm_fail(vm, .Failed, "sqlite step: %s", sq_err_str(db.handle if db != nil else nil))
 }
 
@@ -517,7 +551,7 @@ stmt_step :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_reset :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_fail(vm, .Closed, "statement is closed")
 	sq.reset(s.handle)
 	sq.clear_bindings(s.handle)
@@ -528,7 +562,7 @@ stmt_reset :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.int_value(0)
 	return loki.int_value(i64(sq.column_count(s.handle)))
 }
@@ -537,7 +571,7 @@ stmt_col_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_name :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_string(vm, "")
 	nm := sq.column_name(s.handle, c.int(loki.as_int(a[1])))
 	return loki.vm_string(vm, string(nm) if nm != nil else "")
@@ -547,7 +581,7 @@ stmt_col_name :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_is_null :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.bool_value(true)
 	return loki.bool_value(sq.column_type(s.handle, c.int(loki.as_int(a[1]))) == SQLITE_NULL)
 }
@@ -556,7 +590,7 @@ stmt_col_is_null :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_int :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.int_value(0)
 	return loki.int_value(sq.column_int64(s.handle, c.int(loki.as_int(a[1]))))
 }
@@ -565,7 +599,7 @@ stmt_col_int :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_float :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.float_value(0)
 	return loki.float_value(sq.column_double(s.handle, c.int(loki.as_int(a[1]))))
 }
@@ -574,7 +608,7 @@ stmt_col_float :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_string :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_string(vm, "")
 	col := c.int(loki.as_int(a[1]))
 	n := int(sq.column_bytes(s.handle, col))
@@ -587,7 +621,7 @@ stmt_col_string :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 stmt_col_bytes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
-	s, ok := get_stmt_locked(get_db_id(a[0]))
+	s, ok := get_stmt_locked(vm, get_db_id(a[0]))
 	if !ok do return loki.vm_binary(vm, nil)
 	col := c.int(loki.as_int(a[1]))
 	n := int(sq.column_bytes(s.handle, col))
@@ -601,7 +635,7 @@ stmt_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	id := get_db_id(a[0])
-	if s, ok := sq_stmts[id]; ok && !s.closed {
+	if s, ok := get_stmt_locked(vm, id); ok {
 		if s.handle != nil do sq.finalize(s.handle)
 		s.handle = nil
 		s.closed = true
@@ -664,7 +698,7 @@ table_insert :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	db_id, name, row_t := table_info(a[0])
-	db, ok := get_db_locked(db_id)
+	db, ok := get_db_locked(vm, db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 	if row_t == nil || row_t.kind != .Struct do return loki.vm_fail(vm, .Invalid, "table has no struct row type")
 	if loki.struct_field_count(a[1]) != len(row_t.fields) {
@@ -695,7 +729,7 @@ table_insert_many :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	db_id, name, row_t := table_info(a[0])
-	db, ok := get_db_locked(db_id)
+	db, ok := get_db_locked(vm, db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 	if row_t == nil || row_t.kind != .Struct do return loki.vm_fail(vm, .Invalid, "table has no struct row type")
 
@@ -742,7 +776,7 @@ table_count :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	db_id, name, _ := table_info(a[0])
-	db, ok := get_db_locked(db_id)
+	db, ok := get_db_locked(vm, db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 
 	sql := fmt.tprintf("SELECT COUNT(*) FROM %s", quote_ident(name))
@@ -763,7 +797,7 @@ table_drop :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	db_id, name, _ := table_info(a[0])
-	db, ok := get_db_locked(db_id)
+	db, ok := get_db_locked(vm, db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 	sql := fmt.tprintf("DROP TABLE IF EXISTS %s", quote_ident(name))
 	csql := strings.clone_to_cstring(sql, context.temp_allocator)
@@ -1039,7 +1073,7 @@ run_sqlite_query :: proc(vm: ^loki.VM, plan: ^loki.Query_Plan, sources, params: 
 	defer sync.mutex_unlock(&sq_mu)
 
 	db_id, t0_name, _ := table_info(sources[0])
-	db, ok := get_db_locked(db_id)
+	db, ok := get_db_locked(vm, db_id)
 	if !ok do return loki.vm_fail(vm, .Closed, "database is closed")
 
 	sb := SQL_Build{

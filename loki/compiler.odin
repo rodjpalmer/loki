@@ -269,6 +269,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			}
 			f.native = native.p
 			f.native_safe = native.thread_safe
+			f.native_guard = native.guard
 		}
 	}
 	// Value structs cannot contain themselves directly or indirectly.

@@ -13,6 +13,8 @@ lokitp_log=$(mktemp)
 sh bench/tests/loki_tp.sh "$cli" "${3:-bin/loki-tp}" >"$lokitp_log" 2>&1 & lokitp=$!
 runner_log=$(mktemp)
 sh bench/tests/runner.sh "$cli" >"$runner_log" 2>&1 & runner=$!
+bastion_log=$(mktemp)
+sh bench/tests/bastion.sh "$cli" >"$bastion_log" 2>&1 & bastion=$!
 for f in bench/tests/*.loki; do
     for jit in -jit -no-jit; do
         echo "== $f $jit"
@@ -41,10 +43,12 @@ else
 fi
 wait $runner || failed=1
 cat "$runner_log"
+wait $bastion || failed=1
+cat "$bastion_log"
 wait $lokic || failed=1
 cat "$lokic_log"
 wait $lokitp || failed=1
 cat "$lokitp_log"
-rm -f "$runner_log" "$lokic_log" "$lokitp_log"
+rm -f "$runner_log" "$bastion_log" "$lokic_log" "$lokitp_log"
 [ $failed = 0 ] && echo "all passed" || echo "FAILED"
 exit $failed

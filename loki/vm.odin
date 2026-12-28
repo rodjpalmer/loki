@@ -13,6 +13,7 @@ MAX_FRAMES :: 1024
 Native_Entry :: struct {
 	p:           Native_Proc,
 	thread_safe: bool, // may be called from spawned functions (worker threads)
+	guard:       Guard, // what to ask the bastion (bastion.odin)
 }
 
 Query_Backend_Entry :: struct {
@@ -57,6 +58,9 @@ VM :: struct {
 	module_keys: map[string]string,   // optional internal key override (e.g. "loki:audio" -> "loki_audio") (vm_add_module)
 	ext:         Extensions,          // declarations added when needed (vm_add_extension)
 	read_file:   Read_File_Proc,      // loads imported modules; default reads from disk
+	root:     string,                 // the folder scripts can't leave, or "" (root.odin)
+	cwd:      string,                 // with a root: where relative paths start
+	bastion:  ^Bastion,               // decides what scripts may do to the system. nil: everything (bastion.odin)
 	err:      string,
 	failed:  bool,
 
@@ -148,7 +152,7 @@ call_native :: proc(vm: ^VM, f: ^Func, argc: int) -> bool {
 		return false
 	}
 	args := vm.stack[vm.sp - argc:vm.sp]
-	r := f.native(vm, args)
+	r := native_call(vm, f, args)
 	for a in args do release(a)
 	vm.sp -= argc
 	if vm.failed {

@@ -3,6 +3,7 @@
 package loki_sdl3
 
 import "core:c"
+import "core:strings"
 import loki ".."
 import SDL "vendor:sdl3"
 import IMG "vendor:sdl3/image"
@@ -443,6 +444,13 @@ poll_event :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 
 	// A finished file dialog is reported like any other event.
 	if id, text, ok := dialog_take(); ok {
+		if vm.root != "" { // only what is inside
+			shown := make([dynamic]string, context.temp_allocator)
+			for path in strings.split_lines_iterator(&text) {
+				if p := loki.vm_shown_path(vm, path); p != "" do append(&shown, p)
+			}
+			text = strings.join(shown[:], "\n", context.temp_allocator)
+		}
 		set_event(vm, e, Event_Fields{type = .Dialog, id = i64(id), text = text})
 		return loki.bool_value(true)
 	}
@@ -483,7 +491,8 @@ poll_event :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 			f.type = .FocusLost
 		case .DROP_FILE:
 			f.type = .FileDropped
-			f.text = string(ev.drop.data)
+			f.text = loki.vm_shown_path(vm, string(ev.drop.data))
+			if f.text == "" do continue // outside the root
 			f.x, f.y = f64(ev.drop.x), f64(ev.drop.y)
 		case .GAMEPAD_ADDED:
 			slot := gamepad_added(ev.gdevice.which)

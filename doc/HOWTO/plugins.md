@@ -93,6 +93,8 @@ void! main() {
 }
 ```
 
+A plugin that needs some files or hosts, but not everything, gets a policy: see [Limit What a Script Can Do](sandbox.md#limit-a-plugin).
+
 Two things a plugin can still do to you, isolated or not: loop for ever, and use up the memory.
 
 ## Catch What It Prints

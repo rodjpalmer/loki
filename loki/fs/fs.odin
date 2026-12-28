@@ -171,6 +171,26 @@ field :: proc(v: loki.Value, name: string) -> string {
 	return loki.as_string(f)
 }
 
+// The real path in a field of a LocalPath, LocalFile, ZipPath or ZipFile. The
+// object has it the way scripts see it, and a script may have changed it, so this
+// asks every time. "" if the script may not.
+@(private)
+real_path :: proc(vm: ^loki.VM, v: loki.Value, name: string, op: loki.Access) -> string {
+	shown := field(v, name)
+	if shown == "" do return ""
+	return loki.vm_path(vm, shown, op) or_else ""
+}
+
+// The absolute real path of one that a script gave, or the error to return.
+@(private)
+absolute :: proc(vm: ^loki.VM, given: string, op: loki.Access) -> (path: string, fail: loki.Value, ok: bool) {
+	real, allowed := loki.vm_path(vm, given, op)
+	if !allowed do return "", loki.vm_path_denied(vm, given), false
+	abs, err := os.get_absolute_path(real, context.temp_allocator)
+	if err != nil do return "", failed(vm, given, err), false
+	return abs, {}, true
+}
+
 // The script's Error for a failed operation on `name`.
 @(private)
 failed :: proc(vm: ^loki.VM, name: string, err: os.Error) -> loki.Value {
@@ -197,7 +217,7 @@ new_path :: proc(vm: ^loki.VM, path, name: string, type: Path_Type) -> loki.Valu
 	v := loki.vm_new_struct(vm, "fs.LocalPath")
 	loki.struct_set(v, "type", loki.int_value(i64(type)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "path", loki.vm_string(vm, path))
+	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_path(vm, path)))
 	return v
 }
 
@@ -206,7 +226,7 @@ new_file :: proc(vm: ^loki.VM, path, name, mode: string) -> loki.Value {
 	v := loki.vm_new_struct(vm, "fs.LocalFile")
 	loki.struct_set(v, "type", loki.int_value(i64(Path_Type.File)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "path", loki.vm_string(vm, path))
+	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_path(vm, path)))
 	loki.struct_set(v, "mode", loki.vm_string(vm, mode))
 	return v
 }
@@ -243,17 +263,23 @@ valid_mode :: proc(mode: string) -> bool {
 	return true
 }
 
-// The path of `name` in folder `self`, or the error to return.
+// The path of `name` in folder `self`, for `op`, or the error to return.
 @(private)
-child :: proc(vm: ^loki.VM, self: loki.Value, name: string) -> (path: string, fail: loki.Value, ok: bool) {
+child :: proc(vm: ^loki.VM, self: loki.Value, name: string, op: loki.Access) -> (path: string, fail: loki.Value, ok: bool) {
 	dir := field(self, "path")
+	if dir != "" do dir = loki.vm_real_path(vm, dir) or_else ""
 	if !os.is_directory(dir) {
 		return "", loki.vm_fail(vm, .Invalid, "%s: not a folder", field(self, "name")), false
 	}
 	if !valid_name(name) {
 		return "", loki.vm_fail(vm, .Invalid, "\"%s\" is not a valid name", name), false
 	}
-	return join(dir, name), {}, true
+	path = join(dir, name)
+	// In a VM with a root it can also be a link, or a device
+	if _, allowed := loki.vm_path(vm, loki.vm_shown_path(vm, path), op); !allowed {
+		return "", loki.vm_path_denied(vm, name), false
+	}
+	return path, {}, true
 }
 
 // --- Path ---------------------------------------------------------------------
@@ -263,19 +289,20 @@ local :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	given := loki.as_string(a[0])
 	if given == "" do given = "."
 	// Absolute, so a later change of working directory doesn't move it.
-	path, err := os.get_absolute_path(given, context.temp_allocator)
-	if err != nil do return failed(vm, given, err)
+	path, fail, ok := absolute(vm, given, .Fs_Stat)
+	if !ok do return fail
 	if !os.exists(path) do return failed(vm, given, .Not_Exist)
 	type: Path_Type = .File
 	if os.is_directory(path) do type = .Directory
-	return new_path(vm, path, os.base(path), type)
+	return new_path(vm, path, os.base(loki.vm_shown_path(vm, path)), type)
 }
 
 @(private)
 local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, pattern := a[0], loki.as_string(a[1])
 	if pattern == "" do pattern = "*"
-	dir, name := field(self, "path"), field(self, "name")
+	dir, name := real_path(vm, self, "path", .Fs_Stat), field(self, "name")
+	if dir == "" do return loki.vm_path_denied(vm, name)
 	if !os.is_directory(dir) do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
 	if _, ok := loki.glob_stars(pattern); !ok do return loki.vm_fail(vm, .Invalid, "bad pattern \"%s\"", pattern)
 	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
@@ -288,7 +315,7 @@ local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		path := join(dir, e.name)
 		type: Path_Type = .File
 		// anything but a plain file may be a link to a folder
-		if e.type == .Directory || (e.type != .Regular && os.is_directory(path)) do type = .Directory
+		if e.type == .Directory || (e.type != .Regular && vm.root == "" && os.is_directory(path)) do type = .Directory
 		append(&out, new_path(vm, path, e.name, type))
 	}
 	return loki.vm_new_slice(vm, "fs.Path", out[:])
@@ -297,7 +324,7 @@ local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 local_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	name := loki.as_string(a[1])
-	path, fail, ok := child(vm, a[0], name)
+	path, fail, ok := child(vm, a[0], name, .Fs_Mutate)
 	if !ok do return fail
 	// one that is already there is fine
 	if err := os.make_directory(path); err != nil && !os.is_directory(path) do return failed(vm, name, err)
@@ -307,7 +334,7 @@ local_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 local_rmdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, name := a[0], loki.as_string(a[1])
-	path, fail, ok := child(vm, self, name)
+	path, fail, ok := child(vm, self, name, .Fs_Mutate)
 	if !ok do return fail
 	if !os.exists(path) do return failed(vm, name, .Not_Exist)
 	if !os.is_directory(path) do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
@@ -319,7 +346,7 @@ local_rmdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 local_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	name, mode := loki.as_string(a[1]), loki.as_string(a[2])
-	path, fail, ok := child(vm, a[0], name)
+	path, fail, ok := child(vm, a[0], name, .Fs_Mutate)
 	if !ok do return fail
 	if !valid_mode(mode) do return bad_mode(vm, name, mode)
 	if os.is_directory(path) do return is_folder(vm, name)
@@ -334,8 +361,10 @@ local_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self, mode := a[0], loki.as_string(a[1])
-	path, name := field(self, "path"), field(self, "name")
+	name := field(self, "name")
+	path := real_path(vm, self, "path", .Fs_Mutate if strings.contains_any(mode, "wa") else .Fs_Open)
 	if !valid_mode(mode) do return bad_mode(vm, name, mode)
+	if path == "" do return loki.vm_path_denied(vm, name)
 	if os.is_directory(path) do return is_folder(vm, name)
 	// Open it once, so a missing or forbidden file fails here and not later.
 	flags: os.File_Flags
@@ -369,7 +398,9 @@ local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	name := field(self, "name")
 	if fail, ok := usable(vm, self, "r", "reading"); !ok do return fail
 	if count < 0 do return loki.vm_fail(vm, .Invalid, "count is negative")
-	f, err := os.open(field(self, "path"))
+	path := real_path(vm, self, "path", .Fs_Open)
+	if path == "" do return loki.vm_path_denied(vm, name)
+	f, err := os.open(path)
 	if err != nil do return failed(vm, name, err)
 	defer os.close(f)
 	size, serr := os.file_size(f)
@@ -404,7 +435,9 @@ local_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	replace := !loki.as_bool(started) && !strings.contains_any(field(self, "mode"), "a")
 
 	flags := os.O_WRONLY | os.O_CREATE | (os.O_TRUNC if replace else os.O_APPEND)
-	f, err := os.open(field(self, "path"), flags, os.Permissions_Read_All + {.Write_User})
+	path := real_path(vm, self, "path", .Fs_Mutate)
+	if path == "" do return loki.vm_path_denied(vm, name)
+	f, err := os.open(path, flags, os.Permissions_Read_All + {.Write_User})
 	if err != nil do return failed(vm, name, err)
 	defer os.close(f)
 	if replace do loki.struct_set(self, "pos", loki.int_value(0))
@@ -419,7 +452,8 @@ local_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 local_delete :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	self := a[0]
-	path, name := field(self, "path"), field(self, "name")
+	path, name := real_path(vm, self, "path", .Fs_Mutate), field(self, "name")
+	if path == "" do return loki.vm_path_denied(vm, name)
 	if !strings.contains_any(field(self, "mode"), "w") {
 		return loki.vm_fail(vm, .Denied, "%s: not opened for writing", name)
 	}

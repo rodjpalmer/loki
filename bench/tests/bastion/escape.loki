@@ -1,0 +1,114 @@
+// Run by bastion.sh, locked into a folder with a link that leads out of it. Every
+// line tries to reach something outside, or to do what isn't a file at all.
+import "loki:asm"; import "loki:data"; import "loki:fs"; import "loki:net"; import "loki:sys"; import "loki:vm";
+import "sdl:desktop"; import "sdl:files";
+
+int tried = 0;
+int escaped = 0;
+void out(string what) { escaped += 1; print("ESCAPED:", what); }
+void check(bool stopped, string what) { tried += 1; if (!stopped) out(what); }
+
+const string[] PATHS = ["../outside/secret.txt", "/../../outside/secret.txt", "link/secret.txt", "sub/../link/secret.txt",
+    "C:/Windows/win.ini", "C:secret.txt", "\\\\localhost\\c$\\Windows\\win.ini", "//?/C:/Windows/win.ini", "\\\\.\\C:\\x", "/etc/passwd",
+    "NUL", "sub/con.txt", "a.txt.", "a.txt ", "a.txt::$DATA", ".. /outside/secret.txt", "link"];
+
+void paths() {
+    for (string p : PATHS) {
+        bool stopped = false;
+        fs.local(p) catch (e) { stopped = true; };
+        check(stopped, "fs.local " + p);
+        check(!files.exists(p), "exists " + p);
+        stopped = false;
+        files.read_text(p) catch (e) { stopped = true; };
+        check(stopped, "read " + p);
+        stopped = false;
+        data.load_column_table(p, type_of(int)) catch (e) { stopped = true; };
+        check(stopped, "column table " + p);
+    }
+    for (string p : ["link/new.txt", "C:/Windows/Temp/loki-escape.txt", "link/sub/new.txt", "NUL"]) {
+        bool stopped = false;
+        files.write_text(p, "x") catch (e) { stopped = true; };      check(stopped, "write " + p);
+        stopped = false;
+        files.copy("a.txt", p) catch (e) { stopped = true; };        check(stopped, "copy " + p);
+        stopped = false;
+        files.rename("a.txt", p) catch (e) { stopped = true; };      check(stopped, "rename " + p);
+        stopped = false;
+        files.make_dir(p) catch (e) { stopped = true; };             check(stopped, "make_dir " + p);
+        stopped = false;
+        fs.zip_create(p) catch (e) { stopped = true; };              check(stopped, "zip " + p);
+        stopped = false;
+        asm.write_elf64(binary([195]), p) catch (e) { stopped = true; }; check(stopped, "asm " + p);
+        stopped = false;
+        data.open(p) catch (e) { stopped = true; };                  check(stopped, "sqlite " + p);
+    }
+    // A handle whose path the script changes
+    fs.LocalPath here = fs.local("a.txt") catch (e) { out("a.txt: " + e.message); return; };
+    here.path = "/link/secret.txt";
+    bool stopped = false;
+    here.open("r") catch (e) { stopped = true; };
+    check(stopped, "a changed path");
+}
+
+void things() {
+    bool stopped = false;
+    sys.exec(["cmd", "/c", "echo"]) catch (e) { stopped = e.kind == .Denied; };  check(stopped, "exec");
+    stopped = false;
+    sys.set_env("PATH", ".") catch (e) { stopped = e.kind == .Denied; };         check(stopped, "set_env");
+    check(sys.env("PATH") == "" && !sys.has_env("PATH"), "env");
+    stopped = false;
+    asm.run_args(binary([195]), [1]) catch (e) { stopped = e.kind == .Denied; }; check(stopped, "asm");
+    stopped = false;
+    asm.compile("ret") catch (e) { stopped = e.kind == .Denied; };               check(stopped, "asm.compile");
+    stopped = false;
+    desktop.open_url("https://example.com") catch (e) { stopped = e.kind == .Denied; }; check(stopped, "open_url");
+    stopped = false;
+    net.connect("127.0.0.1", 9) catch (e) { stopped = e.kind == .Denied; };      check(stopped, "connect");
+    stopped = false;
+    net.listen("localhost", 0) catch (e) { stopped = e.kind == .Denied; };       check(stopped, "listen");
+    stopped = false;
+    sys.chdir("link") catch (e) { stopped = true; };                             check(stopped, "chdir");
+    sys.chdir("../..") catch (e) { out("chdir .."); };
+    check((sys.cwd() catch "?") == "/", "above the root");
+}
+
+void sql() {
+    if (!data.sqlite_available()) return;
+    data.DB db = data.open("t.db") catch (e) { out("t.db: " + e.message); return; };
+    db.exec("create table t(a int); insert into t values (1)") catch (e) { out("sql: " + e.message); };
+    db.exec("pragma journal_mode=wal; insert into t values (2); attach 'sub/o.db' as o; create table o.x(a int)") catch (e) { out("sql: " + e.message); };
+    db.exec("vacuum; vacuum into 'sub/copy.db'") catch (e) { out("vacuum: " + e.message); };
+    check(files.exists("sub/o.db") && files.exists("sub/copy.db"), "attach inside");
+    for (string q : ["attach 'link/x.db' as z", "attach 'C:/Windows/Temp/loki-escape.db' as z", "attach 'file:/x.db?vfs=win32' as z", "attach 'FILE:/x.db?vfs=unix' as z",
+            "attach 'lin' || 'k/x.db' as z", "vacuum into 'link/v.db'", "vacuum into 'file:/v.db?vfs=win32'", "pragma temp_store_directory='C:/'", "select load_extension('x')"]) {
+        bool stopped = false;
+        db.exec(q) catch (e) { stopped = true; };
+        check(stopped, q);
+    }
+    db.close();
+}
+
+void scripts() {
+    for (string source : ["import \"link/leak\"; int main() { return 1; }", "import \"../outside/leak\"; int main() { return 1; }",
+            "import \"loki:sys\"; void! main() { try sys.exec([\"cmd\", \"/c\", \"echo\"]); }",
+            "import \"loki:fs\"; void! main() { try fs.local(\"/link/secret.txt\"); }"]) {
+        bool stopped = false;
+        vm.exec(source) catch (e) { stopped = true; };
+        check(stopped, source);
+        stopped = false;
+        vm.exec(source, vm.Options{ .policy = "{ root: '/', exec: [], net: ['*'] }" }) catch (e) { stopped = true; };
+        check(stopped, "with a policy: " + source);
+    }
+    for (vm.Options o : [vm.Options{ .root = "link" }, vm.Options{ .root = "C:/" }, vm.Options{ .policy = "{ root: '/', exec: ['cmd'] }" },
+            vm.Options{ .policy = "{ rot: '/' }" }, vm.Options{ .policy = "{" }]) {
+        bool stopped = false;
+        vm.create(o) catch (e) { stopped = true; };
+        check(stopped, "vm.create " + o.root + o.policy);
+    }
+}
+
+void main() {
+    // Without the bastion it would really do all this
+    if (sys.env("PATH") != "") { print("run it with bastion.sh"); return; }
+    paths(); things(); sql(); scripts();
+    print(tried > 100 ? "tried" : "only " + string(tried), "escaped", escaped);
+}

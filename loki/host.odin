@@ -22,7 +22,7 @@ host_call :: proc(vm: ^VM, f: ^Func, args: []Value) -> (result: Value, ok: bool)
 		vm_raise(vm, "%s() can only be called from the main script, not from a spawned function", f.name)
 		return {}, false
 	}
-	r := f.native(vm, args)
+	r := native_call(vm, f, args)
 	if vm.failed {
 		release(r)
 		return {}, false
@@ -53,6 +53,9 @@ host_fork :: proc(vm: ^VM) -> ^VM {
 	w.print_proc = vm.print_proc
 	w.gc.threshold = vm.gc.threshold
 	w.is_worker = true
+	w.root = strings.clone(vm.root)
+	w.cwd = strings.clone(vm.cwd)
+	w.bastion = bastion_retain(vm.bastion)
 	program_retain(vm.prog)
 	w.prog = vm.prog
 	return w

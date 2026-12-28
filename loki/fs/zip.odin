@@ -5,6 +5,7 @@ package loki_fs
 
 import "core:archive"
 import "core:archive/zip"
+import "core:io"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -84,7 +85,7 @@ new_zip_path :: proc(vm: ^loki.VM, archive_path, entry, name: string, type: Path
 	v := loki.vm_new_struct(vm, "fs.ZipPath")
 	loki.struct_set(v, "type", loki.int_value(i64(type)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "archive", loki.vm_string(vm, archive_path))
+	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_path(vm, archive_path)))
 	loki.struct_set(v, "entry", loki.vm_string(vm, entry))
 	loki.struct_set(v, "writable", loki.bool_value(writable))
 	loki.vm_retain(vm, blob)
@@ -97,7 +98,7 @@ new_zip_file :: proc(vm: ^loki.VM, archive_path, entry, name, mode: string, writ
 	v := loki.vm_new_struct(vm, "fs.ZipFile")
 	loki.struct_set(v, "type", loki.int_value(i64(Path_Type.File)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "archive", loki.vm_string(vm, archive_path))
+	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_path(vm, archive_path)))
 	loki.struct_set(v, "entry", loki.vm_string(vm, entry))
 	loki.struct_set(v, "mode", loki.vm_string(vm, mode))
 	loki.struct_set(v, "writable", loki.bool_value(writable))
@@ -107,10 +108,11 @@ new_zip_file :: proc(vm: ^loki.VM, archive_path, entry, name, mode: string, writ
 }
 
 @(private)
-open_zip_reader :: proc(r: ^zip.Reader, self: loki.Value) -> zip.Error {
-	archive_path := field(self, "archive")
-	if archive_path != "" {
-		return zip.open(r, archive_path)
+open_zip_reader :: proc(vm: ^loki.VM, r: ^zip.Reader, self: loki.Value) -> zip.Error {
+	if field(self, "archive") != "" {
+		path := real_path(vm, self, "archive", .Fs_Open)
+		if path == "" do return os.Error(io.Error.Permission_Denied)
+		return zip.open(r, path)
 	}
 	blob := zip_blob(self)
 	return zip.open(r, loki.as_bytes(blob))
@@ -156,8 +158,8 @@ zip_entry_exists :: proc(r: ^zip.Reader, target: string) -> (exists: bool, is_di
 zip_open_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	given := loki.as_string(a[0])
 	writable := loki.as_bool(a[1])
-	path, err := os.get_absolute_path(given, context.temp_allocator)
-	if err != nil do return failed(vm, given, err)
+	path, fail, ok := absolute(vm, given, .Fs_Mutate if writable else .Fs_Open)
+	if !ok do return fail
 	if !os.exists(path) do return failed(vm, given, .Not_Exist)
 	r: zip.Reader
 	if zerr := zip.open(&r, path); zerr != nil do return zip_fail(vm, given, zerr)
@@ -168,8 +170,9 @@ zip_open_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 @(private)
 zip_create_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	given := loki.as_string(a[0])
-	path, err := os.get_absolute_path(given, context.temp_allocator)
-	if err != nil do return failed(vm, given, err)
+	path, fail, ok := absolute(vm, given, .Fs_Mutate)
+	if !ok do return fail
+	if os.is_directory(path) do return is_folder(vm, given)
 	zw: zip.Writer
 	if zerr := zip.create(&zw, path); zerr != nil do return zip_fail(vm, given, zerr)
 	defer zip.close(&zw)
@@ -197,7 +200,7 @@ zip_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if _, ok := loki.glob_stars(pattern); !ok do return loki.vm_fail(vm, .Invalid, "bad pattern \"%s\"", pattern)
 
 	r: zip.Reader
-	if zerr := open_zip_reader(&r, self); zerr != nil do return zip_fail(vm, name, zerr)
+	if zerr := open_zip_reader(vm, &r, self); zerr != nil do return zip_fail(vm, name, zerr)
 	defer zip.close(&r)
 
 	base := clean_zip_path(field(self, "entry"))
@@ -236,7 +239,7 @@ zip_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	slice.sort(names[:])
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Open)
 	writable := zip_is_writable(self)
 	blob := zip_blob(self)
 	out := make([dynamic]loki.Value, 0, len(names), context.temp_allocator)
@@ -254,7 +257,8 @@ zip_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if !valid_name(name) do return loki.vm_fail(vm, .Invalid, "\"%s\" is not a valid name", name)
 	if !zip_is_writable(self) do return loki.vm_fail(vm, .Denied, "%s: archive is read-only", name)
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Mutate)
+	if archive_path == "" do return loki.vm_path_denied(vm, name)
 	entry := zip_join(clean_zip_path(field(self, "entry")), name)
 
 	r: zip.Reader
@@ -287,7 +291,8 @@ zip_rmdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if !valid_name(name) do return loki.vm_fail(vm, .Invalid, "\"%s\" is not a valid name", name)
 	if !zip_is_writable(self) do return loki.vm_fail(vm, .Denied, "%s: archive is read-only", name)
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Mutate)
+	if archive_path == "" do return loki.vm_path_denied(vm, name)
 	entry := zip_join(clean_zip_path(field(self, "entry")), name)
 
 	r: zip.Reader
@@ -317,7 +322,8 @@ zip_create_file :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if !valid_mode(mode) do return bad_mode(vm, name, mode)
 	if !zip_is_writable(self) do return loki.vm_fail(vm, .Denied, "%s: archive is read-only", name)
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Mutate)
+	if archive_path == "" do return loki.vm_path_denied(vm, name)
 	entry := zip_join(clean_zip_path(field(self, "entry")), name)
 
 	r: zip.Reader
@@ -349,10 +355,10 @@ zip_open_file :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 
 	entry := clean_zip_path(field(self, "entry"))
 	r: zip.Reader
-	if zerr := open_zip_reader(&r, self); zerr != nil do return zip_fail(vm, name, zerr)
+	if zerr := open_zip_reader(vm, &r, self); zerr != nil do return zip_fail(vm, name, zerr)
 	defer zip.close(&r)
 	if _, ferr := zip.find(&r, entry); ferr != nil do return zip_fail(vm, name, ferr)
-	return new_zip_file(vm, field(self, "archive"), entry, name, mode, writable, zip_blob(self))
+	return new_zip_file(vm, real_path(vm, self, "archive", .Fs_Open), entry, name, mode, writable, zip_blob(self))
 }
 
 // --- File methods ------------------------------------------------------------
@@ -365,7 +371,7 @@ zip_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if count < 0 do return loki.vm_fail(vm, .Invalid, "count is negative")
 
 	r: zip.Reader
-	if zerr := open_zip_reader(&r, self); zerr != nil do return zip_fail(vm, name, zerr)
+	if zerr := open_zip_reader(vm, &r, self); zerr != nil do return zip_fail(vm, name, zerr)
 	defer zip.close(&r)
 
 	entry := clean_zip_path(field(self, "entry"))
@@ -392,7 +398,8 @@ zip_write :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if fail, ok := usable(vm, self, "wa", "writing"); !ok do return fail
 	if !zip_is_writable(self) do return loki.vm_fail(vm, .Denied, "%s: archive is read-only", name)
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Mutate)
+	if archive_path == "" do return loki.vm_path_denied(vm, name)
 	entry := clean_zip_path(field(self, "entry"))
 	started, _ := loki.struct_field(self, "started")
 	replace := !loki.as_bool(started) && !strings.contains_any(field(self, "mode"), "a")
@@ -430,7 +437,8 @@ zip_delete :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	if !zip_is_writable(self) do return loki.vm_fail(vm, .Denied, "%s: archive is read-only", name)
 
-	archive_path := field(self, "archive")
+	archive_path := real_path(vm, self, "archive", .Fs_Mutate)
+	if archive_path == "" do return loki.vm_path_denied(vm, name)
 	entry := clean_zip_path(field(self, "entry"))
 	zw: zip.Writer
 	if zerr := zip.update(&zw, archive_path); zerr != nil do return zip_fail(vm, name, zerr)

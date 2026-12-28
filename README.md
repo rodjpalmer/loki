@@ -98,6 +98,7 @@ examples/data/    SQLite and columnar tables, and queries over them
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
 examples/plugins/  scripts that run in their own VMs, with one that breaks
+examples/sandbox/  mods that are locked into a folder with a policy
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
@@ -1240,6 +1241,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:time`](doc/API/time.md) | dates, times, durations, time zones, and display in the user's locale |
 | [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
+| [the bastion](doc/API/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
 | [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
 | [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:asm`](doc/API/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

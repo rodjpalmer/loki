@@ -138,7 +138,10 @@ register_desktop :: proc(vm: ^loki.VM) {
 	bind_main(vm, "desktop.save_file_dialog", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		r := new_dialog(loki.as_string(a[0]), loki.as_string(a[1]))
 		where_: cstring = nil
-		if len(loki.as_string(a[2])) > 0 do where_ = cstr(a[2])
+		if len(loki.as_string(a[2])) > 0 {
+			real, ok := loki.vm_path(vm, loki.as_string(a[2]), .Fs_Stat)
+			if ok do where_ = strings.clone_to_cstring(real, context.temp_allocator)
+		}
 		SDL.ShowSaveFileDialog(dialog_done, r, state.window, filters_of(r), filter_count(r), where_)
 		return loki.int_value(i64(r.id))
 	})
@@ -224,6 +227,10 @@ register_desktop :: proc(vm: ^loki.VM) {
 	})
 
 	bind_main(vm, "desktop.open_url", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if vm.root != "" { // others start programs
+			url := strings.to_lower(loki.as_string(a[0]), context.temp_allocator)
+			if !strings.has_prefix(url, "https://") && !strings.has_prefix(url, "http://") do return loki.vm_fail(vm, .Denied, "%s: only web pages can be opened", loki.as_string(a[0]))
+		}
 		if !SDL.OpenURL(cstr(a[0])) do return sdl_failed(vm, loki.as_string(a[0]))
 		return {}
 	})
@@ -249,6 +256,14 @@ register_desktop :: proc(vm: ^loki.VM) {
 		secs, pct: c.int
 		return loki.bool_value(SDL.GetPowerInfo(&secs, &pct) == .ON_BATTERY)
 	})
+	guard_desktop(vm)
+}
+
+@(private)
+guard_desktop :: proc(vm: ^loki.VM) {
+	loki.vm_guard(vm, .Clipboard, -1, "desktop.clipboard", "desktop.set_clipboard", "desktop.has_clipboard")
+	loki.vm_guard(vm, .Desktop, -1, "desktop.open_file_dialog", "desktop.save_file_dialog", "desktop.folder_dialog")
+	loki.vm_guard(vm, .Desktop, 0, "desktop.open_url")
 }
 
 @(private)

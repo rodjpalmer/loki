@@ -1,0 +1,18 @@
+// Run by bastion.sh without limits: a guest makes up the handles of its host.
+import "loki:data"; import "loki:net"; import "loki:vm";
+void! main() {
+    data.DB db = try data.open(":memory:");
+    net.Listener l = try net.listen("localhost", 0);
+    vm.VM free = try vm.create();
+    try free.load("int secret = 1;");
+    vm.VM m = try vm.create(vm.Options{ .policy = "{ net: ['*'] }" });
+    try m.load("import \"loki:data\"; import \"loki:net\"; import \"loki:vm\";" +
+        "string db(int id) { data.DB{ .id = id }.exec(\"select 1\") catch (e) { return \"stopped\"; }; return \"used\"; }" +
+        "void close(int id) { data.DB d = data.DB{ .id = id }; d.close(); }" +
+        "Any! guest(int id) { return vm.VM{ .id = id }.get(\"secret\"); }");
+    print("database", try m.call("db", [db.id]));
+    try m.call("close", [db.id]);
+    try db.exec("select 1");
+    m.call("guest", [free.id]) catch (e) { print("vm stopped"); return; };
+    print("vm used");
+}

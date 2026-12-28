@@ -1,0 +1,25 @@
+// Run by bastion.sh with rules for files, variables and hosts.
+import "loki:data"; import "loki:net"; import "loki:sys"; import "loki:vm"; import "sdl:files";
+
+string why(Error e) { return string(e.kind); }
+string write(string p) { files.write_text(p, "x") catch (e) { return why(e); }; return "ok"; }
+string read(string p) { files.read_text(p) catch (e) { return why(e); }; return "ok"; }
+string connect(string host, int port) { net.connect(host, port) catch (e) { return why(e); }; return "ok"; }
+void worker(MessageQueue io, Any state) { io.send(write("/w.txt") + " " + write("/save/w.txt")); }
+
+void main() {
+    print("files", read("/sub/ok.loki"), read("/a.txt"), read("/subway.txt"), write("/sub/x.txt"), write("/save/x.txt"), read("/save/x.txt"));
+    MessageQueue q = spawn(worker, null);
+    print("spawn", q.recv());
+    print("env", sys.env("LOKI_YES"), sys.has_env("LOKI_NO"));
+    print("net", connect("127.0.0.1", 9) == "Denied", connect("localhost", 9) != "Denied", connect("localhost", 10) == "Denied", connect("10.1.2.3", 80) == "Denied",
+        connect("169.254.169.254", 80) == "Denied", connect("::1", 80) == "Denied", connect("::ffff:127.0.0.1", 80) == "Denied");
+    // Rules can only get narrower
+    string src = "import \"sdl:files\"; string main() { string r = \"\"; for (string p : [\"/sub/y.txt\", \"/save/y.txt\", \"/z.txt\"]) { files.write_text(p, \"x\") catch (e) { r += \"no \"; continue; }; r += \"yes \"; } return r; }";
+    print("inner", vm.exec(src) catch "?");
+    print("wider", vm.exec(src, vm.Options{ .policy = "{ root: '/', write: ['/'] }" }) catch "?");
+    print("own root", vm.exec(src, vm.Options{ .root = "/save" }) catch "?");
+    if (!data.sqlite_available()) { print("db"); return; }
+    data.DB db = data.open("/sub/ro.db") catch (e) { print("db", e.message); return; };
+    db.exec("create table z(a int)") catch (e) { print("db"); };
+}
