@@ -3,7 +3,7 @@
 Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md). What each column is: [below](#what-the-columns-are).
 
 - Date: 2026-12-28
-- Loki: 0c798e7
+- Loki: c6b3e69
 - Python: 3.15.3
 - CPU: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - OS: Windows 11
@@ -13,11 +13,11 @@ Times are the best round, without process startup. "Nx" means the JIT is N times
 
 | Workload | JIT ms | Bundle ms | Native ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs loki-tp | JIT vs Python | Noise ms |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| crossing | 725.4 | 724.8 | - | 59.5 | 2055 | 2871 | 2.8x | - | 0.1x | 4.0x | 12.7 |
-| fib | 85.4 | 52.0 | 82.2 | 47.5 | 1954 | 1439 | 22.9x | 1.0x | 0.6x | 16.8x | 36.1 |
-| loops | 75.2 | 73.8 | 73.2 | 36.7 | 3506 | 4596 | 46.6x | 1.0x | 0.5x | 61.1x | 1.1 |
-| mandel | 71.4 | 70.7 | 70.5 | 59.6 | 2594 | 2163 | 36.3x | 1.0x | 0.8x | 30.3x | 1.2 |
-| primes | 39.6 | 40.1 | 39.4 | 40.3 | 593 | 697 | 15.0x | 1.0x | 1.0x | 17.6x | 0.7 |
+| crossing | 234.1 | 233.7 | - | 18.8 | 658 | 925 | 2.8x | - | 0.1x | 4.0x | 3.5 |
+| fib | 26.7 | 25.7 | 26.7 | 15.0 | 622 | 464 | 23.3x | 1.0x | 0.6x | 17.4x | 2.5 |
+| loops | 23.8 | 23.6 | 23.8 | 11.7 | 1131 | 1488 | 47.5x | 1.0x | 0.5x | 62.5x | 1.6 |
+| mandel | 70.1 | 70.3 | 70.2 | 58.9 | 2599 | 2138 | 37.1x | 1.0x | 0.8x | 30.5x | 1.5 |
+| primes | 38.6 | 39.3 | 39.7 | 39.8 | 594 | 700 | 15.4x | 1.0x | 1.0x | 18.1x | 1.1 |
 
 `crossing` has no time for `loki-c -native`, which rejects it: loki-c: native backend: function 'crossing' uses non-scalar constant (Str) — omit -native to build a full-Loki standalone binary
 
@@ -27,12 +27,12 @@ The empty program: starting the process, loading and exiting. Already subtracted
 
 | Mode | ms |
 |---|--:|
-| `loki-cli -jit` | 8.5 |
-| `loki-cli -no-jit` | 9.0 |
-| `loki-c` bundle | 8.8 |
-| `loki-c -native` | 4.2 |
-| `loki-tp` | 4.6 |
-| Python | 21.6 |
+| `loki-cli -jit` | 8.8 |
+| `loki-cli -no-jit` | 9.8 |
+| `loki-c` bundle | 9.0 |
+| `loki-c -native` | 3.6 |
+| `loki-tp` | 4.8 |
+| Python | 21.9 |
 
 ## What the columns are
 
