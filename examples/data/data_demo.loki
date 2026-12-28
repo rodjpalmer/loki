@@ -7,7 +7,7 @@
 //      zero-copy to_batch, LTTB visual downsampling, and GPU-ready pack_f32()
 //
 // Run from the repository root:
-//     .\loki.exe examples\data\data_demo.loki
+//     bin\loki examples\data\data_demo.loki
 
 import "loki:data";
 import "loki:fs";

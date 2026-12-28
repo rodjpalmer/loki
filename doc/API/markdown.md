@@ -1,6 +1,6 @@
 # API — `loki:markdown`
 
-CommonMark Markdown parsing, AST traversal, and multi-format rendering (HTML, XML, LaTeX, man/groff, normalized CommonMark, plain text, and styled ANSI terminal output). Backed by Odin's statically-linked `vendor:commonmark` (`cmark_static.lib`); zero extra DLLs; thread-safe for `spawn` workers; registered in both `loki` and `loki-cli`. Source of truth: [`loki/markdown/markdown.odin`](../../loki/markdown/markdown.odin).
+CommonMark Markdown parsing, AST traversal, and multi-format rendering (HTML, XML, LaTeX, man/groff, normalized CommonMark, plain text, and styled ANSI terminal output). Backed by Odin's statically-linked `vendor:commonmark` (`cmark_static.lib`); zero extra DLLs; thread-safe for `spawn` workers; registered in the runner. Source of truth: [`loki/markdown/markdown.odin`](../../loki/markdown/markdown.odin).
 
 ```c
 import "loki:markdown";

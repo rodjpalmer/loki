@@ -31,12 +31,13 @@ void main() {
 }
 ```
 
-`Error` is a class with two fields:
+`Error` is a class with three fields:
 
 | Field | What it is for |
 |---|---|
 | `ErrorKind kind` | something to test, so code can react to *what* went wrong |
 | `string message` | something to show to a person |
+| `Error instigator` | the error that led to this one, or `null`: see [Adding Context](#adding-context) |
 
 The kinds are fixed:
 
@@ -177,7 +178,7 @@ while (true) {
 
 ## Adding Context
 
-An error from deep down often says *what* failed but not *why you were doing it*. Catch it, and return a new one with the same kind and a longer message:
+An error from deep down often says *what* failed but not *why you were doing it*. Catch it, and return a new one that names it as its instigator. `error(message, instigator)` takes over the instigator's kind; `error(kind, message, instigator)` sets another:
 
 ```c
 import "sdl:files";
@@ -187,22 +188,41 @@ struct Settings { int volume; bool fullscreen; }
 
 Settings! load_settings(string path) {
     string text = files.read_text(path) catch (e) {
-        return error(e.kind, "loading settings: " + e.message);
+        return error("loading settings", e);              // the same kind as e
     };
     Any v = json.decode(text, type_of(Settings)) catch (e) {
-        return error(.Invalid, path + " is damaged: " + e.message);
+        return error(.Invalid, path + " is damaged", e);
     };
     return Settings(v);
 }
 
 void! main() {
     Settings s = load_settings("settings.json") catch (e) {
-        print(e.message);                       // loading settings: ...
+        print(e.message);                       // loading settings
+        print(e.story());                       // that, and what caused it
+        if (e.has(.NotFound)) print("using the defaults");
         return;
     };
     print(s.volume);
 }
 ```
+
+```
+loading settings
+loading settings
+  caused by: settings.json: doesn't exist
+using the defaults
+```
+
+An error can have a whole chain behind it. These look along it:
+
+| | |
+|---|---|
+| `Error root()` | the error that started it, which is the error itself if it has no instigator |
+| `bool has(ErrorKind kind)` | is this error, or one that led to it, of that kind? |
+| `string story()` | all the messages, a line each. Also what is printed for an error that nobody handled |
+
+The instigator may be `null`, so a function that takes an `Error` it might not get can pass it on as it is.
 
 To pass an error on after looking at it, return it as it is: `catch (e) { log(e); return e; }`. Returning an `Error` from a `T!` function is a failure. An `Error` that is `null` can't be returned (it is a runtime error), so only return one you were given or made with `error(...)`.
 
@@ -275,7 +295,7 @@ When nobody handles an error, it is passed up to the runner:
 
 | Where | What happens |
 |---|---|
-| `main()` returns one (`void! main()`, `int! main()`) | `error: <message>` is printed, and the exit code is 1 |
+| `main()` returns one (`void! main()`, `int! main()`) | `error: <message>` is printed, with a `caused by:` line for every instigator, and the exit code is 1 |
 | `init()` returns one | `[loki] init() failed: <message>`, and the game doesn't start |
 | `frame()` or `tick()` returns one (`bool! frame(float dt)`) | handled like a runtime error: the game pauses until you fix and save a file |
 | a global's initializer | not allowed: `try` needs a caller to pass to, so use `catch` |
@@ -364,7 +384,7 @@ The exit code is 1 if any test fails.
 
 ## For Host Authors
 
-A native function (in Odin) reports failure in the same two ways. Declare it `T!` in its `extern` and return `loki.vm_fail(vm, .NotFound, "no file %s", path)` for an error the script should handle. Call `loki.vm_raise(vm, "...")` and return `{}` for a runtime error, when the script called it wrongly. From the host, `loki.is_error(v)`, `loki.error_message(v)` and `loki.error_kind(v)` read what a `T!` function returned. See [API — core](../API/core.md) and the README's host section.
+A native function (in Odin) reports failure in the same two ways. Declare it `T!` in its `extern` and return `loki.vm_fail(vm, .NotFound, "no file %s", path)` for an error the script should handle. Call `loki.vm_raise(vm, "...")` and return `{}` for a runtime error, when the script called it wrongly. From the host, `loki.is_error(v)`, `loki.error_message(v)`, `loki.error_kind(v)` and `loki.error_instigator(v)` read what a `T!` function returned, and `loki.error_story(v)` gives all the messages. See [API — core](../API/core.md) and the README's host section.
 
 ## Quick Reference
 
@@ -379,7 +399,7 @@ A native function (in Odin) reports failure in the same two ways. Declare it `T!
 | skip in a loop | `int x = f() catch continue;` |
 | handle a `void!` | `g() catch (e) { print(e.message); };` |
 | react to the kind | `if (e.kind == .NotFound)`, `switch! (e.kind)` |
-| add context | `catch (e) { return error(e.kind, "saving: " + e.message); }` |
+| add context | `catch (e) { return error("saving", e); }` |
 | always clean up | `defer f.close();` |
 | stop on a bug | `assert(cond, "message");` |
 | avoid `null` | `x?.field`, `x ?? fallback` |

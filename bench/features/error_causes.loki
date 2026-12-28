@@ -1,0 +1,25 @@
+// Errors and tests: errors with an instigator
+string! read(string path) { return error(.NotFound, "no file " + path); }
+string! load(string path) {
+    return read(path) catch (e) { return error("loading", e); };          // e's kind
+}
+string! start() {
+    return load("a.txt") catch (e) { return error(.Invalid, "starting", e); };
+}
+int probe() {
+    start() catch (e) {
+        if (e.kind != .Invalid || e.message != "starting") return 1;
+        if (e.instigator.message != "loading" || e.instigator.kind != .NotFound) return 2;
+        if (e.root().message != "no file a.txt" || e.root().instigator != null) return 3;
+        if (!e.has(.NotFound) || !e.has(.Invalid) || e.has(.Timeout)) return 4;
+        if (e.story() != "starting\n  caused by: loading\n  caused by: no file a.txt") return 5;
+        Error none = null;
+        if (error("alone", none).kind != .Failed || error(.Closed, "x", null).instigator != null) return 6;
+        e.root().instigator = e;                                          // a circle must not hang
+        if (e.root() == null || e.has(.Timeout)) return 7;
+        return 0;
+    };
+    return 8;
+}
+
+int main() { return probe(); }

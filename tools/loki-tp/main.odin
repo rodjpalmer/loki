@@ -8,7 +8,7 @@
 // Loki's own packages.
 //
 // Build:
-//   odin build tools/loki-tp -o:speed -out:loki-tp.exe        (Windows)
+//   odin build tools/loki-tp -o:speed -out:bin/loki-tp.exe        (Windows)
 //   odin build tools/loki-tp -o:speed -out:bin/loki-tp        (Linux / macOS)
 package main
 
@@ -255,6 +255,10 @@ run :: proc() -> int {
 	if debug_flag do append(&cmd, "-debug")
 	if needs_host do append(&cmd, fmt.tprintf("-collection:lokisrc=%s", loki_dir))
 	append(&cmd, fmt.tprintf("-out:%s", exe_path))
+	when ODIN_OS == .Windows {
+		// loki:vm brings SDL3 for the scripts it runs: load it when one uses it
+		if needs_host do append(&cmd, "-extra-linker-flags:/DELAYLOAD:SDL3.dll /DELAYLOAD:SDL3_image.dll /DELAYLOAD:SDL3_ttf.dll delayimp.lib")
+	}
 
 	state, stdout, stderr, perr := os.process_exec(os.Process_Desc{command = cmd[:]}, context.temp_allocator)
 	if perr != nil {

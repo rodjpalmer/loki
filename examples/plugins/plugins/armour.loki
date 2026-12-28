@@ -1,0 +1,9 @@
+// Halves the damage.
+struct Shot { string weapon; int damage; }
+int absorbed = 0;
+Shot on_shot(Shot s) {
+    int take = s.damage / 2;
+    absorbed += take;
+    print("absorbed", absorbed);
+    return s with { damage = s.damage - take };
+}

@@ -1,4 +1,4 @@
-// Things loki-tp has to get right that are easy to get wrong. tests/loki_tp.sh
+// Things loki-tp has to get right that are easy to get wrong. bench/tests/loki_tp.sh
 // compares what this prints with the interpreter's output.
 import "loki:json";
 

@@ -4,7 +4,7 @@ A simple, fully themable immediate-mode widget library inspired by **microui** (
 
 Architecture is cleanly split into three decoupled layers:
 
-1. **`loki:ui`** (`loki/ui/ui.loki`) — Backend-agnostic widget & layout engine, `Theme` value struct, `Renderer` interface, and `Painter` draw-plugin interface. Works in both `loki` and headless `loki-cli`.
+1. **`loki:ui`** (`loki/ui/ui.loki`) — Backend-agnostic widget & layout engine, `Theme` value struct, `Renderer` interface, and `Painter` draw-plugin interface. Works without SDL3.
 2. **`loki:ui_themes`** (`loki/ui/ui_themes.loki`) — Separate pluggable draw plugins (`ModernPainter`, `ClassicPainter`, `MinimalPainter`), curated theme presets, and JSON theme load/save.
 3. **`loki:ui_sdl`** (`loki/ui/ui_sdl.loki`) — Pluggable SDL3 renderer backends for 2D, 2D HUD over 3D, offscreen `Texture` canvases (diegetic 3D panels), and direct batched `sdl:gpu` passes, plus SDL event & host sync.
 

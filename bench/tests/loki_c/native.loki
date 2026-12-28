@@ -1,4 +1,4 @@
-// Compiled with -native and also run by loki-cli, by tests/loki_c.sh. main()
+// Compiled with -native and also run by loki, by bench/tests/loki_c.sh. main()
 // returns 0, or the number of the first check that fails. The functions keep the
 // compiler from working anything out beforehand.
 int n(int x) { return x; }

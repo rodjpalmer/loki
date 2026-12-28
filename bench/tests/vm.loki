@@ -1,0 +1,112 @@
+// loki:vm: what a script may do to the one that runs it, and what it may not.
+import "loki:vm";
+
+vm.Options isolated() { return vm.Options{ .isolated = true, .capture = true }; }
+
+test "print goes through" {
+    vm.VM m = try vm.create(vm.Options{ .capture = true });
+    defer m.close();
+    try m.load("void main() { print(1); print(\"é\", 2.5); }");
+    try m.call("main", []);
+    assert(m.output() == "1\né 2.5\n");
+    assert(m.output() == "");
+}
+
+map[string]int[]! same_map(Any a) { if (a is map[string]int[] m) return m; return error("not a map"); }
+
+test "values of every plain kind" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    try m.load("Any same(Any x) { return x; } map[string]int[] deep() { return {\"a\": [1, 2]}; } binary bin() { return binary(\"xy\"); }");
+    assert(int(try m.call("same", [1])) == 1);
+    assert(string(try m.call("same", ["text"])) == "text");
+    assert(bool(try m.call("same", [true])));
+    assert(float(try m.call("same", [1.5])) == 1.5);
+    assert((try m.call("same", [null])) == null);
+    map[string]int[] deep;
+    deep = try same_map(try m.call("deep", []));
+    assert(deep["a"][1] == 2);
+    assert(binary(try m.call("bin", [])).len == 2);
+}
+
+test "functions stay in their VM" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    try m.load("fn() -> int f() { return fn() -> int { return 1; }; }");
+    m.call("f", []) catch (e) { assert(e.kind == .Invalid); return; };
+    assert(false);
+}
+
+test "a failed load keeps the old program" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    try m.load("int f() { return 1; }");
+    bool failed = false;
+    m.load("int f() { return x; }") catch (e) { failed = e.kind == .Invalid; };
+    assert(failed);
+    assert(int(try m.call("f", [])) == 1);
+    m.call("g", []) catch (e) { assert(e.kind == .NotFound); return; };
+    assert(false);
+}
+
+test "wrong arguments are errors" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    try m.load("int f(int a) { return a; } int g = 1;");
+    int bad = 0;
+    m.call("f", []) catch (e) { bad += 1; };
+    m.call("f", ["x"]) catch (e) { bad += 1; };
+    m.set("g", "x") catch (e) { bad += 1; };
+    m.set("h", 1) catch (e) { bad += 1; };
+    assert(bad == 4);
+    assert(int(try m.call("f", [3])) == 3);       // and it still works
+}
+
+test "isolated: std, but no other files or modules" {
+    assert(int(try vm.exec("import \"std:strings\"; int main() { return strings.trim(\" a \").len; }", isolated())) == 1);
+    int refused = 0;
+    for (string path : ["loki:fs", "loki:sys", "loki:net", "loki:data", "loki:asm", "loki:vm", "loki:http", "sdl:files",
+                        "std:../README", "std:../bench/tests/slices", "./bench/tests/slices", "bench/tests/slices"]) {
+        vm.exec("import m \"" + path + "\"; void main() {}", isolated()) catch (e) {
+            assert(e.kind == .Invalid);
+            refused += 1;
+        };
+    }
+    assert(refused == 12);
+}
+
+test "a VM in a VM, but not without end" {
+    assert(int(try vm.exec("import \"loki:vm\"; int! main() { return int(try vm.exec(\"int main() { return 5; }\")); }")) == 5);
+    vm.VM m = try vm.create();
+    defer m.close();
+    // Each level loads the next from the text it is given
+    try m.load("import \"loki:vm\"; int! down(string src) { vm.VM v = try vm.create(); defer v.close(); try v.load(src); return 1 + int(try v.call(\"down\", [src])); }");
+    m.call("down", ["import \"loki:vm\"; int! down(string src) { vm.VM v = try vm.create(); defer v.close(); try v.load(src); return 1 + int(try v.call(\"down\", [src])); }"]) catch (e) {
+        assert(e.message like "too many VMs*");
+        return;
+    };
+    assert(false);
+}
+
+test "its spawned functions print into it" {
+    vm.VM m = try vm.create(vm.Options{ .capture = true });
+    defer m.close();
+    try m.load("void work(MessageQueue io, Any n) { print(\"w\", n); io.send(n); }" +
+        "int main() { MessageQueue q = spawn(work, 7); return int(q.recv()); }");
+    assert(int(try m.call("main", [])) == 7);
+    assert(m.output() == "w 7\n");
+}
+
+void use(MessageQueue io, Any n) {
+    io.send(vm.exec("int main() { int s = 0; for (int i : 0..1000) s += i; return s; }") catch -1);
+}
+test "VMs on several threads" {
+    MessageQueue[] all;
+    for (int i : 0..8) all.push(spawn(use, i));
+    for (MessageQueue q : all) assert(int(q.recv()) == 499500);
+}
+
+test "left open" {
+    vm.VM m = try vm.create();
+    try m.load("int x = 1;");
+}

@@ -31,7 +31,14 @@ Functions that can fail return `T!` (or `void!`). Callers must handle the error 
 
 ```c
 enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unreachable, End }
-class Error { ErrorKind kind; string message; }
+class Error {
+    ErrorKind kind;
+    string message;
+    Error instigator;             // the error that led to this one, or null
+    Error root();                 // the first of that chain
+    bool has(ErrorKind kind);     // is any error of the chain of that kind?
+    string story();               // all the messages, a line each
+}
 
 int! read_port(string text) {
     int p = try parse_int(text);
@@ -41,6 +48,13 @@ int! read_port(string text) {
 
 int port = read_port(raw) catch 8080;
 ```
+
+| Make one with | |
+|---|---|
+| `error(message)` | kind `Failed` |
+| `error(kind, message)` | |
+| `error(message, instigator)` | the instigator's kind, or `Failed` if it is `null` |
+| `error(kind, message, instigator)` | |
 
 Runtime errors (`assert`, null dereference, bounds check) include a full call-stack traceback (`called from file:line in func()`).
 

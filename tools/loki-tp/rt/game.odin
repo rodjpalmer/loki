@@ -46,7 +46,7 @@ _loki_register_clock :: proc(vm: ^loki.VM, prelude: string) {
 // Each of the script's functions says if it wants to go on, or gives an Error.
 _loki_game_call :: proc(name: string, on: bool, err: rawptr) -> bool {
 	if err != nil {
-		fmt.eprintfln("[loki] %s() failed: %s", name, (^Loki_Error)(err).f_message)
+		fmt.eprintfln("[loki] %s() failed: %s", name, _loki_error_story(err))
 		_loki_exit(1)
 	}
 	return on

@@ -4,7 +4,7 @@ On x86-64, Loki runs functions that only compute with numbers as native code. It
 
 | | |
 |---|---|
-| `loki -no-jit script.loki` | interpret everything (`loki-cli` too) |
+| `loki -no-jit script.loki` | interpret everything |
 | `loki -jit script.loki` | the default |
 | `loki -dis:name script.loki` | ends with whether `name` is compiled, or what rules it out |
 | `vm.use_jit = false` | from a host, before `vm_load`; later it stops native code being used |

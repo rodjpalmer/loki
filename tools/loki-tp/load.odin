@@ -12,6 +12,7 @@ import loki_audio "../../loki/audio"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_markdown "../../loki/markdown"
+import loki_modules "../../loki/modules"
 import loki_net "../../loki/net"
 import loki_sdl3 "../../loki/sdl3"
 import loki_sys "../../loki/sys"
@@ -19,16 +20,16 @@ import loki_term "../../loki/term"
 import loki_time "../../loki/time"
 import loki_ui "../../loki/ui"
 
-// Packages under loki/ that register modules, in the order of tools/loki-cli.
-MODULES := []string{"asm", "fs", "markdown", "sys", "term", "time", "ui", "data", "net"}
-// And of tools/loki, for programs with a window. "ui_sdl" is part of loki/ui,
+// Packages under loki/ that register modules, in the order of loki/modules.
+MODULES := []string{"asm", "fs", "markdown", "sys", "term", "time", "ui", "data", "net", "vm"}
+// And with SDL3, for programs with a window. "ui_sdl" is part of loki/ui,
 // "runner" the frame clock (rt/game.odin).
-GUI_MODULES := []string{"sdl3", "audio", "asm", "fs", "markdown", "sys", "term", "time", "ui", "ui_sdl", "data", "net", "runner"}
+GUI_MODULES := []string{"sdl3", "audio", "asm", "fs", "markdown", "sys", "term", "time", "ui", "ui_sdl", "data", "net", "vm", "runner"}
 
-// The clock of tools/loki, which the generated program has itself.
+// time() and sleep() of loki/modules, which the generated program has itself.
 TIME_PRELUDE :: "extern float time();\nextern void sleep(int ms);\n"
 
-// The functions of rt/game.odin; the same as in tools/loki.
+// The functions of rt/game.odin; the same as in loki/modules/clock.odin.
 CLOCK_PRELUDE :: `extern void  set_fps(int fps);
 extern void  set_tick_rate(int hz);
 extern float tick_alpha();
@@ -56,6 +57,7 @@ new_vm :: proc(modules: []string) -> ^loki.VM {
 		case "ui":       loki_ui.register(vm)
 		case "data":     loki_data.register(vm)
 		case "net":      loki_net.register(vm)
+		case "vm":       loki_modules.register_vm(vm)
 		case "sdl3":     loki_sdl3.register(vm)
 		case "audio":    loki_audio.register(vm)
 		case "ui_sdl":   loki_ui.register_sdl(vm)

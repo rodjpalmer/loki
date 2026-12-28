@@ -1,8 +1,22 @@
-# Benchmarks
+# Tests and benchmarks
 
-Compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/loki_c.md) and [`loki-tp`](../doc/API/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+One entry point runs everything here, from the repository root, after `build.bat` or `build.sh`:
 
-Build the runners, `loki-c` and `loki-tp` first (`build.bat` or `build.sh`), then from the repository root:
+```sh
+uv run --python 3.15 --no-project bench test       # regression tests: tests/run.sh
+uv run --python 3.15 --no-project bench features   # what works in which implementation: features.md
+uv run --python 3.15 --no-project bench speed      # benchmarks: latest.md
+uv run --python 3.15 --no-project bench fuzz       # JIT against interpreter on random programs
+uv run --python 3.15 --no-project bench all        # test, features and speed
+```
+
+Options after the command go to its script, such as `bench speed fib mandel`. The tests need a `sh` (Git for Windows has one).
+
+## Benchmarks
+
+`speed` compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/loki_c.md) and [`loki-tp`](../doc/API/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+
+The scripts can also be run themselves:
 
 ```sh
 uv run --python 3.15 --no-project bench/run.py             # everything (about a minute); writes latest.md
@@ -17,9 +31,9 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 
 | | |
 |---|---|
-| JIT | `loki-cli -jit`, the default |
-| Interpreter | `loki-cli -no-jit` |
-| Bundle | an executable from `loki-c`: the `loki-cli` being measured with the script inside. It uses the JIT, so it should match the JIT column |
+| JIT | `loki -jit`, the default |
+| Interpreter | `loki -no-jit` |
+| Bundle | an executable from `loki-c`: the `loki` being measured with the script inside. It uses the JIT, so it should match the JIT column |
 | Native | an executable from `loki-c -native`: machine code only, no VM |
 | loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
 | Python | the `.py` twin |
@@ -49,7 +63,7 @@ Close other programs and use an `-o:speed` build (what the build scripts make). 
 
 These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and a script that mostly handles strings, arrays or objects runs at interpreter speed.
 
-To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as `void main() { print(X); }`, and a `name.py` that does the same work the same way (leave it out if there is no fair equivalent). It is picked up by itself. Aim for at least 30 ms with the JIT, and check with `loki-cli -dis:function bench/workloads/name.loki` that the functions you mean to measure are compiled. Python's integers don't overflow and its `//` and `%` round down rather than towards zero, so keep results in 64 bits and operands of `/` and `%` positive.
+To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as `void main() { print(X); }`, and a `name.py` that does the same work the same way (leave it out if there is no fair equivalent). It is picked up by itself. Aim for at least 30 ms with the JIT, and check with `loki -dis:function bench/workloads/name.loki` that the functions you mean to measure are compiled. Python's integers don't overflow and its `//` and `%` round down rather than towards zero, so keep results in 64 bits and operands of `/` and `%` positive.
 
 ## Fuzzing
 
@@ -57,7 +71,7 @@ To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as 
 
 `fuzz.py --native` does the same for `loki-c -native`, against the interpreter: the result and, for errors, the first line, as native programs have no traceback.
 
-When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `tests/jit.loki` or `tests/loki_c/native.loki`.
+When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `bench/tests/jit.loki` or `bench/tests/loki_c/native.loki`.
 
 ## Features
 
@@ -69,7 +83,7 @@ uv run --python 3.15 --no-project bench/features.py maps sort    # just these; w
 uv run --python 3.15 --no-project bench/features.py --accept     # something got worse, and is meant to
 ```
 
-Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki-cli`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
+Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
 
 **Features** are the small programs in `features/`. To add one, put `name.loki` there:
 

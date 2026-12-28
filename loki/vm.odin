@@ -55,6 +55,7 @@ VM :: struct {
 	collections: map[string]string,   // import "name:..." -> folder (vm_add_collection)
 	modules:     map[string]string,   // in-memory modules: "sdl:gpu" -> source
 	module_keys: map[string]string,   // optional internal key override (e.g. "loki:audio" -> "loki_audio") (vm_add_module)
+	ext:         Extensions,          // declarations added when needed (vm_add_extension)
 	read_file:   Read_File_Proc,      // loads imported modules; default reads from disk
 	err:      string,
 	failed:  bool,

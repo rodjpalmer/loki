@@ -3521,17 +3521,33 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			emit(c, .Const, const_value(c, val_type(t)))
 			return prog.t_type
 		case "error":
-			// error("message")  or  error(.NotFound, "message")
-			if len(n.list) != 1 && len(n.list) != 2 {
-				c_error(c, n.line, "error() takes a message, or a kind and a message")
+			// error([kind,] message [, instigator]). Without a kind it has
+			// the instigator's.
+			if len(n.list) < 1 || len(n.list) > 3 {
+				c_error(c, n.line, "error() takes a message, with a kind before it and the error that led to it after it if you like")
 				return prog.t_void
 			}
-			if len(n.list) == 2 {
-				expr_to(c, n.list[0], prog.t_error.fields[0].type)
-			} else {
+			rest := n.list[:]
+			if len(rest) == 1 {
 				emit_int(c, 0)
+			} else {
+				t_kind := prog.t_error.fields[0].type
+				first := expr(c, rest[0], t_kind)
+				if c.failed do return prog.t_void
+				if first == prog.t_string && len(rest) == 2 {
+					expr_to(c, rest[1], prog.t_error)
+					emit(c, .Call, prog.func_by_name["__error_from"].index, 2)
+					return prog.t_error
+				}
+				coerce(c, first, t_kind, rest[0].line)
+				rest = rest[1:]
 			}
-			expr_to(c, n.list[len(n.list) - 1], prog.t_string)
+			expr_to(c, rest[0], prog.t_string)
+			if len(rest) == 2 {
+				expr_to(c, rest[1], prog.t_error)
+			} else {
+				emit(c, .Push_Nil)
+			}
 			emit(c, .Make_Struct, prog.t_error.index)
 			return prog.t_error
 		case "collect":

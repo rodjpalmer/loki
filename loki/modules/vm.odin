@@ -1,0 +1,327 @@
+// loki:vm - Loki scripts that run Loki scripts, each in a VM of its own.
+package loki_modules
+
+import "base:runtime"
+import "core:os"
+import "core:strings"
+import "core:sync"
+import loki ".."
+import loki_markdown "../markdown"
+import loki_time "../time"
+import loki_ui "../ui"
+
+VM_MODULE :: `
+// loki:vm - run Loki inside Loki: scripts made or read while the program runs,
+// plugins, mods, or a script that must not bring the program down with it.
+//
+//     import "loki:vm";
+//     print(try vm.exec("int main() { return 6 * 7; }"));      // 42
+//
+//     vm.VM m = try vm.create(vm.Options{ .isolated = true });
+//     defer m.close();
+//     try m.load("int score = 0;  int add(int n) { score += n; return score; }");
+//     print(try m.call("add", [5]));                           // 5
+
+struct Options {
+    string name;       // the script's name in messages, and imports are relative to it ("script")
+    bool   isolated;   // only modules that can't reach files, the network or the system
+    bool   capture;    // keep what it prints for output(), instead of printing it
+}
+
+// A VM with its own globals and types. What passes in and out is copied.
+class VM {
+    int id;
+
+    // Compiles source and runs its global initialisers. Again: replaces the
+    // program and keeps the globals. After an error the old program stays.
+    void!  load(string source)              { return vm_load(this.id, source); }
+    // Calls a function of the program.
+    Any!   call(string name, Any[] args)    { return vm_call(this.id, name, args); }
+    bool   has(string name)                 { return vm_has(this.id, name); }
+    Any!   get(string name)                 { return vm_get(this.id, name); }
+    void!  set(string name, Any value)      { return vm_set(this.id, name, value); }
+    // What it printed since the last time, with Options.capture.
+    string output()                         { return vm_output(this.id); }
+    void   close()                          { vm_close(this.id); }
+}
+
+VM! create(Options options = Options{}) {
+    return VM{ .id = try vm_create(options.name == "" ? "script" : options.name, options.isolated, options.capture) };
+}
+
+// Runs a whole script: loads it, and gives what its main() returns (null if it
+// has none, or returns nothing).
+Any! exec(string source, Options options = Options{}) {
+    VM v = try create(options);
+    defer v.close();
+    try v.load(source);
+    if (!v.has("main")) return null;
+    Any[] none;
+    return try v.call("main", none);
+}
+
+extern int!   vm_create(string name, bool isolated, bool capture);
+extern void!  vm_load(int id, string source);
+extern Any!   vm_call(int id, string name, Any[] args);
+extern bool   vm_has(int id, string name);
+extern Any!   vm_get(int id, string name);
+extern void!  vm_set(int id, string name, Any value);
+extern string vm_output(int id);
+extern void   vm_close(int id);
+`
+
+@(private)
+Guest :: struct {
+	vm:       ^loki.VM,
+	outer:    ^loki.VM,       // who is using it now
+	name:     string,
+	out_lock: sync.Mutex,     // its spawned functions print too
+	out:      strings.Builder,
+	capture:  bool,
+	busy:     bool,           // guests_lock
+}
+
+@(private) guests_lock: sync.Mutex
+@(private) guests:      map[i64]^Guest
+@(private) last_guest:  i64
+
+// A VM in a VM in a VM... shares one native stack
+@(private, thread_local) guest_depth: int
+@(private) MAX_GUEST_DEPTH :: 8
+
+register_vm :: proc(vm: ^loki.VM) {
+	loki.vm_add_module(vm, "loki:vm", VM_MODULE)
+	loki.vm_bind(vm, "vm.vm_create", guest_create)
+	loki.vm_bind(vm, "vm.vm_load", guest_load)
+	loki.vm_bind(vm, "vm.vm_call", guest_call)
+	loki.vm_bind(vm, "vm.vm_has", guest_has)
+	loki.vm_bind(vm, "vm.vm_get", guest_get)
+	loki.vm_bind(vm, "vm.vm_set", guest_set)
+	loki.vm_bind(vm, "vm.vm_output", guest_output)
+	loki.vm_bind(vm, "vm.vm_close", guest_close)
+}
+
+// Closes the VMs that scripts left open.
+shutdown_vm :: proc() {
+	for {
+		sync.mutex_lock(&guests_lock)
+		g: ^Guest
+		for id, x in guests {
+			if x.busy do continue // another thread's: it is still running
+			g = x
+			delete_key(&guests, id)
+			break
+		}
+		if len(guests) == 0 {
+			delete(guests)
+			guests = nil
+		}
+		sync.mutex_unlock(&guests_lock)
+		if g == nil do return
+		guest_free(g)
+	}
+}
+
+@(private)
+guest_free :: proc(g: ^Guest) {
+	context.allocator = runtime.heap_allocator()
+	g.outer = nil
+	loki.vm_destroy(g.vm)
+	delete(g.name)
+	strings.builder_destroy(&g.out)
+	free(g)
+}
+
+// Takes the guest for a call. Raises an error and gives nil if it can't be used.
+@(private)
+guest_enter :: proc(vm: ^loki.VM, id: loki.Value) -> ^Guest {
+	sync.mutex_lock(&guests_lock)
+	g := guests[id.i]
+	busy := g != nil && g.busy
+	if g != nil && !busy do g.busy = true
+	sync.mutex_unlock(&guests_lock)
+	if g == nil {
+		loki.vm_raise(vm, "this VM is closed")
+		return nil
+	}
+	if busy {
+		loki.vm_raise(vm, "this VM is in use by another call")
+		return nil
+	}
+	g.outer = vm
+	guest_depth += 1
+	return g
+}
+
+@(private)
+guest_leave :: proc(g: ^Guest) {
+	guest_depth -= 1
+	sync.mutex_lock(&guests_lock)
+	g.busy = false
+	sync.mutex_unlock(&guests_lock)
+}
+
+@(private)
+guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	if guest_depth >= MAX_GUEST_DEPTH do return loki.vm_fail(vm, .Failed, "too many VMs inside each other (%d)", MAX_GUEST_DEPTH)
+	context.allocator = runtime.heap_allocator()
+	g := new(Guest)
+	g.name = strings.clone(loki.as_string(a[0]))
+	g.capture = loki.as_bool(a[2])
+	g.out = strings.builder_make()
+	g.vm = loki.vm_create()
+	g.vm.use_jit = g.vm.use_jit && vm.use_jit
+	g.vm.is_worker = vm.is_worker // what only the main script may do
+	g.vm.user_data = g
+	g.vm.print_proc = guest_print
+	if loki.as_bool(a[1]) {
+		loki_markdown.register(g.vm)
+		loki_time.register(g.vm)
+		loki_ui.register(g.vm)
+		add_std(g.vm)
+		g.vm.read_file = proc(path: string, allocator: runtime.Allocator) -> (string, bool) { return "", false }
+	} else {
+		register(g.vm)
+		for name, dir in vm.collections {
+			if name == "std" && !os.is_directory(dir) do add_std(g.vm)
+			else do loki.vm_add_collection(g.vm, name, dir)
+		}
+	}
+	sync.mutex_lock(&guests_lock)
+	defer sync.mutex_unlock(&guests_lock)
+	last_guest += 1
+	guests[last_guest] = g
+	return loki.int_value(last_guest)
+}
+
+// std, for VMs that can't read its folder: isolated ones, and those in an
+// executable made by loki-c or loki-tp.
+@(private) STD_FILES := #load_directory("../../std")
+
+@(private)
+add_std :: proc(vm: ^loki.VM) {
+	for f in STD_FILES {
+		if !strings.has_suffix(f.name, ".loki") do continue
+		path := strings.concatenate({"std:", strings.trim_suffix(f.name, ".loki")}, context.temp_allocator)
+		loki.vm_add_module(vm, path, string(f.data))
+	}
+}
+
+@(private)
+guest_print :: proc(vm: ^loki.VM, s: string) {
+	g := (^Guest)(vm.user_data)
+	if g.capture {
+		sync.mutex_lock(&g.out_lock)
+		strings.write_string(&g.out, s)
+		strings.write_byte(&g.out, '\n')
+		sync.mutex_unlock(&g.out_lock)
+	} else if g.outer != nil {
+		g.outer.print_proc(g.outer, s)
+	}
+}
+
+// Its last error as a result of ours, without a script's mistake stopping us.
+@(private)
+guest_failed :: proc(vm: ^loki.VM, g: ^Guest, kind: loki.Error_Kind) -> loki.Value {
+	return loki.vm_fail(vm, kind, "%s", loki.vm_error(g.vm))
+}
+
+// Copies a value out of the guest. Its errors become ours.
+@(private)
+guest_result :: proc(vm: ^loki.VM, g: ^Guest, v: loki.Value) -> loki.Value {
+	r, ok := loki.vm_copy_value(g.vm, vm, v)
+	if !ok do return loki.vm_fail(vm, .Invalid, "can't pass a '%s' out of the VM: this program has no such type", loki.vm_type_name(g.vm, v))
+	return r
+}
+
+@(private)
+guest_load :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return {}
+	defer guest_leave(g)
+	before := g.vm.prog
+	if !loki.vm_load(g.vm, loki.as_string(a[1]), g.name) {
+		return guest_failed(vm, g, .Invalid if g.vm.prog == before else .Failed)
+	}
+	return {}
+}
+
+@(private)
+guest_call :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return {}
+	defer guest_leave(g)
+	name := loki.as_string(a[1])
+	if !loki.vm_has_function(g.vm, name) do return loki.vm_fail(vm, .NotFound, "no function '%s'", name)
+
+	args := make([dynamic]loki.Value, context.temp_allocator)
+	defer for x in args do loki.vm_release(g.vm, x)
+	for x, i in loki.as_slice(a[2]) {
+		y, ok := loki.vm_copy_value(vm, g.vm, x)
+		if !ok do return loki.vm_fail(vm, .Invalid, "can't pass argument %d, a '%s', into the VM: its program has no such type", i + 1, loki.vm_type_name(vm, x))
+		append(&args, y)
+	}
+	r, ok := loki.vm_call(g.vm, name, ..args[:])
+	if !ok do return guest_failed(vm, g, .Failed)
+	defer loki.vm_release(g.vm, r)
+	return guest_result(vm, g, r)
+}
+
+@(private)
+guest_has :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return loki.bool_value(false)
+	defer guest_leave(g)
+	return loki.bool_value(loki.vm_has_function(g.vm, loki.as_string(a[1])))
+}
+
+@(private)
+guest_get :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return {}
+	defer guest_leave(g)
+	v, ok := loki.vm_get_global(g.vm, loki.as_string(a[1]))
+	if !ok do return loki.vm_fail(vm, .NotFound, "no global '%s'", loki.as_string(a[1]))
+	return guest_result(vm, g, v)
+}
+
+@(private)
+guest_set :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return {}
+	defer guest_leave(g)
+	name := loki.as_string(a[1])
+	v, copied := loki.vm_copy_value(vm, g.vm, a[2])
+	if !copied do return loki.vm_fail(vm, .Invalid, "can't pass a '%s' into the VM: its program has no such type", loki.vm_type_name(vm, a[2]))
+	defer loki.vm_release(g.vm, v)
+	if _, found := loki.vm_get_global(g.vm, name); !found do return loki.vm_fail(vm, .NotFound, "no global '%s'", name)
+	if !loki.vm_set_global(g.vm, name, v) do return loki.vm_fail(vm, .Invalid, "global '%s' can't hold a '%s'", name, loki.vm_type_name(vm, a[2]))
+	return {}
+}
+
+@(private)
+guest_output :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return loki.vm_string(vm, "")
+	defer guest_leave(g)
+	sync.mutex_lock(&g.out_lock)
+	defer sync.mutex_unlock(&g.out_lock)
+	s := loki.vm_string(vm, strings.to_string(g.out))
+	strings.builder_reset(&g.out)
+	return s
+}
+
+@(private)
+guest_close :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	sync.mutex_lock(&guests_lock)
+	g := guests[a[0].i]
+	busy := g != nil && g.busy
+	if g != nil && !busy do delete_key(&guests, a[0].i)
+	sync.mutex_unlock(&guests_lock)
+	if busy {
+		loki.vm_raise(vm, "this VM is in use by another call")
+	} else if g != nil {
+		guest_free(g)
+	}
+	return {}
+}

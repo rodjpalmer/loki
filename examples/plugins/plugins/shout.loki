@@ -1,0 +1,3 @@
+// Only looks.
+struct Shot { string weapon; int damage; }
+void on_shot(Shot s) { print(upper(s.weapon) + "!"); }

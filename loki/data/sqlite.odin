@@ -245,7 +245,7 @@ db_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	sync.mutex_lock(&sq_mu)
 	defer sync.mutex_unlock(&sq_mu)
 	if !ensure_sqlite() {
-		return loki.vm_fail(vm, .NotFound, "sqlite3 library not found (place sqlite3.dll next to loki.exe)")
+		return loki.vm_fail(vm, .NotFound, "sqlite3 library not found (place sqlite3.dll next to the program)")
 	}
 	path := loki.as_string(a[0])
 	if path == "" do return loki.vm_fail(vm, .Invalid, "database path cannot be empty (use \":memory:\" for in-memory)")

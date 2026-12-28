@@ -79,6 +79,20 @@ _loki_make_err :: proc(kind: i64, msg: string) -> rawptr {
 	return err
 }
 
+// What loki.error_story gives: the message and those of the errors that led to it.
+_loki_error_story :: proc(err: rawptr) -> string {
+	e := (^Loki_Error)(err)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, e.f_message)
+	e = e.f_instigator
+	for i := 0; i < 64 && e != nil; i += 1 {
+		strings.write_string(&b, "\n  caused by: ")
+		strings.write_string(&b, e.f_message)
+		e = e.f_instigator
+	}
+	return strings.to_string(b)
+}
+
 // --- Numbers ---
 
 // Exact Loki integer division and modulo (towards zero; MIN / -1 wraps).

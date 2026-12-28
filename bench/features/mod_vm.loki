@@ -1,0 +1,43 @@
+// Modules: `loki:vm`
+import "loki:vm";
+struct Point { int x; int y; }
+class Item { string name; int[] counts; }
+
+string! errors() {
+    vm.exec("void main() { oops(); }") catch (e) {
+        if (e.kind != .Invalid || !(e.message like "script:1:*oops*")) return "compile " + e.message;
+    };
+    vm.exec("int zero = 0;\nvoid main() { print(1 / zero); }") catch (e) {
+        if (e.kind != .Failed || !(e.message like "script:2:*division by zero*")) return "run " + e.message;
+    };
+    vm.exec("void! main() { return error(.Timeout, \"late\", error(\"why\")); }") catch (e) {
+        if (e.kind != .Timeout || e.message != "late" || e.root().message != "why") return "result " + e.message;
+    };
+    vm.exec("class Mine { int a; } Mine main() { return Mine{}; }") catch (e) { return ""; };
+    return "a type we don't have";
+}
+
+int! run() {
+    if (int(try vm.exec("int main() { return 6 * 7; }")) != 42) return 1;
+    vm.VM m = try vm.create(vm.Options{ .name = "mod", .capture = true });
+    defer m.close();
+    try m.load("struct Point { int x; int y; } class Item { string name; int[] counts; } int total = 1;" +
+        "int add(int n, float f) { total += n; print(total, f); return total; }" +
+        "Item grow(Item i, Point p) { i.counts.push(p.x); i.name += \"!\"; return i; }");
+    if (int(try m.call("add", [4, 2])) != 5 || m.output() != "5 2.0\n" || m.output() != "") return 2;
+    Item mine = Item{"a", [1, 2]};
+    Item back = Item(try m.call("grow", [mine, Point{7, 8}]));
+    if (back.name != "a!" || back.counts.len != 3 || back.counts[2] != 7 || mine.counts.len != 2) return 3;
+    try m.set("total", 10);
+    try m.load("int total = 1; int twice() { return total * 2; }");           // keeps total
+    if (int(try m.call("twice", [])) != 20 || int(try m.get("total")) != 10 || m.has("add")) return 4;
+    string wrong = try errors();
+    if (wrong != "") { print(wrong); return 5; }
+    vm.Options locked = vm.Options{ .isolated = true };
+    try vm.exec("import \"loki:json\"; void main() {}", locked);
+    vm.exec("import \"loki:fs\"; void main() {}", locked) catch (e) { return 0; };
+    return 6;
+}
+int probe() { return run() catch (e) { print(e.story()); return 9; }; }
+
+int main() { return probe(); }

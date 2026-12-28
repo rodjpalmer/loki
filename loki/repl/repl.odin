@@ -42,7 +42,7 @@ session_destroy :: proc(s: ^Session) {
 }
 
 // Starts an interactive REPL on `vm`. If `initial_file` and `initial_source`
-// are provided (e.g. `loki-cli -i script.loki`), they are loaded into the
+// are provided (e.g. `loki -i script.loki`), they are loaded into the
 // session first so all its imports, types, functions, and live globals are
 // available at the prompt.
 run :: proc(vm: ^loki.VM, banner := "Loki REPL", initial_file := "", initial_source := "") -> int {
@@ -483,7 +483,7 @@ run_eval_func :: proc(s: ^Session, show_result: bool) {
 	}
 	defer loki.vm_release(s.vm, res)
 	if loki.is_error(res) {
-		print_err(s, fmt.tprintf("error (%v): %s", loki.error_kind(res), loki.error_message(res)))
+		print_err(s, fmt.tprintf("error (%v): %s", loki.error_kind(res), loki.error_story(res)))
 		return
 	}
 	if show_result {

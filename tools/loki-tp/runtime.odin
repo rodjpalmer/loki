@@ -68,7 +68,10 @@ emit_runtime :: proc(sb: ^strings.Builder, tp: ^TP_Program, host: ^Host) {
 		append(&bodies, text[cut + (len(marker) if marker == "\n//---\n" else 1):])
 	}
 	if tp.used_host {
-		for m in host.modules do if m != "runner" && m != "ui_sdl" do add(&imports, fmt.tprintf("import loki_%s \"lokisrc:loki/%s\"", m, m))
+		for m in host.modules do if m != "runner" && m != "ui_sdl" {
+			dir := "modules" if m == "vm" else m
+			add(&imports, fmt.tprintf("import loki_%s \"lokisrc:loki/%s\"", dir, dir))
+		}
 	}
 	slice.sort(imports[:])
 
@@ -105,12 +108,14 @@ emit_host_tables :: proc(sb: ^strings.Builder, host: ^Host, n_funcs: int) {
 		switch m {
 		case "sys":    strings.write_string(sb, "\tloki_sys.register(vm, os.args[1:])\n")
 		case "ui_sdl": strings.write_string(sb, "\tloki_ui.register_sdl(vm)\n")
+		case "vm":     strings.write_string(sb, "\tloki_modules.register_vm(vm)\n")
 		case "runner": fmt.sbprintf(sb, "\t_loki_register_clock(vm, %q)\n", CLOCK_PRELUDE)
 		case:          fmt.sbprintf(sb, "\tloki_%s.register(vm)\n", m)
 		}
 	}
 	strings.write_string(sb, "}\n_loki_host_shutdown :: proc() {\n")
 	#reverse for m in host.modules {
+		if m == "vm" do strings.write_string(sb, "\tloki_modules.shutdown_vm()\n")
 		if m == "asm" || m == "data" || m == "net" || m == "audio" || m == "sdl3" do fmt.sbprintf(sb, "\tloki_%s.shutdown()\n", m)
 	}
 	strings.write_string(sb, "}\n\n")

@@ -43,7 +43,7 @@ _loki_run_test :: #force_no_inline proc(t: Loki_Test) {
 	err := (^Loki_Error)(t.run())
 	_loki_in_test = false
 	if err != nil {
-		fmt.printf("FAIL  %s\n  %s\n", name, err.f_message)
+		fmt.printf("FAIL  %s\n  %s\n", name, _loki_error_story(err))
 		return
 	}
 	fmt.printf("PASS  %s\n", name)

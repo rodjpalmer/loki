@@ -314,10 +314,16 @@ _loki_from_value :: proc(b: ^Loki_Bridge, t: ^Loki_Type, v: loki.Value, p: rawpt
 	case .Result:
 		r := t.fields // val, err, is_err
 		if loki.is_error(v) {
-			err := new(Loki_Error)
-			err.f_kind = i64(loki.error_kind(v))
-			err.f_message = strings.clone(loki.error_message(v))
-			(^rawptr)(_loki_at(p, int(r[1].off)))^ = err
+			slot := (^^Loki_Error)(_loki_at(p, int(r[1].off)))
+			e := v
+			for i := 0; i < 64 && loki.is_error(e); i += 1 {
+				err := new(Loki_Error)
+				err.f_kind = i64(loki.error_kind(e))
+				err.f_message = strings.clone(loki.error_message(e))
+				slot^ = err
+				slot = &err.f_instigator
+				e = loki.error_instigator(e)
+			}
 			(^bool)(_loki_at(p, int(r[2].off)))^ = true
 			return
 		}

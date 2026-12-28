@@ -1,17 +1,19 @@
 #!/bin/sh
-# Runs every test here:  tests/run.sh [runner [loki-c [loki-tp]]]
-# (default: ./loki-cli, ./loki-c and ./loki-tp, or the .exe of each)
+# Runs every test here:  bench/tests/run.sh [runner [loki-c [loki-tp]]]
+# (default: bin/loki, bin/loki-c and bin/loki-tp, or the .exe of each)
 # Each runs twice: with the JIT and without.
 # The TLS tests need openssl, and are skipped without it.
-cd "$(dirname "$0")/.." || exit 1
-cli=${1:-./loki-cli}
+cd "$(dirname "$0")/../.." || exit 1
+cli=${1:-bin/loki}
 failed=0
 # Slow, as they start many new programs, so they run alongside the rest
 lokic_log=$(mktemp)
-sh tests/loki_c.sh "$cli" "${2:-./loki-c}" >"$lokic_log" 2>&1 & lokic=$!
+sh bench/tests/loki_c.sh "$cli" "${2:-bin/loki-c}" >"$lokic_log" 2>&1 & lokic=$!
 lokitp_log=$(mktemp)
-sh tests/loki_tp.sh "$cli" "${3:-./loki-tp}" >"$lokitp_log" 2>&1 & lokitp=$!
-for f in tests/*.loki; do
+sh bench/tests/loki_tp.sh "$cli" "${3:-bin/loki-tp}" >"$lokitp_log" 2>&1 & lokitp=$!
+runner_log=$(mktemp)
+sh bench/tests/runner.sh "$cli" >"$runner_log" 2>&1 & runner=$!
+for f in bench/tests/*.loki; do
     for jit in -jit -no-jit; do
         echo "== $f $jit"
         "$cli" $jit -test "$f" || failed=1
@@ -26,21 +28,23 @@ if command -v openssl >/dev/null; then
     openssl s_server -accept 47312 -cert "$tmp/cert.pem" -key "$tmp/key.pem" -tls1_3 -rev -quiet >/dev/null 2>&1 &
     server=$!
     sleep 1
-    echo "== tests/tls"
-    "$cli" tests/tls/handshake.loki & a=$!
-    "$cli" tests/tls/timeouts.loki & b=$!
+    echo "== bench/tests/tls"
+    "$cli" bench/tests/tls/handshake.loki & a=$!
+    "$cli" bench/tests/tls/timeouts.loki & b=$!
     wait $a || failed=1
     wait $b || failed=1
     kill $server
     rm -f "$tmp/key.pem" "$tmp/cert.pem"
     rmdir "$tmp"
 else
-    echo "== tests/tls skipped: no openssl"
+    echo "== bench/tests/tls skipped: no openssl"
 fi
+wait $runner || failed=1
+cat "$runner_log"
 wait $lokic || failed=1
 cat "$lokic_log"
 wait $lokitp || failed=1
 cat "$lokitp_log"
-rm -f "$lokic_log" "$lokitp_log"
+rm -f "$runner_log" "$lokic_log" "$lokitp_log"
 [ $failed = 0 ] && echo "all passed" || echo "FAILED"
 exit $failed

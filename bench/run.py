@@ -15,10 +15,10 @@ SLOW_ROUNDS = {"interp": 3, "python": 2}
 
 
 def default_cli():
-    for p in ("loki-cli.exe", "bin/loki-cli", "loki-cli"):
+    for p in ("bin/loki.exe", "bin/loki"):
         if (ROOT / p).exists():
             return ROOT / p
-    sys.exit("bench: no loki-cli found, build it first or pass --cli")
+    sys.exit("bench: no loki found, build it first or pass --cli")
 
 
 # Goes at the end of latest.md
@@ -29,11 +29,11 @@ Every column runs the same `bench/workloads/<name>.loki`, except Python.
 
 | Column | What runs | How it is run |
 |---|---|---|
-| JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki-cli -jit fib.loki` (`-jit` is the default) |
-| Bundle ms | One executable with `loki-cli` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki-cli.exe fib.loki -o fib.exe`, then `fib.exe` |
+| JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki -jit fib.loki` (`-jit` is the default) |
+| Bundle ms | One executable with `loki` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki.exe fib.loki -o fib.exe`, then `fib.exe` |
 | Native ms | Machine code made beforehand by the JIT's code generator, with no VM. Numbers only: it can't `print`, so the workload's `main()` is changed to return its result | `loki-c -native fib.loki -o fib.exe`, then `fib.exe` |
 | loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
-| Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki-cli -no-jit fib.loki` |
+| Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
 | Python ms | The same work written in Python, as a yardstick | `python fib.py` |
 
 - **The time** is that of the whole process, in milliseconds, less that of an empty program run the same way (see Startup). Building the executables isn't counted. The JIT's compiling is, as it happens on every run.
@@ -44,7 +44,7 @@ Every column runs the same `bench/workloads/<name>.loki`, except Python.
 
 
 def default_tool(name):
-    for p in (f"{name}.exe", f"bin/{name}", name):
+    for p in (f"bin/{name}.exe", f"bin/{name}"):
         if (ROOT / p).exists():
             return ROOT / p
     return None
@@ -198,7 +198,7 @@ def run_all(cli, compiler, transpiler, names, rounds):
     rows = ["| Workload | JIT ms | Bundle ms | Native ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs loki-tp | JIT vs Python | Noise ms |",
             "|---|" + "--:|" * 11]
     print("\n".join(rows))
-    labels = {"jit": "`loki-cli -jit`", "interp": "`loki-cli -no-jit`", "bundle": "`loki-c` bundle",
+    labels = {"jit": "`loki -jit`", "interp": "`loki -no-jit`", "bundle": "`loki-c` bundle",
               "native": "`loki-c -native`", "tp": "`loki-tp`", "python": "Python"}
     shaky, notes, startup = [], [], {}
     for name in names:
@@ -229,7 +229,7 @@ def run_all(cli, compiler, transpiler, names, rounds):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*", help="workloads to run (default: all; latest.md is only written for all)")
-    ap.add_argument("--cli", type=Path, help="the loki-cli to measure")
+    ap.add_argument("--cli", type=Path, help="the loki to measure")
     ap.add_argument("--loki-c", type=Path, help="the loki-c to measure")
     ap.add_argument("--loki-tp", type=Path, help="the loki-tp to measure")
     ap.add_argument("--rounds", type=int, default=16)

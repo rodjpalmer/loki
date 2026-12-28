@@ -5,8 +5,5 @@
 *.o
 /bin/
 
-# SDL3 libraries, copied from the Odin install by build.bat
-/*.dll
-
 # Python cache from bench/
 __pycache__/

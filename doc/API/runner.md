@@ -1,6 +1,6 @@
 # API — Runner
 
-`loki.exe` runs any script (games and CLI programs). `loki-cli.exe` is the **headless, zero-DLL** runner for CLI tools, servers, data jobs, and tests — it omits SDL3 and `loki:audio` (so it needs no external DLLs and adds no SDL global prelude names such as `draw_text` or `time`). `loki-c.exe` compiles scripts into standalone executables (see [`loki-c`](loki_c.md)). Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin), [`tools/loki-cli/main.odin`](../../tools/loki-cli/main.odin), and [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin).
+`loki` runs any script: games, tools, servers and tests, or an interactive prompt without one. [`loki-c`](loki_c.md) turns a script into an executable. Source of truth: [`tools/loki/main.odin`](../../tools/loki/main.odin), and [`loki/modules/`](../../loki/modules/) for what scripts can import.
 
 How to use it: [HOWTO — a window and the frame loop](../HOWTO/window-and-loop.md).
 
@@ -21,14 +21,26 @@ The runner doesn't open a window: call `window_open` in `init`. Saving the scrip
 
 A script without `frame` is a program: `main()` is called once (may return `void`, `int`, `void!`, or `int!`). If it returns an `int`, that is the exit code; an unhandled `Error` prints the message and exits with code 1. A leading `#!` shebang line on line 1 is skipped automatically.
 
-## Built-in Modules Registered by the Runners
+## Built-in Modules
 
-Every script run under `loki.exe` or `loki-cli.exe` can import:
+Every script can import:
 - Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md), [`loki:argparse`](argparse.md).
-- Headless host modules (both `loki.exe` and `loki-cli.exe`): [`loki:asm`](asm.md) (x86-64 assembler, W^X JIT, ELF64/PE64), [`loki:fs`](fs.md) (local + zip/pak), [`loki:markdown`](markdown.md), [`loki:net`](net.md) (TCP + TLS 1.3), [`loki:http`](http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](nats.md), [`loki:redis`](redis.md), [`loki:mqtt`](mqtt.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:time`](time.md), [`loki:ui` & `loki:ui_themes`](ui.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
-- Graphics & audio modules (`loki.exe` only): [`loki:audio`](audio.md), [`loki:ui_sdl`](ui.md), and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
+- System modules: [`loki:asm`](asm.md) (x86-64 assembler, W^X JIT, ELF64/PE64), [`loki:fs`](fs.md) (local + zip/pak), [`loki:markdown`](markdown.md), [`loki:net`](net.md) (TCP + TLS 1.3), [`loki:http`](http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](nats.md), [`loki:redis`](redis.md), [`loki:mqtt`](mqtt.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:vm`](vm.md) (scripts in their own VM), [`loki:time`](time.md), [`loki:ui` & `loki:ui_themes`](ui.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
+- Graphics and sound, on SDL3: [`loki:audio`](audio.md), [`loki:ui_sdl`](ui.md), and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
+
+### SDL3 is loaded when it is needed
+
+A script gets SDL3, its global names (`window_open`, `draw_text`, `time`...) and the functions below only if it
+
+- defines `frame()`,
+- imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, itself or through a module, or
+- calls something that only SDL3 has.
+
+Any other script runs without the SDL3 DLLs and may use those names for its own things. `time()` and `sleep(ms)` work either way. If a DLL is missing on Windows, a script that needs it stops before it starts, with a message. On Linux and macOS SDL3 has to be installed, unless the runner was built with `-define:LOKI_SDL=false`: then scripts can't use it.
 
 ## Functions
+
+For games and other scripts with SDL3:
 
 | Signature | Notes |
 |---|---|
@@ -45,20 +57,20 @@ Every script run under `loki.exe` or `loki-cli.exe` can import:
 | `-fps:N` | at most N frames a second. Default: vsync |
 | `-tick:N` | call `tick` N times a second. Default: 60 |
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
-| `-check` | compile only, and report errors |
+| `-check` | compile only, and report errors. Runs no script code |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
-| `-i` / `-repl` | start the interactive Python-style Loki REPL (with `loki-cli`, running with no script enters the REPL automatically; with a script, runs `main()` first and keeps all live state) |
+| `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |
 | `-jit` / `-no-jit` | run functions that only compute with numbers as native code (default), or interpret everything. See [JIT](../JIT.md) |
 | `-dis:function` | print a function's bytecode, and whether the JIT compiles it (or why not) |
 
-## Interactive REPL (`loki-cli` / `loki -repl`)
+## Interactive REPL
 
-Running `loki-cli` with no script (or `loki-cli -i script.loki`, or `loki -repl`) launches a stateful, hot-reload-backed REPL with:
+Running `loki` with no script (or `loki -i script.loki`) starts a stateful, hot-reload-backed REPL with:
 - Auto-printed expressions (including `T!` results), persistent `import`s, variables, `class`es, `struct`s, `enum`s, functions (with redefinition), multiline `{`/`(`/`[`/`` ` `` continuation, and Up/Down command history with cursor editing.
 - Meta-commands: `:help`, `:vars`, `:funcs`, `:types`, `:imports`, `:source`, `:load <file>`, `:dis <fn>`, `:clear`, `:reset`, `:quit`.
 
 Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](sys.md):
 
 ```text
-loki [options] script.loki [-- script args...]
+loki [options] [script.loki [-- script args...]]
 ```

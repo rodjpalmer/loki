@@ -1,0 +1,4 @@
+// Stops with a runtime error.
+struct Shot { string weapon; int damage; }
+int zero = 0;
+int on_shot(Shot s) { return 1 / zero; }

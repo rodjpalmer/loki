@@ -1,5 +1,5 @@
 // Functions the JIT compiles (they only compute with numbers), checked against
-// known results. tests/run.sh runs every test with -jit and with -no-jit.
+// known results. bench/tests/run.sh runs every test with -jit and with -no-jit.
 
 const int LIMIT = 7;
 float scale = 0.5;

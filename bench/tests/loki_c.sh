@@ -1,11 +1,11 @@
 #!/bin/sh
-# Tests loki-c:  tests/loki_c.sh [runner [loki-c]]     (run.sh runs it too)
+# Tests loki-c:  bench/tests/loki_c.sh [runner [loki-c]]     (run.sh runs it too)
 # Whatever loki-c builds must do what the runner does.
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 abs() { case $1 in /*|?:*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
-cli=$(abs "${1:-./loki-cli}")
-lokic=$(abs "${2:-./loki-c}")
-echo "== tests/loki_c"
+cli=$(abs "${1:-bin/loki}")
+lokic=$(abs "${2:-bin/loki-c}")
+echo "== bench/tests/loki_c"
 if [ ! -f "$lokic" ] && [ ! -f "$lokic.exe" ]; then
     echo "skipped: no loki-c"
     exit 0
@@ -55,13 +55,13 @@ check "globals aren't initialised at build time" "" "$(bundle init.loki -o init.
 check "globals are initialised at run time" "INIT|1| rc=0" "$(out ./init.exe)"
 
 printf '// not a use of "sdl:input"\nvoid main() { print(1); }\n' >comment.loki
-check "a comment doesn't make it a GUI program" "1" "$(bundle comment.loki -o comment.exe | grep -c 'standalone CLI')"
+check "a comment doesn't make it a program with SDL3" "1" "$(bundle comment.loki -o comment.exe | grep -c 'built standalone binary')"
 mkdir lib
 printf 'import "sdl:input";\nint one() { return 1; }\n' >lib/gui.loki
 printf 'import "lib/gui";\nvoid main() { print(gui.one()); }\n' >gui.loki
-check "an imported module can make it a GUI program" "1" "$(bundle gui.loki -o gui.exe | grep -c 'standalone GUI')"
+check "an imported module can make it a program with SDL3" "1" "$(bundle gui.loki -o gui.exe | grep -c 'uses SDL3')"
 printf 'bool frame(float dt) { return false; }\n' >frame.loki
-check "frame() makes it a GUI program" "1" "$(bundle frame.loki -o frame.exe | grep -c 'standalone GUI')"
+check "frame() makes it a program with SDL3" "1" "$(bundle frame.loki -o frame.exe | grep -c 'uses SDL3')"
 printf 'void main() { oops(); }\n' >bad.loki
 check "a compile error" "1" "$(bundle bad.loki -o bad.exe | grep -c 'bad.loki:1:.*oops')"
 
@@ -82,7 +82,7 @@ check "-target:elf64" "ELF" "$(head -c 4 elf | tail -c 3)"
 case $(uname -m) in
 x86_64|amd64)
     # native name script: the runner, -run and the executable must agree
-    cp "$here/tests/loki_c/native.loki" .
+    cp "$here/bench/tests/loki_c/native.loki" .
     "$lokic" -native native.loki -o native.exe >/dev/null
     check "native.loki in the runner" " rc=0" "$(out "$cli" -no-jit native.loki)"
     check "native.loki with -run" "0| rc=0" "$(out "$lokic" -native -run native.loki)"

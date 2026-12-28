@@ -15,7 +15,7 @@ A small, statically typed scripting language for games, written in Odin.
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Runners and compilers**: `loki` for games, `loki-cli` (no DLLs) for tools, servers, tests and a REPL, `loki-c` for standalone executables and zero-VM `-native` x86-64 binaries ([`loki-c`](doc/API/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/loki_tp.md))
+- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables and zero-VM `-native` x86-64 binaries ([`loki-c`](doc/API/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
@@ -39,7 +39,7 @@ void update() {
 
 ## Status
 
-Loki is developed on Windows, where `loki`, `loki-cli`, and `loki-c` build with Odin and SDL 3.4. The regression suite (`tests/run.sh`) and headless examples run in `loki-cli`, and every runner example passes `loki -check`.
+Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`.
 
 Some parts are less proven:
 
@@ -97,15 +97,15 @@ examples/cli/     argument parsing, colours and widgets in a terminal
 examples/data/    SQLite and columnar tables, and queries over them
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
+examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
-tests/            regression tests: tests/run.sh runs them all with loki-cli
-bench/            speed of every implementation compared (latest.md), and which features work in which (features.md)
-tools/loki/       the runner: runs any script, with SDL3 and hot reload
-tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
+bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
+bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
+tools/loki/       the runner: runs any script, with SDL3 and hot reload for games
 tools/loki-c/     standalone binary compiler: full-Loki executables + -native x86-64 (PE64/ELF64)
 tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/loki_tp.md)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
@@ -115,20 +115,22 @@ tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 Scripts use the `.loki` extension. Build the runners once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
 
 ```sh
-build.bat                 # Windows: builds loki.exe, loki-cli.exe, loki-c.exe and loki-tp.exe, and copies the SDL3 DLLs from your Odin install
-loki examples\loderunner\loderunner.loki
-loki examples\3d\scene.loki
-loki examples\synth\song.loki
+build.bat                 # Windows: builds loki, loki-c and loki-tp in bin, and copies the SDL3 DLLs there from your Odin install
+bin\loki examples\loderunner\loderunner.loki
+bin\loki examples\3d\scene.loki
+bin\loki examples\synth\song.loki
 
-./build.sh                # Linux / macOS: builds bin/loki, bin/loki-cli, bin/loki-c and bin/loki-tp
+./build.sh                # Linux / macOS: builds bin/loki, bin/loki-c and bin/loki-tp
 bin/loki examples/loderunner/loderunner.loki
 ```
 
-All four are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
+All three are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
 
-The output can't be called plain `loki` at the repository root, because the `loki/` package folder already has that name.
+The examples below write `loki` for `bin/loki`: put `bin` on your PATH to do the same.
 
-On Windows the runner needs `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to `loki.exe`, which `build.bat` takes care of (it asks `odin root` where Odin is installed). Without them, Windows exits at once without a message (`echo %errorlevel%` shows -1073741515).
+To check a build, run the regression tests with `uv run --python 3.15 --no-project bench test`; `bench help` lists the feature check, the benchmarks and the fuzzer (see [bench/README.md](bench/README.md)).
+
+On Windows, scripts that use SDL3 need `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to `loki.exe`, which `build.bat` takes care of (it asks `odin root` where Odin is installed). Other scripts run without them. On Linux and macOS the runner itself needs SDL3; `./build.sh -define:LOKI_SDL=false` builds one without, for a server.
 
 ```sh
 loki examples/sdl/game.loki
@@ -145,15 +147,17 @@ Options go before the script, and anything after it reaches the script through `
 | `-collection:name=dir` | add an import collection |
 | `-check` | compile only, report errors and the files used |
 | `-test` | run the script's `test "..." { ... }` blocks; the exit code is 1 if any fail |
-| `-repl` or `-i` | start the interactive prompt |
+| `-i` or `-repl` | start the interactive prompt, after running the script if there is one |
 | `-jit`, `-no-jit` | run functions that only compute with numbers as native code (the default), or interpret everything: see [JIT](doc/JIT.md) |
 | `-dis:function` | print a function's bytecode, and whether the JIT compiles it (or why not) |
 
 The runner finds `std` in `./std`, next to the executable, or one folder above it.
 
-**`loki-cli`** takes the same options, except `-fps` and `-tick`, and runs `main()` scripts that don't use SDL3 or `loki:audio`. It needs no DLLs. Without a script it starts the prompt, where `:help` lists the commands; `loki-cli -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
+**SDL3 only when it is used.** A script gets the SDL3 library if it defines `frame()`, imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, or calls the 2D API (`window_open`, `draw_text`...). Any other script runs without its DLLs, and may use names such as `clear` or `Event` itself.
 
-**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki-cli` or `loki` with `-gui`) that supports 100% of Loki with no source files at runtime, or with `-native` compiles pure-compute scalar/SSE2 scripts directly to tiny (~2 KB) x86-64 PE64/ELF64 machine code with no VM. See [`doc/API/loki_c.md`](doc/API/loki_c.md).
+**Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
+
+**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki` with the scripts appended) that supports 100% of Loki with no source files at runtime, or with `-native` compiles pure-compute scalar/SSE2 scripts directly to tiny (~2 KB) x86-64 PE64/ELF64 machine code with no VM. See [`doc/API/loki_c.md`](doc/API/loki_c.md).
 
 **`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/loki_tp.md`](doc/API/loki_tp.md).
 
@@ -238,7 +242,7 @@ int other = read_port(raw) catch (e) {         // or handle it, and leave
 };
 ```
 
-`Error` has a `kind` and a `message`. The kinds are `Failed`, `NotFound`, `Exists`, `Denied`, `Invalid`, `Closed`, `Timeout`, `Unreachable` and `End`. A function that returns nothing but can fail is `void!`.
+`Error` has a `kind`, a `message` and an `instigator`: the error that led to it, or `null`. `catch (e) { return error("loading settings", e); }` adds context and keeps the cause, which is printed too if nobody handles the error. The kinds are `Failed`, `NotFound`, `Exists`, `Denied`, `Invalid`, `Closed`, `Timeout`, `Unreachable` and `End`. A function that returns nothing but can fail is `void!`.
 
 Mistakes in the script itself, such as an index out of range or a `null` reference, are runtime errors instead. They stop the call and report every function it went through. `assert(cond, "message")` raises one.
 
@@ -789,6 +793,8 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `vm_add_prelude(vm, name, src)` | declarations every later script can use (how libraries publish their API) |
 | `vm_add_collection(vm, name, dir)` | a folder of modules for `import "name:module";` |
 | `vm_add_module(vm, "name:module", source)` | a module held in memory, imported like a file |
+| `vm_add_extension(vm, {name, add, function, ready})` | declarations only for programs that need them: `add` is called, and may add preludes, modules and natives, when a script doesn't compile without it or defines the function named `function`; `ready` is called before the first run and returns why it can't, or `""` |
+| `vm_extension(vm)` | the name of the extension the loaded program uses, or `""` |
 | `vm_new_slice(vm, elem_type, items)` | build a `float[]`, `string[]`, ... from a native |
 | `vm_source_files(vm)` | every file of the loaded program, for hot reload watchers |
 | `vm.read_file` | how imports are read; replace it to load from an archive or memory |
@@ -801,12 +807,14 @@ free_all(context.temp_allocator)     // once per frame: formatting uses the temp
 | `queue_send(vm, q, v)`, `queue_try_recv(vm, q)` | use a `MessageQueue` from the host |
 | `vm_release` / `vm_retain` | drop or add a reference to a value the host holds |
 | `vm_get_global` / `vm_set_global` | read (borrowed) or write a global |
+| `vm_copy_value(from, to, v)` | copy a value to a VM that runs another program; fails if that has no such type |
 | `vm_collect(vm)` | run the cycle collector now; returns objects freed |
 | `vm_string`, `vm_binary(vm, bytes)`, `int_value`, `float_value`, `bool_value` | make values |
 | `as_int`, `as_float`, `as_bool`, `as_string`, `as_bytes`, `as_slice`, `struct_field` | read values (borrowed) |
 | `is_int`, `is_float`, `is_bool`, `is_string`, `is_binary` | check a value's kind |
 | `vm_fail(vm, kind, fmt, ..)` | what a native declared `T!` returns when it fails |
-| `is_error(v)`, `error_message(v)` | did a `T!` function you called fail, and why |
+| `is_error(v)`, `error_message(v)`, `error_kind(v)` | did a `T!` function you called fail, and why |
+| `error_instigator(v)`, `error_story(v)` | the error that led to it; all their messages, a line each |
 | `vm_raise(vm, fmt, ..)` | raise a script runtime error from inside a native: for mistakes in the script |
 | `vm_warnings(vm)` | the compiler's warnings from the last load |
 | `vm_test_count(vm)`, `vm_run_test(vm, i)` | run the script's `test` blocks |
@@ -1231,12 +1239,13 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:data`](doc/API/data.md) | SQLite, and columnar tables for large amounts of data, both queried with `from` |
 | [`loki:time`](doc/API/time.md) | dates, times, durations, time zones, and display in the user's locale |
 | [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
+| [`loki:vm`](doc/API/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
 | [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:asm`](doc/API/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
 | [`loki:ui`, `loki:ui_themes`](doc/API/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
 
-`loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene. It needs the `loki` runner.
+`loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene.
 
 ---
 

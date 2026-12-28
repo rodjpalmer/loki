@@ -2585,7 +2585,7 @@ _loki_run :: #force_no_inline proc() {
 		fmt.sbprintf(sb, "\tfn_%d()\n\t_loki_exit(0)\n", m.index)
 	} else if m.ret.kind == .Result {
 		fmt.sbprintf(sb, "\t_res := fn_%d()\n", m.index)
-		strings.write_string(sb, "\tif _res.is_err {\n\t\tfmt.eprintln(\"error:\", (^Loki_Error)(_res.err).f_message)\n\t\t_loki_exit(1)\n\t}\n")
+		strings.write_string(sb, "\tif _res.is_err {\n\t\tfmt.eprintln(\"error:\", _loki_error_story(_res.err))\n\t\t_loki_exit(1)\n\t}\n")
 		if m.ret.elem != nil && tp_is_int_like(m.ret.elem) {
 			strings.write_string(sb, "\t_loki_exit(int(_res.val))\n")
 		} else {

@@ -1,6 +1,6 @@
 @echo off
-rem Builds the loki runner (loki.exe) and copies the SDL3 DLLs it needs from
-rem your Odin install next to it. Run from anywhere:  build.bat [extra odin flags]
+rem Builds the runners and compilers into bin\ and copies the SDL3 DLLs they need
+rem there from your Odin install. Run from anywhere:  build.bat [extra odin flags]
 rem   e.g.  build.bat -debug      (not -o: flags: -o:speed is already set)
 setlocal
 cd /d "%~dp0"
@@ -24,27 +24,29 @@ if not exist "%SDL%\SDL3.dll" (
     exit /b 1
 )
 
-odin build tools\loki -o:speed -out:loki.exe %*
+rem Load the SDL3 DLLs at the first call instead of at the start, so that scripts
+rem that don't use SDL3 run without them.
+set LAZY_SDL=-extra-linker-flags:"/DELAYLOAD:SDL3.dll /DELAYLOAD:SDL3_image.dll /DELAYLOAD:SDL3_ttf.dll delayimp.lib"
+
+if not exist bin mkdir bin
+odin build tools\loki -o:speed -out:bin\loki.exe %LAZY_SDL% %*
 if errorlevel 1 exit /b 1
 
-odin build tools\loki-cli -o:speed -out:loki-cli.exe %*
+odin build tools\loki-c -o:speed -out:bin\loki-c.exe %LAZY_SDL% %*
 if errorlevel 1 exit /b 1
 
-odin build tools\loki-c -o:speed -out:loki-c.exe %*
-if errorlevel 1 exit /b 1
-
-odin build tools\loki-tp -o:speed -out:loki-tp.exe %*
+odin build tools\loki-tp -o:speed -out:bin\loki-tp.exe %LAZY_SDL% %*
 if errorlevel 1 exit /b 1
 
 rem /d copies only DLLs that are missing or newer, so rebuilding is quick.
 rem The image folder also holds the libraries SDL3_image loads (png, webp, ...).
-xcopy /d /y /q "%SDL%\SDL3.dll" . >nul
-xcopy /d /y /q "%SDL%\image\*.dll" . >nul
-xcopy /d /y /q "%SDL%\ttf\*.dll" . >nul
+xcopy /d /y /q "%SDL%\SDL3.dll" bin >nul
+xcopy /d /y /q "%SDL%\image\*.dll" bin >nul
+xcopy /d /y /q "%SDL%\ttf\*.dll" bin >nul
 if errorlevel 1 (
     echo build: copying the DLLs failed - is loki.exe still running?
     exit /b 1
 )
 
-echo built loki.exe, loki-cli.exe, loki-c.exe, and loki-tp.exe  ^(SDL3 DLLs from %SDL%^)
-echo try:  loki examples\loderunner\loderunner.loki
+echo built loki.exe, loki-c.exe, and loki-tp.exe in bin  ^(SDL3 DLLs from %SDL%^)
+echo try:  bin\loki examples\loderunner\loderunner.loki

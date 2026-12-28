@@ -81,6 +81,7 @@ vm_destroy :: proc(vm: ^VM) {
 		delete(p.source)
 	}
 	delete(vm.preludes)
+	ext_destroy(vm)
 	for k, v in vm.collections {
 		delete(k)
 		delete(v)
@@ -147,20 +148,17 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true,
 	enter_vm(vm)
 	vm.failed = false
 
-	prog := new(Program)
-	prog.refs = 1
-	prog.allocator = vm.allocator
-	if virtual.arena_init_growing(&prog.arena) != .None {
-		free(prog)
-		set_error(vm, "out of memory")
-		return false
+	prog, err := build_extended(vm, source, file)
+	if err == "" && run_init && vm.ext.active > 0 && !vm.ext.ready {
+		if ready := vm.ext.list[vm.ext.active - 1].ready; ready != nil do err = ready(vm)
+		vm.ext.ready = err == ""
 	}
-
-	err := build_program_in_arena(vm, prog, source, file)
 	if err != "" {
-		set_error(vm, err) // copy out before the arena goes away
-		program_destroy(prog)
-		free(prog)
+		set_error(vm, err)
+		if prog != nil {
+			program_destroy(prog)
+			free(prog)
+		}
 		return false
 	}
 
@@ -264,7 +262,7 @@ vm_run_test :: proc(vm: ^VM, index: int) -> (name: string, err: string, ok: bool
 	res, call_ok := vm_call(vm, t.func.name)
 	if !call_ok do return t.name, vm_error(vm), false
 	if is_error(res) {
-		msg := strings.clone(error_message(res), context.temp_allocator)
+		msg := error_story(res)
 		vm_release(vm, res)
 		set_error(vm, msg)
 		return t.name, vm_error(vm), false
@@ -539,6 +537,43 @@ as_bytes :: proc(v: Value) -> []u8 {
 	return transmute([]u8)str_view(v)
 }
 
+// Copies a value of `from`'s program into `to`, which runs another program.
+// Types are matched by name and layout. ok = false: `to`'s program has no such
+// type, or it is a function or a queue, which belong to one program. Owned.
+vm_copy_value :: proc(from, to: ^VM, v: Value) -> (copied: Value, ok: bool) {
+	if from.prog == nil || to.prog == nil do return {}, false
+	v := v
+	failed := v.kind == .Err // the same object as an Error
+	if failed do v.kind = .Struct
+	context.allocator = to.allocator
+	msg: Message
+	{
+		enter_vm(from)
+		msg = encode_for(from.prog, v)
+	}
+	enter_vm(to)
+	values, _ := decode_and_free(msg, to.allocator, from.prog)
+	copied = values[0]
+	visited := make(map[^Obj]bool, allocator = context.temp_allocator)
+	if !migrate_value(&copied, to.prog, &visited, across = true) {
+		release(copied)
+		return {}, false
+	}
+	if failed do copied.kind = .Err
+	return copied, true
+}
+
+// The type a value has at runtime, for messages.
+vm_type_name :: proc(vm: ^VM, v: Value) -> string {
+	#partial switch v.kind {
+	case .Func:  return "function"
+	case .Queue: return "MessageQueue"
+	case .Slice: if v.obj == nil do return "slice"
+	}
+	t := type_of_value(vm.prog, v)
+	return type_name(t) if t != nil else "null"
+}
+
 // --- errors as results ---
 
 // In the order of the script's ErrorKind.
@@ -562,6 +597,28 @@ is_error :: proc(v: Value) -> bool { return v.kind == .Err }
 error_message :: proc(v: Value) -> string {
 	if v.kind != .Err do return ""
 	return str_view((^Struct_Obj)(v.obj).fields[1])
+}
+
+// The error that led to v, or {} if there is none. Borrowed, and an error like v.
+error_instigator :: proc(v: Value) -> Value {
+	if v.kind != .Err do return {}
+	by := (^Struct_Obj)(v.obj).fields[2]
+	if by.kind == .Struct do by.kind = .Err
+	return by
+}
+
+// The message and those of the errors that led to it, a line each, to show to
+// a person when nobody handled the error.
+error_story :: proc(v: Value, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, error_message(v))
+	by := error_instigator(v)
+	for i := 0; i < 64 && by.kind == .Err; i += 1 {
+		strings.write_string(&b, "\n  caused by: ")
+		strings.write_string(&b, error_message(by))
+		by = error_instigator(by)
+	}
+	return strings.to_string(b)
 }
 
 error_kind :: proc(v: Value) -> Error_Kind {
@@ -971,43 +1028,49 @@ build_program :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> 
 // Finds the equivalent of an old program's type in a new program.
 // Struct layouts must match exactly; methods may differ.
 @(private)
-remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
+remap_type :: proc(t: ^Type, np: ^Program, known := false) -> ^Type {
 	context.allocator = virtual.arena_allocator(&np.arena)
 	if t.kind == .Slice {
-		e := remap_type(t.elem, np)
+		e := remap_type(t.elem, np, known)
 		if e == nil do return nil
+		if known do return np.slice_types[e]
 		return slice_of(np, e)
 	}
 	if t.kind == .Fixed_Array {
-		e := remap_type(t.elem, np)
+		e := remap_type(t.elem, np, known)
 		if e == nil do return nil
+		if known do return np.fixed_types[Fixed_Key{e, t.array_len}]
 		return fixed_array_of(np, e, t.array_len)
 	}
 	if t.kind == .Result {
-		e := remap_type(t.elem, np)
+		e := remap_type(t.elem, np, known)
 		if e == nil do return nil
+		if known do return np.result_types[e]
 		return result_of(np, e)
 	}
 	if t.kind == .Map {
-		k := remap_type(t.key, np)
-		v := remap_type(t.elem, np)
+		k := remap_type(t.key, np, known)
+		v := remap_type(t.elem, np, known)
 		if k == nil || v == nil do return nil
+		if known do return np.map_types[[2]^Type{k, v}]
 		return map_of(np, k, v)
 	}
 	if t.kind == .Table {
-		b := remap_type(t.key, np)
-		r := remap_type(t.elem, np)
+		b := remap_type(t.key, np, known)
+		r := remap_type(t.elem, np, known)
 		if b == nil || r == nil do return nil
+		if known do return np.table_types[[2]^Type{b, r}]
 		return table_of(np, b, r)
 	}
 	if t.kind == .Func {
 		params := make([]^Type, len(t.params), context.temp_allocator)
 		for p, i in t.params {
-			params[i] = remap_type(p, np)
+			params[i] = remap_type(p, np, known)
 			if params[i] == nil do return nil
 		}
-		ret := remap_type(t.ret, np)
+		ret := remap_type(t.ret, np, known)
 		if ret == nil do return nil
+		if known do return np.func_types[func_type_name(params, ret)]
 		return func_type_of(np, params, ret)
 	}
 	nt, ok := np.type_by_name[t.name]
@@ -1024,12 +1087,12 @@ remap_type :: proc(t: ^Type, np: ^Program) -> ^Type {
 // Re-points a value's runtime type info at the new program and detaches it
 // from the old program's immortal string constants.
 @(private)
-migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool {
+migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool, across := false) -> bool {
 	#partial switch v.kind {
 	case .Type:
 		// By name: unlike a value, a type may change its fields.
 		nt, ok := np.type_by_name[v.type.name]
-		if !ok || nt.kind != v.type.kind do nt = remap_type(v.type, np)
+		if !ok || nt.kind != v.type.kind do nt = remap_type(v.type, np, across)
 		if nt == nil do return false
 		v.type = nt
 		return true
@@ -1045,12 +1108,12 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		if r, seen := visited[v.obj]; seen do return r
 		visited[v.obj] = true
 		a := (^Array_Obj)(v.obj)
-		ne := remap_type(a.elem, np)
+		ne := remap_type(a.elem, np, across)
 		if ne == nil { visited[v.obj] = false; return false }
 		a.elem = ne
 		if !is_packed_slice(ne) {
 			for &item in a.items {
-				if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+				if !migrate_value(&item, np, visited, across) { visited[v.obj] = false; return false }
 			}
 		}
 		return true
@@ -1058,18 +1121,21 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		if r, seen := visited[v.obj]; seen do return r
 		visited[v.obj] = true
 		m := (^Map_Obj)(v.obj)
-		nk := remap_type(m.key_type, np)
-		nv := remap_type(m.val_type, np)
+		nk := remap_type(m.key_type, np, across)
+		nv := remap_type(m.val_type, np, across)
 		if nk == nil || nv == nil { visited[v.obj] = false; return false }
 		m.key_type = nk
 		m.val_type = nv
 		// Keys' bytes don't change (constant strings are copied, not altered),
 		// so the stored hashes stay valid.
 		for &item in m.kv {
-			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+			if !migrate_value(&item, np, visited, across) { visited[v.obj] = false; return false }
 		}
 		return true
+	case .Queue:
+		return !across
 	case .Func:
+		if across do return false
 		fo := (^Func_Obj)(v.obj)
 		nf := find_func_named(np, fo.func.name)
 		// Same name, same shape (lambdas are named by position, so check).
@@ -1085,13 +1151,13 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		visited[v.obj] = true
 		fo.func = nf
 		for &item in fo.vals {
-			if !migrate_value(&item, np, visited) { visited[v.obj] = false; return false }
+			if !migrate_value(&item, np, visited, across) { visited[v.obj] = false; return false }
 		}
 		return true
 	case .Packed:
 		ot := packed_type(v^)
 		if ot == nil do return false
-		nt := remap_type(ot, np)
+		nt := remap_type(ot, np, across)
 		if nt == nil do return false
 		v.off = i32(nt.index)
 		return true
@@ -1099,7 +1165,7 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		if r, seen := visited[v.obj]; seen do return r
 		visited[v.obj] = true
 		po := (^Pod_Obj)(v.obj)
-		nt := remap_type(po.type, np)
+		nt := remap_type(po.type, np, across)
 		if nt == nil { visited[v.obj] = false; return false }
 		po.type = nt
 		return true
@@ -1107,11 +1173,11 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool) -> bool 
 		if r, seen := visited[v.obj]; seen do return r
 		visited[v.obj] = true
 		so := (^Struct_Obj)(v.obj)
-		nt := remap_type(so.type, np)
+		nt := remap_type(so.type, np, across)
 		if nt == nil { visited[v.obj] = false; return false }
 		so.type = nt
 		for &f in so.fields {
-			if !migrate_value(&f, np, visited) { visited[v.obj] = false; return false }
+			if !migrate_value(&f, np, visited, across) { visited[v.obj] = false; return false }
 		}
 		return true
 	}
@@ -1143,6 +1209,42 @@ enum ErrorKind { Failed, NotFound, Exists, Denied, Invalid, Closed, Timeout, Unr
 class Error {
     ErrorKind kind;      // to test
     string message;      // to show
+    Error instigator;    // the error that led to this one, or null
+
+    // The error that started it all; this one if nothing led to it.
+    Error root() {
+        Error e = this;
+        for (int i : 0..64) {              // in case a script made a circle
+            if (e.instigator == null) return e;
+            e = e.instigator;
+        }
+        return e;
+    }
+    // Is this error, or one that led to it, of that kind?
+    bool has(ErrorKind kind) {
+        Error e = this;
+        for (int i : 0..64) {
+            if (e == null) return false;
+            if (e.kind == kind) return true;
+            e = e.instigator;
+        }
+        return false;
+    }
+    // The messages of this error and of those that led to it, a line each.
+    string story() {
+        string s = this.message;
+        Error e = this.instigator;
+        for (int i : 0..64) {
+            if (e == null) return s;
+            s = s + "\n  caused by: " + e.message;
+            e = e.instigator;
+        }
+        return s;
+    }
+}
+
+Error __error_from(string message, Error instigator) {
+    return Error{ instigator == null ? ErrorKind.Failed : instigator.kind, message, instigator };
 }
 
 const float PI  = 3.14159265358979323846;

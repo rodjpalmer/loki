@@ -21,7 +21,7 @@ loki-tp [options] script.loki [-- script args...]
 | `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX), or `.odin` path with `-emit-odin` |
 | `-emit-odin` | Emit the generated Odin source only (to stdout, or to `-o <path>`) without invoking `odin build` |
 | `-keep-odin <path>` | Save the generated `.odin` source while also compiling the native binary |
-| `-test` | Make a program that runs the script's `test "..." { ... }` blocks, with the output and exit code of `loki-cli -test` |
+| `-test` | Make a program that runs the script's `test "..." { ... }` blocks, with the output and exit code of `loki -test` |
 | `-run` | Transpile, compile with Odin, and execute immediately (passing any trailing args to `sys.args()`) |
 | `-O0` / `-O1` / `-O2` / `-O3` | Odin optimization level (`-o:none`, `-o:minimal`, `-o:size`, `-o:speed`; default: `-O3`) |
 | `-debug` | Pass `-debug` to `odin build` |
@@ -77,4 +77,4 @@ Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries nex
 
 ## Tests
 
-`tests/loki_tp.sh [runner [loki-tp]]` (part of `tests/run.sh`) builds programs and compares them with the runner: `tests/loki_tp/semantics.loki` for the details that are easy to get wrong, and the test blocks of every `tests/*.loki`. The runtime is an ordinary Odin package: `odin check tools/loki-tp/rt -no-entry-point`.
+`bench/tests/loki_tp.sh [runner [loki-tp]]` (part of `bench/tests/run.sh`) builds programs and compares them with the runner: `bench/tests/loki_tp/semantics.loki` for the details that are easy to get wrong, and the test blocks of every `bench/tests/*.loki`. The runtime is an ordinary Odin package: `odin check tools/loki-tp/rt -no-entry-point`.

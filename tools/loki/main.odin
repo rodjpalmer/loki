@@ -1,6 +1,7 @@
-// loki: runs any Loki script.
+// loki: runs any Loki script: games, tools, servers, tests. Without one it
+// starts the interactive prompt.
 //
-//     odin build tools/loki -out:loki.exe                  (Windows)
+//     odin build tools/loki -out:bin/loki.exe                  (Windows)
 //     mkdir -p bin && odin build tools/loki -out:bin/loki  (Linux, macOS)
 //     loki examples/loderunner/loderunner.loki
 //
@@ -29,13 +30,13 @@
 //     -collection:name=dir   add an import collection: import "name:module";
 //     -check                 compile only: report errors and exit
 //     -test                  run all `test "..." { ... }` blocks and exit
+//     -i, -repl              start the prompt, after the script if there is one
 //     -dis:function          print a function's bytecode and exit
 //
 // The std collection is found automatically: ./std, then next to the
 // executable, then one folder above it. -collection:std=dir overrides it.
-// Every script gets the SDL3 library (window, drawing, input, sound, text),
-// the dynamic music/synth engine (import "loki:audio";), files and folders (import "loki:fs";),
-// TCP connections (import "loki:net";) and these, from the runner:
+// Scripts can import everything in loki/modules. The SDL3 library (window,
+// drawing, input, sound) is added when a script uses it, together with these:
 //
 //     void  set_fps(int fps);          // 0: back to vsync
 //     void  set_tick_rate(int hz);     // how often tick() runs
@@ -49,28 +50,21 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 import loki "../../loki"
-import loki_asm "../../loki/asm"
-import loki_data "../../loki/data"
-import loki_fs "../../loki/fs"
-import loki_markdown "../../loki/markdown"
-import loki_net "../../loki/net"
+import loki_modules "../../loki/modules"
 import loki_repl "../../loki/repl"
 import loki_sdl3 "../../loki/sdl3"
-import loki_audio "../../loki/audio"
-import loki_sys "../../loki/sys"
-import loki_term "../../loki/term"
-import loki_time "../../loki/time"
-import loki_ui "../../loki/ui"
 import SDL "vendor:sdl3"
 
-USAGE :: `usage: loki [options] script.loki [-- script args...]
+USAGE :: `usage: loki [options] [script.loki [-- script args...]]
+  (no script)            start the interactive prompt
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
   -collection:name=dir   add an import collection (import "name:module";)
   -check                 compile only
   -test                  run all test "..." { ... } blocks
-  -repl                  start the interactive Loki REPL (with synth/SDL modules)
+  -i, -repl              start the prompt, after running the script if there is one
   -jit, -no-jit          run functions that only compute with numbers as native
                          code (default), or interpret everything
   -dis:function          print a function's bytecode, and whether the JIT compiles it
@@ -120,14 +114,14 @@ run :: proc() -> int {
 				fmt.eprintln("loki: expected -fps:N, got", arg)
 				return 2
 			}
-			clock.fps = n
+			loki_modules.clock.fps = n
 		case strings.has_prefix(arg, "-tick:"):
 			n, ok := strconv.parse_int(arg[len("-tick:"):])
 			if !ok || n < 1 {
 				fmt.eprintln("loki: expected -tick:N (1 or more), got", arg)
 				return 2
 			}
-			clock.tick_rate = n
+			loki_modules.clock.tick_rate = n
 		case arg == "-jit":
 			use_jit = true
 		case arg == "-no-jit":
@@ -151,7 +145,7 @@ run :: proc() -> int {
 			script = arg
 		}
 	}
-	if script == "" && !run_repl {
+	if script == "" && (check_only || run_tests || dis != "") {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -159,24 +153,8 @@ run :: proc() -> int {
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
 	if !use_jit do vm.use_jit = false
-	loki_sdl3.register(vm) // before vm_load: the window/draw/input API
-	defer loki_sdl3.shutdown()
-	loki_audio.register(vm)
-	defer loki_audio.shutdown()
-	loki_asm.register(vm)
-	defer loki_asm.shutdown()
-	loki_fs.register(vm)
-	loki_markdown.register(vm)
-	loki_sys.register(vm, script_args[:])
-	loki_term.register(vm)
-	loki_time.register(vm)
-	loki_ui.register(vm)
-	loki_ui.register_sdl(vm)
-	loki_data.register(vm)
-	defer loki_data.shutdown()
-	loki_net.register(vm)
-	defer loki_net.shutdown() // before vm_destroy, which waits for workers
-	register_clock(vm)
+	loki_modules.register(vm, script_args[:])
+	defer loki_modules.shutdown() // before vm_destroy, which waits for workers
 
 	if !has_std {
 		if dir, ok := find_std(); ok {
@@ -185,11 +163,11 @@ run :: proc() -> int {
 	}
 	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
 
-	if run_repl && script == "" {
-		return loki_repl.run(vm, "Loki REPL (loki)")
+	if script == "" {
+		return loki_repl.run(vm, "Loki")
 	}
 
-	if !load(vm, script) do return 1
+	if !load(vm, script, run_init = !check_only && dis == "") do return 1
 
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))
@@ -224,7 +202,9 @@ run :: proc() -> int {
 		return 0 if passed == total else 1
 	}
 
-	if loki.vm_has_function(vm, "frame") do return run_game(vm, script)
+	when loki_modules.SDL_SUPPORTED {
+		if loki.vm_has_function(vm, "frame") do return run_game(vm, script)
+	}
 	if loki.vm_has_function(vm, "main") {
 		code := run_main(vm)
 		if !run_repl do return code
@@ -233,9 +213,9 @@ run :: proc() -> int {
 		return 1
 	}
 	if run_repl {
-		src, _ := loki_sdl3.load_text_file(script)
+		src, _ := os.read_entire_file(script, context.allocator)
 		defer delete(src)
-		return loki_repl.run(vm, "Loki REPL (loki)", script, src)
+		return loki_repl.run(vm, "Loki", script, string(src))
 	}
 	return 0
 }
@@ -243,30 +223,16 @@ run :: proc() -> int {
 run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
-	loki_sdl3.register(vm)
-	defer loki_sdl3.shutdown()
-	loki_audio.register(vm)
-	defer loki_audio.shutdown()
-	loki_asm.register(vm)
-	defer loki_asm.shutdown()
-	loki_fs.register(vm)
-	loki_markdown.register(vm)
-	loki_sys.register(vm, args)
-	loki_term.register(vm)
-	loki_time.register(vm)
-	loki_ui.register(vm)
-	loki_ui.register_sdl(vm)
-	loki_data.register(vm)
-	defer loki_data.shutdown()
-	loki_net.register(vm)
-	defer loki_net.shutdown()
-	register_clock(vm)
+	loki_modules.register(vm, args)
+	defer loki_modules.shutdown()
 
 	if !loki.vm_load_bundle(vm, bundle) {
 		fmt.eprintln(loki.vm_error(vm))
 		return 1
 	}
-	if loki.vm_has_function(vm, "frame") do return run_game(vm, "")
+	when loki_modules.SDL_SUPPORTED {
+		if loki.vm_has_function(vm, "frame") do return run_game(vm, "")
+	}
 	if loki.vm_has_function(vm, "main") do return run_main(vm)
 	fmt.eprintln("error: bundled script defines neither frame(float dt) nor main()")
 	return 1
@@ -280,7 +246,7 @@ run_main :: proc(vm: ^loki.VM) -> int {
 	}
 	defer loki.vm_release(vm, r)
 	if loki.is_error(r) {
-		fmt.eprintln("error:", loki.error_message(r))
+		fmt.eprintln("error:", loki.error_story(r))
 		return 1
 	}
 	if loki.is_int(r) do return int(loki.as_int(r))
@@ -288,6 +254,7 @@ run_main :: proc(vm: ^loki.VM) -> int {
 }
 
 run_game :: proc(vm: ^loki.VM, script: string) -> int {
+	clock := &loki_modules.clock
 	if loki.vm_has_function(vm, "init") {
 		r, ok := loki.vm_call(vm, "init")
 		if !ok {
@@ -296,7 +263,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 		}
 		defer loki.vm_release(vm, r)
 		if loki.is_error(r) {
-			fmt.eprintln("[loki] init() failed:", loki.error_message(r))
+			fmt.eprintln("[loki] init() failed:", loki.error_story(r))
 			return 1
 		}
 		if loki.is_bool(r) && !loki.as_bool(r) {
@@ -395,7 +362,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 	if loki.vm_has_function(vm, "shutdown") {
 		r, ok := loki.vm_call(vm, "shutdown")
 		if !ok do fmt.eprintln(loki.vm_error(vm))
-		if loki.is_error(r) do fmt.eprintln("[loki] shutdown() failed:", loki.error_message(r))
+		if loki.is_error(r) do fmt.eprintln("[loki] shutdown() failed:", loki.error_story(r))
 		loki.vm_release(vm, r)
 	}
 	return 0
@@ -408,7 +375,7 @@ failed :: proc(vm: ^loki.VM, name: string, r: loki.Value, ok: bool) -> bool {
 	case !ok:
 		fmt.eprintln("[loki]", loki.vm_error(vm))
 	case loki.is_error(r):
-		fmt.eprintfln("[loki] %s() failed: %s", name, loki.error_message(r))
+		fmt.eprintfln("[loki] %s() failed: %s", name, loki.error_story(r))
 		loki.vm_release(vm, r)
 	case:
 		return false
@@ -417,51 +384,11 @@ failed :: proc(vm: ^loki.VM, name: string, r: loki.Value, ok: bool) -> bool {
 	return true
 }
 
-// --- the frame clock: -fps, -tick and the script functions for them ----------------
-
-Clock :: struct {
-	fps:        int, // 0: vsync
-	tick_rate:  int,
-	ticks:      i64,
-	alpha:      f32,
-	measured:   f64,
-	vsync_on:   bool, // what the renderer has now
-	vsync_set:  bool,
-}
-
-clock := Clock{tick_rate = 60, measured = 60}
-
-CLOCK_PRELUDE :: `
-extern void  set_fps(int fps);         // at most this many frames a second; 0: vsync
-extern void  set_tick_rate(int hz);    // how often tick() runs (default 60)
-extern float tick_alpha();             // 0..1: this frame's place between two ticks
-extern int   ticks();                  // tick() calls so far
-extern float fps();                    // measured frames a second
-`
-
-register_clock :: proc(vm: ^loki.VM) {
-	loki.vm_add_prelude(vm, "runner", CLOCK_PRELUDE)
-	loki.vm_bind(vm, "set_fps", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		clock.fps = int(max(a[0].i, 0))
-		return {}
-	}, thread_safe = false)
-	loki.vm_bind(vm, "set_tick_rate", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		clock.tick_rate = int(clamp(a[0].i, 1, 10000))
-		return {}
-	}, thread_safe = false)
-	loki.vm_bind(vm, "tick_alpha", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.float_value(f64(clock.alpha))
-	}, thread_safe = false)
-	loki.vm_bind(vm, "ticks", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.int_value(clock.ticks)
-	}, thread_safe = false)
-	loki.vm_bind(vm, "fps", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.float_value(clock.measured)
-	}, thread_safe = false)
-}
+// --- the frame clock (loki/modules/clock.odin) -------------------------------------
 
 // Vsync on without a frame cap, off with one (the cap does the pacing).
 apply_vsync :: proc() {
+	clock := &loki_modules.clock
 	r := loki_sdl3.renderer()
 	if r == nil {
 		clock.vsync_set = false
@@ -474,14 +401,14 @@ apply_vsync :: proc() {
 	clock.vsync_set = true
 }
 
-load :: proc(vm: ^loki.VM, script: string) -> bool {
-	src, ok := loki_sdl3.load_text_file(script)
-	if !ok {
+load :: proc(vm: ^loki.VM, script: string, run_init := true) -> bool {
+	src, err := os.read_entire_file(script, context.allocator)
+	if err != nil {
 		fmt.eprintln("loki: can't read", script)
 		return false
 	}
 	defer delete(src) // vm_load keeps its own copy
-	if !loki.vm_load(vm, src, script) {
+	if !loki.vm_load(vm, string(src), script, run_init = run_init) {
 		fmt.eprintln(loki.vm_error(vm))
 		return false
 	}
@@ -497,16 +424,22 @@ Stamp :: struct {
 watch :: proc(vm: ^loki.VM) -> [dynamic]Stamp {
 	out: [dynamic]Stamp
 	for f in loki.vm_source_files(vm) {
-		append(&out, Stamp{strings.clone(f), loki_sdl3.file_modified(f)})
+		append(&out, Stamp{strings.clone(f), modified(f)})
 	}
 	return out
 }
 
 changed :: proc(stamps: [dynamic]Stamp) -> bool {
 	for s in stamps {
-		if t := loki_sdl3.file_modified(s.path); t != 0 && t != s.time do return true
+		if t := modified(s.path); t != 0 && t != s.time do return true
 	}
 	return false
+}
+
+// Last-modified time of a file, or 0 if it can't be read.
+modified :: proc(path: string) -> i64 {
+	t, err := os.modification_time_by_path(path)
+	return time.time_to_unix_nano(t) if err == nil else 0
 }
 
 delete_stamps :: proc(stamps: [dynamic]Stamp) {
@@ -516,11 +449,12 @@ delete_stamps :: proc(stamps: [dynamic]Stamp) {
 
 // ./std, then <exe dir>/std, then <exe dir>/../std
 find_std :: proc() -> (string, bool) {
-	if loki_sdl3.file_modified("std") != 0 do return "std", true
-	base := string(SDL.GetBasePath()) // owned by SDL, ends with a separator
-	for rel in ([]string{"std", "../std"}) {
-		dir := fmt.tprintf("%s%s", base, rel)
-		if loki_sdl3.file_modified(dir) != 0 do return dir, true
+	if os.is_directory("std") do return "std", true
+	if exe, err := os.get_executable_directory(context.temp_allocator); err == nil {
+		for rel in ([]string{"/std", "/../std"}) {
+			cand := strings.concatenate({exe, rel}, context.temp_allocator)
+			if os.is_directory(cand) do return cand, true
+		}
 	}
 	return "", false
 }

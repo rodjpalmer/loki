@@ -1,5 +1,5 @@
 // Self-contained executable bundle format ("LOKIBIN1" trailer appended to
-// loki-cli or loki runtime executables by tools/loki-c).
+// the runner by tools/loki-c).
 package loki
 
 import "core:encoding/endian"

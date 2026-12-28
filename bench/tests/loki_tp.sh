@@ -1,12 +1,12 @@
 #!/bin/sh
-# Tests loki-tp:  tests/loki_tp.sh [runner [loki-tp]]     (run.sh runs it too)
+# Tests loki-tp:  bench/tests/loki_tp.sh [runner [loki-tp]]     (run.sh runs it too)
 # Whatever loki-tp builds must do what the runner does. Needs Odin.
 # Builds run side by side, and mostly with -O1, which compiles much faster.
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 abs() { case $1 in /*|?:*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
-cli=$(abs "${1:-./loki-cli}")
-tp=$(abs "${2:-./loki-tp}")
-echo "== tests/loki_tp"
+cli=$(abs "${1:-bin/loki}")
+tp=$(abs "${2:-bin/loki-tp}")
+echo "== bench/tests/loki_tp"
 if [ ! -f "$tp" ] && [ ! -f "$tp.exe" ]; then
     echo "skipped: no loki-tp"
     exit 0
@@ -16,7 +16,7 @@ if ! command -v odin >/dev/null; then
     exit 0
 fi
 here=$PWD
-PATH=$PWD:$PATH # SDL3's DLLs, for the program with a window
+PATH=$PWD/bin:$PATH # SDL3's DLLs, for the program with a window
 SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy
 export PATH SDL_VIDEO_DRIVER SDL_AUDIO_DRIVER
 tmp=$(mktemp -d)
@@ -59,14 +59,14 @@ test "stops" { print(xs[xs.len]); }
 test "goes on after that" { assert(1 + 1 == 2); }
 END
 
-build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" tests/loki_tp/semantics.loki &
-build semantics3 -o "$tmp/semantics3.exe" tests/loki_tp/semantics.loki &
+build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" bench/tests/loki_tp/semantics.loki &
+build semantics3 -o "$tmp/semantics3.exe" bench/tests/loki_tp/semantics.loki &
 build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki" &
 build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
 build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
 odin check tools/loki-tp/rt -no-entry-point >"$tmp/rt.log" 2>&1 &
 rt=$!
-for f in tests/*.loki; do
+for f in bench/tests/*.loki; do
     n=$(basename "$f" .loki)
     build "$n" -O1 -test -o "$tmp/$n.exe" "$f" &
 done
@@ -74,7 +74,7 @@ if wait $rt; then rt=ok; else rt=$(cat "$tmp/rt.log"); fi
 wait
 check "the runtime by itself" ok "$rt"
 
-want=$(out "$cli" tests/loki_tp/semantics.loki)
+want=$(out "$cli" bench/tests/loki_tp/semantics.loki)
 check "semantics.loki" "$want" "$(out "$tmp/semantics1.exe")"
 check "semantics.loki, optimised" "$want" "$(out "$tmp/semantics3.exe")"
 check "nothing about this computer in the program" "" "$(grep -F "$(basename "$(dirname "$here")")/$(basename "$here")" "$tmp/semantics.odin")"
@@ -84,13 +84,13 @@ check "only core: without module functions" "" "$(grep lokisrc: "$tmp/args.odin"
 check "a program with frame()" "init|shutdown true| rc=0" "$(out "$tmp/game.exe")"
 want=$(out "$cli" -test "$tmp/fails.loki")
 check "a failing test" "$want" "$(out "$tmp/fails.exe")"
-for f in tests/*.loki; do
+for f in bench/tests/*.loki; do
     n=$(basename "$f" .loki)
     check "$f" "$(out "$cli" -test "$f")" "$(out "$tmp/$n.exe")$(grep -i error "$tmp/$n.log")"
 done
 printf 'int x = 1;\n' >"$tmp/nomain.loki"
 check "no main" 1 "$("$tp" "$tmp/nomain.loki" 2>&1 | grep -c 'neither main() nor frame')"
-check "no Loki source" 1 "$("$tp" -loki:"$tmp/none" -o "$tmp/x.exe" tests/loki_tp/semantics.loki 2>&1 | grep -c "no Loki source in")"
+check "no Loki source" 1 "$("$tp" -loki:"$tmp/none" -o "$tmp/x.exe" bench/tests/loki_tp/semantics.loki 2>&1 | grep -c "no Loki source in")"
 
 rm -rf "$tmp"
 echo "$passed passed, $failed failed"

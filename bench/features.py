@@ -24,12 +24,12 @@ ONLY_LOAD = {
     "examples/noise_fly/fly.loki": "needs a GPU",
     "examples/ui/ui_3d_demo.loki": "needs a GPU",
     "examples/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
-    "tests/tls/handshake.loki": "needs a TLS server; `tests/run.sh` runs it",
-    "tests/tls/timeouts.loki": "needs a TLS server; `tests/run.sh` runs it",
+    "bench/tests/tls/handshake.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
+    "bench/tests/tls/timeouts.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
 }
 # Scripts of a host program of their own, which none of these implementations is.
 SKIP = {"examples/demo/game.loki", "examples/demo/game_v2.loki",
-        "tests/loki_tp/semantics.loki"}  # ends in a runtime error on purpose; tests/loki_tp.sh runs it
+        "bench/tests/loki_tp/semantics.loki"}  # ends in a runtime error on purpose; bench/tests/loki_tp.sh runs it
 
 # Its threads race, so what it prints differs from run to run: only the exit code counts.
 VARIES = {"examples/chat/chat.loki"}
@@ -38,7 +38,7 @@ GUI_SECONDS = 4  # a window program that still runs after this works
 
 
 def tool(name):
-    for p in (ROOT / (name + EXE), ROOT / "bin" / name):
+    for p in (ROOT / "bin" / (name + EXE),):
         if p.is_file():
             return p
     sys.exit(f"features: no {name} found, build it first (build.bat or build.sh)")
@@ -46,9 +46,9 @@ def tool(name):
 
 def run(cmd, cwd, timeout=60):
     """(exit code or None if it was still running, output)"""
-    # No windows and no sound, and SDL3's DLLs from the repository root
+    # No windows and no sound, and SDL3's DLLs from bin
     env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy",
-               PATH=str(ROOT) + os.pathsep + os.environ["PATH"])
+               PATH=str(ROOT / "bin") + os.pathsep + os.environ["PATH"])
     p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
@@ -78,14 +78,14 @@ def reason(out):
 
 class Tools:
     def __init__(self):
-        self.cli, self.gui, self.c, self.tp = (tool(n) for n in ("loki-cli", "loki", "loki-c", "loki-tp"))
+        self.cli, self.c, self.tp = (tool(n) for n in ("loki", "loki-c", "loki-tp"))
 
-    def build(self, column, script, work, gui=False, tests=False):
+    def build(self, column, script, work, tests=False):
         """(executable, None) or (None, why not)"""
         # .exe on every system: without a suffix it could be the name of a folder
         exe = work / f"{column}.exe"
         cmd = {
-            "Bundle": [self.c, f"-stub:{self.gui if gui else self.cli}", "-o", exe, script],
+            "Bundle": [self.c, f"-stub:{self.cli}", "-o", exe, script],
             "Native": [self.c, "-native", "-o", exe, script],
             "loki-tp": [self.tp, *(["-test"] if tests else []), "-o", exe, script],
         }[column]
@@ -152,25 +152,24 @@ def program(tools, script, tmp):
         shutil.copytree(ROOT / d, work / d)
     cells, why = {}, {}
 
-    gui = run([tools.cli, "-check", script], work)[0] != 0
-    runner = tools.gui if gui else tools.cli
+    gui = has_frame or '"sdl:' in text
     tests_only = has_tests and not has_main and not has_frame
     only_load = name in ONLY_LOAD
     option = ["-check"] if only_load else ["-test"] if tests_only else []
     seconds = GUI_SECONDS if gui else 60
 
-    base = run([runner, "-no-jit", *option, script], work, seconds)
+    base = run([tools.cli, "-no-jit", *option, script], work, seconds)
     ok = base[0] == 0 or (base[0] is None and gui)
     cells["Interpreter"] = "no" if not ok else "loads" if only_load else "yes"
     if not ok:
         why["Interpreter"] = reason(base[1])
-    jit = run([runner, "-jit", *option, script], work, seconds)
+    jit = run([tools.cli, "-jit", *option, script], work, seconds)
     cells["JIT"] = "no" if not ok or not same(name, base, jit) else "loads" if only_load else "yes"
     if ok and cells["JIT"] == "no":
         why["JIT"] = "the output differs from the interpreter's"
 
     for column in ("Bundle", "Native", "loki-tp"):
-        exe, no = tools.build(column, script, work, gui, tests_only)
+        exe, no = tools.build(column, script, work, tests_only)
         if not exe:
             cells[column], why[column] = "no", no
         elif not ok:
@@ -193,7 +192,7 @@ def program(tools, script, tmp):
 
 def key(title):
     """What a row is known by: a program's path, without the note after it."""
-    return re.sub(r"^(`(?:examples|tests)/[^`]*`).*", r"\1", title)
+    return re.sub(r"^(`(?:examples|bench/tests)/[^`]*`).*", r"\1", title)
 
 
 def read_table():
@@ -250,7 +249,7 @@ def markdown(rows):
         reasons = {}
         for _, title, _, why in rows:
             if column in why:
-                short = re.sub(r" \(.*\)$", "", title) if title.startswith("`examples/") or title.startswith("`tests/") else title
+                short = re.sub(r" \(.*\)$", "", title) if title.startswith("`examples/") or title.startswith("`bench/tests/") else title
                 reasons.setdefault(why[column], []).append(short.replace("\\|", "|"))
         if reasons:
             out += [f"**{column}**", ""]
@@ -264,11 +263,11 @@ def main():
     ap.add_argument("names", nargs="*", help="probes or programs whose path contains this (default: all; features.md is only written for all)")
     ap.add_argument("--accept", action="store_true", help="write features.md even if something got worse")
     ap.add_argument("--no-write", action="store_true", help="only check")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=max(4, min(12, (os.cpu_count() or 4) // 2)))
     args = ap.parse_args()
     tools = Tools()
     probes = sorted((HERE / "features").glob("*.loki"))
-    programs = sorted((ROOT / "examples").rglob("*.loki")) + sorted((ROOT / "tests").rglob("*.loki"))
+    programs = sorted((ROOT / "examples").rglob("*.loki")) + sorted((HERE / "tests").rglob("*.loki"))
     wanted = lambda p: not args.names or any(n in p.relative_to(ROOT).as_posix() for n in args.names)
     jobs = [(feature, p) for p in probes if wanted(p)] + [(program, p) for p in programs if wanted(p)]
 
@@ -295,7 +294,7 @@ def main():
 
 Written by `bench/features.py`; don't edit. It is also what the next run is compared with. How it works: [README.md](README.md#features).
 
-- **Interpreter**, **JIT**: `loki-cli -no-jit` and `-jit` (`loki` for programs with a window)
+- **Interpreter**, **JIT**: `loki -no-jit` and `-jit`
 - **Bundle**, **Native**: executables from `loki-c` and `loki-c -native`
 - **loki-tp**: executables from `loki-tp`, by way of Odin
 

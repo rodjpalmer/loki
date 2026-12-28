@@ -7,6 +7,7 @@ import loki "../../../loki"
 Loki_Error :: struct {
 	f_kind:    i64,
 	f_message: string,
+	f_instigator: ^Loki_Error,
 }
 LOKI_THREADS :: true
 LOKI_TESTS :: true

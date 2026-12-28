@@ -56,15 +56,16 @@ extern void!       std_write(StdStream s, binary data);
 @(private) sys_args: []string
 
 // Call before loki.vm_load. `script_args` are the arguments passed after the script path.
+// They are the whole process's: nil leaves them as they are, for a second VM.
 register :: proc(vm: ^loki.VM, script_args: []string = nil) {
 	sync.mutex_lock(&sys_mu)
-	for s in sys_args do delete(s, runtime.heap_allocator())
-	delete(sys_args, runtime.heap_allocator())
+	if script_args != nil do for s in sys_args do delete(s, runtime.heap_allocator())
+	if script_args != nil do delete(sys_args, runtime.heap_allocator())
 	if len(script_args) > 0 {
 		cp := make([]string, len(script_args), runtime.heap_allocator())
 		for s, i in script_args do cp[i] = strings.clone(s, runtime.heap_allocator())
 		sys_args = cp
-	} else {
+	} else if script_args != nil {
 		sys_args = nil
 	}
 	sync.mutex_unlock(&sys_mu)

@@ -2,7 +2,7 @@
 
 Unified SQLite3 storage (`data.Table<T>`) and high-frequency ClickHouse/Arrow-style columnar storage (`data.ColumnTable<T>`, `data.Batch<T>`), queried through Loki's `from ... |> ...` pipeline syntax and list comprehensions.
 
-Design background: [Loki language data.md](../../Loki%20language%20data.md). Example: [`examples/data/data_demo.loki`](../../examples/data/data_demo.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../loki/data/data.odin).
+Example: [`examples/data/data_demo.loki`](../../examples/data/data_demo.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../loki/data/data.odin).
 
 ```c
 import "loki:data";

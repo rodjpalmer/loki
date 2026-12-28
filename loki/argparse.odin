@@ -5,7 +5,7 @@ package loki
 // ---------------------------------------------------------------------------
 //
 // Embedded in-memory module registered by vm_create(), so every script (in
-// loki.exe, loki-cli.exe, or any host) can `import "loki:argparse";` with
+// the runner or any host) can `import "loki:argparse";` with
 // zero external files or DLLs.
 
 ARGPARSE_MODULE :: `

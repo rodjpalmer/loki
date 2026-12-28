@@ -1,5 +1,6 @@
 // Runs examples/sdl/game.loki in an SDL3 window, reloading it whenever it or
 // a file it imports is saved. Run from the repository root:  odin run examples/sdl
+// On Windows, put bin on the PATH first: build.bat copies the SDL3 DLLs there.
 //
 // This is the smallest SDL host, as a starting point for embedding Loki in
 // your own program. To just run scripts, use the runner in tools/loki.

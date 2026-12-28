@@ -4,8 +4,8 @@
 //   1. Default (full-Loki standalone binary):
 //      Validates and bundles the script + all imported local & std: modules into
 //      a self-contained executable (zero .loki files needed at runtime, 100% of
-//      Loki features & modules supported). Uses loki-cli stub for CLI/server
-//      scripts, or loki stub (-gui, also auto-detected) for SDL3/audio/UI apps.
+//      Loki features & modules supported): the runner with the scripts
+//      appended.
 //
 //   2. Direct native x86-64 (-native):
 //      Compiles pure-compute Loki bytecode directly to x86-64 machine code via
@@ -13,7 +13,7 @@
 //      (or prints the assembly with -emit-asm, or runs via W^X JIT with -run).
 //
 // Build:
-//   odin build tools/loki-c -o:speed -out:loki-c.exe          (Windows)
+//   odin build tools/loki-c -o:speed -out:bin/loki-c.exe          (Windows)
 //   odin build tools/loki-c -o:speed -out:bin/loki-c          (Linux / macOS)
 package main
 
@@ -22,21 +22,11 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 import loki "../../loki"
+import loki_modules "../../loki/modules"
 import loki_asm "../../loki/asm"
-import loki_audio "../../loki/audio"
-import loki_data "../../loki/data"
-import loki_fs "../../loki/fs"
-import loki_markdown "../../loki/markdown"
-import loki_net "../../loki/net"
-import loki_sdl3 "../../loki/sdl3"
-import loki_sys "../../loki/sys"
-import loki_term "../../loki/term"
-import loki_time "../../loki/time"
-import loki_ui "../../loki/ui"
 
 USAGE :: `usage: loki-c [options] script.loki
   -o <path>              output executable path (default: <script>.exe on Windows, <script> on POSIX)
-  -gui                   bundle with the SDL3/audio/UI runtime stub (auto-detected if script uses sdl:/audio/frame)
   -stub:<path>           override runtime stub executable path (for standalone bundle mode)
   -collection:name=dir   add an import collection (import "name:module";)
   -native                compile directly to zero-VM x86-64 machine code via loki/asm (numeric/control-flow subset)
@@ -53,7 +43,6 @@ run :: proc() -> int {
 	script := ""
 	out_path := ""
 	stub_override := ""
-	force_gui := false
 	native_mode := false
 	emit_asm := false
 	run_native := false
@@ -75,8 +64,6 @@ run :: proc() -> int {
 			out_path = args[i]
 		case strings.has_prefix(arg, "-o:"):
 			out_path = arg[3:]
-		case arg == "-gui":
-			force_gui = true
 		case strings.has_prefix(arg, "-stub:"):
 			stub_override = arg[len("-stub:"):]
 		case arg == "-native":
@@ -142,7 +129,7 @@ run :: proc() -> int {
 	if native_mode {
 		return compile_native(script, out_path, native_target, emit_asm, run_native, collections[:])
 	}
-	return compile_standalone(script, out_path, force_gui, stub_override, collections[:])
+	return compile_standalone(script, out_path, stub_override, collections[:])
 }
 
 // ---------------------------------------------------------------------------
@@ -303,72 +290,28 @@ capture_read_file :: proc(vpath: string, allocator: mem.Allocator) -> (string, b
 	return strings.clone(src, allocator), true
 }
 
-// Does this source use something only the SDL3 runner has?
-script_needs_gui :: proc(src: string) -> bool {
-	return strings.contains(src, "\"sdl:") ||
-		strings.contains(src, "\"loki:audio\"") ||
-		strings.contains(src, "\"loki:ui_sdl\"") ||
-		strings.contains(src, "window_open(") ||
-		strings.contains(src, "window_open_3d(")
-}
-
-// Compiles the script in a VM with the same modules as the runner it is for,
-// which also reads every imported file through vm.read_file. Runs no script code.
-load_for_bundle :: proc(src, entry: string, collections: map[string]string, gui: bool) -> (has_frame: bool, err: string) {
+// Compiles the script with the same modules as the runner has, which also reads
+// every imported file through vm.read_file. Runs no script code.
+load_for_bundle :: proc(src, entry: string, collections: map[string]string) -> (sdl: bool, ok: bool) {
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
 	vm.use_jit = false
-	if gui {
-		loki_sdl3.register(vm)
-		loki_audio.register(vm)
-	}
-	defer if gui {
-		loki_audio.shutdown()
-		loki_sdl3.shutdown()
-	}
-	loki_asm.register(vm)
-	defer loki_asm.shutdown()
-	loki_fs.register(vm)
-	loki_markdown.register(vm)
-	loki_sys.register(vm, nil)
-	loki_term.register(vm)
-	loki_time.register(vm)
-	loki_ui.register(vm)
-	if gui {
-		loki_ui.register_sdl(vm)
-		// Runner clock declarations (matching tools/loki/main.odin)
-		loki.vm_add_prelude(vm, "runner", `
-extern void  set_fps(int fps);
-extern void  set_tick_rate(int hz);
-extern float tick_alpha();
-extern int   ticks();
-extern float fps();
-`)
-		nop := proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return {} }
-		for name in ([]string{"set_fps", "set_tick_rate", "tick_alpha", "ticks", "fps"}) {
-			loki.vm_bind(vm, name, nop)
-		}
-	}
-	loki_data.register(vm)
-	defer loki_data.shutdown()
-	loki_net.register(vm)
-	defer loki_net.shutdown()
+	loki_modules.register(vm)
+	defer loki_modules.shutdown()
 
 	for k, v in collections do loki.vm_add_collection(vm, k, v)
 	vm.read_file = capture_read_file
 
-	if !loki.vm_load(vm, src, entry, run_init = false) do return false, strings.clone(loki.vm_error(vm))
-	has_frame = loki.vm_has_function(vm, "frame")
-	// A script with frame() is loaded again for the GUI: warn only then.
-	if gui || !has_frame {
-		for w in loki.vm_warnings(vm) do fmt.eprintln(w)
+	if !loki.vm_load(vm, src, entry, run_init = false) {
+		fmt.eprintln(loki.vm_error(vm))
+		return false, false
 	}
-	return has_frame, ""
+	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
+	return loki_modules.uses_sdl(vm), true
 }
 
 compile_standalone :: proc(
 	script, out_path: string,
-	force_gui: bool,
 	stub_override: string,
 	collections: [][2]string,
 ) -> int {
@@ -417,33 +360,13 @@ compile_standalone :: proc(
 	capture_state = &cs
 	defer capture_state = nil
 
-	// What loads without SDL3 and has no frame() runs in loki-cli. Trying it is
-	// surer than searching the text: imported modules count and comments don't.
-	use_gui := force_gui
-	headless_err := ""
-	defer delete(headless_err)
-	if !use_gui {
-		has_frame: bool
-		has_frame, headless_err = load_for_bundle(entry_src, virtual_entry, bundle_cols, false)
-		use_gui = has_frame || headless_err != ""
-	}
-	if use_gui {
-		_, gui_err := load_for_bundle(entry_src, virtual_entry, bundle_cols, true)
-		defer delete(gui_err)
-		if gui_err != "" {
-			// Wrong either way. Show the error of the runner it was meant for.
-			wants_gui := force_gui || headless_err == ""
-			for _, src in cs.captured do wants_gui ||= script_needs_gui(src)
-			fmt.eprintln(gui_err if wants_gui else headless_err)
-			return 1
-		}
-	}
+	uses_sdl, loaded := load_for_bundle(entry_src, virtual_entry, bundle_cols)
+	if !loaded do return 1
 
-	// Locate the runtime stub binary (loki-cli or loki).
-	stub_path, ok := find_stub(use_gui, stub_override)
+	// The runner that goes in front of the scripts
+	stub_path, ok := find_stub(stub_override)
 	if !ok {
-		want := "loki" if use_gui else "loki-cli"
-		fmt.eprintf("loki-c: could not find runtime stub '%s' (build it first or pass -stub:<path>)\n", want)
+		fmt.eprintln("loki-c: could not find the runner, 'loki' (build it first or pass -stub:<path>)")
 		return 1
 	}
 
@@ -470,7 +393,7 @@ compile_standalone :: proc(
 	}
 	make_executable_if_posix(out_path)
 
-	mode_str := "standalone GUI (SDL3)" if use_gui else "standalone CLI (zero-DLL)"
+	mode_str := "standalone (uses SDL3)" if uses_sdl else "standalone"
 	if fi, sterr := os.stat(out_path, context.temp_allocator); sterr == nil {
 		fmt.printf("loki-c: built %s binary '%s' (%d bytes, %d bundled file(s))\n",
 			mode_str, out_path, fi.size, len(cs.captured))
@@ -511,15 +434,15 @@ default_output_path :: proc(script: string, native_mode: bool, native_target: st
 	}
 }
 
-find_stub :: proc(gui: bool, override: string) -> (string, bool) {
+find_stub :: proc(override: string) -> (string, bool) {
 	if override != "" {
 		if os.is_file(override) do return override, true
 		return "", false
 	}
 	when ODIN_OS == .Windows {
-		name := "loki.exe" if gui else "loki-cli.exe"
+		name := "loki.exe"
 	} else {
-		name := "loki" if gui else "loki-cli"
+		name := "loki"
 	}
 	if os.is_file(name) do return name, true
 	if exe_dir, err := os.get_executable_directory(context.temp_allocator); err == nil {

@@ -100,7 +100,7 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 		i = 3
 	}
 
-	// Skip optional Unix shebang on line 1 (#!/usr/bin/env loki-cli)
+	// Skip optional Unix shebang on line 1 (#!/usr/bin/env loki)
 	if i + 1 < n && src[i] == '#' && src[i + 1] == '!' {
 		for i < n && src[i] != '\n' do i += 1
 	}

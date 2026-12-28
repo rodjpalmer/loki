@@ -2,7 +2,7 @@
 
 Written by `bench/features.py`; don't edit. It is also what the next run is compared with. How it works: [README.md](README.md#features).
 
-- **Interpreter**, **JIT**: `loki-cli -no-jit` and `-jit` (`loki` for programs with a window)
+- **Interpreter**, **JIT**: `loki -no-jit` and `-jit`
 - **Bundle**, **Native**: executables from `loki-c` and `loki-c -native`
 - **loki-tp**: executables from `loki-tp`, by way of Odin
 
@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (47) | 47 | 47 | 47 | 14 | 47 |
-| Programs (27) | 20 | 20 | 13 | 1 | 20 |
+| Features (49) | 49 | 49 | 49 | 14 | 49 |
+| Programs (29) | 21 | 21 | 13 | 1 | 21 |
 
 ## Numbers
 
@@ -78,6 +78,7 @@ How many work:
 | Feature | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | `assert` with a message | yes | yes | yes | no | yes |
+| errors with an instigator | yes | yes | yes | no | yes |
 | `T!`, `try`, `catch` | yes | yes | yes | no | yes |
 | runtime errors with file and line | yes | compiled | yes | yes | yes |
 
@@ -103,6 +104,7 @@ How many work:
 | `loki:regex` | yes | yes | yes | no | yes |
 | `loki:sys` | yes | yes | yes | no | yes |
 | `loki:time` | yes | yes | yes | no | yes |
+| `loki:vm` | yes | yes | yes | no | yes |
 
 ## Examples
 
@@ -119,6 +121,7 @@ How many work:
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | no | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | no | loads |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | no | loads |
+| `examples/plugins/plugins.loki` | no | no | no | no | no |
 | `examples/saving/saving.loki` | yes | yes | yes | no | yes |
 | `examples/sdl/game.loki` | yes | yes | yes | no | yes |
 | `examples/synth/song.loki` | yes | yes | yes | no | yes |
@@ -130,20 +133,29 @@ How many work:
 
 | Program | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `tests/argparse.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/asm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/jit.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
-| `tests/query_nan.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/regex.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/serial.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/slices.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
-| `tests/tls/handshake.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | loads |
-| `tests/tls/timeouts.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | loads |
+| `bench/tests/argparse.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/asm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/jit.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
+| `bench/tests/query_nan.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/regex.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/serial.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/slices.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `bench/tests/tls/handshake.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | no | loads |
+| `bench/tests/tls/timeouts.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | no | loads |
+| `bench/tests/vm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 
 ## Why not
 
 The first error of everything that says `no`, and what it stops.
+
+**Interpreter**
+
+- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`
+
+**Bundle**
+
+- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`
 
 **Native**
 
@@ -158,18 +170,20 @@ The first error of everything that says `no`, and what it stops.
 - function 'probe' uses non-scalar constant (Func): function values, delegates, captures; `spawn` and `MessageQueue`
 - native function '__type_name' is not available in -native mode: `type_of`, fields, `clone`
 - function 'probe' (line 7): unsupported (Make_Struct): `struct`: values, methods, `with`
+- function 'probe' (line 10): unsupported (Jmp_Ok): errors with an instigator
 - native function 'parse_int' is not available in -native mode: `T!`, `try`, `catch`
 - function 'probe' (line 6): unsupported (Collect): reclaiming reference cycles
 - native function 'chars' is not available in -native mode: the `std:` collection; `examples/hello/hello.loki`
-- no module `loki:asm`: `loki:asm`; `examples/asm/jit_demo.loki`; `tests/asm.loki`
+- no module `loki:asm`: `loki:asm`; `examples/asm/jit_demo.loki`; `bench/tests/asm.loki`
 - no module `loki:data`: `loki:data` tables; `examples/data/data_demo.loki`
 - native function 'encode.hex_encode' is not available in -native mode: `loki:encode`, `loki:compress`
-- no module `loki:fs`: `loki:io`, `loki:fs`; `examples/files/files.loki`; `examples/saving/saving.loki`
+- no module `loki:fs`: `loki:io`, `loki:fs`; `examples/files/files.loki`; `examples/plugins/plugins.loki`; `examples/saving/saving.loki`
 - native function 'json.encode' is not available in -native mode: `loki:json`
-- no module `loki:net`: `loki:net`; `examples/chat/chat.loki`; `tests/tls/handshake.loki`; `tests/tls/timeouts.loki`
+- no module `loki:net`: `loki:net`; `examples/chat/chat.loki`; `bench/tests/tls/handshake.loki`; `bench/tests/tls/timeouts.loki`
 - native function 'regex.compile' is not available in -native mode: `loki:regex`
 - no module `loki:sys`: `loki:sys`; `examples/cli/cli_demo.loki`
 - no module `loki:time`: `loki:time`
+- no module `loki:vm`: `loki:vm`; `bench/tests/vm.loki`
 - no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/daft/daft.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
 - loderunner.loki:97: expected a declaration, got 'Event': `examples/loderunner/loderunner.loki`
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
@@ -177,4 +191,8 @@ The first error of everything that says `no`, and what it stops.
 - no module `loki:audio`: `examples/synth/song.loki`
 - unsupported main() return type '' (use int, bool, or void): `examples/types/types.loki`
 - no module `loki:ui`: `examples/ui/ui_demo.loki`
-- script must define main(): `tests/argparse.loki`; `tests/jit.loki`; `tests/query_nan.loki`; `tests/regex.loki`; `tests/serial.loki`; `tests/slices.loki`
+- script must define main(): `bench/tests/argparse.loki`; `bench/tests/jit.loki`; `bench/tests/query_nan.loki`; `bench/tests/regex.loki`; `bench/tests/serial.loki`; `bench/tests/slices.loki`
+
+**loki-tp**
+
+- plugins.loki:43: unknown function 'trim': `examples/plugins/plugins.loki`

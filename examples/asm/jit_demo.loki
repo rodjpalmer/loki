@@ -1,7 +1,7 @@
 // jit_demo.loki - Demonstrates loki:asm: x86-64 assembly, W^X JIT execution
 // with Win64/SysV native ABI arguments, SSE2 floating point, and PE64/ELF64 output.
 //
-//   loki-cli examples/asm/jit_demo.loki
+//   loki examples/asm/jit_demo.loki
 
 import "loki:asm";
 import "loki:encode";

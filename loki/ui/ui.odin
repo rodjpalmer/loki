@@ -11,7 +11,7 @@ import loki ".."
 @(private) UI_THEMES_SOURCE :: #load("ui_themes.loki", string)
 @(private) UI_SDL_SOURCE    :: #load("ui_sdl.loki", string)
 
-// Registers backend-agnostic UI modules (safe for headless / loki-cli hosts).
+// Registers backend-agnostic UI modules (which work without SDL3).
 register :: proc(vm: ^loki.VM) {
 	loki.vm_add_module(vm, "loki:ui", UI_SOURCE)
 	loki.vm_add_module(vm, "loki:ui_themes", UI_THEMES_SOURCE)

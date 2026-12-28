@@ -1,0 +1,68 @@
+#!/bin/sh
+# Tests the runner:  bench/tests/runner.sh [runner]     (run.sh runs it too)
+# SDL3 must only be there for scripts that use it, and everything else must
+# work without its libraries.
+cd "$(dirname "$0")/../.." || exit 1
+abs() { case $1 in /*|?:*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+loki=$(abs "${1:-bin/loki}")
+[ -f "$loki.exe" ] && loki=$loki.exe
+echo "== bench/tests/runner"
+bin=$(dirname "$loki")
+export SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy
+tmp=$(mktemp -d)
+mkdir "$tmp/alone"
+cp "$loki" "$tmp/alone/loki.exe" # without the DLLs
+cd "$tmp" || exit 1
+passed=0
+failed=0
+
+# check name expected actual
+check() {
+    if [ "$2" = "$3" ]; then
+        passed=$((passed + 1))
+    else
+        failed=$((failed + 1))
+        printf 'FAILED %s\n  expected: %s\n  got:      %s\n' "$1" "$2" "$3"
+    fi
+}
+# Output and exit code of a command, on one line
+out() { { "$@" 2>&1 </dev/null; echo " rc=$?"; } | tr -d '\r' | tr '\n' '|' | sed 's/|$//'; }
+
+printf 'void main() { print("hi", sizeof(int)); }\n' >plain.loki
+check "a program without SDL3's libraries" "hi 8| rc=0" "$(out alone/loki.exe plain.loki)"
+printf 'void main() { float t = time(); sleep(20); print(time() - t >= 0.015); }\n' >sleep.loki
+check "time and sleep without them" "true| rc=0" "$(out alone/loki.exe sleep.loki)"
+printf 'void clear() { print("mine"); }\nenum EventType { A }\nvoid main() { clear(); print(EventType.A); }\n' >names.loki
+check "a program may use SDL3's names" "mine|A| rc=0" "$(out "$loki" names.loki)"
+printf 'import "sdl:input";\nint opened = opens();\nint opens() { print("init"); return 1; }\nvoid main() { print(opened); }\n' >sdl.loki
+check "importing sdl: loads it" "init|1| rc=0" "$(out "$loki" sdl.loki)"
+check "-check runs no code" "ok: sdl.loki| rc=0" "$(out "$loki" -check sdl.loki)"
+printf 'int n = 0;\nvoid tick() { n += 1; }\nbool frame(float dt) { if (n < 3) { return true; } print("ticks", ticks() >= 3); return false; }\n' >game.loki
+check "frame() makes it a game" "ticks true| rc=0" "$(out "$loki" -tick:500 -fps:200 game.loki)"
+case $(uname -s) in
+MINGW*|MSYS*|CYGWIN*)
+    want="this script uses SDL3, but can't load SDL3.dll, SDL3_image.dll, SDL3_ttf.dll: put them next to the program| rc=1"
+    check "its libraries are missing" "$want" "$(PATH=/usr/bin out alone/loki.exe sdl.loki)"
+    check "-check doesn't need them" "ok: sdl.loki| rc=0" "$(PATH=/usr/bin out alone/loki.exe -check sdl.loki)" ;;
+esac
+
+# The message is about what the script was written for
+printf 'void clear() { }\nvoid main() {\n    oops();\n}\n' >bad1.loki
+check "a mistake in a program" "1" "$(out "$loki" bad1.loki | grep -c "bad1.loki:3:.*'oops'")"
+printf 'void main() {\n    draw_text("a", 1, 2);\n    oops();\n}\n' >bad2.loki
+check "a mistake in a program with SDL3" "1" "$(out "$loki" bad2.loki | grep -c "bad2.loki:3:.*'oops'")"
+printf 'void clear() { }\nvoid main() {\n    draw_text("a", 1, 2);\n}\n' >bad3.loki
+check "a name that SDL3 has" "1" "$(out "$loki" bad3.loki | grep -c "bad3.loki:1: 'clear' is already declared by the 'sdl3' library")"
+printf 'void main() {\n    sleep(1);\n    oops();\n}\n' >bad4.loki
+check "a mistake in a program that sleeps" "1" "$(out "$loki" bad4.loki | grep -c "bad4.loki:3:.*'oops'")"
+
+printf 'void! read() { return error(.NotFound, "no file"); }\nvoid! main() { read() catch (e) { return error("loading", e); }; }\n' >cause.loki
+check "an error and its cause" "error: loading|  caused by: no file| rc=1" "$(out "$loki" cause.loki)"
+
+# The prompt keeps its state while SDL3 comes and goes
+repl() { "$loki" 2>&1 | tr -d '\r' | tr '\n' '|' | sed 's/|$//'; }
+check "the prompt" "42|true|42" "$(printf 'int a = 42;\na\nimport "sdl:input";\nticks() == 0\na\n' | repl)"
+
+cd / && rm -rf "$tmp"
+echo "$passed passed, $failed failed"
+[ $failed = 0 ]

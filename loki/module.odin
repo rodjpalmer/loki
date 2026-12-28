@@ -71,7 +71,9 @@ vm_add_module :: proc(vm: ^VM, path: string, source: string, key := "") {
 		delete(old)
 		vm.modules[path] = strings.clone(source)
 	} else {
-		vm.modules[strings.clone(path)] = strings.clone(source)
+		kept := strings.clone(path)
+		vm.modules[kept] = strings.clone(source)
+		if vm.ext.adding do append(&vm.ext.modules, kept)
 	}
 	if key != "" {
 		if oldk, ok := vm.module_keys[path]; ok {

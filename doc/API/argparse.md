@@ -3,7 +3,7 @@
 Python-style CLI argument parser written in Loki and embedded in every VM (zero DLLs). Source of truth: [`loki/argparse.odin`](../../loki/argparse.odin).
 
 ```c
-#!/usr/bin/env loki-cli
+#!/usr/bin/env loki
 import "loki:argparse";
 import "loki:sys";
 

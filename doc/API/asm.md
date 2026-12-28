@@ -1,6 +1,6 @@
 # API — `loki:asm`
 
-An x86-64 Intel-syntax assembler, W^X in-memory JIT runner (with native Win64/SysV ABI argument passing), and standalone Linux ELF64 / Windows PE64 executable emitter. Registered in both `loki.exe` and headless zero-DLL `loki-cli.exe` (and reusable directly from Odin via `package loki_asm` in [`loki/asm/`](../../loki/asm/)).
+An x86-64 Intel-syntax assembler, W^X in-memory JIT runner (with native Win64/SysV ABI argument passing), and standalone Linux ELF64 / Windows PE64 executable emitter. Registered in the runner (and reusable directly from Odin via `package loki_asm` in [`loki/asm/`](../../loki/asm/)).
 
 ```c
 import "loki:asm";
