@@ -1,0 +1,139 @@
+// std:path - the text of file paths: joining them and taking them apart.
+//
+//     import "std:path";
+//     path.join("saves", "slot1", "world.json")     // "saves/slot1/world.json"
+//     path.ext("shots/a.tar.gz")                     // ".gz"
+//     path.normalise("a/./b/../c//d")                // "a/c/d"
+//
+// Nothing here looks at the disk; for that there is loki:fs. Both / and \ are
+// taken as separators, and results have /, which every system understands.
+
+// a with b after it. An absolute b stands alone; an empty part is left out
+string join(string a, string b, string c = "", string d = "") {
+    return join_all([a, b, c, d]);
+}
+string join_all(string[] parts) {
+    string out = "";
+    for (string p : parts) {
+        if (p.len == 0) continue;
+        if (is_absolute(p) || out.len == 0) out = p;
+        else if (_sep(out, out.len - 1)) out += p;
+        else out += "/" + p;
+    }
+    return normalise(out);
+}
+
+// Without "." and doubled separators, and with ".." worked out. Never empty:
+// what is left of "a/.." is ".". There is nothing above the root.
+string normalise(string p) {
+    string root = _root(p);
+    string[] keep;
+    for (string part : parts(p)) {
+        if (part == ".") continue;
+        if (part == ".." && keep.len > 0 && keep[keep.len - 1] != "..") keep.pop();
+        else if (part == ".." && root.len > 0 && _sep(root, root.len - 1)) continue;
+        else keep.push(part);
+    }
+    string out = root;
+    for (int i, string k : keep) out += (i > 0 ? "/" : "") + k;
+    return out.len == 0 ? "." : out;
+}
+
+// The names in it, without the root: "/usr/lib/x" is {"usr", "lib", "x"}
+string[] parts(string p) {
+    string[] out;
+    int start = _root_len(p);
+    for (int i = start; i <= p.len; i++) {
+        if (i < p.len && !_sep(p, i)) continue;
+        if (i > start) out.push(p[start:i]);
+        start = i + 1;
+    }
+    return out;
+}
+
+// From the root of a disk or a server: /x, C:\x, \\server\share
+bool is_absolute(string p) {
+    int n = _root_len(p);
+    return n > 0 && _sep(p, n - 1);
+}
+
+// The last name: "a/b.txt" is "b.txt"
+string base(string p) {
+    string[] ps = parts(p);
+    return ps.len == 0 ? "" : ps[ps.len - 1];
+}
+
+// Everything before the last name: "a/b.txt" is "a", "b.txt" is "."
+string dir(string p) {
+    int end = p.len;
+    int least = _root_len(p);
+    while (end > least && _sep(p, end - 1)) end--;
+    while (end > least && !_sep(p, end - 1)) end--;
+    while (end > least && _sep(p, end - 1)) end--;
+    return end == 0 ? "." : _slashes(p[:end]);
+}
+
+// The extension with its dot: ".gz" of "a.tar.gz", "" of "a" and ".profile"
+string ext(string p) {
+    string b = base(p);
+    if (b == "..") return "";
+    for (int i = b.len - 1; i > 0; i--) if (b[i] == 46) return b[i:];
+    return "";
+}
+
+// The last name without its extension: "a/b.txt" is "b"
+string stem(string p) {
+    string b = base(p);
+    return b[:b.len - ext(p).len];
+}
+
+// with_ext("a/b.txt", ".md") is "a/b.md"; "" takes the extension away
+string with_ext(string p, string extension) {
+    int end = p.len;
+    while (end > _root_len(p) && _sep(p, end - 1)) end--;
+    return _slashes(p[:end - ext(p).len]) + extension;
+}
+
+// How to get to p from base_dir: relative("a/b", "a/c/d") is "../c/d". Give two
+// absolute paths or two relative ones. p itself if they have different roots
+string relative(string base_dir, string p) {
+    string from = normalise(base_dir);
+    string to = normalise(p);
+    if (_root(from) != _root(to)) return to;
+    string[] a = from == "." ? [] : parts(from);
+    string[] b = to == "." ? [] : parts(to);
+    int same = 0;
+    while (same < a.len && same < b.len && a[same] == b[same]) same++;
+    string[] out;
+    for (int i = same; i < a.len; i++) out.push("..");
+    for (int i = same; i < b.len; i++) out.push(b[i]);
+    return out.len == 0 ? "." : join_all(out);
+}
+
+// Is p the directory base_dir or something in it, going by the names?
+bool is_inside(string base_dir, string p) {
+    string r = relative(base_dir, p);
+    return _root(normalise(base_dir)) == _root(normalise(p)) && r != ".." && !(r like "../*");
+}
+
+bool _sep(string p, int i) { return p[i] == 47 || p[i] == 92; }
+
+string _slashes(string p) {
+    string out = "";
+    int start = 0;
+    for (int i = 0; i < p.len; i++) {
+        if (p[i] != 92) continue;
+        out += p[start:i] + "/";
+        start = i + 1;
+    }
+    return out + p[start:];
+}
+
+// "/" of "/a", "C:/" of "C:\a", "C:" of "C:a", "//" of "\\server\share"
+int _root_len(string p) {
+    if (p.len >= 2 && _sep(p, 0) && _sep(p, 1) && (p.len == 2 || !_sep(p, 2))) return 2;
+    if (p.len >= 1 && _sep(p, 0)) return 1;
+    if (p.len >= 2 && p[1] == 58 && p[:1] like "[a-zA-Z]") return p.len >= 3 && _sep(p, 2) ? 3 : 2;
+    return 0;
+}
+string _root(string p) { return _slashes(p[:_root_len(p)]); }

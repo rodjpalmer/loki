@@ -1,0 +1,86 @@
+// std:queue - first in, first out; and most urgent first.
+//
+//     import "std:queue";
+//     queue.Queue<string> todo = queue.Queue<string>{};
+//     todo.push("a"); todo.push("b");
+//     print(todo.pop());                             // "a"
+//
+//     queue.PriorityQueue<Tile> open = queue.PriorityQueue<Tile>{};
+//     open.push(tile, cost);
+//     while (open.len() > 0) visit(open.pop());      // the lowest cost first
+//
+// Taking from the front of a slice moves all the rest; these don't. pop() and
+// peek() of an empty one are a runtime error, as with a slice.
+
+class Queue<T> {
+    T[] items;
+    int head;    // before it: taken already
+
+    int len() { return items.len - head; }
+    void push(T x) { items.push(x); }
+    T peek() { return items[head]; }
+    T pop() {
+        T x = items[head];
+        head++;
+        // Half of it is waste: move the rest, which costs less than it took to get here
+        if (head * 2 > items.len && head > 16 || head == items.len) {
+            T[] rest;
+            for (int i = head; i < items.len; i++) rest.push(items[i]);
+            items = rest;
+            head = 0;
+        }
+        return x;
+    }
+    void clear() { items = []; head = 0; }
+}
+
+// A binary heap. Of equal priorities, the one that came first goes first.
+class PriorityQueue<T> {
+    T[] items;
+    float[] priorities;
+    int[] order;
+    int pushed;
+
+    int len() { return items.len; }
+    T peek() { return items[0]; }
+    float peek_priority() { return priorities[0]; }
+
+    void push(T x, float priority) {
+        items.push(x);
+        priorities.push(priority);
+        order.push(pushed);
+        pushed++;
+        int i = items.len - 1;
+        while (i > 0 && _before(i, (i - 1) / 2)) {
+            _swap(i, (i - 1) / 2);
+            i = (i - 1) / 2;
+        }
+    }
+    T pop() {
+        T first = items[0];
+        _swap(0, items.len - 1);
+        items.pop();
+        priorities.pop();
+        order.pop();
+        int i = 0;
+        while (true) {
+            int least = i;
+            if (2 * i + 1 < items.len && _before(2 * i + 1, least)) least = 2 * i + 1;
+            if (2 * i + 2 < items.len && _before(2 * i + 2, least)) least = 2 * i + 2;
+            if (least == i) break;
+            _swap(i, least);
+            i = least;
+        }
+        return first;
+    }
+    void clear() { items = []; priorities = []; order = []; }
+
+    bool _before(int a, int b) {
+        return priorities[a] < priorities[b] || priorities[a] == priorities[b] && order[a] < order[b];
+    }
+    void _swap(int a, int b) {
+        T x = items[a]; items[a] = items[b]; items[b] = x;
+        float p = priorities[a]; priorities[a] = priorities[b]; priorities[b] = p;
+        int o = order[a]; order[a] = order[b]; order[b] = o;
+    }
+}

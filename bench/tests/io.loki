@@ -1,0 +1,87 @@
+// loki:io: stream() and the sizes of its buffer
+import "loki:fs";
+import "loki:io";
+
+// Gives `left` bytes, at most `most` at a time, and remembers what it was asked for.
+class Source {
+    int left;
+    int most;
+    int[] asked;
+    int fails_at;
+    binary! read(int count) {
+        asked.push(count);
+        if (fails_at > 0 && asked.len == fails_at) return error(.Timeout, "too slow");
+        int n = imin(imin(count, most), left);
+        left -= n;
+        return zeros(n);
+    }
+    void! write(binary data) { return error(.Denied, "read-only"); }
+    void close() {}
+}
+class Sink {
+    int[] got;
+    bool closed;
+    binary! read(int count) { return binary(""); }
+    void! write(binary data) { got.push(data.len); }
+    void close() { closed = true; }
+}
+binary zeros(int n) {
+    string s = "0123456789abcdef";
+    while (s.len < n) s += s;
+    return binary(s)[:n];
+}
+int max_of(int[] xs) { int m = 0; for (int x : xs) m = imax(m, x); return m; }
+int sum_of(int[] xs) { int m = 0; for (int x : xs) m += x; return m; }
+
+test "stream copies everything and counts it" {
+    io.MemoryIO a = io.memory(binary("hello world"));
+    io.MemoryIO b = io.memory(binary("> "));
+    assert((io.stream(a, b) catch -1) == 11);
+    assert(b.contents() == binary("> hello world"));
+    assert((io.stream(a, b) catch -1) == 0);
+}
+test "a given bufsiz is never exceeded" {
+    Source s = Source{ .left = 1000, .most = 1 << 30 };
+    Sink t = Sink{};
+    assert((io.stream(s, t, 64) catch -1) == 1000);
+    assert(max_of(s.asked) == 64 && t.got.len == 16 && t.got[15] == 1000 - 15 * 64);
+    assert(!t.closed);
+}
+test "it grows while reads fill it, up to a limit" {
+    Source s = Source{ .left = 5000000, .most = 1 << 30 };
+    Sink t = Sink{};
+    assert((io.stream(s, t) catch -1) == 5000000);
+    assert(s.asked[0] == io.BUFSIZ && s.asked[1] == 2 * io.BUFSIZ && max_of(s.asked) == io.MAX_BUFSIZ);
+    assert(sum_of(t.got) == 5000000);
+}
+test "it stays small for a source that gives little" {
+    Source s = Source{ .left = 300000, .most = 1400 };
+    assert((io.stream(s, Sink{}) catch -1) == 300000);
+    assert(max_of(s.asked) == io.BUFSIZ);
+}
+test "errors of both sides" {
+    io.stream(Source{ .left = 100, .most = 10, .fails_at = 3 }, Sink{}) catch (e) { assert(e.kind == .Timeout); return; };
+    assert(false);
+}
+test "an error while writing" {
+    io.stream(Source{ .left = 100, .most = 10 }, Source{}) catch (e) { assert(e.kind == .Denied); return; };
+    assert(false);
+}
+test "a negative bufsiz" {
+    io.stream(io.memory(binary("x")), Sink{}, -1) catch (e) { assert(e.kind == .Invalid); return; };
+    assert(false);
+}
+test "sizes" {
+    assert(io.bufsiz_for(0) == 4096 && io.bufsiz_for(4097) == 8192 && io.bufsiz_for(1 << 40) == io.MAX_BUFSIZ);
+    assert(io.next_bufsiz(4096, 4096) == 8192 && io.next_bufsiz(4096, 100) == 4096);
+    assert(io.next_bufsiz(5 << 20, 5 << 20) == 5 << 20);
+}
+test "files, larger than the buffer" {
+    fs.LocalPath here = fs.local(".") catch (e) { assert(false); return; };
+    fs.File f = here.create("io_test.tmp", "rw") catch (e) { assert(false); return; };
+    binary data = zeros(3000001);
+    assert((io.stream(io.memory(data), f) catch -1) == data.len);
+    io.MemoryIO back = io.memory(binary(""));
+    assert((io.stream(f, back) catch -1) == data.len && back.contents() == data);
+    f.delete() catch (e) { assert(false); };
+}

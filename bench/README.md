@@ -7,6 +7,7 @@ uv run --python 3.15 --no-project bench test       # regression tests: tests/run
 uv run --python 3.15 --no-project bench features   # what works in which implementation: features.md
 uv run --python 3.15 --no-project bench speed      # benchmarks: latest.md
 uv run --python 3.15 --no-project bench fuzz       # JIT against interpreter on random programs
+uv run --python 3.15 --no-project bench postgres   # loki:data against a real Postgres, which it starts itself
 uv run --python 3.15 --no-project bench all        # test, features and speed
 ```
 

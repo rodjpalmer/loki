@@ -475,7 +475,7 @@
       "}",
       "",
       "void! query_example() {",
-      "\tauto tbl = try data.open_columns<${1:Row}>(\"${4:metrics.lcol}\");",
+      "\tauto tbl = try data.column_table(\"${4:metrics}\", type_of(${1:Row}));",
       "\tdefer tbl.close();",
       "\tauto top = from tbl as r",
       "\t\t|> where r.${3:value} > ${5:0.0}",
@@ -485,10 +485,46 @@
     ],
     "description": "loki:data columnar table with unified query pipeline"
   },
+  "sql-table": {
+    "prefix": "sqltable",
+    "body": [
+      "data.DB ${1:db} = try data.open(\"${2::memory:}\");",
+      "defer ${1:db}.close();",
+      "try ${1:db}.create_table(\"${3:rows}\", type_of(${4:Row}));",
+      "auto ${3:rows} = try ${1:db}.table(\"${3:rows}\", type_of(${4:Row}));$0"
+    ],
+    "description": "loki:data SQL table: SQLite file, :memory: or postgres://user:password@host/db"
+  },
+  "aggregate": {
+    "prefix": "aggregate",
+    "body": [
+      "|> group ${1:x.kind} aggregate { n = count(), ${2:mid} = ${3|median,avg,stddev,variance,sum,min,max,count_distinct|}(${4:x.value}) }"
+    ],
+    "description": "Query stage: group and aggregate"
+  },
+  "catch-wrap": {
+    "prefix": "catchwrap",
+    "body": [
+      "${1:call()} catch (e) { return error(\"${2:what failed}\", e); };$0"
+    ],
+    "description": "Return an error of your own that keeps the one that led to it"
+  },
+  "vm-guest": {
+    "prefix": "vmguest",
+    "body": [
+      "import \"loki:vm\";",
+      "",
+      "vm.VM ${1:guest} = try vm.create(vm.Options{ .isolated = true });",
+      "defer ${1:guest}.close();",
+      "try ${1:guest}.load(${2:source});",
+      "Any ${3:result} = try ${1:guest}.call(\"${4:run}\", [${5}]);$0"
+    ],
+    "description": "loki:vm: run another script in a VM of its own"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,sdl:g3d,sdl:gpu,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:timer,std:vec2|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:timer,std:vec2|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

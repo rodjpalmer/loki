@@ -1,0 +1,253 @@
+// The same queries on a slice, a columnar table and a SQL table must give the same.
+// The SQL table is in SQLite, or where LOKI_TEST_SQL says ("postgres://...").
+import "loki:data";
+import "loki:sys";
+
+struct P { int id; string name; int a; float b; bool on; binary raw; }
+struct Stats { string g; int n; int d; float sd; float v; float m; float q; float r; int on; int names; string lo; }
+struct Pair { int id; float x; }
+struct Num { int k; int n; float s; }
+struct Name { string name; int len; }
+
+data.DB! open() { return data.open(sys.has_env("LOKI_TEST_SQL") ? sys.env("LOKI_TEST_SQL") : ":memory:"); }
+
+P[] people() {
+    P[] ps;
+    string[] names = ["Ada", "bob", "Cy", "ada", "Édith", "it's", "50%_x", "[z]"];
+    for (int i = 0; i < 40; i++)
+        ps.push(P{i, names[i % 8], i * i % 7 - 3, 0.75 * i - 9.5, i % 3 == 0, binary([i, 0, 255 - i])});
+    return ps;
+}
+data.Table<P>! filled(data.DB db, P[] ps) {
+    auto t = try db.table("loki_people", type_of(P));
+    try t.drop();
+    try db.create_table("loki_people", type_of(P));
+    try t.insert_many(ps);
+    return t;
+}
+data.ColumnTable<P>! columns(P[] ps) {
+    auto t = try data.column_table("people", type_of(P));
+    try t.append_many(ps);
+    try t.flush();
+    return t;
+}
+bool near(float x, float y) { return abs(x - y) < 1e-9; }
+bool same(Stats x, Stats y) {
+    return x.g == y.g && x.n == y.n && x.d == y.d && x.on == y.on && x.names == y.names && x.lo == y.lo && near(x.sd, y.sd)
+        && near(x.v, y.v) && near(x.m, y.m) && near(x.q, y.q) && near(x.r, y.r);
+}
+bool same_all(Stats[] x, Stats[] y) {
+    if (x.len != y.len) return false;
+    for (int i = 0; i < x.len; i++) if (!same(x[i], y[i])) { print(x[i]); print(y[i]); return false; }
+    return true;
+}
+bool same_pairs(Pair[] x, Pair[] y) {
+    if (x.len != y.len) { print(x.len, "and", y.len, "rows"); return false; }
+    for (int i = 0; i < x.len; i++) if (x[i].id != y[i].id || !near(x[i].x, y[i].x)) { print(x[i]); print(y[i]); return false; }
+    return true;
+}
+bool same_ids(int[] x, int[] y) {
+    bool ok = x.len == y.len;
+    for (int i = 0; ok && i < x.len; i++) ok = x[i] == y[i];
+    if (ok) return true;
+    print(x); print(y);
+    return false;
+}
+
+void! round_trip() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    assert(try t.count() == 40);
+    P[] back = try from t as p |> order p.id;
+    assert(back.len == 40);
+    for (int i = 0; i < 40; i++) assert(back[i].name == ps[i].name && back[i].b == ps[i].b && back[i].on == ps[i].on && back[i].raw == ps[i].raw);
+    try t.insert(P{100, "x\n\"'\\", -9223372036854775807, 1e300, true, binary("")});
+    P[] odd = try from t as p |> where p.id == 100;
+    assert(odd.len == 1 && odd[0].name == "x\n\"'\\" && odd[0].a == -9223372036854775807 && odd[0].b == 1e300 && odd[0].raw.len == 0);
+    db.close();
+}
+test "rows come back as they went in" { round_trip() catch (e) { print(e.message); assert(false); }; }
+
+void! statistics() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    auto c = try columns(ps);
+    float q = 0.9;
+    Stats[] a = from ps as p |> group p.name aggregate { n = count(), d = count_distinct(p.a), sd = stddev(p.a), v = variance(p.b), m = median(p.a), q9 = quantile(p.b, q), r = corr(p.a, p.b), on = sum(p.on), names = count_distinct(p.name), lo = min(p.name) }
+        |> order p.name |> select Stats{p.name, n, d, sd, v, m, q9, r, on, names, lo};
+    Stats[] b = try from t as p |> group p.name aggregate { n = count(), d = count_distinct(p.a), sd = stddev(p.a), v = variance(p.b), m = median(p.a), q9 = quantile(p.b, q), r = corr(p.a, p.b), on = sum(p.on), names = count_distinct(p.name), lo = min(p.name) }
+        |> order p.name |> select Stats{p.name, n, d, sd, v, m, q9, r, on, names, lo};
+    Stats[] d = try from c as p |> group p.name aggregate { n = count(), d = count_distinct(p.a), sd = stddev(p.a), v = variance(p.b), m = median(p.a), q9 = quantile(p.b, q), r = corr(p.a, p.b), on = sum(p.on), names = count_distinct(p.name), lo = min(p.name) }
+        |> order p.name |> select Stats{p.name, n, d, sd, v, m, q9, r, on, names, lo};
+    assert(a.len == 8 && a[0].n == 5);
+    assert(same_all(a, b));
+    assert(same_all(a, d));
+
+    // of nothing
+    Pair[] none = [];
+    float[] zero = from none as x |> aggregate { s = stddev(x.x), m = median(x.x), r = corr(x.x, x.id) } |> select s + m + r;
+    float[] zero_sql = try from t as p |> where p.id < 0 |> aggregate { s = stddev(p.b), m = median(p.b), r = corr(p.b, p.a) } |> select s + m + r;
+    float[] zero_col = try from c as p |> where p.id < 0 |> aggregate { s = stddev(p.b), m = median(p.b), r = corr(p.b, p.a) } |> select s + m + r;
+    assert(zero[0] == 0.0 && zero_sql[0] == 0.0 && zero_col[0] == 0.0);
+    db.close();
+}
+test "statistics are the same everywhere" { statistics() catch (e) { print(e.message); assert(false); }; }
+
+test "statistics have the right values" {
+    float[] xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
+    float[] v = from xs as x |> aggregate { v = variance(x) } |> select v;
+    float[] m = from xs as x |> aggregate { m = median(x) } |> select m;
+    float[] q = from xs as x |> aggregate { q = quantile(x, 0.25) } |> select q;
+    float[] r = from xs as x |> aggregate { r = corr(x, 3.0 - 2.0 * x) } |> select r;
+    assert(near(v[0], 32.0 / 7.0) && m[0] == 4.5 && q[0] == 4.0 && near(r[0], -1.0));
+}
+
+void! outer_variables() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    int step = 10;
+    float scale = 2.5;
+    int least = 2;
+    Num[] a = from ps as p |> where p.id >= least |> derive { w = p.b * scale } |> group bucket(p.id, step) aggregate { n = count(), s = sum(w / scale) }
+        |> where n >= least |> derive { twice = s * 2.0 } |> order twice desc |> select Num{id, n, twice};
+    Num[] b = try from t as p |> where p.id >= least |> derive { w = p.b * scale } |> group bucket(p.id, step) aggregate { n = count(), s = sum(w / scale) }
+        |> where n >= least |> derive { twice = s * 2.0 } |> order twice desc |> select Num{id, n, twice};
+    assert(a.len == 4 && b.len == 4);
+    for (int i = 0; i < 4; i++) assert(a[i].k == b[i].k && a[i].n == b[i].n && near(a[i].s, b[i].s));
+    db.close();
+}
+test "outer variables work in every stage" { outer_variables() catch (e) { print(e.message); assert(false); }; }
+
+void! matching() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    assert(same_ids(from ps as p |> where p.name like "[aA]d?" |> select p.id, try from t as p |> where p.name like "[aA]d?" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "a*" |> select p.id, try from t as p |> where p.name like "a*" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name ilike "a*" |> select p.id, try from t as p |> where p.name ilike "a*" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "50%_?" |> select p.id, try from t as p |> where p.name like "50%_?" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "it's" |> select p.id, try from t as p |> where p.name like "it's" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "\\[*]" |> select p.id, try from t as p |> where p.name like "\\[*]" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "[!a-z]*" |> select p.id, try from t as p |> where p.name like "[!a-z]*" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name like "?dith" |> select p.id, try from t as p |> where p.name like "?dith" |> order p.id |> select p.id));
+    db.close();
+}
+test "like means the same" { matching() catch (e) { print(e.message); assert(false); }; }
+
+void! numbers() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    assert(same_pairs(from ps as p |> select Pair{p.id, floor(p.b)}, try from t as p |> order p.id |> select Pair{p.id, floor(p.b)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, ceil(p.b)}, try from t as p |> order p.id |> select Pair{p.id, ceil(p.b)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, round(p.b * 2.0)}, try from t as p |> order p.id |> select Pair{p.id, round(p.b * 2.0)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, bucket(p.b, 2.5)}, try from t as p |> order p.id |> select Pair{p.id, bucket(p.b, 2.5)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, bucket(p.a, 2)}, try from t as p |> order p.id |> select Pair{p.id, bucket(p.a, 2)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, p.id / 2.0}, try from t as p |> order p.id |> select Pair{p.id, p.id / 2.0}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, p.id / 7}, try from t as p |> order p.id |> select Pair{p.id, p.id / 7}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, p.b % 2.0}, try from t as p |> order p.id |> select Pair{p.id, p.b % 2.0}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, (p.id ^ 5) + (p.id << 2)}, try from t as p |> order p.id |> select Pair{p.id, (p.id ^ 5) + (p.id << 2)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, clamp(p.b, -1.0, 4.0)}, try from t as p |> order p.id |> select Pair{p.id, clamp(p.b, -1.0, 4.0)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, min(p.b, 1.5) + max(p.b, 2.5)}, try from t as p |> order p.id |> select Pair{p.id, min(p.b, 1.5) + max(p.b, 2.5)}));
+    assert(same_pairs(from ps as p |> select Pair{p.id, p.name.len}, try from t as p |> order p.id |> select Pair{p.id, len(p.name)}));
+    db.close();
+}
+test "arithmetic means the same" { numbers() catch (e) { print(e.message); assert(false); }; }
+
+void! order_and_pages() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    assert(same_ids(from ps as p |> order p.name, p.id |> select p.id, try from t as p |> order p.name, p.id |> select p.id));
+    assert(same_ids(from ps as p |> where p.name < "a" |> select p.id, try from t as p |> where p.name < "a" |> order p.id |> select p.id));
+    assert(same_ids(from ps as p |> order p.id |> skip 35 |> select p.id, try from t as p |> order p.id |> skip 35 |> select p.id));
+    assert(same_ids(from ps as p |> order p.id |> take 10 |> skip 4 |> take 3 |> select p.id, try from t as p |> order p.id |> take 10 |> skip 4 |> take 3 |> select p.id));
+    string[] a = from ps as p |> order p.name |> select p.name |> distinct;
+    string[] b = try from t as p |> order p.name |> select p.name |> distinct;
+    assert(a.len == 8 && b.len == 8);
+    for (int i = 0; i < 8; i++) assert(a[i] == b[i]);
+    assert((try from t as p |> distinct by p.name).len == 8);
+    assert((try from t as p |> where p.id < 4 |> select p.id |> union [3, 77]).len == 5);
+    assert(filter_late(t).len == 0);
+    db.close();
+}
+int[] filter_late(data.Table<P> t) {
+    int[] r = (from t as p |> take 3 |> where p.id > 1 |> select p.id) catch (e) { assert(e.kind == .Invalid); return []; };
+    return r;
+}
+test "order, pages and distinct" { order_and_pages() catch (e) { print(e.message); assert(false); }; }
+
+void! joins() {
+    data.DB db = try open();
+    P[] ps = people();
+    auto t = try filled(db, ps);
+    auto s = try db.table("loki_pairs", type_of(Pair));
+    try s.drop();
+    try db.create_table("loki_pairs", type_of(Pair));
+    Pair[] xs = [Pair{1, 0.5}, Pair{2, 1.5}, Pair{2, 2.5}, Pair{99, 3.5}];
+    try s.insert_many(xs);
+    int most = 5;
+    Pair[] a = from ps as p |> left join xs as x on x.id == p.id && p.id < most |> where p.id < 4 |> order p.id, x.x |> select Pair{p.id, x.x};
+    Pair[] b = try from t as p |> left join s as x on x.id == p.id && p.id < most |> where p.id < 4 |> order p.id, x.x |> select Pair{p.id, x.x};
+    assert(a.len == 5 && same_pairs(a, b));
+    try s.drop();
+    db.close();
+}
+test "joins" { joins() catch (e) { print(e.message); assert(false); }; }
+
+void! transactions() {
+    data.DB db = try open();
+    auto t = try filled(db, people());
+    try db.begin();
+    try t.insert_many([P{200, "x", 0, 0.0, false, binary("")}, P{201, "y", 0, 0.0, false, binary("")}]);
+    assert(try t.count() == 42);
+    try db.rollback();
+    assert(try t.count() == 40);        // insert_many didn't end the script's transaction
+    try db.begin();
+    try t.insert(P{200, "x", 0, 0.0, false, binary("")});
+    try db.commit();
+    assert(try t.count() == 41);
+    db.exec("this is not SQL") catch (e) {
+        assert(e.kind == .Failed);
+        assert(try t.count() == 41);    // and the connection still works
+        try t.drop();
+        db.close();
+        t.count() catch (e2) { assert(e2.kind == .Closed); return; };
+        assert(false);
+    };
+    assert(false);
+}
+test "transactions and errors" { transactions() catch (e) { print(e.message); assert(false); }; }
+
+void! statements() {
+    data.DB db = try open();
+    auto t = try filled(db, people());
+    string sign = db.engine() == "sqlite" ? "?" : "$";
+    data.Stmt s = try db.prepare(format("SELECT id, name, b, \"on\", raw, NULL AS void FROM loki_people WHERE id >= {}1 AND name = {}2 ORDER BY id", sign, sign));
+    try s.bind_int(1, 9);
+    try s.bind_string(2, "bob");
+    int n;
+    while (try s.step()) {
+        assert(s.col_int(0) == 9 + 8 * n && s.col_string(1) == "bob" && s.col_float(2) == 0.75 * s.col_int(0) - 9.5);
+        assert(s.col_bytes(4).len == 3 && s.col_is_null(5) && !s.col_is_null(0) && s.col_is_null(6));
+        n++;
+    }
+    assert(n == 4 && s.col_count() == 6 && s.col_name(1) == "name" && s.col_name(5) == "void");
+    try s.reset();
+    try s.bind_int(1, 0);
+    try s.bind_string(2, "nobody");
+    assert(!try s.step());
+    s.close();
+    s.step() catch (e) { assert(e.kind == .Closed); };
+    db.prepare("SELECT nothing FROM nowhere") catch (e) { assert(e.kind == .Invalid); db.close(); return; };
+    assert(false);
+}
+test "prepared statements" { statements() catch (e) { print(e.message); assert(false); }; }
+
+test "an unknown engine" {
+    data.open("oracle://somewhere/x") catch (e) { assert(e.kind == .NotFound); return; };
+    assert(false);
+}

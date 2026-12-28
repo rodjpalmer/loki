@@ -20,6 +20,7 @@ RT_TEST   :: #load("rt/test.odin", string)
 RT_GAME   :: #load("rt/game.odin", string)
 RT_NOHOST :: #load("rt/nohost.odin", string)
 RT_MATCH  :: #load("../../loki/match.odin", string) // like / ilike, shared with the VM
+RT_STATS  :: #load("../../loki/stats.odin", string) // the statistics of queries, too
 
 // What a program needs that calls native functions of modules (rt/host.odin).
 Host :: struct {
@@ -40,6 +41,7 @@ emit_runtime :: proc(sb: ^strings.Builder, tp: ^TP_Program, host: ^Host) {
 	if tp.used_sort do append(&parts, RT_SORT)
 	if tp.used_small do append(&parts, RT_SMALL)
 	if tp.used_glob do append(&parts, RT_GLOB, RT_MATCH)
+	if tp.used_stats do append(&parts, RT_STATS)
 	if tp.mode == .Test do append(&parts, RT_TEST)
 	if host_has(host, "runner") do append(&parts, RT_GAME)
 	append(&parts, RT_HOST if tp.used_host else RT_NOHOST)
@@ -71,6 +73,7 @@ emit_runtime :: proc(sb: ^strings.Builder, tp: ^TP_Program, host: ^Host) {
 		for m in host.modules do if m != "runner" && m != "ui_sdl" {
 			dir := "modules" if m == "vm" else m
 			add(&imports, fmt.tprintf("import loki_%s \"lokisrc:loki/%s\"", dir, dir))
+			if m == "data" do add(&imports, `import loki_postgres "lokisrc:loki/postgres"`)
 		}
 	}
 	slice.sort(imports[:])
@@ -109,6 +112,7 @@ emit_host_tables :: proc(sb: ^strings.Builder, host: ^Host, n_funcs: int) {
 		case "sys":    strings.write_string(sb, "\tloki_sys.register(vm, os.args[1:])\n")
 		case "ui_sdl": strings.write_string(sb, "\tloki_ui.register_sdl(vm)\n")
 		case "vm":     strings.write_string(sb, "\tloki_modules.register_vm(vm)\n")
+		case "data":   strings.write_string(sb, "\tloki_data.register(vm)\n\tloki_postgres.register()\n")
 		case "runner": fmt.sbprintf(sb, "\t_loki_register_clock(vm, %q)\n", CLOCK_PRELUDE)
 		case:          fmt.sbprintf(sb, "\tloki_%s.register(vm)\n", m)
 		}

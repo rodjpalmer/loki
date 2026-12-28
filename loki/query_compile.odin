@@ -366,24 +366,38 @@ compile_query :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			// Compile aggregates against the pre-group schema.
 			for ae, ai in st.vals {
 				aname := st.names[ai]
-				op, arg_node, ok := parse_agg_call(ae)
+				op, ok := parse_agg_call(ae)
 				if !ok {
-					c_error(c, ae.line, "aggregate '%s' must be count(), sum(x), avg(x), min(x) or max(x)", aname)
+					c_error(c, ae.line, "aggregate '%s' must be count(), sum(x), avg(x), min(x), max(x), count_distinct(x), stddev(x), variance(x), median(x), quantile(x, q) or corr(x, y)", aname)
 					return prog.t_void
 				}
-				if op == .Count {
-					aggs[ai] = Query_Agg_Spec{name = aname, op = .Count, type = prog.t_int, fn_idx = -1}
-				} else if is_backend {
-					qe := compile_qexpr(c, &schema, arg_node, nil, &n_params, arena)
-					if c.failed do return prog.t_void
-					at := agg_result_type(prog, op, qe.type)
-					aggs[ai] = Query_Agg_Spec{name = aname, op = op, type = at, expr = qe, fn_idx = -1}
-				} else {
-					idx, inner_t := compile_q_closure_inferred(c, &schema, arg_node, &n_params)
-					if c.failed do return prog.t_void
-					at := agg_result_type(prog, op, inner_t)
-					aggs[ai] = Query_Agg_Spec{name = aname, op = op, type = at, fn_idx = idx}
+				spec := Query_Agg_Spec{name = aname, op = op, type = prog.t_int, fn_idx = -1, fn2_idx = -1, param_idx = -1}
+				// x, and the y of corr
+				for i in 0 ..< (0 if op == .Count else 2 if op == .Corr else 1) {
+					at: ^Type
+					qe: ^QExpr
+					idx := -1
+					if is_backend {
+						qe = compile_qexpr(c, &schema, ae.list[i], nil, &n_params, arena)
+						at = qe.type
+					} else {
+						idx, at = compile_q_closure_inferred(c, &schema, ae.list[i], &n_params)
+					}
+					if c.failed || !check_agg_arg(c, ae, op, at) do return prog.t_void
+					if i == 0 {
+						spec.expr, spec.fn_idx = qe, idx
+						spec.type = agg_result_type(prog, op, at)
+					} else {
+						spec.expr2, spec.fn2_idx = qe, idx
+					}
 				}
+				if op == .Quantile { // one for the whole query, so it can't use columns
+					expr_to(c, ae.list[1], prog.t_float)
+					if c.failed do return prog.t_void
+					spec.param_idx = n_params
+					n_params += 1
+				}
+				aggs[ai] = spec
 			}
 
 			// Replace schema with grouped columns: [group_keys..., aggs...].
@@ -538,35 +552,47 @@ query_key_names :: proc(n: ^Node, idx: int) -> (bare: string, full: string) {
 }
 
 @(private="file")
-parse_agg_call :: proc(n: ^Node) -> (op: Query_Agg_Op, arg: ^Node, ok: bool) {
-	if n.kind != .Call || n.a.kind != .Ident do return {}, nil, false
+parse_agg_call :: proc(n: ^Node) -> (op: Query_Agg_Op, ok: bool) {
+	if n.kind != .Call || n.a.kind != .Ident do return
+	n_args := 1
 	switch n.a.name {
-	case "count":
-		if len(n.list) != 0 do return {}, nil, false
-		return .Count, nil, true
-	case "sum":
-		if len(n.list) != 1 do return {}, nil, false
-		return .Sum, n.list[0], true
-	case "avg":
-		if len(n.list) != 1 do return {}, nil, false
-		return .Avg, n.list[0], true
-	case "min":
-		if len(n.list) != 1 do return {}, nil, false
-		return .Min, n.list[0], true
-	case "max":
-		if len(n.list) != 1 do return {}, nil, false
-		return .Max, n.list[0], true
+	case "count":          op, n_args = .Count, 0
+	case "sum":            op = .Sum
+	case "avg":            op = .Avg
+	case "min":            op = .Min
+	case "max":            op = .Max
+	case "count_distinct": op = .Count_Distinct
+	case "stddev":         op = .Stddev
+	case "variance":       op = .Variance
+	case "median":         op = .Median
+	case "quantile":       op, n_args = .Quantile, 2
+	case "corr":           op, n_args = .Corr, 2
+	case:                  return
 	}
-	return {}, nil, false
+	return op, len(n.list) == n_args
+}
+
+// Some only make sense for numbers.
+@(private="file")
+check_agg_arg :: proc(c: ^Compiler, call: ^Node, op: Query_Agg_Op, t: ^Type) -> bool {
+	#partial switch op {
+	case .Count, .Min, .Max, .Count_Distinct: return true
+	}
+	#partial switch t.kind {
+	case .Int, .Float, .Bool: return true
+	case .Interface:          if !agg_is_stat(op) do return true
+	}
+	c_error(c, call.line, "%s() needs numbers, got '%s'", call.a.name, type_name(t))
+	return false
 }
 
 @(private="file")
 agg_result_type :: proc(prog: ^Program, op: Query_Agg_Op, inner: ^Type) -> ^Type {
 	switch op {
-	case .Count: return prog.t_int
-	case .Avg:   return prog.t_float
-	case .Sum:   return prog.t_float if inner.kind == .Float else prog.t_int
-	case .Min, .Max: return inner
+	case .Count, .Count_Distinct: return prog.t_int
+	case .Sum:                    return prog.t_float if inner.kind == .Float else prog.t_int
+	case .Min, .Max:              return inner
+	case .Avg, .Stddev, .Variance, .Median, .Quantile, .Corr: return prog.t_float
 	}
 	return inner
 }
@@ -693,14 +719,13 @@ rewrite_qnode :: proc(n: ^Node, schema: ^QSchema) -> ^Node {
 		return out
 
 	case .Call:
-		// `bucket(x, step)` in-memory -> floor(x / step) * step (for float) or (x / step) * step
+		// compile_call() hands it to compile_bucket(), which can see the types
 		if n.a.kind == .Ident && n.a.name == "bucket" && len(n.list) == 2 {
-			rx := rewrite_qnode(n.list[0], schema)
-			rs := rewrite_qnode(n.list[1], schema)
-			div := new_node_copy(Node{kind = .Binary, line = n.line, op = .Slash, a = rx, b = rs})
-			fl := new_node_copy(Node{kind = .Call, line = n.line, a = new_node_copy(Node{kind = .Ident, line = n.line, name = "floor"})})
-			append(&fl.list, div)
-			return new_node_copy(Node{kind = .Binary, line = n.line, op = .Star, a = fl, b = rs})
+			out := new_node_copy(n^)
+			out.a = new_node_copy(Node{kind = .Ident, line = n.line, name = BUCKET})
+			out.list = make([dynamic]^Node, 2)
+			for arg, i in n.list do out.list[i] = rewrite_qnode(arg, schema)
+			return out
 		}
 		out := new_node_copy(n^)
 		out.a = rewrite_qnode(n.a, schema)
@@ -737,6 +762,39 @@ rewrite_qnode :: proc(n: ^Node, schema: ^QSchema) -> ^Node {
 		return out
 	}
 	return n
+}
+
+@(private)
+BUCKET :: "bucket(...)" // not a name a script can write
+
+// bucket(x, step): x rounded down to a multiple of step. Two ints give an int.
+@(private)
+compile_bucket :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+	node :: proc(line: int, kind: Node_Kind, op: Tok, a, b: ^Node) -> ^Node {
+		return new_node_copy(Node{kind = kind, line = line, op = op, a = a, b = b})
+	}
+	v: [2]^Node
+	ints := true
+	for arg, i in n.list {
+		t := expr(c, arg, nil)
+		if c.failed do return c.prog.t_int
+		if t.kind != .Int && t.kind != .Float {
+			c_error(c, n.line, "bucket() needs numbers, got '%s'", type_name(t))
+			return c.prog.t_int
+		}
+		ints &&= t.kind == .Int
+		name := fmt.aprintf("__b%d", c.next_slot)
+		emit(c, .Store_Local_Val, declare_local(c, name, t, n.line))
+		v[i] = new_node_copy(Node{kind = .Ident, line = n.line, name = name})
+	}
+	if ints { // x - ((x % step + step) % step)
+		m := node(n.line, .Binary, .Percent, node(n.line, .Binary, .Plus, node(n.line, .Binary, .Percent, v[0], v[1]), v[1]), v[1])
+		return expr(c, node(n.line, .Binary, .Minus, v[0], m), nil)
+	}
+	one := new_node_copy(Node{kind = .Float_Lit, line = n.line, fval = 1})
+	down := new_node_copy(Node{kind = .Call, line = n.line, a = new_node_copy(Node{kind = .Ident, line = n.line, name = "floor"})})
+	append(&down.list, node(n.line, .Binary, .Slash, node(n.line, .Binary, .Star, v[0], one), v[1]))
+	return expr(c, node(n.line, .Binary, .Star, down, v[1]), nil)
 }
 
 @(private="file")

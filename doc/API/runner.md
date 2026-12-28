@@ -24,7 +24,7 @@ A script without `frame` is a program: `main()` is called once (may return `void
 ## Built-in Modules
 
 Every script can import:
-- Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md), [`loki:argparse`](argparse.md).
+- Core modules (available in every VM): [`loki:io`](io.md), [`loki:json` & `loki:pack`](serial.md), [`loki:uuid`](uuid.md), [`loki:math`](math.md), [`loki:stats`](stats.md), [`loki:compress`](compress.md), [`loki:encode`](encode.md), [`loki:regex`](regex.md), [`loki:argparse`](argparse.md).
 - System modules: [`loki:asm`](asm.md) (x86-64 assembler, W^X JIT, ELF64/PE64), [`loki:fs`](fs.md) (local + zip/pak), [`loki:markdown`](markdown.md), [`loki:net`](net.md) (TCP + TLS 1.3), [`loki:http`](http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](nats.md), [`loki:redis`](redis.md), [`loki:mqtt`](mqtt.md), [`loki:sys`](sys.md), [`loki:term`](term.md), [`loki:vm`](vm.md) (scripts in their own VM), [`loki:time`](time.md), [`loki:ui` & `loki:ui_themes`](ui.md), [`loki:data`](data.md), and the `std:` collection ([`std`](std.md)).
 - Graphics and sound, on SDL3: [`loki:audio`](audio.md), [`loki:ui_sdl`](ui.md), and `sdl:*` ([`sdl3`](sdl3.md), [`sdl:audio`](sdl_audio.md), [`sdl:gpu`](sdl_gpu.md), [`sdl:g3d`](sdl_g3d.md), [`sdl:input`](sdl_input.md), [`sdl:gamepad`](sdl_gamepad.md), [`sdl:desktop`](sdl_desktop.md), [`sdl:files`](sdl_files.md)).
 

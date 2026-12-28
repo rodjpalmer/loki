@@ -1,0 +1,65 @@
+// std:signal - tell whoever wants to know that something happened.
+//
+//     import "std:signal";
+//     class Player { signal.Signal<int> hurt; }
+//     Player player = Player{ .hurt = signal.Signal<int>{} };
+//     int id = player.hurt.connect(fn(int amount) { shake(amount); });
+//     player.hurt.connect(hud.on_hurt);              // a bound method
+//     player.hurt.emit(5);                           // calls them, in that order
+//     player.hurt.disconnect(id);
+//
+// Listeners may connect and disconnect, themselves too, while they are called:
+// one that is taken out isn't called any more, a new one is from the next emit.
+// Signals work within one thread; between threads there are message queues.
+
+class Listener<T> {
+    int id;
+    bool once;
+    bool gone;
+    fn(T) call;
+}
+
+class Signal<T> {
+    Listener<T>[] listeners;
+    int last_id;
+
+    // The number is for disconnect()
+    int connect(fn(T) f) { return _add(f, false); }
+    // Only for the next time
+    int once(fn(T) f) { return _add(f, true); }
+
+    // False if it was gone already
+    bool disconnect(int id) {
+        for (int i, Listener<T> l : listeners) {
+            if (l.id != id) continue;
+            l.gone = true;
+            _drop(l);
+            return true;
+        }
+        return false;
+    }
+    void clear() {
+        for (Listener<T> l : listeners) l.gone = true;
+        listeners = [];
+    }
+    int len() { return listeners.len; }
+
+    void emit(T value) {
+        Listener<T>[] now = listeners;
+        for (Listener<T> l : now) {
+            if (l.gone) continue;
+            if (l.once) { l.gone = true; _drop(l); }
+            l.call(value);
+        }
+    }
+
+    int _add(fn(T) f, bool once) {
+        last_id++;
+        // a new slice: emit() may be going through the old one
+        Listener<T>[] more = [l for l in listeners];
+        more.push(Listener<T>{ .id = last_id, .once = once, .call = f });
+        listeners = more;
+        return last_id;
+    }
+    void _drop(Listener<T> which) { listeners = [l for l in listeners if l.id != which.id]; }
+}

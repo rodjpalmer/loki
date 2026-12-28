@@ -3396,6 +3396,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 
 	if callee.kind == .Ident {
 		name := callee.name
+		if name == BUCKET do return compile_bucket(c, n)
 
 		// a local (or captured) variable holding a function
 		if l, ok := lookup(c, name); ok {

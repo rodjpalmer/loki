@@ -1,0 +1,16 @@
+// Collections: count_distinct, stddev, variance, median, quantile and corr
+struct R { string k; int a; float b; }
+struct S { string k; int d; float m; float q; float v; float c; }
+int probe() {
+    R[] rs = [R{"x", 1, 2.0}, R{"x", 3, 6.0}, R{"x", 3, 7.0}, R{"y", 5, 1.0}];
+    float q = 0.75;
+    S[] s = from rs as r |> group r.k aggregate { d = count_distinct(r.a), m = median(r.b), q = quantile(r.b, q), v = variance(r.a), c = corr(r.b, r.b * 2.0) }
+        |> order r.k |> select S{r.k, d, m, q, v, c};
+    if (s.len != 2 || s[0].d != 2 || s[0].m != 6.0 || s[0].q != 6.5) return 1;
+    if (abs(s[0].v - 4.0 / 3.0) > 1e-12 || abs(s[0].c - 1.0) > 1e-12) return 2;
+    if (s[1].v != 0.0 || s[1].c != 0.0) return 3;
+    float[] sd = from rs as r |> aggregate { x = stddev(r.a) } |> select x;
+    return abs(sd[0] - sqrt(8.0 / 3.0)) < 1e-12 ? 0 : 4;
+}
+
+int main() { return probe(); }

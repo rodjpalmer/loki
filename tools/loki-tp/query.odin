@@ -39,6 +39,9 @@ emit_query :: proc(e: ^TP_Emit, plan: ^loki.Query_Plan, cur: []^loki.Type, nl, f
 	c := Ctx{e = e, cur = cur, base = nl + first + n_src, first = first + n_src}
 	c.row = make([dynamic]^loki.Type, context.temp_allocator)
 
+	number :: proc(v: string, t: ^loki.Type) -> string {
+		return fmt.tprintf("f64(i64(%s))" if t.kind == .Bool else "f64(%s)", v)
+	}
 	source :: proc(c: ^Ctx, i, n_src: int) -> (expr: string, elem: ^loki.Type) {
 		t := c.cur[c.base - n_src + i]
 		return fmt.tprintf("_loki_items(%s)", stack_name(c.e, c.first - n_src + i, t)), t.elem
@@ -128,6 +131,8 @@ emit_query :: proc(e: ^TP_Emit, plan: ^loki.Query_Plan, cur: []^loki.Type, nl, f
 			fmt.sbprintf(sb, "%s_Acc%d :: struct{{", in2, si)
 			for a, i in st.aggs {
 				fmt.sbprintf(sb, "n%d, i%d: i64, f%d: f64, ", i, i, i)
+				if loki.agg_is_stat(a.op) do fmt.sbprintf(sb, "s%d: Stat_Acc, ", i)
+				if a.op == .Count_Distinct do fmt.sbprintf(sb, "d%d: Loki_Key_Set(%s), ", i, odin_type(e, fn_ret(&c, a.fn_idx)))
 				if a.op == .Min || a.op == .Max do fmt.sbprintf(sb, "v%d: %s, ", i, odin_type(e, fn_ret(&c, a.fn_idx)))
 			}
 			fmt.sbprintf(sb, "}}\n%s_set%d: Loki_Key_Set(%s)\n%s_accs%d: [dynamic]_Acc%d\n", in2, si, key, in2, si, si)
@@ -148,7 +153,15 @@ emit_query :: proc(e: ^TP_Emit, plan: ^loki.Query_Plan, cur: []^loki.Type, nl, f
 				#partial switch a.op {
 				case .Sum, .Avg:
 					if at.kind == .Float do fmt.sbprintf(sb, "%s\t\t_acc.f%d += _v\n", in2, i)
-					else do fmt.sbprintf(sb, "%s\t\t_acc.i%d += i64(_v)\n%s\t\t_acc.f%d += f64(_v)\n", in2, i, in2, i)
+					else do fmt.sbprintf(sb, "%s\t\t_acc.i%d += i64(_v)\n%s\t\t_acc.f%d += f64(i64(_v))\n", in2, i, in2, i)
+				case .Count_Distinct:
+					fmt.sbprintf(sb, "%s\t\t_loki_key_add(&_acc.d%d, &_loki_types[%d], _v)\n", in2, i, odin_type_id(e, at))
+				case .Stddev, .Variance, .Median, .Quantile, .Corr:
+					y := "0"
+					if a.op == .Quantile do y = stack_name(e, c.first + a.param_idx, cur[c.base + a.param_idx])
+					yt := fn_ret(&c, a.fn2_idx) if a.op == .Corr else nil
+					if yt != nil do y = number(call(&c, a.fn2_idx, "_r"), yt)
+					fmt.sbprintf(sb, "%s\t\tstat_add(&_acc.s%d, .%v, %s, %s)\n", in2, i, a.op, number("_v", at), y)
 				case .Min, .Max:
 					fmt.sbprintf(sb, "%s\t\tif _acc.n%d == 0 || _loki_cmp(&_loki_types[%d], &_v, &_acc.v%d) %s 0 do _acc.v%d = _v\n",
 						in2, i, odin_type_id(e, at), i, "<" if a.op == .Min else ">", i)
@@ -171,6 +184,9 @@ emit_query :: proc(e: ^TP_Emit, plan: ^loki.Query_Plan, cur: []^loki.Type, nl, f
 				t := c.row[col]
 				fmt.sbprintf(sb, "%s\t", in2)
 				switch a.op {
+				case .Stddev, .Variance, .Median, .Quantile, .Corr:
+					fmt.sbprintf(sb, "_n._%d = stat_result(&_accs%d[_i].s%d, .%v)\n", col, si, i, a.op)
+				case .Count_Distinct: fmt.sbprintf(sb, "_n._%d = %s\n", col, coerce_expr(e, fmt.tprintf("i64(len(_acc.d%d.keys))", i), prog.t_int, t))
 				case .Count: fmt.sbprintf(sb, "_n._%d = %s\n", col, coerce_expr(e, fmt.tprintf("_acc.n%d", i), prog.t_int, t))
 				case .Sum:
 					if t.kind == .Float do fmt.sbprintf(sb, "_n._%d = _acc.f%d\n", col, i)

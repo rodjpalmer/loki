@@ -39,18 +39,10 @@ QExpr_Kind :: enum u8 {
 	Unary,      // op: .Minus, .Bang, .Tilde
 	Binary,     // op: arithmetic / comparison / boolean / bitwise
 	Like,       // bval: case-insensitive (ilike), sval: glob pattern
-	Agg,        // agg: Count/Sum/Avg/Min/Max, a: inner expr (nil for count())
+	Agg,        // agg: which one, a: inner expr (nil for count()), b: the second of corr and quantile
 	Bucket,     // bucket(a, b): floor(a / b) * b
 	Call,       // scalar builtins: lower, upper, len, abs, iabs, floor, ceil, round, min, max, imin, imax, clamp
 	Struct_Lit, // type: target struct, args: one expr per field in declaration order
-}
-
-Query_Agg_Op :: enum u8 {
-	Count,
-	Sum,
-	Avg,
-	Min,
-	Max,
 }
 
 Query_Set_Kind :: enum u8 {
@@ -99,6 +91,11 @@ Query_Agg_Spec :: struct {
 	type:   ^Type,
 	expr:   ^QExpr, // nil for count()
 	fn_idx: int,    // -1 for count()
+	// corr(x, y): the second column
+	expr2:   ^QExpr,
+	fn2_idx: int,
+	// quantile(x, q): where q is among the parameters
+	param_idx: int,
 }
 
 Query_Order_Term :: struct {
@@ -192,6 +189,15 @@ execute_query :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value) -> (
 
 @(private="file")
 QRow :: []Value
+
+@(private="file")
+q_number :: proc(v: Value) -> f64 {
+	#partial switch v.kind {
+	case .Float: return v.f
+	case .Bool:  return 1 if v.b else 0
+	}
+	return f64(v.i)
+}
 
 @(private="file")
 free_rows :: proc(rows: ^[dynamic]QRow) {
@@ -351,6 +357,8 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 				min_v:   Value,
 				max_v:   Value,
 				has_val: bool,
+				stat:    Stat_Acc,
+				seen:    map[u64][dynamic]Value, // count_distinct
 			}
 			Group_Bucket :: struct {
 				keys: []Value,
@@ -362,9 +370,15 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 				for &b in buckets {
 					for v in b.keys do release(v)
 					delete(b.keys)
-					for a in b.accs {
+					for &a in b.accs {
 						release(a.min_v)
 						release(a.max_v)
+						stat_free(&a.stat)
+						for _, &vals in a.seen {
+							for v in vals do release(v)
+							delete(vals)
+						}
+						delete(a.seen)
 					}
 					delete(b.accs)
 				}
@@ -426,15 +440,40 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 						release(av)
 						continue
 					}
+					if ag.op == .Count_Distinct {
+						h := q_hash_value(av)
+						vals := acc.seen[h]
+						known := false
+						for v in vals do known ||= q_equal_value(v, av)
+						if known {
+							release(av)
+							continue
+						}
+						append(&vals, av)
+						acc.seen[h] = vals
+						acc.count += 1
+						continue
+					}
 					acc.count += 1
 					switch ag.op {
+					case .Count_Distinct:
+					case .Stddev, .Variance, .Median, .Quantile, .Corr:
+						y: Value
+						#partial switch ag.op {
+						case .Quantile: y = params[ag.param_idx]
+						case .Corr:
+							y, ok = call_qfn(vm, params[ag.fn2_idx], r)
+							if !ok do return {}, false
+						}
+						stat_add(&acc.stat, ag.op, q_number(av), q_number(y))
 					case .Count:
 					case .Sum, .Avg:
 						if av.kind == .Float {
 							acc.sum_f += av.f
 						} else {
-							acc.sum_i += av.i
-							acc.sum_f += f64(av.i)
+							n := (1 if av.b else 0) if av.kind == .Bool else av.i
+							acc.sum_i += n
+							acc.sum_f += f64(n)
 						}
 						release(av)
 					case .Min:
@@ -465,11 +504,13 @@ execute_query_inmem :: proc(vm: ^VM, plan: ^Query_Plan, sources, params: []Value
 					nr[ki] = v
 				}
 				for ag, ai in st.aggs {
-					acc := b.accs[ai]
+					acc := &b.accs[ai]
 					out: Value
 					switch ag.op {
-					case .Count:
+					case .Count, .Count_Distinct:
 						out = val_int(acc.count)
+					case .Stddev, .Variance, .Median, .Quantile, .Corr:
+						out = val_float(stat_result(&acc.stat, ag.op))
 					case .Sum:
 						if ag.type.kind == .Float {
 							out = val_float(acc.sum_f)

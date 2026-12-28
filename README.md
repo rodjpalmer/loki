@@ -8,13 +8,13 @@ A small, statically typed scripting language for games, written in Odin.
 - **Generics**: `Pool<T>`, `Pair<A, B>`, `first(xs)`, compiled once per type, with no cost at runtime
 - **Errors you can't miss**: a function that can fail returns `T!`, and the caller handles it with `try` or `catch`
 - **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let classes reuse behaviour without wrapper methods
-- **Queries**: `from enemies as e |> where e.hp > 0 |> order e.dist |> take 5`, over slices, SQLite tables and columnar tables
+- **Queries**: `from enemies as e |> where e.hp > 0 |> order e.dist |> take 5`, over slices, SQLite and Postgres tables, and columnar tables; with statistics (`median`, `quantile`, `corr`...)
 - **`switch` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
 - **Duck-typed interfaces**: a class or struct (or a string or slice, for `int len`) satisfies an interface just by having the members. There is no `implements`.
 - **Strings and arrays are slices**: every one carries its length (`s.len`), and slicing (`a[1:3]`) never copies.
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
-- **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
+- **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, Postgres, statistics, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
 - **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables and zero-VM `-native` x86-64 binaries ([`loki-c`](doc/API/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
@@ -66,7 +66,8 @@ loki/               the package (import it from your game)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
   net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
-  data/           loki:data, SQLite and columnar tables (package loki_data)
+  data/           loki:data, SQL and columnar tables (package loki_data)
+  postgres/       Postgres as an engine of loki:data (package loki_postgres)
   sys/            loki:sys, arguments, environment, standard streams, subprocesses (package loki_sys)
   term/           loki:term, colours, keys and widgets in a terminal (package loki_term)
   time/           loki:time, dates, times and time zones (package loki_time)
@@ -75,14 +76,14 @@ loki/               the package (import it from your game)
   io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
   reflect.odin    type_of, Type and TypeField: types as values
   serial.odin     loki:json and loki:pack (MessagePack)
-  math_mod.odin   loki:math; also uuid.odin, compress.odin, encode.odin, regex.odin and
+  math_mod.odin   loki:math; also stats_mod.odin, uuid.odin, compress.odin, encode.odin, regex.odin and
                   argparse.odin, one built-in module each
   match.odin      glob matcher behind like / ilike
   jit.odin        x86-64 numeric JIT compiler for pure-compute VM functions (see doc/JIT.md)
   bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: import "std:strings", "std:vec2", "std:timer"
+std/              the std collection: strings, slices, path, set, queue, signal, vec2, timer
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -94,10 +95,11 @@ examples/chat/    a chat server and its clients, over loki:net
 examples/saving/  saves a game as JSON and as binary, and loads it back
 examples/types/   one save and load for every type, through type_of
 examples/cli/     argument parsing, colours and widgets in a terminal
-examples/data/    SQLite and columnar tables, and queries over them
+examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
 examples/plugins/  scripts that run in their own VMs, with one that breaks
+examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
@@ -693,7 +695,7 @@ Enemy[] threats =
     |> take 5;
 ```
 
-The other stages are `join`, `left join`, `derive`, `group ... aggregate`, `distinct`, `skip`, `select`, `union`, `intersect` and `except`. The same syntax queries SQLite and columnar tables from `loki:data`. There the variables you use are sent as parameters, never pasted into the SQL, and the result is a `T!`. `doc/API/data.md` has every stage.
+The other stages are `join`, `left join`, `derive`, `group ... aggregate`, `distinct`, `skip`, `select`, `union`, `intersect` and `except`. `aggregate` has `count`, `sum`, `avg`, `min`, `max`, `count_distinct`, `stddev`, `variance`, `median`, `quantile` and `corr`. The same syntax queries SQLite, Postgres and columnar tables from `loki:data`. There the variables you use are sent as parameters, never pasted into the SQL, and the result is a `T!`. `doc/API/data.md` has every stage.
 
 ### Tests
 
@@ -1228,6 +1230,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:regex`](doc/API/regex.md) | find, replace and split with regular expressions |
 | [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |
+| [`loki:stats`](doc/API/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:uuid`](doc/API/uuid.md) | UUIDs, version 4 and 7 |
 | [`loki:argparse`](doc/API/argparse.md) | command-line options, subcommands and `--help` |
 
@@ -1237,7 +1240,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 |---|---|
 | [`loki:http`](doc/API/http.md) | HTTP and HTTPS requests, and WebSockets, as a client |
 | [`loki:nats`](doc/API/nats.md), [`loki:redis`](doc/API/redis.md), [`loki:mqtt`](doc/API/mqtt.md) | clients for these message brokers and stores |
-| [`loki:data`](doc/API/data.md) | SQLite, and columnar tables for large amounts of data, both queried with `from` |
+| [`loki:data`](doc/API/data.md) | SQLite, Postgres, and columnar tables for large amounts of data, both queried with `from` |
 | [`loki:time`](doc/API/time.md) | dates, times, durations, time zones, and display in the user's locale |
 | [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |

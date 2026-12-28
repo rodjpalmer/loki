@@ -128,21 +128,52 @@ MemoryIO memory(binary data) { return MemoryIO{.parts = [data]}; }
 // Everything left in a stream.
 binary! read_all(BinaryIO from) { return io_read_all(from, binary("")); }
 
-// Copies the rest of one stream into another, a piece at a time.
-void! copy(BinaryIO from, BinaryIO to) {
-    binary part = try from.read(65536);
+const int BUFSIZ = 65536;          // more doesn't help sockets
+const int MAX_BUFSIZ = 1048576;    // more doesn't help files
+
+// Copies the rest of one stream into another, up to bufsiz bytes at a time, and
+// returns how many bytes that were. What read() gives is written at once, so it
+// also suits a stream that is slow. Closes neither.
+// Without bufsiz it finds a good one: BUFSIZ, then more while from fills it.
+int! stream(BinaryIO from, BinaryIO to, int bufsiz = 0) {
+    if (bufsiz < 0) return error(.Invalid, "bufsiz is negative");
+    int size = bufsiz == 0 ? BUFSIZ : bufsiz;
+    int total = 0;
+    binary part = try from.read(size);
     while (part.len > 0) {
         try to.write(part);
-        part = try from.read(65536);
+        total += part.len;
+        if (bufsiz == 0) size = next_bufsiz(size, part.len);
+        part = try from.read(size);
     }
+    return total;
 }
+
+// A bufsiz for a stream of about this many bytes: no larger than it needs, so
+// many small ones side by side don't take much memory.
+int bufsiz_for(int bytes) {
+    int size = 4096;
+    while (size < bytes && size < MAX_BUFSIZ) size *= 2;
+    return size;
+}
+
+// The bufsiz for the next read, after one of size gave got bytes. For loops of
+// your own.
+int next_bufsiz(int size, int got) {
+    return got >= size && size < MAX_BUFSIZ ? imin(size * 2, MAX_BUFSIZ) : size;
+}
+
+// stream(), if you don't need to know how much it was.
+void! copy(BinaryIO from, BinaryIO to) { try stream(from, to); }
 
 binary! io_read_all(BinaryIO from, binary first) {
     binary[] parts = [first];
-    binary part = try from.read(65536);
+    int size = BUFSIZ;
+    binary part = try from.read(size);
     while (part.len > 0) {
         parts.push(part);
-        part = try from.read(65536);
+        size = next_bufsiz(size, part.len);
+        part = try from.read(size);
     }
     return join(parts);
 }

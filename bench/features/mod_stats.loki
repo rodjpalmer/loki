@@ -1,0 +1,13 @@
+// Modules: `loki:stats`
+import "loki:stats";
+int probe() {
+    float[] xs = [1.0, 2.0, 3.0, 4.0];
+    if (stats.mean(xs) != 2.5 || stats.median(xs) != 2.5 || stats.histogram(xs, 2).counts[1] != 2) return 1;
+    if (stats.fit(xs, stats.scale(xs, 3.0, 1.0)).slope != 3.0) return 2;
+    stats.Summary a = stats.summarize([1.0, 2.0]);
+    a.merge(stats.summarize([3.0, 4.0]));
+    if (a.count != 4 || a.mean != 2.5 || a.max != 4.0) return 3;
+    return abs(a.quantile(1.0) - 4.0) < 0.05 ? 0 : 4;
+}
+
+int main() { return probe(); }

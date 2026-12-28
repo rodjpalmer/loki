@@ -1,4 +1,4 @@
-// loki:data - unified SQLite3 + high-frequency ClickHouse/Arrow-style columnar
+// loki:data - unified SQL databases (SQLite3, and engines such as Postgres) + high-frequency ClickHouse/Arrow-style columnar
 // storage and vectorized query backends for Loki scripts (`import "loki:data";`).
 //
 //     vm := loki.vm_create()
@@ -31,10 +31,11 @@ MODULE :: `
 //     auto batch = try from ticks as t |> where t.ts >= 0 |> to_batch;
 //     binary verts = try batch.pack_f32(["x", "y"]);
 
-// SQLite database handle.
+// A database: SQLite, or the engine that open() was asked for.
 class DB {
     int id;
 
+    string engine()                                { return db_engine(this); }  // "sqlite", "postgres"...
     void!  exec(string sql)                        { return db_exec(this, sql); }
     Stmt!  prepare(string sql)                     { return db_prepare(this, sql); }
     void!  create_table(string name, Type row_t)   { return db_create_table(this, name, row_t); }
@@ -47,7 +48,7 @@ class DB {
     void   close()                                 { db_close(this); }
 }
 
-// Prepared SQLite statement.
+// Prepared statement.
 class Stmt {
     int id;
 
@@ -68,7 +69,7 @@ class Stmt {
     void    close()                                { stmt_close(this); }
 }
 
-// Typed SQLite table handle (also usable as data.Table<Row>).
+// Typed SQL table handle (also usable as data.Table<Row>).
 class Table {
     int    db;
     string name;
@@ -121,11 +122,13 @@ class Batch {
 
 // Entry points
 extern bool         sqlite_available();
+// A SQLite file, ":memory:", or a URL such as "postgres://user:password@host/database".
 extern DB!          open(string path);
 extern ColumnTable! column_table(string name, Type row_type);
 extern ColumnTable! load_column_table(string path, Type row_type);
 
 // Internal natives backing struct methods
+extern string db_engine(DB db);
 extern void!  db_exec(DB db, string sql);
 extern Stmt!  db_prepare(DB db, string sql);
 extern void!  db_create_table(DB db, string name, Type row_t);
@@ -186,6 +189,7 @@ register :: proc(vm: ^loki.VM) {
 	// SQLite natives
 	loki.vm_bind(vm, "data.sqlite_available", sqlite_available)
 	loki.vm_bind(vm, "data.open", db_open)
+	loki.vm_bind(vm, "data.db_engine", db_engine)
 	loki.vm_bind(vm, "data.db_exec", db_exec)
 	loki.vm_bind(vm, "data.db_prepare", db_prepare)
 	loki.vm_bind(vm, "data.db_create_table", db_create_table)
@@ -244,7 +248,7 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "data.batch_close", batch_close)
 
 	// Query backends for `from ... |> ...`
-	loki.vm_register_query_backend(vm, "data.Table", run_sqlite_query, thread_safe = true)
+	loki.vm_register_query_backend(vm, "data.Table", run_sql_query, thread_safe = true)
 	loki.vm_register_query_backend(vm, "data.ColumnTable", run_column_table_query, thread_safe = true)
 	loki.vm_register_query_backend(vm, "data.Batch", run_batch_query, thread_safe = true)
 }
@@ -252,6 +256,6 @@ register :: proc(vm: ^loki.VM) {
 // Closes all open databases, statements, column tables, and batches.
 // Call before loki.vm_destroy if worker threads may still be using handles.
 shutdown :: proc() {
-	sqlite_shutdown()
+	sql_shutdown()
 	column_shutdown()
 }

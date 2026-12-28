@@ -38,6 +38,7 @@ TP_Program :: struct {
 	used_glob:      bool,                        // true if Glob_Match is used
 	used_str_iter:  bool,                        // true if Str_Next / Str_Next_Char is used
 	used_format:    bool,                        // true if Format is used
+	used_stats:     bool,                        // true if a query has a statistic (stddev, median, ...)
 	used_sort:      bool,                        // true if Slice_Sort is used
 	used_small:     bool,                        // true if rt/small.odin is needed (time, rand, io, sys)
 	used_spawn:     bool,                        // true if spawn is used: globals are per thread
@@ -245,6 +246,7 @@ tp_analyze_program :: proc(prog: ^loki.Program, tests: bool, allocator := contex
 			case .Run_Query:
 				plan := prog.queries[ins.a]
 				if plan.is_backend do tp.used_host = true
+				else do for st in plan.stages do for a in st.aggs do if loki.agg_is_stat(a.op) do tp.used_stats = true
 				tp_mark_type(&tp, plan.source_type)
 				tp_mark_type(&tp, plan.out_type)
 				for st in plan.stages {

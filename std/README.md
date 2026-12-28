@@ -10,7 +10,12 @@ import t "std:timer";     // reached as t.every(...)
 
 | module    | what's in it |
 |-----------|--------------|
-| `strings` | `repeat`, `pad_left`, `pad_right`, `pad_int`, `starts_with`, `ends_with`, `contains`, `find_from`, `trim`, `split`, `join`, `replace` |
+| `strings` | `repeat`, `pad_left`, `center`, `starts_with`, `contains`, `count`, `trim`, `split`, `lines`, `words`, `before`, `after`, `join`, `replace`... |
+| `slices`  | `index_of`, `find`, `any`, `all`, `min_by`, `equal`, `concat`, `reversed`, `inserted`, `chunks`, `shuffled` |
+| `path`    | `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `relative`, `is_absolute`, `is_inside` |
+| `set`     | `Set<T>` with `add`, `has`, `remove`, `items`, `union`, `intersect`, `except`; `of` |
+| `queue`   | `Queue<T>`, and `PriorityQueue<T>` for path finding and schedules |
+| `signal`  | `Signal<T>` with `connect`, `once`, `disconnect`, `emit` |
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
 

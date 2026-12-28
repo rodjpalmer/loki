@@ -27,18 +27,28 @@ string pad_right(string s, int width, string fill) {
     return s;
 }
 
+// s in the middle of width characters
+string center(string s, int width, string fill) {
+    int n = char_count(s);
+    return pad_right(pad_left(s, n + (width - n) / 2, fill), width, fill);
+}
+
 // n with leading zeros: pad_int(7, 3) is "007"
 string pad_int(int n, int width) {
     if (n < 0) return "-" + pad_left(string(-n), width - 1, "0");
     return pad_left(string(n), width, "0");
 }
 
-bool starts_with(string s, string prefix) {
-    return prefix.len <= s.len && s[0:prefix.len] == prefix;
-}
+bool starts_with(string s, string prefix) { return _is_at(s, 0, prefix); }
 
-bool ends_with(string s, string suffix) {
-    return suffix.len <= s.len && s[s.len - suffix.len:] == suffix;
+bool ends_with(string s, string suffix) { return _is_at(s, s.len - suffix.len, suffix); }
+
+// Is sub at byte i of s? Slicing there could cut a character in half, which is
+// an error.
+bool _is_at(string s, int i, string sub) {
+    if (i < 0 || i + sub.len > s.len) return false;
+    for (int k = 0; k < sub.len; k++) if (s[i + k] != sub[k]) return false;
+    return true;
 }
 
 bool contains(string s, string sub) {
@@ -52,17 +62,78 @@ int find_from(string s, string sub, int from) {
     return i < 0 ? -1 : from + i;
 }
 
+// byte index of the last sub in s, or -1
+int find_last(string s, string sub) {
+    for (int i = s.len - sub.len; i >= 0; i--) if (_is_at(s, i, sub)) return i;
+    return -1;
+}
+
+// how often sub is in s, without overlaps
+int count(string s, string sub) {
+    if (sub.len == 0) return 0;
+    int n = 0;
+    for (int i = find_from(s, sub, 0); i >= 0; i = find_from(s, sub, i + sub.len)) n++;
+    return n;
+}
+
+// what comes before the first sep; all of s if there is none
+string before(string s, string sep) {
+    int i = str_find(s, sep);
+    return i < 0 ? s : s[:i];
+}
+
+// what comes after the first sep; "" if there is none
+string after(string s, string sep) {
+    int i = str_find(s, sep);
+    return i < 0 ? "" : s[i + sep.len:];
+}
+
+string without_prefix(string s, string prefix) { return starts_with(s, prefix) ? string(binary(s)[prefix.len:]) : s; }
+string without_suffix(string s, string suffix) { return ends_with(s, suffix) ? string(binary(s)[:s.len - suffix.len]) : s; }
+
+// s with its first character in upper case
+string capitalize(string s) {
+    string[] cs = chars(s);
+    return cs.len == 0 ? s : upper(cs[0]) + s[cs[0].len:];
+}
+
 bool is_space(int b) {
     return b == 32 || b == 9 || b == 10 || b == 13;
 }
 
 // s without leading and trailing spaces, tabs and newlines
-string trim(string s) {
+string trim(string s) { return trim_end(trim_start(s)); }
+string trim_start(string s) {
     int a = 0;
+    while (a < s.len && is_space(s[a])) a++;
+    return s[a:];
+}
+string trim_end(string s) {
     int b = s.len;
-    while (a < b && is_space(s[a])) a++;
-    while (b > a && is_space(s[b - 1])) b--;
-    return s[a:b];
+    while (b > 0 && is_space(s[b - 1])) b--;
+    return s[:b];
+}
+
+// nothing but spaces, tabs and newlines
+bool is_blank(string s) { return trim(s).len == 0; }
+
+// the lines of s, without their ends (\n or \r\n)
+string[] lines(string s) {
+    string[] out = split(replace(s, "\r\n", "\n"), "\n");    // \r\n counts as one character
+    if (out[out.len - 1] == "") out.pop();    // the text ended with a newline
+    return out;
+}
+
+// the words of s, however much space is between them
+string[] words(string s) {
+    string[] out = make(string[], 0);
+    int start = -1;
+    for (int i = 0; i <= s.len; i++) {
+        bool space = i == s.len || is_space(s[i]);
+        if (!space && start < 0) start = i;
+        if (space && start >= 0) { out.push(s[start:i]); start = -1; }
+    }
+    return out;
 }
 
 // the pieces of s between each sep: split("a,,b", ",") is {"a", "", "b"}

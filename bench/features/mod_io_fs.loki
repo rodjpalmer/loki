@@ -4,12 +4,13 @@ import "loki:fs";
 int! run() {
     io.MemoryIO m = io.memory(binary(""));
     try io.text(m).write_line("hi");
+    if (try io.stream(io.memory(binary("abc")), m, 2) != 3) return 0;
     fs.LocalPath here = try fs.local(".");
     if (here.type != .Directory) return 0;
     return m.contents().len;
 }
 int probe() {
-    if ((run() catch 0) != 3) return 1;
+    if ((run() catch 0) != 6) return 1;
     return 0;
 }
 

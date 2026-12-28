@@ -1,0 +1,25 @@
+// Modules: generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices`
+import "std:path";
+import "std:queue";
+import "std:set";
+import "std:signal";
+import "std:slices";
+class Got { int sum; }
+int probe() {
+    if (path.join("a", "../b/c.txt") != "b/c.txt") return 1;
+    set.Set<int> s = set.of([1, 2, 2]);
+    if (s.len() != 2 || !s.has(2)) return 2;
+    Got g = Got{};
+    signal.Signal<int> hit = signal.Signal<int>{};
+    hit.connect(fn(int x) { g.sum += x; });
+    hit.emit(3);
+    hit.emit(4);
+    if (g.sum != 7) return 3;
+    queue.PriorityQueue<string> q = queue.PriorityQueue<string>{};
+    q.push("late", 2.0);
+    q.push("soon", 1.0);
+    if (q.pop() != "soon") return 4;
+    return slices.index_of(slices.reversed([1, 2, 3]), 3);
+}
+
+int main() { return probe(); }

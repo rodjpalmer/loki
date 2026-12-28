@@ -1,0 +1,82 @@
+// std:slices - everyday helpers for slices.
+//
+//     import "std:slices";
+//     slices.index_of(names, "Ada")                  // -1 if she isn't there
+//     slices.find(units, fn(Unit u) -> bool { return u.hp <= 0; })
+//     slices.chunks([1, 2, 3, 4, 5], 2)              // {{1, 2}, {3, 4}, {5}}
+//
+// Filtering, mapping, sorting and grouping are in the language: comprehensions
+// ([x * 2 for x in xs if x > 0]), sort() and queries (from xs |> ...). Nothing
+// here changes the slice that it is given.
+
+int index_of<T>(T[] xs, T x) {
+    for (int i, T y : xs) if (y == x) return i;
+    return -1;
+}
+bool contains<T>(T[] xs, T x) { return index_of(xs, x) >= 0; }
+
+// The index of the first one that f is true for, or -1
+int find<T>(T[] xs, fn(T) -> bool f) {
+    for (int i, T x : xs) if (f(x)) return i;
+    return -1;
+}
+bool any<T>(T[] xs, fn(T) -> bool f) { return find(xs, f) >= 0; }
+bool all<T>(T[] xs, fn(T) -> bool f) {
+    for (T x : xs) if (!f(x)) return false;
+    return true;
+}
+
+// The index of the one with the lowest or highest score; -1 if there are none.
+// Of equals: the first
+int min_by<T>(T[] xs, fn(T) -> float score) {
+    int best = -1;
+    float lowest;
+    for (int i, T x : xs) {
+        float s = score(x);
+        if (best < 0 || s < lowest) { best = i; lowest = s; }
+    }
+    return best;
+}
+int max_by<T>(T[] xs, fn(T) -> float score) { return min_by(xs, fn(T x) -> float { return -score(x); }); }
+
+// The same values in one slice
+bool equal<T>(T[] a, T[] b) {
+    if (a.len != b.len) return false;
+    for (int i, T x : a) if (x != b[i]) return false;
+    return true;
+}
+
+T[] copy<T>(T[] xs) { return [x for x in xs]; }
+T[] concat<T>(T[] a, T[] b) {
+    T[] out = copy(a);
+    for (T x : b) out.push(x);
+    return out;
+}
+T[] reversed<T>(T[] xs) {
+    T[] out;
+    for (int i = xs.len - 1; i >= 0; i--) out.push(xs[i]);
+    return out;
+}
+// With x at index i, and what was there after it
+T[] inserted<T>(T[] xs, int i, T x) {
+    T[] out = copy(xs[:i]);
+    out.push(x);
+    for (T y : xs[i:]) out.push(y);
+    return out;
+}
+// Parts of n, the last may be shorter
+T[][] chunks<T>(T[] xs, int n) {
+    assert(n > 0, "slices.chunks: parts of 0");
+    T[][] out;
+    for (int i = 0; i < xs.len; i += n) out.push(xs[i:imin(i + n, xs.len)]);
+    return out;
+}
+// In random order; the same one every time after the same rand_seed()
+T[] shuffled<T>(T[] xs) {
+    T[] out = copy(xs);
+    for (int i = out.len - 1; i > 0; i--) {
+        int j = rand_int(0, i);
+        T x = out[i]; out[i] = out[j]; out[j] = x;
+    }
+    return out;
+}

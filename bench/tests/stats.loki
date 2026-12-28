@@ -1,0 +1,119 @@
+import "loki:stats";
+import "loki:data";
+
+struct Req { int day; string path; float ms; }
+
+bool near(float a, float b) { return abs(a - b) <= 1e-9 * max(1.0, abs(b)); }
+bool all_near(float[] a, float[] b) {
+    if (a.len != b.len) return false;
+    for (int i = 0; i < a.len; i++) if (!near(a[i], b[i])) return false;
+    return true;
+}
+float nan() { float zero; return zero / zero; }
+
+test "one array" {
+    float[] xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
+    assert(stats.sum(xs) == 40.0 && stats.mean(xs) == 5.0 && near(stats.variance(xs), 32.0 / 7.0) && near(stats.stddev(xs), sqrt(32.0 / 7.0)));
+    assert(stats.min(xs) == 2.0 && stats.max(xs) == 9.0 && stats.median(xs) == 4.5 && stats.quantile(xs, 0.25) == 4.0);
+    assert(all_near(stats.quantiles(xs, [0.0, 0.5, 1.0, 7.0]), [2.0, 4.5, 9.0, 9.0]));
+    stats.Described d = stats.describe(xs);
+    assert(d.count == 8 && d.mean == 5.0 && d.min == 2.0 && d.q1 == 4.0 && d.median == 4.5 && d.q3 == 5.5 && d.max == 9.0);
+    assert(xs[0] == 2.0 && xs[7] == 9.0);    // not sorted in place
+}
+test "nothing, one value and missing ones" {
+    float[] none;
+    assert(stats.sum(none) == 0.0 && stats.mean(none) == 0.0 && stats.stddev(none) == 0.0 && stats.median(none) == 0.0 && stats.min(none) == 0.0);
+    assert(stats.describe(none).count == 0 && stats.cumsum(none).len == 0 && stats.diff(none).len == 0 && stats.histogram(none, 3).counts.len == 3);
+    assert(stats.stddev([3.0]) == 0.0 && stats.median([3.0]) == 3.0 && stats.corr([1.0], [2.0]) == 0.0);
+    float[] holes = [1.0, nan(), 3.0];
+    assert(stats.mean(holes) == 2.0 && stats.median(holes) == 2.0 && stats.describe(holes).count == 2 && stats.max(holes) == 3.0);
+}
+test "two arrays" {
+    float[] xs = [1.0, 2.0, 3.0, 4.0];
+    float[] ys = [3.0, 5.0, 7.0, 9.0];
+    stats.Line l = stats.fit(xs, ys);
+    assert(near(l.slope, 2.0) && near(l.intercept, 1.0) && near(l.r2, 1.0) && near(l.at(10.0), 21.0));
+    assert(near(stats.corr(xs, stats.scale(ys, -1.0)), -1.0) && near(stats.covariance(xs, ys), 10.0 / 3.0) && stats.dot(xs, ys) == 70.0);
+    assert(stats.fit([1.0, 1.0], [2.0, 4.0]).slope == 0.0);
+}
+test "new arrays" {
+    float[] xs = [1.0, 2.0, 4.0, 8.0];
+    assert(all_near(stats.cumsum(xs), [1.0, 3.0, 7.0, 15.0]) && all_near(stats.diff(xs), [1.0, 2.0, 4.0]));
+    assert(all_near(stats.rolling_mean(xs, 2), [1.0, 1.5, 3.0, 6.0]) && all_near(stats.smooth(xs, 0.5), [1.0, 1.5, 2.75, 5.375]));
+    assert(all_near(stats.scale(xs, 2.0, 1.0), [3.0, 5.0, 9.0, 17.0]) && all_near(stats.linspace(0.0, 1.0, 5), [0.0, 0.25, 0.5, 0.75, 1.0]));
+    assert(all_near(stats.add(xs, xs), [2.0, 4.0, 8.0, 16.0]) && all_near(stats.sub(xs, xs), [0.0, 0.0, 0.0, 0.0]));
+    assert(all_near(stats.mul(xs, xs), [1.0, 4.0, 16.0, 64.0]) && all_near(stats.div(xs, xs), [1.0, 1.0, 1.0, 1.0]));
+    float[] z = stats.zscores(xs);
+    assert(near(stats.mean(z) + 1.0, 1.0) && near(stats.stddev(z), 1.0));
+}
+test "histogram" {
+    stats.Histogram h = stats.histogram([0.0, 1.0, 1.5, 2.0, 3.0, 4.0], 4);
+    assert(h.edges.len == 5 && h.edges[0] == 0.0 && h.edges[4] == 4.0);
+    assert(h.counts[0] == 1 && h.counts[1] == 2 && h.counts[2] == 1 && h.counts[3] == 2);
+    h = stats.histogram([0.0, 1.0, 1.5, 2.0, 3.0, 4.0], 2, 1.0, 3.0);
+    assert(h.counts[0] == 2 && h.counts[1] == 2);
+    float[] tenths;
+    for (int i = 0; i < 10; i++) tenths.push(i / 10.0);
+    for (int n : stats.histogram(tenths, 10, 0.0, 1.0).counts) assert(n == 1);
+}
+
+float[] values(int n, int seed) {
+    float[] xs;
+    int s = seed;
+    for (int i = 0; i < n; i++) { s = (s * 1103515245 + 12345) % 2147483648; xs.push((s % 100000) / 100.0 - 200.0); }
+    return xs;
+}
+void check(stats.Summary s, float[] xs) {
+    assert(s.count == xs.len && s.min == stats.min(xs) && s.max == stats.max(xs));
+    assert(abs(s.mean - stats.mean(xs)) < 1e-7 && abs(s.stddev() - stats.stddev(xs)) < 1e-7 && abs(s.sum() - stats.sum(xs)) < 1e-3);
+    float[] sorted = stats.scale(xs, 1.0);
+    sort(sorted);
+    for (float q : [0.0, 0.01, 0.2, 0.5, 0.9, 0.99, 1.0]) {
+        float right = sorted[int(round(q * (xs.len - 1)))];
+        assert(abs(s.quantile(q) - right) <= abs(right) * 0.0101, format("{}: {} for {}", q, s.quantile(q), right));
+    }
+}
+test "summaries merge" {
+    float[] all;
+    stats.Summary whole = stats.Summary{};
+    stats.Summary[] parts;
+    for (int i = 0; i < 5; i++) {
+        float[] xs = values(1000 * i, i + 1);    // the first is empty
+        parts.push(stats.summarize(xs));
+        whole.add_all(xs);
+        for (float x : xs) all.push(x);
+    }
+    check(whole, all);
+    stats.Summary merged = stats.Summary{};
+    for (int i = 4; i >= 0; i--) merged.merge(parts[i]);
+    check(merged, all);
+    stats.Summary one = stats.Summary{};
+    one.add(5.0); one.add(0.0); one.add(-5.0);
+    assert(one.count == 3 && one.mean == 0.0 && one.median() == 0.0 && one.quantile(0.0) == -5.0 && one.quantile(1.0) == 5.0);
+    one.merge(one);
+    assert(one.count == 6 && one.quantile(1.0) == 5.0 && near(one.variance(), 20.0));
+    stats.Summary empty = stats.Summary{};
+    assert(empty.quantile(0.5) == 0.0 && empty.stddev() == 0.0);
+}
+
+void worker(MessageQueue io, Any state) { io.send(stats.summarize(values(2000, int(state)))); }
+test "summaries of several workers" {
+    MessageQueue[] qs;
+    for (int i = 1; i <= 3; i++) qs.push(spawn(worker, i));
+    stats.Summary s = stats.Summary{};
+    float[] all;
+    for (int i = 0; i < 3; i++) {
+        s.merge(stats.Summary(qs[i].recv()));
+        for (float x : values(2000, i + 1)) all.push(x);
+    }
+    check(s, all);
+}
+
+test "over the results of queries" {
+    Req[] reqs;
+    float[] xs = values(300, 9);
+    for (int i = 0; i < 300; i++) reqs.push(Req{i % 3, i % 2 == 0 ? "/a" : "/b", abs(xs[i])});
+    stats.Summary total = stats.Summary{};
+    for (int d = 0; d < 3; d++) total.add_all(from reqs as r |> where r.day == d |> select r.ms);
+    check(total, from reqs as r |> select r.ms);
+}

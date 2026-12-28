@@ -6,6 +6,7 @@
     features  what works in which implementation; updates features.md
     speed     the benchmarks; updates latest.md
     fuzz      the JIT against the interpreter on random programs
+    postgres  loki:data against a real Postgres server, which it starts itself
     all       test, features and speed, one after the other
 
 Options go to the script behind the command: `bench features --help`.
@@ -29,7 +30,7 @@ def run(command, args):
     if command == "test":
         cmd = [shell(), HERE / "tests" / "run.sh"]
     else:
-        cmd = [sys.executable, HERE / {"features": "features.py", "speed": "run.py", "fuzz": "fuzz.py"}[command]]
+        cmd = [sys.executable, HERE / {"features": "features.py", "speed": "run.py", "fuzz": "fuzz.py", "postgres": "postgres.py"}[command]]
     return subprocess.run([*map(str, cmd), *args], cwd=HERE.parent).returncode
 
 
@@ -40,7 +41,7 @@ def main():
         failed = [c for c in ("test", "features", "speed") if run(c, [])]
         print("FAILED: " + ", ".join(failed) if failed else "all done")
         return 1 if failed else 0
-    if command in ("test", "features", "speed", "fuzz"):
+    if command in ("test", "features", "speed", "fuzz", "postgres"):
         return run(command, args)
     print(__doc__)
     return 0 if command in ("help", "-h", "--help") else 2

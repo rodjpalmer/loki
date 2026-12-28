@@ -1,22 +1,23 @@
 # API — `loki:data` and query pipelines
 
-Unified SQLite3 storage (`data.Table<T>`) and high-frequency ClickHouse/Arrow-style columnar storage (`data.ColumnTable<T>`, `data.Batch<T>`), queried through Loki's `from ... |> ...` pipeline syntax and list comprehensions.
+SQL databases (`data.Table<T>`, in SQLite, Postgres or an engine of the host) and high-frequency ClickHouse/Arrow-style columnar storage (`data.ColumnTable<T>`, `data.Batch<T>`), queried through Loki's `from ... |> ...` pipeline syntax and list comprehensions.
 
-Example: [`examples/data/data_demo.loki`](../../examples/data/data_demo.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../loki/data/data.odin).
+Guide: [HOWTO — data and queries](../HOWTO/data-and-queries.md). Examples: [`data_demo.loki`](../../examples/data/data_demo.loki), [`latency.loki`](../../examples/data/latency.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../loki/data/data.odin).
 
 ```c
 import "loki:data";
 ```
 
-Every native and query backend is thread-safe. SQLite loads dynamically via `core:dynlib` (prefers `sqlite3.dll` next to the executable, falling back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3` on Linux/macOS).
+Every native and query backend is thread-safe. A host calls `loki_data.register(vm)`, and `loki_postgres.register()` once if it wants Postgres; `loki_modules.register` does both. SQLite loads dynamically via `core:dynlib` (prefers `sqlite3.dll` next to the executable, falling back to Windows' built-in `winsqlite3.dll`, or system `libsqlite3` on Linux/macOS).
 
 ## Query language
 
-Works uniformly over in-memory slices (`T[]`), SQLite tables (`data.Table<T>`), columnar tables (`data.ColumnTable<T>`), and columnar batches (`data.Batch<T>`).
+Works uniformly over in-memory slices (`T[]`), SQL tables (`data.Table<T>`), columnar tables (`data.ColumnTable<T>`), and columnar batches (`data.Batch<T>`).
 
 - Queries on `T[]` return `Out[]` directly.
 - Queries on `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>` return `Out[]!` (or `data.Batch<Out>!` when terminated with `|> to_batch`).
-- Captured outer Loki variables automatically become `?` bind parameters in SQLite queries (never string-concatenated).
+- Captured outer Loki variables automatically become bind parameters in SQL queries (never string-concatenated).
+- A bare name means the column first, and the variable outside only if there is no such column: in `where t.day == day` both are the column.
 
 ### Stages
 
@@ -24,15 +25,33 @@ Works uniformly over in-memory slices (`T[]`), SQLite tables (`data.Table<T>`), 
 |---|---|---|
 | Source | `from src [as a]` | `T[]`, `data.Table<T>`, `data.ColumnTable<T>`, or `data.Batch<T>` |
 | Filter | `\|> where cond` | Works before or after `group` (SQL `WHERE` / `HAVING`; triggers granule pruning on `ColumnTable`) |
-| Join | `\|> [left] join src [as b] on cond` | SQL `INNER`/`LEFT JOIN` on SQLite; hash join on equi-joins in `ColumnTable` |
+| Join | `\|> [left] join src [as b] on cond` | SQL `INNER`/`LEFT JOIN` on tables of the same database; hash join on equi-joins in `ColumnTable` |
 | Derive | `\|> derive { name = expr, ... }` | Adds computed columns without dropping existing ones |
-| Group / Aggregate | `\|> group keys... aggregate { name = agg, ... }` | `count()`, `sum(x)`, `avg(x)`, `min(x)`, `max(x)`, plus `bucket(x, step)`. `aggregate { ... }` without `group` summarizes all rows |
+| Group / Aggregate | `\|> group keys... aggregate { name = agg, ... }` | See [Aggregates](#aggregates). `bucket(x, step)` as a key rounds down to a multiple of `step`. `aggregate { ... }` without `group` summarizes all rows |
 | Distinct | `\|> distinct [by expr, ...]` | Deduplicates rows |
 | Order | `\|> order expr [asc\|desc], ...` | Stable multi-key sort |
 | Page | `\|> skip n` / `\|> take n` | Offset and limit |
 | Project | `\|> select expr` | Scalar expression, table alias, or `OutStruct{ .field = expr, ... }` |
 | Set ops | `\|> union [all] rhs`, `\|> intersect rhs`, `\|> except rhs` | Set operations between compatible sequences |
 | Batch output | `\|> to_batch` | `ColumnTable`/`Batch` only: returns `data.Batch<Out>!` without allocating Loki row structs |
+
+### Aggregates
+
+| Aggregate | Gives |
+|---|---|
+| `count()` | rows |
+| `count_distinct(x)` | different values |
+| `sum(x)`, `avg(x)` | of numbers, or of bools (`sum(ok)` counts them) |
+| `min(x)`, `max(x)` | of anything that has an order |
+| `stddev(x)`, `variance(x)` | of a sample (n − 1) |
+| `median(x)`, `quantile(x, q)` | `q` from 0 to 1, the same for the whole query, so it can't use columns. Between two values: the point on the line between them |
+| `corr(x, y)` | Pearson's correlation, −1 to 1 |
+
+They give the same on slices, columnar tables, SQLite and Postgres. Of no rows, the statistics are 0. For statistics over the results of several queries, see [`loki:stats`](stats.md).
+
+### On SQL tables
+
+A query becomes one `SELECT`, written to mean the same as on a slice: `like` heeds case and knows `[a-z]`, text is ordered by its bytes, `floor` and `bucket` round down for negative numbers too, and NULL comes first in `order` and reads as 0, `""` or `false`. Some things don't fit in one `SELECT`: `where`, `join`, `group`, `order` or `distinct` after `skip` or `take`, a second `group`, and `distinct by` together with `group` or `order`. Those are an error of kind `.Invalid`. Collect into a slice and go on from there. Your own functions can't run in the database either.
 
 ### Shorthands
 
@@ -44,7 +63,7 @@ Works uniformly over in-memory slices (`T[]`), SQLite tables (`data.Table<T>`), 
 | Signature | Notes |
 |---|---|
 | `bool sqlite_available()` | Whether a SQLite3 library could be loaded |
-| `DB! open(string path)` | Opens a SQLite database (`":memory:"` or a file path) |
+| `DB! open(string path)` | A SQLite file, `":memory:"`, or a URL that names another engine: [Postgres](#postgres) |
 | `ColumnTable<T>! column_table(string name, Type row_type)` | Creates a high-frequency columnar table for `type_of(T)` |
 | `ColumnTable<T>! load_column_table(string path, Type row_type)` | Loads a delta + LZ4 `.lkc` columnar file saved with `save()` |
 
@@ -52,12 +71,13 @@ Works uniformly over in-memory slices (`T[]`), SQLite tables (`data.Table<T>`), 
 
 | Method | Notes |
 |---|---|
-| `void! exec(string sql)` | Runs raw SQL |
-| `Stmt! prepare(string sql)` | Prepares a parameterized SQL statement |
+| `string engine()` | `"sqlite"`, `"postgres"`, or the name of the host's engine |
+| `void! exec(string sql)` | Runs raw SQL, also several statements |
+| `Stmt! prepare(string sql)` | Prepares a parameterized SQL statement. Parameters are written `?1` for SQLite and `$1` for Postgres |
 | `void! create_table(string name, Type row_t)` | `CREATE TABLE IF NOT EXISTS` matching a struct's fields |
 | `Table<T>! table(string name, Type row_t)` | Returns a typed table handle (`auto t = try db.table("...", type_of(T))`) |
 | `void! begin()`, `void! commit()`, `void! rollback()` | Transaction control |
-| `int changes()`, `int last_insert_id()` | Rows changed and last inserted rowid |
+| `int changes()`, `int last_insert_id()` | Rows changed by the last statement, and the last rowid (Postgres: the last value of a sequence that this connection used) |
 | `void close()` | Closes the database and its open statements |
 
 ## `data.Stmt`
@@ -76,9 +96,35 @@ Works uniformly over in-memory slices (`T[]`), SQLite tables (`data.Table<T>`), 
 | Method | Notes |
 |---|---|
 | `void! insert(Any row)` | Inserts one struct row |
-| `void! insert_many(Any rows)` | Inserts a slice of struct rows inside a transaction |
+| `void! insert_many(Any rows)` | Inserts a slice of struct rows: all or none. In a transaction of your own, that decides |
 | `int! count()` | Returns `SELECT COUNT(*)` |
 | `void! drop()` | `DROP TABLE IF EXISTS` |
+
+## Postgres
+
+```
+postgres://user:password@host:5432/database?sslmode=verify-full&timeout=5000
+```
+
+Everything but the host can be left out: the user is `postgres`, the port 5432, the database is named like the user. Write special characters in the password as `%` and two hex digits (`@` is `%40`). No library is needed.
+
+| Option | Notes |
+|---|---|
+| `sslmode` | `verify-full`: encrypted, and the certificate must be right. The default, except for `localhost`, `127.*` and `::1`, where it is `disable`. `require`: encrypted, any certificate |
+| `timeout` | ms that a call may wait for the server; without it there is no limit. The connection can't be used after that. Connecting always gives up after 10 s |
+
+- Passwords: SCRAM-SHA-256, MD5, and unencrypted ones only over TLS or on this computer.
+- `create_table` makes `BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `TEXT` and `BYTEA`. A table with other types works as well: read a `uuid`, `timestamptz` or `jsonb` as a `string`, a `numeric` as a `float` (or a `string`, for all of its digits).
+- `"schema.name"` as a table name names a table in a schema. Names are case-sensitive.
+- A result is read whole before the first row is given: put a `take` on a query that could give very many.
+- `insert_many` sends 1,000 rows at a time without waiting in between.
+- Errors have Postgres' code at the end: `duplicate key value violates unique constraint "x" (...) [23505]`. When the connection is lost the kind is `.Closed`: open it again. After an error in a transaction nothing works until `rollback()`.
+- One connection does one thing at a time, also when several spawned functions share it. `close()` ends a query that another one is waiting for.
+- With a [bastion](bastion.md), `allow-net` decides about the host and port.
+
+## Engines of a host
+
+An engine is an `Engine` from `loki/data/sql.odin`: a scheme, a `Dialect` that says how its SQL differs, and procs to connect, run and read. After `loki_data.register_engine(&engine)`, `data.open("scheme://...")` uses it, and tables and queries work as they do for the others. `loki/data/sqlite.odin` and `loki/postgres/postgres.odin` are the examples. An engine has to ask the VM's bastion itself (`vm_allows`, `vm_path`).
 
 ## `data.ColumnTable<T>`
 

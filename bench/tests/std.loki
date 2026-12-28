@@ -1,0 +1,134 @@
+// The std: collection
+import "std:path";
+import "std:queue";
+import "std:set";
+import "std:signal";
+import "std:slices";
+import "std:strings";
+
+test "path: join and normalise" {
+    assert(path.join("a", "b") == "a/b" && path.join("a/", "/b") == "/b" && path.join("", "b") == "b" && path.join("a", "", "c", "d.txt") == "a/c/d.txt");
+    assert(path.join("a", "../b") == "b" && path.join("C:\\x", "y\\z") == "C:/x/y/z" && path.join("a", "D:/b") == "D:/b" && path.join("", "") == ".");
+    assert(path.normalise("a/./b/../c//d/") == "a/c/d" && path.normalise("a/..") == "." && path.normalise("") == "." && path.normalise("../../a") == "../../a");
+    assert(path.normalise("/../a") == "/a" && path.normalise("/") == "/" && path.normalise("\\\\srv\\share\\x") == "//srv/share/x" && path.normalise("///a") == "/a");
+    assert(path.normalise("C:a\\..") == "C:" && path.normalise("C:\\..\\a") == "C:/a" && path.normalise("a/../../b") == "../b" && path.normalise("C:../a") == "C:../a");
+}
+test "path: parts" {
+    assert(path.base("a/b.txt") == "b.txt" && path.base("a/b/") == "b" && path.base("/") == "" && path.base("C:\\x") == "x");
+    assert(path.dir("a/b.txt") == "a" && path.dir("b.txt") == "." && path.dir("/b") == "/" && path.dir("a\\b\\c") == "a/b" && path.dir("a/b/") == "a" && path.dir("/") == "/" && path.dir("C:/x") == "C:/");
+    assert(path.ext("a/b.tar.gz") == ".gz" && path.ext(".profile") == "" && path.ext("a.d/b") == "" && path.ext("b.") == "." && path.ext("..") == "");
+    assert(path.stem("a/b.tar.gz") == "b.tar" && path.stem(".profile") == ".profile");
+    assert(path.with_ext("a/b.txt", ".md") == "a/b.md" && path.with_ext("a.d/b", ".md") == "a.d/b.md" && path.with_ext("b.txt", "") == "b");
+    assert(slices.equal(path.parts("/usr//lib/x"), ["usr", "lib", "x"]) && path.parts("").len == 0);
+    assert(path.is_absolute("/a") && path.is_absolute("C:\\") && !path.is_absolute("C:a") && !path.is_absolute("a/b") && !path.is_absolute(""));
+}
+test "path: relative" {
+    assert(path.relative("a/b", "a/c/d") == "../c/d" && path.relative("a", "a") == "." && path.relative(".", "a/b") == "a/b" && path.relative("a/b", ".") == "../..");
+    assert(path.relative("/x", "C:/y") == "C:/y" && path.relative("/x/y", "/x") == "..");
+    assert(path.is_inside("/data", "/data/x") && path.is_inside("/data", "/data") && !path.is_inside("/data", "/data/../etc") && !path.is_inside("/data", "/database") && path.is_inside("a", "a/..b"));
+}
+
+test "set" {
+    set.Set<string> a = set.of(["x", "y", "x"]);
+    assert(a.len() == 2 && a.has("x") && !a.has("z") && a.add("z") && !a.add("z") && a.remove("x") && !a.remove("x"));
+    assert(slices.equal(a.items(), ["y", "z"]));
+    set.Set<string> b = set.of(["z", "w"]);
+    assert(a.union(b).equals(set.of(["w", "y", "z"])) && a.intersect(b).equals(set.of(["z"])) && a.except(b).equals(set.of(["y"])));
+    assert(a.len() == 2 && a.intersect(b).is_subset(a) && !a.is_subset(b) && !a.equals(b));
+    set.Set<string> c = a.copy();
+    c.clear();
+    assert(c.len() == 0 && a.len() == 2 && c.is_subset(a));
+    set.Set<int> n = set.Set<int>{};
+    n.add_all([3, 3, 4]);
+    assert(n.len() == 2);
+}
+
+class Log {
+    int[] got;
+    void hear(int x) { got.push(x); }
+}
+test "signal" {
+    signal.Signal<int> s = signal.Signal<int>{};
+    Log log = Log{};
+    int[] order;
+    int first = s.connect(log.hear);
+    int second = s.connect(fn(int x) { log.got.push(x * 10); });
+    s.once(fn(int x) { log.got.push(-x); });
+    s.emit(1);
+    s.emit(2);
+    assert(slices.equal(log.got, [1, 10, -1, 2, 20]) && s.len() == 2);
+    assert(s.disconnect(first) && !s.disconnect(first));
+    s.emit(3);
+    assert(log.got[5] == 30 && log.got.len == 6);
+    s.clear();
+    s.emit(4);
+    assert(log.got.len == 6 && s.len() == 0 && second == 2);
+}
+class Chain {
+    signal.Signal<string> s;
+    string got;
+    int later;
+    void first(string x) { got += "1" + x; s.disconnect(later); s.connect(third); }
+    void second(string x) { got += "2" + x; }
+    void third(string x) { got += "3" + x; }
+}
+test "signal: listeners that change it" {
+    Chain c = Chain{};
+    c.s = signal.Signal<string>{};
+    c.s.once(c.first);
+    c.later = c.s.connect(c.second);
+    c.s.emit("a");
+    assert(c.got == "1a");
+    c.s.emit("b");
+    assert(c.got == "1a3b");
+}
+
+test "queues" {
+    queue.Queue<int> q = queue.Queue<int>{};
+    int next = 0;
+    int taken = 0;
+    for (int round = 0; round < 50; round++) {
+        for (int i = 0; i < 7; i++) { q.push(next); next++; }
+        for (int i = 0; i < 6; i++) { assert(q.peek() == taken && q.pop() == taken); taken++; }
+    }
+    assert(q.len() == 50);
+    while (q.len() > 0) { assert(q.pop() == taken); taken++; }
+    assert(taken == 350);
+
+    queue.PriorityQueue<string> p = queue.PriorityQueue<string>{};
+    p.push("c", 3.0); p.push("a", 1.0); p.push("b1", 2.0); p.push("b2", 2.0); p.push("b3", 2.0);
+    assert(p.peek() == "a" && p.peek_priority() == 1.0);
+    string all = "";
+    while (p.len() > 0) all += p.pop();
+    assert(all == "ab1b2b3c");
+    queue.PriorityQueue<int> big = queue.PriorityQueue<int>{};
+    for (int i = 0; i < 1000; i++) big.push(i * 7919 % 1000, float(i * 7919 % 1000));
+    for (int i = 0; i < 1000; i++) assert(big.pop() == i);
+}
+
+test "slices" {
+    int[] xs = [3, 1, 2, 1];
+    assert(slices.index_of(xs, 1) == 1 && slices.index_of(xs, 9) == -1 && slices.contains(xs, 2) && slices.find(xs, fn(int x) -> bool { return x < 3; }) == 1);
+    assert(slices.any(xs, fn(int x) -> bool { return x > 2; }) && !slices.all(xs, fn(int x) -> bool { return x > 2; }));
+    assert(slices.min_by(xs, fn(int x) -> float { return float(x); }) == 1 && slices.max_by(xs, fn(int x) -> float { return float(x); }) == 0);
+    assert(slices.equal(slices.reversed(xs), [1, 2, 1, 3]) && slices.equal(slices.inserted(xs, 1, 8), [3, 8, 1, 2, 1]) && slices.equal(slices.inserted(xs, 4, 8), [3, 1, 2, 1, 8]));
+    assert(slices.equal(slices.concat(xs, [5]), [3, 1, 2, 1, 5]) && slices.equal(xs, [3, 1, 2, 1]));
+    int[][] c = slices.chunks([1, 2, 3, 4, 5], 2);
+    assert(c.len == 3 && slices.equal(c[0], [1, 2]) && slices.equal(c[2], [5]));
+    int[] s = slices.shuffled(xs);
+    sort(s);
+    assert(slices.equal(s, [1, 1, 2, 3]) && xs[0] == 3);
+}
+
+test "strings" {
+    assert(strings.repeat("ab", 3) == "ababab" && strings.repeat("ab", 0) == "" && strings.repeat("x", 1000).len == 1000);
+    assert(strings.pad_left("7", 3, " ") == "  7" && strings.pad_right("é", 3, ".") == "é.." && strings.center("ab", 5, "-") == "-ab--" && strings.pad_int(-7, 4) == "-007");
+    assert(strings.trim(" \t a b\n") == "a b" && strings.trim_start("  a ") == "a " && strings.trim_end(" a  ") == " a" && strings.trim("  ") == "" && strings.is_blank(" \n") && !strings.is_blank("a"));
+    assert(slices.equal(strings.lines("a\r\nb\n\nc\n"), ["a", "b", "", "c"]) && strings.lines("").len == 0 && slices.equal(strings.words("  a  bc\td "), ["a", "bc", "d"]));
+    assert(strings.before("key=a=b", "=") == "key" && strings.after("key=a=b", "=") == "a=b" && strings.before("key", "=") == "key" && strings.after("key", "=") == "");
+    assert(strings.find_last("a/b/c", "/") == 3 && strings.find_last("abc", "/") == -1 && strings.count("banana", "an") == 2 && strings.count("x", "") == 0);
+    assert(strings.without_prefix("unhappy", "un") == "happy" && strings.without_suffix("a.txt", ".txt") == "a" && strings.without_prefix("happy", "un") == "happy" && strings.without_suffix("a\r\n", "\n") == "a\r");
+    assert(!strings.starts_with("école", "e") && strings.starts_with("école", "é") && !strings.ends_with("café", "e") && strings.find_last("é/ü/é", "/") == 5);
+    assert(strings.capitalize("élan vital") == "Élan vital" && strings.capitalize("") == "");
+    assert(slices.equal(strings.split("a,,b", ","), ["a", "", "b"]) && strings.join(["a", "b", "c"], ", ") == "a, b, c" && strings.join([], ",") == "" && strings.replace("aXbX", "X", "--") == "a--b--");
+}

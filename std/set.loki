@@ -1,0 +1,56 @@
+// std:set - a set of values that are each in it once.
+//
+//     import "std:set";
+//     set.Set<string> seen = set.of(["a", "b"]);
+//     if (seen.add("c")) print("new");
+//     for (string s : seen.items()) print(s);        // in the order they came
+//
+// T can be whatever a map can have as its key. A Set is a class: a second
+// variable is the same set, and copy() makes another.
+
+class Set<T> {
+    map[T]bool entries;
+
+    int len() { return entries.len; }
+    bool has(T x) { return entries.has(x); }
+
+    // False if it was there already
+    bool add(T x) {
+        if (entries.has(x)) return false;
+        entries[x] = true;
+        return true;
+    }
+    void add_all(T[] xs) { for (T x : xs) entries[x] = true; }
+
+    // False if it wasn't there
+    bool remove(T x) {
+        if (!entries.has(x)) return false;
+        entries.remove(x);
+        return true;
+    }
+    void clear() { entries.clear(); }
+    T[] items() { return entries.keys(); }
+    Set<T> copy() { return of(items()); }
+
+    // New sets: in either, in both, in this one only
+    Set<T> union(Set<T> other) {
+        Set<T> out = copy();
+        out.add_all(other.items());
+        return out;
+    }
+    Set<T> intersect(Set<T> other) { return of([x for x in items() if other.has(x)]); }
+    Set<T> except(Set<T> other) { return of([x for x in items() if !other.has(x)]); }
+
+    bool is_subset(Set<T> other) {
+        for (T x : items()) if (!other.has(x)) return false;
+        return true;
+    }
+    // The same values, in any order. (== asks if it is the same Set.)
+    bool equals(Set<T> other) { return len() == other.len() && is_subset(other); }
+}
+
+Set<T> of<T>(T[] xs) {
+    Set<T> s = Set<T>{};
+    s.add_all(xs);
+    return s;
+}

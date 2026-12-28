@@ -2,12 +2,6 @@
 
 Open work only. Finished items are removed; how things work is in [handover.md](handover.md), and [workflow.md](workflow.md) says what a new feature comes with.
 
-## Priorities, in order
-
-1. **`io.stream(from, to, bufsiz)`** between two `BinaryIO`s, with helpers to pick an efficient `bufsiz`.
-2. **Query language.** Engines beyond SQLite (Postgres and others), pluggable; in-memory statistics across queries, like numpy and ClickHouse.
-3. **Flesh out the `std` library.**
-
 `loki-c -native` is left out of new features for now: it will be redone the way `loki-tp` was.
 
 ## Language and VM
@@ -38,7 +32,7 @@ Single-threaded pause/resume functions (unlike `spawn`, which starts an OS threa
   - `async T` / `async T!` returns `Task<T>` / `Task<T!>`; `await` suspends and yields `T` / `T!`, composing cleanly with `try await` and `await f() catch fallback`.
   - Structured combinators: `task.all`, `task.race`, `task.timeout`.
   - Non-blocking integration with `loki:net`, `loki:http`, `loki:mqtt`, `loki:nats`, `loki:redis`, `loki:time`, plus `await q.recv_async()` to bridge `spawn()` worker `MessageQueue`s into `frame(dt)` without polling.
-  - Standalone `async void! main()` runs an automatic event loop in `loki-cli`; embedded/SDL scripts drive it via `loop.poll(dt)`.
+  - Standalone `async void! main()` runs an automatic event loop in `loki`; embedded/SDL scripts drive it via `loop.poll(dt)`.
 - [ ] To decide: stackless state-machine lowering (recommended — works in `loki-tp`, tiny per-coro footprint, clean hot reload) vs. stackful VM fibers (avoids function coloring for nested helper calls, but harder in `loki-tp` and hot reload).
 
 ## Bastion (protected sandbox)
@@ -50,8 +44,6 @@ What there is: [doc/API/bastion.md](doc/API/bastion.md). Still open:
 
 ## Libraries
 
-- [ ] Path helpers: join, normalise, extension (`core:path/slashpath`, `core:path/filepath`).
-- [ ] `std`: a generic `Set<T>`, and a typed `Signal` over delegates and closures.
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).

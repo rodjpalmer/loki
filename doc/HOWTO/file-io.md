@@ -121,3 +121,28 @@ void! main() {
     try f.delete();
 }
 ```
+
+## Copying
+
+`io.stream` moves the rest of one stream into another, whatever they are, without holding it all in memory. This copies a file. With a connection from [`loki:net`](networking.md) on one side it is a download or an upload:
+
+```c
+import "loki:fs";
+import "loki:io";
+
+void! main() {
+    fs.Path dir = try fs.local(".");
+    fs.File made = try dir.create("a.txt", "w");
+    try made.write(binary("hello"));
+
+    fs.File from = try (try fs.local("a.txt")).open("r");
+    fs.File to = try dir.create("b.txt", "w");
+    print(try io.stream(from, to), "bytes");        // 5 bytes
+    from.close();
+    to.close();
+    try made.delete();
+    try to.delete();
+}
+```
+
+It picks the size of its buffer itself. How, and when to give one: [`loki:io`](../API/io.md#the-size-of-the-buffer).

@@ -1,0 +1,171 @@
+// What only Postgres has. Needs LOKI_TEST_SQL=postgres://...; see bench/postgres.py.
+import "loki:data";
+import "loki:sys";
+
+struct Row { int id; string name; }
+
+bool there() { return sys.env("LOKI_TEST_SQL") like "postgres*"; }
+data.DB! open(string more = "") { return data.open(sys.env("LOKI_TEST_SQL") + more); }
+Error fails(string url) {
+    data.DB db = data.open(url) catch (e) { return e; };
+    db.close();
+    assert(false, url);
+    return Error{};
+}
+int! number(data.DB db, string sql) {
+    data.Stmt s = try db.prepare(sql);
+    try s.step();
+    int n = s.col_int(0);
+    s.close();
+    return n;
+}
+
+test "addresses that are wrong" {
+    assert(fails("postgres://u@h:port/d").kind == .Invalid);
+    assert(fails("postgres://u@h/d?sslmode=maybe").kind == .Invalid);
+    assert(fails("postgres://u@h/d?colour=red").kind == .Invalid);
+    assert(fails("postgres://u:%zz@h/d").kind == .Invalid);
+    assert(fails("postgres://u@127.0.0.1:1/d").kind == .Unreachable);
+}
+
+void! logins() {
+    string url = sys.env("LOKI_TEST_SQL");
+    int at = str_find(url, "@");
+    Error e = fails("postgres://postgres:secret-word" + url[at:]);
+    assert(e.kind == .Failed && e.message like "*28P01*" && !(e.message like "*secret-word*"));
+    data.DB db = try open();
+    assert(db.engine() == "postgres");
+    db.close();
+    if (!sys.has_env("LOKI_TEST_SQL_LOGINS")) return;
+    db = try open();
+    try db.exec("DROP ROLE IF EXISTS loki_md5; DROP ROLE IF EXISTS loki_plain; SET password_encryption = 'md5'; CREATE ROLE loki_md5 LOGIN PASSWORD 'old'; CREATE ROLE loki_plain LOGIN PASSWORD 'open'");
+    db.close();
+    string rest = url[at:];
+    (try data.open("postgres://loki_md5:old" + rest)).close();
+    (try data.open("postgresql://loki_plain:open" + rest)).close();   // on this computer only
+    assert(fails("postgres://loki_md5:new" + rest).message like "*28P01*");
+    assert(fails("postgres://loki_md5:old" + rest + "?sslmode=verify-full").message like "*no TLS*");
+}
+test "logging in" { if (there()) logins() catch (e) { print(e.message); assert(false); }; }
+
+void! tls() {
+    string front = sys.env("LOKI_TEST_SQL_TLS");
+    data.DB db = try data.open(front + "?sslmode=require");
+    data.Stmt s = try db.prepare("SELECT repeat('0123456789', 100000)");
+    assert(try s.step());
+    assert(s.col_string(0).len == 1000000);
+    db.close();
+    assert(fails(front + "?sslmode=verify-full").message like "*TLS*");    // nobody vouches for its certificate
+}
+test "TLS" { if (sys.has_env("LOKI_TEST_SQL_TLS")) tls() catch (e) { print(e.message); assert(false); }; }
+
+void! types() {
+    data.DB db = try open();
+    try db.exec("CREATE TEMP TABLE odd (id serial PRIMARY KEY, u uuid, n numeric, t timestamptz, small int2, f float4, b bytea, js jsonb)");
+    data.Stmt s = try db.prepare("INSERT INTO odd (u, n, t, small, f, b, js) VALUES ($1, $2, $3, $4, $5, $6, $7)");
+    try s.bind_string(1, "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11");
+    try s.bind_string(2, "12.50");
+    try s.bind_string(3, "2024-02-03 04:05:06+00");
+    try s.bind_int(4, -7);
+    try s.bind_float(5, 0.5);
+    try s.bind_bytes(6, binary([0, 92, 255, 39]));
+    try s.bind_string(7, "{\"a\": [1, 2]}");
+    try s.step();
+    assert(db.changes() == 1 && db.last_insert_id() == 1);
+    s.close();
+    s = try db.prepare("SELECT * FROM odd");
+    assert(try s.step());
+    assert(s.col_string(1) == "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11" && s.col_float(2) == 12.5 && s.col_int(2) == 12);
+    assert(s.col_int(4) == -7 && s.col_float(5) == 0.5 && s.col_bytes(6) == binary([0, 92, 255, 39]) && s.col_string(7) == "{\"a\": [1, 2]}");
+    assert(!try s.step() && !try s.step());
+    try db.exec("SET bytea_output = 'escape'");
+    try s.reset();
+    assert(try s.step());
+    assert(s.col_bytes(6) == binary([0, 92, 255, 39]));
+    db.close();
+}
+test "types of Postgres" { if (there()) types() catch (e) { print(e.message); assert(false); }; }
+
+void! trouble() {
+    data.DB db = try open();
+    try db.exec("CREATE TEMP TABLE one (id int PRIMARY KEY); INSERT INTO one VALUES (1)");
+    db.exec("INSERT INTO one VALUES (1)") catch (e) { assert(e.message like "*already exists*23505*"); };
+    // an error spoils a transaction until it is rolled back
+    try db.begin();
+    db.exec("nonsense") catch (e) { assert(e.kind == .Failed); };
+    db.exec("SELECT 1") catch (e) { assert(e.message like "*25P02*"); };
+    assert(db.last_insert_id() == 0);
+    try db.rollback();
+    assert(try number(db, "SELECT count(*) FROM one") == 1);
+    // without a sequence, asking for the last id doesn't spoil one
+    try db.begin();
+    assert(db.last_insert_id() == 0);
+    try db.exec("INSERT INTO one VALUES (2)");
+    try db.commit();
+    assert(try number(db, "SELECT count(*) FROM one") == 2);
+    db.exec("COPY one FROM STDIN") catch (e) { assert(e.message like "*COPY*"); };
+    assert(try number(db, "SELECT count(*) FROM one") == 2);
+    auto t = try db.table("pg_temp.loki_names", type_of(Row));
+    try db.create_table("pg_temp.loki_names", type_of(Row));
+    t.insert(Row{1, "zero\0byte"}) catch (e) { assert(e.kind == .Failed); };
+    try t.insert(Row{1, "fine"});
+    t.insert_many([Row{2, "a"}, Row{3, "bad\0"}]) catch (e) { assert(e.kind == .Failed); };
+    assert(try t.count() == 1);
+    db.close();
+}
+test "errors and transactions" { if (there()) trouble() catch (e) { print(e.message); assert(false); }; }
+
+void! lost() {
+    data.DB a = try open();
+    data.DB b = try open();
+    int pid = try number(a, "SELECT pg_backend_pid()");
+    try b.exec(format("SELECT pg_terminate_backend({})", pid));
+    bool closed = false;
+    for (int i = 0; i < 2 && !closed; i++) a.exec("SELECT 1") catch (e) { closed = e.kind == .Closed; };
+    a.exec("SELECT 1") catch (e) { assert(e.kind == .Closed); a.close(); b.close(); return; };
+    assert(false);
+}
+test "a lost connection" { if (there()) lost() catch (e) { print(e.message); assert(false); }; }
+
+void! too_slow() {
+    data.DB db = try open("?timeout=200");
+    float from_ = time();
+    db.exec("SELECT pg_sleep(5)") catch (e) {
+        assert(e.kind == .Closed && e.message like "*timed out*" && time() - from_ < 2.0);
+        db.close();
+        return;
+    };
+    assert(false);
+}
+test "a time limit" { if (there()) too_slow() catch (e) { print(e.message); assert(false); }; }
+
+void sleeper(MessageQueue io, Any state) {
+    data.DB db = data.DB(state);
+    db.exec("SELECT pg_sleep(20)") catch (e) { io.send(e.kind == .Closed ? "closed" : e.message); return; };
+    io.send("done");
+}
+void! interrupted() {
+    data.DB db = try open();
+    MessageQueue q = spawn(sleeper, db);
+    sleep(300);
+    float from_ = time();
+    db.close();
+    assert(string(q.recv()) == "closed" && time() - from_ < 2.0);
+}
+test "closing it ends a query of another thread" { if (there()) interrupted() catch (e) { print(e.message); assert(false); }; }
+
+void! many() {
+    data.DB db = try open();
+    try db.create_table("pg_temp.loki_many", type_of(Row));
+    auto t = try db.table("pg_temp.loki_many", type_of(Row));
+    Row[] rows;
+    for (int i = 0; i < 25000; i++) rows.push(Row{i, format("name {}", i)});
+    float from_ = time();
+    try t.insert_many(rows);
+    float put = time();
+    Row[] back = try from t as r |> order r.id;
+    print(format("25,000 rows: {:.0f} ms in, {:.0f} ms out", (put - from_) * 1000.0, (time() - put) * 1000.0));
+    assert(back.len == 25000 && back[24999].name == "name 24999");
+    db.close();
+}
+test "many rows" { if (there()) many() catch (e) { print(e.message); assert(false); }; }

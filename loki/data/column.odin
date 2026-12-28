@@ -1203,6 +1203,15 @@ CVal :: struct {
 }
 
 @(private)
+cval_number :: proc(v: CVal) -> f64 {
+	#partial switch v.kind {
+	case .Float: return v.f
+	case .Bool:  return 1 if v.b else 0
+	}
+	return f64(v.i)
+}
+
+@(private)
 cval_from_loki :: proc(v: loki.Value) -> CVal {
 	#partial switch v.kind {
 	case .Nil:   return CVal{kind = .Null}
@@ -1489,7 +1498,7 @@ eval_qexpr_col :: proc(wf: ^Work_Frame, row: int, e: ^loki.QExpr, params: []CVal
 			return CVal{kind = .Float, f = math.floor(fv / sv) * sv}
 		}
 		if rv.i == 0 do return CVal{kind = .Int, i = 0}
-		return CVal{kind = .Int, i = (lv.i / rv.i) * rv.i}
+		return CVal{kind = .Int, i = lv.i - math.floor_mod(lv.i, rv.i)}
 	case .Call:
 		switch e.name {
 		case "lower":
@@ -1811,6 +1820,8 @@ run_column_engine :: proc(
 				min_v:   CVal,
 				max_v:   CVal,
 				has_val: bool,
+				stat:    loki.Stat_Acc,
+				seen:    map[u64][dynamic]CVal, // count_distinct
 			}
 			CBucket :: struct {
 				keys: []CVal,
@@ -1858,12 +1869,33 @@ run_column_engine :: proc(
 					}
 					av := eval_qexpr_col(&wf, r, ag.expr, cparams)
 					if av.kind == .Null do continue
+					if ag.op == .Count_Distinct {
+						if acc.seen == nil do acc.seen = make(map[u64][dynamic]CVal, 16, context.temp_allocator)
+						h := cval_hash(av)
+						vals := acc.seen[h]
+						if vals == nil do vals = make([dynamic]CVal, 0, 1, context.temp_allocator)
+						known := false
+						for v in vals do known ||= cval_cmp(v, av) == 0
+						if known do continue
+						append(&vals, av)
+						acc.seen[h] = vals
+					}
 					acc.count += 1
 					switch ag.op {
-					case .Count:
+					case .Count, .Count_Distinct:
+					case .Stddev, .Variance, .Median, .Quantile, .Corr:
+						y: f64
+						#partial switch ag.op {
+						case .Quantile: y = loki.as_float(loki_params[ag.param_idx])
+						case .Corr:
+							yv := eval_qexpr_col(&wf, r, ag.expr2, cparams)
+							y = cval_number(yv)
+						}
+						if acc.stat.values == nil do acc.stat.values = make([dynamic]f64, context.temp_allocator)
+						loki.stat_add(&acc.stat, ag.op, cval_number(av), y)
 					case .Sum, .Avg:
 						if av.kind == .Float do acc.sum_f += av.f
-						else { acc.sum_i += av.i; acc.sum_f += f64(av.i) }
+						else { acc.sum_i += i64(av.b) if av.kind == .Bool else av.i; acc.sum_f += cval_number(av) }
 					case .Min:
 						if !acc.has_val || cval_cmp(av, acc.min_v) < 0 { acc.min_v = av; acc.has_val = true }
 					case .Max:
@@ -1886,10 +1918,12 @@ run_column_engine :: proc(
 			for &b in buckets {
 				for ki in 0 ..< nk do cval_push_buf(&nseg.cols[ki], b.keys[ki], context.temp_allocator)
 				for ag, ai in st.aggs {
-					acc := b.accs[ai]
+					acc := &b.accs[ai]
 					cv: CVal
 					switch ag.op {
-					case .Count: cv = CVal{kind = .Int, i = acc.count}
+					case .Count, .Count_Distinct: cv = CVal{kind = .Int, i = acc.count}
+					case .Stddev, .Variance, .Median, .Quantile, .Corr:
+						cv = CVal{kind = .Float, f = loki.stat_result(&acc.stat, ag.op)}
 					case .Sum:
 						cv = CVal{kind = .Float, f = acc.sum_f} if ag.type.kind == .Float else CVal{kind = .Int, i = acc.sum_i}
 					case .Avg:

@@ -23,6 +23,7 @@ import loki_data "../data"
 import loki_fs "../fs"
 import loki_markdown "../markdown"
 import loki_net "../net"
+import loki_postgres "../postgres"
 import loki_sdl3 "../sdl3"
 import loki_sys "../sys"
 import loki_term "../term"
@@ -40,6 +41,7 @@ register :: proc(vm: ^loki.VM, args: []string = nil) {
 	loki_time.register(vm)
 	loki_ui.register(vm)
 	loki_data.register(vm)
+	loki_postgres.register()
 	loki_net.register(vm)
 	register_vm(vm)
 
@@ -53,7 +55,7 @@ register :: proc(vm: ^loki.VM, args: []string = nil) {
 // Call before vm_destroy, which waits for workers: loki:net stops them waiting.
 shutdown :: proc() {
 	shutdown_vm() // they may use everything below
-	loki_net.shutdown()
+	loki_net.shutdown() // also ends the queries that are waiting for Postgres
 	loki_data.shutdown()
 	loki_asm.shutdown()
 	when SDL_SUPPORTED {

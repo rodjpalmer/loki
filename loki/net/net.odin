@@ -136,6 +136,7 @@ Entry :: struct {
 	owner:    loki.Owner,
 	users:    int,       // calls using it now; guarded by table.mutex
 	closed:   bool,      // atomic
+	no_sock:  bool,      // a TLS handshake failed and closed it
 }
 
 @(private)
@@ -163,7 +164,6 @@ add :: proc(vm: ^loki.VM, sock: net.TCP_Socket, conn: ^Tls_Conn = nil) -> i64 {
 	if table.entries == nil do table.entries = make(map[i64]^Entry, runtime.heap_allocator())
 	e := new(Entry, runtime.heap_allocator())
 	e.sock = sock
-	e.tls = conn
 	e.tls = conn
 	e.owner = loki.owner_make(vm)
 	table.last += 1
@@ -200,14 +200,14 @@ retire :: proc(e: ^Entry) -> (unused: bool) {
 	sync.atomic_store(&e.closed, true)
 	if e.users == 0 do return true
 	// Wakes the calls waiting on it. Those on TLS look at `closed` by themselves.
-	if e.tls == nil do _ = net.shutdown(e.sock, .Both)
+	if e.tls == nil && !e.no_sock do _ = net.shutdown(e.sock, .Both)
 	return false
 }
 
 @(private)
 destroy :: proc(e: ^Entry) {
 	if e.tls != nil do tls_destroy(e.tls)
-	else do net.close(e.sock)
+	else if !e.no_sock do net.close(e.sock)
 	loki.owner_free(e.owner)
 	free(e, runtime.heap_allocator())
 }
@@ -332,14 +332,28 @@ Connect_State :: enum { Connected, Pending, Refused, Unreachable, Timed_Out, Clo
 @(private)
 connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, insecure: bool) -> loki.Value {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	if host == "" do return loki.vm_fail(vm, .Invalid, "no host given")
-	if port < 1 || port > 65535 do return loki.vm_fail(vm, .Invalid, "port %d is not 1 to 65535", port)
+	d := deadline(CONNECT_MS)
+	sock, ep, fail := open_socket(vm, host, port, d)
+	if fail.kind != .Nil do return fail
+	if !use_tls do return new_connection(vm, sock, ep)
+	conn, w, terr := tls_connect(sock, host, insecure, d)
+	if w == .Timed_Out do return loki.vm_fail(vm, .Timeout, "%s:%d: timed out in the TLS handshake", host, port)
+	if w == .Closed do return closed(vm)
+	if conn == nil do return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
+	return new_connection(vm, sock, ep, conn)
+}
+
+// fail: the script's Error, or {} and an open socket.
+@(private)
+open_socket :: proc(vm: ^loki.VM, host: string, port: i64, d: Deadline) -> (sock: net.TCP_Socket, ep: net.Endpoint, fail: loki.Value) {
+	if host == "" do return {}, {}, loki.vm_fail(vm, .Invalid, "no host given")
+	if port < 1 || port > 65535 do return {}, {}, loki.vm_fail(vm, .Invalid, "port %d is not 1 to 65535", port)
 
 	not_allowed :: proc(vm: ^loki.VM, host: string, port: i64) -> loki.Value {
 		return loki.vm_fail(vm, .Denied, "%s:%d: this script may not connect to it", host, port)
 	}
 	ask := loki.Request{op = .Net_Connect, what = host, port = int(port)}
-	if !loki.vm_allows(vm, ask) do return not_allowed(vm, host, port)
+	if !loki.vm_allows(vm, ask) do return {}, {}, not_allowed(vm, host, port)
 
 	// Up to one address of each family: a server may listen on either.
 	addrs: [2]net.Address
@@ -349,11 +363,10 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 		addrs[0] = ip
 	} else {
 		ep4, ep6, err := net.resolve(host)
-		if err != nil do return loki.vm_fail(vm, .NotFound, "%s: unknown host", host)
+		if err != nil do return {}, {}, loki.vm_fail(vm, .NotFound, "%s: unknown host", host)
 		addrs = {ep4.address, ep6.address}
 	}
 
-	d := deadline(CONNECT_MS)
 	state := Connect_State.Failed
 	allowed := false
 	for addr in addrs {
@@ -362,28 +375,22 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 		ask.address = net.address_to_string(addr, context.temp_allocator)
 		if !loki.vm_allows(vm, ask) do continue
 		allowed = true
-		ep := net.Endpoint{addr, int(port)}
-		sock, s := dial(ep, d)
-		if s == .Connected {
-			if !use_tls do return new_connection(vm, sock, ep)
-			conn, w, terr := tls_connect(sock, host, insecure, d)
-			if w == .Timed_Out do return loki.vm_fail(vm, .Timeout, "%s:%d: timed out in the TLS handshake", host, port)
-			if w == .Closed do return closed(vm)
-			if conn == nil do return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
-			return new_connection(vm, sock, ep, conn)
-		}
+		ep = net.Endpoint{addr, int(port)}
+		s: Connect_State
+		sock, s = dial(ep, d)
+		if s == .Connected do return sock, ep, {}
 		// The first address tells best what is wrong.
 		if state == .Failed do state = s
 		if s == .Timed_Out || s == .Closed do break
 	}
-	if !allowed do return not_allowed(vm, host, port)
+	if !allowed do return {}, {}, not_allowed(vm, host, port)
 	#partial switch state {
-	case .Refused:     return loki.vm_fail(vm, .Unreachable, "%s:%d: connection refused", host, port)
-	case .Unreachable: return loki.vm_fail(vm, .Unreachable, "%s:%d: can't reach the host", host, port)
-	case .Timed_Out:   return loki.vm_fail(vm, .Timeout, "%s:%d: timed out", host, port)
-	case .Closed:      return closed(vm)
+	case .Refused:     return {}, {}, loki.vm_fail(vm, .Unreachable, "%s:%d: connection refused", host, port)
+	case .Unreachable: return {}, {}, loki.vm_fail(vm, .Unreachable, "%s:%d: can't reach the host", host, port)
+	case .Timed_Out:   return {}, {}, loki.vm_fail(vm, .Timeout, "%s:%d: timed out", host, port)
+	case .Closed:      return {}, {}, closed(vm)
 	}
-	return loki.vm_fail(vm, .Failed, "%s:%d: can't connect", host, port)
+	return {}, {}, loki.vm_fail(vm, .Failed, "%s:%d: can't connect", host, port)
 }
 
 @(private)
