@@ -6,7 +6,7 @@ int! run() {
     return (try compress.zlib_decompress(z)).len;
 }
 int probe() {
-    if (encode.hex_encode(binary("A")) != "41" || run() catch 0 != 17) return 1;
+    if (encode.hex_encode(binary("A")) != "41" || (run() catch 0) != 17) return 1;
     return 0;
 }
 

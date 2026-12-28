@@ -11,7 +11,7 @@ int! run() {
     return (try s.read(100)).len;
 }
 int probe() {
-    if (run() catch 0 != 4) return 1;
+    if ((run() catch 0) != 4) return 1;
     return 0;
 }
 

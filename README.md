@@ -15,7 +15,7 @@ A small, statically typed scripting language for games, written in Odin.
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Two runners and a compiler**: `loki` for games, `loki-cli` (no DLLs) for tools, servers, tests and a REPL, and `loki-c` to compile scripts into standalone executables (see [`loki-c`](doc/API/loki_c.md))
+- **Runners and compilers**: `loki` for games, `loki-cli` (no DLLs) for tools, servers, tests and a REPL, `loki-c` for standalone executables and zero-VM `-native` x86-64 binaries ([`loki-c`](doc/API/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
@@ -107,6 +107,7 @@ bench/            JIT, interpreter and Python compared: how, and the latest resu
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
 tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
 tools/loki-c/     standalone binary compiler: full-Loki executables + -native x86-64 (PE64/ELF64)
+tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/loki_tp.md)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 ```
@@ -114,16 +115,16 @@ tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 Scripts use the `.loki` extension. Build the runners once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
 
 ```sh
-build.bat                 # Windows: builds loki.exe, loki-cli.exe and loki-c.exe, and copies the SDL3 DLLs from your Odin install
+build.bat                 # Windows: builds loki.exe, loki-cli.exe, loki-c.exe and loki-tp.exe, and copies the SDL3 DLLs from your Odin install
 loki examples\loderunner\loderunner.loki
 loki examples\3d\scene.loki
 loki examples\synth\song.loki
 
-./build.sh                # Linux / macOS: builds bin/loki, bin/loki-cli and bin/loki-c
+./build.sh                # Linux / macOS: builds bin/loki, bin/loki-cli, bin/loki-c and bin/loki-tp
 bin/loki examples/loderunner/loderunner.loki
 ```
 
-All three are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
+All four are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
 
 The output can't be called plain `loki` at the repository root, because the `loki/` package folder already has that name.
 
@@ -153,6 +154,8 @@ The runner finds `std` in `./std`, next to the executable, or one folder above i
 **`loki-cli`** takes the same options, except `-fps` and `-tick`, and runs `main()` scripts that don't use SDL3 or `loki:audio`. It needs no DLLs. Without a script it starts the prompt, where `:help` lists the commands; `loki-cli -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
 **`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki-cli` or `loki` with `-gui`) that supports 100% of Loki with no source files at runtime, or with `-native` compiles pure-compute scalar/SSE2 scripts directly to tiny (~2 KB) x86-64 PE64/ELF64 machine code with no VM. See [`doc/API/loki_c.md`](doc/API/loki_c.md).
+
+**`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single self-contained Odin source file and compiles it with `odin build -o:speed` (LLVM), supporting structs, classes, slices, maps, strings, `T!`/`try`/`catch`, `defer`, closures, interfaces, and generics. See [`doc/API/loki_tp.md`](doc/API/loki_tp.md).
 
 **Frame rate and ticks.** Without a cap, frames follow the display through vsync. With `-fps:N`, or `set_fps(N)` from the script, the runner turns vsync off and paces frames itself with `SDL_DelayPrecise`, which sleeps and then spins the last stretch, so frames land within a fraction of a millisecond. If the script defines `void tick()`, the runner calls it at a fixed rate, 60 a second unless `-tick:N` or `set_tick_rate(N)` says otherwise, however fast frames come. A slow frame runs the ticks it owes. After a stall of more than 8 ticks the backlog is dropped rather than run in a burst. Put game logic in `tick()` and drawing in `frame(dt)`; `tick_alpha()` says how far the frame is between two ticks, for drawing smooth motion. The runner gives scripts these globals:
 

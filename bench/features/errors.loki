@@ -5,7 +5,7 @@ int! port(string text) {
     return p;
 }
 int probe() {
-    if (port("80") catch 1 != 80 || port("x") catch 1 != 1) return 1;
+    if ((port("80") catch 1) != 80 || (port("x") catch 1) != 1) return 1;
     int kind = 0;
     int q = port("70000") catch (e) { kind = e.kind == .Invalid ? 1 : 2; return kind == 1 && e.message == "out of range" ? 0 : 2; };
     return 3;

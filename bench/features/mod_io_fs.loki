@@ -9,7 +9,7 @@ int! run() {
     return m.contents().len;
 }
 int probe() {
-    if (run() catch 0 != 3) return 1;
+    if ((run() catch 0) != 3) return 1;
     return 0;
 }
 
