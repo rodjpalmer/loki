@@ -1,0 +1,16 @@
+// Runtime: `spawn` and `MessageQueue`
+void worker(MessageQueue io, Any state) {
+    while (true) {
+        Any msg = io.recv();
+        if (msg == null) return;
+        io.send(int(msg) * int(state));
+    }
+}
+int probe() {
+    MessageQueue q = spawn(worker, 3);
+    q.send(5);
+    if (int(q.recv()) != 15) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

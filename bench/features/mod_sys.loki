@@ -1,0 +1,9 @@
+// Modules: `loki:sys`
+import "loki:sys";
+int! run() { return (try sys.cwd()).len; }
+int probe() {
+    if (sys.args().len != 0 || run() catch 0 == 0) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

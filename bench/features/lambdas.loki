@@ -1,0 +1,15 @@
+// Types: function values, delegates, captures
+class Counter { int n; void add(int x) { n += x; } }
+int plus(int a, int b) { return a + b; }
+fn(int) -> int make_adder(int n) { return fn(int x) -> int { return x + n; }; }
+int probe() {
+    fn(int, int) -> int f = plus;
+    if (f(2, 3) != 5 || make_adder(5)(10) != 15) return 1;
+    Counter c = Counter{};
+    fn(int) step = c.add;
+    step(4);
+    if (c.n != 4) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

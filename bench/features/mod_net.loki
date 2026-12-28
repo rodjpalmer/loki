@@ -1,0 +1,18 @@
+// Modules: `loki:net`
+import "loki:net";
+int! run() {
+    net.Listener l = try net.listen("localhost", 0);
+    defer l.close();
+    net.Connection c = try net.connect("localhost", l.port);
+    defer c.close();
+    net.Connection s = try l.accept();
+    defer s.close();
+    try c.write(binary("ping"));
+    return (try s.read(100)).len;
+}
+int probe() {
+    if (run() catch 0 != 4) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

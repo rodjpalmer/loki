@@ -1,0 +1,10 @@
+// Runtime: reclaiming reference cycles
+class Node { Node other; }
+void knot() { Node a = Node{}; Node b = Node{a}; a.other = b; }
+int probe() {
+    knot();
+    if (collect() < 2) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

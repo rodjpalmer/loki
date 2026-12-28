@@ -1,0 +1,17 @@
+// Text and bytes: `switch` on strings, `like` with captures
+string answer(string line) {
+    switch (line) {
+        case "quit", "exit": return "bye";
+        case ilike "go *" (dir): return dir;
+        case like "give * to *" (item, who): return who + item;
+        default: return "?";
+    }
+}
+int probe() {
+    if (answer("exit") != "bye" || answer("GO north") != "north") return 1;
+    if (answer("give hat to ann") != "annhat" || answer("x") != "?") return 2;
+    if (!("a.png" like "*.png")) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

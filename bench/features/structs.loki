@@ -1,0 +1,16 @@
+// Types: `struct`: values, methods, `with`
+struct Vec2 {
+    float x, y;
+    float length() { return sqrt(x * x + y * y); }
+}
+int probe() {
+    Vec2 a = Vec2{3, 4};
+    Vec2 c = a;
+    c.x = 10;
+    if (a.x != 3.0 || a.length() != 5.0) return 1;
+    Vec2 d = a with { y = 9 };
+    if (d.y != 9.0 || a != Vec2{3, 4} || a == c) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

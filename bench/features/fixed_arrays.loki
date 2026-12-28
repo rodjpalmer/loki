@@ -1,0 +1,13 @@
+// Collections: `T[N]`
+struct Quad { f32[4] v; }
+int probe() {
+    f32[4] q = [0, 0, 0, 1];
+    f32[4] r = q;
+    r[0] = 5;
+    if (q[0] != f32(0) || r[0] != f32(5) || q == r) return 1;
+    Quad k = Quad{q};
+    if (k.v[3] != f32(1)) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

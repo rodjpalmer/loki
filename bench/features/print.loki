@@ -1,0 +1,8 @@
+// Text and bytes: `print`
+// expect: exit=0 hi 3 2.5 true [1, 2]
+int probe() {
+    print("hi", 3, 2.5, true, [1, 2]);
+    return 0;
+}
+
+int main() { return probe(); }

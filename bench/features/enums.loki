@@ -1,0 +1,12 @@
+// Numbers: `enum`, `rune`
+enum Mood { Calm, Angry = 5, Fleeing }
+Mood next(Mood m) { return m == .Calm ? Mood.Angry : Mood(int(m) + 1); }
+int probe() {
+    Mood m = next(next(.Calm));
+    if (m != .Fleeing || int(m) != 6) return 1;
+    rune r = 'é';
+    if (int(r) != 233) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

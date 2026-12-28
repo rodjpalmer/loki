@@ -1,0 +1,16 @@
+// Types: generic classes and structs
+struct Pair<A, B> { A first; B second; }
+class Stack<T> {
+    T[] items;
+    void push(T x) { items.push(x); }
+    T pop() { return items.pop(); }
+}
+int probe() {
+    Stack<int> s = Stack<int>{};
+    s.push(4);
+    s.push(5);
+    if (s.pop() != 5 || Pair<string, int>{"hp", 100}.second != 100) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

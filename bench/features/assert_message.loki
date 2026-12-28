@@ -1,0 +1,9 @@
+// Errors and tests: `assert` with a message
+// expect: exit=1 too many: 3
+int probe() {
+    int n = 3;
+    assert(n < 3, "too many: " + string(n));
+    return 0;
+}
+
+int main() { return probe(); }

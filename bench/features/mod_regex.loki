@@ -1,0 +1,13 @@
+// Modules: `loki:regex`
+import "loki:regex";
+int! run() {
+    regex.Regex re = try regex.compile(`([a-z]+)=([0-9]+)`, "i");
+    regex.Match m = re.find("HP=42");
+    return m == null ? 0 : try parse_int(m.groups[2]);
+}
+int probe() {
+    if (run() catch 0 != 42) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

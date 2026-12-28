@@ -1,0 +1,13 @@
+// Numbers: `i8`..`u64`, `f32`
+int n(int x) { return x; }
+int probe() {
+    if (int(u8(n(300))) != 44 || int(i8(n(200))) != -56) return 1;
+    u32 a = u32(n(4000000000));
+    if (int(a + a) != 3705032704) return 2;
+    u64 b = u64(n(-1));
+    if (b / u64(2) != u64(9223372036854775807)) return 3;
+    if (f64(f32(0.1)) == 0.1) return 4;
+    return 0;
+}
+
+int main() { return probe(); }

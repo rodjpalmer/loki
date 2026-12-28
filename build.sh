@@ -7,5 +7,6 @@ mkdir -p bin
 odin build tools/loki -o:speed -out:bin/loki "$@"
 odin build tools/loki-cli -o:speed -out:bin/loki-cli "$@"
 odin build tools/loki-c -o:speed -out:bin/loki-c "$@"
-echo "built bin/loki, bin/loki-cli, and bin/loki-c"
+odin build tools/loki-tp -o:speed -out:bin/loki-tp "$@"
+echo "built bin/loki, bin/loki-cli, bin/loki-c, and bin/loki-tp"
 echo "try:  bin/loki examples/loderunner/loderunner.loki"

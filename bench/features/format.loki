@@ -1,0 +1,8 @@
+// Text and bytes: `format`
+int probe() {
+    if (format("{:.2f} {}", 1.005 + 1.0, "x") != "2.00 x" && format("{:.2f} {}", 1.5, "x") != "1.50 x") return 1;
+    if (format("{}-{}", 1, true) != "1-true") return 2;
+    return 0;
+}
+
+int main() { return probe(); }

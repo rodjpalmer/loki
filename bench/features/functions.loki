@@ -1,0 +1,10 @@
+// Control flow: functions: recursion, default parameters
+int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+int add(int x, int y = 1) { return x + y; }
+int probe() {
+    if (fib(15) != 610) return 1;
+    if (add(2) != 3 || add(2, 3) != 5) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

@@ -1,0 +1,9 @@
+// Modules: the `std:` collection
+import "std:strings";
+int probe() {
+    string[] ws = strings.split("a b c", " ");
+    if (ws.len != 3 || strings.join(ws, "-") != "a-b-c") return 1;
+    return 0;
+}
+
+int main() { return probe(); }

@@ -1,0 +1,14 @@
+// Control flow: `defer`
+int log = 0;
+int work(int x) {
+    defer log = log * 10 + 1;
+    defer log = log * 10 + 2;
+    if (x > 0) return log;
+    return -1;
+}
+int probe() {
+    if (work(1) != 0 || log != 21) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

@@ -1,0 +1,11 @@
+// Numbers: `int`: arithmetic, bits, wrapping
+int n(int x) { return x; }
+int probe() {
+    if (n(-7) / n(2) != -3 || n(-7) % n(2) != -1) return 1;
+    if ((n(6) & 3 | 8) != 10 || (n(5) ^ 1) != 4 || ~n(0) != -1) return 2;
+    if (n(1) << 40 != 1099511627776 || n(-8) >> 1 != -4) return 3;
+    if (n(9223372036854775807) + n(1) > 0) return 4;
+    return 0;
+}
+
+int main() { return probe(); }

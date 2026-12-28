@@ -1,0 +1,14 @@
+// Modules: `loki:json`
+import "loki:json";
+class Player { string name; int hp; }
+int! run() {
+    string text = try json.encode(Player{"zoe", 5});
+    Player p = Player(try json.decode(text, type_of(Player)));
+    return p.hp;
+}
+int probe() {
+    if (run() catch 0 != 5) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

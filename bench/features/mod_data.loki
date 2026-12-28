@@ -1,0 +1,16 @@
+// Modules: `loki:data` tables
+import "loki:data";
+struct Tick { int ts; float price; }
+int! run() {
+    data.ColumnTable<Tick> t = try data.column_table("ticks", type_of(Tick));
+    try t.append(Tick{1, 2.0});
+    try t.append(Tick{2, 3.0});
+    Tick[] r = try from t as x |> where x.ts == 2;
+    return r.len;
+}
+int probe() {
+    if (run() catch 0 != 1) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

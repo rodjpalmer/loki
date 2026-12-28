@@ -1,0 +1,11 @@
+// Numbers: `sqrt abs min max clamp sign imin imax iabs`
+float f(float x) { return x; }
+int n(int x) { return x; }
+int probe() {
+    if (sqrt(f(9.0)) != 3.0 || abs(f(-2.0)) != 2.0 || sign(f(-3.0)) != -1.0) return 1;
+    if (min(f(1.0), f(2.0)) != 1.0 || max(f(1.0), f(2.0)) != 2.0 || clamp(f(5.0), 0.0, 1.0) != 1.0) return 2;
+    if (imin(n(1), n(2)) != 1 || imax(n(1), n(2)) != 2 || iabs(n(-4)) != 4) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

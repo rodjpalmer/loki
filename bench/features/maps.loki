@@ -1,0 +1,13 @@
+// Collections: `map[K]V`
+int probe() {
+    map[string]int m = {"sword": 1, "potion": 3};
+    m["arrow"] += 20;
+    if (m["arrow"] != 20 || m["none"] != 0 || m.len != 3) return 1;
+    if (!m.remove("sword") || m.has("sword") || m.get("x", -1) != -1) return 2;
+    int s = 0;
+    for (string k, int v : m) s += v * k.len;
+    if (s != 118) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

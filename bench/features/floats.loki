@@ -1,0 +1,11 @@
+// Numbers: `float`: arithmetic, `%`, NaN
+float f(float x) { return x; }
+int probe() {
+    if (f(1.0) / f(4.0) != 0.25 || f(5.5) % f(2.0) != 1.5) return 1;
+    float nan = f(0.0) / f(0.0);
+    if (nan == nan || nan < 1.0) return 2;
+    if (int(f(-2.9)) != -2 || float(3) != 3.0) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

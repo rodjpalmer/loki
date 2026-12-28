@@ -1,0 +1,22 @@
+// Types: interfaces, `is`, `Any`
+interface Shape { float area(); }
+struct Circle { float r;    float area() { return 3.0 * r * r; } }
+class Rect    { float w, h; float area() { return w * h; } }
+string name(Any x) {
+    switch (x) {
+        case Circle c: return "circle";
+        case Rect r:   return "rect";
+        default:       return "other";
+    }
+}
+int probe() {
+    Shape[] shapes = [Circle{2}, Rect{3, 4}];
+    float total = 0;
+    for (Shape s : shapes) total += s.area();
+    if (total != 24.0) return 1;
+    if (name(shapes[0]) != "circle" || name(shapes[1]) != "rect" || name(5) != "other") return 2;
+    if (!(shapes[1] is Rect) || Rect(shapes[1]).w != 3.0) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

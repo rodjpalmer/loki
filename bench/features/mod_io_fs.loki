@@ -1,0 +1,16 @@
+// Modules: `loki:io`, `loki:fs`
+import "loki:io";
+import "loki:fs";
+int! run() {
+    io.MemoryIO m = io.memory(binary(""));
+    try io.text(m).write_line("hi");
+    fs.LocalPath here = try fs.local(".");
+    if (here.type != .Directory) return 0;
+    return m.contents().len;
+}
+int probe() {
+    if (run() catch 0 != 3) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

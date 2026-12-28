@@ -1,0 +1,10 @@
+// Text and bytes: `binary`
+int probe() {
+    binary b = binary([1, 2, 255]);
+    if (b.len != 3 || b[2] != 255 || b[1:3].len != 2) return 1;
+    b += binary("A");
+    if (b[3] != 65 || string(binary("zoë")) != "zoë") return 2;
+    return 0;
+}
+
+int main() { return probe(); }

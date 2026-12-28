@@ -1,0 +1,8 @@
+// Modules: `import` of a file
+import "lib/helper";
+int probe() {
+    if (helper.twice(4) != 8) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

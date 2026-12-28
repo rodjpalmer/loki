@@ -1,0 +1,11 @@
+// Text and bytes: strings: join, slice, compare, search
+string greet(string who) { return "hello " + who; }
+int probe() {
+    string s = greet("bob");
+    if (s != "hello bob" || s.len != 9 || s[0:5] != "hello") return 1;
+    if (str_find(s, "bob") != 6 || upper(s) != "HELLO BOB") return 2;
+    if (string(42) + "!" != "42!" || parse_int("17") catch 0 != 17) return 3;
+    return 0;
+}
+
+int main() { return probe(); }

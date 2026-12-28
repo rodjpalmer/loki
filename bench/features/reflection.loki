@@ -1,0 +1,12 @@
+// Types: `type_of`, fields, `clone`
+class Player { string name; int hp; }
+int probe() {
+    Player p = Player{"zoe", 5};
+    Type t = type_of(p);
+    if (t.name != "Player" || t.fields.len != 2) return 1;
+    t.field("hp").set(p, 50);
+    if (p.hp != 50 || clone(p) == p) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

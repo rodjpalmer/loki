@@ -1,0 +1,9 @@
+// Errors and tests: runtime errors with file and line
+// expect: exit=1 runtime_errors.loki:5: in half(): runtime error: integer division by zero
+int zero() { return 0; }
+int half(int x) {
+    return x / zero();
+}
+int probe() { return half(4); }
+
+int main() { return probe(); }

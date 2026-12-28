@@ -1,0 +1,11 @@
+// Numbers: `sin cos pow floor round lerp ...`
+float f(float x) { return x; }
+int probe() {
+    if (abs(sin(f(PI / 2.0)) - 1.0) > 0.000001 || abs(cos(f(0.0)) - 1.0) > 0.000001) return 1;
+    if (abs(pow(f(2.0), f(10.0)) - 1024.0) > 0.000001) return 2;
+    if (floor(f(-1.5)) != -2.0 || ceil(f(1.2)) != 2.0 || round(f(2.6)) != 3.0) return 3;
+    if (lerp(f(0.0), f(10.0), 0.5) != 5.0) return 4;
+    return 0;
+}
+
+int main() { return probe(); }

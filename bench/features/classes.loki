@@ -1,0 +1,17 @@
+// Types: `class`: references, methods, `null`, `?.`, `??`
+class Node {
+    string name;
+    Node parent;
+    Node[] children;
+    Node add(string n) { Node c = {.name = n, .parent = this}; children.push(c); return c; }
+}
+int probe() {
+    Node root = {.name = "root"};
+    Node kid = root.add("kid");
+    if (root.children.len != 1 || kid.parent != root || kid.parent.name != "root") return 1;
+    Node none = null;
+    if (none?.name != "" || (none ?? kid) != kid) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

@@ -1,0 +1,12 @@
+// Modules: `loki:asm`
+import "loki:asm";
+int! run() {
+    asm.CodeBuf c = try asm.compile("mov rax, 7\nret");
+    return try c.call();
+}
+int probe() {
+    if (run() catch 0 != 7) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

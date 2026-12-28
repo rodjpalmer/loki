@@ -1,0 +1,17 @@
+// Collections: `T[]`: push, pop, views, `for`
+int probe() {
+    int[] a = [1, 2, 3];
+    a.push(4);
+    if (a.len != 4 || a.pop() != 4) return 1;
+    int[] mid = a[1:3];
+    mid[0] = 20;
+    if (a[1] != 20) return 2;
+    int s = 0;
+    for (int i, int x : a) s += i * x;
+    if (s != 26) return 3;
+    a.remove(0);
+    if (a.len != 2 || make(int[], 5).len != 5) return 4;
+    return 0;
+}
+
+int main() { return probe(); }
