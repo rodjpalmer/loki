@@ -315,7 +315,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 ## Verification, risks and Odin pitfalls
 
-Build and run first (see “To resume in a new session”). As of Dec 28, 2026 `loki.exe`, `loki-cli.exe`, and `loki-c.exe` all build cleanly (`-o:speed`), all 16 runner examples pass `-check`, all 7 regression suites in `tests/*.loki` (36 tests) pass, and the headless examples run cleanly.
+Build and run first (see “To resume in a new session”). As of Dec 28, 2026 `loki.exe`, `loki-cli.exe`, `loki-c.exe`, and `loki-tp.exe` all build cleanly (`-o:speed`), all 16 runner examples pass `-check`, all 7 regression suites in `tests/*.loki` (36 tests) pass, and the headless examples run cleanly. `loki-tp` passes all 47 probes of `bench/features.py` and `tests/loki_tp.sh`. Windows Defender sometimes quarantines small executables that `tests/loki_c.sh` builds (a false alarm; `mutual.exe`, `built.exe`), which then shows as a failure. Known flaw: `==` on two `Any` values (`same_ref` in `loki/vm.odin`) compares raw bits, so equal strings can differ and `0 == false`.
 
 **Static checks from before a compiler was available.** The scripts are gone and the counts are from that time. The compiler now covers the SDL calls and opcodes, but it can't see a mismatch between an `extern` declaration and its native:
 

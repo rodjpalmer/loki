@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (47) | 47 | 47 | 47 | 14 | 47 |
-| Programs (28) | 20 | 20 | 13 | 1 | 19 |
+| Programs (27) | 20 | 20 | 13 | 1 | 20 |
 
 ## Numbers
 
@@ -124,7 +124,7 @@ How many work:
 | `examples/synth/song.loki` | yes | yes | yes | no | yes |
 | `examples/types/types.loki` | yes | yes | yes | no | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | no | loads |
-| `examples/ui/ui_demo.loki` | yes | yes | yes | no | no |
+| `examples/ui/ui_demo.loki` | yes | yes | yes | no | yes |
 
 ## Tests
 
@@ -134,7 +134,6 @@ How many work:
 | `tests/asm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `tests/jit.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
-| `tests/loki_tp/semantics.loki` | no | no | no | no | no |
 | `tests/query_nan.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `tests/regex.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `tests/serial.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
@@ -145,14 +144,6 @@ How many work:
 ## Why not
 
 The first error of everything that says `no`, and what it stops.
-
-**Interpreter**
-
-- semantics.loki:187: in main(): runtime error: index 10 out of range (len 3): `tests/loki_tp/semantics.loki`
-
-**Bundle**
-
-- builds, but the interpreter can't run it to compare with: `tests/loki_tp/semantics.loki`
 
 **Native**
 
@@ -184,11 +175,6 @@ The first error of everything that says `no`, and what it stops.
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
 - game.loki:62: expected a declaration, got 'Event': `examples/sdl/game.loki`
 - no module `loki:audio`: `examples/synth/song.loki`
-- unsupported main() return type '' (use int, bool, or void): `examples/types/types.loki`; `tests/loki_tp/semantics.loki`
+- unsupported main() return type '' (use int, bool, or void): `examples/types/types.loki`
 - no module `loki:ui`: `examples/ui/ui_demo.loki`
 - script must define main(): `tests/argparse.loki`; `tests/jit.loki`; `tests/query_nan.loki`; `tests/regex.loki`; `tests/serial.loki`; `tests/slices.loki`
-
-**loki-tp**
-
-- exit code 1, output differs from the interpreter's: `examples/ui/ui_demo.loki`
-- builds, but the interpreter can't run it to compare with: `tests/loki_tp/semantics.loki`

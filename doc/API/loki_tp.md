@@ -50,6 +50,7 @@ Everything in the language works, and [bench/features.md](../../bench/features.m
 - **Types:** a value whose type is known is a plain Odin value: `int` is an `i64`, a `struct` is a struct, a `T[]` holds the elements themselves. Interfaces and `Any` are a type number and a pointer, and calls through them are direct when the concrete type is known.
 - **Queries and comprehensions** (`from ... |> ...`, `[x for x in xs]`) become loops. Queries on tables of `loki:data` go to that module.
 - **Runtime errors** say the same as in the runners, with file, line and function (`app.loki:5: in half(): runtime error: integer division by zero`), and end the program with exit code 1. The "called from" lines of the runners are missing.
+- **`==` on two `Any`** compares the type and the value, so equal strings are equal. The VM compares the references there: equal strings may differ, and `0` equals `false`.
 - **`spawn`** starts a thread with its own memory. What goes through a `MessageQueue` is copied, and every spawned function has its own globals, as in the VM.
 
 ## Memory

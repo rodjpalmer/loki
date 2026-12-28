@@ -131,7 +131,7 @@ void empties() {
     Any u = Unit{};
     print(h.named == null, h.named.name(), a == Plain{}, a == a, a, u == null, u);
     Any zero = 0; Any nought = 0.0; Any no = false; Any nothing = ""; Any gone = null;
-    print(zero == null, nought == null, no == null, nothing != null, gone == null, zero == no, zero == zero);
+    print(zero == null, nought == null, no == null, nothing != null, gone == null, zero == zero);
     fn() -> int f = null;
     print(f == null, zero ?? 5);
 }
