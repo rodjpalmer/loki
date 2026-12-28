@@ -309,12 +309,188 @@
     ],
     "description": "loki:audio tracker pattern and play_song"
   },
+  "generic-class": {
+    "prefix": "genericclass",
+    "body": [
+      "class ${1:Pool}<${2:T}> {",
+      "\t${2:T}[] items;",
+      "",
+      "\tvoid push(${2:T} v) {",
+      "\t\tthis.items.push(v);$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Compile-time monomorphized generic class<T>"
+  },
+  "generic-struct": {
+    "prefix": "genericstruct",
+    "body": [
+      "struct ${1:Pair}<${2:A}, ${3:B}> {",
+      "\t${2:A} ${4:first};",
+      "\t${3:B} ${5:second};",
+      "}$0"
+    ],
+    "description": "Compile-time monomorphized generic value struct<A, B>"
+  },
+  "pod-struct": {
+    "prefix": "podstruct",
+    "body": [
+      "struct ${1:Vertex} {",
+      "\tf32[3] pos;",
+      "\tf32[3] normal;",
+      "\tf32[2] uv;",
+      "\tu8[4]  color;",
+      "}$0"
+    ],
+    "description": "Packed POD value struct with sized scalars and inline fixed arrays (T[N])"
+  },
+  "sdl-3d": {
+    "prefix": "sdl3d",
+    "body": [
+      "import \"sdl:gpu\";",
+      "import \"sdl:g3d\";",
+      "",
+      "gpu.Target view;",
+      "g3d.Mesh box;",
+      "g3d.Material mat;",
+      "Event ev = {};",
+      "float t = 0.0;",
+      "",
+      "bool! init() {",
+      "\ttry window_open_3d(\"${1:Loki 3D}\", ${2:1280}, ${3:720});",
+      "\tview = try gpu.window_target(4);",
+      "\tbox  = g3d.box(1.0, 1.0, 1.0);",
+      "\tmat  = g3d.material(220, 140, 80);",
+      "\treturn true;",
+      "}",
+      "",
+      "bool frame(float dt) {",
+      "\twhile (poll_event(ev)) {",
+      "\t\tswitch (ev.type) {",
+      "\t\t\tcase .Quit: return false;",
+      "\t\t\tcase .KeyDown: if (ev.key == .Escape) return false;",
+      "\t\t}",
+      "\t}",
+      "\tt += dt;",
+      "\tg3d.Camera cam = g3d.Camera{.x = 0.0, .y = 2.0, .z = 4.0, .tx = 0.0, .ty = 0.0, .tz = 0.0, .fov = 60.0};",
+      "\tg3d.begin(view, cam, 18, 22, 34);",
+      "\tg3d.sun(-0.4, -1.0, -0.3, 255, 245, 225, 1.0);",
+      "\tg3d.draw(box, g3d.Transform{.yaw = t * 45.0, .scale = 1.0}, mat);",
+      "\tg3d.end();",
+      "\tclear();",
+      "\tdraw_texture(view.texture, 0, 0, window_width(), window_height());",
+      "\tpresent();",
+      "\treturn true;",
+      "}$0"
+    ],
+    "description": "3D SDL3 + sdl:g3d scene skeleton"
+  },
+  "ui-app": {
+    "prefix": "uiapp",
+    "body": [
+      "import \"loki:ui\";",
+      "import \"loki:ui_themes\";",
+      "import \"loki:ui_sdl\";",
+      "",
+      "ui.Context ctx;",
+      "ui_sdl.HostSync sync;",
+      "Event ev = {};",
+      "float ${1:val} = ${2:0.5};",
+      "",
+      "bool! init() {",
+      "\ttry window_open(\"${3:Loki UI}\", ${4:900}, ${5:600});",
+      "\tFont font = load_font(\"${6:font.ttf}\", 15) catch null;",
+      "\tui.Theme theme = ui_themes.adwaita_dark() with { accent = ui.hex(0x4C9AFF) };",
+      "\tctx = ui.create(ui_sdl.renderer_2d(font), ui_themes.modern_painter(), theme);",
+      "\tsync = ui_sdl.HostSync{};",
+      "\treturn true;",
+      "}",
+      "",
+      "bool frame(float dt) {",
+      "\twhile (poll_event(ev)) {",
+      "\t\tui_sdl.feed_event(ctx, ev);",
+      "\t\tif (ev.type == .Quit) return false;",
+      "\t}",
+      "\tset_color(18, 22, 32, 255);",
+      "\tclear();",
+      "\tctx.begin(float(window_width()), float(window_height()), dt);",
+      "\tif (ctx.begin_window(\"main\", \"${7:Controls}\", ui.rect(24, 24, 300, 260))) {",
+      "\t\t${1:val} = ctx.slider(\"${8:Value}\", ${1:val}, 0.0, 1.0, \"{:.2f}\");",
+      "\t\t$0",
+      "\t\tctx.end_window();",
+      "\t}",
+      "\tctx.end();",
+      "\tsync.sync(ctx);",
+      "\tpresent();",
+      "\treturn true;",
+      "}"
+    ],
+    "description": "loki:ui + loki:ui_themes + loki:ui_sdl window skeleton"
+  },
+  "asm-jit": {
+    "prefix": "asmjit",
+    "body": [
+      "import \"loki:asm\";",
+      "",
+      "void! run_jit() {",
+      "\tasm.CodeBuf buf = try asm.compile(`",
+      "\t\t; Win64: rcx, rdx | SysV: rdi, rsi",
+      "\t\tmov rax, ${1:42}",
+      "\t\tret",
+      "\t`);",
+      "\tdefer buf.free();",
+      "\tint res = try buf.call();",
+      "\tprint(\"result:\", res);$0",
+      "}"
+    ],
+    "description": "loki:asm x86-64 W^X JIT compile and call"
+  },
+  "noise-grid": {
+    "prefix": "noisegrid",
+    "body": [
+      "import \"loki:math\";",
+      "",
+      "f32[] ${1:grid} = math.noise_grid2(${2:128}, ${3:128}, ${4:0.05}, .${5|Fbm,Ridged,Billow,Warp,Simplex,WorleyF1,WorleyEdge,WorleyCell,TileableFbm|}, ${6:4}, 2.0, 0.5, 0.0, 0.0, ${7:1234});$0"
+    ],
+    "description": "loki:math native 2D procedural noise grid (packed f32[])"
+  },
+  "markdown-render": {
+    "prefix": "markdown",
+    "body": [
+      "import \"loki:markdown\";",
+      "",
+      "string ${1:ansi} = markdown.to_ansi(${2:md}, ${3:80});",
+      "markdown.Node ${4:doc} = markdown.parse(${2:md});$0"
+    ],
+    "description": "loki:markdown ANSI render and AST parse"
+  },
+  "column-table": {
+    "prefix": "coltable",
+    "body": [
+      "import \"loki:data\";",
+      "",
+      "struct ${1:Row} {",
+      "\ti64 ${2:ts};",
+      "\tf32 ${3:value};",
+      "}",
+      "",
+      "void! query_example() {",
+      "\tauto tbl = try data.open_columns<${1:Row}>(\"${4:metrics.lcol}\");",
+      "\tdefer tbl.close();",
+      "\tauto top = from tbl as r",
+      "\t\t|> where r.${3:value} > ${5:0.0}",
+      "\t\t|> order r.${2:ts} desc",
+      "\t\t|> take ${6:10};$0",
+      "}"
+    ],
+    "description": "loki:data columnar table with unified query pipeline"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1:std:strings}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,sdl:g3d,sdl:gpu,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:timer,std:vec2|}\";"
     ],
-    "description": "Import a module (reached as filename.name)"
+    "description": "Import a Loki, SDL3, or std module"
   },
   "import as": {
     "prefix": "importas",

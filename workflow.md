@@ -6,5 +6,6 @@ must be kept up to date with every new feature, should also check against existi
  * bench/features when appropriate and run them
  * tests when appropriate and run them
  * update handover file
+ * rebuild vscode plugin
  
  

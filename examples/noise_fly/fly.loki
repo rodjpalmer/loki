@@ -1,279 +1,278 @@
 // examples/noise_fly/fly.loki
 //
-// Endless noise flight: a 3D landscape made from loki:math noise, with
-// procedural terrain textures and background chunk streaming via spawn().
+// Endless Noise Fly — scenic 3D procedural landscape showcase for Loki:
+//   - 7x7 2-level LOD terrain streaming via spawn() worker thread
+//   - Domain-warped canyons, terraced red-rock mesas, emerald valleys, pine
+//     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
+//   - Chunk-baked low-poly pine trees & granite boulders (zero extra draw calls)
+//   - Shimmering translucent water, multi-layer clouds, night starfield & sun/moon
+//   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
+//   - Optional "Sky Rings" arcade ring-rush mode with combo chimes & boost (R)
+//   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
+//   - Topographic radar minimap + live loki:ui tuning drawer (O)
 //
 // Run from the repository root:
 //     loki examples/noise_fly/fly.loki
-//
-// Controls:
-//   A / D        turn left / right
-//   Space        pause the fly-through
-//   W            wireframe on / off
-//   Esc          quit
-//   gamepad      right stick turns, right trigger speeds up
 
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
-import "loki:fs";
 import "loki:math";
+import "terrain";
+import "sound";
+import "glider";
+import "hud";
 
-string DIR = "examples/noise_fly/";
-
-const int   GRID       = 5;       // 5x5 cached chunk grid around the camera
-const int   HALF_GRID  = 2;
-const float TILE       = 60.0;
-const int   RES        = 32;      // 33x33 vertices per chunk (smooth shaded)
-const float MAX_H      = 45.0;
-const float BASE_SPEED = 35.0;
+const string DIR = "examples/noise_fly/";
+const float BOOST_SPEED = 88.0;
 
 gpu.Target   view;
 Texture      terrain_tex;
+Texture      water_tex;
 g3d.Material ground_mat;
-Font         hud;
+g3d.Material water_mat;
+g3d.Material cloud_top_mat;
+g3d.Material cloud_bot_mat;
+g3d.Material sun_mat;
+g3d.Material star_mat;
+g3d.Mesh     water_mesh;
+g3d.Mesh     cloud_mesh;
+g3d.Mesh     sun_mesh;
+g3d.Mesh     star_mesh;
+Font         hud_font;
 Event        ev = {};
 
-float clock = 0;
-float yaw = 0;
-float cam_x = 0;
-float cam_y = 40;
-float cam_z = 0;
-float shown_fps = 60;
-bool  wire = false;
-int   last_cx = -999999;
-int   last_cz = -999999;
+// Aircraft / camera state
+float clock     = 0.0;
+float yaw       = 0.35;
+float yaw_vel   = 0.0;
+float pitch     = -0.06;
+float pitch_vel = 0.0;
+float bank      = 0.0;
+float speed     = 38.0;
+float px        = 0.0;
+float py        = 30.0;
+float pz        = 0.0;
+float prev_py   = 30.0;
+float fov_cur   = 68.0;
+float shown_fps = 60.0;
+float sky_phase = 0.0;
+
+// Smoothly interpolated atmosphere
+float sky_r = 212.0; float sky_g = 154.0; float sky_b = 118.0;
+float fog_r = 224.0; float fog_g = 166.0; float fog_b = 128.0;
+float sun_r = 255.0; float sun_g = 204.0; float sun_b = 142.0;
+float sun_dx = -0.78; float sun_dy = -0.28; float sun_dz = -0.56;
+float sun_int = 1.05;
+float amb_r = 122.0; float amb_g = 96.0;  float amb_b = 112.0;
+float amb_int = 0.85;
+float cld_r = 255.0; float cld_g = 228.0; float cld_b = 198.0;
+float wat_r = 98.0;  float wat_g = 172.0; float wat_b = 198.0;
+float star_vis = 0.0;
+
+hud.TuningState st;
+int  gen_id   = 1;
+int  last_cx  = -999999;
+int  last_cz  = -999999;
+bool force_map = true;
 
 class Chunk {
-    int      gx;
-    int      gz;
-    int      pending_gx;
-    int      pending_gz;
+    int      gx, gz;
+    int      lod;
+    int      gen_id;
+    int      pending_gx, pending_gz, pending_lod, pending_gen;
     bool     has_mesh;
     bool     pending;
     g3d.Mesh mesh;
 }
 
-class ChunkReq {
-    int gx;
-    int gz;
+struct CloudPuff {
+    float ox, oy, oz;
+    float sx, sy, sz;
 }
 
-class ChunkData {
-    int     gx;
-    int     gz;
-    float[] verts;
+struct StarPt {
+    float dx, dy, dz;
+    float sz;
 }
 
 Chunk[]      chunks;
-int[]        shared_tris;
+CloudPuff[]  clouds;
+StarPt[]     stars;
+int[]        shared_tris_hi;
+int[]        shared_tris_lo;
 MessageQueue worker_io;
 
-// ---------------------------------------------------------------------------
-// Procedural terrain and texture
-// ---------------------------------------------------------------------------
-
-// Matches the noise_grid2 layers in build_chunk_verts so camera height
-// tracking matches the terrain surface exactly.
-float terrain_height(float x, float z) {
-    float u = x * 0.014;
-    float v = z * 0.014;
-    float hills      = math.fbm2(u, v, 5, 2.0, 0.55, 1234);
-    float ridges     = math.ridged2(u * 0.38, v * 0.38, 5, 2.0, 0.62, 9337);
-    float turbulence = math.billow2(u * 2.0, v * 2.0, 4, 2.0, 0.50, 777);
-    return hills * 14.0 + ridges * 26.0 * (0.25 + 0.75 * turbulence);
-}
-
-void! write_noise_texture(string dir_path, string filename) {
-    // Generate a tileable 128x128 detail noise grid with loki:math.
-    f32[] grid = math.noise_grid2(128, 128, 0.05, .TileableFbm, 4, 2.0, 0.55, 0.0, 0.0, 4242);
-
-    // Pack as a fast binary P6 PPM (180..255 brightness so it adds subtle grain
-    // on top of the terrain vertex colours rather than darkening them to black).
-    u8[] rgb = make(u8[], grid.len * 3);
-    for (int i = 0; i < grid.len; i++) {
-        float v01 = clamp(float(grid[i]) * 0.5 + 0.5, 0.0, 1.0);
-        u8 p = u8(180.0 + v01 * 75.0);
-        rgb[i * 3]     = p;
-        rgb[i * 3 + 1] = p;
-        rgb[i * 3 + 2] = p;
-    }
-
-    auto dir = try fs.local(dir_path);
-    auto f = try dir.create(filename, "w");
-    defer f.close();
-    try f.write(binary("P6\n128 128\n255\n") + binary(rgb));
-}
-
-// ---------------------------------------------------------------------------
-// Fast chunk mesh building (shared indices + native noise_grid2 + worker thread)
-// ---------------------------------------------------------------------------
-
-int[] make_shared_tris(int n) {
-    int[] tris = make(int[], n * n * 6);
-    int k = 0;
-    for (int j = 0; j < n; j++) {
-        for (int i = 0; i < n; i++) {
-            int a = j * (n + 1) + i;
-            int b = a + 1;
-            int c = a + (n + 1);
-            int d = c + 1;
-            // Counter-clockwise viewed from above (+Y normal).
-            tris[k]     = a; tris[k + 1] = d; tris[k + 2] = b;
-            tris[k + 3] = a; tris[k + 4] = c; tris[k + 5] = d;
-            k += 6;
-        }
-    }
-    return tris;
-}
-
-float[] build_chunk_verts(int gx, int gz) {
-    int   n    = RES;
-    int   gw   = n + 3; // 1-sample border on each side for finite-difference normals
-    float step = TILE / float(n);
-    float half = TILE * 0.5;
-    float ox   = float(gx) * TILE;
-    float oz   = float(gz) * TILE;
-    float x0   = ox - half - step;
-    float z0   = oz - half - step;
-
-    // Generate all noise layers in native Odin speed via noise_grid2.
-    f32[] hills  = math.noise_grid2(gw, gw, step * 0.014,        .Fbm,    5, 2.0, 0.55, x0 * 0.014,        z0 * 0.014,        1234);
-    f32[] ridges = math.noise_grid2(gw, gw, step * 0.014 * 0.38, .Ridged, 5, 2.0, 0.62, x0 * 0.014 * 0.38, z0 * 0.014 * 0.38, 9337);
-    f32[] turb   = math.noise_grid2(gw, gw, step * 0.014 * 2.0,  .Billow, 4, 2.0, 0.50, x0 * 0.014 * 2.0,  z0 * 0.014 * 2.0,  777);
-    f32[] rock   = math.noise_grid2(n + 1, n + 1, step * 0.12,   .Billow, 3, 2.0, 0.60, (ox - half) * 0.12, (oz - half) * 0.12, 123);
-
-    float[] hgrid = make(float[], gw * gw);
-    for (int k = 0; k < gw * gw; k++) {
-        hgrid[k] = float(hills[k]) * 14.0 + float(ridges[k]) * 26.0 * (0.25 + 0.75 * float(turb[k]));
-    }
-
-    int     vcount = (n + 1) * (n + 1);
-    float[] verts  = make(float[], vcount * 12);
-    float   inv_n  = 1.0 / float(n);
-    float   ny_val = 2.0 * step;
-    int     vo     = 0;
-
-    for (int j = 0; j <= n; j++) {
-        float lz = -half + step * float(j);
-        float uv = float(j) * inv_n;
-        int   row_g = (j + 1) * gw;
-        int   row_r = j * (n + 1);
-
-        for (int i = 0; i <= n; i++) {
-            int   gi = row_g + (i + 1);
-            float h  = hgrid[gi];
-
-            float nx = hgrid[gi - 1] - hgrid[gi + 1];
-            float ny = ny_val;
-            float nz = hgrid[gi - gw] - hgrid[gi + gw];
-            float inv_len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
-            nx *= inv_len;
-            ny *= inv_len;
-            nz *= inv_len;
-
-            // Seamless procedural vertex colours: grass, rock, snow.
-            float h01   = clamp(h / MAX_H, 0.0, 1.0);
-            float slope = 1.0 - clamp(ny, 0.0, 1.0);
-            float rk    = float(rock[row_r + i]);
-
-            float grass = clamp(1.0 - h01 * 1.35 - slope * 0.9, 0.0, 1.0);
-            float snow  = clamp(h01 * 1.65 - 0.42, 0.0, 1.0);
-            float rocky = clamp(0.78 - h01 * 0.55 + slope * 0.55 + rk * 0.25, 0.0, 1.0);
-
-            float r = grass * 0.22 + snow * 0.95 + rocky * 0.48;
-            float g = grass * 0.48 + snow * 0.97 + rocky * 0.43;
-            float b = grass * 0.20 + snow * 1.00 + rocky * 0.38;
-
-            verts[vo]      = -half + step * float(i);
-            verts[vo + 1]  = h;
-            verts[vo + 2]  = lz;
-            verts[vo + 3]  = nx;
-            verts[vo + 4]  = ny;
-            verts[vo + 5]  = nz;
-            verts[vo + 6]  = float(i) * inv_n;
-            verts[vo + 7]  = uv;
-            verts[vo + 8]  = clamp(r, 0.0, 1.0);
-            verts[vo + 9]  = clamp(g, 0.0, 1.0);
-            verts[vo + 10] = clamp(b, 0.0, 1.0);
-            verts[vo + 11] = 1.0;
-            vo += 12;
-        }
-    }
-    return verts;
-}
-
-void chunk_worker(MessageQueue io, Any state) {
-    while (true) {
-        Any msg = io.recv();
-        if (msg == null) break;
-        ChunkReq req = ChunkReq(msg);
-        float[] verts = build_chunk_verts(req.gx, req.gz);
-        if (!io.send(ChunkData{req.gx, req.gz, verts})) break;
-    }
-}
-
 int chunk_slot(int gx, int gz) {
-    int sx = ((gx % GRID) + GRID) % GRID;
-    int sz = ((gz % GRID) + GRID) % GRID;
-    return sz * GRID + sx;
+    int sx = ((gx % terrain.GRID) + terrain.GRID) % terrain.GRID;
+    int sz = ((gz % terrain.GRID) + terrain.GRID) % terrain.GRID;
+    return sz * terrain.GRID + sx;
 }
 
-void request_missing_chunks() {
-    int cx = int(floor((cam_x + TILE * 0.5) / TILE));
-    int cz = int(floor((cam_z + TILE * 0.5) / TILE));
-    if (cx == last_cx && cz == last_cz) return;
+void request_missing_chunks(bool force) {
+    int cx = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
+    int cz = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
+    if (!force && cx == last_cx && cz == last_cz) return;
     last_cx = cx;
     last_cz = cz;
 
-    for (int dz = -HALF_GRID; dz <= HALF_GRID; dz++) {
-        for (int dx = -HALF_GRID; dx <= HALF_GRID; dx++) {
-            int gx = cx + dx;
-            int gz = cz + dz;
+    for (int dz = -terrain.HALF_GRID; dz <= terrain.HALF_GRID; dz++) {
+        for (int dx = -terrain.HALF_GRID; dx <= terrain.HALF_GRID; dx++) {
+            int gx  = cx + dx;
+            int gz  = cz + dz;
+            int lod = (iabs(dx) <= 1 && iabs(dz) <= 1) ? 0 : 1;
             Chunk c = chunks[chunk_slot(gx, gz)];
-            bool already_loaded  = c.has_mesh && c.gx == gx && c.gz == gz;
-            bool already_pending = c.pending && c.pending_gx == gx && c.pending_gz == gz;
-            if (!already_loaded && !already_pending) {
-                c.pending = true;
-                c.pending_gx = gx;
-                c.pending_gz = gz;
-                worker_io.send(ChunkReq{gx, gz});
+            bool loaded  = c.has_mesh && c.gx == gx && c.gz == gz && c.lod == lod && c.gen_id == gen_id;
+            bool pending = c.pending && c.pending_gx == gx && c.pending_gz == gz && c.pending_lod == lod && c.pending_gen == gen_id;
+            if (!loaded && !pending) {
+                c.pending     = true;
+                c.pending_gx  = gx;
+                c.pending_gz  = gz;
+                c.pending_lod = lod;
+                c.pending_gen = gen_id;
+                worker_io.send(terrain.ChunkReq{
+                    .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .cfg = st.cfg
+                });
             }
         }
     }
 }
 
+void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
+    if (c.mesh != null) g3d.free_mesh(c.mesh);
+    c.gx       = cd.gx;
+    c.gz       = cd.gz;
+    c.lod      = cd.lod;
+    c.gen_id   = cd.gen_id;
+    c.has_mesh = true;
+    c.pending  = false;
+    if (cd.tris.len > 0) {
+        c.mesh = g3d.mesh(cd.verts, cd.tris);
+    } else if (cd.lod == 0) {
+        c.mesh = g3d.mesh(cd.verts, shared_tris_hi);
+    } else {
+        c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
+    }
+}
+
 void poll_ready_chunks() {
-    // Upload at most 2 completed chunks per frame to keep frame times flat.
     int uploaded = 0;
-    while (uploaded < 2) {
+    while (uploaded < 3) {
         Any msg = worker_io.try_recv();
         if (msg == null) break;
-        ChunkData cd = ChunkData(msg);
+        terrain.ChunkData cd = terrain.ChunkData(msg);
         Chunk c = chunks[chunk_slot(cd.gx, cd.gz)];
-        // Ignore stale chunks if the camera moved past them before they finished.
-        if (c.pending && c.pending_gx == cd.gx && c.pending_gz == cd.gz) {
-            if (c.mesh != null) g3d.free_mesh(c.mesh);
-            c.gx = cd.gx;
-            c.gz = cd.gz;
-            c.has_mesh = true;
-            c.pending = false;
-            c.mesh = g3d.mesh(cd.verts, shared_tris);
+        if (c.pending && c.pending_gx == cd.gx && c.pending_gz == cd.gz &&
+            c.pending_lod == cd.lod && c.pending_gen == cd.gen_id) {
+            upload_chunk_data(c, cd);
             uploaded += 1;
         }
     }
 }
 
+void init_sky_objects() {
+    math.Rng rng = math.rng(7070);
+    for (int i = 0; i < 32; i++) {
+        clouds.push(CloudPuff{
+            .ox = rng.next_range(-210.0, 210.0),
+            .oy = rng.next_range(-6.0, 14.0),
+            .oz = rng.next_range(-210.0, 210.0),
+            .sx = rng.next_range(22.0, 52.0),
+            .sy = rng.next_range(3.5, 7.5),
+            .sz = rng.next_range(18.0, 42.0),
+        });
+    }
+    for (int i = 0; i < 65; i++) {
+        float az  = rng.next_range(0.0, TAU);
+        float el  = rng.next_range(0.16, 1.38);
+        float cel = cos(el);
+        stars.push(StarPt{
+            .dx = sin(az) * cel,
+            .dy = sin(el),
+            .dz = -cos(az) * cel,
+            .sz = rng.next_range(0.55, 1.25),
+        });
+    }
+}
+
+string sky_name(int mode) {
+    switch (mode) {
+        case 0: return "Golden Hour";
+        case 1: return "Alpine Midday";
+        case 2: return "Sunset Dusk";
+        case 3: return "Moonlit Night";
+    }
+    return "Sky";
+}
+
+void update_atmosphere(float dt) {
+    if (st.auto_cycle) {
+        sky_phase += dt * 0.045;
+        st.sky_mode = int(floor(sky_phase)) % 4;
+    }
+
+    float t_sr = 212.0; float t_sg = 154.0; float t_sb = 118.0;
+    float t_fr = 224.0; float t_fg = 164.0; float t_fb = 128.0;
+    float t_lr = 255.0; float t_lg = 204.0; float t_lb = 142.0;
+    float t_dx = -0.78; float t_dy = -0.28; float t_dz = -0.56;
+    float t_li = 1.05;
+    float t_ar = 122.0; float t_ag = 96.0;  float t_ab = 112.0; float t_ai = 0.85;
+    float t_cr = 255.0; float t_cg = 228.0; float t_cb = 198.0;
+    float t_wr = 98.0;  float t_wg = 172.0; float t_wb = 198.0;
+    float t_st = 0.0;
+
+    switch (st.sky_mode) {
+        case 1: // Alpine Midday
+            t_sr = 104.0; t_sg = 166.0; t_sb = 232.0;
+            t_fr = 154.0; t_fg = 196.0; t_fb = 236.0;
+            t_lr = 255.0; t_lg = 250.0; t_lb = 236.0;
+            t_dx = -0.42; t_dy = -0.84; t_dz = -0.34;
+            t_li = 1.00;
+            t_ar = 118.0; t_ag = 146.0; t_ab = 182.0; t_ai = 0.92;
+            t_cr = 250.0; t_cg = 252.0; t_cb = 255.0;
+            t_wr = 52.0;  t_wg = 168.0; t_wb = 214.0;
+            t_st = 0.0;
+        case 2: // Sunset Dusk
+            t_sr = 144.0; t_sg = 70.0;  t_sb = 98.0;
+            t_fr = 216.0; t_fg = 114.0; t_fb = 88.0;
+            t_lr = 255.0; t_lg = 142.0; t_lb = 84.0;
+            t_dx = -0.86; t_dy = -0.18; t_dz = -0.48;
+            t_li = 0.98;
+            t_ar = 96.0;  t_ag = 66.0;  t_ab = 104.0; t_ai = 0.80;
+            t_cr = 248.0; t_cg = 166.0; t_cb = 142.0;
+            t_wr = 112.0; t_wg = 98.0;  t_wb = 142.0;
+            t_st = 0.35;
+        case 3: // Moonlit Night
+            t_sr = 12.0;  t_sg = 19.0;  t_sb = 44.0;
+            t_fr = 18.0;  t_fg = 28.0;  t_fb = 58.0;
+            t_lr = 142.0; t_lg = 176.0; t_lb = 242.0;
+            t_dx = 0.45;  t_dy = -0.72; t_dz = 0.52;
+            t_li = 0.65;
+            t_ar = 32.0;  t_ag = 46.0;  t_ab = 82.0;  t_ai = 0.72;
+            t_cr = 68.0;  t_cg = 84.0;  t_cb = 124.0;
+            t_wr = 26.0;  t_wg = 54.0;  t_wb = 96.0;
+            t_st = 1.0;
+    }
+
+    float k = clamp(dt * 1.8, 0.0, 1.0);
+    sky_r  = lerp(sky_r,  t_sr, k); sky_g  = lerp(sky_g,  t_sg, k); sky_b  = lerp(sky_b,  t_sb, k);
+    fog_r  = lerp(fog_r,  t_fr, k); fog_g  = lerp(fog_g,  t_fg, k); fog_b  = lerp(fog_b,  t_fb, k);
+    sun_r  = lerp(sun_r,  t_lr, k); sun_g  = lerp(sun_g,  t_lg, k); sun_b  = lerp(sun_b,  t_lb, k);
+    sun_dx = lerp(sun_dx, t_dx, k); sun_dy = lerp(sun_dy, t_dy, k); sun_dz = lerp(sun_dz, t_dz, k);
+    sun_int  = lerp(sun_int,  t_li, k);
+    amb_r    = lerp(amb_r,    t_ar, k); amb_g = lerp(amb_g, t_ag, k); amb_b = lerp(amb_b, t_ab, k);
+    amb_int  = lerp(amb_int,  t_ai, k);
+    cld_r    = lerp(cld_r,    t_cr, k); cld_g = lerp(cld_g, t_cg, k); cld_b = lerp(cld_b, t_cb, k);
+    wat_r    = lerp(wat_r,    t_wr, k); wat_g = lerp(wat_g, t_wg, k); wat_b = lerp(wat_b, t_wb, k);
+    star_vis = lerp(star_vis, t_st, k);
+}
+
 // ---------------------------------------------------------------------------
-// Window and frame loop
+// Lifecycle: init, frame, shutdown
 // ---------------------------------------------------------------------------
 
 Texture load_texture_or_null(string path) {
-    Texture t = load_texture(path) catch (e) {
-        print("could not load generated texture:", e.message);
-        return null;
-    };
-    return t;
+    return load_texture(path) catch null;
 }
 
 bool! init() {
@@ -282,117 +281,378 @@ bool! init() {
         return false;
     };
 
-    view = try gpu.window_target(4);
-    hud = load_font(DIR + "font.ttf", 18) catch null;
+    view     = try gpu.window_target(4);
+    hud_font = load_font(DIR + "font.ttf", 15) catch null;
 
-    write_noise_texture(DIR, "terrain_noise.ppm") catch (e) {
-        print("could not write generated texture:", e.message);
+    st = hud.TuningState{
+        .cfg          = terrain.default_config(),
+        .fog_far      = 245.0,
+        .cruise_speed = 38.0,
+        .cloud_alt    = 74.0,
+        .sky_mode     = 0,
+        .autopilot    = true,
+        .chase_cam    = true,
+        .auto_cycle   = false,
+        .wireframe    = false,
+        .show_hud     = true,
+        .show_panel   = false,
+    };
+
+    terrain.write_terrain_texture(DIR, "terrain_noise.ppm") catch (e) {
+        print("could not write terrain texture:", e.message);
+        return false;
+    };
+    terrain.write_water_texture(DIR, "water_noise.ppm") catch (e) {
+        print("could not write water texture:", e.message);
         return false;
     };
 
     terrain_tex = load_texture_or_null(DIR + "terrain_noise.ppm");
-    if (terrain_tex != null) {
-        ground_mat = g3d.textured(terrain_tex);
-    } else {
-        ground_mat = g3d.material(255, 255, 255);
-    }
-    ground_mat.smooth = true;
+    ground_mat  = (terrain_tex != null) ? g3d.textured(terrain_tex) : g3d.material(255, 255, 255);
+    ground_mat.smooth    = true;
+    ground_mat.specular  = 0.08;
+    ground_mat.shininess = 18.0;
 
-    shared_tris = make_shared_tris(RES);
-    for (int i = 0; i < GRID * GRID; i++) chunks.push(Chunk{});
+    water_tex = load_texture_or_null(DIR + "water_noise.ppm");
+    water_mat = (water_tex != null) ? g3d.textured(water_tex) : g3d.material(80, 165, 210);
+    water_mat.smooth    = true;
+    water_mat.a         = 192;
+    water_mat.specular  = 0.75;
+    water_mat.shininess = 96.0;
 
-    // Synchronously build the initial 5x5 grid once (~50ms total) so frame 1 is full.
-    int cx0 = int(floor((cam_x + TILE * 0.5) / TILE));
-    int cz0 = int(floor((cam_z + TILE * 0.5) / TILE));
-    for (int dz = -HALF_GRID; dz <= HALF_GRID; dz++) {
-        for (int dx = -HALF_GRID; dx <= HALF_GRID; dx++) {
+    cloud_top_mat = g3d.material(255, 236, 214);
+    cloud_top_mat.a = 165;
+    cloud_top_mat.specular = 0.0;
+    cloud_bot_mat = g3d.material(212, 186, 174);
+    cloud_bot_mat.a = 140;
+    cloud_bot_mat.specular = 0.0;
+
+    sun_mat  = g3d.material(255, 240, 195);
+    sun_mat.unlit = true;
+    star_mat = g3d.material(230, 240, 255);
+    star_mat.unlit = true;
+
+    water_mesh = g3d.plane(terrain.TILE * float(terrain.GRID + 1), terrain.TILE * float(terrain.GRID + 1), 38.0);
+    cloud_mesh = g3d.box(1.0, 1.0, 1.0);
+    sun_mesh   = g3d.sphere(10.5, 24);
+    star_mesh  = g3d.box(1.0, 1.0, 1.0);
+    init_sky_objects();
+
+    shared_tris_hi = terrain.make_grid_tris(terrain.RES_HI);
+    shared_tris_lo = terrain.make_grid_tris(terrain.RES_LO);
+    for (int i = 0; i < terrain.GRID * terrain.GRID; i++) chunks.push(Chunk{});
+
+    // Synchronously build the inner 3x3 high-LOD chunks so frame 1 is instant & rich,
+    // then stream the outer ring immediately on the worker thread!
+    int cx0 = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
+    int cz0 = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
             int gx = cx0 + dx;
             int gz = cz0 + dz;
             Chunk c = chunks[chunk_slot(gx, gz)];
-            c.gx = gx;
-            c.gz = gz;
-            c.has_mesh = true;
-            c.mesh = g3d.mesh(build_chunk_verts(gx, gz), shared_tris);
+            terrain.ChunkData cd = terrain.build_chunk(gx, gz, 0, gen_id, st.cfg);
+            upload_chunk_data(c, cd);
         }
     }
-    last_cx = cx0;
-    last_cz = cz0;
 
-    // Stream all future chunks asynchronously on a worker thread.
-    worker_io = spawn(chunk_worker, null);
+    py = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 18.0;
+    prev_py = py;
+
+    worker_io = spawn(terrain.chunk_worker, null);
+    request_missing_chunks(true); // queues the outer 40 LOD chunks asynchronously!
+
+    glider.init();
+    glider.reset_rings(px, pz, yaw, st.cfg);
+    sound.init();
+    hud.init(hud_font);
     return true;
 }
 
 bool frame(float dt) {
-    clock += dt;
+    float step_dt = min(dt, 0.05);
+    clock += step_dt;
     shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
 
     while (poll_event(ev)) {
+        hud.feed_ui_event(ev, st.show_panel);
         switch (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.W) wire = !wire;
+                if (ev.repeat) break;
+                if (hud.wants_keyboard(st.show_panel) && ev.key != Key.Escape && ev.key != Key.O) break;
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .V:      st.wireframe = !st.wireframe;
+                    case .H:      st.show_hud  = !st.show_hud;
+                    case .O:      st.show_panel = !st.show_panel;
+                    case .U:      st.autopilot = !st.autopilot;
+                    case .Tab:    st.chase_cam = !st.chase_cam;
+                    case .R:
+                        glider.rings_enabled = !glider.rings_enabled;
+                        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+                    case .M:
+                        sound.toggle_music();
+                    case .T:
+                        st.auto_cycle = false;
+                        st.sky_mode = (st.sky_mode + 1) % 4;
+                    case .C:
+                        st.auto_cycle = !st.auto_cycle;
+                        sky_phase = float(st.sky_mode);
+                }
         }
     }
 
-    float speed = BASE_SPEED;
-    float turn = 0;
-    if (key_down(Key.A)) turn -= 1.5;
-    if (key_down(Key.D)) turn += 1.5;
-    if (key_down(Key.Space)) speed = 0;
-
-    if (gamepad.connected(0)) {
-        turn += gamepad.axis(0, gamepad.Axis.RightX) * 1.5;
-        speed = 15.0 + gamepad.axis(0, gamepad.Axis.RightTrigger) * 45.0;
+    // Handle live terrain slider changes from the loki:ui drawer
+    if (st.regen_requested) {
+        st.regen_requested = false;
+        gen_id += 1;
+        force_map = true;
+        request_missing_chunks(true);
+        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
     }
 
-    yaw += (turn + 0.12) * dt;
+    // --- Flight controls (right-handed Y-up: A=left, D=right, W=up, S=down) ---
+    float turn_in  = 0.0;
+    float pitch_in = 0.0;
+    bool boost = false;
+    bool brake = false;
 
-    cam_x += sin(yaw) * speed * dt;
-    cam_z += cos(yaw) * speed * dt;
+    if (!hud.wants_keyboard(st.show_panel)) {
+        if (key_down(Key.A) || key_down(Key.Left))  turn_in  -= 1.0;
+        if (key_down(Key.D) || key_down(Key.Right)) turn_in  += 1.0;
+        if (key_down(Key.W) || key_down(Key.Up))    pitch_in += 1.0;
+        if (key_down(Key.S) || key_down(Key.Down))  pitch_in -= 1.0;
+        boost = key_down(Key.LShift) || key_down(Key.RShift);
+        brake = key_down(Key.Space);
+    }
 
-    request_missing_chunks();
+    if (gamepad.connected(0)) {
+        float gx = gamepad.axis(0, gamepad.Axis.LeftX);
+        float gy = gamepad.axis(0, gamepad.Axis.LeftY);
+        float rx = gamepad.axis(0, gamepad.Axis.RightX);
+        if (abs(gx) > 0.12) turn_in  += gx;
+        if (abs(rx) > 0.12) turn_in  += rx;
+        if (abs(gy) > 0.12) pitch_in -= gy;
+        if (gamepad.axis(0, gamepad.Axis.RightTrigger) > 0.25) boost = true;
+        if (gamepad.axis(0, gamepad.Axis.LeftTrigger)  > 0.25) brake = true;
+    }
+
+    if (abs(pitch_in) > 0.1) st.autopilot = false;
+
+    float target_yaw_vel = turn_in * 1.48;
+    if (st.autopilot && abs(turn_in) < 0.05) {
+        if (glider.rings_enabled && glider.rings.len > 0) {
+            // Scenic autopilot gently steers through the Sky Rings!
+            glider.SkyRing r0 = glider.rings[0];
+            float want_yaw = atan2(r0.x - px, -(r0.z - pz));
+            float diff = wrap(want_yaw - yaw + PI, 0.0, TAU) - PI;
+            target_yaw_vel = clamp(diff * 1.4, -0.95, 0.95);
+        } else {
+            target_yaw_vel = sin(clock * 0.17) * 0.24;
+        }
+    }
+    yaw_vel += (target_yaw_vel - yaw_vel) * clamp(step_dt * 4.8, 0.0, 1.0);
+    yaw += yaw_vel * step_dt;
+
+    float target_bank = clamp(yaw_vel * 0.48, -0.68, 0.68);
+    bank += (target_bank - bank) * clamp(step_dt * 5.2, 0.0, 1.0);
+
+    float target_speed = st.cruise_speed + glider.boost_burst * 24.0;
+    if (boost) target_speed = BOOST_SPEED + glider.boost_burst * 16.0;
+    if (brake) target_speed = 0.0;
+    speed += (target_speed - speed) * clamp(step_dt * 3.8, 0.0, 1.0);
+
+    float boost_ratio = clamp((speed - st.cruise_speed) / max(BOOST_SPEED - st.cruise_speed, 1.0), 0.0, 1.0);
+    float target_fov  = 68.0 + boost_ratio * 15.0;
+    fov_cur += (target_fov - fov_cur) * clamp(step_dt * 4.2, 0.0, 1.0);
+
+    float fwd_x   = sin(yaw);
+    float fwd_z   = -cos(yaw);
+    float right_x = cos(yaw);
+    float right_z = sin(yaw);
+
+    float ground_here  = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+    float ground_ahead = max(terrain.terrain_height(px + fwd_x * 26.0, pz + fwd_z * 26.0, st.cfg), st.cfg.water_level);
+    float floor_y      = max(ground_here, ground_ahead * 0.88) + 4.8;
+
+    prev_py = py;
+    if (st.autopilot) {
+        float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
+        if (glider.rings_enabled && glider.rings.len > 0) {
+            desired_y = max(glider.rings[0].y, floor_y + 1.5);
+        }
+        float dy = desired_y - py;
+        float target_pitch = clamp(dy * 0.04, -0.38, 0.45);
+        pitch += (target_pitch - pitch) * clamp(step_dt * 2.8, 0.0, 1.0);
+        px += fwd_x * speed * step_dt;
+        pz += fwd_z * speed * step_dt;
+        py += dy * clamp(step_dt * 2.5, 0.0, 1.0);
+    } else {
+        float target_pv = pitch_in * 1.18;
+        pitch_vel += (target_pv - pitch_vel) * clamp(step_dt * 6.0, 0.0, 1.0);
+        if (abs(pitch_in) < 0.05) {
+            pitch *= (1.0 - clamp(step_dt * 0.32, 0.0, 1.0));
+        }
+        pitch = clamp(pitch + pitch_vel * step_dt, -0.78, 0.78);
+
+        float cp = cos(pitch);
+        px += fwd_x * cp * speed * step_dt;
+        pz += fwd_z * cp * speed * step_dt;
+        py += sin(pitch) * speed * step_dt;
+
+        if (py < floor_y) {
+            py += (floor_y - py) * clamp(step_dt * 8.0, 0.0, 1.0);
+            if (pitch < 0.0) pitch *= 0.85;
+        }
+        py = clamp(py, st.cfg.water_level + 2.4, 118.0);
+    }
+
+    float dive_rate = (py - prev_py) / max(step_dt, 0.001);
+    if (glider.update_rings(step_dt, px, py, pz, yaw, st.cfg)) {
+        sound.play_ring_chime(glider.ring_combo);
+    }
+    glider.record_trail(px, py, pz, yaw, pitch, bank);
+    sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode);
+
+    request_missing_chunks(false);
     poll_ready_chunks();
+    update_atmosphere(step_dt);
 
-    // Smoothly follow the noise height.
-    float ground_y = terrain_height(cam_x, cam_z);
-    float target_y = ground_y + 12.0 + sin(clock * 0.55) * 2.5;
-    float blend = clamp(dt * 2.5, 0.0, 1.0);
-    cam_y += (target_y - cam_y) * blend;
+    // Camera setup: 3rd-person Chase Cam behind the banking glider vs 1st-person Cockpit Cam
+    float cp = cos(pitch);
+    float lx = fwd_x * cp;
+    float ly = sin(pitch);
+    float lz = fwd_z * cp;
 
-    g3d.Camera cam = g3d.Camera{
-        .x = cam_x,
-        .y = cam_y,
-        .z = cam_z,
-        .tx = cam_x + sin(yaw) * 30.0,
-        .ty = ground_y + 2.0,
-        .tz = cam_z + cos(yaw) * 30.0,
-        .fov = 68,
-        .far = 360,
-    };
+    g3d.Camera cam;
+    if (st.chase_cam) {
+        float back = 10.5 + boost_ratio * 2.2;
+        float up_off = 2.9 - pitch * 1.4;
+        cam = g3d.Camera{
+            .x   = px - lx * back - right_x * bank * 2.4,
+            .y   = max(py - ly * back + up_off, ground_here + 2.0),
+            .z   = pz - lz * back - right_z * bank * 2.4,
+            .tx  = px + lx * 26.0 + right_x * bank * 3.5,
+            .ty  = py + ly * 26.0 - 0.8,
+            .tz  = pz + lz * 26.0 + right_z * bank * 3.5,
+            .fov = fov_cur,
+            .far = 480.0,
+        };
+    } else {
+        cam = g3d.Camera{
+            .x   = px + right_x * bank * 1.2,
+            .y   = py,
+            .z   = pz + right_z * bank * 1.2,
+            .tx  = px + lx * 32.0 + right_x * bank * 5.0,
+            .ty  = py + ly * 32.0 - 1.5,
+            .tz  = pz + lz * 32.0 + right_z * bank * 5.0,
+            .fov = fov_cur,
+            .far = 480.0,
+        };
+    }
 
-    g3d.begin(view, cam, 52, 74, 112);
-    g3d.fog(52, 74, 112, 45, 145);
-    g3d.sun(-0.45, -0.85, -0.30, 255, 238, 210, 0.92);
-    g3d.ambient(75, 95, 120, 1.0);
+    g3d.begin(view, cam, int(sky_r), int(sky_g), int(sky_b));
+    g3d.sun(sun_dx, sun_dy, sun_dz, int(sun_r), int(sun_g), int(sun_b), sun_int);
+    g3d.ambient(int(amb_r), int(amb_g), int(amb_b), amb_int);
 
-    ground_mat.wireframe = wire;
+    // 1. Night stars (drawn before fog so they stay crisp at any fog distance)
+    if (star_vis > 0.04) {
+        star_mat.r = int(lerp(sky_r, 235.0, star_vis));
+        star_mat.g = int(lerp(sky_g, 242.0, star_vis));
+        star_mat.b = int(lerp(sky_b, 255.0, star_vis));
+        for (StarPt sp : stars) {
+            g3d.draw(
+                star_mesh,
+                g3d.Transform{
+                    .x = cam.x + sp.dx * 270.0,
+                    .y = cam.y + sp.dy * 270.0,
+                    .z = cam.z + sp.dz * 270.0,
+                    .scale = sp.sz,
+                },
+                star_mat
+            );
+        }
+    }
 
+    // 2. Glowing Sun / Moon disc (also un-fogged so it shines above the horizon)
+    sun_mat.r = int(sun_r);
+    sun_mat.g = int(clamp(sun_g + 25.0, 0.0, 255.0));
+    sun_mat.b = int(clamp(sun_b + 35.0, 0.0, 255.0));
+    g3d.draw(
+        sun_mesh,
+        g3d.Transform{
+            .x = cam.x - sun_dx * 240.0,
+            .y = cam.y - sun_dy * 240.0,
+            .z = cam.z - sun_dz * 240.0,
+            .scale = 1.0,
+        },
+        sun_mat
+    );
+
+    // Enable atmospheric depth fog for terrain, glider, rings, water, and clouds
+    g3d.fog(int(fog_r), int(fog_g), int(fog_b), st.fog_far * 0.42, st.fog_far);
+
+    // 3. 7x7 LOD multi-biome terrain chunks (inner 3x3 include baked pines & boulders)
+    ground_mat.wireframe = st.wireframe;
     for (Chunk c : chunks) {
         if (c.mesh != null) {
             g3d.draw(
                 c.mesh,
-                g3d.Transform{
-                    .x = float(c.gx) * TILE,
-                    .y = 0.0,
-                    .z = float(c.gz) * TILE,
-                    .scale = 1.0,
-                },
+                g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0},
                 ground_mat
             );
         }
+    }
+
+    // 4. 3rd-person glider + wingtip trails & Sky Rings
+    if (st.chase_cam) {
+        glider.draw_glider(px, py, pz, yaw, pitch, bank, boost_ratio);
+    }
+    glider.draw_rings(clock);
+
+    // 5. Shimmering translucent water plane
+    water_mat.r = int(wat_r);
+    water_mat.g = int(wat_g);
+    water_mat.b = int(wat_b);
+    water_mat.wireframe = st.wireframe;
+    float snap_x = floor(px / terrain.TILE) * terrain.TILE + sin(clock * 0.35) * 1.2;
+    float snap_z = floor(pz / terrain.TILE) * terrain.TILE + cos(clock * 0.28) * 1.2;
+    g3d.draw(
+        water_mesh,
+        g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0},
+        water_mat
+    );
+
+    // 6. Multi-layer sunlit/shaded drifting cloud deck
+    cloud_top_mat.r = int(cld_r);
+    cloud_top_mat.g = int(cld_g);
+    cloud_top_mat.b = int(cld_b);
+    cloud_top_mat.wireframe = st.wireframe;
+    cloud_bot_mat.r = int(cld_r * 0.80);
+    cloud_bot_mat.g = int(cld_g * 0.78);
+    cloud_bot_mat.b = int(cld_b * 0.84);
+    cloud_bot_mat.wireframe = st.wireframe;
+
+    float span = 420.0;
+    float half_span = span * 0.5;
+    float drift = clock * 4.5;
+    for (CloudPuff p : clouds) {
+        float rx = wrap(p.ox + drift - px + half_span, 0.0, span) - half_span;
+        float rz = wrap(p.oz + drift * 0.35 - pz + half_span, 0.0, span) - half_span;
+        float cy = st.cloud_alt + p.oy;
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx, .y = cy, .z = pz + rz, .sx = p.sx, .sy = p.sy * 0.6, .sz = p.sz},
+            cloud_bot_mat
+        );
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx + 2.0, .y = cy + p.sy * 0.45, .z = pz + rz - 1.5,
+                          .sx = p.sx * 0.72, .sy = p.sy * 0.75, .sz = p.sz * 0.72},
+            cloud_top_mat
+        );
     }
 
     g3d.end();
@@ -401,13 +661,15 @@ bool frame(float dt) {
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
 
-    hud_text(format("Endless Noise Fly  ({:.0f} fps)  -  A/D turn, Space pause, W wireframe, Esc quit", shown_fps),
-             12, 12, 230, 235, 245);
-    hud_text(format("chunk: {}, {}", last_cx, last_cz),
-             12, float(window_height()) - 26, 165, 180, 210);
-    if (gamepad.connected(0)) {
-        hud_text("gamepad: " + gamepad.name(0), 12, 34, 150, 220, 150);
+    if (st.show_hud) {
+        hud.draw_aviator_hud(
+            step_dt, px, py, pz, yaw, pitch, bank, speed,
+            ground_here, shown_fps, sky_name(st.sky_mode),
+            st, cam, view, force_map
+        );
+        force_map = false;
     }
+    hud.draw_tuning_drawer(step_dt, st);
 
     present();
     return true;
@@ -415,17 +677,16 @@ bool frame(float dt) {
 
 void shutdown() {
     if (worker_io != null) worker_io.close();
+    sound.shutdown();
+    glider.shutdown();
+    hud.shutdown();
     if (terrain_tex != null) free_texture(terrain_tex);
+    if (water_tex != null)   free_texture(water_tex);
+    if (water_mesh != null)  g3d.free_mesh(water_mesh);
+    if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);
+    if (sun_mesh != null)    g3d.free_mesh(sun_mesh);
+    if (star_mesh != null)   g3d.free_mesh(star_mesh);
     for (Chunk c : chunks) {
         if (c.mesh != null) g3d.free_mesh(c.mesh);
-    }
-}
-
-void hud_text(string s, float x, float y, int r, int g, int b) {
-    set_color(r, g, b, 255);
-    if (hud != null) {
-        draw_string(hud, s, x, y);
-    } else {
-        draw_text(s, x, y);
     }
 }

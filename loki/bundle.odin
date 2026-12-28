@@ -210,7 +210,7 @@ bundle_read_self :: proc(allocator := context.allocator) -> (b: Bundle, found: b
 @(private)
 active_bundle: ^Bundle
 
-vm_load_bundle :: proc(vm: ^VM, b: ^Bundle) -> bool {
+vm_load_bundle :: proc(vm: ^VM, b: ^Bundle, run_init := true) -> bool {
 	for k, v in b.collections {
 		vm_add_collection(vm, k, v)
 	}
@@ -237,7 +237,7 @@ vm_load_bundle :: proc(vm: ^VM, b: ^Bundle) -> bool {
 		set_error(vm, "bundle: missing entry script")
 		return false
 	}
-	return vm_load(vm, entry_src, b.entry)
+	return vm_load(vm, entry_src, b.entry, run_init = run_init)
 }
 
 // Cross-platform lookup of the current executable's path on disk.

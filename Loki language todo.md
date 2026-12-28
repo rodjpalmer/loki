@@ -2,6 +2,21 @@
 
 Updated Dec 28, 2026 · companion to [Loki language design and handover.md](Loki%20language%20design%20and%20handover.md)
 
+
+## 0. Priorities
+
+- unify odin and odin-cli with ability to import modules like sdl at runtime
+- vm_exec(src) .. run odin vm inside odin.
+- unified odin can now be root jailed into a subdirectory, using a new fs implementation
+- errors can inherit from each other  - error(code,message,instigator) which can be nullable 
+- refactor project so that
+  * all dll's and exe's go into a new bin/ folder
+  * move test into bench directory, build an entry point 
+  * simplify the 4 Loki Language documents into handover.md and todo.md - remove all done items from both of these
+  * io command stream(from_binary_io,to_binary_io, bufsiz) ideally some helpers to get an efficient bufsiz to work with for that transfer.
+- query language - pluggable engines beyond sqlite (postgres, blah)
+- 
+
 ## 1. The `T!` refactor (done)
 
 Core language support (`T!`, `Error`, `ErrorKind`, `try`, `catch (e)`, `error(...)`, `vm_fail`) is in place and already used across `loki/api.odin` (`parse_int`, `parse_float`), `loki/io.odin`, `loki/serial.odin` (`loki:json`, `loki:pack`), `loki/fs/fs.odin`, `loki/net/net.odin`, `loki/sdl3/files.odin`, `loki/sdl3/audio.odin` (`load`), `loki/sdl3/core.odin` (`window_open`, `window_open_3d`), `loki/sdl3/desktop.odin` (`set_icon`, `open_url`), `loki/sdl3/gpu.odin` (`load_shader`), and `loki/sdl3/g3d.odin` (`load_obj`).
@@ -20,7 +35,7 @@ Core language support (`T!`, `Error`, `ErrorKind`, `try`, `catch (e)`, `error(..
 
 - [ ] Optional Lode Runner follow-up: stop guards climbing out of a hole into a player standing on their head.
 - [ ] Optional: sort transparent `sdl:g3d` draws back to front.
-- [x] Optional: add a `.loki` file icon and `loki:audio` snippets to `tools/vscode-loki` (updated to v0.3.2 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from` queries, raw strings, `0b` literals, `#!` shebangs, and `loki:audio`/modern Loki snippets, packaged as `loki-language-0.3.2.vsix`).
+- [x] Optional: add a `.loki` file icon and `loki:audio` snippets to `tools/vscode-loki` (updated to v0.4.0 with dark/light SVG `.loki` file icons, extension icon, full grammar coverage for `class`/`struct`/`with`, generics `<T>` (including nested generics), fixed arrays `T[N]`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, `T!`, `const`, `defer`, `?.`/`??`, `@tag`, `switch!`, `test`, `|>`/`from ... as`/`join ... on`/`order ... asc|desc` queries and aggregates, raw strings, `0b` literals, `#!` shebangs, and snippets for `loki:audio`, `loki:ui`, `sdl:g3d`, `loki:asm`, `loki:math`, `loki:markdown`, `loki:data`, generics, and POD structs, packaged as `loki-language-0.4.0.vsix` via `build-vsix.ps1`).
 - [x] Optional: OGG Vorbis music streaming (implemented via `vendor:stb/vorbis` in `loki/sdl3/audio.odin`, zero extra DLLs).
 
 ## 3. Candidate features from Odin `core:` (zero extra DLLs, cross-platform)

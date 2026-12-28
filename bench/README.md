@@ -64,7 +64,7 @@ When the JIT or `-native` learns something new, teach the generator (`G.e` for e
 [features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `loki-c` bundles, `loki-c -native` and `loki-tp`. It is also a regression test:
 
 ```sh
-uv run --python 3.15 --no-project bench/features.py              # everything (about a minute); updates features.md
+uv run --python 3.15 --no-project bench/features.py              # everything (some 5 minutes, mostly loki-tp builds); updates features.md
 uv run --python 3.15 --no-project bench/features.py maps sort    # just these; writes nothing
 uv run --python 3.15 --no-project bench/features.py --accept     # something got worse, and is meant to
 ```

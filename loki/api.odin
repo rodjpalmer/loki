@@ -37,7 +37,6 @@ vm_create :: proc(allocator := context.allocator) -> ^VM {
 	return vm
 }
 
-@(private)
 VM_Thread_State :: struct {
 	gc:   ^Collector,
 	prog: ^Program,
@@ -45,7 +44,7 @@ VM_Thread_State :: struct {
 
 // Makes `vm` the one whose collector and program are active on this thread.
 // Every entry point that can drop references or inspect packed values calls this.
-@(private, deferred_out = leave_vm)
+@(deferred_out = leave_vm)
 enter_vm :: proc(vm: ^VM) -> VM_Thread_State {
 	prev := VM_Thread_State{gc = current_gc, prog = current_prog}
 	current_gc = &vm.gc
@@ -53,7 +52,6 @@ enter_vm :: proc(vm: ^VM) -> VM_Thread_State {
 	return prev
 }
 
-@(private)
 leave_vm :: proc(prev: VM_Thread_State) {
 	current_gc = prev.gc
 	current_prog = prev.prog

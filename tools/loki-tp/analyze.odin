@@ -21,7 +21,9 @@ TP_Func_Analysis :: struct {
 	states:        [][]^loki.Type, // at each reached leader: [0..n_locals) locals, [n_locals..) stack
 	marks:         map[int]int,    // Mark local slot -> stack depth
 	capture_types: []^loki.Type,   // for lambdas: types of captured values (0..n_captures-1)
-	uses_iface:    bool,
+	hints:         map[int]^loki.Type, // pc -> type the value on top was converted to
+	strict:        bool,           // interface variables keep that type (see tp_analyze_func)
+	conflict:      bool,
 }
 
 TP_Program :: struct {
@@ -37,12 +39,14 @@ TP_Program :: struct {
 	used_str_iter:  bool,                        // true if Str_Next / Str_Next_Char is used
 	used_format:    bool,                        // true if Format is used
 	used_sort:      bool,                        // true if Slice_Sort is used
-	used_time:      bool,                        // true if time() / sleep() is used
-	used_rand:      bool,                        // true if rand / rand_int / rand_seed is used
-	used_sys:       bool,                        // true if loki:sys natives are used
-	used_io:        bool,                        // true if loki:io natives are used
+	used_small:     bool,                        // true if rt/small.odin is needed (time, rand, io, sys)
+	used_spawn:     bool,                        // true if spawn is used: globals are per thread
+	used_host:      bool,                        // true if native functions of modules are called
+	iface_names:    map[string]bool,             // methods called through an interface
 	has_init:       bool,
-	main_fn:        ^loki.Func,
+	mode:           TP_Mode,
+	main_fn:        ^loki.Func,                  // .Main
+	game:           [TP_Game_Fn]^loki.Func,      // .Game: nil if the script doesn't have it
 	err:            string,
 }
 
@@ -59,6 +63,8 @@ tp_compute_type :: proc(prog: ^loki.Program, t: ^loki.Type) -> ^loki.Type {
 		return prog.t_float
 	case .Enum, .Rune:
 		return prog.t_int
+	case .Table: // data.Table<T> is its class at runtime
+		return t.key
 	}
 	return t
 }
@@ -102,8 +108,16 @@ tp_is_supported_native :: proc(name: string) -> bool {
 	return false
 }
 
+// What the program runs.
+TP_Mode :: enum {
+	Main, // main()
+	Game, // frame() until it returns false, like tools/loki
+	Test, // the test blocks
+}
+TP_Game_Fn :: enum { init, tick, frame, shutdown }
+
 // Collects all reachable functions, types, and analyses starting from __init and main().
-tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_allocator) -> (tp: TP_Program, err: string) {
+tp_analyze_program :: proc(prog: ^loki.Program, tests: bool, allocator := context.temp_allocator) -> (tp: TP_Program, err: string) {
 	tp.prog = prog
 	tp.order = make([dynamic]int, allocator)
 	tp.reachable = make(map[int]bool, 32, allocator)
@@ -111,15 +125,25 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 	tp.capture_types = make(map[int][]^loki.Type, 16, allocator)
 	tp.used_types = make(map[int]bool, 64, allocator)
 	tp.used_ifaces = make(map[int]bool, 16, allocator)
+	tp.iface_names = make(map[string]bool, 16, allocator)
 
-	main_fn, has_main := prog.func_by_name["main"]
-	if !has_main || main_fn == nil {
-		return tp, "loki-tp: script must define main()"
+	if tests {
+		tp.mode = .Test
+	} else if "frame" in prog.func_by_name {
+		tp.mode = .Game
+		tp.used_host = true
+		for &g, which in tp.game {
+			g = prog.func_by_name[fmt.tprint(which)]
+			if g != nil && len(g.params) != (1 if which == .frame else 0) {
+				return tp, fmt.tprintf("loki-tp: %v() has the wrong parameters (it should be %s)", which, "frame(float dt)" if which == .frame else "without any")
+			}
+		}
+	} else {
+		main_fn := prog.func_by_name["main"]
+		if main_fn == nil do return tp, "loki-tp: the script defines neither main() nor frame(float dt) (to build its test blocks, add -test)"
+		if len(main_fn.params) != 0 do return tp, "loki-tp: main() must take 0 parameters"
+		tp.main_fn = main_fn
 	}
-	if len(main_fn.params) != 0 {
-		return tp, "loki-tp: main() must take 0 parameters"
-	}
-	tp.main_fn = main_fn
 	tp.has_init = prog.init != nil && len(prog.init.code) > 0
 
 	queue := make([dynamic]int, allocator)
@@ -129,15 +153,19 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 		f := tp.prog.funcs[idx]
 		if f.native != nil {
 			if !tp_is_supported_native(f.name) {
-				if tp.err == "" {
-					tp.err = fmt.aprintf("loki-tp: native function '%s' is not supported by the Odin transpiler (use loki-c for full host-module binaries)", f.name)
+				tp.used_host = true
+				tp_mark_type(tp, f.ret)
+				for p in f.params {
+					tp_mark_type(tp, p)
+					if tp_is_open_type(p) do tp_mark_all_types(tp)
 				}
+				if tp_is_open_type(f.ret) do tp_mark_all_types(tp)
 			}
 			switch f.name {
-			case "time", "sleep": tp.used_time = true
-			case "rand", "rand_int", "rand_seed": tp.used_rand = true
-			case "io.join", "io.find_byte": tp.used_io = true
-			case "sys.args", "sys.env", "sys.has_env", "sys.set_env", "sys.cwd", "sys.chdir", "sys.exit": tp.used_sys = true
+			case "time", "sleep": tp.used_small = true
+			case "rand", "rand_int", "rand_seed": tp.used_small = true
+			case "io.join", "io.find_byte": tp.used_small = true
+			case "sys.args", "sys.env", "sys.has_env", "sys.set_env", "sys.cwd", "sys.chdir", "sys.exit": tp.used_small = true
 			}
 			return
 		}
@@ -147,13 +175,19 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 	}
 
 	if tp.has_init do enqueue(&tp, &queue, prog.init.index)
-	enqueue(&tp, &queue, main_fn.index)
+	switch tp.mode {
+	case .Main: enqueue(&tp, &queue, tp.main_fn.index)
+	case .Game: for g in tp.game do if g != nil do enqueue(&tp, &queue, g.index)
+	case .Test: for t in prog.tests do enqueue(&tp, &queue, t.func.index)
+	}
 
 	// Mark types from globals.
 	for g in prog.globals {
 		tp_mark_type(&tp, g.type)
 	}
-	if prog.t_error != nil do tp_mark_type(&tp, prog.t_error)
+	for t in ([]^loki.Type{prog.t_error, prog.t_int, prog.t_u64, prog.t_float, prog.t_bool, prog.t_string, prog.t_binary, prog.t_any}) {
+		tp_mark_type(&tp, t)
+	}
 
 	// Iteratively discover reachable functions and analyze them (lambdas may
 	// need a second pass once their Make_Closure site records capture types).
@@ -179,13 +213,20 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 					fo := (^loki.Func_Obj)(v.obj)
 					if fo.func != nil do enqueue(&tp, &queue, fo.func.index)
 				}
+				if v.kind == .Type {
+					tp_mark_type(&tp, prog.t_type)
+					tp_mark_type(&tp, v.type)
+				}
 			case .Make_Struct, .Make_Array, .Make_Fixed_Array, .Make_Slice,
 			     .Fixed_To_Slice, .Zero, .Enum_Str, .Own_Slice, .Is, .Cast,
 			     .Slice_Push, .Slice_Remove, .Make_Map, .Map_Keys, .Map_Values:
 				if int(ins.a) >= 0 && int(ins.a) < len(prog.types) {
 					tp_mark_type(&tp, prog.types[ins.a])
 				}
-			case .Call_Iface, .Iface_Field, .Iface_Set_Field, .Make_Bound_Iface:
+			case .Call_Iface, .Make_Bound_Iface:
+				tp.used_iface_ops = true
+				tp.iface_names[prog.names[ins.a]] = true
+			case .Iface_Field, .Iface_Set_Field:
 				tp.used_iface_ops = true
 			case .Glob_Match:
 				tp.used_glob = true
@@ -195,12 +236,25 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 				tp.used_format = true
 			case .Slice_Sort:
 				tp.used_sort = true
-			case .Spawn, .Queue_Send, .Queue_Recv, .Queue_Pending, .Queue_Close, .Queue_Closed:
-				return tp, fmt.aprintf("loki-tp: concurrency (%v) in '%s' is not yet supported by loki-tp (use loki-c for full Loki binaries)", ins.op, f.name)
+			case .Spawn:
+				tp.used_spawn = true
+				tp_mark_type(&tp, prog.t_queue)
+			case .Queue_Send, .Queue_Recv, .Queue_Pending, .Queue_Close, .Queue_Closed:
+				tp.used_spawn = true
+				tp_mark_type(&tp, prog.t_queue)
 			case .Run_Query:
-				return tp, fmt.aprintf("loki-tp: query pipelines in '%s' are not yet supported by loki-tp (use loki-c for full Loki binaries)", f.name)
+				plan := prog.queries[ins.a]
+				if plan.is_backend do tp.used_host = true
+				tp_mark_type(&tp, plan.source_type)
+				tp_mark_type(&tp, plan.out_type)
+				for st in plan.stages {
+					tp_mark_type(&tp, st.right_type)
+					for d in st.derived do tp_mark_type(&tp, d.type)
+					for g in st.group_keys do tp_mark_type(&tp, g.type)
+					for g in st.aggs do tp_mark_type(&tp, g.type)
+				}
 			case .Type_Of:
-				return tp, fmt.aprintf("loki-tp: runtime reflection (type_of) in '%s' is not yet supported by loki-tp (use loki-c for full Loki binaries)", f.name)
+				tp_mark_type(&tp, prog.t_type)
 			}
 		}
 		if tp.err != "" do return tp, tp.err
@@ -217,14 +271,14 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 			}
 		}
 
-		// If interface dispatch is used, also enqueue methods on every used struct/class
-		// whose method names match any used interface (or any Call_Iface name).
-		if tp.used_iface_ops {
-			for tid, _ in tp.used_types {
-				t := prog.types[tid]
-				if t.kind != .Struct do continue
+		// Interface calls: every used struct may be what is behind one. Types keep
+		// turning up, so look again whenever the queue runs dry.
+		if qi == len(queue) - 1 {
+			for ti := 0; ti < len(prog.types); ti += 1 {
+				t := prog.types[ti]
+				if t.kind != .Struct || !tp.used_types[ti] do continue
 				for m in t.methods {
-					if m.func != nil do enqueue(&tp, &queue, m.func.index)
+					if m.func != nil && tp.iface_names[m.name] do enqueue(&tp, &queue, m.func.index)
 				}
 			}
 		}
@@ -232,6 +286,23 @@ tp_analyze_program :: proc(prog: ^loki.Program, allocator := context.temp_alloca
 
 	if tp.err != "" do return tp, tp.err
 	return tp, ""
+}
+
+// Can a value of a type that isn't written down here be in a `t`?
+tp_is_open_type :: proc(t: ^loki.Type) -> bool {
+	if t == nil do return false
+	#partial switch t.kind {
+	case .Interface, .Type: return true
+	case .Slice, .Fixed_Array, .Result, .Map: return tp_is_open_type(t.elem)
+	}
+	return false
+}
+
+// For native functions that take or give any value, or find types by name.
+tp_mark_all_types :: proc(tp: ^TP_Program) {
+	for i := 0; i < len(tp.prog.types); i += 1 {
+		if tp.prog.types[i].kind != .Void do tp_mark_type(tp, tp.prog.types[i])
+	}
 }
 
 tp_mark_type :: proc(tp: ^TP_Program, t: ^loki.Type) {
@@ -254,11 +325,38 @@ tp_mark_type :: proc(tp: ^TP_Program, t: ^loki.Type) {
 }
 
 // Forward dataflow type inference over one function's bytecode.
+//
+// A variable `Shape s = Circle{}` is first taken for a Circle, which makes calls
+// on it direct. When different types meet in one variable that doesn't hold, and
+// the function is done again with every interface value kept as one.
 tp_analyze_func :: proc(tp: ^TP_Program, f: ^loki.Func, allocator := context.temp_allocator) -> (an: ^TP_Func_Analysis, err: string) {
+	an, err = tp_analyze_func_pass(tp, f, false, allocator)
+	if (err != "" || an.conflict) && len(f.type_hints) > 0 {
+		return tp_analyze_func_pass(tp, f, true, allocator)
+	}
+	return
+}
+
+// The type the value on top gets before the instruction at pc, or nil: a null
+// has to become one of its class, and see tp_analyze_func.
+tp_hint_at :: proc(tp: ^TP_Program, an: ^TP_Func_Analysis, cur: []^loki.Type, pc: int) -> ^loki.Type {
+	t, ok := an.hints[pc]
+	if !ok || len(cur) <= an.f.n_locals do return nil
+	top := cur[len(cur) - 1]
+	t = tp_compute_type(tp.prog, t)
+	if top == t || top == nil do return nil
+	if top == tp.prog.t_null || an.strict && t.kind == .Interface && top.kind != .Interface && top.kind != .Result do return t
+	return nil
+}
+
+tp_analyze_func_pass :: proc(tp: ^TP_Program, f: ^loki.Func, strict: bool, allocator := context.temp_allocator) -> (an: ^TP_Func_Analysis, err: string) {
 	prog := tp.prog
 	n := len(f.code)
 	an = new(TP_Func_Analysis, allocator)
 	an.f = f
+	an.strict = strict
+	an.hints = make(map[int]^loki.Type, 8, allocator)
+	for h in f.type_hints do an.hints[h.pc] = h.type
 	an.leaders = make([]bool, n + 1, allocator)
 	an.reached = make([]bool, n + 1, allocator)
 	an.block_id = make([]int, n + 1, allocator)
@@ -343,6 +441,8 @@ tp_analyze_func :: proc(tp: ^TP_Program, f: ^loki.Func, allocator := context.tem
 				if st[i] == nil do continue
 				m, ok := merge_type(prog, st[i], k)
 				if !ok {
+					// Two scopes using one slot, or an interface variable?
+					an.conflict = true
 					st[i] = nil
 					changed = true
 				} else if m != st[i] {
@@ -381,6 +481,10 @@ tp_analyze_func :: proc(tp: ^TP_Program, f: ^loki.Func, allocator := context.tem
 
 		block: for pc < n {
 			ins := f.code[pc]
+			if t := tp_hint_at(tp, an, cur[:], pc); t != nil {
+				tp_mark_type(tp, t)
+				cur[len(cur) - 1] = t
+			}
 
 			// Handle fused Str_Next / Str_Next_Char / Map_Next + Jmp_False.
 			if (ins.op == .Str_Next || ins.op == .Str_Next_Char || ins.op == .Map_Next) &&
@@ -493,6 +597,7 @@ tp_step :: proc(
 		case .Bool:   append(cur, prog.t_bool)
 		case .Str:    append(cur, prog.t_string)
 		case .Bin:    append(cur, prog.t_binary)
+		case .Type:   append(cur, prog.t_type)
 		case .Func:
 			fo := (^loki.Func_Obj)(v.obj)
 			ft := tp_func_type(prog, fo.func)
@@ -649,7 +754,7 @@ tp_step :: proc(
 	case .Concat:
 		if sp < 2 do return "stack underflow on Concat"
 		pop(cur)
-		cur[len(cur) - 1] = prog.t_string
+		if t := cur[len(cur) - 1]; t == nil || t.kind != .Binary do cur[len(cur) - 1] = prog.t_string
 
 	case .I2F, .U2F:
 		d := len(cur) - 1 - int(ins.a)
@@ -971,12 +1076,39 @@ tp_step :: proc(
 		tp_mark_type(tp, ft)
 		append(cur, ft)
 
+	case .Type_Of:
+		if sp < 1 do return "stack underflow on Type_Of"
+		cur[len(cur) - 1] = prog.t_type
+
+	case .Spawn:
+		if sp < 2 do return "stack underflow on Spawn"
+		pop(cur)
+		cur[len(cur) - 1] = prog.t_queue
+	case .Queue_Send:
+		if sp < 2 do return "stack underflow on Queue_Send"
+		pop(cur)
+		cur[len(cur) - 1] = prog.t_bool
+	case .Queue_Recv:
+		cur[len(cur) - 1] = prog.t_any
+	case .Queue_Pending:
+		cur[len(cur) - 1] = prog.t_int
+	case .Queue_Closed:
+		cur[len(cur) - 1] = prog.t_bool
+	case .Queue_Close:
+		pop(cur)
+
+	case .Run_Query:
+		n_pop := int(ins.b & 0xFFFF) + int((ins.b >> 16) & 0xFFFF)
+		if sp < n_pop do return "stack underflow on Run_Query"
+		resize(cur, len(cur) - n_pop)
+		append(cur, prog.queries[ins.a].out_type)
+
 	case .Load_Capture:
 		idx := int(ins.a)
 		if idx < 0 || idx >= len(an.capture_types) {
 			return fmt.tprintf("capture index %d out of range", idx)
 		}
-		append(cur, an.capture_types[idx])
+		append(cur, tp_compute_type(prog, an.capture_types[idx]))
 
 	case:
 		return fmt.tprintf("unsupported opcode %v", ins.op)

@@ -1,0 +1,312 @@
+// examples/noise_fly/glider.loki
+// 3rd-person banking/pitching 3D glider with glowing wingtip ribbons,
+// plus the optional "Sky Rings" arcade ring-rush mode.
+
+import "sdl:g3d";
+import "loki:math";
+import "terrain";
+
+const int TRAIL_LEN = 26;
+
+struct TrailPt {
+    float lx, ly, lz;
+    float rx, ry, rz;
+    bool  valid;
+}
+
+class SkyRing {
+    float x, y, z;
+    float yaw;
+    float radius;
+    bool  passed;
+}
+
+// Glider meshes & materials
+g3d.Mesh     body_mesh;
+g3d.Mesh     wing_mesh;
+g3d.Mesh     tail_mesh;
+g3d.Mesh     canopy_mesh;
+g3d.Mesh     thruster_mesh;
+g3d.Material body_mat;
+g3d.Material wing_mat;
+g3d.Material canopy_mat;
+g3d.Material thruster_mat;
+
+// Sky Ring mesh & materials
+g3d.Mesh     ring_mesh;
+g3d.Material ring_next_mat;
+g3d.Material ring_far_mat;
+
+TrailPt[] trail;
+int       trail_head = 0;
+
+SkyRing[] rings;
+bool      rings_enabled = true;
+int       ring_score    = 0;
+int       ring_combo    = 0;
+float     combo_timer   = 0.0;
+float     boost_burst   = 0.0;
+math.Rng  ring_rng;
+
+// Builds a crisp 3D torus/ring mesh (lying in XY plane, facing Z) for Sky Rings.
+g3d.Mesh make_torus_mesh(float major_r, float minor_r, int segs, int sides) {
+    float[] verts;
+    int[]   tris;
+
+    for (int i = 0; i <= segs; i++) {
+        float u = float(i) / float(segs) * TAU;
+        float cu = cos(u);
+        float su = sin(u);
+        for (int j = 0; j <= sides; j++) {
+            float v = float(j) / float(sides) * TAU;
+            float cv = cos(v);
+            float sv = sin(v);
+            float r  = major_r + minor_r * cv;
+            float px = r * cu;
+            float py = r * su;
+            float pz = minor_r * sv;
+            float nx = cv * cu;
+            float ny = cv * su;
+            float nz = sv;
+            verts.push(px); verts.push(py); verts.push(pz);
+            verts.push(nx); verts.push(ny); verts.push(nz);
+            verts.push(float(i) / float(segs));
+            verts.push(float(j) / float(sides));
+            verts.push(1.0); verts.push(0.88); verts.push(0.32); verts.push(1.0);
+        }
+    }
+
+    int stride = sides + 1;
+    for (int i = 0; i < segs; i++) {
+        for (int j = 0; j < sides; j++) {
+            int a = i * stride + j;
+            int b = a + stride;
+            int c = b + 1;
+            int d = a + 1;
+            tris.push(a); tris.push(b); tris.push(c);
+            tris.push(a); tris.push(c); tris.push(d);
+        }
+    }
+    return g3d.mesh(verts, tris);
+}
+
+void init() {
+    body_mesh     = g3d.box(0.55, 0.34, 2.5);
+    wing_mesh     = g3d.box(4.4,  0.09, 0.82);
+    tail_mesh     = g3d.box(1.5,  0.08, 0.42);
+    canopy_mesh   = g3d.box(0.42, 0.24, 0.92);
+    thruster_mesh = g3d.sphere(0.22, 12);
+
+    body_mat = g3d.material(236, 240, 248);
+    body_mat.specular = 0.55;
+    body_mat.shininess = 64.0;
+
+    wing_mat = g3d.material(228, 72, 54);
+    wing_mat.specular = 0.45;
+    wing_mat.shininess = 48.0;
+
+    canopy_mat = g3d.material(42, 92, 148);
+    canopy_mat.specular = 0.90;
+    canopy_mat.shininess = 110.0;
+
+    thruster_mat = g3d.material(115, 218, 255);
+    thruster_mat.unlit = true;
+
+    ring_mesh = make_torus_mesh(5.8, 0.48, 20, 8);
+    ring_next_mat = g3d.material(255, 212, 68);
+    ring_next_mat.unlit = true;
+    ring_far_mat = g3d.material(255, 175, 58);
+    ring_far_mat.a = 170;
+
+    for (int i = 0; i < TRAIL_LEN; i++) trail.push(TrailPt{});
+    ring_rng = math.rng(9001);
+}
+
+void clear_trail() {
+    for (int i = 0; i < trail.len; i++) {
+        trail[i] = TrailPt{};
+    }
+}
+
+void reset_rings(float sx, float sz, float syaw, terrain.TerrainConfig cfg) {
+    rings.clear();
+    ring_combo = 0;
+    combo_timer = 0.0;
+    float cx = sx;
+    float cz = sz;
+    float cyaw = syaw;
+    for (int i = 0; i < 6; i++) {
+        cyaw += ring_rng.next_range(-0.34, 0.34);
+        float dist = 78.0 + float(i == 0 ? 10.0 : 0.0);
+        cx += sin(cyaw) * dist;
+        cz += -cos(cyaw) * dist;
+        float gh = max(terrain.terrain_height(cx, cz, cfg), cfg.water_level);
+        float ry = gh + ring_rng.next_range(8.5, 18.0);
+        rings.push(SkyRing{.x = cx, .y = ry, .z = cz, .yaw = cyaw, .radius = 6.2, .passed = false});
+    }
+}
+
+void append_ring_ahead(terrain.TerrainConfig cfg) {
+    SkyRing last = rings[rings.len - 1];
+    float cyaw = last.yaw + ring_rng.next_range(-0.42, 0.42);
+    float dist = ring_rng.next_range(76.0, 98.0);
+    float nx = last.x + sin(cyaw) * dist;
+    float nz = last.z - cos(cyaw) * dist;
+    float gh = max(terrain.terrain_height(nx, nz, cfg), cfg.water_level);
+    float ny = gh + ring_rng.next_range(8.0, 19.0);
+    rings.push(SkyRing{.x = nx, .y = ny, .z = nz, .yaw = cyaw, .radius = 6.2, .passed = false});
+}
+
+// Updates ring pass checks; returns true on the frame a ring is collected.
+bool update_rings(float dt, float px, float py, float pz, float pyaw, terrain.TerrainConfig cfg) {
+    if (boost_burst > 0.0) boost_burst = max(boost_burst - dt * 1.4, 0.0);
+    if (combo_timer > 0.0) {
+        combo_timer -= dt;
+        if (combo_timer <= 0.0) ring_combo = 0;
+    }
+    if (!rings_enabled) return false;
+    if (rings.len == 0) {
+        reset_rings(px, pz, pyaw, cfg);
+        return false;
+    }
+
+    SkyRing next = rings[0];
+    float dx = px - next.x;
+    float dy = py - next.y;
+    float dz = pz - next.z;
+    float d2 = dx * dx + dy * dy + dz * dz;
+
+    if (d2 <= (next.radius + 1.8) * (next.radius + 1.8)) {
+        ring_combo += 1;
+        combo_timer = 7.0;
+        ring_score += 100 * ring_combo;
+        boost_burst = 1.0;
+        rings.remove(0);
+        append_ring_ahead(cfg);
+        return true;
+    }
+
+    // If the pilot flew far away from the first ring (> 230 units), recycle ahead.
+    if (d2 > 230.0 * 230.0) {
+        reset_rings(px, pz, pyaw, cfg);
+    }
+    return false;
+}
+
+void record_trail(float gx, float gy, float gz, float yaw, float pitch, float bank) {
+    // Wingtip offsets in world space accounting for yaw & roll/bank
+    float rx = cos(yaw);
+    float rz = sin(yaw);
+    float span = 2.15;
+    float wx = rx * cos(bank) * span;
+    float wy = -sin(bank) * span;
+    float wz = rz * cos(bank) * span;
+
+    trail[trail_head] = TrailPt{
+        .lx = gx - wx, .ly = gy - wy, .lz = gz - wz,
+        .rx = gx + wx, .ry = gy + wy, .rz = gz + wz,
+        .valid = true,
+    };
+    trail_head = (trail_head + 1) % TRAIL_LEN;
+}
+
+// Draws the 3rd-person banking/pitching glider + glowing wingtip ribbons.
+void draw_glider(float gx, float gy, float gz, float yaw, float pitch, float bank, float boost_ratio) {
+    float deg_yaw   = -yaw   * 180.0 / PI;
+    float deg_pitch =  pitch * 180.0 / PI;
+    float deg_roll  = -bank  * 180.0 / PI;
+
+    // Fuselage
+    g3d.Transform base = g3d.Transform{
+        .x = gx, .y = gy, .z = gz,
+        .yaw = deg_yaw, .pitch = deg_pitch, .roll = deg_roll,
+        .scale = 1.0,
+    };
+    g3d.draw(body_mesh, base, body_mat);
+    g3d.draw(wing_mesh, base, wing_mat);
+
+    // Local forward & rolled up vectors for tail, canopy, and afterburner placement
+    float cp = cos(pitch);
+    float fx = sin(yaw) * cp;
+    float fy = sin(pitch);
+    float fz = -cos(yaw) * cp;
+    float u0x = -sin(yaw) * sin(pitch);
+    float u0y = cp;
+    float u0z = cos(yaw) * sin(pitch);
+    float rx  = cos(yaw);
+    float rz  = sin(yaw);
+    float cb  = cos(bank);
+    float sb  = sin(bank);
+    float ux  = u0x * cb + rx * sb;
+    float uy  = u0y * cb;
+    float uz  = u0z * cb + rz * sb;
+
+    g3d.Transform canopy_t = g3d.Transform{
+        .x = gx + fx * 0.25 + ux * 0.22,
+        .y = gy + fy * 0.25 + uy * 0.22,
+        .z = gz + fz * 0.25 + uz * 0.22,
+        .yaw = deg_yaw, .pitch = deg_pitch, .roll = deg_roll,
+        .scale = 1.0,
+    };
+    g3d.draw(canopy_mesh, canopy_t, canopy_mat);
+
+    g3d.Transform tail_t = g3d.Transform{
+        .x = gx - fx * 1.15 + ux * 0.16,
+        .y = gy - fy * 1.15 + uy * 0.16,
+        .z = gz - fz * 1.15 + uz * 0.16,
+        .yaw = deg_yaw, .pitch = deg_pitch, .roll = deg_roll,
+        .scale = 1.0,
+    };
+    g3d.draw(tail_mesh, tail_t, wing_mat);
+
+    // Glowing afterburner / boost core at rear
+    float flame = 0.65 + boost_ratio * 0.95 + boost_burst * 0.85;
+    thruster_mat.r = int(lerp(95.0,  255.0, clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    thruster_mat.g = int(lerp(205.0, 188.0, clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    thruster_mat.b = int(lerp(255.0, 96.0,  clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    g3d.Transform thr_t = g3d.Transform{
+        .x = gx - fx * 1.35,
+        .y = gy - fy * 1.35,
+        .z = gz - fz * 1.35,
+        .scale = flame,
+    };
+    g3d.draw(thruster_mesh, thr_t, thruster_mat);
+
+    // Glowing wingtip trails
+    int tr = int(lerp(215.0, 255.0, clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    int tg = int(lerp(235.0, 218.0, clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    int tb = int(lerp(255.0, 130.0, clamp(boost_ratio + boost_burst, 0.0, 1.0)));
+    for (int i = 0; i < TRAIL_LEN - 1; i++) {
+        int i0 = (trail_head + i) % TRAIL_LEN;
+        int i1 = (trail_head + i + 1) % TRAIL_LEN;
+        TrailPt p0 = trail[i0];
+        TrailPt p1 = trail[i1];
+        if (!p0.valid || !p1.valid) continue;
+        g3d.line(p0.lx, p0.ly, p0.lz, p1.lx, p1.ly, p1.lz, tr, tg, tb);
+        g3d.line(p0.rx, p0.ry, p0.rz, p1.rx, p1.ry, p1.rz, tr, tg, tb);
+    }
+}
+
+void draw_rings(float clock) {
+    if (!rings_enabled) return;
+    for (int i = 0; i < rings.len; i++) {
+        SkyRing r = rings[i];
+        float pulse = (i == 0) ? (1.0 + sin(clock * 4.5) * 0.05) : 1.0;
+        g3d.Transform t = g3d.Transform{
+            .x = r.x, .y = r.y, .z = r.z,
+            .yaw = -r.yaw * 180.0 / PI,
+            .roll = clock * 28.0 + float(i) * 35.0,
+            .scale = pulse,
+        };
+        g3d.draw(ring_mesh, t, (i == 0) ? ring_next_mat : ring_far_mat);
+    }
+}
+
+void shutdown() {
+    if (body_mesh != null)     g3d.free_mesh(body_mesh);
+    if (wing_mesh != null)     g3d.free_mesh(wing_mesh);
+    if (tail_mesh != null)     g3d.free_mesh(tail_mesh);
+    if (canopy_mesh != null)   g3d.free_mesh(canopy_mesh);
+    if (thruster_mesh != null) g3d.free_mesh(thruster_mesh);
+    if (ring_mesh != null)     g3d.free_mesh(ring_mesh);
+}

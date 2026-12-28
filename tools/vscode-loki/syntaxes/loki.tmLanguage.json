@@ -244,6 +244,23 @@
     "query-stages": {
       "patterns": [
         {
+          "match": "(\\|>)\\s*(left\\s+join|join)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)(?:\\s+(as)\\s+([A-Za-z_]\\w*))?\\s+(on)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.pipe.loki"
+            },
+            "2": {
+              "name": "keyword.control.query.loki"
+            },
+            "4": {
+              "name": "keyword.control.query.loki"
+            },
+            "6": {
+              "name": "keyword.control.query.loki"
+            }
+          }
+        },
+        {
           "match": "(\\|>)\\s*(left\\s+join|union\\s+all|distinct\\s+by|where|join|derive|group|aggregate|distinct|order|skip|take|select|union|intersect|except|to_batch)\\b",
           "captures": {
             "1": {
@@ -255,7 +272,18 @@
           }
         },
         {
-          "match": "(?:^|(?<=[=(,\\[]))\\s*(from)\\s+(?=[A-Za-z_])",
+          "match": "(?:^|(?<=[=(,\\[]))\\s*(from)\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)(?:\\s+(as)\\s+([A-Za-z_]\\w*))?",
+          "captures": {
+            "1": {
+              "name": "keyword.control.query.loki"
+            },
+            "3": {
+              "name": "keyword.control.query.loki"
+            }
+          }
+        },
+        {
+          "match": "(?<=\\s)(asc|desc)\\b(?=\\s*(?:,|\\|>|$|//))",
           "captures": {
             "1": {
               "name": "keyword.control.query.loki"
@@ -312,7 +340,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|catch|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<[^>]+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<[^>]+>\\s*)?(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|else|catch|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<(?:[^<>]|<[^<>]*>)+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -333,7 +361,7 @@
           }
         },
         {
-          "match": "(?<=\\.)\\s*([a-z_]\\w*)\\s*(?:<[^>]+>\\s*)?(?=\\()",
+          "match": "(?<=\\.)\\s*([a-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.member.loki"
@@ -349,7 +377,7 @@
           }
         },
         {
-          "match": "\\b(sqrt|sin|cos|tan|asin|acos|atan2|log|log2|log10|exp|abs|sign|floor|ceil|round|pow|min|max|clamp|lerp|move_toward|remap|wrap|is_nan|is_inf|imin|imax|iabs|rand|rand_int|rand_seed|str_find|parse_int|parse_float|char|upper|lower|rune_count|runes|runes_to_string|rune_at|rune_size|utf8_valid|is_utf8|decode_utf8|char_count|chars|char_at|substr|truncate|reverse|text_width|is_char_boundary)\\s*(?=\\()",
+          "match": "\\b(sqrt|sin|cos|tan|asin|acos|atan2|log|log2|log10|exp|abs|sign|floor|ceil|round|pow|min|max|clamp|lerp|move_toward|remap|wrap|is_nan|is_inf|imin|imax|iabs|rand|rand_int|rand_seed|str_find|parse_int|parse_float|char|upper|lower|rune_count|runes|runes_to_string|rune_at|rune_size|utf8_valid|is_utf8|decode_utf8|char_count|chars|char_at|substr|truncate|reverse|text_width|is_char_boundary|count|sum|avg|bucket)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.loki"
@@ -357,7 +385,7 @@
           }
         },
         {
-          "match": "\\b(?!(?:if|while|for|switch|return|fn|is|like|ilike|try|defer|const)\\b)([a-z_]\\w*)\\s*(?:<[^>]+>\\s*)?(?=\\()",
+          "match": "\\b(?!(?:if|while|for|switch|return|fn|is|like|ilike|try|defer|const)\\b)([a-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.call.loki"

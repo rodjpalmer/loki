@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (47) | 47 | 47 | 47 | 14 | 29 |
-| Programs (27) | 20 | 20 | 13 | 1 | 2 |
+| Features (47) | 47 | 47 | 47 | 14 | 47 |
+| Programs (28) | 20 | 20 | 13 | 1 | 19 |
 
 ## Numbers
 
@@ -43,9 +43,9 @@ How many work:
 
 | Feature | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `binary` | yes | yes | yes | no | no |
+| `binary` | yes | yes | yes | no | yes |
 | `format` | yes | yes | yes | no | yes |
-| `print` | yes | yes | yes | no | no |
+| `print` | yes | yes | yes | no | yes |
 | `switch` on strings, `like` with captures | yes | yes | yes | no | yes |
 | strings: join, slice, compare, search | yes | yes | yes | no | yes |
 | characters: `char_count`, `for (string ch : s)` | yes | yes | yes | no | yes |
@@ -54,11 +54,11 @@ How many work:
 
 | Feature | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `[x * 2 for x in a if x > 1]` | yes | yes | yes | no | no |
+| `[x * 2 for x in a if x > 1]` | yes | yes | yes | no | yes |
 | `T[N]` | yes | yes | yes | no | yes |
 | `map[K]V` | yes | yes | yes | no | yes |
 | `x \|> f(a)` | yes | compiled | yes | yes | yes |
-| `from ... \|> where ... \|> order ...` | yes | yes | yes | no | no |
+| `from ... \|> where ... \|> order ...` | yes | yes | yes | no | yes |
 | `T[]`: push, pop, views, `for` | yes | yes | yes | no | yes |
 | `sort`, also with a function | yes | yes | yes | no | yes |
 
@@ -66,11 +66,11 @@ How many work:
 
 | Feature | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `class`: references, methods, `null`, `?.`, `??` | yes | yes | yes | no | no |
+| `class`: references, methods, `null`, `?.`, `??` | yes | yes | yes | no | yes |
 | generic classes and structs | yes | yes | yes | no | yes |
 | interfaces, `is`, `Any` | yes | yes | yes | no | yes |
 | function values, delegates, captures | yes | yes | yes | no | yes |
-| `type_of`, fields, `clone` | yes | yes | yes | no | no |
+| `type_of`, fields, `clone` | yes | yes | yes | no | yes |
 | `struct`: values, methods, `with` | yes | yes | yes | no | yes |
 
 ## Errors and tests
@@ -79,14 +79,14 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `assert` with a message | yes | yes | yes | no | yes |
 | `T!`, `try`, `catch` | yes | yes | yes | no | yes |
-| runtime errors with file and line | yes | compiled | yes | yes | no |
+| runtime errors with file and line | yes | compiled | yes | yes | yes |
 
 ## Runtime
 
 | Feature | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| reclaiming reference cycles | yes | yes | yes | no | no |
-| `spawn` and `MessageQueue` | yes | yes | yes | no | no |
+| reclaiming reference cycles | yes | yes | yes | no | yes |
+| `spawn` and `MessageQueue` | yes | yes | yes | no | yes |
 
 ## Modules
 
@@ -94,56 +94,65 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | no | yes |
-| `loki:asm` | yes | yes | yes | no | no |
-| `loki:data` tables | yes | yes | yes | no | no |
-| `loki:encode`, `loki:compress` | yes | yes | yes | no | no |
-| `loki:io`, `loki:fs` | yes | yes | yes | no | no |
-| `loki:json` | yes | yes | yes | no | no |
-| `loki:net` | yes | yes | yes | no | no |
-| `loki:regex` | yes | yes | yes | no | no |
-| `loki:sys` | yes | yes | yes | no | no |
-| `loki:time` | yes | yes | yes | no | no |
+| `loki:asm` | yes | yes | yes | no | yes |
+| `loki:data` tables | yes | yes | yes | no | yes |
+| `loki:encode`, `loki:compress` | yes | yes | yes | no | yes |
+| `loki:io`, `loki:fs` | yes | yes | yes | no | yes |
+| `loki:json` | yes | yes | yes | no | yes |
+| `loki:net` | yes | yes | yes | no | yes |
+| `loki:regex` | yes | yes | yes | no | yes |
+| `loki:sys` | yes | yes | yes | no | yes |
+| `loki:time` | yes | yes | yes | no | yes |
 
 ## Examples
 
 | Program | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `examples/3d/scene.loki` (needs a GPU) | loads | loads | loads | no | no |
-| `examples/asm/jit_demo.loki` | yes | yes | yes | no | no |
-| `examples/chat/chat.loki` | yes | yes | yes | no | no |
-| `examples/cli/cli_demo.loki` | yes | yes | yes | no | no |
-| `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | no | no |
-| `examples/data/data_demo.loki` | yes | yes | yes | no | no |
-| `examples/files/files.loki` | yes | yes | yes | no | no |
+| `examples/3d/scene.loki` (needs a GPU) | loads | loads | loads | no | loads |
+| `examples/asm/jit_demo.loki` | yes | yes | yes | no | yes |
+| `examples/chat/chat.loki` | yes | yes | yes | no | yes |
+| `examples/cli/cli_demo.loki` | yes | yes | yes | no | yes |
+| `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | no | loads |
+| `examples/data/data_demo.loki` | yes | yes | yes | no | yes |
+| `examples/files/files.loki` | yes | yes | yes | no | yes |
 | `examples/hello/hello.loki` | yes | yes | yes | no | yes |
-| `examples/loderunner/loderunner.loki` | yes | yes | yes | no | no |
-| `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | no | no |
-| `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | no | no |
-| `examples/saving/saving.loki` | yes | yes | yes | no | no |
-| `examples/sdl/game.loki` | yes | yes | yes | no | no |
-| `examples/synth/song.loki` | yes | yes | yes | no | no |
-| `examples/types/types.loki` | yes | yes | yes | no | no |
-| `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | no | no |
+| `examples/loderunner/loderunner.loki` | yes | yes | yes | no | yes |
+| `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | no | loads |
+| `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | no | loads |
+| `examples/saving/saving.loki` | yes | yes | yes | no | yes |
+| `examples/sdl/game.loki` | yes | yes | yes | no | yes |
+| `examples/synth/song.loki` | yes | yes | yes | no | yes |
+| `examples/types/types.loki` | yes | yes | yes | no | yes |
+| `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | no | loads |
 | `examples/ui/ui_demo.loki` | yes | yes | yes | no | no |
 
 ## Tests
 
 | Program | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `tests/argparse.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/asm.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/jit.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
+| `tests/argparse.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/asm.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/jit.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
 | `tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
-| `tests/query_nan.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/regex.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/serial.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/slices.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/tls/handshake.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | no |
-| `tests/tls/timeouts.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | no |
+| `tests/loki_tp/semantics.loki` | no | no | no | no | no |
+| `tests/query_nan.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/regex.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/serial.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/slices.loki` (with `-test`, which `loki-c` doesn't have) | yes | yes | loads | no | yes |
+| `tests/tls/handshake.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | loads |
+| `tests/tls/timeouts.loki` (needs a TLS server; `tests/run.sh` runs it) | loads | loads | loads | no | loads |
 
 ## Why not
 
 The first error of everything that says `no`, and what it stops.
+
+**Interpreter**
+
+- semantics.loki:187: in main(): runtime error: index 10 out of range (len 3): `tests/loki_tp/semantics.loki`
+
+**Bundle**
+
+- builds, but the interpreter can't run it to compare with: `tests/loki_tp/semantics.loki`
 
 **Native**
 
@@ -175,35 +184,11 @@ The first error of everything that says `no`, and what it stops.
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
 - game.loki:62: expected a declaration, got 'Event': `examples/sdl/game.loki`
 - no module `loki:audio`: `examples/synth/song.loki`
-- unsupported main() return type '' (use int, bool, or void): `examples/types/types.loki`
+- unsupported main() return type '' (use int, bool, or void): `examples/types/types.loki`; `tests/loki_tp/semantics.loki`
 - no module `loki:ui`: `examples/ui/ui_demo.loki`
 - script must define main(): `tests/argparse.loki`; `tests/jit.loki`; `tests/query_nan.loki`; `tests/regex.loki`; `tests/serial.loki`; `tests/slices.loki`
 
 **loki-tp**
 
-- Odin: Cannot assign value '_s0_15' of type '[]u8' to 'string' in a procedure argument: `binary`
-- hi 3 2.5 true Loki_Slice($T=i64){buf = &[1, 2], lo = 0, hi = 2}: `print`
-- query pipelines in 'probe' are not yet supported by loki-tp: `[x * 2 for x in a if x > 1]`; `from ... |> where ... |> order ...`
-- Field on invalid type (a type): `class`: references, methods, `null`, `?.`, `??`
-- native function '__type_name' is not supported by the Odin transpiler: `type_of`, fields, `clone`
-- runtime error: integer division by zero: runtime errors with file and line
-- check 1 failed: reclaiming reference cycles
-- concurrency (Spawn) in 'probe' is not yet supported by loki-tp: `spawn` and `MessageQueue`
-- no module `loki:asm`: `loki:asm`; `examples/asm/jit_demo.loki`; `tests/asm.loki`
-- no module `loki:data`: `loki:data` tables; `examples/data/data_demo.loki`
-- native function 'encode.hex_encode' is not supported by the Odin transpiler: `loki:encode`, `loki:compress`
-- no module `loki:fs`: `loki:io`, `loki:fs`; `examples/files/files.loki`; `examples/saving/saving.loki`
-- native function 'json.encode' is not supported by the Odin transpiler: `loki:json`
-- no module `loki:net`: `loki:net`; `examples/chat/chat.loki`; `tests/tls/handshake.loki`; `tests/tls/timeouts.loki`
-- native function 'regex.compile' is not supported by the Odin transpiler: `loki:regex`
-- Odin: Cannot assign value '_loki_sys_cwd()' of type 'string' to 'Loki_Res($T=string)' in assignment: `loki:sys`
-- no module `loki:time`: `loki:time`
-- no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/daft/daft.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
-- no module `loki:term`: `examples/cli/cli_demo.loki`
-- loderunner.loki:97: expected a declaration, got 'Event': `examples/loderunner/loderunner.loki`
-- no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
-- game.loki:62: expected a declaration, got 'Event': `examples/sdl/game.loki`
-- no module `loki:audio`: `examples/synth/song.loki`
-- unsupported constant kind Type (in main, pc=32, op=Const): `examples/types/types.loki`
-- no module `loki:ui`: `examples/ui/ui_demo.loki`
-- script must define main(): `tests/argparse.loki`; `tests/jit.loki`; `tests/query_nan.loki`; `tests/regex.loki`; `tests/serial.loki`; `tests/slices.loki`
+- exit code 1, output differs from the interpreter's: `examples/ui/ui_demo.loki`
+- builds, but the interpreter can't run it to compare with: `tests/loki_tp/semantics.loki`

@@ -168,6 +168,7 @@ Func :: struct {
 	owner:    ^Type, // receiver type for methods
 	code:     [dynamic]Instr,
 	lines:    [dynamic]i32,
+	type_hints: [dynamic]Type_Hint, // for tools/loki-tp; the VM doesn't need them
 	n_locals: int,
 	native:   Native_Proc,
 	decl:     ^Func_Decl,
@@ -181,6 +182,14 @@ Func :: struct {
 	jit:        ^Jit_Func, // native code, or nil: interpreted (jit.odin)
 	jit_why:    string,    // why it has none, and the instruction that rules it out (or -1)
 	jit_why_pc: int,
+}
+
+// Just before the instruction at `pc` runs, the value on top of the stack was
+// converted to the class or interface `type`. That does nothing at runtime, so
+// the bytecode alone doesn't show it.
+Type_Hint :: struct {
+	pc:   int,
+	type: ^Type,
 }
 
 Global_Info :: struct {

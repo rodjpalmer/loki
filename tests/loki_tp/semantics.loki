@@ -1,0 +1,206 @@
+// Things loki-tp has to get right that are easy to get wrong. tests/loki_tp.sh
+// compares what this prints with the interpreter's output.
+import "loki:json";
+
+interface Shape { float area(); string name; }
+class Square { string name; float side; float area() { return side * side; } }
+class Circle { string name; float r; float area() { return 3.0 * r * r; } }
+class Fake { string name; fn() -> float area; }
+
+struct Vec { i32 x; f32 y; }
+struct Cell { map[string]int counts; Vec at; Any extra; }
+struct Total { int rest; int total; float mean; int n; float top; }
+enum Color { Red, Green, Blue }
+
+class Node { int v; Node next; Node[] kids; }
+
+int! risky(int n) {
+    if (n == 0) return error(.Failed, "zero");
+    if (n < 0) return error(.Invalid, "negative: " + string(n));
+    return n * 2;
+}
+
+Any! pass(Any x) { return x; }
+
+Shape! build(bool ok) {
+    if (!ok) return error(.NotFound, "no shape");
+    return Square{"sq", 2.0};
+}
+
+void shapes() {
+    Shape[] all = [Square{"a", 2.0}, Circle{"b", 1.0}];
+    for (Shape s : all) print(s.name, s.area(), s is Square, s is Circle);
+    Shape s = build(true) catch null;
+    print(s.name, s.area());
+    build(false) catch (e) { print("caught", e.message); };
+    Shape none = null;
+    print(none == null, (none ?? all[0]).name);
+    fn() -> float f = all[1].area;
+    print(f());
+}
+
+void anys() {
+    Any[] xs = [1, 2.5, "text", true, null, Color.Green, Vec{3, 1.5}, [1, 2], Square{"q", 1.0}];
+    for (Any x : xs) print(x, type_of(x));
+    Any one = 1; print(xs[0] == one, xs[0] == xs[1], xs[4] == null);
+    Any sq = xs[8]; print(sq is Shape, sq is Square, sq is Circle, xs[4] is Shape, sq == xs[8]);
+    Any big = u64(-1);
+    print(big, big is u64, big is int, u64(big) > u64(5));
+    print((pass("through") catch "?"));
+    map[string]int[] lists = {"k": [1, 2]}; Any m = lists;
+    print(m is map[string]int[], m);
+}
+
+void structs() {
+    Cell a = Cell{};
+    a.counts["x"] = 1;
+    Cell b = a;
+    b.at.x = 7;
+    b.extra = "e";
+    print(a, b, a.at == b.at);
+    Vec[3] grid;
+    grid[1].y = 0.1;
+    Vec[3] copy = grid;
+    copy[1].x = 9;
+    print(grid, copy, grid == copy);
+    map[Vec]string places;
+    places[Vec{1, 2.0}] = "here";
+    print(places[Vec{1, 2.0}], places[Vec{2, 2.0}] == "", places.len);
+    map[string]map[string]int nested;
+    int missing = nested["a"]["b"]; print(missing);
+    print(nested.len);
+}
+
+void lists() {
+    int[] xs = [5, 3, 9, 1];
+    int[] view = xs[1:3];
+    view[0] = 30;
+    print(xs, view);
+    sort(xs, fn(int a, int b) -> bool { return a > b; });
+    print(xs, view);
+    u8[] small = [250, 251];
+    small[0] = u8(300);
+    print(small, small[0] + 10);
+    Node n = Node{1, null, []};
+    n.next = n;
+    n.kids.push(Node{2, null, []});
+    print(n.kids.len, n.next.next.v);
+    Any copy = clone(xs);
+    xs[0] = 0;
+    print(copy);
+}
+
+void text() {
+    string s = "héllo 👍🏽!";
+    print(s.len, char_count(s), s[0:1], reverse(s), string(1.0), string(1000000000000000000000.0), 0.1 + 0.2, -0.0);
+    binary b = binary(s);
+    print(b.len, b[1], b[0:3], string(b) == s);
+    print(format("{} {:5}|{:<5}|{:.2} {{}}", 1, 2, 3, 3.14159));
+    print("quoted \"x\"\n\ttab", ["a\"b"]);
+}
+
+void queries() {
+    Vec[] vs = [Vec{i32(x), f32(0.5 * x)} for x in [0, 1, 2, 3, 4, 5]];
+    print(from vs as v |> where v.x % 2 == 0 |> order v.x desc |> select v.x);
+    Total[] totals = from vs as v
+        |> derive { rest = int(v.x) % 3 } |> group rest aggregate { total = sum(int(v.x)), mean = avg(float(v.y)), n = count(), top = max(float(v.y)) }
+        |> order total desc |> select Total{rest, total, mean, n, top};
+    print(totals);
+    int[] left = [1, 2, 2, 3];
+    int[] right = [3, 2, 4];
+    print(from left as a |> union right);
+    print(from left as a |> union all right);
+    print(from left as a |> intersect right);
+    print(from left as a |> except right);
+    print(from left as a |> distinct |> skip 1);
+    print(from left as a |> join right as b on a == b |> select a * 10 + b);
+    print(from left as a |> left join right as b on a == b |> select a * 10 + b);
+    print(from left as a |> derive { sq = a * a } |> where sq > 1 |> select sq + a);
+    int[] none = [];
+    print(from none as n |> where n > 1);
+}
+
+// Without fields, but not null
+class Plain { string name() { return "plain"; } }
+struct Unit {}
+interface Named { string name(); }
+class Holder { Named named; }
+void empties() {
+    Holder h = Holder{ .named = Plain{} };
+    Plain a = Plain{};
+    Any u = Unit{};
+    print(h.named == null, h.named.name(), a == Plain{}, a == a, a, u == null, u);
+    Any zero = 0; Any nought = 0.0; Any no = false; Any nothing = ""; Any gone = null;
+    print(zero == null, nought == null, no == null, nothing != null, gone == null, zero == no, zero == zero);
+    fn() -> int f = null;
+    print(f == null, zero ?? 5);
+}
+
+int depth = 0;
+int nested_defer() {
+    defer depth += 100;
+    for (int i : 0..3) { defer depth += 1; if (i == 1) break; }
+    return depth;
+}
+
+class Save { string name; int[] xs; Shape shape; map[string]float m; Save parent; }
+
+// Values in and out of a thread, and what a cycle holds on to.
+class Job { int id; string text; Job[] parts; map[string]int tally; }
+void worker(MessageQueue q, Any state) {
+    while (true) {
+        Any m = q.recv();
+        if (m == null) break;
+        Job j = Job(m);
+        j.id += 100;
+        j.tally["seen"] = j.parts.len;
+        q.send(j);
+    }
+}
+void threads() {
+    MessageQueue q = spawn(worker, "s");
+    Job a = Job{1, "one", [], {}};
+    a.parts.push(a);
+    q.send(a);
+    Job back = Job(q.recv());
+    print(back.id, back.text, back.parts[0].id, back.tally, a.id);
+    q.close();
+}
+
+// Enough garbage for several collections, with live data among it.
+void garbage() {
+    Job[] keep = [];
+    int total = 0;
+    for (int i : 0..400000) {
+        Job j = Job{i, "job " + string(i), [], {"i": i}};
+        j.parts.push(j);
+        if (i % 40000 == 0) keep.push(j);
+    }
+    for (Job j : keep) total += j.id + j.parts[0].tally["i"] + j.text.len;
+    print(keep.len, total);
+}
+
+int! main() {
+    shapes();
+    anys();
+    structs();
+    lists();
+    text();
+    queries();
+    empties();
+    print(nested_defer(), depth);
+    threads();
+    garbage();
+    print(risky(4) catch -1, risky(0) catch -1);
+    risky(-3) catch (e) { print(e.message, e.kind); };
+    Save s = Save{"n", [1, 2], Circle{"c", 2.0}, {"z": 1.5}, null};
+    s.parent = Save{"p", [], null, {}, null};
+    string j = json.encode(s);
+    print(j);
+    Save back = Save(try json.decode(j, type_of(Save)));
+    print(back.shape.area(), back.parent.name, back.xs, back.m);
+    print(9223372036854775807 + 1, -7 / 2, -7 % 3, 1 << 63);
+    int[] xs = [1, 2, 3];
+    print(xs[try risky(5)]);
+    return 0;
+}

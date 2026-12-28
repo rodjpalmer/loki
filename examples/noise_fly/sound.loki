@@ -1,0 +1,160 @@
+// examples/noise_fly/sound.loki
+// Dynamic procedural wind & airframe audio, mood-responsive ambient chords,
+// and ascending Sky Ring combo chimes via loki:audio.
+
+import "loki:audio";
+
+const int TR_WIND  = 0;
+const int TR_PAD1  = 1;
+const int TR_PAD2  = 2;
+const int TR_CHIME = 3;
+
+bool audio_enabled = true;
+bool music_enabled = true;
+bool wind_started  = false;
+float chord_timer  = 0.5;
+int   chord_step   = 0;
+
+void init() {
+    // Track 0: continuous filtered wind rush (reacts live to airspeed & dives)
+    audio.Instrument wind = audio.instrument(.Noise);
+    wind.attack    = 0.4;
+    wind.decay     = 0.2;
+    wind.sustain   = 1.0;
+    wind.release   = 0.5;
+    wind.filter_mode = .BandPass;
+    wind.cutoff    = 360.0;
+    wind.resonance = 0.22;
+    wind.volume    = 0.16;
+    wind.reverb    = 0.35;
+    audio.set_instrument(TR_WIND, wind);
+
+    // Tracks 1 & 2: warm dreamy ambient synth pads
+    audio.Instrument pad = audio.instrument(.Sine);
+    pad.osc2 = audio.osc(.Triangle, 0.35, 12, 5.0);
+    pad.osc3 = audio.osc(.Saw, 0.14, 0, -6.0);
+    pad.attack   = 1.1;
+    pad.decay    = 0.8;
+    pad.sustain  = 0.55;
+    pad.release  = 2.6;
+    pad.cutoff   = 1100.0;
+    pad.resonance = 0.18;
+    pad.volume   = 0.16;
+    pad.reverb   = 0.72;
+    audio.set_instrument(TR_PAD1, pad);
+    audio.set_instrument(TR_PAD2, pad);
+
+    // Track 3: sparkling Sky Ring pass chime
+    audio.Instrument chime = audio.instrument(.Triangle);
+    chime.osc2 = audio.osc(.Sine, 0.55, 12, 3.0);
+    chime.attack  = 0.005;
+    chime.decay   = 0.28;
+    chime.sustain = 0.12;
+    chime.release = 0.65;
+    chime.cutoff  = 3400.0;
+    chime.volume  = 0.34;
+    chime.reverb  = 0.55;
+    audio.set_instrument(TR_CHIME, chime);
+
+    audio.reverb(0.72, 0.42, 0.32);
+
+    // Start held wind noise voice
+    audio.note(TR_WIND, 48, 0.65);
+    wind_started = true;
+}
+
+void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_mode) {
+    if (!audio_enabled) {
+        audio.channel_volume(TR_WIND, 0.0);
+        audio.channel_volume(TR_PAD1, 0.0);
+        audio.channel_volume(TR_PAD2, 0.0);
+        return;
+    }
+
+    // Dynamic wind: cutoff rises sharply with speed, boost & canyon dives!
+    float spd01 = clamp(speed / 84.0, 0.0, 1.2);
+    float dive01 = clamp(-dive_rate * 0.03, 0.0, 0.6);
+    float cutoff = 220.0 + spd01 * 1150.0 + boost_ratio * 750.0 + dive01 * 650.0;
+    float res    = clamp(0.18 + boost_ratio * 0.22 + dive01 * 0.18, 0.15, 0.60);
+    float wvol   = clamp(0.03 + spd01 * 0.17 + boost_ratio * 0.10 + dive01 * 0.08, 0.02, 0.36);
+
+    audio.track_filter(TR_WIND, cutoff, res);
+    audio.channel_volume(TR_WIND, wvol);
+
+    // Ambient mood-responsive chords
+    if (!music_enabled) {
+        audio.channel_volume(TR_PAD1, 0.0);
+        audio.channel_volume(TR_PAD2, 0.0);
+        return;
+    }
+    audio.channel_volume(TR_PAD1, 0.16);
+    audio.channel_volume(TR_PAD2, 0.14);
+
+    chord_timer -= dt;
+    if (chord_timer <= 0.0) {
+        chord_timer = 5.4;
+        audio.release(TR_PAD1);
+        audio.release(TR_PAD2);
+
+        // Choose harmonic palette per sky mood:
+        // Golden Hour / Midday -> lush Lydian major; Sunset -> warm Am9; Night -> ethereal Dorian
+        int root = 53; // F3
+        if (sky_mode == 0) {
+            int[] prog = [53, 55, 57, 60]; // F, G, A, C
+            root = prog[chord_step % prog.len];
+            audio.note(TR_PAD1, root, 0.62);
+            audio.note(TR_PAD1, root + 7, 0.52);
+            audio.note(TR_PAD2, root + 12 + 4, 0.45);
+        } else if (sky_mode == 1) {
+            int[] prog = [60, 62, 65, 67]; // C, D, F, G
+            root = prog[chord_step % prog.len];
+            audio.note(TR_PAD1, root - 12, 0.58);
+            audio.note(TR_PAD1, root, 0.52);
+            audio.note(TR_PAD2, root + 7, 0.46);
+        } else if (sky_mode == 2) {
+            int[] prog = [57, 53, 52, 55]; // Am, F, Em, G
+            root = prog[chord_step % prog.len];
+            audio.note(TR_PAD1, root, 0.60);
+            audio.note(TR_PAD1, root + 3, 0.50);
+            audio.note(TR_PAD2, root + 10, 0.44);
+        } else {
+            int[] prog = [50, 55, 57, 53]; // Dm, G, Am, F (nocturne)
+            root = prog[chord_step % prog.len];
+            audio.note(TR_PAD1, root - 12, 0.55);
+            audio.note(TR_PAD1, root + 3, 0.45);
+            audio.note(TR_PAD2, root + 14, 0.40);
+        }
+        chord_step += 1;
+    }
+}
+
+void play_ring_chime(int combo) {
+    if (!audio_enabled) return;
+    int[] penta = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84];
+    int idx = imin(combo, penta.len - 1);
+    int n = penta[idx];
+    audio.note(TR_CHIME, n, 0.85);
+    audio.note(TR_CHIME, n + 7, 0.65);
+    audio.release(TR_CHIME);
+}
+
+bool toggle_audio() {
+    audio_enabled = !audio_enabled;
+    return audio_enabled;
+}
+
+bool toggle_music() {
+    music_enabled = !music_enabled;
+    if (!music_enabled) {
+        audio.release(TR_PAD1);
+        audio.release(TR_PAD2);
+    }
+    return music_enabled;
+}
+
+void shutdown() {
+    audio.release(TR_WIND);
+    audio.release(TR_PAD1);
+    audio.release(TR_PAD2);
+    audio.release(TR_CHIME);
+}

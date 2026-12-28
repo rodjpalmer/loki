@@ -1,0 +1,364 @@
+// examples/noise_fly/hud.loki
+// Aviator HUD (tilting artificial horizon, compass, speed/alt tapes, ring
+// pointer & combo), live topographic canvas minimap, and loki:ui tuning drawer.
+
+import "sdl:g3d";
+import "sdl:gpu";
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:ui_sdl";
+import "terrain";
+import "glider";
+import "sound";
+
+const int   MAP_CELLS = 24;
+const int   MAP_PX    = 96;     // 24 * 4 px canvas
+const float MAP_SPAN  = 240.0;  // world units covered by radar
+
+class TuningState {
+    terrain.TerrainConfig cfg;
+    float fog_far;
+    float cruise_speed;
+    float cloud_alt;
+    int   sky_mode;
+    bool  autopilot;
+    bool  chase_cam;
+    bool  auto_cycle;
+    bool  wireframe;
+    bool  show_hud;
+    bool  show_panel;
+    bool  regen_requested;
+}
+
+Font            hud_font;
+Texture         map_tex;
+float           map_timer = 0.0;
+ui.Context      ui_ctx;
+ui_sdl.HostSync ui_sync;
+
+void init(Font f) {
+    hud_font = f;
+    map_tex = create_canvas(MAP_PX, MAP_PX) catch null;
+    if (map_tex != null) smooth_texture(map_tex, false);
+
+    ui_sdl.Renderer2D r2d = ui_sdl.renderer_2d(f);
+    ui.Theme th = ui_themes.adwaita_dark() with {
+        bg      = ui.rgba(14, 18, 28, 225),
+        panel   = ui.rgba(22, 28, 42, 235),
+        surface = ui.rgba(34, 44, 62, 240),
+        accent  = ui.rgba(244, 178, 72, 255),
+        radius  = 6.0,
+        row_height = 26.0,
+        padding = 10.0,
+        spacing = 6.0,
+    };
+    ui_ctx = ui.create(r2d, ui_themes.modern_painter(), th);
+    ui_sync = ui_sdl.HostSync{};
+}
+
+void feed_ui_event(Event ev, bool panel_open) {
+    if (!panel_open || ui_ctx == null) return;
+    ui_sdl.feed_event(ui_ctx, ev);
+}
+
+bool wants_keyboard(bool panel_open) {
+    return panel_open && ui_ctx != null && ui_ctx.wants_keyboard;
+}
+
+void hud_text(string s, float x, float y, int r, int g, int b) {
+    set_color(r, g, b, 255);
+    if (hud_font != null) {
+        draw_string(hud_font, s, x, y);
+    } else {
+        draw_text(s, x, y);
+    }
+}
+
+// Renders a 24x24 topographic biome radar into the cached offscreen canvas.
+void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
+    if (map_tex == null) return;
+    set_target(map_tex);
+    set_color(12, 22, 34, 255);
+    clear();
+
+    float cell_px = float(MAP_PX) / float(MAP_CELLS);
+    float step_w  = MAP_SPAN / float(MAP_CELLS);
+    float half_w  = MAP_SPAN * 0.5;
+    float wl      = cfg.water_level;
+    float hs      = max(cfg.height_scale, 0.25);
+
+    for (int j = 0; j < MAP_CELLS; j++) {
+        float wz = pz - half_w + (float(j) + 0.5) * step_w;
+        for (int i = 0; i < MAP_CELLS; i++) {
+            float wx = px - half_w + (float(i) + 0.5) * step_w;
+            float h = terrain.terrain_height(wx, wz, cfg);
+            int r = 52; int g = 128; int b = 62;
+            if (h < wl) {
+                float d = clamp((wl - h) * 0.14, 0.0, 1.0);
+                r = int(lerp(56.0,  22.0, d));
+                g = int(lerp(148.0, 74.0, d));
+                b = int(lerp(186.0, 128.0, d));
+            } else if (h < wl + 1.8) {
+                r = 212; g = 192; b = 132;
+            } else if (h / hs > 22.0) {
+                r = 232; g = 238; b = 248;
+            } else {
+                float m = terrain.biome_moisture(wx, wz, cfg.seed);
+                float shade = clamp(0.65 + (h - wl) / (30.0 * hs) * 0.55, 0.55, 1.25);
+                r = int(clamp(lerp(178.0, 56.0, m) * shade, 0.0, 255.0));
+                g = int(clamp(lerp(102.0, 134.0, m) * shade, 0.0, 255.0));
+                b = int(clamp(lerp(66.0,  58.0, m) * shade, 0.0, 255.0));
+            }
+            set_color(r, g, b, 255);
+            fill_rect(float(i) * cell_px, float(j) * cell_px, cell_px + 0.5, cell_px + 0.5);
+        }
+    }
+    set_target(null);
+}
+
+void draw_minimap(float dt, float px, float pz, float yaw, terrain.TerrainConfig cfg, bool force_refresh) {
+    map_timer -= dt;
+    if (force_refresh || map_timer <= 0.0) {
+        map_timer = 0.16;
+        refresh_minimap(px, pz, cfg);
+    }
+    if (map_tex == null) return;
+
+    float ww = float(window_width());
+    float wh = float(window_height());
+    float sz = 128.0;
+    float mx = ww - sz - 16.0;
+    float my = wh - sz - 48.0;
+
+    set_color(10, 14, 24, 200);
+    fill_rounded_rect(mx - 5.0, my - 5.0, sz + 10.0, sz + 10.0, 8.0);
+    draw_texture(map_tex, mx, my, sz, sz);
+    set_color(145, 175, 210, 180);
+    draw_rounded_rect(mx - 5.0, my - 5.0, sz + 10.0, sz + 10.0, 8.0, 1.5);
+
+    // North indicator
+    hud_text("N", mx + sz * 0.5 - 4.0, my + 3.0, 255, 225, 145);
+
+    // Next Sky Ring dot on minimap
+    if (glider.rings_enabled && glider.rings.len > 0) {
+        glider.SkyRing r0 = glider.rings[0];
+        float rx = clamp((r0.x - px) / MAP_SPAN, -0.46, 0.46);
+        float rz = clamp((r0.z - pz) / MAP_SPAN, -0.46, 0.46);
+        float dot_x = mx + (0.5 + rx) * sz;
+        float dot_y = my + (0.5 + rz) * sz;
+        set_color(255, 215, 72, 255);
+        fill_circle(dot_x, dot_y, 4.0);
+    }
+
+    // Aircraft heading arrow at center of radar
+    float cx = mx + sz * 0.5;
+    float cy = my + sz * 0.5;
+    float fx = sin(yaw);
+    float fz = -cos(yaw);
+    float rrx = cos(yaw);
+    float rrz = sin(yaw);
+    set_color(255, 92, 72, 255);
+    fill_triangle(
+        cx + fx * 8.0,            cy + fz * 8.0,
+        cx - fx * 5.0 - rrx * 5.0, cy - fz * 5.0 - rrz * 5.0,
+        cx - fx * 5.0 + rrx * 5.0, cy - fz * 5.0 + rrz * 5.0
+    );
+}
+
+void draw_ring_marker(g3d.Camera cam, gpu.Target target) {
+    if (!glider.rings_enabled || glider.rings.len == 0) return;
+    glider.SkyRing r0 = glider.rings[0];
+    float[] pt = g3d.project(cam, target, r0.x, r0.y, r0.z);
+    if (pt.len < 2 || pt[0] < 0.0 || pt[1] < 0.0) return;
+
+    float sx = pt[0] * float(window_width()) / float(target.w);
+    float sy = pt[1] * float(window_height()) / float(target.h);
+    float dx = r0.x - cam.x;
+    float dy = r0.y - cam.y;
+    float dz = r0.z - cam.z;
+    float dist = sqrt(dx * dx + dy * dy + dz * dz);
+
+    if (dist > 22.0) {
+        set_color(255, 216, 86, 215);
+        draw_circle(sx, sy, 10.0, 1.5);
+        hud_text(format("{:.0f}m", dist), sx - 16.0, sy - 22.0, 255, 232, 130);
+    }
+}
+
+void draw_aviator_hud(
+    float dt,
+    float px, float py, float pz,
+    float yaw, float pitch, float bank, float speed,
+    float ground_y, float fps_val,
+    string sky_lbl,
+    TuningState st,
+    g3d.Camera cam,
+    gpu.Target target,
+    bool force_map
+) {
+    float ww = float(window_width());
+    float wh = float(window_height());
+    float cx = ww * 0.5;
+    float cy = wh * 0.5;
+
+    // 1. Minimalist tilting Artificial Horizon & Pitch Ladder
+    float cb = cos(bank);
+    float sb = sin(bank);
+    float hy = cy + pitch * 170.0;
+    float h_inner = 26.0;
+    float h_outer = 76.0;
+    set_color(220, 248, 232, 155);
+    draw_line(cx + h_inner * cb, hy - h_inner * sb, cx + h_outer * cb, hy - h_outer * sb);
+    draw_line(cx - h_inner * cb, hy + h_inner * sb, cx - h_outer * cb, hy + h_outer * sb);
+
+    for (int step = -2; step <= 2; step++) {
+        if (step == 0) continue;
+        float off_y = float(step) * 34.0;
+        float rung_w = (iabs(step) == 1) ? 22.0 : 12.0;
+        float rcx = cx + off_y * sb;
+        float rcy = hy + off_y * cb;
+        set_color(190, 235, 220, 105);
+        draw_line(rcx - rung_w * cb, rcy + rung_w * sb, rcx + rung_w * cb, rcy - rung_w * sb);
+    }
+
+    // Center reticle chevron
+    set_color(255, 222, 118, 215);
+    draw_line(cx - 14.0, cy, cx - 5.0, cy);
+    draw_line(cx - 5.0,  cy, cx, cy + 5.0);
+    draw_line(cx, cy + 5.0, cx + 5.0, cy);
+    draw_line(cx + 5.0,  cy, cx + 14.0, cy);
+    fill_circle(cx, cy, 2.0);
+
+    // 2. Ring target screen marker
+    draw_ring_marker(cam, target);
+
+    // 3. Top compass + biome + sky + FPS pill
+    int hdg = (int(floor(yaw * 180.0 / PI)) % 360 + 360) % 360;
+    string card = "N";
+    if (hdg >= 45 && hdg < 135)       card = "E";
+    else if (hdg >= 135 && hdg < 225) card = "S";
+    else if (hdg >= 225 && hdg < 315) card = "W";
+
+    string top_bar = format("HDG {:03d} {}  |  {}  |  {}  |  {:.0f} fps",
+                            hdg, card, terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
+    float tw = float(char_count(top_bar) * 8 + 28);
+    set_color(12, 16, 26, 155);
+    fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
+    hud_text(top_bar, cx - tw * 0.5 + 14.0, 19.0, 236, 242, 250);
+
+    // 4. Sky Ring score & combo pill (top-right)
+    if (glider.rings_enabled) {
+        string rbar = (glider.ring_combo > 1)
+            ? format("RINGS  {}  (x{} COMBO!)", glider.ring_score, glider.ring_combo)
+            : format("RINGS  {}", glider.ring_score);
+        float rw = float(char_count(rbar) * 8 + 24);
+        set_color(16, 20, 32, 165);
+        fill_rounded_rect(ww - rw - 14.0, 10.0, rw, 28.0, 7.0);
+        hud_text(rbar, ww - rw - 2.0, 19.0, 255, 224, 108);
+    }
+
+    // 5. Left speed/mode pill (hidden if tuning drawer is open on left)
+    if (!st.show_panel) {
+        set_color(12, 16, 26, 145);
+        fill_rounded_rect(14.0, cy - 34.0, 114.0, 68.0, 7.0);
+        hud_text("SPD", 24.0, cy - 26.0, 160, 185, 210);
+        hud_text(format("{:.0f} kt", speed * 2.2), 24.0, cy - 8.0, 245, 250, 255);
+        hud_text(st.autopilot ? "AUTO" : "PILOT", 24.0, cy + 10.0,
+                 st.autopilot ? 150 : 255, st.autopilot ? 230 : 215, st.autopilot ? 175 : 120);
+        hud_text(st.chase_cam ? "CHASE" : "COCKPIT", 68.0, cy + 10.0, 180, 205, 230);
+    }
+
+    // 6. Right altitude pill
+    float agl = max(py - max(ground_y, st.cfg.water_level), 0.0);
+    set_color(12, 16, 26, 145);
+    fill_rounded_rect(ww - 126.0, cy - 28.0, 112.0, 56.0, 7.0);
+    hud_text("ALT", ww - 116.0, cy - 20.0, 160, 185, 210);
+    hud_text(format("{:.0f} m", py * 10.0), ww - 116.0, cy - 2.0, 245, 250, 255);
+    hud_text(format("AGL {:.0f}m", agl * 10.0), ww - 116.0, cy + 14.0, 175, 210, 235);
+
+    // 7. Topographic corner minimap
+    draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
+
+    // 8. Bottom controls hint
+    string ctrl = "WASD fly | Shift boost | Space brake | Tab cam | O tuning | R rings | U auto | T sky | M music | H HUD";
+    float cw = float(char_count(ctrl) * 8 + 24);
+    set_color(10, 14, 22, 140);
+    fill_rounded_rect(cx - cw * 0.5, wh - 34.0, cw, 24.0, 6.0);
+    hud_text(ctrl, cx - cw * 0.5 + 12.0, wh - 26.0, 185, 200, 220);
+}
+
+// Live loki:ui tuning drawer (toggled with O)
+void draw_tuning_drawer(float dt, TuningState st) {
+    if (!st.show_panel || ui_ctx == null) return;
+
+    ui_ctx.begin(float(window_width()), float(window_height()), dt);
+    if (ui_ctx.begin_window("tuning", "Noise Fly Tuning (O)", ui.rect(14.0, 48.0, 286.0, 520.0))) {
+        if (ui_ctx.header("Terrain & World", true)) {
+            ui_ctx.row([-110.0, 48.0, 48.0]);
+            ui_ctx.label(format("Seed: {}", st.cfg.seed));
+            if (ui_ctx.button("-")) {
+                st.cfg = st.cfg with { seed = st.cfg.seed - 1 };
+                st.regen_requested = true;
+            }
+            if (ui_ctx.button("+")) {
+                st.cfg = st.cfg with { seed = st.cfg.seed + 1 };
+                st.regen_requested = true;
+            }
+            ui_ctx.reset_row();
+            if (ui_ctx.button("Randomize World Seed", .Primary)) {
+                st.cfg = st.cfg with { seed = rand_int(100, 99999) };
+                st.regen_requested = true;
+            }
+
+            float nh = ui_ctx.slider("Mountains", st.cfg.height_scale, 0.4, 1.9, "{:.2f}x");
+            if (abs(nh - st.cfg.height_scale) > 0.005) {
+                st.cfg = st.cfg with { height_scale = nh };
+                st.regen_requested = true;
+            }
+
+            float nw = ui_ctx.slider("Water Level", st.cfg.water_level, -4.0, 16.0, "{:.1f}");
+            if (abs(nw - st.cfg.water_level) > 0.05) {
+                st.cfg = st.cfg with { water_level = nw };
+                st.regen_requested = true;
+            }
+
+            float nt = ui_ctx.slider("Trees", st.cfg.tree_density, 0.0, 1.6, "{:.2f}");
+            if (abs(nt - st.cfg.tree_density) > 0.01) {
+                st.cfg = st.cfg with { tree_density = nt };
+                st.regen_requested = true;
+            }
+        }
+
+        ui_ctx.separator();
+        if (ui_ctx.header("Sky & Flight", true)) {
+            st.fog_far      = ui_ctx.slider("Fog Far", st.fog_far, 130.0, 320.0, "{:.0f}");
+            st.cloud_alt    = ui_ctx.slider("Cloud Alt", st.cloud_alt, 48.0, 110.0, "{:.0f}");
+            st.cruise_speed = ui_ctx.slider("Cruise Spd", st.cruise_speed, 16.0, 72.0, "{:.0f}");
+
+            string[] skies = ["Golden Hour", "Alpine Midday", "Sunset Dusk", "Moonlit Night"];
+            int ns = ui_ctx.dropdown("sky_dd", skies, st.sky_mode);
+            if (ns != st.sky_mode) {
+                st.sky_mode = ns;
+                st.auto_cycle = false;
+            }
+
+            st.auto_cycle = ui_ctx.toggle("Day-Night Cycle (C)", st.auto_cycle);
+            st.autopilot  = ui_ctx.toggle("Autopilot Cruise (U)", st.autopilot);
+            st.chase_cam  = ui_ctx.toggle("3rd-Person Glider (Tab)", st.chase_cam);
+            glider.rings_enabled = ui_ctx.toggle("Sky Rings Mode (R)", glider.rings_enabled);
+            sound.audio_enabled  = ui_ctx.toggle("Wind & SFX Audio", sound.audio_enabled);
+            sound.music_enabled  = ui_ctx.toggle("Ambient Chords (M)", sound.music_enabled);
+            st.wireframe         = ui_ctx.toggle("Wireframe (V)", st.wireframe);
+        }
+        ui_ctx.end_window();
+    }
+    ui_ctx.end();
+    ui_sync.sync(ui_ctx);
+}
+
+void shutdown() {
+    if (map_tex != null) {
+        free_texture(map_tex);
+        map_tex = null;
+    }
+}

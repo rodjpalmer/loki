@@ -462,6 +462,13 @@ here :: #force_inline proc(c: ^Compiler) -> int { return len(c.fn.code) }
 truncate :: proc(c: ^Compiler, at: int) {
 	resize(&c.fn.code, at)
 	resize(&c.fn.lines, at)
+	for len(c.fn.type_hints) > 0 && c.fn.type_hints[len(c.fn.type_hints) - 1].pc > at do pop(&c.fn.type_hints)
+}
+
+// See Type_Hint.
+@(private)
+hint_type :: proc(c: ^Compiler, t: ^Type) {
+	append(&c.fn.type_hints, Type_Hint{here(c), t})
 }
 
 @(private)
@@ -925,10 +932,12 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		return true
 	}
 	if have.kind == .Null && is_ref_type(want) {
+		hint_type(c, want)
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
 		if have.kind == .Slice do emit(c, .Own_Slice, have.index)
+		hint_type(c, want)
 		return true // an interface value is just the underlying reference
 	}
 	if want.kind == .Interface && have.kind == .Interface {

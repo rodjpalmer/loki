@@ -2,8 +2,10 @@
 //
 // Parses, type-checks, and monomorphizes a Loki script (plus all local & std:
 // imports) through Loki's real frontend, transpiles the typed program into a
-// single self-contained Odin source file, and invokes `odin build` (LLVM) to
-// produce a native executable.
+// single Odin source file, and invokes `odin build` (LLVM) to produce a native
+// executable. The file needs only Odin's core: library, unless the script calls
+// native functions of modules (loki:json, loki:fs, ...): those are linked in from
+// Loki's own packages.
 //
 // Build:
 //   odin build tools/loki-tp -o:speed -out:loki-tp.exe        (Windows)
@@ -14,16 +16,19 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import loki "../../loki"
-import loki_sys "../../loki/sys"
 
 USAGE :: `usage: loki-tp [options] script.loki
   -o <path>              output executable path (or .odin path with -emit-odin)
   -emit-odin             emit transpiled Odin source only (to stdout, or to -o <path>)
   -keep-odin <path>      also save generated Odin source while compiling to a binary
+  -test                  make a program that runs the script's test blocks
   -run                   transpile, compile with Odin, and execute immediately
   -O0 | -O1 | -O2 | -O3  Odin optimization level (none/minimal/size/speed; default: -O3)
   -debug                 pass -debug to odin build
   -collection:name=dir   add an import collection (import "name:module";)
+  -loki:<dir>            where Loki's source is (the directory that has loki/ in it),
+                         for scripts that call functions of modules like loki:json;
+                         default: next to loki-tp, or the current directory
 `
 
 main :: proc() {
@@ -41,6 +46,8 @@ run :: proc() -> int {
 	has_std := false
 	collections: [dynamic][2]string
 	defer delete(collections)
+	loki_dir := ""
+	tests := false
 	script_args: [dynamic]string
 	defer delete(script_args)
 
@@ -77,6 +84,8 @@ run :: proc() -> int {
 			keep_odin = arg[len("-keep-odin:"):]
 		case arg == "-emit-odin":
 			emit_odin = true
+		case arg == "-test":
+			tests = true
 		case arg == "-run":
 			run_now = true
 		case arg == "-O0": opt_flag = "-o:none"
@@ -93,6 +102,8 @@ run :: proc() -> int {
 			}
 			append(&collections, [2]string{spec[:eq], spec[eq + 1:]})
 			if spec[:eq] == "std" do has_std = true
+		case strings.has_prefix(arg, "-loki:"):
+			loki_dir = arg[len("-loki:"):]
 		case arg == "-h" || arg == "-help" || arg == "--help":
 			fmt.print(USAGE)
 			return 0
@@ -127,24 +138,47 @@ run :: proc() -> int {
 	}
 	defer delete(src_bytes)
 
-	vm := loki.vm_create()
+	// A script with frame(), or that only loads with SDL3, is for tools/loki.
+	modules := MODULES
+	vm, loaded := load(string(src_bytes), script, modules, collections[:])
 	defer loki.vm_destroy(vm)
-	vm.use_jit = false
-	loki_sys.register(vm, nil)
-	// Register runner clock/sleep stubs if script uses time()/sleep().
-	loki.vm_add_prelude(vm, "loki_tp_time", "extern float time();\nextern void sleep(int ms);\n")
-	nop := proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return {} }
-	loki.vm_bind(vm, "time", nop)
-	loki.vm_bind(vm, "sleep", nop)
-	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
-
-	if !loki.vm_load(vm, string(src_bytes), script, run_init = false) {
-		fmt.eprintln(loki.vm_error(vm))
-		return 1
+	if !loaded || loki.vm_has_function(vm, "frame") {
+		modules = GUI_MODULES
+		gui: ^loki.VM
+		gui, loaded = load(string(src_bytes), script, modules, collections[:])
+		if !loaded {
+			// Wrong either way. Show the error of the runner it was meant for.
+			wants_gui := loki.vm_has_function(vm, "frame") || script_needs_gui(string(src_bytes))
+			fmt.eprintln(loki.vm_error(gui if wants_gui else vm))
+			loki.vm_destroy(gui)
+			return 1
+		}
+		vm, gui = gui, vm
+		loki.vm_destroy(gui)
 	}
 	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
-	odin_src, terr := transpile_program(vm.prog)
+	odin_src, needs_host, terr := transpile_program(vm.prog, tests, nil)
+	host: Host
+	if terr == "" && needs_host {
+		if loki_dir == "" {
+			ok: bool
+			if loki_dir, ok = find_loki_source(); !ok {
+				fmt.eprintln("loki-tp: this script calls functions of Loki's modules, which are built from Loki's source: say where that is with -loki:<dir> (the directory that has loki/ in it)")
+				return 1
+			}
+		}
+		if !os.is_file(fmt.tprintf("%s/loki/host.odin", loki_dir)) {
+			fmt.eprintfln("loki-tp: no Loki source in '%s' (there should be a loki/ in it)", loki_dir)
+			return 1
+		}
+		vm2, lerr := load_for_host(string(src_bytes), script, collections[:], modules, &host)
+		if lerr != "" {
+			fmt.eprintln(lerr)
+			return 1
+		}
+		odin_src, _, terr = transpile_program(vm2.prog, tests, &host)
+	}
 	if terr != "" {
 		fmt.eprintln(terr)
 		return 1
@@ -219,6 +253,7 @@ run :: proc() -> int {
 	cmd := make([dynamic]string, context.temp_allocator)
 	append(&cmd, "odin", "build", odin_file, "-file", opt_flag)
 	if debug_flag do append(&cmd, "-debug")
+	if needs_host do append(&cmd, fmt.tprintf("-collection:lokisrc=%s", loki_dir))
 	append(&cmd, fmt.tprintf("-out:%s", exe_path))
 
 	state, stdout, stderr, perr := os.process_exec(os.Process_Desc{command = cmd[:]}, context.temp_allocator)
@@ -253,6 +288,20 @@ run :: proc() -> int {
 		fmt.printf("loki-tp: built native Odin binary '%s' (%s)\n", exe_path, opt_flag)
 	}
 	return 0
+}
+
+load :: proc(src, script: string, modules: []string, collections: [][2]string) -> (vm: ^loki.VM, ok: bool) {
+	vm = new_vm(modules)
+	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+	ok = loki.vm_load(vm, src, script, run_init = false)
+	return
+}
+
+script_needs_gui :: proc(src: string) -> bool {
+	for s in ([]string{"\"sdl:", "\"loki:audio\"", "\"loki:ui_sdl\"", "window_open"}) {
+		if strings.contains(src, s) do return true
+	}
+	return false
 }
 
 default_output_path :: proc(script: string) -> string {

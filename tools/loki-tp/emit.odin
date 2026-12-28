@@ -17,20 +17,32 @@ TP_Emit :: struct {
 	tmp_seq:       int,
 	plain_wraps:   map[int]bool, // func indices needing plain-fn Fn_N wrapper procs
 	bound_wraps:   map[int]bool, // method func indices needing bound-method wrapper procs
+	host:          ^Host,
 	closure_envs:  map[int]bool, // lambda func indices needing Env_N structs
+	sites:         [dynamic]TP_Site,       // where runtime errors can happen
+	site_of:       map[TP_Site]int,
 }
 
-transpile_program :: proc(prog: ^loki.Program, allocator := context.allocator) -> (odin_src: string, err: string) {
-	tp, aerr := tp_analyze_program(prog, context.temp_allocator)
-	if aerr != "" do return "", strings.clone(aerr, allocator)
+TP_Site :: struct {
+	func: int,
+	line: i32,
+}
+
+transpile_program :: proc(prog: ^loki.Program, tests: bool, host: ^Host, allocator := context.allocator) -> (odin_src: string, needs_host: bool, err: string) {
+	tp, aerr := tp_analyze_program(prog, tests, context.temp_allocator)
+	if aerr != "" do return "", false, strings.clone(aerr, allocator)
+	if tp.used_host && host == nil do return "", true, ""
 
 	e := TP_Emit{
 		tp           = &tp,
+		host         = host,
 		prog         = prog,
 		sb           = strings.builder_make(allocator),
 		plain_wraps  = make(map[int]bool, 16, context.temp_allocator),
 		bound_wraps  = make(map[int]bool, 16, context.temp_allocator),
 		closure_envs = make(map[int]bool, 16, context.temp_allocator),
+		sites        = make([dynamic]TP_Site, context.temp_allocator),
+		site_of      = make(map[TP_Site]int, 64, context.temp_allocator),
 	}
 
 	// Pre-scan for plain-fn refs, bound methods, and closures so wrapper procs/structs can be emitted cleanly.
@@ -50,26 +62,32 @@ transpile_program :: proc(prog: ^loki.Program, allocator := context.allocator) -
 			case .Make_Bound:
 				e.bound_wraps[int(ins.a)] = true
 			case .Make_Closure:
-				e.closure_envs[int(ins.a)] = true
+				if ins.b == 0 do e.plain_wraps[int(ins.a)] = true
+				else do e.closure_envs[int(ins.a)] = true
+			case .Make_Bound_Iface:
+				for t in prog.types {
+					if t.kind != .Struct || !tp.used_types[t.index] do continue
+					for m in t.methods do if m.func != nil && m.name == prog.names[ins.a] do e.bound_wraps[m.func.index] = true
+				}
 			}
 		}
 	}
 
-	emit_runtime_prelude(&e.sb, &tp)
-	emit_types(&e)
-	emit_parse_helpers(&e)
-	emit_sort_helper(&e)
-	emit_iface_helpers(&e)
+	emit_runtime(&e.sb, &tp, host)
 	emit_globals(&e)
 	emit_wrappers(&e)
 	emit_functions(&e)
 	emit_main(&e)
+	// Last: the functions decide which types and places are needed.
+	emit_types(&e)
+	emit_iface_helpers(&e)
+	emit_tables(&e)
 
 	if e.err != "" {
 		strings.builder_destroy(&e.sb)
-		return "", strings.clone(e.err, allocator)
+		return "", false, strings.clone(e.err, allocator)
 	}
-	return strings.to_string(e.sb), ""
+	return strings.to_string(e.sb), tp.used_host, ""
 }
 
 // ---------------------------------------------------------------------------
@@ -98,7 +116,10 @@ odin_storage_type :: proc(e: ^TP_Emit, t: ^loki.Type) -> string {
 	case .Float:
 		return "f32" if t.scalar == .F32 else "f64"
 	case .String: return "string"
-	case .Binary: return "[]u8"
+	case .Binary: return "Loki_Bin"
+	case .Queue:  return "^Loki_Queue"
+	case .Type:   return "^Loki_Type"
+	case .Table:  return odin_storage_type(e, t.key)
 	case .Struct:
 		if t.is_value do return fmt.tprintf("T_%d", t.index)
 		return fmt.tprintf("^T_%d", t.index)
@@ -166,6 +187,45 @@ narrow_to_storage :: proc(e: ^TP_Emit, expr: string, from_t, dst_t: ^loki.Type) 
 	return coerced
 }
 
+// Values that are a pointer themselves: an interface holds that (rt/core.odin, Loki_Any).
+tp_is_direct :: proc(t: ^loki.Type) -> bool {
+	return t.kind == .Struct && !t.is_value || t.kind == .Map || t.kind == .Queue || t.kind == .Type
+}
+
+// The value of type `t` that is in the interface value `expr`.
+unbox_expr :: proc(e: ^TP_Emit, t: ^loki.Type, expr: string) -> string {
+	if tp_is_direct(t) do return fmt.tprintf("(%s)((%s).ptr)", odin_type(e, t), expr)
+	return fmt.tprintf("((^%s)((%s).ptr))^", odin_type(e, t), expr)
+}
+
+tp_has_map :: proc(t: ^loki.Type) -> bool {
+	#partial switch t.kind {
+	case .Map: return true
+	case .Fixed_Array: return tp_has_map(t.elem)
+	case .Struct:
+		if t.is_value do for f in t.fields do if tp_has_map(f.type) do return true
+	}
+	return false
+}
+
+// The zero value: maps are new and empty, not null.
+zero_expr :: proc(e: ^TP_Emit, t: ^loki.Type) -> string {
+	if !tp_has_map(t) do return "{}"
+	b := strings.builder_make(context.temp_allocator)
+	#partial switch t.kind {
+	case .Map:
+		return fmt.tprintf("_loki_map_new(%s, %s)", odin_storage_type(e, t.key), odin_storage_type(e, t.elem))
+	case .Fixed_Array:
+		strings.write_string(&b, "{")
+		for _ in 0 ..< t.array_len do fmt.sbprintf(&b, "%s, ", zero_expr(e, t.elem))
+	case .Struct:
+		strings.write_string(&b, "{")
+		for f in t.fields do fmt.sbprintf(&b, "f_%s = %s, ", f.name, zero_expr(e, f.type))
+	}
+	strings.write_string(&b, "}")
+	return strings.to_string(b)
+}
+
 coerce_expr :: proc(e: ^TP_Emit, expr: string, from_t, to_t: ^loki.Type) -> string {
 	if to_t == nil || from_t == nil do return expr
 	cf := tp_compute_type(e.prog, from_t)
@@ -174,7 +234,7 @@ coerce_expr :: proc(e: ^TP_Emit, expr: string, from_t, to_t: ^loki.Type) -> stri
 
 	// Null literal / nil into any target type.
 	if cf == e.prog.t_null {
-		if (ct.kind == .Struct && !ct.is_value) || ct.kind == .Map || ct.kind == .Null || ct.kind == .Binary {
+		if tp_is_direct(ct) || ct.kind == .Null {
 			return "nil"
 		}
 		return fmt.tprintf("%s{{}}", odin_type(e, ct))
@@ -182,18 +242,28 @@ coerce_expr :: proc(e: ^TP_Emit, expr: string, from_t, to_t: ^loki.Type) -> stri
 
 	// Boxing concrete value into Interface / Any.
 	if ct.kind == .Interface && cf.kind != .Interface {
+		if tp_is_direct(cf) do return fmt.tprintf("_loki_box_ref(%d, %s)", cf.index, expr)
+		if cf.kind == .Func do return fmt.tprintf("_loki_box_fn(%d, %s)", cf.index, expr)
 		return fmt.tprintf("_loki_box(%d, %s)", cf.index, expr)
 	}
 
 	// Unboxing Interface / Any into concrete type.
-	if cf.kind == .Interface && ct.kind != .Interface {
-		return fmt.tprintf("((^%s)((%s).ptr))^", odin_type(e, ct), expr)
+	if cf.kind == .Interface && ct.kind != .Interface && ct.kind != .Result {
+		return unbox_expr(e, ct, expr)
 	}
 
 	// Result wrapping / error propagation.
 	if ct.kind == .Result {
 		if cf.kind == .Result {
-			return fmt.tprintf("%s{{err = (%s).err, is_err = true}}", odin_type(e, ct), expr)
+			val := ""
+			if fe, te := tp_compute_type(e.prog, cf.elem), tp_compute_type(e.prog, ct.elem); fe.kind != .Void && te.kind != .Void {
+				// The value goes along where it can be one of the other type (File! from
+				// LocalFile!); elsewhere only an error is passed on.
+				if fe == te || te.kind == .Interface || tp_is_int_like(fe) && tp_is_int_like(te) || fe.kind == .Func && te.kind == .Func {
+					val = fmt.tprintf("val = %s, ", coerce_expr(e, fmt.tprintf("(%s).val", expr), fe, te))
+				}
+			}
+			return fmt.tprintf("%s{{%serr = (%s).err, is_err = (%s).is_err}}", odin_type(e, ct), val, expr, expr)
 		}
 		if ct.elem == nil || ct.elem.kind == .Void {
 			return "Loki_Res(struct{}){}"
@@ -238,6 +308,8 @@ emit_types :: proc(e: ^TP_Emit) {
 		for fld in t.fields {
 			fmt.sbprintf(sb, "\tf_%s: %s,\n", fld.name, odin_storage_type(e, fld.type))
 		}
+		// new() of a type without a size gives nil, which would be null here.
+		if len(t.fields) == 0 do strings.write_string(sb, "\t_size: u8,\n")
 		strings.write_string(sb, "}\n\n")
 	}
 
@@ -281,65 +353,93 @@ emit_types :: proc(e: ^TP_Emit) {
 	}
 }
 
-emit_parse_helpers :: proc(e: ^TP_Emit) {
-	if e.prog.t_error == nil do return
-	et := fmt.tprintf("T_%d", e.prog.t_error.index)
-	fmt.sbprintf(&e.sb, `_loki_make_err :: proc(kind: i64, msg: string) -> ^%s {{
-	err := new(%s)
-	err.f_kind = kind
-	err.f_message = msg
-	return err
-}}
-
-_loki_parse_int :: proc(s: string) -> Loki_Res(i64) {{
-	v, ok := strconv.parse_i64(strings.trim_space(s))
-	if !ok do return Loki_Res(i64){{err = _loki_make_err(4, fmt.aprintf("cannot parse '%%s' as int", s)), is_err = true}}
-	return Loki_Res(i64){{val = v}}
-}}
-
-_loki_parse_float :: proc(s: string) -> Loki_Res(f64) {{
-	v, ok := strconv.parse_f64(strings.trim_space(s))
-	if !ok do return Loki_Res(f64){{err = _loki_make_err(4, fmt.aprintf("cannot parse '%%s' as float", s)), is_err = true}}
-	return Loki_Res(f64){{val = v}}
-}}
-
-`, et, et)
+// The index of a type's description.
+desc_index :: proc(t: ^loki.Type) -> int {
+	if t == nil || t.kind == .Void do return 0
+	if t.kind == .Table do return t.key.index
+	return t.index
 }
 
-emit_sort_helper :: proc(e: ^TP_Emit) {
-	if !e.tp.used_sort do return
-	strings.write_string(&e.sb, `_loki_slice_sort_default :: proc(s: Loki_Slice($T)) {
-	if s.buf == nil || s.hi - s.lo <= 1 do return
-	slice.sort(s.buf[s.lo:s.hi])
-}
+// _loki_types, _loki_fns, _loki_sites and what the collector and spawn need to know.
+emit_tables :: proc(e: ^TP_Emit) {
+	sb := &e.sb
+	prog := e.prog
+	fmt.sbprintf(sb, "Loki_Error :: T_%d\n", prog.t_error.index)
+	fmt.sbprintf(sb, "LOKI_THREADS :: %v\nLOKI_TESTS :: %v\n", e.tp.used_spawn, e.tp.mode == .Test)
+	fmt.sbprintf(sb, "LOKI_T_INT :: %d\nLOKI_T_U64 :: %d\nLOKI_T_FLOAT :: %d\nLOKI_T_ANY :: %d\n\n",
+		prog.t_int.index, prog.t_u64.index, prog.t_float.index, prog.t_any.index)
 
-_loki_slice_sort_cmp :: proc(s: Loki_Slice($T), cmp: $F) {
-	if s.buf == nil || s.hi - s.lo <= 1 do return
-	arr := s.buf[s.lo:s.hi]
-	// Stable in-place insertion/merge sort honoring comparator cmp(a, b) -> bool
-	n := len(arr)
-	tmp := make([]T, n, context.temp_allocator)
-	for width := 1; width < n; width *= 2 {
-		for left := 0; left < n; left += 2 * width {
-			mid := min(left + width, n)
-			right := min(left + 2 * width, n)
-			i, j, k := left, mid, left
-			for i < mid && j < right {
-				if cmp.call(cmp.env, arr[j], arr[i]) {
-					tmp[k] = arr[j]; j += 1
-				} else {
-					tmp[k] = arr[i]; i += 1
-				}
-				k += 1
+	fmt.sbprintf(sb, "_loki_types := [%d]Loki_Type{{\n", len(prog.types))
+	for t in prog.types {
+		if !e.tp.used_types[t.index] || t.kind == .Void || t.kind == .Table do continue
+		st := odin_storage_type(e, t)
+		fmt.sbprintf(sb, "\t%d = {{kind = .%v, index = %d, name = %q, size = size_of(%s)", t.index, t.kind, t.index, loki.type_name(t), st)
+		#partial switch t.kind {
+		case .Int:
+			if loki.is_unsigned_scalar(t.scalar) do strings.write_string(sb, ", unsigned = true")
+		case .Slice:
+			fmt.sbprintf(sb, ", elem = %d", desc_index(t.elem))
+		case .Fixed_Array:
+			fmt.sbprintf(sb, ", elem = %d, n = %d", desc_index(t.elem), t.array_len)
+		case .Map:
+			fmt.sbprintf(sb, ", key = %d, elem = %d, ops = _loki_map_ops(%s, %s)", desc_index(t.key), desc_index(t.elem),
+				odin_storage_type(e, t.key), odin_storage_type(e, t.elem))
+		case .Struct:
+			fmt.sbprintf(sb, ", is_value = %v, obj_size = size_of(T_%d), fields = {{", t.is_value, t.index)
+			for f in t.fields do fmt.sbprintf(sb, "{{%q, %d, offset_of(T_%d, f_%s)}}, ", f.name, desc_index(f.type), t.index, f.name)
+			strings.write_string(sb, "}")
+		case .Result:
+			elem := 0 if t.elem.kind == .Void else desc_index(tp_compute_type(prog, t.elem))
+			fmt.sbprintf(sb, ", fields = {{{{\"\", %d, offset_of(%s, val)}}, {{\"\", 0, offset_of(%s, err)}}, {{\"\", 0, offset_of(%s, is_err)}}}}", elem, st, st, st)
+		}
+		strings.write_string(sb, "},\n")
+	}
+	strings.write_string(sb, "}\n\n")
+
+	strings.write_string(sb, "_loki_fns := [?]Loki_Fn{\n")
+	for f in prog.funcs {
+		ft := 0
+		if e.plain_wraps[f.index] || e.bound_wraps[f.index] || e.closure_envs[f.index] do ft = tp_func_type(prog, f).index
+		if e.plain_wraps[f.index] {
+			fmt.sbprintf(sb, "\t{{call = rawptr(_wrap_fn_%d), name = %q, index = %d, type_ = %d}},\n", f.index, f.name, f.index, ft)
+		}
+		if e.bound_wraps[f.index] {
+			kind := ".Receiver_Value" if f.owner.is_value else ".Receiver"
+			fmt.sbprintf(sb, "\t{{call = rawptr(_bound_fn_%d), name = %q, index = %d, type_ = %d, env = %s, type = %d}},\n",
+				f.index, f.name, f.index, ft, kind, f.owner.index)
+		}
+		if e.closure_envs[f.index] {
+			fmt.sbprintf(sb, "\t{{call = rawptr(fn_%d), name = %q, index = %d, type_ = %d, env = .Captures, size = size_of(Env_%d), caps = {{",
+				f.index, f.name, f.index, ft, f.index)
+			for ct, i in e.tp.capture_types[f.index] {
+				fmt.sbprintf(sb, "{{\"\", %d, offset_of(Env_%d, c%d)}}, ", odin_type_id(e, ct), f.index, i)
 			}
-			for i < mid { tmp[k] = arr[i]; i += 1; k += 1 }
-			for j < right { tmp[k] = arr[j]; j += 1; k += 1 }
-			copy(arr[left:right], tmp[left:right])
+			strings.write_string(sb, "}},\n")
 		}
 	}
-}
+	strings.write_string(sb, "\t{},\n}\n\n")
 
-`)
+	strings.write_string(sb, "_loki_sites := [?]Loki_Site{\n")
+	for s in e.sites {
+		f := prog.funcs[s.func]
+		file, _ := strings.replace_all(f.file if f.file != "" else "script", "\\", "/", context.temp_allocator)
+		if e.host != nil && strings.has_prefix(file, "@app/") {
+			file = file[len("@app/"):] if e.host.entry_dir == "." else fmt.tprintf("%s/%s", e.host.entry_dir, file[len("@app/"):])
+		}
+		file = strings.trim_prefix(file, "@col/")
+		fmt.sbprintf(sb, "\t{{%q, %d, %q}},\n", file, s.line, f.name)
+	}
+	strings.write_string(sb, "\t{},\n}\n\n")
+
+	strings.write_string(sb, "_loki_scan_globals :: proc(h: ^Loki_Heap) {\n")
+	for _, i in prog.globals {
+		fmt.sbprintf(sb, "\t_loki_scan(h, uintptr(&g_%d), uintptr(&g_%d) + size_of(g_%d))\n", i, i, i)
+	}
+	fmt.sbprintf(sb, "}}\n\n_loki_global_count := %d\n_loki_global :: proc(i: int) -> (tid: int, p: rawptr) {{\n\tswitch i {{\n", len(prog.globals))
+	for g, i in prog.globals {
+		fmt.sbprintf(sb, "\tcase %d: return %d, &g_%d\n", i, odin_type_id(e, g.type), i)
+	}
+	strings.write_string(sb, "\t}\n\treturn\n}\n")
 }
 
 emit_iface_helpers :: proc(e: ^TP_Emit) {
@@ -364,7 +464,7 @@ emit_iface_helpers :: proc(e: ^TP_Emit) {
 		strings.write_string(sb, "\tswitch a.tid {\n")
 		for stid in tids {
 			st := e.prog.types[stid]
-			if st.kind == .Struct && tp_satisfies_interface(st, it) {
+			if st.kind != .Null && st.kind != .Void && loki.satisfies(st, it) {
 				fmt.sbprintf(sb, "\tcase %d: return true\n", st.index)
 			}
 		}
@@ -372,34 +472,12 @@ emit_iface_helpers :: proc(e: ^TP_Emit) {
 	}
 }
 
-tp_satisfies_interface :: proc(st, it: ^loki.Type) -> bool {
-	if st == nil || it == nil do return false
-	for rf in it.fields {
-		found := false
-		for sf in st.fields {
-			if sf.name == rf.name && sf.type == rf.type { found = true; break }
-		}
-		if !found do return false
-	}
-	for rm in it.methods {
-		found := false
-		for sm in st.methods {
-			if sm.name == rm.name && len(sm.params) == len(rm.params) && sm.ret == rm.ret {
-				ok := true
-				for p, i in rm.params do if sm.params[i] != p { ok = false; break }
-				if ok { found = true; break }
-			}
-		}
-		if !found do return false
-	}
-	return true
-}
-
 emit_globals :: proc(e: ^TP_Emit) {
 	if len(e.prog.globals) == 0 do return
 	sb := &e.sb
 	strings.write_string(sb, "// --- Globals ---\n")
 	for g, i in e.prog.globals {
+		if e.tp.used_spawn do strings.write_string(sb, "@(thread_local) ") // every spawned function has its own
 		fmt.sbprintf(sb, "g_%d: %s // %s\n", i, odin_type(e, g.type), g.name)
 	}
 	strings.write_byte(sb, '\n')
@@ -538,6 +616,10 @@ emit_func :: proc(e: ^TP_Emit, f: ^loki.Func, an: ^TP_Func_Analysis) {
 		for pc := leader_pc; pc < n; pc += 1 {
 			if pc > leader_pc && an.leaders[pc] do break
 			ins := f.code[pc]
+			if t := tp_hint_at(e.tp, an, cur[:], pc); t != nil {
+				cur[len(cur) - 1] = t
+				stack_vars[{len(cur) - 1 - f.n_locals, t.index}] = t
+			}
 			if (ins.op == .Str_Next || ins.op == .Str_Next_Char || ins.op == .Map_Next) &&
 			   pc + 1 < n && f.code[pc + 1].op == .Jmp_False {
 				cur_t := e.prog.t_int
@@ -614,12 +696,13 @@ emit_func :: proc(e: ^TP_Emit, f: ^loki.Func, an: ^TP_Func_Analysis) {
 			append(&cur, ..an.states[reached_pcs[0]])
 			terminated := false
 			for pc := reached_pcs[0]; pc < n; pc += 1 {
+				emit_hint(e, an, pc, &cur, "\t")
 				if !emit_ins_structured(e, an, f, pc, f.code[pc], &cur, "\t", &terminated, nil) do return
 				if terminated do break
 			}
 			if !terminated {
 				if has_ret {
-					fmt.sbprintf(sb, "\t_loki_panic(\"function '%s' reached its end without returning a value\")\n", f.name)
+					fmt.sbprintf(sb, "\t_loki_panic(\x01, \"function '%s' reached its end without returning a value\")\n", f.name)
 				} else {
 					strings.write_string(sb, "\treturn\n")
 				}
@@ -653,6 +736,7 @@ emit_func :: proc(e: ^TP_Emit, f: ^loki.Func, an: ^TP_Func_Analysis) {
 				break
 			}
 			ins := f.code[pc]
+			emit_hint(e, an, pc, &cur, "\t\t")
 			if emit_ins(e, an, f, pc, ins, &cur, "\t\t", &terminated) {
 				if terminated do break
 			} else {
@@ -661,7 +745,7 @@ emit_func :: proc(e: ^TP_Emit, f: ^loki.Func, an: ^TP_Func_Analysis) {
 		}
 		if !terminated {
 			if has_ret {
-				fmt.sbprintf(sb, "\t\t_loki_panic(\"function '%s' reached its end without returning a value\")\n", f.name)
+				fmt.sbprintf(sb, "\t\t_loki_panic(\x01, \"function '%s' reached its end without returning a value\")\n", f.name)
 			} else {
 				strings.write_string(sb, "\t\treturn\n")
 			}
@@ -944,6 +1028,7 @@ emit_func_stackified :: proc(
 				}
 				break
 			}
+			emit_hint(e, an, pc, &cur, indent)
 			if !emit_ins_structured(e, an, f, pc, f.code[pc], &cur, indent, &terminated, plan, bi) do return
 			if terminated do break
 		}
@@ -966,7 +1051,7 @@ emit_func_stackified :: proc(
 
 	// Safety tail in case control falls off the end of the last block.
 	if has_ret && !last_terminated {
-		fmt.sbprintf(sb, "\t_loki_panic(\"function '%s' reached its end without returning a value\")\n", f.name)
+		fmt.sbprintf(sb, "\t_loki_panic(\x01, \"function '%s' reached its end without returning a value\")\n", f.name)
 	}
 }
 
@@ -1140,6 +1225,52 @@ emit_ins :: proc(
 	indent: string,
 	terminated: ^bool,
 ) -> bool {
+	start := len(e.sb.buf)
+	if !emit_ins_raw(e, an, f, pc, ins, cur, indent, terminated) do return false
+	// "\x01" stands for this place in the script.
+	text := string(e.sb.buf[start:])
+	if strings.contains(text, "\x01") {
+		site := TP_Site{f.index, f.lines[pc]}
+		id, ok := e.site_of[site]
+		if !ok {
+			id = len(e.sites)
+			append(&e.sites, site)
+			e.site_of[site] = id
+		}
+		fixed, _ := strings.replace_all(text, "\x01", fmt.tprintf("%d", id), context.temp_allocator)
+		fixed = strings.clone(fixed, context.temp_allocator)
+		resize(&e.sb.buf, start)
+		strings.write_string(&e.sb, fixed)
+	}
+	return true
+}
+
+// Does it call collect()? Then what its other calls left behind should be gone
+// with their stack frames, which an inlined call doesn't have.
+tp_collects :: proc(f: ^loki.Func) -> bool {
+	for ins in f.code do if ins.op == .Collect do return true
+	return false
+}
+
+emit_hint :: proc(e: ^TP_Emit, an: ^TP_Func_Analysis, pc: int, cur: ^[dynamic]^loki.Type, indent: string) {
+	t := tp_hint_at(e.tp, an, cur[:], pc)
+	if t == nil do return
+	top := cur[len(cur) - 1]
+	d := len(cur) - 1 - an.f.n_locals
+	fmt.sbprintf(&e.sb, "%s%s = %s\n", indent, stack_name(e, d, t), coerce_expr(e, stack_name(e, d, top), top, t))
+	cur[len(cur) - 1] = t
+}
+
+emit_ins_raw :: proc(
+	e: ^TP_Emit,
+	an: ^TP_Func_Analysis,
+	f: ^loki.Func,
+	pc: int,
+	ins: loki.Instr,
+	cur: ^[dynamic]^loki.Type,
+	indent: string,
+	terminated: ^bool,
+) -> bool {
 	sb := &e.sb
 	prog := e.prog
 	nl := f.n_locals
@@ -1244,7 +1375,7 @@ emit_ins :: proc(
 		case .UInt:
 			fmt.sbprintf(sb, "%s%s = 0x%X\n", indent, stack_name(e, sp, prog.t_u64), v.uv)
 		case .Float:
-			if math.is_nan(v.f) || math.is_inf(v.f, 0) {
+			if math.is_nan(v.f) || math.is_inf(v.f, 0) || v.f == 0 && math.sign_bit(v.f) { // no literal keeps these
 				fmt.sbprintf(sb, "%s%s = transmute(f64)u64(0x%X)\n", indent, stack_name(e, sp, prog.t_float), transmute(u64)v.f)
 			} else {
 				fmt.sbprintf(sb, "%s%s = %.17g\n", indent, stack_name(e, sp, prog.t_float), v.f)
@@ -1255,12 +1386,11 @@ emit_ins :: proc(
 			fmt.sbprintf(sb, "%s%s = %q\n", indent, stack_name(e, sp, prog.t_string), loki.as_string(v))
 		case .Bin:
 			bs := loki.as_bytes(v)
-			fmt.sbprintf(sb, "%s%s = []u8{{", indent, stack_name(e, sp, prog.t_binary))
-			for b, i in bs {
-				if i > 0 do strings.write_string(sb, ", ")
-				fmt.sbprintf(sb, "%d", b)
-			}
-			strings.write_string(sb, "}\n")
+			fmt.sbprintf(sb, "%s%s = \"", indent, stack_name(e, sp, prog.t_binary))
+			for b in bs do fmt.sbprintf(sb, "\\x%02x", b)
+			strings.write_string(sb, "\"\n")
+		case .Type:
+			fmt.sbprintf(sb, "%s%s = &_loki_types[%d]\n", indent, stack_name(e, sp, prog.t_type), desc_index(v.type))
 		case .Func:
 			fo := (^loki.Func_Obj)(v.obj)
 			ft := tp_func_type(prog, fo.func)
@@ -1274,12 +1404,7 @@ emit_ins :: proc(
 	case .Zero:
 		t := prog.types[ins.a]
 		ct := tp_compute_type(prog, t)
-		if ct.kind == .Map {
-			fmt.sbprintf(sb, "%s%s = _loki_map_new(%s, %s)\n",
-				indent, stack_name(e, sp, ct), odin_storage_type(e, ct.key), odin_storage_type(e, ct.elem))
-		} else {
-			fmt.sbprintf(sb, "%s%s = {{}}\n", indent, stack_name(e, sp, ct))
-		}
+		fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp, ct), zero_expr(e, ct))
 
 	case .Pop:
 		// No runtime op needed.
@@ -1317,7 +1442,7 @@ emit_ins :: proc(
 		obj_v, obj_t := sv(e, cur[:], nl, sp - 1)
 		fld := obj_t.fields[ins.a]
 		if !obj_t.is_value {
-			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference accessing field '%s'\")\n", indent, obj_v, fld.name)
+			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (reading a field)\")\n", indent, obj_v)
 		}
 		expr := widen_from_storage(e, fmt.tprintf("%s.f_%s", obj_v, fld.name), fld.type)
 		fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 1, fld.type), expr)
@@ -1327,7 +1452,7 @@ emit_ins :: proc(
 		val_v, val_t := sv(e, cur[:], nl, sp - 1)
 		fld := obj_t.fields[ins.a]
 		if !obj_t.is_value {
-			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference writing field '%s'\")\n", indent, obj_v, fld.name)
+			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (writing a field)\")\n", indent, obj_v)
 		}
 		fmt.sbprintf(sb, "%s%s.f_%s = %s\n", indent, obj_v, fld.name, narrow_to_storage(e, val_v, val_t, fld.type))
 
@@ -1340,7 +1465,7 @@ emit_ins :: proc(
 	case .Copy_Struct:
 		obj_v, obj_t := sv(e, cur[:], nl, sp - 1)
 		if !obj_t.is_value {
-			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference\")\n", indent, obj_v)
+			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (copying struct/class)\")\n", indent, obj_v)
 			e.tmp_seq += 1
 			fmt.sbprintf(sb, "%s_cp%d := new(T_%d); _cp%d^ = %s^; %s = _cp%d\n",
 				indent, e.tmp_seq, obj_t.index, e.tmp_seq, obj_v, obj_v, e.tmp_seq)
@@ -1352,27 +1477,27 @@ emit_ins :: proc(
 		i_v, _ := sv(e, cur[:], nl, sp - 1)
 		#partial switch c_t.kind {
 		case .Slice:
-			expr := widen_from_storage(e, fmt.tprintf("_loki_slice_get(%s, %s)", c_v, i_v), c_t.elem)
+			expr := widen_from_storage(e, fmt.tprintf("_loki_slice_get(\x01, %s, %s)", c_v, i_v), c_t.elem)
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 2, c_t.elem), expr)
 		case .Fixed_Array:
-			fmt.sbprintf(sb, "%sif %s < 0 || %s >= %d do _loki_panic(\"array index out of range\")\n", indent, i_v, i_v, c_t.array_len)
+			fmt.sbprintf(sb, "%s_loki_check_index(\x01, %s, %d)\n", indent, i_v, c_t.array_len)
 			expr := widen_from_storage(e, fmt.tprintf("%s[%s]", c_v, i_v), c_t.elem)
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 2, c_t.elem), expr)
 		case .Binary:
-			fmt.sbprintf(sb, "%s%s = _loki_bin_index(%s, %s)\n", indent, stack_name(e, sp - 2, prog.t_int), c_v, i_v)
+			fmt.sbprintf(sb, "%s%s = _loki_bin_index(\x01, %s, %s)\n", indent, stack_name(e, sp - 2, prog.t_int), c_v, i_v)
 		}
 
 	case .Set_Index:
 		c_v, c_t := sv(e, cur[:], nl, sp - 3)
 		i_v, _ := sv(e, cur[:], nl, sp - 2)
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s_loki_slice_set(%s, %s, %s)\n", indent, c_v, i_v, narrow_to_storage(e, v_v, v_t, c_t.elem))
+		fmt.sbprintf(sb, "%s_loki_slice_set(\x01, %s, %s, %s)\n", indent, c_v, i_v, narrow_to_storage(e, v_v, v_t, c_t.elem))
 
 	case .Set_Val_Index:
 		c_v, c_t := sv(e, cur[:], nl, sp - 3)
 		i_v, _ := sv(e, cur[:], nl, sp - 2)
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%sif %s < 0 || %s >= %d do _loki_panic(\"array index out of range\")\n", indent, i_v, i_v, c_t.array_len)
+		fmt.sbprintf(sb, "%s_loki_check_index(\x01, %s, %d)\n", indent, i_v, c_t.array_len)
 		fmt.sbprintf(sb, "%s%s[%s] = %s\n", indent, c_v, i_v, narrow_to_storage(e, v_v, v_t, c_t.elem))
 
 	case .Index_Local:
@@ -1380,11 +1505,11 @@ emit_ins :: proc(
 		lv := local_name(e, int(ins.a), lt)
 		i_v, _ := sv(e, cur[:], nl, sp - 1)
 		if lt.kind == .Fixed_Array {
-			fmt.sbprintf(sb, "%sif %s < 0 || %s >= %d do _loki_panic(\"array index out of range\")\n", indent, i_v, i_v, lt.array_len)
+			fmt.sbprintf(sb, "%s_loki_check_index(\x01, %s, %d)\n", indent, i_v, lt.array_len)
 			expr := widen_from_storage(e, fmt.tprintf("%s[%s]", lv, i_v), lt.elem)
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 1, lt.elem), expr)
 		} else {
-			expr := widen_from_storage(e, fmt.tprintf("_loki_slice_get(%s, %s)", lv, i_v), lt.elem)
+			expr := widen_from_storage(e, fmt.tprintf("_loki_slice_get(\x01, %s, %s)", lv, i_v), lt.elem)
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 1, lt.elem), expr)
 		}
 
@@ -1393,12 +1518,13 @@ emit_ins :: proc(
 		lv := local_name(e, int(ins.a), lt)
 		i_v, _ := sv(e, cur[:], nl, sp - 2)
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s_loki_slice_set(%s, %s, %s)\n", indent, lv, i_v, narrow_to_storage(e, v_v, v_t, lt.elem))
+		fmt.sbprintf(sb, "%s_loki_slice_set(\x01, %s, %s, %s)\n", indent, lv, i_v, narrow_to_storage(e, v_v, v_t, lt.elem))
 
 	case .Str_Index:
-		s_v, _ := sv(e, cur[:], nl, sp - 2)
+		s_v, s_t := sv(e, cur[:], nl, sp - 2)
 		i_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_str_index(%s, %s)\n", indent, stack_name(e, sp - 2, prog.t_int), s_v, i_v)
+		if s_t.kind == .Binary do s_v = fmt.tprintf("string(%s)", s_v)
+		fmt.sbprintf(sb, "%s%s = _loki_str_index(\x01, %s, %s)\n", indent, stack_name(e, sp - 2, prog.t_int), s_v, i_v)
 
 	case .Slice:
 		has_lo := (ins.a & 1) != 0
@@ -1414,13 +1540,13 @@ emit_ins :: proc(
 		#partial switch c_t.kind {
 		case .String:
 			if hi_e == "" do hi_e = fmt.tprintf("i64(len(%s))", c_v)
-			fmt.sbprintf(sb, "%s%s = _loki_str_slice(%s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
+			fmt.sbprintf(sb, "%s%s = _loki_str_slice(\x01, %s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
 		case .Binary:
 			if hi_e == "" do hi_e = fmt.tprintf("i64(len(%s))", c_v)
-			fmt.sbprintf(sb, "%s%s = _loki_bin_slice(%s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
+			fmt.sbprintf(sb, "%s%s = _loki_bin_slice(\x01, %s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
 		case .Slice:
 			if hi_e == "" do hi_e = fmt.tprintf("_loki_slice_len(%s)", c_v)
-			fmt.sbprintf(sb, "%s%s = _loki_slice_sub(%s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
+			fmt.sbprintf(sb, "%s%s = _loki_slice_sub(\x01, %s, %s, %s)\n", indent, c_v, c_v, lo_e, hi_e)
 		}
 
 	case .Fixed_To_Slice:
@@ -1437,8 +1563,8 @@ emit_ins :: proc(
 		if has_hi { hi_e, _ = sv(e, cur[:], nl, p) }
 		e.tmp_seq += 1
 		id := e.tmp_seq
-		fmt.sbprintf(sb, "%sif %s < 0 || %s < %s || %s > %d do _loki_panic(\"slice bounds out of range\")\n",
-			indent, lo_e, hi_e, lo_e, hi_e, c_t.array_len)
+		fmt.sbprintf(sb, "%sif %s < 0 || %s < %s || %s > %d do _loki_bad_bounds(\x01, %s, %s, %d)\n",
+			indent, lo_e, hi_e, lo_e, hi_e, c_t.array_len, lo_e, hi_e, c_t.array_len)
 		fmt.sbprintf(sb, "%s_b%d := new([dynamic]%s); append(_b%d, ..%s[%s:%s])\n",
 			indent, id, odin_storage_type(e, st.elem), id, c_v, lo_e, hi_e)
 		fmt.sbprintf(sb, "%s%s = %s{{buf = _b%d, lo = 0, hi = len(_b%d^)}}\n",
@@ -1464,16 +1590,16 @@ emit_ins :: proc(
 	case .Xor_I: emit_binop(e, cur[:], nl, sp, "~", indent) // Odin bitwise XOR is ~
 	case .Div_I:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_div_i(%s, %s)\n", indent, a_v, a_v, b_v)
+		fmt.sbprintf(sb, "%s%s = _loki_div_i(\x01, %s, %s)\n", indent, a_v, a_v, b_v)
 	case .Mod_I:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_mod_i(%s, %s)\n", indent, a_v, a_v, b_v)
+		fmt.sbprintf(sb, "%s%s = _loki_mod_i(\x01, %s, %s)\n", indent, a_v, a_v, b_v)
 	case .Div_U:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_div_u(%s, %s)\n", indent, a_v, a_v, b_v)
+		fmt.sbprintf(sb, "%s%s = _loki_div_u(\x01, %s, %s)\n", indent, a_v, a_v, b_v)
 	case .Mod_U:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_mod_u(%s, %s)\n", indent, a_v, a_v, b_v)
+		fmt.sbprintf(sb, "%s%s = _loki_mod_u(\x01, %s, %s)\n", indent, a_v, a_v, b_v)
 	case .Shl_I:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
 		fmt.sbprintf(sb, "%s%s = %s << (u64(%s) & 63)\n", indent, a_v, a_v, b_v)
@@ -1501,8 +1627,17 @@ emit_ins :: proc(
 		fmt.sbprintf(sb, "%s%s = ~%s\n", indent, a_v, a_v)
 
 	// --- Comparisons ---
-	case .Eq_I, .Eq_F, .Eq_B, .Eq_Val: emit_cmp(e, cur[:], nl, sp, "==", indent)
-	case .Ne_I, .Ne_F, .Ne_B, .Ne_Val: emit_cmp(e, cur[:], nl, sp, "!=", indent)
+	case .Eq_I, .Eq_F, .Eq_B: emit_cmp(e, cur[:], nl, sp, "==", indent)
+	case .Ne_I, .Ne_F, .Ne_B: emit_cmp(e, cur[:], nl, sp, "!=", indent)
+	case .Eq_Val, .Ne_Val:
+		a_v, a_t := sv(e, cur[:], nl, sp - 2)
+		b_v, _ := sv(e, cur[:], nl, sp - 1)
+		if tp_has_iface(a_t) {
+			fmt.sbprintf(sb, "%s{{ _a, _b := %s, %s; %s = %s_loki_eq(&_loki_types[%d], &_a, &_b) }}\n",
+				indent, a_v, b_v, stack_name(e, sp - 2, prog.t_bool), "!" if ins.op == .Ne_Val else "", desc_index(a_t))
+		} else {
+			emit_cmp(e, cur[:], nl, sp, "==" if ins.op == .Eq_Val else "!=", indent)
+		}
 	case .Lt_I, .Lt_U, .Lt_F:          emit_cmp(e, cur[:], nl, sp, "<", indent)
 	case .Le_I, .Le_U, .Le_F:          emit_cmp(e, cur[:], nl, sp, "<=", indent)
 	case .Gt_I, .Gt_U, .Gt_F:          emit_cmp(e, cur[:], nl, sp, ">", indent)
@@ -1514,10 +1649,18 @@ emit_ins :: proc(
 		dst := stack_name(e, sp - 2, prog.t_bool)
 		if a_t == prog.t_null && b_t == prog.t_null {
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, "true" if ins.op == .Eq_Ref else "false")
-		} else if a_t == prog.t_null {
-			fmt.sbprintf(sb, "%s%s = %s %s %s\n", indent, dst, coerce_expr(e, a_v, a_t, b_t), op_s, b_v)
-		} else if b_t == prog.t_null {
-			fmt.sbprintf(sb, "%s%s = %s %s %s\n", indent, dst, a_v, op_s, coerce_expr(e, b_v, b_t, a_t))
+		} else if a_t == prog.t_null || b_t == prog.t_null {
+			v, t := (b_v if a_t == prog.t_null else a_v), (b_t if a_t == prog.t_null else a_t)
+			switch {
+			case tp_is_direct(t): fmt.sbprintf(sb, "%s%s = %s %s nil\n", indent, dst, v, op_s)
+			case t.kind == .Interface: fmt.sbprintf(sb, "%s%s = (%s).ptr %s nil\n", indent, dst, v, op_s)
+			case t.kind == .Func: fmt.sbprintf(sb, "%s%s = (%s).call %s nil\n", indent, dst, v, op_s)
+			case: // an Any that is known to hold a number, a string, a struct, ...
+				fmt.sbprintf(sb, "%s%s = %v\n", indent, dst, ins.op == .Ne_Ref)
+			}
+		} else if a_t.kind == .Interface || b_t.kind == .Interface || a_t != b_t {
+			fmt.sbprintf(sb, "%s%s = %s_loki_any_eq(%s, %s)\n", indent, dst, "!" if ins.op == .Ne_Ref else "",
+				coerce_expr(e, a_v, a_t, prog.t_any), coerce_expr(e, b_v, b_t, prog.t_any))
 		} else {
 			fmt.sbprintf(sb, "%s%s = %s %s %s\n", indent, dst, a_v, op_s, b_v)
 		}
@@ -1527,7 +1670,7 @@ emit_ins :: proc(
 
 	case .Concat:
 		a_v, _ := sv(e, cur[:], nl, sp - 2); b_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = strings.concatenate({{%s, %s}})\n", indent, a_v, a_v, b_v)
+		fmt.sbprintf(sb, "%s%s = _loki_concat(%s, %s)\n", indent, a_v, a_v, b_v)
 
 	// --- Conversions & Narrowing ---
 	case .I2F, .U2F:
@@ -1588,13 +1731,13 @@ emit_ins :: proc(
 		return true
 
 	case .Missing_Ret:
-		fmt.sbprintf(sb, "%s_loki_panic(\"function '%s' reached its end without returning a value\")\n", indent, f.name)
+		fmt.sbprintf(sb, "%s_loki_panic(\x01, \"function '%s' reached its end without returning a value\")\n", indent, f.name)
 		terminated^ = true
 		return true
 
 	case .To_Err:
 		v_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"returned a null Error\")\n", indent, v_v)
+		fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"returned a null Error\")\n", indent, v_v)
 		fmt.sbprintf(sb, "%s%s = %s{{err = %s, is_err = true}}\n",
 			indent, stack_name(e, sp - 1, f.ret), odin_type(e, f.ret), v_v)
 
@@ -1612,10 +1755,15 @@ emit_ins :: proc(
 			emit_native_call(e, g, cur[:], nl, first, indent)
 		} else {
 			has_ret := g.ret != nil && g.ret.kind != .Void
+			if g.owner != nil && !g.owner.is_value {
+				rv, _ := sv(e, cur[:], nl, first)
+				fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (calling %s)\")\n", indent, rv, g.name)
+			}
 			strings.write_string(sb, indent)
 			if has_ret {
 				fmt.sbprintf(sb, "%s = ", stack_name(e, first, g.ret))
 			}
+			if tp_collects(f) do strings.write_string(sb, "#force_no_inline ")
 			fmt.sbprintf(sb, "fn_%d(", g.index)
 			param_idx := 0
 			for i in 0 ..< argc {
@@ -1637,7 +1785,7 @@ emit_ins :: proc(
 		argc := int(ins.b)
 		first := sp - argc - 1
 		fv, ft := sv(e, cur[:], nl, first)
-		fmt.sbprintf(sb, "%sif (%s).call == nil do _loki_panic(\"null function value\")\n", indent, fv)
+		fmt.sbprintf(sb, "%sif (%s).call == nil do _loki_panic(\x01, \"call of a null function\")\n", indent, fv)
 		has_ret := ft != nil && ft.ret != nil && ft.ret.kind != .Void
 		strings.write_string(sb, indent)
 		if has_ret do fmt.sbprintf(sb, "%s = ", stack_name(e, first, ft.ret))
@@ -1656,12 +1804,12 @@ emit_ins :: proc(
 		fld := ot.fields[ins.a]
 		ft := fld.type
 		if !ot.is_value {
-			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference calling field '%s'\")\n", indent, ov, fld.name)
+			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (calling a function field)\")\n", indent, ov)
 		}
 		e.tmp_seq += 1
 		id := e.tmp_seq
 		fmt.sbprintf(sb, "%s_cf%d := %s.f_%s\n", indent, id, ov, fld.name)
-		fmt.sbprintf(sb, "%sif _cf%d.call == nil do _loki_panic(\"null function field '%s'\")\n", indent, id, fld.name)
+		fmt.sbprintf(sb, "%sif _cf%d.call == nil do _loki_panic(\x01, \"call of a null function\")\n", indent, id)
 		has_ret := ft != nil && ft.ret != nil && ft.ret.kind != .Void
 		strings.write_string(sb, indent)
 		if has_ret do fmt.sbprintf(sb, "%s = ", stack_name(e, first, ft.ret))
@@ -1687,7 +1835,7 @@ emit_ins :: proc(
 			for m in rt.methods {
 				if m.name == mname && m.func != nil {
 					if !rt.is_value {
-						fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference calling '%s'\")\n", indent, rv, mname)
+						fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (calling %s)\")\n", indent, rv, mname)
 					}
 					strings.write_string(sb, indent)
 					if m.ret != nil && m.ret.kind != .Void {
@@ -1709,29 +1857,44 @@ emit_ins :: proc(
 					if m.name == mname { var_ret = m.ret; break }
 				}
 			}
-			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\"null interface calling '%s'\")\n", indent, rv, mname)
+			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\x01, \"method '%s' called on a null interface\")\n", indent, rv, mname)
 			fmt.sbprintf(sb, "%sswitch (%s).tid {{\n", indent, rv)
-			for tid in e.tp.used_types {
-				st := prog.types[tid]
-				if st.kind != .Struct do continue
+			for st in prog.types {
+				if st.kind != .Struct || !e.tp.used_types[st.index] || !loki.satisfies(st, rt) do continue
+				recv_unbox := unbox_expr(e, st, rv)
+				params: []^loki.Type
+				callee := ""
 				for m in st.methods {
-					if m.name == mname && m.func != nil {
-						fmt.sbprintf(sb, "%scase %d:\n%s\t", indent, st.index, indent)
-						if var_ret != nil && var_ret.kind != .Void {
-							fmt.sbprintf(sb, "%s = ", stack_name(e, first, var_ret))
+					if m.name != mname || m.func == nil do continue
+					callee = fmt.tprintf("fn_%d(%s", m.func.index, recv_unbox)
+					params = m.func.params[:]
+					break
+				}
+				skip := 0
+				if callee == "" { // a function in a field stands in for the method
+					for fld in st.fields {
+						if fld.name != mname do continue
+						fv := fmt.tprintf("(%s).f_%s", recv_unbox, mname)
+						callee = fmt.tprintf("(%s).call((%s).env", fv, fv)
+						params = fld.type.params
+						if len(params) == argc {
+							callee = fmt.tprintf("%s, %s", callee, coerce_expr(e, recv_unbox, st, params[0]))
+							skip = 1
 						}
-						recv_unbox := fmt.tprintf("((^%s)((%s).ptr))^", odin_type(e, st), rv)
-						fmt.sbprintf(sb, "fn_%d(%s", m.func.index, recv_unbox)
-						for i in 1 ..< argc {
-							av, at := sv(e, cur[:], nl, first + i)
-							fmt.sbprintf(sb, ", %s", coerce_expr(e, av, at, m.func.params[i - 1]))
-						}
-						strings.write_string(sb, ")\n")
 						break
 					}
 				}
+				if callee == "" do continue
+				fmt.sbprintf(sb, "%scase %d:\n%s\t", indent, st.index, indent)
+				if var_ret != nil && var_ret.kind != .Void do fmt.sbprintf(sb, "%s = ", stack_name(e, first, var_ret))
+				strings.write_string(sb, callee)
+				for i in 1 ..< argc {
+					av, at := sv(e, cur[:], nl, first + i)
+					fmt.sbprintf(sb, ", %s", coerce_expr(e, av, at, params[i - 1 + skip]))
+				}
+				strings.write_string(sb, ")\n")
 			}
-			fmt.sbprintf(sb, "%scase: _loki_panic(\"interface method '%s' not found\")\n%s}}\n", indent, mname, indent)
+			fmt.sbprintf(sb, "%scase: _loki_panic(\x01, \"value has no method '%s'\")\n%s}}\n", indent, mname, indent)
 		}
 
 	case .Iface_Field:
@@ -1741,7 +1904,7 @@ emit_ins :: proc(
 			for fld in rt.fields {
 				if fld.name == fname {
 					if !rt.is_value {
-						fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference reading '%s'\")\n", indent, rv, fname)
+						fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (reading field '%s')\")\n", indent, rv, fname)
 					}
 					val := widen_from_storage(e, fmt.tprintf("%s.f_%s", rv, fname), fld.type)
 					fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 1, fld.type), val)
@@ -1758,14 +1921,15 @@ emit_ins :: proc(
 			if rt != nil && rt.kind == .Interface {
 				for fld in rt.fields do if fld.name == fname { ft = fld.type; break }
 			}
-			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\"null interface reading '%s'\")\n", indent, rv, fname)
+			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\x01, \"null reference (reading field '%s')\")\n", indent, rv, fname)
 			fmt.sbprintf(sb, "%sswitch (%s).tid {{\n", indent, rv)
-			for tid in e.tp.used_types {
-				st := prog.types[tid]
+			for st in prog.types {
+				if !e.tp.used_types[st.index] do continue
+				if rt != nil && !loki.satisfies(st, rt) do continue
 				if st.kind == .Struct {
 					for fld in st.fields {
 						if fld.name == fname {
-							unbox := fmt.tprintf("((^%s)((%s).ptr))^", odin_type(e, st), rv)
+							unbox := unbox_expr(e, st, rv)
 							val := widen_from_storage(e, fmt.tprintf("(%s).f_%s", unbox, fname), fld.type)
 							fmt.sbprintf(sb, "%scase %d: %s = %s\n",
 								indent, st.index, stack_name(e, sp - 1, ft), coerce_expr(e, val, fld.type, ft))
@@ -1773,14 +1937,14 @@ emit_ins :: proc(
 						}
 					}
 				} else if fname == "len" && (st.kind == .String || st.kind == .Slice || st.kind == .Fixed_Array || st.kind == .Binary || st.kind == .Map) {
-					unbox := fmt.tprintf("((^%s)((%s).ptr))^", odin_type(e, st), rv)
+					unbox := unbox_expr(e, st, rv)
 					len_e := fmt.tprintf("i64(len(%s))", unbox)
 					if st.kind == .Slice do len_e = fmt.tprintf("_loki_slice_len(%s)", unbox)
 					else if st.kind == .Map do len_e = fmt.tprintf("_loki_map_len(%s)", unbox)
 					fmt.sbprintf(sb, "%scase %d: %s = %s\n", indent, st.index, stack_name(e, sp - 1, ft), len_e)
 				}
 			}
-			fmt.sbprintf(sb, "%scase: _loki_panic(\"interface field '%s' not found\")\n%s}}\n", indent, fname, indent)
+			fmt.sbprintf(sb, "%scase: _loki_panic(\x01, \"value has no field '%s'\")\n%s}}\n", indent, fname, indent)
 		}
 
 	case .Iface_Set_Field:
@@ -1790,27 +1954,28 @@ emit_ins :: proc(
 		if rt != nil && rt.kind == .Struct && !rt.is_value {
 			for fld in rt.fields {
 				if fld.name == fname {
-					fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference writing '%s'\")\n", indent, rv, fname)
+					fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (writing field '%s')\")\n", indent, rv, fname)
 					fmt.sbprintf(sb, "%s%s.f_%s = %s\n", indent, rv, fname, narrow_to_storage(e, vv, vt, fld.type))
 					break
 				}
 			}
 		} else {
-			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\"null interface writing '%s'\")\n", indent, rv, fname)
+			fmt.sbprintf(sb, "%sif (%s).ptr == nil do _loki_panic(\x01, \"null reference (writing field '%s')\")\n", indent, rv, fname)
 			fmt.sbprintf(sb, "%sswitch (%s).tid {{\n", indent, rv)
-			for tid in e.tp.used_types {
-				st := prog.types[tid]
+			for st in prog.types {
+				if !e.tp.used_types[st.index] do continue
+				if rt != nil && !loki.satisfies(st, rt) do continue
 				if st.kind == .Struct && !st.is_value {
 					for fld in st.fields {
 						if fld.name == fname {
-							fmt.sbprintf(sb, "%scase %d: ((^%s)((%s).ptr))^.f_%s = %s\n",
-								indent, st.index, odin_type(e, st), rv, fname, narrow_to_storage(e, vv, vt, fld.type))
+							fmt.sbprintf(sb, "%scase %d: (%s).f_%s = %s\n",
+								indent, st.index, unbox_expr(e, st, rv), fname, narrow_to_storage(e, vv, vt, fld.type))
 							break
 						}
 					}
 				}
 			}
-			fmt.sbprintf(sb, "%scase: _loki_panic(\"cannot write field '%s' on this type\")\n%s}}\n", indent, fname, indent)
+			fmt.sbprintf(sb, "%scase: _loki_panic(\x01, \"cannot write field '%s' of this value through an interface\")\n%s}}\n", indent, fname, indent)
 		}
 
 	case .Is:
@@ -1818,13 +1983,16 @@ emit_ins :: proc(
 		target := prog.types[ins.a]
 		dst := stack_name(e, sp - 1, prog.t_bool)
 		if rt.kind != .Interface {
-			same := tp_compute_type(prog, rt) == tp_compute_type(prog, target)
-			fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, "true" if same else "false")
+			// An Any whose type is known here. The answer still depends on null.
+			ft, tt := tp_compute_type(prog, rt), tp_compute_type(prog, target)
+			same := ft == tt || ft.kind == .Int && tt.kind == .Int || ft.kind == .Func && tt.kind == .Func
+			if target.kind == .Interface do same = ft.kind != .Null && loki.satisfies(ft, target)
+			if same && tp_is_direct(ft) do fmt.sbprintf(sb, "%s%s = %s != nil\n", indent, dst, rv)
+			else do fmt.sbprintf(sb, "%s%s = %v\n", indent, dst, same && ft.kind != .Null)
 		} else if target.kind == .Interface {
 			fmt.sbprintf(sb, "%s%s = _loki_is_iface_%d(%s)\n", indent, dst, target.index, rv)
 		} else {
-			ct := tp_compute_type(prog, target)
-			fmt.sbprintf(sb, "%s%s = (%s).ptr != nil && (%s).tid == %d\n", indent, dst, rv, rv, ct.index)
+			fmt.sbprintf(sb, "%s%s = (%s).ptr != nil && %s\n", indent, dst, rv, tid_test(e, rv, target))
 		}
 
 	case .Cast:
@@ -1833,9 +2001,18 @@ emit_ins :: proc(
 		ct := tp_compute_type(prog, target)
 		dst := stack_name(e, sp - 1, ct)
 		if rt.kind == .Interface && ct.kind != .Interface {
-			fmt.sbprintf(sb, "%sif (%s).ptr == nil || (%s).tid != %d do _loki_panic(\"cast failed to '%s'\")\n",
-				indent, rv, rv, ct.index, target.name)
-			fmt.sbprintf(sb, "%s%s = ((^%s)((%s).ptr))^\n", indent, dst, odin_type(e, ct), rv)
+			msg := fmt.tprintf("interface value is not a '%s'", loki.type_name(target))
+			if loki.is_ref_type(ct) { // null stays null
+				fmt.sbprintf(sb, "%sif (%s).ptr == nil do %s = {{}}\n%selse if %s do %s = %s\n%selse do _loki_panic(\x01, %q)\n",
+					indent, rv, dst, indent, tid_test(e, rv, ct), dst, unbox_expr(e, ct, rv), indent, msg)
+			} else {
+				fmt.sbprintf(sb, "%sif (%s).ptr == nil || !(%s) do _loki_panic(\x01, %q)\n", indent, rv, tid_test(e, rv, ct), msg)
+				fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, unbox_expr(e, ct, rv))
+			}
+		} else if rt.kind == .Interface && ct != rt && ct != prog.t_any {
+			fmt.sbprintf(sb, "%sif (%s).ptr != nil && !_loki_is_iface_%d(%s) do _loki_panic(\x01, %q)\n",
+				indent, rv, ct.index, rv, fmt.tprintf("interface value is not a '%s'", loki.type_name(target)))
+			fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, rv)
 		} else {
 			fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, coerce_expr(e, rv, rt, ct))
 		}
@@ -1898,8 +2075,11 @@ emit_ins :: proc(
 	case .Make_Slice:
 		t := prog.types[ins.a]
 		nv, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_slice_make(%s, %s)\n",
+		fmt.sbprintf(sb, "%s%s = _loki_slice_make(\x01, %s, %s)\n",
 			indent, stack_name(e, sp - 1, t), odin_storage_type(e, t.elem), nv)
+		if tp_has_map(t.elem) {
+			fmt.sbprintf(sb, "%sfor &_x in _loki_items(%s) do _x = %s\n", indent, stack_name(e, sp - 1, t), zero_expr(e, t.elem))
+		}
 
 	case .Own_Slice:
 		// Already statically typed as Loki_Slice(T).
@@ -1911,6 +2091,8 @@ emit_ins :: proc(
 			fmt.sbprintf(sb, "%s%s = _loki_slice_clone(%s)\n", indent, v_v, v_v)
 		case .Map:
 			fmt.sbprintf(sb, "%s%s = _loki_map_clone(%s)\n", indent, v_v, v_v)
+		case .Interface:
+			fmt.sbprintf(sb, "%s%s = _loki_clone_any(%s)\n", indent, v_v, v_v)
 		case .Struct:
 			if !v_t.is_value {
 				e.tmp_seq += 1
@@ -1921,7 +2103,7 @@ emit_ins :: proc(
 		}
 
 	case .Collect:
-		fmt.sbprintf(sb, "%s%s = 0\n", indent, stack_name(e, sp, prog.t_int))
+		fmt.sbprintf(sb, "%s%s = i64(_loki_collect((^Loki_Heap)(context.allocator.data)))\n", indent, stack_name(e, sp, prog.t_int))
 
 	// --- Slice mutations & sort ---
 	case .Slice_Push:
@@ -1934,7 +2116,7 @@ emit_ins :: proc(
 		s_v, s_t := sv(e, cur[:], nl, sp - 1)
 		e.tmp_seq += 1
 		id := e.tmp_seq
-		fmt.sbprintf(sb, "%s_ps%d, _pv%d := _loki_slice_pop(%s)\n", indent, id, id, s_v)
+		fmt.sbprintf(sb, "%s_ps%d, _pv%d := _loki_slice_pop(\x01, %s)\n", indent, id, id, s_v)
 		fmt.sbprintf(sb, "%s%s = _ps%d; %s = %s\n",
 			indent, s_v, id, stack_name(e, sp, s_t.elem), widen_from_storage(e, fmt.tprintf("_pv%d", id), s_t.elem))
 
@@ -1945,16 +2127,17 @@ emit_ins :: proc(
 	case .Slice_Remove:
 		s_v, _ := sv(e, cur[:], nl, sp - 2)
 		i_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_slice_remove(%s, %s)\n", indent, s_v, s_v, i_v)
+		fmt.sbprintf(sb, "%s%s = _loki_slice_remove(\x01, %s, %s)\n", indent, s_v, s_v, i_v)
 
 	case .Slice_Sort:
 		if ins.a == 1 {
 			s_v, _ := sv(e, cur[:], nl, sp - 2)
+			_, s_t := sv(e, cur[:], nl, sp - 2)
 			c_v, _ := sv(e, cur[:], nl, sp - 1)
-			fmt.sbprintf(sb, "%s_loki_slice_sort_cmp(%s, %s)\n", indent, s_v, c_v)
+			fmt.sbprintf(sb, "%s_loki_slice_sort_cmp(%s, %s, %s)\n", indent, s_v, odin_type(e, s_t.elem), c_v)
 		} else {
 			s_v, _ := sv(e, cur[:], nl, sp - 1)
-			fmt.sbprintf(sb, "%s_loki_slice_sort_default(%s)\n", indent, s_v)
+			fmt.sbprintf(sb, "%s_loki_slice_sort(%s)\n", indent, s_v)
 		}
 
 	// --- Maps ---
@@ -1968,7 +2151,7 @@ emit_ins :: proc(
 		for i in 0 ..< npairs {
 			kv, kt := sv(e, cur[:], nl, first + i * 2)
 			vv, vt := sv(e, cur[:], nl, first + i * 2 + 1)
-			fmt.sbprintf(sb, "%s_loki_map_set(_m%d, %s, %s)\n",
+			fmt.sbprintf(sb, "%s_loki_map_set(\x01, _m%d, %s, %s)\n",
 				indent, id, narrow_to_storage(e, kv, kt, t.key), narrow_to_storage(e, vv, vt, t.elem))
 		}
 		fmt.sbprintf(sb, "%s%s = _m%d\n", indent, stack_name(e, first, t), id)
@@ -1976,8 +2159,11 @@ emit_ins :: proc(
 	case .Map_Get:
 		m_v, m_t := sv(e, cur[:], nl, sp - 2)
 		k_v, k_t := sv(e, cur[:], nl, sp - 1)
-		expr := widen_from_storage(e, fmt.tprintf("_loki_map_get(%s, %s)", m_v, narrow_to_storage(e, k_v, k_t, m_t.key)), m_t.elem)
-		fmt.sbprintf(sb, "%s%s = %s\n", indent, stack_name(e, sp - 2, m_t.elem), expr)
+		dst := stack_name(e, sp - 2, m_t.elem)
+		fmt.sbprintf(sb, "%s{{ _v, _found := _loki_map_get(%s, %s); %s = %s", indent, m_v,
+			narrow_to_storage(e, k_v, k_t, m_t.key), dst, widen_from_storage(e, "_v", m_t.elem))
+		if tp_has_map(m_t.elem) do fmt.sbprintf(sb, "; if !_found do %s = %s", dst, zero_expr(e, m_t.elem))
+		strings.write_string(sb, " }\n")
 
 	case .Map_Get_Or:
 		m_v, m_t := sv(e, cur[:], nl, sp - 3)
@@ -1991,7 +2177,7 @@ emit_ins :: proc(
 		m_v, m_t := sv(e, cur[:], nl, sp - 3)
 		k_v, k_t := sv(e, cur[:], nl, sp - 2)
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s_loki_map_set(%s, %s, %s)\n",
+		fmt.sbprintf(sb, "%s_loki_map_set(\x01, %s, %s, %s)\n",
 			indent, m_v, narrow_to_storage(e, k_v, k_t, m_t.key), narrow_to_storage(e, v_v, v_t, m_t.elem))
 
 	case .Map_Has:
@@ -2026,7 +2212,7 @@ emit_ins :: proc(
 		rv, rt := sv(e, cur[:], nl, sp - 1)
 		ft := tp_func_type(prog, g)
 		if !rt.is_value {
-			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\"null reference binding method '%s'\")\n", indent, rv, g.name)
+			fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (taking method %s)\")\n", indent, rv, g.name)
 			fmt.sbprintf(sb, "%s%s = %s{{call = _bound_fn_%d, env = rawptr(%s)}}\n",
 				indent, stack_name(e, sp - 1, ft), odin_type(e, ft), g.index, rv)
 		} else {
@@ -2071,19 +2257,30 @@ emit_ins :: proc(
 		fmt.sbprintf(sb, "%s%s = _loki_rune_str(%s)\n", indent, stack_name(e, sp - 1, prog.t_string), v_v)
 
 	case .To_Str:
-		v_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_to_str(%s)\n", indent, stack_name(e, sp - 1, prog.t_string), v_v)
+		v_v, v_t := sv(e, cur[:], nl, sp - 1)
+		dst := stack_name(e, sp - 1, prog.t_string)
+		#partial switch v_t.kind {
+		case .String:
+		case .Binary: fmt.sbprintf(sb, "%s%s = _loki_bin_to_str(\x01, %s)\n", indent, dst, v_v)
+		case .Interface: // the text itself if it is a string or binary
+			fmt.sbprintf(sb, "%s%s = _loki_any_to_str(\x01, %s)\n", indent, dst, v_v)
+		case:
+			fmt.sbprintf(sb, "%s{{ _v := %s; %s = _loki_to_str(%d, &_v) }}\n", indent, v_v, dst, odin_type_id(e, v_t))
+		}
 
 	case .To_Bin:
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
 		dst := stack_name(e, sp - 1, prog.t_binary)
 		if v_t.kind == .String {
-			fmt.sbprintf(sb, "%s%s = transmute([]u8)%s\n", indent, dst, v_v)
-		} else {
-			e.tmp_seq += 1
-			id := e.tmp_seq
-			fmt.sbprintf(sb, "%s_tb%d := %s; %s = ([^]u8)(&_tb%d)[:size_of(_tb%d)]\n",
-				indent, id, v_v, dst, id, id)
+			fmt.sbprintf(sb, "%s%s = Loki_Bin(%s)\n", indent, dst, v_v)
+		} else if v_t.kind == .Slice {
+			if loki.is_packed_slice(v_t.elem) {
+				fmt.sbprintf(sb, "%s%s = _loki_raw_to_bin(_loki_items(%s))\n", indent, dst, v_v)
+			} else {
+				fmt.sbprintf(sb, "%s%s = _loki_ints_to_bin(\x01, %s)\n", indent, dst, v_v)
+			}
+		} else if v_t.kind != .Binary {
+			fmt.sbprintf(sb, "%s{{ _v := [1]%s{{%s}}; %s = _loki_raw_to_bin(_v[:]) }}\n", indent, odin_type(e, v_t), v_v, dst)
 		}
 
 	case .Glob_Match:
@@ -2096,7 +2293,7 @@ emit_ins :: proc(
 		id := e.tmp_seq
 		if ncaps > 0 {
 			fmt.sbprintf(sb, "%s_caps%d: [%d]string\n", indent, id, ncaps)
-			fmt.sbprintf(sb, "%s%s = _loki_glob_match(%q, %s, _caps%d[:], %s)\n",
+			fmt.sbprintf(sb, "%s%s = _loki_glob(%q, %s, _caps%d[:], %s)\n",
 				indent, stack_name(e, sp - 1, prog.t_bool), pat, s_v, id, "true" if ci else "false")
 			fmt.sbprintf(sb, "%sif %s {{\n", indent, stack_name(e, sp - 1, prog.t_bool))
 			for k in 0 ..< ncaps {
@@ -2104,41 +2301,98 @@ emit_ins :: proc(
 			}
 			fmt.sbprintf(sb, "%s}}\n", indent)
 		} else {
-			fmt.sbprintf(sb, "%s%s = _loki_glob_match(%q, %s, nil, %s)\n",
+			fmt.sbprintf(sb, "%s%s = _loki_glob(%q, %s, nil, %s)\n",
 				indent, stack_name(e, sp - 1, prog.t_bool), pat, s_v, "true" if ci else "false")
 		}
 
 	case .Print:
 		argc := int(ins.a)
 		first := sp - argc
-		fmt.sbprintf(sb, "%s_loki_print(", indent)
-		for i in 0 ..< argc {
-			if i > 0 do strings.write_string(sb, ", ")
-			av, _ := sv(e, cur[:], nl, first + i)
-			strings.write_string(sb, av)
-		}
-		strings.write_string(sb, ")\n")
+		fmt.sbprintf(sb, "%s{{\n", indent)
+		emit_boxed_args(e, cur[:], nl, first, argc, indent)
+		fmt.sbprintf(sb, "%s\t_loki_print(", indent)
+		for i in 0 ..< argc do fmt.sbprintf(sb, "{{%d, &_a%d}}, ", odin_type_id(e, cur[nl + first + i]), i)
+		fmt.sbprintf(sb, ")\n%s}}\n", indent)
 
 	case .Format:
 		argc := int(ins.a)
 		first := sp - argc
 		tmpl_v, _ := sv(e, cur[:], nl, first)
-		fmt.sbprintf(sb, "%s%s = _loki_format(%s", indent, stack_name(e, first, prog.t_string), tmpl_v)
-		for i in 1 ..< argc {
-			av, _ := sv(e, cur[:], nl, first + i)
-			fmt.sbprintf(sb, ", %s", av)
-		}
-		strings.write_string(sb, ")\n")
+		fmt.sbprintf(sb, "%s{{\n", indent)
+		emit_boxed_args(e, cur[:], nl, first + 1, argc - 1, indent)
+		fmt.sbprintf(sb, "%s\t%s = _loki_format(%s", indent, stack_name(e, first, prog.t_string), tmpl_v)
+		for i in 0 ..< argc - 1 do fmt.sbprintf(sb, ", {{%d, &_a%d}}", odin_type_id(e, cur[nl + first + 1 + i]), i)
+		fmt.sbprintf(sb, ")\n%s}}\n", indent)
 
 	case .Assert:
 		if ins.a == 1 {
 			c_v, _ := sv(e, cur[:], nl, sp - 2)
 			m_v, _ := sv(e, cur[:], nl, sp - 1)
-			fmt.sbprintf(sb, "%s_loki_assert(%s, %s)\n", indent, c_v, m_v)
+			fmt.sbprintf(sb, "%s_loki_assert_msg(\x01, %s, %s)\n", indent, c_v, m_v)
 		} else {
 			c_v, _ := sv(e, cur[:], nl, sp - 1)
-			fmt.sbprintf(sb, "%s_loki_assert(%s)\n", indent, c_v)
+			fmt.sbprintf(sb, "%s_loki_assert(\x01, %s)\n", indent, c_v)
 		}
+
+	// --- Reflection, spawn, queries ---
+	case .Type_Of:
+		v_v, _ := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_type(%s.tid) if %s.ptr != nil else nil\n", indent, stack_name(e, sp - 1, prog.t_type),
+			v_v, v_v)
+
+	case .Make_Bound_Iface:
+		rv, rt := sv(e, cur[:], nl, sp - 1)
+		mname := prog.names[ins.a]
+		ft: ^loki.Type
+		for m in rt.methods do if m.name == mname do ft = tp_method_func_type(prog, m.params, m.ret)
+		dst := stack_name(e, sp - 1, ft)
+		boxed := coerce_expr(e, rv, rt, prog.t_any)
+		fmt.sbprintf(sb, "%s{{\n%s\t_r := %s\n%s\tif _r.ptr == nil do _loki_panic(\x01, \"null reference (taking method '%s')\")\n%s\tswitch _r.tid {{\n",
+			indent, indent, boxed, indent, mname, indent)
+		for st in prog.types {
+			if st.kind != .Struct || !e.tp.used_types[st.index] || !loki.satisfies(st, rt) do continue
+			found := false
+			for m in st.methods {
+				if m.name != mname || m.func == nil do continue
+				fmt.sbprintf(sb, "%s\tcase %d: %s = {{_bound_fn_%d, _r.ptr}}\n", indent, st.index, dst, m.func.index)
+				found = true
+			}
+			if found do continue
+			for fld in st.fields {
+				if fld.name != mname || len(fld.type.params) != len(ft.params) do continue
+				val := fmt.tprintf("(%s).f_%s", unbox_expr(e, st, "_r"), mname)
+				fmt.sbprintf(sb, "%s\tcase %d: %s = %s\n", indent, st.index, dst, coerce_expr(e, val, fld.type, ft))
+			}
+		}
+		fmt.sbprintf(sb, "%s\tcase: _loki_panic(\x01, \"value has no method '%s'\")\n%s\t}}\n%s}}\n", indent, mname, indent, indent)
+
+	case .Spawn:
+		fv, ft := sv(e, cur[:], nl, sp - 2)
+		st_v, st_t := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_spawn(\x01, %d, %s, %s)\n", indent, stack_name(e, sp - 2, prog.t_queue), ft.index, fv,
+			coerce_expr(e, st_v, st_t, prog.t_any))
+	case .Queue_Send:
+		q_v, _ := sv(e, cur[:], nl, sp - 2)
+		v_v, v_t := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_queue_send(\x01, %s, %s)\n", indent, stack_name(e, sp - 2, prog.t_bool), q_v,
+			coerce_expr(e, v_v, v_t, prog.t_any))
+	case .Queue_Recv:
+		q_v, _ := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_queue_recv(\x01, %s, %v)\n", indent, stack_name(e, sp - 1, prog.t_any), q_v, ins.a == 0)
+	case .Queue_Pending:
+		q_v, _ := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_queue_pending(\x01, %s)\n", indent, stack_name(e, sp - 1, prog.t_int), q_v)
+	case .Queue_Closed:
+		q_v, _ := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_queue_closed(\x01, %s)\n", indent, stack_name(e, sp - 1, prog.t_bool), q_v)
+	case .Queue_Close:
+		q_v, _ := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s_loki_queue_close(\x01, %s)\n", indent, q_v)
+
+	case .Run_Query:
+		n_src := int(ins.b & 0xFFFF)
+		n_prm := int((ins.b >> 16) & 0xFFFF)
+		emit_query(e, prog.queries[ins.a], cur[:], nl, sp - n_src - n_prm, n_src, n_prm, indent)
 
 	case:
 		e.err = fmt.aprintf("loki-tp: unsupported opcode %v in %s", ins.op, f.name)
@@ -2152,6 +2406,25 @@ emit_ins :: proc(
 	return true
 }
 
+// Is the (non-null) interface value `rv` a `t`?
+tid_test :: proc(e: ^TP_Emit, rv: string, t: ^loki.Type) -> string {
+	ct := tp_compute_type(e.prog, t)
+	if ct.kind == .Int { // signed or not
+		return fmt.tprintf("((%s).tid == %d || (%s).tid == %d)", rv, e.prog.t_int.index, rv, e.prog.t_u64.index)
+	}
+	return fmt.tprintf("(%s).tid == %d", rv, ct.index)
+}
+
+tp_has_iface :: proc(t: ^loki.Type) -> bool {
+	#partial switch t.kind {
+	case .Interface: return true
+	case .Fixed_Array: return tp_has_iface(t.elem)
+	case .Struct:
+		if t.is_value do for f in t.fields do if tp_has_iface(f.type) do return true
+	}
+	return false
+}
+
 emit_binop :: proc(e: ^TP_Emit, cur: []^loki.Type, nl, sp: int, op, indent: string) {
 	a_v := stack_name(e, sp - 2, cur[nl + sp - 2])
 	b_v := stack_name(e, sp - 1, cur[nl + sp - 1])
@@ -2163,6 +2436,41 @@ emit_cmp :: proc(e: ^TP_Emit, cur: []^loki.Type, nl, sp: int, op, indent: string
 	b_v := stack_name(e, sp - 1, cur[nl + sp - 1])
 	dst := stack_name(e, sp - 2, e.prog.t_bool)
 	fmt.sbprintf(&e.sb, "%s%s = %s %s %s\n", indent, dst, a_v, op, b_v)
+}
+
+// Copies of stack values to take the address of: `_a0`, `_a1`, ... (the values
+// themselves should stay in registers).
+emit_boxed_args :: proc(e: ^TP_Emit, cur: []^loki.Type, nl, first, n: int, indent: string) {
+	for i in 0 ..< n {
+		fmt.sbprintf(&e.sb, "%s\t_a%d := %s\n", indent, i, stack_name(e, first + i, cur[nl + first + i]))
+	}
+}
+
+// A native function of a module, through rt/host.odin.
+emit_host_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, first: int, indent: string) {
+	sb := &e.sb
+	fmt.sbprintf(sb, "%s{{\n", indent)
+	for p, i in g.params {
+		at := cur[nl + first + i]
+		ct := tp_compute_type(e.prog, p)
+		fmt.sbprintf(sb, "%s\t_a%d: %s = %s\n", indent, i, odin_type(e, ct), coerce_expr(e, stack_name(e, first + i, at), at, ct))
+	}
+	has_ret := g.ret != nil && g.ret.kind != .Void
+	if has_ret do fmt.sbprintf(sb, "%s\t_r: %s\n", indent, odin_type(e, g.ret))
+	fmt.sbprintf(sb, "%s\t_loki_host_call(\x01, %d, {{", indent, g.index)
+	for p, i in g.params do fmt.sbprintf(sb, "{{%d, &_a%d}}, ", odin_type_id(e, p), i)
+	if has_ret do fmt.sbprintf(sb, "}}, {{%d, &_r}}, %v)\n", odin_type_id(e, g.ret), host_changes_args(g))
+	else do fmt.sbprintf(sb, "}}, {{}}, %v)\n", host_changes_args(g))
+	if has_ret do fmt.sbprintf(sb, "%s\t%s = _r\n", indent, stack_name(e, first, g.ret))
+	fmt.sbprintf(sb, "%s}}\n", indent)
+}
+
+// Can the function change an object it is given? Some certainly only read it.
+host_changes_args :: proc(g: ^loki.Func) -> bool {
+	for prefix in ([]string{"json.", "pack.", "regex.", "encode.", "compress.", "uuid.", "time.", "asm.", "__type_"}) {
+		if strings.has_prefix(g.name, prefix) do return false
+	}
+	return true
 }
 
 emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, first: int, indent: string) {
@@ -2207,9 +2515,9 @@ emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, firs
 	case "imin":        assign(sb, indent, dst, fmt.tprintf("min(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "imax":        assign(sb, indent, dst, fmt.tprintf("max(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "iabs":        assign(sb, indent, dst, fmt.tprintf("abs(%s)", arg(e, cur, nl, first, 0)))
-	case "rand":        assign(sb, indent, dst, "_loki_rand()")
-	case "rand_int":    assign(sb, indent, dst, fmt.tprintf("_loki_rand_int(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
-	case "rand_seed":   fmt.sbprintf(sb, "%s_loki_rand_seed(%s)\n", indent, arg(e, cur, nl, first, 0))
+	case "rand":        assign(sb, indent, dst, "rand.float64()")
+	case "rand_int":    assign(sb, indent, dst, fmt.tprintf("_loki_rand_int(\x01, %s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
+	case "rand_seed":   fmt.sbprintf(sb, "%srand.reset(u64(%s))\n", indent, arg(e, cur, nl, first, 0))
 	case "str_find":    assign(sb, indent, dst, fmt.tprintf("_loki_str_find(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "parse_int":   assign(sb, indent, dst, fmt.tprintf("_loki_parse_int(%s)", arg(e, cur, nl, first, 0)))
 	case "parse_float": assign(sb, indent, dst, fmt.tprintf("_loki_parse_float(%s)", arg(e, cur, nl, first, 0)))
@@ -2217,18 +2525,18 @@ emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, firs
 	case "rune_count":  assign(sb, indent, dst, fmt.tprintf("i64(utf8.rune_count_in_string(%s))", arg(e, cur, nl, first, 0)))
 	case "runes":       assign(sb, indent, dst, fmt.tprintf("_loki_runes(%s)", arg(e, cur, nl, first, 0)))
 	case "runes_to_string": assign(sb, indent, dst, fmt.tprintf("_loki_runes_to_string(%s)", arg(e, cur, nl, first, 0)))
-	case "rune_at":     assign(sb, indent, dst, fmt.tprintf("_loki_rune_at(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
+	case "rune_at":     assign(sb, indent, dst, fmt.tprintf("_loki_rune_at(\x01, %s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "rune_size":   assign(sb, indent, dst, fmt.tprintf("i64(utf8.rune_size(rune(%s)))", arg(e, cur, nl, first, 0)))
 	case "utf8_valid":  assign(sb, indent, dst, fmt.tprintf("utf8.valid_string(%s)", arg(e, cur, nl, first, 0)))
 	case "is_utf8":     assign(sb, indent, dst, fmt.tprintf("utf8.valid_string(string(%s))", arg(e, cur, nl, first, 0)))
-	case "decode_utf8": assign(sb, indent, dst, fmt.tprintf("string(%s)", arg(e, cur, nl, first, 0)))
+	case "decode_utf8": assign(sb, indent, dst, fmt.tprintf("strings.to_valid_utf8(string(%s), \"\\uFFFD\")", arg(e, cur, nl, first, 0)))
 	case "upper":       assign(sb, indent, dst, fmt.tprintf("strings.to_upper(%s)", arg(e, cur, nl, first, 0)))
 	case "lower":       assign(sb, indent, dst, fmt.tprintf("strings.to_lower(%s)", arg(e, cur, nl, first, 0)))
 	case "char_count":  assign(sb, indent, dst, fmt.tprintf("_loki_char_count(%s)", arg(e, cur, nl, first, 0)))
 	case "chars":       assign(sb, indent, dst, fmt.tprintf("_loki_chars(%s)", arg(e, cur, nl, first, 0)))
 	case "char_at":     assign(sb, indent, dst, fmt.tprintf("_loki_char_at(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "substr":      assign(sb, indent, dst, fmt.tprintf("_loki_substr(%s, %s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1), arg(e, cur, nl, first, 2)))
-	case "truncate":    assign(sb, indent, dst, fmt.tprintf("_loki_truncate(%s, %s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1), arg(e, cur, nl, first, 2)))
+	case "truncate":    assign(sb, indent, dst, fmt.tprintf("_loki_substr(%s, 0, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "reverse":     assign(sb, indent, dst, fmt.tprintf("_loki_reverse(%s)", arg(e, cur, nl, first, 0)))
 	case "text_width":  assign(sb, indent, dst, fmt.tprintf("_loki_text_width(%s)", arg(e, cur, nl, first, 0)))
 	case "is_char_boundary": assign(sb, indent, dst, fmt.tprintf("_loki_is_char_boundary(%s, int(%s))", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
@@ -2239,34 +2547,97 @@ emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, firs
 	case "sys.args":    assign(sb, indent, dst, "_loki_sys_args()")
 	case "sys.env":     assign(sb, indent, dst, fmt.tprintf("_loki_sys_env(%s)", arg(e, cur, nl, first, 0)))
 	case "sys.has_env": assign(sb, indent, dst, fmt.tprintf("_loki_sys_has_env(%s)", arg(e, cur, nl, first, 0)))
-	case "sys.set_env": fmt.sbprintf(sb, "%s_loki_sys_set_env(%s, %s)\n", indent, arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1))
+	case "sys.set_env": assign(sb, indent, dst, fmt.tprintf("_loki_sys_set_env(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "sys.cwd":     assign(sb, indent, dst, "_loki_sys_cwd()")
-	case "sys.chdir":   fmt.sbprintf(sb, "%s_ = os.change_directory(%s)\n", indent, arg(e, cur, nl, first, 0))
+	case "sys.chdir":   assign(sb, indent, dst, fmt.tprintf("_loki_sys_chdir(%s)", arg(e, cur, nl, first, 0)))
 	case "sys.exit":    fmt.sbprintf(sb, "%sos.exit(int(%s))\n", indent, arg(e, cur, nl, first, 0))
 	case:
-		e.err = fmt.aprintf("loki-tp: unhandled native '%s'", g.name)
+		emit_host_call(e, g, cur, nl, first, indent)
 	}
 }
 
 emit_main :: proc(e: ^TP_Emit) {
 	sb := &e.sb
-	strings.write_string(sb, "main :: proc() {\n")
+	strings.write_string(sb, `main :: proc() {
+	heap := new(Loki_Heap)
+	_loki_heap_init(heap, 64 << 30, &heap)
+	context.allocator = {_loki_heap_proc, heap}
+	_loki_wipe_stack()
+	_loki_run()
+}
+
+// Not inlined: the collector looks at the stack below main's frame.
+_loki_run :: #force_no_inline proc() {
+`)
+	if e.tp.used_small do strings.write_string(sb, "\t_loki_start_tick = time.tick_now()\n")
+	if e.tp.used_host do strings.write_string(sb, "\t_loki_host_start()\n")
 	if e.tp.has_init {
 		fmt.sbprintf(sb, "\tfn_%d()\n", e.prog.init.index)
 	}
+	if e.tp.mode != .Main {
+		strings.write_string(sb, "\t_loki_run_tests(_loki_tests[:])\n}\n\n" if e.tp.mode == .Test else "\t_loki_run_game()\n}\n\n")
+		if e.tp.mode == .Test do emit_tests(e)
+		else do emit_game(e)
+		return
+	}
 	m := e.tp.main_fn
 	if m.ret == nil || m.ret.kind == .Void {
-		fmt.sbprintf(sb, "\tfn_%d()\n", m.index)
+		fmt.sbprintf(sb, "\tfn_%d()\n\t_loki_exit(0)\n", m.index)
 	} else if m.ret.kind == .Result {
 		fmt.sbprintf(sb, "\t_res := fn_%d()\n", m.index)
-		fmt.sbprintf(sb, "\tif _res.is_err {{\n\t\t_e := (^T_%d)(_res.err)\n\t\tfmt.eprintln(\"error:\", _e.f_message)\n\t\tos.exit(1)\n\t}}\n", e.prog.t_error.index)
+		strings.write_string(sb, "\tif _res.is_err {\n\t\tfmt.eprintln(\"error:\", (^Loki_Error)(_res.err).f_message)\n\t\t_loki_exit(1)\n\t}\n")
 		if m.ret.elem != nil && tp_is_int_like(m.ret.elem) {
-			strings.write_string(sb, "\tos.exit(int(_res.val))\n")
+			strings.write_string(sb, "\t_loki_exit(int(_res.val))\n")
+		} else {
+			strings.write_string(sb, "\t_loki_exit(0)\n")
 		}
 	} else if tp_is_int_like(m.ret) {
-		fmt.sbprintf(sb, "\tos.exit(int(fn_%d()))\n", m.index)
+		fmt.sbprintf(sb, "\t_loki_exit(int(fn_%d()))\n", m.index)
 	} else {
-		fmt.sbprintf(sb, "\t_ = fn_%d()\n", m.index)
+		fmt.sbprintf(sb, "\t_ = fn_%d()\n\t_loki_exit(0)\n", m.index)
 	}
-	strings.write_string(sb, "}\n")
+	strings.write_string(sb, "}\n\n")
+}
+
+emit_tests :: proc(e: ^TP_Emit) {
+	sb := &e.sb
+	fmt.sbprintf(sb, "_loki_tests := [%d]Loki_Test{{\n", len(e.prog.tests))
+	for t in e.prog.tests {
+		fmt.sbprintf(sb, "\t{{%q, proc() -> rawptr {{ ", t.name)
+		if t.func.ret != nil && t.func.ret.kind == .Result {
+			fmt.sbprintf(sb, "r := fn_%d(); return r.err if r.is_err else nil", t.func.index)
+		} else {
+			fmt.sbprintf(sb, "fn_%d(); return nil", t.func.index)
+		}
+		strings.write_string(sb, " }},\n")
+	}
+	strings.write_string(sb, "}\n\n")
+}
+
+// The script's init(), tick(), frame() and shutdown(), as rt/game.odin calls them:
+// (go on?, Error).
+emit_game :: proc(e: ^TP_Emit) {
+	sb := &e.sb
+	fmt.sbprintf(sb, "_loki_has_tick := %v\n", e.tp.game[.tick] != nil)
+	for f, which in e.tp.game {
+		arg := "dt" if which == .frame else ""
+		fmt.sbprintf(sb, "_loki_script_%v :: proc(%s) -> (bool, rawptr) {{ ", which, "dt: f64" if which == .frame else "")
+		if f == nil {
+			strings.write_string(sb, "return true, nil }\n")
+			continue
+		}
+		// frame() goes on if it returns true, init() unless it returns false.
+		silent := "false" if which == .frame else "true"
+		if f.ret == nil || f.ret.kind == .Void {
+			fmt.sbprintf(sb, "fn_%d(%s); return %s, nil }}\n", f.index, arg, silent)
+		} else if f.ret.kind == .Result {
+			on := "r.val" if f.ret.elem.kind == .Bool else silent
+			fmt.sbprintf(sb, "r := fn_%d(%s); return %s, r.err if r.is_err else nil }}\n", f.index, arg, on)
+		} else if f.ret.kind == .Bool {
+			fmt.sbprintf(sb, "return fn_%d(%s), nil }}\n", f.index, arg)
+		} else {
+			fmt.sbprintf(sb, "_ = fn_%d(%s); return %s, nil }}\n", f.index, arg, silent)
+		}
+	}
+	strings.write_string(sb, "\n")
 }

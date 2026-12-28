@@ -28,7 +28,8 @@ ONLY_LOAD = {
     "tests/tls/timeouts.loki": "needs a TLS server; `tests/run.sh` runs it",
 }
 # Scripts of a host program of their own, which none of these implementations is.
-SKIP = {"examples/demo/game.loki", "examples/demo/game_v2.loki"}
+SKIP = {"examples/demo/game.loki", "examples/demo/game_v2.loki",
+        "tests/loki_tp/semantics.loki"}  # ends in a runtime error on purpose; tests/loki_tp.sh runs it
 
 # Its threads race, so what it prints differs from run to run: only the exit code counts.
 VARIES = {"examples/chat/chat.loki"}
@@ -79,14 +80,14 @@ class Tools:
     def __init__(self):
         self.cli, self.gui, self.c, self.tp = (tool(n) for n in ("loki-cli", "loki", "loki-c", "loki-tp"))
 
-    def build(self, column, script, work, gui=False):
+    def build(self, column, script, work, gui=False, tests=False):
         """(executable, None) or (None, why not)"""
         # .exe on every system: without a suffix it could be the name of a folder
         exe = work / f"{column}.exe"
         cmd = {
             "Bundle": [self.c, f"-stub:{self.gui if gui else self.cli}", "-o", exe, script],
             "Native": [self.c, "-native", "-o", exe, script],
-            "loki-tp": [self.tp, "-o", exe, script],
+            "loki-tp": [self.tp, *(["-test"] if tests else []), "-o", exe, script],
         }[column]
         code, out = run(cmd, work, 180)  # loki-tp makes a temporary folder where it runs
         return (exe, None) if code == 0 and exe.exists() else (None, reason(out))
@@ -169,12 +170,12 @@ def program(tools, script, tmp):
         why["JIT"] = "the output differs from the interpreter's"
 
     for column in ("Bundle", "Native", "loki-tp"):
-        exe, no = tools.build(column, script, work, gui)
+        exe, no = tools.build(column, script, work, gui, tests_only)
         if not exe:
             cells[column], why[column] = "no", no
         elif not ok:
             cells[column], why[column] = "no", "builds, but the interpreter can't run it to compare with"
-        elif only_load or tests_only:
+        elif only_load or tests_only and column != "loki-tp":
             cells[column] = "loads"
         else:
             result = run([exe], work, seconds)
@@ -184,7 +185,7 @@ def program(tools, script, tmp):
             else:
                 cells[column], why[column] = "no", f"exit code {result[0]}, output differs from the interpreter's"
     group = "Examples" if name.startswith("examples/") else "Tests"
-    note = ONLY_LOAD.get(name) or ("`-test` only works in the runners" if tests_only else "")
+    note = ONLY_LOAD.get(name) or ("with `-test`, which `loki-c` doesn't have" if tests_only else "")
     return group, f"`{name}`" + (f" ({note})" if note else ""), cells, why
 
 
