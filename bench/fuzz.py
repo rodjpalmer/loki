@@ -33,6 +33,9 @@ class G:
             f=r.choice(fs); return f"{f[0]}({', '.join(E(p) for p in f[2])})"
         if c<.2: return f"({E('bool')} ? {E(t)} : {E(t)})"
         if t=='int':
+            if r.random()<.08:
+                f=r.choice(['imin','imax','iabs'])
+                return f"{f}({', '.join(E('int') for _ in range(1 if f=='iabs' else 2))})"
             k=r.random()
             if k<.6: return f"({E('int')} {r.choice(['+','-','*','+','-','*','&','|','^'])} {E('int')})"
             if k<.68: return f"({E('int')} {r.choice('/%')} ({r.choice([1,2,3,7,8,10,64,-1,-3,1024])}))"
@@ -44,7 +47,7 @@ class G:
             if k<.94: return f"int({E('float')})"
             return f"int({E(r.choice(['u8','i32','i16','u32','bool']))})"
         if t=='float':
-            if s.native and r.random()<.25: # the JIT leaves functions with these alone
+            if r.random()<.25:
                 f=r.choice(['%','%','min','max','clamp','sign'])
                 if f=='%': return f"({E('float')} % {E('float')})"
                 return f"{f}({', '.join(E('float') for _ in range({'sign':1,'clamp':3}.get(f,2)))})"
