@@ -1,0 +1,249 @@
+import "loki:asm";
+import "loki:encode";
+import "loki:fs";
+import "loki:sys";
+
+string hex_of(binary b) {
+    return upper(encode.hex_encode(b));
+}
+
+test "asm.py parity: exact x86-64 byte encodings" {
+    assert(hex_of(try asm.assemble("mov rax, 0x1122334455667788")) == "48B88877665544332211");
+    assert(hex_of(try asm.assemble("mov rax, rcx")) == "4889C8");
+    assert(hex_of(try asm.assemble("mov r8, 1")) == "49B80100000000000000");
+    assert(hex_of(try asm.assemble("mov r15, r12")) == "4D89E7");
+    assert(hex_of(try asm.assemble("push r8\npop r15")) == "4150415F");
+    assert(hex_of(try asm.assemble("imul r11, r14")) == "4D0FAFDE");
+    assert(hex_of(try asm.assemble("idiv r9")) == "49F7F9");
+
+    assert(hex_of(try asm.assemble("mov rax, [rsp]")) == "488B0424");
+    assert(hex_of(try asm.assemble("mov rax, [rbp]")) == "488B4500");
+    assert(hex_of(try asm.assemble("mov r9, [r12 + 16]")) == "4D8B4C2410");
+    assert(hex_of(try asm.assemble("mov [r13], r10")) == "4D895500");
+
+    assert(hex_of(try asm.assemble("add r8, 5")) == "4983C005");
+    assert(hex_of(try asm.assemble("sub rsp, 256")) == "4881EC00010000");
+    assert(hex_of(try asm.assemble("shl r10, 3")) == "49C1E203");
+    assert(hex_of(try asm.assemble("shr rax, cl")) == "48D3E8");
+
+    binary rip_code = try asm.assemble(`
+        lea rax, [rip + val]
+        ret
+    val:
+        dq 123
+    `);
+    assert(hex_of(rip_code) == "488D0501000000C37B00000000000000");
+
+    binary data_code = try asm.assemble(`
+        msg: db "A\n\0", 0x2A, -1
+        nums: dq 0x0102030405060708, -1
+    `);
+    assert(hex_of(data_code) == "410A002AFF0807060504030201FFFFFFFFFFFFFFFF");
+}
+
+test "asm.py parity: error handling returns Error results" {
+    bool bad1 = false; asm.assemble("jmp missing_label") catch (e) { bad1 = true; }; assert(bad1);
+    bool bad2 = false; asm.assemble("mov [rax], [rbx]") catch (e) { bad2 = true; }; assert(bad2);
+    bool bad3 = false; asm.assemble("shl rax, 64") catch (e) { bad3 = true; }; assert(bad3);
+    bool bad4 = false; asm.assemble("db 300") catch (e) { bad4 = true; }; assert(bad4);
+    bool bad5 = false; asm.assemble("mov ah, r8b") catch (e) { bad5 = true; }; assert(bad5);
+}
+
+test "asm.py parity: JIT execution" {
+    if (!asm.jit_supported()) return;
+
+    assert((try asm.run(try asm.assemble(`
+        push r12
+        push r13
+        mov r8, 10
+        mov r9, 4
+        mov r12, r8
+        imul r12, r9
+        mov r13, 3
+        mov rax, r12
+        cqo
+        idiv r13
+        add rax, rdx
+        pop r13
+        pop r12
+        ret
+    `))) == 14);
+
+    assert((try asm.run(try asm.assemble(`
+        mov rax, 0x0F
+        shl rax, 4
+        or rax, 0x05
+        xor rax, 0xFF
+        mov rcx, 1
+        shr rax, cl
+        and rax, 0x07
+        ret
+    `))) == 5);
+
+    assert((try asm.run(try asm.assemble(`
+        mov rax, 0
+        mov rcx, -3
+    loop:
+        cmp rcx, 3
+        jg done
+        add rax, rcx
+        add rcx, 1
+        jmp loop
+    done:
+        ret
+    `))) == 0);
+
+    assert((try asm.run(try asm.assemble(`
+        lea r8, [rip + table]
+        mov rax, [r8]
+        mov r9, [r8 + 8]
+        add rax, r9
+        ret
+    table:
+        dq 100, 234
+    `))) == 334);
+
+    assert((try asm.run(try asm.assemble(`
+        push rbp
+        mov rbp, rsp
+        sub rsp, 16
+        mov rax, 42
+        mov [rbp - 8], rax
+        lea r9, [rbp - 8]
+        mov rax, [r9]
+        add rsp, 16
+        pop rbp
+        ret
+    `))) == 42);
+}
+
+test "extended integer ISA: sub-regs, SIB, setcc, cmovcc, unsigned, indirect call" {
+    if (!asm.jit_supported()) return;
+
+    assert((try asm.run(try asm.assemble(`
+        lea r8, [rip + arr]
+        xor rax, rax
+        xor rcx, rcx
+    loop:
+        cmp rcx, 4
+        jae done
+        add rax, [r8 + rcx*8]
+        inc rcx
+        jmp loop
+    done:
+        ret
+        align 8
+    arr:
+        dq 10, 20, 30, 40
+    `))) == 100);
+
+    assert((try asm.run(try asm.assemble(`
+        mov al, -5
+        movsx rax, al
+        mov r8w, 0x00FF
+        movzx r9, r8w
+        add rax, r9
+        mov r10d, 100
+        cmp rax, r10
+        setg r11b
+        movzx r11, r11b
+        imul r11, r11, 10
+        add rax, r11
+        mov rcx, -16
+        sar rcx, 2
+        add rax, rcx
+        mov rdx, 999
+        cmp rcx, 0
+        cmovl rax, rdx
+        ret
+    `))) == 999);
+
+    assert((try asm.run(try asm.assemble(`
+        lea r10, [rip + helper]
+        call r10
+        ret
+    helper:
+        mov rax, 100
+        xor rdx, rdx
+        mov rcx, 7
+        div rcx
+        imul rax, rax, 10
+        add rax, rdx
+        ret
+    `))) == 142);
+}
+
+test "SSE2 floating point, float constants, and reusable CodeBuf with native ABI args" {
+    if (!asm.jit_supported()) return;
+
+    asm.CodeBuf dist_fn = try asm.compile(`
+        subsd xmm2, xmm0
+        subsd xmm3, xmm1
+        mulsd xmm2, xmm2
+        mulsd xmm3, xmm3
+        addsd xmm2, xmm3
+        sqrtsd xmm0, xmm2
+        addsd xmm0, [rip + bias]
+        ret
+        align 8
+    bias:
+        dq 0.5
+    `);
+    defer dist_fn.free();
+    float d = try dist_fn.call_f64([1.0, 2.0, 4.0, 6.0]);
+    assert(abs(d - 5.5) < 0.000001);
+
+    string arg0 = asm.host_abi() == "win64" ? "rcx" : "rdi";
+    string arg1 = asm.host_abi() == "win64" ? "rdx" : "rsi";
+    asm.CodeBuf linear = try asm.compile(format(`
+        imul rax, {}, 10
+        add rax, {}
+        ret
+    `, arg1, arg0));
+    defer linear.free();
+    assert((try linear.call_args([7, 4])) == 47);
+    assert((try linear.call_args([3, 9])) == 93);
+
+    asm.CodeBuf fp_to_i = try asm.compile(`
+        mov rax, 12
+        cvtsi2sd xmm0, rax
+        mulsd xmm0, [rip + factor]
+        cvtsd2ss xmm1, xmm0
+        cvtss2sd xmm0, xmm1
+        cvttsd2si rax, xmm0
+        ret
+        align 8
+    factor:
+        dq 2.5
+    `);
+    defer fp_to_i.free();
+    assert((try fp_to_i.call()) == 30);
+}
+
+test "ELF64 and PE64 standalone executable emission" {
+    binary code = try asm.assemble("mov rax, 42\nret");
+
+    binary elf = asm.elf64(code);
+    assert(elf.len > 120);
+    assert(elf[0] == 0x7F && elf[1] == 0x45 && elf[2] == 0x4C && elf[3] == 0x46);
+
+    binary pe = asm.pe64(code);
+    assert(pe.len >= 0x600);
+    assert(pe[0] == 0x4D && pe[1] == 0x5A);
+    assert(pe[0x40] == 0x50 && pe[0x41] == 0x45 && pe[0x42] == 0 && pe[0x43] == 0);
+
+    if (asm.host_abi() == "win64") {
+        string tmp = sys.env("TEMP");
+        if (tmp != "") {
+            string exe_path = tmp + "/loki_asm_test_pe64.exe";
+            try asm.write_pe64(code, exe_path);
+            sys.ExecResult res = try sys.exec([exe_path]);
+            fs.LocalPath lp = fs.local(exe_path) catch null;
+            if (lp != null) {
+                fs.File lf = lp.open("w") catch null;
+                if (lf != null) { lf.delete() catch (e) {}; lf.close(); }
+            }
+            assert(res.exit_code == 42);
+        }
+    }
+}

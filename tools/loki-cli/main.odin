@@ -14,6 +14,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import loki "../../loki"
+import loki_asm "../../loki/asm"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_markdown "../../loki/markdown"
@@ -91,6 +92,8 @@ run :: proc() -> int {
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
+	loki_asm.register(vm)
+	defer loki_asm.shutdown()
 	loki_fs.register(vm)
 	loki_markdown.register(vm)
 	loki_sys.register(vm, script_args[:])

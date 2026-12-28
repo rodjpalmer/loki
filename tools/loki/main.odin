@@ -50,6 +50,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import loki "../../loki"
+import loki_asm "../../loki/asm"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_markdown "../../loki/markdown"
@@ -149,6 +150,8 @@ run :: proc() -> int {
 	defer loki_sdl3.shutdown()
 	loki_audio.register(vm)
 	defer loki_audio.shutdown()
+	loki_asm.register(vm)
+	defer loki_asm.shutdown()
 	loki_fs.register(vm)
 	loki_markdown.register(vm)
 	loki_sys.register(vm, script_args[:])

@@ -47,6 +47,8 @@ loki/                  package loki: the language
   spawn.odin           spawn, worker threads, MessageQueue, message encoding
   module.odin          import: loader, paths, collections, in-memory modules
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
+  asm/                 package loki_asm: loki:asm (x86-64 assembler, 8/16/32/64-bit + SIB + SSE2, W^X JIT with Win64/SysV ABI, ELF64/PE64)
+    asm.odin encoder.odin parser.odin jit.odin jit_windows.odin jit_posix.odin binary.odin
   data/                package loki_data: loki:data (SQLite dynlib + ClickHouse/Arrow columnar)
     data.odin sqlite.odin column.odin
   fs/                  package loki_fs: loki:fs (Path/File interfaces, local + zip/pak providers)
@@ -294,6 +296,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
 | `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |
 | `ui/ui_3d_demo.loki` | runner | 3D scene showcasing all 3 pluggable UI renderers: 2D HUD, direct batched `sdl:gpu`, and diegetic 3D `CanvasRenderer` panel |
+| `asm/jit_demo.loki` | `loki-cli` or runner | x86-64 assembly, reusable W^X `CodeBuf` (Fibonacci + SSE2 distance), and ELF64/PE64 emission |
 
 ## Verification, risks and Odin pitfalls
 

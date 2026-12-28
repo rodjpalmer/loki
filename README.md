@@ -61,6 +61,7 @@ loki/               the package (import it from your game)
   map.odin        insertion-ordered hash maps
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
+  asm/            loki:asm, x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter (package loki_asm)
   audio/          loki:audio, dynamic music handler & unlimited 3-oscillator analog synth (package loki_audio)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
@@ -94,6 +95,7 @@ examples/data/    SQLite and columnar tables, and queries over them
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
+examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
