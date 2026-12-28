@@ -1,0 +1,59 @@
+// Compiled with -native and also run by loki-cli, by tests/loki_c.sh. main()
+// returns 0, or the number of the first check that fails. The functions keep the
+// compiler from working anything out beforehand.
+int n(int x) { return x; }
+float f(float x) { return x; }
+u64 u(u64 x) { return x; }
+float nan() { return f(0.0) / f(0.0); }
+bool not_num(float x) { return x != x; }
+
+int start = n(40) + 2;
+
+int fib(int k) { return k < 2 ? k : fib(k - 1) + fib(k - 2); }
+int depth(int k) { if (k == 0) { return 0; } return 1 + depth(k - 1); }
+bool odd(int k) { return k == 0 ? false : even(k - 1); }
+bool even(int k) { return k == 0 ? true : odd(k - 1); }
+int all_paths(int x) { if (x > 0) { return 1; } else { return 2; } }
+
+int main() {
+    int low = n(-9223372036854775807) - 1;
+
+    // Integer division: towards zero, and the smallest int / -1 wraps
+    if (low / n(-1) != low) return 1;
+    if (low % n(-1) != 0) return 2;
+    if (n(-7) / n(2) != -3 || n(-7) % n(2) != -1) return 3;
+    if (n(7) / n(-1) != -7 || n(7) % n(-1) != 0) return 4;
+    if (n(-7) / 2 != -3 || n(-7) % 2 != -1) return 5;
+    if (low / -1 != low || low % -1 != 0) return 6;
+    if (u(u64(low)) / u(u64(2)) != u64(4611686018427387904)) return 7;
+    if (u(u64(-1)) % u(u64(10)) != u64(5)) return 8;
+
+    // Float remainder is exact
+    float r = f(1.0) % f(0.1);
+    if (r < 0.0999999 || r > 0.1) return 20;
+    if (f(1e300) % f(7.0) != 1.0) return 21;
+    if (f(-5.5) % f(2.0) != -1.5 || f(5.5) % f(-2.0) != 1.5) return 22;
+    if (f(5.0) % (f(1.0) / f(0.0)) != 5.0) return 23;
+    if (!not_num(f(5.0) % f(0.0)) || !not_num(nan() % f(2.0))) return 24;
+    if (!not_num((f(1.0) / f(0.0)) % f(2.0))) return 25;
+
+    // NaN
+    if (sign(nan()) != 0.0 || sign(f(-3.0)) != -1.0 || sign(f(3.0)) != 1.0 || sign(f(0.0)) != 0.0) return 40;
+    if (min(nan(), f(1.0)) != 1.0 || min(f(1.0), nan()) != 1.0) return 41;
+    if (max(nan(), f(1.0)) != 1.0 || max(f(1.0), nan()) != 1.0) return 42;
+    if (!not_num(min(nan(), nan())) || !not_num(max(nan(), nan()))) return 43;
+    if (min(f(1.0), f(2.0)) != 1.0 || min(f(2.0), f(1.0)) != 1.0) return 44;
+    if (max(f(1.0), f(2.0)) != 2.0 || max(f(2.0), f(1.0)) != 2.0) return 45;
+    if (clamp(nan(), f(0.0), f(1.0)) != 0.0) return 46;
+    if (clamp(f(5.0), f(0.0), f(1.0)) != 1.0 || clamp(f(-5.0), f(0.0), f(1.0)) != 0.0) return 47;
+    if (clamp(f(0.5), f(0.0), f(1.0)) != 0.5) return 48;
+
+    // Calls, globals
+    if (fib(20) != 6765) return 60;
+    if (depth(1000) != 1000) return 61;
+    if (!even(900) || odd(900)) return 62;
+    if (start != 42) return 63;
+    if (all_paths(1) != 1 || all_paths(-1) != 2) return 64;
+    assert(n(1) == 1);
+    return 0;
+}

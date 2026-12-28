@@ -3,8 +3,10 @@
 // and POSIX 0755 permissions for ELF outputs).
 package loki_asm
 
-import "core:c/libc"
 import "core:encoding/endian"
+import "core:fmt"
+import "core:os"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -167,7 +169,18 @@ build_pe64 :: proc(code: []u8, allocator := context.allocator) -> []u8 {
 	return build_pe64_sections(code, nil, allocator)
 }
 
+// A kernel32.dll function whose address the Windows loader writes into .data.
+@(private)
+Pe_Import :: struct {
+	name: string,
+	slot: int, // offset in .data
+}
+
+PE_IMPORT_PREFIX :: "_imp_"
+
 // Emits a Windows PE64 executable from a two-section Program (.text RX + optional .data RW).
+// A .data label `_imp_Name: dq 0` imports kernel32's `Name`: call it with
+// `call qword [rip + _imp_Name]`.
 build_pe64_prog :: proc(p: ^Program, allocator := context.allocator) -> (pe: []u8, err: string) {
 	if !p.has_data || len(p.data) == 0 {
 		resolved, rerr := program_resolve_text(p, 0, 0, context.temp_allocator)
@@ -183,11 +196,21 @@ build_pe64_prog :: proc(p: ^Program, allocator := context.allocator) -> (pe: []u
 
 	resolved, rerr := program_resolve_text(p, image_base + text_rva + stub_len, image_base + data_rva, context.temp_allocator)
 	if rerr != "" do return nil, rerr
-	return build_pe64_sections(resolved, p.data[:], allocator), ""
+
+	imports := make([dynamic]Pe_Import, context.temp_allocator)
+	for name, def in p.labels {
+		if def.section == .Data && strings.has_prefix(name, PE_IMPORT_PREFIX) {
+			if def.offset + 8 > len(p.data) do return nil, fmt.aprintf("'%s' needs a dq", name)
+			append(&imports, Pe_Import{name[len(PE_IMPORT_PREFIX):], def.offset})
+		}
+	}
+	slice.sort_by(imports[:], proc(a, b: Pe_Import) -> bool { return a.slot < b.slot })
+	data := slice.clone(p.data[:], context.temp_allocator) // the import slots get filled in
+	return build_pe64_sections(resolved, data, allocator, imports[:]), ""
 }
 
 @(private)
-build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocator) -> []u8 {
+build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocator, imports: []Pe_Import = nil) -> []u8 {
 	file_align :: u64(0x200)
 	sect_align :: u64(0x1000)
 	image_base :: u64(0x140000000)
@@ -206,10 +229,13 @@ build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocat
 
 	idata_rva := (data_rva + align_up(data_vsize, sect_align)) if has_data else data_rva
 
-	ilt_rva := idata_rva + 0x28
-	iat_rva := idata_rva + 0x38
-	dll_name_rva := idata_rva + 0x48
-	hint_name_rva := idata_rva + 0x58
+	// One descriptor for ExitProcess, one for each import, and an empty one to end the list.
+	desc_size := u64(20 * (len(imports) + 2))
+	ilt_rva := idata_rva + desc_size
+	iat_rva := ilt_rva + 0x10
+	dll_name_rva := ilt_rva + 0x20
+	hint_name_rva := ilt_rva + 0x30
+	extra_rva := hint_name_rva + 16 // for each import: its lookup table (16 bytes), then its name
 
 	// The indirect call to ExitProcess sits at bytes [12..18), so RIP after it is text_rva + 18.
 	iat_disp := i32(i64(iat_rva) - i64(text_rva + 18))
@@ -220,6 +246,15 @@ build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocat
 	put32(&idata, 0)
 	put32(&idata, u32(dll_name_rva))
 	put32(&idata, u32(iat_rva))
+	next_rva := extra_rva
+	for im in imports {
+		put32(&idata, u32(next_rva))
+		put32(&idata, 0)
+		put32(&idata, 0)
+		put32(&idata, u32(dll_name_rva))
+		put32(&idata, u32(data_rva + u64(im.slot)))
+		next_rva += 16 + align_up(u64(2 + len(im.name) + 1), 8)
+	}
 	for _ in 0 ..< 20 do append(&idata, 0)
 	put64(&idata, hint_name_rva)
 	put64(&idata, 0)
@@ -228,6 +263,18 @@ build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocat
 	append(&idata, ..transmute([]u8)string("kernel32.dll\x00\x00\x00\x00"))
 	put16(&idata, 0)
 	append(&idata, ..transmute([]u8)string("ExitProcess\x00\x00\x00"))
+	next_rva = extra_rva
+	for im in imports {
+		put64(&idata, next_rva + 16)
+		put64(&idata, 0)
+		// The slot must hold it too: the loader skips an import whose slot is 0.
+		endian.put_u64(data[im.slot:][:8], .Little, next_rva + 16)
+		put16(&idata, 0)
+		append(&idata, im.name)
+		append(&idata, 0)
+		for len(idata) % 8 != int(desc_size % 8) do append(&idata, 0)
+		next_rva += 16 + align_up(u64(2 + len(im.name) + 1), 8)
+	}
 
 	idata_vsize := u64(len(idata))
 	idata_raw_size := align_up(idata_vsize, file_align)
@@ -282,7 +329,7 @@ build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocat
 	dd_start := len(out)
 	for _ in 0 ..< 16 * 8 do append(&out, 0)
 	endian.put_u32(out[dd_start + 1 * 8 : dd_start + 1 * 8 + 4], .Little, u32(idata_rva))
-	endian.put_u32(out[dd_start + 1 * 8 + 4 : dd_start + 1 * 8 + 8], .Little, 40)
+	endian.put_u32(out[dd_start + 1 * 8 + 4 : dd_start + 1 * 8 + 8], .Little, u32(desc_size))
 	endian.put_u32(out[dd_start + 12 * 8 : dd_start + 12 * 8 + 4], .Little, u32(iat_rva))
 	endian.put_u32(out[dd_start + 12 * 8 + 4 : dd_start + 12 * 8 + 8], .Little, 16)
 
@@ -350,13 +397,8 @@ build_pe64_sections :: proc(code: []u8, data: []u8, allocator := context.allocat
 }
 
 write_file_bytes :: proc(path: string, data: []u8) -> bool {
-	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	f := libc.fopen(cpath, "wb")
-	if f == nil do return false
-	defer libc.fclose(f)
-	if len(data) == 0 do return true
-	n := libc.fwrite(raw_data(data), 1, uint(len(data)), f)
-	return int(n) == len(data)
+	// Not libc.fopen: that doesn't take UTF-8 paths on Windows.
+	return os.write_entire_file(path, data) == nil
 }
 
 write_elf64 :: proc(code: []u8, path: string) -> bool {

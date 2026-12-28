@@ -134,6 +134,10 @@ run :: proc() -> int {
 	if out_path == "" && !(native_mode && (emit_asm || run_native)) {
 		out_path = default_output_path(script, native_mode, native_target)
 	}
+	if out_path != "" && same_file(out_path, script) {
+		fmt.eprintf("loki-c: the output '%s' would overwrite the script: choose another name with -o\n", out_path)
+		return 2
+	}
 
 	if native_mode {
 		return compile_native(script, out_path, native_target, emit_asm, run_native, collections[:])
@@ -160,47 +164,34 @@ compile_native :: proc(
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
 	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+	vm.use_jit = false
 
-	if !loki.vm_load(vm, string(src_bytes), script) {
+	if !loki.vm_load(vm, string(src_bytes), script, run_init = false) {
 		fmt.eprintln(loki.vm_error(vm))
 		return 1
 	}
 	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
-	asm_src, nerr := compile_native_x86(vm.prog)
-	if nerr != "" {
-		fmt.eprintln("loki-c:", nerr)
-		return 1
-	}
-	defer delete(asm_src)
+	// What a runtime error does depends on the target, so -run gets its own code.
+	exe_target := Native_Target.Pe64 if target == "pe64" else Native_Target.Elf64
 
 	if emit_asm {
+		asm_src, nerr := compile_native_x86(vm.prog, exe_target)
+		if nerr != "" {
+			fmt.eprintln("loki-c:", nerr)
+			return 1
+		}
+		defer delete(asm_src)
 		fmt.print(asm_src)
-		if !run_now && out_path == "" do return 0
 	}
-
-	prog, aerr := loki_asm.assemble_program(asm_src)
-	if aerr != "" {
-		fmt.eprintln("loki-c: internal x86-64 assembly error:", aerr)
-		return 1
-	}
-	defer loki_asm.program_destroy(&prog)
-
 	if run_now {
-		buf, jerr := loki_asm.jit_alloc_prog(&prog)
-		if jerr != "" {
-			fmt.eprintln("loki-c: JIT error:", jerr)
-			return 1
-		}
-		defer loki_asm.jit_free(&buf)
-		res, cerr := loki_asm.jit_call_i64(buf, nil)
-		if cerr != "" {
-			fmt.eprintln("loki-c: execution error:", cerr)
-			return 1
-		}
-		fmt.println(res)
-		if out_path == "" do return 0
+		if code := run_native_program(vm.prog); code != 0 do return code
 	}
+	if out_path == "" do return 0
+
+	prog, ok := assemble_native(vm.prog, exe_target)
+	if !ok do return 1
+	defer loki_asm.program_destroy(&prog)
 
 	if out_path != "" {
 		if target == "pe64" {
@@ -223,6 +214,47 @@ compile_native :: proc(
 			fmt.printf("loki-c: built native %s binary '%s'\n", target, out_path)
 		}
 	}
+	return 0
+}
+
+assemble_native :: proc(src: ^loki.Program, target: Native_Target) -> (prog: loki_asm.Program, ok: bool) {
+	asm_src, nerr := compile_native_x86(src, target)
+	if nerr != "" {
+		fmt.eprintln("loki-c:", nerr)
+		return {}, false
+	}
+	defer delete(asm_src)
+	aerr: string
+	prog, aerr = loki_asm.assemble_program(asm_src)
+	if aerr != "" {
+		fmt.eprintln("loki-c: internal x86-64 assembly error:", aerr)
+		return {}, false
+	}
+	return prog, true
+}
+
+// Runs the program in memory and prints what main() returned.
+run_native_program :: proc(src: ^loki.Program) -> int {
+	prog, ok := assemble_native(src, .Run)
+	if !ok do return 1
+	defer loki_asm.program_destroy(&prog)
+	buf, jerr := loki_asm.jit_alloc_prog(&prog)
+	if jerr != "" {
+		fmt.eprintln("loki-c: JIT error:", jerr)
+		return 1
+	}
+	defer loki_asm.jit_free(&buf)
+	res, cerr := loki_asm.jit_call_i64(buf, nil)
+	if cerr != "" {
+		fmt.eprintln("loki-c: execution error:", cerr)
+		return 1
+	}
+	if msg := (^[^]u8)(loki_asm.jit_data_ptr(buf, &prog, "_rt_msg")); msg != nil && msg^ != nil {
+		n := (^int)(loki_asm.jit_data_ptr(buf, &prog, "_rt_len"))^
+		fmt.eprint(string(msg^[:n]))
+		return 1
+	}
+	fmt.println(res)
 	return 0
 }
 
@@ -279,12 +311,67 @@ capture_read_file :: proc(vpath: string, allocator: mem.Allocator) -> (string, b
 	return strings.clone(src, allocator), true
 }
 
+// Does this source use something only the SDL3 runner has?
 script_needs_gui :: proc(src: string) -> bool {
 	return strings.contains(src, "\"sdl:") ||
 		strings.contains(src, "\"loki:audio\"") ||
 		strings.contains(src, "\"loki:ui_sdl\"") ||
 		strings.contains(src, "window_open(") ||
 		strings.contains(src, "window_open_3d(")
+}
+
+// Compiles the script in a VM with the same modules as the runner it is for,
+// which also reads every imported file through vm.read_file. Runs no script code.
+load_for_bundle :: proc(src, entry: string, collections: map[string]string, gui: bool) -> (has_frame: bool, err: string) {
+	vm := loki.vm_create()
+	defer loki.vm_destroy(vm)
+	vm.use_jit = false
+	if gui {
+		loki_sdl3.register(vm)
+		loki_audio.register(vm)
+	}
+	defer if gui {
+		loki_audio.shutdown()
+		loki_sdl3.shutdown()
+	}
+	loki_asm.register(vm)
+	defer loki_asm.shutdown()
+	loki_fs.register(vm)
+	loki_markdown.register(vm)
+	loki_sys.register(vm, nil)
+	loki_term.register(vm)
+	loki_time.register(vm)
+	loki_ui.register(vm)
+	if gui {
+		loki_ui.register_sdl(vm)
+		// Runner clock declarations (matching tools/loki/main.odin)
+		loki.vm_add_prelude(vm, "runner", `
+extern void  set_fps(int fps);
+extern void  set_tick_rate(int hz);
+extern float tick_alpha();
+extern int   ticks();
+extern float fps();
+`)
+		nop := proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return {} }
+		for name in ([]string{"set_fps", "set_tick_rate", "tick_alpha", "ticks", "fps"}) {
+			loki.vm_bind(vm, name, nop)
+		}
+	}
+	loki_data.register(vm)
+	defer loki_data.shutdown()
+	loki_net.register(vm)
+	defer loki_net.shutdown()
+
+	for k, v in collections do loki.vm_add_collection(vm, k, v)
+	vm.read_file = capture_read_file
+
+	if !loki.vm_load(vm, src, entry, run_init = false) do return false, strings.clone(loki.vm_error(vm))
+	has_frame = loki.vm_has_function(vm, "frame")
+	// A script with frame() is loaded again for the GUI: warn only then.
+	if gui || !has_frame {
+		for w in loki.vm_warnings(vm) do fmt.eprintln(w)
+	}
+	return has_frame, ""
 }
 
 compile_standalone :: proc(
@@ -300,8 +387,6 @@ compile_standalone :: proc(
 	}
 	defer delete(src_bytes)
 	entry_src := string(src_bytes)
-
-	use_gui := force_gui || script_needs_gui(entry_src)
 
 	// Build virtual paths so no host filesystem paths leak into the output binary.
 	norm_script, _ := strings.replace_all(script, "\\", "/", context.temp_allocator)
@@ -336,60 +421,30 @@ compile_standalone :: proc(
 		bundle_cols[strings.clone(c[0])] = fmt.aprintf("@col/%s", c[0])
 	}
 
-	// Validate & capture full import closure in a real Loki VM.
-	vm := loki.vm_create()
-	defer loki.vm_destroy(vm)
-	if use_gui {
-		loki_sdl3.register(vm)
-		defer loki_sdl3.shutdown()
-		loki_audio.register(vm)
-		defer loki_audio.shutdown()
-	}
-	loki_asm.register(vm)
-	defer loki_asm.shutdown()
-	loki_fs.register(vm)
-	loki_markdown.register(vm)
-	loki_sys.register(vm, nil)
-	loki_term.register(vm)
-	loki_time.register(vm)
-	loki_ui.register(vm)
-	if use_gui {
-		loki_ui.register_sdl(vm)
-		// Runner clock declarations (matching tools/loki/main.odin)
-		loki.vm_add_prelude(vm, "runner", `
-extern void  set_fps(int fps);
-extern void  set_tick_rate(int hz);
-extern float tick_alpha();
-extern int   ticks();
-extern float fps();
-`)
-		nop := proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return {} }
-		for name in ([]string{"set_fps", "set_tick_rate", "tick_alpha", "ticks", "fps"}) {
-			loki.vm_bind(vm, name, nop)
-		}
-	}
-	loki_data.register(vm)
-	defer loki_data.shutdown()
-	loki_net.register(vm)
-	defer loki_net.shutdown()
-
-	for k, v in bundle_cols {
-		loki.vm_add_collection(vm, k, v)
-	}
-
 	cs.captured[strings.clone(virtual_entry)] = strings.clone(entry_src)
 	capture_state = &cs
-	vm.read_file = capture_read_file
-	defer { capture_state = nil }
+	defer capture_state = nil
 
-	if !loki.vm_load(vm, entry_src, virtual_entry) {
-		fmt.eprintln(loki.vm_error(vm))
-		return 1
+	// What loads without SDL3 and has no frame() runs in loki-cli. Trying it is
+	// surer than searching the text: imported modules count and comments don't.
+	use_gui := force_gui
+	headless_err := ""
+	defer delete(headless_err)
+	if !use_gui {
+		has_frame: bool
+		has_frame, headless_err = load_for_bundle(entry_src, virtual_entry, bundle_cols, false)
+		use_gui = has_frame || headless_err != ""
 	}
-	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
-
-	if !use_gui && loki.vm_has_function(vm, "frame") {
-		use_gui = true
+	if use_gui {
+		_, gui_err := load_for_bundle(entry_src, virtual_entry, bundle_cols, true)
+		defer delete(gui_err)
+		if gui_err != "" {
+			// Wrong either way. Show the error of the runner it was meant for.
+			wants_gui := force_gui || headless_err == ""
+			for _, src in cs.captured do wants_gui ||= script_needs_gui(src)
+			fmt.eprintln(gui_err if wants_gui else headless_err)
+			return 1
+		}
 	}
 
 	// Locate the runtime stub binary (loki-cli or loki).
@@ -406,6 +461,11 @@ extern float fps();
 		return 1
 	}
 	defer delete(stub_bytes)
+
+	if same_file(out_path, stub_path) {
+		fmt.eprintf("loki-c: the output '%s' would overwrite the runtime stub: choose another name with -o\n", out_path)
+		return 2
+	}
 
 	bundle := loki.Bundle{
 		entry       = virtual_entry,
@@ -432,6 +492,17 @@ extern float fps();
 // ---------------------------------------------------------------------------
 // Path & Stub Helpers
 // ---------------------------------------------------------------------------
+
+same_file :: proc(a, b: string) -> bool {
+	fa, aerr := os.stat(a, context.temp_allocator)
+	fb, berr := os.stat(b, context.temp_allocator)
+	if aerr != nil || berr != nil do return false
+	when ODIN_OS == .Windows {
+		return strings.equal_fold(fa.fullpath, fb.fullpath)
+	} else {
+		return os.same_file(fa, fb)
+	}
+}
 
 default_output_path :: proc(script: string, native_mode: bool, native_target: string) -> string {
 	base := strings.trim_suffix(script, ".loki")

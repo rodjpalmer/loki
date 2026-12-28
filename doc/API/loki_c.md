@@ -17,14 +17,16 @@ loki-c [options] script.loki
 
 | Option | Description |
 |---|---|
-| `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX) |
-| `-gui` | Bundle with the full SDL3/audio/UI runtime stub (`loki.exe` / `loki`). Auto-detected automatically if the script imports `sdl:*`, `loki:audio`, `loki:ui_sdl`, calls `window_open*`, or defines `frame()` |
+| `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX). Never overwrites the script or the runtime stub |
+| `-gui` | Bundle with the full SDL3/audio/UI runtime stub (`loki.exe` / `loki`). Chosen automatically if the script defines `frame()`, or if it or a module it imports needs something `loki-cli` doesn't have (`sdl:*`, `loki:audio`, `loki:ui_sdl`, `window_open*`) |
 | `-stub:<path>` | Override the runtime stub executable path (standalone bundle mode) |
 | `-collection:name=dir` | Add an import collection (`import "name:module";`) |
 | `-native` | Compile directly to zero-VM x86-64 machine code via `loki/asm` |
 | `-target:pe64\|elf64` | Output executable format for `-native` (default: `pe64` on Windows, `elf64` on POSIX) |
 | `-emit-asm` | Print generated Intel-syntax x86-64 assembly (`-native` mode) |
 | `-run` | Assemble and run `-native` output immediately in memory via W^X JIT |
+
+Compiling runs no script code: global initialisers run when the executable starts.
 
 ---
 
@@ -55,4 +57,11 @@ loki-c -native -run math.loki                     # compile & execute via W^X JI
 - Scalar types: `int`/`i64`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float`/`f64`, `f32`, `bool`, `enum`, `rune`.
 - Locals, writable globals (`section .data`), `__init`, recursion, cross-module calls, monomorphized scalar generics, `if`/`else`, `while`, `for` (including `lo..hi`), `switch`, `?:`, bitwise/shift/narrowing ops, SSE2 floating point (with IEEE-754 NaN-safe comparisons), `assert(cond)`, and pure math builtins (`sqrt`, `abs`, `min`, `max`, `clamp`, `sign`, `imin`, `imax`, `iabs`).
 - `main()` returns `int`, `bool`, or `void`; its return value becomes the executable's process exit code (`0` for `void`).
+- Runtime errors (division by zero, a failed `assert`, a missing `return`, too much recursion) print `file:line: in f(): runtime error: ...` to stderr, as the runners do but without the traceback, and exit with code 1. The recursion limit is 512 KB of stack, usually several times deeper than the VM's 1024 calls.
 - Scripts using heap/refcounted features (`string`, `class`, `slice`, `map`, `spawn`, `print`, `loki:*`/`sdl:*` modules) are diagnosed clearly in `-native` mode — simply omit `-native` to build a full-Loki standalone binary.
+
+---
+
+## Tests
+
+`tests/loki_c.sh [runner [loki-c]]` (part of `tests/run.sh`) builds and runs executables of both kinds and compares them with the runner. `bench/fuzz.py --native` compares `-native` with the interpreter on random programs.

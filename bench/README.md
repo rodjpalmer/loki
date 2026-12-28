@@ -8,6 +8,7 @@ Build the runners and `loki-c` first (`build.bat` or `build.sh`), then from the 
 uv run --python 3.15 --no-project bench/run.py             # everything (about a minute); writes latest.md
 uv run --python 3.15 --no-project bench/run.py fib mandel  # just these; writes nothing
 uv run --python 3.15 --no-project bench/fuzz.py            # 30 s of JIT against interpreter on random programs
+uv run --python 3.15 --no-project bench/fuzz.py --native   # the same for loki-c -native
 ```
 
 The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path` and `--loki-c path` measure another build, for example an older one; without a `loki-c`, its columns are left out; `--rounds N` changes how often each program runs (default 5).
@@ -50,4 +51,8 @@ To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as 
 
 ## Fuzzing
 
-`fuzz.py` checks the JIT rather than timing it. It writes random numeric functions, runs each program with `-jit` and `-no-jit`, and compares output, errors, line numbers and tracebacks. It prints its seed, and `--seed` repeats a run. Programs that differ are kept, and their paths printed. When the JIT learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `tests/jit.loki`.
+`fuzz.py` checks the JIT rather than timing it. It writes random numeric functions, runs each program with `-jit` and `-no-jit`, and compares output, errors, line numbers and tracebacks. It prints its seed, and `--seed` repeats a run. Programs that differ are kept, and their paths printed.
+
+`fuzz.py --native` does the same for `loki-c -native`, against the interpreter: the result and, for errors, the first line, as native programs have no traceback. It adds the float functions that the JIT leaves to the VM.
+
+When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `tests/jit.loki` or `tests/loki_c/native.loki`.

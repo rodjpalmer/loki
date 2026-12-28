@@ -61,6 +61,13 @@ jit_alloc_prog :: proc(p: ^Program) -> (buf: Jit_Buf, err: string) {
 	}
 }
 
+// The address of a .data label in a buffer made by jit_alloc_prog from `p`.
+jit_data_ptr :: proc(buf: Jit_Buf, p: ^Program, label: string) -> rawptr {
+	def, ok := p.labels[label]
+	if !ok || def.section != .Data || buf.ptr == nil do return nil
+	return rawptr(uintptr(buf.ptr) + uintptr(align_up(u64(buf.size), JIT_PAGE_SIZE)) + uintptr(def.offset))
+}
+
 jit_free :: proc(buf: ^Jit_Buf) {
 	if buf.ptr == nil do return
 	platform_jit_free(buf^)

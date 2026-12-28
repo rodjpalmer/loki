@@ -1,10 +1,14 @@
 #!/bin/sh
-# Runs every test here:  tests/run.sh [runner]     (default: ./loki-cli.exe or ./loki-cli)
+# Runs every test here:  tests/run.sh [runner [loki-c]]
+# (default: ./loki-cli and ./loki-c, or the .exe of each)
 # Each runs twice: with the JIT and without.
 # The TLS tests need openssl, and are skipped without it.
 cd "$(dirname "$0")/.." || exit 1
 cli=${1:-./loki-cli}
 failed=0
+# Slow, as it starts many new programs, so it runs alongside the rest
+lokic_log=$(mktemp)
+sh tests/loki_c.sh "$cli" "${2:-./loki-c}" >"$lokic_log" 2>&1 & lokic=$!
 for f in tests/*.loki; do
     for jit in -jit -no-jit; do
         echo "== $f $jit"
@@ -31,5 +35,8 @@ if command -v openssl >/dev/null; then
 else
     echo "== tests/tls skipped: no openssl"
 fi
+wait $lokic || failed=1
+cat "$lokic_log"
+rm -f "$lokic_log"
 [ $failed = 0 ] && echo "all passed" || echo "FAILED"
 exit $failed

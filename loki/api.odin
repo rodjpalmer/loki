@@ -142,7 +142,9 @@ vm_add_prelude :: proc(vm: ^VM, name: string, source: string) {
 // With keep_globals, every global whose name and type are unchanged keeps its
 // value (struct layouts must match; methods and code may change freely) and
 // skips its initialiser. On a compile error the previous program stays active.
-vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true) -> bool {
+// With run_init = false the program is only compiled: globals keep their zero
+// values and no script code runs. That is for tools that inspect vm.prog.
+vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true, run_init := true) -> bool {
 	context.allocator = vm.allocator
 	enter_vm(vm)
 	vm.failed = false
@@ -191,6 +193,8 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true)
 	vm.inited = new_inited
 	vm.prog = prog
 	current_prog = prog
+
+	if !run_init do return true
 
 	// Initialise any globals that were not carried over.
 	vm.jit_initing = true

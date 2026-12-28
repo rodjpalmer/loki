@@ -3,7 +3,7 @@
 Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md).
 
 - Date: 2026-12-28
-- Loki: 8eb84c7 + uncommitted changes
+- Loki: 9c7bb02 + uncommitted changes
 - Python: 3.15.3
 - CPU: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - OS: Windows 11
@@ -13,11 +13,11 @@ Times are the best round, without process startup. "Nx" means the JIT is N times
 
 | Workload | JIT ms | Bundle ms | Native ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs Python | Startup noise ms |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| crossing | 304.9 | 308.0 | - | 692 | 1238 | 2.3x | - | 4.1x | 2.0 |
-| fib | 33.3 | 34.5 | 59.5 | 877 | 607 | 26.4x | 1.8x | 18.3x | 4.8 |
-| loops | 22.5 | 34.9 | 112.5 | 1334 | 2268 | 59.2x | 5.0x | 100.7x | 4.0 |
-| mandel | 103.3 | 85.9 | 467.5 | 2707 | 3053 | 26.2x | 4.5x | 29.6x | 3.2 |
-| primes | 40.9 | 42.1 | 53.5 | 669 | 719 | 16.4x | 1.3x | 17.6x | 4.0 |
+| crossing | 274.1 | 319.8 | - | 863 | 1189 | 3.1x | - | 4.3x | 1.7 |
+| fib | 28.6 | 26.9 | 49.8 | 630 | 540 | 22.0x | 1.7x | 18.9x | 4.5 |
+| loops | 24.5 | 23.2 | 80.8 | 1007 | 1615 | 41.1x | 3.3x | 65.9x | 3.6 |
+| mandel | 76.1 | 72.4 | 372.1 | 2614 | 2337 | 34.3x | 4.9x | 30.7x | 1.6 |
+| primes | 41.5 | 44.0 | 56.3 | 676 | 767 | 16.3x | 1.4x | 18.5x | 1.8 |
 
 `crossing` has no native time, because `loki-c -native` rejects it: loki-c: native backend: function 'crossing' uses non-scalar constant (Str) — omit -native to build a full-Loki standalone binary
 
@@ -27,8 +27,8 @@ The empty program: starting the process, loading and exiting. Already subtracted
 
 | Mode | ms |
 |---|--:|
-| `loki-cli -jit` | 10.7 |
-| `loki-cli -no-jit` | 11.0 |
-| `loki-c` bundle | 12.5 |
-| `loki-c -native` | 5.7 |
-| Python | 25.5 |
+| `loki-cli -jit` | 9.9 |
+| `loki-cli -no-jit` | 9.5 |
+| `loki-c` bundle | 10.6 |
+| `loki-c -native` | 5.8 |
+| Python | 28.0 |

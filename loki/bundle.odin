@@ -2,7 +2,6 @@
 // loki-cli or loki runtime executables by tools/loki-c).
 package loki
 
-import "core:c/libc"
 import "core:encoding/endian"
 import "core:hash"
 import "core:mem"
@@ -149,31 +148,41 @@ bundle_write_executable :: proc(stub_bytes: []u8, b: ^Bundle, out_path: string) 
 	endian.put_u32(footer[16:20], .Little, u32(len(payload)))
 	endian.put_u32(footer[20:24], .Little, crc)
 
-	cpath := strings.clone_to_cstring(out_path, context.temp_allocator)
-	f := libc.fopen(cpath, "wb")
-	if f == nil do return false
-	defer libc.fclose(f)
-
-	if len(base) > 0 && int(libc.fwrite(raw_data(base), 1, uint(len(base)), f)) != len(base) do return false
-	if len(payload) > 0 && int(libc.fwrite(raw_data(payload), 1, uint(len(payload)), f)) != len(payload) do return false
-	if int(libc.fwrite(&footer[0], 1, BUNDLE_FOOTER_SIZE, f)) != BUNDLE_FOOTER_SIZE do return false
-	return true
+	// core:os and not libc.fopen: that doesn't take UTF-8 paths on Windows.
+	f, err := os.open(out_path, {.Write, .Create, .Trunc})
+	if err != nil do return false
+	ok := true
+	for part in ([][]u8{base, payload, footer[:]}) {
+		n, werr := os.write(f, part)
+		if werr != nil || n != len(part) {
+			ok = false
+			break
+		}
+	}
+	return os.close(f) == nil && ok
 }
 
 // Inspects an executable file for an appended LOKIBIN1 bundle.
 bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b: Bundle, found: bool) {
-	cpath := strings.clone_to_cstring(exe_path, context.temp_allocator)
-	f := libc.fopen(cpath, "rb")
-	if f == nil do return {}, false
-	defer libc.fclose(f)
+	f, err := os.open(exe_path)
+	if err != nil do return {}, false
+	defer os.close(f)
 
-	if libc.fseek(f, 0, .END) != 0 do return {}, false
-	file_size := i64(libc.ftell(f))
-	if file_size < BUNDLE_FOOTER_SIZE do return {}, false
+	file_size, serr := os.file_size(f)
+	if serr != nil || file_size < BUNDLE_FOOTER_SIZE do return {}, false
 
-	if libc.fseek(f, libc.long(file_size - BUNDLE_FOOTER_SIZE), .SET) != 0 do return {}, false
+	read_all_at :: proc(f: ^os.File, buf: []u8, offset: i64) -> bool {
+		done := 0
+		for done < len(buf) {
+			n, err := os.read_at(f, buf[done:], offset + i64(done))
+			if n <= 0 do return false
+			done += n
+			if err != nil && done < len(buf) do return false
+		}
+		return true
+	}
 	footer: [BUNDLE_FOOTER_SIZE]u8
-	if libc.fread(&footer[0], 1, BUNDLE_FOOTER_SIZE, f) != BUNDLE_FOOTER_SIZE do return {}, false
+	if !read_all_at(f, footer[:], file_size - BUNDLE_FOOTER_SIZE) do return {}, false
 
 	if string(footer[0:8]) != BUNDLE_MAGIC do return {}, false
 	off, _ := endian.get_u64(footer[8:16], .Little)
@@ -182,9 +191,8 @@ bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b
 
 	if i64(off) < 0 || i64(off) + i64(sz) + BUNDLE_FOOTER_SIZE != file_size do return {}, false
 
-	if libc.fseek(f, libc.long(off), .SET) != 0 do return {}, false
 	payload := make([]u8, int(sz), context.temp_allocator)
-	if int(libc.fread(raw_data(payload), 1, uint(sz), f)) != int(sz) do return {}, false
+	if !read_all_at(f, payload, i64(off)) do return {}, false
 	if hash.crc32(payload) != crc do return {}, false
 
 	return bundle_decode(payload, allocator)
@@ -226,7 +234,7 @@ vm_load_bundle :: proc(vm: ^VM, b: ^Bundle) -> bool {
 	}
 	entry_src, ok := b.files[b.entry]
 	if !ok {
-		vm.err = "bundle: missing entry script"
+		set_error(vm, "bundle: missing entry script")
 		return false
 	}
 	return vm_load(vm, entry_src, b.entry)

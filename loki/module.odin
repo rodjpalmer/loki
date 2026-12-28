@@ -2,7 +2,7 @@ package loki
 
 import "core:fmt"
 import "core:mem"
-import "core:c/libc"
+import "core:os"
 import "core:strings"
 
 // ---------------------------------------------------------------------------
@@ -45,23 +45,13 @@ Module :: struct {
 Read_File_Proc :: #type proc(path: string, allocator: mem.Allocator) -> (text: string, ok: bool)
 
 default_read_file :: proc(path: string, allocator: mem.Allocator) -> (string, bool) {
-	// libc keeps this independent of core:os, whose API changes between Odin versions
-	f := libc.fopen(strings.clone_to_cstring(path, context.temp_allocator), "rb")
-	if f == nil do return "", false
-	defer libc.fclose(f)
-	buf: [dynamic]u8
-	buf.allocator = allocator
-	chunk: [4096]u8
-	for {
-		n := int(libc.fread(&chunk[0], 1, uint(len(chunk)), f))
-		if n > 0 do append(&buf, ..chunk[:n])
-		if n < len(chunk) do break
-	}
-	if libc.ferror(f) != 0 {
-		delete(buf)
+	// Not libc.fopen: that doesn't take UTF-8 paths on Windows.
+	data, err := os.read_entire_file(path, allocator)
+	if err != nil {
+		delete(data, allocator)
 		return "", false
 	}
-	return string(buf[:]), true
+	return string(data), true
 }
 
 // Adds a named folder of modules: `import "name:path/module";`
