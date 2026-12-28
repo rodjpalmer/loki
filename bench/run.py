@@ -21,6 +21,28 @@ def default_cli():
     sys.exit("bench: no loki-cli found, build it first or pass --cli")
 
 
+# Goes at the end of latest.md
+COLUMNS = """
+## What the columns are
+
+Every column runs the same `bench/workloads/<name>.loki`, except Python.
+
+| Column | What runs | How it is run |
+|---|---|---|
+| JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki-cli -jit fib.loki` (`-jit` is the default) |
+| Bundle ms | One executable with `loki-cli` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki-cli.exe fib.loki -o fib.exe`, then `fib.exe` |
+| Native ms | Machine code made beforehand by the JIT's code generator, with no VM. Numbers only: it can't `print`, so the workload's `main()` is changed to return its result | `loki-c -native fib.loki -o fib.exe`, then `fib.exe` |
+| loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
+| Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki-cli -no-jit fib.loki` |
+| Python ms | The same work written in Python, as a yardstick | `python fib.py` |
+
+- **The time** is that of the whole process, in milliseconds, less that of an empty program run the same way (see Startup). Building the executables isn't counted. The JIT's compiling is, as it happens on every run.
+- **JIT vs ...** is that column's time divided by the JIT's: above 1x the JIT is faster, below 1x slower.
+- **Noise ms** is how far apart the fastest runs were. Smaller differences than that mean nothing.
+- **-** means that it can't run the workload, or that the time is too close to the noise for a ratio.
+"""
+
+
 def default_tool(name):
     for p in (f"{name}.exe", f"bin/{name}", name):
         if (ROOT / p).exists():
@@ -232,7 +254,7 @@ def main():
         return
     (HERE / "latest.md").write_text(f"""# Latest results
 
-Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md).
+Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md). What each column is: [below](#what-the-columns-are).
 
 - Date: {datetime.date.today()}
 - Loki: {commit()}
@@ -243,7 +265,7 @@ Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md
 
 Times are the best round, without process startup. "Nx" means the JIT is N times as fast, so below 1x it is slower. All modes gave the same results.
 
-""" + report, encoding="utf-8", newline="\n")
+""" + report + COLUMNS, encoding="utf-8", newline="\n")
     print("wrote bench/latest.md")
 
 
