@@ -173,25 +173,29 @@ compile_native :: proc(
 	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
 	// What a runtime error does depends on the target, so -run gets its own code.
-	exe_target := Native_Target.Pe64 if target == "pe64" else Native_Target.Elf64
+	exe_target := loki.Aot_Target.Pe64 if target == "pe64" else loki.Aot_Target.Elf64
 
 	if emit_asm {
-		asm_src, nerr := compile_native_x86(vm.prog, exe_target)
+		listing, nerr := format_native_listing(vm.prog, exe_target)
 		if nerr != "" {
 			fmt.eprintln("loki-c:", nerr)
 			return 1
 		}
-		defer delete(asm_src)
-		fmt.print(asm_src)
+		defer delete(listing)
+		fmt.print(listing)
 	}
 	if run_now {
 		if code := run_native_program(vm.prog); code != 0 do return code
 	}
 	if out_path == "" do return 0
 
-	prog, ok := assemble_native(vm.prog, exe_target)
-	if !ok do return 1
+	prog, aot_info, nerr := compile_native_prog(vm.prog, exe_target)
+	if nerr != "" {
+		fmt.eprintln("loki-c:", nerr)
+		return 1
+	}
 	defer loki_asm.program_destroy(&prog)
+	defer loki.aot_output_destroy(&aot_info)
 
 	if out_path != "" {
 		if target == "pe64" {
@@ -217,27 +221,15 @@ compile_native :: proc(
 	return 0
 }
 
-assemble_native :: proc(src: ^loki.Program, target: Native_Target) -> (prog: loki_asm.Program, ok: bool) {
-	asm_src, nerr := compile_native_x86(src, target)
-	if nerr != "" {
-		fmt.eprintln("loki-c:", nerr)
-		return {}, false
-	}
-	defer delete(asm_src)
-	aerr: string
-	prog, aerr = loki_asm.assemble_program(asm_src)
-	if aerr != "" {
-		fmt.eprintln("loki-c: internal x86-64 assembly error:", aerr)
-		return {}, false
-	}
-	return prog, true
-}
-
 // Runs the program in memory and prints what main() returned.
 run_native_program :: proc(src: ^loki.Program) -> int {
-	prog, ok := assemble_native(src, .Run)
-	if !ok do return 1
+	prog, aot_info, nerr := compile_native_prog(src, .Run)
+	if nerr != "" {
+		fmt.eprintln("loki-c:", nerr)
+		return 1
+	}
 	defer loki_asm.program_destroy(&prog)
+	defer loki.aot_output_destroy(&aot_info)
 	buf, jerr := loki_asm.jit_alloc_prog(&prog)
 	if jerr != "" {
 		fmt.eprintln("loki-c: JIT error:", jerr)

@@ -3,9 +3,9 @@
 `loki-c` (`tools/loki-c`) compiles `.loki` scripts into standalone native executables with two modes:
 
 1. **Full-Loki standalone binary (default):** Validates and bundles your script plus every imported local module and `std:`/`-collection:` file into a single self-contained executable (`LOKIBIN1` CRC32-verified trailer appended to `loki-cli` or `loki`). Zero `.loki` files or `std/` folder needed at runtime — supports **100% of Loki** (classes, structs, generics, `spawn`, `loki:data`, `loki:net`/`http`/`tls`, `loki:ui`, `loki:audio`, `sdl:g3d`, etc.).
-2. **Direct native x86-64 binary (`-native`):** Compiles pure-compute Loki bytecode directly to x86-64 machine code via [`loki/asm`](asm.md) and emits a tiny (~1.5–4 KB) **zero-VM** standalone Windows PE64 `.exe` or Linux ELF64 binary.
+2. **Direct native x86-64 binary (`-native`):** Shares the register-allocating x86-64 codegen pass from [`loki/jit.odin`](../JIT.md) and emits a tiny (~2–4 KB) **zero-VM** standalone Windows PE64 `.exe` or Linux ELF64 binary via [`loki/asm`](asm.md).
 
-Source: [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin), [`tools/loki-c/native.odin`](../../tools/loki-c/native.odin), [`loki/bundle.odin`](../../loki/bundle.odin).
+Source: [`tools/loki-c/main.odin`](../../tools/loki-c/main.odin), [`tools/loki-c/native.odin`](../../tools/loki-c/native.odin), [`loki/jit.odin`](../../loki/jit.odin), [`loki/bundle.odin`](../../loki/bundle.odin).
 
 ---
 
@@ -21,9 +21,9 @@ loki-c [options] script.loki
 | `-gui` | Bundle with the full SDL3/audio/UI runtime stub (`loki.exe` / `loki`). Chosen automatically if the script defines `frame()`, or if it or a module it imports needs something `loki-cli` doesn't have (`sdl:*`, `loki:audio`, `loki:ui_sdl`, `window_open*`) |
 | `-stub:<path>` | Override the runtime stub executable path (standalone bundle mode) |
 | `-collection:name=dir` | Add an import collection (`import "name:module";`) |
-| `-native` | Compile directly to zero-VM x86-64 machine code via `loki/asm` |
+| `-native` | Compile directly to zero-VM x86-64 machine code using the shared `loki/jit.odin` backend |
 | `-target:pe64\|elf64` | Output executable format for `-native` (default: `pe64` on Windows, `elf64` on POSIX) |
-| `-emit-asm` | Print generated Intel-syntax x86-64 assembly (`-native` mode) |
+| `-emit-asm` | Print generated x86-64 machine code listing (`-native` mode) |
 | `-run` | Assemble and run `-native` output immediately in memory via W^X JIT |
 
 Compiling runs no script code: global initialisers run when the executable starts.
