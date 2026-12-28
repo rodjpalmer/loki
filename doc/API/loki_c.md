@@ -56,6 +56,7 @@ loki-c -native -run math.loki                     # compile & execute via W^X JI
 ### Supported `-native` subset
 - Scalar types: `int`/`i64`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float`/`f64`, `f32`, `bool`, `enum`, `rune`.
 - Locals, writable globals (`section .data`), `__init`, recursion, cross-module calls, monomorphized scalar generics, `if`/`else`, `while`, `for` (including `lo..hi`), `switch`, `?:`, bitwise/shift/narrowing ops, SSE2 floating point (with IEEE-754 NaN-safe comparisons), `assert(cond)`, and pure math builtins (`sqrt`, `abs`, `min`, `max`, `clamp`, `sign`, `imin`, `imax`, `iabs`).
+- [What works where](../../bench/features.md) lists every feature that is tested, with the reason for those that `-native` rejects.
 - `main()` returns `int`, `bool`, or `void`; its return value becomes the executable's process exit code (`0` for `void`).
 - Runtime errors (division by zero, a failed `assert`, a missing `return`, too much recursion) print `file:line: in f(): runtime error: ...` to stderr, as the runners do but without the traceback, and exit with code 1. The recursion limit is 512 KB of stack, usually several times deeper than the VM's 1024 calls.
 - Scripts using heap/refcounted features (`string`, `class`, `slice`, `map`, `spawn`, `print`, `loki:*`/`sdl:*` modules) are diagnosed clearly in `-native` mode — simply omit `-native` to build a full-Loki standalone binary.

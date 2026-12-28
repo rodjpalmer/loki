@@ -56,3 +56,34 @@ To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as 
 `fuzz.py --native` does the same for `loki-c -native`, against the interpreter: the result and, for errors, the first line, as native programs have no traceback.
 
 When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements) to write it, and add fixed cases to `tests/jit.loki` or `tests/loki_c/native.loki`.
+
+## Features
+
+[features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `loki-c` bundles, `loki-c -native` and `loki-tp`. It is also a regression test:
+
+```sh
+uv run --python 3.15 --no-project bench/features.py              # everything (about a minute); updates features.md
+uv run --python 3.15 --no-project bench/features.py maps sort    # just these; writes nothing
+uv run --python 3.15 --no-project bench/features.py --accept     # something got worse, and is meant to
+```
+
+Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki-cli`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
+
+**Features** are the small programs in `features/`. To add one, put `name.loki` there:
+
+```c
+// Collections: `map[K]V`
+int probe() {
+    map[string]int m = {"a": 1};
+    if (m["a"] != 1) return 1;     // the number says which check failed
+    return 0;
+}
+
+int main() { return probe(); }
+```
+
+- The first line is the section and the title. For a new section, add its place to `order` in `features.py`.
+- Check with `if` and a return value, not with `print`: `-native` has no `print`, and would fail for that and not for the feature. For the same reason, use as few other features as you can.
+- For output or an error, make the second line `// expect: exit=1 some text`: the exit code, and text that the output must contain.
+
+**Examples and tests** are found by themselves, and their output is compared with the interpreter's. Those that can't run unattended are listed at the top of `features.py` with the reason, and are only compiled. Programs with a window run for a few seconds with SDL's dummy drivers: that shows that they start and keep going, not that they look right.

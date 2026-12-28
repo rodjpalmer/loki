@@ -103,7 +103,7 @@ examples/synth/   a tune from tracker patterns, a playable keyboard, distortion,
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
 tests/            regression tests: tests/run.sh runs them all with loki-cli
-bench/            JIT, interpreter and Python compared: how, and the latest results
+bench/            speed of every implementation compared (latest.md), and which features work in which (features.md)
 tools/loki/       the runner: runs any script, with SDL3 and hot reload
 tools/loki-cli/   the runner without SDL3: no DLLs, for tools, servers and tests
 tools/loki-c/     standalone binary compiler: full-Loki executables + -native x86-64 (PE64/ELF64)

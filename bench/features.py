@@ -67,10 +67,10 @@ def reason(out):
     line = next((l for l in lines if "rror:" in l or "not supported" in l or "unsupported" in l), lines[0])
     line = re.sub(r"^loki-(c|tp): ", "", line)
     line = re.sub(r".*unknown collection '\w+' in import \"([\w:]+)\".*", r"no module `\1`", line)
-    line = re.sub(r"^main\.odin\(\d+:\d+\) Error: ", "Odin: ", line)
     line = re.sub(r"&Type\{.*", "(a type)", line)
     line = re.sub(r"(native backend: )|( ?\((omit -native|use loki-c for).*)|( ?— omit -native.*)", "", line)
     line = re.sub(r"(?:[A-Za-z]:|@app)?[^\s:'\"]*[/\\]([\w.-]+)", r"\1", line)
+    line = re.sub(r".*main\.odin\(\d+:\d+\) Error: ", "Odin: ", line)
     return line[:140]
 
 

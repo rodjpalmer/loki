@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (47) | 47 | 47 | 47 | 14 | 29 |
-| Programs (26) | 20 | 20 | 13 | 1 | 1 |
+| Programs (26) | 20 | 20 | 13 | 1 | 2 |
 
 ## Numbers
 
@@ -132,7 +132,7 @@ How many work:
 | `tests/argparse.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
 | `tests/asm.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
 | `tests/jit.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
-| `tests/loki_c/native.loki` | yes | yes | yes | yes | no |
+| `tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
 | `tests/query_nan.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
 | `tests/regex.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
 | `tests/serial.loki` (`-test` only works in the runners) | yes | yes | loads | no | no |
@@ -180,7 +180,7 @@ The first error of everything that says `no`, and what it stops.
 
 **loki-tp**
 
-- main.odin(552:27) Error: Cannot assign value '_s0_15' of type '[]u8' to 'string' in a procedure argument: `binary`
+- Odin: Cannot assign value '_s0_15' of type '[]u8' to 'string' in a procedure argument: `binary`
 - hi 3 2.5 true Loki_Slice($T=i64){buf = &[1, 2], lo = 0, hi = 2}: `print`
 - query pipelines in 'probe' are not yet supported by loki-tp: `[x * 2 for x in a if x > 1]`; `from ... |> where ... |> order ...`
 - Field on invalid type (a type): `class`: references, methods, `null`, `?.`, `??`
@@ -195,7 +195,7 @@ The first error of everything that says `no`, and what it stops.
 - native function 'json.encode' is not supported by the Odin transpiler: `loki:json`
 - no module `loki:net`: `loki:net`; `examples/chat/chat.loki`; `tests/tls/handshake.loki`; `tests/tls/timeouts.loki`
 - native function 'regex.compile' is not supported by the Odin transpiler: `loki:regex`
-- main.odin(603:12) Error: Cannot assign value '_loki_sys_cwd()' of type 'string' to 'Loki_Res($T=string)' in assignment: `loki:sys`
+- Odin: Cannot assign value '_loki_sys_cwd()' of type 'string' to 'Loki_Res($T=string)' in assignment: `loki:sys`
 - no module `loki:time`: `loki:time`
 - no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
 - no module `loki:term`: `examples/cli/cli_demo.loki`
@@ -206,4 +206,3 @@ The first error of everything that says `no`, and what it stops.
 - unsupported constant kind Type (in main, pc=32, op=Const): `examples/types/types.loki`
 - no module `loki:ui`: `examples/ui/ui_demo.loki`
 - script must define main(): `tests/argparse.loki`; `tests/jit.loki`; `tests/query_nan.loki`; `tests/regex.loki`; `tests/serial.loki`; `tests/slices.loki`
-- main.odin(1188:2) Error: Statements after this 'return' are never executed: `tests/loki_c/native.loki`
