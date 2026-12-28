@@ -1,0 +1,758 @@
+// examples/daft/daft.loki
+//
+// DAFT — a pure-Loki 3D voxel sandbox game built on sdl:g3d, sdl:gpu,
+// sdl:input, loki:math, loki:audio, loki:fs, and loki:compress.
+//
+// Run from the repository root:
+//     loki examples/daft/daft.loki
+//
+// Controls:
+//   Click window     capture mouse / resume play
+//   Mouse            look around
+//   W / A / S / D    move
+//   Space            jump (or ascend in Fly mode; double-tap Space or F to toggle Fly)
+//   Shift            sprint (or descend in Fly mode)
+//   Left click       break block
+//   Right click      place selected block
+//   Middle click / Q pick block under crosshair
+//   1..9 / Wheel     select hotbar block
+//   T                cycle Day / Sunset / Night
+//   M                toggle ambient music
+//   G                toggle wireframe
+//   F5 / F9          save / load world
+//   R                respawn at center
+//   Tab / Esc        release mouse (Esc again quits)
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:input";
+import "blocks";
+import "world";
+import "sfx";
+
+const string DIR        = "examples/daft/";
+const string ATLAS_FILE = "daft_atlas.ppm";
+const string SAVE_FILE  = "daft_world.lz4";
+
+// Player AABB & physics constants
+const float PLAYER_HW   = 0.28;
+const float PLAYER_H    = 1.72;
+const float PLAYER_EYE  = 1.52;
+const float GRAVITY     = 24.0;
+const float JUMP_VEL    = 8.7;
+const float WALK_SPEED  = 5.4;
+const float SPRINT_MUL  = 1.55;
+const float FLY_SPEED   = 11.0;
+const float MOUSE_SENS  = 0.0024;
+const float REACH_DIST  = 6.5;
+
+gpu.Target   view;
+Texture      atlas;
+g3d.Material opaque_mat;
+g3d.Material water_mat;
+Font         hud_font;
+Event        ev = {};
+
+// Player state (interpolated between fixed ticks)
+float px = 0.0; float py = 0.0; float pz = 0.0;
+float prev_px = 0.0; float prev_py = 0.0; float prev_pz = 0.0;
+float vx = 0.0; float vy = 0.0; float vz = 0.0;
+float yaw   = 0.35;
+float pitch = -0.18;
+
+bool  on_ground  = false;
+bool  in_water   = false;
+bool  underwater = false;
+bool  fly_mode   = false;
+bool  captured   = false;
+bool  wireframe  = false;
+
+// Interaction & hotbar
+int[] hotbar;
+int   selected       = 0;
+float break_cd       = 0.0;
+float place_cd       = 0.0;
+float step_dist      = 0.0;
+float last_space_t   = -10.0;
+int   time_mode      = 0; // 0 = Day, 1 = Sunset, 2 = Night
+float clock          = 0.0;
+float shown_fps      = 60.0;
+bool  show_help      = true;
+
+string toast_msg  = "";
+float  toast_time = 0.0;
+
+world.RayHit aim = {};
+
+void show_toast(string msg, float dur = 2.4) {
+    toast_msg = msg;
+    toast_time = dur;
+}
+
+void spawn_player() {
+    int sx = world.WORLD_X / 2;
+    int sz = world.WORLD_Z / 2;
+    int sy = world.surface_y(sx, sz) + 1;
+    px = float(sx) + 0.5;
+    py = float(sy) + 0.05;
+    pz = float(sz) + 0.5;
+    prev_px = px;
+    prev_py = py;
+    prev_pz = pz;
+    vx = 0.0; vy = 0.0; vz = 0.0;
+    yaw = -0.45;
+    pitch = -0.12;
+}
+
+void set_captured(bool on) {
+    captured = on;
+    input.set_relative_mouse(on);
+}
+
+// ---------------------------------------------------------------------------
+// Player AABB vs voxel world collision
+// ---------------------------------------------------------------------------
+
+bool box_collides(float cx, float cy, float cz) {
+    int x0 = int(floor(cx - PLAYER_HW));
+    int x1 = int(floor(cx + PLAYER_HW));
+    int y0 = int(floor(cy));
+    int y1 = int(floor(cy + PLAYER_H));
+    int z0 = int(floor(cz - PLAYER_HW));
+    int z1 = int(floor(cz + PLAYER_HW));
+    for (int y = y0; y <= y1; y++) {
+        for (int z = z0; z <= z1; z++) {
+            for (int x = x0; x <= x1; x++) {
+                if (world.is_solid_at(x, y, z)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool block_overlaps_player(int bx, int by, int bz) {
+    float x0 = float(bx);     float x1 = x0 + 1.0;
+    float y0 = float(by);     float y1 = y0 + 1.0;
+    float z0 = float(bz);     float z1 = z0 + 1.0;
+    if (px + PLAYER_HW <= x0 || px - PLAYER_HW >= x1) return false;
+    if (py + PLAYER_H  <= y0 || py             >= y1) return false;
+    if (pz + PLAYER_HW <= z0 || pz - PLAYER_HW >= z1) return false;
+    return true;
+}
+
+void move_player(float dt) {
+    // Move X
+    float nx = clamp(px + vx * dt, 0.5, float(world.WORLD_X) - 0.5);
+    if (!box_collides(nx, py, pz)) {
+        px = nx;
+    } else {
+        vx = 0.0;
+    }
+
+    // Move Z
+    float nz = clamp(pz + vz * dt, 0.5, float(world.WORLD_Z) - 0.5);
+    if (!box_collides(px, py, nz)) {
+        pz = nz;
+    } else {
+        vz = 0.0;
+    }
+
+    // Move Y
+    float ny = py + vy * dt;
+    if (!box_collides(px, ny, pz)) {
+        py = ny;
+        on_ground = false;
+    } else {
+        if (vy < 0.0) {
+            // Snap cleanly onto top of supporting block
+            py = floor(py) + 0.001;
+            if (box_collides(px, py, pz)) py = ceil(ny) + 0.001;
+            on_ground = true;
+        }
+        vy = 0.0;
+    }
+
+    if (py < 1.0) {
+        py = 1.0;
+        vy = 0.0;
+        on_ground = true;
+    }
+    if (py > float(world.WORLD_Y) + 12.0) {
+        py = float(world.WORLD_Y) + 12.0;
+        vy = 0.0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Block break / place / pick
+// ---------------------------------------------------------------------------
+
+void update_aim() {
+    float eye_x = px;
+    float eye_y = py + PLAYER_EYE;
+    float eye_z = pz;
+    float cp = cos(pitch);
+    float dx = sin(yaw) * cp;
+    float dy = sin(pitch);
+    float dz = -cos(yaw) * cp;
+    aim = world.raycast(eye_x, eye_y, eye_z, dx, dy, dz, REACH_DIST);
+}
+
+void try_break() {
+    update_aim();
+    if (!aim.hit) return;
+    if (!blocks.is_breakable(aim.block_id)) {
+        show_toast("Bedrock cannot be broken", 1.2);
+        return;
+    }
+    int old_id = aim.block_id;
+    world.set_block(aim.bx, aim.by, aim.bz, blocks.AIR);
+    sfx.play_break(old_id);
+}
+
+void try_place() {
+    update_aim();
+    if (!aim.hit) return;
+    int tx = aim.bx + aim.nx;
+    int ty = aim.by + aim.ny;
+    int tz = aim.bz + aim.nz;
+    if (!world.in_bounds(tx, ty, tz)) return;
+    int existing = world.get_block(tx, ty, tz);
+    if (existing != blocks.AIR && existing != blocks.WATER) return;
+    if (block_overlaps_player(tx, ty, tz)) return;
+
+    int id = hotbar[selected];
+    world.set_block(tx, ty, tz, id);
+    sfx.play_place(id);
+}
+
+void try_pick() {
+    update_aim();
+    if (!aim.hit) return;
+    int id = aim.block_id;
+    if (id == blocks.BEDROCK) return;
+    for (int i = 0; i < hotbar.len; i++) {
+        if (hotbar[i] == id) {
+            selected = i;
+            show_toast("Selected: " + blocks.block_name(id), 1.0);
+            return;
+        }
+    }
+    hotbar[selected] = id;
+    show_toast("Picked: " + blocks.block_name(id), 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// 3D wireframe box around targeted block
+// ---------------------------------------------------------------------------
+
+void draw_block_outline(int bx, int by, int bz) {
+    float e = 0.006;
+    float x0 = float(bx) - e;       float x1 = float(bx + 1) + e;
+    float y0 = float(by) - e;       float y1 = float(by + 1) + e;
+    float z0 = float(bz) - e;       float z1 = float(bz + 1) + e;
+    int r = 20; int g = 20; int b = 20;
+    if (time_mode == 2) { r = 240; g = 235; b = 210; }
+
+    // Bottom square
+    g3d.line(x0, y0, z0, x1, y0, z0, r, g, b);
+    g3d.line(x1, y0, z0, x1, y0, z1, r, g, b);
+    g3d.line(x1, y0, z1, x0, y0, z1, r, g, b);
+    g3d.line(x0, y0, z1, x0, y0, z0, r, g, b);
+    // Top square
+    g3d.line(x0, y1, z0, x1, y1, z0, r, g, b);
+    g3d.line(x1, y1, z0, x1, y1, z1, r, g, b);
+    g3d.line(x1, y1, z1, x0, y1, z1, r, g, b);
+    g3d.line(x0, y1, z1, x0, y1, z0, r, g, b);
+    // Vertical pillars
+    g3d.line(x0, y0, z0, x0, y1, z0, r, g, b);
+    g3d.line(x1, y0, z0, x1, y1, z0, r, g, b);
+    g3d.line(x1, y0, z1, x1, y1, z1, r, g, b);
+    g3d.line(x0, y0, z1, x0, y1, z1, r, g, b);
+}
+
+void add_nearby_glow_lights() {
+    // Up to 8 closest glowstone blocks cast warm point lights.
+    int count = 0;
+    float max_d2 = 34.0 * 34.0;
+    for (world.GlowPos gp : world.glow_blocks) {
+        if (count >= 8) break;
+        float gx = float(gp.x) + 0.5;
+        float gy = float(gp.y) + 0.5;
+        float gz = float(gp.z) + 0.5;
+        float dx = gx - px;
+        float dy = gy - py;
+        float dz = gz - pz;
+        if (dx * dx + dy * dy + dz * dz <= max_d2) {
+            float power = (time_mode == 2) ? 1.55 : ((time_mode == 1) ? 1.1 : 0.65);
+            g3d.point_light(gx, gy, gz, 255, 206, 128, power, 13.0);
+            count += 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle: init, tick (60 Hz), frame, shutdown
+// ---------------------------------------------------------------------------
+
+bool! init() {
+    window_open_3d("Daft — 3D Voxel Sandbox", 1280, 720) catch (e) {
+        print("could not open 3D window:", e.message);
+        return false;
+    };
+
+    view = try gpu.window_target(4);
+    hud_font = load_font(DIR + "font.ttf", 16) catch null;
+
+    blocks.write_atlas(DIR, ATLAS_FILE) catch (e) {
+        print("could not write atlas:", e.message);
+        return false;
+    };
+    atlas = try load_texture(DIR + ATLAS_FILE);
+    smooth_texture(atlas, false);
+
+    opaque_mat = g3d.textured(atlas);
+    opaque_mat.smooth = false;
+    opaque_mat.specular = 0.04;
+    opaque_mat.shininess = 16.0;
+
+    water_mat = g3d.textured(atlas);
+    water_mat.smooth = false;
+    water_mat.a = 195;
+    water_mat.specular = 0.35;
+    water_mat.shininess = 48.0;
+
+    hotbar = blocks.hotbar_blocks();
+    sfx.init();
+
+    world.generate(4207);
+    world.rebuild_dirty(0); // build all initial chunks once before frame 1
+    spawn_player();
+    set_captured(true);
+    show_toast("Welcome to Daft!  LMB break, RMB place, F fly, T sky, M music", 4.0);
+    return true;
+}
+
+void tick() {
+    prev_px = px;
+    prev_py = py;
+    prev_pz = pz;
+
+    float dt = 1.0 / 60.0;
+    if (break_cd > 0.0) break_cd -= dt;
+    if (place_cd > 0.0) place_cd -= dt;
+
+    if (!captured) return;
+
+    // Horizontal look basis
+    float fx = sin(yaw);
+    float fz = -cos(yaw);
+    float rx = cos(yaw);
+    float rz = sin(yaw);
+
+    float mx = 0.0;
+    float mz = 0.0;
+    if (key_down(Key.W)) { mx += fx; mz += fz; }
+    if (key_down(Key.S)) { mx -= fx; mz -= fz; }
+    if (key_down(Key.D)) { mx += rx; mz += rz; }
+    if (key_down(Key.A)) { mx -= rx; mz -= rz; }
+
+    float mlen = sqrt(mx * mx + mz * mz);
+    if (mlen > 0.001) {
+        mx /= mlen;
+        mz /= mlen;
+    }
+
+    int feet_blk = world.get_block(int(floor(px)), int(floor(py + 0.35)), int(floor(pz)));
+    int head_blk = world.get_block(int(floor(px)), int(floor(py + PLAYER_EYE)), int(floor(pz)));
+    in_water   = (feet_blk == blocks.WATER);
+    underwater = (head_blk == blocks.WATER);
+
+    if (fly_mode) {
+        float spd = FLY_SPEED * (key_down(Key.LShift) ? 1.0 : 1.0);
+        vx = mx * spd;
+        vz = mz * spd;
+        float tv = 0.0;
+        if (key_down(Key.Space))  tv += FLY_SPEED * 0.85;
+        if (key_down(Key.LShift)) tv -= FLY_SPEED * 0.85;
+        vy = tv;
+        move_player(dt);
+    } else {
+        float spd = WALK_SPEED;
+        if (key_down(Key.LShift) && !in_water) spd *= SPRINT_MUL;
+        if (in_water) spd *= 0.62;
+
+        float accel = on_ground ? 18.0 : 7.0;
+        float blend = clamp(accel * dt, 0.0, 1.0);
+        vx += (mx * spd - vx) * blend;
+        vz += (mz * spd - vz) * blend;
+
+        if (in_water) {
+            vy -= GRAVITY * 0.25 * dt;
+            if (key_down(Key.Space)) {
+                vy = clamp(vy + 22.0 * dt, -4.0, 4.6);
+            }
+            vy = clamp(vy, -5.0, 5.0);
+        } else {
+            vy -= GRAVITY * dt;
+            if (vy < -28.0) vy = -28.0;
+            if (on_ground && key_down(Key.Space)) {
+                vy = JUMP_VEL;
+                on_ground = false;
+                sfx.play_jump();
+            }
+        }
+
+        float ox = px;
+        float oz = pz;
+        move_player(dt);
+
+        if ((on_ground || in_water) && mlen > 0.1) {
+            float dx = px - ox;
+            float dz = pz - oz;
+            step_dist += sqrt(dx * dx + dz * dz);
+            if (step_dist > 1.85) {
+                step_dist = 0.0;
+                sfx.play_step(in_water);
+            }
+        }
+    }
+
+    // Hold-to-dig / hold-to-place repeat
+    if (mouse_down(1) && break_cd <= 0.0) {
+        try_break();
+        break_cd = 0.22;
+    }
+    if (mouse_down(3) && place_cd <= 0.0) {
+        try_place();
+        place_cd = 0.22;
+    }
+}
+
+void hud_text(string s, float x, float y, int r, int g, int b) {
+    set_color(r, g, b, 255);
+    if (hud_font != null) {
+        draw_string(hud_font, s, x, y);
+    } else {
+        draw_text(s, x, y);
+    }
+}
+
+void draw_hud() {
+    float ww = float(window_width());
+    float wh = float(window_height());
+
+    // Subtle underwater tint
+    if (underwater) {
+        set_color(28, 92, 168, 95);
+        fill_rect(0.0, 0.0, ww, wh);
+    }
+
+    // Centered crosshair
+    if (captured) {
+        float cx = ww * 0.5;
+        float cy = wh * 0.5;
+        set_color(0, 0, 0, 170);
+        fill_rect(cx - 10.0, cy - 2.0, 20.0, 4.0);
+        fill_rect(cx - 2.0,  cy - 10.0, 4.0, 20.0);
+        set_color(255, 255, 255, 235);
+        fill_rect(cx - 8.0, cy - 1.0, 16.0, 2.0);
+        fill_rect(cx - 1.0, cy - 8.0, 2.0, 16.0);
+    }
+
+    // Top-left compact HUD bar
+    string sky_lbl = (time_mode == 0) ? "Day" : ((time_mode == 1) ? "Sunset" : "Night");
+    string mode_lbl = fly_mode ? "FLY" : "WALK";
+    set_color(12, 16, 24, 155);
+    fill_rounded_rect(10.0, 10.0, show_help ? 470.0 : 310.0, show_help ? 54.0 : 30.0, 6.0);
+    hud_text(
+        format("DAFT  |  {:.0f} fps  |  pos {:.0f},{:.0f},{:.0f}  |  {}  |  {}",
+               shown_fps, px, py, pz, mode_lbl, sky_lbl),
+        20.0, 18.0, 235, 242, 252
+    );
+    if (show_help) {
+        hud_text("WASD move | Space jump | F fly | LMB dig | RMB place | 1-9 block | T sky | M music | H help",
+                 20.0, 40.0, 175, 192, 215);
+    }
+
+    // Target block readout (top-right)
+    if (aim.hit) {
+        string bname = blocks.block_name(aim.block_id);
+        string info = format("Target: {} ({},{},{})", bname, aim.bx, aim.by, aim.bz);
+        float bw = float(char_count(info) * 8 + 20);
+        set_color(12, 16, 24, 155);
+        fill_rounded_rect(ww - bw - 10.0, 10.0, bw, 28.0, 6.0);
+        hud_text(info, ww - bw, 18.0, 225, 235, 248);
+    }
+
+    // Toast notification
+    if (toast_time > 0.0 && toast_msg != "") {
+        float tw = float(char_count(toast_msg) * 8 + 28);
+        float tx = (ww - tw) * 0.5;
+        float ty = 74.0;
+        set_color(16, 22, 32, 195);
+        fill_rounded_rect(tx, ty, tw, 30.0, 8.0);
+        hud_text(toast_msg, tx + 14.0, ty + 10.0, 255, 236, 170);
+    }
+
+    // Bottom 9-slot Minecraft-style hotbar
+    float slot = 48.0;
+    float gap  = 6.0;
+    float bar_w = float(hotbar.len) * slot + float(hotbar.len - 1) * gap + 16.0;
+    float bar_h = slot + 16.0;
+    float bar_x = (ww - bar_w) * 0.5;
+    float bar_y = wh - bar_h - 14.0;
+
+    // Selected block label above hotbar
+    string sel_name = blocks.block_name(hotbar[selected]);
+    float lw = float(char_count(sel_name) * 8 + 18);
+    set_color(12, 16, 24, 165);
+    fill_rounded_rect((ww - lw) * 0.5, bar_y - 26.0, lw, 22.0, 5.0);
+    hud_text(sel_name, (ww - lw) * 0.5 + 9.0, bar_y - 20.0, 255, 245, 210);
+
+    set_color(14, 18, 26, 185);
+    fill_rounded_rect(bar_x, bar_y, bar_w, bar_h, 8.0);
+
+    for (int i = 0; i < hotbar.len; i++) {
+        float sx = bar_x + 8.0 + float(i) * (slot + gap);
+        float sy = bar_y + 8.0;
+        bool is_sel = (i == selected);
+        if (is_sel) {
+            set_color(255, 214, 92, 255);
+            fill_rounded_rect(sx - 3.0, sy - 3.0, slot + 6.0, slot + 6.0, 6.0);
+        }
+        set_color(34, 42, 56, 230);
+        fill_rounded_rect(sx, sy, slot, slot, 4.0);
+
+        // Draw crisp pixel-art block tile preview
+        int tile = blocks.block_tile(hotbar[i], 2);
+        if (hotbar[i] == blocks.GRASS) tile = blocks.T_GRASS_SIDE;
+        float tx = float((tile % blocks.ATLAS_TILES) * blocks.TILE_PX);
+        float ty = float((tile / blocks.ATLAS_TILES) * blocks.TILE_PX);
+        draw_texture_ex(atlas, tx, ty, float(blocks.TILE_PX), float(blocks.TILE_PX),
+                        sx + 7.0, sy + 7.0, slot - 14.0, slot - 14.0, 0.0, false);
+
+        // Slot number badge
+        hud_text(format("{}", i + 1), sx + 3.0, sy + 3.0, is_sel ? 255 : 185, is_sel ? 240 : 195, is_sel ? 160 : 210);
+    }
+
+    // Paused overlay when mouse is unlocked
+    if (!captured) {
+        set_color(8, 12, 20, 130);
+        fill_rect(0.0, 0.0, ww, wh);
+        float pw = 390.0;
+        float ph = 136.0;
+        float rx = (ww - pw) * 0.5;
+        float ry = (wh - ph) * 0.5;
+        set_color(18, 24, 36, 235);
+        fill_rounded_rect(rx, ry, pw, ph, 12.0);
+        set_color(95, 130, 180, 220);
+        draw_rounded_rect(rx, ry, pw, ph, 12.0, 2.0);
+        hud_text("DAFT  -  PAUSED", rx + 125.0, ry + 24.0, 255, 235, 165);
+        hud_text("Click anywhere to resume playing", rx + 62.0, ry + 58.0, 230, 238, 248);
+        hud_text("F5 save | F9 load | R respawn | Esc quit", rx + 34.0, ry + 92.0, 165, 185, 210);
+    }
+}
+
+bool frame(float dt) {
+    clock += dt;
+    shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
+    if (toast_time > 0.0) toast_time -= dt;
+
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+
+            case .FocusLost:
+                if (captured) set_captured(false);
+
+            case .MouseMove:
+                if (captured) {
+                    yaw   += ev.dx * MOUSE_SENS;
+                    pitch  = clamp(pitch - ev.dy * MOUSE_SENS, -1.52, 1.52);
+                }
+
+            case .MouseWheel:
+                if (captured) {
+                    if (ev.y > 0.0) {
+                        selected = (selected + hotbar.len - 1) % hotbar.len;
+                    } else if (ev.y < 0.0) {
+                        selected = (selected + 1) % hotbar.len;
+                    }
+                }
+
+            case .MouseDown:
+                if (!captured) {
+                    set_captured(true);
+                } else {
+                    if (ev.button == 1) {
+                        try_break();
+                        break_cd = 0.25;
+                    } else if (ev.button == 3) {
+                        try_place();
+                        place_cd = 0.25;
+                    } else if (ev.button == 2) {
+                        try_pick();
+                    }
+                }
+
+            case .KeyDown:
+                if (ev.repeat) break;
+                switch (ev.key) {
+                    case .Escape:
+                        if (captured) {
+                            set_captured(false);
+                        } else {
+                            return false;
+                        }
+                    case .Tab:
+                        set_captured(!captured);
+                    case .Space:
+                        if (captured) {
+                            if (clock - last_space_t < 0.28) {
+                                fly_mode = !fly_mode;
+                                vy = 0.0;
+                                show_toast(fly_mode ? "Fly mode ON" : "Fly mode OFF", 1.4);
+                                last_space_t = -10.0;
+                            } else {
+                                last_space_t = clock;
+                            }
+                        }
+                    case .F:
+                        fly_mode = !fly_mode;
+                        vy = 0.0;
+                        show_toast(fly_mode ? "Fly mode ON" : "Fly mode OFF", 1.4);
+                    case .T:
+                        time_mode = (time_mode + 1) % 3;
+                        show_toast((time_mode == 0) ? "Sky: Day" : ((time_mode == 1) ? "Sky: Sunset" : "Sky: Night"), 1.4);
+                    case .M:
+                        bool on = sfx.toggle_music();
+                        show_toast(on ? "Ambient music ON" : "Ambient music OFF", 1.4);
+                    case .G:
+                        wireframe = !wireframe;
+                        show_toast(wireframe ? "Wireframe ON" : "Wireframe OFF", 1.2);
+                    case .H:
+                        show_help = !show_help;
+                    case .Q:
+                        if (captured) try_pick();
+                    case .R:
+                        spawn_player();
+                        show_toast("Respawned at center", 1.4);
+                    case .F5:
+                        world.save_world(DIR, SAVE_FILE) catch (e) {
+                            show_toast("Save failed: " + e.message, 2.5);
+                            break;
+                        };
+                        show_toast("World saved to " + SAVE_FILE, 2.0);
+                    case .F9:
+                        world.load_world(DIR, SAVE_FILE) catch (e) {
+                            show_toast("Load failed: " + e.message, 2.5);
+                            break;
+                        };
+                        show_toast("World loaded!", 2.0);
+                    case .Num1: selected = 0;
+                    case .Num2: selected = 1;
+                    case .Num3: selected = 2;
+                    case .Num4: selected = 3;
+                    case .Num5: selected = 4;
+                    case .Num6: selected = 5;
+                    case .Num7: selected = 6;
+                    case .Num8: selected = 7;
+                    case .Num9: selected = 8;
+                }
+        }
+    }
+
+    // Rebuild any chunks modified by block breaking/placing this frame.
+    world.rebuild_dirty(4);
+    update_aim();
+
+    // Smooth camera interpolation between 60 Hz physics ticks
+    float a = tick_alpha();
+    float rx = prev_px + (px - prev_px) * a;
+    float ry = prev_py + (py - prev_py) * a + PLAYER_EYE;
+    float rz = prev_pz + (pz - prev_pz) * a;
+    float cp = cos(pitch);
+    float lx = sin(yaw) * cp;
+    float ly = sin(pitch);
+    float lz = -cos(yaw) * cp;
+
+    g3d.Camera cam = g3d.Camera{
+        .x = rx, .y = ry, .z = rz,
+        .tx = rx + lx * 20.0,
+        .ty = ry + ly * 20.0,
+        .tz = rz + lz * 20.0,
+        .fov = 70.0,
+        .near = 0.08,
+        .far = 220.0,
+    };
+
+    // Sky, fog, sun & ambient by time of day
+    int sky_r = 128; int sky_g = 186; int sky_b = 245;
+    if (time_mode == 1) {
+        sky_r = 216; sky_g = 132; sky_b = 94;
+    } else if (time_mode == 2) {
+        sky_r = 16;  sky_g = 24;  sky_b = 48;
+    }
+
+    g3d.begin(view, cam, sky_r, sky_g, sky_b);
+    if (underwater) {
+        g3d.fog(26, 78, 148, 3.0, 26.0);
+    } else {
+        g3d.fog(sky_r, sky_g, sky_b, 48.0, 128.0);
+    }
+
+    if (time_mode == 0) {
+        g3d.sun(-0.45, -0.82, -0.35, 255, 248, 232, 0.95);
+        g3d.ambient(132, 152, 178, 0.85);
+    } else if (time_mode == 1) {
+        g3d.sun(-0.78, -0.35, -0.52, 255, 175, 110, 0.92);
+        g3d.ambient(118, 86, 98, 0.72);
+    } else {
+        g3d.sun(0.35, -0.78, 0.50, 115, 145, 215, 0.42);
+        g3d.ambient(34, 46, 76, 0.55);
+    }
+    add_nearby_glow_lights();
+
+    opaque_mat.wireframe = wireframe;
+    water_mat.wireframe  = wireframe;
+
+    g3d.Transform origin = g3d.Transform{.scale = 1.0};
+
+    // Pass 1: all opaque chunk meshes
+    for (world.Chunk c : world.chunks) {
+        if (c.opaque_mesh != null) {
+            g3d.draw(c.opaque_mesh, origin, opaque_mat);
+        }
+    }
+
+    // Pass 2: translucent water meshes
+    for (world.Chunk c : world.chunks) {
+        if (c.water_mesh != null) {
+            g3d.draw(c.water_mesh, origin, water_mat);
+        }
+    }
+
+    // Targeted block wireframe highlight
+    if (captured && aim.hit) {
+        draw_block_outline(aim.bx, aim.by, aim.bz);
+    }
+
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    draw_hud();
+    present();
+    return true;
+}
+
+void shutdown() {
+    set_captured(false);
+    sfx.shutdown();
+    world.free_all_meshes();
+    if (atlas != null) free_texture(atlas);
+    if (hud_font != null) free_font(hud_font);
+}

@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (47) | 47 | 47 | 47 | 14 | 29 |
-| Programs (26) | 20 | 20 | 13 | 1 | 2 |
+| Programs (27) | 20 | 20 | 14 | 1 | 2 |
 
 ## Numbers
 
@@ -112,6 +112,7 @@ How many work:
 | `examples/asm/jit_demo.loki` | yes | yes | yes | no | no |
 | `examples/chat/chat.loki` | yes | yes | yes | no | no |
 | `examples/cli/cli_demo.loki` | yes | yes | yes | no | no |
+| `examples/daft/daft.loki` | no | no | yes | no | no |
 | `examples/data/data_demo.loki` | yes | yes | yes | no | no |
 | `examples/files/files.loki` | yes | yes | yes | no | no |
 | `examples/hello/hello.loki` | yes | yes | yes | no | yes |
@@ -144,6 +145,10 @@ How many work:
 
 The first error of everything that says `no`, and what it stops.
 
+**Interpreter**
+
+- could not open 3D window: can't open a 3D window: No supported SDL_GPU backend found!: `examples/daft/daft.loki`
+
 **Native**
 
 - native function 'sin' is not available in -native mode: `sin cos pow floor round lerp ...`
@@ -169,7 +174,7 @@ The first error of everything that says `no`, and what it stops.
 - native function 'regex.compile' is not available in -native mode: `loki:regex`
 - no module `loki:sys`: `loki:sys`; `examples/cli/cli_demo.loki`
 - no module `loki:time`: `loki:time`
-- no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
+- no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/daft/daft.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
 - loderunner.loki:97: expected a declaration, got 'Event': `examples/loderunner/loderunner.loki`
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`
 - game.loki:62: expected a declaration, got 'Event': `examples/sdl/game.loki`
@@ -197,7 +202,7 @@ The first error of everything that says `no`, and what it stops.
 - native function 'regex.compile' is not supported by the Odin transpiler: `loki:regex`
 - Odin: Cannot assign value '_loki_sys_cwd()' of type 'string' to 'Loki_Res($T=string)' in assignment: `loki:sys`
 - no module `loki:time`: `loki:time`
-- no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
+- no module `sdl:gpu`: `examples/3d/scene.loki`; `examples/daft/daft.loki`; `examples/noise_fly/fly.loki`; `examples/ui/ui_3d_demo.loki`
 - no module `loki:term`: `examples/cli/cli_demo.loki`
 - loderunner.loki:97: expected a declaration, got 'Event': `examples/loderunner/loderunner.loki`
 - no module `loki:mqtt`: `examples/mqtt_data/mqtt_data.loki`

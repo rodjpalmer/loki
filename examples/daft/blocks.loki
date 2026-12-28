@@ -1,0 +1,266 @@
+// examples/daft/blocks.loki
+// Block catalogue, face tile lookup, and procedural 64x64 pixel-art texture atlas.
+
+import "loki:fs";
+import "loki:math";
+
+const int AIR     = 0;
+const int GRASS   = 1;
+const int DIRT    = 2;
+const int STONE   = 3;
+const int COBBLE  = 4;
+const int SAND    = 5;
+const int WOOD    = 6;
+const int LEAVES  = 7;
+const int PLANKS  = 8;
+const int BRICK   = 9;
+const int WATER   = 10;
+const int BEDROCK = 11;
+const int GLOW    = 12;
+const int SNOW    = 13;
+
+// 4x4 grid of 16x16 pixel-art tiles = 64x64 atlas
+const int ATLAS_TILES = 4;
+const int TILE_PX     = 16;
+const int ATLAS_PX    = 64;
+
+// Tile indices in the 4x4 atlas
+const int T_GRASS_TOP  = 0;
+const int T_GRASS_SIDE = 1;
+const int T_DIRT       = 2;
+const int T_STONE      = 3;
+const int T_SAND       = 4;
+const int T_WOOD_SIDE  = 5;
+const int T_WOOD_TOP   = 6;
+const int T_LEAVES     = 7;
+const int T_PLANKS     = 8;
+const int T_BRICK      = 9;
+const int T_WATER      = 10;
+const int T_BEDROCK    = 11;
+const int T_GLOW       = 12;
+const int T_COBBLE     = 13;
+const int T_SNOW_TOP   = 14;
+const int T_SNOW_SIDE  = 15;
+
+// 9 hotbar blocks (keys 1..9)
+int[] hotbar_blocks() {
+    return [GRASS, DIRT, STONE, COBBLE, SAND, WOOD, PLANKS, BRICK, GLOW];
+}
+
+string block_name(int id) {
+    switch (id) {
+        case GRASS:   return "Grass";
+        case DIRT:    return "Dirt";
+        case STONE:   return "Stone";
+        case COBBLE:  return "Cobblestone";
+        case SAND:    return "Sand";
+        case WOOD:    return "Oak Log";
+        case LEAVES:  return "Leaves";
+        case PLANKS:  return "Oak Planks";
+        case BRICK:   return "Brick";
+        case WATER:   return "Water";
+        case BEDROCK: return "Bedrock";
+        case GLOW:    return "Glowstone";
+        case SNOW:    return "Snow";
+    }
+    return "Air";
+}
+
+bool is_solid(int id) {
+    return id != AIR && id != WATER;
+}
+
+bool is_opaque(int id) {
+    return id != AIR && id != WATER;
+}
+
+bool is_breakable(int id) {
+    return id != AIR && id != WATER && id != BEDROCK;
+}
+
+// face: 0=+Y(top), 1=-Y(bottom), 2=side
+int block_tile(int id, int face) {
+    switch (id) {
+        case GRASS:
+            if (face == 0) return T_GRASS_TOP;
+            if (face == 1) return T_DIRT;
+            return T_GRASS_SIDE;
+        case DIRT:    return T_DIRT;
+        case STONE:   return T_STONE;
+        case COBBLE:  return T_COBBLE;
+        case SAND:    return T_SAND;
+        case WOOD:
+            if (face == 0 || face == 1) return T_WOOD_TOP;
+            return T_WOOD_SIDE;
+        case LEAVES:  return T_LEAVES;
+        case PLANKS:  return T_PLANKS;
+        case BRICK:   return T_BRICK;
+        case WATER:   return T_WATER;
+        case BEDROCK: return T_BEDROCK;
+        case GLOW:    return T_GLOW;
+        case SNOW:
+            if (face == 0) return T_SNOW_TOP;
+            if (face == 1) return T_DIRT;
+            return T_SNOW_SIDE;
+    }
+    return T_STONE;
+}
+
+// Integer hash -> 0..255 for crisp deterministic pixel-art noise.
+int px_hash(int x, int y, int seed) {
+    int h = x * 374761393 + y * 668265263 + seed * 1442695041;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return (h ^ (h >> 16)) & 255;
+}
+
+void put_px(u8[] rgb, int tile, int x, int y, int r, int g, int b) {
+    int tx = (tile % ATLAS_TILES) * TILE_PX + x;
+    int ty = (tile / ATLAS_TILES) * TILE_PX + y;
+    int o = (ty * ATLAS_PX + tx) * 3;
+    rgb[o]     = u8(clamp(float(r), 0.0, 255.0));
+    rgb[o + 1] = u8(clamp(float(g), 0.0, 255.0));
+    rgb[o + 2] = u8(clamp(float(b), 0.0, 255.0));
+}
+
+// Writes a crisp 64x64 P6 PPM pixel-art atlas to dir_path/filename.
+void! write_atlas(string dir_path, string filename) {
+    u8[] rgb = make(u8[], ATLAS_PX * ATLAS_PX * 3);
+
+    for (int y = 0; y < TILE_PX; y++) {
+        for (int x = 0; x < TILE_PX; x++) {
+            int n0 = px_hash(x, y, 1) - 128;
+            int n1 = px_hash(x, y, 2) - 128;
+            int n2 = px_hash(x / 2, y / 2, 3) - 128;
+
+            // 0: Grass Top (mottled lush greens)
+            int gr = 86 + n0 / 7 + n2 / 10;
+            int gg = 166 + n0 / 5 + n2 / 8;
+            int gb = 62 + n0 / 9;
+            put_px(rgb, T_GRASS_TOP, x, y, gr, gg, gb);
+
+            // 2: Dirt (rich earth + tiny pebbles)
+            int dr = 134 + n0 / 6;
+            int dg = 92 + n0 / 7;
+            int db = 58 + n0 / 8;
+            if ((px_hash(x, y, 11) & 15) == 0) { dr -= 22; dg -= 16; db -= 10; }
+            if ((px_hash(x, y, 12) & 31) == 0) { dr += 26; dg += 22; db += 18; }
+            put_px(rgb, T_DIRT, x, y, dr, dg, db);
+
+            // 1: Grass Side (dirt with ragged grass cap on top 3..5 px)
+            int fringe = 3 + (px_hash(x, 0, 17) & 3);
+            if (y < fringe) {
+                int shade = (y == fringe - 1) ? -18 : 0;
+                put_px(rgb, T_GRASS_SIDE, x, y, gr + shade, gg + shade, gb + shade);
+            } else {
+                put_px(rgb, T_GRASS_SIDE, x, y, dr, dg, db);
+            }
+
+            // 3: Stone (layered cool grey strata)
+            int st = 132 + (px_hash(x / 2, y, 21) - 128) / 5 + n1 / 12;
+            if (y == 4 || y == 11) st -= 10;
+            put_px(rgb, T_STONE, x, y, st, st + 2, st + 6);
+
+            // 4: Sand (warm soft dune grain)
+            int sr = 224 + n0 / 10;
+            int sg = 206 + n0 / 10;
+            int sb = 148 + n0 / 9;
+            if ((px_hash(x, y, 29) & 15) == 0) { sr -= 14; sg -= 12; sb -= 10; }
+            put_px(rgb, T_SAND, x, y, sr, sg, sb);
+
+            // 5: Oak Bark (vertical streaked bark)
+            int bk = (px_hash(x, y / 3, 31) - 128) / 4 + n1 / 14;
+            int wr = 104 + bk;
+            int wg = 74 + bk * 3 / 4;
+            int wb = 46 + bk / 2;
+            if ((x % 4) == 0) { wr -= 16; wg -= 12; wb -= 8; }
+            put_px(rgb, T_WOOD_SIDE, x, y, wr, wg, wb);
+
+            // 6: Oak Log Top (concentric rings + bark rim)
+            float dx = float(x) - 7.5;
+            float dy = float(y) - 7.5;
+            float dist = sqrt(dx * dx + dy * dy);
+            if (x == 0 || x == 15 || y == 0 || y == 15) {
+                put_px(rgb, T_WOOD_TOP, x, y, 88 + n0 / 10, 62 + n0 / 12, 38 + n0 / 14);
+            } else {
+                int ring = (int(dist) % 2 == 0) ? 14 : -10;
+                put_px(rgb, T_WOOD_TOP, x, y, 168 + ring + n0 / 12, 134 + ring + n0 / 12, 86 + ring + n0 / 14);
+            }
+
+            // 7: Leaves (dappled clusters with deep shadow pockets)
+            int lf = px_hash(x, y, 41);
+            if ((lf & 7) == 0) {
+                put_px(rgb, T_LEAVES, x, y, 36, 86, 32);
+            } else if ((lf & 3) == 1) {
+                put_px(rgb, T_LEAVES, x, y, 78 + n0 / 10, 148 + n0 / 8, 52 + n0 / 12);
+            } else {
+                put_px(rgb, T_LEAVES, x, y, 56 + n1 / 10, 118 + n1 / 8, 42 + n1 / 12);
+            }
+
+            // 8: Oak Planks (4 horizontal boards with seams & joints)
+            int board = y / 4;
+            bool h_seam = (y % 4) == 0;
+            bool v_seam = (x == ((board * 7 + 5) % 16));
+            int pr = 178 + (px_hash(x / 2, y, 51) - 128) / 8;
+            int pg = 138 + (px_hash(x / 2, y, 51) - 128) / 9;
+            int pb = 84  + (px_hash(x / 2, y, 51) - 128) / 11;
+            if (h_seam || v_seam) { pr -= 44; pg -= 36; pb -= 24; }
+            put_px(rgb, T_PLANKS, x, y, pr, pg, pb);
+
+            // 9: Brick (staggered terracotta with light mortar)
+            int brow = y / 4;
+            int bx = (x + (brow % 2) * 4) % 8;
+            bool mortar = (y % 4) == 0 || bx == 0;
+            if (mortar) {
+                put_px(rgb, T_BRICK, x, y, 194 + n0 / 16, 188 + n0 / 16, 178 + n0 / 16);
+            } else {
+                int bt = (px_hash(x / 8 + brow * 3, brow, 61) - 128) / 6 + n0 / 12;
+                put_px(rgb, T_BRICK, x, y, 166 + bt, 74 + bt / 2, 58 + bt / 2);
+            }
+
+            // 10: Water (gentle cyan wave ripples)
+            int wave = ((x + y * 2) % 8 == 0 || (x + y * 2) % 8 == 1) ? 20 : 0;
+            put_px(rgb, T_WATER, x, y, 48 + wave + n0 / 14, 134 + wave + n0 / 12, 212 + wave + n0 / 14);
+
+            // 11: Bedrock (dark jagged basalt)
+            int br = 44 + (px_hash(x, y, 71) & 63) - 18;
+            put_px(rgb, T_BEDROCK, x, y, br, br, br + 4);
+
+            // 12: Glowstone (bright golden-amber lantern crystal)
+            bool frame = (x == 0 || x == 15 || y == 0 || y == 15);
+            int glow_c = px_hash(x / 2, y / 2, 81);
+            if (frame) {
+                put_px(rgb, T_GLOW, x, y, 188, 138, 62);
+            } else if (glow_c > 170) {
+                put_px(rgb, T_GLOW, x, y, 255, 248, 200);
+            } else if (glow_c > 80) {
+                put_px(rgb, T_GLOW, x, y, 250, 214, 112);
+            } else {
+                put_px(rgb, T_GLOW, x, y, 218, 162, 68);
+            }
+
+            // 13: Cobblestone (chunky stones + dark mortar)
+            int cell = (x / 5) * 7 + (y / 4) * 13;
+            bool c_edge = (x % 5 == 0) || (y % 4 == 0);
+            int cb = 122 + (px_hash(cell, y / 4, 91) - 128) / 4 + n0 / 14;
+            if (c_edge) cb -= 34;
+            put_px(rgb, T_COBBLE, x, y, cb, cb + 2, cb + 5);
+
+            // 14: Snow Top (clean bright snow)
+            int sn = 236 + n0 / 16;
+            put_px(rgb, T_SNOW_TOP, x, y, sn - 4, sn, sn + 8);
+
+            // 15: Snow Side (snow cap over dirt)
+            int sfringe = 4 + (px_hash(x, 0, 99) & 3);
+            if (y < sfringe) {
+                put_px(rgb, T_SNOW_SIDE, x, y, sn - 6, sn - 2, sn + 6);
+            } else {
+                put_px(rgb, T_SNOW_SIDE, x, y, dr, dg, db);
+            }
+        }
+    }
+
+    auto dir = try fs.local(dir_path);
+    auto f = try dir.create(filename, "w");
+    defer f.close();
+    try f.write(binary("P6\n64 64\n255\n") + binary(rgb));
+}

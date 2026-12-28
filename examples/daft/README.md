@@ -1,0 +1,42 @@
+# Daft — 3D Voxel Sandbox in Pure Loki
+
+A lightweight Minecraft-style 3D voxel game written entirely in Loki using `loki.exe` and its built-in SDL3 3D (`sdl:g3d`, `sdl:gpu`, `sdl:input`), `loki:math`, `loki:audio`, `loki:fs`, and `loki:compress` modules.
+
+## Run
+
+From the repository root:
+
+```sh
+loki examples/daft/daft.loki
+```
+
+## Features
+
+- **Procedural 96 × 48 × 96 voxel world** (6 × 6 chunks) with rolling hills, snowy peaks, sandy beaches, translucent water, shallow caves, oak trees, a glowing spawn lantern, and a starter cabin.
+- **Procedural 64 × 64 crisp pixel-art atlas** (16 tiles: grass, dirt, stone, cobblestone, sand, oak log, leaves, planks, brick, water, bedrock, glowstone, snow) generated on startup — no external assets required.
+- **Face-culled chunk meshing with smooth corner Ambient Occlusion (AO)** and instant single-chunk remeshing when breaking or placing blocks.
+- **First-person AABB physics** (walk, sprint, jump, swim with underwater fog/tint, and toggleable Fly mode), exact 3D DDA block raycasting, and a 3D target wireframe.
+- **Day / Sunset / Night sky & lighting** with dynamic `g3d.point_light`s from nearby Glowstone blocks.
+- **Procedural sound effects & optional ambient piano music** via `loki:audio`, plus **LZ4 world save/load** (`F5` / `F9`).
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Click window | Capture mouse / resume |
+| Mouse | Look around |
+| `W` `A` `S` `D` | Move |
+| `Space` | Jump (or ascend in Fly mode; double-tap `Space` to toggle Fly) |
+| `Shift` | Sprint (or descend in Fly mode) |
+| `F` | Toggle Fly / Walk mode |
+| Left click (hold) | Break block |
+| Right click (hold) | Place selected block |
+| Middle click / `Q` | Pick block under crosshair |
+| `1`–`9` / Mouse wheel | Select hotbar block |
+| `T` | Cycle Day / Sunset / Night |
+| `M` | Toggle ambient music |
+| `G` | Toggle wireframe |
+| `H` | Toggle top controls hint |
+| `F5` / `F9` | Save / load world (`examples/daft/daft_world.lz4`) |
+| `R` | Respawn at center |
+| `Tab` / `Esc` | Release mouse (`Esc` while paused quits) |

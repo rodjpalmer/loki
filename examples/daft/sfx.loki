@@ -1,0 +1,129 @@
+// examples/daft/sfx.loki
+// Procedural retro sound effects & toggleable chill ambient chimes via loki:audio.
+
+import "loki:audio";
+
+const int TR_DIG   = 0;
+const int TR_PLACE = 1;
+const int TR_STEP  = 2;
+const int TR_JUMP  = 3;
+const int TR_PAD   = 4;
+
+bool music_on = false;
+int  music_player = -1;
+audio.MidiClip ambient_clip;
+
+void init() {
+    // 0: Break/dig crunch (filtered noise + low punch)
+    audio.Instrument dig = audio.instrument(.Noise);
+    dig.osc2 = audio.osc(.Triangle, 0.7, -12, 0.0);
+    dig.attack = 0.002;
+    dig.decay = 0.08;
+    dig.sustain = 0.0;
+    dig.release = 0.06;
+    dig.cutoff = 1200;
+    dig.resonance = 0.35;
+    dig.volume = 0.35;
+    dig.reverb = 0.15;
+    audio.set_instrument(TR_DIG, dig);
+
+    // 1: Place block wooden pop
+    audio.Instrument place = audio.instrument(.Triangle);
+    place.osc2 = audio.osc(.Square, 0.25, 12, 0.0, 0.25);
+    place.attack = 0.002;
+    place.decay = 0.06;
+    place.sustain = 0.0;
+    place.release = 0.05;
+    place.cutoff = 1800;
+    place.volume = 0.32;
+    place.reverb = 0.18;
+    audio.set_instrument(TR_PLACE, place);
+
+    // 2: Soft footstep tap
+    audio.Instrument step = audio.instrument(.Noise);
+    step.attack = 0.001;
+    step.decay = 0.03;
+    step.sustain = 0.0;
+    step.release = 0.02;
+    step.cutoff = 650;
+    step.volume = 0.14;
+    step.reverb = 0.1;
+    audio.set_instrument(TR_STEP, step);
+
+    // 3: Gentle jump pop
+    audio.Instrument jump = audio.instrument(.Sine);
+    jump.attack = 0.005;
+    jump.decay = 0.09;
+    jump.sustain = 0.0;
+    jump.release = 0.06;
+    jump.volume = 0.20;
+    jump.reverb = 0.2;
+    audio.set_instrument(TR_JUMP, jump);
+
+    // 4: Calm ambient Minecraft-style electric piano pad
+    audio.Instrument pad = audio.instrument(.Sine);
+    pad.osc2 = audio.osc(.Triangle, 0.35, 12, 4.0);
+    pad.attack = 0.25;
+    pad.decay = 0.8;
+    pad.sustain = 0.35;
+    pad.release = 1.6;
+    pad.cutoff = 1400;
+    pad.resonance = 0.15;
+    pad.volume = 0.22;
+    pad.reverb = 0.65;
+    audio.set_instrument(TR_PAD, pad);
+
+    audio.reverb(0.65, 0.45, 0.28);
+
+    ambient_clip = audio.midi_snippet(
+        "C4:1 E4:1 G4:2 r:1 A3:1 E4:1 C5:2 r:1 F3:1 C4:1 A4:2 r:1 G3:1 D4:1 B4:2 r:2",
+        72.0
+    ) catch null;
+}
+
+void play_break(int block_id) {
+    int pitch = 44 + (block_id % 6) * 2;
+    audio.note(TR_DIG, pitch, 0.85);
+    audio.release(TR_DIG);
+}
+
+void play_place(int block_id) {
+    int pitch = 56 + (block_id % 7) * 2;
+    audio.note(TR_PLACE, pitch, 0.80);
+    audio.release(TR_PLACE);
+}
+
+void play_step(bool in_water) {
+    int pitch = in_water ? 52 : (40 + rand_int(0, 6));
+    audio.note(TR_STEP, pitch, in_water ? 0.55 : 0.45);
+    audio.release(TR_STEP);
+}
+
+void play_jump() {
+    audio.note(TR_JUMP, 55, 0.6);
+    audio.slide(TR_JUMP, 64, 0.08);
+    audio.release(TR_JUMP);
+}
+
+bool toggle_music() {
+    if (ambient_clip == null) return false;
+    music_on = !music_on;
+    if (music_on) {
+        music_player = audio.play_midi(ambient_clip, TR_PAD, true, 72.0, 0.75, 1.5);
+    } else if (music_player >= 0) {
+        audio.stop_midi(music_player, 0.8);
+        music_player = -1;
+    }
+    return music_on;
+}
+
+void shutdown() {
+    if (music_player >= 0) {
+        audio.stop_midi(music_player, 0.0);
+        music_player = -1;
+    }
+    if (ambient_clip != null) {
+        audio.free_midi(ambient_clip);
+        ambient_clip = null;
+    }
+}
