@@ -89,7 +89,7 @@ struct Mood { float clouds, dark, fog, rain, snow, dust, ash, wind, storm; }
 Mood mood_of(Kind k) {
     switch (k) {
         case .Clear:     return Mood{.clouds = 0.14, .wind = 0.25};
-        case .Cloudy:    return Mood{.clouds = 0.46, .dark = 0.08, .wind = 0.4};
+        case .Cloudy:    return Mood{.clouds = 0.62, .dark = 0.2, .fog = 0.05, .wind = 0.4};
         case .Overcast:  return Mood{.clouds = 0.95, .dark = 0.45, .fog = 0.12, .wind = 0.4};
         case .Foggy:     return Mood{.clouds = 0.8, .dark = 0.25, .fog = 1, .wind = 0.1};
         case .Rain:      return Mood{.clouds = 1, .dark = 0.6, .fog = 0.3, .rain = 0.6, .wind = 0.5};
@@ -323,7 +323,8 @@ class Weather {
     Kind    kind;               // what it is, or is turning into
     Mood    mood;               // on its way there
     bool    changes;            // by itself. set() stops it
-    float   turning;            // seconds that a change takes
+    float   turning;            // seconds that a change takes when it comes by itself
+    float   pace;               // of the change that goes on now, if it was asked for. 0: turning
     float   hold;               // seconds until the next
     float   temperature;
     float   wetness, puddles, snow_cover;
@@ -337,9 +338,10 @@ class Weather {
     math.Rng dice, bolts;       // apart, so that a strike never changes the weather
     Atmosphere air;
 
-    // Turns to this weather and stays with it, until `changes` is true again.
-    void set(Kind k, bool at_once = false) {
+    // Turns to this weather within some seconds and stays with it, until `changes` is true again.
+    void set(Kind k, bool at_once = false, float seconds = 5) {
         kind = k;
+        pace = seconds;
         changes = false;
         if (!at_once) return;
         mood = mood_of(k);
@@ -359,10 +361,10 @@ class Weather {
         temperature = warmth();
         if (changes) {
             hold -= dt;
-            if (hold <= 0) { kind = pick(); hold = dice.next_range(80, 220); }
+            if (hold <= 0) { kind = pick(); pace = 0; hold = dice.next_range(80, 220); }
         }
         // nearly there after `turning` seconds
-        mood = between(mood, mood_of(kind), 1 - exp(-dt * 3 / max(turning, 0.01)));
+        mood = between(mood, mood_of(kind), 1 - exp(-dt * 3 / max(pace > 0 ? pace : turning, 0.01)));
 
         float freezing = 1 - math.smoothstep(-1, 1.5, temperature);
         float rain = mood.rain * (1 - freezing);

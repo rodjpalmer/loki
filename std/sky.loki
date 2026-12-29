@@ -156,6 +156,9 @@ int blue(int c)  { return c & 255; }
 void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
     s.zenith = a.zenith; s.horizon = a.horizon; s.ground = a.ground;
     s.haze = lerp(0.42, 1.0, a.fog_amount);
+    // in thick fog nothing is left of the sky and its clouds but a little light from above
+    float thick = a.fog_amount * a.fog_amount;
+    s.zenith = weather.mix(a.zenith, a.horizon, thick * 0.75);
     s.sun = a.sun;
     s.glow = weather.mix(a.sun, a.horizon, 0.7 * k.stripes);
     s.sun_dx = a.sun_dir.x; s.sun_dy = a.sun_dir.y; s.sun_dz = a.sun_dir.z;
@@ -169,7 +172,7 @@ void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
     s.stars = a.stars;
     s.nebula = k.nebula * a.stars;
     s.nebula_color = k.nebula_color;
-    s.clouds = a.clouds; s.cloud = a.cloud; s.cloud_shade = a.shade;
+    s.clouds = a.clouds; s.cloud = weather.mix(a.cloud, a.horizon, thick * 0.88); s.cloud_shade = weather.mix(a.shade, a.horizon, thick * 0.88);
     s.cloud_x = a.cloud_x; s.cloud_z = a.cloud_z;
     if (k.closed) { s.sun_size = 0; s.sun_glow = 0; s.moon_size = 0; }
     s.flash = a.flash; s.flash_x = a.flash_dir.x; s.flash_y = a.flash_dir.y; s.flash_z = a.flash_dir.z;

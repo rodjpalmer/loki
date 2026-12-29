@@ -96,13 +96,13 @@ It changes by itself, by the odds of its climate, and the same seed always gives
 import "std:weather";
 
 void the_storm_begins(weather.Weather now) {
-    now.turning = 8;                    // seconds until it is there. 40 at first
-    now.set(.Storm);                    // and it stays, until now.free()
+    now.set(.Storm, false, 12);         // 12 seconds until it is there (5), and it stays, until now.free()
 }
 void at_once(weather.Weather now) { now.set(.Snow, true); }     // and the land is white already
 void no_flashes(weather.Weather now) { now.flashes = 0; }
 ```
 
+- A change that comes by itself takes `now.turning` seconds, 40 at first.
 - Rain below freezing is snow. Snow stays until it is warm, and rain leaves a wet ground and puddles for some minutes.
 - Lightning flashes at most a few times in ten seconds, but give players a switch: with `flashes` at 0 the sky stays dark, and bolts and thunder remain.
 - `now.strike(eye, 90)` is a strike of your own, 90 metres away. Its thunder comes when the sound is there.

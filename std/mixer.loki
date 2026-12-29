@@ -19,9 +19,9 @@ import "vec3";
 
 // the buses
 const int MUSIC    = 0;
-const int AMBIENCE = 1;         // wind, rain, surf, insects
+const int AMBIENCE = 1;         // wind, rain, thunder, surf, insects
 const int SFX      = 2;         // steps, weapons, engines
-const int LOUD     = 3;         // thunder, explosions: MUSIC and AMBIENCE make room for them
+const int LOUD     = 3;         // explosions: MUSIC and AMBIENCE make room for them
 const int UI       = 4;         // menus: never pushed down and never muffled
 
 // for std:sky
@@ -64,12 +64,14 @@ void init(float duck = 1) {
     }
     audio.route(WIND, AMBIENCE);
     audio.route(RAIN, AMBIENCE);
-    audio.route(THUNDER, LOUD);
+    audio.route(THUNDER, AMBIENCE);
     for (int t = POOL; t < POOL + POOL_SIZE; t++) audio.route(t, SFX);
     for (int b = 0; b < BUSES; b++) {
         asked[b] = 0; muffled[b] = 0; ducks[b] = -1; lids[b] = -1;
         if (b == UI) continue;
         if (b == MUSIC || b == AMBIENCE) ducks[b] = audio.add_fx(b, ducking(b));
+        // thunder rolls on for seconds, so the music only steps back a little for it
+        if (b == MUSIC) audio.add_fx(b, audio.fx_comp(-32, 1 + room * 0.25, 0.12, 1.5, 0, THUNDER));
         lids[b] = audio.add_fx(b, lid(0));
     }
 }

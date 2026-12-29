@@ -179,3 +179,14 @@ test "in a cave there are no stars" {
     assert(w.air.stars == 0 && w.air.clouds == 0);
     assert(bright(w.air.horizon) > 0);
 }
+
+test "a weather that was asked for is there in seconds" {
+    weather.Weather w = still(weather.temperate(), .Clear);
+    float clear_air = w.air.clouds;
+    w.set(.Foggy);
+    run(w, 5);
+    assert(w.air.fog_amount > 0.9);
+    w.set(.Cloudy);
+    run(w, 5);
+    assert(w.air.fog_amount < 0.15 && w.air.clouds > clear_air + 0.35);
+}

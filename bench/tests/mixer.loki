@@ -43,7 +43,7 @@ test "the numbers don't overlap" {
 }
 test "tracks play into their buses" {
     begin();
-    int[][] pairs = [[mixer.WIND, mixer.AMBIENCE], [mixer.RAIN, mixer.AMBIENCE], [mixer.THUNDER, mixer.LOUD], [mixer.POOL + 7, mixer.SFX]];
+    int[][] pairs = [[mixer.WIND, mixer.AMBIENCE], [mixer.RAIN, mixer.AMBIENCE], [mixer.THUNDER, mixer.AMBIENCE], [mixer.POOL + 7, mixer.SFX]];
     for (int[] p : pairs) {
         audio.set_instrument(p[0], tone());
         audio.note(p[0], 60, 0.8);
@@ -81,6 +81,18 @@ test "music makes room for what is loud, and comes back; menus don't" {
         assert(heard(mixer.MUSIC, 0.3) > music * 0.9, "it comes back");
         audio.stop_all();
     }
+}
+test "for thunder the music steps back only a little" {
+    begin();
+    audio.set_instrument(mixer.THUNDER, tone());
+    audio.route(BEEP, mixer.MUSIC);
+    audio.note(BEEP, 60, 0.8);
+    float music = heard(mixer.MUSIC, 0.5);
+    audio.note(mixer.THUNDER, 40, 1);
+    heard(mixer.MUSIC, 0.8);
+    float under = heard(mixer.MUSIC, 0.3);
+    assert(under < music * 0.95 && under > music * 0.6, format("{} and then {}", music, under));
+    audio.stop_all();
 }
 test "walls and pauses muffle, bit by bit, and never the menu" {
     begin();

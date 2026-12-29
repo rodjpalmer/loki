@@ -596,7 +596,7 @@ Five buses and a few tracks of [`loki:audio`](audio.md#buses) that always have t
 | Tracks | Constants | For |
 |---|---|---|
 | 0-4 | `MUSIC`, `AMBIENCE`, `SFX`, `LOUD`, `UI` | the buses. `MUSIC` and `AMBIENCE` make room for `LOUD`; `UI` is never pushed down or muffled |
-| 5-7 | `WIND`, `RAIN`, `THUNDER` | the weather, on `AMBIENCE` and `LOUD` |
+| 5-7 | `WIND`, `RAIN`, `THUNDER` | the weather, on `AMBIENCE`. For thunder `MUSIC` steps back a little |
 | 8-15 | `POOL`, `POOL_SIZE` of them | short sounds that overlap, on `SFX` |
 | 16 and up | `FIRST` | your own: `const int TR_ENGINE = mixer.FIRST;` |
 
@@ -668,13 +668,13 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 | `Weather`, from `weather(Climate climate, int seed = 1)` | Notes |
 |---|---|
 | `bool update(float dt, Vec3 eye = vec3.zero())` | every frame. True when a new day begins |
-| `void set(Kind k, bool at_once = false)` | turns to this weather and stays with it. `at_once`: as if it had been so for some time |
+| `void set(Kind k, bool at_once = false, float seconds = 5)` | turns to this weather and stays with it. `at_once`: as if it had been so for some time |
 | `void free()` | lets it change by itself again |
 | `Strike strike(Vec3 eye, float distance = 0)` | lightning, now. 0: somewhere |
 | `void refresh()` | works `air` out again after you changed something |
 | `Clock clock`, `Climate climate`, `Kind kind`, `bool changes` | |
 | `Atmosphere air` | what one sees of it now |
-| `float turning` | seconds that a change takes (40) |
+| `float turning` | seconds that a change takes when it comes by itself (40) |
 | `float temperature`, `wetness`, `puddles`, `snow_cover` | degrees Celsius, and 0 to 1 |
 | `float flashes` | how bright lightning is, 0 to 1. 0: only bolts and thunder |
 | `Strike[] strikes`, `thunder` | seen or still to be heard; those whose thunder came in this update |
