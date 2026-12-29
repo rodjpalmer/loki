@@ -1,0 +1,229 @@
+// fx_rack.loki - Interactive Per-Track & Master 11-FX Rack Showcase
+//
+//   loki examples/synth/fx_rack.loki
+//
+//   Space        start / stop the 4-track arrangement
+//   1 .. 9, 0    toggle individual FX live across the tracks & master:
+//                  1: Drive (Fuzz/Tube on Lead)
+//                  2: 3-Band EQ (Bass sculpt)
+//                  3: Sidechain Compressor (Kick -> Pad pumping!)
+//                  4: Bitcrusher (Lo-Fi Lead crunch)
+//                  5: Auto-Pan Tremolo (Pad stereo motion)
+//                  6: 4-Stage Stereo Phaser (Rhodes shimmer)
+//                  7: Auto-Wah Filter (Guitar/Lead envelope sweep)
+//                  8: Stereo Width + Mono Bass (Master imaging)
+//                  9: Tempo-Synced Ping-Pong Delay (Lead echo)
+//                  0: Stereo Chorus / Flanger (Pad width)
+//   R            toggle Per-Track Hall Reverb (Lead & Pad)
+//   M            mute/unmute Kick (notice sidechain still pumps when muted!)
+//   Esc          quit
+
+import "loki:audio";
+
+Event ev = {};
+bool groove_on = true;
+bool kick_muted = false;
+int step_idx = 0;
+int tick_accum = 0;
+
+// FX slot handles and live enabled flags
+int[] fx_track = [2, 1, 3, 2, 3, 3, 2, -1, 2, 3, 2];
+int[] fx_id    = [0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0];
+bool[] fx_on   = [false, true, true, false, false, true, false, true, true, true, true];
+
+string[] FX_LABELS = [
+    "1: Drive (Tube/Fuzz on Track 2 Lead)",
+    "2: 3-Band EQ (Low boost + mid cut on Track 1 Bass)",
+    "3: Sidechain Comp (Track 0 Kick pumps Track 3 Pad)",
+    "4: Bitcrusher (8-bit / 4x crush on Track 2 Lead)",
+    "5: Auto-Pan Tremolo (Stereo sweep on Track 3 Pad)",
+    "6: 4-Stage Phaser (Lush sweep on Track 3 Pad)",
+    "7: Auto-Wah Filter (Envelope LP12 on Track 2 Lead)",
+    "8: Stereo Width + Mono Bass (Master Bus)",
+    "9: Ping-Pong Delay (Dotted-8th sync on Track 2 Lead)",
+    "0: Stereo Chorus (Quadrature width on Track 3 Pad)",
+    "R: Per-Track Hall Reverb (Pre-delay + Low-Cut on Lead)"
+];
+
+float[] meters = [0.0, 0.0, 0.0, 0.0];
+
+int[] KICK_PAT = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+int[] BASS_PAT = [36, -1, 36, -1, 39, -1, 41, -1, 43, -1, 41, -1, 39, -1, 34, -1];
+int[] LEAD_PAT = [60, -1, -1, 63, -1, 67, -1, -1, 70, -1, 67, -1, 63, -1, 62, -1];
+
+void toggle_fx(int idx) {
+    fx_on[idx] = !fx_on[idx];
+    audio.bypass_fx(fx_track[idx], fx_id[idx], !fx_on[idx]);
+}
+
+bool! init() {
+    window_open("loki:audio — 11-FX Per-Track & Master Rack", 940, 620) catch return false;
+    set_tick_rate(60);
+    audio.set_music_bpm(112.5, 4);
+    audio.reverb(0.5, 0.5, 0.0); // disable legacy global send so per-track FX shine!
+
+    // Track 0: Physical Modal Kick (also sidechain key for Track 3 Pad!)
+    audio.Instrument kick = audio.modal_kick();
+    kick.reverb = 0.0;
+    audio.set_instrument(0, kick);
+
+    // Track 1: 4-Op FM Bass
+    audio.Instrument bass = audio.fm_bass();
+    bass.reverb = 0.0;
+    bass.volume = 0.72;
+    audio.set_instrument(1, bass);
+
+    // Track 2: Karplus-Strong Guitar / Pluck Lead
+    audio.Instrument lead = audio.ks_guitar();
+    lead.reverb = 0.0;
+    lead.volume = 0.78;
+    audio.set_instrument(2, lead);
+
+    // Track 3: Lush 3-Oscillator Analog Pad (pumped by Kick sidechain!)
+    audio.Instrument pad = audio.analog_timbre();
+    pad.reverb = 0.0;
+    pad.attack = 0.05;
+    pad.sustain = 0.85;
+    pad.release = 0.6;
+    pad.volume = 0.65;
+    audio.set_instrument(3, pad);
+
+    // Build ordered FX chains across tracks + master
+    fx_id[0]  = audio.add_fx(2, audio.fx_drive(0.55, .Tube, 0.68, 1.0));
+    fx_id[1]  = audio.add_fx(1, audio.fx_eq(4.5, -3.0, 2.0, 100.0, 450.0, 4500.0));
+    fx_id[2]  = audio.add_fx(3, audio.fx_comp(-28.0, 10.0, 0.004, 0.22, 1.5, 0, 1.0)); // sidechain = Track 0!
+    fx_id[3]  = audio.add_fx(2, audio.fx_crush(6.5, 5.0, 0.85));
+    fx_id[4]  = audio.add_fx(3, audio.fx_tremolo(3.75, 0.65, 0.5, 1.0)); // stereo auto-pan
+    fx_id[5]  = audio.add_fx(3, audio.fx_phaser(0.45, 0.75, 0.55, 420.0, 4, 0.45));
+    fx_id[6]  = audio.add_fx(2, audio.fx_filter(.LowPass12, 420.0, 0.65, 0.0, 0.0, 3.0, 1.0)); // auto-wah
+    fx_id[7]  = audio.add_master_fx(audio.fx_width(1.35, 110.0, 1.0));
+    fx_id[8]  = audio.add_fx(2, audio.fx_delay(0.75, 0.75, 0.48, 0.40, true, true, 0.36)); // dotted-8th ping-pong
+    fx_id[9]  = audio.add_fx(3, audio.fx_chorus(0.75, 4.0, 13.0, 0.18, 0.48));
+    fx_id[10] = audio.add_fx(2, audio.fx_reverb(0.84, 0.38, 0.38, 0.025, 180.0));
+
+    // Master gentle glue compressor
+    audio.add_master_fx(audio.fx_comp(-10.0, 2.5, 0.015, 0.15, 1.0));
+
+    // Apply initial bypass states
+    for (int i = 0; i < fx_id.len; i++) {
+        audio.bypass_fx(fx_track[i], fx_id[i], !fx_on[i]);
+    }
+    return true;
+}
+
+void trigger_step(int s) {
+    if (KICK_PAT[s] == 1) audio.note(0, 36, 0.96);
+
+    int bn = BASS_PAT[s];
+    if (bn >= 0) audio.note(1, bn, 0.85);
+
+    int ln = LEAD_PAT[s];
+    if (ln >= 0) audio.note(2, ln, 0.85);
+
+    // Re-trigger warm Cm9 pad every bar so sidechain pumping is crystal clear
+    if (s == 0) {
+        audio.release(3);
+        audio.note(3, 48, 0.70); // C3
+        audio.note(3, 55, 0.65); // G3
+        audio.note(3, 58, 0.65); // Bb3
+        audio.note(3, 62, 0.62); // D4
+        audio.note(3, 63, 0.62); // Eb4
+    }
+}
+
+void tick() {
+    for (int ch = 0; ch < 4; ch++) {
+        meters[ch] = max(meters[ch] * 0.85, min(audio.level(ch) * 2.5, 1.0));
+    }
+    if (groove_on) {
+        if (tick_accum == 0) {
+            trigger_step(step_idx);
+            step_idx = (step_idx + 1) % 16;
+        }
+        tick_accum = (tick_accum + 1) % 8;
+    }
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+            case .KeyDown:
+                if (ev.repeat) continue;
+                if (ev.key == Key.Escape) return false;
+                if (ev.key == Key.Space) {
+                    groove_on = !groove_on;
+                    if (!groove_on) {
+                        for (int t = 0; t < 4; t++) audio.release(t);
+                    }
+                }
+                if (ev.key == Key.Num1) toggle_fx(0);
+                if (ev.key == Key.Num2) toggle_fx(1);
+                if (ev.key == Key.Num3) toggle_fx(2);
+                if (ev.key == Key.Num4) toggle_fx(3);
+                if (ev.key == Key.Num5) toggle_fx(4);
+                if (ev.key == Key.Num6) toggle_fx(5);
+                if (ev.key == Key.Num7) toggle_fx(6);
+                if (ev.key == Key.Num8) toggle_fx(7);
+                if (ev.key == Key.Num9) toggle_fx(8);
+                if (ev.key == Key.Num0) toggle_fx(9);
+                if (ev.key == Key.R)    toggle_fx(10);
+                if (ev.key == Key.M) {
+                    kick_muted = !kick_muted;
+                    audio.mute_track(0, kick_muted);
+                }
+        }
+    }
+
+    set_color(13, 15, 22, 255);
+    clear();
+
+    set_scale(2, 2);
+    set_color(238, 242, 255, 255);
+    draw_text("loki:audio — 11-FX Stereo Rack", 14, 10);
+    set_scale(1, 1);
+
+    set_color(155, 170, 198, 255);
+    draw_text((groove_on ? "PLAYING (Space)" : "PAUSED (Space)") +
+              "   |   Kick (M): " + (kick_muted ? "MUTED (ghost sidechain active!)" : "AUDIBLE") +
+              "   |   Master FX: " + string(audio.fx_count(-1)), 28, 54);
+
+    // Track level meters
+    string[] tnames = ["Track 0: Modal Kick", "Track 1: FM Bass", "Track 2: KS Guitar Lead", "Track 3: Analog Pad (SC)"];
+    for (int ch = 0; ch < 4; ch++) {
+        float y = 84 + float(ch) * 32;
+        set_color(34, 38, 56, 255);
+        fill_rect(255, y, 360, 20);
+        set_color(105 + ch * 35, 205 - ch * 20, 255 - ch * 30, 255);
+        fill_rect(255, y, 360 * meters[ch], 20);
+        set_color(215, 222, 240, 255);
+        draw_text(tnames[ch], 28, y + 5);
+    }
+
+    // Interactive FX rack toggle list
+    set_color(220, 228, 245, 255);
+    draw_text("Live FX Rack (press key to toggle ON / BYPASS):", 28, 232);
+    for (int i = 0; i < FX_LABELS.len; i++) {
+        float y = 258 + float(i) * 26;
+        if (fx_on[i]) {
+            set_color(34, 68, 58, 255);
+            fill_rect(24, y - 3, 888, 21);
+            set_color(120, 240, 175, 255);
+            draw_text("[ ON ]", 32, y + 2);
+            set_color(235, 242, 255, 255);
+        } else {
+            set_color(34, 36, 48, 255);
+            fill_rect(24, y - 3, 888, 21);
+            set_color(125, 130, 150, 255);
+            draw_text("[BYP ]", 32, y + 2);
+            set_color(140, 146, 168, 255);
+        }
+        draw_text(FX_LABELS[i], 102, y + 2);
+    }
+
+    set_color(125, 136, 162, 255);
+    draw_text("Space play/pause   1-0 / R toggle FX   M mute kick (ghost sidechain)   Esc quit", 28, 576);
+    present();
+    return true;
+}

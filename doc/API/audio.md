@@ -1,6 +1,6 @@
 # API — `loki:audio` (Dynamic Music Engine & Multi-Engine Physical/FM/Analog Synth)
 
-A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports six synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, **Karplus-Strong string & drum modeling**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourines, chimes, rainstick), and **dispersive metallic cymbals & hi-hats** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `percussion.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
+A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports six synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, **Karplus-Strong string & drum modeling**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourines, chimes, rainstick), and **dispersive metallic cymbals & hi-hats** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `percussion.odin`, `fx.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
 
 How to use it: [HOWTO — music and synth](../HOWTO/music-synth.md).
 
@@ -141,6 +141,35 @@ Models granular percussion as Poisson-distributed particle collisions exciting r
 | `void mute_track(int track, bool muted)`, `void solo_track(int track, bool soloed)` | Mixer mute / solo |
 | `float level(int track)` | Live peak output meter |
 | `int! note_number(string name)` | `"C4"`, `"F#3"`, `"Bb2"` -> MIDI number (`.Invalid` on bad name) |
+
+## Per-Track & Master Stereo FX Rack
+
+Every track (`>= 0`) and the master bus (`track = -1`, or `add_master_fx`) owns an ordered, unlimited insert chain processed after per-track voice/sample summing. Heavy FX buffers (delay, chorus, reverb) are allocated lazily only when attached and freed on remove/clear.
+
+| Signature | Notes |
+|---|---|
+| `int add_fx(int track, Fx fx)` | Appends an FX to `track` (`>= 0`) or master (`-1`); returns its `fx_id` |
+| `void set_fx(int track, int fx_id, Fx fx)` | Updates FX parameters live without resetting delay/reverb/filter state |
+| `void bypass_fx(int track, int fx_id, bool bypassed)` | Smoothly toggles an FX slot on or off |
+| `void remove_fx(int track, int fx_id)` | Removes one FX slot and frees its buffers |
+| `void clear_fx(int track)` | Clears all FX on `track` (or `-1` for master) |
+| `int fx_count(int track)` | Number of active FX slots on `track` (or `-1` for master) |
+| `int add_master_fx(Fx fx)`, `void clear_master_fx()` | Readable shorthands for master bus FX (`track = -1`) |
+
+| Constructor (`FxType`) | Key Parameters & Behavior |
+|---|---|
+| `Fx fx_drive(float drive = 0.4, DriveMode mode = .Tube, float tone = 0.7, float mix = 1.0)` | Saturation & distortion (`DriveMode`: `Tube`, `HardClip`, `Fuzz`, `Foldback`) + post-drive lowpass `tone` |
+| `Fx fx_eq(float low_db = 0, float mid_db = 0, float high_db = 0, float low_freq = 120, float mid_freq = 1000, float high_freq = 6000, float mid_q = 1.0)` | 3-band stereo EQ (low shelf, peaking mid bell, high shelf; `-24..+24 dB`) |
+| `Fx fx_comp(float threshold_db = -14, float ratio = 4, float attack = 0.01, float release = 0.12, float makeup_db = 0, int sidechain_track = -1, float mix = 1.0)` | Soft-knee stereo compressor / limiter; set `sidechain_track >= 0` to duck off another track (even if muted!) |
+| `Fx fx_crush(float bits = 8, float downsample = 4, float mix = 1.0)` | Bitcrusher (`1..24` bits) & fractional sample-rate reducer (`1..64`) |
+| `Fx fx_tremolo(float rate = 4.5, float depth = 0.7, float stereo_phase = 0.0, float mix = 1.0)` | Tremolo, stereo auto-pan (`stereo_phase = 0.5`), or audio-rate ring modulator (`rate > 25` Hz) |
+| `Fx fx_phaser(float rate = 0.6, float depth = 0.75, float feedback = 0.5, float base_freq = 400, int stages = 4, float mix = 0.5)` | 2–6 stage stereo quadrature allpass phaser |
+| `Fx fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200, float resonance = 0.45, float lfo_rate = 0, float lfo_depth = 0, float env_depth = 0, float mix = 1.0)` | Track stereo SVF filter (`LP24`/`LP12`/`BP`/`HP`) with LFO & envelope auto-wah (`env_depth` in octaves) |
+| `Fx fx_width(float width = 1.3, float mono_below_hz = 120, float mix = 1.0)` | Mid/Side stereo widener (`0` = mono, `1` = stereo, `2.5` = wide) + mono-below-Hz bass tightening |
+| `Fx fx_delay(float time_l = 0.375, float time_r = 0.375, float feedback = 0.45, float damping = 0.35, bool ping_pong = false, bool tempo_sync = false, float mix = 0.30)` | Stereo or ping-pong damped tape delay (up to 2 s; `tempo_sync = true` reads `time_l`/`time_r` in beats via `music_bpm()`) |
+| `Fx fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45)` | Quadrature stereo chorus (`fx_flanger(...)` preset uses shorter delay + higher feedback) |
+| `Fx fx_flanger(float rate = 0.35, float depth_ms = 2.0, float base_ms = 2.5, float feedback = 0.65, float mix = 0.50)` | Metallic jet stereo flanger |
+| `Fx fx_reverb(float room = 0.72, float damping = 0.40, float wet = 0.32, float pre_delay = 0.015, float low_cut = 120.0)` | Lazy-allocated per-track stereo Freeverb with pre-delay and input low-cut highpass |
 
 ## Wave Samples & Loops (WAV / OGG Vorbis)
 

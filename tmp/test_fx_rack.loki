@@ -1,0 +1,169 @@
+// Offline DSP verification tests for the complete 11-FX per-track & master rack.
+import "loki:audio";
+
+float[] analyze_stereo(float[] buf) {
+    float sum_l = 0.0;
+    float sum_r = 0.0;
+    float diff_sq = 0.0;
+    float peak = 0.0;
+    float bad = 0.0;
+    int frames = buf.len / 2;
+    for (int i = 0; i < frames; i++) {
+        float l = buf[i * 2];
+        float r = buf[i * 2 + 1];
+        if (l != l || r != r || l > 100.0 || l < -100.0 || r > 100.0 || r < -100.0) bad = 1.0;
+        float al = l < 0.0 ? -l : l;
+        float ar = r < 0.0 ? -r : r;
+        if (al > peak) peak = al;
+        if (ar > peak) peak = ar;
+        sum_l += l * l;
+        sum_r += r * r;
+        float d = l - r;
+        diff_sq += d * d;
+    }
+    float rms_l = frames > 0 ? sqrt(sum_l / float(frames)) : 0.0;
+    float rms_r = frames > 0 ? sqrt(sum_r / float(frames)) : 0.0;
+    float diff_rms = frames > 0 ? sqrt(diff_sq / float(frames)) : 0.0;
+    return [rms_l, rms_r, diff_rms, peak, bad];
+}
+
+void reset_engine() {
+    audio.stop_all();
+    audio.clear_master_fx();
+    for (int t = 0; t < 4; t++) {
+        audio.clear_fx(t);
+        audio.mute_track(t, false);
+        audio.channel_volume(t, 1.0);
+        audio.channel_pan(t, 0.0);
+    }
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.render_offline(2400);
+}
+
+test "all 11 FX types + 4 drive modes render cleanly without NaN or silence" {
+    audio.set_offline(true);
+
+    audio.Fx[] fxs = [
+        audio.fx_drive(0.6, .Tube, 0.7, 1.0),
+        audio.fx_drive(0.6, .HardClip, 0.7, 1.0),
+        audio.fx_drive(0.6, .Fuzz, 0.7, 1.0),
+        audio.fx_drive(0.6, .Foldback, 0.7, 1.0),
+        audio.fx_eq(6.0, -4.0, 5.0, 120.0, 1000.0, 6000.0, 1.2),
+        audio.fx_comp(-18.0, 6.0, 0.005, 0.1, 3.0, -1, 1.0),
+        audio.fx_crush(6.0, 6.0, 1.0),
+        audio.fx_tremolo(5.0, 0.8, 0.5, 1.0),
+        audio.fx_tremolo(180.0, 0.9, 0.0, 1.0), // audio-rate ring mod
+        audio.fx_phaser(0.8, 0.8, 0.55, 400.0, 6, 0.6),
+        audio.fx_filter(.LowPass24, 900.0, 0.55, 2.0, 1.5, 2.0, 1.0),
+        audio.fx_width(1.6, 120.0, 1.0),
+        audio.fx_delay(0.12, 0.16, 0.5, 0.35, true, false, 0.5),
+        audio.fx_chorus(0.9, 4.0, 12.0, 0.2, 0.6),
+        audio.fx_flanger(0.4, 2.0, 2.5, 0.65, 0.5),
+        audio.fx_reverb(0.8, 0.4, 0.5, 0.02, 150.0)
+    ];
+
+    for (int i = 0; i < fxs.len; i++) {
+        reset_engine();
+        audio.Instrument inst = audio.instrument(.Saw);
+        inst.reverb = 0.0;
+        inst.cutoff = 4000.0;
+        audio.set_instrument(0, inst);
+        int id = audio.add_fx(0, fxs[i]);
+        assert(id > 0 && audio.fx_count(0) == 1, "add_fx failed for index " + string(i));
+
+        audio.note(0, 60, 0.85);
+        float[] buf = audio.render_offline(14400);
+        float[] st = analyze_stereo(buf);
+        assert(st[4] == 0.0, "FX " + string(i) + " produced NaN/Inf");
+        assert(st[0] > 0.01 && st[1] > 0.01, "FX " + string(i) + " was silent");
+        assert(st[3] <= 1.05, "FX " + string(i) + " clipped");
+        audio.remove_fx(0, id);
+        assert(audio.fx_count(0) == 0, "remove_fx did not clear slot");
+    }
+    reset_engine();
+}
+
+test "sidechain compression ducks pad off a muted ghost kick" {
+    audio.set_offline(true);
+    reset_engine();
+
+    // Track 0: loud muted ghost kick; Track 1: steady sine pad
+    audio.Instrument kick = audio.modal_kick();
+    kick.reverb = 0.0;
+    audio.set_instrument(0, kick);
+    audio.mute_track(0, true); // ghost kick!
+
+    audio.Instrument pad = audio.instrument(.Sine);
+    pad.attack = 0.002;
+    pad.sustain = 1.0;
+    pad.reverb = 0.0;
+    audio.set_instrument(1, pad);
+
+    int comp_id = audio.add_fx(1, audio.fx_comp(-32.0, 12.0, 0.002, 0.15, 0.0, 0, 1.0));
+
+    // Measure pad RMS without kick hitting
+    audio.note(1, 60, 0.85);
+    audio.render_offline(2400);
+    float dry_rms = analyze_stereo(audio.render_offline(4800))[0];
+
+    // Now hit the MUTED kick on track 0 — pad on track 1 must duck sharply!
+    audio.note(0, 36, 1.0);
+    float ducked_rms = analyze_stereo(audio.render_offline(4800))[0];
+
+    assert(ducked_rms < dry_rms * 0.65, "Sidechain did not duck pad: ducked=" + string(ducked_rms) + " dry=" + string(dry_rms));
+
+    // Bypassing the compressor restores full level
+    audio.bypass_fx(1, comp_id, true);
+    audio.note(0, 36, 1.0);
+    float byp_rms = analyze_stereo(audio.render_offline(4800))[0];
+    assert(byp_rms > dry_rms * 0.90, "Bypassed compressor still ducked: byp=" + string(byp_rms) + " dry=" + string(dry_rms));
+    reset_engine();
+}
+
+test "3-band EQ cuts bass, stereo width collapses to mono, ping-pong delay bounces stereo" {
+    audio.set_offline(true);
+
+    // 1. EQ low-shelf cut attenuates low C2 sine dramatically
+    reset_engine();
+    audio.Instrument sub = audio.instrument(.Sine);
+    sub.attack = 0.002;
+    sub.sustain = 1.0;
+    sub.reverb = 0.0;
+    audio.set_instrument(0, sub);
+    int eq_id = audio.add_fx(0, audio.fx_eq(0.0, 0.0, 0.0, 160.0, 1000.0, 6000.0));
+    audio.note(0, 36, 0.85); // ~65.4 Hz
+    audio.render_offline(2400);
+    float flat_rms = analyze_stereo(audio.render_offline(4800))[0];
+
+    // Live set_fx update: -18 dB low shelf cut
+    audio.set_fx(0, eq_id, audio.fx_eq(-18.0, 0.0, 0.0, 160.0, 1000.0, 6000.0));
+    audio.render_offline(2400);
+    float cut_rms = analyze_stereo(audio.render_offline(4800))[0];
+    assert(cut_rms < flat_rms * 0.35, "EQ low cut did not attenuate sub: cut=" + string(cut_rms) + " flat=" + string(flat_rms));
+
+    // 2. Width = 0 collapses panned stereo track to pure mono (L == R)
+    reset_engine();
+    audio.Instrument panned = audio.instrument(.Saw);
+    panned.reverb = 0.0;
+    audio.set_instrument(0, panned);
+    audio.channel_pan(0, 0.85);
+    audio.add_master_fx(audio.fx_width(0.0, 0.0, 1.0));
+    audio.note(0, 60, 0.85);
+    float[] mst = analyze_stereo(audio.render_offline(4800));
+    assert(mst[0] > 0.02 && mst[2] < 0.0005, "Master Width=0 did not collapse to mono: diff=" + string(mst[2]));
+
+    // 3. Ping-pong delay creates genuine stereo bounce after note finishes
+    reset_engine();
+    audio.Instrument pluck = audio.modal_woodblock();
+    pluck.reverb = 0.0;
+    audio.set_instrument(0, pluck);
+    audio.set_music_bpm(120.0, 4);
+    audio.add_fx(0, audio.fx_delay(0.25, 0.25, 0.65, 0.2, true, true, 0.6)); // 0.125s tempo-synced ping-pong
+    audio.note(0, 72, 0.9);
+    audio.render_offline(7000); // past dry transient, right into ping-pong echoes
+    float[] dst = analyze_stereo(audio.render_offline(12000));
+    assert(dst[4] == 0.0, "Ping-pong delay NaN");
+    assert(dst[2] > 0.008, "Ping-pong delay did not produce stereo L/R bounce (diff=" + string(dst[2]) + ")");
+    reset_engine();
+}

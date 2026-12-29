@@ -38,6 +38,8 @@ enum Quantize     { Immediate, Beat, Bar }
 enum SynthMode    { Analog, FM, String, Modal, Particle, Cymbal }
 enum ModalBody    { Membrane, Bar, Plate, Bell }
 enum ParticleKind { Shaker, Tambourine, Cabasa, Chimes, Rainstick }
+enum FxType       { Drive, Eq, Comp, Crush, Tremolo, Phaser, Filter, Width, Delay, Chorus, Reverb }
+enum DriveMode    { Tube, HardClip, Fuzz, Foldback }
 
 class Osc {
     Wave    wave;             // Square, Saw, Triangle, Sine, Noise, Table, Off
@@ -168,6 +170,77 @@ class MidiClip {
     int   events;
 }
 
+// Per-track or Master stereo insert effect. Construct via fx_*() helpers and tweak fields freely.
+class Fx {
+    FxType     type;
+    bool       bypass;
+    float      mix;              // 0..1 wet/dry blend (reverb wet level)
+
+    // Drive (FxType.Drive)
+    float      drive;            // 0..1 saturation amount
+    DriveMode  drive_mode;       // Tube, HardClip, Fuzz, Foldback
+    float      tone;             // 0..1 post-drive lowpass brightness
+
+    // 3-Band Stereo EQ (FxType.Eq)
+    float      low_db;           // -24..+24 dB low shelf
+    float      mid_db;           // -24..+24 dB peaking mid
+    float      high_db;          // -24..+24 dB high shelf
+    float      low_freq;         // Hz (default 120)
+    float      mid_freq;         // Hz (default 1000)
+    float      high_freq;        // Hz (default 6000)
+    float      mid_q;            // Q factor (0.2..10; default 1.0)
+
+    // Compressor / Limiter / Sidechain (FxType.Comp)
+    float      threshold_db;     // -60..0 dB
+    float      ratio;            // 1..40
+    float      attack;           // seconds
+    float      release;          // seconds
+    float      makeup_db;        // -12..+24 dB
+    int        sidechain_track;  // -1: self; >= 0: key off another track (e.g. kick ducking bass)
+
+    // Bitcrusher (FxType.Crush)
+    float      bits;             // 1..24 bit depth
+    float      downsample;       // 1..64 sample-rate divisor
+
+    // Tremolo / Auto-Pan / Ring Mod & shared LFO (FxType.Tremolo, Phaser, Chorus)
+    float      rate;             // Hz (> 25 Hz on Tremolo = ring modulator)
+    float      depth;            // 0..1 modulation depth
+    float      stereo_phase;     // 0..1 R-channel LFO phase offset (0.5 = auto-pan)
+
+    // Phaser & shared feedback/base_freq
+    float      feedback;         // -0.88..0.88 (Delay: 0..0.96)
+    float      base_freq;        // Phaser base sweep frequency in Hz
+    int        stages;           // Phaser allpass stages (2..6)
+
+    // Track Filter / Auto-Wah (FxType.Filter)
+    FilterMode filter_mode;      // LowPass24, LowPass12, BandPass, HighPass
+    float      cutoff;           // Hz
+    float      resonance;        // 0..0.96
+    float      lfo_rate;         // Hz
+    float      lfo_depth;        // octaves (0..4)
+    float      env_depth;        // auto-wah envelope sweep in octaves (-4..+4)
+
+    // Stereo Width (FxType.Width)
+    float      width;            // 0 = mono, 1 = stereo, 2.5 = extra wide
+    float      mono_below_hz;    // sums low end below this Hz to mono (0: off)
+
+    // Delay (FxType.Delay)
+    float      time_l;           // seconds (or beats if tempo_sync == true)
+    float      time_r;           // seconds (or beats if tempo_sync == true)
+    float      damping;          // 0..0.95 tape lowpass darkening in feedback loop
+    bool       ping_pong;        // cross-channel ping-pong echo
+    bool       tempo_sync;       // interpret time_l/time_r in beats via music_bpm()
+
+    // Chorus / Flanger (FxType.Chorus)
+    float      depth_ms;         // LFO sweep depth in ms
+    float      base_ms;          // center delay in ms (1..4 = flanger, 10..20 = chorus)
+
+    // Per-Track Reverb (FxType.Reverb)
+    float      room;             // 0..1 room size
+    float      pre_delay;        // 0..0.15 seconds pre-delay
+    float      low_cut;          // Hz highpass on reverb input (keeps bass tight)
+}
+
 // --- Timbres & Oscillators (unlimited count) ---
 extern Osc        osc(Wave w, float level = 1.0, int semi = 0, float detune = 0.0, float duty = 0.5);
 extern Instrument instrument(Wave w = .Saw);                // 1-osc starter (osc2/osc3 ready to enable)
@@ -292,6 +365,29 @@ extern void  start_music(float fade_in = 0.0);
 extern void  stop_music(float fade_out = 0.0);
 extern bool  music_playing();
 
+// --- Per-Track & Master Stereo FX Rack (11 FX types, ordered chains, lazy buffers) ---
+extern Fx   fx_drive(float drive = 0.4, DriveMode mode = .Tube, float tone = 0.7, float mix = 1.0);
+extern Fx   fx_eq(float low_db = 0.0, float mid_db = 0.0, float high_db = 0.0, float low_freq = 120.0, float mid_freq = 1000.0, float high_freq = 6000.0, float mid_q = 1.0);
+extern Fx   fx_comp(float threshold_db = -14.0, float ratio = 4.0, float attack = 0.01, float release = 0.12, float makeup_db = 0.0, int sidechain_track = -1, float mix = 1.0);
+extern Fx   fx_crush(float bits = 8.0, float downsample = 4.0, float mix = 1.0);
+extern Fx   fx_tremolo(float rate = 4.5, float depth = 0.7, float stereo_phase = 0.0, float mix = 1.0);
+extern Fx   fx_phaser(float rate = 0.6, float depth = 0.75, float feedback = 0.5, float base_freq = 400.0, int stages = 4, float mix = 0.5);
+extern Fx   fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200.0, float resonance = 0.45, float lfo_rate = 0.0, float lfo_depth = 0.0, float env_depth = 0.0, float mix = 1.0);
+extern Fx   fx_width(float width = 1.3, float mono_below_hz = 120.0, float mix = 1.0);
+extern Fx   fx_delay(float time_l = 0.375, float time_r = 0.375, float feedback = 0.45, float damping = 0.35, bool ping_pong = false, bool tempo_sync = false, float mix = 0.30);
+extern Fx   fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45);
+extern Fx   fx_flanger(float rate = 0.35, float depth_ms = 2.0, float base_ms = 2.5, float feedback = 0.65, float mix = 0.50);
+extern Fx   fx_reverb(float room = 0.72, float damping = 0.40, float wet = 0.32, float pre_delay = 0.015, float low_cut = 120.0);
+
+extern int  add_fx(int track, Fx fx);                       // append FX to track (>= 0) or master (-1); returns fx_id
+extern void set_fx(int track, int fx_id, Fx fx);            // update parameters live without resetting delay/reverb state
+extern void bypass_fx(int track, int fx_id, bool bypassed); // toggle FX bypass live
+extern void remove_fx(int track, int fx_id);                // remove one FX slot and free its buffers
+extern void clear_fx(int track);                            // remove all FX on track (or -1 for master)
+extern int  fx_count(int track);                            // number of FX slots on track (or -1 for master)
+extern int  add_master_fx(Fx fx);                           // shorthand for add_fx(-1, fx)
+extern void clear_master_fx();                              // shorthand for clear_fx(-1)
+
 // --- Global Mix & Clock ---
 extern void  reverb(float room, float damping, float wet);
 extern void  master(float volume, float drive = 0.0);
@@ -342,6 +438,8 @@ shutdown :: proc() {
 	music_clear(syn)
 	delete(syn.layers)
 	delete(syn.music_queue)
+	for &tr in syn.tracks do fx_chain_destroy(&tr.fx)
+	fx_chain_destroy(&syn.master_fx)
 	delete(syn.tracks)
 	delete(syn.timbres)
 	delete(syn.timbre_defined)
@@ -431,9 +529,10 @@ Synth :: struct {
 	song_on:        bool,
 	song_loop:      bool,
 
-	// Master bus & shared stereo reverb
+	// Master bus, master FX chain & shared stereo reverb
 	master:         f32,
 	master_drive:   f32,
+	master_fx:      [dynamic]Fx_Node,
 	rev:            Reverb,
 }
 
@@ -464,6 +563,7 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.events         = make([dynamic]Event, 0, 128, a)
 	s.patterns       = make([dynamic]Pattern, 0, 16, a)
 	s.order          = make([dynamic]int, 0, 32, a)
+	s.master_fx      = make([dynamic]Fx_Node, 0, 8, a)
 
 	s.tick_rate = 60
 	s.speed = 6
@@ -665,6 +765,135 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "reverb", t.reverb)
 	loki.struct_set(v, "mono", loki.bool_value(t.mono))
 	return v
+}
+
+@(private)
+make_fx_value :: proc(vm: ^loki.VM, sp: Fx_Spec) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.Fx")
+	set_f :: proc(v: loki.Value, name: string, x: f32) { loki.struct_set(v, name, loki.float_value(f64(x))) }
+	loki.struct_set(v, "type", loki.int_value(i64(sp.type)))
+	loki.struct_set(v, "bypass", loki.bool_value(sp.bypass))
+	set_f(v, "mix", sp.mix)
+	set_f(v, "drive", sp.drive)
+	loki.struct_set(v, "drive_mode", loki.int_value(i64(sp.drive_mode)))
+	set_f(v, "tone", sp.tone)
+	set_f(v, "low_db", sp.low_db)
+	set_f(v, "mid_db", sp.mid_db)
+	set_f(v, "high_db", sp.high_db)
+	set_f(v, "low_freq", sp.low_freq)
+	set_f(v, "mid_freq", sp.mid_freq)
+	set_f(v, "high_freq", sp.high_freq)
+	set_f(v, "mid_q", sp.mid_q)
+	set_f(v, "threshold_db", sp.threshold_db)
+	set_f(v, "ratio", sp.ratio)
+	set_f(v, "attack", sp.attack)
+	set_f(v, "release", sp.release)
+	set_f(v, "makeup_db", sp.makeup_db)
+	loki.struct_set(v, "sidechain_track", loki.int_value(i64(sp.sidechain_track)))
+	set_f(v, "bits", sp.bits)
+	set_f(v, "downsample", sp.downsample)
+	set_f(v, "rate", sp.rate)
+	set_f(v, "depth", sp.depth)
+	set_f(v, "stereo_phase", sp.stereo_phase)
+	set_f(v, "feedback", sp.feedback)
+	set_f(v, "base_freq", sp.base_freq)
+	loki.struct_set(v, "stages", loki.int_value(i64(sp.stages)))
+	loki.struct_set(v, "filter_mode", loki.int_value(i64(sp.filter_mode)))
+	set_f(v, "cutoff", sp.cutoff)
+	set_f(v, "resonance", sp.resonance)
+	set_f(v, "lfo_rate", sp.lfo_rate)
+	set_f(v, "lfo_depth", sp.lfo_depth)
+	set_f(v, "env_depth", sp.env_depth)
+	set_f(v, "width", sp.width)
+	set_f(v, "mono_below_hz", sp.mono_below_hz)
+	set_f(v, "time_l", sp.time_l)
+	set_f(v, "time_r", sp.time_r)
+	set_f(v, "damping", sp.damping)
+	loki.struct_set(v, "ping_pong", loki.bool_value(sp.ping_pong))
+	loki.struct_set(v, "tempo_sync", loki.bool_value(sp.tempo_sync))
+	set_f(v, "depth_ms", sp.depth_ms)
+	set_f(v, "base_ms", sp.base_ms)
+	set_f(v, "room", sp.room)
+	set_f(v, "pre_delay", sp.pre_delay)
+	set_f(v, "low_cut", sp.low_cut)
+	return v
+}
+
+@(private)
+fx_spec_of :: proc(v: loki.Value) -> Fx_Spec {
+	if v.kind != .Struct do return default_fx_drive()
+	f :: proc(v: loki.Value, name: string) -> f32 {
+		x, _ := loki.struct_field(v, name)
+		return f32(loki.as_float(x))
+	}
+	iv :: proc(v: loki.Value, name: string) -> i64 {
+		x, _ := loki.struct_field(v, name)
+		return loki.as_int(x)
+	}
+	bv :: proc(v: loki.Value, name: string) -> bool {
+		x, _ := loki.struct_field(v, name)
+		return loki.as_bool(x)
+	}
+	t := Fx_Type(clamp(iv(v, "type"), 0, i64(Fx_Type.Reverb)))
+	sp := Fx_Spec{
+		type            = t,
+		bypass          = bv(v, "bypass"),
+		mix             = clamp(f(v, "mix"), 0, 1),
+		drive           = clamp(f(v, "drive"), 0, 1),
+		drive_mode      = Drive_Mode(clamp(iv(v, "drive_mode"), 0, i64(Drive_Mode.Foldback))),
+		tone            = clamp(f(v, "tone"), 0, 1),
+		low_db          = clamp(f(v, "low_db"), -24, 24),
+		mid_db          = clamp(f(v, "mid_db"), -24, 24),
+		high_db         = clamp(f(v, "high_db"), -24, 24),
+		low_freq        = clamp(f(v, "low_freq") if f(v, "low_freq") > 0 else 120.0, 20, 1200),
+		mid_freq        = clamp(f(v, "mid_freq") if f(v, "mid_freq") > 0 else 1000.0, 80, 14000),
+		high_freq       = clamp(f(v, "high_freq") if f(v, "high_freq") > 0 else 6000.0, 1000, 18000),
+		mid_q           = clamp(f(v, "mid_q") if f(v, "mid_q") > 0 else 1.0, 0.2, 10.0),
+		threshold_db    = clamp(f(v, "threshold_db"), -60, 0),
+		ratio           = clamp(f(v, "ratio") if f(v, "ratio") > 0 else 4.0, 1.0, 40.0),
+		attack          = clamp(f(v, "attack") if f(v, "attack") > 0 else 0.01, 0.0005, 0.5),
+		release         = clamp(f(v, "release") if f(v, "release") > 0 else 0.12, 0.01, 2.0),
+		makeup_db       = clamp(f(v, "makeup_db"), -12, 24),
+		sidechain_track = int(iv(v, "sidechain_track")),
+		bits            = clamp(f(v, "bits") if f(v, "bits") > 0 else 8.0, 1.0, 24.0),
+		downsample      = clamp(f(v, "downsample") if f(v, "downsample") > 0 else 1.0, 1.0, 64.0),
+		rate            = clamp(f(v, "rate") if f(v, "rate") > 0 else 1.0, 0.02, 2000.0),
+		depth           = clamp(f(v, "depth"), 0, 1),
+		stereo_phase    = clamp(f(v, "stereo_phase"), 0, 1),
+		feedback        = clamp(f(v, "feedback"), -0.96, 0.96),
+		base_freq       = clamp(f(v, "base_freq") if f(v, "base_freq") > 0 else 400.0, 60.0, 4000.0),
+		stages          = int(clamp(iv(v, "stages") if iv(v, "stages") > 0 else 4, 2, 6)),
+		filter_mode     = Filter_Mode(clamp(iv(v, "filter_mode"), 0, i64(Filter_Mode.HighPass))),
+		cutoff          = clamp(f(v, "cutoff") if f(v, "cutoff") > 0 else 1200.0, 20.0, 18000.0),
+		resonance       = clamp(f(v, "resonance"), 0, 0.96),
+		lfo_rate        = clamp(f(v, "lfo_rate"), 0, 20.0),
+		lfo_depth       = clamp(f(v, "lfo_depth"), 0, 4.0),
+		env_depth       = clamp(f(v, "env_depth"), -4.0, 4.0),
+		width           = clamp(f(v, "width"), 0.0, 2.5),
+		mono_below_hz   = clamp(f(v, "mono_below_hz"), 0.0, 800.0),
+		time_l          = clamp(f(v, "time_l") if f(v, "time_l") > 0 else 0.375, 0.005, 2.0),
+		time_r          = clamp(f(v, "time_r") if f(v, "time_r") > 0 else 0.375, 0.005, 2.0),
+		damping         = clamp(f(v, "damping"), 0.0, 1.0),
+		ping_pong       = bv(v, "ping_pong"),
+		tempo_sync      = bv(v, "tempo_sync"),
+		depth_ms        = clamp(f(v, "depth_ms"), 0.0, 20.0),
+		base_ms         = clamp(f(v, "base_ms") if f(v, "base_ms") > 0 else 12.0, 0.25, 45.0),
+		room            = clamp(f(v, "room"), 0, 1),
+		pre_delay       = clamp(f(v, "pre_delay"), 0, 0.15),
+		low_cut         = clamp(f(v, "low_cut"), 0, 1000.0),
+	}
+	return sp
+}
+
+@(private)
+fx_chain_for :: proc(s: ^Synth, track_idx: int, create := false) -> ^[dynamic]Fx_Node {
+	if track_idx < 0 do return &s.master_fx
+	if create {
+		ensure_track(s, track_idx)
+	} else if track_idx >= len(s.tracks) {
+		return nil
+	}
+	return &s.tracks[track_idx].fx
 }
 
 @(private)
@@ -1631,6 +1860,161 @@ bind_natives :: proc(vm: ^loki.VM) {
 		return loki.bool_value(on)
 	})
 
+	// --- Per-Track & Master Stereo FX Rack ---
+	loki.vm_bind(vm, "loki_audio.fx_drive", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		dm := Drive_Mode(clamp(a[1].i, 0, i64(Drive_Mode.Foldback)))
+		return make_fx_value(vm, default_fx_drive(num(a[0]), dm, num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_eq", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_eq(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_comp", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_comp(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), int(a[5].i), num(a[6])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_crush", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_crush(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_tremolo", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_tremolo(num(a[0]), num(a[1]), num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_phaser", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_phaser(num(a[0]), num(a[1]), num(a[2]), num(a[3]), int(a[4].i), num(a[5])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_filter", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		fm := Filter_Mode(clamp(a[0].i, 0, i64(Filter_Mode.HighPass)))
+		return make_fx_value(vm, default_fx_filter(fm, num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_width", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_width(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_delay", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_delay(num(a[0]), num(a[1]), num(a[2]), num(a[3]), a[4].b, a[5].b, num(a[6])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_chorus", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_chorus(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_flanger", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_flanger(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_reverb", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_reverb(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+	})
+
+	bind(vm, "loki_audio.add_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr := int(a[0].i)
+		s := ensure_engine()
+		spec := fx_spec_of(a[1])
+		lock()
+		defer unlock()
+		chain := fx_chain_for(s, tr, create = true)
+		if chain^ == nil {
+			chain^ = make([dynamic]Fx_Node, 0, 4, runtime.heap_allocator())
+		}
+		s.next_handle_id += 1
+		id := s.next_handle_id
+		node: Fx_Node
+		fx_node_init(&node, id, spec)
+		append(chain, node)
+		return loki.int_value(i64(id))
+	})
+	bind(vm, "loki_audio.set_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		tr := int(a[0].i)
+		fx_id := int(a[1].i)
+		spec := fx_spec_of(a[2])
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return {}
+		for &n in chain^ {
+			if n.id == fx_id {
+				// Preserve buffer state when type matches; re-init if type changed
+				if n.spec.type != spec.type {
+					fx_node_destroy(&n)
+					fx_node_init(&n, fx_id, spec)
+				} else {
+					fx_node_configure(&n, spec)
+				}
+				break
+			}
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.bypass_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		tr := int(a[0].i)
+		fx_id := int(a[1].i)
+		byp := a[2].b
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return {}
+		for &n in chain^ {
+			if n.id == fx_id {
+				n.spec.bypass = byp
+				break
+			}
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.remove_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		tr := int(a[0].i)
+		fx_id := int(a[1].i)
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return {}
+		for i := 0; i < len(chain^); i += 1 {
+			if chain^[i].id == fx_id {
+				fx_node_destroy(&chain^[i])
+				ordered_remove(chain, i)
+				break
+			}
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.clear_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		tr := int(a[0].i)
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return {}
+		for &n in chain^ do fx_node_destroy(&n)
+		clear(chain)
+		return {}
+	})
+	bind(vm, "loki_audio.fx_count", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.int_value(0)
+		tr := int(a[0].i)
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return loki.int_value(0)
+		return loki.int_value(i64(len(chain^)))
+	})
+	bind(vm, "loki_audio.add_master_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		spec := fx_spec_of(a[0])
+		lock()
+		defer unlock()
+		s.next_handle_id += 1
+		id := s.next_handle_id
+		node: Fx_Node
+		fx_node_init(&node, id, spec)
+		append(&s.master_fx, node)
+		return loki.int_value(i64(id))
+	})
+	bind(vm, "loki_audio.clear_master_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		for &n in syn.master_fx do fx_node_destroy(&n)
+		clear(&syn.master_fx)
+		unlock()
+		return {}
+	})
+
 	// --- Mix, Clock & Offline Rendering ---
 	bind(vm, "loki_audio.reverb", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		s := ensure_engine()
@@ -2185,7 +2569,7 @@ render :: proc(out: []f32) {
 			if mp.active do midi_player_step(s, &mp)
 		}
 
-		// 4. Step per-track volume fades and meter decay
+		// 4. Step per-track volume fades, meter decay, and reset stereo track buses
 		for &tr in s.tracks {
 			if tr.vol_rate != 0 {
 				tr.volume += tr.vol_rate
@@ -2196,11 +2580,12 @@ render :: proc(out: []f32) {
 				}
 			}
 			tr.meter *= 0.9995
+			tr.bus_l = 0
+			tr.bus_r = 0
+			tr.rev_send_acc = 0
 		}
 
-		l, r, send: f32
-
-		// 5. Polyphonic 3-oscillator synth voices
+		// 5. Polyphonic synth voices -> per-track stereo bus
 		for &v in s.voices {
 			if !v.active do continue
 			if v.track < 0 || v.track >= len(s.tracks) {
@@ -2210,18 +2595,15 @@ render :: proc(out: []f32) {
 			tr := &s.tracks[v.track]
 			x := synth_voice_sample(s, &v, tr)
 			if x == 0 do continue
-			if tr.mute || (any_solo && !tr.solo) do continue
-			x *= tr.volume
-			if abs(x) > tr.meter do tr.meter = abs(x)
 			pan := tr.pan if tr.pan_set else v.timbre.pan
 			angle := (pan + 1) * math.PI / 4
-			l += x * math.cos(angle)
-			r += x * math.sin(angle)
+			tr.bus_l += x * math.cos(angle)
+			tr.bus_r += x * math.sin(angle)
 			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else v.timbre.reverb
-			send += x * rev_amt
+			tr.rev_send_acc += x * rev_amt
 		}
 
-		// 6. Wave sample & loop voices (routed through track mixer & reverb)
+		// 6. Wave sample & loop voices -> per-track stereo bus
 		for &sv in s.sample_voices {
 			if !sv.active do continue
 			if sv.track < 0 || sv.track >= len(s.tracks) {
@@ -2231,27 +2613,45 @@ render :: proc(out: []f32) {
 			tr := &s.tracks[sv.track]
 			sl, sr := sample_voice_render(s, &sv)
 			if sl == 0 && sr == 0 do continue
-			if tr.mute || (any_solo && !tr.solo) do continue
-			sl *= tr.volume
-			sr *= tr.volume
-			if tr.drive > 0 {
-				sl = shape(sl, tr.drive)
-				sr = shape(sr, tr.drive)
-			}
-			peak := max(abs(sl), abs(sr))
-			if peak > tr.meter do tr.meter = peak
 			if tr.pan_set {
 				angle := (tr.pan + 1) * math.PI / 4
 				sl *= math.cos(angle) * 1.41421356
 				sr *= math.sin(angle) * 1.41421356
 			}
-			l += sl
-			r += sr
+			tr.bus_l += sl
+			tr.bus_r += sr
 			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else tr.timbre.reverb
-			if rev_amt > 0 do send += (sl + sr) * 0.5 * rev_amt
+			if rev_amt > 0 do tr.rev_send_acc += (sl + sr) * 0.5 * rev_amt
 		}
 
-		// 7. Shared stereo Freeverb + master volume + master distortion + soft clipper
+		// 7. Capture live pre-FX sidechain peak on all tracks (supports muted ghost kicks & any track order)
+		for &tr in s.tracks {
+			tr.sc_level = max(abs(tr.bus_l), abs(tr.bus_r)) * tr.volume
+		}
+
+		// 8. Run per-track distortion & ordered FX chains, apply volume/mute/solo, sum to master bus
+		l, r, send: f32
+		for &tr in s.tracks {
+			tl := tr.bus_l
+			tr_s := tr.bus_r
+			if tr.drive > 0 {
+				tl = shape(tl, tr.drive)
+				tr_s = shape(tr_s, tr.drive)
+			}
+			if len(tr.fx) > 0 {
+				fx_chain_process(s, &tr.fx, &tl, &tr_s)
+			}
+			tl *= tr.volume
+			tr_s *= tr.volume
+			if tr.mute || (any_solo && !tr.solo) do continue
+			peak := max(abs(tl), abs(tr_s))
+			if peak > tr.meter do tr.meter = peak
+			l += tl
+			r += tr_s
+			send += tr.rev_send_acc * tr.volume
+		}
+
+		// 9. Shared stereo Freeverb + master volume + master drive + master FX chain + soft clipper
 		if send != 0 || s.rev.wet > 0 {
 			rl, rr := reverb_sample(&s.rev, send)
 			l += rl
@@ -2262,6 +2662,9 @@ render :: proc(out: []f32) {
 		if s.master_drive > 0 {
 			l = shape(l, s.master_drive)
 			r = shape(r, s.master_drive)
+		}
+		if len(s.master_fx) > 0 {
+			fx_chain_process(s, &s.master_fx, &l, &r)
 		}
 		out[i] = soft_clip(l)
 		out[i + 1] = soft_clip(r)

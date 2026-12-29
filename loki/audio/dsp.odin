@@ -196,6 +196,12 @@ Track :: struct {
 	sustain_pedal:   bool,
 	arp:             [2]f32,
 	meter:           f32,
+	// Per-track stereo FX rack & mix bus
+	fx:              [dynamic]Fx_Node,
+	bus_l:           f32,
+	bus_r:           f32,
+	rev_send_acc:    f32,
+	sc_level:        f32,
 }
 
 @(private) Comb    :: struct { buf: []f32, idx: int, store: f32 }
@@ -636,9 +642,8 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 		x *= t.volume * 0.55
 	}
 
-	// Warm analog distortion (voice-level drive)
-	drv := tr.drive if tr.drive >= 0 else t.drive
-	if drv > 0 do x = shape(x, drv)
+	// Voice-level timbre distortion (track-level tr.drive runs on the track stereo bus)
+	if tr.drive < 0 && t.drive > 0 do x = shape(x, t.drive)
 
 	return x
 }

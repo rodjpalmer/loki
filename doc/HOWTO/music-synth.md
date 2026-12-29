@@ -2,7 +2,7 @@
 
 `loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
 
-Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, and `examples/synth/percussion.loki` is a full physical-modeling drum & percussion studio.
+Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/synth/percussion.loki` is a physical-modeling percussion studio, and `examples/synth/fx_rack.loki` demonstrates the full 11-FX per-track and master rack.
 
 ## Playing a Note & Building a 3-Oscillator Timbre
 
@@ -163,6 +163,37 @@ void main() {
 ```
 
 `examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device.
+
+## Per-Track & Master Stereo FX Rack
+
+Attach any ordered chain of effects to individual tracks (`add_fx(track, ...)`) or the master bus (`add_master_fx(...)`). Buffers for delay, chorus, and per-track reverb allocate lazily, and `fx_comp` can sidechain off any other track (including a muted ghost kick!):
+
+```c
+import "loki:audio";
+
+void main() {
+    audio.set_music_bpm(120, 4);
+
+    // Track 0: punchy physical kick with tight EQ + Tube drive
+    audio.set_instrument(0, audio.modal_kick());
+    audio.add_fx(0, audio.fx_eq(3.0, -2.0, 1.5, 90, 400, 4000));
+    audio.add_fx(0, audio.fx_drive(0.25, .Tube, 0.75));
+
+    // Track 1: lush pad ducked by Track 0's kick + stereo chorus + ping-pong delay + hall reverb
+    audio.set_instrument(1, audio.analog_timbre());
+    audio.add_fx(1, audio.fx_comp(-24.0, 8.0, 0.005, 0.18, 0.0, 0));     // sidechain_track = 0!
+    audio.add_fx(1, audio.fx_chorus(0.7, 3.5, 12.0, 0.15, 0.45));
+    audio.add_fx(1, audio.fx_delay(0.75, 0.75, 0.42, 0.40, true, true, 0.30)); // dotted-8th ping-pong
+    int rev_id = audio.add_fx(1, audio.fx_reverb(0.82, 0.35, 0.35, 0.02, 180.0));
+
+    // Master glue compressor + stereo width with mono bass below 110 Hz
+    audio.add_master_fx(audio.fx_width(1.20, 110.0));
+    audio.add_master_fx(audio.fx_comp(-10.0, 2.5, 0.015, 0.15, 1.5));
+
+    // Toggle any slot live without clicks:
+    audio.bypass_fx(1, rev_id, false);
+}
+```
 
 ## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
 
