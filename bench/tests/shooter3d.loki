@@ -5,9 +5,9 @@ import "std:mixer";
 import "std:shooter3d";
 import "std:vec3";
 
-test "shooter3d: all 9 built-in presets" {
+test "shooter3d: all 27 built-in presets" {
     string[] names = shooter3d.preset_names();
-    assert(names.len == 9);
+    assert(names.len == 27);
     for (int i = 0; i < names.len; i++) {
         shooter3d.Weapon w = shooter3d.preset(names[i]);
         assert(w.name == names[i]);
@@ -189,4 +189,70 @@ test "shooter3d: audio rapid-fire stays clean, non-clipping, and decays to silen
     }
     assert(tail_peak < 0.02);
     audio.stop_all();
+}
+
+test "shooter3d: homing missile steers toward off-axis target" {
+    shooter3d.Target[] ts = [
+        shooter3d.Target{.id = 99, .pos = vec3.of(3.5, 1.0, -14.0), .radius = 0.7, .height = 1.8},
+    ];
+    shooter3d.System sys = shooter3d.system(
+        shooter3d.on_plane(0.0), 31,
+        fn() -> shooter3d.Target[] { return ts; }
+    );
+
+    // Fire straight ahead (-Z) while target is 3.5m to the right (+X): homing must curve into it!
+    sys.fire(shooter3d.homing_missile(), vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 0.0, -1.0));
+    bool hit_target = false;
+    for (int i = 0; i < 60; i++) {
+        sys.update(0.02);
+        shooter3d.Impact[] imps = sys.take_impacts();
+        for (int k = 0; k < imps.len; k++) {
+            if (imps[k].target_id == 99) hit_target = true;
+        }
+    }
+    assert(hit_target);
+}
+
+test "shooter3d: gauss_cannon hold-to-charge and shock_rifle combo detonation" {
+    shooter3d.Target[] ts = [
+        shooter3d.Target{.id = 5, .pos = vec3.of(2.0, 1.0, -7.0), .radius = 0.6, .height = 1.8},
+    ];
+    shooter3d.System sys = shooter3d.system(
+        shooter3d.on_plane(0.0), 37,
+        fn() -> shooter3d.Target[] { return ts; }
+    );
+
+    // 1. Hold-to-charge Gauss Cannon: holding charges without firing, release fires scaled shot
+    shooter3d.Gun g = shooter3d.gun(shooter3d.gauss_cannon());
+    assert(!g.trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), true, 0.40).fired);
+    assert(g.charging && g.charge > 0.5);
+    assert(g.trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), false, 0.02).fired);
+    assert(!g.charging && g.charge == 0.0);
+
+    // 2. Shock Rifle alt-fire launches Shock Orb, primary beam shoots it mid-air for a Shock Combo!
+    sys.clear();
+    shooter3d.Gun sr = shooter3d.gun(shooter3d.shock_rifle());
+    assert(sr.has_alt && sr.alt.name == "shock_orb");
+    assert(sr.alt_trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), true).fired);
+    for (int i = 0; i < 20; i++) sys.update(0.02); // orb travels ~6.4m ahead
+    assert(sys.projectiles.len == 1 && sys.projectiles[0].weapon.combo_orb);
+
+    assert(sr.trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), true, 0.02).fired);
+    shooter3d.Impact[] imps = sys.take_impacts();
+    bool saw_combo = false;
+    bool splash_hit_5 = false;
+    for (int i = 0; i < imps.len; i++) {
+        if (imps[i].weapon == "shock_combo") saw_combo = true;
+        if (imps[i].target_id == 5 && imps[i].is_splash) splash_hit_5 = true;
+    }
+    assert(saw_combo && splash_hit_5);
+
+    // 3. Alt-mode toggle (MMB / Q switch): trigger() switches cleanly to alt weapon
+    sys.clear();
+    assert(!sr.alt_mode && sr.current().name == "shock_rifle");
+    assert(sr.toggle_alt() && sr.alt_mode && sr.current().name == "shock_orb");
+    sr.cooldown = 0.0;
+    assert(sr.trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), true, 0.02).fired);
+    assert(sys.projectiles.len == 1 && sys.projectiles[0].weapon.name == "shock_orb");
+    assert(!sr.toggle_alt() && sr.current().name == "shock_rifle");
 }

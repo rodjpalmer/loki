@@ -61,6 +61,10 @@ struct Weapon {
     int        bounces;          // wall/floor bounces before detonating or sticking
     float      bounce_damp;      // speed multiplier kept on each bounce (0..1)
     float      stick_time;       // > 0: sticks to surface/target for this long before popping (goo!)
+    float      homing;           // > 0: steering rate (rad/s) toward nearest Target in forward cone
+    float      charge_time;      // > 0: hold-to-charge seconds before releasing to fire
+    bool       combo_orb;        // true: active projectile can be shot mid-air by a combo_trigger beam
+    bool       combo_trigger;    // true: hitscan/beam detonates active combo_orb projectiles in a Shock Combo!
 
     // Damage & feel
     float      damage;
@@ -772,26 +776,549 @@ Weapon goo() {
     };
 }
 
+// --- Additional Ballistic, Heavy, Sci-Fi, Arena & Fantasy Prefabs ---
+
+Weapon minigun() {
+    return bullet() with {
+        name         = "minigun",
+        fire_rate    = 18.0,
+        spread_deg   = 3.2,
+        damage       = 9.0,
+        knockback    = 1.4,
+        recoil_kick  = 0.008,
+        camera_shake = 0.05,
+        mag_size     = 100,
+        reload_time  = 2.4,
+        color_core   = 0xFFF8D0,
+        color_outer  = 0xFF9624,
+        trail_life   = 0.07,
+        sound_pitch  = 0.88,
+    };
+}
+
+Weapon grenade_launcher() {
+    return rocket() with {
+        name             = "grenade_launcher",
+        fire_rate        = 1.35,
+        speed            = 24.0,
+        gravity          = 18.0,
+        drag             = 0.08,
+        radius           = 0.14,
+        max_life         = 2.4,
+        bounces          = 3,
+        bounce_damp      = 0.58,
+        damage           = 90.0,
+        splash_radius    = 5.2,
+        splash_damage    = 80.0,
+        knockback        = 15.0,
+        mag_size         = 6,
+        reload_time      = 2.0,
+        visual           = .Sphere,
+        trail            = .Smoke,
+        color_core       = 0xFFD060,
+        color_outer      = 0xFF5A18,
+        size             = 0.14,
+        glow             = 1.35,
+        explosion_radius = 4.0,
+        sound            = .Rocket,
+        sound_pitch      = 1.12,
+    };
+}
+
+Weapon flak_cannon() {
+    return Weapon{
+        .name             = "flak_cannon",
+        .mode             = .Projectile,
+        .pellets          = 9,
+        .spread_deg       = 6.4,
+        .fire_rate        = 1.2,
+        .speed            = 44.0,
+        .gravity          = 9.0,
+        .drag             = 0.05,
+        .radius           = 0.08,
+        .max_life         = 2.2,
+        .bounces          = 2,
+        .bounce_damp      = 0.72,
+        .damage           = 14.0,
+        .knockback        = 2.4,
+        .recoil_kick      = 0.052,
+        .camera_shake     = 0.26,
+        .mag_size         = 8,
+        .reload_time      = 1.9,
+        .ammo_per_shot    = 1,
+        .visual           = .Shard,
+        .trail            = .Droplets,
+        .color_core       = 0xFFE088,
+        .color_outer      = 0xFF7018,
+        .size             = 0.065,
+        .glow             = 1.9,
+        .smoke_interval   = 0.04,
+        .light_power      = 1.8,
+        .light_range      = 7.0,
+        .impact_sparks    = 10,
+        .impact_size      = 0.028,
+        .impact_speed     = 8.0,
+        .impact_life      = 0.28,
+        .sound            = .Shotgun,
+        .sound_pitch      = 0.92,
+        .sound_gain       = 1.0,
+    };
+}
+
+Weapon sniper() {
+    return bullet() with {
+        name          = "sniper",
+        spread_deg    = 0.0,
+        fire_rate     = 0.85,
+        range         = 260.0,
+        pierce        = 2,
+        damage        = 85.0,
+        knockback     = 9.5,
+        recoil_kick   = 0.06,
+        camera_shake  = 0.30,
+        mag_size      = 5,
+        reload_time   = 2.0,
+        color_core    = 0xFFFFFF,
+        color_outer   = 0xFFD278,
+        trail_width   = 0.026,
+        trail_life    = 0.42,
+        impact_sparks = 28,
+        sound         = .Shotgun,
+        sound_pitch   = 1.25,
+    };
+}
+
+Weapon nailgun() {
+    return laser_bolt() with {
+        name          = "nailgun",
+        fire_rate     = 12.5,
+        spread_deg    = 1.8,
+        speed         = 56.0,
+        gravity       = 2.4,
+        bounces       = 0,
+        damage        = 13.0,
+        knockback     = 1.8,
+        mag_size      = 40,
+        reload_time   = 1.5,
+        color_core    = 0xE4ECF4,
+        color_outer   = 0x8EA4BA,
+        size          = 0.028,
+        length        = 0.65,
+        glow          = 0.8,
+        light_power   = 0.6,
+        impact_sparks = 10,
+        sound         = .Bullet,
+        sound_pitch   = 1.18,
+    };
+}
+
+Weapon crossbow() {
+    return laser_bolt() with {
+        name          = "crossbow",
+        fire_rate     = 1.1,
+        spread_deg    = 0.2,
+        speed         = 66.0,
+        gravity       = 4.8,
+        bounces       = 0,
+        stick_time    = 8.0,
+        max_life      = 10.0,
+        damage        = 65.0,
+        knockback     = 8.0,
+        recoil_kick   = 0.032,
+        camera_shake  = 0.16,
+        mag_size      = 6,
+        reload_time   = 1.7,
+        color_core    = 0xFFF0C0,
+        color_outer   = 0xFF8822,
+        size          = 0.038,
+        length        = 1.05,
+        glow          = 1.8,
+        sound         = .Laser,
+        sound_pitch   = 0.78,
+    };
+}
+
+Weapon flamethrower() {
+    return Weapon{
+        .name             = "flamethrower",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 5.2,
+        .fire_rate        = 16.0,
+        .speed            = 16.5,
+        .gravity          = -2.4,
+        .drag             = 1.55,
+        .radius           = 0.22,
+        .max_life         = 0.68,
+        .bounces          = 0,
+        .damage           = 6.5,
+        .splash_radius    = 1.6,
+        .splash_damage    = 4.5,
+        .knockback        = 0.8,
+        .recoil_kick      = 0.004,
+        .camera_shake     = 0.04,
+        .mag_size         = 0,
+        .visual           = .Sphere,
+        .trail            = .Smoke,
+        .color_core       = 0xFFF090,
+        .color_outer      = 0xFF4C12,
+        .size             = 0.20,
+        .glow             = 2.1,
+        .pulse_speed      = 22.0,
+        .smoke_interval   = 0.06,
+        .light_power      = 1.8,
+        .light_range      = 8.0,
+        .impact_sparks    = 12,
+        .impact_size      = 0.055,
+        .impact_speed     = 4.5,
+        .impact_life      = 0.35,
+        .sound            = .BeamHum,
+        .sound_pitch      = 0.72,
+        .sound_gain       = 0.75,
+    };
+}
+
+Weapon cryo_beam() {
+    return laser_beam() with {
+        name        = "cryo_beam",
+        range       = 65.0,
+        damage      = 6.0,
+        knockback   = 0.4,
+        color_core  = 0xF0FCFF,
+        color_outer = 0x42D4FF,
+        trail_width = 0.068,
+        sound       = .Lightning,
+        sound_pitch = 1.25,
+    };
+}
+
+Weapon sonic_cannon() {
+    return Weapon{
+        .name             = "sonic_cannon",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 0.0,
+        .fire_rate        = 1.5,
+        .speed            = 42.0,
+        .gravity          = 0.0,
+        .drag             = 0.15,
+        .radius           = 0.34,
+        .max_life         = 2.0,
+        .bounces          = 1,
+        .bounce_damp      = 0.85,
+        .damage           = 24.0,
+        .splash_radius    = 4.2,
+        .splash_damage    = 18.0,
+        .knockback        = 24.0,
+        .recoil_kick      = 0.045,
+        .camera_shake     = 0.25,
+        .mag_size         = 10,
+        .reload_time      = 1.6,
+        .ammo_per_shot    = 1,
+        .visual           = .Ring,
+        .trail            = .None,
+        .color_core       = 0xE8F4FF,
+        .color_outer      = 0x70A8FF,
+        .size             = 0.36,
+        .glow             = 2.0,
+        .light_power      = 1.8,
+        .light_range      = 9.0,
+        .impact_sparks    = 24,
+        .impact_size      = 0.045,
+        .impact_speed     = 11.0,
+        .impact_life      = 0.42,
+        .explosion_radius = 3.2,
+        .sound            = .Rocket,
+        .sound_pitch      = 1.35,
+        .sound_gain       = 0.9,
+    };
+}
+
+Weapon bfg() {
+    return Weapon{
+        .name             = "bfg",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 0.0,
+        .fire_rate        = 0.55,
+        .speed            = 16.0,
+        .gravity          = 0.0,
+        .drag             = 0.0,
+        .radius           = 0.38,
+        .max_life         = 8.0,
+        .bounces          = 0,
+        .damage           = 200.0,
+        .splash_radius    = 9.5,
+        .splash_damage    = 150.0,
+        .knockback        = 22.0,
+        .recoil_kick      = 0.085,
+        .camera_shake     = 0.55,
+        .mag_size         = 3,
+        .reload_time      = 2.8,
+        .ammo_per_shot    = 1,
+        .visual           = .Sphere,
+        .trail            = .Droplets,
+        .color_core       = 0xF0FFF0,
+        .color_outer      = 0x26FF48,
+        .size             = 0.42,
+        .glow             = 2.8,
+        .pulse_speed      = 14.0,
+        .smoke_interval   = 0.04,
+        .light_power      = 3.4,
+        .light_range      = 16.0,
+        .impact_sparks    = 120,
+        .impact_size      = 0.09,
+        .impact_speed     = 16.0,
+        .impact_life      = 1.0,
+        .explosion_radius = 7.2,
+        .sound            = .Rail,
+        .sound_pitch      = 0.62,
+        .sound_gain       = 1.0,
+    };
+}
+
+Weapon cluster_mortar() {
+    return goo() with {
+        name          = "cluster_mortar",
+        pellets       = 5,
+        spread_deg    = 7.2,
+        fire_rate     = 1.0,
+        speed         = 22.0,
+        stick_time    = 4.8,
+        damage        = 20.0,
+        splash_damage = 32.0,
+        recoil_kick   = 0.045,
+        camera_shake  = 0.22,
+        mag_size      = 8,
+        color_core    = 0xD8FF48,
+        color_outer   = 0x62E818,
+    };
+}
+
+Weapon homing_missile() {
+    return rocket() with {
+        name          = "homing_missile",
+        fire_rate     = 0.95,
+        speed         = 28.0,
+        gravity       = 0.0,
+        homing        = 4.4,
+        max_life      = 7.0,
+        color_core    = 0xFFE4B0,
+        color_outer   = 0xFF3E28,
+        sound_pitch   = 1.08,
+    };
+}
+
+Weapon needler() {
+    return Weapon{
+        .name             = "needler",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 2.6,
+        .fire_rate        = 11.0,
+        .speed            = 30.0,
+        .gravity          = 0.0,
+        .drag             = 0.0,
+        .radius           = 0.08,
+        .max_life         = 4.5,
+        .bounces          = 0,
+        .stick_time       = 1.35,
+        .homing           = 5.2,
+        .damage           = 10.0,
+        .splash_radius    = 1.6,
+        .splash_damage    = 18.0,
+        .knockback        = 2.0,
+        .recoil_kick      = 0.010,
+        .camera_shake     = 0.05,
+        .mag_size         = 24,
+        .reload_time      = 1.5,
+        .ammo_per_shot    = 1,
+        .visual           = .Shard,
+        .trail            = .Droplets,
+        .color_core       = 0xFFD8FF,
+        .color_outer      = 0xFF32C8,
+        .size             = 0.06,
+        .glow             = 2.2,
+        .smoke_interval   = 0.06,
+        .light_power      = 1.2,
+        .light_range      = 5.5,
+        .impact_sparks    = 18,
+        .impact_size      = 0.032,
+        .impact_speed     = 7.0,
+        .impact_life      = 0.36,
+        .explosion_radius = 1.0,
+        .sound            = .Plasma,
+        .sound_pitch      = 1.32,
+        .sound_gain       = 0.78,
+    };
+}
+
+Weapon shock_orb() {
+    return plasma() with {
+        name             = "shock_orb",
+        fire_rate        = 1.6,
+        speed            = 16.0,
+        radius           = 0.24,
+        max_life         = 5.0,
+        combo_orb        = true,
+        damage           = 42.0,
+        splash_radius    = 2.4,
+        splash_damage    = 30.0,
+        color_core       = 0xF8E8FF,
+        color_outer      = 0xB838FF,
+        size             = 0.24,
+        glow             = 2.5,
+        explosion_radius = 1.8,
+        sound            = .Plasma,
+        sound_pitch      = 0.82,
+    };
+}
+
+Weapon shock_rifle() {
+    return railgun() with {
+        name          = "shock_rifle",
+        fire_rate     = 1.4,
+        pierce        = 0,
+        combo_trigger = true,
+        damage        = 45.0,
+        knockback     = 7.5,
+        recoil_kick   = 0.032,
+        camera_shake  = 0.16,
+        mag_size      = 12,
+        reload_time   = 1.6,
+        trail         = .Beam,
+        color_core    = 0xFFF0FF,
+        color_outer   = 0xA832FF,
+        trail_width   = 0.042,
+        trail_life    = 0.32,
+        sound         = .Laser,
+        sound_pitch   = 0.90,
+    };
+}
+
+Weapon arcane_staff() {
+    return plasma() with {
+        name             = "arcane_staff",
+        fire_rate        = 2.8,
+        spread_deg       = 1.0,
+        speed            = 26.0,
+        homing           = 3.6,
+        damage           = 32.0,
+        splash_radius    = 2.0,
+        splash_damage    = 22.0,
+        mag_size         = 0,
+        color_core       = 0xFFF8D8,
+        color_outer      = 0x9B58FF,
+        size             = 0.17,
+        glow             = 2.4,
+        sound            = .Plasma,
+        sound_pitch      = 1.15,
+    };
+}
+
+Weapon fireball_tome() {
+    return grenade_launcher() with {
+        name             = "fireball_tome",
+        fire_rate        = 1.6,
+        speed            = 26.0,
+        gravity          = 9.5,
+        bounces          = 0,
+        damage           = 62.0,
+        splash_radius    = 4.0,
+        splash_damage    = 50.0,
+        mag_size         = 0,
+        color_core       = 0xFFF4A8,
+        color_outer      = 0xFF4810,
+        size             = 0.22,
+        glow             = 2.4,
+        explosion_radius = 3.2,
+        sound            = .Rocket,
+        sound_pitch      = 1.18,
+    };
+}
+
+Weapon gauss_cannon() {
+    return railgun() with {
+        name             = "gauss_cannon",
+        fire_rate        = 1.0,
+        charge_time      = 0.72,
+        pierce           = 6,
+        damage           = 140.0,
+        splash_radius    = 2.6,
+        splash_damage    = 65.0,
+        knockback        = 18.0,
+        recoil_kick      = 0.08,
+        camera_shake     = 0.45,
+        mag_size         = 4,
+        reload_time      = 2.2,
+        color_core       = 0xFFFCE0,
+        color_outer      = 0xFFB820,
+        trail_width      = 0.056,
+        trail_life       = 1.5,
+        explosion_radius = 2.4,
+        sound            = .Rail,
+        sound_pitch      = 0.76,
+    };
+}
+
+// Paired alt-fire weapon for weapons that have a classic secondary mode (right-click).
+bool has_alt_preset(string name) {
+    return name == "shock_rifle" || name == "flak_cannon" || name == "shotgun" || name == "goo" || name == "arcane_staff";
+}
+
+Weapon alt_preset(string name) {
+    switch (name) {
+        case "shock_rifle":  return shock_orb();
+        case "flak_cannon":  return grenade_launcher() with { name = "flak_shell", bounces = 0, speed = 28.0 };
+        case "shotgun":      return shotgun() with { name = "double_barrel", pellets = 18, spread_deg = 10.5, fire_rate = 0.75, recoil_kick = 0.085, camera_shake = 0.42 };
+        case "goo":          return cluster_mortar();
+        case "arcane_staff": return lightning_gun() with { name = "arcane_chain", color_outer = 0xB864FF };
+        default:             return preset(name);
+    }
+}
+
 string[] preset_names() {
     return [
         "bullet", "shotgun", "railgun",
         "laser_beam", "lightning_gun",
         "laser_bolt", "rocket", "plasma", "goo",
+        "minigun", "grenade_launcher", "flak_cannon", "sniper", "nailgun", "crossbow",
+        "flamethrower", "cryo_beam", "sonic_cannon", "bfg", "cluster_mortar",
+        "homing_missile", "needler", "shock_rifle", "shock_orb",
+        "arcane_staff", "fireball_tome", "gauss_cannon",
     ];
 }
 
 Weapon preset(string name) {
     switch (name) {
-        case "bullet":        return bullet();
-        case "shotgun":       return shotgun();
-        case "railgun":       return railgun();
-        case "laser_beam":    return laser_beam();
-        case "lightning_gun": return lightning_gun();
-        case "laser_bolt":    return laser_bolt();
-        case "rocket":        return rocket();
-        case "plasma":        return plasma();
-        case "goo":           return goo();
-        default:              return bullet();
+        case "bullet":           return bullet();
+        case "shotgun":          return shotgun();
+        case "railgun":          return railgun();
+        case "laser_beam":       return laser_beam();
+        case "lightning_gun":    return lightning_gun();
+        case "laser_bolt":       return laser_bolt();
+        case "rocket":           return rocket();
+        case "plasma":           return plasma();
+        case "goo":              return goo();
+        case "minigun":          return minigun();
+        case "grenade_launcher": return grenade_launcher();
+        case "flak_cannon":      return flak_cannon();
+        case "sniper":           return sniper();
+        case "nailgun":          return nailgun();
+        case "crossbow":         return crossbow();
+        case "flamethrower":     return flamethrower();
+        case "cryo_beam":        return cryo_beam();
+        case "sonic_cannon":     return sonic_cannon();
+        case "bfg":              return bfg();
+        case "cluster_mortar":   return cluster_mortar();
+        case "homing_missile":   return homing_missile();
+        case "needler":          return needler();
+        case "shock_rifle":      return shock_rifle();
+        case "shock_orb":        return shock_orb();
+        case "arcane_staff":     return arcane_staff();
+        case "fireball_tome":    return fireball_tome();
+        case "gauss_cannon":     return gauss_cannon();
+        default:                 return bullet();
     }
 }
 
@@ -962,6 +1489,38 @@ class System {
                 int steps = w.mode == .Hitscan ? (w.pierce + 1) : 1;
                 for (int s = 0; s < steps; s++) {
                     Hit h = _cast(seg_from, d, rem, hit_ids);
+                    // Shock Combo check: hitscan/beam with combo_trigger detonates active combo_orb projectiles mid-air!
+                    if (w.combo_trigger) {
+                        float max_orb_d = h.hit ? h.dist : rem;
+                        int hit_orb = -1;
+                        float best_orb_t = max_orb_d;
+                        for (int oi = 0; oi < projectiles.len; oi++) {
+                            Projectile orb = projectiles[oi];
+                            if (!orb.alive || !orb.weapon.combo_orb) continue;
+                            vec3.Vec3 to_orb = orb.pos.sub(seg_from);
+                            float proj_t = to_orb.dot(d);
+                            if (proj_t <= 0.0 || proj_t >= best_orb_t) continue;
+                            vec3.Vec3 closest = seg_from.along(d, proj_t);
+                            float hit_rad = max(orb.weapon.radius, 0.2) * 2.8;
+                            if (vec3.distance(closest, orb.pos) <= hit_rad) {
+                                best_orb_t = proj_t;
+                                hit_orb = oi;
+                            }
+                        }
+                        if (hit_orb >= 0) {
+                            Projectile orb = projectiles[hit_orb];
+                            end_pt = orb.pos;
+                            orb.alive = false;
+                            Weapon combo = w with {
+                                name = "shock_combo", damage = 140.0, splash_radius = 7.2, splash_damage = 135.0,
+                                knockback = 22.0, explosion_radius = 6.2, impact_sparks = 110,
+                                impact_size = 0.08, impact_speed = 15.0, impact_life = 0.9,
+                                color_core = 0xFFF4FF, color_outer = 0xC838FF,
+                            };
+                            _detonate(combo, orb.pos, d.negated(), d, -1);
+                            break;
+                        }
+                    }
                     if (!h.hit) {
                         end_pt = seg_from.along(d, rem);
                         break;
@@ -1066,8 +1625,43 @@ class System {
                 continue;
             }
 
-            // Integrate velocity & sweep raycast (prevents tunneling through thin walls)
+            // Integrate velocity (including optional homing steering!) & sweep raycast
             Weapon w = pr.weapon;
+            if (w.homing > 0.0 && targets != null) {
+                float cur_spd = pr.vel.length();
+                if (cur_spd > 0.1) {
+                    vec3.Vec3 cur_dir = pr.vel.scale(1.0 / cur_spd);
+                    Target[] ts = targets();
+                    float best_d = 90.0;
+                    vec3.Vec3 aim_target = vec3.zero();
+                    bool found = false;
+                    for (int ti = 0; ti < ts.len; ti++) {
+                        vec3.Vec3 tc = ts[ti].height > ts[ti].radius * 2.0
+                            ? ts[ti].pos.along(vec3.up(), ts[ti].height * 0.5)
+                            : ts[ti].pos;
+                        vec3.Vec3 to_t = tc.sub(pr.pos);
+                        float td = to_t.length();
+                        if (td < 0.1 || td >= best_d) continue;
+                        if (to_t.scale(1.0 / td).dot(cur_dir) > 0.15) {
+                            best_d = td;
+                            aim_target = tc;
+                            found = true;
+                        }
+                    }
+                    if (found) {
+                        vec3.Vec3 want = aim_target.sub(pr.pos).normalized();
+                        float ang = cur_dir.angle_to(want);
+                        float max_turn = w.homing * step_dt;
+                        if (ang > 0.001) {
+                            vec3.Vec3 axis = cur_dir.cross(want).normalized();
+                            if (axis.length2() > 0.001) {
+                                cur_dir = cur_dir.rotated(axis, min(ang, max_turn)).normalized();
+                                pr.vel = cur_dir.scale(cur_spd);
+                            }
+                        }
+                    }
+                }
+            }
             if (w.gravity != 0.0) pr.vel = pr.vel.along(vec3.of(0.0, -1.0, 0.0), w.gravity * step_dt);
             if (w.drag > 0.0) pr.vel = pr.vel.scale(max(0.0, 1.0 - w.drag * step_dt));
 
@@ -1205,27 +1799,70 @@ System system(Raycaster ray, int seed = 1, TargetSource targets = null) {
 
 class Gun {
     Weapon weapon;
+    Weapon alt;
+    bool   has_alt;
+    bool   alt_mode;        // true: trigger() fires `alt` instead of `weapon` (toggled by key / middle mouse)
+    float  ads;             // 0..1 Aim Down Sights tightness (reduces spread_deg smoothly)
     float  cooldown;
+    float  alt_cooldown;
     int    ammo;
     bool   reloading;
     float  reload_left;
+    float  charge;          // 0..1 hold-to-charge progress (when weapon.charge_time > 0)
+    bool   charging;
 
     void equip(Weapon w) {
-        weapon      = w;
-        cooldown    = 0.0;
-        ammo        = w.mag_size > 0 ? w.mag_size : 0;
-        reloading   = false;
-        reload_left = 0.0;
+        weapon       = w;
+        has_alt      = has_alt_preset(w.name);
+        alt          = has_alt ? alt_preset(w.name) : w;
+        alt_mode     = false;
+        ads          = 0.0;
+        cooldown     = 0.0;
+        alt_cooldown = 0.0;
+        ammo         = w.mag_size > 0 ? w.mag_size : 0;
+        reloading    = false;
+        reload_left  = 0.0;
+        charge       = 0.0;
+        charging     = false;
+    }
+
+    bool toggle_alt() {
+        if (!has_alt) return false;
+        alt_mode = !alt_mode;
+        charge = 0.0;
+        charging = false;
+        return alt_mode;
+    }
+
+    void set_alt(bool on) {
+        alt_mode = has_alt && on;
+    }
+
+    void set_ads(float amount) {
+        ads = clamp(amount, 0.0, 1.0);
+    }
+
+    Weapon current() {
+        return (alt_mode && has_alt) ? alt : weapon;
+    }
+
+    void equip_pair(Weapon primary, Weapon secondary) {
+        equip(primary);
+        alt     = secondary;
+        has_alt = true;
     }
 
     void start_reload() {
         if (weapon.mag_size <= 0 || reloading || ammo >= weapon.mag_size) return;
         reloading = true;
         reload_left = weapon.reload_time > 0.0 ? weapon.reload_time : 1.2;
+        charge = 0.0;
+        charging = false;
     }
 
     void tick(float dt) {
         if (cooldown > 0.0) cooldown = max(0.0, cooldown - dt);
+        if (alt_cooldown > 0.0) alt_cooldown = max(0.0, alt_cooldown - dt);
         if (reloading) {
             reload_left -= dt;
             if (reload_left <= 0.0) {
@@ -1236,11 +1873,8 @@ class Gun {
         }
     }
 
-    FireResult trigger(System sys, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir, bool held, float dt) {
-        tick(dt);
-        if (!held || reloading || cooldown > 0.0) return FireResult{};
-
-        int cost = weapon.ammo_per_shot > 0 ? weapon.ammo_per_shot : 1;
+    FireResult _commit_fire(System sys, Weapon w, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir, bool is_alt) {
+        int cost = w.ammo_per_shot > 0 ? w.ammo_per_shot : 1;
         if (weapon.mag_size > 0) {
             if (ammo < cost) {
                 start_reload();
@@ -1248,12 +1882,54 @@ class Gun {
             }
             ammo -= cost;
         }
-
-        float rate = weapon.fire_rate > 0.0 ? weapon.fire_rate : 4.0;
-        cooldown = 1.0 / rate;
-        FireResult res = sys.fire_from(weapon, muzzle, eye, aim_dir);
+        float rate = w.fire_rate > 0.0 ? w.fire_rate : 4.0;
+        if (is_alt) alt_cooldown = 1.0 / rate;
+        else cooldown = 1.0 / rate;
+        Weapon fired_w = ads > 0.01 ? (w with { spread_deg = w.spread_deg * lerp(1.0, 0.35, ads) }) : w;
+        FireResult res = sys.fire_from(fired_w, muzzle, eye, aim_dir);
         if (weapon.mag_size > 0 && ammo <= 0) start_reload();
         return res;
+    }
+
+    FireResult trigger(System sys, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir, bool held, float dt) {
+        tick(dt);
+        Weapon active = current();
+        if (reloading || cooldown > 0.0) {
+            if (!held) { charge = 0.0; charging = false; }
+            return FireResult{};
+        }
+
+        // Hold-to-charge weapons (e.g. Gauss Cannon): hold to charge 0..1, release to fire!
+        if (active.charge_time > 0.0) {
+            if (held) {
+                charging = true;
+                charge = min(1.0, charge + dt / active.charge_time);
+                return FireResult{};
+            } else if (charging) {
+                float c = charge;
+                charge = 0.0;
+                charging = false;
+                if (c >= 0.25) {
+                    Weapon scaled = active with {
+                        damage        = active.damage * (0.35 + 0.65 * c),
+                        splash_damage = active.splash_damage * (0.35 + 0.65 * c),
+                        knockback     = active.knockback * (0.4 + 0.6 * c),
+                        trail_width   = active.trail_width * (0.5 + 0.5 * c),
+                    };
+                    return _commit_fire(sys, scaled, muzzle, eye, aim_dir, false);
+                }
+            }
+            return FireResult{};
+        }
+
+        if (!held) return FireResult{};
+        return _commit_fire(sys, active, muzzle, eye, aim_dir, false);
+    }
+
+    // Secondary / Alt-fire (e.g. right-click Shock Orb, Flak Grenade, Double-Barrel Blast).
+    FireResult alt_trigger(System sys, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir, bool held) {
+        if (!has_alt || !held || reloading || alt_cooldown > 0.0) return FireResult{};
+        return _commit_fire(sys, alt, muzzle, eye, aim_dir, true);
     }
 }
 

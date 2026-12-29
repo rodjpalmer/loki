@@ -33,6 +33,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:sfx`](#stdsfx) | arcade sounds in one call: jump, laser, coin, explosion... |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
+| [`std:tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes, numbers that rise |
 
 ## `std:strings`
 
@@ -888,6 +889,51 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
 
+## `std:tween`
+
+```c
+import "std:tween";
+```
+
+What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. Only `Popups.draw` needs a window. The result is the same at any frame rate.
+
+| `Tween` | Notes |
+|---|---|
+| `Tween tween(float from, float to, float seconds, math.Ease curve = .QuadOut, float delay = 0)` | from one value to another. The curves are those of [`loki:math`](math.md) |
+| `Tween sway(float from, float to, float seconds, math.Ease curve = .SineInOut)` | there and back, again and again |
+| `float update(float dt)`, `float value`, `bool done` | moves it on, and gives the value |
+| `void go(float target, float time = 0)` | from where it is now to somewhere else. 0: as long as the last time |
+| `void restart()` | with its delay |
+| `float from`, `to`, `seconds`, `delay`, `math.Ease curve`, `bool loops`, `back` | may be changed. `back`: every other time the way back |
+
+| `Spring`, from `spring(float at, float speed = 3, float bounce = 0.6)` | Notes |
+|---|---|
+| `float update(float dt)`, `float value`, `vel` | goes to `target`, past it, and settles |
+| `float target` | may change at any time |
+| `void kick(float far)` | a push that takes it about so far |
+| `void set(float to)`, `bool still(float within = 0.001)` | there at once; whether it has settled |
+| `float speed`, `bounce` | swings a second; 0 goes straight there, towards 1 it swings for long |
+
+| `Clock`, from `clock()` | Notes |
+|---|---|
+| `float pass(float dt)` | how much of `dt` passes in the game: 0 while it stands still |
+| `void stop(float seconds)` | stands still. The longest of several counts |
+| `void slow(float times, float seconds)` | slow motion for so many real seconds, then back to full speed |
+| `float alpha(float tick_alpha)`, `bool stopped()` | `alpha` is what to draw with, so that nothing trembles in a stop |
+| `float now`, `void clear()` | seconds of the game; back to normal |
+
+| `Flash`, from `flash(float seconds = 0.12)` | Notes |
+|---|---|
+| `void hit()`, `void update(float dt)`, `bool on()` | draw it in white while `on` |
+| `float amount()`, `bool blinks(float times = 8)` | from 1 down to 0; on and off, so many times a second |
+
+| `Popups`, from `popups(float scale = 1)` | Notes |
+|---|---|
+| `Popup add(string text, Vec2 at, int color = 0xffffff, float high = 0)` | rises from there and fades. ASCII only. `high`: of the letters, in units |
+| `Popup tally(string name, int amount, Vec2 at, int color = 0xffffff, float high = 0)` | adds to the one of that name, if it still shows: "+1", "+2" |
+| `void update(float dt)`, `void draw(camera2d.View view)`, `void clear()` | |
+| `float life`, `rise`, `size`, `int most` | seconds; units, for all of them; letters, 8 units high at a scale of 1; the oldest makes room (60) |
+
 ## `std:weather`
 
 ```c
@@ -1131,14 +1177,14 @@ Data-driven 3D weapons engine for hitscan, continuous beams, and physical projec
 
 ### Presets & Configuration
 
-All 9 presets return a plain `Weapon` value struct you can customize with `with { ... }`:
+All 27 presets return a plain `Weapon` value struct you can customize with `with { ... }`:
 
 | Signature | Mode / Visual / Trail |
 |---|---|
-| `Weapon bullet()`, `shotgun()`, `railgun()` | `Hitscan`: rapid tracer rifle (`Line`), 10-pellet spread (`Line`), piercing Quake-style railgun (`Spiral`) |
-| `Weapon laser_beam()`, `lightning_gun()` | `Beam`: continuous red beam (`Beam`) and animated jagged electric arc (`Lightning`) |
-| `Weapon laser_bolt()`, `rocket()`, `plasma()`, `goo()` | `Projectile`: bouncing glowing `Bolt`, smoke-trail splash `Rocket`, pulsing `Sphere`, gravity-arced bouncing sticky `Glob` |
-| `string[] preset_names()`, `Weapon preset(string name)` | list or look up presets by name |
+| `bullet()`, `shotgun()`, `railgun()`, `minigun()`, `sniper()`, `shock_rifle()`, `gauss_cannon()` | `Hitscan`: tracer rifle, 10-pellet spread, piercing `Spiral` railgun, rapid 18 rps minigun, piercing sniper, Shock Combo beam, hold-to-charge Gauss Cannon (`charge_time`) |
+| `laser_beam()`, `lightning_gun()`, `cryo_beam()` | `Beam`: continuous red laser, animated jagged `Lightning` arc, ice-cyan cryo ray |
+| `laser_bolt()`, `rocket()`, `plasma()`, `goo()`, `grenade_launcher()`, `flak_cannon()`, `nailgun()`, `crossbow()`, `flamethrower()`, `sonic_cannon()`, `bfg()`, `cluster_mortar()`, `homing_missile()`, `needler()`, `shock_orb()`, `arcane_staff()`, `fireball_tome()` | `Projectile`: bouncing bolts/grenades/flak shards, sticky goo/crossbow/needler/cluster mortar, rising flames, knockback `Ring` pulse, giant BFG, `homing` missiles/staff/needler, and combo-detonable `shock_orb` |
+| `string[] preset_names()`, `Weapon preset(string name)`, `bool has_alt_preset(string)`, `Weapon alt_preset(string)` | list/look up all 27 presets and paired alt-fire modes (e.g. `shock_rifle` ↔ `shock_orb`, `flak_cannon` ↔ `flak_shell`, `shotgun` ↔ `double_barrel`) |
 
 Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projectile`), `VisualKind` (`None`, `Bolt`, `Sphere`, `Rocket`, `Glob`, `Ring`, `Shard`), `TrailKind` (`None`, `Line`, `Beam`, `Spiral`, `Lightning`, `Smoke`, `Droplets`), `SoundKind`.
 
@@ -1148,10 +1194,10 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 |---|---|
 | `Raycaster on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_ground(fn(float, float) -> float)`, `on_plane(float y = 0)` | world geometry raycasters; combine with `with_targets(ray, target_source)` |
 | `Hit ray_target(vec3.Vec3 from, vec3.Vec3 dir, float max_dist, Target t)` | exact ray vs sphere / vertical capsule `Target` |
-| `System system(Raycaster ray, int seed = 1, TargetSource targets = null)` | simulation state: `fire`, `fire_from`, `update(dt)`, `take_impacts()`, `clear()` |
-| `Gun gun(Weapon w)` | magazine, reload & fire-rate wrapper: `equip(w)`, `trigger(sys, muzzle, eye, dir, held, dt)`, `start_reload()`, `tick(dt)` |
+| `System system(Raycaster ray, int seed = 1, TargetSource targets = null)` | simulation state: `fire`, `fire_from`, `update(dt)` (handles homing, bounce, stick, Shock Combos), `take_impacts()`, `clear()` |
+| `Gun gun(Weapon w)` | magazine, reload, hold-to-charge (`charge`, `charging`), ADS spread tightening (`set_ads`), and alt-fire (`toggle_alt`, `set_alt`, `current`, `equip_pair`, `alt_trigger`) wrapper |
 | `Renderer renderer()` | configurable `sdl:g3d` + `sdl:effects` renderer: `draw_lights`, `draw_solid`, `draw_glow`, `draw_particles`, `draw_all`, `free` |
-| `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:mixer` |
+| `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:mixer` with mono limiting |
 
 ## `std:weapons`
 
@@ -1159,7 +1205,7 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 import "std:weapons";
 ```
 
-Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 9 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil & muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 27 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil, charge glow (`set_charge`), muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
 
 | Signature | Notes |
 |---|---|
@@ -1167,6 +1213,6 @@ Configurable, extendable 3D first-person weapon viewmodel framework paired with 
 | `enum PartShape`: `Box`, `Cylinder`, `Cone`, `Sphere`, `Capsule`, `Ring` | procedural primitive shapes for `ModelSpec.parts` |
 | `enum PartRole`: `Body`, `Slide`, `Barrel`, `Magazine`, `GlowCore`, `Coil`, `Tank` | role-tagged parts animate automatically (slide kickback, mag drop on reload, barrel spin, glow pulse) |
 | `AnimConfig default_anim()` | tunable offsets, bob, sway, recoil, reload tilt/mag drop, and switch speed (customize with `with { ... }`) |
-| `ModelSpec rifle_model(...)`, `shotgun_model(...)`, `railgun_model(...)`, `laser_beam_model(...)`, `lightning_model(...)`, `laser_bolt_model(...)`, `rocket_model(...)`, `plasma_model(...)`, `goo_model(...)` | built-in procedural 3D weapon models; `for_weapon(shooter3d.Weapon)` auto-selects & tints one for any weapon |
-| `ViewModel viewmodel(ModelSpec initial, Hand hand = .Right)` | methods: `set_hand(h, instant)`, `cycle_hand()`, `set_model(m)`, `switch_to(m, dur)`, `on_fire(w)`, `on_reload(dur)`, `Pose update(eye, aim_dir, up, Motion, dt)` |
+| `for_weapon(shooter3d.Weapon)` + 24 `*_model(...)` constructors | built-in procedural 3D weapon models (`rifle`, `shotgun`, `railgun`, `minigun`, `grenade`, `flak`, `sniper`, `nailgun`, `crossbow`, `flamethrower`, `cryo`, `sonic`, `bfg`, `needler`, `shock`, `staff`, `tome`, `gauss`, etc.) |
+| `ViewModel viewmodel(ModelSpec initial, Hand hand = .Right)` | methods: `set_hand(h, instant)`, `cycle_hand()`, `set_aiming(on)`, `fov(hip_fov)`, `sensitivity(hip_fov)`, `set_model(m)`, `switch_to(m, dur)`, `on_fire(w)`, `on_reload(dur)`, `set_charge(c)`, `Pose update(eye, aim_dir, up, Motion, dt)` |
 | `Renderer renderer()` | `draw(ViewModel, Pose)` (call in `solid` pass) and `draw_flash(Pose)` (call in `see_through` pass); `free()` |

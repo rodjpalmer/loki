@@ -95,6 +95,15 @@ struct AnimConfig {
     float reload_mag_drop;      // distance PartRole.Magazine drops during reload (default 0.19)
     float switch_time;          // full holster + draw swap duration in seconds (default 0.34)
     float switch_drop;          // downward dip during weapon switch (default 0.38)
+
+    // Aim Down Sights (ADS) zoom & alignment (configurable per weapon)
+    float ads_fov;              // target camera FOV in degrees when zoomed (default 48.0; e.g. 22.0 for sniper)
+    float ads_speed;            // damp rate blending hip -> ADS (default 14.0)
+    float ads_x;                // aimed lateral offset (default 0.0 = dead center)
+    float ads_y;                // aimed vertical offset (default -0.105 = aligned under sights)
+    float ads_z;                // aimed forward distance (default 0.41)
+    float ads_bob_scale;        // multiplier on walk bob & sway while aimed (default 0.25)
+    float ads_recoil_scale;     // multiplier on visual recoil pitch/roll while aimed (default 0.55)
 }
 
 // Per-frame player movement & look input fed into ViewModel.update().
@@ -127,6 +136,7 @@ struct Pose {
     bool      mirrored;         // true when Hand == Left
     bool      switching;        // true during holster/draw transition
     bool      reloading;        // true during reload animation
+    float     ads;              // 0 = hipfire .. 1 = full Aim Down Sights
 }
 
 typedef fn(Pose pose) -> void CustomDraw;
@@ -177,6 +187,13 @@ AnimConfig default_anim() {
         .reload_mag_drop   = 0.18,
         .switch_time       = 0.34,
         .switch_drop       = 0.38,
+        .ads_fov           = 48.0,
+        .ads_speed         = 14.0,
+        .ads_x             = 0.0,
+        .ads_y             = -0.105,
+        .ads_z             = 0.41,
+        .ads_bob_scale     = 0.25,
+        .ads_recoil_scale  = 0.55,
     };
 }
 
@@ -271,7 +288,7 @@ ModelSpec railgun_model(int accent = 0x18D8FF) {
         .flash_color  = accent,
         .flash_size   = 0.18,
         .has_anim     = true,
-        .anim         = default_anim() with { kick_back = 0.13, kick_pitch = 12.5, kick_recover = 10.0 },
+        .anim         = default_anim() with { kick_back = 0.13, kick_pitch = 12.5, kick_recover = 10.0, ads_fov = 34.0, ads_y = -0.095 },
         .parts        = [
             // Sleek rear chassis
             Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.05, .sx = 0.095, .sy = 0.105, .sz = 0.32, .color = 0x2B3340, .specular = 0.55, .shininess = 54.0},
@@ -425,23 +442,329 @@ ModelSpec goo_model(int accent = 0x36D820) {
     };
 }
 
+// --- Additional Procedural 3D Models (Ballistic, Heavy, Sci-Fi & Fantasy) ---
+
+ModelSpec minigun_model(int accent = 0xFF9624) {
+    return ModelSpec{
+        .name         = "minigun",
+        .muzzle_local = vec3.of(0.0, -0.02, 0.68),
+        .flash_color  = accent,
+        .flash_size   = 0.15,
+        .spin_speed   = 20.0,
+        .has_anim     = true,
+        .anim         = default_anim() with { offset_x = 0.30, offset_y = -0.26, kick_back = 0.025, kick_pitch = 1.8, barrel_spin_speed = 20.0, beam_jitter = 0.005 },
+        .parts        = [
+            Part{.shape = .Cylinder, .role = .Body, .x = 0.0, .y = -0.02, .z = 0.08, .sx = 0.145, .sy = 0.30, .along_barrel = true, .color = 0x2E343D, .specular = 0.55},
+            // Spinning 4-barrel cluster + collar rings
+            Part{.shape = .Cylinder, .role = .Barrel, .x =  0.032, .y =  0.012, .z = 0.44, .sx = 0.024, .sy = 0.48, .along_barrel = true, .color = 0x525C68, .specular = 0.8},
+            Part{.shape = .Cylinder, .role = .Barrel, .x = -0.032, .y =  0.012, .z = 0.44, .sx = 0.024, .sy = 0.48, .along_barrel = true, .color = 0x525C68, .specular = 0.8},
+            Part{.shape = .Cylinder, .role = .Barrel, .x =  0.032, .y = -0.052, .z = 0.44, .sx = 0.024, .sy = 0.48, .along_barrel = true, .color = 0x525C68, .specular = 0.8},
+            Part{.shape = .Cylinder, .role = .Barrel, .x = -0.032, .y = -0.052, .z = 0.44, .sx = 0.024, .sy = 0.48, .along_barrel = true, .color = 0x525C68, .specular = 0.8},
+            Part{.shape = .Ring, .role = .Barrel, .x = 0.0, .y = -0.02, .z = 0.58, .sx = 0.11, .sy = 0.04, .along_barrel = true, .color = 0x252A32, .specular = 0.7},
+            // Ammo drum underneath
+            Part{.shape = .Cylinder, .role = .Magazine, .x = 0.0, .y = -0.14, .z = 0.10, .sx = 0.13, .sy = 0.12, .along_barrel = true, .color = 0x48523E, .specular = 0.35},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.075, .z = 0.12, .sx = 0.11, .sy = 0.022, .sz = 0.18, .color = 0x20242A},
+        ],
+    };
+}
+
+ModelSpec grenade_model(int accent = 0xFF5A18) {
+    return ModelSpec{
+        .name         = "grenade_launcher",
+        .muzzle_local = vec3.of(0.0, 0.015, 0.54),
+        .flash_color  = accent,
+        .flash_size   = 0.16,
+        .has_anim     = true,
+        .anim         = default_anim() with { kick_back = 0.11, kick_pitch = 10.5 },
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.01, .z = 0.02, .sx = 0.085, .sy = 0.095, .sz = 0.24, .color = 0x3A4048, .specular = 0.5},
+            // Revolving 6-shot grenade drum
+            Part{.shape = .Cylinder, .role = .Magazine, .x = 0.0, .y = -0.015, .z = 0.18, .sx = 0.145, .sy = 0.15, .along_barrel = true, .color = 0x525A62, .specular = 0.6},
+            // Wide stubby launcher barrel
+            Part{.shape = .Cylinder, .role = .Barrel, .x = 0.0, .y = 0.015, .z = 0.39, .sx = 0.086, .sy = 0.30, .along_barrel = true, .color = 0x242830, .specular = 0.7},
+            Part{.shape = .Ring, .role = .GlowCore, .x = 0.0, .y = 0.015, .z = 0.51, .sx = 0.098, .sy = 0.03, .along_barrel = true, .color = accent, .glow = 1.4},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = -0.095, .z = -0.02, .sx = 0.056, .sy = 0.11, .sz = 0.068, .pitch_deg = 14.0, .color = 0x262A30},
+        ],
+    };
+}
+
+ModelSpec flak_model(int accent = 0xFF7018) {
+    return ModelSpec{
+        .name         = "flak_cannon",
+        .muzzle_local = vec3.of(0.0, 0.01, 0.56),
+        .flash_color  = accent,
+        .flash_size   = 0.19,
+        .has_anim     = true,
+        .anim         = default_anim() with { kick_back = 0.13, kick_pitch = 12.0, slide_kick = 0.10 },
+        .parts        = [
+            // Industrial hazard-yellow & dark-steel flak body
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.12, .sx = 0.13, .sy = 0.11, .sz = 0.36, .color = 0xD49B24, .specular = 0.45},
+            Part{.shape = .Box, .role = .Slide, .x = 0.0, .y = 0.055, .z = 0.22, .sx = 0.11, .sy = 0.036, .sz = 0.28, .color = 0x30363E, .specular = 0.65},
+            // Wide rectangular shrapnel chute
+            Part{.shape = .Box, .role = .Barrel, .x = 0.0, .y = 0.01, .z = 0.42, .sx = 0.125, .sy = 0.088, .sz = 0.28, .color = 0x262C34, .specular = 0.75},
+            Part{.shape = .Box, .role = .GlowCore, .x = 0.0, .y = 0.01, .z = 0.55, .sx = 0.088, .sy = 0.052, .sz = 0.02, .color = accent, .glow = 1.9},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.095, .z = 0.16, .sx = 0.088, .sy = 0.095, .sz = 0.13, .color = 0x2A3038},
+        ],
+    };
+}
+
+ModelSpec sniper_model(int accent = 0xFFD278) {
+    return ModelSpec{
+        .name         = "sniper",
+        .muzzle_local = vec3.of(0.0, 0.022, 0.76),
+        .flash_color  = accent,
+        .flash_size   = 0.15,
+        .has_anim     = true,
+        .anim         = default_anim() with { kick_back = 0.12, kick_pitch = 13.0, kick_recover = 10.0, ads_fov = 22.0, ads_y = -0.092, ads_z = 0.34, ads_bob_scale = 0.12 },
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.12, .sx = 0.068, .sy = 0.084, .sz = 0.42, .color = 0x2D353C, .specular = 0.5},
+            // Long precision barrel + muzzle brake
+            Part{.shape = .Cylinder, .role = .Barrel, .x = 0.0, .y = 0.022, .z = 0.54, .sx = 0.026, .sy = 0.44, .along_barrel = true, .color = 0x1D2228, .specular = 0.8},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.022, .z = 0.74, .sx = 0.044, .sy = 0.034, .sz = 0.065, .color = 0x38404A, .specular = 0.7},
+            // Optical scope mounted on top
+            Part{.shape = .Cylinder, .role = .Body, .x = 0.0, .y = 0.092, .z = 0.14, .sx = 0.046, .sy = 0.28, .along_barrel = true, .color = 0x1C2026, .specular = 0.75},
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.092, .z = 0.28, .sx = 0.036, .sy = 0.036, .sz = 0.02, .color = 0x44A8FF, .glow = 1.2},
+            Part{.shape = .Box, .role = .Slide, .x = 0.036, .y = 0.02, .z = 0.06, .sx = 0.024, .sy = 0.022, .sz = 0.12, .color = 0x808A96, .specular = 0.7},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.095, .z = 0.16, .sx = 0.044, .sy = 0.12, .sz = 0.095, .color = 0x242830},
+        ],
+    };
+}
+
+ModelSpec nailgun_model(int accent = 0x8EA4BA) {
+    return ModelSpec{
+        .name         = "nailgun",
+        .muzzle_local = vec3.of(0.0, 0.018, 0.54),
+        .flash_color  = accent,
+        .flash_size   = 0.08,
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.10, .sx = 0.10, .sy = 0.09, .sz = 0.32, .color = 0x4E4A44, .specular = 0.45},
+            // Twin side-by-side nail barrels
+            Part{.shape = .Cylinder, .role = .Slide, .x = -0.028, .y = 0.018, .z = 0.39, .sx = 0.028, .sy = 0.30, .along_barrel = true, .color = 0x2A2E34, .specular = 0.75},
+            Part{.shape = .Cylinder, .role = .Barrel, .x =  0.028, .y = 0.018, .z = 0.39, .sx = 0.028, .sy = 0.30, .along_barrel = true, .color = 0x2A2E34, .specular = 0.75},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.095, .z = 0.14, .sx = 0.068, .sy = 0.13, .sz = 0.09, .color = 0x6A645C, .specular = 0.4},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.056, .z = 0.18, .sx = 0.05, .sy = 0.022, .sz = 0.18, .color = 0x36322E},
+        ],
+    };
+}
+
+ModelSpec crossbow_model(int accent = 0xFF8822) {
+    return ModelSpec{
+        .name         = "crossbow",
+        .muzzle_local = vec3.of(0.0, 0.025, 0.58),
+        .flash_color  = accent,
+        .flash_size   = 0.09,
+        .parts        = [
+            // Wooden & steel stock rail
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.16, .sx = 0.062, .sy = 0.072, .sz = 0.48, .color = 0x624228, .specular = 0.3},
+            // Wide prod bow arms
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.018, .z = 0.42, .sx = 0.44, .sy = 0.024, .sz = 0.042, .color = 0x363E48, .specular = 0.65},
+            // Glowing heated rebar bolt sitting on the track
+            Part{.shape = .Cylinder, .role = .Slide, .x = 0.0, .y = 0.036, .z = 0.36, .sx = 0.018, .sy = 0.42, .along_barrel = true, .color = accent, .glow = 1.9},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.08, .z = 0.12, .sx = 0.046, .sy = 0.09, .sz = 0.07, .color = 0x2C3038},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.062, .z = 0.08, .sx = 0.036, .sy = 0.036, .sz = 0.12, .color = 0x242830},
+        ],
+    };
+}
+
+ModelSpec flamethrower_model(int accent = 0xFF4C12) {
+    return ModelSpec{
+        .name         = "flamethrower",
+        .muzzle_local = vec3.of(0.0, 0.012, 0.60),
+        .flash_color  = accent,
+        .flash_size   = 0.16,
+        .has_anim     = true,
+        .anim         = default_anim() with { kick_back = 0.018, kick_pitch = 1.2, beam_jitter = 0.004 },
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.12, .sx = 0.092, .sy = 0.088, .sz = 0.34, .color = 0x463E38, .specular = 0.45},
+            Part{.shape = .Cylinder, .role = .Barrel, .x = 0.0, .y = 0.012, .z = 0.42, .sx = 0.068, .sy = 0.32, .along_barrel = true, .color = 0x2B2826, .specular = 0.65},
+            // Red pressurized fuel tank underneath
+            Part{.shape = .Capsule, .role = .Tank, .x = 0.0, .y = -0.095, .z = 0.24, .sx = 0.095, .sy = 0.28, .along_barrel = true, .color = 0xC62C20, .specular = 0.6},
+            // Glowing pilot flame at muzzle tip
+            Part{.shape = .Cone, .role = .GlowCore, .x = 0.0, .y = -0.038, .z = 0.56, .sx = 0.038, .sy = 0.08, .along_barrel = false, .color = accent, .glow = 2.4},
+            Part{.shape = .Ring, .role = .Body, .x = 0.0, .y = 0.012, .z = 0.56, .sx = 0.086, .sy = 0.03, .along_barrel = true, .color = 0xB87438, .specular = 0.8},
+        ],
+    };
+}
+
+ModelSpec cryo_model(int accent = 0x42D4FF) {
+    return ModelSpec{
+        .name         = "cryo_beam",
+        .muzzle_local = vec3.of(0.0, 0.018, 0.56),
+        .flash_color  = accent,
+        .flash_size   = 0.11,
+        .has_anim     = true,
+        .anim         = default_anim() with { kick_back = 0.015, kick_pitch = 1.0, beam_jitter = 0.0035 },
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.10, .sx = 0.09, .sy = 0.095, .sz = 0.34, .color = 0xDCEAF4, .specular = 0.65},
+            Part{.shape = .Cylinder, .role = .Barrel, .x = 0.0, .y = 0.018, .z = 0.42, .sx = 0.064, .sy = 0.26, .along_barrel = true, .color = 0x4A6278, .specular = 0.75},
+            Part{.shape = .Capsule, .role = .Tank, .x = 0.0, .y = 0.082, .z = 0.18, .sx = 0.072, .sy = 0.22, .along_barrel = true, .color = accent, .specular = 0.9, .glow = 1.75},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.018, .z = 0.52, .sx = 0.095, .sy = 0.035, .along_barrel = true, .color = accent, .glow = 2.0},
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.018, .z = 0.56, .sx = 0.048, .sy = 0.048, .sz = 0.048, .color = 0xE8FCFF, .glow = 2.2},
+        ],
+    };
+}
+
+ModelSpec sonic_model(int accent = 0x70A8FF) {
+    return ModelSpec{
+        .name         = "sonic_cannon",
+        .muzzle_local = vec3.of(0.0, 0.015, 0.56),
+        .flash_color  = accent,
+        .flash_size   = 0.18,
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.08, .sx = 0.10, .sy = 0.095, .sz = 0.30, .color = 0x364256, .specular = 0.6},
+            // Wide flared acoustic dish emitter
+            Part{.shape = .Cone, .role = .Barrel, .x = 0.0, .y = 0.015, .z = 0.38, .sx = 0.22, .sy = 0.26, .along_barrel = true, .color = 0x52647C, .specular = 0.75},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.015, .z = 0.46, .sx = 0.21, .sy = 0.04, .along_barrel = true, .color = accent, .glow = 1.9},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.015, .z = 0.53, .sx = 0.16, .sy = 0.035, .along_barrel = true, .color = accent, .glow = 2.1},
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.015, .z = 0.36, .sx = 0.08, .sy = 0.08, .sz = 0.08, .color = accent, .glow = 2.0},
+        ],
+    };
+}
+
+ModelSpec bfg_model(int accent = 0x26FF48) {
+    return ModelSpec{
+        .name         = "bfg",
+        .muzzle_local = vec3.of(0.0, 0.0, 0.68),
+        .flash_color  = accent,
+        .flash_size   = 0.28,
+        .has_anim     = true,
+        .anim         = default_anim() with { offset_x = 0.24, offset_y = -0.25, kick_back = 0.17, kick_pitch = 14.0, kick_recover = 8.0, switch_time = 0.46 },
+        .parts        = [
+            // Massive twin-block BFG chassis
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.18, .sx = 0.20, .sy = 0.15, .sz = 0.48, .color = 0x363E46, .specular = 0.55},
+            Part{.shape = .Box, .role = .Body, .x = -0.095, .y = 0.01, .z = 0.46, .sx = 0.055, .sy = 0.11, .sz = 0.32, .color = 0x4E5864, .specular = 0.65},
+            Part{.shape = .Box, .role = .Body, .x =  0.095, .y = 0.01, .z = 0.46, .sx = 0.055, .sy = 0.11, .sz = 0.32, .color = 0x4E5864, .specular = 0.65},
+            // Huge glowing reactor core & containment rings
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.01, .z = 0.52, .sx = 0.13, .sy = 0.13, .sz = 0.13, .color = accent, .glow = 2.6},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.01, .z = 0.44, .sx = 0.18, .sy = 0.045, .along_barrel = true, .color = accent, .glow = 2.0},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.01, .z = 0.60, .sx = 0.17, .sy = 0.045, .along_barrel = true, .color = accent, .glow = 2.0},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.12, .z = 0.22, .sx = 0.12, .sy = 0.09, .sz = 0.18, .color = 0x222A24},
+        ],
+    };
+}
+
+ModelSpec needler_model(int accent = 0xFF32C8) {
+    return ModelSpec{
+        .name         = "needler",
+        .muzzle_local = vec3.of(0.0, 0.01, 0.48),
+        .flash_color  = accent,
+        .flash_size   = 0.10,
+        .parts        = [
+            // Curved alien violet carapace
+            Part{.shape = .Capsule, .role = .Body, .x = 0.0, .y = -0.01, .z = 0.14, .sx = 0.095, .sy = 0.34, .along_barrel = true, .color = 0x4A3264, .specular = 0.85, .shininess = 90.0},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = -0.085, .z = 0.02, .sx = 0.052, .sy = 0.11, .sz = 0.068, .pitch_deg = 16.0, .color = 0x36244C},
+            // Bristling glowing pink crystal needles on top!
+            Part{.shape = .Cone, .role = .Magazine, .x = -0.028, .y = 0.088, .z = 0.12, .sx = 0.022, .sy = 0.11, .pitch_deg = -18.0, .color = accent, .glow = 2.2},
+            Part{.shape = .Cone, .role = .Magazine, .x =  0.028, .y = 0.088, .z = 0.12, .sx = 0.022, .sy = 0.11, .pitch_deg = -18.0, .color = accent, .glow = 2.2},
+            Part{.shape = .Cone, .role = .Magazine, .x =  0.0,   .y = 0.095, .z = 0.20, .sx = 0.024, .sy = 0.12, .pitch_deg = -12.0, .color = accent, .glow = 2.4},
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.01, .z = 0.44, .sx = 0.048, .sy = 0.048, .sz = 0.048, .color = accent, .glow = 2.0},
+        ],
+    };
+}
+
+ModelSpec shock_model(int accent = 0xA832FF) {
+    return ModelSpec{
+        .name         = "shock_rifle",
+        .muzzle_local = vec3.of(0.0, 0.022, 0.64),
+        .flash_color  = accent,
+        .flash_size   = 0.14,
+        .parts        = [
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.0, .z = 0.10, .sx = 0.086, .sy = 0.094, .sz = 0.38, .color = 0xC8D0DC, .specular = 0.65},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = 0.022, .z = 0.42, .sx = 0.054, .sy = 0.056, .sz = 0.36, .color = 0x2C2838, .specular = 0.75},
+            Part{.shape = .Cylinder, .role = .GlowCore, .x = 0.0, .y = 0.022, .z = 0.42, .sx = 0.028, .sy = 0.38, .along_barrel = true, .color = accent, .glow = 2.3},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.022, .z = 0.56, .sx = 0.092, .sy = 0.032, .along_barrel = true, .color = accent, .glow = 2.0},
+            Part{.shape = .Box, .role = .Magazine, .x = 0.0, .y = -0.09, .z = 0.14, .sx = 0.056, .sy = 0.10, .sz = 0.09, .color = 0x382848},
+        ],
+    };
+}
+
+ModelSpec staff_model(int accent = 0x9B58FF) {
+    return ModelSpec{
+        .name         = "arcane_staff",
+        .muzzle_local = vec3.of(0.0, 0.12, 0.46),
+        .flash_color  = accent,
+        .flash_size   = 0.16,
+        .has_anim     = true,
+        .anim         = default_anim() with { offset_x = 0.30, offset_y = -0.28, kick_back = 0.04, kick_pitch = 6.0 },
+        .parts        = [
+            // Carved wooden staff shaft held diagonally upright
+            Part{.shape = .Cylinder, .role = .Body, .x = 0.0, .y = -0.10, .z = 0.36, .sx = 0.042, .sy = 0.62, .pitch_deg = -24.0, .color = 0x5C3A22, .specular = 0.25},
+            // Gold ornate collar
+            Part{.shape = .Ring, .role = .Body, .x = 0.0, .y = 0.06, .z = 0.43, .sx = 0.088, .sy = 0.03, .pitch_deg = -24.0, .color = 0xD8AE42, .specular = 0.8},
+            // Floating glowing arcane crystal orb!
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.14, .z = 0.46, .sx = 0.095, .sy = 0.095, .sz = 0.095, .color = accent, .glow = 2.6},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.14, .z = 0.46, .sx = 0.15, .sy = 0.025, .roll_deg = 35.0, .color = 0xFFE8A0, .glow = 1.8},
+            Part{.shape = .Cone, .role = .Body, .x = 0.0, .y = 0.21, .z = 0.46, .sx = 0.036, .sy = 0.06, .color = 0xD8AE42, .specular = 0.8},
+        ],
+    };
+}
+
+ModelSpec tome_model(int accent = 0xFF4810) {
+    return ModelSpec{
+        .name         = "fireball_tome",
+        .muzzle_local = vec3.of(0.0, 0.06, 0.48),
+        .flash_color  = accent,
+        .flash_size   = 0.18,
+        .has_anim     = true,
+        .anim         = default_anim() with { offset_x = 0.25, offset_y = -0.24, kick_back = 0.05, kick_pitch = 8.0 },
+        .parts        = [
+            // Leather-bound grimoire with open parchment pages
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = -0.05, .z = 0.34, .sx = 0.22, .sy = 0.032, .sz = 0.18, .pitch_deg = -22.0, .color = 0x5A2018, .specular = 0.3},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = -0.032, .z = 0.34, .sx = 0.19, .sy = 0.022, .sz = 0.16, .pitch_deg = -22.0, .color = 0xE6DAC0, .specular = 0.15},
+            // Hovering blazing fireball orb above the pages
+            Part{.shape = .Sphere, .role = .GlowCore, .x = 0.0, .y = 0.06, .z = 0.40, .sx = 0.095, .sy = 0.095, .sz = 0.095, .color = accent, .glow = 2.6},
+            Part{.shape = .Ring, .role = .Coil, .x = 0.0, .y = 0.06, .z = 0.40, .sx = 0.14, .sy = 0.022, .color = 0xFFF090, .glow = 2.0},
+            Part{.shape = .Box, .role = .Body, .x = 0.0, .y = -0.05, .z = 0.43, .sx = 0.23, .sy = 0.038, .sz = 0.018, .pitch_deg = -22.0, .color = 0xD4A842, .specular = 0.75},
+        ],
+    };
+}
+
+ModelSpec gauss_model(int accent = 0xFFB820) {
+    return railgun_model(accent) with {
+        name         = "gauss_cannon",
+        muzzle_local = vec3.of(0.0, 0.018, 0.72),
+        flash_color  = accent,
+        flash_size   = 0.22,
+    };
+}
+
 // Auto-pick & tint a matching procedural model for any std:shooter3d Weapon (including custom ones!).
 ModelSpec for_weapon(shooter3d.Weapon w) {
     int accent = w.color_outer != 0 ? w.color_outer : 0xFFAE38;
     switch (w.name) {
-        case "bullet":        return rifle_model(accent);
-        case "shotgun":       return shotgun_model(accent);
-        case "railgun":       return railgun_model(accent);
-        case "laser_beam":    return laser_beam_model(accent);
-        case "lightning_gun": return lightning_model(accent);
-        case "laser_bolt":    return laser_bolt_model(accent);
-        case "rocket":        return rocket_model(accent);
-        case "plasma":        return plasma_model(accent);
-        case "goo":           return goo_model(accent);
+        case "bullet":           return rifle_model(accent);
+        case "shotgun":          return shotgun_model(accent);
+        case "railgun":          return railgun_model(accent);
+        case "laser_beam":       return laser_beam_model(accent);
+        case "lightning_gun":    return lightning_model(accent);
+        case "laser_bolt":       return laser_bolt_model(accent);
+        case "rocket":           return rocket_model(accent);
+        case "plasma":           return plasma_model(accent);
+        case "goo":              return goo_model(accent);
+        case "minigun":          return minigun_model(accent);
+        case "grenade_launcher": return grenade_model(accent);
+        case "flak_cannon":      return flak_model(accent);
+        case "sniper":           return sniper_model(accent);
+        case "nailgun":          return nailgun_model(accent);
+        case "crossbow":         return crossbow_model(accent);
+        case "flamethrower":     return flamethrower_model(accent);
+        case "cryo_beam":        return cryo_model(accent);
+        case "sonic_cannon":     return sonic_model(accent);
+        case "bfg":              return bfg_model(accent);
+        case "cluster_mortar":   return goo_model(accent);
+        case "homing_missile":   return rocket_model(accent);
+        case "needler":          return needler_model(accent);
+        case "shock_rifle":      return shock_model(accent);
+        case "shock_orb":        return shock_model(accent);
+        case "arcane_staff":     return staff_model(accent);
+        case "fireball_tome":    return tome_model(accent);
+        case "gauss_cannon":     return gauss_model(accent);
         default:
             // Infer best chassis from weapon delivery & visual settings!
             if (w.visual == .Rocket)   return rocket_model(accent);
             if (w.visual == .Glob)     return goo_model(accent);
+            if (w.visual == .Ring)     return sonic_model(accent);
+            if (w.visual == .Shard)    return flak_model(accent);
             if (w.visual == .Sphere)   return plasma_model(accent);
             if (w.visual == .Bolt)     return laser_bolt_model(accent);
             if (w.trail == .Spiral)    return railgun_model(accent);
@@ -497,9 +820,30 @@ class ViewModel {
     float      switch_age;
     float      switch_dur;
 
+    // Aim Down Sights (ADS) state
+    bool       aiming;
+    float      ads;             // 0..1 smoothly damped
+
     // Active AnimConfig (model override if present, otherwise ViewModel's config)
     AnimConfig _anim() {
         return model != null && model.has_anim ? model.anim : config;
+    }
+
+    void set_aiming(bool on) {
+        aiming = on;
+    }
+
+    // Smoothly zoomed camera FOV in degrees (pass your hipfire FOV, e.g. 72.0).
+    float fov(float hip_fov = 72.0) {
+        AnimConfig a = _anim();
+        float target = a.ads_fov > 0.0 ? a.ads_fov : 48.0;
+        return lerp(hip_fov, target, ads);
+    }
+
+    // Recommended mouse/aim sensitivity scale (slows smoothly in proportion to zoom).
+    float sensitivity(float hip_fov = 72.0) {
+        if (hip_fov <= 0.0) return 1.0;
+        return fov(hip_fov) / hip_fov;
     }
 
     void set_hand(Hand h, bool instant = false) {
@@ -575,15 +919,27 @@ class ViewModel {
         flash_left = 0.0;
     }
 
+    // Drive charge-up glow & subtle tension vibration (e.g. from Gun.charge 0..1).
+    void set_charge(float c) {
+        float k = clamp(c, 0.0, 1.0);
+        if (k > 0.02) {
+            glow_boost = max(glow_boost, k * 1.4);
+            beam_hold  = max(beam_hold, 0.05);
+        }
+    }
+
     // Step all animations and return the live world-space Pose (including exact muzzle!).
     Pose update(vec3.Vec3 eye, vec3.Vec3 aim_dir, vec3.Vec3 world_up, Motion m, float dt) {
         float step_dt = clamp(dt, 0.0, 0.1);
         clock += step_dt;
         AnimConfig a = _anim();
 
-        // 1. Handedness glide (Right +1, Center 0, Left -1)
+        // 1. Handedness glide (Right +1, Center 0, Left -1) & Aim Down Sights blend
         float smooth = a.hand_smooth > 0.0 ? a.hand_smooth : 14.0;
         hand_pos = math.damp(hand_pos, _hand_sign(hand), smooth, step_dt);
+        float want_ads = (aiming && !reloading && !switching) ? 1.0 : 0.0;
+        float ads_spd = a.ads_speed > 0.0 ? a.ads_speed : 14.0;
+        ads = math.damp(ads, want_ads, ads_spd, step_dt);
 
         // 2. Movement wobble: walk bob, idle breathing, strafe tilt, look sway, landing dip
         float max_spd = m.max_speed > 0.0 ? m.max_speed : 7.0;
@@ -701,15 +1057,25 @@ class ViewModel {
             jy = cos(clock * 113.0) * jit;
         }
 
-        float ox = (a.offset_x != 0.0 ? a.offset_x : 0.27) * hand_pos + bx + ix + sway_x + jx;
-        float oy = (a.offset_y != 0.0 ? a.offset_y : -0.22) + by + iy + sway_y - air_dip + recoil_y + rel_drop + sw_drop + jy;
-        float oz = (a.offset_z != 0.0 ? a.offset_z : 0.50) - recoil_z;
+        float bob_k = lerp(1.0, a.ads_bob_scale > 0.0 ? a.ads_bob_scale : 0.25, ads);
+        float rec_k = lerp(1.0, a.ads_recoil_scale > 0.0 ? a.ads_recoil_scale : 0.55, ads);
+
+        float hip_x = (a.offset_x != 0.0 ? a.offset_x : 0.27) * hand_pos;
+        float hip_y = a.offset_y != 0.0 ? a.offset_y : -0.22;
+        float hip_z = a.offset_z != 0.0 ? a.offset_z : 0.50;
+        float aim_x = a.ads_x;
+        float aim_y = a.ads_y != 0.0 ? a.ads_y : -0.105;
+        float aim_z = a.ads_z != 0.0 ? a.ads_z : 0.41;
+
+        float ox = lerp(hip_x, aim_x, ads) + (bx + ix + sway_x) * bob_k + jx;
+        float oy = lerp(hip_y, aim_y, ads) + (by + iy + sway_y - air_dip) * bob_k + recoil_y * rec_k + rel_drop + sw_drop + jy;
+        float oz = lerp(hip_z, aim_z, ads) - recoil_z * rec_k;
 
         vec3.Vec3 wpos = eye.along(right, ox).along(up, oy).along(fwd, oz);
 
         // Apply animated pitch & roll rotations to weapon basis
-        float total_pitch = (recoil_pitch + rel_pitch + sw_pitch) * _DEG2RAD;
-        float total_roll  = (strafe_tilt + br + recoil_roll + rel_roll) * _DEG2RAD;
+        float total_pitch = (recoil_pitch * rec_k + rel_pitch + sw_pitch) * _DEG2RAD;
+        float total_roll  = ((strafe_tilt + br) * bob_k + recoil_roll * rec_k + rel_roll) * _DEG2RAD;
         vec3.Vec3 g_fwd   = fwd;
         vec3.Vec3 g_right = right;
         vec3.Vec3 g_up    = up;
@@ -746,6 +1112,7 @@ class ViewModel {
             .mirrored     = mir,
             .switching    = switching,
             .reloading    = reloading,
+            .ads          = ads,
         };
     }
 }

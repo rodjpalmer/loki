@@ -72,7 +72,7 @@ g3d.Mesh dummy_head;
 int   kills = 0;
 float clock = 0.0;
 bool  mouse_locked = false;
-string status_msg = "1..9 + 0 weapons | H hand (Right/Center/Left) | Click/F fire | R reload";
+string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire switch | H hand | R reload | [ ] weapons";
 
 g3d.Material resolve_mat(string name) {
     texture.Recipe r = shiny.concrete();
@@ -214,23 +214,17 @@ bool! init() {
     dummy_body = g3d.capsule(0.42, 1.35, 14);
     dummy_head = g3d.sphere(0.28, 12);
 
-    // Build arsenal: all 9 built-in presets + 1 custom data-driven weapon!
-    arsenal = [
-        shooter3d.bullet(),
-        shooter3d.shotgun(),
-        shooter3d.railgun(),
-        shooter3d.laser_beam(),
-        shooter3d.lightning_gun(),
-        shooter3d.laser_bolt(),
-        shooter3d.rocket(),
-        shooter3d.plasma(),
-        shooter3d.goo(),
-        shooter3d.plasma() with {
-            name = "tri_bounce_plasma",
-            pellets = 3, spread_deg = 4.2, bounces = 3, bounce_damp = 0.88,
-            color_core = 0xFFF0FF, color_outer = 0xFF22D8, fire_rate = 3.2,
-        },
-    ];
+    // Build arsenal: all 27 built-in presets + 1 custom data-driven weapon!
+    arsenal = make(shooter3d.Weapon[], 0);
+    string[] pnames = shooter3d.preset_names();
+    for (int i = 0; i < pnames.len; i++) {
+        arsenal.push(shooter3d.preset(pnames[i]));
+    }
+    arsenal.push(shooter3d.plasma() with {
+        name = "tri_bounce_plasma",
+        pellets = 3, spread_deg = 4.2, bounces = 3, bounce_damp = 0.88,
+        color_core = 0xFFF0FF, color_outer = 0xFF22D8, fire_rate = 3.2,
+    });
     guns = shooter3d.system(shooter3d.on_solid(arena_solid), 42, live_targets);
     gfx  = shooter3d.renderer();
     active_gun = shooter3d.gun(arsenal[0]);
@@ -258,9 +252,16 @@ bool frame(float dt) {
             mouse_locked = true;
             input.set_relative_mouse(true);
         }
+        if (ev.type == .MouseDown && ev.button == 2) {
+            if (active_gun.has_alt) {
+                active_gun.toggle_alt();
+                status_msg = "Fire mode: " + active_gun.current().name + (active_gun.alt_mode ? " (ALT)" : " (PRIMARY)");
+            }
+        }
         if (ev.type == .MouseMove && mouse_locked) {
-            turn_x -= ev.dx * 0.0024;
-            turn_y -= ev.dy * 0.0024;
+            float sens = 0.0024 * vm.sensitivity(72.0);
+            turn_x -= ev.dx * sens;
+            turn_y -= ev.dy * sens;
         }
         if (ev.type == .MouseWheel) {
             if (ev.y > 0.0) equip_index(weapon_idx - 1);
@@ -290,6 +291,12 @@ bool frame(float dt) {
             if (ev.key == .H) {
                 vm.cycle_hand();
                 status_msg = "Weapon orientation: " + weapons.hand_name(vm.hand);
+            }
+            if (ev.key == .Q || ev.key == .Tab) {
+                if (active_gun.has_alt) {
+                    active_gun.toggle_alt();
+                    status_msg = "Fire mode: " + active_gun.current().name + (active_gun.alt_mode ? " (ALT)" : " (PRIMARY)");
+                }
             }
             if (ev.key == .R) {
                 bool was_rel = active_gun.reloading;
@@ -329,17 +336,24 @@ bool frame(float dt) {
         .turn_x       = turn_x,
         .turn_y       = turn_y,
     };
+    // Aim Down Sights (Right Click or V)
+    bool want_ads = (mouse_locked && mouse_down(3)) || key_down(.V);
+    vm.set_aiming(want_ads);
     vm_pose = vm.update(hero.eye(), aim_dir, vec3.up(), mot, step_dt);
+    active_gun.set_ads(vm_pose.ads);
 
-    // Fire active weapon straight from the animated 3D barrel tip!
-    bool held = !vm.switching && ((mouse_locked && mouse_down(1)) || key_down(.F));
+    // Fire active weapon (primary or toggled alt-fire mode!) straight from the animated barrel tip
+    bool held    = !vm.switching && ((mouse_locked && mouse_down(1)) || key_down(.F));
     bool was_rel = active_gun.reloading;
+    shooter3d.Weapon fired_w = active_gun.current();
     shooter3d.FireResult fr = active_gun.trigger(guns, vm_pose.muzzle, hero.eye(), aim_dir, held, step_dt);
+    vm.set_charge(active_gun.charge);
     if (fr.fired) {
-        hero.pitch = clamp(hero.pitch + fr.recoil_kick, -1.45, 1.45);
-        rig.hit(fr.camera_shake);
-        vm.on_fire(active_gun.weapon);
-        sfx.play_fire(active_gun.weapon, clock);
+        float rk = fr.recoil_kick * lerp(1.0, 0.55, vm_pose.ads);
+        hero.pitch = clamp(hero.pitch + rk, -1.45, 1.45);
+        rig.hit(fr.camera_shake * lerp(1.0, 0.6, vm_pose.ads));
+        vm.on_fire(fired_w);
+        sfx.play_fire(fired_w, clock);
     }
     if (!was_rel && active_gun.reloading) {
         vm.on_reload(active_gun.weapon.reload_time);
@@ -385,28 +399,52 @@ bool frame(float dt) {
         }
     }
 
-    g3d.Camera cam = (shot with { fov = 72.0, far = 240.0 }).camera();
-    cam = rig.update(shot with { fov = 72.0, far = 240.0 }, step_dt);
+    float cur_fov = vm.fov(72.0);
+    g3d.Camera cam = rig.update(shot with { fov = cur_fov, far = 240.0 }, step_dt);
     w.update(step_dt, cam);
     w.render(cam, scene);
 
-    // Crosshair
+    // Dynamic crosshair (tightens into precision dot / scope reticle when zoomed ADS)
     int cx = window_width() / 2;
     int cy = window_height() / 2;
-    set_color(255, 255, 255, 220);
-    fill_rect(cx - 8, cy - 1, 6, 2);
-    fill_rect(cx + 2, cy - 1, 6, 2);
-    fill_rect(cx - 1, cy - 8, 2, 6);
-    fill_rect(cx - 1, cy + 2, 2, 6);
+    if (vm_pose.ads > 0.75 && active_gun.weapon.name == "sniper") {
+        set_color(20, 24, 30, 210);
+        fill_rect(cx - 180, cy, 360, 1);
+        fill_rect(cx, cy - 180, 1, 360);
+        set_color(255, 65, 65, 240);
+        fill_rect(cx - 2, cy - 2, 4, 4);
+    } else {
+        int gap = int(lerp(6.0, 2.0, vm_pose.ads));
+        int arm = int(lerp(6.0, 3.0, vm_pose.ads));
+        set_color(255, 255, 255, int(lerp(220.0, 150.0, vm_pose.ads)));
+        fill_rect(cx - gap - arm, cy - 1, arm, 2);
+        fill_rect(cx + gap,       cy - 1, arm, 2);
+        fill_rect(cx - 1, cy - gap - arm, 2, arm);
+        fill_rect(cx - 1, cy + gap,       2, arm);
+        if (vm_pose.ads > 0.2) {
+            set_color(255, 90, 70, int(230.0 * vm_pose.ads));
+            fill_rect(cx - 1, cy - 1, 2, 2);
+        }
+    }
+    if (active_gun.charge > 0.01) {
+        set_color(20, 24, 34, 200);
+        fill_rect(cx - 32, cy + 16, 64, 6);
+        set_color(255, 205, 65, 240);
+        fill_rect(cx - 31, cy + 17, int(62.0 * active_gun.charge), 4);
+    }
 
     // HUD
     set_color(10, 14, 22, 195);
-    fill_rect(14, 12, 760, 74);
+    fill_rect(14, 12, 880, 74);
     set_color(240, 248, 255, 255);
     string ammo_txt = active_gun.weapon.mag_size <= 0
         ? "INF"
         : (active_gun.reloading ? "RELOADING..." : (string(active_gun.ammo) + "/" + string(active_gun.weapon.mag_size)));
-    draw_text("std:shooter3d + std:weapons  |  " + active_gun.weapon.name + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + "  |  Kills: " + string(kills), 24, 22);
+    string mode_txt = active_gun.has_alt
+        ? (active_gun.alt_mode ? (" [ALT: " + active_gun.alt.name + "]") : (" [MMB/Q: " + active_gun.alt.name + "]"))
+        : "";
+    string ads_txt = vm_pose.ads > 0.1 ? ("  |  ADS " + string(int(cur_fov)) + "deg") : "";
+    draw_text("[" + string(weapon_idx + 1) + "/" + string(arsenal.len) + "] " + active_gun.weapon.name + mode_txt + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + ads_txt + "  |  Kills: " + string(kills), 24, 22);
     set_color(168, 228, 176, 255);
     draw_text("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 42);
     set_color(170, 208, 245, 255);

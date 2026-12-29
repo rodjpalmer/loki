@@ -3,9 +3,9 @@ import "std:shooter3d";
 import "std:vec3";
 import "std:weapons";
 
-test "weapons: procedural models for all 9 presets and custom weapons" {
+test "weapons: procedural models for all 27 presets and custom weapons" {
     string[] names = shooter3d.preset_names();
-    assert(names.len == 9);
+    assert(names.len == 27);
     for (int i = 0; i < names.len; i++) {
         weapons.ModelSpec m = weapons.for_weapon(shooter3d.preset(names[i]));
         assert(m.parts.len >= 5);
@@ -130,4 +130,28 @@ test "weapons: movement wobble while walking and landing dip" {
     }
     assert(max_x - min_x > 0.025);
     assert(max_y - min_y > 0.010);
+}
+
+test "weapons: Aim Down Sights (ADS) zoom, centering, sensitivity, and reload drop" {
+    weapons.ViewModel vm = weapons.viewmodel(weapons.sniper_model(), .Right);
+    vec3.Vec3 eye = vec3.of(0.0, 1.7, 0.0);
+    vec3.Vec3 fwd = vec3.of(0.0, 0.0, -1.0);
+    weapons.Motion idle = weapons.Motion{.grounded = true};
+
+    weapons.Pose hip = vm.update(eye, fwd, vec3.up(), idle, 0.02);
+    assert(hip.pos.x > 0.20 && abs(vm.fov(72.0) - 72.0) < 0.5);
+
+    vm.set_aiming(true);
+    weapons.Pose aimed = hip;
+    for (int i = 0; i < 40; i++) aimed = vm.update(eye, fwd, vec3.up(), idle, 0.02);
+    assert(aimed.ads > 0.95);
+    assert(abs(aimed.pos.x) < 0.02);           // centered on sights!
+    assert(aimed.pos.y > hip.pos.y + 0.08);    // raised to eye-line!
+    assert(vm.fov(72.0) < 25.0);               // sniper zooms to 22 deg!
+    assert(vm.sensitivity(72.0) < 0.40);       // sensitivity slows proportionally
+
+    // Reload drops ADS smoothly
+    vm.on_reload(1.0);
+    for (int i = 0; i < 20; i++) aimed = vm.update(eye, fwd, vec3.up(), idle, 0.02);
+    assert(aimed.ads < 0.1);
 }
