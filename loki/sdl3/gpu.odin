@@ -201,6 +201,9 @@ Target_Data :: struct {
 	texture_id: int,             // index + 1 in core.odin's textures: the 2D view of color
 	follows:    f32,             // window_target: this times the window's size (0: doesn't follow)
 	used:       bool,
+	shadow:     bool,            // g3d.shadow_target: its depth can be sampled
+	sun:        Mat4,            // of begin_shadow: from the world to this picture
+	sun_across, sun_along: f32,  // and how many units that shows, across and in depth
 }
 
 @(private)
@@ -469,7 +472,7 @@ gpu_on_open :: proc() {
 	dev := state.gpu
 	gpu.depth_format = .D16_UNORM // always supported
 	for f in ([]SDL.GPUTextureFormat{.D24_UNORM, .D32_FLOAT}) {
-		if SDL.GPUTextureSupportsFormat(dev, f, .D2, {.DEPTH_STENCIL_TARGET}) {
+		if SDL.GPUTextureSupportsFormat(dev, f, .D2, {.DEPTH_STENCIL_TARGET, .SAMPLER}) { // sampled for shadows
 			gpu.depth_format = f
 			break
 		}
@@ -830,8 +833,8 @@ fill_mipmaps :: proc() {
 // --- targets ---------------------------------------------------------------------------------------
 
 @(private)
-create_target :: proc(w, h: u32, msaa: int, follows: f32) -> int {
-	t := Target_Data{w = w, h = h, follows = follows, used = true}
+create_target :: proc(w, h: u32, msaa: int, follows: f32, shadow := false) -> int {
+	t := Target_Data{w = w, h = h, follows = follows, used = true, shadow = shadow}
 	t.samples = sample_count(msaa)
 	if !make_target_textures(&t) {
 		release_target_textures(&t)
@@ -882,7 +885,7 @@ make_target_textures :: proc(t: ^Target_Data) -> bool {
 		if t.msaa == nil do return false
 	}
 	t.depth = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
-		type = .D2, format = gpu.depth_format, usage = {.DEPTH_STENCIL_TARGET},
+		type = .D2, format = gpu.depth_format, usage = {.DEPTH_STENCIL_TARGET, .SAMPLER} if t.shadow else {.DEPTH_STENCIL_TARGET},
 		width = t.w, height = t.h, layer_count_or_depth = 1, num_levels = 1, sample_count = t.samples,
 	})
 	if t.depth == nil do return false
@@ -933,6 +936,7 @@ resize_target :: proc(id: int, w, h: u32) -> bool {
 free_target :: proc(t: ^Target_Data) {
 	if !t.used do return
 	effects_forget(t.texture_id)
+	g3d_forget(t.texture_id)
 	release_target_textures(t)
 	t^ = {}
 }

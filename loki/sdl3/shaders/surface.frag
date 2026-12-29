@@ -1,6 +1,6 @@
 #version 450
 // loki/sdl3: the mesh shader for materials with a normal map, a glow map or
-// reflections (sdl:g3d). Its light is that of mesh.frag, which draws all
+// reflections, and for all of them in a pass with shadows (sdl:g3d). Its light is that of mesh.frag, which draws all
 // other materials: keep the two in step.
 // SDL_GPU SPIR-V bindings: fragment samplers in set 2, uniforms in set 3.
 
@@ -14,6 +14,7 @@ layout(set = 2, binding = 1) uniform sampler2D u_normal;       // rgb: OpenGL's 
 layout(set = 2, binding = 2) uniform sampler2D u_glow;
 layout(set = 2, binding = 3) uniform sampler2D u_environment;  // the world all around, unrolled
 layout(set = 2, binding = 4) uniform sampler2D u_mirror;       // the scene from below the surface
+layout(set = 2, binding = 5) uniform sampler2D u_shadow;       // how far the sun sees
 
 layout(set = 3, binding = 0) uniform Scene {
     vec4 light_dir;
@@ -39,6 +40,9 @@ layout(set = 3, binding = 2) uniform Surface {
     vec4 mirror;           // x: on, y: ripple, zw: 1 / size of the target
     vec4 sky;              // rgb: colour of the sky, a: strength of the environment (0: none)
     vec4 ground;           // rgb
+    mat4 sun;              // from the world to the shadow map
+    vec4 shadow;           // x: strength (0: none), y: how soft, z: a pixel of the map, w: a pixel in the world
+    vec4 sun_scale;        // x: 1 / the square of what `sun` does to lengths across, y: along its light
 } surface;
 
 layout(location = 0) out vec4 out_color;
@@ -82,6 +86,35 @@ vec3 mirrored(vec2 shift, float blur) {
     return sum / total;
 }
 
+// How much of the sun gets here, 0..1. n is the normal of the mesh.
+float sunlit(vec3 n) {
+    float facing = dot(n, normalize(-scene.light_dir.xyz));
+    vec3 p = (surface.sun * vec4(v_world + n * surface.shadow.w * 1.5, 1.0)).xyz;
+    float edge = max(abs(p.x), abs(p.y));
+    if (edge >= 1.0 || p.z >= 1.0 || p.z <= 0.0) return 1.0;
+    vec2 uv = vec2(p.x, -p.y) * 0.5 + 0.5;
+
+    // the surface goes on to all sides of this place: compare with it there
+    vec3 slope = mat3(surface.sun) * n * surface.sun_scale.xxy;
+    vec2 rise = abs(slope.z) > 0.0001 ? -slope.xy / slope.z : vec2(0.0);
+    rise = clamp(vec2(rise.x, -rise.y) * 2.0, vec2(-8.0), vec2(8.0));
+
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    float size = 1.0 / surface.shadow.z;
+    float open = 0.0;
+    for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.399963 + turn, r = sqrt((float(i) + 0.5) / 12.0) * surface.shadow.y;
+        vec2 to = vec2(cos(a), sin(a)) * r;
+        float z = p.z + dot(rise, to) - 0.00002;
+        // four pixels, compared one by one and then mixed
+        vec4 lit = step(vec4(z), textureGather(u_shadow, uv + to, 0));
+        vec2 f = fract((uv + to) * size - 0.5);
+        open += mix(mix(lit.w, lit.z, f.x), mix(lit.x, lit.y, f.x), f.y);
+    }
+    open = min(open / 12.0, smoothstep(0.0, 0.08, facing));      // sides away from the sun have no light to lose
+    return mix(1.0, mix(open, 1.0, smoothstep(0.85, 1.0, edge)), surface.shadow.x);
+}
+
 void main() {
     vec4 base = texture(u_texture, v_uv) * v_color * material.color;
     vec4 map = texture(u_normal, v_uv + surface.slide.xy);
@@ -108,8 +141,13 @@ void main() {
         vec3 l = normalize(-scene.light_dir.xyz);
         float diffuse = max(dot(n, l), 0.0);
         float spec = diffuse > 0.0 ? pow(max(dot(n, normalize(l + to_eye)), 0.0), shininess) : 0.0;
-        vec3 light = scene.ambient.rgb + scene.light_color.rgb * diffuse;
-        vec3 highlight = scene.light_color.rgb * spec * gleam;
+        vec3 sun = scene.light_color.rgb;
+        if (surface.shadow.x > 0.0 && diffuse > 0.0) {
+            vec3 flat_n = normalize(v_normal);
+            sun *= sunlit(gl_FrontFacing ? flat_n : -flat_n);
+        }
+        vec3 light = scene.ambient.rgb + sun * diffuse;
+        vec3 highlight = sun * spec * gleam;
 
         int count = int(scene.counts.x);
         for (int i = 0; i < 8; i++) {

@@ -336,6 +336,7 @@ register_core :: proc(vm: ^loki.VM) {
 				return {}
 			}
 			release_mipmaps(id)
+			g3d_forget(id)
 			delete_key(&gpu.clamped, id)
 			SDL.DestroyTexture(textures[id - 1])
 			textures[id - 1] = nil

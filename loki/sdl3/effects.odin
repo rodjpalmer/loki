@@ -139,7 +139,7 @@ register_effects :: proc(vm: ^loki.VM) {
 
 	bind_main(vm, "effects.particles", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		p := a[0]
-		if !in_g3d(vm) || p.kind != .Struct do return {}
+		if !in_g3d(vm) || p.kind != .Struct || g3d.casting do return {}
 		time := loki.as_float(a[1])
 		wide := or(field_f(p, "wide"), 20)
 		box := Vec3{wide, or(field_f(p, "high"), wide), wide}
@@ -161,7 +161,7 @@ register_effects :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "effects.burst", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		b := a[0]
-		if !in_g3d(vm) || b.kind != .Struct do return {}
+		if !in_g3d(vm) || b.kind != .Struct || g3d.casting do return {}
 		age, life := num(a[1]), or(field_f(b, "life"), 1)
 		if age < 0 || age >= life do return {}
 		u := Particles_UBO{

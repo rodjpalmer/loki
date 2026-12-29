@@ -196,6 +196,17 @@ extern void  begin_keep(gpu.Target t, Camera c);                     // draws ov
 // the scene in it, then the same scene in a pass of its own. Things below aren't drawn,
 // nor is what has this target as its mirror.
 extern void  begin_mirror(gpu.Target t, Camera c, float height, int r, int g, int b);
+// Shadows of the sun. First draw what casts them, as the sun sees it: a square of size
+// units around x y z, and what is up to four times that far towards the sun.
+//     gpu.Target dark = try g3d.shadow_target(2048);
+//     g3d.begin_shadow(dark, -0.5, -1, -0.3, 0, 0, 0, 40);     // the direction of sun()
+//     draw_scene();
+//     g3d.end();
+// Then call shadows() in the pass that shows the scene, before the things they fall on.
+// See-through things, lines and particles cast none.
+extern gpu.Target! shadow_target(int size);                      // size x size pixels: 1024 to 4096
+extern void  begin_shadow(gpu.Target t, float dx, float dy, float dz, float x, float y, float z, float size);
+extern void  shadows(gpu.Target t, float strength = 1.0, float soft = 0.0);   // soft: width of their edges, in units (0: as sharp as can be)
 // The world all around, for .reflect: a picture twice as wide as high, with the horizon
 // in its middle. Without it things reflect the sky colour of begin(). Mipmaps make blur
 // smooth. visible: also draws it as the sky; call it right after begin() then.
@@ -252,6 +263,8 @@ Material_UBO :: struct {
 @(private)
 Surface_UBO :: struct {
 	maps, glow, slide, mirror, sky, ground: [4]f32,
+	sun:                                    Mat4,
+	shadow, sun_scale:                      [4]f32,
 }
 
 @(private)
@@ -284,7 +297,11 @@ G3D :: struct {
 	eye:                Vec3,
 	sky_color:          [4]f32,
 	around:             ^SDL.GPUTexture, // of environment()
+	around_id:          int,             // its number in core.odin's textures
 	around_strength:    f32,
+	casting:            bool,            // a pass of begin_shadow
+	shadow:             int,             // of shadows(): gpu.targets index + 1
+	shadow_strength, shadow_soft: f32,
 	to_world:           Mat4,            // from the screen to directions
 	scene:              Scene_UBO,
 	scene_dirty:        bool,
@@ -417,11 +434,54 @@ register_g3d :: proc(vm: ^loki.VM) {
 		if g3d.active do g3d_mirror(num(a[2]))
 		return {}
 	})
+	bind_main(vm, "g3d.shadow_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		size := u32(clamp(a[0].i, 16, 16384))
+		id := create_target(size, size, 1, 0, shadow = true)
+		if id == 0 do return loki.vm_fail(vm, .Failed, "shadow_target: %s", string(SDL.GetError()))
+		return target_handle(vm, id)
+	})
+	bind_main(vm, "g3d.begin_shadow", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := shadow_target_id(vm, a[0])
+		if id == 0 || !g3d_ensure(vm) do return {}
+		dir := linalg.normalize0(Vec3{num(a[1]), num(a[2]), num(a[3])})
+		if dir == {} do dir = {0, -1, 0}
+		size := max(num(a[7]), 0.001)
+		if !begin_pass(vm, id, true, {1, 1, 1, 1}) do return {}
+
+		// Moves in whole pixels of the picture, or edges would crawl when the middle moves.
+		turned := look_at({}, dir)
+		t := &gpu.targets[id - 1]
+		pixel := size / f32(t.w)
+		middle := turned * [4]f32{num(a[4]), num(a[5]), num(a[6]), 1}
+		middle.x = math.floor(middle.x / pixel) * pixel
+		middle.y = math.floor(middle.y / pixel) * pixel
+		reach := size * 4
+		view := turned
+		view[0, 3], view[1, 3], view[2, 3] = -middle.x, -middle.y, -middle.z - reach
+		g3d_open(view, orthographic(size, 1, 0, reach * 2), dir * -reach)
+		g3d.casting = true
+		t.sun = g3d.viewproj
+		t.sun_across, t.sun_along = size, reach * 2
+		return {}
+	})
+	bind_main(vm, "g3d.shadows", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		g3d.shadow = 0
+		if a[0].kind != .Struct || g3d.casting do return {}
+		id := shadow_target_id(vm, a[0])
+		if id == 0 do return {}
+		if gpu.targets[id - 1].sun_across == 0 do return {} // nothing drawn in it so far
+		g3d.shadow = id
+		g3d.shadow_strength, g3d.shadow_soft = clamp(num(a[1]), 0, 1), max(num(a[2]), 0)
+		return {}
+	})
 	bind_main(vm, "g3d.environment", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !in_g3d(vm) do return {}
 		g3d.around = nil
-		if a[0].kind != .Struct do return {}
+		if a[0].kind != .Struct || g3d.casting do return {}
 		g3d.around = gpu_texture_of(vm, a[0])
+		g3d.around_id = handle_id(a[0])
 		g3d.around_strength = max(num(a[1]), 0)
 		if g3d.around != nil && a[2].b do draw_sky(vm)
 		return {}
@@ -574,12 +634,18 @@ g3d_begin :: proc(vm: ^loki.VM, target, camera: loki.Value, clear: bool, sky: SD
 	id := handle_id(target)
 	if !begin_pass(vm, id, clear, sky) do return
 	refresh_target_handle(vm, target, id)
-	view, proj, eye := camera_matrices(camera, pass_aspect())
+	if clear do g3d.sky_color = {sky.r, sky.g, sky.b, 1}
+	g3d_open(camera_matrices(camera, pass_aspect()))
+}
+
+// The pass is open: what it looks through, and the lights it begins with.
+@(private)
+g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	g3d.view, g3d.proj = view, proj
 	g3d.viewproj = proj * view
 	g3d.eye = eye
-	if clear do g3d.sky_color = {sky.r, sky.g, sky.b, 1}
 	g3d.around = nil
+	g3d.casting, g3d.shadow = false, 0
 	g3d.to_world = directions(view, proj)
 	g3d.scene = Scene_UBO{
 		light_dir   = {-0.4, -1, -0.3, 0},
@@ -653,6 +719,18 @@ draw_sky :: proc(vm: ^loki.VM) {
 	g3d.scene_dirty = true
 }
 
+// The number of a target made by shadow_target, or 0 and an error.
+@(private)
+shadow_target_id :: proc(vm: ^loki.VM, v: loki.Value) -> int {
+	id := handle_id(v)
+	if no_gpu(vm) || !target_valid(vm, id) do return 0
+	if !gpu.targets[id - 1].shadow {
+		loki.vm_raise(vm, "g3d: shadows need a target made by g3d.shadow_target()")
+		return 0
+	}
+	return id
+}
+
 @(private)
 in_g3d :: proc(vm: ^loki.VM) -> bool {
 	if !g3d.active || gpu.pass == nil {
@@ -695,9 +773,13 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 			clamped = gpu.clamped[handle_id(t)]
 			if tex == nil do return
 		}
-		ok: bool
-		if surface, ok = surface_of(vm, mat, color, tex); !ok do return
+		ok := true
+		if !g3d.casting do surface, ok = surface_of(vm, mat, color, tex, params.x > 0)
+		if !ok do return
+	} else if g3d.shadow != 0 {
+		surface, _ = surface_of(vm, mat, color, tex, false)
 	}
+	if g3d.casting && (color.a < 1 || wire) do return
 	pipeline: int
 	if surface.used {
 		if !surface_ensure(vm) do return
@@ -725,6 +807,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 		bind_fragment_texture(2, surface.glow, smooth, surface.glow_clamped)
 		bind_fragment_texture(3, g3d.around if g3d.around != nil else gpu.white, true)
 		bind_fragment_texture(4, surface.mirror, true, true)
+		bind_fragment_texture(5, gpu.targets[g3d.shadow - 1].depth if surface.shadow else gpu.white, false, true)
 	}
 
 	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
@@ -736,7 +819,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 // The part of a material that needs shaders/surface.frag.
 @(private)
 Surface :: struct {
-	used:                 bool,
+	used, shadow:         bool,
 	data:                 Surface_UBO,
 	normal, glow, mirror: ^SDL.GPUTexture,
 	normal_clamped, glow_clamped: bool,
@@ -744,11 +827,12 @@ Surface :: struct {
 
 // Not ok: nothing is to be drawn.
 @(private)
-surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUTexture) -> (s: Surface, ok: bool) {
+surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUTexture, unlit: bool) -> (s: Surface, ok: bool) {
 	normal, glow, mirror := field(mat, "normal_map"), field(mat, "glow_map"), field(mat, "mirror")
 	shine, reflects := field_f(mat, "glow"), clamp(field_f(mat, "reflect"), 0, 1)
 	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return {}, false // the mirror, in its own picture
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0
+	s.shadow = g3d.shadow != 0 && !unlit && gpu.targets[g3d.shadow - 1].shadow // not if it was freed
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
@@ -781,13 +865,26 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	s.data.sky = g3d.sky_color
 	s.data.sky.w = g3d.around_strength if g3d.around != nil else 0
 	s.data.ground = g3d.scene.ambient * 0.5
+	if s.shadow {
+		t := &gpu.targets[g3d.shadow - 1]
+		pixel := 1 / f32(t.w)
+		s.data.sun = t.sun
+		s.data.shadow = {g3d.shadow_strength, max(g3d.shadow_soft / t.sun_across * 0.5, pixel * 1.2), pixel, pixel * t.sun_across}
+		s.data.sun_scale = {t.sun_across * t.sun_across / 4, t.sun_along * t.sun_along, 0, 0}
+	}
 	return s, true
+}
+
+// The texture is being freed, perhaps in the middle of a pass.
+@(private)
+g3d_forget :: proc(texture_id: int) {
+	if g3d.around_id == texture_id do g3d.around = nil
 }
 
 @(private)
 surface_ensure :: proc(vm: ^loki.VM) -> bool {
 	if g3d.surface != nil do return true
-	g3d.surface = make_shader(SURFACE_FRAG, .FRAGMENT, 5, 3)
+	g3d.surface = make_shader(SURFACE_FRAG, .FRAGMENT, 6, 3)
 	if g3d.surface == nil {
 		loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
 		return false
@@ -816,7 +913,7 @@ add_line :: proc(a, b: Vec3, c: [4]f32) {
 g3d_flush :: proc() {
 	if !g3d.active do return
 	g3d.active = false
-	if len(g3d.line_data) == 0 do return
+	if len(g3d.line_data) == 0 || g3d.casting do return
 	bytes := u32(len(g3d.line_data) * 4)
 	if g3d.line_buffer == 0 {
 		g3d.line_buffer = create_buffer({.VERTEX}, raw_data(g3d.line_data), bytes)

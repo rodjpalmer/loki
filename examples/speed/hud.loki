@@ -199,7 +199,7 @@ void draw_menu(float clock) {
     string[] keys = [
         "W A S D / ARROWS   FLY AND STEER          Q E   AIR BRAKES",
         "SHIFT   BOOST          SPACE   FIRE          C   LOOK BACK",
-        "M   MUSIC     P   PAUSE     F   FULL SCREEN     ESC   LEAVE",
+        "M   MUSIC     P   PAUSE     F   FULL SCREEN     G   EFFECTS     ESC   LEAVE",
     ];
     for (int i = 0; i < keys.len; i++) text(keys[i], w / 2, h * 0.80 + float(i) * 24 * k, 1.5 * k, DIM, .Middle);
 }

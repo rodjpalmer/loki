@@ -131,6 +131,18 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 | `void point_light(float x, float y, float z, int r, int g, int b, float intensity, float range)` | up to 8 |
 | `void fog(int r, int g, int b, float start, float end)` | |
 
+### Shadows
+
+The sun casts shadows in the passes that ask for them. Other passes are drawn as ever. How to use them: [HOWTO — 3D effects](../HOWTO/3d-effects.md#shadows).
+
+| Signature | Notes |
+|---|---|
+| `gpu.Target! shadow_target(int size)` | the picture that shadows are found with, `size` x `size` pixels: 1024 to 4096. Free it with `gpu.free_target` |
+| `void begin_shadow(gpu.Target t, float dx, float dy, float dz, float x, float y, float z, float size)` | draw what casts shadows, and `end()`. `dx dy dz`: the direction of the light, as for `sun`. Covers a square of `size` units around `x y z`, and what is up to four times that far towards the sun |
+| `void shadows(gpu.Target t, float strength = 1, float soft = 0)` | in the pass that shows the scene, before what the shadows fall on. `soft`: the width of their edges, in units |
+
+Everything that is drawn casts a shadow, also `unlit` things, but not what is see-through, wireframes, lines and particles. `environment` and `shadows` do nothing in a `begin_shadow` pass, so the same function can draw both. Lamps (`point_light`) cast none. A target that `shadow_target` didn't make is a runtime error.
+
 The result is in the target: show it with `draw_texture(view.texture, ...)`. [`sdl:effects`](sdl_effects.md) adds dust, rain and sparks to a pass, and bloom to the result.
 
 ## Positions and Matrices

@@ -1,12 +1,12 @@
 # HOWTO — 3D Effects
 
-Bumpy walls, neon that shines in the dark, wet floors, rain and bloom. All of it is optional, and works on top of a scene as in [3D basics](3d-basics.md):
+Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. All of it is optional, and works on top of a scene as in [3D basics](3d-basics.md):
 
-- [`g3d.Material`](../API/sdl_g3d.md#effects-of-a-material) has normal maps, glow maps and reflections.
+- [`g3d.Material`](../API/sdl_g3d.md#effects-of-a-material) has normal maps, glow maps and reflections, and `g3d.shadows` the shadows of the sun.
 - [`sdl:effects`](../API/sdl_effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
 - [`textures.maps`](../API/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
-`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off.
+`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. `examples/speed` is a game that uses them, with shadows: `G` switches.
 
 ## Bumps and Glow
 
@@ -185,6 +185,56 @@ Give both passes the same camera and targets of the same shape. A normal map on 
 
 For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves.
 
+## Shadows
+
+Draw the scene as the sun sees it, then as the camera does:
+
+```c
+import "sdl:gpu";
+import "sdl:g3d";
+
+Event ev = {};
+gpu.Target view;
+gpu.Target dark;
+g3d.Mesh cube;
+g3d.Mesh plane;
+float now = 0;
+
+bool! init() {
+    try window_open_3d("Shadows", 960, 540);
+    view = try gpu.window_target(4);
+    dark = try g3d.shadow_target(2048);
+    cube = g3d.cube(1);
+    plane = g3d.plane(30, 30, 1);
+    return true;
+}
+
+void draw_scene() {
+    g3d.draw(plane, g3d.at(0, 0, 0), g3d.material(120, 130, 120));
+    g3d.draw(cube, g3d.Transform{ .y = 1.2, .yaw = now * 40 }, g3d.material(230, 90, 50));
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    now += dt;
+    g3d.begin_shadow(dark, -0.5, -1, -0.3, 0, 0, 0, 20);        // the sun's direction, the middle, and how wide
+    draw_scene();
+    g3d.end();
+    g3d.begin(view, g3d.Camera{ .x = 2, .y = 3, .z = 6 }, 120, 160, 210);
+    g3d.sun(-0.5, -1, -0.3, 255, 244, 230, 1);                  // the same direction
+    g3d.shadows(dark, 1, 0.1);
+    draw_scene();
+    g3d.end();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    present();
+    return true;
+}
+```
+
+- The pixels of the shadow target are spread over `size` units: a smaller piece has sharper shadows. In a large world, put its middle a little in front of the camera, as `examples/speed` does. Shadows fade out at its edges.
+- `ambient` is the light in the shade. If shadows are hard to see, use less of it, and more sun.
+- Leave out of the first pass what isn't in the way of the light, above all a ball or dome that is your sky.
+
 ## Weather and Sparks
 
 ```c
@@ -237,4 +287,4 @@ void show(gpu.Target view, float now) {
 
 ## What It Costs
 
-A material without these fields is drawn exactly as before, by the same shader. What costs most is a mirror, as the scene is drawn twice, then bloom. If a scene is too slow, make the mirror's target smaller, or draw the whole scene smaller: `gpu.window_target(4, 0.75)`.
+A material without these fields, in a pass without shadows, is drawn exactly as before, by the same shader. What costs most is a mirror, as the scene is drawn twice, then shadows, for which it is drawn once more, then bloom. If a scene is too slow, make the mirror's target smaller, or draw the whole scene smaller: `gpu.window_target(4, 0.75)`.

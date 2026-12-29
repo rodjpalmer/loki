@@ -10,6 +10,7 @@
 //   Shift           boost              Space / Ctrl    fire
 //   C               look back          M  music        P  pause
 //   F               full screen        Esc  menu, then leave
+//   G               effects: shadows, reflections, bloom. Off is quicker
 //   Gamepad: left stick, right trigger thrust, shoulders brake, A boost, X fire
 //
 // Blue arrows on the track push you, pink frames give a weapon, and the green
@@ -92,6 +93,7 @@ bool frame(float dt) {
                 case .Return: go = true;
                 case .P: if (race.phase != race.Phase.Menu) paused = !paused;
                 case .M: sound.toggle_music();
+                case .G: scene.fancy = !scene.fancy;
                 case .F: desktop.set_fullscreen(!desktop.fullscreen());
             }
         }
@@ -118,7 +120,7 @@ bool frame(float dt) {
     scene.draw(view, camera(watched, paused ? 0.0 : dt), watched.id, dt);
     set_color(0, 0, 0, 255);
     clear();
-    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    draw_texture(scene.finish(view, watched.id), 0, 0, window_width(), window_height());
     switch (race.phase) {
         case .Menu: hud.draw_menu(clock);
         case .Results:

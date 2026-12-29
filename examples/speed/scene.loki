@@ -5,6 +5,7 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
+import "sdl:effects";
 import "loki:texture";
 import "std:shiny";
 import "loki:math";
@@ -60,12 +61,28 @@ g3d.Mesh shock;
 g3d.Mesh crystal;
 g3d.Material lit;
 g3d.Material glow;
+
+// With effects: bumps, reflections, shadows, dust and bloom. Without: only what
+// g3d does by itself, for slow machines. G switches.
+bool fancy = true;
+
+class Skin {
+    g3d.Material simple;        // relief painted into the picture
+    g3d.Material rich;          // relief in a normal map
+    g3d.Material get() { return fancy ? rich : simple; }
+}
+struct Thrown { effects.Burst what; float since; }
+
 Texture[] painted;
-g3d.Material paved;         // the track
+Texture around_us;          // the sky as a picture, for reflections
+gpu.Target dark;            // what the sun sees, for shadows
+effects.Particles motes;
+Thrown[] thrown;
+Skin paved;                 // the track
 g3d.Material facade;        // towers: their windows are in the texture
-g3d.Material plain;         // the ground
-g3d.Material rocky;
-g3d.Material plated;        // ships
+Skin plain;                 // the ground
+Skin rocky;
+Skin plated;                // ships
 const float LAND = 9000;
 const float LAND_TILE = 180;    // three cells of the lines on the ground
 vec3.Vec3[] crystals;
@@ -95,31 +112,70 @@ g3d.Material! paint(texture.Recipe r, int size, float specular) {
     return m;
 }
 
+Skin! skin(texture.Recipe r, int size, float specular, float reflect = 0, float blur = 0) {
+    textures.Maps maps = try textures.maps(r, size);
+    painted.push(maps.color); painted.push(maps.normal); painted.push(maps.glow);
+    g3d.Material m = g3d.mapped(maps.color, maps.normal, maps.glow);
+    m.specular = specular;
+    m.reflect = reflect;
+    m.blur = blur;
+    return Skin{ .simple = try paint(r, size, specular), .rich = m };
+}
+
 void! make_materials() {
     texture.Layer plate = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.05 };
-    paved = try paint(texture.Recipe{ .seed = 5, .relief = 1, .layers = [
+    paved = try skin(texture.Recipe{ .seed = 5, .relief = 1, .layers = [
         shiny.clouded(5, [0xA8A8A8, 0xE8E8E8, 0xFFFFFF]),
         plate with { per_cell = true, colors = [0xA0A0A0, 0xFFFFFF], blend = .Multiply },
         texture.Layer{ .pattern = .Noise, .across = 40, .down = 3, .octaves = 3, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.45 },  // skid marks
-        plate with { invert = true, soft = 0.02, colors = [0x202020], height = -0.2 },
+        plate with { invert = true, soft = 0.02, colors = [0x202020], height = -0.2, dull = 1 },
         shiny.speckled(256, 0.25),
-    ] }, 512, 0.5);
+    ] }, 512, 0.5, 0.6, 0.3);
 
     facade = try paint(texture.Recipe{ .seed = 3, .layers = shiny.windows(3, 8, 16).layers }, 512, 0);
     facade.unlit = true;        // shines by itself; its sides are shaded in the mesh
 
-    plain = try paint(shiny.circuits(2, 0x8030C0).plus(texture.Layer{ .colors = [0x807090], .blend = .Multiply }), 512, 0);
-    rocky = try paint(shiny.stone(4).plus(texture.Layer{ .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.35 }), 256, 0);
+    plain = try skin(shiny.circuits(2, 0x8030C0).plus(texture.Layer{ .colors = [0x807090], .blend = .Multiply }), 512, 0);
+    rocky = try skin(shiny.stone(4).plus(texture.Layer{ .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.35 }), 256, 0);
 
     texture.Layer hull = texture.Layer{ .pattern = .Tiles, .across = 2, .width = 0.05 };
-    plated = try paint(texture.Recipe{ .seed = 8, .relief = 0.8, .layers = [
+    plated = try skin(texture.Recipe{ .seed = 8, .relief = 0.8, .layers = [
         texture.Layer{ .colors = [0xF0F0F0] },
         shiny.brushed(64, 0.25),
         hull with { per_cell = true, colors = [0xC8C8C8, 0xFFFFFF], blend = .Multiply },
-        hull with { invert = true, colors = [0x404048], height = -0.1 },
+        hull with { invert = true, colors = [0x404048], height = -0.1, dull = 1 },
         shiny.grimy(3, 0.4),
-    ] }, 256, 0.6);
+    ] }, 256, 0.6, 0.45, 0.1);
+    plain.rich.glow = 0.35;
+    paved.rich.bump = 0.6;
+    plated.rich.r = 150; plated.rich.g = 150; plated.rich.b = 150;     // the sun is strong
+    around_us = try textures.image(panorama(), 1024, 512);
+    painted.push(around_us);
+    try mipmap_texture(around_us);
 }
+
+// The same colours as make_sky, for a picture of all directions: from left to
+// right around, from top to bottom down.
+texture.Recipe panorama() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .pattern = .Custom, .colors = SKY_COLORS(), .custom = fn(float x, float y) -> float {
+            float up = cos(y * PI);
+            for (int i = 1; i < SKY_HEIGHTS.len; i++) {
+                if (up < SKY_HEIGHTS[i]) return max(float(i - 1) + (up - SKY_HEIGHTS[i - 1]) / (SKY_HEIGHTS[i] - SKY_HEIGHTS[i - 1]), 0) / 5;
+            }
+            return 1;
+        } },
+        texture.Layer{ .pattern = .Custom, .colors = [0xFFB070], .custom = fn(float x, float y) -> float {
+            float wide = sin(y * PI);
+            vec3.Vec3 d = vec3.of(cos(x * TAU) * wide, cos(y * PI), sin(x * TAU) * wide);
+            return clamp((d.dot(WEST()) - 0.965) / 0.015, 0, 1);
+        } },
+    ] };
+}
+const float[] SKY_HEIGHTS = [-0.25, 0.0, 0.10, 0.26, 0.55, 1.0];
+Tint[] SKY_TINTS() { return [Tint{60, 20, 80}, Tint{235, 70, 140}, Tint{150, 40, 140}, Tint{60, 24, 104}, Tint{20, 12, 54}, Tint{6, 6, 26}]; }
+int[] SKY_COLORS() { return [(t.r << 16) | (t.g << 8) | t.b for t in SKY_TINTS()]; }
+vec3.Vec3 WEST() { return vec3.of(-0.86, 0.13, -0.5).normalized(); }      // where the sun is
 
 // The last quad covers this much of its texture, from a place in it.
 void cover(g3d.Builder b, float u, float v, float across, float down) {
@@ -135,6 +191,8 @@ void! init() {
     lit.specular = 0.5;
     try make_materials();
     glow = shining(Tint{255, 255, 255});
+    dark = try g3d.shadow_target(2048);
+    motes = effects.Particles{ .count = 900, .size = 0.07, .wide = 110, .high = 46, .vx = 1.5, .vy = 0.6, .swirl = 1.2, .twinkle = 0.6, .r = 255, .g = 150, .b = 230, .a = 200, .light = true };
     cube = g3d.cube(1);
     cone = g3d.cone(1, 1, 14);
     ball = g3d.sphere(1, 20);
@@ -156,6 +214,7 @@ void! init() {
 void reset() {
     sparks.clear();
     blasts.clear();
+    thrown.clear();
     for (Look l : looks) { l.trail.clear(); l.flash = 0; }
 }
 
@@ -444,8 +503,8 @@ void peak(g3d.Builder b, float x, float z, float radius, float height) {
 void make_sky() {
     g3d.Builder b = g3d.Builder{};
     // rings of colour, from below the horizon to straight up
-    float[] heights = [-0.25, 0.0, 0.10, 0.26, 0.55, 1.0];
-    Tint[] colours = [Tint{60, 20, 80}, Tint{235, 70, 140}, Tint{150, 40, 140}, Tint{60, 24, 104}, Tint{20, 12, 54}, Tint{6, 6, 26}];
+    float[] heights = SKY_HEIGHTS;
+    Tint[] colours = SKY_TINTS();
     int sides = 48;
     for (int k = 0; k < heights.len; k++) {
         Tint t = colours[k];
@@ -554,7 +613,7 @@ void draw_ship(race.Ship s, float dt) {
     // a new ship flickers
     if (s.shield_time > 0 && s.energy < 0.7 && s.ahead < 70 && int(clock * 16) % 2 == 0) return;
     spline.Frame f = attitude(s);
-    g3d.draw(l.hull, placed(f.pos, f.forward, f.up), plated);
+    g3d.draw(l.hull, placed(f.pos, f.forward, f.up), plated.get());
 
     // flames: cones, point backwards
     vec3.Vec3 back = f.forward.negated();
@@ -596,11 +655,32 @@ void draw_ship_glow(race.Ship s) {
 // ---------------------------------------------------------------------------
 
 void burst(vec3.Vec3 pos, int count, float speed, float size, Tint t, vec3.Vec3 drift) {
+    if (fancy) {
+        // on the GPU they cost next to nothing: more and finer ones
+        throw(effects.Burst{
+            .x = pos.x, .y = pos.y, .z = pos.z, .vx = drift.x, .vy = drift.y + speed * 0.4, .vz = drift.z,
+            .spread = speed * 1.3, .gravity = 26, .drag = 1.6, .life = 1, .count = count * 6, .size = size * 0.45,
+            .stretch = 0.03, .r = t.r, .g = t.g, .b = t.b, .light = true, .seed = dice.next_int(1, 60000),
+        });
+        return;
+    }
     for (int i = 0; i < count && sparks.len < 260; i++) {
         vec3.Vec3 d = vec3.of(dice.next_range(-1, 1), dice.next_range(-0.4, 1.2), dice.next_range(-1, 1));
         float life = dice.next_range(0.3, 0.9);
         sparks.push(Spark{.pos = pos, .vel = d.scale(speed).add(drift), .life = life, .full = life, .size = size * dice.next_range(0.5, 1.4), .tint = t});
     }
+}
+
+void throw(effects.Burst b) {
+    if (thrown.len >= 60) thrown.remove(0);
+    thrown.push(Thrown{ .what = b, .since = clock });
+}
+
+void smoke(vec3.Vec3 pos, vec3.Vec3 drift) {
+    throw(effects.Burst{
+        .x = pos.x, .y = pos.y, .z = pos.z, .vx = drift.x, .vy = 3, .vz = drift.z, .spread = 7, .gravity = -2, .drag = 1.5,
+        .life = 2.2, .count = 36, .size = 1.6, .r = 60, .g = 46, .b = 72, .a = 90, .seed = dice.next_int(1, 60000),
+    });
 }
 
 void happened(race.Event e) {
@@ -614,6 +694,7 @@ void happened(race.Event e) {
             burst(e.pos, 10, 14, 0.25, Tint{255, 220, 120}, drift);
             if (e.ship >= 0) looks[e.ship].flash = 1;
         case .Explosion:
+            if (fancy) smoke(e.pos, drift.scale(0.3));
             burst(e.pos, 36, 26, 0.55, Tint{255, 150, 50}, drift.scale(0.5));
             burst(e.pos, 16, 16, 0.4, tint_of(e.ship), drift.scale(0.5));
             blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 15 * e.force, .tint = Tint{255, 170, 80}});
@@ -637,6 +718,11 @@ void update(float dt) {
         s.vel = s.vel.scale(exp(-1.6 * dt)).sub(vec3.of(0, 26 * dt, 0));
         sparks[i] = s;
         i++;
+    }
+    i = 0;
+    while (i < thrown.len) {
+        if (clock - thrown[i].since > thrown[i].what.life) thrown.remove(i);
+        else i++;
     }
     i = 0;
     while (i < blasts.len) {
@@ -674,7 +760,40 @@ void update(float dt) {
 // The picture
 // ---------------------------------------------------------------------------
 
+const float SUN_X = 0.75;
+const float SUN_Y = -0.55;
+const float SUN_Z = 0.45;
+
+// What stands between the sun and the piece of track in front of the camera.
+void draw_shadows(g3d.Camera cam) {
+    vec3.Vec3 from = vec3.of(cam.x, cam.y, cam.z);
+    vec3.Vec3 middle = from.along(vec3.of(cam.tx, cam.ty, cam.tz).sub(from).normalized(), 62);
+    g3d.begin_shadow(dark, SUN_X, SUN_Y, SUN_Z, middle.x, middle.y, middle.z, 160);
+    g3d.draw(road, g3d.Transform{}, lit);
+    g3d.draw(towers, g3d.Transform{}, lit);
+    draw_gates();
+    for (race.Ship s : race.ships) {
+        if (!s.alive()) continue;
+        spline.Frame f = attitude(s);
+        g3d.draw(looks[s.id].hull, placed(f.pos, f.forward, f.up), lit);
+    }
+    g3d.end();
+}
+
+// The picture that was drawn, as it is to be shown.
+Texture finish(gpu.Target view, int watched) {
+    if (!fancy) return view.texture;
+    race.Ship s = race.ships[watched];
+    bool racing = race.phase != race.Phase.Menu;
+    float hurry = racing ? clamp((looks[watched].flame - 1.8) / 2.4, 0, 1) : 0;
+    effects.Post look = effects.Post{ .bloom = 0.45, .threshold = 0.72, .spread = 0.55, .vignette = 0.3 };
+    look.aberration = hurry * 0.7 + (racing ? looks[watched].flash * 1.5 : 0);
+    if (racing && s.energy < 0.3) look.saturation = (s.energy / 0.3 - 1) * 0.6;     // about to blow up
+    return effects.apply(look, view, clock);
+}
+
 void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
+    if (fancy) draw_shadows(cam);
     cam.near = 0.3;
     cam.far = FAR * 1.4;
     g3d.begin(view, cam, 6, 6, 26);
@@ -685,19 +804,23 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
     g3d.draw(sky, around, glow);
     around.scale = FAR * 0.97;
     g3d.draw(stars, around, glow);
-    vec3.Vec3 west = vec3.of(-0.86, 0.13, -0.5).normalized();
+    vec3.Vec3 west = WEST();
     vec3.Vec3 disc = vec3.of(cam.x, cam.y, cam.z).along(west, FAR * 0.9);
     g3d.Transform st = placed(disc, west, vec3.up());
     st.scale = FAR * 0.21;
     g3d.draw(sun, st, glow);
 
     g3d.fog(92, 30, 104, 260, 2500);
-    g3d.sun(0.75, -0.55, 0.45, 255, 170, 190, 0.75);
-    g3d.ambient(120, 105, 175, 1);
+    g3d.sun(SUN_X, SUN_Y, SUN_Z, 255, 170, 190, fancy ? 2.6 : 0.75);
+    g3d.ambient(120, 105, 175, fancy ? 0.75 : 1.0);
+    if (fancy) {
+        g3d.environment(around_us);
+        g3d.shadows(dark, 0.9, 0.25);
+    }
     lamps(watched);
 
     // the ground goes with the camera, in steps of its texture so that this lies still
-    g3d.draw(land, g3d.at(floor(cam.x / LAND_TILE) * LAND_TILE, 0, floor(cam.z / LAND_TILE) * LAND_TILE), plain);
+    g3d.draw(land, g3d.at(floor(cam.x / LAND_TILE) * LAND_TILE, 0, floor(cam.z / LAND_TILE) * LAND_TILE), plain.get());
     // lines on the ground, near the camera; they move in steps of a cell
     float cell = 60;
     float gx = floor(cam.x / cell) * cell;
@@ -707,10 +830,10 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
         g3d.line(gx + d, 0.3, gz - 22 * cell, gx + d, 0.3, gz + 22 * cell, 170, 40, 150);
         g3d.line(gx - 22 * cell, 0.3, gz + d, gx + 22 * cell, 0.3, gz + d, 170, 40, 150);
     }
-    g3d.draw(mountains, g3d.Transform{}, rocky);
+    g3d.draw(mountains, g3d.Transform{}, rocky.get());
     g3d.draw(towers, g3d.Transform{}, facade);
     g3d.draw(windows, g3d.Transform{}, glow);
-    g3d.draw(road, g3d.Transform{}, paved);
+    g3d.draw(road, g3d.Transform{}, paved.get());
     g3d.draw(neon, g3d.Transform{}, glow);
     float pulse = 0.6 + 0.4 * sin(clock * 7);
     g3d.draw(speed_pads, g3d.Transform{}, shining(Tint{int(20 + 60 * pulse), int(150 + 100 * pulse), 255}));
@@ -740,6 +863,10 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
         g3d.draw(shock, at, shining(b.tint, int(220 * (1 - t)) + 1));
         at.scale = b.size * 0.4 * math.ease(.CubicOut, t);
         g3d.draw(ball, at, shining(b.tint, int(130 * (1 - t)) + 1));
+    }
+    if (fancy) {
+        effects.particles(motes, clock);
+        for (Thrown t : thrown) effects.burst(t.what, clock - t.since);
     }
     g3d.end();
 }
@@ -817,4 +944,5 @@ void shutdown() {
     }
     for (Look l : looks) g3d.free_mesh(l.hull);
     for (Texture t : painted) free_texture(t);
+    if (dark != null) gpu.free_target(dark);
 }
