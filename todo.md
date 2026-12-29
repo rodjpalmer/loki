@@ -2,6 +2,52 @@
 
 Open work only. Finished items are removed; how things work is in [handover.md](handover.md), and [workflow.md](workflow.md) says what a new feature comes with.
 
+## Priority: Zero-asset procedural game kit
+
+Building blocks for small scripted 2D and 3D games without external assets: maps, pictures, sounds and music are all made by code. Each step ends with a playable game of a few hundred lines in `examples/`, and a module only gets what that game needs.
+
+For all steps:
+
+- **One seed** gives the same map, sprites and music again, on every run and system.
+- **Modules are `std:`, in Loki.** The JIT skips functions that touch arrays or objects, so measure what works on many cells or particles, and move what is too slow into Odin.
+- **Use what is there:** `loki:math` (31 `Ease` curves, `damp`, `Rng`, noise), `std:shiny`, `std:score`, `std:queue`, `loki:csg`, and what `noise_fly`, `speed` and `examples/pathfinding` already do.
+
+### Step 1: a 2D arcade game
+
+- [ ] `std:actions`: named actions (`"jump"`, `"fire"`, `"move_x"`) bound to keys, mouse and `sdl:gamepad` with dead zones; coyote time and jump buffering.
+- [ ] `std:physics2d`: circles, boxes and tile maps: sweep and slide, a spatial hash to find pairs, 2D raycast.
+- [ ] `std:camera2d`: smooth follow, look-ahead, zoom, bounds, screen to world and back, parallax layers, shake.
+- [ ] `std:tween`: springs, hitstop, flash on hit, damage and score popups. The curves are those of `loki:math`.
+- [ ] `std:sfx`: arcade sounds in one call (`jump`, `laser`, `coin`, `hit`, `explosion`, `powerup`, `blip`, `footstep`) on `loki:audio`, each a little different by seed.
+- [ ] `std:sprites`, first part: sprites from string grids (as in PICO-8), and symmetric ships, monsters and items by seed, with outlines, shading and palette swaps.
+- [ ] A generated font that looks good at any size: now there is only the built-in 8x8 one, ASCII only, and Loki ships no font files.
+- [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`.
+
+### Step 2: a roguelike
+
+- [ ] `std:procgen`, first part: rooms and corridors (BSP), caves (cellular automata), mines (drunken walk), and scattering props and enemies with some distance between them (Poisson disk).
+- [ ] `std:nav`: A* on grids (from `examples/pathfinding`), flow fields for many enemies, field of view and line of sight.
+- [ ] `std:particles2d`: bursts, trails and rings, with colour and size over their life, gravity and drag.
+
+### Step 3: a first-person dungeon on the same maps
+
+- [ ] `std:camera3d`: camera presets that return a `g3d.Camera`: first person, third-person follow, racing chase (leans with the track, look-back), flying chase and cockpit (banking, kept above the ground), orbit, isometric and top-down (`ortho`), side-on, fixed or along a path, free fly. All share blending from one preset to another, shake, field of view that widens with speed, and staying out of walls. Start by moving the cameras of `speed` and `noise_fly` onto it, then `daft` and `csg/arena`.
+- [ ] `std:player3d`: first-person movement in the style of Quake: ground and air acceleration, air control, bunny hopping, stairs, crouch (with a check for headroom before standing up), slide and double jump, all as settings; late and early jumps as in `std:actions`. It collides through `loki:csg` or a function of the game's own, as `daft` has a block world. Try it in `csg/arena` and `daft`. Flying and racing physics stay in their games.
+- [ ] Grid to 3D: floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
+- [ ] Sort transparent `sdl:g3d` draws back to front. Billboards need it.
+- [ ] Billboards in `sdl:g3d`: quads that face the camera, showing one frame of a sprite sheet, for enemies, pickups, plants and explosions.
+- [ ] `std:sky`: panoramas for `g3d.environment()`: day to night with sun and clouds, stars and nebulae, alien moons. Starts from the skies of `noise_fly` and `speed`.
+
+### Later, when a game needs them
+
+- [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. Start with one mood and listen, before `ambient`, `explore`, `combat` and `boss`.
+- [ ] `std:rig`: characters of several parts that move with their parents; walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
+- [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
+- [ ] `std:procgen`, second part: Wave Function Collapse.
+- [ ] Trees (recursive, L-systems), rocks and buildings into `g3d.Builder` or `csg.Solid`. Starts from the plants and prefabs of `noise_fly`.
+- [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
+- [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
+
 ## Language and VM
 
 - [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
@@ -65,20 +111,7 @@ What there is: [doc/API/bastion.md](doc/API/bastion.md). Still open:
 
 ## Games
 
-- [ ] Sort transparent `sdl:g3d` draws back to front.
 - [ ] Lode Runner: stop guards climbing out of a hole into a player standing on their head.
-
-
-## Shiny
-
-- [ ] embedded texture generation using math libraries
-- [ ] allows a game with no assets to have rich textures
-- [ ] does old school xor , sine , checkerboards, linmear gradients and other  tricks for runtime textures
-- [ ] also uses perlin and worley variations to make realistic natural and industrial and cyberpunk - these should use a standard primitive helpers and be built from config , allowing extensions and variations
-- [ ] all assets in existing examples replaced with this new approach
-
-
-
 
 ## Tools
 
