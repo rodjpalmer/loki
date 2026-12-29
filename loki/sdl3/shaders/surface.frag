@@ -1,0 +1,150 @@
+#version 450
+// loki/sdl3: the mesh shader for materials with a normal map, a glow map or
+// reflections (sdl:g3d). Its light is that of mesh.frag, which draws all
+// other materials: keep the two in step.
+// SDL_GPU SPIR-V bindings: fragment samplers in set 2, uniforms in set 3.
+
+layout(location = 0) in vec3 v_world;
+layout(location = 1) in vec3 v_normal;
+layout(location = 2) in vec2 v_uv;
+layout(location = 3) in vec4 v_color;
+
+layout(set = 2, binding = 0) uniform sampler2D u_texture;
+layout(set = 2, binding = 1) uniform sampler2D u_normal;       // rgb: OpenGL's way up, a: shine
+layout(set = 2, binding = 2) uniform sampler2D u_glow;
+layout(set = 2, binding = 3) uniform sampler2D u_environment;  // the world all around, unrolled
+layout(set = 2, binding = 4) uniform sampler2D u_mirror;       // the scene from below the surface
+
+layout(set = 3, binding = 0) uniform Scene {
+    vec4 light_dir;
+    vec4 light_color;
+    vec4 ambient;
+    vec4 camera_pos;
+    vec4 fog_color;
+    vec4 fog_range;
+    vec4 point_pos[8];
+    vec4 point_color[8];
+    vec4 counts;
+} scene;
+
+layout(set = 3, binding = 1) uniform Material {
+    vec4 color;
+    vec4 params;           // x: unlit, y: specular strength, z: shininess
+} material;
+
+layout(set = 3, binding = 2) uniform Surface {
+    vec4 maps;             // x: bump, y: reflect, z: blur
+    vec4 glow;             // rgb: multiplies the glow map, a: 1 if the colours of the mesh do too
+    vec4 slide;            // xy: how far the normal and glow maps have moved, z: 1 if they do
+    vec4 mirror;           // x: on, y: ripple, zw: 1 / size of the target
+    vec4 sky;              // rgb: colour of the sky, a: strength of the environment (0: none)
+    vec4 ground;           // rgb
+} surface;
+
+layout(location = 0) out vec4 out_color;
+
+// The normal of the map, turned to the surface. The directions in which the
+// texture runs come from how the place and uv change between pixels, so meshes
+// don't need tangents.
+vec3 bumped(vec3 n, vec3 map) {
+    vec3 dp1 = dFdx(v_world), dp2 = dFdy(v_world);
+    vec2 duv1 = dFdx(v_uv), duv2 = dFdy(v_uv);
+    vec3 p1 = cross(n, dp1), p2 = cross(dp2, n);
+    float side = sign(dot(dp1, p2));
+    vec3 t = (p2 * duv1.x + p1 * duv2.x) * side;
+    vec3 b = (p2 * duv1.y + p1 * duv2.y) * side;
+    float size = max(dot(t, t), dot(b, b));
+    if (size <= 0.0) return n;
+    float k = inversesqrt(size);
+    return normalize(t * k * map.x - b * k * map.y + n * map.z);   // v runs down, y of the map up
+}
+
+vec3 surroundings(vec3 d, float blur) {
+    // no picture: the sky above, the ground below, a soft horizon
+    if (surface.sky.a <= 0.0) return mix(surface.ground.rgb, surface.sky.rgb, smoothstep(-0.25 - blur, 0.15 + blur, d.y));
+    // as g3d.sphere has it; not quite to the poles, or up mixes with down
+    vec2 uv = vec2(atan(d.z, d.x) / 6.2831853, clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.1415927, 0.004, 0.996));
+    return textureLod(u_environment, uv, blur * 7.0).rgb * surface.sky.a;
+}
+
+vec3 mirrored(vec2 shift, float blur) {
+    vec2 uv = gl_FragCoord.xy * surface.mirror.zw;
+    uv.x = 1.0 - uv.x;     // drawn the other way round, see begin_mirror
+    uv += shift * surface.mirror.y;
+    vec3 sum = texture(u_mirror, uv).rgb;
+    if (blur <= 0.0) return sum;
+    float total = 1.0;
+    for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 12.0) * blur * 0.05;
+        sum += texture(u_mirror, uv + vec2(cos(a), sin(a) * 1.8) * r).rgb;
+        total += 1.0;
+    }
+    return sum / total;
+}
+
+void main() {
+    vec4 base = texture(u_texture, v_uv) * v_color * material.color;
+    vec4 map = texture(u_normal, v_uv + surface.slide.xy);
+    vec3 tilt = map.xyz * 2.0 - 1.0;
+    if (surface.slide.z > 0.5) {
+        // two that cross, as on water, or it would look like a moving carpet
+        vec4 other = texture(u_normal, v_uv * 0.73 - surface.slide.yx * 0.8 + 0.37);
+        tilt = tilt + (other.xyz * 2.0 - 1.0);
+        map.a = (map.a + other.a) * 0.5;
+    }
+    vec3 glow = texture(u_glow, v_uv + surface.slide.xy).rgb * surface.glow.rgb * mix(vec3(1.0), v_color.rgb, surface.glow.a);
+    tilt.xy *= surface.maps.x;
+    vec3 n = normalize(v_normal);
+    if (!gl_FrontFacing) n = -n;
+    n = bumped(n, tilt);
+    if (base.a <= 0.0) discard;          // here, as what's above needs the neighbours
+    vec3 rgb = base.rgb;
+    vec3 to_eye = normalize(scene.camera_pos.xyz - v_world);
+
+    if (material.params.x < 0.5) {
+        float shininess = max(material.params.z, 1.0);
+        float gleam = material.params.y * map.a;
+
+        vec3 l = normalize(-scene.light_dir.xyz);
+        float diffuse = max(dot(n, l), 0.0);
+        float spec = diffuse > 0.0 ? pow(max(dot(n, normalize(l + to_eye)), 0.0), shininess) : 0.0;
+        vec3 light = scene.ambient.rgb + scene.light_color.rgb * diffuse;
+        vec3 highlight = scene.light_color.rgb * spec * gleam;
+
+        int count = int(scene.counts.x);
+        for (int i = 0; i < 8; i++) {
+            if (i >= count) break;
+            vec3 d = scene.point_pos[i].xyz - v_world;
+            float dist = length(d);
+            float range = max(scene.point_pos[i].w, 0.0001);
+            float fall = clamp(1.0 - dist / range, 0.0, 1.0);
+            fall *= fall;
+            vec3 pl = d / max(dist, 0.0001);
+            float pd = max(dot(n, pl), 0.0);
+            float ps = pd > 0.0 ? pow(max(dot(n, normalize(pl + to_eye)), 0.0), shininess) : 0.0;
+            light += scene.point_color[i].rgb * pd * fall;
+            highlight += scene.point_color[i].rgb * ps * fall * gleam;
+        }
+        rgb = rgb * light + highlight;
+    }
+
+    float reflects = surface.maps.y;
+    if (reflects > 0.0) {
+        // more at a flat angle, as on water
+        float straight = reflects * reflects;
+        float edge = pow(1.0 - clamp(dot(n, to_eye), 0.0, 1.0), 5.0);
+        float amount = (straight + (reflects - straight) * edge) * map.a;
+        vec3 seen = surface.mirror.x > 0.5 ? mirrored(tilt.xy, surface.maps.z)
+                                           : surroundings(reflect(-to_eye, n), surface.maps.z);
+        rgb = mix(rgb, seen, amount);
+        base.a = mix(base.a, 1.0, amount);           // a pane shows less of what's behind it
+    }
+    rgb += glow;
+
+    if (scene.fog_color.a > 0.5) {
+        float dist = length(scene.camera_pos.xyz - v_world);
+        float f = clamp((dist - scene.fog_range.x) / max(scene.fog_range.y - scene.fog_range.x, 0.0001), 0.0, 1.0);
+        rgb = mix(rgb, scene.fog_color.rgb, f);
+    }
+    out_color = vec4(rgb, base.a);
+}

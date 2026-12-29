@@ -401,7 +401,7 @@ bool frame(float dt) {
         if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
     }
 
-    // --- Flight controls (right-handed Y-up: A=left, D=right, W=up, S=down) ---
+    // --- Flight controls (flight-stick pitch: A=left, D=right, W/Up=dive, S/Down=climb) ---
     float turn_in  = 0.0;
     float pitch_in = 0.0;
     bool boost = false;
@@ -410,8 +410,8 @@ bool frame(float dt) {
     if (!hud.wants_keyboard(st.show_panel)) {
         if (key_down(Key.A) || key_down(Key.Left))  turn_in  -= 1.0;
         if (key_down(Key.D) || key_down(Key.Right)) turn_in  += 1.0;
-        if (key_down(Key.W) || key_down(Key.Up))    pitch_in += 1.0;
-        if (key_down(Key.S) || key_down(Key.Down))  pitch_in -= 1.0;
+        if (key_down(Key.W) || key_down(Key.Up))    pitch_in -= 1.0;
+        if (key_down(Key.S) || key_down(Key.Down))  pitch_in += 1.0;
         boost = key_down(Key.LShift) || key_down(Key.RShift);
         brake = key_down(Key.Space);
     }
@@ -422,7 +422,7 @@ bool frame(float dt) {
         float rx = gamepad.axis(0, gamepad.Axis.RightX);
         if (abs(gx) > 0.12) turn_in  += gx;
         if (abs(rx) > 0.12) turn_in  += rx;
-        if (abs(gy) > 0.12) pitch_in -= gy;
+        if (abs(gy) > 0.12) pitch_in += gy;
         if (gamepad.axis(0, gamepad.Axis.RightTrigger) > 0.25) boost = true;
         if (gamepad.axis(0, gamepad.Axis.LeftTrigger)  > 0.25) brake = true;
     }

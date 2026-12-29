@@ -72,7 +72,10 @@ struct Layer {
     float amount;       // how much of it, 0..1 (1)
     bool  mask;         // isn't painted itself: the next layer shows only where this one is high
     float height;       // raises the surface where the value is high, for the relief
-    bool  bare;         // paints nothing: only its height counts
+    bool  bare;         // paints nothing: only its height and dull count
+
+    float glow;         // shines by itself where it is painted, this bright. Only in the maps
+    float dull;         // takes away the shine where the value is high, 0..1; below 0 gives it back. Only in the maps
 
     fn(float, float) -> float custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
 }
@@ -104,6 +107,13 @@ class Image {
     int alpha(int x, int y) { return int(rgba[(y * w + x) * 4 + 3]); }
 }
 
+// The same recipe for a surface that shaders light, as g3d.mapped() makes it.
+class Maps {
+    Image color;        // without the painted light of the relief
+    Image normal;       // the heights as directions, green up. Alpha: how shiny it is
+    Image glow;         // what shines by itself, on black
+}
+
 // One picture. Its height is one tile; a wide one shows more of the plane.
 Image image(Recipe r, int w, int h) { return make_image(r, w, h, h, 0, 0, false); }
 // size x size pixels that repeat without a seam
@@ -111,7 +121,23 @@ Image tile(Recipe r, int size) { return make_image(r, size, size, size, 0, 0, tr
 // A piece of an endless plane. Its neighbours, cx + 1 and so on, fit to it.
 Image chunk(Recipe r, int cx, int cy, int size) { return make_image(r, size, size, size, cx, cy, false); }
 
+Maps image_maps(Recipe r, int w, int h) { return make_maps(r, w, h, h, 0, 0, false); }
+Maps tile_maps(Recipe r, int size) { return make_maps(r, size, size, size, 0, 0, true); }
+Maps chunk_maps(Recipe r, int cx, int cy, int size) { return make_maps(r, size, size, size, cx, cy, false); }
+
 Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
+    return Image{ .w = w, .h = h, .rgba = paint(r, w, h, unit, cx, cy, wraps, false) };
+}
+Maps make_maps(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
+    binary all = paint(r, w, h, unit, cx, cy, wraps, true);     // one after the other
+    int size = w * h * 4;
+    return Maps{
+        .color = Image{ .w = w, .h = h, .rgba = all[:size] },
+        .normal = Image{ .w = w, .h = h, .rgba = all[size:size * 2] },
+        .glow = Image{ .w = w, .h = h, .rgba = all[size * 2:] },
+    };
+}
+binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool maps) {
     float[] numbers;
     float[] colors;
     float[] fields;
@@ -136,14 +162,14 @@ Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
         for (float n : [float(int(l.pattern)), float(l.across), float(l.down), float(l.octaves), l.gain, l.width, l.soft, l.jitter,
                         l.warp, float(l.warp_across), float(l.seed), l.per_cell ? 1.0 : 0.0,
                         l.low, l.high, l.power, l.invert ? 1.0 : 0.0, float(l.steps), l.dither ? 1.0 : 0.0,
-                        float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0]) {
+                        float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0, l.glow, l.dull]) {
             numbers.push(n);
         }
     }
-    return Image{ .w = w, .h = h, .rgba = render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed) };
+    return render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed, maps);
 }
 
-extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed);
+extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed, bool maps);
 `
 
 @(private="file")
@@ -157,7 +183,7 @@ Texture_Pattern :: enum {
 Texture_Blend :: enum { Mix, Multiply, Screen, Add, Overlay, Alpha }
 
 @(private="file")
-TEXTURE_NUMBERS :: 26
+TEXTURE_NUMBERS :: 28
 
 @(private="file")
 Texture_Layer :: struct {
@@ -179,6 +205,7 @@ Texture_Layer :: struct {
 	mask:                 bool,
 	height:               f32,
 	bare:                 bool,
+	glow, dull:           f32,
 	field:                []f64, // Custom: one value for each pixel, with a border
 }
 
@@ -478,6 +505,7 @@ Texture_Job :: struct {
 	layers:      []Texture_Layer,
 	heights:     []f32,
 	painted:     [][4]f32,
+	shining:     [][4]f32, // for maps, or nil: the glow, and how shiny it is
 	w, h, unit:  int,
 	border, row: int,
 	cx, cy:      i64,
@@ -503,7 +531,7 @@ texture_paint :: proc(job: ^Texture_Job) {
 
 @(private="file")
 texture_paint_rows :: proc(job: ^Texture_Job) {
-	layers, heights, painted := job.layers, job.heights, job.painted
+	layers, heights, painted, shining := job.layers, job.heights, job.painted, job.shining
 	w, h, unit, border, row := job.w, job.h, job.unit, job.border, job.row
 	cx, cy, wraps := job.cx, job.cy, job.wraps
 	for {
@@ -513,6 +541,7 @@ texture_paint_rows :: proc(job: ^Texture_Job) {
 		for x in -border ..< w + border {
 			u := (f32(x) + 0.5) / f32(unit)
 			color := [4]f32{0, 0, 0, 1}
+			glow := [4]f32{0, 0, 0, 1}
 			height, shown: f32 = 0, 1
 			for &l in layers {
 				value: f32
@@ -528,6 +557,7 @@ texture_paint_rows :: proc(job: ^Texture_Job) {
 				}
 				strength := shown * l.amount
 				height += l.height * value * shown
+				if l.dull != 0 do glow.a = clamp(glow.a - l.dull * value * shown, 0, 1)
 				shown = 1
 				if l.bare do continue
 				if l.blend == .Alpha {
@@ -535,13 +565,43 @@ texture_paint_rows :: proc(job: ^Texture_Job) {
 					continue
 				}
 				if len(l.colors) == 1 do strength *= value
-				over := texture_blend(l.blend, color.rgb, texture_ramp(l.colors, value))
+				ramp := texture_ramp(l.colors, value)
+				if shining != nil {
+					if l.blend == .Mix do glow.rgb *= 1 - strength // covered
+					glow.rgb += ramp * strength * l.glow
+				}
+				over := texture_blend(l.blend, color.rgb, ramp)
 				color.rgb = color.rgb * (1 - strength) + over * strength
 			}
 			if border > 0 do heights[(y + 1) * row + x + 1] = height
-			if x >= 0 && x < w && y >= 0 && y < h do painted[y * w + x] = color
+			if x >= 0 && x < w && y >= 0 && y < h {
+				painted[y * w + x] = color
+				if shining != nil do shining[y * w + x] = glow
+			}
 		}
 	}
+}
+
+// The normal and the glow of a pixel, in the second and third picture of `out`.
+@(private="file")
+texture_maps :: proc(job: ^Texture_Job, out: []u8, x, y: int, relief: f32) {
+	n := [3]f32{0, 0, 1}
+	if job.border > 0 {
+		// as steep as the painted relief looks
+		at := (y + 1) * job.row + x + 1
+		n.x = -(job.heights[at + 1] - job.heights[at - 1])
+		n.y = job.heights[at + job.row] - job.heights[at - job.row] // y goes up in the map
+		n.xy *= f32(job.unit) * relief / 24
+		n /= math.sqrt(n.x * n.x + n.y * n.y + 1)
+	}
+	s := job.shining[y * job.w + x]
+	size := job.w * job.h
+	normal, glow := out[(size + y * job.w + x) * 4:][:4], out[(size * 2 + y * job.w + x) * 4:][:4]
+	for k in 0 ..< 3 {
+		normal[k] = u8(clamp(n[k] * 0.5 + 0.5, 0, 1) * 255 + 0.5)
+		glow[k] = u8(clamp(s[k], 0, 1) * 255 + 0.5)
+	}
+	normal[3], glow[3] = u8(s.a * 255 + 0.5), 255
 }
 
 @(private)
@@ -552,6 +612,7 @@ register_texture :: proc(vm: ^VM) {
 		numbers, colors, fields := floats(a[0]), floats(a[1]), floats(a[2])
 		w, h, unit := int(a[3].i), int(a[4].i), int(a[5].i)
 		cx, cy, wraps, relief, seed := a[6].i, a[7].i, a[8].b, f32(a[9].f), u64(a[10].i)
+		maps := a[11].b
 		if w < 1 || h < 1 || w > 16384 || h > 16384 || w * h > 64 * 1024 * 1024 {
 			vm_raise(vm, "texture: a picture can't be %d x %d pixels", w, h)
 			return {}
@@ -607,6 +668,7 @@ register_texture :: proc(vm: ^VM) {
 			l.blend = Texture_Blend(clamp(int(n[20]), 0, len(Texture_Blend) - 1))
 			l.amount = clamp(f32(or_default(n[21], 1)), 0, 1)
 			l.mask, l.height, l.bare = n[22] != 0, f32(n[23]), n[25] != 0
+			l.glow, l.dull = f32(n[26]), f32(n[27])
 			if first := int(n[24]); l.pattern == .Custom && first >= 0 do l.field = fields[first:][:row * (h + 2)]
 		}
 
@@ -619,20 +681,25 @@ register_texture :: proc(vm: ^VM) {
 		defer delete(heights)
 		painted := make([][4]f32, w * h)
 		defer delete(painted)
+		shining: [][4]f32
+		if maps do shining = make([][4]f32, w * h)
+		defer delete(shining)
 
 		job := Texture_Job{
-			layers = layers, heights = heights, painted = painted,
+			layers = layers, heights = heights, painted = painted, shining = shining,
 			w = w, h = h, unit = unit, border = border, row = row,
 			cx = cx, cy = cy, wraps = wraps, next = -border,
 		}
 		texture_paint(&job)
 
-		out := make([]u8, w * h * 4)
+		out := make([]u8, w * h * 4 * (3 if maps else 1))
 		defer delete(out)
 		for y in 0 ..< h {
 			for x in 0 ..< w {
 				c := painted[y * w + x]
-				if border > 0 {
+				if maps {
+					texture_maps(&job, out, x, y, relief)
+				} else if border > 0 {
 					// the slope towards the light, the same at every size
 					at := (y + 1) * row + x + 1
 					s := (heights[at + 1] - heights[at - 1] + heights[at + row] - heights[at - row]) * f32(unit) * relief / 48

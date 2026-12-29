@@ -58,6 +58,16 @@ class Material {
     float specular;         // highlight strength, 0..1
     float shininess;        // highlight size: 8 broad .. 128 tight (0: 32)
     bool wireframe;
+
+    // Effects, all off when left at 0. Only materials that use them pay for them.
+    Texture normal_map;     // bumps: the light falls on the picture as if it had this shape
+    float bump;             // how strong they are (0: 1)
+    Texture glow_map;       // what shines by itself, also in the dark
+    float glow;             // how bright (0: 1 with a glow_map). Without a map all of the material shines
+    float reflect;          // how much it reflects of what's around, 0..1: see environment()
+    float blur;             // of the reflections, 0..1
+    Texture mirror;         // reflects this instead, on flat ground: a target of begin_mirror()
+    float slide_u, slide_v; // moves the normal and glow maps over it, 1 being the whole picture: water, lava
 }
 
 class Mesh { int id; int vertices; int triangles; }
@@ -74,6 +84,13 @@ class Model {
 
 extern Material  material(int r, int g, int b);     // lit, opaque, a little shine
 extern Material  textured(Texture t);
+// Colour, bumps and light: what textures.maps() or load_texture() gives. Any of them can be null.
+Material mapped(Texture color, Texture normal, Texture glow = null) {
+    Material m = color == null ? material(255, 255, 255) : textured(color);
+    m.normal_map = normal;
+    m.glow_map = glow;
+    return m;
+}
 extern Transform at(float x, float y, float z);
 // Turned so that its front (-z, as an unturned camera looks) points along
 // dx dy dz, and its top as near to ux uy uz as that allows.
@@ -94,7 +111,8 @@ extern Mesh  mesh(float[] vertices, int[] indices);      // 12 floats a vertex:
                                                           //   x y z  nx ny nz  u v  r g b a (0..1)
 extern Mesh!  load_obj(string path);                     // Wavefront .obj
 extern Mesh!  load_gltf_mesh(string path);               // glTF 2.0 (.gltf/.glb), flattened to one Mesh
-extern Model! load_gltf(string path);                    // glTF 2.0 (.gltf/.glb), preserving parts, materials & textures
+extern Model! load_gltf(string path, bool maps = false); // glTF 2.0 (.gltf/.glb), preserving parts, materials & textures;
+                                                          //   with maps also what it has of normal and glow maps
 extern void   draw_model(Model m, Transform t);
 extern void   free_model(Model m);
 extern void   free_mesh(Mesh m);
@@ -174,6 +192,14 @@ Mesh make_mesh(Builder b) { return mesh(b.vertices, b.indices); }
 // a pass: lights and fog reset to the defaults at every begin
 extern void  begin(gpu.Target t, Camera c, int r, int g, int b);   // clears to the colour
 extern void  begin_keep(gpu.Target t, Camera c);                     // draws over what's there
+// What a flat mirror at this height shows, to give to a material as .mirror: draw
+// the scene in it, then the same scene in a pass of its own. Things below aren't drawn,
+// nor is what has this target as its mirror.
+extern void  begin_mirror(gpu.Target t, Camera c, float height, int r, int g, int b);
+// The world all around, for .reflect: a picture twice as wide as high, with the horizon
+// in its middle. Without it things reflect the sky colour of begin(). Mipmaps make blur
+// smooth. visible: also draws it as the sky; call it right after begin() then.
+extern void  environment(Texture panorama, float strength = 1.0, bool visible = false);
 extern void  sun(float dx, float dy, float dz, int r, int g, int b, float intensity);  // the direction it shines
 extern void  ambient(int r, int g, int b, float intensity);
 extern void  point_light(float x, float y, float z, int r, int g, int b, float intensity, float range);  // up to 8
@@ -194,6 +220,9 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 
 @(private) MESH_VERT :: #load("shaders/mesh.vert.spv")
 @(private) MESH_FRAG :: #load("shaders/mesh.frag.spv")
+@(private) SURFACE_FRAG :: #load("shaders/surface.frag.spv")
+@(private) SCREEN_VERT :: #load("shaders/screen.vert.spv")
+@(private) SKY_FRAG :: #load("shaders/sky.frag.spv")
 
 @(private) Mat4 :: matrix[4, 4]f32
 @(private) Vec3 :: [3]f32
@@ -219,6 +248,18 @@ Material_UBO :: struct {
 	color, params: [4]f32,
 }
 
+// What only shaders/surface.frag has, for materials with maps or reflections.
+@(private)
+Surface_UBO :: struct {
+	maps, glow, slide, mirror, sky, ground: [4]f32,
+}
+
+@(private)
+Sky_UBO :: struct {
+	to_world: Mat4,
+	strength: [4]f32,
+}
+
 @(private)
 Mesh_Data :: struct {
 	vbuf, ibuf: int, // gpu.buffers ids
@@ -231,11 +272,20 @@ G3D :: struct {
 	ready:              bool,
 	vert, frag:         ^SDL.GPUShader,
 	solid, alpha, wire, lines: int, // gpu.pipelines ids
+
+	// made when a material or environment() first needs them
+	surface, screen, sky_frag: ^SDL.GPUShader,
+	surface_solid, surface_alpha, surface_wire, sky: int,
 	meshes:             [dynamic]Mesh_Data,
 
 	// the pass
 	active:             bool,
 	view, proj, viewproj: Mat4,
+	eye:                Vec3,
+	sky_color:          [4]f32,
+	around:             ^SDL.GPUTexture, // of environment()
+	around_strength:    f32,
+	to_world:           Mat4,            // from the screen to directions
 	scene:              Scene_UBO,
 	scene_dirty:        bool,
 	line_data:          [dynamic]f32,
@@ -359,6 +409,21 @@ register_g3d :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "g3d.begin_keep", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		g3d_begin(vm, a[0], a[1], false, {})
+		return {}
+	})
+	bind_main(vm, "g3d.begin_mirror", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sky := SDL.FColor{f32(byte_of(a[3])) / 255, f32(byte_of(a[4])) / 255, f32(byte_of(a[5])) / 255, 1}
+		g3d_begin(vm, a[0], a[1], true, sky)
+		if g3d.active do g3d_mirror(num(a[2]))
+		return {}
+	})
+	bind_main(vm, "g3d.environment", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		g3d.around = nil
+		if a[0].kind != .Struct do return {}
+		g3d.around = gpu_texture_of(vm, a[0])
+		g3d.around_strength = max(num(a[1]), 0)
+		if g3d.around != nil && a[2].b do draw_sky(vm)
 		return {}
 	})
 	bind_main(vm, "g3d.sun", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -491,6 +556,7 @@ g3d_ensure :: proc(vm: ^loki.VM) -> bool {
 g3d_release :: proc() {
 	if g3d.vert != nil do SDL.ReleaseGPUShader(state.gpu, g3d.vert)
 	if g3d.frag != nil do SDL.ReleaseGPUShader(state.gpu, g3d.frag)
+	for s in ([]^SDL.GPUShader{g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
 	delete(g3d.meshes)
 	delete(g3d.line_data)
 	g3d = {} // pipelines and buffers live in gpu.*, released next
@@ -511,6 +577,10 @@ g3d_begin :: proc(vm: ^loki.VM, target, camera: loki.Value, clear: bool, sky: SD
 	view, proj, eye := camera_matrices(camera, pass_aspect())
 	g3d.view, g3d.proj = view, proj
 	g3d.viewproj = proj * view
+	g3d.eye = eye
+	if clear do g3d.sky_color = {sky.r, sky.g, sky.b, 1}
+	g3d.around = nil
+	g3d.to_world = directions(view, proj)
 	g3d.scene = Scene_UBO{
 		light_dir   = {-0.4, -1, -0.3, 0},
 		light_color = {1, 1, 1, 0},
@@ -522,6 +592,65 @@ g3d_begin :: proc(vm: ^loki.VM, target, camera: loki.Value, clear: bool, sky: SD
 	g3d.scene_dirty = true
 	clear_dynamic_array(&g3d.line_data)
 	g3d.active = true
+}
+
+// From a place on the screen to the direction in the world that is seen there.
+@(private)
+directions :: proc(view, proj: Mat4) -> Mat4 {
+	turned := view
+	turned[0, 3], turned[1, 3], turned[2, 3] = 0, 0, 0
+	return linalg.inverse(proj * turned)
+}
+
+// Turns the open pass into the view from below a flat mirror. The picture is
+// also the other way round from left to right: like that triangles keep their
+// fronts, and the same pipelines work. shaders/surface.frag turns it back.
+@(private)
+g3d_mirror :: proc(height: f32) {
+	under := Mat4{1, 0, 0, 0,  0, -1, 0, 2 * height,  0, 0, 1, 0,  0, 0, 0, 1}
+	view := g3d.view * under
+	proj := Mat4{-1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1} * g3d.proj
+	g3d.to_world = directions(view, proj)
+	if g3d.eye.y > height {
+		// the near plane becomes the mirror, which cuts off what is below it (E. Lengyel)
+		inverse := linalg.inverse(view)
+		plane := [4]f32{0, 1, 0, -height} * inverse // in the space of the camera
+		corner := linalg.inverse(proj) * [4]f32{math.sign(plane.x) * math.sign(proj[0, 0]), math.sign(plane.y), 1, 1}
+		if d := linalg.dot(plane, corner); d > 1e-6 {
+			w := proj[3, 0] * corner.x + proj[3, 1] * corner.y + proj[3, 2] * corner.z + proj[3, 3] * corner.w
+			row := plane * (w / d)
+			proj[2, 0], proj[2, 1], proj[2, 2], proj[2, 3] = row.x, row.y, row.z, row.w
+		}
+	}
+	g3d.view, g3d.proj = view, proj
+	g3d.viewproj = proj * view
+	g3d.eye.y = 2 * height - g3d.eye.y
+	g3d.scene.camera_pos.y = g3d.eye.y
+	g3d.scene_dirty = true
+}
+
+@(private)
+draw_sky :: proc(vm: ^loki.VM) {
+	if g3d.sky == 0 {
+		if g3d.screen == nil do g3d.screen = make_shader(SCREEN_VERT, .VERTEX, 0, 0)
+		if g3d.sky_frag == nil do g3d.sky_frag = make_shader(SKY_FRAG, .FRAGMENT, 1, 1)
+		if g3d.screen == nil || g3d.sky_frag == nil {
+			loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
+			return
+		}
+		g3d.sky = add_pipeline(Pipeline_Kind{vertex = g3d.screen, fragment = g3d.sky_frag, depth_test = true})
+	}
+	p := pipeline_variant(g3d.sky, pass_samples())
+	if p == nil {
+		loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
+		return
+	}
+	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+	u := Sky_UBO{to_world = g3d.to_world, strength = {g3d.around_strength, 0, 0, 0}}
+	SDL.PushGPUFragmentUniformData(gpu.cmd, 0, &u, size_of(Sky_UBO))
+	bind_fragment_texture(0, g3d.around, true)
+	SDL.DrawGPUPrimitives(gpu.pass, 3, 1, 0, 0)
+	g3d.scene_dirty = true
 }
 
 @(private)
@@ -548,6 +677,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	smooth := true
 	clamped := false
 	wire := false
+	surface: Surface
 	if mat.kind == .Struct {
 		a := field_i(mat, "a")
 		color = {
@@ -565,12 +695,15 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 			clamped = gpu.clamped[handle_id(t)]
 			if tex == nil do return
 		}
+		ok: bool
+		if surface, ok = surface_of(vm, mat, color, tex); !ok do return
 	}
-	pipeline := g3d.solid
-	if wire {
-		pipeline = g3d.wire
-	} else if color.a < 1 {
-		pipeline = g3d.alpha
+	pipeline: int
+	if surface.used {
+		if !surface_ensure(vm) do return
+		pipeline = g3d.surface_wire if wire else g3d.surface_alpha if color.a < 1 else g3d.surface_solid
+	} else {
+		pipeline = g3d.wire if wire else g3d.alpha if color.a < 1 else g3d.solid
 	}
 	p := pipeline_variant(pipeline, pass_samples())
 	if p == nil {
@@ -586,11 +719,89 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	mu := Material_UBO{color = color, params = params}
 	SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &mu, size_of(Material_UBO))
 	bind_fragment_texture(0, tex, smooth, clamped)
+	if surface.used {
+		SDL.PushGPUFragmentUniformData(gpu.cmd, 2, &surface.data, size_of(Surface_UBO))
+		bind_fragment_texture(1, surface.normal, smooth, surface.normal_clamped)
+		bind_fragment_texture(2, surface.glow, smooth, surface.glow_clamped)
+		bind_fragment_texture(3, g3d.around if g3d.around != nil else gpu.white, true)
+		bind_fragment_texture(4, surface.mirror, true, true)
+	}
 
 	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
 	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
 	SDL.BindGPUIndexBuffer(gpu.pass, ib, ._32BIT)
 	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, 1, 0, 0, 0)
+}
+
+// The part of a material that needs shaders/surface.frag.
+@(private)
+Surface :: struct {
+	used:                 bool,
+	data:                 Surface_UBO,
+	normal, glow, mirror: ^SDL.GPUTexture,
+	normal_clamped, glow_clamped: bool,
+}
+
+// Not ok: nothing is to be drawn.
+@(private)
+surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUTexture) -> (s: Surface, ok: bool) {
+	normal, glow, mirror := field(mat, "normal_map"), field(mat, "glow_map"), field(mat, "mirror")
+	shine, reflects := field_f(mat, "glow"), clamp(field_f(mat, "reflect"), 0, 1)
+	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return {}, false // the mirror, in its own picture
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0
+	if !s.used do return s, true
+
+	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
+	if normal.kind == .Struct {
+		s.normal = gpu_texture_of(vm, normal)
+		s.normal_clamped = gpu.clamped[handle_id(normal)]
+		bump := field_f(mat, "bump")
+		s.data.maps.x = bump if bump != 0 else 1
+	}
+	if glow.kind == .Struct {
+		s.glow = gpu_texture_of(vm, glow)
+		s.glow_clamped = gpu.clamped[handle_id(glow)]
+		if shine <= 0 do shine = 1
+		s.data.glow = {shine, shine, shine, 0}
+	} else {
+		s.data.glow = color * max(shine, 0)
+		s.data.glow.w = 1
+	}
+	s.data.maps.y = reflects
+	s.data.maps.z = clamp(field_f(mat, "blur"), 0, 1)
+	if mirror.kind == .Struct && reflects > 0 {
+		s.mirror = gpu_texture_of(vm, mirror)
+		t := &gpu.targets[gpu.pass_target - 1]
+		s.data.mirror = {1, 0.04, 1 / f32(t.w), 1 / f32(t.h)}
+	}
+	if s.normal == nil || s.glow == nil || s.mirror == nil do return s, false
+
+	u, v := field_f(mat, "slide_u"), field_f(mat, "slide_v")
+	s.data.slide = {u, v, 1 if u != 0 || v != 0 else 0, 0}
+	s.data.sky = g3d.sky_color
+	s.data.sky.w = g3d.around_strength if g3d.around != nil else 0
+	s.data.ground = g3d.scene.ambient * 0.5
+	return s, true
+}
+
+@(private)
+surface_ensure :: proc(vm: ^loki.VM) -> bool {
+	if g3d.surface != nil do return true
+	g3d.surface = make_shader(SURFACE_FRAG, .FRAGMENT, 5, 3)
+	if g3d.surface == nil {
+		loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
+		return false
+	}
+	of := proc(plain: int) -> int {
+		k := gpu.pipelines[plain - 1].kind
+		k.fragment = g3d.surface
+		attrs := make([]SDL.GPUVertexElementFormat, len(k.attributes), runtime.heap_allocator())
+		copy(attrs, k.attributes)
+		k.attributes = attrs
+		return add_pipeline(k)
+	}
+	g3d.surface_solid, g3d.surface_alpha, g3d.surface_wire = of(g3d.solid), of(g3d.alpha), of(g3d.wire)
+	return true
 }
 
 @(private)

@@ -80,7 +80,7 @@ extern void     free_buffer(Buffer b);
 
 // targets: an image to draw into, with a depth buffer. msaa: 1, 2, 4 or 8
 extern Target!  create_target(int w, int h, int msaa);
-extern Target!  window_target(int msaa);      // follows the window's size in pixels
+extern Target!  window_target(int msaa, float scale = 1.0);   // follows the window's size in pixels, times scale
 extern void!    resize_target(Target t, int w, int h);
 extern void     free_target(Target t);
 
@@ -144,6 +144,19 @@ Texture! chunk(texture.Recipe r, int cx, int cy, int size) {
     try mipmap_texture(t);
     return t;
 }
+// For g3d.mapped(): the light and shadow come from the shaders. The same recipe as tile().
+class Maps { Texture color, normal, glow; }
+Maps! maps(texture.Recipe r, int size) { return try maps_of(texture.tile_maps(r, size), true); }
+// Pictures made before, perhaps by a worker. repeats: false for chunks.
+Maps! maps_of(texture.Maps m, bool repeats) {
+    Maps out = Maps{ .color = try of(m.color), .normal = try of(m.normal), .glow = try of(m.glow) };
+    for (Texture t : [out.color, out.normal, out.glow]) {
+        repeat_texture(t, repeats);
+        try mipmap_texture(t);
+    }
+    return out;
+}
+void free_maps(Maps m) { free_texture(m.color); free_texture(m.normal); free_texture(m.glow); }
 // A picture made before, perhaps by a worker.
 Texture! of(texture.Image i) { return try texture_from_bytes(i.rgba, i.w, i.h); }
 // A new picture in an old texture of the same size.
@@ -186,7 +199,7 @@ Target_Data :: struct {
 	w, h:       u32,
 	samples:    SDL.GPUSampleCount,
 	texture_id: int,             // index + 1 in core.odin's textures: the 2D view of color
-	follows:    bool,            // window_target: resized with the window
+	follows:    f32,             // window_target: this times the window's size (0: doesn't follow)
 	used:       bool,
 }
 
@@ -336,7 +349,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 
 	bind_main(vm, "gpu.create_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_gpu(vm) do return {}
-		id := create_target(u32(max(a[0].i, 1)), u32(max(a[1].i, 1)), int(a[2].i), false)
+		id := create_target(u32(max(a[0].i, 1)), u32(max(a[1].i, 1)), int(a[2].i), 0)
 		if id == 0 {
 			return loki.vm_fail(vm, .Failed, "create_target: %s", string(SDL.GetError()))
 		}
@@ -344,8 +357,9 @@ register_gpu :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "gpu.window_target", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_gpu(vm) do return {}
-		w, h := window_pixels()
-		id := create_target(w, h, int(a[0].i), true)
+		scale := clamp(num(a[1]), 0.05, 4)
+		w, h := window_pixels(scale)
+		id := create_target(w, h, int(a[0].i), scale)
 		if id == 0 {
 			return loki.vm_fail(vm, .Failed, "window_target: %s", string(SDL.GetError()))
 		}
@@ -496,6 +510,7 @@ gpu_on_close :: proc() {
 	if gpu.pass != nil do end_pass()
 	gpu2d_release()
 	g3d_release()
+	effects_release()
 	dev := state.gpu
 	for &t in gpu.targets do free_target(&t)
 	for _, m in gpu.mipmaps do SDL.ReleaseGPUTexture(dev, m.texture)
@@ -815,7 +830,7 @@ fill_mipmaps :: proc() {
 // --- targets ---------------------------------------------------------------------------------------
 
 @(private)
-create_target :: proc(w, h: u32, msaa: int, follows: bool) -> int {
+create_target :: proc(w, h: u32, msaa: int, follows: f32) -> int {
 	t := Target_Data{w = w, h = h, follows = follows, used = true}
 	t.samples = sample_count(msaa)
 	if !make_target_textures(&t) {
@@ -917,6 +932,7 @@ resize_target :: proc(id: int, w, h: u32) -> bool {
 @(private)
 free_target :: proc(t: ^Target_Data) {
 	if !t.used do return
+	effects_forget(t.texture_id)
 	release_target_textures(t)
 	t^ = {}
 }
@@ -954,10 +970,10 @@ refresh_target_handle :: proc(vm: ^loki.VM, v: loki.Value, id: int) {
 }
 
 @(private)
-window_pixels :: proc() -> (u32, u32) {
+window_pixels :: proc(scale: f32 = 1) -> (u32, u32) {
 	w, h: i32
 	if state.window != nil do _ = SDL.GetWindowSizeInPixels(state.window, &w, &h)
-	return u32(max(w, 1)), u32(max(h, 1))
+	return u32(max(f32(w) * scale + 0.5, 1)), u32(max(f32(h) * scale + 0.5, 1))
 }
 
 // --- passes --------------------------------------------------------------------------------------------
@@ -970,8 +986,8 @@ begin_pass :: proc(vm: ^loki.VM, id: int, clear: bool, color: SDL.FColor) -> boo
 		return false
 	}
 	t := &gpu.targets[id - 1]
-	if t.follows {
-		w, h := window_pixels()
+	if t.follows > 0 {
+		w, h := window_pixels(t.follows)
 		if !resize_target(id, w, h) {
 			loki.vm_raise(vm, "begin: %s", string(SDL.GetError()))
 			return false

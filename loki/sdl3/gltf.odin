@@ -185,7 +185,7 @@ load_gltf_image :: proc(vm: ^loki.VM, img: ^cgltf.image, base_dir: string, cache
 }
 
 @(private)
-gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string, img_cache: ^map[^cgltf.image]loki.Value) -> loki.Value {
+gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string, img_cache: ^map[^cgltf.image]loki.Value, maps: bool) -> loki.Value {
 	m := loki.vm_new_struct(vm, "g3d.Material")
 	r, g, b, a: i64 = 255, 255, 255, 255
 	spec: f64 = 0.25
@@ -208,6 +208,21 @@ gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string
 				if tv, ok := load_gltf_image(vm, pbr.base_color_texture.texture.image_, base_dir, img_cache); ok {
 					loki.struct_set(m, "texture", tv)
 				}
+			}
+		}
+	}
+	if maps && mat != nil {
+		if view := mat.normal_texture; view.texture != nil {
+			if tv, ok := load_gltf_image(vm, view.texture.image_, base_dir, img_cache); ok {
+				loki.struct_set(m, "normal_map", tv)
+				loki.struct_set(m, "bump", loki.float_value(f64(view.scale)))
+			}
+		}
+		strength := max(mat.emissive_factor[0], mat.emissive_factor[1], mat.emissive_factor[2])
+		if view := mat.emissive_texture; view.texture != nil && strength > 0 {
+			if tv, ok := load_gltf_image(vm, view.texture.image_, base_dir, img_cache); ok {
+				loki.struct_set(m, "glow_map", tv)
+				loki.struct_set(m, "glow", loki.float_value(f64(strength)))
 			}
 		}
 	}
@@ -295,6 +310,7 @@ load_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		base_dir: string,
 		img_cache: ^map[^cgltf.image]loki.Value,
 		parts: ^[dynamic]loki.Value,
+		maps: bool,
 	) {
 		for &prim in mesh.primitives {
 			b := builder()
@@ -304,7 +320,7 @@ load_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 			if name == "" && mesh.name != nil do name = string(mesh.name)
 			loki.struct_set(part, "name", loki.vm_string(vm, name))
 			loki.struct_set(part, "mesh", mesh_handle(vm, b))
-			loki.struct_set(part, "material", gltf_material_value(vm, prim.material, base_dir, img_cache))
+			loki.struct_set(part, "material", gltf_material_value(vm, prim.material, base_dir, img_cache, maps))
 			append(parts, part)
 		}
 	}
@@ -314,11 +330,11 @@ load_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if node.mesh == nil do continue
 		used_nodes = true
 		nname := string(node.name) if node.name != nil else ""
-		add_mesh_parts(vm, node.mesh, nname, gltf_node_world(&node), base_dir, &img_cache, &parts)
+		add_mesh_parts(vm, node.mesh, nname, gltf_node_world(&node), base_dir, &img_cache, &parts, a[1].b)
 	}
 	if !used_nodes {
 		for &mesh in data.meshes {
-			add_mesh_parts(vm, &mesh, "", linalg.MATRIX4F32_IDENTITY, base_dir, &img_cache, &parts)
+			add_mesh_parts(vm, &mesh, "", linalg.MATRIX4F32_IDENTITY, base_dir, &img_cache, &parts, a[1].b)
 		}
 	}
 

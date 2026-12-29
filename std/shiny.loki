@@ -158,10 +158,10 @@ texture.Recipe snow(int seed = 0) {
 
 texture.Recipe lava(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
-        clouded(5, [0xD02800, 0xFF7A10, 0xFFD840]),
+        clouded(5, [0xD02800, 0xFF7A10, 0xFFD840]) with { glow = 0.9 },
         // crust, with the glow left open between its plates
         texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.10, .soft = 0.16, .warp = 0.5, .invert = true, .mask = true },
-        clouded(14, [0x140A08, 0x2A1814, 0x40281E]) with { height = 0.15 },
+        clouded(14, [0x140A08, 0x2A1814, 0x40281E]) with { height = 0.15, dull = 0.6 },
     ] };
 }
 
@@ -190,7 +190,7 @@ texture.Recipe clouds(int seed = 0, float cover = 0.5) {
 texture.Recipe bricks(int seed = 0, int across = 4) {
     texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = across, .down = across * 2, .width = 0.14, .warp = 0.05, .warp_across = across * 6 };
     return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
-        clouded(16, [0x8C8478, 0xB0A898]),                      // mortar
+        clouded(16, [0x8C8478, 0xB0A898]) with { dull = 0.8 },  // mortar
         brick with { soft = 0.05, mask = true },
         brick with { per_cell = true, colors = [0x7A3222, 0x9C4630, 0xB05A3C, 0x8A3A2C] },
         brick with { soft = 0.12, bare = true, height = 0.22 },
@@ -219,6 +219,7 @@ texture.Recipe tiles(int seed = 0, int across = 6, int color = 0x4C8CA8) {
         tile with { per_cell = true, colors = [0xC0C0C0, 0xFFFFFF], blend = .Multiply, amount = 0.8 },
         tile with { soft = 0.08, bare = true, height = 0.18 },
         grimy(4, 0.15),
+        tile with { invert = true, bare = true, dull = 0.9 },        // the joints don't shine
     ] };
 }
 
@@ -241,7 +242,7 @@ texture.Recipe rust(int seed = 0, float wear = 0.5, int paint = 0x4C6A70) {
         brushed(64, 0.2),
         grimy(4, 0.4),
         patches(4, wear * 1.1) with { height = -0.08 },
-        clouded(14, [0x3C1A0C, 0x7C3614, 0xB4581C, 0xD08038]) with { height = 0.10 },
+        clouded(14, [0x3C1A0C, 0x7C3614, 0xB4581C, 0xD08038]) with { height = 0.10, dull = 1 },
         patches(4, wear * 0.7),
         texture.Layer{ .pattern = .Billow, .across = 20, .octaves = 4, .colors = [0x281008, 0x5A2810], .amount = 0.7, .height = 0.05 },
         speckled(128, 0.2),
@@ -280,8 +281,8 @@ texture.Recipe circuits(int seed = 0, int light = 0x30F0C0) {
         clouded(4, [0x04100E, 0x0A2420]),
         texture.Layer{ .pattern = .Circuit, .across = 28, .width = 0.14, .jitter = 0.5, .colors = [0x14463C] },
         // the same wires twice, as wide light and as a line
-        wire with { width = 0.5, soft = 0.25, colors = [light], blend = .Add, amount = 0.22 },
-        wire with { colors = [light] },
+        wire with { width = 0.5, soft = 0.25, colors = [light], blend = .Add, amount = 0.22, glow = 1 },
+        wire with { colors = [light], glow = 1 },
     ] };
 }
 
@@ -289,8 +290,8 @@ texture.Recipe neon_grid(int line = 0xFF30D0, int ground = 0x0C0620, int across 
     texture.Layer grid = texture.Layer{ .pattern = .Tiles, .across = across, .invert = true };
     return texture.Recipe{ .layers = [
         texture.Layer{ .colors = [ground] },
-        grid with { width = 0.02, soft = 0.40, power = 0.4, colors = [line], blend = .Add, amount = 0.7 },
-        grid with { width = 0.05, colors = [line] },
+        grid with { width = 0.02, soft = 0.40, power = 0.4, colors = [line], blend = .Add, amount = 0.7, glow = 0.6 },
+        grid with { width = 0.05, colors = [line], glow = 1 },
     ] };
 }
 
@@ -303,15 +304,15 @@ texture.Recipe windows(int seed = 0, int across = 8, int down = 16) {
         // some rooms are lit, each in its own light
         w with { per_cell = true, low = 0.55, high = 0.56, mask = true },
         w with { mask = true },
-        w with { per_cell = true, seed = 9, colors = [0xFFB860, 0xFFE0A0, 0x70D8FF, 0xFF70C8, 0x5A4830] },
+        w with { per_cell = true, seed = 9, colors = [0xFFB860, 0xFFE0A0, 0x70D8FF, 0xFF70C8, 0x5A4830], glow = 1 },
     ] };
 }
 
 // See-through, with lines like an old screen
 texture.Recipe hologram(int seed = 0, int light = 0x40D8FF) {
     return texture.Recipe{ .seed = seed, .layers = [
-        texture.Layer{ .colors = [light] },
-        texture.Layer{ .pattern = .Hexagons, .across = 7, .down = 8, .width = 0.06, .invert = true, .colors = [0xFFFFFF], .amount = 0.7 },
+        texture.Layer{ .colors = [light], .glow = 0.5 },
+        texture.Layer{ .pattern = .Hexagons, .across = 7, .down = 8, .width = 0.06, .invert = true, .colors = [0xFFFFFF], .amount = 0.7, .glow = 1 },
         texture.Layer{ .pattern = .Waves, .down = 48, .low = -0.6, .high = 1, .blend = .Alpha },
         texture.Layer{ .pattern = .Noise, .across = 1, .down = 12, .octaves = 3, .colors = [0xFFFFFF], .low = 0.6, .high = 0.8, .amount = 0.5 },
     ] };

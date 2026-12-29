@@ -18,13 +18,16 @@
 //         import "sdl:files";     read and write files, folders, the user's save folder
 //         import "sdl:gpu";       the GPU: shaders (SPIR-V), pipelines, buffers, render targets
 //         import "sdl:g3d";       3D on top of sdl:gpu: meshes, camera, lights, materials
+//         import "sdl:textures";  textures from the recipes of loki:texture
+//         import "sdl:effects";   dust, rain and sparks in 3D; bloom and grading over a finished picture
 //
 // 3D needs window_open_3d(): it creates an SDL_GPU device (Vulkan, with
 // SPIR-V shaders) and runs the 2D renderer on the same device, so 2D drawing,
 // text and the HUD work exactly as with window_open(), drawn over the 3D.
 //
 // Files: sdl3.odin (this: setup and the host API), core.odin, input.odin,
-// gamepad.odin, audio.odin, desktop.odin, files.odin, gpu.odin, g3d.odin.
+// gamepad.odin, audio.odin, desktop.odin, files.odin, gpu.odin, g3d.odin,
+// effects.odin.
 package loki_sdl3
 
 import "core:c"
@@ -47,6 +50,7 @@ register :: proc(vm: ^loki.VM) {
 	register_files(vm)
 	register_gpu(vm)
 	register_g3d(vm)
+	register_effects(vm)
 	for name in ([]string{"load_font", "load_texture", "load_sound", "audio.load", "desktop.set_icon", "gpu.load_shader", "g3d.load_obj", "g3d.load_gltf", "g3d.load_gltf_mesh"}) {
 		loki.vm_guard_path(vm, name, .Fs_Open, 0)
 	}
