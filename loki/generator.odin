@@ -156,7 +156,7 @@ gen_return :: proc(c: ^Compiler, more: bool) {
 	emit(c, .Ret)
 }
 
-// yield a;
+// yield a;  or  yield;  which is `yield null;`
 @(private)
 compile_yield :: proc(c: ^Compiler, n: ^Node) {
 	g := c.gen
@@ -173,9 +173,17 @@ compile_yield :: proc(c: ^Compiler, n: ^Node) {
 		return
 	}
 	emit(c, .Load_Local, 0)
-	c.escape_depth += 1
-	expr_to(c, n.a, g.elem)
-	c.escape_depth -= 1
+	if n.a == nil {
+		if !is_ref_type(g.elem) {
+			c_error(c, n.line, "`yield` needs a value here, a '%s'; `return;` ends a generator", type_name(g.elem))
+			return
+		}
+		emit(c, .Push_Nil)
+	} else {
+		c.escape_depth += 1
+		expr_to(c, n.a, g.elem)
+		c.escape_depth -= 1
+	}
 	emit(c, .Set_Field, VALUE)
 	if c.failed do return
 

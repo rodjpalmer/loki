@@ -1,0 +1,28 @@
+// Modules: scripts that wait: `std:coro`, and `yield;`
+import "std:coro";
+string[] said = [];
+class Door { bool open; }
+coro.Script walk(string who, float t) { defer said.push(who + " stops"); yield coro.wait(t); said.push(who); }
+coro.Script scene(Door d) {
+    yield;
+    yield walk("a", 0.5);
+    yield coro.all([walk("b", 0.2), walk("c", 0.1)]);
+    coro.Any_Of one = coro.any([walk("d", 9), coro.until(fn() -> bool { return d.open; })]);
+    yield one;
+    said.push(format("{}", one.first));
+}
+int probe() {
+    coro.Group g = coro.group();
+    Door d = Door{};
+    coro.Task t = g.start(scene(d));
+    for (int i : 0..12) g.step(0.1);
+    if (said.len != 6 || said[2] != "c" || t.done) return 1;
+    d.open = true;
+    g.step(0.1);
+    if (!t.done || g.len() != 0 || said[6] != "d stops" || said[7] != "1") return 2;
+    g.start(walk("e", 1));
+    g.step(0.1);
+    g.clear();
+    return said.len == 9 && said[8] == "e stops" ? 0 : 3;
+}
+int main() { return probe(); }

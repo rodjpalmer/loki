@@ -8,12 +8,12 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Coroutines, phase 2](#coroutines-and-async): scripts for cutscenes and AI, on top of the generators | M | |
-| | [Limits for scripts](#bastion): instructions, memory, time | M | |
+| **Next** | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
+| | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 
@@ -42,7 +42,7 @@ For everything in the kit:
 
 ## Language
 
-- [ ] Coroutines, then async: two phases, in the [notes](#coroutines-and-async).
+- [ ] `async` and `await`, in the [notes](#async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
 - [ ] `switch` and `if` as expressions.
@@ -105,16 +105,11 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 - For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
 - Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
 
-## Coroutines and async
+## Async
 
-Single-threaded functions that pause and go on (unlike `spawn`, which starts an OS thread). Generators, `Iter<T>` with `yield`, are done: `loki/generator.odin` turns a function into a state machine in ordinary bytecode, so all backends have it, with `defer` run on completion, on an error and on `close()`. The next phases build on that:
+Single-threaded functions that pause and go on (unlike `spawn`, which starts an OS thread). Generators, `Iter<T>` with `yield`, are done: `loki/generator.odin` turns a function into a state machine in ordinary bytecode, so all backends have it, with `defer` run on completion, on an error and on `close()`. Scripts that wait, `std:coro`, are a module on top of that. What is left:
 
-- **Phase 2 — Frame / game coroutines (`coro`, `wait`, `until`, `CoroGroup`):**
-  - Cooperative scripts for cutscenes, dialogue, tweens, and AI driven explicitly from `frame(float dt)` / `tick()` via `scripts.step(dt)` (no hidden global runtime).
-  - Supports `yield;` (next frame), `yield wait(seconds);`, `yield until(pred);`, and nested `yield sub_coro();`.
-  - A coroutine is a generator whose values say when to go on, so most of it can be a `std:` module over `Iter<Wait>`. The language needs little more than `yield;` without a value. One that can fail follows `TryIter<T>`: the error comes from `next()`.
-  - Cancellation (`handle.cancel()`, `scripts.clear()`) unwinds suspended frames and runs active `defer` blocks.
-- **Phase 3 — `async` / `await` (`Task<T>` + `loki:async`):**
+- **`async` / `await` (`Task<T>` + `loki:async`):**
   - `async T` / `async T!` returns `Task<T>` / `Task<T!>`; `await` suspends and yields `T` / `T!`, composing cleanly with `try await` and `await f() catch fallback`.
   - Structured combinators: `task.all`, `task.race`, `task.timeout`.
   - Non-blocking integration with `loki:net`, `loki:http`, `loki:mqtt`, `loki:nats`, `loki:redis`, `loki:time`, plus `await q.recv_async()` to bridge `spawn()` worker `MessageQueue`s into `frame(dt)` without polling.

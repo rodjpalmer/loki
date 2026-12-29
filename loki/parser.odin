@@ -1013,8 +1013,7 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 	case .K_Yield:
 		advance(p)
 		n := new_node(.Yield, t.line)
-		if at(p, .Semi) do error(p, t.line, "`yield` needs a value; `return;` ends a generator")
-		n.a = parse_expr(p)
+		if !at(p, .Semi) do n.a = parse_expr(p)
 		expect(p, .Semi)
 		p.yields = true
 		return n

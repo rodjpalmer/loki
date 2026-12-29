@@ -47,6 +47,8 @@ Your own are as short: `Iter<T> twice<T>(Iter<T> it) { for (T x : it) { yield x;
 
 A comprehension, and a query (`from numbers() as n |> ...`), read the iterator to its end before they start. In front of one that has no end, put `iter.take`.
 
+For work that waits, like a cutscene or a guard on patrol, see [scripts that wait](coroutines.md).
+
 ## Trees and Other Things That Contain Themselves
 
 ```c

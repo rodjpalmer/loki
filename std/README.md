@@ -21,6 +21,7 @@ import t "std:timer";            // reached as t.every(...)
 | `queue`   | `Queue<T>`, and `PriorityQueue<T>` for path finding and schedules |
 | `signal`  | `Signal<T>` with `connect`, `once`, `disconnect`, `emit` |
 | `iter`    | lazy steps on what a function with `yield` returns: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; `all`, `count`, `fold` |
+| `coro`    | scripts that wait, for cutscenes and enemies: `wait`, `until`, `over`, `all`, `any`; a `Group` runs them, a `Task` can be cancelled |
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `rotated`, `reflect`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp`, `move_toward` |
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |

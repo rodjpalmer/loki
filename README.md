@@ -85,7 +85,7 @@ loki/               the package (import it from your game)
   bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: strings, slices, path, set, queue, signal, iter, vec2, vec3, spline, shiny, score, timer
+std/              the std collection: strings, slices, path, set, queue, signal, iter, coro, vec2, vec3, spline, shiny, score, timer
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -107,6 +107,7 @@ examples/noise_fly/  an endless 3D flight over four worlds made of noise, stream
 examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
+examples/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
@@ -573,6 +574,21 @@ for (int s : squares()) {
 `return;` ends it early. `defer` runs at the end, and also when the loop leaves first. A comprehension and a query can read one too, and `std:iter` has the steps in between: `squares() |> iter.where(even) |> iter.take(5)`.
 
 One that can fail returns a `TryIter<T>`. It may use `try`, and is looped over with `for (T x : try gen())`. Without a loop, `it.next()`, `it.value` and `it.close()` do the same by hand, for example one step in each frame. `doc/HOWTO/generators.md` has trees, files and more.
+
+**Scripts that wait.** `std:coro` makes cutscenes, talks and enemies out of generators that yield what they wait for:
+
+```c
+coro.Script opening() {
+    say("It is dark.");
+    yield coro.wait(1.5);
+    yield coro.until(fn() -> bool { return door.open; });
+    yield coro.any([walk_to(door), pressed("skip")]);      // other scripts
+}
+scripts.start(opening());                                  // a coro.Group
+scripts.step(dt);                                          // in tick() or frame()
+```
+
+`doc/HOWTO/coroutines.md` shows how, and `examples/heist` is a game made this way.
 
 ### spawn and MessageQueue
 
@@ -1308,7 +1324,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 ## Limitations / ideas for next steps
 
 - Captured variables are copies. Capture a class to share mutable state.
-- Only the function that has the `yield` stops, not one that it calls. There are no coroutines with `wait` yet.
+- Only the function that has the `yield` stops, not one that it calls: that has to be a generator too. `async` and `await` for files and connections don't exist yet.
 - An iterator that is dropped before its end, without a loop or `close()`, doesn't run its `defer`s.
 - `fn(int) -> int[]` returns an `int[]`. Write a slice of non-void functions through a typedef: `typedef fn(int) -> int F;  F[] fs;`.
 - Patterns backtrack, so a pattern with many stars against a long string can be slow. That's fine for commands and file names.

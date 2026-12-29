@@ -178,6 +178,13 @@ test "one in another is closed with it" {
     heard();
 }
 
+Iter<Node> gaps() { yield; yield Node{.n = 3}; yield; }
+test "yield without a value is null" {
+    string s = "";
+    for (Node n : gaps()) s = s + (n == null ? "-" : format("{}", n.n));
+    assert(s == "-3-");
+}
+
 // --- errors ---
 
 int! half(int n) { if (n % 2 == 1) return Error{.kind = .Invalid, .message = format("{} is odd", n)}; return n / 2; }

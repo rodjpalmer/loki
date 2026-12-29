@@ -11,6 +11,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:queue`](#stdqueue) | `Queue<T>`, `PriorityQueue<T>` |
 | [`std:signal`](#stdsignal) | `Signal<T>`, for events |
 | [`std:iter`](#stditer) | steps between a generator and a loop: `where`, `each`, `take`, `zip` |
+| [`std:coro`](#stdcoro) | scripts that wait: cutscenes, talks, enemies |
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
@@ -188,6 +189,60 @@ void main() {
 | `U fold<T, U>(Iter<T> it, U start, fn(U, T) -> U f)` | reads it to the end, into one value |
 
 Each takes its source over: it goes on from where that is, and closes it at the end. They take an `Iter<T>`, not a `TryIter<T>`.
+
+## `std:coro`
+
+Functions that wait for seconds, for something to happen or for each other, and then go on. How to use it: [HOWTO — scripts that wait](../../HOWTO/coroutines.md). Example: `examples/heist`. It needs no window.
+
+```c
+import "std:coro";
+coro.Group scripts = coro.group();
+bool open = false;
+
+coro.Script walk() { print("walks"); yield coro.wait(2); print("is there"); }
+coro.Script opening() {
+    yield coro.until(fn() -> bool { return open; });
+    yield walk();
+    yield coro.any([walk(), coro.wait(1)]);
+}
+
+void main() {
+    scripts.start(opening());
+    open = true;
+    while (scripts.len() > 0) scripts.step(0.1);        // in a game: once in tick() or frame()
+}
+```
+
+A `coro.Script` is an `Iter<coro.Wait>`: a [function with `yield`](../runtime/core.md#generators-yield) that yields what it waits for. `yield;` waits for the next step.
+
+| To wait for | Notes |
+|---|---|
+| `Timer wait(float seconds)` | what is left of a step counts for the next wait, so times add up exactly |
+| `Until until(fn() -> bool fits, float most = 0)` | asked once in each step. Gives up after `most` seconds, if that isn't 0, and is `timed_out` then |
+| `Over over(float seconds, fn(float) go)` | calls `go` in each step with how far it is, above 0 up to 1. The 1 always comes |
+| `All all(Wait[] parts)` | the last of them |
+| `Any_Of any(Wait[] parts)` | the first of them: `int first` is its number. The others are cancelled |
+| another `Script`, or a `Task` | to its end |
+| `interface Wait { bool next(); void close(); }` | anything else that has these: `next` is called in each step for as long as it gives `true` |
+
+| `Group`, from `group()` | Notes |
+|---|---|
+| `Task start(Wait what)` | it runs from the next step on |
+| `void step(float dt)` | all of them, in the order they were started, each up to its next `yield` |
+| `void clear()` | cancels all |
+| `int len()` | how many are not done |
+
+| `Task` | Notes |
+|---|---|
+| `void cancel()` | ends it and runs its `defer`s, the innermost script first. From inside the script: at its next `yield` |
+| `bool done`, `cancelled`, `paused` | set `paused` yourself |
+| `Task then(fn() f)` | called at its end, not if it is cancelled. Gives the task itself |
+
+| Other | Notes |
+|---|---|
+| `float delta()` | seconds since the script went on the last time |
+| `Script caught(TryIter<Wait> script, fn(Error) failed)` | for a script that can fail: an error ends it and goes to `failed` |
+| `Task task(Wait what)` | one without a group. It does nothing until something waits for it with `all` or `any`, or calls `run()` |
 
 ## `std:vec2`
 

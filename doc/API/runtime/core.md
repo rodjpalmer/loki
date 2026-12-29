@@ -281,14 +281,14 @@ void main() {
 | `void close()` | ends it, and runs the `defer`s that are waiting |
 
 - Calling the function runs nothing. It starts with the first `next()`.
-- `return;` ends it. Functions, methods, generic ones and lambdas can all have `yield`.
+- `yield;` without a value is `yield null;`, for a `T` that can be `null`. `return;` ends it. Functions, methods, generic ones and lambdas can all have `yield`.
 - A loop goes on from where the iterator is, and closes it however the loop ends. If you call `next()` yourself and stop early, call `close()`: an iterator that is only dropped frees its memory, but its `defer`s don't run.
 - **`TryIter<T>`** is for those that can fail. In one, `try` and `return error(...)` end it with an error. Loop over it with `for (T x : try gen())`, which passes on an error of any step, and so needs a function that returns `T!`. A plain `Iter<T>` can't use `try`.
 - A [comprehension or query](#pipes-comprehensions-and-queries) reads an iterator to its end before it starts.
 - `yield` can't be in a `defer`, or in a `catch` block in the middle of an expression. `T x = f() catch (e) { yield y; ... };` is fine.
 - After a hot reload, one in a global goes on if its function hasn't changed. Otherwise the global is made anew.
 
-[`std:iter`](../std/core.md#stditer) has steps to put in between, and the [HOWTO](../../HOWTO/generators.md) has trees, files and work spread over frames.
+[`std:iter`](../std/core.md#stditer) has steps to put in between, and the [HOWTO](../../HOWTO/generators.md) has trees, files and work spread over frames. [`std:coro`](../std/core.md#stdcoro) makes scripts of generators that wait: cutscenes, talks, guards on patrol.
 
 ## Types as Values
 

@@ -1,0 +1,226 @@
+// heist.loki - The Night Shift: a small game about scripts that wait (std:coro).
+//
+//   loki examples/heist/heist.loki
+//
+//   W A S D / arrows / left stick   walk       Space / click / South   go on in a talk
+//   Tab / Start   skip the opening             1 2   answer            Esc  quit
+//
+// Stay out of the light, take the stone, and bring it to Mole. The story and the guards are in
+// night.loki. This file only draws what they say, and tells them what is pressed.
+// Guide: doc/HOWTO/coroutines.md
+
+import "loki:audio";
+import "sdl:gamepad";
+import "sdl:textures";
+import "std:actions";
+import "std:coro";
+import "std:font";
+import "std:sprites";
+import "std:vec2";
+import "std:2d/camera2d";
+import "std:2d/physics2d";
+import "std:audio/mixer";
+import "std:audio/sfx";
+import "night";
+
+Event ev = {};
+night.Night n;
+actions.Map does;
+camera2d.Camera cam;
+camera2d.View v;
+font.Face small;
+font.Face large;
+sprites.Sheet sheet;                    // for each of PEOPLE: standing, and two steps; then the stone
+Texture tex;
+bool was_acting;
+
+enum Who { Hero, Mole, Guard }
+const int GEM = 9;
+
+const string[] BODY = [
+    "...hhhh...",
+    "..hhhhhh..",
+    "..hhffff..",
+    "..hf0ff0..",
+    "...ffff...",
+    "..cccccc..",
+    ".cccccccc.",
+    ".cfccccfc.",
+    "..cccccc..",
+    "..bbbbbb..",
+];
+const string[][] LEGS = [["..bb..bb..", "..bb..bb.."], ["..bb..bb..", "......bb.."], ["..bb..bb..", "..bb......"]];
+
+sprites.Sprite person(int hair, int coat, int legs, int pose) {
+    string[] rows = [row for row in BODY];
+    for (string leg : LEGS[pose]) rows.push(leg);
+    int[] colors = make(int[], 36);
+    colors[17] = hair; colors[15] = 0xf2c9a0; colors[12] = coat; colors[11] = legs;      // h f c b
+    return sprites.text(rows, colors).shaded(0.25).outlined(0x0b0a14);
+}
+
+bool! init() {
+    try window_open("The Night Shift", 1280, 760);
+    font.Look bold = font.look() with { weight = 0.12, outline = 2, outline_color = 0x0b0a14 };
+    small = font.face(26, bold);
+    large = font.face(64, bold with { outline = 4 });
+
+    sprites.Sprite[] all = [];
+    for (int[] c : [[0x2a2f4a, 0x343b63, 0x1c2038], [0x6b4a2a, 0x7a5a34, 0x3a2c1e], [0x1d3b66, 0x3f7fc4, 0x24344f]])
+        for (int pose : 0..3) all.push(person(c[0], c[1], c[2], pose));
+    all.push(sprites.item(.Gem, 4, 14).recolored(fn(int c) -> int { return sprites.hsv(0.98, 0.85, sprites.to_hsv(c)[2]); }));
+    sheet = sprites.sheet(all);
+    tex = try textures.of(sheet.image);
+    smooth_texture(tex, false);
+
+    does = actions.map_of();
+    does.axis("x", [.A, .Left], [.D, .Right]); does.stick("x", .LeftX);
+    does.axis("y", [.W, .Up], [.S, .Down]);    does.stick("y", .LeftY);
+    does.keys("on", [.Space, .Return]); does.button("on", .South); does.mouse_button("on", 1);
+    does.keys("skip", [.Tab]); does.button("skip", .Start);
+    does.keys("1", [.Num1]); does.button("1", .West);
+    does.keys("2", [.Num2]); does.button("2", .East);
+
+    mixer.init();
+    sfx.init();
+    n = night.night();
+    cam = camera2d.top_down(190);
+    cam.bounds = physics2d.box(0, 0, n.land.tiles.width(), n.land.tiles.height());
+    return true;
+}
+
+bool frame(float dt) {
+    dt = min(dt, 0.05);
+    while (poll_event(ev)) {
+        does.event(ev);
+        if (ev.type == .Quit || ev.type == .KeyDown && ev.key == .Escape) return false;
+    }
+    does.update(dt);
+
+    if (n.scripts.len() == 0) n.scripts.start(n.story());       // at first, after the end, and if a reload changed it
+    n.want = does.direction("x", "y");
+    n.go_on = does.pressed("on");
+    n.skip = does.pressed("skip");
+    n.choice = does.pressed("1") ? 1 : does.pressed("2") ? 2 : 0;
+    n.step(dt);
+    for (night.News what : n.news) sound(what);
+    mixer.update(dt);
+
+    if (n.acting != was_acting && !n.acting) cam.cut();
+    was_acting = n.acting;
+    cam.follow = n.acting ? vec2.zero() : vec2.of(8, 8);        // in a scene it is where the script says
+    cam.update(n.eye, vec2.zero(), dt);
+    v = cam.begin(window_width(), window_height());
+    draw_museum();
+    draw_people();
+    draw_light();
+    draw_words();
+    present();
+    return true;
+}
+
+void sound(night.News what) {
+    switch! (what) {
+        case .Letter:  sfx.play(.Blip, 0.18, 0, n.speaker == "Mole" ? -9 : n.speaker == "Guard" ? -14 : -3);
+        case .Seen:    sfx.play(.Hurt, 0.6); cam.hit(0.3);
+        case .Lost:    sfx.play(.Deny, 0.4);
+        case .Caught:  sfx.play(.Lose, 0.7);
+        case .Stone:   sfx.play(.PowerUp, 0.7);
+        case .Away:    sfx.play(.Win, 0.7);
+        case .Skipped: sfx.play(.Whoosh, 0.5);
+    }
+}
+
+// --- drawing ------------------------------------------------------------------------------------
+
+void color(int c, int alpha = 255) { set_color(c >> 16 & 255, c >> 8 & 255, c & 255, alpha); }
+void fill(physics2d.Box b) { physics2d.Box s = v.box(b); fill_rect(s.x, s.y, s.w, s.h); }
+
+void draw_museum() {
+    color(0x07070d); clear();
+    float s = night.SIZE;
+    for (int y : 0..n.ground.h) for (int x : 0..n.ground.w) {
+        physics2d.Box b = physics2d.box(x * s, y * s, s, s);
+        if (!v.sees(b)) continue;
+        if (n.ground.open(x, y)) { color((x + y) % 2 == 0 ? 0x1b1d33 : 0x20223b); fill(b); continue; }
+        color(0x3d3a5c); fill(b);
+        if (n.ground.open(x, y + 1)) { color(0x2a2742); fill(physics2d.box(b.x, b.y + s * 0.45, s, s * 0.55)); }     // its front
+        else { color(0x4a4770); fill(physics2d.box(b.x, b.y, s, 1)); }
+    }
+    // the stone, on its stand
+    color(0x5a5578); fill(physics2d.box(n.stone.x - 6, n.stone.y + 2, 12, 5));
+    if (!n.has_stone) picture(GEM, n.stone.x, n.stone.y + 3 + sin(time() * 2), false);
+}
+
+// Standing on a point
+void picture(int i, float x, float foot, bool left) {
+    sprites.Part p = sheet.parts[i];
+    physics2d.Box at = v.box(physics2d.box(x - p.w / 2.0, foot - p.h, p.w, p.h));
+    draw_texture_ex(tex, p.x, p.y, p.w, p.h, at.x, at.y, at.w, at.h, 0, left);
+}
+void somebody(Who who, vec2.Vec2 at, float beat, bool left) {
+    int pose = beat == 0 ? 0 : [1, 0, 2, 0][int(beat / 5) % 4];
+    color(0x000000, 90);
+    vec2.Vec2 p = v.to_screen(at.add(vec2.of(0, 4)));
+    fill_circle(p.x, p.y, 4 * v.scale);
+    picture(int(who) * 3 + pose, at.x, at.y + 5, left);
+}
+
+void draw_people() {
+    somebody(.Mole, n.friend, 0, false);
+    vec2.Vec2 h = n.hero.box.center();
+    bool walks = !n.acting && n.want.length() > 0.1;
+    somebody(.Hero, h, walks ? n.hero_beat + 0.1 : 0.0, n.hero_left);
+    if (n.has_stone) picture(GEM, h.x, h.y - 8, false);
+    for (night.Guard g : n.guards) somebody(.Guard, g.pos, g.beat, cos(g.look) < 0);
+}
+
+// What each guard sees: a fan of rays, each as far as the next wall
+void draw_light() {
+    set_blend(.Add);
+    for (night.Guard g : n.guards) {
+        int c = g.mood == .Alarmed ? 0xff3a20 : g.mood == .Puzzled ? 0xe0a020 : 0x8a8450;
+        vec2.Vec2 from = v.to_screen(g.pos);
+        for (int ring : 1..4) {
+            color(c, 30);
+            vec2.Vec2 last;
+            for (int i : 0..25) {
+                vec2.Vec2 way = vec2.from_angle(g.look + (i / 12.0 - 1) * night.WIDE).scale(night.FAR * ring / 3);
+                physics2d.Hit hit = n.land.tiles.ray(g.pos, way);
+                vec2.Vec2 to = v.to_screen(g.pos.add(way.scale(hit.hit ? hit.t : 1.0)));
+                if (i > 0) fill_triangle(from.x, from.y, last.x, last.y, to.x, to.y);
+                last = to;
+            }
+        }
+    }
+    set_blend(.Alpha);
+    for (night.Guard g : n.guards) {
+        if (g.mood == .Calm) continue;
+        vec2.Vec2 p = v.to_screen(g.pos.sub(vec2.of(0, 20)));
+        large.center(g.mood == .Alarmed ? "!" : "?", p.x, p.y, g.mood == .Alarmed ? 0xff5040 : 0xffd060, 1, 0.6);
+    }
+}
+
+void draw_words() {
+    color(0x000000, int(255 * clamp(n.dark, 0, 1)));
+    fill_rect(0, 0, v.w, v.h);
+    float bar = v.h * 0.12 * n.bars;
+    color(0x000000);
+    fill_rect(0, 0, v.w, bar);
+    fill_rect(0, v.h - bar, v.w, bar);
+    if (n.title != "") large.center(n.title, v.w / 2, v.h * 0.42, 0xffd9a0);
+
+    if (n.line != "") {
+        float wide = min(v.w * 0.7, 820);
+        float left = (v.w - wide) / 2;
+        float top = v.h * 0.12 + 40;             // the two stand at the bottom
+        color(0x0b0a14, 225); fill_rect(left - 24, top - 20, wide + 48, 134);
+        color(0x8a84b0); draw_rect(left - 24, top - 20, wide + 48, 134);
+        small.draw(n.speaker, left, top, n.speaker == "Mole" ? 0xe0b070 : n.speaker == "Guard" ? 0x80b8ff : 0x9aa4ff);
+        // broken before it is cut, so that no word jumps to the next line while it is written
+        small.draw(substr(small.wrap(n.line, wide), 0, n.letters), left, top + 34);
+        for (int i, string a : n.answers) small.draw(format("{}  {}", does.label(format("{}", i + 1)), a), left + i * wide * 0.45, top + 72, 0xffd060);
+    }
+    if (n.acting && n.bars > 0.9 && n.title == "" && n.tries == 0 && n.duty.len() > 0) small.right(does.label("skip") + ": skip", v.w - 20, 24, 0x8a84b0);
+    if (!n.acting) small.draw(n.has_stone ? "Back to Mole" : "Take the stone", 20, 20, 0x8a84b0);
+}

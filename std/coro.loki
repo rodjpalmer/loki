@@ -1,0 +1,231 @@
+// std:coro - scripts that wait: cutscenes, dialogue, waves of enemies, guards on patrol. They are
+// functions with `yield`, and yield what they wait for.
+//
+//     import "std:coro";
+//     coro.Group scripts = coro.group();
+//
+//     coro.Script opening(Door door) {
+//         say("It is dark.");
+//         yield coro.wait(1.5);                                    // seconds
+//         yield coro.until(fn() -> bool { return door.open; });
+//         yield walk_to(door);                                     // another script, to its end
+//         yield coro.all([fade_out(), coro.wait(2)]);              // both
+//         yield;                                                   // until the next step
+//     }
+//
+//     coro.Task t = scripts.start(opening(door));
+//     ...
+//     scripts.step(dt);                                            // in tick() or frame()
+//     t.cancel();                                                  // runs the defers in it
+//
+// Nothing runs by itself and nothing runs at the same time: a script goes on inside step(), up to
+// its next yield. What is left of a step when a wait is over counts for the next wait, so the
+// timing is the same at any frame rate. It needs no window.
+
+// What a script can wait for: next() is called in each step, for as long as it gives true. Any
+// class with these two will do, and any function with `yield`.
+interface Wait { bool next(); void close(); }
+
+typedef Iter<Wait> Script;
+
+// Seconds of this step that are not used up yet. For the one thread that a program's scripts run in.
+float left_over = 0;
+
+// The seconds that have passed since the script went on the last time.
+float delta() { return left_over; }
+
+// --- waits ----------------------------------------------------------------------------------
+
+class Timer {
+    float left;
+    bool next() {
+        if (left > left_over) { left -= left_over; return true; }
+        left_over -= max(left, 0);
+        left = 0;
+        return false;
+    }
+    void close() {}
+}
+// 0 doesn't wait at all. For the next step there is `yield;`.
+Timer wait(float seconds) { return Timer{seconds}; }
+
+class Until {
+    fn() -> bool fits;
+    float most;                 // seconds; 0: for as long as it takes
+    float waited;
+    bool timed_out;
+    bool next() {
+        if (fits()) return false;
+        if (most > 0) {
+            if (waited + left_over >= most) { left_over -= most - waited; timed_out = true; return false; }
+            waited += left_over;
+        }
+        return true;
+    }
+    void close() {}
+}
+// Asks once in each step. After `most` seconds it gives up, and is `timed_out`.
+Until until(fn() -> bool fits, float most = 0) { return Until{.fits = fits, .most = most}; }
+
+class Over {
+    float seconds;
+    fn(float) go;
+    float age;
+    bool next() {
+        if (age + left_over < seconds) { age += left_over; go(age / seconds); return true; }
+        left_over -= max(seconds - age, 0);
+        age = seconds;
+        go(1);
+        return false;
+    }
+    void close() {}
+}
+// Calls go in each step, with how far it is: up to 1, which always comes.
+Over over(float seconds, fn(float) go) { return Over{.seconds = seconds, .go = go}; }
+
+// --- a script that runs -----------------------------------------------------------------------
+
+const int MOST = 1000;          // times that a script can go on in one step
+
+class Level { Wait what; Iter<Wait> script; }     // script: null if it is no script
+
+class Task {
+    Level[] stack;              // what waits for what; the last one is the one that is asked
+    bool done;                  // at its end, or cancelled
+    bool cancelled;
+    bool paused;
+    bool running;
+    fn() after;                 // see then()
+
+    // Ends it, and whatever it waits for, and runs the `defer`s in them. A script may cancel its
+    // own task: it then still goes on to its next yield.
+    void cancel() {
+        if (done) return;
+        cancelled = true;
+        if (!running) end();
+    }
+    // Called when it is at its end, but not if it was cancelled
+    Task then(fn() f) { after = f; return this; }
+
+    void push(Wait w) {
+        Level l = Level{.what = w};
+        if (w is Iter<Wait> s) l.script = s;
+        stack.push(l);
+    }
+    // The innermost goes first
+    void end() {
+        done = true;
+        while (stack.len > 0) stack.pop().what.close();
+        if (after != null && !cancelled) after();
+        after = null;
+    }
+    // One step of left_over seconds. False if it is done.
+    bool run() {
+        if (done) return false;
+        if (paused) { left_over = 0; return true; }
+        assert(!running, "a script can't wait for itself");
+        running = true;
+        bool waits = false;
+        for (int i = 0; !waits && !cancelled && stack.len > 0; i++) {
+            Level l = stack[stack.len - 1];
+            if (!l.what.next()) stack.pop().what.close();
+            else if (l.script == null || l.script.value == null || i >= MOST) waits = true;
+            else push(l.script.value);
+        }
+        running = false;
+        if (cancelled || !waits) { end(); return false; }
+        left_over = 0;
+        return true;
+    }
+    // Another script can wait for it: `yield task;`
+    bool next() { return !done; }
+    void close() {}
+}
+Task task(Wait what) {
+    Task t = Task{};
+    t.push(what);
+    return t;
+}
+
+// --- several ----------------------------------------------------------------------------------
+
+class All {
+    Task[] parts;
+    bool next() {
+        float whole = left_over;
+        float least = whole;
+        bool waits = false;
+        for (Task t : parts) {
+            if (t.done) continue;
+            left_over = whole;
+            if (t.run()) waits = true;
+            else least = min(least, left_over);
+        }
+        left_over = waits ? 0.0 : least;
+        return waits;
+    }
+    void close() { for (Task t : parts) t.cancel(); }
+}
+// Until the last of them is over
+All all(Wait[] parts) { return All{[task(w) for w in parts]}; }
+
+class Any_Of {
+    Task[] parts;
+    int first;                  // which one it was; -1 before that
+    bool next() {
+        float whole = left_over;
+        float most = -1;
+        for (int i, Task t : parts) {
+            left_over = whole;
+            if (!t.run() && left_over > most) { most = left_over; first = i; }
+        }
+        left_over = first < 0 ? 0.0 : most;
+        return first < 0;
+    }
+    void close() { for (Task t : parts) t.cancel(); }
+}
+// Until one of them is over: `first` says which. The others are cancelled.
+Any_Of any(Wait[] parts) { return Any_Of{[task(w) for w in parts], -1}; }
+
+// A script that can fail as one that can't: `failed` gets the error, and it is over.
+Script caught(TryIter<Wait> script, fn(Error) failed) {
+    defer script.close();
+    while (true) {
+        bool more = script.next() catch (e) { failed(e); return; };
+        if (!more) return;
+        yield script.value;
+    }
+}
+
+// --- the scripts of a game ----------------------------------------------------------------------
+
+class Group {
+    Task[] tasks;
+
+    // It runs from the next step on.
+    Task start(Wait what) {
+        Task t = task(what);
+        tasks.push(t);
+        return t;
+    }
+    void step(float dt) {
+        float outside = left_over;              // a script may step a group of its own
+        Task[] now = tasks;
+        int n = now.len;
+        bool gone = false;
+        for (int i = 0; i < n; i++) {
+            left_over = dt;
+            if (!now[i].run()) gone = true;
+        }
+        left_over = outside;
+        if (gone) tasks = [t for t in tasks if !t.done];
+    }
+    // Cancels them all, for a new level
+    void clear() {
+        Task[] now = tasks;
+        tasks = [];
+        for (Task t : now) t.cancel();
+    }
+    int len() { int n = 0; for (Task t : tasks) if (!t.done) n++; return n; }
+}
+Group group() { return Group{}; }
