@@ -1,6 +1,6 @@
 # Loki
 
-A small, statically typed scripting language for games, written in Odin.
+A small, statically typed scripting language for games, data visualisation and experimental hacking, written in Odin.
 
 - **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, classes, structs, enums, `typedef`, `//` and `/* */`
 - **`spawn`**: run a function on its own thread, fork-style, and talk to it through a locked `MessageQueue`, like goroutines and channels

@@ -262,7 +262,7 @@ Import with `import "collection:module";` (call via `module.func(...)`, or alias
 - `std:strings` — `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after`
 - `std:slices` — `index_of`, `contains`, `find`, `any`, `all`, `min_by`, `max_by`, `copy`, `concat`, `reversed`, `chunks`, `shuffled`
 - `std:path` — `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `parts`, `is_absolute`, `relative`, `is_inside`
-- `std:set` (`Set<T>`), `std:queue` (`Queue<T>`, `PriorityQueue<T>`), `std:signal` (`Signal<T>`), `std:vec2`, `std:vec3`, `std:spline`, `std:shiny` (recipes for `loki:texture`), `std:score` (music as text for `loki:audio`), `std:timer`
+- `std:set` (`Set<T>`), `std:queue` (`Queue<T>`, `PriorityQueue<T>`), `std:signal` (`Signal<T>`), `std:vec2`, `std:vec3`, `std:spline`, `std:camera3d` (cameras for `sdl:g3d`: `rig.update(camera3d.chase(pos, forward, up), dt)`), `std:shiny` (recipes for `loki:texture`), `std:score` (music as text for `loki:audio`), `std:timer`
 
 ### `loki:` Core & System Modules
 - `loki:fs` — `fs.local(path)` (`LocalPath!`), `fs.zip(path)` / `fs.zip_create(path)`; `Path` methods: `list(pattern)`, `mkdir(name)`, `rmdir(name)`, `create(name, mode)`, `open(mode)`; `File` methods: `read(n)`, `write(binary)`, `close()`, `delete()`. (`mode`: `"r"`, `"w"`, `"a"`)

@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (59) | 59 | 59 | 59 | 59 | 59 |
-| Programs (66) | 56 | 56 | 24 | 56 | 56 |
+| Features (60) | 60 | 60 | 60 | 60 | 60 |
+| Programs (68) | 57 | 57 | 24 | 57 | 57 |
 
 ## Numbers
 
@@ -96,6 +96,7 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | yes | yes |
+| 3D cameras: `std:camera3d`, on `sdl:g3d` | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
 | music as text: `std:score`, on `loki:audio` | yes | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
@@ -120,6 +121,7 @@ How many work:
 
 | Program | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
+| `examples/3d/cameras.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/3d/scene.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/asm/jit_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/chat/chat.loki` | yes | yes | yes | yes | yes |
@@ -172,6 +174,7 @@ How many work:
 | `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/audio_winds.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/camera3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/csg.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/csg_map.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

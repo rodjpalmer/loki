@@ -20,6 +20,7 @@ RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
 # Programs that can't run here by themselves: they are only compiled.
 ONLY_LOAD = {
     "examples/csg/arena.loki": "needs a GPU",
+    "examples/3d/cameras.loki": "needs a GPU",
     "examples/3d/scene.loki": "needs a GPU",
     "examples/daft/daft.loki": "needs a GPU",
     "examples/effects/effects.loki": "needs a GPU",

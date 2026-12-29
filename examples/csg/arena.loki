@@ -14,6 +14,8 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
 import "std:shiny";
+import "std:vec3";
+import "std:camera3d";
 
 Event ev = {};
 gpu.Target view;
@@ -167,12 +169,10 @@ bool frame(float dt) {
     }
 
     // Raycast forward from camera eye to inspect hit surface
-    float eye_y = py + 1.48;
-    float prad = pitch * 3.14159265 / 180.0;
-    float dx = fx * cos(prad);
-    float dy = sin(prad);
-    float dz = fz * cos(prad);
-    csg.Hit hit = csg.raycast_map(level, px, eye_y, pz, dx, dy, dz, 40.0);
+    vec3.Vec3 eye = vec3.of(px, py + 1.48, pz);
+    camera3d.Shot shot = camera3d.first_person(eye, rad, pitch * PI / 180.0);
+    vec3.Vec3 dir = shot.forward();
+    csg.Hit hit = csg.raycast_map(level, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, 40.0);
     if (hit.hit) {
         aim_info = "Aim: " + hit.material + " (" + string(int(hit.t * 10.0) / 10.0) + "m)";
     } else {
@@ -182,11 +182,7 @@ bool frame(float dt) {
     spin += 28.0 * step_dt;
 
     // Render 3D scene
-    g3d.Camera cam = g3d.Camera{
-        .x = px, .y = eye_y, .z = pz,
-        .tx = px + dx, .ty = eye_y + dy, .tz = pz + dz,
-        .fov = 72.0, .near = 0.1, .far = 200.0
-    };
+    g3d.Camera cam = (shot with { fov = 72.0, far = 200.0 }).camera();
     g3d.begin(view, cam, 18, 22, 34);
     g3d.ambient(150, 160, 185, 0.45);
     g3d.sun(-0.4, -1.0, -0.35, 255, 245, 225, 0.85);

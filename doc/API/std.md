@@ -13,6 +13,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
+| [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
@@ -259,6 +260,61 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 | `vec3.Vec3 offset(float side, float height)` | a place beside it and above it |
 
 `spline.Near` has `float distance`, `float side` (right of the path is positive), `float height` and `int index`.
+
+## `std:camera3d`
+
+```c
+import "std:vec3";
+import "std:camera3d";
+```
+
+Cameras for [`sdl:g3d`](sdl_g3d.md). How to use them: [HOWTO — cameras](../HOWTO/cameras.md). Angles are in radians: a yaw of 0 looks along -z and a positive one turns left, a positive pitch looks up. `fov` is in degrees. `forward` has length 1.
+
+| Presets | Notes |
+|---|---|
+| `Shot first_person(Vec3 eye, float yaw, float pitch, float lean = 0)` | `lean` tilts the head to the right |
+| `Shot third_person(Vec3 pos, float yaw, float pitch, float back = 4.5, float height = 1.7, float shoulder = 0.5)` | `pos` at the feet; `shoulder` moves the camera to the right |
+| `Shot chase(Vec3 pos, Vec3 forward, Vec3 up, float back = 10.5, float height = 3.7)` | behind a vehicle, leaning with `up`. A negative `back` looks behind |
+| `Shot flight(Vec3 pos, Vec3 forward, float bank, float back = 10.5, float height = 2.9)` | behind something that flies; `bank` from -1 left to 1 right |
+| `Shot cockpit(Vec3 pos, Vec3 forward, float bank, float tilt = 0)` | `tilt`: how far the horizon turns at a bank of 1 |
+| `Shot orbit(Vec3 centre, float angle, float distance, float height)` | at an angle of 0 it stands at +z |
+| `Shot isometric(Vec3 centre, float size = 20, float yaw = PI / 4, float pitch = -0.615)` | no perspective; `size` is the height of the picture in the world |
+| `Shot top_down(Vec3 centre, float height = 20, float yaw = 0)` | the top of the picture is where `yaw` looks |
+| `Shot side_on(Vec3 pos, float distance = 14, float height = 1.5)` | x to the right |
+| `Shot on_path(spline.Path path, float distance, float height = 2, float ahead = 12)` | rides along it, looking `ahead` |
+| `Shot still(Vec3 eye, Vec3 target)` | |
+| `Flyer flyer(Vec3 pos, float yaw = 0, float pitch = 0, float speed = 12)` | flies through anything: `turn(left, upwards)`, `move(dt, ahead, right, upwards = 0)`, `shot()` |
+
+| `Shot`, a struct | Notes |
+|---|---|
+| `Vec3 eye`, `target`, `up` | |
+| `Vec3 anchor` | what it belongs to: following, gliding and walls are measured from here |
+| `float fov`, `near`, `far` | |
+| `float size` | above 0: no perspective, and the height it sees |
+| `float follow` | how fast a `Rig` goes after it, as the rate of `math.damp`; 0 is at once |
+| `bool walls` | stays in front of walls: `third_person`, `chase` and `flight` |
+| `Kind kind` | the preset: `.Chase`, `.Orbit`...; `.Own` for a shot you make yourself |
+| `Shot wider(float hurry, float degrees = 20)` | sees more at speed; `hurry` from 0 to 1 |
+| `Vec3 forward()`, `g3d.Camera camera()` | |
+
+| `Rig`, from `rig()` | Notes |
+|---|---|
+| `g3d.Camera update(Shot want, float dt)` | the camera for this frame |
+| `float glide` | seconds from one `kind` to another (0.6); 0 cuts |
+| `void glide_over(float seconds)`, `void cut()` | how the next shot is reached |
+| `void hit(float force)`, `float shake` | shakes it, 0 to 1 |
+| `float shake_size`, `float settle` | how far it moves (0.5), and how much of `shake` goes in a second (1.5) |
+| `fn(Vec3, Vec3) -> float sight` | how far one can see from a point towards another. `null`: no walls |
+| `float margin` | how far the camera stays in front of a wall (0.3) |
+| `fn(float, float) -> float ground` | the height of the ground at x and z. `null`: none. Not for shots from the anchor itself, such as `first_person` |
+| `float clearance` | how far above it the camera stays (1) |
+| `Shot shot` | what the last `update` showed, before the shaking |
+
+| Other | Notes |
+|---|---|
+| `Ray pick(g3d.Camera cam, float x, float y, float w, float h)` | what is under a pixel of a picture `w` by `h` |
+| `Ray`: `from`, `dir`, `Vec3 at(float distance)`, `float to_height(float y)` | `to_height`: how far to flat ground at `y`, or -1 |
+| `float roll_of(Vec3 dir, Vec3 up)` | the `roll` of a `g3d.Camera` that brings `up` to the top of the picture |
 
 ## `std:shiny`
 

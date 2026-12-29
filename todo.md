@@ -31,8 +31,7 @@ For all steps:
 
 ### Step 3: a first-person dungeon on the same maps
 
-- [ ] `std:camera3d`: camera presets that return a `g3d.Camera`: first person, third-person follow, racing chase (leans with the track, look-back), flying chase and cockpit (banking, kept above the ground), orbit, isometric and top-down (`ortho`), side-on, fixed or along a path, free fly. All share blending from one preset to another, shake, field of view that widens with speed, and staying out of walls. Start by moving the cameras of `speed` and `noise_fly` onto it, then `daft` and `csg/arena`.
-- [ ] `std:player3d`: first-person movement in the style of Quake: ground and air acceleration, air control, bunny hopping, stairs, crouch (with a check for headroom before standing up), slide and double jump, all as settings; late and early jumps as in `std:actions`. It collides through `loki:csg` or a function of the game's own, as `daft` has a block world. Try it in `csg/arena` and `daft`. Flying and racing physics stay in their games.
+- [ ] `std:player3d`, to go with `std:camera3d`: first-person movement in the style of Quake: ground and air acceleration, air control, bunny hopping, stairs, crouch (with a check for headroom before standing up), slide and double jump, all as settings; late and early jumps as in `std:actions`. It collides through `loki:csg` or a function of the game's own, as `daft` has a block world. Try it in `csg/arena` and `daft`. Flying and racing physics stay in their games.
 - [ ] Grid to 3D: floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
 - [ ] Sort transparent `sdl:g3d` draws back to front. Billboards need it.
 - [ ] Billboards in `sdl:g3d`: quads that face the camera, showing one frame of a sprite sheet, for enemies, pickups, plants and explosions.

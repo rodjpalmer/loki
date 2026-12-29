@@ -33,6 +33,8 @@ import "sdl:gamepad";
 import "sdl:textures";
 import "loki:math";
 import "loki:sys";
+import "std:vec3";
+import "std:camera3d";
 import "terrain";
 import "look";
 import "sets";
@@ -96,7 +98,7 @@ bool force_map = true;
 bool   crashed     = false;
 string crash_cause = "";
 float  crash_time  = 0.0;
-float  shake_t     = 0.0;
+camera3d.Rig rig  = camera3d.rig();     // glides between the cameras and shakes
 float  invuln_t    = 1.2;
 float  dist_flown  = 0.0;
 int    final_score = 0;
@@ -272,7 +274,7 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     crashed     = true;
     crash_cause = cause;
     crash_time  = 0.0;
-    shake_t     = 0.70;
+    rig.hit(1);
     crash_x     = px;
     crash_y     = py;
     crash_z     = pz;
@@ -311,7 +313,8 @@ void restart_flight() {
     crashed     = false;
     crash_cause = "";
     crash_time  = 0.0;
-    shake_t     = 0.0;
+    rig.shake   = 0.0;
+    rig.cut();
     invuln_t    = 1.2;
     dist_flown  = 0.0;
     final_score = 0;
@@ -625,6 +628,8 @@ void! apply_world_theme(int theme, bool reset_pos) {
 }
 
 bool! init() {
+    rig.shake_size = 1.2;
+    rig.ground = fn(float x, float z) -> float { return max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level); };
     window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;
@@ -920,7 +925,6 @@ bool frame(float dt) {
 
     if (crashed) {
         crash_time += step_dt;
-        if (shake_t > 0.0) shake_t = max(shake_t - step_dt, 0.0);
         glider.update_explosion(step_dt, st.cfg);
         sound.update_crash(step_dt, st.sky_mode);
     } else {
@@ -1086,57 +1090,23 @@ bool frame(float dt) {
     poll_ready_chunks();
     update_atmosphere(step_dt);
 
-    // Camera setup: 3rd-person Chase Cam behind the banking glider vs 1st-person Cockpit Cam
-    float cp = cos(pitch);
-    float lx = fwd_x * cp;
-    float ly = sin(pitch);
-    float lz = fwd_z * cp;
-
-    g3d.Camera cam;
+    // Chase camera behind the banking glider, cockpit, or round the wreck. The rig glides
+    // from one to the next and keeps the camera above the ground.
+    vec3.Vec3 ahead = vec3.of(fwd_x * cos(pitch), sin(pitch), fwd_z * cos(pitch));
+    camera3d.Shot shot;
     if (crashed) {
-        float orbit = yaw + crash_time * 0.42;
-        float dist  = 19.0 + min(crash_time * 3.8, 12.0);
-        float sh_amp = shake_t * 1.8;
-        float sh_x = sin(clock * 62.0) * sh_amp;
-        float sh_y = cos(clock * 78.0) * sh_amp;
-        float cam_x = crash_x - sin(orbit) * dist + sh_x;
-        float cam_z = crash_z + cos(orbit) * dist;
-        float cam_gh = max(terrain.terrain_height(cam_x, cam_z, st.cfg), st.cfg.water_level);
-        cam = g3d.Camera{
-            .x   = cam_x,
-            .y   = max(crash_y + 8.5 + min(crash_time * 2.2, 6.0) + sh_y, cam_gh + 3.5),
-            .z   = cam_z,
-            .tx  = crash_x,
-            .ty  = crash_y + 2.0,
-            .tz  = crash_z,
-            .fov = 68.0,
-            .far = 480.0,
-        };
-    } else if (st.chase_cam) {
-        float back = 10.5 + boost_ratio * 2.2;
-        float up_off = 2.9 - pitch * 1.4;
-        cam = g3d.Camera{
-            .x   = px - lx * back - right_x * bank * 2.4,
-            .y   = max(py - ly * back + up_off, ground_here + 2.0),
-            .z   = pz - lz * back - right_z * bank * 2.4,
-            .tx  = px + lx * 26.0 + right_x * bank * 3.5,
-            .ty  = py + ly * 26.0 - 0.8,
-            .tz  = pz + lz * 26.0 + right_z * bank * 3.5,
-            .fov = fov_cur,
-            .far = 480.0,
-        };
+        shot = camera3d.orbit(vec3.of(crash_x, crash_y + 2.0, crash_z), -yaw - crash_time * 0.42,
+            19.0 + min(crash_time * 3.8, 12.0), 6.5 + min(crash_time * 2.2, 6.0));
+        shot.fov = 68.0;
     } else {
-        cam = g3d.Camera{
-            .x   = px + right_x * bank * 1.2,
-            .y   = py,
-            .z   = pz + right_z * bank * 1.2,
-            .tx  = px + lx * 32.0 + right_x * bank * 5.0,
-            .ty  = py + ly * 32.0 - 1.5,
-            .tz  = pz + lz * 32.0 + right_z * bank * 5.0,
-            .fov = fov_cur,
-            .far = 480.0,
-        };
+        vec3.Vec3 at = vec3.of(px, py, pz);
+        shot = st.chase_cam ? camera3d.flight(at, ahead, bank, 10.5 + boost_ratio * 2.2, 2.9 - pitch * 1.4)
+                            : camera3d.cockpit(at, ahead, bank);
+        shot.fov = fov_cur;
     }
+    shot.far = 480.0;
+    rig.clearance = crashed ? 3.5 : 2.0;
+    g3d.Camera cam = rig.update(shot, step_dt);
 
     look.update_sky(step_dt) catch (e) { print("could not paint the sky:", e.message); };
     look.move(clock) catch (e) { print("could not paint a frame:", e.message); };

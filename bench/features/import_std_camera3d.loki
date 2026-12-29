@@ -1,0 +1,17 @@
+// Modules: 3D cameras: `std:camera3d`, on `sdl:g3d`
+import "sdl:g3d";
+import "std:vec3";
+import "std:camera3d";
+int probe() {
+    camera3d.Rig rig = camera3d.rig();
+    vec3.Vec3 north = vec3.of(0, 0, -1);
+    if (rig.update(camera3d.chase(vec3.zero(), north, vec3.up()), 0.016).z < 10) return 1;
+    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float { return 2.0; };
+    if (rig.update(camera3d.chase(vec3.zero(), north, vec3.up()), 0.016).z > 2) return 2;
+    for (int i = 0; i < 60; i++) rig.update(camera3d.first_person(vec3.of(1, 2, 3), 0, 0), 0.016);
+    if (vec3.distance(rig.shot.eye, vec3.of(1, 2, 3)) > 0.001) return 3;
+    camera3d.Ray r = camera3d.pick(camera3d.isometric(vec3.of(5, 0, 5)).camera(), 50, 50, 100, 100);
+    return vec3.distance(r.at(r.to_height(0)), vec3.of(5, 0, 5)) < 0.001 ? 0 : 4;
+}
+
+int main() { return probe(); }

@@ -26,9 +26,9 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
 import "sdl:desktop";
-import "loki:math";
 import "std:vec3";
 import "std:spline";
+import "std:camera3d";
 import "track";
 import "race";
 import "scene";
@@ -44,12 +44,8 @@ float left_over = 0;            // time that hasn't been simulated yet
 bool paused = false;
 int races = 0;
 
-// the camera follows with a little delay
-vec3.Vec3 eye;
-vec3.Vec3 gaze;
-vec3.Vec3 above;
-float fov = 70;
-bool jump_cut = true;
+// follows with a little delay, shakes, and goes over to the orbit at the finish
+camera3d.Rig rig = camera3d.rig();
 
 bool! init() {
     window_open_3d("Velocity", 1280, 720) catch (e) {
@@ -58,6 +54,9 @@ bool! init() {
     };
     view = try gpu.window_target(4);
     race.demo(5);
+    rig.glide = 1.2;
+    rig.shake_size = 0.7;
+    rig.settle = 2.2;
     try scene.init();
     sound.init();
     return true;
@@ -68,7 +67,7 @@ void start_race() {
     race.start(races * 31 + int(clock * 1000));
     sound.race_starts();
     scene.reset();
-    jump_cut = true;
+    rig.cut();
     paused = false;
     left_over = 0;
 }
@@ -76,7 +75,7 @@ void start_race() {
 void to_menu() {
     race.demo(int(clock * 1000));
     scene.reset();
-    jump_cut = true;
+    rig.cut();
     paused = false;
 }
 
@@ -175,12 +174,12 @@ void react() {
                 if (me.lap == race.LAPS) hud.say("FINAL LAP", 2.2);
                 else hud.say("LAP " + string(me.lap), 1.6);
             case .Finish: hud.say("FINISH", 2.2);
-            case .Hit: hud.shake = max(hud.shake, 0.5);
-            case .Explosion: hud.shake = 1;
-            case .Wall: hud.shake = max(hud.shake, e.force * 0.7);
-            case .Land: hud.shake = max(hud.shake, e.force * 0.5);
+            case .Hit: rig.hit(0.5);
+            case .Explosion: rig.hit(1);
+            case .Wall: rig.hit(e.force * 0.7);
+            case .Land: rig.hit(e.force * 0.5);
         }
-        if (gamepad.connected(0) && hud.shake > 0.3) gamepad.rumble(0, hud.shake, hud.shake * 0.6, 140);
+        if (gamepad.connected(0) && rig.shake > 0.3) gamepad.rumble(0, rig.shake, rig.shake * 0.6, 140);
     }
     race.events.clear();
 }
@@ -188,49 +187,20 @@ void react() {
 g3d.Camera camera(race.Ship s, float dt) {
     spline.Frame f = race.frame_of(s);
     vec3.Vec3 pos = race.position(s);
-    vec3.Vec3 want_eye;
-    vec3.Vec3 want_gaze;
-    float want_fov = 68 + clamp(s.ahead / 170, 0, 1) * 24 + (s.boosting || s.turbo_time > 0 ? 7.0 : 0.0);
-    bool menu = race.phase == race.Phase.Menu;
-    if (menu || s.finished) {
-        // around the ship
-        float a = clock * 0.35;
-        want_eye = pos.along(f.forward, cos(a) * -15).along(f.right, sin(a) * 15).along(f.up, 5 + sin(clock * 0.23) * 2);
-        want_gaze = pos.along(f.forward, 3);
-        want_fov = 62;
-    } else {
-        // half of the way the ship is turned, so that you see it turn
-        vec3.Vec3 dir = f.forward.rotated(f.up, -s.yaw * 0.55);
-        float back = !menu && (key_down(Key.C) || gamepad.connected(0) && gamepad.down(0, .North)) ? -1.0 : 1.0;
-        want_eye = pos.along(dir, -10.5 * back).along(f.up, 3.7);
-        want_gaze = pos.along(dir, 16 * back).along(f.up, 1.2);
-    }
-    // relative to the ship: it never gets away from the camera, however fast
-    vec3.Vec3 eye_off = want_eye.sub(pos);
-    vec3.Vec3 gaze_off = want_gaze.sub(pos);
-    if (jump_cut || watched_last != s.id || eye.dot(eye_off) < 0) {
-        eye = eye_off; gaze = gaze_off; above = f.up; fov = want_fov;
-        jump_cut = false;
-    }
+    if (watched_last != s.id) rig.cut();
     watched_last = s.id;
-    float t = 1 - exp(-9 * dt);
-    eye = vec3.lerp(eye, eye_off, t);
-    gaze = vec3.lerp(gaze, gaze_off, t);
-    above = vec3.lerp(above, menu ? vec3.up() : f.up, t * 0.7).normalized();
-    fov = math.damp(fov, want_fov, 4, dt);
-
-    vec3.Vec3 from = pos.add(eye);
-    vec3.Vec3 to = pos.add(gaze);
-    float shake = hud.shake * hud.shake * 0.7;
-    from = from.add(vec3.of(sin(clock * 71) * shake, sin(clock * 93) * shake, sin(clock * 57) * shake));
-
-    // the camera leans with the track
-    vec3.Vec3 look = to.sub(from);
-    float roll = g3d.facing(0, 0, 0, look.x, look.y, look.z, above.x, above.y, above.z).roll;
-    return g3d.Camera{
-        .x = from.x, .y = from.y, .z = from.z, .tx = to.x, .ty = to.y, .tz = to.z,
-        .fov = fov, .roll = roll,
-    };
+    if (race.phase == race.Phase.Menu || s.finished) {
+        // around the ship, level with the road, or it would dip into a banked one
+        float a = clock * 0.35;
+        vec3.Vec3 eye = pos.along(f.forward, cos(a) * -15).along(f.right, sin(a) * 15).along(f.up, 5 + sin(clock * 0.23) * 2);
+        return rig.update(camera3d.still(eye, pos.along(f.forward, 3)) with { anchor = pos, fov = 62, kind = camera3d.Kind.Orbit }, dt);
+    }
+    // half of the way the ship is turned, so that you see it turn
+    vec3.Vec3 dir = f.forward.rotated(f.up, -s.yaw * 0.55);
+    bool behind = key_down(Key.C) || gamepad.connected(0) && gamepad.down(0, .North);
+    camera3d.Shot shot = camera3d.chase(pos, dir, f.up, behind ? -10.5 : 10.5);
+    shot.fov += clamp(s.ahead / 170, 0, 1) * 24 + (s.boosting || s.turbo_time > 0 ? 7.0 : 0.0);
+    return rig.update(shot, dt);
 }
 int watched_last = -1;
 

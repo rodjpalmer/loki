@@ -1,0 +1,368 @@
+// std:camera3d - cameras for 3D games: first person, chase, flying, orbit, isometric...
+//
+//     import "std:vec3";
+//     import "std:camera3d";
+//     camera3d.Rig rig = camera3d.rig();
+//     ...
+//     camera3d.Shot shot = cockpit ? camera3d.cockpit(pos, forward, bank)
+//                                  : camera3d.flight(pos, forward, bank);
+//     g3d.begin(view, rig.update(shot, dt), 120, 160, 210);
+//
+// A Shot says where the camera should be. It is a plain value: the presets below make
+// one from where the player is, and `shot with { fov = 80 }` changes one. A Rig goes
+// after the shots it is given, frame after frame: it follows softly, glides over when
+// the preset changes, shakes, and stays out of walls and above the ground.
+//
+// Angles are in radians, as in std:vec3: a yaw of 0 looks along -z and a positive one
+// turns to the left; a positive pitch looks up. Only `fov` is in degrees, as in g3d.
+
+import "loki:math";
+import "sdl:g3d";
+import "vec3";
+import "spline";
+
+// The preset a shot came from. A Rig glides from one to another when it changes.
+enum Kind { Own, FirstPerson, ThirdPerson, Chase, Flight, Cockpit, Orbit, Isometric, TopDown, SideOn, Path, Still, Free }
+
+struct Shot {
+    vec3.Vec3 eye;
+    vec3.Vec3 target;
+    vec3.Vec3 up;               // zero: the sky
+    vec3.Vec3 anchor;           // what it belongs to: following and walls are measured from here
+    float fov;                  // degrees (0: 60)
+    float size;                 // above 0: orthographic, and the height it sees
+    float near, far;            // 0: those of g3d
+    float follow;               // how fast a Rig goes after it, as in math.damp. 0: it is there at once
+    bool walls;                 // stays in front of walls, if the Rig has a `sight`
+    Kind kind;
+
+    // Sees more at speed: `hurry` is 0 to 1, `degrees` what is added at 1.
+    Shot wider(float hurry, float degrees = 20) {
+        return this with { fov = (fov > 0 ? fov : 60.0) + clamp(hurry, 0, 1) * degrees };
+    }
+
+    vec3.Vec3 forward() { return target.sub(eye).normalized(); }
+
+    // For g3d.begin, without a Rig.
+    g3d.Camera camera() {
+        return g3d.Camera{
+            .x = eye.x, .y = eye.y, .z = eye.z, .tx = target.x, .ty = target.y, .tz = target.z,
+            .fov = fov, .near = near, .far = far, .ortho = size > 0, .size = size,
+            .roll = roll_of(forward(), up),
+        };
+    }
+}
+
+// --- presets ----------------------------------------------------------------------------
+
+// Through the eyes of someone on foot. `lean` tilts the head to the right.
+Shot first_person(vec3.Vec3 eye, float yaw, float pitch, float lean = 0) {
+    vec3.Vec3 dir = vec3.from_angles(yaw, pitch);
+    vec3.Vec3 up = vec3.up();
+    if (lean != 0) up = up.rotated(dir, lean);
+    return Shot{.eye = eye, .target = eye.add(dir), .up = up, .anchor = eye, .fov = 70, .kind = .FirstPerson};
+}
+
+// Behind and above someone on foot, turned by the player. `pos` is at the feet,
+// `height` that of the head, and `shoulder` moves the camera to the right.
+Shot third_person(vec3.Vec3 pos, float yaw, float pitch, float back = 4.5, float height = 1.7, float shoulder = 0.5) {
+    vec3.Vec3 dir = vec3.from_angles(yaw, pitch);
+    vec3.Vec3 right = vec3.of(cos(yaw), 0, -sin(yaw));
+    vec3.Vec3 head = pos.along(vec3.up(), height);
+    vec3.Vec3 eye = head.along(right, shoulder).along(dir, -back);
+    return Shot{.eye = eye, .target = eye.along(dir, back + 10), .up = vec3.up(), .anchor = head,
+        .fov = 65, .follow = 18, .walls = true, .kind = .ThirdPerson};
+}
+
+// Behind a vehicle on a track. It leans with `up`, that of the road or the vehicle.
+// A negative `back` looks at it from the front: what is behind it.
+Shot chase(vec3.Vec3 pos, vec3.Vec3 forward, vec3.Vec3 up, float back = 10.5, float height = 3.7) {
+    float ahead = back < 0 ? -16.0 : 16.0;
+    return Shot{.eye = pos.along(forward, -back).along(up, height), .target = pos.along(forward, ahead).along(up, height * 0.3),
+        .up = up, .anchor = pos, .fov = 68, .follow = 9, .walls = true, .kind = .Chase};
+}
+
+// Behind something that flies. The horizon stays level; `bank`, -1 left to 1 right,
+// lets the camera swing out of the turn and look into it.
+Shot flight(vec3.Vec3 pos, vec3.Vec3 forward, float bank, float back = 10.5, float height = 2.9) {
+    vec3.Vec3 right = level_right(forward);
+    return Shot{
+        .eye = pos.along(forward, -back).along(right, -bank * 2.4).along(vec3.up(), height),
+        .target = pos.along(forward, 26).along(right, bank * 3.5).along(vec3.up(), -0.8),
+        .up = vec3.up(), .anchor = pos, .fov = 68, .walls = true, .kind = .Flight,
+    };
+}
+
+// From inside it. `tilt` is how many radians the horizon turns at a bank of 1.
+Shot cockpit(vec3.Vec3 pos, vec3.Vec3 forward, float bank, float tilt = 0) {
+    vec3.Vec3 right = level_right(forward);
+    vec3.Vec3 eye = pos.along(right, bank * 1.2);
+    vec3.Vec3 up = vec3.up();
+    if (tilt != 0) up = up.rotated(forward.normalized(), bank * tilt);
+    return Shot{
+        .eye = eye, .target = pos.along(forward, 32).along(right, bank * 5).along(vec3.up(), -1.5),
+        .up = up, .anchor = eye, .fov = 68, .kind = .Cockpit,
+    };
+}
+
+// Round something: menus, models, a wreck. At an angle of 0 it stands to the south, at +z.
+Shot orbit(vec3.Vec3 centre, float angle, float distance, float height) {
+    return Shot{.eye = centre.add(vec3.of(sin(angle) * distance, height, cos(angle) * distance)), .target = centre,
+        .up = vec3.up(), .anchor = centre, .fov = 60, .kind = .Orbit};
+}
+
+// From above at the angle of isometric games, without perspective. `size` is the height
+// of the picture in the world: make it smaller to zoom in.
+Shot isometric(vec3.Vec3 centre, float size = 20, float yaw = 0.785398, float pitch = -0.61548) {
+    vec3.Vec3 dir = vec3.from_angles(yaw, pitch);
+    // far enough away that nothing in the picture is behind the camera
+    float away = size * 4 + 20;
+    return Shot{.eye = centre.along(dir, -away), .target = centre, .up = vec3.up(), .anchor = centre,
+        .size = size, .far = away * 2 + 100, .follow = 8, .kind = .Isometric};
+}
+
+// Straight down from `height`. The top of the picture is where `yaw` looks: -z at 0.
+// `with { size = 20 }` takes the perspective away.
+Shot top_down(vec3.Vec3 centre, float height = 20, float yaw = 0) {
+    return Shot{.eye = centre.along(vec3.up(), height), .target = centre, .up = vec3.from_angles(yaw, 0), .anchor = centre,
+        .fov = 60, .follow = 8, .kind = .TopDown};
+}
+
+// From the side, for 2.5D platformers: x to the right, seen from +z.
+Shot side_on(vec3.Vec3 pos, float distance = 14, float height = 1.5) {
+    return Shot{.eye = pos.add(vec3.of(0, height, distance)), .target = pos.along(vec3.up(), height * 0.5),
+        .up = vec3.up(), .anchor = pos, .fov = 50, .follow = 6, .kind = .SideOn};
+}
+
+// Riding along a path, `ahead` being how far on it looks: fly-overs, cut scenes, rollercoasters.
+Shot on_path(spline.Path path, float distance, float height = 2, float ahead = 12) {
+    spline.Frame f = path.at(distance);
+    vec3.Vec3 eye = f.offset(0, height);
+    vec3.Vec3 target = path.at(distance + ahead).pos;
+    // at the end of an open path there is nothing ahead
+    if (vec3.distance2(target, f.pos) < 0.01) target = f.pos.along(f.forward, ahead);
+    return Shot{.eye = eye, .target = target, .up = f.up, .anchor = eye, .fov = 65, .kind = .Path};
+}
+
+// Standing somewhere, looking at something: security cameras, replays, cut scenes.
+Shot still(vec3.Vec3 eye, vec3.Vec3 target) {
+    return Shot{.eye = eye, .target = target, .up = vec3.up(), .anchor = eye, .fov = 60, .kind = .Still};
+}
+
+// Flies anywhere, through anything: for spectators, and for looking around while building.
+class Flyer {
+    vec3.Vec3 pos;
+    float yaw, pitch;
+    float speed;                // units a second
+
+    void turn(float left, float upwards) {
+        yaw = wrap(yaw + left, -PI, PI);
+        pitch = clamp(pitch + upwards, -1.55, 1.55);
+    }
+    // each from -1 to 1: from keys or a stick
+    void move(float dt, float ahead, float right, float upwards = 0) {
+        vec3.Vec3 way = vec3.from_angles(yaw, pitch).scale(ahead)
+            .add(vec3.of(cos(yaw), 0, -sin(yaw)).scale(right)).along(vec3.up(), upwards).limited(1);
+        pos = pos.along(way, speed * dt);
+    }
+    Shot shot() { return first_person(pos, yaw, pitch) with { kind = Kind.Free }; }
+}
+
+Flyer flyer(vec3.Vec3 pos, float yaw = 0, float pitch = 0, float speed = 12) {
+    return Flyer{.pos = pos, .yaw = yaw, .pitch = pitch, .speed = speed};
+}
+
+// --- the rig ----------------------------------------------------------------------------
+
+class Rig {
+    float glide;                // seconds from one preset to another (0.6). 0: cut
+    float shake;                // 0 to 1; see hit()
+    float shake_size;           // how far it moves the camera at 1 (0.5)
+    float settle;               // how much of `shake` goes in a second (1.5)
+
+    // Keeps shots with `walls` in front of them: third person, chase and flight have it.
+    // How far one can see from a point to another: a number at least as long as the way if
+    // nothing is between them.
+    fn(vec3.Vec3, vec3.Vec3) -> float sight;
+    float margin;               // how far in front of them (0.3)
+    // The height of the ground at x and z, and how far above it the camera stays.
+    fn(float, float) -> float ground;
+    float clearance;            // (1)
+
+    Shot shot;                  // what the last update showed, before the shaking
+
+    bool started;
+    float clock;
+    vec3.Vec3 eye, gaze, above; // what follows, from the anchor
+    float fov;
+    float pull;                 // the share of the way from the anchor to the eye that is free
+    Kind kind;
+    Shot old;                   // gliding: the shot it comes from, from the anchor
+    float glide_time, glide_left;
+
+    // The next shot is shown at once: after a restart, or when the player was moved.
+    void cut() { started = false; }
+
+    // Glides to the next shot over some seconds, also when the preset stays the same.
+    void glide_over(float seconds) {
+        if (!started || seconds <= 0) { cut(); return; }
+        old = shot;
+        old.eye = shot.eye.sub(shot.anchor);
+        old.target = shot.target.sub(shot.anchor);
+        glide_time = seconds;
+        glide_left = seconds;
+        kind = shot.kind;
+        gliding_from = shot.anchor;
+        begins = true;
+    }
+    vec3.Vec3 gliding_from;
+    bool begins;
+
+    // Shakes it; the hardest hit counts.
+    void hit(float force) { shake = clamp(max(shake, force), 0, 1); }
+
+    // The camera for this frame. With a dt of 0 it stays as it is.
+    g3d.Camera update(Shot want, float dt) {
+        clock += dt;
+        if (want.up.length2() == 0) want.up = vec3.up();
+        if (want.fov <= 0) want.fov = 60;
+        vec3.Vec3 want_eye = want.eye.sub(want.anchor);
+        vec3.Vec3 want_gaze = want.target.sub(want.anchor);
+
+        if (started && !begins && want.kind != kind) glide_over(glide);
+        if (begins) {
+            // the old shot goes on from where it was, and then moves with the new anchor
+            vec3.Vec3 off = gliding_from.sub(want.anchor);
+            old.eye = old.eye.add(off);
+            old.target = old.target.add(off);
+        }
+        // Following goes round nothing: from behind to the front it would go through the middle.
+        bool flips = want.follow > 0 && eye.dot(want_eye) < 0;
+        if (!started || begins || flips || want.follow <= 0) {
+            eye = want_eye;
+            gaze = want_gaze;
+            above = want.up;
+            fov = want.fov;
+            if (!started) glide_left = 0;
+            if (!started || begins || flips) pull = 1;
+        } else {
+            float t = 1 - exp(-want.follow * dt);
+            eye = vec3.lerp(eye, want_eye, t);
+            gaze = vec3.lerp(gaze, want_gaze, t);
+            above = vec3.lerp(above, want.up, 1 - exp(-want.follow * 0.7 * dt)).normalized();
+            fov = math.damp(fov, want.fov, want.follow * 0.45, dt);
+        }
+        bool fresh = !started || begins || flips;
+        started = true;
+        begins = false;
+        kind = want.kind;
+
+        Shot s = want;
+        s.up = above;
+        s.fov = fov;
+        vec3.Vec3 from_eye = eye;
+        vec3.Vec3 from_gaze = gaze;
+        if (glide_left > 0) {
+            glide_left = max(glide_left - dt, 0);
+            float w = math.smoothstep(0, 1, glide_left / glide_time);
+            from_eye = vec3.lerp(eye, old.eye, w);
+            // the directions, not the targets: those may be far apart
+            vec3.Vec3 a = gaze.sub(eye);
+            vec3.Vec3 b = old.target.sub(old.eye);
+            vec3.Vec3 dir = vec3.lerp(a.normalized(), b.normalized(), w);
+            if (dir.length() < 0.001) dir = a.normalized();
+            from_gaze = from_eye.along(dir.normalized(), lerp(a.length(), b.length(), w));
+            vec3.Vec3 up = vec3.lerp(above, old.up, w);
+            if (up.length() > 0.001) s.up = up.normalized();
+            // between perspective and none there is nothing in the middle
+            if ((want.size > 0) == (old.size > 0)) {
+                s.fov = lerp(fov, old.fov, w);
+                s.size = lerp(want.size, old.size, w);
+            }
+        }
+
+        // First person is where the player is: it can't be in a wall
+        float away = from_eye.length();
+        if (away > 0.05 && want.walls && sight != null) {
+            float free = sight(want.anchor, want.anchor.add(from_eye));
+            float share = free >= away ? 1.0 : max(free - margin, 0) / away;
+            // in at once, out slowly
+            if (share < pull || fresh) pull = share;
+            else pull = math.damp(pull, share, 5, dt);
+            from_eye = from_eye.scale(pull);
+        }
+        s.eye = want.anchor.add(from_eye);
+        s.target = want.anchor.add(from_gaze);
+        if (away > 0.05 && ground != null) s.eye.y = max(s.eye.y, ground(s.eye.x, s.eye.z) + clearance);
+        shot = s;
+
+        if (shake > 0) {
+            float far = shake * shake * shake_size;
+            s.eye = s.eye.add(vec3.of(sin(clock * 71) * far, sin(clock * 93) * far, sin(clock * 57) * far));
+            shake = max(shake - settle * dt, 0);
+        }
+        return s.camera();
+    }
+}
+
+Rig rig() {
+    return Rig{.glide = 0.6, .shake_size = 0.5, .settle = 1.5, .margin = 0.3, .clearance = 1, .pull = 1};
+}
+
+// --- the mouse --------------------------------------------------------------------------
+
+struct Ray {
+    vec3.Vec3 from;
+    vec3.Vec3 dir;              // length 1
+
+    vec3.Vec3 at(float distance) { return from.along(dir, distance); }
+    // how far away it meets flat ground at this height, or -1
+    float to_height(float y) {
+        if (abs(dir.y) < 0.000001) return -1;
+        float t = (y - from.y) / dir.y;
+        return t >= 0 ? t : -1.0;
+    }
+}
+
+// What is under a pixel of a picture w wide and h high, the other way round from
+// g3d.project: for csg.raycast_map, or to click on the ground.
+Ray pick(g3d.Camera cam, float x, float y, float w, float h) {
+    vec3.Vec3 eye = vec3.of(cam.x, cam.y, cam.z);
+    vec3.Vec3 dir = vec3.of(cam.tx, cam.ty, cam.tz).sub(eye).normalized();
+    vec3.Vec3 right = side_of(dir);
+    vec3.Vec3 up = right.cross(dir);
+    float roll = math.radians(cam.roll);
+    right = right.rotated(dir, -roll);
+    up = up.rotated(dir, -roll);
+    float across = (x / w * 2 - 1) * w / h;
+    float upwards = 1 - y / h * 2;
+    if (cam.ortho) {
+        float half = (cam.size > 0 ? cam.size : 10.0) / 2;
+        return Ray{eye.along(right, across * half).along(up, upwards * half), dir};
+    }
+    float k = tan(math.radians(cam.fov > 0 ? cam.fov : 60.0) / 2);
+    return Ray{eye, dir.along(right, across * k).along(up, upwards * k).normalized()};
+}
+
+// --- helpers ----------------------------------------------------------------------------
+
+// to the right of a direction, on the level
+vec3.Vec3 level_right(vec3.Vec3 forward) {
+    vec3.Vec3 r = vec3.of(-forward.z, 0, forward.x);
+    if (r.length2() < 0.000001) return vec3.right();
+    return r.normalized();
+}
+
+// The right of an untilted g3d camera, which takes -z as up when it looks straight up or down.
+vec3.Vec3 side_of(vec3.Vec3 dir) {
+    return dir.cross(abs(dir.y) > 0.999 ? vec3.forward() : vec3.up()).normalized();
+}
+
+// The `roll` of a g3d.Camera, in degrees, that brings `up` to the top of the picture.
+float roll_of(vec3.Vec3 dir, vec3.Vec3 up) {
+    vec3.Vec3 right = side_of(dir);
+    float x = up.dot(right);
+    float y = up.dot(right.cross(dir));
+    if (abs(x) < 0.000001 && abs(y) < 0.000001) return 0;
+    return math.degrees(atan2(-x, y));
+}

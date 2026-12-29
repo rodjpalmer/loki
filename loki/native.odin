@@ -1502,12 +1502,14 @@ nat_set_field :: proc(j: ^Jit, pc: int, ins: Instr) -> bool {
 	ref := nat_kind(ft) == .Ref
 
 	if ins.op == .Set_Val_Field {
-		if ref && t.layout != .Heap do return false
+		// `with` on a class: a fresh copy, which has its fields where a .Heap struct has them
+		boxed := t.layout == .Heap || t.layout == .Ref
+		if ref && !boxed do return false
 		nat_own(j, s)
 		if ref do nat_own(j, v)
 		if ref || t.layout != .Inline do nat_save(j)
 		nat_unique(j, s)
-		if t.layout == .Heap {
+		if boxed {
 			jit_load(j, RAX, nat_at(j, s, PAYLOAD))
 			jit_load(j, RAX, jmem(RAX, int(offset_of(Struct_Obj, fields))))
 			nat_store_value(j, jmem(RAX, int(ins.a) * VALUE), ft, v)

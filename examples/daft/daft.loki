@@ -32,6 +32,8 @@ import "sdl:input";
 import "sdl:textures";
 import "loki:texture";
 import "loki:sys";
+import "std:vec3";
+import "std:camera3d";
 import "blocks";
 import "world";
 import "sfx";
@@ -776,23 +778,9 @@ bool frame(float dt) {
 
     // Smooth camera interpolation between 60 Hz physics ticks
     float a = tick_alpha();
-    float rx = prev_px + (px - prev_px) * a;
-    float ry = prev_py + (py - prev_py) * a + PLAYER_EYE;
-    float rz = prev_pz + (pz - prev_pz) * a;
-    float cp = cos(pitch);
-    float lx = sin(yaw) * cp;
-    float ly = sin(pitch);
-    float lz = -cos(yaw) * cp;
-
-    g3d.Camera cam = g3d.Camera{
-        .x = rx, .y = ry, .z = rz,
-        .tx = rx + lx * 20.0,
-        .ty = ry + ly * 20.0,
-        .tz = rz + lz * 20.0,
-        .fov = 70.0,
-        .near = 0.08,
-        .far = 220.0,
-    };
+    vec3.Vec3 eye = vec3.lerp(vec3.of(prev_px, prev_py, prev_pz), vec3.of(px, py, pz), a).along(vec3.up(), PLAYER_EYE);
+    // here a positive yaw turns right
+    g3d.Camera cam = (camera3d.first_person(eye, -yaw, pitch) with { near = 0.08, far = 220.0 }).camera();
 
     // Sky, fog, sun & ambient by time of day
     int sky_r = 128; int sky_g = 186; int sky_b = 245;

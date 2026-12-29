@@ -11,7 +11,6 @@ import "scene";
 
 string message = "";
 float message_time = 0;
-float shake = 0;
 float shown_speed = 0;
 
 enum Align { Left, Middle, Right }
@@ -81,7 +80,6 @@ string weapon_name(race.Weapon w) {
 
 void update(float dt) {
     message_time = max(message_time - dt, 0);
-    shake = max(shake - dt * 2.2, 0);
 }
 
 void draw_race(float dt) {

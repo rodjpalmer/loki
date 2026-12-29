@@ -155,3 +155,16 @@ test "conditions and evaluation order" {
     assert(nested(6) == 12 + 7 * (5 + 8 * 8) - 13 * (6 - 2));
     assert(norm(-3.0, 4.0) == -5.0);
 }
+
+class Part { float size; int count; string name; Part next; bool on; }
+Part changed(Part p, float size) { return p with { size = size, on = true, name = p.name + "!", next = p, count = 7 }; }
+test "with on a class changes a copy" {
+    Part a = Part{1.5, 2, "x", null, false};
+    for (int i = 0; i < 100; i++) {
+        Part b = changed(a, float(i));
+        assert(b.size == float(i) && b.count == 7 && b.on && b.name == "x!" && b.next == a);
+        assert(a.size == 1.5 && a.count == 2 && !a.on && a.name == "x" && a.next == null);
+    }
+    Part c = Part{ ..a, .count = 5 };
+    assert(c.count == 5 && c.size == 1.5 && a.count == 2);
+}
