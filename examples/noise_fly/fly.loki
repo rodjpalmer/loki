@@ -19,6 +19,7 @@ import "sdl:g3d";
 import "sdl:gamepad";
 import "sdl:textures";
 import "loki:math";
+import "loki:sys";
 import "terrain";
 import "sound";
 import "glider";
@@ -29,8 +30,12 @@ const float BOOST_SPEED = 88.0;
 
 gpu.Target   view;
 Texture      terrain_tex;
+Texture      prop_tex;
+Texture      accent_tex;
 Texture      water_tex;
 g3d.Material ground_mat;
+g3d.Material prop_mat;
+g3d.Material accent_mat;
 g3d.Material water_mat;
 g3d.Material cloud_top_mat;
 g3d.Material cloud_bot_mat;
@@ -98,6 +103,8 @@ class Chunk {
     bool              has_mesh;
     bool              pending;
     g3d.Mesh          mesh;
+    g3d.Mesh          prop_mesh;
+    g3d.Mesh          accent_mesh;
     terrain.PropCol[] props;
 }
 
@@ -154,7 +161,12 @@ void request_missing_chunks(bool force) {
 }
 
 void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
-    if (c.mesh != null) g3d.free_mesh(c.mesh);
+    if (c.mesh != null)        g3d.free_mesh(c.mesh);
+    if (c.prop_mesh != null)   g3d.free_mesh(c.prop_mesh);
+    if (c.accent_mesh != null) g3d.free_mesh(c.accent_mesh);
+    c.prop_mesh   = null;
+    c.accent_mesh = null;
+
     c.gx       = cd.gx;
     c.gz       = cd.gz;
     c.lod      = cd.lod;
@@ -169,6 +181,12 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     } else {
         c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
     }
+    if (cd.prop_tris.len > 0) {
+        c.prop_mesh = g3d.mesh(cd.prop_verts, cd.prop_tris);
+    }
+    if (cd.accent_tris.len > 0) {
+        c.accent_mesh = g3d.mesh(cd.accent_verts, cd.accent_tris);
+    }
 }
 
 string check_prop_collision(float x, float y, float z) {
@@ -182,17 +200,26 @@ string check_prop_collision(float x, float y, float z) {
             if (!c.has_mesh || c.gx != gx || c.gz != gz || c.props.len == 0) continue;
             for (terrain.PropCol p : c.props) {
                 if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
-                float r_eff = p.rad;
-                if (p.is_tree) {
-                    // Tapered pine-tree canopy radius from base to crown tip
+                bool hit = false;
+                if (p.kind == terrain.PROP_PINE || p.kind == terrain.PROP_PYRAMID) {
+                    // Tapered cone / pyramid radius from base to tip
                     float h_frac = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
-                    r_eff = p.rad * lerp(1.05, 0.25, h_frac);
+                    float r_eff  = p.hx * lerp(1.04, 0.22, h_frac);
+                    float hit_r  = r_eff + 1.15;
+                    float ddx    = x - p.x;
+                    float ddz    = z - p.z;
+                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
+                } else if (p.kind == terrain.PROP_SMOKESTACK || p.kind == terrain.PROP_SILO) {
+                    float hit_r = p.hx + 1.15;
+                    float ddx   = x - p.x;
+                    float ddz   = z - p.z;
+                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
+                } else {
+                    // Box collider for skyscrapers, factories, cubes, monoliths, boulders, signs
+                    hit = (abs(x - p.x) <= p.hx + 1.15 && abs(z - p.z) <= p.hz + 1.15);
                 }
-                float hit_r = r_eff + 1.15;
-                float ddx = x - p.x;
-                float ddz = z - p.z;
-                if (ddx * ddx + ddz * ddz <= hit_r * hit_r) {
-                    return p.is_tree ? "PINE TREE" : "BOULDER";
+                if (hit) {
+                    return terrain.prop_label(p.kind);
                 }
             }
         }
@@ -243,8 +270,16 @@ void restart_flight() {
     glider.clear_explosion();
     glider.clear_trail();
 
-    float gh = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
-    py        = gh + 22.0;
+    float safe_y = 24.0;
+    if (st.cfg.theme == terrain.THEME_CYBERPUNK) {
+        safe_y = 42.0;
+    } else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) {
+        safe_y = 30.0;
+    } else {
+        float gh = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+        safe_y = gh + 22.0;
+    }
+    py        = safe_y;
     prev_py   = py;
     pitch     = 0.0;
     pitch_vel = 0.0;
@@ -324,37 +359,73 @@ void update_atmosphere(float dt) {
     float t_wr = 98.0;  float t_wg = 172.0; float t_wb = 198.0;
     float t_st = 0.0;
 
-    switch (st.sky_mode) {
-        case 1: // Alpine Midday
-            t_sr = 104.0; t_sg = 166.0; t_sb = 232.0;
-            t_fr = 154.0; t_fg = 196.0; t_fb = 236.0;
-            t_lr = 255.0; t_lg = 250.0; t_lb = 236.0;
-            t_dx = -0.42; t_dy = -0.84; t_dz = -0.34;
-            t_li = 1.00;
-            t_ar = 118.0; t_ag = 146.0; t_ab = 182.0; t_ai = 0.92;
-            t_cr = 250.0; t_cg = 252.0; t_cb = 255.0;
-            t_wr = 52.0;  t_wg = 168.0; t_wb = 214.0;
-            t_st = 0.0;
-        case 2: // Sunset Dusk
-            t_sr = 144.0; t_sg = 70.0;  t_sb = 98.0;
-            t_fr = 216.0; t_fg = 114.0; t_fb = 88.0;
-            t_lr = 255.0; t_lg = 142.0; t_lb = 84.0;
-            t_dx = -0.86; t_dy = -0.18; t_dz = -0.48;
-            t_li = 0.98;
-            t_ar = 96.0;  t_ag = 66.0;  t_ab = 104.0; t_ai = 0.80;
-            t_cr = 248.0; t_cg = 166.0; t_cb = 142.0;
-            t_wr = 112.0; t_wg = 98.0;  t_wb = 142.0;
-            t_st = 0.35;
-        case 3: // Moonlit Night
-            t_sr = 12.0;  t_sg = 19.0;  t_sb = 44.0;
-            t_fr = 18.0;  t_fg = 28.0;  t_fb = 58.0;
-            t_lr = 142.0; t_lg = 176.0; t_lb = 242.0;
-            t_dx = 0.45;  t_dy = -0.72; t_dz = 0.52;
-            t_li = 0.65;
-            t_ar = 32.0;  t_ag = 46.0;  t_ab = 82.0;  t_ai = 0.72;
-            t_cr = 68.0;  t_cg = 84.0;  t_cb = 124.0;
-            t_wr = 26.0;  t_wg = 54.0;  t_wb = 96.0;
-            t_st = 1.0;
+    if (st.cfg.theme == terrain.THEME_OLDSCHOOL && st.sky_mode == 0) {
+        // Classic demoscene / synth-retro horizon
+        t_sr = 28.0;  t_sg = 18.0;  t_sb = 68.0;
+        t_fr = 64.0;  t_fg = 28.0;  t_fb = 118.0;
+        t_lr = 255.0; t_lg = 175.0; t_lb = 245.0;
+        t_dx = -0.55; t_dy = -0.42; t_dz = -0.72;
+        t_li = 1.10;
+        t_ar = 135.0; t_ag = 105.0; t_ab = 185.0; t_ai = 0.95;
+        t_cr = 188.0; t_cg = 132.0; t_cb = 255.0;
+        t_st = 0.85;
+    } else if (st.cfg.theme == terrain.THEME_INDUSTRIAL && st.sky_mode == 0) {
+        // Volcanic foundry amber-ash smog
+        t_sr = 68.0;  t_sg = 34.0;  t_sb = 24.0;
+        t_fr = 112.0; t_fg = 52.0;  t_fb = 30.0;
+        t_lr = 255.0; t_lg = 152.0; t_lb = 84.0;
+        t_dx = -0.68; t_dy = -0.34; t_dz = -0.64;
+        t_li = 1.05;
+        t_ar = 108.0; t_ag = 64.0;  t_ab = 52.0;  t_ai = 0.85;
+        t_cr = 132.0; t_cg = 86.0;  t_cb = 70.0;
+        t_wr = 255.0; t_wg = 255.0; t_wb = 255.0; // shiny.lava carries its own fiery color
+        t_st = 0.15;
+    } else if (st.cfg.theme == terrain.THEME_CYBERPUNK && st.sky_mode == 3) {
+        // Midnight neon megacity haze
+        t_sr = 10.0;  t_sg = 8.0;   t_sb = 28.0;
+        t_fr = 28.0;  t_fg = 14.0;  t_fb = 56.0;
+        t_lr = 145.0; t_lg = 225.0; t_lb = 255.0;
+        t_dx = 0.42;  t_dy = -0.58; t_dz = -0.68;
+        t_li = 0.85;
+        t_ar = 52.0;  t_ag = 46.0;  t_ab = 96.0;  t_ai = 0.85;
+        t_cr = 62.0;  t_cg = 46.0;  t_cb = 112.0;
+        t_st = 1.0;
+    } else {
+        switch (st.sky_mode) {
+            case 1: // Alpine Midday
+                t_sr = 104.0; t_sg = 166.0; t_sb = 232.0;
+                t_fr = 154.0; t_fg = 196.0; t_fb = 236.0;
+                t_lr = 255.0; t_lg = 250.0; t_lb = 236.0;
+                t_dx = -0.42; t_dy = -0.84; t_dz = -0.34;
+                t_li = 1.00;
+                t_ar = 118.0; t_ag = 146.0; t_ab = 182.0; t_ai = 0.92;
+                t_cr = 250.0; t_cg = 252.0; t_cb = 255.0;
+                t_wr = 52.0;  t_wg = 168.0; t_wb = 214.0;
+                t_st = 0.0;
+            case 2: // Sunset Dusk
+                t_sr = 144.0; t_sg = 70.0;  t_sb = 98.0;
+                t_fr = 216.0; t_fg = 114.0; t_fb = 88.0;
+                t_lr = 255.0; t_lg = 142.0; t_lb = 84.0;
+                t_dx = -0.86; t_dy = -0.18; t_dz = -0.48;
+                t_li = 0.98;
+                t_ar = 96.0;  t_ag = 66.0;  t_ab = 104.0; t_ai = 0.80;
+                t_cr = 248.0; t_cg = 166.0; t_cb = 142.0;
+                t_wr = 112.0; t_wg = 98.0;  t_wb = 142.0;
+                t_st = 0.35;
+            case 3: // Moonlit Night
+                t_sr = 12.0;  t_sg = 19.0;  t_sb = 44.0;
+                t_fr = 18.0;  t_fg = 28.0;  t_fb = 58.0;
+                t_lr = 142.0; t_lg = 176.0; t_lb = 242.0;
+                t_dx = 0.45;  t_dy = -0.72; t_dz = 0.52;
+                t_li = 0.65;
+                t_ar = 32.0;  t_ag = 46.0;  t_ab = 82.0;  t_ai = 0.72;
+                t_cr = 68.0;  t_cg = 84.0;  t_cb = 124.0;
+                t_wr = 26.0;  t_wg = 54.0;  t_wb = 96.0;
+                t_st = 1.0;
+        }
+        if (st.cfg.theme == terrain.THEME_INDUSTRIAL) {
+            t_wr = 255.0; t_wg = 255.0; t_wb = 255.0;
+        }
     }
 
     float k = clamp(dt * 1.8, 0.0, 1.0);
@@ -374,6 +445,107 @@ void update_atmosphere(float dt) {
 // Lifecycle: init, frame, shutdown
 // ---------------------------------------------------------------------------
 
+int pick_startup_theme() {
+    for (string a : sys.args()) {
+        string al = lower(a);
+        if (al == "oldschool" || al == "old" || al == "retro") return terrain.THEME_OLDSCHOOL;
+        if (al == "natural"   || al == "nature")               return terrain.THEME_NATURAL;
+        if (al == "industrial" || al == "factory")             return terrain.THEME_INDUSTRIAL;
+        if (al == "cyberpunk" || al == "cyber" || al == "city") return terrain.THEME_CYBERPUNK;
+    }
+    return rand_int(0, 3);
+}
+
+void! apply_world_theme(int theme, bool reset_pos) {
+    float wl = 3.5;
+    if (theme == terrain.THEME_INDUSTRIAL) wl = 4.2;
+    else if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) wl = -4.0;
+
+    st.cfg = st.cfg with { theme = theme, water_level = wl };
+    st.sky_mode = (theme == terrain.THEME_CYBERPUNK) ? 3 : 0;
+    st.auto_cycle = false;
+
+    window_title(format("Endless Noise Fly - {}", terrain.theme_name(theme)));
+    print(format("World theme: {}  (press G to switch worlds)", terrain.theme_name(theme)));
+
+    // Regenerate procedural std:shiny textures for this world
+    if (terrain_tex != null) free_texture(terrain_tex);
+    if (prop_tex != null)    free_texture(prop_tex);
+    if (accent_tex != null)  free_texture(accent_tex);
+    if (water_tex != null)   free_texture(water_tex);
+
+    int tsz = (theme == terrain.THEME_NATURAL) ? 512 : 256;
+    terrain_tex = try textures.tile(terrain.ground_recipe(theme, st.cfg.seed), tsz);
+    ground_mat  = g3d.textured(terrain_tex);
+    ground_mat.smooth    = true;
+    ground_mat.specular  = (theme == terrain.THEME_OLDSCHOOL) ? 0.35 : 0.08;
+    ground_mat.shininess = 24.0;
+    ground_mat.unlit     = (theme == terrain.THEME_CYBERPUNK);
+
+    prop_tex = try textures.tile(terrain.prop_recipe(theme, st.cfg.seed), 256);
+    prop_mat = g3d.textured(prop_tex);
+    prop_mat.smooth    = true;
+    prop_mat.specular  = (theme == terrain.THEME_INDUSTRIAL) ? 0.52 : 0.35;
+    prop_mat.shininess = 48.0;
+    prop_mat.unlit     = (theme == terrain.THEME_CYBERPUNK); // glowing lit night windows
+
+    accent_tex = try textures.tile(terrain.accent_recipe(theme, st.cfg.seed), 256);
+    accent_mat = g3d.textured(accent_tex);
+    accent_mat.smooth  = true;
+    accent_mat.unlit   = true; // glowing XOR / hazard vents / neon circuits
+
+    water_tex = try textures.tile(terrain.liquid_recipe(theme, st.cfg.seed), 256);
+    water_mat = g3d.textured(water_tex);
+    water_mat.smooth = true;
+    if (theme == terrain.THEME_INDUSTRIAL) {
+        // Molten glowing opaque lava
+        water_mat.a         = 255;
+        water_mat.unlit     = true;
+        water_mat.specular  = 0.25;
+        water_mat.shininess = 32.0;
+    } else {
+        water_mat.a         = 192;
+        water_mat.unlit     = false;
+        water_mat.specular  = 0.75;
+        water_mat.shininess = 96.0;
+    }
+
+    // Snap atmosphere right away on theme switch
+    update_atmosphere(1.0);
+
+    // Sync procedural soundtrack genre to the active world theme
+    sound.set_theme(theme);
+
+    // Synchronously rebuild inner 3x3 chunks so the switch is seamless on frame 1
+    gen_id += 1;
+    force_map = true;
+    int cx0 = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
+    int cz0 = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int gx = cx0 + dx;
+            int gz = cz0 + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            terrain.ChunkData cd = terrain.build_chunk(gx, gz, 0, gen_id, st.cfg);
+            upload_chunk_data(c, cd);
+        }
+    }
+    if (worker_io != null) request_missing_chunks(true);
+
+    if (reset_pos) {
+        float safe_y = 24.0;
+        if (theme == terrain.THEME_CYBERPUNK)      safe_y = 42.0;
+        else if (theme == terrain.THEME_OLDSCHOOL) safe_y = 30.0;
+        else safe_y = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 20.0;
+        py = safe_y;
+        prev_py = py;
+        pitch = 0.0;
+        invuln_t = 1.5;
+        glider.clear_trail();
+        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+    }
+}
+
 bool! init() {
     window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
@@ -383,12 +555,13 @@ bool! init() {
     view     = try gpu.window_target(4);
     hud_font = load_font(DIR + "font.ttf", 15) catch null;
 
+    int start_theme = pick_startup_theme();
     st = hud.TuningState{
-        .cfg          = terrain.default_config(),
+        .cfg          = terrain.default_config(start_theme),
         .fog_far      = 245.0,
         .cruise_speed = 38.0,
         .cloud_alt    = 74.0,
-        .sky_mode     = 0,
+        .sky_mode     = (start_theme == terrain.THEME_CYBERPUNK) ? 3 : 0,
         .autopilot    = true,
         .chase_cam    = true,
         .auto_cycle   = false,
@@ -396,19 +569,6 @@ bool! init() {
         .show_hud     = true,
         .show_panel   = false,
     };
-
-    terrain_tex = try textures.tile(terrain.ground_detail(), 512);
-    ground_mat  = g3d.textured(terrain_tex);
-    ground_mat.smooth    = true;
-    ground_mat.specular  = 0.08;
-    ground_mat.shininess = 18.0;
-
-    water_tex = try textures.tile(terrain.water_detail(), 256);
-    water_mat = g3d.textured(water_tex);
-    water_mat.smooth    = true;
-    water_mat.a         = 192;
-    water_mat.specular  = 0.75;
-    water_mat.shininess = 96.0;
 
     cloud_top_mat = g3d.material(255, 236, 214);
     cloud_top_mat.a = 165;
@@ -432,29 +592,13 @@ bool! init() {
     shared_tris_lo = terrain.make_grid_tris(terrain.RES_LO);
     for (int i = 0; i < terrain.GRID * terrain.GRID; i++) chunks.push(Chunk{});
 
-    // Synchronously build the inner 3x3 high-LOD chunks so frame 1 is instant & rich,
-    // then stream the outer ring immediately on the worker thread!
-    int cx0 = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
-    int cz0 = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
-    for (int dz = -1; dz <= 1; dz++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            int gx = cx0 + dx;
-            int gz = cz0 + dz;
-            Chunk c = chunks[chunk_slot(gx, gz)];
-            terrain.ChunkData cd = terrain.build_chunk(gx, gz, 0, gen_id, st.cfg);
-            upload_chunk_data(c, cd);
-        }
-    }
-
-    py = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 18.0;
-    prev_py = py;
+    sound.init(start_theme);
+    glider.init();
+    try apply_world_theme(start_theme, true);
 
     worker_io = spawn(terrain.chunk_worker, null);
     request_missing_chunks(true); // queues the outer 40 LOD chunks asynchronously!
 
-    glider.init();
-    glider.reset_rings(px, pz, yaw, st.cfg);
-    sound.init();
     hud.init(hud_font);
     return true;
 }
@@ -495,12 +639,23 @@ bool frame(float dt) {
                     case .C:
                         st.auto_cycle = !st.auto_cycle;
                         sky_phase = float(st.sky_mode);
+                    case .G:
+                        st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
+                        st.theme_changed = true;
                 }
         }
     }
 
     if (crashed && gamepad.connected(0) && gamepad.down(0, gamepad.Button.South)) {
         restart_flight();
+    }
+
+    // Handle live world-theme switch (G key or loki:ui dropdown)
+    if (st.theme_changed) {
+        st.theme_changed = false;
+        apply_world_theme(st.cfg.theme, true) catch (e) {
+            print("could not switch world theme:", e.message);
+        };
     }
 
     // Handle live terrain slider changes from the loki:ui drawer
@@ -600,6 +755,9 @@ bool frame(float dt) {
 
         if (st.autopilot) {
             float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
+            if (st.cfg.theme == terrain.THEME_CYBERPUNK)      desired_y = 48.0 + sin(clock * 0.45) * 4.0;
+            else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) desired_y = 36.0 + sin(clock * 0.45) * 3.5;
+            else if (st.cfg.theme == terrain.THEME_INDUSTRIAL) desired_y = max(ground_here, ground_ahead) + 22.0 + sin(clock * 0.45) * 3.5;
             if (glider.rings_enabled && glider.rings.len > 0) {
                 desired_y = max(glider.rings[0].y, floor_y + 1.5);
             }
@@ -633,8 +791,8 @@ bool frame(float dt) {
         float step_dz = pz - old_pz;
         dist_flown += sqrt(step_dx * step_dx + step_dz * step_dz) * 10.0;
 
-        // Collision checks against land, water, pine trees & boulders
-        if (invuln_t <= 0.0) {
+        // Collision checks against land, liquid (water/lava), trees, boulders, buildings & monuments
+        if (!st.autopilot && invuln_t <= 0.0) {
             float h_ctr  = terrain.terrain_height(px, pz, st.cfg);
             float h_nose = terrain.terrain_height(px + fwd_x * 1.35, pz + fwd_z * 1.35, st.cfg);
             float h_lw   = terrain.terrain_height(px - right_x * 1.75, pz - right_z * 1.75, st.cfg);
@@ -642,11 +800,11 @@ bool frame(float dt) {
             float land_h = max(max(h_ctr, h_nose), max(h_lw, h_rw));
 
             if (py <= land_h + 0.55) {
-                py = max(land_h + 0.35, st.cfg.water_level + 0.35);
-                crash_ship("TERRAIN", vx, vy, vz);
-            } else if (py <= st.cfg.water_level + 0.45) {
+                py = max(land_h + 0.35, terrain.has_water(st.cfg.theme) ? st.cfg.water_level + 0.35 : 0.35);
+                crash_ship(terrain.ground_label(st.cfg.theme), vx, vy, vz);
+            } else if (terrain.has_water(st.cfg.theme) && py <= st.cfg.water_level + 0.45) {
                 py = st.cfg.water_level + 0.35;
-                crash_ship("WATER", vx, vy, vz);
+                crash_ship(terrain.liquid_label(st.cfg.theme), vx, vy, vz);
             } else {
                 string hit_prop = check_prop_collision(px, py, pz);
                 if (hit_prop != "") {
@@ -762,16 +920,15 @@ bool frame(float dt) {
     // Enable atmospheric depth fog for terrain, glider, rings, water, and clouds
     g3d.fog(int(fog_r), int(fog_g), int(fog_b), st.fog_far * 0.42, st.fog_far);
 
-    // 3. 7x7 LOD multi-biome terrain chunks (inner 3x3 include baked pines & boulders)
+    // 3. 7x7 LOD terrain & themed structure chunks
     ground_mat.wireframe = st.wireframe;
+    prop_mat.wireframe   = st.wireframe;
+    accent_mat.wireframe = st.wireframe;
     for (Chunk c : chunks) {
-        if (c.mesh != null) {
-            g3d.draw(
-                c.mesh,
-                g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0},
-                ground_mat
-            );
-        }
+        g3d.Transform ct = g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0};
+        if (c.mesh != null)        g3d.draw(c.mesh, ct, ground_mat);
+        if (c.prop_mesh != null)   g3d.draw(c.prop_mesh, ct, prop_mat);
+        if (c.accent_mesh != null) g3d.draw(c.accent_mesh, ct, accent_mat);
     }
 
     // 4. 3rd-person glider + wingtip trails & Sky Rings
@@ -780,18 +937,20 @@ bool frame(float dt) {
     }
     glider.draw_rings(clock);
 
-    // 5. Shimmering translucent water plane
-    water_mat.r = int(wat_r);
-    water_mat.g = int(wat_g);
-    water_mat.b = int(wat_b);
-    water_mat.wireframe = st.wireframe;
-    float snap_x = floor(px / terrain.TILE) * terrain.TILE + sin(clock * 0.35) * 1.2;
-    float snap_z = floor(pz / terrain.TILE) * terrain.TILE + cos(clock * 0.28) * 1.2;
-    g3d.draw(
-        water_mesh,
-        g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0},
-        water_mat
-    );
+    // 5. Shimmering translucent water (Natural) or glowing molten lava (Industrial)
+    if (terrain.has_water(st.cfg.theme)) {
+        water_mat.r = int(wat_r);
+        water_mat.g = int(wat_g);
+        water_mat.b = int(wat_b);
+        water_mat.wireframe = st.wireframe;
+        float snap_x = floor(px / terrain.TILE) * terrain.TILE + sin(clock * 0.35) * 1.2;
+        float snap_z = floor(pz / terrain.TILE) * terrain.TILE + cos(clock * 0.28) * 1.2;
+        g3d.draw(
+            water_mesh,
+            g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0},
+            water_mat
+        );
+    }
 
     // Draw explosion FX after water so fireballs, shockwave & smoke stay vivid over lakes too
     if (crashed) {
@@ -858,12 +1017,16 @@ void shutdown() {
     glider.shutdown();
     hud.shutdown();
     if (terrain_tex != null) free_texture(terrain_tex);
+    if (prop_tex != null)    free_texture(prop_tex);
+    if (accent_tex != null)  free_texture(accent_tex);
     if (water_tex != null)   free_texture(water_tex);
     if (water_mesh != null)  g3d.free_mesh(water_mesh);
     if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);
     if (sun_mesh != null)    g3d.free_mesh(sun_mesh);
     if (star_mesh != null)   g3d.free_mesh(star_mesh);
     for (Chunk c : chunks) {
-        if (c.mesh != null) g3d.free_mesh(c.mesh);
+        if (c.mesh != null)        g3d.free_mesh(c.mesh);
+        if (c.prop_mesh != null)   g3d.free_mesh(c.prop_mesh);
+        if (c.accent_mesh != null) g3d.free_mesh(c.accent_mesh);
     }
 }

@@ -128,6 +128,21 @@ void clear_trail() {
     }
 }
 
+float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
+    if (cfg.theme == terrain.THEME_CYBERPUNK) {
+        return ring_rng.next_range(16.0, 38.0);
+    }
+    if (cfg.theme == terrain.THEME_OLDSCHOOL) {
+        return ring_rng.next_range(12.0, 30.0);
+    }
+    if (cfg.theme == terrain.THEME_INDUSTRIAL) {
+        float gh = max(terrain.terrain_height(rx, rz, cfg), cfg.water_level);
+        return gh + ring_rng.next_range(12.0, 24.0);
+    }
+    float gh = max(terrain.terrain_height(rx, rz, cfg), cfg.water_level);
+    return gh + ring_rng.next_range(8.5, 18.0);
+}
+
 void reset_rings(float sx, float sz, float syaw, terrain.TerrainConfig cfg) {
     rings.clear();
     ring_combo = 0;
@@ -140,8 +155,7 @@ void reset_rings(float sx, float sz, float syaw, terrain.TerrainConfig cfg) {
         float dist = 78.0 + float(i == 0 ? 10.0 : 0.0);
         cx += sin(cyaw) * dist;
         cz += -cos(cyaw) * dist;
-        float gh = max(terrain.terrain_height(cx, cz, cfg), cfg.water_level);
-        float ry = gh + ring_rng.next_range(8.5, 18.0);
+        float ry = pick_ring_altitude(cx, cz, cfg);
         rings.push(SkyRing{.x = cx, .y = ry, .z = cz, .yaw = cyaw, .radius = 6.2, .passed = false});
     }
 }
@@ -152,8 +166,7 @@ void append_ring_ahead(terrain.TerrainConfig cfg) {
     float dist = ring_rng.next_range(76.0, 98.0);
     float nx = last.x + sin(cyaw) * dist;
     float nz = last.z - cos(cyaw) * dist;
-    float gh = max(terrain.terrain_height(nx, nz, cfg), cfg.water_level);
-    float ny = gh + ring_rng.next_range(8.0, 19.0);
+    float ny = pick_ring_altitude(nx, nz, cfg);
     rings.push(SkyRing{.x = nx, .y = ny, .z = nz, .yaw = cyaw, .radius = 6.2, .passed = false});
 }
 

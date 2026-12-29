@@ -28,6 +28,7 @@ class TuningState {
     bool  show_hud;
     bool  show_panel;
     bool  regen_requested;
+    bool  theme_changed;
 }
 
 Font            hud_font;
@@ -74,7 +75,7 @@ void hud_text(string s, float x, float y, int r, int g, int b) {
     }
 }
 
-// Renders a 24x24 topographic biome radar into the cached offscreen canvas.
+// Renders a 24x24 topographic / city / grid radar into the cached offscreen canvas.
 void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
     if (map_tex == null) return;
     set_target(map_tex);
@@ -91,23 +92,66 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
         float wz = pz - half_w + (float(j) + 0.5) * step_w;
         for (int i = 0; i < MAP_CELLS; i++) {
             float wx = px - half_w + (float(i) + 0.5) * step_w;
-            float h = terrain.terrain_height(wx, wz, cfg);
             int r = 52; int g = 128; int b = 62;
-            if (h < wl) {
-                float d = clamp((wl - h) * 0.14, 0.0, 1.0);
-                r = int(lerp(56.0,  22.0, d));
-                g = int(lerp(148.0, 74.0, d));
-                b = int(lerp(186.0, 128.0, d));
-            } else if (h < wl + 1.8) {
-                r = 212; g = 192; b = 132;
-            } else if (h / hs > 22.0) {
-                r = 232; g = 238; b = 248;
+
+            if (cfg.theme == terrain.THEME_OLDSCHOOL) {
+                int gx = int(floor(wx / 16.0));
+                int gz = int(floor(wz / 16.0));
+                bool chk = ((gx + gz) & 1) == 0;
+                r = chk ? 58 : 30; g = chk ? 46 : 22; b = chk ? 102 : 58;
+                int bx = int(floor(wx / 32.0));
+                int bz = int(floor(wz / 32.0));
+                if (terrain.cell_hash(bx, bz, cfg.seed + 777) < int(cfg.tree_density * 44000.0)) {
+                    float fx = abs(wx - (float(bx) + 0.5) * 32.0);
+                    float fz = abs(wz - (float(bz) + 0.5) * 32.0);
+                    if (fx < 7.0 && fz < 7.0) { r = 242; g = 96; b = 212; }
+                }
+            } else if (cfg.theme == terrain.THEME_CYBERPUNK) {
+                r = 12; g = 10; b = 28;
+                float cell = terrain.TILE / 3.0;
+                int bx = int(floor(wx / cell));
+                int bz = int(floor(wz / cell));
+                int hv = terrain.cell_hash(bx, bz, cfg.seed + 909);
+                if (hv < int(cfg.tree_density * 48000.0)) {
+                    float fx = abs(wx - (float(bx) + 0.5) * cell);
+                    float fz = abs(wz - (float(bz) + 0.5) * cell);
+                    if (fx < 6.5 && fz < 6.5) {
+                        r = ((hv % 2) == 0) ? 46 : 210;
+                        g = ((hv % 2) == 0) ? 210 : 52;
+                        b = 225;
+                    }
+                }
+            } else if (cfg.theme == terrain.THEME_INDUSTRIAL) {
+                float h = terrain.terrain_height(wx, wz, cfg);
+                if (h < wl) {
+                    float d = clamp((wl - h) * 0.16, 0.0, 1.0);
+                    r = int(lerp(255.0, 200.0, d));
+                    g = int(lerp(136.0, 46.0,  d));
+                    b = int(lerp(26.0,  10.0,  d));
+                } else {
+                    float shade = clamp(0.45 + (h - wl) / (28.0 * hs) * 0.75, 0.40, 1.20);
+                    r = int(clamp(96.0 * shade, 0.0, 255.0));
+                    g = int(clamp(74.0 * shade, 0.0, 255.0));
+                    b = int(clamp(68.0 * shade, 0.0, 255.0));
+                }
             } else {
-                float m = terrain.biome_moisture(wx, wz, cfg.seed);
-                float shade = clamp(0.65 + (h - wl) / (30.0 * hs) * 0.55, 0.55, 1.25);
-                r = int(clamp(lerp(178.0, 56.0, m) * shade, 0.0, 255.0));
-                g = int(clamp(lerp(102.0, 134.0, m) * shade, 0.0, 255.0));
-                b = int(clamp(lerp(66.0,  58.0, m) * shade, 0.0, 255.0));
+                float h = terrain.terrain_height(wx, wz, cfg);
+                if (h < wl) {
+                    float d = clamp((wl - h) * 0.14, 0.0, 1.0);
+                    r = int(lerp(56.0,  22.0, d));
+                    g = int(lerp(148.0, 74.0, d));
+                    b = int(lerp(186.0, 128.0, d));
+                } else if (h < wl + 1.8) {
+                    r = 212; g = 192; b = 132;
+                } else if (h / hs > 22.0) {
+                    r = 232; g = 238; b = 248;
+                } else {
+                    float m = terrain.biome_moisture(wx, wz, cfg.seed);
+                    float shade = clamp(0.65 + (h - wl) / (30.0 * hs) * 0.55, 0.55, 1.25);
+                    r = int(clamp(lerp(178.0, 56.0, m) * shade, 0.0, 255.0));
+                    g = int(clamp(lerp(102.0, 134.0, m) * shade, 0.0, 255.0));
+                    b = int(clamp(lerp(66.0,  58.0, m) * shade, 0.0, 255.0));
+                }
             }
             set_color(r, g, b, 255);
             fill_rect(float(i) * cell_px, float(j) * cell_px, cell_px + 0.5, cell_px + 0.5);
@@ -239,8 +283,9 @@ void draw_aviator_hud(
     else if (hdg >= 135 && hdg < 225) card = "S";
     else if (hdg >= 225 && hdg < 315) card = "W";
 
-    string top_bar = format("HDG {:03d} {}  |  {}  |  {}  |  {:.0f} fps",
-                            hdg, card, terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
+    string top_bar = format("HDG {:03d} {}  |  {} ({})  |  {}  |  {:.0f} fps",
+                            hdg, card, terrain.theme_name(st.cfg.theme),
+                            terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
     float tw = float(char_count(top_bar) * 8 + 28);
     set_color(12, 16, 26, 155);
     fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
@@ -280,7 +325,7 @@ void draw_aviator_hud(
     draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
 
     // 8. Bottom controls hint
-    string ctrl = "WASD fly | Shift boost | Space brake | Tab cam | O tuning | R rings | U auto | T sky | M music | H HUD";
+    string ctrl = "WASD fly | Shift boost | Space brake | G world | Tab cam | O tuning | R rings | U auto | T sky | M music";
     float cw = float(char_count(ctrl) * 8 + 24);
     set_color(10, 14, 22, 140);
     fill_rounded_rect(cx - cw * 0.5, wh - 34.0, cw, 24.0, 6.0);
@@ -292,8 +337,15 @@ void draw_tuning_drawer(float dt, TuningState st) {
     if (!st.show_panel || ui_ctx == null) return;
 
     ui_ctx.begin(float(window_width()), float(window_height()), dt);
-    if (ui_ctx.begin_window("tuning", "Noise Fly Tuning (O)", ui.rect(14.0, 48.0, 286.0, 520.0))) {
+    if (ui_ctx.begin_window("tuning", "Noise Fly Tuning (O)", ui.rect(14.0, 48.0, 286.0, 560.0))) {
         if (ui_ctx.header("Terrain & World", true)) {
+            string[] worlds = ["Old School", "Natural", "Industrial", "Cyberpunk"];
+            int nw_theme = ui_ctx.dropdown("world_dd", worlds, st.cfg.theme);
+            if (nw_theme != st.cfg.theme) {
+                st.cfg = st.cfg with { theme = nw_theme };
+                st.theme_changed = true;
+            }
+
             ui_ctx.row([-110.0, 48.0, 48.0]);
             ui_ctx.label(format("Seed: {}", st.cfg.seed));
             if (ui_ctx.button("-")) {
@@ -310,19 +362,19 @@ void draw_tuning_drawer(float dt, TuningState st) {
                 st.regen_requested = true;
             }
 
-            float nh = ui_ctx.slider("Mountains", st.cfg.height_scale, 0.4, 1.9, "{:.2f}x");
+            float nh = ui_ctx.slider("Height / Scale", st.cfg.height_scale, 0.4, 1.9, "{:.2f}x");
             if (abs(nh - st.cfg.height_scale) > 0.005) {
                 st.cfg = st.cfg with { height_scale = nh };
                 st.regen_requested = true;
             }
 
-            float nw = ui_ctx.slider("Water Level", st.cfg.water_level, -4.0, 16.0, "{:.1f}");
+            float nw = ui_ctx.slider("Liquid Level", st.cfg.water_level, -4.0, 16.0, "{:.1f}");
             if (abs(nw - st.cfg.water_level) > 0.05) {
                 st.cfg = st.cfg with { water_level = nw };
                 st.regen_requested = true;
             }
 
-            float nt = ui_ctx.slider("Trees", st.cfg.tree_density, 0.0, 1.6, "{:.2f}");
+            float nt = ui_ctx.slider("Density", st.cfg.tree_density, 0.0, 1.6, "{:.2f}");
             if (abs(nt - st.cfg.tree_density) > 0.01) {
                 st.cfg = st.cfg with { tree_density = nt };
                 st.regen_requested = true;
@@ -347,7 +399,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
             st.chase_cam  = ui_ctx.toggle("3rd-Person Glider (Tab)", st.chase_cam);
             glider.rings_enabled = ui_ctx.toggle("Sky Rings Mode (R)", glider.rings_enabled);
             sound.audio_enabled  = ui_ctx.toggle("Wind & SFX Audio", sound.audio_enabled);
-            sound.music_enabled  = ui_ctx.toggle("Ambient Chords (M)", sound.music_enabled);
+            sound.music_enabled  = ui_ctx.toggle("Music Soundtrack (M)", sound.music_enabled);
             st.wireframe         = ui_ctx.toggle("Wireframe (V)", st.wireframe);
         }
         ui_ctx.end_window();
