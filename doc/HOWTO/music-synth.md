@@ -125,6 +125,45 @@ void main() {
 }
 ```
 
+## Sound Effects: What Was Hit?
+
+Pick an engine by what the thing is made of: `Modal` for whatever rings (stone, wood, glass, steel), `Particle` for whatever is loose (sand, leaves, gravel), and filtered noise for whatever is soft (earth, snow, water). Hit it harder with the velocity, and vary the note a little so steps don't sound like a machine. These sounds die away by themselves, so they need no `release`. The presets are as loud as a solo; `volume` puts them behind the game.
+
+```c
+import "loki:audio";
+
+const int WOOD = 0;
+const int SAND = 1;
+const int STEEL = 2;
+
+void main() {
+    audio.Instrument wood = audio.modal_instrument(.Bar, 0.12, 0.55, 0.6);      // decay, hardness, damping
+    wood.volume = 0.4;
+    audio.set_instrument(WOOD, wood);
+
+    audio.Instrument sand = audio.particle_instrument(.Cabasa, 0.13, 0.75, 0.45); // decay, density, resonance
+    sand.volume = 0.6;
+    audio.set_instrument(SAND, sand);
+
+    audio.Instrument steel = audio.modal_instrument(.Plate, 0.55, 1.0, 0.25);
+    steel.modal_inharmonicity = 0.4;                                            // off-key, like an anvil
+    steel.volume = 0.3;
+    steel.reverb = 0.5;
+    audio.set_instrument(STEEL, steel);
+
+    for (int track : [WOOD, SAND]) {
+        for (int i = 0; i < 4; i++) {
+            audio.note(track, 55 + rand_int(-2, 2), 0.3);                       // footsteps
+            sleep(300);
+        }
+    }
+    audio.note(STEEL, 57, 0.9);
+    sleep(1500);
+}
+```
+
+`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device.
+
 ## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
 
 Combine WAV/OGG stems and inline MIDI snippets (or `.mid` files) into phase-synced vertical layers, then crossfade or fire stingers locked to the next beat or bar:

@@ -19,7 +19,7 @@ Loki is a small, statically typed scripting language with C syntax, written in O
 
 4. Windows, GPU output and live sound need the user to look and listen. Without a sound device, `audio.set_offline(true)` with `render_offline` tests the synth.
 
-Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `examples/speed`, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
+Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `examples/speed`, `noise_fly` and `daft`, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
 
 ## Repository layout
 
@@ -86,8 +86,8 @@ loki/                  package loki: the language
   markdown/markdown.odin package loki_markdown: loki:markdown (vendor:commonmark AST, HTML/XML/LaTeX/man/plain/ANSI)
   ui/                  package loki_ui: loki:ui, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
     ui.odin ui.loki ui_themes.loki ui_sdl.loki
-  audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, unlimited 3-osc analog synth)
-    synth.odin dsp.odin sample.odin midi.odin music.odin
+  audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, synth: 3-osc analog, 4-op FM, strings, percussion)
+    synth.odin dsp.odin fm_ks.odin percussion.odin sample.odin midi.odin music.odin
 std/                   std collection: strings slices path set queue signal vec2 vec3 spline shiny timer (.loki)
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, embedded bundle boot
 tools/loki-c/          standalone executables (loki-c.exe): the runner with the scripts, or with -native machine code
@@ -245,11 +245,15 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 ## Dynamic Music & Synthesizer (`loki:audio`)
 
-`loki_audio.register(vm)` adds the in-memory module `loki:audio` (package `loki_audio`, internal key `loki_audio` so it never collides with `sdl:audio` even if both are imported, split across `loki/audio/`: `dsp.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`); SDL only provides the 48 kHz stereo f32 audio output stream and WAV decoding (OGG via `vendor:stb/vorbis`, zero extra DLLs).
+`loki_audio.register(vm)` adds the in-memory module `loki:audio` (package `loki_audio`, internal key `loki_audio` so it never collides with `sdl:audio` even if both are imported, split across `loki/audio/`: `dsp.odin`, `fm_ks.odin`, `percussion.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`); SDL only provides the 48 kHz stereo f32 audio output stream and WAV decoding (OGG via `vendor:stb/vorbis`, zero extra DLLs).
 
 **Engine.** Unlimited dynamic tracks, timbres, polyphonic synth voices, samples, MIDI clips, vertical music layers, and tracker patterns — zero fixed channel/timbre caps. Rendered at 48 kHz stereo f32 in an SDL audio-stream callback (`OpenAudioDeviceStream`) guarded by one `sync.Mutex` per 512-frame block, plus deterministic `set_offline(true)` + `render_offline(frames)` for headless testing/bouncing.
 
 **3-Oscillator Synth DSP (`dsp.odin`):** each timbre has **3 independent oscillators** (`osc1`/`osc2`/`osc3`: PolyBLEP Square with duty, PolyBLEP Saw, Triangle, Sine, 15-bit LFSR Noise, or 256-point wavetable, each with `level`, `semi` offset, and `detune` in cents), amp ADSR, **2× oversampled 4-pole 24 dB/oct nonlinear analog ladder filter (`LowPass24`)** plus 2-pole SVF (`LowPass12`, `BandPass`, `HighPass`), dedicated filter ADSR + keyboard tracking, vibrato/mod-wheel/pitch-bend/portamento/arpeggio, asymmetric warm analog distortion (`drive`), equal-power pan, per-track mute/solo/fade/filter/reverb overrides, and shared stereo Freeverb (8 combs + 4 allpasses per side) + master drive + soft clip.
+
+**Other engines.** `Timbre.mode` (`SynthMode`) picks what `synth_voice_sample` renders before the shared filter, drive, pan and reverb: `fm_ks.odin` has 4-operator FM (8 algorithms) and Karplus-Strong strings (delay lines pooled in `Synth.ks_lines`); `percussion.odin` has Modal (8 damped resonators struck by a mallet), Particle (PhISEM grains) and Cymbal (six oscillators through allpasses, pooled in `cym_lines`). Presets peak at about 0.3, so games turn `volume` down. A mallet's contact is at most 0.7 periods long (`modal_start`): at 1.5 periods it would cancel the fundamental, and leave the note to the random part of the strike.
+
+**One tick.** `note` queues an event for the next tick, so what is called right after it must wait too: `release` is an event, `release_note` and `slide` add one when `note_waits`. A voice released before its first sample (`fresh`) lets go once its attack is over, or an envelope still at 0 would make it silent. `bench/tests/audio.loki` covers this, the presets, tuning and loudness, all offline.
 
 **Wave Samples & Loops (`sample.odin`):** `load_sample` (`.wav` / `.ogg`), `load_sample_bytes`, `sample_from_floats`, custom loop points (`set_loop_region`), fractional pitch-interpolated playback (`play_sample`, `play_sample_at`, `stop_sample`, `set_sample_volume`, `set_sample_pitch`) routed through track mixer, drive, and reverb.
 
@@ -342,15 +346,16 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |
 | `shiny/shiny.loki` | runner | gallery of `std:shiny`: pictures, a repeated tile, an endless plane in chunks |
 | `effects/effects.loki` | runner | a street at night with every effect of `g3d` materials and `sdl:effects`, and a key to switch each off |
-| `speed/speed.loki` | runner | anti-gravity racer: `track` (std:spline), effects (`scene.fancy`, key G: normal maps, reflections of a painted sky, shadows, GPU sparks, bloom), `race` (the simulation in track space, fixed 120 Hz steps, with `test` blocks that run whole races), `scene`, `hud`, `sound` |
-| `noise_fly/fly.loki` | runner | endless 3D flight over four worlds, chunks built by spawned functions. `terrain.loki` makes shapes, a mesh for each material slot of a chunk; `look.loki` has the materials (`specs`), the painted sky, mirror, shadows, lamps, weather and grading. `sets.loki` (no graphics, has tests) gives each sub-category of `std:shiny` a land, sky, weather and liquid, and deals its recipes to the material slots; `look.wear_set` makes them; what moves has loops, shown by `look.move`. What stands on natural land is a `terrain.Plant` in the config (so the worker knows it): `sets.plant_of` picks it, `sets.plant_skins` says what wood and leaves are made of, `Grove` builds it with its colliders. The city is planned by `terrain.city_lot`, which the map and the rings ask too; `Builder` makes each `Lot`. A new sub-category needs a row in `sets.table()`; its `haze` gives a land air of its own (seabed, cave). `F` switches the effects, `[` `]` the sets. A chunk is only drawn in the land it was made for (`Chunk.theme`), as slot numbers mean other things in another |
-| `daft/daft.loki` | runner | voxel sandbox. `blocks.loki` (no graphics, has tests) has the block types and the atlas: the game's own tiles, or any sub-category of `std:shiny` dealt to the blocks by `deal`. `daft.wear` swaps only the atlas, so the world stays; `blocks.painter` paints the other frames of its loop in a thread (`Easel`). `world.loki` has terrain, meshes and saving |
+| `speed/speed.loki` | runner | anti-gravity racer: `track` (std:spline), effects (`scene.fancy`, key G: normal maps, reflections of a painted sky, shadows, GPU sparks, bloom), `race` (the simulation in track space, fixed 120 Hz steps, with `test` blocks that run whole races), `scene`, `hud`, `sound` (a drum kit, FM bass and lead as MIDI channels from track `MUSIC` up; has tests) |
+| `noise_fly/fly.loki` | runner | endless 3D flight over four worlds, chunks built by spawned functions. `terrain.loki` makes shapes, a mesh for each material slot of a chunk; `look.loki` has the materials (`specs`), the painted sky, mirror, shadows, lamps, weather and grading. `sets.loki` (no graphics, has tests) gives each sub-category of `std:shiny` a land, sky, weather and liquid, and deals its recipes to the material slots; `look.wear_set` makes them; what moves has loops, shown by `look.move`. What stands on natural land is a `terrain.Plant` in the config (so the worker knows it): `sets.plant_of` picks it, `sets.plant_skins` says what wood and leaves are made of, `Grove` builds it with its colliders. The city is planned by `terrain.city_lot`, which the map and the rings ask too; `Builder` makes each `Lot`. A new sub-category needs a row in `sets.table()`; its `haze` gives a land air of its own (seabed, cave). `F` switches the effects, `[` `]` the sets. `sound.loki` (has tests) plays a soundtrack for each world; on natural land `land_of` gives each set its own melody instrument and beat. A chunk is only drawn in the land it was made for (`Chunk.theme`), as slot numbers mean other things in another |
+| `daft/daft.loki` | runner | voxel sandbox. `blocks.loki` (no graphics, has tests) has the block types and the atlas: the game's own tiles, or any sub-category of `std:shiny` dealt to the blocks by `deal`. `daft.wear` swaps only the atlas, so the world stays; `blocks.painter` paints the other frames of its loop in a thread (`Easel`). `world.loki` has terrain, meshes and saving. `sfx.loki` (has tests) has a sound for each `Material`, and `material_of` a block |
 | `files`, `saving`, `types`, `chat`, `cli`, `data` | runner | files, serialisation, reflection, networking, terminal UI, queries |
 | `pathfinding/` | runner | A* with `std:queue`, `std:set` and `std:signal` |
 | `mqtt_data/mqtt_data.loki` | runner | JSON from an MQTT broker into a columnar table |
 | `sandbox/sandbox.loki` | runner | the bastion: two mods with a policy, one tries to get out |
 | `plugins/plugins.loki` | runner | `loki:vm`: isolated plugins, one that doesn't compile, one that fails |
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
+| `synth/fm_strings.loki`, `synth/percussion.loki` | runner | the FM and string presets, and the drums, mallets, shakers and cymbals: a groove on Space, and the presets on the keys |
 | `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |
 | `ui/ui_3d_demo.loki` | runner | 3D scene showcasing all 3 pluggable UI renderers: 2D HUD, direct batched `sdl:gpu`, and diegetic 3D `CanvasRenderer` panel |
 | `asm/jit_demo.loki` | runner | x86-64 assembly, reusable W^X `CodeBuf` (Fibonacci + SSE2 distance), and ELF64/PE64 emission |
@@ -364,7 +369,7 @@ The compiler can't see a mismatch between an `extern` declaration in a module's 
 **Known risks, most likely first:**
 
 1. 3D on a real GPU: wrapping target textures with `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` (STATIC access, ABGR8888), and submission ordering between pass command buffers and the GPU renderer. Winding: if meshes look inside out, flip `front_face` in `gpu.odin` `pipeline_variant`.
-2. `loki:audio` and the runner clock: verified offline DSP rendering & compilation; live playback feel still worth a quick listen.
+2. `loki:audio` and the runner clock: verified offline DSP rendering & compilation; live playback feel still worth a quick listen, as are the levels of the new instruments in `noise_fly`, `daft` and `speed`: they were set by measuring.
 3. Audio: `audio_update` only runs on `poll_event`/`present`; a script that never calls either never recycles voices.
 4. `vm_new_slice` returns null when the program has no slice type of that element; natives returning `float[]`/`string[]` rely on the module declaring one.
 5. g3d draws a transparent object in call order; no sorting.

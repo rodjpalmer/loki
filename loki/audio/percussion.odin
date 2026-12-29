@@ -441,6 +441,15 @@ modal_start :: proc(s: ^Synth, v: ^Synth_Voice) {
 	// Exciter duration: hard stick = ~1.5 ms, soft felt mallet = ~9 ms
 	hard := clamp(v.timbre.modal.hardness, 0.0, 1.0)
 	v.mod_exc_len = (0.009 - 0.0075 * hard) * RATE
+	v.mod_exc_gain = 1
+	// Small, high bodies throw the mallet off sooner. A contact of 1.5 periods would
+	// cancel the fundamental and leave only the random part of the strike, so high
+	// notes would be weak and different at every hit.
+	period := RATE / (440.0 * math.pow(2.0, (v.note - 69.0) / 12.0))
+	if v.mod_exc_len > 0.7 * period {
+		v.mod_exc_gain = v.mod_exc_len / (0.7 * period)
+		v.mod_exc_len = 0.7 * period
+	}
 	v.mod_exc_pos = 0
 	v.mod_exc_lp = 0
 }
@@ -484,7 +493,8 @@ modal_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, alive: 
 	body_idx := clamp(int(m.body), 0, 3)
 
 	// 1. Mallet / stick exciter burst (half-sine impact + hardness-filtered transient click)
-	exc: f32 = 0
+	exc: f32 = 0   // the push of the mallet, the same at every hit
+	click: f32 = 0 // the random scrape of the contact
 	hard := clamp(m.hardness, 0.0, 1.0)
 	if v.mod_exc_pos < v.mod_exc_len {
 		u := v.mod_exc_pos / max(v.mod_exc_len, 1.0)
@@ -493,7 +503,8 @@ modal_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, alive: 
 		// Smooth noise more for soft mallets, keep bright snap for hard sticks
 		alpha := 0.06 + 0.88 * hard
 		v.mod_exc_lp += alpha * (n - v.mod_exc_lp)
-		exc = pulse * ((1.0 - 0.55 * hard) * 0.65 + (0.35 + 0.95 * hard) * v.mod_exc_lp)
+		exc = pulse * (1.0 - 0.55 * hard) * 0.65 * v.mod_exc_gain
+		click = pulse * (0.35 + 0.95 * hard) * v.mod_exc_lp * math.sqrt(v.mod_exc_gain)
 		v.mod_exc_pos += 1.0
 	}
 
@@ -540,7 +551,7 @@ modal_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, alive: 
 
 		re := v.mod_re[k]
 		im := v.mod_im[k]
-		nre := r * (cs * re - sn * im) + gain * exc
+		nre := r * (cs * re - sn * im) + gain * (exc + click * (0.25 if ratio <= 1.0 else 1.0))
 		nim := r * (sn * re + cs * im)
 		v.mod_re[k] = nre
 		v.mod_im[k] = nim
@@ -553,7 +564,7 @@ modal_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, alive: 
 	if m.snare > 0.001 {
 		snare_amt := clamp(m.snare, 0.0, 1.0)
 		// Fast-decaying wire envelope driven by drumhead energy
-		inst_env := math.sqrt(energy) * 1.8 + abs(exc) * 0.85
+		inst_env := math.sqrt(energy) * 1.8 + abs(exc + click) * 0.85
 		v.mod_env = max(inst_env, v.mod_env * math.exp(f32(-1.0 / (0.045 * RATE))))
 		if v.mod_released && m.release_damp > 0 {
 			v.mod_env *= 0.996

@@ -1,56 +1,119 @@
 // examples/daft/sfx.loki
-// Procedural retro sound effects & toggleable chill ambient chimes via loki:audio.
+// The sound of each block, struck, placed or walked on, and a calm electric piano,
+// all made by loki:audio. No window here:  loki -test examples/daft/sfx.loki
 
 import "loki:audio";
+import "blocks";
 
-const int TR_DIG   = 0;
-const int TR_PLACE = 1;
-const int TR_STEP  = 2;
-const int TR_JUMP  = 3;
-const int TR_PAD   = 4;
+// What a block is made of, as far as the ear can tell
+enum Material { Grass, Soil, Stone, Sand, Wood, Leaves, Glass, Snow, Water }
+
+const int TR_JUMP     = 0;
+const int TR_PAD      = 1;
+const int TR_MATERIAL = 2;      // and up: a track for each Material
 
 bool music_on = false;
 int  music_player = -1;
 audio.MidiClip ambient_clip;
 
+Material material_of(int block) {
+    switch (block) {
+        case blocks.GRASS:                return .Grass;
+        case blocks.DIRT:                 return .Soil;
+        case blocks.SAND:                 return .Sand;
+        case blocks.WOOD, blocks.PLANKS:  return .Wood;
+        case blocks.LEAVES:               return .Leaves;
+        case blocks.GLOW:                 return .Glass;
+        case blocks.SNOW:                 return .Snow;
+        case blocks.WATER:                return .Water;
+    }
+    return .Stone;
+}
+
+// Blocks of one material differ a little: cobbles are deeper than bricks.
+int pitch_of(int block) {
+    switch (block) {
+        case blocks.GRASS:   return 50;
+        case blocks.DIRT:    return 45;
+        case blocks.STONE:   return 62;
+        case blocks.COBBLE:  return 57;
+        case blocks.BRICK:   return 67;
+        case blocks.BEDROCK: return 45;
+        case blocks.SAND:    return 60;
+        case blocks.WOOD:    return 55;
+        case blocks.PLANKS:  return 62;
+        case blocks.LEAVES:  return 72;
+        case blocks.GLOW:    return 79;
+        case blocks.SNOW:    return 52;
+        case blocks.WATER:   return 52;
+    }
+    return 60;
+}
+
+// Earth, snow and water: a puff of noise, with a dull thump under it
+audio.Instrument crumbly(float decay, float cutoff, float thump, float volume) {
+    audio.Instrument i = audio.instrument(.Noise);
+    if (thump > 0) i.osc2 = audio.osc(.Triangle, thump, -12);
+    i.attack = 0.002; i.decay = decay; i.sustain = 0; i.release = decay;
+    i.cutoff = cutoff; i.resonance = 0.3;
+    i.volume = volume; i.reverb = 0.12;
+    return i;
+}
+
+// Beads knocking about: sand and leaves
+audio.Instrument grainy(audio.ParticleKind kind, float decay, float density, float brightness, float volume) {
+    audio.Instrument i = audio.particle_instrument(kind, decay, density, 0.45);
+    i.particle_brightness = brightness;
+    i.volume = volume; i.reverb = 0.12;
+    return i;
+}
+
+// Something solid that rings for a moment: stone, wood and glass
+audio.Instrument solid(audio.ModalBody body, float decay, float hardness, float damping, float volume) {
+    audio.Instrument i = audio.modal_instrument(body, decay, hardness, damping);
+    i.modal_strike_pos = 0.22;
+    i.volume = volume; i.reverb = 0.16;
+    return i;
+}
+
+audio.Instrument sound_of(Material m) {
+    switch (m) {
+        case .Grass:  return crumbly(0.07, 1900, 0.4, 0.34);
+        case .Soil:   return crumbly(0.09, 1000, 0.8, 0.42);
+        case .Stone: {
+            audio.Instrument i = solid(.Plate, 0.09, 0.95, 0.5, 0.42);
+            i.modal_inharmonicity = 0.35;
+            i.modal_snare = 0.3;                // the grit
+            return i;
+        }
+        case .Sand:   return grainy(.Cabasa, 0.13, 0.75, 0.55, 0.60);
+        case .Wood:   return solid(.Bar, 0.12, 0.55, 0.6, 0.30);
+        case .Leaves: return grainy(.Shaker, 0.16, 0.5, 0.45, 0.60);
+        case .Glass: {
+            audio.Instrument i = solid(.Bell, 0.7, 0.95, 0.15, 0.26);
+            i.reverb = 0.4;
+            return i;
+        }
+        case .Snow:   return crumbly(0.11, 2600, 0.3, 0.24);
+        case .Water: {
+            audio.Instrument i = crumbly(0.16, 900, 0, 0.34);
+            i.filter_mode = .BandPass;
+            i.filter_env = 1300;
+            return i;
+        }
+    }
+    return crumbly(0.08, 1200, 0.5, 0.35);
+}
+
+Material[] materials() {
+    Material[] all = [.Grass, .Soil, .Stone, .Sand, .Wood, .Leaves, .Glass, .Snow, .Water];
+    return all;
+}
+
 void init() {
-    // 0: Break/dig crunch (filtered noise + low punch)
-    audio.Instrument dig = audio.instrument(.Noise);
-    dig.osc2 = audio.osc(.Triangle, 0.7, -12, 0.0);
-    dig.attack = 0.002;
-    dig.decay = 0.08;
-    dig.sustain = 0.0;
-    dig.release = 0.06;
-    dig.cutoff = 1200;
-    dig.resonance = 0.35;
-    dig.volume = 0.35;
-    dig.reverb = 0.15;
-    audio.set_instrument(TR_DIG, dig);
+    for (Material m : materials()) audio.set_instrument(TR_MATERIAL + int(m), sound_of(m));
 
-    // 1: Place block wooden pop
-    audio.Instrument place = audio.instrument(.Triangle);
-    place.osc2 = audio.osc(.Square, 0.25, 12, 0.0, 0.25);
-    place.attack = 0.002;
-    place.decay = 0.06;
-    place.sustain = 0.0;
-    place.release = 0.05;
-    place.cutoff = 1800;
-    place.volume = 0.32;
-    place.reverb = 0.18;
-    audio.set_instrument(TR_PLACE, place);
-
-    // 2: Soft footstep tap
-    audio.Instrument step = audio.instrument(.Noise);
-    step.attack = 0.001;
-    step.decay = 0.03;
-    step.sustain = 0.0;
-    step.release = 0.02;
-    step.cutoff = 650;
-    step.volume = 0.14;
-    step.reverb = 0.1;
-    audio.set_instrument(TR_STEP, step);
-
-    // 3: Gentle jump pop
+    // Gentle jump pop
     audio.Instrument jump = audio.instrument(.Sine);
     jump.attack = 0.005;
     jump.decay = 0.09;
@@ -60,18 +123,11 @@ void init() {
     jump.reverb = 0.2;
     audio.set_instrument(TR_JUMP, jump);
 
-    // 4: Calm ambient Minecraft-style electric piano pad
-    audio.Instrument pad = audio.instrument(.Sine);
-    pad.osc2 = audio.osc(.Triangle, 0.35, 12, 4.0);
-    pad.attack = 0.25;
-    pad.decay = 0.8;
-    pad.sustain = 0.35;
-    pad.release = 1.6;
-    pad.cutoff = 1400;
-    pad.resonance = 0.15;
-    pad.volume = 0.22;
-    pad.reverb = 0.65;
-    audio.set_instrument(TR_PAD, pad);
+    // Electric piano
+    audio.Instrument piano = audio.fm_epiano();
+    piano.volume = 0.18;
+    piano.reverb = 0.6;
+    audio.set_instrument(TR_PAD, piano);
 
     audio.reverb(0.65, 0.45, 0.28);
 
@@ -81,22 +137,22 @@ void init() {
     ) catch null;
 }
 
-void play_break(int block_id) {
-    int pitch = 44 + (block_id % 6) * 2;
-    audio.note(TR_DIG, pitch, 0.85);
-    audio.release(TR_DIG);
+void strike(int block, int note, float velocity) {
+    audio.note(TR_MATERIAL + int(material_of(block)), note, velocity);
 }
 
-void play_place(int block_id) {
-    int pitch = 56 + (block_id % 7) * 2;
-    audio.note(TR_PLACE, pitch, 0.80);
-    audio.release(TR_PLACE);
+void play_break(int block) {
+    strike(block, pitch_of(block) + rand_int(-1, 1), 0.9);
 }
 
-void play_step(bool in_water) {
-    int pitch = in_water ? 52 : (40 + rand_int(0, 6));
-    audio.note(TR_STEP, pitch, in_water ? 0.55 : 0.45);
-    audio.release(TR_STEP);
+void play_place(int block) {
+    strike(block, pitch_of(block) + 5, 0.6);
+}
+
+// The block that is under the feet, or water when they are in it
+void play_step(int block) {
+    if (block == blocks.AIR) return;
+    strike(block, pitch_of(block) - 5 + rand_int(-2, 2), 0.2);
 }
 
 void play_jump() {
@@ -126,4 +182,28 @@ void shutdown() {
         audio.free_midi(ambient_clip);
         ambient_clip = null;
     }
+}
+
+test "every block sounds, on its own track, and stops" {
+    audio.set_offline(true);
+    init();
+    audio.reverb(0.5, 0.5, 0);
+    for (int block = blocks.GRASS; block <= blocks.SNOW; block++) {
+        float[] loud;
+        for (int action = 0; action < 3; action++) {
+            switch (action) { case 0: play_break(block); case 1: play_place(block); case 2: play_step(block); }
+            float peak = 0;
+            for (float x : audio.render_offline(14400)) peak = max(peak, abs(x));
+            loud.push(peak);
+            for (int i = 0; i < 3; i++) audio.render_offline(48000);
+            for (float x : audio.render_offline(4800)) assert(abs(x) < 0.001, blocks.block_name(block) + " goes on");
+        }
+        assert(loud[0] > 0.03 && loud[0] < 0.3 && loud[2] > 0.008 && loud[2] < loud[0], format("{}: {}", blocks.block_name(block), loud));
+    }
+    play_step(blocks.AIR);
+    play_jump();
+    float jump = 0;
+    for (float x : audio.render_offline(4800)) jump = max(jump, abs(x));
+    assert(jump > 0.02);
+    audio.stop_all();
 }

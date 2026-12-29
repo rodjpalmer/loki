@@ -62,7 +62,7 @@ loki/               the package (import it from your game)
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
   asm/            loki:asm, x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter (package loki_asm)
-  audio/          loki:audio, dynamic music handler & unlimited 3-oscillator analog synth (package loki_audio)
+  audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, strings, percussion (package loki_audio)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
   net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
@@ -107,7 +107,7 @@ examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
-examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
+examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
 bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
@@ -1013,11 +1013,14 @@ defer loki_audio.shutdown()
 import "loki:audio";
 ```
 
-An unlimited-track dynamic music handler and 3-oscillator analog synthesizer supporting WAV/OGG samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, analog resonant filtering, distortion, and stereo reverb. SDL only provides audio output and WAV decoding, and it mixes cleanly alongside `sdl:audio`.
+An unlimited-track dynamic music handler and synthesizer (analog, FM, plucked strings, drums, mallets and cymbals) supporting WAV/OGG samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, analog resonant filtering, distortion, and stereo reverb. SDL only provides audio output and WAV decoding, and it mixes cleanly alongside `sdl:audio`.
 
 | Part | What it does |
 |---|---|
-| Oscillators | three per timbre, each with its own level, pitch offset and detune: square with adjustable duty, saw, triangle, sine, pitched noise, or a wavetable from a `float[]`; square and saw are band-limited (PolyBLEP) |
+| Analog | three oscillators per timbre, each with its own level, pitch offset and detune: square with adjustable duty, saw, triangle, sine, pitched noise, or a wavetable from a `float[]`; square and saw are band-limited (PolyBLEP) |
+| FM | four operators in eight algorithms, with `fm_epiano`, `fm_bass`, `fm_bell` and `fm_brass` ready to play |
+| Strings | plucked or bowed strings by physical modelling (Karplus-Strong): guitars, harp, bass, koto |
+| Percussion | struck skins, bars, plates and bells (`modal_kick`, `modal_marimba`), loose grains (`phisem_maraca`, `phisem_chimes`), hi-hats, ride and crash |
 | Envelopes | attack, decay, sustain and release, one for volume and one for the filter |
 | Pitch | vibrato, arpeggio (each tick, like trackers), portamento (`slide`) |
 | Filter | an analog-style 24 dB ladder low-pass, or 12 dB low-pass, band-pass and high-pass; cutoff in Hz, resonance, keyboard tracking |

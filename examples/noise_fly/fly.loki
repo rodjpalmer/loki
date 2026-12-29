@@ -541,6 +541,8 @@ void! wear(int set) {
 
 terrain.Plant plant_worn() { return (look.chosen >= 0) ? sets.plant_of(sets.table()[look.chosen].name) : .Pine; }
 
+string land_name() { return (look.chosen >= 0 && st.cfg.theme == terrain.THEME_NATURAL) ? sets.table()[look.chosen].name : ""; }
+
 void name_world() {
     st.auto_cycle = false;
     string name = terrain.theme_name(st.cfg.theme);
@@ -549,6 +551,7 @@ void name_world() {
         st.sky_mode = look.worn.sky;
         name = look.worn.main + " / " + look.worn.name;
     }
+    sound.set_land(land_name());
     window_title("Endless Noise Fly - " + name);
     print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
 }
@@ -655,6 +658,7 @@ bool! init() {
     for (int i = 0; i < terrain.GRID * terrain.GRID; i++) chunks.push(Chunk{});
 
     sound.init(start_theme);
+    sound.set_land(land_name());
     glider.init();
     try apply_world_theme(start_theme, true);
 

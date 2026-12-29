@@ -50,7 +50,7 @@ class Osc {
 
 // One operator of the 4-operator FM synth (op1..op4).
 class FmOp {
-    Wave    wave;             // Sine (default), Triangle, Saw, Square, Off
+    Wave    wave;             // .Sine from fm_op(); a bare FmOp{} starts as .Square, like every Wave
     float   ratio;            // frequency multiplier (0 -> 1.0)
     float   detune;           // fine detune in cents (-100..+100)
     float   level;            // output / modulation index level (0..1)
@@ -62,11 +62,11 @@ class FmOp {
     float   velocity_sens;    // 0..1 velocity sensitivity
 }
 
-// Instrument / Timbre: supports Analog (3-osc subtractive), 4-operator FM (8 algorithms),
-// and Karplus-Strong physical string modeling — all sharing the resonant filter,
+// Instrument / Timbre: Analog (3-osc subtractive), 4-operator FM (8 algorithms), Karplus-Strong
+// strings, Modal and Particle percussion, and Cymbals — all sharing the resonant filter,
 // drive, pan, and stereo reverb.
 class Instrument {
-    // Synthesis mode: Analog (default), FM (4-op), or String (Karplus-Strong)
+    // Synthesis mode: which of the groups of settings below makes the sound (default Analog)
     SynthMode mode;
 
     // Legacy single-oscillator shorthand (maps to osc1 when osc1 is null)
@@ -94,7 +94,7 @@ class Instrument {
     // Karplus-Strong physical string / drum parameters (SynthMode.String)
     float   ks_decay;         // loop feedback at C4 (0.85..0.9998; default 0.996)
     float   ks_damping;       // string stiffness / HF absorption (0..1; default 0.35)
-    float   ks_brightness;    // pluck burst brightness (0..1; default 0.75)
+    float   ks_brightness;    // pluck burst brightness (0 dullest .. 1; presets set it)
     float   ks_pick_pos;      // pluck point along string (0.04..0.50; default 0.22)
     float   ks_release_damp;  // finger-lift damping on release (0..1; default 0.65)
     float   ks_sustain_drive; // continuous bow/e-bow sustain excitation (0..1; default 0)
@@ -358,7 +358,7 @@ shutdown :: proc() {
 
 // --- Engine State -----------------------------------------------------------------------
 
-@(private) Event_Kind :: enum u8 { Note, Release, Sample }
+@(private) Event_Kind :: enum u8 { Note, Release, Release_Note, Slide, Sample }
 
 @(private)
 Event :: struct {
@@ -368,7 +368,7 @@ Event :: struct {
 	note:      f32,
 	velocity:  f32,
 	sample_id: int,
-	pitch:     f32,
+	pitch:     f32, // of a sample; for .Slide the seconds it takes
 	pan:       f32,
 	loop:      bool,
 }
@@ -903,6 +903,10 @@ bind_natives :: proc(vm: ^loki.VM) {
 		for &v in syn.voices {
 			if v.active && v.track == tr && v.midi_note == mn do voice_release(&v)
 		}
+		// A key tapped within one tick: its note is still waiting to start
+		if note_waits(syn, tr, mn) {
+			append(&syn.events, Event{tick = syn.tick + 1, kind = .Release_Note, track = tr, note = f32(mn)})
+		}
 		unlock()
 		return {}
 	})
@@ -918,11 +922,9 @@ bind_natives :: proc(vm: ^loki.VM) {
 		secs := max(num(a[2]), 0.001)
 		lock()
 		ensure_track(s, tr)
-		for &v in s.voices {
-			if v.active && v.track == tr {
-				v.target = target
-				v.slide_rate = abs(target - v.note) / (secs * RATE)
-			}
+		slide_track(s, tr, target, secs)
+		if note_waits(s, tr) {
+			append(&s.events, Event{tick = s.tick + 1, kind = .Slide, track = tr, note = target, pitch = secs})
 		}
 		unlock()
 		return {}
@@ -1801,6 +1803,26 @@ bind_natives :: proc(vm: ^loki.VM) {
 	})
 }
 
+// Is there a note (any, or this one) that starts with the next tick? Calls made right
+// after note() have to wait for it, or they would find nothing to work on.
+@(private)
+note_waits :: proc(s: ^Synth, track: int, midi_note: i16 = -1) -> bool {
+	for e in s.events {
+		if e.kind == .Note && e.track == track && e.tick <= s.tick + 1 && (midi_note < 0 || i16(e.note) == midi_note) do return true
+	}
+	return false
+}
+
+@(private)
+slide_track :: proc(s: ^Synth, track: int, target, secs: f32) {
+	for &v in s.voices {
+		if v.active && v.track == track {
+			v.target = target
+			v.slide_rate = abs(target - v.note) / (secs * RATE)
+		}
+	}
+}
+
 @(private)
 schedule_note :: proc(vm: ^loki.VM, tick: i64, chv: loki.Value, kind: Event_Kind, note, velocity: f32) {
 	tr, ok := track_index(vm, chv)
@@ -1958,13 +1980,14 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		}
 	}
 
-	// Karplus-Strong fields (apply sensible defaults if user built Instrument{.mode = .String} raw)
+	// Karplus-Strong fields (apply sensible defaults if user built Instrument{.mode = .String} raw;
+	// with a decay set, a brightness of 0 is meant: the dullest pluck)
 	ks_dec := f(v, "ks_decay")
 	ks_pp  := f(v, "ks_pick_pos")
 	t.ks = KS_Spec{
 		decay         = clamp(ks_dec if ks_dec > 0 else 0.996, 0.85, 0.9998),
 		damping       = clamp(f(v, "ks_damping"), 0, 1),
-		brightness    = clamp(f(v, "ks_brightness") if f(v, "ks_brightness") > 0 else 0.75, 0, 1),
+		brightness    = clamp(f(v, "ks_brightness") if ks_dec > 0 || f(v, "ks_brightness") > 0 else 0.75, 0, 1),
 		pick_pos      = clamp(ks_pp if ks_pp > 0 else 0.22, 0.04, 0.50),
 		release_damp  = clamp(f(v, "ks_release_damp"), 0, 1),
 		sustain_drive = clamp(f(v, "ks_sustain_drive"), 0, 1),
@@ -2265,6 +2288,12 @@ do_tick :: proc(s: ^Synth) {
 			for &v in s.voices {
 				if v.active && v.track == e.track do voice_release(&v)
 			}
+		case .Release_Note:
+			for &v in s.voices {
+				if v.active && v.track == e.track && v.midi_note == i16(e.note) do voice_release(&v)
+			}
+		case .Slide:
+			slide_track(s, e.track, e.note, e.pitch)
 		case .Sample:
 			_ = sample_voice_spawn(s, e.sample_id, e.track, e.velocity, e.pitch, e.pan, e.loop, 0.0)
 		}

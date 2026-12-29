@@ -62,7 +62,7 @@ Phase-modulation FM engine modeled on classic DX21 / TX81Z / YM2612 synths. Each
 
 | Signature | Notes |
 |---|---|
-| `FmOp fm_op(float ratio = 1.0, float level = 0.8, float attack = 0.005, float decay = 0.4, float sustain = 0.3, float release = 0.25, float detune = 0.0, float feedback = 0.0)` | Creates one FM operator spec (`wave` defaults to `Sine`; set `op.wave` for TX81Z multi-wave FM) |
+| `FmOp fm_op(float ratio = 1.0, float level = 0.8, float attack = 0.005, float decay = 0.4, float sustain = 0.3, float release = 0.25, float detune = 0.0, float feedback = 0.0)` | Creates one FM operator spec (`.Sine`; set `op.wave` for TX81Z multi-wave FM). A bare `FmOp{}` starts as `.Square`, the first `Wave`, with every level at 0, so start from this |
 | `Instrument fm_instrument(int algorithm = 4)` | Playable 4-op FM starter instrument (`mode == .FM`) |
 | `Instrument fm_epiano()` | Classic DX Rhodes electric piano (Algorithm 4) |
 | `Instrument fm_bass()` | Punchy YM2612 / DX slap FM bass (Algorithm 1) |
@@ -77,7 +77,7 @@ Extended Karplus-Strong waveguide synthesis with Jaffe-Smith fractional delay in
 |---|---|---|
 | `ks_decay` | `0.85..0.9998` (`0.996`) | Feedback gain at C4 (auto pitch-compensated across octaves) |
 | `ks_damping` | `0..1` (`0.35`) | Loop low-pass damping (higher = warmer / nylon; lower = bright steel) |
-| `ks_brightness` | `0..1` (`0.75`) | Initial pluck burst low-pass brightness |
+| `ks_brightness` | `0..1` (`0.75`) | Initial pluck burst low-pass brightness (`0`: dullest). The defaults are those of `string_instrument()`; a bare `Instrument{ .mode = .String }` gets them for decay, brightness and pick position |
 | `ks_pick_pos` | `0.04..0.50` (`0.22`) | Pluck location along the string (`0.5` = warm middle, `0.08` = sharp near bridge) |
 | `ks_release_damp` | `0..1` (`0.65`) | Extra damping applied on `release()` / note-off (finger muting) |
 | `ks_sustain_drive` | `0..1` (`0.0`) | Continuous gentle noise excitation while held (bowed / e-bow string pad) |
@@ -97,7 +97,7 @@ Extended Karplus-Strong waveguide synthesis with Jaffe-Smith fractional delay in
 ## Physical Percussion: Modal, PhISEM Particles & Metallic Cymbals
 
 ### Modal Synthesis (`SynthMode.Modal`)
-8-mode coupled-form damped resonator bank supporting `ModalBody.Membrane` (circular drumhead Bessel zeros), `ModalBody.Bar` (Euler–Bernoulli mallet bar), `ModalBody.Plate` (metallic plate), and `ModalBody.Bell` (bronze bell partials), with mallet hardness shaping, strike-position mode weighting, tension pitch-drop, snare-wire rattle, and hand-mute release damping.
+8-mode coupled-form damped resonator bank supporting `ModalBody.Membrane` (circular drumhead Bessel zeros), `ModalBody.Bar` (Euler–Bernoulli mallet bar), `ModalBody.Plate` (metallic plate), and `ModalBody.Bell` (bronze bell partials), with mallet hardness shaping, strike-position mode weighting, tension pitch-drop, snare-wire rattle, and hand-mute release damping. The mallet leaves small, high bodies sooner, so a note is as loud over the whole keyboard, and at every hit; only its overtones vary.
 
 | Signature | Notes |
 |---|---|
@@ -126,9 +126,9 @@ Models granular percussion as Poisson-distributed particle collisions exciting r
 
 | Signature | Notes |
 |---|---|
-| `void note(int track, int note, float velocity = 0.85)` | Triggers a note on the next tick |
+| `void note(int track, int note, float velocity = 0.85)` | Triggers a note on the next tick. Right after it, `release`, `release_note` and `slide` wait for that note |
 | `void note_at(int tick, int track, int note, float velocity = 0.85)` | Sample-accurate tick-scheduled note |
-| `void release(int track)`, `void release_note(int track, int note)`, `void release_at(int tick, int track)` | Releases voices on a track (all or a specific MIDI note) |
+| `void release(int track)`, `void release_note(int track, int note)`, `void release_at(int tick, int track)` | Releases voices on a track (all or a specific MIDI note). A note released before it began still sounds: it reaches its peak, and then dies away |
 | `void slide(int track, int note, float seconds)` | Portamento glide on active track voices |
 | `void arpeggio(int track, int a, int b)` | Per-tick arpeggio `+a`, `+b` semitones (`0, 0`: off) |
 | `void vibrato(int track, float rate, float depth)` | Per-track vibrato override |

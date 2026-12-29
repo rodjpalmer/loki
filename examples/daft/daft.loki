@@ -484,7 +484,7 @@ void tick() {
             step_dist += sqrt(dx * dx + dz * dz);
             if (step_dist > 1.85) {
                 step_dist = 0.0;
-                sfx.play_step(in_water);
+                sfx.play_step(in_water ? blocks.WATER : world.get_block(int(floor(px)), int(floor(py - 0.2)), int(floor(pz))));
             }
         }
     }

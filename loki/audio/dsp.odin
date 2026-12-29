@@ -96,6 +96,8 @@ Synth_Voice :: struct {
 	stage:        Stage,
 	level:        f32,
 	release_step: f32,
+	fresh:        bool,   // started, but nothing of it rendered yet
+	release_wait: bool,   // released while fresh: let go once the attack is over
 
 	// Filter envelope
 	f_stage:      Stage,
@@ -142,6 +144,7 @@ Synth_Voice :: struct {
 	mod_env:      f32,
 	mod_exc_len:  f32,
 	mod_exc_pos:  f32,
+	mod_exc_gain: f32,
 	mod_exc_lp:   f32,
 	mod_snare_lp: f32,
 	mod_snare_hp: f32,
@@ -308,6 +311,8 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	v.velocity = clamp(velocity, 0, 1)
 	v.stage = .Attack
 	v.f_stage = .Attack
+	v.fresh = true
+	v.release_wait = false
 	if !reuse {
 		v.level = 0
 		v.f_level = 0
@@ -349,6 +354,12 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 @(private)
 voice_release :: proc(v: ^Synth_Voice) {
 	if !v.active do return
+	// `note(); release();` lands both on one tick. An envelope still at 0 has nothing
+	// to fade, so the note would be silent: let it reach its peak first.
+	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM) {
+		v.release_wait = true
+		return
+	}
 	if v.timbre.mode == .FM {
 		for k in 0 ..< 4 {
 			if v.fm_stage[k] != .Off && v.fm_stage[k] != .Release {
@@ -387,6 +398,13 @@ voice_release :: proc(v: ^Synth_Voice) {
 		frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
 		v.f_rel_step = v.f_level / (max(frel, 0.002) * RATE)
 	}
+}
+
+@(private)
+in_attack :: proc(v: ^Synth_Voice) -> bool {
+	if v.timbre.mode != .FM do return v.stage == .Attack
+	for stage in v.fm_stage do if stage == .Attack do return true
+	return false
 }
 
 @(private)
@@ -468,6 +486,11 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 		return 0
 	}
 	t := &v.timbre
+	v.fresh = false
+	if v.release_wait && !in_attack(v) {
+		v.release_wait = false
+		voice_release(v)
+	}
 	if t.mode == .Analog && v.stage == .Off {
 		v.active = false
 		return 0
