@@ -55,7 +55,6 @@ actions.Map does;
 struct Kept {
     int music, sound;           // 0 to 10
     bool effects;               // shadows, reflections, bloom. Without them it is quicker
-    int circuit;                // selected track index in circuits.loki
     float lap, race;            // the best times, in seconds. 0: none yet
 }
 Kept kept;
@@ -90,8 +89,7 @@ bool! init() {
     does.keys("pause", [.P, .Escape]);
     does.button("pause", .Start);
     store = saves.store("Loki", "Velocity");
-    kept = store.load("settings", Kept{.music = 8, .sound = 8, .effects = true, .circuit = 0});
-    track.select(kept.circuit);
+    kept = store.load("settings", Kept{.music = 8, .sound = 8, .effects = true});
 
     race.demo(5);
     rig.glide = 1.2;
@@ -122,9 +120,6 @@ void enter() {
         scene.set_sky(0);
         menu = stages.menu(hud.small);
         menu.add("race", "Race");
-        if (track.count() > 1) {
-            menu.range("circuit", "Track: " + track.name(), track.index() + 1, 1, track.count());
-        }
         settings();
         menu.add("quit", "Quit");
     }
@@ -166,14 +161,6 @@ void choose(float dt) {
         case "title": stage.go(.Title);
         case "back":  stage.close();
         case "quit":  leaving = true;
-        case "circuit":
-            kept.circuit = menu.value("circuit") - 1;
-            track.select(kept.circuit);
-            scene.rebuild_track();
-            race.demo(int(clock * 1000));
-            rig.cut();
-            store.save("settings", kept);
-            enter();
         case "music", "sound", "effects":
             kept.music = menu.value("music");
             kept.sound = menu.value("sound");
