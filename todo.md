@@ -14,18 +14,20 @@ For all steps:
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
+A small platformer with shooting: it needs all six modules, where a space shooter would do without tile maps, coyote time and parallax. In this order, with the game growing alongside.
+
 - [ ] `std:actions`: named actions (`"jump"`, `"fire"`, `"move_x"`) bound to keys, mouse and `sdl:gamepad` with dead zones; coyote time and jump buffering for 2D games (a `player3d.Walker` has its own).
 - [ ] `std:physics2d`: circles, boxes and tile maps: sweep and slide, a spatial hash to find pairs, 2D raycast.
 - [ ] `std:camera2d`: smooth follow, look-ahead, zoom, bounds, screen to world and back, parallax layers, shake.
-- [ ] `std:sfx`: arcade sounds in one call (`jump`, `laser`, `coin`, `hit`, `explosion`, `powerup`, `blip`, `footstep`) on `loki:audio`, each varied slightly by seed, with per-sound cooldown / voice capping so rapid hits don't clip.
 - [ ] `std:sprites`, first part: sprites from string grids (as in PICO-8) and symmetric ships, monsters and items by seed, with outlines, shading and palette swaps; returns `texture.Image` (no SDL dependency).
+- [ ] `std:sfx`: arcade sounds in one call (`jump`, `laser`, `coin`, `hit`, `explosion`, `powerup`, `blip`, `footstep`) on `loki:audio`, each varied slightly by seed, with per-sound cooldown / voice capping so rapid hits don't clip. Plays on the tracks that `std:mixer` keeps for it (`mixer.POOL`).
 - [ ] `std:particles2d`: bursts, trails and rings, with colour and size over their life, gravity and drag.
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 
 - [ ] `std:tween`: springs, hitstop, flash on hit, damage and score popups. The easing curves are those of `loki:math`.
 - [ ] Generated font (`std:font`): a font of strokes (ASCII + Latin-1), drawn crisply at the size asked for, with outline and drop-shadow, as a `texture.Image` atlas, next to the built-in 8x8 ASCII-only `draw_text` and without shipping `.ttf` files. Not SDF: that needs a shader of its own, and 2D drawing has none.
-- [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`.
+- [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 
 ### Step 2: a roguelike
 
@@ -43,7 +45,10 @@ Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
 ### Later, when a game needs them
 
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. Start with one mood and listen, before `ambient`, `explore`, `combat` and `boss`.
-- [ ] `std:rig`: characters of several parts that move with their parents; walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
+- [ ] `std:rig`: characters and animals of several stiff parts that move with their parents, without glTF skinning.
+  - A tree of bones that gives each part its place in the world. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
+  - For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
+  - Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
@@ -55,11 +60,13 @@ Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
 - [ ] Save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are), for games with save files; `examples/daft` begins at 9:30 again.
 - [ ] Rain and snow that stay out from under roofs: `std:sky` only knows `flakes`, so a game has to say when the player is inside.
 - [ ] `examples/csg/arena.loki` and the dungeon of Step 3 on `std:world`, if it suits them.
-- [ ] `std:stage2d`, if 2D games want the same convenience: `camera2d`, `actions`, `mixer` and `scene`, apart from `std:world`.
+- [ ] Later: `std:stage2d`, if 2D games want the same convenience: `camera2d`, `actions`, `mixer` and `scene`, apart from `std:world`.
 
 ## Real-world GIS, ecology & procedural fauna
 
 Turn real-world open geospatial and biodiversity data into offline, zero-asset game worlds, complete with procedural flora, soundscapes, and rigged CSG wildlife.
+
+After the kit above: the animals need `std:rig`, and spawning them needs `std:procgen`.
 
 ### Data pipeline & country-by-country providers (`std:geo` / `tools/loki-geo`)
 
@@ -79,14 +86,11 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
   - Map botanical families/genera from `ecology` to `std:foliage` presets and regional palettes (`Pinaceae` → `pine`, `Fagaceae` → `oak`, `Arecaceae` → `palm`, `Polypodiopsida` → `fern`, `Myrtaceae` → eucalyptus-tuned tall trees).
   - Map local birds, frogs, and insects to `loki:audio` ambient bio-soundscapes.
 
-### Procedural CSG animals & articulated rigging (`std:fauna` + `std:rig`)
+### Procedural CSG animals (`std:fauna`)
 
 - [ ] **CSG body-plan generator (`std:fauna` over `loki:csg`):**
   - Approximate real animals from taxonomic traits (size, proportions, limb count, neck/tail/ear/horn/beak/wing/fin flags, coat/plumage palette and markings via `std:shiny` or vertex gradients) using a small set of parametric biological body plans: **quadruped** (mammal), **biped / avian** (bird), **aquatic** (fish/marine), **sprawling** (reptile/amphibian), and **arthropod** (insect/spider).
   - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
-- [ ] **Articulated rig & procedural animal locomotion (`std:rig`):**
-  - Hierarchical parent-child bone tree outputting world transforms (or 4x4 matrices to `sdl:g3d` if non-uniform parent scale is used) so multi-part CSG animals pose cleanly without `.gltf` skinning.
-  - Procedural gait & motion controllers per body plan: quadruped walk/trot/gallop with spine pitch, bird wing-flap/glide/hop, fish/snake sinusoidal spine wave, insect tripod gait, plus 2-bone limb IK to plant feet onto `heightmap` terrain, look-at head tracking, and idle breathing/tail sway.
 - [ ] **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
@@ -96,7 +100,6 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 - [ ] `switch` and `if` as expressions.
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
-- [ ] Instruction budget or interrupt hook, so a host can cap work per frame and stop endless loops.
 - [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
 - [ ] `==` on two `Any` values compares the values; now equal strings can differ and `0 == false` is true.
 - [ ] Save compiled bytecode, to start faster or ship without source where there is no `loki-c -native` (ARM). `loki/native_image.odin` already writes and reads a whole `Program`.
@@ -127,8 +130,9 @@ Single-threaded pause/resume functions (unlike `spawn`, which starts an OS threa
 
 What there is: [doc/API/bastion.md](doc/API/bastion.md). Still open:
 
-- [ ] **Resource limits (optional enforcement hooks):**
-  - Instruction/step budget per call/frame, memory/allocation ceiling, max file/response sizes, max open handles/workers, and wall-clock/socket timeouts.
+- [ ] Limits that a host can set, for its own scripts as well as for protected ones:
+  - Instructions per call or frame, or an interrupt hook, to cap work and stop endless loops.
+  - Memory, size of files and responses, open handles and workers, time for a call and for sockets.
 
 ## Libraries
 
