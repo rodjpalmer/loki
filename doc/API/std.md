@@ -16,6 +16,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
@@ -618,6 +619,56 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `void reset()` | starts over |
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
+
+## `std:groundcover`
+
+```c
+import "std:vec3";
+import "std:groundcover";
+```
+
+Plants low on the ground, around the camera, for [`sdl:g3d`](sdl_g3d.md#many-copies). How to use it: [HOWTO — grass, reeds and flowers](../HOWTO/groundcover.md). Units are metres. `Field` is `fn(float x, float z) -> float`.
+
+| `Cover`, from `cover(Field height, float size = 12, int budget = 1500, int seed = 1)` | Notes |
+|---|---|
+| `Layer add(Plant plant, Field density = null)` | a kind of plant, and how much of it grows where: 0 to 1. `null`: everywhere |
+| `void update(Vec3 eye)` | every frame: grows land that comes near, about `budget` tufts at a time, and forgets what is far away |
+| `void fill(Vec3 eye)` | all that is seen from there, at once |
+| `void draw()` | in a `g3d` pass. Call `g3d.wind` and `g3d.press` for it to move |
+| `int count()`, `bool growing()` | tufts there are, and whether more are to come |
+| `void clear()`, `void free()` | grows everything again; also takes the meshes off the graphics card |
+| `float size` | of a piece of land, which is one draw call for each kind of plant |
+
+| Plants | Notes |
+|---|---|
+| `Plant grass(int r = 116, int g = 160, int b = 70, float height = 0.42)` | the colour of the tips |
+| `lawn()`, `dry_grass()`, `clover()`, `wheat()` | |
+| `rushes()`, `reeds()`, `seagrass()` | for wet meadows, shallow water and under it |
+| `flowers(int r = 244, int g = 242, int b = 236, int petals = 7)`, `heather(int r = 172, int g = 92, int b = 158)` | |
+| `fibres(int r = 60, int g = 230, int b = 255)` | they shine |
+
+| `Plant`, a class | Notes |
+|---|---|
+| `Shape near`, `far` | the mesh of a tuft, and one with fewer triangles for further away (`null`: always `near`) |
+| `float each` | tufts on a square metre, where the density is 1 |
+| `float small`, `big` | sizes |
+| `float fade`, `sway` | as in `g3d.draw_copies` |
+| `float vary` | how much the colour changes over the land, 0 to 1 |
+| `float sink`, `glow` | metres that the roots are in the ground; shines by itself |
+
+| Densities | Notes |
+|---|---|
+| `Field patches(float metres, float amount = 0.5, int seed = 1)` | patches of about that size, on that share of the land |
+| `Field between(Field height, float low, float high, float soft = 0.3)` | where the land is between two heights |
+| `Field gentle(Field height, float steepest = 0.7)` | not on slopes, in metres up on a metre along |
+| `Field both(Field a, Field b)`, `except(Field a, Field b)` | a and b; a but not b |
+
+| Other | Notes |
+|---|---|
+| `Shape tuft(int seed, int blades, float radius, float height, float width, float bow, int parts, Vec3 low, Vec3 high)` | blades of different sizes, from the colour `low` at the root to `high`. `bow`: how far they bend over |
+| `Shape shape(int seed)` | an empty one, with `blade(...)`, `leaf(...)`, `spindle(...)` and `mesh()` |
+| `Vec3 rgb(int r, int g, int b)` | a colour for these |
+| `float[] places(Plant p, Field height, Field density, int cx, int cz, float size, int seed = 1)` | what grows on one square, for `g3d.copies` |
 
 ## `std:foliage`
 

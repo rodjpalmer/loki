@@ -24,14 +24,14 @@ layout(set = 3, binding = 0) uniform Scene {
 
 layout(set = 3, binding = 1) uniform Material {
     vec4 color;            // rgba 0..1
-    vec4 params;           // x: unlit, y: specular strength, z: shininess
+    vec4 params;           // x: unlit, y: specular strength, z: shininess, w: cut
 } material;
 
 layout(location = 0) out vec4 out_color;
 
 void main() {
     vec4 base = texture(u_texture, v_uv) * v_color * material.color;
-    if (base.a <= 0.0) discard;
+    if (base.a <= material.params.w) discard;
     vec3 rgb = base.rgb;
 
     if (material.params.x < 0.5) {

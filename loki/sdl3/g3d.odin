@@ -68,9 +68,13 @@ class Material {
     float blur;             // of the reflections, 0..1
     Texture mirror;         // reflects this instead, on flat ground: a target of begin_mirror()
     float slide_u, slide_v; // moves the normal and glow maps over it, 1 being the whole picture: water, lava
+
+    float cut;              // leaves out what has this alpha or less, 0..1. About 0.5 for leaves and
+                            // fences whose texture has mipmaps, which would grow solid far away
 }
 
 class Mesh { int id; int vertices; int triangles; }
+class Copies { int id; int count; }
 
 class ModelPart {
     string name;
@@ -216,6 +220,18 @@ extern void  ambient(int r, int g, int b, float intensity);
 extern void  point_light(float x, float y, float z, int r, int g, int b, float intensity, float range);  // up to 8
 extern void  fog(int r, int g, int b, float start, float end);
 extern void  draw(Mesh m, Transform t, Material mat);
+
+// Many copies of one mesh, drawn at once: grass, trees, stones, a crowd. 8 floats for each:
+//     x y z  yaw  size  r g b        yaw in degrees, colours 0..1 (they multiply the mesh's)
+// sway: how far the top goes in the wind(), as a share of its height. It then also bends away
+// from what press() gives. fade: how far they are seen; they shrink away before it (0: anywhere).
+// What is outside the picture is skipped as a whole, so make one Copies for each piece of land.
+extern Copies copies(float[] places);
+extern void  draw_copies(Mesh m, Copies c, Material mat, float sway = 0.0, float fade = 0.0);
+extern void  free_copies(Copies c);
+// These stay as they are for all passes, until they are called again.
+extern void  wind(float dx, float dz, float strength, float time);   // where it blows to; 0 still, 1 fresh
+extern void  press(int i, float x, float y, float z, float radius);  // i: 0 to 7. radius 0: nobody there
 extern void  line(float x1, float y1, float z1, float x2, float y2, float z2, int r, int g, int b);
 extern void  grid(float size, int cells, int r, int g, int b);   // on the ground, centred
 extern void  end();
@@ -230,6 +246,7 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 `
 
 @(private) MESH_VERT :: #load("shaders/mesh.vert.spv")
+@(private) COPIES_VERT :: #load("shaders/copies.vert.spv")
 @(private) MESH_FRAG :: #load("shaders/mesh.frag.spv")
 @(private) SURFACE_FRAG :: #load("shaders/surface.frag.spv")
 @(private) SCREEN_VERT :: #load("shaders/screen.vert.spv")
@@ -243,6 +260,22 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 @(private)
 Object_UBO :: struct {
 	mvp, model, normal: Mat4,
+}
+
+// Of shaders/copies.vert
+@(private)
+Copies_UBO :: struct {
+	view_projection: Mat4,
+	eye, wind, look: [4]f32,
+	press:           [8][4]f32,
+}
+
+@(private)
+Copies_Data :: struct {
+	buf:      int, // gpu.buffers id
+	count:    u32,
+	low, high: Vec3, // where their roots are
+	size:     f32,  // of the biggest
 }
 
 // std140: every member is a vec4.
@@ -278,6 +311,7 @@ Mesh_Data :: struct {
 	vbuf, ibuf: int, // gpu.buffers ids
 	indices:    u32,
 	used:       bool,
+	reach, top: f32, // how far its vertices are from the origin, and the height of the highest
 }
 
 @(private)
@@ -290,6 +324,12 @@ G3D :: struct {
 	surface, screen, sky_frag: ^SDL.GPUShader,
 	surface_solid, surface_alpha, surface_wire, sky: int,
 	meshes:             [dynamic]Mesh_Data,
+	copies:             [dynamic]Copies_Data,
+	copies_vert:        ^SDL.GPUShader,
+	copied:             [dynamic][2]int, // gpu.pipelines ids: one for a mesh, and the same for copies of it
+	wind:               [4]f32,          // see Copies_UBO
+	press:              [8][4]f32,
+	watcher:            Vec3,            // the eye of the last pass that wasn't begin_shadow's
 
 	// the pass
 	active:             bool,
@@ -460,8 +500,10 @@ register_g3d :: proc(vm: ^loki.VM) {
 		reach := size * 4
 		view := turned
 		view[0, 3], view[1, 3], view[2, 3] = -middle.x, -middle.y, -middle.z - reach
+		watcher := g3d.watcher
 		g3d_open(view, orthographic(size, 1, 0, reach * 2), dir * -reach)
 		g3d.casting = true
+		g3d.watcher = watcher
 		t.sun = g3d.viewproj
 		t.sun_across, t.sun_along = size, reach * 2
 		return {}
@@ -532,6 +574,69 @@ register_g3d :: proc(vm: ^loki.VM) {
 		draw_mesh(vm, &g3d.meshes[id - 1], transform_matrix(a[1]), a[2])
 		return {}
 	})
+	bind_main(vm, "g3d.copies", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		places := floats_of(a[0])
+		if len(places) % 8 != 0 {
+			loki.vm_raise(vm, "g3d.copies: every copy needs 8 floats (got %d floats)", len(places))
+			return {}
+		}
+		c := Copies_Data{count = u32(len(places) / 8), low = 1e30, high = -1e30}
+		for i := 0; i < len(places); i += 8 {
+			at := Vec3{places[i], places[i + 1], places[i + 2]}
+			c.low, c.high = linalg.min(c.low, at), linalg.max(c.high, at)
+			places[i + 3] = math.to_radians(places[i + 3])
+			c.size = max(c.size, abs(places[i + 4]))
+		}
+		c.buf = create_buffer({.VERTEX}, raw_data(places), u32(len(places) * 4))
+		id := 0
+		for x, i in g3d.copies do if x.buf == 0 { id = i + 1; g3d.copies[i] = c; break }
+		if id == 0 {
+			append(&g3d.copies, c)
+			id = len(g3d.copies)
+		}
+		h := loki.vm_new_struct(vm, "g3d.Copies")
+		loki.struct_set(h, "id", loki.int_value(i64(id)))
+		loki.struct_set(h, "count", loki.int_value(i64(c.count)))
+		return h
+	})
+	bind_main(vm, "g3d.free_copies", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if id < 1 || id > len(g3d.copies) || g3d.copies[id - 1].buf == 0 do return {}
+		free_buffer(&gpu.buffers[g3d.copies[id - 1].buf - 1])
+		g3d.copies[id - 1] = {}
+		return {}
+	})
+	bind_main(vm, "g3d.draw_copies", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		id, many := handle_id(a[0]), handle_id(a[1])
+		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
+			loki.vm_raise(vm, "invalid or freed mesh")
+			return {}
+		}
+		if many < 1 || many > len(g3d.copies) || g3d.copies[many - 1].buf == 0 {
+			loki.vm_raise(vm, "invalid or freed copies")
+			return {}
+		}
+		m, c := &g3d.meshes[id - 1], &g3d.copies[many - 1]
+		sway, fade := max(num(a[3]), 0), max(num(a[4]), 0)
+		if c.count == 0 || !copies_seen(m, c, fade) do return {}
+		draw_mesh(vm, m, Mat4(1), a[2], c, sway, fade)
+		return {}
+	})
+	loki.vm_bind(vm, "g3d.wind", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		d := linalg.normalize0([2]f32{num(a[0]), num(a[1])})
+		g3d.wind = {d.x, max(num(a[2]), 0), d.y, num(a[3])}
+		return {}
+	}, thread_safe = false)
+	loki.vm_bind(vm, "g3d.press", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if a[0].i < 0 || a[0].i > 7 {
+			loki.vm_raise(vm, "g3d.press: there are 8 of them, 0 to 7")
+			return {}
+		}
+		g3d.press[a[0].i] = {num(a[1]), num(a[2]), num(a[3]), max(num(a[4]), 0)}
+		return {}
+	}, thread_safe = false)
 	bind_main(vm, "g3d.line", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !in_g3d(vm) do return {}
 		c := colour4(a[6], a[7], a[8], 1)
@@ -617,8 +722,10 @@ g3d_ensure :: proc(vm: ^loki.VM) -> bool {
 g3d_release :: proc() {
 	if g3d.vert != nil do SDL.ReleaseGPUShader(state.gpu, g3d.vert)
 	if g3d.frag != nil do SDL.ReleaseGPUShader(state.gpu, g3d.frag)
-	for s in ([]^SDL.GPUShader{g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
+	for s in ([]^SDL.GPUShader{g3d.copies_vert, g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
 	delete(g3d.meshes)
+	delete(g3d.copies)
+	delete(g3d.copied)
 	delete(g3d.line_data)
 	g3d = {} // pipelines and buffers live in gpu.*, released next
 }
@@ -645,6 +752,7 @@ g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	g3d.view, g3d.proj = view, proj
 	g3d.viewproj = proj * view
 	g3d.eye = eye
+	g3d.watcher = eye
 	g3d.around = nil
 	g3d.casting, g3d.cuts, g3d.shadow = false, false, 0
 	g3d.to_world = directions(view, proj)
@@ -750,7 +858,7 @@ push_scene :: proc() {
 }
 
 @(private)
-draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
+draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, copies: ^Copies_Data = nil, sway: f32 = 0, fade: f32 = 0) {
 	color := [4]f32{1, 1, 1, 1}
 	params := [4]f32{0, 0.3, 32, 0}
 	tex := gpu.white
@@ -767,7 +875,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 			f32(clamp(a, 0, 255)) / 255 if a != 0 else 1,
 		}
 		shininess := field_f(mat, "shininess")
-		params = {1 if field_b(mat, "unlit") else 0, field_f(mat, "specular"), shininess if shininess > 0 else 32, 0}
+		params = {1 if field_b(mat, "unlit") else 0, field_f(mat, "specular"), shininess if shininess > 0 else 32, clamp(field_f(mat, "cut"), 0, 1)}
 		smooth = field_b(mat, "smooth")
 		wire = field_b(mat, "wireframe")
 		if t := field(mat, "texture"); t.kind == .Struct {
@@ -789,6 +897,10 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	} else {
 		pipeline = g3d.wire if wire else g3d.alpha if color.a < 1 else g3d.solid
 	}
+	if copies != nil {
+		pipeline = copies_pipeline(vm, pipeline)
+		if pipeline == 0 do return
+	}
 	p := pipeline_variant(pipeline, pass_samples())
 	if p == nil {
 		loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
@@ -796,8 +908,15 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	}
 	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
 
-	obj := Object_UBO{mvp = g3d.viewproj * model, model = model, normal = normal_matrix(model)}
-	SDL.PushGPUVertexUniformData(gpu.cmd, 0, &obj, size_of(Object_UBO))
+	if copies != nil {
+		u := Copies_UBO{view_projection = g3d.viewproj, wind = g3d.wind, press = g3d.press}
+		u.eye = {g3d.watcher.x, g3d.watcher.y, g3d.watcher.z, fade}
+		u.look = {sway, 1 / max(m.top, 0.0001), 0, 0}
+		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &u, size_of(Copies_UBO))
+	} else {
+		obj := Object_UBO{mvp = g3d.viewproj * model, model = model, normal = normal_matrix(model)}
+		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &obj, size_of(Object_UBO))
+	}
 	g3d.scene_dirty = true // uniforms are per pipeline bind in some backends: push again
 	push_scene()
 	mu := Material_UBO{color = color, params = params}
@@ -815,7 +934,54 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
 	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
 	SDL.BindGPUIndexBuffer(gpu.pass, ib, ._32BIT)
-	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, 1, 0, 0, 0)
+	count := u32(1)
+	if copies != nil {
+		places := SDL.GPUBufferBinding{buffer = gpu.buffers[copies.buf - 1].buf}
+		SDL.BindGPUVertexBuffers(gpu.pass, 1, &places, 1)
+		count = copies.count
+	}
+	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, count, 0, 0, 0)
+}
+
+// The same pipeline, with shaders/copies.vert and a buffer of places.
+@(private)
+copies_pipeline :: proc(vm: ^loki.VM, plain: int) -> int {
+	for pair in g3d.copied do if pair[0] == plain do return pair[1]
+	if g3d.copies_vert == nil {
+		g3d.copies_vert = make_shader(COPIES_VERT, .VERTEX, 0, 1)
+		if g3d.copies_vert == nil {
+			loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
+			return 0
+		}
+	}
+	k := gpu.pipelines[plain - 1].kind
+	k.vertex = g3d.copies_vert
+	k.instanced = 2
+	attrs := make([]SDL.GPUVertexElementFormat, len(k.attributes) + 2, runtime.heap_allocator())
+	copy(attrs, k.attributes)
+	attrs[len(attrs) - 2], attrs[len(attrs) - 1] = .FLOAT4, .FLOAT4
+	k.attributes = attrs
+	id := add_pipeline(k)
+	append(&g3d.copied, [2]int{plain, id})
+	return id
+}
+
+// Can any of them be in the picture? A ball around all of them against its four sides.
+@(private)
+copies_seen :: proc(m: ^Mesh_Data, c: ^Copies_Data, fade: f32) -> bool {
+	middle := (c.low + c.high) / 2
+	reach := linalg.length(c.high - c.low) / 2 + m.reach * c.size
+	if fade > 0 && linalg.length(middle - g3d.watcher) - reach > fade do return false
+	v := g3d.viewproj
+	at := [4]f32{middle.x, middle.y, middle.z, 1}
+	last := [4]f32{v[3, 0], v[3, 1], v[3, 2], v[3, 3]}
+	for i in 0 ..< 2 {
+		row := [4]f32{v[i, 0], v[i, 1], v[i, 2], v[i, 3]}
+		for side in ([2][4]f32{last + row, last - row}) {
+			if linalg.dot(side, at) < -reach * linalg.length(side.xyz) do return false
+		}
+	}
+	return true
 }
 
 // The part of a material that needs shaders/surface.frag.
@@ -1415,6 +1581,10 @@ mesh_handle :: proc(vm: ^loki.VM, b: Builder) -> loki.Value {
 		return {}
 	}
 	m := Mesh_Data{used = true, indices = u32(len(b.idx))}
+	for i := 0; i < len(b.verts); i += FLOATS_PER_VERTEX {
+		at := Vec3{b.verts[i], b.verts[i + 1], b.verts[i + 2]}
+		m.reach, m.top = max(m.reach, linalg.length(at)), max(m.top, at.y)
+	}
 	m.vbuf = create_buffer({.VERTEX}, raw_data(b.verts), u32(len(b.verts) * 4))
 	m.ibuf = create_buffer({.INDEX}, raw_data(b.idx), u32(len(b.idx) * 4))
 	id := 0

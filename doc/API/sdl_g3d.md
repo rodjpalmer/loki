@@ -38,6 +38,7 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | `bool unlit` | ignore the lights |
 | `float specular`, `float shininess` | highlight strength 0..1, and size from 8 broad to 128 tight (32) |
 | `bool wireframe` | |
+| `float cut` | leaves out what has this alpha or less, 0 to 1 (0: only what is wholly see-through). About 0.5 for leaves and fences whose texture has mipmaps, which would grow solid far away |
 
 ### Effects of a Material
 
@@ -130,6 +131,20 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 | `void ambient(int r, int g, int b, float intensity)` | |
 | `void point_light(float x, float y, float z, int r, int g, int b, float intensity, float range)` | up to 8 |
 | `void fog(int r, int g, int b, float start, float end)` | |
+
+### Many Copies
+
+One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:groundcover`](std.md#stdgroundcover) grows meadows with it. How to use it: [HOWTO — grass, reeds and flowers](../HOWTO/groundcover.md#many-of-anything).
+
+| Signature | Notes |
+|---|---|
+| `Copies copies(float[] places)` | 8 floats for each: `x y z`, `yaw` in degrees, `size`, and `r g b` from 0 to 1, by which its colours are multiplied. `count` is how many there are |
+| `void draw_copies(Mesh m, Copies c, Material mat, float sway = 0, float fade = 0)` | `sway`: how far the top goes in the wind, as a share of its height. `fade`: how far they are seen; they shrink away before that. 0: anywhere. Skipped when none of them can be in the picture |
+| `void free_copies(Copies c)` | |
+| `void wind(float dx, float dz, float strength, float time)` | where it blows to: for what has `sway`. 0 is still and 1 fresh |
+| `void press(int i, float x, float y, float z, float radius)` | what has `sway` bends away from here. `i` from 0 to 7; a radius of 0 is nobody |
+
+`wind` and `press` hold for all passes until they are called again. Copies take every material, cast shadows and are seen in mirrors like any mesh.
 
 ### Shadows
 

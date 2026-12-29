@@ -4,7 +4,7 @@
 //
 //   1 first person   2 third person   3 flying   4 racing
 //   B  the next settings: basic, full, and Quake's, stunt flying or a hover ship
-//   R  back to the start          click  look with the mouse          Esc  leave
+//   R  back to the start          V  plants or none             click  look with the mouse          Esc  leave
 //
 //   on foot   W A S D, arrows look, Space jump (twice; at a wall; hold: glide, up in water)
 //             Shift sprint, Ctrl crouch, slide, dive and pound, Z lie down, Alt dash,
@@ -25,6 +25,7 @@ import "loki:sys";
 import "std:vec3";
 import "std:camera3d";
 import "std:player3d";
+import "std:groundcover";
 
 const float WATER = -0.7;
 const vec3.Vec3 LAKE = {-24, 0, 2};
@@ -58,6 +59,8 @@ player3d.Pilot plane;
 player3d.Racer racer;
 player3d.Racer rival;
 camera3d.Rig rig = camera3d.rig();
+groundcover.Cover cover;
+bool grown = true;
 string[] log = [];
 float log_age = 0;
 float clock = 0;
@@ -153,6 +156,19 @@ player3d.World build_world() {
         return on_track(a + 0.03).sub(on_track(a - 0.03)).normalized();
     };
     return w;
+}
+
+// Grass with flowers in it, reeds along the lake and ribbons in it. None on the road.
+void plant() {
+    cover = groundcover.cover(land_at);
+    groundcover.Field off_road = fn(float x, float z) -> float { return math.smoothstep(7.5, 10, off_track(x, z)); };
+    groundcover.Field meadow = groundcover.both(groundcover.between(land_at, WATER + 0.45, 60), off_road);
+    cover.add(groundcover.grass(), groundcover.both(meadow, groundcover.patches(16, 0.95)));
+    cover.add(groundcover.flowers(), groundcover.both(meadow, groundcover.patches(9, 0.35, 5)));
+    cover.add(groundcover.flowers(214, 52, 40, 5), groundcover.both(meadow, groundcover.patches(12, 0.25, 9)));
+    cover.add(groundcover.rushes(), groundcover.both(groundcover.between(land_at, WATER + 0.05, WATER + 0.4), off_road));
+    cover.add(groundcover.reeds(), groundcover.both(groundcover.between(land_at, WATER - 0.7, WATER), groundcover.patches(7, 0.6, 3)));
+    cover.add(groundcover.seagrass() with { big = 1.0 }, groundcover.between(land_at, -9, WATER - 1.2));
 }
 
 // --- the players -------------------------------------------------------------------------
@@ -256,6 +272,7 @@ bool! init() {
     cabin = g3d.box(1.4, 0.45, 1.7);
     wheel = g3d.cylinder(0.38, 0.3, 16);
 
+    plant();
     world = build_world();
     hero = player3d.walker(player3d.first_person(), world, vec3.of(2, 0, 6));
     plane = player3d.pilot(player3d.full_flight(), world, vec3.of(0, 22, 60));
@@ -274,6 +291,7 @@ bool! init() {
     if (sys.args().len > 0) model = int(clamp(parse_int(sys.args()[0]) catch 1, 1, 4));
     if (sys.args().len > 1) kind = sys.args()[1] == "basic" ? 0 : sys.args()[1] == "extra" ? 2 : 1;
     restart();
+    cover.fill(shot().eye);
     return true;
 }
 
@@ -336,7 +354,7 @@ void hud() {
     draw_text(how, 440, 20);
     set_color(170, 200, 230, 255);
     draw_text(KEYS[model], 24, 38);
-    draw_text("1-4 model   B basic, full, extra   R restart   click: mouse", 24, 55);
+    draw_text("1-4 model   B basic, full, extra   R restart   V plants   click: mouse", 24, 55);
     set_color(255, 226, 150, int(255 * clamp(3 - log_age, 0, 1)));
     for (int i = 0; i < log.len; i++) draw_text(log[i], 24, 106 + i * 16);
 }
@@ -354,6 +372,7 @@ bool frame(float dt) {
         if (digit >= 1 && digit <= 4) { model = digit; settings(); rig.glide_over(0.8); }
         if (ev.key == .B) { kind = (kind + 1) % 3; settings(); tell(settings_name()); }
         if (ev.key == .R) restart();
+        if (ev.key == .V) grown = !grown;
         if (ev.key == .Escape) return false;
     }
     drive_rival(dt);
@@ -362,6 +381,12 @@ bool frame(float dt) {
     else drive(dt);
 
     g3d.Camera cam = rig.update(shot() with { far = 420.0 }, dt);
+    cover.update(vec3.of(cam.x, cam.y, cam.z));
+    g3d.wind(sin(clock * 0.05), 1, 0.55 + 0.35 * sin(clock * 0.21), clock);
+    // it bends away from whoever goes through it
+    g3d.press(0, hero.pos.x, hero.pos.y, hero.pos.z, 0.9);
+    g3d.press(1, racer.pos.x, racer.pos.y, racer.pos.z, 2.6);
+    g3d.press(2, rival.pos.x, rival.pos.y, rival.pos.z, 2.6);
     bool wet = hero.under && model == 1;
     if (wet) g3d.begin(view, cam, 24, 84, 104);
     else g3d.begin(view, cam, 156, 192, 222);
@@ -372,6 +397,7 @@ bool frame(float dt) {
     g3d.draw(land, g3d.Transform{}, g3d.material(255, 255, 255));
     g3d.draw(things_mesh, g3d.Transform{}, g3d.material(202, 178, 150));
     for (int i = 0; i < 20; i++) g3d.draw(wing, g3d.Transform{.x = 4, .y = 0.3 + i * 0.4, .z = 19.95, .sx = 0.9, .sy = 0.07, .sz = 0.07}, g3d.material(90, 60, 40));
+    if (grown) cover.draw();
     if (model != 1) {
         vec3.Vec3 at = hero.place();
         float turned = hero.facing * 180 / PI;

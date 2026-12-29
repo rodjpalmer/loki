@@ -30,7 +30,7 @@ layout(set = 3, binding = 0) uniform Scene {
 
 layout(set = 3, binding = 1) uniform Material {
     vec4 color;
-    vec4 params;           // x: unlit, y: specular strength, z: shininess
+    vec4 params;           // x: unlit, y: specular strength, z: shininess, w: cut
 } material;
 
 layout(set = 3, binding = 2) uniform Surface {
@@ -130,7 +130,7 @@ void main() {
     vec3 n = normalize(v_normal);
     if (!gl_FrontFacing) n = -n;
     n = bumped(n, tilt);
-    if (base.a <= 0.0) discard;          // here, as what's above needs the neighbours
+    if (base.a <= material.params.w) discard;          // here, as what's above needs the neighbours
     vec3 rgb = base.rgb;
     vec3 to_eye = normalize(scene.camera_pos.xyz - v_world);
 

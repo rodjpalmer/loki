@@ -1,0 +1,18 @@
+// Modules: ground cover: `std:groundcover`, grass and reeds as `g3d.Copies`
+import "std:vec3";
+import "std:groundcover";
+float height(float x, float z) { return x * 0.1; }
+int probe() {
+    groundcover.Cover c = groundcover.cover(height, 10, 400);
+    c.add(groundcover.grass() with { each = 2, fade = 20 }, groundcover.between(height, 0, 50));
+    c.update(vec3.zero());
+    if (!c.growing()) return 1;
+    c.fill(vec3.zero());
+    if (c.growing() || c.count() < 1000) return 2;
+    float[] a = groundcover.places(groundcover.reeds(), height, null, 1, 0, 10);
+    if (a.len != 220 * 8 || a[0] < 10 || a[0] > 20) return 3;
+    groundcover.Shape s = groundcover.flowers().near;
+    return s.vertices.len % 12 == 0 && s.indices.len % 3 == 0 ? 0 : 4;
+}
+
+int main() { return probe(); }

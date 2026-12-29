@@ -36,9 +36,10 @@ Texture cards      = try textures.image(foliage.leaf_card_recipe(0xA0B89A, 0xFFF
 g3d.Material wood_mat = g3d.mapped(bark.color, bark.normal, null);
 g3d.Material leaf_mat = g3d.textured(cards);
 leaf_mat.smooth = true;
+leaf_mat.cut = 0.5;
 ```
 
-Because `sdl:g3d`'s solid shader discards pixels where `alpha == 0`, `leaf_card_recipe()` and `frond_recipe()` render crisp leaf silhouettes with full depth sorting and cast real shadows.
+Because `sdl:g3d` leaves out pixels whose alpha is no more than the material's `cut`, `leaf_card_recipe()` and `frond_recipe()` render crisp leaf silhouettes with full depth sorting and cast real shadows.
 
 ## 3. Customizing Species & Writing Your Own L-System Rules
 

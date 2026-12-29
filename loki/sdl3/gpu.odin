@@ -281,6 +281,7 @@ Pipeline_Kind :: struct {
 	depth_write:      bool,
 	blend:            int, // 0 opaque, 1 alpha, 2 additive
 	wireframe:        bool,
+	instanced:        int, // so many of the last attributes belong to a copy, not to a vertex: they come from a second buffer
 }
 
 @(private)
@@ -696,12 +697,16 @@ pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphi
 	k := &p.kind
 
 	attrs := make([]SDL.GPUVertexAttribute, len(k.attributes), context.temp_allocator)
-	offset: u32
+	pitch: [2]u32
 	for f, i in k.attributes {
-		attrs[i] = SDL.GPUVertexAttribute{location = u32(i), buffer_slot = 0, format = f, offset = offset}
-		offset += element_size(f)
+		slot := 1 if i >= len(k.attributes) - k.instanced else 0
+		attrs[i] = SDL.GPUVertexAttribute{location = u32(i), buffer_slot = u32(slot), format = f, offset = pitch[slot]}
+		pitch[slot] += element_size(f)
 	}
-	vb := SDL.GPUVertexBufferDescription{slot = 0, pitch = offset, input_rate = .VERTEX}
+	vb := [2]SDL.GPUVertexBufferDescription{
+		{slot = 0, pitch = pitch[0], input_rate = .VERTEX},
+		{slot = 1, pitch = pitch[1], input_rate = .INSTANCE},
+	}
 
 	blend: SDL.GPUColorTargetBlendState
 	switch k.blend {
@@ -724,8 +729,8 @@ pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphi
 		vertex_shader   = k.vertex,
 		fragment_shader = k.fragment,
 		vertex_input_state = {
-			vertex_buffer_descriptions = &vb,
-			num_vertex_buffers         = 1 if len(attrs) > 0 else 0,
+			vertex_buffer_descriptions = &vb[0],
+			num_vertex_buffers         = 0 if len(attrs) == 0 else 2 if k.instanced > 0 else 1,
 			vertex_attributes          = raw_data(attrs),
 			num_vertex_attributes      = u32(len(attrs)),
 		},

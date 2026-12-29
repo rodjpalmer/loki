@@ -1,0 +1,451 @@
+// std:groundcover - grass, rushes, reeds and flowers on the ground, around the camera.
+//
+//     import "std:groundcover";
+//     groundcover.Cover cover = groundcover.cover(land_at);         // fn(float x, float z) -> float
+//     cover.add(groundcover.grass());
+//     cover.add(groundcover.reeds(), groundcover.between(land_at, -0.8, 0.2));    // along the shore
+//     cover.fill(eye);                                               // once, before the first picture
+//     ...
+//     cover.update(eye);                                             // every frame
+//     g3d.wind(1, 0.3, 0.6, clock);
+//     g3d.press(0, hero.pos.x, hero.pos.y, hero.pos.z, 0.8);         // it bends away from the hero
+//     g3d.begin(...);  cover.draw();  g3d.end();
+//
+// A tuft is one copy of a small mesh, and a square piece of land is one call to
+// g3d.draw_copies. What grows where follows from the seed and the place alone, so land that
+// one leaves and comes back to looks the same. Pieces come and go a few at a time in update.
+
+import "loki:math";
+import "sdl:g3d";
+import "vec3";
+
+typedef fn(float, float) -> float Field;        // of x and z
+
+// --- the shapes ---------------------------------------------------------------------------
+
+// A mesh as g3d.mesh takes it, in the making. Every leaf is seen from both sides, and the light
+// falls on it as on the ground it stands on, or grass would flicker as it turns.
+class Shape {
+    float[] vertices;
+    int[] indices;
+    math.Rng dice;
+
+    int corner(vec3.Vec3 at, vec3.Vec3 normal, vec3.Vec3 colour, float u, float v) {
+        for (float f : [at.x, at.y, at.z, normal.x, normal.y, normal.z, u, v, colour.x, colour.y, colour.z, 1]) vertices.push(f);
+        return vertices.len / 12 - 1;
+    }
+    void face(int a, int b, int c) {
+        for (int i : [a, b, c, a, c, b]) indices.push(i);
+    }
+
+    // From `from`, leaning `lean` of its height to where `yaw` looks, and bowing over by `bow`.
+    void blade(vec3.Vec3 from, float yaw, float height, float width, float lean, float bow, int parts, vec3.Vec3 low, vec3.Vec3 high, float taper = 1) {
+        vec3.Vec3 way = vec3.from_angles(yaw, 0);
+        vec3.Vec3 side = vec3.of(-way.z, 0, way.x);
+        vec3.Vec3 normal = vec3.up().along(way, 0.35).normalized();
+        int first = vertices.len / 12;
+        for (int i = 0; i <= parts; i++) {
+            float t = float(i) / parts;
+            vec3.Vec3 at = from.along(way, height * (lean * t + bow * t * t)).along(vec3.up(), height * (t - bow * 0.45 * t * t));
+            vec3.Vec3 colour = vec3.lerp(low, high, t);
+            float w = width * 0.5 * (1 - taper * pow(t, 1.6));
+            if (i == parts && taper >= 1) { corner(at, normal, colour, 0.5, 0); break; }
+            corner(at.along(side, -w), normal, colour, 0, 1 - t);
+            corner(at.along(side, w), normal, colour, 1, 1 - t);
+        }
+        for (int i = 0; i < parts; i++) {
+            int a = first + i * 2;
+            if (i == parts - 1 && taper >= 1) { face(a, a + 1, a + 2); break; }
+            face(a, a + 1, a + 2);
+            face(a + 1, a + 3, a + 2);
+        }
+    }
+
+    // A flat leaf or petal from one place to another.
+    void leaf(vec3.Vec3 from, vec3.Vec3 to, float width, vec3.Vec3 low, vec3.Vec3 high) {
+        vec3.Vec3 side = to.sub(from).cross(vec3.up()).normalized().scale(width * 0.5);
+        if (side.length2() == 0) side = vec3.of(width * 0.5, 0, 0);
+        vec3.Vec3 middle = vec3.lerp(from, to, 0.6);
+        int a = corner(from, vec3.up(), low, 0.5, 1);
+        corner(middle.sub(side), vec3.up(), vec3.lerp(low, high, 0.6), 0, 0.4);
+        corner(middle.add(side), vec3.up(), vec3.lerp(low, high, 0.6), 1, 0.4);
+        corner(to, vec3.up(), high, 0.5, 0);
+        face(a, a + 1, a + 2);
+        face(a + 1, a + 3, a + 2);
+    }
+
+    // Something thick that stands: a stem's head, an ear.
+    void spindle(vec3.Vec3 from, vec3.Vec3 to, float radius, int sides, vec3.Vec3 low, vec3.Vec3 high) {
+        int first = vertices.len / 12;
+        for (int ring = 0; ring < 4; ring++) {
+            float t = float(ring) / 3;
+            float r = ring == 0 || ring == 3 ? radius * 0.35 : radius;
+            vec3.Vec3 at = vec3.lerp(from, to, [0.0, 0.18, 0.82, 1.0][ring]);
+            for (int i = 0; i < sides; i++) {
+                vec3.Vec3 out = vec3.from_angles(TAU * i / sides, 0);
+                corner(at.along(out, r), out.along(vec3.up(), 0.6).normalized(), vec3.lerp(low, high, t), float(i) / sides, 1 - t);
+            }
+        }
+        for (int ring = 0; ring < 3; ring++) for (int i = 0; i < sides; i++) {
+            int a = first + ring * sides + i;
+            int b = first + ring * sides + (i + 1) % sides;
+            face(a, b, a + sides);
+            face(b, b + sides, a + sides);
+        }
+    }
+
+    float any(float low, float high) { return dice.next_range(low, high); }
+    // Somewhere near the middle of the tuft.
+    vec3.Vec3 spot(float radius) { return vec3.from_angles(any(0, TAU), 0).scale(radius * sqrt(any(0, 1))); }
+    g3d.Mesh mesh() { return g3d.mesh(vertices, indices); }
+}
+Shape shape(int seed) { return Shape{.dice = math.rng(seed)}; }
+
+// A tuft of blades, all of them different.
+Shape tuft(int seed, int blades, float radius, float height, float width, float bow, int parts, vec3.Vec3 low, vec3.Vec3 high) {
+    Shape s = shape(seed);
+    for (int i = 0; i < blades; i++) {
+        float h = height * s.any(0.55, 1);
+        vec3.Vec3 light = high.scale(s.any(0.82, 1.12));
+        s.blade(s.spot(radius), s.any(0, TAU), h, width, s.any(0.02, 0.22), bow * s.any(0.4, 1.3), parts, low, light);
+    }
+    return s;
+}
+
+// --- the plants ---------------------------------------------------------------------------
+
+// Everything can be changed: groundcover.grass() with { each = 6, fade = 90 }
+class Plant {
+    Shape near, far;            // `far` has fewer triangles, for what is further away. null: always near
+    float each;                 // tufts on a square metre, where the density is 1
+    float small, big;           // sizes
+    float fade;                 // how far it is seen, in metres
+    float sway;                 // how far its top goes in the wind: see g3d.draw_copies
+    float vary;                 // how much the colour changes over the land, 0 to 1
+    float sink;                 // metres that the roots are in the ground
+    float glow;                 // shines by itself
+}
+
+vec3.Vec3 rgb(int r, int g, int b) { return vec3.of(r / 255.0, g / 255.0, b / 255.0); }
+
+Plant grass(int r = 116, int g = 160, int b = 70, float height = 0.42) {
+    vec3.Vec3 high = rgb(r, g, b);
+    vec3.Vec3 low = high.scale(0.38);
+    return Plant{
+        .near = tuft(1, 11, 0.3, height, 0.032, 0.45, 3, low, high), .far = tuft(1, 7, 0.32, height, 0.07, 0.35, 1, low, high),
+        .each = 9, .small = 0.6, .big = 1.25, .fade = 45, .sway = 0.5, .vary = 0.5, .sink = 0.03,
+    };
+}
+// Kept short, dense: a lawn, a pitch.
+Plant lawn() { return grass(104, 156, 62, 0.14) with { each = 14, small = 0.85, big = 1.1, fade = 26, sway = 0.25, vary = 0.2 }; }
+// Steppe, savanna, late summer.
+Plant dry_grass() { return grass(204, 178, 104, 0.6) with { each = 4, sway = 0.6 }; }
+
+// Stiff and round, in bunches, in wet meadows.
+Plant rushes() {
+    vec3.Vec3 low = rgb(38, 58, 30);
+    vec3.Vec3 high = rgb(96, 134, 70);
+    return Plant{
+        .near = tuft(2, 16, 0.13, 0.95, 0.018, 0.1, 2, low, high), .far = tuft(2, 7, 0.14, 0.95, 0.05, 0.1, 1, low, high),
+        .each = 1.3, .small = 0.7, .big = 1.3, .fade = 60, .sway = 0.22, .vary = 0.3, .sink = 0.04,
+    };
+}
+
+// Taller than a person, with brown heads, in shallow water.
+Plant reeds() {
+    vec3.Vec3 low = rgb(62, 76, 38);
+    vec3.Vec3 high = rgb(164, 168, 92);
+    Shape near = tuft(3, 7, 0.22, 1.9, 0.045, 0.3, 4, low, high);
+    for (int i = 0; i < 3; i++) {
+        vec3.Vec3 at = near.spot(0.18);
+        float h = near.any(1.6, 2.1);
+        near.blade(at, near.any(0, TAU), h, 0.018, 0, 0, 1, low, high, 0.3);
+        near.spindle(at.along(vec3.up(), h * 0.86), at.along(vec3.up(), h), 0.022, 5, rgb(82, 52, 30), rgb(112, 74, 42));
+    }
+    return Plant{
+        .near = near, .far = tuft(3, 5, 0.24, 1.95, 0.09, 0.2, 1, low, high),
+        .each = 2.2, .small = 0.7, .big = 1.2, .fade = 80, .sway = 0.2, .vary = 0.3, .sink = 0.1,
+    };
+}
+
+Plant wheat() {
+    vec3.Vec3 low = rgb(150, 122, 60);
+    vec3.Vec3 high = rgb(226, 192, 104);
+    Shape near = shape(4);
+    for (int i = 0; i < 7; i++) {
+        vec3.Vec3 at = near.spot(0.2);
+        float h = near.any(0.75, 0.95);
+        near.blade(at, near.any(0, TAU), h, 0.016, 0, 0, 1, low, high, 0.2);
+        near.spindle(at.along(vec3.up(), h * 0.84), at.along(vec3.up(), h * 1.04), 0.022, 4, high.scale(0.85), high);
+    }
+    return Plant{
+        .near = near, .far = tuft(4, 6, 0.22, 0.95, 0.06, 0.08, 1, low, high),
+        .each = 12, .small = 0.9, .big = 1.1, .fade = 60, .sway = 0.35, .vary = 0.15, .sink = 0.03,
+    };
+}
+
+// A few stems with a flower on each: daisies, poppies, cornflowers, by colour.
+Plant flowers(int r = 244, int g = 242, int b = 236, int petals = 7) {
+    vec3.Vec3 petal = rgb(r, g, b);
+    vec3.Vec3 low = rgb(48, 78, 32);
+    vec3.Vec3 stem = rgb(96, 138, 58);
+    Shape near = shape(5);
+    Shape far = shape(5);
+    for (int i = 0; i < 4; i++) {
+        vec3.Vec3 at = near.spot(0.24);
+        float h = near.any(0.26, 0.46);
+        float size = near.any(0.045, 0.065);
+        near.blade(at, near.any(0, TAU), h, 0.014, 0, 0, 1, low, stem, 0.4);
+        near.blade(at, near.any(0, TAU), h * 0.5, 0.03, 0.4, 0.4, 2, low, stem);
+        vec3.Vec3 top = at.along(vec3.up(), h);
+        for (int k = 0; k < petals; k++) {
+            vec3.Vec3 out = vec3.from_angles(TAU * k / petals, 0);
+            near.leaf(top, top.along(out, size).along(vec3.up(), size * 0.35), size * 0.75, petal.scale(0.8), petal);
+        }
+        vec3.Vec3 heart = top.along(vec3.up(), 0.012);
+        near.leaf(heart.along(vec3.right(), -size * 0.3), heart.along(vec3.right(), size * 0.3), size * 0.55, rgb(226, 170, 40), rgb(240, 196, 60));
+        far.leaf(top.along(vec3.right(), -size), top.along(vec3.right(), size), size * 2, petal, petal);
+        far.blade(at, i * 1.6, h, 0.03, 0, 0, 1, low, stem);
+    }
+    return Plant{.near = near, .far = far, .each = 0.8, .small = 0.8, .big = 1.3, .fade = 40, .sway = 0.35, .sink = 0.02};
+}
+
+// Low, round leaves in threes.
+Plant clover() {
+    Shape s = shape(6);
+    for (int i = 0; i < 9; i++) {
+        vec3.Vec3 at = s.spot(0.2);
+        vec3.Vec3 top = at.along(vec3.up(), s.any(0.05, 0.12));
+        float turn = s.any(0, TAU);
+        for (int k = 0; k < 3; k++) {
+            vec3.Vec3 out = vec3.from_angles(turn + TAU * k / 3, 0);
+            s.leaf(top, top.along(out, 0.05).along(vec3.up(), 0.01), 0.05, rgb(60, 108, 44), rgb(92, 150, 64));
+        }
+    }
+    return Plant{.near = s, .each = 5, .small = 0.8, .big = 1.4, .fade = 22, .sway = 0.1, .vary = 0.2};
+}
+
+// Small stiff bushes with purple tops: moors, high ground.
+Plant heather(int r = 172, int g = 92, int b = 158) {
+    vec3.Vec3 low = rgb(54, 56, 36);
+    return Plant{
+        .near = tuft(7, 18, 0.2, 0.34, 0.03, 0.2, 2, low, rgb(r, g, b)), .far = tuft(7, 7, 0.22, 0.34, 0.08, 0.2, 1, low, rgb(r, g, b)),
+        .each = 3, .small = 0.7, .big = 1.4, .fade = 50, .sway = 0.12, .vary = 0.3, .sink = 0.03,
+    };
+}
+
+// Long ribbons under water, that go with the waves: give it a slow wind.
+Plant seagrass() {
+    vec3.Vec3 low = rgb(18, 62, 46);
+    vec3.Vec3 high = rgb(70, 150, 96);
+    return Plant{
+        .near = tuft(8, 8, 0.16, 1.1, 0.045, 0.35, 5, low, high), .far = tuft(8, 5, 0.18, 1.1, 0.08, 0.3, 2, low, high),
+        .each = 3, .small = 0.6, .big = 1.5, .fade = 35, .sway = 0.8, .vary = 0.2, .sink = 0.03,
+    };
+}
+
+// Fibres that shine, for cities at night and other planets.
+Plant fibres(int r = 60, int g = 230, int b = 255) {
+    vec3.Vec3 high = rgb(r, g, b);
+    return Plant{
+        .near = tuft(9, 7, 0.16, 0.6, 0.014, 0.5, 3, high.scale(0.06), high), .far = tuft(9, 4, 0.18, 0.6, 0.03, 0.4, 1, high.scale(0.06), high),
+        .each = 2, .small = 0.6, .big = 1.4, .fade = 60, .sway = 0.4, .glow = 1, .sink = 0.03,
+    };
+}
+
+// --- where it grows -----------------------------------------------------------------------
+// A density is a Field from 0, nothing, to 1. These make some; write your own for the rest.
+
+// Patches of about `metres`, on `amount` of the land.
+Field patches(float metres, float amount = 0.5, int seed = 1) {
+    return fn(float x, float z) -> float {
+        float n = math.noise2(x / metres, z / metres, seed) * 0.8 + math.noise2(x * 3 / metres, z * 3 / metres, seed + 1) * 0.2;
+        return math.smoothstep(-0.15, 0.15, n + (amount - 0.5) * 1.6);
+    };
+}
+// Where the land is between two heights, getting thinner over `soft` metres outside of them.
+Field between(Field height, float low, float high, float soft = 0.3) {
+    return fn(float x, float z) -> float {
+        float y = height(x, z);
+        return math.smoothstep(low - soft, low, y) * (1 - math.smoothstep(high, high + soft, y));
+    };
+}
+// Not on slopes: `steepest` is metres up on a metre along.
+Field gentle(Field height, float steepest = 0.7) {
+    return fn(float x, float z) -> float {
+        float dx = height(x + 0.5, z) - height(x - 0.5, z);
+        float dz = height(x, z + 0.5) - height(x, z - 0.5);
+        return 1 - math.smoothstep(steepest * 0.7, steepest, sqrt(dx * dx + dz * dz));
+    };
+}
+Field both(Field a, Field b) {
+    return fn(float x, float z) -> float {
+        float d = a(x, z);
+        return d <= 0 ? 0.0 : d * b(x, z);
+    };
+}
+Field except(Field a, Field b) { return fn(float x, float z) -> float { return a(x, z) * (1 - clamp(b(x, z), 0, 1)); }; }
+
+// The places for g3d.copies on one square: at cx, cz squares of `size` metres from 0, 0.
+float[] places(Plant p, Field height, Field density, int cx, int cz, float size, int seed = 1) {
+    math.Rng dice = math.rng((cx * 73856093) ^ (cz * 19349663) ^ (seed * 83492791));
+    float[] out = [];
+    int tries = int(p.each * size * size);
+    for (int i = 0; i < tries; i++) {
+        float x = (cx + dice.next_range(0, 1)) * size;
+        float z = (cz + dice.next_range(0, 1)) * size;
+        float chance = dice.next_range(0, 1);
+        float yaw = dice.next_range(0, 360);
+        float s = dice.next_range(p.small, p.big);
+        float d = density == null ? 1.0 : density(x, z);
+        if (chance >= d) continue;
+        // smaller at the edge of a patch, too
+        s *= 0.6 + 0.4 * min(d, 1);
+        float light = 1;
+        float dry = 0;
+        if (p.vary > 0) {
+            light = 1 + math.noise2(x * 0.07, z * 0.07, seed) * p.vary * 0.35 + (chance - 0.5) * p.vary * 0.2;
+            dry = max(math.noise2(x * 0.021, z * 0.021, seed + 7), 0) * p.vary;
+        }
+        out.push(x); out.push(height(x, z) - p.sink); out.push(z);
+        out.push(yaw); out.push(s);
+        out.push(light * (1 + dry * 0.35)); out.push(light * (1 + dry * 0.08)); out.push(light * (1 - dry * 0.3));
+    }
+    return out;
+}
+
+// --- all of it, around the camera -----------------------------------------------------------
+
+class Piece {
+    int cx, cz;
+    float x, z;                 // its middle
+    float[] places;             // until it is on the GPU
+    int count;
+    g3d.Copies copies;
+}
+
+class Layer {
+    Plant plant;
+    Field density;
+    int seed;
+    map[string]Piece pieces;
+    Piece[] wanted;             // to be made, the nearest last
+    int cx, cz;                 // where that was worked out
+    bool known;
+    g3d.Mesh near, far;
+    g3d.Material material;
+
+    void look_round(vec3.Vec3 eye, float size) {
+        int x = int(floor(eye.x / size));
+        int z = int(floor(eye.z / size));
+        if (known && x == cx && z == cz) return;
+        known = true;
+        cx = x; cz = z;
+        float reach = plant.fade + size * 0.75;
+        int n = int(ceil(reach / size));
+        for (string key : pieces.keys()) {
+            Piece p = pieces[key];
+            // a little further than it was made at, so that going to and fro costs nothing
+            if (hypot(p.x - eye.x, p.z - eye.z) > reach + size * 1.5) { drop(p); pieces.remove(key); }
+        }
+        wanted = [];
+        for (int j = z - n; j <= z + n; j++) for (int i = x - n; i <= x + n; i++) {
+            Piece p = Piece{.cx = i, .cz = j, .x = (i + 0.5) * size, .z = (j + 0.5) * size};
+            if (hypot(p.x - eye.x, p.z - eye.z) <= reach + size * 0.5 && !pieces.has(name(i, j))) wanted.push(p);
+        }
+        float ex = eye.x;
+        float ez = eye.z;
+        sort(wanted, fn(Piece a, Piece b) -> bool { return hypot(a.x - ex, a.z - ez) > hypot(b.x - ex, b.z - ez); });
+    }
+    void drop(Piece p) {
+        if (p.copies != null) g3d.free_copies(p.copies);
+        p.copies = null;
+        p.places = [];
+    }
+}
+string name(int cx, int cz) { return format("{} {}", cx, cz); }
+float hypot(float x, float z) { return sqrt(x * x + z * z); }
+
+class Cover {
+    Field height;
+    Layer[] layers;
+    float size;                 // of a piece of land, in metres
+    int budget;                 // tufts that one update tries to place, at most about
+    int seed;
+    vec3.Vec3 eye;
+
+    // `density`: how much of it grows at a place, 0 to 1. null: everywhere.
+    Layer add(Plant plant, Field density = null) {
+        Layer l = Layer{.plant = plant, .density = density, .seed = seed + layers.len * 101, .pieces = {}};
+        layers.push(l);
+        return l;
+    }
+
+    // Every frame: makes land that comes near, and forgets what is far away.
+    void update(vec3.Vec3 at) { grow(at, budget); }
+    // All that can be seen from here, at once.
+    void fill(vec3.Vec3 at) { grow(at, 1 << 40); }
+
+    void grow(vec3.Vec3 at, int tries) {
+        eye = at;
+        for (Layer l : layers) l.look_round(at, size);
+        for (Layer l : layers) {
+            int cost = max_int(int(l.plant.each * size * size), 1);
+            while (tries > 0 && l.wanted.len > 0) {
+                Piece p = l.wanted.pop();
+                p.places = places(l.plant, height, l.density, p.cx, p.cz, size, l.seed);
+                p.count = p.places.len / 8;
+                l.pieces[name(p.cx, p.cz)] = p;
+                tries -= cost;
+            }
+        }
+    }
+
+    // Inside a g3d pass, also one of begin_shadow or begin_mirror.
+    void draw() {
+        for (Layer l : layers) {
+            if (l.near == null) {
+                l.near = l.plant.near.mesh();
+                l.far = l.plant.far == null ? l.near : l.plant.far.mesh();
+                l.material = g3d.material(255, 255, 255);
+                l.material.specular = 0.06;
+                l.material.glow = l.plant.glow;
+            }
+            float switched = l.plant.fade * 0.4;
+            for (string key, Piece p : l.pieces) {
+                if (p.count == 0) continue;
+                if (p.copies == null) { p.copies = g3d.copies(p.places); p.places = []; }
+                bool close = hypot(p.x - eye.x, p.z - eye.z) < switched;
+                g3d.draw_copies(close ? l.near : l.far, p.copies, l.material, l.plant.sway, l.plant.fade);
+            }
+        }
+    }
+
+    // How many tufts there are now, and whether some are still to come.
+    int count() { int n = 0; for (Layer l : layers) for (string key, Piece p : l.pieces) n += p.count; return n; }
+    bool growing() { for (Layer l : layers) if (!l.known || l.wanted.len > 0) return true; return false; }
+
+    // The land has changed: grows again.
+    void clear() {
+        for (Layer l : layers) {
+            for (string key, Piece p : l.pieces) l.drop(p);
+            l.pieces = {};
+            l.wanted = [];
+            l.known = false;
+        }
+    }
+    // Also takes the meshes off the GPU. It can be used again all the same.
+    void free() {
+        clear();
+        for (Layer l : layers) {
+            if (l.near != null) { g3d.free_mesh(l.near); if (l.plant.far != null) g3d.free_mesh(l.far); }
+            l.near = null;
+            l.far = null;
+        }
+    }
+}
+int max_int(int a, int b) { return a > b ? a : b; }
+
+Cover cover(Field height, float size = 12, int budget = 1500, int seed = 1) {
+    return Cover{.height = height, .size = size, .budget = budget, .seed = seed, .layers = []};
+}

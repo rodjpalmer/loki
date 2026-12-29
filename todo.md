@@ -37,15 +37,14 @@ For all steps:
 Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
 
 - [ ] Grid to 3D: floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
-- [ ] Billboards in `sdl:g3d`: camera-facing quads showing one frame of a sprite sheet, with both **cylindrical (Y-locked)** mode for upright enemies/pickups/plants and **spherical** mode for explosions/flares. Cut-outs already write depth and cast shadows in the solid pass, but only texels with an alpha of exactly 0 are left out, so with mipmaps the edges grow solid far away: give `Material` a cut-off (about 0.5), for the leaves of `std:foliage` too.
+- [ ] Billboards in `sdl:g3d`: camera-facing quads showing one frame of a sprite sheet, with both **cylindrical (Y-locked)** mode for upright enemies/pickups/plants and **spherical** mode for explosions/flares. Cut-outs write depth and cast shadows in the solid pass; `Material.cut` keeps their edges right with mipmaps.
 - [ ] Sort transparent `sdl:g3d` draws back to front: needed for see-through billboards (smoke, soft explosions, ghosts, halos) and glass. Only a material's own alpha below 255 blends now; one with a soft texture has to be able to ask for it.
 - [ ] `std:sky`: panoramas for `g3d.environment()`: day to night with sun and clouds, stars and nebulae, alien moons. Starts from the skies of `noise_fly` and `speed`.
 
-### Ground cover, water and snow (doesn't wait for the sprites)
+### Water and snow (doesn't wait for the sprites)
 
 As GPU effects like those of `sdl:g3d` now: a game that doesn't use them pays nothing. Try them in `noise_fly` and `examples/3d/playground.loki`.
 
-- [ ] Grass, rushes, reeds and flowers on the ground: many instances around the camera, placed by seed and a density function, fading out with distance, bending in the wind and away from the player. Blades as geometry, or cards with the cut-out textures of `std:foliage`. Needs instanced drawing in `sdl:g3d`; `sdl:gpu` has it.
 - [ ] Water surfaces: waves that move, reflection and fresnel, clearer where it is shallow, foam along the shore, and rings from a splash.
 - [ ] Snow, sand, moss and wetness that lie on whatever faces up, by one amount from 0 to 1, on any material.
 
@@ -58,6 +57,39 @@ As GPU effects like those of `sdl:g3d` now: a game that doesn't use them pays no
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
+
+## Real-world GIS, ecology & procedural fauna
+
+Turn real-world open geospatial and biodiversity data into offline, zero-asset game worlds, complete with procedural flora, soundscapes, and rigged CSG wildlife.
+
+### Data pipeline & country-by-country providers (`std:geo` / `tools/loki-geo`)
+
+- [ ] **Global backbone (works anywhere on Earth):**
+  - Elevation: AWS Open Terrain Tiles (Terrarium PNGs) / Copernicus GLO-30 (~30 m global DEM).
+  - Vectors: OpenStreetMap (Overpass API, or static PMTiles / Overture Maps) for roads, waterways, parks, trails, POIs, and building footprints/levels.
+  - Land cover: ESA WorldCover (10 m global classification) mapped to a fixed game biome enum (`Water`, `Forest`, `Scrub`, `Grass`, `Desert`, `Snow`, `Urban`, `Wetland`, `Rock`) feeding `std:shiny.biome(...)`.
+  - Biodiversity: GBIF and iNaturalist REST APIs queried by bounding box for ranked local flora & fauna species.
+- [ ] **Country provider registry (ISO-3166) over 4 shared protocol adapters:**
+  - Build 4 reusable adapters: XYZ/Slippy raster tiles, OGC API Features / WFS (GeoJSON), ArcGIS REST FeatureServer, and Darwin Core / ALA JSON.
+  - Add declarative per-country configs (e.g. `AU` ELVIS + Atlas of Living Australia, `US` USGS 3DEP, `GB` DEFRA LiDAR + OS OpenData + NBN Atlas, `NZ` LINZ, `EU` INSPIRE, `JP` GSI) with per-layer priority and automatic fallback to `GLOBAL`.
+  - Each provider declares its `loki:bastion` host allowlist and required attribution string (`© OpenStreetMap contributors`, `CC BY 4.0`, etc.).
+  - Request `EPSG:4326` server-side (`srsName` / `outSR`) and project to local tangent-plane meters `(x, z)` in Loki so no external projection library (`PROJ`) is needed.
+- [ ] **Offline Region Packs (`.zip` / `loki:data` cache):**
+  - Fetch and normalize a bounding box once into a self-contained pack (`heightmap` `f32[]`, `landcover` `u8[]`, local-meter `vectors` for `g3d.Builder` / `loki:csg` extrusion, ranked `ecology` table, and `meta.json` with credits). Games load the cached pack offline at 60 FPS and never hit live APIs per frame.
+- [ ] **Taxonomy → procedural flora & bio-soundscapes:**
+  - Map botanical families/genera from `ecology` to `std:foliage` presets and regional palettes (`Pinaceae` → `pine`, `Fagaceae` → `oak`, `Arecaceae` → `palm`, `Polypodiopsida` → `fern`, `Myrtaceae` → eucalyptus-tuned tall trees).
+  - Map local birds, frogs, and insects to `loki:audio` ambient bio-soundscapes.
+
+### Procedural CSG animals & articulated rigging (`std:fauna` + `std:rig`)
+
+- [ ] **CSG body-plan generator (`std:fauna` over `loki:csg`):**
+  - Approximate real animals from taxonomic traits (size, proportions, limb count, neck/tail/ear/horn/beak/wing/fin flags, coat/plumage palette and markings via `std:shiny` or vertex gradients) using a small set of parametric biological body plans: **quadruped** (mammal), **biped / avian** (bird), **aquatic** (fish/marine), **sprawling** (reptile/amphibian), and **arthropod** (insect/spider).
+  - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
+- [ ] **Articulated rig & procedural animal locomotion (`std:rig`):**
+  - Hierarchical parent-child bone tree outputting world transforms (or 4x4 matrices to `sdl:g3d` if non-uniform parent scale is used) so multi-part CSG animals pose cleanly without `.gltf` skinning.
+  - Procedural gait & motion controllers per body plan: quadruped walk/trot/gallop with spine pitch, bird wing-flap/glide/hop, fish/snake sinusoidal spine wave, insect tripod gait, plus 2-bone limb IK to plant feet onto `heightmap` terrain, look-at head tracking, and idle breathing/tail sway.
+- [ ] **Ecological spawning & wildlife behaviours:**
+  - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
 ## Language and VM
 

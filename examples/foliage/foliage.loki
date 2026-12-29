@@ -198,6 +198,7 @@ g3d.Material leaf_material(string sp_name, foliage.LeafStyle active_style) {
     }
     if (use_textures && tex_ready && active_style == .Cards) {
         g3d.Material m = g3d.textured(leaf_card_tex);
+        m.cut = 0.5;
         m.r = 255; m.g = 255; m.b = 255;
         m.smooth = true;
         m.specular = 0.08;
@@ -205,6 +206,7 @@ g3d.Material leaf_material(string sp_name, foliage.LeafStyle active_style) {
     }
     if (use_textures && tex_ready && active_style == .Fronds) {
         g3d.Material m = g3d.textured(frond_tex);
+        m.cut = 0.5;
         m.r = 255; m.g = 255; m.b = 255;
         m.smooth = true;
         m.specular = 0.12;

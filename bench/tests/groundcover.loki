@@ -1,0 +1,74 @@
+// std:groundcover without a window: shapes, places, and which land there is.
+import "std:groundcover";
+import "std:vec3";
+
+float hill(float x, float z) { return x * 0.1; }
+bool same(float[] a, float[] b) {
+    if (a.len != b.len) return false;
+    for (int i = 0; i < a.len; i++) if (a[i] != b[i]) return false;
+    return true;
+}
+
+test "every plant is a sound mesh that stands on the ground" {
+    groundcover.Plant[] all = [groundcover.grass(), groundcover.lawn(), groundcover.dry_grass(), groundcover.rushes(), groundcover.reeds(),
+        groundcover.wheat(), groundcover.flowers(), groundcover.clover(), groundcover.heather(), groundcover.seagrass(), groundcover.fibres()];
+    for (groundcover.Plant p : all) {
+        assert(p.each > 0 && p.fade > 0 && p.small > 0 && p.big >= p.small);
+        for (groundcover.Shape s : [p.near, p.far]) {
+            if (s == null) continue;
+            assert(s.vertices.len % 12 == 0 && s.indices.len % 3 == 0 && s.indices.len > 0);
+            for (int i : s.indices) assert(i >= 0 && i < s.vertices.len / 12);
+            for (int i = 0; i < s.vertices.len; i += 12) {
+                assert(s.vertices[i + 1] >= 0 && s.vertices[i + 1] < 3);
+                vec3.Vec3 n = vec3.of(s.vertices[i + 3], s.vertices[i + 4], s.vertices[i + 5]);
+                assert(abs(n.length() - 1) < 0.001 && n.y > 0, "lit from above");
+            }
+        }
+        if (p.far != null) assert(p.far.indices.len < p.near.indices.len);
+    }
+}
+
+test "places follow from the seed" {
+    groundcover.Plant g = groundcover.grass();
+    float[] a = groundcover.places(g, hill, null, 3, -2, 10);
+    assert(a.len == 900 * 8);
+    assert(same(a, groundcover.places(g, hill, null, 3, -2, 10)));
+    assert(!same(a, groundcover.places(g, hill, null, 3, -2, 10, 2)));
+    for (int i = 0; i < a.len; i += 8) {
+        assert(a[i] >= 30 && a[i] <= 40 && a[i + 2] >= -20 && a[i + 2] <= -10);
+        assert(abs(a[i + 1] - (a[i] * 0.1 - g.sink)) < 0.0001);
+        assert(a[i + 4] >= g.small && a[i + 4] <= g.big);
+    }
+}
+
+test "densities" {
+    groundcover.Plant g = groundcover.grass();
+    groundcover.Field shore = groundcover.between(hill, 1, 2, 0.1);
+    assert(shore(15, 0) == 1 && shore(5, 0) == 0 && shore(25, 0) == 0);
+    assert(groundcover.gentle(hill, 0.7)(0, 0) == 1 && groundcover.gentle(hill, 0.05)(0, 0) == 0);
+    assert(groundcover.both(shore, shore)(15, 0) == 1 && groundcover.except(shore, shore)(15, 0) == 0);
+    assert(groundcover.places(g, hill, shore, 0, 0, 9).len == 0);
+    float low = 0; float high = 0;
+    for (int i = 0; i < 2000; i++) {
+        low += groundcover.patches(10, 0.2)(i * 3.7, i % 45 * 11.3) / 2000;
+        high += groundcover.patches(10, 0.8)(i * 3.7, i % 45 * 11.3) / 2000;
+    }
+    assert(low < 0.4 && high > 0.6, format("{} {}", low, high));
+}
+
+test "land comes and goes with the eye" {
+    groundcover.Cover c = groundcover.cover(hill, 10, 500);
+    c.add(groundcover.grass() with { each = 1, fade = 30 });
+    assert(c.growing());
+    c.update(vec3.zero());
+    int some = c.count();
+    assert(some > 0 && some <= 600 && c.growing(), "a few at a time");
+    for (int i = 0; i < 40; i++) c.update(vec3.zero());
+    int all = c.count();
+    assert(!c.growing() && all > 2800, format("{}", all));        // a disc of 30 m
+    c.fill(vec3.of(500, 0, 0));
+    assert(!c.growing() && abs(c.count() - all) < all * 0.2, format("{} {}", c.count(), all));
+    c.fill(vec3.of(503, 0, 0));
+    c.clear();
+    assert(c.count() == 0 && c.growing());
+}

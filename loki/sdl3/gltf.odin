@@ -201,6 +201,7 @@ gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string
 			b = i64(clamp(pbr.base_color_factor[2], 0, 1) * 255 + 0.5)
 			a = i64(clamp(pbr.base_color_factor[3], 0, 1) * 255 + 0.5)
 			if mat.alpha_mode == .opaque do a = 255
+			if mat.alpha_mode == .mask do loki.struct_set(m, "cut", loki.float_value(f64(mat.alpha_cutoff)))
 			rough := clamp(f64(pbr.roughness_factor), 0, 1)
 			spec = (1.0 - rough) * 0.6
 			shine = 8.0 + (1.0 - rough) * 88.0
