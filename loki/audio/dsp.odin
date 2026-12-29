@@ -49,6 +49,12 @@ Timbre :: struct {
 	fm_ops:         [4]FM_Op_Spec,
 	// Karplus-Strong string parameters (used when mode == .String)
 	ks:             KS_Spec,
+	// Modal percussion parameters (used when mode == .Modal)
+	modal:          Modal_Spec,
+	// PhISEM stochastic particle parameters (used when mode == .Particle)
+	particle:       Particle_Spec,
+	// Metallic cymbal / hi-hat parameters (used when mode == .Cymbal)
+	cymbal:         Cymbal_Spec,
 	// Amp ADSR
 	attack:         f32,
 	decay:          f32,
@@ -128,6 +134,37 @@ Synth_Voice :: struct {
 	ks_energy:    f32,
 	ks_released:  bool,
 	ks_noise_reg: u32,
+
+	// Modal percussion state (8 coupled-form damped resonators)
+	mod_re:       [MODAL_MODES]f32,
+	mod_im:       [MODAL_MODES]f32,
+	mod_time:     f32,
+	mod_env:      f32,
+	mod_exc_len:  f32,
+	mod_exc_pos:  f32,
+	mod_exc_lp:   f32,
+	mod_snare_lp: f32,
+	mod_snare_hp: f32,
+	mod_released: bool,
+
+	// PhISEM particle synthesis state
+	part_energy:   f32,
+	part_snd_env:  f32,
+	part_time:     f32,
+	part_ic1:      [3]f32,
+	part_ic2:      [3]f32,
+	part_released: bool,
+
+	// Metallic cymbal / hi-hat state (allpass buffers live in Synth.cym_lines[cym_slot])
+	cym_slot:     int,
+	cym_phase:    [6]f32,
+	cym_env:      f32,
+	cym_ping_env: f32,
+	cym_bp_ic1:   f32,
+	cym_bp_ic2:   f32,
+	cym_hp_ic1:   f32,
+	cym_hp_ic2:   f32,
+	cym_released: bool,
 
 	// Filter state: 4-pole ladder stages + 2-pole SVF state
 	ladder:       [4]f32,
@@ -249,8 +286,14 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	reuse := v.active && v.track == track_idx && timbre.mono && v.timbre.mode == timbre.mode
 	if !v.active {
 		v.ks_slot = -1
-	} else if timbre.mode != .String && v.ks_slot >= 0 {
-		ks_release_line(s, &v.ks_slot)
+		v.cym_slot = -1
+	} else {
+		if timbre.mode != .String && v.ks_slot >= 0 {
+			ks_release_line(s, &v.ks_slot)
+		}
+		if timbre.mode != .Cymbal && v.cym_slot >= 0 {
+			cym_release_line(s, &v.cym_slot)
+		}
 	}
 	v.active = true
 	v.track = track_idx
@@ -292,6 +335,12 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		}
 	} else if timbre.mode == .String {
 		ks_excite(s, v)
+	} else if timbre.mode == .Modal {
+		modal_start(s, v)
+	} else if timbre.mode == .Particle {
+		particle_start(s, v)
+	} else if timbre.mode == .Cymbal {
+		cymbal_start(s, v)
 	}
 	v.arp_step = 0
 	v.vib_phase = 0
@@ -316,6 +365,18 @@ voice_release :: proc(v: ^Synth_Voice) {
 	}
 	if v.timbre.mode == .String {
 		v.ks_released = true
+		return
+	}
+	if v.timbre.mode == .Modal {
+		v.mod_released = true
+		return
+	}
+	if v.timbre.mode == .Particle {
+		v.part_released = true
+		return
+	}
+	if v.timbre.mode == .Cymbal {
+		v.cym_released = true
 		return
 	}
 	if v.stage == .Off || v.stage == .Release do return
@@ -466,6 +527,27 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 	case .String:
 		alive: bool
 		x, alive = ks_voice_render(s, v, pitch)
+		if !alive {
+			v.active = false
+			return 0
+		}
+	case .Modal:
+		alive: bool
+		x, alive = modal_voice_render(v, pitch)
+		if !alive {
+			v.active = false
+			return 0
+		}
+	case .Particle:
+		alive: bool
+		x, alive = particle_voice_render(v, pitch)
+		if !alive {
+			v.active = false
+			return 0
+		}
+	case .Cymbal:
+		alive: bool
+		x, alive = cymbal_voice_render(s, v, pitch)
 		if !alive {
 			v.active = false
 			return 0

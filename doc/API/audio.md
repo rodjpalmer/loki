@@ -1,6 +1,6 @@
-# API — `loki:audio` (Dynamic Music Engine & Analog / 4-Op FM / Karplus-Strong Synth)
+# API — `loki:audio` (Dynamic Music Engine & Multi-Engine Physical/FM/Analog Synth)
 
-A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports three synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, and **Karplus-Strong physical string modeling** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
+A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports six synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, **Karplus-Strong string & drum modeling**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourines, chimes, rainstick), and **dispersive metallic cymbals & hi-hats** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `percussion.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
 
 How to use it: [HOWTO — music and synth](../HOWTO/music-synth.md).
 
@@ -25,12 +25,15 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 
 | `audio.Instrument` | Notes |
 |---|---|
-| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), or `String` (Karplus-Strong) |
+| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), `String` (Karplus-Strong), `Modal`, `Particle` (PhISEM), or `Cymbal` |
 | `Osc osc1`, `Osc osc2`, `Osc osc3` | Three independent oscillators (`wave`, `level`, `semi`, `detune` in cents, `duty`, `table`) |
 | `Wave wave`, `float duty`, `float[] table` | Legacy single-oscillator shorthand (maps to `osc1`) |
 | `int fm_algorithm` | 4-op FM routing topology (`0..7`, used when `mode == .FM`) |
 | `FmOp op1`, `op2`, `op3`, `op4` | Four FM operators (`wave`, `ratio`, `detune`, `level`, `attack`, `decay`, `sustain`, `release`, `feedback`, `velocity_sens`) |
-| `float ks_decay`, `ks_damping`, `ks_brightness`, `ks_pick_pos`, `ks_release_damp`, `ks_sustain_drive` | Karplus-Strong physical string parameters (used when `mode == .String`) |
+| `float ks_decay`, `ks_damping`, `ks_brightness`, `ks_pick_pos`, `ks_release_damp`, `ks_sustain_drive`, `ks_drum_blend` | Karplus-Strong physical string & drum-blend parameters (`mode == .String`) |
+| `ModalBody modal_body`, `float modal_decay`, `modal_hardness`, `modal_damping`, `modal_strike_pos`, `modal_inharmonicity`, `modal_pitch_drop`, `modal_pitch_time`, `modal_snare`, `modal_release_damp` | 8-mode physical percussion parameters (`mode == .Modal`) |
+| `ParticleKind particle_kind`, `float particle_decay`, `particle_density`, `particle_resonance`, `particle_brightness` | PhISEM stochastic particle parameters (`mode == .Particle`) |
+| `float cymbal_decay`, `cymbal_tone`, `cymbal_shimmer`, `cymbal_choke` | Dispersive metallic cymbal & hi-hat parameters (`mode == .Cymbal`) |
 | `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`) |
 | `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
 | `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
@@ -78,6 +81,7 @@ Extended Karplus-Strong waveguide synthesis with Jaffe-Smith fractional delay in
 | `ks_pick_pos` | `0.04..0.50` (`0.22`) | Pluck location along the string (`0.5` = warm middle, `0.08` = sharp near bridge) |
 | `ks_release_damp` | `0..1` (`0.65`) | Extra damping applied on `release()` / note-off (finger muting) |
 | `ks_sustain_drive` | `0..1` (`0.0`) | Continuous gentle noise excitation while held (bowed / e-bow string pad) |
+| `ks_drum_blend` | `0..1` (`0.0`) | Karplus-Strong 1983 drum mode: probabilistic loop sign-flip (`0` = string, `1` = snare/drumhead) |
 
 | Signature | Notes |
 |---|---|
@@ -87,6 +91,36 @@ Extended Karplus-Strong waveguide synthesis with Jaffe-Smith fractional delay in
 | `Instrument ks_harp()` | Concert harp with long shimmering ring |
 | `Instrument ks_bass()` | Fingerstyle plucked bass guitar |
 | `Instrument ks_koto()` | Crisp near-bridge koto / harpsichord |
+| `Instrument ks_snare()` | Karplus-Strong drum-blend snare / hand drum |
+| `Instrument ks_tabla()` | Karplus-Strong damped pitched tabla / hand drum |
+
+## Physical Percussion: Modal, PhISEM Particles & Metallic Cymbals
+
+### Modal Synthesis (`SynthMode.Modal`)
+8-mode coupled-form damped resonator bank supporting `ModalBody.Membrane` (circular drumhead Bessel zeros), `ModalBody.Bar` (Euler–Bernoulli mallet bar), `ModalBody.Plate` (metallic plate), and `ModalBody.Bell` (bronze bell partials), with mallet hardness shaping, strike-position mode weighting, tension pitch-drop, snare-wire rattle, and hand-mute release damping.
+
+| Signature | Notes |
+|---|---|
+| `Instrument modal_instrument(ModalBody body = .Membrane, float decay = 0.45, float hardness = 0.65, float damping = 0.45)` | Custom 8-mode physical percussion instrument |
+| `Instrument modal_kick()`, `modal_snare()`, `modal_tom()`, `modal_timpani()`, `modal_conga()` | Physical membrane drums (kick, wire-rattled snare, rack/floor tom, kettledrum, conga) |
+| `Instrument modal_marimba()`, `modal_vibraphone()`, `modal_woodblock()` | Euler–Bernoulli mallet bars & wooden blocks |
+| `Instrument modal_cowbell()`, `modal_bell()` | Struck metallic plate cowbell & deep bronze bell / gong |
+
+### PhISEM Stochastic Particle Modeling (`SynthMode.Particle`)
+Models granular percussion as Poisson-distributed particle collisions exciting resonant shell/jingle filters (`ParticleKind`: `Shaker`, `Tambourine`, `Cabasa`, `Chimes`, `Rainstick`).
+
+| Signature | Notes |
+|---|---|
+| `Instrument particle_instrument(ParticleKind kind = .Shaker, float decay = 0.22, float density = 0.35, float resonance = 0.72)` | Custom PhISEM granular percussion |
+| `Instrument phisem_maraca()`, `phisem_tambourine()`, `phisem_cabasa()`, `phisem_chimes()`, `phisem_rainstick()` | Dry bean maraca, jingle tambourine, metal-bead cabasa, pitched wind chimes, and rainstick |
+
+### Dispersive Metallic Cymbals & Hi-Hats (`SynthMode.Cymbal`)
+6-oscillator inharmonic bronze partial cluster + sizzle noise + 4-stage prime-length allpass dispersion + bronze body & sizzle shaping with clean foot-choke on `release()`.
+
+| Signature | Notes |
+|---|---|
+| `Instrument cymbal_instrument(float decay = 0.45, float tone = 0.65, float shimmer = 0.55)` | Custom metallic cymbal / hi-hat |
+| `Instrument cymbal_hihat_closed()`, `cymbal_hihat_open()`, `cymbal_ride()`, `cymbal_crash()` | Tight closed hat, pedal-chokeable open hat, glassy ride, and blooming crash |
 
 ## Live Playing & Per-Track Mixer
 

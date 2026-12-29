@@ -32,10 +32,12 @@ MODULE :: `
 // wave samples/loops (WAV/OGG), Standard MIDI & inline MIDI snippets, dynamic
 // vertical layers & quantized transitions, analog resonant filter, distortion & reverb.
 
-enum Wave       { Square, Saw, Triangle, Sine, Noise, Table, Off }
-enum FilterMode { LowPass24, LowPass12, BandPass, HighPass }
-enum Quantize   { Immediate, Beat, Bar }
-enum SynthMode  { Analog, FM, String }
+enum Wave         { Square, Saw, Triangle, Sine, Noise, Table, Off }
+enum FilterMode   { LowPass24, LowPass12, BandPass, HighPass }
+enum Quantize     { Immediate, Beat, Bar }
+enum SynthMode    { Analog, FM, String, Modal, Particle, Cymbal }
+enum ModalBody    { Membrane, Bar, Plate, Bell }
+enum ParticleKind { Shaker, Tambourine, Cabasa, Chimes, Rainstick }
 
 class Osc {
     Wave    wave;             // Square, Saw, Triangle, Sine, Noise, Table, Off
@@ -89,13 +91,39 @@ class Instrument {
     FmOp    op3;
     FmOp    op4;
 
-    // Karplus-Strong physical string parameters (SynthMode.String)
+    // Karplus-Strong physical string / drum parameters (SynthMode.String)
     float   ks_decay;         // loop feedback at C4 (0.85..0.9998; default 0.996)
     float   ks_damping;       // string stiffness / HF absorption (0..1; default 0.35)
     float   ks_brightness;    // pluck burst brightness (0..1; default 0.75)
     float   ks_pick_pos;      // pluck point along string (0.04..0.50; default 0.22)
     float   ks_release_damp;  // finger-lift damping on release (0..1; default 0.65)
     float   ks_sustain_drive; // continuous bow/e-bow sustain excitation (0..1; default 0)
+    float   ks_drum_blend;    // Karplus-Strong 1983 drum mode sign-flip blend (0 = string, 1 = snare/drum)
+
+    // Modal physical percussion parameters (SynthMode.Modal)
+    ModalBody modal_body;          // Membrane, Bar, Plate, Bell
+    float     modal_decay;         // fundamental decay in seconds (0.03..6.0)
+    float     modal_hardness;      // mallet/stick hardness (0 = soft felt, 1 = hard stick)
+    float     modal_damping;       // high-mode damping (0..1)
+    float     modal_strike_pos;    // strike point (0.05 = rim .. 0.50 = center)
+    float     modal_inharmonicity; // modal frequency ratio warp (-0.5..1.5)
+    float     modal_pitch_drop;    // drumhead impact pitch drop in semitones (0..36)
+    float     modal_pitch_time;    // pitch-drop time constant in seconds (0.005..0.25)
+    float     modal_snare;         // snare-wire rattle mix (0..1)
+    float     modal_release_damp;  // hand-mute damping on release (0..1)
+
+    // PhISEM stochastic particle parameters (SynthMode.Particle)
+    ParticleKind particle_kind;       // Shaker, Tambourine, Cabasa, Chimes, Rainstick
+    float        particle_decay;      // shake energy decay in seconds (0.04..4.0)
+    float        particle_density;    // collision grain rate (0.02..1.0)
+    float        particle_resonance;  // shell/jingle resonator Q (0.1..0.99)
+    float        particle_brightness; // tonal brightness (0..1)
+
+    // Metallic cymbal / hi-hat parameters (SynthMode.Cymbal)
+    float   cymbal_decay;     // metallic ring decay in seconds (0.03..5.0)
+    float   cymbal_tone;      // bronze pitch/brightness center (0..1)
+    float   cymbal_shimmer;   // sizzle noise vs metallic partials (0..1)
+    float   cymbal_choke;     // release choke speed (0..1; high for hi-hats)
 
     // Amp ADSR (Analog)
     float   attack;           // seconds to full level
@@ -160,6 +188,36 @@ extern Instrument ks_nylon();                               // warm classical ny
 extern Instrument ks_harp();                                // concert harp with long shimmer
 extern Instrument ks_bass();                                // fingerstyle plucked bass guitar
 extern Instrument ks_koto();                                // crisp near-bridge koto / harpsichord
+extern Instrument ks_snare();                               // Karplus-Strong 1983 drum-blend snare
+extern Instrument ks_tabla();                               // Karplus-Strong damped hand drum / tabla
+
+// --- Modal Percussion Constructors & Presets (Membranes, Bars, Plates, Bells) ---
+extern Instrument modal_instrument(ModalBody body = .Membrane, float decay = 0.45, float hardness = 0.65, float damping = 0.45);
+extern Instrument modal_kick();                             // physical membrane kick drum
+extern Instrument modal_snare();                            // acoustic snare drum with wire rattle
+extern Instrument modal_tom();                              // resonant rack/floor tom
+extern Instrument modal_timpani();                          // orchestral kettledrum / timpani
+extern Instrument modal_conga();                            // hand-struck conga / bongo
+extern Instrument modal_marimba();                          // rosewood marimba (Euler-Bernoulli bar)
+extern Instrument modal_vibraphone();                       // shimmering metallic vibraphone
+extern Instrument modal_woodblock();                        // crisp woodblock / clave
+extern Instrument modal_cowbell();                          // metallic cowbell / agogo
+extern Instrument modal_bell();                             // deep bronze bell / gong
+
+// --- PhISEM Particle Percussion Constructors & Presets (Shakers, Chimes, Foley) ---
+extern Instrument particle_instrument(ParticleKind kind = .Shaker, float decay = 0.22, float density = 0.35, float resonance = 0.72);
+extern Instrument phisem_maraca();                          // crisp dry bean shaker
+extern Instrument phisem_tambourine();                      // bright metallic jingles + skin tap
+extern Instrument phisem_cabasa();                          // dense metal-bead scrape
+extern Instrument phisem_chimes();                          // shimmering pitched wind chimes
+extern Instrument phisem_rainstick();                       // cascading granular rainstick
+
+// --- Dispersive Metallic Cymbal & Hi-Hat Constructors & Presets ---
+extern Instrument cymbal_instrument(float decay = 0.45, float tone = 0.65, float shimmer = 0.55);
+extern Instrument cymbal_hihat_closed();                    // tight crisp closed hi-hat
+extern Instrument cymbal_hihat_open();                      // sizzling open hi-hat (chokes on release)
+extern Instrument cymbal_ride();                            // glassy bronze ride cymbal
+extern Instrument cymbal_crash();                           // lush blooming crash cymbal
 
 extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
 extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
@@ -289,6 +347,7 @@ shutdown :: proc() {
 	delete(syn.timbre_defined)
 	delete(syn.voices)
 	delete(syn.ks_lines)
+	delete(syn.cym_lines)
 	delete(syn.sample_voices)
 	delete(syn.midi_players)
 	delete(syn.events)
@@ -341,6 +400,7 @@ Synth :: struct {
 	timbre_defined: [dynamic]bool,
 	voices:         [dynamic]Synth_Voice,
 	ks_lines:       [dynamic]KS_Line,
+	cym_lines:      [dynamic]Cymbal_Line,
 	samples:        [dynamic]Sample_Data,
 	sample_voices:  [dynamic]Sample_Voice,
 	midi_clips:     [dynamic]Midi_Clip_Data,
@@ -394,6 +454,7 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.timbre_defined = make([dynamic]bool, 0, 32, a)
 	s.voices         = make([dynamic]Synth_Voice, 0, 64, a)
 	s.ks_lines       = make([dynamic]KS_Line, 0, 16, a)
+	s.cym_lines      = make([dynamic]Cymbal_Line, 0, 16, a)
 	s.samples        = make([dynamic]Sample_Data, 0, 16, a)
 	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
 	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
@@ -487,6 +548,7 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	}
 	nv: Synth_Voice
 	nv.ks_slot = -1
+	nv.cym_slot = -1
 	voice_start(s, &nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 	nv.arp = tr.arp
 	append(&s.voices, nv)
@@ -562,6 +624,26 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "ks_pick_pos", t.ks.pick_pos)
 	set_f(v, "ks_release_damp", t.ks.release_damp)
 	set_f(v, "ks_sustain_drive", t.ks.sustain_drive)
+	set_f(v, "ks_drum_blend", t.ks.drum_blend)
+	loki.struct_set(v, "modal_body", loki.int_value(i64(t.modal.body)))
+	set_f(v, "modal_decay", t.modal.decay)
+	set_f(v, "modal_hardness", t.modal.hardness)
+	set_f(v, "modal_damping", t.modal.damping)
+	set_f(v, "modal_strike_pos", t.modal.strike_pos)
+	set_f(v, "modal_inharmonicity", t.modal.inharmonicity)
+	set_f(v, "modal_pitch_drop", t.modal.pitch_drop)
+	set_f(v, "modal_pitch_time", t.modal.pitch_time)
+	set_f(v, "modal_snare", t.modal.snare)
+	set_f(v, "modal_release_damp", t.modal.release_damp)
+	loki.struct_set(v, "particle_kind", loki.int_value(i64(t.particle.kind)))
+	set_f(v, "particle_decay", t.particle.decay)
+	set_f(v, "particle_density", t.particle.density)
+	set_f(v, "particle_resonance", t.particle.resonance)
+	set_f(v, "particle_brightness", t.particle.brightness)
+	set_f(v, "cymbal_decay", t.cymbal.decay)
+	set_f(v, "cymbal_tone", t.cymbal.tone)
+	set_f(v, "cymbal_shimmer", t.cymbal.shimmer)
+	set_f(v, "cymbal_choke", t.cymbal.choke)
 	set_f(v, "attack", t.attack)
 	set_f(v, "decay", t.decay)
 	set_f(v, "sustain", t.sustain)
@@ -668,6 +750,83 @@ bind_natives :: proc(vm: ^loki.VM) {
 	})
 	loki.vm_bind(vm, "loki_audio.ks_koto", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return make_instrument_value(vm, preset_ks_koto())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_snare", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_snare())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_tabla", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_tabla())
+	})
+	// Modal percussion
+	loki.vm_bind(vm, "loki_audio.modal_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		body := Modal_Body(clamp(a[0].i, 0, i64(Modal_Body.Bell)))
+		return make_instrument_value(vm, default_modal_timbre(body, num(a[1]), num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.modal_kick", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_kick())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_snare", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_snare())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_tom", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_tom())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_timpani", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_timpani())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_conga", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_conga())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_marimba", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_marimba())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_vibraphone", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_vibraphone())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_woodblock", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_woodblock())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_cowbell", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_cowbell())
+	})
+	loki.vm_bind(vm, "loki_audio.modal_bell", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_modal_bell())
+	})
+	// PhISEM particle percussion
+	loki.vm_bind(vm, "loki_audio.particle_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		kind := Particle_Kind(clamp(a[0].i, 0, i64(Particle_Kind.Rainstick)))
+		return make_instrument_value(vm, default_particle_timbre(kind, num(a[1]), num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.phisem_maraca", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_phisem_maraca())
+	})
+	loki.vm_bind(vm, "loki_audio.phisem_tambourine", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_phisem_tambourine())
+	})
+	loki.vm_bind(vm, "loki_audio.phisem_cabasa", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_phisem_cabasa())
+	})
+	loki.vm_bind(vm, "loki_audio.phisem_chimes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_phisem_chimes())
+	})
+	loki.vm_bind(vm, "loki_audio.phisem_rainstick", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_phisem_rainstick())
+	})
+	// Dispersive metallic cymbals & hi-hats
+	loki.vm_bind(vm, "loki_audio.cymbal_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, default_cymbal_timbre(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.cymbal_hihat_closed", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_cymbal_hihat_closed())
+	})
+	loki.vm_bind(vm, "loki_audio.cymbal_hihat_open", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_cymbal_hihat_open())
+	})
+	loki.vm_bind(vm, "loki_audio.cymbal_ride", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_cymbal_ride())
+	})
+	loki.vm_bind(vm, "loki_audio.cymbal_crash", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_cymbal_crash())
 	})
 	bind(vm, "loki_audio.set_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		tr, ok := track_index(vm, a[0])
@@ -1730,7 +1889,7 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 	fm, _ := loki.struct_field(v, "filter_mode")
 	mono_v, _ := loki.struct_field(v, "mono")
 	t := Timbre{
-		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(Synth_Mode.String))),
+		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(Synth_Mode.Cymbal))),
 		fm_algorithm   = int(clamp(loki.as_int(algo_v), 0, 7)),
 		attack         = max(f(v, "attack"), 0),
 		decay          = max(f(v, "decay"), 0),
@@ -1809,6 +1968,47 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		pick_pos      = clamp(ks_pp if ks_pp > 0 else 0.22, 0.04, 0.50),
 		release_damp  = clamp(f(v, "ks_release_damp"), 0, 1),
 		sustain_drive = clamp(f(v, "ks_sustain_drive"), 0, 1),
+		drum_blend    = clamp(f(v, "ks_drum_blend"), 0, 1),
+	}
+
+	// Modal percussion fields
+	mb_v, _ := loki.struct_field(v, "modal_body")
+	m_dec := f(v, "modal_decay")
+	m_sp  := f(v, "modal_strike_pos")
+	m_pt  := f(v, "modal_pitch_time")
+	t.modal = Modal_Spec{
+		body          = Modal_Body(clamp(loki.as_int(mb_v), 0, i64(Modal_Body.Bell))),
+		decay         = clamp(m_dec if m_dec > 0 else 0.45, 0.03, 6.0),
+		hardness      = clamp(f(v, "modal_hardness"), 0, 1),
+		damping       = clamp(f(v, "modal_damping"), 0, 1),
+		strike_pos    = clamp(m_sp if m_sp > 0 else 0.28, 0.05, 0.50),
+		inharmonicity = clamp(f(v, "modal_inharmonicity"), -0.5, 1.5),
+		pitch_drop    = clamp(f(v, "modal_pitch_drop"), 0, 36),
+		pitch_time    = clamp(m_pt if m_pt > 0 else 0.035, 0.005, 0.25),
+		snare         = clamp(f(v, "modal_snare"), 0, 1),
+		release_damp  = clamp(f(v, "modal_release_damp"), 0, 1),
+	}
+
+	// PhISEM particle fields
+	pk_v, _ := loki.struct_field(v, "particle_kind")
+	p_dec  := f(v, "particle_decay")
+	p_dens := f(v, "particle_density")
+	p_res  := f(v, "particle_resonance")
+	t.particle = Particle_Spec{
+		kind       = Particle_Kind(clamp(loki.as_int(pk_v), 0, i64(Particle_Kind.Rainstick))),
+		decay      = clamp(p_dec if p_dec > 0 else 0.22, 0.04, 4.0),
+		density    = clamp(p_dens if p_dens > 0 else 0.35, 0.02, 1.0),
+		resonance  = clamp(p_res if p_res > 0 else 0.72, 0.10, 0.99),
+		brightness = clamp(f(v, "particle_brightness"), 0, 1),
+	}
+
+	// Metallic cymbal / hi-hat fields
+	c_dec := f(v, "cymbal_decay")
+	t.cymbal = Cymbal_Spec{
+		decay   = clamp(c_dec if c_dec > 0 else 0.45, 0.03, 5.0),
+		tone    = clamp(f(v, "cymbal_tone"), 0, 1),
+		shimmer = clamp(f(v, "cymbal_shimmer"), 0, 1),
+		choke   = clamp(f(v, "cymbal_choke"), 0, 1),
 	}
 	return t
 }

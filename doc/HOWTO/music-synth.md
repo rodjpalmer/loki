@@ -1,8 +1,8 @@
 # HOWTO — Music and Synth
 
-`loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, and **Karplus-Strong physical string modeling**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
+`loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
 
-Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, and `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings together.
+Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, and `examples/synth/percussion.loki` is a full physical-modeling drum & percussion studio.
 
 ## Playing a Note & Building a 3-Oscillator Timbre
 
@@ -88,6 +88,40 @@ void! main() {
     sleep(1100);
     audio.release(0);
     sleep(400);
+}
+```
+
+## Physical Percussion: Modal Drums, PhISEM Shakers & Metallic Cymbals
+
+Build a full physically modeled percussion kit with zero audio sample files — combining Modal drums & mallets (`modal_kick`, `modal_snare`, `modal_tom`, `modal_marimba`, `modal_bell`), PhISEM shakers & chimes (`phisem_maraca`, `phisem_tambourine`, `phisem_chimes`, `phisem_rainstick`), dispersive cymbals (`cymbal_hihat_closed`, `cymbal_hihat_open`, `cymbal_ride`, `cymbal_crash`), and Karplus-Strong drum-blend (`ks_snare`, `ks_tabla`):
+
+```c
+import "loki:audio";
+
+void main() {
+    audio.set_instrument(0, audio.modal_kick());
+    audio.set_instrument(1, audio.modal_snare());
+    audio.set_instrument(2, audio.cymbal_hihat_closed());
+    audio.set_instrument(3, audio.cymbal_hihat_open());
+    audio.set_instrument(4, audio.phisem_tambourine());
+    audio.set_instrument(5, audio.modal_marimba());
+
+    for (int step = 0; step < 8; step++) {
+        if (step == 0 || step == 3) audio.note(0, 36, 0.95);          // kick
+        if (step == 2 || step == 6) {
+            audio.note(1, 52, 0.90);                                  // snare
+            audio.note(4, 64, 0.55);                                  // tambourine accent
+        }
+        if (step == 7) {
+            audio.note(3, 66, 0.70);                                  // open hat
+        } else {
+            audio.release(3);                                         // choke open hat
+            audio.note(2, 66, 0.60);                                  // closed hat
+        }
+        audio.note(5, 60 + (step % 4) * 3, 0.75);                     // marimba ostinato
+        sleep(160);
+    }
+    sleep(500);
 }
 ```
 

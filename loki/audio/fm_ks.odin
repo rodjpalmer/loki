@@ -12,9 +12,12 @@ package loki_audio
 import "core:math"
 
 Synth_Mode :: enum i32 {
-	Analog = 0,
-	FM     = 1,
-	String = 2,
+	Analog   = 0,
+	FM       = 1,
+	String   = 2,
+	Modal    = 3,
+	Particle = 4,
+	Cymbal   = 5,
 }
 
 FM_Op_Spec :: struct {
@@ -37,6 +40,7 @@ KS_Spec :: struct {
 	pick_pos:      f32, // pluck point along string (0.05..0.50; default 0.22)
 	release_damp:  f32, // extra damping when key is released (0..1; default 0.65)
 	sustain_drive: f32, // optional continuous bow/e-bow excitation (0..1; default 0)
+	drum_blend:    f32, // Karplus-Strong 1983 drum mode sign-flip blend (0 = string, 1 = max snare/drum)
 }
 
 KS_MAX_DELAY :: 2048
@@ -225,6 +229,28 @@ preset_ks_koto :: proc() -> Timbre {
 	t.ks.release_damp = 0.45
 	t.reverb = 0.40
 	t.volume = 0.88
+	return t
+}
+
+// Karplus-Strong 1983 drum-blend snare / hand drum (probabilistic loop sign-flip)
+@(private)
+preset_ks_snare :: proc() -> Timbre {
+	t := default_ks_timbre(0.985, 0.32, 0.92, 0.18)
+	t.ks.drum_blend = 0.55
+	t.ks.release_damp = 0.05
+	t.reverb = 0.22
+	t.volume = 0.92
+	return t
+}
+
+// Karplus-Strong damped pitched hand drum / tabla
+@(private)
+preset_ks_tabla :: proc() -> Timbre {
+	t := default_ks_timbre(0.992, 0.54, 0.55, 0.32)
+	t.ks.drum_blend = 0.14
+	t.ks.release_damp = 0.10
+	t.reverb = 0.24
+	t.volume = 0.92
 	return t
 }
 
@@ -474,6 +500,20 @@ ks_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (sample: f32,
 		rho *= (1.0 - 0.14 * clamp(ks.release_damp, 0.0, 1.0))
 	}
 	next_val := filtered * rho
+
+	// Karplus-Strong 1983 drum algorithm: probabilistic loop sign flip
+	if ks.drum_blend > 0.001 {
+		seed := v.ks_noise_reg
+		seed ~= seed << 13
+		seed ~= seed >> 17
+		seed ~= seed << 5
+		v.ks_noise_reg = seed
+		// drum_blend == 1.0 -> 50% sign flip (maximum drumhead/snare chaos)
+		thresh := u32(clamp(ks.drum_blend, 0.0, 1.0) * 32768.0)
+		if (seed & 0xFFFF) < thresh {
+			next_val = -next_val
+		}
+	}
 
 	// Optional continuous bow / e-bow sustain excitation while key is held
 	if !v.ks_released && ks.sustain_drive > 0 {
