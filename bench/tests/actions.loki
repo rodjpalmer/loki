@@ -1,0 +1,161 @@
+// std:actions with made-up keys and gamepads
+//   loki -test bench/tests/actions.loki
+import "std:actions";
+import "sdl:gamepad";
+
+class Hands { map[Key]bool keys; map[int]bool buttons; map[int]float sticks; }
+
+actions.Map with_hands(Hands h) {
+    actions.Map m = actions.map_of();
+    m.key = fn(Key k) -> bool { return h.keys.get(k, false); };
+    m.mouse = fn(int b) -> bool { return false; };
+    m.held_button = fn(int p, gamepad.Button b) -> bool { return h.buttons.get(int(b), false); };
+    m.stick_at = fn(int p, gamepad.Axis a) -> float { return h.sticks.get(int(a), 0.0); };
+    return m;
+}
+bool near(float a, float b) { return abs(a - b) < 0.001; }
+float DT = 1.0 / 60;
+
+test "pressed and released last for one update" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.keys("fire", [.Space, .X]);
+    m.update(DT);
+    assert(!m.down("fire") && !m.pressed("fire"));
+    h.keys[.X] = true;
+    m.update(DT);
+    assert(m.down("fire") && m.pressed("fire") && !m.released("fire"));
+    m.update(DT);
+    assert(m.down("fire") && !m.pressed("fire") && near(m.held("fire"), DT * 2));
+    h.keys[.Space] = true;          // the other key doesn't press it again
+    m.update(DT);
+    assert(!m.pressed("fire"));
+    h.keys.clear();
+    m.update(DT);
+    assert(m.released("fire") && !m.down("fire") && m.held("fire") == 0);
+    m.update(DT);
+    assert(!m.released("fire"));
+}
+
+test "an axis from keys, D-pad and stick" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.axis("move", [.A, .Left], [.D, .Right]);
+    m.button("move", .Left, -1);
+    m.button("move", .Right);
+    m.stick("move", .LeftX);
+    m.dead = 0.2;
+    h.keys[.A] = true;
+    m.update(DT);
+    assert(m.value("move") == -1);
+    h.keys[.Left] = true;
+    m.update(DT);
+    assert(m.value("move") == -1);
+    h.keys.clear(); h.keys[.A] = true; h.keys[.D] = true;
+    m.update(DT);
+    assert(m.value("move") == 0);
+    h.keys.clear(); h.buttons[int(gamepad.Button.Left)] = true;
+    m.update(DT);
+    assert(m.value("move") == -1);
+    h.buttons.clear(); h.sticks[int(gamepad.Axis.LeftX)] = 0.15;
+    m.update(DT);
+    assert(m.value("move") == 0, "still, within the dead zone");
+    h.sticks[int(gamepad.Axis.LeftX)] = -0.6;
+    m.update(DT);
+    assert(near(m.value("move"), -0.5), "and evenly from its edge");
+    h.sticks[int(gamepad.Axis.LeftX)] = 1.0;
+    m.update(DT);
+    assert(m.value("move") == 1);
+}
+
+test "a stick pushed one way" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.push("down", .LeftY);
+    m.push("up", .LeftY, -1);
+    h.sticks[int(gamepad.Axis.LeftY)] = -0.9;
+    m.update(DT);
+    assert(!m.down("down") && m.down("up") && near(m.value("up"), 0.9));
+    h.sticks[int(gamepad.Axis.LeftY)] = 0.9;
+    m.update(DT);
+    assert(m.pressed("down") && m.released("up"));
+}
+
+test "a tap that is shorter than a frame counts" {
+    actions.Map m = with_hands(Hands{});
+    m.keys("jump", [.Space]);
+    m.event(Event{.type = .KeyDown, .key = .Space});
+    m.update(DT);
+    assert(m.pressed("jump") && !m.down("jump"));
+    m.update(DT);
+    assert(!m.pressed("jump"));
+    m.event(Event{.type = .KeyDown, .key = .Space, .repeat = true});
+    m.event(Event{.type = .KeyDown, .key = .X});
+    m.update(DT);
+    assert(!m.pressed("jump"));
+}
+
+test "a jump that comes too early still counts, once" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.keys("jump", [.Space]);
+    m.update(DT);
+    assert(!m.take("jump"));
+    h.keys[.Space] = true;
+    for (int i = 0; i < 5; i++) m.update(DT);
+    assert(m.take("jump", 0.12));
+    assert(!m.take("jump", 0.12));
+    h.keys.clear(); m.update(DT); h.keys[.Space] = true;
+    for (int i = 0; i < 12; i++) m.update(DT);
+    assert(!m.take("jump", 0.12), "that was too long ago");
+}
+
+test "the ground lasts a little longer than the edge" {
+    actions.Grace g = actions.grace(0.1);
+    assert(!g.ok());
+    g.update(true, DT);
+    for (int i = 0; i < 5; i++) g.update(false, DT);
+    assert(g.ok());
+    g.update(false, DT); g.update(false, DT);
+    assert(!g.ok());
+    g.update(true, DT); g.spend();
+    assert(!g.ok());
+}
+
+test "a direction is no faster askew" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.axis("x", [.A], [.D]);
+    m.axis("y", [.W], [.S]);
+    h.keys[.D] = true; h.keys[.W] = true;
+    m.update(DT);
+    assert(near(m.direction("x", "y").length(), 1) && m.direction("x", "y").y < 0);
+}
+
+test "the name of what to press follows the hands" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.keys("jump", [.Space]);
+    m.button("jump", .South);
+    m.mouse_button("fire", 1);
+    m.update(DT);
+    assert(m.label("jump") == "Space", m.label("jump"));
+    h.buttons[int(gamepad.Button.South)] = true;
+    m.update(DT);
+    assert(m.label("jump") == "South", m.label("jump"));
+    assert(m.label("fire") == "Left click");
+}
+
+test "other keys for a name" {
+    Hands h = Hands{};
+    actions.Map m = with_hands(h);
+    m.keys("jump", [.Space]);
+    m.clear("jump");
+    m.keys("jump", [.W]);
+    h.keys[.Space] = true;
+    m.update(DT);
+    assert(!m.down("jump"));
+    h.keys[.W] = true;
+    m.update(DT);
+    assert(m.down("jump"));
+}

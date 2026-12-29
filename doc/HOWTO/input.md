@@ -74,6 +74,46 @@ bool frame(float dt) {
 
 A held key sends `KeyDown` again and again. `ev.repeat` is true for the extra ones.
 
+## Actions by Name
+
+`std:actions` puts keys, mouse and gamepad behind names, and also helps with jumps that are pressed a little early or late. See [2D games](2d-games.md).
+
+```c
+import "std:actions";
+import "sdl:gamepad";
+
+Event ev = {};
+actions.Map does;
+float x = 300;
+
+bool! init() {
+    try window_open("Actions", 640, 480);
+    does = actions.map_of();
+    does.axis("move", [.A, .Left], [.D, .Right]);
+    does.stick("move", .LeftX);
+    does.keys("fire", [.Space]);
+    does.button("fire", .West);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        does.event(ev);
+    }
+    does.update(dt);
+    x += does.value("move") * 200 * dt;
+    if (does.pressed("fire")) print("bang");
+
+    set_color(0, 0, 0, 255);
+    clear();
+    set_color(255, 255, 255, 255);
+    fill_rect(x, 240, 20, 20);
+    present();
+    return true;
+}
+```
+
 ## Gamepads
 
 Pads are numbered from 0. Buttons are named by position: `South` is A on an Xbox pad and Cross on a PlayStation one.

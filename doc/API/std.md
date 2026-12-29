@@ -15,6 +15,8 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
+| [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
+| [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
@@ -521,6 +523,77 @@ All three have `can` (the settings; change them at any time), `world`, `pos`, `v
 | **help** | |
 | `float assist` | turns it along the road, radians a second |
 | `float bounce` | share of the speed into a wall that it comes back with |
+
+## `std:actions`
+
+```c
+import "std:actions";
+import "sdl:gamepad";           // for the names of its buttons
+```
+
+What the player wants, by name, whatever it is done with. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md). It suits 3D games just as well.
+
+| `Map`, from `map_of(int pad = 0)` | Notes |
+|---|---|
+| `void keys(string name, Key[] ks)`, `mouse_button(name, int b)`, `button(name, gamepad.Button b, float way = 1)` | what does it. Each call adds more. `way` -1: the left or upper end of an axis |
+| `void axis(string name, Key[] less, Key[] more)`, `stick(name, gamepad.Axis a, float way = 1)` | from -1 to 1 |
+| `void push(string name, gamepad.Axis a, float way = 1)` | a stick pushed one way, or a trigger, as a button |
+| `void clear(string name)` | forgets what does it, to bind it anew |
+| `void event(Event ev)` | every event of `poll_event`, so that a tap shorter than a frame counts |
+| `void update(float dt)` | once in every tick, or in every frame |
+| `bool down(string name)`, `pressed(name)`, `released(name)`, `float held(name)` | now; since the last update; for how many seconds |
+| `float value(string name)`, `Vec2 direction(string x, string y)` | -1 to 1; two axes, no longer than 1 |
+| `bool take(string name, float within = 0.12)` | pressed at most so many seconds ago? True once for each press |
+| `string label(string name)` | what to press: `"Space"`, or `"South"` after the gamepad was used |
+| `float dead` | a dead zone on top of that of `sdl:gamepad` (0) |
+| `key`, `mouse`, `held_button`, `stick_at` | the functions it asks: replace them for tests, replays and computer players |
+
+| `Grace`, from `grace(float time = 0.1)` | something that stays true a little longer than it is |
+|---|---|
+| `void update(bool now, float dt)`, `bool ok()`, `void spend()` | the ground just after the edge. `spend` when it is used |
+
+## `std:physics2d`
+
+```c
+import "std:physics2d";
+import "std:vec2";
+```
+
+For games in which things move by rules, not by weight: nothing topples over. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md). y is down, a `Box` is its upper left corner and its size, and any unit will do. It needs no window.
+
+| Shapes | Notes |
+|---|---|
+| `struct Box { float x, y, w, h; }`, from `box(x, y, w, h)` or `around(Vec2 center, w, h)` | `right()`, `bottom()`, `center()`, `moved(dx, dy)`, `grown(by)`, `has(Vec2 p)`, `overlaps(Box o)` |
+| `struct Circle { float x, y, r; }` | `box()` |
+| `Touch touch_boxes(Box a, Box b)`, `touch_circles(a, b)`, `touch_circle_box(c, b)` | `hit`, and the way out for the first one: `normal` times `depth` |
+| `Hit ray_box(Vec2 from, Vec2 way, Box b)`, `ray_circle(from, way, c)`, `sweep_box(Box a, Vec2 way, Box b)` | `hit`, `t` (0 to 1 of `way`), `at`, `normal` |
+
+| `Tiles`, from `tiles(string[] rows, float size, string full = "#", string one_way = "=")` or `blank(int w, int h, float size)` | Notes |
+|---|---|
+| `int cell(int x, int y)`, `Solid solid(x, y)`, `void set(x, y, int cell, Solid s)` | what is there, and what it means: `Empty`, `Full`, `OneWay` |
+| `bool touches(Box b, int cell)`, `blocked(Box b)` | on a tile of this kind; in a full one |
+| `Hit ray(Vec2 from, Vec2 way)`, `bool sees(Vec2 a, Vec2 b)` | the first full tile, with `tile_x` and `tile_y`; nothing between them |
+| `int at(float x)`, `Box box_of(int x, int y)`, `float width()`, `height()` | from place to tile and back |
+| `float free_x(Box b, float dx)`, `free_y(Box b, float dy, bool drop = false)` | how much of the way is free |
+| `int w`, `h`, `float size`, `Solid beside` | `beside`: left and right of the map (`Full`). Above and below it is open |
+
+| `World`, from `world(Tiles tiles = null)` | Notes |
+|---|---|
+| `Tiles tiles`, `Block[] blocks` | |
+| `Block{.box = b, .one_way = false}`, `void go(float x, float y)` | a platform, door or crate, and where it is next. Before the bodies move |
+
+| `Body`, from `body(float x, float y, float w, float h)` | Notes |
+|---|---|
+| `void move(World w, float dt)` | by `vel`, along what is in its way, however fast it is. Add gravity yourself, also on the ground |
+| `Box box`, `Vec2 vel` | |
+| `bool ground`, `ceiling`, `left`, `right`, `crushed`, `Block on` | what it touched in the last move |
+| `bool drop` | falls through what is `OneWay` |
+| `float nudge` | a head that misses the edge of a tile by so little slips past it (0) |
+
+| Other | Notes |
+|---|---|
+| `Rolled roll(World w, Circle c, Vec2 vel, float dt, float bounce = 0)` | moves a circle: `circle`, `vel`, `hit`, `normal` |
+| `Grid`, from `grid(float size)`: `clear()`, `int add(Box b)`, `int[] at(Box b)`, `Pair[] pairs()` | who overlaps whom among many. The numbers are those `add` returned: 0, 1, 2... |
 
 ## `std:shiny`
 

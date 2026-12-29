@@ -22,6 +22,8 @@ import t "std:timer";     // reached as t.every(...)
 | `groundcover` | grass, rushes, reeds, flowers and more on the ground around the camera, in the wind |
 | `water` | lakes and seas for `sdl:g3d`: `pond`, `lake`, `sea`, `storm`, `swamp`; a `Surface` around the camera that knows its depth, and `height` of the waves to float on |
 | `foliage` | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
+| `actions` | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
+| `physics2d` | boxes, circles and maps of tiles for 2D games: a `Body` that slides and stands, `Block`s that carry it, rays, `roll` for balls, a `Grid` for crowds |
 | `mixer`   | buses for `loki:audio` (`MUSIC`, `AMBIENCE`, `SFX`, `LOUD`, `UI`), tracks with fixed numbers, `play`, `muffle`, `set_indoors`, `set_paused`, `set_listener` |
 | `weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
 | `sky`     | shows and sounds `weather` with `sdl:g3d`: `update`, `apply`, `draw_weather`, `attach_audio` |

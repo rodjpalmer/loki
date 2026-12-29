@@ -1,0 +1,451 @@
+// play.loki - the rules of the platformer, without a window: what moves, hits, breaks and dies.
+//
+//   loki -test examples/platformer/play.loki
+//
+// platformer.loki calls step() 60 times a second, draws what is here and reads `news` to know
+// what to splash and shake.
+
+import "std:actions";
+import "std:physics2d";
+import "std:vec2";
+import "levels.loki";
+
+const float SIZE = 16;          // of a tile
+const float RUN = 110;          // units a second
+const float GRAVITY = 900;
+const float JUMP = 305;
+const float FALL = 320;         // no faster than this
+const float SHOT = 260;
+
+enum What { Jumped, Landed, Shot, Sparks, Broke, Coin, Heart, Hurt, Died, Killed, Stomped, Checkpoint, Won, EnemyShot }
+struct News { What what; vec2.Vec2 at; }
+
+struct Want { float move; bool jump, hold, down, fire; }
+
+class Hero {
+    physics2d.Body body;
+    actions.Grace ground;       // still counts as on the ground
+    float face;                 // -1 or 1
+    int hp;
+    float safe;                 // seconds in which nothing hurts
+    float reload;
+    bool rising;                // by a jump, which ends sooner when it is let go of
+    vec2.Vec2 was;              // a tick ago, to draw it between the two
+    float ran;                  // how far, for its legs
+}
+
+enum Kind { Walker, Flyer, Turret }
+class Enemy {
+    Kind kind;
+    physics2d.Body body;
+    vec2.Vec2 home, was;
+    float face;
+    int hp;
+    float reload;
+    float flash;                // seconds since it was hit, counting down
+}
+class Shot {
+    vec2.Vec2 at, was, vel;
+    float left;                 // seconds
+    bool mine;
+}
+class Lift {
+    physics2d.Block block;
+    vec2.Vec2 home, was;
+    vec2.Vec2 way;              // to its other end
+}
+
+const float LIFT_TIME = 5;      // there and back
+
+class Game {
+    int level;
+    physics2d.World land;
+    Hero hero;
+    Enemy[] enemies;
+    Shot[] shots;
+    Lift[] lifts;
+    vec2.Vec2 start, exit;      // the middle of the tile's floor
+    vec2.Vec2 checkpoint;       // where it starts again
+    float clock;
+    float wait;                 // after it died or won
+    bool dead, won;
+    int coins, all_coins, deaths;
+    News[] news;                // of the last step
+
+    void load(int n) {
+        level = n;
+        physics2d.Tiles t = physics2d.tiles(levels.ALL[n], SIZE, "#B", "=");
+        land = physics2d.world(t);
+        enemies = []; shots = []; lifts = []; news = [];
+        coins = 0; all_coins = 0; clock = 0; won = false;
+        for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w; x++) {
+            vec2.Vec2 floor_at = vec2.of((x + 0.5) * SIZE, (y + 1) * SIZE);
+            int c = t.cell(x, y);
+            if (c == 'o') all_coins++;
+            if (c == 'P') start = floor_at;
+            if (c == 'E') exit = floor_at;
+            if (c == 'w') enemies.push(enemy(.Walker, floor_at, 14, 12, 2));
+            if (c == 'f') enemies.push(enemy(.Flyer, floor_at, 12, 10, 1));
+            if (c == 't') enemies.push(enemy(.Turret, floor_at, 14, 14, 3));
+            if (c == 'm' || c == 'v') {
+                physics2d.Block b = physics2d.Block{.box = physics2d.box(x * SIZE, y * SIZE, SIZE * 2, 5), .one_way = true};
+                vec2.Vec2 at = vec2.of(b.box.x, b.box.y);
+                land.blocks.push(b);
+                lifts.push(Lift{.block = b, .home = at, .was = at, .way = c == 'm' ? vec2.of(5 * SIZE, 0) : vec2.of(0, -5 * SIZE)});
+            }
+            if (str_find("PEwftmv", string(rune(c))) >= 0) t.set(x, y, 0, .Empty);
+        }
+        checkpoint = start;
+        revive();
+    }
+    void revive() {
+        hero = Hero{.body = physics2d.body(checkpoint.x - 5, checkpoint.y - 14, 10, 14), .ground = actions.grace(0.09), .face = 1, .hp = 3, .safe = 1};
+        hero.body.nudge = 4;
+        hero.was = hero.body.box.center();
+        dead = false; wait = 0;
+        shots.clear();
+    }
+
+    void tell(What w, vec2.Vec2 at) { news.push(News{w, at}); }
+    bool can_jump() { return !dead && !won && hero.ground.ok(); }
+
+    // One tick. True when the level is over, and it is time for the next.
+    bool step(Want want, float dt) {
+        news = [];
+        move_lifts(clock + dt);
+        if (dead || won) {
+            hero.was = hero.body.box.center();
+            wait -= dt;
+            if (wait <= 0) { if (won) return true; revive(); }
+        } else {
+            move_hero(want, dt);
+            pick_up();
+        }
+        move_enemies(dt);
+        move_shots(dt);
+        return false;
+    }
+
+    void move_lifts(float to) {
+        clock = to;
+        for (Lift l : lifts) {
+            float along = 0.5 - 0.5 * cos(clock / LIFT_TIME * 2 * PI);
+            l.was = vec2.of(l.block.box.x, l.block.box.y);
+            l.block.go(l.home.x + l.way.x * along, l.home.y + l.way.y * along);
+        }
+    }
+
+    void move_hero(Want want, float dt) {
+        physics2d.Body b = hero.body;
+        hero.was = b.box.center();
+        hero.safe -= dt;
+        hero.reload -= dt;
+
+        // Quick to turn on the ground, less so in the air
+        b.vel.x = toward(b.vel.x, want.move * RUN, (b.ground ? 1100.0 : 750.0) * dt);
+        if (abs(want.move) > 0.1) hero.face = sign(want.move);
+
+        if (want.jump && hero.ground.ok()) {
+            hero.ground.spend();
+            b.vel.y = -JUMP;
+            hero.rising = true;
+            tell(.Jumped, b.box.center());
+        }
+        // Let go early: a small jump
+        if (hero.rising && !want.hold && b.vel.y < -120) b.vel.y = -120;
+        if (b.vel.y >= 0) hero.rising = false;
+        b.vel.y = min(b.vel.y + GRAVITY * (b.vel.y > 0 ? 1.35 : 1.0) * dt, FALL);
+
+        bool stood = b.ground;
+        float fell = b.vel.y;
+        b.drop = want.down;
+        b.move(land, dt);
+        // Up on a jump, the ground that was just left is no ground
+        hero.ground.update(b.ground && !hero.rising, dt);
+        if (b.ground && !stood && fell > 120) tell(.Landed, vec2.of(b.box.center().x, b.box.bottom()));
+        if (b.ground) hero.ran += abs(b.vel.x) * dt;
+
+        if (want.fire && hero.reload <= 0) {
+            hero.reload = 0.22;
+            vec2.Vec2 from = b.box.center().along(vec2.of(hero.face, 0), 6);
+            shots.push(Shot{.at = from, .was = from, .vel = vec2.of(hero.face * SHOT, 0), .left = 0.9, .mine = true});
+            tell(.Shot, from);
+        }
+        if (land.tiles.touches(b.box.grown(-2), '^') || b.box.y > land.tiles.height() + SIZE || b.crushed) die();
+    }
+
+    void pick_up() {
+        physics2d.Tiles t = land.tiles;
+        physics2d.Box b = hero.body.box;
+        for (int y = t.at(b.y); y <= t.at(b.bottom()); y++) for (int x = t.at(b.x); x <= t.at(b.right()); x++) {
+            vec2.Vec2 at = t.box_of(x, y).center();
+            int c = t.cell(x, y);
+            if (c == 'o') { coins++; t.set(x, y, 0, .Empty); tell(.Coin, at); }
+            if (c == '+' && hero.hp < 3) { hero.hp++; t.set(x, y, 0, .Empty); tell(.Heart, at); }
+            vec2.Vec2 floor_at = vec2.of(at.x, at.y + SIZE / 2);
+            if (c == 'C' && vec2.distance(floor_at, checkpoint) > 1) { checkpoint = floor_at; tell(.Checkpoint, at); }
+        }
+        if (!dead && b.overlaps(physics2d.box(exit.x - 6, exit.y - 16, 12, 16))) { won = true; wait = 1.2; tell(.Won, b.center()); }
+    }
+
+    void hurt(vec2.Vec2 from) {
+        if (hero.safe > 0 || dead || won) return;
+        hero.hp--;
+        if (hero.hp <= 0) { die(); return; }
+        hero.safe = 1.2;
+        hero.rising = false;
+        hero.body.vel = vec2.of(hero.body.box.center().x < from.x ? -150.0 : 150.0, -160);
+        tell(.Hurt, hero.body.box.center());
+    }
+    void die() {
+        if (dead) return;
+        dead = true; wait = 0.9; hero.hp = 0; deaths++;
+        tell(.Died, hero.body.box.center());
+    }
+
+    void move_enemies(float dt) {
+        vec2.Vec2 prey = hero.body.box.center();
+        for (Enemy e : enemies) {
+            physics2d.Body b = e.body;
+            e.was = b.box.center();
+            e.flash -= dt;
+            float far = vec2.distance(prey, e.was);
+            bool sees = !dead && !won && far < 170 && land.tiles.sees(e.was, prey);
+            switch (e.kind) {
+                case .Walker:
+                    // turns at walls, and before the edge
+                    float ahead = e.face > 0 ? b.box.right() + 1 : b.box.x - 1;
+                    bool edge = b.ground && land.tiles.solid(land.tiles.at(ahead), land.tiles.at(b.box.bottom() + 2)) == .Empty;
+                    if (edge || b.left || b.right) e.face = b.left ? 1.0 : b.right ? -1.0 : -e.face;
+                    b.vel.x = e.face * 35;
+                    b.vel.y = min(b.vel.y + GRAVITY * dt, FALL);
+                    b.move(land, dt);
+                case .Flyer:
+                    vec2.Vec2 goal = sees && far < 110 ? prey : vec2.of(e.home.x + sin(clock * 1.3) * 24, e.home.y + sin(clock * 2.1) * 8);
+                    b.vel = vec2.move_toward(b.vel, goal.sub(e.was).limited(20).scale(sees ? 3.2 : 2.0), 160 * dt);
+                    if (abs(b.vel.x) > 4) e.face = sign(b.vel.x);
+                    b.move(land, dt);
+                case .Turret:
+                    e.face = prey.x < e.was.x ? -1.0 : 1.0;
+                    e.reload = sees ? e.reload - dt : max(e.reload, 0.5);
+                    if (e.reload <= 0) {
+                        e.reload = 1.7;
+                        vec2.Vec2 from = e.was.along(vec2.of(e.face, 0), 8);
+                        shots.push(Shot{.at = from, .was = from, .vel = prey.sub(from).normalized().scale(105), .left = 2.5});
+                        tell(.EnemyShot, from);
+                    }
+            }
+            if (dead || won || !hero.body.box.overlaps(b.box)) continue;
+            // From above it is the enemy that suffers
+            if (hero.body.vel.y > 40 && hero.was.y + 7 < b.box.y + 6) {
+                hero.body.vel.y = -220;
+                hero.rising = false;
+                e.hp = 0;
+                tell(.Stomped, e.was);
+            } else hurt(e.was);
+        }
+        for (int i = enemies.len - 1; i >= 0; i--) if (enemies[i].hp <= 0) {
+            tell(.Killed, enemies[i].body.box.center());
+            enemies.remove(i);
+        }
+    }
+
+    void move_shots(float dt) {
+        for (Shot s : shots) {
+            s.was = s.at;
+            s.left -= dt;
+            vec2.Vec2 way = s.vel.scale(dt);
+            physics2d.Hit wall = land.tiles.ray(s.at, way);
+            float t = wall.hit ? wall.t : 1.0;
+            if (s.mine) {
+                Enemy got = null;
+                for (Enemy e : enemies) {
+                    physics2d.Hit h = physics2d.ray_box(s.at, way, e.body.box.grown(2));
+                    if (h.hit && h.t <= t) { t = h.t; got = e; }
+                }
+                if (got != null) {
+                    got.hp--; got.flash = 0.12; s.left = 0;
+                    tell(.Sparks, s.at.along(way, t));
+                }
+            } else if (!dead && physics2d.ray_box(s.at, way, hero.body.box).hit) {
+                hurt(s.at);
+                s.left = 0;
+            }
+            if (s.left > 0 && wall.hit) {
+                s.left = 0;
+                tell(.Sparks, wall.at);
+                if (s.mine && land.tiles.cell(wall.tile_x, wall.tile_y) == 'B') {
+                    land.tiles.set(wall.tile_x, wall.tile_y, 0, .Empty);
+                    tell(.Broke, land.tiles.box_of(wall.tile_x, wall.tile_y).center());
+                }
+            }
+            s.at = s.at.along(way, t);
+        }
+        for (int i = shots.len - 1; i >= 0; i--) if (shots[i].left <= 0) shots.remove(i);
+    }
+}
+
+float toward(float v, float to, float by) { return v < to ? min(v + by, to) : max(v - by, to); }
+
+Enemy enemy(Kind k, vec2.Vec2 floor_at, float w, float h, int hp) {
+    physics2d.Body b = physics2d.body(floor_at.x - w / 2, floor_at.y - h, w, h);
+    return Enemy{.kind = k, .body = b, .home = b.box.center(), .was = b.box.center(), .face = -1, .hp = hp, .reload = 0.8};
+}
+
+Game game(int level = 0) {
+    Game g = Game{};
+    g.load(level);
+    return g;
+}
+
+// --- tests ----------------------------------------------------------------------------------
+
+float DT = 1.0 / 60;
+
+// A level of its own for a test
+Game try_out(string[] rows) {
+    string[][] real = levels.ALL;
+    levels.ALL = [rows];
+    Game g = game();
+    levels.ALL = real;
+    g.hero.safe = 0;
+    return g;
+}
+What[] run_for(Game g, Want w, int ticks) {
+    What[] all = [];
+    for (int i = 0; i < ticks; i++) { g.step(w, DT); for (News n : g.news) all.push(n.what); }
+    return all;
+}
+bool told(What[] all, What w) { for (What x : all) if (x == w) return true; return false; }
+
+test "a jump is three tiles high, and a small one is not" {
+    Game g = try_out(["", "", "", "", "", "", " P  ", "####"]);
+    run_for(g, Want{}, 5);
+    float from = g.hero.body.box.bottom();
+    for (bool hold : [true, false]) {
+        run_for(g, Want{.jump = true, .hold = hold}, 1);
+        float top = from;
+        for (int i = 0; i < 60; i++) { run_for(g, Want{.hold = hold}, 1); top = min(top, g.hero.body.box.bottom()); }
+        float high = (from - top) / SIZE;
+        assert(hold ? high > 3.05 && high < 3.5 : high < 1.2, format("{}", high));
+        assert(g.hero.body.ground);
+    }
+}
+
+test "coins, spikes and the checkpoint" {
+    Game g = try_out(["", " P oCo ^^ ", "##########"]);
+    What[] all = run_for(g, Want{.move = 1}, 60);
+    assert(g.coins == 2 && g.all_coins == 2 && told(all, .Checkpoint));
+    all = run_for(g, Want{.move = 1}, 30);
+    assert(g.dead && g.deaths == 1);
+    run_for(g, Want{}, 60);
+    assert(!g.dead && g.hero.hp == 3 && abs(g.hero.body.box.center().x - 4.5 * SIZE) < 1);
+}
+
+test "shots kill, break blocks, and stop at walls" {
+    Game g = try_out(["", " P  t  B  ", "##########"]);
+    What[] all = run_for(g, Want{.fire = true}, 90);
+    assert(told(all, .Killed) && g.enemies.len == 0);
+    assert(told(all, .Broke) && g.land.tiles.solid(7, 1) == .Empty);
+}
+
+test "a walker stays on its ledge, and hurts" {
+    Game g = try_out(["", "", "   w  ", "  ==== ", "P      ", "#######"]);
+    for (int i = 0; i < 600; i++) {
+        g.step(Want{}, DT);
+        physics2d.Box b = g.enemies[0].body.box;
+        assert(b.x > 1.5 * SIZE && b.right() < 6.5 * SIZE && b.y < 3 * SIZE);
+    }
+    g = try_out(["", " P w  ", "######"]);
+    What[] all = run_for(g, Want{}, 60);
+    assert(told(all, .Hurt) && g.hero.hp == 2);
+}
+
+test "landing on an enemy" {
+    Game g = try_out(["", " P ", "", "", " w ", "###"]);
+    What[] all = run_for(g, Want{}, 40);
+    assert(told(all, .Stomped) && g.enemies.len == 0 && g.hero.hp == 3);
+}
+
+test "a turret shoots at who it sees, and not through walls" {
+    Game g = try_out(["", " P    t ", "########"]);
+    assert(told(run_for(g, Want{}, 150), .Hurt));
+    g = try_out(["", " P  # t ", "########"]);
+    assert(!told(run_for(g, Want{}, 150), .EnemyShot));
+}
+
+// Plays a level without its enemies, trying what a player could press, nearest to the exit first.
+// Ticks until it is out, or -1.
+class Spot { physics2d.Box box; vec2.Vec2 vel; bool rising, ground; float grace, clock; int ticks; physics2d.Block on; }
+
+int way_out(int level) {
+    Game g = game(level);
+    physics2d.Tiles t = g.land.tiles;
+    g.enemies = [];
+    for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w; x++) if (t.cell(x, y) == 'B') t.set(x, y, 0, .Empty);
+
+    // How far each tile is from the exit, through the air
+    int[] far = [];
+    for (int i = 0; i < t.w * t.h; i++) far.push(-1);
+    int first = t.at(g.exit.y - 1) * t.w + t.at(g.exit.x);
+    int[] todo = [first];
+    far[first] = 0;
+    for (int i = 0; i < todo.len; i++) {
+        int x = todo[i] % t.w;
+        int y = todo[i] / t.w;
+        for (int[] d : [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            int nx = x + d[0];
+            int ny = y + d[1];
+            if (nx < 0 || ny < 0 || nx >= t.w || ny >= t.h || t.solid(nx, ny) == .Full || far[ny * t.w + nx] >= 0) continue;
+            far[ny * t.w + nx] = far[todo[i]] + 1;
+            todo.push(ny * t.w + nx);
+        }
+    }
+    Spot[][] open = [];
+    for (int i = 0; i <= todo.len; i++) open.push([]);
+    map[int]bool seen = {};
+    Hero h = g.hero;
+    open[far[t.at(g.start.y - 1) * t.w + t.at(g.start.x)]].push(Spot{.box = h.body.box, .grace = 0});
+    int lowest = 0;
+    for (int tries = 0; tries < 60000; tries++) {
+        while (lowest < open.len && open[lowest].len == 0) lowest++;
+        if (lowest == open.len) return -1;
+        Spot s = open[lowest].pop();
+        for (float move : [1.0, 0.0, -1.0]) for (bool hold : [true, false]) {
+            g.shots.clear();
+            g.dead = false; g.won = false; g.wait = 0; h.hp = 3;
+            h.body.box = s.box; h.body.vel = s.vel; h.body.ground = s.ground; h.body.on = s.on;
+            h.rising = s.rising; h.ground.left = s.grace;
+            g.move_lifts(s.clock);
+            for (int i = 0; i < 6 && !g.dead && !g.won; i++) {
+                g.move_lifts(g.clock + DT);
+                g.move_hero(Want{.move = move, .jump = hold, .hold = hold}, DT);
+                if (!g.dead) g.pick_up();
+            }
+            if (g.won) return s.ticks + 6;
+            if (g.dead) continue;
+            physics2d.Box b = h.body.box;
+            // much the same place, speed and moment: once is enough
+            int key = int(b.x / 5);
+            key = key * 1024 + int(b.y / 5) + 100;
+            key = key * 8 + int(h.body.vel.x / 60) + 3;
+            key = key * 16 + int(h.body.vel.y / 80) + 6;
+            // the moment only counts near a platform that moves
+            bool near = false;
+            for (Lift l : g.lifts) if (b.overlaps(physics2d.box(min(l.home.x, l.home.x + l.way.x), min(l.home.y, l.home.y + l.way.y), abs(l.way.x) + SIZE * 2, abs(l.way.y)).grown(SIZE * 4))) near = true;
+            key = key * 16 + (near ? 1 + int(g.clock * 2) % int(LIFT_TIME * 2) : 0);
+            if (seen.has(key)) continue;
+            seen[key] = true;
+            int cell = imax(t.at(b.center().y), 0) * t.w + imin(imax(t.at(b.center().x), 0), t.w - 1);
+            int d = cell < far.len && far[cell] >= 0 ? far[cell] : todo.len;
+            open[d].push(Spot{.box = b, .vel = h.body.vel, .rising = h.rising, .ground = h.body.ground, .grace = h.ground.left, .clock = g.clock, .ticks = s.ticks + 6, .on = h.body.on});
+            lowest = imin(lowest, d);
+        }
+    }
+    return -1;
+}
+
+test "there is a way out of level 1" { assert(way_out(0) > 0); }
+test "there is a way out of level 2" { assert(way_out(1) > 0); }
+test "there is a way out of level 3" { assert(way_out(2) > 0); }
+test "there is a way out of level 4" { assert(way_out(3) > 0); }

@@ -1,0 +1,182 @@
+// std:physics2d
+//   loki -test bench/tests/physics2d.loki
+import "std:physics2d";
+import "std:vec2";
+
+bool near(float a, float b, float by = 0.01) { return abs(a - b) < by; }
+float DT = 1.0 / 60;
+physics2d.World land(string[] rows) { return physics2d.world(physics2d.tiles(rows, 16)); }
+void fall(physics2d.World w, physics2d.Body b, int ticks) {
+    for (int i = 0; i < ticks; i++) { b.vel.y += 900 * DT; b.move(w, DT); }
+}
+
+test "shapes: overlap and the way out" {
+    physics2d.Box a = physics2d.box(0, 0, 10, 10);
+    assert(a.overlaps(physics2d.box(9, 9, 10, 10)));
+    assert(!a.overlaps(physics2d.box(10, 0, 10, 10)), "touching isn't overlapping");
+    physics2d.Touch t = physics2d.touch_boxes(a, physics2d.box(-5, 8, 20, 20));
+    assert(t.hit && t.normal.y == -1 && near(t.depth, 2));
+    t = physics2d.touch_circles(physics2d.Circle{0, 0, 5}, physics2d.Circle{8, 0, 5});
+    assert(t.hit && t.normal.x == -1 && near(t.depth, 2));
+    t = physics2d.touch_circle_box(physics2d.Circle{0, -3, 5}, physics2d.box(-10, 0, 20, 20));
+    assert(t.hit && t.normal.y == -1 && near(t.depth, 2));
+    t = physics2d.touch_circle_box(physics2d.Circle{0, 1, 5}, physics2d.box(-10, 0, 20, 20));
+    assert(t.hit && t.normal.y == -1 && near(t.depth, 6), "also from inside");
+    assert(!physics2d.touch_circle_box(physics2d.Circle{-13, -4, 4.5}, physics2d.box(-10, 0, 20, 20)).hit, "round at the corner");
+}
+
+test "rays" {
+    physics2d.Box b = physics2d.box(10, 0, 10, 10);
+    physics2d.Hit h = physics2d.ray_box(vec2.of(0, 5), vec2.of(20, 0), b);
+    assert(h.hit && near(h.t, 0.5) && h.normal.x == -1 && near(h.at.x, 10));
+    assert(!physics2d.ray_box(vec2.of(0, 5), vec2.of(9, 0), b).hit, "too short");
+    assert(!physics2d.ray_box(vec2.of(0, 5), vec2.of(-20, 0), b).hit, "the other way");
+    assert(!physics2d.ray_box(vec2.of(0, 15), vec2.of(20, 0), b).hit);
+    h = physics2d.ray_box(vec2.of(15, 30), vec2.of(0, -40), b);
+    assert(h.hit && near(h.t, 0.5) && h.normal.y == 1);
+    h = physics2d.ray_circle(vec2.of(0, 0), vec2.of(20, 0), physics2d.Circle{10, 0, 5});
+    assert(h.hit && near(h.at.x, 5) && near(h.normal.x, -1));
+    assert(!physics2d.ray_circle(vec2.of(0, 6), vec2.of(20, 0), physics2d.Circle{10, 0, 5}).hit);
+}
+
+test "a box on its way against another" {
+    physics2d.Box a = physics2d.box(0, 0, 10, 10);
+    physics2d.Hit h = physics2d.sweep_box(a, vec2.of(100, 0), physics2d.box(60, 5, 2, 2));
+    assert(h.hit && near(h.t, 0.5) && h.normal.x == -1);
+    assert(physics2d.sweep_box(a, vec2.of(1, 0), physics2d.box(10, 0, 5, 5)).hit, "it touches and moves in");
+    assert(!physics2d.sweep_box(a, vec2.of(50, 0), physics2d.box(5, 10, 50, 5)).hit, "along the top of it");
+    assert(!physics2d.sweep_box(a, vec2.of(-5, 0), physics2d.box(10, 0, 5, 5)).hit, "away from it");
+}
+
+test "falls, stands, walks into a wall" {
+    physics2d.World w = land(["#....#", "#....#", "######"]);
+    physics2d.Body b = physics2d.body(20, 0, 10, 14);
+    fall(w, b, 60);
+    assert(b.ground && near(b.box.bottom(), 32) && b.vel.y == 0);
+    b.vel.x = 500;
+    for (int i = 0; i < 20; i++) { b.vel.x = 500; fall(w, b, 1); }
+    assert(b.right && !b.left && near(b.box.right(), 80) && b.ground);
+    b.vel.x = -100; fall(w, b, 1);
+    assert(!b.right && b.ground);
+}
+
+test "nothing is too fast for a wall" {
+    physics2d.World w = land(["#......#", "#......#", "########"]);
+    physics2d.Body b = physics2d.body(20, 0, 4, 4);
+    b.vel = vec2.of(1000000, 0);
+    b.move(w, DT);
+    assert(b.right && near(b.box.right(), 112));
+    b.vel = vec2.of(-1000000, 1000000);
+    b.move(w, DT);
+    assert(b.left && b.ground && near(b.box.x, 16) && near(b.box.bottom(), 32));
+}
+
+test "no edge is felt between two tiles" {
+    physics2d.World w = land(["..........", "##########"]);
+    physics2d.Body b = physics2d.body(2, 2, 10, 14);
+    fall(w, b, 2);
+    float x = b.box.x;
+    for (int i = 0; i < 60; i++) { b.vel.x = 120; fall(w, b, 1); assert(b.ground && !b.right); }
+    assert(near(b.box.x, x + 120));
+}
+
+test "one way: up through it, down onto it, and off it" {
+    physics2d.World w = land(["....", "....", "====", "....", "####"]);
+    physics2d.Body b = physics2d.body(10, 50, 10, 14);
+    b.vel.y = -330;
+    float top = 1000;
+    for (int i = 0; i < 90; i++) { fall(w, b, 1); assert(!b.ceiling); top = min(top, b.box.y); }
+    assert(top < 16 && b.ground && near(b.box.bottom(), 32));
+    b.drop = true; fall(w, b, 3); b.drop = false;
+    fall(w, b, 60);
+    assert(b.ground && near(b.box.bottom(), 64));
+}
+
+test "a head that nearly misses slips past" {
+    string[] rows = ["......", "##....", "......", "......", "######"];
+    for (float nudge : [0.0, 4.0]) {
+        physics2d.World w = land(rows);
+        physics2d.Body b = physics2d.body(29, 50, 10, 14);      // 3 under the block
+        b.nudge = nudge;
+        b.vel.y = -330;
+        bool bumped = false;
+        for (int i = 0; i < 20; i++) { fall(w, b, 1); if (b.ceiling) bumped = true; }
+        assert(bumped == (nudge == 0));
+        assert(near(b.box.x, nudge == 0 ? 29.0 : 32.0));
+    }
+}
+
+test "a platform takes along who stands on it" {
+    physics2d.World w = land(["........", "........", "........", "########"]);
+    physics2d.Block p = physics2d.Block{.box = physics2d.box(20, 24, 32, 6), .one_way = true};
+    w.blocks.push(p);
+    physics2d.Body b = physics2d.body(30, 4, 10, 14);
+    fall(w, b, 40);
+    assert(b.ground && b.on == p && near(b.box.bottom(), 24));
+    for (int i = 0; i < 30; i++) { p.go(p.box.x + 1, p.box.y - 0.25); fall(w, b, 1); }
+    assert(near(b.box.x, 60) && near(b.box.bottom(), p.box.y) && b.on == p);
+    for (int i = 0; i < 30; i++) { p.go(p.box.x, p.box.y + 1); fall(w, b, 1); assert(b.ground, "also on the way down"); }
+    p.go(p.box.x, p.box.y);
+    w.blocks.clear();
+    fall(w, b, 40);
+    assert(b.on == null && near(b.box.bottom(), 48));
+}
+
+test "a block that moves pushes, and crushes against a wall" {
+    physics2d.World w = land(["#......#", "#......#", "########"]);
+    physics2d.Block p = physics2d.Block{.box = physics2d.box(16, 16, 16, 16)};
+    w.blocks.push(p);
+    physics2d.Body b = physics2d.body(34, 18, 10, 14);
+    fall(w, b, 2);
+    for (int i = 0; i < 20; i++) { p.go(p.box.x + 2, 16); fall(w, b, 1); assert(!b.crushed); }
+    assert(near(b.box.x, p.box.right()));
+    bool crushed = false;
+    for (int i = 0; i < 20; i++) { p.go(p.box.x + 2, 16); fall(w, b, 1); if (b.crushed) crushed = true; }
+    assert(crushed);
+}
+
+test "tiles: rays, sight, and changing them" {
+    physics2d.Tiles t = physics2d.tiles(["#......#", "#..#...#", "#..^", "########"], 16);
+    assert(t.w == 8 && t.h == 4 && t.cell(3, 2) == '^' && t.solid(7, 2) == .Empty);
+    physics2d.Hit h = t.ray(vec2.of(24, 24), vec2.of(100, 0));
+    assert(h.hit && h.tile_x == 3 && h.tile_y == 1 && near(h.at.x, 48) && h.normal.x == -1);
+    assert(!t.ray(vec2.of(24, 24), vec2.of(20, 0)).hit);
+    h = t.ray(vec2.of(24, 8), vec2.of(-3, 100));
+    assert(h.hit && h.normal.y == -1 && near(h.at.y, 48));
+    assert(!t.sees(vec2.of(24, 24), vec2.of(88, 24)) && t.sees(vec2.of(24, 8), vec2.of(88, 8)));
+    t.set(3, 1, 0, .Empty);
+    assert(t.sees(vec2.of(24, 24), vec2.of(88, 24)));
+    assert(t.touches(physics2d.box(50, 40, 4, 4), '^') && !t.touches(physics2d.box(20, 40, 4, 4), '^'));
+}
+
+test "a circle slides, and a ball bounces" {
+    physics2d.World w = land(["########", "#......#", "#......#", "########"]);
+    physics2d.Rolled r = physics2d.roll(w, physics2d.Circle{40, 40, 6}, vec2.of(120, 120), DT);
+    for (int i = 0; i < 20; i++) r = physics2d.roll(w, r.circle, vec2.of(120, 120), DT);
+    assert(near(r.circle.y, 42) && r.circle.x > 75, "along the floor");
+    r = physics2d.roll(w, physics2d.Circle{40, 40, 6}, vec2.of(0, 200), 0.1, 1);
+    assert(r.hit && near(r.vel.y, -200) && near(r.normal.y, -1));
+    r = physics2d.roll(w, physics2d.Circle{40, 40, 6}, vec2.of(100000, 0), DT);
+    assert(near(r.circle.x, 106), "and not through the wall");
+}
+
+test "the grid finds the same pairs as asking all" {
+    physics2d.Grid g = physics2d.grid(20);
+    physics2d.Box[] all = [];
+    int seed = 7;
+    for (int i = 0; i < 80; i++) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        float x = seed / 65536 % 400 - 200;
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        float y = seed / 65536 % 400 - 200;
+        all.push(physics2d.box(x, y, 5 + i % 40, 5 + i % 23));
+        assert(g.add(all[i]) == i);
+    }
+    int want = 0;
+    for (int a = 0; a < 80; a++) for (int b = a + 1; b < 80; b++) if (all[a].overlaps(all[b])) want++;
+    physics2d.Pair[] got = g.pairs();
+    assert(want > 20 && got.len == want, format("{} pairs, not {}", got.len, want));
+    for (physics2d.Pair p : got) assert(p.a < p.b && all[p.a].overlaps(all[p.b]));
+    g.clear();
+    assert(g.at(physics2d.box(-200, -200, 400, 400)).len == 0);
+}

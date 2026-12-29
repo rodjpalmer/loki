@@ -107,6 +107,7 @@ examples/daft/    a voxel sandbox to dig and build in, with day and night, rain 
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
+examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, and tests that play each level to its end
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices

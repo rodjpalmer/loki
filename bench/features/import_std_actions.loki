@@ -1,0 +1,18 @@
+// Modules: named actions from keys, mouse and gamepad: `std:actions`
+import "std:actions";
+int probe() {
+    bool[] held = [false];
+    actions.Map m = actions.map_of();
+    m.key = fn(Key k) -> bool { return held[0] && k == .Space; };
+    m.keys("jump", [.Space]);
+    m.axis("move", [.A], [.D, .Space]);
+    m.update(0.1);
+    if (m.down("jump")) return 1;
+    held[0] = true;
+    m.update(0.1);
+    if (!m.pressed("jump") || m.value("move") != 1) return 2;
+    if (!m.take("jump") || m.take("jump")) return 3;
+    return m.label("jump") == "Space" ? 0 : 4;
+}
+
+int main() { return probe(); }

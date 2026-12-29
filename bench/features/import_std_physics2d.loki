@@ -1,0 +1,18 @@
+// Modules: boxes, circles and tiles to bump into: `std:physics2d`
+import "std:physics2d";
+import "std:vec2";
+int probe() {
+    physics2d.World land = physics2d.world(physics2d.tiles(["#....#", "#....#", "######"], 16));
+    physics2d.Body b = physics2d.body(20, 0, 10, 14);
+    b.vel = vec2.of(100000, 100000);
+    b.move(land, 0.1);
+    if (!b.ground || !b.right || abs(b.box.right() - 80) > 0.01) return 1;
+    if (!land.tiles.ray(vec2.of(40, 8), vec2.of(0, 100)).hit) return 2;
+    physics2d.Grid near = physics2d.grid(20);
+    near.add(b.box);
+    near.add(b.box.moved(5, 0));
+    near.add(b.box.moved(50, 0));
+    return near.pairs().len == 1 ? 0 : 3;
+}
+
+int main() { return probe(); }

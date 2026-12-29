@@ -14,10 +14,8 @@ For all steps:
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
-A small platformer with shooting: it needs all six modules, where a space shooter would do without tile maps, coyote time and parallax. In this order, with the game growing alongside.
+`examples/platformer`, a small platformer with shooting, stands on `std:actions` and `std:physics2d`; its camera, shapes and particles are its own, and it is silent. These replace them, in this order.
 
-- [ ] `std:actions`: named actions (`"jump"`, `"fire"`, `"move_x"`) bound to keys, mouse and `sdl:gamepad` with dead zones; coyote time and jump buffering for 2D games (a `player3d.Walker` has its own).
-- [ ] `std:physics2d`: circles, boxes and tile maps: sweep and slide, a spatial hash to find pairs, 2D raycast.
 - [ ] `std:camera2d`: smooth follow, look-ahead, zoom, bounds, screen to world and back, parallax layers, shake.
 - [ ] `std:sprites`, first part: sprites from string grids (as in PICO-8) and symmetric ships, monsters and items by seed, with outlines, shading and palette swaps; returns `texture.Image` (no SDL dependency).
 - [ ] `std:sfx`: arcade sounds in one call (`jump`, `laser`, `coin`, `hit`, `explosion`, `powerup`, `blip`, `footstep`) on `loki:audio`, each varied slightly by seed, with per-sound cooldown / voice capping so rapid hits don't clip. Plays on the tracks that `std:mixer` keeps for it (`mixer.POOL`).

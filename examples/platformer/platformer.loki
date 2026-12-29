@@ -1,0 +1,373 @@
+// platformer.loki - run, jump and shoot through four levels, drawn from plain shapes.
+//
+//   loki examples/platformer/platformer.loki
+//
+//   A D / arrows     run                 Space / W / Up   jump (hold it: higher)
+//   J / X / click    shoot               S / Down         drop through a thin platform
+//   R  from the checkpoint again         1-4  a level     P  pause     Esc  quit
+//   and a gamepad: stick or D-pad, South jumps, West or the right trigger shoots
+//
+// The rules are in play.loki and the levels in levels.loki. Save any of them while it runs.
+
+import "std:actions";
+import "std:physics2d";
+import "std:vec2";
+import "sdl:gamepad";
+import "play.loki";
+import "levels.loki";
+
+const float VIEW = 200;         // how much of the world is seen, from top to bottom
+
+struct Look { int[] high, low, far, near, ground, top; }
+Look[] LOOKS = [
+    Look{.high = [92, 164, 222], .low = [214, 236, 240], .far = [150, 196, 206], .near = [104, 166, 150], .ground = [112, 78, 58], .top = [92, 172, 74]},
+    Look{.high = [246, 156, 98], .low = [255, 226, 168], .far = [226, 150, 112], .near = [176, 104, 92], .ground = [98, 66, 74], .top = [214, 128, 62]},
+    Look{.high = [18, 20, 38], .low = [40, 44, 74], .far = [32, 36, 62], .near = [44, 50, 84], .ground = [70, 74, 104], .top = [112, 124, 168]},
+    Look{.high = [34, 26, 66], .low = [136, 74, 122], .far = [74, 48, 100], .near = [54, 36, 80], .ground = [92, 84, 118], .top = [168, 156, 196]},
+];
+
+class Bit { vec2.Vec2 at, vel; float left, size; int[] color; }
+
+Event ev = {};
+actions.Map does;
+play.Game g;
+Bit[] bits = [];
+vec2.Vec2 cam;                  // the middle of the view, and a tick ago
+vec2.Vec2 cam_was;
+float shake;
+float zoom = 4;
+float off_x; float off_y;           // of the world on the screen, in pixels
+float clock;
+float told_at = -10;            // when the name of the level was shown
+bool paused;
+bool finished;
+
+bool! init() {
+    try window_open("Platformer", 1280, 720);
+    does = actions.map_of();
+    does.axis("move", [.A, .Left], [.D, .Right]);
+    does.button("move", .Left, -1);
+    does.button("move", .Right);
+    does.stick("move", .LeftX);
+    does.keys("jump", [.Space, .W, .Up]);
+    does.button("jump", .South);
+    does.keys("fire", [.J, .X]);
+    does.mouse_button("fire", 1);
+    does.button("fire", .West);
+    does.push("fire", .RightTrigger);
+    does.keys("down", [.S, .Down]);
+    does.button("down", .Down);
+    does.push("down", .LeftY);
+    does.keys("again", [.R]);
+    does.button("again", .Back);
+    does.keys("pause", [.P]);
+    does.button("pause", .Start);
+    g = play.game();
+    begin(0);
+    return true;
+}
+
+void begin(int level) {
+    g.load(level);
+    bits.clear();
+    finished = false;
+    told_at = clock;
+    cam = looks_at();
+    cam_was = cam;
+}
+
+// --- 60 times a second ----------------------------------------------------------------------
+
+void tick() {
+    float dt = 1.0 / 60;
+    does.update(dt);
+    if (does.pressed("pause")) paused = !paused;
+    cam_was = cam;
+    if (paused) return;
+    clock += dt;
+    if (finished) { if (does.pressed("jump")) begin(0); return; }
+    if (does.pressed("again") && !g.won) g.revive();
+
+    play.Want want = play.Want{.move = does.value("move"), .hold = does.down("jump"), .fire = does.down("fire"), .down = does.down("down")};
+    if (g.can_jump() && does.take("jump", 0.12)) want.jump = true;
+    if (g.step(want, dt)) {
+        if (g.level + 1 < levels.ALL.len) begin(g.level + 1);
+        else { finished = true; told_at = clock; }
+    }
+    for (play.News n : g.news) show(n);
+    move_bits(dt);
+
+    vec2.Vec2 to = looks_at();
+    cam = vec2.of(lerp(cam.x, to.x, 0.09), lerp(cam.y, to.y, 0.12));
+    shake = max(shake - dt * 14, 0);
+}
+
+// A little ahead of the hero, and never past the ends of the level
+vec2.Vec2 looks_at() {
+    float half_w = VIEW / 2 * window_width() / max(window_height(), 1);
+    float w = g.land.tiles.width();
+    float h = g.land.tiles.height();
+    vec2.Vec2 p = g.hero.body.box.center();
+    float x = p.x + g.hero.face * 26 + g.hero.body.vel.x * 0.15;
+    return vec2.of(w < half_w * 2 ? w / 2 : clamp(x, half_w, w - half_w), clamp(p.y - 10, min(VIEW / 2, h - VIEW / 2), h - VIEW / 2));
+}
+
+void show(play.News n) {
+    switch (n.what) {
+        case .Jumped:     burst(vec2.of(n.at.x, n.at.y + 7), 5, 40, [230, 230, 230], 2);
+        case .Landed:     burst(n.at, 6, 50, [230, 230, 230], 2);
+        case .Shot:       burst(n.at, 2, 40, [255, 240, 150], 2);
+        case .EnemyShot:  burst(n.at, 3, 40, [255, 120, 90], 2);
+        case .Sparks:     burst(n.at, 5, 90, [255, 230, 140], 2);
+        case .Broke:      burst(n.at, 14, 110, [196, 130, 84], 4); shake = 2;
+        case .Coin:       burst(n.at, 8, 70, [255, 214, 70], 2);
+        case .Heart:      burst(n.at, 12, 80, [255, 110, 130], 2);
+        case .Hurt:       burst(n.at, 10, 110, [255, 90, 90], 3); shake = 4;
+        case .Died:       burst(n.at, 30, 170, [240, 240, 255], 3); shake = 6;
+        case .Killed:     burst(n.at, 18, 130, [214, 92, 160], 3); shake = 2;
+        case .Stomped:    shake = 2;
+        case .Checkpoint: burst(n.at, 14, 90, [120, 240, 160], 2);
+        case .Won:        burst(n.at, 40, 190, [255, 240, 160], 3);
+    }
+}
+void burst(vec2.Vec2 at, int count, float speed, int[] color, float size) {
+    for (int i = 0; i < count; i++) {
+        vec2.Vec2 v = vec2.from_angle(rand() * 2 * PI).scale(speed * (0.3 + rand() * 0.7));
+        bits.push(Bit{.at = at, .vel = vec2.of(v.x, v.y - speed * 0.3), .left = 0.25 + rand() * 0.35, .size = size, .color = color});
+    }
+}
+void move_bits(float dt) {
+    for (int i = bits.len - 1; i >= 0; i--) {
+        Bit b = bits[i];
+        b.left -= dt;
+        if (b.left <= 0) { bits.remove(i); continue; }
+        b.vel.y += 320 * dt;
+        b.at = b.at.along(b.vel, dt);
+    }
+}
+
+// --- each frame -----------------------------------------------------------------------------
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        does.event(ev);
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown) {
+            if (ev.key == .Escape) return false;
+            int n = int(ev.key) - int(Key.Num1);
+            if (n >= 0 && n < levels.ALL.len) begin(n);
+        }
+    }
+    float a = paused ? 1.0 : tick_alpha();
+    zoom = window_height() / VIEW;
+    vec2.Vec2 eye = vec2.lerp(cam_was, cam, a);
+    float jolt = paused ? 0.0 : shake;
+    off_x = round(window_width() / 2 - (eye.x + sin(clock * 91) * jolt) * zoom);
+    off_y = round(window_height() / 2 - (eye.y + sin(clock * 77) * jolt) * zoom);
+
+    draw_back(eye);
+    draw_tiles();
+    draw_things(a);
+    draw_front();
+    present();
+    return true;
+}
+
+void color(int[] c, int alpha = 255) { set_color(c[0], c[1], c[2], alpha); }
+// In the world. Rounded at both ends, so that no line shows between two tiles
+void put(float x, float y, float w, float h) {
+    float left = round(off_x + x * zoom);
+    float top = round(off_y + y * zoom);
+    fill_rect(left, top, round(off_x + (x + w) * zoom) - left, round(off_y + (y + h) * zoom) - top);
+}
+void dot(float x, float y, float r) { fill_circle(off_x + x * zoom, off_y + y * zoom, r * zoom); }
+void spike(float x, float y, float w, float h) {
+    fill_triangle(off_x + x * zoom, off_y + (y + h) * zoom, off_x + (x + w / 2) * zoom, off_y + y * zoom, off_x + (x + w) * zoom, off_y + (y + h) * zoom);
+}
+
+// The sky, and two rows of hills that move less than what is near
+void draw_back(vec2.Vec2 eye) {
+    Look l = LOOKS[g.level];
+    float w = window_width();
+    float h = window_height();
+    fill_gradient_rect(0, 0, w, h, l.high[0], l.high[1], l.high[2], 255, l.low[0], l.low[1], l.low[2], 255);
+    for (int row = 0; row < 2; row++) {
+        color(row == 0 ? l.far : l.near);
+        float moves = row == 0 ? 0.15 : 0.35;
+        for (float x = 0; x < w; x += 8) {
+            float at = (x / zoom + eye.x * moves) * (row == 0 ? 0.021 : 0.034) + row * 9;
+            float high = (row == 0 ? 92 : 56) + sin(at) * 20 + sin(at * 2.3 + 1) * 9;
+            high += (eye.y - g.land.tiles.height() + VIEW / 2) * moves;
+            fill_rect(x, h - high * zoom, 8, high * zoom);
+        }
+    }
+}
+
+void draw_tiles() {
+    Look l = LOOKS[g.level];
+    physics2d.Tiles t = g.land.tiles;
+    int x1 = imax(t.at(-off_x / zoom), 0);
+    int x2 = imin(t.at((window_width() - off_x) / zoom), t.w - 1);
+    int y1 = imax(t.at(-off_y / zoom), 0);
+    int y2 = imin(t.at((window_height() - off_y) / zoom), t.h - 1);
+    for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) {
+        int c = t.cell(x, y);
+        if (c == 0 || c == ' ') continue;
+        float sx = x * play.SIZE;
+        float sy = y * play.SIZE;
+        switch (c) {
+            case '#':
+                color(l.ground);
+                put(sx, sy, 16, 16);
+                set_color(0, 0, 0, 26);                 // stones in it, the same ones every time
+                int n = (x * 7919 + y * 104729) % 11;
+                put(sx + n, sy + 5 + n % 7, 4, 2);
+                if (n > 5) put(sx + 10 - n % 5, sy + 12, 3, 2);
+                if (y > 0 && t.solid(x, y - 1) != .Full) {
+                    color(l.top);
+                    put(sx, sy, 16, 4);
+                    put(sx + n, sy + 4, 3, 1.5);
+                    set_color(255, 255, 255, 60);
+                    put(sx, sy, 16, 1);
+                }
+            case '=':
+                color(l.top);
+                put(sx, sy, 16, 4);
+                set_color(0, 0, 0, 60);
+                put(sx, sy + 4, 16, 1.5);
+            case 'B':
+                set_color(186, 124, 80, 255);
+                put(sx, sy, 16, 16);
+                set_color(110, 66, 44, 255);
+                put(sx, sy + 7, 16, 1.5); put(sx + 4, sy, 1.5, 7); put(sx + 11, sy + 8, 1.5, 8); put(sx, sy + 15, 16, 1);
+            case '^':
+                set_color(206, 212, 226, 255);
+                for (int i = 0; i < 3; i++) spike(sx + i * 5.33, sy + 6, 5.33, 10);
+            case 'o':
+                float turn = abs(cos(clock * 3 + x * 0.4));
+                float up = sin(clock * 2.5 + x) * 1.2;
+                set_color(255, 206, 60, 255);
+                put(sx + 8 - 4 * turn - 0.5, sy + 4 + up, 8 * turn + 1, 9);
+                set_color(255, 244, 180, 255);
+                put(sx + 8 - 1.5 * turn, sy + 6 + up, 3 * turn, 5);
+            case '+':
+                set_color(255, 96, 122, 255);
+                put(sx + 6, sy + 3, 4, 11); put(sx + 2.5, sy + 6.5, 11, 4);
+            case 'C':
+                bool here = abs(g.checkpoint.x - sx - 8) < 1 && abs(g.checkpoint.y - sy - 16) < 1;
+                set_color(230, 230, 240, 255);
+                put(sx + 4, sy - 6, 2, 22);
+                if (here) set_color(90, 226, 140, 255); else set_color(150, 150, 164, 255);
+                float wave = here ? sin(clock * 6) : 0.0;
+                put(sx + 6, sy - 5, 5, 7); put(sx + 11, sy - 5 + wave, 4, 6);
+        }
+    }
+    // the way out
+    set_color(60, 44, 60, 255);
+    put(g.exit.x - 9, g.exit.y - 24, 18, 24);
+    set_color(255, 236, 160, int(200 + 40 * sin(clock * 4)));
+    put(g.exit.x - 6, g.exit.y - 21, 12, 21);
+}
+
+void draw_things(float a) {
+    for (play.Lift l : g.lifts) {
+        physics2d.Box b = l.block.box;
+        float x = lerp(l.was.x, b.x, a);
+        float y = lerp(l.was.y, b.y, a);
+        set_color(240, 200, 90, 255); put(x, y, b.w, 3);
+        set_color(130, 96, 50, 255); put(x + 2, y + 3, b.w - 4, 2);
+    }
+    for (play.Enemy e : g.enemies) draw_enemy(e, vec2.lerp(e.was, e.body.box.center(), a));
+    for (play.Shot s : g.shots) {
+        vec2.Vec2 p = vec2.lerp(s.was, s.at, a);
+        if (s.mine) { set_color(255, 240, 150, 255); put(p.x - 4, p.y - 1, 8, 2); }
+        else { set_color(255, 96, 70, 255); dot(p.x, p.y, 3); set_color(255, 220, 180, 255); dot(p.x, p.y, 1.4); }
+    }
+    if (!g.dead) draw_hero(vec2.lerp(g.hero.was, g.hero.body.box.center(), a));
+    for (Bit b : bits) {
+        color(b.color, int(255 * min(b.left * 4, 1)));
+        put(b.at.x - b.size / 2, b.at.y - b.size / 2, b.size, b.size);
+    }
+}
+
+void draw_enemy(play.Enemy e, vec2.Vec2 p) {
+    bool white = e.flash > 0;
+    switch (e.kind) {
+        case .Walker:
+            if (white) set_color(255, 255, 255, 255); else set_color(196, 70, 130, 255);
+            float step = sin(clock * 10 + e.home.x) * 1.5;
+            put(p.x - 7, p.y - 6, 14, 9);
+            put(p.x - 6, p.y + 3, 4, 3 - max(step, 0)); put(p.x + 2, p.y + 3, 4, 3 + min(step, 0));
+        case .Flyer:
+            if (white) set_color(255, 255, 255, 255); else set_color(126, 84, 206, 255);
+            float flap = sin(clock * 18) * 4;
+            put(p.x - 4, p.y - 4, 8, 8);
+            put(p.x - 10, p.y - 2 - flap / 2, 6, 3); put(p.x + 4, p.y - 2 - flap / 2, 6, 3);
+        case .Turret:
+            if (white) set_color(255, 255, 255, 255); else set_color(188, 72, 58, 255);
+            put(p.x - 7, p.y - 2, 14, 9);
+            dot(p.x, p.y - 2, 5);
+            set_color(70, 44, 52, 255);
+            put(e.face > 0 ? p.x + 3 : p.x - 11, p.y - 3, 8, 3);
+    }
+    set_color(255, 255, 255, 255);
+    put(p.x + e.face * 3 - 1.5, p.y - 4, 3, 3);
+    set_color(30, 20, 40, 255);
+    put(p.x + e.face * 3.6 - 0.7, p.y - 3.4, 1.5, 2);
+}
+
+void draw_hero(vec2.Vec2 p) {
+    play.Hero h = g.hero;
+    if (h.safe > 0 && int(clock * 16) % 2 == 0) return;
+    float f = h.face;
+    float stretch = clamp(h.body.vel.y / 320, -1, 1);       // longer when it is fast up or down
+    float tall = 14 + abs(stretch) * 2;
+    float wide = 10 - abs(stretch) * 1.5;
+    float top = p.y + 7 - tall;
+    float swing = h.body.ground ? sin(h.ran * 0.28) * 3 : 2.0;
+    set_color(38, 44, 84, 255);                             // legs
+    put(p.x - 3.5 + swing, p.y + 3, 3, 4); put(p.x + 0.5 - swing, p.y + 3, 3, 4);
+    set_color(48, 122, 214, 255);                           // coat
+    put(p.x - wide / 2, top + 5, wide, tall - 8);
+    set_color(250, 208, 168, 255);                          // head
+    put(p.x - wide / 2 + 0.5, top, wide - 1, 6);
+    set_color(214, 62, 62, 255);                            // hat, and a scarf in the wind
+    put(p.x - wide / 2, top - 1, wide, 2.5);
+    put(p.x - f * (wide / 2 + 2) - 2, top + 5 + sin(clock * 12), 4, 1.6);
+    set_color(30, 24, 40, 255);
+    put(p.x + f * 2.4 - 0.7, top + 2.5, 1.5, 2);
+    set_color(70, 74, 92, 255);                             // what it shoots with
+    float kick = h.reload > 0.14 ? 2.0 : 0.0;
+    put(f > 0 ? p.x + 3 - kick : p.x - 9 + kick, p.y + 0.5, 6, 2.4);
+}
+
+void draw_front() {
+    float w = window_width();
+    float h = window_height();
+    for (int i = 0; i < 3; i++) {
+        if (i < g.hero.hp) set_color(255, 86, 110, 255); else set_color(0, 0, 0, 90);
+        float x = 24 + i * 34;
+        fill_circle(x, 26, 8); fill_circle(x + 13, 26, 8);
+        fill_triangle(x - 7, 30, x + 20, 30, x + 6.5, 44);
+    }
+    words(format("coins {}/{}", g.coins, g.all_coins), 140, 20, 2.5, [255, 226, 110]);
+    string time = format("{:.1f}", g.clock);
+    words(time, w - 24 - time.len * 20, 20, 2.5, [255, 255, 255]);
+
+    float since = clock - told_at;
+    if (finished) {
+        middle("You made it", h * 0.34, 7, [255, 236, 150]);
+        middle(does.label("jump") + " to play again", h * 0.34 + 80, 3, [255, 255, 255]);
+    } else if (paused) middle("Paused", h * 0.4, 6, [255, 255, 255]);
+    else if (since < 2.2) middle(format("{}. {}", g.level + 1, levels.NAMES[g.level]), h * 0.26, 5, [255, 255, 255]);
+    if (g.level == 0 && !finished) middle(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), h - 40, 2, [255, 255, 255]);
+}
+void words(string s, float x, float y, float size, int[] c) {
+    set_scale(size, size);
+    set_color(0, 0, 0, 150);
+    draw_text(s, x / size + 1, y / size + 1);
+    color(c);
+    draw_text(s, x / size, y / size);
+    set_scale(1, 1);
+}
+void middle(string s, float y, float size, int[] c) { words(s, (window_width() - s.len * 8 * size) / 2, y, size, c); }

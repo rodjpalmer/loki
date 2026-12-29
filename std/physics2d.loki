@@ -1,0 +1,433 @@
+// std:physics2d - boxes, circles and maps of tiles that things bump into and slide along.
+// For games where things move by rules, not by weight: nothing topples or is pushed about.
+//
+//     import "std:physics2d";
+//     physics2d.World land = physics2d.world(physics2d.tiles([
+//         "#......#",
+//         "#..==..#",                  // # is solid, = only from above
+//         "########",
+//     ], 16));
+//     physics2d.Body hero = physics2d.body(20, 0, 10, 14);
+//     ...
+//     hero.vel.y += 900 * dt;
+//     hero.move(land, dt);            // hero.box is where it is now, hero.ground whether it stands
+//
+// x goes right and y down, as on the screen; a Box is its left upper corner and its size, as in
+// fill_rect. Any unit will do: pixels, or metres. Nothing is drawn, and nothing passes through a
+// wall, however fast it is.
+
+import "vec2";
+
+const float SKIN = 0.001;       // things that only touch don't overlap
+
+// --- shapes ---------------------------------------------------------------------------------
+
+struct Box {
+    float x, y, w, h;
+
+    float right()  { return x + w; }
+    float bottom() { return y + h; }
+    vec2.Vec2 center() { return vec2.of(x + w / 2, y + h / 2); }
+    Box moved(float dx, float dy) { return Box{x + dx, y + dy, w, h}; }
+    Box grown(float by) { return Box{x - by, y - by, w + by * 2, h + by * 2}; }
+    bool has(vec2.Vec2 p) { return p.x >= x && p.y >= y && p.x < x + w && p.y < y + h; }
+    // Touching isn't overlapping.
+    bool overlaps(Box o) { return x < o.x + o.w - SKIN && o.x < x + w - SKIN && y < o.y + o.h - SKIN && o.y < y + h - SKIN; }
+}
+struct Circle {
+    float x, y, r;
+
+    Box box() { return Box{x - r, y - r, r * 2, r * 2}; }
+}
+
+Box box(float x, float y, float w, float h) { return Box{x, y, w, h}; }
+Box around(vec2.Vec2 center, float w, float h) { return Box{center.x - w / 2, center.y - h / 2, w, h}; }
+
+struct Hit {
+    bool hit;
+    float t;                    // how much of the way: 0..1
+    vec2.Vec2 at;
+    vec2.Vec2 normal;           // away from what was hit
+    int tile_x, tile_y;         // of ray() on tiles
+}
+
+// How deep the first is in the second, and which way out: move it by normal * depth.
+struct Touch {
+    bool hit;
+    vec2.Vec2 normal;
+    float depth;
+}
+
+Touch touch_boxes(Box a, Box b) {
+    if (!a.overlaps(b)) return Touch{};
+    float left = a.right() - b.x;
+    float right = b.right() - a.x;
+    float up = a.bottom() - b.y;
+    float down = b.bottom() - a.y;
+    float least = min(min(left, right), min(up, down));
+    vec2.Vec2 n = least == up ? vec2.of(0, -1) : least == down ? vec2.of(0, 1) : least == left ? vec2.of(-1, 0) : vec2.of(1, 0);
+    return Touch{true, n, least};
+}
+Touch touch_circles(Circle a, Circle b) {
+    vec2.Vec2 d = vec2.of(a.x - b.x, a.y - b.y);
+    float l = d.length();
+    if (l >= a.r + b.r) return Touch{};
+    return Touch{true, l > 0 ? d.scale(1 / l) : vec2.of(0, -1), a.r + b.r - l};
+}
+Touch touch_circle_box(Circle c, Box b) {
+    vec2.Vec2 near = vec2.of(clamp(c.x, b.x, b.right()), clamp(c.y, b.y, b.bottom()));
+    vec2.Vec2 d = vec2.of(c.x - near.x, c.y - near.y);
+    float l = d.length();
+    if (l >= c.r) return Touch{};
+    if (l > 0) return Touch{true, d.scale(1 / l), c.r - l};
+    // its middle is inside: out by the nearest side
+    Touch t = touch_boxes(Box{c.x - SKIN, c.y - SKIN, SKIN * 2, SKIN * 2}, b);
+    return Touch{true, t.hit ? t.normal : vec2.of(0, -1), t.depth + c.r};
+}
+
+// From a point along `way`, whose length is how far.
+Hit ray_box(vec2.Vec2 from, vec2.Vec2 way, Box b) {
+    return b.has(from) ? Hit{.hit = true, .at = from} : enters(from, way, b);
+}
+Hit enters(vec2.Vec2 from, vec2.Vec2 way, Box b) {
+    float enter = 0;
+    float leave = 1;
+    vec2.Vec2 n = vec2.zero();
+    if (way.x != 0) {
+        float a = (b.x - from.x) / way.x;
+        float z = (b.right() - from.x) / way.x;
+        if (min(a, z) >= enter) { enter = min(a, z); n = vec2.of(-sign(way.x), 0); }
+        leave = min(leave, max(a, z));
+    } else if (from.x <= b.x || from.x >= b.right()) return Hit{};
+    if (way.y != 0) {
+        float a = (b.y - from.y) / way.y;
+        float z = (b.bottom() - from.y) / way.y;
+        if (min(a, z) >= enter) { enter = min(a, z); n = vec2.of(0, -sign(way.y)); }
+        leave = min(leave, max(a, z));
+    } else if (from.y <= b.y || from.y >= b.bottom()) return Hit{};
+    if (enter >= leave || n.length2() == 0) return Hit{};
+    return Hit{.hit = true, .t = enter, .at = from.along(way, enter), .normal = n};
+}
+Hit ray_circle(vec2.Vec2 from, vec2.Vec2 way, Circle c) {
+    vec2.Vec2 d = vec2.of(from.x - c.x, from.y - c.y);
+    if (d.length() < c.r) return Hit{.hit = true, .at = from};
+    float a = way.length2();
+    float b = d.dot(way);
+    float under = b * b - a * (d.length2() - c.r * c.r);
+    if (a == 0 || b >= 0 || under < 0) return Hit{};
+    float t = (-b - sqrt(under)) / a;
+    if (t > 1) return Hit{};
+    vec2.Vec2 at = from.along(way, t);
+    return Hit{.hit = true, .t = t, .at = at, .normal = vec2.of((at.x - c.x) / c.r, (at.y - c.y) / c.r)};
+}
+// A box that moves by `way` against one that stands still. `at` is where its corner is then.
+Hit sweep_box(Box a, vec2.Vec2 way, Box b) {
+    if (a.overlaps(b)) return Hit{.hit = true, .at = vec2.of(a.x, a.y)};
+    return enters(vec2.of(a.x, a.y), way, Box{b.x - a.w, b.y - a.h, b.w + a.w, b.h + a.h}.grown(-SKIN));
+}
+
+// --- tiles ----------------------------------------------------------------------------------
+
+enum Solid { Empty, Full, OneWay }              // OneWay: only when it is fallen on
+
+class Tiles {
+    int w, h;                   // in tiles
+    float size;                 // of one
+    int[] cells;                // what is there, row by row: the characters, or numbers of yours
+    Solid[] solids;             // and what that means for who bumps into it
+    Solid beside;               // left and right of the map (Full). Above and below it is open
+
+    int cell(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0; }
+    Solid solid(int x, int y) {
+        if (y < 0 || y >= h) return .Empty;
+        return x >= 0 && x < w ? solids[y * w + x] : beside;
+    }
+    // Doors that open, blocks that break
+    void set(int x, int y, int cell, Solid s) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        cells[y * w + x] = cell;
+        solids[y * w + x] = s;
+    }
+    int at(float x) { return int(floor(x / size)); }    // which column or row
+    Box box_of(int x, int y) { return Box{x * size, y * size, size, size}; }
+    float width()  { return w * size; }
+    float height() { return h * size; }
+
+    // Is a box on a tile of this kind? For spikes, ladders and water, which stop nobody:
+    // land.tiles.touches(hero.box, '^')
+    bool touches(Box b, int cell) {
+        for (int y = at(b.y + SKIN); y <= at(b.bottom() - SKIN); y++)
+            for (int x = at(b.x + SKIN); x <= at(b.right() - SKIN); x++) if (this.cell(x, y) == cell) return true;
+        return false;
+    }
+    bool blocked(Box b) {
+        for (int y = at(b.y + SKIN); y <= at(b.bottom() - SKIN); y++)
+            for (int x = at(b.x + SKIN); x <= at(b.right() - SKIN); x++) if (solid(x, y) == .Full) return true;
+        return false;
+    }
+
+    // How far a box gets along x or y. Both give what is left of the way.
+    float free_x(Box b, float dx) {
+        int from = at(b.y + SKIN);
+        int to = at(b.bottom() - SKIN);
+        if (dx > 0) {
+            int last = at(b.right() + dx - SKIN);
+            for (int x = at(b.right() - SKIN) + 1; x <= last; x++)
+                for (int y = from; y <= to; y++) if (solid(x, y) == .Full) return max(x * size - b.right(), 0);
+        } else {
+            int last = at(b.x + dx + SKIN);
+            for (int x = at(b.x + SKIN) - 1; x >= last; x--)
+                for (int y = from; y <= to; y++) if (solid(x, y) == .Full) return min((x + 1) * size - b.x, 0);
+        }
+        return dx;
+    }
+    float free_y(Box b, float dy, bool drop = false) {
+        int from = at(b.x + SKIN);
+        int to = at(b.right() - SKIN);
+        if (dy > 0) {
+            int last = at(b.bottom() + dy - SKIN);
+            for (int y = at(b.bottom() - SKIN) + 1; y <= last; y++) for (int x = from; x <= to; x++) {
+                Solid s = solid(x, y);
+                if (s == .Full || s == .OneWay && !drop) return max(y * size - b.bottom(), 0);
+            }
+        } else {
+            int last = at(b.y + dy + SKIN);
+            for (int y = at(b.y + SKIN) - 1; y >= last; y--)
+                for (int x = from; x <= to; x++) if (solid(x, y) == .Full) return min((y + 1) * size - b.y, 0);
+        }
+        return dy;
+    }
+
+    // The first full tile from a point along `way`: for shots, and for whether one sees another.
+    Hit ray(vec2.Vec2 from, vec2.Vec2 way) {
+        int x = at(from.x);
+        int y = at(from.y);
+        if (solid(x, y) == .Full) return Hit{.hit = true, .at = from, .tile_x = x, .tile_y = y};
+        int step_x = way.x > 0 ? 1 : -1;
+        int step_y = way.y > 0 ? 1 : -1;
+        float every_x = way.x != 0 ? size / abs(way.x) : 1000000.0;
+        float every_y = way.y != 0 ? size / abs(way.y) : 1000000.0;
+        float next_x = way.x != 0 ? ((x + (way.x > 0 ? 1 : 0)) * size - from.x) / way.x : 1000000.0;
+        float next_y = way.y != 0 ? ((y + (way.y > 0 ? 1 : 0)) * size - from.y) / way.y : 1000000.0;
+        while (min(next_x, next_y) <= 1) {
+            bool side = next_x < next_y;
+            float t = side ? next_x : next_y;
+            if (side) { x += step_x; next_x += every_x; } else { y += step_y; next_y += every_y; }
+            if (solid(x, y) == .Full)
+                return Hit{.hit = true, .t = t, .at = from.along(way, t), .normal = side ? vec2.of(-step_x, 0) : vec2.of(0, -step_y), .tile_x = x, .tile_y = y};
+        }
+        return Hit{};
+    }
+    bool sees(vec2.Vec2 a, vec2.Vec2 b) { return !ray(a, b.sub(a)).hit; }
+}
+
+// From rows of text, a character each. Short rows go on empty.
+Tiles tiles(string[] rows, float size, string full = "#", string one_way = "=") {
+    int w = 0;
+    for (string r : rows) w = imax(w, r.len);
+    Tiles t = Tiles{.w = w, .h = rows.len, .size = size, .cells = [], .solids = [], .beside = .Full};
+    for (string r : rows) for (int x = 0; x < w; x++) {
+        string c = x < r.len ? r[x:x + 1] : "";
+        t.cells.push(x < r.len ? int(r[x]) : 0);
+        t.solids.push(c == "" ? Solid.Empty : str_find(full, c) >= 0 ? Solid.Full : str_find(one_way, c) >= 0 ? Solid.OneWay : Solid.Empty);
+    }
+    return t;
+}
+// An empty one, to fill with set()
+Tiles blank(int w, int h, float size) {
+    return Tiles{.w = w, .h = h, .size = size, .cells = make(int[], w * h), .solids = make(Solid[], w * h), .beside = .Full};
+}
+
+// --- what moves -----------------------------------------------------------------------------
+
+// A platform, a lift, a door, a crate: solid, and it may move. Set `box` through go().
+class Block {
+    Box box;
+    bool one_way;               // only when it is fallen on
+    vec2.Vec2 moved;            // by the last go(): who stands on it goes along
+
+    void go(float x, float y) { moved = vec2.of(x - box.x, y - box.y); box = Box{x, y, box.w, box.h}; }
+}
+
+class World {
+    Tiles tiles;                // or null
+    Block[] blocks;
+
+    bool holds(Block b) { for (Block k : blocks) if (k == b) return true; return false; }
+}
+World world(Tiles tiles = null) { return World{.tiles = tiles, .blocks = []}; }
+
+// A box that moves through a World. Add gravity and whatever else to `vel`, then call move().
+class Body {
+    Box box;
+    vec2.Vec2 vel;              // units a second
+    bool ground, ceiling, left, right;  // what it touched in the last move
+    Block on;                   // the one it stands on, or null
+    bool drop;                  // falls through what is OneWay
+    float nudge;                // how far it slips sideways past the edge of a ceiling, for jumps that just miss
+    bool crushed;               // between a block and a wall
+
+    // Blocks first: call go() of each before it.
+    void move(World w, float dt) {
+        crushed = false;
+        ceiling = false; left = false; right = false;
+        // what it stands on takes it along
+        if (on != null && ground && w.holds(on)) {
+            shift_x(w, on.moved.x, on);
+            float up = on.box.y - box.bottom();
+            Block under = on;
+            if (abs(shift_y(w, up, under) - up) > SKIN && !under.one_way) crushed = true;
+            on = under;
+        }
+        for (Block b : w.blocks) push_out(w, b);
+        ground = false; on = null;
+
+        float dx = vel.x * dt;
+        float went = shift_x(w, dx, null);
+        if (abs(went - dx) > SKIN / 10) { if (dx > 0) right = true; else left = true; vel.x = 0; }
+
+        float dy = vel.y * dt;
+        if (dy < 0 && nudge > 0) slip(w, dy);
+        went = shift_y(w, dy, null);
+        if (abs(went - dy) > SKIN / 10) { if (dy > 0) ground = true; else ceiling = true; vel.y = 0; }
+        if (!ground) on = null;
+    }
+
+    float shift_x(World w, float dx, Block but) {
+        if (dx == 0) return 0;
+        float can = w.tiles != null ? w.tiles.free_x(box, dx) : dx;
+        for (Block b : w.blocks) {
+            if (b == but || b.one_way || box.y >= b.box.bottom() - SKIN || b.box.y >= box.bottom() - SKIN) continue;
+            if (dx > 0 && box.right() <= b.box.x + SKIN) can = min(can, max(b.box.x - box.right(), 0));
+            if (dx < 0 && box.x >= b.box.right() - SKIN) can = max(can, min(b.box.right() - box.x, 0));
+        }
+        box = box.moved(can, 0);
+        return can;
+    }
+    float shift_y(World w, float dy, Block but) {
+        if (dy == 0) return 0;
+        float can = w.tiles != null ? w.tiles.free_y(box, dy, drop) : dy;
+        for (Block b : w.blocks) {
+            if (b == but || box.x >= b.box.right() - SKIN || b.box.x >= box.right() - SKIN) continue;
+            if (dy > 0 && !(drop && b.one_way) && box.bottom() <= b.box.y + SKIN && b.box.y - box.bottom() < can) {
+                can = max(b.box.y - box.bottom(), 0);
+                on = b;
+            }
+            if (dy < 0 && !b.one_way && box.y >= b.box.bottom() - SKIN) can = max(can, min(b.box.bottom() - box.y, 0));
+        }
+        box = box.moved(0, can);
+        return can;
+    }
+    // A block that has moved into it pushes it along.
+    void push_out(World w, Block b) {
+        if (b == on || b.one_way || !box.overlaps(b.box)) return;
+        Touch t = touch_boxes(box, b.box);
+        float way = b.moved.x != 0 && t.normal.y == 0 ? 0.0 : b.moved.y != 0 ? 1.0 : (t.normal.x != 0 ? 0.0 : 1.0);
+        float by = way == 0 ? (t.normal.x > 0 || b.moved.x > 0 ? b.box.right() - box.x : b.box.x - box.right())
+                            : (b.moved.y > 0 || b.moved.y == 0 && t.normal.y > 0 ? b.box.bottom() - box.y : b.box.y - box.bottom());
+        float went = way == 0 ? shift_x(w, by, b) : shift_y(w, by, b);
+        if (abs(went - by) > SKIN) crushed = true;
+    }
+    void slip(World w, float dy) {
+        if (w.tiles == null || w.tiles.free_y(box, dy) == dy) return;
+        for (float by : [nudge, -nudge]) {
+            Box there = box.moved(by, 0);
+            if (w.tiles.free_x(box, by) != by || w.tiles.free_y(there, dy) != dy) continue;
+            // no further than it has to
+            float edge = by > 0 ? w.tiles.at(box.x + SKIN) * w.tiles.size + w.tiles.size - box.x : w.tiles.at(box.right() - SKIN) * w.tiles.size - box.right();
+            if (abs(edge) <= nudge) { box = box.moved(edge, 0); return; }
+        }
+    }
+}
+Body body(float x, float y, float w, float h) { return Body{.box = Box{x, y, w, h}}; }
+
+struct Rolled {
+    Circle circle;
+    vec2.Vec2 vel;
+    bool hit;
+    vec2.Vec2 normal;           // of the last thing it touched
+}
+// Moves a circle: it slides along walls and round corners. `bounce` 1: a ball that never slows down.
+Rolled roll(World w, Circle c, vec2.Vec2 vel, float dt, float bounce = 0) {
+    Rolled r = Rolled{.circle = c, .vel = vel};
+    float far = vel.length() * dt;
+    int steps = imax(int(ceil(far / max(c.r * 0.5, 0.0001))), 1);
+    for (int i = 0; i < steps; i++) {
+        r.circle.x += r.vel.x * dt / steps;
+        r.circle.y += r.vel.y * dt / steps;
+        // the deepest first: beside it a corner between two tiles is none
+        for (int again = 0; again < 4; again++) {
+            Touch t = deepest(w, r.circle);
+            if (!t.hit) break;
+            r.circle.x += t.normal.x * t.depth;
+            r.circle.y += t.normal.y * t.depth;
+            float into = r.vel.dot(t.normal);
+            if (into < 0) r.vel = r.vel.along(t.normal, -into * (1 + bounce));
+            r.hit = true;
+            r.normal = t.normal;
+        }
+    }
+    return r;
+}
+Touch deepest(World w, Circle c) {
+    Touch best = Touch{};
+    Box b = c.box();
+    if (w.tiles != null) for (int y = w.tiles.at(b.y); y <= w.tiles.at(b.bottom()); y++) for (int x = w.tiles.at(b.x); x <= w.tiles.at(b.right()); x++) {
+        if (w.tiles.solid(x, y) != .Full) continue;
+        Touch t = touch_circle_box(c, w.tiles.box_of(x, y));
+        if (t.depth > best.depth) best = t;
+    }
+    for (Block k : w.blocks) if (!k.one_way) {
+        Touch t = touch_circle_box(c, k.box);
+        if (t.depth > best.depth) best = t;
+    }
+    return best.depth > SKIN ? best : Touch{};
+}
+
+// --- who is near whom -----------------------------------------------------------------------
+
+struct Pair { int a, b; }
+
+// For many things: each only looks at its neighbours. Fill it anew every tick:
+//     near.clear();
+//     for (Enemy e : enemies) near.add(e.body.box);         // number 0, 1, 2 ...
+//     for (int i : near.at(shot)) enemies[i].hurt();
+class Grid {
+    float size;                 // of a cell: about twice as wide as most things
+    map[int]int[] cells;
+    Box[] boxes;
+
+    void clear() { cells.clear(); boxes = []; }
+    int add(Box b) {
+        int id = boxes.len;
+        boxes.push(b);
+        for (int y = cell(b.y); y <= cell(b.bottom()); y++) for (int x = cell(b.x); x <= cell(b.right()); x++) {
+            int k = key(x, y);
+            if (!cells.has(k)) cells[k] = [];
+            cells[k].push(id);
+        }
+        return id;
+    }
+    // The numbers of those that overlap it, the lowest first.
+    int[] at(Box b) {
+        int[] out = [];
+        for (int y = cell(b.y); y <= cell(b.bottom()); y++) for (int x = cell(b.x); x <= cell(b.right()); x++) {
+            int k = key(x, y);
+            if (!cells.has(k)) continue;
+            for (int id : cells[k]) if (first(b, boxes[id], x, y) && b.overlaps(boxes[id])) out.push(id);
+        }
+        sort(out);
+        return out;
+    }
+    // All that overlap each other, each pair once, a < b
+    Pair[] pairs() {
+        Pair[] out = [];
+        for (int id = 0; id < boxes.len; id++) for (int o : at(boxes[id])) if (o > id) out.push(Pair{id, o});
+        return out;
+    }
+    int cell(float v) { return int(floor(v / size)); }
+    int key(int x, int y) { return (x + 1048576) * 2097152 + y + 1048576; }
+    // Two boxes may share several cells: only the first of them counts.
+    bool first(Box a, Box b, int x, int y) { return x == cell(max(a.x, b.x)) && y == cell(max(a.y, b.y)); }
+}
+Grid grid(float size) { return Grid{.size = size, .boxes = []}; }

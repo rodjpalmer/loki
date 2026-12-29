@@ -1,0 +1,181 @@
+// std:actions - what the player wants, by name, whatever it is done with: keys, mouse or gamepad.
+//
+//     import "std:actions";
+//     actions.Map does = actions.map_of();
+//     does.keys("jump", [.Space, .W]);
+//     does.button("jump", .South);
+//     does.axis("move", [.A, .Left], [.D, .Right]);
+//     does.stick("move", .LeftX);
+//     ...
+//     while (poll_event(ev)) { does.event(ev); ... }     // so that the shortest tap counts
+//     does.update(dt);                                   // once a frame, or once a tick
+//     x += does.value("move") * speed * dt;
+//     if (does.pressed("fire")) shoot();
+//
+// Jumps that feel right: one that was pressed a moment too early still counts, and so does
+// one a moment after the edge.
+//
+//     actions.Grace ground = actions.grace(0.1);
+//     ground.update(on_ground, dt);
+//     if (ground.ok() && does.take("jump", 0.12)) { ground.spend(); vy = -300; }
+
+import "sdl:gamepad";
+import "vec2";
+
+enum Kind { Key, Mouse, Button, Stick, Push }
+
+struct Input {
+    Kind kind;
+    int code;                   // a Key, a mouse button, a gamepad.Button or a gamepad.Axis
+    float way;                  // 1, or -1 for the other end of an axis
+}
+
+class Action {
+    string name;
+    Input[] inputs;
+    float value;                // -1..1
+    bool down, pressed, released;
+    bool tapped;                // by an event, since the last update
+    float held;                 // seconds that it is down
+    float since;                // seconds since it was pressed, for take()
+}
+
+class Map {
+    map[string]Action all;
+    int pad;                    // which gamepad: 0 is the first
+    float dead;                 // a stick counts as still up to here, on top of the dead zone of sdl:gamepad
+    bool with_pad;              // the last thing that was used was a gamepad: for label()
+
+    // Where it all comes from. Change them for a replay, a computer player or a test.
+    fn(Key) -> bool key;
+    fn(int) -> bool mouse;
+    fn(int, gamepad.Button) -> bool held_button;
+    fn(int, gamepad.Axis) -> float stick_at;
+
+    Action make_action(string name) {
+        if (!all.has(name)) all[name] = Action{.name = name, .since = 1000};
+        return all[name];
+    }
+    void add(string name, Input i) { make_action(name).inputs.push(i); }
+
+    // Any number of each for one name; calling again adds more.
+    void keys(string name, Key[] ks)        { for (Key k : ks) add(name, Input{.Key, int(k), 1}); }
+    void mouse_button(string name, int b)   { add(name, Input{.Mouse, b, 1}); }
+    // `way` -1: the button is the left or upper end of an axis, as on a D-pad
+    void button(string name, gamepad.Button b, float way = 1) { add(name, Input{.Button, int(b), way}); }
+    // -1 with the first keys, 1 with the others, 0 with both
+    void axis(string name, Key[] less, Key[] more) {
+        for (Key k : less) add(name, Input{.Key, int(k), -1});
+        for (Key k : more) add(name, Input{.Key, int(k), 1});
+    }
+    void stick(string name, gamepad.Axis a, float way = 1) { add(name, Input{.Stick, int(a), way}); }
+    // A stick pushed one way, or a trigger, as if it were a button: ("down", .LeftY), ("up", .LeftY, -1)
+    void push(string name, gamepad.Axis a, float way = 1) { add(name, Input{.Push, int(a), way}); }
+    // To give it other keys
+    void clear(string name) { make_action(name).inputs = []; }
+
+    // Every event of poll_event, if you want presses that are shorter than a frame.
+    void event(Event ev) {
+        Kind kind = .Key;
+        int code = 0;
+        switch (ev.type) {
+            case .KeyDown:     if (ev.repeat) return; code = int(ev.key);
+            case .MouseDown:   kind = .Mouse; code = ev.button;
+            case .GamepadDown: if (ev.id != pad) return; kind = .Button; code = ev.control;
+            default:           return;
+        }
+        for (Action a : all.values()) for (Input i : a.inputs) if (i.kind == kind && i.code == code) a.tapped = true;
+    }
+
+    void update(float dt) {
+        for (Action a : all.values()) {
+            float v = 0;
+            for (Input i : a.inputs) {
+                float s = strength(i);
+                if (s != 0) with_pad = on_pad(i);
+                v += i.kind == .Push ? s : s * i.way;
+            }
+            bool was = a.down;
+            a.value = clamp(v, -1, 1);
+            a.down = abs(a.value) > 0.5;
+            a.pressed = a.tapped || a.down && !was;
+            a.released = was && !a.down;
+            a.tapped = false;
+            a.held = a.down ? a.held + dt : 0.0;
+            a.since = a.pressed ? 0.0 : a.since + dt;
+        }
+    }
+    float strength(Input i) {
+        switch (i.kind) {
+            case .Key:    return key(Key(i.code)) ? 1.0 : 0.0;
+            case .Mouse:  return mouse(i.code) ? 1.0 : 0.0;
+            case .Button: return held_button(pad, gamepad.Button(i.code)) ? 1.0 : 0.0;
+            case .Stick:  return settled(stick_at(pad, gamepad.Axis(i.code)), dead);
+            case .Push:   return max(settled(stick_at(pad, gamepad.Axis(i.code)), dead) * i.way, 0);
+        }
+        return 0;
+    }
+
+    Action of(string name) {
+        assert(all.has(name), "no action is called " + name);
+        return all[name];
+    }
+    float value(string name)    { return of(name).value; }
+    bool down(string name)      { return of(name).down; }
+    bool pressed(string name)   { return of(name).pressed; }        // since the last update
+    bool released(string name)  { return of(name).released; }
+    float held(string name)     { return of(name).held; }
+
+    // Was it pressed within so many seconds? Once only: the next call says no.
+    bool take(string name, float within = 0.12) {
+        Action a = of(name);
+        if (a.since > within) return false;
+        a.since = 1000;
+        return true;
+    }
+    // Two axes as one direction, no faster askew. y is down, as on the screen.
+    vec2.Vec2 direction(string x, string y) { return vec2.of(value(x), value(y)).limited(1); }
+
+    // What to press, for a hint on the screen: "Space", or "South" for who plays with a gamepad.
+    string label(string name) {
+        for (int round = 0; round < 2; round++) for (Input i : of(name).inputs) {
+            if (on_pad(i) != with_pad && round == 0) continue;
+            switch (i.kind) {
+                case .Key:    return format("{}", Key(i.code));
+                case .Mouse:  return i.code == 1 ? "Left click" : i.code == 3 ? "Right click" : "Middle click";
+                case .Button: return format("{}", gamepad.Button(i.code));
+                case .Stick, .Push: return format("{}", gamepad.Axis(i.code));
+            }
+        }
+        return "?";
+    }
+}
+
+bool on_pad(Input i) { return i.kind == .Button || i.kind == .Stick || i.kind == .Push; }
+
+// Still in the middle, and from there evenly up to 1.
+float settled(float v, float dead) {
+    if (abs(v) <= dead) return 0;
+    return sign(v) * min((abs(v) - dead) / (1 - dead), 1);
+}
+
+Map map_of(int pad = 0) {
+    return Map{
+        .pad = pad,
+        .key = fn(Key k) -> bool { return key_down(k); },
+        .mouse = fn(int b) -> bool { return mouse_down(b); },
+        .held_button = fn(int p, gamepad.Button b) -> bool { return gamepad.connected(p) && gamepad.down(p, b); },
+        .stick_at = fn(int p, gamepad.Axis a) -> float { return gamepad.connected(p) ? gamepad.axis(p, a) : 0.0; },
+    };
+}
+
+// Something that stays true a little longer than it is: the ground after the edge ("coyote time").
+class Grace {
+    float time;                 // how much longer, in seconds
+    float left;
+
+    void update(bool now, float dt) { left = now ? time : left - dt; if (now && left <= 0) left = 0.0001; }
+    bool ok() { return left > 0; }
+    void spend() { left = 0; }  // or one could jump twice from one ground
+}
+Grace grace(float time = 0.1) { return Grace{.time = time}; }

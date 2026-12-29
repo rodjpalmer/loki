@@ -598,6 +598,31 @@
     ],
     "description": "std:world: a 3D game with sky, weather, shadows and bloom"
   },
+  "actions": {
+    "prefix": "actions",
+    "body": [
+      "actions.Map ${1:does} = actions.map_of();",
+      "${1:does}.axis(\"${2:move}\", [.A, .Left], [.D, .Right]);",
+      "${1:does}.stick(\"${2:move}\", .LeftX);",
+      "${1:does}.keys(\"${3:jump}\", [.Space]);",
+      "${1:does}.button(\"${3:jump}\", .South);",
+      "// every frame: ${1:does}.update(dt); then ${1:does}.value(\"${2:move}\"), ${1:does}.pressed(\"${3:jump}\")$0"
+    ],
+    "description": "std:actions: named actions from keys, mouse and gamepad"
+  },
+  "physics2d": {
+    "prefix": "physics2d",
+    "body": [
+      "physics2d.World ${1:land} = physics2d.world(physics2d.tiles([",
+      "    \"#......#\",",
+      "    \"#..==..#\",",
+      "    \"########\",",
+      "], ${2:16}));",
+      "physics2d.Body ${3:hero} = physics2d.body(${4:20}, ${5:0}, ${6:10}, ${7:14});",
+      "// every tick: ${3:hero}.vel.y += ${8:900} * dt; ${3:hero}.move(${1:land}, dt); then ${3:hero}.box and ${3:hero}.ground$0"
+    ],
+    "description": "std:physics2d: a hero on a map of tiles"
+  },
   "weather": {
     "prefix": "weather",
     "body": [
@@ -619,7 +644,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },
