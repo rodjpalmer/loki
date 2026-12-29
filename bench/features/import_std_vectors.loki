@@ -1,0 +1,22 @@
+// Modules: vectors and curves of `std:`: vec2, vec3 and spline
+import "std:vec2";
+import "std:vec3";
+import "std:spline";
+bool near(float a, float b) { return abs(a - b) < 0.001; }
+int probe() {
+    if (vec3.right().cross(vec3.up()) != vec3.of(0, 0, 1)) return 1;
+    if (!near(vec3.distance(vec3.right().rotated(vec3.up(), PI / 2), vec3.forward()), 0)) return 2;
+    if (vec2.of(1, 2).rotated(0).reflect(vec2.of(0, 1)) != vec2.of(1, -2)) return 3;
+    vec3.Vec3[] square = [vec3.of(0, 0, 0), vec3.of(10, 0, 0), vec3.of(10, 0, 10), vec3.of(0, 0, 10)];
+    spline.Curve loop = spline.closed(square);
+    if (!near(vec3.distance(loop.at(0.5), square[2]), 0)) return 4;
+    spline.Path road = spline.path(loop, 100);
+    road.bank(1, 0.3, 1);
+    for (float d = 0; d < road.length; d += 3) {
+        spline.Near n = road.nearest(road.at(d).offset(1, 0.5));
+        if (abs(road.gap(d, n.distance)) > 0.1 || abs(n.side - 1) > 0.05) return 5;
+    }
+    return 0;
+}
+
+int main() { return probe(); }

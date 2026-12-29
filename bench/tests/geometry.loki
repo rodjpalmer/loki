@@ -1,0 +1,132 @@
+// std:vec2, std:vec3, std:spline and the angles of loki:math
+import "loki:math";
+import "std:vec2";
+import "std:vec3";
+import "std:spline";
+
+bool near(float a, float b, float by = 0.000001) { return abs(a - b) <= by; }
+bool same(vec3.Vec3 a, vec3.Vec3 b, float by = 0.000001) { return vec3.distance(a, b) <= by; }
+
+test "angles" {
+    float d = PI / 180;
+    assert(near(math.radians(180), PI) && near(math.degrees(PI / 2), 90));
+    assert(near(math.wrap_angle(TAU + 1), 1) && near(math.wrap_angle(-TAU * 3 - 1), -1) && near(math.wrap_angle(PI), -PI));
+    assert(near(math.angle_diff(350 * d, 10 * d), 20 * d) && near(math.angle_diff(10 * d, 350 * d), -20 * d));
+    assert(near(math.wrap_angle(math.lerp_angle(350 * d, 10 * d, 0.5)), 0));
+    assert(near(math.move_toward_angle(350 * d, 10 * d, 5 * d), 355 * d) && near(math.wrap_angle(math.move_toward_angle(350 * d, 10 * d, 1)), 10 * d));
+}
+
+test "smoothing" {
+    assert(math.inverse_lerp(10, 20, 15) == 0.5 && math.inverse_lerp(3, 3, 9) == 0);
+    assert(math.smoothstep(0, 1, -5) == 0 && math.smoothstep(0, 1, 5) == 1 && math.smoothstep(2, 4, 3) == 0.5 && math.smoothstep(1, 1, 1) == 1);
+    // one long step is as far as many short ones
+    float a = math.damp(0, 10, 3, 0.5);
+    float b = 0;
+    for (int i = 0; i < 50; i++) b = math.damp(b, 10, 3, 0.01);
+    assert(near(a, b) && a > 7 && a < 8);
+    assert(near(math.wrap_angle(math.damp_angle(3, -3, 1000, 1)), -3));
+}
+
+test "vec2" {
+    vec2.Vec2 v = vec2.of(3, 4);
+    assert(v.length2() == 25 && v.mul(vec2.of(2, 3)) == vec2.of(6, 12) && v.negated() == vec2.of(-3, -4) && v.along(vec2.of(1, 0), 2) == vec2.of(5, 4));
+    assert(v.cross(vec2.of(0, 1)) == 3 && near(v.limited(1).length(), 1) && v.limited(9) == v);
+    assert(vec2.distance(vec2.of(1, 0).rotated(PI / 2), vec2.of(0, 1)) < 0.000001 && v.reflect(vec2.of(0, 1)) == vec2.of(3, -4));
+    assert(vec2.move_toward(vec2.zero(), v, 9) == v && near(vec2.move_toward(vec2.zero(), v, 1).length(), 1) && vec2.distance2(vec2.zero(), v) == 25);
+}
+
+test "vec3" {
+    vec3.Vec3 v = vec3.of(1, 2, 2);
+    assert(v.length() == 3 && v.length2() == 9 && v.normalized().scale(3) == v && vec3.zero().normalized() == vec3.zero());
+    assert(v.add(vec3.one()) == vec3.of(2, 3, 3) && v.sub(v) == vec3.zero() && v.mul(vec3.of(2, 3, 4)) == vec3.of(2, 6, 8) && v.negated().x == -1);
+    assert(vec3.right().cross(vec3.up()) == vec3.of(0, 0, 1) && vec3.forward().cross(vec3.up()) == vec3.right());
+    assert(v.dot(vec3.of(1, 0, -1)) == -1 && near(v.limited(1.5).length(), 1.5) && v.limited(5) == v);
+    assert(v.project(vec3.up()) == vec3.of(0, 2, 0) && v.reject(vec3.up()) == vec3.of(1, 0, 2) && v.project(vec3.zero()) == vec3.zero());
+    assert(v.reflect(vec3.up()) == vec3.of(1, -2, 2));
+    assert(same(vec3.right().rotated(vec3.up(), PI / 2), vec3.forward()) && same(vec3.up().rotated(vec3.up(), 1), vec3.up()));
+    assert(near(vec3.up().angle_to(vec3.right()), PI / 2) && near(v.angle_to(v), 0) && near(v.angle_to(v.negated()), PI));
+    assert(same(vec3.from_angles(0, 0), vec3.forward()) && same(vec3.from_angles(PI / 2, 0), vec3.of(-1, 0, 0)) && same(vec3.from_angles(1, PI / 2), vec3.up()));
+    assert(vec3.lerp(vec3.zero(), v, 0.5) == vec3.of(0.5, 1, 1) && vec3.distance(v, vec3.zero()) == 3 && vec3.distance2(v, vec3.zero()) == 9);
+    assert(vec3.move_toward(vec3.zero(), v, 9) == v && near(vec3.move_toward(vec3.zero(), v, 1).length(), 1) && vec3.move_toward(v, v, 0) == v);
+    assert(v.str() == "(1.0, 2.0, 2.0)" && (v with { y = 0 }) == vec3.of(1, 0, 2));
+}
+
+test "curves" {
+    vec3.Vec3[] corners = [vec3.of(0, 0, 0), vec3.of(10, 2, 0), vec3.of(10, 0, 10), vec3.of(0, 4, 10)];
+    spline.Curve loop = spline.closed(corners);
+    corners[0] = vec3.of(99, 99, 99);       // the curve has its own points
+    assert(loop.segments() == 4 && same(loop.at(0), vec3.zero()) && same(loop.at(0.25), corners[1]) && same(loop.at(1), vec3.zero()) && same(loop.at(-0.25), corners[3]));
+    // smooth where it closes
+    assert(same(loop.tangent(0.0000001), loop.tangent(0.9999999), 0.0001));
+    // the tangent is the direction of a short step
+    for (int i = 0; i < 40; i++) {
+        float t = float(i) / 40 + 0.003;
+        vec3.Vec3 step = loop.at(t + 0.00001).sub(loop.at(t - 0.00001)).normalized();
+        assert(same(step, loop.tangent(t), 0.001));
+    }
+    spline.Curve line = spline.open([vec3.zero(), vec3.of(1, 0, 0), vec3.of(2, 0, 0)]);
+    assert(line.segments() == 2 && same(line.at(0.5), vec3.right()) && same(line.at(5), vec3.of(2, 0, 0)) && same(line.at(0.25), vec3.of(0.5, 0, 0)) && same(line.tangent(1), vec3.right()));
+    spline.Curve two = spline.open([vec3.zero(), vec3.of(4, 0, 0)]);
+    assert(same(two.at(0.25), vec3.right()));
+}
+
+vec3.Vec3[] circle(float r, int n) {
+    vec3.Vec3[] ps;
+    for (int i = 0; i < n; i++) ps.push(vec3.of(cos(float(i) / float(n) * TAU) * r, 0, sin(float(i) / float(n) * TAU) * r));
+    return ps;
+}
+
+void check_frames(spline.Path p) {
+    for (spline.Frame f : p.frames) {
+        assert(near(f.forward.length(), 1) && near(f.right.length(), 1) && near(f.up.length(), 1));
+        assert(near(f.forward.dot(f.right), 0) && near(f.forward.dot(f.up), 0) && same(f.right.cross(f.forward), f.up));
+    }
+}
+
+test "paths" {
+    // clockwise from above, x towards z: it turns right
+    spline.Path p = spline.path(spline.closed(circle(100, 16)), 200);
+    assert(p.frames.len == 200 && near(p.length, TAU * 100, 0.5) && near(p.spacing * 200, p.length));
+    check_frames(p);
+    for (int i = 0; i < 200; i++) {
+        assert(near(vec3.distance(p.frames[i].pos, p.frames[(i + 1) % 200].pos), p.spacing, 0.01));
+        assert(near(p.turn(i), 0.01, 0.001) && near(p.climb(i), 0) && same(p.frames[i].up, vec3.up()));
+    }
+    assert(same(p.at(0).pos, p.at(p.length).pos) && same(p.at(-10).pos, p.at(p.length - 10).pos));
+    assert(near(p.gap(5, p.length - 5), -10) && near(p.gap(p.length - 5, 5), 10));
+
+    // back from the world to the path, all the way round
+    int hint = 0;
+    for (float d = 1; d < p.length; d += 7) {
+        spline.Frame f = p.at(d);
+        spline.Near n = p.nearest(f.offset(-6, 2));
+        spline.Near h = p.nearest(f.offset(-6, 2), hint);
+        assert(abs(p.gap(d, n.distance)) < 0.1 && near(n.side, -6, 0.05) && near(n.height, 2, 0.001) && n == h);
+        hint = h.index;
+    }
+    p.bank(40, 0.5, 20);
+    check_frames(p);
+    assert(near(p.frames[50].up.angle_to(vec3.up()), 0.4, 0.02) && p.frames[50].right.y < 0);
+    p = spline.path(spline.closed(circle(100, 16)), 200);
+    p.bank(4000, 0.5, 20);
+    assert(near(p.frames[7].up.angle_to(vec3.up()), 0.5));
+
+    // an open one has both ends
+    spline.Path line = spline.path(spline.open([vec3.zero(), vec3.of(4, 0, 0), vec3.of(10, 0, 0)]), 10);
+    assert(line.frames.len == 11 && near(line.length, 10) && same(line.at(99).pos, vec3.of(10, 0, 0)) && same(line.at(-1).pos, vec3.zero()) && same(line.at(2.5).pos, vec3.of(2.5, 0, 0), 0.001));
+    assert(near(line.nearest(vec3.of(7.3, 1, 2)).distance, 7.3, 0.001) && near(line.nearest(vec3.of(7.3, 1, 2)).side, 2) && near(line.nearest(vec3.of(50, 0, 0)).distance, 10));
+    assert(near(line.turn(0), 0) && line.gap(2, 9) == 7);
+}
+
+test "a loop the loop keeps its up" {
+    // upright, with a twist sideways so that up has to be handed on
+    vec3.Vec3[] ps;
+    for (int i = 0; i < 24; i++) {
+        float a = float(i) / 24 * TAU;
+        ps.push(vec3.of(sin(a * 2) * 8, 40 - cos(a) * 40, sin(a) * 40));
+    }
+    spline.Path p = spline.path(spline.closed(ps), 300, spline.Up.Carried);
+    check_frames(p);
+    for (int i = 0; i < 300; i++) assert(p.frames[i].up.dot(p.frames[(i + 1) % 300].up) > 0.99);
+    assert(p.at(p.length / 2).up.y < -0.9 && p.at(0).up.y > 0.9);
+}

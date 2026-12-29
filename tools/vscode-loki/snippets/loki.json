@@ -521,10 +521,30 @@
     ],
     "description": "loki:vm: run another script in a VM of its own"
   },
+  "g3d-builder": {
+    "prefix": "g3dbuilder",
+    "body": [
+      "g3d.Builder ${1:b} = g3d.Builder{};",
+      "${1:b}.color(${2:255, 255, 255});",
+      "${1:b}.quad(${3:-1, 0, 0,  1, 0, 0,  1, 1, 0,  -1, 1, 0});",
+      "g3d.Mesh ${4:mesh} = ${1:b}.mesh();$0"
+    ],
+    "description": "sdl:g3d: a mesh of your own, from quads and triangles"
+  },
+  "spline-path": {
+    "prefix": "splinepath",
+    "body": [
+      "spline.Path ${1:path} = spline.path(spline.${2|closed,open|}([",
+      "\tvec3.of(${3:0, 0, 0}), vec3.of(${4:20, 0, 0}), vec3.of(${5:20, 0, 20}),",
+      "]), ${6:200});",
+      "spline.Frame ${7:f} = ${1:path}.at(${8:distance});$0"
+    ],
+    "description": "std:spline: a smooth path through points, by distance"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:timer,std:vec2|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:spline,std:timer,std:vec2,std:vec3|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

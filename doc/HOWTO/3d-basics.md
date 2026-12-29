@@ -1,6 +1,6 @@
 # HOWTO — 3D Basics
 
-`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl_g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own.
+`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl_g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own, and `examples/speed` is a whole 3D racing game. For roads and other things along a curve, see [tracks and curves](tracks-and-curves.md).
 
 Each example is a whole script.
 
@@ -73,6 +73,39 @@ g3d.Material glass() {
 g3d.Material crate(Texture t) {
     if (t == null) return g3d.material(160, 110, 60);
     return g3d.textured(t);             // t is from load_texture()
+}
+```
+
+## Shapes of Your Own
+
+Besides the ready-made meshes (`cube`, `box`, `plane`, `sphere`, `cylinder`, `cone`, `capsule`, `ring` and `torus`), `g3d.Builder` makes one from triangles and quads in any colours:
+
+```c
+import "sdl:g3d";
+
+g3d.Mesh make_house() {
+    g3d.Builder b = g3d.Builder{};
+    b.color(230, 220, 200);
+    b.quad(-1, 0, 0,   1, 0, 0,   1, 1.5, 0,   -1, 1.5, 0);     // counter-clockwise from the front
+    b.color(180, 60, 50);
+    b.face(-1.2, 1.5, 0,   1.2, 1.5, 0,   0, 2.4, 0);           // a gable
+    return b.mesh();
+}
+```
+
+A side is only seen from its front, so a closed shape needs all of them. Make meshes once, in `init`.
+
+## Pointing at Things
+
+`g3d.facing` turns something along a direction, for arrows, missiles and cars on a slope:
+
+```c
+import "sdl:g3d";
+import "std:vec3";
+
+g3d.Transform aimed(vec3.Vec3 from, vec3.Vec3 target) {
+    vec3.Vec3 d = target.sub(from);
+    return g3d.facing(from.x, from.y, from.z, d.x, d.y, d.z);
 }
 ```
 

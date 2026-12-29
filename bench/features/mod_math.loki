@@ -1,0 +1,16 @@
+// Modules: `loki:math`: noise, easing, angles, smoothing, `Rng`
+import "loki:math";
+bool near(float a, float b) { return abs(a - b) < 0.000001; }
+int probe() {
+    if (!near(math.angle_diff(6, 0.5), TAU - 5.5) || !near(math.wrap_angle(7), 7 - TAU)) return 1;
+    if (!near(math.move_toward_angle(3, -3, 0.1), 3.1) || !near(math.degrees(math.radians(30)), 30)) return 2;
+    if (math.smoothstep(0, 2, 1) != 0.5 || math.inverse_lerp(2, 4, 3) != 0.5 || math.ease(.Linear, 0.25) != 0.25) return 3;
+    if (!near(math.damp(math.damp(1, 0, 2, 0.1), 0, 2, 0.1), math.damp(1, 0, 2, 0.2))) return 4;
+    math.Rng a = math.rng(5);
+    math.Rng b = math.rng(5);
+    if (a.next_int(0, 1000) != b.next_int(0, 1000)) return 5;
+    float n = math.fbm2(0.3, 0.7, 4, 2.0, 0.5, 42);
+    return n > -1 && n < 1 && n == math.fbm2(0.3, 0.7, 4, 2.0, 0.5, 42) ? 0 : 6;
+}
+
+int main() { return probe(); }

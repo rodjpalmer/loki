@@ -14,8 +14,13 @@ struct Vec2 {
     Vec2 add(Vec2 o)      { return Vec2{x + o.x, y + o.y}; }
     Vec2 sub(Vec2 o)      { return Vec2{x - o.x, y - o.y}; }
     Vec2 scale(float k)   { return Vec2{x * k, y * k}; }
+    Vec2 mul(Vec2 o)      { return Vec2{x * o.x, y * o.y}; }      // by component
+    Vec2 negated()        { return Vec2{-x, -y}; }
+    Vec2 along(Vec2 dir, float k) { return Vec2{x + dir.x * k, y + dir.y * k}; }   // a step along a direction
     float dot(Vec2 o)     { return x * o.x + y * o.y; }
+    float cross(Vec2 o)   { return x * o.y - y * o.x; }           // its sign: which side of this `o` is on
     float length()        { return sqrt(x * x + y * y); }
+    float length2()       { return x * x + y * y; }               // squared: cheaper to compare
     float angle()         { return atan2(y, x); }
 
     // the same direction with length 1 (or zero for a zero vector)
@@ -25,6 +30,21 @@ struct Vec2 {
         return Vec2{x / l, y / l};
     }
 
+    // no longer than `longest`
+    Vec2 limited(float longest) {
+        float l = length();
+        if (l <= longest) return Vec2{x, y};
+        return scale(longest / l);
+    }
+    // bounced off a surface; the normal has length 1
+    Vec2 reflect(Vec2 normal) { return along(normal, -2 * dot(normal)); }
+    // turned by an angle, from x towards y
+    Vec2 rotated(float radians) {
+        float c = cos(radians);
+        float s = sin(radians);
+        return Vec2{x * c - y * s, x * s + y * c};
+    }
+
     string str() { return "(" + string(x) + ", " + string(y) + ")"; }
 }
 
@@ -32,7 +52,16 @@ Vec2 of(float x, float y)         { return Vec2{x, y}; }
 Vec2 zero()                       { return Vec2{0, 0}; }
 Vec2 from_angle(float radians)    { return Vec2{cos(radians), sin(radians)}; }
 float distance(Vec2 a, Vec2 b)    { return a.sub(b).length(); }
+float distance2(Vec2 a, Vec2 b)   { return a.sub(b).length2(); }
 
 Vec2 lerp(Vec2 a, Vec2 b, float t) {
     return Vec2{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+}
+
+// from `cur` towards `target` by at most `max_delta`, without passing it
+Vec2 move_toward(Vec2 cur, Vec2 target, float max_delta) {
+    Vec2 d = target.sub(cur);
+    float l = d.length();
+    if (l <= max_delta) return target;
+    return cur.along(d, max_delta / l);
 }

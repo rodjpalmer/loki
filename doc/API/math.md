@@ -1,6 +1,6 @@
 # API — `loki:math`
 
-Procedural OpenSimplex2 & Worley/Voronoi noise (including fractals, domain warping, seamless tileable noise, and native `f32[]` grid generation), easing curves, and a deterministic, serializable per-instance PRNG. Built into every VM; zero extra DLLs; thread-safe. Source of truth: [`loki/math_mod.odin`](../../loki/math_mod.odin).
+Procedural OpenSimplex2 & Worley/Voronoi noise (including fractals, domain warping, seamless tileable noise, and native `f32[]` grid generation), easing curves, angles and smoothing, and a deterministic, serializable per-instance PRNG. Built into every VM; zero extra DLLs; thread-safe. Source of truth: [`loki/math_mod.odin`](../../loki/math_mod.odin).
 
 ```c
 import "loki:math";
@@ -54,6 +54,31 @@ import "loki:math";
 | `float ease(Ease curve, float t)` | Evaluates an easing curve for `t` in `0..1` |
 
 `enum Ease`: `Linear`, `QuadIn`/`Out`/`InOut`, `CubicIn`/`Out`/`InOut`, `QuartIn`/`Out`/`InOut`, `QuintIn`/`Out`/`InOut`, `SineIn`/`Out`/`InOut`, `CircIn`/`Out`/`InOut`, `ExpoIn`/`Out`/`InOut`, `ElasticIn`/`Out`/`InOut`, `BackIn`/`Out`/`InOut`, `BounceIn`/`Out`/`InOut`.
+
+## Angles
+
+In radians, and always the short way round: 350° and 10° are 20° apart.
+
+| Signature | Notes |
+|---|---|
+| `float radians(float deg)`, `float degrees(float rad)` | |
+| `float wrap_angle(float a)` | the same angle from `-PI` up to `PI` |
+| `float angle_diff(float from_angle, float to_angle)` | how far to turn, `-PI` up to `PI` |
+| `float lerp_angle(float a, float b, float t)` | |
+| `float move_toward_angle(float cur, float target, float max_delta)` | `move_toward` for angles |
+
+`lerp`, `remap`, `wrap`, `clamp` and `move_toward` need no import: see [numbers](core.md#numbers).
+
+## Smoothing
+
+| Signature | Notes |
+|---|---|
+| `float inverse_lerp(float a, float b, float x)` | the `t` for which `lerp(a, b, t)` is `x`; 0 if `a == b` |
+| `float smoothstep(float lo, float hi, float x)` | 0 below `lo`, 1 above `hi`, and an S-curve between |
+| `float damp(float cur, float target, float rate, float dt)` | goes after a target: quickly at first, and the same at any frame rate. After `1 / rate` seconds it is about two thirds of the way |
+| `float damp_angle(float cur, float target, float rate, float dt)` | |
+
+Use `damp` for cameras, dials and steering in place of `x += (target - x) * 0.1`, which is faster at 144 frames a second than at 60.
 
 ## Seedable `math.Rng`
 

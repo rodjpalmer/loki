@@ -1,0 +1,237 @@
+// examples/speed/speed.loki
+//
+// Velocity - an anti-gravity racer: six ships, three laps, weapons.
+//
+//     loki examples/speed/speed.loki          (from the repository root)
+//
+//   W / Up          thrust             A D / arrows    steer
+//   Q E             air brakes: they slow you down and pull you round
+//   S / Down        both air brakes
+//   Shift           boost              Space / Ctrl    fire
+//   C               look back          M  music        P  pause
+//   F               full screen        Esc  menu, then leave
+//   Gamepad: left stick, right trigger thrust, shoulders brake, A boost, X fire
+//
+// Blue arrows on the track push you, pink frames give a weapon, and the green
+// strip after the start line recharges your energy. Without energy, you blow up.
+//
+//   track.loki   the circuit, made with std:spline
+//   race.loki    ships, pilots, weapons, laps: no pictures, so it has tests
+//   scene.loki   meshes, effects and drawing with sdl:g3d
+//   hud.loki     dials, map, menu
+//   sound.loki   engine, effects and music from loki:audio
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:gamepad";
+import "sdl:desktop";
+import "loki:math";
+import "std:vec3";
+import "std:spline";
+import "track";
+import "race";
+import "scene";
+import "hud";
+import "sound";
+
+const float STEP = 1.0 / 120.0;
+
+gpu.Target view;
+Event ev = {};
+float clock = 0;
+float left_over = 0;            // time that hasn't been simulated yet
+bool paused = false;
+int races = 0;
+
+// the camera follows with a little delay
+vec3.Vec3 eye;
+vec3.Vec3 gaze;
+vec3.Vec3 above;
+float fov = 70;
+bool jump_cut = true;
+
+bool! init() {
+    window_open_3d("Velocity", 1280, 720) catch (e) {
+        print("could not open a 3D window:", e.message);
+        return false;
+    };
+    view = try gpu.window_target(4);
+    race.demo(5);
+    scene.init();
+    sound.init();
+    return true;
+}
+
+void start_race() {
+    races++;
+    race.start(races * 31 + int(clock * 1000));
+    scene.reset();
+    jump_cut = true;
+    paused = false;
+    left_over = 0;
+}
+
+void to_menu() {
+    race.demo(int(clock * 1000));
+    scene.reset();
+    jump_cut = true;
+    paused = false;
+}
+
+bool frame(float dt) {
+    dt = min(dt, 0.1);
+    clock += dt;
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        bool go = ev.type == .GamepadDown && ev.control == int(gamepad.Button.Start);
+        if (ev.type == .KeyDown && !ev.repeat) {
+            switch (ev.key) {
+                case .Escape:
+                    if (race.phase == race.Phase.Menu) return false;
+                    to_menu();
+                case .Return: go = true;
+                case .P: if (race.phase != race.Phase.Menu) paused = !paused;
+                case .M: sound.toggle_music();
+                case .F: desktop.set_fullscreen(!desktop.fullscreen());
+            }
+        }
+        if (go && (race.phase == race.Phase.Menu || race.phase == race.Phase.Results)) start_race();
+    }
+
+    if (!paused) {
+        race.player().input = race.phase == race.Phase.Menu ? race.player().input : controls();
+        // always the same small steps, however long a frame takes
+        left_over += dt;
+        while (left_over >= STEP) {
+            race.step(STEP);
+            left_over -= STEP;
+        }
+        react();
+        scene.update(dt);
+        hud.update(dt);
+    }
+
+    race.Ship watched = race.player();
+    if (race.phase == race.Phase.Menu) watched = race.standings()[int(clock / 9) % 3];
+    sound.update(watched, race.phase == race.Phase.Menu || paused);
+
+    scene.draw(view, camera(watched, paused ? 0.0 : dt), watched.id, dt);
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    switch (race.phase) {
+        case .Menu: hud.draw_menu(clock);
+        case .Results:
+            if (race.results_time > 2) hud.draw_results();
+            else hud.draw_race(dt);
+        default: hud.draw_race(dt);
+    }
+    if (paused) hud.text("PAUSED", float(window_width()) / 2, float(window_height()) * 0.42, 6, hud.WHITE, .Middle);
+    present();
+    return true;
+}
+
+race.Controls controls() {
+    race.Controls c = {};
+    if (key_down(Key.A) || key_down(Key.Left)) c.steer -= 1;
+    if (key_down(Key.D) || key_down(Key.Right)) c.steer += 1;
+    if (key_down(Key.W) || key_down(Key.Up)) c.thrust = 1;
+    if (key_down(Key.Q)) c.left = 1;
+    if (key_down(Key.E)) c.right = 1;
+    if (key_down(Key.S) || key_down(Key.Down)) { c.left = 1; c.right = 1; }
+    c.boost = key_down(Key.LShift) || key_down(Key.RShift);
+    c.fire = key_down(Key.Space) || key_down(Key.LCtrl);
+    if (gamepad.connected(0)) {
+        c.steer = clamp(c.steer + gamepad.axis(0, .LeftX), -1, 1);
+        c.thrust = max(c.thrust, gamepad.axis(0, .RightTrigger));
+        if (gamepad.down(0, .LeftShoulder)) c.left = 1;
+        if (gamepad.down(0, .RightShoulder)) c.right = 1;
+        float both = gamepad.axis(0, .LeftTrigger);
+        c.left = max(c.left, both);
+        c.right = max(c.right, both);
+        c.boost = c.boost || gamepad.down(0, .South);
+        c.fire = c.fire || gamepad.down(0, .West);
+    }
+    return c;
+}
+
+// Shows and plays what happened in the steps of this frame.
+void react() {
+    race.Ship me = race.player();
+    bool menu = race.phase == race.Phase.Menu;
+    for (race.Event e : race.events) {
+        bool own = e.ship == 0 && !menu;
+        scene.happened(e);
+        if (!menu) sound.happened(e, own, vec3.distance(e.pos, race.position(me)));
+        if (!own) {
+            if (e.what == race.Happening.Go) hud.say("GO!", 1.2);
+            continue;
+        }
+        switch (e.what) {
+            case .Lap:
+                if (me.lap == race.LAPS) hud.say("FINAL LAP", 2.2);
+                else hud.say("LAP " + string(me.lap), 1.6);
+            case .Finish: hud.say("FINISH", 2.2);
+            case .Hit: hud.shake = max(hud.shake, 0.5);
+            case .Explosion: hud.shake = 1;
+            case .Wall: hud.shake = max(hud.shake, e.force * 0.7);
+            case .Land: hud.shake = max(hud.shake, e.force * 0.5);
+        }
+        if (gamepad.connected(0) && hud.shake > 0.3) gamepad.rumble(0, hud.shake, hud.shake * 0.6, 140);
+    }
+    race.events.clear();
+}
+
+g3d.Camera camera(race.Ship s, float dt) {
+    spline.Frame f = race.frame_of(s);
+    vec3.Vec3 pos = race.position(s);
+    vec3.Vec3 want_eye;
+    vec3.Vec3 want_gaze;
+    float want_fov = 68 + clamp(s.ahead / 170, 0, 1) * 24 + (s.boosting || s.turbo_time > 0 ? 7.0 : 0.0);
+    bool menu = race.phase == race.Phase.Menu;
+    if (menu || s.finished) {
+        // around the ship
+        float a = clock * 0.35;
+        want_eye = pos.along(f.forward, cos(a) * -15).along(f.right, sin(a) * 15).along(f.up, 5 + sin(clock * 0.23) * 2);
+        want_gaze = pos.along(f.forward, 3);
+        want_fov = 62;
+    } else {
+        // half of the way the ship is turned, so that you see it turn
+        vec3.Vec3 dir = f.forward.rotated(f.up, -s.yaw * 0.55);
+        float back = !menu && (key_down(Key.C) || gamepad.connected(0) && gamepad.down(0, .North)) ? -1.0 : 1.0;
+        want_eye = pos.along(dir, -10.5 * back).along(f.up, 3.7);
+        want_gaze = pos.along(dir, 16 * back).along(f.up, 1.2);
+    }
+    // relative to the ship: it never gets away from the camera, however fast
+    vec3.Vec3 eye_off = want_eye.sub(pos);
+    vec3.Vec3 gaze_off = want_gaze.sub(pos);
+    if (jump_cut || watched_last != s.id || eye.dot(eye_off) < 0) {
+        eye = eye_off; gaze = gaze_off; above = f.up; fov = want_fov;
+        jump_cut = false;
+    }
+    watched_last = s.id;
+    float t = 1 - exp(-9 * dt);
+    eye = vec3.lerp(eye, eye_off, t);
+    gaze = vec3.lerp(gaze, gaze_off, t);
+    above = vec3.lerp(above, menu ? vec3.up() : f.up, t * 0.7).normalized();
+    fov = math.damp(fov, want_fov, 4, dt);
+
+    vec3.Vec3 from = pos.add(eye);
+    vec3.Vec3 to = pos.add(gaze);
+    float shake = hud.shake * hud.shake * 0.7;
+    from = from.add(vec3.of(sin(clock * 71) * shake, sin(clock * 93) * shake, sin(clock * 57) * shake));
+
+    // the camera leans with the track
+    vec3.Vec3 look = to.sub(from);
+    float roll = g3d.facing(0, 0, 0, look.x, look.y, look.z, above.x, above.y, above.z).roll;
+    return g3d.Camera{
+        .x = from.x, .y = from.y, .z = from.z, .tx = to.x, .ty = to.y, .tz = to.z,
+        .fov = fov, .roll = roll,
+    };
+}
+int watched_last = -1;
+
+void shutdown() {
+    sound.shutdown();
+    scene.shutdown();
+}

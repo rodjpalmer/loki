@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (54) | 54 | 54 | 54 | 54 | 54 |
-| Programs (37) | 30 | 30 | 17 | 30 | 30 |
+| Features (56) | 56 | 56 | 56 | 56 | 56 |
+| Programs (40) | 32 | 32 | 17 | 32 | 32 |
 
 ## Numbers
 
@@ -97,6 +97,7 @@ How many work:
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
+| vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes | yes |
 | what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | yes | yes |
 | `loki:data` tables | yes | yes | yes | yes | yes |
@@ -104,6 +105,7 @@ How many work:
 | `loki:encode`, `loki:compress` | yes | yes | yes | yes | yes |
 | `loki:io`, `loki:fs` | yes | yes | yes | yes | yes |
 | `loki:json` | yes | yes | yes | yes | yes |
+| `loki:math`: noise, easing, angles, smoothing, `Rng` | yes | yes | yes | yes | yes |
 | `loki:net` | yes | yes | yes | yes | yes |
 | `loki:regex` | yes | yes | yes | yes | yes |
 | `loki:stats` | yes | yes | yes | yes | yes |
@@ -132,6 +134,8 @@ How many work:
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | yes | yes |
 | `examples/sdl/game.loki` | yes | yes | yes | yes | yes |
+| `examples/speed/race.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/synth/song.loki` | yes | yes | yes | yes | yes |
 | `examples/types/types.loki` | yes | yes | yes | yes | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | loads | loads |
@@ -143,6 +147,7 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `bench/tests/argparse.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/asm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/loki_c/native.loki` | yes | yes | yes | yes | yes |

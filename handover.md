@@ -19,7 +19,7 @@ Loki is a small, statically typed scripting language with C syntax, written in O
 
 4. Windows, GPU output and live sound need the user to look and listen. Without a sound device, `audio.set_offline(true)` with `render_offline` tests the synth.
 
-Not yet confirmed by eye or ear: `examples/3d/scene.loki` and glTF loading on a real GPU, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
+Not yet confirmed by eye or ear: `examples/3d/scene.loki` and glTF loading on a real GPU (`examples/speed`, which has the same meshes, lights and fog, is), the sound of `examples/speed`, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
 
 ## Repository layout
 
@@ -43,7 +43,7 @@ loki/                  package loki: the language
   uuid.odin            loki:uuid (v4, v7, parse/format)
   stats.odin           running statistics of queries; copied into loki-tp's programs too
   stats_mod.odin       loki:stats (arrays, mergeable Summary)
-  math_mod.odin        loki:math (OpenSimplex2, ridged/billow/warp, Worley, tileable, noise_grid2, Ease, Rng)
+  math_mod.odin        loki:math (OpenSimplex2, ridged/billow/warp, Worley, tileable, noise_grid2, Ease, angles, damp/smoothstep, Rng)
   compress.odin        loki:compress (LZ4, zlib, gzip)
   encode.odin          loki:encode (base64, hex, CSV, INI, CRC32, FNV64, SHA256, BLAKE2b)
   regex.odin           loki:regex (core:text/regex with cached compilation)
@@ -86,7 +86,7 @@ loki/                  package loki: the language
     ui.odin ui.loki ui_themes.loki ui_sdl.loki
   audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, unlimited 3-osc analog synth)
     synth.odin dsp.odin sample.odin midi.odin music.odin
-std/                   std collection: strings.loki vec2.loki timer.loki
+std/                   std collection: strings slices path set queue signal vec2 vec3 spline timer (.loki)
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, embedded bundle boot
 tools/loki-c/          standalone executables (loki-c.exe): the runner with the scripts, or with -native machine code
 tools/loki-tp/         Loki-to-Odin transpiler & LLVM native compiler (loki-tp.exe; see doc/API/loki_tp.md); rt/ is its runtime
@@ -99,7 +99,7 @@ bench/                 everything that checks or measures; __main__.py is the en
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              demo, hello, sdl, loderunner, 3d, synth, ui, asm, noise_fly, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
+examples/              demo, hello, sdl, loderunner, 3d, synth, ui, asm, noise_fly, speed, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
@@ -176,7 +176,7 @@ import "sdl:gpu";            // in-memory module registered by loki_sdl3
 
 **Implementation.** `module.odin`: `Module{key, path, dir, source, toks, aliases, is_prelude, virtual, state}`, the `Loader` (DFS, `resolve_import`, `virtual_key`), own path helpers (no `core:os` paths), `collect_type_names`, and `default_read_file` using `core:c/libc` because `core:os` changed its API between Odin versions; hosts may replace `vm.read_file`. The parser resolves `alias.Type` and bare type names to full names (`type_full`, `qualified_type_at`, `type_name_len`); the compiler resolves values with `find_func` / `find_global` / `find_type` (own module first, then `prelude_names`) and `module_key` for `alias.x`.
 
-**Std collection** (`std/`): `strings` (repeat, pad\_left/right, pad\_int, starts\_with, ends\_with, contains, find\_from, trim, split, lines, words, join, replace...), `slices`, `path` (text only, `/` in results), `set` (`Set<T>` over a map), `queue` (`Queue<T>`, `PriorityQueue<T>`: a binary heap that keeps the order of equals), `signal` (`Signal<T>`; `connect` makes a new slice, so `emit` can go on through the old one), `vec2` (Vec2 with add/sub/scale/dot/length/angle/normalized/str; of, zero, from\_angle, distance, lerp), `timer` (Timer with tick/reset/progress/remaining; every, after).
+**Std collection** (`std/`): `strings` (repeat, pad\_left/right, pad\_int, starts\_with, ends\_with, contains, find\_from, trim, split, lines, words, join, replace...), `slices`, `path` (text only, `/` in results), `set` (`Set<T>` over a map), `queue` (`Queue<T>`, `PriorityQueue<T>`: a binary heap that keeps the order of equals), `signal` (`Signal<T>`; `connect` makes a new slice, so `emit` can go on through the old one), `vec2` (Vec2 with add/sub/scale/dot/length/angle/normalized/rotated/reflect/str; of, zero, from\_angle, distance, lerp, move\_toward), `vec3` (the same with cross/project/reject and rotation around an axis; the axes of g3d), `spline` (`Curve`: Catmull-Rom; `Path`: a curve in equal steps with a `Frame` at each, `nearest` with a hint, `turn`, `bank`; `Up.Carried` hands up on from step to step and shares out the twist a closed curve ends with), `timer` (Timer with tick/reset/progress/remaining; every, after).
 
 ## Concurrency, text and hot reload
 
@@ -228,13 +228,13 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 | `desktop.odin` | `sdl:desktop` | clipboard, message boxes (with buttons), async file/folder dialogs (result arrives as a `Dialog` event), fullscreen, window size/position/opacity/icon, display info, open URL, platform, locale, battery |
 | `files.odin` | `sdl:files` | read/write text, list/find (GlobDirectory), make\_dir, remove, rename, copy, size, modified, save\_dir, base\_dir; thread-safe |
 | `gpu.odin` | `sdl:gpu` | SPIR-V shaders, pipelines (variants per MSAA sample count), vertex/index buffers, render targets (colour + MSAA + depth), passes, uniforms, textures, draw calls |
-| `g3d.odin`, `gltf.odin` | `sdl:g3d` | meshes (cube, box, plane, sphere, cylinder, OBJ, custom, glTF 2.0 / `.glb` via `vendor:cgltf` with materials & embedded/external textures), camera, sun/ambient/8 point lights, fog, materials (lit, unlit, textured, transparent, wireframe), lines, grid, `project`, `mvp`/`view_projection`/`model_matrix` |
+| `g3d.odin`, `gltf.odin` | `sdl:g3d` | meshes (cube, box, plane, sphere, cylinder, cone, capsule, ring, torus, OBJ, custom, `Builder` (written in Loki, in the module's source), glTF 2.0 / `.glb` via `vendor:cgltf` with materials & embedded/external textures), camera, sun/ambient/8 point lights, fog, materials (lit, unlit, textured, transparent, wireframe), lines, grid, `project`, `mvp`/`view_projection`/`model_matrix` |
 
 **Events.** `Event` fields: `type, key, repeat, button, x, y, dx, dy, text, w, h, id, control, value`. `EventType`: None, Quit, KeyDown, KeyUp, MouseDown, MouseUp, MouseMove, MouseWheel, Text, Resized, TextEditing, GamepadAdded, GamepadRemoved, GamepadDown, GamepadUp, GamepadAxis, TouchDown, TouchUp, TouchMove, FileDropped, FocusGained, FocusLost, Dialog. The Odin `Ev` enum in `core.odin` must stay in the same order.
 
 **3D design.** `window_open_3d` creates an `SDL_GPUDevice` with SPIR-V only (Vulkan) and the 2D renderer on it via `SDL_CreateGPURenderer`. 3D draws into render targets: GPU textures (R8G8B8A8, sampler + colour target) wrapped as renderer textures through `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER`, so `draw_texture(target.texture, ...)` composites them under or over 2D, and a target can be a material. A pass acquires its own command buffer and submits at `end()` (or at `present()` if left open), before the renderer submits at `present`; `begin` calls `SDL_FlushRenderer` first so textures loaded this frame are uploaded. Uploads use their own command buffers, submitted immediately, with cycling for updates. Depth format: D24, else D32F, else D16. `gpu.window_target(msaa)` follows the window’s pixel size.
 
-**g3d conventions.** Right-handed, y up, camera looks down −z, depth 0..1, column-major matrices, triangles counter-clockwise in front (cull back). Angles in degrees. Zero struct fields mean defaults (fov 60, near 0.1, far 1000, scale 1, alpha 0 = opaque). Built-in mesh vertex: 12 floats (pos3, normal3, uv2, rgba4). Uniforms: vertex set 1 `Object{mvp, model, normal}`; fragment set 3 binding 0 `Scene` (sun, ambient, camera, fog, 8 point lights; 368 bytes std140), binding 1 `Material{color, params}`; sampler set 2 binding 0. Pipelines: solid, alpha (no depth write), wireframe, lines. Lines collect during the pass and draw at `end` via `g3d_flush`.
+**g3d conventions.** Right-handed, y up, camera looks down −z, depth 0..1, column-major matrices, triangles counter-clockwise in front (cull back). Angles in degrees; the front of a Transform is −z, and `facing` finds the angles for a direction. Zero struct fields mean defaults (fov 60, near 0.1, far 1000, scale 1, alpha 0 = opaque). Built-in mesh vertex: 12 floats (pos3, normal3, uv2, rgba4). Uniforms: vertex set 1 `Object{mvp, model, normal}`; fragment set 3 binding 0 `Scene` (sun, ambient, camera, fog, 8 point lights; 368 bytes std140), binding 1 `Material{color, params}`; sampler set 2 binding 0. Pipelines: solid, alpha (no depth write), wireframe, lines. Lines collect during the pass and draw at `end` via `g3d_flush`.
 
 **Teardown order** (`close_window`): end any pass, `g3d_release`, free targets (destroying their wrapper textures), pipelines, buffers, shaders, samplers; then all remaining textures; then text engine, renderer, GPU device, window.
 
@@ -321,7 +321,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Other hosts.** `examples/demo/main.odin` is a console host with its own natives (`draw_text(string, int, int)`, `delta_time`) that calls `update`/`command`; it’s run with `odin run examples/demo` and can’t run under the runner (its `draw_text` clashes with the SDL prelude). `examples/sdl/main.odin` is the smallest SDL host with hot reload.
 
-**VS Code extension** (`tools/vscode-loki`, version 0.4.1; `build-vsix.ps1` makes `loki-language-0.4.1.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.1.vsix`.
+**VS Code extension** (`tools/vscode-loki`, version 0.4.2; `build-vsix.ps1` makes `loki-language-0.4.2.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.2.vsix`.
 
 **Shaders** (`tools/shaders`): `compile.bat` / `compile.sh` compile every `.vert`/`.frag` in a folder with `glslc` or `glslangValidator` (Vulkan SDK). SDL SPIR-V binding rules: vertex samplers set 0, vertex uniforms set 1, fragment samplers set 2, fragment uniforms set 3; entry point `main`.
 
@@ -334,6 +334,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `sdl/game.loki` | runner or `odin run examples/sdl` | dodge game, 2D |
 | `loderunner/` | runner | 3 levels, digging, guards, `tuning()`, uses `std:strings` |
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |
+| `speed/speed.loki` | runner | anti-gravity racer: `track` (std:spline), `race` (the simulation in track space, fixed 120 Hz steps, with `test` blocks that run whole races), `scene`, `hud`, `sound` |
 | `noise_fly/fly.loki` | runner | endless 3D noise landscape, chunks built by spawned functions |
 | `files`, `saving`, `types`, `chat`, `cli`, `data` | runner | files, serialisation, reflection, networking, terminal UI, queries |
 | `pathfinding/` | runner | A* with `std:queue`, `std:set` and `std:signal` |

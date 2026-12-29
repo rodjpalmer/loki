@@ -11,6 +11,8 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:queue`](#stdqueue) | `Queue<T>`, `PriorityQueue<T>` |
 | [`std:signal`](#stdsignal) | `Signal<T>`, for events |
 | [`std:vec2`](#stdvec2) | 2D vectors |
+| [`std:vec3`](#stdvec3) | 3D vectors |
+| [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
 ## `std:strings`
@@ -155,20 +157,106 @@ import "std:vec2";
 | `Vec2 of(float x, float y)` | |
 | `Vec2 zero()` | |
 | `Vec2 from_angle(float radians)` | length 1 |
-| `float distance(Vec2 a, Vec2 b)` | |
+| `float distance(Vec2 a, Vec2 b)`, `float distance2(a, b)` | `distance2` is squared, and quicker to compare |
 | `Vec2 lerp(Vec2 a, Vec2 b, float t)` | from `a` to `b` as `t` goes from 0 to 1 |
+| `Vec2 move_toward(Vec2 cur, Vec2 target, float max_delta)` | without passing it |
 
 `vec2.Vec2` has the fields `x` and `y`, and these methods. They return new vectors: `p = p.add(v)`.
 
 | Method | Notes |
 |---|---|
 | `Vec2 add(Vec2 o)`, `Vec2 sub(Vec2 o)` | |
-| `Vec2 scale(float k)` | |
+| `Vec2 scale(float k)`, `Vec2 negated()` | |
+| `Vec2 mul(Vec2 o)` | by component |
+| `Vec2 along(Vec2 dir, float k)` | `add(dir.scale(k))`: a step along a direction |
 | `float dot(Vec2 o)` | |
-| `float length()` | |
+| `float cross(Vec2 o)` | its sign tells which side `o` is on |
+| `float length()`, `float length2()` | `length2` is squared |
 | `float angle()` | radians |
 | `Vec2 normalized()` | length 1 |
+| `Vec2 limited(float longest)` | no longer than that |
+| `Vec2 rotated(float radians)` | from x towards y |
+| `Vec2 reflect(Vec2 normal)` | bounced off a surface. `normal` has length 1 |
 | `string str()` | `"(1.0, 2.0)"` |
+
+## `std:vec3`
+
+```c
+import "std:vec3";
+```
+
+Right-handed with y up, as in [`sdl:g3d`](sdl_g3d.md). Angles are in radians.
+
+| Signature | Notes |
+|---|---|
+| `Vec3 of(float x, float y, float z)` | |
+| `Vec3 zero()`, `Vec3 one()` | |
+| `Vec3 up()`, `Vec3 right()`, `Vec3 forward()` | y, x and -z: `forward` is where an unturned camera looks |
+| `Vec3 from_angles(float yaw, float pitch)` | the direction of a `g3d.Transform` with these, but in radians. Length 1 |
+| `float distance(Vec3 a, Vec3 b)`, `float distance2(a, b)` | `distance2` is squared, and quicker to compare |
+| `Vec3 lerp(Vec3 a, Vec3 b, float t)` | |
+| `Vec3 move_toward(Vec3 cur, Vec3 target, float max_delta)` | without passing it |
+
+`vec3.Vec3` has the fields `x`, `y` and `z`. The methods return new vectors.
+
+| Method | Notes |
+|---|---|
+| `Vec3 add(Vec3 o)`, `Vec3 sub(Vec3 o)`, `Vec3 scale(float k)`, `Vec3 negated()` | |
+| `Vec3 mul(Vec3 o)` | by component |
+| `Vec3 along(Vec3 dir, float k)` | `add(dir.scale(k))`: a step along a direction |
+| `float dot(Vec3 o)`, `Vec3 cross(Vec3 o)` | `right.cross(forward)` is up, and `forward.cross(up)` is right |
+| `float length()`, `float length2()` | `length2` is squared |
+| `Vec3 normalized()` | length 1. The zero vector stays zero |
+| `Vec3 limited(float longest)` | no longer than that |
+| `Vec3 project(Vec3 o)` | the part that points along `o` |
+| `Vec3 reject(Vec3 normal)` | the rest: flattened onto the plane with that normal |
+| `Vec3 reflect(Vec3 normal)` | bounced off a surface. `normal` has length 1 |
+| `Vec3 rotated(Vec3 axis, float radians)` | counter-clockwise as seen from the tip of `axis`, which has length 1 |
+| `float angle_to(Vec3 o)` | 0 to `PI` |
+| `string str()` | `"(1.0, 2.0, 3.0)"` |
+
+## `std:spline`
+
+```c
+import "std:vec3";
+import "std:spline";
+```
+
+How to use it: [HOWTO — tracks and curves](../HOWTO/tracks-and-curves.md).
+
+A `Curve` is smooth (Catmull-Rom) and goes through all of its points.
+
+| Signature | Notes |
+|---|---|
+| `Curve closed(vec3.Vec3[] points)`, `Curve open(vec3.Vec3[] points)` | with or without a way back to the first point |
+| `Path path(Curve c, int steps, Up up = .World)` | measures a curve and cuts it into equal steps |
+
+| Method of `spline.Curve` | Notes |
+|---|---|
+| `vec3.Vec3 at(float t)` | `t` goes from 0 to 1. The points are equally far apart in `t`, not in distance |
+| `vec3.Vec3 tangent(float t)` | the direction there, length 1 |
+| `int segments()` | the pieces between points |
+
+A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things move along it steadily. It also knows which way is right and up. With `spline.Up.World`, up stays as near to y as it can, as for a road. With `spline.Up.Carried` it turns only as much as the path does, which loops and rollercoasters need.
+
+| `spline.Path` | Notes |
+|---|---|
+| `Frame[] frames`, `float length`, `float spacing`, `bool is_closed` | |
+| `Frame at(float distance)` | a closed path goes round again, an open one stops at its ends |
+| `Near nearest(vec3.Vec3 p, int hint = -1)` | the place on the path nearest to a point. `hint` is the `index` it found last time: it then looks only near there, which is quicker and stays on the right part where a path crosses itself |
+| `float gap(float from_distance, float to_distance)` | the short way round a closed path; negative is backwards |
+| `float turn(int i)` | how sharply it turns at a frame, in radians per unit: right is positive. `1 / turn` is the radius |
+| `float climb(int i)` | the same upwards: positive in a dip, negative over a crest |
+| `void bank(float strength, float most, float smooth)` | leans it into its turns: `strength` radians for a `turn` of 1, at most `most`, evened out over `smooth` units |
+| `void lean(int i, float radians)` | leans one frame to the right |
+| `float place(float distance)`, `int index(float distance)` | the distance brought onto the path, and the frame before it |
+
+| `spline.Frame` | Notes |
+|---|---|
+| `vec3.Vec3 pos`, `forward`, `right`, `up` | directions have length 1 |
+| `vec3.Vec3 offset(float side, float height)` | a place beside it and above it |
+
+`spline.Near` has `float distance`, `float side` (right of the path is positive), `float height` and `int index`.
 
 ## `std:timer`
 

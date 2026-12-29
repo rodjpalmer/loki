@@ -5,7 +5,7 @@ import "core:math/ease"
 import "core:math/noise"
 
 // ---------------------------------------------------------------------------
-// loki:math - procedural noise, easing curves, and deterministic seedable RNG
+// loki:math - procedural noise, easing curves, angles, smoothing, and deterministic seedable RNG
 // ---------------------------------------------------------------------------
 
 MATH_MODULE :: `
@@ -17,6 +17,7 @@ MATH_MODULE :: `
 //     float c = math.worley2(x * 0.1, y * 0.1, 1.0, .Euclidean, .F2MinusF1, 42);
 //     f32[] grid = math.noise_grid2(128, 128, 0.05, .Ridged, 5, 2.0, 0.5, 0.0, 0.0, 42);
 //     float t = math.ease(.QuadInOut, progress);
+//     heading = math.lerp_angle(heading, wanted, 0.1);
 //     math.Rng r = math.rng(12345);
 //     int roll = r.next_int(1, 6);
 
@@ -82,6 +83,28 @@ class Rng {
 Rng rng(int seed) { return Rng{.state = seed}; }
 
 extern float ease(Ease curve, float t);
+
+// Angles in radians, the short way round: 350 and 10 degrees are 20 apart.
+float radians(float deg) { return deg * (PI / 180.0); }
+float degrees(float rad) { return rad * (180.0 / PI); }
+float wrap_angle(float a) { return wrap(a + PI, 0.0, TAU) - PI; }                              // -PI up to PI
+float angle_diff(float from_angle, float to_angle) { return wrap_angle(to_angle - from_angle); } // the turn between them
+float lerp_angle(float a, float b, float t) { return a + wrap_angle(b - a) * t; }
+float move_toward_angle(float cur, float target, float max_delta) {
+    return cur + clamp(wrap_angle(target - cur), -max_delta, max_delta);
+}
+
+// Smoothing
+float inverse_lerp(float a, float b, float x) { return a == b ? 0.0 : (x - a) / (b - a); }       // the t of lerp(a, b, t) == x
+float smoothstep(float lo, float hi, float x) {
+    if (lo == hi) return x < lo ? 0.0 : 1.0;
+    float t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+// Goes after a target, quickly at first, and the same at any frame rate.
+// rate: how fast; after 1 / rate seconds, about two thirds of the way.
+float damp(float cur, float target, float rate, float dt) { return target + (cur - target) * exp(-rate * dt); }
+float damp_angle(float cur, float target, float rate, float dt) { return cur + wrap_angle(target - cur) * (1.0 - exp(-rate * dt)); }
 
 // Core OpenSimplex2 noise (-1..1, plus 0..1 helpers)
 extern float noise1(float x, int seed = 0);

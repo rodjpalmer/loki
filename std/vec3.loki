@@ -1,0 +1,91 @@
+// std:vec3 - 3D vectors for positions, directions and velocities.
+//
+//     import "std:vec3";
+//     vec3.Vec3 pos = vec3.of(0, 2, 5);
+//     pos = pos.add(vel.scale(dt));          // methods return a new vector
+//     vec3.Vec3 side = forward.cross(vec3.up()).normalized();
+//
+// Vec3 is a value struct, like std:vec2's Vec2: assignments and arguments copy,
+// `==` compares x, y and z, and `v with { y = 0 }` returns an updated copy.
+// Right-handed with y up, as in sdl:g3d. Angles are in radians.
+
+struct Vec3 {
+    float x, y, z;
+
+    Vec3 add(Vec3 o)     { return Vec3{x + o.x, y + o.y, z + o.z}; }
+    Vec3 sub(Vec3 o)     { return Vec3{x - o.x, y - o.y, z - o.z}; }
+    Vec3 mul(Vec3 o)     { return Vec3{x * o.x, y * o.y, z * o.z}; }  // by component
+    Vec3 scale(float k)  { return Vec3{x * k, y * k, z * k}; }
+    Vec3 negated()       { return Vec3{-x, -y, -z}; }
+    // this + dir * k: a step along a direction
+    Vec3 along(Vec3 dir, float k) { return Vec3{x + dir.x * k, y + dir.y * k, z + dir.z * k}; }
+
+    float dot(Vec3 o)    { return x * o.x + y * o.y + z * o.z; }
+    Vec3 cross(Vec3 o) {
+        return Vec3{y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x};
+    }
+    float length()       { return sqrt(x * x + y * y + z * z); }
+    float length2()      { return x * x + y * y + z * z; }     // squared: cheaper to compare
+
+    // length 1; the zero vector stays zero
+    Vec3 normalized() {
+        float len = length();
+        if (len == 0) return Vec3{0, 0, 0};
+        return Vec3{x / len, y / len, z / len};
+    }
+    // no longer than `longest`
+    Vec3 limited(float longest) {
+        float len = length();
+        if (len <= longest) return Vec3{x, y, z};
+        return scale(longest / len);
+    }
+    // the part of this that points along `o`; zero if `o` is
+    Vec3 project(Vec3 o) {
+        float d = o.length2();
+        if (d == 0) return Vec3{0, 0, 0};
+        return o.scale(dot(o) / d);
+    }
+    // the rest of it: this, flattened onto the plane with that normal
+    Vec3 reject(Vec3 normal) { return sub(project(normal)); }
+    // bounced off a surface; the normal has length 1
+    Vec3 reflect(Vec3 normal) { return along(normal, -2 * dot(normal)); }
+    // turned around an axis of length 1: counter-clockwise as seen from its tip
+    Vec3 rotated(Vec3 axis, float radians) {
+        Vec3 me = Vec3{x, y, z};
+        float c = cos(radians);
+        return me.scale(c).along(axis.cross(me), sin(radians)).along(axis, axis.dot(me) * (1 - c));
+    }
+    // between the two directions, 0 to PI
+    float angle_to(Vec3 o) {
+        return atan2(cross(o).length(), dot(o));
+    }
+
+    string str() { return "(" + string(x) + ", " + string(y) + ", " + string(z) + ")"; }
+}
+
+Vec3 of(float x, float y, float z) { return Vec3{x, y, z}; }
+Vec3 zero()  { return Vec3{0, 0, 0}; }
+Vec3 one()   { return Vec3{1, 1, 1}; }
+Vec3 up()    { return Vec3{0, 1, 0}; }
+Vec3 right() { return Vec3{1, 0, 0}; }
+Vec3 forward() { return Vec3{0, 0, -1}; }     // where an unturned camera and g3d.Transform face
+
+// length 1, from the yaw and pitch of a g3d.Transform, but in radians
+Vec3 from_angles(float yaw, float pitch) {
+    return Vec3{-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)};
+}
+
+float distance(Vec3 a, Vec3 b)  { return a.sub(b).length(); }
+float distance2(Vec3 a, Vec3 b) { return a.sub(b).length2(); }
+
+Vec3 lerp(Vec3 a, Vec3 b, float t) {
+    return Vec3{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// from `cur` towards `target` by at most `max_delta`, without passing it
+Vec3 move_toward(Vec3 cur, Vec3 target, float max_delta) {
+    Vec3 d = target.sub(cur);
+    float len = d.length();
+    if (len <= max_delta) return target;
+    return cur.along(d, max_delta / len);
+}

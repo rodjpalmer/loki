@@ -83,7 +83,7 @@ loki/               the package (import it from your game)
   bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: strings, slices, path, set, queue, signal, vec2, timer
+std/              the std collection: strings, slices, path, set, queue, signal, vec2, vec3, spline, timer
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -97,6 +97,7 @@ examples/types/   one save and load for every type, through type_of
 examples/cli/     argument parsing, colours and widgets in a terminal
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
+examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps
 examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned functions
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
@@ -611,7 +612,7 @@ loki.vm_add_collection(vm, "std", "std")          // Loki's own: std/strings, st
 loki.vm_add_collection(vm, "game", "assets/scripts/lib")
 ```
 
-`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `vec2` (2D vectors) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
+`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `vec2` and `vec3` (vectors), `spline` (smooth curves and tracks) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
 
 ### Enums
 
@@ -878,7 +879,7 @@ Scripts get a global API for the basics, and modules for everything else:
 | `import "sdl:desktop";` | clipboard, message boxes (with buttons), file and folder dialogs, fullscreen, window size, position, opacity and icon, display size, scale and refresh rate, open URL, platform, locale, battery |
 | `import "sdl:files";` | read and write text files, list and find, make, remove, rename and copy, size and date, a per-user save folder |
 | `import "sdl:gpu";` | SDL_GPU: SPIR-V shaders, pipelines, vertex and index buffers, uniforms, textures, render targets with MSAA, passes |
-| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, OBJ and glTF files, your own meshes; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; lines and grids; `project()` for labels |
+| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, cone, capsule, ring, torus, OBJ and glTF files, your own meshes with a `Builder`; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; lines and grids; `project()` for labels |
 
 Each module's source is its documentation: the declarations, with comments, are at the top of `loki/sdl3/<module>.odin`.
 
@@ -1226,7 +1227,7 @@ net.Connection client = try server.accept();                // waits for a clien
 
 | | |
 |---|---|
-| [`loki:math`](doc/API/math.md) | noise (simplex, fractal, ridged, cellular, tileable), easing curves, and a random generator you can seed and save |
+| [`loki:math`](doc/API/math.md) | noise (simplex, fractal, ridged, cellular, tileable), easing curves, angles, smoothing, and a random generator you can seed and save |
 | [`loki:regex`](doc/API/regex.md) | find, replace and split with regular expressions |
 | [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |

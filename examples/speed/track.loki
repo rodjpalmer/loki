@@ -1,0 +1,116 @@
+// examples/speed/track.loki
+// The circuit: a closed spline, banked into its turns, with what lies on it.
+//
+// Everything in the race has its place on the track rather than in the world:
+// a distance along it, and how far to the right of the middle it is.
+
+import "std:vec3";
+import "std:spline";
+
+const int STEPS = 640;
+const float HALF_WIDTH = 15;
+
+const float PAD_LENGTH = 11;
+const float PAD_HALF = 2.6;
+
+enum PadKind { Speed, Weapon }
+
+struct Pad {
+    PadKind kind;
+    float distance;
+    float side;
+}
+
+spline.Path path;
+float[] turns;          // how sharply it turns at each frame, evened out
+float[] climbs;
+float[] lane;           // the quick way round: how far to the right
+Pad[] pads;
+
+// The strip along the left of the start straight where ships recharge.
+float pit_from;
+float pit_to;
+const float PIT_INNER = -8;
+
+void build() {
+    vec3.Vec3[] points = [
+        vec3.of(0, 22, 0),
+        vec3.of(250, 22, 8),
+        vec3.of(390, 38, 14),          // the hump: too fast, and you fly
+        vec3.of(530, 26, 14),
+        vec3.of(780, 58, -70),
+        vec3.of(900, 98, -300),
+        vec3.of(780, 92, -520),
+        vec3.of(560, 54, -560),
+        vec3.of(420, 34, -720),
+        vec3.of(500, 46, -930),
+        vec3.of(330, 92, -1090),
+        vec3.of(80, 128, -1040),
+        vec3.of(-90, 112, -860),
+        vec3.of(-60, 54, -640),
+        vec3.of(-210, 26, -470),
+        vec3.of(-430, 52, -390),
+        vec3.of(-500, 74, -170),
+        vec3.of(-340, 34, 10),
+    ];
+    path = spline.path(spline.closed(points), STEPS);
+    path.bank(48, 0.62, 40);
+
+    float[] raw_turns = make(float[], STEPS);
+    float[] raw_climbs = make(float[], STEPS);
+    for (int i = 0; i < STEPS; i++) {
+        raw_turns[i] = path.turn(i);
+        raw_climbs[i] = path.climb(i);
+    }
+    turns = smooth(raw_turns, 5);
+    climbs = smooth(raw_climbs, 5);
+    // on the inside of the turn that is coming
+    float[] want = make(float[], STEPS);
+    for (int i = 0; i < STEPS; i++) {
+        want[i] = clamp(turns[(i + 7) % STEPS] * 1100, -HALF_WIDTH * 0.62, HALF_WIDTH * 0.62);
+    }
+    lane = smooth(want, 9);
+
+    pit_from = path.length * 0.012;
+    pit_to = path.length * 0.062;
+
+    pads.clear();
+    float[] speed_at   = [0.085, 0.10, 0.30, 0.315, 0.47, 0.62, 0.76, 0.90];
+    float[] speed_side = [6.0,   6.0,  -5.0, -5.0,  5.0,  -4.0, 0.0,  4.0];
+    for (int i = 0; i < speed_at.len; i++) {
+        pads.push(Pad{.kind = .Speed, .distance = speed_at[i] * path.length, .side = speed_side[i]});
+    }
+    // weapons come in rows of three
+    for (float at : [0.14, 0.26, 0.41, 0.55, 0.69, 0.84]) {
+        for (float side : [-9.0, 0.0, 9.0]) {
+            pads.push(Pad{.kind = .Weapon, .distance = at * path.length, .side = side});
+        }
+    }
+}
+
+// the average of `reach` frames on both sides
+float[] smooth(float[] v, int reach) {
+    int n = v.len;
+    float[] r = make(float[], n);
+    for (int i = 0; i < n; i++) {
+        float sum = 0;
+        for (int k = -reach; k <= reach; k++) sum += v[(i + k + n) % n];
+        r[i] = sum / float(2 * reach + 1);
+    }
+    return r;
+}
+
+// a value of a frame list at a distance, blended between frames
+float value(float[] v, float distance) {
+    float s = path.place(distance) / path.spacing;
+    int i = imin(int(s), v.len - 1);
+    return lerp(v[i], v[(i + 1) % v.len], s - float(i));
+}
+
+float turn_at(float distance)  { return value(turns, distance); }
+float climb_at(float distance) { return value(climbs, distance); }
+float lane_at(float distance)  { return value(lane, distance); }
+
+bool in_pit(float distance, float side) {
+    return side < PIT_INNER && distance > pit_from && distance < pit_to;
+}

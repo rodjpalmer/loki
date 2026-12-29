@@ -22,6 +22,7 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | `float fov` | vertical field of view (60) |
 | `float near, far` | clip distances (0.1 and 1000) |
 | `bool ortho`, `float size` | orthographic, and the height it then sees (10) |
+| `float roll` | tilts the camera, in degrees, the way a `Transform`'s `roll` does |
 
 | `g3d.Transform` | Notes |
 |---|---|
@@ -47,6 +48,9 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | `Material material(int r, int g, int b)` | lit and opaque, with a little shine |
 | `Material textured(Texture t)` | |
 | `Transform at(float x, float y, float z)` | |
+| `Transform facing(float x, float y, float z, float dx, float dy, float dz, float ux = 0, float uy = 1, float uz = 0)` | turned so that its front points along `dx dy dz`, and its top as near to `ux uy uz` as that allows |
+
+The front of a `Transform` is -z, the way an unturned camera looks. To point the top of a mesh somewhere, such as the tip of a `cone`, give that direction as `ux uy uz` and one at right angles to it as `dx dy dz`.
 
 ## Meshes
 
@@ -59,6 +63,10 @@ Centred on the origin.
 | `Mesh plane(float w, float d, float uv_repeat)` | flat, facing up. `uv_repeat`: how often a texture repeats |
 | `Mesh sphere(float radius, int segments)` | 16 to 64 segments |
 | `Mesh cylinder(float radius, float height, int segments)` | |
+| `Mesh cone(float radius, float height, int segments)` | point up |
+| `Mesh capsule(float radius, float height, int segments)` | a cylinder with round ends, which are part of `height` |
+| `Mesh ring(float inner, float outer, int segments)` | flat, facing up, and seen only from there. `inner` 0 makes a disc |
+| `Mesh torus(float radius, float tube, int segments, int sides = 12)` | lying down. `radius` goes to the middle of the tube. `.pitch = 90` stands it up |
 | `Mesh mesh(float[] vertices, int[] indices)` | your own: 12 floats a vertex, `x y z nx ny nz u v r g b a`, with colours 0..1 |
 | `Mesh! load_obj(string path)` | a Wavefront `.obj`; returns `.NotFound` / `.Invalid` on error |
 | `Mesh! load_gltf_mesh(string path)` | a glTF 2.0 (`.gltf`/`.glb`) flattened into one `Mesh` (with node world transforms and base-color tints baked in) |
@@ -66,6 +74,29 @@ Centred on the origin.
 | `void draw_model(Model m, Transform t)` | draws all parts of a `Model` inside a `g3d` pass |
 | `void free_model(Model m)` | frees all part meshes in a `Model` |
 | `void free_mesh(Mesh m)` | |
+
+### Meshes of your own
+
+`g3d.Builder` puts a mesh together piece by piece. Everything has the last colour that was set, or white, so one mesh can have many colours and be drawn at once. That is much quicker than many small meshes.
+
+```c
+g3d.Builder b = g3d.Builder{};
+b.color(255, 80, 200);
+b.quad(0, 0, 0,   1, 0, 0,   1, 1, 0,   0, 1, 0);
+b.color(80, 200, 255);
+b.face(0, 1, 0,   1, 1, 0,   0.5, 1.6, 0);
+g3d.Mesh house = b.mesh();
+```
+
+| Method of `g3d.Builder` | Notes |
+|---|---|
+| `void color(int red, int green, int blue, int alpha = 255)` | for what comes after it. The material's colour is multiplied by it |
+| `void face(x1, y1, z1, x2, y2, z2, x3, y3, z3)` | a flat triangle, seen from the side where its corners go counter-clockwise |
+| `void quad(x1, y1, z1, ... x4, y4, z4)` | the same with four corners |
+| `int vertex(float x, float y, float z, float nx, float ny, float nz, float u = 0, float v = 0)` | a corner and its normal, for smooth shapes. Gives its index |
+| `void triangle(int i, int j, int k)` | three of those, in any order: seen from the side the normals point to |
+| `Mesh mesh()` | a mesh of what is there so far |
+| `void clear()` | |
 
 ## Drawing
 

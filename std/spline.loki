@@ -1,0 +1,298 @@
+// std:spline - smooth curves through points: tracks, camera moves, patrols.
+//
+//     import "std:vec3";
+//     import "std:spline";
+//     spline.Curve loop = spline.closed([vec3.of(0, 0, 0), vec3.of(50, 5, 0), vec3.of(50, 0, 50)]);
+//     vec3.Vec3 p = loop.at(0.25);               // a quarter of the way through the points
+//
+// Along a Curve, equal steps of t aren't equal distances. A Path measures the
+// curve, so that things move along it at a steady speed, and knows which way
+// is right and up at each place:
+//
+//     spline.Path road = spline.path(loop, 400);
+//     spline.Frame f = road.at(distance);        // f.pos, f.forward, f.right, f.up
+//     spline.Near n = road.nearest(car_pos);     // n.distance, n.side, n.height
+
+import "vec3";
+
+// A Catmull-Rom curve. It goes through every point.
+class Curve {
+    vec3.Vec3[] points;
+    bool is_closed;             // comes back to the first point
+
+    // the pieces between points
+    int segments() {
+        if (is_closed) return points.len;
+        return points.len - 1;
+    }
+
+    // Past the ends of an open curve, the points go on in a straight line.
+    vec3.Vec3 point(int i) {
+        int n = points.len;
+        if (is_closed) return points[((i % n) + n) % n];
+        if (i < 0) return points[0].scale(2).sub(points[imin(1, n - 1)]);
+        if (i >= n) return points[n - 1].scale(2).sub(points[imax(n - 2, 0)]);
+        return points[i];
+    }
+
+    // where it is at t, 0 to 1 from the first point to the end
+    vec3.Vec3 at(float t) {
+        if (points.len < 2) return points[0];
+        float s = place(t);
+        int i = imin(int(floor(s)), segments() - 1);
+        float u = s - float(i);
+        vec3.Vec3 a = point(i - 1);
+        vec3.Vec3 b = point(i);
+        vec3.Vec3 c = point(i + 1);
+        vec3.Vec3 d = point(i + 2);
+        float u2 = u * u;
+        float u3 = u2 * u;
+        float ka = (2 * u2 - u - u3) * 0.5;
+        float kb = (2 - 5 * u2 + 3 * u3) * 0.5;
+        float kc = (u + 4 * u2 - 3 * u3) * 0.5;
+        float kd = (u3 - u2) * 0.5;
+        return vec3.Vec3{
+            .x = a.x * ka + b.x * kb + c.x * kc + d.x * kd,
+            .y = a.y * ka + b.y * kb + c.y * kc + d.y * kd,
+            .z = a.z * ka + b.z * kb + c.z * kc + d.z * kd,
+        };
+    }
+
+    // the direction it goes at t, length 1
+    vec3.Vec3 tangent(float t) {
+        if (points.len < 2) return vec3.zero();
+        float s = place(t);
+        int i = imin(int(floor(s)), segments() - 1);
+        float u = s - float(i);
+        vec3.Vec3 a = point(i - 1);
+        vec3.Vec3 b = point(i);
+        vec3.Vec3 c = point(i + 1);
+        vec3.Vec3 d = point(i + 2);
+        float ka = (4 * u - 1 - 3 * u * u) * 0.5;
+        float kb = (9 * u * u - 10 * u) * 0.5;
+        float kc = (1 + 8 * u - 9 * u * u) * 0.5;
+        float kd = (3 * u * u - 2 * u) * 0.5;
+        return a.scale(ka).along(b, kb).along(c, kc).along(d, kd).normalized();
+    }
+
+    // t in segments: a closed curve goes round again, an open one stops
+    float place(float t) {
+        float n = float(segments());
+        if (is_closed) return wrap(t, 0, 1) * n;
+        return clamp(t, 0, 1) * n;
+    }
+}
+
+Curve closed(vec3.Vec3[] points) { return make_curve(points, true); }
+Curve open(vec3.Vec3[] points)   { return make_curve(points, false); }
+
+Curve make_curve(vec3.Vec3[] points, bool is_closed) {
+    assert(points.len > 0, "spline: a curve needs a point");
+    return Curve{.points = [p for p in points], .is_closed = is_closed};
+}
+
+// A place on a path, and which way things point there. All of length 1.
+struct Frame {
+    vec3.Vec3 pos;
+    vec3.Vec3 forward;
+    vec3.Vec3 right;
+    vec3.Vec3 up;
+
+    // from the path's own directions to the world: `side` to the right, `height` upwards
+    vec3.Vec3 offset(float side, float height) { return pos.along(right, side).along(up, height); }
+}
+
+// What Path.nearest found.
+struct Near {
+    float distance;         // along the path
+    float side;             // to the right of it (left: negative)
+    float height;           // above it, along the frame's up
+    int index;              // the frame before it: the `hint` for the next search
+}
+
+enum Up {
+    World,                  // up stays as near to y as it can: roads
+    Carried,                // turns only as much as the path does: loops, rollercoasters, tubes
+}
+
+// A curve cut into equal steps.
+class Path {
+    Frame[] frames;         // `spacing` apart. A closed path's last one is a step before the first
+    float length;
+    float spacing;
+    bool is_closed;
+
+    // the distance on the path: a closed one goes round again, an open one stops
+    float place(float distance) {
+        if (is_closed) return wrap(distance, 0, length);
+        return clamp(distance, 0, length);
+    }
+
+    // the frame before a distance
+    int index(float distance) {
+        int last = frames.len - 1;
+        if (!is_closed) last = imax(frames.len - 2, 0);
+        return imin(int(place(distance) / spacing), last);
+    }
+
+    Frame at(float distance) {
+        int i = index(distance);
+        Frame a = frames[i];
+        Frame b = frames[after(i)];
+        float t = place(distance) / spacing - float(i);
+        vec3.Vec3 forward = vec3.lerp(a.forward, b.forward, t).normalized();
+        vec3.Vec3 right = vec3.lerp(a.right, b.right, t).reject(forward).normalized();
+        return Frame{
+            .pos = vec3.lerp(a.pos, b.pos, t),
+            .forward = forward, .right = right, .up = right.cross(forward),
+        };
+    }
+
+    // The place on the path nearest to a point. Without a hint it looks at all
+    // of the path. With one, the `index` found last time, only around there:
+    // quicker, and it stays on the right part where a path crosses itself.
+    Near nearest(vec3.Vec3 p, int hint = -1) {
+        int n = frames.len;
+        int best = 0;
+        if (hint < 0) {
+            float best_d = vec3.distance2(p, frames[0].pos);
+            for (int i = 1; i < n; i++) {
+                float d = vec3.distance2(p, frames[i].pos);
+                if (d < best_d) { best = i; best_d = d; }
+            }
+        } else {
+            best = imin(hint, n - 1);
+            float best_d = vec3.distance2(p, frames[best].pos);
+            for (int way = 0; way < 2; way++) {
+                for (int steps = 0; steps < n; steps++) {
+                    int next = way == 0 ? after(best) : before(best);
+                    float d = vec3.distance2(p, frames[next].pos);
+                    if (next == best || d >= best_d) break;
+                    best = next;
+                    best_d = d;
+                }
+            }
+        }
+        // between that frame and one of its neighbours
+        float along = p.sub(frames[best].pos).dot(frames[best].forward);
+        float distance = place(float(best) * spacing + clamp(along, -spacing, spacing));
+        Frame f = at(distance);
+        vec3.Vec3 d = p.sub(f.pos);
+        return Near{.distance = distance, .side = d.dot(f.right), .height = d.dot(f.up), .index = index(distance)};
+    }
+
+    // from one distance to another, the short way round: negative is backwards
+    float gap(float from_distance, float to_distance) {
+        float d = to_distance - from_distance;
+        if (!is_closed) return d;
+        return wrap(d + length / 2, 0, length) - length / 2;
+    }
+
+    // How sharply it turns at a frame, in radians per unit of length: right is
+    // positive, left negative. 1 / turn is the radius.
+    float turn(int i) {
+        Frame a = frames[before(i)];
+        Frame b = frames[after(i)];
+        return b.forward.sub(a.forward).dot(frames[i].right) / (spacing * steps_around(i));
+    }
+    // The same upwards: positive in a dip, negative over a crest.
+    float climb(int i) {
+        Frame a = frames[before(i)];
+        Frame b = frames[after(i)];
+        return b.forward.sub(a.forward).dot(frames[i].up) / (spacing * steps_around(i));
+    }
+
+    // Leans one frame over to the right by some radians.
+    void lean(int i, float radians) {
+        Frame f = frames[i];
+        f.right = f.right.rotated(f.forward, radians);
+        f.up = f.right.cross(f.forward);
+        frames[i] = f;
+    }
+
+    // Leans the path into its turns, as roads and race tracks are built:
+    // `strength` radians for a turn of 1, at most `most`, evened out over
+    // `smooth` units of length on both sides.
+    void bank(float strength, float most, float smooth) {
+        int n = frames.len;
+        int reach = imin(int(smooth / spacing), n / 2);
+        float[] turns = make(float[], n);
+        for (int i = 0; i < n; i++) turns[i] = turn(i);
+        for (int i = 0; i < n; i++) {
+            float sum = 0;
+            for (int k = -reach; k <= reach; k++) {
+                int j = i + k;
+                if (is_closed) j = ((j % n) + n) % n;
+                else j = imin(imax(j, 0), n - 1);
+                sum += turns[j];
+            }
+            lean(i, clamp(sum / float(2 * reach + 1) * strength, -most, most));
+        }
+    }
+
+    int after(int i) {
+        if (i + 1 < frames.len) return i + 1;
+        return is_closed ? 0 : i;
+    }
+    int before(int i) {
+        if (i > 0) return i - 1;
+        return is_closed ? frames.len - 1 : 0;
+    }
+    float steps_around(int i) {
+        if (is_closed || (i > 0 && i + 1 < frames.len)) return 2;
+        return 1;
+    }
+}
+
+// Measures a curve and cuts it into `steps` equal steps.
+Path path(Curve c, int steps, Up up = .World) {
+    assert(c.points.len > 1 && steps > 1, "spline: a path needs two points and two steps");
+
+    // the length so far at many places of the curve
+    int fine = imax(steps, c.segments()) * 8;
+    float[] sums = make(float[], fine + 1);
+    vec3.Vec3 last = c.at(0);
+    float total = 0;
+    for (int i = 1; i <= fine; i++) {
+        // the end of a closed curve is its start
+        vec3.Vec3 p = c.at(float(i) / float(fine));
+        total += vec3.distance(last, p);
+        sums[i] = total;
+        last = p;
+    }
+    assert(total > 0, "spline: the points of a path are all the same");
+
+    int count = c.is_closed ? steps : steps + 1;
+    Path r = Path{.length = total, .spacing = total / float(steps), .is_closed = c.is_closed};
+    int k = 0;
+    for (int i = 0; i < count; i++) {
+        float want = float(i) * r.spacing;
+        while (k < fine - 1 && sums[k + 1] < want) k++;
+        float span = sums[k + 1] - sums[k];
+        float t = (float(k) + (span > 0 ? clamp((want - sums[k]) / span, 0, 1) : 0)) / float(fine);
+        r.frames.push(Frame{.pos = c.at(t), .forward = c.tangent(t)});
+    }
+
+    // the first has the world's up; an upright start takes any
+    vec3.Vec3 above = vec3.up().reject(r.frames[0].forward);
+    if (above.length() < 0.001) above = vec3.right().reject(r.frames[0].forward);
+    above = above.normalized();
+    for (int i = 0; i < count; i++) {
+        Frame f = r.frames[i];
+        vec3.Vec3 level = vec3.up().reject(f.forward);
+        if (up == Up.World && level.length() > 0.001) above = level.normalized();
+        else if (i > 0) above = above.reject(f.forward).normalized();
+        f.up = above;
+        f.right = f.forward.cross(above);
+        r.frames[i] = f;
+    }
+
+    // Carried once round, up rarely ends where it began: share out the difference.
+    if (up == Up.Carried && c.is_closed) {
+        Frame f = r.frames[0];
+        vec3.Vec3 end = above.reject(f.forward).normalized();
+        float off = atan2(end.dot(f.right), end.dot(f.up));
+        for (int i = 1; i < count; i++) r.lean(i, -off * float(i) / float(count));
+    }
+    return r;
+}

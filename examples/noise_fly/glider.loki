@@ -48,48 +48,6 @@ float     combo_timer   = 0.0;
 float     boost_burst   = 0.0;
 math.Rng  ring_rng;
 
-// Builds a crisp 3D torus/ring mesh (lying in XY plane, facing Z) for Sky Rings.
-g3d.Mesh make_torus_mesh(float major_r, float minor_r, int segs, int sides) {
-    float[] verts;
-    int[]   tris;
-
-    for (int i = 0; i <= segs; i++) {
-        float u = float(i) / float(segs) * TAU;
-        float cu = cos(u);
-        float su = sin(u);
-        for (int j = 0; j <= sides; j++) {
-            float v = float(j) / float(sides) * TAU;
-            float cv = cos(v);
-            float sv = sin(v);
-            float r  = major_r + minor_r * cv;
-            float px = r * cu;
-            float py = r * su;
-            float pz = minor_r * sv;
-            float nx = cv * cu;
-            float ny = cv * su;
-            float nz = sv;
-            verts.push(px); verts.push(py); verts.push(pz);
-            verts.push(nx); verts.push(ny); verts.push(nz);
-            verts.push(float(i) / float(segs));
-            verts.push(float(j) / float(sides));
-            verts.push(1.0); verts.push(0.88); verts.push(0.32); verts.push(1.0);
-        }
-    }
-
-    int stride = sides + 1;
-    for (int i = 0; i < segs; i++) {
-        for (int j = 0; j < sides; j++) {
-            int a = i * stride + j;
-            int b = a + stride;
-            int c = b + 1;
-            int d = a + 1;
-            tris.push(a); tris.push(b); tris.push(c);
-            tris.push(a); tris.push(c); tris.push(d);
-        }
-    }
-    return g3d.mesh(verts, tris);
-}
-
 void init() {
     body_mesh     = g3d.box(0.55, 0.34, 2.5);
     wing_mesh     = g3d.box(4.4,  0.09, 0.82);
@@ -112,10 +70,10 @@ void init() {
     thruster_mat = g3d.material(115, 218, 255);
     thruster_mat.unlit = true;
 
-    ring_mesh = make_torus_mesh(5.8, 0.48, 20, 8);
-    ring_next_mat = g3d.material(255, 212, 68);
+    ring_mesh = g3d.torus(5.8, 0.48, 20, 8);
+    ring_next_mat = g3d.material(255, 187, 22);
     ring_next_mat.unlit = true;
-    ring_far_mat = g3d.material(255, 175, 58);
+    ring_far_mat = g3d.material(255, 154, 19);
     ring_far_mat.a = 170;
 
     for (int i = 0; i < TRAIL_LEN; i++) trail.push(TrailPt{});
@@ -295,7 +253,7 @@ void draw_rings(float clock) {
         g3d.Transform t = g3d.Transform{
             .x = r.x, .y = r.y, .z = r.z,
             .yaw = -r.yaw * 180.0 / PI,
-            .roll = clock * 28.0 + float(i) * 35.0,
+            .pitch = 90.0, // upright: a torus lies flat
             .scale = pulse,
         };
         g3d.draw(ring_mesh, t, (i == 0) ? ring_next_mat : ring_far_mat);

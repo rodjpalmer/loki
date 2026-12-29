@@ -1,0 +1,672 @@
+// examples/speed/race.loki
+// The race without a picture or a sound: ships, pilots, weapons and laps.
+// speed.loki calls step() and draws what is here; `loki -test` runs whole races.
+//
+// Ships fly in the track's own directions. `yaw` is the way the nose points
+// against the way the track goes, in radians, right positive; `ahead` and
+// `across` are the speed along the track and to the right.
+
+import "loki:math";
+import "std:vec3";
+import "std:spline";
+import "track";
+
+const int SHIPS = 6;
+const int LAPS = 3;
+
+const float THRUST = 58;            // units per second, per second
+const float TOP_SPEED = 124;
+const float GRAVITY = 34;
+const float HOVER = 1.7;            // the height ships float at
+const float LENGTH = 7.4;           // of a ship
+const float WIDTH = 4.2;
+const float MARGIN = 2.2;           // between its middle and a wall
+
+const float BOLT_SPEED = 330;
+const float MISSILE_SPEED = 215;
+const float MINE_ARMED = 0.7;       // seconds
+
+enum Phase { Menu, Countdown, Racing, Results }
+enum Weapon { None, Bolts, Missile, Mines, Shield, Turbo }
+enum What { Bolt, Missile, Mine }
+
+// What a frame of the race looks and sounds like.
+enum Happening { Hit, Explosion, Wall, Bump, Fire, Pickup, SpeedPad, ShieldUp, Turbo, Lap, Finish, Respawn, Count, Go, Land }
+
+struct Event {
+    Happening what;
+    int ship;               // whose, or -1
+    vec3.Vec3 pos;
+    float force;
+}
+
+struct Controls {
+    float steer;            // -1 left to 1 right
+    float left, right;      // air brakes, 0 to 1
+    float thrust;
+    bool boost;
+    bool fire;
+}
+
+class Ship {
+    int id;
+    string name;
+    bool is_player;
+    float skill;            // 1: as fast as the ship can
+
+    float distance;         // along the track
+    float side;
+    float height;
+    float ahead, across, climb;
+    float yaw;
+    float steer;            // the stick, evened out
+    float roll;             // how it looks: leaning into turns, in radians
+    float pitch;
+
+    float energy;           // 0 to 1
+    float boost;            // 0 to 1
+    bool boosting;
+    float turbo_time;       // of a pad or a pickup
+    float shield_time;
+    float spin_time;        // after a hit
+    float dead_time;
+    float grind;            // touching a wall, 0 to 1
+    bool charging;
+
+    Weapon weapon;
+    int ammo;
+    float fire_wait;
+    float pad_wait;
+
+    int lap;                // 0 before the line
+    int place;
+    float lap_time, last_lap, best_lap;
+    bool finished;
+    float finish_time;
+
+    Controls input;
+    float want_side;        // pilots: where to be next to the quick line
+    float think_wait;
+
+    // how far since the start line, over all laps
+    float progress() { return float(lap - 1) * track.path.length + distance; }
+    bool alive() { return dead_time <= 0; }
+}
+
+struct Shot {
+    What what;
+    int owner;
+    int target;             // a missile's, or -1
+    float distance;
+    float side;
+    float height;
+    float ahead, across;
+    float age;
+    float life;
+}
+
+Phase phase = Phase.Menu;
+Ship[] ships;
+Shot[] shots;
+Event[] events;             // since the last frame: speed.loki reads and clears them
+float[] pad_rest;           // weapon pads: seconds until each gives again
+float clock = 0;            // of the race
+float countdown = 0;
+float results_time = 0;
+math.Rng dice;
+
+Ship player() { return ships[0]; }
+
+void prepare(int seed) {
+    if (track.path == null) track.build();
+    dice = math.rng(seed);
+    string[] who = ["YOU", "HALCYON", "VANTA", "ORBITAL", "KESTREL", "NOVA-9"];
+    ships.clear();
+    shots.clear();
+    pad_rest = make(float[], track.pads.len);
+    clock = 0;
+    results_time = 0;
+    for (int i = 0; i < SHIPS; i++) {
+        // the player starts at the back, on the right
+        int row = i == 0 ? SHIPS - 1 : i - 1;
+        ships.push(Ship{
+            .id = i, .name = who[i], .is_player = i == 0,
+            .skill = 0.985 - float(i) * 0.013,
+            .distance = track.path.length - 16 - float(row) * 11,
+            .side = row % 2 == 0 ? -4.5 : 4.5,
+            .height = HOVER, .energy = 1, .boost = 1, .place = row + 1,
+        });
+    }
+}
+
+void start(int seed) {
+    prepare(seed);
+    phase = Phase.Countdown;
+    countdown = 3.999;
+    emit(.Count, -1, vec3.zero(), 3);
+}
+
+// The race goes by itself behind the menu.
+void demo(int seed) {
+    prepare(seed);
+    phase = Phase.Menu;
+}
+
+void emit(Happening what, int ship, vec3.Vec3 pos, float force = 1) {
+    if (events.len < 200) events.push(Event{.what = what, .ship = ship, .pos = pos, .force = force});
+}
+
+spline.Frame frame_of(Ship s) { return track.path.at(s.distance); }
+vec3.Vec3 position(Ship s) { return frame_of(s).offset(s.side, s.height); }
+
+// ---------------------------------------------------------------------------
+// One step
+// ---------------------------------------------------------------------------
+
+void step(float dt) {
+    if (phase == Phase.Countdown) {
+        int before = int(countdown);
+        countdown -= dt;
+        if (int(countdown) != before && countdown >= 1) emit(.Count, -1, vec3.zero(), float(int(countdown)));
+        for (Ship s : ships) hover(s, track.climb_at(s.distance), dt);
+        if (countdown >= 1) return;
+        phase = Phase.Racing;
+        emit(.Go, -1, vec3.zero());
+    }
+    clock += dt;
+    if (phase == Phase.Results) results_time += dt;
+
+    for (Ship s : ships) {
+        if (!s.is_player || s.finished || phase == Phase.Menu) think(s, dt);
+        fly(s, dt);
+    }
+    for (int i = 0; i < ships.len; i++) {
+        for (int j = i + 1; j < ships.len; j++) touch(ships[i], ships[j]);
+    }
+    for (int i = 0; i < pad_rest.len; i++) pad_rest[i] = max(pad_rest[i] - dt, 0);
+    for (Ship s : ships) use_pads(s);
+    for (Ship s : ships) if (s.input.fire) fire(s);
+    move_shots(dt);
+    rank();
+}
+
+// The cushion of air under a ship, in the track's own upward direction.
+void hover(Ship s, float dip, float dt) {
+    float lift = -GRAVITY - dip * s.ahead * s.ahead;
+    // it pushes hard and hardly pulls, so a ship can leave the track over a crest
+    if (s.height < HOVER) lift += GRAVITY + (HOVER - s.height) * 70 - s.climb * 9;
+    else if (s.height < HOVER * 2) lift += GRAVITY * (1 - (s.height - HOVER) / HOVER) - s.climb * 2.5;
+    s.climb += lift * dt;
+    s.height += s.climb * dt;
+    if (s.height < 0.6) {
+        if (s.climb < -8) emit(.Land, s.id, position(s), clamp(-s.climb / 30, 0, 1));
+        s.height = 0.6;
+        s.climb = max(s.climb * -0.3, 0);
+    }
+}
+
+void fly(Ship s, float dt) {
+    s.fire_wait = max(s.fire_wait - dt, 0);
+    s.pad_wait = max(s.pad_wait - dt, 0);
+    s.turbo_time = max(s.turbo_time - dt, 0);
+    s.shield_time = max(s.shield_time - dt, 0);
+    s.spin_time = max(s.spin_time - dt, 0);
+    if (!s.finished) s.lap_time += dt;
+    if (!s.alive()) {
+        s.dead_time -= dt;
+        if (s.alive()) respawn(s);
+        return;
+    }
+
+    Controls in = s.input;
+    float turn = track.turn_at(s.distance);
+    float air = in.right - in.left;                     // the brakes turn, too
+    float brakes = in.right + in.left;
+    float speed = sqrt(s.ahead * s.ahead + s.across * s.across);
+    bool flying = s.height > HOVER * 2.4;
+    float hold = flying ? 0.45 : 1.0;
+
+    // the nose
+    s.steer = math.damp(s.steer, clamp(in.steer, -1, 1), 9, dt);
+    float rate = s.steer * 1.25 + air * 0.85 * clamp(speed / 60, 0, 1);
+    if (s.spin_time > 0) rate += sin(s.spin_time * 22) * 1.6;
+    s.yaw += rate * hold * dt;
+    // hands off the stick, the ship slowly follows the track by itself
+    if (abs(in.steer) < 0.1 && air == 0) s.yaw = math.damp(s.yaw, 0, 1.4 * hold, dt);
+
+    // the speed, along the nose and sideways of it
+    float c = cos(s.yaw);
+    float n = sin(s.yaw);
+    float along = s.ahead * c + s.across * n;
+    float slip = s.across * c - s.ahead * n;
+
+    s.boosting = in.boost && s.boost > 0 && in.thrust > 0;
+    if (s.boosting) s.boost = max(s.boost - 0.34 * dt, 0);
+    else s.boost = min(s.boost + 0.035 * dt, 1);
+    float power = in.thrust;
+    if (s.boosting) power += 0.55;
+    if (s.turbo_time > 0) power += 0.9;
+    if (s.spin_time > 0) power *= 0.4;
+    float top = TOP_SPEED * (s.is_player ? 1.0 : s.skill);
+    float drag = along * abs(along) / (top * top) + brakes * 0.32 * clamp(along / 40, 0, 1);
+    along += (power - drag) * THRUST * dt;
+    if (in.thrust == 0) along -= clamp(along, -1, 1) * 9 * dt;
+    slip *= exp(-(brakes > 0 ? 2.1 : 3.4) * hold * dt);
+
+    s.ahead = along * c - slip * n;
+    s.across = along * n + slip * c;
+
+    // on the inside of a turn, the same distance takes you further
+    float gone = s.ahead * dt / max(1 - turn * s.side, 0.4);
+    float old_distance = s.distance;
+    s.distance += gone;
+    s.side += s.across * dt;
+
+    // the track turns away under it
+    float bend = turn * gone;
+    s.yaw = clamp(math.wrap_angle(s.yaw - bend), -1.9, 1.9);
+    float ahead = s.ahead;
+    s.ahead += s.across * bend;
+    s.across -= ahead * bend;
+
+    hover(s, track.climb_at(s.distance), dt);
+    walls(s, dt);
+    lap(s, old_distance);
+
+    // the pit lane
+    s.charging = track.in_pit(s.distance, s.side) && s.energy < 1;
+    if (s.charging) s.energy = min(s.energy + 0.30 * dt, 1);
+
+    s.roll = math.damp(s.roll, clamp(s.steer * 0.55 + air * 0.4, -0.95, 0.95), 7, dt);
+    s.pitch = math.damp(s.pitch, clamp(s.climb * 0.02 + brakes * 0.04 - (s.boosting ? 0.05 : 0.0), -0.3, 0.3), 6, dt);
+}
+
+void walls(Ship s, float dt) {
+    float limit = track.HALF_WIDTH - MARGIN;
+    if (abs(s.side) <= limit) {
+        s.grind = max(s.grind - dt * 6, 0);
+        return;
+    }
+    float way = sign(s.side);
+    float impact = s.across * way;
+    s.side = limit * way;
+    if (impact > 0) {
+        s.across = -s.across * 0.3;
+        if (impact > 6 && s.grind < 0.5) {
+            s.ahead *= 1 - clamp(impact * 0.006, 0, 0.3);
+            hurt(s, clamp(impact * 0.0022, 0, 0.12), -1);
+            emit(.Wall, s.id, frame_of(s).offset(s.side + MARGIN * way, s.height), clamp(impact / 40, 0.2, 1));
+        }
+    }
+    // the wall turns the nose back along the track
+    if (s.yaw * way > 0) s.yaw = math.damp(s.yaw, 0, 6, dt);
+    s.ahead -= clamp(s.ahead, -1, 1) * 16 * dt;
+    s.grind = 1;
+}
+
+void lap(Ship s, float old_distance) {
+    float len = track.path.length;
+    if (s.distance >= len) {
+        s.distance -= len;
+        s.lap++;
+        if (s.finished) return;
+        if (s.lap > 1) {
+            s.last_lap = s.lap_time;
+            if (s.best_lap == 0 || s.lap_time < s.best_lap) s.best_lap = s.lap_time;
+        }
+        s.lap_time = 0;
+        if (s.lap > LAPS && phase != Phase.Menu) {
+            s.finished = true;
+            s.finish_time = clock;
+            emit(.Finish, s.id, position(s));
+            if (s.is_player) { phase = Phase.Results; results_time = 0; }
+        } else if (s.lap > 1) {
+            emit(.Lap, s.id, position(s));
+        }
+    } else if (s.distance < 0) {        // backwards over the line
+        s.distance += len;
+        s.lap--;
+    }
+}
+
+void hurt(Ship s, float amount, int by) {
+    if (s.shield_time > 0 || !s.alive() || s.finished) return;
+    s.energy -= amount;
+    if (s.energy > 0) return;
+    s.energy = 0;
+    s.dead_time = 2.4;
+    s.weapon = Weapon.None;
+    s.ammo = 0;
+    emit(.Explosion, s.id, position(s), 1.5);
+}
+
+void respawn(Ship s) {
+    s.dead_time = 0;
+    s.energy = 0.65;
+    s.boost = max(s.boost, 0.4);
+    s.shield_time = 2.5;
+    s.side = 0; s.height = 5; s.climb = 0;
+    s.ahead = 45; s.across = 0; s.yaw = 0; s.steer = 0; s.spin_time = 0; s.turbo_time = 0;
+    emit(.Respawn, s.id, position(s));
+}
+
+// Two ships side by side push each other away; one behind the other trade speed.
+void touch(Ship a, Ship b) {
+    if (!a.alive() || !b.alive()) return;
+    float along = track.path.gap(a.distance, b.distance);
+    if (abs(along) > LENGTH) return;
+    float beside = b.side - a.side;
+    if (abs(beside) > WIDTH || abs(a.height - b.height) > 3) return;
+    float by_side = (WIDTH - abs(beside)) / WIDTH;
+    float by_length = (LENGTH - abs(along)) / LENGTH;
+    float hit;
+    if (by_side < by_length) {
+        float way = beside >= 0 ? 1.0 : -1.0;
+        float push = (WIDTH - abs(beside)) * 0.5;
+        a.side -= push * way;
+        b.side += push * way;
+        hit = max((a.across - b.across) * way, 0);
+        a.across -= hit * 0.75 * way;
+        b.across += hit * 0.75 * way;
+    } else {
+        float way = along >= 0 ? 1.0 : -1.0;
+        float push = (LENGTH - abs(along)) * 0.5;
+        a.distance = max(a.distance - push * way, 0);
+        b.distance = max(b.distance + push * way, 0);
+        hit = max((a.ahead - b.ahead) * way, 0);
+        a.ahead -= hit * 0.6 * way;
+        b.ahead += hit * 0.6 * way;
+    }
+    if (hit > 5) {
+        hurt(a, clamp(hit * 0.0015, 0, 0.06), b.id);
+        hurt(b, clamp(hit * 0.0015, 0, 0.06), a.id);
+        emit(.Bump, a.id, vec3.lerp(position(a), position(b), 0.5), clamp(hit / 30, 0.2, 1));
+    }
+}
+
+void rank() {
+    for (Ship s : ships) {
+        int place = 1;
+        for (Ship o : ships) {
+            if (o.id == s.id) continue;
+            bool before = s.finished && o.finished ? o.finish_time < s.finish_time
+                        : s.finished != o.finished ? o.finished
+                        : o.progress() > s.progress();
+            if (before) place++;
+        }
+        s.place = place;
+    }
+}
+
+// the ships, first to last
+Ship[] standings() {
+    Ship[] r = [s for s in ships];
+    sort(r, fn(Ship a, Ship b) -> bool { return a.place < b.place; });
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// Pads and weapons
+// ---------------------------------------------------------------------------
+
+void use_pads(Ship s) {
+    if (!s.alive() || s.height > HOVER * 2.4) return;
+    for (int i = 0; i < track.pads.len; i++) {
+        track.Pad p = track.pads[i];
+        if (abs(s.side - p.side) > track.PAD_HALF + 1.2 || abs(track.path.gap(p.distance, s.distance)) > track.PAD_LENGTH / 2) continue;
+        if (p.kind == track.PadKind.Speed) {
+            if (s.turbo_time < 0.5) emit(.SpeedPad, s.id, position(s));
+            s.turbo_time = max(s.turbo_time, 0.8);
+            s.boost = min(s.boost + 0.004, 1);
+        } else if (pad_rest[i] <= 0 && s.weapon == Weapon.None && !s.finished) {
+            pad_rest[i] = 4;
+            give(s);
+        }
+    }
+}
+
+void give(Ship s) {
+    Weapon[] bag = [Weapon.Bolts, Weapon.Bolts, Weapon.Missile, Weapon.Mines, Weapon.Mines, Weapon.Shield, Weapon.Turbo];
+    // nobody ahead: nothing to shoot at
+    if (s.place == 1) bag = [Weapon.Mines, Weapon.Mines, Weapon.Shield, Weapon.Turbo];
+    s.weapon = bag[dice.next_int(0, bag.len - 1)];
+    s.ammo = s.weapon == Weapon.Bolts ? 6 : s.weapon == Weapon.Mines ? 4 : 1;
+    s.fire_wait = 0.25;
+    emit(.Pickup, s.id, position(s));
+}
+
+void fire(Ship s) {
+    if (s.weapon == Weapon.None || s.fire_wait > 0 || !s.alive()) return;
+    s.ammo--;
+    switch (s.weapon) {
+        case .Bolts:
+            s.fire_wait = 0.16;
+            float wing = s.ammo % 2 == 0 ? 1.5 : -1.5;
+            shots.push(Shot{
+                .what = .Bolt, .owner = s.id, .target = -1,
+                .distance = s.distance + 4, .side = s.side + wing, .height = s.height,
+                .ahead = s.ahead * 0.4 + BOLT_SPEED * cos(s.yaw), .across = BOLT_SPEED * sin(s.yaw) * 0.6, .life = 1.1,
+            });
+            emit(.Fire, s.id, position(s), 0.5);
+        case .Missile:
+            shots.push(Shot{
+                .what = .Missile, .owner = s.id, .target = ship_ahead(s),
+                .distance = s.distance + 4, .side = s.side, .height = s.height,
+                .ahead = max(MISSILE_SPEED, s.ahead + 60), .life = 4,
+            });
+            emit(.Fire, s.id, position(s), 1);
+        case .Mines:
+            s.fire_wait = 0.22;
+            shots.push(Shot{
+                .what = .Mine, .owner = s.id, .target = -1,
+                .distance = track.path.place(s.distance - 5), .side = s.side + dice.next_range(-1.5, 1.5), .height = 1.2, .life = 25,
+            });
+            emit(.Fire, s.id, position(s), 0.3);
+        case .Shield:
+            s.shield_time = 6;
+            emit(.ShieldUp, s.id, position(s));
+        case .Turbo:
+            s.turbo_time = 2.2;
+            emit(.Turbo, s.id, position(s));
+    }
+    if (s.ammo <= 0) {
+        s.weapon = Weapon.None;
+        s.fire_wait = 0.5;
+    }
+}
+
+// the nearest one within reach of a missile, or -1
+int ship_ahead(Ship s) {
+    int best = -1;
+    float nearest = 420;
+    for (Ship o : ships) {
+        if (o.id == s.id || !o.alive() || o.finished) continue;
+        float gap = track.path.gap(s.distance, o.distance);
+        if (gap > 0 && gap < nearest) { nearest = gap; best = o.id; }
+    }
+    return best;
+}
+
+void move_shots(float dt) {
+    int i = 0;
+    while (i < shots.len) {
+        Shot b = shots[i];
+        b.age += dt;
+        float turn = track.turn_at(b.distance);
+        if (b.what == What.Missile) {
+            float want = track.lane_at(b.distance);
+            if (b.target >= 0 && ships[b.target].alive()) {
+                Ship t = ships[b.target];
+                if (abs(track.path.gap(b.distance, t.distance)) < 160) want = t.side;
+            }
+            b.across = clamp((want - b.side) * 5, -45, 45);
+        } else if (b.what == What.Bolt) {
+            b.across -= b.ahead * turn * b.ahead * dt * 0.8;     // nearly straight on, where the track turns
+        }
+        b.distance = track.path.place(b.distance + b.ahead * dt);
+        b.side += b.across * dt;
+        bool gone = b.age > b.life;
+        if (abs(b.side) > track.HALF_WIDTH) {
+            gone = true;
+            emit(.Hit, -1, shot_position(b), 0.3);
+        }
+        for (Ship s : ships) {
+            if (gone || !s.alive()) continue;
+            if (s.id == b.owner && (b.what != What.Mine || b.age < MINE_ARMED * 2)) continue;
+            if (b.what == What.Mine && b.age < MINE_ARMED) continue;
+            float reach = 3.0 + b.ahead * dt;
+            if (abs(track.path.gap(b.distance, s.distance)) > reach || abs(s.side - b.side) > 2.7 || abs(s.height - b.height) > 4) continue;
+            gone = true;
+            strike(s, b);
+        }
+        if (gone) {
+            shots.remove(i);
+        } else {
+            shots[i] = b;
+            i++;
+        }
+    }
+}
+
+vec3.Vec3 shot_position(Shot b) { return track.path.at(b.distance).offset(b.side, b.height); }
+
+void strike(Ship s, Shot b) {
+    vec3.Vec3 pos = shot_position(b);
+    emit(b.what == What.Bolt ? Happening.Hit : Happening.Explosion, s.id, pos, b.what == What.Bolt ? 0.6 : 1.0);
+    if (s.shield_time > 0) return;
+    float slow = b.what == What.Bolt ? 0.88 : 0.5;
+    s.ahead *= slow;
+    s.spin_time = b.what == What.Bolt ? 0.25 : 0.9;
+    s.climb += b.what == What.Bolt ? 1 : 9;
+    s.turbo_time = 0;
+    hurt(s, b.what == What.Bolt ? 0.07 : b.what == What.Mine ? 0.18 : 0.26, b.owner);
+}
+
+// ---------------------------------------------------------------------------
+// The pilots
+// ---------------------------------------------------------------------------
+
+void think(Ship s, float dt) {
+    Controls c = Controls{.thrust = 1};
+    if (!s.alive()) { s.input = c; return; }
+
+    s.think_wait -= dt;
+    if (s.think_wait <= 0) {
+        s.think_wait = dice.next_range(1.0, 2.4);
+        s.want_side = dice.next_range(-3.5, 3.5);
+    }
+    float limit = track.HALF_WIDTH - 3.5;
+    float want = track.lane_at(s.distance + 10) + s.want_side;
+    if (s.weapon == Weapon.None) want = lerp(want, pad_side(s, want), 0.8);
+    if (s.energy < 0.45 && track.path.gap(s.distance, track.pit_from) < 160 && track.path.gap(s.distance, track.pit_to) > 0) {
+        want = (track.PIT_INNER - track.HALF_WIDTH) / 2;
+    }
+    // round ships and mines
+    for (Ship o : ships) {
+        if (o.id == s.id || !o.alive()) continue;
+        float gap = track.path.gap(s.distance, o.distance);
+        if (gap > 0 && gap < 34 && o.ahead < s.ahead + 4 && abs(o.side - want) < 4.6) {
+            want = o.side + (want >= o.side ? 5.2 : -5.2);
+            if (abs(want) > limit) want = o.side - sign(want) * 5.2;
+        }
+    }
+    for (Shot b : shots) {
+        if (b.what != What.Mine) continue;
+        float gap = track.path.gap(s.distance, b.distance);
+        if (gap > 0 && gap < 70 && abs(b.side - want) < 4) want = b.side + (b.side > 0 ? -5.0 : 5.0);
+    }
+    want = clamp(want, -limit, limit);
+
+    float look = 16 + s.ahead * 0.32;
+    float turn = track.turn_at(s.distance + s.ahead * 0.22);
+    float aim = atan2(want - s.side, look) - s.across * 0.004;
+    // what the ship has to turn to stay on the track, and the error on top
+    float need = turn * s.ahead + (aim - s.yaw) * 4.5;
+    c.steer = clamp(need / 1.25, -1, 1);
+    if (need > 1.35)  c.right = clamp((need - 1.35) * 1.6, 0, 1);
+    if (need < -1.35) c.left  = clamp((-1.35 - need) * 1.6, 0, 1);
+
+    // leaders ease off a little and stragglers push: a race stays a race
+    if (!s.finished && phase == Phase.Racing) {
+        float lead = s.progress() - player().progress();
+        if (lead > 90) c.thrust = 1 - clamp((lead - 90) / 900, 0, 0.2);
+        c.boost = lead < -60 && abs(turn) < 0.003 && s.boost > 0.2;
+    }
+    if (s.finished) c.thrust = 0.6;
+
+    c.fire = s.fire_wait <= 0 && wants_to_fire(s, turn);
+    s.input = c;
+}
+
+// the side of a pad coming up near the way it wants to go
+float pad_side(Ship s, float want) {
+    float r = want;
+    float nearest = 110;
+    for (int i = 0; i < track.pads.len; i++) {
+        track.Pad p = track.pads[i];
+        float gap = track.path.gap(s.distance, p.distance);
+        if (gap < 0 || gap > nearest || abs(p.side - s.side) > 8 || pad_rest[i] > 1) continue;
+        nearest = gap;
+        r = p.side;
+    }
+    return r;
+}
+
+bool wants_to_fire(Ship s, float turn) {
+    if (s.weapon == Weapon.None || s.finished || clock < 4) return false;
+    if (s.weapon == Weapon.Turbo) return abs(turn) < 0.0025;
+    if (s.weapon == Weapon.Shield) {
+        for (Shot b : shots) {
+            if (b.owner == s.id) continue;
+            float gap = track.path.gap(b.distance, s.distance);
+            if (abs(gap) < 60 && abs(b.side - s.side) < 5) return true;
+        }
+        return s.energy < 0.4;
+    }
+    for (Ship o : ships) {
+        if (o.id == s.id || !o.alive() || o.finished) continue;
+        float gap = track.path.gap(s.distance, o.distance);
+        if (s.weapon == Weapon.Mines && gap < -8 && gap > -70 && abs(o.side - s.side) < 5) return true;
+        if (s.weapon == Weapon.Missile && gap > 25 && gap < 260) return dice.next_float() < 0.02;
+        if (s.weapon == Weapon.Bolts && gap > 6 && gap < 110 && abs(o.side - s.side) < 2.4 && abs(turn) < 0.004) return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// loki -test examples/speed/race.loki
+// ---------------------------------------------------------------------------
+
+// Six pilots race; the player's ship is flown by one, too.
+void run_race(int seed, float longest) {
+    start(seed);
+    ships[0].is_player = false;
+    while (clock < longest && [s for s in ships if !s.finished].len > 0) {
+        step(1.0 / 120.0);
+        events.clear();
+        for (Ship s : ships) {
+            assert(!is_nan(s.distance + s.side + s.height + s.ahead + s.yaw), "a ship is nowhere");
+            assert(s.distance >= 0 && s.distance <= track.path.length && abs(s.side) <= track.HALF_WIDTH && s.height > 0, s.name + " left the track");
+        }
+    }
+}
+
+test "every pilot finishes the race" {
+    run_race(7, 240);
+    bool[] seen = make(bool[], SHIPS + 1);
+    for (Ship s : ships) {
+        assert(s.finished && s.lap > LAPS && s.best_lap > 20 && s.best_lap < 70, s.name + " " + string(s.lap) + " laps, best " + string(s.best_lap));
+        assert(!seen[s.place]);
+        seen[s.place] = true;
+    }
+    Ship[] order = standings();
+    for (int i = 1; i < order.len; i++) assert(order[i - 1].finish_time <= order[i].finish_time);
+}
+
+test "a ship without a pilot stays on the track" {
+    start(3);
+    while (phase == Phase.Countdown) step(0.01);
+    ships[0].input = Controls{.thrust = 1, .steer = 1, .boost = true};
+    for (int i = 0; i < 2000; i++) step(0.01);
+    assert(abs(player().side) <= track.HALF_WIDTH && player().place == SHIPS);
+}

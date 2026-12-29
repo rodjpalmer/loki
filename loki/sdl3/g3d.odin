@@ -40,6 +40,7 @@ class Camera {
     float near, far;        // clip distances (0: 0.1 and 1000)
     bool ortho;             // orthographic instead of perspective
     float size;             // ortho: the height it sees (0: 10)
+    float roll;             // tilts it, in degrees, the way Transform's roll does
 }
 
 class Transform {
@@ -74,6 +75,10 @@ class Model {
 extern Material  material(int r, int g, int b);     // lit, opaque, a little shine
 extern Material  textured(Texture t);
 extern Transform at(float x, float y, float z);
+// Turned so that its front (-z, as an unturned camera looks) points along
+// dx dy dz, and its top as near to ux uy uz as that allows.
+extern Transform facing(float x, float y, float z, float dx, float dy, float dz,
+                        float ux = 0.0, float uy = 1.0, float uz = 0.0);
 
 // meshes, centred on the origin
 extern Mesh  cube(float size);
@@ -81,6 +86,10 @@ extern Mesh  box(float w, float h, float d);
 extern Mesh  plane(float w, float d, float uv_repeat);  // flat on y = 0, facing up
 extern Mesh  sphere(float radius, int segments);         // segments around (16..64)
 extern Mesh  cylinder(float radius, float height, int segments);
+extern Mesh  cone(float radius, float height, int segments);                     // point up
+extern Mesh  ring(float inner, float outer, int segments);                       // flat on y = 0, facing up
+extern Mesh  torus(float radius, float tube, int segments, int sides = 12);     // lying down; radius to the tube's middle
+extern Mesh  capsule(float radius, float height, int segments);                  // height with the round ends
 extern Mesh  mesh(float[] vertices, int[] indices);      // 12 floats a vertex:
                                                           //   x y z  nx ny nz  u v  r g b a (0..1)
 extern Mesh!  load_obj(string path);                     // Wavefront .obj
@@ -89,6 +98,78 @@ extern Model! load_gltf(string path);                    // glTF 2.0 (.gltf/.glb
 extern void   draw_model(Model m, Transform t);
 extern void   free_model(Model m);
 extern void   free_mesh(Mesh m);
+
+// Makes a mesh piece by piece, in many colours:
+//     g3d.Builder b = g3d.Builder{};
+//     b.color(255, 80, 200);
+//     b.quad(0,0,0,  1,0,0,  1,1,0,  0,1,0);
+//     g3d.Mesh m = b.mesh();
+class Builder {
+    float[] vertices;
+    int[] indices;
+    bool colored;           // false: white
+    float r, g, b, a;
+
+    // for the vertices added after it, 0..255
+    void color(int red, int green, int blue, int alpha = 255) {
+        colored = true;
+        r = float(red) / 255.0; g = float(green) / 255.0; b = float(blue) / 255.0; a = float(alpha) / 255.0;
+    }
+    // a corner and its normal; gives its index
+    int vertex(float x, float y, float z, float nx, float ny, float nz, float u = 0.0, float v = 0.0) {
+        vertices.push(x); vertices.push(y); vertices.push(z);
+        vertices.push(nx); vertices.push(ny); vertices.push(nz);
+        vertices.push(u); vertices.push(v);
+        if (!colored) color(255, 255, 255);
+        vertices.push(r); vertices.push(g); vertices.push(b); vertices.push(a);
+        return vertices.len / 12 - 1;
+    }
+    // three corners, in any order: seen from the side their normals point to
+    void triangle(int i, int j, int k) {
+        int p = i * 12; int q = j * 12; int s = k * 12;
+        float ax = vertices[q] - vertices[p]; float ay = vertices[q + 1] - vertices[p + 1]; float az = vertices[q + 2] - vertices[p + 2];
+        float bx = vertices[s] - vertices[p]; float by = vertices[s + 1] - vertices[p + 1]; float bz = vertices[s + 2] - vertices[p + 2];
+        float facing = (ay * bz - az * by) * (vertices[p + 3] + vertices[q + 3] + vertices[s + 3])
+                     + (az * bx - ax * bz) * (vertices[p + 4] + vertices[q + 4] + vertices[s + 4])
+                     + (ax * by - ay * bx) * (vertices[p + 5] + vertices[q + 5] + vertices[s + 5]);
+        indices.push(i);
+        if (facing < 0.0) { indices.push(k); indices.push(j); }
+        else { indices.push(j); indices.push(k); }
+    }
+    // a flat triangle with corners of its own, counter-clockwise as seen from its front
+    void face(float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3) {
+        float ax = x2 - x1; float ay = y2 - y1; float az = z2 - z1;
+        float bx = x3 - x1; float by = y3 - y1; float bz = z3 - z1;
+        float nx = ay * bz - az * by; float ny = az * bx - ax * bz; float nz = ax * by - ay * bx;
+        float len = sqrt(nx * nx + ny * ny + nz * nz);
+        if (len == 0.0) return;
+        nx /= len; ny /= len; nz /= len;
+        int i = vertex(x1, y1, z1, nx, ny, nz, 0.0, 1.0);
+        vertex(x2, y2, z2, nx, ny, nz, 1.0, 1.0);
+        vertex(x3, y3, z3, nx, ny, nz, 1.0, 0.0);
+        indices.push(i); indices.push(i + 1); indices.push(i + 2);
+    }
+    // the same with four corners
+    void quad(float x1, float y1, float z1, float x2, float y2, float z2,
+              float x3, float y3, float z3, float x4, float y4, float z4) {
+        // the diagonals: right even if two corners are the same
+        float ax = x3 - x1; float ay = y3 - y1; float az = z3 - z1;
+        float bx = x4 - x2; float by = y4 - y2; float bz = z4 - z2;
+        float nx = ay * bz - az * by; float ny = az * bx - ax * bz; float nz = ax * by - ay * bx;
+        float len = sqrt(nx * nx + ny * ny + nz * nz);
+        if (len == 0.0) return;
+        nx /= len; ny /= len; nz /= len;
+        int i = vertex(x1, y1, z1, nx, ny, nz, 0.0, 1.0);
+        vertex(x2, y2, z2, nx, ny, nz, 1.0, 1.0);
+        vertex(x3, y3, z3, nx, ny, nz, 1.0, 0.0);
+        vertex(x4, y4, z4, nx, ny, nz, 0.0, 0.0);
+        indices.push(i); indices.push(i + 1); indices.push(i + 2);
+        indices.push(i); indices.push(i + 2); indices.push(i + 3);
+    }
+    void clear() { vertices.clear(); indices.clear(); }
+    Mesh mesh() { return make_mesh(this); }
+}
+Mesh make_mesh(Builder b) { return mesh(b.vertices, b.indices); }
 
 // a pass: lights and fog reset to the defaults at every begin
 extern void  begin(gpu.Target t, Camera c, int r, int g, int b);   // clears to the colour
@@ -197,6 +278,15 @@ register_g3d :: proc(vm: ^loki.VM) {
 		return t
 	})
 
+	loki.vm_bind(vm, "g3d.facing", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		t := loki.vm_new_struct(vm, "g3d.Transform")
+		yaw, pitch, roll := angles_facing({num(a[3]), num(a[4]), num(a[5])}, {num(a[6]), num(a[7]), num(a[8])})
+		fields := [6]string{"x", "y", "z", "yaw", "pitch", "roll"}
+		values := [6]f64{loki.as_float(a[0]), loki.as_float(a[1]), loki.as_float(a[2]), f64(yaw), f64(pitch), f64(roll)}
+		for f, i in fields do loki.struct_set(t, f, loki.float_value(values[i]))
+		return t
+	})
+
 	bind_main(vm, "g3d.cube", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		s := num(a[0])
 		return mesh_handle(vm, make_box(s, s, s))
@@ -212,6 +302,18 @@ register_g3d :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "g3d.cylinder", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return mesh_handle(vm, make_cylinder(num(a[0]), num(a[1]), int(clamp(a[2].i, 3, 256))))
+	})
+	bind_main(vm, "g3d.cone", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return mesh_handle(vm, make_cone(num(a[0]), num(a[1]), int(clamp(a[2].i, 3, 256))))
+	})
+	bind_main(vm, "g3d.ring", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return mesh_handle(vm, make_ring(num(a[0]), num(a[1]), int(clamp(a[2].i, 3, 256))))
+	})
+	bind_main(vm, "g3d.torus", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return mesh_handle(vm, make_torus(num(a[0]), num(a[1]), int(clamp(a[2].i, 3, 256)), int(clamp(a[3].i, 3, 256))))
+	})
+	bind_main(vm, "g3d.capsule", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return mesh_handle(vm, make_capsule(num(a[0]), num(a[1]), int(clamp(a[2].i, 4, 256))))
 	})
 	bind_main(vm, "g3d.mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		b: Builder
@@ -535,6 +637,7 @@ camera_matrices :: proc(cam: loki.Value, aspect: f32) -> (view, proj: Mat4, eye:
 	target := Vec3{field_f(cam, "tx"), field_f(cam, "ty"), field_f(cam, "tz")}
 	if eye == target do eye.z += 1
 	view = look_at(eye, target)
+	if roll := field_f(cam, "roll"); roll != 0 do view = rotation(0, 0, -math.to_radians(roll)) * view
 	near := field_f(cam, "near")
 	far := field_f(cam, "far")
 	if near <= 0 do near = 0.1
@@ -597,6 +700,26 @@ rotation :: proc(yaw, pitch, roll: f32) -> Mat4 {
 	rx := Mat4{1, 0, 0, 0,  0, cp, -sp, 0,  0, sp, cp, 0,  0, 0, 0, 1}
 	rz := Mat4{cr, -sr, 0, 0,  sr, cr, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1}
 	return ry * rx * rz
+}
+
+// The Transform angles, in degrees, that turn -z to `dir` and y towards `up`.
+@(private)
+angles_facing :: proc(dir, up: Vec3) -> (yaw, pitch, roll: f32) {
+	d := linalg.normalize0(dir)
+	if d == {} do return
+	flat := math.sqrt(d.x * d.x + d.z * d.z)
+	pitch = math.atan2(d.y, flat)
+	if flat > 1e-6 {
+		yaw = math.atan2(-d.x, -d.z)
+	} else {
+		// straight up or down: `up` alone says which way it is turned
+		yaw = math.atan2(up.x * d.y, up.z * d.y)
+	}
+	r := rotation(yaw, pitch, 0)
+	x := linalg.dot(up, Vec3{r[0, 0], r[1, 0], r[2, 0]})
+	y := linalg.dot(up, Vec3{r[0, 1], r[1, 1], r[2, 1]})
+	if abs(x) > 1e-6 || abs(y) > 1e-6 do roll = math.atan2(-x, y)
+	return math.to_degrees(yaw), math.to_degrees(pitch), math.to_degrees(roll)
 }
 
 // Translation * rotation * scale; null means identity.
@@ -785,6 +908,116 @@ make_cylinder :: proc(radius, height: f32, segments: int) -> Builder {
 			e0 := vertex(&b, d0 * radius + Vec3{0, h * side, 0}, n, 0.5 + d0.x / 2, 0.5 + d0.z / 2)
 			e1 := vertex(&b, d1 * radius + Vec3{0, h * side, 0}, n, 0.5 + d1.x / 2, 0.5 + d1.z / 2)
 			triangle(&b, c, e0, e1, n)
+		}
+	}
+	return b
+}
+
+// A point on top of a disc, with smooth sides.
+@(private)
+make_cone :: proc(radius, height: f32, segments: int) -> Builder {
+	b := builder()
+	h := height / 2
+	slope :: proc(d: Vec3, radius, height: f32) -> Vec3 {
+		return linalg.normalize0(d * height + Vec3{0, radius, 0})
+	}
+	for seg in 0 ..< segments {
+		t0 := f32(seg) / f32(segments) * 2 * math.PI
+		t1 := f32(seg + 1) / f32(segments) * 2 * math.PI
+		d0 := Vec3{math.cos(t0), 0, math.sin(t0)}
+		d1 := Vec3{math.cos(t1), 0, math.sin(t1)}
+		u0, u1 := f32(seg) / f32(segments), f32(seg + 1) / f32(segments)
+		out := slope(linalg.normalize0(d0 + d1), radius, height)
+		i0 := vertex(&b, d0 * radius + Vec3{0, -h, 0}, slope(d0, radius, height), u0, 1)
+		i1 := vertex(&b, d1 * radius + Vec3{0, -h, 0}, slope(d1, radius, height), u1, 1)
+		tip := vertex(&b, {0, h, 0}, out, (u0 + u1) / 2, 0)
+		triangle(&b, i0, i1, tip, out)
+		n := Vec3{0, -1, 0}
+		c := vertex(&b, {0, -h, 0}, n, 0.5, 0.5)
+		e0 := vertex(&b, d0 * radius + Vec3{0, -h, 0}, n, 0.5 + d0.x / 2, 0.5 + d0.z / 2)
+		e1 := vertex(&b, d1 * radius + Vec3{0, -h, 0}, n, 0.5 + d1.x / 2, 0.5 + d1.z / 2)
+		triangle(&b, c, e0, e1, n)
+	}
+	return b
+}
+
+@(private)
+make_ring :: proc(inner, outer: f32, segments: int) -> Builder {
+	b := builder()
+	n := Vec3{0, 1, 0}
+	for seg in 0 ..= segments {
+		u := f32(seg) / f32(segments)
+		d := Vec3{math.cos(u * 2 * math.PI), 0, math.sin(u * 2 * math.PI)}
+		_ = vertex(&b, d * inner, n, u, 1)
+		_ = vertex(&b, d * outer, n, u, 0)
+		if seg == 0 do continue
+		i := u32(seg) * 2
+		triangle(&b, i - 2, i - 1, i + 1, n)
+		if inner != 0 do triangle(&b, i - 2, i + 1, i, n)
+	}
+	return b
+}
+
+@(private)
+make_torus :: proc(radius, tube: f32, segments, sides: int) -> Builder {
+	b := builder()
+	for seg in 0 ..= segments {
+		u := f32(seg) / f32(segments)
+		d := Vec3{math.cos(u * 2 * math.PI), 0, math.sin(u * 2 * math.PI)}
+		for side in 0 ..= sides {
+			v := f32(side) / f32(sides)
+			n := d * math.cos(v * 2 * math.PI) + Vec3{0, math.sin(v * 2 * math.PI), 0}
+			_ = vertex(&b, d * radius + n * tube, n, u, v)
+		}
+	}
+	row := u32(sides + 1)
+	normal_at :: proc(b: ^Builder, i: u32) -> Vec3 {
+		o := int(i) * FLOATS_PER_VERTEX
+		return {b.verts[o + 3], b.verts[o + 4], b.verts[o + 5]}
+	}
+	for seg in 0 ..< u32(segments) {
+		for side in 0 ..< u32(sides) {
+			a := seg * row + side
+			c := a + row
+			out := normal_at(&b, a) + normal_at(&b, c + 1)
+			triangle(&b, a, a + 1, c + 1, out)
+			triangle(&b, a, c + 1, c, out)
+		}
+	}
+	return b
+}
+
+// A cylinder with half spheres for ends; as short as it is wide, a sphere.
+@(private)
+make_capsule :: proc(radius, height: f32, segments: int) -> Builder {
+	b := builder()
+	half := max(height / 2 - radius, 0) // of the straight part
+	arc := max(segments / 4, 2)         // rings from a pole to the straight part
+	total := math.PI * radius + 2 * half
+	for ring in 0 ..= 2 * arc + 1 {
+		upper := ring <= arc
+		phi := f32(ring if upper else ring - 1) / f32(arc) * math.PI / 2
+		y := half if upper else -half
+		v := (phi * radius + (0 if upper else 2 * half)) / max(total, 1e-6)
+		for seg in 0 ..= segments {
+			u := f32(seg) / f32(segments)
+			n := Vec3{math.sin(phi) * math.cos(u * 2 * math.PI), math.cos(phi), math.sin(phi) * math.sin(u * 2 * math.PI)}
+			_ = vertex(&b, n * radius + Vec3{0, y, 0}, n, u, v)
+		}
+	}
+	row := u32(segments + 1)
+	last := 2 * arc
+	for ring in 0 ..= last {
+		if ring == arc && half == 0 do continue // nothing between the halves
+		for seg in 0 ..< segments {
+			a := u32(ring) * row + u32(seg)
+			c := a + row
+			mid := (f32(seg) + 0.5) / f32(segments) * 2 * math.PI
+			out := Vec3{math.cos(mid), 0, math.sin(mid)}
+			if ring < arc do out.y = 1
+			if ring > arc do out.y = -1
+			if ring != 0 do triangle(&b, a, a + 1, c + 1, out)
+			if ring != last do triangle(&b, a, c + 1, c, out)
 		}
 	}
 	return b
