@@ -690,10 +690,19 @@
     ],
     "description": "std:shooter3d: data-driven 3D hitscan, beam, and projectile weapons"
   },
+  "weapons": {
+    "prefix": "weapons",
+    "body": [
+      "weapons.ViewModel ${1:vm} = weapons.viewmodel(weapons.for_weapon(${2:gun.weapon}), .${3|Right,Center,Left|});",
+      "weapons.Renderer ${4:vm_gfx} = weapons.renderer();",
+      "weapons.Pose ${5:pose} = ${1:vm}.update(${6:eye}, ${7:aim_dir}, vec3.up(), weapons.Motion{.speed = ${8:speed}, .grounded = true}, dt);$0"
+    ],
+    "description": "std:weapons: animated 3D first-person weapon viewmodel (Left/Center/Right)"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:weapons,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

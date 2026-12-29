@@ -12,8 +12,9 @@
 //                           1 bullet, 2 shotgun, 3 railgun, 4 laser_beam, 5 lightning_gun,
 //                           6 laser_bolt, 7 rocket, 8 plasma, 9 goo
 //   0                     custom weapon built in 1 line via `with { ... }` (Tri-Bounce Plasma)
-//   [ / ] or Wheel        cycle weapons
-//   R                     reload
+//   [ / ] or Wheel        cycle weapons (animated holster & draw)
+//   H                     switch weapon orientation: Right -> Center -> Left
+//   R                     reload (animated tilt + magazine drop + slide rack)
 //   Esc                   quit
 
 import "loki:audio";
@@ -30,6 +31,7 @@ import "std:player3d";
 import "std:shiny";
 import "std:shooter3d";
 import "std:vec3";
+import "std:weapons";
 import "std:weather";
 import "std:world";
 
@@ -46,6 +48,9 @@ shooter3d.Renderer gfx;
 shooter3d.Audio    sfx;
 shooter3d.Gun      active_gun;
 shooter3d.Weapon[] arsenal;
+weapons.ViewModel  vm;
+weapons.Renderer   vm_gfx;
+weapons.Pose       vm_pose;
 int                weapon_idx = 0;
 
 class Dummy {
@@ -67,7 +72,7 @@ g3d.Mesh dummy_head;
 int   kills = 0;
 float clock = 0.0;
 bool  mouse_locked = false;
-string status_msg = "Keys 1..9 + 0 select weapons | Left Click or F to fire | R to reload";
+string status_msg = "1..9 + 0 weapons | H hand (Right/Center/Left) | Click/F fire | R reload";
 
 g3d.Material resolve_mat(string name) {
     texture.Recipe r = shiny.concrete();
@@ -117,8 +122,11 @@ shooter3d.Target[] live_targets() {
 }
 
 void equip_index(int idx) {
-    weapon_idx = (idx + arsenal.len) % arsenal.len;
+    int next = (idx + arsenal.len) % arsenal.len;
+    if (next == weapon_idx) return;
+    weapon_idx = next;
     active_gun.equip(arsenal[weapon_idx]);
+    vm.switch_to(weapons.for_weapon(active_gun.weapon));
     status_msg = "Equipped [" + string(weapon_idx == 9 ? 0 : weapon_idx + 1) + "] " + active_gun.weapon.name;
 }
 
@@ -147,10 +155,12 @@ void draw_solid() {
     }
 
     gfx.draw_solid(guns, clock);
+    if (w.pass == .Picture) vm_gfx.draw(vm, vm_pose);
 }
 
 void draw_glow() {
     gfx.draw_glow(guns, clock);
+    if (w.pass == .Picture) vm_gfx.draw_flash(vm_pose);
 }
 
 void draw_over() {
@@ -224,6 +234,8 @@ bool! init() {
     guns = shooter3d.system(shooter3d.on_solid(arena_solid), 42, live_targets);
     gfx  = shooter3d.renderer();
     active_gun = shooter3d.gun(arsenal[0]);
+    vm     = weapons.viewmodel(weapons.for_weapon(arsenal[0]), .Right);
+    vm_gfx = weapons.renderer();
 
     scene = world.Scene{
         .lights      = draw_lights,
@@ -275,7 +287,15 @@ bool frame(float dt) {
             if (ev.key == .Num0) equip_index(9);
             if (ev.key == .LeftBracket)  equip_index(weapon_idx - 1);
             if (ev.key == .RightBracket) equip_index(weapon_idx + 1);
-            if (ev.key == .R) active_gun.start_reload();
+            if (ev.key == .H) {
+                vm.cycle_hand();
+                status_msg = "Weapon orientation: " + weapons.hand_name(vm.hand);
+            }
+            if (ev.key == .R) {
+                bool was_rel = active_gun.reloading;
+                active_gun.start_reload();
+                if (!was_rel && active_gun.reloading) vm.on_reload(active_gun.weapon.reload_time);
+            }
         }
     }
 
@@ -296,20 +316,33 @@ bool frame(float dt) {
     };
     hero.update(wk, step_dt);
 
-    // Camera & right-hand muzzle position
+    // Camera & animated 3D viewmodel (live barrel tip -> muzzle!)
     camera3d.Shot shot = camera3d.first_person(hero.eye(), hero.yaw, hero.pitch, hero.tilt);
     vec3.Vec3 aim_dir = shot.forward();
-    vec3.Vec3 right_v = aim_dir.cross(vec3.up()).normalized();
-    vec3.Vec3 up_v    = right_v.cross(aim_dir).normalized();
-    vec3.Vec3 muzzle  = hero.eye().along(right_v, 0.28).along(up_v, -0.22).along(aim_dir, 0.55);
+    float hspd = sqrt(hero.vel.x * hero.vel.x + hero.vel.z * hero.vel.z);
+    weapons.Motion mot = weapons.Motion{
+        .speed        = hspd,
+        .max_speed    = hero.can.speed,
+        .grounded     = hero.gait == .Ground,
+        .vertical_vel = hero.vel.y,
+        .strafe       = wk.right,
+        .turn_x       = turn_x,
+        .turn_y       = turn_y,
+    };
+    vm_pose = vm.update(hero.eye(), aim_dir, vec3.up(), mot, step_dt);
 
-    // Fire active weapon
-    bool held = (mouse_locked && mouse_down(1)) || key_down(.F);
-    shooter3d.FireResult fr = active_gun.trigger(guns, muzzle, hero.eye(), aim_dir, held, step_dt);
+    // Fire active weapon straight from the animated 3D barrel tip!
+    bool held = !vm.switching && ((mouse_locked && mouse_down(1)) || key_down(.F));
+    bool was_rel = active_gun.reloading;
+    shooter3d.FireResult fr = active_gun.trigger(guns, vm_pose.muzzle, hero.eye(), aim_dir, held, step_dt);
     if (fr.fired) {
         hero.pitch = clamp(hero.pitch + fr.recoil_kick, -1.45, 1.45);
         rig.hit(fr.camera_shake);
+        vm.on_fire(active_gun.weapon);
         sfx.play_fire(active_gun.weapon, clock);
+    }
+    if (!was_rel && active_gun.reloading) {
+        vm.on_reload(active_gun.weapon.reload_time);
     }
 
     guns.update(step_dt);
@@ -373,7 +406,7 @@ bool frame(float dt) {
     string ammo_txt = active_gun.weapon.mag_size <= 0
         ? "INF"
         : (active_gun.reloading ? "RELOADING..." : (string(active_gun.ammo) + "/" + string(active_gun.weapon.mag_size)));
-    draw_text("std:shooter3d  |  Weapon: " + active_gun.weapon.name + "  |  Ammo: " + ammo_txt + "  |  Kills: " + string(kills), 24, 22);
+    draw_text("std:shooter3d + std:weapons  |  " + active_gun.weapon.name + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + "  |  Kills: " + string(kills), 24, 22);
     set_color(168, 228, 176, 255);
     draw_text("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 42);
     set_color(170, 208, 245, 255);

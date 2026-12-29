@@ -16,6 +16,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
 | [`std:shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
+| [`std:weapons`](#stdweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
 | [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
@@ -1113,3 +1114,21 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 | `Gun gun(Weapon w)` | magazine, reload & fire-rate wrapper: `equip(w)`, `trigger(sys, muzzle, eye, dir, held, dt)`, `start_reload()`, `tick(dt)` |
 | `Renderer renderer()` | configurable `sdl:g3d` + `sdl:effects` renderer: `draw_lights`, `draw_solid`, `draw_glow`, `draw_particles`, `draw_all`, `free` |
 | `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:mixer` |
+
+## `std:weapons`
+
+```c
+import "std:weapons";
+```
+
+Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 9 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil & muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+
+| Signature | Notes |
+|---|---|
+| `enum Hand`: `Right`, `Center`, `Left` | `hand_name(Hand)`, `next_hand(Hand)` |
+| `enum PartShape`: `Box`, `Cylinder`, `Cone`, `Sphere`, `Capsule`, `Ring` | procedural primitive shapes for `ModelSpec.parts` |
+| `enum PartRole`: `Body`, `Slide`, `Barrel`, `Magazine`, `GlowCore`, `Coil`, `Tank` | role-tagged parts animate automatically (slide kickback, mag drop on reload, barrel spin, glow pulse) |
+| `AnimConfig default_anim()` | tunable offsets, bob, sway, recoil, reload tilt/mag drop, and switch speed (customize with `with { ... }`) |
+| `ModelSpec rifle_model(...)`, `shotgun_model(...)`, `railgun_model(...)`, `laser_beam_model(...)`, `lightning_model(...)`, `laser_bolt_model(...)`, `rocket_model(...)`, `plasma_model(...)`, `goo_model(...)` | built-in procedural 3D weapon models; `for_weapon(shooter3d.Weapon)` auto-selects & tints one for any weapon |
+| `ViewModel viewmodel(ModelSpec initial, Hand hand = .Right)` | methods: `set_hand(h, instant)`, `cycle_hand()`, `set_model(m)`, `switch_to(m, dur)`, `on_fire(w)`, `on_reload(dur)`, `Pose update(eye, aim_dir, up, Motion, dt)` |
+| `Renderer renderer()` | `draw(ViewModel, Pose)` (call in `solid` pass) and `draw_flash(Pose)` (call in `see_through` pass); `free()` |
