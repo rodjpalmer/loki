@@ -1,0 +1,179 @@
+// std:camera2d - what part of a 2D world is on the screen: follows, looks ahead, zooms, shakes.
+//
+//     import "std:camera2d";
+//     camera2d.Camera cam = camera2d.side_on(200);          // sees 200 units from top to bottom
+//     cam.bounds = physics2d.box(0, 0, land.tiles.width(), land.tiles.height());
+//     ...
+//     cam.update(hero.box.center(), hero.vel, dt);          // in tick()
+//     ...
+//     camera2d.View v = cam.begin(window_width(), window_height(), tick_alpha());   // in frame()
+//     physics2d.Box b = v.box(hero.box);
+//     fill_rect(b.x, b.y, b.w, b.h);
+//     vec2.Vec2 aim = v.to_world(vec2.of(mouse_x(), mouse_y()));
+//     camera2d.View hills = cam.layer(0.3);                 // moves less: it is far away
+//
+// The size of the window doesn't matter: a bigger one shows the same, bigger. Without ticks, call
+// update and begin one after the other in frame(), and leave the last argument out.
+// y is down, as in std:physics2d. Nothing here draws.
+
+import "vec2";
+import "physics2d";
+
+// From the world to the screen and back, for one frame.
+struct View {
+    float x, y;                 // where 0, 0 of the world is, in pixels
+    float scale;                // pixels for each unit
+    float w, h;                 // of the screen
+
+    vec2.Vec2 to_screen(vec2.Vec2 p) { return vec2.of(x + p.x * scale, y + p.y * scale); }
+    vec2.Vec2 to_world(vec2.Vec2 p)  { return vec2.of((p.x - x) / scale, (p.y - y) / scale); }
+    // On whole pixels, so that no line shows between two tiles.
+    physics2d.Box box(physics2d.Box b) {
+        float left = round(x + b.x * scale);
+        float top = round(y + b.y * scale);
+        return physics2d.Box{left, top, round(x + (b.x + b.w) * scale) - left, round(y + (b.y + b.h) * scale) - top};
+    }
+    // The part of the world that shows, and whether something is in it.
+    physics2d.Box seen() { return physics2d.Box{-x / scale, -y / scale, w / scale, h / scale}; }
+    bool sees(physics2d.Box b) { return seen().overlaps(b); }
+}
+
+class Camera {
+    float view;                 // how much it sees from top to bottom, at a zoom of 1
+    float zoom;                 // where it zooms to: 2 is twice as big
+    vec2.Vec2 follow;           // how fast it goes after the target, x and y, as in math.damp. 0: at once
+    vec2.Vec2 slack;            // how far the target may go from the middle before the camera moves
+    float ahead;                // looks to where the target will be in so many seconds,
+    float ahead_most;           // but no further than this
+    float zoom_speed;           // as `follow` (4)
+    physics2d.Box bounds;       // shows nothing outside. Without a size: no bounds
+    bool crisp;                 // only whole pixels for each unit, for pixel art
+
+    float shake;                // 0 to 1; see hit()
+    float shake_size;           // how far it moves the picture at 1, in units
+    float settle;               // how much of `shake` goes in a second (1.5)
+    vec2.Vec2 home;             // where the layers line up with the world
+
+    vec2.Vec2 pos;              // the middle of what it sees, without the shaking
+    float at_zoom;              // the zoom it has got to
+
+    float w, h;                 // of the screen, in the last begin()
+    bool started, inside;
+    vec2.Vec2 held, lead;       // the target after `slack`, and how far it looks ahead
+    vec2.Vec2 was;              // an update ago
+    float was_zoom;
+    vec2.Vec2 eye;              // of the last begin()
+    vec2.Vec2 jolt;
+    float eye_scale;
+    float clock;
+
+    // The next update shows its target at once: after a restart, or a door.
+    void cut() { started = false; }
+
+    // Shakes it; the hardest hit counts.
+    void hit(float force) { shake = clamp(max(shake, force), 0, 1); }
+
+    // Once in every tick, or once in every frame.
+    void update(vec2.Vec2 target, vec2.Vec2 vel, float dt) {
+        clock += dt;
+        shake = max(shake - settle * dt, 0);
+        vec2.Vec2 want_lead = vel.scale(ahead).limited(ahead_most);
+        if (!started) {
+            held = target;
+            lead = want_lead;
+            at_zoom = zoom;
+            pos = in_bounds(held.add(lead));
+            inside = true;
+        }
+        was = pos;
+        was_zoom = at_zoom;
+        if (!started) { started = true; return; }
+
+        at_zoom = nearer(at_zoom, zoom, zoom_speed, dt);
+        held = vec2.of(clamp(held.x, target.x - slack.x, target.x + slack.x), clamp(held.y, target.y - slack.y, target.y + slack.y));
+        // slowly, or turning round would swing the picture
+        lead = vec2.of(nearer(lead.x, want_lead.x, 2.5, dt), nearer(lead.y, want_lead.y, 2.5, dt));
+        vec2.Vec2 goal = in_bounds(held.add(lead));
+        pos = vec2.of(nearer(pos.x, goal.x, follow.x, dt), nearer(pos.y, goal.y, follow.y, dt));
+        // It never leaves its bounds, but glides over to new ones
+        vec2.Vec2 kept = in_bounds(pos);
+        if (inside) pos = kept;
+        else if (vec2.distance(pos, kept) < 0.01) inside = true;
+    }
+
+    // Other bounds, such as the next room: it glides there.
+    void enter(physics2d.Box room) { bounds = room; inside = false; }
+
+    // Zooms out as far as it takes to have all of a box in sight, for two players or a boss.
+    // Call it before update, with the middle of the box as the target.
+    void fit(physics2d.Box b, float closest = 1) {
+        zoom = min(closest, min(view / max(b.h, 0.001), view * w / h / max(b.w, 0.001)));
+    }
+
+    // For this frame. `alpha` is tick_alpha() if update is called in tick().
+    View begin(float width, float height, float alpha = 1) {
+        w = max(width, 1);
+        h = max(height, 1);
+        eye = vec2.lerp(was, pos, alpha);
+        eye_scale = scale_at(lerp(was_zoom, at_zoom, alpha));
+        float far = shake * shake * shake_size;
+        jolt = vec2.of(sin(clock * 71) * far, sin(clock * 93) * far);
+        return layer(1);
+    }
+    // After begin: a view for what is further away, or nearer. 0 stands still, 0.5 moves half as
+    // much as the world, 1 is the world, 1.5 passes by in front of it.
+    View layer(float share) {
+        float cx = home.x + (eye.x - home.x) * share + jolt.x * share;
+        float cy = home.y + (eye.y - home.y) * share + jolt.y * share;
+        return View{.x = round(w / 2 - cx * eye_scale), .y = round(h / 2 - cy * eye_scale), .scale = eye_scale, .w = w, .h = h};
+    }
+
+    float scale_at(float z) {
+        float s = h / view * z;
+        return crisp ? max(floor(s), 1) : s;
+    }
+    vec2.Vec2 in_bounds(vec2.Vec2 p) {
+        if (bounds.w <= 0 || bounds.h <= 0) return p;
+        float s = scale_at(at_zoom);
+        return vec2.of(within(p.x, bounds.x, bounds.w, w / 2 / s), within(p.y, bounds.y, bounds.h, h / 2 / s));
+    }
+}
+
+// What is smaller than the picture is in its middle.
+float within(float v, float from, float size, float half) {
+    return size <= half * 2 ? from + size / 2 : clamp(v, from + half, from + size - half);
+}
+float nearer(float v, float to, float rate, float dt) { return rate <= 0 ? to : lerp(v, to, 1 - exp(-rate * dt)); }
+
+// The box around some points, with room to spare: for fit().
+physics2d.Box around(vec2.Vec2[] points, float margin = 0) {
+    if (points.len == 0) return physics2d.Box{};
+    float x1 = points[0].x; float x2 = x1;
+    float y1 = points[0].y; float y2 = y1;
+    for (vec2.Vec2 p : points) { x1 = min(x1, p.x); x2 = max(x2, p.x); y1 = min(y1, p.y); y2 = max(y2, p.y); }
+    return physics2d.Box{x1, y1, x2 - x1, y2 - y1}.grown(margin);
+}
+
+// --- presets --------------------------------------------------------------------------------
+
+// It is where its target is, always.
+Camera locked(float view) {
+    return Camera{.view = view, .zoom = 1, .at_zoom = 1, .was_zoom = 1, .zoom_speed = 4, .shake_size = view * 0.04, .settle = 1.5, .w = 1280, .h = 720};
+}
+// Run and jump: ahead along the ground, and calm while jumping on the spot.
+Camera side_on(float view) {
+    Camera c = locked(view);
+    c.follow = vec2.of(7, 6);
+    c.slack = vec2.of(view * 0.03, view * 0.12);
+    c.ahead = 0.4;
+    c.ahead_most = view * 0.3;
+    return c;
+}
+// Seen from above: a little ahead in all directions.
+Camera top_down(float view) {
+    Camera c = locked(view);
+    c.follow = vec2.of(6, 6);
+    c.ahead = 0.25;
+    c.ahead_most = view * 0.2;
+    return c;
+}

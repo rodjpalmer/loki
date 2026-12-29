@@ -1,11 +1,12 @@
 # HOWTO — 2D games
 
-Two modules do the groundwork of a game seen from the side or from above. Both are written in Loki, and neither draws anything.
+Three modules do the groundwork of a game seen from the side or from above. They are written in Loki, and none of them draws anything.
 
 | | |
 |---|---|
 | [`std:actions`](../API/std.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
 | [`std:physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
+| [`std:camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
 
 `examples/platformer` is a whole game with them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end.
 
@@ -227,6 +228,86 @@ void main() {
     print("in the blast:", near.at(physics2d.box(900, 900, 200, 200)).len);
 }
 ```
+
+## A Camera
+
+A world is larger than the window. A `Camera` goes after the hero, and the `View` it makes for each frame turns places in the world into pixels. This is the least of it, with the mouse as the hero's aim:
+
+```c
+import "std:actions";
+import "std:camera2d";
+import "std:physics2d";
+import "std:vec2";
+
+Event ev = {};
+actions.Map does;
+camera2d.Camera cam;
+vec2.Vec2 hero;
+vec2.Vec2 was;
+
+bool! init() {
+    try window_open("Camera", 960, 540);
+    does = actions.map_of();
+    does.axis("x", [.A, .Left], [.D, .Right]);
+    does.axis("y", [.W, .Up], [.S, .Down]);
+    does.mouse_button("fire", 1);
+    cam = camera2d.top_down(300);                       // 300 units from top to bottom
+    cam.bounds = physics2d.box(0, 0, 1600, 1200);       // the world: nothing outside is shown
+    hero = vec2.of(200, 200);
+    was = hero;
+    return true;
+}
+
+void tick() {
+    float dt = 1.0 / 60;
+    does.update(dt);
+    was = hero;
+    vec2.Vec2 vel = does.direction("x", "y").scale(160);
+    hero = hero.along(vel, dt);
+    if (does.pressed("fire")) cam.hit(0.6);
+    cam.update(hero, vel, dt);
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        does.event(ev);
+        if (ev.type == .MouseWheel) cam.zoom = clamp(cam.zoom + ev.y * 0.1, 0.5, 2);
+    }
+    camera2d.View v = cam.begin(window_width(), window_height(), tick_alpha());
+
+    set_color(24, 28, 40, 255);
+    clear();
+    camera2d.View far = cam.layer(0.4);                 // stars that move less
+    set_color(90, 100, 130, 255);
+    for (int i = 0; i < 300; i++) {
+        vec2.Vec2 p = far.to_screen(vec2.of(i * 137 % 1600, i * 211 % 1200));
+        fill_rect(p.x, p.y, 2, 2);
+    }
+    set_color(70, 110, 90, 255);
+    for (int y = 0; y < 12; y++) for (int x = 0; x < 16; x++) {
+        physics2d.Box tile = physics2d.box(x * 100 + 40, y * 100 + 40, 20, 20);
+        if (!v.sees(tile)) continue;
+        physics2d.Box b = v.box(tile);
+        fill_rect(b.x, b.y, b.w, b.h);
+    }
+    vec2.Vec2 at = vec2.lerp(was, hero, tick_alpha());
+    vec2.Vec2 aim = v.to_world(vec2.of(mouse_x(), mouse_y()));
+    vec2.Vec2 tip = v.to_screen(at.along(aim.sub(at).normalized(), 16));
+    vec2.Vec2 on = v.to_screen(at);
+    set_color(255, 200, 80, 255);
+    fill_circle(on.x, on.y, 8 * v.scale);
+    draw_line(on.x, on.y, tip.x, tip.y);
+    present();
+    return true;
+}
+```
+
+- Call `update` where the hero moves. In `tick`, hand `tick_alpha()` to `begin`, and draw the hero between two ticks too, or it will tremble.
+- After a jump to another place, call `cut`, or the camera flies there. For the next room, `cam.enter(room)` glides over.
+- Two players, or a boss: `cam.fit(camera2d.around([a, b], 40)); cam.update(middle, vec2.zero(), dt);` zooms out as far as it must.
+- Layers line up with the world where the camera is at `home`. Hills that stand on the ground want it at the bottom of the level: see `begin` and `draw_back` in `examples/platformer/platformer.loki`.
+- The text and hearts of a game don't move with the world: draw them last, in pixels.
 
 ## Seen from above
 

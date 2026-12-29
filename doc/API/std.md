@@ -18,6 +18,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
+| [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
@@ -595,6 +596,44 @@ For games in which things move by rules, not by weight: nothing topples over. Ho
 |---|---|
 | `Rolled roll(World w, Circle c, Vec2 vel, float dt, float bounce = 0)` | moves a circle: `circle`, `vel`, `hit`, `normal` |
 | `Grid`, from `grid(float size)`: `clear()`, `int add(Box b)`, `int[] at(Box b)`, `Pair[] pairs()` | who overlaps whom among many. The numbers are those `add` returned: 0, 1, 2... |
+
+## `std:camera2d`
+
+```c
+import "std:camera2d";
+import "std:physics2d";
+import "std:vec2";
+```
+
+What part of a 2D world is on the screen. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#a-camera). It draws nothing and needs no window.
+
+| `Camera`, from | Notes |
+|---|---|
+| `side_on(float view)` | run and jump: looks ahead, and stays calm when jumping on the spot. `view`: how much of the world shows from top to bottom, whatever the window |
+| `top_down(float view)` | a little ahead in all directions |
+| `locked(float view)` | is where its target is |
+
+| Its members | Notes |
+|---|---|
+| `void update(Vec2 target, Vec2 vel, float dt)` | once in every tick, or in every frame. `vel`: units a second, for looking ahead |
+| `View begin(float width, float height, float alpha = 1)` | in every frame, with the size of the window, and `tick_alpha()` if `update` is in `tick` |
+| `View layer(float share)` | after `begin`, for parallax: 0 stands still, 1 is the world, more is in front of it |
+| `Vec2 home` | where the layers line up with the world (0, 0) |
+| `float zoom`, `zoom_speed` | where it zooms to, and how fast (4) |
+| `void fit(Box b, float closest = 1)` | sets `zoom` so that all of a box shows: before `update`. `Box around(Vec2[] points, float margin = 0)` makes one |
+| `Box bounds`, `void enter(Box room)` | shows nothing outside. `enter` glides over to other bounds |
+| `void hit(float force)`, `float shake`, `shake_size`, `settle` | shakes it, 0 to 1; units at 1, and how much goes in a second (1.5) |
+| `void cut()` | the next `update` is there at once |
+| `Vec2 follow`, `slack`, `float ahead`, `ahead_most` | how fast it follows, as the rate of `math.damp` (0: at once); how far the target may go before it does; seconds that it looks ahead, and units at most |
+| `bool crisp` | only whole pixels for a unit, for pixel art |
+| `Vec2 pos`, `float at_zoom` | where it is |
+
+| `View`, a struct | Notes |
+|---|---|
+| `Vec2 to_screen(Vec2 p)`, `to_world(Vec2 p)` | the second is for the mouse |
+| `Box box(Box b)` | on the screen, in whole pixels: no lines between tiles |
+| `Box seen()`, `bool sees(Box b)` | the part of the world that shows |
+| `float x`, `y`, `scale`, `w`, `h` | where 0, 0 of the world is, and pixels for each unit |
 
 ## `std:shiny`
 

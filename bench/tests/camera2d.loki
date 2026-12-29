@@ -1,0 +1,166 @@
+// std:camera2d
+//   loki -test bench/tests/camera2d.loki
+import "std:camera2d";
+import "std:physics2d";
+import "std:vec2";
+
+bool near(float a, float b, float by = 0.01) { return abs(a - b) < by; }
+float DT = 1.0 / 60;
+
+test "the target is in the middle, whatever the window" {
+    camera2d.Camera c = camera2d.locked(200);
+    c.update(vec2.of(500, 300), vec2.zero(), DT);
+    for (int[] size : [[1280, 720], [400, 900]]) {
+        camera2d.View v = c.begin(size[0], size[1]);
+        vec2.Vec2 p = v.to_screen(vec2.of(500, 300));
+        assert(near(p.x, size[0] / 2.0, 0.6) && near(p.y, size[1] / 2.0, 0.6));
+        assert(near(v.seen().h, 200) && near(v.scale, size[1] / 200.0));
+    }
+}
+
+test "to the screen and back" {
+    camera2d.Camera c = camera2d.top_down(180);
+    c.zoom = 1.7;
+    c.update(vec2.of(-40, 77), vec2.zero(), DT);
+    camera2d.View v = c.begin(1000, 700);
+    vec2.Vec2 p = v.to_world(v.to_screen(vec2.of(12.5, -8)));
+    assert(near(p.x, 12.5) && near(p.y, -8));
+}
+
+test "no line between two tiles" {
+    camera2d.Camera c = camera2d.locked(173);
+    for (int i = 0; i < 50; i++) {
+        c.cut();
+        c.update(vec2.of(i * 0.37, i * 0.21), vec2.zero(), DT);
+        camera2d.View v = c.begin(1111, 717);
+        physics2d.Box a = v.box(physics2d.box(16, 0, 16, 16));
+        physics2d.Box b = v.box(physics2d.box(32, 0, 16, 16));
+        assert(a.right() == b.x && a.x == round(a.x));
+    }
+}
+
+test "follows, and arrives" {
+    camera2d.Camera c = camera2d.top_down(200);
+    c.update(vec2.zero(), vec2.zero(), DT);
+    c.update(vec2.of(100, 0), vec2.zero(), DT);
+    assert(c.pos.x > 1 && c.pos.x < 50);
+    for (int i = 0; i < 180; i++) c.update(vec2.of(100, 0), vec2.zero(), DT);
+    assert(near(c.pos.x, 100, 0.1));
+    c.cut();
+    c.update(vec2.of(-900, 0), vec2.zero(), DT);
+    assert(c.pos.x == -900 && c.was.x == -900, "at once, and not smeared between two ticks");
+}
+
+test "as fast at any frame rate" {
+    float[] got = [];
+    for (int rate : [30, 60, 240]) {
+        camera2d.Camera c = camera2d.top_down(200);
+        c.update(vec2.zero(), vec2.zero(), 0);
+        for (int i = 0; i < rate / 5; i++) c.update(vec2.of(100, 0), vec2.zero(), 1.0 / rate);
+        got.push(c.pos.x);
+    }
+    assert(near(got[0], got[1]) && near(got[1], got[2]));
+}
+
+test "slack: small moves leave it alone" {
+    camera2d.Camera c = camera2d.locked(200);
+    c.slack = vec2.of(10, 20);
+    c.update(vec2.zero(), vec2.zero(), DT);
+    c.update(vec2.of(8, -19), vec2.zero(), DT);
+    assert(c.pos.x == 0 && c.pos.y == 0);
+    c.update(vec2.of(15, 25), vec2.zero(), DT);
+    assert(near(c.pos.x, 5) && near(c.pos.y, 5));
+}
+
+test "looks ahead, but not too far" {
+    camera2d.Camera c = camera2d.side_on(200);
+    c.ahead_most = 30;
+    vec2.Vec2 p = vec2.zero();
+    for (int i = 0; i < 300; i++) c.update(p, vec2.of(50, 0), DT);
+    assert(near(c.pos.x, 20, 0.2), string(c.pos.x));
+    for (int i = 0; i < 300; i++) c.update(p, vec2.of(-1000, 0), DT);
+    assert(near(c.pos.x, -30, 0.2), string(c.pos.x));
+}
+
+test "never outside its bounds, also while it zooms out" {
+    camera2d.Camera c = camera2d.side_on(200);
+    c.bounds = physics2d.box(0, 0, 1000, 300);
+    for (int i = 0; i < 200; i++) {
+        if (i == 50) c.zoom = 0.7;
+        c.update(vec2.of(i * 8.0 - 200, 280 - i), vec2.of(480, -60), DT);
+        physics2d.Box s = c.begin(1280, 720).seen();
+        assert(s.x > -0.2 && s.y > -0.2 && s.right() < 1000.4 && s.bottom() < 300.4, format("{} {} {} {}", i, s.x, s.y, s.right()));
+    }
+    c.bounds = physics2d.box(0, 0, 100, 5000);
+    c.cut();
+    c.update(vec2.of(90, 0), vec2.zero(), DT);
+    assert(near(c.pos.x, 50), "in the middle, if the world is narrower than the picture");
+}
+
+test "the next room: glides over" {
+    camera2d.Camera c = camera2d.top_down(100);
+    c.bounds = physics2d.box(0, 0, 200, 112.5);
+    c.update(vec2.of(190, 50), vec2.zero(), DT);
+    float x = c.pos.x;
+    c.enter(physics2d.box(200, 0, 200, 112.5));
+    c.update(vec2.of(210, 50), vec2.zero(), DT);
+    assert(c.pos.x > x && c.pos.x < x + 60, "no jump");
+    for (int i = 0; i < 400; i++) c.update(vec2.of(210, 50), vec2.zero(), DT);
+    assert(c.inside && c.begin(1280, 720).seen().x > 199.7);
+}
+
+test "all of them in sight" {
+    camera2d.Camera c = camera2d.top_down(200);
+    vec2.Vec2[] who = [vec2.of(0, 0), vec2.of(900, 100)];
+    physics2d.Box all = camera2d.around(who, 20);
+    for (int i = 0; i < 300; i++) { c.fit(all); c.update(all.center(), vec2.zero(), DT); }
+    camera2d.View v = c.begin(1280, 720);
+    for (vec2.Vec2 p : who) assert(v.seen().has(p));
+    assert(c.zoom < 0.5);
+    c.fit(camera2d.around([vec2.zero()], 20));
+    assert(c.zoom == 1, "no closer than that");
+}
+
+test "layers move by their share" {
+    camera2d.Camera c = camera2d.locked(100);
+    c.home = vec2.of(50, 50);
+    float[] at = [];
+    for (float x : [50.0, 150.0]) {
+        c.update(vec2.of(x, 50), vec2.zero(), DT);
+        camera2d.View v = c.begin(1600, 900);
+        for (float share : [0.0, 0.5, 1.0]) at.push(c.layer(share).to_screen(vec2.of(50, 50)).x);
+        assert(c.layer(1).x == v.x);
+    }
+    assert(at[0] == at[1] && at[1] == at[2], "together at home");
+    assert(at[3] == at[0] && near(at[4], at[0] - 450) && near(at[5], at[0] - 900));
+}
+
+test "between two ticks" {
+    camera2d.Camera c = camera2d.locked(100);
+    c.update(vec2.zero(), vec2.zero(), DT);
+    c.update(vec2.of(10, 0), vec2.zero(), DT);
+    assert(near(c.begin(1000, 1000, 0.5).seen().center().x, 5, 0.06));
+}
+
+test "shakes, and calms down" {
+    camera2d.Camera c = camera2d.locked(100);
+    c.update(vec2.zero(), vec2.zero(), DT);
+    c.hit(1); c.hit(0.2);
+    float most = 0;
+    for (int i = 0; i < 30; i++) {
+        c.update(vec2.zero(), vec2.zero(), DT);
+        most = max(most, abs(c.begin(1000, 1000).seen().center().x));
+        assert(c.pos.x == 0);
+    }
+    assert(most > 2 && most <= 4.1);
+    for (int i = 0; i < 30; i++) c.update(vec2.zero(), vec2.zero(), DT);
+    assert(c.shake == 0 && near(c.begin(1000, 1000).x, 500));
+}
+
+test "whole pixels for pixel art" {
+    camera2d.Camera c = camera2d.locked(180);
+    c.crisp = true;
+    c.update(vec2.zero(), vec2.zero(), DT);
+    assert(c.begin(1280, 800).scale == 4);
+    assert(c.begin(100, 100).scale == 1);
+}

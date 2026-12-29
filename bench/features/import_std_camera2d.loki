@@ -1,0 +1,17 @@
+// Modules: the camera of a 2D game: `std:camera2d`
+import "std:camera2d";
+import "std:physics2d";
+import "std:vec2";
+int probe() {
+    camera2d.Camera c = camera2d.side_on(100);
+    c.bounds = physics2d.box(0, 0, 1000, 100);
+    c.update(vec2.of(500, 50), vec2.zero(), 0.016);
+    camera2d.View v = c.begin(800, 400);
+    if (v.scale != 4 || v.to_screen(vec2.of(500, 50)).x != 400) return 1;
+    if (!v.sees(physics2d.box(590, 50, 5, 5)) || v.sees(physics2d.box(610, 50, 5, 5))) return 2;
+    if (c.layer(0).to_screen(vec2.zero()).x != 400) return 3;
+    for (int i = 0; i < 300; i++) c.update(vec2.of(2000, 50), vec2.zero(), 0.016);
+    return abs(c.begin(800, 400).seen().right() - 1000) < 0.2 ? 0 : 4;
+}
+
+int main() { return probe(); }
