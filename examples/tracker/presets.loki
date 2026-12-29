@@ -1,0 +1,237 @@
+// presets.loki - Complete catalog of all 66 loki:audio presets across all 12 SynthModes.
+import "loki:audio";
+
+int CAT_COUNT = 12;
+
+string[] CAT_NAMES = [
+    "Analog", "FM", "KS", "Modal", "PhISEM", "Cymbal",
+    "Motor", "Air", "Voice", "Pipe", "WT", "Gran"
+];
+
+class PresetInfo {
+    string name;
+    string short_name;
+    int    category;      // 0..11
+    int    default_note;  // musical preview MIDI note
+}
+
+PresetInfo[] PRESETS = make(PresetInfo[], 0);
+audio.Sample gran_base_sample;
+bool presets_ready = false;
+
+void add_p(string name, string short_name, int cat, int def_note) {
+    PRESETS.push(PresetInfo{
+        .name = name,
+        .short_name = short_name,
+        .category = cat,
+        .default_note = def_note
+    });
+}
+
+void init_presets() {
+    if (presets_ready) return;
+    presets_ready = true;
+
+    // Build a warm harmonic 1-second procedural sample for Granular presets (zero external WAV needed)
+    float[] pcm = make(float[], 48000);
+    for (int i = 0; i < 48000; i++) {
+        float t = float(i) / 48000.0;
+        float env = 0.75 + 0.25 * sin(t * 6.2831853);
+        pcm[i] = env * (
+            sin(t * 261.63 * 6.2831853) * 0.50 +
+            sin(t * 392.00 * 6.2831853) * 0.28 +
+            sin(t * 523.25 * 6.2831853) * 0.16 +
+            sin(t * 659.25 * 6.2831853) * 0.08
+        );
+    }
+    gran_base_sample = audio.sample_from_floats(pcm, 1, 48000);
+
+    // 0: Analog (0..5)
+    add_p("Analog 3-Osc Super", "Ana3Osc", 0, 60);
+    add_p("Analog Saw Lead",    "AnaSaw ", 0, 60);
+    add_p("Analog Square",      "AnaSqr ", 0, 60);
+    add_p("Analog Triangle",    "AnaTri ", 0, 60);
+    add_p("Analog Pure Sine",   "AnaSin ", 0, 60);
+    add_p("Analog Noise Hit",   "AnaNse ", 0, 60);
+
+    // 1: 4-Op FM (6..10)
+    add_p("FM Rhodes E-Piano",  "FMRhode", 1, 60);
+    add_p("FM Slap Bass",       "FMBass ", 1, 41);
+    add_p("FM Tubular Bell",    "FMBell ", 1, 72);
+    add_p("FM Synth Brass",     "FMBrass", 1, 57);
+    add_p("FM Init (Algo 4)",   "FMInit ", 1, 60);
+
+    // 2: Karplus-Strong Strings & Drums (11..17)
+    add_p("KS Steel Guitar",    "KSGuit ", 2, 57);
+    add_p("KS Nylon Guitar",    "KSNylon", 2, 57);
+    add_p("KS Concert Harp",    "KSHarp ", 2, 64);
+    add_p("KS Plucked Bass",    "KSBass ", 2, 41);
+    add_p("KS Koto / Harpsi",   "KSKoto ", 2, 64);
+    add_p("KS Drum Snare",      "KSSnare", 2, 52);
+    add_p("KS Hand Tabla",      "KSTabla", 2, 50);
+
+    // 3: Modal Physical Percussion (18..27)
+    add_p("Modal Kick Drum",    "ModKick", 3, 36);
+    add_p("Modal Snare Drum",   "ModSnr ", 3, 52);
+    add_p("Modal Rack Tom",     "ModTom ", 3, 48);
+    add_p("Modal Timpani",      "ModTimp", 3, 43);
+    add_p("Modal Conga",        "ModCnga", 3, 57);
+    add_p("Modal Marimba",      "ModMarm", 3, 62);
+    add_p("Modal Vibraphone",   "ModVibe", 3, 64);
+    add_p("Modal Woodblock",    "ModWood", 3, 72);
+    add_p("Modal Cowbell",      "ModCow ", 3, 69);
+    add_p("Modal Bronze Bell",  "ModBell", 3, 60);
+
+    // 4: PhISEM Particle Percussion (28..32)
+    add_p("PhISEM Maraca",      "Maraca ", 4, 62);
+    add_p("PhISEM Tambourine",  "Tambour", 4, 64);
+    add_p("PhISEM Cabasa",      "Cabasa ", 4, 62);
+    add_p("PhISEM Wind Chimes", "Chimes ", 4, 67);
+    add_p("PhISEM Rainstick",   "Rainstk", 4, 60);
+
+    // 5: Dispersive Cymbals & Hi-Hats (33..36)
+    add_p("Cymbal Closed Hat",  "HatClsd", 5, 66);
+    add_p("Cymbal Open Hat",    "HatOpen", 5, 66);
+    add_p("Cymbal Ride",        "CymRide", 5, 66);
+    add_p("Cymbal Crash",       "CymCrsh", 5, 62);
+
+    // 6: Motors (37..43)
+    add_p("Motor Car (4-Cyl)",  "MtrCar ", 6, 60);
+    add_p("Motor Truck Diesel", "MtrTrck", 6, 55);
+    add_p("Motor Bike Twin",    "MtrBike", 6, 62);
+    add_p("Motor Electric",     "MtrElec", 6, 60);
+    add_p("Motor Jet Turbine",  "MtrJet ", 6, 60);
+    add_p("Motor Propeller",    "MtrProp", 6, 60);
+    add_p("Motor Helicopter",   "MtrHeli", 6, 60);
+
+    // 7: Weather & Nature (Air, 44..49)
+    add_p("Air Wind",           "AirWind", 7, 60);
+    add_p("Air Rain",           "AirRain", 7, 60);
+    add_p("Air Fire",           "AirFire", 7, 60);
+    add_p("Air Stream",         "AirStrm", 7, 60);
+    add_p("Air Steam",          "AirStm ", 7, 60);
+    add_p("Air Ocean Surf",     "AirSurf", 7, 60);
+
+    // 8: Voices (50..53)
+    add_p("Voice Choir",        "VxChoir", 8, 60);
+    add_p("Voice Solo",         "VxSolo ", 8, 60);
+    add_p("Voice Robot",        "VxRobot", 8, 55);
+    add_p("Voice Monster",      "VxMnstr", 8, 43);
+
+    // 9: Blown Pipes, Reeds & Brass (54..58)
+    add_p("Pipe Concert Flute", "Flute  ", 9, 69);
+    add_p("Pipe Clarinet",      "Clarin ", 9, 62);
+    add_p("Pipe Saxophone",     "Sax    ", 9, 60);
+    add_p("Pipe Brass Horn",    "Brass  ", 9, 57);
+    add_p("Pipe Ocarina",       "Ocarina", 9, 72);
+
+    // 10: 2D Morphing Wavetables + Unison (59..63)
+    add_p("WT 7-Voice Supersaw","WTSuper", 10, 60);
+    add_p("WT Morph Glass Pad", "WTPad  ", 10, 57);
+    add_p("WT Acid Morph Bass", "WTBass ", 10, 41);
+    add_p("WT PPG Metal Glass", "WTGlass", 10, 67);
+    add_p("WT Drawbar Organ",   "WTOrgan", 10, 60);
+
+    // 11: Granular Sample Clouds (64..65)
+    add_p("Granular Cloud",     "GrCloud", 11, 60);
+    add_p("Granular Freeze",    "GrFreez", 11, 60);
+}
+
+int preset_count() {
+    init_presets();
+    return PRESETS.len;
+}
+
+audio.Instrument make_preset(int idx) {
+    init_presets();
+    switch (idx) {
+        // Analog
+        case 0:  return audio.analog_timbre();
+        case 1:  return audio.instrument(.Saw);
+        case 2:  return audio.instrument(.Square);
+        case 3:  return audio.instrument(.Triangle);
+        case 4:  return audio.instrument(.Sine);
+        case 5:  return audio.instrument(.Noise);
+        // 4-Op FM
+        case 6:  return audio.fm_epiano();
+        case 7:  return audio.fm_bass();
+        case 8:  return audio.fm_bell();
+        case 9:  return audio.fm_brass();
+        case 10: return audio.fm_instrument(4);
+        // Karplus-Strong
+        case 11: return audio.ks_guitar();
+        case 12: return audio.ks_nylon();
+        case 13: return audio.ks_harp();
+        case 14: return audio.ks_bass();
+        case 15: return audio.ks_koto();
+        case 16: return audio.ks_snare();
+        case 17: return audio.ks_tabla();
+        // Modal
+        case 18: return audio.modal_kick();
+        case 19: return audio.modal_snare();
+        case 20: return audio.modal_tom();
+        case 21: return audio.modal_timpani();
+        case 22: return audio.modal_conga();
+        case 23: return audio.modal_marimba();
+        case 24: return audio.modal_vibraphone();
+        case 25: return audio.modal_woodblock();
+        case 26: return audio.modal_cowbell();
+        case 27: return audio.modal_bell();
+        // PhISEM
+        case 28: return audio.phisem_maraca();
+        case 29: return audio.phisem_tambourine();
+        case 30: return audio.phisem_cabasa();
+        case 31: return audio.phisem_chimes();
+        case 32: return audio.phisem_rainstick();
+        // Cymbals
+        case 33: return audio.cymbal_hihat_closed();
+        case 34: return audio.cymbal_hihat_open();
+        case 35: return audio.cymbal_ride();
+        case 36: return audio.cymbal_crash();
+        // Motors
+        case 37: return audio.motor_car();
+        case 38: return audio.motor_truck();
+        case 39: return audio.motor_bike();
+        case 40: return audio.motor_electric();
+        case 41: return audio.motor_jet();
+        case 42: return audio.motor_propeller();
+        case 43: return audio.motor_helicopter();
+        // Air
+        case 44: return audio.air_wind();
+        case 45: return audio.air_rain();
+        case 46: return audio.air_fire();
+        case 47: return audio.air_stream();
+        case 48: return audio.air_steam();
+        case 49: return audio.air_surf();
+        // Voices
+        case 50: return audio.voice_choir();
+        case 51: return audio.voice_solo();
+        case 52: return audio.voice_robot();
+        case 53: return audio.voice_monster();
+        // Pipes
+        case 54: return audio.pipe_flute();
+        case 55: return audio.pipe_clarinet();
+        case 56: return audio.pipe_sax();
+        case 57: return audio.pipe_brass();
+        case 58: return audio.pipe_ocarina();
+        // Wavetables
+        case 59: return audio.wt_supersaw();
+        case 60: return audio.wt_pad();
+        case 61: return audio.wt_bass();
+        case 62: return audio.wt_glass();
+        case 63: return audio.wt_organ();
+        // Granular
+        case 64: return audio.gran_cloud(gran_base_sample);
+        case 65: return audio.gran_freeze(gran_base_sample);
+    }
+    return audio.analog_timbre();
+}
+
+int[] presets_in_category(int cat) {
+    init_presets();
+    int[] res = make(int[], 0);
+    for (int i = 0; i < PRESETS.len; i++) {
+        if (PRESETS[i].category == cat) res.push(i);
+    }
+    return res;
+}

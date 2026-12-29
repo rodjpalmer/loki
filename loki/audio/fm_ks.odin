@@ -12,15 +12,18 @@ package loki_audio
 import "core:math"
 
 Synth_Mode :: enum i32 {
-	Analog   = 0,
-	FM       = 1,
-	String   = 2,
-	Modal    = 3,
-	Particle = 4,
-	Cymbal   = 5,
-	Motor    = 6,
-	Air      = 7,
-	Voice    = 8,
+	Analog    = 0,
+	FM        = 1,
+	String    = 2,
+	Modal     = 3,
+	Particle  = 4,
+	Cymbal    = 5,
+	Motor     = 6,
+	Air       = 7,
+	Voice     = 8,
+	Pipe      = 9,
+	Wavetable = 10,
+	Granular  = 11,
 }
 
 FM_Op_Spec :: struct {

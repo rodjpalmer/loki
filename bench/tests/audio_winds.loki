@@ -1,0 +1,221 @@
+// Pipes, wavetables, grains and the effects that came with them, rendered offline.
+import "loki:audio";
+
+audio.Sample tone() {
+    audio.set_offline(true);    // first of all, or the clock runs on for a moment and the noise is another
+    float[] pcm = make(float[], 48000);
+    for (int i = 0; i < pcm.len; i++) pcm[i] = 0.5 * sin(float(i) / 48000.0 * 261.6256 * TAU);
+    return audio.sample_from_floats(pcm, 1, 48000);
+}
+
+void setup(audio.Instrument inst) {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.stop_all();
+    audio.render_offline(60000);
+    inst.reverb = 0.0;
+    audio.set_instrument(0, inst);
+}
+
+// The left side, or the right
+float[] listen(int frames, int side = 0) {
+    float[] mono;
+    float[] b = audio.render_offline(frames);
+    for (int i = side; i < b.len; i += 2) {
+        assert(b[i] == b[i] && abs(b[i]) <= 1.0, "not a sound");
+        mono.push(b[i]);
+    }
+    return mono;
+}
+
+float rms(float[] x) {
+    float s = 0;
+    for (float a : x) s += a * a;
+    return sqrt(s / float(x.len));
+}
+
+float peak(float[] x) {
+    float p = 0;
+    for (float a : x) p = max(p, abs(a));
+    return p;
+}
+
+// How well x agrees with itself, moved by lag samples: 1 is the same
+float alike(float[] x, float lag) {
+    int whole = int(floor(lag));
+    float part = lag - float(whole);
+    float ab = 0;
+    float aa = 0;
+    float bb = 0;
+    for (int i = 0; i + whole + 1 < x.len; i++) {
+        float b = x[i + whole] * (1.0 - part) + x[i + whole + 1] * part;
+        ab += x[i] * b;
+        aa += x[i] * x[i];
+        bb += b * b;
+    }
+    return ab / max(sqrt(aa * bb), 0.000000001);
+}
+
+// How much of x is at a frequency
+float at(float[] x, float hz) {
+    float re = 0;
+    float im = 0;
+    for (int i, float v : x) {
+        float w = TAU * hz * float(i) / 48000.0;
+        re += v * cos(w);
+        im += v * sin(w);
+    }
+    return sqrt(re * re + im * im) * 2.0 / float(x.len);
+}
+
+// How many cents the pitch is off hz
+float cents_off(float[] x, float hz) {
+    float best = -2;
+    float at = 0;
+    for (int c = -120; c <= 120; c += 10) {
+        float a = alike(x, 48000.0 / (hz * pow(2.0, float(c) / 1200.0)));
+        if (a > best) { best = a; at = float(c); }
+    }
+    return at;
+}
+
+test "every preset sounds, isn't too loud, and ends" {
+    audio.Sample s = tone();
+    string[] names = ["flute", "clarinet", "sax", "brass", "ocarina", "supersaw", "pad", "bass", "glass", "organ", "cloud", "freeze"];
+    audio.Instrument[] all = [
+        audio.pipe_flute(), audio.pipe_clarinet(), audio.pipe_sax(), audio.pipe_brass(), audio.pipe_ocarina(),
+        audio.wt_supersaw(), audio.wt_pad(), audio.wt_bass(), audio.wt_glass(), audio.wt_organ(),
+        audio.gran_cloud(s), audio.gran_freeze(s)
+    ];
+    for (int i, audio.Instrument inst : all) {
+        for (int note : [36, 60, 84]) {
+            setup(inst);
+            audio.note(0, note, 0.8);
+            float[] x = listen(24000);
+            print("   ", names[i], note, format("rms {:.3f} peak {:.3f}", rms(x), peak(x)));
+            assert(rms(x) > 0.004, names[i] + " is silent");
+            audio.release(0);
+            float left = 1;
+            for (int t = 0; t < 12 && left > 0.003; t++) {
+                audio.render_offline(21600);
+                left = peak(listen(2400));
+            }
+            assert(left <= 0.003, names[i] + " never ends");
+        }
+    }
+}
+
+test "pipes and wavetables are in tune" {
+    string[] names = ["flute", "clarinet", "sax", "brass", "ocarina", "organ", "glass"];
+    audio.Instrument[] all = [
+        audio.pipe_flute(), audio.pipe_clarinet(), audio.pipe_sax(), audio.pipe_brass(), audio.pipe_ocarina(),
+        audio.wt_organ(), audio.wt_glass()
+    ];
+    for (int i, audio.Instrument inst : all) {
+        for (int note : [48, 60, 72, 84]) {
+            inst.vibrato_depth = 0;
+            setup(inst);
+            audio.note(0, note, 0.8);
+            audio.render_offline(14400);
+            float hz = 440.0 * pow(2.0, float(note - 69) / 12.0);
+            float[] x = listen(4800);
+            float off = cents_off(x, hz);
+            print("   ", names[i], note, format("{:.0f} cents", off));
+            assert(abs(off) <= 10, format("{} at {} is {} cents off", names[i], note, off));
+            // not a harmonic of the note in its place
+            if (i < 5) assert(at(x, hz) > at(x, hz * 2) && at(x, hz) > at(x, hz * 3), format("{} at {} jumps", names[i], note));
+        }
+    }
+}
+
+test "pipes are clean, and as loud as they are blown" {
+    string[] names = ["flute", "clarinet", "sax", "brass", "ocarina"];
+    audio.Instrument[] all = [audio.pipe_flute(), audio.pipe_clarinet(), audio.pipe_sax(), audio.pipe_brass(), audio.pipe_ocarina()];
+    for (int i, audio.Instrument inst : all) {
+        inst.vibrato_depth = 0;
+        float soft = 0;
+        for (float hard : [0.3, 0.9]) {
+            setup(inst);
+            audio.note(0, 60, hard);
+            audio.render_offline(19200);
+            float[] x = listen(4800);
+            float tone = 0;
+            for (int k = 1; k <= 10; k++) tone += pow(at(x, 261.6256 * float(k)), 2.0) / 2.0;
+            float all_of_it = rms(x);
+            float rest = sqrt(max(all_of_it * all_of_it - tone, 0.0)) / all_of_it;
+            print("   ", names[i], hard, format("rms {:.3f}, not of the tone {:.3f}", all_of_it, rest));
+            assert(rest < 0.1, names[i] + " is rough");
+            if (hard < 0.5) soft = all_of_it;
+            else assert(all_of_it > soft * 2.0, names[i] + " is as loud when it is soft");
+        }
+    }
+}
+
+test "the new effects change the sound and stay within bounds" {
+    string[] names = ["spatial", "pitch", "shimmer", "body", "tape", "transient", "limiter", "formant"];
+    audio.Fx[] all = [
+        audio.fx_spatial(3, 0, -4), audio.fx_pitch(7), audio.fx_shimmer(), audio.fx_body(.Cello), audio.fx_tape(),
+        audio.fx_transient(0.8, -0.5), audio.fx_limiter(-20), audio.fx_formant(2)
+    ];
+    for (int i, audio.Fx f : all) {
+        setup(audio.wt_organ());
+        audio.note(0, 60, 0.8);
+        listen(4800);
+        float dry = rms(listen(4800));
+        int id = audio.add_fx(0, f);
+        listen(14400);
+        float wet = rms(listen(4800));
+        print("   ", names[i], format("dry {:.3f} wet {:.3f}", dry, wet));
+        assert(wet > 0.0005, names[i] + " swallows the sound");
+        assert(wet < dry * 4 + 0.01, names[i] + " is too loud");
+        audio.remove_fx(0, id);
+    }
+}
+
+test "the spatializer puts things on the right side" {
+    setup(audio.wt_organ());
+    audio.set_listener(0, 0, 0);
+    int id = audio.add_fx(0, audio.fx_spatial(4, 0, 0));
+    audio.note(0, 60, 0.8);
+    listen(9600);
+    float[] both = audio.render_offline(9600);
+    float left = 0;
+    float right = 0;
+    for (int i = 0; i < both.len; i += 2) { left += abs(both[i]); right += abs(both[i + 1]); }
+    assert(right > left * 1.2, format("right {} left {}", right, left));
+    audio.set_spatial_pos(0, id, 30, 0, 0);
+    listen(24000);
+    float far = rms(listen(9600, 1));
+    audio.set_spatial_pos(0, id, 2, 0, 0);
+    listen(24000);
+    float near = rms(listen(9600, 1));
+    assert(near > far * 3, format("near {} far {}", near, far));
+    audio.remove_fx(0, id);
+}
+
+test "the limiter holds its ceiling" {
+    setup(audio.wt_organ());
+    int id = audio.add_fx(0, audio.fx_limiter(-20.0, 0.08, 20));
+    audio.note(0, 60, 1.0);
+    audio.note(0, 64, 1.0);
+    listen(9600);
+    float p = peak(listen(9600));
+    print("   ", format("peak {:.3f}", p));
+    assert(p < 0.16 && p > 0.03, format("{}", p));
+    audio.remove_fx(0, id);
+}
+
+// Last, as the live device's clock runs in between. set_offline used to hold the engine's lock
+// while it paused the device, which hung if the audio thread was rendering at that moment.
+test "going offline and back never hangs" {
+    setup(audio.pipe_flute());
+    int spin = 0;
+    for (int i = 0; i < 60; i++) {
+        audio.set_offline(false);
+        for (int n = 0; n < 24; n++) { audio.note(0, 40 + n, 0.001); }
+        for (int k = 0; k < (i % 30) * 4000; k++) { spin += k & 3; }
+        audio.set_offline(true);
+    }
+    assert(audio.render_offline(64).len == 128);
+}

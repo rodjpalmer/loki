@@ -1,0 +1,277 @@
+// fx_panel.loki - Exposes all 19 loki:audio FX types (+ Flanger = 20 entries)
+// with 4 live-editable parameters per FX slot, for all 8 tracks + Master bus!
+import "loki:audio";
+
+int FX_KIND_COUNT = 20;
+
+class FxMeta {
+    string   name;
+    string   short_name;
+    string[] p_name;
+    float[]  p_min;
+    float[]  p_max;
+    float[]  p_def;
+}
+
+class FxSlot {
+    int   id;       // handle returned by audio.add_fx()
+    int   kind;     // 0..19 index into FX_META
+    bool  bypassed;
+    float p0;
+    float p1;
+    float p2;
+    float p3;
+}
+
+FxMeta[] FX_META = make(FxMeta[], 0);
+bool fx_meta_ready = false;
+
+void add_fxm(string name, string short_name,
+             string n0, float lo0, float hi0, float d0,
+             string n1, float lo1, float hi1, float d1,
+             string n2, float lo2, float hi2, float d2,
+             string n3, float lo3, float hi3, float d3) {
+    FX_META.push(FxMeta{
+        .name = name,
+        .short_name = short_name,
+        .p_name = [n0, n1, n2, n3],
+        .p_min  = [lo0, lo1, lo2, lo3],
+        .p_max  = [hi0, hi1, hi2, hi3],
+        .p_def  = [d0, d1, d2, d3]
+    });
+}
+
+void init_fx_meta() {
+    if (fx_meta_ready) return;
+    fx_meta_ready = true;
+
+    // 0: Drive
+    add_fxm("Drive / Distort", "Drive",
+        "Drive", 0.0, 1.0, 0.45,
+        "Mode",  0.0, 3.0, 0.0,   // 0=Tube, 1=Hard, 2=Fuzz, 3=Fold
+        "Tone",  0.0, 1.0, 0.72,
+        "Mix",   0.0, 1.0, 1.0);
+    // 1: 3-Band EQ
+    add_fxm("3-Band EQ", "EQ",
+        "Low dB",  -18.0, 18.0, 0.0,
+        "Mid dB",  -18.0, 18.0, 0.0,
+        "High dB", -18.0, 18.0, 0.0,
+        "Mid Hz",  200.0, 5000.0, 1000.0);
+    // 2: Compressor / Sidechain
+    add_fxm("Comp / Sidechain", "Comp",
+        "Thresh",  -48.0, 0.0, -16.0,
+        "Ratio",   1.0, 20.0, 4.0,
+        "Makeup",  -6.0, 18.0, 1.0,
+        "SC Trk",  -1.0, 7.0, -1.0);
+    // 3: Bitcrusher
+    add_fxm("Bitcrusher", "Crush",
+        "Bits",    2.0, 16.0, 7.0,
+        "Downsmp", 1.0, 32.0, 4.0,
+        "Mix",     0.0, 1.0, 0.85,
+        "Unused",  0.0, 1.0, 0.0);
+    // 4: Tremolo / Auto-Pan / Ring Mod
+    add_fxm("Trem / Pan / Ring", "Trem",
+        "Rate Hz", 0.2, 120.0, 4.5,
+        "Depth",   0.0, 1.0, 0.70,
+        "StPhase", 0.0, 1.0, 0.50,
+        "Mix",     0.0, 1.0, 1.0);
+    // 5: Phaser
+    add_fxm("Stereo Phaser", "Phaser",
+        "Rate Hz", 0.05, 6.0, 0.65,
+        "Depth",   0.0, 1.0, 0.75,
+        "Feedbk", -0.85, 0.85, 0.50,
+        "Mix",     0.0, 1.0, 0.50);
+    // 6: Track Filter / Auto-Wah
+    add_fxm("Filter / AutoWah", "Filter",
+        "Cutoff",  60.0, 12000.0, 1200.0,
+        "Reso",    0.0, 0.92, 0.50,
+        "EnvWah", -3.5, 3.5, 1.8,
+        "LFO Hz",  0.0, 10.0, 0.0);
+    // 7: Stereo Width
+    add_fxm("Stereo Width", "Width",
+        "Width",   0.0, 2.4, 1.35,
+        "MonoHz",  0.0, 400.0, 120.0,
+        "Mix",     0.0, 1.0, 1.0,
+        "Unused",  0.0, 1.0, 0.0);
+    // 8: Stereo / Ping-Pong Delay
+    add_fxm("Ping-Pong Delay", "Delay",
+        "Beats",   0.125, 2.0, 0.75,
+        "Feedbk",  0.0, 0.92, 0.45,
+        "Damp",    0.0, 0.92, 0.35,
+        "Mix",     0.0, 1.0, 0.32);
+    // 9: Stereo Chorus
+    add_fxm("Stereo Chorus", "Chorus",
+        "Rate Hz", 0.1, 6.0, 0.80,
+        "DepthMs", 0.5, 12.0, 3.8,
+        "Feedbk", -0.7, 0.7, 0.15,
+        "Mix",     0.0, 1.0, 0.45);
+    // 10: Metallic Flanger
+    add_fxm("Stereo Flanger", "Flang",
+        "Rate Hz", 0.05, 4.0, 0.35,
+        "DepthMs", 0.3, 6.0, 2.0,
+        "Feedbk", -0.85, 0.85, 0.65,
+        "Mix",     0.0, 1.0, 0.50);
+    // 11: Per-Track Reverb
+    add_fxm("Stereo Reverb", "Reverb",
+        "Room",    0.0, 1.0, 0.76,
+        "Damp",    0.0, 1.0, 0.38,
+        "PreDel",  0.0, 0.12, 0.02,
+        "Wet",     0.0, 1.0, 0.34);
+    // 12: 3D Spatializer
+    add_fxm("3D Spatializer", "3DSpat",
+        "Pos X",  -15.0, 15.0, 2.5,
+        "Pos Z",  -25.0, 10.0, -4.0,
+        "Pos Y",  -8.0, 8.0, 0.0,
+        "Doppler", 0.0, 1.5, 0.4);
+    // 13: Pitch Shifter
+    add_fxm("Pitch Shifter", "Pitch",
+        "Semis",  -12.0, 12.0, 7.0,
+        "Cents",  -100.0, 100.0, 0.0,
+        "Mix",     0.0, 1.0, 0.50,
+        "Unused",  0.0, 1.0, 0.0);
+    // 14: Shimmer Reverb
+    add_fxm("Shimmer Reverb", "Shimmr",
+        "Room",    0.0, 1.0, 0.85,
+        "Shimmer", 0.0, 1.0, 0.50,
+        "Semis",  -12.0, 12.0, 12.0,
+        "Wet",     0.0, 1.0, 0.38);
+    // 15: Acoustic Body / Guitar Cab
+    add_fxm("Body / Amp Cab", "Body",
+        "Kind",    0.0, 5.0, 0.0,  // 0=Gtr,1=Cello,2=Cab4x12,3=Radio,4=Phone,5=Water
+        "Mix",     0.0, 1.0, 0.90,
+        "Unused",  0.0, 1.0, 0.0,
+        "Unused",  0.0, 1.0, 0.0);
+    // 16: Lo-Fi Tape / Vinyl
+    add_fxm("Lo-Fi Tape", "Tape",
+        "Wow",     0.0, 1.0, 0.35,
+        "Flutter", 0.0, 1.0, 0.25,
+        "Warmth",  0.0, 1.0, 0.55,
+        "Hiss",    0.0, 1.0, 0.14);
+    // 17: Transient Shaper
+    add_fxm("Transient Shaper", "Trans",
+        "Attack", -1.0, 1.0, 0.55,
+        "Sustain",-1.0, 1.0, 0.0,
+        "Mix",     0.0, 1.0, 1.0,
+        "Unused",  0.0, 1.0, 0.0);
+    // 18: Lookahead Limiter
+    add_fxm("Lookahead Limit", "Limit",
+        "Ceil dB",-18.0, 0.0, -0.5,
+        "Release", 0.01, 0.5, 0.08,
+        "Gain dB", 0.0, 18.0, 1.5,
+        "Unused",  0.0, 1.0, 0.0);
+    // 19: Formant Vowel Filter
+    add_fxm("Formant Vowel", "Formnt",
+        "Vowel",   0.0, 4.0, 0.0,
+        "Shift",  -1.0, 1.0, 0.0,
+        "LFO Hz",  0.0, 6.0, 0.45,
+        "Mix",     0.0, 1.0, 0.85);
+}
+
+audio.DriveMode drive_mode_of(int m) {
+    if (m <= 0) return .Tube;
+    if (m == 1) return .HardClip;
+    if (m == 2) return .Fuzz;
+    return .Foldback;
+}
+
+audio.BodyKind body_kind_of(int k) {
+    if (k <= 0) return .AcousticGuitar;
+    if (k == 1) return .Cello;
+    if (k == 2) return .Cab4x12;
+    if (k == 3) return .Radio;
+    if (k == 4) return .Telephone;
+    return .Underwater;
+}
+
+audio.Fx build_fx(FxSlot sl) {
+    switch (sl.kind) {
+        case 0:  return audio.fx_drive(sl.p0, drive_mode_of(int(sl.p1 + 0.5)), sl.p2, sl.p3);
+        case 1:  return audio.fx_eq(sl.p0, sl.p1, sl.p2, 120.0, sl.p3, 6000.0, 1.0);
+        case 2:  return audio.fx_comp(sl.p0, sl.p1, 0.005, 0.16, sl.p2, int(round(sl.p3)), 1.0);
+        case 3:  return audio.fx_crush(sl.p0, sl.p1, sl.p2);
+        case 4:  return audio.fx_tremolo(sl.p0, sl.p1, sl.p2, sl.p3);
+        case 5:  return audio.fx_phaser(sl.p0, sl.p1, sl.p2, 420.0, 4, sl.p3);
+        case 6:  return audio.fx_filter(.LowPass12, sl.p0, sl.p1, sl.p3, sl.p3 > 0.01 ? 1.5 : 0.0, sl.p2, 1.0);
+        case 7:  return audio.fx_width(sl.p0, sl.p1, sl.p2);
+        case 8:  return audio.fx_delay(sl.p0, sl.p0, sl.p1, sl.p2, true, true, sl.p3);
+        case 9:  return audio.fx_chorus(sl.p0, sl.p1, 12.0, sl.p2, sl.p3);
+        case 10: return audio.fx_flanger(sl.p0, sl.p1, 2.5, sl.p2, sl.p3);
+        case 11: return audio.fx_reverb(sl.p0, sl.p1, sl.p3, sl.p2, 140.0);
+        case 12: return audio.fx_spatial(sl.p0, sl.p2, sl.p1, 2.0, 36.0, 1.0, sl.p3);
+        case 13: return audio.fx_pitch(sl.p0, sl.p1, sl.p2);
+        case 14: return audio.fx_shimmer(sl.p0, 0.35, sl.p1, sl.p2, sl.p3);
+        case 15: return audio.fx_body(body_kind_of(int(sl.p0 + 0.5)), sl.p1);
+        case 16: return audio.fx_tape(sl.p0, sl.p1, sl.p2, sl.p3, sl.p3 * 0.7, 1.0);
+        case 17: return audio.fx_transient(sl.p0, sl.p1, sl.p2);
+        case 18: return audio.fx_limiter(sl.p0, sl.p1, sl.p2);
+        case 19: return audio.fx_formant(sl.p0, sl.p1, 0.84, sl.p2, sl.p2 > 0.01 ? 1.6 : 0.0, sl.p3);
+    }
+    return audio.fx_drive();
+}
+
+FxSlot make_default_slot(int kind) {
+    init_fx_meta();
+    int k = clamp_int(kind, 0, FX_KIND_COUNT - 1);
+    FxMeta m = FX_META[k];
+    return FxSlot{
+        .id = 0,
+        .kind = k,
+        .bypassed = false,
+        .p0 = m.p_def[0],
+        .p1 = m.p_def[1],
+        .p2 = m.p_def[2],
+        .p3 = m.p_def[3]
+    };
+}
+
+float slot_param(FxSlot sl, int pi) {
+    if (pi == 0) return sl.p0;
+    if (pi == 1) return sl.p1;
+    if (pi == 2) return sl.p2;
+    return sl.p3;
+}
+
+void slot_set_param(FxSlot sl, int pi, float v) {
+    FxMeta m = FX_META[sl.kind];
+    float cv = clamp(v, m.p_min[pi], m.p_max[pi]);
+    if (pi == 0) sl.p0 = cv;
+    else if (pi == 1) sl.p1 = cv;
+    else if (pi == 2) sl.p2 = cv;
+    else sl.p3 = cv;
+}
+
+string format_param(FxSlot sl, int pi) {
+    float v = slot_param(sl, pi);
+    if (sl.kind == 0 && pi == 1) {
+        string[] dm = ["Tube", "Hard", "Fuzz", "Fold"];
+        return dm[clamp_int(int(v + 0.5), 0, 3)];
+    }
+    if (sl.kind == 2 && pi == 3) {
+        int sc = int(round(v));
+        return sc < 0 ? "Self" : "Trk" + string(sc + 1);
+    }
+    if (sl.kind == 15 && pi == 0) {
+        string[] bk = ["Gtr", "Cello", "4x12", "Radio", "Phone", "Water"];
+        return bk[clamp_int(int(v + 0.5), 0, 5)];
+    }
+    if (sl.kind == 19 && pi == 0) {
+        string[] vw = ["A", "E", "I", "O", "U"];
+        return vw[clamp_int(int(v + 0.5), 0, 4)];
+    }
+    // 2 decimal places for small ranges, integer for large Hz ranges
+    FxMeta m = FX_META[sl.kind];
+    if (m.p_max[pi] >= 100.0) return string(int(round(v)));
+    int tenths = int(round(v * 100.0));
+    bool neg = tenths < 0;
+    if (neg) tenths = -tenths;
+    int whole = tenths / 100;
+    int frac = tenths % 100;
+    string fs = frac < 10 ? "0" + string(frac) : string(frac);
+    return (neg ? "-" : "") + string(whole) + "." + fs;
+}
+
+int clamp_int(int x, int lo, int hi) {
+    if (x < lo) return lo;
+    if (x > hi) return hi;
+    return x;
+}

@@ -59,6 +59,10 @@ Timbre :: struct {
 	motor:          Motor_Spec,
 	air:            Air_Spec,
 	voice:          Voice_Spec,
+	// Blown pipes/reeds/brass, morphing wavetables, and granular sample clouds
+	pipe:           Pipe_Spec,
+	wt:             Wavetable_Spec,
+	gran:           Granular_Spec,
 	// Amp ADSR
 	attack:         f32,
 	decay:          f32,
@@ -176,9 +180,17 @@ Synth_Voice :: struct {
 	// Motor, Air or Voice: their state lives in Synth.flows[flow_slot]
 	flow_slot:    int,
 
-	// Filter state: 4-pole ladder stages + 2-pole SVF state
+	// Blown Pipe, Wavetable Unison, and Granular Cloud states
+	pipe_slot:    int,
+	gran_slot:    int,
+	wt_phase:     [WT_MAX_UNISON]f32,
+	wt_lfo_phase: f32,
+
+	// Filter state: 4-pole ladder stages + 2-pole SVF state (L + R for stereo voices)
 	ladder:       [4]f32,
 	ic1, ic2:     f32,
+	ladder_r:     [4]f32,
+	ic1_r, ic2_r: f32,
 }
 
 @(private)
@@ -326,6 +338,8 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		v.ks_slot = -1
 		v.cym_slot = -1
 		v.flow_slot = -1
+		v.pipe_slot = -1
+		v.gran_slot = -1
 	} else {
 		if v.flow_slot >= 0 && (!is_living(timbre.mode) || v.timbre.mode != timbre.mode) {
 			flow_release(s, &v.flow_slot)
@@ -335,6 +349,12 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		}
 		if timbre.mode != .Cymbal && v.cym_slot >= 0 {
 			cym_release_line(s, &v.cym_slot)
+		}
+		if timbre.mode != .Pipe && v.pipe_slot >= 0 {
+			pipe_release(s, &v.pipe_slot)
+		}
+		if timbre.mode != .Granular && v.gran_slot >= 0 {
+			gran_release(s, &v.gran_slot)
 		}
 	}
 	v.active = true
@@ -360,6 +380,8 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		v.noise_out = {1, 1, 1}
 		v.ladder = {}
 		v.ic1, v.ic2 = 0, 0
+		v.ladder_r = {}
+		v.ic1_r, v.ic2_r = 0, 0
 	}
 	if timbre.mode == .FM {
 		for k in 0 ..< 4 {
@@ -387,6 +409,12 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		cymbal_start(s, v)
 	} else if is_living(timbre.mode) {
 		flow_start(s, v, reuse)
+	} else if timbre.mode == .Pipe {
+		pipe_start(s, v, reuse)
+	} else if timbre.mode == .Wavetable {
+		wt_start(v, reuse)
+	} else if timbre.mode == .Granular {
+		gran_start(s, v, reuse)
 	}
 	v.arp_step = 0
 	v.vib_phase = 0
@@ -397,7 +425,8 @@ voice_release :: proc(v: ^Synth_Voice) {
 	if !v.active do return
 	// `note(); release();` lands both on one tick. An envelope still at 0 has nothing
 	// to fade, so the note would be silent: let it reach its peak first.
-	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM || is_living(v.timbre.mode)) {
+	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM || is_living(v.timbre.mode) ||
+		v.timbre.mode == .Pipe || v.timbre.mode == .Wavetable || v.timbre.mode == .Granular) {
 		v.release_wait = true
 		return
 	}
@@ -520,11 +549,48 @@ step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32)
 	}
 }
 
-// Renders one sample for a polyphonic synth voice (Analog 3-osc / 4-op FM / Karplus-Strong -> filter -> distortion).
+// Applies the voice's resonant ladder or SVF filter to one channel.
 @(private)
-synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
+voice_filter_ch :: #force_inline proc(x, fc, res: f32, mode: Filter_Mode, ladder: ^[4]f32, ic1, ic2: ^f32) -> f32 {
+	switch mode {
+	case .LowPass24:
+		f := clamp(2.0 * math.sin(math.PI * fc / (RATE * 2.0)), 0.0005, 0.85)
+		k := res * 3.85
+		for _ in 0 ..< 2 {
+			fb := math.tanh(ladder[3])
+			inp := math.tanh(x - k * fb)
+			ladder[0] += f * (inp - math.tanh(ladder[0]))
+			ladder[1] += f * (math.tanh(ladder[0]) - math.tanh(ladder[1]))
+			ladder[2] += f * (math.tanh(ladder[1]) - math.tanh(ladder[2]))
+			ladder[3] += f * (math.tanh(ladder[2]) - math.tanh(ladder[3]))
+		}
+		return ladder[3] * (1.0 + k * 0.25)
+
+	case .LowPass12, .BandPass, .HighPass:
+		g := math.tan(math.PI * fc / RATE)
+		k := 2.0 - 1.96 * res
+		a1 := 1.0 / (1.0 + g * (g + k))
+		a2 := g * a1
+		a3 := g * a2
+		v3 := x - ic2^
+		v1 := a1 * ic1^ + a2 * v3
+		v2 := ic2^ + a2 * ic1^ + a3 * v3
+		ic1^ = math.tanh(2 * v1 - ic1^)
+		ic2^ = math.tanh(2 * v2 - ic2^)
+		#partial switch mode {
+		case .LowPass12: return v2
+		case .BandPass:  return v1
+		case .HighPass:  return x - k * v1 - v2
+		}
+	}
+	return x
+}
+
+// Renders stereo (l, r) + mono send for any polyphonic synth voice across all 12 SynthModes.
+@(private)
+synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, out_r, send_x: f32) {
 	if !v.active {
-		return 0
+		return 0, 0, 0
 	}
 	t := &v.timbre
 	v.fresh = false
@@ -534,7 +600,7 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 	}
 	if t.mode == .Analog && v.stage == .Off {
 		v.active = false
-		return 0
+		return 0, 0, 0
 	}
 
 	// Portamento
@@ -563,10 +629,10 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 	}
 
 	// Synthesize raw voice signal according to Synth_Mode
-	x: f32
+	x, xl, xr: f32
+	is_stereo := false
 	switch t.mode {
 	case .Analog:
-		// Mix all 3 oscillators with automatic normalization when > 1 active
 		gain_sum: f32
 		for k in 0 ..< 3 {
 			if t.oscs[k].wave != .Off && t.oscs[k].level > 0 {
@@ -575,54 +641,76 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 			}
 		}
 		if gain_sum > 1.0 do x /= math.sqrt(gain_sum)
-		// Amp ADSR
 		step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
 		if v.stage == .Off {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .FM:
 		alive: bool
 		x, alive = fm_voice_render(v, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .String:
 		alive: bool
 		x, alive = ks_voice_render(s, v, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .Modal:
 		alive: bool
 		x, alive = modal_voice_render(v, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .Particle:
 		alive: bool
 		x, alive = particle_voice_render(v, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .Cymbal:
 		alive: bool
 		x, alive = cymbal_voice_render(s, v, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
 	case .Motor, .Air, .Voice:
 		alive: bool
 		x, alive = living_voice_render(s, v, tr, pitch)
 		if !alive {
 			v.active = false
-			return 0
+			return 0, 0, 0
 		}
+	case .Pipe:
+		alive: bool
+		x, alive = pipe_voice_render(s, v, pitch)
+		if !alive {
+			v.active = false
+			return 0, 0, 0
+		}
+	case .Wavetable:
+		alive: bool
+		xl, xr, alive = wt_voice_render(s, v, pitch)
+		if !alive {
+			v.active = false
+			return 0, 0, 0
+		}
+		is_stereo = true
+	case .Granular:
+		alive: bool
+		xl, xr, alive = gran_voice_render(s, v, pitch)
+		if !alive {
+			v.active = false
+			return 0, 0, 0
+		}
+		is_stereo = true
 	}
 
 	// Filter ADSR (only stepped if filter_env is active)
@@ -644,40 +732,33 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 		fc = clamp(fc, 20.0, RATE * 0.44)
 		res = clamp(res, 0.0, 0.995)
 
-		switch t.filter_mode {
-		case .LowPass24:
-			f := clamp(2.0 * math.sin(math.PI * fc / (RATE * 2.0)), 0.0005, 0.85)
-			k := res * 3.85
-			for _ in 0 ..< 2 {
-				fb := math.tanh(v.ladder[3])
-				inp := math.tanh(x - k * fb)
-				v.ladder[0] += f * (inp - math.tanh(v.ladder[0]))
-				v.ladder[1] += f * (math.tanh(v.ladder[0]) - math.tanh(v.ladder[1]))
-				v.ladder[2] += f * (math.tanh(v.ladder[1]) - math.tanh(v.ladder[2]))
-				v.ladder[3] += f * (math.tanh(v.ladder[2]) - math.tanh(v.ladder[3]))
-			}
-			x = v.ladder[3] * (1.0 + k * 0.25)
-
-		case .LowPass12, .BandPass, .HighPass:
-			g := math.tan(math.PI * fc / RATE)
-			k := 2.0 - 1.96 * res
-			a1 := 1.0 / (1.0 + g * (g + k))
-			a2 := g * a1
-			a3 := g * a2
-			v3 := x - v.ic2
-			v1 := a1 * v.ic1 + a2 * v3
-			v2 := v.ic2 + a2 * v.ic1 + a3 * v3
-			v.ic1 = math.tanh(2 * v1 - v.ic1)
-			v.ic2 = math.tanh(2 * v2 - v.ic2)
-			#partial switch t.filter_mode {
-			case .LowPass12: x = v2
-			case .BandPass:  x = v1
-			case .HighPass:  x = x - k * v1 - v2
-			}
+		if is_stereo {
+			xl = voice_filter_ch(xl, fc, res, t.filter_mode, &v.ladder, &v.ic1, &v.ic2)
+			xr = voice_filter_ch(xr, fc, res, t.filter_mode, &v.ladder_r, &v.ic1_r, &v.ic2_r)
+		} else {
+			x = voice_filter_ch(x, fc, res, t.filter_mode, &v.ladder, &v.ic1, &v.ic2)
 		}
 	}
 
-	// Apply envelope/velocity/volume (FM & String already bake envelope & velocity into x)
+	pan := tr.pan if tr.pan_set else t.pan
+	angle := (pan + 1) * math.PI / 4
+
+	if is_stereo {
+		g := t.volume * 0.55
+		xl *= g
+		xr *= g
+		if tr.drive < 0 && t.drive > 0 {
+			xl = shape(xl, t.drive)
+			xr = shape(xr, t.drive)
+		}
+		// Apply track/timbre pan balance to stereo unison/cloud output
+		out_l = xl * math.cos(angle) * 1.41421356
+		out_r = xr * math.sin(angle) * 1.41421356
+		send_x = (out_l + out_r) * 0.5
+		return out_l, out_r, send_x
+	}
+
+	// Apply envelope/velocity/volume (non-Analog modes bake envelope & velocity into x)
 	if t.mode == .Analog {
 		x *= v.level * v.velocity * t.volume * 0.5
 	} else {
@@ -687,7 +768,7 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 	// Voice-level timbre distortion (track-level tr.drive runs on the track stereo bus)
 	if tr.drive < 0 && t.drive > 0 do x = shape(x, t.drive)
 
-	return x
+	return x * math.cos(angle), x * math.sin(angle), x
 }
 
 // Asymmetric warm analog waveshaping distortion (adds subtle 2nd + 3rd harmonics).

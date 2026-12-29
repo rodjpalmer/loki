@@ -90,8 +90,8 @@ loki/                  package loki: the language
   markdown/markdown.odin package loki_markdown: loki:markdown (vendor:commonmark AST, HTML/XML/LaTeX/man/plain/ANSI)
   ui/                  package loki_ui: loki:ui, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
     ui.odin ui.loki ui_themes.loki ui_sdl.loki
-  audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, synth: 3-osc analog, 4-op FM, strings, percussion, motors, weather, voices; FX and buses)
-    synth.odin dsp.odin fm_ks.odin percussion.odin living.odin fx.odin sample.odin midi.odin music.odin
+  audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, synth: 3-osc analog, 4-op FM, strings, percussion, motors, weather, voices, winds, wavetables, grains; FX and buses)
+    synth.odin dsp.odin fm_ks.odin percussion.odin living.odin synths_ext.odin fx.odin fx_ext.odin sample.odin midi.odin music.odin
 std/                   std collection: strings slices path set queue signal vec2 vec3 spline shiny score timer (.loki)
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, embedded bundle boot
 tools/loki-c/          standalone executables (loki-c.exe): the runner with the scripts, or with -native machine code
@@ -105,13 +105,13 @@ bench/                 everything that checks or measures; __main__.py is the en
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              hello, sdl, loderunner, 3d, csg, shiny, effects, synth, ui, asm, noise_fly, speed, daft, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
+examples/              hello, sdl, loderunner, 3d, csg, shiny, effects, synth, ui, asm, noise_fly, speed, daft, tracker, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
 ```
 
-Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,100), `jit.odin` (2,250), `data/column.odin` (2,150), `vm.odin` (2,000), `native.odin` (1,950), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `sdl3/g3d.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
+Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,400), `jit.odin` (2,250), `data/column.odin` (2,150), `vm.odin` (2,000), `native.odin` (1,950), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `sdl3/g3d.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
 
 ## The language
 
@@ -249,17 +249,17 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 ## Dynamic Music & Synthesizer (`loki:audio`)
 
-`loki_audio.register(vm)` adds the in-memory module `loki:audio` (package `loki_audio`, internal key `loki_audio` so it never collides with `sdl:audio` even if both are imported, split across `loki/audio/`: `dsp.odin`, `fm_ks.odin`, `percussion.odin`, `living.odin`, `fx.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`); SDL only provides the 48 kHz stereo f32 audio output stream and WAV decoding (OGG via `vendor:stb/vorbis`, zero extra DLLs).
+`loki_audio.register(vm)` adds the in-memory module `loki:audio` (package `loki_audio`, internal key `loki_audio` so it never collides with `sdl:audio` even if both are imported, split across `loki/audio/`: `dsp.odin`, `fm_ks.odin`, `percussion.odin`, `living.odin`, `synths_ext.odin`, `fx.odin`, `fx_ext.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`); SDL only provides the 48 kHz stereo f32 audio output stream and WAV decoding (OGG via `vendor:stb/vorbis`, zero extra DLLs).
 
-**Engine.** Unlimited dynamic tracks, timbres, polyphonic synth voices, samples, MIDI clips, vertical music layers, and tracker patterns — zero fixed channel/timbre caps. Rendered at 48 kHz stereo f32 in an SDL audio-stream callback (`OpenAudioDeviceStream`) guarded by one `sync.Mutex` per 512-frame block, plus deterministic `set_offline(true)` + `render_offline(frames)` for headless testing/bouncing.
+**Engine.** Unlimited dynamic tracks, timbres, polyphonic synth voices, samples, MIDI clips, vertical music layers, and tracker patterns — zero fixed channel/timbre caps. Rendered at 48 kHz stereo f32 in an SDL audio-stream callback (`OpenAudioDeviceStream`) guarded by one `sync.Mutex` per 512-frame block (never call SDL while holding it: the audio thread holds the device's lock while it waits for ours), plus deterministic `set_offline(true)` + `render_offline(frames)` for headless testing/bouncing.
 
 **3-Oscillator Synth DSP (`dsp.odin`):** each timbre has **3 independent oscillators** (`osc1`/`osc2`/`osc3`: PolyBLEP Square with duty, PolyBLEP Saw, Triangle, Sine, 15-bit LFSR Noise, or 256-point wavetable, each with `level`, `semi` offset, and `detune` in cents), amp ADSR, **2× oversampled 4-pole 24 dB/oct nonlinear analog ladder filter (`LowPass24`)** plus 2-pole SVF (`LowPass12`, `BandPass`, `HighPass`), dedicated filter ADSR + keyboard tracking, vibrato/mod-wheel/pitch-bend/portamento/arpeggio, asymmetric warm analog distortion (`drive`), equal-power pan, per-track mute/solo/fade/filter/reverb overrides, and shared stereo Freeverb (8 combs + 4 allpasses per side) + master drive + soft clip.
 
-**Other engines.** `Timbre.mode` (`SynthMode`) picks what `synth_voice_sample` renders before the shared filter, drive, pan and reverb: `fm_ks.odin` has 4-operator FM (8 algorithms) and Karplus-Strong strings (delay lines pooled in `Synth.ks_lines`); `percussion.odin` has Modal (8 damped resonators struck by a mallet), Particle (PhISEM grains) and Cymbal (six oscillators through allpasses, pooled in `cym_lines`). `living.odin` has Motor, Air and Voice, which go on until released: `living_voice_render` steps the amp ADSR and hands them the track's `speed`, `load` and `vowel`; their state (`Flow`) is pooled in `Synth.flows`, and slow things such as filter settings are only worked out every `CONTROL` samples. Presets peak at about 0.3, so games turn `volume` down. A mallet's contact is at most 0.7 periods long (`modal_start`): at 1.5 periods it would cancel the fundamental, and leave the note to the random part of the strike.
+**Other engines.** `Timbre.mode` (`SynthMode`) picks what `synth_voice_sample` renders before the shared filter, drive, pan and reverb: `fm_ks.odin` has 4-operator FM (8 algorithms) and Karplus-Strong strings (delay lines pooled in `Synth.ks_lines`); `percussion.odin` has Modal (8 damped resonators struck by a mallet), Particle (PhISEM grains) and Cymbal (six oscillators through allpasses, pooled in `cym_lines`). `living.odin` has Motor, Air and Voice, which go on until released: `living_voice_render` steps the amp ADSR and hands them the track's `speed`, `load` and `vowel`; their state (`Flow`) is pooled in `Synth.flows`, and slow things such as filter settings are only worked out every `CONTROL` samples. `synths_ext.odin` has Pipe, Wavetable (stereo unison) and Granular. A pipe is a loop: `pipe_tune` works out what its filters delay, every 32 samples, and shortens the bore by that, so a change to a filter in the loop belongs there too. The gain of the loop has to be below 1 without breath, or a note never ends, and DC is kept out of it. Presets peak at about 0.3, so games turn `volume` down. A mallet's contact is at most 0.7 periods long (`modal_start`): at 1.5 periods it would cancel the fundamental, and leave the note to the random part of the strike.
 
 **Mixing.** `render` sums the voices and samples of each track, then goes through the tracks in `mix_order`: each before the bus (`Track.out`) it plays into, worked out by `mix_prepare` once a block. A track's effects (`fx.odin`; `Fx_Node`, on the track or the master) come before its volume. The shared reverb is sent what comes out of them: `send_ratio` follows how much of the track its voices asked to send, as they may differ. A bus is given both the sound and the send of its tracks. Bypassing fades (`Fx_Node.amount`) and then clears the slot's memory. An effect runs on silence too, so a track that has some costs time even when nothing plays.
 
-**One tick.** `note` queues an event for the next tick, so what is called right after it must wait too: `release` is an event, `release_note` and `slide` add one when `note_waits`. A voice released before its first sample (`fresh`) lets go once its attack is over, or an envelope still at 0 would make it silent. `bench/tests/audio.loki` covers this, the presets, tuning and loudness, `audio_fx.loki` the effects and buses, and `audio_living.loki` motors, weather and voices, all offline.
+**One tick.** `note` queues an event for the next tick, so what is called right after it must wait too: `release` is an event, `release_note` and `slide` add one when `note_waits`. A voice released before its first sample (`fresh`) lets go once its attack is over, or an envelope still at 0 would make it silent. `bench/tests/audio.loki` covers this, the presets, tuning and loudness, `audio_fx.loki` the effects and buses, `audio_living.loki` motors, weather and voices, and `audio_winds.loki` pipes, wavetables, grains and the effects of `fx_ext.odin`, all offline.
 
 **Wave Samples & Loops (`sample.odin`):** `load_sample` (`.wav` / `.ogg`), `load_sample_bytes`, `sample_from_floats`, custom loop points (`set_loop_region`), fractional pitch-interpolated playback (`play_sample`, `play_sample_at`, `stop_sample`, `set_sample_volume`, `set_sample_pitch`) routed through track mixer, drive, and reverb.
 
@@ -364,7 +364,9 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `plugins/plugins.loki` | runner | `loki:vm`: isolated plugins, one that doesn't compile, one that fails |
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
 | `synth/fm_strings.loki`, `synth/percussion.loki` | runner | the FM and string presets, and the drums, mallets, shakers and cymbals: a groove on Space, and the presets on the keys |
-| `synth/fx_rack.loki`, `synth/living.loki` | runner | the eleven effects, switched by keys; motors, weather and voices on a bus that thunder ducks |
+| `synth/fx_rack.loki`, `synth/living.loki` | runner | eleven effects, switched by keys; motors, weather and voices on a bus that thunder ducks |
+| `synth/soundscape.loki` | runner | winds, wavetables and grains, with shimmer, tape, formants and sound that moves around the listener |
+| `tracker/tracker.loki` | runner | a tracker: 8 tracks, 8 patterns of 64 bars, all presets (`presets.loki`) and effects (`fx_panel.loki`); `model.loki` plays, saves and loads |
 | `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |
 | `ui/ui_3d_demo.loki` | runner | 3D scene showcasing all 3 pluggable UI renderers: 2D HUD, direct batched `sdl:gpu`, and diegetic 3D `CanvasRenderer` panel |
 | `asm/jit_demo.loki` | runner | x86-64 assembly, reusable W^X `CodeBuf` (Fibonacci + SSE2 distance), and ELF64/PE64 emission |

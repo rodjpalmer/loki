@@ -1,0 +1,634 @@
+// model.loki - 8-Track, 64-Bar Pattern Sequencer state, playback engine,
+// per-track & master FX rack sync, bar clipboard, demo song, and save/load.
+import "loki:audio";
+import "loki:fs";
+import "loki:io";
+import "std:strings";
+import "presets.loki";
+import "fx_panel.loki";
+
+int NUM_TRACKS   = 8;
+int ROWS_PER_BAR = 16;
+int MAX_BARS     = 64;
+int MAX_ROWS     = 1024; // 64 bars * 16 rows/bar
+int NUM_PATTERNS = 8;
+
+class PatternData {
+    int[] note;   // -1 empty, -2 note-off, 0..127 MIDI
+    int[] inst;   // -1 track default, 0..65 preset override
+    int[] vel;    // 0 default (85), 1..99
+    int[] cmd;    // 0 none, 1=A(arp), 2=S(slide), 3=T(throttle), 4=V(vowel), 5=P(pan)
+    int[] val;    // 0..99
+}
+
+class TrackState {
+    int        preset_idx;
+    int        active_inst; // last instrument loaded into audio track
+    float      volume;      // 0..1
+    float      pan;         // -1..1
+    bool       mute;
+    bool       solo;
+    float      meter;
+    float      throttle;    // 0..1 for Motor/Air
+    int        vowel_idx;   // 0..5 for Voice
+    fx_panel.FxSlot[] fx;
+}
+
+PatternData[] patterns = make(PatternData[], 0);
+TrackState[]  tracks   = make(TrackState[], 0);
+fx_panel.FxSlot[] master_fx = make(fx_panel.FxSlot[], 0);
+
+// Clipboard for Copy/Paste Bar (16 rows * 8 tracks)
+int[] clip_note = make(int[], 0);
+int[] clip_inst = make(int[], 0);
+int[] clip_vel  = make(int[], 0);
+int[] clip_cmd  = make(int[], 0);
+int[] clip_val  = make(int[], 0);
+bool  has_clip  = false;
+
+// Transport & global state
+bool  playing       = false;
+float bpm           = 118.0;
+float swing         = 0.0;     // 0..0.35
+int   cur_pat       = 0;       // 0..NUM_PATTERNS-1
+int   loop_bars     = 8;       // 4, 8, 16, 32, or 64 bars (all 64 bars always editable!)
+int   play_row      = 0;       // 0..loop_bars*16-1
+float step_accum    = 0.0;
+float master_vol    = 0.85;
+bool  model_ready   = false;
+
+int cell_idx(int row, int tr) {
+    return row * NUM_TRACKS + tr;
+}
+
+PatternData new_pattern() {
+    int total = MAX_ROWS * NUM_TRACKS;
+    int[] n = make(int[], total);
+    int[] ins = make(int[], total);
+    int[] v = make(int[], total);
+    int[] c = make(int[], total);
+    int[] vl = make(int[], total);
+    for (int i = 0; i < total; i++) {
+        n[i] = -1;
+        ins[i] = -1;
+        v[i] = 0;
+        c[i] = 0;
+        vl[i] = 0;
+    }
+    return PatternData{ .note = n, .inst = ins, .vel = v, .cmd = c, .val = vl };
+}
+
+void init_model() {
+    if (model_ready) return;
+    model_ready = true;
+    presets.init_presets();
+    fx_panel.init_fx_meta();
+
+    for (int p = 0; p < NUM_PATTERNS; p++) {
+        patterns.push(new_pattern());
+    }
+    for (int t = 0; t < NUM_TRACKS; t++) {
+        tracks.push(TrackState{
+            .preset_idx = 0,
+            .active_inst = -1,
+            .volume = 0.80,
+            .pan = 0.0,
+            .mute = false,
+            .solo = false,
+            .meter = 0.0,
+            .throttle = 0.45,
+            .vowel_idx = 0,
+            .fx = make(fx_panel.FxSlot[], 0)
+        });
+    }
+    audio.set_music_bpm(bpm, 4);
+    audio.reverb(0.65, 0.40, 0.0); // per-track FX rack handles reverb cleanly
+    audio.master(master_vol, 0.0);
+    load_demo_song();
+}
+
+// --- Track Preset & Mixer Control -------------------------------------------
+
+void apply_track_preset(int tr, int pidx) {
+    int p = fx_panel.clamp_int(pidx, 0, presets.preset_count() - 1);
+    tracks[tr].preset_idx = p;
+    tracks[tr].active_inst = p;
+    audio.Instrument inst = presets.make_preset(p);
+    inst.reverb = 0.0; // use per-track FX rack for reverb/shimmer
+    audio.set_instrument(tr, inst);
+}
+
+void apply_track_mixer(int tr) {
+    TrackState ts = tracks[tr];
+    audio.channel_volume(tr, ts.volume);
+    audio.channel_pan(tr, ts.pan);
+    audio.mute_track(tr, ts.mute);
+    audio.solo_track(tr, ts.solo);
+}
+
+void set_track_volume(int tr, float vol) {
+    tracks[tr].volume = clamp(vol, 0.0, 1.0);
+    audio.channel_volume(tr, tracks[tr].volume);
+}
+
+void set_track_pan(int tr, float pan) {
+    tracks[tr].pan = clamp(pan, -1.0, 1.0);
+    audio.channel_pan(tr, tracks[tr].pan);
+}
+
+void toggle_mute(int tr) {
+    tracks[tr].mute = !tracks[tr].mute;
+    audio.mute_track(tr, tracks[tr].mute);
+}
+
+void toggle_solo(int tr) {
+    tracks[tr].solo = !tracks[tr].solo;
+    audio.solo_track(tr, tracks[tr].solo);
+}
+
+audio.Vowel vowel_of_int(int idx) {
+    if (idx <= 0) return .Ah;
+    if (idx == 1) return .Eh;
+    if (idx == 2) return .Ee;
+    if (idx == 3) return .Oh;
+    if (idx == 4) return .Oo;
+    return .Mm;
+}
+
+void set_track_throttle(int tr, float val) {
+    tracks[tr].throttle = clamp(val, 0.0, 1.0);
+    audio.throttle(tr, tracks[tr].throttle, 0.55, 0.05);
+}
+
+void set_track_vowel(int tr, int vidx) {
+    tracks[tr].vowel_idx = fx_panel.clamp_int(vidx, 0, 5);
+    audio.vowel(tr, vowel_of_int(tracks[tr].vowel_idx), 0.08);
+}
+
+// --- Per-Track & Master FX Rack Management (target 0..7 = track, 8 = master) ---
+
+int audio_target(int target) {
+    return target >= NUM_TRACKS ? -1 : target;
+}
+
+fx_panel.FxSlot[] fx_list(int target) {
+    if (target >= NUM_TRACKS || target < 0) return master_fx;
+    return tracks[target].fx;
+}
+
+int add_slot_fx(int target, int kind) {
+    fx_panel.FxSlot sl = fx_panel.make_default_slot(kind);
+    audio.Fx fx = fx_panel.build_fx(sl);
+    sl.id = audio.add_fx(audio_target(target), fx);
+    if (target >= NUM_TRACKS || target < 0) {
+        master_fx.push(sl);
+        return master_fx.len - 1;
+    }
+    tracks[target].fx.push(sl);
+    return tracks[target].fx.len - 1;
+}
+
+void update_slot_fx(int target, int slot_idx) {
+    fx_panel.FxSlot[] list = fx_list(target);
+    if (slot_idx < 0 || slot_idx >= list.len) return;
+    fx_panel.FxSlot sl = list[slot_idx];
+    audio.Fx fx = fx_panel.build_fx(sl);
+    fx.bypass = sl.bypassed;
+    audio.set_fx(audio_target(target), sl.id, fx);
+}
+
+void toggle_slot_bypass(int target, int slot_idx) {
+    fx_panel.FxSlot[] list = fx_list(target);
+    if (slot_idx < 0 || slot_idx >= list.len) return;
+    list[slot_idx].bypassed = !list[slot_idx].bypassed;
+    audio.bypass_fx(audio_target(target), list[slot_idx].id, list[slot_idx].bypassed);
+}
+
+void remove_slot_fx(int target, int slot_idx) {
+    fx_panel.FxSlot[] list = fx_list(target);
+    if (slot_idx < 0 || slot_idx >= list.len) return;
+    audio.remove_fx(audio_target(target), list[slot_idx].id);
+    fx_panel.FxSlot[] kept = make(fx_panel.FxSlot[], 0);
+    for (int i = 0; i < list.len; i++) {
+        if (i != slot_idx) kept.push(list[i]);
+    }
+    if (target >= NUM_TRACKS || target < 0) master_fx = kept;
+    else tracks[target].fx = kept;
+}
+
+void clear_all_fx(int target) {
+    audio.clear_fx(audio_target(target));
+    if (target >= NUM_TRACKS || target < 0) master_fx = make(fx_panel.FxSlot[], 0);
+    else tracks[target].fx = make(fx_panel.FxSlot[], 0);
+}
+
+// --- Pattern Editing & Bar Helpers ------------------------------------------
+
+void set_cell(int pat, int row, int tr, int note, int inst = -1, int vel = 0, int cmd = 0, int val = 0) {
+    if (pat < 0 || pat >= NUM_PATTERNS || row < 0 || row >= MAX_ROWS || tr < 0 || tr >= NUM_TRACKS) return;
+    int idx = cell_idx(row, tr);
+    patterns[pat].note[idx] = note;
+    patterns[pat].inst[idx] = inst;
+    patterns[pat].vel[idx]  = vel;
+    patterns[pat].cmd[idx]  = cmd;
+    patterns[pat].val[idx]  = val;
+}
+
+void clear_cell(int pat, int row, int tr) {
+    set_cell(pat, row, tr, -1, -1, 0, 0, 0);
+}
+
+bool bar_has_notes(int pat, int bar) {
+    int start = bar * ROWS_PER_BAR;
+    PatternData pd = patterns[pat];
+    for (int r = start; r < start + ROWS_PER_BAR; r++) {
+        for (int t = 0; t < NUM_TRACKS; t++) {
+            int idx = cell_idx(r, t);
+            if (pd.note[idx] != -1 || pd.cmd[idx] != 0) return true;
+        }
+    }
+    return false;
+}
+
+void copy_bar(int pat, int bar) {
+    int n = ROWS_PER_BAR * NUM_TRACKS;
+    clip_note = make(int[], n);
+    clip_inst = make(int[], n);
+    clip_vel  = make(int[], n);
+    clip_cmd  = make(int[], n);
+    clip_val  = make(int[], n);
+    PatternData pd = patterns[pat];
+    int base = bar * ROWS_PER_BAR * NUM_TRACKS;
+    for (int i = 0; i < n; i++) {
+        clip_note[i] = pd.note[base + i];
+        clip_inst[i] = pd.inst[base + i];
+        clip_vel[i]  = pd.vel[base + i];
+        clip_cmd[i]  = pd.cmd[base + i];
+        clip_val[i]  = pd.val[base + i];
+    }
+    has_clip = true;
+}
+
+void paste_bar(int pat, int bar) {
+    if (!has_clip) return;
+    int n = ROWS_PER_BAR * NUM_TRACKS;
+    PatternData pd = patterns[pat];
+    int base = bar * ROWS_PER_BAR * NUM_TRACKS;
+    for (int i = 0; i < n; i++) {
+        pd.note[base + i] = clip_note[i];
+        pd.inst[base + i] = clip_inst[i];
+        pd.vel[base + i]  = clip_vel[i];
+        pd.cmd[base + i]  = clip_cmd[i];
+        pd.val[base + i]  = clip_val[i];
+    }
+}
+
+void clear_bar(int pat, int bar) {
+    int start = bar * ROWS_PER_BAR;
+    for (int r = start; r < start + ROWS_PER_BAR; r++) {
+        for (int t = 0; t < NUM_TRACKS; t++) clear_cell(pat, r, t);
+    }
+}
+
+// --- Playback Engine --------------------------------------------------------
+
+void trigger_row(int pat, int row) {
+    PatternData pd = patterns[pat];
+    for (int tr = 0; tr < NUM_TRACKS; tr++) {
+        int idx = cell_idx(row, tr);
+        int n   = pd.note[idx];
+        int ins = pd.inst[idx];
+        int vel = pd.vel[idx];
+        int cmd = pd.cmd[idx];
+        int val = pd.val[idx];
+
+        // Per-cell instrument override (switches track preset cleanly!)
+        if (n >= 0) {
+            int want = ins >= 0 ? ins : tracks[tr].preset_idx;
+            if (want != tracks[tr].active_inst) {
+                tracks[tr].active_inst = want;
+                audio.Instrument inst = presets.make_preset(want);
+                inst.reverb = 0.0;
+                audio.set_instrument(tr, inst);
+            }
+            // Hi-hat choke: closed hat (33) chokes open hat (34) automatically
+            if (want == 33) audio.release(tr);
+            float v_f = vel > 0 ? float(vel) / 99.0 : 0.85;
+            audio.note(tr, n, v_f);
+        } else if (n == -2) {
+            audio.release(tr);
+        }
+
+        // Per-cell live command column
+        if (cmd == 1) {
+            // Axy: arpeggio semitones x, y
+            audio.arpeggio(tr, val / 10, val % 10);
+        } else if (cmd == 2 && n >= 0) {
+            // Sxx: portamento slide in 10ms units
+            audio.slide(tr, n, float(max(val, 1)) * 0.01);
+        } else if (cmd == 3) {
+            // Txx: Motor/Air throttle (0..99%)
+            set_track_throttle(tr, float(val) / 99.0);
+        } else if (cmd == 4) {
+            // Vxx: Voice vowel (0..5)
+            set_track_vowel(tr, val % 6);
+        } else if (cmd == 5) {
+            // Pxx: Track pan (0=L, 50=C, 99=R)
+            set_track_pan(tr, (float(val) / 49.5) - 1.0);
+        }
+    }
+}
+
+void set_bpm_live(float new_bpm) {
+    bpm = clamp(new_bpm, 50.0, 240.0);
+    audio.set_music_bpm(bpm, 4);
+}
+
+void start_play(int from_row) {
+    play_row = fx_panel.clamp_int(from_row, 0, loop_bars * ROWS_PER_BAR - 1);
+    step_accum = 0.0;
+    playing = true;
+    trigger_row(cur_pat, play_row);
+}
+
+void stop_play() {
+    playing = false;
+    for (int t = 0; t < NUM_TRACKS; t++) audio.release(t);
+}
+
+void update_playback(float dt) {
+    for (int t = 0; t < NUM_TRACKS; t++) {
+        tracks[t].meter = max(tracks[t].meter * 0.86, min(audio.level(t) * 2.4, 1.0));
+    }
+    if (!playing) return;
+
+    float base_step = 60.0 / (bpm * 4.0);
+    float cur_dur = (play_row % 2 == 0) ? base_step * (1.0 + swing) : base_step * (1.0 - swing);
+    step_accum += dt;
+    int max_r = loop_bars * ROWS_PER_BAR;
+    while (step_accum >= cur_dur) {
+        step_accum -= cur_dur;
+        play_row = (play_row + 1) % max_r;
+        trigger_row(cur_pat, play_row);
+        cur_dur = (play_row % 2 == 0) ? base_step * (1.0 + swing) : base_step * (1.0 - swing);
+    }
+}
+
+// --- Formatting Helpers -----------------------------------------------------
+
+string note_name(int n) {
+    if (n == -1) return "---";
+    if (n == -2) return "===";
+    string[] names = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"];
+    int oct = (n / 12) - 1;
+    int semi = n % 12;
+    return names[semi] + string(oct);
+}
+
+string pad2(int x) {
+    if (x < 0) return "..";
+    if (x < 10) return "0" + string(x);
+    return string(x);
+}
+
+string cmd_text(int cmd, int val) {
+    if (cmd == 0) return "...";
+    string[] ch = [" ", "A", "S", "T", "V", "P"];
+    return ch[fx_panel.clamp_int(cmd, 0, 5)] + pad2(val);
+}
+
+// --- Pre-loaded 8-Bar Showcase Demo Song (inside 64-bar Pattern 00) ---------
+
+void load_demo_song() {
+    stop_play();
+    for (int p = 0; p < NUM_PATTERNS; p++) {
+        patterns[p] = new_pattern();
+    }
+    for (int t = 0; t < NUM_TRACKS; t++) clear_all_fx(t);
+    clear_all_fx(NUM_TRACKS); // master
+
+    set_bpm_live(118.0);
+    cur_pat = 0;
+    loop_bars = 8;
+
+    // Assign 8 contrasting showcase presets covering Modal, Cymbal, FM, KS, Wavetable, Pipe & PhISEM/Granular!
+    apply_track_preset(0, 18); set_track_volume(0, 0.92); set_track_pan(0,  0.00); // Modal Kick
+    apply_track_preset(1, 19); set_track_volume(1, 0.84); set_track_pan(1,  0.08); // Modal Snare
+    apply_track_preset(2, 33); set_track_volume(2, 0.56); set_track_pan(2, -0.32); // Closed / Open Hi-Hat
+    apply_track_preset(3, 7);  set_track_volume(3, 0.78); set_track_pan(3,  0.00); // FM Slap Bass
+    apply_track_preset(4, 11); set_track_volume(4, 0.68); set_track_pan(4,  0.34); // KS Steel Guitar
+    apply_track_preset(5, 60); set_track_volume(5, 0.58); set_track_pan(5,  0.00); // WT Morph Glass Pad
+    apply_track_preset(6, 54); set_track_volume(6, 0.56); set_track_pan(6, -0.22); // Pipe Concert Flute
+    apply_track_preset(7, 31); set_track_volume(7, 0.64); set_track_pan(7,  0.25); // PhISEM Wind Chimes / Granular
+
+    // Configure showcase FX chains across tracks + Master!
+    // Track 0 Kick: Transient Shaper punch
+    add_slot_fx(0, 17);
+    // Track 1 Snare: tight Stereo Reverb
+    int s_rev = add_slot_fx(1, 11);
+    tracks[1].fx[s_rev].p0 = 0.55; tracks[1].fx[s_rev].p3 = 0.28; update_slot_fx(1, s_rev);
+    // Track 2 Hats: Stereo Width
+    add_slot_fx(2, 7);
+    // Track 3 FM Bass: 3-Band EQ (sub boost) + Tube Drive
+    int b_eq = add_slot_fx(3, 1);
+    tracks[3].fx[b_eq].p0 = 4.0; tracks[3].fx[b_eq].p1 = -2.5; update_slot_fx(3, b_eq);
+    int b_drv = add_slot_fx(3, 0);
+    tracks[3].fx[b_drv].p0 = 0.25; update_slot_fx(3, b_drv);
+    // Track 4 KS Guitar: Acoustic Guitar Body + Ping-Pong Delay
+    add_slot_fx(4, 15);
+    add_slot_fx(4, 8);
+    // Track 5 WT Pad: Sidechain Compressor (keyed off Track 0 Kick!) + Stereo Chorus
+    int p_sc = add_slot_fx(5, 2);
+    tracks[5].fx[p_sc].p0 = -28.0; tracks[5].fx[p_sc].p1 = 10.0; tracks[5].fx[p_sc].p3 = 0.0; update_slot_fx(5, p_sc);
+    add_slot_fx(5, 9);
+    // Track 6 Pipe Flute: Shimmer Reverb!
+    add_slot_fx(6, 14);
+    // Track 7 Chimes: 3D Spatializer!
+    add_slot_fx(7, 12);
+
+    // Master Bus: Lo-Fi Tape (bypassed initially so user can flip it on!) + Lookahead Limiter
+    int m_tape = add_slot_fx(NUM_TRACKS, 16);
+    toggle_slot_bypass(NUM_TRACKS, m_tape);
+    add_slot_fx(NUM_TRACKS, 18);
+
+    // Write an 8-bar D-minor / Dorian arrangement across Bars 1..8 (rows 0..127)
+    int[] bass_roots = [38, 38, 41, 41, 43, 43, 45, 43]; // D, D, F, F, G, G, A, G
+    int[] pad_roots  = [50, 50, 53, 53, 55, 55, 57, 55];
+    int[] gtr_arp    = [62, 65, 69, 72, 69, 65, 62, 69];
+    int[] flute_b4   = [74, -1, -1, 77, -1, 76, 74, -1, 72, -1, 69, -1, 72, -1, 74, -1];
+    int[] flute_b6   = [77, -1, 79, -1, 81, -1, 79, 77, 74, -1, 72, -1, 74, -1, -2, -1];
+
+    for (int bar = 0; bar < 8; bar++) {
+        int r0 = bar * ROWS_PER_BAR;
+        int br = bass_roots[bar];
+        int pr = pad_roots[bar];
+
+        // Track 0: Kick (four-on-the-floor + syncopated kicks from bar 2 onward)
+        set_cell(0, r0 + 0,  0, 36, -1, 96);
+        set_cell(0, r0 + 4,  0, 36, -1, 90);
+        set_cell(0, r0 + 8,  0, 36, -1, 95);
+        set_cell(0, r0 + 12, 0, 36, -1, 90);
+        if (bar >= 2 && bar % 2 == 1) set_cell(0, r0 + 14, 0, 36, -1, 72);
+
+        // Track 1: Snare on backbeats (4, 12) + ghost fill on bar 3 & 7
+        if (bar >= 1) {
+            set_cell(0, r0 + 4,  1, 52, -1, 92);
+            set_cell(0, r0 + 12, 1, 52, -1, 94);
+            if (bar == 3 || bar == 7) {
+                set_cell(0, r0 + 14, 1, 52, -1, 65);
+                set_cell(0, r0 + 15, 1, 52, -1, 80);
+            }
+        }
+
+        // Track 2: Closed Hi-Hat (33) + Open Hi-Hat (34) on off-beats!
+        for (int s = 0; s < 16; s += 2) {
+            if (s == 6 || s == 14) {
+                set_cell(0, r0 + s, 2, 66, 34, 72); // Open Hat override!
+            } else {
+                set_cell(0, r0 + s, 2, 66, 33, s % 4 == 0 ? 78 : 54);
+            }
+        }
+
+        // Track 3: FM Slap Bass
+        set_cell(0, r0 + 0,  3, br,      -1, 92);
+        set_cell(0, r0 + 3,  3, br,      -1, 78);
+        set_cell(0, r0 + 6,  3, br + 12, -1, 84);
+        set_cell(0, r0 + 8,  3, br,      -1, 90);
+        set_cell(0, r0 + 10, 3, br + 7,  -1, 82);
+        set_cell(0, r0 + 14, 3, br + 10, -1, 80);
+
+        // Track 4: Karplus-Strong Guitar arpeggio
+        for (int s = 0; s < 8; s++) {
+            int offset = (bar >= 4) ? 2 : 0;
+            set_cell(0, r0 + s * 2, 4, gtr_arp[s] + offset, -1, s % 2 == 0 ? 82 : 66);
+        }
+
+        // Track 5: Lush WT Glass Pad (sustained chord root + release at end of bar 7)
+        if (bar % 2 == 0) {
+            set_cell(0, r0 + 0, 5, pr, -1, 78);
+        }
+
+        // Track 6: Concert Flute melody on bars 4..7!
+        if (bar == 4 || bar == 5) {
+            for (int s = 0; s < 16; s++) {
+                if (flute_b4[s] != -1) set_cell(0, r0 + s, 6, flute_b4[s], -1, 82);
+            }
+        } else if (bar == 6 || bar == 7) {
+            for (int s = 0; s < 16; s++) {
+                if (flute_b6[s] != -1) set_cell(0, r0 + s, 6, flute_b6[s], -1, 84);
+            }
+        }
+
+        // Track 7: Wind Chimes sparkle on bar starts + Granular Cloud (preset 64) on bar 4!
+        if (bar == 0 || bar == 2 || bar == 6) {
+            set_cell(0, r0 + 0, 7, 67 + (bar % 3) * 2, 31, 75);
+        } else if (bar == 4) {
+            set_cell(0, r0 + 0, 7, 62, 64, 72); // Granular Cloud override!
+        } else if (bar == 5) {
+            set_cell(0, r0 + 14, 7, -2, -1, 0); // release Granular Cloud
+        }
+    }
+}
+
+// --- Save / Load Song (.lkt human-readable text format) ---------------------
+
+void! save_song(string path) {
+    string[] lines = make(string[], 0);
+    lines.push("LOKI_TRACKER_V1");
+    lines.push("META " + string(bpm) + " " + string(loop_bars) + " " + string(cur_pat) + " " + string(master_vol));
+
+    for (int t = 0; t < NUM_TRACKS; t++) {
+        TrackState ts = tracks[t];
+        lines.push("TRK " + string(t) + " " + string(ts.preset_idx) + " " + string(ts.volume) + " " +
+                   string(ts.pan) + " " + (ts.mute ? "1" : "0") + " " + (ts.solo ? "1" : "0"));
+        for (int f = 0; f < ts.fx.len; f++) {
+            fx_panel.FxSlot sl = ts.fx[f];
+            lines.push("FX " + string(t) + " " + string(sl.kind) + " " + (sl.bypassed ? "1" : "0") + " " +
+                       string(sl.p0) + " " + string(sl.p1) + " " + string(sl.p2) + " " + string(sl.p3));
+        }
+    }
+    for (int f = 0; f < master_fx.len; f++) {
+        fx_panel.FxSlot sl = master_fx[f];
+        lines.push("FX " + string(NUM_TRACKS) + " " + string(sl.kind) + " " + (sl.bypassed ? "1" : "0") + " " +
+                   string(sl.p0) + " " + string(sl.p1) + " " + string(sl.p2) + " " + string(sl.p3));
+    }
+    for (int p = 0; p < NUM_PATTERNS; p++) {
+        PatternData pd = patterns[p];
+        for (int r = 0; r < MAX_ROWS; r++) {
+            for (int t = 0; t < NUM_TRACKS; t++) {
+                int idx = cell_idx(r, t);
+                if (pd.note[idx] != -1 || pd.inst[idx] != -1 || pd.vel[idx] != 0 || pd.cmd[idx] != 0) {
+                    lines.push("CELL " + string(p) + " " + string(r) + " " + string(t) + " " +
+                               string(pd.note[idx]) + " " + string(pd.inst[idx]) + " " +
+                               string(pd.vel[idx]) + " " + string(pd.cmd[idx]) + " " + string(pd.val[idx]));
+                }
+            }
+        }
+    }
+
+    string content = strings.join(lines, "\n") + "\n";
+    string folder = ".";
+    string fname = path;
+    string[] segs = strings.split(path, "/");
+    if (segs.len > 1) {
+        fname = segs[segs.len - 1];
+        string[] dirs = make(string[], 0);
+        for (int i = 0; i < segs.len - 1; i++) dirs.push(segs[i]);
+        folder = strings.join(dirs, "/");
+    }
+    fs.Path dir = try fs.local(folder);
+    fs.File file = try dir.create(fname, "w");
+    try io.text(file).write(content);
+    file.close();
+}
+
+void! load_song(string path) {
+    fs.Path p = try fs.local(path);
+    fs.File f = try p.open("r");
+    string text = try io.text(f).read_all();
+    f.close();
+
+    stop_play();
+    for (int i = 0; i < NUM_PATTERNS; i++) patterns[i] = new_pattern();
+    for (int t = 0; t < NUM_TRACKS; t++) clear_all_fx(t);
+    clear_all_fx(NUM_TRACKS);
+
+    string[] lines = strings.split(text, "\n");
+    for (int i = 0; i < lines.len; i++) {
+        string line = strings.trim(lines[i]);
+        if (line.len == 0) continue;
+        string[] tok = strings.split(line, " ");
+        if (tok.len == 0) continue;
+        if (tok[0] == "META" && tok.len >= 5) {
+            set_bpm_live(parse_float(tok[1]) catch 118.0);
+            loop_bars = fx_panel.clamp_int(parse_int(tok[2]) catch 8, 1, MAX_BARS);
+            cur_pat   = fx_panel.clamp_int(parse_int(tok[3]) catch 0, 0, NUM_PATTERNS - 1);
+            master_vol = clamp(parse_float(tok[4]) catch 0.85, 0.0, 1.5);
+            audio.master(master_vol, 0.0);
+        } else if (tok[0] == "TRK" && tok.len >= 7) {
+            int t = fx_panel.clamp_int(parse_int(tok[1]) catch 0, 0, NUM_TRACKS - 1);
+            apply_track_preset(t, parse_int(tok[2]) catch 0);
+            set_track_volume(t, parse_float(tok[3]) catch 0.8);
+            set_track_pan(t, parse_float(tok[4]) catch 0.0);
+            tracks[t].mute = (tok[5] == "1");
+            tracks[t].solo = (tok[6] == "1");
+            apply_track_mixer(t);
+        } else if (tok[0] == "FX" && tok.len >= 8) {
+            int tgt  = parse_int(tok[1]) catch 0;
+            int kind = parse_int(tok[2]) catch 0;
+            bool byp = (tok[3] == "1");
+            int sidx = add_slot_fx(tgt, kind);
+            fx_panel.FxSlot[] list = fx_list(tgt);
+            list[sidx].p0 = parse_float(tok[4]) catch list[sidx].p0;
+            list[sidx].p1 = parse_float(tok[5]) catch list[sidx].p1;
+            list[sidx].p2 = parse_float(tok[6]) catch list[sidx].p2;
+            list[sidx].p3 = parse_float(tok[7]) catch list[sidx].p3;
+            list[sidx].bypassed = byp;
+            update_slot_fx(tgt, sidx);
+        } else if (tok[0] == "CELL" && tok.len >= 9) {
+            set_cell(parse_int(tok[1]) catch 0, parse_int(tok[2]) catch 0, parse_int(tok[3]) catch 0,
+                     parse_int(tok[4]) catch -1, parse_int(tok[5]) catch -1, parse_int(tok[6]) catch 0,
+                     parse_int(tok[7]) catch 0, parse_int(tok[8]) catch 0);
+        }
+    }
+}

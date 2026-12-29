@@ -23,17 +23,25 @@ FX_CHORUS_MAX_SAMPLES :: 4096        // ~85 ms per channel
 FX_PREDELAY_MAX       :: RATE / 6    // ~166 ms max reverb pre-delay
 
 Fx_Type :: enum i32 {
-	Drive   = 0,
-	Eq      = 1,
-	Comp    = 2,
-	Crush   = 3,
-	Tremolo = 4,
-	Phaser  = 5,
-	Filter  = 6,
-	Width   = 7,
-	Delay   = 8,
-	Chorus  = 9,
-	Reverb  = 10,
+	Drive     = 0,
+	Eq        = 1,
+	Comp      = 2,
+	Crush     = 3,
+	Tremolo   = 4,
+	Phaser    = 5,
+	Filter    = 6,
+	Width     = 7,
+	Delay     = 8,
+	Chorus    = 9,
+	Reverb    = 10,
+	Spatial   = 11,
+	Pitch     = 12,
+	Shimmer   = 13,
+	Body      = 14,
+	Tape      = 15,
+	Transient = 16,
+	Limiter   = 17,
+	Formant   = 18,
 }
 
 Drive_Mode :: enum i32 {
@@ -111,6 +119,41 @@ Fx_Spec :: struct {
 	room:            f32,
 	pre_delay:       f32,
 	low_cut:         f32,
+
+	// 3D Spatializer
+	pos_x:           f32,
+	pos_y:           f32,
+	pos_z:           f32,
+	ref_dist:        f32,
+	max_dist:        f32,
+	rolloff:         f32,
+	doppler:         f32,
+
+	// Pitch Shifter & Shimmer Reverb
+	semitones:       f32,
+	cents:           f32,
+	shimmer:         f32,
+
+	// Acoustic Body / Guitar Cab
+	body_kind:       Body_Kind,
+
+	// Tape / Lo-Fi Vinyl
+	wow:             f32,
+	flutter:         f32,
+	warmth:          f32,
+	hiss:            f32,
+	crackle:         f32,
+
+	// Transient Shaper
+	attack_gain:     f32,
+	sustain_gain:    f32,
+
+	// Lookahead Limiter
+	ceiling_db:      f32,
+
+	// Formant Vowel Filter
+	formant_vowel:   f32,
+	formant_shift:   f32,
 }
 
 @(private)
@@ -171,6 +214,46 @@ Fx_Node :: struct {
 	rev_pre_idx:     int,
 	rev_hp_x:        f32,
 	rev_hp_y:        f32,
+
+	// 3D Spatializer ITD + air-absorption state
+	spat_buf:        [2][FX_SPATIAL_ITD_BUF]f32,
+	spat_w:          int,
+	spat_lp:         [2]f32,
+	spat_dist_prev:  f32,
+	spat_dop_del:    f32,
+
+	// Pitch Shifter & Shimmer Reverb (lazily allocated)
+	pitch_buf:       [2][]f32,
+	pitch_w:         int,
+	pitch_ph:        f32,
+	shim_fb:         [2]f32,
+
+	// Acoustic Body / Cab 4-biquad bank
+	body_bq:         [4]Biquad,
+
+	// Tape / Lo-Fi Vinyl (lazily allocated)
+	tape_buf:        [2][]f32,
+	tape_w:          int,
+	tape_wow_ph:     f32,
+	tape_flut_ph:    f32,
+	tape_lp:         [2]f32,
+	tape_noise:      u32,
+	tape_pink:       f32,
+
+	// Transient Shaper envelopes
+	trans_fast:      f32,
+	trans_med:       f32,
+	trans_slow:      f32,
+
+	// Lookahead Limiter (lazily allocated)
+	lim_buf:         [2][]f32,
+	lim_idx:         int,
+	lim_env:         f32,
+	lim_gain:        f32,
+
+	// Formant 3-band SVF stereo state
+	form_ic1:        [2][3]f32,
+	form_ic2:        [2][3]f32,
 }
 
 // --- Constructors / Defaults ------------------------------------------------
@@ -424,6 +507,8 @@ fx_node_configure :: proc(n: ^Fx_Node, spec: Fx_Spec) {
 			n.rev_pre = make([]f32, FX_PREDELAY_MAX, a)
 		}
 		reverb_set(n.rev, spec.room, spec.damping, spec.mix)
+	case:
+		fx_ext_configure(n, spec)
 	}
 }
 
@@ -449,6 +534,7 @@ fx_node_destroy :: proc(n: ^Fx_Node) {
 		delete(n.rev_pre, a)
 		n.rev_pre = nil
 	}
+	fx_ext_destroy(n)
 }
 
 @(private)
@@ -533,6 +619,7 @@ fx_node_forget :: proc(n: ^Fx_Node) {
 	}
 	slice.zero(n.rev_pre)
 	n.rev_hp_x, n.rev_hp_y = 0, 0
+	fx_ext_forget(n)
 }
 
 // One slot, faded in or out over 10 ms when it is bypassed or switched back on.
@@ -845,6 +932,9 @@ fx_node_apply :: proc(s: ^Synth, n: ^Fx_Node, l, r: ^f32) {
 		rl, rr := reverb_sample(n.rev, rev_in)
 		l^ = in_l + rl
 		r^ = in_r + rr
+
+	case .Spatial, .Pitch, .Shimmer, .Body, .Tape, .Transient, .Limiter, .Formant:
+		fx_ext_apply(s, n, l, r)
 	}
 }
 

@@ -25,7 +25,7 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 
 | `audio.Instrument` | Notes |
 |---|---|
-| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), `String` (Karplus-Strong), `Modal`, `Particle` (PhISEM), `Cymbal`, `Motor`, `Air` or `Voice` |
+| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), `String` (Karplus-Strong), `Modal`, `Particle` (PhISEM), `Cymbal`, `Motor`, `Air`, `Voice`, `Pipe`, `Wavetable` or `Granular` |
 | `Osc osc1`, `Osc osc2`, `Osc osc3` | Three independent oscillators (`wave`, `level`, `semi`, `detune` in cents, `duty`, `table`) |
 | `Wave wave`, `float duty`, `float[] table` | Legacy single-oscillator shorthand (maps to `osc1`) |
 | `int fm_algorithm` | 4-op FM routing topology (`0..7`, used when `mode == .FM`) |
@@ -37,6 +37,9 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `MotorKind motor_kind`, `int motor_cylinders`, `float motor_idle`, `motor_redline`, `motor_rough`, `motor_exhaust` | Motor (`mode == .Motor`) |
 | `AirKind air_kind`, `float air_density`, `air_tone`, `air_gust` | Weather, fire, water (`mode == .Air`) |
 | `Vowel voice_vowel`, `float voice_size`, `voice_breath`, `voice_growl`, `voice_choir`, `voice_drift` | Singer (`mode == .Voice`) |
+| `PipeKind pipe_kind`, `float pipe_breath`, `pipe_pressure`, `pipe_reed`, `pipe_damping` | Wind instrument (`mode == .Pipe`), each `0..1` |
+| `WavetableBank wt_bank`, `float wt_pos`, `wt_env`, `wt_lfo_rate`, `wt_lfo_depth`, `int wt_unison`, `float wt_detune`, `wt_spread`, `int wt_custom_id` | Morphing table (`mode == .Wavetable`) |
+| `Sample gran_sample`, `int gran_sample_id`, `float gran_pos`, `gran_speed`, `gran_size` (seconds), `gran_density` (grains a second), `gran_spray`, `gran_pitch_jitter`, `gran_spread` | Cloud of grains (`mode == .Granular`) |
 | `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`, `Motor`, `Air`, `Voice`) |
 | `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
 | `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
@@ -163,6 +166,33 @@ A pulse from the vocal cords, and breath, through the five formants of a vowel. 
 | `Instrument voice_instrument(Vowel vowel = .Ah, float size = 1, float breath = 0.15, float growl = 0, float choir = 0, float drift = 0.4)` | `size`: `0.4` a child .. `1` a man .. `2.5` a giant. `growl`: rough, with an octave below. `choir`: up to four singers for each note. `drift`: how much the pitch wanders (`0`: a robot) |
 | `Instrument voice_choir()`, `voice_solo()`, `voice_robot()`, `voice_monster()` | Ready to use; `voice_solo` has one voice a track |
 
+## Blown Pipes, Morphing Wavetables & Granular Clouds
+
+### Physical Blown Pipe, Reed & Brass (`SynthMode.Pipe`)
+Waveguide wind instruments (`PipeKind`: `Flute`, `Clarinet`, `Sax`, `Brass`, `Ocarina`) driven by the amp ADSR breath pressure envelope, with embouchure jet, single-reed, and lip-oscillator nonlinearities. They stay in tune whatever the settings, within about 20 cents.
+
+| Signature | Notes |
+|---|---|
+| `Instrument pipe_instrument(PipeKind kind = .Flute, float breath = 0.20, float pressure = 0.72, float reed = 0.50, float damping = 0.35)` | Custom blown pipe / reed / brass waveguide |
+| `Instrument pipe_flute()`, `pipe_clarinet()`, `pipe_sax()`, `pipe_brass()`, `pipe_ocarina()` | Concert flute, cylindrical reed clarinet, conical sax, horn/trumpet brass, and hollow ocarina |
+
+### 2D Morphing Wavetable + Stereo Unison (`SynthMode.Wavetable`)
+6 built-in 16-frame procedural banks (`WavetableBank`: `Analog`, `Glass`, `Acid`, `Vocal`, `Metallic`, `Organ`, `Custom`) with envelope & LFO frame morphing (`wt_pos`, `wt_env`, `wt_lfo_rate`, `wt_lfo_depth`) and true stereo detuned unison (`wt_unison` `1..7`, `wt_detune`, `wt_spread`).
+
+| Signature | Notes |
+|---|---|
+| `Instrument wavetable_instrument(WavetableBank bank = .Analog, float pos = 0.35, int unison = 1, float detune = 12.0, float spread = 0.7)` | Custom morphing wavetable instrument |
+| `Instrument wt_supersaw()`, `wt_pad()`, `wt_bass()`, `wt_glass()`, `wt_organ()` | 7-voice supersaw, 5-voice glass pad, acid morph bass, PPG metallic pluck, drawbar organ |
+| `int add_wavetable_bank(float[] frames)` | Registers `N * 256` custom wavetable floats and returns a `wt_custom_id` for `WavetableBank.Custom` |
+
+### Granular Sample Cloud Synth (`SynthMode.Granular`)
+Up to 16 overlapping Hann-windowed stereo grains per voice over any loaded `audio.Sample`, pitch-tracked across the MIDI keyboard relative to C4 (`60`), with independent scan speed (`gran_speed = 0` freezes into an infinite drone).
+
+| Signature | Notes |
+|---|---|
+| `Instrument granular_instrument(Sample s, float pos = 0.2, float speed = 0.25, float grain_size = 0.09, float density = 18.0)` | Custom granular cloud over `s` (`gran_spray`, `gran_pitch_jitter`, `gran_spread`) |
+| `Instrument gran_cloud(Sample s)`, `gran_freeze(Sample s)` | Evolving stereo sample cloud & frozen infinite ethereal drone |
+
 ## Live Playing & Per-Track Mixer
 
 | Signature | Notes |
@@ -220,6 +250,16 @@ Every track (`>= 0`) and the master bus (`track = -1`, or `add_master_fx`) owns 
 | `Fx fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45)` | Quadrature stereo chorus (`fx_flanger(...)` preset uses shorter delay + higher feedback) |
 | `Fx fx_flanger(float rate = 0.35, float depth_ms = 2.0, float base_ms = 2.5, float feedback = 0.65, float mix = 0.50)` | Metallic jet stereo flanger |
 | `Fx fx_reverb(float room = 0.72, float damping = 0.40, float wet = 0.32, float pre_delay = 0.015, float low_cut = 120.0)` | Lazy-allocated per-track stereo Freeverb with pre-delay and input low-cut highpass |
+| `Fx fx_spatial(float x = 0, float y = 0, float z = 0, float ref_dist = 2, float max_dist = 40, float rolloff = 1, float doppler = 0)` | 3D spatializer: distance roll-off, air-absorption lowpass, rear head-shadow, ITD far-ear delay, and Doppler shift. Update live via `set_listener(...)` & `set_spatial_pos(track, fx_id, x, y, z)` |
+| `Fx fx_pitch(float semitones = 0, float cents = 0, float mix = 1.0)` | Dual-head crossfaded delay-line pitch shifter (`-24..+24` st) |
+| `Fx fx_shimmer(float room = 0.84, float damping = 0.35, float shimmer = 0.45, float semitones = 12, float wet = 0.38)` | Stereo Freeverb with pitch-shifted octave shimmer feedback loop |
+| `Fx fx_body(BodyKind kind = .AcousticGuitar, float mix = 1.0)` | Acoustic body & cab coloration (`AcousticGuitar`, `Cello`, `Cab4x12`, `Radio`, `Telephone`, `Underwater`) |
+| `Fx fx_tape(float wow = 0.35, float flutter = 0.25, float warmth = 0.50, float hiss = 0.12, float crackle = 0.08, float mix = 1.0)` | Lo-fi tape / vinyl: wow & flutter pitch drift, magnetic warmth, hiss, and crackle pops |
+| `Fx fx_transient(float attack_gain = 0.5, float sustain_gain = 0, float mix = 1.0)` | Independent drum attack punch and sustain body shaper (`-1..+1`) |
+| `Fx fx_limiter(float ceiling_db = -0.5, float release = 0.08, float gain_db = 0)` | 2.5 ms lookahead brickwall stereo limiter |
+| `Fx fx_formant(float vowel = 0, float shift = 0, float resonance = 0.82, float lfo_rate = 0, float lfo_depth = 0, float mix = 0.85)` | 3-band stereo vocal vowel morphing filter (`0=A, 1=E, 2=I, 3=O, 4=U`) + LFO |
+| `void set_listener(float x, float y, float z, float yaw = 0, float pitch = 0)` | Sets 3D listener pose (Y-up, yaw `0` faces `-Z` matching `sdl:g3d`) |
+| `void set_spatial_pos(int track, int fx_id, float x, float y, float z)` | Fast zero-allocation 3D source position update for `fx_spatial` |
 
 ## Wave Samples & Loops (WAV / OGG Vorbis)
 

@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (59) | 59 | 59 | 59 | 59 | 59 |
-| Programs (63) | 53 | 53 | 22 | 53 | 53 |
+| Programs (65) | 55 | 55 | 24 | 55 | 55 |
 
 ## Numbers
 
@@ -156,6 +156,8 @@ How many work:
 | `examples/synth/living.loki` | yes | yes | yes | yes | yes |
 | `examples/synth/percussion.loki` | yes | yes | yes | yes | yes |
 | `examples/synth/song.loki` | yes | yes | yes | yes | yes |
+| `examples/synth/soundscape.loki` | yes | yes | yes | yes | yes |
+| `examples/tracker/tracker.loki` | yes | yes | yes | yes | yes |
 | `examples/types/types.loki` | yes | yes | yes | yes | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/ui/ui_demo.loki` | yes | yes | yes | yes | yes |

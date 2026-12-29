@@ -62,7 +62,7 @@ loki/               the package (import it from your game)
   spawn.odin      spawn, worker threads, MessageQueue and message encoding
   module.odin     import: module loading, paths, collections
   asm/            loki:asm, x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter (package loki_asm)
-  audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, strings, percussion, motors, weather, voices (package loki_audio)
+  audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, wavetables, strings, winds, percussion, motors, weather, voices, grains (package loki_audio)
   csg/            loki:csg, solids that are cut, joined and collided with, and TrenchBroom maps (package loki_csg)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
@@ -98,6 +98,7 @@ examples/cli/     argument parsing, colours and widgets in a terminal
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
+examples/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
 examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom
@@ -1013,7 +1014,7 @@ defer loki_audio.shutdown()
 import "loki:audio";
 ```
 
-An unlimited-track dynamic music handler and synthesizer (analog, FM, plucked strings, drums, mallets, cymbals, motors, weather and voices) supporting WAV/OGG samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, analog resonant filtering, distortion, and stereo reverb. SDL only provides audio output and WAV decoding, and it mixes cleanly alongside `sdl:audio`.
+An unlimited-track dynamic music handler and synthesizer (analog, FM, wavetables, plucked strings, wind instruments, drums, mallets, cymbals, motors, weather, voices and clouds of grains) supporting WAV/OGG samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, analog resonant filtering, distortion, and stereo reverb. SDL only provides audio output and WAV decoding, and it mixes cleanly alongside `sdl:audio`.
 
 | Part | What it does |
 |---|---|
@@ -1021,6 +1022,8 @@ An unlimited-track dynamic music handler and synthesizer (analog, FM, plucked st
 | FM | four operators in eight algorithms, with `fm_epiano`, `fm_bass`, `fm_bell` and `fm_brass` ready to play |
 | Strings | plucked or bowed strings by physical modelling (Karplus-Strong): guitars, harp, bass, koto |
 | Percussion | struck skins, bars, plates and bells (`modal_kick`, `modal_marimba`), loose grains (`phisem_maraca`, `phisem_chimes`), hi-hats, ride and crash |
+| Winds | flute, clarinet, sax, brass and ocarina by physical modelling (`pipe_flute`...) |
+| Wavetables and grains | tables that morph, with up to seven voices in stereo (`wt_supersaw`, `wt_pad`), and any sample as a cloud of grains (`gran_cloud`, `gran_freeze`) |
 | Motors | cars, trucks, bikes, electric motors, jets, propellers and helicopters that follow `throttle(track, speed, load)` |
 | Weather | wind, rain, fire, streams, steam and surf, as strong as `throttle` says |
 | Voices | a choir, a solo, a robot or a monster, singing the vowels that `vowel` picks |
@@ -1029,7 +1032,7 @@ An unlimited-track dynamic music handler and synthesizer (analog, FM, plucked st
 | Filter | an analog-style 24 dB ladder low-pass, or 12 dB low-pass, band-pass and high-pass; cutoff in Hz, resonance, keyboard tracking |
 | Distortion | per track (`drive`), and on the whole mix (`master`) |
 | Reverb | a stereo Freeverb shared by all tracks, with a send level per instrument |
-| Effects | on any track, bus or the whole mix, in any order: drive, EQ, compressor with side-chain, bitcrusher, tremolo, phaser, filter, width, delay, chorus, flanger, reverb |
+| Effects | on any track, bus or the whole mix, in any order: drive, EQ, compressor with side-chain, bitcrusher, tremolo, phaser, filter, width, delay, chorus, flanger, reverb, place in 3D (`fx_spatial`), pitch, shimmer, body, tape, transients, limiter, formants |
 | Buses | `add_bus` or `route` let tracks play into another, to mix and process them together |
 | Samples and MIDI | `load_sample` (WAV, OGG), `load_midi` (`.mid`), and `midi_snippet("C4:1/4 E4:1/4 G4:1/2")` |
 | Music | named layers that stay in time with each other, `transition_to` another set on the next bar, and stingers on the next beat |

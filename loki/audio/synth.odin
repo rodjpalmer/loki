@@ -32,17 +32,20 @@ MODULE :: `
 // percussion, motors, weather, voices), effects and buses: wave samples/loops (WAV/OGG), Standard MIDI & inline MIDI snippets, dynamic
 // vertical layers & quantized transitions, analog resonant filter, distortion & reverb.
 
-enum Wave         { Square, Saw, Triangle, Sine, Noise, Table, Off }
-enum FilterMode   { LowPass24, LowPass12, BandPass, HighPass }
-enum Quantize     { Immediate, Beat, Bar }
-enum SynthMode    { Analog, FM, String, Modal, Particle, Cymbal, Motor, Air, Voice }
-enum ModalBody    { Membrane, Bar, Plate, Bell }
-enum ParticleKind { Shaker, Tambourine, Cabasa, Chimes, Rainstick }
-enum MotorKind    { Combustion, Electric, Turbine, Rotor }
-enum AirKind      { Wind, Rain, Fire, Stream, Steam, Surf }
-enum Vowel        { Ah, Eh, Ee, Oh, Oo, Mm }
-enum FxType       { Drive, Eq, Comp, Crush, Tremolo, Phaser, Filter, Width, Delay, Chorus, Reverb }
-enum DriveMode    { Tube, HardClip, Fuzz, Foldback }
+enum Wave          { Square, Saw, Triangle, Sine, Noise, Table, Off }
+enum FilterMode    { LowPass24, LowPass12, BandPass, HighPass }
+enum Quantize      { Immediate, Beat, Bar }
+enum SynthMode     { Analog, FM, String, Modal, Particle, Cymbal, Motor, Air, Voice, Pipe, Wavetable, Granular }
+enum ModalBody     { Membrane, Bar, Plate, Bell }
+enum ParticleKind  { Shaker, Tambourine, Cabasa, Chimes, Rainstick }
+enum MotorKind     { Combustion, Electric, Turbine, Rotor }
+enum AirKind       { Wind, Rain, Fire, Stream, Steam, Surf }
+enum Vowel         { Ah, Eh, Ee, Oh, Oo, Mm }
+enum PipeKind      { Flute, Clarinet, Sax, Brass, Ocarina }
+enum WavetableBank { Analog, Glass, Acid, Vocal, Metallic, Organ, Custom }
+enum FxType        { Drive, Eq, Comp, Crush, Tremolo, Phaser, Filter, Width, Delay, Chorus, Reverb, Spatial, Pitch, Shimmer, Body, Tape, Transient, Limiter, Formant }
+enum DriveMode     { Tube, HardClip, Fuzz, Foldback }
+enum BodyKind      { AcousticGuitar, Cello, Cab4x12, Radio, Telephone, Underwater }
 
 class Osc {
     Wave    wave;             // Square, Saw, Triangle, Sine, Noise, Table, Off
@@ -151,6 +154,35 @@ class Instrument {
     float   voice_growl;          // 0..1
     float   voice_choir;          // more singers, further apart (0..1)
     float   voice_drift;          // how much the pitch wanders (0: a robot)
+
+    // Physical Blown Pipe / Reed / Brass (SynthMode.Pipe)
+    PipeKind pipe_kind;           // Flute, Clarinet, Sax, Brass, Ocarina
+    float    pipe_breath;         // 0..1 breath noise mix
+    float    pipe_pressure;       // 0.1..1 blowing pressure / overblow drive
+    float    pipe_reed;           // 0..1 reed stiffness / jet offset / lip tension
+    float    pipe_damping;        // 0..1 bore reflection damping
+
+    // 2D Morphing Wavetable + Stereo Unison (SynthMode.Wavetable)
+    WavetableBank wt_bank;        // Analog, Glass, Acid, Vocal, Metallic, Organ, Custom
+    float         wt_pos;         // 0..1 base frame morph position
+    float         wt_env;         // -1..+1 amp-envelope morph sweep
+    float         wt_lfo_rate;    // Hz morph LFO rate
+    float         wt_lfo_depth;   // 0..1 morph LFO depth
+    int           wt_unison;      // 1..7 detuned stereo unison voices
+    float         wt_detune;      // 0..60 cents spread across unison voices
+    float         wt_spread;      // 0..1 stereo width of unison voices
+    int           wt_custom_id;   // handle from add_wavetable_bank() when wt_bank == .Custom
+
+    // Granular Sample Cloud Synth (SynthMode.Granular)
+    Sample  gran_sample;          // loaded audio.Sample source
+    int     gran_sample_id;       // fallback sample ID if gran_sample is null
+    float   gran_pos;             // 0..1 starting scan position in sample
+    float   gran_speed;           // -2..+2 playhead scan rate (0 = frozen infinite drone)
+    float   gran_size;            // 0.01..0.50 seconds per Hann grain
+    float   gran_density;         // 2..60 grains per second
+    float   gran_spray;           // 0..1 random position jitter
+    float   gran_pitch_jitter;    // 0..1 random per-grain semitone detune
+    float   gran_spread;          // 0..1 random stereo pan spread per grain
 
     // Amp ADSR (Analog, Motor, Air, Voice)
     float   attack;           // seconds to full level
@@ -264,6 +296,41 @@ class Fx {
     float      room;             // 0..1 room size
     float      pre_delay;        // 0..0.15 seconds pre-delay
     float      low_cut;          // Hz highpass on reverb input (keeps bass tight)
+
+    // 3D Spatializer (FxType.Spatial)
+    float      pos_x;            // world-space source X
+    float      pos_y;            // world-space source Y
+    float      pos_z;            // world-space source Z
+    float      ref_dist;         // full-volume reference distance
+    float      max_dist;         // distance at which attenuation reaches silence
+    float      rolloff;          // attenuation rolloff factor (default 1.0)
+    float      doppler;          // 0..2 Doppler pitch shift intensity
+
+    // Pitch Shifter & Shimmer Reverb (FxType.Pitch, FxType.Shimmer)
+    float      semitones;        // -24..+24 semitones (Shimmer default +12)
+    float      cents;            // -100..+100 cents fine shift
+    float      shimmer;          // 0..1 shimmer octave feedback amount
+
+    // Acoustic Body / Guitar Cab (FxType.Body)
+    BodyKind   body_kind;        // AcousticGuitar, Cello, Cab4x12, Radio, Telephone, Underwater
+
+    // Tape / Lo-Fi Vinyl (FxType.Tape)
+    float      wow;              // 0..1 slow pitch drift
+    float      flutter;          // 0..1 fast tape warble
+    float      warmth;           // 0..1 magnetic saturation & HF roll-off
+    float      hiss;             // 0..1 tape hiss floor
+    float      crackle;          // 0..1 vinyl crackle pops
+
+    // Transient Shaper (FxType.Transient)
+    float      attack_gain;      // -1..+1 punch boost/cut on transients
+    float      sustain_gain;     // -1..+1 body boost/cut on sustain
+
+    // Lookahead Limiter (FxType.Limiter)
+    float      ceiling_db;       // -24..0 dB brickwall ceiling (default -0.5)
+
+    // Formant Vowel Filter (FxType.Formant)
+    float      formant_vowel;    // 0=A, 1=E, 2=I, 3=O, 4=U continuous morph
+    float      formant_shift;    // -1..+1 octaves formant frequency shift
 }
 
 // --- Timbres & Oscillators (unlimited count) ---
@@ -340,6 +407,28 @@ extern Instrument voice_robot();
 extern Instrument voice_monster();
 extern void       throttle(int track, float speed, float load = 0.5, float seconds = 0.1);  // Motor, Air: speed or strength 0..1, and how hard it works
 extern void       vowel(int track, Vowel v, float seconds = 0.1);                           // Voice: move the mouth to another vowel
+
+// --- Physical Blown Pipe, Reed & Brass (SynthMode.Pipe) ---
+extern Instrument pipe_instrument(PipeKind kind = .Flute, float breath = 0.20, float pressure = 0.72, float reed = 0.50, float damping = 0.35);
+extern Instrument pipe_flute();                             // open-pipe concert flute
+extern Instrument pipe_clarinet();                          // warm odd-harmonic cylindrical reed clarinet
+extern Instrument pipe_sax();                               // expressive conical reed saxophone
+extern Instrument pipe_brass();                             // resonant lip-reed horn / trumpet
+extern Instrument pipe_ocarina();                           // soft hollow ocarina / panpipe
+
+// --- 2D Morphing Wavetable + Stereo Unison (SynthMode.Wavetable) ---
+extern Instrument wavetable_instrument(WavetableBank bank = .Analog, float pos = 0.35, int unison = 1, float detune = 12.0, float spread = 0.7);
+extern Instrument wt_supersaw();                            // wide 7-voice detuned stereo supersaw
+extern Instrument wt_pad();                                 // lush 5-voice morphing glass pad
+extern Instrument wt_bass();                                // squelchy morphing 3-voice acid bass
+extern Instrument wt_glass();                               // sparkling PPG metallic wavetable pluck
+extern Instrument wt_organ();                               // progressive drawbar wavetable organ
+extern int        add_wavetable_bank(float[] frames);       // registers N*256 custom morph frames; returns wt_custom_id
+
+// --- Granular Sample Cloud Synth (SynthMode.Granular) ---
+extern Instrument granular_instrument(Sample s, float pos = 0.2, float speed = 0.25, float grain_size = 0.09, float density = 18.0);
+extern Instrument gran_cloud(Sample s);                     // evolving stereo granular sample cloud
+extern Instrument gran_freeze(Sample s);                    // frozen infinite ethereal drone from any sample
 
 extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
 extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
@@ -429,6 +518,16 @@ extern Fx   fx_delay(float time_l = 0.375, float time_r = 0.375, float feedback 
 extern Fx   fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45);
 extern Fx   fx_flanger(float rate = 0.35, float depth_ms = 2.0, float base_ms = 2.5, float feedback = 0.65, float mix = 0.50);
 extern Fx   fx_reverb(float room = 0.72, float damping = 0.40, float wet = 0.32, float pre_delay = 0.015, float low_cut = 120.0);
+extern Fx   fx_spatial(float x = 0.0, float y = 0.0, float z = 0.0, float ref_dist = 2.0, float max_dist = 40.0, float rolloff = 1.0, float doppler = 0.0);
+extern Fx   fx_pitch(float semitones = 0.0, float cents = 0.0, float mix = 1.0);
+extern Fx   fx_shimmer(float room = 0.84, float damping = 0.35, float shimmer = 0.45, float semitones = 12.0, float wet = 0.38);
+extern Fx   fx_body(BodyKind kind = .AcousticGuitar, float mix = 1.0);
+extern Fx   fx_tape(float wow = 0.35, float flutter = 0.25, float warmth = 0.50, float hiss = 0.12, float crackle = 0.08, float mix = 1.0);
+extern Fx   fx_transient(float attack_gain = 0.5, float sustain_gain = 0.0, float mix = 1.0);
+extern Fx   fx_limiter(float ceiling_db = -0.5, float release = 0.08, float gain_db = 0.0);
+extern Fx   fx_formant(float vowel = 0.0, float shift = 0.0, float resonance = 0.82, float lfo_rate = 0.0, float lfo_depth = 0.0, float mix = 0.85);
+extern void set_listener(float x, float y, float z, float yaw = 0.0, float pitch = 0.0);
+extern void set_spatial_pos(int track, int fx_id, float x, float y, float z);
 
 extern int  add_fx(int track, Fx fx);                       // append FX to track (>= 0) or master (-1); returns fx_id
 extern void set_fx(int track, int fx_id, Fx fx);            // update parameters live without resetting delay/reverb state
@@ -499,6 +598,12 @@ shutdown :: proc() {
 	delete(syn.ks_lines)
 	delete(syn.cym_lines)
 	delete(syn.flows)
+	delete(syn.pipes)
+	delete(syn.grains)
+	for &cb in syn.wt_custom {
+		if cb.used do delete(cb.data, runtime.heap_allocator())
+	}
+	delete(syn.wt_custom)
 	delete(syn.sample_voices)
 	delete(syn.midi_players)
 	delete(syn.events)
@@ -553,6 +658,11 @@ Synth :: struct {
 	ks_lines:       [dynamic]KS_Line,
 	cym_lines:      [dynamic]Cymbal_Line,
 	flows:          [dynamic]Flow,
+	pipes:          [dynamic]Pipe_State,
+	grains:         [dynamic]Granular_State,
+	wt_banks:       [6]WT_Bank_Data,
+	wt_custom:      [dynamic]WT_Custom_Bank,
+	listener:       Listener_3D,
 	samples:        [dynamic]Sample_Data,
 	sample_voices:  [dynamic]Sample_Voice,
 	midi_clips:     [dynamic]Midi_Clip_Data,
@@ -610,6 +720,10 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.ks_lines       = make([dynamic]KS_Line, 0, 16, a)
 	s.cym_lines      = make([dynamic]Cymbal_Line, 0, 16, a)
 	s.flows          = make([dynamic]Flow, 0, 4, a)
+	s.pipes          = make([dynamic]Pipe_State, 0, 8, a)
+	s.grains         = make([dynamic]Granular_State, 0, 8, a)
+	s.wt_custom      = make([dynamic]WT_Custom_Bank, 1, 8, a) // 1-indexed
+	wt_init_builtin_banks(&s.wt_banks)
 	s.samples        = make([dynamic]Sample_Data, 0, 16, a)
 	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
 	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
@@ -707,6 +821,8 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	nv.ks_slot = -1
 	nv.cym_slot = -1
 	nv.flow_slot = -1
+	nv.pipe_slot = -1
+	nv.gran_slot = -1
 	voice_start(s, &nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 	nv.arp = tr.arp
 	append(&s.voices, nv)
@@ -818,6 +934,28 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "voice_growl", t.voice.growl)
 	set_f(v, "voice_choir", t.voice.choir)
 	set_f(v, "voice_drift", t.voice.drift)
+	loki.struct_set(v, "pipe_kind", loki.int_value(i64(t.pipe.kind)))
+	set_f(v, "pipe_breath", t.pipe.breath)
+	set_f(v, "pipe_pressure", t.pipe.pressure)
+	set_f(v, "pipe_reed", t.pipe.reed)
+	set_f(v, "pipe_damping", t.pipe.damping)
+	loki.struct_set(v, "wt_bank", loki.int_value(i64(t.wt.bank)))
+	set_f(v, "wt_pos", t.wt.pos)
+	set_f(v, "wt_env", t.wt.env_depth)
+	set_f(v, "wt_lfo_rate", t.wt.lfo_rate)
+	set_f(v, "wt_lfo_depth", t.wt.lfo_depth)
+	loki.struct_set(v, "wt_unison", loki.int_value(i64(t.wt.unison)))
+	set_f(v, "wt_detune", t.wt.detune)
+	set_f(v, "wt_spread", t.wt.spread)
+	loki.struct_set(v, "wt_custom_id", loki.int_value(i64(t.wt.custom_id)))
+	loki.struct_set(v, "gran_sample_id", loki.int_value(i64(t.gran.sample_id)))
+	set_f(v, "gran_pos", t.gran.pos)
+	set_f(v, "gran_speed", t.gran.speed)
+	set_f(v, "gran_size", t.gran.grain_size)
+	set_f(v, "gran_density", t.gran.density)
+	set_f(v, "gran_spray", t.gran.spray)
+	set_f(v, "gran_pitch_jitter", t.gran.pitch_jitter)
+	set_f(v, "gran_spread", t.gran.spread)
 	set_f(v, "attack", t.attack)
 	set_f(v, "decay", t.decay)
 	set_f(v, "sustain", t.sustain)
@@ -890,6 +1028,27 @@ make_fx_value :: proc(vm: ^loki.VM, sp: Fx_Spec) -> loki.Value {
 	set_f(v, "room", sp.room)
 	set_f(v, "pre_delay", sp.pre_delay)
 	set_f(v, "low_cut", sp.low_cut)
+	set_f(v, "pos_x", sp.pos_x)
+	set_f(v, "pos_y", sp.pos_y)
+	set_f(v, "pos_z", sp.pos_z)
+	set_f(v, "ref_dist", sp.ref_dist)
+	set_f(v, "max_dist", sp.max_dist)
+	set_f(v, "rolloff", sp.rolloff)
+	set_f(v, "doppler", sp.doppler)
+	set_f(v, "semitones", sp.semitones)
+	set_f(v, "cents", sp.cents)
+	set_f(v, "shimmer", sp.shimmer)
+	loki.struct_set(v, "body_kind", loki.int_value(i64(sp.body_kind)))
+	set_f(v, "wow", sp.wow)
+	set_f(v, "flutter", sp.flutter)
+	set_f(v, "warmth", sp.warmth)
+	set_f(v, "hiss", sp.hiss)
+	set_f(v, "crackle", sp.crackle)
+	set_f(v, "attack_gain", sp.attack_gain)
+	set_f(v, "sustain_gain", sp.sustain_gain)
+	set_f(v, "ceiling_db", sp.ceiling_db)
+	set_f(v, "formant_vowel", sp.formant_vowel)
+	set_f(v, "formant_shift", sp.formant_shift)
 	return v
 }
 
@@ -908,7 +1067,7 @@ fx_spec_of :: proc(v: loki.Value) -> Fx_Spec {
 		x, _ := loki.struct_field(v, name)
 		return loki.as_bool(x)
 	}
-	t := Fx_Type(clamp(iv(v, "type"), 0, i64(Fx_Type.Reverb)))
+	t := Fx_Type(clamp(iv(v, "type"), 0, i64(Fx_Type.Formant)))
 	sp := Fx_Spec{
 		type            = t,
 		bypass          = bv(v, "bypass"),
@@ -955,6 +1114,27 @@ fx_spec_of :: proc(v: loki.Value) -> Fx_Spec {
 		room            = clamp(f(v, "room"), 0, 1),
 		pre_delay       = clamp(f(v, "pre_delay"), 0, 0.15),
 		low_cut         = clamp(f(v, "low_cut"), 0, 1000.0),
+		pos_x           = f(v, "pos_x"),
+		pos_y           = f(v, "pos_y"),
+		pos_z           = f(v, "pos_z"),
+		ref_dist        = clamp(f(v, "ref_dist") if f(v, "ref_dist") > 0 else 2.0, 0.1, 100.0),
+		max_dist        = clamp(f(v, "max_dist") if f(v, "max_dist") > 0 else 40.0, 1.0, 2000.0),
+		rolloff         = clamp(f(v, "rolloff"), 0.0, 4.0),
+		doppler         = clamp(f(v, "doppler"), 0.0, 2.0),
+		semitones       = clamp(f(v, "semitones"), -24.0, 24.0),
+		cents           = clamp(f(v, "cents"), -100.0, 100.0),
+		shimmer         = clamp(f(v, "shimmer"), 0.0, 1.0),
+		body_kind       = Body_Kind(clamp(iv(v, "body_kind"), 0, i64(Body_Kind.Underwater))),
+		wow             = clamp(f(v, "wow"), 0, 1),
+		flutter         = clamp(f(v, "flutter"), 0, 1),
+		warmth          = clamp(f(v, "warmth"), 0, 1),
+		hiss            = clamp(f(v, "hiss"), 0, 1),
+		crackle         = clamp(f(v, "crackle"), 0, 1),
+		attack_gain     = clamp(f(v, "attack_gain"), -1.0, 1.0),
+		sustain_gain    = clamp(f(v, "sustain_gain"), -1.0, 1.0),
+		ceiling_db      = clamp(f(v, "ceiling_db"), -24.0, 0.0),
+		formant_vowel   = clamp(f(v, "formant_vowel"), 0.0, 4.0),
+		formant_shift   = clamp(f(v, "formant_shift"), -1.0, 1.0),
 	}
 	return sp
 }
@@ -1190,6 +1370,79 @@ bind_natives :: proc(vm: ^loki.VM) {
 	})
 	loki.vm_bind(vm, "loki_audio.cymbal_crash", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return make_instrument_value(vm, preset_cymbal_crash())
+	})
+	// Physical Blown Pipe, Reed & Brass
+	loki.vm_bind(vm, "loki_audio.pipe_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		kind := Pipe_Kind(clamp(a[0].i, 0, i64(Pipe_Kind.Ocarina)))
+		return make_instrument_value(vm, default_pipe_timbre(kind, num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+	})
+	loki.vm_bind(vm, "loki_audio.pipe_flute", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_pipe_flute())
+	})
+	loki.vm_bind(vm, "loki_audio.pipe_clarinet", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_pipe_clarinet())
+	})
+	loki.vm_bind(vm, "loki_audio.pipe_sax", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_pipe_sax())
+	})
+	loki.vm_bind(vm, "loki_audio.pipe_brass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_pipe_brass())
+	})
+	loki.vm_bind(vm, "loki_audio.pipe_ocarina", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_pipe_ocarina())
+	})
+	// 2D Morphing Wavetable + Stereo Unison
+	loki.vm_bind(vm, "loki_audio.wavetable_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		bank := Wavetable_Bank(clamp(a[0].i, 0, i64(Wavetable_Bank.Custom)))
+		return make_instrument_value(vm, default_wt_timbre(bank, num(a[1]), int(a[2].i), num(a[3]), num(a[4])))
+	})
+	loki.vm_bind(vm, "loki_audio.wt_supersaw", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_wt_supersaw())
+	})
+	loki.vm_bind(vm, "loki_audio.wt_pad", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_wt_pad())
+	})
+	loki.vm_bind(vm, "loki_audio.wt_bass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_wt_bass())
+	})
+	loki.vm_bind(vm, "loki_audio.wt_glass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_wt_glass())
+	})
+	loki.vm_bind(vm, "loki_audio.wt_organ", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_wt_organ())
+	})
+	bind(vm, "loki_audio.add_wavetable_bank", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sl := loki.as_slice(a[0])
+		nframes := len(sl) / WT_SIZE
+		if nframes <= 0 do return loki.int_value(0)
+		alloc := runtime.heap_allocator()
+		buf := make([]f32, nframes * WT_SIZE, alloc)
+		for k in 0 ..< len(buf) do buf[k] = f32(loki.as_float(sl[k]))
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		id := len(s.wt_custom)
+		append(&s.wt_custom, WT_Custom_Bank{used = true, frames = nframes, data = buf})
+		return loki.int_value(i64(id))
+	})
+	// Granular Sample Cloud Synth
+	loki.vm_bind(vm, "loki_audio.granular_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		v := make_instrument_value(vm, default_granular_timbre(sid, num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+		loki.struct_set(v, "gran_sample", a[0])
+		return v
+	})
+	loki.vm_bind(vm, "loki_audio.gran_cloud", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		v := make_instrument_value(vm, preset_gran_cloud(sid))
+		loki.struct_set(v, "gran_sample", a[0])
+		return v
+	})
+	loki.vm_bind(vm, "loki_audio.gran_freeze", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sid := handle_id(a[0])
+		v := make_instrument_value(vm, preset_gran_freeze(sid))
+		loki.struct_set(v, "gran_sample", a[0])
+		return v
 	})
 	bind(vm, "loki_audio.set_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		tr, ok := track_index(vm, a[0])
@@ -2089,6 +2342,56 @@ bind_natives :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "loki_audio.fx_reverb", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return make_fx_value(vm, default_fx_reverb(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4])))
 	})
+	loki.vm_bind(vm, "loki_audio.fx_spatial", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_spatial(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_pitch", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_pitch(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_shimmer", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_shimmer(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_body", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		bk := Body_Kind(clamp(a[0].i, 0, i64(Body_Kind.Underwater)))
+		return make_fx_value(vm, default_fx_body(bk, num(a[1])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_tape", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_tape(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_transient", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_transient(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_limiter", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_limiter(num(a[0]), num(a[1]), num(a[2])))
+	})
+	loki.vm_bind(vm, "loki_audio.fx_formant", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_fx_value(vm, default_fx_formant(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5])))
+	})
+	bind(vm, "loki_audio.set_listener", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		s := ensure_engine()
+		lock()
+		s.listener = Listener_3D{x = num(a[0]), y = num(a[1]), z = num(a[2]), yaw = num(a[3]), pitch = num(a[4])}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.set_spatial_pos", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		tr := int(a[0].i)
+		fx_id := int(a[1].i)
+		lock()
+		defer unlock()
+		chain := fx_chain_for(syn, tr)
+		if chain == nil do return {}
+		for &n in chain^ {
+			if n.id == fx_id && n.spec.type == .Spatial {
+				n.spec.pos_x = num(a[2])
+				n.spec.pos_y = num(a[3])
+				n.spec.pos_z = num(a[4])
+				break
+			}
+		}
+		return {}
+	})
 
 	bind(vm, "loki_audio.add_fx", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		tr := int(a[0].i)
@@ -2253,16 +2556,13 @@ bind_natives :: proc(vm: ^loki.VM) {
 	bind(vm, "loki_audio.set_offline", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		on := a[0].b
 		s := ensure_engine(open_audio = !on)
+		// SDL is called without our lock: its audio thread holds the device's lock while
+		// audio_callback waits for ours, so holding both here could hang
+		if on && s.stream != nil do _ = SDL.PauseAudioStreamDevice(s.stream)
 		lock()
 		s.offline = on
-		if s.stream != nil {
-			if on {
-				_ = SDL.PauseAudioStreamDevice(s.stream)
-			} else {
-				_ = SDL.ResumeAudioStreamDevice(s.stream)
-			}
-		}
 		unlock()
+		if !on && s.stream != nil do _ = SDL.ResumeAudioStreamDevice(s.stream)
 		if !on && s.stream == nil && !s.headless do open_audio_stream(s)
 		return {}
 	})
@@ -2634,6 +2934,54 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		choir  = clamp(f(v, "voice_choir"), 0, 1),
 		drift  = clamp(f(v, "voice_drift"), 0, 1),
 	}
+
+	// Physical Blown Pipe / Reed / Brass
+	pk2_v, _ := loki.struct_field(v, "pipe_kind")
+	p_pres := f(v, "pipe_pressure")
+	t.pipe = Pipe_Spec{
+		kind     = Pipe_Kind(clamp(loki.as_int(pk2_v), 0, i64(Pipe_Kind.Ocarina))),
+		breath   = clamp(f(v, "pipe_breath"), 0, 1),
+		pressure = clamp(p_pres if p_pres > 0 else 0.72, 0.1, 1.0),
+		reed     = clamp(f(v, "pipe_reed"), 0, 1),
+		damping  = clamp(f(v, "pipe_damping"), 0, 1),
+	}
+
+	// 2D Morphing Wavetable + Stereo Unison
+	wtb_v, _ := loki.struct_field(v, "wt_bank")
+	wtu_v, _ := loki.struct_field(v, "wt_unison")
+	wtc_v, _ := loki.struct_field(v, "wt_custom_id")
+	uni := int(loki.as_int(wtu_v))
+	t.wt = Wavetable_Spec{
+		bank      = Wavetable_Bank(clamp(loki.as_int(wtb_v), 0, i64(Wavetable_Bank.Custom))),
+		pos       = clamp(f(v, "wt_pos"), 0, 1),
+		env_depth = clamp(f(v, "wt_env"), -1, 1),
+		lfo_rate  = clamp(f(v, "wt_lfo_rate"), 0, 20),
+		lfo_depth = clamp(f(v, "wt_lfo_depth"), 0, 1),
+		unison    = clamp(uni if uni > 0 else 1, 1, WT_MAX_UNISON),
+		detune    = clamp(f(v, "wt_detune"), 0, 60),
+		spread    = clamp(f(v, "wt_spread"), 0, 1),
+		custom_id = int(loki.as_int(wtc_v)),
+	}
+
+	// Granular Sample Cloud Synth
+	gs_v, has_gs := loki.struct_field(v, "gran_sample")
+	gs_id := handle_id(gs_v) if (has_gs && gs_v.kind == .Struct) else 0
+	if gs_id <= 0 {
+		gid_v, _ := loki.struct_field(v, "gran_sample_id")
+		gs_id = int(loki.as_int(gid_v))
+	}
+	g_sz := f(v, "gran_size")
+	g_dn := f(v, "gran_density")
+	t.gran = Granular_Spec{
+		sample_id    = gs_id,
+		pos          = clamp(f(v, "gran_pos"), 0, 1),
+		speed        = clamp(f(v, "gran_speed"), -2, 2),
+		grain_size   = clamp(g_sz if g_sz > 0 else 0.09, 0.01, 0.5),
+		density      = clamp(g_dn if g_dn > 0 else 18.0, 2, 60),
+		spray        = clamp(f(v, "gran_spray"), 0, 1),
+		pitch_jitter = clamp(f(v, "gran_pitch_jitter"), 0, 1),
+		spread       = clamp(f(v, "gran_spread"), 0, 1),
+	}
 	return t
 }
 
@@ -2857,7 +3205,7 @@ render :: proc(out: []f32) {
 			tr.rev_send_acc = 0
 		}
 
-		// 5. Polyphonic synth voices -> per-track stereo bus
+		// 5. Polyphonic synth voices (mono & true stereo unison/granular) -> per-track stereo bus
 		for &v in s.voices {
 			if !v.active do continue
 			if v.track < 0 || v.track >= len(s.tracks) {
@@ -2865,14 +3213,12 @@ render :: proc(out: []f32) {
 				continue
 			}
 			tr := &s.tracks[v.track]
-			x := synth_voice_sample(s, &v, tr)
-			if x == 0 do continue
-			pan := tr.pan if tr.pan_set else v.timbre.pan
-			angle := (pan + 1) * math.PI / 4
-			tr.bus_l += x * math.cos(angle)
-			tr.bus_r += x * math.sin(angle)
+			vl, vr, send_x := synth_voice_render(s, &v, tr)
+			if vl == 0 && vr == 0 do continue
+			tr.bus_l += vl
+			tr.bus_r += vr
 			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else v.timbre.reverb
-			tr.rev_send_acc += x * rev_amt
+			tr.rev_send_acc += send_x * rev_amt
 		}
 
 		// 6. Wave sample & loop voices -> per-track stereo bus
