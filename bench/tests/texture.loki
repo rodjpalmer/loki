@@ -177,3 +177,64 @@ test "patterns moved by cells" {
     assert(same(still, moved) && !same(still, half));    // a whole cell further is the same again
     for (int y = 0; y < 64; y++) assert(apart(half, 0, y, still, 8, y) < 4);
 }
+
+// How far two pictures are apart, on average
+float changed(texture.Image a, texture.Image b) {
+    int sum = 0;
+    for (int i = 0; i < a.rgba.len; i++) sum += iabs(int(a.rgba[i]) - int(b.rgba[i]));
+    return float(sum) / float(a.rgba.len);
+}
+test "a loop ends where it starts" {
+    for (shiny.Named n : shiny.moving("all", 3)) {
+        texture.Maps start = texture.tile_maps(n.recipe, 32);
+        texture.Maps end = texture.tile_maps(n.recipe.at(1), 32);
+        assert(start.color.rgba == end.color.rgba && start.normal.rgba == end.normal.rgba && start.glow.rgba == end.glow.rgba, n.name);
+        // just before the end it is nearly there, so nothing jumps
+        texture.Maps near = texture.tile_maps(n.recipe.at(0.9995), 32);
+        texture.Maps half = texture.tile_maps(n.recipe.at(0.37), 32);
+        float far = changed(start.color, half.color) + changed(start.glow, half.glow);
+        assert(far > 0.3, n.name + " doesn't move");
+        assert(changed(start.color, near.color) + changed(start.glow, near.glow) < far * 0.35 + 0.1, n.name + " jumps");
+    }
+}
+test "tiles that move have no seam at any time" {
+    for (shiny.Named n : shiny.moving("all", 3)) for (float t : [0.21, 0.5, 0.83]) {
+        if (n.name == "control_panel") continue;    // square lamps, side by side: some have an edge there
+        texture.Image i = texture.tile(n.recipe.at(t), 48);
+        for (bool rows : [false, true]) assert(jumps(n.name, rows) || seamless(i, rows), format("{} at {}", n.name, t));
+    }
+}
+test "moving goes as far as a tile repeats" {
+    texture.Recipe r = texture.Recipe{ .layers = [texture.Layer{ .pattern = .Dots, .across = 4, .width = 0.5 }] };
+    // a regular pattern goes whole cells: halfway through one cell, half of one
+    texture.Image half = texture.tile(texture.Recipe{ .layers = [r.layers[0] with { shift_x = 0.5 }] }, 32);
+    texture.Recipe moving = r with { layers = [r.layers[0] with { move_x = 0.7 }] };     // rounded to 1
+    assert(moving.moves() && !r.moves() && same(texture.tile(moving.at(0.5), 32), half) && same(texture.tile(moving.at(3), 32), texture.tile(r, 32)));
+    // a random one a whole tile
+    texture.Layer noise = texture.Layer{ .pattern = .Grain, .across = 8 };
+    texture.Image quarter = texture.tile(texture.Recipe{ .layers = [noise with { move_y = 1, }], .time = 0.25 }, 8);
+    assert(same(quarter, texture.tile(texture.Recipe{ .layers = [noise with { shift_y = 2 }] }, 8)));
+}
+test "what churns keeps its brightness" {
+    texture.Recipe lights = texture.Recipe{ .layers = [texture.Layer{ .pattern = .Tiles, .across = 32, .per_cell = true, .churn = 1 }] };
+    for (float t : [0.0, 0.25, 0.5, 0.75]) {
+        texture.Image i = texture.tile(lights.at(t), 32);
+        int sum = 0;
+        for (int p = 0; p < i.rgba.len; p += 4) sum += int(i.rgba[p]);
+        assert(iabs(sum / 1024 - 128) < 10, format("{} at {}", sum / 1024, t));
+    }
+    // chunks still fit
+    texture.Recipe w = shiny.water(2).at(0.4);
+    texture.Image wide = texture.image(w, 64, 32);
+    texture.Image b = texture.chunk(w, 1, 0, 32);
+    for (int y = 0; y < 32; y++) assert(apart(wide, 40, y, b, 8, y) <= 3);
+}
+test "frames, pulses, and recipes keep their time" {
+    texture.Image[] f = texture.frames(shiny.plasma(), 16, 4);
+    assert(f.len == 4 && same(f[0], texture.tile(shiny.plasma(), 16)) && same(f[1], texture.tile(shiny.plasma().at(0.25), 16)) && !same(f[1], f[2]));
+    texture.Recipe r = texture.Recipe{ .layers = [texture.Layer{ .colors = [0xFFFFFF], .glow = 1, .pulse = 0.5 }] };
+    texture.Maps[] m = texture.frames_maps(r, 4, 2);
+    assert(m[0].glow.color(1, 1) == 0xFFFFFF && m[1].glow.color(1, 1) == 0x808080 && same(m[0].color, m[1].color));
+    texture.Recipe later = shiny.lava().at(0.5);
+    assert(later.vary(4).time == 0.5 && (later |> shiny.mossy(0.4)).time == 0.5 && (later |> shiny.posterize(4)).time == 0.5);
+}

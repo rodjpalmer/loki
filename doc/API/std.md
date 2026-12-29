@@ -267,6 +267,8 @@ import "std:shiny";
 
 Recipes and pipeable combinators for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
 
+About thirty of them move when they are shown with [`textures.animate`](sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `moving()` lists them. As still pictures they look as always.
+
 ### Ready-Made Recipes (6 Main Categories, 27 Sub-Categories)
 
 | Category | Sub-Categories & Recipes |
@@ -301,6 +303,7 @@ Pipe any recipe through combinators with `|>`: `shiny.bricks(4) |> shiny.mossy(0
 | `string[] subcategories(string main_cat)` | sub-category names for a main category (e.g. `"natural"` → 8 biomes) |
 | `Named[] category(string name, int seed = 0)` | all recipes in any main category or sub-category (`Named` has `name`, `recipe`) |
 | `texture.Recipe pick(string cat_or_sub, int seed = 0)` | deterministically picks a recipe from any category or sub-category |
+| `Named[] moving(string name = "all", int seed = 0)` | those of a category, a sub-category or `"all"` that move |
 | `Named[] all(int seed = 0)` | every unique recipe across all categories |
 | `string[] biomes()` | `["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"]` |
 | `BiomeSet biome(string name, int seed = 0)` | matched 4-texture kit `{ name, ground, cliff, detail, liquid }` for any biome or theme (`oldschool`, `industrial`, `cyberpunk`, `urban`) |

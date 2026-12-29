@@ -27,6 +27,7 @@ TEXTURE_MODULE :: `
 //     texture.Image a = texture.image(r, 640, 360);     // one picture
 //     texture.Image b = texture.tile(r, 256);           // repeats without a seam
 //     texture.Image c = texture.chunk(r, 5, -3, 128);   // a piece of an endless plane
+//     texture.Image[] d = texture.frames(r, 256, 16);   // its loop, for layers that move
 //
 // Ready-made recipes are in std:shiny; sdl:textures puts an Image on the screen.
 // Fields left at 0 mean the default in brackets.
@@ -80,6 +81,13 @@ struct Layer {
     float shift_y;      // moves the pattern downwards, in cells (still tiles cleanly)
     float angle;        // turns the pattern around the tile's middle, in degrees
 
+    // How it moves while the recipe's time goes from 0 to 1. The end always fits to the start.
+    float move_x, move_y;   // cells it goes in that time. Rounded so that a tile repeats: patterns with
+                            // something random in them go whole tiles, the others whole cells
+    float churn;            // whole turns of what is random in it: clouds boil, cells drift, lights of per_cell
+                            // go on and off. Rings run outwards, Conic turns, Plasma flows
+    float pulse;            // its glow fades by this much and comes back, 0..1. Only in the maps
+
     fn(float, float) -> float custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
 }
 
@@ -87,14 +95,22 @@ struct Recipe {
     Layer[] layers;     // painted in order, from black
     float relief;       // light from the top left on the heights: 1 is normal
     int   seed;
+    float time;         // for layers that move: 0..1 is one loop
 
     // the same with other random choices
-    Recipe vary(int new_seed) { return Recipe{ .layers = layers, .relief = relief, .seed = new_seed }; }
+    Recipe vary(int new_seed) { return Recipe{ .layers = layers, .relief = relief, .seed = new_seed, .time = time }; }
+    // the same at another time of its loop
+    Recipe at(float new_time) { return Recipe{ .layers = layers, .relief = relief, .seed = seed, .time = new_time }; }
+    // true if it looks different at other times
+    bool moves() {
+        for (Layer l : layers) if (l.move_x != 0 || l.move_y != 0 || l.churn != 0 || l.pulse != 0) return true;
+        return false;
+    }
     // the same with one more layer on top
     Recipe plus(Layer l) {
         Layer[] all = [x for x in layers];
         all.push(l);
-        return Recipe{ .layers = all, .relief = relief, .seed = seed };
+        return Recipe{ .layers = all, .relief = relief, .seed = seed, .time = time };
     }
 }
 
@@ -127,6 +143,18 @@ Image chunk(Recipe r, int cx, int cy, int size) { return make_image(r, size, siz
 Maps image_maps(Recipe r, int w, int h) { return make_maps(r, w, h, h, 0, 0, false); }
 Maps tile_maps(Recipe r, int size) { return make_maps(r, size, size, size, 0, 0, true); }
 Maps chunk_maps(Recipe r, int cx, int cy, int size) { return make_maps(r, size, size, size, cx, cy, false); }
+
+// Tiles that follow each other, the first after the last again.
+Image[] frames(Recipe r, int size, int count) {
+    Image[] out;
+    for (int i = 0; i < count; i++) out.push(tile(r.at(float(i) / float(count)), size));
+    return out;
+}
+Maps[] frames_maps(Recipe r, int size, int count) {
+    Maps[] out;
+    for (int i = 0; i < count; i++) out.push(tile_maps(r.at(float(i) / float(count)), size));
+    return out;
+}
 
 Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
     return Image{ .w = w, .h = h, .rgba = paint(r, w, h, unit, cx, cy, wraps, false) };
@@ -166,14 +194,14 @@ binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool 
                         l.warp, float(l.warp_across), float(l.seed), l.per_cell ? 1.0 : 0.0,
                         l.low, l.high, l.power, l.invert ? 1.0 : 0.0, float(l.steps), l.dither ? 1.0 : 0.0,
                         float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0, l.glow, l.dull,
-                        l.shift_x, l.shift_y, l.angle]) {
+                        l.shift_x, l.shift_y, l.angle, l.move_x, l.move_y, l.churn, l.pulse]) {
             numbers.push(n);
         }
     }
-    return render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed, maps);
+    return render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed, maps, r.time);
 }
 
-extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed, bool maps);
+extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed, bool maps, float time);
 `
 
 @(private="file")
@@ -187,7 +215,7 @@ Texture_Pattern :: enum {
 Texture_Blend :: enum { Mix, Multiply, Screen, Add, Overlay, Alpha }
 
 @(private="file")
-TEXTURE_NUMBERS :: 31
+TEXTURE_NUMBERS :: 35
 
 @(private="file")
 Texture_Layer :: struct {
@@ -212,6 +240,9 @@ Texture_Layer :: struct {
 	glow, dull:           f32,
 	shift_x, shift_y:     f32,
 	angle, cos_a, sin_a:  f32,
+	turn:                 f32,    // how far its random parts have gone round, 0..1
+	cos_t, sin_t:         f32,
+	dirs:                 Directions,
 	field:                []f64, // Custom: one value for each pixel, with a border
 }
 
@@ -243,31 +274,73 @@ wrapped :: #force_inline proc(cell, period: i64) -> i64 {
 	return cell %% period
 }
 
+// What a random value has become when its layer churns: it goes up and down
+// between 0 and 1. Half of them start upwards, so there are as many high ones at
+// any time.
+@(private="file")
+random_value :: #force_inline proc(l: ^Texture_Layer, x, y, px, py: i64) -> f32 {
+	h := texture_hash(wrapped(x, px), wrapped(y, py), l.seed ~ 0x3c6ef372)
+	r := unit_of(h)
+	if l.turn == 0 do return r
+	p := (r if h & 1 == 0 else 2 - r) + 2 * l.turn
+	if p >= 2 do p -= 2
+	return p if p < 1 else 2 - p
+}
+
+// The same for the place of something in its cell, smooth where it turns back.
+@(private="file")
+random_place :: #force_inline proc(l: ^Texture_Layer, h: u64) -> [2]f32 {
+	r := [2]f32{unit_of(h), unit_of(h << 24)}
+	if l.turn == 0 do return r
+	c := 1 - 2 * r
+	s := [2]f32{math.sqrt(max(1 - c.x * c.x, 0)), math.sqrt(max(1 - c.y * c.y, 0))}
+	if h & 1 == 0 do s.x = -s.x
+	if h & 2 == 0 do s.y = -s.y
+	return 0.5 - 0.5 * (c * l.cos_t - s * l.sin_t)
+}
+
+// The slopes that noise chooses from: eight directions of nearly the same
+// length, and for each of them four ways to turn when the layer churns.
+@(private="file")
+Directions :: [32][2]f32
+
+@(private="file")
+noise_directions :: proc(turn: f32) -> (out: Directions) {
+	dirs := [8][2]f32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, {-0.7071, 0.7071}, {0.7071, -0.7071}, {-0.7071, -0.7071}}
+	// not all alike, or after half a turn everything would be upside down
+	ways := [4]f32{1, -1, 1, 2}
+	for &d, i in out {
+		d = dirs[i / 4]
+		if turn == 0 do continue
+		s, c := math.sincos(turn * ways[i % 4] * math.TAU)
+		d = {d.x * c - d.y * s, d.x * s + d.y * c}
+	}
+	return
+}
+
 // Gradient noise, about -1..1
 @(private="file")
-lattice_noise :: proc(x, y: Place, px, py: i64, seed: u64) -> f32 {
-	corner :: #force_inline proc(cx, cy: i64, dx, dy: f32, seed: u64) -> f32 {
-		// eight directions of nearly the same length
-		@(static, rodata) dirs := [8][2]f32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, {-0.7071, 0.7071}, {0.7071, -0.7071}, {-0.7071, -0.7071}}
-		d := dirs[texture_hash(cx, cy, seed) >> 61]
+lattice_noise :: proc(dirs: ^Directions, x, y: Place, px, py: i64, seed: u64) -> f32 {
+	corner :: #force_inline proc(dirs: ^Directions, cx, cy: i64, dx, dy: f32, seed: u64) -> f32 {
+		d := dirs[texture_hash(cx, cy, seed) >> 59]
 		return d.x * dx + d.y * dy
 	}
 	x0, x1 := wrapped(x.cell, px), wrapped(x.cell + 1, px)
 	y0, y1 := wrapped(y.cell, py), wrapped(y.cell + 1, py)
 	u := x.at * x.at * x.at * (x.at * (x.at * 6 - 15) + 10)
 	v := y.at * y.at * y.at * (y.at * (y.at * 6 - 15) + 10)
-	a := math.lerp(corner(x0, y0, x.at, y.at, seed), corner(x1, y0, x.at - 1, y.at, seed), u)
-	b := math.lerp(corner(x0, y1, x.at, y.at - 1, seed), corner(x1, y1, x.at - 1, y.at - 1, seed), u)
+	a := math.lerp(corner(dirs, x0, y0, x.at, y.at, seed), corner(dirs, x1, y0, x.at - 1, y.at, seed), u)
+	b := math.lerp(corner(dirs, x0, y1, x.at, y.at - 1, seed), corner(dirs, x1, y1, x.at - 1, y.at - 1, seed), u)
 	return math.lerp(a, b, v) * 1.5
 }
 
 // Levels of detail, each twice as fine: whole cells again, so it still tiles.
 @(private="file")
-fractal :: proc(pattern: Texture_Pattern, x, y: Place, px, py: i64, octaves: int, gain: f32, seed: u64) -> f32 {
+fractal :: proc(dirs: ^Directions, pattern: Texture_Pattern, x, y: Place, px, py: i64, octaves: int, gain: f32, seed: u64) -> f32 {
 	x, y, px, py, seed := x, y, px, py, seed
 	sum, strength, total: f32 = 0, 1, 0
 	for _ in 0 ..< octaves {
-		n := lattice_noise(x, y, px, py, seed)
+		n := lattice_noise(dirs, x, y, px, py, seed)
 		#partial switch pattern {
 		case .Ridged: n = 1 - min(abs(n) * 1.6, 1); n *= n
 		case .Billow: n = min(abs(n) * 1.6, 1)
@@ -319,13 +392,10 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		wpy := l.warp_down if wraps else 0
 		wx := place(cx * l.warp_across, u * f32(l.warp_across))
 		wy := place(cy * l.warp_down, v * f32(l.warp_down))
-		bend.x = (fractal(.Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x51ed270b) - 0.5) * 2 * l.warp
-		bend.y = (fractal(.Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x2545f491) - 0.5) * 2 * l.warp
+		bend.x = (fractal(&l.dirs, .Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x51ed270b) - 0.5) * 2 * l.warp
+		bend.y = (fractal(&l.dirs, .Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x2545f491) - 0.5) * 2 * l.warp
 		x = place(x.cell, x.at + bend.x)
 		y = place(y.cell, y.at + bend.y)
-	}
-	random :: #force_inline proc(x, y, px, py: i64, seed: u64) -> f32 {
-		return unit_of(texture_hash(wrapped(x, px), wrapped(y, py), seed ~ 0x3c6ef372))
 	}
 
 	// distances are in rows, also where cells aren't square
@@ -336,11 +406,11 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 	case .Solid:
 		return 1
 	case .Noise, .Ridged, .Billow:
-		return fractal(l.pattern, x, y, px, py, l.octaves, l.gain, l.seed)
+		return fractal(&l.dirs, l.pattern, x, y, px, py, l.octaves, l.gain, l.seed)
 	case .Grain:
-		return random(x.cell, y.cell, px, py, l.seed)
+		return random_value(l, x.cell, y.cell, px, py)
 	case .Checker:
-		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		// a product of soft edges keeps the lines between squares a pixel wide
 		wave :: #force_inline proc(p: Place, pixel: f32) -> f32 {
 			d := min(p.at, 1 - p.at)
@@ -353,7 +423,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		p := place(cx * l.across + cy * l.down, u * f32(l.across) + v * f32(l.down) + l.shift_x + l.shift_y + bend.x)
 		if l.per_cell {
 			period := math.gcd(abs(l.across), abs(l.down)) if wraps else 0
-			return random(p.cell, 0, period, 0, l.seed)
+			return random_value(l, p.cell, 0, period, 0)
 		}
 		#partial switch l.pattern {
 		case .Waves: return 0.5 + 0.5 * math.sin(p.at * math.TAU)
@@ -368,39 +438,39 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		d := math.sqrt((x.at - 0.5) * (x.at - 0.5) + (y.at - 0.5) * (y.at - 0.5))
 		return clamp(1 - d * 2, 0, 1)
 	case .Conic:
-		return clamp(math.atan2(y.at - 0.5, x.at - 0.5) / math.TAU + 0.5, 0, 1)
+		v := clamp(math.atan2(y.at - 0.5, x.at - 0.5) / math.TAU + 0.5, 0, 1)
+		return v if l.turn == 0 else v + l.turn - math.floor(v + l.turn)
 	case .Xor:
 		return f32((int(x.at * 256) ~ int(y.at * 256)) & 255) / 255
 	case .Plasma:
 		a, b := x.at * math.TAU, y.at * math.TAU
-		s := math.sin(a) + math.sin(b * 2 + 1) + math.sin(a + b + 2) + math.sin(a * 2 + 1.5 * math.sin(b))
+		t := l.turn * math.TAU
+		s := math.sin(a + t) + math.sin(b * 2 + 1 - t) + math.sin(a + b + 2 + t) + math.sin(a * 2 - t + 1.5 * math.sin(b + t))
 		return 0.5 + s / 8
 	case .Tiles, .Bricks:
 		if l.pattern == .Bricks && y.cell %% 2 == 1 do x = place(x.cell, x.at + 0.5)
-		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		d := min(min(x.at, 1 - x.at) * aspect, min(y.at, 1 - y.at)) - or_default(l.width, 0.1) / 2
 		return edge(d, l.soft, pixel)
 	case .Dots:
-		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		wide := or_default(l.width, 0.5)
 		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
 		room := max(1 - wide, 0) * l.jitter
-		mx := 0.5 + (unit_of(h) - 0.5) * room
-		my := 0.5 + (unit_of(h << 24) - 0.5) * room
-		d := math.sqrt((x.at - mx) * (x.at - mx) * aspect * aspect + (y.at - my) * (y.at - my))
+		m := 0.5 + (random_place(l, h) - 0.5) * room
+		d := math.sqrt((x.at - m.x) * (x.at - m.x) * aspect * aspect + (y.at - m.y) * (y.at - m.y))
 		return edge(wide / 2 - d, l.soft, pixel)
 	case .Rings:
-		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
 		room := 0.35 * l.jitter
-		mx := 0.5 + (unit_of(h) - 0.5) * room
-		my := 0.5 + (unit_of(h << 24) - 0.5) * room
-		d := math.sqrt((x.at - mx) * (x.at - mx) * aspect * aspect + (y.at - my) * (y.at - my))
+		m := 0.5 + (random_place(l, h) - 0.5) * room
+		d := math.sqrt((x.at - m.x) * (x.at - m.x) * aspect * aspect + (y.at - m.y) * (y.at - m.y))
 		bound := 0.5 - room * 0.5
 		if d > bound + max(l.soft, pixel) do return 0
 		rings := f32(l.octaves)
 		wide := or_default(l.width, 0.5)
-		phase := (d / max(bound, 1e-4)) * rings
+		phase := (d / max(bound, 1e-4)) * rings - l.turn // they run outwards
 		frac := phase - math.floor(phase)
 		ring_v := edge(wide / 2 - abs(frac - 0.5), l.soft, pixel * rings * 2)
 		return ring_v * edge(bound - d, max(l.soft * 0.25, pixel), pixel)
@@ -409,7 +479,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		middle :: #force_inline proc(l: ^Texture_Layer, cx, cy, px, py: i64) -> [2]f32 {
 			if l.pattern == .Hexagons do return {0.5 if cy %% 2 == 0 else 1, 0.5}
 			h := texture_hash(wrapped(cx, px), wrapped(cy, py), l.seed)
-			return {0.5 + (unit_of(h) - 0.5) * l.jitter, 0.5 + (unit_of(h << 24) - 0.5) * l.jitter}
+			return 0.5 + (random_place(l, h) - 0.5) * l.jitter
 		}
 		best := f32(1e9)
 		bx, by: i64
@@ -422,7 +492,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 				if q < best { best = q; bx = i; by = j; to = d }
 			}
 		}
-		if l.per_cell do return random(x.cell + bx, y.cell + by, px, py, l.seed)
+		if l.per_cell do return random_value(l, x.cell + bx, y.cell + by, px, py)
 		if l.pattern == .Cells do return clamp(1 - math.sqrt(best), 0, 1)
 		// the nearest border: halfway to another middle
 		border := f32(1e9)
@@ -632,6 +702,52 @@ texture_maps :: proc(job: ^Texture_Job, out: []u8, x, y: int, relief: f32) {
 	normal[3], glow[3] = u8(s.a * 255 + 0.5), 255
 }
 
+// Moves a layer to its place at a time of the loop. At 0 and 1 all is as if
+// it didn't move, on tiles bit for bit.
+@(private="file")
+texture_move :: proc(l: ^Texture_Layer, move_x, move_y, churn, pulse, time: f32) {
+	time := time - math.floor(time)
+	l.turn, l.cos_t, l.sin_t = 0, 1, 0
+	if time != 0 {
+		step_x, step_y := texture_steps(l)
+		l.shift_x += whole_steps(move_x, step_x) * time
+		l.shift_y += whole_steps(move_y, step_y) * time
+		l.turn = whole_steps(churn, 1) * time
+		l.turn -= math.floor(l.turn)
+		l.sin_t, l.cos_t = math.sincos(l.turn * math.TAU)
+		l.glow *= 1 - clamp(pulse, 0, 1) * (0.5 - 0.5 * math.cos(time * math.TAU))
+	}
+	l.dirs = noise_directions(l.turn)
+}
+
+// After how many cells a pattern on a tile is the same again
+@(private="file")
+texture_steps :: proc(l: ^Texture_Layer) -> (x, y: f32) {
+	random := l.per_cell
+	#partial switch l.pattern {
+	case .Noise, .Ridged, .Billow, .Grain, .Cells, .Cracks, .Truchet, .Circuit: random = true
+	case .Dots, .Rings: random ||= l.jitter != 0
+	case .Stripes, .Waves, .Ramp:
+		n := f32(math.gcd(abs(l.across), abs(l.down))) if random else 1
+		return n, n
+	}
+	if random do return f32(l.across), f32(l.down)
+	#partial switch l.pattern {
+	case .Checker:           return 2, 2
+	case .Bricks, .Hexagons: return 1, 2
+	}
+	return 1, 1
+}
+
+// To the nearest number of steps, but what moves goes at least one.
+@(private="file")
+whole_steps :: proc(v, step: f32) -> f32 {
+	if v == 0 do return 0
+	n := math.round(v / step)
+	if n == 0 do n = math.sign(v)
+	return n * step
+}
+
 @(private)
 register_texture :: proc(vm: ^VM) {
 	vm_add_module(vm, "loki:texture", TEXTURE_MODULE)
@@ -640,7 +756,7 @@ register_texture :: proc(vm: ^VM) {
 		numbers, colors, fields := floats(a[0]), floats(a[1]), floats(a[2])
 		w, h, unit := int(a[3].i), int(a[4].i), int(a[5].i)
 		cx, cy, wraps, relief, seed := a[6].i, a[7].i, a[8].b, f32(a[9].f), u64(a[10].i)
-		maps := a[11].b
+		maps, time := a[11].b, f32(a[12].f)
 		if w < 1 || h < 1 || w > 16384 || h > 16384 || w * h > 64 * 1024 * 1024 {
 			vm_raise(vm, "texture: a picture can't be %d x %d pixels", w, h)
 			return {}
@@ -707,6 +823,7 @@ register_texture :: proc(vm: ^VM) {
 				l.cos_a = math.cos(rad)
 				l.sin_a = math.sin(rad)
 			}
+			texture_move(&l, f32(n[31]), f32(n[32]), f32(n[33]), f32(n[34]), time)
 			if first := int(n[24]); l.pattern == .Custom && first >= 0 do l.field = fields[first:][:row * (h + 2)]
 		}
 

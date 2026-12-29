@@ -8,6 +8,8 @@ int probe() {
     ] };
     texture.Image t = texture.tile(r, 8);
     if (t.color(1, 1) != 0xFF8000 || t.color(6, 1) != 0 || t.alpha(1, 1) != 255 || t.alpha(1, 6) != 0) return 1;
+    texture.Image[] loop = texture.frames(shiny.water(7), 16, 4);
+    if (loop[0].rgba != texture.tile(shiny.water(7), 16).rgba || loop[1].rgba == loop[0].rgba || shiny.stone().moves()) return 7;
     texture.Recipe stone = shiny.stone(7);
     if (texture.chunk(stone, 3, -2, 32).rgba != texture.chunk(shiny.stone().vary(7), 3, -2, 32).rgba) return 2;
     if (texture.chunk(stone, 3, -2, 32).rgba == texture.chunk(stone, 4, -2, 32).rgba) return 3;

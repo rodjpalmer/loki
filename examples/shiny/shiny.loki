@@ -7,6 +7,7 @@
 //   Tab        cycle main category (natural, oldschool, built, industrial, cyberpunk, decals, all)
 //   [ / ]      cycle sub-category inside the current main category
 //   1 / 2 / 3  gallery / repeating tile / endless plane
+//   What moves (water, lava, neon, screens...) moves in the tile view, and has a > before its name.
 //   Space      new seed    Arrows / drag  move    Esc  leave
 
 import "sdl:textures";
@@ -27,7 +28,8 @@ int           main_idx = 0;     // starts on "natural"
 int           sub_idx  = -1;    // -1 = all in main category, 0..n-1 = sub-category
 shiny.Named[] recipes;
 Texture[]     small;
-Texture       large;
+textures.Animation large;       // the chosen one, as a tile
+float         now = 0;
 Piece[]       pieces;
 Show          show = Show.Gallery;
 int           chosen = 0;
@@ -87,8 +89,8 @@ void! make_gallery() {
 void! choose(int i) {
     if (recipes.len == 0) return;
     chosen = (i + recipes.len) % recipes.len;
-    if (large != null) free_texture(large);
-    large = try textures.tile(recipes[chosen].recipe, 256);
+    if (large != null) large.free();
+    large = try textures.animate(recipes[chosen].recipe, 256, 32, 3.0, true);
     forget_pieces();
 }
 
@@ -110,6 +112,8 @@ void! step_sub(int dir) {
 }
 
 bool! frame(float dt) {
+    now += dt;
+    if (large != null) try large.more();        // the other frames, painted by a thread
     while (poll_event(ev)) {
         switch (ev.type) {
             case .Quit: return false;
@@ -180,7 +184,7 @@ void draw_gallery() {
         }
         draw_texture(small[i], px, py, size, size);
         set_color(220, 220, 235, 255);
-        draw_text(recipes[i].name, px, py + size + 5);
+        draw_text((recipes[i].recipe.moves() ? "> " : "") + recipes[i].name, px, py + size + 5);
     }
     label(active_header());
 }
@@ -188,7 +192,7 @@ void draw_gallery() {
 void draw_tiles() {
     float left = -wrap(x, 0, 256);
     for (float py = -wrap(y, 0, 256); py < float(window_height()); py += 256) {
-        for (float px = left; px < float(window_width()); px += 256) draw_texture(large, px, py, 256, 256);
+        for (float px = left; px < float(window_width()); px += 256) draw_texture(large.at(now).color, px, py, 256, 256);
     }
     label("tile: " + recipes[chosen].name + "  [" + active_cat_name() + "]  (1: gallery, 3: endless)");
 }

@@ -6,7 +6,7 @@ A game can make its textures when it starts, and ship without image files. Three
 - [`loki:texture`](../API/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 
-`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile and as an endless plane. These games paint everything they show:
+`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile (which moves, if it can) and as an endless plane. These games paint everything they show:
 
 - `examples/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
 - `examples/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:shiny`.
@@ -128,6 +128,53 @@ What each part of a level takes from a set is up to the game. Three things to kn
 - Recipes with a `glow` in a layer look best with their glow map (`textures.maps`, or `tile_maps` for an atlas).
 
 Free the old textures only after no material uses them any more. `examples/noise_fly/sets.loki` and `examples/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:shiny` can't be forgotten.
+
+## Textures that Move
+
+Layers have `move_x`, `move_y`, `churn` and `pulse`, and water, lava, neon and others in `std:shiny` use them. Paint the loop ahead, then show the frame of now:
+
+```c
+import "sdl:textures";
+import "loki:texture";
+import "std:shiny";
+
+Event ev = {};
+textures.Animation lava;
+textures.Animation sign;
+float now = 0;
+
+texture.Recipe arrows() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [0x101018] },
+        texture.Layer{ .pattern = .Stripes, .across = 4, .down = 4, .colors = [0xFFB020], .move_x = 1 },    // one stripe further in a loop
+    ] };
+}
+
+bool! init() {
+    try window_open("Moving", 640, 320);
+    lava = try textures.animate(shiny.lava(), 256, 32, 4.0, true);      // 32 frames in 4 seconds, painted later
+    sign = try textures.animate(arrows(), 64);                          // 16 frames in 2 seconds, painted now
+    return true;
+}
+
+bool! frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    now += dt;
+    try lava.more();        // another thread paints: this only takes what is done
+    draw_texture(lava.at(now).color, 0, 0, 320, 320);
+    draw_texture(sign.at(now).color, 320, 0, 320, 320);
+    present();
+    return true;
+}
+
+void shutdown() { lava.free(); sign.free(); }
+```
+
+- **Motion is painted, not computed while drawing.** It costs memory: a frame of 256 x 256 takes about 0.6 MB, with all three maps 1.8 MB. 256 pixels are enough for most.
+- **Count and seconds** go together. Quick motion wants 10 frames a second or more; water that churns slowly is fine with 8.
+- **In 3D** use `animate_maps`, and put `at(now)` into the material before drawing: `m.texture = f.color; m.normal_map = f.normal; m.glow_map = f.glow;`. `slide_u` and `slide_v` of the material still work, and move smoothly at any frame rate. `move` in `examples/noise_fly/look.loki` does this for a whole world.
+- **An atlas** can't use `Animation`, as its tiles are put together. `Easel` in `examples/daft/blocks.loki` paints only the tiles that move again, in a thread.
+- For anything that is random, `churn` looks more alive than `move_x`.
 
 ## In 3D
 

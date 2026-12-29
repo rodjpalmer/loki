@@ -34,6 +34,7 @@ struct Spec {
 class Skin {
     g3d.Material simple;        // light and shadow are painted into its picture
     g3d.Material rich;          // bumps and glow are maps, for the lights of the scene
+    textures.Animation rich_loop, simple_loop;      // of recipes that move, or null
     Skin         over;          // laid over this one, if that has holes; or null
     g3d.Material get() { return fancy ? rich : simple; }
 }
@@ -45,6 +46,8 @@ int       chosen = -1;          // the set of sets.loki whose textures are worn,
 sets.Set  worn;                 // that set, or for a world of its own what fits it
 Tint[]    map_colors;           // of a set, for the map: land, ground, detail, liquid, walls
 Texture[] painted;              // all of the world's textures
+Skin[]    moving;               // the skins with loops
+const int LOOP_SIZE = 256;      // pixels of a frame: there are many
 
 // Every layer of it shines by itself.
 texture.Recipe shining(texture.Recipe r, float glow) {
@@ -108,9 +111,9 @@ texture.Recipe ground_detail() {
 
 texture.Recipe water_detail() {
     return texture.Recipe{ .seed = 8801, .relief = 0.6, .layers = [
-        shiny.clouded(4, [0xA8CAE0, 0xD0E8F6]) with { height = 0.05 },
-        texture.Layer{ .pattern = .Waves, .across = 2, .down = 9, .warp = 1.4, .warp_across = 4, .colors = [0x98C0DC, 0xE8F6FF], .amount = 0.4, .height = 0.03 },
-        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.02, .soft = 0.3, .warp = 0.9, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.55 },
+        shiny.clouded(4, [0xA8CAE0, 0xD0E8F6]) with { height = 0.05, churn = 1 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 9, .churn = 1, .move_y = 1, .warp = 1.4, .warp_across = 4, .colors = [0x98C0DC, 0xE8F6FF], .amount = 0.4, .height = 0.03 },
+        texture.Layer{ .pattern = .Cracks, .across = 7, .churn = 1, .width = 0.02, .soft = 0.3, .warp = 0.9, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.55 },
     ] };
 }
 
@@ -119,15 +122,30 @@ texture.Recipe water_detail() {
 texture.Recipe street(int seed) {
     texture.Recipe r = shiny.asphalt(seed) |> shiny.tinted(0x8078B0, 0.8) |> shiny.wet(0.75, seed) |> shiny.wet(0.65, seed);
     texture.Layer[] neon = shiny.neon_grid(0xFF2CC8, 0x0A0518, 8).layers;
-    for (int i = 1; i < neon.len; i++) r = r.plus(neon[i]);     // without its own ground
+    for (int i = 1; i < neon.len; i++) r = r.plus(neon[i] with { pulse = 0 });     // without its own ground, and steady
     return r;
 }
 
 Skin! make_skin(Spec s) {
-    g3d.Material simple = g3d.textured(try keep(try textures.tile(s.recipe, s.size)));
+    Skin out = Skin{};
+    Texture flat;
+    textures.Maps maps;
+    if (s.recipe.moves()) {
+        // liquids take their time. The other frames are painted while the game runs: see move()
+        bool slow = worn.liquid != .Dry && s.recipe.layers[0].churn != 0;
+        int count = slow ? 32 : 24;
+        out.rich_loop   = try textures.animate_maps(s.recipe, LOOP_SIZE, count, slow ? 4.0 : 2.4, true);
+        out.simple_loop = try textures.animate(s.recipe, LOOP_SIZE, count, slow ? 4.0 : 2.4, true);
+        maps = out.rich_loop.at(0);
+        flat = out.simple_loop.at(0).color;
+        moving.push(out);
+    } else {
+        flat = try keep(try textures.tile(s.recipe, s.size));
+        maps = try textures.maps(s.recipe, s.size);
+        try keep(maps.color); try keep(maps.normal); try keep(maps.glow);
+    }
+    g3d.Material simple = g3d.textured(flat);
     simple.unlit = s.bright;
-    textures.Maps maps = try textures.maps(s.recipe, s.size);
-    try keep(maps.color); try keep(maps.normal); try keep(maps.glow);
     g3d.Material rich = g3d.mapped(maps.color, maps.normal, maps.glow);
     rich.reflect = s.reflect;
     rich.blur    = s.blur;
@@ -140,7 +158,30 @@ Skin! make_skin(Spec s) {
         m.shininess = (s.shininess > 0) ? s.shininess : 24.0;
         if (s.a > 0) m.a = s.a;
     }
-    return Skin{ .simple = simple, .rich = rich };
+    out.simple = simple;
+    out.rich = rich;
+    return out;
+}
+
+// Shows the frame of now in every material that moves.
+void! move(float now) {
+    for (Skin s : moving) {
+        textures.Animation loop = fancy ? s.rich_loop : s.simple_loop;
+        try loop.more();
+        textures.Maps m = loop.at(now);
+        g3d.Material on = s.get();
+        on.texture = m.color;
+        if (!fancy) continue;
+        on.normal_map = m.normal;
+        on.glow_map = m.glow;
+    }
+}
+
+void free_painted() {
+    for (Texture t : painted) free_texture(t);
+    painted.clear();
+    for (Skin s : moving) { s.rich_loop.free(); s.simple_loop.free(); }
+    moving.clear();
 }
 
 Texture! keep(Texture t) {
@@ -232,8 +273,7 @@ sets.Set own(int theme) {
 
 // Paints everything for this world.
 void! dress(int theme, int seed) {
-    for (Texture t : painted) free_texture(t);
-    painted.clear();
+    free_painted();
     skins.clear();
     map_colors.clear();
     worn = (chosen >= 0) ? sets.table()[chosen] : own(theme);
@@ -642,8 +682,7 @@ float ice = 0.0;
 
 void shutdown() {
     heal();
-    for (Texture t : painted) free_texture(t);
-    painted.clear();
+    free_painted();
     if (sky_picture != null) free_texture(sky_picture);
     if (sky_next != null)    free_texture(sky_next);
     if (frost != null)       free_texture(frost);

@@ -184,8 +184,8 @@ texture.Recipe tile_recipe(int tile) {
             ], 9);
         case T_WATER:
             return made_of([
-                mottled(2, [0x2A74BC, 0x3088CC, 0x3C9ADC]),
-                texture.Layer{ .pattern = .Cracks, .across = 3, .width = 0.02, .soft = 0.3, .warp = 0.5, .power = 3, .steps = 4, .colors = [0xA8E4FF], .amount = 0.6 },
+                mottled(2, [0x2A74BC, 0x3088CC, 0x3C9ADC]) with { churn = 1 },
+                texture.Layer{ .pattern = .Cracks, .across = 3, .churn = 1, .width = 0.02, .soft = 0.3, .warp = 0.5, .power = 3, .steps = 4, .colors = [0xA8E4FF], .amount = 0.6 },
             ], 10, 0);
         case T_BEDROCK:
             return made_of([
@@ -407,34 +407,87 @@ int brightest(int color) {
     return ((r * 255 / most) << 16) | ((g * 255 / most) << 8) | (b * 255 / most);
 }
 
-// All tiles in one picture, of a set or (-1) the game's own.
-Atlas dress(int set, int seed = 3) {
-    worn = set;
-    tile_names.clear();
-    texture.Image[] pictures;
-    if (set < 0) {
-        tile_px = OWN_PX;
-        for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) pictures.push(texture.tile(tile_recipe(t), tile_px));
-        return Atlas{ .color = join(pictures, true), .lamp = 0xFFCE80 };
-    }
-    tile_px = SHINY_PX;
+// Paints the atlas of a set, or (-1) the game's own, at any time of its loop.
+class Easel {
+    shiny.Named[] tiles;
+    int  px;                    // of a tile
+    bool own;
+    texture.Image[] pictures;   // of every tile. Those that don't move are painted once
     texture.Image[] lights;
-    bool shines = false;
-    shiny.Named[] all = deal(sets()[set].name, seed);
-    for (int t = 0; t < all.len; t++) {
-        texture.Recipe r = all[t].recipe;
-        texture.Image picture = texture.tile(r, tile_px);
-        // decals are on the game's own blocks
-        if (has_holes(r)) picture = over(picture, texture.tile(tile_recipe(t), tile_px));
-        pictures.push(picture);
-        lights.push(texture.tile_maps(r, tile_px).glow);
-        shines = shines || glows(r);
-        tile_names.push(all[t].name);
+
+    bool moves() {
+        for (int t = 0; t < tiles.len; t++) if (tile_moves(t)) return true;
+        return false;
     }
-    return Atlas{
-        .color = join(pictures, true), .glow = join(lights, false), .shines = shines,
-        .lamp = brightest(average(pictures[T_GLOW])),
-    };
+    // Under a decal the game's own block may move.
+    bool tile_moves(int t) {
+        texture.Recipe r = tiles[t].recipe;
+        return r.moves() || (has_holes(r) && tile_recipe(t).moves());
+    }
+    Atlas at(float time) {
+        bool first = pictures.len == 0;
+        bool shines = false;
+        for (int t = 0; t < tiles.len; t++) {
+            texture.Recipe r = tiles[t].recipe.at(time);
+            shines = shines || (!own && glows(r));
+            if (!first && !tile_moves(t)) continue;
+            texture.Image picture = texture.tile(r, px);
+            // decals are on the game's own blocks
+            if (has_holes(r)) picture = over(picture, texture.tile(tile_recipe(t).at(time), px));
+            texture.Image light = own ? null : texture.tile_maps(r, px).glow;
+            if (first) { pictures.push(picture); lights.push(light); }
+            else { pictures[t] = picture; lights[t] = light; }
+        }
+        Atlas a = Atlas{ .color = join(pictures, true), .shines = shines, .lamp = own ? 0xFFCE80 : brightest(average(pictures[T_GLOW])) };
+        if (shines) a.glow = join(lights, false);
+        return a;
+    }
+}
+
+Easel easel(int set, int seed = 3) {
+    if (set >= 0) return Easel{ .tiles = deal(sets()[set].name, seed), .px = SHINY_PX };
+    return Easel{ .tiles = [shiny.Named{"", tile_recipe(t)} for t in all_tiles()], .px = OWN_PX, .own = true };
+}
+
+int[] all_tiles() {
+    int[] out;
+    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) out.push(t);
+    return out;
+}
+
+// Puts a set on, or (-1) the game's own look. Gives the start of its loop.
+Atlas dress(int set, int seed = 3) {
+    Easel e = easel(set, seed);
+    worn = set;
+    tile_px = e.px;
+    tile_names.clear();
+    if (set >= 0) for (shiny.Named t : e.tiles) tile_names.push(t.name);
+    return e.at(0);
+}
+
+// The rest of the loop is painted in another thread, frame by frame.
+const int FRAMES = 24;
+const float LOOP_SECONDS = 3.0;
+
+struct Order { int id; int set; }
+class Frame { int id; int number; bool shines; texture.Image color; texture.Image glow; }
+
+void painter(MessageQueue io, Any state) {
+    Any msg = io.recv();
+    while (msg != null) {
+        Order o = Order(msg);
+        msg = null;
+        Easel e = easel(o.set);
+        if (e.moves()) {
+            Atlas start = e.at(0);
+            for (int i = 1; i < FRAMES && msg == null; i++) {
+                Atlas a = e.at(float(i) / float(FRAMES));
+                if (!io.send(Frame{ .id = o.id, .number = i, .shines = a.shines, .color = a.color, .glow = a.glow })) return;
+                msg = io.try_recv();            // other textures are wanted by now
+            }
+        }
+        if (msg == null) msg = io.recv();
+    }
 }
 
 test "every texture of every set is on a block" {
@@ -471,4 +524,27 @@ test "the atlas" {
     for (int i = 3; i < marks.color.rgba.len; i += 4) assert(int(marks.color.rgba[i]) == 255);
     dress(-1);
     assert(tile_px == OWN_PX && worn == -1);
+}
+test "the atlas moves, but only where it should" {
+    Easel own = easel(-1);
+    Atlas a = own.at(0);
+    Atlas b = own.at(0.4);
+    for (int t : all_tiles()) {
+        int x = (t % ATLAS_TILES) * OWN_PX;
+        int y = (t / ATLAS_TILES) * OWN_PX;
+        bool other = false;
+        for (int i = 0; i < OWN_PX * OWN_PX; i++) {
+            if (a.color.color(x + i % OWN_PX, y + i / OWN_PX) != b.color.color(x + i % OWN_PX, y + i / OWN_PX)) other = true;
+        }
+        assert(other == (t == T_WATER), format("tile {}", t));
+    }
+    assert(own.at(1).color.rgba == a.color.rgba);
+    MessageQueue q = spawn(painter, null);
+    q.send(Order{ .id = 1, .set = find_set("forest") });        // nothing moves there
+    q.send(Order{ .id = 2, .set = -1 });
+    for (int i = 1; i < FRAMES; i++) {
+        Frame f = Frame(q.recv());
+        assert(f.id == 2 && f.number == i && f.color.w == OWN_PX * 4 && !f.shines);
+    }
+    q.close();
 }

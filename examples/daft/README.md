@@ -16,6 +16,7 @@ loki examples/daft/daft.loki neon_city     # dressed in a texture set
 - **Procedural 96 × 48 × 96 voxel world** (6 × 6 chunks) with rolling hills, snowy peaks, sandy beaches, translucent water, shallow caves, oak trees, a glowing spawn lantern, and a starter cabin.
 - **A 128 × 128 texture atlas painted at startup** from recipes of `loki:texture` and `std:shiny` (16 tiles: grass, dirt, stone, cobblestone, sand, oak log, leaves, planks, brick, water, bedrock, glowstone, snow) — no image files.
 - **27 more looks**: every sub-category of `std:shiny` (demoscene, forest, volcanic, masonry, neon_city, damage and so on) can dress the blocks, with each of its textures on some block. What glows in a texture shines at night, and glowstone gives light of its colour. The world stays as it is.
+- **Water, lava, neon and screens move**: a loop of 24 atlases, painted in another thread by `loki:texture` after the first one is on the blocks.
 - **Face-culled chunk meshing with smooth corner Ambient Occlusion (AO)** and instant single-chunk remeshing when breaking or placing blocks.
 - **First-person AABB physics** (walk, sprint, jump, swim with underwater fog/tint, and toggleable Fly mode), exact 3D DDA block raycasting, and a 3D target wireframe.
 - **Day / Sunset / Night sky & lighting** with dynamic `g3d.point_light`s from nearby Glowstone blocks.

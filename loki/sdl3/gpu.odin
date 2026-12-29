@@ -157,10 +157,116 @@ Maps! maps_of(texture.Maps m, bool repeats) {
     return out;
 }
 void free_maps(Maps m) { free_texture(m.color); free_texture(m.normal); free_texture(m.glow); }
+
 // A picture made before, perhaps by a worker.
 Texture! of(texture.Image i) { return try texture_from_bytes(i.rgba, i.w, i.h); }
 // A new picture in an old texture of the same size.
 void! update(Texture t, texture.Image i) { try update_texture(t, i.rgba); }
+
+// A recipe with layers that move, painted ahead as a loop of frames: showing it costs no more than a still one.
+class Animation {
+    Maps[] frames;              // normal and glow are null if made by animate()
+    float  seconds;             // that one loop takes
+    int    count;               // of the frames, when all are painted
+    texture.Recipe recipe;
+    int    size;
+    bool   lit;
+    int    id;                  // of its frame that the painter works on, or 0
+    texture.Maps last;          // to share pictures that don't change
+
+    bool ready() { return frames.len >= count; }
+    // What to show now. Until all is painted, the first frame.
+    Maps at(float now) {
+        if (!ready() || seconds <= 0) return frames[0];
+        return frames[int(wrap(now / seconds, 0, 1) * float(count)) % count];
+    }
+    // For one made with later: call it in every frame until it gives false. It never waits.
+    bool! more() {
+        if (ready()) return false;
+        for (texture.Layer l : recipe.layers) if (l.pattern == .Custom) {   // a function stays in its thread
+            try add(paint_frame(next()));
+            return !ready();
+        }
+        if (painter == null) painter = spawn(paint_worker, null);
+        Any msg = painter.try_recv();
+        while (msg != null) {
+            Painted p = Painted(msg);
+            arrived[p.id] = p.maps;
+            msg = painter.try_recv();
+        }
+        if (id == 0) {
+            painter_ids++;
+            id = painter_ids;
+            painter.send(next());
+        } else if (arrived.has(id)) {
+            try add(arrived[id]);
+            arrived.remove(id);
+            id = 0;
+        }
+        return !ready();
+    }
+    Unpainted next() { return Unpainted{ .id = id, .recipe = recipe.at(float(frames.len) / float(count)), .size = size, .lit = lit }; }
+    void! add(texture.Maps m) {
+        bool first = frames.len == 0;
+        Maps old = first ? Maps{} : frames[frames.len - 1];
+        Maps f = Maps{};
+        f.color = (!first && m.color.rgba == last.color.rgba) ? old.color : try calm(m.color);
+        if (lit) {
+            f.normal = (!first && m.normal.rgba == last.normal.rgba) ? old.normal : try calm(m.normal);
+            f.glow   = (!first && m.glow.rgba == last.glow.rgba) ? old.glow : try calm(m.glow);
+        }
+        frames.push(f);
+        last = ready() ? null : m;
+    }
+    void free() {
+        Maps old = Maps{};
+        for (Maps f : frames) {
+            if (f.color != old.color) free_texture(f.color);
+            if (f.normal != null && f.normal != old.normal) free_texture(f.normal);
+            if (f.glow != null && f.glow != old.glow) free_texture(f.glow);
+            old = f;
+        }
+        frames.clear();
+        count = 0;
+    }
+}
+Texture! calm(texture.Image i) {
+    Texture t = try of(i);
+    try mipmap_texture(t);
+    return t;
+}
+// One thread paints for all animations, a frame of each at a time.
+class Unpainted { int id; texture.Recipe recipe; int size; bool lit; }
+class Painted { int id; texture.Maps maps; }
+MessageQueue painter;
+int painter_ids;
+map[int]texture.Maps arrived;
+texture.Maps paint_frame(Unpainted u) {
+    return u.lit ? texture.tile_maps(u.recipe, u.size) : texture.Maps{ .color = texture.tile(u.recipe, u.size) };
+}
+void paint_worker(MessageQueue io, Any state) {
+    while (true) {
+        Any msg = io.recv();
+        if (msg == null) return;
+        Unpainted u = Unpainted(msg);
+        if (!io.send(Painted{ .id = u.id, .maps = paint_frame(u) })) return;
+    }
+}
+// For draw_texture and g3d.textured: show a.at(now).color. A recipe that doesn't move gets one frame.
+// later: paints only the first one now; call more() for the others.
+Animation! animate(texture.Recipe r, int size, int count = 16, float seconds = 2, bool later = false) {
+    return try make_animation(r, size, count, seconds, later, false);
+}
+// For g3d.mapped: give the material the three textures of a.at(now).
+Animation! animate_maps(texture.Recipe r, int size, int count = 16, float seconds = 2, bool later = false) {
+    return try make_animation(r, size, count, seconds, later, true);
+}
+Animation! make_animation(texture.Recipe r, int size, int count, float seconds, bool later, bool lit) {
+    Animation a = Animation{ .recipe = r, .size = size, .count = r.moves() ? imax(count, 1) : 1, .seconds = seconds, .lit = lit };
+    try a.add(paint_frame(a.next()));
+    while (!later && !a.ready()) try a.add(paint_frame(a.next()));
+    return a;
+}
 `
 
 @(private) COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM

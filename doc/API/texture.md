@@ -13,6 +13,7 @@ Ready-made recipes (stone, bricks, rust, neon...) are in [`std:shiny`](std.md#st
 | `Image image(Recipe r, int w, int h)` | one picture. Its height is one tile; a wider one shows more of the plane |
 | `Image tile(Recipe r, int size)` | `size` x `size` pixels that repeat without a seam |
 | `Image chunk(Recipe r, int cx, int cy, int size)` | a piece of an endless plane. It fits to its neighbours, `cx + 1` and so on |
+| `Image[] frames(Recipe r, int size, int count)`, `Maps[] frames_maps(Recipe r, int size, int count)` | tiles that follow each other as a loop, for recipes with layers that move |
 | `Maps image_maps(Recipe r, int w, int h)`, `Maps tile_maps(Recipe r, int size)`, `Maps chunk_maps(Recipe r, int cx, int cy, int size)` | the same recipe for a surface that shaders light, painted once |
 
 The same recipe always gives the same picture. Large pictures are painted by several threads.
@@ -36,6 +37,9 @@ The same recipe always gives the same picture. Large pictures are painted by sev
 | `Layer[] layers` | painted in order, starting from black |
 | `float relief` | light from the top left on the layers' heights. 0 is none, 1 is normal |
 | `int seed` | other random choices |
+| `float time` | for layers that move: 0 to 1 is one loop. At 0 nothing has moved yet, so it is the still picture |
+| `Recipe at(float time)` | the same at another time |
+| `bool moves()` | true if a layer moves |
 | `Recipe vary(int seed)` | the same with another seed |
 | `Recipe plus(Layer l)` | the same with one more layer on top |
 
@@ -68,7 +72,19 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `float dull` | 0 | only in maps: takes away the shine where the value is high, 1 being all of it. Below 0 gives it back |
 | `float shift_x`, `float shift_y` | 0, 0 | offsets the pattern in cell units (stays seamless on tiles and chunks) |
 | `float angle` | 0 | rotates the pattern around the tile's center in degrees |
+| `float move_x`, `float move_y` | 0, 0 | cells it goes in one loop. See below |
+| `float churn` | 0 | whole turns of what is random in it, in one loop |
+| `float pulse` | 0 | only in maps: its `glow` fades by this much and comes back, 0 to 1 |
 | `fn(float, float) -> float custom` | | for `Pattern.Custom` |
+
+### Layers that Move
+
+A recipe is always painted at one time of its loop, `time`. The end of a loop fits to its start, and a tile has no seam at any time, because all motion goes in whole steps:
+
+- **`move_x`, `move_y`** are rounded to what repeats, but never to nothing. A regular pattern goes whole cells (`Checker`, and `down` in `Bricks` and `Hexagons`, two). What is random goes whole tiles, that is `across` or `down` cells: `Noise`, `Ridged`, `Billow`, `Grain`, `Cells`, `Cracks`, `Truchet`, `Circuit`, everything with `per_cell`, and `Dots` and `Rings` with `jitter`. Chunks of a random pattern that moves fit to their neighbours, but their loop doesn't close.
+- **`churn`** keeps a layer where it is. Clouds boil, and so does the noise of `warp`; the middles of `Cells`, `Cracks` and of `Dots` with `jitter` drift about; values of `per_cell` and `Grain` go up and down, so lights blink. `Rings` run outwards, `Conic` turns, `Plasma` flows. Below 0 it goes the other way. It works for chunks too.
+- Layers that lie on each other, such as a mask and its colours, need the same motion.
+- A `Custom` layer doesn't move by itself: make its function for each time.
 
 | `texture.Pattern` | Value |
 |---|---|

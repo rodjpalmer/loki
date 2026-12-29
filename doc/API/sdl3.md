@@ -162,6 +162,17 @@ Textures from the recipes of [`loki:texture`](texture.md) and [`std:shiny`](std.
 | `void free_maps(Maps m)` | |
 | `Texture! of(texture.Image i)` | a picture made before, perhaps in another thread |
 | `void! update(Texture t, texture.Image i)` | a new picture of the same size in an old texture |
+| `Animation! animate(texture.Recipe r, int size, int count = 16, float seconds = 2, bool later = false)` | a tile that moves, as `count` textures with mipmaps. One frame if the recipe doesn't move |
+| `Animation! animate_maps(...)` | the same with maps. Those that stay the same from frame to frame are shared |
+
+`Animation`: make it once, show it as often as you like. Showing it costs no more than a still texture.
+
+| Field or method | Notes |
+|---|---|
+| `Maps at(float now)` | the textures for this time in seconds. Made by `animate`, only `.color` is there |
+| `bool! more()` | for one made with `later`: `animate` painted only the first frame, and each call takes what another thread has painted. Call it in every frame; it gives false when all are there. Until then `at` gives the first |
+| `bool ready()`, `Maps[] frames`, `int count`, `float seconds` | |
+| `void free()` | all its textures |
 
 ## Sound (WAV and OGG Vorbis; for mixing use `sdl:audio`)
 

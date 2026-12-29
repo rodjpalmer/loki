@@ -1071,6 +1071,7 @@ bool frame(float dt) {
     }
 
     look.update_sky(step_dt) catch (e) { print("could not paint the sky:", e.message); };
+    look.move(clock) catch (e) { print("could not paint a frame:", e.message); };
     look.begin_lamps();
     for (Chunk c : chunks) if (c.theme == st.cfg.theme && c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
     look.end_lamps();

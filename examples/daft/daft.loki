@@ -30,6 +30,7 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:input";
 import "sdl:textures";
+import "loki:texture";
 import "loki:sys";
 import "blocks";
 import "world";
@@ -51,8 +52,12 @@ const float MOUSE_SENS  = 0.0024;
 const float REACH_DIST  = 6.5;
 
 gpu.Target   view;
-Texture      atlas;
-Texture      atlas_glow;       // what shines by itself in it, or null
+struct Look { Texture color; Texture glow; }    // the atlas, and what shines by itself in it, or null
+
+Look[]       looks;            // the frames of its loop. Only the first shows until all are there
+MessageQueue painter;          // paints the others
+int          order = 0;        // the last one it got
+Texture      atlas;            // the one to draw with now
 int          lamp;             // the colour of the light of glowstone
 g3d.Material opaque_mat;
 g3d.Material water_mat;
@@ -99,21 +104,50 @@ void show_toast(string msg, float dur = 2.4) {
 // The world stays, as only the atlas changes.
 void! wear(int set) {
     blocks.Atlas a = blocks.dress(set);
-    Texture color = try textures.of(a.color);
-    Texture glow = null;
-    if (a.shines) glow = try textures.of(a.glow);
-    smooth_texture(color, false);
-    if (glow != null) smooth_texture(glow, false);
-    for (g3d.Material m : [opaque_mat, water_mat]) {
-        m.texture = color;
-        m.glow_map = glow;
-        m.glow = (glow != null) ? 0.8 : 0.0;
-    }
-    if (atlas != null) free_texture(atlas);
-    if (atlas_glow != null) free_texture(atlas_glow);
-    atlas = color;
-    atlas_glow = glow;
+    Look first = try make_look(a.color, a.shines ? a.glow : null);
+    show_look(first);
+    free_looks();
+    looks.push(first);
     lamp = a.lamp;
+    order++;
+    painter.send(blocks.Order{ .id = order, .set = set });
+}
+
+Look! make_look(texture.Image color, texture.Image glow) {
+    Look l = Look{ .color = try textures.of(color) };
+    smooth_texture(l.color, false);
+    if (glow != null) {
+        l.glow = try textures.of(glow);
+        smooth_texture(l.glow, false);
+    }
+    return l;
+}
+
+void show_look(Look l) {
+    atlas = l.color;
+    for (g3d.Material m : [opaque_mat, water_mat]) {
+        m.texture = l.color;
+        m.glow_map = l.glow;
+        m.glow = (l.glow != null) ? 0.8 : 0.0;
+    }
+}
+
+void free_looks() {
+    for (Look l : looks) {
+        free_texture(l.color);
+        if (l.glow != null) free_texture(l.glow);
+    }
+    looks.clear();
+}
+
+// Takes one frame that is done, and shows the one of now.
+void! move_textures() {
+    Any msg = painter.try_recv();
+    if (msg != null) {
+        blocks.Frame f = blocks.Frame(msg);
+        if (f.id == order && f.number == looks.len) looks.push(try make_look(f.color, f.shines ? f.glow : null));
+    }
+    if (looks.len == blocks.FRAMES) show_look(looks[int(wrap(clock / blocks.LOOP_SECONDS, 0, 1) * float(looks.len)) % looks.len]);
 }
 
 // `set` may be one past either end: that is the game's own look.
@@ -354,6 +388,7 @@ bool! init() {
     water_mat.specular = 0.35;
     water_mat.shininess = 48.0;
 
+    painter = spawn(blocks.painter, null);
     int set = -1;
     for (string a : sys.args()) set = imax(set, blocks.find_set(a));
     try wear(set);
@@ -705,6 +740,8 @@ bool frame(float dt) {
         }
     }
 
+    move_textures() catch (e) { print("could not paint a frame:", e.message); };
+
     // Rebuild any chunks modified by block breaking/placing this frame.
     world.rebuild_dirty(4);
     update_aim();
@@ -794,7 +831,7 @@ void shutdown() {
     set_captured(false);
     sfx.shutdown();
     world.free_all_meshes();
-    if (atlas != null) free_texture(atlas);
-    if (atlas_glow != null) free_texture(atlas_glow);
+    if (painter != null) painter.close();
+    free_looks();
     if (hud_font != null) free_font(hud_font);
 }
