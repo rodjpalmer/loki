@@ -4,11 +4,12 @@
 //
 //   A D / arrows     run                 Space / W / Up   jump (hold it: higher)
 //   J / X / click    shoot               S / Down         drop through a thin platform
-//   R  from the checkpoint again         1-4  a level     P  pause     Esc  quit
+//   R  from the checkpoint again         1-4  a level     P  pause     M  music     Esc  quit
 //   and a gamepad: stick or D-pad, South jumps, West or the right trigger shoots
 //
-// The rules are in play.loki and the levels in levels.loki. Save any of them while it runs.
+// The rules are in play.loki, the levels in levels.loki and the music in tunes.loki. Save any of them while it runs.
 
+import "loki:audio";
 import "std:actions";
 import "std:camera2d";
 import "std:mixer";
@@ -21,6 +22,7 @@ import "sdl:gamepad";
 import "sdl:textures";
 import "play.loki";
 import "levels.loki";
+import "tunes.loki";
 
 const float VIEW = 180;         // how much of the world is seen, from top to bottom
 
@@ -74,6 +76,7 @@ float clock;
 float told_at = -10;            // when the name of the level was shown
 bool paused;
 bool finished;
+bool quiet;                     // no music
 
 bool! init() {
     try window_open("Platformer", 1280, 720);
@@ -133,6 +136,7 @@ void begin(int level) {
     fx.land = g.land.tiles;
     finished = false;
     told_at = clock;
+    tunes.play(level);
     cam = camera2d.side_on(VIEW);
     cam.bounds = physics2d.box(0, 0, g.land.tiles.width(), g.land.tiles.height());
     cam.home = vec2.of(0, g.land.tiles.height() - VIEW / 2);    // where the hills stand on the ground
@@ -146,6 +150,7 @@ void tick() {
     does.update(dt);
     if (does.pressed("pause")) { paused = !paused; sfx.play(.Blip); }
     mixer.set_paused(paused);
+    mixer.muffle(mixer.MUSIC, g.dead ? 0.7 : 0.0);
     mixer.update(dt);
     if (paused) return;
     clock += dt;
@@ -156,7 +161,7 @@ void tick() {
     if (g.can_jump() && does.take("jump", 0.12)) want.jump = true;
     if (g.step(want, dt)) {
         if (g.level + 1 < levels.ALL.len) begin(g.level + 1);
-        else { finished = true; told_at = clock; }
+        else { finished = true; told_at = clock; tunes.play(0); }
     }
     for (play.News n : g.news) show(n);
     fx.update(dt);
@@ -183,7 +188,7 @@ void show(play.News n) {
         case .Killed:     sfx.play_at(.Explosion, n.at, v, 0.6);
         case .Stomped:    sfx.play(.Hit);
         case .Checkpoint: sfx.play(.PowerUp);
-        case .Won:        sfx.play(.Win);
+        case .Won:        sfx.play(.Win); tunes.stop(0.4);
     }
     switch (n.what) {
         case .Jumped:     fx.burst(.Dust, vec2.of(n.at.x, n.at.y + 7));
@@ -210,6 +215,7 @@ bool frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown) {
             if (ev.key == .Escape) return false;
+            if (ev.key == .M) { quiet = !quiet; audio.fade_track(mixer.MUSIC, quiet ? 0.0 : 1.0, 0.3); }
             int n = int(ev.key) - int(Key.Num1);
             if (n >= 0 && n < levels.ALL.len) begin(n);
         }

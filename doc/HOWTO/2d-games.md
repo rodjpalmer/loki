@@ -8,7 +8,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 | [`std:physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke. `examples/platformer` is a whole game with all six: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end.
+Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke. `examples/platformer` is a whole game with all six: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 

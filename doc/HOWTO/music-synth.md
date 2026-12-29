@@ -442,10 +442,11 @@ void main() {
 }
 ```
 
-Channel `c` of the clip plays on track `base_track + c`. Three games have their music like this:
+Channel `c` of the clip plays on track `base_track + c`. Four games have their music like this:
 
 - `examples/speed/band.loki`: a techno and a drum and bass tune, ducked by explosions, muffled in a pause.
 - `examples/noise_fly/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
+- `examples/platformer/tunes.loki`: a tune for each level in the voices of an old console. Each is a few lines of text: the chords by name, a melody, and a bar of drums. The bass, the arpeggio and the second voice are worked out from the chords.
 - `examples/daft/tunes.loki`: quiet piano pieces that come and go with the time of day.
 
 ## Sound Effects from Files

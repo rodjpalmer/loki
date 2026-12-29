@@ -107,7 +107,7 @@ examples/daft/    a voxel sandbox to dig and build in, with day and night, rain 
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
-examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, and tests that play each level to its end
+examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, and tests that play each level to its end
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/sfx/     every sound of std:sfx and variations of each, to click through
 examples/particles/  every kind of std:particles2d, over and over, and as a trail behind the mouse

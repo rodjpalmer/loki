@@ -7,7 +7,8 @@
 //     mixer.init();                                   // first of all
 //     audio.set_instrument(TR_ENGINE, audio.motor_jet());
 //     audio.route(TR_ENGINE, mixer.SFX);
-//     mixer.play(tune, TR_BAND, true);                // music, into the MUSIC bus
+//     audio.route(TR_BAND, mixer.MUSIC);              // send() does it for several
+//     mixer.play(tune, TR_BAND, true);                // music
 //     ...
 //     mixer.set_paused(paused);  mixer.set_indoors(in_cave ? 1 : 0);  mixer.update(dt);     // every frame
 //
@@ -122,8 +123,8 @@ float step(float from, float to, float most) {
     return from < to ? min(from + most, to) : max(from - most, to);
 }
 
-// A clip on its own tracks, from `first` on, into MUSIC. Returns the player, for audio.stop_midi and
-// its friends. first -1: on tracks of its own, the same ones for every clip, that take their
+// A clip on your tracks from `first` on, which you have sent to MUSIC. Returns the player, for audio.stop_midi and
+// its friends. first -1: on tracks of its own in MUSIC, the same ones for every clip, that take their
 // instruments from the clip.
 int play(audio.MidiClip clip, int first = -1, bool loop = false, float bpm = 0, float volume = 1, float fade_in = 0) {
     if (first < 0) {
