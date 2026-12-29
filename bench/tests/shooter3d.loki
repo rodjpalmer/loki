@@ -1,0 +1,146 @@
+// std:shooter3d — hitscan, beams, projectiles, railgun pierce, rocket splash, sticky goo & csg raycast tests
+import "loki:csg";
+import "std:shooter3d";
+import "std:vec3";
+
+test "shooter3d: all 9 built-in presets" {
+    string[] names = shooter3d.preset_names();
+    assert(names.len == 9);
+    for (int i = 0; i < names.len; i++) {
+        shooter3d.Weapon w = shooter3d.preset(names[i]);
+        assert(w.name == names[i]);
+        assert(w.damage > 0.0);
+        assert(w.fire_rate > 0.0);
+    }
+    assert(shooter3d.bullet().mode == .Hitscan);
+    assert(shooter3d.shotgun().pellets == 10);
+    assert(shooter3d.railgun().pierce == 4 && shooter3d.railgun().trail == .Spiral);
+    assert(shooter3d.laser_beam().mode == .Beam && shooter3d.laser_beam().trail == .Beam);
+    assert(shooter3d.lightning_gun().mode == .Beam && shooter3d.lightning_gun().trail == .Lightning);
+    assert(shooter3d.laser_bolt().mode == .Projectile && shooter3d.laser_bolt().visual == .Bolt);
+    assert(shooter3d.rocket().splash_radius > 4.0 && shooter3d.rocket().visual == .Rocket);
+    assert(shooter3d.plasma().visual == .Sphere);
+    assert(shooter3d.goo().stick_time > 0.0 && shooter3d.goo().visual == .Glob);
+}
+
+test "shooter3d: hitscan, shotgun spread, and railgun piercing" {
+    shooter3d.Target[] line = [
+        shooter3d.Target{.id = 10, .pos = vec3.of(0.0, 0.0, -5.0),  .radius = 0.6, .height = 2.0},
+        shooter3d.Target{.id = 11, .pos = vec3.of(0.0, 0.0, -9.0),  .radius = 0.6, .height = 2.0},
+        shooter3d.Target{.id = 12, .pos = vec3.of(0.0, 0.0, -13.0), .radius = 0.6, .height = 2.0},
+    ];
+    shooter3d.System sys = shooter3d.system(
+        shooter3d.on_plane(0.0), 42,
+        fn() -> shooter3d.Target[] { return line; }
+    );
+
+    // Railgun pierces all 3 lined-up targets in a single shot and leaves a Spiral trace
+    shooter3d.FireResult fr = sys.fire(shooter3d.railgun(), vec3.of(0.0, 1.0, 0.0), vec3.of(0.0, 0.0, -1.0));
+    assert(fr.fired && fr.shots == 1);
+    assert(sys.traces.len == 1 && sys.traces[0].kind == .Spiral);
+    shooter3d.Impact[] imps = sys.take_impacts();
+    assert(imps.len == 3);
+    assert(imps[0].target_id == 10 && imps[1].target_id == 11 && imps[2].target_id == 12);
+
+    // Shotgun fires 10 pellets and creates 10 Line traces
+    sys.clear();
+    shooter3d.FireResult sf = sys.fire(shooter3d.shotgun(), vec3.of(0.0, 1.0, 0.0), vec3.of(0.0, 0.0, -1.0));
+    assert(sf.fired && sf.shots == 10);
+    assert(sys.traces.len == 10);
+}
+
+test "shooter3d: continuous laser_beam and lightning_gun" {
+    shooter3d.Target[] ts = [
+        shooter3d.Target{.id = 7, .pos = vec3.of(0.0, 1.0, -8.0), .radius = 0.8, .height = 0.0},
+    ];
+    shooter3d.System sys = shooter3d.system(
+        shooter3d.on_plane(0.0), 7,
+        fn() -> shooter3d.Target[] { return ts; }
+    );
+
+    sys.fire(shooter3d.laser_beam(), vec3.of(0.0, 1.0, 0.0), vec3.of(0.0, 0.0, -1.0));
+    assert(sys.traces.len == 1 && sys.traces[0].kind == .Beam && sys.traces[0].sustained);
+    shooter3d.Impact[] bi = sys.take_impacts();
+    assert(bi.len == 1 && bi[0].target_id == 7);
+
+    sys.clear();
+    sys.fire(shooter3d.lightning_gun(), vec3.of(0.0, 1.0, 0.0), vec3.of(0.0, 0.0, -1.0));
+    assert(sys.traces.len == 1 && sys.traces[0].kind == .Lightning);
+    shooter3d.Impact[] li = sys.take_impacts();
+    assert(li.len == 1 && li[0].target_id == 7);
+}
+
+test "shooter3d: rocket splash damage and shockwave" {
+    shooter3d.Target[] ts = [
+        shooter3d.Target{.id = 1, .pos = vec3.of(2.0, 0.0, -6.0), .radius = 0.5, .height = 1.8},
+        shooter3d.Target{.id = 2, .pos = vec3.of(-2.5, 0.0, -6.0), .radius = 0.5, .height = 1.8},
+        shooter3d.Target{.id = 3, .pos = vec3.of(15.0, 0.0, -6.0), .radius = 0.5, .height = 1.8},
+    ];
+    shooter3d.System sys = shooter3d.system(
+        shooter3d.on_plane(0.0), 11,
+        fn() -> shooter3d.Target[] { return ts; }
+    );
+
+    // Fire rocket downward to impact floor at (0, 0, -6)
+    vec3.Vec3 dir = vec3.of(0.0, -1.0, -2.0).normalized();
+    sys.fire(shooter3d.rocket(), vec3.of(0.0, 3.0, 0.0), dir);
+    assert(sys.projectiles.len == 1);
+
+    bool saw_shockwave = false;
+    for (int i = 0; i < 40; i++) {
+        sys.update(0.02);
+        if (sys.shockwaves.len >= 1) saw_shockwave = true;
+    }
+    assert(sys.projectiles.len == 0);
+    assert(saw_shockwave);
+
+    shooter3d.Impact[] imps = sys.take_impacts();
+    bool hit1 = false; bool hit2 = false; bool hit3 = false;
+    for (int i = 0; i < imps.len; i++) {
+        if (imps[i].target_id == 1 && imps[i].is_splash) hit1 = true;
+        if (imps[i].target_id == 2 && imps[i].is_splash) hit2 = true;
+        if (imps[i].target_id == 3) hit3 = true;
+    }
+    assert(hit1 && hit2 && !hit3);
+}
+
+test "shooter3d: goo gun bounce, stick, and timed pop" {
+    shooter3d.System sys = shooter3d.system(shooter3d.on_plane(0.0), 19);
+    shooter3d.Weapon g = shooter3d.goo() with { stick_time = 0.4, max_life = 5.0 };
+    sys.fire(g, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, -0.5, -1.0).normalized());
+
+    bool ever_stuck = false;
+    for (int i = 0; i < 90; i++) {
+        sys.update(0.02);
+        if (sys.projectiles.len == 1 && sys.projectiles[0].stuck) ever_stuck = true;
+    }
+    assert(ever_stuck);
+    assert(sys.projectiles.len == 0); // popped after stick_time elapsed
+    assert(sys.take_impacts().len >= 1);
+}
+
+test "shooter3d: laser_bolt bounce on csg.Solid and Gun reload cycle" {
+    csg.Solid wall = csg.box(10.0, 10.0, 1.0, "wall") |> csg.translate(0.0, 5.0, -5.0);
+    shooter3d.System sys = shooter3d.system(shooter3d.on_solid(wall), 23);
+
+    // Fire laser bolt at wall: bounces once (vel.z flips positive!)
+    sys.fire(shooter3d.laser_bolt(), vec3.of(0.0, 2.0, 0.0), vec3.of(0.0, 0.0, -1.0));
+    bool bounced = false;
+    for (int i = 0; i < 20; i++) {
+        sys.update(0.02);
+        if (sys.projectiles.len == 1 && sys.projectiles[0].vel.z > 10.0) bounced = true;
+    }
+    assert(bounced);
+
+    // Gun mag & auto-reload
+    shooter3d.Weapon custom = shooter3d.plasma() with { mag_size = 2, fire_rate = 20.0, reload_time = 0.25 };
+    shooter3d.Gun g = shooter3d.gun(custom);
+    assert(g.ammo == 2);
+    assert(g.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 0.06).fired);
+    assert(g.ammo == 1);
+    assert(g.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 0.06).fired);
+    assert(g.ammo == 0 && g.reloading);
+    assert(!g.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 0.05).fired);
+    g.tick(0.25);
+    assert(!g.reloading && g.ammo == 2);
+}

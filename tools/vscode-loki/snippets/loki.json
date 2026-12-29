@@ -641,10 +641,19 @@
     ],
     "description": "std:foliage: procedural 3D L-system tree or plant for sdl:g3d"
   },
+  "shooter3d": {
+    "prefix": "shooter3d",
+    "body": [
+      "shooter3d.System ${1:guns} = shooter3d.system(shooter3d.${2|on_map(level),on_solid(solid),on_ground(height),on_plane(0)|}, ${3:42});",
+      "shooter3d.Gun ${4:gun} = shooter3d.gun(shooter3d.${5|bullet,shotgun,railgun,laser_beam,lightning_gun,laser_bolt,rocket,plasma,goo|}());",
+      "shooter3d.Renderer ${6:gfx} = shooter3d.renderer();$0"
+    ],
+    "description": "std:shooter3d: data-driven 3D hitscan, beam, and projectile weapons"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

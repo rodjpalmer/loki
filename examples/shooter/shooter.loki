@@ -1,0 +1,384 @@
+// examples/shooter/shooter.loki
+//
+// Interactive 3D Weapon Range showcasing std:shooter3d with std:world, std:player3d,
+// std:camera3d, std:mixer, std:shiny, and loki:csg (zero external assets).
+//
+//   loki examples/shooter/shooter.loki
+//
+//   W A S D / Space       walk, strafe & jump (std:player3d)
+//   Mouse / Arrows        aim & look (click window to lock mouse; Esc releases / quits)
+//   Left Click / F        fire active weapon
+//   1..9                  switch all 9 presets:
+//                           1 bullet, 2 shotgun, 3 railgun, 4 laser_beam, 5 lightning_gun,
+//                           6 laser_bolt, 7 rocket, 8 plasma, 9 goo
+//   0                     custom weapon built in 1 line via `with { ... }` (Tri-Bounce Plasma)
+//   [ / ] or Wheel        cycle weapons
+//   R                     reload
+//   Esc                   quit
+
+import "loki:audio";
+import "loki:csg";
+import "loki:math";
+import "loki:texture";
+import "sdl:effects";
+import "sdl:g3d";
+import "sdl:input";
+import "sdl:textures";
+import "std:camera3d";
+import "std:mixer";
+import "std:player3d";
+import "std:shiny";
+import "std:shooter3d";
+import "std:vec3";
+import "std:weather";
+import "std:world";
+
+Event ev = {};
+world.World w;
+world.Scene scene;
+
+csg.Solid          arena_solid;
+g3d.Model          arena_model;
+player3d.Walker    hero;
+camera3d.Rig       rig;
+shooter3d.System   guns;
+shooter3d.Renderer gfx;
+shooter3d.Audio    sfx;
+shooter3d.Gun      active_gun;
+shooter3d.Weapon[] arsenal;
+int                weapon_idx = 0;
+
+class Dummy {
+    int       id;
+    vec3.Vec3 home;
+    vec3.Vec3 pos;
+    vec3.Vec3 vel;
+    float     hp;
+    float     max_hp;
+    float     flash;
+    float     respawn;
+    float     phase;
+    bool      moves;
+}
+
+Dummy[] dummies;
+g3d.Mesh dummy_body;
+g3d.Mesh dummy_head;
+int   kills = 0;
+float clock = 0.0;
+bool  mouse_locked = false;
+string status_msg = "Keys 1..9 + 0 select weapons | Left Click or F to fire | R to reload";
+
+g3d.Material resolve_mat(string name) {
+    texture.Recipe r = shiny.concrete();
+    switch (name) {
+        case "floor":  r = shiny.cobbles();
+        case "wall":   r = shiny.bricks();
+        case "pillar": r = shiny.metal();
+        case "crate":  r = shiny.planks();
+        default:       r = shiny.concrete();
+    }
+    textures.Maps m = textures.maps(r, 128) catch return g3d.material(185, 190, 200);
+    g3d.Material mat = g3d.mapped(m.color, m.normal, null);
+    mat.specular = 0.35;
+    mat.shininess = 36.0;
+    return mat;
+}
+
+csg.Solid build_arena() {
+    // 36m x 36m firing range floor + perimeter walls + cover pillars + backstop blocks
+    csg.Solid s = csg.box(36.0, 1.0, 36.0, "floor") |> csg.translate(0.0, -0.5, 0.0);
+    s = s |> csg.union(csg.box(36.0, 6.0, 1.0, "wall") |> csg.translate(0.0, 3.0, -18.0));
+    s = s |> csg.union(csg.box(36.0, 6.0, 1.0, "wall") |> csg.translate(0.0, 3.0,  18.0));
+    s = s |> csg.union(csg.box(1.0, 6.0, 36.0, "wall") |> csg.translate(-18.0, 3.0, 0.0));
+    s = s |> csg.union(csg.box(1.0, 6.0, 36.0, "wall") |> csg.translate( 18.0, 3.0, 0.0));
+
+    // Cover pillars & crates for bouncing laser bolts, sticky goo, and splash damage tests
+    s = s |> csg.union(csg.box(2.0, 4.5, 2.0, "pillar") |> csg.translate(-6.0, 2.25, -4.0));
+    s = s |> csg.union(csg.box(2.0, 4.5, 2.0, "pillar") |> csg.translate( 6.0, 2.25, -4.0));
+    s = s |> csg.union(csg.box(2.4, 1.4, 1.6, "crate")  |> csg.translate(-2.8, 0.70, -7.5));
+    s = s |> csg.union(csg.box(2.4, 1.4, 1.6, "crate")  |> csg.translate( 2.8, 0.70, -7.5));
+    s = s |> csg.union(csg.box(4.5, 3.2, 1.2, "wall")   |> csg.translate( 0.0, 1.60, -13.0));
+    return s |> csg.box_uv(0.5);
+}
+
+shooter3d.Target[] live_targets() {
+    shooter3d.Target[] out = make(shooter3d.Target[], 0);
+    for (int i = 0; i < dummies.len; i++) {
+        if (dummies[i].respawn > 0.0) continue;
+        out.push(shooter3d.Target{
+            .id     = dummies[i].id,
+            .pos    = dummies[i].pos,
+            .radius = 0.52,
+            .height = 1.85,
+        });
+    }
+    return out;
+}
+
+void equip_index(int idx) {
+    weapon_idx = (idx + arsenal.len) % arsenal.len;
+    active_gun.equip(arsenal[weapon_idx]);
+    status_msg = "Equipped [" + string(weapon_idx == 9 ? 0 : weapon_idx + 1) + "] " + active_gun.weapon.name;
+}
+
+void draw_lights() {
+    gfx.draw_lights(guns, 5);
+}
+
+void draw_solid() {
+    g3d.draw_model(arena_model, g3d.Transform{});
+
+    // Draw target dummies
+    for (int i = 0; i < dummies.len; i++) {
+        Dummy d = dummies[i];
+        if (d.respawn > 0.0) continue;
+        int rr = d.flash > 0.0 ? 255 : 220;
+        int gg = d.flash > 0.0 ? 80  : 140;
+        int bb = d.flash > 0.0 ? 60  : 55;
+        g3d.Material bm = g3d.material(rr, gg, bb);
+        bm.specular = 0.3;
+        if (d.flash > 0.0) bm.glow = 0.9;
+        g3d.draw(dummy_body, g3d.Transform{.x = d.pos.x, .y = d.pos.y + 0.72, .z = d.pos.z}, bm);
+
+        g3d.Material hm = g3d.material(245, 225, 195);
+        if (d.flash > 0.0) hm.glow = 0.8;
+        g3d.draw(dummy_head, g3d.Transform{.x = d.pos.x, .y = d.pos.y + 1.56, .z = d.pos.z}, hm);
+    }
+
+    gfx.draw_solid(guns, clock);
+}
+
+void draw_glow() {
+    gfx.draw_glow(guns, clock);
+}
+
+void draw_over() {
+    gfx.draw_particles(guns);
+}
+
+bool! init() {
+    w = try world.open("std:shooter3d — 3D Weapon Range (1-9, 0 Custom)", 1280, 720, weather.temperate(), 17);
+    w.above.now.clock.hour = 16.8;      // warm golden late-afternoon light so glowing weapons pop
+    w.above.now.clock.paused = true;
+    w.post = effects.Post{.bloom = 0.45, .threshold = 0.72, .spread = 0.55, .vignette = 0.18};
+
+    mixer.init();
+    w.hear(0.35);
+    sfx = shooter3d.attach_audio();
+
+    arena_solid = build_arena();
+    csg.MeshData[] parts = csg.to_parts(arena_solid);
+    g3d.ModelPart[] mp = make(g3d.ModelPart[], 0);
+    for (int i = 0; i < parts.len; i++) {
+        mp.push(g3d.ModelPart{
+            .name     = parts[i].material,
+            .mesh     = g3d.mesh(parts[i].vertices, parts[i].indices),
+            .material = resolve_mat(parts[i].material),
+        });
+    }
+    arena_model = g3d.Model{.parts = mp};
+
+    hero = player3d.walker(player3d.first_person(), player3d.on_solid(arena_solid), vec3.of(0.0, 0.1, 10.5));
+    rig  = camera3d.rig();
+    rig.shake_size = 0.35;
+
+    // Populate target dummies (static line for railgun piercing + strafing targets)
+    dummies = make(Dummy[], 0);
+    vec3.Vec3[] spots = [
+        vec3.of(-9.5, 0.0, -9.0),
+        vec3.of(-4.5, 0.0, -10.0),
+        vec3.of( 0.0, 0.0, -6.0),
+        vec3.of( 0.0, 0.0, -8.5),
+        vec3.of( 0.0, 0.0, -11.0),
+        vec3.of( 4.5, 0.0, -10.0),
+        vec3.of( 9.5, 0.0, -9.0),
+    ];
+    for (int i = 0; i < spots.len; i++) {
+        dummies.push(Dummy{
+            .id = i, .home = spots[i], .pos = spots[i], .vel = vec3.zero(),
+            .hp = 100.0, .max_hp = 100.0, .phase = float(i) * 1.1,
+            .moves = (i == 0 || i == 6),
+        });
+    }
+    dummy_body = g3d.capsule(0.42, 1.35, 14);
+    dummy_head = g3d.sphere(0.28, 12);
+
+    // Build arsenal: all 9 built-in presets + 1 custom data-driven weapon!
+    arsenal = [
+        shooter3d.bullet(),
+        shooter3d.shotgun(),
+        shooter3d.railgun(),
+        shooter3d.laser_beam(),
+        shooter3d.lightning_gun(),
+        shooter3d.laser_bolt(),
+        shooter3d.rocket(),
+        shooter3d.plasma(),
+        shooter3d.goo(),
+        shooter3d.plasma() with {
+            name = "tri_bounce_plasma",
+            pellets = 3, spread_deg = 4.2, bounces = 3, bounce_damp = 0.88,
+            color_core = 0xFFF0FF, color_outer = 0xFF22D8, fire_rate = 3.2,
+        },
+    ];
+    guns = shooter3d.system(shooter3d.on_solid(arena_solid), 42, live_targets);
+    gfx  = shooter3d.renderer();
+    active_gun = shooter3d.gun(arsenal[0]);
+
+    scene = world.Scene{
+        .lights      = draw_lights,
+        .solid       = draw_solid,
+        .see_through = draw_glow,
+        .over        = draw_over,
+    };
+    return true;
+}
+
+bool frame(float dt) {
+    float step_dt = min(dt, 0.05);
+    clock += step_dt;
+
+    float turn_x = 0.0;
+    float turn_y = 0.0;
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && ev.button == 1 && !mouse_locked) {
+            mouse_locked = true;
+            input.set_relative_mouse(true);
+        }
+        if (ev.type == .MouseMove && mouse_locked) {
+            turn_x -= ev.dx * 0.0024;
+            turn_y -= ev.dy * 0.0024;
+        }
+        if (ev.type == .MouseWheel) {
+            if (ev.y > 0.0) equip_index(weapon_idx - 1);
+            if (ev.y < 0.0) equip_index(weapon_idx + 1);
+        }
+        if (ev.type == .KeyDown && !ev.repeat) {
+            if (ev.key == .Escape) {
+                if (mouse_locked) {
+                    mouse_locked = false;
+                    input.set_relative_mouse(false);
+                } else {
+                    return false;
+                }
+            }
+            if (ev.key == .Num1) equip_index(0);
+            if (ev.key == .Num2) equip_index(1);
+            if (ev.key == .Num3) equip_index(2);
+            if (ev.key == .Num4) equip_index(3);
+            if (ev.key == .Num5) equip_index(4);
+            if (ev.key == .Num6) equip_index(5);
+            if (ev.key == .Num7) equip_index(6);
+            if (ev.key == .Num8) equip_index(7);
+            if (ev.key == .Num9) equip_index(8);
+            if (ev.key == .Num0) equip_index(9);
+            if (ev.key == .LeftBracket)  equip_index(weapon_idx - 1);
+            if (ev.key == .RightBracket) equip_index(weapon_idx + 1);
+            if (ev.key == .R) active_gun.start_reload();
+        }
+    }
+
+    if (key_down(.Left))  turn_x += 2.1 * step_dt;
+    if (key_down(.Right)) turn_x -= 2.1 * step_dt;
+    if (key_down(.Up))    turn_y += 1.6 * step_dt;
+    if (key_down(.Down))  turn_y -= 1.6 * step_dt;
+
+    hero.yaw   += turn_x;
+    hero.pitch = clamp(hero.pitch + turn_y, -1.45, 1.45);
+
+    player3d.Walk wk = player3d.Walk{
+        .ahead  = (key_down(.W) ? 1.0 : 0.0) - (key_down(.S) ? 1.0 : 0.0),
+        .right  = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0),
+        .jump   = key_down(.Space),
+        .sprint = key_down(.LShift),
+        .crouch = key_down(.LCtrl),
+    };
+    hero.update(wk, step_dt);
+
+    // Camera & right-hand muzzle position
+    camera3d.Shot shot = camera3d.first_person(hero.eye(), hero.yaw, hero.pitch, hero.tilt);
+    vec3.Vec3 aim_dir = shot.forward();
+    vec3.Vec3 right_v = aim_dir.cross(vec3.up()).normalized();
+    vec3.Vec3 up_v    = right_v.cross(aim_dir).normalized();
+    vec3.Vec3 muzzle  = hero.eye().along(right_v, 0.28).along(up_v, -0.22).along(aim_dir, 0.55);
+
+    // Fire active weapon
+    bool held = (mouse_locked && mouse_down(1)) || key_down(.F);
+    shooter3d.FireResult fr = active_gun.trigger(guns, muzzle, hero.eye(), aim_dir, held, step_dt);
+    if (fr.fired) {
+        hero.pitch = clamp(hero.pitch + fr.recoil_kick, -1.45, 1.45);
+        rig.hit(fr.camera_shake);
+        sfx.play_fire(active_gun.weapon, clock);
+    }
+
+    guns.update(step_dt);
+
+    // Process impacts & splash damage on dummies
+    for (shooter3d.Impact imp : guns.take_impacts()) {
+        if (imp.is_splash || imp.weapon == "rocket" || imp.weapon == "goo") {
+            if (!imp.is_splash) sfx.play_explosion(clock, imp.weapon == "rocket" ? 1.0 : 0.65);
+        }
+        if (imp.target_id >= 0 && imp.target_id < dummies.len) {
+            Dummy d = dummies[imp.target_id];
+            if (d.respawn > 0.0) continue;
+            d.hp -= imp.damage;
+            d.flash = 0.14;
+            d.vel = d.vel.along(vec3.of(imp.dir.x, 0.0, imp.dir.z), imp.knockback * 0.45);
+            if (d.hp <= 0.0) {
+                d.respawn = 3.0;
+                d.hp = d.max_hp;
+                kills++;
+                sfx.play_explosion(clock, 0.7);
+            }
+        }
+    }
+
+    // Update dummies (motion, knockback damping, respawn)
+    for (int i = 0; i < dummies.len; i++) {
+        Dummy d = dummies[i];
+        if (d.flash > 0.0) d.flash = max(0.0, d.flash - step_dt);
+        if (d.respawn > 0.0) {
+            d.respawn = max(0.0, d.respawn - step_dt);
+            if (d.respawn <= 0.0) { d.pos = d.home; d.vel = vec3.zero(); }
+            continue;
+        }
+        if (d.moves) {
+            d.pos = d.home.along(vec3.right(), sin(clock * 1.4 + d.phase) * 3.2);
+        } else {
+            d.pos = d.pos.add(d.vel.scale(step_dt));
+            d.vel = d.vel.scale(max(0.0, 1.0 - 6.0 * step_dt));
+            d.pos = vec3.lerp(d.pos, d.home, min(1.0, step_dt * 1.8));
+        }
+    }
+
+    g3d.Camera cam = (shot with { fov = 72.0, far = 240.0 }).camera();
+    cam = rig.update(shot with { fov = 72.0, far = 240.0 }, step_dt);
+    w.update(step_dt, cam);
+    w.render(cam, scene);
+
+    // Crosshair
+    int cx = window_width() / 2;
+    int cy = window_height() / 2;
+    set_color(255, 255, 255, 220);
+    fill_rect(cx - 8, cy - 1, 6, 2);
+    fill_rect(cx + 2, cy - 1, 6, 2);
+    fill_rect(cx - 1, cy - 8, 2, 6);
+    fill_rect(cx - 1, cy + 2, 2, 6);
+
+    // HUD
+    set_color(10, 14, 22, 195);
+    fill_rect(14, 12, 760, 74);
+    set_color(240, 248, 255, 255);
+    string ammo_txt = active_gun.weapon.mag_size <= 0
+        ? "INF"
+        : (active_gun.reloading ? "RELOADING..." : (string(active_gun.ammo) + "/" + string(active_gun.weapon.mag_size)));
+    draw_text("std:shooter3d  |  Weapon: " + active_gun.weapon.name + "  |  Ammo: " + ammo_txt + "  |  Kills: " + string(kills), 24, 22);
+    set_color(168, 228, 176, 255);
+    draw_text("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 42);
+    set_color(170, 208, 245, 255);
+    draw_text(status_msg, 24, 62);
+
+    present();
+    return true;
+}

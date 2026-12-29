@@ -1,0 +1,1638 @@
+// std:shooter3d - Data-driven 3D weapons system: hitscan, continuous beams, and
+// physical projectiles with configurable rendering and optional std:mixer audio.
+//
+//     import "std:shooter3d";
+//
+//     shooter3d.System sys = shooter3d.system(shooter3d.on_map(level), 42);
+//     shooter3d.Gun gun = shooter3d.gun(shooter3d.railgun());
+//     shooter3d.Renderer gfx = shooter3d.renderer();
+//     ...
+//     // In frame(dt):
+//     gun.trigger(sys, muzzle, eye, aim_dir, mouse_down(1), dt);
+//     sys.update(dt);
+//     for (shooter3d.Impact imp : sys.take_impacts()) { ... }
+//
+//     // Inside g3d pass (or std:world Scene callbacks):
+//     gfx.draw_lights(sys);
+//     gfx.draw_solid(sys);
+//     gfx.draw_glow(sys, clock);
+//     gfx.draw_particles(sys);
+//
+// Every weapon — bullets, shotguns, railguns, laser beams, laser projectiles,
+// lightning guns, rockets, plasma guns, and sticky goo guns — is built purely from
+// settings on `shooter3d.Weapon`. Simulation has zero GPU calls and runs headlessly
+// in tests, loki-c, and loki-tp.
+
+import "loki:audio";
+import "loki:csg";
+import "loki:math";
+import "sdl:effects";
+import "sdl:g3d";
+import "mixer";
+import "vec3";
+
+const float _DEG2RAD = 0.017453292519943295;
+const float _BIG_DIST = 1000000.0;
+
+// ---------------------------------------------------------------------------
+// Public configuration types
+// ---------------------------------------------------------------------------
+
+enum FireMode   { Hitscan, Beam, Projectile }
+enum VisualKind { None, Bolt, Sphere, Rocket, Glob, Ring, Shard }
+enum TrailKind  { None, Line, Beam, Spiral, Lightning, Smoke, Droplets }
+enum SoundKind  { Silent, Bullet, Shotgun, Laser, BeamHum, Lightning, Rail, Rocket, Plasma, Goo }
+
+struct Weapon {
+    string     name;
+    FireMode   mode;
+
+    // Firing & ballistics
+    int        pellets;          // rays or projectiles per shot (default 1)
+    float      spread_deg;       // cone half-angle spread in degrees
+    float      fire_rate;        // shots/sec (or beam damage ticks/sec)
+    float      range;            // max ray/beam distance in meters
+    int        pierce;           // extra targets a hitscan shot can pierce (0 = stop at first)
+    float      speed;            // projectile speed in m/s
+    float      gravity;          // downward acceleration in m/s^2
+    float      drag;             // velocity damping per second
+    float      radius;           // projectile collision radius
+    float      max_life;         // projectile lifetime in seconds
+    int        bounces;          // wall/floor bounces before detonating or sticking
+    float      bounce_damp;      // speed multiplier kept on each bounce (0..1)
+    float      stick_time;       // > 0: sticks to surface/target for this long before popping (goo!)
+
+    // Damage & feel
+    float      damage;
+    float      splash_radius;
+    float      splash_damage;
+    float      knockback;
+    float      recoil_kick;      // suggested upward camera pitch kick (radians)
+    float      camera_shake;     // suggested shake impulse (0..1) for camera3d.Rig.hit()
+
+    // Optional magazine / reload (mag_size <= 0 = infinite)
+    int        mag_size;
+    float      reload_time;
+    int        ammo_per_shot;
+
+    // Configurable rendering
+    VisualKind visual;
+    TrailKind  trail;
+    int        color_core;       // 0xRRGGBB inner core color
+    int        color_outer;      // 0xRRGGBB outer glow / halo / spark color
+    float      size;             // projectile radius or beam core thickness
+    float      length;           // bolt/rocket elongation
+    float      glow;             // g3d.Material.glow intensity (triggers bloom)
+    float      pulse_speed;      // pulsing frequency for spheres / stuck globs
+    float      trail_width;      // tracer / beam / lightning thickness
+    float      trail_life;       // seconds tracers / rail spirals linger
+    float      spiral_radius;    // railgun helix radius
+    int        spiral_turns;     // railgun helix rings per meter (or total count)
+    float      arc_jitter;       // lightning lateral displacement amplitude
+    int        arc_segments;     // lightning jagged segment count
+    float      smoke_interval;   // seconds between smoke/droplet trail puffs
+    float      light_power;      // dynamic point light intensity
+    float      light_range;      // dynamic point light radius
+    int        impact_sparks;    // GPU particle burst count on hit
+    float      impact_size;      // GPU particle size
+    float      impact_speed;     // GPU particle spread speed
+    float      impact_life;      // GPU particle lifetime
+    float      explosion_radius; // expanding shockwave sphere radius on detonate
+
+    // Audio synthesis hint
+    SoundKind  sound;
+    float      sound_pitch;      // relative pitch multiplier (default 1.0)
+    float      sound_gain;       // relative loudness (default 1.0)
+}
+
+// ---------------------------------------------------------------------------
+// World & target raycasting interface
+// ---------------------------------------------------------------------------
+
+struct Hit {
+    bool      hit;
+    float     dist;
+    vec3.Vec3 pos;
+    vec3.Vec3 normal;
+    int       target_id;         // -1 for world geometry, >= 0 for a Target
+    string    material;
+}
+
+struct Target {
+    int       id;
+    vec3.Vec3 pos;               // center of sphere, or base/feet when height > radius * 2
+    float     radius;
+    float     height;            // <= 0 or <= radius * 2: sphere at pos; > radius * 2: vertical capsule from pos.y to pos.y + height
+}
+
+typedef fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit Raycaster;
+typedef fn() -> Target[] TargetSource;
+
+Hit no_hit() {
+    return Hit{.hit = false, .dist = _BIG_DIST, .normal = vec3.up(), .target_id = -1};
+}
+
+// Ray vs sphere or vertical capsule Target.
+Hit ray_target(vec3.Vec3 from, vec3.Vec3 dir, float max_dist, Target t) {
+    float r = t.radius > 0.0 ? t.radius : 0.5;
+    vec3.Vec3 center = t.pos;
+    float half_seg = 0.0;
+    if (t.height > r * 2.0) {
+        center = t.pos.along(vec3.up(), t.height * 0.5);
+        half_seg = t.height * 0.5 - r;
+    }
+
+    // Check closest point on vertical capsule axis to ray (approximated cleanly by
+    // checking bottom sphere, top sphere, and cylinder shaft for exact vertical capsules).
+    float best_t = max_dist + 1.0;
+    vec3.Vec3 best_n = vec3.up();
+
+    // 1. Cylinder shaft (if capsule has vertical extent)
+    if (half_seg > 0.0001) {
+        float ox = from.x - center.x;
+        float oz = from.z - center.z;
+        float a = dir.x * dir.x + dir.z * dir.z;
+        if (a > 0.000001) {
+            float b = 2.0 * (ox * dir.x + oz * dir.z);
+            float c = ox * ox + oz * oz - r * r;
+            float disc = b * b - 4.0 * a * c;
+            if (disc >= 0.0) {
+                float rt = (-b - sqrt(disc)) / (2.0 * a);
+                if (rt >= 0.0 && rt < best_t && rt <= max_dist) {
+                    float hy = from.y + dir.y * rt;
+                    if (hy >= center.y - half_seg && hy <= center.y + half_seg) {
+                        best_t = rt;
+                        vec3.Vec3 hp = from.along(dir, rt);
+                        best_n = vec3.of(hp.x - center.x, 0.0, hp.z - center.z).normalized();
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. End cap spheres (or single sphere when half_seg == 0)
+    int caps = half_seg > 0.0001 ? 2 : 1;
+    for (int ci = 0; ci < caps; ci++) {
+        vec3.Vec3 sc = ci == 0 ? center.along(vec3.up(), -half_seg) : center.along(vec3.up(), half_seg);
+        vec3.Vec3 oc = from.sub(sc);
+        float b = oc.dot(dir);
+        float c = oc.dot(oc) - r * r;
+        float disc = b * b - c;
+        if (disc >= 0.0) {
+            float rt = -b - sqrt(disc);
+            if (rt < 0.0) rt = -b + sqrt(disc);
+            if (rt >= 0.0 && rt < best_t && rt <= max_dist) {
+                best_t = rt;
+                best_n = from.along(dir, rt).sub(sc).normalized();
+            }
+        }
+    }
+
+    if (best_t <= max_dist) {
+        return Hit{
+            .hit       = true,
+            .dist      = best_t,
+            .pos       = from.along(dir, best_t),
+            .normal    = best_n,
+            .target_id = t.id,
+            .material  = "target",
+        };
+    }
+    return no_hit();
+}
+
+// Raycast a loki:csg Map.
+Raycaster on_map(csg.Map m) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        csg.Hit h = csg.raycast_map(m, from.x, from.y, from.z, dir.x, dir.y, dir.z, max_dist);
+        if (!h.hit) return no_hit();
+        return Hit{
+            .hit       = true,
+            .dist      = h.t,
+            .pos       = vec3.of(h.x, h.y, h.z),
+            .normal    = vec3.of(h.nx, h.ny, h.nz),
+            .target_id = -1,
+            .material  = h.material,
+        };
+    };
+}
+
+// Raycast a loki:csg Solid.
+Raycaster on_solid(csg.Solid s) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        csg.Hit h = csg.raycast_solid(s, from.x, from.y, from.z, dir.x, dir.y, dir.z, max_dist);
+        if (!h.hit) return no_hit();
+        return Hit{
+            .hit       = true,
+            .dist      = h.t,
+            .pos       = vec3.of(h.x, h.y, h.z),
+            .normal    = vec3.of(h.nx, h.ny, h.nz),
+            .target_id = -1,
+            .material  = h.material,
+        };
+    };
+}
+
+// Raycast an open heightfield ground(x, z) -> y (with binary refinement).
+Raycaster on_ground(fn(float, float) -> float height_at) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        float step = 0.5;
+        float prev_t = 0.0;
+        vec3.Vec3 prev_p = from;
+        float prev_d = prev_p.y - height_at(prev_p.x, prev_p.z);
+        for (float t = step; t <= max_dist; t += step) {
+            vec3.Vec3 p = from.along(dir, t);
+            float d = p.y - height_at(p.x, p.z);
+            if (d <= 0.0 && prev_d > 0.0) {
+                float lo = prev_t;
+                float hi = t;
+                for (int k = 0; k < 6; k++) {
+                    float mid = (lo + hi) * 0.5;
+                    vec3.Vec3 mp = from.along(dir, mid);
+                    if (mp.y - height_at(mp.x, mp.z) <= 0.0) hi = mid;
+                    else lo = mid;
+                }
+                vec3.Vec3 hp = from.along(dir, hi);
+                float eps = 0.15;
+                float hx = height_at(hp.x + eps, hp.z) - height_at(hp.x - eps, hp.z);
+                float hz = height_at(hp.x, hp.z + eps) - height_at(hp.x, hp.z - eps);
+                vec3.Vec3 n = vec3.of(-hx, 2.0 * eps, -hz).normalized();
+                return Hit{.hit = true, .dist = hi, .pos = hp, .normal = n, .target_id = -1, .material = "ground"};
+            }
+            prev_t = t;
+            prev_p = p;
+            prev_d = d;
+            if (t > 20.0) step = 1.25;
+        }
+        return no_hit();
+    };
+}
+
+// Flat horizontal floor at y = height (handy for tests and simple arenas).
+Raycaster on_plane(float height = 0.0) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        if (abs(dir.y) < 0.000001) return no_hit();
+        float t = (height - from.y) / dir.y;
+        if (t < 0.0 || t > max_dist) return no_hit();
+        return Hit{
+            .hit       = true,
+            .dist      = t,
+            .pos       = from.along(dir, t),
+            .normal    = dir.y < 0.0 ? vec3.up() : vec3.of(0.0, -1.0, 0.0),
+            .target_id = -1,
+            .material  = "plane",
+        };
+    };
+}
+
+// Combine a world Raycaster with dynamic sphere/capsule Targets (closest hit wins).
+Raycaster with_targets(Raycaster world_ray, TargetSource get_targets) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        Hit best = world_ray != null ? world_ray(from, dir, max_dist) : no_hit();
+        float limit = best.hit ? best.dist : max_dist;
+        if (get_targets != null) {
+            Target[] ts = get_targets();
+            for (int i = 0; i < ts.len; i++) {
+                Hit th = ray_target(from, dir, limit, ts[i]);
+                if (th.hit && th.dist < limit) {
+                    best = th;
+                    limit = th.dist;
+                }
+            }
+        }
+        return best;
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Live simulation entities & game impact events
+// ---------------------------------------------------------------------------
+
+struct Impact {
+    string    weapon;
+    vec3.Vec3 pos;
+    vec3.Vec3 normal;
+    vec3.Vec3 dir;
+    float     damage;
+    float     knockback;
+    int       target_id;         // -1 = world hit, >= 0 = target hit
+    bool      is_splash;
+    SoundKind sound;
+}
+
+class Projectile {
+    Weapon    weapon;
+    vec3.Vec3 pos;
+    vec3.Vec3 vel;
+    vec3.Vec3 stick_normal;
+    float     age;
+    float     max_life;
+    float     smoke_timer;
+    int       bounces_left;
+    bool      stuck;
+    float     stick_left;
+    int       stuck_target;
+    bool      alive;
+}
+
+class Trace {
+    TrailKind kind;
+    vec3.Vec3 a;
+    vec3.Vec3 b;
+    int       color_core;
+    int       color_outer;
+    float     width;
+    float     glow;
+    float     age;
+    float     life;
+    float     spiral_radius;
+    int       spiral_turns;
+    float     arc_jitter;
+    int       arc_segments;
+    int       seed;
+    bool      sustained;         // refreshed each frame while Beam trigger held
+}
+
+class Shockwave {
+    vec3.Vec3 pos;
+    int       color_core;
+    int       color_outer;
+    float     max_radius;
+    float     age;
+    float     life;
+    float     glow;
+}
+
+class SparkBurst {
+    effects.Burst burst;
+    float         age;
+    float         life;
+}
+
+class FlashLight {
+    vec3.Vec3 pos;
+    int       color;
+    float     power;
+    float     range;
+    float     age;
+    float     life;
+}
+
+struct FireResult {
+    bool  fired;
+    float recoil_kick;
+    float camera_shake;
+    int   shots;
+}
+
+// ---------------------------------------------------------------------------
+// Color & math helpers
+// ---------------------------------------------------------------------------
+
+int _red(int hex)   { return (hex >> 16) & 255; }
+int _green(int hex) { return (hex >> 8) & 255; }
+int _blue(int hex)  { return hex & 255; }
+
+vec3.Vec3 _perp(vec3.Vec3 n) {
+    vec3.Vec3 ref = abs(n.y) < 0.9 ? vec3.up() : vec3.right();
+    return ref.cross(n).normalized();
+}
+
+vec3.Vec3 _apply_spread(vec3.Vec3 dir, float spread_deg, math.Rng rng) {
+    if (spread_deg <= 0.0001) return dir.normalized();
+    float max_rad = spread_deg * _DEG2RAD;
+    // Uniform cone sampling
+    float a = rng.next_range(0.0, TAU);
+    float r = sqrt(rng.next_float()) * tan(max_rad);
+    vec3.Vec3 u = _perp(dir);
+    vec3.Vec3 v = dir.cross(u).normalized();
+    return dir.along(u, cos(a) * r).along(v, sin(a) * r).normalized();
+}
+
+float _target_dist(Target t, vec3.Vec3 p) {
+    float r = t.radius > 0.0 ? t.radius : 0.5;
+    if (t.height > r * 2.0) {
+        float y = clamp(p.y, t.pos.y + r, t.pos.y + t.height - r);
+        return max(0.0, vec3.distance(p, vec3.of(t.pos.x, y, t.pos.z)) - r);
+    }
+    return max(0.0, vec3.distance(p, t.pos) - r);
+}
+
+// ---------------------------------------------------------------------------
+// Built-in Weapon Presets (all 9 built purely from Weapon settings!)
+// ---------------------------------------------------------------------------
+
+Weapon bullet() {
+    return Weapon{
+        .name           = "bullet",
+        .mode           = .Hitscan,
+        .pellets        = 1,
+        .spread_deg     = 1.2,
+        .fire_rate      = 10.5,
+        .range          = 140.0,
+        .pierce         = 0,
+        .damage         = 14.0,
+        .knockback      = 2.2,
+        .recoil_kick    = 0.012,
+        .camera_shake   = 0.06,
+        .mag_size       = 30,
+        .reload_time    = 1.35,
+        .ammo_per_shot  = 1,
+        .visual         = .None,
+        .trail          = .Line,
+        .color_core     = 0xFFF5C8,
+        .color_outer    = 0xFFAE38,
+        .size           = 0.018,
+        .glow           = 1.4,
+        .trail_width    = 0.018,
+        .trail_life     = 0.09,
+        .light_power    = 1.4,
+        .light_range    = 5.5,
+        .impact_sparks  = 16,
+        .impact_size    = 0.025,
+        .impact_speed   = 7.5,
+        .impact_life    = 0.28,
+        .sound          = .Bullet,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 0.85,
+    };
+}
+
+Weapon shotgun() {
+    return Weapon{
+        .name           = "shotgun",
+        .mode           = .Hitscan,
+        .pellets        = 10,
+        .spread_deg     = 7.2,
+        .fire_rate      = 1.25,
+        .range          = 55.0,
+        .pierce         = 0,
+        .damage         = 9.0,
+        .knockback      = 1.4,
+        .recoil_kick    = 0.055,
+        .camera_shake   = 0.28,
+        .mag_size       = 8,
+        .reload_time    = 1.8,
+        .ammo_per_shot  = 1,
+        .visual         = .None,
+        .trail          = .Line,
+        .color_core     = 0xFFF0B0,
+        .color_outer    = 0xFF7B24,
+        .size           = 0.015,
+        .glow           = 1.5,
+        .trail_width    = 0.016,
+        .trail_life     = 0.13,
+        .light_power    = 2.2,
+        .light_range    = 7.5,
+        .impact_sparks  = 8,
+        .impact_size    = 0.024,
+        .impact_speed   = 6.5,
+        .impact_life    = 0.26,
+        .sound          = .Shotgun,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 1.0,
+    };
+}
+
+Weapon railgun() {
+    return Weapon{
+        .name           = "railgun",
+        .mode           = .Hitscan,
+        .pellets        = 1,
+        .spread_deg     = 0.0,
+        .fire_rate      = 0.72,
+        .range          = 220.0,
+        .pierce         = 4,
+        .damage         = 95.0,
+        .knockback      = 12.0,
+        .recoil_kick    = 0.065,
+        .camera_shake   = 0.35,
+        .mag_size       = 5,
+        .reload_time    = 2.1,
+        .ammo_per_shot  = 1,
+        .visual         = .None,
+        .trail          = .Spiral,
+        .color_core     = 0xE8FFFF,
+        .color_outer    = 0x18D8FF,
+        .size           = 0.045,
+        .glow           = 2.2,
+        .trail_width    = 0.042,
+        .trail_life     = 1.35,
+        .spiral_radius  = 0.16,
+        .spiral_turns   = 2,
+        .light_power    = 2.8,
+        .light_range    = 10.0,
+        .impact_sparks  = 34,
+        .impact_size    = 0.036,
+        .impact_speed   = 11.0,
+        .impact_life    = 0.55,
+        .explosion_radius = 0.75,
+        .sound          = .Rail,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 1.0,
+    };
+}
+
+Weapon laser_beam() {
+    return Weapon{
+        .name           = "laser_beam",
+        .mode           = .Beam,
+        .pellets        = 1,
+        .spread_deg     = 0.0,
+        .fire_rate      = 14.0,
+        .range          = 110.0,
+        .damage         = 7.0,
+        .knockback      = 0.8,
+        .recoil_kick    = 0.002,
+        .camera_shake   = 0.03,
+        .mag_size       = 0,
+        .visual         = .None,
+        .trail          = .Beam,
+        .color_core     = 0xFFFFFF,
+        .color_outer    = 0xFF1E38,
+        .size           = 0.045,
+        .glow           = 2.4,
+        .trail_width    = 0.055,
+        .trail_life     = 0.08,
+        .light_power    = 2.2,
+        .light_range    = 8.5,
+        .impact_sparks  = 10,
+        .impact_size    = 0.028,
+        .impact_speed   = 6.0,
+        .impact_life    = 0.22,
+        .sound          = .BeamHum,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 0.75,
+    };
+}
+
+Weapon lightning_gun() {
+    return Weapon{
+        .name           = "lightning_gun",
+        .mode           = .Beam,
+        .pellets        = 1,
+        .spread_deg     = 0.0,
+        .fire_rate      = 16.0,
+        .range          = 42.0,
+        .damage         = 8.5,
+        .knockback      = 1.6,
+        .recoil_kick    = 0.004,
+        .camera_shake   = 0.06,
+        .mag_size       = 0,
+        .visual         = .None,
+        .trail          = .Lightning,
+        .color_core     = 0xF2FBFF,
+        .color_outer    = 0x48B8FF,
+        .size           = 0.035,
+        .glow           = 2.6,
+        .trail_width    = 0.032,
+        .trail_life     = 0.07,
+        .arc_jitter     = 0.34,
+        .arc_segments   = 14,
+        .light_power    = 2.6,
+        .light_range    = 10.5,
+        .impact_sparks  = 14,
+        .impact_size    = 0.030,
+        .impact_speed   = 9.0,
+        .impact_life    = 0.24,
+        .sound          = .Lightning,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 0.85,
+    };
+}
+
+Weapon laser_bolt() {
+    return Weapon{
+        .name           = "laser_bolt",
+        .mode           = .Projectile,
+        .pellets        = 1,
+        .spread_deg     = 0.8,
+        .fire_rate      = 6.5,
+        .speed          = 76.0,
+        .gravity        = 0.0,
+        .drag           = 0.0,
+        .radius         = 0.09,
+        .max_life       = 3.0,
+        .bounces        = 1,
+        .bounce_damp    = 0.92,
+        .damage         = 22.0,
+        .knockback      = 3.0,
+        .recoil_kick    = 0.014,
+        .camera_shake   = 0.07,
+        .mag_size       = 24,
+        .reload_time    = 1.2,
+        .ammo_per_shot  = 1,
+        .visual         = .Bolt,
+        .trail          = .None,
+        .color_core     = 0xF0FFF4,
+        .color_outer    = 0x24FF6E,
+        .size           = 0.055,
+        .length         = 1.35,
+        .glow           = 2.3,
+        .light_power    = 1.9,
+        .light_range    = 7.0,
+        .impact_sparks  = 22,
+        .impact_size    = 0.030,
+        .impact_speed   = 8.5,
+        .impact_life    = 0.32,
+        .sound          = .Laser,
+        .sound_pitch    = 1.0,
+        .sound_gain     = 0.85,
+    };
+}
+
+Weapon rocket() {
+    return Weapon{
+        .name             = "rocket",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 0.3,
+        .fire_rate        = 1.15,
+        .speed            = 34.0,
+        .gravity          = 0.6,
+        .drag             = 0.0,
+        .radius           = 0.14,
+        .max_life         = 6.0,
+        .bounces          = 0,
+        .damage           = 100.0,
+        .splash_radius    = 5.5,
+        .splash_damage    = 85.0,
+        .knockback        = 16.0,
+        .recoil_kick      = 0.055,
+        .camera_shake     = 0.32,
+        .mag_size         = 6,
+        .reload_time      = 2.2,
+        .ammo_per_shot    = 1,
+        .visual           = .Rocket,
+        .trail            = .Smoke,
+        .color_core       = 0xFFE8A0,
+        .color_outer      = 0xFF6418,
+        .size             = 0.12,
+        .length           = 0.72,
+        .glow             = 2.0,
+        .smoke_interval   = 0.025,
+        .light_power      = 2.4,
+        .light_range      = 11.0,
+        .impact_sparks    = 95,
+        .impact_size      = 0.075,
+        .impact_speed     = 14.0,
+        .impact_life      = 0.85,
+        .explosion_radius = 4.2,
+        .sound            = .Rocket,
+        .sound_pitch      = 1.0,
+        .sound_gain       = 1.0,
+    };
+}
+
+Weapon plasma() {
+    return Weapon{
+        .name             = "plasma",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 1.1,
+        .fire_rate        = 8.5,
+        .speed            = 48.0,
+        .gravity          = 0.0,
+        .drag             = 0.0,
+        .radius           = 0.13,
+        .max_life         = 3.5,
+        .bounces          = 0,
+        .damage           = 20.0,
+        .splash_radius    = 1.8,
+        .splash_damage    = 14.0,
+        .knockback        = 4.5,
+        .recoil_kick      = 0.015,
+        .camera_shake     = 0.08,
+        .mag_size         = 40,
+        .reload_time      = 1.6,
+        .ammo_per_shot    = 1,
+        .visual           = .Sphere,
+        .trail            = .Droplets,
+        .color_core       = 0xF0FBFF,
+        .color_outer      = 0x2890FF,
+        .size             = 0.15,
+        .glow             = 2.3,
+        .pulse_speed      = 18.0,
+        .smoke_interval   = 0.035,
+        .light_power      = 2.0,
+        .light_range      = 8.5,
+        .impact_sparks    = 28,
+        .impact_size      = 0.042,
+        .impact_speed     = 9.0,
+        .impact_life      = 0.42,
+        .explosion_radius = 1.25,
+        .sound            = .Plasma,
+        .sound_pitch      = 1.0,
+        .sound_gain       = 0.85,
+    };
+}
+
+Weapon goo() {
+    return Weapon{
+        .name             = "goo",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 2.4,
+        .fire_rate        = 3.6,
+        .speed            = 24.0,
+        .gravity          = 16.0,
+        .drag             = 0.12,
+        .radius           = 0.16,
+        .max_life         = 12.0,
+        .bounces          = 1,
+        .bounce_damp      = 0.42,
+        .stick_time       = 5.5,
+        .damage           = 26.0,
+        .splash_radius    = 2.8,
+        .splash_damage    = 38.0,
+        .knockback        = 6.5,
+        .recoil_kick      = 0.022,
+        .camera_shake     = 0.12,
+        .mag_size         = 16,
+        .reload_time      = 1.7,
+        .ammo_per_shot    = 1,
+        .visual           = .Glob,
+        .trail            = .Droplets,
+        .color_core       = 0xB6FF38,
+        .color_outer      = 0x36D820,
+        .size             = 0.18,
+        .glow             = 1.65,
+        .pulse_speed      = 7.0,
+        .smoke_interval   = 0.055,
+        .light_power      = 1.4,
+        .light_range      = 6.0,
+        .impact_sparks    = 34,
+        .impact_size      = 0.052,
+        .impact_speed     = 7.5,
+        .impact_life      = 0.65,
+        .explosion_radius = 1.85,
+        .sound            = .Goo,
+        .sound_pitch      = 1.0,
+        .sound_gain       = 0.9,
+    };
+}
+
+string[] preset_names() {
+    return [
+        "bullet", "shotgun", "railgun",
+        "laser_beam", "lightning_gun",
+        "laser_bolt", "rocket", "plasma", "goo",
+    ];
+}
+
+Weapon preset(string name) {
+    switch (name) {
+        case "bullet":        return bullet();
+        case "shotgun":       return shotgun();
+        case "railgun":       return railgun();
+        case "laser_beam":    return laser_beam();
+        case "lightning_gun": return lightning_gun();
+        case "laser_bolt":    return laser_bolt();
+        case "rocket":        return rocket();
+        case "plasma":        return plasma();
+        case "goo":           return goo();
+        default:              return bullet();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Core Simulation System (zero GPU calls — runs headlessly anywhere)
+// ---------------------------------------------------------------------------
+
+class System {
+    Raycaster    ray;
+    TargetSource targets;
+    math.Rng     rng;
+    float        clock;
+
+    Projectile[] projectiles;
+    Trace[]      traces;
+    Shockwave[]  shockwaves;
+    SparkBurst[] bursts;
+    FlashLight[] lights;
+    Impact[]     impacts;
+
+    int          shots_fired;
+    int          hits_recorded;
+
+    void _add_light(vec3.Vec3 pos, int color, float power, float range, float life) {
+        if (power <= 0.0 || range <= 0.0) return;
+        lights.push(FlashLight{
+            .pos   = pos,
+            .color = color,
+            .power = power,
+            .range = range,
+            .age   = 0.0,
+            .life  = max(life, 0.04),
+        });
+    }
+
+    void _add_burst(vec3.Vec3 pos, vec3.Vec3 dir, int count, float size, float speed, float life,
+                    int color, float gravity = 11.0, bool light = true) {
+        if (count <= 0) return;
+        effects.Burst b = effects.Burst{
+            .x       = pos.x, .y = pos.y, .z = pos.z,
+            .vx      = dir.x * speed * 0.45,
+            .vy      = dir.y * speed * 0.45 + 1.2,
+            .vz      = dir.z * speed * 0.45,
+            .spread  = speed,
+            .gravity = gravity,
+            .drag    = 2.6,
+            .life    = max(life, 0.12),
+            .count   = count,
+            .size    = max(size, 0.015),
+            .stretch = 0.025,
+            .r       = _red(color),
+            .g       = _green(color),
+            .b       = _blue(color),
+            .a       = 255,
+            .light   = light,
+            .seed    = rng.next_int(1, 999999),
+        };
+        bursts.push(SparkBurst{.burst = b, .age = 0.0, .life = b.life});
+    }
+
+    void _record_impact(Weapon w, vec3.Vec3 pos, vec3.Vec3 normal, vec3.Vec3 dir,
+                        float dmg, float kb, int target_id, bool is_splash) {
+        impacts.push(Impact{
+            .weapon    = w.name,
+            .pos       = pos,
+            .normal    = normal,
+            .dir       = dir,
+            .damage    = dmg,
+            .knockback = kb,
+            .target_id = target_id,
+            .is_splash = is_splash,
+            .sound     = w.sound,
+        });
+        hits_recorded++;
+    }
+
+    void _apply_splash(Weapon w, vec3.Vec3 center, vec3.Vec3 normal, int direct_target) {
+        if (w.splash_radius <= 0.0 || w.splash_damage <= 0.0) return;
+
+        // Also chain-detonate any stuck goo blobs inside the blast radius!
+        for (int i = 0; i < projectiles.len; i++) {
+            Projectile o = projectiles[i];
+            if (o.alive && o.stuck && vec3.distance(o.pos, center) <= w.splash_radius) {
+                o.stick_left = min(o.stick_left, 0.06);
+            }
+        }
+
+        if (targets == null) return;
+        Target[] ts = targets();
+        for (int i = 0; i < ts.len; i++) {
+            if (ts[i].id == direct_target) continue;
+            float d = _target_dist(ts[i], center);
+            if (d <= w.splash_radius) {
+                float falloff = 1.0 - (d / w.splash_radius) * 0.75;
+                vec3.Vec3 push_dir = ts[i].pos.sub(center).normalized();
+                if (push_dir.length2() < 0.0001) push_dir = normal;
+                _record_impact(w, center, normal, push_dir,
+                               w.splash_damage * falloff, w.knockback * falloff, ts[i].id, true);
+            }
+        }
+    }
+
+    void _detonate(Weapon w, vec3.Vec3 pos, vec3.Vec3 normal, vec3.Vec3 dir, int target_id) {
+        _record_impact(w, pos, normal, dir, w.damage, w.knockback, target_id, false);
+        _apply_splash(w, pos, normal, target_id);
+
+        bool is_goo = w.visual == .Glob;
+        _add_burst(pos.along(normal, 0.05), normal, w.impact_sparks, w.impact_size, w.impact_speed,
+                   w.impact_life, w.color_outer, is_goo ? 14.0 : 9.0, !is_goo);
+        if (w.explosion_radius > 0.0) {
+            shockwaves.push(Shockwave{
+                .pos         = pos,
+                .color_core  = w.color_core,
+                .color_outer = w.color_outer,
+                .max_radius  = w.explosion_radius,
+                .age         = 0.0,
+                .life        = max(w.impact_life * 0.65, 0.22),
+                .glow        = max(w.glow, 1.8),
+            });
+            _add_light(pos.along(normal, 0.2), w.color_outer, max(w.light_power, 2.2), max(w.light_range, 10.0), 0.28);
+        } else if (w.light_power > 0.0) {
+            _add_light(pos.along(normal, 0.1), w.color_outer, w.light_power * 0.85, w.light_range * 0.8, 0.14);
+        }
+    }
+
+    // Cast a ray against world + targets, skipping already-pierced target IDs.
+    Hit _cast(vec3.Vec3 from, vec3.Vec3 dir, float max_dist, int[] skip_targets) {
+        Hit best = ray != null ? ray(from, dir, max_dist) : no_hit();
+        float limit = best.hit ? best.dist : max_dist;
+        if (targets != null) {
+            Target[] ts = targets();
+            for (int i = 0; i < ts.len; i++) {
+                bool skipped = false;
+                for (int k = 0; k < skip_targets.len; k++) {
+                    if (skip_targets[k] == ts[i].id) { skipped = true; break; }
+                }
+                if (skipped) continue;
+                Hit th = ray_target(from, dir, limit, ts[i]);
+                if (th.hit && th.dist < limit) {
+                    best = th;
+                    limit = th.dist;
+                }
+            }
+        }
+        return best;
+    }
+
+    // Fire one shot (or one beam tick) from `muzzle`, aimed along `(eye, dir)`.
+    FireResult fire_from(Weapon w, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir) {
+        vec3.Vec3 dir0 = aim_dir.normalized();
+        if (dir0.length2() < 0.0001) dir0 = vec3.forward();
+        int count = w.pellets > 0 ? w.pellets : 1;
+        float max_r = w.range > 0.0 ? w.range : 120.0;
+
+        // Muzzle flash light
+        if (w.light_power > 0.0) {
+            _add_light(muzzle, w.color_outer, w.light_power * 0.75, w.light_range * 0.75, 0.07);
+        }
+
+        if (w.mode == .Hitscan || w.mode == .Beam) {
+            for (int p = 0; p < count; p++) {
+                vec3.Vec3 d = _apply_spread(dir0, w.spread_deg, rng);
+                int[] hit_ids = make(int[], 0);
+                vec3.Vec3 seg_from = eye;
+                float rem = max_r;
+                vec3.Vec3 end_pt = eye.along(d, max_r);
+
+                int steps = w.mode == .Hitscan ? (w.pierce + 1) : 1;
+                for (int s = 0; s < steps; s++) {
+                    Hit h = _cast(seg_from, d, rem, hit_ids);
+                    if (!h.hit) {
+                        end_pt = seg_from.along(d, rem);
+                        break;
+                    }
+                    end_pt = h.pos;
+                    _detonate(w, h.pos, h.normal, d, h.target_id);
+                    if (h.target_id < 0 || s == steps - 1) break;
+                    hit_ids.push(h.target_id);
+                    seg_from = h.pos.along(d, 0.05);
+                    rem -= h.dist + 0.05;
+                    if (rem <= 0.1) break;
+                }
+
+                if (w.trail != .None) {
+                    traces.push(Trace{
+                        .kind          = w.trail,
+                        .a             = muzzle,
+                        .b             = end_pt,
+                        .color_core    = w.color_core,
+                        .color_outer   = w.color_outer,
+                        .width         = w.trail_width > 0.0 ? w.trail_width : max(w.size, 0.02),
+                        .glow          = w.glow > 0.0 ? w.glow : 1.6,
+                        .age           = 0.0,
+                        .life          = max(w.trail_life, 0.06),
+                        .spiral_radius = w.spiral_radius > 0.0 ? w.spiral_radius : 0.15,
+                        .spiral_turns  = w.spiral_turns > 0 ? w.spiral_turns : 2,
+                        .arc_jitter    = w.arc_jitter > 0.0 ? w.arc_jitter : 0.25,
+                        .arc_segments  = w.arc_segments > 0 ? w.arc_segments : 12,
+                        .seed          = rng.next_int(1, 999999),
+                        .sustained     = w.mode == .Beam,
+                    });
+                }
+            }
+        } else {
+            // Projectile delivery: aim from eye to convergence point so crosshair stays accurate!
+            Hit aim_hit = _cast(eye, dir0, max_r, []);
+            vec3.Vec3 aim_pt = aim_hit.hit ? aim_hit.pos : eye.along(dir0, max_r);
+            vec3.Vec3 base_dir = aim_pt.sub(muzzle).normalized();
+            if (base_dir.dot(dir0) < 0.25) base_dir = dir0;
+
+            float spd = w.speed > 0.0 ? w.speed : 40.0;
+            for (int p = 0; p < count; p++) {
+                vec3.Vec3 d = _apply_spread(base_dir, w.spread_deg, rng);
+                projectiles.push(Projectile{
+                    .weapon       = w,
+                    .pos          = muzzle,
+                    .vel          = d.scale(spd),
+                    .stick_normal = vec3.up(),
+                    .age          = 0.0,
+                    .max_life     = w.max_life > 0.0 ? w.max_life : 4.0,
+                    .smoke_timer  = 0.0,
+                    .bounces_left = w.bounces,
+                    .stuck        = false,
+                    .stick_left   = 0.0,
+                    .stuck_target = -1,
+                    .alive        = true,
+                });
+            }
+        }
+
+        shots_fired++;
+        return FireResult{
+            .fired        = true,
+            .recoil_kick  = w.recoil_kick,
+            .camera_shake = w.camera_shake,
+            .shots        = count,
+        };
+    }
+
+    // Convenience fire when muzzle and eye are the same point.
+    FireResult fire(Weapon w, vec3.Vec3 origin, vec3.Vec3 aim_dir) {
+        return fire_from(w, origin, origin, aim_dir);
+    }
+
+    // Step all projectiles, traces, shockwaves, bursts, and dynamic lights.
+    void update(float dt) {
+        float step_dt = clamp(dt, 0.0, 0.1);
+        clock += step_dt;
+
+        // 1. Update projectiles
+        Projectile[] next_proj = make(Projectile[], 0);
+        for (int i = 0; i < projectiles.len; i++) {
+            Projectile pr = projectiles[i];
+            if (!pr.alive) continue;
+            pr.age += step_dt;
+            if (pr.age >= pr.max_life) {
+                if (pr.weapon.splash_radius > 0.0) {
+                    _detonate(pr.weapon, pr.pos, pr.stick_normal, pr.vel.normalized(), pr.stuck_target);
+                }
+                pr.alive = false;
+                continue;
+            }
+
+            if (pr.stuck) {
+                pr.stick_left -= step_dt;
+                if (pr.stick_left <= 0.0) {
+                    _detonate(pr.weapon, pr.pos, pr.stick_normal, pr.stick_normal, pr.stuck_target);
+                    pr.alive = false;
+                    continue;
+                }
+                next_proj.push(pr);
+                continue;
+            }
+
+            // Integrate velocity & sweep raycast (prevents tunneling through thin walls)
+            Weapon w = pr.weapon;
+            if (w.gravity != 0.0) pr.vel = pr.vel.along(vec3.of(0.0, -1.0, 0.0), w.gravity * step_dt);
+            if (w.drag > 0.0) pr.vel = pr.vel.scale(max(0.0, 1.0 - w.drag * step_dt));
+
+            vec3.Vec3 disp = pr.vel.scale(step_dt);
+            float dist = disp.length();
+            if (dist > 0.00001) {
+                vec3.Vec3 dir = disp.scale(1.0 / dist);
+                Hit h = _cast(pr.pos, dir, dist + w.radius, []);
+                if (h.hit) {
+                    if (h.target_id >= 0) {
+                        // Direct hit on target always detonates!
+                        _detonate(w, h.pos, h.normal, dir, h.target_id);
+                        pr.alive = false;
+                        continue;
+                    } else if (pr.bounces_left > 0) {
+                        // Bounce off world geometry
+                        pr.bounces_left--;
+                        float damp = w.bounce_damp > 0.0 ? w.bounce_damp : 0.6;
+                        pr.pos = h.pos.along(h.normal, max(w.radius, 0.04));
+                        pr.vel = pr.vel.reflect(h.normal).scale(damp);
+                        int sc = w.impact_sparks / 4;
+                        if (sc < 4) sc = 4;
+                        _add_burst(h.pos, h.normal, sc, w.impact_size * 0.8,
+                                   w.impact_speed * 0.5, 0.2, w.color_outer, 10.0, w.visual != .Glob);
+                    } else if (w.stick_time > 0.0) {
+                        // Stick to surface (goo gun!)
+                        pr.stuck = true;
+                        pr.stick_left = w.stick_time;
+                        pr.stick_normal = h.normal;
+                        pr.pos = h.pos.along(h.normal, w.size * 0.35);
+                        pr.vel = vec3.zero();
+                        _add_burst(h.pos, h.normal, 10, w.impact_size * 0.85, 3.5, 0.35, w.color_outer, 12.0, false);
+                    } else {
+                        _detonate(w, h.pos, h.normal, dir, -1);
+                        pr.alive = false;
+                        continue;
+                    }
+                } else {
+                    pr.pos = pr.pos.add(disp);
+                }
+            }
+
+            // Smoke or droplet trails behind moving projectiles
+            if ((w.trail == .Smoke || w.trail == .Droplets) && w.smoke_interval > 0.0) {
+                pr.smoke_timer += step_dt;
+                if (pr.smoke_timer >= w.smoke_interval) {
+                    pr.smoke_timer -= w.smoke_interval;
+                    bool smoke = w.trail == .Smoke;
+                    _add_burst(pr.pos, pr.vel.normalized().negated(),
+                               smoke ? 5 : 3,
+                               smoke ? 0.055 : 0.028,
+                               smoke ? 1.4 : 1.8,
+                               smoke ? 0.45 : 0.26,
+                               smoke ? 0xD8CFC4 : w.color_outer,
+                               smoke ? -1.2 : 8.5,
+                               !smoke);
+                }
+            }
+
+            next_proj.push(pr);
+        }
+        projectiles = next_proj;
+
+        // 2. Age & prune traces
+        Trace[] next_tr = make(Trace[], 0);
+        for (int i = 0; i < traces.len; i++) {
+            Trace tr = traces[i];
+            tr.age += step_dt;
+            if (tr.age < tr.life) next_tr.push(tr);
+        }
+        traces = next_tr;
+
+        // 3. Age & prune shockwaves
+        Shockwave[] next_sw = make(Shockwave[], 0);
+        for (int i = 0; i < shockwaves.len; i++) {
+            Shockwave sw = shockwaves[i];
+            sw.age += step_dt;
+            if (sw.age < sw.life) next_sw.push(sw);
+        }
+        shockwaves = next_sw;
+
+        // 4. Age & prune particle bursts
+        SparkBurst[] next_b = make(SparkBurst[], 0);
+        for (int i = 0; i < bursts.len; i++) {
+            SparkBurst sb = bursts[i];
+            sb.age += step_dt;
+            if (sb.age < sb.life) next_b.push(sb);
+        }
+        bursts = next_b;
+
+        // 5. Age & prune flash lights
+        FlashLight[] next_l = make(FlashLight[], 0);
+        for (int i = 0; i < lights.len; i++) {
+            FlashLight fl = lights[i];
+            fl.age += step_dt;
+            if (fl.age < fl.life) next_l.push(fl);
+        }
+        lights = next_l;
+    }
+
+    // Drain all impacts recorded since last call.
+    Impact[] take_impacts() {
+        Impact[] out = impacts;
+        impacts = make(Impact[], 0);
+        return out;
+    }
+
+    void clear() {
+        projectiles = make(Projectile[], 0);
+        traces      = make(Trace[], 0);
+        shockwaves  = make(Shockwave[], 0);
+        bursts      = make(SparkBurst[], 0);
+        lights      = make(FlashLight[], 0);
+        impacts     = make(Impact[], 0);
+    }
+}
+
+System system(Raycaster ray, int seed = 1, TargetSource targets = null) {
+    return System{
+        .ray         = ray,
+        .targets     = targets,
+        .rng         = math.rng(seed * 65537 + 19),
+        .projectiles = make(Projectile[], 0),
+        .traces      = make(Trace[], 0),
+        .shockwaves  = make(Shockwave[], 0),
+        .bursts      = make(SparkBurst[], 0),
+        .lights      = make(FlashLight[], 0),
+        .impacts     = make(Impact[], 0),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Gun wrapper: handles fire-rate cooldown, magazine, reload, and beam ticks
+// ---------------------------------------------------------------------------
+
+class Gun {
+    Weapon weapon;
+    float  cooldown;
+    int    ammo;
+    bool   reloading;
+    float  reload_left;
+
+    void equip(Weapon w) {
+        weapon      = w;
+        cooldown    = 0.0;
+        ammo        = w.mag_size > 0 ? w.mag_size : 0;
+        reloading   = false;
+        reload_left = 0.0;
+    }
+
+    void start_reload() {
+        if (weapon.mag_size <= 0 || reloading || ammo >= weapon.mag_size) return;
+        reloading = true;
+        reload_left = weapon.reload_time > 0.0 ? weapon.reload_time : 1.2;
+    }
+
+    void tick(float dt) {
+        if (cooldown > 0.0) cooldown = max(0.0, cooldown - dt);
+        if (reloading) {
+            reload_left -= dt;
+            if (reload_left <= 0.0) {
+                reloading = false;
+                reload_left = 0.0;
+                ammo = weapon.mag_size;
+            }
+        }
+    }
+
+    FireResult trigger(System sys, vec3.Vec3 muzzle, vec3.Vec3 eye, vec3.Vec3 aim_dir, bool held, float dt) {
+        tick(dt);
+        if (!held || reloading || cooldown > 0.0) return FireResult{};
+
+        int cost = weapon.ammo_per_shot > 0 ? weapon.ammo_per_shot : 1;
+        if (weapon.mag_size > 0) {
+            if (ammo < cost) {
+                start_reload();
+                return FireResult{};
+            }
+            ammo -= cost;
+        }
+
+        float rate = weapon.fire_rate > 0.0 ? weapon.fire_rate : 4.0;
+        cooldown = 1.0 / rate;
+        FireResult res = sys.fire_from(weapon, muzzle, eye, aim_dir);
+        if (weapon.mag_size > 0 && ammo <= 0) start_reload();
+        return res;
+    }
+}
+
+Gun gun(Weapon w) {
+    Gun g = Gun{};
+    g.equip(w);
+    return g;
+}
+
+// ---------------------------------------------------------------------------
+// Configurable 3D Renderer (lazily allocates tiny shared g3d meshes)
+// ---------------------------------------------------------------------------
+
+// Orient a Y-axis cylinder/cone/bolt from point `a` to point `b`.
+g3d.Transform _segment_transform(vec3.Vec3 a, vec3.Vec3 b, float radius) {
+    vec3.Vec3 d = b.sub(a);
+    float len = d.length();
+    if (len < 0.0001) return g3d.Transform{.x = a.x, .y = a.y, .z = a.z, .scale = 0.001};
+    vec3.Vec3 mid = a.add(b).scale(0.5);
+    vec3.Vec3 up = d.scale(1.0 / len);
+    vec3.Vec3 fwd = _perp(up);
+    g3d.Transform tr = g3d.facing(mid.x, mid.y, mid.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+    tr.sx = radius * 2.0;
+    tr.sy = len;
+    tr.sz = radius * 2.0;
+    return tr;
+}
+
+class Renderer {
+    bool     ready;
+    g3d.Mesh sphere_m;
+    g3d.Mesh cyl_m;
+    g3d.Mesh cone_m;
+    g3d.Mesh ring_m;
+    g3d.Mesh cube_m;
+
+    void _ensure() {
+        if (ready) return;
+        sphere_m = g3d.sphere(0.5, 14);
+        cyl_m    = g3d.cylinder(0.5, 1.0, 10);
+        cone_m   = g3d.cone(0.5, 1.0, 10);
+        ring_m   = g3d.torus(0.5, 0.09, 14, 8);
+        cube_m   = g3d.cube(1.0);
+        ready    = true;
+    }
+
+    void free() {
+        if (!ready) return;
+        g3d.free_mesh(sphere_m);
+        g3d.free_mesh(cyl_m);
+        g3d.free_mesh(cone_m);
+        g3d.free_mesh(ring_m);
+        g3d.free_mesh(cube_m);
+        ready = false;
+    }
+
+    // Emit dynamic g3d point lights (budgeted so we never blow past g3d's 8-light cap).
+    void draw_lights(System sys, int max_lights = 4) {
+        int used = 0;
+        // 1. Active flash / explosion lights first
+        for (int i = 0; i < sys.lights.len && used < max_lights; i++) {
+            FlashLight fl = sys.lights[i];
+            float fade = 1.0 - clamp(fl.age / fl.life, 0.0, 1.0);
+            g3d.point_light(fl.pos.x, fl.pos.y, fl.pos.z,
+                            _red(fl.color), _green(fl.color), _blue(fl.color),
+                            fl.power * fade, fl.range);
+            used++;
+        }
+        // 2. Flying glowing projectiles
+        for (int i = 0; i < sys.projectiles.len && used < max_lights; i++) {
+            Projectile pr = sys.projectiles[i];
+            if (pr.weapon.light_power <= 0.0) continue;
+            float p = pr.stuck ? pr.weapon.light_power * 0.55 : pr.weapon.light_power;
+            g3d.point_light(pr.pos.x, pr.pos.y, pr.pos.z,
+                            _red(pr.weapon.color_outer), _green(pr.weapon.color_outer), _blue(pr.weapon.color_outer),
+                            p, pr.weapon.light_range);
+            used++;
+        }
+    }
+
+    // Solid projectiles (rockets, goo globs, shards) — call in solid pass (casts shadows!).
+    void draw_solid(System sys, float time = 0.0) {
+        _ensure();
+        for (int i = 0; i < sys.projectiles.len; i++) {
+            Projectile pr = sys.projectiles[i];
+            Weapon w = pr.weapon;
+            if (w.visual == .Rocket) {
+                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                float r = w.size > 0.0 ? w.size : 0.12;
+                float len = w.length > 0.0 ? w.length : 0.72;
+                vec3.Vec3 back = pr.pos.along(dir, -len * 0.45);
+                vec3.Vec3 tip  = pr.pos.along(dir,  len * 0.45);
+
+                g3d.Material body_m = g3d.material(180, 186, 196);
+                body_m.specular = 0.55; body_m.shininess = 48.0;
+                g3d.draw(cyl_m, _segment_transform(back, tip, r * 0.85), body_m);
+
+                // Warhead cone
+                g3d.Material nose_m = g3d.material(215, 58, 42);
+                nose_m.specular = 0.4;
+                g3d.draw(cone_m, _segment_transform(tip, tip.along(dir, len * 0.38), r * 0.85), nose_m);
+
+                // Glowing exhaust thruster
+                g3d.Material ex_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                ex_m.unlit = true; ex_m.glow = w.glow;
+                float flicker = 0.85 + 0.30 * sin(time * 42.0 + float(i) * 3.1);
+                g3d.draw(sphere_m, g3d.Transform{.x = back.x, .y = back.y, .z = back.z, .scale = r * 2.1 * flicker}, ex_m);
+
+            } else if (w.visual == .Glob) {
+                float pulse = 1.0 + 0.12 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 7.0) + float(i) * 2.3);
+                float r = (w.size > 0.0 ? w.size : 0.18) * 2.0;
+                g3d.Material gm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                gm.specular = 0.85; gm.shininess = 96.0; gm.glow = w.glow * 0.7;
+
+                if (pr.stuck) {
+                    // Flattened splat oriented to surface normal!
+                    vec3.Vec3 up = pr.stick_normal;
+                    vec3.Vec3 fwd = _perp(up);
+                    g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+                    tr.sx = r * 1.45 * pulse;
+                    tr.sy = r * 0.42;
+                    tr.sz = r * 1.45 * pulse;
+                    g3d.draw(sphere_m, tr, gm);
+                } else {
+                    g3d.Transform tr = g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * pulse};
+                    g3d.draw(sphere_m, tr, gm);
+                }
+
+            } else if (w.visual == .Shard) {
+                g3d.Material sm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                sm.specular = 0.7;
+                float s = (w.size > 0.0 ? w.size : 0.08) * 2.0;
+                g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                                               .yaw = pr.age * 360.0, .pitch = pr.age * 240.0, .scale = s}, sm);
+            }
+        }
+    }
+
+    // Glowing projectiles, beams, tracers, railgun spirals, lightning arcs, and shockwaves.
+    void draw_glow(System sys, float time = 0.0) {
+        _ensure();
+
+        // 1. Glowing energy projectiles (Bolt, Sphere, Ring)
+        for (int i = 0; i < sys.projectiles.len; i++) {
+            Projectile pr = sys.projectiles[i];
+            Weapon w = pr.weapon;
+            if (w.visual == .Bolt) {
+                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                float r = w.size > 0.0 ? w.size : 0.05;
+                float len = w.length > 0.0 ? w.length : 1.2;
+                vec3.Vec3 a = pr.pos.along(dir, -len * 0.5);
+                vec3.Vec3 b = pr.pos.along(dir,  len * 0.5);
+
+                g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                core_m.unlit = true; core_m.glow = w.glow;
+                g3d.draw(cyl_m, _segment_transform(a, b, r * 0.6), core_m);
+
+                g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                halo_m.unlit = true; halo_m.glow = w.glow * 0.8; halo_m.a = 120;
+                g3d.draw(cyl_m, _segment_transform(a.along(dir, -r), b.along(dir, r), r * 1.45), halo_m);
+
+            } else if (w.visual == .Sphere) {
+                float pulse = 1.0 + 0.16 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 16.0) + float(i) * 1.7);
+                float r = (w.size > 0.0 ? w.size : 0.14) * 2.0;
+
+                g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                core_m.unlit = true; core_m.glow = w.glow;
+                g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 0.72 * pulse}, core_m);
+
+                g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                halo_m.unlit = true; halo_m.glow = w.glow * 0.9; halo_m.a = 115;
+                g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 1.45 * pulse}, halo_m);
+
+            } else if (w.visual == .Ring) {
+                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                vec3.Vec3 fwd = _perp(dir);
+                g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, dir.x, dir.y, dir.z);
+                tr.scale = (w.size > 0.0 ? w.size : 0.25) * 2.0;
+                g3d.Material rm = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                rm.unlit = true; rm.glow = w.glow;
+                g3d.draw(ring_m, tr, rm);
+            }
+        }
+
+        // 2. Traces: Line, Beam, Spiral (Railgun), Lightning
+        for (int i = 0; i < sys.traces.len; i++) {
+            Trace tr = sys.traces[i];
+            float fade = 1.0 - clamp(tr.age / tr.life, 0.0, 1.0);
+            if (fade <= 0.01) continue;
+
+            if (tr.kind == .Line) {
+                g3d.Material m = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                m.unlit = true; m.glow = tr.glow * fade; m.a = int(220.0 * fade);
+                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * (0.4 + 0.6 * fade)), m);
+
+            } else if (tr.kind == .Beam) {
+                float w_core = tr.width * 0.52 * (0.6 + 0.4 * fade);
+                float w_out  = tr.width * 1.45 * (0.6 + 0.4 * fade);
+
+                g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                cm.unlit = true; cm.glow = tr.glow;
+                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_core), cm);
+
+                g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                om.unlit = true; om.glow = tr.glow * 0.9; om.a = int(125.0 * fade);
+                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_out), om);
+
+                // Glowing scorch orb at impact point
+                g3d.draw(sphere_m, g3d.Transform{.x = tr.b.x, .y = tr.b.y, .z = tr.b.z, .scale = tr.width * 4.5 * fade}, om);
+
+            } else if (tr.kind == .Spiral) {
+                // Classic Quake Railgun: straight inner core + coiled outer helix rings!
+                g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                cm.unlit = true; cm.glow = tr.glow * fade; cm.a = int(240.0 * fade);
+                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * 0.55 * fade), cm);
+
+                vec3.Vec3 span = tr.b.sub(tr.a);
+                float dist = span.length();
+                if (dist > 0.2) {
+                    vec3.Vec3 dir = span.scale(1.0 / dist);
+                    vec3.Vec3 u = _perp(dir);
+                    vec3.Vec3 v = dir.cross(u).normalized();
+                    int segs = int(clamp(dist * float(tr.spiral_turns) * 3.0, 12.0, 72.0));
+                    float rad = tr.spiral_radius * (1.0 + (1.0 - fade) * 0.85);
+                    float spin = time * 5.0;
+
+                    g3d.Material sm = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                    sm.unlit = true; sm.glow = tr.glow * fade; sm.a = int(195.0 * fade);
+
+                    vec3.Vec3 prev = tr.a;
+                    for (int s = 1; s <= segs; s++) {
+                        float t = float(s) / float(segs);
+                        float ang = t * dist * float(tr.spiral_turns) * 2.2 + spin;
+                        vec3.Vec3 pt = tr.a.along(dir, t * dist).along(u, cos(ang) * rad).along(v, sin(ang) * rad);
+                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.42 * fade), sm);
+                        prev = pt;
+                    }
+                }
+
+            } else if (tr.kind == .Lightning) {
+                // Animated jagged electric arc dancing between muzzle and target!
+                vec3.Vec3 span = tr.b.sub(tr.a);
+                float dist = span.length();
+                if (dist > 0.1) {
+                    vec3.Vec3 dir = span.scale(1.0 / dist);
+                    vec3.Vec3 u = _perp(dir);
+                    vec3.Vec3 v = dir.cross(u).normalized();
+                    int segs = tr.arc_segments > 2 ? tr.arc_segments : 12;
+                    // Re-seed every ~1/30 s for crisp electric crackle
+                    int tick_seed = tr.seed + int(time * 30.0) * 997;
+                    math.Rng lr = math.rng(tick_seed);
+
+                    g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    cm.unlit = true; cm.glow = tr.glow;
+                    g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                    om.unlit = true; om.glow = tr.glow * 0.85; om.a = int(145.0 * fade);
+
+                    vec3.Vec3 prev = tr.a;
+                    for (int s = 1; s <= segs; s++) {
+                        float t = float(s) / float(segs);
+                        vec3.Vec3 pt = tr.a.along(dir, t * dist);
+                        if (s < segs) {
+                            float env = sin(t * 3.14159265);
+                            float amp = tr.arc_jitter * env * min(dist * 0.12, 1.5);
+                            pt = pt.along(u, lr.next_range(-amp, amp)).along(v, lr.next_range(-amp, amp));
+                        }
+                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.55), cm);
+                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 1.45), om);
+                        prev = pt;
+                    }
+                }
+            }
+        }
+
+        // 3. Expanding explosion shockwaves
+        for (int i = 0; i < sys.shockwaves.len; i++) {
+            Shockwave sw = sys.shockwaves[i];
+            float t = clamp(sw.age / sw.life, 0.0, 1.0);
+            float ease_t = 1.0 - (1.0 - t) * (1.0 - t);
+            float rad = max(0.05, sw.max_radius * ease_t);
+            int alpha = int(180.0 * (1.0 - t));
+            if (alpha <= 4) continue;
+
+            g3d.Material sm = g3d.material(_red(sw.color_outer), _green(sw.color_outer), _blue(sw.color_outer));
+            sm.unlit = true; sm.glow = sw.glow * (1.0 - t); sm.a = alpha;
+            g3d.draw(sphere_m, g3d.Transform{.x = sw.pos.x, .y = sw.pos.y, .z = sw.pos.z, .scale = rad * 2.0}, sm);
+        }
+    }
+
+    // GPU particle bursts (sparks, smoke, goo splatters, explosions) — call in `over` pass.
+    void draw_particles(System sys) {
+        for (int i = 0; i < sys.bursts.len; i++) {
+            SparkBurst sb = sys.bursts[i];
+            effects.burst(sb.burst, sb.age);
+        }
+    }
+
+    // One-call draw for simple g3d passes without std:world.
+    void draw_all(System sys, float time = 0.0) {
+        draw_lights(sys);
+        draw_solid(sys, time);
+        draw_glow(sys, time);
+        draw_particles(sys);
+    }
+}
+
+Renderer renderer() { return Renderer{}; }
+
+// ---------------------------------------------------------------------------
+// Optional Procedural Audio Bridge (uses std:mixer SFX & LOUD buses)
+// ---------------------------------------------------------------------------
+
+class Audio {
+    int   track_sfx;
+    int   track_loud;
+    float last_fire;
+    float last_boom;
+    math.Rng rng;
+
+    void play_fire(Weapon w, float clock) {
+        if (w.sound == .Silent) return;
+        float min_gap = (w.mode == .Beam) ? 0.09 : 0.04;
+        if (clock - last_fire < min_gap) return;
+        last_fire = clock;
+
+        float pitch = (w.sound_pitch > 0.0 ? w.sound_pitch : 1.0) * rng.next_range(0.94, 1.06);
+        float gain  = clamp(w.sound_gain > 0.0 ? w.sound_gain : 0.85, 0.05, 1.0);
+        int tr = (w.sound == .Rocket || w.sound == .Rail || w.sound == .Shotgun) ? track_loud : track_sfx;
+
+        switch (w.sound) {
+            case .Bullet:
+                audio.set_instrument(tr, audio.modal_snare());
+                audio.note(tr, int(62.0 * pitch), gain * 0.72);
+            case .Shotgun:
+                audio.set_instrument(tr, audio.modal_kick());
+                audio.note(tr, int(44.0 * pitch), gain * 0.95);
+            case .Laser:
+                audio.set_instrument(tr, audio.fm_bass());
+                audio.note(tr, int(74.0 * pitch), gain * 0.65);
+            case .BeamHum:
+                audio.set_instrument(tr, audio.wt_supersaw());
+                audio.note(tr, int(52.0 * pitch), gain * 0.40);
+            case .Lightning:
+                audio.set_instrument(tr, audio.cymbal_hihat_closed());
+                audio.note(tr, int(68.0 * pitch), gain * 0.55);
+            case .Rail:
+                audio.set_instrument(tr, audio.fm_bell());
+                audio.note(tr, int(55.0 * pitch), gain * 0.95);
+            case .Rocket:
+                audio.set_instrument(tr, audio.modal_tom());
+                audio.note(tr, int(42.0 * pitch), gain * 0.85);
+            case .Plasma:
+                audio.set_instrument(tr, audio.fm_epiano());
+                audio.note(tr, int(67.0 * pitch), gain * 0.62);
+            case .Goo:
+                audio.set_instrument(tr, audio.modal_conga());
+                audio.note(tr, int(50.0 * pitch), gain * 0.75);
+            default:
+                return;
+        }
+    }
+
+    void play_explosion(float clock, float strength = 1.0) {
+        if (clock - last_boom < 0.08) return;
+        last_boom = clock;
+        audio.set_instrument(track_loud, audio.modal_timpani());
+        audio.note(track_loud, rng.next_int(30, 38), clamp(strength * 0.9, 0.2, 1.0));
+    }
+}
+
+// Attach weapon audio onto std:mixer's SFX & LOUD buses (call after mixer.init()).
+Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1) {
+    audio.route(sfx_track, mixer.SFX);
+    audio.route(loud_track, mixer.LOUD);
+    return Audio{
+        .track_sfx  = sfx_track,
+        .track_loud = loud_track,
+        .last_fire  = -10.0,
+        .last_boom  = -10.0,
+        .rng        = math.rng(9001),
+    };
+}

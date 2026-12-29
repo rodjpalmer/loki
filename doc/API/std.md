@@ -15,6 +15,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
+| [`std:shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
@@ -961,3 +962,35 @@ Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z n
 ### Turtle Alphabet (for custom `Spec` rules)
 
 `F` forward + wood tube segment (with tapering, tropism, gravity, and seamless cylindrical UVs) · `f` forward without wood · `+`/`-` yaw · `&`/`^` pitch · `\`/`/` roll · `|` turn 180° · `~` organic 3D wiggle · `[`/`]` push/pop branch stack · `!` shrink radius · `"` shrink step length · `L` emit foliage · `W` emit radial whorl.
+
+## `std:shooter3d`
+
+```c
+import "std:shooter3d";
+```
+
+Data-driven 3D weapons engine for hitscan, continuous beams, and physical projectiles, with configurable `sdl:g3d` + `sdl:effects` rendering and optional `std:mixer` procedural sound effects. How to use it: [HOWTO — shooter3d](../HOWTO/shooter3d.md). Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+
+### Presets & Configuration
+
+All 9 presets return a plain `Weapon` value struct you can customize with `with { ... }`:
+
+| Signature | Mode / Visual / Trail |
+|---|---|
+| `Weapon bullet()`, `shotgun()`, `railgun()` | `Hitscan`: rapid tracer rifle (`Line`), 10-pellet spread (`Line`), piercing Quake-style railgun (`Spiral`) |
+| `Weapon laser_beam()`, `lightning_gun()` | `Beam`: continuous red beam (`Beam`) and animated jagged electric arc (`Lightning`) |
+| `Weapon laser_bolt()`, `rocket()`, `plasma()`, `goo()` | `Projectile`: bouncing glowing `Bolt`, smoke-trail splash `Rocket`, pulsing `Sphere`, gravity-arced bouncing sticky `Glob` |
+| `string[] preset_names()`, `Weapon preset(string name)` | list or look up presets by name |
+
+Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projectile`), `VisualKind` (`None`, `Bolt`, `Sphere`, `Rocket`, `Glob`, `Ring`, `Shard`), `TrailKind` (`None`, `Line`, `Beam`, `Spiral`, `Lightning`, `Smoke`, `Droplets`), `SoundKind`.
+
+### Simulation, Raycasters, Renderer & Audio
+
+| Signature | Notes |
+|---|---|
+| `Raycaster on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_ground(fn(float, float) -> float)`, `on_plane(float y = 0)` | world geometry raycasters; combine with `with_targets(ray, target_source)` |
+| `Hit ray_target(vec3.Vec3 from, vec3.Vec3 dir, float max_dist, Target t)` | exact ray vs sphere / vertical capsule `Target` |
+| `System system(Raycaster ray, int seed = 1, TargetSource targets = null)` | simulation state: `fire`, `fire_from`, `update(dt)`, `take_impacts()`, `clear()` |
+| `Gun gun(Weapon w)` | magazine, reload & fire-rate wrapper: `equip(w)`, `trigger(sys, muzzle, eye, dir, held, dt)`, `start_reload()`, `tick(dt)` |
+| `Renderer renderer()` | configurable `sdl:g3d` + `sdl:effects` renderer: `draw_lights`, `draw_solid`, `draw_glow`, `draw_particles`, `draw_all`, `free` |
+| `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:mixer` |

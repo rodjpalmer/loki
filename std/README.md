@@ -31,6 +31,7 @@ import t "std:timer";     // reached as t.every(...)
 | `score`   | music as text for `loki:audio`: `hits`, `stabs`, `chord`, `line`, `roll`, `plays` |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `player3d` | how things move in 3D: a `Walker` (first and third person: running, jumping, climbing, swimming...), a `Pilot` and a `Racer`, each from the basics to everything |
+| `shooter3d` | data-driven 3D weapons (hitscan, beams, projectiles, 9 presets, configurable 3D renderer & `std:mixer` audio) |
 | `camera3d` | cameras for `sdl:g3d`: `first_person`, `third_person`, `chase`, `flight`, `cockpit`, `orbit`, `isometric`, `top_down`...; a `Rig` that follows, glides, shakes and stays out of walls; `pick` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
 
