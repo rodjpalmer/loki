@@ -6,6 +6,7 @@
 
 import "std:vec3";
 import "std:spline";
+import "circuits";
 
 const int STEPS = 640;
 const float HALF_WIDTH = 15;
@@ -21,6 +22,8 @@ struct Pad {
     float side;
 }
 
+int current_circuit = 0;
+string circuit_name = "";
 spline.Path path;
 float[] turns;          // how sharply it turns at each frame, evened out
 float[] climbs;
@@ -32,29 +35,27 @@ float pit_from;
 float pit_to;
 const float PIT_INNER = -8;
 
+int count() { return circuits.count(); }
+string name() { return circuit_name; }
+int index() { return current_circuit; }
+string[] names() {
+    int n = circuits.count();
+    string[] out = make(string[], n);
+    for (int i = 0; i < n; i++) out[i] = circuits.get(i).name;
+    return out;
+}
+
+void select(int idx) {
+    int n = circuits.count();
+    current_circuit = (idx % n + n) % n;
+    build();
+}
+
 void build() {
-    vec3.Vec3[] points = [
-        vec3.of(0, 22, 0),
-        vec3.of(250, 22, 8),
-        vec3.of(390, 38, 14),          // the hump: too fast, and you fly
-        vec3.of(530, 26, 14),
-        vec3.of(780, 58, -70),
-        vec3.of(900, 98, -300),
-        vec3.of(780, 92, -520),
-        vec3.of(560, 54, -560),
-        vec3.of(420, 34, -720),
-        vec3.of(500, 46, -930),
-        vec3.of(330, 92, -1090),
-        vec3.of(80, 128, -1040),
-        vec3.of(-90, 112, -860),
-        vec3.of(-60, 54, -640),
-        vec3.of(-210, 26, -470),
-        vec3.of(-430, 52, -390),
-        vec3.of(-500, 74, -170),
-        vec3.of(-340, 34, 10),
-    ];
-    path = spline.path(spline.closed(points), STEPS);
-    path.bank(48, 0.62, 40);
+    circuits.Circuit c = circuits.get(current_circuit);
+    circuit_name = c.name;
+    path = spline.path(spline.closed(c.points), STEPS);
+    path.bank(c.bank > 0 ? c.bank : 48.0, c.max_bank > 0 ? c.max_bank : 0.62, 40);
 
     float[] raw_turns = make(float[], STEPS);
     float[] raw_climbs = make(float[], STEPS);

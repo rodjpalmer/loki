@@ -196,6 +196,18 @@ void reset() {
     for (Look l : looks) { l.trail.clear(); l.flash = 0; }
 }
 
+void rebuild_track() {
+    for (g3d.Mesh m : [road, neon, speed_pads, weapon_pads, towers, windows, land, mountains]) {
+        if (m != null) g3d.free_mesh(m);
+    }
+    crystals.clear();
+    dice = math.rng(99 + track.index() * 31);
+    make_track();
+    make_pads();
+    make_land();
+    reset();
+}
+
 // ---------------------------------------------------------------------------
 // The track
 // ---------------------------------------------------------------------------

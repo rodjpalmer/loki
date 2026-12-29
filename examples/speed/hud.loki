@@ -202,6 +202,80 @@ void draw_map(float x, float y, float w, float h, float k) {
     }
 }
 
+// Track layout preview shown on the title screen so circuits can be inspected while browsing.
+void draw_track_preview(float x, float y, float w, float h, float k) {
+    panel(x, y, w, h, CYAN);
+    text(track.name(), x + w * 0.5, y + 14 * k, 2.0 * k, WHITE, .Middle);
+    text(format("{}/{}   {} M", track.index() + 1, track.count(), int(track.path.length)), x + w * 0.5, y + h - 28 * k, 1.6 * k, DIM, .Middle);
+
+    float pad_x = 24 * k;
+    float top_y = 46 * k;
+    float bot_y = 42 * k;
+    float mw = w - pad_x * 2;
+    float mh = h - top_y - bot_y;
+
+    float x0 = 100000; float x1 = -100000; float z0 = 100000; float z1 = -100000;
+    for (int i = 0; i < track.STEPS; i += 2) {
+        vec3.Vec3 p = track.path.frames[i].pos;
+        x0 = min(x0, p.x); x1 = max(x1, p.x); z0 = min(z0, p.z); z1 = max(z1, p.z);
+    }
+    float span_x = max(x1 - x0, 1);
+    float span_z = max(z1 - z0, 1);
+    float size = min(mw / span_x, mh / span_z);
+    float ox = x + pad_x + (mw - span_x * size) * 0.5;
+    float oy = y + top_y + (mh - span_z * size) * 0.5;
+
+    // soft glow outline
+    set_color(60, 225, 255, 85);
+    for (int i = 0; i < track.STEPS; i += 2) {
+        vec3.Vec3 a = track.path.frames[i].pos;
+        vec3.Vec3 b = track.path.frames[(i + 2) % track.STEPS].pos;
+        float ax = ox + (a.x - x0) * size; float ay = oy + (a.z - z0) * size;
+        float bx = ox + (b.x - x0) * size; float by = oy + (b.z - z0) * size;
+        draw_line(ax - 1.5, ay, bx - 1.5, by);
+        draw_line(ax + 1.5, ay, bx + 1.5, by);
+        draw_line(ax, ay - 1.5, bx, by - 1.5);
+        draw_line(ax, ay + 1.5, bx, by + 1.5);
+    }
+    // crisp track centerline
+    set_color(220, 245, 255, 245);
+    for (int i = 0; i < track.STEPS; i += 2) {
+        vec3.Vec3 a = track.path.frames[i].pos;
+        vec3.Vec3 b = track.path.frames[(i + 2) % track.STEPS].pos;
+        float ax = ox + (a.x - x0) * size; float ay = oy + (a.z - z0) * size;
+        float bx = ox + (b.x - x0) * size; float by = oy + (b.z - z0) * size;
+        draw_line(ax, ay, bx, by);
+        draw_line(ax + 0.75, ay, bx + 0.75, by);
+        draw_line(ax, ay + 0.75, bx, by + 0.75);
+    }
+
+    // start/finish marker and direction arrow
+    vec3.Vec3 s0 = track.path.frames[0].pos;
+    vec3.Vec3 s1 = track.path.frames[8].pos;
+    float sx = ox + (s0.x - x0) * size;
+    float sy = oy + (s0.z - z0) * size;
+    float dx = (s1.x - s0.x) * size;
+    float dy = (s1.z - s0.z) * size;
+    float dl = max(sqrt(dx * dx + dy * dy), 0.001);
+    dx /= dl; dy /= dl;
+    float nx = -dy; float ny = dx;
+
+    // gold start/finish bar
+    set_color(255, 210, 70, 255);
+    float bar_len = 7 * k;
+    draw_line(sx - nx * bar_len, sy - ny * bar_len, sx + nx * bar_len, sy + ny * bar_len);
+    draw_line(sx - nx * bar_len + dx, sy - ny * bar_len + dy, sx + nx * bar_len + dx, sy + ny * bar_len + dy);
+    fill_circle(sx, sy, 3.2 * k);
+
+    // green direction chevron ahead of start line
+    float tip_x = sx + dx * 18 * k;
+    float tip_y = sy + dy * 18 * k;
+    float base_x = sx + dx * 8 * k;
+    float base_y = sy + dy * 8 * k;
+    set_color(70, 235, 140, 255);
+    fill_triangle(tip_x, tip_y, base_x + nx * 5 * k, base_y + ny * 5 * k, base_x - nx * 5 * k, base_y - ny * 5 * k);
+}
+
 // The name and the keys. The menu itself is drawn by speed.loki.
 void draw_menu() {
     float w = float(window_width());
@@ -212,6 +286,7 @@ void draw_menu() {
     text("VELOCITY", w / 2 + 4 * k, h * 0.10 + 4 * k, 13 * k, PINK, .Middle);
     text("VELOCITY", w / 2, h * 0.10, 13 * k, WHITE, .Middle);
     text("ANTI-GRAVITY RACING", w / 2, h * 0.10 + 116 * k, 2.5 * k, CYAN, .Middle);
+    draw_track_preview(w - 336 * k, h * 0.40, 304 * k, 304 * k, k);
     string[] keys = [
         "W A S D / arrows   fly and steer          Q E   air brakes",
         "Shift   boost          Space   fire          C   look back",
