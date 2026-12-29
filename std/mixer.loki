@@ -1,0 +1,140 @@
+// std:mixer - five buses and a few tracks that always have the same numbers, so that modules
+// and games share loki:audio without taking each other's tracks.
+//
+//     import "std:mixer";
+//     const int TR_ENGINE = mixer.FIRST;              // your own tracks start here
+//     const int TR_BAND = mixer.FIRST + 1;            // and up
+//     mixer.init();                                   // first of all
+//     audio.set_instrument(TR_ENGINE, audio.motor_jet());
+//     audio.route(TR_ENGINE, mixer.SFX);
+//     mixer.play(tune, TR_BAND, true);                // music, into the MUSIC bus
+//     ...
+//     mixer.set_paused(paused);  mixer.set_indoors(in_cave ? 1 : 0);  mixer.update(dt);     // every frame
+//
+// A bus is a track like any other: audio.channel_volume(mixer.MUSIC, 0.5), audio.fade_track,
+// audio.mute_track and audio.add_fx work on it. What isn't routed plays straight into the master.
+
+import "loki:audio";
+import "vec3";
+
+// the buses
+const int MUSIC    = 0;
+const int AMBIENCE = 1;         // wind, rain, surf, insects
+const int SFX      = 2;         // steps, weapons, engines
+const int LOUD     = 3;         // thunder, explosions: MUSIC and AMBIENCE make room for them
+const int UI       = 4;         // menus: never pushed down and never muffled
+
+// for std:sky
+const int WIND     = 5;
+const int RAIN     = 6;
+const int THUNDER  = 7;
+
+// for std:sfx: sounds that overlap
+const int POOL      = 8;
+const int POOL_SIZE = 8;
+
+// The first track that is yours. Count from it, as it may grow.
+const int FIRST    = 16;
+
+const int BUSES = 5;
+const int CLIP_TRACKS = 16;     // a MIDI clip has so many channels
+
+float indoors = 0;              // as they were asked for
+bool  paused = false;
+float[] asked = [0, 0, 0, 0, 0];        // muffle()
+float[] muffled = [0, 0, 0, 0, 0];      // what is heard now, on its way to what is wanted
+float inside = 0;
+int[] ducks = [-1, -1, -1, -1, -1];     // the effects on each bus
+int[] lids = [-1, -1, -1, -1, -1];
+float room = 1;                 // init's duck
+int   band = -1;                // the tracks that play() took
+
+// Buses and routes, with everything on tracks 0 to FIRST - 1 as new. `duck`, 0..1, is how much
+// MUSIC and AMBIENCE make room for LOUD.
+void init(float duck = 1) {
+    room = clamp(duck, 0, 1);
+    indoors = 0; inside = 0; paused = false; band = -1;
+    for (int t = 0; t < FIRST; t++) {
+        audio.release(t);
+        audio.route(t, -1);
+        audio.clear_fx(t);
+        audio.channel_volume(t, 1);
+        audio.channel_pan(t, 0);
+        audio.mute_track(t, false);
+    }
+    audio.route(WIND, AMBIENCE);
+    audio.route(RAIN, AMBIENCE);
+    audio.route(THUNDER, LOUD);
+    for (int t = POOL; t < POOL + POOL_SIZE; t++) audio.route(t, SFX);
+    for (int b = 0; b < BUSES; b++) {
+        asked[b] = 0; muffled[b] = 0; ducks[b] = -1; lids[b] = -1;
+        if (b == UI) continue;
+        if (b == MUSIC || b == AMBIENCE) ducks[b] = audio.add_fx(b, ducking(b));
+        lids[b] = audio.add_fx(b, lid(0));
+    }
+}
+
+audio.Fx ducking(int bus) {
+    float ratio = 1 + room * (bus == MUSIC ? 5 : 2);
+    return audio.fx_comp(-36, ratio, 0.004, 0.8, bus == AMBIENCE ? inside * -5 : 0, LOUD);
+}
+audio.Fx lid(float amount) { return audio.fx_filter(.LowPass12, 18000 * pow(0.025, amount), 0.1); }
+
+// The tracks from `first` on, `count` of them, play into a bus.
+void send(int first, int count, int bus) {
+    for (int t = first; t < first + count; t++) audio.route(t, bus);
+}
+
+// How much a bus sounds as if from behind a wall or under water, 0..1. Not UI.
+void muffle(int bus, float amount) {
+    if (bus < 0 || bus >= UI) return;
+    asked[bus] = clamp(amount, 0, 1);
+}
+// In a cave, a house or under water, 0..1: AMBIENCE is muffled and softer, LOUD a little.
+void set_indoors(float amount) { indoors = clamp(amount, 0, 1); }
+// MUSIC and AMBIENCE are muffled while the game stands still.
+void set_paused(bool on) { paused = on; }
+
+// How much it should be muffled, by whatever asks for most.
+float wanted(int bus) {
+    float w = asked[bus];
+    if (bus == AMBIENCE) w = max(w, indoors * 0.9);
+    if (bus == LOUD) w = max(w, indoors * 0.5);
+    if (paused && (bus == MUSIC || bus == AMBIENCE)) w = max(w, 0.85);
+    return w;
+}
+
+// Every frame, also in a pause: nothing changes at once.
+void update(float dt) {
+    if (lids[MUSIC] < 0) return;                        // no init()
+    for (int b = 0; b < UI; b++) {
+        float to = step(muffled[b], wanted(b), dt * 6);
+        if (to == muffled[b]) continue;
+        muffled[b] = to;
+        audio.set_fx(b, lids[b], lid(to));
+    }
+    float to = step(inside, indoors, dt * 4);
+    if (to != inside) { inside = to; audio.set_fx(AMBIENCE, ducks[AMBIENCE], ducking(AMBIENCE)); }
+}
+float step(float from, float to, float most) {
+    return from < to ? min(from + most, to) : max(from - most, to);
+}
+
+// A clip on its own tracks, from `first` on, into MUSIC. Returns the player, for audio.stop_midi and
+// its friends. first -1: on tracks of its own, the same ones for every clip, that take their
+// instruments from the clip.
+int play(audio.MidiClip clip, int first = -1, bool loop = false, float bpm = 0, float volume = 1, float fade_in = 0) {
+    if (first < 0) {
+        if (band < 0) band = imax(audio.track_count(), FIRST);
+        first = band;
+        send(first, CLIP_TRACKS, MUSIC);
+    }
+    return audio.play_midi(clip, first, loop, bpm, volume, fade_in);
+}
+
+// Where the ears are, for tracks with audio.fx_spatial: the eye of the camera, and where it looks.
+void set_listener(vec3.Vec3 pos, vec3.Vec3 forward) {
+    vec3.Vec3 f = forward.normalized();
+    audio.set_listener(pos.x, pos.y, pos.z, yaw_of(f) * 180 / PI, asin(clamp(f.y, -1, 1)) * 180 / PI);
+}
+float yaw_of(vec3.Vec3 f) { return f.x == 0 && f.z == 0 ? 0.0 : atan2(-f.x, -f.z); }

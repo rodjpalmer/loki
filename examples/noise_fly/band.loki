@@ -9,6 +9,7 @@
 
 import "loki:audio";
 import "std:score";
+import "std:mixer";
 import "terrain";
 
 enum Part { Kick, Snare, Hat, Open, Crash, Perc, Bass, Sub, Lead, Stab, Pad, Voice }
@@ -18,10 +19,7 @@ const int BARS = 64;
 
 int base;                   // the track of the first part
 int tonal;                  // bus: everything with a pitch
-int bus;                    // bus: the whole band. What explodes pushes it down
 int pump;                   // on tonal: how the kick pushes it down
-int muffler;                // on the bus: the music from far off, while the ship is a wreck
-float muffled = 0;
 int theme = -1;
 int playing = -1;
 bool silent = false;
@@ -533,23 +531,19 @@ void hire_nature() {
     dress_land();
 }
 
-// `first` is the first of the PARTS tracks; `loud` is the track that everything makes room for.
-void init(int first, int loud) {
+// `first` is the first of the PARTS tracks. The band plays into mixer.MUSIC.
+void init(int first) {
     base = first;
     theme = -1;
     int[] pitched;
-    int[] all;
     for (int p = 0; p < PARTS; p++) {
         audio.set_instrument(base + p, audio.instrument(.Saw));
         if (p >= int(Part.Bass)) pitched.push(base + p);
-        else all.push(base + p);
+        else audio.route(base + p, mixer.MUSIC);
     }
     tonal = audio.add_bus(pitched);
-    all.push(tonal);
-    bus = audio.add_bus(all);
+    audio.route(tonal, mixer.MUSIC);
     pump = audio.add_fx(tonal, audio.fx_comp(0, 1));
-    audio.add_fx(bus, audio.fx_comp(-38, 6, 0.004, 0.9, 0, loud));
-    muffler = audio.add_fx(bus, audio.fx_filter(.LowPass12, 18000, 0.1));
     if (tunes.len == 0) {
         tunes = [null, null, null, null];
         tunes[terrain.THEME_OLDSCHOOL] = jungle();
@@ -593,10 +587,7 @@ void silence(bool on) {
 
 // `boost`, 0..1, opens the filters; `far_off`, 0..1, is how much the music is muffled.
 void update(float dt, float boost, float far_off, int sky) {
-    if (abs(muffled - far_off) > 0.001) {
-        muffled = far_off > muffled ? min(muffled + dt * 4, far_off) : max(muffled - dt * 1.5, far_off);
-        audio.set_fx(bus, muffler, audio.fx_filter(.LowPass12, 18000 * pow(0.02, muffled), 0.1));
-    }
+    mixer.muffle(mixer.MUSIC, far_off);
     if (silent) return;
     if (theme == terrain.THEME_NATURAL) { drift(dt, sky); return; }
     if (playing < 0) return;
@@ -615,7 +606,8 @@ void update(float dt, float boost, float far_off, int sky) {
 
 test "every tune plays every part, and none too loud" {
     audio.set_offline(true);
-    init(20, 5);
+    mixer.init();
+    init(20);
     for (int t : [terrain.THEME_OLDSCHOOL, terrain.THEME_INDUSTRIAL, terrain.THEME_CYBERPUNK]) {
         play(t);
         audio.set_midi_bpm(playing, 600);               // all 64 bars, in a hurry: 25.6 seconds

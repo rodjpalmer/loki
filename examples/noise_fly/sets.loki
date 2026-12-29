@@ -58,7 +58,7 @@ Set[] table() {
         Set{"neon_city",  "cyberpunk",  CYB, 3, .Rain,      "wet_asphalt",   .Dry,    ""},
         Set{"tech",       "cyberpunk",  CYB, 3, .Motes,     "motherboard",   .Dry,    ""},
         Set{"armor",      "cyberpunk",  CYB, 2, .Clear,     "hex_armor",     .Dry,    ""},
-        Set{"space",      "cyberpunk",  OLD, 0, .Motes,     "alien_hive",    .Dry,    ""},
+        Set{"space",      "cyberpunk",  OLD, 3, .Motes,     "alien_hive",    .Dry,    ""},
         Set{"damage",     "decals",     CYB, 1, .Dust,      "crater",        .Dry,    ""},
         Set{"weather",    "decals",     CYB, 1, .Rain,      "water_puddle",  .Dry,    ""},
         Set{"signage",    "decals",     OLD, 1, .Clear,     "target_ring",   .Dry,    ""},

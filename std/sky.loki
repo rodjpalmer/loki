@@ -1,0 +1,249 @@
+// std:sky - shows what std:weather works out, with sdl:g3d: the sky with its clouds, stars and
+// moon, the light of the hour and its fog, rain, snow and lightning, and wet or white ground.
+//
+//     import "std:weather";
+//     import "std:sky";
+//     sky.Sky above = try sky.sky(weather.weather(weather.temperate(), 7));
+//     sky.Audio heard = sky.attach_audio();           // if you want to hear it: after mixer.init()
+//     ...
+//     above.update(dt, eye);                          // every frame, before g3d.begin
+//     heard.update(above.now.air, above.now.thunder);
+//     g3d.begin(view, camera, 0, 0, 0);
+//     above.apply();                                  // right after begin: sky, light, fog, reflections, wet and snow
+//     draw_what_is_solid();
+//     above.draw_weather();                           // last: bolts, rain, snow, dust
+//     g3d.end();
+//
+// Nothing is painted on the CPU: a shader works the sky out for every pixel, so the clouds move all the time.
+
+import "loki:audio";
+import "loki:math";
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:effects";
+import "vec3";
+import "weather";
+import "mixer";
+import "foliage";
+
+const int BOLTS = 4;
+
+class Sky {
+    weather.Weather now;
+    g3d.Sky look;               // what is drawn. Changed by update()
+    gpu.Target around;          // the same as a picture, for what reflects
+    float time;
+    float far;                  // where the fog ends in clear weather, in metres. Thick fog brings it to a sixth
+    float murk;                 // how much of that is left in the thickest: 0.16
+    float sun_gain, ambient_gain;       // times what the weather says
+    float flakes;               // how many drops and flakes, times the usual
+    g3d.Coat coat;              // what snow_cover puts down; its amount is set here
+    g3d.Mesh[] bolts;
+    g3d.Material spark;
+
+    // Every frame, outside of any pass.
+    void update(float dt, vec3.Vec3 eye = vec3.zero()) {
+        time += dt;
+        now.update(dt, eye);
+        refresh();
+    }
+    // For when something of `now` was changed by hand while the game stands still.
+    void refresh() {
+        dress(look, now.climate, now.air);
+        g3d.paint_sky(around, look, time);
+    }
+
+    // Right after g3d.begin or begin_mirror. fancy false: only the light, the fog and the sky.
+    void apply(bool fancy = true) {
+        weather.Atmosphere a = now.air;
+        g3d.draw_sky(look, time);
+        light(fancy);
+        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), fog_start(), fog_end());
+        if (!fancy) return;
+        g3d.environment(around.texture);
+        g3d.wet(a.wetness, a.puddles * 0.6);
+        coat.amount = a.snow_cover * 0.9;
+        g3d.coat(coat.amount > 0.01 ? coat : null);
+        g3d.wind(a.wind_dir.x, a.wind_dir.z, a.wind, time);
+    }
+    void light(bool fancy = true) {
+        weather.Atmosphere a = now.air;
+        float flash = a.flash * 1.6;
+        vec3.Vec3 d = a.light_dir;
+        if (flash > a.light_power) {
+            // for a moment lightning is the brightest light there is
+            d = a.flash_dir.scale(-1);
+            g3d.sun(d.x, min(d.y, -0.3), d.z, 200, 214, 255, flash * sun_gain);
+        } else g3d.sun(d.x, d.y, d.z, red(a.light), green(a.light), blue(a.light), a.light_power * sun_gain);
+        int c = weather.mix(a.ambient, 0xC0CCFF, min(a.flash * 0.6, 1));
+        g3d.ambient(red(c), green(c), blue(c), (a.ambient_power + a.flash * 0.9) * ambient_gain);
+    }
+    float fog_end() { return far * lerp(1.0, murk, now.air.fog_amount); }
+    float fog_start() { return fog_end() * lerp(0.42, 0.02, now.air.fog_amount); }
+
+    // Inside the pass, after everything else.
+    void draw_weather(vec3.Vec3 wind = vec3.zero()) {
+        weather.Atmosphere a = now.air;
+        draw_bolts();
+        float x = a.wind_dir.x * a.wind;
+        float z = a.wind_dir.z * a.wind;
+        float lit = 0.35 + 0.65 * a.daylight;
+        if (a.rain > 0.02) {
+            effects.Particles p = effects.rain(int(8000 * a.rain * flakes));
+            p.size = 0.016; p.wide = 50; p.high = 36; p.vx = x * 14; p.vz = z * 14; p.vy = -34; p.stretch = 0.03;
+            p.r = int(170 * lit); p.g = int(188 * lit); p.b = int(224 * lit); p.a = 105;
+            effects.particles(p, time);
+        }
+        if (a.snow > 0.02) {
+            effects.Particles p = effects.snow(int(7000 * a.snow * flakes));
+            p.size = 0.055; p.wide = 50; p.high = 34; p.vx = x * 7; p.vz = z * 7; p.vy = -2.4; p.swirl = 1.2;
+            p.r = int(255 * lit); p.g = int(255 * lit); p.b = int(255 * lit); p.a = 220;
+            effects.particles(p, time);
+        }
+        if (a.dust > 0.02) {
+            effects.particles(effects.Particles{
+                .count = int(4500 * a.dust * flakes), .size = 0.05, .wide = 60, .high = 30, .vx = x * 20, .vz = z * 20, .vy = -0.3, .swirl = 2, .stretch = 0.02,
+                .r = int(226 * lit), .g = int(184 * lit), .b = int(126 * lit), .a = 150,
+            }, time);
+        }
+        if (a.ash > 0.02) {
+            effects.particles(effects.Particles{
+                .count = int(2200 * a.ash * flakes), .size = 0.07, .wide = 70, .high = 40, .vx = x * 6, .vz = z * 6, .vy = -1.2, .swirl = 2, .r = 112, .g = 100, .b = 96, .a = 160,
+            }, time);
+            effects.Particles embers = effects.embers(int(500 * a.ash * flakes));
+            embers.wide = 70; embers.high = 40; embers.vx = x * 6; embers.vz = z * 6;
+            effects.particles(embers, time);
+        }
+    }
+    void draw_bolts() {
+        if (now.strikes.len == 0) return;
+        weather.Atmosphere a = now.air;
+        // they shine through rain that hides everything else
+        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), 100, 1200);
+        for (weather.Strike s : now.strikes) {
+            if (!s.ground || s.age > s.lasts) continue;
+            if (bolts.len == 0) make_bolts();
+            // the tree of a bolt hangs from the clouds
+            float tall = clamp(s.distance * 0.55, 45, 130);
+            float shine = 0.4 + 0.6 * weather.flicker(s);
+            spark.r = int(205 * shine) + 50; spark.g = int(215 * shine) + 40; spark.b = 255;
+            spark.a = int(clamp(255 * (1 - (s.age / s.lasts - 0.7) / 0.3), 0, 254));
+            g3d.draw(bolts[s.shape % BOLTS], g3d.Transform{.x = s.pos.x, .y = s.pos.y - 12, .z = s.pos.z, .yaw = float(s.shape % 360), .scale = tall}, spark);
+        }
+        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), fog_start(), fog_end());
+    }
+    void make_bolts() {
+        for (int i = 0; i < BOLTS; i++) bolts.push(bolt(i + 1));
+        spark = g3d.material(255, 255, 255);
+        spark.unlit = true;
+        spark.glow = 2.5;
+        spark.bare = 1;
+    }
+
+    void free() {
+        if (around != null) gpu.free_target(around);
+        around = null;
+        for (g3d.Mesh m : bolts) g3d.free_mesh(m);
+        bolts = [];
+    }
+}
+
+int red(int c)   { return c >> 16 & 255; }
+int green(int c) { return c >> 8 & 255; }
+int blue(int c)  { return c & 255; }
+
+// What an hour of a climate looks like, into a g3d.Sky.
+void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
+    s.zenith = a.zenith; s.horizon = a.horizon; s.ground = a.ground;
+    s.haze = lerp(0.42, 1.0, a.fog_amount);
+    s.sun = a.sun;
+    s.glow = weather.mix(a.sun, a.horizon, 0.7 * k.stripes);
+    s.sun_dx = a.sun_dir.x; s.sun_dy = a.sun_dir.y; s.sun_dz = a.sun_dir.z;
+    s.sun_size = k.sun_size * (1 - math.smoothstep(0.3, 0.9, a.fog_amount));
+    s.sun_glow = k.sun_glow * math.smoothstep(-0.28, 0.02, a.sun_height) * (1 - a.clouds * a.clouds * 0.75);
+    s.stripes = k.stripes;
+    s.moon = k.moon;
+    s.moon_dx = a.moon_dir.x; s.moon_dy = a.moon_dir.y; s.moon_dz = a.moon_dir.z;
+    s.moon_size = k.moon_size * (1 - a.fog_amount);
+    s.moon_phase = a.moon_phase;
+    s.stars = a.stars;
+    s.nebula = k.nebula * a.stars;
+    s.nebula_color = k.nebula_color;
+    s.clouds = a.clouds; s.cloud = a.cloud; s.cloud_shade = a.shade;
+    s.cloud_x = a.cloud_x; s.cloud_z = a.cloud_z;
+    if (k.closed) { s.sun_size = 0; s.sun_glow = 0; s.moon_size = 0; }
+    s.flash = a.flash; s.flash_x = a.flash_dir.x; s.flash_y = a.flash_dir.y; s.flash_z = a.flash_dir.z;
+}
+
+// A bolt, one high, its foot at 0.
+g3d.Mesh bolt(int seed) {
+    foliage.MeshData m = foliage.lightning(seed).wood;
+    float low = 100000;
+    float high = -100000;
+    for (int i = 0; i < m.vertices.len; i += 12) { low = min(low, m.vertices[i + 1]); high = max(high, m.vertices[i + 1]); }
+    float k = 1 / max(high - low, 0.001);
+    float[] v = [];
+    for (int i = 0; i < m.vertices.len; i += 12) {
+        v.push(m.vertices[i] * k); v.push((m.vertices[i + 1] - low) * k); v.push(m.vertices[i + 2] * k);
+        for (int c = 3; c < 8; c++) v.push(m.vertices[i + c]);
+        for (int c = 8; c < 12; c++) v.push(1);
+    }
+    return g3d.mesh(v, m.indices);
+}
+
+Sky! sky(weather.Weather now, float far = 260) {
+    gpu.Target around = try gpu.create_target(512, 256, 1);
+    g3d.Coat snow = g3d.snow(0);
+    snow.r = 170; snow.g = 179; snow.b = 196;       // or it burns out at noon
+    Sky s = Sky{.now = now, .look = g3d.Sky{}, .around = around, .far = far, .murk = 0.16, .sun_gain = 1.1, .ambient_gain = 1, .flakes = 1, .coat = snow, .bolts = []};
+    s.refresh();
+    return s;
+}
+
+// --- heard ------------------------------------------------------------------------------------
+
+// Wind, rain and thunder, on the tracks that std:mixer keeps for them.
+class Audio {
+    float wind, rain, thunder;  // how loud they are at most: 1
+    int   place;                // where thunder comes from
+
+    void update(weather.Atmosphere a, weather.Strike[] claps) {
+        audio.throttle(mixer.WIND, clamp(0.1 + a.wind * 0.8, 0, 1), clamp(0.2 + a.wind * 0.7, 0, 1), 0.4);
+        audio.channel_volume(mixer.WIND, wind * (0.15 + 0.85 * a.wind));
+        audio.throttle(mixer.RAIN, clamp(0.25 + a.rain * 0.75, 0, 1), a.rain, 0.4);
+        audio.channel_volume(mixer.RAIN, rain * min(a.rain * 1.6, 1));
+        for (weather.Strike s : claps) clap(s);
+    }
+    // Near: a crack and a boom. Far: only the low rumble of it.
+    void clap(weather.Strike s) {
+        if (thunder <= 0) return;
+        float near = clamp(1 - s.distance / 380, 0, 1);
+        vec3.Vec3 way = s.pos.sub(s.eye).normalized();
+        audio.channel_pan(mixer.THUNDER, clamp(way.x * 0.7, -0.7, 0.7));
+        audio.track_filter(mixer.THUNDER, 130 + near * near * 3200, 0.1);
+        float loud = thunder * s.power * (0.35 + 0.65 * near);
+        audio.note(mixer.THUNDER, 36, loud);
+        audio.note(mixer.THUNDER, 31, loud * 0.8);
+        if (near > 0.55) audio.note(mixer.THUNDER, 62, loud * near);
+    }
+    void stop() { for (int t : [mixer.WIND, mixer.RAIN, mixer.THUNDER]) audio.release(t); }
+}
+
+Audio attach_audio(float volume = 1) {
+    audio.Instrument w = audio.air_wind();
+    w.volume = 0.10; w.reverb = 0.1;
+    audio.set_instrument(mixer.WIND, w);
+    audio.Instrument r = audio.air_rain();
+    r.volume = 0.13; r.reverb = 0.1;
+    audio.set_instrument(mixer.RAIN, r);
+    audio.Instrument t = audio.instrument(.Noise);
+    t.osc2 = audio.osc(.Sine, 0.5, -12);
+    t.attack = 0.01; t.decay = 2.6; t.sustain = 0; t.release = 2.2;
+    t.cutoff = 900; t.drive = 0.35; t.volume = 0.5; t.reverb = 0.7;
+    audio.set_instrument(mixer.THUNDER, t);
+    for (int track : [mixer.WIND, mixer.RAIN]) {
+        audio.channel_volume(track, 0);
+        audio.note(track, 60, 0.8);
+    }
+    return Audio{.wind = volume, .rain = volume, .thunder = volume};
+}

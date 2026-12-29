@@ -1,0 +1,76 @@
+// std:sky without a window: what it makes of the weather, and what one hears of it.
+import "loki:audio";
+import "sdl:g3d";
+import "std:mixer";
+import "std:weather";
+import "std:sky";
+import "std:vec3";
+
+weather.Weather in(weather.Climate c, weather.Kind k, float hour) {
+    weather.Weather w = weather.weather(c, 5);
+    w.clock.hour = hour;
+    w.clock.hour_seconds = 0;
+    w.set(k, true);
+    return w;
+}
+g3d.Sky seen(weather.Weather w) {
+    g3d.Sky s = g3d.Sky{};
+    sky.dress(s, w.climate, w.air);
+    return s;
+}
+float heard(sky.Audio a, weather.Weather w, int track, float seconds) {
+    float top = 0;
+    for (int i = 0; i < int(seconds * 50); i++) {
+        w.update(0.02);
+        a.update(w.air, w.thunder);
+        audio.render_offline(960);
+        top = max(top, audio.level(track));
+    }
+    return top;
+}
+
+test "the sun by day, stars by night" {
+    g3d.Sky day = seen(in(weather.temperate(), .Clear, 12));
+    g3d.Sky night = seen(in(weather.temperate(), .Clear, 1));
+    assert(day.sun_size > 0 && day.sun_glow > 0.9 && day.stars == 0);
+    assert(night.stars > 0.5 && night.sun_glow == 0);
+}
+test "fog hides the sun, clouds its glow, and a cave all of it" {
+    float clear = seen(in(weather.temperate(), .Clear, 12)).sun_glow;
+    assert(seen(in(weather.temperate(), .Foggy, 12)).sun_size == 0);
+    assert(seen(in(weather.temperate(), .Storm, 12)).sun_glow < clear * 0.4);
+    g3d.Sky cave = seen(in(weather.haze("cave", 0x2C1C54), .Clear, 12));
+    assert(cave.sun_size == 0 && cave.sun_glow == 0 && cave.moon_size == 0 && cave.clouds == 0);
+    assert(cave.horizon == 0x2C1C54);
+}
+test "the sky flashes with the lightning" {
+    weather.Weather w = in(weather.temperate(), .Clear, 23);
+    w.strike(vec3.zero(), 80);
+    float flash = 0;
+    for (int i = 0; i < 30; i++) { w.update(0.01); flash = max(flash, seen(w).flash); }
+    assert(flash > 0.3);
+}
+test "wind, rain and thunder are heard when they are there" {
+    audio.set_offline(true);
+    audio.stop_all();
+    mixer.init();
+    sky.Audio a = sky.attach_audio();
+    weather.Weather calm = in(weather.temperate(), .Clear, 12);
+    weather.Weather wet = in(weather.temperate(), .Rain, 12);
+    heard(a, calm, mixer.RAIN, 1);
+    assert(heard(a, calm, mixer.RAIN, 0.5) < 0.001);
+    float breeze = heard(a, calm, mixer.WIND, 1);
+    assert(heard(a, wet, mixer.RAIN, 1) > 0.004);
+    weather.Weather storm = in(weather.temperate(), .Storm, 12);
+    heard(a, storm, mixer.WIND, 0.5);
+    assert(heard(a, storm, mixer.WIND, 1) > breeze * 1.5);
+    calm.strike(vec3.zero(), 100);
+    assert(heard(a, calm, mixer.THUNDER, 1) > 0.01);
+    a.thunder = 0;
+    audio.release(mixer.THUNDER);
+    heard(a, calm, mixer.THUNDER, 6);
+    calm.strike(vec3.zero(), 100);
+    assert(heard(a, calm, mixer.THUNDER, 1) < 0.001);
+    a.stop();
+    audio.stop_all();
+}

@@ -1,6 +1,6 @@
 // examples/noise_fly/waters.loki
 // The lakes and seas of natural land, with waves, shallows and foam (std:water), and what the
-// weather leaves on everything that looks up: snow, rain, sand, ash. Only with the effects on;
+// land itself leaves on everything that looks up: sand, moss, ash. Only with the effects on;
 // without them, and for lava, ice and slime, fly.loki draws one flat sheet with a paint of its own.
 
 import "sdl:g3d";
@@ -8,6 +8,8 @@ import "std:water";
 import "std:vec3";
 import "terrain";
 import "look";
+import "skies";
+import "std:weather";
 
 water.Surface surface;
 terrain.TerrainConfig land;
@@ -42,8 +44,8 @@ void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, f
 
 void draw(float now) {
     // the colours of the hour, so that it is dark at night
-    surface.water.deep    = look.rgb(look.air.water, 0.42);
-    surface.water.shallow = look.rgb(look.air.water, 1.1);
+    surface.water.deep    = weather.shaded(skies.water_color(), 0.42);
+    surface.water.shallow = weather.mix(skies.water_color(), 0xFFFFFF, 0.06);
     surface.water.mirror  = look.below.texture;
     surface.draw(now);
 }
@@ -59,15 +61,14 @@ void free() {
 }
 
 // What lies on the land, the rocks, the trees and the buildings of this pass. After g3d.begin.
-void weather() {
-    if (!look.fancy) return;
+void on_land() {
+    // fresh snow lies on top of it
+    if (!look.fancy || skies.w.above.now.air.snow_cover > 0.1) return;
     switch (look.worn.name) {
-        case "snowy":              g3d.coat(g3d.snow(0.75));
         case "desert", "canyon":   g3d.coat(g3d.sand(0.4));
         case "jungle":             g3d.coat(g3d.moss(0.35));
         case "volcanic", "heavy":  g3d.coat(g3d.ash(0.5));
     }
-    if (look.worn.weather == .Rain) g3d.wet(0.8, 0.45);
 }
 
 test "lakes and seas where the land has water, and nowhere else" {

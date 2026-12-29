@@ -2,7 +2,6 @@
 // What the race looks like: the track, the land around it, ships and effects.
 // All meshes and textures are made here; there are no model or image files.
 
-import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
 import "sdl:effects";
@@ -11,6 +10,9 @@ import "std:shiny";
 import "loki:math";
 import "std:vec3";
 import "std:spline";
+import "std:weather";
+import "std:sky";
+import "std:world";
 import "track";
 import "race";
 
@@ -50,9 +52,6 @@ g3d.Mesh towers;
 g3d.Mesh windows;
 g3d.Mesh land;
 g3d.Mesh mountains;
-g3d.Mesh sky;
-g3d.Mesh sun;
-g3d.Mesh stars;
 g3d.Mesh cube;
 g3d.Mesh cone;
 g3d.Mesh ball;
@@ -74,8 +73,6 @@ class Skin {
 struct Thrown { effects.Burst what; float since; }
 
 Texture[] painted;
-Texture around_us;          // the sky as a picture, for reflections
-gpu.Target dark;            // what the sun sees, for shadows
 effects.Particles motes;
 Thrown[] thrown;
 Skin paved;                 // the track
@@ -149,33 +146,7 @@ void! make_materials() {
     plain.rich.glow = 0.35;
     paved.rich.bump = 0.6;
     plated.rich.r = 150; plated.rich.g = 150; plated.rich.b = 150;     // the sun is strong
-    around_us = try textures.image(panorama(), 1024, 512);
-    painted.push(around_us);
-    try mipmap_texture(around_us);
 }
-
-// The same colours as make_sky, for a picture of all directions: from left to
-// right around, from top to bottom down.
-texture.Recipe panorama() {
-    return texture.Recipe{ .layers = [
-        texture.Layer{ .pattern = .Custom, .colors = SKY_COLORS(), .custom = fn(float x, float y) -> float {
-            float up = cos(y * PI);
-            for (int i = 1; i < SKY_HEIGHTS.len; i++) {
-                if (up < SKY_HEIGHTS[i]) return max(float(i - 1) + (up - SKY_HEIGHTS[i - 1]) / (SKY_HEIGHTS[i] - SKY_HEIGHTS[i - 1]), 0) / 5;
-            }
-            return 1;
-        } },
-        texture.Layer{ .pattern = .Custom, .colors = [0xFFB070], .custom = fn(float x, float y) -> float {
-            float wide = sin(y * PI);
-            vec3.Vec3 d = vec3.of(cos(x * TAU) * wide, cos(y * PI), sin(x * TAU) * wide);
-            return clamp((d.dot(WEST()) - 0.965) / 0.015, 0, 1);
-        } },
-    ] };
-}
-const float[] SKY_HEIGHTS = [-0.25, 0.0, 0.10, 0.26, 0.55, 1.0];
-Tint[] SKY_TINTS() { return [Tint{60, 20, 80}, Tint{235, 70, 140}, Tint{150, 40, 140}, Tint{60, 24, 104}, Tint{20, 12, 54}, Tint{6, 6, 26}]; }
-int[] SKY_COLORS() { return [(t.r << 16) | (t.g << 8) | t.b for t in SKY_TINTS()]; }
-vec3.Vec3 WEST() { return vec3.of(-0.86, 0.13, -0.5).normalized(); }      // where the sun is
 
 // The last quad covers this much of its texture, from a place in it.
 void cover(g3d.Builder b, float u, float v, float across, float down) {
@@ -191,7 +162,15 @@ void! init() {
     lit.specular = 0.5;
     try make_materials();
     glow = shining(Tint{255, 255, 255});
-    dark = try g3d.shadow_target(2048);
+    w = try world.world(weather.synthwave());
+    w.shadow_size = 160;
+    w.shadow_ahead = 62;
+    w.shadow_soft = 0.25;
+    w.above.far = 2500;
+    w.above.murk = 0.35;
+    w.above.sun_gain = 1;
+    set_sky(0);
+    parts = world.Scene{ .lights = draw_lights, .solid = draw_solid, .over = draw_air };
     motes = effects.Particles{ .count = 900, .size = 0.07, .wide = 110, .high = 46, .vx = 1.5, .vy = 0.6, .swirl = 1.2, .twinkle = 0.6, .r = 255, .g = 150, .b = 230, .a = 200, .light = true };
     cube = g3d.cube(1);
     cone = g3d.cone(1, 1, 14);
@@ -202,7 +181,6 @@ void! init() {
     make_track();
     make_pads();
     make_land();
-    make_sky();
     for (Tint t : TINTS()) {
         Look l = Look{.tint = t};
         l.hull = make_ship(t);
@@ -499,56 +477,6 @@ void peak(g3d.Builder b, float x, float z, float radius, float height) {
     }
 }
 
-// The sky goes with the camera, so it never comes nearer.
-void make_sky() {
-    g3d.Builder b = g3d.Builder{};
-    // rings of colour, from below the horizon to straight up
-    float[] heights = SKY_HEIGHTS;
-    Tint[] colours = SKY_TINTS();
-    int sides = 48;
-    for (int k = 0; k < heights.len; k++) {
-        Tint t = colours[k];
-        b.color(t.r, t.g, t.b);
-        for (int i = 0; i <= sides; i++) {
-            float a = float(i) / float(sides) * TAU;
-            float wide = cos(asin(clamp(heights[k], -1, 1)));
-            int at = b.vertex(cos(a) * wide, heights[k], sin(a) * wide, -cos(a) * wide, -heights[k], -sin(a) * wide);
-            if (k == 0 || i == 0) continue;
-            int below = at - sides - 1;
-            b.triangle(below - 1, below, at);
-            if (k < heights.len - 1) b.triangle(below - 1, at, at - 1);
-        }
-    }
-    sky = b.mesh();
-
-    // a setting sun in slices that get thinner towards the top
-    g3d.Builder s = g3d.Builder{};
-    int slices = 60;
-    for (int i = 0; i < slices; i++) {
-        float y0 = -1 + float(i) * 2 / float(slices);
-        float y1 = y0 + 2 / float(slices);
-        float up = float(i) / float(slices);
-        if (up < 0.55 && i % 6 < int(4 - up * 7)) continue;
-        s.color(255, int(lerp(60, 225, up)), int(lerp(170, 90, up)));
-        float x0 = sqrt(max(1 - y0 * y0, 0));
-        float x1 = sqrt(max(1 - y1 * y1, 0));
-        s.quad(-x0, y0, 0, x0, y0, 0, x1, y1, 0, -x1, y1, 0);
-    }
-    sun = s.mesh();
-
-    g3d.Builder p = g3d.Builder{};
-    for (int i = 0; i < 420; i++) {
-        vec3.Vec3 d = vec3.from_angles(dice.next_range(0, TAU), asin(dice.next_range(0.12, 1)));
-        vec3.Vec3 u = d.cross(vec3.of(0.3, 0.2, 0.9)).normalized().scale(dice.next_range(0.0006, 0.0018));
-        vec3.Vec3 v = u.cross(d);
-        int c = dice.next_int(120, 255);
-        p.color(c, c, 255);
-        quad(p, d.sub(u).sub(v), d.add(u).sub(v), d.add(u).add(v), d.sub(u).add(v));
-        quad(p, d.sub(u).add(v), d.add(u).add(v), d.add(u).sub(v), d.sub(u).sub(v));
-    }
-    stars = p.mesh();
-}
-
 // ---------------------------------------------------------------------------
 // Ships
 // ---------------------------------------------------------------------------
@@ -764,11 +692,18 @@ const float SUN_X = 0.75;
 const float SUN_Y = -0.55;
 const float SUN_Z = 0.45;
 
+// The sun stands before you on the way back to the start, half an hour before it sets
+void set_sky(int which) {
+    weather.Weather now = w.above.now;
+    now.clock = weather.clock(12, 30, 90, now.climate.latitude);    // it is down at the end of a long race
+    now.clock.hour = weather.hour_at(now.clock, 0.13, true);
+    weather.Kind[] kinds = [.Clear, .Rain, .Cloudy, .Storm];
+    now.set(kinds[which % kinds.len], true);
+    w.above.refresh();
+}
+
 // What stands between the sun and the piece of track in front of the camera.
-void draw_shadows(g3d.Camera cam) {
-    vec3.Vec3 from = vec3.of(cam.x, cam.y, cam.z);
-    vec3.Vec3 middle = from.along(vec3.of(cam.tx, cam.ty, cam.tz).sub(from).normalized(), 62);
-    g3d.begin_shadow(dark, SUN_X, SUN_Y, SUN_Z, middle.x, middle.y, middle.z, 160);
+void draw_casters() {
     g3d.draw(road, g3d.Transform{}, lit);
     g3d.draw(towers, g3d.Transform{}, lit);
     draw_gates();
@@ -777,47 +712,58 @@ void draw_shadows(g3d.Camera cam) {
         spline.Frame f = attitude(s);
         g3d.draw(looks[s.id].hull, placed(f.pos, f.forward, f.up), lit);
     }
-    g3d.end();
 }
 
-// The picture that was drawn, as it is to be shown.
-Texture finish(gpu.Target view, int watched) {
-    if (!fancy) return view.texture;
+effects.Post finish(int watched) {
     race.Ship s = race.ships[watched];
     bool racing = race.phase != race.Phase.Menu;
     float hurry = racing ? clamp((looks[watched].flame - 1.8) / 2.4, 0, 1) : 0;
     effects.Post look = effects.Post{ .bloom = 0.45, .threshold = 0.72, .spread = 0.55, .vignette = 0.3 };
     look.aberration = hurry * 0.7 + (racing ? looks[watched].flash * 1.5 : 0);
     if (racing && s.energy < 0.3) look.saturation = (s.energy / 0.3 - 1) * 0.6;     // about to blow up
-    return effects.apply(look, view, clock);
+    return look;
 }
 
-void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
-    if (fancy) draw_shadows(cam);
+// Everything, onto the window.
+void draw(g3d.Camera cam, int watched, float dt, bool paused) {
     cam.near = 0.3;
     cam.far = FAR * 1.4;
-    g3d.begin(view, cam, 6, 6, 26);
+    seen_from = cam;
+    of_ship = watched;
+    step = dt;
+    w.fancy = fancy;
+    w.paused = paused;
+    w.post = finish(watched);
+    w.update(dt, cam);
+    // The land is lit from higher up than where the sun is seen, or the track would lie in the dark.
+    // Fog is darker than the horizon: hills stand before the glow of the evening.
+    weather.Atmosphere a = w.above.now.air;
+    float evening = 0.72 + 0.28 * a.daylight;
+    a.light_dir = vec3.of(0.75, -0.55, 0.45).normalized();
+    a.light_power = (fancy ? 2.4 : 0.7) * evening * (a.rain > 0.1 ? 0.6 : 1.0);
+    a.light = 0xFFAABE;
+    a.ambient = 0x7869AF;
+    a.ambient_power = (fancy ? 0.75 : 1.0) * evening;
+    a.fog = weather.mix(0x5C1E68, a.horizon, 0.2);
+    w.above.now.air = a;
+    w.render(cam, parts);
+}
+world.World w;
+world.Scene parts;
+g3d.Camera seen_from;
+int   of_ship;
+float step;
 
-    // the sky, before there is fog
-    g3d.Transform around = g3d.at(cam.x, cam.y, cam.z);
-    around.scale = FAR;
-    g3d.draw(sky, around, glow);
-    around.scale = FAR * 0.97;
-    g3d.draw(stars, around, glow);
-    vec3.Vec3 west = WEST();
-    vec3.Vec3 disc = vec3.of(cam.x, cam.y, cam.z).along(west, FAR * 0.9);
-    g3d.Transform st = placed(disc, west, vec3.up());
-    st.scale = FAR * 0.21;
-    g3d.draw(sun, st, glow);
+void draw_lights() {
+    weather.Atmosphere a = w.above.now.air;
+    g3d.fog(sky.red(a.fog), sky.green(a.fog), sky.blue(a.fog), 260, w.above.fog_end());
+    lamps(of_ship);
+}
 
-    g3d.fog(92, 30, 104, 260, 2500);
-    g3d.sun(SUN_X, SUN_Y, SUN_Z, 255, 170, 190, fancy ? 2.6 : 0.75);
-    g3d.ambient(120, 105, 175, fancy ? 0.75 : 1.0);
-    if (fancy) {
-        g3d.environment(around_us);
-        g3d.shadows(dark, 0.9, 0.25);
-    }
-    lamps(watched);
+void draw_solid() {
+    if (w.pass == .Shadow) { draw_casters(); return; }
+    g3d.Camera cam = seen_from;
+    float dt = step;
 
     // the ground goes with the camera, in steps of its texture so that this lies still
     g3d.draw(land, g3d.at(floor(cam.x / LAND_TILE) * LAND_TILE, 0, floor(cam.z / LAND_TILE) * LAND_TILE), plain.get());
@@ -864,11 +810,11 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
         at.scale = b.size * 0.4 * math.ease(.CubicOut, t);
         g3d.draw(ball, at, shining(b.tint, int(130 * (1 - t)) + 1));
     }
-    if (fancy) {
-        effects.particles(motes, clock);
-        for (Thrown t : thrown) effects.burst(t.what, clock - t.since);
-    }
-    g3d.end();
+}
+void draw_air() {
+    if (!fancy) return;
+    if (w.above.now.air.rain < 0.1) effects.particles(motes, clock);
+    for (Thrown t : thrown) effects.burst(t.what, clock - t.since);
 }
 
 // Rows of neon hoops over parts of the track.
@@ -939,10 +885,10 @@ void lamps(int watched) {
 }
 
 void shutdown() {
-    for (g3d.Mesh m : [road, neon, speed_pads, weapon_pads, towers, windows, land, mountains, sky, sun, stars, cube, cone, ball, gate, shock, crystal]) {
+    for (g3d.Mesh m : [road, neon, speed_pads, weapon_pads, towers, windows, land, mountains, cube, cone, ball, gate, shock, crystal]) {
         if (m != null) g3d.free_mesh(m);
     }
     for (Look l : looks) g3d.free_mesh(l.hull);
     for (Texture t : painted) free_texture(t);
-    if (dark != null) gpu.free_target(dark);
+    w.free();
 }

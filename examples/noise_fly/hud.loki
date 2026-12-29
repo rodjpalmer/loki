@@ -12,6 +12,8 @@ import "glider";
 import "sound";
 import "look";
 import "sets";
+import "std:weather";
+import "skies";
 import "std:shiny";
 
 const int   MAP_CELLS = 24;
@@ -23,7 +25,6 @@ class TuningState {
     float fog_far;
     float cruise_speed;
     float cloud_alt;
-    int   sky_mode;
     bool  autopilot;
     bool  chase_cam;
     bool  auto_cycle;
@@ -334,7 +335,7 @@ void draw_aviator_hud(
     draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
 
     // 8. Bottom controls hint
-    string ctrl = "WASD fly | Shift boost | Space brake | Q E roll | G world | [ ] textures | F effects | Tab cam | O tuning | R rings | U auto | T sky | M music";
+    string ctrl = "WASD fly | Shift boost | Space brake | Q E roll | G world | [ ] textures | F effects | Tab cam | O tuning | R rings | U auto | T hour | Y weather | M music";
     float cw = float(char_count(ctrl) * 8 + 24);
     set_color(10, 14, 22, 140);
     fill_rounded_rect(cx - cw * 0.5, wh - 34.0, cw, 24.0, 6.0);
@@ -426,12 +427,18 @@ void draw_tuning_drawer(float dt, TuningState st) {
             st.cloud_alt    = ui_ctx.slider("Cloud Alt", st.cloud_alt, 48.0, 110.0, "{:.0f}");
             st.cruise_speed = ui_ctx.slider("Cruise Spd", st.cruise_speed, 16.0, 72.0, "{:.0f}");
 
-            string[] skies = ["Golden Hour", "Alpine Midday", "Sunset Dusk", "Moonlit Night"];
-            int ns = ui_ctx.dropdown("sky_dd", skies, st.sky_mode);
-            if (ns != st.sky_mode) {
-                st.sky_mode = ns;
+            string[] hours = ["Golden Hour", "Midday", "Sunset Dusk", "Night"];
+            int sky = skies.to_go > 0 ? skies.heading : skies.sky_now();
+            int ns = ui_ctx.dropdown("sky_dd", hours, sky);
+            if (ns != sky) {
                 st.auto_cycle = false;
+                skies.turn_to(ns);
             }
+            string[] kinds = ["Clear", "Cloudy", "Overcast", "Foggy", "Rain", "Storm", "Snow", "Sandstorm", "Ash"];
+            weather.Weather now = skies.w.above.now;
+            int nk = ui_ctx.dropdown("weather_dd", kinds, int(now.kind));
+            if (nk != int(now.kind)) now.set(weather.Kind(nk));
+            now.flashes = ui_ctx.toggle("Lightning Flashes", now.flashes > 0) ? 1.0 : 0.0;
 
             st.auto_cycle = ui_ctx.toggle("Day-Night Cycle (C)", st.auto_cycle);
             st.autopilot  = ui_ctx.toggle("Autopilot Cruise (U)", st.autopilot);

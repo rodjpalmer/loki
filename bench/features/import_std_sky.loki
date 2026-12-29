@@ -1,0 +1,21 @@
+// Modules: a sky from the weather, and its sounds: `std:sky`
+import "loki:audio";
+import "sdl:g3d";
+import "std:mixer";
+import "std:weather";
+import "std:sky";
+int probe() {
+    weather.Weather w = weather.weather(weather.nordic(), 3);
+    w.clock.hour = 12;
+    w.set(weather.Kind.Storm, true);
+    g3d.Sky look = g3d.Sky{};
+    sky.dress(look, w.climate, w.air);
+    if (look.clouds < 0.9 || look.horizon != w.air.fog) return 1;
+    audio.set_offline(true);
+    mixer.init();
+    sky.Audio heard = sky.attach_audio();
+    for (int i = 0; i < 20; i++) { heard.update(w.air, w.thunder); audio.render_offline(960); }
+    return audio.level(mixer.WIND) > 0.001 ? 0 : 2;
+}
+
+int main() { return probe(); }

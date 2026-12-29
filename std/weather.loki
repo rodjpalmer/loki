@@ -1,0 +1,485 @@
+// std:weather - what time it is, where sun and moon are, and what the weather does: clouds that
+// come and go, rain that turns to snow in the cold, storms with lightning, and a ground that
+// stays wet or white for a while. It only works things out, and needs no window; std:sky shows it.
+//
+//     import "std:weather";
+//     weather.Weather now = weather.weather(weather.temperate(), 7);
+//     now.clock.hour = 6.5;
+//     ...
+//     now.update(dt, eye);                            // every frame
+//     if (now.air.daylight < 0.3) light_the_lamps();
+//     print(now.clock.text(), now.kind, now.temperature);
+//
+// The same seed gives the same weather. +x is east and -z is north, so the sun is in the south at noon.
+
+import "loki:math";
+import "vec3";
+
+// --- time -----------------------------------------------------------------------------------
+
+enum Season { Spring, Summer, Autumn, Winter }
+
+class Clock {
+    float hour;                 // 0..24
+    float day;                  // whole days since the first day of spring, 0..year
+    float year;                 // days in it. Twelve months are 30 days a season in 120
+    float latitude;             // degrees: 0 the equator, 66 and more has days without night
+    float hour_seconds;         // how long an hour takes: 60 makes a day of 24 minutes. 0: it stands still
+    bool  paused;
+    int   days;                 // that have passed
+
+    // True when midnight has passed.
+    bool advance(float dt) {
+        if (paused || hour_seconds <= 0) return false;
+        return skip(dt / hour_seconds);
+    }
+    bool skip(float hours) {
+        hour += hours;
+        int over = int(floor(hour / 24));
+        if (over == 0) return false;
+        hour -= over * 24;
+        days += over;
+        day = wrap(day + over, 0, year);
+        return over > 0;
+    }
+    float exact() { return day + hour / 24; }
+    // 0 at the start of spring .. 4 at its next
+    float season_t() { return wrap(exact() / year * 4, 0, 4); }
+    Season season() { return Season(int(season_t()) % 4); }
+    // 0 new, 0.5 full
+    float moon() { return wrap((float(days) + hour / 24) / 29.5 + 0.3, 0, 1); }
+    string text() { return two(int(hour) % 24) + ":" + two(int((hour - floor(hour)) * 60)); }
+}
+string two(int n) { return n < 10 ? format("0{}", n) : format("{}", n); }
+Clock clock(float hour = 9, float day = 20, float day_minutes = 24, float latitude = 45, float year = 120) {
+    return Clock{.hour = hour, .day = day, .year = year, .latitude = latitude, .hour_seconds = day_minutes * 60 / 24};
+}
+
+// How far north of the equator the sun is, in radians: 0 when spring begins, most in summer.
+float tilt(Clock c) { return 23.44 * PI / 180 * sin(c.exact() / c.year * TAU); }
+
+// The direction of something in the sky, from the turn since it was in the south.
+vec3.Vec3 in_sky(float turn, float north, float latitude) {
+    float phi = latitude * PI / 180;
+    return vec3.of(-cos(north) * sin(turn), sin(phi) * sin(north) + cos(phi) * cos(north) * cos(turn),
+                   sin(phi) * cos(north) * cos(turn) - cos(phi) * sin(north));
+}
+vec3.Vec3 sun_at(Clock c) { return in_sky((c.hour - 12) / 24 * TAU, tilt(c), c.latitude); }
+vec3.Vec3 moon_at(Clock c) {
+    float phase = c.moon();
+    return in_sky(((c.hour - 12) / 24 - phase) * TAU, tilt(c) * cos(phase * TAU), c.latitude);
+}
+
+// When the sun is this high (sine: 0 sunrise or sunset, 0.15 golden light). Where it never is, the
+// hour at which it comes nearest.
+float hour_at(Clock c, float height, bool evening = false) {
+    float phi = c.latitude * PI / 180;
+    float k = clamp((height - sin(phi) * sin(tilt(c))) / max(cos(phi) * cos(tilt(c)), 0.0001), -1, 1);
+    float turn = acos(k) / TAU * 24;
+    return wrap(12 + (evening ? turn : -turn), 0, 24);
+}
+
+// --- climates -------------------------------------------------------------------------------
+
+enum Kind { Clear, Cloudy, Overcast, Foggy, Rain, Storm, Snow, Sandstorm, Ash }
+
+// What is in the air, each 0..1.
+struct Mood { float clouds, dark, fog, rain, snow, dust, ash, wind, storm; }
+
+Mood mood_of(Kind k) {
+    switch (k) {
+        case .Clear:     return Mood{.clouds = 0.14, .wind = 0.25};
+        case .Cloudy:    return Mood{.clouds = 0.46, .dark = 0.08, .wind = 0.4};
+        case .Overcast:  return Mood{.clouds = 0.95, .dark = 0.45, .fog = 0.12, .wind = 0.4};
+        case .Foggy:     return Mood{.clouds = 0.8, .dark = 0.25, .fog = 1, .wind = 0.1};
+        case .Rain:      return Mood{.clouds = 1, .dark = 0.6, .fog = 0.3, .rain = 0.6, .wind = 0.5};
+        case .Storm:     return Mood{.clouds = 1, .dark = 0.9, .fog = 0.45, .rain = 1, .wind = 1, .storm = 1};
+        case .Snow:      return Mood{.clouds = 0.92, .dark = 0.22, .fog = 0.45, .snow = 0.7, .wind = 0.35};
+        case .Sandstorm: return Mood{.clouds = 0.5, .dark = 0.25, .fog = 0.85, .dust = 1, .wind = 1};
+        case .Ash:       return Mood{.clouds = 0.9, .dark = 0.65, .fog = 0.5, .ash = 1, .wind = 0.3};
+    }
+    return Mood{};
+}
+Mood between(Mood a, Mood b, float k) {
+    return Mood{lerp(a.clouds, b.clouds, k), lerp(a.dark, b.dark, k), lerp(a.fog, b.fog, k), lerp(a.rain, b.rain, k), lerp(a.snow, b.snow, k),
+                lerp(a.dust, b.dust, k), lerp(a.ash, b.ash, k), lerp(a.wind, b.wind, k), lerp(a.storm, b.storm, k)};
+}
+
+// The colours of one time of day, 0xRRGGBB. `horizon` is also that of the fog.
+struct Palette { int zenith, horizon, ground, sun, ambient, cloud, shade; float sun_power, ambient_power; }
+
+struct Climate {
+    string name;
+    float  warm;                // the middle of the year, in degrees Celsius
+    float  seasons, daily;      // how much warmer it is in summer, and in the afternoon
+    float  latitude;
+    float[] odds;               // of each Kind
+    Palette day, dusk, night;
+    float  stars, nebula;       // at night
+    int    nebula_color;
+    float  sun_size, sun_glow, moon_size;       // radius in degrees; how bright the air is around the sun
+    int    moon;
+    float  stripes;             // across the sun
+    bool   starry;              // stars also by day
+    bool   closed;              // there is no sky: a cave, the bottom of the sea. No sun, moon, stars or clouds are seen
+}
+
+Climate temperate() {
+    return Climate{
+        .name = "temperate", .warm = 11, .seasons = 10, .daily = 5, .latitude = 45,
+        .odds = [4, 5, 3, 1, 3, 1, 2, 0, 0],
+        .day = Palette{0x4C8CD8, 0xA8CCEC, 0x6C7C78, 0xFFF6E4, 0x7C98BE, 0xFCFCFF, 0x9CAEC6, 1.0, 0.75},
+        .dusk = Palette{0x4A4880, 0xDC8860, 0x54444C, 0xFF9C54, 0x9280A8, 0xFFB48C, 0x6E5A7C, 1.0, 0.85},
+        .night = Palette{0x060A1C, 0x16203C, 0x0A0E18, 0x90AEF0, 0x344A80, 0x34405E, 0x10162A, 0.7, 1.0},
+        .stars = 0.9, .sun_size = 1.6, .sun_glow = 1, .moon_size = 2.2, .moon = 0xF0F2FF,
+    };
+}
+Climate nordic() {
+    Climate c = temperate();
+    c.name = "nordic"; c.warm = -2; c.seasons = 13; c.daily = 3; c.latitude = 62;
+    c.odds = [3, 4, 4, 2, 1, 0.3, 6, 0, 0];
+    c.day.zenith = 0x5C94CC; c.day.horizon = 0xC0D6E6; c.day.ambient = 0x8CA6C8;
+    c.nebula = 0.7; c.nebula_color = 0x30C890;          // northern lights
+    return c;
+}
+Climate desert() {
+    Climate c = temperate();
+    c.name = "desert"; c.warm = 28; c.seasons = 7; c.daily = 13; c.latitude = 25;
+    c.odds = [9, 3, 0.4, 0, 0.1, 0.1, 0, 1.6, 0];
+    c.day.zenith = 0x3F86D0; c.day.horizon = 0xE4D2B0; c.day.ground = 0x9C8058; c.day.ambient = 0xA89C8C;
+    c.dusk.horizon = 0xEC8C50; c.stars = 1;
+    return c;
+}
+Climate tropical() {
+    Climate c = temperate();
+    c.name = "tropical"; c.warm = 27; c.seasons = 2; c.daily = 4; c.latitude = 8;
+    c.odds = [4, 5, 1, 1, 3, 3, 0, 0, 0];
+    c.day.zenith = 0x2E88D8; c.day.horizon = 0xA4DCE8; c.dusk.horizon = 0xF07C5C; c.dusk.zenith = 0x583C80;
+    return c;
+}
+Climate volcanic() {
+    return Climate{
+        .name = "volcanic", .warm = 32, .seasons = 2, .daily = 4, .latitude = 20,
+        .odds = [1, 2, 3, 1, 0, 0.6, 0, 0, 5],
+        .day = Palette{0x5A3026, 0xA05030, 0x2C1814, 0xFFB070, 0x7C4A3C, 0x9C6650, 0x3C2420, 0.95, 0.85},
+        .dusk = Palette{0x3C1A1C, 0xB04420, 0x20100E, 0xFF7C38, 0x6C3830, 0xB0563A, 0x30181A, 0.9, 0.75},
+        .night = Palette{0x140A0C, 0x40180F, 0x0C0606, 0xD08060, 0x3C201E, 0x4C241C, 0x180C0C, 0.55, 1.0},
+        .stars = 0.4, .sun_size = 2.2, .sun_glow = 1.2, .moon_size = 2.4, .moon = 0xE0A080,
+    };
+}
+Climate cyberpunk() {
+    return Climate{
+        .name = "cyberpunk", .warm = 14, .seasons = 4, .daily = 3, .latitude = 35,
+        .odds = [1, 2, 3, 2, 6, 2, 0, 0, 0],
+        .day = Palette{0x4C5C80, 0x9890A8, 0x302C40, 0xF0E0E4, 0x6C6C90, 0xB4ACC4, 0x5C5878, 0.7, 0.85},
+        .dusk = Palette{0x28204C, 0xB4506C, 0x1C1430, 0xFF7C84, 0x584478, 0xC45C80, 0x34285C, 0.75, 0.8},
+        .night = Palette{0x0A081C, 0x2A1240, 0x080614, 0x90E0FF, 0x5C5498, 0x5C3888, 0x1C1438, 0.9, 1.2},
+        .stars = 0.35, .sun_size = 1.8, .sun_glow = 0.9, .moon_size = 3, .moon = 0xC0E8FF,
+    };
+}
+// The sun of the eighties, striped, over a purple land. Best at dusk, with the clock stopped.
+Climate synthwave() {
+    return Climate{
+        .name = "synthwave", .warm = 24, .seasons = 2, .daily = 4, .latitude = 45,
+        .odds = [6, 3, 0, 0, 0, 0, 0, 0, 0],
+        .day = Palette{0x3C2C90, 0xE868A8, 0x34145C, 0xFFC8DC, 0x9080C8, 0xF8A8E0, 0x7C48B0, 1, 0.95},
+        .dusk = Palette{0x0C0828, 0xB43C88, 0x3C1450, 0xFFAABE, 0x7869AF, 0xE058A8, 0x4C2480, 0.95, 0.95},
+        .night = Palette{0x05041A, 0x4C1C70, 0x180830, 0xB0A0FF, 0x4C3C88, 0x6C3CA0, 0x24104C, 0.7, 1.05},
+        .stars = 1, .nebula = 0.5, .nebula_color = 0x7030C0, .sun_size = 9, .sun_glow = 1.1, .moon_size = 4, .moon = 0xE0C8FF, .stripes = 1, .starry = true,
+    };
+}
+Climate alien() {
+    return Climate{
+        .name = "alien", .warm = 6, .seasons = 20, .daily = 14, .latitude = 30,
+        .odds = [4, 4, 1, 3, 1, 2, 0, 1, 0],
+        .day = Palette{0x2C7C74, 0xC8D890, 0x3C5440, 0xF4FFD0, 0x7CA898, 0xE8FFD8, 0x5C9080, 1, 0.9},
+        .dusk = Palette{0x2C2464, 0x50B090, 0x203040, 0xC0FFA0, 0x54708C, 0x90E0B0, 0x3C4878, 0.85, 0.8},
+        .night = Palette{0x080420, 0x1C2C50, 0x080C18, 0xB0A0FF, 0x2C3464, 0x3C4C80, 0x101430, 0.7, 1.0},
+        .stars = 1, .nebula = 0.9, .nebula_color = 0xA040B0, .sun_size = 3.5, .sun_glow = 1.2, .moon_size = 7, .moon = 0xFFC8A0, .starry = true,
+    };
+}
+
+// Air of one colour, in a cave or under water. It has day and night, but they are only lighter and darker.
+Climate haze(string name, int color) {
+    Palette p = Palette{shaded(color, 0.72), color, shaded(color, 0.45), mix(color, 0xFFFFFF, 0.6), mix(color, 0x9098A8, 0.45), color, shaded(color, 0.7), 0.8, 0.95};
+    Palette low = p;
+    low.zenith = shaded(color, 0.5); low.horizon = shaded(color, 0.72); low.ground = shaded(color, 0.3);
+    Palette night = p;
+    night.zenith = shaded(color, 0.3); night.horizon = shaded(color, 0.5); night.ground = shaded(color, 0.2); night.sun_power = 0.5;
+    return Climate{.name = name, .warm = 15, .latitude = 30, .odds = [1, 0, 0, 0, 0, 0, 0, 0, 0], .day = p, .dusk = low, .night = night, .closed = true};
+}
+
+// --- what one sees of it now ------------------------------------------------------------------
+
+struct Atmosphere {
+    // colours, 0xRRGGBB
+    int zenith, horizon, ground, cloud, shade, sun, light, ambient, fog;
+    // The one light that casts shadows, of the sun or, when that is down, of the moon: the direction it
+    // shines, never flatter than makes shadows of a sensible length.
+    vec3.Vec3 light_dir;
+    float light_power, ambient_power;
+    vec3.Vec3 sun_dir, moon_dir;        // the directions these really shine
+    float sun_height;                   // sine of how high it is: 1 overhead, 0 at the horizon
+    float daylight;                     // 0 by night .. 1. Lamps go on at about 0.3
+    float moon_phase;
+    float stars, clouds, fog_amount;    // 0..1
+    float wind;                         // 0 still .. 1 a storm, with its gusts
+    vec3.Vec3 wind_dir;                 // where it blows to
+    float cloud_x, cloud_z;
+    float rain, snow, dust, ash;        // what falls or blows, 0..1
+    float wetness, puddles, snow_cover; // on the ground, 0..1
+    float temperature;
+    float flash;                        // of lightning, 0..1, times `flashes`
+    vec3.Vec3 flash_dir;                // where it is
+}
+
+int mix(int a, int b, float k) {
+    if (k <= 0) return a;
+    if (k >= 1) return b;
+    int r = int(lerp(float(a >> 16 & 255), float(b >> 16 & 255), k) + 0.5);
+    int g = int(lerp(float(a >> 8 & 255), float(b >> 8 & 255), k) + 0.5);
+    return (r << 16) | (g << 8) | int(lerp(float(a & 255), float(b & 255), k) + 0.5);
+}
+int shaded(int c, float k) { return mix(0, c, k); }
+int grey_of(int c) {
+    int g = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 5 + (c & 255) * 2) / 10;
+    return (g << 16) | (g << 8) | g;
+}
+
+Atmosphere atmosphere(Clock c, Climate k, Mood m) {
+    Atmosphere a = Atmosphere{};
+    vec3.Vec3 sun = sun_at(c);
+    vec3.Vec3 moon = moon_at(c);
+    float day = math.smoothstep(0.02, 0.34, sun.y);
+    float dark = 1 - math.smoothstep(-0.22, -0.02, sun.y);
+    Palette p = blend(blend(k.dusk, k.day, day), k.night, dark);
+    float dull = clamp(m.dark, 0, 1);
+
+    a.sun_height = sun.y;
+    a.daylight = math.smoothstep(-0.12, 0.2, sun.y) * (1 - dull * 0.6);
+    a.moon_phase = c.moon();
+    a.sun_dir = sun.scale(-1);
+    a.moon_dir = moon.scale(-1);
+
+    // Each fades out before the other takes over, so shadows never jump.
+    float full = 0.5 - 0.5 * cos(a.moon_phase * TAU);
+    float of_sun = math.smoothstep(-0.05, 0.1, sun.y);
+    float of_moon = (1 - math.smoothstep(-0.14, -0.05, sun.y)) * math.smoothstep(-0.02, 0.15, moon.y) * (0.25 + 0.75 * full);
+    vec3.Vec3 from = sun.y > -0.05 ? sun : moon;
+    float along = sqrt(from.x * from.x + from.z * from.z);
+    float up = max(from.y, 0.22);
+    float squeeze = along > 0.0001 ? sqrt(1 - up * up) / along : 0.0;
+    a.light_dir = from.y >= up ? from.scale(-1) : vec3.of(-from.x * squeeze, -up, -from.z * squeeze);
+    a.light = sun.y > -0.05 ? mix(k.dusk.sun, k.day.sun, day) : k.night.sun;
+    a.light_power = max(of_sun * lerp(k.dusk.sun_power, k.day.sun_power, day), of_moon * k.night.sun_power) * (1 - 0.82 * dull);
+    a.sun = mix(k.dusk.sun, k.day.sun, day);
+
+    // clouds take the colour out of things, and dust and ash give them theirs
+    float grey = dull * 0.75;
+    float dim = 1 - dull * 0.42;
+    a.zenith = shaded(mix(p.zenith, grey_of(p.horizon), grey), dim);
+    a.horizon = shaded(mix(p.horizon, grey_of(p.horizon), grey), 1 - dull * 0.3);
+    a.ground = shaded(p.ground, dim);
+    a.cloud = shaded(mix(p.cloud, grey_of(p.cloud), grey), 1 - dull * 0.35);
+    a.shade = shaded(mix(p.shade, grey_of(p.shade), grey), 1 - dull * 0.45);
+    a.ambient = mix(p.ambient, grey_of(p.ambient), grey * 0.8);
+    a.ambient_power = p.ambient_power * (1 - dull * 0.12);
+    float lit = 0.18 + 0.82 * a.daylight;
+    if (m.dust > 0) {
+        a.horizon = mix(a.horizon, shaded(0xD0A060, lit), m.dust * 0.8);
+        a.zenith = mix(a.zenith, shaded(0xB08850, lit), m.dust * 0.6);
+        a.cloud = mix(a.cloud, shaded(0xD8AC70, lit), m.dust * 0.6);
+    }
+    if (m.ash > 0) a.horizon = mix(a.horizon, shaded(0x6C4C40, 0.4 + 0.6 * lit), m.ash * 0.5);
+    a.fog = a.horizon;
+
+    a.stars = k.stars * max(1 - math.smoothstep(-0.2, 0.02, sun.y), k.starry ? 0.6 * (1 - day * 0.7) : 0.0);
+    a.clouds = m.clouds;
+    if (k.closed) { a.stars = 0; a.clouds = 0; }
+    a.fog_amount = m.fog;
+    return a;
+}
+Palette blend(Palette a, Palette b, float k) {
+    return Palette{mix(a.zenith, b.zenith, k), mix(a.horizon, b.horizon, k), mix(a.ground, b.ground, k), mix(a.sun, b.sun, k), mix(a.ambient, b.ambient, k),
+                   mix(a.cloud, b.cloud, k), mix(a.shade, b.shade, k), lerp(a.sun_power, b.sun_power, k), lerp(a.ambient_power, b.ambient_power, k)};
+}
+
+// --- weather ----------------------------------------------------------------------------------
+
+class Strike {
+    vec3.Vec3 pos;              // where it hits, at the height of the eye
+    vec3.Vec3 eye;              // from where it is seen
+    float distance;
+    float power;                // 0.5..1
+    float age, lasts;           // seconds; how long one sees it
+    int   shape;                // any number
+    bool  ground;               // a bolt that comes down. Otherwise only the clouds light up
+    float delay;                // until its thunder is here
+}
+
+class Weather {
+    Clock   clock;
+    Climate climate;
+    Kind    kind;               // what it is, or is turning into
+    Mood    mood;               // on its way there
+    bool    changes;            // by itself. set() stops it
+    float   turning;            // seconds that a change takes
+    float   hold;               // seconds until the next
+    float   temperature;
+    float   wetness, puddles, snow_cover;
+    float   flashes;            // how bright lightning is, 0..1. 0: only bolts and thunder, for who is sensitive to flashes
+    vec3.Vec3 wind_dir;
+    float   heading, gust_time;
+    float   cloud_x, cloud_z;
+    Strike[] strikes;           // seen, or still to be heard
+    Strike[] thunder;           // those whose thunder is heard since the last update
+    float   next_strike;
+    math.Rng dice, bolts;       // apart, so that a strike never changes the weather
+    Atmosphere air;
+
+    // Turns to this weather and stays with it, until `changes` is true again.
+    void set(Kind k, bool at_once = false) {
+        kind = k;
+        changes = false;
+        if (!at_once) return;
+        mood = mood_of(k);
+        temperature = warmth();
+        // as if it had been like this for some time
+        wetness = mood.rain > 0 ? 1.0 : 0.0;
+        puddles = mood.rain;
+        snow_cover = mood.snow > 0 ? 0.9 : 0.0;
+        refresh();
+    }
+    // Lets it be as the climate has it.
+    void free() { changes = true; hold = 0; }
+
+    // `eye`: strikes are around it. Returns true when a new day begins.
+    bool update(float dt, vec3.Vec3 eye = vec3.zero()) {
+        bool midnight = clock.advance(dt);
+        temperature = warmth();
+        if (changes) {
+            hold -= dt;
+            if (hold <= 0) { kind = pick(); hold = dice.next_range(80, 220); }
+        }
+        // nearly there after `turning` seconds
+        mood = between(mood, mood_of(kind), 1 - exp(-dt * 3 / max(turning, 0.01)));
+
+        float freezing = 1 - math.smoothstep(-1, 1.5, temperature);
+        float rain = mood.rain * (1 - freezing);
+        float snow = max(mood.snow, mood.rain * freezing);
+        float mild = clamp(temperature / 18, 0, 1.5);
+        wetness = clamp(wetness + dt * (rain > 0.05 ? rain / 14 : -(0.25 + mild) * (0.4 + air.daylight) / 70), 0, 1);
+        puddles = clamp(puddles + dt * (rain > 0.05 ? rain / 40 : -(0.25 + mild) * (0.4 + air.daylight) / 110), 0, 1);
+        snow_cover = clamp(snow_cover + dt * (snow > 0.05 ? snow / 45 : -max(temperature, 0) / 500), 0, 1);
+
+        heading += dt * 0.004 * sin(gust_time * 0.031);
+        gust_time += dt * (0.5 + mood.wind);
+        wind_dir = vec3.of(cos(heading), 0, sin(heading));
+        float blows = wind_now();
+        cloud_x += wind_dir.x * dt * (0.004 + blows * 0.02);
+        cloud_z += wind_dir.z * dt * (0.004 + blows * 0.02);
+
+        storm(dt, eye);
+        refresh();
+        return midnight;
+    }
+
+    float wind_now() {
+        float gust = 0.5 + 0.25 * sin(gust_time * 0.9) + 0.25 * sin(gust_time * 0.37 + 2);
+        return clamp(mood.wind * (0.65 + 0.45 * gust), 0, 1);
+    }
+    float warmth() {
+        return climate.warm + climate.seasons * sin((clock.exact() / clock.year - 0.07) * TAU) + climate.daily * sin((clock.hour - 9) / 24 * TAU) - mood.clouds * 2;
+    }
+    // Snow only when it is cold enough, and never the same again.
+    Kind pick() {
+        float all = 0;
+        float[] odds = [o for o in climate.odds];
+        odds[int(kind)] = 0;
+        if (temperature > 2) odds[int(Kind.Snow)] = 0;
+        for (float o : odds) all += o;
+        float at = dice.next_range(0, all);
+        for (int i = 0; i < odds.len; i++) {
+            at -= odds[i];
+            if (at < 0 && odds[i] > 0) return Kind(i);
+        }
+        return kind;
+    }
+
+    void storm(float dt, vec3.Vec3 eye) {
+        thunder = [];
+        int i = 0;
+        while (i < strikes.len) {
+            Strike s = strikes[i];
+            float before = s.age;
+            s.age += dt;
+            if (before < s.delay && s.age >= s.delay) thunder.push(s);
+            if (s.age > s.delay && s.age > s.lasts) strikes.remove(i);
+            else i++;
+        }
+        if (mood.storm < 0.3) { next_strike = 2; return; }
+        next_strike -= dt;
+        if (next_strike > 0) return;
+        strike(eye);
+        // two flickers a strike, and never more than three in a second
+        next_strike = bolts.next_range(2.5, 11) / mood.storm;
+    }
+    // Lightning, now. Without a distance it is somewhere.
+    Strike strike(vec3.Vec3 eye, float distance = 0) {
+        float round = bolts.next_range(0, TAU);
+        if (distance <= 0) distance = bolts.next_range(60, 350);
+        Strike s = Strike{
+            .pos = eye.add(vec3.of(cos(round) * distance, 0, sin(round) * distance)), .eye = eye, .distance = distance, .power = bolts.next_range(0.5, 1),
+            .lasts = bolts.next_range(0.3, 0.45), .shape = bolts.next_int(0, 1000), .ground = bolts.next_range(0, 1) < 0.7, .delay = distance / 343,
+        };
+        strikes.push(s);
+        return s;
+    }
+
+    void refresh() {
+        Atmosphere a = atmosphere(clock, climate, mood);
+        float freezing = 1 - math.smoothstep(-1, 1.5, temperature);
+        a.temperature = temperature;
+        a.wind = wind_now();
+        a.wind_dir = wind_dir;
+        a.cloud_x = cloud_x; a.cloud_z = cloud_z;
+        a.rain = mood.rain * (1 - freezing);
+        a.snow = max(mood.snow, mood.rain * freezing);
+        a.dust = mood.dust; a.ash = mood.ash;
+        a.wetness = wetness; a.puddles = puddles; a.snow_cover = snow_cover;
+        a.flash_dir = vec3.up();
+        for (Strike s : strikes) {
+            float f = flicker(s) * flashes;
+            if (f <= a.flash) continue;
+            a.flash = f;
+            a.flash_dir = vec3.of(cos(float(s.shape)), 0.35, sin(float(s.shape)));
+            if (s.ground) a.flash_dir = s.pos.sub(s.eye).normalized().add(vec3.of(0, 0.35, 0));
+            a.flash_dir = a.flash_dir.normalized();
+        }
+        air = a;
+    }
+}
+
+// How bright a strike is at its age: a spike, a dip, and a second, longer one.
+float flicker(Strike s) {
+    if (s.age >= s.lasts) return 0;
+    float t = s.age / s.lasts;
+    float f = t < 0.12 ? t / 0.12 : t < 0.3 ? lerp(1.0, 0.2, (t - 0.12) / 0.18) : t < 0.42 ? lerp(0.2, 0.85, (t - 0.3) / 0.12) : 0.85 * (1 - (t - 0.42) / 0.58);
+    return f * s.power * (1 - s.distance / 600);
+}
+
+Weather weather(Climate climate, int seed = 1) {
+    Clock c = clock();
+    c.latitude = climate.latitude;
+    Weather w = Weather{
+        .clock = c, .climate = climate, .changes = true, .turning = 40, .hold = 60, .flashes = 1, .strikes = [], .thunder = [], .next_strike = 2,
+        .dice = math.rng(seed * 7919 + 17), .bolts = math.rng(seed * 104729 + 5), .heading = float(seed % 63) * 0.1,
+    };
+    w.temperature = w.warmth();
+    w.kind = Kind.Clear;
+    w.kind = w.pick();
+    w.mood = mood_of(w.kind);
+    w.wind_dir = vec3.of(cos(w.heading), 0, sin(w.heading));
+    w.refresh();
+    return w;
+}

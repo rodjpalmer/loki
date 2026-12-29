@@ -18,11 +18,11 @@
 //
 //   track.loki   the circuit, made with std:spline
 //   race.loki    ships, pilots, weapons, laps: no pictures, so it has tests
-//   scene.loki   meshes, effects and drawing with sdl:g3d
+//   scene.loki   meshes, effects and drawing with sdl:g3d and std:world: the sun goes down
+//                while you race, and every other race is wet
 //   hud.loki     dials, map, menu
 //   sound.loki   engine, effects and music from loki:audio
 
-import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
 import "sdl:desktop";
@@ -37,7 +37,6 @@ import "sound";
 
 const float STEP = 1.0 / 120.0;
 
-gpu.Target view;
 Event ev = {};
 float clock = 0;
 float left_over = 0;            // time that hasn't been simulated yet
@@ -52,13 +51,13 @@ bool! init() {
         print("could not open a 3D window:", e.message);
         return false;
     };
-    view = try gpu.window_target(4);
     race.demo(5);
     rig.glide = 1.2;
     rig.shake_size = 0.7;
     rig.settle = 2.2;
     try scene.init();
     sound.init();
+    scene.w.hear(0.8);
     return true;
 }
 
@@ -66,6 +65,7 @@ void start_race() {
     races++;
     race.start(races * 31 + int(clock * 1000));
     sound.race_starts();
+    scene.set_sky(races - 1);
     scene.reset();
     rig.cut();
     paused = false;
@@ -74,6 +74,7 @@ void start_race() {
 
 void to_menu() {
     race.demo(int(clock * 1000));
+    scene.set_sky(0);
     scene.reset();
     rig.cut();
     paused = false;
@@ -117,10 +118,7 @@ bool frame(float dt) {
     if (race.phase == race.Phase.Menu) watched = race.standings()[int(clock / 9) % 3];
     sound.update(dt, watched, race.phase == race.Phase.Menu, paused);
 
-    scene.draw(view, camera(watched, paused ? 0.0 : dt), watched.id, dt);
-    set_color(0, 0, 0, 255);
-    clear();
-    draw_texture(scene.finish(view, watched.id), 0, 0, window_width(), window_height());
+    scene.draw(camera(watched, paused ? 0.0 : dt), watched.id, dt, paused);
     switch (race.phase) {
         case .Menu: hud.draw_menu(clock);
         case .Results:

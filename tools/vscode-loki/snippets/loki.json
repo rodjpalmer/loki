@@ -574,6 +574,39 @@
     ],
     "description": "std:water: a lake or a sea around the camera"
   },
+  "mixer": {
+    "prefix": "mixer",
+    "body": [
+      "const int ${1:TR_ENGINE} = mixer.FIRST;",
+      "mixer.init();",
+      "audio.route(${1:TR_ENGINE}, mixer.${2|SFX,AMBIENCE,MUSIC,LOUD,UI|});       // then every frame: mixer.update(dt)$0"
+    ],
+    "description": "std:mixer: buses for music, ambience, effects, loud things and menus"
+  },
+  "world": {
+    "prefix": "world",
+    "body": [
+      "world.World ${1:w};",
+      "world.Scene ${2:scene};",
+      "",
+      "bool! init() {",
+      "    ${1:w} = try world.open(\"${3:Game}\", 1280, 720, weather.${4|temperate,nordic,desert,tropical,volcanic,cyberpunk,synthwave,alien|}());",
+      "    ${2:scene} = world.Scene{.solid = ${5:draw_solid}};",
+      "    return true;",
+      "}",
+      "// every frame: ${1:w}.update(dt, camera); ${1:w}.render(camera, ${2:scene}); then the HUD and present()$0"
+    ],
+    "description": "std:world: a 3D game with sky, weather, shadows and bloom"
+  },
+  "weather": {
+    "prefix": "weather",
+    "body": [
+      "weather.Weather ${1:now} = weather.weather(weather.${2|temperate,nordic,desert,tropical,volcanic,cyberpunk,synthwave,alien|}(), ${3:7});",
+      "${1:now}.clock.hour = ${4:9};",
+      "${1:now}.set(.${5|Clear,Cloudy,Overcast,Foggy,Rain,Storm,Snow,Sandstorm,Ash|}, true);$0"
+    ],
+    "description": "std:weather: time, seasons and weather"
+  },
   "foliage": {
     "prefix": "foliage",
     "body": [
@@ -586,7 +619,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

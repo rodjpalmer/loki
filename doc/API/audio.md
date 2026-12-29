@@ -215,6 +215,8 @@ Up to 16 overlapping Hann-windowed stereo grains per voice over any loaded `audi
 
 ## Buses
 
+[`std:mixer`](std.md#stdmixer) has the usual ones ready made: music, ambience, effects, loud things and menus.
+
 A bus is a track that others play into. Whatever a track can do, it does for all of them: `channel_volume`, `fade_track`, `mute_track`, `solo_track`, `channel_pan`, `level`, `add_fx`, and being a `sidechain_track`. Their reverb goes with them, so a bus that is turned down or ducked leaves no reverb behind. A bus can play into another one.
 
 | Signature | Notes |
@@ -326,6 +328,6 @@ Plays polyphonic Standard MIDI Files (SMF Format 0 & 1, with Note On/Off, Progra
 | `void set_tick_rate(float hz)`, `int now()` | Synth tick clock (default 60 Hz) |
 | `void set_offline(bool on)`, `float[] render_offline(int frames)` | Deterministic stereo `f32` offline rendering (works without audio hardware) |
 | `void! pattern(int id, string[] rows)` | Unlimited patterns, unlimited rows, unlimited `|`-separated channels (`note [inst] [vol] [aXY]`) |
-| `void play_song(int[] order, int ticks_per_row, bool loop)`, `void stop_song()` | Tracker song playback |
+| `void play_song(int[] order, int ticks_per_row, bool loop, int base_track = 0)`, `void stop_song()` | Tracker song playback. The first channel plays on `base_track`, the others on the tracks after it |
 | `void set_speed(int ticks_per_row)`, `void set_bpm(float bpm, int rows_per_beat)` | Tracker timing |
 | `bool song_playing()`, `int song_position()`, `int song_row()` | Tracker transport queries |

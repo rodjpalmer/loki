@@ -5,20 +5,21 @@
 // No window here:  loki -test examples/daft/sfx.loki
 
 import "loki:audio";
+import "std:mixer";
 import "blocks";
 import "tunes";
 
 // What a block is made of, as far as the ear can tell
 enum Material { Grass, Soil, Stone, Sand, Wood, Leaves, Glass, Snow, Water }
 
-const int TR_JUMP     = 0;
-const int TR_SPLASH   = 1;
-const int TR_MATERIAL = 2;      // and up: a track for each Material
-const int TR_WIND     = 11;
-const int TR_STREAM   = 12;     // the water nearby
-const int TR_NIGHT    = 13;     // crickets
-const int TR_DEEP     = 14;     // what is only heard under water
-const int TR_MUSIC    = 15;     // and up: the piano and its friends
+const int TR_WIND     = mixer.FIRST + 14 + tunes.PARTS;    // up on the hills; std:sky has that of the weather
+const int TR_JUMP     = mixer.FIRST;
+const int TR_SPLASH   = mixer.FIRST + 1;
+const int TR_MATERIAL = mixer.FIRST + 2;    // and up: a track for each Material
+const int TR_STREAM   = mixer.FIRST + 11;   // the water nearby
+const int TR_NIGHT    = mixer.FIRST + 12;   // crickets
+const int TR_DEEP     = mixer.FIRST + 13;   // what is only heard under water: on no bus, as those are muffled there
+const int TR_MUSIC    = mixer.FIRST + 14;   // and up: the piano and its friends
 
 // Where the player is
 struct Place {
@@ -29,10 +30,7 @@ struct Place {
     bool  roof;                 // under ground, or in a house
 }
 
-int   hands;                    // bus: what the player does
-int   world_bus;                // bus: everything but TR_DEEP
-int   cave;                     // on hands: the echo
-int   surface;                  // on world_bus: the water over your ears
+int   cave;                     // on mixer.SFX, what the player does: the echo
 bool  echoes = false;
 float depth = 0;                // 0 above the water, 1 below, for a moment in between
 float exposed = 1;              // to the wind
@@ -132,6 +130,7 @@ Material[] materials() {
 }
 
 void init() {
+    mixer.init();
     for (Material m : materials()) audio.set_instrument(TR_MATERIAL + int(m), sound_of(m));
 
     // Gentle jump pop
@@ -162,15 +161,12 @@ void init() {
     audio.add_fx(TR_NIGHT, audio.fx_tremolo(0.9, 0.95, 0.3));
 
     tunes.init(TR_MUSIC);
-    int[] mine = [TR_JUMP, TR_SPLASH];
-    for (Material m : materials()) mine.push(TR_MATERIAL + int(m));
-    hands = audio.add_bus(mine);
-    int[] all = [hands, TR_WIND, TR_STREAM, TR_NIGHT];
-    for (int p = 0; p < tunes.PARTS; p++) all.push(TR_MUSIC + p);
-    world_bus = audio.add_bus(all);
-    cave = audio.add_fx(hands, audio.fx_delay(0.13, 0.21, 0.45, 0.5, true, false, 0.3));
-    audio.bypass_fx(hands, cave, true);
-    surface = audio.add_fx(world_bus, audio.fx_filter(.LowPass12, 18000, 0.1));
+    mixer.send(TR_JUMP, 2 + materials().len, mixer.SFX);
+    for (int t : [TR_WIND, TR_STREAM, TR_NIGHT]) audio.route(t, mixer.AMBIENCE);
+    mixer.send(TR_MUSIC, tunes.PARTS, mixer.MUSIC);
+    cave = audio.add_fx(mixer.SFX, audio.fx_delay(0.13, 0.21, 0.45, 0.5, true, false, 0.3));
+    audio.bypass_fx(mixer.SFX, cave, true);
+    echoes = false;
 
     for (int t : [TR_WIND, TR_STREAM, TR_NIGHT, TR_DEEP]) {
         audio.channel_volume(t, 0);
@@ -205,19 +201,19 @@ void play_jump() {
     audio.release(TR_JUMP);
 }
 
-// Call it every frame.
+// Call it every frame. mixer.update is called by std:world.
 void update(float dt, Place p) {
     if (echoes != p.roof) {
         echoes = p.roof;
-        audio.bypass_fx(hands, cave, !echoes);
+        audio.bypass_fx(mixer.SFX, cave, !echoes);
     }
     float want = p.underwater ? 1.0 : 0.0;
     if (depth != want) {
         if (depth == 0) play_splash(0.9);
         depth = want > depth ? min(depth + dt * 8, 1) : max(depth - dt * 5, 0);
-        audio.set_fx(world_bus, surface, audio.fx_filter(.LowPass12, 18000 * pow(0.022, depth), 0.15));
         if (depth == 0) play_splash(0.5);
     }
+    for (int bus : [mixer.MUSIC, mixer.AMBIENCE, mixer.SFX]) mixer.muffle(bus, want);     // the water over your ears
     float shelter = p.roof ? 0.12 : 1.0;                // it takes a moment to be out of the wind
     exposed += (shelter - exposed) * min(dt * 2.5, 1);
     float high = clamp(p.height / 24, 0, 1);
@@ -268,9 +264,9 @@ test "every block sounds, on its own track, and stops" {
 
 // How loud a track is in a place, once it has settled
 float heard(int track, Place p) {
-    for (int i = 0; i < 90; i++) { update(1.0 / 30, p); audio.render_offline(1600); }
+    for (int i = 0; i < 90; i++) { update(1.0 / 30, p); mixer.update(1.0 / 30); audio.render_offline(1600); }
     float top = 0;
-    for (int i = 0; i < 60; i++) { update(1.0 / 30, p); audio.render_offline(1600); top = max(top, audio.level(track)); }
+    for (int i = 0; i < 60; i++) { update(1.0 / 30, p); mixer.update(1.0 / 30); audio.render_offline(1600); top = max(top, audio.level(track)); }
     return top;
 }
 
@@ -294,7 +290,7 @@ test "a cave echoes, and water muffles" {
     float[] tails;
     float[] sharp;                                      // how much changes from one sample to the next
     for (Place p : [Place{.water = 99}, Place{.water = 99, .roof = true}, Place{.water = 99, .underwater = true}]) {
-        heard(hands, p);
+        heard(mixer.SFX, p);
         for (int t : [TR_WIND, TR_STREAM, TR_NIGHT, TR_DEEP]) audio.channel_volume(t, 0);
         audio.render_offline(4800);
         play_break(blocks.STONE);

@@ -14,6 +14,7 @@ import "std:shiny";
 import "std:strings";
 import "terrain";
 import "sets";
+import "skies";
 
 // With effects, or only what g3d does by itself, for slow machines. F switches.
 bool fancy = true;
@@ -298,7 +299,6 @@ void! dress(int theme, int seed) {
         lava.r = 120; lava.g = 105; lava.b = 100;
     }
     thrown.clear();
-    sky_colors.clear();         // paint it anew
 }
 
 // Materials that lie over the ground are drawn after everything solid.
@@ -317,85 +317,13 @@ bool has_mirror() {
 }
 
 // ---------------------------------------------------------------------------
-// Air: the colours of sky, fog and light, which fly.loki moves from one time of
-// day to the next. The sky is a picture painted from them, and everything that
-// reflects shows it.
+// Colours
 // ---------------------------------------------------------------------------
 
 struct Tint { float r, g, b; }
 
-struct Air {
-    Tint  sky, fog, sun, ambient, cloud, water;
-    float dx, dy, dz;           // where the sun shines to
-    float sun_power, ambient_power;
-    float stars;                // 0 by day, 1 at night
-}
-
-Air     air;
-Texture sky_picture;
-Texture sky_next;               // painted, but its small copies are only there after a frame
-int[]   sky_colors;             // that it was painted with
-float   sky_wait;
-
 int rgb(Tint t, float k = 1.0) {
     return (int(clamp(t.r * k, 0.0, 255.0)) << 16) | (int(clamp(t.g * k, 0.0, 255.0)) << 8) | int(clamp(t.b * k, 0.0, 255.0));
-}
-
-Tint between(Tint a, Tint b, float k) { return Tint{ lerp(a.r, b.r, k), lerp(a.g, b.g, k), lerp(a.b, b.b, k) }; }
-
-texture.Recipe sky_recipe() {
-    int fog = rgb(air.fog);
-    // from the zenith down to straight below; far land fades to the fog, so the horizon is that
-    texture.Recipe r = texture.Recipe{ .seed = 12, .layers = [
-        texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [
-            rgb(air.sky, 0.55), rgb(air.sky, 0.75), rgb(air.sky), rgb(between(air.sky, air.fog, 0.55)), fog, fog, rgb(air.fog, 0.6), rgb(air.fog, 0.4), rgb(air.fog, 0.3),
-        ] },
-    ] };
-    texture.Layer above = texture.Layer{ .pattern = .Ramp, .down = 1, .low = 0.30, .high = 0.47, .invert = true, .mask = true };
-    if (air.stars > 0.1 && (worn.main == "oldschool" || worn.main == "cyberpunk")) {
-        // the clouds and rays of a nebula, without its ground and stars
-        texture.Layer[] space = shiny.nebula(3).layers;
-        r = r.plus(above).plus(space[1] with { blend = .Screen, amount = 0.35 * air.stars, glow = 0 });
-        r = r.plus(above).plus(space[2] with { amount = 0.25 * air.stars, glow = 0 });
-    }
-    r = r.plus(above).plus(texture.Layer{
-        .pattern = .Noise, .across = 9, .down = 12, .octaves = 6, .warp = 0.6, .low = 0.48, .high = 0.85, .colors = [rgb(air.cloud)], .amount = 0.55,
-    });
-    return r;
-}
-
-// Paints the sky again when its colours have changed enough to see.
-void! update_sky(float dt) {
-    if (sky_next != null) {
-        if (sky_picture != null) free_texture(sky_picture);
-        sky_picture = sky_next;
-        sky_next = null;
-    }
-    sky_wait -= dt;
-    int[] want = [int(c) for c in [air.sky.r, air.sky.g, air.sky.b, air.fog.r, air.fog.g, air.fog.b, air.cloud.r, air.cloud.g, air.cloud.b, air.stars * 60.0]];
-    int off = (sky_colors.len == 0) ? 1000 : 0;
-    for (int i = 0; i < sky_colors.len; i++) off += iabs(want[i] - sky_colors[i]);
-    if (off < 5 || (sky_wait > 0 && off < 1000)) return;
-    sky_wait = 0.12;
-    sky_colors = want;
-    sky_next = try textures.image(sky_recipe(), 1024, 512);
-    try mipmap_texture(sky_next);
-}
-
-// The lights of a pass, after g3d.begin or begin_mirror. The sun is stronger
-// with effects, and the shade darker, or shadows would hardly be seen.
-void light() {
-    if (fancy) {
-        g3d.environment(sky_picture ?? sky_next, 1, true);
-        g3d.shadows(dark, 0.9, 0.35);
-    }
-    g3d.sun(air.dx, air.dy, air.dz, int(air.sun.r), int(air.sun.g), int(air.sun.b), air.sun_power * (fancy ? 1.75 : 1.0));
-    g3d.ambient(int(air.ambient.r), int(air.ambient.g), int(air.ambient.b), air.ambient_power * (fancy ? 0.72 : 1.0));
-    if (!fancy) return;
-    for (Near n : nearby) {
-        if (n.power <= 0) continue;
-        g3d.point_light(n.lamp.x, n.lamp.y, n.lamp.z, n.lamp.r, n.lamp.g, n.lamp.b, 2.2 * n.power, n.lamp.range);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -427,6 +355,15 @@ void add_lamps(terrain.Lamp[] lamps, float x, float y, float z) {
     }
 }
 
+// In a pass, after the sun.
+void light() {
+    if (!fancy) return;
+    for (Near n : nearby) {
+        if (n.power <= 0) continue;
+        g3d.point_light(n.lamp.x, n.lamp.y, n.lamp.z, n.lamp.r, n.lamp.g, n.lamp.b, 2.2 * n.power, n.lamp.range);
+    }
+}
+
 // Each fades before another takes its place, so none goes on or off at once.
 void end_lamps() {
     float far = (nearby.len > LAMPS) ? nearby[LAMPS].d : 1000.0;
@@ -434,28 +371,13 @@ void end_lamps() {
 }
 
 // ---------------------------------------------------------------------------
-// The passes before the picture itself
+// What fills the valleys
 // ---------------------------------------------------------------------------
 
-gpu.Target dark;                // how far the sun sees, for shadows
 gpu.Target below;               // what lakes, wet streets and polished floors reflect
 
-void! init() {
-    dark  = try g3d.shadow_target(2048);
-    below = try gpu.window_target(1, 0.5);
-}
-
-void begin_shadow(g3d.Camera cam) {
-    // a little ahead of the camera, where shadows are seen
-    float dx = cam.tx - cam.x; float dz = cam.tz - cam.z;
-    float k = 70.0 / max(sqrt(dx * dx + dz * dz), 0.01);
-    g3d.begin_shadow(dark, air.dx, air.dy, air.dz, cam.x + dx * k, 6.0, cam.z + dz * k, 230.0);
-}
-
-void begin_mirror(g3d.Camera cam, terrain.TerrainConfig cfg) {
-    float height = still_water() ? cfg.water_level : 0.0;
-    g3d.begin_mirror(below, cam, height, int(air.sky.r), int(air.sky.g), int(air.sky.b));
-}
+// The height of what reflects
+float mirror_height(terrain.TerrainConfig cfg) { return still_water() ? cfg.water_level : 0.0; }
 
 // Water and lava move by their maps, not by moving their mesh.
 g3d.Material liquid(float now) {
@@ -463,7 +385,7 @@ g3d.Material liquid(float now) {
     float flow = 0;
     switch (worn.liquid) {
         case .Water:
-            if (chosen < 0 || worn.liquid_name == "water") { m.r = int(air.water.r); m.g = int(air.water.g); m.b = int(air.water.b); }
+            if (chosen < 0 || worn.liquid_name == "water") { int c = skies.water_color(); m.r = c >> 16; m.g = c >> 8 & 255; m.b = c & 255; }
             flow = 0.016;
         case .Lava:
             flow = 0.007;
@@ -509,7 +431,7 @@ void wake(int theme, bool over_liquid, float x, float ground, float z, float vx,
     };
     bool sprays = over_liquid && worn.liquid != .Dry && worn.liquid != .Ice;
     if (sprays && worn.liquid == .Lava) { b.vy = 9; b.r = 255; b.g = 140; b.b = 40; b.light = true; }
-    else if (worn.weather == .Rain) { b.r = 170; b.g = 190; b.b = 255; b.a = 120; }
+    else if (skies.w.above.now.wetness > 0.4) { b.r = 170; b.g = 190; b.b = 255; b.a = 120; }
     else if (worn.weather == .Motes) { b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true; }
     else if (worn.weather == .Snow && !sprays) { b.vy = 3; b.gravity = 3; b.size = 0.12; }
     else if (!sprays) {
@@ -540,13 +462,13 @@ void explosion(float x, float y, float z, float vx, float vy, float vz, float no
     flash = 2.0;
 }
 
-// The air of each world. `ground` is the height of the land below.
-void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
+// What floats in the air of each world, besides the weather of skies.loki, and what was thrown.
+// `ground` is the height of the land below.
+void drifting(g3d.Camera cam, float ground, float now) {
     if (!fancy) return;
     // up in the mountains it snows
     float cold = 0;
-    if (worn.weather == .Snow) cold = 1;
-    else if (chosen < 0 && worn.weather == .Pollen) cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);
+    if (chosen < 0 && worn.weather == .Pollen) cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);
     if (cold > 0.02) {
         effects.Particles snow = effects.snow(4000);
         snow.size = 0.07; snow.wide = 60; snow.high = 40; snow.vx = 3; snow.vy = -4; snow.swirl = 1.5; snow.a = int(cold * 230.0);
@@ -558,7 +480,7 @@ void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
         case .Motes:
             effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 90, .high = 50, .vy = 1.2, .swirl = 1, .twinkle = 1, .r = 150, .g = 190, .b = 255, .light = true }, now);
         case .Pollen, .Fireflies:
-            bool night = sky_mode == 3 || worn.weather == .Fireflies;       // fireflies by night, pollen by day
+            bool night = skies.night() || worn.weather == .Fireflies;       // fireflies by night, pollen by day
             if (cold < 0.9) effects.particles(effects.Particles{
                 .count = night ? 350 : 700, .size = night ? 0.10 : 0.05, .wide = 70, .high = 34, .vx = 1.2, .vy = 0.2, .swirl = 2, .twinkle = 1,
                 .r = night ? 190 : 255, .g = night ? 255 : 225, .b = night ? 90 : 160, .a = int((1.0 - cold) * 200.0), .light = true,
@@ -569,11 +491,6 @@ void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
             effects.Particles embers = effects.embers(900);
             embers.size = 0.08; embers.wide = 90; embers.high = 50; embers.vx = 2; embers.vy = 5; embers.swirl = 2;
             effects.particles(embers, now);
-            effects.particles(effects.Particles{ .count = 1200, .size = 0.07, .wide = 80, .high = 46, .vx = 2.5, .vy = -1.2, .swirl = 2, .r = 120, .g = 104, .b = 98, .a = 150 }, now);    // ash
-        case .Rain:
-            effects.Particles rain = effects.rain(6000);
-            rain.size = 0.018; rain.wide = 60; rain.high = 44; rain.vx = 5; rain.vy = -46; rain.stretch = 0.03; rain.r = 160; rain.g = 180; rain.b = 235; rain.a = 110;
-            effects.particles(rain, now);
     }
     smoke(now);
     int i = 0;
@@ -662,8 +579,7 @@ void draw_scar() {
 float flash = 0.0;              // of a ring or a crash, fading
 
 // `hurry`: 0 at cruising speed, 1 at full boost. `heat`: 0 to 1, near lava.
-Texture finish(gpu.Target view, float hurry, float heat, bool crashed, float now, float dt) {
-    if (!fancy) return view.texture;
+effects.Post finish(float hurry, float heat, bool crashed, float dt) {
     flash = max(flash - dt * 1.6, 0.0);
     effects.Post p;
     switch (worn.main) {
@@ -676,7 +592,7 @@ Texture finish(gpu.Target view, float hurry, float heat, bool crashed, float now
         default:
             p = effects.Post{ .bloom = 0.55, .threshold = 0.62, .spread = 0.65, .vignette = 0.35, .contrast = 0.06, .grain = 0.08, .aberration = 0.08 };
     }
-    if (chosen >= 0 && worn.sky == 1) {                                     // by day only the brightest shines
+    if (skies.w.above.now.air.daylight > 0.8) {       // by day only the brightest shines
         p.bloom = min(p.bloom, 0.25);
         p.threshold = 0.9;
     }
@@ -684,7 +600,7 @@ Texture finish(gpu.Target view, float hurry, float heat, bool crashed, float now
     p.bloom      += flash * 0.4;
     p.aberration += hurry * 0.3 + (crashed ? flash * 0.4 : 0.0);
     if (crashed) p.saturation -= 0.45;
-    return effects.apply(p, view, now);
+    return p;
 }
 
 // Ice at the edges of the window, high up. A square picture, as it repeats in a wide one.
@@ -704,9 +620,5 @@ float ice = 0.0;
 void shutdown() {
     heal();
     free_painted();
-    if (sky_picture != null) free_texture(sky_picture);
-    if (sky_next != null)    free_texture(sky_next);
     if (frost != null)       free_texture(frost);
-    if (dark != null)        gpu.free_target(dark);
-    if (below != null)       gpu.free_target(below);
 }

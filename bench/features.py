@@ -29,6 +29,7 @@ ONLY_LOAD = {
     "examples/effects/effects.loki": "needs a GPU",
     "examples/noise_fly/fly.loki": "needs a GPU",
     "examples/speed/speed.loki": "needs a GPU",
+    "examples/sky/sky.loki": "needs a GPU",
     "examples/ui/ui_3d_demo.loki": "needs a GPU",
     "examples/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
     "bench/tests/tls/handshake.loki": "needs a TLS server; `bench/tests/run.sh` runs it",

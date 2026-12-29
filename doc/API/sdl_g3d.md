@@ -184,6 +184,27 @@ They lie on everything lit that is drawn after the call, until `end`, whatever i
 | `float from`, `float over` | starts at this height, and all of it is there so many units higher. 0: at any height |
 | `float size` | of the patches that it comes in (0: 1.5) |
 
+### Sky
+
+A sky that is worked out for every pixel, with sun, moon, stars, clouds and lightning. [`std:sky`](std.md#stdsky) fills it in for every hour and weather. How to use it: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md).
+
+| Signature | Notes |
+|---|---|
+| `void draw_sky(Sky s, float time)` | right after `begin` or `begin_mirror` |
+| `void paint_sky(gpu.Target t, Sky s, float time)` | outside of a pass: the whole of it as a picture, twice as wide as high, for `environment(t.texture)` |
+
+| `g3d.Sky`, a class. Colours are `0xRRGGBB` | Notes |
+|---|---|
+| `int zenith`, `horizon`, `ground` | give `fog` the colour of the horizon |
+| `float haze` | how far up the horizon's colour goes, 0 to 1 (0: 0.5) |
+| `int sun`, `glow`, `float sun_dx`, `sun_dy`, `sun_dz` | of its disc and of the air around it; the direction it shines, as for `sun` |
+| `float sun_size`, `sun_glow`, `stripes` | radius in degrees (0: no disc); 0 to 1; bars across a big sun |
+| `int moon`, `float moon_dx`, `moon_dy`, `moon_dz`, `moon_size`, `moon_phase` | phase: 0 new, 0.5 full |
+| `float stars`, `nebula`, `int nebula_color` | 0 to 1 |
+| `float clouds`, `cloud_size`, `int cloud`, `cloud_shade` | how much of the sky, 0 to 1; their size (0: 1); where the sun is on them, and below |
+| `float cloud_x`, `cloud_z` | where they have drifted to |
+| `float flash`, `flash_x`, `flash_y`, `flash_z` | lightning behind the clouds, 0 to 1, and the direction to it |
+
 ### Shadows
 
 The sun casts shadows in the passes that ask for them. Other passes are drawn as ever. How to use them: [HOWTO — 3D effects](../HOWTO/3d-effects.md#shadows).

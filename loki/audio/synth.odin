@@ -551,7 +551,7 @@ extern float[] render_offline(int frames);
 
 // --- Tracker Songs (unlimited patterns, unlimited rows, unlimited channels) ---
 extern void! pattern(int id, string[] rows);
-extern void  play_song(int[] order, int ticks_per_row, bool loop);
+extern void  play_song(int[] order, int ticks_per_row, bool loop, int base_track = 0);     // the first channel plays on base_track
 extern void  stop_song();
 extern void  set_speed(int ticks_per_row);
 extern void  set_bpm(float bpm, int rows_per_beat);
@@ -691,6 +691,7 @@ Synth :: struct {
 	row_tick:       int,
 	speed:          int,
 	song_on:        bool,
+	song_base:      int, // the track of its first channel
 	song_loop:      bool,
 
 	// Master bus, master FX chain & shared stereo reverb
@@ -2612,6 +2613,10 @@ bind_natives :: proc(vm: ^loki.VM) {
 			loki.vm_raise(vm, "audio.play_song: order needs at least 1 pattern id")
 			return {}
 		}
+		if a[3].i < 0 {
+			loki.vm_raise(vm, "audio.play_song: base_track is below 0")
+			return {}
+		}
 		s := ensure_engine()
 		lock()
 		defer unlock()
@@ -2628,6 +2633,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		s.position, s.row, s.row_tick = 0, 0, 0
 		s.speed = int(clamp(a[1].i, 1, 255))
 		s.song_loop = a[2].b
+		s.song_base = int(a[3].i)
 		s.song_on = true
 		return {}
 	})
@@ -3387,7 +3393,8 @@ play_row :: proc(s: ^Synth) {
 	pat := &s.patterns[s.order[s.position]]
 	if s.row >= len(pat.rows) do return
 	cells := pat.rows[s.row]
-	for c, ch in cells {
+	for c, channel in cells {
+		ch := s.song_base + channel
 		ensure_track(s, ch)
 		tr := &s.tracks[ch]
 		if c.inst >= 0 && int(c.inst) < len(s.timbres) {

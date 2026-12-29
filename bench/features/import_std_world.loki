@@ -1,0 +1,15 @@
+// Modules: the frame of a 3D game: `std:world`
+import "sdl:g3d";
+import "std:world";
+int drawn = 0;
+void count() { drawn++; }
+int probe() {
+    world.Scene s = world.Scene{.solid = count, .over = count};
+    world.call(s.solid);
+    world.call(s.lights);
+    world.call(s.over);
+    g3d.Camera c = g3d.Camera{.x = 1, .y = 2, .z = 3, .tx = 1, .ty = 2, .tz = -7};
+    return drawn == 2 && world.forward(c).z < -0.99 && world.eye(c).y == 2 ? 0 : 1;
+}
+
+int main() { return probe(); }

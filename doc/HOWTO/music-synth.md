@@ -162,7 +162,7 @@ void main() {
 }
 ```
 
-`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also has a low-pass on a bus for when you are under water, and an echo that is bypassed outside of caves.
+`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also muffles the buses of `std:mixer` when you are under water, and has an echo that is bypassed outside of caves.
 
 ## Per-Track & Master Stereo FX Rack
 
@@ -237,6 +237,49 @@ void main() {
     sleep(1000);
 }
 ```
+
+## A Mixer for a Game
+
+Most games want the same buses, so [`std:mixer`](../API/std.md#stdmixer) has them: `MUSIC`, `AMBIENCE`, `SFX`, `LOUD` and `UI`. The first 16 tracks are taken by it; yours start at `mixer.FIRST`.
+
+```c
+import "loki:audio";
+import "std:mixer";
+
+const int TR_ENGINE = mixer.FIRST;
+const int TR_BOOM   = mixer.FIRST + 1;
+const int TR_BIRDS  = mixer.FIRST + 2;
+const int TR_BAND   = mixer.FIRST + 3;      // and up
+const int PARTS = 4;
+
+void init_sound(audio.MidiClip tune) {
+    mixer.init();                           // first of all
+    audio.set_instrument(TR_ENGINE, audio.motor_jet());
+    audio.set_instrument(TR_BOOM, audio.modal_instrument(.Membrane, 1.2, 0.8, 0.2));
+    audio.set_instrument(TR_BIRDS, audio.air_wind());
+    audio.route(TR_ENGINE, mixer.SFX);
+    audio.route(TR_BOOM, mixer.LOUD);       // music and ambience make room for it
+    audio.route(TR_BIRDS, mixer.AMBIENCE);
+    mixer.send(TR_BAND, PARTS, mixer.MUSIC);
+    mixer.play(tune, TR_BAND, true);
+}
+
+// every frame, also while the game is paused
+void update_sound(float dt, bool paused, bool in_cave, bool under_water) {
+    mixer.set_paused(paused);
+    mixer.set_indoors(in_cave ? 1.0 : 0.0);
+    mixer.muffle(mixer.SFX, under_water ? 1.0 : 0.0);
+    mixer.update(dt);
+}
+
+// what the sliders of an options screen do
+void volumes(float music, float effects) {
+    audio.channel_volume(mixer.MUSIC, music);
+    audio.channel_volume(mixer.SFX, effects);
+}
+```
+
+The buses never move, so a module that you add later finds them too. `examples/noise_fly`, `examples/speed` and `examples/daft` all use it.
 
 ## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
 
@@ -353,7 +396,7 @@ void! main() {
 }
 ```
 
-In a game, call `play_song` once with `true` to repeat it. It plays on by itself.
+In a game, call `play_song` once with `true` to repeat it. It plays on by itself, on the tracks from 0 on; a fourth argument is another first track.
 
 ## A Tune as Text
 

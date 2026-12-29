@@ -19,6 +19,10 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
 | [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
+| [`std:mixer`](#stdmixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
+| [`std:weather`](#stdweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
+| [`std:sky`](#stdsky) | shows and sounds that: sky, light, fog, rain, lightning |
+| [`std:world`](#stdworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
@@ -580,6 +584,37 @@ These return a `texture.Layer`, for recipes of your own:
 | `cracked(int across, int color, float amount = 1)` | thin lines, cut into the surface |
 | `grimy(int across, float amount)` | dirt and age |
 
+## `std:mixer`
+
+```c
+import "loki:audio";
+import "std:mixer";
+```
+
+Five buses and a few tracks of [`loki:audio`](audio.md#buses) that always have the same numbers, so that modules and a game don't take each other's tracks. How to use it: [HOWTO — a mixer for a game](../HOWTO/music-synth.md#a-mixer-for-a-game).
+
+| Tracks | Constants | For |
+|---|---|---|
+| 0-4 | `MUSIC`, `AMBIENCE`, `SFX`, `LOUD`, `UI` | the buses. `MUSIC` and `AMBIENCE` make room for `LOUD`; `UI` is never pushed down or muffled |
+| 5-7 | `WIND`, `RAIN`, `THUNDER` | the weather, on `AMBIENCE` and `LOUD` |
+| 8-15 | `POOL`, `POOL_SIZE` of them | short sounds that overlap, on `SFX` |
+| 16 and up | `FIRST` | your own: `const int TR_ENGINE = mixer.FIRST;` |
+
+A bus is a track, so `audio.channel_volume`, `fade_track`, `mute_track`, `level` and `add_fx` work on it. Route a track of your own with `audio.route(TR_ENGINE, mixer.SFX)`; if you don't, it plays straight into the master.
+
+| Signature | Notes |
+|---|---|
+| `void init(float duck = 1)` | first of all: makes the buses, with the tracks below `FIRST` as new. `duck`, 0 to 1: how much `MUSIC` and `AMBIENCE` make room |
+| `void update(float dt)` | every frame, also in a pause: muffling comes and goes in a moment, not at once |
+| `void send(int first, int count, int bus)` | routes several tracks that follow each other |
+| `int play(audio.MidiClip clip, int first = -1, bool loop = false, float bpm = 0, float volume = 1, float fade_in = 0)` | as `audio.play_midi`, on your tracks from `first` on, which you have routed. -1: on 16 tracks of its own that play into `MUSIC`. Returns the player |
+| `void muffle(int bus, float amount)` | as if from behind a wall or under water, 0 to 1. Not `UI` |
+| `void set_indoors(float amount)` | 0 to 1: `AMBIENCE` is muffled and softer, `LOUD` a little |
+| `void set_paused(bool on)` | `MUSIC` and `AMBIENCE` are muffled |
+| `void set_listener(Vec3 pos, Vec3 forward)` | where the ears are, for `audio.fx_spatial`: the camera's eye and where it looks |
+
+When several ask for a bus to be muffled, it is as muffled as the one that asks for most.
+
 ## `std:score`
 
 ```c
@@ -620,6 +655,119 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `void reset()` | starts over |
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
+
+## `std:weather`
+
+```c
+import "std:vec3";
+import "std:weather";
+```
+
+What time it is, where sun and moon are, and what the weather does. It needs no window. How to use it: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md). +x is east and -z north. Colours are `0xRRGGBB`.
+
+| `Weather`, from `weather(Climate climate, int seed = 1)` | Notes |
+|---|---|
+| `bool update(float dt, Vec3 eye = vec3.zero())` | every frame. True when a new day begins |
+| `void set(Kind k, bool at_once = false)` | turns to this weather and stays with it. `at_once`: as if it had been so for some time |
+| `void free()` | lets it change by itself again |
+| `Strike strike(Vec3 eye, float distance = 0)` | lightning, now. 0: somewhere |
+| `void refresh()` | works `air` out again after you changed something |
+| `Clock clock`, `Climate climate`, `Kind kind`, `bool changes` | |
+| `Atmosphere air` | what one sees of it now |
+| `float turning` | seconds that a change takes (40) |
+| `float temperature`, `wetness`, `puddles`, `snow_cover` | degrees Celsius, and 0 to 1 |
+| `float flashes` | how bright lightning is, 0 to 1. 0: only bolts and thunder |
+| `Strike[] strikes`, `thunder` | seen or still to be heard; those whose thunder came in this update |
+
+`Kind` is `Clear`, `Cloudy`, `Overcast`, `Foggy`, `Rain`, `Storm`, `Snow`, `Sandstorm` or `Ash`.
+
+| `Clock`, from `clock(float hour = 9, float day = 20, float day_minutes = 24, float latitude = 45, float year = 120)` | Notes |
+|---|---|
+| `float hour`, `day`, `year`, `latitude` | 0 to 24; days since spring began; days in a year; degrees |
+| `float hour_seconds`, `bool paused` | how long an hour takes, and whether it stands still |
+| `bool skip(float hours)` | on, or back. True when midnight has passed |
+| `Season season()`, `float season_t()`, `float moon()`, `string text()` | `Spring`..`Winter`; 0 to 4; phase: 0 new, 0.5 full; `"06:30"` |
+| `Vec3 sun_at(Clock c)`, `moon_at(c)` | directions to them |
+| `float hour_at(Clock c, float height, bool evening = false)` | when the sun is so high (a sine: 0 at the horizon) |
+
+| `Climate` | Notes |
+|---|---|
+| `temperate()`, `nordic()`, `desert()`, `tropical()`, `volcanic()`, `cyberpunk()`, `synthwave()`, `alien()` | to start from |
+| `haze(string name, int color)` | air of one colour without a sky: under water, in a cave |
+| `float warm`, `seasons`, `daily` | the middle of the year, and how much warmer it is in summer and in the afternoon |
+| `float[] odds` | of each `Kind` |
+| `Palette day`, `dusk`, `night` | `zenith`, `horizon` (and fog), `ground`, `sun`, `ambient`, `cloud`, `shade`, `sun_power`, `ambient_power` |
+| `stars`, `nebula`, `nebula_color`, `sun_size`, `sun_glow`, `moon_size`, `moon`, `stripes`, `starry`, `closed` | |
+
+| `Atmosphere`, a struct | Notes |
+|---|---|
+| `int zenith`, `horizon`, `ground`, `cloud`, `shade`, `sun`, `light`, `ambient`, `fog` | colours |
+| `Vec3 light_dir`, `float light_power`, `ambient_power` | the light that casts shadows: of the sun or, at night, the moon |
+| `float daylight`, `sun_height` | 0 by night to 1: lamps go on at about 0.3; a sine |
+| `float clouds`, `fog_amount`, `rain`, `snow`, `dust`, `ash`, `wind`, `Vec3 wind_dir` | 0 to 1 |
+| `float wetness`, `puddles`, `snow_cover`, `temperature`, `stars`, `moon_phase`, `flash` | |
+
+`Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
+
+## `std:sky`
+
+```c
+import "std:weather";
+import "std:sky";
+```
+
+Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std:mixer`](#stdmixer).
+
+| `Sky`, from `Sky! sky(weather.Weather now, float far = 260)` | Notes |
+|---|---|
+| `void update(float dt, Vec3 eye = vec3.zero())` | every frame, outside of a pass: updates `now` too |
+| `void apply(bool fancy = true)` | right after `g3d.begin` or `begin_mirror`: sky, light, fog, reflections, wet and white ground, wind. `false`: only sky, light and fog |
+| `void draw_weather()` | last in the pass: bolts, rain, snow, dust, ash. `draw_bolts()`: only those |
+| `void refresh()` | after you changed `now` while the game stands still |
+| `weather.Weather now`, `g3d.Sky look`, `gpu.Target around` | `around`: the sky as a picture |
+| `float far`, `murk` | where the fog ends in clear weather, and how much of that is left in the thickest (0.16) |
+| `float sun_gain`, `ambient_gain`, `flakes` | times what the weather says. `flakes` 0: nothing falls |
+| `g3d.Coat coat` | what `snow_cover` puts down |
+| `void free()` | |
+
+| Other | Notes |
+|---|---|
+| `Audio attach_audio(float volume = 1)` | wind, rain and thunder on their tracks of `std:mixer`. After `mixer.init()` |
+| `void update(Atmosphere a, Strike[] thunder)` of it | every frame: `heard.update(above.now.air, above.now.thunder)`. Fields `wind`, `rain`, `thunder`: how loud |
+| `void dress(g3d.Sky s, Climate k, Atmosphere a)` | the colours of a moment, for a sky of your own |
+| `g3d.Mesh bolt(int seed)` | one high, its foot at 0 |
+
+## `std:world`
+
+```c
+import "std:weather";
+import "std:world";
+```
+
+Puts the passes of a 3D game together, under a sky of `std:sky`. Example: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md#a-whole-games-frame).
+
+| `World`, from `World! open(string title, int w, int h, Climate climate, int seed = 1)`, or `World! world(Climate climate, int seed = 1, int msaa = 4)` in an open window | Notes |
+|---|---|
+| `void update(float dt, g3d.Camera cam)` | time, weather, and after `hear()` its sounds, `mixer.set_listener` and `mixer.update` |
+| `void render(g3d.Camera cam, Scene s)` | all passes, and onto the window. Then draw the HUD and call `present()` |
+| `Texture draw(g3d.Camera cam, Scene s)` | the same, but returns the picture |
+| `void hear(float volume = 1)` | wind, rain and thunder. After `mixer.init()` |
+| `void free()` | |
+| `sky.Sky above`, `sky.Audio heard` | |
+| `bool fancy` | `false`: no shadows, mirror, wet ground or `post` |
+| `bool paused` | hours and weather stand still |
+| `bool shadows`, `float shadow_size`, `shadow_ahead`, `shadow_soft`, `int shadow_pixels` | how wide the square with shadows is (120), and how far before the eye its middle (35) |
+| `Ground ground` | `fn(float x, float z) -> float`: the height of the land, to put the shadows around. `null`: the eye's |
+| `bool mirror`, `float mirror_height` | draws the scene upside down too, into `below.texture` |
+| `effects.Post post` | `null`: none |
+| `Pass pass` | `Shadow`, `Mirror` or `Picture`, for functions that draw less in some |
+
+| `Scene`: functions `fn() -> void`, or `null` | Drawn |
+|---|---|
+| `lights` | after the sky, in all passes but the shadows' |
+| `solid` | in every pass |
+| `cutouts`, `see_through` | in the picture: grass; water, then glass |
+| `over` | in the picture, after the rain |
 
 ## `std:water`
 

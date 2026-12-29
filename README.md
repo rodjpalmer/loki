@@ -101,9 +101,9 @@ examples/csg/     a TrenchBroom level to walk through, with a monument of joined
 examples/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
-examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom
+examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom, while the sun goes down
 examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
-examples/daft/    a voxel sandbox to dig and build in, whose blocks can wear any texture set of std:shiny
+examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
@@ -112,6 +112,7 @@ examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64
 examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
+examples/sky/     day and night, seasons and weather over an island, with a key for each
 bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
 bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
 tools/loki/       the runner: runs any script, with SDL3 and hot reload for games

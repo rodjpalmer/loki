@@ -1,0 +1,19 @@
+// Modules: buses and shared tracks: `std:mixer`
+import "loki:audio";
+import "std:mixer";
+int probe() {
+    audio.set_offline(true);
+    mixer.init();
+    if (audio.track_count() < mixer.FIRST) return 1;
+    audio.Instrument i = audio.instrument(.Square);
+    i.sustain = 1;
+    audio.set_instrument(mixer.FIRST, i);
+    mixer.send(mixer.FIRST, 1, mixer.SFX);
+    audio.note(mixer.FIRST, 60, 0.9);
+    mixer.set_paused(true);
+    for (int k = 0; k < 20; k++) { mixer.update(0.05); audio.render_offline(960); }
+    if (audio.level(mixer.SFX) < 0.005) return 2;
+    return mixer.muffled[mixer.MUSIC] > 0.8 && mixer.muffled[mixer.SFX] == 0 ? 0 : 3;
+}
+
+int main() { return probe(); }

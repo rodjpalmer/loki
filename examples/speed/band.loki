@@ -6,6 +6,7 @@
 
 import "loki:audio";
 import "std:score";
+import "std:mixer";
 
 enum Part { Kick, Snare, Hat, Open, Crash, Perc, Bass, Sub, Lead, Stab, Pad, Voice }
 
@@ -14,9 +15,6 @@ const int BARS = 64;
 
 int base;                   // the track of the first part
 int tonal;                  // bus: everything with a pitch. The kick pushes it down
-int bus;                    // bus: the whole band. Explosions push it down
-int muffler;                // on the bus: what the music sounds like in a pause, or from a wreck
-float muffled = 0;
 int playing = -1;
 int tune = 0;
 audio.MidiClip[] tunes;
@@ -199,23 +197,19 @@ void hire(int which) {
     audio.set_music_bpm(techno ? 142 : 172);            // the echoes keep time
 }
 
-// `first` is the first of the PARTS tracks; `loud` is the track that everything makes room for.
-void init(int first, int loud) {
+// `first` is the first of the PARTS tracks. The band plays into mixer.MUSIC.
+void init(int first) {
     base = first;
     int[] pitched;
-    int[] all;
     for (int p = 0; p < PARTS; p++) {
         audio.set_instrument(base + p, audio.instrument(.Saw));
         audio.clear_fx(base + p);
         if (p >= int(Part.Bass)) pitched.push(base + p);
-        else all.push(base + p);
+        else audio.route(base + p, mixer.MUSIC);
     }
     tonal = audio.add_bus(pitched);
-    all.push(tonal);
-    bus = audio.add_bus(all);
+    audio.route(tonal, mixer.MUSIC);
     audio.add_fx(tonal, audio.fx_comp(-24, 2.2, 0.004, 0.16, 0, of(.Kick)));
-    audio.add_fx(bus, audio.fx_comp(-32, 5, 0.004, 0.7, 0, loud));
-    muffler = audio.add_fx(bus, audio.fx_filter(.LowPass12, 18000, 0.1));
     audio.add_fx(of(.Bass), audio.fx_drive(0.3, .Tube, 0.7, 0.6));
     audio.add_fx(of(.Lead), audio.fx_delay(0.75, 0.5, 0.42, 0.4, true, true, 0.32));
     audio.add_fx(of(.Stab), audio.fx_delay(0.75, 0.75, 0.35, 0.5, true, true, 0.25));
@@ -236,12 +230,7 @@ void stop(float seconds) {
 }
 
 // Knobs that somebody turns while it plays. `heat`, 0..1, opens the bass: a turbo does.
-void update(float dt, float heat, bool far_away) {
-    float want = far_away ? 1.0 : 0.0;
-    if (muffled != want) {
-        muffled = want > muffled ? min(muffled + dt * 3, want) : max(muffled - dt * 3, want);
-        audio.set_fx(bus, muffler, audio.fx_filter(.LowPass12, 18000 * pow(0.025, muffled), 0.1));
-    }
+void update(float heat) {
     if (playing < 0) return;
     float bar = audio.midi_beat(playing) / 4;
     float wave = 0.5 - 0.5 * cos(bar / 16 * 6.2832);    // there and back in sixteen bars
@@ -251,14 +240,15 @@ void update(float dt, float heat, bool far_away) {
 
 test "both tunes play every part, and none too loud" {
     audio.set_offline(true);
-    init(20, 5);
+    mixer.init();
+    init(20);
     for (int t = 0; t < tunes.len; t++) {
         play(t);
         float[] peaks;
         for (int p = 0; p < PARTS; p++) peaks.push(0);
         audio.set_midi_bpm(playing, 600);               // all 64 bars, in a hurry: 25.6 seconds
         for (int i = 0; i < 260; i++) {
-            update(0.1, 0, false);
+            update(0);
             for (float x : audio.render_offline(4800)) assert(abs(x) < 0.95, "too loud");
             for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
         }

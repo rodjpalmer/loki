@@ -1,0 +1,149 @@
+// std:world - the frame of a 3D game: shadows, a mirror for water, the picture and what is done to it
+// afterwards, in the right order, under the sky of std:sky. It is glue and nothing more: every
+// part is a field to change or use by itself, and none of them knows about std:world.
+//
+//     import "std:world";
+//     world.World w;  world.Scene scene;
+//     bool! init() {
+//         w = try world.open("My game", 1280, 720, weather.temperate());
+//         scene = world.Scene{.solid = draw_land, .cutouts = draw_grass, .see_through = draw_lake};
+//         w.mirror = true;  w.mirror_height = 0;       // if the lake is to reflect the land
+//         return true;
+//     }
+//     bool frame(float dt) {
+//         ...
+//         w.update(dt, camera);
+//         w.render(camera, scene);
+//         draw_hud();
+//         present();
+//         return true;
+//     }
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:effects";
+import "vec3";
+import "weather";
+import "sky";
+import "mixer";
+
+typedef fn() -> void Draw;
+typedef fn(float x, float z) -> float Ground;
+
+enum Pass { None, Shadow, Mirror, Picture }
+
+// What there is to see, each a function that draws it or null. In the order in which they are called:
+class Scene {
+    Draw lights;                // lamps, or another sun: after the sky, in each pass but the shadows'
+    Draw solid;                 // land, buildings, whoever casts a shadow: in every pass
+    Draw cutouts;               // grass and the like: without a shadow, and not in the mirror
+    Draw see_through;           // water, then glass, far to near: only in the picture
+    Draw over;                  // smoke, sparks: after the weather
+}
+
+class World {
+    sky.Sky above;              // above.now is the weather, above.now.clock the time
+    sky.Audio heard;            // null: silent. See hear()
+    gpu.Target view;            // the picture
+    gpu.Target dark, below;     // made when they are first needed: shadows and mirror
+    bool  fancy;                // false: no shadows, mirror, wet ground or effects.Post, for slow machines
+    bool  shadows;
+    float shadow_size, shadow_ahead;    // of the square with shadows, and how far in front of the eye its middle is
+    Ground ground;              // how high the land is there: shadows are best around that. null: around the eye
+    float shadow_soft;
+    int   shadow_pixels;
+    bool  mirror;               // draw the scene upside down too, into below.texture, for water or a wet floor
+    float mirror_height;
+    bool  paused;               // the hours and the weather stand still. What is heard of the game goes on being mixed
+    effects.Post post;          // null: none
+    Pass  pass;                 // which one is being drawn, for functions that draw less in some
+
+    // Every frame, before render: time, weather, and what is heard of it. After it, above.now.air is
+    // what will be shown: a game may still change it, to have the sun where it wants it, say.
+    void update(float dt, g3d.Camera cam) {
+        above.update(paused ? 0.0 : dt, eye(cam));
+        if (heard == null) return;
+        heard.update(above.now.air, above.now.thunder);
+        mixer.set_listener(eye(cam), forward(cam));
+        mixer.update(dt);
+    }
+
+    // Everything, and onto the window. Draw the HUD after it, then present().
+    void render(g3d.Camera cam, Scene s) {
+        Texture done = draw(cam, s);
+        set_color(0, 0, 0, 255);
+        clear();
+        draw_texture(done, 0, 0, window_width(), window_height());
+    }
+    // The same, for who does something else with the picture.
+    Texture draw(g3d.Camera cam, Scene s) {
+        weather.Atmosphere a = above.now.air;
+        int r = sky.red(a.horizon);
+        int g = sky.green(a.horizon);
+        int b = sky.blue(a.horizon);
+        bool dim = fancy && shadows && ready(true);
+        if (dim) {
+            vec3.Vec3 at = eye(cam).add(forward(cam).scale(shadow_ahead));
+            if (ground != null) at.y = ground(at.x, at.z);
+            pass = Pass.Shadow;
+            g3d.begin_shadow(dark, a.light_dir.x, a.light_dir.y, a.light_dir.z, at.x, at.y, at.z, shadow_size);
+            call(s.solid);
+            g3d.end();
+        }
+        if (fancy && mirror && ready(false)) {
+            pass = Pass.Mirror;
+            g3d.begin_mirror(below, cam, mirror_height, r, g, b);
+            above.apply(fancy);
+            if (dim) g3d.shadows(dark, 0.9, shadow_soft);
+            call(s.lights);
+            call(s.solid);
+            g3d.end();
+        }
+        pass = Pass.Picture;
+        g3d.begin(view, cam, r, g, b);
+        above.apply(fancy);
+        if (dim) g3d.shadows(dark, 0.9, shadow_soft);
+        call(s.lights);
+        call(s.solid);
+        call(s.cutouts);
+        call(s.see_through);
+        above.draw_weather();
+        call(s.over);
+        g3d.end();
+        pass = Pass.None;
+        return fancy && post != null ? effects.apply(post, view, above.time) : view.texture;
+    }
+    bool ready(bool shade) {
+        if (shade && dark == null) dark = g3d.shadow_target(shadow_pixels) catch null;
+        if (!shade && below == null) below = gpu.window_target(1, 0.5) catch null;
+        return (shade ? dark : below) != null;
+    }
+
+    // Wind, rain and thunder. After mixer.init().
+    void hear(float volume = 1) { heard = sky.attach_audio(volume); }
+
+    void free() {
+        if (heard != null) heard.stop();
+        above.free();
+        for (gpu.Target t : [view, dark, below]) if (t != null) gpu.free_target(t);
+        view = null; dark = null; below = null;
+    }
+}
+
+void call(Draw f) { if (f != null) f(); }
+vec3.Vec3 eye(g3d.Camera c) { return vec3.of(c.x, c.y, c.z); }
+vec3.Vec3 forward(g3d.Camera c) { return vec3.of(c.tx - c.x, c.ty - c.y, c.tz - c.z).normalized(); }
+
+// In a window that is open already.
+World! world(weather.Climate climate, int seed = 1, int msaa = 4) {
+    sky.Sky above = try sky.sky(weather.weather(climate, seed));
+    gpu.Target view = try gpu.window_target(msaa);
+    return World{
+        .above = above, .view = view, .fancy = true, .shadows = true, .shadow_size = 120, .shadow_ahead = 35, .shadow_soft = 0.2, .shadow_pixels = 2048,
+        .post = effects.Post{.bloom = 0.3, .threshold = 0.85, .spread = 0.65, .vignette = 0.2, .saturation = 0.05, .contrast = 0.04},
+    };
+}
+World! open(string title, int w, int h, weather.Climate climate, int seed = 1) {
+    try window_open_3d(title, w, h);
+    return try world(climate, seed);
+}

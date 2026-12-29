@@ -22,6 +22,10 @@ import t "std:timer";     // reached as t.every(...)
 | `groundcover` | grass, rushes, reeds, flowers and more on the ground around the camera, in the wind |
 | `water` | lakes and seas for `sdl:g3d`: `pond`, `lake`, `sea`, `storm`, `swamp`; a `Surface` around the camera that knows its depth, and `height` of the waves to float on |
 | `foliage` | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
+| `mixer`   | buses for `loki:audio` (`MUSIC`, `AMBIENCE`, `SFX`, `LOUD`, `UI`), tracks with fixed numbers, `play`, `muffle`, `set_indoors`, `set_paused`, `set_listener` |
+| `weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
+| `sky`     | shows and sounds `weather` with `sdl:g3d`: `update`, `apply`, `draw_weather`, `attach_audio` |
+| `world`   | the frame of a 3D game: `open`, `update`, `render(camera, Scene{...})` with shadows, mirror, weather and bloom |
 | `score`   | music as text for `loki:audio`: `hits`, `stabs`, `chord`, `line`, `roll`, `plays` |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `player3d` | how things move in 3D: a `Walker` (first and third person: running, jumping, climbing, swimming...), a `Pilot` and a `Racer`, each from the basics to everything |

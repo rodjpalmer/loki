@@ -4,20 +4,21 @@
 
 import "loki:audio";
 import "std:vec3";
+import "std:mixer";
 import "race";
 import "band";
 
 // tracks of the synthesizer
-const int ENGINE = 0;
-const int WIND = 1;
-const int SHOT = 2;
-const int BOOM = 3;
-const int CHIME = 4;
-const int SCRAPE = 5;
-const int BEEP = 6;
-const int METAL = 7;        // struck hulls
-const int RIVAL = 8;        // the engine of the nearest other ship
-const int MUSIC = 9;        // and up: the band, and its buses
+const int ENGINE = mixer.FIRST;
+const int WIND = mixer.FIRST + 1;
+const int SHOT = mixer.FIRST + 2;
+const int BOOM = mixer.FIRST + 3;
+const int CHIME = mixer.FIRST + 4;
+const int SCRAPE = mixer.FIRST + 5;
+const int BEEP = mixer.FIRST + 6;
+const int METAL = mixer.FIRST + 7;      // struck hulls
+const int RIVAL = mixer.FIRST + 8;      // the engine of the nearest other ship
+const int BAND = mixer.FIRST + 9;       // and up: the band, and its bus
 
 const float EARSHOT = 70;   // how far off a rival can be heard
 
@@ -34,6 +35,10 @@ audio.Instrument voice(audio.Wave wave, float attack, float decay, float sustain
 }
 
 void init() {
+    mixer.init();
+    for (int t : [ENGINE, RIVAL, SHOT, CHIME, SCRAPE, BEEP, METAL]) audio.route(t, mixer.SFX);
+    audio.route(WIND, mixer.AMBIENCE);
+    audio.route(BOOM, mixer.LOUD);
     audio.set_instrument(ENGINE, band.player(audio.motor_jet(), 0.26, 0.05));
     audio.throttle(ENGINE, 0, 0.3, 0);
     audio.set_instrument(WIND, band.player(audio.air_wind(), 0.13, 0.05));
@@ -77,7 +82,7 @@ void init() {
     audio.set_instrument(BEEP, beep);
 
     audio.reverb(0.6, 0.4, 0.25);
-    band.init(MUSIC, BOOM);
+    band.init(BAND);
 
     for (int t : [ENGINE, WIND, RIVAL]) audio.note(t, 60, 0.8);
     if (music_on) band.play(0);
@@ -96,7 +101,7 @@ void toggle_music() {
 }
 
 // `s` is the ship that is watched. In the menu its engine is in the background; in a pause,
-// or while the ship is a wreck, the music is muffled.
+// or while the ship is a wreck, the music is muffled. mixer.update is called by std:world.
 void update(float dt, race.Ship s, bool menu, bool paused) {
     float speed = clamp(abs(s.ahead) / race.TOP_SPEED, 0, 1.4);
     bool pushed = s.boosting || s.turbo_time > 0;
@@ -107,7 +112,9 @@ void update(float dt, race.Ship s, bool menu, bool paused) {
     audio.throttle(WIND, clamp(speed * speed * 0.8, 0, 1), clamp(speed * 0.6 + (pushed ? 0.3 : 0.0), 0, 1), 0.1);
     audio.channel_volume(WIND, loud);
     pass(dt, s, loud);
-    band.update(dt, pushed ? 1.0 : 0.0, paused || !(menu || s.alive()));
+    band.update(pushed ? 1.0 : 0.0);
+    mixer.set_paused(paused);
+    mixer.muffle(mixer.MUSIC, menu || s.alive() ? 0.0 : 1.0);
 }
 
 // The nearest other ship: on the side it is on, higher while it comes and lower when it goes.
@@ -160,7 +167,7 @@ void happened(race.Event e, bool own, float away) {
 
 void shutdown() {
     band.stop(0);
-    for (int t = 0; t < MUSIC + band.PARTS; t++) audio.release(t);
+    for (int t = ENGINE; t < BAND + band.PARTS; t++) audio.release(t);
 }
 
 // The loudest that a track gets while the ship is as it is
@@ -168,6 +175,7 @@ float heard(int track, race.Ship s, float seconds) {
     float top = 0;
     for (int i = 0; i < int(seconds * 60); i++) {
         update(1.0 / 60, s, false, false);
+        mixer.update(1.0 / 60);
         audio.render_offline(800);
         if (i > 20) top = max(top, audio.level(track));
     }
@@ -213,15 +221,15 @@ test "an explosion pushes the band away, and a pause muffles it" {
     init();
     band.play(0);
     race.Ship me = race.player();
-    heard(band.bus, me, 16);
-    float before = heard(band.bus, me, 1.7);
+    heard(mixer.MUSIC, me, 16);
+    float before = heard(mixer.MUSIC, me, 1.7);
     race.Event e = race.Event{ .what = race.Happening.Explosion, .force = 1 };
     happened(e, true, 0);
     float after = 0;
-    for (int i = 0; i < 12; i++) { audio.render_offline(800); if (i > 3) after = max(after, audio.level(band.bus)); }
+    for (int i = 0; i < 12; i++) { audio.render_offline(800); if (i > 3) after = max(after, audio.level(mixer.MUSIC)); }
     assert(after < before * 0.6, format("{} and then {}", before, after));
-    for (int i = 0; i < 120; i++) { update(1.0 / 60, me, false, true); audio.render_offline(800); }
-    assert(band.muffled == 1 && audio.level(ENGINE) < 0.001);
+    for (int i = 0; i < 120; i++) { update(1.0 / 60, me, false, true); mixer.update(1.0 / 60); audio.render_offline(800); }
+    assert(mixer.muffled[mixer.MUSIC] > 0.8 && audio.level(ENGINE) < 0.001);
     toggle_music();
     assert(!music_on && band.playing < 0);
     toggle_music();

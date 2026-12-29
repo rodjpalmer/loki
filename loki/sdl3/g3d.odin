@@ -102,6 +102,28 @@ Coat sand(float amount) { return Coat{.r = 214, .g = 184, .b = 132, .amount = am
 Coat moss(float amount) { return Coat{.r = 86, .g = 118, .b = 48, .amount = amount, .steep = 0.7, .size = 0.7, .shine = 0.02}; }
 Coat ash(float amount)  { return Coat{.r = 74, .g = 70, .b = 70, .amount = amount, .steep = 0.5, .shine = 0.02}; }
 
+// A sky worked out for every pixel, for draw_sky and paint_sky. std:sky makes one for each hour and weather.
+class Sky {
+    int zenith, horizon, ground;    // colours, 0xRRGGBB. Give fog() the colour of the horizon
+    float haze;                     // how far up the horizon's colour goes: 0 to 1 (0: 0.5)
+    int sun, glow;                  // of its disc, and of the air around it
+    float sun_dx, sun_dy, sun_dz;   // the direction it shines, as for sun()
+    float sun_size, sun_glow;       // radius in degrees (0: no disc), and how bright the air is around it
+    float stripes;                  // bars across a big sun, 0..1
+    int moon;
+    float moon_dx, moon_dy, moon_dz;    // the direction it shines
+    float moon_size, moon_phase;    // radius in degrees (0: none); 0 new, 0.5 full, 1 new again
+    float stars;                    // 0..1
+    float nebula;                   // 0..1, in this colour:
+    int nebula_color;
+    float clouds;                   // how much of the sky, 0..1
+    float cloud_size;               // 0: 1
+    int cloud, cloud_shade;         // where the sun is on them, and from below
+    float cloud_x, cloud_z;         // where they have drifted to: add the wind to it
+    float flash;                    // lightning behind the clouds, 0..1, in this direction:
+    float flash_x, flash_y, flash_z;
+}
+
 class Mesh { int id; int vertices; int triangles; }
 class Copies { int id; int count; }
 
@@ -244,6 +266,10 @@ extern void  shadows(gpu.Target t, float strength = 1.0, float soft = 0.0);   //
 // in its middle. Without it things reflect the sky colour of begin(). Mipmaps make blur
 // smooth. visible: also draws it as the sky; call it right after begin() then.
 extern void  environment(Texture panorama, float strength = 1.0, bool visible = false);
+// A sky without a picture. draw_sky: what the camera sees of it, right after begin(). paint_sky: all of
+// it as a panorama for environment(), before begin(): gpu.create_target(512, 256, 1) is enough for that.
+extern void  draw_sky(Sky s, float time);
+extern void  paint_sky(gpu.Target t, Sky s, float time);
 // On all that is lit, in this pass, from here on. null: nothing any more.
 extern void  coat(Coat c);
 extern void  wet(float amount, float puddles = 0.0);              // both 0..1: darker, shining, and pools on flat ground
@@ -288,6 +314,7 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 @(private) SURFACE_FRAG :: #load("shaders/surface.frag.spv")
 @(private) SCREEN_VERT :: #load("shaders/screen.vert.spv")
 @(private) SKY_FRAG :: #load("shaders/sky.frag.spv")
+@(private) HEAVENS_FRAG :: #load("shaders/heavens.frag.spv")
 
 @(private) Mat4 :: matrix[4, 4]f32
 @(private) Vec3 :: [3]f32
@@ -311,6 +338,13 @@ Water_UBO :: struct {
 	sun:    Mat4,
 	shadow: [4]f32,
 	rings:  [8][4]f32,
+}
+
+// Of shaders/heavens.frag
+@(private)
+Heavens_UBO :: struct {
+	to_world: Mat4,
+	mode, zenith, horizon, ground, sun_at, sun, glow, moon_at, moon, stars, nebula, cloud, shade, flash: [4]f32,
 }
 
 // Of shaders/copies.vert
@@ -373,8 +407,8 @@ G3D :: struct {
 	solid, alpha, wire, lines: int, // gpu.pipelines ids
 
 	// made when a material or environment() first needs them
-	surface, screen, sky_frag: ^SDL.GPUShader,
-	surface_solid, surface_alpha, surface_wire, sky: int,
+	surface, screen, sky_frag, heavens_frag: ^SDL.GPUShader,
+	surface_solid, surface_alpha, surface_wire, sky, heavens: int,
 	meshes:             [dynamic]Mesh_Data,
 	copies:             [dynamic]Copies_Data,
 	copies_vert:        ^SDL.GPUShader,
@@ -584,6 +618,39 @@ register_g3d :: proc(vm: ^loki.VM) {
 		g3d.around_id = handle_id(a[0])
 		g3d.around_strength = max(num(a[1]), 0)
 		if g3d.around != nil && a[2].b do draw_sky(vm)
+		return {}
+	})
+	bind_main(vm, "g3d.draw_sky", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) || g3d.casting do return {}
+		if a[0].kind != .Struct {
+			loki.vm_raise(vm, "g3d.draw_sky: the sky is null")
+			return {}
+		}
+		p := heavens_pipeline(vm, pass_samples())
+		if p == nil do return {}
+		SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+		u := heavens_of(a[0], num(a[1]))
+		u.to_world = g3d.to_world
+		SDL.PushGPUFragmentUniformData(gpu.cmd, 0, &u, size_of(u))
+		SDL.DrawGPUPrimitives(gpu.pass, 3, 1, 0, 0)
+		g3d.scene_dirty = true
+		return {}
+	})
+	bind_main(vm, "g3d.paint_sky", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		id := handle_id(a[0])
+		if no_gpu(vm) || !target_valid(vm, id) do return {}
+		if a[1].kind != .Struct {
+			loki.vm_raise(vm, "g3d.paint_sky: the sky is null")
+			return {}
+		}
+		if gpu.pass != nil {
+			loki.vm_raise(vm, "g3d.paint_sky: a pass is still open (call end() first)")
+			return {}
+		}
+		if !g3d_ensure(vm) do return {}
+		if !paint_heavens(vm, &gpu.targets[id - 1], heavens_of(a[1], num(a[2]))) && !vm.failed {
+			loki.vm_raise(vm, "g3d.paint_sky: %s", string(SDL.GetError()))
+		}
 		return {}
 	})
 	bind_main(vm, "g3d.coat", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -814,7 +881,7 @@ g3d_ensure :: proc(vm: ^loki.VM) -> bool {
 g3d_release :: proc() {
 	if g3d.vert != nil do SDL.ReleaseGPUShader(state.gpu, g3d.vert)
 	if g3d.frag != nil do SDL.ReleaseGPUShader(state.gpu, g3d.frag)
-	for s in ([]^SDL.GPUShader{g3d.copies_vert, g3d.water_vert, g3d.water_frag, g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
+	for s in ([]^SDL.GPUShader{g3d.copies_vert, g3d.water_vert, g3d.water_frag, g3d.surface, g3d.screen, g3d.sky_frag, g3d.heavens_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
 	delete(g3d.meshes)
 	delete(g3d.copies)
 	delete(g3d.copied)
@@ -920,6 +987,67 @@ draw_sky :: proc(vm: ^loki.VM) {
 	bind_fragment_texture(0, g3d.around, true)
 	SDL.DrawGPUPrimitives(gpu.pass, 3, 1, 0, 0)
 	g3d.scene_dirty = true
+}
+
+@(private)
+heavens_pipeline :: proc(vm: ^loki.VM, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphicsPipeline {
+	if g3d.heavens == 0 {
+		if !shader_once(&g3d.screen, SCREEN_VERT, .VERTEX, 0, 0) || !shader_once(&g3d.heavens_frag, HEAVENS_FRAG, .FRAGMENT, 0, 1) {
+			loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
+			return nil
+		}
+		g3d.heavens = add_pipeline(Pipeline_Kind{vertex = g3d.screen, fragment = g3d.heavens_frag, depth_test = true})
+	}
+	p := pipeline_variant(g3d.heavens, samples)
+	if p == nil do loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
+	return p
+}
+
+@(private)
+heavens_of :: proc(s: loki.Value, time: f32) -> (u: Heavens_UBO) {
+	// where something is that shines this way
+	from :: proc(s: loki.Value, x, y, z: string) -> [4]f32 {
+		d := linalg.normalize0(Vec3{-field_f(s, x), -field_f(s, y), -field_f(s, z)})
+		return {d.x, d.y, d.z, 0}
+	}
+	u.mode = {0, time, 0, 0}
+	u.zenith, u.horizon, u.ground = colour_of(field_i(s, "zenith")), colour_of(field_i(s, "horizon")), colour_of(field_i(s, "ground"))
+	u.zenith.w = 1 / clamp(or(field_f(s, "haze"), 0.5), 0.05, 1)
+	u.sun_at = from(s, "sun_dx", "sun_dy", "sun_dz")
+	u.sun_at.w = math.to_radians(max(field_f(s, "sun_size"), 0))
+	u.sun, u.glow = colour_of(field_i(s, "sun")), colour_of(field_i(s, "glow"))
+	u.sun.w, u.glow.w = clamp(field_f(s, "stripes"), 0, 1), max(field_f(s, "sun_glow"), 0)
+	u.moon_at = from(s, "moon_dx", "moon_dy", "moon_dz")
+	u.moon_at.w = math.to_radians(max(field_f(s, "moon_size"), 0))
+	u.moon = colour_of(field_i(s, "moon"))
+	u.moon.w = field_f(s, "moon_phase")
+	u.stars = {max(field_f(s, "stars"), 0), max(field_f(s, "nebula"), 0), field_f(s, "cloud_x"), field_f(s, "cloud_z")}
+	u.nebula, u.cloud, u.shade = colour_of(field_i(s, "nebula_color")), colour_of(field_i(s, "cloud")), colour_of(field_i(s, "cloud_shade"))
+	u.cloud.w, u.shade.w = clamp(field_f(s, "clouds"), 0, 1), max(or(field_f(s, "cloud_size"), 1), 0.05)
+	u.flash = -from(s, "flash_x", "flash_y", "flash_z")
+	u.flash.w = max(field_f(s, "flash"), 0)
+	return
+}
+
+@(private)
+paint_heavens :: proc(vm: ^loki.VM, t: ^Target_Data, sky: Heavens_UBO) -> bool {
+	u := sky
+	u.mode.x = 1
+	p := heavens_pipeline(vm, t.samples)
+	if p == nil do return false
+	cmd := SDL.AcquireGPUCommandBuffer(state.gpu)
+	if cmd == nil do return false
+	ct := SDL.GPUColorTargetInfo{texture = t.color, load_op = .DONT_CARE, store_op = .STORE}
+	if t.msaa != nil do ct.texture, ct.resolve_texture, ct.store_op = t.msaa, t.color, .RESOLVE
+	dt := SDL.GPUDepthStencilTargetInfo{texture = t.depth, clear_depth = 1, load_op = .CLEAR, store_op = .DONT_CARE, stencil_load_op = .DONT_CARE, stencil_store_op = .DONT_CARE}
+	pass := SDL.BeginGPURenderPass(cmd, &ct, 1, &dt)
+	if pass != nil {
+		SDL.BindGPUGraphicsPipeline(pass, p)
+		SDL.PushGPUFragmentUniformData(cmd, 0, &u, size_of(u))
+		SDL.DrawGPUPrimitives(pass, 3, 1, 0, 0)
+		SDL.EndGPURenderPass(pass)
+	}
+	return SDL.SubmitGPUCommandBuffer(cmd) && pass != nil
 }
 
 // The number of a target made by shadow_target, or 0 and an error.

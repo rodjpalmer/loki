@@ -267,7 +267,7 @@ void draw_effects(float now) {
 
 They need no updating: everything follows from the time. Stop the time, and the snow stands still. For smoke, make a `Burst` with a large `size`, a gravity below 0, much `drag`, a grey colour and a low `a`.
 
-What falls can also stay: `g3d.coat` puts snow on everything that looks up, and `g3d.wet` makes it shine in the rain. See [water, snow and rain](water-and-snow.md#snow-sand-moss-and-rain).
+What falls can also stay: `g3d.coat` puts snow on everything that looks up, and `g3d.wet` makes it shine in the rain. See [water, snow and rain](water-and-snow.md#snow-sand-moss-and-rain). To have all of it come and go by itself, with day and night, see [sky and weather](sky-and-weather.md).
 
 ## Bloom and Film
 
