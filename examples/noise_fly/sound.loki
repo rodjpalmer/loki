@@ -1,357 +1,91 @@
 // examples/noise_fly/sound.loki
-// Dynamic procedural wind, Sky Ring chimes, explosion SFX, and 4-genre
-// world-matched soundtracks via loki:audio:
-//   0 = Old School  : Drum & Bass / Techno (168 BPM breakbeat + Reese bass + rave arp)
-//   1 = Natural     : Ambient (mood-responsive dreamy synth pads, and an instrument for each land)
-//   2 = Industrial  : Industrial (120 BPM mechanical stomp + metallic anvil + distorted grind)
-//   3 = Cyberpunk   : Metal (150 BPM double-kick + palm-muted chug power chords + shred lead)
+// What a flight sounds like: the wind, the ship, the weather and what lies below, rings and
+// explosions, all made by loki:audio. The music of the four worlds is in band.loki.
 
 import "loki:audio";
 import "terrain";
 import "sets";
+import "band";
 
-const int TR_WIND  = 0;
-const int TR_PAD1  = 1;
-const int TR_PAD2  = 2;
-const int TR_CHIME = 3;
-const int TR_BOOM  = 4;
-const int TR_SUB   = 5;
-const int TR_KICK  = 6;
-const int TR_SNARE = 7;
-const int TR_HAT   = 8;
-const int TR_BASS  = 9;
-const int TR_LEAD  = 10;
-const int TR_CYM   = 11;        // crashes
-const int TR_LAND  = 12;        // natural lands: the melody, and what beats or rustles beside it
-const int TR_BEAT  = 13;
+const int TR_WIND    = 0;
+const int TR_SHIP    = 1;       // what drives it
+const int TR_CHIME   = 2;
+const int TR_BOOM    = 3;
+const int TR_SUB     = 4;
+const int TR_WEATHER = 5;       // rain, embers, dust
+const int TR_BELOW   = 6;       // the sea, a stream, lava: louder near the ground
+const int TR_BAND    = 7;       // and up: the band, and its buses
 
 bool  audio_enabled = true;
 bool  music_enabled = true;
-bool  wind_started  = false;
 int   cur_theme     = terrain.THEME_NATURAL;
-float chord_timer   = 0.4;
-int   chord_step    = 0;
-float step_accum    = 0.0;
-int   seq_step      = 0;
-float music_clock   = 0.0;
 float boom_timer    = 0.0;
 float boom_sweep    = 0.0;
 bool  boom_echo     = false;
-Land  land;
-float land_timer    = 1.5;
-float beat_timer    = 3.0;
-int   land_step     = 2;        // of the scale the melody is on
-int   land_root     = 53;
-bool  land_minor    = false;
-
-// Who plays in a natural land: a melody of single notes, every `gap` seconds or so,
-// and something that beats or rustles now and then.
-class Land {
-    audio.Instrument melody;
-    int   octave;               // semitones up from the chords
-    float gap;
-    audio.Instrument beat;
-    int   beat_note;
-    float beat_gap;
-}
-
-audio.Instrument player(audio.Instrument i, float volume, float reverb) {
-    i.volume = volume;
-    i.reverb = reverb;
-    return i;
-}
-
-Land land_of(string name) {
-    // the same few players, near or far
-    audio.Instrument leaves = player(audio.phisem_rainstick(), 0.05, 0.5);
-    audio.Instrument chimes = player(audio.phisem_chimes(), 0.06, 0.7);
-    audio.Instrument conga  = player(audio.modal_conga(), 0.10, 0.5);
-    audio.Instrument block  = player(audio.modal_woodblock(), 0.05, 0.6);
-    audio.Instrument deep   = player(audio.modal_timpani(), 0.14, 0.7);
-    switch (name) {
-        case "forest":       return Land{player(audio.ks_nylon(), 0.16, 0.5),        12, 0.9, leaves, 60, 7.0};
-        case "snowy":        return Land{player(audio.modal_vibraphone(), 0.10, 0.8), 24, 1.6, chimes, 72, 8.0};
-        case "desert":       return Land{player(audio.ks_koto(), 0.14, 0.6),         12, 1.3, player(audio.ks_tabla(), 0.12, 0.5), 50, 1.3};
-        case "scrubland":    return Land{player(audio.ks_guitar(), 0.13, 0.5),       12, 0.8, player(audio.phisem_maraca(), 0.08, 0.3), 64, 1.6};
-        case "swamp":        return Land{player(audio.ks_bass(), 0.18, 0.5),          0, 1.5, block, 55, 1.9};
-        case "jungle":       return Land{player(audio.modal_marimba(), 0.13, 0.4),   12, 0.4, conga, 57, 0.8};
-        case "coast":        return Land{player(audio.ks_guitar(), 0.12, 0.6),       12, 0.7, leaves, 50, 5.0};
-        case "volcanic":     return Land{player(audio.fm_brass(), 0.07, 0.8),         0, 2.7, deep, 38, 2.7};
-        case "seabed":       return Land{player(audio.fm_epiano(), 0.12, 0.9),       12, 1.2, chimes, 60, 9.0};
-        case "crystal_cave": return Land{player(audio.fm_bell(), 0.09, 0.9),         24, 1.1, chimes, 76, 4.0};
-        case "mushroom":     return Land{player(audio.modal_marimba(), 0.11, 0.7),   12, 0.9, block, 67, 2.2};
-        case "canyon":       return Land{player(audio.ks_koto(), 0.15, 0.8),         12, 1.0, deep, 41, 5.4};
-        case "geyser":       return Land{player(audio.modal_vibraphone(), 0.10, 0.6), 12, 0.8, player(audio.phisem_cabasa(), 0.09, 0.6), 60, 3.2};
-        case "glowwood":     return Land{player(audio.ks_harp(), 0.12, 0.9),         24, 0.9, chimes, 67, 6.0};
-    }
-    return Land{player(audio.ks_harp(), 0.13, 0.7), 12, 1.1, leaves, 60, 9.0};
-}
+bool  weather_on    = false;
+bool  below_on      = false;
+float dullness      = 0.0;      // of the music: under the sea it is muffled
 
 // Call it when the land changes: a sub-category of std:shiny, or "" for the plain one.
 void set_land(string name) {
-    land = land_of(name);
-    audio.set_instrument(TR_LAND, land.melody);
-    audio.set_instrument(TR_BEAT, land.beat);
-    land_timer = 1.5;
-    beat_timer = 3.0;
+    dullness = name == "seabed" ? 0.35 : 0.0;
+    band.set_land(name);
 }
 
-void release_music_tracks() {
-    audio.release(TR_PAD1);
-    audio.release(TR_PAD2);
-    audio.release(TR_KICK);
-    audio.release(TR_SNARE);
-    audio.release(TR_HAT);
-    audio.release(TR_BASS);
-    audio.release(TR_LEAD);
-    audio.release(TR_CYM);
-    audio.release(TR_LAND);
-    audio.release(TR_BEAT);
-}
-
-void mute_music_tracks() {
-    audio.channel_volume(TR_PAD1,  0.0);
-    audio.channel_volume(TR_PAD2,  0.0);
-    audio.channel_volume(TR_KICK,  0.0);
-    audio.channel_volume(TR_SNARE, 0.0);
-    audio.channel_volume(TR_HAT,   0.0);
-    audio.channel_volume(TR_BASS,  0.0);
-    audio.channel_volume(TR_LEAD,  0.0);
-    audio.channel_volume(TR_CYM,   0.0);
-    audio.channel_volume(TR_LAND,  0.0);
-    audio.channel_volume(TR_BEAT,  0.0);
-}
-
-void configure_theme_instruments(int theme) {
-    release_music_tracks();
-
-    if (theme == terrain.THEME_OLDSCHOOL) {
-        // --- Drum & Bass / Techno ---
-        // A drummer's kit, close and dry
-        audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.06);
-        kick.modal_decay = 0.22;
-        audio.set_instrument(TR_KICK, kick);
-        audio.set_instrument(TR_SNARE, player(audio.modal_snare(), 0.14, 0.22));
-        audio.set_instrument(TR_HAT, player(audio.cymbal_hihat_closed(), 0.12, 0.12));
-        audio.set_instrument(TR_CYM, player(audio.cymbal_crash(), 0.11, 0.4));
-
-        // Detuned Reese / acid techno bass
-        audio.Instrument bass = audio.instrument(.Saw);
-        bass.osc2       = audio.osc(.Saw, 0.85, 0, 12.0);
-        bass.osc3       = audio.osc(.Sine, 0.65, -12, 0.0);
-        bass.mono       = true;
-        bass.attack     = 0.006;
-        bass.decay      = 0.18;
-        bass.sustain    = 0.65;
-        bass.release    = 0.10;
-        bass.filter_mode = .LowPass24;
-        bass.cutoff     = 420.0;
-        bass.resonance  = 0.56;
-        bass.filter_env = 1200.0;
-        bass.filter_decay = 0.16;
-        bass.drive      = 0.22;
-        bass.volume     = 0.18;
-        bass.reverb     = 0.12;
-        audio.set_instrument(TR_BASS, bass);
-
-        // Classic 90s rave techno arp lead
-        audio.Instrument lead = audio.instrument(.Square);
-        lead.osc2       = audio.osc(.Saw, 0.55, 12, 6.0);
-        lead.attack     = 0.004;
-        lead.decay      = 0.11;
-        lead.sustain    = 0.12;
-        lead.release    = 0.08;
-        lead.filter_mode = .LowPass24;
-        lead.cutoff     = 1100.0;
-        lead.resonance  = 0.44;
-        lead.filter_env = 1900.0;
-        lead.filter_decay = 0.10;
-        lead.volume     = 0.14;
-        lead.reverb     = 0.42;
-        audio.set_instrument(TR_LEAD, lead);
-
-        audio.reverb(0.55, 0.45, 0.22);
-    } else if (theme == terrain.THEME_INDUSTRIAL) {
-        // --- Industrial ---
-        audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.22);
-        kick.modal_pitch_drop = 30.0;
-        kick.drive = 0.30;
-        audio.set_instrument(TR_KICK, kick);
-
-        // An anvil: a thick plate under a steel hammer, off-key and slow to die
-        audio.Instrument anvil = audio.modal_instrument(.Plate, 0.55, 1.0, 0.22);
-        anvil.modal_inharmonicity = 0.40;
-        anvil.modal_strike_pos    = 0.12;
-        anvil.modal_release_damp  = 0.0;
-        anvil.drive  = 0.12;
-        anvil.volume = 0.20;
-        anvil.reverb = 0.52;
-        audio.set_instrument(TR_SNARE, anvil);
-        audio.set_instrument(TR_CYM, player(audio.modal_bell(), 0.16, 0.7));   // the shift bell
-
-        // Pressurized steam hiss offbeat
-        audio.Instrument steam = audio.instrument(.Noise);
-        steam.attack    = 0.003;
-        steam.decay     = 0.075;
-        steam.sustain   = 0.0;
-        steam.release   = 0.03;
-        steam.filter_mode = .HighPass;
-        steam.cutoff    = 4000.0;
-        steam.resonance = 0.28;
-        steam.volume    = 0.11;
-        steam.reverb    = 0.30;
-        audio.set_instrument(TR_HAT, steam);
-
-        // Grinding distorted industrial bass ostinato
-        audio.Instrument bass = audio.instrument(.Saw);
-        bass.osc2       = audio.osc(.Square, 0.75, -12, 8.0);
-        bass.osc3       = audio.osc(.Saw, 0.45, 7, -9.0);
-        bass.mono       = true;
-        bass.attack     = 0.004;
-        bass.decay      = 0.14;
-        bass.sustain    = 0.35;
-        bass.release    = 0.06;
-        bass.filter_mode = .LowPass24;
-        bass.cutoff     = 420.0;
-        bass.resonance  = 0.58;
-        bass.filter_env = 1050.0;
-        bass.filter_decay = 0.12;
-        bass.drive      = 0.40;
-        bass.volume     = 0.19;
-        bass.reverb     = 0.18;
-        audio.set_instrument(TR_BASS, bass);
-
-        // Harsh metallic synth screech / stabs
-        audio.Instrument stab = audio.instrument(.Saw);
-        stab.osc2       = audio.osc(.Square, 0.70, 6, 15.0); // dissonant tritone edge
-        stab.attack     = 0.01;
-        stab.decay      = 0.26;
-        stab.sustain    = 0.15;
-        stab.release    = 0.25;
-        stab.filter_mode = .BandPass;
-        stab.cutoff     = 1400.0;
-        stab.resonance  = 0.55;
-        stab.drive      = 0.32;
-        stab.volume     = 0.12;
-        stab.reverb     = 0.55;
-        audio.set_instrument(TR_LEAD, stab);
-
-        // Dark furnace drone pad
-        audio.Instrument drone = audio.instrument(.Saw);
-        drone.osc2      = audio.osc(.Triangle, 0.60, -12, -8.0);
-        drone.attack    = 0.9;
-        drone.decay     = 0.5;
-        drone.sustain   = 0.6;
-        drone.release   = 1.8;
-        drone.cutoff    = 460.0;
-        drone.resonance = 0.38;
-        drone.drive     = 0.20;
-        drone.volume    = 0.10;
-        drone.reverb    = 0.65;
-        audio.set_instrument(TR_PAD1, drone);
-
-        audio.reverb(0.75, 0.38, 0.34);
-    } else if (theme == terrain.THEME_CYBERPUNK) {
-        // --- Cyberpunk Metal ---
-        audio.Instrument kick = player(audio.modal_kick(), 0.30, 0.06);
-        kick.modal_hardness = 0.95;     // the click of the beater
-        kick.modal_decay    = 0.16;     // short, as it gallops
-        kick.drive = 0.10;
-        audio.set_instrument(TR_KICK, kick);
-        audio.Instrument snare = player(audio.modal_snare(), 0.18, 0.3);
-        snare.drive = 0.10;
-        audio.set_instrument(TR_SNARE, snare);
-        audio.set_instrument(TR_HAT, player(audio.cymbal_ride(), 0.13, 0.24));
-        audio.set_instrument(TR_CYM, player(audio.cymbal_crash(), 0.17, 0.35));
-
-        // High-gain palm-muted power-chord rhythm guitar (root + 5th + sub)
-        audio.Instrument gtr = audio.instrument(.Saw);
-        gtr.osc2        = audio.osc(.Saw, 0.78, 7, 6.0);     // power-chord fifth!
-        gtr.osc3        = audio.osc(.Square, 0.55, -12, -5.0);
-        gtr.mono        = true;
-        gtr.attack      = 0.002;
-        gtr.decay       = 0.12;
-        gtr.sustain     = 0.22;
-        gtr.release     = 0.05;
-        gtr.filter_mode = .LowPass24;
-        gtr.cutoff      = 1250.0;
-        gtr.resonance   = 0.32;
-        gtr.filter_env  = 1150.0;
-        gtr.filter_decay = 0.10;
-        gtr.drive       = 0.46;
-        gtr.volume      = 0.19;
-        gtr.reverb      = 0.18;
-        audio.set_instrument(TR_BASS, gtr);
-
-        // Soaring distorted cyber-metal shred lead
-        audio.Instrument lead = audio.instrument(.Saw);
-        lead.osc2       = audio.osc(.Square, 0.65, 0, 8.0);
-        lead.osc3       = audio.osc(.Saw, 0.35, 12, -6.0);
-        lead.mono       = true;
-        lead.attack     = 0.005;
-        lead.decay      = 0.16;
-        lead.sustain    = 0.55;
-        lead.release    = 0.14;
-        lead.filter_mode = .LowPass24;
-        lead.cutoff     = 2200.0;
-        lead.resonance  = 0.38;
-        lead.filter_env = 1200.0;
-        lead.drive      = 0.36;
-        lead.vibrato_rate  = 5.6;
-        lead.vibrato_depth = 0.22;
-        lead.volume     = 0.14;
-        lead.reverb     = 0.38;
-        audio.set_instrument(TR_LEAD, lead);
-
-        audio.reverb(0.60, 0.42, 0.26);
-    } else {
-        // --- Natural: Warm dreamy ambient synth pads ---
-        audio.Instrument pad = audio.instrument(.Sine);
-        pad.osc2      = audio.osc(.Triangle, 0.35, 12, 5.0);
-        pad.osc3      = audio.osc(.Saw, 0.14, 0, -6.0);
-        pad.attack    = 1.1;
-        pad.decay     = 0.8;
-        pad.sustain   = 0.55;
-        pad.release   = 2.6;
-        pad.cutoff    = 1100.0;
-        pad.resonance = 0.18;
-        pad.volume    = 0.16;
-        pad.reverb    = 0.72;
-        audio.set_instrument(TR_PAD1, pad);
-        audio.set_instrument(TR_PAD2, pad);
-
-        audio.reverb(0.72, 0.42, 0.32);
+// What blows or falls, and what lies in the hollows
+void set_place(sets.Weather weather, sets.Liquid liquid, string land = "") {
+    audio.release(TR_WEATHER);
+    audio.release(TR_BELOW);
+    weather_on = true;
+    switch (weather) {
+        case .Rain:    audio.set_instrument(TR_WEATHER, band.player(audio.air_rain(), 0.14, 0.2));
+        case .Embers:  audio.set_instrument(TR_WEATHER, band.player(audio.air_fire(), 0.10, 0.3));
+        case .Bubbles: audio.set_instrument(TR_WEATHER, band.player(audio.air_stream(), 0.08, 0.5));
+        case .Dust:    audio.set_instrument(TR_WEATHER, band.player(audio.air_instrument(.Wind, 0.5, 0.75, 0.9), 0.08, 0.3));
+        case .Snow:    audio.set_instrument(TR_WEATHER, band.player(audio.air_instrument(.Wind, 0.5, 0.9, 0.7), 0.07, 0.5));
+        default:       weather_on = false;
     }
+    below_on = true;
+    int note = 60;
+    switch (liquid) {
+        case .Water:   audio.set_instrument(TR_BELOW, band.player(land == "coast" ? audio.air_surf() : audio.air_stream(), 0.16, 0.2));
+        case .Sludge:  audio.set_instrument(TR_BELOW, band.player(audio.air_stream(), 0.14, 0.3)); note = 50;
+        case .Lava:    audio.set_instrument(TR_BELOW, band.player(audio.air_fire(), 0.18, 0.3)); note = 48;
+        default:       below_on = false;
+    }
+    audio.throttle(TR_WEATHER, 0.7, 0.5, 0);
+    audio.throttle(TR_BELOW, 0.7, 0.5, 0);
+    audio.channel_volume(TR_BELOW, 0);
+    if (weather_on) audio.note(TR_WEATHER, 60, 0.8);
+    if (below_on) audio.note(TR_BELOW, note, 0.8);
+}
+
+// A turbine over the old school, a propeller among the chimneys, a hum in the city. Over natural
+// land it is a glider, and only a boost is heard.
+void hire_ship(int theme) {
+    audio.release(TR_SHIP);
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:  audio.set_instrument(TR_SHIP, band.player(audio.motor_jet(), 0.05, 0.1));
+        case terrain.THEME_INDUSTRIAL: audio.set_instrument(TR_SHIP, band.player(audio.motor_propeller(), 0.09, 0.1));
+        default:                       audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));
+    }
+    audio.note(TR_SHIP, 60, 0.8);
 }
 
 void set_theme(int theme) {
-    cur_theme   = theme;
-    step_accum  = 0.0;
-    seq_step    = 0;
-    chord_timer = 0.25;
-    chord_step  = 0;
-    configure_theme_instruments(theme);
+    cur_theme = theme;
+    hire_ship(theme);
+    band.play(theme);
 }
 
 void init(int initial_theme = terrain.THEME_NATURAL) {
-    // Track 0: continuous filtered wind rush (reacts live to airspeed & dives)
-    audio.Instrument wind = audio.instrument(.Noise);
-    wind.attack      = 0.4;
-    wind.decay       = 0.2;
-    wind.sustain     = 1.0;
-    wind.release     = 0.5;
-    wind.filter_mode = .BandPass;
-    wind.cutoff      = 360.0;
-    wind.resonance   = 0.22;
-    wind.volume      = 0.16;
-    wind.reverb      = 0.35;
-    audio.set_instrument(TR_WIND, wind);
+    audio.set_instrument(TR_WIND, band.player(audio.air_wind(), 0.08, 0.15));
+    audio.throttle(TR_WIND, 0, 0.4, 0);
 
-    // Track 3: sparkling Sky Ring pass chime
-    audio.Instrument chime = player(audio.fm_bell(), 0.26, 0.55);
-    audio.set_instrument(TR_CHIME, chime);
+    // Sparkling Sky Ring pass chime
+    audio.set_instrument(TR_CHIME, band.player(audio.fm_bell(), 0.26, 0.55));
 
-    // Track 4: punchy broadband explosion roar (lowpass sweeps down over time)
+    // Punchy broadband explosion roar (lowpass sweeps down over time)
     audio.Instrument boom = audio.instrument(.Noise);
     boom.osc2      = audio.osc(.Saw, 0.22, -24, 0.0);
     boom.attack    = 0.004;
@@ -365,7 +99,7 @@ void init(int initial_theme = terrain.THEME_NATURAL) {
     boom.reverb    = 0.55;
     audio.set_instrument(TR_BOOM, boom);
 
-    // Track 5: warm sub-bass impact thud
+    // Warm sub-bass impact thud
     audio.Instrument sub = audio.instrument(.Saw);
     sub.osc2      = audio.osc(.Triangle, 0.45, -12, 3.0);
     sub.osc3      = audio.osc(.Sine, 0.50, -24, 0.0);
@@ -380,284 +114,37 @@ void init(int initial_theme = terrain.THEME_NATURAL) {
     sub.reverb    = 0.35;
     audio.set_instrument(TR_SUB, sub);
 
+    audio.set_instrument(TR_SHIP, audio.motor_electric());
+    audio.set_instrument(TR_WEATHER, audio.air_wind());
+    audio.set_instrument(TR_BELOW, audio.air_stream());
+    band.init(TR_BAND, TR_BOOM);
     set_theme(initial_theme);
-    if (land == null) set_land("");
-
-    // Start held wind noise voice
-    audio.note(TR_WIND, 48, 0.65);
-    wind_started = true;
+    audio.note(TR_WIND, 60, 0.8);
 }
 
-// ---------------------------------------------------------------------------
-// Per-genre procedural step sequencers
-// ---------------------------------------------------------------------------
-
-void step_dnb_techno(int s, float boost_ratio) {
-    int bar = (s / 16) % 4;
-    int st  = s % 16;
-
-    // 2-step DnB breakbeat kick
-    if (st == 0 || st == 10 || (bar == 3 && st == 6)) {
-        audio.note(TR_KICK, 36, 0.92);
-    }
-    if (st == 0 && bar == 0) audio.note(TR_CYM, 60, 0.8);
-    // Crisp breakbeat snare + syncopated ghost hits
-    if (st == 4 || st == 12) {
-        audio.note(TR_SNARE, 53, 0.88);
-    } else if (st == 7 || st == 9 || (bar == 3 && st == 15)) {
-        audio.note(TR_SNARE, 54, 0.36);
-    }
-    // Shuffling 16th hi-hats
-    float hvel = ((st % 2) == 0) ? 0.62 : 0.36;
-    if (st == 2 || st == 6 || st == 10 || st == 14) hvel = 0.78;
-    audio.note(TR_HAT, 66, hvel);
-
-    // Reese / Acid Techno bass (F minor: F1=29, Ab1=32, Eb1=27, Db1=25)
-    int[] roots = [29, 32, 27, 25];
-    int r = roots[bar];
-    if (st == 0) {
-        audio.note(TR_BASS, r, 0.86);
-    } else if (st == 6) {
-        audio.note(TR_BASS, r + 12, 0.72);
-    } else if (st == 10) {
-        audio.note(TR_BASS, r + 7, 0.78);
-    } else if (st == 14) {
-        audio.note(TR_BASS, r + ((bar == 3) ? 3 : 5), 0.74);
-    }
-    // Sweeping resonant bass filter LFO (brighter on boost)
-    float lfo = sin(music_clock * 1.4) * 0.5 + 0.5;
-    audio.track_filter(TR_BASS, 320.0 + lfo * 950.0 + boost_ratio * 650.0, 0.56);
-
-    // Classic rolling techno arp (F minor 9th: 65, 68, 72, 75, 79, 72, 68, 70)
-    int[] arp = [65, 0, 72, 68, 75, 0, 72, 68, 79, 0, 75, 72, 70, 68, 72, 0];
-    int n = arp[st];
-    if (n > 0) {
-        int shift = (bar == 1) ? 3 : ((bar == 2) ? -2 : ((bar == 3) ? -4 : 0));
-        audio.note(TR_LEAD, n + shift, 0.62 + boost_ratio * 0.18);
-    } else {
-        audio.release(TR_LEAD);
-    }
-    audio.track_filter(TR_LEAD, 1050.0 + boost_ratio * 1400.0 + lfo * 500.0, 0.44);
-}
-
-void step_industrial(int s, float boost_ratio) {
-    int bar = (s / 16) % 4;
-    int st  = s % 16;
-
-    // Crushing 4-on-the-floor mechanical stomp kick
-    if (st == 0 || st == 4 || st == 8 || st == 12 || (bar == 3 && st == 14)) {
-        audio.note(TR_KICK, 33, 0.95);
-    }
-    if (st == 0 && bar == 0) audio.note(TR_CYM, 40, 0.7);
-    // Clangy factory anvil slams + offbeat metallic clanks
-    if (st == 4 || st == 12) {
-        audio.note(TR_SNARE, 57, 0.90);
-    } else if (st == 2 || st == 10 || (bar % 2 == 1 && st == 15)) {
-        audio.note(TR_SNARE, 69, 0.40);
-    }
-    // Pressurized steam hiss on offbeats
-    if (st == 2 || st == 6 || st == 10 || st == 14) {
-        audio.note(TR_HAT, 68, 0.72);
-    }
-
-    // Relentless E-Phrygian industrial bass grind (E1=28, F1=29, G1=31, Bb1=34)
-    int[] riff = [28, 28, 0, 28, 29, 0, 28, 31, 28, 28, 0, 29, 34, 0, 31, 29];
-    int bn = riff[st];
-    if (bn > 0) {
-        int off = (bar == 2) ? 1 : ((bar == 3) ? -2 : 0);
-        audio.note(TR_BASS, bn + off, 0.85);
-    } else {
-        audio.release(TR_BASS);
-    }
-    float grit = sin(music_clock * 0.9) * 0.5 + 0.5;
-    audio.track_filter(TR_BASS, 360.0 + grit * 720.0 + boost_ratio * 600.0, 0.58);
-
-    // Sparse eerie metallic stabs & low furnace drone
-    if (st == 0 && (bar == 0 || bar == 2)) {
-        audio.release(TR_PAD1);
-        audio.note(TR_PAD1, (bar == 0) ? 40 : 41, 0.65);
-    }
-    if ((bar == 1 && st == 0) || (bar == 3 && st == 8)) {
-        audio.note(TR_LEAD, (bar == 1) ? 58 : 53, 0.72);
-    } else if (st == 6 || st == 14) {
-        audio.release(TR_LEAD);
-    }
-}
-
-void step_cyber_metal(int s, float boost_ratio) {
-    int bar = (s / 16) % 4;
-    int st  = s % 16;
-
-    // Thundering double-kick metal gallops + rapid 16th fill on bar 4
-    bool kick_hit = (st == 0 || st == 2 || st == 3 || st == 6 || st == 8 || st == 10 || st == 11 || st == 14);
-    if (bar == 3 && st >= 12) kick_hit = true;
-    if (kick_hit) {
-        audio.note(TR_KICK, 36, (st % 4 == 0) ? 0.92 : 0.74);
-    }
-    // Cracking metal snare on 4 & 12 + fill on bar 4
-    if (st == 4 || st == 12 || (bar == 3 && (st == 14 || st == 15))) {
-        audio.note(TR_SNARE, 52, 0.90);
-    }
-    // Driving 8th-note ride/crash cymbals
-    if ((st % 2) == 0) {
-        audio.note(TR_HAT, 66, (st % 4 == 0) ? 0.62 : 0.45);
-    }
-    if (st == 0 && (bar == 0 || bar == 2)) audio.note(TR_CYM, 58, 0.9);
-
-    // Palm-muted chugging power-chord rhythm guitar (E2=40, F2=41, G2=43, C2=36, D2=38, B1=35)
-    int[] chug_a = [40, 40, 40, 43, 40, 40, 41, 40, 40, 40, 40, 43, 45, 0, 43, 41];
-    int[] chug_b = [36, 36, 36, 38, 36, 36, 38, 40, 38, 38, 38, 40, 35, 0, 38, 35];
-    int gn = (bar < 2) ? chug_a[st] : chug_b[st];
-    if (gn > 0) {
-        audio.note(TR_BASS, gn, (st == 0 || st == 3 || st == 8 || st == 12) ? 0.88 : 0.68);
-    } else {
-        audio.release(TR_BASS);
-    }
-    audio.track_filter(TR_BASS, 1150.0 + boost_ratio * 950.0, 0.34);
-
-    // Shredding cyber-metal lead guitar (E harmonic minor / Phrygian licks on bars 1 & 3)
-    if (bar == 1 || bar == 3) {
-        int[] solo_1 = [64, 67, 71, 72, 71, 67, 64, 66, 67, 71, 76, 75, 76, 0, 71, 67];
-        int[] solo_2 = [76, 75, 72, 71, 72, 71, 67, 64, 67, 71, 72, 75, 76, 79, 76, 0];
-        int ln = (bar == 1) ? solo_1[st] : solo_2[st];
-        if (ln > 0) {
-            audio.note(TR_LEAD, ln, 0.72 + boost_ratio * 0.18);
-        } else {
-            audio.release(TR_LEAD);
-        }
-    } else if (st == 0) {
-        audio.release(TR_LEAD);
-    }
-}
-
-// The melody wanders up and down the five notes that suit the chord, and rests at times.
-void play_land(float dt) {
-    if (land == null) return;
-    land_timer -= dt;
-    if (land_timer <= 0.0) {
-        land_timer = land.gap * float(rand_int(1, 3)) * 0.5 + land.gap * 0.5;
-        if (rand_int(0, 4) == 0) {
-            land_timer += land.gap * 2.0;
-        } else {
-            int[] scale = land_minor ? [0, 3, 5, 7, 10] : [0, 2, 4, 7, 9];
-            land_step = imin(imax(land_step + rand_int(-2, 2), 0), 7);
-            int n = land_root + land.octave + scale[land_step % 5] + land_step / 5 * 12;
-            audio.release(TR_LAND);
-            audio.note(TR_LAND, n, 0.5 + rand() * 0.4);
-        }
-    }
-    beat_timer -= dt;
-    if (beat_timer <= 0.0) {
-        beat_timer = land.beat_gap * (rand_int(0, 2) == 0 ? 0.5 : 1.0);
-        audio.note(TR_BEAT, land.beat_note + rand_int(-1, 1) * 2, 0.4 + rand() * 0.4);
-    }
-}
-
-void update_natural_ambient(float dt, int sky_mode) {
-    audio.channel_volume(TR_PAD1, 0.16);
-    audio.channel_volume(TR_PAD2, 0.14);
-    audio.channel_volume(TR_LAND, 1.0);
-    audio.channel_volume(TR_BEAT, 1.0);
-    play_land(dt);
-
-    chord_timer -= dt;
-    if (chord_timer <= 0.0) {
-        chord_timer = 5.4;
-        audio.release(TR_PAD1);
-        audio.release(TR_PAD2);
-
-        int root = 53;
-        if (sky_mode == 0) {
-            int[] prog = [53, 55, 57, 60];
-            root = prog[chord_step % prog.len];
-            audio.note(TR_PAD1, root, 0.62);
-            audio.note(TR_PAD1, root + 7, 0.52);
-            audio.note(TR_PAD2, root + 12 + 4, 0.45);
-        } else if (sky_mode == 1) {
-            int[] prog = [60, 62, 65, 67];
-            root = prog[chord_step % prog.len];
-            audio.note(TR_PAD1, root - 12, 0.58);
-            audio.note(TR_PAD1, root, 0.52);
-            audio.note(TR_PAD2, root + 7, 0.46);
-        } else if (sky_mode == 2) {
-            int[] prog = [57, 53, 52, 55];
-            root = prog[chord_step % prog.len];
-            audio.note(TR_PAD1, root, 0.60);
-            audio.note(TR_PAD1, root + 3, 0.50);
-            audio.note(TR_PAD2, root + 10, 0.44);
-        } else {
-            int[] prog = [50, 55, 57, 53];
-            root = prog[chord_step % prog.len];
-            audio.note(TR_PAD1, root - 12, 0.55);
-            audio.note(TR_PAD1, root + 3, 0.45);
-            audio.note(TR_PAD2, root + 14, 0.40);
-        }
-        chord_step += 1;
-        land_root = root;
-        land_minor = sky_mode >= 2;
-    }
-}
-
-void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_mode) {
+// `height` is over the ground
+void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_mode, float height = 30) {
+    band.silence(!audio_enabled || !music_enabled);
     if (!audio_enabled) {
-        audio.channel_volume(TR_WIND, 0.0);
-        mute_music_tracks();
+        for (int t : [TR_WIND, TR_SHIP, TR_WEATHER, TR_BELOW]) audio.channel_volume(t, 0.0);
         return;
     }
-
-    // Dynamic wind: slightly softer during driving music genres so the beat stays punchy
+    bool natural = cur_theme == terrain.THEME_NATURAL;
     float spd01  = clamp(speed / 84.0, 0.0, 1.2);
     float dive01 = clamp(-dive_rate * 0.03, 0.0, 0.6);
-    float cutoff = 220.0 + spd01 * 1150.0 + boost_ratio * 750.0 + dive01 * 650.0;
-    float res    = clamp(0.18 + boost_ratio * 0.22 + dive01 * 0.18, 0.15, 0.60);
-    float w_gain = (cur_theme == terrain.THEME_NATURAL) ? 1.0 : 0.55;
-    float wvol   = clamp((0.03 + spd01 * 0.17 + boost_ratio * 0.10 + dive01 * 0.08) * w_gain, 0.02, 0.34);
+    float close  = clamp(1.0 - height / 14.0, 0.0, 1.0);        // the ground throws the wind back
 
-    audio.track_filter(TR_WIND, cutoff, res);
-    audio.channel_volume(TR_WIND, wvol);
+    // Softer beside music with a beat
+    audio.throttle(TR_WIND, clamp(0.12 + spd01 * 0.6 + boost_ratio * 0.25 + dive01 * 0.5, 0.0, 1.0),
+                   clamp(0.2 + spd01 * 0.3 + boost_ratio * 0.2 + dive01 * 0.6 + close * 0.2, 0.0, 1.0), 0.12);
+    audio.channel_volume(TR_WIND, natural ? 1.0 : 0.6);
+    audio.throttle(TR_SHIP, 0.2 + spd01 * 0.55 + boost_ratio * 0.35, 0.3 + boost_ratio * 0.7, 0.15);
+    audio.channel_volume(TR_SHIP, natural ? boost_ratio : 0.7 + boost_ratio * 0.3);
 
-    if (!music_enabled) {
-        mute_music_tracks();
-        return;
-    }
-
-    music_clock += dt;
-
-    if (cur_theme == terrain.THEME_NATURAL) {
-        update_natural_ambient(dt, sky_mode);
-        return;
-    }
-
-    // Restore track mix levels (in case we just returned from crash ducking or mute)
-    audio.channel_volume(TR_KICK,  1.0);
-    audio.channel_volume(TR_SNARE, 1.0);
-    audio.channel_volume(TR_HAT,   1.0);
-    audio.channel_volume(TR_BASS,  1.0);
-    audio.channel_volume(TR_LEAD,  1.0);
-    audio.channel_volume(TR_CYM,   1.0);
-    audio.channel_volume(TR_PAD1,  (cur_theme == terrain.THEME_INDUSTRIAL) ? 1.0 : 0.0);
-    audio.channel_volume(TR_PAD2,  0.0);
-
-    // Step duration (16th notes) per genre
-    float bpm = 168.0;
-    if (cur_theme == terrain.THEME_INDUSTRIAL)     bpm = 120.0;
-    else if (cur_theme == terrain.THEME_CYBERPUNK) bpm = 150.0;
-    float step_dur = 60.0 / (bpm * 4.0);
-
-    step_accum += dt;
-    int guard = 0;
-    while (step_accum >= step_dur && guard < 4) {
-        step_accum -= step_dur;
-        if (cur_theme == terrain.THEME_OLDSCHOOL) {
-            step_dnb_techno(seq_step, boost_ratio);
-        } else if (cur_theme == terrain.THEME_INDUSTRIAL) {
-            step_industrial(seq_step, boost_ratio);
-        } else if (cur_theme == terrain.THEME_CYBERPUNK) {
-            step_cyber_metal(seq_step, boost_ratio);
-        }
-        seq_step = (seq_step + 1) % 64;
-        guard += 1;
-    }
+    audio.channel_volume(TR_WEATHER, 1.0);
+    float near = clamp(1.0 - height / 45.0, 0.0, 1.0);
+    audio.channel_volume(TR_BELOW, near * near);
+    band.update(dt, boost_ratio, dullness, sky_mode);
 }
 
 void play_ring_chime(int combo) {
@@ -669,11 +156,11 @@ void play_ring_chime(int combo) {
     audio.note(TR_CHIME, n + 7, 0.60);
 }
 
+// The band makes room for the bang by itself: see the compressor on its bus.
 void play_explosion() {
     if (!audio_enabled) return;
     audio.channel_volume(TR_WIND, 0.0);
-    release_music_tracks();
-    mute_music_tracks();
+    audio.channel_volume(TR_SHIP, 0.0);
 
     // Open filters at impact, then sweep down in update_crash()
     audio.track_filter(TR_BOOM, 1800.0, 0.30);
@@ -690,9 +177,13 @@ void play_explosion() {
     boom_echo  = true;
 }
 
-void update_crash(float dt) {
+// While the ship is a wreck, the music goes on far away.
+void update_crash(float dt, int sky_mode = 0) {
     audio.channel_volume(TR_WIND, 0.0);
+    audio.channel_volume(TR_SHIP, 0.0);
+    band.silence(!audio_enabled || !music_enabled);
     if (!audio_enabled) return;
+    band.update(dt, 0, 0.85, sky_mode);
 
     if (boom_sweep > 0.0) {
         boom_sweep = max(boom_sweep - dt, 0.0);
@@ -715,38 +206,29 @@ void update_crash(float dt) {
     }
 }
 
-void silence_wind() {
-    audio.channel_volume(TR_WIND, 0.0);
-}
-
 bool toggle_audio() {
     audio_enabled = !audio_enabled;
-    if (!audio_enabled) release_music_tracks();
     return audio_enabled;
 }
 
 bool toggle_music() {
     music_enabled = !music_enabled;
-    if (!music_enabled) {
-        release_music_tracks();
-        mute_music_tracks();
-    }
     return music_enabled;
 }
 
 void shutdown() {
-    audio.release(TR_WIND);
-    release_music_tracks();
-    audio.release(TR_CHIME);
-    audio.release(TR_BOOM);
-    audio.release(TR_SUB);
+    band.stop();
+    for (int t = 0; t < TR_BAND; t++) audio.release(t);
 }
 
-float loudest(float seconds, int sky) {
+// The loudest of a track (-1: of all together) while flying for some time
+float heard(int track, float seconds, float speed = 40, float boost = 0, float height = 30, int sky = 1) {
     float peak = 0;
     for (int i = 0; i < int(seconds * 25.0); i++) {
-        update(0.04, 40, 0, 0, sky);
-        for (float x : audio.render_offline(1920)) peak = max(peak, abs(x));
+        update(0.04, speed, boost, 0, sky, height);
+        float[] out = audio.render_offline(1920);
+        if (track >= 0) peak = max(peak, audio.level(track));
+        else for (float x : out) peak = max(peak, abs(x));
     }
     return peak;
 }
@@ -756,9 +238,16 @@ test "each world has its music" {
     init(terrain.THEME_OLDSCHOOL);
     for (int theme : [terrain.THEME_OLDSCHOOL, terrain.THEME_NATURAL, terrain.THEME_INDUSTRIAL, terrain.THEME_CYBERPUNK]) {
         set_theme(theme);
-        float peak = loudest(7, 1);
-        assert(peak > 0.02 && peak < 0.95, format("{}: {}", terrain.theme_name(theme), peak));
+        float music = heard(band.bus, 6);
+        assert(music > 0.01, format("{}: the music is at {}", terrain.theme_name(theme), music));
+        float all = heard(-1, 2);
+        assert(all > 0.005 && all < 0.95, format("{}: {}", terrain.theme_name(theme), all));
     }
+    toggle_music();
+    heard(-1, 3);
+    assert(heard(band.bus, 0.5) < 0.001, "the music is off");
+    toggle_music();
+    assert(heard(band.bus, 2) > 0.01, "and on again");
     audio.stop_all();
 }
 test "each natural land has a player of its own" {
@@ -766,21 +255,54 @@ test "each natural land has a player of its own" {
     init(terrain.THEME_NATURAL);
     string[] seen;
     for (sets.Set s : sets.table()) if (s.main == "natural") {
-        Land l = land_of(s.name);
+        band.Land l = band.land_of(s.name);
         string who = format("{} {} {} {}", l.melody.mode, l.octave, l.gap, l.beat_note);
         for (string other : seen) assert(who != other, s.name + " sounds like another land");
         seen.push(who);
         set_land(s.name);
-        for (int track : [TR_LAND, TR_BEAT]) {
+        for (band.Part part : [band.Part.Lead, band.Part.Perc]) {
+            int track = band.of(part);
             audio.stop_all();
             audio.render_offline(9600);
-            audio.channel_volume(track, 1.0);
-            audio.note(track, track == TR_LAND ? 57 + l.octave : l.beat_note, 0.7);
+            audio.note(track, part == band.Part.Lead ? 57 + l.octave : l.beat_note, 0.7);
             float top = 0;
             for (int i = 0; i < 20; i++) { audio.render_offline(1024); top = max(top, audio.level(track)); }
-            assert(top > 0.004 && top < 0.2, format("{}: track {} at {}", s.name, track, top));
+            assert(top > 0.004 && top < 0.2, format("{}: {} at {}", s.name, part, top));
         }
     }
+    audio.stop_all();
+}
+test "the wind and the ship follow the speed, and water is heard from low down" {
+    audio.set_offline(true);
+    init(terrain.THEME_INDUSTRIAL);
+    set_place(.Rain, .Water);
+    float slow = heard(TR_WIND, 2, 5);
+    heard(-1, 0.5, 80, 1);
+    assert(heard(TR_WIND, 2, 80, 1) > slow * 2, "a rush of wind");
+    assert(heard(TR_SHIP, 1, 80, 1) > 0.01, "the ship");
+    assert(heard(TR_WEATHER, 1) > 0.005, "the rain");
+    assert(heard(TR_BELOW, 1, 40, 0, 4) > 0.005, "water below");
+    heard(-1, 0.2, 40, 0, 60);
+    assert(heard(TR_BELOW, 0.5, 40, 0, 60) < 0.001, "too high to hear it");
+    set_theme(terrain.THEME_NATURAL);
+    set_place(.Clear, .Dry);
+    heard(-1, 2, 30);
+    assert(heard(TR_SHIP, 1, 30) < 0.001 && heard(TR_WEATHER, 1) < 0.001, "a glider in still air");
+    assert(heard(TR_SHIP, 1, 60, 1) > 0.005, "until it is pushed");
+    audio.stop_all();
+}
+test "the music makes room for an explosion, and is far off until the next flight" {
+    audio.set_offline(true);
+    init(terrain.THEME_CYBERPUNK);
+    float before = heard(band.bus, 4);
+    play_explosion();
+    float after = 0;
+    for (int i = 0; i < 6; i++) { update_crash(0.04); audio.render_offline(1920); if (i > 1) after = max(after, audio.level(band.bus)); }
+    assert(after < before * 0.6, format("{} and then {}", before, after));
+    for (int i = 0; i < 40; i++) { update_crash(0.04); audio.render_offline(1920); }
+    assert(band.muffled > 0.8);
+    heard(-1, 1);
+    assert(band.muffled == 0);
     audio.stop_all();
 }
 test "a ring sounds" {

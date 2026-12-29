@@ -20,7 +20,9 @@ loki examples/daft/daft.loki neon_city     # dressed in a texture set
 - **Face-culled chunk meshing with smooth corner Ambient Occlusion (AO)** and instant single-chunk remeshing when breaking or placing blocks.
 - **First-person AABB physics** (walk, sprint, jump, swim with underwater fog/tint, and toggleable Fly mode), exact 3D DDA block raycasting, and a 3D target wireframe.
 - **Day / Sunset / Night sky & lighting** with dynamic `g3d.point_light`s from nearby Glowstone blocks.
-- **Procedural sound effects & optional ambient piano music** via `loki:audio`, plus **LZ4 world save/load** (`F5` / `F9`).
+- **Procedural sound effects** via `loki:audio`: every material, wind on the hills, water nearby, crickets at night, echoes in caves, and muffled ears under water
+- **Optional quiet piano music**: pieces for day, sunset and night with long pauses between them (`M`)
+- **LZ4 world save/load** (`F5` / `F9`).
 
 ## Controls
 

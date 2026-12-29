@@ -1,0 +1,17 @@
+// Modules: music as text: `std:score`, on `loki:audio`
+import "loki:audio";
+import "std:score";
+int probe() {
+    audio.set_offline(true);
+    audio.MidiClip c = audio.midi_new(480, 120);
+    for (int bar = 0; bar < 4; bar++) if (score.plays(".x", bar, 2)) score.hits(c, 0, 36, bar * 4, "X..x..o.");
+    if (c.events != 12) return 1;
+    score.line(c, 1, [60, 1, 0, 62], 0, 1);
+    if (c.events != 16) return 2;
+    audio.play_midi(c);
+    float top = 0;
+    for (float x : audio.render_offline(9600)) top = max(top, abs(x));
+    return top > 0.01 ? 0 : 3;
+}
+
+int main() { return probe(); }

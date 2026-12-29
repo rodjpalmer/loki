@@ -1,0 +1,44 @@
+// std:score: patterns, plans, chords and melodies in MIDI clips of loki:audio
+import "loki:audio";
+import "std:score";
+
+test "patterns and plans" {
+    assert(score.loudness("Xxo.", 0) == 1 && score.loudness("Xxo.", 1) > score.loudness("Xxo.", 2) && score.loudness("Xxo.", 3) == 0);
+    assert(score.loudness("Xxo.", 4) == 1 && score.loudness("", 3) == 0, "a pattern goes round");
+    assert(!score.plays(".x", 3) && score.plays(".x", 4) && score.plays(".x", 7) && !score.plays(".x", 8) && score.plays(".x", 1, 1) && !score.plays("", 0));
+}
+test "notes go into the clip" {
+    audio.set_offline(true);
+    audio.MidiClip c = audio.midi_new(480, 120);
+    score.hits(c, 0, 36, 0, "X..x..o.");
+    assert(c.events == 6, "a start and an end for each");
+    score.chord(c, 1, [60, 64, 67], 0, 4);
+    assert(c.events == 12 && c.length_beats == 4);
+    score.stabs(c, 1, [60, 64], 4, "x.x.");
+    assert(c.events == 20);
+    score.line(c, 2, [1, 0, 60, 1, 1, 62, 0, 64], 8);
+    assert(c.events == 26, "rests and held steps are not notes");
+    float before = c.length_beats;
+    assert(before > 11.4 && before < 12, format("the last note ends at {}", before));
+    score.roll(c, 3, 50, 12, 4);                        // two quarters, two eighths, four sixteenths
+    assert(c.events == 42 && c.length_beats <= 16, format("{}", c.events));
+    audio.free_midi(c);
+}
+test "and it can be heard, where the pattern says" {
+    audio.set_offline(true);
+    audio.stop_all();
+    audio.Instrument tick = audio.instrument(.Sine);
+    tick.decay = 0.05; tick.sustain = 0; tick.release = 0.01;
+    audio.set_instrument(0, tick);
+    audio.MidiClip c = audio.midi_new(480, 60);         // a beat a second
+    score.hits(c, 0, 69, 0, "..X.");
+    audio.play_midi(c);
+    float[] peaks;
+    for (int i = 0; i < 4; i++) {
+        float top = 0;
+        for (float x : audio.render_offline(12000)) top = max(top, abs(x));
+        peaks.push(top);
+    }
+    assert(peaks[1] < 0.001 && peaks[2] > 0.05 && peaks[3] < peaks[2] * 0.2, format("{}", peaks));
+    audio.free_midi(c);
+}

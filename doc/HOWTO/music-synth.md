@@ -162,7 +162,7 @@ void main() {
 }
 ```
 
-`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device.
+`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also has a low-pass on a bus for when you are under water, and an echo that is bypassed outside of caves.
 
 ## Per-Track & Master Stereo FX Rack
 
@@ -354,6 +354,56 @@ void! main() {
 ```
 
 In a game, call `play_song` once with `true` to repeat it. It plays on by itself.
+
+## A Tune as Text
+
+A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:score`](../API/std.md#stdscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:
+
+```c
+import "loki:audio";
+import "std:score";
+
+const int KICK = 0;
+const int HAT  = 1;
+const int BASS = 2;
+const int LEAD = 3;
+
+audio.MidiClip compose() {
+    audio.MidiClip c = audio.midi_new(480, 140);
+    int[] roots  = [33, 29, 36, 31];
+    int[] melody = [76, 1, 1, 72, 1, 1, 69, 1,  71, 1, 72, 1, 76, 1, 1, 0];     // 1 holds a note, 0 is a rest
+    for (int bar = 0; bar < 16; bar++) {
+        float at = float(bar * 4);
+        //               0   4   8   12
+        if (score.plays("xx.x", bar)) score.hits(c, KICK, 36, at, "X...X...X...X...");
+        if (score.plays(".xxx", bar)) score.hits(c, HAT, 66, at, "..x...x...x...xo");
+        if (score.plays("xx.x", bar)) score.hits(c, BASS, roots[bar % 4], at, "..xx..xx..xx..xx");
+        if (bar % 2 == 0 && score.plays(".xxx", bar)) score.line(c, LEAD, melody, at);
+    }
+    score.roll(c, KICK, 36, 44, 4);         // into the last part
+    audio.midi_set_length(c, 64);
+    return c;
+}
+
+void main() {
+    audio.set_instrument(KICK, audio.modal_kick());
+    audio.set_instrument(HAT, audio.cymbal_hihat_closed());
+    audio.set_instrument(BASS, audio.fm_bass());
+    audio.set_instrument(LEAD, audio.fm_epiano());
+    int bass = audio.add_bus([BASS, LEAD]);
+    audio.add_fx(bass, audio.fx_comp(-24, 2.2, 0.004, 0.16, 0, KICK));          // the kick makes room for itself
+    int song = audio.play_midi(compose(), 0, true);
+    sleep(28000);
+    audio.stop_midi(song, 1.0);
+    sleep(1000);
+}
+```
+
+Channel `c` of the clip plays on track `base_track + c`. Three games have their music like this:
+
+- `examples/speed/band.loki`: a techno and a drum and bass tune, ducked by explosions, muffled in a pause.
+- `examples/noise_fly/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
+- `examples/daft/tunes.loki`: quiet piano pieces that come and go with the time of day.
 
 ## Sound Effects from Files
 

@@ -552,6 +552,7 @@ void name_world() {
         name = look.worn.main + " / " + look.worn.name;
     }
     sound.set_land(land_name());
+    sound.set_place(look.worn.weather, look.worn.liquid, look.worn.name);
     window_title("Endless Noise Fly - " + name);
     print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
 }
@@ -906,7 +907,7 @@ bool frame(float dt) {
         crash_time += step_dt;
         if (shake_t > 0.0) shake_t = max(shake_t - step_dt, 0.0);
         glider.update_explosion(step_dt, st.cfg);
-        sound.update_crash(step_dt);
+        sound.update_crash(step_dt, st.sky_mode);
     } else {
         if (invuln_t > 0.0) invuln_t = max(invuln_t - step_dt, 0.0);
 
@@ -1062,7 +1063,7 @@ bool frame(float dt) {
                 bool over_liquid = terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
                 look.wake(st.cfg.theme, over_liquid, px, ground_here, pz, vx, vz, clock);
             }
-            sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode);
+            sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode, agl);
         }
     }
 

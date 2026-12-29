@@ -66,6 +66,7 @@ bool! init() {
 void start_race() {
     races++;
     race.start(races * 31 + int(clock * 1000));
+    sound.race_starts();
     scene.reset();
     jump_cut = true;
     paused = false;
@@ -115,7 +116,7 @@ bool frame(float dt) {
 
     race.Ship watched = race.player();
     if (race.phase == race.Phase.Menu) watched = race.standings()[int(clock / 9) % 3];
-    sound.update(watched, race.phase == race.Phase.Menu || paused);
+    sound.update(dt, watched, race.phase == race.Phase.Menu, paused);
 
     scene.draw(view, camera(watched, paused ? 0.0 : dt), watched.id, dt);
     set_color(0, 0, 0, 255);

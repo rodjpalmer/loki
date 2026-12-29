@@ -1,0 +1,69 @@
+// std:score - music written as text, into the MIDI clips of loki:audio.
+//
+//   import "loki:audio";
+//   import "std:score";
+//   audio.MidiClip c = audio.midi_new(480, 140);
+//   for (int bar = 0; bar < 16; bar++) {
+//       score.hits(c, 0, 36, bar * 4, "X...X...X...X...");
+//       if (score.plays(".xxx", bar)) score.hits(c, 1, 66, bar * 4, "..x...x...x...x.");
+//   }
+//
+// A pattern has one character for each step: 'X' loud, 'x' normal, 'o' soft, anything else
+// is silence. A plan has one for every few bars: 'x' where a part plays. Times are in beats.
+
+import "loki:audio";
+
+float loudness(string pattern, int step) {
+    if (pattern == "") return 0;
+    switch (pattern[step % pattern.len]) {
+        case 'X': return 1.0;
+        case 'x': return 0.72;
+        case 'o': return 0.4;
+    }
+    return 0;
+}
+
+// Does a part play in this bar? Each character stands for `bars` bars; past its end the plan
+// starts again.
+bool plays(string plan, int bar, int bars = 4) {
+    return plan != "" && plan[bar / imax(bars, 1) % plan.len] == 'x';
+}
+
+// One note wherever the pattern has a letter
+void hits(audio.MidiClip clip, int channel, int note, float at, string pattern, float loud = 1, float step = 0.25) {
+    for (int i = 0; i < pattern.len; i++) {
+        float v = loudness(pattern, i) * loud;
+        if (v > 0) audio.midi_add_note(clip, channel, note, at + float(i) * step, step * 0.9, v);
+    }
+}
+
+// Several notes together
+void chord(audio.MidiClip clip, int channel, int[] notes, float at, float beats, float loud = 0.7) {
+    for (int n : notes) audio.midi_add_note(clip, channel, n, at, beats, loud);
+}
+
+// A chord wherever the pattern has a letter
+void stabs(audio.MidiClip clip, int channel, int[] notes, float at, string pattern, float loud = 0.8, float step = 0.25) {
+    for (int n : notes) hits(clip, channel, n, at, pattern, loud, step);
+}
+
+// A melody, one number a step: a note, 0 for a rest, or 1 to hold the note before it.
+// `shift` moves it up or down, in semitones.
+void line(audio.MidiClip clip, int channel, int[] notes, float at, float step = 0.5, int shift = 0, float loud = 0.8) {
+    for (int i = 0; i < notes.len; i++) {
+        if (notes[i] < 2) continue;
+        int held = 1;
+        while (i + held < notes.len && notes[i + held] == 1) held++;
+        audio.midi_add_note(clip, channel, notes[i] + shift, at + float(i) * step, float(held) * step * 0.92, loud);
+    }
+}
+
+// Beats that come faster and louder: quarters, then eighths, then sixteenths
+void roll(audio.MidiClip clip, int channel, int note, float at, float beats, float loud = 0.85) {
+    int steps = int(beats * 4);
+    for (int s = 0; s < steps; s++) {
+        float t = float(s) / float(steps);
+        int every = t < 0.5 ? 4 : (t < 0.75 ? 2 : 1);
+        if (s % every == 0) audio.midi_add_note(clip, channel, note, at + float(s) * 0.25, 0.2, loud * (0.3 + t * 0.7));
+    }
+}

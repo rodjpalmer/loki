@@ -1,20 +1,41 @@
 // examples/daft/sfx.loki
-// The sound of each block, struck, placed or walked on, and a calm electric piano,
-// all made by loki:audio. No window here:  loki -test examples/daft/sfx.loki
+// The sound of each block, struck, placed or walked on, and of the place you are in: wind on
+// the hills, water nearby, crickets at night, an echo in caves, and under water everything is
+// muffled. All made by loki:audio; the piano is in tunes.loki.
+// No window here:  loki -test examples/daft/sfx.loki
 
 import "loki:audio";
 import "blocks";
+import "tunes";
 
 // What a block is made of, as far as the ear can tell
 enum Material { Grass, Soil, Stone, Sand, Wood, Leaves, Glass, Snow, Water }
 
 const int TR_JUMP     = 0;
-const int TR_PAD      = 1;
+const int TR_SPLASH   = 1;
 const int TR_MATERIAL = 2;      // and up: a track for each Material
+const int TR_WIND     = 11;
+const int TR_STREAM   = 12;     // the water nearby
+const int TR_NIGHT    = 13;     // crickets
+const int TR_DEEP     = 14;     // what is only heard under water
+const int TR_MUSIC    = 15;     // and up: the piano and its friends
 
-bool music_on = false;
-int  music_player = -1;
-audio.MidiClip ambient_clip;
+// Where the player is
+struct Place {
+    bool  underwater;
+    int   time;                 // 0 day, 1 sunset, 2 night
+    float height;               // over the sea
+    float water;                // blocks to the nearest water; 99: there is none
+    bool  roof;                 // under ground, or in a house
+}
+
+int   hands;                    // bus: what the player does
+int   world_bus;                // bus: everything but TR_DEEP
+int   cave;                     // on hands: the echo
+int   surface;                  // on world_bus: the water over your ears
+bool  echoes = false;
+float depth = 0;                // 0 above the water, 1 below, for a moment in between
+float exposed = 1;              // to the wind
 
 Material material_of(int block) {
     switch (block) {
@@ -123,18 +144,41 @@ void init() {
     jump.reverb = 0.2;
     audio.set_instrument(TR_JUMP, jump);
 
-    // Electric piano
-    audio.Instrument piano = audio.fm_epiano();
-    piano.volume = 0.18;
-    piano.reverb = 0.6;
-    audio.set_instrument(TR_PAD, piano);
+    audio.Instrument splash = grainy(.Rainstick, 0.5, 0.9, 0.6, 0.5);
+    splash.reverb = 0.25;
+    audio.set_instrument(TR_SPLASH, splash);
 
+    audio.set_instrument(TR_WIND, tunes.player(audio.air_wind(), 0.07, 0.2));
+    audio.set_instrument(TR_STREAM, tunes.player(audio.air_stream(), 0.10, 0.1));
+    audio.set_instrument(TR_DEEP, tunes.player(audio.air_stream(), 0.16, 0.3));
+
+    // Crickets: a high note that is chopped up fast, and again slowly
+    audio.Instrument cricket = audio.instrument(.Triangle);
+    cricket.osc2 = audio.osc(.Triangle, 0.7, 0, 60);
+    cricket.attack = 1; cricket.sustain = 1; cricket.release = 1;
+    audio.set_instrument(TR_NIGHT, tunes.player(cricket, 0.02, 0.3));
+    audio.clear_fx(TR_NIGHT);
+    audio.add_fx(TR_NIGHT, audio.fx_tremolo(17, 1.0));
+    audio.add_fx(TR_NIGHT, audio.fx_tremolo(0.9, 0.95, 0.3));
+
+    tunes.init(TR_MUSIC);
+    int[] mine = [TR_JUMP, TR_SPLASH];
+    for (Material m : materials()) mine.push(TR_MATERIAL + int(m));
+    hands = audio.add_bus(mine);
+    int[] all = [hands, TR_WIND, TR_STREAM, TR_NIGHT];
+    for (int p = 0; p < tunes.PARTS; p++) all.push(TR_MUSIC + p);
+    world_bus = audio.add_bus(all);
+    cave = audio.add_fx(hands, audio.fx_delay(0.13, 0.21, 0.45, 0.5, true, false, 0.3));
+    audio.bypass_fx(hands, cave, true);
+    surface = audio.add_fx(world_bus, audio.fx_filter(.LowPass12, 18000, 0.1));
+
+    for (int t : [TR_WIND, TR_STREAM, TR_NIGHT, TR_DEEP]) {
+        audio.channel_volume(t, 0);
+        audio.note(t, t == TR_NIGHT ? 103 : (t == TR_DEEP ? 46 : 60), 0.8);
+    }
+    audio.throttle(TR_STREAM, 0.6, 0.5, 0);
+    audio.throttle(TR_DEEP, 0.5, 0.2, 0);
     audio.reverb(0.65, 0.45, 0.28);
-
-    ambient_clip = audio.midi_snippet(
-        "C4:1 E4:1 G4:2 r:1 A3:1 E4:1 C5:2 r:1 F3:1 C4:1 A4:2 r:1 G3:1 D4:1 B4:2 r:2",
-        72.0
-    ) catch null;
 }
 
 void strike(int block, int note, float velocity) {
@@ -161,27 +205,41 @@ void play_jump() {
     audio.release(TR_JUMP);
 }
 
-bool toggle_music() {
-    if (ambient_clip == null) return false;
-    music_on = !music_on;
-    if (music_on) {
-        music_player = audio.play_midi(ambient_clip, TR_PAD, true, 72.0, 0.75, 1.5);
-    } else if (music_player >= 0) {
-        audio.stop_midi(music_player, 0.8);
-        music_player = -1;
+// Call it every frame.
+void update(float dt, Place p) {
+    if (echoes != p.roof) {
+        echoes = p.roof;
+        audio.bypass_fx(hands, cave, !echoes);
     }
-    return music_on;
+    float want = p.underwater ? 1.0 : 0.0;
+    if (depth != want) {
+        if (depth == 0) play_splash(0.9);
+        depth = want > depth ? min(depth + dt * 8, 1) : max(depth - dt * 5, 0);
+        audio.set_fx(world_bus, surface, audio.fx_filter(.LowPass12, 18000 * pow(0.022, depth), 0.15));
+        if (depth == 0) play_splash(0.5);
+    }
+    float shelter = p.roof ? 0.12 : 1.0;                // it takes a moment to be out of the wind
+    exposed += (shelter - exposed) * min(dt * 2.5, 1);
+    float high = clamp(p.height / 24, 0, 1);
+    audio.throttle(TR_WIND, 0.25 + high * 0.6, 0.3 + high * 0.4, 0.5);
+    audio.channel_volume(TR_WIND, exposed);
+    float near = clamp(1 - p.water / 10, 0, 1);
+    audio.channel_volume(TR_STREAM, near * near);
+    audio.channel_volume(TR_NIGHT, p.time == 2 ? exposed * clamp(1.2 - high, 0, 1) : 0.0);
+    audio.channel_volume(TR_DEEP, depth);
+    tunes.update(dt, p.time);
 }
 
+void play_splash(float how_hard) {
+    audio.note(TR_SPLASH, 55, how_hard);
+    strike(blocks.WATER, 48, how_hard * 0.8);
+}
+
+bool toggle_music() { return tunes.toggle(); }
+
 void shutdown() {
-    if (music_player >= 0) {
-        audio.stop_midi(music_player, 0.0);
-        music_player = -1;
-    }
-    if (ambient_clip != null) {
-        audio.free_midi(ambient_clip);
-        ambient_clip = null;
-    }
+    tunes.stop(0);
+    for (int t : [TR_WIND, TR_STREAM, TR_NIGHT, TR_DEEP]) audio.release(t);
 }
 
 test "every block sounds, on its own track, and stops" {
@@ -205,5 +263,54 @@ test "every block sounds, on its own track, and stops" {
     float jump = 0;
     for (float x : audio.render_offline(4800)) jump = max(jump, abs(x));
     assert(jump > 0.02);
+    audio.stop_all();
+}
+
+// How loud a track is in a place, once it has settled
+float heard(int track, Place p) {
+    for (int i = 0; i < 90; i++) { update(1.0 / 30, p); audio.render_offline(1600); }
+    float top = 0;
+    for (int i = 0; i < 60; i++) { update(1.0 / 30, p); audio.render_offline(1600); top = max(top, audio.level(track)); }
+    return top;
+}
+
+test "each place sounds different" {
+    audio.set_offline(true);
+    init();
+    Place hill = Place{.height = 25, .water = 99};
+    Place beach = Place{.height = 1, .water = 2};
+    float up = heard(TR_WIND, hill);
+    assert(up > 0.004 && up > heard(TR_WIND, beach) * 1.3, "the wind is up on the hills");
+    assert(heard(TR_STREAM, beach) > 0.003 && heard(TR_STREAM, hill) < 0.001, "water is heard beside it");
+    assert(heard(TR_NIGHT, beach) < 0.001 && heard(TR_NIGHT, Place{.time = 2, .water = 99}) > 0.001, "crickets sing at night");
+    assert(heard(TR_WIND, Place{.height = 25, .water = 99, .roof = true}) < up * 0.4, "no wind in a cave");
+    assert(heard(TR_DEEP, beach) < 0.001 && heard(TR_DEEP, Place{.underwater = true, .water = 0}) > 0.003, "bubbles");
+    audio.stop_all();
+}
+test "a cave echoes, and water muffles" {
+    audio.set_offline(true);
+    init();
+    audio.reverb(0.5, 0.5, 0);
+    float[] tails;
+    float[] sharp;                                      // how much changes from one sample to the next
+    for (Place p : [Place{.water = 99}, Place{.water = 99, .roof = true}, Place{.water = 99, .underwater = true}]) {
+        heard(hands, p);
+        for (int t : [TR_WIND, TR_STREAM, TR_NIGHT, TR_DEEP]) audio.channel_volume(t, 0);
+        audio.render_offline(4800);
+        play_break(blocks.STONE);
+        float[] out = audio.render_offline(24000);
+        float late = 0;
+        float edge = 0;
+        float all = 0;
+        for (int i = 2; i < out.len; i++) {
+            all += abs(out[i]);
+            edge += abs(out[i] - out[i - 2]);
+            if (i > 28800) late += abs(out[i]);
+        }
+        tails.push(late);
+        sharp.push(edge / max(all, 0.0001));
+    }
+    assert(tails[1] > tails[0] * 3 + 0.01, format("echo: {}", tails));
+    assert(sharp[2] < sharp[0] * 0.5, format("muffled: {}", sharp));
     audio.stop_all();
 }

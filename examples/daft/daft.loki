@@ -74,6 +74,8 @@ float pitch = -0.18;
 bool  on_ground  = false;
 bool  in_water   = false;
 bool  underwater = false;
+sfx.Place around = sfx.Place{.water = 99};
+float listen_wait = 0;
 bool  fly_mode   = false;
 bool  captured   = false;
 bool  wireframe  = false;
@@ -500,6 +502,31 @@ void tick() {
     }
 }
 
+// What is around the player, for the ears: looked up five times a second.
+void listen(float dt) {
+    listen_wait -= dt;
+    if (listen_wait <= 0) {
+        listen_wait = 0.2;
+        int x = int(floor(px));
+        int y = int(floor(py + PLAYER_EYE));
+        int z = int(floor(pz));
+        around.water = 99;
+        for (int dz = -8; dz <= 8; dz += 2)
+            for (int dx = -8; dx <= 8; dx += 2)
+                for (int dy = -6; dy <= 2; dy++)
+                    if (world.get_block(x + dx, y + dy, z + dz) == blocks.WATER) around.water = min(around.water, sqrt(float(dx * dx + dy * dy + dz * dz)));
+        around.roof = false;
+        for (int up = 1; up <= 24; up++) {
+            int b = world.get_block(x, y + up, z);
+            if (b != blocks.AIR && b != blocks.WATER && b != blocks.LEAVES) { around.roof = true; break; }
+        }
+    }
+    around.underwater = underwater;
+    around.time = time_mode;
+    around.height = py - float(world.SEA_Y);
+    sfx.update(dt, around);
+}
+
 void hud_text(string s, float x, float y, int r, int g, int b) {
     set_color(r, g, b, 255);
     if (hud_font != null) {
@@ -740,6 +767,7 @@ bool frame(float dt) {
         }
     }
 
+    listen(dt);
     move_textures() catch (e) { print("could not paint a frame:", e.message); };
 
     // Rebuild any chunks modified by block breaking/placing this frame.

@@ -14,6 +14,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
 ## `std:strings`
@@ -320,6 +321,27 @@ These return a `texture.Layer`, for recipes of your own:
 | `patches(int across, float cover, int seed = 0)` | a mask: the next layer shows only in patches |
 | `cracked(int across, int color, float amount = 1)` | thin lines, cut into the surface |
 | `grimy(int across, float amount)` | dirt and age |
+
+## `std:score`
+
+```c
+import "loki:audio";
+import "std:score";
+```
+
+Writes drum patterns, chords and melodies into the [`MidiClip`s of `loki:audio`](audio.md#standard-midi-mid--inline-midi-snippets), which `audio.play_midi` plays. How to make a tune of it: [HOWTO — a tune as text](../HOWTO/music-synth.md#a-tune-as-text).
+
+A **pattern** has one character for each step: `X` loud, `x` normal, `o` soft, anything else silence. A **plan** has one for every few bars: `x` where a part plays. `at` and `beats` are in beats from the start of the clip, and a step is a sixteenth (`0.25`) unless you say otherwise.
+
+| Signature | Notes |
+|---|---|
+| `void hits(audio.MidiClip clip, int channel, int note, float at, string pattern, float loud = 1, float step = 0.25)` | one note wherever the pattern has a letter |
+| `void stabs(audio.MidiClip clip, int channel, int[] notes, float at, string pattern, float loud = 0.8, float step = 0.25)` | a chord instead |
+| `void chord(audio.MidiClip clip, int channel, int[] notes, float at, float beats, float loud = 0.7)` | several notes together, once |
+| `void line(audio.MidiClip clip, int channel, int[] notes, float at, float step = 0.5, int shift = 0, float loud = 0.8)` | a melody, one number a step: a note, `0` for a rest, `1` to hold the note before it. `shift` in semitones |
+| `void roll(audio.MidiClip clip, int channel, int note, float at, float beats, float loud = 0.85)` | quarters, then eighths, then sixteenths, louder and louder |
+| `bool plays(string plan, int bar, int bars = 4)` | whether a part plays in this bar, with `bars` bars to a character; the plan goes round |
+| `float loudness(string pattern, int step)` | `0..1`; the pattern goes round |
 
 ## `std:timer`
 

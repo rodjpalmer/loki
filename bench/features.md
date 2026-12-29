@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (57) | 57 | 57 | 57 | 57 | 57 |
-| Programs (55) | 46 | 46 | 22 | 46 | 46 |
+| Features (58) | 58 | 58 | 58 | 58 | 58 |
+| Programs (60) | 50 | 50 | 22 | 50 | 50 |
 
 ## Numbers
 
@@ -97,6 +97,7 @@ How many work:
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
+| music as text: `std:score`, on `loki:audio` | yes | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes | yes |
 | what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | yes | yes |
@@ -122,9 +123,11 @@ How many work:
 | `examples/asm/jit_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/chat/chat.loki` | yes | yes | yes | yes | yes |
 | `examples/cli/cli_demo.loki` | yes | yes | yes | yes | yes |
+| `examples/csg/arena.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/daft/blocks.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/daft/sfx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `examples/daft/tunes.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes | yes |
 | `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads | loads |
@@ -132,6 +135,7 @@ How many work:
 | `examples/hello/hello.loki` | yes | yes | yes | yes | yes |
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | yes | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads | loads |
+| `examples/noise_fly/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/noise_fly/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
@@ -141,6 +145,7 @@ How many work:
 | `examples/saving/saving.loki` | yes | yes | yes | yes | yes |
 | `examples/sdl/game.loki` | yes | yes | yes | yes | yes |
 | `examples/shiny/shiny.loki` | yes | yes | yes | yes | yes |
+| `examples/speed/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/speed/race.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/speed/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads | loads |
@@ -169,6 +174,7 @@ How many work:
 | `bench/tests/postgres.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/query_nan.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/regex.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/score.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/serial.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/slices.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/sql.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
