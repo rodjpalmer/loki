@@ -1,8 +1,8 @@
 // examples/daft/blocks.loki
-// Block catalogue, face tile lookup, and procedural 64x64 pixel-art texture atlas.
+// Block catalogue, face tile lookup, and the texture atlas, painted from recipes.
 
-import "loki:fs";
-import "loki:math";
+import "loki:texture";
+import "std:shiny";
 
 const int AIR     = 0;
 const int GRASS   = 1;
@@ -19,10 +19,10 @@ const int BEDROCK = 11;
 const int GLOW    = 12;
 const int SNOW    = 13;
 
-// 4x4 grid of 16x16 pixel-art tiles = 64x64 atlas
+// 4x4 grid of 32x32 tiles = 128x128 atlas
 const int ATLAS_TILES = 4;
-const int TILE_PX     = 16;
-const int ATLAS_PX    = 64;
+const int TILE_PX     = 32;
+const int ATLAS_PX    = 128;
 
 // Tile indices in the 4x4 atlas
 const int T_GRASS_TOP  = 0;
@@ -106,161 +106,135 @@ int block_tile(int id, int face) {
     return T_STONE;
 }
 
-// Integer hash -> 0..255 for crisp deterministic pixel-art noise.
-int px_hash(int x, int y, int seed) {
-    int h = x * 374761393 + y * 668265263 + seed * 1442695041;
+// ---------------------------------------------------------------------------
+// The atlas. Blocks repeat, so every recipe is made as a seamless tile. Few
+// cells and few steps of colour keep the chunky look of a voxel game.
+// ---------------------------------------------------------------------------
+
+texture.Layer grain(float amount) { return shiny.speckled(TILE_PX, amount); }
+
+// flat areas of a few colours: the ground of most blocks
+texture.Layer mottled(int across, int[] colors, int steps = 5) {
+    return shiny.clouded(across, colors, 3) with { steps = steps, low = 0.25, high = 0.75, height = 0.08 };
+}
+
+texture.Recipe made_of(texture.Layer[] layers, int seed, float relief = 0.8) {
+    return texture.Recipe{ .layers = layers, .seed = seed, .relief = relief };
+}
+
+texture.Recipe tile_recipe(int tile) {
+    texture.Layer stones = texture.Layer{ .pattern = .Cracks, .across = 3, .width = 0.14, .jitter = 0.7, .invert = true };
+    texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.2 };
+    texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = 4, .width = 0.14 };
+    switch (tile) {
+        case T_GRASS_TOP:
+            return made_of([mottled(4, [0x3A6E26, 0x4E9032, 0x64A63E]), grain(0.35)], 1);
+        case T_DIRT, T_GRASS_SIDE, T_SNOW_SIDE:
+            return made_of([
+                mottled(4, [0x5E3E24, 0x86603C, 0x9C7248]),
+                texture.Layer{ .pattern = .Dots, .across = 5, .width = 0.4, .jitter = 1, .colors = [0xA88A66], .amount = 0.7, .height = 0.1 },
+                grain(0.25),
+            ], 2);
+        case T_STONE:
+            return made_of([mottled(3, [0x6C6E74, 0x86888E, 0x9A9CA2]), shiny.cracked(2, 0x54565C, 0.8) with { width = 0.05 }, grain(0.2)], 3);
+        case T_SAND:
+            return made_of([
+                mottled(3, [0xD4C084, 0xE4D29A, 0xEEDFAE]),
+                texture.Layer{ .pattern = .Waves, .down = 5, .warp = 0.5, .warp_across = 2, .colors = [0xC8B078, 0xF4E8BC], .amount = 0.35, .height = 0.05 },
+                grain(0.2),
+            ], 4);
+        case T_WOOD_SIDE:       // bark: long marks that go up
+            return made_of([
+                texture.Layer{ .pattern = .Ridged, .across = 8, .down = 2, .octaves = 2, .low = 0.2, .high = 0.9, .steps = 5, .colors = [0x7C5A38, 0x5E4228, 0x38260F], .height = -0.14 },
+                grain(0.25),
+            ], 5);
+        case T_WOOD_TOP:        // rings: light and dark by turns from the middle
+            return made_of([
+                texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.05, .warp_across = 3, .colors = [
+                    0x8E6A3E, 0xB89058, 0x94703F, 0xC09A62, 0x9A7442, 0xC8A46A, 0xA07A46, 0xD0AE74, 0xA8824C, 0xD6B67C ] },
+                texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.14, .invert = true, .colors = [0x523820], .height = 0.05 },
+                grain(0.15),
+            ], 6);
+        case T_LEAVES:
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 7, .per_cell = true, .colors = [0x1E4A1C, 0x2F6B28, 0x3E8432, 0x58A244] },
+                texture.Layer{ .pattern = .Cells, .across = 7, .bare = true, .height = 0.12 },
+                texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 2, .low = 0.62, .high = 0.68, .colors = [0x12300F], .amount = 0.8 },
+                grain(0.2),
+            ], 7, 1.2);
+        case T_PLANKS:
+            return made_of([
+                texture.Layer{ .colors = [0x5C4222] },
+                board with { mask = true },
+                board with { per_cell = true, colors = [0x9E7644, 0xB88C54, 0xC89E64] },
+                texture.Layer{ .pattern = .Noise, .across = 2, .down = 16, .octaves = 2, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.45 },
+                board with { bare = true, height = 0.12 },
+            ], 8);
+        case T_BRICK:
+            return made_of([
+                texture.Layer{ .colors = [0xB8B0A4] },
+                brick with { mask = true },
+                brick with { per_cell = true, colors = [0x8C3A2A, 0xA84C38, 0xBC6048] },
+                brick with { bare = true, height = 0.14 },
+                grain(0.25),
+            ], 9);
+        case T_WATER:
+            return made_of([
+                mottled(2, [0x2A74BC, 0x3088CC, 0x3C9ADC]),
+                texture.Layer{ .pattern = .Cracks, .across = 3, .width = 0.02, .soft = 0.3, .warp = 0.5, .power = 3, .steps = 4, .colors = [0xA8E4FF], .amount = 0.6 },
+            ], 10, 0);
+        case T_BEDROCK:
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 5, .per_cell = true, .colors = [0x18181C, 0x34343A, 0x4C4C54] },
+                texture.Layer{ .pattern = .Cells, .across = 5, .bare = true, .height = 0.25 },
+                grain(0.3),
+            ], 11, 1.4);
+        case T_GLOW:            // crystals in a golden frame
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 5, .per_cell = true, .colors = [0xE09830, 0xFAD060, 0xFFF0B0] },
+                texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.08, .colors = [0xFFFCE8] },
+                texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.12, .invert = true, .colors = [0xB07C30] },
+            ], 12, 0);
+        case T_COBBLE:
+            return made_of([
+                texture.Layer{ .colors = [0x3E4044] },
+                stones with { mask = true },
+                texture.Layer{ .pattern = .Cells, .across = 3, .jitter = 0.7, .per_cell = true, .colors = [0x74767C, 0x8C8E94, 0xA4A6AA] },
+                stones with { soft = 0.2, bare = true, height = 0.3 },
+                grain(0.25),
+            ], 13, 1.1);
+    }
+    return made_of([mottled(3, [0xDCE6F2, 0xEEF4FA, 0xFFFFFF]), grain(0.08)], 14);     // snow
+}
+
+// How far grass or snow hangs down the side of a block at column x
+int fringe(int x, int seed) {
+    int h = (x / 2) * 374761393 + seed * 1442695041;
     h = (h ^ (h >> 13)) * 1274126177;
-    return (h ^ (h >> 16)) & 255;
+    return 7 + ((h ^ (h >> 16)) & 7);
 }
 
-void put_px(u8[] rgb, int tile, int x, int y, int r, int g, int b) {
-    int tx = (tile % ATLAS_TILES) * TILE_PX + x;
-    int ty = (tile / ATLAS_TILES) * TILE_PX + y;
-    int o = (ty * ATLAS_PX + tx) * 3;
-    rgb[o]     = u8(clamp(float(r), 0.0, 255.0));
-    rgb[o + 1] = u8(clamp(float(g), 0.0, 255.0));
-    rgb[o + 2] = u8(clamp(float(b), 0.0, 255.0));
-}
-
-// Writes a crisp 64x64 P6 PPM pixel-art atlas to dir_path/filename.
-void! write_atlas(string dir_path, string filename) {
-    u8[] rgb = make(u8[], ATLAS_PX * ATLAS_PX * 3);
-
-    for (int y = 0; y < TILE_PX; y++) {
+// All tiles in one picture
+texture.Image atlas_image() {
+    texture.Image[] pictures;
+    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) pictures.push(texture.tile(tile_recipe(t), TILE_PX));
+    u8[] rgba = make(u8[], ATLAS_PX * ATLAS_PX * 4);
+    for (int t = 0; t < pictures.len; t++) {
+        int left = (t % ATLAS_TILES) * TILE_PX;
+        int top = (t / ATLAS_TILES) * TILE_PX;
+        int cap = t == T_GRASS_SIDE ? T_GRASS_TOP : t == T_SNOW_SIDE ? T_SNOW_TOP : -1;
         for (int x = 0; x < TILE_PX; x++) {
-            int n0 = px_hash(x, y, 1) - 128;
-            int n1 = px_hash(x, y, 2) - 128;
-            int n2 = px_hash(x / 2, y / 2, 3) - 128;
-
-            // 0: Grass Top (mottled lush greens)
-            int gr = 86 + n0 / 7 + n2 / 10;
-            int gg = 166 + n0 / 5 + n2 / 8;
-            int gb = 62 + n0 / 9;
-            put_px(rgb, T_GRASS_TOP, x, y, gr, gg, gb);
-
-            // 2: Dirt (rich earth + tiny pebbles)
-            int dr = 134 + n0 / 6;
-            int dg = 92 + n0 / 7;
-            int db = 58 + n0 / 8;
-            if ((px_hash(x, y, 11) & 15) == 0) { dr -= 22; dg -= 16; db -= 10; }
-            if ((px_hash(x, y, 12) & 31) == 0) { dr += 26; dg += 22; db += 18; }
-            put_px(rgb, T_DIRT, x, y, dr, dg, db);
-
-            // 1: Grass Side (dirt with ragged grass cap on top 3..5 px)
-            int fringe = 3 + (px_hash(x, 0, 17) & 3);
-            if (y < fringe) {
-                int shade = (y == fringe - 1) ? -18 : 0;
-                put_px(rgb, T_GRASS_SIDE, x, y, gr + shade, gg + shade, gb + shade);
-            } else {
-                put_px(rgb, T_GRASS_SIDE, x, y, dr, dg, db);
-            }
-
-            // 3: Stone (layered cool grey strata)
-            int st = 132 + (px_hash(x / 2, y, 21) - 128) / 5 + n1 / 12;
-            if (y == 4 || y == 11) st -= 10;
-            put_px(rgb, T_STONE, x, y, st, st + 2, st + 6);
-
-            // 4: Sand (warm soft dune grain)
-            int sr = 224 + n0 / 10;
-            int sg = 206 + n0 / 10;
-            int sb = 148 + n0 / 9;
-            if ((px_hash(x, y, 29) & 15) == 0) { sr -= 14; sg -= 12; sb -= 10; }
-            put_px(rgb, T_SAND, x, y, sr, sg, sb);
-
-            // 5: Oak Bark (vertical streaked bark)
-            int bk = (px_hash(x, y / 3, 31) - 128) / 4 + n1 / 14;
-            int wr = 104 + bk;
-            int wg = 74 + bk * 3 / 4;
-            int wb = 46 + bk / 2;
-            if ((x % 4) == 0) { wr -= 16; wg -= 12; wb -= 8; }
-            put_px(rgb, T_WOOD_SIDE, x, y, wr, wg, wb);
-
-            // 6: Oak Log Top (concentric rings + bark rim)
-            float dx = float(x) - 7.5;
-            float dy = float(y) - 7.5;
-            float dist = sqrt(dx * dx + dy * dy);
-            if (x == 0 || x == 15 || y == 0 || y == 15) {
-                put_px(rgb, T_WOOD_TOP, x, y, 88 + n0 / 10, 62 + n0 / 12, 38 + n0 / 14);
-            } else {
-                int ring = (int(dist) % 2 == 0) ? 14 : -10;
-                put_px(rgb, T_WOOD_TOP, x, y, 168 + ring + n0 / 12, 134 + ring + n0 / 12, 86 + ring + n0 / 14);
-            }
-
-            // 7: Leaves (dappled clusters with deep shadow pockets)
-            int lf = px_hash(x, y, 41);
-            if ((lf & 7) == 0) {
-                put_px(rgb, T_LEAVES, x, y, 36, 86, 32);
-            } else if ((lf & 3) == 1) {
-                put_px(rgb, T_LEAVES, x, y, 78 + n0 / 10, 148 + n0 / 8, 52 + n0 / 12);
-            } else {
-                put_px(rgb, T_LEAVES, x, y, 56 + n1 / 10, 118 + n1 / 8, 42 + n1 / 12);
-            }
-
-            // 8: Oak Planks (4 horizontal boards with seams & joints)
-            int board = y / 4;
-            bool h_seam = (y % 4) == 0;
-            bool v_seam = (x == ((board * 7 + 5) % 16));
-            int pr = 178 + (px_hash(x / 2, y, 51) - 128) / 8;
-            int pg = 138 + (px_hash(x / 2, y, 51) - 128) / 9;
-            int pb = 84  + (px_hash(x / 2, y, 51) - 128) / 11;
-            if (h_seam || v_seam) { pr -= 44; pg -= 36; pb -= 24; }
-            put_px(rgb, T_PLANKS, x, y, pr, pg, pb);
-
-            // 9: Brick (staggered terracotta with light mortar)
-            int brow = y / 4;
-            int bx = (x + (brow % 2) * 4) % 8;
-            bool mortar = (y % 4) == 0 || bx == 0;
-            if (mortar) {
-                put_px(rgb, T_BRICK, x, y, 194 + n0 / 16, 188 + n0 / 16, 178 + n0 / 16);
-            } else {
-                int bt = (px_hash(x / 8 + brow * 3, brow, 61) - 128) / 6 + n0 / 12;
-                put_px(rgb, T_BRICK, x, y, 166 + bt, 74 + bt / 2, 58 + bt / 2);
-            }
-
-            // 10: Water (gentle cyan wave ripples)
-            int wave = ((x + y * 2) % 8 == 0 || (x + y * 2) % 8 == 1) ? 20 : 0;
-            put_px(rgb, T_WATER, x, y, 48 + wave + n0 / 14, 134 + wave + n0 / 12, 212 + wave + n0 / 14);
-
-            // 11: Bedrock (dark jagged basalt)
-            int br = 44 + (px_hash(x, y, 71) & 63) - 18;
-            put_px(rgb, T_BEDROCK, x, y, br, br, br + 4);
-
-            // 12: Glowstone (bright golden-amber lantern crystal)
-            bool frame = (x == 0 || x == 15 || y == 0 || y == 15);
-            int glow_c = px_hash(x / 2, y / 2, 81);
-            if (frame) {
-                put_px(rgb, T_GLOW, x, y, 188, 138, 62);
-            } else if (glow_c > 170) {
-                put_px(rgb, T_GLOW, x, y, 255, 248, 200);
-            } else if (glow_c > 80) {
-                put_px(rgb, T_GLOW, x, y, 250, 214, 112);
-            } else {
-                put_px(rgb, T_GLOW, x, y, 218, 162, 68);
-            }
-
-            // 13: Cobblestone (chunky stones + dark mortar)
-            int cell = (x / 5) * 7 + (y / 4) * 13;
-            bool c_edge = (x % 5 == 0) || (y % 4 == 0);
-            int cb = 122 + (px_hash(cell, y / 4, 91) - 128) / 4 + n0 / 14;
-            if (c_edge) cb -= 34;
-            put_px(rgb, T_COBBLE, x, y, cb, cb + 2, cb + 5);
-
-            // 14: Snow Top (clean bright snow)
-            int sn = 236 + n0 / 16;
-            put_px(rgb, T_SNOW_TOP, x, y, sn - 4, sn, sn + 8);
-
-            // 15: Snow Side (snow cap over dirt)
-            int sfringe = 4 + (px_hash(x, 0, 99) & 3);
-            if (y < sfringe) {
-                put_px(rgb, T_SNOW_SIDE, x, y, sn - 6, sn - 2, sn + 6);
-            } else {
-                put_px(rgb, T_SNOW_SIDE, x, y, dr, dg, db);
+            int hangs = cap >= 0 ? fringe(x, t) : 0;
+            for (int y = 0; y < TILE_PX; y++) {
+                binary from = pictures[y < hangs ? cap : t].rgba;
+                int i = (y * TILE_PX + x) * 4;
+                int o = ((top + y) * ATLAS_PX + left + x) * 4;
+                // the shadow under the overhang
+                bool shade = y >= hangs && y < hangs + 2 && cap >= 0;
+                for (int k = 0; k < 3; k++) rgba[o + k] = u8(int(from[i + k]) * (shade ? 2 : 3) / 3);
+                rgba[o + 3] = u8(255);
             }
         }
     }
-
-    auto dir = try fs.local(dir_path);
-    auto f = try dir.create(filename, "w");
-    defer f.close();
-    try f.write(binary("P6\n64 64\n255\n") + binary(rgb));
+    return texture.Image{ .w = ATLAS_PX, .h = ATLAS_PX, .rgba = binary(rgba) };
 }

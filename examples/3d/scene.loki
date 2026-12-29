@@ -15,6 +15,8 @@ import "sdl:g3d";
 import "sdl:gamepad";
 import "sdl:audio";
 import "sdl:desktop";
+import "sdl:textures";
+import "std:shiny";
 import "std:strings";
 
 string DIR = "examples/3d/";
@@ -24,6 +26,9 @@ g3d.Mesh cube;
 g3d.Mesh ball;
 g3d.Mesh pillar;
 g3d.Mesh ground;
+Texture floor_tiles;        // made from recipes of std:shiny: there are no image files
+Texture marble;
+Texture[] sides;            // of the cubes
 gpu.Pipeline wave;          // the custom shader
 gpu.Buffer wave_mesh;
 audio.Sound blip;
@@ -50,6 +55,12 @@ bool! init() {
     ball = g3d.sphere(0.5, 32);
     pillar = g3d.cylinder(0.25, 2, 24);
     ground = g3d.plane(16, 16, 8);
+    floor_tiles = try textures.tile(shiny.tiles(1, 4, 0x8AA890), 256);
+    marble = try textures.tile(shiny.marble(3), 256);
+    for (shiny.Named n : [
+        shiny.Named{"bricks", shiny.bricks()}, shiny.Named{"rust", shiny.rust()}, shiny.Named{"planks", shiny.planks()},
+        shiny.Named{"circuits", shiny.circuits()}, shiny.Named{"hazard", shiny.hazard()}, shiny.Named{"lava", shiny.lava()},
+    ]) sides.push(try textures.tile(n.recipe, 256));
     hud = load_font(DIR + "font.ttf", 18) catch null;
     blip = audio.load(DIR + "assets/blip.wav") catch null;
     hum = audio.load(DIR + "assets/hum.wav") catch null;
@@ -190,13 +201,13 @@ void draw_scene(g3d.Camera cam) {
     g3d.point_light(lx, 1.2, lz, 255, 140, 60, 2.5, 5);
     g3d.point_light(-lx, 0.8, -lz, 80, 160, 255, 2.5, 5);
 
-    g3d.draw(ground, g3d.Transform{}, g3d.material(70, 88, 72));
+    g3d.draw(ground, g3d.Transform{}, g3d.textured(floor_tiles));
 
     for (int i = 0; i < 6; i++) {
         float a = float(i) * 60 + clock * 20;
         float r = a * PI / 180;
-        g3d.Material m = g3d.material(80 + i * 30, 120, 220 - i * 25);
-        m.specular = 0.8;
+        g3d.Material m = g3d.textured(sides[i]);
+        m.specular = 0.4;
         m.wireframe = wire;
         g3d.draw(cube, g3d.Transform{
             .x = cos(r) * 4.5, .y = 0.6 + sin(clock * 2 + float(i)) * 0.25, .z = sin(r) * 4.5,
@@ -204,7 +215,7 @@ void draw_scene(g3d.Camera cam) {
         }, m);
     }
 
-    g3d.Material stone = g3d.material(150, 150, 160);
+    g3d.Material stone = g3d.textured(marble);
     stone.wireframe = wire;
     for (int i = 0; i < 4; i++) {
         float r = (float(i) * 90 + 45) * PI / 180;

@@ -16,6 +16,9 @@
 // (press R).
 
 import "std:strings";   // strings.pad_int for the score
+import "sdl:textures";  // the pictures are made from recipes: there are no image files
+import "loki:texture";
+import "std:shiny";
 
 // ---------------------------------------------------------------------------
 // Types and state
@@ -96,6 +99,14 @@ float dig_cool = 0;         // the player can't move while digging
 float clock = 0;
 Event ev = {};
 Font ui;                    // optional: put a .ttf at examples/loderunner/font.ttf
+
+// The look of a level, made when it is first drawn.
+const int CELLS = 8;        // the wall textures repeat after this many cells
+int   dressed = -1;         // the level they are for
+Texture brick_wall;
+Texture solid_wall;
+Texture backdrop;
+Texture gold_bar;
 
 // Tuning, re-applied every frame so edits take effect on save.
 float run_speed = 0;
@@ -680,9 +691,50 @@ bool handle_key(Key k) {
 // Drawing
 // ---------------------------------------------------------------------------
 
+texture.Recipe brick_recipe(int n) {
+    switch (n) {
+        case 1: return shiny.bricks(3, CELLS).plus(shiny.clouded(3, [0x8090A8, 0xB0C0D0]) with { blend = .Multiply });    // cold
+        case 2: return shiny.cobbles(5);
+    }
+    return shiny.bricks(1, CELLS);
+}
+
+texture.Recipe backdrop_recipe(int n) {
+    texture.Recipe r = shiny.stone(2);
+    if (n == 1) r = shiny.panels(4, 4);
+    if (n == 2) r = shiny.wood(6);
+    // far behind: dark, blue, and darker towards the bottom
+    return r.plus(texture.Layer{ .colors = [0x26263E], .blend = .Multiply })
+            .plus(texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [0xFFFFFF, 0x606070], .blend = .Multiply });
+}
+
+void dress(int n) {
+    for (Texture t : [brick_wall, solid_wall, backdrop, gold_bar]) if (t != null) free_texture(t);
+    int size = CELLS * int(TS);
+    brick_wall = textures.tile(brick_recipe(n), size) catch null;
+    solid_wall = textures.tile(shiny.tiles(n, CELLS, 0x70727E).plus(shiny.speckled(size, 0.3)), size) catch null;
+    backdrop = textures.image(backdrop_recipe(n), W * int(TS), H * int(TS)) catch null;
+    gold_bar = textures.image(texture.Recipe{ .relief = 1, .layers = [
+        texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [0xFFF4B0, 0xFFC828, 0xB87810] },
+        texture.Layer{ .pattern = .Noise, .across = 1, .down = 6, .blend = .Overlay, .amount = 0.4 },
+        texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.3, .soft = 0.1, .bare = true, .height = 0.25 },
+    ] }, 20, 10) catch null;
+    dressed = n;
+}
+
+// The part of a wall that belongs to a cell, so that it goes on from cell to
+// cell. `h`: only that much of it, from the top.
+void draw_wall(Texture wall, float sx, float sy, float h) {
+    int x = int(sx / TS) % CELLS;
+    int y = int((sy + h - TOP) / TS - 0.01) % CELLS;
+    draw_texture_ex(wall, float(x) * TS, float(y) * TS, TS, h, sx, sy, TS, h, 0, false);
+}
+
 void draw_frame() {
+    if (dressed != level) dress(level);
     set_color(8, 8, 24, 255);
     clear();
+    draw_texture(backdrop, 0, TOP, float(W) * TS, float(H) * TS);
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) draw_tile(x, y);
     }
@@ -730,10 +782,7 @@ void draw_tile(int x, int y) {
                 }
             }
         case .Solid:
-            set_color(105, 105, 120, 255);
-            fill_rect(sx + 1, sy + 1, TS - 2, TS - 2);
-            set_color(150, 150, 168, 255);
-            draw_rect(sx + 1, sy + 1, TS - 2, TS - 2);
+            draw_wall(solid_wall, sx, sy, TS);
         case .Ladder:
             draw_ladder(sx, sy, tiles[idx(x, y)] == .Escape);
         case .Rope:
@@ -745,16 +794,14 @@ void draw_tile(int x, int y) {
 }
 
 void draw_brick(float sx, float sy, float h) {
-    set_color(165, 75, 42, 255);
-    fill_rect(sx, sy, TS, h);
+    draw_wall(brick_wall, sx, sy, h);
     if (h < TS) return;
-    set_color(95, 42, 26, 255);
-    float m = TS / 2;
-    draw_line(sx, sy + m, sx + TS, sy + m);
-    draw_line(sx, sy + TS - 1, sx + TS, sy + TS - 1);
-    draw_line(sx + m, sy, sx + m, sy + m);
-    draw_line(sx + TS / 4, sy + m, sx + TS / 4, sy + TS);
-    draw_line(sx + TS * 3 / 4, sy + m, sx + TS * 3 / 4, sy + TS);
+    // an edge of light where there is something to stand on
+    int x = int(sx / TS);
+    int y = int((sy - TOP) / TS);
+    if (y == 0 || blocks(x, y - 1)) return;
+    set_color(255, 220, 180, 90);
+    fill_rect(sx, sy, TS, 2);
 }
 
 void draw_ladder(float sx, float sy, bool escape) {
@@ -771,10 +818,7 @@ void draw_ladder(float sx, float sy, bool escape) {
 
 void draw_gold(float sx, float sy) {
     float bob = sin(clock * 3 + sx * 0.1) * 1.5;
-    set_color(255, 205, 40, 255);
-    fill_rect(sx + 9, sy + TS - 13 + bob, 14, 10);
-    set_color(255, 245, 170, 255);
-    fill_rect(sx + 11, sy + TS - 12 + bob, 6, 3);
+    draw_texture(gold_bar, sx + 6, sy + TS - 13 + bob, 20, 10);
 }
 
 void draw_guard(Guard g) {

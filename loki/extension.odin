@@ -120,13 +120,16 @@ ext_missing :: proc(vm: ^VM, prog: ^Program) -> bool {
 	return false
 }
 
-// Does the active extension have the name that an error is about?
+// Does the active extension have the name that an error is about: a function, or
+// the collection of an import?
 @(private = "file")
 ext_declares :: proc(vm: ^VM, err: string) -> bool {
 	a := strings.index_byte(err, '\'')
 	if a < 0 do return false
 	n := strings.index_byte(err[a + 1:], '\'')
 	if n <= 0 do return false
+	collection := strings.concatenate({err[a + 1:][:n], ":"}, context.temp_allocator)
+	for name in vm.modules do if strings.has_prefix(name, collection) do return true
 	call := strings.concatenate({" ", err[a + 1:][:n], "("}, context.temp_allocator)
 	for p in vm.preludes[vm.ext.base_preludes:] do if strings.contains(p.source, call) do return true
 	return false

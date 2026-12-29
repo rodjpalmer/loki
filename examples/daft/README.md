@@ -1,6 +1,6 @@
 # Daft — 3D Voxel Sandbox in Pure Loki
 
-A lightweight Minecraft-style 3D voxel game written entirely in Loki using `loki.exe` and its built-in SDL3 3D (`sdl:g3d`, `sdl:gpu`, `sdl:input`), `loki:math`, `loki:audio`, `loki:fs`, and `loki:compress` modules.
+A lightweight Minecraft-style 3D voxel game written entirely in Loki using `loki.exe` and its built-in SDL3 3D (`sdl:g3d`, `sdl:gpu`, `sdl:input`), `loki:math`, `loki:texture`, `loki:audio`, `loki:fs`, and `loki:compress` modules.
 
 ## Run
 
@@ -13,7 +13,7 @@ loki examples/daft/daft.loki
 ## Features
 
 - **Procedural 96 × 48 × 96 voxel world** (6 × 6 chunks) with rolling hills, snowy peaks, sandy beaches, translucent water, shallow caves, oak trees, a glowing spawn lantern, and a starter cabin.
-- **Procedural 64 × 64 crisp pixel-art atlas** (16 tiles: grass, dirt, stone, cobblestone, sand, oak log, leaves, planks, brick, water, bedrock, glowstone, snow) generated on startup — no external assets required.
+- **A 128 × 128 texture atlas painted at startup** from recipes of `loki:texture` and `std:shiny` (16 tiles: grass, dirt, stone, cobblestone, sand, oak log, leaves, planks, brick, water, bedrock, glowstone, snow) — no image files.
 - **Face-culled chunk meshing with smooth corner Ambient Occlusion (AO)** and instant single-chunk remeshing when breaking or placing blocks.
 - **First-person AABB physics** (walk, sprint, jump, swim with underwater fog/tint, and toggleable Fly mode), exact 3D DDA block raycasting, and a 3D target wireframe.
 - **Day / Sunset / Night sky & lighting** with dynamic `g3d.point_light`s from nearby Glowstone blocks.

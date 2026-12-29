@@ -53,6 +53,8 @@ printf 'void main() {\n    draw_text("a", 1, 2);\n    oops();\n}\n' >bad2.loki
 check "a mistake in a program with SDL3" "1" "$(out "$loki" bad2.loki | grep -c "bad2.loki:3:.*'oops'")"
 printf 'void clear() { }\nvoid main() {\n    draw_text("a", 1, 2);\n}\n' >bad3.loki
 check "a name that SDL3 has" "1" "$(out "$loki" bad3.loki | grep -c "bad3.loki:1: 'clear' is already declared by the 'sdl3' library")"
+printf 'import "sdl:input";\nvoid main() { }\nfloat round(float x) { return x; }\n' >bad5.loki
+check "a mistake after an import of sdl:" "1" "$(out "$loki" bad5.loki | grep -c "bad5.loki:3: 'round' is already declared")"
 printf 'void main() {\n    sleep(1);\n    oops();\n}\n' >bad4.loki
 check "a mistake in a program that sleeps" "1" "$(out "$loki" bad4.loki | grep -c "bad4.loki:3:.*'oops'")"
 

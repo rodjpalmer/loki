@@ -26,12 +26,12 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:input";
+import "sdl:textures";
 import "blocks";
 import "world";
 import "sfx";
 
 const string DIR        = "examples/daft/";
-const string ATLAS_FILE = "daft_atlas.ppm";
 const string SAVE_FILE  = "daft_world.lz4";
 
 // Player AABB & physics constants
@@ -304,11 +304,7 @@ bool! init() {
     view = try gpu.window_target(4);
     hud_font = load_font(DIR + "font.ttf", 16) catch null;
 
-    blocks.write_atlas(DIR, ATLAS_FILE) catch (e) {
-        print("could not write atlas:", e.message);
-        return false;
-    };
-    atlas = try load_texture(DIR + ATLAS_FILE);
+    atlas = try textures.of(blocks.atlas_image());
     smooth_texture(atlas, false);
 
     opaque_mat = g3d.textured(atlas);
@@ -524,7 +520,7 @@ void draw_hud() {
         set_color(34, 42, 56, 230);
         fill_rounded_rect(sx, sy, slot, slot, 4.0);
 
-        // Draw crisp pixel-art block tile preview
+        // The block's tile
         int tile = blocks.block_tile(hotbar[i], 2);
         if (hotbar[i] == blocks.GRASS) tile = blocks.T_GRASS_SIDE;
         float tx = float((tile % blocks.ATLAS_TILES) * blocks.TILE_PX);

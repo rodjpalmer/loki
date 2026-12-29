@@ -17,6 +17,7 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
+import "sdl:textures";
 import "loki:math";
 import "terrain";
 import "sound";
@@ -271,10 +272,6 @@ void update_atmosphere(float dt) {
 // Lifecycle: init, frame, shutdown
 // ---------------------------------------------------------------------------
 
-Texture load_texture_or_null(string path) {
-    return load_texture(path) catch null;
-}
-
 bool! init() {
     window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
@@ -298,23 +295,14 @@ bool! init() {
         .show_panel   = false,
     };
 
-    terrain.write_terrain_texture(DIR, "terrain_noise.ppm") catch (e) {
-        print("could not write terrain texture:", e.message);
-        return false;
-    };
-    terrain.write_water_texture(DIR, "water_noise.ppm") catch (e) {
-        print("could not write water texture:", e.message);
-        return false;
-    };
-
-    terrain_tex = load_texture_or_null(DIR + "terrain_noise.ppm");
-    ground_mat  = (terrain_tex != null) ? g3d.textured(terrain_tex) : g3d.material(255, 255, 255);
+    terrain_tex = try textures.tile(terrain.ground_detail(), 512);
+    ground_mat  = g3d.textured(terrain_tex);
     ground_mat.smooth    = true;
     ground_mat.specular  = 0.08;
     ground_mat.shininess = 18.0;
 
-    water_tex = load_texture_or_null(DIR + "water_noise.ppm");
-    water_mat = (water_tex != null) ? g3d.textured(water_tex) : g3d.material(80, 165, 210);
+    water_tex = try textures.tile(terrain.water_detail(), 256);
+    water_mat = g3d.textured(water_tex);
     water_mat.smooth    = true;
     water_mat.a         = 192;
     water_mat.specular  = 0.75;

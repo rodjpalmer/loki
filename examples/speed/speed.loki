@@ -57,7 +57,7 @@ bool! init() {
     };
     view = try gpu.window_target(4);
     race.demo(5);
-    scene.init();
+    try scene.init();
     sound.init();
     return true;
 }

@@ -2,8 +2,9 @@
 // Multi-biome domain-warped terrain with terraced canyons, valley cavity AO,
 // 7x7 2-level LOD chunk streaming, and chunk-baked low-poly pine trees & boulders.
 
-import "loki:fs";
 import "loki:math";
+import "loki:texture";
+import "std:shiny";
 
 const int   GRID      = 7;      // 7x7 chunks = 448x448 world units visible!
 const int   HALF_GRID = 3;
@@ -157,43 +158,27 @@ string biome_label(float x, float z, float h, TerrainConfig cfg) {
 }
 
 // ---------------------------------------------------------------------------
-// Procedural tileable terrain & water textures
+// Tileable terrain & water textures, made when the game starts
 // ---------------------------------------------------------------------------
 
-void! write_terrain_texture(string dir_path, string filename) {
-    f32[] grid = math.noise_grid2(128, 128, 0.055, .TileableFbm, 4, 2.0, 0.55, 0.0, 0.0, 4242);
-    u8[] rgb = make(u8[], grid.len * 3);
-    for (int i = 0; i < grid.len; i++) {
-        float v01 = clamp(float(grid[i]) * 0.5 + 0.5, 0.0, 1.0);
-        u8 p = u8(208.0 + v01 * 47.0);
-        rgb[i * 3]     = p;
-        rgb[i * 3 + 1] = p;
-        rgb[i * 3 + 2] = p;
-    }
-    auto dir = try fs.local(dir_path);
-    auto f = try dir.create(filename, "w");
-    defer f.close();
-    try f.write(binary("P6\n128 128\n255\n") + binary(rgb));
+// Close to white, since the biome's colour is in the vertices: it only adds
+// grain, tufts and cracks that the light catches.
+texture.Recipe ground_detail() {
+    return texture.Recipe{ .seed = 4242, .relief = 1.1, .layers = [
+        shiny.clouded(6, [0xC4C4C4, 0xF4F4F4, 0xFFFFFF]) with { height = 0.05 },
+        texture.Layer{ .pattern = .Ridged, .across = 14, .octaves = 4, .low = 0.45, .high = 1, .colors = [0x8C8C8C], .amount = 0.55, .height = -0.03 },
+        texture.Layer{ .pattern = .Billow, .across = 40, .octaves = 3, .colors = [0x9A9A9A, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.015 },
+        shiny.speckled(256, 0.18),
+    ] };
 }
 
-void! write_water_texture(string dir_path, string filename) {
-    f32[] w1 = math.noise_grid2(128, 128, 0.07, .TileableFbm, 3, 2.0, 0.52, 0.0, 0.0, 8801);
-    f32[] w2 = math.noise_grid2(128, 128, 0.14, .TileableFbm, 2, 2.0, 0.50, 3.1, 7.4, 8802);
-    u8[] rgb = make(u8[], w1.len * 3);
-    for (int i = 0; i < w1.len; i++) {
-        float v = clamp((float(w1[i]) * 0.65 + float(w2[i]) * 0.35) * 0.5 + 0.5, 0.0, 1.0);
-        float glint = (v > 0.70) ? (v - 0.70) * 2.4 : 0.0;
-        u8 r = u8(clamp(168.0 + v * 58.0 + glint * 35.0, 0.0, 255.0));
-        u8 g = u8(clamp(202.0 + v * 42.0 + glint * 22.0, 0.0, 255.0));
-        u8 b = u8(clamp(224.0 + v * 28.0 + glint * 12.0, 0.0, 255.0));
-        rgb[i * 3]     = r;
-        rgb[i * 3 + 1] = g;
-        rgb[i * 3 + 2] = b;
-    }
-    auto dir = try fs.local(dir_path);
-    auto f = try dir.create(filename, "w");
-    defer f.close();
-    try f.write(binary("P6\n128 128\n255\n") + binary(rgb));
+// Ripples and glints. The time of day colours it through the material.
+texture.Recipe water_detail() {
+    return texture.Recipe{ .seed = 8801, .relief = 0.6, .layers = [
+        shiny.clouded(4, [0xA8CAE0, 0xD0E8F6]) with { height = 0.05 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 9, .warp = 1.4, .warp_across = 4, .colors = [0x98C0DC, 0xE8F6FF], .amount = 0.4, .height = 0.03 },
+        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.02, .soft = 0.3, .warp = 0.9, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.55 },
+    ] };
 }
 
 // ---------------------------------------------------------------------------

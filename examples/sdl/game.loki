@@ -4,6 +4,10 @@
 // and every global (the player, the balls, the best time) keeps its value.
 // Try changing the colors, the player speed or spawn_interval.
 
+import "sdl:textures";      // makes pictures from recipes: there are no image files
+import "loki:texture";
+import "std:shiny";
+
 enum Mode { Title, Playing, Paused }
 
 struct Vec2 { float x, y; }
@@ -12,6 +16,7 @@ class Ball {
     Vec2 pos, vel;
     float size;
     int r, g, b;
+    int look;
 
     void update(float dt, float w, float h) {
         pos.x += vel.x * dt;
@@ -27,8 +32,9 @@ class Ball {
     }
 
     void draw() {
-        set_color(r, g, b, 255);
-        fill_rect(pos.x, pos.y, size, size);
+        Texture t = planets[look];
+        tint_texture(t, r, g, b, 255);      // the pictures are grey, so any colour will do
+        draw_texture(t, pos.x, pos.y, size, size);
     }
 
     bool touches(Vec2 p, float half) {
@@ -65,14 +71,51 @@ float next_spawn = 0;
 int best = 0;
 
 float spawn_interval = 1.5;     // seconds between new balls
+Texture space;
+Texture ship;
+Texture[] planets;
 Font ui;                        // optional: put a .ttf at examples/sdl/font.ttf
 int max_hits = 3;
+
+// --- pictures -------------------------------------------------------------------
+
+// A disc: see-through outside, and lit from the top left by the relief.
+texture.Recipe globe(texture.Layer surface) {
+    texture.Layer disc = texture.Layer{ .pattern = .Dots, .across = 1, .width = 0.96 };
+    return texture.Recipe{ .relief = 1.6, .layers = [
+        surface,
+        disc with { soft = 0.45, bare = true, height = 0.5 },
+        disc with { blend = .Alpha },
+    ] };
+}
+
+void! make_pictures() {
+    // nebulas, and stars in some of the cells of a grid
+    texture.Layer star = texture.Layer{ .pattern = .Dots, .across = 48, .width = 0.12, .soft = 0.06, .jitter = 1 };
+    space = try textures.image(texture.Recipe{ .layers = [
+        shiny.clouded(3, [0x06060F, 0x120E2A, 0x2C1644, 0x123050], 6) with { warp = 0.4 },
+        star with { per_cell = true, low = 0.6, high = 0.95, mask = true },
+        star with { colors = [0xFFFFFF] },
+    ] }, 800, 600);
+    int[] light = [0x909090, 0xFFFFFF];
+    planets = [
+        try textures.image(globe(texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 5, .low = 0.3, .high = 0.7, .colors = light }), 64, 64),
+        try textures.image(globe(texture.Layer{ .pattern = .Waves, .down = 4, .warp = 0.5, .warp_across = 2, .colors = light }), 64, 64),
+        try textures.image(globe(texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.1, .invert = true, .colors = light }), 64, 64),
+        try textures.image(globe(texture.Layer{ .pattern = .Cells, .across = 4, .colors = light }), 64, 64),
+    ];
+    ship = try textures.image(shiny.panels(2, 2, 0xC8D4F0), 64, 64);
+}
 
 // --- called by the host -------------------------------------------------------
 
 bool init() {
     window_open("Loki + SDL3", 800, 600) catch (e) {
         print("could not open a window:", e.message);
+        return false;
+    };
+    make_pictures() catch (e) {
+        print("could not make the pictures:", e.message);
         return false;
     };
     ui = load_font("examples/sdl/font.ttf", 18) catch null;   // null if missing: label() falls back
@@ -137,7 +180,7 @@ void spawn_ball(float x, float y) {
         .pos = {x, y},
         .vel = {cos(angle) * speed, sin(angle) * speed},
         .size = 10 + rand() * 20,
-        .r = rand_int(80, 255), .g = rand_int(80, 255), .b = rand_int(80, 255),
+        .look = rand_int(0, 3), .r = rand_int(80, 255), .g = rand_int(80, 255), .b = rand_int(80, 255),
     });
 }
 
@@ -170,10 +213,10 @@ void update(float dt, float w, float h) {
 void draw_world(float w, float h) {
     set_color(18, 18, 30, 255);
     clear();
+    draw_texture(space, 0, 0, w, h);
     for (Ball b : balls) b.draw();
 
-    set_color(240, 240, 255, 255);
-    fill_rect(player.pos.x - 10, player.pos.y - 10, 20, 20);
+    draw_texture(ship, player.pos.x - 10, player.pos.y - 10, 20, 20);
 
     set_color(255, 255, 255, 255);
     label("time " + string(int(survive)) + "s   hits " + string(player.hits) + "/" + string(max_hits) +

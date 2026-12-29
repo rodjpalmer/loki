@@ -1,9 +1,12 @@
 // examples/speed/scene.loki
 // What the race looks like: the track, the land around it, ships and effects.
-// All meshes are built here; there are no model files.
+// All meshes and textures are made here; there are no model or image files.
 
 import "sdl:gpu";
 import "sdl:g3d";
+import "sdl:textures";
+import "loki:texture";
+import "std:shiny";
 import "loki:math";
 import "std:vec3";
 import "std:spline";
@@ -57,6 +60,14 @@ g3d.Mesh shock;
 g3d.Mesh crystal;
 g3d.Material lit;
 g3d.Material glow;
+Texture[] painted;
+g3d.Material paved;         // the track
+g3d.Material facade;        // towers: their windows are in the texture
+g3d.Material plain;         // the ground
+g3d.Material rocky;
+g3d.Material plated;        // ships
+const float LAND = 9000;
+const float LAND_TILE = 180;    // three cells of the lines on the ground
 vec3.Vec3[] crystals;
 
 Tint[] TINTS() {
@@ -71,10 +82,58 @@ g3d.Material shining(Tint t, int alpha = 255) {
     return m;
 }
 
-void init() {
+// ---------------------------------------------------------------------------
+// Textures. The colours are in the vertices, so most of these are nearly white:
+// they add joints, wear and light to them.
+// ---------------------------------------------------------------------------
+
+g3d.Material! paint(texture.Recipe r, int size, float specular) {
+    Texture t = try textures.tile(r, size);
+    painted.push(t);
+    g3d.Material m = g3d.textured(t);
+    m.specular = specular;
+    return m;
+}
+
+void! make_materials() {
+    texture.Layer plate = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.05 };
+    paved = try paint(texture.Recipe{ .seed = 5, .relief = 1, .layers = [
+        shiny.clouded(5, [0xA8A8A8, 0xE8E8E8, 0xFFFFFF]),
+        plate with { per_cell = true, colors = [0xA0A0A0, 0xFFFFFF], blend = .Multiply },
+        texture.Layer{ .pattern = .Noise, .across = 40, .down = 3, .octaves = 3, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.45 },  // skid marks
+        plate with { invert = true, soft = 0.02, colors = [0x202020], height = -0.2 },
+        shiny.speckled(256, 0.25),
+    ] }, 512, 0.5);
+
+    facade = try paint(texture.Recipe{ .seed = 3, .layers = shiny.windows(3, 8, 16).layers }, 512, 0);
+    facade.unlit = true;        // shines by itself; its sides are shaded in the mesh
+
+    plain = try paint(shiny.circuits(2, 0x8030C0).plus(texture.Layer{ .colors = [0x807090], .blend = .Multiply }), 512, 0);
+    rocky = try paint(shiny.stone(4).plus(texture.Layer{ .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.35 }), 256, 0);
+
+    texture.Layer hull = texture.Layer{ .pattern = .Tiles, .across = 2, .width = 0.05 };
+    plated = try paint(texture.Recipe{ .seed = 8, .relief = 0.8, .layers = [
+        texture.Layer{ .colors = [0xF0F0F0] },
+        shiny.brushed(64, 0.25),
+        hull with { per_cell = true, colors = [0xC8C8C8, 0xFFFFFF], blend = .Multiply },
+        hull with { invert = true, colors = [0x404048], height = -0.1 },
+        shiny.grimy(3, 0.4),
+    ] }, 256, 0.6);
+}
+
+// The last quad covers this much of its texture, from a place in it.
+void cover(g3d.Builder b, float u, float v, float across, float down) {
+    for (int i = b.vertices.len - 48; i < b.vertices.len; i += 12) {
+        b.vertices[i + 6] = u + b.vertices[i + 6] * across;
+        b.vertices[i + 7] = v + b.vertices[i + 7] * down;
+    }
+}
+
+void! init() {
     dice = math.rng(99);
     lit = g3d.material(255, 255, 255);
     lit.specular = 0.5;
+    try make_materials();
     glow = shining(Tint{255, 255, 255});
     cube = g3d.cube(1);
     cone = g3d.cone(1, 1, 14);
@@ -128,15 +187,19 @@ void make_track() {
         // the road, in lanes, so that the light runs over it
         for (int k = 0; k < 4; k++) {
             float x0 = -w + float(k) * w / 2;
-            int shade = dark ? 40 : 52;
-            if (k == 0 || k == 3) shade += 10;
-            r.color(shade, shade, shade + 26);
+            int shade = dark ? 58 : 72;
+            if (k == 0 || k == 3) shade += 12;
+            r.color(shade, shade, shade + 34);
             strip(r, f, g, x0, 0, x0 + w / 2, 0);
+            // the texture is half the road wide, and goes on from step to step
+            cover(r, float(k) / 2, -float(i % 4) / 4, 0.5, 0.25);
         }
         // walls that lean out, their backs, and the underside
-        r.color(70, 62, 112);
+        r.color(96, 86, 150);
         strip(r, f, g, w, 0, w + 0.9, 2.6);
+        cover(r, 0, -float(i % 4) / 4, 0.25, 0.25);
         strip(r, f, g, -w - 0.9, 2.6, -w, 0);
+        cover(r, 0, -float(i % 4) / 4, 0.25, 0.25);
         r.color(38, 34, 66);
         strip(r, f, g, w + 0.9, 2.6, w + 0.5, -2);
         strip(r, f, g, -w - 0.5, -2, -w - 0.9, 2.6);
@@ -277,7 +340,7 @@ float clearance(float x, float z) {
 }
 
 void make_land() {
-    land = g3d.plane(9000, 9000, 1);
+    land = g3d.plane(LAND, LAND, LAND / LAND_TILE);
 
     g3d.Builder t = g3d.Builder{};
     g3d.Builder w = g3d.Builder{};
@@ -290,10 +353,8 @@ void make_land() {
         if (free < 34 + half * 1.5 || free > 420) continue;
         made++;
         float height = dice.next_range(30, 95) + (free > 110 ? dice.next_range(0, 150) : 0.0);
-        int shade = dice.next_int(24, 46);
-        t.color(shade, shade - 4, shade + 34);
-        pillar(t, vec3.of(x, 0, z), height, half);
-        if (dice.next_float() < 0.5) pillar(t, vec3.of(x, height, z), height * 0.25, half * 0.55);
+        tower(t, vec3.of(x, 0, z), height, half);
+        if (dice.next_float() < 0.5) tower(t, vec3.of(x, height, z), height * 0.25, half * 0.55);
         lights(w, x, z, half, height);
     }
     towers = t.mesh();
@@ -311,6 +372,26 @@ void make_land() {
     for (int i = 20; i < track.STEPS; i += 24) {
         float side = (i / 24) % 2 == 0 ? 34.0 : -34.0;
         crystals.push(track.path.frames[i].offset(side + dice.next_range(-6, 6), dice.next_range(8, 20)));
+    }
+}
+
+// A pillar with windows: 8 across and 16 down are one tile of the texture.
+void tower(g3d.Builder b, vec3.Vec3 foot, float height, float half) {
+    int first = b.vertices.len;
+    b.color(255, 255, 255);
+    pillar(b, foot, height, half);
+    float across = max(round(half / 2), 1) / 4;       // whole windows
+    float down = max(round(height / 3.5), 1) / 16;
+    float u = float(dice.next_int(0, 7)) / 8;
+    float v = float(dice.next_int(0, 15)) / 16;
+    float[] shades = [1.0, 0.7, 0.85, 0.85, 0.0];      // of the sides; the roof is dark
+    for (int side = 0; side < 5; side++) {
+        for (int i = 0; i < 4; i++) {
+            int at = first + (side * 4 + i) * 12;
+            b.vertices[at + 6] = u + float(side) / 8 + b.vertices[at + 6] * across;
+            b.vertices[at + 7] = v + b.vertices[at + 7] * down;
+            for (int k = 8; k < 11; k++) b.vertices[at + k] = shades[side];
+        }
     }
 }
 
@@ -350,6 +431,12 @@ void peak(g3d.Builder b, float x, float z, float radius, float height) {
         int shade = dice.next_int(34, 58);
         b.color(shade + 18, shade - 8, shade + 48);
         b.face(x + cos(a1) * radius, -5, z + sin(a1) * radius, x + cos(a0) * radius, -5, z + sin(a0) * radius, x, height, z);
+        // the top is the corner that is over the middle of the other two
+        for (int k = 0; k < 3; k++) {
+            int at = b.vertices.len - 36 + k * 12;
+            b.vertices[at + 6] = float(i) * 0.3 + (k == 0 ? 0.0 : k == 1 ? 2.0 : 1.0);
+            b.vertices[at + 7] = k == 2 ? 0.0 : 2.0;
+        }
     }
 }
 
@@ -467,7 +554,7 @@ void draw_ship(race.Ship s, float dt) {
     // a new ship flickers
     if (s.shield_time > 0 && s.energy < 0.7 && s.ahead < 70 && int(clock * 16) % 2 == 0) return;
     spline.Frame f = attitude(s);
-    g3d.draw(l.hull, placed(f.pos, f.forward, f.up), lit);
+    g3d.draw(l.hull, placed(f.pos, f.forward, f.up), plated);
 
     // flames: cones, point backwards
     vec3.Vec3 back = f.forward.negated();
@@ -609,7 +696,8 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
     g3d.ambient(120, 105, 175, 1);
     lamps(watched);
 
-    g3d.draw(land, g3d.at(cam.x, 0, cam.z), g3d.material(26, 14, 46));
+    // the ground goes with the camera, in steps of its texture so that this lies still
+    g3d.draw(land, g3d.at(floor(cam.x / LAND_TILE) * LAND_TILE, 0, floor(cam.z / LAND_TILE) * LAND_TILE), plain);
     // lines on the ground, near the camera; they move in steps of a cell
     float cell = 60;
     float gx = floor(cam.x / cell) * cell;
@@ -619,10 +707,10 @@ void draw(gpu.Target view, g3d.Camera cam, int watched, float dt) {
         g3d.line(gx + d, 0.3, gz - 22 * cell, gx + d, 0.3, gz + 22 * cell, 170, 40, 150);
         g3d.line(gx - 22 * cell, 0.3, gz + d, gx + 22 * cell, 0.3, gz + d, 170, 40, 150);
     }
-    g3d.draw(mountains, g3d.Transform{}, lit);
-    g3d.draw(towers, g3d.Transform{}, lit);
+    g3d.draw(mountains, g3d.Transform{}, rocky);
+    g3d.draw(towers, g3d.Transform{}, facade);
     g3d.draw(windows, g3d.Transform{}, glow);
-    g3d.draw(road, g3d.Transform{}, lit);
+    g3d.draw(road, g3d.Transform{}, paved);
     g3d.draw(neon, g3d.Transform{}, glow);
     float pulse = 0.6 + 0.4 * sin(clock * 7);
     g3d.draw(speed_pads, g3d.Transform{}, shining(Tint{int(20 + 60 * pulse), int(150 + 100 * pulse), 255}));
@@ -728,4 +816,5 @@ void shutdown() {
         if (m != null) g3d.free_mesh(m);
     }
     for (Look l : looks) g3d.free_mesh(l.hull);
+    for (Texture t : painted) free_texture(t);
 }

@@ -103,7 +103,7 @@ examples/noise_fly/  an endless 3D landscape made of noise, streamed by spawned 
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
-examples/loderunner/  a Lode Runner style game (three levels, digging, guards)
+examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns, a playable keyboard, distortion, reverb
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)

@@ -6,7 +6,12 @@ A game can make its textures when it starts, and ship without image files. Three
 - [`loki:texture`](../API/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 
-`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile and as an endless plane.
+`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile and as an endless plane. These games paint everything they show:
+
+- `examples/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
+- `examples/daft` puts 16 tiles for its blocks together in one atlas.
+- `examples/speed` has nearly white textures for its track and ships, and colours them in the meshes.
+- `examples/sdl/game.loki` draws round planets with an `Alpha` layer, and tints them.
 
 ## A First Texture
 
