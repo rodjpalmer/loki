@@ -27,4 +27,4 @@ Uniform data is a `float[]` in std140 layout: `mat4` is 16 floats
 `float` still takes 4.
 
 `examples/3d/shaders/wave.vert` is a small example, and
-`loki/sdl3/shaders/mesh.*` are the shaders behind `sdl:g3d`.
+`loki/sdl3/shaders` has the shaders behind `sdl:g3d` and `sdl:effects`.

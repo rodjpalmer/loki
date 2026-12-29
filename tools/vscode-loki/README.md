@@ -26,5 +26,5 @@ powershell -ExecutionPolicy Bypass -File tools\vscode-loki\build-vsix.ps1
 Install the generated `.vsix` in VS Code via **Extensions → `...` → Install from VSIX...**, or:
 
 ```bash
-code --install-extension tools/vscode-loki/loki-language-0.4.3.vsix
+code --install-extension tools/vscode-loki/loki-language-0.4.4.vsix
 ```

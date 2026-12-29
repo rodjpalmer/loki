@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (57) | 57 | 57 | 57 | 57 | 57 |
-| Programs (42) | 34 | 34 | 18 | 34 | 34 |
+| Programs (43) | 34 | 34 | 18 | 34 | 34 |
 
 ## Numbers
 
@@ -125,6 +125,7 @@ How many work:
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes | yes |
+| `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/files/files.loki` | yes | yes | yes | yes | yes |
 | `examples/hello/hello.loki` | yes | yes | yes | yes | yes |
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | yes | yes |

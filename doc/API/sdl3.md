@@ -4,7 +4,7 @@ Everything here is available in every script with **no import**: the runner and 
 `loki_sdl3.register(vm)` add it as a prelude before loading your code. The module versions of this
 library live behind prefixes — see [sdl:input](sdl_input.md), [sdl:gamepad](sdl_gamepad.md),
 [sdl:audio](sdl_audio.md), [sdl:desktop](sdl_desktop.md), [sdl:files](sdl_files.md),
-[sdl:gpu](sdl_gpu.md) and [sdl:g3d](sdl_g3d.md).
+[sdl:gpu](sdl_gpu.md), [sdl:g3d](sdl_g3d.md) and [sdl:effects](sdl_effects.md).
 
 Source of truth: `CORE_PRELUDE` in [`loki/sdl3/core.odin`](../../loki/sdl3/core.odin).
 
@@ -157,6 +157,9 @@ Textures from the recipes of [`loki:texture`](texture.md) and [`std:shiny`](std.
 | `Texture! image(texture.Recipe r, int w, int h)` | one picture |
 | `Texture! tile(texture.Recipe r, int size)` | repeats without a seam. Has mipmaps |
 | `Texture! chunk(texture.Recipe r, int cx, int cy, int size)` | a piece of an endless plane. Has mipmaps and doesn't repeat |
+| `Maps! maps(texture.Recipe r, int size)` | the same as `tile`, as three textures for `g3d.mapped`: `.color`, `.normal` and `.glow`. See [HOWTO — 3D effects](../HOWTO/3d-effects.md) |
+| `Maps! maps_of(texture.Maps m, bool repeats)` | the same from pictures made before. `repeats`: false for chunks |
+| `void free_maps(Maps m)` | |
 | `Texture! of(texture.Image i)` | a picture made before, perhaps in another thread |
 | `void! update(Texture t, texture.Image i)` | a new picture of the same size in an old texture |
 

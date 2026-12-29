@@ -39,6 +39,19 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | `float specular`, `float shininess` | highlight strength 0..1, and size from 8 broad to 128 tight (32) |
 | `bool wireframe` | |
 
+### Effects of a Material
+
+All are off when left at 0. A material that uses none of them is drawn by the same shader as ever and costs nothing more. How to use them: [HOWTO — 3D effects](../HOWTO/3d-effects.md).
+
+| More of `g3d.Material` | Notes |
+|---|---|
+| `Texture normal_map`, `float bump` | light falls on the surface as if it had this shape, and how strong that is (1). Green up, as in glTF and OpenGL. Its alpha says how shiny each place is: highlights and reflections |
+| `Texture glow_map`, `float glow` | what shines by itself, and how bright (1 with a map). `glow` without a map makes all of the material shine in its own colour |
+| `float reflect` | how much it reflects, 0 to 1. More at a flat angle. Reflects what `environment` gives, or else the sky colour of `begin` |
+| `float blur` | of the reflections, 0 to 1 |
+| `Texture mirror` | reflects this instead, on flat ground: the `.texture` of a target that `begin_mirror` has drawn |
+| `float slide_u`, `float slide_v` | moves the normal and glow maps over the surface, 1 being the whole picture. Two copies of the normal map cross then, as waves do |
+
 `g3d.Mesh` has `vertices` and `triangles`, which are counts.
 
 `g3d.Model` holds `ModelPart[] parts`, where each `g3d.ModelPart` has `string name`, `Mesh mesh`, and `Material material`.
@@ -47,6 +60,7 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 |---|---|
 | `Material material(int r, int g, int b)` | lit and opaque, with a little shine |
 | `Material textured(Texture t)` | from a file, a canvas, or [generated](../HOWTO/generated-textures.md). `mipmap_texture` keeps it calm far away |
+| `Material mapped(Texture color, Texture normal, Texture glow = null)` | with a normal and a glow map, from files or [`textures.maps`](sdl3.md#generated-textures). Any of them can be `null` |
 | `Transform at(float x, float y, float z)` | |
 | `Transform facing(float x, float y, float z, float dx, float dy, float dz, float ux = 0, float uy = 1, float uz = 0)` | turned so that its front points along `dx dy dz`, and its top as near to `ux uy uz` as that allows |
 
@@ -70,7 +84,7 @@ Centred on the origin.
 | `Mesh mesh(float[] vertices, int[] indices)` | your own: 12 floats a vertex, `x y z nx ny nz u v r g b a`, with colours 0..1 |
 | `Mesh! load_obj(string path)` | a Wavefront `.obj`; returns `.NotFound` / `.Invalid` on error |
 | `Mesh! load_gltf_mesh(string path)` | a glTF 2.0 (`.gltf`/`.glb`) flattened into one `Mesh` (with node world transforms and base-color tints baked in) |
-| `Model! load_gltf(string path)` | a glTF 2.0 (`.gltf`/`.glb`) preserving parts, PBR base colors, and embedded/external textures |
+| `Model! load_gltf(string path, bool maps = false)` | a glTF 2.0 (`.gltf`/`.glb`) preserving parts, PBR base colors, and embedded/external textures. With `maps` also its normal maps and what glows (emissive) |
 | `void draw_model(Model m, Transform t)` | draws all parts of a `Model` inside a `g3d` pass |
 | `void free_model(Model m)` | frees all part meshes in a `Model` |
 | `void free_mesh(Mesh m)` | |
@@ -106,6 +120,8 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 |---|---|
 | `void begin(gpu.Target t, Camera c, int r, int g, int b)` | clears to the colour |
 | `void begin_keep(gpu.Target t, Camera c)` | draws over what's there |
+| `void begin_mirror(gpu.Target t, Camera c, float height, int r, int g, int b)` | the scene as a flat mirror at this height shows it, for `.mirror` of a material. Draw the scene in it, then again in a pass of its own with the same camera. What is below the mirror is cut off, and what has this target as its mirror is left out |
+| `void environment(Texture panorama, float strength = 1, bool visible = false)` | what `.reflect` shows: a picture of the world all around, twice as wide as high, with the horizon in the middle. `mipmap_texture` it for `.blur`. `visible` also draws it as the sky: then call it right after `begin` |
 | `void end()` | |
 | `void draw(Mesh m, Transform t, Material mat)` | |
 | `void line(float x1, float y1, float z1, float x2, float y2, float z2, int r, int g, int b)` | |
@@ -115,7 +131,7 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 | `void point_light(float x, float y, float z, int r, int g, int b, float intensity, float range)` | up to 8 |
 | `void fog(int r, int g, int b, float start, float end)` | |
 
-The result is in the target: show it with `draw_texture(view.texture, ...)`.
+The result is in the target: show it with `draw_texture(view.texture, ...)`. [`sdl:effects`](sdl_effects.md) adds dust, rain and sparks to a pass, and bloom to the result.
 
 ## Positions and Matrices
 

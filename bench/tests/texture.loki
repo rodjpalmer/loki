@@ -109,3 +109,44 @@ test "changed recipes" {
     assert(r.layers.len == n && more.layers.len == n + 1 && more.relief == r.relief);
     assert(!same(texture.tile(r, 32), texture.tile(more, 32)));
 }
+test "maps: colour without light, heights as directions" {
+    texture.Recipe r = texture.Recipe{ .relief = 1, .layers = [
+        texture.Layer{ .colors = [0x808080] },
+        texture.Layer{ .pattern = .Dots, .across = 1, .width = 0.6, .soft = 0.3, .bare = true, .height = 0.3 },
+    ] };
+    texture.Maps m = texture.tile_maps(r, 32);
+    assert(m.color.color(9, 9) == 0x808080 && m.color.color(22, 22) == 0x808080);
+    assert(m.normal.color(0, 0) == 0x8080FF && m.normal.alpha(0, 0) == 255);
+    // left of the bump it faces left, right of it right; above it up, which is more green
+    int left = m.normal.color(8, 16);
+    int right = m.normal.color(23, 16);
+    int top = m.normal.color(16, 8);
+    int bottom = m.normal.color(16, 23);
+    assert((left >> 16) < 120 && (right >> 16) > 136 && iabs(((left >> 8) & 255) - 128) < 4);
+    assert(((top >> 8) & 255) > 136 && ((bottom >> 8) & 255) < 120);
+    assert(m.glow.color(16, 16) == 0);
+}
+test "maps: what shines, and what doesn't reflect" {
+    texture.Layer half = texture.Layer{ .pattern = .Checker, .across = 2, .invert = true };
+    texture.Recipe r = texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [0xFF8000], .glow = 0.5 },
+        half with { colors = [0x202020], dull = 0.5 },           // covers the light of the layer below
+        half with { invert = false, bare = true, dull = 1 },
+        half with { invert = false, bare = true, dull = -1 },    // and gives it back
+    ] };
+    texture.Maps m = texture.tile_maps(r, 8);
+    assert(m.color.color(1, 1) == 0xFF8000 && m.glow.color(1, 1) == 0x804000 && m.normal.alpha(1, 1) == 255);
+    assert(m.color.color(5, 1) == 0x202020 && m.glow.color(5, 1) == 0 && m.normal.alpha(5, 1) == 128);
+    // glow and dull change nothing in an ordinary picture, and without a relief the colours are the same
+    assert(m.color.rgba == texture.tile(r, 8).rgba);
+}
+test "maps have no seam, and chunks of them fit" {
+    for (shiny.Named n : shiny.all(3)) {
+        if (n.name == "xor" || n.name == "dithered") continue;
+        texture.Maps m = texture.tile_maps(n.recipe, 48);
+        for (texture.Image t : [m.color, m.normal, m.glow]) assert(seamless(t, false) && seamless(t, true), n.name);
+    }
+    texture.Image wide = texture.image_maps(shiny.stone(), 64, 32).normal;
+    texture.Image b = texture.chunk_maps(shiny.stone(), 1, 0, 32).normal;
+    for (int y = 0; y < 32; y++) assert(apart(wide, 32, y, b, 0, y) <= 3);
+}

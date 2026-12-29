@@ -65,7 +65,7 @@ An image to draw into, with a depth buffer. `msaa` is 1, 2, 4 or 8. `texture` is
 | Signature | Notes |
 |---|---|
 | `Target! create_target(int w, int h, int msaa)` | |
-| `Target! window_target(int msaa)` | follows the window's size in pixels |
+| `Target! window_target(int msaa, float scale = 1)` | follows the window's size in pixels, times `scale`: 0.5 is quicker and less sharp |
 | `void! resize_target(Target t, int w, int h)` | |
 | `void free_target(Target t)` | |
 

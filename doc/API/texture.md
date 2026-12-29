@@ -13,12 +13,21 @@ Ready-made recipes (stone, bricks, rust, neon...) are in [`std:shiny`](std.md#st
 | `Image image(Recipe r, int w, int h)` | one picture. Its height is one tile; a wider one shows more of the plane |
 | `Image tile(Recipe r, int size)` | `size` x `size` pixels that repeat without a seam |
 | `Image chunk(Recipe r, int cx, int cy, int size)` | a piece of an endless plane. It fits to its neighbours, `cx + 1` and so on |
+| `Maps image_maps(Recipe r, int w, int h)`, `Maps tile_maps(Recipe r, int size)`, `Maps chunk_maps(Recipe r, int cx, int cy, int size)` | the same recipe for a surface that shaders light, painted once |
 
 The same recipe always gives the same picture. Large pictures are painted by several threads.
 
 `Ramp`, `Radial`, `Conic` and `Xor` start again at every tile, so with most settings you see where. All other patterns have no seam, except a `Custom` one that isn't made to repeat.
 
 `texture.Image` has `int w, h` and `binary rgba` (4 bytes a pixel, from the top left), `int color(int x, int y)` as `0xRRGGBB` and `int alpha(int x, int y)`.
+
+`texture.Maps` has three of them, for `g3d.mapped`:
+
+| Field | Notes |
+|---|---|
+| `Image color` | without the painted light of the relief |
+| `Image normal` | the heights as directions, as steep as `relief` makes them look. Green is up, as in glTF. Alpha: how shiny the surface is |
+| `Image glow` | what shines by itself, on black |
 
 ## `texture.Recipe`
 
@@ -54,7 +63,9 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `float amount` | 1 | how much of the layer |
 | `bool mask` | | isn't painted itself: the next layer shows only where this one is high. Several in a row count together |
 | `float height` | 0 | raises the surface where the value is high, for the relief. Negative cuts into it |
-| `bool bare` | | paints nothing: only its height counts |
+| `bool bare` | | paints nothing: only its height and `dull` count |
+| `float glow` | 0 | only in maps: it shines by itself where it is painted, this bright. Layers painted over it cover the light |
+| `float dull` | 0 | only in maps: takes away the shine where the value is high, 1 being all of it. Below 0 gives it back |
 | `fn(float, float) -> float custom` | | for `Pattern.Custom` |
 
 | `texture.Pattern` | Value |

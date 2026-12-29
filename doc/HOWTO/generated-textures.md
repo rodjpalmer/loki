@@ -140,7 +140,7 @@ bool frame(float dt) {
 }
 ```
 
-Relief is painted into the picture, with the light from the top left. It doesn't follow the lights of the scene.
+Relief is painted into the picture, with the light from the top left. It doesn't follow the lights of the scene. For relief that does, and for light that shines by itself, use `textures.maps` in place of `textures.tile`: see [3D effects](3d-effects.md).
 
 ## A World without End
 

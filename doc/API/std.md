@@ -265,7 +265,7 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 import "std:shiny";
 ```
 
-Recipes for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all.
+Recipes for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `circuits`, `neon_grid`, `windows` and `hologram` shine by themselves.
 
 | Signature | Notes |
 |---|---|
