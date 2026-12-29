@@ -14,11 +14,11 @@ For all steps:
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
-`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d`, `std:sprites`, `std:sfx` and `std:particles2d`, with a tune for each level written with `std:score`. This step is done.
+`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d`, `std:sprites`, `std:sfx` and `std:particles2d`, with a tune for each level written with `std:score`. This step is done, and most of the next: `std:tween`, `std:font` and `std:scene`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 
-- [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
+- [ ] `std:saves`: high scores, settings and save slots, over `loki:json`: a small helper that finds a place for the file, and gives a fresh one when it is missing or damaged. `examples/platformer` should keep its volumes and the best time of each level.
 
 ### Step 2: a roguelike
 

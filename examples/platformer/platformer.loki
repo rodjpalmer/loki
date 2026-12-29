@@ -4,7 +4,7 @@
 //
 //   A D / arrows     run                 Space / W / Up   jump (hold it: higher)
 //   J / X / click    shoot               S / Down         drop through a thin platform
-//   R  from the checkpoint again         1-4  a level     P  pause     M  music     Esc  quit
+//   R  from the checkpoint again         1-4  a level     P / Esc  pause and settings
 //   and a gamepad: stick or D-pad, South jumps, West or the right trigger shoots
 //
 // The rules are in play.loki, the levels in levels.loki and the music in tunes.loki. Save any of them while it runs.
@@ -16,6 +16,7 @@ import "std:font";
 import "std:mixer";
 import "std:particles2d";
 import "std:physics2d";
+import "std:scene";
 import "std:sfx";
 import "std:sprites";
 import "std:tween";
@@ -85,9 +86,16 @@ tween.Spring squash;            // how much taller the hero is: below 0 flat, af
 tween.Spring purse;             // the coins at the top jump,
 tween.Spring health;            // and the hearts
 tween.Tween title;              // where the name of the level is, 0 to 1 from the top
-bool paused;
-bool finished;
-bool quiet;                     // no music
+enum Place { Title, Game, Pause, End }
+scene.Stage<Place> stage;
+scene.Menu menu;                // of the place that is on, if it has one
+int next_level;                 // that the game begins with when it comes on
+int music = 8;                  // 0 to 10, as in the menus
+int sound = 8;
+bool leaving;
+float took;                     // seconds and coins of the levels that are done
+int got;
+int of_all;
 
 bool! init() {
     try window_open("Platformer", 1280, 720);
@@ -107,7 +115,7 @@ bool! init() {
     does.push("down", .LeftY);
     does.keys("again", [.R]);
     does.button("again", .Back);
-    does.keys("pause", [.P]);
+    does.keys("pause", [.P, .Escape]);
     does.button("pause", .Start);
     try paint();
     mixer.init();
@@ -118,7 +126,7 @@ bool! init() {
     time = tween.clock();
     font.Look bold = font.look() with { weight = 0.15, outline = 2, outline_color = 0x1c1a30, shadow = 2 };
     small = font.face(28, bold);
-    large = font.face(72, bold with { outline = 4, shadow = 5 }, "0123456789. PausedYou made it" + strings_of(levels.NAMES));
+    large = font.face(72, bold with { outline = 4, shadow = 5 }, "0123456789. PausedYou made itPlatformer" + strings_of(levels.NAMES));
     pops = tween.popups();
     pops.face = small;
     ouch = tween.flash();
@@ -126,7 +134,9 @@ bool! init() {
     purse = tween.spring(1, 4, 0.7);
     health = tween.spring(1, 4, 0.7);
     g = play.game();
-    begin(0);
+    stage = scene.stage<Place>(.Title, .Iris);
+    stage.color = 0x1c1a30;
+    if (stage.update(0)) enter();           // here, as a frame may come before the first tick
     return true;
 }
 
@@ -163,7 +173,6 @@ void begin(int level) {
     time.clear();
     squash.set(0);
     fx.land = g.land.tiles;
-    finished = false;
     told_at = clock;
     title = tween.tween(-0.1, 0.26, 0.5, .BackOut);
     tunes.play(level);
@@ -178,12 +187,79 @@ void begin(int level) {
 void tick() {
     float dt = 1.0 / 60;
     does.update(dt);
-    if (does.pressed("pause")) { paused = !paused; sfx.play(.Blip); }
-    mixer.set_paused(paused);
-    mixer.muffle(mixer.MUSIC, g.dead ? 0.7 : 0.0);
+    if (stage.update(dt)) enter();
+    mixer.set_paused(stage.now == .Pause);
+    mixer.muffle(mixer.MUSIC, stage.now == .Game && g.dead ? 0.7 : 0.0);
     mixer.update(dt);
-    if (paused) return;
-    if (finished) { clock += dt; if (does.pressed("jump")) begin(0); return; }
+    if (stage.now == .Game) { if (!stage.leaving) run(dt); return; }
+    if (stage.now != .Pause) { clock += dt; fx.update(dt); fly_over(dt); }
+    if (!stage.leaving) choose(dt);
+}
+
+// What is on the stage is new, and all is dark
+void enter() {
+    switch (stage.now) {
+        case .Title:
+            took = 0; got = 0; of_all = 0; g.deaths = 0;
+            begin(0);
+            menu = scene.menu(small);
+            menu.add("play", "Play");
+            menu.choice("level", "Level", levels.NAMES, next_level);
+            settings();
+            menu.add("quit", "Quit");
+        case .Game:
+            begin(next_level);
+        case .End:
+            tunes.play(0);
+            menu = scene.menu(small);
+            menu.add("title", "Continue");
+            next_level = 0;
+    }
+}
+void settings() {
+    menu.range("music", "Music", music, 0, 10);
+    menu.range("sound", "Sound", sound, 0, 10);
+}
+void pause() {
+    stage.open(.Pause);
+    menu = scene.menu(small);
+    menu.add("back", "Continue");
+    menu.add("again", "Start the level again");
+    settings();
+    menu.add("title", "Give up");
+    menu.open();                    // now, as Escape is still down
+    sfx.play(.Blip);
+}
+
+void choose(float dt) {
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause")) what = "back";
+    if (menu.moved) sfx.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    sfx.play(.Confirm);
+    switch (what) {
+        case "play":  next_level = menu.value("level"); stage.go(.Game);
+        case "again": next_level = g.level; stage.go(.Game);
+        case "title": stage.go(.Title);
+        case "quit":  leaving = true;
+        case "back":  stage.close(); does.take("jump", 1);      // what chose it is no jump
+        case "music": music = menu.value("music"); audio.fade_track(mixer.MUSIC, music / 8.0, 0.1);
+        case "sound":
+            sound = menu.value("sound");
+            for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, sound / 8.0);
+    }
+}
+
+// Behind the title: slowly along the level and back
+void fly_over(float dt) {
+    float wide = g.land.tiles.width();
+    cam.update(vec2.of(wide * (0.5 - 0.42 * cos(clock * 0.06)), g.land.tiles.height() * 0.4), vec2.zero(), dt);
+    stage.eye = vec2.of(0.5, 0.5);
+    if (stage.now == .End && rand() < 0.03) fx.burst(.Confetti, vec2.of(cam.pos.x + (rand() - 0.5) * 300, cam.pos.y - rand() * 80), 2);
+}
+
+void run(float dt) {
+    if (does.pressed("pause")) { pause(); return; }
     if (does.pressed("again") && !g.won) g.revive();
     dt = time.pass(dt);
     if (dt <= 0) return;
@@ -192,8 +268,9 @@ void tick() {
     play.Want want = play.Want{.move = does.value("move"), .hold = does.down("jump"), .fire = does.down("fire"), .down = does.down("down")};
     if (g.can_jump() && does.take("jump", 0.12)) want.jump = true;
     if (g.step(want, dt)) {
-        if (g.level + 1 < levels.ALL.len) begin(g.level + 1);
-        else { finished = true; told_at = clock; tunes.play(0); }
+        took += g.clock; got += g.coins; of_all += g.all_coins;
+        next_level = g.level + 1;
+        stage.go(next_level < levels.ALL.len ? Place.Game : Place.End);
     }
     for (play.News n : g.news) show(n);
     fx.update(dt);
@@ -257,24 +334,30 @@ bool frame(float dt) {
         does.event(ev);
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown) {
-            if (ev.key == .Escape) return false;
-            if (ev.key == .M) { quiet = !quiet; audio.fade_track(mixer.MUSIC, quiet ? 0.0 : 1.0, 0.3); }
             int n = int(ev.key) - int(Key.Num1);
-            if (n >= 0 && n < levels.ALL.len) begin(n);
+            if (n >= 0 && n < levels.ALL.len && stage.now == .Game) { next_level = n; stage.go(.Game); }
         }
     }
-    if (!paused) {
+    if (leaving) return false;
+    bool still = stage.now == .Pause;
+    if (!still) {
         pops.update(dt); ouch.update(dt); squash.update(dt); purse.update(dt); health.update(dt); title.update(dt);
         if (title.done && title.to > 0 && clock - told_at > 1.8) { title.curve = .BackIn; title.go(-0.1, 0.4); }
     }
-    float a = paused ? 1.0 : time.alpha(tick_alpha());
+    float a = still ? 1.0 : time.alpha(tick_alpha());
     v = cam.begin(window_width(), window_height(), a);
 
     draw_back();
     draw_tiles();
     draw_things(a);
     pops.draw(v);
-    draw_front();
+    if (stage.shows(.Game)) draw_front();
+    draw_menu();
+    if (stage.now == .Game) {
+        vec2.Vec2 eye = v.to_screen(g.hero.body.box.center());          // the circle closes around the hero
+        stage.eye = vec2.of(clamp(eye.x / v.w, 0, 1), clamp(eye.y / v.h, 0, 1));
+    }
+    stage.draw();
     present();
     return true;
 }
@@ -397,7 +480,7 @@ void draw_things(float a) {
         if (s.mine) { set_color(255, 240, 150, 255); put(p.x - 4, p.y - 1, 8, 2); }
         else { set_color(255, 96, 70, 255); dot(p.x, p.y, 3); set_color(255, 220, 180, 255); dot(p.x, p.y, 1.4); }
     }
-    if (!g.dead) draw_hero(vec2.lerp(g.hero.was, g.hero.body.box.center(), a));
+    if (!g.dead && stage.shows(.Game)) draw_hero(vec2.lerp(g.hero.was, g.hero.body.box.center(), a));
     fx.draw(v, a);
 }
 
@@ -435,10 +518,24 @@ void draw_front() {
     small.right(format("{:.1f}", g.clock), w - 24, 20);
 
     float mid = w / 2;
-    if (finished) {
-        large.center("You made it", mid, h * 0.32, 0xffec96);
-        small.center(does.label("jump") + " to play again", mid, h * 0.32 + 90);
-    } else if (paused) large.center("Paused", mid, h * 0.4);
-    else if (title.value > -0.09) large.center(format("{}. {}", g.level + 1, levels.NAMES[g.level]), mid, h * title.value);
-    if (g.level == 0 && !finished) small.center(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), mid, h - 40);
+    if (stage.now == .Pause) return;
+    if (title.value > -0.09) large.center(format("{}. {}", g.level + 1, levels.NAMES[g.level]), mid, h * title.value);
+    if (g.level == 0) small.center(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), mid, h - 40);
+}
+
+void draw_menu() {
+    float w = window_width();
+    float h = window_height();
+    float mid = w / 2;
+    if (stage.now == .Game) return;
+    set_color(16, 18, 40, stage.now == .Pause ? 150 : 90);
+    fill_rect(0, 0, w, h);
+    switch (stage.now) {
+        case .Title: large.center("Platformer", mid, h * 0.2 + sin(clock * 1.5) * 6, 0xffe26e);
+        case .Pause: large.center("Paused", mid, h * 0.2);
+        case .End:
+            large.center("You made it", mid, h * 0.2, 0xffec96);
+            small.center(format("{:.1f} seconds,  {} of {} coins,  {}", took, got, of_all, g.deaths == 0 ? "never died" : g.deaths == 1 ? "died once" : format("died {} times", g.deaths)), mid, h * 0.2 + 100);
+    }
+    menu.draw(mid, h * 0.45);
 }

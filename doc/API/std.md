@@ -22,6 +22,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
 | [`std:particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
@@ -718,6 +719,40 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprit
 | `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(fn(int) -> int f)` | all hues turned, 0 to 1; one colour; your own |
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
+
+## `std:scene`
+
+```c
+import "std:scene";
+```
+
+Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../HOWTO/scenes-and-menus.md). Example: `examples/platformer`. Only drawing needs a window.
+
+| `Stage<T>`, from `stage<T>(T first, Cover cover = .Fade)`, with an `enum` of yours for `T` | Notes |
+|---|---|
+| `bool update(float dt)` | true once when a new one comes on, and at the start: set it up then |
+| `void go(T to)` | fades out, and in again. The same one: from its beginning |
+| `void open(T top)`, `close()` | one on top of the other, without a fade |
+| `T now`, `bool shows(T what)` | the one on top; also those below it |
+| `bool leaving`, `float dark`, `age` | during a fade out; how much is covered, 0 to 1; seconds since `now` came on |
+| `void draw()` | the fade. After everything else |
+| `float seconds`, `Cover cover`, `int color`, `Vec2 eye` | of each half (0.35); `Fade`, `Iris`, `Wipe`; `0xRRGGBB`; where the iris closes, as a part of the window |
+
+| `Menu`, from `menu(font.Face face, int pad = 0)` | Notes |
+|---|---|
+| `Entry add(string id, string text)` | to press |
+| `Entry range(string id, string text, int value, int least, int most)` | a number |
+| `Entry onoff(string id, string text, bool on)` | off or on |
+| `Entry choice(string id, string text, string[] choices, int value = 0)` | one of several |
+| `string update(float dt)` | the `id` that was pressed or changed, `"back"`, or `""` |
+| `int value(string id)`, `bool on(string id)`, `Entry entry(string id)` | |
+| `void open()` | before it shows again: the first entry, and keys that are down don't count. The first `update` does it, if you don't |
+| `void draw(float x, float y, float alpha = 1)`, `float height()` | `x`: the middle, `y`: the top |
+| `bool moved`, `int at` | another entry was chosen in the last update; which one is, or -1 |
+| `int color`, `chosen`, `grey`, `float line` | `0xRRGGBB`; pixels from one entry to the next |
+| `actions.Map does` | its keys: "up", "down", "less", "more", "ok", "back", "click" |
+
+`Entry`: `string id`, `text`, `int value`, `bool off` (grey, can't be chosen), `string[] choices`.
 
 ## `std:font`
 

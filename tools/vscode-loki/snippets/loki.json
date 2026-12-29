@@ -665,6 +665,28 @@
     ],
     "description": "std:particles2d: bursts of sparks, dust, smoke..."
   },
+  "stage": {
+    "prefix": "stage",
+    "body": [
+      "enum Place { Title, Game, Pause, Over }",
+      "scene.Stage<Place> stage = scene.stage<Place>(.Title, .${1|Fade,Iris,Wipe|});",
+      "// tick():  if (stage.update(dt)) enter(stage.now);",
+      "// frame(): stage.draw();   last$0"
+    ],
+    "description": "std:scene: title, game, pause, over, with fades"
+  },
+  "menu": {
+    "prefix": "menu",
+    "body": [
+      "scene.Menu ${1:menu} = scene.menu(font.face(${2:26}));",
+      "${1:menu}.add(\"play\", \"Play\");",
+      "${1:menu}.range(\"music\", \"Music\", 8, 0, 10);",
+      "switch (${1:menu}.update(dt)) {",
+      "    case \"play\": $0",
+      "}"
+    ],
+    "description": "std:scene: a menu for keys, mouse and gamepad"
+  },
   "font": {
     "prefix": "font",
     "body": [
@@ -736,7 +758,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:weapons,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:tween,std:font,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx,std:particles2d|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:weapons,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:tween,std:font,std:scene,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx,std:particles2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

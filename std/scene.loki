@@ -1,0 +1,296 @@
+// std:scene - title, game, pause, game over: which one is on, fades between them, and menus.
+//
+//     import "std:scene";
+//     enum Place { Title, Game, Pause, Over }
+//     scene.Stage<Place> stage = scene.stage<Place>(.Title);
+//     scene.Menu menu = scene.menu(font.face(30));
+//     menu.add("play", "Play");
+//     menu.range("music", "Music", 8, 0, 10);
+//     menu.add("quit", "Quit");
+//     ...
+//     if (stage.update(dt)) enter(stage.now);              // in tick(): true when a new one comes on
+//     if (stage.now == .Title) switch (menu.update(dt)) {  // which entry was chosen or changed
+//         case "play":  stage.go(.Game);                   // fades out, and in again
+//         case "music": audio.channel_volume(mixer.MUSIC, menu.value("music") / 10.0);
+//     }
+//     ...
+//     if (stage.shows(.Game)) draw_game();                 // also while the pause is on top of it
+//     if (stage.now == .Title) menu.draw(window_width() / 2, 300);
+//     stage.draw();                                        // last: the fade
+//
+// stage.open(.Pause) puts one on top at once, and close() takes it away again.
+// Only drawing needs a window.
+
+import "actions";
+import "font";
+import "tween";
+import "vec2";
+
+// --- which one is on ------------------------------------------------------------------------
+
+// Fade: darker and darker. Iris: a circle that closes. Wipe: from the left to the right.
+enum Cover { Fade, Iris, Wipe }
+
+class Stage<T> {
+    T now;                      // the one on top: it gets the input
+    T[] under;                  // those that wait below it
+    float age;                  // seconds since `now` came on
+    float seconds;              // of a fade out, and of the one in after it (0.35)
+    Cover cover;
+    int color;                  // of the fade: 0xRRGGBB
+    vec2.Vec2 eye;              // where the iris closes, as a part of the window: 0.5, 0.5 is the middle
+
+    float dark;                 // 0: nothing is covered, 1: everything
+    bool leaving;               // a fade out: better take no input
+    T next;
+    bool fresh;
+
+    // To another one, or to the same from its beginning. Everything on the stack goes.
+    // While it is already on its way somewhere, nothing happens.
+    void go(T to) {
+        if (leaving) return;
+        next = to; leaving = true;
+    }
+    // On top of the one that is on, without a fade: a pause, an inventory
+    void open(T top) {
+        if (leaving) return;
+        under.push(now); now = top; age = 0;
+    }
+    void close() {
+        if (leaving || under.len == 0) return;
+        now = under[under.len - 1];
+        under.remove(under.len - 1);
+        age = 0;
+    }
+    // On, or below the one that is
+    bool shows(T what) {
+        if (now == what) return true;
+        for (T u : under) if (u == what) return true;
+        return false;
+    }
+    // True once when go() has got there, and at the very start: now set it up. Everything is dark then.
+    // If you call it in tick(), do so once in init() too: a frame may come before the first tick.
+    bool update(float dt) {
+        age += dt;
+        if (fresh) { fresh = false; return true; }
+        float step = seconds > 0 ? dt / seconds : 1.0;
+        if (!leaving) { dark = max(dark - step, 0); return false; }
+        dark = min(dark + step, 1);
+        if (dark < 1) return false;
+        now = next; under = []; leaving = false; age = 0;
+        return true;
+    }
+
+    void draw() {
+        if (dark <= 0) return;
+        float w = window_width();
+        float h = window_height();
+        int r = color >> 16 & 255;
+        int g = color >> 8 & 255;
+        int b = color & 255;
+        set_color(r, g, b, 255);
+        if (dark >= 1) { fill_rect(0, 0, w, h); return; }
+        switch (cover) {
+            case .Fade:
+                set_color(r, g, b, int(dark * 255));
+                fill_rect(0, 0, w, h);
+            case .Wipe:
+                if (leaving) fill_rect(0, 0, w * dark, h); else fill_rect(w * (1 - dark), 0, w * dark, h);
+            case .Iris:
+                float x = eye.x * w;
+                float y = eye.y * h;
+                float far = max(x, w - x);
+                float high = max(y, h - y);
+                float open = (1 - dark) * sqrt(far * far + high * high);
+                const float ROW = 4;
+                for (float top = 0; top < h; top += ROW) {
+                    float dy = top + ROW / 2 - y;
+                    float half = open * open - dy * dy;
+                    if (half <= 0) { fill_rect(0, top, w, ROW); continue; }
+                    half = sqrt(half);
+                    if (x - half > 0) fill_rect(0, top, x - half, ROW);
+                    if (x + half < w) fill_rect(x + half, top, w - x - half, ROW);
+                }
+        }
+    }
+}
+Stage<T> stage<T>(T first, Cover cover = .Fade) {
+    return Stage<T>{.now = first, .next = first, .under = [], .seconds = 0.35, .cover = cover, .eye = vec2.of(0.5, 0.5), .dark = 1, .fresh = true};
+}
+
+// --- menus ----------------------------------------------------------------------------------
+
+enum Kind { Press, Switch, Range, Choice }
+
+class Entry {
+    string id;                  // what update() gives back
+    string text;
+    Kind kind;
+    int value;                  // Switch: 0 or 1. Choice: which one
+    int least, most;
+    string[] choices;
+    bool off;                   // grey, and can't be chosen
+    float left, top, right, bottom;     // where it was drawn, for the mouse
+}
+
+class Menu {
+    Entry[] entries;
+    int at;                     // the one that is chosen now
+    bool moved;                 // in the last update: for a sound
+    font.Face face;
+    int color, chosen, grey;    // 0xRRGGBB
+    float line;                 // from one entry to the next, in pixels
+    actions.Map does;           // "up", "down", "less", "more", "ok", "back", "click": may be changed
+    fn() -> vec2.Vec2 pointer;  // where the mouse is
+
+    tween.Spring jump;          // of the chosen one
+    vec2.Vec2 mouse_was;
+    bool ready;
+
+    Entry add(string id, string text) { return put(Entry{.id = id, .text = text, .kind = .Press}); }
+    Entry onoff(string id, string text, bool on) {
+        return put(Entry{.id = id, .text = text, .kind = .Switch, .value = on ? 1 : 0, .most = 1, .choices = ["off", "on"]});
+    }
+    Entry range(string id, string text, int value, int least, int most) {
+        return put(Entry{.id = id, .text = text, .kind = .Range, .value = imax(least, imin(value, most)), .least = least, .most = most});
+    }
+    Entry choice(string id, string text, string[] choices, int value = 0) {
+        return put(Entry{.id = id, .text = text, .kind = .Choice, .value = value, .most = choices.len - 1, .choices = choices});
+    }
+    Entry put(Entry e) { entries.push(e); return e; }
+
+    Entry entry(string id) {
+        for (Entry e : entries) if (e.id == id) return e;
+        assert(false, "the menu has no entry " + id);
+        return null;
+    }
+    int value(string id) { return entry(id).value; }
+    bool on(string id) { return entry(id).value != 0; }
+
+    // Before it shows again: the first entry is chosen, and what is held down since before
+    // it came doesn't count until it is let go.
+    void open() {
+        ready = true;
+        at = -1;
+        step(1);
+        jump.set(1);
+        moved = false;
+        does.update(0);
+        mouse_was = pointer();
+    }
+
+    // Once a tick or a frame, while it shows. The id of the entry that was pressed or whose
+    // value has changed, "back" for Escape or East, or "".
+    string update(float dt) {
+        if (!ready) { open(); return ""; }
+        does.update(dt);
+        jump.update(dt);
+        int was = at;
+        string done = "";
+
+        vec2.Vec2 p = pointer();
+        int under = -1;
+        for (int i, Entry e : entries) if (!e.off && p.x >= e.left && p.x < e.right && p.y >= e.top && p.y < e.bottom) under = i;
+        // A mouse that lies still takes nothing away from the keys
+        if (under >= 0 && (p.x != mouse_was.x || p.y != mouse_was.y || does.pressed("click"))) at = under;
+        mouse_was = p;
+
+        if (again("up", dt)) step(-1);
+        if (again("down", dt)) step(1);
+        if (at >= 0) {
+            Entry e = entries[at];
+            if (does.pressed("click") && under == at) {
+                bool left = p.x < (e.left + e.right) / 2 + (e.right - e.left) / 4;      // the value is the right half
+                done = e.kind == .Range ? turn(e, left ? -1 : 1, false) : press(e);
+            }
+            else if (does.pressed("ok")) done = press(e);
+            else if (again("less", dt)) done = turn(e, -1, false);
+            else if (again("more", dt)) done = turn(e, 1, false);
+        }
+        if (done == "" && does.pressed("back")) done = "back";
+        moved = at != was;
+        if (moved || done != "" && done != "back") jump.kick(0.12);
+        return done;
+    }
+    string press(Entry e) {
+        if (e.kind == .Press) return e.id;
+        return e.kind == .Range ? "" : turn(e, 1, true);
+    }
+    // `round`: after the last comes the first
+    string turn(Entry e, int by, bool round) {
+        if (e.kind == .Press) return "";
+        int v = e.value + by;
+        if (v > e.most) v = round || e.kind == .Choice ? e.least : e.most;
+        if (v < e.least) v = e.kind == .Choice ? e.most : e.least;
+        if (v == e.value) return "";
+        e.value = v;
+        return e.id;
+    }
+    void step(int by) {
+        for (int i = 0; i < entries.len; i++) {
+            at = (at + by + entries.len) % entries.len;
+            if (!entries[at].off) return;
+        }
+        at = -1;                // all of them are off
+    }
+    // Pressed, or held for so long that it repeats
+    bool again(string name, float dt) {
+        if (does.pressed(name)) return true;
+        float held = does.held(name) - 0.4;
+        return held > 0 && int(held / 0.09) != int(max(held - dt, 0) / 0.09);
+    }
+
+    string shown(Entry e) { return e.kind == .Range ? format("{}", e.value) : e.choices[e.value]; }
+    float height() { return entries.len * line; }
+
+    // x: the middle, y: the top of the first entry
+    void draw(float x, float y, float alpha = 1) {
+        float wide = 0;         // the widest, so that the mouse finds all of them alike
+        for (Entry e : entries) wide = max(wide, e.kind == .Press ? face.width(e.text) / 2 : face.width(e.text) + 24);
+        for (Entry e : entries) if (e.kind != .Press) wide = max(wide, widest(e) + 90);
+        wide += 24;
+        for (int i, Entry e : entries) {
+            float top = y + i * line;
+            bool now = i == at;
+            int c = e.off ? grey : now ? chosen : color;
+            float big = now ? jump.value : 1.0;
+            float text = top + (face.capital - face.capital * big) / 2;
+            if (e.kind == .Press) face.center(e.text, x, text, c, alpha, big);
+            else {
+                face.right(e.text, x - 24, text, c, alpha, big);
+                float mid = x + 54 + widest(e) / 2;
+                face.center(shown(e), mid, text, c, alpha, big);
+                if (now && (e.kind == .Choice || e.value > e.least)) face.center("←", mid - widest(e) / 2 - 28, top, c, alpha * 0.7);
+                if (now && (e.kind == .Choice || e.value < e.most)) face.center("→", mid + widest(e) / 2 + 28, top, c, alpha * 0.7);
+            }
+            float edge = (line - face.capital) / 2;
+            e.left = x - wide; e.right = x + wide; e.top = top - edge; e.bottom = e.top + line;
+        }
+    }
+    float widest(Entry e) {
+        if (e.kind == .Range) return max(face.width(format("{}", e.most)), face.width(format("{}", e.least)));
+        float w = 0;
+        for (string c : e.choices) w = max(w, face.width(c));
+        return w;
+    }
+}
+
+// `pad`: which gamepad
+Menu menu(font.Face face, int pad = 0) {
+    Menu m = Menu{.entries = [], .at = -1, .face = face, .color = 0xffffff, .chosen = 0xffe26e, .grey = 0x808898,
+                  .line = face == null ? 40.0 : face.capital * 2.1, .does = keys(pad), .jump = tween.spring(1, 5, 0.5)};
+    m.pointer = fn() -> vec2.Vec2 { return vec2.of(mouse_x(), mouse_y()); };
+    return m;
+}
+
+actions.Map keys(int pad = 0) {
+    actions.Map m = actions.map_of(pad);
+    m.keys("up", [.Up, .W]);          m.button("up", .Up);        m.push("up", .LeftY, -1);
+    m.keys("down", [.Down, .S]);      m.button("down", .Down);    m.push("down", .LeftY);
+    m.keys("less", [.Left, .A]);      m.button("less", .Left);    m.push("less", .LeftX, -1);
+    m.keys("more", [.Right, .D]);     m.button("more", .Right);   m.push("more", .LeftX);
+    m.keys("ok", [.Return, .Space]);  m.button("ok", .South);
+    m.keys("back", [.Escape]);        m.button("back", .East);
+    m.mouse_button("click", 1);
+    return m;
+}

@@ -1,0 +1,23 @@
+// Modules: scenes with fades, and menus: `std:scene`
+import "std:scene";
+enum Place { Title, Game, Pause }
+int probe() {
+    scene.Stage<Place> s = scene.stage<Place>(.Title);
+    for (int i = 0; i < 10; i++) s.update(0.1);
+    s.go(.Game);
+    int n = 0;
+    while (!s.update(0.1)) n++;
+    if (s.now != .Game || n < 2) return 1;
+    s.open(.Pause);
+    if (!s.shows(.Game) || s.now != .Pause) return 2;
+    s.close();
+    if (s.now != .Game) return 3;
+    scene.Menu m = scene.menu(null);
+    m.add("play", "Play");
+    m.does.key = fn(Key k) -> bool { return false; };
+    m.open();
+    m.does.key = fn(Key k) -> bool { return k == .Return; };
+    return m.update(0.1) == "play" ? 0 : 4;
+}
+
+int main() { return probe(); }

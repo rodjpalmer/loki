@@ -1,0 +1,130 @@
+// bench/tests/scene.loki - std:scene without a window:
+//   loki -test bench/tests/scene.loki
+import "std:scene";
+import "std:vec2";
+
+enum Place { Title, Game, Pause, Over }
+const float DT = 0.1;
+
+test "a fade out, the change, a fade in" {
+    scene.Stage<Place> s = scene.stage<Place>(.Title);
+    s.seconds = 0.5;
+    assert(s.now == .Title && s.dark == 1);
+    assert(s.update(DT) && !s.update(DT));              // the first one begins, too, in the dark
+    for (int i = 0; i < 10; i++) assert(!s.update(DT));
+    assert(s.dark == 0 && s.age > 1);
+    s.go(.Game);
+    s.go(.Over);                                        // too late
+    int until = 0;
+    while (!s.update(DT)) { until++; assert(s.now == .Title && s.leaving); }
+    assert(until >= 4 && until <= 5, format("{}", until));
+    assert(s.now == .Game && s.dark == 1 && s.age == 0 && !s.leaving);
+    s.update(DT);
+    assert(s.dark < 1);
+    s.go(.Game);                                        // from the beginning, before the fade in is over
+    bool began = false;
+    for (int i = 0; i < 6; i++) if (s.update(DT)) began = true;
+    assert(began && s.now == .Game);
+    s.seconds = 0;
+    s.go(.Over);
+    assert(s.update(DT) && s.now == .Over);
+}
+
+test "one on top of the other" {
+    scene.Stage<Place> s = scene.stage<Place>(.Game);
+    s.update(DT);
+    s.close();
+    assert(s.now == .Game);                             // there is none on top
+    s.open(.Pause);
+    assert(s.now == .Pause && s.shows(.Game) && s.shows(.Pause) && !s.shows(.Title) && !s.update(DT));
+    s.close();
+    assert(s.now == .Game && !s.shows(.Pause));
+    s.open(.Pause);
+    s.go(.Title);
+    s.open(.Over);                                      // not during a fade
+    assert(s.now == .Pause);
+    while (!s.update(DT)) {}
+    assert(s.now == .Title && !s.shows(.Game) && s.under.len == 0);
+}
+
+int held = 0;                   // the key that is down
+bool clicked = false;
+vec2.Vec2 mouse = {};
+scene.Menu menu() {
+    held = 0; clicked = false; mouse = vec2.of(-10, -10);
+    scene.Menu m = scene.menu(null);
+    m.does.key = fn(Key k) -> bool { return int(k) == held; };
+    m.does.mouse = fn(int b) -> bool { return clicked; };
+    m.pointer = fn() -> vec2.Vec2 { return mouse; };
+    m.add("play", "Play");
+    m.range("music", "Music", 2, 0, 3);
+    m.onoff("full", "Full screen", false);
+    m.choice("level", "Level", ["one", "two", "three"]);
+    m.add("quit", "Quit");
+    for (int i, scene.Entry e : m.entries) { e.left = 0; e.right = 100; e.top = i * 10; e.bottom = i * 10 + 10; }
+    return m;
+}
+string press(scene.Menu m, Key k) {
+    held = int(k);
+    string s = m.update(0.02);
+    held = 0;
+    m.update(0.02);
+    return s;
+}
+
+test "a menu with the keys" {
+    scene.Menu m = menu();
+    held = int(Key.Return);                             // held since before it came
+    assert(m.update(0.02) == "" && m.update(0.02) == "" && m.at == 0);
+    held = 0;
+    m.update(0.02);
+    assert(press(m, .Return) == "play");
+    assert(press(m, .Up) == "" && m.at == 4 && press(m, .Space) == "quit");
+    press(m, .Down); press(m, .Down);
+    assert(m.at == 1);
+    assert(press(m, .Right) == "music" && m.value("music") == 3);
+    assert(press(m, .Right) == "" && press(m, .Return) == "" && m.value("music") == 3);
+    press(m, .S);
+    assert(press(m, .Return) == "full" && m.on("full") && press(m, .Return) == "full" && !m.on("full"));
+    press(m, .S);
+    assert(press(m, .Left) == "level" && m.value("level") == 2 && press(m, .Right) == "level" && m.value("level") == 0);
+    assert(press(m, .Escape) == "back");
+    m.open();
+    assert(m.at == 0);
+}
+
+test "a key that is held repeats, and what is off is left out" {
+    scene.Menu m = menu();
+    m.entry("music").off = true;
+    m.open();
+    press(m, .Down);
+    assert(m.at == 2 && m.entries[m.at].id == "full");
+    held = int(Key.Down);
+    int moves = 0;
+    for (int i = 0; i < 50; i++) { m.update(0.02); if (m.moved) moves++; }      // a second
+    assert(moves >= 6 && moves <= 8, format("{}", moves));
+    for (scene.Entry e : m.entries) e.off = true;
+    held = 0;
+    m.open();
+    assert(m.at == -1 && press(m, .Return) == "" && press(m, .Down) == "");
+}
+
+test "a menu with the mouse" {
+    scene.Menu m = menu();
+    m.update(0.02);
+    mouse = vec2.of(50, 45);
+    assert(m.update(0.02) == "" && m.at == 4 && m.moved);
+    press(m, .Up);
+    assert(m.at == 3);                                  // it lies still: the keys have it
+    clicked = true;
+    assert(m.update(0.02) == "quit" && m.update(0.02) == "");
+    clicked = false; m.update(0.02);
+    mouse = vec2.of(95, 15); clicked = true;
+    assert(m.update(0.02) == "music" && m.value("music") == 3);
+    clicked = false; m.update(0.02);
+    mouse = vec2.of(55, 15); clicked = true;
+    assert(m.update(0.02) == "music" && m.value("music") == 2);
+    clicked = false; m.update(0.02);
+    mouse = vec2.of(500, 15); clicked = true;
+    assert(m.update(0.02) == "");                       // beside it
+}
