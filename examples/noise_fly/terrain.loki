@@ -36,13 +36,20 @@ class ChunkReq {
     TerrainConfig cfg;
 }
 
+struct PropCol {
+    float x, y, z;
+    float rad, h;
+    bool  is_tree;
+}
+
 class ChunkData {
-    int     gx;
-    int     gz;
-    int     lod;
-    int     gen_id;
-    float[] verts;
-    int[]   tris;            // non-empty for lod 0 (includes baked trees/boulders)
+    int       gx;
+    int       gz;
+    int       lod;
+    int       gen_id;
+    float[]   verts;
+    int[]     tris;          // non-empty for lod 0 (includes baked trees/boulders)
+    PropCol[] props;         // world-space tree & boulder colliders for lod 0
 }
 
 class MeshAcc {
@@ -333,6 +340,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
         .tris   = make_grid_tris(n),
         .vcount = vcount,
     };
+    PropCol[] props;
 
     int tree_thresh = int(clamp(cfg.tree_density * 21000.0, 0.0, 42000.0));
     for (int j = 2; j < n - 1; j += 2) {
@@ -358,6 +366,10 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float sc = 0.78 + float(hval % 500) / 700.0;
                 float sh = 0.82 + float((hval / 7) % 36) / 100.0;
                 acc.add_pine(lx + jx, h - 0.15, lz + jz, sc, sh);
+                props.push(PropCol{
+                    .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
+                    .rad = 1.35 * sc, .h = 4.65 * sc, .is_tree = true,
+                });
             } else if (hval > 59500 && slope < 0.44 && hn < 27.0) {
                 float rad = 0.95 + float(hval % 100) / 85.0;
                 float bh  = 0.75 + float((hval / 13) % 100) / 95.0;
@@ -365,11 +377,15 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float cg  = lerp(0.38, 0.44, m);
                 float cb  = lerp(0.28, 0.46, m);
                 acc.add_boulder(lx + jx, h - 0.15, lz + jz, rad, bh, cr, cg, cb);
+                props.push(PropCol{
+                    .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
+                    .rad = rad * 0.9, .h = bh, .is_tree = false,
+                });
             }
         }
     }
 
-    return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .verts = acc.verts, .tris = acc.tris};
+    return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .verts = acc.verts, .tris = acc.tris, .props = props};
 }
 
 void chunk_worker(MessageQueue io, Any state) {

@@ -77,14 +77,28 @@ int  last_cx  = -999999;
 int  last_cz  = -999999;
 bool force_map = true;
 
+// Crash / run score state
+bool   crashed     = false;
+string crash_cause = "";
+float  crash_time  = 0.0;
+float  shake_t     = 0.0;
+float  invuln_t    = 1.2;
+float  dist_flown  = 0.0;
+int    final_score = 0;
+int    best_score  = 0;
+float  crash_x     = 0.0;
+float  crash_y     = 0.0;
+float  crash_z     = 0.0;
+
 class Chunk {
-    int      gx, gz;
-    int      lod;
-    int      gen_id;
-    int      pending_gx, pending_gz, pending_lod, pending_gen;
-    bool     has_mesh;
-    bool     pending;
-    g3d.Mesh mesh;
+    int               gx, gz;
+    int               lod;
+    int               gen_id;
+    int               pending_gx, pending_gz, pending_lod, pending_gen;
+    bool              has_mesh;
+    bool              pending;
+    g3d.Mesh          mesh;
+    terrain.PropCol[] props;
 }
 
 struct CloudPuff {
@@ -147,6 +161,7 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.gen_id   = cd.gen_id;
     c.has_mesh = true;
     c.pending  = false;
+    c.props    = cd.props;
     if (cd.tris.len > 0) {
         c.mesh = g3d.mesh(cd.verts, cd.tris);
     } else if (cd.lod == 0) {
@@ -154,6 +169,93 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     } else {
         c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
     }
+}
+
+string check_prop_collision(float x, float y, float z) {
+    int cx = int(floor((x + terrain.TILE * 0.5) / terrain.TILE));
+    int cz = int(floor((z + terrain.TILE * 0.5) / terrain.TILE));
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int gx = cx + dx;
+            int gz = cz + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            if (!c.has_mesh || c.gx != gx || c.gz != gz || c.props.len == 0) continue;
+            for (terrain.PropCol p : c.props) {
+                if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
+                float r_eff = p.rad;
+                if (p.is_tree) {
+                    // Tapered pine-tree canopy radius from base to crown tip
+                    float h_frac = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
+                    r_eff = p.rad * lerp(1.05, 0.25, h_frac);
+                }
+                float hit_r = r_eff + 1.15;
+                float ddx = x - p.x;
+                float ddz = z - p.z;
+                if (ddx * ddx + ddz * ddz <= hit_r * hit_r) {
+                    return p.is_tree ? "PINE TREE" : "BOULDER";
+                }
+            }
+        }
+    }
+    return "";
+}
+
+void crash_ship(string cause, float vx, float vy, float vz) {
+    crashed     = true;
+    crash_cause = cause;
+    crash_time  = 0.0;
+    shake_t     = 0.70;
+    crash_x     = px;
+    crash_y     = py;
+    crash_z     = pz;
+    speed       = 0.0;
+    yaw_vel     = 0.0;
+    pitch_vel   = 0.0;
+    st.show_panel = false;
+
+    final_score = glider.ring_score + int(dist_flown * 0.25);
+    if (final_score > best_score) best_score = final_score;
+
+    print(format(
+        "CRASH ({})! Score: {}  (Rings: {} [+{}], Distance: {:.0f} m, Best: {})",
+        cause, final_score, glider.rings_passed, glider.ring_score, dist_flown, best_score
+    ));
+    print("Press SPACE to restart, or ESC to exit.");
+
+    glider.trigger_explosion(px, py, pz, vx, vy, vz);
+    sound.play_explosion();
+}
+
+void restart_flight() {
+    crashed     = false;
+    crash_cause = "";
+    crash_time  = 0.0;
+    shake_t     = 0.0;
+    invuln_t    = 1.2;
+    dist_flown  = 0.0;
+    final_score = 0;
+
+    glider.ring_score   = 0;
+    glider.rings_passed = 0;
+    glider.ring_combo   = 0;
+    glider.combo_timer  = 0.0;
+    glider.boost_burst  = 0.0;
+    glider.clear_explosion();
+    glider.clear_trail();
+
+    float gh = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+    py        = gh + 22.0;
+    prev_py   = py;
+    pitch     = 0.0;
+    pitch_vel = 0.0;
+    yaw_vel   = 0.0;
+    bank      = 0.0;
+    speed     = st.cruise_speed;
+    fov_cur   = 68.0;
+    force_map = true;
+    st.autopilot = false;
+
+    if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
 }
 
 void poll_ready_chunks() {
@@ -369,6 +471,11 @@ bool frame(float dt) {
                 return false;
             case .KeyDown:
                 if (ev.repeat) break;
+                if (crashed) {
+                    if (ev.key == Key.Escape) return false;
+                    if (ev.key == Key.Space)  restart_flight();
+                    break;
+                }
                 if (hud.wants_keyboard(st.show_panel) && ev.key != Key.Escape && ev.key != Key.O) break;
                 switch (ev.key) {
                     case .Escape: return false;
@@ -392,6 +499,10 @@ bool frame(float dt) {
         }
     }
 
+    if (crashed && gamepad.connected(0) && gamepad.down(0, gamepad.Button.South)) {
+        restart_flight();
+    }
+
     // Handle live terrain slider changes from the loki:ui drawer
     if (st.regen_requested) {
         st.regen_requested = false;
@@ -401,108 +512,158 @@ bool frame(float dt) {
         if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
     }
 
-    // --- Flight controls (flight-stick pitch: A=left, D=right, W/Up=dive, S/Down=climb) ---
-    float turn_in  = 0.0;
-    float pitch_in = 0.0;
-    bool boost = false;
-    bool brake = false;
-
-    if (!hud.wants_keyboard(st.show_panel)) {
-        if (key_down(Key.A) || key_down(Key.Left))  turn_in  -= 1.0;
-        if (key_down(Key.D) || key_down(Key.Right)) turn_in  += 1.0;
-        if (key_down(Key.W) || key_down(Key.Up))    pitch_in -= 1.0;
-        if (key_down(Key.S) || key_down(Key.Down))  pitch_in += 1.0;
-        boost = key_down(Key.LShift) || key_down(Key.RShift);
-        brake = key_down(Key.Space);
-    }
-
-    if (gamepad.connected(0)) {
-        float gx = gamepad.axis(0, gamepad.Axis.LeftX);
-        float gy = gamepad.axis(0, gamepad.Axis.LeftY);
-        float rx = gamepad.axis(0, gamepad.Axis.RightX);
-        if (abs(gx) > 0.12) turn_in  += gx;
-        if (abs(rx) > 0.12) turn_in  += rx;
-        if (abs(gy) > 0.12) pitch_in += gy;
-        if (gamepad.axis(0, gamepad.Axis.RightTrigger) > 0.25) boost = true;
-        if (gamepad.axis(0, gamepad.Axis.LeftTrigger)  > 0.25) brake = true;
-    }
-
-    if (abs(pitch_in) > 0.1) st.autopilot = false;
-
-    float target_yaw_vel = turn_in * 1.48;
-    if (st.autopilot && abs(turn_in) < 0.05) {
-        if (glider.rings_enabled && glider.rings.len > 0) {
-            // Scenic autopilot gently steers through the Sky Rings!
-            glider.SkyRing r0 = glider.rings[0];
-            float want_yaw = atan2(r0.x - px, -(r0.z - pz));
-            float diff = wrap(want_yaw - yaw + PI, 0.0, TAU) - PI;
-            target_yaw_vel = clamp(diff * 1.4, -0.95, 0.95);
-        } else {
-            target_yaw_vel = sin(clock * 0.17) * 0.24;
-        }
-    }
-    yaw_vel += (target_yaw_vel - yaw_vel) * clamp(step_dt * 4.8, 0.0, 1.0);
-    yaw += yaw_vel * step_dt;
-
-    float target_bank = clamp(yaw_vel * 0.48, -0.68, 0.68);
-    bank += (target_bank - bank) * clamp(step_dt * 5.2, 0.0, 1.0);
-
-    float target_speed = st.cruise_speed + glider.boost_burst * 24.0;
-    if (boost) target_speed = BOOST_SPEED + glider.boost_burst * 16.0;
-    if (brake) target_speed = 0.0;
-    speed += (target_speed - speed) * clamp(step_dt * 3.8, 0.0, 1.0);
-
-    float boost_ratio = clamp((speed - st.cruise_speed) / max(BOOST_SPEED - st.cruise_speed, 1.0), 0.0, 1.0);
-    float target_fov  = 68.0 + boost_ratio * 15.0;
-    fov_cur += (target_fov - fov_cur) * clamp(step_dt * 4.2, 0.0, 1.0);
-
     float fwd_x   = sin(yaw);
     float fwd_z   = -cos(yaw);
     float right_x = cos(yaw);
     float right_z = sin(yaw);
+    float boost_ratio = 0.0;
+    float ground_here = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
 
-    float ground_here  = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
-    float ground_ahead = max(terrain.terrain_height(px + fwd_x * 26.0, pz + fwd_z * 26.0, st.cfg), st.cfg.water_level);
-    float floor_y      = max(ground_here, ground_ahead * 0.88) + 4.8;
-
-    prev_py = py;
-    if (st.autopilot) {
-        float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
-        if (glider.rings_enabled && glider.rings.len > 0) {
-            desired_y = max(glider.rings[0].y, floor_y + 1.5);
-        }
-        float dy = desired_y - py;
-        float target_pitch = clamp(dy * 0.04, -0.38, 0.45);
-        pitch += (target_pitch - pitch) * clamp(step_dt * 2.8, 0.0, 1.0);
-        px += fwd_x * speed * step_dt;
-        pz += fwd_z * speed * step_dt;
-        py += dy * clamp(step_dt * 2.5, 0.0, 1.0);
+    if (crashed) {
+        crash_time += step_dt;
+        if (shake_t > 0.0) shake_t = max(shake_t - step_dt, 0.0);
+        glider.update_explosion(step_dt, st.cfg);
+        sound.update_crash(step_dt);
     } else {
-        float target_pv = pitch_in * 1.18;
-        pitch_vel += (target_pv - pitch_vel) * clamp(step_dt * 6.0, 0.0, 1.0);
-        if (abs(pitch_in) < 0.05) {
-            pitch *= (1.0 - clamp(step_dt * 0.32, 0.0, 1.0));
+        if (invuln_t > 0.0) invuln_t = max(invuln_t - step_dt, 0.0);
+
+        // --- Flight controls (flight-stick pitch: A=left, D=right, W/Up=dive, S/Down=climb) ---
+        float turn_in  = 0.0;
+        float pitch_in = 0.0;
+        bool boost = false;
+        bool brake = false;
+
+        if (!hud.wants_keyboard(st.show_panel)) {
+            if (key_down(Key.A) || key_down(Key.Left))  turn_in  -= 1.0;
+            if (key_down(Key.D) || key_down(Key.Right)) turn_in  += 1.0;
+            if (key_down(Key.W) || key_down(Key.Up))    pitch_in -= 1.0;
+            if (key_down(Key.S) || key_down(Key.Down))  pitch_in += 1.0;
+            boost = key_down(Key.LShift) || key_down(Key.RShift);
+            brake = key_down(Key.Space);
         }
-        pitch = clamp(pitch + pitch_vel * step_dt, -0.78, 0.78);
 
-        float cp = cos(pitch);
-        px += fwd_x * cp * speed * step_dt;
-        pz += fwd_z * cp * speed * step_dt;
-        py += sin(pitch) * speed * step_dt;
-
-        if (py < floor_y) {
-            py += (floor_y - py) * clamp(step_dt * 8.0, 0.0, 1.0);
-            if (pitch < 0.0) pitch *= 0.85;
+        if (gamepad.connected(0)) {
+            float gx = gamepad.axis(0, gamepad.Axis.LeftX);
+            float gy = gamepad.axis(0, gamepad.Axis.LeftY);
+            float rx = gamepad.axis(0, gamepad.Axis.RightX);
+            if (abs(gx) > 0.12) turn_in  += gx;
+            if (abs(rx) > 0.12) turn_in  += rx;
+            if (abs(gy) > 0.12) pitch_in += gy;
+            if (gamepad.axis(0, gamepad.Axis.RightTrigger) > 0.25) boost = true;
+            if (gamepad.axis(0, gamepad.Axis.LeftTrigger)  > 0.25) brake = true;
         }
-        py = clamp(py, st.cfg.water_level + 2.4, 118.0);
-    }
 
-    float dive_rate = (py - prev_py) / max(step_dt, 0.001);
-    if (glider.update_rings(step_dt, px, py, pz, yaw, st.cfg)) {
-        sound.play_ring_chime(glider.ring_combo);
+        if (abs(pitch_in) > 0.1) st.autopilot = false;
+
+        float target_yaw_vel = turn_in * 1.48;
+        if (st.autopilot && abs(turn_in) < 0.05) {
+            if (glider.rings_enabled && glider.rings.len > 0) {
+                // Scenic autopilot gently steers through the Sky Rings!
+                glider.SkyRing r0 = glider.rings[0];
+                float want_yaw = atan2(r0.x - px, -(r0.z - pz));
+                float diff = wrap(want_yaw - yaw + PI, 0.0, TAU) - PI;
+                target_yaw_vel = clamp(diff * 1.4, -0.95, 0.95);
+            } else {
+                target_yaw_vel = sin(clock * 0.17) * 0.24;
+            }
+        }
+        yaw_vel += (target_yaw_vel - yaw_vel) * clamp(step_dt * 4.8, 0.0, 1.0);
+        yaw += yaw_vel * step_dt;
+
+        float target_bank = clamp(yaw_vel * 0.48, -0.68, 0.68);
+        bank += (target_bank - bank) * clamp(step_dt * 5.2, 0.0, 1.0);
+
+        float target_speed = st.cruise_speed + glider.boost_burst * 24.0;
+        if (boost) target_speed = BOOST_SPEED + glider.boost_burst * 16.0;
+        if (brake) target_speed = 0.0;
+        speed += (target_speed - speed) * clamp(step_dt * 3.8, 0.0, 1.0);
+
+        boost_ratio = clamp((speed - st.cruise_speed) / max(BOOST_SPEED - st.cruise_speed, 1.0), 0.0, 1.0);
+        float target_fov  = 68.0 + boost_ratio * 15.0;
+        fov_cur += (target_fov - fov_cur) * clamp(step_dt * 4.2, 0.0, 1.0);
+
+        fwd_x   = sin(yaw);
+        fwd_z   = -cos(yaw);
+        right_x = cos(yaw);
+        right_z = sin(yaw);
+
+        ground_here        = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+        float ground_ahead = max(terrain.terrain_height(px + fwd_x * 26.0, pz + fwd_z * 26.0, st.cfg), st.cfg.water_level);
+        float floor_y      = max(ground_here, ground_ahead * 0.88) + 4.8;
+
+        float old_px = px;
+        float old_pz = pz;
+        prev_py = py;
+        float vx = 0.0;
+        float vy = 0.0;
+        float vz = 0.0;
+
+        if (st.autopilot) {
+            float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
+            if (glider.rings_enabled && glider.rings.len > 0) {
+                desired_y = max(glider.rings[0].y, floor_y + 1.5);
+            }
+            float dy = desired_y - py;
+            float target_pitch = clamp(dy * 0.04, -0.38, 0.45);
+            pitch += (target_pitch - pitch) * clamp(step_dt * 2.8, 0.0, 1.0);
+            vx = fwd_x * speed;
+            vz = fwd_z * speed;
+            vy = dy * 2.5;
+            px += vx * step_dt;
+            pz += vz * step_dt;
+            py += dy * clamp(step_dt * 2.5, 0.0, 1.0);
+        } else {
+            float target_pv = pitch_in * 1.18;
+            pitch_vel += (target_pv - pitch_vel) * clamp(step_dt * 6.0, 0.0, 1.0);
+            if (abs(pitch_in) < 0.05) {
+                pitch *= (1.0 - clamp(step_dt * 0.32, 0.0, 1.0));
+            }
+            pitch = clamp(pitch + pitch_vel * step_dt, -0.78, 0.78);
+
+            float cp = cos(pitch);
+            vx = fwd_x * cp * speed;
+            vy = sin(pitch) * speed;
+            vz = fwd_z * cp * speed;
+            px += vx * step_dt;
+            pz += vz * step_dt;
+            py = min(py + vy * step_dt, 118.0);
+        }
+
+        float step_dx = px - old_px;
+        float step_dz = pz - old_pz;
+        dist_flown += sqrt(step_dx * step_dx + step_dz * step_dz) * 10.0;
+
+        // Collision checks against land, water, pine trees & boulders
+        if (invuln_t <= 0.0) {
+            float h_ctr  = terrain.terrain_height(px, pz, st.cfg);
+            float h_nose = terrain.terrain_height(px + fwd_x * 1.35, pz + fwd_z * 1.35, st.cfg);
+            float h_lw   = terrain.terrain_height(px - right_x * 1.75, pz - right_z * 1.75, st.cfg);
+            float h_rw   = terrain.terrain_height(px + right_x * 1.75, pz + right_z * 1.75, st.cfg);
+            float land_h = max(max(h_ctr, h_nose), max(h_lw, h_rw));
+
+            if (py <= land_h + 0.55) {
+                py = max(land_h + 0.35, st.cfg.water_level + 0.35);
+                crash_ship("TERRAIN", vx, vy, vz);
+            } else if (py <= st.cfg.water_level + 0.45) {
+                py = st.cfg.water_level + 0.35;
+                crash_ship("WATER", vx, vy, vz);
+            } else {
+                string hit_prop = check_prop_collision(px, py, pz);
+                if (hit_prop != "") {
+                    crash_ship(hit_prop, vx, vy, vz);
+                }
+            }
+        }
+
+        if (!crashed) {
+            float dive_rate = (py - prev_py) / max(step_dt, 0.001);
+            if (glider.update_rings(step_dt, px, py, pz, yaw, st.cfg)) {
+                sound.play_ring_chime(glider.ring_combo);
+            }
+            glider.record_trail(px, py, pz, yaw, pitch, bank);
+            sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode);
+        }
     }
-    glider.record_trail(px, py, pz, yaw, pitch, bank);
-    sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode);
 
     request_missing_chunks(false);
     poll_ready_chunks();
@@ -515,7 +676,26 @@ bool frame(float dt) {
     float lz = fwd_z * cp;
 
     g3d.Camera cam;
-    if (st.chase_cam) {
+    if (crashed) {
+        float orbit = yaw + crash_time * 0.42;
+        float dist  = 19.0 + min(crash_time * 3.8, 12.0);
+        float sh_amp = shake_t * 1.8;
+        float sh_x = sin(clock * 62.0) * sh_amp;
+        float sh_y = cos(clock * 78.0) * sh_amp;
+        float cam_x = crash_x - sin(orbit) * dist + sh_x;
+        float cam_z = crash_z + cos(orbit) * dist;
+        float cam_gh = max(terrain.terrain_height(cam_x, cam_z, st.cfg), st.cfg.water_level);
+        cam = g3d.Camera{
+            .x   = cam_x,
+            .y   = max(crash_y + 8.5 + min(crash_time * 2.2, 6.0) + sh_y, cam_gh + 3.5),
+            .z   = cam_z,
+            .tx  = crash_x,
+            .ty  = crash_y + 2.0,
+            .tz  = crash_z,
+            .fov = 68.0,
+            .far = 480.0,
+        };
+    } else if (st.chase_cam) {
         float back = 10.5 + boost_ratio * 2.2;
         float up_off = 2.9 - pitch * 1.4;
         cam = g3d.Camera{
@@ -595,7 +775,7 @@ bool frame(float dt) {
     }
 
     // 4. 3rd-person glider + wingtip trails & Sky Rings
-    if (st.chase_cam) {
+    if (!crashed && st.chase_cam) {
         glider.draw_glider(px, py, pz, yaw, pitch, bank, boost_ratio);
     }
     glider.draw_rings(clock);
@@ -612,6 +792,11 @@ bool frame(float dt) {
         g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0},
         water_mat
     );
+
+    // Draw explosion FX after water so fireballs, shockwave & smoke stay vivid over lakes too
+    if (crashed) {
+        glider.draw_explosion();
+    }
 
     // 6. Multi-layer sunlit/shaded drifting cloud deck
     cloud_top_mat.r = int(cld_r);
@@ -649,15 +834,19 @@ bool frame(float dt) {
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
 
-    if (st.show_hud) {
-        hud.draw_aviator_hud(
-            step_dt, px, py, pz, yaw, pitch, bank, speed,
-            ground_here, shown_fps, sky_name(st.sky_mode),
-            st, cam, view, force_map
-        );
-        force_map = false;
+    if (crashed) {
+        hud.draw_crash_overlay(crash_cause, final_score, best_score, glider.rings_passed, dist_flown, crash_time);
+    } else {
+        if (st.show_hud) {
+            hud.draw_aviator_hud(
+                step_dt, px, py, pz, yaw, pitch, bank, speed,
+                ground_here, shown_fps, sky_name(st.sky_mode),
+                st, cam, view, force_map
+            );
+            force_map = false;
+        }
+        hud.draw_tuning_drawer(step_dt, st);
     }
-    hud.draw_tuning_drawer(step_dt, st);
 
     present();
     return true;

@@ -8,12 +8,17 @@ const int TR_WIND  = 0;
 const int TR_PAD1  = 1;
 const int TR_PAD2  = 2;
 const int TR_CHIME = 3;
+const int TR_BOOM  = 4;
+const int TR_SUB   = 5;
 
-bool audio_enabled = true;
-bool music_enabled = true;
-bool wind_started  = false;
-float chord_timer  = 0.5;
-int   chord_step   = 0;
+bool  audio_enabled = true;
+bool  music_enabled = true;
+bool  wind_started  = false;
+float chord_timer   = 0.5;
+int   chord_step    = 0;
+float boom_timer    = 0.0;
+float boom_sweep    = 0.0;
+bool  boom_echo     = false;
 
 void init() {
     // Track 0: continuous filtered wind rush (reacts live to airspeed & dives)
@@ -55,6 +60,35 @@ void init() {
     chime.volume  = 0.34;
     chime.reverb  = 0.55;
     audio.set_instrument(TR_CHIME, chime);
+
+    // Track 4: punchy broadband explosion roar (lowpass sweeps down over time)
+    audio.Instrument boom = audio.instrument(.Noise);
+    boom.osc2      = audio.osc(.Saw, 0.22, -24, 0.0);
+    boom.attack    = 0.004;
+    boom.decay     = 0.85;
+    boom.sustain   = 0.18;
+    boom.release   = 1.2;
+    boom.cutoff    = 1800.0;
+    boom.resonance = 0.30;
+    boom.drive     = 0.22;
+    boom.volume    = 0.40;
+    boom.reverb    = 0.55;
+    audio.set_instrument(TR_BOOM, boom);
+
+    // Track 5: warm sub-bass impact thud
+    audio.Instrument sub = audio.instrument(.Saw);
+    sub.osc2      = audio.osc(.Triangle, 0.45, -12, 3.0);
+    sub.osc3      = audio.osc(.Sine, 0.50, -24, 0.0);
+    sub.attack    = 0.004;
+    sub.decay     = 0.55;
+    sub.sustain   = 0.12;
+    sub.release   = 0.95;
+    sub.cutoff    = 420.0;
+    sub.resonance = 0.30;
+    sub.drive     = 0.18;
+    sub.volume    = 0.36;
+    sub.reverb    = 0.35;
+    audio.set_instrument(TR_SUB, sub);
 
     audio.reverb(0.72, 0.42, 0.32);
 
@@ -138,6 +172,59 @@ void play_ring_chime(int combo) {
     audio.release(TR_CHIME);
 }
 
+void play_explosion() {
+    if (!audio_enabled) return;
+    audio.channel_volume(TR_WIND, 0.0);
+    audio.channel_volume(TR_PAD1, 0.04);
+    audio.channel_volume(TR_PAD2, 0.04);
+
+    // Open filters at impact, then sweep down in update_crash()
+    audio.track_filter(TR_BOOM, 1800.0, 0.30);
+    audio.track_filter(TR_SUB,   420.0, 0.30);
+    audio.channel_volume(TR_BOOM, 0.42);
+    audio.channel_volume(TR_SUB,  0.38);
+
+    // Hold notes cleanly without clipping (released in update_crash)
+    audio.note(TR_BOOM, 48, 0.78);
+    audio.note(TR_SUB,  36, 0.72);
+    audio.note(TR_SUB,  24, 0.55);
+
+    boom_timer = 0.40;
+    boom_sweep = 1.5;
+    boom_echo  = true;
+}
+
+void update_crash(float dt) {
+    audio.channel_volume(TR_WIND, 0.0);
+    if (!audio_enabled) return;
+
+    if (boom_sweep > 0.0) {
+        boom_sweep = max(boom_sweep - dt, 0.0);
+        float t = 1.0 - boom_sweep / 1.5;
+        // Classic explosion downward filter sweep: crack -> roar -> low rumble
+        audio.track_filter(TR_BOOM, lerp(1800.0, 140.0, t * t), lerp(0.32, 0.18, t));
+        audio.track_filter(TR_SUB,  lerp(420.0,   75.0, t),     lerp(0.32, 0.20, t));
+
+        // Subtle secondary debris crackle ~0.09s after impact
+        if (boom_echo && t > 0.06) {
+            boom_echo = false;
+            audio.note(TR_BOOM, 43, 0.42);
+        }
+    }
+
+    if (boom_timer > 0.0) {
+        boom_timer -= dt;
+        if (boom_timer <= 0.0) {
+            audio.release(TR_BOOM);
+            audio.release(TR_SUB);
+        }
+    }
+}
+
+void silence_wind() {
+    audio.channel_volume(TR_WIND, 0.0);
+}
+
 bool toggle_audio() {
     audio_enabled = !audio_enabled;
     return audio_enabled;
@@ -157,4 +244,6 @@ void shutdown() {
     audio.release(TR_PAD1);
     audio.release(TR_PAD2);
     audio.release(TR_CHIME);
+    audio.release(TR_BOOM);
+    audio.release(TR_SUB);
 }

@@ -356,6 +356,58 @@ void draw_tuning_drawer(float dt, TuningState st) {
     ui_sync.sync(ui_ctx);
 }
 
+void draw_crash_overlay(string cause, int score, int best_score, int rings_passed, float dist_m, float crash_time) {
+    float ww = float(window_width());
+    float wh = float(window_height());
+    float cx = ww * 0.5;
+
+    // Brief warm orange flash right at impact (first 0.25s), then completely clear view of the explosion!
+    if (crash_time < 0.25) {
+        int fa = int((1.0 - crash_time / 0.25) * 115.0);
+        set_color(255, 160, 64, fa);
+        fill_rect(0.0, 0.0, ww, wh);
+    }
+
+    // Let the fireball, shockwave & tumbling debris play out unobstructed for 1.1s first!
+    if (crash_time < 1.10) return;
+
+    float fade = clamp((crash_time - 1.10) / 0.40, 0.0, 1.0);
+    int bg_a   = int(fade * 212.0);
+    int br_a   = int(fade * 220.0);
+
+    // Docked at bottom-center so the center crash site & rising smoke stay in full view
+    float pw = 450.0;
+    float ph = 148.0;
+    float px = cx - pw * 0.5;
+    float py = wh - ph - 26.0;
+
+    set_color(14, 16, 26, bg_a);
+    fill_rounded_rect(px, py, pw, ph, 12.0);
+    set_color(240, 88, 62, br_a);
+    draw_rounded_rect(px, py, pw, ph, 12.0, 2.0);
+
+    if (fade > 0.25) {
+        string title = format("SHIP DESTROYED  -  {}", cause);
+        float tw = float(char_count(title) * 8);
+        hud_text(title, cx - tw * 0.5, py + 16.0, 255, 118, 88);
+
+        string sc = format("FINAL SCORE: {}   |   BEST: {}", score, best_score);
+        float scw = float(char_count(sc) * 8);
+        hud_text(sc, cx - scw * 0.5, py + 48.0, 255, 226, 112);
+
+        string det = format("Rings: {}   |   Distance: {:.0f} m", rings_passed, dist_m);
+        float dw = float(char_count(det) * 8);
+        hud_text(det, cx - dw * 0.5, py + 76.0, 205, 218, 236);
+
+        set_color(140, 165, 200, int(fade * 75.0));
+        draw_line(px + 26.0, py + 104.0, px + pw - 26.0, py + 104.0);
+
+        string prompt = "[SPACE]  Restart Flight      |      [ESC]  Exit";
+        float prw = float(char_count(prompt) * 8);
+        hud_text(prompt, cx - prw * 0.5, py + 116.0, 238, 246, 255);
+    }
+}
+
 void shutdown() {
     if (map_tex != null) {
         free_texture(map_tex);

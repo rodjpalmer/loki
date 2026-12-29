@@ -21,6 +21,16 @@ class SkyRing {
     bool  passed;
 }
 
+class Debris {
+    float x, y, z;
+    float vx, vy, vz;
+    float yaw, pitch, roll;
+    float vyaw, vpitch;
+    float sx, sy, sz;
+    float age, max_age;
+    int   kind; // 0=red wing shard, 1=white hull, 2=canopy, 3=ember/spark, 4=smoke puff
+}
+
 // Glider meshes & materials
 g3d.Mesh     body_mesh;
 g3d.Mesh     wing_mesh;
@@ -37,16 +47,33 @@ g3d.Mesh     ring_mesh;
 g3d.Material ring_next_mat;
 g3d.Material ring_far_mat;
 
+// Explosion meshes & materials
+g3d.Mesh     boom_sphere;
+g3d.Mesh     shard_mesh;
+g3d.Material fire_mat;
+g3d.Material flash_mat;
+g3d.Material shock_mat;
+g3d.Material smoke_mat;
+
 TrailPt[] trail;
 int       trail_head = 0;
 
 SkyRing[] rings;
 bool      rings_enabled = true;
 int       ring_score    = 0;
+int       rings_passed  = 0;
 int       ring_combo    = 0;
 float     combo_timer   = 0.0;
 float     boost_burst   = 0.0;
 math.Rng  ring_rng;
+
+// Explosion state
+Debris[]  debris;
+bool      boom_active = false;
+float     boom_age    = 0.0;
+float     boom_x      = 0.0;
+float     boom_y      = 0.0;
+float     boom_z      = 0.0;
 
 void init() {
     body_mesh     = g3d.box(0.55, 0.34, 2.5);
@@ -75,6 +102,21 @@ void init() {
     ring_next_mat.unlit = true;
     ring_far_mat = g3d.material(255, 154, 19);
     ring_far_mat.a = 170;
+
+    boom_sphere = g3d.sphere(1.0, 16);
+    shard_mesh  = g3d.box(1.0, 1.0, 1.0);
+
+    fire_mat = g3d.material(255, 145, 36);
+    fire_mat.unlit = true;
+
+    flash_mat = g3d.material(255, 244, 180);
+    flash_mat.unlit = true;
+
+    shock_mat = g3d.material(255, 205, 96);
+    shock_mat.unlit = true;
+
+    smoke_mat = g3d.material(46, 42, 46);
+    smoke_mat.specular = 0.0;
 
     for (int i = 0; i < TRAIL_LEN; i++) trail.push(TrailPt{});
     ring_rng = math.rng(9001);
@@ -136,6 +178,7 @@ bool update_rings(float dt, float px, float py, float pz, float pyaw, terrain.Te
 
     if (d2 <= (next.radius + 1.8) * (next.radius + 1.8)) {
         ring_combo += 1;
+        rings_passed += 1;
         combo_timer = 7.0;
         ring_score += 100 * ring_combo;
         boost_burst = 1.0;
@@ -260,6 +303,191 @@ void draw_rings(float clock) {
     }
 }
 
+void clear_explosion() {
+    debris.clear();
+    boom_active = false;
+    boom_age = 0.0;
+}
+
+void trigger_explosion(float x, float y, float z, float vx, float vy, float vz) {
+    debris.clear();
+    boom_active = true;
+    boom_age = 0.0;
+    boom_x = x;
+    boom_y = y;
+    boom_z = z;
+
+    math.Rng r = math.rng(int(abs(x * 73.0 + z * 137.0)) + 19);
+
+    // 1. Tumbling ship fragments (red wings, white hull, dark canopy)
+    for (int i = 0; i < 22; i++) {
+        float ang = r.next_range(0.0, TAU);
+        float spd = r.next_range(10.0, 32.0);
+        int kind = i % 3;
+        float sx = (kind == 0) ? r.next_range(1.1, 2.2) : r.next_range(0.45, 1.05);
+        float sy = (kind == 0) ? 0.16 : r.next_range(0.28, 0.55);
+        float sz = r.next_range(0.55, 1.5);
+        debris.push(Debris{
+            .x = x + r.next_range(-0.8, 0.8),
+            .y = y + r.next_range(-0.3, 0.8),
+            .z = z + r.next_range(-0.8, 0.8),
+            .vx = vx * 0.25 + cos(ang) * spd,
+            .vy = max(vy * 0.2, 0.0) + r.next_range(8.0, 26.0),
+            .vz = vz * 0.25 + sin(ang) * spd,
+            .yaw = r.next_range(0.0, 360.0),
+            .pitch = r.next_range(0.0, 360.0),
+            .roll = r.next_range(0.0, 360.0),
+            .vyaw = r.next_range(-420.0, 420.0),
+            .vpitch = r.next_range(-380.0, 380.0),
+            .sx = sx, .sy = sy, .sz = sz,
+            .age = 0.0, .max_age = r.next_range(3.2, 5.2),
+            .kind = kind,
+        });
+    }
+
+    // 2. Fast glowing embers / sparks
+    for (int i = 0; i < 28; i++) {
+        float ang = r.next_range(0.0, TAU);
+        float spd = r.next_range(14.0, 42.0);
+        float sz  = r.next_range(0.32, 0.68);
+        debris.push(Debris{
+            .x = x, .y = y, .z = z,
+            .vx = vx * 0.18 + cos(ang) * spd,
+            .vy = r.next_range(6.0, 28.0),
+            .vz = vz * 0.18 + sin(ang) * spd,
+            .sx = sz, .sy = sz, .sz = sz,
+            .age = 0.0, .max_age = r.next_range(1.0, 2.2),
+            .kind = 3,
+        });
+    }
+
+    // 3. Rising dark smoke puffs
+    for (int i = 0; i < 16; i++) {
+        float ang = r.next_range(0.0, TAU);
+        float spd = r.next_range(1.8, 8.5);
+        float sz  = r.next_range(1.4, 2.8);
+        debris.push(Debris{
+            .x = x + r.next_range(-1.6, 1.6),
+            .y = y + r.next_range(0.0, 1.8),
+            .z = z + r.next_range(-1.6, 1.6),
+            .vx = cos(ang) * spd,
+            .vy = r.next_range(3.0, 8.0),
+            .vz = sin(ang) * spd,
+            .sx = sz, .sy = sz, .sz = sz,
+            .age = 0.0, .max_age = r.next_range(3.2, 5.5),
+            .kind = 4,
+        });
+    }
+}
+
+void update_explosion(float dt, terrain.TerrainConfig cfg) {
+    if (!boom_active) return;
+    boom_age += dt;
+    for (Debris d : debris) {
+        if (d.age >= d.max_age) continue;
+        d.age += dt;
+        if (d.kind == 4) {
+            // Smoke rises and expands gently
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.z += d.vz * dt;
+            d.vx *= (1.0 - clamp(dt * 1.4, 0.0, 1.0));
+            d.vz *= (1.0 - clamp(dt * 1.4, 0.0, 1.0));
+            d.sx += dt * 1.2;
+            d.sy += dt * 1.2;
+            d.sz += dt * 1.2;
+        } else {
+            d.vy -= 26.0 * dt;
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.z += d.vz * dt;
+            d.yaw   += d.vyaw * dt;
+            d.pitch += d.vpitch * dt;
+            float gh = max(terrain.terrain_height(d.x, d.z, cfg), cfg.water_level) + 0.2;
+            if (d.y < gh) {
+                d.y = gh;
+                d.vy = abs(d.vy) * 0.36;
+                d.vx *= 0.62;
+                d.vz *= 0.62;
+                d.vyaw *= 0.5;
+                d.vpitch *= 0.5;
+            }
+        }
+    }
+}
+
+void draw_explosion() {
+    if (!boom_active) return;
+
+    // Expanding multi-lobe fireball & blinding core flash
+    if (boom_age < 1.85) {
+        float t = boom_age / 1.85;
+        float ease_out = 1.0 - (1.0 - t) * (1.0 - t);
+        float r_fire = 1.8 + ease_out * 8.5;
+        fire_mat.r = 255;
+        fire_mat.g = int(lerp(228.0, 42.0, t));
+        fire_mat.b = int(lerp(105.0, 14.0, t));
+        fire_mat.a = int(clamp((1.0 - t) * 240.0, 1.0, 255.0));
+        g3d.draw(boom_sphere, g3d.Transform{.x = boom_x, .y = boom_y + t * 2.5, .z = boom_z, .scale = r_fire}, fire_mat);
+
+        // Secondary boiling fireball lobes around the core
+        for (int k = 0; k < 4; k++) {
+            float a = float(k) * 1.5708 + 0.4;
+            float spread = ease_out * 4.2;
+            g3d.draw(
+                boom_sphere,
+                g3d.Transform{
+                    .x = boom_x + cos(a) * spread,
+                    .y = boom_y + 0.8 + t * 3.8 + float(k % 2) * 1.2,
+                    .z = boom_z + sin(a) * spread,
+                    .scale = r_fire * 0.62,
+                },
+                fire_mat
+            );
+        }
+    }
+    if (boom_age < 0.60) {
+        float t = boom_age / 0.60;
+        float r_flash = 1.4 + t * 6.5;
+        flash_mat.a = int(clamp((1.0 - t) * 255.0, 1.0, 255.0));
+        g3d.draw(boom_sphere, g3d.Transform{.x = boom_x, .y = boom_y, .z = boom_z, .scale = r_flash}, flash_mat);
+    }
+    // Expanding horizontal shockwave ring
+    if (boom_age < 1.15) {
+        float t = boom_age / 1.15;
+        float sc = 0.45 + t * 3.8;
+        shock_mat.a = int(clamp((1.0 - t) * 225.0, 1.0, 255.0));
+        g3d.draw(ring_mesh, g3d.Transform{.x = boom_x, .y = boom_y + 0.5, .z = boom_z, .scale = sc}, shock_mat);
+    }
+
+    // Tumbling shards, sparks & smoke
+    for (Debris d : debris) {
+        if (d.age >= d.max_age) continue;
+        float rem = 1.0 - d.age / d.max_age;
+        if (d.kind == 3) {
+            fire_mat.r = 255;
+            fire_mat.g = int(lerp(80.0, 235.0, rem));
+            fire_mat.b = int(lerp(20.0, 120.0, rem));
+            fire_mat.a = int(clamp(rem * 255.0, 1.0, 255.0));
+            g3d.draw(shard_mesh, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx * (0.4 + 0.6 * rem)}, fire_mat);
+        } else if (d.kind == 4) {
+            smoke_mat.a = int(clamp(rem * 155.0, 1.0, 255.0));
+            g3d.draw(boom_sphere, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx}, smoke_mat);
+        } else {
+            g3d.Material m = (d.kind == 0) ? wing_mat : ((d.kind == 1) ? body_mat : canopy_mat);
+            g3d.draw(
+                shard_mesh,
+                g3d.Transform{
+                    .x = d.x, .y = d.y, .z = d.z,
+                    .yaw = d.yaw, .pitch = d.pitch, .roll = d.roll,
+                    .sx = d.sx, .sy = d.sy, .sz = d.sz,
+                },
+                m
+            );
+        }
+    }
+}
+
 void shutdown() {
     if (body_mesh != null)     g3d.free_mesh(body_mesh);
     if (wing_mesh != null)     g3d.free_mesh(wing_mesh);
@@ -267,4 +495,6 @@ void shutdown() {
     if (canopy_mesh != null)   g3d.free_mesh(canopy_mesh);
     if (thruster_mesh != null) g3d.free_mesh(thruster_mesh);
     if (ring_mesh != null)     g3d.free_mesh(ring_mesh);
+    if (boom_sphere != null)   g3d.free_mesh(boom_sphere);
+    if (shard_mesh != null)    g3d.free_mesh(shard_mesh);
 }
