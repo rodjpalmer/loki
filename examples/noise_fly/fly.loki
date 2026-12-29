@@ -8,7 +8,9 @@
 //     std:shiny: about thirty materials and no image files (see look.loki)
 //   - or any of the 33 sub-categories of std:shiny ([ ], PageUp and PageDown for the
 //     main ones), each on a land that suits it, with every one of its textures
-//   - Grass, beaches and snow that blend over the rock; pines, factories & towers
+//   - Grass, beaches and snow that blend over the rock; pines, factories & towers. In the
+//     natural sets palms, cacti, corals, giant mushrooms, crystals, geysers... (terrain.Plant)
+//   - A city with avenues, districts, parks, plazas and a skyway to fly under (terrain.Lot)
 //   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
 //   - Multi-layer clouds, a painted sky, night starfield & sun/moon
@@ -195,6 +197,23 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     }
 }
 
+// How high the autopilot has to be to clear what is in its way, up to `ahead` from here
+float top_ahead(float ahead, float fwd_x, float fwd_z) {
+    float top = 0.0;
+    for (Chunk c : chunks) {
+        if (!c.has_mesh || c.theme != st.cfg.theme) continue;
+        for (terrain.PropCol p : c.props) {
+            float dx = p.x - px;
+            float dz = p.z - pz;
+            float wide = max(p.hx, p.hz) + 2.8;
+            float along = dx * fwd_x + dz * fwd_z;
+            if (along < -wide || along > ahead + wide) continue;
+            if (abs(dz * fwd_x - dx * fwd_z) < wide) top = max(top, p.y + p.h);
+        }
+    }
+    return top;
+}
+
 string check_prop_collision(float x, float y, float z) {
     int cx = int(floor((x + terrain.TILE * 0.5) / terrain.TILE));
     int cz = int(floor((z + terrain.TILE * 0.5) / terrain.TILE));
@@ -207,7 +226,8 @@ string check_prop_collision(float x, float y, float z) {
             for (terrain.PropCol p : c.props) {
                 if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
                 bool hit = false;
-                if (p.kind == terrain.PROP_PINE || p.kind == terrain.PROP_PYRAMID) {
+                terrain.Solid solid = terrain.solid(p.kind);
+                if (solid == .Cone) {
                     // Tapered cone / pyramid radius from base to tip
                     float h_frac = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
                     float r_eff  = p.hx * lerp(1.04, 0.22, h_frac);
@@ -215,7 +235,7 @@ string check_prop_collision(float x, float y, float z) {
                     float ddx    = x - p.x;
                     float ddz    = z - p.z;
                     hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
-                } else if (p.kind == terrain.PROP_SMOKESTACK || p.kind == terrain.PROP_SILO) {
+                } else if (solid == .Pillar) {
                     float hit_r = p.hx + 1.15;
                     float ddx   = x - p.x;
                     float ddz   = z - p.z;
@@ -265,6 +285,13 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     sound.play_explosion();
 }
 
+// To the middle of the nearest avenue, along it
+void find_avenue() {
+    const float APART = 6.0 * terrain.LOT;      // see terrain.city_lot
+    px  = round(px / APART) * APART;
+    yaw = (cos(yaw) >= 0.0) ? 0.0 : PI;
+}
+
 void restart_flight() {
     crashed     = false;
     crash_cause = "";
@@ -285,7 +312,8 @@ void restart_flight() {
 
     float safe_y = 24.0;
     if (st.cfg.theme == terrain.THEME_CYBERPUNK) {
-        safe_y = 42.0;
+        safe_y = 20.0;
+        find_avenue();
     } else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) {
         safe_y = 30.0;
     } else {
@@ -499,7 +527,7 @@ void! wear(int set) {
     int  old_theme = st.cfg.theme;
     look.chosen = set;
     int theme = (set >= 0) ? sets.table()[set].theme : old_theme;
-    if (theme == old_theme && was_plain == (set >= 0)) {
+    if (theme == old_theme && was_plain == (set >= 0) && st.cfg.plant == plant_worn()) {
         // the same land: only paint it
         try look.dress(theme, st.cfg.seed);
         look.heal();
@@ -510,6 +538,8 @@ void! wear(int set) {
     }
     try apply_world_theme(theme, theme != old_theme);
 }
+
+terrain.Plant plant_worn() { return (look.chosen >= 0) ? sets.plant_of(sets.table()[look.chosen].name) : .Pine; }
 
 void name_world() {
     st.auto_cycle = false;
@@ -528,7 +558,9 @@ void! apply_world_theme(int theme, bool reset_pos) {
     if (theme == terrain.THEME_INDUSTRIAL) wl = 4.2;
     else if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) wl = -4.0;
 
-    st.cfg = st.cfg with { theme = theme, water_level = wl, plain = look.chosen >= 0 };
+    st.cfg = st.cfg with { theme = theme, water_level = wl, plain = look.chosen >= 0, plant = plant_worn() };
+
+    if (reset_pos && theme == terrain.THEME_CYBERPUNK) find_avenue();
 
     // Paint this world's materials
     try look.dress(theme, st.cfg.seed);
@@ -561,7 +593,7 @@ void! apply_world_theme(int theme, bool reset_pos) {
 
     if (reset_pos) {
         float safe_y = 24.0;
-        if (theme == terrain.THEME_CYBERPUNK)      safe_y = 42.0;
+        if (theme == terrain.THEME_CYBERPUNK)      safe_y = 20.0;
         else if (theme == terrain.THEME_OLDSCHOOL) safe_y = 30.0;
         else safe_y = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 20.0;
         py = safe_y;
@@ -906,6 +938,7 @@ bool frame(float dt) {
         if (st.autopilot && abs(turn_in) < 0.05) {
             if (glider.rings_enabled && glider.rings.len > 0) {
                 // Scenic autopilot gently steers through the Sky Rings!
+                if (glider.missed_ring(px, pz)) glider.skip_ring(st.cfg);
                 glider.SkyRing r0 = glider.rings[0];
                 float want_yaw = atan2(r0.x - px, -(r0.z - pz));
                 float diff = wrap(want_yaw - yaw + PI, 0.0, TAU) - PI;
@@ -946,13 +979,18 @@ bool frame(float dt) {
         float vz = 0.0;
 
         if (st.autopilot) {
+            float view_ahead = 34.0;
             float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
-            if (st.cfg.theme == terrain.THEME_CYBERPUNK)      desired_y = 48.0 + sin(clock * 0.45) * 4.0;
+            if (st.cfg.theme == terrain.THEME_CYBERPUNK)      desired_y = 26.0 + sin(clock * 0.45) * 6.0;
             else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) desired_y = 36.0 + sin(clock * 0.45) * 3.5;
             else if (st.cfg.theme == terrain.THEME_INDUSTRIAL) desired_y = max(ground_here, ground_ahead) + 22.0 + sin(clock * 0.45) * 3.5;
             if (glider.rings_enabled && glider.rings.len > 0) {
                 desired_y = max(glider.rings[0].y, floor_y + 1.5);
+                float rx = glider.rings[0].x - px;
+                float rz = glider.rings[0].z - pz;
+                view_ahead = min(view_ahead, sqrt(rx * rx + rz * rz));
             }
+            desired_y = max(desired_y, top_ahead(view_ahead, fwd_x, fwd_z) + 3.0);
             float dy = desired_y - py;
             float target_pitch = clamp(dy * 0.04, -0.38, 0.45);
             pitch += (target_pitch - pitch) * clamp(step_dt * 2.8, 0.0, 1.0);

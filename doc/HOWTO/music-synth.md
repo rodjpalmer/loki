@@ -1,8 +1,8 @@
 # HOWTO — Music and Synth
 
-`loki:audio` is Loki's dynamic music engine and unlimited-track, 3-oscillator analog synthesizer. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
+`loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, and **Karplus-Strong physical string modeling**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
 
-Each example is a whole script. `examples/synth/song.loki` is a full song with a playable keyboard.
+Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, and `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings together.
 
 ## Playing a Note & Building a 3-Oscillator Timbre
 
@@ -29,6 +29,65 @@ void! main() {
     sleep(800);
     audio.release(0);
     sleep(700);
+}
+```
+
+## 4-Operator FM Synthesis
+
+Use ready-made DX/YM-style presets (`fm_epiano()`, `fm_bass()`, `fm_bell()`, `fm_brass()`) or sculpt a custom 4-operator patch with `fm_instrument(algorithm)` (algorithms `0..7`) and `fm_op(...)`:
+
+```c
+import "loki:audio";
+
+void! main() {
+    // Classic DX Rhodes preset on track 0
+    audio.set_instrument(0, audio.fm_epiano());
+
+    // Custom metallic chime (Algorithm 4: (op4->op3) + (op2->op1)) on track 1
+    audio.Instrument chime = audio.fm_instrument(4);
+    chime.op1 = audio.fm_op(1.0,  0.80, 0.002, 1.4, 0.0, 0.8);
+    chime.op2 = audio.fm_op(3.5,  0.55, 0.001, 0.5, 0.0, 0.3);
+    chime.op3 = audio.fm_op(1.0,  0.60, 0.003, 1.1, 0.0, 0.6, 5.0);
+    chime.op4 = audio.fm_op(7.0,  0.45, 0.001, 0.2, 0.0, 0.2, 0.0, 0.35);
+    chime.reverb = 0.45;
+    audio.set_instrument(1, chime);
+
+    audio.note(0, try audio.note_number("E4"), 0.8);
+    audio.note(0, try audio.note_number("G4"), 0.8);
+    audio.note(1, try audio.note_number("B5"), 0.75);
+    sleep(900);
+    audio.release(0);
+    audio.release(1);
+    sleep(700);
+}
+```
+
+## Karplus-Strong Plucked & Bowed Strings
+
+Karplus-Strong physical modeling simulates vibrating strings with fractional-delay tuning, pluck-position comb filtering, release muting, and optional bow/e-bow sustain (`ks_sustain_drive`):
+
+```c
+import "loki:audio";
+
+void! main() {
+    // Ready-made presets: ks_guitar(), ks_nylon(), ks_harp(), ks_bass(), ks_koto()
+    audio.set_instrument(0, audio.ks_guitar());
+
+    // Or build a custom e-bow / bowed string pad
+    audio.Instrument ebow = audio.string_instrument(0.997, 0.45, 0.55, 0.32);
+    ebow.ks_sustain_drive = 0.35;   // continuous excitation while held
+    ebow.reverb = 0.5;
+    audio.set_instrument(1, ebow);
+
+    // Strum an Am9 chord across the acoustic guitar
+    int[] chord = [45, 52, 55, 59, 64];
+    for (int i = 0; i < chord.len; i++) {
+        audio.note(0, chord[i], 0.82);
+        sleep(45);
+    }
+    sleep(1100);
+    audio.release(0);
+    sleep(400);
 }
 ```
 

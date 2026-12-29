@@ -112,18 +112,14 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
                 }
             } else if (cfg.theme == terrain.THEME_CYBERPUNK) {
                 r = 12; g = 10; b = 28;
-                float cell = terrain.TILE / 3.0;
-                int bx = int(floor(wx / cell));
-                int bz = int(floor(wz / cell));
-                int hv = terrain.cell_hash(bx, bz, cfg.seed + 909);
-                if (hv < int(cfg.tree_density * 48000.0)) {
-                    float fx = abs(wx - (float(bx) + 0.5) * cell);
-                    float fz = abs(wz - (float(bz) + 0.5) * cell);
-                    if (fx < 6.5 && fz < 6.5) {
-                        r = ((hv % 2) == 0) ? 46 : 210;
-                        g = ((hv % 2) == 0) ? 210 : 52;
-                        b = 225;
-                    }
+                switch (terrain.lot_at(wx, wz, cfg)) {
+                    case .Tower:          r = 226; g = 60;  b = 220;
+                    case .Block:          r = 116; g = 72;  b = 196;
+                    case .Low:            r = 58;  g = 62;  b = 128;
+                    case .Arena, .Pad:    r = 70;  g = 190; b = 225;
+                    case .Park:           r = 28;  g = 120; b = 78;
+                    case .Plaza:          r = 34;  g = 34;  b = 66;
+                    case .Skyway:         r = 230; g = 170; b = 60;
                 }
             } else if (cfg.theme == terrain.THEME_INDUSTRIAL) {
                 float h = terrain.terrain_height(wx, wz, cfg);

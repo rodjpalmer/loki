@@ -92,6 +92,7 @@ Spec[] specs(int theme, int seed) {
             s[terrain.CYB_OFFICES]  = Spec{ .recipe = shiny.windows(seed + 5, 4, 20) |> shiny.tinted(0xB8D0FF, 0.7), .size = 512, .glow = 0.4, .dim = 0.6, .specular = 0.5, .shininess = 64, .reflect = 0.5, .bright = true };
             s[terrain.CYB_ARMOR]    = Spec{ .recipe = shiny.hex_armor(seed), .size = 512, .specular = 0.6, .shininess = 48, .reflect = 0.3, .blur = 0.3, .bright = true };
             s[terrain.CYB_CIRCUIT]  = Spec{ .recipe = shiny.circuits(seed, 0x30F4D0), .size = 256, .glow = 1.6, .bright = true };
+            s[terrain.CYB_NEON]     = Spec{ .recipe = shiny.circuits(seed + 1, 0xFF3CC4), .size = 256, .glow = 1.6, .bright = true };
             s[terrain.CYB_SOLAR]    = Spec{ .recipe = shiny.solar_panel(seed), .size = 256, .specular = 0.8, .shininess = 90, .reflect = 0.6 };
             s[terrain.CYB_SCREEN]   = Spec{ .recipe = shiny.data_rain(seed), .size = 512, .glow = 1.8, .bright = true };
             s[terrain.CYB_CARBON]   = Spec{ .recipe = shiny.carbon_fiber(seed), .size = 256, .specular = 0.6, .reflect = 0.35, .blur = 0.2 };
@@ -577,12 +578,21 @@ void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
     }
 }
 
-// Chimneys: puffs that begin one after the other, each over and over.
+// Chimneys and geysers: puffs that begin one after the other, each over and over.
 void smoke(float now) {
     const float LIFE = 6.0;
     for (Near n : nearby) {
-        if (!n.lamp.smokes || n.power <= 0) continue;
+        if (n.power <= 0 || !(n.lamp.smokes || n.lamp.steams)) continue;
         int id = int(abs(n.lamp.x * 7.0 + n.lamp.z * 13.0));
+        if (n.lamp.steams) {
+            for (int puff = 0; puff < 4; puff++) {
+                effects.burst(effects.Burst{
+                    .x = n.lamp.x, .y = n.lamp.y, .z = n.lamp.z, .vx = 1.0, .vy = 9.0, .vz = 0.3, .spread = 0.9, .gravity = -0.6, .drag = 0.7,
+                    .life = LIFE * 0.6, .count = 34, .size = 1.1, .r = 235, .g = 240, .b = 245, .a = int(n.power * 80.0), .seed = id + puff,
+                }, wrap(now + float(puff) * LIFE * 0.15 + float(id % 17), 0.0, LIFE * 0.6));
+            }
+            continue;
+        }
         for (int puff = 0; puff < 4; puff++) {
             effects.burst(effects.Burst{
                 .x = n.lamp.x, .y = n.lamp.y, .z = n.lamp.z, .vx = 2.5, .vy = 5.5, .vz = 0.8, .spread = 1.4, .gravity = -0.4, .drag = 0.35,

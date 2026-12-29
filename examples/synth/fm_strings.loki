@@ -1,0 +1,295 @@
+// fm_strings.loki - 4-Operator FM + Karplus-Strong physical string modeling showcase.
+//
+//   loki examples/synth/fm_strings.loki
+//
+//   Space        start / stop the live FM + Strings groove
+//   1 .. 9       choose solo keyboard preset (4 FM presets + 5 Karplus-Strong presets)
+//   A W S E D F T G Y H U J K   play polyphonic notes on the solo track
+//   [ / ]        shift solo octave down / up
+//   R            toggle extra reverb
+//   Esc          quit
+
+import "loki:audio";
+
+Event ev = {};
+bool groove_on = true;
+bool wet_high = false;
+int selected_preset = 0;
+int octave_shift = 0;
+int step_idx = 0;
+int tick_accum = 0;
+
+string[] PRESET_NAMES = [
+    "1: FM E-Piano (Algo 4)",
+    "2: FM Slap Bass (Algo 1)",
+    "3: FM Tubular Bell (Algo 4)",
+    "4: FM Synth Brass (Algo 2)",
+    "5: KS Steel Guitar",
+    "6: KS Nylon Guitar",
+    "7: KS Concert Harp",
+    "8: KS Plucked Bass",
+    "9: KS Koto / Harpsichord"
+];
+
+string[] PRESET_DESC = [
+    "4-op DX Rhodes: dual modulator->carrier pairs with tine sparkle",
+    "4-op YM2612/DX punchy slap bass with op4 self-feedback grit",
+    "4-op inharmonic 3.5x & 1.414x metallic tubular bell",
+    "4-op swelling brass (Algo 2) routed through 24dB ladder filter",
+    "Karplus-Strong steel acoustic guitar (fractional delay + pick comb)",
+    "Karplus-Strong warm classical nylon guitar with softer damping",
+    "Karplus-Strong concert harp with long shimmering decay",
+    "Karplus-Strong deep fingerstyle plucked bass guitar",
+    "Karplus-Strong crisp near-bridge koto / harpsichord"
+];
+
+float[] meters = [0.0, 0.0, 0.0, 0.0, 0.0];
+
+// 16-step groove in D minor / Dorian
+int[] BASS_NOTES  = [38, -1, -1, 38, -1, -1, 41, -1, 43, -1, -1, 43, -1, 45, 43, 41];
+int[] GUIT_NOTES  = [62, 65, 69, 72, 69, 65, 62, 69, 60, 64, 67, 71, 67, 64, 60, 67];
+int[] BELL_NOTES  = [74, -1, -1, -1, -1, -1, 77, -1, -1, -1, 79, -1, -1, -1, 81, -1];
+
+audio.Instrument make_preset(int idx) {
+    switch (idx) {
+        case 0: return audio.fm_epiano();
+        case 1: return audio.fm_bass();
+        case 2: return audio.fm_bell();
+        case 3: return audio.fm_brass();
+        case 4: return audio.ks_guitar();
+        case 5: return audio.ks_nylon();
+        case 6: return audio.ks_harp();
+        case 7: return audio.ks_bass();
+        case 8: return audio.ks_koto();
+    }
+    return audio.fm_epiano();
+}
+
+void apply_solo_preset(int idx) {
+    selected_preset = idx;
+    audio.release(4);
+    audio.Instrument inst = make_preset(idx);
+    inst.volume = 0.78;
+    audio.set_instrument(4, inst);
+}
+
+bool! init() {
+    window_open("loki:audio — 4-Op FM & Karplus-Strong Strings", 940, 600) catch return false;
+    set_tick_rate(60);
+
+    // Track 0: FM Rhodes chords
+    audio.Instrument ep = audio.fm_epiano();
+    ep.volume = 0.50;
+    ep.pan = -0.25;
+    audio.set_instrument(0, ep);
+
+    // Track 1: Karplus-Strong acoustic guitar arpeggio
+    audio.Instrument gtr = audio.ks_guitar();
+    gtr.volume = 0.58;
+    gtr.pan = 0.30;
+    audio.set_instrument(1, gtr);
+
+    // Track 2: 4-Op FM punchy slap bass
+    audio.Instrument bass = audio.fm_bass();
+    bass.volume = 0.62;
+    bass.pan = 0.0;
+    audio.set_instrument(2, bass);
+
+    // Track 3: FM Bell + shimmer accents
+    audio.Instrument bell = audio.fm_bell();
+    bell.volume = 0.34;
+    bell.pan = -0.40;
+    audio.set_instrument(3, bell);
+
+    // Track 4: Playable solo instrument
+    apply_solo_preset(0);
+
+    audio.reverb(0.72, 0.40, 0.32);
+    return true;
+}
+
+void trigger_step(int s) {
+    // Rhodes pad chords on steps 0 and 8
+    if (s == 0) {
+        audio.release(0);
+        audio.note(0, 50, 0.65);  // D3
+        audio.note(0, 57, 0.65);  // A3
+        audio.note(0, 60, 0.60);  // C4
+        audio.note(0, 64, 0.58);  // E4
+    } else if (s == 8) {
+        audio.release(0);
+        audio.note(0, 48, 0.65);  // C3
+        audio.note(0, 55, 0.65);  // G3
+        audio.note(0, 59, 0.60);  // B3
+        audio.note(0, 62, 0.58);  // D4
+    }
+
+    // Karplus-Strong acoustic guitar arpeggio on every 16th/8th
+    int gn = GUIT_NOTES[s];
+    if (gn >= 0) {
+        audio.note(1, gn, 0.68 + float(s % 2) * 0.12);
+    }
+
+    // 4-op FM bass
+    int bn = BASS_NOTES[s];
+    if (bn >= 0) {
+        audio.note(2, bn, 0.85);
+    }
+
+    // FM Bell accents
+    int bell_n = BELL_NOTES[s];
+    if (bell_n >= 0) {
+        audio.note(3, bell_n, 0.55);
+    }
+}
+
+void tick() {
+    for (int ch = 0; ch < 5; ch++) {
+        meters[ch] = max(meters[ch] * 0.86, min(audio.level(ch) * 2.6, 1.0));
+    }
+
+    if (groove_on) {
+        // 10 ticks per step @ 60 Hz => 6 steps/sec (~90 BPM 16ths / 180 BPM 8ths)
+        if (tick_accum == 0) {
+            trigger_step(step_idx);
+            step_idx = (step_idx + 1) % 16;
+        }
+        tick_accum = (tick_accum + 1) % 10;
+    }
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit:
+                return false;
+            case .KeyDown:
+                if (ev.repeat) continue;
+                if (ev.key == Key.Escape) return false;
+                if (ev.key == Key.Space) {
+                    groove_on = !groove_on;
+                    if (!groove_on) {
+                        for (int t = 0; t < 4; t++) audio.release(t);
+                    }
+                }
+                if (ev.key == Key.Num1) apply_solo_preset(0);
+                if (ev.key == Key.Num2) apply_solo_preset(1);
+                if (ev.key == Key.Num3) apply_solo_preset(2);
+                if (ev.key == Key.Num4) apply_solo_preset(3);
+                if (ev.key == Key.Num5) apply_solo_preset(4);
+                if (ev.key == Key.Num6) apply_solo_preset(5);
+                if (ev.key == Key.Num7) apply_solo_preset(6);
+                if (ev.key == Key.Num8) apply_solo_preset(7);
+                if (ev.key == Key.Num9) apply_solo_preset(8);
+                if (ev.key == Key.LeftBracket && octave_shift > -2) octave_shift -= 1;
+                if (ev.key == Key.RightBracket && octave_shift < 2) octave_shift += 1;
+                if (ev.key == Key.R) {
+                    wet_high = !wet_high;
+                    audio.reverb(wet_high ? 0.88 : 0.72, 0.38, wet_high ? 0.55 : 0.32);
+                }
+                int n = piano(ev.key);
+                if (n >= 0) {
+                    audio.note(4, n + octave_shift * 12, 0.88);
+                }
+            case .KeyUp:
+                int n = piano(ev.key);
+                if (n >= 0) {
+                    audio.release_note(4, n + octave_shift * 12);
+                }
+        }
+    }
+
+    set_color(14, 16, 26, 255);
+    clear();
+
+    set_scale(2, 2);
+    set_color(235, 240, 255, 255);
+    draw_text("loki:audio — 4-Op FM & Karplus-Strong", 14, 10);
+    set_scale(1, 1);
+
+    set_color(150, 165, 195, 255);
+    string status = groove_on ? "GROOVE: PLAYING (Space to pause)" : "GROOVE: PAUSED (Space to resume)";
+    draw_text(status + "   |   Octave: " + string(octave_shift) + " ([ / ])   |   Reverb: " + (wet_high ? "HALL" : "ROOM") + " (R)", 28, 56);
+
+    // Track level meters
+    string[] track_names = [
+        "Track 0: FM E-Piano",
+        "Track 1: KS Guitar",
+        "Track 2: FM Slap Bass",
+        "Track 3: FM Bell",
+        "Track 4: Solo Keyboard"
+    ];
+    for (int ch = 0; ch < 5; ch++) {
+        float y = 92 + float(ch) * 36;
+        set_color(34, 38, 56, 255);
+        fill_rect(220, y, 360, 22);
+        if (ch == 1 || (ch == 4 && selected_preset >= 4)) {
+            set_color(95, 215, 165, 255);   // emerald for Karplus-Strong
+        } else {
+            set_color(110, 170, 255, 255);  // sky blue for 4-Op FM
+        }
+        fill_rect(220, y, 360 * meters[ch], 22);
+        set_color(215, 222, 238, 255);
+        draw_text(track_names[ch], 28, y + 6);
+    }
+
+    // 16-step indicator bar
+    int cur = (step_idx + 15) % 16;
+    for (int i = 0; i < 16; i++) {
+        float x = 620 + float(i % 8) * 34;
+        float y = 94 + float(i / 8) * 36;
+        if (groove_on && i == cur) {
+            set_color(255, 215, 110, 255);
+        } else if (i % 4 == 0) {
+            set_color(60, 68, 96, 255);
+        } else {
+            set_color(38, 42, 62, 255);
+        }
+        fill_rect(x, y, 26, 24);
+    }
+    set_color(140, 152, 178, 255);
+    draw_text("16-Step Groove Sequencer", 620, 174);
+
+    // Solo preset selector list
+    set_color(220, 228, 245, 255);
+    draw_text("Solo Keyboard Presets (press 1-9 to switch, A..K to play):", 28, 290);
+    for (int i = 0; i < PRESET_NAMES.len; i++) {
+        float y = 316 + float(i) * 24;
+        if (i == selected_preset) {
+            set_color(48, 62, 98, 255);
+            fill_rect(24, y - 3, 888, 20);
+            set_color(255, 235, 155, 255);
+        } else {
+            set_color(160, 170, 192, 255);
+        }
+        draw_text(PRESET_NAMES[i], 32, y + 2);
+        if (i == selected_preset) {
+            set_color(185, 215, 255, 255);
+            draw_text(PRESET_DESC[i], 290, y + 2);
+        }
+    }
+
+    set_color(120, 132, 156, 255);
+    draw_text("Space groove   1-9 preset   A W S E D F T G Y H U J K play   [ / ] octave   R reverb   Esc quit", 28, 564);
+    present();
+    return true;
+}
+
+int piano(Key k) {
+    switch (k) {
+        case .A: return 60;
+        case .W: return 61;
+        case .S: return 62;
+        case .E: return 63;
+        case .D: return 64;
+        case .F: return 65;
+        case .T: return 66;
+        case .G: return 67;
+        case .Y: return 68;
+        case .H: return 69;
+        case .U: return 70;
+        case .J: return 71;
+        case .K: return 72;
+    }
+    return -1;
+}

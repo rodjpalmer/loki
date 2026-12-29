@@ -1,6 +1,6 @@
-# API — `loki:audio` (Dynamic Music Engine & 3-Oscillator Analog Synth)
+# API — `loki:audio` (Dynamic Music Engine & Analog / 4-Op FM / Karplus-Strong Synth)
 
-A dynamic interactive music handler and polyphonic 3-oscillator analog synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
+A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports three synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, and **Karplus-Strong physical string modeling** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
 
 How to use it: [HOWTO — music and synth](../HOWTO/music-synth.md).
 
@@ -25,9 +25,13 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 
 | `audio.Instrument` | Notes |
 |---|---|
+| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), or `String` (Karplus-Strong) |
 | `Osc osc1`, `Osc osc2`, `Osc osc3` | Three independent oscillators (`wave`, `level`, `semi`, `detune` in cents, `duty`, `table`) |
 | `Wave wave`, `float duty`, `float[] table` | Legacy single-oscillator shorthand (maps to `osc1`) |
-| `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope |
+| `int fm_algorithm` | 4-op FM routing topology (`0..7`, used when `mode == .FM`) |
+| `FmOp op1`, `op2`, `op3`, `op4` | Four FM operators (`wave`, `ratio`, `detune`, `level`, `attack`, `decay`, `sustain`, `release`, `feedback`, `velocity_sens`) |
+| `float ks_decay`, `ks_damping`, `ks_brightness`, `ks_pick_pos`, `ks_release_damp`, `ks_sustain_drive` | Karplus-Strong physical string parameters (used when `mode == .String`) |
+| `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`) |
 | `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
 | `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
 | `float filter_env` | Filter ADSR sweep depth in Hz (positive or negative) |
@@ -37,6 +41,52 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `float volume`, `float pan` | Timbre volume (`0` -> `1.0`) and pan (`-1..1`) |
 | `float vibrato_rate`, `float vibrato_depth` | Hz and semitones |
 | `bool mono` | `false`: polyphonic (default); `true`: monophonic/legato track voice |
+
+## 4-Operator FM Synthesis (`SynthMode.FM`)
+
+Phase-modulation FM engine modeled on classic DX21 / TX81Z / YM2612 synths. Each voice runs 4 independent operators (`op1..op4`) with its own waveform (`Sine`, `Triangle`, `Saw`, `Square`, `Off`), frequency ratio, cent detune, ADSR envelope, velocity sensitivity, and stabilized self-feedback. Output flows into the shared resonant filter, drive, pan, and reverb.
+
+| Algorithm | Topology (`->` = modulates, `+` = summed carriers) | Typical Use |
+|---|---|---|
+| `0` | `4 -> 3 -> 2 -> 1` | Deep serial stacks, brass, distorted leads |
+| `1` | `(4 + 3) -> 2 -> 1` | Punchy FM slap bass, gritty clavs |
+| `2` | `(4 + (3 -> 2)) -> 1` | Swelling brass, rich pads |
+| `3` | `((4 -> 3) + 2) -> 1` | Plucks, woody mallets, organs |
+| `4` | `(4 -> 3) + (2 -> 1)` | Dual-pair electric pianos, bells, lush pads |
+| `5` | `4 -> (3 + 2 + 1)` | Harmonic chords, metallic choirs |
+| `6` | `(4 -> 3) + 2 + 1` | Mixed FM + additive organs / chimes |
+| `7` | `4 + 3 + 2 + 1` | Pure 4-operator additive organ / drawbar |
+
+| Signature | Notes |
+|---|---|
+| `FmOp fm_op(float ratio = 1.0, float level = 0.8, float attack = 0.005, float decay = 0.4, float sustain = 0.3, float release = 0.25, float detune = 0.0, float feedback = 0.0)` | Creates one FM operator spec (`wave` defaults to `Sine`; set `op.wave` for TX81Z multi-wave FM) |
+| `Instrument fm_instrument(int algorithm = 4)` | Playable 4-op FM starter instrument (`mode == .FM`) |
+| `Instrument fm_epiano()` | Classic DX Rhodes electric piano (Algorithm 4) |
+| `Instrument fm_bass()` | Punchy YM2612 / DX slap FM bass (Algorithm 1) |
+| `Instrument fm_bell()` | Shimmering metallic tubular bell (Algorithm 4) |
+| `Instrument fm_brass()` | Swelling 4-op FM synth brass (Algorithm 2) |
+
+## Karplus-Strong String Modeling (`SynthMode.String`)
+
+Extended Karplus-Strong waveguide synthesis with Jaffe-Smith fractional delay interpolation for accurate tuning across the keyboard, pluck-position comb filtering, pitch-compensated decay, finger-lift release muting, and optional continuous bow/e-bow sustain excitation. Delay lines are pooled internally with zero per-note heap allocations.
+
+| Field | Range / Default | Notes |
+|---|---|---|
+| `ks_decay` | `0.85..0.9998` (`0.996`) | Feedback gain at C4 (auto pitch-compensated across octaves) |
+| `ks_damping` | `0..1` (`0.35`) | Loop low-pass damping (higher = warmer / nylon; lower = bright steel) |
+| `ks_brightness` | `0..1` (`0.75`) | Initial pluck burst low-pass brightness |
+| `ks_pick_pos` | `0.04..0.50` (`0.22`) | Pluck location along the string (`0.5` = warm middle, `0.08` = sharp near bridge) |
+| `ks_release_damp` | `0..1` (`0.65`) | Extra damping applied on `release()` / note-off (finger muting) |
+| `ks_sustain_drive` | `0..1` (`0.0`) | Continuous gentle noise excitation while held (bowed / e-bow string pad) |
+
+| Signature | Notes |
+|---|---|
+| `Instrument string_instrument(float decay = 0.996, float damping = 0.35, float brightness = 0.75, float pick_pos = 0.22)` | Custom Karplus-Strong plucked string (`mode == .String`) |
+| `Instrument ks_guitar()` | Steel-string acoustic guitar |
+| `Instrument ks_nylon()` | Warm classical nylon guitar / lute |
+| `Instrument ks_harp()` | Concert harp with long shimmering ring |
+| `Instrument ks_bass()` | Fingerstyle plucked bass guitar |
+| `Instrument ks_koto()` | Crisp near-bridge koto / harpsichord |
 
 ## Live Playing & Per-Track Mixer
 

@@ -35,6 +35,7 @@ MODULE :: `
 enum Wave       { Square, Saw, Triangle, Sine, Noise, Table, Off }
 enum FilterMode { LowPass24, LowPass12, BandPass, HighPass }
 enum Quantize   { Immediate, Beat, Bar }
+enum SynthMode  { Analog, FM, String }
 
 class Osc {
     Wave    wave;             // Square, Saw, Triangle, Sine, Noise, Table, Off
@@ -45,21 +46,58 @@ class Osc {
     float[] table;            // Wave.Table: one cycle of the waveform
 }
 
-// Instrument / Timbre: 3 oscillators (osc1/osc2/osc3) + analog resonant filter +
-// filter ADSR + amp ADSR + analog distortion + reverb send.
-// Setting the legacy top-level 'wave', 'duty', or 'table' configures osc1 directly.
+// One operator of the 4-operator FM synth (op1..op4).
+class FmOp {
+    Wave    wave;             // Sine (default), Triangle, Saw, Square, Off
+    float   ratio;            // frequency multiplier (0 -> 1.0)
+    float   detune;           // fine detune in cents (-100..+100)
+    float   level;            // output / modulation index level (0..1)
+    float   attack;           // seconds
+    float   decay;            // seconds
+    float   sustain;          // 0..1
+    float   release;          // seconds
+    float   feedback;         // self-feedback 0..1 (classic on op4)
+    float   velocity_sens;    // 0..1 velocity sensitivity
+}
+
+// Instrument / Timbre: supports Analog (3-osc subtractive), 4-operator FM (8 algorithms),
+// and Karplus-Strong physical string modeling — all sharing the resonant filter,
+// drive, pan, and stereo reverb.
 class Instrument {
+    // Synthesis mode: Analog (default), FM (4-op), or String (Karplus-Strong)
+    SynthMode mode;
+
     // Legacy single-oscillator shorthand (maps to osc1 when osc1 is null)
     Wave    wave;
     float   duty;
     float[] table;
 
-    // 3 independent oscillators per timbre
+    // 3 independent oscillators per timbre (SynthMode.Analog)
     Osc     osc1;
     Osc     osc2;
     Osc     osc3;
 
-    // Amp ADSR
+    // 4-operator FM parameters (SynthMode.FM)
+    // Algorithms (0..7):
+    //   0: 4->3->2->1           4: (4->3)+(2->1)
+    //   1: (4+3)->2->1          5: 4->(3+2+1)
+    //   2: (4+(3->2))->1        6: (4->3)+2+1
+    //   3: ((4->3)+2)->1        7: 4+3+2+1
+    int     fm_algorithm;
+    FmOp    op1;
+    FmOp    op2;
+    FmOp    op3;
+    FmOp    op4;
+
+    // Karplus-Strong physical string parameters (SynthMode.String)
+    float   ks_decay;         // loop feedback at C4 (0.85..0.9998; default 0.996)
+    float   ks_damping;       // string stiffness / HF absorption (0..1; default 0.35)
+    float   ks_brightness;    // pluck burst brightness (0..1; default 0.75)
+    float   ks_pick_pos;      // pluck point along string (0.04..0.50; default 0.22)
+    float   ks_release_damp;  // finger-lift damping on release (0..1; default 0.65)
+    float   ks_sustain_drive; // continuous bow/e-bow sustain excitation (0..1; default 0)
+
+    // Amp ADSR (Analog)
     float   attack;           // seconds to full level
     float   decay;            // seconds from full to sustain
     float   sustain;          // 0..1
@@ -106,6 +144,23 @@ class MidiClip {
 extern Osc        osc(Wave w, float level = 1.0, int semi = 0, float detune = 0.0, float duty = 0.5);
 extern Instrument instrument(Wave w = .Saw);                // 1-osc starter (osc2/osc3 ready to enable)
 extern Instrument analog_timbre();                          // rich 3-osc detuned saw + sub square preset
+
+// --- 4-Operator FM Synth Constructors & Classic Presets ---
+extern FmOp       fm_op(float ratio = 1.0, float level = 0.8, float attack = 0.005, float decay = 0.4, float sustain = 0.3, float release = 0.25, float detune = 0.0, float feedback = 0.0);
+extern Instrument fm_instrument(int algorithm = 4);         // 4-op FM starter (algorithms 0..7)
+extern Instrument fm_epiano();                              // DX Rhodes electric piano (Algo 4)
+extern Instrument fm_bass();                                // YM2612 / DX punchy slap FM bass (Algo 1)
+extern Instrument fm_bell();                                // shimmering metallic FM tubular bell (Algo 4)
+extern Instrument fm_brass();                               // swelling 4-op FM brass (Algo 2)
+
+// --- Karplus-Strong String Modeling Constructors & Presets ---
+extern Instrument string_instrument(float decay = 0.996, float damping = 0.35, float brightness = 0.75, float pick_pos = 0.22);
+extern Instrument ks_guitar();                              // steel-string acoustic guitar
+extern Instrument ks_nylon();                               // warm classical nylon guitar / lute
+extern Instrument ks_harp();                                // concert harp with long shimmer
+extern Instrument ks_bass();                                // fingerstyle plucked bass guitar
+extern Instrument ks_koto();                                // crisp near-bridge koto / harpsichord
+
 extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
 extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
 extern int        add_timbre(Instrument i);                 // append a new timbre and return its id
@@ -233,6 +288,7 @@ shutdown :: proc() {
 	delete(syn.timbres)
 	delete(syn.timbre_defined)
 	delete(syn.voices)
+	delete(syn.ks_lines)
 	delete(syn.sample_voices)
 	delete(syn.midi_players)
 	delete(syn.events)
@@ -284,6 +340,7 @@ Synth :: struct {
 	timbres:        [dynamic]Timbre,
 	timbre_defined: [dynamic]bool,
 	voices:         [dynamic]Synth_Voice,
+	ks_lines:       [dynamic]KS_Line,
 	samples:        [dynamic]Sample_Data,
 	sample_voices:  [dynamic]Sample_Voice,
 	midi_clips:     [dynamic]Midi_Clip_Data,
@@ -336,6 +393,7 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.timbres        = make([dynamic]Timbre, 0, 32, a)
 	s.timbre_defined = make([dynamic]bool, 0, 32, a)
 	s.voices         = make([dynamic]Synth_Voice, 0, 64, a)
+	s.ks_lines       = make([dynamic]KS_Line, 0, 16, a)
 	s.samples        = make([dynamic]Sample_Data, 0, 16, a)
 	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
 	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
@@ -413,7 +471,7 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	if tr.timbre.mono {
 		for &v in s.voices {
 			if v.active && v.track == track_idx {
-				voice_start(&v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+				voice_start(s, &v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 				v.arp = tr.arp
 				return
 			}
@@ -422,13 +480,14 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	// Polyphonic: reuse any inactive voice slot, or append a new one (unlimited polyphony!)
 	for &v in s.voices {
 		if !v.active {
-			voice_start(&v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+			voice_start(s, &v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 			v.arp = tr.arp
 			return
 		}
 	}
 	nv: Synth_Voice
-	voice_start(&nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+	nv.ks_slot = -1
+	voice_start(s, &nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 	nv.arp = tr.arp
 	append(&s.voices, nv)
 }
@@ -467,15 +526,42 @@ make_osc_value :: proc(vm: ^loki.VM, o: Osc_Spec) -> loki.Value {
 	return v
 }
 
+make_fm_op_value :: proc(vm: ^loki.VM, o: FM_Op_Spec) -> loki.Value {
+	v := loki.vm_new_struct(vm, "loki_audio.FmOp")
+	loki.struct_set(v, "wave", loki.int_value(i64(o.wave)))
+	loki.struct_set(v, "ratio", loki.float_value(f64(o.ratio)))
+	loki.struct_set(v, "detune", loki.float_value(f64(o.detune)))
+	loki.struct_set(v, "level", loki.float_value(f64(o.level)))
+	loki.struct_set(v, "attack", loki.float_value(f64(o.attack)))
+	loki.struct_set(v, "decay", loki.float_value(f64(o.decay)))
+	loki.struct_set(v, "sustain", loki.float_value(f64(o.sustain)))
+	loki.struct_set(v, "release", loki.float_value(f64(o.release)))
+	loki.struct_set(v, "feedback", loki.float_value(f64(o.feedback)))
+	loki.struct_set(v, "velocity_sens", loki.float_value(f64(o.velocity_sens)))
+	return v
+}
+
 @(private)
 make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	v := loki.vm_new_struct(vm, "loki_audio.Instrument")
 	set_f :: proc(v: loki.Value, name: string, x: f32) { loki.struct_set(v, name, loki.float_value(f64(x))) }
+	loki.struct_set(v, "mode", loki.int_value(i64(t.mode)))
 	loki.struct_set(v, "wave", loki.int_value(i64(t.oscs[0].wave)))
 	set_f(v, "duty", t.oscs[0].duty)
 	loki.struct_set(v, "osc1", make_osc_value(vm, t.oscs[0]))
 	loki.struct_set(v, "osc2", make_osc_value(vm, t.oscs[1]))
 	loki.struct_set(v, "osc3", make_osc_value(vm, t.oscs[2]))
+	loki.struct_set(v, "fm_algorithm", loki.int_value(i64(t.fm_algorithm)))
+	loki.struct_set(v, "op1", make_fm_op_value(vm, t.fm_ops[0]))
+	loki.struct_set(v, "op2", make_fm_op_value(vm, t.fm_ops[1]))
+	loki.struct_set(v, "op3", make_fm_op_value(vm, t.fm_ops[2]))
+	loki.struct_set(v, "op4", make_fm_op_value(vm, t.fm_ops[3]))
+	set_f(v, "ks_decay", t.ks.decay)
+	set_f(v, "ks_damping", t.ks.damping)
+	set_f(v, "ks_brightness", t.ks.brightness)
+	set_f(v, "ks_pick_pos", t.ks.pick_pos)
+	set_f(v, "ks_release_damp", t.ks.release_damp)
+	set_f(v, "ks_sustain_drive", t.ks.sustain_drive)
 	set_f(v, "attack", t.attack)
 	set_f(v, "decay", t.decay)
 	set_f(v, "sustain", t.sustain)
@@ -545,6 +631,43 @@ bind_natives :: proc(vm: ^loki.VM) {
 	})
 	loki.vm_bind(vm, "loki_audio.analog_timbre", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return make_instrument_value(vm, default_analog_timbre())
+	})
+	loki.vm_bind(vm, "loki_audio.fm_op", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		op := default_fm_op(num(a[0]), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6]), num(a[7]))
+		return make_fm_op_value(vm, op)
+	})
+	loki.vm_bind(vm, "loki_audio.fm_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, default_fm_timbre(int(a[0].i)))
+	})
+	loki.vm_bind(vm, "loki_audio.fm_epiano", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_fm_epiano())
+	})
+	loki.vm_bind(vm, "loki_audio.fm_bass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_fm_bass())
+	})
+	loki.vm_bind(vm, "loki_audio.fm_bell", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_fm_bell())
+	})
+	loki.vm_bind(vm, "loki_audio.fm_brass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_fm_brass())
+	})
+	loki.vm_bind(vm, "loki_audio.string_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, default_ks_timbre(num(a[0]), num(a[1]), num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.ks_guitar", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_guitar())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_nylon", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_nylon())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_harp", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_harp())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_bass", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_bass())
+	})
+	loki.vm_bind(vm, "loki_audio.ks_koto", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_ks_koto())
 	})
 	bind(vm, "loki_audio.set_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		tr, ok := track_index(vm, a[0])
@@ -1572,15 +1695,43 @@ osc_of :: proc(v: loki.Value) -> Osc_Spec {
 }
 
 @(private)
+fm_op_of :: proc(v: loki.Value) -> FM_Op_Spec {
+	f :: proc(v: loki.Value, name: string) -> f32 {
+		x, _ := loki.struct_field(v, name)
+		return f32(loki.as_float(x))
+	}
+	w, _ := loki.struct_field(v, "wave")
+	ratio := f(v, "ratio")
+	if ratio <= 0 do ratio = 1.0
+	op := FM_Op_Spec{
+		wave          = Wave(clamp(loki.as_int(w), 0, i64(Wave.Off))),
+		ratio         = clamp(ratio, 0.05, 32.0),
+		detune        = clamp(f(v, "detune"), -100, 100),
+		level         = clamp(f(v, "level"), 0, 1),
+		attack        = max(f(v, "attack"), 0.001),
+		decay         = max(f(v, "decay"), 0.001),
+		sustain       = clamp(f(v, "sustain"), 0, 1),
+		release       = max(f(v, "release"), 0.002),
+		feedback      = clamp(f(v, "feedback"), 0, 1),
+		velocity_sens = clamp(f(v, "velocity_sens"), 0, 1),
+	}
+	return op
+}
+
+@(private)
 timbre_of :: proc(v: loki.Value) -> Timbre {
 	if v.kind != .Struct do return default_timbre(.Square)
 	f :: proc(v: loki.Value, name: string) -> f32 {
 		x, _ := loki.struct_field(v, name)
 		return f32(loki.as_float(x))
 	}
+	mode_v, _ := loki.struct_field(v, "mode")
+	algo_v, _ := loki.struct_field(v, "fm_algorithm")
 	fm, _ := loki.struct_field(v, "filter_mode")
 	mono_v, _ := loki.struct_field(v, "mono")
 	t := Timbre{
+		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(Synth_Mode.String))),
+		fm_algorithm   = int(clamp(loki.as_int(algo_v), 0, 7)),
 		attack         = max(f(v, "attack"), 0),
 		decay          = max(f(v, "decay"), 0),
 		sustain        = clamp(f(v, "sustain"), 0, 1),
@@ -1635,6 +1786,30 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 	}
 	t.oscs[1] = osc_of(o2) if (has2 && o2.kind == .Struct) else default_osc(.Off, 0.0)
 	t.oscs[2] = osc_of(o3) if (has3 && o3.kind == .Struct) else default_osc(.Off, 0.0)
+
+	// 4-operator FM fields
+	op_names := [4]string{"op1", "op2", "op3", "op4"}
+	for k in 0 ..< 4 {
+		ov, has_op := loki.struct_field(v, op_names[k])
+		if has_op && ov.kind == .Struct {
+			t.fm_ops[k] = fm_op_of(ov)
+		} else {
+			t.fm_ops[k] = default_fm_op(1.0, 0.0)
+			t.fm_ops[k].wave = .Off
+		}
+	}
+
+	// Karplus-Strong fields (apply sensible defaults if user built Instrument{.mode = .String} raw)
+	ks_dec := f(v, "ks_decay")
+	ks_pp  := f(v, "ks_pick_pos")
+	t.ks = KS_Spec{
+		decay         = clamp(ks_dec if ks_dec > 0 else 0.996, 0.85, 0.9998),
+		damping       = clamp(f(v, "ks_damping"), 0, 1),
+		brightness    = clamp(f(v, "ks_brightness") if f(v, "ks_brightness") > 0 else 0.75, 0, 1),
+		pick_pos      = clamp(ks_pp if ks_pp > 0 else 0.22, 0.04, 0.50),
+		release_damp  = clamp(f(v, "ks_release_damp"), 0, 1),
+		sustain_drive = clamp(f(v, "ks_sustain_drive"), 0, 1),
+	}
 	return t
 }
 
@@ -1810,7 +1985,7 @@ render :: proc(out: []f32) {
 				continue
 			}
 			tr := &s.tracks[v.track]
-			x := synth_voice_sample(&v, tr)
+			x := synth_voice_sample(s, &v, tr)
 			if x == 0 do continue
 			if tr.mute || (any_solo && !tr.solo) do continue
 			x *= tr.volume

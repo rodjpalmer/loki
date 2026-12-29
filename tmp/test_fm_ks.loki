@@ -1,0 +1,194 @@
+// Offline DSP verification tests for 4-Op FM and Karplus-Strong string modeling.
+import "loki:audio";
+
+float[] analyze_stereo(float[] buf) {
+    float sum_sq = 0.0;
+    float peak = 0.0;
+    float bad = 0.0;
+    for (int i = 0; i < buf.len; i++) {
+        float s = buf[i];
+        if (s != s || s > 100.0 || s < -100.0) {
+            bad = 1.0;
+        }
+        float a = s < 0.0 ? -s : s;
+        if (a > peak) peak = a;
+        sum_sq += s * s;
+    }
+    float rms = buf.len > 0 ? sqrt(sum_sq / float(buf.len)) : 0.0;
+    return [rms, peak, bad];
+}
+
+float estimate_freq_hz(float[] stereo, int start_frame, int num_frames, float min_hz, float max_hz) {
+    int sr = 48000;
+    int min_lag = int(float(sr) / max_hz);
+    int max_lag = int(float(sr) / min_hz);
+    int best_lag = min_lag;
+    float best_corr = -1e30;
+    for (int lag = min_lag; lag <= max_lag; lag++) {
+        float acc = 0.0;
+        int lim = num_frames - lag;
+        for (int i = 0; i < lim; i++) {
+            float a = stereo[(start_frame + i) * 2];
+            float b = stereo[(start_frame + i + lag) * 2];
+            acc += a * b;
+        }
+        if (acc > best_corr) {
+            best_corr = acc;
+            best_lag = lag;
+        }
+    }
+    return float(sr) / float(best_lag);
+}
+
+test "all 8 FM algorithms produce finite non-silent audio and decay cleanly" {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+
+    for (int algo = 0; algo <= 7; algo++) {
+        audio.stop_all();
+        audio.render_offline(4800);
+
+        audio.Instrument inst = audio.fm_instrument(algo);
+        inst.reverb = 0.0;
+        audio.set_instrument(0, inst);
+        audio.note(0, 69, 0.85);
+
+        float[] active = audio.render_offline(12000);
+        float[] st = analyze_stereo(active);
+        assert(st[2] == 0.0, "FM algo " + string(algo) + " produced NaN/Inf");
+        assert(st[0] > 0.01, "FM algo " + string(algo) + " was silent (rms=" + string(st[0]) + ")");
+        assert(st[1] <= 1.05, "FM algo " + string(algo) + " clipped excessively (peak=" + string(st[1]) + ")");
+
+        audio.release(0);
+        audio.render_offline(48000);
+        float[] tail = audio.render_offline(4800);
+        float[] tail_st = analyze_stereo(tail);
+        assert(tail_st[2] == 0.0, "FM algo " + string(algo) + " tail NaN");
+        assert(tail_st[0] < 0.002, "FM algo " + string(algo) + " did not decay (rms=" + string(tail_st[0]) + ")");
+    }
+    audio.stop_all();
+}
+
+test "all FM and Karplus-Strong presets render cleanly without NaN or silence" {
+    audio.set_offline(true);
+    audio.reverb(0.6, 0.4, 0.2);
+    audio.master(1.0, 0.0);
+
+    audio.Instrument[] presets = [
+        audio.fm_epiano(),
+        audio.fm_bass(),
+        audio.fm_bell(),
+        audio.fm_brass(),
+        audio.ks_guitar(),
+        audio.ks_nylon(),
+        audio.ks_harp(),
+        audio.ks_bass(),
+        audio.ks_koto()
+    ];
+
+    for (int i = 0; i < presets.len; i++) {
+        audio.stop_all();
+        audio.render_offline(4800);
+
+        audio.set_instrument(0, presets[i]);
+        int midi_note = (i == 1 || i == 7) ? 45 : 64;
+        audio.note(0, midi_note, 0.85);
+
+        float[] buf = audio.render_offline(14400);
+        float[] st = analyze_stereo(buf);
+        assert(st[2] == 0.0, "Preset " + string(i) + " produced NaN/Inf");
+        assert(st[0] > 0.015, "Preset " + string(i) + " too quiet (rms=" + string(st[0]) + ")");
+        assert(st[1] <= 1.05, "Preset " + string(i) + " clipped (peak=" + string(st[1]) + ")");
+        audio.release(0);
+    }
+    audio.stop_all();
+}
+
+test "Karplus-Strong pitch accuracy on A4 (440 Hz) and C5 (523.25 Hz)" {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+
+    audio.Instrument gtr = audio.ks_guitar();
+    gtr.reverb = 0.0;
+    gtr.pan = 0.0;
+    audio.set_instrument(0, gtr);
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.note(0, 69, 0.9);
+    float[] buf_a4 = audio.render_offline(16000);
+    float f_a4 = estimate_freq_hz(buf_a4, 3000, 4000, 380.0, 500.0);
+    assert(f_a4 > 432.0 && f_a4 < 448.0, "KS A4 pitch off: got " + string(f_a4) + " Hz");
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.note(0, 72, 0.9);
+    float[] buf_c5 = audio.render_offline(16000);
+    float f_c5 = estimate_freq_hz(buf_c5, 3000, 4000, 460.0, 580.0);
+    assert(f_c5 > 513.0 && f_c5 < 533.0, "KS C5 pitch off: got " + string(f_c5) + " Hz");
+
+    audio.stop_all();
+}
+
+test "Karplus-Strong release damping and e-bow sustain drive" {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+
+    audio.Instrument gtr = audio.ks_guitar();
+    gtr.reverb = 0.0;
+    gtr.ks_release_damp = 0.85;
+    audio.set_instrument(0, gtr);
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.note(0, 60, 0.9);
+    audio.render_offline(12000);
+    float[] held_tail = audio.render_offline(4800);
+    float held_rms = analyze_stereo(held_tail)[0];
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.note(0, 60, 0.9);
+    audio.render_offline(4800);
+    audio.release(0);
+    audio.render_offline(7200);
+    float[] rel_tail = audio.render_offline(4800);
+    float rel_rms = analyze_stereo(rel_tail)[0];
+
+    assert(rel_rms < held_rms * 0.4, "KS release damping did not mute faster: rel=" + string(rel_rms) + " held=" + string(held_rms));
+
+    audio.Instrument bow = audio.string_instrument(0.996, 0.4, 0.5, 0.3);
+    bow.ks_sustain_drive = 0.45;
+    bow.reverb = 0.0;
+    audio.set_instrument(0, bow);
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.note(0, 60, 0.85);
+    audio.render_offline(48000);
+    float[] bow_mid = audio.render_offline(4800);
+    float[] bow_st = analyze_stereo(bow_mid);
+    assert(bow_st[2] == 0.0, "KS bowed produced NaN");
+    assert(bow_st[0] > 0.015, "KS bowed did not sustain (rms=" + string(bow_st[0]) + ")");
+
+    audio.stop_all();
+}
+
+test "3-oscillator Analog synth remains backwards-compatible" {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+
+    audio.stop_all();
+    audio.render_offline(2400);
+    audio.set_instrument(0, audio.analog_timbre());
+    audio.note(0, 60, 0.85);
+    float[] buf = audio.render_offline(12000);
+    float[] st = analyze_stereo(buf);
+    assert(st[2] == 0.0, "Analog produced NaN");
+    assert(st[0] > 0.02, "Analog silent (rms=" + string(st[0]) + ")");
+    audio.stop_all();
+}

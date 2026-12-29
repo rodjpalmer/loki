@@ -140,7 +140,8 @@ void clear_trail() {
 
 float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
     if (cfg.theme == terrain.THEME_CYBERPUNK) {
-        return ring_rng.next_range(16.0, 38.0);
+        // low over streets, parks and plazas, else over the roofs
+        return terrain.open_lot(terrain.lot_at(rx, rz, cfg)) ? ring_rng.next_range(9.0, 24.0) : ring_rng.next_range(34.0, 44.0);
     }
     if (cfg.theme == terrain.THEME_OLDSCHOOL) {
         return ring_rng.next_range(12.0, 30.0);
@@ -153,31 +154,56 @@ float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
     return gh + ring_rng.next_range(8.5, 18.0);
 }
 
+// The next ring, `dist` from x, z and about in the direction of `yaw`. In the city it
+// looks for a way between the towers.
+SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.TerrainConfig cfg) {
+    float best = yaw + ring_rng.next_range(-bend, bend);
+    if (cfg.theme == terrain.THEME_CYBERPUNK) {
+        int most = -1;
+        for (int i = 0; i < 9; i++) {
+            float way = yaw + ring_rng.next_range(-0.7, 0.7);
+            int clear_ones = 0;
+            for (int k = 1; k <= 5; k++) {
+                float d = dist * float(k) / 5.0;
+                if (terrain.open_lot(terrain.lot_at(x + sin(way) * d, z - cos(way) * d, cfg))) clear_ones += (k == 5) ? 3 : 1;
+            }
+            if (clear_ones > most) { most = clear_ones; best = way; }
+        }
+    }
+    float nx = x + sin(best) * dist;
+    float nz = z - cos(best) * dist;
+    if (cfg.theme == terrain.THEME_CYBERPUNK && terrain.open_lot(terrain.lot_at(nx, nz, cfg))) {
+        nx = round(nx / terrain.LOT) * terrain.LOT;     // the middle of it, clear of the walls beside
+        nz = round(nz / terrain.LOT) * terrain.LOT;
+    }
+    return SkyRing{.x = nx, .y = pick_ring_altitude(nx, nz, cfg), .z = nz, .yaw = best, .radius = 6.2, .passed = false};
+}
+
 void reset_rings(float sx, float sz, float syaw, terrain.TerrainConfig cfg) {
     rings.clear();
     ring_combo = 0;
     combo_timer = 0.0;
-    float cx = sx;
-    float cz = sz;
-    float cyaw = syaw;
+    SkyRing from = SkyRing{.x = sx, .z = sz, .yaw = syaw};
     for (int i = 0; i < 6; i++) {
-        cyaw += ring_rng.next_range(-0.34, 0.34);
-        float dist = 78.0 + float(i == 0 ? 10.0 : 0.0);
-        cx += sin(cyaw) * dist;
-        cz += -cos(cyaw) * dist;
-        float ry = pick_ring_altitude(cx, cz, cfg);
-        rings.push(SkyRing{.x = cx, .y = ry, .z = cz, .yaw = cyaw, .radius = 6.2, .passed = false});
+        from = ring_after(from.x, from.z, from.yaw, (i == 0) ? 88.0 : 78.0, 0.34, cfg);
+        rings.push(from);
     }
 }
 
 void append_ring_ahead(terrain.TerrainConfig cfg) {
     SkyRing last = rings[rings.len - 1];
-    float cyaw = last.yaw + ring_rng.next_range(-0.42, 0.42);
-    float dist = ring_rng.next_range(76.0, 98.0);
-    float nx = last.x + sin(cyaw) * dist;
-    float nz = last.z - cos(cyaw) * dist;
-    float ny = pick_ring_altitude(nx, nz, cfg);
-    rings.push(SkyRing{.x = nx, .y = ny, .z = nz, .yaw = cyaw, .radius = 6.2, .passed = false});
+    rings.push(ring_after(last.x, last.z, last.yaw, ring_rng.next_range(76.0, 98.0), 0.42, cfg));
+}
+
+// The next ring lies behind: the autopilot goes on to the one after it, and doesn't turn back.
+bool missed_ring(float px, float pz) {
+    SkyRing r = rings[0];
+    return (px - r.x) * sin(r.yaw) - (pz - r.z) * cos(r.yaw) > 9.0;
+}
+
+void skip_ring(terrain.TerrainConfig cfg) {
+    rings.remove(0);
+    append_ring_ahead(cfg);
 }
 
 // Updates ring pass checks; returns true on the frame a ring is collected.
