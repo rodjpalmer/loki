@@ -27,6 +27,7 @@
 import "loki:csg";
 import "loki:math";
 import "std:vec3";
+import "grid3d";
 
 const float STEP = 1.0 / 120.0;
 const float NOWHERE = -1000000.0;       // the height of water where there is none
@@ -94,6 +95,13 @@ World on_map(csg.Map m) {
 World on_solid(csg.Solid solid) {
     return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
         return moved(csg.slide_solid(solid, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step));
+    }};
+}
+// The rooms and corridors of std:3d/grid3d.
+World on_grid(grid3d.Grid g) {
+    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+        grid3d.Moved m = g.move(p, v, radius, height, dt);
+        return Moved{.pos = m.pos, .vel = m.vel, .ground = m.ground, .wall = m.wall, .ceiling = m.ceiling, .normal = m.normal};
     }};
 }
 // Open land with a height at every place, and nothing else on it.

@@ -8,7 +8,6 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Now** | [First-person dungeon](#now-a-first-person-dungeon): the last step of the zero-asset game kit | M | |
 | **Next** | [Coroutines, phases 1 and 2](#coroutines-generators-and-async): generators, and scripts for cutscenes and AI | L | a decision: state machines or fibers |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -18,16 +17,9 @@ Size: S is a session, M a few, L many.
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 
-The kit so far: `examples/platformer` (step 1) and `examples/roguelike` (step 2).
+The zero-asset game kit is done: `examples/platformer`, `examples/roguelike` and `examples/dungeon` have no image or sound files.
 
-## Now: a first-person dungeon
-
-On the maps of `std:procgen`, with `std:3d/player3d`, `std:3d/camera3d` and `std:3d/world`. In this order:
-
-- [ ] **Grid to 3D:** floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
-- [ ] **Billboards in `sdl:g3d`:** quads that face the camera and show one frame of a sprite sheet. Upright for enemies, things and plants; all the way round for explosions and flares. Cut-outs write depth and cast shadows in the solid pass; `Material.cut` keeps their edges right with mipmaps.
-- [ ] **See-through things sorted** back to front in `sdl:g3d`: smoke, ghosts, halos, glass. Only a material's own alpha below 255 blends now; one with a soft texture has to be able to ask for it.
-- [ ] **The game**, in `examples/`.
+## Later: more for games
 
 For everything in the kit:
 
@@ -35,10 +27,8 @@ For everything in the kit:
 - Modules are `std:`, in Loki, and only get what a game needs. Measure hot loops, as the JIT skips functions that touch arrays, structs or objects, and move what is too slow into Odin. What makes images returns `texture.Image` and doesn't need SDL.
 - Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `examples/` already do.
 
-## Later: more for games
-
 - [ ] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
-- [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods; begin with one mood and listen before adding more.
+- [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.

@@ -58,6 +58,7 @@ import t "std:timer";            // reached as t.every(...)
 |------------------|--------------|
 | `3d/camera3d`    | cameras for `sdl:g3d`: `first_person`, `third_person`, `chase`, `flight`, `cockpit`, `orbit`, `isometric`, `top_down`...; a `Rig` that follows, glides, shakes and stays out of walls; `pick` |
 | `3d/player3d`    | how things move in 3D: a `Walker` (first and third person: running, jumping, climbing, swimming...), a `Pilot` and a `Racer`, each from the basics to everything |
+| `3d/grid3d`      | maps of `std:procgen` as rooms in 3D: walls, ceilings, pillars, sliding doors, lamps; `move`, `ray` and `sees` in them |
 | `3d/shooter3d`   | data-driven 3D weapons (hitscan, beams, projectiles, 27 presets, homing, charge-up, alt-fire/Shock Combo, configurable 3D renderer & `std:audio/mixer` audio) |
 | `3d/weapons`     | animated 3D first-person weapon viewmodels (Left/Center/Right handedness, ADS zoom, recoil, reload, switch, walk bob, procedural parts & custom hooks) |
 | `3d/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |

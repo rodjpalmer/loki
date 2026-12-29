@@ -63,8 +63,9 @@ void shutdown() { w.free(); }
 
 - `w.above` is the sky and `w.above.now` the weather. Change their fields whenever you like.
 - `w.update` calls `mixer.update` for you after `w.hear()`. Don't call it twice.
-- What is drawn goes into the function it belongs to: `solid` casts shadows; `cutouts` is grass; `see_through` is water and glass; `over` is smoke and sparks; `lights` adds lamps to each pass. Leave out what you don't have.
+- What is drawn goes into the function it belongs to: `solid` casts shadows; `cutouts` is grass; `see_through` is water first, then glass, smoke and ghosts in any order; `over` is smoke and sparks; `lights` adds lamps to each pass. Leave out what you don't have.
 - For a lake that shows the land upside down, set `w.mirror = true` and `w.mirror_height`, and give `w.below.texture` to the water's `mirror`.
+- Under the ground, `w.indoors = true` leaves out sky, weather and sun: see [dungeons in 3D](dungeons-in-3d.md).
 - `w.fancy = false` leaves out shadows, mirror, wet ground and bloom, for slow machines.
 - In a pause, `w.paused = true` stops the hours and the rain, while the music goes on.
 

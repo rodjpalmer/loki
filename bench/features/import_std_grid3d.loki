@@ -1,0 +1,24 @@
+// Modules: a map as rooms in 3D, with doors and lamps: `std:3d/grid3d`
+import "std:procgen";
+import "std:vec3";
+import "std:3d/grid3d";
+import "std:3d/player3d";
+import "std:3d/shooter3d";
+int probe() {
+    grid3d.Grid g = grid3d.on(procgen.of(["#######", "#..#..#", "#..+..#", "#..#..#", "#######"]));
+    grid3d.Piece[] all = g.pieces();
+    if (all.len != 4) return 1;                         // walls, floors, ceilings, a door
+    vec3.Vec3 a = g.at(g.spot(vec3.of(3, 0, 6)), 1.6);
+    vec3.Vec3 b = g.at(procgen.Spot{5, 2}, 1.6);
+    if (g.sees(a, b) || g.ray(a, vec3.right()).what != .Door) return 2;
+    for (int i = 0; i < 60; i++) g.update(0.02, [g.at(procgen.Spot{3, 2})]);
+    if (!g.sees(a, b) || g.doors[0].open < 1) return 3;
+    player3d.Walker hero = player3d.walker(player3d.basic_walk(), player3d.on_grid(g), g.at(procgen.Spot{1, 1}));
+    for (int i = 0; i < 120; i++) hero.update(player3d.Walk{.ahead = 1}, 0.02);
+    if (hero.pos.z < 2.5 || hero.pos.z > 3.2) return 4; // stopped by the wall
+    shooter3d.Hit h = shooter3d.on_grid(g)(a, vec3.of(0, 0, -1), 50);
+    g.lamp(a);
+    return h.hit && h.material == "wall" && g.lamps_near(a, 5, 0.1).len == 1 ? 0 : 5;
+}
+
+int main() { return probe(); }

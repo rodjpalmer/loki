@@ -1,0 +1,514 @@
+// std:3d/grid3d - the maps of std:procgen in 3D: walls, floors, ceilings, doors, pillars and lamps, and
+// what bumps into them.
+//
+//     import "std:procgen";
+//     import "std:3d/grid3d";
+//     procgen.Map level = procgen.rooms(48, 36, seed);
+//     grid3d.Grid place = grid3d.on(level);
+//     for (procgen.Room r : level.places) place.rise(r, 4.2);          // higher than the corridors
+//     for (grid3d.Piece p : place.pieces())
+//         meshes.push(g3d.mesh(p.vertices, p.indices));                // p.what and p.skin: which material
+//
+//     hero = player3d.walker(player3d.first_person(), player3d.on_grid(place), place.at(level.start));
+//     guns = shooter3d.system(shooter3d.on_grid(place), seed, targets);
+//
+//     place.update(dt, [hero.pos]);                                    // doors open for whoever is near
+//     for (grid3d.Lamp l : place.lamps_near(hero.eye(), 5, dt))        // sdl:g3d has 8 at a time
+//         g3d.point_light(l.pos.x, l.pos.y, l.pos.z, l.red(), l.green(), l.blue(), l.light(), l.range);
+//
+// Column x and row y of the map are at (x + 0.5) * cell and z = (y + 0.5) * cell; the floor is at 0.
+// Outside of the map all is rock. Nothing is drawn here, and it needs no window.
+
+import "loki:math";
+import "std:procgen";
+import "std:vec3";
+
+struct Shape {
+    float cell;             // metres along a side of a cell
+    float high;             // of the ceilings: see rise()
+    float door;             // height of the doorways
+    float post;             // radius of a pillar
+    float tile;             // metres that a texture covers
+    float shade;            // how much darker it is in corners, 0 to 1
+    bool roof;              // false: open to the sky
+    string solid, doors, posts;     // the characters for each. All others are floor
+}
+Shape shape() {
+    return Shape{.cell = 2.5, .high = 3.0, .door = 2.3, .post = 0.38, .tile = 2.5, .shade = 0.5, .roof = true,
+        .solid = "#", .doors = "+", .posts = "I"};
+}
+
+enum What { Wall, Floor, Ceiling, Post, Door }
+string name_of(What w) { return ["wall", "floor", "ceiling", "post", "door"][int(w)]; }
+
+// For g3d.mesh. A door is one piece for all of them: around its middle, across x. See Door.
+struct Piece {
+    What what;
+    int skin;                               // of the cell: see paint()
+    float[] vertices;                       // 12 each
+    int[] indices;
+}
+
+class Door {
+    int x, y;                               // its cell
+    vec3.Vec3 pos;                          // of its middle, now: it slides up
+    float yaw;                              // in degrees, for g3d.Transform
+    float open;                             // 0 to 1
+    bool locked;
+    float stays;                            // seconds until it closes
+    bool moving;                            // since the last update: for a sound
+    bool blocks() { return open < 0.7; }
+}
+
+class Lamp {
+    vec3.Vec3 pos;
+    int color;                              // 0xRRGGBB
+    float power, range;
+    float flicker;                          // 0 to 1, as fire does
+    float lit;                              // lamps_near fades it in and out, so that none pops up
+    float now;
+    int red() { return (color >> 16) & 255; }
+    int green() { return (color >> 8) & 255; }
+    int blue() { return color & 255; }
+    float light() { return power * lit * (1.0 - flicker * now); }
+}
+
+struct Hit {
+    bool hit;
+    float dist;
+    vec3.Vec3 pos, normal;
+    What what;
+    int x, y;                               // the cell that it is in, or the wall's
+}
+
+// As csg.Slide: where it is after a step
+struct Moved {
+    vec3.Vec3 pos, vel, normal;
+    bool ground, wall, ceiling;
+}
+
+const float FAR = 1000000.0;
+const float LEAF = 0.09;                    // half of how thick a door is
+
+const int ROCK = 0;
+const int OPEN = 1;
+const int GATE = 2;
+const int POST = 3;
+
+class Grid {
+    int w, h;
+    int[] cells;                            // the characters of the map
+    int[] kinds;                            // ROCK, OPEN, GATE or POST. After changes in cells: look()
+    float[] tall;                           // the ceiling of each cell
+    int[] skins;
+    Shape like;
+    Door[] doors;
+    int[] door_of;                          // place in doors, or -1
+    Lamp[] lamps;
+    float clock;
+    Maker[] makers;
+
+    // --- where -------------------------------------------------------------------------------
+
+    vec3.Vec3 at(procgen.Spot s, float y = 0) { return vec3.of((float(s.x) + 0.5) * like.cell, y, (float(s.y) + 0.5) * like.cell); }
+    procgen.Spot spot(vec3.Vec3 p) { return procgen.Spot{int(floor(p.x / like.cell)), int(floor(p.z / like.cell))}; }
+    int kind(int x, int y) { return x < 0 || y < 0 || x >= w || y >= h ? ROCK : kinds[y * w + x]; }
+    bool open(int x, int y) { return kind(x, y) != ROCK; }
+    float ceiling(int x, int y) { return x < 0 || y < 0 || x >= w || y >= h || kinds[y * w + x] == ROCK ? 0.0 : tall[y * w + x]; }
+    Door door_at(int x, int y) { return x < 0 || y < 0 || x >= w || y >= h || door_of[y * w + x] < 0 ? null : doors[door_of[y * w + x]]; }
+
+    // --- how it looks ------------------------------------------------------------------------
+
+    // Another ceiling over a room; and other materials: numbers of yours, see Piece.skin
+    void rise(procgen.Room r, float high) { each(r, fn(int i) { if (kinds[i] != GATE) tall[i] = high; }); }
+    void paint(procgen.Room r, int skin) { each(r, fn(int i) { skins[i] = skin; }); }
+    void each(procgen.Room r, fn(int) -> void f) {
+        for (int y = imax(r.y, 0); y < imin(r.y + r.h, h); y++) for (int x = imax(r.x, 0); x < imin(r.x + r.w, w); x++) f(y * w + x);
+    }
+
+    Lamp lamp(vec3.Vec3 pos, int color = 0xffa850, float power = 1.4, float range = 9, float flicker = 0.25) {
+        Lamp l = Lamp{.pos = pos, .color = color, .power = power, .range = range, .flicker = flicker};
+        lamps.push(l);
+        return l;
+    }
+
+    // Reads `cells` again, after changes. Doors begin closed.
+    void look() {
+        doors = [];
+        for (int i = 0; i < cells.len; i++) {
+            int c = cells[i];
+            int x = i % w;
+            int y = i / w;
+            kinds[i] = among(like.solid, c) ? ROCK : among(like.doors, c) ? GATE : among(like.posts, c) ? POST : OPEN;
+            door_of[i] = -1;
+            if (kinds[i] != GATE) continue;
+            tall[i] = min(tall[i], like.door);
+            door_of[i] = doors.len;
+            doors.push(Door{.x = x, .y = y, .pos = at(procgen.Spot{x, y}, like.door / 2)});
+        }
+        // It stands across the way: between the two walls next to it
+        for (Door d : doors) if (!open(d.x, d.y - 1) && !open(d.x, d.y + 1)) d.yaw = 90;
+    }
+
+    // --- doors and lamps ---------------------------------------------------------------------
+
+    // Doors open for whoever is within a cell of them, unless they are locked. Nobody gets caught in
+    // one: it stays open as long as somebody is there.
+    void update(float dt, vec3.Vec3[] who) {
+        clock += dt;
+        float reach = like.cell * 1.15;
+        for (Door d : doors) {
+            float before = d.open;
+            if (!d.locked) for (vec3.Vec3 p : who) {
+                float dx = p.x - d.pos.x;
+                float dz = p.z - d.pos.z;
+                if (dx * dx + dz * dz < reach * reach) { d.stays = 1.2; break; }
+            }
+            d.stays = max(d.stays - dt, 0);
+            d.open = clamp(d.open + (d.stays > 0 ? 3.2 : -1.6) * dt, 0, 1);
+            d.moving = d.open != before;
+            d.pos.y = like.door * (0.5 + d.open * 0.97);
+        }
+    }
+
+    // The lamps that count here: near, and if possible in sight, as light goes through walls in
+    // sdl:g3d. Call it once a frame. It gives those that are still going out, too, but never more than `most`.
+    Lamp[] lamps_near(vec3.Vec3 eye, int most, float dt) {
+        float[] far = make(float[], lamps.len);
+        int[] best;
+        for (int i, Lamp l : lamps) {
+            far[i] = vec3.distance(l.pos, eye);
+            if (far[i] > l.range + like.cell * 12) { far[i] = FAR; l.lit = 0; continue; }
+            if (!sees(eye, l.pos)) far[i] += like.cell * 3;
+        }
+        for (int n = 0; n < most; n++) {
+            int next = -1;
+            for (int i = 0; i < far.len; i++) if (far[i] < FAR && (next < 0 || far[i] < far[next])) next = i;
+            if (next < 0) break;
+            best.push(next);
+            far[next] = FAR;
+        }
+        bool[] wanted = make(bool[], lamps.len);
+        for (int i : best) wanted[i] = true;
+        Lamp[] shown;
+        int burning = 0;
+        for (int i, Lamp l : lamps) {
+            if (!wanted[i] && l.lit > 0) { l.lit = max(l.lit - dt * 4, 0); if (l.lit > 0 && burning < most) { shown.push(l); burning++; } else l.lit = 0; }
+        }
+        for (int i : best) {
+            if (burning >= most) break;                     // it has to wait for one to go out
+            Lamp l = lamps[i];
+            l.lit = min(l.lit + dt * 4, 1);
+            float t = clock * 9.0 + float(i) * 4.7;
+            l.now = 0.5 + 0.28 * sin(t) + 0.22 * sin(t * 2.3 + 1.0);
+            shown.push(l);
+            burning++;
+        }
+        return shown;
+    }
+
+    // --- rays --------------------------------------------------------------------------------
+
+    // Does nothing stand between them? Pillars and open doors aren't in the way.
+    bool sees(vec3.Vec3 a, vec3.Vec3 b) {
+        vec3.Vec3 d = b.sub(a);
+        float far = d.length();
+        return far < 0.001 || !cast(a, d.scale(1.0 / far), far, false).hit;
+    }
+
+    // What a shot in this direction hits; `dir` has a length of 1
+    Hit ray(vec3.Vec3 from, vec3.Vec3 dir, float most = 200) { return cast(from, dir, most, true); }
+
+    Hit cast(vec3.Vec3 from, vec3.Vec3 dir, float most, bool posts) {
+        Hit none = Hit{.dist = most};
+        int x = int(floor(from.x / like.cell));
+        int y = int(floor(from.z / like.cell));
+        if (!open(x, y)) return none;
+        int sx = dir.x > 0 ? 1 : -1;
+        int sy = dir.z > 0 ? 1 : -1;
+        float tx = abs(dir.x) < 0.0000001 ? FAR : ((float(x) + (sx > 0 ? 1.0 : 0.0)) * like.cell - from.x) / dir.x;
+        float ty = abs(dir.z) < 0.0000001 ? FAR : ((float(y) + (sy > 0 ? 1.0 : 0.0)) * like.cell - from.z) / dir.z;
+        float ex = abs(dir.x) < 0.0000001 ? FAR : like.cell / abs(dir.x);
+        float ey = abs(dir.z) < 0.0000001 ? FAR : like.cell / abs(dir.z);
+        float ground = dir.y < 0 ? from.y / -dir.y : FAR;
+        while (true) {
+            float out = min(tx, ty);
+            int i = y * w + x;
+            float up = dir.y > 0 && like.roof ? (tall[i] - from.y) / dir.y : FAR;
+            float level = min(ground, up);
+            if (kinds[i] == POST && posts) {
+                float t = post_hit(from, dir, x, y);
+                if (t <= min(min(out, level), most)) {
+                    vec3.Vec3 p = from.along(dir, t);
+                    vec3.Vec3 n = p.sub(at(procgen.Spot{x, y}));
+                    n.y = 0;
+                    return Hit{true, t, p, n.normalized(), What.Post, x, y};
+                }
+            }
+            if (kinds[i] == GATE) {
+                Door d = doors[door_of[i]];
+                bool across = d.yaw != 0;                   // its leaf is seen when going along x
+                float speed = across ? dir.x : dir.z;
+                float gap = across ? d.pos.x - from.x : d.pos.z - from.z;
+                if (abs(speed) > 0.0000001) {
+                    float t = (gap - (speed > 0 ? LEAF : -LEAF)) / speed;
+                    if (t >= 0 && t <= min(min(out, level), most) && from.y + dir.y * t >= like.door * d.open) {
+                        float s = speed > 0 ? -1.0 : 1.0;
+                        return Hit{true, t, from.along(dir, t), across ? vec3.of(s, 0, 0) : vec3.of(0, 0, s), What.Door, x, y};
+                    }
+                }
+            }
+            if (level <= out) {
+                if (level > most) return none;
+                return Hit{true, max(level, 0), from.along(dir, max(level, 0)), vec3.of(0, ground < up ? 1.0 : -1.0, 0), ground < up ? What.Floor : What.Ceiling, x, y};
+            }
+            if (out > most) return none;
+            bool along_x = tx < ty;
+            if (along_x) { x += sx; tx += ex; } else { y += sy; ty += ey; }
+            bool rock = !open(x, y);
+            if (rock || like.roof && from.y + dir.y * out > tall[y * w + x]) {
+                // Rock without a roof is as high as the shape says
+                if (rock && !like.roof && from.y + dir.y * out > like.high) return none;
+                return Hit{true, out, from.along(dir, out), along_x ? vec3.of(float(-sx), 0, 0) : vec3.of(0, 0, float(-sy)), What.Wall, x, y};
+            }
+        }
+        return none;
+    }
+    float post_hit(vec3.Vec3 from, vec3.Vec3 dir, int x, int y) {
+        float ox = from.x - (float(x) + 0.5) * like.cell;
+        float oz = from.z - (float(y) + 0.5) * like.cell;
+        float a = dir.x * dir.x + dir.z * dir.z;
+        float b = ox * dir.x + oz * dir.z;
+        float c = ox * ox + oz * oz - like.post * like.post;
+        float under = b * b - a * c;
+        if (a < 0.0000001 || under < 0 || c < 0) return FAR * 2;
+        float t = (-b - sqrt(under)) / a;
+        return t < 0 ? FAR * 2 : t;
+    }
+
+    // --- walking about -----------------------------------------------------------------------
+
+    // Moves something round and upright, with its feet at pos, by vel * dt. Its speed towards what it
+    // bumps into is gone afterwards, so it slides along walls.
+    Moved move(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt) {
+        Moved m = Moved{.pos = pos, .vel = vel, .normal = vec3.up()};
+        float far = max(abs(vel.x), abs(vel.z)) * dt;
+        int parts = imin(int(ceil(far / (radius * 0.8))), 40);          // or it would be through a wall
+        if (parts < 1) parts = 1;
+        for (int i = 0; i < parts; i++) {
+            m.pos.x += m.vel.x * dt / float(parts);
+            m.pos.z += m.vel.z * dt / float(parts);
+            m = pushed(m, radius, height);
+        }
+        m.pos.y += m.vel.y * dt;
+        if (m.pos.y <= 0) {
+            m.pos.y = 0;
+            m.vel.y = max(m.vel.y, 0);
+            m.ground = true;
+        }
+        if (like.roof) {
+            float top = ceiling(int(floor(m.pos.x / like.cell)), int(floor(m.pos.z / like.cell)));
+            if (top > 0 && m.pos.y + height > top) {
+                m.pos.y = max(top - height, 0);
+                m.vel.y = min(m.vel.y, 0);
+                m.ceiling = true;
+            }
+        }
+        return m;
+    }
+
+    // Out of everything that it is in
+    Moved pushed(Moved m, float radius, float height) {
+        int cx = int(floor(m.pos.x / like.cell));
+        int cy = int(floor(m.pos.z / like.cell));
+        // Those beside it before those at the corners, or it would get stuck where two walls meet
+        for (int turn = 0; turn < 3; turn++)
+            for (int y = cy - 1; y <= cy + 1; y++) for (int x = cx - 1; x <= cx + 1; x++) {
+                int off = (x == cx ? 0 : 1) + (y == cy ? 0 : 1);
+                if (off != turn) continue;
+                int k = kind(x, y);
+                float mx = (float(x) + 0.5) * like.cell;
+                float mz = (float(y) + 0.5) * like.cell;
+                if (k == POST) {
+                    float dx = m.pos.x - mx;
+                    float dz = m.pos.z - mz;
+                    float d = sqrt(dx * dx + dz * dz);
+                    if (d < radius + like.post && d > 0.0001) m = away(m, dx / d, dz / d, radius + like.post - d);
+                    continue;
+                }
+                float half_x = like.cell / 2;
+                float half_z = half_x;
+                if (k == GATE) {
+                    Door d = doors[door_of[y * w + x]];
+                    if (!d.blocks()) k = OPEN;
+                    else if (d.yaw != 0) half_x = LEAF; else half_z = LEAF;
+                    if (k == OPEN && (off == 0 || m.pos.y + height <= like.door)) continue;
+                } else if (k == OPEN && (off == 0 || !like.roof || m.pos.y + height <= tall[y * w + x])) continue;
+                // from the nearest place of the box
+                float dx = m.pos.x - clamp(m.pos.x, mx - half_x, mx + half_x);
+                float dz = m.pos.z - clamp(m.pos.z, mz - half_z, mz + half_z);
+                float d = sqrt(dx * dx + dz * dz);
+                if (d >= radius) continue;
+                if (d > 0.0001) { m = away(m, dx / d, dz / d, radius - d); continue; }
+                // Its middle is in it: out by the shortest way
+                float ox = m.pos.x - mx;
+                float oz = m.pos.z - mz;
+                if (half_x - abs(ox) < half_z - abs(oz)) m = away(m, ox < 0 ? -1.0 : 1.0, 0, half_x - abs(ox) + radius);
+                else m = away(m, 0, oz < 0 ? -1.0 : 1.0, half_z - abs(oz) + radius);
+            }
+        return m;
+    }
+    Moved away(Moved m, float nx, float nz, float by) {
+        m.pos.x += nx * by;
+        m.pos.z += nz * by;
+        float into = m.vel.x * nx + m.vel.z * nz;
+        if (into < 0) { m.vel.x -= nx * into; m.vel.z -= nz * into; }
+        m.wall = true;
+        m.normal = vec3.of(nx, 0, nz);
+        return m;
+    }
+
+    // --- the meshes --------------------------------------------------------------------------
+
+    // All of it, in as few pieces as there are kinds and skins. Some milliseconds.
+    Piece[] pieces() {
+        makers = [];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            if (kinds[i] == ROCK) continue;
+            flat(maker(What.Floor, skins[i]), x, y, 0, 1);
+            if (like.roof) flat(maker(What.Ceiling, skins[i]), x, y, tall[i], -1);
+            for (int side = 0; side < 4; side++) {
+                int nx = x + procgen.ACROSS[side];
+                int ny = y + procgen.DOWN[side];
+                float from = open(nx, ny) ? (like.roof ? tall[ny * w + nx] : FAR) : 0.0;
+                float to = like.roof ? tall[i] : like.high;
+                if (from < to - 0.001) wall(maker(What.Wall, skins[i]), x, y, side, from, to);
+            }
+            if (kinds[i] == POST) post(maker(What.Post, skins[i]), x, y, like.roof ? tall[i] : like.high);
+        }
+        if (doors.len > 0) leaf(maker(What.Door, 0));
+        Piece[] all = [Piece{m.what, m.skin, m.vertices, m.indices} for m in makers];
+        makers = [];
+        return all;
+    }
+    Maker maker(What what, int skin) {
+        for (Maker m : makers) if (m.what == what && m.skin == skin) return m;
+        Maker m = Maker{.what = what, .skin = skin, .vertices = [], .indices = []};
+        makers.push(m);
+        return m;
+    }
+
+    // How bright a corner of the grid is: darker for each rock around it
+    float light(int x, int y) {
+        int rock = 0;
+        if (kind(x - 1, y - 1) == ROCK) rock++;
+        if (kind(x, y - 1) == ROCK) rock++;
+        if (kind(x - 1, y) == ROCK) rock++;
+        if (kind(x, y) == ROCK) rock++;
+        return 1.0 - like.shade * float(rock) * 0.3;
+    }
+    void flat(Maker m, int x, int y, float height, float up) {
+        float c = like.cell;
+        float x0 = float(x) * c;
+        float z0 = float(y) * c;
+        float k = 1.0 / like.tile;
+        int a = m.corner(x0, height, z0, 0, up, 0, x0 * k, z0 * k, light(x, y));
+        m.corner(x0 + c, height, z0, 0, up, 0, (x0 + c) * k, z0 * k, light(x + 1, y));
+        m.corner(x0 + c, height, z0 + c, 0, up, 0, (x0 + c) * k, (z0 + c) * k, light(x + 1, y + 1));
+        m.corner(x0, height, z0 + c, 0, up, 0, x0 * k, (z0 + c) * k, light(x, y + 1));
+        if (up > 0) m.four(a, a + 3, a + 2, a + 1); else m.four(a, a + 1, a + 2, a + 3);
+    }
+    // One side of a cell, seen from inside. Dark where it meets the floor, the ceiling and other walls
+    void wall(Maker m, int x, int y, int side, float from, float to) {
+        int dx = procgen.ACROSS[side];
+        int dy = procgen.DOWN[side];
+        float half = like.cell / 2;
+        float mx = (float(x) + 0.5) * like.cell + float(dx) * half;
+        float mz = (float(y) + 0.5) * like.cell + float(dy) * half;
+        int rx = -dy;                                       // to the right, for who looks at it
+        int ry = dx;
+        float left = open(x - rx, y - ry) ? 1.0 : 1.0 - like.shade * 0.6;
+        float right = open(x + rx, y + ry) ? 1.0 : 1.0 - like.shade * 0.6;
+        float k = 1.0 / like.tile;
+        float along = (dx != 0 ? mz * float(ry) : mx * float(rx)) * k;
+        float edge = min(0.6, (to - from) / 3);
+        float[] highs = [from, from + edge, to - edge, to];
+        float[] lights = [from > 0 ? 1.0 : 1.0 - like.shade, 1, 1, 1.0 - like.shade * 0.6];
+        int a = m.vertices.len / 12;
+        for (int i = 0; i < 4; i++) {
+            m.corner(mx - float(rx) * half, highs[i], mz - float(ry) * half, float(-dx), 0, float(-dy), along - half * k, -highs[i] * k, lights[i] * left);
+            m.corner(mx + float(rx) * half, highs[i], mz + float(ry) * half, float(-dx), 0, float(-dy), along + half * k, -highs[i] * k, lights[i] * right);
+        }
+        for (int i = 0; i < 3; i++) m.four(a + i * 2, a + i * 2 + 1, a + i * 2 + 3, a + i * 2 + 2);
+    }
+    void post(Maker m, int x, int y, float high) {
+        const int SIDES = 12;
+        float mx = (float(x) + 0.5) * like.cell;
+        float mz = (float(y) + 0.5) * like.cell;
+        // wider at its foot and at its head
+        float[] highs = [0.0, 0.18, 0.26, high - 0.26, high - 0.18, high];
+        float[] wides = [1.3, 1.3, 1, 1, 1.3, 1.3];
+        int a = m.vertices.len / 12;
+        for (int i = 0; i <= SIDES; i++) {
+            float turn = float(i) * TAU / float(SIDES);
+            float c = cos(turn);
+            float s = sin(turn);
+            for (int j = 0; j < 6; j++) {
+                float r = like.post * wides[j];
+                m.corner(mx + c * r, highs[j], mz + s * r, c, 0, s, float(i) / float(SIDES), -highs[j] / like.tile, j == 0 || j == 5 ? 1.0 - like.shade * 0.6 : 1.0);
+            }
+        }
+        for (int i = 0; i < SIDES; i++) for (int j = 0; j < 5; j++) {
+            int p = a + i * 6 + j;
+            m.four(p, p + 1, p + 7, p + 6);
+        }
+    }
+    void leaf(Maker m) {
+        float x = like.cell / 2;
+        float y = like.door / 2;
+        for (float s : [1.0, -1.0]) {
+            int a = m.corner(-x * s, -y, LEAF * s, 0, 0, s, 0, 1, 1);
+            m.corner(x * s, -y, LEAF * s, 0, 0, s, 1, 1, 1);
+            m.corner(x * s, y, LEAF * s, 0, 0, s, 1, 0, 1);
+            m.corner(-x * s, y, LEAF * s, 0, 0, s, 0, 0, 1);
+            m.four(a, a + 1, a + 2, a + 3);
+        }
+        int a = m.corner(-x, -y, -LEAF, 0, -1, 0, 0, 0.9, 0.7);
+        m.corner(x, -y, -LEAF, 0, -1, 0, 1, 0.9, 0.7);
+        m.corner(x, -y, LEAF, 0, -1, 0, 1, 1, 0.7);
+        m.corner(-x, -y, LEAF, 0, -1, 0, 0, 1, 0.7);
+        m.four(a, a + 1, a + 2, a + 3);
+    }
+}
+
+bool among(string all, int c) { for (int i = 0; i < all.len; i++) if (all[i] == c) return true; return false; }
+
+class Maker {
+    What what;
+    int skin;
+    float[] vertices;
+    int[] indices;
+    int corner(float x, float y, float z, float nx, float ny, float nz, float u, float v, float light) {
+        vertices.push(x); vertices.push(y); vertices.push(z);
+        vertices.push(nx); vertices.push(ny); vertices.push(nz);
+        vertices.push(u); vertices.push(v);
+        vertices.push(light); vertices.push(light); vertices.push(light); vertices.push(1);
+        return vertices.len / 12 - 1;
+    }
+    void four(int a, int b, int c, int d) {
+        indices.push(a); indices.push(b); indices.push(c);
+        indices.push(a); indices.push(c); indices.push(d);
+    }
+}
+
+Grid on(procgen.Map level, Shape like = shape()) { return grid(level.cells, level.w, like); }
+
+// Of your own. The cells aren't copied: change them, then call look().
+Grid grid(int[] cells, int w, Shape like = shape()) {
+    Grid g = Grid{.w = w, .h = cells.len / w, .cells = cells, .like = like, .doors = [], .lamps = [],
+        .kinds = make(int[], cells.len), .tall = make(float[], cells.len), .skins = make(int[], cells.len), .door_of = make(int[], cells.len)};
+    for (int i = 0; i < g.tall.len; i++) g.tall[i] = like.high;
+    g.look();
+    return g;
+}

@@ -5,6 +5,7 @@ package loki_sdl3
 import "base:runtime"
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import loki ".."
@@ -71,6 +72,8 @@ class Material {
 
     float cut;              // leaves out what has this alpha or less, 0..1. About 0.5 for leaves and
                             // fences whose texture has mipmaps, which would grow solid far away
+    bool blend;             // what its texture has between clear and solid is see-through: smoke, glows, glass.
+                            // Drawn like an a below 255: after the solid things, see sort()
     float bare;             // how much less of coat() and wet() it gets, 0..1. 1: none, for what moves or is indoors
 }
 
@@ -126,6 +129,16 @@ class Sky {
 
 class Mesh { int id; int vertices; int triangles; }
 class Copies { int id; int count; }
+
+// A picture that turns to whoever looks at it, for billboard(): enemies, things, plants, explosions.
+class Board {
+    float x, y, z;          // where it stands: the middle of its lower edge. If round: its middle
+    float w, h;             // how large (0: from the other one, by the shape of the picture. Both: 1 high)
+    int sx, sy, sw, sh;     // the part of the texture, in pixels, as a sprites.Part has it (sw, sh 0: all of it)
+    bool flip;              // left and right the other way round
+    bool round;             // turns up and down, too: explosions, flares. If not, it stays upright
+    float spin;             // round: turned like a clock's hand, in degrees
+}
 
 class ModelPart {
     string name;
@@ -281,6 +294,13 @@ extern void  ambient(int r, int g, int b, float intensity);
 extern void  point_light(float x, float y, float z, int r, int g, int b, float intensity, float range);  // up to 8
 extern void  fog(int r, int g, int b, float start, float end);
 extern void  draw(Mesh m, Transform t, Material mat);
+// Light falls on it as on something round. What is clear in the picture is left out, also of its shadow.
+extern void  billboard(Board b, Material mat);
+// See-through things have to be drawn from far to near. After sort() they wait, and sorted() draws
+// them in that order; end() does it, too. Solid things don't wait. Each mesh is as far away as its
+// middle, so large ones that go through each other are better cut into pieces.
+extern void  sort();
+extern void  sorted();
 
 // Many copies of one mesh, drawn at once: grass, trees, stones, a crowd. 8 floats for each:
 //     x y z  yaw  size  r g b        yaw in degrees, colours 0..1 (they multiply the mesh's)
@@ -398,6 +418,24 @@ Mesh_Data :: struct {
 	indices:    u32,
 	used:       bool,
 	reach, top: f32, // how far its vertices are from the origin, and the height of the highest
+	middle:     Vec3,
+}
+
+// All that one draw call needs. See-through ones may wait for g3d.sorted().
+@(private)
+Drawing :: struct {
+	vbuf, ibuf:            int, // gpu.buffers ids
+	indices, count:        u32,
+	pipeline:              int, // gpu.pipelines id
+	place, model, normal:  Mat4, // where it is seen; where the light finds it
+	color, params:         [4]f32,
+	tex, around:           ^SDL.GPUTexture,
+	smooth, clamped:       bool,
+	surface:               Surface,
+	shadow:                int, // gpu.targets index + 1
+	copies:                int, // gpu.buffers id, or 0
+	copies_u:              Copies_UBO,
+	depth:                 f32, // from the eye
 }
 
 @(private)
@@ -437,6 +475,9 @@ G3D :: struct {
 	to_world:           Mat4,            // from the screen to directions
 	scene:              Scene_UBO,
 	scene_dirty:        bool,
+	sorting:            bool,            // after sort()
+	held:               [dynamic]Drawing,
+	boards:             map[[7]int]int,  // meshes ids: the picture's size, the part of it, and whether it is round
 	line_data:          [dynamic]f32,
 	line_buffer:        int,        // gpu.buffers id
 }
@@ -733,6 +774,25 @@ register_g3d :: proc(vm: ^loki.VM) {
 		draw_mesh(vm, &g3d.meshes[id - 1], transform_matrix(a[1]), a[2])
 		return {}
 	})
+	bind_main(vm, "g3d.billboard", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		if a[0].kind != .Struct {
+			loki.vm_raise(vm, "g3d.billboard: the board is null")
+			return {}
+		}
+		draw_board(vm, a[0], a[1])
+		return {}
+	})
+	bind_main(vm, "g3d.sort", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if in_g3d(vm) do g3d.sorting = true
+		return {}
+	})
+	bind_main(vm, "g3d.sorted", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		draw_held()
+		g3d.sorting = false
+		return {}
+	})
 	bind_main(vm, "g3d.copies", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_gpu(vm) do return {}
 		places := floats_of(a[0])
@@ -762,6 +822,7 @@ register_g3d :: proc(vm: ^loki.VM) {
 	bind_main(vm, "g3d.free_copies", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := handle_id(a[0])
 		if id < 1 || id > len(g3d.copies) || g3d.copies[id - 1].buf == 0 do return {}
+		draw_held()
 		free_buffer(&gpu.buffers[g3d.copies[id - 1].buf - 1])
 		g3d.copies[id - 1] = {}
 		return {}
@@ -886,6 +947,8 @@ g3d_release :: proc() {
 	delete(g3d.copies)
 	delete(g3d.copied)
 	delete(g3d.line_data)
+	delete(g3d.held)
+	delete(g3d.boards)
 	g3d = {} // pipelines and buffers live in gpu.*, released next
 }
 
@@ -926,6 +989,8 @@ g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	g3d.scene.light_dir = {d.x, d.y, d.z, 0}
 	g3d.scene_dirty = true
 	clear_dynamic_array(&g3d.line_data)
+	clear_dynamic_array(&g3d.held)
+	g3d.sorting = false
 	g3d.active = true
 }
 
@@ -1079,7 +1144,7 @@ push_scene :: proc() {
 }
 
 @(private)
-draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, copies: ^Copies_Data = nil, sway: f32 = 0, fade: f32 = 0) {
+draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, copies: ^Copies_Data = nil, sway: f32 = 0, fade: f32 = 0, board: ^Board = nil) {
 	color := [4]f32{1, 1, 1, 1}
 	params := [4]f32{0, 0.3, 32, 0}
 	tex := gpu.white
@@ -1110,58 +1175,206 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 	} else if g3d.shadow != 0 || g3d.coat.a > 0 || g3d.wet.x > 0 {
 		surface, _ = surface_of(vm, mat, color, tex, false)
 	}
-	if g3d.casting && (color.a < 1 || wire) do return
-	pipeline: int
+	blends := !wire && (color.a < 1 || (mat.kind == .Struct && field_b(mat, "blend")))
+	if g3d.casting && (blends || wire) do return
+	d := Drawing{
+		vbuf = m.vbuf, ibuf = m.ibuf, indices = m.indices, count = 1,
+		place = model, model = model, color = color, params = params,
+		tex = tex, around = g3d.around, smooth = smooth, clamped = clamped, surface = surface, shadow = g3d.shadow,
+	}
 	if surface.used {
 		if !surface_ensure(vm) do return
-		pipeline = g3d.surface_wire if wire else g3d.surface_alpha if color.a < 1 else g3d.surface_solid
+		d.pipeline = g3d.surface_wire if wire else g3d.surface_alpha if blends else g3d.surface_solid
 	} else {
-		pipeline = g3d.wire if wire else g3d.alpha if color.a < 1 else g3d.solid
+		d.pipeline = g3d.wire if wire else g3d.alpha if blends else g3d.solid
 	}
+	middle := m.middle
 	if copies != nil {
-		pipeline = copies_pipeline(vm, pipeline)
-		if pipeline == 0 do return
+		d.pipeline = copies_pipeline(vm, d.pipeline)
+		if d.pipeline == 0 do return
+		d.copies, d.count = copies.buf, copies.count
+		d.copies_u = Copies_UBO{view_projection = g3d.viewproj, wind = g3d.wind, press = g3d.press}
+		d.copies_u.eye = {g3d.watcher.x, g3d.watcher.y, g3d.watcher.z, fade}
+		d.copies_u.look = {sway, 1 / max(m.top, 0.0001), 0, 0}
+		middle = (copies.low + copies.high) / 2
+	} else if board == nil {
+		d.normal = normal_matrix(model)
+	} else {
+		d.normal, d.model = board.normal, board.lit
 	}
-	p := pipeline_variant(pipeline, pass_samples())
-	if p == nil {
-		loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
+	if g3d.sorting && blends {
+		d.depth = -(g3d.view * d.place * [4]f32{middle.x, middle.y, middle.z, 1}).z
+		append(&g3d.held, d)
 		return
 	}
+	if !submit_drawing(&d) do loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
+}
+
+@(private)
+submit_drawing :: proc(d: ^Drawing) -> bool {
+	p := pipeline_variant(d.pipeline, pass_samples())
+	if p == nil do return false
 	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
 
-	if copies != nil {
-		u := Copies_UBO{view_projection = g3d.viewproj, wind = g3d.wind, press = g3d.press}
-		u.eye = {g3d.watcher.x, g3d.watcher.y, g3d.watcher.z, fade}
-		u.look = {sway, 1 / max(m.top, 0.0001), 0, 0}
-		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &u, size_of(Copies_UBO))
+	if d.copies != 0 {
+		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &d.copies_u, size_of(Copies_UBO))
 	} else {
-		obj := Object_UBO{mvp = g3d.viewproj * model, model = model, normal = normal_matrix(model)}
+		obj := Object_UBO{mvp = g3d.viewproj * d.place, model = d.model, normal = d.normal}
 		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &obj, size_of(Object_UBO))
 	}
 	g3d.scene_dirty = true // uniforms are per pipeline bind in some backends: push again
 	push_scene()
-	mu := Material_UBO{color = color, params = params}
+	mu := Material_UBO{color = d.color, params = d.params}
 	SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &mu, size_of(Material_UBO))
-	bind_fragment_texture(0, tex, smooth, clamped)
-	if surface.used {
-		SDL.PushGPUFragmentUniformData(gpu.cmd, 2, &surface.data, size_of(Surface_UBO))
-		bind_fragment_texture(1, surface.normal, smooth, surface.normal_clamped)
-		bind_fragment_texture(2, surface.glow, smooth, surface.glow_clamped)
-		bind_fragment_texture(3, g3d.around if g3d.around != nil else gpu.white, true)
-		bind_fragment_texture(4, surface.mirror, true, true)
-		bind_fragment_texture(5, gpu.targets[g3d.shadow - 1].depth if surface.shadow else gpu.white, false, true)
+	bind_fragment_texture(0, d.tex, d.smooth, d.clamped)
+	if d.surface.used {
+		SDL.PushGPUFragmentUniformData(gpu.cmd, 2, &d.surface.data, size_of(Surface_UBO))
+		bind_fragment_texture(1, d.surface.normal, d.smooth, d.surface.normal_clamped)
+		bind_fragment_texture(2, d.surface.glow, d.smooth, d.surface.glow_clamped)
+		bind_fragment_texture(3, d.around if d.around != nil else gpu.white, true)
+		bind_fragment_texture(4, d.surface.mirror, true, true)
+		bind_fragment_texture(5, gpu.targets[d.shadow - 1].depth if d.surface.shadow else gpu.white, false, true)
 	}
 
-	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
-	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
+	bind_vertex_buffer(gpu.buffers[d.vbuf - 1].buf)
+	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[d.ibuf - 1].buf}
 	SDL.BindGPUIndexBuffer(gpu.pass, ib, ._32BIT)
-	count := u32(1)
-	if copies != nil {
-		places := SDL.GPUBufferBinding{buffer = gpu.buffers[copies.buf - 1].buf}
+	if d.copies != 0 {
+		places := SDL.GPUBufferBinding{buffer = gpu.buffers[d.copies - 1].buf}
 		SDL.BindGPUVertexBuffers(gpu.pass, 1, &places, 1)
-		count = copies.count
 	}
-	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, count, 0, 0, 0)
+	SDL.DrawGPUIndexedPrimitives(gpu.pass, d.indices, d.count, 0, 0, 0)
+	return true
+}
+
+// The see-through things that wait, from far to near. Also before anything of theirs is freed.
+@(private)
+draw_held :: proc() {
+	if len(g3d.held) == 0 do return
+	order := make([]int, len(g3d.held), context.temp_allocator)
+	for &o, i in order do o = i
+	// those that are as far away stay in the order in which they came
+	slice.stable_sort_by(order, proc(a, b: int) -> bool { return g3d.held[a].depth > g3d.held[b].depth })
+	if gpu.pass != nil do for o in order do submit_drawing(&g3d.held[o])
+	clear_dynamic_array(&g3d.held)
+}
+
+// How a board differs from a mesh: its normals, and where the light finds it.
+@(private)
+Board :: struct {
+	normal, lit: Mat4,
+}
+
+// The front and the right-hand side of a board at this place.
+@(private)
+board_axes :: proc(at: Vec3, round: bool) -> (right, up, front: Vec3) {
+	// the axes of the camera, which are the rows of the view
+	across := Vec3{g3d.view[0, 0], g3d.view[0, 1], g3d.view[0, 2]}
+	over := Vec3{g3d.view[1, 0], g3d.view[1, 1], g3d.view[1, 2]}
+	back := Vec3{g3d.view[2, 0], g3d.view[2, 1], g3d.view[2, 2]}
+	flat := g3d.proj[3, 3] == 1 // no perspective: everything is seen from the same side
+	front = back if flat else linalg.normalize0(g3d.eye - at)
+	if round {
+		if front == {} do front = back
+		right = linalg.normalize0(linalg.cross(over, front))
+		return right, linalg.cross(front, right), front
+	}
+	up = {0, 1, 0}
+	front = linalg.normalize0(Vec3{front.x, 0, front.z})
+	if front == {} do front = linalg.normalize0(linalg.cross(Vec3{across.x, 0, across.z}, up)) // seen from right above
+	if front == {} do front = {0, 0, 1}
+	return linalg.cross(up, front), up, front
+}
+
+@(private)
+draw_board :: proc(vm: ^loki.VM, b, mat: loki.Value) {
+	tw, th := 1, 1
+	if mat.kind == .Struct {
+		if t := field(mat, "texture"); t.kind == .Struct do tw, th = max(field_i(t, "w"), 1), max(field_i(t, "h"), 1)
+	}
+	sx, sy, sw, sh := field_i(b, "sx"), field_i(b, "sy"), field_i(b, "sw"), field_i(b, "sh")
+	if sw <= 0 do sw = tw - sx
+	if sh <= 0 do sh = th - sy
+	if sw <= 0 || sh <= 0 do return
+	w, h := field_f(b, "w"), field_f(b, "h")
+	shape := f32(sw) / f32(sh)
+	if w <= 0 && h <= 0 do h = 1
+	if w <= 0 do w = h * shape
+	if h <= 0 do h = w / shape
+
+	round := field_b(b, "round")
+	key := [7]int{tw, th, sx, sy, sw, sh, (1 if round else 0) + (2 if mat.kind == .Struct && field_b(mat, "smooth") else 0)}
+	id, known := g3d.boards[key]
+	if !known {
+		if len(g3d.boards) >= 4096 { // parts that slide over a picture, probably
+			draw_held()
+			for _, old in g3d.boards do free_mesh(&g3d.meshes[old - 1])
+			clear(&g3d.boards)
+		}
+		id = add_mesh(make_board(key))
+		g3d.boards[key] = id
+	}
+	at := Vec3{field_f(b, "x"), field_f(b, "y"), field_f(b, "z")}
+	right, up, front := board_axes(at, round)
+	if spin := math.to_radians(field_f(b, "spin")); round && spin != 0 {
+		c, s := math.cos(spin), math.sin(spin)
+		right, up = right * c - up * s, right * s + up * c
+	}
+	turned := Mat4{
+		right.x, up.x, front.x, 0,
+		right.y, up.y, front.y, 0,
+		right.z, up.z, front.z, 0,
+		0, 0, 0, 1,
+	}
+	model := turned * Mat4{w, 0, 0, 0,  0, h, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1}
+	model[0, 3], model[1, 3], model[2, 3] = at.x, at.y, at.z
+	how := Board{normal = turned, lit = model}
+	// Seen from the sun it stands another way than seen from here, so half of it would be in its own
+	// shadow. The light finds it as far towards the sun as it is wide.
+	if g3d.shadow != 0 {
+		sun := g3d.scene.light_dir.xyz
+		off := sun * -(w * 0.6 / max(math.sqrt(sun.x * sun.x + sun.z * sun.z), 0.3))
+		how.lit[0, 3] += off.x
+		how.lit[1, 3] += off.y
+		how.lit[2, 3] += off.z
+	}
+	if field_b(b, "flip") {
+		// the picture is turned round, and so is the order of its corners
+		id = flipped_board(key, id)
+	}
+	draw_mesh(vm, &g3d.meshes[id - 1], model, mat, board = &how)
+}
+
+@(private)
+flipped_board :: proc(key: [7]int, plain: int) -> int {
+	k := key
+	k[6] += 4
+	if id, ok := g3d.boards[k]; ok do return id
+	id := add_mesh(make_board(k))
+	g3d.boards[k] = id
+	return id
+}
+
+// One unit wide and high. Its normals lean to the sides, so that it is lit like a post, or a ball.
+@(private)
+make_board :: proc(key: [7]int) -> Builder {
+	b := builder()
+	round, smooth, flip := key[6] & 1 != 0, key[6] & 2 != 0, key[6] & 4 != 0
+	inside := f32(0.5) if smooth else 0.02 // of a pixel, or its neighbours in the picture would show
+	u0, v0 := (f32(key[2]) + inside) / f32(key[0]), (f32(key[3]) + inside) / f32(key[1])
+	u1, v1 := (f32(key[2] + key[4]) - inside) / f32(key[0]), (f32(key[3] + key[5]) - inside) / f32(key[1])
+	if flip do u0, u1 = u1, u0
+	low := f32(-0.5) if round else 0
+	lean := [2]f32{-0.4, 0.4} if round else [2]f32{0.15, 0.45}
+	i: [4]u32
+	for k in 0 ..< 4 {
+		x, y := f32(k & 1), f32(k >> 1)
+		n := linalg.normalize(Vec3{(x - 0.5) * 1.3, lean[k >> 1], 0.75})
+		i[k] = vertex(&b, {x - 0.5, low + y, 0}, n, u1 if k & 1 != 0 else u0, v0 if k >> 1 != 0 else v1)
+	}
+	triangle(&b, i[0], i[1], i[3], {0, 0, 1})
+	triangle(&b, i[0], i[3], i[2], {0, 0, 1})
+	return b
 }
 
 // 0xRRGGBB
@@ -1341,6 +1554,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 // The texture is being freed, perhaps in the middle of a pass.
 @(private)
 g3d_forget :: proc(texture_id: int) {
+	draw_held()
 	if g3d.around_id == texture_id do g3d.around = nil
 }
 
@@ -1376,6 +1590,12 @@ add_line :: proc(a, b: Vec3, c: [4]f32) {
 g3d_flush :: proc() {
 	if !g3d.active do return
 	g3d.active = false
+	draw_lines()
+	draw_held()
+}
+
+@(private)
+draw_lines :: proc() {
 	if len(g3d.line_data) == 0 || g3d.casting do return
 	bytes := u32(len(g3d.line_data) * 4)
 	if g3d.line_buffer == 0 {
@@ -1875,33 +2095,37 @@ mesh_handle :: proc(vm: ^loki.VM, b: Builder) -> loki.Value {
 		loki.vm_raise(vm, "g3d: the mesh has no triangles")
 		return {}
 	}
-	m := Mesh_Data{used = true, indices = u32(len(b.idx))}
-	for i := 0; i < len(b.verts); i += FLOATS_PER_VERTEX {
-		at := Vec3{b.verts[i], b.verts[i + 1], b.verts[i + 2]}
-		m.reach, m.top = max(m.reach, linalg.length(at)), max(m.top, at.y)
-	}
-	m.vbuf = create_buffer({.VERTEX}, raw_data(b.verts), u32(len(b.verts) * 4))
-	m.ibuf = create_buffer({.INDEX}, raw_data(b.idx), u32(len(b.idx) * 4))
-	id := 0
-	for x, i in g3d.meshes {
-		if !x.used {
-			g3d.meshes[i] = m
-			id = i + 1
-			break
-		}
-	}
-	if id == 0 {
-		append(&g3d.meshes, m)
-		id = len(g3d.meshes)
-	}
-	v := new_handle(vm, "g3d.Mesh", id)
+	v := new_handle(vm, "g3d.Mesh", add_mesh(b))
 	loki.struct_set(v, "vertices", loki.int_value(i64(len(b.verts) / FLOATS_PER_VERTEX)))
 	loki.struct_set(v, "triangles", loki.int_value(i64(len(b.idx) / 3)))
 	return v
 }
 
 @(private)
+add_mesh :: proc(b: Builder) -> int {
+	m := Mesh_Data{used = true, indices = u32(len(b.idx))}
+	low, high := Vec3(1e30), Vec3(-1e30)
+	for i := 0; i < len(b.verts); i += FLOATS_PER_VERTEX {
+		at := Vec3{b.verts[i], b.verts[i + 1], b.verts[i + 2]}
+		m.reach, m.top = max(m.reach, linalg.length(at)), max(m.top, at.y)
+		low, high = linalg.min(low, at), linalg.max(high, at)
+	}
+	m.middle = (low + high) / 2
+	m.vbuf = create_buffer({.VERTEX}, raw_data(b.verts), u32(len(b.verts) * 4))
+	m.ibuf = create_buffer({.INDEX}, raw_data(b.idx), u32(len(b.idx) * 4))
+	for x, i in g3d.meshes {
+		if !x.used {
+			g3d.meshes[i] = m
+			return i + 1
+		}
+	}
+	append(&g3d.meshes, m)
+	return len(g3d.meshes)
+}
+
+@(private)
 free_mesh :: proc(m: ^Mesh_Data) {
+	draw_held() // it may be waiting for that
 	if m.vbuf > 0 do free_buffer(&gpu.buffers[m.vbuf - 1])
 	if m.ibuf > 0 do free_buffer(&gpu.buffers[m.ibuf - 1])
 	m^ = {}

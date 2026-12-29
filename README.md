@@ -108,6 +108,7 @@ examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
+examples/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
 examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
@@ -893,7 +894,7 @@ Scripts get a global API for the basics, and modules for everything else:
 | `import "sdl:files";` | read and write text files, list and find, make, remove, rename and copy, size and date, a per-user save folder |
 | `import "sdl:gpu";` | SDL_GPU: SPIR-V shaders, pipelines, vertex and index buffers, uniforms, textures, render targets with MSAA, passes |
 | `import "sdl:textures";` | textures from the recipes of `loki:texture` and `std:shiny`: `image`, `tile`, `chunk`, and `maps` (colour, normals and glow for 3D) |
-| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, cone, capsule, ring, torus, OBJ and glTF files, your own meshes with a `Builder`; camera (perspective or ortho), sun, ambient, 8 point lights, fog; lit, unlit, textured, transparent and wireframe materials; normal maps, glow and reflections, only for materials that ask; soft shadows of the sun; lines and grids; `project()` for labels |
+| `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, cone, capsule, ring, torus, OBJ and glTF files, your own meshes with a `Builder`; camera (perspective or ortho), sun, ambient, 8 point lights, fog; billboards; see-through things sorted; lit, unlit, textured, transparent and wireframe materials; normal maps, glow and reflections, only for materials that ask; soft shadows of the sun; lines and grids; `project()` for labels |
 | `import "sdl:effects";` | dust, snow, rain, embers and sparks around the camera, and bloom, vignette, grading, grain and scanlines over the finished picture; all on the GPU |
 
 Each module's source is its documentation: the declarations, with comments, are at the top of `loki/sdl3/<module>.odin`.

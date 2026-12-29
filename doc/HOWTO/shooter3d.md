@@ -70,6 +70,7 @@ shooter3d.Weapon lava_goo = shooter3d.goo() with {
 
 * `shooter3d.on_map(csg.Map m)` — TrenchBroom `.map` levels
 * `shooter3d.on_solid(csg.Solid s)` — OpenSCAD CSG solids
+* `shooter3d.on_grid(grid3d.Grid g)` — the rooms of [`std:3d/grid3d`](dungeons-in-3d.md)
 * `shooter3d.on_ground(fn(float, float) -> float height_at)` — procedural heightmap terrain
 * `shooter3d.on_plane(float y)` — flat floor (great for arenas and headless tests)
 

@@ -83,7 +83,7 @@ void power_up(player3d.Walker hero) { hero.can.jumps = 2; }     // at any time
 
 ## The World It Moves In
 
-A `World` answers the models' questions. `on_map(csg.Map)`, `on_solid(csg.Solid)`, `on_land(height_function)` and `flat()` make one. Add what else there is; what stays `null` doesn't exist:
+A `World` answers the models' questions. `on_map(csg.Map)`, `on_solid(csg.Solid)`, [`on_grid(grid3d.Grid)`](dungeons-in-3d.md), `on_land(height_function)` and `flat()` make one. Add what else there is; what stays `null` doesn't exist:
 
 ```c
 import "std:vec3";

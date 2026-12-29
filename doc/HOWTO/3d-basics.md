@@ -65,7 +65,7 @@ g3d.Material shiny() {
 
 g3d.Material glass() {
     g3d.Material m = g3d.material(150, 200, 255);
-    m.a = 100;                          // see-through: draw these last, far ones first
+    m.a = 100;                          // see-through: draw these last, after g3d.sort()
     return m;
 }
 

@@ -178,3 +178,5 @@ bool frame(float dt) {
 ```
 
 Making one takes about a millisecond. Do it when a level loads, not in every frame.
+
+In a 3D game, `g3d.billboard` stands them up in the world: [monsters that look at you](dungeons-in-3d.md#monsters-that-look-at-you).

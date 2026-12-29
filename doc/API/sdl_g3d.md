@@ -33,7 +33,8 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 
 | `g3d.Material` | Notes |
 |---|---|
-| `int r, g, b, a` | `a`: 0 is opaque; below 255 blends. Draw those last, far to near |
+| `int r, g, b, a` | `a`: 0 is opaque; below 255 blends. Draw those last, [far to near](#see-through-things) |
+| `bool blend` | what the texture has between clear and solid is see-through too: smoke, glows, stained glass. Drawn like an `a` below 255. Without it, a texture only has holes |
 | `Texture texture`, `bool smooth` | optional image, and whether to filter it |
 | `bool unlit` | ignore the lights |
 | `float specular`, `float shininess` | highlight strength 0..1, and size from 8 broad to 128 tight (32) |
@@ -146,6 +147,34 @@ One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:
 | `void press(int i, float x, float y, float z, float radius)` | what has `sway` bends away from here. `i` from 0 to 7; a radius of 0 is nobody |
 
 `wind` and `press` hold for all passes until they are called again. Copies take every material, cast shadows and are seen in mirrors like any mesh.
+
+### Billboards
+
+A picture that turns to the camera: monsters, things, plants, explosions. How to use them: [HOWTO — dungeons in 3D](../HOWTO/dungeons-in-3d.md#monsters-that-look-at-you).
+
+| Signature | Notes |
+|---|---|
+| `void billboard(Board b, Material mat)` | shows `mat.texture`. Light falls on it as on something round. What is clear in the picture is left out, also of its shadow |
+
+| `class Board` | Notes |
+|---|---|
+| `float x, y, z` | the middle of its lower edge. If `round`: its middle |
+| `float w, h` | its size. 0: from the other one, by the shape of the picture; both 0: 1 high |
+| `int sx, sy, sw, sh` | the part of the texture, in pixels, as a `sprites.Part` has it. `sw` and `sh` 0: all of it |
+| `bool flip` | left and right the other way round |
+| `bool round` | turns up and down, too: smoke, flares. Otherwise it stays upright |
+| `float spin` | with `round`: turned like a clock's hand, in degrees |
+
+### See-through Things
+
+They have to be drawn after the solid ones, and from far to near.
+
+| Signature | Notes |
+|---|---|
+| `void sort()` | from here on, see-through things wait. Solid ones are drawn at once, as ever |
+| `void sorted()` | draws those that wait, far to near. `end()` does it too |
+
+A thing is as far away as the middle of its mesh, so cut large ones that go through each other into pieces. All copies of one `draw_copies` count as one thing. `std:3d/world` sorts what its `see_through` draws.
 
 ### Water
 

@@ -30,6 +30,7 @@ import "sdl:effects";
 import "sdl:g3d";
 import "std:audio/mixer";
 import "std:vec3";
+import "grid3d";
 
 const float _DEG2RAD = 0.017453292519943295;
 const float _BIG_DIST = 1000000.0;
@@ -233,6 +234,22 @@ Raycaster on_solid(csg.Solid s) {
             .normal    = vec3.of(h.nx, h.ny, h.nz),
             .target_id = -1,
             .material  = h.material,
+        };
+    };
+}
+
+// Raycast the rooms and corridors of std:3d/grid3d.
+Raycaster on_grid(grid3d.Grid g) {
+    return fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> Hit {
+        grid3d.Hit h = g.ray(from, dir, max_dist);
+        if (!h.hit) return no_hit();
+        return Hit{
+            .hit       = true,
+            .dist      = h.dist,
+            .pos       = h.pos,
+            .normal    = h.normal,
+            .target_id = -1,
+            .material  = grid3d.name_of(h.what),
         };
     };
 }

@@ -15,6 +15,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:3d/camera3d`](#std3dcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:3d/player3d`](#std3dplayer3d) | movement for 3D games: on foot, in the air and on the road |
+| [`std:3d/grid3d`](#std3dgrid3d) | maps of `std:procgen` in 3D: walls, doors, pillars, lamps, and what bumps into them |
 | [`std:3d/shooter3d`](#std3dshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
 | [`std:3d/weapons`](#std3dweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
@@ -363,7 +364,7 @@ All three have `can` (the settings; change them at any time), `world`, `pos`, `v
 
 | `World`, a class | Notes |
 |---|---|
-| `World on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_land(fn(float, float) -> float height)`, `flat(float y = 0)` | make one |
+| `World on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_grid(grid3d.Grid g)`, `on_land(fn(float, float) -> float height)`, `flat(float y = 0)` | make one |
 | `Mover move` | `fn(Vec3 pos, Vec3 vel, float radius, float height, float dt, float step) -> Moved`: moves something upright, and climbs steps up to `step`. A Walker needs it |
 | `fn(float, float) -> float ground` | height of the land at x and z. Enough for a Pilot and a Racer |
 | `fn(Vec3) -> float water` | height of the surface here, or `NOWHERE` |
@@ -1231,6 +1232,8 @@ Puts the passes of a 3D game together, under a sky of `std:3d/sky`. Example: [HO
 | `sky.Sky above`, `sky.Audio heard` | |
 | `bool fancy` | `false`: no shadows, mirror, wet ground or `post` |
 | `bool paused` | hours and weather stand still |
+| `bool indoors` | a cellar, a dungeon: no sky, weather, sun or shadows, only the lamps of `Scene.lights` |
+| `int gloom`, `float gloom_from`, `gloom_to` | indoors: the colour (`0xRRGGBB`) that all goes over into, and from where to where (4 and 32 metres) |
 | `bool shadows`, `float shadow_size`, `shadow_ahead`, `shadow_soft`, `int shadow_pixels` | how wide the square with shadows is (120), and how far before the eye its middle (35) |
 | `Ground ground` | `fn(float x, float z) -> float`: the height of the land, to put the shadows around. `null`: the eye's |
 | `bool mirror`, `float mirror_height` | draws the scene upside down too, into `below.texture` |
@@ -1241,7 +1244,7 @@ Puts the passes of a 3D game together, under a sky of `std:3d/sky`. Example: [HO
 |---|---|
 | `lights` | after the sky, in all passes but the shadows' |
 | `solid` | in every pass |
-| `cutouts`, `see_through` | in the picture: grass; water, then glass |
+| `cutouts`, `see_through` | in the picture: grass; what one sees through, water first, the rest in any order: it is [sorted](sdl_g3d.md#see-through-things) |
 | `over` | in the picture, after the rain |
 
 ## `std:3d/water`
@@ -1364,6 +1367,44 @@ Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z n
 
 `F` forward + wood tube segment (with tapering, tropism, gravity, and seamless cylindrical UVs) · `f` forward without wood · `+`/`-` yaw · `&`/`^` pitch · `\`/`/` roll · `|` turn 180° · `~` organic 3D wiggle · `[`/`]` push/pop branch stack · `!` shrink radius · `"` shrink step length · `L` emit foliage · `W` emit radial whorl.
 
+## `std:3d/grid3d`
+
+```c
+import "std:procgen";
+import "std:3d/grid3d";
+```
+
+A map of characters as rooms in 3D. How to use it: [HOWTO — dungeons in 3D](../HOWTO/dungeons-in-3d.md). Example: `examples/dungeon`. It draws nothing itself and needs no window. Metres; the floor is at 0, and the middle of cell `x`, `y` at `(x + 0.5) * cell` and `(y + 0.5) * cell`. Outside of the map all is rock.
+
+| Signature | Notes |
+|---|---|
+| `Grid on(procgen.Map level, Shape like = shape())` | |
+| `Grid grid(int[] cells, int w, Shape like = shape())` | from any cells, `w` in a row |
+| `Shape shape()` | change it with `with { ... }`: `cell` (2.5), `high` (3), `door` (2.3, the height of doorways), `post` (0.38, radius of a pillar), `tile` (2.5 metres for one texture), `shade` (0.5, darker corners), `roof`, and the characters `solid` (`"#"`), `doors` (`"+"`), `posts` (`"I"`) |
+
+| `Grid` | Notes |
+|---|---|
+| `void rise(Room r, float high)`, `paint(Room r, int skin)` | a ceiling of its own; another material. Before `pieces` |
+| `Piece[] pieces()` | `What what`, `int skin`, `float[] vertices`, `int[] indices`, for `g3d.mesh`: one for each kind and skin. That of `.Door` is a single door, to be drawn at the place of each |
+| `Vec3 at(Spot s, float y = 0)`, `Spot spot(Vec3 p)` | from the map into the world, and back |
+| `bool open(int x, int y)`, `float ceiling(int x, int y)` | no rock; how high it is (0 in rock) |
+| `Door[] doors`, `Door door_at(int x, int y)` | `door_at`: `null` if there is none |
+| `Lamp lamp(Vec3 pos, int color = 0xffa850, float power = 1.4, float range = 9, float flicker = 0.25)` | adds one to `Lamp[] lamps` |
+| `Lamp[] lamps_near(Vec3 eye, int most, float dt)` | the ones that matter here, for `g3d.point_light`. They fade in and out: call it once in each frame |
+| `void update(float dt, Vec3[] who)` | opens the doors for those who are near, and closes them again |
+| `Moved move(Vec3 pos, Vec3 vel, float radius, float height, float dt)` | moves something upright that slides along walls. `Vec3 pos`, `vel`, `normal`, `bool ground`, `wall`, `ceiling` |
+| `Hit ray(Vec3 from, Vec3 dir, float most = 200)` | `bool hit`, `float dist`, `Vec3 pos`, `normal`, `What what`, `int x`, `y` |
+| `bool sees(Vec3 a, Vec3 b)` | no wall or closed door in between. Pillars don't count |
+| `void look()` | reads the characters again, after you have changed cells. Doors that are new start closed |
+
+| | |
+|---|---|
+| `enum What` | `Wall`, `Floor`, `Ceiling`, `Post`, `Door`; `name_of(what)` is what the `material` of a `shooter3d.Hit` says |
+| `class Door` | `int x`, `y`, `Vec3 pos` (of its middle now), `float yaw` (degrees), `float open` (0 to 1), `bool locked`, `moving` |
+| `class Lamp` | `Vec3 pos`, `int color`, `float power`, `range`, `flicker`, `lit` (0 to 1), `now`; `red()`, `green()`, `blue()`, `light()` for `point_light` |
+
+`player3d.on_grid(place)` and `shooter3d.on_grid(place)` make it the world of a `Walker` and of a `System`.
+
 ## `std:3d/shooter3d`
 
 ```c
@@ -1389,7 +1430,7 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 
 | Signature | Notes |
 |---|---|
-| `Raycaster on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_ground(fn(float, float) -> float)`, `on_plane(float y = 0)` | world geometry raycasters; combine with `with_targets(ray, target_source)` |
+| `Raycaster on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_grid(grid3d.Grid g)`, `on_ground(fn(float, float) -> float)`, `on_plane(float y = 0)` | world geometry raycasters; combine with `with_targets(ray, target_source)` |
 | `Hit ray_target(vec3.Vec3 from, vec3.Vec3 dir, float max_dist, Target t)` | exact ray vs sphere / vertical capsule `Target` |
 | `System system(Raycaster ray, int seed = 1, TargetSource targets = null)` | simulation state: `fire`, `fire_from`, `update(dt)` (handles homing, bounce, stick, Shock Combos), `take_impacts()`, `clear()` |
 | `Gun gun(Weapon w)` | magazine, reload, hold-to-charge (`charge`, `charging`), ADS spread tightening (`set_ads`), and alt-fire (`toggle_alt`, `set_alt`, `current`, `equip_pair`, `alt_trigger`) wrapper |

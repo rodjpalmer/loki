@@ -37,7 +37,7 @@ class Scene {
     Draw lights;                // lamps, or another sun: after the sky, in each pass but the shadows'
     Draw solid;                 // land, buildings, whoever casts a shadow: in every pass
     Draw cutouts;               // grass and the like: without a shadow, and not in the mirror
-    Draw see_through;           // water, then glass, far to near: only in the picture
+    Draw see_through;           // water first, then glass, smoke, ghosts, in any order: only in the picture
     Draw over;                  // smoke, sparks: after the weather
 }
 
@@ -54,6 +54,9 @@ class World {
     int   shadow_pixels;
     bool  mirror;               // draw the scene upside down too, into below.texture, for water or a wet floor
     float mirror_height;
+    bool  indoors;              // no sky, weather, sun or shadows: only the lamps of Scene.lights, and this gloom
+    int   gloom;                // its colour, 0xRRGGBB, into which all goes over
+    float gloom_from, gloom_to; // from here to there, in metres (0, 0: 4 and 32)
     bool  paused;               // the hours and the weather stand still. What is heard of the game goes on being mixed
     effects.Post post;          // null: none
     Pass  pass;                 // which one is being drawn, for functions that draw less in some
@@ -81,7 +84,8 @@ class World {
         int r = sky.red(a.horizon);
         int g = sky.green(a.horizon);
         int b = sky.blue(a.horizon);
-        bool dim = fancy && shadows && ready(true);
+        if (indoors) { r = sky.red(gloom); g = sky.green(gloom); b = sky.blue(gloom); }
+        bool dim = fancy && shadows && !indoors && ready(true);
         if (dim) {
             vec3.Vec3 at = eye(cam).add(forward(cam).scale(shadow_ahead));
             if (ground != null) at.y = ground(at.x, at.z);
@@ -93,7 +97,7 @@ class World {
         if (fancy && mirror && ready(false)) {
             pass = Pass.Mirror;
             g3d.begin_mirror(below, cam, mirror_height, r, g, b);
-            above.apply(fancy);
+            surround();
             if (dim) g3d.shadows(dark, 0.9, shadow_soft);
             call(s.lights);
             call(s.solid);
@@ -101,17 +105,25 @@ class World {
         }
         pass = Pass.Picture;
         g3d.begin(view, cam, r, g, b);
-        above.apply(fancy);
+        surround();
         if (dim) g3d.shadows(dark, 0.9, shadow_soft);
         call(s.lights);
         call(s.solid);
         call(s.cutouts);
+        g3d.sort();                 // far to near, whatever the order they are drawn in
         call(s.see_through);
-        above.draw_weather();
+        g3d.sorted();
+        if (!indoors) above.draw_weather();
         call(s.over);
         g3d.end();
         pass = Pass.None;
         return fancy && post != null ? effects.apply(post, view, above.time) : view.texture;
+    }
+    void surround() {
+        if (!indoors) { above.apply(fancy); return; }
+        g3d.sun(0, -1, 0, 0, 0, 0, 0);
+        float to = gloom_to > 0 ? gloom_to : 32.0;
+        g3d.fog(sky.red(gloom), sky.green(gloom), sky.blue(gloom), gloom_to > 0 ? gloom_from : 4.0, to);
     }
     bool ready(bool shade) {
         if (shade && dark == null) dark = g3d.shadow_target(shadow_pixels) catch null;

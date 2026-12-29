@@ -1,0 +1,173 @@
+// bench/tests/grid3d.loki - std:3d/grid3d: its meshes, rays and walls, checked against the map:
+//   loki -test bench/tests/grid3d.loki
+import "loki:math";
+import "std:procgen";
+import "std:vec3";
+import "std:3d/grid3d";
+import "std:3d/player3d";
+import "std:3d/shooter3d";
+
+grid3d.Grid made(int seed) {
+    procgen.Map m = seed % 2 == 0 ? procgen.rooms(40, 30, seed) : procgen.caves(40, 30, seed);
+    for (procgen.Spot s : m.scatter("posts", 5, 12, fn(procgen.Spot s) -> bool { return m.walls(s.x, s.y) == 0; })) m.set(s.x, s.y, 'I');
+    grid3d.Grid g = grid3d.on(m);
+    for (procgen.Room r : m.places) g.rise(r, 4);
+    return g;
+}
+vec3.Vec3 corner(float[] v, int i) { return vec3.of(v[i * 12], v[i * 12 + 1], v[i * 12 + 2]); }
+
+test "the triangles look into the rooms" {
+    for (int seed = 0; seed < 4; seed++) {
+        grid3d.Grid g = made(seed);
+        for (grid3d.Piece p : g.pieces()) {
+            assert(p.vertices.len % 12 == 0 && p.indices.len % 3 == 0);
+            for (int i = 0; i < p.indices.len; i += 3) {
+                vec3.Vec3 a = corner(p.vertices, p.indices[i]);
+                vec3.Vec3 b = corner(p.vertices, p.indices[i + 1]);
+                vec3.Vec3 c = corner(p.vertices, p.indices[i + 2]);
+                vec3.Vec3 n = b.sub(a).cross(c.sub(a));
+                int k = p.indices[i] * 12;
+                float same = n.x * p.vertices[k + 3] + n.y * p.vertices[k + 4] + n.z * p.vertices[k + 5];
+                assert(same > 0, format("{} is the wrong way round", grid3d.name_of(p.what)));
+                if (p.what == grid3d.What.Door) continue;
+                // a little in front of its middle it is open
+                vec3.Vec3 m = a.add(b).add(c).scale(1.0 / 3.0).along(n.normalized(), 0.05);
+                procgen.Spot s = g.spot(m);
+                assert(g.open(s.x, s.y) && m.y > 0 && m.y < g.ceiling(s.x, s.y), format("{} is in the rock", grid3d.name_of(p.what)));
+            }
+        }
+    }
+}
+
+// The slow way: in small steps, until it is in something
+bool full(grid3d.Grid g, vec3.Vec3 p) {
+    procgen.Spot s = g.spot(p);
+    if (!g.open(s.x, s.y) || p.y < 0 || p.y > g.ceiling(s.x, s.y)) return true;
+    vec3.Vec3 m = g.at(s);
+    float dx = p.x - m.x;
+    float dz = p.z - m.z;
+    if (g.kind(s.x, s.y) == grid3d.POST) return dx * dx + dz * dz < g.like.post * g.like.post;
+    if (g.kind(s.x, s.y) == grid3d.GATE) {
+        grid3d.Door d = g.door_at(s.x, s.y);
+        return abs(d.yaw != 0 ? dx : dz) < grid3d.LEAF && p.y >= g.like.door * d.open;
+    }
+    return false;
+}
+
+test "rays hit what is there" {
+    for (int seed = 0; seed < 4; seed++) {
+        grid3d.Grid g = made(seed);
+        for (int i, grid3d.Door d : g.doors) d.open = float(i % 3) / 2.0;
+        math.Rng r = procgen.dice(seed, "rays");
+        int kinds = 0;
+        for (int i = 0; i < 120; i++) {
+            procgen.Spot s = procgen.Spot{r.next_int(1, g.w - 2), r.next_int(1, g.h - 2)};
+            if (g.kind(s.x, s.y) != grid3d.OPEN) continue;
+            vec3.Vec3 from = g.at(s, r.next_range(0.3, 2.0));
+            vec3.Vec3 dir = vec3.of(r.next_range(-1, 1), r.next_range(-0.2, 0.2), r.next_range(-1, 1)).normalized();
+            grid3d.Hit h = g.ray(from, dir, 30);
+            float t = 0;
+            while (t < 30 && !full(g, from.along(dir, t))) t += 0.01;
+            assert(abs(t - h.dist) < 0.03, format("seed {}: {} at {} instead of {}", seed, grid3d.name_of(h.what), h.dist, t));
+            assert(h.hit == (t < 30));
+            if (!h.hit) continue;
+            assert(abs(h.normal.length() - 1) < 0.001 && h.normal.dot(dir) < 0, "it is hit from behind");
+            assert(!full(g, h.pos.along(h.normal, 0.02)), "the normal goes into it");
+            kinds = kinds | (1 << int(h.what));
+        }
+        assert((kinds & 7) != 0);
+    }
+}
+
+test "nobody gets into a wall" {
+    for (int seed = 0; seed < 4; seed++) {
+        grid3d.Grid g = made(seed);
+        math.Rng r = procgen.dice(seed, "walks");
+        for (int n = 0; n < 6; n++) {
+            procgen.Spot[] free = procgen.Map{.w = g.w, .h = g.h, .seed = seed, .cells = g.cells}.scatter("walkers", 4);
+            procgen.Spot s = free[n];
+            vec3.Vec3 p = g.at(s);
+            float turn = r.next_range(0, TAU);
+            float speed = [3.0, 9, 60][n % 3];
+            for (int i = 0; i < 400; i++) {
+                if (i % 40 == 0) turn += r.next_range(-2, 2);
+                grid3d.Moved to = g.move(p, vec3.of(sin(turn) * speed, -3, cos(turn) * speed), 0.35, 1.7, 1.0 / 60.0);
+                p = to.pos;
+                assert(to.ground && p.y == 0);
+                for (int k = 0; k < 8; k++) {
+                    float a = float(k) * TAU / 8.0;
+                    vec3.Vec3 edge = p.along(vec3.of(cos(a), 0, sin(a)), 0.33);
+                    edge.y = 0.1;
+                    assert(!full(g, edge), format("seed {}: in a {} at {} {}", seed, g.kind(g.spot(edge).x, g.spot(edge).y), edge.x, edge.z));
+                }
+            }
+        }
+    }
+}
+
+test "walls are smooth to slide along" {
+    grid3d.Grid g = grid3d.on(procgen.of(["##########", "#........#", "#........#", "##########"]));
+    vec3.Vec3 p = vec3.of(4, 0, 2.5 + 0.35);
+    for (int i = 0; i < 120; i++) {
+        grid3d.Moved m = g.move(p, vec3.of(5, 0, -5), 0.35, 1.7, 1.0 / 60.0);
+        assert(i == 0 || abs(m.pos.x - p.x - 5.0 / 60.0) < 0.0001, "it caught on something");
+        p = m.pos;
+    }
+}
+
+test "doors open for those who come, and not when they are locked" {
+    grid3d.Grid g = grid3d.on(procgen.of(["#######", "#..+..#", "#######"]));
+    grid3d.Door d = g.doors[0];
+    assert(d.yaw == 90 && d.blocks());
+    vec3.Vec3 a = vec3.of(4, 1.5, 3.75);
+    vec3.Vec3 b = vec3.of(14, 1.5, 3.75);
+    assert(!g.sees(a, b) && g.sees(a, vec3.of(7, 1.5, 3.75)));
+    for (bool locked : [true, false]) {
+        d.locked = locked;
+        player3d.Walker w = player3d.walker(player3d.basic_walk(), player3d.on_grid(g), vec3.of(4, 0, 3.75), -PI / 2);
+        bool heard = false;
+        for (int i = 0; i < 240; i++) {
+            g.update(1.0 / 60.0, [w.pos]);
+            heard = heard || d.moving;
+            w.update(player3d.Walk{.ahead = 1}, 1.0 / 60.0);
+        }
+        assert(heard != locked);
+        assert(locked ? w.pos.x < 8.75 : w.pos.x > 14, string(w.pos.x));
+    }
+    for (int i = 0; i < 300; i++) g.update(1.0 / 60.0, []);
+    assert(d.open == 0 && !d.moving);
+}
+
+test "low ceilings, jumps and shots" {
+    grid3d.Grid g = grid3d.on(procgen.of(["#######", "#..+..#", "#######"]), grid3d.shape() with { door = 1.4 });
+    g.doors[0].open = 1;
+    assert(g.move(vec3.of(7.2, 0, 3.75), vec3.of(5, 0, 0), 0.35, 1.7, 0.1).pos.x < 7.2);        // too tall for it
+    assert(g.move(vec3.of(7.2, 0, 3.75), vec3.of(5, 0, 0), 0.35, 1.1, 0.1).pos.x > 7.6);
+    grid3d.Moved up = g.move(vec3.of(4, 1.2, 3.75), vec3.of(0, 6, 0), 0.35, 1.7, 0.1);
+    assert(up.ceiling && up.vel.y == 0 && up.pos.y + 1.7 <= 3.0001);
+    shooter3d.Hit h = shooter3d.on_grid(g)(vec3.of(4, 1.6, 3.75), vec3.of(1, 0, 0), 50);
+    assert(h.hit && h.material == "wall" && abs(h.pos.x - 7.5) < 0.001 && h.normal.x == -1);      // over the door
+    h = shooter3d.on_grid(g)(vec3.of(4, 1, 3.75), vec3.of(1, 0, 0), 50);
+    assert(h.material == "wall" && abs(h.pos.x - 15) < 0.001);
+}
+
+test "lamps come and go, and are never too many" {
+    grid3d.Grid g = made(2);
+    procgen.Map m = procgen.rooms(40, 30, 2);
+    for (procgen.Spot s : m.scatter("lamps", 3)) g.lamp(g.at(s, 2));
+    assert(g.lamps.len > 20);
+    vec3.Vec3 eye = g.at(m.start, 1.6);
+    vec3.Vec3 to = g.at(m.goal, 1.6);
+    float[] before = make(float[], g.lamps.len);
+    int most = 0;
+    for (int i = 0; i < 200; i++) {
+        grid3d.Lamp[] on = g.lamps_near(vec3.lerp(eye, to, float(i) / 200.0), 5, 1.0 / 60.0);
+        assert(on.len <= 5);
+        most = imax(most, on.len);
+        for (int k, grid3d.Lamp l : g.lamps) {
+            assert(l.lit <= before[k] + 0.07, "one popped up");
+            before[k] = l.lit;
+        }
+    }
+    assert(most == 5);
+}
