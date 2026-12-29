@@ -105,7 +105,7 @@ bench/                 everything that checks or measures; __main__.py is the en
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              demo, hello, sdl, loderunner, 3d, csg, shiny, effects, synth, ui, asm, noise_fly, speed, daft, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
+examples/              hello, sdl, loderunner, 3d, csg, shiny, effects, synth, ui, asm, noise_fly, speed, daft, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
@@ -335,7 +335,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Build.** `build.bat` (Windows) builds `loki.exe` (`tools\loki`), `loki-c.exe` (`tools\loki-c`), and `loki-tp.exe` (`tools\loki-tp`) with `-o:speed` (extra flags are passed on, so `-debug` works, but a second `-o:` fails with “Previous flag set”), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` into `bin\`. The DLLs are linked with `/DELAYLOAD`, so they are loaded at the first SDL call; `sdl_ready` in `loki/modules` checks for them first, because a missing one would then crash. `build.sh` builds `bin/loki`, `bin/loki-c`, and `bin/loki-tp` with `-o:speed`. `loki-c` and `loki-tp` look for `std` and for Loki's source next to themselves, one folder up, and in the current folder, so they work from `bin/`.
 
-**Other hosts.** `examples/demo/main.odin` is a console host with its own natives (`draw_text(string, int, int)`, `delta_time`) that calls `update`/`command`; it’s run with `odin run examples/demo` and can’t run under the runner (its `draw_text` clashes with the SDL prelude). `examples/sdl/main.odin` is the smallest SDL host with hot reload.
+**Other hosts.** `examples/sdl/main.odin` is the smallest SDL host with hot reload.
 
 **Solids** (`loki:csg`): a boolean makes a BSP tree of each solid, which is a flat array and only answers "inside or outside" (no depth limit: a ball gives a chain as long as it has faces). `sift` cuts the faces of one by the tree of the other, with a `Rule` for faces in the same plane. A face of which all pieces survive comes back whole, and `join` merges neighbours in one plane if material, colour, normals and texture mapping agree and the result is convex. This removes corners that neighbours may still have, so `seal` puts them back when a mesh or file is made; `triangulate` then avoids flat triangles. `Solid_Data.boxes` is a tree of boxes for collision, made on first use. Solids and maps stay at one place in memory and belong to the thread that made them (`same_thread`), so spawned functions can make their own. `bench/tests/csg.loki` checks volume, closedness, triangle counts and collision; `bench/tests/csg_map.loki` checks the files it writes and `.map` files: loading, stairs, triggers.
 
@@ -347,7 +347,6 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 | Example | Run with | Shows |
 | --- | --- | --- |
-| `demo/` | `odin run examples/demo` | language tour, hot reload to `game_v2.loki`, `loot.loki` module, std imports, spawn |
 | `hello/` | runner | `main()` mode, local module, std |
 | `sdl/game.loki` | runner or `odin run examples/sdl` | dodge game, 2D, with planets and a night sky from recipes |
 | `loderunner/` | runner | 3 levels, each with its own walls and backdrop (`dress`), digging, guards, `tuning()`, uses `std:strings` |

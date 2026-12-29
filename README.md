@@ -39,7 +39,7 @@ void update() {
 
 ## Status
 
-Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`, except `examples/demo`, which has a host of its own.
+Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`.
 
 Some parts are less proven:
 
@@ -88,7 +88,6 @@ std/              the std collection: strings, slices, path, set, queue, signal,
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
-examples/demo/    console host + two script versions showing hot reload, and a module (loot.loki)
 examples/sdl/     SDL3 dodge game, with the smallest SDL host to copy when embedding
 examples/hello/    a console script (main) with a local module and std imports
 examples/files/   lists, writes and deletes files through loki:fs
@@ -180,11 +179,10 @@ int   ticks();                 // tick() calls so far
 float fps();                   // measured
 ```
 
-The demo shows embedding in a console program with its own natives:
+To see how a program of your own runs scripts, look at `examples/sdl`: the same dodge game as above, through a small host with hot reload.
 
 ```sh
-odin run examples/demo
-odin run examples/sdl      # the same dodge game as above, through its own small host
+odin run examples/sdl
 ```
 
 ---
