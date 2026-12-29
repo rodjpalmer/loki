@@ -1,0 +1,302 @@
+// Functions with `yield`, and loops over what they return.
+//
+//   loki -test bench/tests/generators.loki
+
+string[] said = [];
+void say(string s) { said.push(s); }
+string heard() {
+    string all = "";
+    for (string s : said) all = all + (all.len > 0 ? " " : "") + s;
+    said = [];
+    return all;
+}
+
+string text<T>(Iter<T> it) {
+    string all = "";
+    for (T x : it) all = all + (all.len > 0 ? " " : "") + format("{}", x);
+    return all;
+}
+
+// --- the basics ---
+
+Iter<int> count(int n) { for (int i : 0..n) yield i; }
+Iter<int> forever() { int i = 0; while (true) { yield i; i++; } }
+Iter<int> nothing() { if (false) yield 1; }
+Iter<int> three() { yield 1; yield 2; yield 3; }
+Iter<int> fib() { int a = 0; int b = 1; while (true) { yield a; int c = a + b; a = b; b = c; } }
+
+test "loops go through them" {
+    assert(text(count(4)) == "0 1 2 3" && text(three()) == "1 2 3" && text(nothing()) == "" && text(count(0)) == "");
+    int sum = 0;
+    for (int x : forever()) { if (x == 3) continue; if (x > 5) break; sum += x; }
+    assert(sum == 12);
+    string s = "";
+    for (int i, int x : fib()) { if (i == 10) break; s = s + format("{}:{} ", i, x); }
+    assert(s == "0:0 1:1 2:1 3:2 4:3 5:5 6:8 7:13 8:21 9:34 ", s);
+    for (float f : count(2)) assert(f < 2.0);
+    for (auto x : count(1)) assert(x == 0);
+}
+
+test "by hand" {
+    Iter<int> it = three();
+    assert(it.next() && it.value == 1 && it.next() && it.value == 2);
+    int rest = 0;
+    for (int x : it) rest += x;             // goes on where it is
+    assert(rest == 3 && !it.next() && !it.next());
+    Iter<int> a = fib(); Iter<int> b = fib();   // each has its own state
+    for (int i : 0..5) a.next();
+    b.next();
+    assert(a.value == 3 && b.value == 0);
+    a.close(); a.close();
+    assert(!a.next());
+    Iter<int> unused = three();
+    unused.close();
+    assert(!unused.next());
+}
+
+Iter<int> loud(int n) { say("start"); for (int i : 0..n) yield i; say("end"); }
+test "nothing runs before the first next()" {
+    Iter<int> it = loud(1);
+    assert(heard() == "");
+    it.next();
+    assert(heard() == "start");
+    it.next();
+    assert(heard() == "end" && !it.next() && heard() == "");
+}
+
+// --- what is kept ---
+
+struct Small { int a; }
+struct Big { int a, b, c; string name; }
+class Node { int n; Node next; }
+enum Mode { Off, On }
+
+Iter<string> keeps(int n, float f, string s, int[] list, map[string]int m, Small small, Big big, Node node, Mode mode, fn(int) -> int twice, f32[4] fixed, rune r, u8 tiny, Any any) {
+    int[] mine = []; int[] own = list;
+    for (int i : 0..3) {
+        yield format("{}", i);
+        n += 1; f += 0.5; s = s + "!"; own.push(i); m[s] = n; small.a += 1; big.b += 10; big.name = big.name + "."; fixed[1] += 1.0; tiny += 100;
+        mine.push(n);
+        node = Node{.n = node.n + 1, .next = node};
+    }
+    yield format("{} {} {} {} {} {} {} {} {} {} {} {} {}", n, f, s, own.len, m.len, small.a, big.b, big.name, node.n + node.next.n, mode == .On, twice(n), fixed[1], tiny);
+    yield format("{} {} {}", r, any, mine);
+}
+test "variables of every kind survive a yield" {
+    int[] list = [9];
+    Small small = Small{5}; Big big = Big{1, 2, 3, "big"};
+    f32[4] fixed = [1.0, 2.0, 3.0, 4.0];
+    string[] all = [];
+    for (string s : keeps(1, 0.5, "s", list, {}, small, big, Node{.n = 1}, .On, fn(int x) -> int { return x * 2; }, fixed, 'x', 250, "any")) all.push(s);
+    assert(all.len == 5 && all[2] == "2", format("{}", all));
+    assert(all[3] == "4 2.0 s!!! 4 3 8 32 big... 7 true 8 5.0 38" || all[3] == "4 2 s!!! 4 3 8 32 big... 7 true 8 5 38", all[3]);
+    assert(all[4] == "x any [2, 3, 4]", all[4]);
+    assert(small.a == 5 && big.b == 2 && fixed[1] == 2.0);      // values are copies
+}
+
+Iter<int[]> growing() { int[] a = []; for (int i : 0..4) { a.push(i); yield a; } }
+test "slices grow as they do elsewhere" {
+    int total = 0;
+    for (int[] a : growing()) total += a.len;
+    assert(total == 10);
+}
+
+// --- every kind of loop and block around a yield ---
+
+Iter<string> blocks(int[] a, map[string]int m, string s) {
+    for (int x : a) yield format("{}", x);
+    for (int i, int x : a) if (i % 2 == 1) yield format("{}={}", i, x);
+    for (string k, int v : m) yield format("{}{}", k, v);
+    for (string ch : s) yield ch;
+    for (int at, rune r : s) yield format("{}{}", at, r);
+    for (int i = 0; i < 3; i++) { if (i == 1) continue; yield format("f{}", i); }
+    int n = 0;
+    while (n < 5) { n++; if (n == 2) continue; if (n == 4) break; yield format("w{}", n); }
+    for (int i : 0..3) switch (i) {
+        case 0: yield "zero"; yield "still";
+        case 1: { string t = "one"; yield t; yield t + "+"; }
+        default: yield "more";
+    }
+    for (int i : 0..2) for (int j : 0..2) { string t = format("{}{}", i, j); yield t; if (j == 0 && i == 1) return; yield t + "'"; }
+    yield "never";
+}
+test "in all loops and blocks" {
+    string got = text(blocks([4, 5], {"a": 1, "b": 2}, "hé"));
+    assert(got == "4 5 1=5 a1 b2 h é 0h 1é f0 f2 w1 w3 zero still one one+ more 00 00' 01 01' 10", got);
+}
+
+interface Shape { float area(); }
+class Square { float side; float area() { return this.side * this.side; } }
+class Circle { float r; float area() { return 3 * this.r * this.r; } }
+Iter<string> shapes(Shape[] all) {
+    for (Shape s : all) {
+        if (s is Square q) { yield "square"; yield format("{:.0f}", q.side); }
+        switch (s) { case Circle c: yield "circle"; yield format("{:.0f}", c.r); case Square q if q.side > 1: yield "large"; }
+        Shape held = s;
+        yield format("{:.0f}", held.area());
+    }
+    string line = "give sword to orc";
+    switch (line) { case like "give * to *" (item, who): yield item; yield who; }
+}
+test "with type cases and captures" {
+    string got = text(shapes([Square{2}, Circle{1}]));
+    assert(got == "square 2 large 4 circle 1 3 sword orc", got);
+}
+
+// --- defer and close ---
+
+Iter<int> opened(string name) {
+    say("open " + name);
+    defer say("close " + name);
+    for (int i : 0..3) { defer say(format("{}{}", name, i)); yield i; }
+}
+bool early(int at) { for (int x : opened("r")) if (x == at) return true; return false; }
+test "defers run however it ends" {
+    for (int x : opened("a")) say("got");
+    assert(heard() == "open a got a0 got a1 got a2 close a");
+    for (int x : opened("b")) if (x == 1) break;
+    assert(heard() == "open b b0 b1 close b");
+    assert(early(0) && heard() == "open r r0 close r");
+    Iter<int> it = opened("c");
+    it.next(); it.next();
+    heard();
+    it.close();
+    assert(heard() == "c1 close c" && !it.next());
+    it.close();
+    assert(heard() == "");
+    opened("d").close();                    // never started
+    assert(heard() == "");
+}
+
+Iter<int> outer() { defer say("outer"); for (int x : opened("i")) yield x * 10; }
+test "one in another is closed with it" {
+    for (int x : outer()) if (x == 10) break;
+    assert(heard() == "open i i0 i1 close i outer");
+    int n = 0;
+    for (int a : outer()) for (int b : outer()) { n++; if (b == 10) break; }
+    assert(n == 6);
+    heard();
+}
+
+// --- errors ---
+
+int! half(int n) { if (n % 2 == 1) return Error{.kind = .Invalid, .message = format("{} is odd", n)}; return n / 2; }
+TryIter<int> halves(int[] all) { defer say("done"); for (int n : all) yield try half(n); }
+int! sum(int[] all) { int s = 0; for (int x : try halves(all)) s += x; return s; }
+
+test "TryIter passes errors on" {
+    assert((try sum([2, 4])) == 3 && heard() == "done");
+    sum([2, 3, 4]) catch (e) { assert(e.message == "3 is odd" && e.kind == .Invalid); assert(heard() == "done"); TryIter<int> it = halves([4, 5, 6]);
+        assert(try it.next());
+        assert(it.value == 2);
+        bool failed = false;
+        it.next() catch (e2) { failed = true; };
+        assert(failed && !(try it.next()));
+        heard();
+        return;
+    };
+    assert(false, "no error");
+}
+
+TryIter<int> picky(int[] all) { defer say("closed"); for (int n : all) { if (n < 0) return error(.Invalid, "below 0"); yield n; } }
+test "ending with an error" {
+    TryIter<int> it = picky([1, -1, 2]);
+    assert(try it.next());
+    ErrorKind kind = .Failed;
+    it.next() catch (e) { kind = e.kind; };
+    assert(kind == .Invalid && heard() == "closed" && !(try it.next()));
+}
+
+Iter<string> forgiving(int[] all) {
+    for (int n : all) {
+        int h = half(n) catch (e) { yield e.message; for (int i : 0..2) { yield format("again {}", i); if (i == 0) continue; break; } continue; };
+        yield format("{}", h);
+        half(n + 1) catch (e) { yield "next"; };
+        int d = half(n) catch -1;
+        d = half(n + 1) catch (e) { yield "assigned"; break; };
+    }
+}
+test "yield in a catch" {
+    string got = text(forgiving([4, 3]));
+    assert(got == "2 next assigned", got);
+    got = text(forgiving([3, 5]));
+    assert(got == "3 is odd again 0 again 1 5 is odd again 0 again 1", got);
+}
+
+// --- methods, lambdas, generics ---
+
+class Tree {
+    int n; Tree left, right;
+    Iter<int> walk() {
+        if (left != null) for (int x : left.walk()) yield x;
+        yield n;
+        if (this.right != null) for (int x : this.right.walk()) yield x;
+    }
+}
+struct Span { int lo, hi; Iter<int> each() { for (int i : lo..hi) yield i; } }
+class Bag<T> { T[] all; Iter<T> each() { for (T x : all) yield x; } }
+Iter<U> mapped<T, U>(Iter<T> it, fn(T) -> U f) { for (T x : it) yield f(x); }
+Iter<T> first<T>(Iter<T> it, int n) { if (n <= 0) return; for (T x : it) { yield x; n--; if (n == 0) return; } }
+
+test "methods and generic functions" {
+    Tree t = Tree{4, Tree{2, Tree{1, null, null}, Tree{3, null, null}}, Tree{5, null, null}};
+    assert(text(t.walk()) == "1 2 3 4 5");
+    assert(text(Span{2, 5}.each()) == "2 3 4" && text(Bag<string>{["x", "y"]}.each()) == "x y");
+    assert(text(first(mapped(forever(), fn(int x) -> string { return format("<{}>", x * x); }), 4)) == "<0> <1> <4> <9>");
+}
+
+class Maker {
+    int base;
+    fn() -> Iter<int> make_it(int[] extra) {
+        int k = 100;
+        return fn() -> Iter<int> { for (int x : extra) { yield base + x; auto f = fn(int y) -> int { return y + k + x + base; }; yield f(0); } };
+    }
+}
+test "lambdas with captures" {
+    auto made = Maker{1000}.make_it([1, 2]);
+    assert(text(made()) == "1001 1101 1002 1102" && text(made()) == "1001 1101 1002 1102");
+    int[] odd = [];
+    auto squares = fn(int n) -> Iter<int> { for (int i : 0..n) yield i * i; };
+    for (int x : squares(4)) odd.push(x);
+    assert(odd.len == 4 && odd[3] == 9);
+}
+
+// Anything with a value, next() and close() will do
+class Down { int value; bool next() { if (value <= 0) return false; value--; return true; } void close() { say("down"); } }
+test "classes of your own" {
+    assert(text<int>(Down{3}) == "2 1 0" && heard() == "down");
+}
+
+// --- comprehensions and queries ---
+
+struct Row { string name; int n; }
+Iter<Row> rows() { yield Row{"a", 3}; yield Row{"b", 1}; yield Row{"c", 2}; }
+int! total(int[] all) { int[] h = [x for x in try halves(all)]; int s = 0; for (int x : h) s += x; return s; }
+Iter<int> comprehends(int k) { for (int x : [y * k for y in count(3)]) { int[] z = [y + x + k for y in count(2) if y + k > 0]; yield z[1]; } }
+test "comprehensions and queries read them to the end" {
+    int[] sq = [x * x for x in count(5) if x % 2 == 0];
+    assert(sq.len == 3 && sq[2] == 16);
+    string[] names = from rows() as r |> where r.n > 1 |> order r.n |> select r.name;
+    assert(names.len == 2 && names[0] == "c" && names[1] == "a");
+    assert((try total([2, 4])) == 3);
+    bool failed = false;
+    total([1]) catch (e) { failed = true; };
+    assert(failed);
+    heard();
+    assert(text(comprehends(2)) == "3 5 7");
+}
+
+// --- memory ---
+
+class Thing { int[] data; }
+Iter<Thing> things() { for (int i : 0..3) { Thing t = Thing{make(int[], 10)}; yield t; assert(t.data.len == 10); } }
+test "stored, and many at once" {
+    map[string]Iter<int> m = {};
+    for (int i : 0..50) m[format("{}", i)] = count(i);
+    int all = 0;
+    for (int round : 0..50) for (string k, Iter<int> it : m) if (it.next()) all++;
+    assert(all == 1225);
+    int n = 0;
+    for (int i : 0..200) for (Thing t : things()) n += t.data.len;
+    assert(n == 6000);
+}

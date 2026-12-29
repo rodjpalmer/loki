@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Coroutines, phases 1 and 2](#coroutines-generators-and-async): generators, and scripts for cutscenes and AI | L | a decision: state machines or fibers |
+| **Next** | [Coroutines, phase 2](#coroutines-and-async): scripts for cutscenes and AI, on top of the generators | M | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -42,7 +42,7 @@ For everything in the kit:
 
 ## Language
 
-- [ ] Coroutines, generators and async: three phases, in the [notes](#coroutines-generators-and-async).
+- [ ] Coroutines, then async: two phases, in the [notes](#coroutines-and-async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
 - [ ] `switch` and `if` as expressions.
@@ -92,7 +92,6 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## To decide
 
-- [ ] Coroutines: stackless state machines (recommended: they work in `loki-tp`, take little memory and survive a hot reload) or stackful VM fibers (nested helper calls need no colour, but they are harder in `loki-tp` and with hot reload).
 - [ ] `order` in queries: `nulls first` or `nulls last`.
 - [ ] `.lasm`: whether it can import `.loki` modules, and whether local types are required.
 
@@ -106,17 +105,14 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 - For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
 - Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
 
-## Coroutines, generators, and async
+## Coroutines and async
 
-Single-threaded pause/resume functions (unlike `spawn`, which starts an OS thread), unified under one **stackless state-machine lowering** pass in the compiler so they work identically across the VM, JIT, `loki-c`, and `loki-tp` (Odin transpiler), with deterministic `defer` unwinding on completion, `try` error exit, or early `close()` / `cancel()`.
+Single-threaded functions that pause and go on (unlike `spawn`, which starts an OS thread). Generators, `Iter<T>` with `yield`, are done: `loki/generator.odin` turns a function into a state machine in ordinary bytecode, so all backends have it, with `defer` run on completion, on an error and on `close()`. The next phases build on that:
 
-- **Phase 1 — Generators (`Iter<T>` + `yield`):**
-  - Compiler lowers functions returning `Iter<T>` (or `Iter<T>!`) into a state-machine class holding live locals + state index, exposing `next() -> bool`, `value: T`, and `close()`.
-  - Direct integration with `for (T x : gen())`, comprehensions, and `from gen() |> ...` query pipelines.
-  - Breaking out of `for` or calling `g.close()` runs active `defer` blocks in LIFO order.
 - **Phase 2 — Frame / game coroutines (`coro`, `wait`, `until`, `CoroGroup`):**
   - Cooperative scripts for cutscenes, dialogue, tweens, and AI driven explicitly from `frame(float dt)` / `tick()` via `scripts.step(dt)` (no hidden global runtime).
   - Supports `yield;` (next frame), `yield wait(seconds);`, `yield until(pred);`, and nested `yield sub_coro();`.
+  - A coroutine is a generator whose values say when to go on, so most of it can be a `std:` module over `Iter<Wait>`. The language needs little more than `yield;` without a value. One that can fail follows `TryIter<T>`: the error comes from `next()`.
   - Cancellation (`handle.cancel()`, `scripts.clear()`) unwinds suspended frames and runs active `defer` blocks.
 - **Phase 3 — `async` / `await` (`Task<T>` + `loki:async`):**
   - `async T` / `async T!` returns `Task<T>` / `Task<T!>`; `await` suspends and yields `T` / `T!`, composing cleanly with `try await` and `await f() catch fallback`.

@@ -19,6 +19,7 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 | a `class` | a heap-allocated reference (nullable, identity `==`) | `null` |
 | a `struct` | a value type (copy-on-write, structural `==`, never `null`) | zeroed fields |
 | an `interface` | a reference to anything with the right members | `null` |
+| `Iter<T>`, `TryIter<T>` | many `T`s, one at a time: see [generators](#generators-yield) | `null` |
 | `MessageQueue` | one end of a channel to a spawned function | `null` |
 | `Any` | any value | `null` |
 | `Type` | a type as a value | `null` |
@@ -251,6 +252,44 @@ void loops(int[] list, map[string]int stock, string text) {
 }
 ```
 
+An `Iter<T>` can be looped over like a slice: `for (T x : it)`, `for (int i, T x : it)`.
+
+## Generators (`yield`)
+
+A function with `yield` returns an `Iter<T>`. Each `yield x;` hands over a value and stops there; the function goes on when the next one is asked for.
+
+```c
+Iter<int> squares() {
+    int n = 1;
+    while (true) { yield n * n; n++; }
+}
+
+void main() {
+    for (int s : squares()) {
+        if (s > 50) break;
+        print(s);
+    }
+}
+```
+
+`Iter<T>` and `TryIter<T>` are interfaces, so a class of your own with the same members will do too:
+
+| Member | Notes |
+|---|---|
+| `bool next()` | goes to the next value; `false` at the end, and from then on. In a `TryIter<T>` it is `bool!` |
+| `T value` | the value, after a `next()` that gave `true` |
+| `void close()` | ends it, and runs the `defer`s that are waiting |
+
+- Calling the function runs nothing. It starts with the first `next()`.
+- `return;` ends it. Functions, methods, generic ones and lambdas can all have `yield`.
+- A loop goes on from where the iterator is, and closes it however the loop ends. If you call `next()` yourself and stop early, call `close()`: an iterator that is only dropped frees its memory, but its `defer`s don't run.
+- **`TryIter<T>`** is for those that can fail. In one, `try` and `return error(...)` end it with an error. Loop over it with `for (T x : try gen())`, which passes on an error of any step, and so needs a function that returns `T!`. A plain `Iter<T>` can't use `try`.
+- A [comprehension or query](#pipes-comprehensions-and-queries) reads an iterator to its end before it starts.
+- `yield` can't be in a `defer`, or in a `catch` block in the middle of an expression. `T x = f() catch (e) { yield y; ... };` is fine.
+- After a hot reload, one in a global goes on if its function hasn't changed. Otherwise the global is made anew.
+
+[`std:iter`](../std/core.md#stditer) has steps to put in between, and the [HOWTO](../../HOWTO/generators.md) has trees, files and work spread over frames.
+
 ## Types as Values
 
 `type_of(x)` takes a value or a type expression (`Player`, `Vertex[]`, `f32[4]`, `u16[]`) and gives a `Type`, with `name`, `kind` (`TypeKind` includes `.Class`, `.Struct`, and `.Array`), `size` (packed byte size for POD types), `len` (element count `N` for `T[N]`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)`, `from_entries(keys, values)` and `from_bytes(binary)`.
@@ -294,7 +333,7 @@ test "math basics" {
 
 - **Function pipe (`|>`):** `raw |> trim |> lower |> replace("-", "_")` desugars left-to-right (`x |> f(a)` → `f(x, a)`).
 - **List comprehension:** `[e.name for e in enemies if e.hp > 0]` and `[x * 2 for x in nums]`.
-- **Query pipelines (`from ... |> ...`):** `where`, `[left] join ... on`, `derive`, `group ... aggregate`, `distinct [by]`, `order`, `skip`, `take`, `select`, `union [all]` / `intersect` / `except`, and `to_batch` — works over slices (`T[]`), `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>`. See [`loki:data`](../data/data.md).
+- **Query pipelines (`from ... |> ...`):** `where`, `[left] join ... on`, `derive`, `group ... aggregate`, `distinct [by]`, `order`, `skip`, `take`, `select`, `union [all]` / `intersect` / `except`, and `to_batch` — works over slices (`T[]`), `Iter<T>`, `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>`. See [`loki:data`](../data/data.md).
 
 ## Global Functions
 
@@ -347,4 +386,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)

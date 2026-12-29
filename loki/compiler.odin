@@ -69,6 +69,7 @@ Fn_State :: struct {
 	fn:           ^Func,
 	scopes:       [dynamic]Scope,
 	slot_prim:    [dynamic]bool,
+	slot_types:   [dynamic]^Type, // nil: a temporary, or a Mark
 	slice_muts:   [dynamic]Slice_Param_Mut,
 	escape_depth: int,
 	next_slot:    int,
@@ -80,6 +81,8 @@ Fn_State :: struct {
 	line:         int,
 	handlers:  int,
 	in_defer:  int,
+	gen:           ^Generator,
+	deep_handlers: int,
 }
 
 // A monomorphized generic function or method body queued for Pass 4.
@@ -98,6 +101,7 @@ Compiler :: struct {
 	fn:        ^Func,
 	scopes:       [dynamic]Scope,
 	slot_prim:    [dynamic]bool,
+	slot_types:   [dynamic]^Type, // nil: a temporary, or a Mark
 	slice_muts:   [dynamic]Slice_Param_Mut,
 	escape_depth: int,
 	next_slot:    int,
@@ -105,6 +109,9 @@ Compiler :: struct {
 	handlers:  int, // `catch (e) { ... }` blocks being compiled: values of an unfinished
 	                // expression may be on the stack below their statements
 	in_defer:  int, // > 0 while compiling a deferred statement (forbids return/break/continue)
+	gen:           ^Generator, // the generator whose body this is (generator.odin)
+	whole:         ^Node,      // the expression that a statement starts with an empty stack
+	deep_handlers: int,        // `catch` blocks with something of an expression below them
 	this_type: ^Type,
 	this_slot: int, // -1 outside methods (and inside lambdas: `this` is captured)
 	file:      string,
@@ -1004,6 +1011,9 @@ begin_func :: proc(c: ^Compiler, f: ^Func) {
 	c.fn = f
 	clear(&c.scopes)
 	clear(&c.slot_prim)
+	clear(&c.slot_types)
+	c.gen = nil
+	c.deep_handlers = 0
 	clear(&c.slice_muts)
 	c.escape_depth = 0
 	clear(&c.loops)
@@ -1066,14 +1076,16 @@ pop_scope :: proc(c: ^Compiler) {
 }
 
 @(private)
-alloc_slot :: proc(c: ^Compiler, is_prim := false) -> int {
+alloc_slot :: proc(c: ^Compiler, is_prim := false, t: ^Type = nil) -> int {
 	s := c.next_slot
 	c.next_slot += 1
 	if c.next_slot > c.fn.n_locals do c.fn.n_locals = c.next_slot
 	if s < len(c.slot_prim) {
 		c.slot_prim[s] = is_prim
+		c.slot_types[s] = t
 	} else {
 		append(&c.slot_prim, is_prim)
+		append(&c.slot_types, t)
 	}
 	if !is_prim do c.fn.has_ref_locals = true
 	return s
@@ -1085,7 +1097,7 @@ declare_local :: proc(c: ^Compiler, name: string, t: ^Type, line: int, is_const 
 	if _, exists := scope.names[name]; exists {
 		c_error(c, line, "'%s' is already declared in this scope", name)
 	}
-	slot := alloc_slot(c, is_prim_val(t))
+	slot := alloc_slot(c, is_prim_val(t), t)
 	scope.names[name] = Local{slot = slot, type = t, is_const = is_const, is_param = is_param}
 	return slot
 }
@@ -1106,18 +1118,21 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 	c.file = f.file
 	c.mod = f.decl.module
 	begin_func(c, f)
+	if f.decl.yields do gen_begin(c, f)
 	if f.owner != nil {
 		c.this_type = f.owner
-		c.this_slot = alloc_slot(c) // receiver is passed first
+		c.this_slot = alloc_slot(c, false, f.owner) // receiver is passed first
 	}
 	for p, i in f.decl.params {
 		declare_local(c, p.name, f.params[i], p.line, is_param = true)
 	}
+	gen_params_done(c)
 	c.line = f.decl.line
 	for s in f.decl.body.list do stmt(c, s)
 	if has_any_defers(c) do emit_defers_from(c, 0)
 	emit_end(c, f)
 	check_slice_param_warnings(c)
+	gen_end(c)
 	end_func(c)
 }
 
@@ -1125,6 +1140,8 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 @(private)
 emit_end :: proc(c: ^Compiler, f: ^Func) {
 	switch {
+	case c.gen != nil:
+		gen_leave(c)
 	case f.ret.kind == .Void:
 		emit(c, .Ret_Void)
 	case f.ret.kind == .Result && f.ret.elem.kind == .Void: // it worked
@@ -1281,6 +1298,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			if t.kind == .Void do c_error(c, n.line, "variable '%s' cannot be void", n.name)
 		}
 		if n.a != nil {
+			c.whole = n.a
 			if t != nil {
 				expr_to(c, n.a, t)
 			} else {
@@ -1297,6 +1315,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 
 	case .Expr_Stmt:
 		if n.a.kind == .Else {
+			c.whole = n.a
 			compile_else(c, n.a, nil, false)
 			return
 		}
@@ -1311,6 +1330,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		lv, ok := lv_prepare(c, n.a)
 		if !ok do return
 		if n.op == .Eq {
+			if lv.kind == .Local do c.whole = n.b
 			if lv.kind != .Local do c.escape_depth += 1
 			expr_to(c, n.b, lv.type)
 			if lv.kind != .Local do c.escape_depth -= 1
@@ -1360,7 +1380,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			if ft.kind != .Interface {
 				c_error(c, n.a.line, "'is' needs an interface value, got '%s'", type_name(ft))
 			}
-			tmp := alloc_slot(c)
+			tmp := alloc_slot(c, false, ft)
 			emit(c, .Store_Local, tmp)
 			emit(c, .Load_Local, tmp)
 			emit(c, .Is, target_t.index)
@@ -1438,6 +1458,9 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		}
 		append(&c.scopes[len(c.scopes) - 1].defers, n.a)
 
+	case .Yield:
+		compile_yield(c, n)
+
 	case .Return:
 		if c.in_defer > 0 {
 			c_error(c, n.line, "'return' is not allowed inside a 'defer'")
@@ -1445,6 +1468,10 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 		}
 		if c.fn == c.prog.init {
 			c_error(c, n.line, "'return' outside of a function")
+			return
+		}
+		if c.gen != nil {
+			gen_return_stmt(c, n)
 			return
 		}
 		if c.fn.ret.kind == .Void {
@@ -1569,18 +1596,31 @@ has_break :: proc(n: ^Node) -> bool {
 // try a: the T of a T!, or returns its error from this function.
 @(private)
 compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
-	t := expr_raw(c, n.a, nil)
+	return finish_try(c, expr_raw(c, n.a, nil), n.line)
+}
+
+// The rest of it, with the T! on the stack.
+@(private)
+finish_try :: proc(c: ^Compiler, t: ^Type, line: int) -> ^Type {
 	if c.failed do return c.prog.t_void
 	if t.kind != .Result {
-		c_error(c, n.line, "`try` needs something that may be an error, like 'int!', got '%s'", type_name(t))
+		if _, can_fail, ok := iter_elem(t); ok && can_fail {
+			c_error(c, line, "making a '%s' can't fail, only its steps can: write `for (T x : try ...)`, or `try it.next()`", type_name(t))
+			return c.prog.t_void
+		}
+		c_error(c, line, "`try` needs something that may be an error, like 'int!', got '%s'", type_name(t))
 		return c.prog.t_void
 	}
 	if c.fn == c.prog.init {
-		c_error(c, n.line, "`try` passes an error to the caller, and a global has none: use `catch`")
+		c_error(c, line, "`try` passes an error to the caller, and a global has none: use `catch`")
 		return c.prog.t_void
 	}
 	if c.fn.ret.kind != .Result {
-		c_error(c, n.line, "`try` passes an error to the caller, but this function returns '%s': make that '%s!', or use `catch`", type_name(c.fn.ret), type_name(c.fn.ret))
+		if c.gen != nil {
+			c_error(c, line, "`try` ends this generator with an error, so it has to return 'TryIter<%s>': or use `catch`", type_name(c.gen.elem))
+			return c.prog.t_void
+		}
+		c_error(c, line, "`try` passes an error to the caller, but this function returns '%s': make that '%s!', or use `catch`", type_name(c.fn.ret), type_name(c.fn.ret))
 		return c.prog.t_void
 	}
 	ok := emit(c, .Jmp_Ok)
@@ -1640,6 +1680,8 @@ compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^
 		c_error(c, n.line, "there is no '%s' after this block: end it with return, break or continue, or write `catch value`", type_name(t.elem))
 		return prog.t_void
 	}
+	deep := n != c.whole
+	if deep do c.deep_handlers += 1
 	c.handlers += 1
 	push_scope(c)
 	if n.name != "" {
@@ -1651,6 +1693,7 @@ compile_else :: proc(c: ^Compiler, n: ^Node, want: ^Type, want_value: bool) -> ^
 	stmt(c, n.c)
 	pop_scope(c)
 	c.handlers -= 1
+	if deep do c.deep_handlers -= 1
 	c.line = n.line
 	if has_value {
 		patch(c, ok, here(c))
@@ -1677,7 +1720,11 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 		compile_for_range(c, n)
 		return
 	}
-	seq_t := expr(c, n.a, nil)
+	seq_t, can_fail := compile_source(c, n.a)
+	if _, _, is_iter := iter_elem(seq_t); is_iter && !c.failed {
+		compile_for_each_iter(c, n, seq_t, can_fail)
+		return
+	}
 	if seq_t.kind == .Map {
 		compile_for_each_map(c, n, seq_t)
 		return
@@ -1695,9 +1742,9 @@ compile_for_each :: proc(c: ^Compiler, n: ^Node) {
 		pop_scope(c)
 		return
 	}
-	seq_slot := alloc_slot(c)
+	seq_slot := alloc_slot(c, false, seq_t)
 	emit(c, .Store_Local, seq_slot)
-	idx_slot := alloc_slot(c)
+	idx_slot := alloc_slot(c, false, c.prog.t_int)
 	emit_int(c, 0)
 	emit(c, .Store_Local, idx_slot)
 	loop_ctx := new_loop(c)
@@ -2340,7 +2387,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		}
 		if c.is_lambda {
 			if i, t := capture_at(c, len(c.outer), n.name); i >= 0 {
-				emit(c, .Load_Capture, i)
+				emit_capture(c, i)
 				return t
 			}
 		}
@@ -3410,7 +3457,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 		if c.is_lambda {
 			if i, t := capture_at(c, len(c.outer), name); i >= 0 {
-				emit(c, .Load_Capture, i)
+				emit_capture(c, i)
 				return compile_value_call(c, n, t)
 			}
 		}
@@ -3777,7 +3824,7 @@ emit_this :: proc(c: ^Compiler, line: int) {
 	}
 	if c.is_lambda {
 		if i, _ := capture_at(c, len(c.outer), "this"); i >= 0 {
-			emit(c, .Load_Capture, i)
+			emit_capture(c, i)
 			return
 		}
 	}
@@ -3849,7 +3896,11 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		this_type = c.this_type, this_slot = c.this_slot,
 		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
 		handlers = c.handlers, in_defer = c.in_defer,
+		slot_types = c.slot_types, gen = c.gen, deep_handlers = c.deep_handlers,
 	})
+	c.slot_types = {}
+	c.gen = nil
+	c.deep_handlers = 0
 	c.handlers = 0
 	c.in_defer = 0 // its own returns are fine
 	c.fn = f
@@ -3863,10 +3914,14 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.is_lambda = true
 	c.this_slot = -1 // this_type stays: fields and `this` are reached through a capture
 	append(&c.scopes, Scope{})
+	if fd.yields do gen_begin(c, f)
 	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line, is_param = true)
+	gen_params_done(c)
 	for st in fd.body.list do stmt(c, st)
+	if has_any_defers(c) do emit_defers_from(c, 0)
 	emit_end(c, f)
 	check_slice_param_warnings(c)
+	gen_end(c)
 	f.n_captures = len(c.captures)
 	caps := c.captures
 
@@ -3884,13 +3939,17 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.is_lambda = saved.is_lambda
 	c.handlers = saved.handlers
 	c.in_defer = saved.in_defer
+	c.slot_types = saved.slot_types
+	c.gen = saved.gen
+	c.deep_handlers = saved.deep_handlers
 	c.line = saved.line
 
 	if len(caps) == 0 {
 		emit(c, .Const, const_value(c, func_ref(f)))
 	} else {
 		for cap in caps {
-			emit(c, Op.Load_Local if cap.from_local else Op.Load_Capture, cap.slot)
+			if cap.from_local do emit(c, .Load_Local, cap.slot)
+			else do emit_capture(c, cap.slot)
 		}
 		emit(c, .Make_Closure, f.index, len(caps))
 	}
@@ -4142,7 +4201,7 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 		pop_scope(c)
 		return
 	}
-	subj := alloc_slot(c)
+	subj := alloc_slot(c, false, st)
 	emit(c, .Store_Local, subj)
 	append(&c.loops, new_loop(c, true))
 
@@ -4343,9 +4402,9 @@ compile_map_method :: proc(c: ^Compiler, n: ^Node, mt: ^Type) -> ^Type {
 // The map is already on the stack and a scope is open.
 @(private)
 compile_for_each_map :: proc(c: ^Compiler, n: ^Node, mt: ^Type) {
-	map_slot := alloc_slot(c)
+	map_slot := alloc_slot(c, false, mt)
 	emit(c, .Store_Local, map_slot)
-	cursor := alloc_slot(c)
+	cursor := alloc_slot(c, false, c.prog.t_int)
 	emit_int(c, 0)
 	emit(c, .Store_Local, cursor)
 	loop_ctx := new_loop(c)
@@ -4429,9 +4488,9 @@ compile_queue_method :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 @(private)
 compile_for_each_string :: proc(c: ^Compiler, n: ^Node) {
 	prog := c.prog
-	seq_slot := alloc_slot(c)
+	seq_slot := alloc_slot(c, false, prog.t_string)
 	emit(c, .Store_Local, seq_slot)
-	cursor := alloc_slot(c)
+	cursor := alloc_slot(c, false, c.prog.t_int)
 	emit_int(c, 0)
 	emit(c, .Store_Local, cursor)
 
@@ -4498,10 +4557,10 @@ compile_for_range :: proc(c: ^Compiler, n: ^Node) {
 		}
 	}
 	expr_to(c, n.a.a, prog.t_int)
-	idx_slot := alloc_slot(c)
+	idx_slot := alloc_slot(c, false, prog.t_int)
 	emit(c, .Store_Local, idx_slot)
 	expr_to(c, n.a.b, prog.t_int)
-	end_slot := alloc_slot(c)
+	end_slot := alloc_slot(c, false, prog.t_int)
 	emit(c, .Store_Local, end_slot)
 
 	loop_ctx := new_loop(c)

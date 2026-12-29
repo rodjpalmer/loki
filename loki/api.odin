@@ -1253,6 +1253,14 @@ Error __error_from(string message, Error instigator) {
     return Error{ instigator == null ? ErrorKind.Failed : instigator.kind, message, instigator };
 }
 
+// What a function with yield returns, and all that a loop can go through:
+// next() goes to the next value and says whether there is one, close() ends it.
+interface Iter<T>    { T value; bool next();  void close(); }
+interface TryIter<T> { T value; bool! next(); void close(); }
+
+T[]  __all<T>(Iter<T> it)        { T[] all = []; for (T x : it) all.push(x); return all; }
+T[]! __try_all<T>(TryIter<T> it) { T[] all = []; for (T x : try it) all.push(x); return all; }
+
 const float PI  = 3.14159265358979323846;
 const float TAU = 6.28318530717958647692;
 

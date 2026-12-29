@@ -10,6 +10,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:set`](#stdset) | `Set<T>` |
 | [`std:queue`](#stdqueue) | `Queue<T>`, `PriorityQueue<T>` |
 | [`std:signal`](#stdsignal) | `Signal<T>`, for events |
+| [`std:iter`](#stditer) | steps between a generator and a loop: `where`, `each`, `take`, `zip` |
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
@@ -155,6 +156,38 @@ void main() {
 | `void emit(T value)` | calls them in the order they were connected |
 
 A listener may connect and disconnect while it is called: one that is taken out isn't called any more, a new one hears from the next `emit`. For more than one value, make a struct of them. Between threads, use message queues.
+
+## `std:iter`
+
+Steps for an `Iter<T>`, which is what a [function with `yield`](../runtime/core.md#generators-yield) returns. They work out a value only when it is asked for, so they are fine with what never ends.
+
+```c
+import "std:iter";
+Iter<int> numbers() { int n = 1; while (true) { yield n; n++; } }
+
+void main() {
+    auto odd_squares = numbers()
+        |> iter.where(fn(int n) -> bool { return n % 2 == 1; })
+        |> iter.each(fn(int n) -> int { return n * n; });
+    for (int n : odd_squares |> iter.take(5)) print(n);         // 1 9 25 49 81
+}
+```
+
+| Function | Gives |
+|---|---|
+| `Iter<T> of<T>(T[] all)` | the elements of a slice |
+| `Iter<int> range(int lo, int hi, int step = 1)` | `lo`, `lo + step`, and so on, below `hi`; above it if `step` is negative |
+| `Iter<T> where<T>(Iter<T> it, fn(T) -> bool fits)` | those that fit |
+| `Iter<U> each<T, U>(Iter<T> it, fn(T) -> U f)` | what `f` makes of each |
+| `Iter<T> take<T>(Iter<T> it, int n)`, `Iter<T> skip<T>(Iter<T> it, int n)` | the first `n`; all but the first `n` |
+| `Iter<T> take_while<T>(Iter<T> it, fn(T) -> bool fits)` | those before the first that doesn't fit |
+| `Iter<T> chain<T>(Iter<T>[] all)` | one after the other |
+| `Iter<Pair<A, B>> zip<A, B>(Iter<A> a, Iter<B> b)` | pairs with an `a` and a `b`, until one of the two ends |
+| `Iter<T[]> chunks<T>(Iter<T> it, int n)` | slices of `n`; the last may be shorter |
+| `T[] all<T>(Iter<T> it)`, `int count<T>(Iter<T> it)` | read it to the end: as a slice, or only how many |
+| `U fold<T, U>(Iter<T> it, U start, fn(U, T) -> U f)` | reads it to the end, into one value |
+
+Each takes its source over: it goes on from where that is, and closes it at the end. They take an `Iter<T>`, not a `TryIter<T>`.
 
 ## `std:vec2`
 

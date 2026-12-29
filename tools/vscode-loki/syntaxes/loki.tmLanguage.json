@@ -340,7 +340,7 @@
     "functions": {
       "patterns": [
         {
-          "match": "(?<![.\\w])(?!(?:return|else|catch|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<(?:[^<>]|<[^<>]*>)+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
+          "match": "(?<![.\\w])(?!(?:return|yield|else|catch|case|default|is|if|while|for|switch|spawn|import|break|continue|typedef|extern|const|defer|try|class|struct|interface|enum|from|where|order|select|take|skip)\\b)((?:map\\s*\\[[^\\]]*\\]\\s*)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)?(?:<(?:[^<>]|<[^<>]*>)+>)?(?:\\s*\\[\\s*\\d*\\s*\\])*!?)\\s+([A-Za-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "patterns": [
@@ -385,7 +385,7 @@
           }
         },
         {
-          "match": "\\b(?!(?:if|while|for|switch|return|fn|is|like|ilike|try|defer|const)\\b)([a-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
+          "match": "\\b(?!(?:if|while|for|switch|return|yield|fn|is|like|ilike|try|defer|const)\\b)([a-z_]\\w*)\\s*(?:<(?:[^<>]|<[^<>]*>)+>\\s*)?(?=\\()",
           "captures": {
             "1": {
               "name": "entity.name.function.call.loki"
@@ -398,7 +398,7 @@
       "patterns": [
         {
           "name": "keyword.control.loki",
-          "match": "\\bswitch!|\\b(if|else|catch|while|for|switch|case|default|return|break|continue|import|try|defer)\\b"
+          "match": "\\bswitch!|\\b(if|else|catch|while|for|switch|case|default|return|break|continue|import|try|defer|yield)\\b"
         },
         {
           "name": "keyword.control.spawn.loki",

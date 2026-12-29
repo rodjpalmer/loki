@@ -1,0 +1,37 @@
+// std:iter: lazy steps over iterators.
+import "std:iter";
+
+string[] said = [];
+Iter<int> numbers(string name = "n") { defer said.push(name); int n = 0; while (true) { yield n; n++; } }
+bool odd(int n) { return n % 2 == 1; }
+
+test "steps, one after the other" {
+    auto it = numbers() |> iter.where(odd) |> iter.each(fn(int n) -> string { return format("<{}>", n * n); }) |> iter.take(3);
+    assert(format("{}", iter.all(it)) == format("{}", ["<1>", "<9>", "<25>"]));
+    assert(said.len == 1);                      // closed all the way down
+    assert(iter.count(iter.range(0, 10, 3)) == 4 && iter.count(iter.of(iter.all(iter.range(3, 0, -1)))) == 3);
+    assert(iter.all(iter.of([1, 2, 3, 4]) |> iter.skip(2))[0] == 3 && iter.count(iter.of([1]) |> iter.skip(2)) == 0);
+    assert(iter.count(numbers() |> iter.take_while(fn(int n) -> bool { return n < 7; })) == 7);
+    assert(iter.fold(iter.range(1, 5), "", fn(string s, int n) -> string { return s + format("{}", n); }) == "1234");
+}
+
+test "several" {
+    said = [];
+    int sum = 0;
+    for (iter.Pair<int, string> p : iter.zip(numbers("z"), iter.of(["a", "b"]))) sum += p.a + p.b.len;
+    assert(sum == 3 && said.len == 1);
+    int[] all = iter.all(iter.chain([iter.range(0, 2), iter.range(5, 7)]));
+    assert(all.len == 4 && all[2] == 5);
+    int[][] parts = iter.all(iter.chunks(iter.range(0, 5), 2));
+    assert(parts.len == 3 && parts[0].len == 2 && parts[2].len == 1 && parts[2][0] == 4);
+}
+
+test "take asks for no more than it gives" {
+    Iter<int> it = numbers("t");
+    assert(iter.all(iter.take(it, 0)).len == 0);
+    said = [];
+    it = iter.of([1, 2, 3]);
+    Iter<int> two = iter.take(it, 2);
+    two.next(); two.next();
+    assert(it.value == 2 && !two.next() && !it.next());     // and it is closed then
+}

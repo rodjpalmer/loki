@@ -1,0 +1,99 @@
+// Generators: functions that give many values, one at a time, with `yield`. Run with:
+//     loki examples/generators/generators.loki [text file]
+//
+// Guide: doc/HOWTO/generators.md
+import "loki:fs";
+import "loki:io";
+import "loki:sys";
+import "std:iter";
+import "std:strings";
+
+// --- without an end ---------------------------------------------------------------
+
+// Each value is worked out when somebody asks for it, so this can go on for ever.
+Iter<int> primes() {
+    int[] known = [];
+    for (int n = 2; true; n++) {
+        bool is_prime = true;
+        for (int p : known) {
+            if (p * p > n) break;
+            if (n % p == 0) { is_prime = false; break; }
+        }
+        if (!is_prime) continue;
+        known.push(n);
+        yield n;
+    }
+}
+
+// --- into itself ------------------------------------------------------------------
+
+// All orders of some things. Written with a list this would need n! places.
+Iter<string[]> orders(string[] all) {
+    if (all.len <= 1) { yield all; return; }
+    for (int i, string first : all) {
+        string[] rest = [x for x in all if x != first];
+        for (string[] order : orders(rest)) {
+            string[] one = [first];
+            for (string s : order) one.push(s);
+            yield one;
+        }
+    }
+}
+
+// --- what may fail ----------------------------------------------------------------
+
+// The lines of a file, without holding all of it. TryIter: each step may be an error.
+// The file is closed however the loop ends, also if that is after the first line.
+TryIter<string> lines(fs.Path path) {
+    fs.File f = try path.open("r");
+    defer { f.close(); print("   (closed)"); }
+    io.StringIO text = io.text(f);
+    while (true) {
+        string line = text.read_line() catch (e) { if (e.kind == .End) return; return e; };
+        yield line;
+    }
+}
+
+int! first_with(fs.Path path, string word) {
+    for (int i, string line : try lines(path)) if (strings.contains(line, word)) return i + 1;
+    return error(.NotFound, format("no '{}' in it", word));
+}
+
+// --- something that takes its time -------------------------------------------------
+
+// Sorting that stops after each exchange, so that it can be watched. In a game, call next()
+// once in each frame.
+Iter<int[]> sorting(int[] all) {
+    int[] a = clone(all);
+    for (int i : 0..a.len) for (int j = 0; j + 1 < a.len - i; j++) {
+        if (a[j] <= a[j + 1]) continue;
+        int t = a[j]; a[j] = a[j + 1]; a[j + 1] = t;
+        yield a;
+    }
+}
+
+void! main() {
+    print("Primes:");
+    print("  ", iter.all(primes() |> iter.take(12)));
+    auto big = primes() |> iter.where(fn(int p) -> bool { return p > 10000 && p % 100 == 1; });
+    big.next();
+    print("   the first above 10000 that ends in 01 is", big.value);
+    big.close();
+
+    print("Orders:");
+    for (int i, string[] order : orders(["a", "b", "c", "d"])) {
+        if (i == 3) break;                      // the other 21 are never made
+        print("  ", strings.join(order, " "));
+    }
+
+    print("Lines:");
+    if (sys.args().len == 0) print("   (give it a text file to look for 'the' in)");
+    else {
+        fs.Path file = try fs.local(sys.args()[0]);
+        int at = first_with(file, "the") catch (e) { print("  ", e.message); return; };
+        print("   'the' is in line", at);
+    }
+
+    print("Sorting:");
+    for (int[] a : sorting([5, 2, 4, 1, 3])) print("  ", a);
+}

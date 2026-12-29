@@ -183,7 +183,7 @@ compile_query :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	stage_src_idx := make([]int, len(n.list), context.temp_allocator)
 	for &si in stage_src_idx do si = -1
 
-	t0 := expr(c, n.a, nil)
+	t0 := compile_query_source(c, n.a)
 	if c.failed do return prog.t_void
 	append(&src_types, t0)
 
@@ -206,7 +206,7 @@ compile_query :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 	// Emit any Join / Set_Op right-hand sources right after source 0.
 	for st, i in n.list {
 		if st.stage == .Join {
-			jt := expr(c, st.a, nil)
+			jt := compile_query_source(c, st.a)
 			if c.failed do return prog.t_void
 			if is_backend {
 				if jt.kind != .Table || jt.key.name != backend_name {
@@ -222,7 +222,7 @@ compile_query :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			stage_src_idx[i] = len(src_types)
 			append(&src_types, jt)
 		} else if st.stage == .Set_Op {
-			rt := expr(c, st.a, nil)
+			rt := compile_query_source(c, st.a)
 			if c.failed do return prog.t_void
 			if rt.kind != .Slice && rt.kind != .Table {
 				c_error(c, st.a.line, "set operation right-hand side must be a slice or table, got '%s'", type_name(rt))
@@ -632,7 +632,12 @@ compile_q_closure_core :: proc(c: ^Compiler, schema: ^QSchema, expr_node: ^Node,
 		this_type = c.this_type, this_slot = c.this_slot,
 		captures = c.captures, is_lambda = c.is_lambda, line = c.line,
 		handlers = c.handlers,
+		slot_prim = c.slot_prim, slot_types = c.slot_types, gen = c.gen, deep_handlers = c.deep_handlers,
 	})
+	c.slot_prim = {}
+	c.slot_types = {}
+	c.gen = nil
+	c.deep_handlers = 0
 	c.handlers = 0
 	c.fn = f
 	c.scopes = {}
@@ -672,13 +677,18 @@ compile_q_closure_core :: proc(c: ^Compiler, schema: ^QSchema, expr_node: ^Node,
 	c.captures = saved.captures
 	c.is_lambda = saved.is_lambda
 	c.handlers = saved.handlers
+	c.slot_prim = saved.slot_prim
+	c.slot_types = saved.slot_types
+	c.gen = saved.gen
+	c.deep_handlers = saved.deep_handlers
 	c.line = saved.line
 
 	if len(caps) == 0 {
 		emit(c, .Const, const_value(c, func_ref(f)))
 	} else {
 		for cap in caps {
-			emit(c, Op.Load_Local if cap.from_local else Op.Load_Capture, cap.slot)
+			if cap.from_local do emit(c, .Load_Local, cap.slot)
+			else do emit_capture(c, cap.slot)
 		}
 		emit(c, .Make_Closure, f.index, len(caps))
 	}

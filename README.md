@@ -56,6 +56,7 @@ loki/               the package (import it from your game)
   value.odin      types, values, refcounting, cycle collector, interface checks
   program.odin    bytecode format, Program, Func
   compiler.odin   type checker + bytecode emitter (one pass over the AST)
+  generator.odin  functions with yield, as objects that remember where they are
   query.odin      query plans, and running them over slices
   query_compile.odin  compiles from ... |> ... queries
   map.odin        insertion-ordered hash maps
@@ -84,7 +85,7 @@ loki/               the package (import it from your game)
   bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: strings, slices, path, set, queue, signal, vec2, vec3, spline, shiny, score, timer
+std/              the std collection: strings, slices, path, set, queue, signal, iter, vec2, vec3, spline, shiny, score, timer
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -105,6 +106,7 @@ examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilo
 examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
 examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
 examples/plugins/  scripts that run in their own VMs, with one that breaks
+examples/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
@@ -552,6 +554,26 @@ A field whose function doesn't take the class (`fn(float) update`) is called wit
 - Hosts can call a callback a script hands them with `loki.vm_call_value(vm, fn_value, args...)`.
 - On hot reload, function values in globals are re-pointed at the new code by name. Lambdas are named by their position in the enclosing function, so moving them around can make a global that holds one fall back to its initialiser.
 
+### Generators
+
+A function with `yield` returns an `Iter<T>`: many values, worked out one at a time, when a loop asks for them.
+
+```c
+Iter<int> squares() {
+    int n = 1;
+    while (true) { yield n * n; n++; }     // stops here until the next one is wanted
+}
+
+for (int s : squares()) {
+    if (s > 50) break;                     // so an endless one is fine
+    print(s);
+}
+```
+
+`return;` ends it early. `defer` runs at the end, and also when the loop leaves first. A comprehension and a query can read one too, and `std:iter` has the steps in between: `squares() |> iter.where(even) |> iter.take(5)`.
+
+One that can fail returns a `TryIter<T>`. It may use `try`, and is looped over with `for (T x : try gen())`. Without a loop, `it.next()`, `it.value` and `it.close()` do the same by hand, for example one step in each frame. `doc/HOWTO/generators.md` has trees, files and more.
+
 ### spawn and MessageQueue
 
 `spawn(f, state)` runs `f` on its own OS thread and returns a `MessageQueue` for talking to it. The function takes the other end of the queue and the state:
@@ -692,7 +714,7 @@ switch (enemy) {                          // enemy is an interface or an Any
 
 ### Statements and operators
 
-`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `for (int i : 0..5)` (0 to 4), `switch`, `defer`, `break`, `continue`, `return`.
+`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `for (int i : 0..5)` (0 to 4), `switch`, `defer`, `break`, `continue`, `return`, `yield`.
 Operators follow C precedence: `?:`, `??`, `||`, `&&`, `|`, `^`, `&`, `== !=`, `< <= > >=` and `is` and `like`/`ilike`, `<< >>`, `+ -`, `* / %`, and unary `- ! ~`.
 Assignments (`= += -= *= /= %=`) and `++`/`--` are statements, not expressions.
 
@@ -1286,7 +1308,8 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 ## Limitations / ideas for next steps
 
 - Captured variables are copies. Capture a class to share mutable state.
-- No coroutines yet: a function can't pause and carry on in the next frame.
+- Only the function that has the `yield` stops, not one that it calls. There are no coroutines with `wait` yet.
+- An iterator that is dropped before its end, without a loop or `close()`, doesn't run its `defer`s.
 - `fn(int) -> int[]` returns an `int[]`. Write a slice of non-void functions through a typedef: `typedef fn(int) -> int F;  F[] fs;`.
 - Patterns backtrack, so a pattern with many stars against a long string can be slow. That's fine for commands and file names.
 - Character functions scan from the start of the string: `char_at`, `substr` and slice checks are O(n) in the string's length. That's fine for UI text, but loop with `for (string ch : s)` over long text instead of calling `char_at` in a loop.

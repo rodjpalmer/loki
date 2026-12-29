@@ -27,6 +27,7 @@ Node_Kind :: enum u8 {
 	// statements
 	Block, Var_Decl, Expr_Stmt, If, While, For, For_Each,
 	Return, Break, Continue, Defer,
+	Yield,      // yield a (generator.odin)
 	Switch,     // a: subject, list: Case nodes
 	Case,       // list: labels, names: captures, b: guard, c: body, bval: default
 }
@@ -99,6 +100,8 @@ Func_Decl :: struct {
 	native:      string, // extern: the plain name, for natives bound without a module prefix
 	file:        string,
 	module:      ^Module,
+	yields:      bool, // a generator
+	src_hash:    u64,  // of a generator's tokens
 }
 
 Struct_Decl :: struct {
@@ -160,6 +163,7 @@ Parser :: struct {
 	type_names:    ^map[string]bool, // every declared type, by full name ("vec2.Vec2")
 	prelude_types: ^map[string]bool, // types from preludes: visible in every module
 	type_params:   [dynamic]string,  // active generic type parameter names in current scope
+	yields:        bool,             // a `yield` was in the body being parsed
 }
 
 // Parses one module's tokens. Type names were collected beforehand for all
@@ -299,7 +303,7 @@ type_name_len :: proc(p: ^Parser, k := 0) -> int {
 	return 0
 }
 
-@(private="file")
+@(private)
 new_node :: proc(kind: Node_Kind, line: int) -> ^Node {
 	n := new(Node)
 	n.kind = kind
@@ -695,7 +699,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				fd.module = p.mod
 				if at(p, .Lt) do fd.type_params = parse_type_params(p)
 				fd.params = parse_params(p)
-				fd.body = parse_block(p)
+				parse_body(p, fd)
 				append(&sd.methods, fd)
 			} else {
 				append(&sd.fields, Param{name = name.text, texpr = te, line = line, tags = tags})
@@ -816,7 +820,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 			fd.ret.line = t.line
 			fd.file = p.file
 			fd.module = p.mod
-			fd.body = parse_block(p)
+			parse_body(p, fd)
 			append(&ast.funcs, fd)
 			append(&ast.tests, Test_Decl{name = tname, fdecl = fd})
 			return
@@ -850,7 +854,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		fd.module = p.mod
 		if at(p, .Lt) do fd.type_params = parse_type_params(p)
 		fd.params = parse_params(p)
-		fd.body = parse_block(p)
+		parse_body(p, fd)
 		append(&ast.funcs, fd)
 
 	case:
@@ -867,6 +871,25 @@ parse_block :: proc(p: ^Parser) -> ^Node {
 	}
 	expect(p, .RBrace)
 	return blk
+}
+
+@(private="file")
+parse_body :: proc(p: ^Parser, fd: ^Func_Decl) {
+	outer := p.yields
+	p.yields = false
+	start := p.pos
+	fd.body = parse_block(p)
+	fd.yields = p.yields
+	p.yields = outer
+	if !fd.yields do return
+	fd.src_hash = 14695981039346656037
+	for t in p.toks[start:p.pos] {
+		mix :: proc(h: ^u64, v: u64) { h^ = (h^ ~ v) * 1099511628211 }
+		mix(&fd.src_hash, u64(t.kind))
+		mix(&fd.src_hash, u64(t.ival))
+		mix(&fd.src_hash, transmute(u64)t.fval)
+		for b in transmute([]u8)t.text do mix(&fd.src_hash, u64(b))
+	}
 }
 
 // [const] (auto | Type) name [= expr]
@@ -987,6 +1010,14 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 		advance(p)
 		expect(p, .Semi)
 		return new_node(.Continue, t.line)
+	case .K_Yield:
+		advance(p)
+		n := new_node(.Yield, t.line)
+		if at(p, .Semi) do error(p, t.line, "`yield` needs a value; `return;` ends a generator")
+		n.a = parse_expr(p)
+		expect(p, .Semi)
+		p.yields = true
+		return n
 	case .K_Defer:
 		advance(p)
 		n := new_node(.Defer, t.line)
@@ -1427,7 +1458,7 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 			fd.ret.name = "void"
 			fd.ret.line = t.line
 		}
-		fd.body = parse_block(p)
+		parse_body(p, fd)
 		n.fdecl = fd
 		return n
 	case .Dot:

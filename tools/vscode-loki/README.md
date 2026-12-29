@@ -5,7 +5,7 @@ Syntax highlighting, `.loki` file icon, editing support and snippets for **Loki*
 ## Features
 
 - **Syntax highlighting**:
-  - Keywords: `class`, `struct`, `with`, `interface`, `enum`, `const`, `defer`, `try`, `catch`, `switch!`, `test "..." { ... }`, `spawn`, `fn`, `typedef`, `extern`
+  - Keywords: `class`, `struct`, `with`, `interface`, `enum`, `const`, `defer`, `yield`, `try`, `catch`, `switch!`, `test "..." { ... }`, `spawn`, `fn`, `typedef`, `extern`
   - Types: sized scalars (`i8`..`i64`, `u8`..`u64`, `f32`/`f64`), fixed-size inline arrays (`T[N]`), slices (`T[]`), maps (`map[K]V`), result types (`T!`), and compile-time generics (`Pool<T>`, `Box<Pair<int, string>>`)
   - Built-ins & reflection: `sizeof`, `from_bytes`, `type_of`, `find_type`, `items_of`, `keys_of`, `@tag` annotations
   - Null safety & operators: `?.`, `??`, `..` range/spread, `|>` function & query pipes
@@ -13,7 +13,7 @@ Syntax highlighting, `.loki` file icon, editing support and snippets for **Loki*
   - Literals: raw multiline backtick strings, `0b` binary / `0x` hex / `_` numeric separators, `#!` shebangs, enums (`Tile.Empty` and `.Empty`), UTF-8 escapes (`\u00e9`, `\U0001F600`, `\x41`), rune literals, and glob patterns inside `like` / `ilike` strings (`*`, `?`, `[a-z]`)
 - **`.loki` dark and light SVG file icons**
 - **Editor ergonomics**: `//` and `/* */` comment toggling, bracket matching, auto-closing quotes/backticks/brackets, indentation after `{` and `case ...:`
-- **Snippets**: `class`, `struct`, `with`, `genericclass`, `genericstruct`, `podstruct`, `interface`, `enum`, `func`, `funcerr`, `fn`, `for`, `forrange`, `foreach`, `formap`, `while`, `if`, `defer`, `trycatch`, `switch`, `switch!`, `typeswitch`, `switchlike`, `test`, `query`, `coltable`, `comp`, `spawn`, `sdlgame`, `sdl3d`, `uiapp`, `audioinit`, `audioinst`, `audiopat`, `asmjit`, `noisegrid`, `markdown`, `import`, `importas`
+- **Snippets**: `class`, `struct`, `with`, `genericclass`, `genericstruct`, `podstruct`, `interface`, `enum`, `func`, `funcerr`, `fn`, `for`, `forrange`, `foreach`, `formap`, `while`, `if`, `defer`, `generator`, `trycatch`, `switch`, `switch!`, `typeswitch`, `switchlike`, `test`, `query`, `coltable`, `comp`, `spawn`, `sdlgame`, `sdl3d`, `uiapp`, `audioinit`, `audioinst`, `audiopat`, `asmjit`, `noisegrid`, `markdown`, `import`, `importas`
 
 ## Building & Installing
 
