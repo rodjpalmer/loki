@@ -5,5 +5,8 @@
 *.o
 /bin/
 
+# What loki-tp works in while it builds
+.loki-tp-*/
+
 # Python cache from bench/
 __pycache__/
