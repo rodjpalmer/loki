@@ -1,5 +1,7 @@
 // std:shooter3d — hitscan, beams, projectiles, railgun pierce, rocket splash, sticky goo & csg raycast tests
+import "loki:audio";
 import "loki:csg";
+import "std:mixer";
 import "std:shooter3d";
 import "std:vec3";
 
@@ -143,4 +145,48 @@ test "shooter3d: laser_bolt bounce on csg.Solid and Gun reload cycle" {
     assert(!g.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 0.05).fired);
     g.tick(0.25);
     assert(!g.reloading && g.ammo == 2);
+}
+
+test "shooter3d: audio rapid-fire stays clean, non-clipping, and decays to silence" {
+    audio.set_offline(true);
+    audio.stop_all();
+    mixer.init();
+    shooter3d.Audio sfx = shooter3d.attach_audio();
+
+    string[] names = shooter3d.preset_names();
+    float peak = 0.0;
+    float clock = 0.0;
+    for (int i = 0; i < names.len; i++) {
+        shooter3d.Weapon w = shooter3d.preset(names[i]);
+        // Rapid-fire 4 shots of each weapon (including beams & FM/wavetable patches!)
+        for (int s = 0; s < 4; s++) {
+            clock += 0.12;
+            sfx.play_fire(w, clock);
+            float[] chunk = audio.render_offline(4800); // 100 ms
+            for (int k = 0; k < chunk.len; k++) {
+                float v = abs(chunk[k]);
+                assert(v == v); // no NaN
+                if (v > peak) peak = v;
+            }
+        }
+    }
+    sfx.play_explosion(clock + 0.2, 1.0);
+    float[] boom = audio.render_offline(12000);
+    for (int k = 0; k < boom.len; k++) {
+        float v = abs(boom[k]);
+        assert(v == v);
+        if (v > peak) peak = v;
+    }
+    assert(peak > 0.02 && peak <= 0.92);
+
+    // Let all voices decay — no stuck sustained notes allowed!
+    audio.render_offline(48000);
+    float[] tail = audio.render_offline(4800);
+    float tail_peak = 0.0;
+    for (int k = 0; k < tail.len; k++) {
+        float v = abs(tail[k]);
+        if (v > tail_peak) tail_peak = v;
+    }
+    assert(tail_peak < 0.02);
+    audio.stop_all();
 }

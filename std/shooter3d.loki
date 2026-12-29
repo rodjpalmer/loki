@@ -1566,73 +1566,159 @@ Renderer renderer() { return Renderer{}; }
 // Optional Procedural Audio Bridge (uses std:mixer SFX & LOUD buses)
 // ---------------------------------------------------------------------------
 
+audio.Instrument _weapon_patch(SoundKind kind) {
+    audio.Instrument ins;
+    switch (kind) {
+        case .Bullet:
+            ins = audio.modal_snare();
+            ins.modal_decay = 0.09;
+            ins.volume = 0.28;
+        case .Shotgun:
+            ins = audio.modal_kick();
+            ins.modal_decay = 0.16;
+            ins.modal_snare = 0.35;
+            ins.volume = 0.38;
+        case .Laser:
+            ins = audio.fm_bass();
+            ins.op1.sustain = 0.0; ins.op1.decay = 0.08; ins.op1.release = 0.05;
+            ins.op2.sustain = 0.0; ins.op2.decay = 0.07; ins.op2.release = 0.05;
+            ins.op3.sustain = 0.0; ins.op3.decay = 0.06; ins.op3.release = 0.04;
+            ins.op4.sustain = 0.0; ins.op4.decay = 0.05; ins.op4.release = 0.04;
+            ins.volume = 0.24;
+        case .BeamHum:
+            ins = audio.wt_supersaw();
+            ins.wt_unison = 2;
+            ins.attack = 0.008; ins.decay = 0.10; ins.sustain = 0.0; ins.release = 0.06;
+            ins.cutoff = 1800.0; ins.resonance = 0.25;
+            ins.volume = 0.16;
+        case .Lightning:
+            ins = audio.cymbal_hihat_closed();
+            ins.cymbal_decay = 0.07;
+            ins.volume = 0.22;
+        case .Rail:
+            ins = audio.fm_bell();
+            ins.op1.sustain = 0.0; ins.op1.decay = 0.28; ins.op1.release = 0.16;
+            ins.op2.sustain = 0.0; ins.op2.decay = 0.22; ins.op2.release = 0.14;
+            ins.op3.sustain = 0.0; ins.op3.decay = 0.20; ins.op3.release = 0.12;
+            ins.op4.sustain = 0.0; ins.op4.decay = 0.16; ins.op4.release = 0.10;
+            ins.volume = 0.32;
+        case .Rocket:
+            ins = audio.modal_tom();
+            ins.modal_decay = 0.22;
+            ins.volume = 0.34;
+        case .Plasma:
+            ins = audio.fm_epiano();
+            ins.op1.sustain = 0.0; ins.op1.decay = 0.09; ins.op1.release = 0.05;
+            ins.op2.sustain = 0.0; ins.op2.decay = 0.08; ins.op2.release = 0.05;
+            ins.op3.sustain = 0.0; ins.op3.decay = 0.07; ins.op3.release = 0.04;
+            ins.op4.sustain = 0.0; ins.op4.decay = 0.06; ins.op4.release = 0.04;
+            ins.volume = 0.24;
+        case .Goo:
+            ins = audio.modal_conga();
+            ins.modal_decay = 0.14;
+            ins.volume = 0.28;
+        default:
+            ins = audio.modal_snare();
+            ins.volume = 0.24;
+    }
+    ins.mono = true;       // one crisp voice per track; never stacks into clipping
+    ins.reverb = 0.06;
+    return ins;
+}
+
 class Audio {
-    int   track_sfx;
-    int   track_loud;
-    float last_fire;
-    float last_boom;
-    math.Rng rng;
+    int       track_sfx;
+    int       track_loud;
+    SoundKind cur_sfx;
+    SoundKind cur_loud;
+    bool      loud_is_boom;
+    float     last_fire;
+    float     last_boom;
+    math.Rng  rng;
 
     void play_fire(Weapon w, float clock) {
         if (w.sound == .Silent) return;
-        float min_gap = (w.mode == .Beam) ? 0.09 : 0.04;
+        float min_gap = (w.mode == .Beam) ? 0.11 : 0.05;
         if (clock - last_fire < min_gap) return;
         last_fire = clock;
 
-        float pitch = (w.sound_pitch > 0.0 ? w.sound_pitch : 1.0) * rng.next_range(0.94, 1.06);
+        float pitch = (w.sound_pitch > 0.0 ? w.sound_pitch : 1.0) * rng.next_range(0.95, 1.05);
         float gain  = clamp(w.sound_gain > 0.0 ? w.sound_gain : 0.85, 0.05, 1.0);
-        int tr = (w.sound == .Rocket || w.sound == .Rail || w.sound == .Shotgun) ? track_loud : track_sfx;
+        bool is_loud = (w.sound == .Rocket || w.sound == .Rail || w.sound == .Shotgun);
+        int tr = is_loud ? track_loud : track_sfx;
 
-        switch (w.sound) {
-            case .Bullet:
-                audio.set_instrument(tr, audio.modal_snare());
-                audio.note(tr, int(62.0 * pitch), gain * 0.72);
-            case .Shotgun:
-                audio.set_instrument(tr, audio.modal_kick());
-                audio.note(tr, int(44.0 * pitch), gain * 0.95);
-            case .Laser:
-                audio.set_instrument(tr, audio.fm_bass());
-                audio.note(tr, int(74.0 * pitch), gain * 0.65);
-            case .BeamHum:
-                audio.set_instrument(tr, audio.wt_supersaw());
-                audio.note(tr, int(52.0 * pitch), gain * 0.40);
-            case .Lightning:
-                audio.set_instrument(tr, audio.cymbal_hihat_closed());
-                audio.note(tr, int(68.0 * pitch), gain * 0.55);
-            case .Rail:
-                audio.set_instrument(tr, audio.fm_bell());
-                audio.note(tr, int(55.0 * pitch), gain * 0.95);
-            case .Rocket:
-                audio.set_instrument(tr, audio.modal_tom());
-                audio.note(tr, int(42.0 * pitch), gain * 0.85);
-            case .Plasma:
-                audio.set_instrument(tr, audio.fm_epiano());
-                audio.note(tr, int(67.0 * pitch), gain * 0.62);
-            case .Goo:
-                audio.set_instrument(tr, audio.modal_conga());
-                audio.note(tr, int(50.0 * pitch), gain * 0.75);
-            default:
-                return;
+        if (is_loud) {
+            if (cur_loud != w.sound || loud_is_boom) {
+                audio.release(tr);
+                audio.set_instrument(tr, _weapon_patch(w.sound));
+                cur_loud = w.sound;
+                loud_is_boom = false;
+            }
+        } else {
+            if (cur_sfx != w.sound) {
+                audio.release(tr);
+                audio.set_instrument(tr, _weapon_patch(w.sound));
+                cur_sfx = w.sound;
+            }
         }
+
+        int midi = 60;
+        switch (w.sound) {
+            case .Bullet:    midi = int(62.0 * pitch);
+            case .Shotgun:   midi = int(44.0 * pitch);
+            case .Laser:     midi = int(74.0 * pitch);
+            case .BeamHum:   midi = int(50.0 * pitch);
+            case .Lightning: midi = int(68.0 * pitch);
+            case .Rail:      midi = int(55.0 * pitch);
+            case .Rocket:    midi = int(42.0 * pitch);
+            case .Plasma:    midi = int(67.0 * pitch);
+            case .Goo:       midi = int(50.0 * pitch);
+            default:         return;
+        }
+        // Trigger one-shot: releasing immediately after note() lets the attack/decay
+        // play cleanly without ever leaving stuck sustained voices.
+        audio.note(tr, int(clamp(float(midi), 24.0, 108.0)), gain * 0.72);
+        audio.release(tr);
     }
 
     void play_explosion(float clock, float strength = 1.0) {
-        if (clock - last_boom < 0.08) return;
+        if (clock - last_boom < 0.10) return;
         last_boom = clock;
-        audio.set_instrument(track_loud, audio.modal_timpani());
-        audio.note(track_loud, rng.next_int(30, 38), clamp(strength * 0.9, 0.2, 1.0));
+        if (!loud_is_boom) {
+            audio.release(track_loud);
+            audio.Instrument boom = audio.modal_timpani();
+            boom.modal_decay = 0.42;
+            boom.volume = 0.36;
+            boom.mono = true;
+            boom.reverb = 0.14;
+            audio.set_instrument(track_loud, boom);
+            loud_is_boom = true;
+        }
+        audio.note(track_loud, rng.next_int(30, 38), clamp(strength * 0.78, 0.2, 0.85));
+        audio.release(track_loud);
     }
 }
 
 // Attach weapon audio onto std:mixer's SFX & LOUD buses (call after mixer.init()).
 Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1) {
+    audio.release(sfx_track);
+    audio.release(loud_track);
+    audio.clear_fx(sfx_track);
+    audio.clear_fx(loud_track);
     audio.route(sfx_track, mixer.SFX);
     audio.route(loud_track, mixer.LOUD);
+    audio.channel_volume(sfx_track, 0.65);
+    audio.channel_volume(loud_track, 0.72);
+    audio.add_fx(sfx_track, audio.fx_limiter(-3.0, 0.06, 0.0));
+    audio.add_fx(loud_track, audio.fx_limiter(-2.5, 0.08, 0.0));
     return Audio{
-        .track_sfx  = sfx_track,
-        .track_loud = loud_track,
-        .last_fire  = -10.0,
-        .last_boom  = -10.0,
-        .rng        = math.rng(9001),
+        .track_sfx    = sfx_track,
+        .track_loud   = loud_track,
+        .cur_sfx      = .Silent,
+        .cur_loud     = .Silent,
+        .loud_is_boom = false,
+        .last_fire    = -10.0,
+        .last_boom    = -10.0,
+        .rng          = math.rng(9001),
     };
 }
