@@ -107,6 +107,7 @@ examples/daft/    a voxel sandbox to dig and build in, with day and night, rain 
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
+examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
 examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them

@@ -1,6 +1,6 @@
 # HOWTO — Title, Pause and Menus
 
-A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it, `examples/sdl/game.loki` is the shortest whole game with it, and `examples/loderunner`, `examples/speed`, `examples/noise_fly` and `examples/daft` have their titles, pauses and ends from it too.
+A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it, `examples/sdl/game.loki` is the shortest whole game with it, and `examples/roguelike`, `examples/loderunner`, `examples/speed`, `examples/noise_fly` and `examples/daft` have their titles, pauses and ends from it too.
 
 ## Which One is On
 

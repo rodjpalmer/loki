@@ -1,0 +1,626 @@
+// rules.loki - the rules of the roguelike, without a window: floors, turns, fights and things.
+//
+//   loki -test examples/roguelike/rules.loki
+//
+// roguelike.loki calls act() with what the player wants, draws what is here, and reads `news` to
+// know what to splash, shake and say. The same seed and the same moves give the same game again:
+// each turn has dice of its own, so a saved game needs only the number of the turn.
+
+import "loki:math";
+import "std:nav";
+import "std:procgen";
+import "loki:json";
+
+const int FLOORS = 8;           // the crown is on the last one
+const int SIGHT = 9;
+const int THROW = 7;            // how far a dagger flies
+const int OPEN_DOOR = '/';
+const int STAIRS = '>';
+
+// --- monsters and things --------------------------------------------------------------------
+
+enum Kind { Spider, Bat, Slime, Goblin, Spitter, Ogre, Ghost, Dragon }
+struct Breed {
+    string name;
+    int hp, power, armor;
+    int speed;                  // 100: as fast as the hero. 50: every other turn
+    int xp;
+    int first, last;            // the floors where it lives
+}
+Breed[] BREEDS = [
+    Breed{"spider",   7,  5, 0, 100,  2, 1, 4},
+    Breed{"bat",      6,  5, 0, 150,  3, 1, 6},
+    Breed{"slime",   18,  8, 0,  60,  5, 2, 7},         // comes apart when it is hit
+    Breed{"goblin",  17, 10, 1, 100,  6, 2, 6},         // runs when it is hurt, until it feels better
+    Breed{"spitter", 15, 10, 0, 100,  8, 3, 8},         // from a distance
+    Breed{"ogre",    45, 20, 2,  60, 15, 4, 8},
+    Breed{"ghost",   26, 16, 1,  70, 14, 5, 8},         // through walls
+    Breed{"dragon", 170, 24, 4, 100, 90, 9, 9},         // one, with the crown
+];
+
+// The first four go into the bag, and have a key each
+enum Thing { Potion, Fire, Blink, Dagger, Sword, Shield, Heart, Gold, Crown }
+const int BAG = 4;
+string[] NAMES = ["a potion", "a scroll of fire", "a scroll of blinking", "a dagger", "a better sword", "a better shield", "a red heart", "gold", "the crown"];
+
+class Monster {
+    Kind kind;
+    procgen.Spot at, was;       // now, and before this turn
+    procgen.Spot lunge;         // which way it struck in this turn, or 0, 0
+    int hp;
+    bool awake;
+    int energy;                 // 100: a turn
+    int rest;                   // turns until it spits again
+}
+struct Lying { Thing what; procgen.Spot at; int n; }
+struct Hero {
+    procgen.Spot at, was, lunge;
+    int hp, most;
+    int power, armor;
+    int level, xp;
+    int gold, kills;
+    int[] bag;                  // how many of each
+}
+
+// --- what happened --------------------------------------------------------------------------
+
+enum What { Said, Stepped, Struck, Hurt, Missed, Killed, Woke, Split, Took, Opened, Down, Threw, Spat, Burned, Blinked, Healed, Grew, Died, Won, Cannot }
+struct News {
+    What what;
+    procgen.Spot at, from;
+    int n;                      // damage, gold
+    string text;                // for the log, or ""
+}
+
+enum Do { Step, Wait, Use, Descend }
+struct Want { Do what; int x, y; int slot; }
+
+// What a file needs: the rest comes from the seed
+struct Saved {
+    int seed, floor, turn;
+    Hero hero;
+    Monster[] monsters;
+    Lying[] lying;
+    procgen.Spot[] doors;       // that are open
+    string known;               // a character for each cell
+}
+
+// --- the game -------------------------------------------------------------------------------
+
+class Game {
+    int seed, floor, turn;
+    procgen.Map level;
+    nav.Ground ground;
+    nav.Flow scent;             // the way to the hero
+    nav.Flow fear;              // and away. null until somebody needs it in this turn
+    nav.Eyes eyes;
+    Hero hero;
+    Monster[] monsters;
+    Lying[] lying;
+    procgen.Spot[] doors;
+    News[] news;                // of the last act()
+    math.Rng luck;
+    bool dead, won;
+    string killer;
+
+    void begin(int from) {
+        seed = from; floor = 0; turn = 0; dead = false; won = false; killer = "";
+        hero = Hero{.hp = 24, .most = 24, .power = 4, .level = 1, .bag = [1, 0, 0, 3]};
+        news = [];
+        down();
+    }
+
+    // --- floors ---
+
+    void build() {
+        int s = procgen.sub(seed, format("floor {}", floor));
+        int w = 38 + floor * 2;
+        int h = 24 + floor;
+        if (floor == 4 || floor == 5) level = procgen.mines(w, h, s, procgen.mine() with { open = 0.36, straight = 0.8 });
+        else if (floor == 6 || floor == 7) level = procgen.caves(w, h, s, procgen.cave() with { fill = 0.47 });
+        else level = procgen.rooms(w, h, s, procgen.dungeon() with { loops = 0.4 });
+        if (floor < FLOORS) level.set(level.goal.x, level.goal.y, STAIRS);
+        ground = nav.on(level);
+        eyes = ground.eyes(SIGHT);
+        doors = [];
+    }
+
+    void down() {
+        floor++;
+        build();
+        monsters = [];
+        lying = [];
+        hero.at = level.start;
+        hero.was = hero.at;
+        math.Rng r = procgen.dice(level.seed, "what");
+
+        // the monsters that live here, the new ones of this floor a little more often
+        Kind[] live = [];
+        for (int k, Breed b : BREEDS) if (b.first <= floor && b.last >= floor) { live.push(Kind(k)); if (b.first >= floor - 1) live.push(Kind(k)); }
+        int[] far = level.steps(level.start);
+        for (procgen.Spot s : level.scatter("monsters", 4, 5 + floor, fn(procgen.Spot s) -> bool { return far[s.y * level.w + s.x] > 10; }))
+            place(procgen.pick(live, r), s);
+        if (floor == FLOORS) {
+            place(.Dragon, level.goal);
+            lying.push(Lying{.Crown, level.goal, 1});
+        }
+
+        // Things: some on every floor, the others as the dice fall
+        Thing[] things = [.Potion, .Heart, .Dagger, floor % 2 == 1 ? Thing.Sword : Thing.Shield, .Gold, .Gold, .Gold];
+        for (int i = 0; i < 2 + floor / 3; i++) things.push(procgen.pick([Thing.Potion, .Fire, .Fire, .Blink, .Blink, .Dagger, .Gold, .Gold], r));
+        procgen.Spot[] places = level.scatter("things", 5, things.len, fn(procgen.Spot s) -> bool { return s != level.start && s != level.goal && level.walls(s.x, s.y) > 0; });
+        for (int i, procgen.Spot s : places) lying.push(Lying{things[i], s, things[i] == .Gold ? r.next_int(5, 10) * (floor + 2) : things[i] == .Dagger ? 2 : 1});
+
+        ground.enter(hero.at);
+        scent = ground.flow(hero.at, 30);
+        fear = null;
+        eyes.look(hero.at);
+        tell(.Down, hero.at, floor, floor == 1 ? "You climb down into the dark. The crown lies on floor 8." : format("Floor {}.", floor));
+    }
+    void place(Kind k, procgen.Spot at) {
+        if (ground.taken(at)) return;
+        monsters.push(Monster{.kind = k, .at = at, .was = at, .hp = BREEDS[int(k)].hp});
+        ground.enter(at);
+    }
+
+    // --- files ---
+
+    Saved saved() {
+        string known = "";
+        for (bool k : eyes.known) known += k ? "1" : "0";
+        return Saved{seed, floor, turn, hero, monsters, lying, doors, known};
+    }
+    void restore(Saved s) {
+        seed = s.seed; floor = s.floor; turn = s.turn; hero = s.hero; monsters = s.monsters; lying = s.lying;
+        dead = false; won = false; killer = ""; news = [];
+        build();
+        for (procgen.Spot d : s.doors) open(d);
+        for (int i = 0; i < imin(s.known.len, eyes.known.len); i++) eyes.known[i] = s.known[i] == '1';
+        ground.enter(hero.at);
+        for (Monster m : monsters) ground.enter(m.at);
+        scent = ground.flow(hero.at, 30);
+        fear = null;
+        eyes.look(hero.at);
+    }
+
+    // --- a turn ---
+
+    void tell(What w, procgen.Spot at, int n = 0, string text = "", procgen.Spot from = procgen.Spot{0, 0}) { news.push(News{w, at, from, n, text}); }
+
+    // False: that can't be done, and no time has passed
+    bool act(Want want) {
+        news = [];
+        if (dead || won) return false;
+        luck = procgen.dice(seed, format("turn {}", turn));
+        hero.was = hero.at;
+        hero.lunge = procgen.Spot{0, 0};
+        for (Monster m : monsters) { m.was = m.at; m.lunge = procgen.Spot{0, 0}; }
+
+        bool done = false;
+        switch (want.what) {
+            case .Step:    done = step(want.x, want.y);
+            case .Wait:    done = true;
+            case .Use:     done = use(want.slot);
+            case .Descend:
+                if (level.cell(hero.at.x, hero.at.y) == STAIRS) { turn++; down(); return true; }
+                tell(.Cannot, hero.at, 0, "There are no stairs here.");
+        }
+        if (!done) return false;
+        turn++;
+        if (won) return true;
+        eyes.look(hero.at);
+        scent.update(hero.at);
+        fear = null;
+        Monster[] now = [m for m in monsters];                  // some may come while they act
+        for (Monster m : now) if (m.hp > 0 && !dead) live(m);
+        if (turn % 20 == 0 && !dead) hero.hp = imin(hero.hp + 1, hero.most);
+        if (turn % 120 == 0) wander();
+        return true;
+    }
+
+    bool step(int x, int y) {
+        procgen.Spot to = procgen.Spot{hero.at.x + x, hero.at.y + y};
+        Monster m = monster_at(to);
+        if (m != null) {
+            hero.lunge = procgen.Spot{x, y};
+            if (luck.next_float() < 0.08) { tell(.Missed, to, 0, "You miss the " + name(m) + "."); m.awake = true; return true; }
+            hit(m, hero.power + luck.next_int(0, 3), "You hit");
+            return true;
+        }
+        if (!ground.open(to.x, to.y)) { tell(.Cannot, to); return false; }
+        if (level.cell(to.x, to.y) == procgen.DOOR) { open(to); tell(.Opened, to); }
+        ground.move(hero.at, to);
+        hero.at = to;
+        tell(.Stepped, to);
+        for (int i = lying.len - 1; i >= 0; i--) if (lying[i].at == to) { take(lying[i]); lying.remove(i); }
+        if (level.cell(to.x, to.y) == STAIRS) tell(.Said, to, 0, "Stairs lead down.");
+        return true;
+    }
+    void open(procgen.Spot door) {
+        level.set(door.x, door.y, OPEN_DOOR);
+        ground.change(door, 1, false);
+        doors.push(door);
+    }
+
+    void take(Lying l) {
+        string text = "You find " + NAMES[int(l.what)] + ".";
+        switch (l.what) {
+            case .Potion, .Fire, .Blink: hero.bag[int(l.what)] += l.n;
+            case .Dagger: hero.bag[int(l.what)] += l.n; if (l.n > 1) text = format("You find {} daggers.", l.n);
+            case .Sword:  hero.power += 2;
+            case .Shield: hero.armor += 1;
+            case .Heart:  hero.most += 4; hero.hp += 4;
+            case .Gold:   hero.gold += l.n; text = format("{} gold.", l.n);
+            case .Crown:  won = true; tell(.Won, l.at, 0, "The crown is yours!");
+        }
+        tell(.Took, l.at, int(l.what), text);
+    }
+
+    // One of the bag. Fire and daggers want somebody to be in sight.
+    bool use(int slot) {
+        if (slot < 0 || slot >= BAG || hero.bag[slot] <= 0) { tell(.Cannot, hero.at, 0, slot >= 0 && slot < BAG ? "You don't have " + NAMES[slot] + "." : ""); return false; }
+        switch (Thing(slot)) {
+            case .Potion:
+                if (hero.hp >= hero.most) { tell(.Cannot, hero.at, 0, "You are well."); return false; }
+                int more = imin(hero.most / 2 + 4, hero.most - hero.hp);
+                hero.hp += more;
+                tell(.Healed, hero.at, more, "That does you good.");
+            case .Fire:
+                Monster[] all = [m for m in monsters if eyes.sees(m.at)];
+                if (all.len == 0) { tell(.Cannot, hero.at, 0, "There is nobody to burn."); return false; }
+                tell(.Burned, hero.at, 0, "Fire fills the room.");
+                for (Monster m : all) hit(m, 9 + floor * 2, "Fire burns");
+            case .Blink:
+                procgen.Spot[] to = level.scatter(format("blink {}", turn), 3, 1, fn(procgen.Spot s) -> bool { return scent.distance(s) < 0 || scent.distance(s) > 12; });
+                if (to.len == 0) { tell(.Cannot, hero.at); return false; }
+                procgen.Spot from = hero.at;
+                ground.move(from, to[0]);
+                hero.at = to[0];
+                hero.was = hero.at;
+                tell(.Blinked, hero.at, 0, "The world blinks.", from);
+            case .Dagger:
+                Monster m = target();
+                if (m == null) { tell(.Cannot, hero.at, 0, "There is nobody to throw at."); return false; }
+                tell(.Threw, m.at, 0, "", hero.at);
+                procgen.Spot at = hero.at;
+                for (procgen.Spot s : ground.line(hero.at, m.at)) if (ground.open(s.x, s.y)) at = s;     // a ghost may be in a wall
+                hit(m, hero.power + luck.next_int(-1, 2), "Your dagger hits");
+                if (luck.next_float() < 0.75) lying.push(Lying{.Dagger, at, 1});       // to be picked up again
+        }
+        hero.bag[slot]--;
+        return true;
+    }
+    // The nearest that a dagger can reach, or null
+    Monster target() {
+        Monster best = null;
+        for (Monster m : monsters) {
+            if (!eyes.sees(m.at) || hero.at.away(m.at) > THROW || !clear_line(hero.at, m.at)) continue;
+            if (best == null || hero.at.away2(m.at) < hero.at.away2(best.at)) best = m;
+        }
+        return best;
+    }
+    // No wall and nobody in between
+    bool clear_line(procgen.Spot a, procgen.Spot b) {
+        if (!ground.sees(a, b)) return false;
+        procgen.Spot[] all = ground.line(a, b);
+        for (int i = 1; i < all.len - 1; i++) if (ground.taken(all[i])) return false;
+        return true;
+    }
+
+    // --- fights ---
+
+    string name(Monster m) { return BREEDS[int(m.kind)].name; }
+    Monster monster_at(procgen.Spot s) {
+        if (!ground.taken(s)) return null;
+        for (Monster m : monsters) if (m.at == s) return m;
+        return null;
+    }
+
+    void hit(Monster m, int damage, string how) {
+        Breed b = BREEDS[int(m.kind)];
+        damage = imax(damage - b.armor, 1);
+        if (!m.awake) damage = damage * 3 / 2;                  // asleep
+        m.awake = true;
+        m.hp -= damage;
+        tell(.Struck, m.at, damage, m.hp > 0 ? format("{} the {} for {}.", how, b.name, damage) : "");
+        if (m.hp > 0) {
+            if (m.kind == .Slime && m.hp >= 4) for (int k = 0; k < 4; k++) {
+                procgen.Spot s = procgen.Spot{m.at.x + nav.ACROSS[k], m.at.y + nav.DOWN[k]};
+                if (!ground.open(s.x, s.y) || ground.taken(s)) continue;
+                monsters.push(Monster{.kind = .Slime, .at = s, .was = m.at, .hp = m.hp / 2, .awake = true});
+                ground.enter(s);
+                m.hp -= m.hp / 2;
+                tell(.Split, s, 0, "The slime comes apart.");
+                break;
+            }
+            return;
+        }
+        ground.leave(m.at);
+        monsters = [o for o in monsters if o.hp > 0];
+        hero.kills++;
+        tell(.Killed, m.at, int(m.kind), format("{} the {}. It dies.", how, b.name));
+        hero.xp += b.xp;
+        while (hero.xp >= needed(hero.level)) {
+            hero.xp -= needed(hero.level);
+            hero.level++;
+            hero.most += 4;
+            hero.hp = imin(hero.hp + hero.most / 4, hero.most);
+            hero.power++;
+            tell(.Grew, hero.at, hero.level, format("You are level {} now.", hero.level));
+        }
+    }
+    int needed(int level) { return 8 + level * level * 5; }
+
+    void hurt(Monster m, int power, string how) {
+        int damage = imax(power + luck.next_int(-1, 2) - hero.armor, 1);
+        hero.hp -= damage;
+        tell(.Hurt, hero.at, damage, format("The {} {} you for {}.", name(m), how, damage), m.at);
+        if (hero.hp > 0) return;
+        hero.hp = 0;
+        dead = true;
+        killer = name(m);
+        tell(.Died, hero.at, 0, format("The {} was too much for you.", killer));
+    }
+
+    // --- monsters ---
+
+    void live(Monster m) {
+        Breed b = BREEDS[int(m.kind)];
+        bool seen = eyes.sees(m.at);                            // and it sees the hero
+        if (!m.awake) {
+            if (!seen || luck.next_float() > (hero.at.away(m.at) < 4 ? 0.6 : 0.25)) return;
+            m.awake = true;
+            tell(.Woke, m.at, int(m.kind), m.kind == .Dragon ? "The dragon opens an eye." : "");
+            return;
+        }
+        if (m.rest > 0) m.rest--;
+        m.energy += b.speed;
+        while (m.energy >= 100 && !dead) { m.energy -= 100; go(m, b, seen); }
+    }
+
+    void go(Monster m, Breed b, bool seen) {
+        int away = iabs(m.at.x - hero.at.x) + iabs(m.at.y - hero.at.y);
+        if (m.kind == .Bat && luck.next_float() < 0.4) { flutter(m); return; }
+        if (m.kind == .Goblin && m.hp * 2 < b.hp && away < 8) { if (turn % 3 == 0) m.hp++; flee(m, away, b); return; }
+        if (seen && m.rest == 0 && away > 1 && (m.kind == .Spitter && away < 8 || m.kind == .Dragon && away < 7) && clear_line(m.at, hero.at)) {
+            m.rest = m.kind == .Spitter ? 3 : 4;
+            tell(.Spat, hero.at, int(m.kind), "", m.at);
+            hurt(m, b.power, m.kind == .Spitter ? "spits at" : "breathes fire on");
+            return;
+        }
+        if (m.kind == .Spitter && away < 3 && luck.next_float() < 0.5) { flee(m, away, b); return; }
+        if (away == 1) { strike(m, b); return; }
+        if (m.kind == .Ghost) { drift(m); return; }
+        procgen.Spot to = scent.next(m.at);
+        if (to == m.at && away < 9) {                           // somebody is in the way: round them
+            procgen.Spot[] way = ground.route(m.at, hero.at, 14);
+            if (way.len > 0) to = way[0];
+        }
+        walk(m, to);
+    }
+    void walk(Monster m, procgen.Spot to) {
+        if (to == m.at || ground.taken(to)) return;
+        if (level.cell(to.x, to.y) == procgen.DOOR) { open(to); tell(.Opened, to); }
+        ground.move(m.at, to);
+        m.at = to;
+    }
+    void strike(Monster m, Breed b) {
+        m.lunge = procgen.Spot{hero.at.x - m.at.x, hero.at.y - m.at.y};
+        if (luck.next_float() < 0.15) tell(.Missed, hero.at, 0, format("The {} misses you.", b.name), m.at);
+        else hurt(m, b.power, m.kind == .Bat || m.kind == .Spider ? "bites" : "hits");
+    }
+    void flee(Monster m, int away, Breed b) {
+        if (fear == null) fear = scent.fleeing();
+        procgen.Spot to = fear.next(m.at);
+        if (to == m.at && away == 1) strike(m, b);              // in a corner
+        else walk(m, to);
+    }
+    void flutter(Monster m) {
+        int k = luck.next_int(0, 3);
+        procgen.Spot to = procgen.Spot{m.at.x + nav.ACROSS[k], m.at.y + nav.DOWN[k]};
+        if (ground.open(to.x, to.y) && level.cell(to.x, to.y) != procgen.DOOR) walk(m, to);
+    }
+    void drift(Monster m) {
+        int dx = hero.at.x - m.at.x;
+        int dy = hero.at.y - m.at.y;
+        if (dx * dx + dy * dy > 200) return;
+        procgen.Spot to = iabs(dx) > iabs(dy) ? procgen.Spot{m.at.x + (dx > 0 ? 1 : -1), m.at.y} : procgen.Spot{m.at.x, m.at.y + (dy > 0 ? 1 : -1)};
+        if (ground.taken(to)) return;
+        ground.move(m.at, to);
+        m.at = to;
+    }
+    // Nobody can wait here for ever
+    void wander() {
+        procgen.Spot[] s = level.scatter(format("wander {}", turn), 3, 1, fn(procgen.Spot s) -> bool { return !eyes.sees(s) && !ground.taken(s) && s.away(hero.at) > 12; });
+        if (s.len == 0) return;
+        Kind[] all = [];
+        for (int k, Breed b : BREEDS) if (b.first <= floor && b.last >= floor) all.push(Kind(k));
+        place(procgen.pick(all, luck), s[0]);
+        if (monsters[monsters.len - 1].at == s[0]) monsters[monsters.len - 1].awake = true;
+    }
+
+    // --- for the player who has seen enough corridors ---
+
+    bool danger() { for (Monster m : monsters) if (eyes.sees(m.at)) return true; return false; }
+
+    // The next step to something that lies there, to what isn't known yet, or to the stairs. The
+    // hero's own cell if there is none.
+    procgen.Spot explore() {
+        procgen.Spot[] to = [];
+        for (Lying l : lying) if (eyes.knows(l.at) && l.at != hero.at) to.push(l.at);
+        for (int i = 0; i < level.cells.len; i++) {
+            if (!eyes.known[i] || level.cells[i] == procgen.WALL) continue;
+            int x = i % level.w;
+            int y = i / level.w;
+            if (!eyes.known[i - 1] || !eyes.known[i + 1] || !eyes.known[i - level.w] || !eyes.known[i + level.w]) to.push(procgen.Spot{x, y});
+        }
+        if (to.len == 0) to.push(level.goal);
+        // What isn't known is no problem: every way there leads over the edge of what is
+        nav.Flow way = ground.flow_to(to);
+        procgen.Spot best = hero.at;
+        for (int k = 0; k < 4; k++) {                           // way.next() would wait for who stands there
+            procgen.Spot s = procgen.Spot{hero.at.x + nav.ACROSS[k], hero.at.y + nav.DOWN[k]};
+            float d = way.distance(s);
+            if (d >= 0 && d < way.distance(best)) best = s;
+        }
+        return best;
+    }
+
+    int score() { return hero.gold + floor * 100 + hero.kills * 5 + (won ? 2000 : 0); }
+}
+Game game(int seed) {
+    Game g = Game{};
+    g.begin(seed);
+    return g;
+}
+
+// --- tests ----------------------------------------------------------------------------------
+
+// Plays as somebody would who has read the rules but isn't very clever
+Want bot(Game g) {
+    Monster[] seen = [m for m in g.monsters if g.eyes.sees(m.at)];
+    if (g.hero.hp * 5 < g.hero.most * 2 && g.hero.bag[0] > 0) return Want{.what = .Use, .slot = 0};
+    if (seen.len == 0) {
+        if (g.hero.hp * 10 < g.hero.most * 6 && g.turn % 150 < 120) return Want{.what = .Wait};
+        procgen.Spot to = g.explore();
+        if (to != g.hero.at) return Want{.what = .Step, .x = to.x - g.hero.at.x, .y = to.y - g.hero.at.y};
+        return Want{.what = .Descend};
+    }
+    Monster near = seen[0];
+    int awake = 0;
+    for (Monster m : seen) { if (m.awake) awake++; if (g.hero.at.away2(m.at) < g.hero.at.away2(near.at)) near = m; }
+    if (g.hero.hp * 4 < g.hero.most && g.hero.bag[2] > 0) return Want{.what = .Use, .slot = 2};
+    if (g.hero.bag[1] > 0 && (awake >= 3 || near.kind == .Dragon || near.kind == .Ogre)) return Want{.what = .Use, .slot = 1};
+    int away = iabs(near.at.x - g.hero.at.x) + iabs(near.at.y - g.hero.at.y);
+    if (away == 1) return Want{.what = .Step, .x = near.at.x - g.hero.at.x, .y = near.at.y - g.hero.at.y};
+    if (g.hero.bag[3] > 0 && g.target() != null) return Want{.what = .Use, .slot = 3};
+    procgen.Spot[] way = g.ground.route(g.hero.at, near.at);
+    if (near.awake && away < 4 && near.kind != .Spitter && near.kind != .Dragon) return Want{.what = .Wait};       // let it come
+    if (way.len > 0) return Want{.what = .Step, .x = way[0].x - g.hero.at.x, .y = way[0].y - g.hero.at.y};
+    return Want{.what = .Wait};
+}
+
+// Nobody in a wall or on another, and the ground knows where they are
+void sound(Game g) {
+    int full = 0;
+    for (int n : g.ground.full) { assert(n <= 1, "two in one cell"); full += n; }
+    assert(full == g.monsters.len + 1, format("{} cells are taken by {}", full, g.monsters.len + 1));
+    for (Monster m : g.monsters) {
+        assert(m.hp > 0 && g.ground.taken(m.at));
+        assert(m.kind == .Ghost || g.ground.open(m.at.x, m.at.y), "in a wall");
+        assert(m.at != g.hero.at);
+    }
+    assert(g.ground.open(g.hero.at.x, g.hero.at.y) && (g.hero.hp > 0) == !g.dead);
+}
+
+const bool STATISTICS = false;  // prints how far the bot gets, to weigh the monsters
+
+test "a simple player gets somewhere, and not always to the end" {
+    int deep = 0;
+    int wins = 0;
+    int games = STATISTICS ? 60 : 3;
+    map[string]int killers;
+    for (int seed = 1; seed <= games; seed++) {
+        Game g = game(seed);
+        int stuck = 0;
+        while (!g.dead && !g.won && g.turn < 12000) {
+            stuck = g.act(bot(g)) ? 0 : stuck + 1;
+            assert(stuck < 3, format("seed {}, floor {}, turn {}: {}", seed, g.floor, g.turn, g.news));
+            if (g.turn % 16 == 0) sound(g);
+        }
+        assert(g.dead || g.won, format("seed {}: still on floor {}", seed, g.floor));
+        deep += g.floor;
+        if (g.won) wins++;
+        else killers[g.killer] = killers.get(g.killer, 0) + 1;
+        if (STATISTICS) print(format("seed {:2}: floor {}, level {}, hp {}, power {}, armor {}, {} turns, {} kills, bag {} {}", seed, g.floor, g.hero.level, g.hero.most, g.hero.power, g.hero.armor, g.turn, g.hero.kills, g.hero.bag, g.won ? "WON" : g.killer));
+    }
+    if (STATISTICS) print(float(deep) / games, wins, killers);
+    assert(deep >= games * 3, format("floor {} on average", float(deep) / games));
+}
+
+test "a saved game goes on as if nothing had happened" {
+    Game a = game(77);
+    while (a.turn < 300 && !a.dead) a.act(bot(a));
+    Game b = Game{};
+    b.restore(Saved(try json.decode(json.encode(a.saved()), type_of(Saved))));
+    assert(format("{}", a.hero) == format("{}", b.hero) && a.floor == b.floor);
+    assert(format("{}", a.eyes.known) == format("{}", b.eyes.known));
+    for (int i = 0; i < 100 && !a.dead; i++) {
+        Want w = bot(a);
+        assert(a.act(w) == b.act(w));
+        assert(format("{}", a.hero) == format("{}", b.hero), format("turn {}", a.turn));
+        assert(a.monsters.len == b.monsters.len);
+        for (int k = 0; k < a.monsters.len; k++) assert(a.monsters[k].at == b.monsters[k].at && a.monsters[k].hp == b.monsters[k].hp);
+        assert(format("{}", a.level.cells) == format("{}", b.level.cells));
+    }
+    sound(b);
+}
+
+// The hero at the left of a small room, and whoever `who` says, awake, at `x` in the same row
+Game room(Kind who, int x, string[] rows = ["############", "#..........#", "#..........#", "#..........#", "############"]) {
+    Game g = game(1);
+    g.level = procgen.of(rows, 1);
+    g.ground = nav.on(g.level);
+    g.eyes = g.ground.eyes(SIGHT);
+    g.monsters = []; g.lying = []; g.floor = 1;
+    g.hero.at = procgen.Spot{1, 2};
+    g.ground.enter(g.hero.at);
+    g.scent = g.ground.flow(g.hero.at, 30);
+    g.eyes.look(g.hero.at);
+    g.place(who, procgen.Spot{x, 2});
+    g.monsters[0].awake = true;
+    return g;
+}
+bool told(Game g, What w) { for (News n : g.news) if (n.what == w) return true; return false; }
+
+test "fights, and what comes of them" {
+    Game g = room(.Spider, 2);
+    while (!told(g, .Killed)) { assert(g.act(Want{.what = .Step, .x = 1}) && g.turn < 30); g.hero.hp = 24; }
+    assert(g.monsters.len == 0 && g.hero.at == procgen.Spot{1, 2} && g.hero.kills == 1 && g.hero.xp == 2);
+    sound(g);
+    g = room(.Slime, 2);
+    while (!told(g, .Split)) { g.act(Want{.what = .Step, .x = 1}); g.hero.hp = 24; }
+    assert(g.monsters.len == 2);
+    sound(g);
+    g = room(.Ogre, 2);
+    g.hero.hp = 1;
+    while (!g.dead) assert(g.act(Want{.what = .Wait}));
+    assert(g.killer == "ogre" && told(g, .Died) && !g.act(Want{.what = .Wait}));
+}
+
+test "daggers are thrown at who is in sight, and found again" {
+    Game g = room(.Ogre, 7);
+    int had = g.hero.bag[3];
+    assert(g.act(Want{.what = .Use, .slot = 3}) && told(g, .Threw) && g.hero.bag[3] == had - 1);
+    while (g.lying.len == 0) { g.hero.bag[3] = 1; g.hero.hp = 24; g.monsters[0].hp = 40; g.act(Want{.what = .Use, .slot = 3}); }
+    assert(g.lying[0].what == .Dagger && g.ground.open(g.lying[0].at.x, g.lying[0].at.y));
+    g.monsters[0].hp = 0;
+    g.ground.leave(g.monsters[0].at);
+    g.monsters = [];
+    int turn = g.turn;
+    assert(!g.act(Want{.what = .Use, .slot = 3}) && g.turn == turn);                // nobody there: no time passes
+    g.hero.bag[3] = 0;
+    for (int i = 0; i < 12 && g.lying.len > 0; i++) { procgen.Spot to = g.explore(); g.act(Want{.what = .Step, .x = to.x - g.hero.at.x, .y = to.y - g.hero.at.y}); }
+    assert(g.hero.bag[3] >= 1);
+}
+
+test "a ghost comes through the wall, a spider round it" {
+    string[] wall = ["############", "#....#.....#", "#....#.....#", "#..........#", "############"];
+    Game g = room(.Ghost, 6, wall);
+    bool inside = false;
+    for (int i = 0; i < 9; i++) { g.act(Want{.what = .Wait}); if (!g.ground.open(g.monsters[0].at.x, g.monsters[0].at.y)) inside = true; }
+    assert(inside);
+    g = room(.Spider, 6, wall);
+    for (int i = 0; i < 12 && !told(g, .Hurt); i++) { g.act(Want{.what = .Wait}); sound(g); }
+    assert(told(g, .Hurt));
+}
+
+test "what is in the bag" {
+    Game g = room(.Spitter, 9);
+    g.hero.bag = [1, 1, 0, 0];
+    assert(!g.act(Want{.what = .Use, .slot = 0}) && !g.act(Want{.what = .Use, .slot = 2}));
+    g.hero.hp = 5;
+    assert(g.act(Want{.what = .Use, .slot = 0}) && told(g, .Healed) && g.hero.bag[0] == 0);
+    assert(g.act(Want{.what = .Use, .slot = 1}) && told(g, .Burned) && told(g, .Struck));
+    assert(!g.act(Want{.what = .Descend}));
+}

@@ -18,9 +18,7 @@ Done: `examples/platformer`, a small platformer with shooting, stands on `std:ac
 
 ### Step 2: a roguelike
 
-Done: `std:procgen`, first part (rooms, caves, mines, scattering), and `std:nav` (A*, flow fields, field of view, line of sight).
-
-- [ ] The game: a roguelike of a few hundred lines on both, in `examples/roguelike`.
+Done: `examples/roguelike`, a turn-based game of eight floors, stands on `std:procgen` (rooms, caves, mines, scattering) and `std:nav` (A*, flow fields, field of view, line of sight), and on the modules of Step 1.
 
 ### Step 3: a first-person dungeon on the same maps
 

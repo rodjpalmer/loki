@@ -1,0 +1,173 @@
+// tunes.loki - the music of the roguelike, made up from the seed: slow and sparse, in a minor key.
+//
+//   loki -test examples/roguelike/tunes.loki
+//
+// Four moods, for the four kinds of floors: halls (harp), mines (marimba), caves (glass and drops)
+// and the last floor (choir and drums). Each floor has its own chords and its own melody.
+
+import "loki:audio";
+import "loki:math";
+import "std:audio/mixer";
+import "std:procgen";
+
+enum Part { Pad, Bass, Pluck, Lead, Drum }
+const int PARTS = 5;
+enum Mood { Halls, Mines, Caves, Throne }
+
+int[] SCALE = [0, 2, 3, 5, 7, 8, 10];          // minor
+// Chords as places in the scale; each row is four bars, and leads back to the beginning
+int[][] WAYS = [[0, 5, 3, 4], [0, 3, 5, 6], [0, 2, 5, 4], [0, 6, 5, 6], [0, 3, 0, 4], [0, 5, 2, 6]];
+
+int base = mixer.FIRST;
+int playing = -1;
+int now = -1;                                   // the seed of what plays
+
+Mood mood_of(int floor) { return floor <= 3 ? Mood.Halls : floor <= 5 ? Mood.Mines : floor <= 7 ? Mood.Caves : Mood.Throne; }
+
+// A place in the scale, 0 the root and 7 the octave, as a MIDI note
+int note(int root, int place) {
+    int octave = int(floor(place / 7.0));
+    return root + octave * 12 + SCALE[place - octave * 7];
+}
+
+audio.MidiClip compose(Mood mood, int seed) {
+    math.Rng r = procgen.dice(seed, "music");
+    float bpm = [76.0, 88, 64, 100][int(mood)] + r.next_int(-4, 4);
+    audio.MidiClip c = audio.midi_new(480, bpm);
+    int root = 45 + r.next_int(0, 6);           // A to D sharp
+    int[] a = procgen.pick(WAYS, r);
+    int[] b = procgen.pick(WAYS, r);
+    // How the melody goes: beats of two bars, used again and again, so that it is one
+    float[] rhythm = procgen.pick([[0.0, 1.5, 2, 4, 5.5, 6], [0.0, 1, 3, 4, 7], [0.5, 1, 2, 4.5, 5, 6], [0.0, 3, 4, 5, 6]], r);
+    int[] steps = [for_step(r) for x in rhythm];
+    int[] arp = procgen.pick([[0, 2, 4, 7, 4, 2], [0, 4, 7, 9, 7, 4], [0, 4, 2, 7, 4, 9]], r);
+    int bars = 32;
+    for (int bar = 0; bar < bars; bar++) {
+        float at = bar * 4.0;
+        int section = bar / 8;                  // 0: alone, 1 and 3: with the melody, 2: the other chords
+        int chord = (section == 2 ? b : a)[bar % 4];
+        for (int n : [0, 2, 4]) audio.midi_add_note(c, int(Part.Pad), note(root + 12, chord + n), at, 3.9, 0.6);
+        audio.midi_add_note(c, int(Part.Bass), note(root - 12, chord), at, mood == .Throne ? 0.9 : 3.0, 0.8);
+        if (mood != .Halls) audio.midi_add_note(c, int(Part.Bass), note(root - 12, chord + (bar % 2 == 0 ? 0 : 4)), at + 2.5, 1.2, 0.6);
+
+        // broken chords, with holes in them
+        float pace = mood == .Caves ? 1.0 : 0.5;
+        for (int i = 0; i < int(4 / pace); i++) {
+            if (r.next_float() < (section == 0 ? 0.45 : 0.25)) continue;
+            audio.midi_add_note(c, int(Part.Pluck), note(root + 12, chord + arp[i % arp.len]), at + i * pace, pace * 1.8, i % 4 == 0 ? 0.75 : 0.55);
+        }
+        if (section != 0 && bar % 2 == 0) {
+            int next = (section == 2 ? b : a)[(bar + 1) % 4];
+            int place = chord + 7 + (section == 2 ? 2 : 0);
+            for (int i, float beat : rhythm) {
+                int under = beat < 4 ? chord : next;
+                place += steps[i];
+                if (i == 0 || beat == 4 || i == rhythm.len - 1) place = near(place, under);     // on a note of the chord
+                float until = i + 1 < rhythm.len ? rhythm[i + 1] : 8.0;
+                audio.midi_add_note(c, int(Part.Lead), note(root + 12, place), at + beat, (until - beat) * 0.9, 0.7);
+            }
+        }
+        drums(c, mood, at, bar, r);
+    }
+    audio.midi_set_length(c, bars * 4.0);
+    return c;
+}
+int for_step(math.Rng r) { return procgen.pick([-2, -1, -1, 1, 1, 2, 3], r); }
+int near(int place, int chord) {
+    for (int d = 0; d < 4; d++) for (int way : [-1, 1]) {
+        int n = modulo(place + d * way - chord, 7);
+        if (n == 0 || n == 2 || n == 4) return place + d * way;
+    }
+    return place;
+}
+int modulo(int x, int n) { return ((x % n) + n) % n; }
+
+void drums(audio.MidiClip c, Mood mood, float at, int bar, math.Rng r) {
+    switch (mood) {
+        case .Halls:  if (bar % 8 == 0) audio.midi_add_note(c, int(Part.Drum), 41, at, 3, 0.5);
+        case .Mines:  for (float beat : [0.0, 1.5, 2, 3.5]) if (r.next_float() < 0.7) audio.midi_add_note(c, int(Part.Drum), 72 + r.next_int(0, 1) * 5, at + beat, 0.3, 0.5);
+        case .Caves:  for (int i = 0; i < 2; i++) if (r.next_float() < 0.6) audio.midi_add_note(c, int(Part.Drum), 76 + r.next_int(0, 12), at + r.next_range(0, 4), 0.4, r.next_range(0.3, 0.7));
+        case .Throne:
+            for (float beat : [0.0, 0.75, 2, 2.5]) audio.midi_add_note(c, int(Part.Drum), 41, at + beat, 0.8, beat == 0 ? 0.9 : 0.6);
+            if (bar % 4 == 3) for (int i = 0; i < 4; i++) audio.midi_add_note(c, int(Part.Drum), 41, at + 3 + i * 0.25, 0.3, 0.4 + i * 0.12);
+    }
+}
+
+// --- the players ----------------------------------------------------------------------------
+
+void hire(Mood mood) {
+    audio.Instrument[] all = [];
+    float[] loud = [];
+    switch (mood) {
+        case .Halls:
+            all = [audio.wt_pad(), audio.ks_bass(), audio.ks_harp(), audio.pipe_flute(), audio.modal_timpani()];
+            loud = LOUD[0];
+        case .Mines:
+            all = [audio.wt_organ(), audio.ks_bass(), audio.modal_marimba(), audio.pipe_clarinet(), audio.modal_woodblock()];
+            loud = LOUD[1];
+        case .Caves:
+            all = [audio.wt_pad(), audio.fm_bass(), audio.wt_glass(), audio.pipe_ocarina(), audio.modal_vibraphone()];
+            loud = LOUD[2];
+        case .Throne:
+            all = [audio.voice_choir(), audio.ks_bass(), audio.ks_koto(), audio.pipe_brass(), audio.modal_timpani()];
+            loud = LOUD[3];
+    }
+    float wet = mood == .Mines ? 0.25 : mood == .Caves ? 0.55 : 0.4;
+    for (int p, audio.Instrument i : all) {
+        i.volume = loud[p];
+        i.reverb = p == int(Part.Bass) ? 0.05 : wet;
+        i.pan = [0.0, 0, -0.3, 0.2, 0.1][p];
+        audio.clear_fx(base + p);
+        audio.set_instrument(base + p, i);
+    }
+    if (mood != .Throne) audio.add_fx(base + int(Part.Pluck), audio.fx_delay(0.75, 0.5, mood == .Caves ? 0.5 : 0.3, 0.4, true, true, mood == .Caves ? 0.4 : 0.2));
+}
+// of Pad, Bass, Pluck, Lead and Drum
+float[][] LOUD = [[0.35, 0.5, 0.5, 0.33, 0.45], [0.12, 0.38, 0.32, 0.27, 0.27], [0.25, 0.3, 0.23, 0.25, 0.18], [0.27, 0.42, 0.38, 0.22, 0.35]];
+
+void play(int floor, int seed) {
+    int which = procgen.sub(seed, format("music {}", floor));
+    if (which == now && playing >= 0) return;
+    stop(0.8);
+    now = which;
+    audio.MidiClip c = compose(mood_of(floor), which);
+    mixer.send(base, PARTS, mixer.MUSIC);
+    hire(mood_of(floor));
+    playing = mixer.play(c, base, true);
+}
+void stop(float seconds) {
+    if (playing >= 0) audio.stop_midi(playing, seconds);
+    playing = -1;
+}
+
+// --- tests ----------------------------------------------------------------------------------
+
+test "a melody stays near its chords" {
+    assert(note(45, 0) == 45 && note(45, 7) == 57 && note(45, -1) == 43 && note(45, 2) == 48);
+    for (int p = -5; p < 12; p++) { int n = modulo(near(p, 3) - 3, 7); assert(n == 0 || n == 2 || n == 4); }
+    assert(near(3, 3) == 3 && iabs(near(9, 0) - 9) <= 1);
+}
+
+const bool LOUDNESS = false;    // prints them in the test
+
+test "every part of every mood is heard, and none too loud" {
+    audio.set_offline(true);
+    mixer.init();
+    for (int floor : [1, 4, 6, 8]) {
+        play(floor, 5);
+        float[] peaks = make(float[], PARTS);
+        audio.set_midi_bpm(playing, 480);               // in a hurry
+        float sum = 0;
+        float top = 0;
+        int count = 0;
+        for (int i = 0; i < 170; i++) {
+            for (float x : audio.render_offline(4800)) { top = max(top, abs(x)); sum += x * x; count++; }
+            for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
+        }
+        if (LOUDNESS) print(floor, format("peak {:.2f}, average {:.3f}", top, sqrt(sum / count)), peaks);
+        assert(top < 0.85, format("floor {}: {}", floor, top));
+        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.005, format("floor {}: part {} is silent: {}", floor, p, peaks));
+    }
+    stop(0);
+    audio.stop_all();
+}

@@ -105,7 +105,7 @@ bench/                 everything that checks or measures; __main__.py is the en
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              hello, sdl, loderunner, platformer, sprites, procgen, nav, sfx, particles, fonts, 3d, sky, csg, shiny, foliage, shooter, effects, synth, ui, asm, noise_fly, speed, daft, tracker, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
+examples/              hello, sdl, loderunner, platformer, roguelike, sprites, procgen, nav, sfx, particles, fonts, 3d, sky, csg, shiny, foliage, shooter, effects, synth, ui, asm, noise_fly, speed, daft, tracker, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
@@ -361,6 +361,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `fonts/fonts.loki` | runner | specimen of `std:font`: type a text, and change its `Look` with the arrow keys |
 | `sfx/sfx.loki` | runner | sound board of `std:audio/sfx`: a row for each kind, a column for each seed |
 | `sprites/sprites.loki` | runner | gallery of `std:sprites`: monsters, ships, items and what can be done with one; pointing at a sprite shows its call |
+| `roguelike/roguelike.loki` | runner | The Crown Below: turn-based, eight floors, on `std:procgen` and `std:nav`. `rules.loki`: everything without a window. `act` takes a `Want` and leaves `news`; each turn has dice of its own (`dice(seed, turn)`), so `Saved` needs no state of them, and a floor is built again from the seed. All monsters follow one `Flow`; who finds the way blocked asks `route`. `explore` is a flow to the edge of what is known, for the player's Tab and for `bot`, which plays whole games in the tests; `STATISTICS` prints how far it gets (it wins about 1 in 5), which is how the monsters were weighed. `roguelike.loki`: tiles, monsters and things in one sheet, light by `tint_texture`, movement between turns from `was` to `at` in `STEP` seconds. `tunes.loki`: music from the seed in four moods |
 | `procgen/procgen.loki` | runner | viewer for `std:procgen`: rooms, caves, mines and points, their settings, distances from the start, what is scattered; shows the call |
 | `nav/nav.loki` | runner | sixty rats in a dark dungeon follow one flow of `std:nav`, or flee; `Eyes` for what is lit and remembered; the route to the mouse; arrows for the flow |
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |

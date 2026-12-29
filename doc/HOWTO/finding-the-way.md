@@ -1,6 +1,6 @@
 # HOWTO — Chasing, Fleeing and Seeing
 
-`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std.md#stdnav). `examples/nav/nav.loki` has sixty rats in a dark dungeon to try it with.
+`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std.md#stdnav). `examples/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `examples/roguelike` is a [whole game](#a-whole-game) on it.
 
 ## The Ground
 
@@ -108,6 +108,15 @@ for (int i, Rat r : rats) if (eyes.sees(r.at)) rats[i].awake = true;      // r i
 ```
 
 For two places without the hero, there is `ground.sees(a, b)`. For an arrow, `ground.line(a, b)` has the cells that it flies through; stop at the first one that is `taken`.
+
+## A Whole Game
+
+`examples/roguelike` is a game in turns with all of this. Some of its ways are worth taking over:
+
+- **Rules without a window.** `rules.loki` has one function, `act(want)`, that takes a turn and leaves a list of what happened. The other file draws, and turns that list into sounds and sparks. So a test can play whole games in a few seconds, with a simple bot, and tell whether they can be won.
+- **Dice for each turn.** `luck = procgen.dice(seed, format("turn {}", turn))` at the start of a turn makes a game repeat itself exactly, and a saved game doesn't need the state of any dice. The floor isn't saved either, only what has changed on it.
+- **Exploring by itself.** A flow to all known cells that have an unknown neighbour leads to the nearest place where there is something to see. Stop when a monster comes into sight.
+- **Moving between two cells.** Monsters have `was` and `at`. For a tenth of a second after a turn they are drawn between the two.
 
 ## If Something Is Wrong
 
