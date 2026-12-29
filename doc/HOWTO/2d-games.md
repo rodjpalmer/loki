@@ -8,7 +8,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 | [`std:physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke. `examples/platformer` is a whole game with all six: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
+Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. `examples/platformer` is a whole game with all seven: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 
@@ -377,6 +377,86 @@ bool frame(float dt) {
 - Each kind is drawn after those that were used before it. For some behind the hero and some in front, use two `Particles`.
 - A thousand of them take about a millisecond for each frame.
 - Particles, a sound and `cam.hit` belong together. In `examples/platformer` the rules only say what happened, and one function, `show`, does all three.
+
+## Hits that are Felt
+
+`std:tween` has the small things that make a game feel good. Here a box is hit with each click: everything stands still for a moment, the box is white and flat and wobbles back, and a number rises from it. The third hit in a row is a hard one, with slow motion.
+
+```c
+import "std:camera2d";
+import "std:physics2d";
+import "std:tween";
+import "std:vec2";
+
+Event ev = {};
+camera2d.Camera cam;
+tween.Clock time;
+tween.Popups pops;
+tween.Spring squash;                                    // 0, and below 0 flat
+tween.Flash white;
+tween.Tween title;
+tween.Tween drift;
+int hits;
+
+bool! init() {
+    try window_open("Hit it", 960, 540);
+    cam = camera2d.locked(160);
+    cam.update(vec2.of(142, 80), vec2.zero(), 0);
+    time = tween.clock();
+    pops = tween.popups();
+    squash = tween.spring(0, 3, 0.7);                   // three swings a second, and it swings for a while
+    white = tween.flash();
+    title = tween.tween(-40, 30, 0.6, .BackOut, 0.3);   // comes in from above, after 0.3 seconds
+    drift = tween.sway(100, 184, 2);                    // there and back
+    return true;
+}
+
+void hit() {
+    hits++;
+    bool hard = hits % 3 == 0;
+    squash.kick(hard ? -0.6 : -0.35);
+    white.hit();
+    cam.hit(hard ? 0.8 : 0.3);
+    pops.add(hard ? "-12" : "-3", vec2.of(drift.value, 70), hard ? 0xffd040 : 0xff6060, hard ? 14 : 8);
+    time.stop(hard ? 0.12 : 0.05);
+    if (hard) time.slow(0.25, 0.6);
+}
+
+void tick() {
+    float dt = time.pass(1.0 / 60);
+    if (dt <= 0) return;                                // the game stands still
+    drift.update(dt);
+    cam.update(vec2.of(142, 80), vec2.zero(), dt);
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown) hit();
+    }
+    title.update(dt); squash.update(dt); white.update(dt); pops.update(dt);     // these go on
+
+    camera2d.View v = cam.begin(window_width(), window_height(), time.alpha(tick_alpha()));
+    set_color(30, 34, 52, 255);
+    clear();
+    float tall = clamp(1 + squash.value, 0.4, 1.6);
+    float wide = 1 / tall;                              // as much of it as before
+    physics2d.Box b = v.box(physics2d.box(drift.value - 12 * wide, 110 - 24 * tall, 24 * wide, 24 * tall));
+    if (white.on()) set_color(255, 255, 255, 255); else set_color(230, 120, 70, 255);
+    fill_rect(b.x, b.y, b.w, b.h);
+    pops.draw(v);
+    set_color(255, 255, 255, 255);
+    draw_text("Click to hit it", 420, title.value);
+    present();
+    return true;
+}
+```
+
+- `Tween` takes a time and arrives; `Spring` has no time, and you can push it or move its target whenever you like. Use a tween for titles and menus, a spring for what the game pushes around.
+- A stop of 0.03 to 0.12 seconds is enough. Longer ones feel like a stutter.
+- Give the scaled `dt` of `time.pass` to everything in the game, particles too, and the real one to what is above it: popups, titles, springs of the display.
+- Coins that come quickly add up in one number: `pops.tally("coins", 1, pos, 0xffe26e)`.
+- For a sprite in white, put its `silhouette()` in the sheet too, and draw that one while the flash is `on()`.
 
 ## Seen from above
 

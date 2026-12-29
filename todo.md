@@ -18,7 +18,6 @@ For all steps:
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 
-- [ ] `std:tween`: springs, hitstop, flash on hit, damage and score popups. The easing curves are those of `loki:math`.
 - [ ] Generated font (`std:font`): a font of strokes (ASCII + Latin-1), drawn crisply at the size asked for, with outline and drop-shadow, as a `texture.Image` atlas, next to the built-in 8x8 ASCII-only `draw_text` and without shipping `.ttf` files. Not SDF: that needs a shader of its own, and 2D drawing has none.
 - [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 

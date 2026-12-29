@@ -17,6 +17,7 @@ import "std:particles2d";
 import "std:physics2d";
 import "std:sfx";
 import "std:sprites";
+import "std:tween";
 import "std:vec2";
 import "sdl:gamepad";
 import "sdl:textures";
@@ -56,7 +57,7 @@ string[][] LEGS = [
     ["..4444444...", ".444...44...", ".77........."],
 ];
 // The places in the sheet: the steps of the hero, a coin, a heart, then for each level its
-// walker, flyer and turret, each also in white
+// walker, flyer and turret, each also in white, and last the hero in white
 const int COIN = 4;
 const int HEART = 5;
 const int FOES = 6;
@@ -74,6 +75,13 @@ camera2d.Camera cam;
 camera2d.View v;                // of this frame: from the world to the screen
 float clock;
 float told_at = -10;            // when the name of the level was shown
+tween.Clock time;               // stands still for a moment at each hard hit
+tween.Popups pops;              // "+1"
+tween.Flash ouch;               // the hero in white
+tween.Spring squash;            // how much taller the hero is: below 0 flat, after a fall
+tween.Spring purse;             // the coins at the top jump,
+tween.Spring health;            // and the hearts
+tween.Tween title;              // where the name of the level is, 0 to 1 from the top
 bool paused;
 bool finished;
 bool quiet;                     // no music
@@ -104,6 +112,12 @@ bool! init() {
     spit = sfx.clip(sfx.sound(.Laser, 6) with { volume = 0.25 });
     fx = particles2d.particles();
     fx.effect(.Splat).paint([0xff8080, 0xc02c40]);           // red, for the hero
+    time = tween.clock();
+    pops = tween.popups();
+    ouch = tween.flash();
+    squash = tween.spring(0, 3.5, 0.65);
+    purse = tween.spring(1, 4, 0.7);
+    health = tween.spring(1, 4, 0.7);
     g = play.game();
     begin(0);
     return true;
@@ -111,11 +125,13 @@ bool! init() {
 
 bool! paint() {
     sprites.Sprite[] all = [];
+    sprites.Sprite[] white = [];
     for (string[] legs : LEGS) {
         string[] rows = [];
         for (string r : ABOVE) rows.push(r);
         for (string r : legs) rows.push(r);
         all.push(sprites.text(rows, CLOTHES).shaded(0.22).outlined());
+        white.push(all[all.len - 1].silhouette());
     }
     all.push(sprites.item(.Coin, 0, 11));
     all.push(sprites.item(.Heart, 0, 14));
@@ -123,6 +139,7 @@ bool! paint() {
         sprites.Sprite[] three = [sprites.monster_of(.Walker, seeds[0]), sprites.monster_of(.Flyer, seeds[1]), sprites.monster_of(.Crawler, seeds[2])];
         for (sprites.Sprite s : three) { all.push(s); all.push(s.silhouette()); }
     }
+    for (sprites.Sprite s : white) all.push(s);
     sprites.Sheet s = sprites.sheet(all);
     parts = s.parts;
     pictures = try textures.of(s.image);
@@ -133,9 +150,13 @@ bool! paint() {
 void begin(int level) {
     g.load(level);
     fx.clear();
+    pops.clear();
+    time.clear();
+    squash.set(0);
     fx.land = g.land.tiles;
     finished = false;
     told_at = clock;
+    title = tween.tween(-0.1, 0.26, 0.5, .BackOut);
     tunes.play(level);
     cam = camera2d.side_on(VIEW);
     cam.bounds = physics2d.box(0, 0, g.land.tiles.width(), g.land.tiles.height());
@@ -153,9 +174,11 @@ void tick() {
     mixer.muffle(mixer.MUSIC, g.dead ? 0.7 : 0.0);
     mixer.update(dt);
     if (paused) return;
-    clock += dt;
-    if (finished) { if (does.pressed("jump")) begin(0); return; }
+    if (finished) { clock += dt; if (does.pressed("jump")) begin(0); return; }
     if (does.pressed("again") && !g.won) g.revive();
+    dt = time.pass(dt);
+    if (dt <= 0) return;
+    clock += dt;
 
     play.Want want = play.Want{.move = does.value("move"), .hold = does.down("jump"), .fire = does.down("fire"), .down = does.down("down")};
     if (g.can_jump() && does.take("jump", 0.12)) want.jump = true;
@@ -191,12 +214,23 @@ void show(play.News n) {
         case .Won:        sfx.play(.Win); tunes.stop(0.4);
     }
     switch (n.what) {
+        case .Jumped:     squash.kick(0.3);
+        case .Landed:     squash.kick(-0.35);
+        case .Coin:       pops.tally("coins", 1, n.at, 0xffe26e); purse.kick(0.3);
+        case .Heart:      pops.add("+1", vec2.of(n.at.x, n.at.y - 12), 0xff8ca0); health.kick(0.5);
+        case .Hurt:       pops.add("-1", vec2.of(n.at.x, n.at.y - 12), 0xff6060); health.kick(-0.4); ouch.hit(); time.stop(0.08);
+        case .Died:       health.kick(-0.4); time.stop(0.12);
+        case .Killed:     time.stop(0.05);
+        case .Checkpoint: pops.add("Checkpoint", vec2.of(n.at.x, n.at.y - 12), 0x78f0a0, 6);
+        case .Won:        time.slow(0.3, 0.5);
+    }
+    switch (n.what) {
         case .Jumped:     fx.burst(.Dust, vec2.of(n.at.x, n.at.y + 7));
         case .Landed:     fx.burst(.Dust, n.at, 1.5);
         case .Shot:       fx.spray(.Sparks, n.at, vec2.of(g.hero.face, 0), 0.3);
         case .EnemyShot:  fx.burst(.Fire, n.at, 0.3);
         case .Sparks:     fx.burst(.Sparks, n.at);
-        case .Broke:      fx.burst(.Debris, n.at, 1.4); fx.burst(.Dust, n.at); cam.hit(0.5);
+        case .Broke:      time.stop(0.03); fx.burst(.Debris, n.at, 1.4); fx.burst(.Dust, n.at); cam.hit(0.5);
         case .Coin:       fx.burst(.Glitter, n.at);
         case .Heart:      fx.burst(.Magic, n.at, 1.5);
         case .Hurt:       fx.burst(.Splat, n.at); cam.hit(0.7);
@@ -220,12 +254,17 @@ bool frame(float dt) {
             if (n >= 0 && n < levels.ALL.len) begin(n);
         }
     }
-    float a = paused ? 1.0 : tick_alpha();
+    if (!paused) {
+        pops.update(dt); ouch.update(dt); squash.update(dt); purse.update(dt); health.update(dt); title.update(dt);
+        if (title.done && title.to > 0 && clock - told_at > 1.8) { title.curve = .BackIn; title.go(-0.1, 0.4); }
+    }
+    float a = paused ? 1.0 : time.alpha(tick_alpha());
     v = cam.begin(window_width(), window_height(), a);
 
     draw_back();
     draw_tiles();
     draw_things(a);
+    pops.draw(v);
     draw_front();
     present();
     return true;
@@ -326,6 +365,8 @@ void draw_tiles() {
                 put(sx + 6, sy - 5, 5, 7); put(sx + 11, sy - 5 + wave, 4, 6);
         }
     }
+    color(l.ground);                                    // below the lowest tiles, if the camera shakes
+    put(seen.x, t.height(), seen.w, 32);
     // the way out
     set_color(60, 44, 60, 255);
     put(g.exit.x - 9, g.exit.y - 24, 18, 24);
@@ -363,11 +404,12 @@ void draw_enemy(play.Enemy e, vec2.Vec2 p) {
 
 void draw_hero(vec2.Vec2 p) {
     play.Hero h = g.hero;
-    if (h.safe > 0 && int(clock * 16) % 2 == 0) return;
+    if (h.safe > 0 && !ouch.on() && int(clock * 16) % 2 == 0) return;
     int step = !h.body.ground ? 3 : abs(h.body.vel.x) > 12 ? [1, 0, 2, 0][int(h.ran / 7) % 4] : 0;
-    float stretch = min(abs(h.body.vel.y) / 320, 1);        // longer when it is fast up or down
+    if (ouch.on()) step += FOES + SEEDS.len * 6;
+    float tall = clamp(1 + squash.value, 0.6, 1.4);
     float kick = h.reload > 0.14 ? 1.0 : 0.0;
-    picture(step, p.x + h.face * (1 - kick), p.y + 7, h.face < 0, 1 - stretch * 0.1, 1 + stretch * 0.1);
+    picture(step, p.x + h.face * (1 - kick), p.y + 7, h.face < 0, 1 / tall, tall);
 }
 
 void draw_front() {
@@ -376,19 +418,19 @@ void draw_front() {
     for (int i = 0; i < 3; i++) {
         sprites.Part p = parts[HEART];
         tint_texture(pictures, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 90);
-        draw_texture_ex(pictures, p.x, p.y, p.w, p.h, 16 + i * 38, 12, p.w * 2.5, p.h * 2.5, 0, false);
+        float big = 2.5 * health.value;
+        draw_texture_ex(pictures, p.x, p.y, p.w, p.h, 16 + i * 38 + p.w * (2.5 - big) / 2, 12 + p.h * (2.5 - big) / 2, p.w * big, p.h * big, 0, false);
     }
     tint_texture(pictures, 255, 255, 255, 255);
-    words(format("coins {}/{}", g.coins, g.all_coins), 140, 20, 2.5, [255, 226, 110]);
-    string time = format("{:.1f}", g.clock);
-    words(time, w - 24 - time.len * 20, 20, 2.5, [255, 255, 255]);
+    words(format("coins {}/{}", g.coins, g.all_coins), 140, 30 - 10 * purse.value, 2.5 * purse.value, [255, 226, 110]);
+    string took = format("{:.1f}", g.clock);
+    words(took, w - 24 - took.len * 20, 20, 2.5, [255, 255, 255]);
 
-    float since = clock - told_at;
     if (finished) {
         middle("You made it", h * 0.34, 7, [255, 236, 150]);
         middle(does.label("jump") + " to play again", h * 0.34 + 80, 3, [255, 255, 255]);
     } else if (paused) middle("Paused", h * 0.4, 6, [255, 255, 255]);
-    else if (since < 2.2) middle(format("{}. {}", g.level + 1, levels.NAMES[g.level]), h * 0.26, 5, [255, 255, 255]);
+    else if (title.value > -0.09) middle(format("{}. {}", g.level + 1, levels.NAMES[g.level]), h * title.value, 5, [255, 255, 255]);
     if (g.level == 0 && !finished) middle(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), h - 40, 2, [255, 255, 255]);
 }
 void words(string s, float x, float y, float size, int[] c) {

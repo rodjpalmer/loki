@@ -1,0 +1,234 @@
+// std:tween - what makes a game feel good: values that glide or bounce, a stop at each hard
+// hit, slow motion, flashes, and numbers that rise from where something happened.
+//
+//     import "std:tween";
+//     tween.Tween title = tween.tween(-60, 40, 0.5, .BackOut);     // from, to, seconds
+//     tween.Spring squash = tween.spring(0);
+//     tween.Clock time = tween.clock();
+//     tween.Popups pops = tween.popups();
+//     ...
+//     squash.kick(-0.3);                           // it landed: flat, then back with a wobble
+//     time.stop(0.06);                             // a hit that is felt
+//     pops.add("-3", foe.pos, 0xff6060);
+//     ...
+//     float dt = time.pass(1.0 / 60);              // in tick(): 0 while it stands still
+//     if (dt > 0) step(dt);
+//     ...
+//     title.update(dt); squash.update(dt); pops.update(dt);        // in frame(), or in tick()
+//     pops.draw(view);                             // with the View of std:camera2d
+//
+// The curves are those of loki:math. Everything here comes out the same at any frame rate.
+// Only Popups.draw needs a window.
+
+import "loki:math";
+import "vec2";
+import "camera2d";
+
+// --- from one value to another, in a time ---------------------------------------------------
+
+class Tween {
+    float from, to;
+    float seconds;
+    math.Ease curve;
+    float delay;                // seconds before it starts
+    bool loops;                 // again and again
+    bool back;                  // then every other time from `to` to `from`
+
+    float value;                // now
+    float age;                  // seconds since the delay was over; below 0 before
+    bool done;                  // never, if it loops
+
+    // Moves it on, and gives the value.
+    float update(float dt) {
+        if (done) return value;
+        age += dt;
+        float t = seconds > 0 ? max(age, 0) / seconds : (age >= 0 ? 1.0 : 0.0);
+        if (t >= 1 && !loops) { done = true; value = to; return value; }
+        bool turned = false;
+        if (loops) {
+            if (seconds <= 0) return value;
+            float round_no = floor(t);
+            t -= round_no;
+            turned = back && int(round_no) % 2 == 1;
+        }
+        if (turned) t = 1 - t;
+        value = from + (to - from) * math.ease(curve, t);
+        return value;
+    }
+    // From where it is now to somewhere else. 0 seconds: as long as the last time.
+    void go(float target, float time = 0) {
+        from = value; to = target;
+        if (time > 0) seconds = time;
+        age = 0; done = false;
+    }
+    void restart() { age = -delay; value = from; done = false; }
+}
+
+Tween tween(float from, float to, float seconds, math.Ease curve = .QuadOut, float delay = 0) {
+    return Tween{.from = from, .to = to, .seconds = seconds, .curve = curve, .delay = delay, .value = from, .age = -delay};
+}
+// There and back for as long as it is updated
+Tween sway(float from, float to, float seconds, math.Ease curve = .SineInOut) {
+    Tween t = tween(from, to, seconds, curve);
+    t.loops = true; t.back = true;
+    return t;
+}
+
+// --- a value on a spring --------------------------------------------------------------------
+
+// Goes to `target` and past it, and settles there. `target` may change at any time, and so may
+// `value`: the speed it has stays. It can't blow up, whatever dt is.
+class Spring {
+    float target;
+    float speed;                // swings a second
+    float bounce;               // 0: straight there. Towards 1: swings for long
+    float value, vel;
+
+    float update(float dt) {
+        float w = speed * TAU;
+        float x = value - target;
+        float v = vel;
+        float damp = 1 - clamp(bounce, 0, 0.98);
+        float fall = damp * w;
+        float left = exp(-fall * dt);
+        if (damp >= 1) {
+            value = target + left * (x + (v + w * x) * dt);
+            vel = left * (v - w * (v + w * x) * dt);
+        } else {
+            float wd = w * sqrt(1 - damp * damp);
+            float c = cos(wd * dt);
+            float s = wd > 0 ? sin(wd * dt) / wd : dt;
+            value = target + left * (x * c + (v + fall * x) * s);
+            vel = left * (v * c - (fall * v + w * w * x) * s);
+        }
+        return value;
+    }
+    // A push that takes it about so far, less if it has little bounce.
+    void kick(float far) { vel += far * speed * TAU; }
+    // There at once, and still
+    void set(float to) { target = to; value = to; vel = 0; }
+    bool still(float within = 0.001) { return abs(value - target) < within && abs(vel) < within * speed * TAU; }
+}
+
+Spring spring(float at, float speed = 3, float bounce = 0.6) {
+    return Spring{.target = at, .value = at, .speed = speed, .bounce = bounce};
+}
+
+// --- the time of the game -------------------------------------------------------------------
+
+class Clock {
+    float now;                  // seconds of the game that have passed
+    float hold;                 // seconds it still stands still
+    float rate;                 // of slow motion, now
+    float slow_rate, slow_left;
+
+    // Stands still for a moment. The longest of several counts, not their sum.
+    void stop(float seconds) { hold = max(hold, seconds); }
+    // So many times as fast, for so many real seconds. It then picks up speed again.
+    void slow(float times, float seconds) { slow_rate = clamp(times, 0, 1); slow_left = seconds; rate = slow_rate; }
+    // Back to normal, for a new level
+    void clear() { hold = 0; slow_left = 0; rate = 1; }
+
+    // How much of `dt` passes in the game: 0 while it stands still.
+    float pass(float dt) {
+        float held = min(hold, dt);
+        hold -= held;
+        if (hold < 0.00001) hold = 0;       // what rounding left over is no stop
+        float real = dt - held;
+        if (real < 0.00001) return 0;
+        if (slow_left > 0) slow_left -= real;
+        else if (rate < 1) rate = min(rate + real * 4, 1);
+        now += real * rate;
+        return real * rate;
+    }
+    bool stopped() { return hold > 0; }
+    // For drawing between two ticks: nothing trembles while it stands still.
+    float alpha(float tick_alpha) { return stopped() ? 1.0 : tick_alpha; }
+}
+Clock clock() { return Clock{.rate = 1}; }
+
+// --- a flash --------------------------------------------------------------------------------
+
+// if (hurt.on()) draw it in white
+class Flash {
+    float seconds;
+    float left;
+
+    void hit() { left = seconds; }
+    void update(float dt) { left = max(left - dt, 0); }
+    bool on() { return left > 0; }
+    float amount() { return seconds > 0 ? left / seconds : 0.0; }                   // 1 at first, then down to 0
+    // On and off while it lasts, for a hero that nothing can hurt right now
+    bool blinks(float times = 8) { return left > 0 && int(left * times * 2) % 2 == 0; }     // times a second
+}
+Flash flash(float seconds = 0.12) { return Flash{.seconds = seconds}; }
+
+// --- numbers and words that rise ------------------------------------------------------------
+
+class Popup {
+    string text;
+    vec2.Vec2 at;               // the middle of the text, in the world
+    int color;                  // 0xRRGGBB
+    float size;                 // how high its letters are, in units
+    float age;
+    string name;                // of a tally
+    int sum;
+}
+
+class Popups {
+    Popup[] all;
+    float life;                 // seconds (0.8)
+    float rise;                 // units, over its life (14)
+    float size;                 // of the letters, if add() isn't told another (8)
+    int most;                   // the oldest makes room (60)
+
+    // ASCII only, as draw_text is.
+    Popup add(string text, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
+        if (all.len >= most) all.remove(0);
+        Popup p = Popup{.text = text, .at = at, .color = color, .size = high > 0 ? high : size, .name = ""};
+        all.push(p);
+        return p;
+    }
+    // Adds up: what comes under the same name while the last still shows makes that one larger,
+    // and takes it along: "+1", "+2", "+3".
+    Popup tally(string name, int amount, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
+        for (Popup p : all) {
+            if (p.name != name) continue;
+            p.sum += amount;
+            p.text = signed(p.sum); p.at = at; p.age = 0;
+            return p;
+        }
+        Popup p = add(signed(amount), at, color, high);
+        p.name = name; p.sum = amount;
+        return p;
+    }
+    void update(float dt) {
+        for (int i = all.len - 1; i >= 0; i--) {
+            all[i].age += dt;
+            if (all[i].age >= life) all.remove(i);
+        }
+    }
+    void clear() { all.clear(); }
+
+    void draw(camera2d.View v) {
+        for (Popup p : all) {
+            float t = clamp(p.age / life, 0, 1);
+            float big = p.size * (0.4 + 0.6 * math.ease(.BackOut, min(p.age / 0.14, 1)));
+            vec2.Vec2 at = v.to_screen(vec2.of(p.at.x, p.at.y - rise * math.ease(.QuadOut, t)));
+            float scale = big * v.scale / 8;
+            int alpha = int(255 * min((1 - t) / 0.3, 1));
+            float x = at.x / scale - p.text.len * 4;
+            float y = at.y / scale - 4;
+            set_scale(scale, scale);
+            set_color(0, 0, 0, alpha * 3 / 5);
+            draw_text(p.text, x + 1, y + 1);
+            set_color(p.color >> 16 & 255, p.color >> 8 & 255, p.color & 255, alpha);
+            draw_text(p.text, x, y);
+        }
+        set_scale(1, 1);
+    }
+}
+// scale: 2 for a game whose tiles are 32 units wide, not 16
+Popups popups(float scale = 1) { return Popups{.life = 0.8, .rise = 14 * scale, .size = 8 * scale, .most = 60}; }
+
+string signed(int n) { return n > 0 ? format("+{}", n) : format("{}", n); }

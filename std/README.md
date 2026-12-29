@@ -39,6 +39,7 @@ import t "std:timer";     // reached as t.every(...)
 | `weapons`   | animated 3D first-person weapon viewmodels (Left/Center/Right handedness, recoil, reload, switch, walk bob, procedural parts & custom hooks) |
 | `camera3d` | cameras for `sdl:g3d`: `first_person`, `third_person`, `chase`, `flight`, `cockpit`, `orbit`, `isometric`, `top_down`...; a `Rig` that follows, glides, shakes and stays out of walls; `pick` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
+| `tween`   | game feel: a `Tween` along a curve, a `Spring`, a `Clock` that stops at hits and slows down, a `Flash`, `Popups` for damage and coins |
 
 Built-ins such as `sqrt`, `clamp`, `char_count` and `upper` need no import:
 they are part of every module.

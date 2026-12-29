@@ -1,0 +1,107 @@
+// bench/tests/tween.loki - std:tween without a window:
+//   loki -test bench/tests/tween.loki
+import "std:tween";
+import "std:vec2";
+
+bool near(float a, float b, float by = 0.0001) { return abs(a - b) <= by; }
+
+test "a tween waits, arrives and stays" {
+    tween.Tween t = tween.tween(10, 20, 1, .Linear, 0.5);
+    assert(near(t.update(0.4), 10));
+    assert(near(t.update(0.6), 15) && !t.done);
+    assert(near(t.update(5), 20) && t.done);
+    assert(near(t.update(1), 20));
+    t.restart();
+    assert(near(t.value, 10) && near(t.update(1), 15));
+    t.go(0);                                            // from the middle of its way
+    assert(near(t.value, 15) && near(t.update(0.5), 7.5));
+    t.go(1, 0.1);
+    assert(near(t.update(0.1), 1) && t.done);
+    assert(near(tween.tween(3, 4, 0).update(0), 4));    // at once
+}
+
+test "a tween that loops" {
+    tween.Tween t = tween.sway(0, 1, 1, .Linear);
+    assert(near(t.update(0.75), 0.75));
+    assert(near(t.update(0.5), 0.75));                  // on its way back
+    assert(near(t.update(1), 0.25) && !t.done);
+    t = tween.tween(0, 1, 1, .Linear);
+    t.loops = true;
+    assert(near(t.update(2.25), 0.25));
+}
+
+test "a spring goes past its target, settles, and doesn't mind the frame rate" {
+    for (float bounce : [0.0, 0.3, 0.6, 0.9]) {
+        tween.Spring fine = tween.spring(0, 2, bounce);
+        tween.Spring rough = tween.spring(0, 2, bounce);
+        fine.target = 1; rough.target = 1;
+        float top = 0;
+        for (int i = 0; i < 100; i++) top = max(top, fine.update(0.005));
+        for (int i = 0; i < 5; i++) rough.update(0.1);
+        assert(near(fine.value, rough.value) && near(fine.vel, rough.vel, 0.001), format("bounce {}: {} {}", bounce, fine.value, rough.value));
+        assert(bounce > 0.2 ? top > 1.01 : top <= 1, format("bounce {}: {}", bounce, top));
+        for (int i = 0; i < 100; i++) fine.update(0.1);
+        assert(fine.still());
+        fine.update(1000);
+        assert(near(fine.value, 1));
+    }
+}
+
+test "a kick goes about as far as it says" {
+    tween.Spring s = tween.spring(0, 3, 0.9);
+    s.kick(0.3);
+    float top = 0;
+    for (int i = 0; i < 60; i++) top = max(top, s.update(1.0 / 240));
+    assert(top > 0.24 && top < 0.3, format("{}", top));
+    s.set(4);
+    assert(s.still() && s.update(1) == 4);
+}
+
+test "the clock stands still, and is slow" {
+    float tick = 1.0 / 60;
+    tween.Clock c = tween.clock();
+    assert(c.pass(tick) == tick && c.alpha(0.4) == 0.4);
+    c.stop(0.05); c.stop(0.03);                         // three ticks, not five
+    assert(c.stopped() && c.alpha(0.4) == 1);
+    int still = 0;
+    for (int i = 0; i < 6; i++) if (c.pass(tick) == 0) still++;
+    assert(still == 3, format("{}", still));
+    c.clear();
+    c.slow(0.25, 0.5);
+    float before = c.now;
+    for (int i = 0; i < 30; i++) c.pass(tick);
+    assert(near(c.now - before, 0.125, 0.005), format("{}", c.now - before));
+    for (int i = 0; i < 30; i++) c.pass(tick);          // and up to speed again
+    assert(near(c.pass(tick), tick));
+}
+
+test "a flash" {
+    tween.Flash f = tween.flash(0.5);
+    assert(!f.on() && !f.blinks());
+    f.hit();
+    assert(f.on() && f.amount() == 1);
+    int changes = 0;
+    bool was = f.blinks(4);
+    for (int i = 0; i < 48; i++) { f.update(0.01); if (f.blinks(4) != was) { changes++; was = !was; } }
+    assert(changes == 3 || changes == 4, format("{}", changes));
+    f.update(1);
+    assert(!f.on() && f.amount() == 0);
+}
+
+test "popups rise and go, and a tally adds up" {
+    tween.Popups p = tween.popups();
+    p.add("Ouch", vec2.of(5, 5), 0xff0000);
+    p.tally("coins", 1, vec2.of(0, 0));
+    p.update(0.5);
+    p.tally("coins", 2, vec2.of(8, 0));
+    assert(p.all.len == 2 && p.all[1].text == "+3" && p.all[1].at.x == 8);
+    p.update(0.5);
+    assert(p.all.len == 1 && p.all[0].name == "coins");
+    p.update(0.5);
+    assert(p.all.len == 0);
+    assert(p.tally("coins", -4, vec2.zero()).text == "-4");         // a new one
+    for (int i = 0; i < 100; i++) p.add("x", vec2.zero());
+    assert(p.all.len == p.most);
+    p.clear();
+    assert(p.all.len == 0);
+}
