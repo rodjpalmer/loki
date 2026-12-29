@@ -310,10 +310,10 @@ preset_phisem_cabasa :: proc() -> Timbre {
 
 @(private)
 preset_phisem_chimes :: proc() -> Timbre {
-	t := default_particle_timbre(.Chimes, 1.45, 0.14, 0.975)
+	t := default_particle_timbre(.Chimes, 1.55, 0.28, 0.985)
 	t.particle.brightness = 0.82
 	t.reverb = 0.52
-	t.volume = 0.88
+	t.volume = 0.92
 	return t
 }
 
@@ -615,7 +615,7 @@ particle_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, aliv
 	case .Shaker:     prob_scale = 0.14
 	case .Tambourine: prob_scale = 0.09
 	case .Cabasa:     prob_scale = 0.24
-	case .Chimes:     prob_scale = 0.0045
+	case .Chimes:     prob_scale = 0.012
 	case .Rainstick:  prob_scale = 0.045
 	}
 	// Uniform random in [0, 1)
@@ -628,7 +628,8 @@ particle_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, aliv
 		hit_sign := xorshift_f32(&v.ks_noise_reg)
 		// Energy impulse proportional to remaining shake energy
 		v.part_snd_env = min(v.part_snd_env + v.part_energy * (0.45 + 0.55 * abs(hit_sign)), 2.2)
-		impulse = hit_sign * v.part_energy * 2.4
+		imp_gain: f32 = 11.0 if p.kind == .Chimes else 2.4
+		impulse = hit_sign * v.part_energy * imp_gain
 	}
 	v.part_snd_env *= 0.992
 
