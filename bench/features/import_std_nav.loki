@@ -1,0 +1,21 @@
+// Modules: routes, flows for crowds, and sight on a grid: `std:nav`
+import "std:procgen";
+import "std:nav";
+int probe() {
+    procgen.Map m = procgen.rooms(40, 30, 5);
+    nav.Ground g = nav.on(m);
+    procgen.Spot[] way = g.route(m.start, m.goal);
+    if (way.len != m.steps(m.start)[m.goal.y * m.w + m.goal.x]) return 1;
+    nav.Flow f = g.flow(m.goal);
+    if (f.distance(m.start) != way.len) return 2;
+    procgen.Spot at = m.start;
+    for (int i = 0; i < way.len; i++) at = f.next(at);
+    if (at != m.goal) return 3;
+    nav.Eyes e = g.eyes(8);
+    e.look(m.start);
+    if (!e.sees(m.start) || e.sees(m.goal) || e.lit.len < 20) return 4;
+    g.eight = true;
+    return g.route(m.start, m.goal).len < way.len && g.line(m.start, m.goal).len > 5 ? 0 : 5;
+}
+
+int main() { return probe(); }

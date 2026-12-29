@@ -1,0 +1,329 @@
+// std:nav - finding the way on a grid: routes, flows for crowds, and who sees what.
+//
+//     import "std:procgen";
+//     import "std:nav";
+//     procgen.Map level = procgen.rooms(64, 40, seed);
+//     nav.Ground ground = nav.on(level);               // or nav.text(rows), nav.grid(cells, w)
+//
+//     procgen.Spot[] way = ground.route(rat, hero);    // the next step first; none if there is no way
+//
+//     nav.Flow scent = ground.flow(hero);              // once for all rats, when the hero has moved
+//     rat = scent.next(rat);
+//
+//     nav.Eyes eyes = ground.eyes(8);                  // how far it sees
+//     eyes.look(hero);
+//     if (eyes.sees(rat)) ...                          // then the rat sees the hero, too
+//
+// For games in turns and for those in real time: Flow.way() gives a direction for anything that
+// walks about freely. Nothing is drawn.
+
+import "std:procgen";
+import "std:vec2";
+
+const int STRAIGHT = 10;        // what a step costs, times the cost of the cell. 14: about 10 * sqrt(2)
+const int SLANTED = 14;
+
+int[] ACROSS = [1, 0, -1, 0, 1, -1, -1, 1];             // the four straight ways, then the slanted ones
+int[] DOWN   = [0, 1, 0, -1, 1, 1, -1, -1];
+
+procgen.Spot[] reversed(procgen.Spot[] all) {
+    procgen.Spot[] out = [];
+    for (int i = all.len - 1; i >= 0; i--) out.push(all[i]);
+    return out;
+}
+
+// --- the ground -----------------------------------------------------------------------------
+
+// `solid`: the characters that nobody walks on. `dark`: those that nobody sees through; a closed door
+// can be walked through but not seen through, and water the other way round.
+Ground on(procgen.Map level, string solid = "#", string dark = "#+") { return grid(level.cells, level.w, solid, dark); }
+
+// Also for physics2d.Tiles: nav.grid(tiles.cells, tiles.w)
+Ground grid(int[] cells, int w, string solid = "#", string dark = "#+") {
+    Ground g = Ground{.w = w, .h = cells.len / w, .cells = cells, .cost = make(int[], cells.len),
+        .dark = make(bool[], cells.len), .full = make(int[], cells.len)};
+    for (int i = 0; i < cells.len; i++) {
+        g.cost[i] = among(cells[i], solid) ? 0 : 1;
+        g.dark[i] = among(cells[i], dark);
+    }
+    return g;
+}
+Ground text(string[] rows, string solid = "#", string dark = "#+") { return on(procgen.of(rows), solid, dark); }
+
+bool among(int c, string all) {
+    for (int i = 0; i < all.len; i++) if (all[i] == c) return true;
+    return false;
+}
+
+class Ground {
+    int w, h;
+    int[] cells;                // what it was made from
+    int[] cost;                 // of a step onto each: 1, more for mud, 0 for a wall
+    bool[] dark;                // can't be seen through
+    int[] full;                 // how many stand there: see enter()
+    bool eight;                 // slanted steps, too, but never past the corner of a wall
+
+    bool inside(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h; }
+    bool open(int x, int y) { return inside(x, y) && cost[y * w + x] > 0; }
+
+    // All cells of one kind: ground.price('~', 4) for a swamp, 0 for what can't be walked on
+    void price(int cell, int to) { for (int i = 0; i < cells.len; i++) if (cells[i] == cell) cost[i] = to; }
+    // One cell: a door that is locked, a wall that breaks
+    void change(procgen.Spot s, int to, bool is_dark) {
+        if (!inside(s.x, s.y)) return;
+        cost[s.y * w + s.x] = to;
+        dark[s.y * w + s.x] = is_dark;
+    }
+
+    // Where somebody stands, others go round: call these when one comes, goes, moves or dies.
+    void enter(procgen.Spot s) { if (inside(s.x, s.y)) full[s.y * w + s.x]++; }
+    void leave(procgen.Spot s) { if (inside(s.x, s.y) && full[s.y * w + s.x] > 0) full[s.y * w + s.x]--; }
+    void move(procgen.Spot from, procgen.Spot to) { leave(from); enter(to); }
+    bool taken(procgen.Spot s) { return inside(s.x, s.y) && full[s.y * w + s.x] > 0; }
+
+    // Is there a step this way from a cell that is open?
+    bool step(int x, int y, int k) {
+        if (!open(x + ACROSS[k], y + DOWN[k])) return false;
+        return k < 4 || open(x + ACROSS[k], y) && open(x, y + DOWN[k]);
+    }
+
+    // The cheapest way (A*), without the cell it begins in: way[0] is the next step. Empty if there is
+    // none, or `to` is where you are. Who stands in the way is walked round, except on `to`. `most`:
+    // give up on what costs more than so many steps, which is also quicker.
+    procgen.Spot[] route(procgen.Spot from, procgen.Spot to, int most = 0) {
+        if (!open(from.x, from.y) || !open(to.x, to.y) || from == to) return [];
+        int goal = to.y * w + to.x;
+        int start = from.y * w + from.x;
+        int[] far = make(int[], cells.len);             // 0: not seen yet, or one more than the cost
+        int[] came = make(int[], cells.len);
+        int first = guess(from.x, from.y, to);
+        int limit = most > 0 ? most * STRAIGHT : 1000000000;
+        // Costs are small whole numbers: a slice for each does as a queue. The last one in is taken
+        // first, so it goes on towards the goal instead of trying all ways that are as good.
+        int[][] queue = [[start]];
+        far[start] = 1;
+        for (int q = 0; q < queue.len; q++) {
+            if (first + q > limit) return [];
+            while (queue[q].len > 0) {
+                int at = queue[q].pop();
+                int x = at % w;
+                int y = at / w;
+                int now = far[at];
+                if (now - 1 + guess(x, y, to) != first + q) continue;           // a cheaper way came later
+                if (at == goal) {
+                    procgen.Spot[] back = [];
+                    for (; at != start; at = came[at]) back.push(procgen.Spot{at % w, at / w});
+                    return reversed(back);
+                }
+                for (int k = eight ? 7 : 3; k >= 0; k--) {
+                    if (!step(x, y, k)) continue;
+                    int n = at + ACROSS[k] + DOWN[k] * w;
+                    if (full[n] > 0 && n != goal) continue;
+                    int cost_there = now + cost[n] * (k < 4 ? STRAIGHT : SLANTED);
+                    if (far[n] != 0 && far[n] <= cost_there) continue;
+                    far[n] = cost_there;
+                    came[n] = at;
+                    int place = cost_there - 1 + guess(x + ACROSS[k], y + DOWN[k], to) - first;
+                    while (queue.len <= place) queue.push([]);
+                    queue[place].push(n);
+                }
+            }
+        }
+        return [];
+    }
+    int guess(int x, int y, procgen.Spot to) {          // never too much
+        int dx = iabs(to.x - x);
+        int dy = iabs(to.y - y);
+        return eight ? imax(dx, dy) * STRAIGHT + imin(dx, dy) * (SLANTED - STRAIGHT) : (dx + dy) * STRAIGHT;
+    }
+
+    // The way from everywhere to one place, or to the nearest of some
+    Flow flow(procgen.Spot to, int most = 0) { return flow_to([to], most); }
+    Flow flow_to(procgen.Spot[] all, int most = 0) {
+        Flow f = Flow{.ground = this, .far = [], .most = most};
+        f.update_to(all);
+        return f;
+    }
+
+    // The cells of a line between two of them, with both ends: an arrow, a beam. The same ones from b to a
+    procgen.Spot[] line(procgen.Spot a, procgen.Spot b) {
+        bool turned = a.y > b.y || a.y == b.y && a.x > b.x;
+        procgen.Spot from = turned ? b : a;
+        procgen.Spot to = turned ? a : b;
+        int dx = iabs(to.x - from.x);
+        int dy = to.y - from.y;
+        int side = to.x > from.x ? 1 : -1;
+        int off = dx - dy;
+        int x = from.x;
+        int y = from.y;
+        procgen.Spot[] all = [from];
+        while (x != to.x || y != to.y) {
+            int twice = off * 2;
+            if (twice > -dy) { off -= dy; x += side; }
+            if (twice < dx) { off += dx; y++; }
+            all.push(procgen.Spot{x, y});
+        }
+        return turned ? reversed(all) : all;
+    }
+    // Does nothing dark lie between them? The ends themselves don't count. From b to a it is the same
+    bool sees(procgen.Spot a, procgen.Spot b) {
+        procgen.Spot[] all = line(a, b);
+        for (int i = 1; i < all.len - 1; i++) if (!inside(all[i].x, all[i].y) || dark[all[i].y * w + all[i].x]) return false;
+        return true;
+    }
+
+    Eyes eyes(int far) {
+        return Eyes{.ground = this, .far = far, .now = make(bool[], cells.len), .known = make(bool[], cells.len), .lit = []};
+    }
+}
+
+// --- flows ----------------------------------------------------------------------------------
+
+// How far it is from every cell to a goal. It takes one search however many follow it, so use it for
+// crowds, and route() for one or two.
+class Flow {
+    Ground ground;
+    int[] far;                  // the cost, times 10. -1: no way
+    int most;                   // steps from the goal, 0 for all. Less is quicker
+
+    // The goal has moved, or the ground has changed
+    void update(procgen.Spot to) { update_to([to]); }
+    void update_to(procgen.Spot[] all) {
+        int[] from = make(int[], ground.cells.len);
+        for (int i = 0; i < from.len; i++) from[i] = -1;
+        for (procgen.Spot s : all) if (ground.open(s.x, s.y)) from[s.y * ground.w + s.x] = 0;
+        far = from;
+        spread();
+    }
+
+    // The next step, to one of the neighbours; or `from` itself, if there is none that is nearer and
+    // free. When it is the goal's own cell, somebody may stand there: that is an attack.
+    procgen.Spot next(procgen.Spot from) {
+        Ground g = ground;
+        if (!g.open(from.x, from.y)) return from;
+        int at = from.y * g.w + from.x;
+        int now = far[at];
+        int best = -1;
+        int least = 0;
+        for (int k = 0; k < (g.eight ? 8 : 4); k++) {
+            if (!g.step(from.x, from.y, k)) continue;
+            int n = at + ACROSS[k] + DOWN[k] * g.w;
+            if (far[n] < 0 || now >= 0 && far[n] >= now || g.full[n] > 0 && far[n] != 0) continue;
+            int cost = far[n] + g.cost[n] * (k < 4 ? STRAIGHT : SLANTED);
+            if (best < 0 || cost < least) { best = n; least = cost; }
+        }
+        return best < 0 ? from : procgen.Spot{best % g.w, best / g.w};
+    }
+    // In steps, or -1
+    float distance(procgen.Spot s) {
+        if (!ground.inside(s.x, s.y)) return -1;
+        int d = far[s.y * ground.w + s.x];
+        return d < 0 ? -1.0 : d / float(STRAIGHT);
+    }
+
+    // For what isn't bound to cells: the direction from a point, 1 long, or 0 at the goal and where
+    // there is no way. `size` is that of a cell. It aims at the middle of the next cell, so a body
+    // that is smaller than one gets round all corners.
+    vec2.Vec2 way(vec2.Vec2 pos, float size) {
+        procgen.Spot here = procgen.Spot{int(floor(pos.x / size)), int(floor(pos.y / size))};
+        procgen.Spot to = next(here);
+        if (to == here) return vec2.zero();
+        return vec2.of((to.x + 0.5) * size - pos.x, (to.y + 0.5) * size - pos.y).normalized();
+    }
+
+    // Where to run from it: not just away, but also out of a dead end and nearer for a moment, if it is
+    // much farther away there in the end
+    Flow fleeing() {
+        int top = 0;
+        for (int d : far) top = imax(top, d);
+        Flow f = Flow{.ground = ground, .far = [d < 0 ? -1 : (top - d) * 6 / 5 for d in far]};
+        f.spread();
+        return f;
+    }
+
+    // From the costs that are there already to all others
+    void spread() {
+        Ground g = ground;
+        int limit = most > 0 ? most * STRAIGHT : 1000000000;
+        int[][] queue = [];
+        for (int i = 0; i < far.len; i++) {
+            if (far[i] < 0) continue;
+            while (queue.len <= far[i]) queue.push([]);
+            queue[far[i]].push(i);
+        }
+        for (int q = 0; q < queue.len; q++) {
+            int[] all = queue[q];
+            for (int i = 0; i < all.len; i++) {
+                int at = all[i];
+                if (far[at] != q) continue;
+                int x = at % g.w;
+                int y = at / g.w;
+                int straight = q + g.cost[at] * STRAIGHT;           // from a neighbour to here
+                int slanted = q + g.cost[at] * SLANTED;
+                for (int k = 0; k < (g.eight ? 8 : 4); k++) {
+                    int cost = k < 4 ? straight : slanted;
+                    if (cost > limit || !g.step(x, y, k)) continue;
+                    int n = at + ACROSS[k] + DOWN[k] * g.w;
+                    if (far[n] >= 0 && far[n] <= cost) continue;
+                    far[n] = cost;
+                    while (queue.len <= cost) queue.push([]);
+                    queue[cost].push(n);
+                }
+            }
+            queue[q] = [];
+        }
+    }
+}
+
+// --- eyes -----------------------------------------------------------------------------------
+
+// What somebody sees from a cell, and what they have ever seen. It works both ways: when the hero
+// sees the floor that a rat stands on, the rat sees the hero as well.
+class Eyes {
+    Ground ground;
+    int far;                    // how many cells
+    bool[] now;                 // cell by cell, as the ground
+    bool[] known;               // since the beginning: draw those darker
+    int[] lit;                  // the places of all that `now` has
+
+    bool sees(procgen.Spot s)  { return ground.inside(s.x, s.y) && now[s.y * ground.w + s.x]; }
+    bool knows(procgen.Spot s) { return ground.inside(s.x, s.y) && known[s.y * ground.w + s.x]; }
+
+    // After each step, and when a door opens (shadow casting, after Albert Ford)
+    void look(procgen.Spot from) {
+        for (int i : lit) now[i] = false;
+        lit = [];
+        if (!ground.inside(from.x, from.y)) return;
+        show(from.x, from.y);
+        for (int side = 0; side < 4; side++) row(from, side, 1, -1, 1, 1, 1);
+    }
+    void show(int x, int y) {
+        int at = y * ground.w + x;
+        if (now[at]) return;
+        now[at] = true;
+        known[at] = true;
+        lit.push(at);
+    }
+
+    // A row of a quarter of the view, between two slopes: a / b and c / d
+    void row(procgen.Spot from, int side, int depth, int a, int b, int c, int d) {
+        while (depth <= far) {
+            int first = floor_of(2 * depth * a + b, 2 * b);         // to the nearest cell, halves inwards
+            int last = -floor_of(d - 2 * depth * c, 2 * d);
+            int before = -1;                                        // was the last one dark? -1: none yet
+            for (int col = first; col <= last; col++) {
+                int x = from.x + (side == 0 ? depth : side == 1 ? -depth : col);
+                int y = from.y + (side == 2 ? depth : side == 3 ? -depth : col);
+                bool there = ground.inside(x, y);
+                bool wall = !there || ground.dark[y * ground.w + x];
+                if (there && depth * depth + col * col <= far * far + far && (wall || col * b >= depth * a && col * d <= depth * c)) show(x, y);
+                if (before == 1 && !wall) { a = 2 * col - 1; b = 2 * depth; }
+                if (before == 0 && wall) row(from, side, depth + 1, a, b, 2 * col - 1, 2 * depth);
+                before = wall ? 1 : 0;
+            }
+            if (before != 0) return;
+            depth++;
+        }
+    }
+}
+int floor_of(int n, int by) { return n >= 0 ? n / by : -((by - 1 - n) / by); }

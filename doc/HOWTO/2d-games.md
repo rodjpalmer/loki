@@ -8,7 +8,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 | [`std:2d/physics2d`](../API/std.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:2d/camera2d`](../API/std.md#std2dcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
+Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:nav`](finding-the-way.md) monsters find their way in them. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 

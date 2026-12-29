@@ -24,6 +24,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:2d/popups`](#std2dpopups) | numbers and words that rise and fade: damage, points, coins |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
 | [`std:procgen`](#stdprocgen) | maps from a seed: rooms and corridors, caves, mines; props and enemies with room between them |
+| [`std:nav`](#stdnav) | routes on a grid, flows for crowds, who sees what |
 | [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
 | [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
@@ -784,6 +785,48 @@ Change one with `with`: `procgen.cave() with { fill = 0.5 }`.
 | `T pick<T>(T[] from, math.Rng r)`, `void shuffle<T>(T[] all, math.Rng r)`, `bool chance(math.Rng r, float p)` | |
 
 An 80 by 80 map takes about 20 ms, one of 160 by 160 up to 200 ms.
+
+## `std:nav`
+
+```c
+import "std:nav";
+```
+
+Finding the way on a grid of cells, and what can be seen from one. How to use it: [HOWTO — chasing, fleeing and seeing](../HOWTO/finding-the-way.md). Example: `examples/nav`. It needs no window. Cells are the `Spot`s of [`std:procgen`](#stdprocgen).
+
+| Makes a `Ground` | Notes |
+|---|---|
+| `Ground on(procgen.Map level, string solid = "#", string dark = "#+")` | `solid`: nobody walks there. `dark`: nobody sees through it |
+| `Ground grid(int[] cells, int w, string solid = "#", string dark = "#+")` | also for `physics2d.Tiles`: `nav.grid(tiles.cells, tiles.w)` |
+| `Ground text(string[] rows, string solid = "#", string dark = "#+")` | |
+
+| `Ground` | Notes |
+|---|---|
+| `Spot[] route(Spot from, Spot to, int most = 0)` | the cheapest way (A*), the next step first, without `from`. Empty: no way, or none of at most `most` steps |
+| `Flow flow(Spot to, int most = 0)`, `flow_to(Spot[] all, int most = 0)` | the way from everywhere to one place, or to the nearest of some |
+| `Eyes eyes(int far)` | for somebody who sees that many cells |
+| `bool sees(Spot a, Spot b)`, `Spot[] line(Spot a, Spot b)` | is nothing dark in between; the cells of a line, with both ends. The same from `b` to `a` |
+| `bool eight` | slanted steps too, never past the corner of a wall. They cost 1.4 |
+| `void price(int cell, int to)` | what a step onto all cells of a kind costs: 1, more for mud, 0 for a wall |
+| `void change(Spot s, int to, bool is_dark)` | one cell: a door, a wall that breaks |
+| `void enter(Spot s)`, `leave(s)`, `move(from, to)`, `bool taken(s)` | where somebody stands. `route` goes round them, `next` waits |
+| `int w`, `h`, `int[] cost`, `bool[] dark`, `bool open(int x, int y)` | |
+
+| `Flow` | Notes |
+|---|---|
+| `Spot next(Spot from)` | the next step; `from` itself if none is nearer and free |
+| `Vec2 way(Vec2 pos, float size)` | a direction, 1 long, for what moves freely; `size` is that of a cell. 0 at the goal |
+| `float distance(Spot s)` | in steps, -1 where there is no way |
+| `void update(Spot to)`, `update_to(Spot[] all)` | after the goal has moved, or the ground has changed |
+| `Flow fleeing()` | where to run from it |
+
+| `Eyes` | Notes |
+|---|---|
+| `void look(Spot from)` | works out what is seen, walls too (symmetric shadow casting). After each step, and when a door opens |
+| `bool sees(Spot s)`, `knows(Spot s)` | now; ever |
+| `bool[] now`, `known`, `int[] lit` | cell by cell; the places of those that are seen now |
+
+On a cave of 80 by 80 cells: `route` across all of it takes 2 to 5 ms, a flow 7 ms, with `eight` 16 ms, `look` 0.03 ms, `next` 0.002 ms.
 
 ## `std:scene`
 

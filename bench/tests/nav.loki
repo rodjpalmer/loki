@@ -1,0 +1,205 @@
+// bench/tests/nav.loki - std:nav: routes, flows and sight, checked against each other:
+//   loki -test bench/tests/nav.loki
+import "std:procgen";
+import "std:nav";
+import "std:vec2";
+import "std:2d/physics2d";
+
+// What the way costs, in tenths; also checks that every step of it can be taken
+int price_of(nav.Ground g, procgen.Spot from, procgen.Spot[] way) {
+    int sum = 0;
+    for (procgen.Spot s : way) {
+        assert(g.open(s.x, s.y), "through a wall");
+        int dx = iabs(s.x - from.x);
+        int dy = iabs(s.y - from.y);
+        assert(dx + dy == 1 || g.eight && dx == 1 && dy == 1, "a jump");
+        if (dx + dy == 2) assert(g.open(s.x, from.y) && g.open(from.x, s.y), "past a corner");
+        sum += g.cost[s.y * g.w + s.x] * (dx + dy == 2 ? nav.SLANTED : nav.STRAIGHT);
+        from = s;
+    }
+    return sum;
+}
+
+test "route is as short as can be" {
+    for (int seed = 0; seed < 6; seed++) {
+        procgen.Map m = seed % 2 == 0 ? procgen.caves(50, 36, seed) : procgen.rooms(50, 36, seed);
+        nav.Ground g = nav.on(m);
+        int[] far = m.steps(m.start);
+        for (procgen.Spot s : m.scatter("goals", 7)) {
+            procgen.Spot[] way = g.route(m.start, s);
+            assert(way.len == far[s.y * m.w + s.x], format("{} instead of {}", way.len, far[s.y * m.w + s.x]));
+            assert(way.len == 0 || way[way.len - 1] == s);
+            price_of(g, m.start, way);
+        }
+    }
+}
+
+test "with mud and slanted steps, route and flow agree" {
+    for (int seed = 0; seed < 6; seed++) {
+        procgen.Map m = procgen.caves(50, 36, seed);
+        for (procgen.Spot s : m.scatter("mud", 1, 400)) m.set(s.x, s.y, '~');
+        nav.Ground g = nav.on(m);
+        g.price('~', 3);
+        g.eight = seed % 2 == 0;
+        nav.Flow f = g.flow(m.goal);
+        for (procgen.Spot s : m.scatter("from", 6)) {
+            int cost = price_of(g, s, g.route(s, m.goal));
+            assert(cost == f.far[s.y * m.w + s.x], format("{} and {}", cost, f.far[s.y * m.w + s.x]));
+            // and following it step by step costs the same
+            procgen.Spot at = s;
+            procgen.Spot[] way = [];
+            while (at != m.goal) { at = f.next(at); way.push(at); assert(way.len < 1000); }
+            assert(price_of(g, s, way) == cost);
+        }
+    }
+}
+
+test "no way, no step" {
+    nav.Ground g = nav.text(["#######", "#..#..#", "#..#..#", "#######"]);
+    procgen.Spot a = procgen.Spot{1, 1};
+    procgen.Spot b = procgen.Spot{5, 2};
+    assert(g.route(a, b).len == 0 && g.route(a, a).len == 0 && g.route(a, procgen.Spot{3, 1}).len == 0);
+    assert(g.route(a, procgen.Spot{-5, 90}).len == 0 && g.route(procgen.Spot{99, 0}, a).len == 0);
+    nav.Flow f = g.flow(b);
+    assert(f.next(a) == a && f.distance(a) == -1 && f.distance(b) == 0 && f.distance(procgen.Spot{-1, 0}) == -1);
+    assert(f.way(vec2.of(24, 24), 16).length() == 0);
+    g.change(procgen.Spot{3, 1}, 1, false);                     // the wall breaks
+    f.update(b);
+    assert(g.route(a, b).len == 5 && f.distance(a) == 5);
+    g.eight = true;                                             // but not past its corner
+    assert(g.route(procgen.Spot{2, 2}, procgen.Spot{4, 2}).len == 4);
+}
+
+test "not farther than that" {
+    nav.Ground g = nav.text(["############", "#..........#", "############"]);
+    procgen.Spot a = procgen.Spot{1, 1};
+    procgen.Spot b = procgen.Spot{9, 1};
+    assert(g.route(a, b, 8).len == 8 && g.route(a, b, 7).len == 0);
+    assert(g.flow(b, 8).distance(a) == 8 && g.flow(b, 7).distance(a) == -1);
+    assert(g.flow_to([a, b]).distance(procgen.Spot{8, 1}) == 1);
+}
+
+test "others are walked round, but not the goal" {
+    nav.Ground g = nav.text(["#####", "#...#", "#.#.#", "#...#", "#####"]);
+    procgen.Spot a = procgen.Spot{1, 1};
+    procgen.Spot b = procgen.Spot{3, 1};
+    nav.Flow f = g.flow(b);
+    g.enter(a);
+    g.enter(b);
+    assert(g.route(a, b).len == 2);
+    g.enter(procgen.Spot{2, 1});
+    assert(g.route(a, b).len == 6 && f.next(a) == a);           // a flow waits
+    assert(f.next(procgen.Spot{3, 2}) == b);                    // an attack
+    g.move(procgen.Spot{2, 1}, procgen.Spot{1, 2});
+    assert(!g.taken(procgen.Spot{2, 1}) && g.route(a, b).len == 2 && f.next(a) == procgen.Spot{2, 1});
+    g.leave(procgen.Spot{1, 2});
+    g.leave(procgen.Spot{1, 2});
+    assert(g.full[2 * 5 + 1] == 0);
+}
+
+test "a crowd in turns: nobody on another, and all arrive" {
+    procgen.Map m = procgen.rooms(40, 30, 3);
+    nav.Ground g = nav.on(m);
+    nav.Flow f = g.flow(m.goal);
+    procgen.Spot[] rats = m.scatter("rats", 4, 20, fn(procgen.Spot s) -> bool { return s != m.goal; });
+    for (procgen.Spot r : rats) g.enter(r);
+    int arrived = 0;
+    for (int turn = 0; turn < 300 && arrived < rats.len; turn++) for (int i = 0; i < rats.len; i++) {
+        if (rats[i].x < 0) continue;
+        procgen.Spot to = f.next(rats[i]);
+        assert(to == rats[i] || to == m.goal || !g.taken(to));
+        if (to == m.goal) { g.leave(rats[i]); rats[i] = procgen.Spot{-1, -1}; arrived++; continue; }
+        g.move(rats[i], to);
+        rats[i] = to;
+    }
+    assert(arrived == rats.len, format("{} of {}", arrived, rats.len));
+}
+
+test "bodies get round the corners" {
+    for (int seed = 1; seed < 4; seed++) {
+        procgen.Map m = seed == 1 ? procgen.mines(40, 30, seed) : procgen.caves(40, 30, seed);
+        nav.Ground g = nav.on(m);
+        g.eight = seed == 3;
+        nav.Flow f = g.flow(m.goal);
+        physics2d.World land = physics2d.world(physics2d.tiles(m.rows(), 16));
+        for (procgen.Spot s : m.scatter("bodies", 9)) {
+            physics2d.Body b = physics2d.body(s.x * 16 + 1, s.y * 16 + 5, 11, 11);
+            for (int i = 0; i < 1500; i++) {
+                b.vel = f.way(b.box.center(), 16).scale(120);
+                if (b.vel.length2() == 0) break;
+                b.move(land, 1.0 / 60);
+            }
+            assert(f.distance(procgen.Spot{int(b.box.center().x / 16), int(b.box.center().y / 16)}) == 0, format("stuck, seed {}, from {}", seed, s));
+        }
+    }
+}
+
+test "fleeing goes away, and out of a dead end" {
+    // the hunter is on the right of the upper row, whose left end is a dead end; the way out is below
+    nav.Ground g = nav.text(["############################################",
+                             "#..........#################################",
+                             "####.#######################################",
+                             "####.......................................#",
+                             "############################################"]);
+    nav.Flow scent = g.flow(procgen.Spot{10, 1});
+    nav.Flow away = scent.fleeing();
+    procgen.Spot at = procgen.Spot{8, 1};
+    for (int i = 0; i < 60; i++) at = away.next(at);
+    assert(at == procgen.Spot{42, 3}, format("{}", at));
+    at = procgen.Spot{1, 1};
+    assert(away.next(at) == procgen.Spot{2, 1});                // nearer for a moment
+    for (int i = 0; i < 60; i++) at = away.next(at);
+    assert(at == procgen.Spot{42, 3}, format("{}", at));
+}
+
+test "what one sees, sees them" {
+    for (int seed = 0; seed < 4; seed++) {
+        procgen.Map m = seed % 2 == 0 ? procgen.caves(40, 30, seed) : procgen.rooms(40, 30, seed);
+        nav.Ground g = nav.on(m);
+        nav.Eyes a = g.eyes(9);
+        nav.Eyes b = g.eyes(9);
+        for (procgen.Spot s : m.scatter("eyes", 8)) {
+            a.look(s);
+            assert(a.sees(s) && a.lit.len > 4);
+            for (int i : a.lit) {
+                procgen.Spot t = procgen.Spot{i % m.w, i / m.w};
+                assert(a.sees(t) && a.knows(t) && s.away2(t) <= 90);
+                if (m.cell(t.x, t.y) != procgen.FLOOR) continue;
+                b.look(t);
+                assert(b.sees(s), format("seed {}: {} sees {} but not back", seed, s, t));
+                assert(g.sees(s, t) == g.sees(t, s));
+            }
+        }
+    }
+}
+
+test "a room is seen as a whole, with its walls, and nothing behind them" {
+    nav.Ground g = nav.text(["##########", "#....#...#", "#....#...#", "#....+...#", "##########"]);
+    nav.Eyes e = g.eyes(20);
+    e.look(procgen.Spot{2, 2});
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 10; x++) assert(e.sees(procgen.Spot{x, y}) == (x <= 5), format("{} {}", x, y));
+    assert(!e.sees(procgen.Spot{-1, 0}) && !g.sees(procgen.Spot{2, 3}, procgen.Spot{7, 3}));
+    g.change(procgen.Spot{5, 3}, 1, false);                     // the door opens
+    e.look(procgen.Spot{2, 3});
+    assert(e.sees(procgen.Spot{8, 3}) && !e.sees(procgen.Spot{8, 1}) && g.sees(procgen.Spot{2, 3}, procgen.Spot{7, 3}));
+    e.look(procgen.Spot{8, 1});
+    assert(!e.sees(procgen.Spot{2, 1}) && e.knows(procgen.Spot{2, 1}));
+    e = g.eyes(2);
+    e.look(procgen.Spot{2, 2});
+    assert(e.sees(procgen.Spot{4, 2}) && !e.sees(procgen.Spot{5, 2}));
+    // water: not walked on, but seen across
+    g = nav.text(["#####", "#.~.#", "#####"], "#~", "#");
+    assert(g.route(procgen.Spot{1, 1}, procgen.Spot{3, 1}).len == 0 && g.sees(procgen.Spot{1, 1}, procgen.Spot{3, 1}));
+}
+
+test "lines" {
+    nav.Ground g = nav.on(procgen.blank(30, 30));
+    for (int x = 0; x < 30; x += 3) for (int y = 0; y < 30; y += 4) {
+        procgen.Spot a = procgen.Spot{14, 13};
+        procgen.Spot b = procgen.Spot{x, y};
+        procgen.Spot[] one = g.line(a, b);
+        procgen.Spot[] two = g.line(b, a);
+        assert(one.len == imax(iabs(x - 14), iabs(y - 13)) + 1 && one[0] == a && one[one.len - 1] == b);
+        for (int i = 0; i < one.len; i++) assert(one[i] == two[two.len - 1 - i]);
+    }
+}

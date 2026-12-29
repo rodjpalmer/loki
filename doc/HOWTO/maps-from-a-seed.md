@@ -80,7 +80,7 @@ int[] far = level.steps(level.start);
 int to_goal = far[level.goal.y * level.w + level.goal.x];
 ```
 
-With it, danger can grow with the distance: `far[s.y * level.w + s.x] * 5 / to_goal` is 0 to 5, for the strength of the monster at `s`.
+With it, danger can grow with the distance: `far[s.y * level.w + s.x] * 5 / to_goal` is 0 to 5, for the strength of the monster at `s`. For monsters that come after you, and for what you see, there is [`std:nav`](finding-the-way.md).
 
 ## To Walk In
 
