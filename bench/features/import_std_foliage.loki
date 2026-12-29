@@ -1,0 +1,13 @@
+// Modules: generated plants: `std:foliage`
+import "std:foliage";
+int probe() {
+    foliage.Plant a = foliage.pine(7);
+    foliage.Plant b = foliage.pine(7);
+    if (a.wood.triangle_count < 12 || a.leaves.triangle_count < 12) return 1;
+    if (a.wood.vertices.len != a.wood.vertex_count * 12 || a.leaves.indices.len != a.leaves.triangle_count * 3) return 2;
+    if (a.wood.vertices.len != b.wood.vertices.len || a.wood.vertices[100] != b.wood.vertices[100]) return 3;
+    if (foliage.pine(7, 2).wood.triangle_count >= a.wood.triangle_count) return 4;
+    return a.colliders.len > 0 && a.height > 1 ? 0 : 5;
+}
+
+int main() { return probe(); }

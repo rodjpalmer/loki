@@ -549,10 +549,19 @@
     ],
     "description": "std:camera3d: a camera that follows, glides, shakes and stays out of walls"
   },
+  "foliage": {
+    "prefix": "foliage",
+    "body": [
+      "foliage.Plant ${1:plant} = foliage.${2|oak,birch,pine,palm,willow,bush,fern,dead_tree,coral,mushroom,cyber_tree,vine,lightning|}(${3:42}, ${4:0});",
+      "g3d.Mesh ${5:trunk} = g3d.mesh(${1:plant}.wood.vertices, ${1:plant}.wood.indices);",
+      "g3d.Mesh ${6:canopy} = g3d.mesh(${1:plant}.leaves.vertices, ${1:plant}.leaves.indices);$0"
+    ],
+    "description": "std:foliage: procedural 3D L-system tree or plant for sdl:g3d"
+  },
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:shiny,std:spline,std:timer,std:vec2,std:vec3|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:foliage,std:shiny,std:spline,std:timer,std:vec2,std:vec3|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

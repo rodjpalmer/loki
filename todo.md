@@ -43,7 +43,7 @@ For all steps:
 - [ ] `std:rig`: characters of several parts that move with their parents; walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
-- [ ] Trees (recursive, L-systems), rocks and buildings into `g3d.Builder` or `csg.Solid`. Starts from the plants and prefabs of `noise_fly`.
+- [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid` (`std:foliage` L-system trees, fronds, coral, mushrooms, and vines are done).
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
 

@@ -15,6 +15,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
@@ -418,3 +419,43 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `void reset()` | starts over |
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
+
+## `std:foliage`
+
+```c
+import "std:foliage";
+```
+
+Procedural 3D L-system trees, conifers, palms, willows, bushes, ferns, coral, mushrooms, cyberpunk wire-trees, vines, and lightning bolts with zero external assets. Pure Loki (no SDL dependency), so it runs in the VM, JIT, `loki-c`, `loki-tp`, and background `spawn()` worker threads. How to use it: [HOWTO — foliage](../HOWTO/foliage.md). Example: [`examples/foliage/foliage.loki`](../../examples/foliage/foliage.loki).
+
+Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z nx ny nz u v r g b a` and `indices`, ready for `g3d.mesh(p.wood.vertices, p.wood.indices)`), plus `segments`, `tips`, `colliders`, and bounding box metadata.
+
+### Built-in Species & Generation
+
+| Signature | Notes |
+|---|---|
+| `Plant oak(int seed = 1, int lod = 0)` | broad deciduous oak (`Clump` canopy) |
+| `Plant birch(...)`, `pine(...)`, `palm(...)`, `willow(...)` | tall white-bark birch, whorled conifer, curved frond palm, drooping weeping willow |
+| `Plant bush(...)`, `fern(...)`, `dead_tree(...)`, `coral(...)` | dense shrub, ground frond rosette, gnarled snag, branching reef coral |
+| `Plant mushroom(...)`, `cyber_tree(...)`, `vine(...)`, `lightning(...)` | domed mushroom cluster (`Caps`), angular neon conduit tree (`Nodes`), leafy vine (`Cards`), jagged electric bolt |
+| `string[] species_names()` | all 13 built-in species names |
+| `Spec spec(string name)` | customizable `Spec` for any named species (`oak_spec()`, `pine_spec()`, etc. also available directly) |
+| `Plant species(string name, int seed = 1, int lod = 0)` | generate any built-in species by name |
+| `string expand(Spec spec, int seed = 1, int lod = 0)` | stochastic L-system string expansion (`max_symbols` capped) |
+| `Plant generate(Spec spec, int seed = 1, int lod = 0)` | full 3D turtle + foliage geometry builder (`lod = 0` high, `1` medium, `2` low) |
+| `Plant[] forest_variants(Spec spec, int count, int base_seed = 1, int lod = 0)` | generates `count` seeded variants for instanced forests |
+| `string to_obj(Plant p, string name = "")` | exports `wood` and `leaves` groups as Wavefront `.obj` text |
+
+### `LeafStyle` & Procedural Texture Recipes
+
+`enum LeafStyle`: `None`, `Clump` (low-poly puff clusters), `Cards` (double-sided crossed quads), `Fronds` (arching V-folded ribbons), `Nodes` (geometric crystal/energy tips), `Caps` (domed mushroom caps with underside gills).
+
+| Signature | Notes |
+|---|---|
+| `texture.Recipe bark_recipe(int dark = 0x3A2516, int light = 0x6E4E34, int seed = 0)` | seamless vertical bark recipe for `wood` meshes |
+| `texture.Recipe leaf_card_recipe(int dark = 0x225420, int light = 0x68AC38, int seed = 0)` | alpha-cutout organic leaf cluster for `LeafStyle.Cards` (`alpha == 0` outside edges for `g3d` cutout) |
+| `texture.Recipe frond_recipe(int dark = 0x266624, int light = 0x6AB03A, int seed = 0)` | alpha-cutout serrated frond blade for `LeafStyle.Fronds` |
+
+### Turtle Alphabet (for custom `Spec` rules)
+
+`F` forward + wood tube segment (with tapering, tropism, gravity, and seamless cylindrical UVs) · `f` forward without wood · `+`/`-` yaw · `&`/`^` pitch · `\`/`/` roll · `|` turn 180° · `~` organic 3D wiggle · `[`/`]` push/pop branch stack · `!` shrink radius · `"` shrink step length · `L` emit foliage · `W` emit radial whorl.

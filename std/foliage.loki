@@ -1,0 +1,1731 @@
+// std:foliage - Procedural 3D L-system trees, plants, and foliage for zero-asset games.
+//
+//     import "std:foliage";
+//     import "sdl:g3d";
+//
+//     foliage.Plant p = foliage.oak(42);
+//     g3d.Mesh trunk  = g3d.mesh(p.wood.vertices, p.wood.indices);
+//     g3d.Mesh canopy = g3d.mesh(p.leaves.vertices, p.leaves.indices);
+//
+// Pure Loki with zero SDL dependency: works identically in the VM, JIT, loki-c,
+// loki-tp, headless tests, and background spawn() worker threads.
+//
+// Geometry uses right-handed Y-up coordinates and 12-float vertices
+// (x, y, z, nx, ny, nz, u, v, r, g, b, a) matching sdl:g3d's g3d.mesh() layout.
+//
+// Turtle alphabet for custom L-system rules:
+//   F   move forward, emit tapered wood segment, apply tropism/gravity
+//   f   move forward without emitting wood
+//   + - yaw left / right around local side axis
+//   & ^ pitch down / up around local right axis
+//   \ / roll clockwise / counter-clockwise around forward axis
+//   |   turn 180 degrees
+//   ~   small seeded 3D organic wiggle
+//   [ ] push / pop turtle state (applies len_decay and radius_decay on push)
+//   !   shrink radius by taper immediately
+//   "   shrink step length by len_decay immediately
+//   L   emit foliage at current pose (Clump, Cards, Fronds, Nodes, or Caps)
+//   W   emit a radial whorl of fronds/cards/clumps around the current heading
+
+import "loki:math";
+import "loki:texture";
+import "vec3";
+
+const float _DEG2RAD = 0.017453292519943295;
+
+int _imax(int a, int b) { return a > b ? a : b; }
+int _imin(int a, int b) { return a < b ? a : b; }
+
+// ---------------------------------------------------------------------------
+// Public types
+// ---------------------------------------------------------------------------
+
+enum LeafStyle {
+    None,       // bare branches (dead trees, coral, lightning)
+    Clump,      // stylized low-poly icosahedron/octahedron clusters
+    Cards,      // double-sided crossed leaf cards (great with alpha-cutout textures)
+    Fronds,     // arching V-folded segmented frond ribbons (palms, ferns, willows)
+    Nodes,      // glowing geometric crystal/energy tip nodes (cyberpunk, berries)
+    Caps        // smooth organic mushroom caps with underside gills
+}
+
+struct Rule {
+    string sym;          // single ASCII symbol to match (e.g. "X", "F", "A")
+    string replacement;  // rewritten string
+    float  weight;       // relative stochastic weight (<= 0 treated as 1.0)
+}
+
+class MeshData {
+    float[] vertices;    // 12 floats/vertex: x y z nx ny nz u v r g b a
+    int[]   indices;     // CCW outward triangle indices
+    int     vertex_count;
+    int     triangle_count;
+}
+
+struct Segment {
+    vec3.Vec3 a;
+    vec3.Vec3 b;
+    float     r0;
+    float     r1;
+    int       depth;
+}
+
+struct Tip {
+    vec3.Vec3 pos;
+    vec3.Vec3 dir;
+    vec3.Vec3 up;
+    float     radius;
+    int       depth;
+}
+
+struct Collider {
+    vec3.Vec3 a;
+    vec3.Vec3 b;
+    float     r0;
+    float     r1;
+}
+
+class Spec {
+    string    name;
+    string    axiom;
+    Rule[]    rules;
+    int       iterations;
+    int       max_symbols;
+
+    // Turtle branch parameters
+    float     step_len;
+    float     len_decay;
+    float     step_decay;
+    float     radius;
+    float     radius_decay;
+    float     taper;
+    float     min_radius;
+    float     angle;                // base turn angle in degrees
+    float     angle_jitter;         // fractional jitter (0.2 = +/-20%)
+    float     len_jitter;           // fractional jitter on segment length
+    float     tropism;              // bend toward tropism_dir per F step
+    vec3.Vec3 tropism_dir;          // defaults to (0, 1, 0) when zero
+    float     gravity;              // downward bend per F step
+    float     gravity_depth_scale;  // extra gravity multiplier per stack depth
+    int       trunk_sides;          // radial ring sides at depth 0
+    int       min_sides;            // minimum radial sides on twigs
+    float     uv_scale;             // bark texture repeat per meter
+    float     root_flare;           // base flare multiplier on first ground ring
+    bool      start_down;           // start turtle pointing downward (lightning, hanging vines)
+    float     start_y;              // starting Y height (e.g. for downward bolts/vines)
+
+    // Vertex colors (0xRRGGBB)
+    int       wood_color;
+    int       wood_tip_color;
+    int       leaf_color;
+    int       leaf_color_alt;
+    float     color_jitter;
+
+    // Canopy / foliage parameters
+    LeafStyle leaf_style;
+    int       leaf_min_depth;
+    bool      leaves_at_tips;
+    float     leaf_size;
+    int       leaf_count;
+    int       leaf_detail;
+    float     leaf_flatness;        // Y flatten for clumps (e.g. 0.55 for wide pine boughs)
+    float     frond_len;
+    float     frond_width;
+    float     frond_arch;           // initial upward lift of frond ribbon
+    float     frond_droop;          // downward curl along frond ribbon
+    float     cap_height;           // mushroom cap dome height multiplier
+    float     cap_skirt;            // mushroom cap rim overhang
+    int       collider_max_depth;   // max branch depth exported into colliders
+}
+
+class Plant {
+    string     species;
+    int        seed;
+    int        lod;
+    MeshData   wood;
+    MeshData   leaves;
+    Segment[]  segments;
+    Tip[]      tips;
+    Collider[] colliders;
+    vec3.Vec3  bounds_min;
+    vec3.Vec3  bounds_max;
+    float      height;
+    float      radius;
+    int        branch_count;
+    int        leaf_count;
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers: color, orthonormal frames, and mesh building
+// ---------------------------------------------------------------------------
+
+struct RGB {
+    float r, g, b;
+}
+
+RGB _hex_rgb(int hex) {
+    float r = float((hex >> 16) & 255) / 255.0;
+    float g = float((hex >> 8) & 255) / 255.0;
+    float b = float(hex & 255) / 255.0;
+    return RGB{r, g, b};
+}
+
+RGB _lerp_rgb(RGB a, RGB b, float t) {
+    float k = clamp(t, 0.0, 1.0);
+    return RGB{
+        a.r + (b.r - a.r) * k,
+        a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k,
+    };
+}
+
+RGB _jitter_rgb(RGB c, float jitter, math.Rng rng) {
+    if (jitter <= 0.0) return c;
+    float dr = rng.next_range(-jitter, jitter);
+    float dg = rng.next_range(-jitter * 0.85, jitter * 0.85);
+    float db = rng.next_range(-jitter * 0.7, jitter * 0.7);
+    return RGB{
+        clamp(c.r + dr, 0.0, 1.0),
+        clamp(c.g + dg, 0.0, 1.0),
+        clamp(c.b + db, 0.0, 1.0),
+    };
+}
+
+// Pick an arbitrary unit vector perpendicular to unit vector n.
+vec3.Vec3 _perp(vec3.Vec3 n) {
+    vec3.Vec3 ref = abs(n.y) < 0.9 ? vec3.of(0.0, 1.0, 0.0) : vec3.of(1.0, 0.0, 0.0);
+    return ref.cross(n).normalized();
+}
+
+// Mutable mesh accumulator (class so field pushes always mutate in place).
+class _MeshAcc {
+    float[]   verts;
+    int[]     idx;
+    bool      has_bounds;
+    vec3.Vec3 bmin;
+    vec3.Vec3 bmax;
+
+    int add_vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, RGB c, float a = 1.0) {
+        int id = verts.len / 12;
+        verts.push(p.x); verts.push(p.y); verts.push(p.z);
+        verts.push(n.x); verts.push(n.y); verts.push(n.z);
+        verts.push(u);   verts.push(v);
+        verts.push(c.r); verts.push(c.g); verts.push(c.b); verts.push(a);
+
+        if (!has_bounds) {
+            bmin = p;
+            bmax = p;
+            has_bounds = true;
+        } else {
+            if (p.x < bmin.x) bmin = bmin with { x = p.x };
+            if (p.y < bmin.y) bmin = bmin with { y = p.y };
+            if (p.z < bmin.z) bmin = bmin with { z = p.z };
+            if (p.x > bmax.x) bmax = bmax with { x = p.x };
+            if (p.y > bmax.y) bmax = bmax with { y = p.y };
+            if (p.z > bmax.z) bmax = bmax with { z = p.z };
+        }
+        return id;
+    }
+
+    void add_tri(int a, int b, int c) {
+        idx.push(a);
+        idx.push(b);
+        idx.push(c);
+    }
+
+    void add_quad(int a, int b, int c, int d) {
+        idx.push(a); idx.push(b); idx.push(c);
+        idx.push(a); idx.push(c); idx.push(d);
+    }
+
+    // Double-sided flat quad with outward front & back normals (for back-face culled g3d).
+    void add_double_quad(vec3.Vec3 p0, vec3.Vec3 p1, vec3.Vec3 p2, vec3.Vec3 p3,
+                         float u0, float v0, float u1, float v1,
+                         float u2, float v2, float u3, float v3,
+                         RGB c) {
+        vec3.Vec3 f_norm = p1.sub(p0).cross(p2.sub(p0)).normalized();
+        if (f_norm.length2() < 0.000001) f_norm = vec3.up();
+        vec3.Vec3 b_norm = f_norm.negated();
+
+        int f0 = add_vert(p0, f_norm, u0, v0, c);
+        int f1 = add_vert(p1, f_norm, u1, v1, c);
+        int f2 = add_vert(p2, f_norm, u2, v2, c);
+        int f3 = add_vert(p3, f_norm, u3, v3, c);
+        add_quad(f0, f1, f2, f3);
+
+        int b0 = add_vert(p0, b_norm, u0, v0, c);
+        int b1 = add_vert(p1, b_norm, u1, v1, c);
+        int b2 = add_vert(p2, b_norm, u2, v2, c);
+        int b3 = add_vert(p3, b_norm, u3, v3, c);
+        add_quad(b0, b3, b2, b1);
+    }
+
+    void add_double_tri(vec3.Vec3 p0, vec3.Vec3 p1, vec3.Vec3 p2,
+                        float u0, float v0, float u1, float v1, float u2, float v2,
+                        RGB c) {
+        vec3.Vec3 f_norm = p1.sub(p0).cross(p2.sub(p0)).normalized();
+        if (f_norm.length2() < 0.000001) f_norm = vec3.up();
+        vec3.Vec3 b_norm = f_norm.negated();
+
+        int f0 = add_vert(p0, f_norm, u0, v0, c);
+        int f1 = add_vert(p1, f_norm, u1, v1, c);
+        int f2 = add_vert(p2, f_norm, u2, v2, c);
+        add_tri(f0, f1, f2);
+
+        int b0 = add_vert(p0, b_norm, u0, v0, c);
+        int b1 = add_vert(p1, b_norm, u1, v1, c);
+        int b2 = add_vert(p2, b_norm, u2, v2, c);
+        add_tri(b0, b2, b1);
+    }
+
+    MeshData finish() {
+        return MeshData{
+            .vertices       = verts,
+            .indices        = idx,
+            .vertex_count   = verts.len / 12,
+            .triangle_count = idx.len / 3,
+        };
+    }
+}
+
+// O(N log N) string chunk joiner (avoids O(N^2) concatenation for large expansions / OBJs).
+string _join_chunks(string[] parts, int lo, int hi) {
+    int count = hi - lo;
+    if (count <= 0) return "";
+    if (count == 1) return parts[lo];
+    if (count == 2) return parts[lo] + parts[lo + 1];
+    int mid = lo + count / 2;
+    return _join_chunks(parts, lo, mid) + _join_chunks(parts, mid, hi);
+}
+
+string _join_all(string[] parts) {
+    return _join_chunks(parts, 0, parts.len);
+}
+
+// ---------------------------------------------------------------------------
+// Stage A: Stochastic L-system string expansion
+// ---------------------------------------------------------------------------
+
+// Pick a stochastic replacement for symbol byte `sym`, or "" if no rule matches.
+string _pick_rule(int sym, Rule[] rules, math.Rng rng) {
+    float total = 0.0;
+    int matches = 0;
+    int last_idx = -1;
+    for (int i = 0; i < rules.len; i++) {
+        if (rules[i].sym.len > 0 && rules[i].sym[0] == sym) {
+            float w = rules[i].weight > 0.0 ? rules[i].weight : 1.0;
+            total += w;
+            matches++;
+            last_idx = i;
+        }
+    }
+    if (matches == 0) return "";
+    if (matches == 1) return rules[last_idx].replacement;
+
+    float pick = rng.next_float() * total;
+    float acc = 0.0;
+    for (int i = 0; i < rules.len; i++) {
+        if (rules[i].sym.len > 0 && rules[i].sym[0] == sym) {
+            float w = rules[i].weight > 0.0 ? rules[i].weight : 1.0;
+            acc += w;
+            if (pick <= acc) return rules[i].replacement;
+        }
+    }
+    return rules[last_idx].replacement;
+}
+
+// Expand an L-system Spec into its rewritten symbol string.
+string expand(Spec spec, int seed = 1, int lod = 0) {
+    int iters = spec.iterations > 0 ? spec.iterations : 3;
+    if (lod > 0) {
+        iters = iters - lod;
+        if (iters < 1) iters = 1;
+    }
+    int limit = spec.max_symbols > 0 ? spec.max_symbols : 24000;
+    math.Rng rng = math.rng(seed * 7919 + 17);
+
+    string cur = spec.axiom.len > 0 ? spec.axiom : "F";
+    for (int gen = 0; gen < iters; gen++) {
+        string[] chunks = make(string[], 0);
+        int produced = 0;
+        for (int i = 0; i < cur.len; i++) {
+            int ch = cur[i];
+            string rep = _pick_rule(ch, spec.rules, rng);
+            if (rep.len > 0) {
+                if (produced + rep.len > limit) break;
+                chunks.push(rep);
+                produced += rep.len;
+            } else {
+                if (produced + 1 > limit) break;
+                chunks.push(cur[i:i + 1]);
+                produced++;
+            }
+        }
+        cur = _join_all(chunks);
+    }
+    return cur;
+}
+
+// ---------------------------------------------------------------------------
+// Stage B: 3D Turtle & Procedural Foliage Geometry Builders
+// ---------------------------------------------------------------------------
+
+struct _Turtle {
+    vec3.Vec3 pos;
+    vec3.Vec3 fwd;       // growth axis (unit)
+    vec3.Vec3 right;     // local X (unit, right x side == fwd)
+    vec3.Vec3 side;      // local Z (unit, fwd x right == side)
+    float     step_len;
+    float     radius;
+    int       depth;
+    bool      has_ring;
+    int       ring_start;
+    int       ring_sides;
+    float     ring_v;
+    bool      moved;     // did this branch emit at least one F?
+    bool      emitted_leaf;
+}
+
+_Turtle _ortho(_Turtle t) {
+    vec3.Vec3 f = t.fwd.normalized();
+    if (f.length2() < 0.000001) f = vec3.up();
+    vec3.Vec3 r = t.right.reject(f);
+    if (r.length2() < 0.000001) r = _perp(f);
+    else r = r.normalized();
+    vec3.Vec3 s = f.cross(r).normalized();
+    return t with { fwd = f, right = r, side = s };
+}
+
+_Turtle _yaw(_Turtle t, float rad) {
+    vec3.Vec3 f = t.fwd.rotated(t.side, rad);
+    vec3.Vec3 r = t.right.rotated(t.side, rad);
+    return _ortho(t with { fwd = f, right = r });
+}
+
+_Turtle _pitch(_Turtle t, float rad) {
+    vec3.Vec3 f = t.fwd.rotated(t.right, rad);
+    vec3.Vec3 s = t.side.rotated(t.right, rad);
+    return _ortho(t with { fwd = f, side = s });
+}
+
+_Turtle _roll(_Turtle t, float rad) {
+    vec3.Vec3 r = t.right.rotated(t.fwd, rad);
+    vec3.Vec3 s = t.side.rotated(t.fwd, rad);
+    return _ortho(t with { right = r, side = s });
+}
+
+// Emit a closed ring of `sides + 1` vertices (duplicated seam for clean UVs) around `pos`.
+int _emit_ring(_MeshAcc acc, vec3.Vec3 pos, vec3.Vec3 right, vec3.Vec3 side,
+               float rad, int sides, float v_uv, RGB color) {
+    int start = acc.verts.len / 12;
+    for (int i = 0; i <= sides; i++) {
+        float u = float(i) / float(sides);
+        float a = u * TAU;
+        vec3.Vec3 radial = right.scale(cos(a)).add(side.scale(sin(a)));
+        vec3.Vec3 p = pos.along(radial, rad);
+        acc.add_vert(p, radial, u, v_uv, color);
+    }
+    return start;
+}
+
+// Stitch two rings of `sides` segments with outward CCW winding (right x side == fwd).
+void _stitch_rings(_MeshAcc acc, int r0, int r1, int sides) {
+    for (int i = 0; i < sides; i++) {
+        int a = r0 + i;
+        int b = r0 + i + 1;
+        int c = r1 + i + 1;
+        int d = r1 + i;
+        acc.add_quad(a, b, c, d);
+    }
+}
+
+// Cap the tip of a branch ring neatly.
+void _cap_ring(_MeshAcc acc, int ring_start, int sides, vec3.Vec3 tip_pos, vec3.Vec3 fwd, RGB color) {
+    int center = acc.add_vert(tip_pos, fwd, 0.5, 0.5, color);
+    for (int i = 0; i < sides; i++) {
+        acc.add_tri(ring_start + i, ring_start + i + 1, center);
+    }
+}
+
+// --- Foliage style 1: Stylized low-poly clump (octahedron or subdivided UV dome) ---
+void _emit_clump(_MeshAcc acc, vec3.Vec3 center, float rad, float flat_y, int detail,
+                 RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    RGB col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
+    float ry = rad * (flat_y > 0.0 ? flat_y : 0.85);
+    float rx = rad * rng.next_range(0.88, 1.14);
+    float rz = rad * rng.next_range(0.88, 1.14);
+    float rot_y = rng.next_range(0.0, TAU);
+    float cy = cos(rot_y);
+    float sy = sin(rot_y);
+
+    int slices = detail <= 0 ? 5 : 7;
+    int stacks = detail <= 0 ? 3 : 4;
+
+    // Emit latitude rings from bottom pole (-1) to top pole (+1)
+    int[] ring_starts = make(int[], 0);
+    for (int st = 0; st <= stacks; st++) {
+        float phi = -1.5707963 + 3.14159265 * (float(st) / float(stacks));
+        float cp = cos(phi);
+        float sp = sin(phi);
+        int rs = acc.verts.len / 12;
+        ring_starts.push(rs);
+        for (int sl = 0; sl <= slices; sl++) {
+            float u = float(sl) / float(slices);
+            float theta = u * TAU;
+            float lx = cp * cos(theta);
+            float ly = sp;
+            float lz = cp * sin(theta);
+            // Subtle organic puff perturbation (periodic at seam sl == slices)
+            float wobble = 1.0;
+            if (st > 0 && st < stacks) {
+                wobble = 1.0 + 0.14 * sin(theta * 2.0 + float(st) * 1.7 + rot_y);
+            }
+            float px = (lx * cy - lz * sy) * rx * wobble;
+            float py = ly * ry * wobble;
+            float pz = (lx * sy + lz * cy) * rz * wobble;
+            vec3.Vec3 p = center.add(vec3.of(px, py, pz));
+            vec3.Vec3 n = vec3.of(px / max(rx, 0.001), py / max(ry, 0.001), pz / max(rz, 0.001)).normalized();
+            // Subtle top-to-bottom canopy ambient occlusion gradient
+            float ao = 0.78 + 0.28 * (sp * 0.5 + 0.5);
+            RGB vc = RGB{clamp(col.r * ao, 0.0, 1.0), clamp(col.g * ao, 0.0, 1.0), clamp(col.b * ao, 0.0, 1.0)};
+            acc.add_vert(p, n, u, float(st) / float(stacks), vc);
+        }
+    }
+    // Note: theta increases CCW from +X to +Z (which is CW when viewed from +Y),
+    // so outward winding is (a, c, b) & (a, d, c).
+    for (int st = 0; st < stacks; st++) {
+        int r0 = ring_starts[st];
+        int r1 = ring_starts[st + 1];
+        for (int sl = 0; sl < slices; sl++) {
+            int a = r0 + sl;
+            int b = r0 + sl + 1;
+            int c = r1 + sl + 1;
+            int d = r1 + sl;
+            if (st > 0) acc.add_tri(a, c, b);
+            if (st < stacks - 1) acc.add_tri(a, d, c);
+        }
+    }
+}
+
+// --- Foliage style 2: Crossed double-sided leaf cards ---
+void _emit_cards(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
+                 float size, int count, RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    int n = count > 0 ? count : 3;
+    float half = size * 0.5;
+    for (int i = 0; i < n; i++) {
+        RGB col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
+        float ang = (float(i) / float(n)) * 3.14159265 + rng.next_range(-0.22, 0.22);
+        float tilt = rng.next_range(-0.35, 0.35);
+        vec3.Vec3 u_axis = right.scale(cos(ang)).add(side.scale(sin(ang))).normalized();
+        vec3.Vec3 v_axis = fwd.scale(cos(tilt)).add(u_axis.cross(fwd).scale(sin(tilt))).normalized();
+
+        vec3.Vec3 off = vec3.of(
+            rng.next_range(-half * 0.3, half * 0.3),
+            rng.next_range(-half * 0.2, half * 0.25),
+            rng.next_range(-half * 0.3, half * 0.3)
+        );
+        vec3.Vec3 c = center.add(off);
+        vec3.Vec3 p0 = c.along(u_axis, -half).along(v_axis, -half);
+        vec3.Vec3 p1 = c.along(u_axis,  half).along(v_axis, -half);
+        vec3.Vec3 p2 = c.along(u_axis,  half).along(v_axis,  half);
+        vec3.Vec3 p3 = c.along(u_axis, -half).along(v_axis,  half);
+        acc.add_double_quad(p0, p1, p2, p3, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, col);
+    }
+}
+
+// --- Foliage style 3: Arching V-folded frond ribbon (palms, ferns, willow curtains) ---
+void _emit_frond(_MeshAcc acc, vec3.Vec3 origin, vec3.Vec3 dir_in, vec3.Vec3 up_hint,
+                 float length, float width, float arch, float droop, int segs,
+                 RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    int n = segs >= 2 ? segs : 5;
+    float flen = length * rng.next_range(0.86, 1.14);
+    float fwid = width * rng.next_range(0.88, 1.12);
+    RGB col0 = _jitter_rgb(c_base, jitter, rng);
+    RGB col1 = _jitter_rgb(c_alt, jitter, rng);
+
+    vec3.Vec3 dir = dir_in.normalized();
+    if (dir.length2() < 0.000001) dir = vec3.of(1.0, 0.0, 0.0);
+    // Lift initial direction by arch
+    dir = dir.along(vec3.up(), arch).normalized();
+
+    vec3.Vec3 pos = origin;
+    float step = flen / float(n);
+
+    vec3.Vec3 prev_l = origin;
+    vec3.Vec3 prev_m = origin;
+    vec3.Vec3 prev_r = origin;
+    float prev_v = 0.0;
+
+    for (int i = 0; i <= n; i++) {
+        float t = float(i) / float(n);
+        // Smooth blade taper: narrow at stem, widest at ~30%, sharp point at tip
+        float profile = sin(t * 3.14159265);
+        profile = pow(max(profile, 0.0), 0.65);
+        if (i == 0) profile = 0.14;
+        if (i == n) profile = 0.0;
+
+        vec3.Vec3 side = dir.cross(vec3.up());
+        if (side.length2() < 0.0001) side = dir.cross(up_hint);
+        if (side.length2() < 0.0001) side = _perp(dir);
+        else side = side.normalized();
+        vec3.Vec3 up = side.cross(dir).normalized();
+
+        float hw = fwid * 0.5 * profile;
+        float v_fold = hw * 0.24; // crisp natural midrib V-fold
+        vec3.Vec3 pm = pos.along(up, v_fold);
+        vec3.Vec3 pl = pos.along(side, -hw);
+        vec3.Vec3 pr = pos.along(side,  hw);
+
+        if (i > 0) {
+            RGB seg_c = _lerp_rgb(col0, col1, t);
+            if (i < n) {
+                // Left blade half + right blade half (both double-sided)
+                acc.add_double_quad(prev_l, prev_m, pm, pl,
+                                    0.0, prev_v, 0.5, prev_v, 0.5, t, 0.0, t, seg_c);
+                acc.add_double_quad(prev_m, prev_r, pr, pm,
+                                    0.5, prev_v, 1.0, prev_v, 1.0, t, 0.5, t, seg_c);
+            } else {
+                // Pointed tip triangles
+                acc.add_double_tri(prev_l, prev_m, pm, 0.0, prev_v, 0.5, prev_v, 0.5, 1.0, seg_c);
+                acc.add_double_tri(prev_m, prev_r, pm, 0.5, prev_v, 1.0, prev_v, 0.5, 1.0, seg_c);
+            }
+        }
+
+        prev_l = pl;
+        prev_m = pm;
+        prev_r = pr;
+        prev_v = t;
+
+        // Advance along curved arc with droop
+        pos = pos.along(dir, step);
+        dir = dir.along(vec3.of(0.0, -1.0, 0.0), droop / float(n)).normalized();
+    }
+}
+
+// --- Foliage style 4: Geometric energy/crystal tip node (octahedron) ---
+void _emit_node(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
+                float size, RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    RGB col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
+    float r = size * rng.next_range(0.8, 1.25);
+    float h = r * 1.35;
+
+    vec3.Vec3 top = center.along(fwd,  h);
+    vec3.Vec3 bot = center.along(fwd, -h * 0.65);
+    vec3.Vec3 p0  = center.along(right,  r);
+    vec3.Vec3 p1  = center.along(side,   r);
+    vec3.Vec3 p2  = center.along(right, -r);
+    vec3.Vec3 p3  = center.along(side,  -r);
+
+    vec3.Vec3[] eq = [p0, p1, p2, p3];
+    for (int i = 0; i < 4; i++) {
+        vec3.Vec3 a = eq[i];
+        vec3.Vec3 b = eq[(i + 1) % 4];
+
+        // Upper pyramid face: (a, b, top) has outward normal (b - a) x (top - a)
+        vec3.Vec3 nu = b.sub(a).cross(top.sub(a)).normalized();
+        int u0 = acc.add_vert(a,   nu, 0.0, 0.0, col);
+        int u1 = acc.add_vert(b,   nu, 1.0, 0.0, col);
+        int u2 = acc.add_vert(top, nu, 0.5, 1.0, col);
+        acc.add_tri(u0, u1, u2);
+
+        // Lower pyramid face: (b, a, bot) has outward normal (a - b) x (bot - b)
+        vec3.Vec3 nl = a.sub(b).cross(bot.sub(b)).normalized();
+        RGB dark = RGB{col.r * 0.72, col.g * 0.72, col.b * 0.72};
+        int l0 = acc.add_vert(b,   nl, 1.0, 0.0, dark);
+        int l1 = acc.add_vert(a,   nl, 0.0, 0.0, dark);
+        int l2 = acc.add_vert(bot, nl, 0.5, 1.0, dark);
+        acc.add_tri(l0, l1, l2);
+    }
+}
+
+// --- Foliage style 5: Smooth domed mushroom cap with underside gills ---
+void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
+               float rad, float height_mul, float skirt, int detail,
+               RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    RGB cap_col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
+    RGB gill_col = RGB{0.88, 0.83, 0.72};
+    float r = rad * rng.next_range(0.85, 1.18);
+    float h = r * (height_mul > 0.0 ? height_mul : 0.62);
+    float sk = skirt > 0.0 ? skirt : 0.14;
+    int sides = detail <= 0 ? 8 : 12;
+    int rings = detail <= 0 ? 3 : 4;
+    float phase = rng.next_range(0.0, TAU);
+
+    int[] rstarts = make(int[], 0);
+    for (int j = 0; j <= rings; j++) {
+        float t = float(j) / float(rings); // 0 = rim, 1 = apex
+        float angle = t * 1.5707963;
+        float rr = r * cos(angle);
+        float yy = h * sin(angle) - r * sk * (1.0 - t);
+        int rs = acc.verts.len / 12;
+        rstarts.push(rs);
+        for (int i = 0; i <= sides; i++) {
+            float u = float(i) / float(sides);
+            float a = u * TAU;
+            float wave = (j == 0) ? (1.0 + 0.06 * sin(a * 5.0 + phase)) : 1.0;
+            vec3.Vec3 radial = right.scale(cos(a)).add(side.scale(sin(a)));
+            vec3.Vec3 p = center.along(radial, rr * wave).along(fwd, yy);
+            vec3.Vec3 n = radial.scale(cos(angle)).add(fwd.scale(sin(angle) + 0.25)).normalized();
+            float shade = 0.82 + 0.22 * t;
+            RGB vc = RGB{clamp(cap_col.r * shade, 0.0, 1.0), clamp(cap_col.g * shade, 0.0, 1.0), clamp(cap_col.b * shade, 0.0, 1.0)};
+            acc.add_vert(p, n, u, t, vc);
+        }
+    }
+    // Outer dome (right x side == fwd -> outward quad winding matches _stitch_rings!)
+    for (int j = 0; j < rings; j++) {
+        _stitch_rings(acc, rstarts[j], rstarts[j + 1], sides);
+    }
+    // Underside gills cone closing from rim back to stem attachment
+    vec3.Vec3 under_center = center.along(fwd, -r * sk * 0.25);
+    int g_rim = acc.verts.len / 12;
+    for (int i = 0; i <= sides; i++) {
+        float u = float(i) / float(sides);
+        float a = u * TAU;
+        float wave = 1.0 + 0.06 * sin(a * 5.0 + phase);
+        vec3.Vec3 radial = right.scale(cos(a)).add(side.scale(sin(a)));
+        vec3.Vec3 p = center.along(radial, r * wave).along(fwd, -r * sk);
+        acc.add_vert(p, fwd.negated(), u, 0.0, gill_col);
+    }
+    int g_mid = acc.add_vert(under_center, fwd.negated(), 0.5, 1.0, RGB{0.72, 0.66, 0.55});
+    for (int i = 0; i < sides; i++) {
+        // Reversed winding so underside faces -fwd
+        acc.add_tri(g_rim + i + 1, g_rim + i, g_mid);
+    }
+}
+
+// Emit foliage at a turtle pose (single L or whorl W).
+int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
+                  RGB c_base, RGB c_alt, math.Rng rng) {
+    if (spec.leaf_style == .None) return 0;
+
+    float lod_scale = lod == 0 ? 1.0 : (lod == 1 ? 1.18 : 1.35);
+    float size = (spec.leaf_size > 0.0 ? spec.leaf_size : 0.55) * lod_scale;
+    int count = spec.leaf_count > 0 ? spec.leaf_count : 1;
+    if (lod >= 2 && count > 2 && !whorl) count = _imax(1, count / 2);
+    int detail = spec.leaf_detail > 0 ? spec.leaf_detail : 1;
+    if (lod >= 2) detail = 0;
+
+    int emitted = 0;
+    switch (spec.leaf_style) {
+        case .Clump:
+            int n = whorl ? _imax(count, 4) : count;
+            for (int i = 0; i < n; i++) {
+                vec3.Vec3 offset = vec3.zero();
+                if (whorl) {
+                    float a = (float(i) / float(n)) * TAU + rng.next_range(-0.2, 0.2);
+                    vec3.Vec3 dir = t.right.scale(cos(a)).add(t.side.scale(sin(a)));
+                    offset = dir.scale(size * 0.65);
+                } else if (i > 0) {
+                    offset = vec3.of(
+                        rng.next_range(-size * 0.48, size * 0.48),
+                        rng.next_range(-size * 0.28, size * 0.35),
+                        rng.next_range(-size * 0.48, size * 0.48)
+                    );
+                }
+                float r = size * rng.next_range(0.76, 1.18);
+                _emit_clump(acc, t.pos.add(offset), r, spec.leaf_flatness, detail,
+                            c_base, c_alt, spec.color_jitter, rng);
+                emitted++;
+            }
+
+        case .Cards:
+            int n = whorl ? _imax(count, 4) : _imax(count, 2);
+            _emit_cards(acc, t.pos, t.fwd, t.right, t.side, size, n,
+                        c_base, c_alt, spec.color_jitter, rng);
+            emitted += n;
+
+        case .Fronds:
+            float flen = (spec.frond_len > 0.0 ? spec.frond_len : size * 2.4) * (lod >= 2 ? 1.08 : 1.0);
+            float fwid = (spec.frond_width > 0.0 ? spec.frond_width : size * 0.55) * lod_scale;
+            int segs = detail <= 0 ? 3 : _imax(4, detail * 5);
+            if (whorl) {
+                int n = _imax(count, 6);
+                if (lod >= 2) n = _imax(5, n - 2);
+                for (int i = 0; i < n; i++) {
+                    float a = (float(i) / float(n)) * TAU + rng.next_range(-0.14, 0.14);
+                    vec3.Vec3 radial = t.right.scale(cos(a)).add(t.side.scale(sin(a)));
+                    float arch = spec.frond_arch + rng.next_range(-0.14, 0.18);
+                    _emit_frond(acc, t.pos, radial, t.fwd, flen, fwid, arch, spec.frond_droop,
+                                segs, c_base, c_alt, spec.color_jitter, rng);
+                    emitted++;
+                }
+            } else {
+                int n = count > 0 ? count : 1;
+                for (int i = 0; i < n; i++) {
+                    vec3.Vec3 dir = t.fwd;
+                    if (n > 1) {
+                        float a = (float(i) / float(n)) * TAU + rng.next_range(-0.3, 0.3);
+                        dir = t.fwd.scale(0.65).add(t.right.scale(cos(a) * 0.45)).add(t.side.scale(sin(a) * 0.45)).normalized();
+                    }
+                    _emit_frond(acc, t.pos, dir, t.side, flen, fwid, spec.frond_arch, spec.frond_droop,
+                                segs, c_base, c_alt, spec.color_jitter, rng);
+                    emitted++;
+                }
+            }
+
+        case .Nodes:
+            _emit_node(acc, t.pos, t.fwd, t.right, t.side, size, c_base, c_alt, spec.color_jitter, rng);
+            emitted++;
+
+        case .Caps:
+            _emit_cap(acc, t.pos, t.fwd, t.right, t.side, size, spec.cap_height, spec.cap_skirt,
+                      detail, c_base, c_alt, spec.color_jitter, rng);
+            emitted++;
+
+        default:
+            return 0;
+    }
+    return emitted;
+}
+
+// ---------------------------------------------------------------------------
+// Main generator: Spec + seed + lod -> Plant
+// ---------------------------------------------------------------------------
+
+Plant generate(Spec spec, int seed = 1, int lod = 0) {
+    string prog = expand(spec, seed, lod);
+    math.Rng rng = math.rng(seed * 104729 + 31337);
+
+    float step0      = spec.step_len > 0.0 ? spec.step_len : 0.85;
+    float len_dec    = spec.len_decay > 0.0 ? spec.len_decay : 0.78;
+    float step_dec   = spec.step_decay > 0.0 ? spec.step_decay : 1.0;
+    float rad0       = spec.radius > 0.0 ? spec.radius : 0.18;
+    float rad_dec    = spec.radius_decay > 0.0 ? spec.radius_decay : 0.70;
+    float taper      = spec.taper > 0.0 ? spec.taper : 0.86;
+    float min_rad    = spec.min_radius > 0.0 ? spec.min_radius : 0.015;
+    float base_ang   = (spec.angle > 0.0 ? spec.angle : 28.0) * _DEG2RAD;
+    float uv_scale   = spec.uv_scale > 0.0 ? spec.uv_scale : 1.0;
+    float root_flare = spec.root_flare > 0.0 ? spec.root_flare : 1.0;
+    int   sides0     = spec.trunk_sides > 0 ? spec.trunk_sides : 6;
+    int   min_sides  = spec.min_sides > 0 ? spec.min_sides : 3;
+    if (lod == 1 && sides0 > 4) sides0--;
+    if (lod >= 2) sides0 = _imin(sides0, 4);
+    if (min_sides < 3) min_sides = 3;
+
+    vec3.Vec3 trop_dir = spec.tropism_dir.length2() > 0.0001 ? spec.tropism_dir.normalized() : vec3.up();
+
+    RGB wood_base = _hex_rgb(spec.wood_color != 0 ? spec.wood_color : 0x5A3D28);
+    RGB wood_tip  = _hex_rgb(spec.wood_tip_color != 0 ? spec.wood_tip_color : (spec.wood_color != 0 ? spec.wood_color : 0x7A5A40));
+    RGB leaf_base = _hex_rgb(spec.leaf_color != 0 ? spec.leaf_color : 0x2F702D);
+    RGB leaf_alt  = _hex_rgb(spec.leaf_color_alt != 0 ? spec.leaf_color_alt : (spec.leaf_color != 0 ? spec.leaf_color : 0x569638));
+
+    _MeshAcc wood_acc = _MeshAcc{};
+    _MeshAcc leaf_acc = _MeshAcc{};
+    Segment[] segs = make(Segment[], 0);
+    Tip[] tips = make(Tip[], 0);
+    Collider[] cols = make(Collider[], 0);
+
+    // Initial turtle frame (right x side == fwd)
+    vec3.Vec3 init_fwd   = spec.start_down ? vec3.of(0.0, -1.0, 0.0) : vec3.of(0.0, 1.0, 0.0);
+    vec3.Vec3 init_right = vec3.of(1.0, 0.0, 0.0);
+    vec3.Vec3 init_side  = init_fwd.cross(init_right).normalized();
+    _Turtle cur = _Turtle{
+        .pos        = vec3.of(0.0, spec.start_y, 0.0),
+        .fwd        = init_fwd,
+        .right      = init_right,
+        .side       = init_side,
+        .step_len   = step0,
+        .radius     = rad0,
+        .depth      = 0,
+        .has_ring   = false,
+        .ring_start = 0,
+        .ring_sides = sides0,
+        .ring_v     = 0.0,
+        .moved      = false,
+        .emitted_leaf = false,
+    };
+    // Give each seed a unique overall orientation around Y
+    cur = _roll(cur, rng.next_range(0.0, TAU));
+
+    _Turtle[] stack = make(_Turtle[], 0);
+    int total_leaves = 0;
+
+    for (int i = 0; i < prog.len; i++) {
+        int ch = prog[i];
+
+        if (ch == 70) { // 'F' — forward + emit wood tube segment
+            float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
+            float dist = cur.step_len * jlen;
+            float r0 = max(cur.radius, min_rad);
+            float r1 = max(r0 * taper, min_rad);
+            int sides = _imax(min_sides, sides0 - cur.depth);
+
+            float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
+            RGB c0 = _lerp_rgb(wood_base, wood_tip, depth_t);
+            RGB c1 = _lerp_rgb(wood_base, wood_tip, clamp(depth_t + 0.12, 0.0, 1.0));
+
+            vec3.Vec3 next_pos = cur.pos.along(cur.fwd, dist);
+
+            int start_ring = cur.ring_start;
+            float v0 = cur.ring_v;
+            if (!cur.has_ring || cur.ring_sides != sides) {
+                float base_r = (segs.len == 0 && cur.depth == 0) ? r0 * root_flare : r0;
+                start_ring = _emit_ring(wood_acc, cur.pos, cur.right, cur.side, base_r, sides, v0, c0);
+            }
+
+            // Bend forward direction slightly by tropism & gravity for smooth curved ring alignment
+            vec3.Vec3 next_fwd = cur.fwd;
+            if (spec.tropism != 0.0) {
+                next_fwd = next_fwd.along(trop_dir, spec.tropism).normalized();
+            }
+            if (spec.gravity != 0.0) {
+                float g = spec.gravity * (1.0 + float(cur.depth) * spec.gravity_depth_scale);
+                next_fwd = next_fwd.along(vec3.of(0.0, -1.0, 0.0), g).normalized();
+            }
+
+            _Turtle nxt = _ortho(cur with { fwd = next_fwd });
+            float v1 = v0 + dist * uv_scale;
+            int end_ring = _emit_ring(wood_acc, next_pos, nxt.right, nxt.side, r1, sides, v1, c1);
+            _stitch_rings(wood_acc, start_ring, end_ring, sides);
+
+            segs.push(Segment{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1, .depth = cur.depth});
+            if (cur.depth <= spec.collider_max_depth) {
+                cols.push(Collider{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1});
+            }
+
+            cur = nxt with {
+                pos        = next_pos,
+                radius     = r1,
+                step_len   = cur.step_len * step_dec,
+                has_ring   = true,
+                ring_start = end_ring,
+                ring_sides = sides,
+                ring_v     = v1,
+                moved      = true,
+                emitted_leaf = false,
+            };
+
+        } else if (ch == 102) { // 'f' — move forward without wood
+            float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
+            cur = cur with {
+                pos      = cur.pos.along(cur.fwd, cur.step_len * jlen),
+                has_ring = false,
+            };
+
+        } else if (ch == 43) { // '+' yaw left
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _yaw(cur, a);
+        } else if (ch == 45) { // '-' yaw right
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _yaw(cur, -a);
+        } else if (ch == 38) { // '&' pitch down
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _pitch(cur, a);
+        } else if (ch == 94) { // '^' pitch up
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _pitch(cur, -a);
+        } else if (ch == 92) { // '\' roll cw
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _roll(cur, a);
+        } else if (ch == 47) { // '/' roll ccw
+            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
+            cur = _roll(cur, -a);
+        } else if (ch == 124) { // '|' turn 180
+            cur = _yaw(cur, 3.14159265);
+        } else if (ch == 126) { // '~' organic 3D wiggle
+            float w = base_ang * 0.45;
+            cur = _yaw(cur, rng.next_range(-w, w));
+            cur = _pitch(cur, rng.next_range(-w, w));
+            cur = _roll(cur, rng.next_range(-0.6, 0.6));
+
+        } else if (ch == 33) { // '!' shrink radius
+            cur = cur with { radius = max(cur.radius * taper, min_rad) };
+        } else if (ch == 34) { // '"' shrink step length
+            cur = cur with { step_len = cur.step_len * len_dec };
+
+        } else if (ch == 91) { // '[' push branch
+            stack.push(cur);
+            cur = cur with {
+                step_len     = cur.step_len * len_dec,
+                radius       = max(cur.radius * rad_dec, min_rad),
+                depth        = cur.depth + 1,
+                has_ring     = false,
+                moved        = false,
+                emitted_leaf = false,
+            };
+
+        } else if (ch == 93) { // ']' pop branch
+            if (cur.moved) {
+                if (cur.has_ring) {
+                    float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
+                    _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+                }
+                tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
+                if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {
+                    total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
+                }
+            }
+            if (stack.len > 0) {
+                cur = stack.pop();
+            }
+
+        } else if (ch == 76) { // 'L' emit foliage
+            total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
+            tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
+            cur = cur with { emitted_leaf = true };
+
+        } else if (ch == 87) { // 'W' emit radial whorl
+            total_leaves += _emit_foliage(leaf_acc, spec, cur, true, lod, leaf_base, leaf_alt, rng);
+            tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
+            cur = cur with { emitted_leaf = true };
+        }
+    }
+
+    // Close the main stem tip if it moved
+    if (cur.moved) {
+        if (cur.has_ring) {
+            float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
+            _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+        }
+        tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
+        if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {
+            total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
+        }
+    }
+
+    // Merge bounds across wood & leaves
+    vec3.Vec3 bmin = vec3.zero();
+    vec3.Vec3 bmax = vec3.zero();
+    bool has_b = false;
+    if (wood_acc.has_bounds) {
+        bmin = wood_acc.bmin; bmax = wood_acc.bmax; has_b = true;
+    }
+    if (leaf_acc.has_bounds) {
+        if (!has_b) {
+            bmin = leaf_acc.bmin; bmax = leaf_acc.bmax;
+        } else {
+            if (leaf_acc.bmin.x < bmin.x) bmin = bmin with { x = leaf_acc.bmin.x };
+            if (leaf_acc.bmin.y < bmin.y) bmin = bmin with { y = leaf_acc.bmin.y };
+            if (leaf_acc.bmin.z < bmin.z) bmin = bmin with { z = leaf_acc.bmin.z };
+            if (leaf_acc.bmax.x > bmax.x) bmax = bmax with { x = leaf_acc.bmax.x };
+            if (leaf_acc.bmax.y > bmax.y) bmax = bmax with { y = leaf_acc.bmax.y };
+            if (leaf_acc.bmax.z > bmax.z) bmax = bmax with { z = leaf_acc.bmax.z };
+        }
+    }
+
+    float horiz_x = max(abs(bmin.x), abs(bmax.x));
+    float horiz_z = max(abs(bmin.z), abs(bmax.z));
+
+    return Plant{
+        .species      = spec.name.len > 0 ? spec.name : "custom",
+        .seed         = seed,
+        .lod          = lod,
+        .wood         = wood_acc.finish(),
+        .leaves       = leaf_acc.finish(),
+        .segments     = segs,
+        .tips         = tips,
+        .colliders    = cols,
+        .bounds_min   = bmin,
+        .bounds_max   = bmax,
+        .height       = bmax.y - bmin.y,
+        .radius       = sqrt(horiz_x * horiz_x + horiz_z * horiz_z),
+        .branch_count = segs.len,
+        .leaf_count   = total_leaves,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Built-in Species Specs (customizable before passing to generate())
+// ---------------------------------------------------------------------------
+
+Spec oak_spec() {
+    return Spec{
+        .name           = "oak",
+        .axiom          = "FFX",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[&+FX][\\^-FX][/&FX]~FX", .weight = 0.55},
+            Rule{.sym = "X", .replacement = "[\\+FX][/-FX][^FX]~FL",  .weight = 0.30},
+            Rule{.sym = "X", .replacement = "[&+FX][^-FX]FL",          .weight = 0.15},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.95,
+        .len_decay      = 0.78,
+        .step_decay     = 0.93,
+        .radius         = 0.28,
+        .radius_decay   = 0.68,
+        .taper          = 0.85,
+        .min_radius     = 0.025,
+        .angle          = 34.0,
+        .angle_jitter   = 0.26,
+        .len_jitter     = 0.18,
+        .tropism        = 0.14,
+        .trunk_sides    = 6,
+        .min_sides      = 3,
+        .uv_scale       = 0.8,
+        .root_flare     = 1.55,
+        .wood_color     = 0x563925,
+        .wood_tip_color = 0x76553B,
+        .leaf_color     = 0x2B6A2B,
+        .leaf_color_alt = 0x529234,
+        .color_jitter   = 0.09,
+        .leaf_style     = .Clump,
+        .leaf_min_depth = 1,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.76,
+        .leaf_count     = 3,
+        .leaf_detail    = 1,
+        .leaf_flatness  = 0.78,
+        .frond_len      = 0.9,
+        .frond_width    = 0.35,
+        .frond_arch     = 0.2,
+        .frond_droop    = 0.5,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec birch_spec() {
+    return Spec{
+        .name           = "birch",
+        .axiom          = "FFFX",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[\\+FX][/-FX]F[&X]~X", .weight = 0.60},
+            Rule{.sym = "X", .replacement = "[&+FX][^-FX]~FX",      .weight = 0.40},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.88,
+        .len_decay      = 0.76,
+        .step_decay     = 0.94,
+        .radius         = 0.16,
+        .radius_decay   = 0.66,
+        .taper          = 0.86,
+        .min_radius     = 0.018,
+        .angle          = 25.0,
+        .angle_jitter   = 0.24,
+        .len_jitter     = 0.16,
+        .tropism        = 0.22,
+        .trunk_sides    = 6,
+        .min_sides      = 3,
+        .uv_scale       = 0.9,
+        .root_flare     = 1.28,
+        .wood_color     = 0xE2DFD6,
+        .wood_tip_color = 0x8F8A7E,
+        .leaf_color     = 0x5CA438,
+        .leaf_color_alt = 0x94C848,
+        .color_jitter   = 0.08,
+        .leaf_style     = .Clump,
+        .leaf_min_depth = 1,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.52,
+        .leaf_count     = 2,
+        .leaf_detail    = 1,
+        .leaf_flatness  = 0.82,
+        .frond_len      = 0.75,
+        .frond_width    = 0.28,
+        .frond_arch     = 0.15,
+        .frond_droop    = 0.45,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec pine_spec() {
+    return Spec{
+        .name           = "pine",
+        .axiom          = "FF!A",
+        .rules          = [
+            // Monopodial trunk with 4-way radial whorls of pitched-down boughs
+            Rule{.sym = "A", .replacement = "[&B][\\&B][\\\\&B][\\/&B]\"!FA",   .weight = 0.65},
+            Rule{.sym = "A", .replacement = "[&+B][&-B][\\&B][/&B]\"!FA",        .weight = 0.35},
+            Rule{.sym = "B", .replacement = "F[+FL][-FL]FL",                     .weight = 0.70},
+            Rule{.sym = "B", .replacement = "F[+L][-L]FL",                       .weight = 0.30},
+        ],
+        .iterations     = 4,
+        .step_len       = 0.92,
+        .len_decay      = 0.86,
+        .step_decay     = 0.96,
+        .radius         = 0.22,
+        .radius_decay   = 0.58,
+        .taper          = 0.87,
+        .min_radius     = 0.02,
+        .angle          = 64.0,
+        .angle_jitter   = 0.14,
+        .len_jitter     = 0.12,
+        .tropism        = 0.06,
+        .gravity        = 0.08,
+        .gravity_depth_scale = 0.4,
+        .trunk_sides    = 6,
+        .min_sides      = 3,
+        .uv_scale       = 0.85,
+        .root_flare     = 1.4,
+        .wood_color     = 0x4E3422,
+        .wood_tip_color = 0x624530,
+        .leaf_color     = 0x1B4B29,
+        .leaf_color_alt = 0x2E6B3A,
+        .color_jitter   = 0.07,
+        .leaf_style     = .Clump,
+        .leaf_min_depth = 1,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.58,
+        .leaf_count     = 2,
+        .leaf_detail    = 0,
+        .leaf_flatness  = 0.52,
+        .frond_len      = 0.85,
+        .frond_width    = 0.36,
+        .frond_arch     = 0.05,
+        .frond_droop    = 0.4,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec palm_spec() {
+    return Spec{
+        .name           = "palm",
+        .axiom          = "T",
+        .rules          = [
+            Rule{.sym = "T", .replacement = "F~+F~F~F~-F~F~W", .weight = 0.6},
+            Rule{.sym = "T", .replacement = "F~&F~F~^F~F~F~W", .weight = 0.4},
+        ],
+        .iterations     = 1,
+        .step_len       = 0.88,
+        .len_decay      = 0.92,
+        .step_decay     = 0.97,
+        .radius         = 0.22,
+        .radius_decay   = 0.85,
+        .taper          = 0.92,
+        .min_radius     = 0.08,
+        .angle          = 12.0,
+        .angle_jitter   = 0.35,
+        .len_jitter     = 0.10,
+        .tropism        = 0.14,
+        .trunk_sides    = 7,
+        .min_sides      = 5,
+        .uv_scale       = 1.2,
+        .root_flare     = 1.48,
+        .wood_color     = 0x7A5C42,
+        .wood_tip_color = 0x5E4834,
+        .leaf_color     = 0x35822B,
+        .leaf_color_alt = 0x6AA838,
+        .color_jitter   = 0.08,
+        .leaf_style     = .Fronds,
+        .leaf_min_depth = 0,
+        .leaves_at_tips = false,
+        .leaf_size      = 0.95,
+        .leaf_count     = 10,
+        .leaf_detail    = 1,
+        .frond_len      = 2.6,
+        .frond_width    = 0.56,
+        .frond_arch     = 0.58,
+        .frond_droop    = 1.15,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec willow_spec() {
+    return Spec{
+        .name           = "willow",
+        .axiom          = "FFX",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[&+FX][\\^-FX][/&FX]~FY", .weight = 0.65},
+            Rule{.sym = "X", .replacement = "[\\+FX][/-FX]~FY",         .weight = 0.35},
+            Rule{.sym = "Y", .replacement = "[+FL][-FL]~FL",            .weight = 1.0},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.85,
+        .len_decay      = 0.80,
+        .step_decay     = 0.94,
+        .radius         = 0.27,
+        .radius_decay   = 0.68,
+        .taper          = 0.86,
+        .min_radius     = 0.02,
+        .angle          = 35.0,
+        .angle_jitter   = 0.24,
+        .len_jitter     = 0.16,
+        .tropism        = 0.16,
+        .gravity        = 0.12,
+        .gravity_depth_scale = 2.1,
+        .trunk_sides    = 6,
+        .min_sides      = 3,
+        .uv_scale       = 0.85,
+        .root_flare     = 1.5,
+        .wood_color     = 0x524234,
+        .wood_tip_color = 0x6E5D46,
+        .leaf_color     = 0x568A38,
+        .leaf_color_alt = 0x86B44C,
+        .color_jitter   = 0.09,
+        .leaf_style     = .Fronds,
+        .leaf_min_depth = 2,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.72,
+        .leaf_count     = 2,
+        .leaf_detail    = 1,
+        .frond_len      = 1.65,
+        .frond_width    = 0.22,
+        .frond_arch     = -0.45,
+        .frond_droop    = 1.35,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec bush_spec() {
+    return Spec{
+        .name           = "bush",
+        .axiom          = "[+X][-X][&X][^X][\\+X]",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "F[+X][-X]&XL",  .weight = 0.6},
+            Rule{.sym = "X", .replacement = "F[\\+X][/-X]L", .weight = 0.4},
+        ],
+        .iterations     = 2,
+        .step_len       = 0.46,
+        .len_decay      = 0.78,
+        .step_decay     = 0.92,
+        .radius         = 0.06,
+        .radius_decay   = 0.72,
+        .taper          = 0.84,
+        .min_radius     = 0.014,
+        .angle          = 36.0,
+        .angle_jitter   = 0.30,
+        .len_jitter     = 0.22,
+        .tropism        = 0.12,
+        .trunk_sides    = 4,
+        .min_sides      = 3,
+        .uv_scale       = 1.2,
+        .root_flare     = 1.15,
+        .wood_color     = 0x4A3524,
+        .wood_tip_color = 0x624A34,
+        .leaf_color     = 0x2B6A26,
+        .leaf_color_alt = 0x529230,
+        .color_jitter   = 0.10,
+        .leaf_style     = .Clump,
+        .leaf_min_depth = 1,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.44,
+        .leaf_count     = 2,
+        .leaf_detail    = 0,
+        .leaf_flatness  = 0.82,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec fern_spec() {
+    return Spec{
+        .name           = "fern",
+        .axiom          = "FW",
+        .rules          = [],
+        .iterations     = 1,
+        .step_len       = 0.08,
+        .len_decay      = 0.9,
+        .step_decay     = 1.0,
+        .radius         = 0.04,
+        .radius_decay   = 0.8,
+        .taper          = 0.8,
+        .min_radius     = 0.02,
+        .angle          = 18.0,
+        .angle_jitter   = 0.2,
+        .len_jitter     = 0.1,
+        .trunk_sides    = 4,
+        .min_sides      = 3,
+        .uv_scale       = 1.0,
+        .wood_color     = 0x355824,
+        .wood_tip_color = 0x45702C,
+        .leaf_color     = 0x297226,
+        .leaf_color_alt = 0x58A638,
+        .color_jitter   = 0.08,
+        .leaf_style     = .Fronds,
+        .leaf_min_depth = 0,
+        .leaves_at_tips = false,
+        .leaf_size      = 0.65,
+        .leaf_count     = 9,
+        .leaf_detail    = 1,
+        .frond_len      = 1.35,
+        .frond_width    = 0.34,
+        .frond_arch     = 0.52,
+        .frond_droop    = 0.95,
+        .collider_max_depth = -1,
+    };
+}
+
+Spec dead_tree_spec() {
+    return Spec{
+        .name           = "dead_tree",
+        .axiom          = "FF~X",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[&+~FX][\\^-~FX]~FX", .weight = 0.50},
+            Rule{.sym = "X", .replacement = "[\\+~FX][/-~FX]~F",   .weight = 0.35},
+            Rule{.sym = "X", .replacement = "[&~FX]~F",            .weight = 0.15},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.90,
+        .len_decay      = 0.78,
+        .step_decay     = 0.92,
+        .radius         = 0.24,
+        .radius_decay   = 0.65,
+        .taper          = 0.82,
+        .min_radius     = 0.012,
+        .angle          = 36.0,
+        .angle_jitter   = 0.42,
+        .len_jitter     = 0.25,
+        .tropism        = 0.05,
+        .gravity        = 0.04,
+        .gravity_depth_scale = 0.5,
+        .trunk_sides    = 6,
+        .min_sides      = 3,
+        .uv_scale       = 0.9,
+        .root_flare     = 1.55,
+        .wood_color     = 0x463E38,
+        .wood_tip_color = 0x6E655E,
+        .leaf_style     = .None,
+        .collider_max_depth = 1,
+    };
+}
+
+Spec coral_spec() {
+    return Spec{
+        .name           = "coral",
+        .axiom          = "FX",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[+FX][-FX][&FX]",    .weight = 0.55},
+            Rule{.sym = "X", .replacement = "[\\+FX][/-FX][^FX]", .weight = 0.45},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.42,
+        .len_decay      = 0.82,
+        .step_decay     = 0.95,
+        .radius         = 0.11,
+        .radius_decay   = 0.78,
+        .taper          = 0.90,
+        .min_radius     = 0.042,
+        .angle          = 28.0,
+        .angle_jitter   = 0.28,
+        .len_jitter     = 0.18,
+        .tropism        = 0.20,
+        .trunk_sides    = 6,
+        .min_sides      = 4,
+        .uv_scale       = 1.4,
+        .root_flare     = 1.35,
+        .wood_color     = 0xE24C34,
+        .wood_tip_color = 0xFF9EB4,
+        .leaf_color     = 0xFFD4A0,
+        .leaf_color_alt = 0xFF88B0,
+        .color_jitter   = 0.08,
+        .leaf_style     = .None,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec mushroom_spec() {
+    return Spec{
+        .name           = "mushroom",
+        .axiom          = "M",
+        .rules          = [
+            Rule{.sym = "M", .replacement = "[~F~F~FL][+~f&~F~FL][\\-~f^~F~FL][/-~f&~FL]", .weight = 0.6},
+            Rule{.sym = "M", .replacement = "[~F~F~FL][\\+~f&~F~FL][/-~f&~FL]",            .weight = 0.4},
+        ],
+        .iterations     = 1,
+        .step_len       = 0.62,
+        .len_decay      = 0.82,
+        .step_decay     = 0.95,
+        .radius         = 0.17,
+        .radius_decay   = 0.74,
+        .taper          = 0.88,
+        .min_radius     = 0.06,
+        .angle          = 26.0,
+        .angle_jitter   = 0.30,
+        .len_jitter     = 0.16,
+        .tropism        = 0.26,
+        .trunk_sides    = 7,
+        .min_sides      = 5,
+        .uv_scale       = 1.0,
+        .root_flare     = 1.35,
+        .wood_color     = 0xD6CBB4,
+        .wood_tip_color = 0xEFE6D2,
+        .leaf_color     = 0xC83024,
+        .leaf_color_alt = 0xE86228,
+        .color_jitter   = 0.09,
+        .leaf_style     = .Caps,
+        .leaf_min_depth = 0,
+        .leaves_at_tips = false,
+        .leaf_size      = 0.74,
+        .leaf_count     = 1,
+        .leaf_detail    = 1,
+        .cap_height     = 0.58,
+        .cap_skirt      = 0.14,
+        .collider_max_depth = 1,
+    };
+}
+
+Spec cyber_tree_spec() {
+    return Spec{
+        .name           = "cyber_tree",
+        .axiom          = "FFX",
+        .rules          = [
+            Rule{.sym = "X", .replacement = "[+FX][-FX][&FX][^FX]FL", .weight = 0.55},
+            Rule{.sym = "X", .replacement = "[\\+FX][/-FX]FL",        .weight = 0.45},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.88,
+        .len_decay      = 0.74,
+        .step_decay     = 0.92,
+        .radius         = 0.16,
+        .radius_decay   = 0.70,
+        .taper          = 0.88,
+        .min_radius     = 0.025,
+        .angle          = 45.0,
+        .angle_jitter   = 0.05,
+        .len_jitter     = 0.06,
+        .tropism        = 0.08,
+        .trunk_sides    = 4,
+        .min_sides      = 4,
+        .uv_scale       = 1.0,
+        .root_flare     = 1.35,
+        .wood_color     = 0x202A3A,
+        .wood_tip_color = 0x365070,
+        .leaf_color     = 0x16F2FF,
+        .leaf_color_alt = 0xFF28B8,
+        .color_jitter   = 0.06,
+        .leaf_style     = .Nodes,
+        .leaf_min_depth = 1,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.24,
+        .leaf_count     = 1,
+        .leaf_detail    = 0,
+        .collider_max_depth = 0,
+    };
+}
+
+Spec vine_spec() {
+    return Spec{
+        .name           = "vine",
+        .axiom          = "V",
+        .rules          = [
+            Rule{.sym = "V", .replacement = "F[+L][-L]~F[\\+L][/-L]~V", .weight = 0.65},
+            Rule{.sym = "V", .replacement = "F[+L]~F[-L]~V",            .weight = 0.35},
+        ],
+        .iterations     = 4,
+        .step_len       = 0.36,
+        .len_decay      = 0.88,
+        .step_decay     = 0.98,
+        .radius         = 0.032,
+        .radius_decay   = 0.75,
+        .taper          = 0.94,
+        .min_radius     = 0.012,
+        .angle          = 24.0,
+        .angle_jitter   = 0.35,
+        .len_jitter     = 0.14,
+        .tropism        = 0.12,
+        .trunk_sides    = 4,
+        .min_sides      = 3,
+        .uv_scale       = 1.4,
+        .wood_color     = 0x345824,
+        .wood_tip_color = 0x4E7E2E,
+        .leaf_color     = 0x2D762A,
+        .leaf_color_alt = 0x58A43C,
+        .color_jitter   = 0.09,
+        .leaf_style     = .Cards,
+        .leaf_min_depth = 0,
+        .leaves_at_tips = true,
+        .leaf_size      = 0.38,
+        .leaf_count     = 2,
+        .leaf_detail    = 1,
+        .collider_max_depth = -1,
+    };
+}
+
+Spec lightning_spec() {
+    return Spec{
+        .name           = "lightning",
+        .axiom          = "Z",
+        .rules          = [
+            Rule{.sym = "Z", .replacement = "F~[+~F~F]F~[-~F]Z", .weight = 0.55},
+            Rule{.sym = "Z", .replacement = "F~[&~F]F~[\\-~F~F]Z", .weight = 0.45},
+        ],
+        .iterations     = 3,
+        .step_len       = 0.68,
+        .len_decay      = 0.76,
+        .step_decay     = 0.96,
+        .radius         = 0.065,
+        .radius_decay   = 0.60,
+        .taper          = 0.90,
+        .min_radius     = 0.012,
+        .angle          = 28.0,
+        .angle_jitter   = 0.45,
+        .len_jitter     = 0.28,
+        .tropism        = 0.18,
+        .tropism_dir    = vec3.of(0.0, -1.0, 0.0),
+        .trunk_sides    = 4,
+        .min_sides      = 3,
+        .uv_scale       = 1.0,
+        .start_down     = true,
+        .start_y        = 6.0,
+        .wood_color     = 0xB8E6FF,
+        .wood_tip_color = 0xFFFFFF,
+        .leaf_style     = .None,
+        .collider_max_depth = -1,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Direct species constructors, catalog & forest variant helper
+// ---------------------------------------------------------------------------
+
+Plant oak(int seed = 1, int lod = 0)        { return generate(oak_spec(), seed, lod); }
+Plant birch(int seed = 1, int lod = 0)      { return generate(birch_spec(), seed, lod); }
+Plant pine(int seed = 1, int lod = 0)       { return generate(pine_spec(), seed, lod); }
+Plant palm(int seed = 1, int lod = 0)       { return generate(palm_spec(), seed, lod); }
+Plant willow(int seed = 1, int lod = 0)     { return generate(willow_spec(), seed, lod); }
+Plant bush(int seed = 1, int lod = 0)       { return generate(bush_spec(), seed, lod); }
+Plant fern(int seed = 1, int lod = 0)       { return generate(fern_spec(), seed, lod); }
+Plant dead_tree(int seed = 1, int lod = 0)  { return generate(dead_tree_spec(), seed, lod); }
+Plant coral(int seed = 1, int lod = 0)      { return generate(coral_spec(), seed, lod); }
+Plant mushroom(int seed = 1, int lod = 0)   { return generate(mushroom_spec(), seed, lod); }
+Plant cyber_tree(int seed = 1, int lod = 0) { return generate(cyber_tree_spec(), seed, lod); }
+Plant vine(int seed = 1, int lod = 0)       { return generate(vine_spec(), seed, lod); }
+Plant lightning(int seed = 1, int lod = 0)  { return generate(lightning_spec(), seed, lod); }
+
+string[] species_names() {
+    return [
+        "oak", "birch", "pine", "palm", "willow",
+        "bush", "fern", "dead_tree", "coral", "mushroom",
+        "cyber_tree", "vine", "lightning",
+    ];
+}
+
+Spec spec(string name) {
+    switch (name) {
+        case "oak":        return oak_spec();
+        case "birch":      return birch_spec();
+        case "pine":       return pine_spec();
+        case "palm":       return palm_spec();
+        case "willow":     return willow_spec();
+        case "bush":       return bush_spec();
+        case "fern":       return fern_spec();
+        case "dead_tree":  return dead_tree_spec();
+        case "coral":      return coral_spec();
+        case "mushroom":   return mushroom_spec();
+        case "cyber_tree": return cyber_tree_spec();
+        case "vine":       return vine_spec();
+        case "lightning":  return lightning_spec();
+        default:           return oak_spec();
+    }
+}
+
+Plant species(string name, int seed = 1, int lod = 0) {
+    return generate(spec(name), seed, lod);
+}
+
+// Generate `count` seeded variants of a Spec for instanced forests.
+Plant[] forest_variants(Spec s, int count, int base_seed = 1, int lod = 0) {
+    Plant[] out = make(Plant[], 0);
+    for (int i = 0; i < count; i++) {
+        out.push(generate(s, base_seed + i * 37, lod));
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Procedural Texture Recipes (zero external PNGs — works with loki:texture)
+// ---------------------------------------------------------------------------
+
+// Seamless vertical bark texture for wood meshes.
+texture.Recipe bark_recipe(int dark = 0x3A2516, int light = 0x6E4E34, int seed = 0) {
+    return texture.Recipe{
+        .relief = 1.15,
+        .seed   = seed,
+        .layers = [
+            texture.Layer{
+                .pattern = .Noise, .across = 6, .down = 2, .octaves = 5,
+                .low = 0.2, .high = 0.8, .colors = [dark, light], .height = 0.25, .dull = 0.88,
+            },
+            texture.Layer{
+                .pattern = .Ridged, .across = 8, .down = 2, .octaves = 4, .warp = 0.25,
+                .colors = [dark, light], .blend = .Multiply, .amount = 0.65, .height = 0.45,
+            },
+            texture.Layer{
+                .pattern = .Cracks, .across = 5, .down = 2, .width = 0.03, .soft = 0.04, .warp = 0.3,
+                .colors = [dark], .amount = 0.55, .height = -0.25,
+            },
+            texture.Layer{
+                .pattern = .Grain, .across = 96, .blend = .Overlay, .amount = 0.22,
+            },
+        ],
+    };
+}
+
+// Alpha-cutout leaf-cluster card texture for LeafStyle.Cards.
+// Alpha == 0 outside the organic warped cluster so sdl:g3d discards corners cleanly.
+texture.Recipe leaf_card_recipe(int dark = 0x225420, int light = 0x68AC38, int seed = 0) {
+    return texture.Recipe{
+        .relief = 0.85,
+        .seed   = seed,
+        .layers = [
+            texture.Layer{
+                .pattern = .Billow, .across = 5, .octaves = 4,
+                .low = 0.15, .high = 0.85, .colors = [dark, light], .height = 0.25, .dull = 0.72,
+            },
+            texture.Layer{
+                .pattern = .Cells, .across = 5, .jitter = 0.85,
+                .colors = [dark, light], .blend = .Overlay, .amount = 0.45, .height = 0.22,
+            },
+            texture.Layer{
+                .pattern = .Grain, .across = 64, .blend = .Overlay, .amount = 0.18,
+            },
+            // Hard organic silhouette cutout (alpha 0 at edges, 1 inside warped cluster)
+            texture.Layer{
+                .pattern = .Radial, .across = 1, .down = 1,
+                .warp = 0.24, .warp_across = 5,
+                .low = 0.20, .high = 0.28, .blend = .Alpha, .amount = 1.0,
+            },
+        ],
+    };
+}
+
+// Alpha-cutout pinnate frond blade texture for LeafStyle.Fronds (palms, ferns).
+texture.Recipe frond_recipe(int dark = 0x266624, int light = 0x6AB03A, int seed = 0) {
+    return texture.Recipe{
+        .relief = 0.75,
+        .seed   = seed,
+        .layers = [
+            texture.Layer{
+                .pattern = .Noise, .across = 4, .down = 8, .octaves = 4,
+                .colors = [dark, light], .height = 0.15, .dull = 0.65,
+            },
+            texture.Layer{
+                .pattern = .Waves, .across = 2, .down = 12,
+                .colors = [dark, light], .blend = .Overlay, .amount = 0.55, .height = 0.32,
+            },
+            // Serrated pinnate leaflet cutout along the ribbon edges
+            texture.Layer{
+                .pattern = .Radial, .across = 1, .down = 1,
+                .warp = 0.14, .warp_across = 8,
+                .low = 0.14, .high = 0.22, .blend = .Alpha, .amount = 1.0,
+            },
+        ],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Wavefront .obj exporter (pure string, works everywhere)
+// ---------------------------------------------------------------------------
+
+string to_obj(Plant p, string name = "") {
+    string label = name.len > 0 ? name : p.species;
+    string[] out = make(string[], 0);
+    out.push("# std:foliage procedural L-system export: " + label + " (seed=" + string(p.seed) + ", lod=" + string(p.lod) + ")\n");
+    out.push("o " + label + "\n");
+
+    int v_offset = 1;
+    MeshData[] parts = [p.wood, p.leaves];
+    string[] names = ["wood", "leaves"];
+
+    for (int pi = 0; pi < 2; pi++) {
+        MeshData m = parts[pi];
+        if (m.vertex_count == 0 || m.triangle_count == 0) continue;
+        out.push("g " + label + "_" + names[pi] + "\n");
+        out.push("usemtl " + names[pi] + "\n");
+
+        for (int i = 0; i < m.vertex_count; i++) {
+            int b = i * 12;
+            out.push("v " + string(m.vertices[b]) + " " + string(m.vertices[b + 1]) + " " + string(m.vertices[b + 2]) + "\n");
+            out.push("vn " + string(m.vertices[b + 3]) + " " + string(m.vertices[b + 4]) + " " + string(m.vertices[b + 5]) + "\n");
+            out.push("vt " + string(m.vertices[b + 6]) + " " + string(m.vertices[b + 7]) + "\n");
+        }
+        for (int t = 0; t < m.triangle_count; t++) {
+            int a = m.indices[t * 3]     + v_offset;
+            int b = m.indices[t * 3 + 1] + v_offset;
+            int c = m.indices[t * 3 + 2] + v_offset;
+            string sa = string(a); string sb = string(b); string sc = string(c);
+            out.push("f " + sa + "/" + sa + "/" + sa + " " + sb + "/" + sb + "/" + sb + " " + sc + "/" + sc + "/" + sc + "\n");
+        }
+        v_offset += m.vertex_count;
+    }
+
+    return _join_all(out);
+}

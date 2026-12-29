@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (60) | 60 | 60 | 60 | 60 | 60 |
-| Programs (68) | 57 | 57 | 24 | 57 | 57 |
+| Features (61) | 61 | 61 | 61 | 61 | 61 |
+| Programs (70) | 58 | 58 | 24 | 58 | 58 |
 
 ## Numbers
 
@@ -97,6 +97,7 @@ How many work:
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | yes | yes |
 | 3D cameras: `std:camera3d`, on `sdl:g3d` | yes | yes | yes | yes | yes |
+| generated plants: `std:foliage` | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
 | music as text: `std:score`, on `loki:audio` | yes | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
@@ -135,6 +136,7 @@ How many work:
 | `examples/data/latency.loki` | yes | yes | yes | yes | yes |
 | `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/files/files.loki` | yes | yes | yes | yes | yes |
+| `examples/foliage/foliage.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/hello/hello.loki` | yes | yes | yes | yes | yes |
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | yes | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads | loads |
@@ -177,6 +179,7 @@ How many work:
 | `bench/tests/camera3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/csg.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/csg_map.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/foliage.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

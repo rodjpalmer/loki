@@ -1,0 +1,149 @@
+// std:foliage — procedural 3D L-system trees, plants, and foliage tests
+import "loki:texture";
+import "std:foliage";
+import "std:strings";
+
+bool mesh_valid(foliage.MeshData m) {
+    if (m.vertices.len != m.vertex_count * 12) return false;
+    if (m.indices.len != m.triangle_count * 3) return false;
+    for (int i = 0; i < m.indices.len; i++) {
+        int idx = m.indices[i];
+        if (idx < 0 || idx >= m.vertex_count) return false;
+    }
+    // Spot-check normals are normalized and colors are in [0, 1]
+    int step = m.vertex_count > 64 ? m.vertex_count / 32 : 1;
+    for (int v = 0; v < m.vertex_count; v += step) {
+        int b = v * 12;
+        float nx = m.vertices[b + 3];
+        float ny = m.vertices[b + 4];
+        float nz = m.vertices[b + 5];
+        float nlen = sqrt(nx * nx + ny * ny + nz * nz);
+        if (nlen < 0.90 || nlen > 1.10) return false;
+        float r = m.vertices[b + 8];
+        float g = m.vertices[b + 9];
+        float bl = m.vertices[b + 10];
+        if (r < -0.001 || r > 1.001 || g < -0.001 || g > 1.001 || bl < -0.001 || bl > 1.001) return false;
+    }
+    return true;
+}
+
+test "foliage: expand determinism and symbol cap" {
+    foliage.Spec sp = foliage.oak_spec();
+    string a = foliage.expand(sp, 42, 0);
+    string b = foliage.expand(sp, 42, 0);
+    string c = foliage.expand(sp, 99, 0);
+    assert(a.len > 40);
+    assert(a == b);
+    assert(a != c);
+
+    // Cap prevents runaway expansion
+    foliage.Spec big = foliage.Spec{
+        .axiom = "F",
+        .rules = [foliage.Rule{.sym = "F", .replacement = "FFFF", .weight = 1.0}],
+        .iterations = 10,
+        .max_symbols = 512,
+    };
+    string capped = foliage.expand(big, 1, 0);
+    assert(capped.len <= 512 && capped.len >= 100);
+}
+
+test "foliage: all 13 built-in species valid geometry" {
+    string[] names = foliage.species_names();
+    assert(names.len == 13);
+
+    for (int i = 0; i < names.len; i++) {
+        foliage.Plant p = foliage.species(names[i], 42, 0);
+        assert(p.species == names[i]);
+        assert(mesh_valid(p.wood));
+        assert(mesh_valid(p.leaves));
+        assert(p.wood.triangle_count + p.leaves.triangle_count > 12);
+        assert(p.height > 0.25);
+        assert(p.branch_count > 0);
+
+        // Species with foliage must emit leaf geometry; bare ones must have 0 leaf tris
+        foliage.Spec sp = foliage.spec(names[i]);
+        if (sp.leaf_style == .None) {
+            assert(p.leaves.triangle_count == 0);
+        } else {
+            assert(p.leaves.triangle_count > 0);
+            assert(p.leaf_count > 0);
+        }
+    }
+}
+
+test "foliage: determinism, seed variety, and colliders" {
+    foliage.Plant a = foliage.oak(77, 0);
+    foliage.Plant b = foliage.oak(77, 0);
+    foliage.Plant c = foliage.oak(78, 0);
+
+    assert(a.wood.triangle_count == b.wood.triangle_count);
+    assert(a.leaves.triangle_count == b.leaves.triangle_count);
+    assert(abs(a.height - b.height) < 0.0001);
+    assert(a.colliders.len >= 2);
+    assert(a.tips.len >= 4);
+    assert(abs(a.height - c.height) > 0.001 || a.wood.triangle_count != c.wood.triangle_count);
+}
+
+test "foliage: LOD reduces triangles while keeping silhouette" {
+    foliage.Plant hi  = foliage.oak(42, 0);
+    foliage.Plant mid = foliage.oak(42, 1);
+    foliage.Plant lo  = foliage.oak(42, 2);
+
+    int t_hi  = hi.wood.triangle_count + hi.leaves.triangle_count;
+    int t_mid = mid.wood.triangle_count + mid.leaves.triangle_count;
+    int t_lo  = lo.wood.triangle_count + lo.leaves.triangle_count;
+    assert(t_hi > t_mid);
+    assert(t_mid > t_lo);
+    assert(t_lo > 20);
+    assert(lo.height > 1.0);
+}
+
+test "foliage: all 6 LeafStyle modes" {
+    foliage.LeafStyle[] styles = [.None, .Clump, .Cards, .Fronds, .Nodes, .Caps];
+    for (int i = 0; i < styles.len; i++) {
+        foliage.Spec sp = foliage.oak_spec();
+        sp.iterations = 2;
+        sp.leaf_style = styles[i];
+        foliage.Plant p = foliage.generate(sp, 11, 0);
+        assert(mesh_valid(p.wood));
+        assert(mesh_valid(p.leaves));
+        if (styles[i] == .None) {
+            assert(p.leaves.triangle_count == 0);
+        } else {
+            assert(p.leaves.triangle_count > 0);
+        }
+    }
+}
+
+test "foliage: forest_variants and Wavefront OBJ export" {
+    foliage.Plant[] grove = foliage.forest_variants(foliage.pine_spec(), 4, 10, 1);
+    assert(grove.len == 4);
+    assert(grove[0].seed != grove[1].seed);
+    assert(grove[0].wood.triangle_count > 0 && grove[0].leaves.triangle_count > 0);
+
+    string obj = foliage.to_obj(grove[0], "pine_demo");
+    assert(strings.contains(obj, "o pine_demo\n"));
+    assert(strings.contains(obj, "usemtl wood\n"));
+    assert(strings.contains(obj, "usemtl leaves\n"));
+    assert(strings.contains(obj, "\nv "));
+    assert(strings.contains(obj, "\nvn "));
+    assert(strings.contains(obj, "\nvt "));
+    assert(strings.contains(obj, "\nf "));
+}
+
+test "foliage: procedural bark and alpha-cutout leaf recipes" {
+    texture.Image bark = texture.tile(foliage.bark_recipe(), 64);
+    assert(bark.w == 64 && bark.h == 64);
+    assert(bark.alpha(32, 32) == 255);
+
+    texture.Image card = texture.image(foliage.leaf_card_recipe(), 64, 64);
+    assert(card.w == 64 && card.h == 64);
+    // Corner must be fully transparent (alpha == 0 for g3d discard), center opaque
+    assert(card.alpha(0, 0) == 0);
+    assert(card.alpha(63, 63) == 0);
+    assert(card.alpha(32, 32) > 200);
+
+    texture.Image frond = texture.image(foliage.frond_recipe(), 64, 64);
+    assert(frond.alpha(0, 0) == 0);
+    assert(frond.alpha(32, 32) > 200);
+}
