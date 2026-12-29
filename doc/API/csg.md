@@ -57,6 +57,8 @@ Right-handed Y-up coordinates (matching `sdl:g3d`), angles in degrees. All trans
 | `Solid hull(Solid[] solids)` | Exact 3D convex hull wrapping all input solids |
 | `void free_solid(Solid s)` | Releases a solid handle |
 
+Spawned functions can make solids too. A solid or map can only be used by the function that made it, so send its `MeshData` through the queue, not the `Solid`; anything else is a runtime error. Each keeps its solids until they are freed.
+
 A face that a cut doesn't change stays whole, and the pieces of the others are joined where they can be. A box that is moved with `translate` takes its texture along, so its sides don't join those of the box beside it; call `box_uv` on the result, or on both, for a texture that runs on.
 
 ## `sdl:g3d` Mesh Extraction & `.obj` / Binary `.stl` Exports

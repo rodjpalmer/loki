@@ -6,6 +6,7 @@
 import "loki:texture";
 import "std:shiny";
 import "terrain";
+import "prefabs";
 
 enum Liquid { Dry, Water, Ice, Sludge, Lava }
 enum Weather { Clear, Motes, Bubbles, Pollen, Fireflies, Snow, Dust, Embers, Rain }
@@ -270,11 +271,75 @@ test "the city has room to fly" {
     for (int gz = -2; gz <= 2; gz++) {
         terrain.ChunkData c = terrain.build_chunk(0, gz, 0, 1, cfg);
         assert(c.props.len > 0 && c.lamps.len > 0);
-        for (terrain.PropCol p : c.props) assert(abs(p.x) > 10.0 || p.kind == terrain.PROP_SKYWAY, terrain.prop_label(p.kind) + " in the avenue");
+        for (terrain.PropCol p : c.props) {
+            if (p.kind != terrain.PROP_PREFAB) assert(abs(p.x) > 10.0 || p.kind == terrain.PROP_SKYWAY, terrain.prop_name(p) + " in the avenue");
+            else for (int z = -32; z < 32; z++) assert(!terrain.hits_prefab(p, 0.0, 7.0, float(gz) * terrain.TILE + float(z), 3.0), terrain.prop_name(p) + " in the avenue");
+        }
     }
 }
 test "stepping through the main categories" {
     int at = -1;
     for (string main : shiny.categories()) { at = next_main(at, 1); assert(table()[at].main == main, main); }
     assert(next_main(at, 1) == 0 && table()[next_main(0, -1)].main == "decals" && table()[next_main(-1, -1)].name == "damage");
+}
+test "each prefab stands somewhere in its world, where the chunk has it" {
+    map[string]int seen = {};
+    for (int theme = 0; theme < 4; theme++) {
+        terrain.TerrainConfig cfg = terrain.default_config(theme);
+        const int WIDE = 36;
+        int some = 0;
+        for (int z = -WIDE; z < WIDE; z++) for (int x = -WIDE; x < WIDE; x++) {
+            terrain.Place p = terrain.place_in(x, z, cfg);
+            if (p.name == "") continue;
+            seen[p.name] += 1;
+            some += 1;
+        }
+        int all = WIDE * WIDE * 4;
+        assert(some > all / 12 && some < all * 7 / 10, format("{}: {} prefabs on {} cells", terrain.theme_name(theme), some, all));
+        // near and far, a chunk has them at the same place
+        int found = 0;
+        for (int gx = 1; gx < 4; gx++) {
+            terrain.ChunkData near = terrain.build_chunk(gx, 2, 0, 1, cfg);
+            terrain.ChunkData far  = terrain.build_chunk(gx, 2, 1, 1, cfg);
+            assert(far.props.len == 0);
+            for (terrain.PropCol p : near.props) {
+                if (p.kind != terrain.PROP_PREFAB) continue;
+                found += 1;
+                int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+                bool there = false;
+                for (int j = 0; j < cells; j++) for (int i = 0; i < cells; i++) {
+                    terrain.Place q = terrain.place_in(gx * cells + i, 2 * cells + j, cfg);
+                    if (q.name == prefabs.all[p.prefab].name && abs(q.x - p.x) < 0.01 && abs(q.y - p.y) < 0.01 && abs(q.z - p.z) < 0.01) there = true;
+                }
+                assert(there, terrain.prop_name(p) + ": not where it should be");
+            }
+        }
+        assert(found > 0 || theme == terrain.THEME_NATURAL, terrain.theme_name(theme) + ": no prefab near the start");
+    }
+    for (prefabs.Info i : prefabs.all) assert(seen[i.name] > 0, i.name + ": nowhere");
+}
+test "sky rings lead through openings" {
+    for (int theme = 0; theme < 4; theme++) {
+        terrain.TerrainConfig cfg = terrain.default_config(theme);
+        int found = 0;
+        for (int k = 0; k < 400; k++) {
+            float yaw = float(k) * 0.7;
+            float x = float(k % 20) * 61.0 - 600.0; float z = float(k / 20) * 57.0 - 580.0;
+            terrain.Opening o = terrain.opening_near(x, z, yaw, cfg);
+            if (!o.found) continue;
+            found += 1;
+            assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
+            // fly it, as fly.loki does: along the yaw of the ring
+            int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+            float cell = terrain.TILE / float(cells);
+            terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);
+            assert(p.name != "", "a ring at nothing");
+            terrain.PropCol col = terrain.prop_of(p, 0.0, 0.0);
+            for (int s = -30; s <= 30; s++) {
+                float d = float(s);
+                assert(!terrain.hits_prefab(col, o.x + sin(o.yaw) * d, o.y, o.z - cos(o.yaw) * d, 1.15), format("{}: hit {} from the ring", p.name, d));
+            }
+        }
+        assert(found > 20, format("{}: only {} rings of 400 lead through something", terrain.theme_name(theme), found));
+    }
 }

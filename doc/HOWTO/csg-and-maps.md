@@ -98,6 +98,17 @@ void main() {
 
 A solid lives until `free_solid`. Every step of a chain makes one, so build shapes when the game starts, not in each frame.
 
+### Many Copies: Prefabs
+
+`examples/noise_fly/prefabs.loki` carves 27 buildings, gates and ruins this way, each in some tens of milliseconds, and fills an endless world with them:
+
+- **Name materials after what they are** (`"wall"`, `"light"`, `"rock"`), and look up the picture for each name when you draw. The same shape then suits every set of textures.
+- **Build it twice**, near and plain: give the function that builds it a `bool near`, and leave out rims, windows and pillars when it is false. The plain ones have about a third of the triangles.
+- **Copy the mesh into the chunk** with a turn and a size (`MeshAcc.add_model` in `terrain.loki`), one mesh for each material of a chunk. That is one draw call for each, however many copies there are.
+- **Collide with the one `Solid`**, as `touch` does above: `terrain.hits_prefab` turns the ship back into the solid's own coordinates.
+- **In a thread:** a spawned function that builds chunks makes its own solids. It can't use those of the main script.
+- **Test it.** The tests there check that every mesh is closed, and push a ball through each opening.
+
 ## 4. Loading a TrenchBroom `.map` with Player Physics & Raycasting
 
 ```c

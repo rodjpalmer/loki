@@ -82,8 +82,17 @@ void init(int initial_theme = terrain.THEME_NATURAL) {
     audio.set_instrument(TR_WIND, band.player(audio.air_wind(), 0.08, 0.15));
     audio.throttle(TR_WIND, 0, 0.4, 0);
 
-    // Sparkling Sky Ring pass chime
-    audio.set_instrument(TR_CHIME, band.player(audio.fm_bell(), 0.26, 0.55));
+    // For each Sky Ring: a round, wooden drop rather than a bell, behind the music
+    audio.Instrument drop = audio.instrument(.Sine);
+    drop.osc2      = audio.osc(.Triangle, 0.25, 0, 4.0);
+    drop.attack    = 0.012;
+    drop.decay     = 0.22;
+    drop.sustain   = 0.0;
+    drop.release   = 0.25;
+    drop.cutoff    = 1100.0;
+    drop.volume    = 0.20;
+    drop.reverb    = 0.35;
+    audio.set_instrument(TR_CHIME, drop);
 
     // Punchy broadband explosion roar (lowpass sweeps down over time)
     audio.Instrument boom = audio.instrument(.Noise);
@@ -149,11 +158,11 @@ void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_m
 
 void play_ring_chime(int combo) {
     if (!audio_enabled) return;
-    int[] penta = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84];
+    int[] penta = [55, 57, 60, 62, 64, 67, 69, 72, 74, 76];
     int idx = imin(combo, penta.len - 1);
     int n = penta[idx];
     audio.note(TR_CHIME, n, 0.80);
-    audio.note(TR_CHIME, n + 7, 0.60);
+    audio.note(TR_CHIME, n + 7, 0.30);
 }
 
 // The band makes room for the bang by itself: see the compressor on its bus.
@@ -312,6 +321,8 @@ test "a ring sounds" {
     audio.render_offline(48000);
     play_ring_chime(3);
     audio.render_offline(4800);
-    assert(audio.level(TR_CHIME) > 0.02);
+    // but not over everything else
+    float loud = audio.level(TR_CHIME);
+    assert(loud > 0.01 && loud < 0.08, format("a ring at {}", loud));
     audio.stop_all();
 }

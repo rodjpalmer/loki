@@ -67,10 +67,12 @@ test "OBJ and binary STL export produce valid files" {
     csg.MeshData flat = csg.to_mesh_data(s);
     assert(flat.triangle_count > 20, "expected > 20 triangles");
 
-    try csg.export_obj(s, "bench/tests/csg_map_out.obj");
-    try csg.export_stl(s, "bench/tests/csg_map_out.stl");
+    // a name of its own, as several of these may run at once
+    string out = format("csg_map_out_{}", rand_int(0, 1000000000));
+    try csg.export_obj(s, out + ".obj");
+    try csg.export_stl(s, out + ".stl");
 
-    fs.Path obj_p = try fs.local("bench/tests/csg_map_out.obj");
+    fs.Path obj_p = try fs.local(out + ".obj");
     fs.File obj_f = try obj_p.open("rw");
     string obj_txt = try io.text(obj_f).read_all();
     try obj_f.delete();
@@ -79,7 +81,7 @@ test "OBJ and binary STL export produce valid files" {
     assert(strings.contains(obj_txt, "usemtl gold"), "OBJ missing gold material");
     assert(strings.contains(obj_txt, "\nf "), "OBJ missing faces");
 
-    fs.Path stl_p = try fs.local("bench/tests/csg_map_out.stl");
+    fs.Path stl_p = try fs.local(out + ".stl");
     fs.File stl_f = try stl_p.open("rw");
     binary stl_bin = try stl_f.read(1000000);
     try stl_f.delete();

@@ -5,8 +5,11 @@
 //                     and pines - or the plants of another land: palms, cacti, corals, mushrooms... (Plant)
 //   2 = Industrial  : jagged volcanic iron mountains, molten lava valleys, rusty factories & smokestacks
 //   3 = Cyberpunk   : a neon city of avenues and districts: towers, blocks, suburbs, parks, plazas, a skyway
+// Among them stand the prefabs of prefabs.loki, many with openings to fly through. Which one stands
+// where (Place) follows from the seed alone, so the sky rings know it before a chunk is built.
 
 import "loki:math";
+import "prefabs";
 
 const int   GRID      = 7;      // 7x7 chunks = 448x448 world units visible
 const int   HALF_GRID = 3;
@@ -44,6 +47,7 @@ const int PROP_NEEDLE     = 20;
 const int PROP_SKYWAY     = 21;
 const int PROP_ARENA      = 22;
 const int PROP_LIGHT_TREE = 23;
+const int PROP_PREFAB     = 24;     // PropCol.prefab says which
 
 // What grows, or stands, on natural land. sets.loki picks one for each of its lands.
 enum Plant { Pine, Woods, Cactus, Acacia, Cypress, Palm, Burnt, Reef, Crystal, Mushroom, Spire, Geyser, Glowing }
@@ -135,6 +139,8 @@ string ground_label(int theme) {
     return "TERRAIN";
 }
 
+string prop_name(PropCol p) { return (p.kind == PROP_PREFAB) ? prefabs.all[p.prefab].label : prop_label(p.kind); }
+
 string prop_label(int kind) {
     switch (kind) {
         case PROP_PINE:       return "PINE TREE";
@@ -187,6 +193,27 @@ struct PropCol {
     float x, y, z;
     float hx, hz, h;         // half-extents (or radius in hx for cones/cylinders) & height
     int   kind;              // PROP_*
+    int   prefab;            // of PROP_PREFAB: which of prefabs.table()
+    float turn, size, tall;  // and how it stands there: see Place
+}
+
+// Does a ball touch this copy of a prefab? In its solid's own coordinates, so that the
+// holes of the solid are holes.
+bool hits_prefab(PropCol p, float x, float y, float z, float radius) {
+    float dx = x - p.x; float dz = z - p.z;
+    float reach = max(p.hx, p.hz) * 1.45 + radius;
+    if (abs(dx) > reach || abs(dz) > reach) return false;
+    float c = cos(p.turn); float s = sin(p.turn);
+    return prefabs.hits(prefabs.get(prefabs.all[p.prefab].name), (dx * c - dz * s) / p.size, (y - p.y) / (p.size * p.tall), (dx * s + dz * c) / p.size, radius / p.size);
+}
+
+// Where a prefab stands
+struct Place {
+    string name;             // "": nowhere
+    float  x, y, z;
+    float  turn;             // around y, in radians
+    float  size;
+    float  tall;             // how much higher than wide it is made
 }
 
 struct Lamp {                // what lights its surroundings
@@ -254,6 +281,29 @@ class MeshAcc {
         this.tris.push(base);
         this.tris.push(base + 1);
         this.tris.push(base + 2);
+    }
+
+    // Adds a copy of one material of a prefab.
+    void add_model(prefabs.Piece from, float x, float y, float z, float turn, float size, float tall, float r, float g, float b) {
+        float c = cos(turn); float s = sin(turn);
+        float up = size * tall;
+        float[] v = from.verts;
+        for (int o = 0; o < v.len; o += 12) {
+            float px = v[o]; float pz = v[o + 2];
+            float nx = v[o + 3]; float ny = v[o + 4] / tall; float nz = v[o + 5];
+            float len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+            nx *= len; nz *= len;
+            float shade = v[o + 8];
+            this.verts.push(x + (px * c + pz * s) * size);
+            this.verts.push(y + v[o + 1] * up);
+            this.verts.push(z + (pz * c - px * s) * size);
+            this.verts.push(nx * c + nz * s); this.verts.push(ny * len); this.verts.push(nz * c - nx * s);
+            this.verts.push(v[o + 6]); this.verts.push(v[o + 7]);
+            this.verts.push(shade * r); this.verts.push(shade * g); this.verts.push(shade * b); this.verts.push(1.0);
+        }
+        int base = this.vcount;
+        for (int t : from.tris) this.tris.push(base + t);
+        this.vcount += v.len / 12;
     }
 
     // Adds a CCW quad with explicit outward normal and UVs (p0->p1->p2->p3).
@@ -511,6 +561,140 @@ class Pile {
 }
 
 // ---------------------------------------------------------------------------
+// Prefabs: which stands where, and its copy in a chunk
+// ---------------------------------------------------------------------------
+
+// The skin for a material of a prefab
+int slot_of(int theme, string material) {
+    if (theme == THEME_NATURAL) return (material == "bark") ? NAT_BARK : ((material == "leaves") ? NAT_LEAVES : NAT_ROCK);
+    if (theme == THEME_OLDSCHOOL) {
+        switch (material) {
+            case "plasma": return OLD_PLASMA;
+            case "xor":    return OLD_XOR;
+            case "moire":  return OLD_MOIRE;
+            case "grid":   return OLD_GRID;
+        }
+        return OLD_BRICKS;
+    }
+    if (theme == THEME_INDUSTRIAL) {
+        switch (material) {
+            case "roof":   return IND_ROOF;
+            case "stack":  return IND_STACK;
+            case "silo":   return IND_SILO;
+            case "hazard": return IND_HAZARD;
+            case "pipes":  return IND_PIPES;
+            case "grate":  return IND_GRATE;
+        }
+        return IND_HALL;
+    }
+    switch (material) {
+        case "windows":         return CYB_WINDOWS;
+        case "armor", "bricks": return CYB_ARMOR;
+        case "solar", "moire":  return CYB_SOLAR;
+        case "screen", "grid":  return CYB_SCREEN;
+        case "light", "xor":    return CYB_CIRCUIT;
+    }
+    return CYB_CARBON;
+}
+
+// Always the same for one place and one `k`: from low to high
+float chance(int hash, int k, float low, float high) { return low + (high - low) * float(cell_hash(hash, k, 77)) / 65535.0; }
+
+string one_of(string[] names, int hash, int k) { return names[imin(int(chance(hash, k, 0.0, float(names.len))), names.len - 1)]; }
+
+PropCol prop_of(Place p, float ox, float oz) {
+    prefabs.Prefab what = prefabs.get(p.name);
+    float reach = what.radius * p.size;
+    return PropCol{
+        .x = ox + p.x, .y = p.y, .z = oz + p.z, .hx = reach, .hz = reach, .h = what.high * p.size * p.tall,
+        .kind = PROP_PREFAB, .prefab = prefabs.index_of(p.name), .turn = p.turn, .size = p.size, .tall = p.tall,
+    };
+}
+
+Lamp lamp_of(Place p, prefabs.Glow g, float ox, float oz, int r, int gr, int b) {
+    float c = cos(p.turn); float s = sin(p.turn);
+    return Lamp{
+        .x = ox + p.x + (g.x * c + g.z * s) * p.size, .y = p.y + g.y * p.size * p.tall, .z = oz + p.z + (g.z * c - g.x * s) * p.size,
+        .r = r, .g = gr, .b = b, .range = g.range, .smokes = g.smokes,
+    };
+}
+
+// Is this a way through, for a sky ring? In the coordinates of the world.
+struct Opening { bool found; float x, y, z; float yaw; float room; }
+
+Opening opening_of(Place p, float yaw) {
+    if (p.name == "") return Opening{};
+    prefabs.Info i = prefabs.all[prefabs.index_of(p.name)];
+    if (i.room * p.size < 3.4) return Opening{};
+    // along it, whichever way is more like the one we fly
+    for (int k = 0; k < (i.crossing ? 4 : 2); k++) {
+        float way = i.crossing ? -p.turn + float(k) * PI / 2.0 : -p.turn + float(k) * PI;
+        float off = wrap(way - yaw + PI, 0.0, TAU) - PI;
+        if (abs(off) < 0.75) return Opening{true, p.x, p.y + i.way * p.size * p.tall, p.z, yaw + off, i.room * p.size};
+    }
+    return Opening{};
+}
+
+// The nearest one in front of a pilot who is about to be at x, z
+Opening opening_near(float x, float z, float yaw, TerrainConfig cfg) {
+    Opening best;
+    float least = 34.0;
+    float cell = (cfg.theme == THEME_CYBERPUNK) ? LOT : ((cfg.theme == THEME_NATURAL) ? TILE : TILE * 0.5);
+    int   cx = int(floor((x + TILE * 0.5) / cell)); int cz = int(floor((z + TILE * 0.5) / cell));
+    for (int j = cz - 1; j <= cz + 1; j++) {
+        for (int i = cx - 1; i <= cx + 1; i++) {
+            Place p = place_in(i, j, cfg);
+            float dx = p.x - x; float dz = p.z - z;
+            float d = sqrt(dx * dx + dz * dz);
+            if (p.name == "" || d >= least) continue;
+            Opening o = opening_of(p, yaw);
+            if (o.found) { best = o; least = d; }
+        }
+    }
+    return best;
+}
+
+// The prefab of one cell, if it has one. Cells are half chunks, but lots in the city and
+// whole chunks on natural land.
+Place place_in(int cx, int cz, TerrainConfig cfg) {
+    switch (cfg.theme) {
+        case THEME_OLDSCHOOL:  return old_place(cx, cz, cfg);
+        case THEME_NATURAL:    return wild_place(cx, cz, cfg);
+        case THEME_INDUSTRIAL: return iron_place(cx, cz, cfg);
+    }
+    return city_place(cx, cz, cfg);
+}
+
+// Something old, or something very old, on about every fifth chunk of natural land:
+// on the most level of four spots
+Place wild_place(int gx, int gz, TerrainConfig cfg) {
+    int hash = cell_hash(gx, gz, cfg.seed + 5150);
+    if ((gx == 0 && gz == 0) || cfg.tree_density <= 0.02 || chance(hash, 1, 0.0, 1.0) > 0.6) return Place{};
+    string name = one_of(["rock arch", "needle eye", "rock arch", "temple", "stone circle", "old tower", "aqueduct"], hash, 4);
+    // rocks may stand in shallow water and on slopes, what was built wants a site
+    bool  rocks = name == "rock arch" || name == "needle eye";
+    float deep  = cfg.water_level - (rocks ? 4.0 : 0.2);
+    float least = rocks ? 11.0 : 8.0;
+    Place best;
+    for (int k = 0; k < 4; k++) {
+        float x = float(gx) * TILE + chance(hash, 10 + k, -20.0, 20.0);
+        float z = float(gz) * TILE + chance(hash, 20 + k, -20.0, 20.0);
+        float h = terrain_height(x, z, cfg);
+        if (h < deep) continue;
+        float low = h; float high = h;
+        for (int i = 0; i < 6; i++) {
+            float a = float(i) * TAU / 6.0;
+            float there = terrain_height(x + sin(a) * 9.0, z + cos(a) * 9.0, cfg);
+            low = min(low, there); high = max(high, there);
+        }
+        if (high - low >= least) continue;
+        least = high - low;
+        best = Place{ name, x, max(h, cfg.water_level - 1.0), z, chance(hash, 6, 0.0, TAU), rocks ? chance(hash, 5, 0.95, 1.5) : chance(hash, 5, 0.95, 1.2), 1.0 };
+    }
+    return best;
+}
+
+// ---------------------------------------------------------------------------
 // Plants: what stands on natural land, one kind for each land of sets.loki. In
 // NAT_BARK what carries, in NAT_LEAVES what it carries (or all that is no wood).
 // ---------------------------------------------------------------------------
@@ -554,6 +738,13 @@ class Grove {
 
     void hit(int kind, float x, float y, float z, float radius, float h) {
         this.props.push(PropCol{ .x = this.ox + x, .y = y, .z = this.oz + z, .hx = radius, .hz = radius, .h = h, .kind = kind });
+    }
+
+    void stand(Place p, bool near) {
+        prefabs.Prefab what = prefabs.get(p.name);
+        Place here = p with { x = p.x - this.ox, z = p.z - this.oz };
+        for (prefabs.Piece q : near ? what.near : what.far) this.pile.of(slot_of(THEME_NATURAL, q.material)).add_model(q, here.x, here.y, here.z, p.turn, p.size, p.tall, 1.0, 1.0, 1.0);
+        if (near) this.props.push(prop_of(here, this.ox, this.oz));
     }
 
     void light(float x, float y, float z, int r, int g, int b, float range) {
@@ -1033,6 +1224,24 @@ float[] make_flat_verts(int n, float uv_repeat, float r, float g, float b) {
 // World 0: Old School — flat checker ground + geometric plasma/xor monuments
 // ---------------------------------------------------------------------------
 
+// What stands in a cell, half a chunk wide: which shape, 0 to 3, or 4 for a prefab; -1 for none
+int old_shape(int cx, int cz, TerrainConfig cfg) {
+    if (cx == 0 && cz == 0) return -1;          // the flight begins here
+    int hash = cell_hash(cx, cz, cfg.seed + 777);
+    if (hash > int(clamp(cfg.tree_density * 44000.0, 8000.0, 62000.0))) return -1;
+    return (chance(hash, 1, 0.0, 1.0) < 0.55) ? 4 : (hash / 7) % 4;
+}
+
+float old_x(int cx, int hash) { return -16.0 + float(cx) * 32.0 + (float((hash / 13) % 100) / 100.0 - 0.5) * 6.0; }
+float old_z(int cz, int hash) { return -16.0 + float(cz) * 32.0 + (float((hash / 29) % 100) / 100.0 - 0.5) * 6.0; }
+
+Place old_place(int cx, int cz, TerrainConfig cfg) {
+    if (old_shape(cx, cz, cfg) != 4) return Place{};
+    int hash = cell_hash(cx, cz, cfg.seed + 777);
+    string name = one_of(["carved ball", "hollow cube", "sponge", "ring gate", "ring gate", "ziggurat", "rook"], hash, 2);
+    return Place{ name, old_x(cx, hash), 0.0, old_z(cz, hash), float((hash / 5) % 4) * PI / 2.0, chance(hash, 3, 0.85, 1.15), 1.0 };
+}
+
 ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
     float[] verts = make_flat_verts(RES_FLAT, 4.0, 1.0, 1.0, 1.0);
     int[]   tris  = make_grid_tris(RES_FLAT);
@@ -1044,24 +1253,28 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
     float ox = float(gx) * TILE;
     float oz = float(gz) * TILE;
     float hs = max(cfg.height_scale, 0.35);
-    int   thresh = int(clamp(cfg.tree_density * 44000.0, 8000.0, 62000.0));
 
     // 2x2 cells per 64x64 chunk with clean geometric avenues between shapes
     for (int cj = 0; cj < 2; cj++) {
         for (int ci = 0; ci < 2; ci++) {
             int wx_id = gx * 2 + ci;
             int wz_id = gz * 2 + cj;
-            // Keep spawn origin (0,0) clear of an immediate wall
-            if (wx_id == 0 && wz_id == 0) continue;
+            int shape = old_shape(wx_id, wz_id, cfg);
+            if (shape < 0) continue;
 
             int hval = cell_hash(wx_id, wz_id, cfg.seed + 777);
-            if (hval > thresh) continue;
+            float lx = old_x(wx_id, hval) - ox;
+            float lz = old_z(wz_id, hval) - oz;
 
-            float lx = -16.0 + float(ci) * 32.0 + (float((hval / 13) % 100) / 100.0 - 0.5) * 6.0;
-            float lz = -16.0 + float(cj) * 32.0 + (float((hval / 29) % 100) / 100.0 - 0.5) * 6.0;
-            int shape = (hval / 7) % 4;
-
-            if (shape == 0) {
+            if (shape == 4) {
+                Place p = old_place(wx_id, wz_id, cfg) with { x = lx, z = lz };
+                prefabs.Prefab what = prefabs.get(p.name);
+                for (prefabs.Piece q : (lod == 0) ? what.near : what.far) pile.of(slot_of(THEME_OLDSCHOOL, q.material)).add_model(q, lx, 0.0, lz, p.turn, p.size, p.tall, 1.0, 1.0, 1.0);
+                if (lod == 0) {
+                    props.push(prop_of(p, ox, oz));
+                    for (prefabs.Glow g : what.lamps) lamps.push(lamp_of(p, g, ox, oz, (hval % 2 == 0) ? 255 : 110, 170, (hval % 2 == 0) ? 90 : 255));
+                }
+            } else if (shape == 0) {
                 // Giant retro plasma pyramid + glowing XOR floating apex crystal
                 float rad = 7.5 + float(hval % 55) / 10.0;
                 float ph  = (14.0 + float((hval / 19) % 20)) * hs;
@@ -1146,6 +1359,46 @@ Lot city_lot(int bx, int bz, TerrainConfig cfg) {
     return (pick < 4) ? .Tower : ((pick < 16) ? .Block : ((pick < 66) ? .Low : ((pick < 90) ? .Park : ((pick < 94) ? .Arena : .Pad))));
 }
 
+// The prefab on a lot, if it isn't one of the Builder's own
+Place city_place(int bx, int bz, TerrainConfig cfg) {
+    int   hash = cell_hash(bx, bz, cfg.seed + 909);
+    float k = chance(hash, 60, 0.0, 1.0);
+    string name = "";
+    float tall = 1.0;
+    float size = 1.0;
+    float turn = float((hash / 3) % 4) * PI / 2.0;
+    switch (city_lot(bx, bz, cfg)) {
+        case .Avenue:
+            // gates over it, but not where two cross, nor over the start
+            bool along_z = wrapped(bx, 6) == 1;
+            if (along_z && wrapped(bz, 14) == 5) return Place{};
+            if (k > 0.2 || (bz > -4 && bz < 4)) return Place{};
+            name = "torii";
+            size = 1.08;
+            turn = along_z ? 0.0 : PI / 2.0;
+        case .Tower:
+            if (k > 0.62) return Place{};
+            name = one_of(["arch tower", "cross tower", "twisted tower", "terrace tower", "halo tower", "arch tower", "cross tower"], hash, 61);
+            tall = clamp((chance(hash, 62, 0.72, 0.98) + downtown(bx, bz, cfg) * 0.24) * max(cfg.height_scale, 0.35), 0.45, 1.7);
+        case .Block:
+            if (k > 0.5) return Place{};
+            name = (k < 0.33) ? "courtyard" : "hangar";
+        case .Pad:
+            if (k > 0.55) return Place{};
+            name = "hangar";
+        case .Arena:
+            if (k > 0.65) return Place{};
+            name = "stadium";
+        case .Plaza:
+            // art
+            if (k > 0.5) return Place{};
+            name = one_of(["ring gate", "carved ball", "hollow cube", "sponge"], hash, 61);
+            size = 0.8;
+        default: return Place{};
+    }
+    return Place{ name, -TILE * 0.5 + (float(bx) + 0.5) * LOT, 0.0, -TILE * 0.5 + (float(bz) + 0.5) * LOT, turn, size, tall };
+}
+
 // Nothing high near here
 bool open_lot(Lot l) { return l == .Avenue || l == .Park || l == .Plaza || l == .Low || l == .Pad; }
 
@@ -1186,6 +1439,22 @@ class Builder {
     int style() {
         int s = int(this.pick(1, 0.0, 4.99));
         return (s == 0) ? CYB_ARMOR : ((s < 3) ? CYB_WINDOWS : CYB_OFFICES);
+    }
+
+    void stand(Place p) {
+        prefabs.Prefab what = prefabs.get(p.name);
+        Place here = p with { x = this.x, z = this.z };
+        int walls = this.style();
+        for (prefabs.Piece q : this.near ? what.near : what.far) {
+            int slot = (q.material == "wall") ? walls : slot_of(THEME_CYBERPUNK, q.material);
+            float r = 1.0; float g = 1.0; float b = 1.0;
+            if (q.material == "wall") { r = this.tr; g = this.tg; b = this.tb; }
+            if (slot == CYB_CIRCUIT)  { slot = this.wire; r = this.nr; g = this.ng; b = this.nb; }
+            this.pile.of(slot).add_model(q, this.x, 0.0, this.z, p.turn, p.size, p.tall, r, g, b);
+        }
+        if (!this.near) return;
+        this.props.push(prop_of(here, this.ox, this.oz));
+        for (prefabs.Glow g : what.lamps) this.lamps.push(lamp_of(here, g, this.ox, this.oz, int(this.nr * 255.0), int(this.ng * 235.0), int(this.nb * 255.0)));
     }
 
     // Walls with a roof to look down on, and a rim of neon
@@ -1437,7 +1706,13 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 b.nb = (neon == 0) ? 0.92 : ((neon == 1) ? 0.86 : ((neon == 2) ? 1.00 : 0.22));
             }
 
-            switch (city_lot(bx, bz, cfg)) {
+            Lot   lot = city_lot(bx, bz, cfg);
+            Place p = city_place(bx, bz, cfg);
+            if (p.name != "") {
+                b.stand(p);
+                if (lot != .Avenue) continue;
+            }
+            switch (lot) {
                 case .Avenue: b.avenue(wrapped(bx, 6) == 1);
                 case .Skyway: b.skyway();
                 case .Tower:  b.tower(downtown(bx, bz, cfg));
@@ -1462,6 +1737,27 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
 // Worlds 1 & 2: Natural (mountains/lakes/pines) & Industrial (volcanic mountains,
 // lava rivers & mountain factories with smokestacks and silos)
 // ---------------------------------------------------------------------------
+
+// Works stand on the highest of four spots in a quarter of a chunk, above the lava. Without a
+// name: one of the plain halls below. With size 0: nothing.
+Place iron_place(int qx, int qz, TerrainConfig cfg) {
+    int hash = cell_hash(qx, qz, cfg.seed + 612);
+    if (hash > int(clamp(cfg.tree_density * 48000.0, 10000.0, 62000.0))) return Place{};
+    float x0 = float(qx) * TILE * 0.5 - TILE * 0.5 + 10.5;
+    float z0 = float(qz) * TILE * 0.5 - TILE * 0.5 + 10.5;
+    Place best = Place{ "", 0.0, -1000.0, 0.0, float((hash / 7) % 4) * PI / 2.0, 1.0, 1.0 };
+    for (int i = 0; i < 4; i++) {
+        float x = x0 + float(i % 2) * 12.5; float z = z0 + float(i / 2) * 12.5;
+        float h = terrain_height(x, z, cfg);
+        if (h > best.y) { best.x = x; best.y = h; best.z = z; }
+    }
+    if (best.y <= cfg.water_level + 0.8) return Place{};
+    if (chance(hash, 1, 0.0, 1.0) < 0.7) {
+        best.name = one_of(["foundry", "cooling tower", "gantry crane", "pipe bridge", "refinery", "gas globe", "foundry"], hash, 2);
+        best.size = chance(hash, 3, 0.9, 1.1);
+    }
+    return best;
+}
 
 ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
     if (cfg.theme == THEME_OLDSCHOOL) return build_oldschool_chunk(gx, gz, lod, gen_id, cfg);
@@ -1655,31 +1951,29 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
         float rim_g = cfg.plain ? 1.0 : 0.48;       // red-hot chimneys
         float rim_b = cfg.plain ? 1.0 : 0.16;
 
-        int fac_thresh = int(clamp(cfg.tree_density * 48000.0, 10000.0, 62000.0));
         // 2x2 quadrants per 64x64 chunk: perch each factory on a dry mountain ledge above the lava!
         for (int cj = 0; cj < 2; cj++) {
             for (int ci = 0; ci < 2; ci++) {
-                int hval = cell_hash(gx * 2 + ci, gz * 2 + cj, s + 612);
-                if (hval > fac_thresh) continue;
+                int   hval = cell_hash(gx * 2 + ci, gz * 2 + cj, s + 612);
+                Place site = iron_place(gx * 2 + ci, gz * 2 + cj, cfg);
+                if (site.size == 0.0) continue;
+                float h  = site.y;
+                float lx = site.x - ox;
+                float lz = site.z - oz;
 
-                // Sample 3 spots in the quadrant and pick the highest dry mountain shoulder
-                int base_i = (ci == 0) ? (n / 6) : (n * 4 / 6);
-                int base_j = (cj == 0) ? (n / 6) : (n * 4 / 6);
-                int best_i = base_i + n / 12;
-                int best_j = base_j + n / 12;
-                float h    = hgrid[(best_j + 1) * gw + (best_i + 1)];
-                for (int sj = 0; sj < 2; sj++) {
-                    for (int si = 0; si < 2; si++) {
-                        int ti = base_i + si * (n / 5);
-                        int tj = base_j + sj * (n / 5);
-                        float th = hgrid[(tj + 1) * gw + (ti + 1)];
-                        if (th > h) { h = th; best_i = ti; best_j = tj; }
+                if (site.name != "") {
+                    prefabs.Prefab what = prefabs.get(site.name);
+                    for (prefabs.Piece q : (lod == 0) ? what.near : what.far) {
+                        float light = (q.material == "roof" || q.material == "grate") ? 1.2 : 0.95;
+                        pile.of(slot_of(THEME_INDUSTRIAL, q.material)).add_model(q, lx, h, lz, site.turn, site.size, site.tall, light, light, light);
                     }
+                    if (lod == 0) {
+                        Place here = site with { x = lx, z = lz };
+                        props.push(prop_of(here, ox, oz));
+                        for (prefabs.Glow g : what.lamps) lamps.push(lamp_of(here, g, ox, oz, 255, 120, 40));
+                    }
+                    continue;
                 }
-                if (h <= wl + 0.8) continue; // stay above the lava
-
-                float lx = -half + step * float(best_i);
-                float lz = -half + step * float(best_j);
 
                 float fw = 11.0 + float(hval % 55) / 10.0;
                 float fd = 8.5  + float((hval / 11) % 45) / 10.0;
@@ -1747,12 +2041,21 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
     covers = add_cover(covers, NAT_SAND,  verts, cover2, plain, n, 2.0);
     covers = add_cover(covers, NAT_SNOW,  verts, cover3, plain, n, 1.0);
 
-    // Plants and boulders stand only on the chunks nearby
-    if (lod != 0 || cfg.tree_density <= 0.02) {
-        return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_NATURAL, .verts = verts, .parts = covers};
+    Grove grove = Grove{ .pile = Pile{}, .ox = ox, .oz = oz };
+    Place ruin = wild_place(gx, gz, cfg);
+    float clear_of = 0.0;
+    if (ruin.name != "") {
+        grove.stand(ruin, lod == 0);
+        clear_of = prefabs.get(ruin.name).radius * ruin.size + 1.0;
     }
 
-    Grove grove = Grove{ .pile = Pile{}, .ox = ox, .oz = oz };
+    // Plants and boulders stand only on the chunks nearby
+    if (lod != 0 || cfg.tree_density <= 0.02) {
+        Part[] far_parts = grove.pile.parts();
+        for (Part c : covers) far_parts.push(c);
+        return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_NATURAL, .verts = verts, .parts = far_parts};
+    }
+
     Habit likes = habit(cfg.plant);
 
     int tree_thresh = int(clamp(cfg.tree_density * 21000.0 * likes.often, 0.0, 42000.0));
@@ -1774,6 +2077,8 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
             float hn = h / hs;
             float jx = (float((hval / 17) % 100) / 100.0 - 0.5) * step * 0.9;
             float jz = (float((hval / 31) % 100) / 100.0 - 0.5) * step * 0.9;
+            float rx = ox + lx + jx - ruin.x; float rz = oz + lz + jz - ruin.z;
+            if (rx * rx + rz * rz < clear_of * clear_of) continue;
 
             if (hval < tree_thresh && m > likes.damp && slope < likes.steep && hn < 22.5) {
                 float sc = 0.78 + float(hval % 500) / 700.0;

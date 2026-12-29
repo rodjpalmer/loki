@@ -176,6 +176,9 @@ SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.
         nx = round(nx / terrain.LOT) * terrain.LOT;     // the middle of it, clear of the walls beside
         nz = round(nz / terrain.LOT) * terrain.LOT;
     }
+    // Through a gate, an arch or a hall, if one is about there
+    terrain.Opening o = terrain.opening_near(nx, nz, best, cfg);
+    if (o.found) return SkyRing{.x = o.x, .y = o.y, .z = o.z, .yaw = o.yaw, .radius = min(o.room, 6.2), .passed = false};
     return SkyRing{.x = nx, .y = pick_ring_altitude(nx, nz, cfg), .z = nz, .yaw = best, .radius = 6.2, .passed = false};
 }
 
@@ -346,7 +349,7 @@ void draw_rings(float clock) {
             .x = r.x, .y = r.y, .z = r.z,
             .yaw = -r.yaw * 180.0 / PI,
             .pitch = 90.0, // upright: a torus lies flat
-            .scale = pulse,
+            .scale = pulse * r.radius / 6.2,
         };
         g3d.draw(ring_mesh, t, (i == 0) ? ring_next_mat : ring_far_mat);
     }

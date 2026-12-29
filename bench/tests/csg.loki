@@ -206,3 +206,27 @@ test "walking" {
     p = csg.slide_solid(room, 0, -1, 0, 900, 0, 0, 0.4, 1.8, 1.0 / 60, 0);
     assert(p.x < 8.7, format("{}", p.x));
 }
+void builder(MessageQueue q, Any state) {
+    float sum = 0;
+    csg.Solid[] kept;
+    for (int i = 0; i < 300; i++) kept.push(csg.box(1, 1, 1 + float(i % 3)));
+    for (csg.Solid s : kept) sum += s.max_z * 2;
+    q.send(sum);
+}
+test "two threads make solids at once" {
+    MessageQueue other = spawn(builder, null);
+    csg.Solid s = csg.box(2, 2, 2);
+    for (int i = 0; i < 300; i++) {
+        csg.Solid t = csg.translate(s, 1, 0, 0);
+        assert(csg.contains(s, 0.9, 0, 0) && !csg.contains(t, -0.1, 0, 0) && csg.contains(t, 1.9, 0, 0));
+    }
+    assert(float(other.recv()) == 600.0);
+}
+void borrower(MessageQueue q, Any state) {
+    q.send(csg.contains(csg.Solid(state), 0, 0, 0));
+}
+test "a solid stays with the function that made it" {
+    print("    (the next line is meant to be an error)");
+    MessageQueue other = spawn(borrower, csg.box(1, 1, 1));
+    assert(other.recv() == null);
+}

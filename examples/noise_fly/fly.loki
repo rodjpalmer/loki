@@ -11,11 +11,13 @@
 //   - Grass, beaches and snow that blend over the rock; pines, factories & towers. In the
 //     natural sets palms, cacti, corals, giant mushrooms, crystals, geysers... (terrain.Plant)
 //   - A city with avenues, districts, parks, plazas and a skyway to fly under (terrain.Lot)
+//   - Halls, gates, hollow towers and ruins, carved with loki:csg, that one can fly through,
+//     and sky rings that lead into them (prefabs.loki)
 //   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
 //   - Multi-layer clouds, a painted sky, night starfield & sun/moon
 //   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
-//   - Optional "Sky Rings" arcade ring-rush mode with combo chimes & boost (R)
+//   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
 //   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
 //   - Topographic radar minimap + live loki:ui tuning drawer (O)
 //
@@ -197,6 +199,14 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     }
 }
 
+// Does the next sky ring hang in an opening of this, or are we in it?
+bool leads_through(terrain.PropCol p) {
+    if (abs(px - p.x) < p.hx && abs(pz - p.z) < p.hz && py < p.y + p.h - 2.0) return true;
+    if (!glider.rings_enabled || glider.rings.len == 0) return false;
+    glider.SkyRing r = glider.rings[0];
+    return abs(r.x - p.x) < 1.0 && abs(r.z - p.z) < 1.0 && r.y < p.y + p.h;
+}
+
 // How high the autopilot has to be to clear what is in its way, up to `ahead` from here
 float top_ahead(float ahead, float fwd_x, float fwd_z) {
     float top = 0.0;
@@ -208,6 +218,7 @@ float top_ahead(float ahead, float fwd_x, float fwd_z) {
             float wide = max(p.hx, p.hz) + 2.8;
             float along = dx * fwd_x + dz * fwd_z;
             if (along < -wide || along > ahead + wide) continue;
+            if (p.kind == terrain.PROP_PREFAB && leads_through(p)) continue;
             if (abs(dz * fwd_x - dx * fwd_z) < wide) top = max(top, p.y + p.h);
         }
     }
@@ -226,6 +237,10 @@ string check_prop_collision(float x, float y, float z) {
             for (terrain.PropCol p : c.props) {
                 if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
                 bool hit = false;
+                if (p.kind == terrain.PROP_PREFAB) {
+                    if (terrain.hits_prefab(p, x, y, z, 1.15)) return terrain.prop_name(p);
+                    continue;
+                }
                 terrain.Solid solid = terrain.solid(p.kind);
                 if (solid == .Cone) {
                     // Tapered cone / pyramid radius from base to tip

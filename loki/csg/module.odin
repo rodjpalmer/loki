@@ -170,24 +170,29 @@ extern int[]      triggers_at(Map m, float x, float y, float z, float radius);
 @(private)
 Registry :: struct {
 	lock:   sync.Mutex,
-	solids: [dynamic]Solid_Data,
-	maps:   [dynamic]Map_Data,
+	// Each stays where it is: another thread may add one while this one is in use
+	solids: [dynamic]^Solid_Data,
+	maps:   [dynamic]^Map_Data,
 }
 
 @(private) reg: ^Registry
+@(private) reg_making: sync.Mutex
 
 @(private)
 ensure_reg :: proc() -> ^Registry {
+	sync.mutex_lock(&reg_making)
+	defer sync.mutex_unlock(&reg_making)
 	if reg != nil do return reg
 	a := runtime.heap_allocator()
 	r := new(Registry, a)
-	r.solids = make([dynamic]Solid_Data, 1, 32, a) // 1-indexed so id 0 is invalid
-	r.maps   = make([dynamic]Map_Data, 1, 8, a)
+	r.solids = make([dynamic]^Solid_Data, 1, 32, a) // 1-indexed so id 0 is invalid
+	r.maps   = make([dynamic]^Map_Data, 1, 8, a)
 	reg = r
 	return r
 }
 
 register :: proc(vm: ^loki.VM) {
+	ensure_reg()
 	loki.vm_add_module(vm, "loki:csg", MODULE, "loki_csg")
 	bind_natives(vm)
 }
@@ -195,16 +200,19 @@ register :: proc(vm: ^loki.VM) {
 shutdown :: proc() {
 	if reg == nil do return
 	a := runtime.heap_allocator()
-	for &sd in reg.solids {
+	for sd in reg.solids {
+		if sd == nil do continue
 		if sd.used {
-			solid_destroy(&sd)
+			solid_destroy(sd)
 			loki.owner_free(sd.owner)
-			sd = {}
 		}
+		free(sd, a)
 	}
 	delete(reg.solids)
-	for &md in reg.maps {
-		if md.used do map_data_destroy(&md)
+	for md in reg.maps {
+		if md == nil do continue
+		if md.used do map_data_destroy(md)
+		free(md, a)
 	}
 	delete(reg.maps)
 	free(reg, a)
@@ -221,17 +229,18 @@ alloc_solid :: proc(vm: ^loki.VM, polys: [dynamic]Polygon) -> (id: int, mn, mx: 
 		aabb_min = mn,
 		aabb_max = mx,
 		owner    = loki.owner_make(vm),
+		thread   = sync.current_thread_id(),
 	}
 	sync.mutex_lock(&r.lock)
 	defer sync.mutex_unlock(&r.lock)
-	for &slot, i in r.solids {
-		if i > 0 && !slot.used {
-			slot = sd
+	for slot, i in r.solids {
+		if slot != nil && !slot.used {
+			slot^ = sd
 			return i, mn, mx
 		}
 	}
 	id = len(r.solids)
-	append(&r.solids, sd)
+	append(&r.solids, new_clone(sd, runtime.heap_allocator()))
 	return id, mn, mx
 }
 
@@ -241,13 +250,24 @@ handle_id :: proc(v: loki.Value) -> int {
 	return int(loki.as_int(x)) if ok else 0
 }
 
+// A solid may be used while the lock is free, so only the thread that made it can
+// use it: another could free it meanwhile.
+@(private)
+same_thread :: proc(vm: ^loki.VM, thread: int) -> bool {
+	if thread == sync.current_thread_id() do return true
+	loki.vm_raise(vm, "a solid or map of loki:csg can only be used by the function that made it, spawned or not: send its MeshData instead")
+	return false
+}
+
 @(private)
 get_solid :: proc(vm: ^loki.VM, v: loki.Value) -> ^Solid_Data {
 	if reg == nil do return nil
 	id := handle_id(v)
+	sync.mutex_lock(&reg.lock)
+	defer sync.mutex_unlock(&reg.lock)
 	if id <= 0 || id >= len(reg.solids) do return nil
-	sd := &reg.solids[id]
-	if !sd.used || !loki.vm_may_use(vm, sd.owner) do return nil
+	sd := reg.solids[id]
+	if !sd.used || !loki.vm_may_use(vm, sd.owner) || !same_thread(vm, sd.thread) do return nil
 	return sd
 }
 
@@ -255,9 +275,11 @@ get_solid :: proc(vm: ^loki.VM, v: loki.Value) -> ^Solid_Data {
 get_map :: proc(vm: ^loki.VM, v: loki.Value) -> ^Map_Data {
 	if reg == nil do return nil
 	id := handle_id(v)
+	sync.mutex_lock(&reg.lock)
+	defer sync.mutex_unlock(&reg.lock)
 	if id <= 0 || id >= len(reg.maps) do return nil
-	md := &reg.maps[id]
-	if !md.used || !loki.vm_may_use(vm, md.owner) do return nil
+	md := reg.maps[id]
+	if !md.used || !loki.vm_may_use(vm, md.owner) || !same_thread(vm, md.thread) do return nil
 	return md
 }
 
@@ -357,19 +379,21 @@ make_slide_val :: proc(vm: ^loki.VM, sl: Slide_Result) -> loki.Value {
 }
 
 @(private)
-alloc_map :: proc(m: Map_Data) -> int {
+alloc_map :: proc(m: Map_Data) -> (int, ^Map_Data) {
+	m := m
+	m.thread = sync.current_thread_id()
 	r := ensure_reg()
 	sync.mutex_lock(&r.lock)
 	defer sync.mutex_unlock(&r.lock)
-	for &slot, i in r.maps {
-		if i > 0 && !slot.used {
-			slot = m
-			return i
+	for slot, i in r.maps {
+		if slot != nil && !slot.used {
+			slot^ = m
+			return i, slot
 		}
 	}
 	id := len(r.maps)
-	append(&r.maps, m)
-	return id
+	append(&r.maps, new_clone(m, runtime.heap_allocator()))
+	return id, r.maps[id]
 }
 
 @(private)
@@ -402,7 +426,7 @@ parse_2d_points :: proc(val: loki.Value) -> []Vec2 {
 bind_natives :: proc(vm: ^loki.VM) {
 	f :: proc(v: loki.Value) -> f64 { return loki.as_float(v) }
 	bind :: proc(vm: ^loki.VM, name: string, p: loki.Native_Proc) {
-		loki.vm_bind(vm, name, p, thread_safe = false)
+		loki.vm_bind(vm, name, p)
 	}
 
 	// --- 3D Primitives ---
@@ -648,10 +672,10 @@ bind_natives :: proc(vm: ^loki.VM) {
 		id := handle_id(a[0])
 		sync.mutex_lock(&reg.lock)
 		defer sync.mutex_unlock(&reg.lock)
-		if id > 0 && id < len(reg.solids) && reg.solids[id].used && loki.vm_may_use(vm, reg.solids[id].owner) {
-			solid_destroy(&reg.solids[id])
+		if id > 0 && id < len(reg.solids) && reg.solids[id].used && loki.vm_may_use(vm, reg.solids[id].owner) && same_thread(vm, reg.solids[id].thread) {
+			solid_destroy(reg.solids[id])
 			loki.owner_free(reg.solids[id].owner)
-			reg.solids[id] = {}
+			reg.solids[id]^ = {}
 		}
 		return {}
 	})
@@ -703,22 +727,22 @@ bind_natives :: proc(vm: ^loki.VM) {
 		}
 		m, perr := parse_map_text(string(bytes), f(a[1]), f(a[2]), a[3].b, loki.owner_make(vm))
 		if perr != "" do return loki.vm_fail(vm, .Invalid, "%s", perr)
-		id := alloc_map(m)
-		return make_map_val(vm, id, &reg.maps[id])
+		id, md := alloc_map(m)
+		return make_map_val(vm, id, md)
 	})
 	bind(vm, "loki_csg.parse_map", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		m, perr := parse_map_text(loki.as_string(a[0]), f(a[1]), f(a[2]), a[3].b, loki.owner_make(vm))
 		if perr != "" do return loki.vm_fail(vm, .Invalid, "%s", perr)
-		id := alloc_map(m)
-		return make_map_val(vm, id, &reg.maps[id])
+		id, md := alloc_map(m)
+		return make_map_val(vm, id, md)
 	})
 	bind(vm, "loki_csg.free_map", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if reg == nil do return {}
 		id := handle_id(a[0])
 		sync.mutex_lock(&reg.lock)
 		defer sync.mutex_unlock(&reg.lock)
-		if id > 0 && id < len(reg.maps) && reg.maps[id].used && loki.vm_may_use(vm, reg.maps[id].owner) {
-			map_data_destroy(&reg.maps[id])
+		if id > 0 && id < len(reg.maps) && reg.maps[id].used && loki.vm_may_use(vm, reg.maps[id].owner) && same_thread(vm, reg.maps[id].thread) {
+			map_data_destroy(reg.maps[id])
 		}
 		return {}
 	})

@@ -44,6 +44,7 @@ Solid_Data :: struct {
 	aabb_min: Vec3,
 	aabb_max: Vec3,
 	owner:    loki.Owner,
+	thread:   int, // that made it, the only one that may use it
 	boxes:    [dynamic]Box_Node, // see collide.odin
 	order:    [dynamic]int,
 }

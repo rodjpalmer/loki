@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (59) | 59 | 59 | 59 | 59 | 59 |
-| Programs (61) | 51 | 51 | 22 | 51 | 51 |
+| Programs (63) | 53 | 53 | 22 | 53 | 53 |
 
 ## Numbers
 
@@ -138,6 +138,7 @@ How many work:
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads | loads |
 | `examples/noise_fly/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | loads | loads |
+| `examples/noise_fly/prefabs.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/noise_fly/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/pathfinding/pathfinding.loki` | yes | yes | yes | yes | yes |
@@ -169,6 +170,7 @@ How many work:
 | `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/csg.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/csg_map.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

@@ -150,6 +150,7 @@ def program(tools, script, tmp):
         return None
     work = tmp / re.sub(r"\W", "_", name)
     work.mkdir()
+    script = script.as_posix()  # loki-tp writes paths in error messages with /
     # Some write files, or read them from the folder they start in
     for d in ("examples", "std"):
         shutil.copytree(ROOT / d, work / d)
