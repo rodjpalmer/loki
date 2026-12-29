@@ -18,6 +18,7 @@ import t "std:timer";     // reached as t.every(...)
 | `signal`  | `Signal<T>` with `connect`, `once`, `disconnect`, `emit` |
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `rotated`, `reflect`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp`, `move_toward` |
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
+| `shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
 

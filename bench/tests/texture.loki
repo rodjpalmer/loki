@@ -1,0 +1,111 @@
+import "loki:texture";
+import "std:shiny";
+
+int apart(texture.Image a, int ax, int ay, texture.Image b, int bx, int by) {
+    int p = (ay * a.w + ax) * 4;
+    int q = (by * b.w + bx) * 4;
+    int most = 0;
+    for (int k = 0; k < 4; k++) most = imax(most, iabs(int(a.rgba[p + k]) - int(b.rgba[q + k])));
+    return most;
+}
+bool same(texture.Image a, texture.Image b) { return a.w == b.w && a.h == b.h && a.rgba == b.rgba; }
+
+// how much two columns or rows of one picture differ, on average
+float jump(texture.Image t, int a, int b, bool rows) {
+    int sum = 0;
+    for (int i = 0; i < t.w; i++) sum += rows ? apart(t, i, a, t, i, b) : apart(t, a, i, t, b, i);
+    return float(sum) / float(t.w);
+}
+bool seamless(texture.Image t, bool rows) {
+    float most = 0;
+    for (int i = 0; i + 1 < t.w; i++) most = max(most, jump(t, i, i + 1, rows));
+    return jump(t, t.w - 1, 0, rows) <= most * 1.25 + 2;
+}
+
+test "tiles have no seam" {
+    for (shiny.Named n : shiny.all(3)) {
+        if (n.name == "xor" || n.name == "dithered") continue;    // these jump, as they should
+        texture.Image t = texture.tile(n.recipe, 64);
+        assert(seamless(t, false), n.name + " left and right");
+        assert(seamless(t, true), n.name + " top and bottom");
+    }
+}
+test "chunks are pieces of one plane" {
+    for (shiny.Named n : shiny.all(3)) {
+        texture.Image wide = texture.image(n.recipe, 96, 48);
+        texture.Image a = texture.chunk(n.recipe, 0, 0, 48);
+        texture.Image b = texture.chunk(n.recipe, 1, 0, 48);
+        int other = 0;
+        for (int y = 0; y < 48; y++) {
+            for (int x = 0; x < 48; x++) {
+                if (apart(wide, x, y, a, x, y) > 3) other++;
+                if (apart(wide, x + 48, y, b, x, y) > 3) other++;
+            }
+        }
+        assert(other < 48, n.name + ": " + string(other) + " pixels differ");
+    }
+}
+test "far from the start, and on its other side" {
+    texture.Recipe r = shiny.stone();
+    texture.Image a = texture.chunk(r, 1000000007, -5, 32);
+    assert(!same(a, texture.chunk(r, 1000000008, -5, 32)) && same(a, texture.chunk(r, 1000000007, -5, 32)));
+    int least = 255;
+    int most = 0;
+    for (int x = 0; x < 32; x++) { least = imin(least, a.color(x, 9) & 255); most = imax(most, a.color(x, 9) & 255); }
+    assert(most - least > 10);      // still has detail
+}
+test "seeds" {
+    assert(same(texture.tile(shiny.rust(4), 32), texture.tile(shiny.rust(4), 32)));
+    assert(!same(texture.tile(shiny.rust(4), 32), texture.tile(shiny.rust(5), 32)));
+    assert(same(texture.tile(shiny.rust(4).vary(5), 32), texture.tile(shiny.rust(5), 32)));
+}
+test "every pattern makes values, and its random cells too" {
+    for (int p = 1; p < int(texture.Pattern.Custom); p++) {
+        for (bool cells : [false, true]) {
+            texture.Image t = texture.tile(texture.Recipe{ .layers = [texture.Layer{ .pattern = texture.Pattern(p), .across = p == int(texture.Pattern.Ramp) ? 8 : 0, .per_cell = cells }] }, 64);
+            int least = 255;
+            int most = 0;
+            for (int i = 0; i < t.rgba.len; i += 4) { least = imin(least, int(t.rgba[i])); most = imax(most, int(t.rgba[i])); }
+            assert(most - least > 60, string(p) + " " + string(cells) + ": " + string(least) + ".." + string(most));
+        }
+    }
+}
+int at(texture.Layer[] layers) { return texture.image(texture.Recipe{ .layers = layers }, 4, 4).color(1, 1); }
+test "colours, blends and levels" {
+    texture.Layer red = texture.Layer{ .colors = [0xFF0000] };
+    assert(at([]) == 0 && at([red]) == 0xFF0000);
+    assert(at([red, texture.Layer{ .colors = [0x0000FF], .amount = 0.5 }]) == 0x800080);
+    assert(at([red, texture.Layer{ .colors = [0x808080], .blend = .Multiply }]) == 0x800000);
+    assert(at([red, texture.Layer{ .colors = [0x00FF00], .blend = .Add }]) == 0xFFFF00);
+    assert(at([red, texture.Layer{ .invert = true, .mask = true }, texture.Layer{ .colors = [0xFFFFFF] }]) == 0xFF0000);
+    assert(at([red, texture.Layer{ .colors = [0xFFFFFF], .bare = true }]) == 0xFF0000);
+    // a ramp of three colours, in three steps
+    texture.Image t = texture.image(texture.Recipe{ .layers = [texture.Layer{ .pattern = .Ramp, .across = 1, .steps = 3, .colors = [0xFF0000, 0x00FF00, 0x0000FF] }] }, 9, 9);
+    assert(t.color(0, 4) == 0xFF0000 && t.color(4, 4) == 0x00FF00 && t.color(8, 4) == 0x0000FF);
+}
+test "see-through" {
+    texture.Image t = texture.tile(texture.Recipe{ .layers = [texture.Layer{}, texture.Layer{ .pattern = .Checker, .across = 2, .blend = .Alpha }] }, 8);
+    assert(t.color(1, 1) == 0xFFFFFF && t.alpha(1, 1) == 255 && t.alpha(5, 1) == 0);
+}
+test "relief lights one side of a bump" {
+    texture.Recipe r = texture.Recipe{ .relief = 1, .layers = [
+        texture.Layer{ .colors = [0x808080] },
+        texture.Layer{ .pattern = .Dots, .across = 1, .width = 0.6, .soft = 0.3, .bare = true, .height = 0.3 },
+    ] };
+    texture.Image t = texture.tile(r, 32);
+    int middle = t.color(0, 0) & 255;
+    assert(middle == 128 && (t.color(9, 9) & 255) > 130 && (t.color(22, 22) & 255) < 126);
+}
+test "a pattern of one's own" {
+    texture.Layer mine = texture.Layer{ .pattern = .Custom, .custom = fn(float x, float y) -> float { return x; } };
+    texture.Recipe r = texture.Recipe{ .layers = [texture.Layer{ .colors = [0x102030] }, mine] };
+    texture.Image t = texture.tile(r, 4);
+    assert(t.color(0, 0) == 0x202020 && t.color(3, 3) == 0xDFDFDF);
+}
+test "changed recipes" {
+    texture.Recipe r = shiny.bricks();
+    int n = r.layers.len;
+    texture.Recipe more = r.plus(shiny.grimy(2, 1));
+    assert(r.layers.len == n && more.layers.len == n + 1 && more.relief == r.relief);
+    assert(!same(texture.tile(r, 32), texture.tile(more, 32)));
+}

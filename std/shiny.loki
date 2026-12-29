@@ -1,0 +1,333 @@
+// std:shiny - ready-made recipes for loki:texture: a game with no image files
+// can still have stone, rust, neon and clouds.
+//
+//     import "std:shiny";
+//     import "loki:texture";
+//     texture.Image wall = texture.tile(shiny.bricks(), 256);
+//     texture.Image rock = texture.tile(shiny.stone(7), 256);      // another seed, another stone
+//
+// In a window, sdl:textures makes textures of them. All of them work as one
+// picture, as a tile and as chunks of an endless plane. A recipe is a value:
+// change its layers, or put more on top with .plus().
+
+import "loki:texture";
+
+// ---------------------------------------------------------------------------
+// Layers to build with
+// ---------------------------------------------------------------------------
+
+// Colours over noise: the start of most natural things.
+texture.Layer clouded(int across, int[] colors, int octaves = 5) {
+    return texture.Layer{ .pattern = .Noise, .across = across, .octaves = octaves, .low = 0.2, .high = 0.8, .colors = colors };
+}
+
+// Lightens and darkens every pixel a little. `across` near the size of the picture is finest.
+texture.Layer speckled(int across, float amount) {
+    return texture.Layer{ .pattern = .Grain, .across = across, .blend = .Overlay, .amount = amount };
+}
+
+// Long marks from left to right, as of a brush.
+texture.Layer brushed(int down, float amount) {
+    return texture.Layer{ .pattern = .Noise, .across = 2, .down = down, .octaves = 3, .gain = 0.8, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = amount };
+}
+
+// Shows the next layer only in patches; `cover` is how much of the whole, about.
+texture.Layer patches(int across, float cover, int seed = 0) {
+    float middle = 0.75 - cover * 0.5;
+    return texture.Layer{ .pattern = .Noise, .across = across, .octaves = 5, .gain = 0.6, .seed = seed + 71, .low = middle - 0.05, .high = middle + 0.05, .mask = true };
+}
+
+// Thin lines where a surface broke, cut into it.
+texture.Layer cracked(int across, int color, float amount = 1) {
+    return texture.Layer{ .pattern = .Cracks, .across = across, .width = 0.025, .soft = 0.03, .warp = 0.35, .colors = [color], .amount = amount, .height = -0.12 };
+}
+
+// Darkens from noise, for dirt and age.
+texture.Layer grimy(int across, float amount) {
+    return texture.Layer{ .pattern = .Noise, .across = across, .octaves = 5, .low = 0.3, .high = 0.65, .seed = 13, .colors = [0x4A4038, 0xFFFFFF], .blend = .Multiply, .amount = amount };
+}
+
+// ---------------------------------------------------------------------------
+// Old tricks
+// ---------------------------------------------------------------------------
+
+texture.Recipe checker(int across = 8, int light = 0xE8E8E8, int dark = 0x282828) {
+    return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Checker, .across = across, .colors = [dark, light] }] };
+}
+
+// The pattern of x ^ y, in the colours of fire
+texture.Recipe xor() {
+    return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Xor, .across = 1, .colors = [0x000010, 0x401060, 0xD03040, 0xFFB030, 0xFFFFE0] }] };
+}
+
+texture.Recipe plasma() {
+    return texture.Recipe{ .layers = [texture.Layer{
+        .pattern = .Plasma, .across = 2, .colors = [0xFF2080, 0xFFA020, 0x20E0A0, 0x2060FF, 0xA020FF, 0xFF2080],
+    }] };
+}
+
+// From one colour to another, in the dots of a machine with few colours
+texture.Recipe dithered(int top = 0x201850, int bottom = 0xF07060, int steps = 6) {
+    return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Ramp, .down = 1, .steps = steps, .dither = true, .colors = [top, bottom] }] };
+}
+
+// ---------------------------------------------------------------------------
+// Natural
+// ---------------------------------------------------------------------------
+
+texture.Recipe stone(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(4, [0x55565A, 0x7C7C7E, 0xA09D98]) with { height = 0.10 },
+        texture.Layer{ .pattern = .Ridged, .across = 6, .octaves = 4, .colors = [0x3C3D42], .low = 0.55, .high = 1, .amount = 0.5, .height = -0.05 },
+        cracked(3, 0x2C2C30, 0.8),
+        speckled(128, 0.18),
+    ] };
+}
+
+texture.Recipe cobbles(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        clouded(16, [0x2C2822, 0x4A4438]),
+        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.12, .soft = 0.22, .jitter = 0.75, .invert = true, .mask = true },
+        texture.Layer{ .pattern = .Cells, .across = 6, .jitter = 0.75, .per_cell = true, .colors = [0x6C6A68, 0x8E8880, 0x7A7672, 0xA39A8C] },
+        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.12, .soft = 0.35, .jitter = 0.75, .invert = true, .bare = true, .height = 0.35 },
+        clouded(12, [0x303030, 0xD0D0D0]) with { blend = .Overlay, amount = 0.35, height = 0.05 },
+        speckled(128, 0.15),
+    ] };
+}
+
+texture.Recipe marble(int seed = 0, int vein = 0x4A5060) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0xDAD8D4, 0xF4F2EE]),
+        // the old recipe: stripes, bent until they are veins
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 1, .warp = 0.8, .warp_across = 2, .power = 14, .colors = [vein], .amount = 0.65 },
+        texture.Layer{ .pattern = .Waves, .across = 3, .down = 1, .warp = 1.1, .warp_across = 3, .seed = 1, .power = 40, .colors = [vein], .amount = 0.45 },
+        texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 6, .gain = 0.6, .warp = 0.6, .low = 0.45, .high = 0.8, .colors = [vein], .amount = 0.35 },
+    ] };
+}
+
+texture.Recipe wood(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        // rings of a tree, cut lengthways
+        texture.Layer{ .pattern = .Waves, .down = 9, .warp = 1.1, .warp_across = 2, .colors = [0x6E4524, 0x9A6A3A, 0xB98650] },
+        texture.Layer{ .pattern = .Noise, .across = 3, .down = 72, .octaves = 3, .gain = 0.7, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.55, .height = 0.03 },
+        texture.Layer{ .pattern = .Noise, .across = 5, .down = 110, .octaves = 2, .low = 0.68, .high = 0.8, .colors = [0x3A2210], .amount = 0.7, .height = -0.03 },
+    ] };
+}
+
+texture.Recipe planks(int seed = 0, int boards = 6) {
+    texture.Recipe r = wood(seed);
+    texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = boards };
+    return r.plus(board with { per_cell = true, colors = [0x909090, 0xFFFFFF], blend = .Multiply })
+            .plus(board with { width = 0.07, soft = 0.03, invert = true, colors = [0x1C1008], height = -0.3 });
+}
+
+texture.Recipe grass(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(5, [0x2C5A1E, 0x44802A, 0x6A9C38]),
+        // blades: noise that is stretched upwards, leaning a little; long ones over short ones
+        texture.Layer{ .pattern = .Noise, .across = 110, .down = 30, .octaves = 2, .warp = 1, .warp_across = 9, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.55, .height = 0.015 },
+        texture.Layer{ .pattern = .Ridged, .across = 64, .down = 13, .octaves = 2, .warp = 0.9, .warp_across = 7, .seed = 1, .low = 0.6, .high = 1, .colors = [0x9CC858], .amount = 0.45, .height = 0.03 },
+        texture.Layer{ .pattern = .Ridged, .across = 48, .down = 11, .octaves = 2, .warp = 0.9, .warp_across = 6, .seed = 2, .low = 0.65, .high = 1, .colors = [0x1C4010], .amount = 0.5, .height = -0.02 },
+        texture.Layer{ .pattern = .Dots, .across = 14, .width = 0.12, .jitter = 1, .colors = [0xE8E090], .amount = 0.35 },
+    ] };
+}
+
+texture.Recipe dirt(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(6, [0x4A3420, 0x6E4E30, 0x8A6640]) with { height = 0.08 },
+        speckled(96, 0.3),
+        texture.Layer{ .pattern = .Dots, .across = 18, .width = 0.35, .soft = 0.12, .jitter = 1, .warp = 0.4, .colors = [0x9C8468], .amount = 0.7, .height = 0.06 },
+    ] };
+}
+
+texture.Recipe sand(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(3, [0xC8A468, 0xDCBC80, 0xE8CC96]),
+        // ripples of the wind
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 12, .warp = 1.3, .warp_across = 3, .colors = [0xB08C54, 0xF0DAA8], .amount = 0.3, .height = 0.05 },
+        speckled(160, 0.25),
+    ] };
+}
+
+texture.Recipe snow(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(4, [0xC4D4E8, 0xE8F0F8, 0xFFFFFF]) with { height = 0.10 },
+        texture.Layer{ .pattern = .Grain, .across = 128, .low = 0.985, .high = 1, .colors = [0xFFFFFF] },
+    ] };
+}
+
+texture.Recipe lava(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(5, [0xD02800, 0xFF7A10, 0xFFD840]),
+        // crust, with the glow left open between its plates
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.10, .soft = 0.16, .warp = 0.5, .invert = true, .mask = true },
+        clouded(14, [0x140A08, 0x2A1814, 0x40281E]) with { height = 0.15 },
+    ] };
+}
+
+texture.Recipe water(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x0C4470, 0x146A94, 0x2090AC]),
+        // light on the bottom: the borders of bent cells
+        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3, .colors = [0xB8F4F4], .blend = .Screen, .amount = 0.7 },
+        texture.Layer{ .pattern = .Cracks, .across = 9, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3, .colors = [0x80D8E8], .blend = .Screen, .amount = 0.35 },
+    ] };
+}
+
+// White on nothing: see-through between the clouds
+texture.Recipe clouds(int seed = 0, float cover = 0.5) {
+    float edge = 0.72 - cover * 0.45;
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0xB8C4D8, 0xFFFFFF], 6),
+        texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 6, .warp = 0.3, .seed = 5, .low = edge, .high = edge + 0.25, .blend = .Alpha },
+    ] };
+}
+
+// ---------------------------------------------------------------------------
+// Built
+// ---------------------------------------------------------------------------
+
+texture.Recipe bricks(int seed = 0, int across = 4) {
+    texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = across, .down = across * 2, .width = 0.14, .warp = 0.05, .warp_across = across * 6 };
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(16, [0x8C8478, 0xB0A898]),                      // mortar
+        brick with { soft = 0.05, mask = true },
+        brick with { per_cell = true, colors = [0x7A3222, 0x9C4630, 0xB05A3C, 0x8A3A2C] },
+        brick with { soft = 0.12, bare = true, height = 0.22 },
+        clouded(12, [0x303030, 0xD0D0D0]) with { blend = .Overlay, amount = 0.4, height = 0.04 },
+        speckled(128, 0.2),
+        grimy(3, 0.35),
+    ] };
+}
+
+texture.Recipe concrete(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(4, [0x84847F, 0x9A9A94, 0xACABA4]) with { height = 0.03 },
+        speckled(160, 0.16),
+        texture.Layer{ .pattern = .Dots, .across = 20, .width = 0.16, .soft = 0.06, .jitter = 1, .colors = [0x55544F], .amount = 0.7, .height = -0.06 },
+        cracked(2, 0x4A4944, 0.5),
+        grimy(3, 0.3),
+    ] };
+}
+
+texture.Recipe tiles(int seed = 0, int across = 6, int color = 0x4C8CA8) {
+    texture.Layer tile = texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.07 };
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        texture.Layer{ .colors = [0xD4D0C8] },
+        tile with { mask = true },
+        texture.Layer{ .colors = [color] },
+        tile with { per_cell = true, colors = [0xC0C0C0, 0xFFFFFF], blend = .Multiply, amount = 0.8 },
+        tile with { soft = 0.08, bare = true, height = 0.18 },
+        grimy(4, 0.15),
+    ] };
+}
+
+// ---------------------------------------------------------------------------
+// Industrial
+// ---------------------------------------------------------------------------
+
+texture.Recipe metal(int seed = 0, int color = 0x9AA0A8) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [color] },
+        texture.Layer{ .pattern = .Noise, .across = 2, .octaves = 2, .low = 0.2, .high = 0.8, .blend = .Overlay, .amount = 0.3 },
+        brushed(128, 0.5),
+    ] };
+}
+
+// `wear`: how much of the paint has gone, 0 to 1
+texture.Recipe rust(int seed = 0, float wear = 0.5, int paint = 0x4C6A70) {
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        texture.Layer{ .colors = [paint] },
+        brushed(64, 0.2),
+        grimy(4, 0.4),
+        patches(4, wear * 1.1) with { height = -0.08 },
+        clouded(14, [0x3C1A0C, 0x7C3614, 0xB4581C, 0xD08038]) with { height = 0.10 },
+        patches(4, wear * 0.7),
+        texture.Layer{ .pattern = .Billow, .across = 20, .octaves = 4, .colors = [0x281008, 0x5A2810], .amount = 0.7, .height = 0.05 },
+        speckled(128, 0.2),
+    ] };
+}
+
+// Steel plates with a rivet in every corner
+texture.Recipe panels(int seed = 0, int across = 2, int color = 0x6A727C) {
+    texture.Layer plate = texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.03 };
+    texture.Recipe r = metal(seed, color);
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = r.layers }
+        .plus(plate with { per_cell = true, colors = [0xB4B4B4, 0xFFFFFF], blend = .Multiply })
+        .plus(plate with { soft = 0.02, invert = true, colors = [0x14161A], height = -0.2 })
+        .plus(plate with { width = 0.28, invert = true, mask = true })
+        .plus(texture.Layer{ .pattern = .Dots, .across = across * 8, .width = 0.42, .soft = 0.12, .colors = [0xAAB0B8], .amount = 0.7, .height = 0.05 })
+        .plus(grimy(3, 0.5));
+}
+
+texture.Recipe hazard(int seed = 0, int stripes = 4) {
+    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        texture.Layer{ .pattern = .Stripes, .across = stripes, .down = stripes, .colors = [0x1A1A1C, 0xF0B818] },
+        patches(7, 0.22) with { octaves = 6 },
+        clouded(10, [0x5A5C60, 0x8A8C90]) with { height = -0.05 },
+        grimy(4, 0.5),
+        speckled(128, 0.12),
+    ] };
+}
+
+// ---------------------------------------------------------------------------
+// Cyberpunk
+// ---------------------------------------------------------------------------
+
+texture.Recipe circuits(int seed = 0, int light = 0x30F0C0) {
+    texture.Layer wire = texture.Layer{ .pattern = .Circuit, .across = 14, .width = 0.12, .jitter = 0.45, .seed = 1 };
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(4, [0x04100E, 0x0A2420]),
+        texture.Layer{ .pattern = .Circuit, .across = 28, .width = 0.14, .jitter = 0.5, .colors = [0x14463C] },
+        // the same wires twice, as wide light and as a line
+        wire with { width = 0.5, soft = 0.25, colors = [light], blend = .Add, amount = 0.22 },
+        wire with { colors = [light] },
+    ] };
+}
+
+texture.Recipe neon_grid(int line = 0xFF30D0, int ground = 0x0C0620, int across = 8) {
+    texture.Layer grid = texture.Layer{ .pattern = .Tiles, .across = across, .invert = true };
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [ground] },
+        grid with { width = 0.02, soft = 0.40, power = 0.4, colors = [line], blend = .Add, amount = 0.7 },
+        grid with { width = 0.05, colors = [line] },
+    ] };
+}
+
+// The side of a tower at night
+texture.Recipe windows(int seed = 0, int across = 8, int down = 16) {
+    texture.Layer w = texture.Layer{ .pattern = .Tiles, .across = across, .down = down, .width = 0.42 };
+    return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
+        clouded(3, [0x10121C, 0x1A1E2C]),
+        w with { colors = [0x05060C], height = -0.1 },
+        // some rooms are lit, each in its own light
+        w with { per_cell = true, low = 0.55, high = 0.56, mask = true },
+        w with { mask = true },
+        w with { per_cell = true, seed = 9, colors = [0xFFB860, 0xFFE0A0, 0x70D8FF, 0xFF70C8, 0x5A4830] },
+    ] };
+}
+
+// See-through, with lines like an old screen
+texture.Recipe hologram(int seed = 0, int light = 0x40D8FF) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [light] },
+        texture.Layer{ .pattern = .Hexagons, .across = 7, .down = 8, .width = 0.06, .invert = true, .colors = [0xFFFFFF], .amount = 0.7 },
+        texture.Layer{ .pattern = .Waves, .down = 48, .low = -0.6, .high = 1, .blend = .Alpha },
+        texture.Layer{ .pattern = .Noise, .across = 1, .down = 12, .octaves = 3, .colors = [0xFFFFFF], .low = 0.6, .high = 0.8, .amount = 0.5 },
+    ] };
+}
+
+// Every recipe with its name, for galleries and pickers
+class Named { string name; texture.Recipe recipe; }
+
+Named[] all(int seed = 0) {
+    return [
+        Named{"checker", checker()}, Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"dithered", dithered()},
+        Named{"stone", stone(seed)}, Named{"cobbles", cobbles(seed)}, Named{"marble", marble(seed)}, Named{"wood", wood(seed)},
+        Named{"planks", planks(seed)}, Named{"grass", grass(seed)}, Named{"dirt", dirt(seed)}, Named{"sand", sand(seed)},
+        Named{"snow", snow(seed)}, Named{"lava", lava(seed)}, Named{"water", water(seed)}, Named{"clouds", clouds(seed)},
+        Named{"bricks", bricks(seed)}, Named{"concrete", concrete(seed)}, Named{"tiles", tiles(seed)}, Named{"metal", metal(seed)},
+        Named{"rust", rust(seed)}, Named{"panels", panels(seed)}, Named{"hazard", hazard(seed)}, Named{"circuits", circuits(seed)},
+        Named{"neon_grid", neon_grid()}, Named{"windows", windows(seed)}, Named{"hologram", hologram(seed)},
+    ];
+}

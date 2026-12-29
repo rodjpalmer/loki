@@ -46,7 +46,7 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | Signature | Notes |
 |---|---|
 | `Material material(int r, int g, int b)` | lit and opaque, with a little shine |
-| `Material textured(Texture t)` | |
+| `Material textured(Texture t)` | from a file, a canvas, or [generated](../HOWTO/generated-textures.md). `mipmap_texture` keeps it calm far away |
 | `Transform at(float x, float y, float z)` | |
 | `Transform facing(float x, float y, float z, float dx, float dy, float dz, float ux = 0, float uy = 1, float uz = 0)` | turned so that its front points along `dx dy dz`, and its top as near to `ux uy uz` as that allows |
 

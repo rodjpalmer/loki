@@ -2,6 +2,7 @@
 // drawing, textures, fonts and simple sounds. No import needed.
 package loki_sdl3
 
+import "base:runtime"
 import "core:c"
 import "core:strings"
 import loki ".."
@@ -113,6 +114,10 @@ extern Texture! render_text_texture(Font f, string s);     // white RGBA32 textu
 // In a 3D window they can also be used as materials (sdl:g3d, sdl:gpu).
 extern Texture! load_texture(string path);
 extern Texture! create_canvas(int w, int h);               // offscreen 2D render target texture
+extern Texture! texture_from_bytes(binary rgba, int w, int h);              // 4 bytes a pixel, from the top left
+extern void!  update_texture(Texture t, binary rgba, int x = 0, int y = 0, int w = 0, int h = 0);  // a part, or all of it
+extern void!  mipmap_texture(Texture t);                   // smooth from afar in 3D: call it once
+extern void   repeat_texture(Texture t, bool repeat);      // in 3D, past its edges: false goes on with the last pixel
 extern void   set_target(Texture t);                       // redirect 2D drawing to canvas (null = window)
 extern void   free_texture(Texture t);
 extern void   draw_texture(Texture t, float x, float y, float w, float h);
@@ -251,6 +256,7 @@ register_core :: proc(vm: ^loki.VM) {
 		if r := renderer_or_raise(vm); r != nil {
 			gpu_before_present(vm)
 			_ = SDL.RenderPresent(r)
+			fill_mipmaps()
 		}
 		return {}
 	})
@@ -329,9 +335,69 @@ register_core :: proc(vm: ^loki.VM) {
 				loki.vm_raise(vm, "this texture belongs to a render target: free the target instead")
 				return {}
 			}
+			release_mipmaps(id)
+			delete_key(&gpu.clamped, id)
 			SDL.DestroyTexture(textures[id - 1])
 			textures[id - 1] = nil
 		}
+		return {}
+	})
+	bind_main(vm, "texture_from_bytes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		r := renderer_or_raise(vm)
+		if r == nil do return {}
+		pixels, w, h := loki.as_bytes(a[0]), a[1].i, a[2].i
+		if w < 1 || h < 1 || w > 16384 || h > 16384 || i64(len(pixels)) != w * h * 4 {
+			return loki.vm_fail(vm, .Invalid, "texture_from_bytes: %d x %d pixels need %d bytes, 4 each, and there are %d", w, h, w * h * 4, len(pixels))
+		}
+		t := SDL.CreateTexture(r, .RGBA32, .STATIC, c.int(w), c.int(h))
+		if t == nil do return sdl_failed(vm, "texture_from_bytes")
+		if !SDL.UpdateTexture(t, nil, raw_data(pixels), c.int(w * 4)) {
+			SDL.DestroyTexture(t)
+			return sdl_failed(vm, "texture_from_bytes")
+		}
+		_ = SDL.SetTextureBlendMode(t, SDL.BLENDMODE_BLEND)
+		_ = SDL.SetTextureScaleMode(t, .LINEAR)
+		return texture_handle(vm, t)
+	})
+	bind_main(vm, "update_texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		t := texture(vm, a[0])
+		if t == nil do return {}
+		id := handle_id(a[0])
+		if gpu_owns_texture(id) do return loki.vm_fail(vm, .Invalid, "update_texture: this texture belongs to a render target")
+		tw, th: f32
+		_ = SDL.GetTextureSize(t, &tw, &th)
+		pixels, x, y, w, h := loki.as_bytes(a[1]), a[2].i, a[3].i, a[4].i, a[5].i
+		if w == 0 do w = i64(tw) - x
+		if h == 0 do h = i64(th) - y
+		if x < 0 || y < 0 || w < 1 || h < 1 || w > i64(tw) - x || h > i64(th) - y {
+			return loki.vm_fail(vm, .Invalid, "update_texture: %d x %d pixels at %d, %d don't fit in %d x %d", w, h, x, y, int(tw), int(th))
+		}
+		if i64(len(pixels)) != w * h * 4 {
+			return loki.vm_fail(vm, .Invalid, "update_texture: %d x %d pixels need %d bytes, 4 each, and there are %d", w, h, w * h * 4, len(pixels))
+		}
+		if (^SDL.Texture)(t).format != .RGBA32 {
+			return loki.vm_fail(vm, .Invalid, "update_texture: only for textures from texture_from_bytes and create_canvas")
+		}
+		at := SDL.Rect{c.int(x), c.int(y), c.int(w), c.int(h)}
+		if !SDL.UpdateTexture(t, &at, raw_data(pixels), c.int(w * 4)) do return sdl_failed(vm, "update_texture")
+		if gpu_has_mipmaps(id) && !make_mipmaps(id, t) do return sdl_failed(vm, "update_texture")
+		return {}
+	})
+	bind_main(vm, "repeat_texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if texture(vm, a[0]) == nil do return {}
+		id := handle_id(a[0])
+		if gpu.clamped == nil do gpu.clamped = make(map[int]bool, runtime.heap_allocator())
+		if a[1].b do delete_key(&gpu.clamped, id)
+		else do gpu.clamped[id] = true
+		return {}
+	})
+	bind_main(vm, "mipmap_texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		t := texture(vm, a[0])
+		if t == nil do return {}
+		id := handle_id(a[0])
+		if gpu_owns_texture(id) do return loki.vm_fail(vm, .Invalid, "mipmap_texture: this texture belongs to a render target")
+		if state.gpu == nil do return {} // 2D windows don't need them
+		if !make_mipmaps(id, t) do return sdl_failed(vm, "mipmap_texture")
 		return {}
 	})
 	bind_main(vm, "draw_texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

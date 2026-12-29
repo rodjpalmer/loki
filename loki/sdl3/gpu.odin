@@ -117,6 +117,39 @@ extern void     ui_texture(Texture t, float x, float y, float w, float h, int r,
 extern void     end_2d();
 `
 
+// Written in Loki: loki:texture makes the pictures, core.odin puts them on the screen.
+@(private)
+TEXTURES_MODULE :: `
+// sdl:textures - textures from the recipes of loki:texture and std:shiny.
+//
+//     import "sdl:textures";
+//     import "std:shiny";
+//     Texture wall = try textures.tile(shiny.bricks(), 256);
+//     g3d.Material m = g3d.textured(wall);
+
+import "loki:texture";
+
+// One picture: a title screen, a planet, a backdrop.
+Texture! image(texture.Recipe r, int w, int h) { return try of(texture.image(r, w, h)); }
+// Repeats without a seam: walls, floors, roads. Has mipmaps.
+Texture! tile(texture.Recipe r, int size) {
+    Texture t = try of(texture.tile(r, size));
+    try mipmap_texture(t);
+    return t;
+}
+// A piece of an endless plane, that fits to its neighbours: worlds that go on.
+Texture! chunk(texture.Recipe r, int cx, int cy, int size) {
+    Texture t = try of(texture.chunk(r, cx, cy, size));
+    repeat_texture(t, false);       // or its edges would mix with those on the other side
+    try mipmap_texture(t);
+    return t;
+}
+// A picture made before, perhaps by a worker.
+Texture! of(texture.Image i) { return try texture_from_bytes(i.rgba, i.w, i.h); }
+// A new picture in an old texture of the same size.
+void! update(Texture t, texture.Image i) { try update_texture(t, i.rgba); }
+`
+
 @(private) COLOR_FORMAT :: SDL.GPUTextureFormat.R8G8B8A8_UNORM
 
 @(private)
@@ -158,15 +191,26 @@ Target_Data :: struct {
 }
 
 @(private)
+Mipmaps :: struct {
+	texture: ^SDL.GPUTexture,
+	ready:   bool, // has a picture
+	stale:   bool, // the picture has changed: fill_mipmaps
+}
+
+@(private)
 GPU :: struct {
 	depth_format: SDL.GPUTextureFormat,
 	white:        ^SDL.GPUTexture,   // 1x1 white, for "no texture"
 	smooth:       ^SDL.GPUSampler,
 	nearest:      ^SDL.GPUSampler,
+	smooth_clamped, nearest_clamped: ^SDL.GPUSampler,
 	shaders:      [dynamic]^SDL.GPUShader,
 	pipelines:    [dynamic]Pipeline_Data,
 	buffers:      [dynamic]Buffer_Data,
 	targets:      [dynamic]Target_Data,
+	clamped:      map[int]bool,            // textures that don't repeat, by the same number as mipmaps
+	mipmaps:      map[int]Mipmaps,         // of 2D textures, by index + 1 in core.odin's textures
+	stale_mipmaps: bool,
 
 	// the open pass
 	cmd:          ^SDL.GPUCommandBuffer,
@@ -179,6 +223,7 @@ gpu: GPU
 
 @(private)
 register_gpu :: proc(vm: ^loki.VM) {
+	loki.vm_add_module(vm, "sdl:textures", TEXTURES_MODULE)
 	loki.vm_add_module(vm, "sdl:gpu", GPU_MODULE)
 
 	bind_main(vm, "gpu.available", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -370,7 +415,7 @@ register_gpu :: proc(vm: ^loki.VM) {
 		if !in_pass(vm) do return {}
 		t := gpu_texture_of(vm, a[1])
 		if t == nil do return {}
-		bind_fragment_texture(u32(max(a[0].i, 0)), t, a[2].b)
+		bind_fragment_texture(u32(max(a[0].i, 0)), t, a[2].b, gpu.clamped[handle_id(a[1])])
 		return {}
 	})
 	bind_main(vm, "gpu.draw", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -418,10 +463,22 @@ gpu_on_open :: proc() {
 	gpu.smooth = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
 		min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_mode = .LINEAR,
 		address_mode_u = .REPEAT, address_mode_v = .REPEAT, address_mode_w = .REPEAT,
+		max_lod = 32, enable_anisotropy = true, max_anisotropy = 8, // sharp on ground seen from low down
 	})
 	gpu.nearest = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
 		min_filter = .NEAREST, mag_filter = .NEAREST, mipmap_mode = .NEAREST,
 		address_mode_u = .REPEAT, address_mode_v = .REPEAT, address_mode_w = .REPEAT,
+		max_lod = 32,
+	})
+	gpu.smooth_clamped = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
+		min_filter = .LINEAR, mag_filter = .LINEAR, mipmap_mode = .LINEAR,
+		address_mode_u = .CLAMP_TO_EDGE, address_mode_v = .CLAMP_TO_EDGE, address_mode_w = .CLAMP_TO_EDGE,
+		max_lod = 32, enable_anisotropy = true, max_anisotropy = 8,
+	})
+	gpu.nearest_clamped = SDL.CreateGPUSampler(dev, SDL.GPUSamplerCreateInfo{
+		min_filter = .NEAREST, mag_filter = .NEAREST, mipmap_mode = .NEAREST,
+		address_mode_u = .CLAMP_TO_EDGE, address_mode_v = .CLAMP_TO_EDGE, address_mode_w = .CLAMP_TO_EDGE,
+		max_lod = 32,
 	})
 	gpu.white = SDL.CreateGPUTexture(dev, SDL.GPUTextureCreateInfo{
 		type = .D2, format = COLOR_FORMAT, usage = {.SAMPLER},
@@ -441,14 +498,18 @@ gpu_on_close :: proc() {
 	g3d_release()
 	dev := state.gpu
 	for &t in gpu.targets do free_target(&t)
+	for _, m in gpu.mipmaps do SDL.ReleaseGPUTexture(dev, m.texture)
+	delete(gpu.mipmaps)
+	delete(gpu.clamped)
 	for &p in gpu.pipelines do free_pipeline(&p)
 	for &b in gpu.buffers do free_buffer(&b)
 	for s in gpu.shaders {
 		if s != nil do SDL.ReleaseGPUShader(dev, s)
 	}
 	if gpu.white != nil do SDL.ReleaseGPUTexture(dev, gpu.white)
-	if gpu.smooth != nil do SDL.ReleaseGPUSampler(dev, gpu.smooth)
-	if gpu.nearest != nil do SDL.ReleaseGPUSampler(dev, gpu.nearest)
+	for s in ([]^SDL.GPUSampler{gpu.smooth, gpu.nearest, gpu.smooth_clamped, gpu.nearest_clamped}) {
+		if s != nil do SDL.ReleaseGPUSampler(dev, s)
+	}
 	delete(gpu.targets)
 	delete(gpu.pipelines)
 	delete(gpu.buffers)
@@ -679,6 +740,75 @@ upload_texture :: proc(tex: ^SDL.GPUTexture, pixels: rawptr, w, h: u32) {
 	cp := SDL.BeginGPUCopyPass(cmd)
 	SDL.UploadToGPUTexture(cp, SDL.GPUTextureTransferInfo{transfer_buffer = tb}, SDL.GPUTextureRegion{texture = tex, w = w, h = h, d = 1}, false)
 	SDL.EndGPUCopyPass(cp)
+	_ = SDL.SubmitGPUCommandBuffer(cmd)
+}
+
+// --- mipmaps ---------------------------------------------------------------------------------------
+//
+// The 2D renderer makes its textures with one level. For 3D, a texture can have
+// a copy with all of them, which gpu_texture_of gives in its place.
+
+@(private)
+gpu_has_mipmaps :: proc(texture_id: int) -> bool { return texture_id in gpu.mipmaps }
+
+@(private)
+release_mipmaps :: proc(texture_id: int) {
+	if m, ok := gpu.mipmaps[texture_id]; ok {
+		SDL.ReleaseGPUTexture(state.gpu, m.texture)
+		delete_key(&gpu.mipmaps, texture_id)
+	}
+}
+
+// Makes the texture with mipmaps, or marks it as old. fill_mipmaps gives it its picture.
+@(private)
+make_mipmaps :: proc(texture_id: int, tex: ^SDL.Texture) -> bool {
+	from := (^SDL.GPUTexture)(SDL.GetPointerProperty(SDL.GetTextureProperties(tex), SDL.PROP_TEXTURE_GPU_TEXTURE_POINTER, nil))
+	if from == nil do return true // not on the GPU: a 2D window
+	fw, fh: f32
+	_ = SDL.GetTextureSize(tex, &fw, &fh)
+	w, h := u32(fw), u32(fh)
+	m, has := gpu.mipmaps[texture_id]
+	if !has {
+		levels := u32(1)
+		for size := max(w, h); size > 1; size /= 2 do levels += 1
+		m.texture = SDL.CreateGPUTexture(state.gpu, SDL.GPUTextureCreateInfo{
+			type = .D2, format = COLOR_FORMAT, usage = {.SAMPLER, .COLOR_TARGET},
+			width = w, height = h, layer_count_or_depth = 1, num_levels = levels,
+		})
+		if m.texture == nil do return false
+		if gpu.mipmaps == nil do gpu.mipmaps = make(map[int]Mipmaps, runtime.heap_allocator())
+	}
+	m.stale = true
+	gpu.mipmaps[texture_id] = m
+	gpu.stale_mipmaps = true
+	return true
+}
+
+// Copies the 2D textures that changed into theirs with mipmaps. Called after a
+// present: the renderer keeps new pixels to itself until then, and before it a
+// copy would be empty.
+@(private)
+fill_mipmaps :: proc() {
+	if !gpu.stale_mipmaps do return
+	cmd := SDL.AcquireGPUCommandBuffer(state.gpu)
+	if cmd == nil do return // again at the next present
+	gpu.stale_mipmaps = false
+	for id, &m in gpu.mipmaps {
+		if !m.stale do continue
+		m.stale = false
+		tex := textures[id - 1]
+		from := (^SDL.GPUTexture)(SDL.GetPointerProperty(SDL.GetTextureProperties(tex), SDL.PROP_TEXTURE_GPU_TEXTURE_POINTER, nil))
+		if from == nil do continue
+		fw, fh: f32
+		_ = SDL.GetTextureSize(tex, &fw, &fh)
+		w, h := u32(fw), u32(fh)
+		SDL.BlitGPUTexture(cmd, SDL.GPUBlitInfo{
+			source = {texture = from, w = w, h = h}, destination = {texture = m.texture, w = w, h = h},
+			load_op = .DONT_CARE, filter = .NEAREST,
+		})
+		if max(w, h) > 1 do SDL.GenerateMipmapsForGPUTexture(cmd, m.texture)
+		m.ready = true
+	}
 	_ = SDL.SubmitGPUCommandBuffer(cmd)
 }
 
@@ -918,8 +1048,10 @@ bind_vertex_buffer :: proc(buf: ^SDL.GPUBuffer) {
 }
 
 @(private)
-bind_fragment_texture :: proc(slot: u32, t: ^SDL.GPUTexture, smooth: bool) {
-	b := SDL.GPUTextureSamplerBinding{texture = t, sampler = gpu.smooth if smooth else gpu.nearest}
+bind_fragment_texture :: proc(slot: u32, t: ^SDL.GPUTexture, smooth: bool, clamped := false) {
+	sampler := gpu.smooth if smooth else gpu.nearest
+	if clamped do sampler = gpu.smooth_clamped if smooth else gpu.nearest_clamped
+	b := SDL.GPUTextureSamplerBinding{texture = t, sampler = sampler}
 	SDL.BindGPUFragmentSamplers(gpu.pass, slot, &b, 1)
 }
 
@@ -982,6 +1114,7 @@ gpu_texture_of :: proc(vm: ^loki.VM, v: loki.Value) -> ^SDL.GPUTexture {
 	}
 	tex := texture(vm, v)
 	if tex == nil do return nil
+	if m, ok := gpu.mipmaps[id]; ok && m.ready do return m.texture
 	p := SDL.GetPointerProperty(SDL.GetTextureProperties(tex), SDL.PROP_TEXTURE_GPU_TEXTURE_POINTER, nil)
 	if p == nil {
 		loki.vm_raise(vm, "this texture isn't on the GPU (open the window with window_open_3d())")

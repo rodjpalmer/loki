@@ -131,6 +131,10 @@ missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 |---|---|
 | `Texture! load_texture(string path)` | returns `.NotFound` / `.Failed` on error |
 | `Texture! create_canvas(int w, int h)` | offscreen RGBA32 render-target `Texture` (usable in 2D and as a 3D `sdl:g3d` material texture) |
+| `Texture! texture_from_bytes(binary rgba, int w, int h)` | from pixels in memory: 4 bytes each, red first, from the top left. `.Invalid` if there aren't `w * h * 4` |
+| `void! update_texture(Texture t, binary rgba, int x = 0, int y = 0, int w = 0, int h = 0)` | new pixels in a part of it, or in all of it. For textures from `texture_from_bytes` and `create_canvas` |
+| `void! mipmap_texture(Texture t)` | makes smaller copies, which keep it calm far away in 3D. Once is enough: `update_texture` renews them. For a canvas, call it again after drawing. Does nothing in a 2D window |
+| `void repeat_texture(Texture t, bool repeat)` | in 3D, past its edges: `true` (the default) starts again, `false` goes on with the last pixel |
 | `void set_target(Texture t)` | redirects 2D drawing to a canvas texture (`null` restores the window backbuffer) |
 | `void free_texture(Texture t)` | |
 | `void draw_texture(Texture t, float x, float y, float w, float h)` | whole image into a box |
@@ -139,6 +143,22 @@ missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 | `void smooth_texture(Texture t, bool smooth)` | filtering on or off (crisp pixels) |
 
 A GPU render target's `.texture` is an ordinary `Texture`, so 3D output draws with these calls.
+
+### Generated Textures
+
+```c
+import "sdl:textures";
+```
+
+Textures from the recipes of [`loki:texture`](texture.md) and [`std:shiny`](std.md#stdshiny). See [HOWTO — generated textures](../HOWTO/generated-textures.md).
+
+| Signature | Notes |
+|---|---|
+| `Texture! image(texture.Recipe r, int w, int h)` | one picture |
+| `Texture! tile(texture.Recipe r, int size)` | repeats without a seam. Has mipmaps |
+| `Texture! chunk(texture.Recipe r, int cx, int cy, int size)` | a piece of an endless plane. Has mipmaps and doesn't repeat |
+| `Texture! of(texture.Image i)` | a picture made before, perhaps in another thread |
+| `void! update(Texture t, texture.Image i)` | a new picture of the same size in an old texture |
 
 ## Sound (WAV and OGG Vorbis; for mixing use `sdl:audio`)
 

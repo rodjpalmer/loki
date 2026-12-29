@@ -13,6 +13,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
+| [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
 ## `std:strings`
@@ -257,6 +258,41 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 | `vec3.Vec3 offset(float side, float height)` | a place beside it and above it |
 
 `spline.Near` has `float distance`, `float side` (right of the path is positive), `float height` and `int index`.
+
+## `std:shiny`
+
+```c
+import "std:shiny";
+```
+
+Recipes for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all.
+
+| Signature | Notes |
+|---|---|
+| `checker(int across = 8, int light, int dark)`, `xor()`, `plasma()` | old tricks |
+| `dithered(int top, int bottom, int steps = 6)` | from one colour to another in few steps. Repeats only sideways |
+| `stone(int seed = 0)`, `cobbles`, `wood`, `grass`, `dirt`, `sand`, `snow`, `lava`, `water` | all with the same parameter |
+| `marble(int seed = 0, int vein)` | |
+| `planks(int seed = 0, int boards = 6)` | |
+| `clouds(int seed = 0, float cover = 0.5)` | see-through between the clouds |
+| `bricks(int seed = 0, int across = 4)`, `concrete(int seed = 0)`, `tiles(int seed = 0, int across = 6, int color)` | |
+| `metal(int seed = 0, int color)`, `panels(int seed = 0, int across = 2, int color)` | brushed metal; plates of it with rivets |
+| `rust(int seed = 0, float wear = 0.5, int paint)` | `wear`: how much paint has gone, 0 to 1 |
+| `hazard(int seed = 0, int stripes = 4)` | worn warning stripes |
+| `circuits(int seed = 0, int light)`, `neon_grid(int line, int ground, int across = 8)`, `windows(int seed = 0, int across = 8, int down = 16)` | |
+| `hologram(int seed = 0, int light)` | see-through lines |
+| `Named[] all(int seed = 0)` | every recipe, each with `string name` and `texture.Recipe recipe` |
+
+These return a `texture.Layer`, for recipes of your own:
+
+| Signature | Notes |
+|---|---|
+| `clouded(int across, int[] colors, int octaves = 5)` | colours over noise |
+| `speckled(int across, float amount)` | fine grain |
+| `brushed(int down, float amount)` | long marks from left to right |
+| `patches(int across, float cover, int seed = 0)` | a mask: the next layer shows only in patches |
+| `cracked(int across, int color, float amount = 1)` | thin lines, cut into the surface |
+| `grimy(int across, float amount)` | dirt and age |
 
 ## `std:timer`
 

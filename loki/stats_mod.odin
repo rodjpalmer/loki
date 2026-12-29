@@ -144,7 +144,8 @@ present :: proc(v: Value) -> []f64 {
 	return out[:]
 }
 
-@(private="file")
+// A float[] as numbers, in the temp allocator.
+@(private)
 floats :: proc(v: Value) -> []f64 {
 	n := slice_len(v)
 	out := make([]f64, n, context.temp_allocator)

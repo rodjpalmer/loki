@@ -1,0 +1,170 @@
+// examples/shiny/shiny.loki
+//
+// Every recipe of std:shiny, made here and now: this folder has no pictures.
+//
+//     loki examples/shiny/shiny.loki          (from the repository root)
+//
+//   1  gallery        all of them; click one, or use the arrows
+//   2  tile           the chosen one, repeated: look for the seams
+//   3  endless        a plane without an end, made in pieces while you fly
+//   Space  new seed   Arrows / drag  move   Esc  leave
+
+import "sdl:textures";
+import "loki:texture";
+import "std:shiny";
+
+const int SIZE = 128;           // of the pictures in the gallery
+const int COLUMNS = 9;
+const int CHUNK = 256;          // pixels of a piece of the endless plane
+const int LONGEST = 2;          // pieces made in one frame, so that moving stays smooth
+
+enum Show { Gallery, Tile, Endless }
+
+struct Piece { int cx, cy; Texture picture; }
+
+shiny.Named[] recipes;
+Texture[] small;
+Texture large;
+Piece[] pieces;
+Show show = Show.Gallery;
+int chosen = 0;
+int seed = 0;
+float x = 0;
+float y = 0;
+bool dragging = false;
+Event ev = {};
+
+bool! init() {
+    try window_open("Shiny", 1280, 640);
+    try make_gallery();
+    return true;
+}
+
+void! make_gallery() {
+    for (Texture t : small) free_texture(t);
+    small.clear();
+    recipes = shiny.all(seed);
+    for (shiny.Named n : recipes) small.push(try textures.image(n.recipe, SIZE, SIZE));
+    try choose(chosen);
+}
+
+void! choose(int i) {
+    chosen = (i + recipes.len) % recipes.len;
+    if (large != null) free_texture(large);
+    large = try textures.tile(recipes[chosen].recipe, 256);
+    forget_pieces();
+}
+
+void forget_pieces() {
+    for (Piece p : pieces) free_texture(p.picture);
+    pieces.clear();
+}
+
+bool! frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .KeyDown:
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Num1: show = Show.Gallery;
+                    case .Num2: show = Show.Tile;
+                    case .Num3: show = Show.Endless;
+                    case .Space: seed++; try make_gallery();
+                    case .Left:  if (show == Show.Gallery) try choose(chosen - 1);
+                    case .Right: if (show == Show.Gallery) try choose(chosen + 1);
+                }
+            case .MouseDown:
+                dragging = true;
+                if (show == Show.Gallery) {
+                    int i = int(ev.y) / cell_h() * COLUMNS + int(ev.x) / cell_w();
+                    if (i < recipes.len) { try choose(i); show = Show.Tile; }
+                }
+            case .MouseUp: dragging = false;
+            case .MouseMove: if (dragging) { x -= ev.dx; y -= ev.dy; }
+        }
+    }
+    if (show != Show.Gallery) {
+        float speed = 500 * dt;
+        if (key_down(Key.Left)) x -= speed;
+        if (key_down(Key.Right)) x += speed;
+        if (key_down(Key.Up)) y -= speed;
+        if (key_down(Key.Down)) y += speed;
+    }
+
+    set_color(14, 14, 22, 255);
+    clear();
+    switch (show) {
+        case .Gallery: draw_gallery();
+        case .Tile: draw_tiles();
+        case .Endless: try draw_endless();
+    }
+    present();
+    return true;
+}
+
+int cell_w() { return window_width() / COLUMNS; }
+int cell_h() { return window_height() / ((recipes.len + COLUMNS - 1) / COLUMNS); }
+
+void draw_gallery() {
+    float size = float(imin(cell_w() - 12, cell_h() - 30));
+    for (int i = 0; i < small.len; i++) {
+        float px = float(i % COLUMNS * cell_w()) + (float(cell_w()) - size) / 2;
+        float py = float(i / COLUMNS * cell_h()) + 6;
+        if (i == chosen) {
+            set_color(255, 220, 90, 255);
+            fill_rect(px - 3, py - 3, size + 6, size + 6);
+        }
+        draw_texture(small[i], px, py, size, size);
+        set_color(220, 220, 235, 255);
+        draw_text(recipes[i].name, px, py + size + 7);
+    }
+}
+
+void draw_tiles() {
+    float left = -wrap(x, 0, 256);
+    for (float py = -wrap(y, 0, 256); py < float(window_height()); py += 256) {
+        for (float px = left; px < float(window_width()); px += 256) draw_texture(large, px, py, 256, 256);
+    }
+    label("tile: " + recipes[chosen].name);
+}
+
+void! draw_endless() {
+    int first_x = int(floor(x / float(CHUNK)));
+    int first_y = int(floor(y / float(CHUNK)));
+    int across = window_width() / CHUNK + 2;
+    int down = window_height() / CHUNK + 2;
+
+    // let go of what is out of sight
+    int i = 0;
+    while (i < pieces.len) {
+        Piece p = pieces[i];
+        if (p.cx < first_x - 1 || p.cx > first_x + across || p.cy < first_y - 1 || p.cy > first_y + down) {
+            free_texture(p.picture);
+            pieces.remove(i);
+        } else {
+            i++;
+        }
+    }
+    int made = 0;
+    for (int cy = first_y; cy < first_y + down; cy++) {
+        for (int cx = first_x; cx < first_x + across; cx++) {
+            Texture t = null;
+            for (Piece p : pieces) if (p.cx == cx && p.cy == cy) t = p.picture;
+            if (t == null && made < LONGEST) {
+                t = try textures.chunk(recipes[chosen].recipe, cx, cy, CHUNK);
+                pieces.push(Piece{cx, cy, t});
+                made++;
+            }
+            if (t != null) draw_texture(t, float(cx * CHUNK) - floor(x), float(cy * CHUNK) - floor(y), float(CHUNK), float(CHUNK));
+        }
+    }
+    label("endless: " + recipes[chosen].name + "  at " + string(first_x) + ", " + string(first_y));
+}
+
+void label(string s) {
+    set_color(10, 10, 16, 200);
+    fill_rect(0, 0, float(char_count(s)) * 8 + 20, 28);
+    set_color(255, 255, 255, 255);
+    draw_text(s, 10, 10);
+}

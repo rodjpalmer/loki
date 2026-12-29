@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (56) | 56 | 56 | 56 | 56 | 56 |
-| Programs (40) | 32 | 32 | 17 | 32 | 32 |
+| Features (57) | 57 | 57 | 57 | 57 | 57 |
+| Programs (42) | 34 | 34 | 18 | 34 | 34 |
 
 ## Numbers
 
@@ -110,6 +110,7 @@ How many work:
 | `loki:regex` | yes | yes | yes | yes | yes |
 | `loki:stats` | yes | yes | yes | yes | yes |
 | `loki:sys` | yes | yes | yes | yes | yes |
+| `loki:texture` and `std:shiny` | yes | yes | yes | yes | yes |
 | `loki:time` | yes | yes | yes | yes | yes |
 | `loki:vm` | yes | yes | yes | yes | yes |
 
@@ -134,6 +135,7 @@ How many work:
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | yes | yes |
 | `examples/sdl/game.loki` | yes | yes | yes | yes | yes |
+| `examples/shiny/shiny.loki` | yes | yes | yes | yes | yes |
 | `examples/speed/race.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/synth/song.loki` | yes | yes | yes | yes | yes |
@@ -159,6 +161,7 @@ How many work:
 | `bench/tests/sql.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/stats.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/std.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/texture.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/tls/handshake.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads | loads |
 | `bench/tests/tls/timeouts.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads | loads |
 | `bench/tests/vm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

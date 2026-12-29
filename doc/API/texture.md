@@ -1,0 +1,76 @@
+# API — `loki:texture`
+
+Pictures made from recipes: layers of patterns and noise, painted on top of each other. A core module: every VM has it, and it needs no window. Source of truth: `TEXTURE_MODULE` in [`loki/texture_mod.odin`](../../loki/texture_mod.odin).
+
+```c
+import "loki:texture";
+```
+
+Ready-made recipes (stone, bricks, rust, neon...) are in [`std:shiny`](std.md#stdshiny), and [`sdl:textures`](sdl3.md#generated-textures) puts them on the screen. How to use them together: [HOWTO — generated textures](../HOWTO/generated-textures.md).
+
+| Signature | Notes |
+|---|---|
+| `Image image(Recipe r, int w, int h)` | one picture. Its height is one tile; a wider one shows more of the plane |
+| `Image tile(Recipe r, int size)` | `size` x `size` pixels that repeat without a seam |
+| `Image chunk(Recipe r, int cx, int cy, int size)` | a piece of an endless plane. It fits to its neighbours, `cx + 1` and so on |
+
+The same recipe always gives the same picture. Large pictures are painted by several threads.
+
+`Ramp`, `Radial`, `Conic` and `Xor` start again at every tile, so with most settings you see where. All other patterns have no seam, except a `Custom` one that isn't made to repeat.
+
+`texture.Image` has `int w, h` and `binary rgba` (4 bytes a pixel, from the top left), `int color(int x, int y)` as `0xRRGGBB` and `int alpha(int x, int y)`.
+
+## `texture.Recipe`
+
+| Field or method | Notes |
+|---|---|
+| `Layer[] layers` | painted in order, starting from black |
+| `float relief` | light from the top left on the layers' heights. 0 is none, 1 is normal |
+| `int seed` | other random choices |
+| `Recipe vary(int seed)` | the same with another seed |
+| `Recipe plus(Layer l)` | the same with one more layer on top |
+
+## `texture.Layer`
+
+Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the same at every size of picture.
+
+| Field | Default | Notes |
+|---|---|---|
+| `Pattern pattern` | `.Solid` | see below |
+| `int across`, `int down` | 4, `across` | cells in one tile. `Xor` and `Plasma`: 1. For `Stripes`, `Waves` and `Ramp` 0 is really 0: `across` alone goes sideways, `down` alone downwards, both lean |
+| `int octaves`, `float gain` | 4, 0.5 | of noise: levels of detail, and how strong each is against the one before |
+| `float width` | by pattern | of lines, joints, dots or stripes |
+| `float soft` | one pixel | how far edges fade |
+| `float jitter` | by pattern | how irregular `Cells`, `Cracks` and `Dots` are, 0 to 1. `Circuit`: how many lines |
+| `float warp`, `int warp_across` | 0, `across` | bends the pattern by noise, up to `warp` cells; the noise has `warp_across` cells |
+| `int seed` | 0 | layers with the same pattern, cells and seed lie exactly on each other |
+| `bool per_cell` | | one random value for each cell in place of its shape: bricks of different colours |
+| `float low`, `float high` | 0, 1 | stretches the values between them to 0..1 |
+| `float power` | 1 | above 1 darkens the middle, below 1 brightens it |
+| `bool invert` | | after `low`, `high` and `power` |
+| `int steps`, `bool dither` | | only so many different values, and mixes them in a fine pattern |
+| `int[] colors` | | `0xRRGGBB`, spread from 0 to 1. One colour is painted where the value is high. None: black to white |
+| `Blend blend` | `.Mix` | `Multiply`, `Screen`, `Add`, `Overlay`; with `Alpha` the value makes the picture see-through |
+| `float amount` | 1 | how much of the layer |
+| `bool mask` | | isn't painted itself: the next layer shows only where this one is high. Several in a row count together |
+| `float height` | 0 | raises the surface where the value is high, for the relief. Negative cuts into it |
+| `bool bare` | | paints nothing: only its height counts |
+| `fn(float, float) -> float custom` | | for `Pattern.Custom` |
+
+| `texture.Pattern` | Value |
+|---|---|
+| `Solid` | 1 everywhere |
+| `Checker`, `Stripes`, `Waves` | hard squares, hard stripes, soft stripes |
+| `Ramp`, `Radial`, `Conic` | gradients: in a line, from the middle, around it |
+| `Xor`, `Plasma` | the tricks of old demos |
+| `Bricks`, `Tiles`, `Hexagons` | 1 on the stones, 0 in the joints. The rows of `Bricks` and `Hexagons` are rounded up to an even number |
+| `Dots` | 1 inside |
+| `Cells`, `Cracks` | random cells: high in their middles; the lines between them |
+| `Truchet`, `Circuit` | lines that wind; lines with corners, and pads where they end |
+| `Noise`, `Ridged`, `Billow` | clouds, mountain ridges, puffs |
+| `Grain` | a random value for every cell |
+| `Custom` | your own function. It gets a place, where 1 is one tile, and gives 0 to 1. It runs once for each pixel, in Loki, so it is much slower than the others |
+
+`per_cell` is for patterns with cells: `Checker`, `Stripes`, `Waves`, `Ramp`, `Bricks`, `Tiles`, `Hexagons`, `Dots`, `Cells` and `Cracks`.
+
+A picture of no pixels or of more than 64 million, or a `Custom` layer without its function, is a mistake in the script: a runtime error.

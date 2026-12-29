@@ -1,0 +1,647 @@
+package loki
+
+import "core:math"
+import "core:os"
+import "core:sync"
+import "core:thread"
+
+// ---------------------------------------------------------------------------
+// loki:texture - pictures made from recipes: layers of patterns and noise
+//
+// Every pattern lives on a grid of whole cells, and what is random about a
+// cell comes from hashing its number. That one rule makes all three kinds of
+// picture: a tile wraps the cell numbers around, an endless plane goes on
+// counting, and neighbouring chunks agree because they number cells alike.
+// Positions are split into a cell (i64) and a place in it (f32), so chunks
+// far from the start are as sharp as the first.
+// ---------------------------------------------------------------------------
+
+TEXTURE_MODULE :: `
+// loki:texture - pictures made from recipes: layers of patterns and noise.
+//
+//     import "loki:texture";
+//     texture.Recipe r = texture.Recipe{ .relief = 1, .layers = [
+//         texture.Layer{ .pattern = .Noise, .across = 6, .colors = [0x3A3A40, 0x8A8A90] },
+//         texture.Layer{ .pattern = .Bricks, .across = 4, .down = 8, .invert = true, .colors = [0x202020] },
+//     ]};
+//     texture.Image a = texture.image(r, 640, 360);     // one picture
+//     texture.Image b = texture.tile(r, 256);           // repeats without a seam
+//     texture.Image c = texture.chunk(r, 5, -3, 128);   // a piece of an endless plane
+//
+// Ready-made recipes are in std:shiny; sdl:textures puts an Image on the screen.
+// Fields left at 0 mean the default in brackets.
+
+enum Pattern {
+    Solid,                      // 1 everywhere
+    Checker, Stripes, Waves,    // hard squares, hard stripes, soft stripes
+    Ramp, Radial, Conic,        // gradients: in a line, from the middle, around it
+    Xor, Plasma,                // the old demo tricks
+    Bricks, Tiles, Hexagons,    // 1 on the stones, 0 in the joints
+    Dots,
+    Cells, Cracks,              // random cells: high in their middles; the lines between them
+    Truchet, Circuit,           // lines that wind, and lines with corners and pads
+    Noise, Ridged, Billow,      // clouds, mountain ridges, puffs
+    Grain,                      // a random value for every cell
+    Custom,                     // your own function, in .custom
+}
+
+enum Blend { Mix, Multiply, Screen, Add, Overlay, Alpha }   // Alpha: the value makes it see-through
+
+struct Layer {
+    Pattern pattern;
+    int   across;       // cells in one tile (4)
+    int   down;         // (as many as across). Stripes, Waves, Ramp: 0 is 0; both make them lean
+    int   octaves;      // Noise, Ridged, Billow: levels of detail (4)
+    float gain;         // how strong each level is against the one before (0.5)
+    float width;        // of lines, joints, dots or stripes, in cells
+    float soft;         // of edges, in cells (0: one pixel)
+    float jitter;       // how irregular Cells, Cracks, Dots and Circuit are, 0..1
+    float warp;         // bends it by noise, up to this many cells
+    int   warp_across;  // cells of that noise (as many as across)
+    int   seed;         // layers with the same pattern, numbers and seed lie on each other
+    bool  per_cell;     // one random value for each cell in place of its shape
+
+    float low, high;    // stretches the values from low..high to 0..1 (0 and 1)
+    float power;        // above 1 darkens the middle, below 1 brightens it (1)
+    bool  invert;
+    int   steps;        // only so many different values (0: smooth)
+    bool  dither;       // mixes the steps in a fine pattern
+
+    int[] colors;       // 0xRRGGBB, spread from 0 to 1. One colour: painted where the value is high. None: black to white
+    Blend blend;
+    float amount;       // how much of it, 0..1 (1)
+    bool  mask;         // isn't painted itself: the next layer shows only where this one is high
+    float height;       // raises the surface where the value is high, for the relief
+    bool  bare;         // paints nothing: only its height counts
+
+    fn(float, float) -> float custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
+}
+
+struct Recipe {
+    Layer[] layers;     // painted in order, from black
+    float relief;       // light from the top left on the heights: 1 is normal
+    int   seed;
+
+    // the same with other random choices
+    Recipe vary(int new_seed) { return Recipe{ .layers = layers, .relief = relief, .seed = new_seed }; }
+    // the same with one more layer on top
+    Recipe plus(Layer l) {
+        Layer[] all = [x for x in layers];
+        all.push(l);
+        return Recipe{ .layers = all, .relief = relief, .seed = seed };
+    }
+}
+
+class Image {
+    int w, h;
+    binary rgba;        // 4 bytes a pixel, from the top left
+
+    // 0xRRGGBB
+    int color(int x, int y) {
+        int at = (y * w + x) * 4;
+        return (int(rgba[at]) << 16) | (int(rgba[at + 1]) << 8) | int(rgba[at + 2]);
+    }
+    int alpha(int x, int y) { return int(rgba[(y * w + x) * 4 + 3]); }
+}
+
+// One picture. Its height is one tile; a wide one shows more of the plane.
+Image image(Recipe r, int w, int h) { return make_image(r, w, h, h, 0, 0, false); }
+// size x size pixels that repeat without a seam
+Image tile(Recipe r, int size) { return make_image(r, size, size, size, 0, 0, true); }
+// A piece of an endless plane. Its neighbours, cx + 1 and so on, fit to it.
+Image chunk(Recipe r, int cx, int cy, int size) { return make_image(r, size, size, size, cx, cy, false); }
+
+Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
+    float[] numbers;
+    float[] colors;
+    float[] fields;
+    for (Layer l : r.layers) {
+        int first = colors.len;
+        for (int c : l.colors) colors.push(float(c));
+        int field = -1;
+        if (l.pattern == Pattern.Custom) {
+            assert(l.custom != null, "texture: a Custom layer needs its .custom function");
+            field = fields.len;
+            // with a pixel around it, for the relief
+            for (int y = -1; y <= h; y++) {
+                for (int x = -1; x <= w; x++) {
+                    float u = (float(x) + 0.5) / float(unit);
+                    float v = (float(y) + 0.5) / float(unit);
+                    if (wraps) { u = wrap(u, 0, 1); v = wrap(v, 0, 1); }
+                    fields.push(l.custom(u + float(cx), v + float(cy)));
+                }
+            }
+        }
+        // the order of Texture_Layer in texture_mod.odin
+        for (float n : [float(int(l.pattern)), float(l.across), float(l.down), float(l.octaves), l.gain, l.width, l.soft, l.jitter,
+                        l.warp, float(l.warp_across), float(l.seed), l.per_cell ? 1.0 : 0.0,
+                        l.low, l.high, l.power, l.invert ? 1.0 : 0.0, float(l.steps), l.dither ? 1.0 : 0.0,
+                        float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0]) {
+            numbers.push(n);
+        }
+    }
+    return Image{ .w = w, .h = h, .rgba = render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed) };
+}
+
+extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed);
+`
+
+@(private="file")
+Texture_Pattern :: enum {
+	Solid, Checker, Stripes, Waves, Ramp, Radial, Conic, Xor, Plasma,
+	Bricks, Tiles, Hexagons, Dots, Cells, Cracks, Truchet, Circuit,
+	Noise, Ridged, Billow, Grain, Custom,
+}
+
+@(private="file")
+Texture_Blend :: enum { Mix, Multiply, Screen, Add, Overlay, Alpha }
+
+@(private="file")
+TEXTURE_NUMBERS :: 26
+
+@(private="file")
+Texture_Layer :: struct {
+	pattern:              Texture_Pattern,
+	across, down:         i64,
+	octaves:              int,
+	gain, width, soft:    f32,
+	jitter, warp:         f32,
+	warp_across, warp_down: i64,
+	seed:                 u64,
+	per_cell:             bool,
+	low, high, power:     f32,
+	invert:               bool,
+	steps:                int,
+	dither:               bool,
+	colors:               [][3]f32,
+	blend:                Texture_Blend,
+	amount:               f32,
+	mask:                 bool,
+	height:               f32,
+	bare:                 bool,
+	field:                []f64, // Custom: one value for each pixel, with a border
+}
+
+// A place on one axis of a grid. The cell counts from the start of the plane.
+@(private="file")
+Place :: struct { cell: i64, at: f32 }
+
+@(private="file")
+place :: #force_inline proc(cell: i64, at: f32) -> Place {
+	f := math.floor(at)
+	return {cell + i64(f), at - f}
+}
+
+@(private="file")
+texture_hash :: #force_inline proc(x, y: i64, seed: u64) -> u64 {
+	h := u64(x) * 0x9e3779b97f4a7c15 ~ u64(y) * 0xc2b2ae3d27d4eb4f ~ seed
+	h = (h ~ (h >> 32)) * 0xd6e8feb86659fd93
+	h = (h ~ (h >> 32)) * 0xd6e8feb86659fd93
+	return h ~ (h >> 32)
+}
+
+@(private="file")
+unit_of :: #force_inline proc(h: u64) -> f32 { return f32(h >> 40) * (1.0 / 16777216.0) }
+
+// The number of a cell, on a tile (period > 0) the one it repeats
+@(private="file")
+wrapped :: #force_inline proc(cell, period: i64) -> i64 {
+	if period <= 0 do return cell
+	return cell %% period
+}
+
+// Gradient noise, about -1..1
+@(private="file")
+lattice_noise :: proc(x, y: Place, px, py: i64, seed: u64) -> f32 {
+	corner :: #force_inline proc(cx, cy: i64, dx, dy: f32, seed: u64) -> f32 {
+		// eight directions of nearly the same length
+		@(static, rodata) dirs := [8][2]f32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071, 0.7071}, {-0.7071, 0.7071}, {0.7071, -0.7071}, {-0.7071, -0.7071}}
+		d := dirs[texture_hash(cx, cy, seed) >> 61]
+		return d.x * dx + d.y * dy
+	}
+	x0, x1 := wrapped(x.cell, px), wrapped(x.cell + 1, px)
+	y0, y1 := wrapped(y.cell, py), wrapped(y.cell + 1, py)
+	u := x.at * x.at * x.at * (x.at * (x.at * 6 - 15) + 10)
+	v := y.at * y.at * y.at * (y.at * (y.at * 6 - 15) + 10)
+	a := math.lerp(corner(x0, y0, x.at, y.at, seed), corner(x1, y0, x.at - 1, y.at, seed), u)
+	b := math.lerp(corner(x0, y1, x.at, y.at - 1, seed), corner(x1, y1, x.at - 1, y.at - 1, seed), u)
+	return math.lerp(a, b, v) * 1.5
+}
+
+// Levels of detail, each twice as fine: whole cells again, so it still tiles.
+@(private="file")
+fractal :: proc(pattern: Texture_Pattern, x, y: Place, px, py: i64, octaves: int, gain: f32, seed: u64) -> f32 {
+	x, y, px, py, seed := x, y, px, py, seed
+	sum, strength, total: f32 = 0, 1, 0
+	for _ in 0 ..< octaves {
+		n := lattice_noise(x, y, px, py, seed)
+		#partial switch pattern {
+		case .Ridged: n = 1 - min(abs(n) * 1.6, 1); n *= n
+		case .Billow: n = min(abs(n) * 1.6, 1)
+		}
+		sum += n * strength
+		total += strength
+		strength *= gain
+		x = place(x.cell * 2, x.at * 2)
+		y = place(y.cell * 2, y.at * 2)
+		px *= 2; py *= 2
+		seed = seed * 0x9e3779b97f4a7c15 + 0x7f4a7c15
+	}
+	sum /= total
+	#partial switch pattern {
+	case .Ridged, .Billow: return clamp(sum, 0, 1)
+	}
+	return clamp(0.5 + sum * 0.75, 0, 1)
+}
+
+// 0 outside of an edge and 1 `soft` inside of it. Never sharper than a pixel.
+@(private="file")
+edge :: #force_inline proc(d, soft, pixel: f32) -> f32 {
+	s := max(soft, pixel)
+	return clamp((d + pixel * 0.5) / s, 0, 1)
+}
+
+@(private="file")
+or_default :: #force_inline proc(v, d: $T) -> T { return d if v == 0 else v }
+
+// The value of a layer, before levels, at a place given in tiles: (cx, cy) whole
+// ones and u, v on top.
+@(private="file")
+texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wraps: bool) -> f32 {
+	px := l.across if wraps else 0
+	py := l.down if wraps else 0
+	x := place(cx * l.across, u * f32(l.across))
+	y := place(cy * l.down, v * f32(l.down))
+
+	bend: [2]f32
+	if l.warp != 0 {
+		wpx := l.warp_across if wraps else 0
+		wpy := l.warp_down if wraps else 0
+		wx := place(cx * l.warp_across, u * f32(l.warp_across))
+		wy := place(cy * l.warp_down, v * f32(l.warp_down))
+		bend.x = (fractal(.Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x51ed270b) - 0.5) * 2 * l.warp
+		bend.y = (fractal(.Noise, wx, wy, wpx, wpy, 3, 0.5, l.seed ~ 0x2545f491) - 0.5) * 2 * l.warp
+		x = place(x.cell, x.at + bend.x)
+		y = place(y.cell, y.at + bend.y)
+	}
+	random :: #force_inline proc(x, y, px, py: i64, seed: u64) -> f32 {
+		return unit_of(texture_hash(wrapped(x, px), wrapped(y, py), seed ~ 0x3c6ef372))
+	}
+
+	// distances are in rows, also where cells aren't square
+	aspect := f32(l.down) / f32(l.across) if l.across != 0 else 1
+	pixel := f32(l.down) / unit
+
+	switch l.pattern {
+	case .Solid:
+		return 1
+	case .Noise, .Ridged, .Billow:
+		return fractal(l.pattern, x, y, px, py, l.octaves, l.gain, l.seed)
+	case .Grain:
+		return random(x.cell, y.cell, px, py, l.seed)
+	case .Checker:
+		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		// a product of soft edges keeps the lines between squares a pixel wide
+		wave :: #force_inline proc(p: Place, pixel: f32) -> f32 {
+			d := min(p.at, 1 - p.at)
+			s := clamp(d / max(pixel, 1e-6) + 0.5, 0, 1) * 2 - 1
+			return s if p.cell % 2 == 0 else -s
+		}
+		return 0.5 + 0.5 * wave(x, f32(l.across) / unit) * wave(y, pixel)
+	case .Stripes, .Waves, .Ramp:
+		// how far along the direction the stripes follow each other
+		p := place(cx * l.across + cy * l.down, u * f32(l.across) + v * f32(l.down) + bend.x)
+		if l.per_cell {
+			period := math.gcd(l.across, l.down) if wraps else 0
+			return random(p.cell, 0, period, 0, l.seed)
+		}
+		#partial switch l.pattern {
+		case .Waves: return 0.5 + 0.5 * math.sin(p.at * math.TAU)
+		case .Ramp:  return p.at
+		}
+		wide := or_default(l.width, 0.5)
+		if wide >= 1 do return 1
+		thin := math.sqrt(f32(l.across * l.across + l.down * l.down)) / unit
+		d := wide / 2 - abs(p.at - 0.5)
+		return edge(d, l.soft, thin)
+	case .Radial:
+		d := math.sqrt((x.at - 0.5) * (x.at - 0.5) + (y.at - 0.5) * (y.at - 0.5))
+		return clamp(1 - d * 2, 0, 1)
+	case .Conic:
+		return clamp(math.atan2(y.at - 0.5, x.at - 0.5) / math.TAU + 0.5, 0, 1)
+	case .Xor:
+		return f32((int(x.at * 256) ~ int(y.at * 256)) & 255) / 255
+	case .Plasma:
+		a, b := x.at * math.TAU, y.at * math.TAU
+		s := math.sin(a) + math.sin(b * 2 + 1) + math.sin(a + b + 2) + math.sin(a * 2 + 1.5 * math.sin(b))
+		return 0.5 + s / 8
+	case .Tiles, .Bricks:
+		if l.pattern == .Bricks && y.cell %% 2 == 1 do x = place(x.cell, x.at + 0.5)
+		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		d := min(min(x.at, 1 - x.at) * aspect, min(y.at, 1 - y.at)) - or_default(l.width, 0.1) / 2
+		return edge(d, l.soft, pixel)
+	case .Dots:
+		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		wide := or_default(l.width, 0.5)
+		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
+		room := max(1 - wide, 0) * l.jitter
+		mx := 0.5 + (unit_of(h) - 0.5) * room
+		my := 0.5 + (unit_of(h << 24) - 0.5) * room
+		d := math.sqrt((x.at - mx) * (x.at - mx) * aspect * aspect + (y.at - my) * (y.at - my))
+		return edge(wide / 2 - d, l.soft, pixel)
+	case .Hexagons, .Cells, .Cracks:
+		// the nearest middle; hexagons are the cells of middles in rows set off by half
+		middle :: #force_inline proc(l: ^Texture_Layer, cx, cy, px, py: i64) -> [2]f32 {
+			if l.pattern == .Hexagons do return {0.5 if cy %% 2 == 0 else 1, 0.5}
+			h := texture_hash(wrapped(cx, px), wrapped(cy, py), l.seed)
+			return {0.5 + (unit_of(h) - 0.5) * l.jitter, 0.5 + (unit_of(h << 24) - 0.5) * l.jitter}
+		}
+		best := f32(1e9)
+		bx, by: i64
+		to: [2]f32
+		for j in i64(-1) ..= 1 {
+			for i in i64(-1) ..= 1 {
+				m := middle(l, x.cell + i, y.cell + j, px, py)
+				d := [2]f32{(f32(i) + m.x - x.at) * aspect, f32(j) + m.y - y.at}
+				q := d.x * d.x + d.y * d.y
+				if q < best { best = q; bx = i; by = j; to = d }
+			}
+		}
+		if l.per_cell do return random(x.cell + bx, y.cell + by, px, py, l.seed)
+		if l.pattern == .Cells do return clamp(1 - math.sqrt(best), 0, 1)
+		// the nearest border: halfway to another middle
+		border := f32(1e9)
+		for j in by - 2 ..= by + 2 {
+			for i in bx - 2 ..= bx + 2 {
+				if i == bx && j == by do continue
+				m := middle(l, x.cell + i, y.cell + j, px, py)
+				d := [2]f32{(f32(i) + m.x - x.at) * aspect, f32(j) + m.y - y.at}
+				n := d - to
+				len := math.sqrt(n.x * n.x + n.y * n.y)
+				if len < 1e-5 do continue
+				border = min(border, ((d.x + to.x) * n.x + (d.y + to.y) * n.y) / (2 * len))
+			}
+		}
+		inside := edge(border - or_default(l.width, 0.06) / 2, l.soft, pixel)
+		return 1 - inside if l.pattern == .Cracks else inside
+	case .Truchet:
+		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
+		a := x.at if h & 1 == 0 else 1 - x.at
+		r1 := math.sqrt(a * a + y.at * y.at)
+		r2 := math.sqrt((1 - a) * (1 - a) + (1 - y.at) * (1 - y.at))
+		d := min(abs(r1 - 0.5), abs(r2 - 0.5))
+		return edge(or_default(l.width, 0.15) / 2 - d, l.soft, pixel)
+	case .Circuit:
+		// a line crosses each side of a cell or not: both cells ask the same side
+		on :: #force_inline proc(cx, cy, px, py: i64, side: u64, l: ^Texture_Layer) -> bool {
+			return unit_of(texture_hash(wrapped(cx, px), wrapped(cy, py), l.seed ~ side)) < l.jitter
+		}
+		arms := [4]bool{
+			on(x.cell, y.cell, px, py, 1, l), on(x.cell - 1, y.cell, px, py, 1, l),
+			on(x.cell, y.cell, px, py, 2, l), on(x.cell, y.cell - 1, px, py, 2, l),
+		}
+		p := [2]f32{x.at - 0.5, y.at - 0.5}
+		d := f32(1e9)
+		count := 0
+		if arms[0] { count += 1; d = min(d, math.hypot(min(p.x, 0), p.y)) }
+		if arms[1] { count += 1; d = min(d, math.hypot(max(p.x, 0), p.y)) }
+		if arms[2] { count += 1; d = min(d, math.hypot(p.x, min(p.y, 0))) }
+		if arms[3] { count += 1; d = min(d, math.hypot(p.x, max(p.y, 0))) }
+		wide := or_default(l.width, 0.12)
+		if count == 0 do return 0
+		// a line that ends has a pad with a hole
+		r := math.hypot(p.x, p.y)
+		if count == 1 {
+			if r < wide * 0.7 do return 1 - edge(wide * 0.7 - r, 0, pixel)
+			d = min(d, r - wide)
+		}
+		return edge(wide / 2 - d, l.soft, pixel)
+	case .Custom:
+		return 0 // read from the field instead
+	}
+	return 0
+}
+
+@(private="file")
+texture_shape :: proc(l: ^Texture_Layer, v: f32, x, y: i64) -> f32 {
+	v := v
+	if l.low != 0 || l.high != 0 {
+		span := l.high - l.low
+		v = clamp((v - l.low) / span, 0, 1) if span != 0 else (1 if v >= l.low else 0)
+	}
+	if l.power != 1 do v = math.pow(max(v, 0), l.power)
+	if l.invert do v = 1 - v
+	if l.steps > 1 {
+		@(static, rodata) bayer := [16]f32{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
+		n := f32(l.steps)
+		if l.dither {
+			v = v * (n - 1) + (bayer[(y & 3) * 4 + (x & 3)] + 0.5) / 16
+			v = math.floor(v) / (n - 1)
+		} else {
+			v = math.floor(v * n) / (n - 1)
+		}
+	}
+	return clamp(v, 0, 1)
+}
+
+@(private="file")
+texture_ramp :: #force_inline proc(colors: [][3]f32, v: f32) -> [3]f32 {
+	switch len(colors) {
+	case 0: return {v, v, v}
+	case 1: return colors[0]
+	}
+	s := v * f32(len(colors) - 1)
+	i := min(int(s), len(colors) - 2)
+	t := s - f32(i)
+	return colors[i] * (1 - t) + colors[i + 1] * t
+}
+
+@(private="file")
+texture_blend :: #force_inline proc(mode: Texture_Blend, under, over: [3]f32) -> [3]f32 {
+	switch mode {
+	case .Mix, .Alpha: return over
+	case .Multiply:    return under * over
+	case .Screen:      return 1 - (1 - under) * (1 - over)
+	case .Add:         return under + over
+	case .Overlay:
+		r: [3]f32
+		for i in 0 ..< 3 do r[i] = 2 * under[i] * over[i] if under[i] < 0.5 else 1 - 2 * (1 - under[i]) * (1 - over[i])
+		return r
+	}
+	return over
+}
+
+// A picture being painted. Rows don't depend on each other, so threads take
+// them one by one; none of them touches the VM.
+@(private="file")
+Texture_Job :: struct {
+	layers:      []Texture_Layer,
+	heights:     []f32,
+	painted:     [][4]f32,
+	w, h, unit:  int,
+	border, row: int,
+	cx, cy:      i64,
+	wraps:       bool,
+	next:        int, // the row to paint next, atomic
+}
+
+@(private="file")
+texture_paint :: proc(job: ^Texture_Job) {
+	threads: [7]^thread.Thread
+	// starting threads takes longer than painting a small picture
+	if job.w * job.h * len(job.layers) >= 32 * 1024 {
+		for &t in threads[:clamp(os.get_processor_core_count() - 1, 0, len(threads))] {
+			t = thread.create_and_start_with_poly_data(job, texture_paint_rows)
+		}
+	}
+	texture_paint_rows(job)
+	for t in threads do if t != nil {
+		thread.join(t)
+		thread.destroy(t)
+	}
+}
+
+@(private="file")
+texture_paint_rows :: proc(job: ^Texture_Job) {
+	layers, heights, painted := job.layers, job.heights, job.painted
+	w, h, unit, border, row := job.w, job.h, job.unit, job.border, job.row
+	cx, cy, wraps := job.cx, job.cy, job.wraps
+	for {
+		y := sync.atomic_add(&job.next, 1)
+		if y >= h + border do return
+		v := (f32(y) + 0.5) / f32(unit)
+		for x in -border ..< w + border {
+			u := (f32(x) + 0.5) / f32(unit)
+			color := [4]f32{0, 0, 0, 1}
+			height, shown: f32 = 0, 1
+			for &l in layers {
+				value: f32
+				if l.field != nil {
+					value = f32(l.field[(y + 1) * row + x + 1])
+				} else {
+					value = texture_value(&l, cx, cy, u, v, f32(unit), wraps)
+				}
+				value = texture_shape(&l, value, cx * i64(unit) + i64(x), cy * i64(unit) + i64(y))
+				if l.mask {
+					shown *= 1 - (1 - value) * l.amount
+					continue
+				}
+				strength := shown * l.amount
+				height += l.height * value * shown
+				shown = 1
+				if l.bare do continue
+				if l.blend == .Alpha {
+					color.a = math.lerp(color.a, value, strength)
+					continue
+				}
+				if len(l.colors) == 1 do strength *= value
+				over := texture_blend(l.blend, color.rgb, texture_ramp(l.colors, value))
+				color.rgb = color.rgb * (1 - strength) + over * strength
+			}
+			if border > 0 do heights[(y + 1) * row + x + 1] = height
+			if x >= 0 && x < w && y >= 0 && y < h do painted[y * w + x] = color
+		}
+	}
+}
+
+@(private)
+register_texture :: proc(vm: ^VM) {
+	vm_add_module(vm, "loki:texture", TEXTURE_MODULE)
+
+	vm_bind(vm, "texture.render", proc(vm: ^VM, a: []Value) -> Value {
+		numbers, colors, fields := floats(a[0]), floats(a[1]), floats(a[2])
+		w, h, unit := int(a[3].i), int(a[4].i), int(a[5].i)
+		cx, cy, wraps, relief, seed := a[6].i, a[7].i, a[8].b, f32(a[9].f), u64(a[10].i)
+		if w < 1 || h < 1 || w > 16384 || h > 16384 || w * h > 64 * 1024 * 1024 {
+			vm_raise(vm, "texture: a picture can't be %d x %d pixels", w, h)
+			return {}
+		}
+
+		palette := make([][3]f32, len(colors), context.temp_allocator)
+		for c, i in colors {
+			n := int(c)
+			palette[i] = {f32((n >> 16) & 255) / 255, f32((n >> 8) & 255) / 255, f32(n & 255) / 255}
+		}
+		row := w + 2
+		layers := make([]Texture_Layer, len(numbers) / TEXTURE_NUMBERS, context.temp_allocator)
+		for &l, i in layers {
+			n := numbers[i * TEXTURE_NUMBERS:][:TEXTURE_NUMBERS]
+			l.pattern = Texture_Pattern(clamp(int(n[0]), 0, len(Texture_Pattern) - 1))
+			l.across, l.down = clamp(i64(n[1]), 0, 16384), clamp(i64(n[2]), 0, 16384)
+			#partial switch l.pattern {
+			case .Stripes, .Waves, .Ramp:
+				if l.across == 0 && l.down == 0 do l.across = 4 if l.pattern != .Ramp else 1
+			case:
+				if l.across == 0 do l.across = 1 if l.pattern == .Xor || l.pattern == .Plasma else 4
+				if l.down == 0 do l.down = l.across
+			}
+			// rows that are set off by half only meet after an even number
+			if l.pattern == .Bricks || l.pattern == .Hexagons do l.down += l.down & 1
+			if l.pattern == .Checker && !(n[11] != 0) { l.across += l.across & 1; l.down += l.down & 1 }
+			l.octaves = clamp(int(or_default(n[3], 4)), 1, 12)
+			l.gain = f32(or_default(n[4], 0.5))
+			l.width, l.soft = f32(n[5]), max(f32(n[6]), 0)
+			l.jitter = clamp(f32(n[7]), 0, 1)
+			if l.jitter == 0 {
+				#partial switch l.pattern {
+				case .Cells, .Cracks: l.jitter = 1
+				case .Circuit:        l.jitter = 0.5
+				}
+			}
+			l.warp = f32(n[8])
+			l.warp_across = clamp(i64(n[9]), 0, 16384)
+			l.warp_down = l.warp_across
+			if l.warp_across == 0 do l.warp_across, l.warp_down = max(l.across, 1), max(l.down, 1)
+			l.seed = texture_hash(0, i64(n[10]), seed)
+			#partial switch l.pattern {
+			case .Noise, .Ridged, .Billow:
+				// or noise on twice as many cells would be the same noise, only smaller
+				l.seed = texture_hash(l.across, l.down, l.seed)
+			}
+			l.per_cell = n[11] != 0
+			l.low, l.high = f32(n[12]), f32(n[13])
+			if l.low != 0 && l.high == 0 do l.high = 1
+			l.power = f32(or_default(n[14], 1))
+			l.invert, l.steps, l.dither = n[15] != 0, clamp(int(n[16]), 0, 256), n[17] != 0
+			l.colors = palette[int(n[18]):][:int(n[19])]
+			l.blend = Texture_Blend(clamp(int(n[20]), 0, len(Texture_Blend) - 1))
+			l.amount = clamp(f32(or_default(n[21], 1)), 0, 1)
+			l.mask, l.height, l.bare = n[22] != 0, f32(n[23]), n[25] != 0
+			if first := int(n[24]); l.pattern == .Custom && first >= 0 do l.field = fields[first:][:row * (h + 2)]
+		}
+
+		heights: []f32 // with a pixel around the picture, so that chunks agree on their edges
+		border := 0
+		if relief != 0 {
+			border = 1
+			heights = make([]f32, row * (h + 2))
+		}
+		defer delete(heights)
+		painted := make([][4]f32, w * h)
+		defer delete(painted)
+
+		job := Texture_Job{
+			layers = layers, heights = heights, painted = painted,
+			w = w, h = h, unit = unit, border = border, row = row,
+			cx = cx, cy = cy, wraps = wraps, next = -border,
+		}
+		texture_paint(&job)
+
+		out := make([]u8, w * h * 4)
+		defer delete(out)
+		for y in 0 ..< h {
+			for x in 0 ..< w {
+				c := painted[y * w + x]
+				if border > 0 {
+					// the slope towards the light, the same at every size
+					at := (y + 1) * row + x + 1
+					s := (heights[at + 1] - heights[at - 1] + heights[at + row] - heights[at - row]) * f32(unit) * relief / 48
+					s = s / (1 + abs(s))
+					c.rgb *= 1 + s * 0.6
+				}
+				for k in 0 ..< 4 do out[(y * w + x) * 4 + k] = u8(clamp(c[k], 0, 1) * 255 + 0.5)
+			}
+		}
+		return vm_binary(vm, out)
+	})
+}

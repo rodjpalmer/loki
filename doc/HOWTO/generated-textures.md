@@ -1,0 +1,225 @@
+# HOWTO — Generated Textures
+
+A game can make its textures when it starts, and ship without image files. Three modules share the work:
+
+- [`std:shiny`](../API/std.md#stdshiny) has ready-made recipes: stone, bricks, rust, lava, circuits and more.
+- [`loki:texture`](../API/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
+- [`sdl:textures`](../API/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
+
+`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile and as an endless plane.
+
+## A First Texture
+
+```c
+import "sdl:textures";
+import "std:shiny";
+
+Event ev = {};
+Texture wall;
+
+bool! init() {
+    try window_open("Bricks", 768, 512);
+    wall = try textures.tile(shiny.bricks(), 256);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 3; x++) draw_texture(wall, float(x * 256), float(y * 256), 256, 256);
+    }
+    present();
+    return true;
+}
+```
+
+`shiny.bricks(7)` gives other bricks: the number is a seed. The same seed always gives the same picture.
+
+## Which Kind
+
+| You need | Call | |
+|---|---|---|
+| a backdrop, a title, a card | `textures.image(recipe, w, h)` | one picture |
+| walls, floors, roads | `textures.tile(recipe, size)` | repeats without a seam |
+| a world that goes on | `textures.chunk(recipe, cx, cy, size)` | pieces that fit together and never repeat |
+
+## Your Own Recipe
+
+A recipe is a list of layers, painted in order. Each has a pattern, which gives a value from 0 to 1 at every place, and colours for those values.
+
+```c
+import "loki:texture";
+
+texture.Recipe moss_wall(int seed = 0) {
+    texture.Layer block = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.08 };
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        // 1. dark joints everywhere
+        texture.Layer{ .colors = [0x24261F] },
+        // 2. a mask: the next layer only shows on the blocks
+        block with { mask = true },
+        // 3. a different grey for each block
+        block with { per_cell = true, colors = [0x6A6A66, 0x8C8A84] },
+        // 4. the blocks stand out: this paints nothing, but the relief lights it
+        block with { soft = 0.1, bare = true, height = 0.2 },
+        // 5. moss in patches
+        texture.Layer{ .pattern = .Noise, .across = 4, .octaves = 5, .low = 0.5, .high = 0.6, .mask = true },
+        texture.Layer{ .pattern = .Noise, .across = 20, .colors = [0x2E4A1C, 0x5E8430], .height = 0.05 },
+    ] };
+}
+```
+
+- **Lay layers on each other.** Layers with the same pattern, cells and `seed` have the same shape. Here one `block` is a mask, a colour and a height.
+- **`low` and `high` make patches.** Noise is between 0 and 1. The closer the two are, the harder the edges; the higher both are, the less there is.
+- **`relief` needs `height`.** Without heights there is nothing for the light to fall on.
+
+## Changing a Preset
+
+Recipes are values. Add a layer with `plus`, or change those that are there:
+
+```c
+import "loki:texture";
+import "std:shiny";
+
+texture.Recipe dirty_tiles() {
+    return shiny.tiles(3, 8, 0xD8D8D0)                                      // seed, tiles across, colour
+        .plus(shiny.grimy(4, 0.7))
+        .plus(shiny.cracked(2, 0x303030));
+}
+
+// one level of a game after the other, each in its own style
+texture.Recipe floor_of(int level) {
+    texture.Recipe[] styles = [shiny.stone(), shiny.planks(), shiny.panels(), dirty_tiles()];
+    return styles[level % styles.len].vary(level);
+}
+```
+
+`shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
+
+## In 3D
+
+`textures.tile` and `textures.chunk` have mipmaps, so they stay calm far away. Give them to `g3d.textured`:
+
+```c
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:textures";
+import "std:shiny";
+
+Event ev = {};
+gpu.Target view;
+g3d.Mesh ground;
+g3d.Mesh crate;
+Texture grass;
+Texture wood;
+
+bool! init() {
+    try window_open_3d("Generated", 960, 540);
+    view = try gpu.window_target(4);
+    ground = g3d.plane(60, 60, 15);                     // the texture repeats 15 times
+    crate = g3d.cube(2);
+    grass = try textures.tile(shiny.grass(), 512);
+    wood = try textures.tile(shiny.planks(), 256);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    g3d.begin(view, g3d.Camera{.x = 4, .y = 3, .z = 6}, 140, 180, 220);
+    g3d.sun(-0.5, -1, -0.3, 255, 244, 230, 1);
+    g3d.draw(ground, g3d.Transform{}, g3d.textured(grass));
+    g3d.draw(crate, g3d.at(0, 1, 0), g3d.textured(wood));
+    g3d.end();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    present();
+    return true;
+}
+```
+
+Relief is painted into the picture, with the light from the top left. It doesn't follow the lights of the scene.
+
+## A World without End
+
+Make the pieces that are in sight and free the others. Make only a few in each frame, so that moving stays smooth.
+
+```c
+import "sdl:textures";
+import "std:shiny";
+
+struct Piece { int cx, cy; Texture picture; }
+const int SIZE = 256;
+Piece[] pieces;
+
+// draws the ground with its place x, y in the top left corner of the window
+void! draw_ground(float x, float y) {
+    int left = int(floor(x / float(SIZE)));
+    int top = int(floor(y / float(SIZE)));
+    int right = left + window_width() / SIZE + 1;
+    int bottom = top + window_height() / SIZE + 1;
+    for (int i = pieces.len - 1; i >= 0; i--) {
+        Piece p = pieces[i];
+        if (p.cx >= left - 1 && p.cx <= right + 1 && p.cy >= top - 1 && p.cy <= bottom + 1) continue;
+        free_texture(p.picture);
+        pieces.remove(i);
+    }
+    int made = 0;
+    for (int cy = top; cy <= bottom; cy++) {
+        for (int cx = left; cx <= right; cx++) {
+            Texture t = null;
+            for (Piece p : pieces) if (p.cx == cx && p.cy == cy) t = p.picture;
+            if (t == null && made < 2) {
+                t = try textures.chunk(shiny.dirt(), cx, cy, SIZE);
+                pieces.push(Piece{cx, cy, t});
+                made++;
+            }
+            if (t != null) draw_texture(t, float(cx * SIZE) - x, float(cy * SIZE) - y, float(SIZE), float(SIZE));
+        }
+    }
+}
+```
+
+## Behind a Loading Screen
+
+`loki:texture` needs no window, so another thread can do the work while the game draws. Only the last step, from pixels to a `Texture`, belongs to the main thread.
+
+```c
+import "loki:texture";
+import "std:shiny";
+import "sdl:textures";
+
+void painter(MessageQueue q, Any state) {
+    for (int seed = 0; seed < 8; seed++) q.send(texture.tile(shiny.stone(seed), 1024));
+}
+
+MessageQueue painted = null;
+Texture[] stones;
+
+// each frame, until it says true
+bool! loaded() {
+    if (painted == null) painted = spawn(painter, null);
+    Any next = painted.try_recv();
+    if (next != null) stones.push(try textures.of(texture.Image(next)));
+    return stones.len == 8;
+}
+```
+
+## Patterns of Your Own
+
+`Pattern.Custom` calls a function for every pixel. It gets a place, where 1 is one tile. To repeat without a seam, it must give the same at 0 and at 1.
+
+```c
+import "loki:texture";
+
+float rings(float x, float y) {
+    float dx = x - floor(x) - 0.5;
+    float dy = y - floor(y) - 0.5;
+    return 0.5 + 0.5 * sin(sqrt(dx * dx + dy * dy) * 60);
+}
+
+texture.Recipe target() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .pattern = .Custom, .custom = rings, .colors = [0x101030, 0x40E0FF] },
+    ] };
+}
+```
+
+It runs in Loki, so keep such pictures small, or make them while loading.

@@ -546,6 +546,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	params := [4]f32{0, 0.3, 32, 0}
 	tex := gpu.white
 	smooth := true
+	clamped := false
 	wire := false
 	if mat.kind == .Struct {
 		a := field_i(mat, "a")
@@ -561,6 +562,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 		wire = field_b(mat, "wireframe")
 		if t := field(mat, "texture"); t.kind == .Struct {
 			tex = gpu_texture_of(vm, t)
+			clamped = gpu.clamped[handle_id(t)]
 			if tex == nil do return
 		}
 	}
@@ -583,7 +585,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value) {
 	push_scene()
 	mu := Material_UBO{color = color, params = params}
 	SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &mu, size_of(Material_UBO))
-	bind_fragment_texture(0, tex, smooth)
+	bind_fragment_texture(0, tex, smooth, clamped)
 
 	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
 	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
