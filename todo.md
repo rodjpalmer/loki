@@ -68,6 +68,18 @@ What there is: [doc/API/bastion.md](doc/API/bastion.md). Still open:
 - [ ] Sort transparent `sdl:g3d` draws back to front.
 - [ ] Lode Runner: stop guards climbing out of a hole into a player standing on their head.
 
+
+## Shiny
+
+- [ ] embedded texture generation using math libraries
+- [ ] allows a game with no assets to have rich textures
+- [ ] does old school xor , sine , checkerboards, linmear gradients and other  tricks for runtime textures
+- [ ] also uses perlin and worley variations to make realistic natural and industrial and cyberpunk - these should use a standard primitive helpers and be built from config , allowing extensions and variations
+- [ ] all assets in existing examples replaced with this new approach
+
+
+
+
 ## Tools
 
 - [ ] On Linux and macOS, load SDL3 only when a script uses it, as on Windows. Now it has to be installed for `loki` to start.
