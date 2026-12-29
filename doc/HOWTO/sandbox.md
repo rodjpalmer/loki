@@ -1,6 +1,6 @@
 # HOWTO — Limit What a Script Can Do
 
-A script can normally do everything you can: read your files, connect anywhere, run programs. When you didn't write it, or it handles data from someone else, give it a policy. The rules are in [API — The Bastion](../API/bastion.md).
+A script can normally do everything you can: read your files, connect anywhere, run programs. When you didn't write it, or it handles data from someone else, give it a policy. The rules are in [API — The Bastion](../API/runtime/bastion.md).
 
 ## Run a Script You Don't Trust
 

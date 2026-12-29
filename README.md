@@ -15,7 +15,7 @@ A small, statically typed scripting language for games, data visualisation and e
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, Postgres, statistics, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables, with the scripts inside or as x86-64 machine code (`-native`) ([`loki-c`](doc/API/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/loki_tp.md))
+- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables, with the scripts inside or as x86-64 machine code (`-native`) ([`loki-c`](doc/API/runtime/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/runtime/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
@@ -126,7 +126,7 @@ bench/            tests (tests/), speed of every implementation compared (latest
 bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
 tools/loki/       the runner: runs any script, with SDL3 and hot reload for games
 tools/loki-c/     standalone executables: the runner with the scripts, or with -native machine code
-tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/loki_tp.md)
+tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/runtime/loki_tp.md)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 ```
@@ -176,9 +176,9 @@ The runner finds `std` in `./std`, next to the executable, or one folder above i
 
 **Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
-**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki` with the scripts appended) with no source files at runtime; with `-native` it compiles every function to x86-64 machine code instead, and the executable has neither source nor bytecode. Both support 100% of Loki. A script that only computes with numbers becomes a tiny (~2 KB) executable. See [`doc/API/loki_c.md`](doc/API/loki_c.md).
+**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki` with the scripts appended) with no source files at runtime; with `-native` it compiles every function to x86-64 machine code instead, and the executable has neither source nor bytecode. Both support 100% of Loki. A script that only computes with numbers becomes a tiny (~2 KB) executable. See [`doc/API/runtime/loki_c.md`](doc/API/runtime/loki_c.md).
 
-**`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/loki_tp.md`](doc/API/loki_tp.md).
+**`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/runtime/loki_tp.md`](doc/API/runtime/loki_tp.md).
 
 **Frame rate and ticks.** Without a cap, frames follow the display through vsync. With `-fps:N`, or `set_fps(N)` from the script, the runner turns vsync off and paces frames itself with `SDL_DelayPrecise`, which sleeps and then spins the last stretch, so frames land within a fraction of a millisecond. If the script defines `void tick()`, the runner calls it at a fixed rate, 60 a second unless `-tick:N` or `set_tick_rate(N)` says otherwise, however fast frames come. A slow frame runs the ticks it owes. After a stall of more than 8 ticks the backlog is dropped rather than run in a burst. Put game logic in `tick()` and drawing in `frame(dt)`; `tick_alpha()` says how far the frame is between two ticks, for drawing smooth motion. The runner gives scripts these globals:
 
@@ -710,7 +710,7 @@ Enemy[] threats =
     |> take 5;
 ```
 
-The other stages are `join`, `left join`, `derive`, `group ... aggregate`, `distinct`, `skip`, `select`, `union`, `intersect` and `except`. `aggregate` has `count`, `sum`, `avg`, `min`, `max`, `count_distinct`, `stddev`, `variance`, `median`, `quantile` and `corr`. The same syntax queries SQLite, Postgres and columnar tables from `loki:data`. There the variables you use are sent as parameters, never pasted into the SQL, and the result is a `T!`. `doc/API/data.md` has every stage.
+The other stages are `join`, `left join`, `derive`, `group ... aggregate`, `distinct`, `skip`, `select`, `union`, `intersect` and `except`. `aggregate` has `count`, `sum`, `avg`, `min`, `max`, `count_distinct`, `stddev`, `variance`, `median`, `quantile` and `corr`. The same syntax queries SQLite, Postgres and columnar tables from `loki:data`. There the variables you use are sent as parameters, never pasted into the SQL, and the result is a `T!`. `doc/API/data/data.md` has every stage.
 
 ### Tests
 
@@ -865,7 +865,7 @@ Natives can build and fill script classes and structs with `vm_new_struct(vm, "E
 - **Text:** `str_find` (byte offset), `parse_int` and `parse_float` (both can fail), `upper`, `lower`, the character functions above, and UTF-8: `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `rune_size`, `utf8_valid`, `is_utf8(binary)`, `decode_utf8(binary)`.
 - **Built-ins:** `print(...)` (any number of values of any type), `format("{:.2f} {}", x, name)`, `assert(cond, message)`, `sort(slice)`, `clone(x)`, `type_of(x)`, `sizeof(T)`, `from_bytes(type, binary)` and `collect()`.
 
-More, written in Loki itself, is in the `std` collection (see Modules). `doc/API/core.md` has the full signatures.
+More, written in Loki itself, is in the `std` collection (see Modules). `doc/API/runtime/core.md` has the full signatures.
 
 ---
 
@@ -1074,7 +1074,7 @@ audio.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
 audio.set_bpm(120, 4);                           // 4 rows a beat
 ```
 
-A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names. `doc/API/audio.md` has every call.
+A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names. `doc/API/media/audio.md` has every call.
 
 ---
 
@@ -1243,7 +1243,7 @@ net.Connection client = try server.accept();                // waits for a clien
 - **Close what you open.** The other side only notices when you do. The runner closes what is left when the program ends.
 - **No UDP,** and servers can't accept TLS.
 
-`doc/API/net.md` lists every call and error, and `doc/HOWTO/networking.md` has a client, a server, and both ways to network a game. `loki:http`, `loki:nats`, `loki:redis` and `loki:mqtt` are built on these connections.
+`doc/API/net/net.md` lists every call and error, and `doc/HOWTO/networking.md` has a client, a server, and both ways to network a game. `loki:http`, `loki:nats`, `loki:redis` and `loki:mqtt` are built on these connections.
 
 ---
 
@@ -1253,31 +1253,31 @@ net.Connection client = try server.accept();                // waits for a clien
 
 | | |
 |---|---|
-| [`loki:math`](doc/API/math.md) | noise (simplex, fractal, ridged, cellular, tileable), easing curves, angles, smoothing, and a random generator you can seed and save |
-| [`loki:regex`](doc/API/regex.md) | find, replace and split with regular expressions |
-| [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
-| [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |
-| [`loki:texture`](doc/API/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
-| [`loki:stats`](doc/API/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
-| [`loki:uuid`](doc/API/uuid.md) | UUIDs, version 4 and 7 |
-| [`loki:argparse`](doc/API/argparse.md) | command-line options, subcommands and `--help` |
+| [`loki:math`](doc/API/data/math.md) | noise (simplex, fractal, ridged, cellular, tileable), easing curves, angles, smoothing, and a random generator you can seed and save |
+| [`loki:regex`](doc/API/data/regex.md) | find, replace and split with regular expressions |
+| [`loki:encode`](doc/API/data/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
+| [`loki:compress`](doc/API/data/compress.md) | LZ4, zlib and gzip |
+| [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
+| [`loki:stats`](doc/API/data/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
+| [`loki:uuid`](doc/API/data/uuid.md) | UUIDs, version 4 and 7 |
+| [`loki:argparse`](doc/API/sys/argparse.md) | command-line options, subcommands and `--help` |
 
 These are host packages, registered like `loki_fs`. Both runners include them:
 
 | | |
 |---|---|
-| [`loki:http`](doc/API/http.md) | HTTP and HTTPS requests, and WebSockets, as a client |
-| [`loki:nats`](doc/API/nats.md), [`loki:redis`](doc/API/redis.md), [`loki:mqtt`](doc/API/mqtt.md) | clients for these message brokers and stores |
-| [`loki:data`](doc/API/data.md) | SQLite, Postgres, and columnar tables for large amounts of data, both queried with `from` |
-| [`loki:time`](doc/API/time.md) | dates, times, durations, time zones, and display in the user's locale |
-| [`loki:sys`](doc/API/sys.md) | arguments, environment, standard streams, running other programs |
-| [`loki:vm`](doc/API/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
-| [the bastion](doc/API/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
-| [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
-| [`loki:csg`](doc/API/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
-| [`loki:asm`](doc/API/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
-| [`loki:ui`, `loki:ui_themes`](doc/API/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
+| [`loki:http`](doc/API/net/http.md) | HTTP and HTTPS requests, and WebSockets, as a client |
+| [`loki:nats`](doc/API/net/nats.md), [`loki:redis`](doc/API/net/redis.md), [`loki:mqtt`](doc/API/net/mqtt.md) | clients for these message brokers and stores |
+| [`loki:data`](doc/API/data/data.md) | SQLite, Postgres, and columnar tables for large amounts of data, both queried with `from` |
+| [`loki:time`](doc/API/sys/time.md) | dates, times, durations, time zones, and display in the user's locale |
+| [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
+| [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
+| [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal |
+| [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
+| [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
+| [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
+| [`loki:ui`, `loki:ui_themes`](doc/API/media/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
 
 `loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene.
 

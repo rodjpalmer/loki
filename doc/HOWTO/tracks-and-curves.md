@@ -1,6 +1,6 @@
 # HOWTO — Tracks and Curves
 
-`std:spline` makes smooth curves from a few points: race tracks, camera moves, patrol routes. Every call is in [API — `std:spline`](../API/std.md#stdspline). `examples/speed` is a whole racing game built on one: a banked circuit, computer pilots and weapons.
+`std:spline` makes smooth curves from a few points: race tracks, camera moves, patrol routes. Every call is in [API — `std:spline`](../API/std/core.md#stdspline). `examples/speed` is a whole racing game built on one: a banked circuit, computer pilots and weapons.
 
 ## Moving along a Curve
 

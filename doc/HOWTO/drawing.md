@@ -1,6 +1,6 @@
 # HOWTO — Drawing
 
-Set a colour, draw, and call `present()` to show the result. Every call is in [API — `loki/sdl3`](../API/sdl3.md). For the window and the loop around the drawing, see [HOWTO — window and the frame loop](window-and-loop.md).
+Set a colour, draw, and call `present()` to show the result. Every call is in [API — `loki/sdl3`](../API/sdl/sdl3.md). For the window and the loop around the drawing, see [HOWTO — window and the frame loop](window-and-loop.md).
 
 Each example is a whole script.
 

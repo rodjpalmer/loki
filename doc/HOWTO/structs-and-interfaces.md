@@ -1,6 +1,6 @@
 # HOWTO — Classes, Structs, and Interfaces
 
-Loki separates **reference types (`class`)** from **value types (`struct`)**, like C# and Swift. Interfaces let one function work with any `class` or `struct` that has the required members. The full syntax is in [API — core language](../API/core.md).
+Loki separates **reference types (`class`)** from **value types (`struct`)**, like C# and Swift. Interfaces let one function work with any `class` or `struct` that has the required members. The full syntax is in [API — core language](../API/runtime/core.md).
 
 Each example is a whole script. Run it with `loki name.loki`.
 

@@ -2,7 +2,7 @@
 
 For whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`.
 
-The calls are in [API — `sdl:files`](../API/sdl_files.md), [API — `loki:fs`](../API/fs.md), [API — `loki:io`](../API/io.md) and [API — serialization](../API/serial.md). Each example is a whole script. Run it with `loki name.loki`.
+The calls are in [API — `sdl:files`](../API/sdl/files.md), [API — `loki:fs`](../API/sys/fs.md), [API — `loki:io`](../API/sys/io.md) and [API — serialization](../API/sys/serial.md). Each example is a whole script. Run it with `loki name.loki`.
 
 ## Whole Text Files
 
@@ -179,4 +179,4 @@ void! main() {
 }
 ```
 
-It picks the size of its buffer itself. How, and when to give one: [`loki:io`](../API/io.md#the-size-of-the-buffer).
+It picks the size of its buffer itself. How, and when to give one: [`loki:io`](../API/sys/io.md#the-size-of-the-buffer).

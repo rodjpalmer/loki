@@ -1,6 +1,6 @@
 # HOWTO — Text and Fonts
 
-There are three ways to draw text: a built-in font for quick output, letters made by code for games that ship no files, and your own font files for every language. The calls are in [API — `loki/sdl3`](../API/sdl3.md) and [API — `std:font`](../API/std.md#stdfont).
+There are three ways to draw text: a built-in font for quick output, letters made by code for games that ship no files, and your own font files for every language. The calls are in [API — `loki/sdl3`](../API/sdl/sdl3.md) and [API — `std:font`](../API/std/core.md#stdfont).
 
 ## The Built-in Font
 
@@ -64,7 +64,7 @@ bool frame(float dt) {
 - `x`, `y` is the top left of the first capital. `f.line` is the way to the next line.
 - An outline makes text readable on any background. On a plain one it only makes small letters heavier.
 - `scale`, the last argument, is for letters that jump for a moment: `small.draw(s, x, y, 0xffffff, 1, spring.value)`. For another size, make another face.
-- The popups of [`std:2d/popups`](../API/std.md#std2dpopups) take one too: `pops.face = small`.
+- The popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups) take one too: `pops.face = small`.
 
 ## Your Own Font
 

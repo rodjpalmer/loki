@@ -7,7 +7,7 @@ Loki has two kinds of failure, and they are handled differently:
 
 Use the first for anything the outside world can cause and the second for anything that means a bug.
 
-The language reference is in [API — core](../API/core.md). Each example is a whole script. Run it with `loki name.loki`.
+The language reference is in [API — core](../API/runtime/core.md). Each example is a whole script. Run it with `loki name.loki`.
 
 ## Returning an Error
 
@@ -384,7 +384,7 @@ The exit code is 1 if any test fails.
 
 ## For Host Authors
 
-A native function (in Odin) reports failure in the same two ways. Declare it `T!` in its `extern` and return `loki.vm_fail(vm, .NotFound, "no file %s", path)` for an error the script should handle. Call `loki.vm_raise(vm, "...")` and return `{}` for a runtime error, when the script called it wrongly. From the host, `loki.is_error(v)`, `loki.error_message(v)`, `loki.error_kind(v)` and `loki.error_instigator(v)` read what a `T!` function returned, and `loki.error_story(v)` gives all the messages. See [API — core](../API/core.md) and the README's host section.
+A native function (in Odin) reports failure in the same two ways. Declare it `T!` in its `extern` and return `loki.vm_fail(vm, .NotFound, "no file %s", path)` for an error the script should handle. Call `loki.vm_raise(vm, "...")` and return `{}` for a runtime error, when the script called it wrongly. From the host, `loki.is_error(v)`, `loki.error_message(v)`, `loki.error_kind(v)` and `loki.error_instigator(v)` read what a `T!` function returned, and `loki.error_story(v)` gives all the messages. See [API — core](../API/runtime/core.md) and the README's host section.
 
 ## Quick Reference
 

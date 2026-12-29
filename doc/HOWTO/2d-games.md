@@ -4,9 +4,9 @@ Three modules do the groundwork of a game seen from the side or from above. They
 
 | | |
 |---|---|
-| [`std:actions`](../API/std.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
-| [`std:2d/physics2d`](../API/std.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
-| [`std:2d/camera2d`](../API/std.md#std2dcamera2d) | what part of the world is on the screen |
+| [`std:actions`](../API/std/core.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
+| [`std:2d/physics2d`](../API/std/2d.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
+| [`std:2d/camera2d`](../API/std/2d.md#std2dcamera2d) | what part of the world is on the screen |
 
 Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:nav`](finding-the-way.md) monsters find their way in them. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
@@ -380,7 +380,7 @@ bool frame(float dt) {
 
 ## Hits that are Felt
 
-[`std:tween`](../API/std.md#stdtween) and [`std:2d/popups`](../API/std.md#std2dpopups) have the small things that make a game feel good. Here a box is hit with each click: everything stands still for a moment, the box is white and flat and wobbles back, and a number rises from it. The third hit in a row is a hard one, with slow motion.
+[`std:tween`](../API/std/core.md#stdtween) and [`std:2d/popups`](../API/std/2d.md#std2dpopups) have the small things that make a game feel good. Here a box is hit with each click: everything stands still for a moment, the box is white and flat and wobbles back, and a number rises from it. The third hit in a row is a hard one, with slow motion.
 
 ```c
 import "std:2d/camera2d";

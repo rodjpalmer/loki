@@ -1,6 +1,6 @@
 # HOWTO — 3D Basics
 
-`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl_g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own, and `examples/speed` is a whole 3D racing game. For roads and other things along a curve, see [tracks and curves](tracks-and-curves.md). For walls and floors without image files, see [generated textures](generated-textures.md), and for bumps, glow, reflections, rain and bloom, [3D effects](3d-effects.md). For cameras that follow, shake or look from above, see [cameras](cameras.md).
+`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl/g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own, and `examples/speed` is a whole 3D racing game. For roads and other things along a curve, see [tracks and curves](tracks-and-curves.md). For walls and floors without image files, see [generated textures](generated-textures.md), and for bumps, glow, reflections, rain and bloom, [3D effects](3d-effects.md). For cameras that follow, shake or look from above, see [cameras](cameras.md).
 
 Each example is a whole script.
 

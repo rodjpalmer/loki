@@ -1,6 +1,6 @@
 # HOWTO — Music and Synth
 
-`loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
+`loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/media/audio.md) and [API — `sdl:audio`](../API/sdl/audio.md).
 
 Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/synth/percussion.loki` is a physical-modeling percussion studio, `examples/synth/fx_rack.loki` demonstrates the per-track FX rack, `examples/synth/living.loki` has motors, weather and voices on a bus, and `examples/synth/soundscape.loki` showcases Blown Pipes, Morphing Wavetables, Granular Clouds, Shimmer Reverb, Tape, Body, Formant, and 3D Spatialized audio.
 
@@ -240,7 +240,7 @@ void main() {
 
 ## A Mixer for a Game
 
-Most games want the same buses, so [`std:audio/mixer`](../API/std.md#stdaudiomixer) has them: `MUSIC`, `AMBIENCE`, `SFX`, `LOUD` and `UI`. The first 16 tracks are taken by it; yours start at `mixer.FIRST`.
+Most games want the same buses, so [`std:audio/mixer`](../API/std/audio.md#stdaudiomixer) has them: `MUSIC`, `AMBIENCE`, `SFX`, `LOUD` and `UI`. The first 16 tracks are taken by it; yours start at `mixer.FIRST`.
 
 ```c
 import "loki:audio";
@@ -400,7 +400,7 @@ In a game, call `play_song` once with `true` to repeat it. It plays on by itself
 
 ## A Tune as Text
 
-A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:audio/score`](../API/std.md#stdaudioscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:
+A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:audio/score`](../API/std/audio.md#stdaudioscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:
 
 ```c
 import "loki:audio";

@@ -1,6 +1,6 @@
 # HOWTO — Dungeons in 3D
 
-`std:3d/grid3d` turns a map of characters into rooms that one can walk through: walls, floors, ceilings, pillars, doors that slide up, and lamps. It also says what is in the way of a hero, a shot or a look. `sdl:g3d` puts pictures into them that turn to the player, so monsters and things can come from [`std:sprites`](sprites.md). The calls are in [API — `std:3d/grid3d`](../API/std.md#std3dgrid3d) and [API — `sdl:g3d`](../API/sdl_g3d.md#billboards).
+`std:3d/grid3d` turns a map of characters into rooms that one can walk through: walls, floors, ceilings, pillars, doors that slide up, and lamps. It also says what is in the way of a hero, a shot or a look. `sdl:g3d` puts pictures into them that turn to the player, so monsters and things can come from [`std:sprites`](sprites.md). The calls are in [API — `std:3d/grid3d`](../API/std/3d.md#std3dgrid3d) and [API — `sdl:g3d`](../API/sdl/g3d.md#billboards).
 
 `examples/dungeon/dungeon.loki` is a whole game with all of this: six floors from a seed, five weapons and a king at the end.
 

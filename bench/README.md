@@ -15,7 +15,7 @@ Options after the command go to its script, such as `bench speed fib mandel`. Th
 
 ## Benchmarks
 
-`speed` compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/loki_c.md) and [`loki-tp`](../doc/API/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+`speed` compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/runtime/loki_c.md) and [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
 
 The scripts can also be run themselves:
 

@@ -2,7 +2,7 @@
 
 There are two ways to read input. Ask whether a key is down for things that go on while it's held, such as walking. Use events for things that happen once per press, such as jumping.
 
-The calls are in [API — `loki/sdl3`](../API/sdl3.md), [API — `sdl:input`](../API/sdl_input.md) and [API — `sdl:gamepad`](../API/sdl_gamepad.md). Each example is a whole script.
+The calls are in [API — `loki/sdl3`](../API/sdl/sdl3.md), [API — `sdl:input`](../API/sdl/input.md) and [API — `sdl:gamepad`](../API/sdl/gamepad.md). Each example is a whole script.
 
 ## Held Keys and the Mouse
 

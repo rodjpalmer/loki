@@ -2,9 +2,9 @@
 
 Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. All of it is optional, and works on top of a scene as in [3D basics](3d-basics.md):
 
-- [`g3d.Material`](../API/sdl_g3d.md#effects-of-a-material) has normal maps, glow maps and reflections, and `g3d.shadows` the shadows of the sun.
-- [`sdl:effects`](../API/sdl_effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
-- [`textures.maps`](../API/sdl3.md#generated-textures) paints the maps, so there are still no image files.
+- [`g3d.Material`](../API/sdl/g3d.md#effects-of-a-material) has normal maps, glow maps and reflections, and `g3d.shadows` the shadows of the sun.
+- [`sdl:effects`](../API/sdl/effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
+- [`textures.maps`](../API/sdl/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
 `examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `examples/speed` (its menu switches them) and `examples/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:shiny`, has its own materials, weather and look.
 

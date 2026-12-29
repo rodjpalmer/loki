@@ -53,7 +53,7 @@ For everything in the kit:
 
 ## Bastion
 
-The protected sandbox: [doc/API/bastion.md](doc/API/bastion.md). Limits that a host can set, for its own scripts as well as for protected ones:
+The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md). Limits that a host can set, for its own scripts as well as for protected ones:
 
 - [ ] Instructions per call or frame, or an interrupt hook, to cap work and stop endless loops.
 - [ ] Memory, size of files and responses, open handles and workers, time for a call and for sockets.

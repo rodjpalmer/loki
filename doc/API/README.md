@@ -1,0 +1,75 @@
+# Loki API Reference
+
+Reference documentation for the Loki language, runtime, standard library, and built-in modules.
+
+## [Runtime & Toolchain](runtime/)
+| Page | Covers |
+|---|---|
+| [core.md](runtime/core.md) | Language builtins, types, operators, queries |
+| [vm.md](runtime/vm.md) | Embedding & running scripts in child VMs (`loki:vm`) |
+| [runner.md](runtime/runner.md) | CLI flags, game loop hooks, `-test`, `-check` |
+| [bastion.md](runtime/bastion.md) | Sandbox policies & permissions |
+| [asm.md](runtime/asm.md) | x86-64 assembler & JIT code buffers (`loki:asm`) |
+| [loki_c.md](runtime/loki_c.md) | Ahead-of-time native compiler (`tools/loki-c`) |
+| [loki_tp.md](runtime/loki_tp.md) | Loki-to-Odin transpiler (`tools/loki-tp`) |
+
+## [System, I/O & CLI](sys/)
+| Page | Covers |
+|---|---|
+| [fs.md](sys/fs.md) | Files, directories, paths (`loki:fs`) |
+| [io.md](sys/io.md) | Streams, stdin/stdout, readers/writers (`loki:io`) |
+| [sys.md](sys/sys.md) | Environment, args, processes (`loki:sys`) |
+| [time.md](sys/time.md) | Clocks, dates, sleep, timers (`loki:time`) |
+| [term.md](sys/term.md) | Terminal control, ANSI, raw input (`loki:term`) |
+| [argparse.md](sys/argparse.md) | CLI argument parsing (`loki:argparse`) |
+| [serial.md](sys/serial.md) | Serial port I/O (`loki:serial`) |
+
+## [Data, Text & Math](data/)
+| Page | Covers |
+|---|---|
+| [data.md](data/data.md) | SQLite, Postgres, columnar tables & queries (`loki:data`) |
+| [encode.md](data/encode.md) | Base64, hex, URL, JSON/binary encoding (`loki:encode`) |
+| [compress.md](data/compress.md) | Compression & decompression (`loki:compress`) |
+| [regex.md](data/regex.md) | Regular expressions (`loki:regex`) |
+| [markdown.md](data/markdown.md) | Markdown parsing & rendering (`loki:markdown`) |
+| [uuid.md](data/uuid.md) | UUID generation (`loki:uuid`) |
+| [math.md](data/math.md) | Math functions, noise, PRNGs (`loki:math`) |
+| [stats.md](data/stats.md) | Descriptive statistics (`loki:stats`) |
+
+## [Networking & Messaging](net/)
+| Page | Covers |
+|---|---|
+| [net.md](net/net.md) | TCP & UDP sockets (`loki:net`) |
+| [http.md](net/http.md) | HTTP client & server (`loki:http`) |
+| [mqtt.md](net/mqtt.md) | MQTT messaging (`loki:mqtt`) |
+| [nats.md](net/nats.md) | NATS messaging (`loki:nats`) |
+| [redis.md](net/redis.md) | Redis client (`loki:redis`) |
+
+## [Audio, Procedural Graphics & UI](media/)
+| Page | Covers |
+|---|---|
+| [audio.md](media/audio.md) | Synthesizers, samplers, trackers & FX (`loki:audio`) |
+| [texture.md](media/texture.md) | Procedural texture generation (`loki:texture`) |
+| [csg.md](media/csg.md) | 3D CSG modeling & Quake/TrenchBroom maps (`loki:csg`) |
+| [ui.md](media/ui.md) | Pluggable 2D/3D widget library (`loki:ui`) |
+
+## [SDL3 Plugin](sdl/)
+| Page | Covers |
+|---|---|
+| [sdl3.md](sdl/sdl3.md) | Core 2D window, renderer, shapes & textures |
+| [g3d.md](sdl/g3d.md) | 3D meshes, lighting, shadows, sky, water (`sdl:g3d`) |
+| [gpu.md](sdl/gpu.md) | Low-level GPU buffers & compute/render shaders (`sdl:gpu`) |
+| [effects.md](sdl/effects.md) | Post-processing & screen effects (`sdl:effects`) |
+| [input.md](sdl/input.md) | Keyboard & mouse input (`sdl:input`) |
+| [gamepad.md](sdl/gamepad.md) | Gamepad input & rumble (`sdl:gamepad`) |
+| [desktop.md](sdl/desktop.md) | Display modes, fullscreen, clipboard (`sdl:desktop`) |
+| [files.md](sdl/files.md) | Native file dialogs & paths (`sdl:files`) |
+| [audio.md](sdl/audio.md) | SDL audio playback (`sdl:audio`) |
+
+## [Standard Library (`std:*`)](std/)
+| Page | Covers |
+|---|---|
+| [core.md](std/core.md) | `strings`, `slices`, `path`, `set`, `queue`, `signal`, `vec2`, `vec3`, `spline`, `actions`, `sprites`, `procgen`, `nav`, `scene`, `saves`, `font`, `shiny`, `timer`, `tween`, `weather` |
+| [2d.md](std/2d.md) | `std:2d/physics2d`, `camera2d`, `particles2d`, `popups` |
+| [3d.md](std/3d.md) | `std:3d/camera3d`, `player3d`, `grid3d`, `shooter3d`, `weapons`, `groundcover`, `water`, `foliage`, `sky`, `world` |
+| [audio.md](std/audio.md) | `std:audio/mixer`, `sfx`, `score` |

@@ -4,9 +4,9 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 
 | Module | What it does |
 |---|---|
-| [`std:weather`](../API/std.md#stdweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
-| [`std:3d/sky`](../API/std.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
-| [`std:3d/world`](../API/std.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
+| [`std:weather`](../API/std/core.md#stdweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
+| [`std:3d/sky`](../API/std/3d.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
+| [`std:3d/world`](../API/std/3d.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
 `examples/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `examples/noise_fly`, `examples/speed` and `examples/daft` are games that use all three.
 
@@ -172,7 +172,7 @@ void draw(g3d.Camera cam, float dt) {
 }
 ```
 
-Only the sky, in your own colours, is `g3d.draw_sky`: see [API — `sdl:g3d`](../API/sdl_g3d.md#sky).
+Only the sky, in your own colours, is `g3d.draw_sky`: see [API — `sdl:g3d`](../API/sdl/g3d.md#sky).
 
 ## What It Costs
 
