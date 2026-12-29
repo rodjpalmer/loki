@@ -265,23 +265,44 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 import "std:shiny";
 ```
 
-Recipes for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `circuits`, `neon_grid`, `windows` and `hologram` shine by themselves.
+Recipes and pipeable combinators for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
+
+### Ready-Made Recipes
+
+| Category | Signatures | Notes |
+|---|---|---|
+| **Old school** | `checker(across = 8, light, dark)`, `xor()`, `plasma()`, `dithered(top, bottom, steps = 6)`, `retro_grid(line, bg, across = 8)`, `moire(a, b, c)`, `pixel_bricks(seed = 0)`, `pixel_grass(seed = 0)` | retro patterns, concentric ring moiré, and dithered 16-bit variants |
+| **Natural** | `stone`, `cobbles`, `wood`, `bark`, `grass`, `foliage`, `dirt`, `mud`, `sand`, `snow`, `ice`, `lava`, `water` (all `(int seed = 0)`), `marble(seed, vein)`, `planks(seed, boards = 6)`, `scales(seed, color)`, `clouds(seed, cover = 0.5)` | organic terrain, canopies, wet mud, glossy ice, scales, and alpha clouds |
+| **Built** | `bricks(seed, across = 4)`, `concrete(seed)`, `asphalt(seed)`, `shingles(seed, across = 6)`, `parquet(seed, across = 4)`, `fabric(seed, color)`, `stained_glass(seed)`, `tiles(seed, across = 6, color)` | masonry, roads, roofs, textiles, and glowing stained glass |
+| **Industrial** | `metal(seed, color)`, `rust(seed, wear = 0.5, paint)`, `panels(seed, across = 2, color)`, `hazard(seed, stripes = 4)`, `corrugated(seed, wear = 0.25, color)`, `diamond_plate(seed, color)`, `pipes(seed, color)`, `oil_slick(seed)`, `vent_grate(seed, bars = 12)` | brushed & riveted metal, diagonal tread-plate, Truchet pipes, iridescent oil, and alpha grates |
+| **Cyberpunk / Sci-Fi** | `circuits(seed, light)`, `neon_grid(line, ground, across = 8)`, `windows(seed, across = 8, down = 16)`, `hologram(seed, light)`, `carbon_fiber(seed)`, `hex_armor(seed, accent)`, `solar_panel(seed)`, `data_rain(seed, color)`, `starfield(seed)`, `nebula(seed)` | glowing circuits, night towers, carbon weave, hex armor, solar cells, matrix rain, and space |
+| **Decals (Alpha)** | `scorch_mark(seed)`, `crater(seed)`, `frost_edge(seed)`, `grime_streaks(seed)` | transparent `.Alpha` overlays for impacts, frost vignettes, and wall grime |
+
+### Recipe Combinators (`Recipe -> Recipe`)
+
+Pipe any recipe through combinators with `|>`: `shiny.bricks(4) |> shiny.mossy(0.4) |> shiny.wet(0.3)`.
 
 | Signature | Notes |
 |---|---|
-| `checker(int across = 8, int light, int dark)`, `xor()`, `plasma()` | old tricks |
-| `dithered(int top, int bottom, int steps = 6)` | from one colour to another in few steps. Repeats only sideways |
-| `stone(int seed = 0)`, `cobbles`, `wood`, `grass`, `dirt`, `sand`, `snow`, `lava`, `water` | all with the same parameter |
-| `marble(int seed = 0, int vein)` | |
-| `planks(int seed = 0, int boards = 6)` | |
-| `clouds(int seed = 0, float cover = 0.5)` | see-through between the clouds |
-| `bricks(int seed = 0, int across = 4)`, `concrete(int seed = 0)`, `tiles(int seed = 0, int across = 6, int color)` | |
-| `metal(int seed = 0, int color)`, `panels(int seed = 0, int across = 2, int color)` | brushed metal; plates of it with rivets |
-| `rust(int seed = 0, float wear = 0.5, int paint)` | `wear`: how much paint has gone, 0 to 1 |
-| `hazard(int seed = 0, int stripes = 4)` | worn warning stripes |
-| `circuits(int seed = 0, int light)`, `neon_grid(int line, int ground, int across = 8)`, `windows(int seed = 0, int across = 8, int down = 16)` | |
-| `hologram(int seed = 0, int light)` | see-through lines |
-| `Named[] all(int seed = 0)` | every recipe, each with `string name` and `texture.Recipe recipe` |
+| `mossy(Recipe r, float cover = 0.4, int seed = 0)` | adds raised, matte moss patches |
+| `snowy(Recipe r, float cover = 0.45, int seed = 0)` | dusts the surface with sparkling snow |
+| `wet(Recipe r, float cover = 0.4, int seed = 0)` | adds darkened, high-shine puddles (`dull < 0`) |
+| `rusted(Recipe r, float wear = 0.45, int seed = 0)` | layers oxidized rust over any surface |
+| `scorched(Recipe r, float amount = 0.5, int seed = 0)` | soot darkening + glowing ember cracks |
+| `weathered(Recipe r, float age = 0.5, int seed = 0)` | grime, micro-cracks, and edge dulling |
+| `tinted(Recipe r, int color, float amount = 0.35)` | multiplies a color tint onto the recipe |
+| `posterize(Recipe r, int steps = 6, bool dither = true)` | quantizes all color layers for a crisp retro palette |
+
+### Catalogs & Pickers
+
+| Signature | Notes |
+|---|---|
+| `string[] categories()` | `["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"]` |
+| `Named[] category(string name, int seed = 0)` | all recipes in one category (`Named` has `string name`, `texture.Recipe recipe`) |
+| `texture.Recipe pick(string cat, int seed = 0)` | deterministically picks a recipe from `cat` using `seed` |
+| `Named[] all(int seed = 0)` | every recipe across all categories |
+
+### Layer Building Blocks
 
 These return a `texture.Layer`, for recipes of your own:
 

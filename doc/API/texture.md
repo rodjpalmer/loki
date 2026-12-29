@@ -46,8 +46,8 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | Field | Default | Notes |
 |---|---|---|
 | `Pattern pattern` | `.Solid` | see below |
-| `int across`, `int down` | 4, `across` | cells in one tile. `Xor` and `Plasma`: 1. For `Stripes`, `Waves` and `Ramp` 0 is really 0: `across` alone goes sideways, `down` alone downwards, both lean |
-| `int octaves`, `float gain` | 4, 0.5 | of noise: levels of detail, and how strong each is against the one before |
+| `int across`, `int down` | 4, `across` | cells in one tile. `Xor` and `Plasma`: 1. For `Stripes`, `Waves` and `Ramp` 0 is really 0 and negative `down` leans the opposite way (exact seamless diagonals) |
+| `int octaves`, `float gain` | 4, 0.5 | of noise: levels of detail, and how strong each is against the one before. For `Rings`: concentric rings per cell |
 | `float width` | by pattern | of lines, joints, dots or stripes |
 | `float soft` | one pixel | how far edges fade |
 | `float jitter` | by pattern | how irregular `Cells`, `Cracks` and `Dots` are, 0 to 1. `Circuit`: how many lines |
@@ -66,6 +66,8 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `bool bare` | | paints nothing: only its height and `dull` count |
 | `float glow` | 0 | only in maps: it shines by itself where it is painted, this bright. Layers painted over it cover the light |
 | `float dull` | 0 | only in maps: takes away the shine where the value is high, 1 being all of it. Below 0 gives it back |
+| `float shift_x`, `float shift_y` | 0, 0 | offsets the pattern in cell units (stays seamless on tiles and chunks) |
+| `float angle` | 0 | rotates the pattern around the tile's center in degrees |
 | `fn(float, float) -> float custom` | | for `Pattern.Custom` |
 
 | `texture.Pattern` | Value |
@@ -76,6 +78,7 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `Xor`, `Plasma` | the tricks of old demos |
 | `Bricks`, `Tiles`, `Hexagons` | 1 on the stones, 0 in the joints. The rows of `Bricks` and `Hexagons` are rounded up to an even number |
 | `Dots` | 1 inside |
+| `Rings` | concentric rings inside each cell (`octaves` = ring count, `width` = thickness, `jitter` = offset) |
 | `Cells`, `Cracks` | random cells: high in their middles; the lines between them |
 | `Truchet`, `Circuit` | lines that wind; lines with corners, and pads where they end |
 | `Noise`, `Ridged`, `Billow` | clouds, mountain ridges, puffs |

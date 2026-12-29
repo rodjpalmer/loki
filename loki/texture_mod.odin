@@ -37,7 +37,7 @@ enum Pattern {
     Ramp, Radial, Conic,        // gradients: in a line, from the middle, around it
     Xor, Plasma,                // the old demo tricks
     Bricks, Tiles, Hexagons,    // 1 on the stones, 0 in the joints
-    Dots,
+    Dots, Rings,                // circles, and concentric rings inside each cell
     Cells, Cracks,              // random cells: high in their middles; the lines between them
     Truchet, Circuit,           // lines that wind, and lines with corners and pads
     Noise, Ridged, Billow,      // clouds, mountain ridges, puffs
@@ -76,6 +76,9 @@ struct Layer {
 
     float glow;         // shines by itself where it is painted, this bright. Only in the maps
     float dull;         // takes away the shine where the value is high, 0..1; below 0 gives it back. Only in the maps
+    float shift_x;      // moves the pattern sideways, in cells (still tiles cleanly)
+    float shift_y;      // moves the pattern downwards, in cells (still tiles cleanly)
+    float angle;        // turns the pattern around the tile's middle, in degrees
 
     fn(float, float) -> float custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
 }
@@ -162,7 +165,8 @@ binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool 
         for (float n : [float(int(l.pattern)), float(l.across), float(l.down), float(l.octaves), l.gain, l.width, l.soft, l.jitter,
                         l.warp, float(l.warp_across), float(l.seed), l.per_cell ? 1.0 : 0.0,
                         l.low, l.high, l.power, l.invert ? 1.0 : 0.0, float(l.steps), l.dither ? 1.0 : 0.0,
-                        float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0, l.glow, l.dull]) {
+                        float(first), float(l.colors.len), float(int(l.blend)), l.amount, l.mask ? 1.0 : 0.0, l.height, float(field), l.bare ? 1.0 : 0.0, l.glow, l.dull,
+                        l.shift_x, l.shift_y, l.angle]) {
             numbers.push(n);
         }
     }
@@ -175,7 +179,7 @@ extern binary render(float[] layers, float[] colors, float[] fields, int w, int 
 @(private="file")
 Texture_Pattern :: enum {
 	Solid, Checker, Stripes, Waves, Ramp, Radial, Conic, Xor, Plasma,
-	Bricks, Tiles, Hexagons, Dots, Cells, Cracks, Truchet, Circuit,
+	Bricks, Tiles, Hexagons, Dots, Rings, Cells, Cracks, Truchet, Circuit,
 	Noise, Ridged, Billow, Grain, Custom,
 }
 
@@ -183,7 +187,7 @@ Texture_Pattern :: enum {
 Texture_Blend :: enum { Mix, Multiply, Screen, Add, Overlay, Alpha }
 
 @(private="file")
-TEXTURE_NUMBERS :: 28
+TEXTURE_NUMBERS :: 31
 
 @(private="file")
 Texture_Layer :: struct {
@@ -206,6 +210,8 @@ Texture_Layer :: struct {
 	height:               f32,
 	bare:                 bool,
 	glow, dull:           f32,
+	shift_x, shift_y:     f32,
+	angle, cos_a, sin_a:  f32,
 	field:                []f64, // Custom: one value for each pixel, with a border
 }
 
@@ -295,10 +301,17 @@ or_default :: #force_inline proc(v, d: $T) -> T { return d if v == 0 else v }
 // ones and u, v on top.
 @(private="file")
 texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wraps: bool) -> f32 {
-	px := l.across if wraps else 0
-	py := l.down if wraps else 0
-	x := place(cx * l.across, u * f32(l.across))
-	y := place(cy * l.down, v * f32(l.down))
+	u, v := u, v
+	if l.angle != 0 {
+		du := u - 0.5
+		dv := v - 0.5
+		u = 0.5 + du * l.cos_a - dv * l.sin_a
+		v = 0.5 + du * l.sin_a + dv * l.cos_a
+	}
+	px := abs(l.across) if wraps else 0
+	py := abs(l.down) if wraps else 0
+	x := place(cx * l.across, u * f32(l.across) + l.shift_x)
+	y := place(cy * l.down, v * f32(l.down) + l.shift_y)
 
 	bend: [2]f32
 	if l.warp != 0 {
@@ -316,8 +329,8 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 	}
 
 	// distances are in rows, also where cells aren't square
-	aspect := f32(l.down) / f32(l.across) if l.across != 0 else 1
-	pixel := f32(l.down) / unit
+	aspect := f32(abs(l.down)) / f32(abs(l.across)) if l.across != 0 else 1
+	pixel := f32(max(abs(l.down), 1)) / unit
 
 	switch l.pattern {
 	case .Solid:
@@ -334,12 +347,12 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 			s := clamp(d / max(pixel, 1e-6) + 0.5, 0, 1) * 2 - 1
 			return s if p.cell % 2 == 0 else -s
 		}
-		return 0.5 + 0.5 * wave(x, f32(l.across) / unit) * wave(y, pixel)
+		return 0.5 + 0.5 * wave(x, f32(abs(l.across)) / unit) * wave(y, pixel)
 	case .Stripes, .Waves, .Ramp:
 		// how far along the direction the stripes follow each other
-		p := place(cx * l.across + cy * l.down, u * f32(l.across) + v * f32(l.down) + bend.x)
+		p := place(cx * l.across + cy * l.down, u * f32(l.across) + v * f32(l.down) + l.shift_x + l.shift_y + bend.x)
 		if l.per_cell {
-			period := math.gcd(l.across, l.down) if wraps else 0
+			period := math.gcd(abs(l.across), abs(l.down)) if wraps else 0
 			return random(p.cell, 0, period, 0, l.seed)
 		}
 		#partial switch l.pattern {
@@ -376,6 +389,21 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		my := 0.5 + (unit_of(h << 24) - 0.5) * room
 		d := math.sqrt((x.at - mx) * (x.at - mx) * aspect * aspect + (y.at - my) * (y.at - my))
 		return edge(wide / 2 - d, l.soft, pixel)
+	case .Rings:
+		if l.per_cell do return random(x.cell, y.cell, px, py, l.seed)
+		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
+		room := 0.35 * l.jitter
+		mx := 0.5 + (unit_of(h) - 0.5) * room
+		my := 0.5 + (unit_of(h << 24) - 0.5) * room
+		d := math.sqrt((x.at - mx) * (x.at - mx) * aspect * aspect + (y.at - my) * (y.at - my))
+		bound := 0.5 - room * 0.5
+		if d > bound + max(l.soft, pixel) do return 0
+		rings := f32(l.octaves)
+		wide := or_default(l.width, 0.5)
+		phase := (d / max(bound, 1e-4)) * rings
+		frac := phase - math.floor(phase)
+		ring_v := edge(wide / 2 - abs(frac - 0.5), l.soft, pixel * rings * 2)
+		return ring_v * edge(bound - d, max(l.soft * 0.25, pixel), pixel)
 	case .Hexagons, .Cells, .Cracks:
 		// the nearest middle; hexagons are the cells of middles in rows set off by half
 		middle :: #force_inline proc(l: ^Texture_Layer, cx, cy, px, py: i64) -> [2]f32 {
@@ -628,11 +656,14 @@ register_texture :: proc(vm: ^VM) {
 		for &l, i in layers {
 			n := numbers[i * TEXTURE_NUMBERS:][:TEXTURE_NUMBERS]
 			l.pattern = Texture_Pattern(clamp(int(n[0]), 0, len(Texture_Pattern) - 1))
-			l.across, l.down = clamp(i64(n[1]), 0, 16384), clamp(i64(n[2]), 0, 16384)
 			#partial switch l.pattern {
 			case .Stripes, .Waves, .Ramp:
+				l.across = clamp(i64(n[1]), -16384, 16384)
+				l.down   = clamp(i64(n[2]), -16384, 16384)
 				if l.across == 0 && l.down == 0 do l.across = 4 if l.pattern != .Ramp else 1
 			case:
+				l.across = clamp(i64(n[1]), 0, 16384)
+				l.down   = clamp(i64(n[2]), 0, 16384)
 				if l.across == 0 do l.across = 1 if l.pattern == .Xor || l.pattern == .Plasma else 4
 				if l.down == 0 do l.down = l.across
 			}
@@ -652,7 +683,7 @@ register_texture :: proc(vm: ^VM) {
 			l.warp = f32(n[8])
 			l.warp_across = clamp(i64(n[9]), 0, 16384)
 			l.warp_down = l.warp_across
-			if l.warp_across == 0 do l.warp_across, l.warp_down = max(l.across, 1), max(l.down, 1)
+			if l.warp_across == 0 do l.warp_across, l.warp_down = max(abs(l.across), 1), max(abs(l.down), 1)
 			l.seed = texture_hash(0, i64(n[10]), seed)
 			#partial switch l.pattern {
 			case .Noise, .Ridged, .Billow:
@@ -669,6 +700,13 @@ register_texture :: proc(vm: ^VM) {
 			l.amount = clamp(f32(or_default(n[21], 1)), 0, 1)
 			l.mask, l.height, l.bare = n[22] != 0, f32(n[23]), n[25] != 0
 			l.glow, l.dull = f32(n[26]), f32(n[27])
+			l.shift_x, l.shift_y = f32(n[28]), f32(n[29])
+			l.angle = f32(n[30])
+			if l.angle != 0 {
+				rad := math.to_radians(l.angle)
+				l.cos_a = math.cos(rad)
+				l.sin_a = math.sin(rad)
+			}
 			if first := int(n[24]); l.pattern == .Custom && first >= 0 do l.field = fields[first:][:row * (h + 2)]
 		}
 

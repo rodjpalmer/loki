@@ -100,6 +100,14 @@ texture.Recipe floor_of(int level) {
 
 `shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
 
+You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), or pick recipes dynamically by category (`oldschool`, `natural`, `built`, `industrial`, `cyberpunk`, `decals`):
+
+```c
+texture.Recipe ruin = shiny.bricks(4) |> shiny.mossy(0.45) |> shiny.wet(0.3);
+texture.Recipe hull = shiny.diamond_plate(2) |> shiny.rusted(0.4);
+texture.Recipe tile = shiny.pick("cyberpunk", level_seed);
+```
+
 ## In 3D
 
 `textures.tile` and `textures.chunk` have mipmaps, so they stay calm far away. Give them to `g3d.textured`:

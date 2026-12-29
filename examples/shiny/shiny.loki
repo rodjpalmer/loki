@@ -14,7 +14,7 @@ import "loki:texture";
 import "std:shiny";
 
 const int SIZE = 128;           // of the pictures in the gallery
-const int COLUMNS = 9;
+const int COLUMNS = 10;
 const int CHUNK = 256;          // pixels of a piece of the endless plane
 const int LONGEST = 2;          // pieces made in one frame, so that moving stays smooth
 
@@ -35,7 +35,7 @@ bool dragging = false;
 Event ev = {};
 
 bool! init() {
-    try window_open("Shiny", 1280, 640);
+    try window_open("Shiny", 1280, 760);
     try make_gallery();
     return true;
 }
