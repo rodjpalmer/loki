@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (57) | 57 | 57 | 57 | 57 | 57 |
-| Programs (43) | 34 | 34 | 18 | 34 | 34 |
+| Programs (45) | 36 | 36 | 18 | 36 | 36 |
 
 ## Numbers
 
@@ -122,6 +122,7 @@ How many work:
 | `examples/asm/jit_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/chat/chat.loki` | yes | yes | yes | yes | yes |
 | `examples/cli/cli_demo.loki` | yes | yes | yes | yes | yes |
+| `examples/daft/blocks.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes | yes |
@@ -131,6 +132,7 @@ How many work:
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | yes | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads | loads |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | loads | loads |
+| `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/pathfinding/pathfinding.loki` | yes | yes | yes | yes | yes |
 | `examples/plugins/plugins.loki` | yes | yes | yes | yes | yes |
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes | yes |

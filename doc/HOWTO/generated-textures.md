@@ -9,8 +9,8 @@ A game can make its textures when it starts, and ship without image files. Three
 `examples/shiny/shiny.loki` shows every recipe as a picture, as a tile and as an endless plane. These games paint everything they show:
 
 - `examples/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
-- `examples/daft` puts 16 tiles for its blocks together in one atlas.
-- `examples/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators.
+- `examples/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:shiny`.
+- `examples/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:shiny`.
 - `examples/speed` has nearly white textures for its track and ships, and colours them in the meshes.
 - `examples/sdl/game.loki` draws round planets with an `Alpha` layer, and tints them.
 
@@ -109,6 +109,25 @@ texture.Recipe hull = shiny.diamond_plate(2) |> shiny.rusted(0.4);
 texture.Recipe tile = shiny.pick("armor", level_seed);
 shiny.BiomeSet des  = shiny.biome("desert", 42); // des.ground, des.cliff, des.detail, des.liquid
 ```
+
+### Whole Sets
+
+To let players step through every set, list them once and keep a place in the list:
+
+```c
+string[] sets;
+for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) sets.push(sub);
+
+for (shiny.Named n : shiny.category(sets[at], seed)) print(n.name);     // 2 to 9 recipes
+```
+
+What each part of a level takes from a set is up to the game. Three things to know:
+
+- Sets differ in size. `deal` in `examples/daft/blocks.loki` picks recipes that suit a block by words in their names, hands out the others, and when they run out uses them again with `shiny.tinted`.
+- The decals, and a few others such as `mesh_fence`, have holes: one of their layers has `.blend == .Alpha`. Lay them over something solid.
+- Recipes with a `glow` in a layer look best with their glow map (`textures.maps`, or `tile_maps` for an atlas).
+
+Free the old textures only after no material uses them any more. `examples/noise_fly/sets.loki` and `examples/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:shiny` can't be forgotten.
 
 ## In 3D
 

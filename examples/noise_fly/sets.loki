@@ -1,0 +1,165 @@
+// examples/noise_fly/sets.loki
+// A world for each sub-category of std:shiny ([ and ] step through them): which
+// shape of land suits it, under which sky, and which of its textures goes where.
+// No graphics here:  loki -test examples/noise_fly/sets.loki
+
+import "loki:texture";
+import "std:shiny";
+import "terrain";
+
+enum Liquid { Dry, Water, Ice, Sludge, Lava }
+enum Weather { Clear, Motes, Pollen, Fireflies, Snow, Dust, Embers, Rain }
+
+struct Set {
+    string  name;               // of the sub-category
+    string  main;               // the category it is in
+    int     theme;              // terrain.THEME_*: the shape of the land
+    int     sky;                // 0 golden hour or the theme's own, 1 midday, 2 dusk, 3 night
+    Weather weather;
+    string  ground;             // the recipe of flat ground. Natural land takes it from shiny.biome
+    Liquid  liquid;
+    string  liquid_name;        // its recipe
+}
+
+Set[] table() {
+    const int OLD = terrain.THEME_OLDSCHOOL;
+    const int NAT = terrain.THEME_NATURAL;
+    const int IND = terrain.THEME_INDUSTRIAL;
+    const int CYB = terrain.THEME_CYBERPUNK;
+    return [
+        Set{"demoscene",  "oldschool",  OLD, 0, .Motes,     "xor",           .Dry,    ""},
+        Set{"pixel",      "oldschool",  OLD, 1, .Clear,     "pixel_grass",   .Dry,    ""},
+        Set{"vector",     "oldschool",  OLD, 0, .Motes,     "checker",       .Dry,    ""},
+        Set{"arcade",     "oldschool",  OLD, 0, .Motes,     "crt_phosphor",  .Dry,    ""},
+        Set{"forest",     "natural",    NAT, 1, .Pollen,    "",              .Water,  "water"},
+        Set{"snowy",      "natural",    NAT, 1, .Snow,      "",              .Ice,    "glacier"},
+        Set{"desert",     "natural",    NAT, 0, .Dust,      "",              .Dry,    "salt_flat"},
+        Set{"scrubland",  "natural",    NAT, 0, .Pollen,    "",              .Dry,    "gravel"},
+        Set{"swamp",      "natural",    NAT, 0, .Fireflies, "",              .Sludge, "duckweed"},
+        Set{"jungle",     "natural",    NAT, 1, .Pollen,    "",              .Water,  "water"},
+        Set{"coast",      "natural",    NAT, 1, .Clear,     "",              .Water,  "sea_foam"},
+        Set{"volcanic",   "natural",    NAT, 2, .Embers,    "",              .Lava,   "lava"},
+        Set{"masonry",    "built",      CYB, 1, .Clear,     "cobbles",       .Dry,    ""},
+        Set{"roofing",    "built",      CYB, 0, .Clear,     "shingles",      .Dry,    ""},
+        Set{"streets",    "built",      CYB, 1, .Clear,     "asphalt",       .Dry,    ""},
+        Set{"interiors",  "built",      OLD, 1, .Dust,      "parquet",       .Dry,    ""},
+        Set{"metals",     "industrial", IND, 1, .Clear,     "diamond_plate", .Sludge, "oil_slick"},
+        Set{"heavy",      "industrial", IND, 0, .Embers,    "caution_floor", .Lava,   "lava"},
+        Set{"machinery",  "industrial", IND, 2, .Dust,      "heat_sink",     .Sludge, "oil_slick"},
+        Set{"hazards",    "industrial", IND, 0, .Embers,    "slag",          .Sludge, "toxic_sludge"},
+        Set{"neon_city",  "cyberpunk",  CYB, 3, .Rain,      "wet_asphalt",   .Dry,    ""},
+        Set{"tech",       "cyberpunk",  CYB, 3, .Motes,     "motherboard",   .Dry,    ""},
+        Set{"armor",      "cyberpunk",  CYB, 2, .Clear,     "hex_armor",     .Dry,    ""},
+        Set{"space",      "cyberpunk",  OLD, 0, .Motes,     "alien_hive",    .Dry,    ""},
+        Set{"damage",     "decals",     CYB, 1, .Dust,      "crater",        .Dry,    ""},
+        Set{"weather",    "decals",     CYB, 1, .Rain,      "water_puddle",  .Dry,    ""},
+        Set{"signage",    "decals",     OLD, 1, .Clear,     "target_ring",   .Dry,    ""},
+    ];
+}
+
+int find(string name) {
+    Set[] t = table();
+    for (int i = 0; i < t.len; i++) if (t[i].name == name) return i;
+    return -1;
+}
+
+// The first set of the next (1) or last (-1) main category.
+int next_main(int from, int dir) {
+    Set[] t = table();
+    if (from < 0) return (dir > 0) ? 0 : find(shiny.subcategories(t[t.len - 1].main)[0]);
+    int i = from;
+    while (t[i].main == t[from].main) i = (i + dir + t.len) % t.len;
+    return find(shiny.subcategories(t[i].main)[0]);
+}
+
+// Recipes with holes, or see-through ones, need something behind them.
+bool has_holes(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.blend == .Alpha) return true;
+    return false;
+}
+
+shiny.Named named(string name, int seed) {
+    for (shiny.Named n : shiny.all(seed)) if (n.name == name) return n;
+    return shiny.Named{"stone", shiny.stone(seed)};
+}
+
+// What a slot of the terrain is made of. With several, chunks take turns.
+class Choice { shiny.Named[] of; }
+
+// The slots of a land with buildings, the ones that show most first
+int[] walls(int theme) {
+    if (theme == terrain.THEME_INDUSTRIAL) return [
+        terrain.IND_HALL, terrain.IND_ROOF, terrain.IND_SILO, terrain.IND_STACK,
+        terrain.IND_PIPES, terrain.IND_CRUST, terrain.IND_GRATE, terrain.IND_HAZARD,
+    ];
+    if (theme == terrain.THEME_CYBERPUNK) return [
+        terrain.CYB_WINDOWS, terrain.CYB_OFFICES, terrain.CYB_ARMOR, terrain.CYB_SOLAR,
+        terrain.CYB_SCREEN, terrain.CYB_CARBON, terrain.CYB_CIRCUIT, terrain.CYB_HOLOGRAM,
+    ];
+    return [terrain.OLD_BRICKS, terrain.OLD_MOIRE, terrain.OLD_PLASMA, terrain.OLD_GRID, terrain.OLD_XOR];
+}
+
+bool any_of(string name, string[] words) {
+    for (string w : words) if (str_find(name, w) >= 0) return true;
+    return false;
+}
+
+Choice[] choices(Set s, int seed) {
+    Choice[] out;
+    for (int i = 0; i < terrain.SLOTS; i++) out.push(Choice{});
+    if (s.liquid_name != "") out[terrain.LIQUID].of.push(named(s.liquid_name, seed));
+
+    if (s.main == "natural") {
+        shiny.BiomeSet b = shiny.biome(s.name, seed);
+        shiny.Named detail = shiny.Named{"detail", b.detail};
+        out[terrain.GROUND].of.push(shiny.Named{"cliff", b.cliff});
+        out[terrain.NAT_GRASS].of.push(shiny.Named{"ground", b.ground});
+        out[terrain.NAT_SAND].of.push(detail);
+        out[terrain.NAT_SNOW].of.push((s.name == "snowy") ? named("snow", seed) : detail);
+        for (shiny.Named n : shiny.category(s.name, seed)) {
+            if (n.name == s.liquid_name) continue;
+            int slot = terrain.NAT_ROCK;
+            if (any_of(n.name, ["bark", "wood", "bamboo"])) slot = terrain.NAT_BARK;
+            else if (any_of(n.name, ["foliage", "leaves", "moss", "grass", "scrub", "reed", "coral", "snow", "tundra"])) slot = terrain.NAT_LEAVES;
+            out[slot].of.push(n);
+        }
+        if (out[terrain.NAT_BARK].of.len == 0)   out[terrain.NAT_BARK].of.push(named("bark", seed));
+        if (out[terrain.NAT_LEAVES].of.len == 0) out[terrain.NAT_LEAVES].of.push(detail);
+        if (out[terrain.NAT_ROCK].of.len == 0)   out[terrain.NAT_ROCK].of.push(shiny.Named{"cliff", b.cliff});
+        return out;
+    }
+
+    out[terrain.GROUND].of.push(named(s.ground, seed));
+    shiny.Named[] rest;
+    for (shiny.Named n : shiny.category(s.name, seed)) if (n.name != s.ground) rest.push(n);
+    int[] slots = walls(s.theme);
+    for (int i = 0; i < imax(slots.len, rest.len); i++) out[slots[i % slots.len]].of.push(rest[i % rest.len]);
+    return out;
+}
+
+test "every sub-category has a world" {
+    string[] want;
+    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) want.push(main + "/" + sub);
+    Set[] t = table();
+    assert(t.len == want.len, format("{} sets for {} sub-categories", t.len, want.len));
+    for (int i = 0; i < t.len; i++) assert(t[i].main + "/" + t[i].name == want[i], want[i]);
+}
+test "no texture is left out, and no part of a world without one" {
+    for (Set s : table()) {
+        Choice[] c = choices(s, 3);
+        for (shiny.Named n : shiny.category(s.name, 3)) {
+            bool found = false;
+            for (Choice one : c) for (shiny.Named has : one.of) if (has.name == n.name) found = true;
+            assert(found, s.name + " doesn't show " + n.name);
+        }
+        for (int slot : (s.main == "natural") ? [2, 3, 4, 5, 6, 7] : walls(s.theme)) assert(c[slot].of.len > 0, format("{}: slot {}", s.name, slot));
+        assert(c[terrain.GROUND].of.len == 1);
+        assert((c[terrain.LIQUID].of.len == 1) == terrain.has_water(s.theme), s.name + ": liquid");
+        for (string n : [s.ground, s.liquid_name]) assert(n == "" || named(n, 3).name == n, s.name + ": no recipe " + n);
+    }
+}
+test "stepping through the main categories" {
+    int at = -1;
+    for (string main : shiny.categories()) { at = next_main(at, 1); assert(table()[at].main == main, main); }
+    assert(next_main(at, 1) == 0 && table()[next_main(0, -1)].main == "decals" && table()[next_main(-1, -1)].name == "damage");
+}

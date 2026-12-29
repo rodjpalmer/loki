@@ -1,5 +1,6 @@
 // examples/noise_fly/look.loki
-// What the four worlds look like: their materials, painted by std:shiny, and
+// What the worlds look like: their materials, painted by std:shiny - made for
+// each of the four, or all of a sub-category (sets.loki) - and
 // the effects - bumps, glow, mirrors, shadows, weather, smoke and bloom.
 // terrain.loki says what shape things have, fly.loki when they are drawn.
 
@@ -11,6 +12,7 @@ import "loki:texture";
 import "loki:math";
 import "std:shiny";
 import "terrain";
+import "sets";
 
 // With effects, or only what g3d does by itself, for slow machines. F switches.
 bool fancy = true;
@@ -32,10 +34,16 @@ struct Spec {
 class Skin {
     g3d.Material simple;        // light and shadow are painted into its picture
     g3d.Material rich;          // bumps and glow are maps, for the lights of the scene
+    Skin         over;          // laid over this one, if that has holes; or null
     g3d.Material get() { return fancy ? rich : simple; }
 }
 
-Skin[]    skins;                // by slot; null where the world has none
+class Wardrobe { Skin[] of; }   // of one slot. In a set often several: chunks take turns
+
+Wardrobe[] skins;               // by slot; empty where the world has none
+int       chosen = -1;          // the set of sets.loki whose textures are worn, -1: the world's own
+sets.Set  worn;                 // that set, or for a world of its own what fits it
+Tint[]    map_colors;           // of a set, for the map: land, ground, detail, liquid, walls
 Texture[] painted;              // all of the world's textures
 
 // Every layer of it shines by itself.
@@ -140,16 +148,104 @@ Texture! keep(Texture t) {
     return t;
 }
 
+Skin skin(int slot, int gx = 0, int gz = 0) {
+    Skin[] s = skins[slot].of;
+    return s[iabs(gx * 7 + gz * 13) % s.len];
+}
+
+// A recipe of a set, as a material that suits its category and slot
+Spec spec_of(shiny.Named n, int slot) {
+    Spec s = Spec{ .recipe = n.recipe, .size = 256, .specular = 0.15, .shininess = 32 };
+    switch (worn.main) {
+        case "oldschool":  s.specular = 0.3; s.reflect = 0.3; s.dim = 0.7;
+        case "natural":    s.size = 512; s.specular = 0.08; s.dim = 0.85;
+        case "built":      s.size = 512; s.dim = 0.75;
+        case "industrial": s.size = 512; s.specular = 0.35; s.shininess = 48; s.reflect = 0.3; s.blur = 0.35; s.dim = 0.75;
+        case "cyberpunk":  s.size = 512; s.specular = 0.5; s.shininess = 64; s.reflect = 0.4; s.blur = 0.1; s.glow = 0.8; s.dim = 0.8; s.bright = true;
+        case "decals":     s.size = 512; s.dim = 0.85;
+    }
+    if (sets.any_of(n.name, ["ice", "glacier", "obsidian", "chrome", "wet", "oil"])) { s.reflect = 0.6; s.blur = 0.15; }
+    if (slot == terrain.GROUND && worn.theme != terrain.THEME_NATURAL && worn.theme != terrain.THEME_INDUSTRIAL) {
+        // these lands are flat: a mirror works
+        if (worn.main == "oldschool") s.reflect = 0.55;
+        if (worn.main == "cyberpunk") { s.reflect = 0.8; s.blur = 0.06; s.bump = 0.3; }
+        s.shininess = 60;
+    }
+    if (worn.theme == terrain.THEME_NATURAL && (slot == terrain.NAT_GRASS || slot == terrain.NAT_SAND || slot == terrain.NAT_SNOW)) s.a = 254;
+    if (worn.theme == terrain.THEME_INDUSTRIAL && slot == terrain.IND_CRUST) s.a = 254;
+    if (slot == terrain.LIQUID) {
+        s.size = 512;
+        s.dim = 0;
+        switch (worn.liquid) {
+            case .Water:  s.recipe = (n.name == "water") ? water_detail() : n.recipe; s.specular = 0.75; s.shininess = 96; s.reflect = 0.64; s.bump = 0.3; s.a = 200;
+            case .Ice:    s.specular = 0.6; s.shininess = 90; s.reflect = 0.75; s.blur = 0.1; s.bump = 0.3;
+            case .Sludge: s.specular = 0.7; s.shininess = 80; s.reflect = 0.45; s.blur = 0.1; s.bump = 0.5;
+            case .Lava:   s.bump = 1.2; s.glow = 1.1; s.bright = true;
+            case .Dry:    s.specular = 0.1;
+        }
+    }
+    return s;
+}
+
+Skin! set_skin(shiny.Named n, int slot) {
+    Spec s = spec_of(n, slot);
+    if (!sets.has_holes(n.recipe)) return try make_skin(s);
+    // fences, holograms and decals: over something solid
+    texture.Recipe behind = shiny.concrete(3);
+    if (worn.main == "industrial") behind = shiny.metal(3, 0x3A4048);
+    if (worn.main == "cyberpunk")  behind = shiny.carbon_fiber(3);
+    Skin solid = try make_skin(s with { recipe = behind, bright = false });
+    solid.over = try make_skin(s with { a = 254 });
+    return solid;
+}
+
+Tint average(texture.Recipe r) {
+    texture.Image t = texture.tile(r, 16);
+    float r0 = 0; float g0 = 0; float b0 = 0;
+    for (int i = 0; i < t.rgba.len; i += 4) { r0 += float(int(t.rgba[i])); g0 += float(int(t.rgba[i + 1])); b0 += float(int(t.rgba[i + 2])); }
+    float n = float(t.rgba.len / 4);
+    return Tint{ r0 / n, g0 / n, b0 / n };
+}
+
+void! wear_set(int seed) {
+    sets.Choice[] c = sets.choices(worn, seed);
+    for (int slot = 0; slot < c.len; slot++) {
+        Wardrobe w = Wardrobe{};
+        for (shiny.Named n : c[slot].of) w.of.push(try set_skin(n, slot));
+        skins.push(w);
+    }
+    bool wild = worn.theme == terrain.THEME_NATURAL;
+    int[] shown = [terrain.GROUND, wild ? terrain.NAT_GRASS : terrain.GROUND, wild ? terrain.NAT_SAND : terrain.GROUND, terrain.LIQUID,
+                   wild ? terrain.NAT_LEAVES : sets.walls(worn.theme)[0]];
+    for (int slot : shown) map_colors.push((c[slot].of.len > 0) ? average(c[slot].of[0].recipe) : Tint{});
+}
+
+// What goes with a world in its own materials.
+sets.Set own(int theme) {
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
+        case terrain.THEME_INDUSTRIAL: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
+        case terrain.THEME_CYBERPUNK:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
+    }
+    return sets.Set{ .main = "natural", .theme = theme, .weather = .Pollen, .liquid = .Water };
+}
+
 // Paints everything for this world.
 void! dress(int theme, int seed) {
     for (Texture t : painted) free_texture(t);
     painted.clear();
     skins.clear();
-    for (Spec s : specs(theme, seed)) skins.push((s.size > 0) ? try make_skin(s) : null);
-    if (skins[terrain.GROUND].rich.reflect > 0) skins[terrain.GROUND].rich.mirror = below.texture;
-    if (theme == terrain.THEME_NATURAL) skins[terrain.LIQUID].rich.mirror = below.texture;
-    if (theme == terrain.THEME_INDUSTRIAL) {
-        g3d.Material lava = skins[terrain.LIQUID].rich;     // the light flows over dark crust
+    map_colors.clear();
+    worn = (chosen >= 0) ? sets.table()[chosen] : own(theme);
+    if (chosen >= 0) try wear_set(seed);
+    else for (Spec s : specs(theme, seed)) {
+        Wardrobe w = Wardrobe{};
+        if (s.size > 0) w.of.push(try make_skin(s));
+        skins.push(w);
+    }
+    if (has_mirror()) skin(mirror_slot()).rich.mirror = below.texture;
+    if (worn.liquid == .Lava) {
+        g3d.Material lava = skin(terrain.LIQUID).rich;      // the light flows over dark crust
         lava.r = 120; lava.g = 105; lava.b = 100;
     }
     thrown.clear();
@@ -158,7 +254,17 @@ void! dress(int theme, int seed) {
 
 // Materials that lie over the ground are drawn after everything solid.
 bool is_cover(int slot) {
-    return skins[slot] != null && skins[slot].rich.a > 0 && skins[slot].rich.a < 255;
+    if (skins[slot].of.len == 0) return false;
+    int a = skins[slot].of[0].rich.a;
+    return a > 0 && a < 255;
+}
+
+// Level things that show the world upside down: water and ice, wet or polished floors
+bool still_water() { return worn.liquid == .Water || worn.liquid == .Ice; }
+int mirror_slot() { return still_water() ? terrain.LIQUID : terrain.GROUND; }
+bool has_mirror() {
+    if (terrain.has_water(worn.theme)) return still_water();
+    return skin(terrain.GROUND).rich.reflect > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +294,7 @@ int rgb(Tint t, float k = 1.0) {
 
 Tint between(Tint a, Tint b, float k) { return Tint{ lerp(a.r, b.r, k), lerp(a.g, b.g, k), lerp(a.b, b.b, k) }; }
 
-texture.Recipe sky_recipe(int theme) {
+texture.Recipe sky_recipe() {
     int fog = rgb(air.fog);
     // from the zenith down to straight below; far land fades to the fog, so the horizon is that
     texture.Recipe r = texture.Recipe{ .seed = 12, .layers = [
@@ -197,7 +303,7 @@ texture.Recipe sky_recipe(int theme) {
         ] },
     ] };
     texture.Layer above = texture.Layer{ .pattern = .Ramp, .down = 1, .low = 0.30, .high = 0.47, .invert = true, .mask = true };
-    if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) {
+    if (air.stars > 0.1 && (worn.main == "oldschool" || worn.main == "cyberpunk")) {
         // the clouds and rays of a nebula, without its ground and stars
         texture.Layer[] space = shiny.nebula(3).layers;
         r = r.plus(above).plus(space[1] with { blend = .Screen, amount = 0.35 * air.stars, glow = 0 });
@@ -210,7 +316,7 @@ texture.Recipe sky_recipe(int theme) {
 }
 
 // Paints the sky again when its colours have changed enough to see.
-void! update_sky(int theme, float dt) {
+void! update_sky(float dt) {
     if (sky_next != null) {
         if (sky_picture != null) free_texture(sky_picture);
         sky_picture = sky_next;
@@ -223,7 +329,7 @@ void! update_sky(int theme, float dt) {
     if (off < 5 || (sky_wait > 0 && off < 1000)) return;
     sky_wait = 0.12;
     sky_colors = want;
-    sky_next = try textures.image(sky_recipe(theme), 1024, 512);
+    sky_next = try textures.image(sky_recipe(), 1024, 512);
     try mipmap_texture(sky_next);
 }
 
@@ -297,25 +403,37 @@ void begin_shadow(g3d.Camera cam) {
     g3d.begin_shadow(dark, air.dx, air.dy, air.dz, cam.x + dx * k, 6.0, cam.z + dz * k, 230.0);
 }
 
-bool has_mirror(int theme) { return theme != terrain.THEME_INDUSTRIAL; }
-
 void begin_mirror(g3d.Camera cam, terrain.TerrainConfig cfg) {
-    float height = (cfg.theme == terrain.THEME_NATURAL) ? cfg.water_level : 0.0;
+    float height = still_water() ? cfg.water_level : 0.0;
     g3d.begin_mirror(below, cam, height, int(air.sky.r), int(air.sky.g), int(air.sky.b));
 }
 
 // Water and lava move by their maps, not by moving their mesh.
-g3d.Material liquid(int theme, float now) {
-    g3d.Material m = skins[terrain.LIQUID].get();
-    if (theme == terrain.THEME_NATURAL) {
-        m.r = int(air.water.r); m.g = int(air.water.g); m.b = int(air.water.b);
-        if (fancy) { m.slide_u = now * 0.016; m.slide_v = now * 0.011; }
-    } else if (fancy) {
-        m.slide_u = now * 0.007;
-        m.slide_v = now * 0.004;
-        m.glow = 1.1 + sin(now * 0.9) * 0.15;
+g3d.Material liquid(float now) {
+    g3d.Material m = skin(terrain.LIQUID).get();
+    float flow = 0;
+    switch (worn.liquid) {
+        case .Water:
+            if (chosen < 0 || worn.liquid_name == "water") { m.r = int(air.water.r); m.g = int(air.water.g); m.b = int(air.water.b); }
+            flow = 0.016;
+        case .Lava:
+            flow = 0.007;
+            if (fancy) m.glow = 1.1 + sin(now * 0.9) * 0.15;
+        case .Sludge:
+            flow = 0.003;
     }
+    if (fancy) { m.slide_u = now * flow; m.slide_v = now * flow * 0.7; }
     return m;
+}
+
+string liquid_label() {
+    switch (worn.liquid) {
+        case .Dry:    return "HARD GROUND";
+        case .Ice:    return "ICE";
+        case .Sludge: return "SLUDGE";
+        case .Lava:   return "LAVA";
+    }
+    return "WATER";
 }
 
 // ---------------------------------------------------------------------------
@@ -339,16 +457,15 @@ void wake(int theme, bool over_liquid, float x, float ground, float z, float vx,
         .x = x, .y = ground + 0.2, .z = z, .vx = vx * 0.35, .vy = 5, .vz = vz * 0.35, .spread = 4, .gravity = 14, .drag = 1.2,
         .life = 0.9, .count = 70, .size = 0.09, .stretch = 0.03, .r = 235, .g = 245, .b = 255, .a = 170,
     };
-    switch (theme) {
-        case terrain.THEME_OLDSCHOOL:
-            b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true;
-        case terrain.THEME_NATURAL:
-            if (!over_liquid) { b.vy = 2; b.gravity = 2; b.size = 0.22; b.count = 26; b.stretch = 0; b.r = 190; b.g = 165; b.b = 120; b.a = 70; }
-        case terrain.THEME_INDUSTRIAL:
-            if (over_liquid) { b.vy = 9; b.r = 255; b.g = 140; b.b = 40; b.light = true; }
-            else { b.vy = 2; b.gravity = 1; b.size = 0.25; b.count = 26; b.stretch = 0; b.r = 90; b.g = 74; b.b = 68; b.a = 90; }
-        case terrain.THEME_CYBERPUNK:
-            b.r = 170; b.g = 190; b.b = 255; b.a = 120;
+    bool sprays = over_liquid && worn.liquid != .Dry && worn.liquid != .Ice;
+    if (sprays && worn.liquid == .Lava) { b.vy = 9; b.r = 255; b.g = 140; b.b = 40; b.light = true; }
+    else if (worn.weather == .Rain) { b.r = 170; b.g = 190; b.b = 255; b.a = 120; }
+    else if (worn.weather == .Motes) { b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true; }
+    else if (worn.weather == .Snow && !sprays) { b.vy = 3; b.gravity = 3; b.size = 0.12; }
+    else if (!sprays) {
+        Tint dust = (map_colors.len > 0) ? map_colors[1] : (theme == terrain.THEME_INDUSTRIAL) ? Tint{90, 74, 68} : Tint{190, 165, 120};
+        b.vy = 2; b.gravity = 2; b.size = 0.22; b.count = 26; b.stretch = 0;
+        b.r = int(dust.r); b.g = int(dust.g); b.b = int(dust.b); b.a = 75;
     }
     throw(b, now);
 }
@@ -374,31 +491,34 @@ void explosion(float x, float y, float z, float vx, float vy, float vz, float no
 }
 
 // The air of each world. `ground` is the height of the land below.
-void weather(int theme, int sky_mode, g3d.Camera cam, float ground, float now) {
+void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
     if (!fancy) return;
-    switch (theme) {
-        case terrain.THEME_OLDSCHOOL:
+    // up in the mountains it snows
+    float cold = 0;
+    if (worn.weather == .Snow) cold = 1;
+    else if (chosen < 0 && worn.weather == .Pollen) cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);
+    if (cold > 0.02) {
+        effects.Particles snow = effects.snow(4000);
+        snow.size = 0.07; snow.wide = 60; snow.high = 40; snow.vx = 3; snow.vy = -4; snow.swirl = 1.5; snow.a = int(cold * 230.0);
+        effects.particles(snow, now);
+    }
+    switch (worn.weather) {
+        case .Motes:
             effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 90, .high = 50, .vy = 1.2, .swirl = 1, .twinkle = 1, .r = 150, .g = 190, .b = 255, .light = true }, now);
-        case terrain.THEME_NATURAL:
-            float cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);        // up in the mountains it snows
-            if (cold > 0.02) {
-                effects.Particles snow = effects.snow(4000);
-                snow.size = 0.07; snow.wide = 60; snow.high = 40; snow.vx = 3; snow.vy = -4; snow.swirl = 1.5; snow.a = int(cold * 230.0);
-                effects.particles(snow, now);
-            }
-            if (cold < 0.9) {
-                bool night = sky_mode == 3;             // fireflies by night, pollen by day
-                effects.particles(effects.Particles{
-                    .count = night ? 350 : 700, .size = night ? 0.10 : 0.05, .wide = 70, .high = 34, .vx = 1.2, .vy = 0.2, .swirl = 2, .twinkle = 1,
-                    .r = night ? 190 : 255, .g = night ? 255 : 225, .b = night ? 90 : 160, .a = int((1.0 - cold) * 200.0), .light = true,
-                }, now);
-            }
-        case terrain.THEME_INDUSTRIAL:
+        case .Pollen, .Fireflies:
+            bool night = sky_mode == 3 || worn.weather == .Fireflies;       // fireflies by night, pollen by day
+            if (cold < 0.9) effects.particles(effects.Particles{
+                .count = night ? 350 : 700, .size = night ? 0.10 : 0.05, .wide = 70, .high = 34, .vx = 1.2, .vy = 0.2, .swirl = 2, .twinkle = 1,
+                .r = night ? 190 : 255, .g = night ? 255 : 225, .b = night ? 90 : 160, .a = int((1.0 - cold) * 200.0), .light = true,
+            }, now);
+        case .Dust:
+            effects.particles(effects.Particles{ .count = 1500, .size = 0.06, .wide = 80, .high = 40, .vx = 9, .vy = -0.3, .swirl = 1.5, .stretch = 0.02, .r = 225, .g = 190, .b = 140, .a = 140 }, now);
+        case .Embers:
             effects.Particles embers = effects.embers(900);
             embers.size = 0.08; embers.wide = 90; embers.high = 50; embers.vx = 2; embers.vy = 5; embers.swirl = 2;
             effects.particles(embers, now);
             effects.particles(effects.Particles{ .count = 1200, .size = 0.07, .wide = 80, .high = 46, .vx = 2.5, .vy = -1.2, .swirl = 2, .r = 120, .g = 104, .b = 98, .a = 150 }, now);    // ash
-        case terrain.THEME_CYBERPUNK:
+        case .Rain:
             effects.Particles rain = effects.rain(6000);
             rain.size = 0.018; rain.wide = 60; rain.high = 44; rain.vx = 5; rain.vy = -46; rain.stretch = 0.03; rain.r = 160; rain.g = 180; rain.b = 235; rain.a = 110;
             effects.particles(rain, now);
@@ -481,20 +601,25 @@ void draw_scar() {
 float flash = 0.0;              // of a ring or a crash, fading
 
 // `hurry`: 0 at cruising speed, 1 at full boost. `heat`: 0 to 1, near lava.
-Texture finish(gpu.Target view, int theme, float hurry, float heat, bool crashed, float now, float dt) {
+Texture finish(gpu.Target view, float hurry, float heat, bool crashed, float now, float dt) {
     if (!fancy) return view.texture;
     flash = max(flash - dt * 1.6, 0.0);
     effects.Post p;
-    switch (theme) {
-        case terrain.THEME_OLDSCHOOL:
+    switch (worn.main) {
+        case "oldschool":
             p = effects.Post{ .bloom = 0.45, .threshold = 0.72, .spread = 0.6, .vignette = 0.35, .saturation = 0.1, .scanlines = 0.2, .aberration = 0.12 };
-        case terrain.THEME_NATURAL:
+        case "natural", "built", "decals":
             p = effects.Post{ .bloom = 0.28, .threshold = 0.85, .spread = 0.7, .vignette = 0.22, .saturation = 0.12, .contrast = 0.05 };
-        case terrain.THEME_INDUSTRIAL:
-            p = effects.Post{ .bloom = 0.5, .threshold = 0.68, .spread = 0.65, .vignette = 0.38, .contrast = 0.08, .grain = 0.12, .wobble = heat * 0.12 };
+        case "industrial":
+            p = effects.Post{ .bloom = 0.5, .threshold = 0.68, .spread = 0.65, .vignette = 0.38, .contrast = 0.08, .grain = 0.12 };
         default:
             p = effects.Post{ .bloom = 0.55, .threshold = 0.62, .spread = 0.65, .vignette = 0.35, .contrast = 0.06, .grain = 0.08, .aberration = 0.08 };
     }
+    if (chosen >= 0 && worn.sky == 1) {                                     // by day only the brightest shines
+        p.bloom = min(p.bloom, 0.25);
+        p.threshold = 0.9;
+    }
+    if (worn.liquid == .Lava) p.wobble = heat * 0.12;
     p.bloom      += flash * 0.4;
     p.aberration += hurry * 0.3 + (crashed ? flash * 0.4 : 0.0);
     if (crashed) p.saturation -= 0.45;
@@ -504,8 +629,8 @@ Texture finish(gpu.Target view, int theme, float hurry, float heat, bool crashed
 // Ice at the edges of the window, high up. A square picture, as it repeats in a wide one.
 Texture frost;
 
-void draw_frost(int theme, float height, float dt) {
-    float want = (fancy && theme == terrain.THEME_NATURAL) ? clamp((height - 60.0) / 50.0, 0.0, 0.6) : 0.0;
+void draw_frost(float height, float dt) {
+    float want = (fancy && worn.main == "natural" && worn.liquid != .Lava && worn.weather != .Dust) ? clamp((height - 60.0) / 50.0, 0.0, 0.6) : 0.0;
     ice += (want - ice) * clamp(dt * 0.8, 0.0, 1.0);
     if (ice < 0.02) return;
     if (frost == null) frost = textures.image(shiny.frost_edge(5), 512, 512) catch null;

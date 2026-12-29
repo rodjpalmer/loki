@@ -11,6 +11,8 @@ import "terrain";
 import "glider";
 import "sound";
 import "look";
+import "sets";
+import "std:shiny";
 
 const int   MAP_CELLS = 24;
 const int   MAP_PX    = 96;     // 24 * 4 px canvas
@@ -30,6 +32,7 @@ class TuningState {
     bool  show_panel;
     bool  regen_requested;
     bool  theme_changed;
+    int   want_set;     // the textures to wear, see sets.loki; -1: the world's own
 }
 
 Font            hud_font;
@@ -153,6 +156,15 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
                     g = int(clamp(lerp(102.0, 134.0, m) * shade, 0.0, 255.0));
                     b = int(clamp(lerp(66.0,  58.0, m) * shade, 0.0, 255.0));
                 }
+            }
+            if (look.map_colors.len > 0 && terrain.has_water(cfg.theme)) {
+                // a set: the colours of its textures
+                float h = terrain.terrain_height(wx, wz, cfg);
+                look.Tint c = look.map_colors[(h < wl) ? 3 : (h < wl + 1.8) ? 2 : (h / hs > 16.0) ? 0 : 1];
+                float shade = (h < wl) ? 1.0 : clamp(0.7 + (h - wl) / (30.0 * hs) * 0.6, 0.6, 1.4);
+                r = int(clamp(c.r * shade, 0.0, 255.0));
+                g = int(clamp(c.g * shade, 0.0, 255.0));
+                b = int(clamp(c.b * shade, 0.0, 255.0));
             }
             set_color(r, g, b, 255);
             fill_rect(float(i) * cell_px, float(j) * cell_px, cell_px + 0.5, cell_px + 0.5);
@@ -285,8 +297,8 @@ void draw_aviator_hud(
     else if (hdg >= 225 && hdg < 315) card = "W";
 
     string top_bar = format("HDG {:03d} {}  |  {} ({})  |  {}  |  {:.0f} fps",
-                            hdg, card, terrain.theme_name(st.cfg.theme),
-                            terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
+                            hdg, card, (look.chosen >= 0) ? look.worn.main : terrain.theme_name(st.cfg.theme),
+                            (look.chosen >= 0) ? look.worn.name : terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
     float tw = float(char_count(top_bar) * 8 + 28);
     set_color(12, 16, 26, 155);
     fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
@@ -326,11 +338,27 @@ void draw_aviator_hud(
     draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
 
     // 8. Bottom controls hint
-    string ctrl = "WASD fly | Shift boost | Space brake | G world | F effects | Tab cam | O tuning | R rings | U auto | T sky | M music";
+    string ctrl = "WASD fly | Shift boost | Space brake | G world | [ ] textures | F effects | Tab cam | O tuning | R rings | U auto | T sky | M music";
     float cw = float(char_count(ctrl) * 8 + 24);
     set_color(10, 14, 22, 140);
     fill_rounded_rect(cx - cw * 0.5, wh - 34.0, cw, 24.0, 6.0);
     hud_text(ctrl, cx - cw * 0.5 + 12.0, wh - 26.0, 185, 200, 220);
+}
+
+// After a change: which textures these are. They are all somewhere around.
+void draw_textures(float age, int seed) {
+    if (look.chosen < 0 || age > 6.0) return;
+    string title = format("{} / {}   {} of {}", look.worn.main, look.worn.name, look.chosen + 1, sets.table().len);
+    string names = "";
+    for (shiny.Named n : shiny.category(look.worn.name, seed)) names += ((names == "") ? "" : ", ") + n.name;
+    float cx = float(window_width()) * 0.5;
+    float w = float(imax(char_count(names), char_count(title)) * 8 + 28);
+    int a = int(clamp((6.0 - age) * 2.0, 0.0, 1.0) * 175.0);
+    set_color(12, 16, 26, a);
+    fill_rounded_rect(cx - w * 0.5, 46.0, w, 46.0, 7.0);
+    if (a < 60) return;
+    hud_text(title, cx - float(char_count(title) * 4), 55.0, 255, 224, 108);
+    hud_text(names, cx - float(char_count(names) * 4), 74.0, 215, 226, 240);
 }
 
 // Live loki:ui tuning drawer (toggled with O)
@@ -345,6 +373,20 @@ void draw_tuning_drawer(float dt, TuningState st) {
             if (nw_theme != st.cfg.theme) {
                 st.cfg = st.cfg with { theme = nw_theme };
                 st.theme_changed = true;
+            }
+
+            // Its own textures, or those of a sub-category of std:shiny
+            string[] mains = ["(the world's own)"];
+            for (string c : shiny.categories()) mains.push(c);
+            int main_now = 0;
+            for (int i = 1; i < mains.len; i++) if (look.chosen >= 0 && mains[i] == look.worn.main) main_now = i;
+            int main_new = ui_ctx.dropdown("tex_dd", mains, main_now);
+            if (main_new != main_now) st.want_set = (main_new == 0) ? -1 : sets.find(shiny.subcategories(mains[main_new])[0]);
+            else if (main_now > 0) {
+                string[] subs = shiny.subcategories(mains[main_now]);
+                int first = sets.find(subs[0]);
+                int sub_new = ui_ctx.dropdown("sub_dd", subs, look.chosen - first);
+                if (first + sub_new != look.chosen) st.want_set = first + sub_new;
             }
 
             ui_ctx.row([-110.0, 48.0, 48.0]);

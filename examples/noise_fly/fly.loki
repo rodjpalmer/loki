@@ -6,6 +6,8 @@
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
 //   - Four worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
 //     std:shiny: about thirty materials and no image files (see look.loki)
+//   - or any of the 27 sub-categories of std:shiny ([ ], PageUp and PageDown for the
+//     main ones), each on a land that suits it, with every one of its textures
 //   - Grass, beaches and snow that blend over the rock; pines, factories & towers
 //   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
@@ -17,6 +19,9 @@
 //
 // Run from the repository root:
 //     loki examples/noise_fly/fly.loki
+// or straight to a world, or to a sub-category of std:shiny:
+//     loki examples/noise_fly/fly.loki cyberpunk
+//     loki examples/noise_fly/fly.loki desert
 
 import "sdl:gpu";
 import "sdl:g3d";
@@ -26,6 +31,7 @@ import "loki:math";
 import "loki:sys";
 import "terrain";
 import "look";
+import "sets";
 import "sound";
 import "glider";
 import "hud";
@@ -62,6 +68,7 @@ float shown_fps = 60.0;
 float sky_phase = 0.0;
 float hurry     = 0.0;      // 0 at cruising speed, 1 at full boost
 float wake_wait = 0.0;
+float set_shown = 0.0;      // when the textures last changed: the HUD says which
 
 // Smoothly interpolated atmosphere
 float sky_r = 212.0; float sky_g = 154.0; float sky_b = 118.0;
@@ -100,6 +107,7 @@ class Chunk {
     int               gx, gz;
     int               lod;
     int               gen_id;
+    int               theme;        // the land it is a piece of
     int               pending_gx, pending_gz, pending_lod, pending_gen;
     bool              has_mesh;
     bool              pending;
@@ -170,6 +178,7 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.gz       = cd.gz;
     c.lod      = cd.lod;
     c.gen_id   = cd.gen_id;
+    c.theme    = cd.theme;
     c.has_mesh = true;
     c.pending  = false;
     c.props    = cd.props;
@@ -460,6 +469,11 @@ void update_atmosphere(float dt) {
 int pick_startup_theme() {
     for (string a : sys.args()) {
         string al = lower(a);
+        int set = sets.find(al);        // a sub-category of std:shiny: desert, armor, ...
+        if (set >= 0) {
+            look.chosen = set;
+            return sets.table()[set].theme;
+        }
         if (al == "oldschool" || al == "old" || al == "retro") return terrain.THEME_OLDSCHOOL;
         if (al == "natural"   || al == "nature")               return terrain.THEME_NATURAL;
         if (al == "industrial" || al == "factory")             return terrain.THEME_INDUSTRIAL;
@@ -468,25 +482,54 @@ int pick_startup_theme() {
     return rand_int(0, 3);
 }
 
+// Puts on the textures of a sub-category (or -1: the world's own), with a land and
+// a sky that suit them.
+void! wear(int set) {
+    set_shown = clock;
+    bool was_plain = st.cfg.plain;
+    int  old_theme = st.cfg.theme;
+    look.chosen = set;
+    int theme = (set >= 0) ? sets.table()[set].theme : old_theme;
+    if (theme == old_theme && was_plain == (set >= 0)) {
+        // the same land: only paint it
+        try look.dress(theme, st.cfg.seed);
+        look.heal();
+        name_world();
+        update_atmosphere(1.0);
+        try look.update_sky(1.0);
+        return;
+    }
+    try apply_world_theme(theme, theme != old_theme);
+}
+
+void name_world() {
+    st.auto_cycle = false;
+    string name = terrain.theme_name(st.cfg.theme);
+    st.sky_mode = (st.cfg.theme == terrain.THEME_CYBERPUNK) ? 3 : 0;
+    if (look.chosen >= 0) {
+        st.sky_mode = look.worn.sky;
+        name = look.worn.main + " / " + look.worn.name;
+    }
+    window_title("Endless Noise Fly - " + name);
+    print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
+}
+
 void! apply_world_theme(int theme, bool reset_pos) {
     float wl = 3.5;
     if (theme == terrain.THEME_INDUSTRIAL) wl = 4.2;
     else if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) wl = -4.0;
 
-    st.cfg = st.cfg with { theme = theme, water_level = wl };
-    st.sky_mode = (theme == terrain.THEME_CYBERPUNK) ? 3 : 0;
-    st.auto_cycle = false;
-
-    window_title(format("Endless Noise Fly - {}", terrain.theme_name(theme)));
-    print(format("World theme: {}  (press G to switch worlds, F for the effects)", terrain.theme_name(theme)));
+    st.cfg = st.cfg with { theme = theme, water_level = wl, plain = look.chosen >= 0 };
 
     // Paint this world's materials
     try look.dress(theme, st.cfg.seed);
     look.heal();
+    name_world();
+    set_shown = clock;
 
     // Snap atmosphere right away on theme switch
     update_atmosphere(1.0);
-    try look.update_sky(theme, 1.0);
+    try look.update_sky(1.0);
 
     // Sync procedural soundtrack genre to the active world theme
     sound.set_theme(theme);
@@ -533,6 +576,7 @@ bool! init() {
 
     int start_theme = pick_startup_theme();
     st = hud.TuningState{
+        .want_set     = look.chosen,
         .cfg          = terrain.default_config(start_theme),
         .fog_far      = 245.0,
         .cruise_speed = 38.0,
@@ -637,16 +681,17 @@ g3d.Transform place_of(Chunk c) {
 
 // Land, buildings and the ship: what is solid, and casts shadows.
 void draw_solid() {
-    g3d.Material[] mats = make(g3d.Material[], look.skins.len);
-    for (int i = 0; i < mats.len; i++) {
-        if (look.skins[i] == null) continue;
-        mats[i] = look.skins[i].get();
-        mats[i].wireframe = st.wireframe;
+    for (look.Wardrobe w : look.skins) {
+        for (look.Skin s : w.of) {
+            s.get().wireframe = st.wireframe;
+            if (s.over != null) s.over.get().wireframe = st.wireframe;
+        }
     }
     for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme) continue;      // still of the land before
         g3d.Transform ct = place_of(c);
-        if (c.mesh != null) g3d.draw(c.mesh, ct, mats[terrain.GROUND]);
-        for (Piece p : c.pieces) if (!look.is_cover(p.slot)) g3d.draw(p.mesh, ct, mats[p.slot]);
+        if (c.mesh != null) g3d.draw(c.mesh, ct, look.skin(terrain.GROUND).get());
+        for (Piece p : c.pieces) if (!look.is_cover(p.slot)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
     }
     if (!crashed && st.chase_cam) {
         glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
@@ -655,27 +700,36 @@ void draw_solid() {
 }
 
 // Grass, sand, snow and crust: the same ground again, more or less see-through.
+// Then fences and decals on what is solid.
 void draw_covers() {
+    look.Skin ground = look.skin(terrain.GROUND);
     for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme) continue;      // still of the land before
+        g3d.Transform ct = place_of(c);
+        if (c.mesh != null && ground.over != null) g3d.draw(c.mesh, ct, ground.over.get());
         for (Piece p : c.pieces) {
-            if (look.is_cover(p.slot) && p.slot != terrain.CYB_HOLOGRAM) g3d.draw(p.mesh, place_of(c), look.skins[p.slot].get());
+            look.Skin s = look.skin(p.slot, c.gx, c.gz);
+            if (look.is_cover(p.slot) && !is_glass(p.slot)) g3d.draw(p.mesh, ct, s.get());
+            if (s.over != null) g3d.draw(p.mesh, ct, s.over.get());
         }
     }
     look.draw_scar();
 }
 
-// Holograms: after everything that can be seen through them.
+// Holograms: after everything that can be seen through them. In a set they are solid.
+bool is_glass(int slot) { return st.cfg.theme == terrain.THEME_CYBERPUNK && slot == terrain.CYB_HOLOGRAM && look.is_cover(slot); }
+
 void draw_glass() {
-    if (st.cfg.theme != terrain.THEME_CYBERPUNK) return;
     for (Chunk c : chunks) {
-        for (Piece p : c.pieces) if (p.slot == terrain.CYB_HOLOGRAM) g3d.draw(p.mesh, place_of(c), look.skins[p.slot].get());
+        if (c.theme != st.cfg.theme) continue;
+        for (Piece p : c.pieces) if (is_glass(p.slot)) g3d.draw(p.mesh, place_of(c), look.skin(p.slot, c.gx, c.gz).get());
     }
 }
 
-// Water (Natural) or molten lava (Industrial)
+// Water, lava, ice, or whatever fills the valleys of this world
 void draw_liquid() {
     if (!terrain.has_water(st.cfg.theme)) return;
-    g3d.Material m = look.liquid(st.cfg.theme, clock);
+    g3d.Material m = look.liquid(clock);
     m.wireframe = st.wireframe;
     float snap_x = floor(px / terrain.TILE) * terrain.TILE;
     float snap_z = floor(pz / terrain.TILE) * terrain.TILE;
@@ -739,6 +793,10 @@ bool frame(float dt) {
                 switch (ev.key) {
                     case .Escape: return false;
                     case .F:      look.fancy = !look.fancy;
+                    case .LeftBracket:  st.want_set = (look.chosen < 0) ? sets.table().len - 1 : look.chosen - 1;
+                    case .RightBracket: st.want_set = (look.chosen + 1 == sets.table().len) ? -1 : look.chosen + 1;
+                    case .PageUp:       st.want_set = sets.next_main(look.chosen, -1);
+                    case .PageDown:     st.want_set = sets.next_main(look.chosen, 1);
                     case .V:      st.wireframe = !st.wireframe;
                     case .H:      st.show_hud  = !st.show_hud;
                     case .O:      st.show_panel = !st.show_panel;
@@ -756,6 +814,7 @@ bool frame(float dt) {
                         st.auto_cycle = !st.auto_cycle;
                         sky_phase = float(st.sky_mode);
                     case .G:
+                        look.chosen = -1;
                         st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
                         st.theme_changed = true;
                 }
@@ -769,9 +828,16 @@ bool frame(float dt) {
     // Handle live world-theme switch (G key or loki:ui dropdown)
     if (st.theme_changed) {
         st.theme_changed = false;
+        st.want_set = -1;
+        look.chosen = -1;
         apply_world_theme(st.cfg.theme, true) catch (e) {
             print("could not switch world theme:", e.message);
         };
+    }
+
+    // And other textures ([ ] PageUp PageDown, or the drawer)
+    if (st.want_set != look.chosen) {
+        wear(st.want_set) catch (e) { print("could not paint the world:", e.message); };
     }
 
     // Handle live terrain slider changes from the loki:ui drawer
@@ -920,7 +986,7 @@ bool frame(float dt) {
                 crash_ship(terrain.ground_label(st.cfg.theme), vx, vy, vz);
             } else if (terrain.has_water(st.cfg.theme) && py <= st.cfg.water_level + 0.45) {
                 py = st.cfg.water_level + 0.35;
-                crash_ship(terrain.liquid_label(st.cfg.theme), vx, vy, vz);
+                crash_ship(look.liquid_label(), vx, vy, vz);
             } else {
                 string hit_prop = check_prop_collision(px, py, pz);
                 if (hit_prop != "") {
@@ -1004,9 +1070,9 @@ bool frame(float dt) {
         };
     }
 
-    look.update_sky(st.cfg.theme, step_dt) catch (e) { print("could not paint the sky:", e.message); };
+    look.update_sky(step_dt) catch (e) { print("could not paint the sky:", e.message); };
     look.begin_lamps();
-    for (Chunk c : chunks) if (c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
+    for (Chunk c : chunks) if (c.theme == st.cfg.theme && c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
     look.end_lamps();
     glider.dress(look.fancy);
 
@@ -1015,7 +1081,7 @@ bool frame(float dt) {
         look.begin_shadow(cam);
         draw_solid();
         g3d.end();
-        if (look.has_mirror(st.cfg.theme)) {
+        if (look.has_mirror()) {
             look.begin_mirror(cam, st.cfg);
             draw_sky(cam);
             draw_solid();
@@ -1034,16 +1100,16 @@ bool frame(float dt) {
     if (crashed) glider.draw_explosion();
     draw_glass();
     draw_clouds();
-    look.weather(st.cfg.theme, st.sky_mode, cam, ground_here, clock);
+    look.weather(st.sky_mode, cam, ground_here, clock);
     g3d.end();
 
     float heat = clamp(1.0 - (py - st.cfg.water_level - 4.0) / 26.0, 0.0, 1.0);
-    Texture shown = look.finish(view, st.cfg.theme, crashed ? 0.0 : hurry, heat, crashed, clock, step_dt);
+    Texture shown = look.finish(view, crashed ? 0.0 : hurry, heat, crashed, clock, step_dt);
 
     set_color(0, 0, 0, 255);
     clear();
     draw_texture(shown, 0, 0, window_width(), window_height());
-    look.draw_frost(st.cfg.theme, py, step_dt);
+    look.draw_frost(py, step_dt);
 
     if (crashed) {
         hud.draw_crash_overlay(crash_cause, final_score, best_score, glider.rings_passed, dist_flown, crash_time);
@@ -1056,6 +1122,7 @@ bool frame(float dt) {
             );
             force_map = false;
         }
+        hud.draw_textures(clock - set_shown, st.cfg.seed);
         hud.draw_tuning_drawer(step_dt, st);
     }
 

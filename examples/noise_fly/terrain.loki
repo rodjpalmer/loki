@@ -72,6 +72,7 @@ struct TerrainConfig {
     float height_scale;
     float water_level;
     float tree_density;
+    bool  plain;             // no colours of its own in the meshes: the textures have them all
 }
 
 TerrainConfig default_config(int theme = THEME_NATURAL) {
@@ -331,12 +332,13 @@ class MeshAcc {
 
 // Adds a low-poly pine tree (trunk + 2 foliage tiers = 12 triangles total).
 // `snow`, 0 to 1, whitens it.
-void add_pine(Pile p, float cx, float cy, float cz, float scale, float shade, float snow) {
+void add_pine(Pile p, float cx, float cy, float cz, float scale, float shade, float snow, bool plain) {
     float tr = 0.24 * scale;
     float th = 1.6  * scale;
     float r = lerp(0.42, 1.9, snow) * shade;
     float g = lerp(0.62, 1.4, snow) * shade;
     float b = lerp(0.70, 3.2, snow) * shade;
+    if (plain) { r = shade; g = shade; b = shade; }
     MeshAcc leaves = p.of(NAT_LEAVES);
     p.of(NAT_BARK).add_cone4(cx, cy - 0.3, cz, tr * 1.6, th + 0.8, shade, shade, shade);
     leaves.add_cone4(cx, cy + th * 0.65, cz, 1.45 * scale, 2.8 * scale, r, g, b);
@@ -667,29 +669,35 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
             float ng = (neon_pick == 0) ? 1.00 : ((neon_pick == 1) ? 0.32 : 0.42);
             float nb = (neon_pick == 0) ? 0.92 : ((neon_pick == 1) ? 0.86 : 1.00);
 
+            // The mesh colours them, unless the texture is to be seen as it is
+            float mr = cfg.plain ? 1.0 : nr;
+            float mg = cfg.plain ? 1.0 : ng;
+            float mb = cfg.plain ? 1.0 : nb;
+            float lift = cfg.plain ? 0.0 : 0.3;
+
             // Neon crown rim around roof edge
             MeshAcc neon = pile.of(CYB_CIRCUIT);
             neon.add_box(lx, top_h, lz, bw * ((bh > 28.0) ? 0.66 : 1.03), 0.75,
-                               bd * ((bh > 28.0) ? 0.66 : 1.03), 8.0, 4.0, nr, ng, nb);
+                               bd * ((bh > 28.0) ? 0.66 : 1.03), 8.0, 4.0, mr, mg, mb);
 
             if (lod == 0) {
                 // Rooftop glowing billboard or spire on select towers
                 if ((hval % 3) == 0) {
                     float sign_h = 5.5 + float(hval % 30) / 10.0;
-                    pile.of(CYB_SCREEN).add_box(lx, top_h + 0.75, lz, bw * 0.58, sign_h, 0.9, 6.0, 6.0, nr + 0.3, ng + 0.3, nb + 0.3);
+                    pile.of(CYB_SCREEN).add_box(lx, top_h + 0.75, lz, bw * 0.58, sign_h, 0.9, 6.0, 6.0, mr + lift, mg + lift, mb + lift);
                     props.push(PropCol{
                         .x = ox + lx, .y = top_h, .z = oz + lz,
                         .hx = bw * 0.32, .hz = 0.8, .h = sign_h + 0.8, .kind = PROP_NEON_TOWER,
                     });
                 } else if (bh > 32.0) {
-                    neon.add_box(lx, top_h + 0.75, lz, 0.7, 9.0, 0.7, 4.0, 6.0, nr, ng, nb);
+                    neon.add_box(lx, top_h + 0.75, lz, 0.7, 9.0, 0.7, 4.0, 6.0, mr, mg, mb);
                 } else {
                     // An advertisement made of light, floating over the roof
-                    pile.of(CYB_HOLOGRAM).add_octahedron(lx, top_h + 6.0, lz, 3.0, 4.2, nr + 0.2, ng + 0.2, nb + 0.2);
+                    pile.of(CYB_HOLOGRAM).add_octahedron(lx, top_h + 6.0, lz, 3.0, 4.2, mr + lift, mg + lift, mb + lift);
                 }
 
                 // Vertical glowing neon light strip on one side
-                neon.add_box(lx + bw * 0.5 + 0.15, 2.0, lz, 0.35, bh - 3.0, 1.1, 4.0, 12.0, nr, ng, nb);
+                neon.add_box(lx + bw * 0.5 + 0.15, 2.0, lz, 0.35, bh - 3.0, 1.1, 4.0, 12.0, mr, mg, mb);
                 lamps.push(Lamp{
                     .x = ox + lx + bw * 0.5 + 2.2, .y = 9.0, .z = oz + lz,
                     .r = int(nr * 255.0), .g = int(ng * 235.0), .b = int(nb * 255.0), .range = 30.0,
@@ -863,6 +871,22 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 tint1[vi * 3 + 2] = 0.72 + rk * 0.10;
             }
 
+            if (cfg.plain) {
+                // Light, a little uneven, and darker the deeper it lies under the liquid
+                r = clamp(0.86 + rk * 0.14, 0.0, 1.0) * lerp(1.0, 0.45, clamp((wl - h) * 0.2, 0.0, 1.0));
+                g = r; b = r;
+                if (!ind) {
+                    float flat_land = 1.0 - clamp((slope - 0.12) * 4.5, 0.0, 1.0);
+                    float shore = clamp(1.0 - abs(h - (wl + 0.7)) * 0.44, 0.0, 1.0);
+                    float bare = clamp((0.42 - m) * 7.0, 0.0, 1.0);
+                    float peak = clamp((hn - 21.0) * 0.15 - slope * 0.85, 0.0, 1.0);
+                    cover1[vi] = clamp((h - wl - 0.2) * 1.5, 0.0, 1.0) * flat_land * (1.0 - peak);
+                    cover2[vi] = max(shore, bare) * flat_land * (1.0 - peak) * 0.95;
+                    cover3[vi] = peak;
+                }
+                tint1[vi * 3] = 1.0; tint1[vi * 3 + 1] = 1.0; tint1[vi * 3 + 2] = 1.0;
+            }
+
             verts[vo]      = -half + step * float(i);
             verts[vo + 1]  = h;
             verts[vo + 2]  = lz;
@@ -887,6 +911,9 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
         Pile      pile = Pile{};
         PropCol[] props;
         Lamp[]    lamps;
+
+        float rim_g = cfg.plain ? 1.0 : 0.48;       // red-hot chimneys
+        float rim_b = cfg.plain ? 1.0 : 0.16;
 
         int fac_thresh = int(clamp(cfg.tree_density * 48000.0, 10000.0, 62000.0));
         // 2x2 quadrants per 64x64 chunk: perch each factory on a dry mountain ledge above the lava!
@@ -936,7 +963,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float st_z = lz - fd * 0.22;
                 pile.of(IND_STACK).add_oct_prism(st_x, h + fh * 0.5, st_z, 1.35, st_h, 4.24, 5.0, 0.9, 0.85, 0.82);
                 // Glowing furnace rim on smokestack
-                pile.of(IND_HAZARD).add_box(st_x, h + fh * 0.5 + st_h - 0.9, st_z, 3.0, 0.9, 3.0, 4.0, 2.0, 1.0, 0.48, 0.16);
+                pile.of(IND_HAZARD).add_box(st_x, h + fh * 0.5 + st_h - 0.9, st_z, 3.0, 0.9, 3.0, 4.0, 2.0, 1.0, rim_g, rim_b);
 
                 if (lod == 0) {
                     lamps.push(Lamp{
@@ -959,7 +986,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                         float st2_z = lz + fd * 0.24;
                         float st2_h = st_h * 0.82;
                         pile.of(IND_STACK).add_oct_prism(st2_x, h + fh * 0.5, st2_z, 1.2, st2_h, 3.77, 5.0, 0.86, 0.82, 0.80);
-                        pile.of(IND_HAZARD).add_box(st2_x, h + fh * 0.5 + st2_h - 0.8, st2_z, 2.7, 0.8, 2.7, 4.0, 2.0, 1.0, 0.48, 0.16);
+                        pile.of(IND_HAZARD).add_box(st2_x, h + fh * 0.5 + st2_h - 0.8, st2_z, 2.7, 0.8, 2.7, 4.0, 2.0, 1.0, rim_g, rim_b);
                         props.push(PropCol{.x = ox + st2_x, .y = h + fh * 0.5, .z = oz + st2_z, .hx = 1.3, .hz = 1.3, .h = st2_h, .kind = PROP_SMOKESTACK});
                     }
                 }
@@ -1011,7 +1038,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
             if (hval < tree_thresh && m > 0.34 && slope < 0.36 && hn < 22.5) {
                 float sc = 0.78 + float(hval % 500) / 700.0;
                 float sh = 0.82 + float((hval / 7) % 36) / 100.0;
-                add_pine(pile, lx + jx, h - 0.15, lz + jz, sc, sh, clamp((hn - 15.0) * 0.12, 0.0, 0.8));
+                add_pine(pile, lx + jx, h - 0.15, lz + jz, sc, sh, clamp((hn - 15.0) * 0.12, 0.0, 0.8), cfg.plain);
                 props.push(PropCol{
                     .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
                     .hx = 1.35 * sc, .hz = 1.35 * sc, .h = 4.65 * sc, .kind = PROP_PINE,
@@ -1022,7 +1049,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float cr  = lerp(0.58, 0.44, m);
                 float cg  = lerp(0.38, 0.44, m);
                 float cb  = lerp(0.28, 0.46, m);
-                pile.of(NAT_ROCK).add_cone4(lx + jx, h - 0.5, lz + jz, rad, bh, cr * 1.8, cg * 1.8, cb * 1.8);
+                pile.of(NAT_ROCK).add_cone4(lx + jx, h - 0.5, lz + jz, rad, bh, cfg.plain ? 1.0 : cr * 1.8, cfg.plain ? 1.0 : cg * 1.8, cfg.plain ? 1.0 : cb * 1.8);
                 props.push(PropCol{
                     .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
                     .hx = rad * 0.9, .hz = rad * 0.9, .h = bh, .kind = PROP_BOULDER,

@@ -1,8 +1,11 @@
 // examples/daft/blocks.loki
-// Block catalogue, face tile lookup, and the texture atlas, painted from recipes.
+// Block catalogue, face tile lookup, and the texture atlas, painted from recipes:
+// the game's own, or those of any sub-category of std:shiny. No graphics here:
+//     loki -test examples/daft/blocks.loki
 
 import "loki:texture";
 import "std:shiny";
+import "std:strings";
 
 const int AIR     = 0;
 const int GRASS   = 1;
@@ -19,10 +22,11 @@ const int BEDROCK = 11;
 const int GLOW    = 12;
 const int SNOW    = 13;
 
-// 4x4 grid of 32x32 tiles = 128x128 atlas
+// 4x4 grid of tiles. The game's own are 32x32, those of std:shiny have more detail.
 const int ATLAS_TILES = 4;
-const int TILE_PX     = 32;
-const int ATLAS_PX    = 128;
+const int OWN_PX      = 32;
+const int SHINY_PX    = 64;
+int tile_px = OWN_PX;           // of the atlas as it is now
 
 // Tile indices in the 4x4 atlas
 const int T_GRASS_TOP  = 0;
@@ -111,7 +115,7 @@ int block_tile(int id, int face) {
 // cells and few steps of colour keep the chunky look of a voxel game.
 // ---------------------------------------------------------------------------
 
-texture.Layer grain(float amount) { return shiny.speckled(TILE_PX, amount); }
+texture.Layer grain(float amount) { return shiny.speckled(OWN_PX, amount); }
 
 // flat areas of a few colours: the ground of most blocks
 texture.Layer mottled(int across, int[] colors, int steps = 5) {
@@ -207,34 +211,264 @@ texture.Recipe tile_recipe(int tile) {
     return made_of([mottled(3, [0xDCE6F2, 0xEEF4FA, 0xFFFFFF]), grain(0.08)], 14);     // snow
 }
 
-// How far grass or snow hangs down the side of a block at column x
+// ---------------------------------------------------------------------------
+// Other textures: every sub-category of std:shiny can dress the blocks
+// ---------------------------------------------------------------------------
+
+struct Set { string main; string name; }
+
+Set[] sets() {
+    Set[] out;
+    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) out.push(Set{main, sub});
+    return out;
+}
+
+int worn = -1;                  // a place in sets(), or -1 for the game's own
+
+// The first set of the next (1) or last (-1) main category.
+int next_main(int from, int dir) {
+    Set[] s = sets();
+    int i = (from >= 0) ? from : (dir > 0) ? s.len - 1 : 0;
+    string left = s[i].main;
+    while (s[i].main == left) i = (i + dir + s.len) % s.len;
+    while (i > 0 && s[i - 1].main == s[i].main) i--;
+    return i;
+}
+
+int find_set(string name) {
+    Set[] s = sets();
+    for (int i = 0; i < s.len; i++) if (s[i].name == name) return i;
+    return -1;
+}
+
+// What suits a tile, best first, by words in the names of the recipes
+class Taste { int tile; string[] words; }
+
+Taste[] tastes() {
+    return [
+        Taste{T_GRASS_TOP, ["grass", "floor", "packed_snow", "dunes", "duckweed"]},
+        Taste{T_STONE,     ["rock", "basalt", "stone", "concrete"]},
+        Taste{T_WOOD_SIDE, ["bark", "bamboo", "wood", "pipes"]},
+        Taste{T_LEAVES,    ["foliage", "leaves", "moss", "scrub", "reed", "coral", "tundra"]},
+        Taste{T_WATER,     ["water", "glacier", "sludge", "oil", "lava", "wet", "salt"]},
+        Taste{T_DIRT,      ["dirt", "mud", "earth", "clay", "red_sand"]},
+        Taste{T_SAND,      ["sand", "gravel", "pebble", "ash"]},
+        Taste{T_PLANKS,    ["wood", "planks", "bamboo", "parquet"]},
+        Taste{T_BRICK,     ["brick", "tiles", "panels"]},
+        Taste{T_COBBLE,    ["cobbles", "pavers", "pebble"]},
+        Taste{T_SNOW_TOP,  ["snow", "ash", "foam", "frost"]},
+    ];
+}
+
+// The tiles that show most, first
+int[] by_show() {
+    return [T_GRASS_TOP, T_STONE, T_DIRT, T_LEAVES, T_SAND, T_WOOD_SIDE, T_COBBLE, T_PLANKS,
+            T_BRICK, T_GLOW, T_WATER, T_SNOW_TOP, T_WOOD_TOP, T_BEDROCK];
+}
+
+// Laid over a recipe that several blocks share, so one can tell them apart
+int tint_of(int tile) {
+    switch (tile) {
+        case T_GRASS_TOP: return 0x9CE078;
+        case T_DIRT:      return 0xB88858;
+        case T_SAND:      return 0xF4DC94;
+        case T_WOOD_SIDE: return 0x94683C;
+        case T_WOOD_TOP:  return 0xD8AC70;
+        case T_LEAVES:    return 0x58B048;
+        case T_PLANKS:    return 0xE0A85C;
+        case T_BRICK:     return 0xE07058;
+        case T_WATER:     return 0x58A8F4;
+        case T_BEDROCK:   return 0x585864;
+        case T_GLOW:      return 0xFFE48C;
+        case T_COBBLE:    return 0xA8B0C4;
+    }
+    return 0xFFFFFF;
+}
+
+bool glows(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.glow > 0) return true;
+    return false;
+}
+
+// Decals, fences and holograms: what is behind them shows.
+bool has_holes(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.blend == .Alpha) return true;
+    return false;
+}
+
+// A recipe for each tile. Every one of the set is on some block: first those
+// that suit, then the others where they show most. When they run out they take
+// turns, tinted.
+shiny.Named[] deal(string name, int seed) {
+    shiny.Named[] all = shiny.category(name, seed);
+    shiny.Named[] out;
+    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) out.push(shiny.Named{});
+    bool[] used = [false for n in all];
+    for (Taste want : tastes()) {
+        for (string word : want.words) {
+            for (int i = 0; i < all.len && out[want.tile].name == ""; i++) {
+                if (used[i] || str_find(all[i].name, word) < 0) continue;
+                out[want.tile] = all[i];
+                used[i] = true;
+            }
+        }
+    }
+    for (int i = 0; i < all.len && out[T_GLOW].name == ""; i++) {
+        if (used[i] || !glows(all[i].recipe)) continue;
+        out[T_GLOW] = all[i];
+        used[i] = true;
+    }
+    int next = 0;
+    for (int tile : by_show()) {
+        if (out[tile].name != "") continue;
+        while (next < all.len && used[next]) next++;
+        if (next < all.len) {
+            out[tile] = all[next];
+            used[next] = true;
+            continue;
+        }
+        shiny.Named again = all[tile % all.len];
+        out[tile] = shiny.Named{again.name, again.recipe |> shiny.tinted(tint_of(tile), 0.75)};
+    }
+    out[T_GRASS_SIDE] = out[T_DIRT];
+    out[T_SNOW_SIDE] = out[T_DIRT];
+    return out;
+}
+
+string[] tile_names;            // of the recipes worn, by tile. Empty with the game's own
+
+// "Dirt", or "Dirt: plasma" when it wears something else
+string block_label(int id) {
+    if (tile_names.len == 0 || id == AIR) return block_name(id);
+    return block_name(id) + ": " + strings.replace(tile_names[block_tile(id, 0)], "_", " ");
+}
+
+// How far grass or snow hangs down the side of a block at column x, of 32
 int fringe(int x, int seed) {
     int h = (x / 2) * 374761393 + seed * 1442695041;
     h = (h ^ (h >> 13)) * 1274126177;
     return 7 + ((h ^ (h >> 16)) & 7);
 }
 
-// All tiles in one picture
-texture.Image atlas_image() {
-    texture.Image[] pictures;
-    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) pictures.push(texture.tile(tile_recipe(t), TILE_PX));
-    u8[] rgba = make(u8[], ATLAS_PX * ATLAS_PX * 4);
+// The tiles in one picture. With `shade` there is a shadow under an overhang.
+texture.Image join(texture.Image[] pictures, bool shade) {
+    int size = pictures[0].w;
+    int wide = size * ATLAS_TILES;
+    int unit = size / OWN_PX;
+    u8[] rgba = make(u8[], wide * wide * 4);
     for (int t = 0; t < pictures.len; t++) {
-        int left = (t % ATLAS_TILES) * TILE_PX;
-        int top = (t / ATLAS_TILES) * TILE_PX;
+        int left = (t % ATLAS_TILES) * size;
+        int top = (t / ATLAS_TILES) * size;
         int cap = t == T_GRASS_SIDE ? T_GRASS_TOP : t == T_SNOW_SIDE ? T_SNOW_TOP : -1;
-        for (int x = 0; x < TILE_PX; x++) {
-            int hangs = cap >= 0 ? fringe(x, t) : 0;
-            for (int y = 0; y < TILE_PX; y++) {
+        for (int x = 0; x < size; x++) {
+            int hangs = cap >= 0 ? fringe(x / unit, t) * unit : 0;
+            for (int y = 0; y < size; y++) {
                 binary from = pictures[y < hangs ? cap : t].rgba;
-                int i = (y * TILE_PX + x) * 4;
-                int o = ((top + y) * ATLAS_PX + left + x) * 4;
-                // the shadow under the overhang
-                bool shade = y >= hangs && y < hangs + 2 && cap >= 0;
-                for (int k = 0; k < 3; k++) rgba[o + k] = u8(int(from[i + k]) * (shade ? 2 : 3) / 3);
+                int i = (y * size + x) * 4;
+                int o = ((top + y) * wide + left + x) * 4;
+                bool dark = shade && y >= hangs && y < hangs + 2 * unit && cap >= 0;
+                for (int k = 0; k < 3; k++) rgba[o + k] = u8(int(from[i + k]) * (dark ? 2 : 3) / 3);
                 rgba[o + 3] = u8(255);
             }
         }
     }
-    return texture.Image{ .w = ATLAS_PX, .h = ATLAS_PX, .rgba = binary(rgba) };
+    return texture.Image{ .w = wide, .h = wide, .rgba = binary(rgba) };
+}
+
+// A picture with holes, over another of the same size
+texture.Image over(texture.Image top, texture.Image under) {
+    u8[] rgba = make(u8[], top.rgba.len);
+    for (int i = 0; i < rgba.len; i += 4) {
+        int a = int(top.rgba[i + 3]);
+        for (int k = 0; k < 3; k++) rgba[i + k] = u8((int(top.rgba[i + k]) * a + int(under.rgba[i + k]) * (255 - a)) / 255);
+        rgba[i + 3] = u8(255);
+    }
+    return texture.Image{ .w = top.w, .h = top.h, .rgba = binary(rgba) };
+}
+
+struct Atlas {
+    texture.Image color;
+    texture.Image glow;         // what shines by itself. Only when `shines`
+    bool shines;
+    int  lamp;                  // the colour of the light that a glowstone gives
+}
+
+int average(texture.Image t) {
+    int r = 0; int g = 0; int b = 0;
+    int n = t.w * t.h;
+    for (int i = 0; i < n * 4; i += 4) { r += int(t.rgba[i]); g += int(t.rgba[i + 1]); b += int(t.rgba[i + 2]); }
+    return ((r / n) << 16) | ((g / n) << 8) | (b / n);
+}
+
+// The same colour, as bright as it goes
+int brightest(int color) {
+    int r = color >> 16; int g = (color >> 8) & 255; int b = color & 255;
+    int most = imax(imax(r, g), imax(b, 1));
+    return ((r * 255 / most) << 16) | ((g * 255 / most) << 8) | (b * 255 / most);
+}
+
+// All tiles in one picture, of a set or (-1) the game's own.
+Atlas dress(int set, int seed = 3) {
+    worn = set;
+    tile_names.clear();
+    texture.Image[] pictures;
+    if (set < 0) {
+        tile_px = OWN_PX;
+        for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) pictures.push(texture.tile(tile_recipe(t), tile_px));
+        return Atlas{ .color = join(pictures, true), .lamp = 0xFFCE80 };
+    }
+    tile_px = SHINY_PX;
+    texture.Image[] lights;
+    bool shines = false;
+    shiny.Named[] all = deal(sets()[set].name, seed);
+    for (int t = 0; t < all.len; t++) {
+        texture.Recipe r = all[t].recipe;
+        texture.Image picture = texture.tile(r, tile_px);
+        // decals are on the game's own blocks
+        if (has_holes(r)) picture = over(picture, texture.tile(tile_recipe(t), tile_px));
+        pictures.push(picture);
+        lights.push(texture.tile_maps(r, tile_px).glow);
+        shines = shines || glows(r);
+        tile_names.push(all[t].name);
+    }
+    return Atlas{
+        .color = join(pictures, true), .glow = join(lights, false), .shines = shines,
+        .lamp = brightest(average(pictures[T_GLOW])),
+    };
+}
+
+test "every texture of every set is on a block" {
+    Set[] all = sets();
+    assert(all.len >= 27);
+    for (Set s : all) {
+        shiny.Named[] tiles = deal(s.name, 3);
+        for (shiny.Named t : tiles) assert(t.name != "" && t.recipe.layers.len > 0, s.name);
+        for (shiny.Named n : shiny.category(s.name, 3)) {
+            bool found = false;
+            for (int id = GRASS; id <= SNOW; id++) for (int face = 0; face < 3; face++) {
+                if (tiles[block_tile(id, face)].name == n.name) found = true;
+            }
+            assert(found, s.name + " doesn't show " + n.name);
+        }
+    }
+    shiny.Named[] forest = deal("forest", 3);
+    assert(forest[T_GRASS_TOP].name == "grass" && forest[T_WOOD_SIDE].name == "bark" && forest[T_DIRT].name == "dirt");
+}
+test "stepping through the main categories" {
+    int at = -1;
+    for (string main : shiny.categories()) {
+        at = next_main(at, 1);
+        assert(sets()[at].main == main && sets()[at].name == shiny.subcategories(main)[0], main);
+    }
+    assert(next_main(at, 1) == 0 && next_main(0, -1) == at && next_main(-1, -1) == at);
+}
+test "the atlas" {
+    Atlas own = dress(-1);
+    assert(own.color.w == OWN_PX * 4 && !own.shines && block_label(DIRT) == "Dirt");
+    Atlas neon = dress(find_set("neon_city"));
+    assert(neon.color.w == SHINY_PX * 4 && neon.glow.w == neon.color.w && neon.shines && block_label(DIRT) != "Dirt");
+    Atlas marks = dress(find_set("damage"));
+    for (int i = 3; i < marks.color.rgba.len; i += 4) assert(int(marks.color.rgba[i]) == 255);
+    dress(-1);
+    assert(tile_px == OWN_PX && worn == -1);
 }

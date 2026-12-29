@@ -22,12 +22,14 @@ bool seamless(texture.Image t, bool rows) {
     return jump(t, t.w - 1, 0, rows) <= most * 1.25 + 2;
 }
 
+// These jump, as they should: some everywhere, one from its ground to its sky.
+bool jumps(string name, bool rows) { return name == "xor" || name == "dithered" || (rows && name == "synth_horizon"); }
+
 test "tiles have no seam" {
     for (shiny.Named n : shiny.all(3)) {
-        if (n.name == "xor" || n.name == "dithered") continue;    // these jump, as they should
         texture.Image t = texture.tile(n.recipe, 64);
-        assert(seamless(t, false), n.name + " left and right");
-        assert(seamless(t, true), n.name + " top and bottom");
+        assert(jumps(n.name, false) || seamless(t, false), n.name + " left and right");
+        assert(jumps(n.name, true) || seamless(t, true), n.name + " top and bottom");
     }
 }
 test "chunks are pieces of one plane" {
@@ -142,9 +144,10 @@ test "maps: what shines, and what doesn't reflect" {
 }
 test "maps have no seam, and chunks of them fit" {
     for (shiny.Named n : shiny.all(3)) {
-        if (n.name == "xor" || n.name == "dithered") continue;
         texture.Maps m = texture.tile_maps(n.recipe, 48);
-        for (texture.Image t : [m.color, m.normal, m.glow]) assert(seamless(t, false) && seamless(t, true), n.name);
+        for (texture.Image t : [m.color, m.normal, m.glow]) {
+            for (bool rows : [false, true]) assert(jumps(n.name, rows) || seamless(t, rows), n.name);
+        }
     }
     texture.Image wide = texture.image_maps(shiny.stone(), 64, 32).normal;
     texture.Image b = texture.chunk_maps(shiny.stone(), 1, 0, 32).normal;
