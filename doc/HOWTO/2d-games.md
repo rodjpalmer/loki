@@ -8,7 +8,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 | [`std:physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). `examples/platformer` is a whole game with all five: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end.
+Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke. `examples/platformer` is a whole game with all six: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end.
 
 ## A hero that runs and jumps
 
@@ -308,6 +308,75 @@ bool frame(float dt) {
 - Two players, or a boss: `cam.fit(camera2d.around([a, b], 40)); cam.update(middle, vec2.zero(), dt);` zooms out as far as it must.
 - Layers line up with the world where the camera is at `home`. Hills that stand on the ground want it at the bottom of the level: see `begin` and `draw_back` in `examples/platformer/platformer.loki`.
 - The text and hearts of a game don't move with the world: draw them last, in pixels.
+
+## Sparks, Dust and Smoke
+
+`std:particles2d` shows that something happened. `examples/particles` has all kinds side by side.
+
+```c
+import "std:camera2d";
+import "std:particles2d";
+import "std:physics2d";
+import "std:vec2";
+
+Event ev = {};
+camera2d.Camera cam;
+camera2d.View v;
+physics2d.Tiles land;
+particles2d.Particles fx;
+particles2d.Trail smoke;
+particles2d.Effect petals;
+float clock;
+
+bool! init() {
+    try window_open("Click", 960, 540);
+    land = physics2d.tiles(["", "", "", "", "", "", "", "    ####          ", "", "##################"], 16);
+    cam = camera2d.locked(160);
+    cam.update(vec2.of(144, 80), vec2.zero(), 0);
+    v = cam.begin(960, 540);
+
+    fx = particles2d.particles();
+    fx.land = land;                                     // debris bounces off it
+    smoke = fx.effect(.Smoke).trail(40);
+    petals = fx.add(particles2d.plain(.Square, 1, 4, 6, 2, [0xffb0d0, 0xe07098]) with { gravity = 12, drag = 0.5, sway = 18 });
+    return true;
+}
+
+void tick() {
+    float dt = 1.0 / 60;
+    clock += dt;
+    smoke.follow(vec2.of(144 + cos(clock) * 90, 60 + sin(clock * 2) * 30), dt);     // behind something that moves
+    petals.fill(physics2d.box(0, 0, 288, 4), 6 * dt);                               // about 6 a second
+    fx.update(dt);
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type != .MouseDown) continue;
+        vec2.Vec2 at = v.to_world(vec2.of(ev.x, ev.y));
+        fx.burst(.Explosion, at);
+        fx.burst(.Debris, at, 2);                       // twice as many
+    }
+    v = cam.begin(window_width(), window_height(), tick_alpha());
+    set_color(30, 34, 52, 255);
+    clear();
+    set_color(90, 110, 150, 255);
+    for (int y = 0; y < land.h; y++) for (int x = 0; x < land.w; x++) if (land.solid(x, y) == .Full) {
+        physics2d.Box b = v.box(land.box_of(x, y));
+        fill_rect(b.x, b.y, b.w, b.h);
+    }
+    fx.draw(v, tick_alpha());
+    present();
+    return true;
+}
+```
+
+- A shot that hits a wall: `fx.spray(.Sparks, hit.at, hit.normal)` with the `Hit` of a ray.
+- What breaks takes the colour of what it was: `fx.tinted(.Debris, pos, 0x9090a0)`. For blood of another colour, `fx.effect(.Splat).paint([0xff8080, 0xc02c40])`.
+- Each kind is drawn after those that were used before it. For some behind the hero and some in front, use two `Particles`.
+- A thousand of them take about a millisecond for each frame.
+- Particles, a sound and `cam.hit` belong together. In `examples/platformer` the rules only say what happened, and one function, `show`, does all three.
 
 ## Seen from above
 

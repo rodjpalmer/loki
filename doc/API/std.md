@@ -20,6 +20,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
 | [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
+| [`std:particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
@@ -637,6 +638,43 @@ What part of a 2D world is on the screen. How to use it: [HOWTO — 2D games](..
 | `Box box(Box b)` | on the screen, in whole pixels: no lines between tiles |
 | `Box seen()`, `bool sees(Box b)` | the part of the world that shows |
 | `float x`, `y`, `scale`, `w`, `h` | where 0, 0 of the world is, and pixels for each unit |
+
+## `std:particles2d`
+
+```c
+import "std:particles2d";
+```
+
+Bursts, trails and rings for 2D games, drawn through a `View` of [`std:camera2d`](#stdcamera2d). How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#sparks-dust-and-smoke). Example: `examples/particles`. Only `draw` needs a window. For 3D there is [`sdl:effects`](sdl_effects.md).
+
+| `Particles`, from `particles(float scale = 1)` | Notes |
+|---|---|
+| `void burst(Kind k, Vec2 pos, float much = 1)` | `much` times as many |
+| `void spray(Kind k, Vec2 pos, Vec2 way, float much = 1)` | to one side |
+| `void tinted(Kind k, Vec2 pos, int color, float much = 1)` | times a colour |
+| `Effect effect(Kind k)`, `add(Look l)` | the one of a kind; one of your own. They are drawn in the order in which they were first used |
+| `void update(float dt)` | once in every tick, or in every frame |
+| `void draw(View view, float alpha = 1)` | `tick_alpha()`, if `update` is in `tick` |
+| `physics2d.Tiles land` | what debris bounces off, or `null` |
+| `int count()`, `void clear()` | |
+
+`scale` 1 fits tiles 16 units wide. `Kind`: `Dust`, `Sparks`, `Fire`, `Smoke`, `Debris`, `Glitter`, `Ring`, `Splash`, `Splat`, `Bubbles`, `Confetti`, `Magic`, `Explosion` (smoke, fire, sparks and a ring).
+
+| `Effect` | Notes |
+|---|---|
+| `void burst(Vec2 pos, float much = 1, Vec2 push = zero)`, `spray(pos, way, much = 1, float cone = 1.4)`, `tinted(pos, color, much = 1)` | `push`: a speed that all get on top |
+| `void fill(Box area, float much = 1)` | anywhere in a box: rain, fireflies |
+| `Trail trail(float rate = 30)` | so many a second: `follow(pos, dt, push)` in every update, `stop()` where it ends |
+| `Look look`, `void paint(int[] colors)` | may be changed; the colours only with `paint` |
+| `int most` | never more than this (600) |
+
+| `Look`, a struct, from `look(Kind k)` or `plain(Shape shape, int count, float speed, float life, float size, int[] colors)` | Notes |
+|---|---|
+| `Shape shape` | `Square`, `Round`, `Streak`, `Ring`, `Star` |
+| `int count`, `float speed`, `uneven`, `angle`, `cone`, `around` | in a burst; units a second, and how much they differ (0 to 1); the way, and how wide, in radians; how far from the middle they begin |
+| `float gravity`, `drag`, `sway`, `bounce` | below 0 they rise; how much speed goes in a second; to and fro; off `land`, 0 to 1 |
+| `float life`, `size`, `grow` | seconds; at the start, and how much more at the end |
+| `int[] colors`, `float solid`, `fade`, `bool glow` | over their life; how opaque; the part of their life in which they fade; brightens what is behind, for dark scenes |
 
 ## `std:sprites`
 

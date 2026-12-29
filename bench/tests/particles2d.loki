@@ -1,0 +1,102 @@
+// std:particles2d: how they are thrown, fly, bounce, fade out and are laid along a way. No window.
+//   loki -test bench/tests/particles2d.loki
+import "std:particles2d";
+import "std:physics2d";
+import "std:vec2";
+
+float DT = 1.0 / 60;
+bool near(float a, float b, float by = 0.01) { return abs(a - b) < by; }
+particles2d.Look still() { return particles2d.plain(.Square, 10, 0, 1, 2, [0xff0000, 0x0000ff]); }
+
+test "every kind: a burst, and in the end nothing" {
+    for (int k = 0; k <= int(particles2d.Kind.Explosion); k++) {
+        particles2d.Particles fx = particles2d.particles();
+        fx.burst(particles2d.Kind(k), vec2.of(50, 50));
+        assert(fx.count() >= 1 && fx.count() < 80, format("{}", particles2d.Kind(k)));
+        for (int i = 0; i < 180; i++) fx.update(DT);
+        assert(fx.count() == 0, format("{} is still there", particles2d.Kind(k)));
+    }
+}
+
+test "how many: much, part of one, and most" {
+    particles2d.Particles fx = particles2d.particles();
+    particles2d.Effect e = fx.add(still());
+    e.burst(vec2.zero(), 2.5);
+    assert(e.bits.len == 25);
+    fx.clear();
+    for (int i = 0; i < 1000; i++) e.burst(vec2.zero(), 0.03);      // 0.3 each time
+    assert(e.bits.len > 240 && e.bits.len < 360, string(e.bits.len));
+    e.most = 400;
+    e.burst(vec2.zero(), 100);
+    assert(e.bits.len == 400);
+}
+
+test "gravity and drag" {
+    particles2d.Particles fx = particles2d.particles();
+    particles2d.Effect e = fx.add(still() with { count = 1, gravity = 100, life = 10 });
+    e.burst(vec2.zero(), 1, vec2.of(60, 0));
+    for (int i = 0; i < 60; i++) fx.update(DT);
+    assert(near(e.bits[0].x, 60, 0.1) && near(e.bits[0].y, 50, 1.5));
+    e.look.gravity = 0; e.look.drag = 3;
+    fx.clear();
+    e.burst(vec2.zero(), 1, vec2.of(60, 0));
+    for (int i = 0; i < 300; i++) fx.update(DT);
+    assert(near(e.bits[0].x, 20, 1), "speed / drag is how far it gets");
+}
+
+test "to one side, and all round" {
+    particles2d.Particles fx = particles2d.particles();
+    particles2d.Effect e = fx.add(still() with { speed = 100, count = 200 });
+    e.spray(vec2.zero(), vec2.of(0, 5), 1, 1);
+    for (particles2d.Bit b : e.bits) assert(b.vy > 0 && abs(b.vx) <= b.vy * 0.55);
+    fx.clear();
+    e.burst(vec2.zero());
+    int left = 0;
+    int up = 0;
+    for (particles2d.Bit b : e.bits) { if (b.vx < 0) left++; if (b.vy < 0) up++; }
+    assert(left > 60 && left < 140 && up > 60 && up < 140);
+}
+
+test "debris stays on the floor, and leaves the wall" {
+    particles2d.Particles fx = particles2d.particles();
+    fx.land = physics2d.tiles(["#......#", "#......#", "#......#", "########"], 16);
+    particles2d.Effect e = fx.effect(.Debris);
+    e.look.life = 20;
+    for (int n = 0; n < 5; n++) fx.burst(.Debris, vec2.of(64, 24));
+    for (int i = 0; i < 240; i++) {
+        fx.update(DT);
+        for (particles2d.Bit b : e.bits) assert(b.y < 48 && b.x > 16 && b.x < 112, format("{} {}", b.x, b.y));
+    }
+    for (particles2d.Bit b : e.bits) assert(b.y > 40, "they lie there");
+}
+
+test "a trail is even, whatever the speed and the frames" {
+    for (int rate : [30, 60, 144]) {
+        particles2d.Particles fx = particles2d.particles();
+        particles2d.Effect e = fx.add(still() with { life = 100, count = 5 });
+        particles2d.Trail t = e.trail(50);
+        for (int i = 0; i <= rate * 2; i++) t.follow(vec2.of(i * 300.0 / rate, 0), 1.0 / rate);
+        assert(e.bits.len >= 99 && e.bits.len <= 102, format("{} at {}", e.bits.len, rate));
+        for (int i = 2; i < e.bits.len; i++) assert(near(e.bits[i].x - e.bits[i - 1].x, 6, 0.2));
+        t.stop();
+        int before = e.bits.len;
+        t.follow(vec2.of(9000, 0), 1.0 / rate);
+        for (int i = before; i < e.bits.len; i++) assert(e.bits[i].x == 9000, "no line to where it was");
+    }
+}
+
+test "in a box, larger, and in other colours" {
+    particles2d.Particles fx = particles2d.particles(3);
+    particles2d.Effect e = fx.add(still() with { around = 10 });
+    e.fill(physics2d.box(100, 200, 50, 5), 10);
+    for (particles2d.Bit b : e.bits) assert(b.x >= 100 && b.x <= 150 && b.y >= 200 && b.y <= 205);
+    fx.clear();
+    e.burst(vec2.zero(), 20);
+    float far = 0;
+    for (particles2d.Bit b : e.bits) far = max(far, vec2.of(b.x, b.y).length());
+    assert(far > 20 && far <= 30.01);
+    assert(e.shades[0] == 0xff0000 && e.shades[15] == 0x0000ff && (e.shades[8] >> 16) > 90);
+    e.paint([0x00ff00]);
+    assert(e.shades[0] == 0x00ff00 && e.shades[15] == 0x00ff00);
+    assert(particles2d.times(0xffffff, 0x123456) == 0x123456 && particles2d.times(0x808080, 0) == 0);
+}

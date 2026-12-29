@@ -1,0 +1,16 @@
+// Modules: bursts, trails and rings for 2D games: `std:particles2d`
+import "std:particles2d";
+import "std:vec2";
+int probe() {
+    particles2d.Particles fx = particles2d.particles();
+    fx.burst(.Explosion, vec2.of(10, 10));
+    if (fx.effects.len != 4 || fx.count() < 20) return 1;
+    particles2d.Trail t = fx.add(particles2d.look(.Smoke) with { life = 9 }).trail(60);
+    for (int i = 0; i < 60; i++) { t.follow(vec2.of(i, 0), 1.0 / 60); fx.update(1.0 / 60); }
+    int n = fx.effects[4].bits.len;
+    if (n < 59 || n > 61) return 2;
+    for (int i = 0; i < 800; i++) fx.update(1.0 / 60);
+    return fx.count() == 0 ? 0 : 3;
+}
+
+int main() { return probe(); }

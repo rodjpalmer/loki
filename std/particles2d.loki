@@ -1,0 +1,299 @@
+// std:particles2d - bursts, trails and rings for 2D games: sparks, dust, smoke, debris, glitter.
+//
+//     import "std:particles2d";
+//     particles2d.Particles fx = particles2d.particles();
+//     ...
+//     fx.burst(.Explosion, foe.pos);
+//     fx.spray(.Sparks, wall.at, wall.normal);        // away from what was hit
+//     fx.update(dt);                                  // in tick(), or in frame()
+//     ...
+//     fx.draw(view, tick_alpha());                    // with the View of std:camera2d
+//
+// Each kind has a recipe, a Look: change it, or write your own.
+//
+//     particles2d.Effect embers = fx.add(particles2d.look(.Fire) with { gravity = -60, life = 1.5 });
+//     embers.burst(pos);
+//     particles2d.Trail smoke = fx.effect(.Smoke).trail(40);      // 40 a second
+//     smoke.follow(rocket.pos, dt);                               // in every update
+//
+// Lengths fit games whose tiles are 16 units wide; particles(2) makes all of it twice as large.
+// y is down. Only draw() needs a window.
+
+import "vec2";
+import "physics2d";
+import "camera2d";
+
+enum Shape { Square, Round, Streak, Ring, Star }       // Streak: drawn out along its way
+
+enum Kind { Dust, Sparks, Fire, Smoke, Debris, Glitter, Ring, Splash, Splat, Bubbles, Confetti, Magic, Explosion }
+
+struct Look {
+    Shape shape;
+    int count;                  // in a burst
+    float speed, uneven;        // units a second, and by how much of it each differs: 0 to 1
+    float angle, cone;          // where they fly, in radians: 0 is right, PI / 2 down; and how wide (TAU: all round)
+    float around;               // they begin so far from the middle, at most
+    float gravity, drag;        // units a second, each second (below 0: they rise); how much speed goes in a second
+    float life;                 // seconds; each differs a little
+    float size, grow;           // at the start; how much more at the end (below 0: they shrink)
+    int[] colors;               // 0xRRGGBB over their life, from the first to the last
+    float solid;                // how opaque at first: 0 to 1
+    float fade;                 // the part of their life in which they fade: 1 from the start on, 0 not at all
+    bool glow;                  // brightens what is behind it: for dark scenes, as it hardly shows on a bright sky
+    float bounce;               // off the Tiles in `land`: 0 not at all, 1 like a ball
+    float sway;                 // to and fro, as leaves fall: units a second
+}
+
+// --- the recipes ----------------------------------------------------------------------------
+
+Look plain(Shape shape, int count, float speed, float life, float size, int[] colors) {
+    return Look{.shape = shape, .count = count, .speed = speed, .uneven = 0.6, .angle = -PI / 2, .cone = TAU,
+                .life = life, .size = size, .colors = colors, .solid = 1, .fade = 0.4};
+}
+
+Look look(Kind kind) {
+    switch (kind) {
+        case .Dust:     return plain(.Round, 6, 26, 0.45, 1.6, [0xf0ece0, 0xc8c0b0]) with { gravity = -14, drag = 4, grow = 1.6, solid = 0.7, fade = 1, around = 3 };
+        case .Sparks:   return plain(.Streak, 8, 150, 0.35, 1.3, [0xffffff, 0xffe27a, 0xff7a30]) with { gravity = 260, drag = 2, grow = -0.9 };
+        case .Fire:     return plain(.Round, 12, 42, 0.5, 4.5, [0xfff3b0, 0xffb030, 0xe04a20, 0x5a2028]) with { gravity = -60, drag = 3, grow = -3.5, around = 3, fade = 0.5 };
+        case .Smoke:    return plain(.Round, 6, 16, 1.0, 3, [0x8a8690, 0x55525e]) with { gravity = -30, drag = 2.5, grow = 5, solid = 0.55, fade = 1, around = 3 };
+        case .Debris:   return plain(.Square, 10, 110, 0.9, 3, [0xc4825a, 0x8a5638]) with { gravity = 420, drag = 0.4, bounce = 0.4, fade = 0.25, around = 4 };
+        case .Glitter:  return plain(.Star, 8, 55, 0.55, 3.4, [0xffffff, 0xffe070, 0xffb830]) with { gravity = 30, drag = 3, grow = -2, around = 3 };
+        case .Ring:     return plain(.Ring, 1, 0, 0.35, 2, [0xffffff, 0xffe9b0]) with { grow = 22, solid = 0.9, fade = 1 };
+        case .Splash:   return plain(.Round, 14, 105, 0.6, 1.6, [0xe8f8ff, 0x6ab8f0]) with { cone = 1.6, gravity = 420, drag = 0.5, grow = -0.8, around = 4 };
+        case .Splat:    return plain(.Round, 12, 95, 0.55, 2.4, [0xb8e04a, 0x5a9a30]) with { gravity = 380, drag = 1, grow = -1.4, fade = 0.2 };
+        case .Bubbles:  return plain(.Ring, 6, 12, 1.4, 1.6, [0xffffff, 0xb0e4ff]) with { gravity = -34, drag = 1.5, grow = 1, solid = 0.8, fade = 0.2, around = 6, sway = 14 };
+        case .Confetti: return plain(.Square, 40, 170, 1.8, 2.4, [0xffffff]) with { cone = 1.5, gravity = 130, drag = 2.2, sway = 40, fade = 0.2 };
+        case .Magic:    return plain(.Star, 10, 34, 0.9, 2.6, [0xffffff, 0x9ae8ff, 0x7a70ff]) with { gravity = -26, drag = 2, grow = -2, around = 8, sway = 10 };
+        case .Explosion: return look(.Fire) with { count = 16, speed = 75, size = 6, grow = -5 };
+    }
+    return Look{};
+}
+
+// --- the particles --------------------------------------------------------------------------
+
+struct Bit { float x, y, vx, vy, age, life, size, phase; int tint; }
+
+const int SHADES = 16;          // the steps of `colors` that are worked out
+const int[] PARTY = [0xff5a6a, 0xffc83c, 0x5ad67a, 0x4aa8ff, 0xc77aff, 0xffffff];
+
+class Effect {
+    Look look;                  // may be changed at any time, but for `colors`: see paint()
+    int most;                   // never more of them than this (600)
+    float scale;                // of all lengths
+    Bit[] bits;
+    int[] shades;               // `colors` in SHADES steps
+    int dice;
+
+    float chance() {
+        dice = (dice * 1103515245 + 12345) & 2147483647;
+        return float(dice >> 8) / 8388608;
+    }
+
+    // Other colours, also for those that fly already
+    void paint(int[] colors) {
+        look.colors = colors;
+        shades = [];
+        for (int i = 0; i < SHADES; i++) {
+            float at = float(i) / (SHADES - 1) * (colors.len - 1);
+            int a = int(at);
+            shades.push(between(colors[a], colors[imin(a + 1, colors.len - 1)], at - a));
+        }
+    }
+
+    // `much` times as many of them. `push`: a speed that all get on top, such as that of what broke.
+    void burst(vec2.Vec2 pos, float much = 1, vec2.Vec2 push = vec2.zero()) { throw_out(pos, look.angle, look.cone, much, push, 0xffffff); }
+    // In another colour, for bricks of all kinds
+    void tinted(vec2.Vec2 pos, int color, float much = 1) { throw_out(pos, look.angle, look.cone, much, vec2.zero(), color); }
+    // To one side: away from a wall, or out of a nozzle
+    void spray(vec2.Vec2 pos, vec2.Vec2 way, float much = 1, float cone = 1.4) {
+        if (way.length2() == 0) { burst(pos, much); return; }
+        throw_out(pos, atan2(way.y, way.x), cone, much, vec2.zero(), 0xffffff);
+    }
+    // Anywhere in a box: for rain, fireflies, a whole wall that crumbles. `much` may be a small part
+    // of a burst, for a few in every update.
+    void fill(physics2d.Box area, float much = 1) {
+        int n = number(much);
+        for (int i = 0; i < n; i++) one(area.x + chance() * area.w, area.y + chance() * area.h, look.angle, look.cone, 0, 0, 0xffffff);
+    }
+
+    int number(float much) {
+        float n = look.count * much;
+        int whole = int(n);
+        return n - whole > chance() ? whole + 1 : whole;
+    }
+    void throw_out(vec2.Vec2 pos, float angle, float cone, float much, vec2.Vec2 push, int color) {
+        int n = number(much);
+        for (int i = 0; i < n; i++) {
+            float turn = chance() * TAU;
+            float far = sqrt(chance()) * look.around * scale;
+            one(pos.x + cos(turn) * far, pos.y + sin(turn) * far, angle, cone, push.x, push.y, color);
+        }
+    }
+    void one(float x, float y, float angle, float cone, float px, float py, int color) {
+        float a = angle + (chance() - 0.5) * cone;
+        float v = look.speed * scale * (1 - look.uneven * chance());
+        Bit b = Bit{.x = x, .y = y, .vx = cos(a) * v + px, .vy = sin(a) * v + py, .life = max(look.life * (0.7 + 0.6 * chance()), 0.01),
+                    .size = 0.75 + 0.5 * chance(), .phase = chance() * TAU, .tint = color};
+        if (bits.len < most) bits.push(b);
+        else if (most > 0) bits[int(chance() * bits.len) % bits.len] = b;       // one that flies makes room
+    }
+
+    void update(float dt, physics2d.Tiles land = null) {
+        float slow = exp(-look.drag * dt);
+        float fall = look.gravity * scale * dt;
+        bool hits = look.bounce > 0 && land != null;
+        int n = bits.len;
+        int i = 0;
+        while (i < n) {
+            Bit b = bits[i];
+            b.age += dt;
+            if (b.age >= b.life) { n--; bits[i] = bits[n]; continue; }
+            b.vy = b.vy * slow + fall;
+            b.vx = b.vx * slow;
+            float nx = b.x + b.vx * dt;
+            float ny = b.y + b.vy * dt;
+            if (look.sway > 0) nx += sin(b.age * 5 + b.phase) * look.sway * scale * dt;
+            if (hits && land.solid(land.at(nx), land.at(ny)) == .Full) {
+                // back the way it came, on the side that it hit
+                if (land.solid(land.at(nx), land.at(b.y)) == .Full) { b.vx = -b.vx * look.bounce; nx = b.x; }
+                if (land.solid(land.at(nx), land.at(ny)) == .Full) { b.vy = -b.vy * look.bounce; b.vx = b.vx * 0.7; ny = b.y; }
+            }
+            b.x = nx;
+            b.y = ny;
+            bits[i] = b;
+            i++;
+        }
+        while (bits.len > n) bits.pop();
+    }
+
+    // `behind`: seconds that the picture is behind the last update
+    void draw(camera2d.View view, float behind = 0) {
+        if (bits.len == 0) return;
+        if (look.glow) set_blend(.Add);
+        physics2d.Box seen = view.seen().grown((look.size + abs(look.grow)) * scale + 8);
+        float zoom = view.scale;
+        for (Bit b : bits) {
+            float wx = b.x - b.vx * behind;
+            float wy = b.y - b.vy * behind;
+            if (wx < seen.x || wy < seen.y || wx > seen.x + seen.w || wy > seen.y + seen.h) continue;
+            float t = b.age / b.life;
+            float size = (look.size + look.grow * t) * b.size * scale * zoom;
+            if (size <= 0) continue;
+            float x = view.x + wx * zoom;
+            float y = view.y + wy * zoom;
+            int c = shades[imin(int(t * SHADES), SHADES - 1)];
+            if (b.tint != 0xffffff) c = times(c, b.tint);
+            float seen_as = look.solid;
+            if (look.fade > 0 && t > 1 - look.fade) seen_as = seen_as * (1 - t) / look.fade;
+            set_color((c >> 16) & 255, (c >> 8) & 255, c & 255, int(seen_as * 255));
+            switch (look.shape) {
+                case .Square: size = max(round(size), 1); fill_rect(round(x - size / 2), round(y - size / 2), size, size);
+                case .Round:  if (size < 3) fill_rect(round(x - size / 2), round(y - size / 2), max(size, 1), max(size, 1)); else fill_circle(x, y, size / 2);
+                case .Ring:   draw_circle(x, y, size, max(zoom * scale * (1.4 - t), 1));
+                case .Star:
+                    float thin = max(round(size / 3), 1);
+                    fill_rect(round(x - size / 2), round(y - thin / 2), round(size), thin);
+                    fill_rect(round(x - thin / 2), round(y - size / 2), thin, round(size));
+                case .Streak:
+                    float speed = sqrt(b.vx * b.vx + b.vy * b.vy);
+                    if (speed < 1) { fill_rect(x - size / 2, y - size / 2, size, size); continue; }
+                    float dx = b.vx / speed;
+                    float dy = b.vy / speed;
+                    float long = max(speed * 0.045 * zoom, size);
+                    fill_triangle(x - dy * size / 2, y + dx * size / 2, x + dy * size / 2, y - dx * size / 2, x - dx * long, y - dy * long);
+            }
+        }
+        if (look.glow) set_blend(.Alpha);
+    }
+
+    // From something that moves, so many a second
+    Trail trail(float rate = 30) { return Trail{.of = this, .rate = rate}; }
+}
+
+class Trail {
+    Effect of;
+    float rate;
+    vec2.Vec2 last;
+    bool on;
+    float owed;                 // of the next one
+
+    // Once in every update, with where it is now. They are laid out evenly along the way.
+    void follow(vec2.Vec2 pos, float dt, vec2.Vec2 push = vec2.zero()) {
+        if (!on) { on = true; last = pos; }
+        float want = rate * dt;
+        float next = 1 - owed;
+        while (next <= want) {
+            vec2.Vec2 p = vec2.lerp(last, pos, next / want);
+            of.throw_out(p, of.look.angle, of.look.cone, 1.0 / imax(of.look.count, 1), push, 0xffffff);
+            next += 1;
+        }
+        owed = want - (next - 1);
+        last = pos;
+    }
+    // It ends here. The next follow() begins a new one.
+    void stop() { on = false; owed = 0; }
+}
+
+class Particles {
+    float scale;
+    physics2d.Tiles land;       // what those with `bounce` bounce off, or null
+    Effect[] effects;           // drawn one after the other
+    int[] places;               // of each Kind in them, or -1
+    float step;                 // the last dt
+
+    Effect add(Look l) {
+        Effect e = Effect{.look = l, .most = 600, .scale = scale, .bits = [], .dice = 7 + effects.len * 7919};
+        e.paint(l.colors.len > 0 ? l.colors : [0xffffff]);
+        effects.push(e);
+        return e;
+    }
+    // The one of a kind: to change its look, or for a trail
+    Effect effect(Kind k) {
+        int i = int(k);
+        if (places[i] < 0) { add(look(k)); places[i] = effects.len - 1; }
+        return effects[places[i]];
+    }
+
+    void burst(Kind k, vec2.Vec2 pos, float much = 1) {
+        switch (k) {
+            case .Explosion:            // it is made of several
+                effect(.Smoke).burst(pos, much * 1.5);
+                effect(.Explosion).burst(pos, much);
+                effect(.Sparks).burst(pos, much * 1.5);
+                effect(.Ring).burst(pos);
+            case .Confetti:
+                for (int color : PARTY) effect(k).tinted(pos, color, much / PARTY.len);
+            default: effect(k).burst(pos, much);
+        }
+    }
+    void spray(Kind k, vec2.Vec2 pos, vec2.Vec2 way, float much = 1) { effect(k).spray(pos, way, much); }
+    void tinted(Kind k, vec2.Vec2 pos, int color, float much = 1) { effect(k).tinted(pos, color, much); }
+
+    void update(float dt) {
+        step = dt;
+        for (Effect e : effects) e.update(dt, land);
+    }
+    // `alpha`: tick_alpha(), if update is called in tick()
+    void draw(camera2d.View view, float alpha = 1) { for (Effect e : effects) e.draw(view, step * (1 - alpha)); }
+
+    int count() { int n = 0; for (Effect e : effects) n += e.bits.len; return n; }
+    void clear() { for (Effect e : effects) e.bits = []; }
+}
+
+Particles particles(float scale = 1) {
+    Particles p = Particles{.scale = scale, .effects = [], .places = []};
+    for (int i = 0; i <= int(Kind.Explosion); i++) p.places.push(-1);
+    return p;
+}
+
+// --- colours --------------------------------------------------------------------------------
+
+int between(int a, int b, float t) {
+    int red = int(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+    int green = int(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+    return (red << 16) | (green << 8) | int(lerp(a & 255, b & 255, t));
+}
+int times(int a, int b) {
+    return ((((a >> 16) & 255) * ((b >> 16) & 255) / 255) << 16) | ((((a >> 8) & 255) * ((b >> 8) & 255) / 255) << 8) | ((a & 255) * (b & 255) / 255);
+}

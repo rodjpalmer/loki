@@ -14,9 +14,9 @@ For all steps:
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
-`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d`, `std:sprites` and `std:sfx`; its particles are its own, and it has no music. What is left:
+`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d`, `std:sprites`, `std:sfx` and `std:particles2d`. What is left:
 
-- [ ] `std:particles2d`: bursts, trails and rings, with colour and size over their life, gravity and drag.
+- [ ] Music for `examples/platformer`, a tune for each level with `std:score`, through `mixer.play`.
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 

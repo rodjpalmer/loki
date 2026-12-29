@@ -12,6 +12,7 @@
 import "std:actions";
 import "std:camera2d";
 import "std:mixer";
+import "std:particles2d";
 import "std:physics2d";
 import "std:sfx";
 import "std:sprites";
@@ -59,12 +60,10 @@ const int HEART = 5;
 const int FOES = 6;
 int[][] SEEDS = [[9, 6, 8], [13, 5, 3], [2, 1, 9], [20, 18, 13]];
 
-class Bit { vec2.Vec2 at, vel; float left, size; int[] color; }
-
 Event ev = {};
 actions.Map does;
 play.Game g;
-Bit[] bits = [];
+particles2d.Particles fx;       // sparks, dust, smoke
 sprites.Part[] parts = [];
 Texture pictures;
 sfx.Clip spit;                  // of the enemies
@@ -100,6 +99,8 @@ bool! init() {
     mixer.init();
     sfx.init();
     spit = sfx.clip(sfx.sound(.Laser, 6) with { volume = 0.25 });
+    fx = particles2d.particles();
+    fx.effect(.Splat).paint([0xff8080, 0xc02c40]);           // red, for the hero
     g = play.game();
     begin(0);
     return true;
@@ -128,7 +129,8 @@ bool! paint() {
 
 void begin(int level) {
     g.load(level);
-    bits.clear();
+    fx.clear();
+    fx.land = g.land.tiles;
     finished = false;
     told_at = clock;
     cam = camera2d.side_on(VIEW);
@@ -157,7 +159,7 @@ void tick() {
         else { finished = true; told_at = clock; }
     }
     for (play.News n : g.news) show(n);
-    move_bits(dt);
+    fx.update(dt);
     int now = int(g.hero.ran / 16);
     if (now != steps && g.hero.body.ground && !g.dead) sfx.play(.Footstep);
     steps = now;
@@ -184,38 +186,22 @@ void show(play.News n) {
         case .Won:        sfx.play(.Win);
     }
     switch (n.what) {
-        case .Jumped:     burst(vec2.of(n.at.x, n.at.y + 7), 5, 40, [230, 230, 230], 2);
-        case .Landed:     burst(n.at, 6, 50, [230, 230, 230], 2);
-        case .Shot:       burst(n.at, 2, 40, [255, 240, 150], 2);
-        case .EnemyShot:  burst(n.at, 3, 40, [255, 120, 90], 2);
-        case .Sparks:     burst(n.at, 5, 90, [255, 230, 140], 2);
-        case .Broke:      burst(n.at, 14, 110, [196, 130, 84], 4); cam.hit(0.5);
-        case .Coin:       burst(n.at, 8, 70, [255, 214, 70], 2);
-        case .Heart:      burst(n.at, 12, 80, [255, 110, 130], 2);
-        case .Hurt:       burst(n.at, 10, 110, [255, 90, 90], 3); cam.hit(0.7);
-        case .Died:       burst(n.at, 30, 170, [240, 240, 255], 3); cam.hit(0.9);
-        case .Killed:     burst(n.at, 18, 130, [214, 92, 160], 3); cam.hit(0.5);
-        case .Stomped:    cam.hit(0.5);
-        case .Checkpoint: burst(n.at, 14, 90, [120, 240, 160], 2);
-        case .Won:        burst(n.at, 40, 190, [255, 240, 160], 3);
+        case .Jumped:     fx.burst(.Dust, vec2.of(n.at.x, n.at.y + 7));
+        case .Landed:     fx.burst(.Dust, n.at, 1.5);
+        case .Shot:       fx.spray(.Sparks, n.at, vec2.of(g.hero.face, 0), 0.3);
+        case .EnemyShot:  fx.burst(.Fire, n.at, 0.3);
+        case .Sparks:     fx.burst(.Sparks, n.at);
+        case .Broke:      fx.burst(.Debris, n.at, 1.4); fx.burst(.Dust, n.at); cam.hit(0.5);
+        case .Coin:       fx.burst(.Glitter, n.at);
+        case .Heart:      fx.burst(.Magic, n.at, 1.5);
+        case .Hurt:       fx.burst(.Splat, n.at); cam.hit(0.7);
+        case .Died:       fx.burst(.Splat, n.at, 2); fx.burst(.Smoke, n.at, 2); fx.burst(.Ring, n.at); cam.hit(0.9);
+        case .Killed:     fx.burst(.Explosion, n.at); cam.hit(0.5);
+        case .Stomped:    fx.burst(.Ring, n.at); cam.hit(0.5);
+        case .Checkpoint: fx.burst(.Magic, n.at, 2);
+        case .Won:        fx.burst(.Confetti, n.at, 2);
     }
 }
-void burst(vec2.Vec2 at, int count, float speed, int[] color, float size) {
-    for (int i = 0; i < count; i++) {
-        vec2.Vec2 v = vec2.from_angle(rand() * 2 * PI).scale(speed * (0.3 + rand() * 0.7));
-        bits.push(Bit{.at = at, .vel = vec2.of(v.x, v.y - speed * 0.3), .left = 0.25 + rand() * 0.35, .size = size, .color = color});
-    }
-}
-void move_bits(float dt) {
-    for (int i = bits.len - 1; i >= 0; i--) {
-        Bit b = bits[i];
-        b.left -= dt;
-        if (b.left <= 0) { bits.remove(i); continue; }
-        b.vel.y += 320 * dt;
-        b.at = b.at.along(b.vel, dt);
-    }
-}
-
 // --- each frame -----------------------------------------------------------------------------
 
 bool frame(float dt) {
@@ -356,10 +342,7 @@ void draw_things(float a) {
         else { set_color(255, 96, 70, 255); dot(p.x, p.y, 3); set_color(255, 220, 180, 255); dot(p.x, p.y, 1.4); }
     }
     if (!g.dead) draw_hero(vec2.lerp(g.hero.was, g.hero.body.box.center(), a));
-    for (Bit b : bits) {
-        color(b.color, int(255 * min(b.left * 4, 1)));
-        put(b.at.x - b.size / 2, b.at.y - b.size / 2, b.size, b.size);
-    }
+    fx.draw(v, a);
 }
 
 void draw_enemy(play.Enemy e, vec2.Vec2 p) {
