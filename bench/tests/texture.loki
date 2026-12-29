@@ -150,3 +150,27 @@ test "maps have no seam, and chunks of them fit" {
     texture.Image b = texture.chunk_maps(shiny.stone(), 1, 0, 32).normal;
     for (int y = 0; y < 32; y++) assert(apart(wide, 32, y, b, 0, y) <= 3);
 }
+test "combinators change a recipe, and it still tiles" {
+    texture.Recipe wall = shiny.bricks(4);
+    texture.Image plain = texture.tile(wall, 64);
+    shiny.Named[] changed = [
+        shiny.Named{"mossy", wall |> shiny.mossy(0.5)}, shiny.Named{"snowy", wall |> shiny.snowy(0.5)}, shiny.Named{"wet", wall |> shiny.wet(0.5)},
+        shiny.Named{"rusted", wall |> shiny.rusted(0.5)}, shiny.Named{"scorched", wall |> shiny.scorched(0.8)}, shiny.Named{"weathered", wall |> shiny.weathered(0.8)},
+        shiny.Named{"tinted", wall |> shiny.tinted(0x4060FF, 0.8)}, shiny.Named{"posterize", wall |> shiny.posterize(3)},
+        shiny.Named{"all of them", wall |> shiny.mossy(0.3) |> shiny.rusted(0.3) |> shiny.wet(0.3)},
+    ];
+    for (shiny.Named n : changed) {
+        texture.Image t = texture.tile(n.recipe, 64);
+        assert(!same(t, plain), n.name);
+        assert(seamless(t, false) && seamless(t, true), n.name + " has a seam");
+    }
+    assert(same(plain, texture.tile(wall, 64)));        // the recipe itself stays
+}
+test "patterns moved by cells" {
+    texture.Layer dots = texture.Layer{ .pattern = .Dots, .across = 4 };
+    texture.Image still = texture.tile(texture.Recipe{ .layers = [dots] }, 64);
+    texture.Image moved = texture.tile(texture.Recipe{ .layers = [dots with { shift_x = 1.0, shift_y = 1.0 }] }, 64);
+    texture.Image half  = texture.tile(texture.Recipe{ .layers = [dots with { shift_x = 0.5 }] }, 64);
+    assert(same(still, moved) && !same(still, half));    // a whole cell further is the same again
+    for (int y = 0; y < 64; y++) assert(apart(half, 0, y, still, 8, y) < 4);
+}

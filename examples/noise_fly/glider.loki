@@ -122,6 +122,16 @@ void init() {
     ring_rng = math.rng(9001);
 }
 
+// With effects, paint and glass show the sky, and rings far away glow.
+void dress(bool fancy) {
+    body_mat.reflect   = fancy ? 0.45 : 0.0;
+    wing_mat.reflect   = fancy ? 0.40 : 0.0;
+    canopy_mat.reflect = fancy ? 0.85 : 0.0;
+    ring_far_mat.glow  = fancy ? 0.35 : 0.0;
+    ring_next_mat.r = fancy ? 235 : 255;        // bloom makes it brighter again
+    ring_next_mat.g = fancy ? 135 : 187;
+}
+
 void clear_trail() {
     for (int i = 0; i < trail.len; i++) {
         trail[i] = TrailPt{};

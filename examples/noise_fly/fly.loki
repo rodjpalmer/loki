@@ -4,8 +4,12 @@
 //   - 7x7 2-level LOD terrain streaming via spawn() worker thread
 //   - Domain-warped canyons, terraced red-rock mesas, emerald valleys, pine
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
-//   - Chunk-baked low-poly pine trees & granite boulders (zero extra draw calls)
-//   - Shimmering translucent water, multi-layer clouds, night starfield & sun/moon
+//   - Four worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
+//     std:shiny: about thirty materials and no image files (see look.loki)
+//   - Grass, beaches and snow that blend over the rock; pines, factories & towers
+//   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
+//     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
+//   - Multi-layer clouds, a painted sky, night starfield & sun/moon
 //   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
 //   - Optional "Sky Rings" arcade ring-rush mode with combo chimes & boost (R)
 //   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
@@ -21,6 +25,7 @@ import "sdl:textures";
 import "loki:math";
 import "loki:sys";
 import "terrain";
+import "look";
 import "sound";
 import "glider";
 import "hud";
@@ -29,14 +34,6 @@ const string DIR = "examples/noise_fly/";
 const float BOOST_SPEED = 88.0;
 
 gpu.Target   view;
-Texture      terrain_tex;
-Texture      prop_tex;
-Texture      accent_tex;
-Texture      water_tex;
-g3d.Material ground_mat;
-g3d.Material prop_mat;
-g3d.Material accent_mat;
-g3d.Material water_mat;
 g3d.Material cloud_top_mat;
 g3d.Material cloud_bot_mat;
 g3d.Material sun_mat;
@@ -63,6 +60,8 @@ float prev_py   = 30.0;
 float fov_cur   = 68.0;
 float shown_fps = 60.0;
 float sky_phase = 0.0;
+float hurry     = 0.0;      // 0 at cruising speed, 1 at full boost
+float wake_wait = 0.0;
 
 // Smoothly interpolated atmosphere
 float sky_r = 212.0; float sky_g = 154.0; float sky_b = 118.0;
@@ -95,6 +94,8 @@ float  crash_x     = 0.0;
 float  crash_y     = 0.0;
 float  crash_z     = 0.0;
 
+struct Piece { int slot; g3d.Mesh mesh; }     // trees, walls, grass...: one for each material
+
 class Chunk {
     int               gx, gz;
     int               lod;
@@ -103,9 +104,9 @@ class Chunk {
     bool              has_mesh;
     bool              pending;
     g3d.Mesh          mesh;
-    g3d.Mesh          prop_mesh;
-    g3d.Mesh          accent_mesh;
+    Piece[]           pieces;
     terrain.PropCol[] props;
+    terrain.Lamp[]    lamps;
 }
 
 struct CloudPuff {
@@ -162,10 +163,8 @@ void request_missing_chunks(bool force) {
 
 void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     if (c.mesh != null)        g3d.free_mesh(c.mesh);
-    if (c.prop_mesh != null)   g3d.free_mesh(c.prop_mesh);
-    if (c.accent_mesh != null) g3d.free_mesh(c.accent_mesh);
-    c.prop_mesh   = null;
-    c.accent_mesh = null;
+    for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
+    c.pieces.clear();
 
     c.gx       = cd.gx;
     c.gz       = cd.gz;
@@ -174,6 +173,7 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.has_mesh = true;
     c.pending  = false;
     c.props    = cd.props;
+    c.lamps    = cd.lamps;
     if (cd.tris.len > 0) {
         c.mesh = g3d.mesh(cd.verts, cd.tris);
     } else if (cd.lod == 0) {
@@ -181,11 +181,8 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     } else {
         c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
     }
-    if (cd.prop_tris.len > 0) {
-        c.prop_mesh = g3d.mesh(cd.prop_verts, cd.prop_tris);
-    }
-    if (cd.accent_tris.len > 0) {
-        c.accent_mesh = g3d.mesh(cd.accent_verts, cd.accent_tris);
+    for (terrain.Part p : cd.parts) {
+        c.pieces.push(Piece{ .slot = p.slot, .mesh = g3d.mesh(p.verts, p.tris) });
     }
 }
 
@@ -250,6 +247,12 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     print("Press SPACE to restart, or ESC to exit.");
 
     glider.trigger_explosion(px, py, pz, vx, vy, vz);
+    look.explosion(px, py, pz, vx, vy, vz, clock);
+    float land = terrain.terrain_height(px, pz, st.cfg);
+    bool wet = terrain.has_water(st.cfg.theme) && land < st.cfg.water_level;
+    if (py - land < 6.0 && !wet) {
+        look.scar(px, pz, st.cfg) catch (e) { print("no crater:", e.message); };
+    }
     sound.play_explosion();
 }
 
@@ -269,6 +272,7 @@ void restart_flight() {
     glider.boost_burst  = 0.0;
     glider.clear_explosion();
     glider.clear_trail();
+    look.heal();
 
     float safe_y = 24.0;
     if (st.cfg.theme == terrain.THEME_CYBERPUNK) {
@@ -439,6 +443,14 @@ void update_atmosphere(float dt) {
     cld_r    = lerp(cld_r,    t_cr, k); cld_g = lerp(cld_g, t_cg, k); cld_b = lerp(cld_b, t_cb, k);
     wat_r    = lerp(wat_r,    t_wr, k); wat_g = lerp(wat_g, t_wg, k); wat_b = lerp(wat_b, t_wb, k);
     star_vis = lerp(star_vis, t_st, k);
+
+    look.air = look.Air{
+        .sky = look.Tint{sky_r, sky_g, sky_b}, .fog = look.Tint{fog_r, fog_g, fog_b},
+        .sun = look.Tint{sun_r, sun_g, sun_b}, .ambient = look.Tint{amb_r, amb_g, amb_b},
+        .cloud = look.Tint{cld_r, cld_g, cld_b}, .water = look.Tint{wat_r, wat_g, wat_b},
+        .dx = sun_dx, .dy = sun_dy, .dz = sun_dz,
+        .sun_power = sun_int, .ambient_power = amb_int, .stars = star_vis,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -466,52 +478,15 @@ void! apply_world_theme(int theme, bool reset_pos) {
     st.auto_cycle = false;
 
     window_title(format("Endless Noise Fly - {}", terrain.theme_name(theme)));
-    print(format("World theme: {}  (press G to switch worlds)", terrain.theme_name(theme)));
+    print(format("World theme: {}  (press G to switch worlds, F for the effects)", terrain.theme_name(theme)));
 
-    // Regenerate procedural std:shiny textures for this world
-    if (terrain_tex != null) free_texture(terrain_tex);
-    if (prop_tex != null)    free_texture(prop_tex);
-    if (accent_tex != null)  free_texture(accent_tex);
-    if (water_tex != null)   free_texture(water_tex);
-
-    int tsz = (theme == terrain.THEME_NATURAL) ? 512 : 256;
-    terrain_tex = try textures.tile(terrain.ground_recipe(theme, st.cfg.seed), tsz);
-    ground_mat  = g3d.textured(terrain_tex);
-    ground_mat.smooth    = true;
-    ground_mat.specular  = (theme == terrain.THEME_OLDSCHOOL) ? 0.35 : 0.08;
-    ground_mat.shininess = 24.0;
-    ground_mat.unlit     = (theme == terrain.THEME_CYBERPUNK);
-
-    prop_tex = try textures.tile(terrain.prop_recipe(theme, st.cfg.seed), 256);
-    prop_mat = g3d.textured(prop_tex);
-    prop_mat.smooth    = true;
-    prop_mat.specular  = (theme == terrain.THEME_INDUSTRIAL) ? 0.52 : 0.35;
-    prop_mat.shininess = 48.0;
-    prop_mat.unlit     = (theme == terrain.THEME_CYBERPUNK); // glowing lit night windows
-
-    accent_tex = try textures.tile(terrain.accent_recipe(theme, st.cfg.seed), 256);
-    accent_mat = g3d.textured(accent_tex);
-    accent_mat.smooth  = true;
-    accent_mat.unlit   = true; // glowing XOR / hazard vents / neon circuits
-
-    water_tex = try textures.tile(terrain.liquid_recipe(theme, st.cfg.seed), 256);
-    water_mat = g3d.textured(water_tex);
-    water_mat.smooth = true;
-    if (theme == terrain.THEME_INDUSTRIAL) {
-        // Molten glowing opaque lava
-        water_mat.a         = 255;
-        water_mat.unlit     = true;
-        water_mat.specular  = 0.25;
-        water_mat.shininess = 32.0;
-    } else {
-        water_mat.a         = 192;
-        water_mat.unlit     = false;
-        water_mat.specular  = 0.75;
-        water_mat.shininess = 96.0;
-    }
+    // Paint this world's materials
+    try look.dress(theme, st.cfg.seed);
+    look.heal();
 
     // Snap atmosphere right away on theme switch
     update_atmosphere(1.0);
+    try look.update_sky(theme, 1.0);
 
     // Sync procedural soundtrack genre to the active world theme
     sound.set_theme(theme);
@@ -553,6 +528,7 @@ bool! init() {
     };
 
     view     = try gpu.window_target(4);
+    try look.init();
     hud_font = load_font(DIR + "font.ttf", 15) catch null;
 
     int start_theme = pick_startup_theme();
@@ -582,7 +558,8 @@ bool! init() {
     star_mat = g3d.material(230, 240, 255);
     star_mat.unlit = true;
 
-    water_mesh = g3d.plane(terrain.TILE * float(terrain.GRID + 1), terrain.TILE * float(terrain.GRID + 1), 38.0);
+    // 5 repeats a chunk, so that it lies still when it moves on by one
+    water_mesh = g3d.plane(terrain.TILE * float(terrain.GRID + 1), terrain.TILE * float(terrain.GRID + 1), 5.0 * float(terrain.GRID + 1));
     cloud_mesh = g3d.box(1.0, 1.0, 1.0);
     sun_mesh   = g3d.sphere(10.5, 24);
     star_mesh  = g3d.box(1.0, 1.0, 1.0);
@@ -601,6 +578,144 @@ bool! init() {
 
     hud.init(hud_font);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// The scene, in the order it is drawn
+// ---------------------------------------------------------------------------
+
+// Light, sky, stars, sun and moon: what is behind everything else. Then the fog.
+void draw_sky(g3d.Camera cam) {
+    look.light();
+    if (look.fancy && !crashed) {
+        // the engine lights what the ship flies over
+        g3d.point_light(px - sin(yaw) * 2.2, py + 0.3, pz + cos(yaw) * 2.2,
+                        int(lerp(110.0, 255.0, hurry)), 190, int(lerp(255.0, 110.0, hurry)), 1.2 + hurry * 1.6, 16.0);
+    }
+
+    // Night stars (drawn before fog so they stay crisp at any fog distance)
+    if (star_vis > 0.04) {
+        star_mat.r = int(lerp(sky_r, 235.0, star_vis));
+        star_mat.g = int(lerp(sky_g, 242.0, star_vis));
+        star_mat.b = int(lerp(sky_b, 255.0, star_vis));
+        for (StarPt sp : stars) {
+            g3d.draw(
+                star_mesh,
+                g3d.Transform{
+                    .x = cam.x + sp.dx * 270.0,
+                    .y = cam.y + sp.dy * 270.0,
+                    .z = cam.z + sp.dz * 270.0,
+                    .scale = sp.sz,
+                },
+                star_mat
+            );
+        }
+    }
+
+    // Glowing Sun / Moon disc (also un-fogged so it shines above the horizon)
+    sun_mat.r = int(sun_r);
+    sun_mat.g = int(clamp(sun_g + 25.0, 0.0, 255.0));
+    sun_mat.b = int(clamp(sun_b + 35.0, 0.0, 255.0));
+    g3d.draw(
+        sun_mesh,
+        g3d.Transform{
+            .x = cam.x - sun_dx * 240.0,
+            .y = cam.y - sun_dy * 240.0,
+            .z = cam.z - sun_dz * 240.0,
+            .scale = 1.0,
+        },
+        sun_mat
+    );
+
+    // Atmospheric depth fog for everything that follows
+    g3d.fog(int(fog_r), int(fog_g), int(fog_b), st.fog_far * 0.42, st.fog_far);
+}
+
+g3d.Transform place_of(Chunk c) {
+    return g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0};
+}
+
+// Land, buildings and the ship: what is solid, and casts shadows.
+void draw_solid() {
+    g3d.Material[] mats = make(g3d.Material[], look.skins.len);
+    for (int i = 0; i < mats.len; i++) {
+        if (look.skins[i] == null) continue;
+        mats[i] = look.skins[i].get();
+        mats[i].wireframe = st.wireframe;
+    }
+    for (Chunk c : chunks) {
+        g3d.Transform ct = place_of(c);
+        if (c.mesh != null) g3d.draw(c.mesh, ct, mats[terrain.GROUND]);
+        for (Piece p : c.pieces) if (!look.is_cover(p.slot)) g3d.draw(p.mesh, ct, mats[p.slot]);
+    }
+    if (!crashed && st.chase_cam) {
+        glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
+    }
+    glider.draw_rings(clock);
+}
+
+// Grass, sand, snow and crust: the same ground again, more or less see-through.
+void draw_covers() {
+    for (Chunk c : chunks) {
+        for (Piece p : c.pieces) {
+            if (look.is_cover(p.slot) && p.slot != terrain.CYB_HOLOGRAM) g3d.draw(p.mesh, place_of(c), look.skins[p.slot].get());
+        }
+    }
+    look.draw_scar();
+}
+
+// Holograms: after everything that can be seen through them.
+void draw_glass() {
+    if (st.cfg.theme != terrain.THEME_CYBERPUNK) return;
+    for (Chunk c : chunks) {
+        for (Piece p : c.pieces) if (p.slot == terrain.CYB_HOLOGRAM) g3d.draw(p.mesh, place_of(c), look.skins[p.slot].get());
+    }
+}
+
+// Water (Natural) or molten lava (Industrial)
+void draw_liquid() {
+    if (!terrain.has_water(st.cfg.theme)) return;
+    g3d.Material m = look.liquid(st.cfg.theme, clock);
+    m.wireframe = st.wireframe;
+    float snap_x = floor(px / terrain.TILE) * terrain.TILE;
+    float snap_z = floor(pz / terrain.TILE) * terrain.TILE;
+    if (!look.fancy) {
+        snap_x += sin(clock * 0.35) * 1.2;
+        snap_z += cos(clock * 0.28) * 1.2;
+    }
+    g3d.draw(water_mesh, g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0}, m);
+}
+
+// Multi-layer sunlit/shaded drifting cloud deck
+void draw_clouds() {
+    cloud_top_mat.r = int(cld_r);
+    cloud_top_mat.g = int(cld_g);
+    cloud_top_mat.b = int(cld_b);
+    cloud_top_mat.wireframe = st.wireframe;
+    cloud_bot_mat.r = int(cld_r * 0.80);
+    cloud_bot_mat.g = int(cld_g * 0.78);
+    cloud_bot_mat.b = int(cld_b * 0.84);
+    cloud_bot_mat.wireframe = st.wireframe;
+
+    float span = 420.0;
+    float half_span = span * 0.5;
+    float drift = clock * 4.5;
+    for (CloudPuff p : clouds) {
+        float rx = wrap(p.ox + drift - px + half_span, 0.0, span) - half_span;
+        float rz = wrap(p.oz + drift * 0.35 - pz + half_span, 0.0, span) - half_span;
+        float cy = st.cloud_alt + p.oy;
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx, .y = cy, .z = pz + rz, .sx = p.sx, .sy = p.sy * 0.6, .sz = p.sz},
+            cloud_bot_mat
+        );
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx + 2.0, .y = cy + p.sy * 0.45, .z = pz + rz - 1.5,
+                          .sx = p.sx * 0.72, .sy = p.sy * 0.75, .sz = p.sz * 0.72},
+            cloud_top_mat
+        );
+    }
 }
 
 bool frame(float dt) {
@@ -623,6 +738,7 @@ bool frame(float dt) {
                 if (hud.wants_keyboard(st.show_panel) && ev.key != Key.Escape && ev.key != Key.O) break;
                 switch (ev.key) {
                     case .Escape: return false;
+                    case .F:      look.fancy = !look.fancy;
                     case .V:      st.wireframe = !st.wireframe;
                     case .H:      st.show_hud  = !st.show_hud;
                     case .O:      st.show_panel = !st.show_panel;
@@ -816,9 +932,18 @@ bool frame(float dt) {
         if (!crashed) {
             float dive_rate = (py - prev_py) / max(step_dt, 0.001);
             if (glider.update_rings(step_dt, px, py, pz, yaw, st.cfg)) {
+                look.ring_sparks(px, py, pz, vx, vy, vz, clock);
                 sound.play_ring_chime(glider.ring_combo);
             }
             glider.record_trail(px, py, pz, yaw, pitch, bank);
+            hurry = boost_ratio;
+            wake_wait -= step_dt;
+            float agl = py - ground_here;
+            if (agl < 9.0 && speed > 12.0 && wake_wait <= 0.0) {
+                wake_wait = 0.07;
+                bool over_liquid = terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
+                look.wake(st.cfg.theme, over_liquid, px, ground_here, pz, vx, vz, clock);
+            }
             sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode);
         }
     }
@@ -879,119 +1004,46 @@ bool frame(float dt) {
         };
     }
 
-    g3d.begin(view, cam, int(sky_r), int(sky_g), int(sky_b));
-    g3d.sun(sun_dx, sun_dy, sun_dz, int(sun_r), int(sun_g), int(sun_b), sun_int);
-    g3d.ambient(int(amb_r), int(amb_g), int(amb_b), amb_int);
+    look.update_sky(st.cfg.theme, step_dt) catch (e) { print("could not paint the sky:", e.message); };
+    look.begin_lamps();
+    for (Chunk c : chunks) if (c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
+    look.end_lamps();
+    glider.dress(look.fancy);
 
-    // 1. Night stars (drawn before fog so they stay crisp at any fog distance)
-    if (star_vis > 0.04) {
-        star_mat.r = int(lerp(sky_r, 235.0, star_vis));
-        star_mat.g = int(lerp(sky_g, 242.0, star_vis));
-        star_mat.b = int(lerp(sky_b, 255.0, star_vis));
-        for (StarPt sp : stars) {
-            g3d.draw(
-                star_mesh,
-                g3d.Transform{
-                    .x = cam.x + sp.dx * 270.0,
-                    .y = cam.y + sp.dy * 270.0,
-                    .z = cam.z + sp.dz * 270.0,
-                    .scale = sp.sz,
-                },
-                star_mat
-            );
+    // The same scene for the shadows, for the mirror and for the picture itself
+    if (look.fancy) {
+        look.begin_shadow(cam);
+        draw_solid();
+        g3d.end();
+        if (look.has_mirror(st.cfg.theme)) {
+            look.begin_mirror(cam, st.cfg);
+            draw_sky(cam);
+            draw_solid();
+            draw_covers();
+            draw_clouds();
+            g3d.end();
         }
     }
 
-    // 2. Glowing Sun / Moon disc (also un-fogged so it shines above the horizon)
-    sun_mat.r = int(sun_r);
-    sun_mat.g = int(clamp(sun_g + 25.0, 0.0, 255.0));
-    sun_mat.b = int(clamp(sun_b + 35.0, 0.0, 255.0));
-    g3d.draw(
-        sun_mesh,
-        g3d.Transform{
-            .x = cam.x - sun_dx * 240.0,
-            .y = cam.y - sun_dy * 240.0,
-            .z = cam.z - sun_dz * 240.0,
-            .scale = 1.0,
-        },
-        sun_mat
-    );
-
-    // Enable atmospheric depth fog for terrain, glider, rings, water, and clouds
-    g3d.fog(int(fog_r), int(fog_g), int(fog_b), st.fog_far * 0.42, st.fog_far);
-
-    // 3. 7x7 LOD terrain & themed structure chunks
-    ground_mat.wireframe = st.wireframe;
-    prop_mat.wireframe   = st.wireframe;
-    accent_mat.wireframe = st.wireframe;
-    for (Chunk c : chunks) {
-        g3d.Transform ct = g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0};
-        if (c.mesh != null)        g3d.draw(c.mesh, ct, ground_mat);
-        if (c.prop_mesh != null)   g3d.draw(c.prop_mesh, ct, prop_mat);
-        if (c.accent_mesh != null) g3d.draw(c.accent_mesh, ct, accent_mat);
-    }
-
-    // 4. 3rd-person glider + wingtip trails & Sky Rings
-    if (!crashed && st.chase_cam) {
-        glider.draw_glider(px, py, pz, yaw, pitch, bank, boost_ratio);
-    }
-    glider.draw_rings(clock);
-
-    // 5. Shimmering translucent water (Natural) or glowing molten lava (Industrial)
-    if (terrain.has_water(st.cfg.theme)) {
-        water_mat.r = int(wat_r);
-        water_mat.g = int(wat_g);
-        water_mat.b = int(wat_b);
-        water_mat.wireframe = st.wireframe;
-        float snap_x = floor(px / terrain.TILE) * terrain.TILE + sin(clock * 0.35) * 1.2;
-        float snap_z = floor(pz / terrain.TILE) * terrain.TILE + cos(clock * 0.28) * 1.2;
-        g3d.draw(
-            water_mesh,
-            g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0},
-            water_mat
-        );
-    }
-
-    // Draw explosion FX after water so fireballs, shockwave & smoke stay vivid over lakes too
-    if (crashed) {
-        glider.draw_explosion();
-    }
-
-    // 6. Multi-layer sunlit/shaded drifting cloud deck
-    cloud_top_mat.r = int(cld_r);
-    cloud_top_mat.g = int(cld_g);
-    cloud_top_mat.b = int(cld_b);
-    cloud_top_mat.wireframe = st.wireframe;
-    cloud_bot_mat.r = int(cld_r * 0.80);
-    cloud_bot_mat.g = int(cld_g * 0.78);
-    cloud_bot_mat.b = int(cld_b * 0.84);
-    cloud_bot_mat.wireframe = st.wireframe;
-
-    float span = 420.0;
-    float half_span = span * 0.5;
-    float drift = clock * 4.5;
-    for (CloudPuff p : clouds) {
-        float rx = wrap(p.ox + drift - px + half_span, 0.0, span) - half_span;
-        float rz = wrap(p.oz + drift * 0.35 - pz + half_span, 0.0, span) - half_span;
-        float cy = st.cloud_alt + p.oy;
-        g3d.draw(
-            cloud_mesh,
-            g3d.Transform{.x = px + rx, .y = cy, .z = pz + rz, .sx = p.sx, .sy = p.sy * 0.6, .sz = p.sz},
-            cloud_bot_mat
-        );
-        g3d.draw(
-            cloud_mesh,
-            g3d.Transform{.x = px + rx + 2.0, .y = cy + p.sy * 0.45, .z = pz + rz - 1.5,
-                          .sx = p.sx * 0.72, .sy = p.sy * 0.75, .sz = p.sz * 0.72},
-            cloud_top_mat
-        );
-    }
-
+    g3d.begin(view, cam, int(sky_r), int(sky_g), int(sky_b));
+    draw_sky(cam);
+    draw_solid();
+    draw_covers();
+    draw_liquid();
+    // Explosion after water so fireballs, shockwave & smoke stay vivid over lakes too
+    if (crashed) glider.draw_explosion();
+    draw_glass();
+    draw_clouds();
+    look.weather(st.cfg.theme, st.sky_mode, cam, ground_here, clock);
     g3d.end();
+
+    float heat = clamp(1.0 - (py - st.cfg.water_level - 4.0) / 26.0, 0.0, 1.0);
+    Texture shown = look.finish(view, st.cfg.theme, crashed ? 0.0 : hurry, heat, crashed, clock, step_dt);
 
     set_color(0, 0, 0, 255);
     clear();
-    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    draw_texture(shown, 0, 0, window_width(), window_height());
+    look.draw_frost(st.cfg.theme, py, step_dt);
 
     if (crashed) {
         hud.draw_crash_overlay(crash_cause, final_score, best_score, glider.rings_passed, dist_flown, crash_time);
@@ -1016,17 +1068,13 @@ void shutdown() {
     sound.shutdown();
     glider.shutdown();
     hud.shutdown();
-    if (terrain_tex != null) free_texture(terrain_tex);
-    if (prop_tex != null)    free_texture(prop_tex);
-    if (accent_tex != null)  free_texture(accent_tex);
-    if (water_tex != null)   free_texture(water_tex);
+    look.shutdown();
     if (water_mesh != null)  g3d.free_mesh(water_mesh);
     if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);
     if (sun_mesh != null)    g3d.free_mesh(sun_mesh);
     if (star_mesh != null)   g3d.free_mesh(star_mesh);
     for (Chunk c : chunks) {
-        if (c.mesh != null)        g3d.free_mesh(c.mesh);
-        if (c.prop_mesh != null)   g3d.free_mesh(c.prop_mesh);
-        if (c.accent_mesh != null) g3d.free_mesh(c.accent_mesh);
+        if (c.mesh != null) g3d.free_mesh(c.mesh);
+        for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
     }
 }

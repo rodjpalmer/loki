@@ -6,7 +6,7 @@ Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. 
 - [`sdl:effects`](../API/sdl_effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
 - [`textures.maps`](../API/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
-`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. `examples/speed` is a game that uses them, with shadows: `G` switches.
+`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `examples/speed` (`G` switches) and `examples/noise_fly` (`F` switches), where each of four worlds has its own materials, weather and look.
 
 ## Bumps and Glow
 
@@ -181,7 +181,7 @@ bool frame(float dt) {
 }
 ```
 
-Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height.
+Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `examples/noise_fly` has lakes like that.
 
 For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves.
 

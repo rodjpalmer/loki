@@ -300,6 +300,7 @@ G3D :: struct {
 	around_id:          int,             // its number in core.odin's textures
 	around_strength:    f32,
 	casting:            bool,            // a pass of begin_shadow
+	cuts:               bool,            // a pass of begin_mirror, whose near plane is the mirror
 	shadow:             int,             // of shadows(): gpu.targets index + 1
 	shadow_strength, shadow_soft: f32,
 	to_world:           Mat4,            // from the screen to directions
@@ -645,7 +646,7 @@ g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	g3d.viewproj = proj * view
 	g3d.eye = eye
 	g3d.around = nil
-	g3d.casting, g3d.shadow = false, 0
+	g3d.casting, g3d.cuts, g3d.shadow = false, false, 0
 	g3d.to_world = directions(view, proj)
 	g3d.scene = Scene_UBO{
 		light_dir   = {-0.4, -1, -0.3, 0},
@@ -686,6 +687,7 @@ g3d_mirror :: proc(height: f32) {
 			w := proj[3, 0] * corner.x + proj[3, 1] * corner.y + proj[3, 2] * corner.z + proj[3, 3] * corner.w
 			row := plane * (w / d)
 			proj[2, 0], proj[2, 1], proj[2, 2], proj[2, 3] = row.x, row.y, row.z, row.w
+			g3d.cuts = true
 		}
 	}
 	g3d.view, g3d.proj = view, proj

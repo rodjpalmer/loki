@@ -180,7 +180,7 @@ Pipeline_Kind :: struct {
 @(private)
 Pipeline_Data :: struct {
 	kind:     Pipeline_Kind,
-	variants: [SDL.GPUSampleCount]^SDL.GPUGraphicsPipeline, // made on first use with each sample count
+	variants: [2][SDL.GPUSampleCount]^SDL.GPUGraphicsPipeline, // made on first use with each sample count; the second for mirrors
 	used:     bool,
 }
 
@@ -582,7 +582,11 @@ add_pipeline :: proc(kind: Pipeline_Kind) -> int {
 @(private)
 pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphicsPipeline {
 	p := &gpu.pipelines[id - 1]
-	if p.variants[samples] != nil do return p.variants[samples]
+	// Only a mirror cuts off what is in front of its near plane, which is the
+	// mirror itself. Elsewhere that is flattened onto the near plane, SDL's default.
+	cuts := g3d.active && g3d.cuts
+	made := &p.variants[int(cuts)][samples]
+	if made^ != nil do return made^
 	k := &p.kind
 
 	attrs := make([]SDL.GPUVertexAttribute, len(k.attributes), context.temp_allocator)
@@ -624,6 +628,7 @@ pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphi
 			fill_mode  = SDL.GPUFillMode.LINE if k.wireframe else SDL.GPUFillMode.FILL,
 			cull_mode  = k.cull,
 			front_face = .COUNTER_CLOCKWISE,
+			enable_depth_clip = cuts,
 		},
 		multisample_state = {sample_count = samples},
 		depth_stencil_state = {
@@ -638,8 +643,8 @@ pipeline_variant :: proc(id: int, samples: SDL.GPUSampleCount) -> ^SDL.GPUGraphi
 			has_depth_stencil_target  = true,
 		},
 	}
-	p.variants[samples] = SDL.CreateGPUGraphicsPipeline(state.gpu, info)
-	return p.variants[samples]
+	made^ = SDL.CreateGPUGraphicsPipeline(state.gpu, info)
+	return made^
 }
 
 @(private)
@@ -656,7 +661,7 @@ element_size :: proc(f: SDL.GPUVertexElementFormat) -> u32 {
 @(private)
 free_pipeline :: proc(p: ^Pipeline_Data) {
 	if !p.used do return
-	for v in p.variants {
+	for made in p.variants do for v in made {
 		if v != nil do SDL.ReleaseGPUGraphicsPipeline(state.gpu, v)
 	}
 	delete(p.kind.attributes, runtime.heap_allocator())

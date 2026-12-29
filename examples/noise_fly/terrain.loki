@@ -1,13 +1,11 @@
 // examples/noise_fly/terrain.loki
-// 4-theme endless procedural world generator using std:shiny & loki:texture:
-//   0 = Old School  : flat retro checker floor + geometric plasma/xor pyramids, cubes & monoliths
-//   1 = Natural     : domain-warped canyons, terraced mesas, emerald valleys, lakes, pines & boulders
-//   2 = Industrial  : jagged volcanic iron mountains, molten lava valleys, riveted factories & smokestacks
-//   3 = Cyberpunk   : glowing neon street grid + towering lit-window skyscrapers & circuit billboards
+// 4-theme endless procedural world generator. It makes shapes; look.loki paints them:
+//   0 = Old School  : flat retro checker floor + plasma pyramids, moire cubes, pixel-brick monoliths & neon pillars
+//   1 = Natural     : domain-warped canyons, terraced mesas, emerald valleys, grass, beaches, snow, lakes, pines & boulders
+//   2 = Industrial  : jagged volcanic iron mountains, molten lava valleys, rusty factories & smokestacks
+//   3 = Cyberpunk   : glowing neon street grid + towering skyscrapers, screens & holograms
 
 import "loki:math";
-import "loki:texture";
-import "std:shiny";
 
 const int   GRID      = 7;      // 7x7 chunks = 448x448 world units visible
 const int   HALF_GRID = 3;
@@ -31,6 +29,42 @@ const int PROP_SMOKESTACK = 6;
 const int PROP_SILO       = 7;
 const int PROP_SKYSCRAPER = 8;
 const int PROP_NEON_TOWER = 9;
+
+// What a part of a chunk is made of. look.loki has a skin for each, in each world.
+const int GROUND       = 0;
+const int LIQUID       = 1;
+const int SLOTS        = 11;
+
+const int OLD_PLASMA   = 2;     // pyramids
+const int OLD_XOR      = 3;     // crystals and crowns
+const int OLD_MOIRE    = 4;     // cubes
+const int OLD_BRICKS   = 5;     // monoliths
+const int OLD_GRID     = 6;     // pillars
+
+const int NAT_GRASS    = 2;     // these three lie over the ground, more or less see-through
+const int NAT_SAND     = 3;
+const int NAT_SNOW     = 4;
+const int NAT_BARK     = 5;
+const int NAT_LEAVES   = 6;
+const int NAT_ROCK     = 7;
+
+const int IND_CRUST    = 2;     // over the ground, where the lava has been
+const int IND_HALL     = 3;
+const int IND_ROOF     = 4;
+const int IND_STACK    = 5;
+const int IND_SILO     = 6;
+const int IND_HAZARD   = 7;
+const int IND_PIPES    = 8;
+const int IND_GRATE    = 9;     // with holes
+
+const int CYB_WINDOWS  = 2;
+const int CYB_OFFICES  = 3;
+const int CYB_ARMOR    = 4;
+const int CYB_CIRCUIT  = 5;
+const int CYB_SOLAR    = 6;
+const int CYB_SCREEN   = 7;
+const int CYB_CARBON   = 8;
+const int CYB_HOLOGRAM = 9;     // see-through
 
 struct TerrainConfig {
     int   theme;
@@ -110,6 +144,19 @@ struct PropCol {
     int   kind;              // PROP_*
 }
 
+struct Lamp {                // what lights its surroundings
+    float x, y, z;
+    int   r, g, b;
+    float range;
+    bool  smokes;            // and is a chimney
+}
+
+class Part {
+    int     slot;            // GROUND.. CYB_HOLOGRAM: its material
+    float[] verts;
+    int[]   tris;
+}
+
 class ChunkData {
     int       gx;
     int       gz;
@@ -118,10 +165,8 @@ class ChunkData {
     int       theme;
     float[]   verts;
     int[]     tris;
-    float[]   prop_verts;    // secondary textured structure mesh (plasma / panels / windows)
-    int[]     prop_tris;
-    float[]   accent_verts;  // glowing/accent mesh (xor / hazard / circuits)
-    int[]     accent_tris;
+    Part[]    parts;         // trees, buildings, and what lies over the ground
+    Lamp[]    lamps;
     PropCol[] props;
 }
 
@@ -163,13 +208,6 @@ class MeshAcc {
         this.tris.push(base);
         this.tris.push(base + 1);
         this.tris.push(base + 2);
-    }
-
-    void add_tri(float x0, float y0, float z0,
-                 float x1, float y1, float z1,
-                 float x2, float y2, float z2,
-                 float r, float g, float b) {
-        this.add_tri_uv(x0, y0, z0, 0.5, 0.5, x1, y1, z1, 0.5, 0.5, x2, y2, z2, 0.5, 0.5, r, g, b);
     }
 
     // Adds a CCW quad with explicit outward normal and UVs (p0->p1->p2->p3).
@@ -283,26 +321,77 @@ class MeshAcc {
         float x1 = cx;       float z1 = cz + rad;
         float x2 = cx + rad; float z2 = cz;
         float x3 = cx;       float z3 = cz - rad;
-        this.add_tri(x0, base_y, z0,  x1, base_y, z1,  cx, ty, cz,  r * 0.92, g * 0.92, b * 0.92);
-        this.add_tri(x1, base_y, z1,  x2, base_y, z2,  cx, ty, cz,  r * 1.00, g * 1.00, b * 1.00);
-        this.add_tri(x2, base_y, z2,  x3, base_y, z3,  cx, ty, cz,  r * 0.88, g * 0.88, b * 0.88);
-        this.add_tri(x3, base_y, z3,  x0, base_y, z0,  cx, ty, cz,  r * 0.80, g * 0.80, b * 0.80);
+        this.add_tri_uv(x0, base_y, z0, 0.0, 1.0,  x1, base_y, z1, 1.0, 1.0,  cx, ty, cz, 0.5, 0.0,  r * 0.92, g * 0.92, b * 0.92);
+        this.add_tri_uv(x1, base_y, z1, 0.0, 1.0,  x2, base_y, z2, 1.0, 1.0,  cx, ty, cz, 0.5, 0.0,  r * 1.00, g * 1.00, b * 1.00);
+        this.add_tri_uv(x2, base_y, z2, 0.0, 1.0,  x3, base_y, z3, 1.0, 1.0,  cx, ty, cz, 0.5, 0.0,  r * 0.88, g * 0.88, b * 0.88);
+        this.add_tri_uv(x3, base_y, z3, 0.0, 1.0,  x0, base_y, z0, 1.0, 1.0,  cx, ty, cz, 0.5, 0.0,  r * 0.80, g * 0.80, b * 0.80);
     }
 
-    // Adds a low-poly pine tree (trunk + 2 foliage tiers = 12 triangles total).
-    void add_pine(float cx, float cy, float cz, float scale, float shade) {
-        float tr = 0.24 * scale;
-        float th = 1.6  * scale;
-        this.add_cone4(cx, cy - 0.3, cz, tr * 1.6, th + 0.8, 0.32 * shade, 0.22 * shade, 0.14 * shade);
-        this.add_cone4(cx, cy + th * 0.65, cz, 1.45 * scale, 2.8 * scale, 0.11 * shade, 0.31 * shade, 0.14 * shade);
-        this.add_cone4(cx, cy + th * 1.45, cz, 1.05 * scale, 2.4 * scale, 0.14 * shade, 0.38 * shade, 0.17 * shade);
+}
+
+// Adds a low-poly pine tree (trunk + 2 foliage tiers = 12 triangles total).
+// `snow`, 0 to 1, whitens it.
+void add_pine(Pile p, float cx, float cy, float cz, float scale, float shade, float snow) {
+    float tr = 0.24 * scale;
+    float th = 1.6  * scale;
+    float r = lerp(0.42, 1.9, snow) * shade;
+    float g = lerp(0.62, 1.4, snow) * shade;
+    float b = lerp(0.70, 3.2, snow) * shade;
+    MeshAcc leaves = p.of(NAT_LEAVES);
+    p.of(NAT_BARK).add_cone4(cx, cy - 0.3, cz, tr * 1.6, th + 0.8, shade, shade, shade);
+    leaves.add_cone4(cx, cy + th * 0.65, cz, 1.45 * scale, 2.8 * scale, r, g, b);
+    leaves.add_cone4(cx, cy + th * 1.45, cz, 1.05 * scale, 2.4 * scale, r * 1.2, g * 1.2, b * 1.2);
+}
+
+// One MeshAcc for each material, so that a chunk is one draw call for each of them.
+class Pile {
+    MeshAcc[] by_slot;
+
+    MeshAcc of(int slot) {
+        while (this.by_slot.len <= slot) this.by_slot.push(MeshAcc{});
+        return this.by_slot[slot];
     }
 
-    // Adds a low-poly angular granite boulder (4 triangles).
-    void add_boulder(float cx, float cy, float cz, float rad, float h,
-                     float r, float g, float b) {
-        this.add_cone4(cx, cy - 0.35, cz, rad, h, r, g, b);
+    Part[] parts() {
+        Part[] out;
+        for (int i = 0; i < this.by_slot.len; i++) {
+            MeshAcc m = this.by_slot[i];
+            if (m.tris.len > 0) out.push(Part{ .slot = i, .verts = m.verts, .tris = m.tris });
+        }
+        return out;
     }
+}
+
+// The same ground again, but only as much of it as `weights` says at each corner:
+// drawn over the ground in another material, the two blend into each other.
+// `tints` has three numbers a corner.
+Part[] add_cover(Part[] parts, int slot, float[] ground, float[] weights, float[] tints, int n, float repeat) {
+    int[] tris;
+    for (int j = 0; j < n; j++) {
+        for (int i = 0; i < n; i++) {
+            int a = j * (n + 1) + i;
+            int b = a + 1;
+            int c = a + n + 1;
+            int d = c + 1;
+            if (weights[a] + weights[b] + weights[c] + weights[d] < 0.04) continue;
+            tris.push(a); tris.push(d); tris.push(b);
+            tris.push(a); tris.push(c); tris.push(d);
+        }
+    }
+    if (tris.len == 0) return parts;
+    float[] verts = make(float[], ground.len);
+    for (int k = 0; k < weights.len; k++) {
+        int o = k * 12;
+        for (int e = 0; e < 6; e++) verts[o + e] = ground[o + e];
+        verts[o + 6]  = ground[o + 6] * repeat;
+        verts[o + 7]  = ground[o + 7] * repeat;
+        verts[o + 8]  = tints[k * 3];
+        verts[o + 9]  = tints[k * 3 + 1];
+        verts[o + 10] = tints[k * 3 + 2];
+        verts[o + 11] = weights[k];
+    }
+    parts.push(Part{ .slot = slot, .verts = verts, .tris = tris });
+    return parts;
 }
 
 // ---------------------------------------------------------------------------
@@ -375,59 +464,6 @@ string biome_label(float x, float z, float h, TerrainConfig cfg) {
 }
 
 // ---------------------------------------------------------------------------
-// Procedural tileable texture recipes per world theme (via std:shiny)
-// ---------------------------------------------------------------------------
-
-texture.Recipe ground_detail() {
-    return texture.Recipe{ .seed = 4242, .relief = 1.1, .layers = [
-        shiny.clouded(6, [0xC4C4C4, 0xF4F4F4, 0xFFFFFF]) with { height = 0.05 },
-        texture.Layer{ .pattern = .Ridged, .across = 14, .octaves = 4, .low = 0.45, .high = 1, .colors = [0x8C8C8C], .amount = 0.55, .height = -0.03 },
-        texture.Layer{ .pattern = .Billow, .across = 40, .octaves = 3, .colors = [0x9A9A9A, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.015 },
-        shiny.speckled(256, 0.18),
-    ] };
-}
-
-texture.Recipe water_detail() {
-    return texture.Recipe{ .seed = 8801, .relief = 0.6, .layers = [
-        shiny.clouded(4, [0xA8CAE0, 0xD0E8F6]) with { height = 0.05 },
-        texture.Layer{ .pattern = .Waves, .across = 2, .down = 9, .warp = 1.4, .warp_across = 4, .colors = [0x98C0DC, 0xE8F6FF], .amount = 0.4, .height = 0.03 },
-        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.02, .soft = 0.3, .warp = 0.9, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.55 },
-    ] };
-}
-
-texture.Recipe ground_recipe(int theme, int seed) {
-    switch (theme) {
-        case THEME_OLDSCHOOL:  return shiny.checker(8, 0xE4DCFA, 0x1E1638);
-        case THEME_INDUSTRIAL: return shiny.stone(seed);
-        case THEME_CYBERPUNK:  return shiny.neon_grid(0xFF2CC8, 0x0A0518, 8);
-    }
-    return ground_detail();
-}
-
-texture.Recipe prop_recipe(int theme, int seed) {
-    switch (theme) {
-        case THEME_OLDSCHOOL:  return shiny.plasma();
-        case THEME_INDUSTRIAL: return shiny.panels(seed, 3, 0x7A828E);
-        case THEME_CYBERPUNK:  return shiny.windows(seed, 8, 16);
-    }
-    return shiny.stone(seed);
-}
-
-texture.Recipe accent_recipe(int theme, int seed) {
-    switch (theme) {
-        case THEME_OLDSCHOOL:  return shiny.xor();
-        case THEME_INDUSTRIAL: return shiny.hazard(seed, 4);
-        case THEME_CYBERPUNK:  return shiny.circuits(seed, 0x30F4D0);
-    }
-    return shiny.dithered();
-}
-
-texture.Recipe liquid_recipe(int theme, int seed) {
-    if (theme == THEME_INDUSTRIAL) return shiny.lava(seed);
-    return water_detail();
-}
-
-// ---------------------------------------------------------------------------
 // Shared grid index generator & hash helpers
 // ---------------------------------------------------------------------------
 
@@ -491,9 +527,9 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
     float[] verts = make_flat_verts(RES_FLAT, 4.0, 1.0, 1.0, 1.0);
     int[]   tris  = make_grid_tris(RES_FLAT);
 
-    MeshAcc   prop_acc   = MeshAcc{};
-    MeshAcc   accent_acc = MeshAcc{};
+    Pile      pile = Pile{};
     PropCol[] props;
+    Lamp[]    lamps;
 
     float ox = float(gx) * TILE;
     float oz = float(gz) * TILE;
@@ -519,9 +555,10 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 // Giant retro plasma pyramid + glowing XOR floating apex crystal
                 float rad = 7.5 + float(hval % 55) / 10.0;
                 float ph  = (14.0 + float((hval / 19) % 20)) * hs;
-                prop_acc.add_pyramid(lx, 0.0, lz, rad, ph, 14.0, 1.0, 1.0, 1.0);
+                pile.of(OLD_PLASMA).add_pyramid(lx, 0.0, lz, rad, ph, 14.0, 1.0, 1.0, 1.0);
                 if (lod == 0) {
-                    accent_acc.add_octahedron(lx, ph + 3.5, lz, 2.2, 3.0, 1.0, 1.0, 1.0);
+                    pile.of(OLD_XOR).add_octahedron(lx, ph + 3.5, lz, 2.2, 3.0, 1.0, 1.0, 1.0);
+                    lamps.push(Lamp{ .x = ox + lx, .y = ph + 3.5, .z = oz + lz, .r = 255, .g = 150, .b = 70, .range = 26.0 });
                     props.push(PropCol{.x = ox + lx, .y = 0.0, .z = oz + lz, .hx = rad, .hz = rad, .h = ph + 5.0, .kind = PROP_PYRAMID});
                 }
             } else if (shape == 1) {
@@ -529,9 +566,9 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 float sz = (8.0 + float(hval % 70) / 10.0);
                 float sy = sz * (0.85 + 0.35 * hs);
                 float base_y = ((hval / 3) % 3 == 0) ? 5.0 : 0.0;
-                prop_acc.add_box(lx, base_y, lz, sz, sy, sz, 10.0, 10.0, 1.0, 1.0, 1.0);
+                pile.of(OLD_MOIRE).add_box(lx, base_y, lz, sz, sy, sz, 9.0, 9.0, 1.0, 1.0, 1.0);
                 if (base_y > 0.1) {
-                    accent_acc.add_box(lx, 0.0, lz, sz * 0.4, base_y, sz * 0.4, 6.0, 6.0, 1.0, 1.0, 1.0);
+                    pile.of(OLD_XOR).add_box(lx, 0.0, lz, sz * 0.4, base_y, sz * 0.4, 6.0, 6.0, 1.0, 1.0, 1.0);
                 }
                 if (lod == 0) {
                     props.push(PropCol{.x = ox + lx, .y = base_y, .z = oz + lz, .hx = sz * 0.5, .hz = sz * 0.5, .h = sy, .kind = PROP_CUBE});
@@ -540,8 +577,8 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 // Towering monolith obelisk with glowing XOR crown
                 float w  = 4.2 + float(hval % 35) / 10.0;
                 float mh = (20.0 + float((hval / 23) % 24)) * hs;
-                prop_acc.add_box(lx, 0.0, lz, w, mh, w, 8.0, 12.0, 1.0, 1.0, 1.0);
-                accent_acc.add_pyramid(lx, mh, lz, w * 0.55, w * 1.1, 6.0, 1.0, 1.0, 1.0);
+                pile.of(OLD_BRICKS).add_box(lx, 0.0, lz, w, mh, w, 8.0, 12.0, 1.0, 1.0, 1.0);
+                pile.of(OLD_XOR).add_pyramid(lx, mh, lz, w * 0.55, w * 1.1, 6.0, 1.0, 1.0, 1.0);
                 if (lod == 0) {
                     props.push(PropCol{.x = ox + lx, .y = 0.0, .z = oz + lz, .hx = w * 0.5, .hz = w * 0.5, .h = mh + w, .kind = PROP_MONOLITH});
                 }
@@ -549,9 +586,10 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 // Octagonal geometric pillar + floating XOR octahedron
                 float rad = 3.2 + float(hval % 28) / 10.0;
                 float ph  = (15.0 + float((hval / 17) % 20)) * hs;
-                prop_acc.add_oct_prism(lx, 0.0, lz, rad, ph, 10.0, 10.0, 1.0, 1.0, 1.0);
-                accent_acc.add_octahedron(lx, ph + 4.5, lz, rad * 0.85, 3.6, 1.0, 1.0, 1.0);
+                pile.of(OLD_GRID).add_oct_prism(lx, 0.0, lz, rad, ph, 10.0, 10.0, 1.0, 1.0, 1.0);
+                pile.of(OLD_XOR).add_octahedron(lx, ph + 4.5, lz, rad * 0.85, 3.6, 1.0, 1.0, 1.0);
                 if (lod == 0) {
+                    lamps.push(Lamp{ .x = ox + lx, .y = ph + 4.5, .z = oz + lz, .r = 90, .g = 210, .b = 255, .range = 26.0 });
                     props.push(PropCol{.x = ox + lx, .y = 0.0, .z = oz + lz, .hx = rad, .hz = rad, .h = ph + 7.0, .kind = PROP_MONOLITH});
                 }
             }
@@ -561,9 +599,7 @@ ChunkData build_oldschool_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
     return ChunkData{
         .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_OLDSCHOOL,
         .verts = verts, .tris = tris,
-        .prop_verts = prop_acc.verts, .prop_tris = prop_acc.tris,
-        .accent_verts = accent_acc.verts, .accent_tris = accent_acc.tris,
-        .props = props,
+        .parts = pile.parts(), .lamps = lamps, .props = props,
     };
 }
 
@@ -575,9 +611,9 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
     float[] verts = make_flat_verts(RES_FLAT, 4.0, 1.0, 1.0, 1.0);
     int[]   tris  = make_grid_tris(RES_FLAT);
 
-    MeshAcc   prop_acc   = MeshAcc{};
-    MeshAcc   accent_acc = MeshAcc{};
+    Pile      pile = Pile{};
     PropCol[] props;
+    Lamp[]    lamps;
 
     float ox = float(gx) * TILE;
     float oz = float(gz) * TILE;
@@ -609,15 +645,21 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
             float tr = 0.88 + float(hval % 12) / 100.0;
             float tg = 0.90 + float((hval / 5) % 10) / 100.0;
             float tb = 0.96 + float((hval / 9) % 4) / 100.0;
-            prop_acc.add_box(lx, 0.0, lz, bw, bh, bd, 11.0, 16.0, tr, tg, tb);
+            // Lit rooms in two styles, and now and then an armoured block of some corporation
+            int style = (hval / 37) % 5;
+            MeshAcc walls = pile.of((style == 0) ? CYB_ARMOR : ((style < 3) ? CYB_WINDOWS : CYB_OFFICES));
+            walls.add_box(lx, 0.0, lz, bw, bh, bd, 11.0, 16.0, tr, tg, tb);
+            pile.of(CYB_CARBON).add_box(lx, 0.0, lz, bw + 1.0, 2.2, bd + 1.0, 4.0, 4.0, 1.0, 1.0, 1.0);
 
             float top_h = bh;
             // Stepped upper tower tier on taller skyscrapers
             if (bh > 28.0) {
                 float uh = bh * 0.28;
-                prop_acc.add_box(lx, bh, lz, bw * 0.62, uh, bd * 0.62, 11.0, 16.0, tr, tg, tb);
+                walls.add_box(lx, bh, lz, bw * 0.62, uh, bd * 0.62, 11.0, 16.0, tr, tg, tb);
                 top_h = bh + uh;
             }
+            // The roof you look down on: solar cells
+            pile.of(CYB_SOLAR).add_box(lx, bh, lz, bw * 0.94, 0.25, bd * 0.94, 6.0, 6.0, 1.0, 1.0, 1.0);
 
             // Glowing circuit/neon rooftop trim & billboards
             int neon_pick = (hval / 23) % 3;
@@ -626,24 +668,32 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
             float nb = (neon_pick == 0) ? 0.92 : ((neon_pick == 1) ? 0.86 : 1.00);
 
             // Neon crown rim around roof edge
-            accent_acc.add_box(lx, top_h, lz, bw * ((bh > 28.0) ? 0.66 : 1.03), 0.75,
+            MeshAcc neon = pile.of(CYB_CIRCUIT);
+            neon.add_box(lx, top_h, lz, bw * ((bh > 28.0) ? 0.66 : 1.03), 0.75,
                                bd * ((bh > 28.0) ? 0.66 : 1.03), 8.0, 4.0, nr, ng, nb);
 
             if (lod == 0) {
                 // Rooftop glowing billboard or spire on select towers
                 if ((hval % 3) == 0) {
                     float sign_h = 5.5 + float(hval % 30) / 10.0;
-                    accent_acc.add_box(lx, top_h + 0.75, lz, bw * 0.58, sign_h, 0.9, 6.0, 6.0, nr, ng, nb);
+                    pile.of(CYB_SCREEN).add_box(lx, top_h + 0.75, lz, bw * 0.58, sign_h, 0.9, 6.0, 6.0, nr + 0.3, ng + 0.3, nb + 0.3);
                     props.push(PropCol{
                         .x = ox + lx, .y = top_h, .z = oz + lz,
                         .hx = bw * 0.32, .hz = 0.8, .h = sign_h + 0.8, .kind = PROP_NEON_TOWER,
                     });
                 } else if (bh > 32.0) {
-                    accent_acc.add_box(lx, top_h + 0.75, lz, 0.7, 9.0, 0.7, 4.0, 6.0, nr, ng, nb);
+                    neon.add_box(lx, top_h + 0.75, lz, 0.7, 9.0, 0.7, 4.0, 6.0, nr, ng, nb);
+                } else {
+                    // An advertisement made of light, floating over the roof
+                    pile.of(CYB_HOLOGRAM).add_octahedron(lx, top_h + 6.0, lz, 3.0, 4.2, nr + 0.2, ng + 0.2, nb + 0.2);
                 }
 
                 // Vertical glowing neon light strip on one side
-                accent_acc.add_box(lx + bw * 0.5 + 0.15, 2.0, lz, 0.35, bh - 3.0, 1.1, 4.0, 12.0, nr, ng, nb);
+                neon.add_box(lx + bw * 0.5 + 0.15, 2.0, lz, 0.35, bh - 3.0, 1.1, 4.0, 12.0, nr, ng, nb);
+                lamps.push(Lamp{
+                    .x = ox + lx + bw * 0.5 + 2.2, .y = 9.0, .z = oz + lz,
+                    .r = int(nr * 255.0), .g = int(ng * 235.0), .b = int(nb * 255.0), .range = 30.0,
+                });
 
                 props.push(PropCol{
                     .x = ox + lx, .y = 0.0, .z = oz + lz,
@@ -656,9 +706,7 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
     return ChunkData{
         .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_CYBERPUNK,
         .verts = verts, .tris = tris,
-        .prop_verts = prop_acc.verts, .prop_tris = prop_acc.tris,
-        .accent_verts = accent_acc.verts, .accent_tris = accent_acc.tris,
-        .props = props,
+        .parts = pile.parts(), .lamps = lamps, .props = props,
     };
 }
 
@@ -706,6 +754,14 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
     int     vo     = 0;
     float   wl     = cfg.water_level;
     float   hs     = max(cfg.height_scale, 0.25);
+
+    // How much of each cover lies on each corner: crust, or grass, sand and snow
+    float[] cover1 = make(float[], vcount);
+    float[] cover2 = make(float[], vcount);
+    float[] cover3 = make(float[], vcount);
+    float[] tint1  = make(float[], vcount * 3);
+    float[] plain  = make(float[], vcount * 3);
+    int     vi     = 0;
 
     for (int j = 0; j <= n; j++) {
         float lz    = -half + step * float(j);
@@ -756,6 +812,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 r = lerp(r, 0.78, scorch * 0.75);
                 g = lerp(g, 0.26, scorch * 0.75);
                 b = lerp(b, 0.08, scorch * 0.75);
+                cover1[vi] = clamp(1.0 - (h - wl) * 0.17, 0.0, 1.0);
 
                 // Ashy volcanic summit peaks
                 float ash = clamp((hn - 26.0) * 0.10 - slope * 0.5, 0.0, 1.0);
@@ -795,6 +852,15 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 r = lerp(r, 0.94, snow);
                 g = lerp(g, 0.96, snow);
                 b = lerp(b, 1.00, snow);
+
+                float dry = clamp((h - wl - 0.4) * 0.9, 0.0, 1.0);
+                cover1[vi] = clamp((m - 0.40) * 5.0, 0.0, 1.0) * dry * (1.0 - beach) * (1.0 - clamp(cliff * 1.4, 0.0, 1.0)) * (1.0 - snow);
+                cover2[vi] = beach * 0.9;
+                cover3[vi] = clamp(snow * 1.3, 0.0, 1.0);
+                // drier grass is yellower, higher up it is darker
+                tint1[vi * 3]     = lerp(1.25, 0.72, m) - pine * 0.18 + rk * 0.15;
+                tint1[vi * 3 + 1] = lerp(0.95, 0.84, m) - pine * 0.16 + rk * 0.12;
+                tint1[vi * 3 + 2] = 0.72 + rk * 0.10;
             }
 
             verts[vo]      = -half + step * float(i);
@@ -810,14 +876,17 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
             verts[vo + 10] = clamp(b * cavity, 0.0, 1.0);
             verts[vo + 11] = 1.0;
             vo += 12;
+            if (ind) { tint1[vi * 3] = 1.0; tint1[vi * 3 + 1] = 1.0; tint1[vi * 3 + 2] = 1.0; }
+            plain[vi * 3] = cavity; plain[vi * 3 + 1] = cavity; plain[vi * 3 + 2] = cavity;
+            vi += 1;
         }
     }
 
     // Industrial theme: build factories, smokestacks & silos into the mountains!
     if (ind) {
-        MeshAcc   prop_acc   = MeshAcc{};
-        MeshAcc   accent_acc = MeshAcc{};
+        Pile      pile = Pile{};
         PropCol[] props;
+        Lamp[]    lamps;
 
         int fac_thresh = int(clamp(cfg.tree_density * 48000.0, 10000.0, 62000.0));
         // 2x2 quadrants per 64x64 chunk: perch each factory on a dry mountain ledge above the lava!
@@ -851,21 +920,29 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float foundation = 8.0; // sinks into mountainside so it never floats
 
                 // Main riveted steel factory hall
-                prop_acc.add_box(lx, h - foundation, lz, fw, fh + foundation, fd, 8.0, 8.0, 0.92, 0.90, 0.88);
+                pile.of(IND_HALL).add_box(lx, h - foundation, lz, fw, fh + foundation, fd, 8.0, 8.0, 0.92, 0.90, 0.88);
                 // Stepped refinery roof shed
-                prop_acc.add_box(lx - fw * 0.15, h + fh, lz, fw * 0.55, fh * 0.42, fd * 0.72, 8.0, 8.0, 0.84, 0.82, 0.80);
+                pile.of(IND_ROOF).add_box(lx, h + fh, lz, fw, 0.2, fd, 5.0, 5.0, 1.3, 1.3, 1.25);
+                pile.of(IND_ROOF).add_box(lx - fw * 0.15, h + fh, lz, fw * 0.55, fh * 0.42, fd * 0.72, 5.0, 5.0, 1.1, 1.08, 1.05);
+                // Machinery along one wall, and a catwalk of steel grating around the hall
+                pile.of(IND_PIPES).add_box(lx, h - 3.0, lz + fd * 0.5 + 0.5, fw * 0.8, fh * 0.6 + 3.0, 1.0, 5.0, 5.0, 1.2, 1.1, 1.0);
+                pile.of(IND_GRATE).add_box(lx, h + fh - 2.2, lz, fw + 3.4, 0.15, fd + 3.4, 4.0, 4.0, 1.4, 1.3, 1.2);
                 // Hazard-striped perimeter trim band
-                accent_acc.add_box(lx, h + fh - 1.1, lz, fw + 0.35, 1.1, fd + 0.35, 6.0, 2.5, 1.0, 0.95, 0.85);
+                pile.of(IND_HAZARD).add_box(lx, h + fh - 1.1, lz, fw + 0.35, 1.1, fd + 0.35, 6.0, 2.5, 1.0, 0.95, 0.85);
 
                 // Tall twin smokestacks rising above the factory
                 float st_h = 15.0 + float((hval / 23) % 12);
                 float st_x = lx + fw * 0.30;
                 float st_z = lz - fd * 0.22;
-                prop_acc.add_oct_prism(st_x, h + fh * 0.5, st_z, 1.35, st_h, 6.0, 8.0, 0.72, 0.68, 0.66);
+                pile.of(IND_STACK).add_oct_prism(st_x, h + fh * 0.5, st_z, 1.35, st_h, 4.24, 5.0, 0.9, 0.85, 0.82);
                 // Glowing furnace rim on smokestack
-                accent_acc.add_box(st_x, h + fh * 0.5 + st_h - 0.9, st_z, 3.0, 0.9, 3.0, 4.0, 2.0, 1.0, 0.48, 0.16);
+                pile.of(IND_HAZARD).add_box(st_x, h + fh * 0.5 + st_h - 0.9, st_z, 3.0, 0.9, 3.0, 4.0, 2.0, 1.0, 0.48, 0.16);
 
                 if (lod == 0) {
+                    lamps.push(Lamp{
+                        .x = ox + st_x, .y = h + fh * 0.5 + st_h + 0.5, .z = oz + st_z,
+                        .r = 255, .g = 120, .b = 40, .range = 26.0, .smokes = true,
+                    });
                     props.push(PropCol{.x = ox + lx, .y = h - 2.0, .z = oz + lz, .hx = fw * 0.5, .hz = fd * 0.5, .h = fh * 1.38 + 2.0, .kind = PROP_FACTORY});
                     props.push(PropCol{.x = ox + st_x, .y = h + fh * 0.5, .z = oz + st_z, .hx = 1.45, .hz = 1.45, .h = st_h, .kind = PROP_SMOKESTACK});
 
@@ -874,42 +951,41 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                         float silo_x = lx - fw * 0.5 - 3.0;
                         float silo_r = 2.6 + float(hval % 12) / 10.0;
                         float silo_h = 8.5 + float((hval / 13) % 50) / 10.0;
-                        prop_acc.add_oct_prism(silo_x, h - 5.0, lz, silo_r, silo_h + 5.0, 6.0, 6.0, 0.85, 0.78, 0.74);
-                        accent_acc.add_box(silo_x, h + silo_h * 0.5, lz, silo_r * 2.1, 0.9, silo_r * 2.1, 5.0, 2.0, 1.0, 0.92, 0.80);
+                        pile.of(IND_SILO).add_oct_prism(silo_x, h - 5.0, lz, silo_r, silo_h + 5.0, 6.0, 6.0, 0.85, 0.78, 0.74);
+                        pile.of(IND_HAZARD).add_box(silo_x, h + silo_h * 0.5, lz, silo_r * 2.1, 0.9, silo_r * 2.1, 5.0, 2.0, 1.0, 0.92, 0.80);
                         props.push(PropCol{.x = ox + silo_x, .y = h - 2.0, .z = oz + lz, .hx = silo_r, .hz = silo_r, .h = silo_h + 2.0, .kind = PROP_SILO});
                     } else {
                         float st2_x = st_x;
                         float st2_z = lz + fd * 0.24;
                         float st2_h = st_h * 0.82;
-                        prop_acc.add_oct_prism(st2_x, h + fh * 0.5, st2_z, 1.2, st2_h, 6.0, 8.0, 0.70, 0.66, 0.64);
-                        accent_acc.add_box(st2_x, h + fh * 0.5 + st2_h - 0.8, st2_z, 2.7, 0.8, 2.7, 4.0, 2.0, 1.0, 0.48, 0.16);
+                        pile.of(IND_STACK).add_oct_prism(st2_x, h + fh * 0.5, st2_z, 1.2, st2_h, 3.77, 5.0, 0.86, 0.82, 0.80);
+                        pile.of(IND_HAZARD).add_box(st2_x, h + fh * 0.5 + st2_h - 0.8, st2_z, 2.7, 0.8, 2.7, 4.0, 2.0, 1.0, 0.48, 0.16);
                         props.push(PropCol{.x = ox + st2_x, .y = h + fh * 0.5, .z = oz + st2_z, .hx = 1.3, .hz = 1.3, .h = st2_h, .kind = PROP_SMOKESTACK});
                     }
                 }
             }
         }
 
+        Part[] parts = pile.parts();
+        parts = add_cover(parts, IND_CRUST, verts, cover1, tint1, n, 2.0);
         return ChunkData{
             .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_INDUSTRIAL,
-            .verts = verts,
-            .prop_verts = prop_acc.verts, .prop_tris = prop_acc.tris,
-            .accent_verts = accent_acc.verts, .accent_tris = accent_acc.tris,
-            .props = props,
+            .verts = verts, .parts = parts, .lamps = lamps, .props = props,
         };
     }
 
-    // Natural outer LOD chunks return pure grid vertices (reusing shared_tris_lo on main thread).
+    // Grass, beaches and snow over the rock
+    Part[] covers;
+    covers = add_cover(covers, NAT_GRASS, verts, cover1, tint1, n, 3.0);
+    covers = add_cover(covers, NAT_SAND,  verts, cover2, plain, n, 2.0);
+    covers = add_cover(covers, NAT_SNOW,  verts, cover3, plain, n, 1.0);
+
+    // Pines and boulders stand only on the chunks nearby
     if (lod != 0 || cfg.tree_density <= 0.02) {
-        return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_NATURAL, .verts = verts};
+        return ChunkData{.gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_NATURAL, .verts = verts, .parts = covers};
     }
 
-    // Natural high-LOD inner chunks bake low-poly pine trees & granite boulders straight
-    // into the same chunk mesh -> zero extra draw calls!
-    MeshAcc acc = MeshAcc{
-        .verts  = verts,
-        .tris   = make_grid_tris(n),
-        .vcount = vcount,
-    };
+    Pile      pile = Pile{};
     PropCol[] props;
 
     int tree_thresh = int(clamp(cfg.tree_density * 21000.0, 0.0, 42000.0));
@@ -935,7 +1011,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
             if (hval < tree_thresh && m > 0.34 && slope < 0.36 && hn < 22.5) {
                 float sc = 0.78 + float(hval % 500) / 700.0;
                 float sh = 0.82 + float((hval / 7) % 36) / 100.0;
-                acc.add_pine(lx + jx, h - 0.15, lz + jz, sc, sh);
+                add_pine(pile, lx + jx, h - 0.15, lz + jz, sc, sh, clamp((hn - 15.0) * 0.12, 0.0, 0.8));
                 props.push(PropCol{
                     .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
                     .hx = 1.35 * sc, .hz = 1.35 * sc, .h = 4.65 * sc, .kind = PROP_PINE,
@@ -946,7 +1022,7 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
                 float cr  = lerp(0.58, 0.44, m);
                 float cg  = lerp(0.38, 0.44, m);
                 float cb  = lerp(0.28, 0.46, m);
-                acc.add_boulder(lx + jx, h - 0.15, lz + jz, rad, bh, cr, cg, cb);
+                pile.of(NAT_ROCK).add_cone4(lx + jx, h - 0.5, lz + jz, rad, bh, cr * 1.8, cg * 1.8, cb * 1.8);
                 props.push(PropCol{
                     .x = ox + lx + jx, .y = h - 0.15, .z = oz + lz + jz,
                     .hx = rad * 0.9, .hz = rad * 0.9, .h = bh, .kind = PROP_BOULDER,
@@ -955,9 +1031,11 @@ ChunkData build_chunk(int gx, int gz, int lod, int gen_id, TerrainConfig cfg) {
         }
     }
 
+    Part[] parts = pile.parts();
+    for (Part c : covers) parts.push(c);        // after what is solid
     return ChunkData{
         .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = THEME_NATURAL,
-        .verts = acc.verts, .tris = acc.tris, .props = props,
+        .verts = verts, .parts = parts, .props = props,
     };
 }
 

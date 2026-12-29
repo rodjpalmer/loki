@@ -10,6 +10,7 @@ import "loki:ui_sdl";
 import "terrain";
 import "glider";
 import "sound";
+import "look";
 
 const int   MAP_CELLS = 24;
 const int   MAP_PX    = 96;     // 24 * 4 px canvas
@@ -325,7 +326,7 @@ void draw_aviator_hud(
     draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
 
     // 8. Bottom controls hint
-    string ctrl = "WASD fly | Shift boost | Space brake | G world | Tab cam | O tuning | R rings | U auto | T sky | M music";
+    string ctrl = "WASD fly | Shift boost | Space brake | G world | F effects | Tab cam | O tuning | R rings | U auto | T sky | M music";
     float cw = float(char_count(ctrl) * 8 + 24);
     set_color(10, 14, 22, 140);
     fill_rounded_rect(cx - cw * 0.5, wh - 34.0, cw, 24.0, 6.0);
@@ -400,6 +401,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
             glider.rings_enabled = ui_ctx.toggle("Sky Rings Mode (R)", glider.rings_enabled);
             sound.audio_enabled  = ui_ctx.toggle("Wind & SFX Audio", sound.audio_enabled);
             sound.music_enabled  = ui_ctx.toggle("Music Soundtrack (M)", sound.music_enabled);
+            look.fancy           = ui_ctx.toggle("Effects (F)", look.fancy);
             st.wireframe         = ui_ctx.toggle("Wireframe (V)", st.wireframe);
         }
         ui_ctx.end_window();

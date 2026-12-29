@@ -10,6 +10,7 @@ A game can make its textures when it starts, and ship without image files. Three
 
 - `examples/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
 - `examples/daft` puts 16 tiles for its blocks together in one atlas.
+- `examples/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators.
 - `examples/speed` has nearly white textures for its track and ships, and colours them in the meshes.
 - `examples/sdl/game.loki` draws round planets with an `Alpha` layer, and tints them.
 
@@ -100,12 +101,13 @@ texture.Recipe floor_of(int level) {
 
 `shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
 
-You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), or pick recipes dynamically by category (`oldschool`, `natural`, `built`, `industrial`, `cyberpunk`, `decals`):
+You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
 
 ```c
 texture.Recipe ruin = shiny.bricks(4) |> shiny.mossy(0.45) |> shiny.wet(0.3);
 texture.Recipe hull = shiny.diamond_plate(2) |> shiny.rusted(0.4);
-texture.Recipe tile = shiny.pick("cyberpunk", level_seed);
+texture.Recipe tile = shiny.pick("armor", level_seed);
+shiny.BiomeSet des  = shiny.biome("desert", 42); // des.ground, des.cliff, des.detail, des.liquid
 ```
 
 ## In 3D

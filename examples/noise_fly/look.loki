@@ -1,0 +1,527 @@
+// examples/noise_fly/look.loki
+// What the four worlds look like: their materials, painted by std:shiny, and
+// the effects - bumps, glow, mirrors, shadows, weather, smoke and bloom.
+// terrain.loki says what shape things have, fly.loki when they are drawn.
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:textures";
+import "sdl:effects";
+import "loki:texture";
+import "loki:math";
+import "std:shiny";
+import "terrain";
+
+// With effects, or only what g3d does by itself, for slow machines. F switches.
+bool fancy = true;
+
+// ---------------------------------------------------------------------------
+// Skins: every material twice, with and without the effects
+// ---------------------------------------------------------------------------
+
+struct Spec {
+    texture.Recipe recipe;
+    int   size;                 // of the picture, in pixels
+    float specular, shininess;
+    float reflect, blur, bump, glow;    // as in g3d.Material
+    bool  bright;               // without effects: shines by itself, as it can't glow
+    int   a;                    // below 255: see-through
+    float dim;                  // with effects, as the sun is stronger then (1)
+}
+
+class Skin {
+    g3d.Material simple;        // light and shadow are painted into its picture
+    g3d.Material rich;          // bumps and glow are maps, for the lights of the scene
+    g3d.Material get() { return fancy ? rich : simple; }
+}
+
+Skin[]    skins;                // by slot; null where the world has none
+Texture[] painted;              // all of the world's textures
+
+// Every layer of it shines by itself.
+texture.Recipe shining(texture.Recipe r, float glow) {
+    return r with { layers = [l with { glow = glow } for l in r.layers] };
+}
+
+Spec[] specs(int theme, int seed) {
+    Spec[] s = make(Spec[], terrain.SLOTS);
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:
+            // the polished checkerboard that every ray tracer began with
+            s[terrain.GROUND]     = Spec{ .recipe = shiny.checker(8, 0xE4DCFA, 0x1E1638), .size = 256, .specular = 0.35, .shininess = 24, .reflect = 0.62 };
+            s[terrain.OLD_PLASMA] = Spec{ .recipe = shining(shiny.plasma(), 0.15), .size = 256, .dim = 0.6, .specular = 0.2, .shininess = 48, .reflect = 0.35, .blur = 0.1 };
+            s[terrain.OLD_XOR]    = Spec{ .recipe = shining(shiny.xor(), 0.55), .size = 256, .dim = 0.5, .bright = true };
+            s[terrain.OLD_MOIRE]  = Spec{ .recipe = shiny.moire(), .size = 512, .specular = 0.4, .shininess = 48, .reflect = 0.3 };
+            s[terrain.OLD_BRICKS] = Spec{ .recipe = shiny.pixel_bricks(seed) |> shiny.tinted(0xD8B0FF, 0.6), .size = 256, .specular = 0.1, .bump = 1.4 };
+            s[terrain.OLD_GRID]   = Spec{ .recipe = shiny.retro_grid(), .size = 256, .reflect = 0.35, .bright = true };
+        case terrain.THEME_NATURAL:
+            s[terrain.GROUND]     = Spec{ .recipe = ground_detail(), .size = 512, .specular = 0.08, .shininess = 24, .bump = 1.5 };
+            s[terrain.LIQUID]     = Spec{ .recipe = water_detail(), .size = 512, .specular = 0.75, .shininess = 96, .reflect = 0.64, .bump = 0.3, .a = 200 };
+            s[terrain.NAT_GRASS]  = Spec{ .recipe = shiny.grass(seed), .size = 512, .specular = 0.04, .bump = 1.2, .a = 254 };
+            s[terrain.NAT_SAND]   = Spec{ .recipe = shiny.sand(seed) |> shiny.wet(0.35, seed), .size = 512, .specular = 0.15, .reflect = 0.3, .blur = 0.3, .a = 254 };
+            s[terrain.NAT_SNOW]   = Spec{ .recipe = shiny.snow(seed), .size = 512, .dim = 0.8, .specular = 0.35, .shininess = 60, .a = 254 };
+            s[terrain.NAT_BARK]   = Spec{ .recipe = shiny.bark(seed), .size = 128 };
+            s[terrain.NAT_LEAVES] = Spec{ .recipe = shiny.foliage(seed), .size = 256, .specular = 0.05 };
+            s[terrain.NAT_ROCK]   = Spec{ .recipe = shiny.stone(seed) |> shiny.mossy(0.4, seed), .size = 256, .specular = 0.1 };
+        case terrain.THEME_INDUSTRIAL:
+            s[terrain.GROUND]     = Spec{ .recipe = shiny.stone(seed) |> shiny.weathered(0.4, seed), .size = 512, .specular = 0.12, .shininess = 24, .bump = 1.5 };
+            s[terrain.LIQUID]     = Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
+            s[terrain.IND_CRUST]  = Spec{ .recipe = shiny.stone(seed + 1) |> shiny.scorched(1.0, seed), .size = 512, .specular = 0.1, .glow = 1.8, .a = 254 };
+            s[terrain.IND_HALL]   = Spec{ .recipe = shiny.corrugated(seed, 0.45), .size = 512, .specular = 0.5, .shininess = 48, .reflect = 0.35, .blur = 0.5 };
+            s[terrain.IND_ROOF]   = Spec{ .recipe = shiny.diamond_plate(seed) |> shiny.rusted(0.35, seed), .size = 512, .specular = 0.6, .shininess = 48, .reflect = 0.4, .blur = 0.4 };
+            s[terrain.IND_STACK]  = Spec{ .recipe = shiny.bricks(seed, 6) |> shiny.scorched(0.7, seed), .size = 512, .specular = 0.1, .glow = 1.5 };
+            s[terrain.IND_SILO]   = Spec{ .recipe = shiny.panels(seed, 3, 0x7A828E) |> shiny.weathered(0.6, seed), .size = 512, .specular = 0.5, .shininess = 48, .reflect = 0.4, .blur = 0.3 };
+            s[terrain.IND_HAZARD] = Spec{ .recipe = shiny.hazard(seed, 4), .size = 256, .specular = 0.3, .bright = true };
+            s[terrain.IND_PIPES]  = Spec{ .recipe = shiny.pipes(seed), .size = 512, .specular = 0.7, .shininess = 64, .reflect = 0.35, .blur = 0.2, .bump = 1.3 };
+            s[terrain.IND_GRATE]  = Spec{ .recipe = shiny.vent_grate(seed), .size = 256, .specular = 0.4 };
+        case terrain.THEME_CYBERPUNK:
+            s[terrain.GROUND]       = Spec{ .recipe = street(seed), .size = 512, .specular = 0.6, .shininess = 60, .reflect = 0.9, .blur = 0.06, .bump = 0.2, .glow = 0.7, .bright = true };
+            s[terrain.CYB_WINDOWS]  = Spec{ .recipe = shiny.windows(seed, 8, 16), .size = 512, .glow = 0.4, .dim = 0.6, .specular = 0.5, .shininess = 64, .reflect = 0.4, .bright = true };
+            s[terrain.CYB_OFFICES]  = Spec{ .recipe = shiny.windows(seed + 5, 4, 20) |> shiny.tinted(0xB8D0FF, 0.7), .size = 512, .glow = 0.4, .dim = 0.6, .specular = 0.5, .shininess = 64, .reflect = 0.5, .bright = true };
+            s[terrain.CYB_ARMOR]    = Spec{ .recipe = shiny.hex_armor(seed), .size = 512, .specular = 0.6, .shininess = 48, .reflect = 0.3, .blur = 0.3, .bright = true };
+            s[terrain.CYB_CIRCUIT]  = Spec{ .recipe = shiny.circuits(seed, 0x30F4D0), .size = 256, .glow = 1.6, .bright = true };
+            s[terrain.CYB_SOLAR]    = Spec{ .recipe = shiny.solar_panel(seed), .size = 256, .specular = 0.8, .shininess = 90, .reflect = 0.6 };
+            s[terrain.CYB_SCREEN]   = Spec{ .recipe = shiny.data_rain(seed), .size = 512, .glow = 1.8, .bright = true };
+            s[terrain.CYB_CARBON]   = Spec{ .recipe = shiny.carbon_fiber(seed), .size = 256, .specular = 0.6, .reflect = 0.35, .blur = 0.2 };
+            s[terrain.CYB_HOLOGRAM] = Spec{ .recipe = shiny.hologram(seed), .size = 256, .glow = 1.2, .bright = true, .a = 190 };
+    }
+    return s;
+}
+
+// Nearly white, as the colours of the land are in its corners
+texture.Recipe ground_detail() {
+    return texture.Recipe{ .seed = 4242, .relief = 1.1, .layers = [
+        shiny.clouded(6, [0xC4C4C4, 0xF4F4F4, 0xFFFFFF]) with { height = 0.05 },
+        texture.Layer{ .pattern = .Ridged, .across = 14, .octaves = 4, .low = 0.45, .high = 1, .colors = [0x8C8C8C], .amount = 0.55, .height = -0.03 },
+        texture.Layer{ .pattern = .Billow, .across = 40, .octaves = 3, .colors = [0x9A9A9A, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.015 },
+        shiny.speckled(256, 0.18),
+    ] };
+}
+
+texture.Recipe water_detail() {
+    return texture.Recipe{ .seed = 8801, .relief = 0.6, .layers = [
+        shiny.clouded(4, [0xA8CAE0, 0xD0E8F6]) with { height = 0.05 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 9, .warp = 1.4, .warp_across = 4, .colors = [0x98C0DC, 0xE8F6FF], .amount = 0.4, .height = 0.03 },
+        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.02, .soft = 0.3, .warp = 0.9, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.55 },
+    ] };
+}
+
+// Tarmac after rain, with lines of neon let into it. Wet twice: once for the
+// shine that rough tarmac lacks, once more for puddles.
+texture.Recipe street(int seed) {
+    texture.Recipe r = shiny.asphalt(seed) |> shiny.tinted(0x8078B0, 0.8) |> shiny.wet(0.75, seed) |> shiny.wet(0.65, seed);
+    texture.Layer[] neon = shiny.neon_grid(0xFF2CC8, 0x0A0518, 8).layers;
+    for (int i = 1; i < neon.len; i++) r = r.plus(neon[i]);     // without its own ground
+    return r;
+}
+
+Skin! make_skin(Spec s) {
+    g3d.Material simple = g3d.textured(try keep(try textures.tile(s.recipe, s.size)));
+    simple.unlit = s.bright;
+    textures.Maps maps = try textures.maps(s.recipe, s.size);
+    try keep(maps.color); try keep(maps.normal); try keep(maps.glow);
+    g3d.Material rich = g3d.mapped(maps.color, maps.normal, maps.glow);
+    rich.reflect = s.reflect;
+    rich.blur    = s.blur;
+    if (s.bump > 0) rich.bump = s.bump;
+    if (s.glow > 0) rich.glow = s.glow;
+    if (s.dim > 0) { rich.r = int(255.0 * s.dim); rich.g = rich.r; rich.b = rich.r; }
+    for (g3d.Material m : [simple, rich]) {
+        m.smooth    = true;
+        m.specular  = s.specular;
+        m.shininess = (s.shininess > 0) ? s.shininess : 24.0;
+        if (s.a > 0) m.a = s.a;
+    }
+    return Skin{ .simple = simple, .rich = rich };
+}
+
+Texture! keep(Texture t) {
+    painted.push(t);
+    return t;
+}
+
+// Paints everything for this world.
+void! dress(int theme, int seed) {
+    for (Texture t : painted) free_texture(t);
+    painted.clear();
+    skins.clear();
+    for (Spec s : specs(theme, seed)) skins.push((s.size > 0) ? try make_skin(s) : null);
+    if (skins[terrain.GROUND].rich.reflect > 0) skins[terrain.GROUND].rich.mirror = below.texture;
+    if (theme == terrain.THEME_NATURAL) skins[terrain.LIQUID].rich.mirror = below.texture;
+    if (theme == terrain.THEME_INDUSTRIAL) {
+        g3d.Material lava = skins[terrain.LIQUID].rich;     // the light flows over dark crust
+        lava.r = 120; lava.g = 105; lava.b = 100;
+    }
+    thrown.clear();
+    sky_colors.clear();         // paint it anew
+}
+
+// Materials that lie over the ground are drawn after everything solid.
+bool is_cover(int slot) {
+    return skins[slot] != null && skins[slot].rich.a > 0 && skins[slot].rich.a < 255;
+}
+
+// ---------------------------------------------------------------------------
+// Air: the colours of sky, fog and light, which fly.loki moves from one time of
+// day to the next. The sky is a picture painted from them, and everything that
+// reflects shows it.
+// ---------------------------------------------------------------------------
+
+struct Tint { float r, g, b; }
+
+struct Air {
+    Tint  sky, fog, sun, ambient, cloud, water;
+    float dx, dy, dz;           // where the sun shines to
+    float sun_power, ambient_power;
+    float stars;                // 0 by day, 1 at night
+}
+
+Air     air;
+Texture sky_picture;
+Texture sky_next;               // painted, but its small copies are only there after a frame
+int[]   sky_colors;             // that it was painted with
+float   sky_wait;
+
+int rgb(Tint t, float k = 1.0) {
+    return (int(clamp(t.r * k, 0.0, 255.0)) << 16) | (int(clamp(t.g * k, 0.0, 255.0)) << 8) | int(clamp(t.b * k, 0.0, 255.0));
+}
+
+Tint between(Tint a, Tint b, float k) { return Tint{ lerp(a.r, b.r, k), lerp(a.g, b.g, k), lerp(a.b, b.b, k) }; }
+
+texture.Recipe sky_recipe(int theme) {
+    int fog = rgb(air.fog);
+    // from the zenith down to straight below; far land fades to the fog, so the horizon is that
+    texture.Recipe r = texture.Recipe{ .seed = 12, .layers = [
+        texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [
+            rgb(air.sky, 0.55), rgb(air.sky, 0.75), rgb(air.sky), rgb(between(air.sky, air.fog, 0.55)), fog, fog, rgb(air.fog, 0.6), rgb(air.fog, 0.4), rgb(air.fog, 0.3),
+        ] },
+    ] };
+    texture.Layer above = texture.Layer{ .pattern = .Ramp, .down = 1, .low = 0.30, .high = 0.47, .invert = true, .mask = true };
+    if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) {
+        // the clouds and rays of a nebula, without its ground and stars
+        texture.Layer[] space = shiny.nebula(3).layers;
+        r = r.plus(above).plus(space[1] with { blend = .Screen, amount = 0.35 * air.stars, glow = 0 });
+        r = r.plus(above).plus(space[2] with { amount = 0.25 * air.stars, glow = 0 });
+    }
+    r = r.plus(above).plus(texture.Layer{
+        .pattern = .Noise, .across = 9, .down = 12, .octaves = 6, .warp = 0.6, .low = 0.48, .high = 0.85, .colors = [rgb(air.cloud)], .amount = 0.55,
+    });
+    return r;
+}
+
+// Paints the sky again when its colours have changed enough to see.
+void! update_sky(int theme, float dt) {
+    if (sky_next != null) {
+        if (sky_picture != null) free_texture(sky_picture);
+        sky_picture = sky_next;
+        sky_next = null;
+    }
+    sky_wait -= dt;
+    int[] want = [int(c) for c in [air.sky.r, air.sky.g, air.sky.b, air.fog.r, air.fog.g, air.fog.b, air.cloud.r, air.cloud.g, air.cloud.b, air.stars * 60.0]];
+    int off = (sky_colors.len == 0) ? 1000 : 0;
+    for (int i = 0; i < sky_colors.len; i++) off += iabs(want[i] - sky_colors[i]);
+    if (off < 5 || (sky_wait > 0 && off < 1000)) return;
+    sky_wait = 0.12;
+    sky_colors = want;
+    sky_next = try textures.image(sky_recipe(theme), 1024, 512);
+    try mipmap_texture(sky_next);
+}
+
+// The lights of a pass, after g3d.begin or begin_mirror. The sun is stronger
+// with effects, and the shade darker, or shadows would hardly be seen.
+void light() {
+    if (fancy) {
+        g3d.environment(sky_picture ?? sky_next, 1, true);
+        g3d.shadows(dark, 0.9, 0.35);
+    }
+    g3d.sun(air.dx, air.dy, air.dz, int(air.sun.r), int(air.sun.g), int(air.sun.b), air.sun_power * (fancy ? 1.75 : 1.0));
+    g3d.ambient(int(air.ambient.r), int(air.ambient.g), int(air.ambient.b), air.ambient_power * (fancy ? 0.72 : 1.0));
+    if (!fancy) return;
+    for (Near n : nearby) {
+        if (n.power <= 0) continue;
+        g3d.point_light(n.lamp.x, n.lamp.y, n.lamp.z, n.lamp.r, n.lamp.g, n.lamp.b, 2.2 * n.power, n.lamp.range);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lamps: g3d has eight a pass. The nearest seven shine, the last is the ship's.
+// ---------------------------------------------------------------------------
+
+const int LAMPS = 7;
+
+class Near { terrain.Lamp lamp; float d; float power; }
+
+Near[] nearby;
+
+void begin_lamps() { nearby.clear(); }
+
+// Keeps the list sorted, with one more than are lit.
+void add_lamps(terrain.Lamp[] lamps, float x, float y, float z) {
+    for (terrain.Lamp l : lamps) {
+        float d = sqrt((l.x - x) * (l.x - x) + (l.y - y) * (l.y - y) + (l.z - z) * (l.z - z));
+        if (nearby.len > LAMPS && d >= nearby[LAMPS].d) continue;
+        if (nearby.len > LAMPS) nearby.pop();
+        Near n = Near{ .lamp = l, .d = d };
+        nearby.push(n);
+        int at = nearby.len - 1;
+        while (at > 0 && nearby[at - 1].d > d) {
+            nearby[at] = nearby[at - 1];
+            at--;
+        }
+        nearby[at] = n;
+    }
+}
+
+// Each fades before another takes its place, so none goes on or off at once.
+void end_lamps() {
+    float far = (nearby.len > LAMPS) ? nearby[LAMPS].d : 1000.0;
+    for (Near n : nearby) n.power = clamp((min(far, 150.0) - n.d) / 25.0, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// The passes before the picture itself
+// ---------------------------------------------------------------------------
+
+gpu.Target dark;                // how far the sun sees, for shadows
+gpu.Target below;               // what lakes, wet streets and polished floors reflect
+
+void! init() {
+    dark  = try g3d.shadow_target(2048);
+    below = try gpu.window_target(1, 0.5);
+}
+
+void begin_shadow(g3d.Camera cam) {
+    // a little ahead of the camera, where shadows are seen
+    float dx = cam.tx - cam.x; float dz = cam.tz - cam.z;
+    float k = 70.0 / max(sqrt(dx * dx + dz * dz), 0.01);
+    g3d.begin_shadow(dark, air.dx, air.dy, air.dz, cam.x + dx * k, 6.0, cam.z + dz * k, 230.0);
+}
+
+bool has_mirror(int theme) { return theme != terrain.THEME_INDUSTRIAL; }
+
+void begin_mirror(g3d.Camera cam, terrain.TerrainConfig cfg) {
+    float height = (cfg.theme == terrain.THEME_NATURAL) ? cfg.water_level : 0.0;
+    g3d.begin_mirror(below, cam, height, int(air.sky.r), int(air.sky.g), int(air.sky.b));
+}
+
+// Water and lava move by their maps, not by moving their mesh.
+g3d.Material liquid(int theme, float now) {
+    g3d.Material m = skins[terrain.LIQUID].get();
+    if (theme == terrain.THEME_NATURAL) {
+        m.r = int(air.water.r); m.g = int(air.water.g); m.b = int(air.water.b);
+        if (fancy) { m.slide_u = now * 0.016; m.slide_v = now * 0.011; }
+    } else if (fancy) {
+        m.slide_u = now * 0.007;
+        m.slide_v = now * 0.004;
+        m.glow = 1.1 + sin(now * 0.9) * 0.15;
+    }
+    return m;
+}
+
+// ---------------------------------------------------------------------------
+// Weather, smoke, and what is thrown
+// ---------------------------------------------------------------------------
+
+struct Thrown { effects.Burst what; float since; }
+
+Thrown[] thrown;
+math.Rng dice = math.rng(4711);
+
+void throw(effects.Burst b, float now) {
+    b.seed = dice.next_int(1, 60000);
+    if (thrown.len >= 48) thrown.remove(0);
+    thrown.push(Thrown{ .what = b, .since = now });
+}
+
+// What a low flight stirs up, at this height of the ground or water.
+void wake(int theme, bool over_liquid, float x, float ground, float z, float vx, float vz, float now) {
+    effects.Burst b = effects.Burst{
+        .x = x, .y = ground + 0.2, .z = z, .vx = vx * 0.35, .vy = 5, .vz = vz * 0.35, .spread = 4, .gravity = 14, .drag = 1.2,
+        .life = 0.9, .count = 70, .size = 0.09, .stretch = 0.03, .r = 235, .g = 245, .b = 255, .a = 170,
+    };
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:
+            b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true;
+        case terrain.THEME_NATURAL:
+            if (!over_liquid) { b.vy = 2; b.gravity = 2; b.size = 0.22; b.count = 26; b.stretch = 0; b.r = 190; b.g = 165; b.b = 120; b.a = 70; }
+        case terrain.THEME_INDUSTRIAL:
+            if (over_liquid) { b.vy = 9; b.r = 255; b.g = 140; b.b = 40; b.light = true; }
+            else { b.vy = 2; b.gravity = 1; b.size = 0.25; b.count = 26; b.stretch = 0; b.r = 90; b.g = 74; b.b = 68; b.a = 90; }
+        case terrain.THEME_CYBERPUNK:
+            b.r = 170; b.g = 190; b.b = 255; b.a = 120;
+    }
+    throw(b, now);
+}
+
+void ring_sparks(float x, float y, float z, float vx, float vy, float vz, float now) {
+    throw(effects.Burst{
+        .x = x, .y = y, .z = z, .vx = vx * 0.8, .vy = vy * 0.8, .vz = vz * 0.8, .spread = 13, .gravity = 3, .drag = 1.8,
+        .life = 1.3, .count = 260, .size = 0.09, .stretch = 0.04, .r = 255, .g = 205, .b = 90, .light = true,
+    }, now);
+    flash = 0.6;
+}
+
+void explosion(float x, float y, float z, float vx, float vy, float vz, float now) {
+    throw(effects.Burst{
+        .x = x, .y = y, .z = z, .vx = vx * 0.3, .vy = 10, .vz = vz * 0.3, .spread = 30, .gravity = 18, .drag = 1.1,
+        .life = 2.6, .count = 900, .size = 0.12, .stretch = 0.05, .r = 255, .g = 160, .b = 60, .light = true,
+    }, now);
+    throw(effects.Burst{
+        .x = x, .y = y + 1, .z = z, .vy = 7, .spread = 7, .gravity = -2, .drag = 1.1,
+        .life = 6, .count = 90, .size = 2.1, .r = 38, .g = 34, .b = 38, .a = 110,
+    }, now);
+    flash = 2.0;
+}
+
+// The air of each world. `ground` is the height of the land below.
+void weather(int theme, int sky_mode, g3d.Camera cam, float ground, float now) {
+    if (!fancy) return;
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:
+            effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 90, .high = 50, .vy = 1.2, .swirl = 1, .twinkle = 1, .r = 150, .g = 190, .b = 255, .light = true }, now);
+        case terrain.THEME_NATURAL:
+            float cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);        // up in the mountains it snows
+            if (cold > 0.02) {
+                effects.Particles snow = effects.snow(4000);
+                snow.size = 0.07; snow.wide = 60; snow.high = 40; snow.vx = 3; snow.vy = -4; snow.swirl = 1.5; snow.a = int(cold * 230.0);
+                effects.particles(snow, now);
+            }
+            if (cold < 0.9) {
+                bool night = sky_mode == 3;             // fireflies by night, pollen by day
+                effects.particles(effects.Particles{
+                    .count = night ? 350 : 700, .size = night ? 0.10 : 0.05, .wide = 70, .high = 34, .vx = 1.2, .vy = 0.2, .swirl = 2, .twinkle = 1,
+                    .r = night ? 190 : 255, .g = night ? 255 : 225, .b = night ? 90 : 160, .a = int((1.0 - cold) * 200.0), .light = true,
+                }, now);
+            }
+        case terrain.THEME_INDUSTRIAL:
+            effects.Particles embers = effects.embers(900);
+            embers.size = 0.08; embers.wide = 90; embers.high = 50; embers.vx = 2; embers.vy = 5; embers.swirl = 2;
+            effects.particles(embers, now);
+            effects.particles(effects.Particles{ .count = 1200, .size = 0.07, .wide = 80, .high = 46, .vx = 2.5, .vy = -1.2, .swirl = 2, .r = 120, .g = 104, .b = 98, .a = 150 }, now);    // ash
+        case terrain.THEME_CYBERPUNK:
+            effects.Particles rain = effects.rain(6000);
+            rain.size = 0.018; rain.wide = 60; rain.high = 44; rain.vx = 5; rain.vy = -46; rain.stretch = 0.03; rain.r = 160; rain.g = 180; rain.b = 235; rain.a = 110;
+            effects.particles(rain, now);
+    }
+    smoke(now);
+    int i = 0;
+    while (i < thrown.len) {
+        if (now - thrown[i].since > thrown[i].what.life) { thrown.remove(i); continue; }
+        effects.burst(thrown[i].what, now - thrown[i].since);
+        i++;
+    }
+}
+
+// Chimneys: puffs that begin one after the other, each over and over.
+void smoke(float now) {
+    const float LIFE = 6.0;
+    for (Near n : nearby) {
+        if (!n.lamp.smokes || n.power <= 0) continue;
+        int id = int(abs(n.lamp.x * 7.0 + n.lamp.z * 13.0));
+        for (int puff = 0; puff < 4; puff++) {
+            effects.burst(effects.Burst{
+                .x = n.lamp.x, .y = n.lamp.y, .z = n.lamp.z, .vx = 2.5, .vy = 5.5, .vz = 0.8, .spread = 1.4, .gravity = -0.4, .drag = 0.35,
+                .life = LIFE, .count = 26, .size = 1.5, .r = 52, .g = 42, .b = 42, .a = int(n.power * 95.0), .seed = id + puff,
+            }, wrap(now + float(puff) * LIFE / 4.0 + float(id % 17), 0.0, LIFE));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The mark that a crash leaves, laid over the shape of the ground
+// ---------------------------------------------------------------------------
+
+g3d.Mesh     mark;
+Texture      mark_picture;
+g3d.Material mark_mat;
+
+void! scar(float x, float z, terrain.TerrainConfig cfg) {
+    heal();
+    bool rock = cfg.theme == terrain.THEME_NATURAL || cfg.theme == terrain.THEME_INDUSTRIAL;
+    int seed = int(abs(x + z * 3.0));
+    mark_picture = try textures.image(rock ? shiny.crater(seed) : shiny.scorch_mark(seed), 256, 256);
+    try mipmap_texture(mark_picture);
+    mark_mat = g3d.textured(mark_picture);
+    mark_mat.a = 254;
+    mark_mat.smooth = true;
+    mark_mat.specular = 0;
+    const int   N = 14;
+    const float WIDE = 15.0;
+    float[] verts;
+    for (int j = 0; j <= N; j++) {
+        for (int i = 0; i <= N; i++) {
+            float u = float(i) / float(N);
+            float v = float(j) / float(N);
+            float vx = x + (u - 0.5) * WIDE;
+            float vz = z + (v - 0.5) * WIDE;
+            float nx = terrain.terrain_height(vx - 0.5, vz, cfg) - terrain.terrain_height(vx + 0.5, vz, cfg);
+            float nz = terrain.terrain_height(vx, vz - 0.5, cfg) - terrain.terrain_height(vx, vz + 0.5, cfg);
+            float len = sqrt(nx * nx + 1.0 + nz * nz);
+            for (float n : [vx, terrain.terrain_height(vx, vz, cfg) + 0.12, vz, nx / len, 1.0 / len, nz / len, u, v, 1.0, 1.0, 1.0, 1.0]) verts.push(n);
+        }
+    }
+    mark = g3d.mesh(verts, terrain.make_grid_tris(N));
+}
+
+void heal() {
+    if (mark != null)         g3d.free_mesh(mark);
+    if (mark_picture != null) free_texture(mark_picture);
+    mark = null;
+    mark_picture = null;
+}
+
+void draw_scar() {
+    if (mark != null) g3d.draw(mark, g3d.Transform{}, mark_mat);
+}
+
+// ---------------------------------------------------------------------------
+// The finished picture
+// ---------------------------------------------------------------------------
+
+float flash = 0.0;              // of a ring or a crash, fading
+
+// `hurry`: 0 at cruising speed, 1 at full boost. `heat`: 0 to 1, near lava.
+Texture finish(gpu.Target view, int theme, float hurry, float heat, bool crashed, float now, float dt) {
+    if (!fancy) return view.texture;
+    flash = max(flash - dt * 1.6, 0.0);
+    effects.Post p;
+    switch (theme) {
+        case terrain.THEME_OLDSCHOOL:
+            p = effects.Post{ .bloom = 0.45, .threshold = 0.72, .spread = 0.6, .vignette = 0.35, .saturation = 0.1, .scanlines = 0.2, .aberration = 0.12 };
+        case terrain.THEME_NATURAL:
+            p = effects.Post{ .bloom = 0.28, .threshold = 0.85, .spread = 0.7, .vignette = 0.22, .saturation = 0.12, .contrast = 0.05 };
+        case terrain.THEME_INDUSTRIAL:
+            p = effects.Post{ .bloom = 0.5, .threshold = 0.68, .spread = 0.65, .vignette = 0.38, .contrast = 0.08, .grain = 0.12, .wobble = heat * 0.12 };
+        default:
+            p = effects.Post{ .bloom = 0.55, .threshold = 0.62, .spread = 0.65, .vignette = 0.35, .contrast = 0.06, .grain = 0.08, .aberration = 0.08 };
+    }
+    p.bloom      += flash * 0.4;
+    p.aberration += hurry * 0.3 + (crashed ? flash * 0.4 : 0.0);
+    if (crashed) p.saturation -= 0.45;
+    return effects.apply(p, view, now);
+}
+
+// Ice at the edges of the window, high up. A square picture, as it repeats in a wide one.
+Texture frost;
+
+void draw_frost(int theme, float height, float dt) {
+    float want = (fancy && theme == terrain.THEME_NATURAL) ? clamp((height - 60.0) / 50.0, 0.0, 0.6) : 0.0;
+    ice += (want - ice) * clamp(dt * 0.8, 0.0, 1.0);
+    if (ice < 0.02) return;
+    if (frost == null) frost = textures.image(shiny.frost_edge(5), 512, 512) catch null;
+    if (frost == null) return;
+    tint_texture(frost, 255, 255, 255, int(ice * 255.0));
+    draw_texture(frost, 0, 0, window_width(), window_height());
+}
+float ice = 0.0;
+
+void shutdown() {
+    heal();
+    for (Texture t : painted) free_texture(t);
+    painted.clear();
+    if (sky_picture != null) free_texture(sky_picture);
+    if (sky_next != null)    free_texture(sky_next);
+    if (frost != null)       free_texture(frost);
+    if (dark != null)        gpu.free_target(dark);
+    if (below != null)       gpu.free_target(below);
+}

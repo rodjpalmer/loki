@@ -267,16 +267,16 @@ import "std:shiny";
 
 Recipes and pipeable combinators for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
 
-### Ready-Made Recipes
+### Ready-Made Recipes (6 Main Categories, 27 Sub-Categories)
 
-| Category | Signatures | Notes |
-|---|---|---|
-| **Old school** | `checker(across = 8, light, dark)`, `xor()`, `plasma()`, `dithered(top, bottom, steps = 6)`, `retro_grid(line, bg, across = 8)`, `moire(a, b, c)`, `pixel_bricks(seed = 0)`, `pixel_grass(seed = 0)` | retro patterns, concentric ring moiré, and dithered 16-bit variants |
-| **Natural** | `stone`, `cobbles`, `wood`, `bark`, `grass`, `foliage`, `dirt`, `mud`, `sand`, `snow`, `ice`, `lava`, `water` (all `(int seed = 0)`), `marble(seed, vein)`, `planks(seed, boards = 6)`, `scales(seed, color)`, `clouds(seed, cover = 0.5)` | organic terrain, canopies, wet mud, glossy ice, scales, and alpha clouds |
-| **Built** | `bricks(seed, across = 4)`, `concrete(seed)`, `asphalt(seed)`, `shingles(seed, across = 6)`, `parquet(seed, across = 4)`, `fabric(seed, color)`, `stained_glass(seed)`, `tiles(seed, across = 6, color)` | masonry, roads, roofs, textiles, and glowing stained glass |
-| **Industrial** | `metal(seed, color)`, `rust(seed, wear = 0.5, paint)`, `panels(seed, across = 2, color)`, `hazard(seed, stripes = 4)`, `corrugated(seed, wear = 0.25, color)`, `diamond_plate(seed, color)`, `pipes(seed, color)`, `oil_slick(seed)`, `vent_grate(seed, bars = 12)` | brushed & riveted metal, diagonal tread-plate, Truchet pipes, iridescent oil, and alpha grates |
-| **Cyberpunk / Sci-Fi** | `circuits(seed, light)`, `neon_grid(line, ground, across = 8)`, `windows(seed, across = 8, down = 16)`, `hologram(seed, light)`, `carbon_fiber(seed)`, `hex_armor(seed, accent)`, `solar_panel(seed)`, `data_rain(seed, color)`, `starfield(seed)`, `nebula(seed)` | glowing circuits, night towers, carbon weave, hex armor, solar cells, matrix rain, and space |
-| **Decals (Alpha)** | `scorch_mark(seed)`, `crater(seed)`, `frost_edge(seed)`, `grime_streaks(seed)` | transparent `.Alpha` overlays for impacts, frost vignettes, and wall grime |
+| Category | Sub-Categories & Recipes |
+|---|---|
+| **Old School** (`oldschool`) | **`demoscene`**: `xor`, `plasma`, `moire`, `tunnel_rings`, `copper_bars` · **`pixel`**: `dithered`, `pixel_bricks`, `pixel_grass`, `pixel_stone`, `pixel_water`, `pixel_wood` · **`vector`**: `checker`, `retro_grid`, `synth_horizon`, `wire_hex` · **`arcade`**: `crt_phosphor`, `dot_matrix` |
+| **Natural** (`natural`) | **`forest`**: `grass`, `foliage`, `bark`, `birch_bark`, `wood`, `dirt`, `forest_floor`, `moss`, `autumn_leaves` · **`snowy`**: `snow`, `packed_snow`, `tundra`, `ice`, `glacier`, `alpine_rock` · **`desert`**: `sand`, `dunes`, `red_sand`, `sandstone`, `cracked_clay`, `salt_flat` · **`scrubland`**: `scrub`, `savanna_grass`, `gravel`, `steppe_earth` · **`swamp`**: `mud`, `peat`, `duckweed`, `reed_bed`, `water` · **`jungle`**: `jungle_floor`, `bamboo`, `palm_bark`, `foliage` · **`coast`**: `wet_sand`, `pebble_beach`, `coral_reef`, `sea_foam`, `sand`, `water` · **`volcanic`**: `lava`, `basalt`, `obsidian`, `ash`, `magma_crust`, `stone` (+ `marble`, `scales`, `clouds`) |
+| **Built** (`built`) | **`masonry`**: `bricks`, `concrete`, `cobbles`, `limestone`, `terracotta`, `cinderblock` · **`roofing`**: `shingles`, `clay_tiles`, `thatch` · **`streets`**: `asphalt`, `road_stripes`, `sidewalk`, `pavers` · **`interiors`**: `planks`, `parquet`, `tiles`, `checker_tile`, `fabric`, `carpet`, `wallpaper`, `plaster`, `stained_glass` |
+| **Industrial** (`industrial`) | **`metals`**: `metal`, `brushed_brass`, `galvanized`, `rust`, `corrugated`, `diamond_plate` · **`heavy`**: `panels`, `riveted_hull`, `hazard`, `caution_floor`, `pipes` · **`machinery`**: `vent_grate`, `mesh_fence`, `heat_sink`, `control_panel` · **`hazards`**: `oil_slick`, `toxic_sludge`, `slag` |
+| **Cyberpunk** (`cyberpunk`) | **`neon_city`**: `neon_grid`, `windows`, `data_rain`, `billboard`, `wet_asphalt` · **`tech`**: `circuits`, `hologram`, `solar_panel`, `server_rack`, `motherboard` · **`armor`**: `carbon_fiber`, `hex_armor`, `energy_shield`, `chrome_hull` · **`space`**: `starfield`, `nebula`, `alien_hive`, `warp_core` |
+| **Decals** (`decals`) | **`damage`**: `scorch_mark`, `crater`, `bullet_hole`, `crack_decal` · **`weather`**: `frost_edge`, `grime_streaks`, `water_puddle`, `moss_patch` · **`signage`**: `target_ring`, `hazard_badge` |
 
 ### Recipe Combinators (`Recipe -> Recipe`)
 
@@ -293,14 +293,17 @@ Pipe any recipe through combinators with `|>`: `shiny.bricks(4) |> shiny.mossy(0
 | `tinted(Recipe r, int color, float amount = 0.35)` | multiplies a color tint onto the recipe |
 | `posterize(Recipe r, int steps = 6, bool dither = true)` | quantizes all color layers for a crisp retro palette |
 
-### Catalogs & Pickers
+### Catalogs, Sub-Categories & `BiomeSet` Kits
 
 | Signature | Notes |
 |---|---|
 | `string[] categories()` | `["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"]` |
-| `Named[] category(string name, int seed = 0)` | all recipes in one category (`Named` has `string name`, `texture.Recipe recipe`) |
-| `texture.Recipe pick(string cat, int seed = 0)` | deterministically picks a recipe from `cat` using `seed` |
-| `Named[] all(int seed = 0)` | every recipe across all categories |
+| `string[] subcategories(string main_cat)` | sub-category names for a main category (e.g. `"natural"` → 8 biomes) |
+| `Named[] category(string name, int seed = 0)` | all recipes in any main category or sub-category (`Named` has `name`, `recipe`) |
+| `texture.Recipe pick(string cat_or_sub, int seed = 0)` | deterministically picks a recipe from any category or sub-category |
+| `Named[] all(int seed = 0)` | every unique recipe across all categories |
+| `string[] biomes()` | `["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"]` |
+| `BiomeSet biome(string name, int seed = 0)` | matched 4-texture kit `{ name, ground, cliff, detail, liquid }` for any biome or theme (`oldschool`, `industrial`, `cyberpunk`, `urban`) |
 
 ### Layer Building Blocks
 

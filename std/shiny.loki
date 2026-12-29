@@ -1,15 +1,15 @@
-// std:shiny - ready-made recipes and pipeable combinators for loki:texture:
-// a game with no image files can still have stone, bark, asphalt, rust,
-// diamond plate, carbon fiber, neon, decals and weathered variants.
+// std:shiny - ready-made recipes, pipeable combinators, themed sub-categories,
+// and matched BiomeSet kits for loki:texture.
 //
 //     import "std:shiny";
 //     import "loki:texture";
 //     texture.Image wall = texture.tile(shiny.bricks() |> shiny.mossy(0.4) |> shiny.wet(0.3), 256);
-//     texture.Image rock = texture.tile(shiny.stone(7), 256);      // another seed, another stone
+//     shiny.BiomeSet des = shiny.biome("desert", 42);
+//     shiny.Named[]  sf  = shiny.category("cyberpunk", 7);
+//     shiny.Named[]  arm = shiny.category("armor", 7);
 //
-// In a window, sdl:textures makes textures of them. All of them work as one
-// picture, as a tile and as chunks of an endless plane. A recipe is a value:
-// change its layers, pipe it through combinators, or put more on top with .plus().
+// Main categories: oldschool, natural, built, industrial, cyberpunk, decals.
+// Query sub-categories with shiny.subcategories(main_cat) and shiny.category(sub, seed).
 
 import "loki:texture";
 
@@ -118,13 +118,11 @@ texture.Recipe posterize(texture.Recipe r, int steps = 6, bool dither = true) {
     return texture.Recipe{ .layers = out, .relief = r.relief, .seed = r.seed };
 }
 
-// ---------------------------------------------------------------------------
-// Old tricks
-// ---------------------------------------------------------------------------
+// ===========================================================================
+// 1. OLD SCHOOL (demoscene, pixel, vector, arcade)
+// ===========================================================================
 
-texture.Recipe checker(int across = 8, int light = 0xE8E8E8, int dark = 0x282828) {
-    return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Checker, .across = across, .colors = [dark, light] }] };
-}
+// --- demoscene ---
 
 // The pattern of x ^ y, in the colours of fire
 texture.Recipe xor() {
@@ -137,9 +135,46 @@ texture.Recipe plasma() {
     }] };
 }
 
+texture.Recipe moire(int a = 0x120828, int b = 0xFF3898, int c = 0x38F0FF) {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 7, .width = 0.45, .soft = 0.08, .colors = [a, b] },
+        texture.Layer{ .pattern = .Rings, .across = 2, .octaves = 5, .width = 0.35, .soft = 0.10, .shift_x = 0.5, .shift_y = 0.5, .colors = [c], .blend = .Screen, .amount = 0.65, .glow = 0.5 },
+    ] };
+}
+
+texture.Recipe tunnel_rings() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .pattern = .Conic, .across = 1, .steps = 12, .colors = [0x140834, 0x3A126E, 0x140834] },
+        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 8, .width = 0.32, .soft = 0.06, .colors = [0xFF28A8, 0x28F0FF], .blend = .Screen, .amount = 0.85, .glow = 0.85 },
+    ] };
+}
+
+// Classic Amiga / Atari ST horizontal raster copper bars
+texture.Recipe copper_bars() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [0x080414] },
+        texture.Layer{ .pattern = .Waves, .down = 6, .power = 2.4, .colors = [0x080414, 0xC82050, 0xFFE868, 0xFFFFFF], .glow = 0.7 },
+        texture.Layer{ .pattern = .Waves, .down = 4, .shift_y = 0.35, .power = 3.0, .colors = [0x080414, 0x1860D8, 0x48F4FF], .blend = .Add, .amount = 0.75, .glow = 0.8 },
+    ] };
+}
+
+// --- pixel ---
+
 // From one colour to another, in the dots of a machine with few colours
 texture.Recipe dithered(int top = 0x201850, int bottom = 0xF07060, int steps = 6) {
     return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Ramp, .down = 1, .steps = steps, .dither = true, .colors = [top, bottom] }] };
+}
+
+texture.Recipe pixel_bricks(int seed = 0) { return bricks(seed, 4) |> posterize(5, true); }
+texture.Recipe pixel_grass(int seed = 0)  { return grass(seed)    |> posterize(5, true); }
+texture.Recipe pixel_stone(int seed = 0)  { return stone(seed)    |> posterize(5, true); }
+texture.Recipe pixel_water(int seed = 0)  { return water(seed)    |> posterize(4, true); }
+texture.Recipe pixel_wood(int seed = 0)   { return planks(seed, 6) |> posterize(5, true); }
+
+// --- vector ---
+
+texture.Recipe checker(int across = 8, int light = 0xE8E8E8, int dark = 0x282828) {
+    return texture.Recipe{ .layers = [texture.Layer{ .pattern = .Checker, .across = across, .colors = [dark, light] }] };
 }
 
 texture.Recipe retro_grid(int line = 0x38E8FF, int bg = 0x160C36, int across = 8) {
@@ -150,25 +185,48 @@ texture.Recipe retro_grid(int line = 0x38E8FF, int bg = 0x160C36, int across = 8
     ] };
 }
 
-// Hypnotic concentric ring + radial ray interference (classic demoscene effect)
-texture.Recipe moire(int a = 0x120828, int b = 0xFF3898, int c = 0x38F0FF) {
+texture.Recipe synth_horizon() {
     return texture.Recipe{ .layers = [
-        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 7, .width = 0.45, .soft = 0.08, .colors = [a, b] },
-        texture.Layer{ .pattern = .Rings, .across = 2, .octaves = 5, .width = 0.35, .soft = 0.10, .shift_x = 0.5, .shift_y = 0.5, .colors = [c], .blend = .Screen, .amount = 0.65, .glow = 0.5 },
+        texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [0x140634, 0x6A1064, 0xFF5A36, 0xFFE066] },
+        texture.Layer{ .pattern = .Radial, .across = 1, .low = 0.36, .high = 0.42, .colors = [0xFFE870], .blend = .Screen, .amount = 0.85, .glow = 0.9 },
+        texture.Layer{ .pattern = .Stripes, .down = 18, .width = 0.25, .colors = [0x160630], .amount = 0.55 },
     ] };
 }
 
-texture.Recipe pixel_bricks(int seed = 0) {
-    return bricks(seed, 4) |> posterize(5, true);
+texture.Recipe wire_hex(int line = 0x30FF90, int bg = 0x061610) {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [bg] },
+        texture.Layer{ .pattern = .Hexagons, .across = 6, .down = 6, .width = 0.08, .invert = true, .colors = [line], .glow = 0.95 },
+    ] };
 }
 
-texture.Recipe pixel_grass(int seed = 0) {
-    return grass(seed) |> posterize(5, true);
+// --- arcade ---
+
+// RGB CRT aperture-grille phosphor subpixels + scanlines
+texture.Recipe crt_phosphor() {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [0x101218] },
+        texture.Layer{ .pattern = .Stripes, .across = 24, .width = 0.30, .colors = [0xFF3838], .blend = .Add, .amount = 0.6, .glow = 0.7 },
+        texture.Layer{ .pattern = .Stripes, .across = 24, .width = 0.30, .shift_x = 0.33, .colors = [0x38FF48], .blend = .Add, .amount = 0.6, .glow = 0.7 },
+        texture.Layer{ .pattern = .Stripes, .across = 24, .width = 0.30, .shift_x = 0.66, .colors = [0x3878FF], .blend = .Add, .amount = 0.6, .glow = 0.7 },
+        texture.Layer{ .pattern = .Waves, .down = 36, .low = 0.1, .high = 0.9, .colors = [0x12141A, 0xFFFFFF], .blend = .Multiply, .amount = 0.65 },
+    ] };
 }
 
-// ---------------------------------------------------------------------------
-// Natural
-// ---------------------------------------------------------------------------
+// Monochrome handheld LCD dot matrix
+texture.Recipe dot_matrix(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [0x8BAC0F] },
+        texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .steps = 4, .dither = true, .colors = [0x0F380F, 0x306230, 0x8BAC0F, 0x9BBC0F] },
+        texture.Layer{ .pattern = .Tiles, .across = 32, .width = 0.16, .invert = true, .colors = [0x6B8C10], .amount = 0.45 },
+    ] };
+}
+
+// ===========================================================================
+// 2. NATURAL (forest, snowy, desert, scrubland, swamp, jungle, coast, volcanic)
+// ===========================================================================
+
+// --- Shared rocks, wood & sky ---
 
 texture.Recipe stone(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
@@ -193,7 +251,6 @@ texture.Recipe cobbles(int seed = 0) {
 texture.Recipe marble(int seed = 0, int vein = 0x4A5060) {
     return texture.Recipe{ .seed = seed, .layers = [
         clouded(3, [0xDAD8D4, 0xF4F2EE]),
-        // the old recipe: stripes, bent until they are veins
         texture.Layer{ .pattern = .Waves, .across = 2, .down = 1, .warp = 0.8, .warp_across = 2, .power = 14, .colors = [vein], .amount = 0.65 },
         texture.Layer{ .pattern = .Waves, .across = 3, .down = 1, .warp = 1.1, .warp_across = 3, .seed = 1, .power = 40, .colors = [vein], .amount = 0.45 },
         texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 6, .gain = 0.6, .warp = 0.6, .low = 0.45, .high = 0.8, .colors = [vein], .amount = 0.35 },
@@ -202,7 +259,6 @@ texture.Recipe marble(int seed = 0, int vein = 0x4A5060) {
 
 texture.Recipe wood(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
-        // rings of a tree, cut lengthways
         texture.Layer{ .pattern = .Waves, .down = 9, .warp = 1.1, .warp_across = 2, .colors = [0x6E4524, 0x9A6A3A, 0xB98650] },
         texture.Layer{ .pattern = .Noise, .across = 3, .down = 72, .octaves = 3, .gain = 0.7, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.55, .height = 0.03 },
         texture.Layer{ .pattern = .Noise, .across = 5, .down = 110, .octaves = 2, .low = 0.68, .high = 0.8, .colors = [0x3A2210], .amount = 0.7, .height = -0.03 },
@@ -216,7 +272,49 @@ texture.Recipe planks(int seed = 0, int boards = 6) {
             .plus(board with { width = 0.07, soft = 0.03, invert = true, colors = [0x1C1008], height = -0.3 });
 }
 
-// Deep vertically fissured tree bark
+texture.Recipe scales(int seed = 0, int color = 0x2E7A56) {
+    texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 8, .down = 8, .width = 0.06 };
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        texture.Layer{ .colors = [0x0E2218] } with { dull = 0.7 },
+        hex with { mask = true },
+        texture.Layer{ .colors = [color] },
+        hex with { mask = true },           // not in the joints: a pixel there can be as near to one scale as to the next
+        hex with { per_cell = true, colors = [0x9AA49E, 0xFFFFFF], blend = .Multiply, amount = 0.75 },
+        hex with { soft = 0.18, bare = true, height = 0.28, dull = -0.35 },
+        speckled(128, 0.14),
+    ] };
+}
+
+texture.Recipe clouds(int seed = 0, float cover = 0.5) {
+    float edge = 0.72 - cover * 0.45;
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0xB8C4D8, 0xFFFFFF], 6),
+        texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 6, .warp = 0.3, .seed = 5, .low = edge, .high = edge + 0.25, .blend = .Alpha },
+    ] };
+}
+
+// --- forest ---
+
+texture.Recipe grass(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(5, [0x2C5A1E, 0x44802A, 0x6A9C38]),
+        texture.Layer{ .pattern = .Noise, .across = 110, .down = 30, .octaves = 2, .warp = 1, .warp_across = 9, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.55, .height = 0.015 },
+        texture.Layer{ .pattern = .Ridged, .across = 64, .down = 13, .octaves = 2, .warp = 0.9, .warp_across = 7, .seed = 1, .low = 0.6, .high = 1, .colors = [0x9CC858], .amount = 0.45, .height = 0.03 },
+        texture.Layer{ .pattern = .Ridged, .across = 48, .down = 11, .octaves = 2, .warp = 0.9, .warp_across = 6, .seed = 2, .low = 0.65, .high = 1, .colors = [0x1C4010], .amount = 0.5, .height = -0.02 },
+        texture.Layer{ .pattern = .Dots, .across = 14, .width = 0.12, .jitter = 1, .colors = [0xE8E090], .amount = 0.35 },
+    ] };
+}
+
+texture.Recipe foliage(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(6, [0x122A0E, 0x1E4216]) with { dull = 0.8 },
+        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .per_cell = true, .colors = [0x1E4C18, 0x2E6A22, 0x3F822A, 0x529634], .amount = 0.85 },
+        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .bare = true, .height = 0.20 },
+        texture.Layer{ .pattern = .Dots, .across = 16, .width = 0.58, .soft = 0.14, .jitter = 0.95, .seed = 3, .colors = [0x4E9432, 0x76B848], .amount = 0.65, .height = 0.12 },
+        speckled(128, 0.18),
+    ] };
+}
+
 texture.Recipe bark(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
         texture.Layer{ .pattern = .Noise, .across = 14, .down = 3, .octaves = 4, .warp = 0.5, .warp_across = 4, .colors = [0x2C1D12, 0x4E3622, 0x6A4E34], .height = 0.14, .dull = 0.85 },
@@ -226,25 +324,12 @@ texture.Recipe bark(int seed = 0) {
     ] };
 }
 
-texture.Recipe grass(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
-        clouded(5, [0x2C5A1E, 0x44802A, 0x6A9C38]),
-        // blades: noise that is stretched upwards, leaning a little; long ones over short ones
-        texture.Layer{ .pattern = .Noise, .across = 110, .down = 30, .octaves = 2, .warp = 1, .warp_across = 9, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.55, .height = 0.015 },
-        texture.Layer{ .pattern = .Ridged, .across = 64, .down = 13, .octaves = 2, .warp = 0.9, .warp_across = 7, .seed = 1, .low = 0.6, .high = 1, .colors = [0x9CC858], .amount = 0.45, .height = 0.03 },
-        texture.Layer{ .pattern = .Ridged, .across = 48, .down = 11, .octaves = 2, .warp = 0.9, .warp_across = 6, .seed = 2, .low = 0.65, .high = 1, .colors = [0x1C4010], .amount = 0.5, .height = -0.02 },
-        texture.Layer{ .pattern = .Dots, .across = 14, .width = 0.12, .jitter = 1, .colors = [0xE8E090], .amount = 0.35 },
-    ] };
-}
-
-// Dense leafy canopy / hedge foliage
-texture.Recipe foliage(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
-        clouded(6, [0x122A0E, 0x1E4216]) with { dull = 0.8 },
-        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .per_cell = true, .colors = [0x1E4C18, 0x2E6A22, 0x3F822A, 0x529634], .amount = 0.85 },
-        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .bare = true, .height = 0.20 },
-        texture.Layer{ .pattern = .Dots, .across = 16, .width = 0.58, .soft = 0.14, .jitter = 0.95, .seed = 3, .colors = [0x4E9432, 0x76B848], .amount = 0.65, .height = 0.12 },
-        speckled(128, 0.18),
+texture.Recipe birch_bark(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(4, [0xD6D2C8, 0xECEAE2, 0xF8F6F0]) with { dull = 0.7 },
+        texture.Layer{ .pattern = .Noise, .across = 2, .down = 24, .octaves = 3, .low = 0.64, .high = 0.78, .colors = [0x262420], .amount = 0.85, .height = -0.10 },
+        texture.Layer{ .pattern = .Noise, .across = 3, .down = 48, .octaves = 2, .seed = 4, .low = 0.74, .high = 0.82, .colors = [0x4A443A], .amount = 0.60 },
+        speckled(128, 0.12),
     ] };
 }
 
@@ -256,7 +341,186 @@ texture.Recipe dirt(int seed = 0) {
     ] };
 }
 
-// Wet-and-dry mud with shiny slick patches
+// Rich woodland floor with dark humus, fallen pine needles & mossy flecks
+texture.Recipe forest_floor(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(5, [0x2C1E12, 0x46301C, 0x5E4228]) with { height = 0.08, dull = 0.85 },
+        texture.Layer{ .pattern = .Dots, .across = 20, .width = 0.38, .soft = 0.12, .jitter = 1.0, .colors = [0x78542A, 0x926836], .amount = 0.65, .height = 0.05 },
+        patches(4, 0.30, seed + 11),
+        clouded(12, [0x284C1C, 0x447228]) with { height = 0.06, dull = 0.9 },
+        speckled(128, 0.25),
+    ] };
+}
+
+texture.Recipe moss(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(5, [0x1C3C14, 0x346220, 0x568830]) with { height = 0.12, dull = 0.92 },
+        texture.Layer{ .pattern = .Billow, .across = 14, .octaves = 4, .colors = [0x244A18, 0x6EA038], .blend = .Overlay, .amount = 0.60, .height = 0.10 },
+        speckled(192, 0.26),
+    ] };
+}
+
+texture.Recipe autumn_leaves(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(6, [0x382414, 0x52341C]) with { dull = 0.85 },
+        texture.Layer{ .pattern = .Cells, .across = 12, .jitter = 0.95, .per_cell = true,
+                       .colors = [0x9A2812, 0xD85A18, 0xE89C20, 0xB84014, 0x6E3818], .amount = 0.88 },
+        texture.Layer{ .pattern = .Cells, .across = 12, .jitter = 0.95, .bare = true, .height = 0.18 },
+        texture.Layer{ .pattern = .Dots, .across = 18, .width = 0.50, .soft = 0.14, .jitter = 1.0, .seed = 5,
+                       .colors = [0xF2B830, 0xC83814], .amount = 0.55, .height = 0.10 },
+    ] };
+}
+
+// --- snowy / tundra ---
+
+texture.Recipe snow(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(4, [0xC4D4E8, 0xE8F0F8, 0xFFFFFF]) with { height = 0.10 },
+        texture.Layer{ .pattern = .Grain, .across = 128, .low = 0.985, .high = 1, .colors = [0xFFFFFF] },
+    ] };
+}
+
+texture.Recipe packed_snow(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(4, [0xB8CCE4, 0xDEEAF6, 0xF8FCFF]) with { height = 0.08, dull = 0.35 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 6, .warp = 1.1, .warp_across = 3, .colors = [0xA4BCD8, 0xFFFFFF], .amount = 0.45, .height = 0.18 },
+        texture.Layer{ .pattern = .Grain, .across = 160, .low = 0.975, .high = 1.0, .colors = [0xFFFFFF], .amount = 0.9 },
+    ] };
+}
+
+texture.Recipe tundra(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(5, [0x464844, 0x66685C, 0x807E6E]) with { height = 0.08, dull = 0.85 },
+        patches(5, 0.40, seed + 7),
+        clouded(12, [0x6E7C5A, 0x909C76]) with { height = 0.05 }, // pale lichen
+        patches(4, 0.35, seed + 13),
+        clouded(8, [0xDCE8F4, 0xFFFFFF]) with { height = 0.09 },  // windblown frost patches
+        speckled(128, 0.22),
+    ] };
+}
+
+texture.Recipe ice(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(4, [0x7ABCE0, 0xA8DAF2, 0xDAF4FF]) with { height = 0.06, dull = -0.6 },
+        texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.025, .soft = 0.05, .warp = 0.45, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.80, .height = -0.08, .dull = 0.4 },
+        texture.Layer{ .pattern = .Cracks, .across = 8, .width = 0.015, .soft = 0.03, .warp = 0.35, .seed = 2, .colors = [0xE4F8FF], .blend = .Screen, .amount = 0.55 },
+        texture.Layer{ .pattern = .Ridged, .across = 6, .octaves = 3, .low = 0.6, .high = 1.0, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.30 },
+    ] };
+}
+
+texture.Recipe glacier(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(3, [0x246898, 0x4EA4D4, 0xB8ECFF]) with { height = 0.10, dull = -0.75 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 7, .warp = 0.9, .warp_across = 3, .colors = [0x1C527C, 0xD8F6FF], .blend = .Overlay, .amount = 0.50, .height = 0.14 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.04, .soft = 0.06, .warp = 0.5, .colors = [0x0E3254], .amount = 0.75, .height = -0.22 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.015, .soft = 0.04, .warp = 0.5, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.65 },
+    ] };
+}
+
+texture.Recipe alpine_rock(int seed = 0) {
+    return stone(seed) |> snowy(0.38, seed + 5);
+}
+
+// --- desert / canyon ---
+
+texture.Recipe sand(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(3, [0xC8A468, 0xDCBC80, 0xE8CC96]),
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 12, .warp = 1.3, .warp_across = 3, .colors = [0xB08C54, 0xF0DAA8], .amount = 0.3, .height = 0.05 },
+        speckled(160, 0.25),
+    ] };
+}
+
+texture.Recipe dunes(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(3, [0xC6944E, 0xE4B870, 0xF6D494]) with { dull = 0.75 },
+        texture.Layer{ .pattern = .Ridged, .across = 2, .down = 6, .octaves = 3, .warp = 0.9, .warp_across = 2, .colors = [0xA87436, 0xFCE0A6], .amount = 0.60, .height = 0.28 },
+        texture.Layer{ .pattern = .Waves, .across = 3, .down = 18, .warp = 0.8, .warp_across = 3, .colors = [0xB88644, 0xF8DCA0], .blend = .Overlay, .amount = 0.28, .height = 0.05 },
+        speckled(160, 0.20),
+    ] };
+}
+
+texture.Recipe red_sand(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(3, [0x9C4424, 0xC45E32, 0xDC7C48]) with { dull = 0.8 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 11, .warp = 1.2, .warp_across = 3, .colors = [0x823418, 0xE8945C], .amount = 0.38, .height = 0.08 },
+        speckled(160, 0.24),
+    ] };
+}
+
+// Banded sedimentary canyon sandstone
+texture.Recipe sandstone(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        texture.Layer{ .pattern = .Waves, .down = 7, .warp = 0.55, .warp_across = 3,
+                       .colors = [0x8E4226, 0xC46C3E, 0xDC9C62, 0xB85832, 0xE6B87E], .height = 0.14, .dull = 0.85 },
+        texture.Layer{ .pattern = .Noise, .across = 4, .down = 28, .octaves = 3, .colors = [0x6E321C, 0xF0CCA0], .blend = .Overlay, .amount = 0.45, .height = 0.05 },
+        cracked(3, 0x4A2212, 0.65),
+        speckled(160, 0.22),
+    ] };
+}
+
+// Sun-baked cracked desert clay / dry lakebed
+texture.Recipe cracked_clay(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(4, [0xA88862, 0xC4A67E, 0xD8BE98]) with { dull = 0.9 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.08, .soft = 0.05, .warp = 0.30, .colors = [0x3E2C1C], .height = -0.32 },
+        texture.Layer{ .pattern = .Cracks, .across = 10, .width = 0.03, .soft = 0.04, .warp = 0.35, .seed = 3, .colors = [0x58402C], .amount = 0.65, .height = -0.14 },
+        speckled(144, 0.22),
+    ] };
+}
+
+// Blinding hexagonal alkali salt flat
+texture.Recipe salt_flat(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(4, [0xDCE2E8, 0xF0F4F8, 0xFFFFFF]) with { dull = 0.15 },
+        texture.Layer{ .pattern = .Hexagons, .across = 5, .down = 5, .width = 0.06, .warp = 0.25, .warp_across = 4, .invert = true, .colors = [0xB4A898], .amount = 0.70, .height = 0.14 },
+        texture.Layer{ .pattern = .Grain, .across = 192, .low = 0.94, .high = 1.0, .colors = [0xFFFFFF], .amount = 0.9 },
+    ] };
+}
+
+// --- scrubland / savanna ---
+
+texture.Recipe scrub(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(5, [0x8E744C, 0xAE9264, 0xC2A678]) with { height = 0.06, dull = 0.88 },
+        patches(6, 0.36, seed + 19),
+        clouded(16, [0x4A5E34, 0x6A7E48, 0x82945A]) with { height = 0.14, dull = 0.92 },
+        texture.Layer{ .pattern = .Dots, .across = 22, .width = 0.26, .soft = 0.10, .jitter = 1.0, .colors = [0x6E5E4A, 0x9A8C74], .amount = 0.55, .height = 0.05 },
+        speckled(128, 0.24),
+    ] };
+}
+
+texture.Recipe savanna_grass(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.85, .layers = [
+        clouded(5, [0x846C34, 0xAA8E46, 0xC8AA58]) with { dull = 0.85 },
+        texture.Layer{ .pattern = .Noise, .across = 96, .down = 24, .octaves = 2, .warp = 0.9, .warp_across = 8, .low = 0.25, .high = 0.78, .blend = .Overlay, .amount = 0.55, .height = 0.02 },
+        texture.Layer{ .pattern = .Ridged, .across = 56, .down = 12, .octaves = 2, .warp = 0.8, .warp_across = 6, .seed = 2, .low = 0.58, .high = 1.0, .colors = [0xDFC46E], .amount = 0.50, .height = 0.04 },
+        patches(4, 0.22, seed + 31),
+        clouded(8, [0x745832, 0x907044]) with { height = -0.02 },
+    ] };
+}
+
+texture.Recipe gravel(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(8, [0x484642, 0x605E58]) with { dull = 0.85 },
+        texture.Layer{ .pattern = .Cells, .across = 16, .jitter = 0.95, .per_cell = true,
+                       .colors = [0x585652, 0x78746E, 0x948E84, 0xABA498, 0x686460], .amount = 0.90 },
+        texture.Layer{ .pattern = .Cells, .across = 16, .jitter = 0.95, .bare = true, .height = 0.24 },
+        speckled(192, 0.26),
+    ] };
+}
+
+texture.Recipe steppe_earth(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(4, [0x746A56, 0x92866E, 0xACA086]) with { height = 0.06, dull = 0.9 },
+        texture.Layer{ .pattern = .Waves, .across = 3, .down = 14, .warp = 1.2, .warp_across = 4, .colors = [0x685E4C, 0xB8AC92], .amount = 0.25, .height = 0.04 },
+        texture.Layer{ .pattern = .Dots, .across = 18, .width = 0.22, .soft = 0.14, .jitter = 1.0, .colors = [0x6E784E], .amount = 0.42 },
+        speckled(144, 0.22),
+    ] };
+}
+
+// --- swamp / wetland ---
+
 texture.Recipe mud(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
         clouded(5, [0x2C1E14, 0x422E1E, 0x563E2A]) with { height = 0.10, dull = 0.65 },
@@ -267,80 +531,162 @@ texture.Recipe mud(int seed = 0) {
     ] };
 }
 
-texture.Recipe sand(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
-        clouded(3, [0xC8A468, 0xDCBC80, 0xE8CC96]),
-        // ripples of the wind
-        texture.Layer{ .pattern = .Waves, .across = 2, .down = 12, .warp = 1.3, .warp_across = 3, .colors = [0xB08C54, 0xF0DAA8], .amount = 0.3, .height = 0.05 },
-        speckled(160, 0.25),
+texture.Recipe peat(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(5, [0x1C1610, 0x2E2418, 0x3E3022]) with { height = 0.09, dull = 0.7 },
+        texture.Layer{ .pattern = .Ridged, .across = 10, .octaves = 4, .warp = 0.7, .low = 0.55, .high = 1.0, .colors = [0x4E3E2A], .amount = 0.50, .height = 0.06 },
+        patches(3, 0.45, seed + 29),
+        texture.Layer{ .colors = [0x161E18], .blend = .Multiply, .amount = 0.55, .dull = -0.9, .height = -0.04 },
     ] };
 }
 
-texture.Recipe snow(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
-        clouded(4, [0xC4D4E8, 0xE8F0F8, 0xFFFFFF]) with { height = 0.10 },
-        texture.Layer{ .pattern = .Grain, .across = 128, .low = 0.985, .high = 1, .colors = [0xFFFFFF] },
+texture.Recipe duckweed(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        clouded(4, [0x14261A, 0x1E3824, 0x2A4A2E]) with { dull = -0.6 },
+        patches(5, 0.55, seed + 41),
+        texture.Layer{ .pattern = .Dots, .across = 24, .width = 0.62, .soft = 0.12, .jitter = 0.95, .colors = [0x467E28, 0x6CA438, 0x86BA46], .height = 0.08, .dull = 0.75 },
     ] };
 }
 
-// Cracked glossy glacier ice (high shine in maps)
-texture.Recipe ice(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
-        clouded(4, [0x7ABCE0, 0xA8DAF2, 0xDAF4FF]) with { height = 0.06, dull = -0.6 },
-        texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.025, .soft = 0.05, .warp = 0.45, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.80, .height = -0.08, .dull = 0.4 },
-        texture.Layer{ .pattern = .Cracks, .across = 8, .width = 0.015, .soft = 0.03, .warp = 0.35, .seed = 2, .colors = [0xE4F8FF], .blend = .Screen, .amount = 0.55 },
-        texture.Layer{ .pattern = .Ridged, .across = 6, .octaves = 3, .low = 0.6, .high = 1.0, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.30 },
+texture.Recipe reed_bed(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(4, [0x1C2218, 0x2E3422]) with { dull = 0.5 },
+        texture.Layer{ .pattern = .Noise, .across = 72, .down = 8, .octaves = 3, .warp = 0.6, .warp_across = 6,
+                       .colors = [0x2C4620, 0x567232, 0x8C9648], .amount = 0.85, .height = 0.12 },
+        texture.Layer{ .pattern = .Ridged, .across = 48, .down = 6, .octaves = 2, .low = 0.6, .high = 1.0, .colors = [0xB4AE5E], .amount = 0.45, .height = 0.06 },
     ] };
 }
 
-// Reptilian / dragon / fish scales
-texture.Recipe scales(int seed = 0, int color = 0x2E7A56) {
-    texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 8, .down = 8, .width = 0.06 };
+// --- jungle ---
+
+texture.Recipe jungle_floor(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(5, [0x182A16, 0x24421E, 0x365E26]) with { height = 0.08, dull = 0.4 },
+        texture.Layer{ .pattern = .Cells, .across = 9, .jitter = 0.9, .per_cell = true, .colors = [0x1C4C1C, 0x2A6E26, 0x428E32, 0x203E1A], .amount = 0.65 },
+        patches(4, 0.42, seed + 23),
+        texture.Layer{ .colors = [0x122014], .blend = .Multiply, .amount = 0.45, .dull = -0.8 },
+        speckled(128, 0.18),
+    ] };
+}
+
+texture.Recipe bamboo(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        texture.Layer{ .pattern = .Waves, .across = 8, .colors = [0x486E22, 0x76A438, 0x9AC452], .height = 0.25, .dull = -0.2 },
+        texture.Layer{ .pattern = .Stripes, .across = 8, .width = 0.07, .colors = [0x243C10], .amount = 0.85, .height = -0.20 },
+        texture.Layer{ .pattern = .Stripes, .down = 4, .width = 0.06, .soft = 0.03, .warp = 0.08, .colors = [0x38521A], .amount = 0.80, .height = 0.14 },
+        texture.Layer{ .pattern = .Noise, .across = 48, .down = 4, .octaves = 2, .blend = .Overlay, .amount = 0.25 },
+    ] };
+}
+
+texture.Recipe palm_bark(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
-        texture.Layer{ .colors = [0x0E2218] } with { dull = 0.7 },
-        hex with { mask = true },
-        texture.Layer{ .colors = [color] },
-        hex with { per_cell = true, colors = [0x9AA49E, 0xFFFFFF], blend = .Multiply, amount = 0.75 },
-        hex with { soft = 0.18, bare = true, height = 0.28, dull = -0.35 },
-        speckled(128, 0.14),
+        clouded(6, [0x4E3C2C, 0x6E5842, 0x887058]) with { dull = 0.88 },
+        texture.Layer{ .pattern = .Bricks, .across = 4, .down = 12, .width = 0.14, .soft = 0.08, .invert = true, .colors = [0x281C12], .amount = 0.85, .height = -0.22 },
+        texture.Layer{ .pattern = .Waves, .down = 12, .colors = [0x3A2C20, 0x9C846A], .blend = .Overlay, .amount = 0.45, .height = 0.14 },
+        speckled(128, 0.22),
     ] };
 }
 
-texture.Recipe lava(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
-        clouded(5, [0xD02800, 0xFF7A10, 0xFFD840]) with { glow = 0.9 },
-        // crust, with the glow left open between its plates
-        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.10, .soft = 0.16, .warp = 0.5, .invert = true, .mask = true },
-        clouded(14, [0x140A08, 0x2A1814, 0x40281E]) with { height = 0.15, dull = 0.6 },
-    ] };
-}
+// --- coast ---
 
 texture.Recipe water(int seed = 0) {
     return texture.Recipe{ .seed = seed, .layers = [
         clouded(3, [0x0C4470, 0x146A94, 0x2090AC]),
-        // light on the bottom: the borders of bent cells
         texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3, .colors = [0xB8F4F4], .blend = .Screen, .amount = 0.7 },
         texture.Layer{ .pattern = .Cracks, .across = 9, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3, .colors = [0x80D8E8], .blend = .Screen, .amount = 0.35 },
     ] };
 }
 
-// White on nothing: see-through between the clouds
-texture.Recipe clouds(int seed = 0, float cover = 0.5) {
-    float edge = 0.72 - cover * 0.45;
-    return texture.Recipe{ .seed = seed, .layers = [
-        clouded(3, [0xB8C4D8, 0xFFFFFF], 6),
-        texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 6, .warp = 0.3, .seed = 5, .low = edge, .high = edge + 0.25, .blend = .Alpha },
+texture.Recipe wet_sand(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(3, [0x7C623E, 0x987A50, 0xAE8E60]) with { dull = -0.75 },
+        texture.Layer{ .pattern = .Waves, .across = 2, .down = 10, .warp = 1.1, .warp_across = 3, .colors = [0x6E5434, 0xBFA072], .amount = 0.35, .height = 0.06 },
+        speckled(192, 0.18),
     ] };
 }
 
-// ---------------------------------------------------------------------------
-// Built
-// ---------------------------------------------------------------------------
+texture.Recipe pebble_beach(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        clouded(6, [0x5A5044, 0x7A6E5E]) with { dull = -0.2 },
+        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .per_cell = true,
+                       .colors = [0x6A6C70, 0x988C7E, 0x525860, 0xB8AC9E, 0x7E685A], .amount = 0.92 },
+        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .bare = true, .height = 0.28, .dull = -0.45 },
+        texture.Layer{ .pattern = .Cracks, .across = 10, .width = 0.06, .soft = 0.08, .jitter = 0.9, .colors = [0x38322C], .amount = 0.65, .height = -0.18 },
+    ] };
+}
+
+texture.Recipe coral_reef(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(4, [0x145268, 0x208498]) with { dull = 0.6 },
+        texture.Layer{ .pattern = .Cells, .across = 8, .jitter = 0.9, .per_cell = true,
+                       .colors = [0xE8586C, 0xF09238, 0xD84898, 0x38C4A8, 0xF4C844], .amount = 0.85, .height = 0.22 },
+        texture.Layer{ .pattern = .Dots, .across = 22, .width = 0.45, .soft = 0.12, .jitter = 0.9, .colors = [0x182834], .amount = 0.55, .height = -0.14 },
+    ] };
+}
+
+texture.Recipe sea_foam(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x126488, 0x2496B4]) with { dull = -0.5 },
+        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.08, .soft = 0.18, .warp = 0.8, .colors = [0xE4FAFF], .blend = .Screen, .amount = 0.85 },
+        texture.Layer{ .pattern = .Billow, .across = 10, .octaves = 4, .low = 0.55, .high = 0.95, .colors = [0xFFFFFF], .amount = 0.70 },
+    ] };
+}
+
+// --- volcanic ---
+
+texture.Recipe lava(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(5, [0xD02800, 0xFF7A10, 0xFFD840]) with { glow = 0.9 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.10, .soft = 0.16, .warp = 0.5, .invert = true, .mask = true },
+        clouded(14, [0x140A08, 0x2A1814, 0x40281E]) with { height = 0.15, dull = 0.6 },
+    ] };
+}
+
+texture.Recipe basalt(int seed = 0) {
+    texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 6, .down = 6, .width = 0.08 };
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        texture.Layer{ .colors = [0x121318] } with { dull = 0.7 },
+        hex with { soft = 0.04, mask = true },
+        clouded(8, [0x262830, 0x3C3E48]) with { height = 0.28 },
+        hex with { per_cell = true, colors = [0x888C94, 0xFFFFFF], blend = .Multiply, amount = 0.55 },
+        speckled(128, 0.20),
+    ] };
+}
+
+texture.Recipe obsidian(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(4, [0x0A0A12, 0x181626, 0x262238]) with { dull = -0.9 },
+        texture.Layer{ .pattern = .Rings, .across = 3, .octaves = 5, .width = 0.25, .soft = 0.14, .warp = 0.45, .jitter = 0.8, .colors = [0x4A4468], .blend = .Screen, .amount = 0.30, .height = 0.12 },
+        texture.Layer{ .pattern = .Ridged, .across = 5, .octaves = 3, .low = 0.65, .high = 1.0, .colors = [0x78709C], .blend = .Screen, .amount = 0.25, .height = 0.08 },
+    ] };
+}
+
+texture.Recipe ash(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(5, [0x38383C, 0x54545A, 0x707076]) with { height = 0.06, dull = 0.98 },
+        texture.Layer{ .pattern = .Waves, .across = 3, .down = 9, .warp = 1.1, .warp_across = 3, .colors = [0x2C2C30, 0x828288], .amount = 0.30, .height = 0.04 },
+        speckled(192, 0.32),
+    ] };
+}
+
+texture.Recipe magma_crust(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        clouded(6, [0x1C1818, 0x322C2A, 0x443C38]) with { height = 0.14, dull = 0.8 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.035, .soft = 0.06, .warp = 0.45, .colors = [0xFF5A10, 0xFFD038], .glow = 0.95, .height = -0.18 },
+        speckled(128, 0.20),
+    ] };
+}
+
+// ===========================================================================
+// 3. BUILT (masonry, roofing, streets, interiors)
+// ===========================================================================
+
+// --- masonry ---
 
 texture.Recipe bricks(int seed = 0, int across = 4) {
     texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = across, .down = across * 2, .width = 0.14, .warp = 0.05, .warp_across = across * 6 };
     return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
-        clouded(16, [0x8C8478, 0xB0A898]) with { dull = 0.8 },  // mortar
+        clouded(16, [0x8C8478, 0xB0A898]) with { dull = 0.8 },
         brick with { soft = 0.05, mask = true },
         brick with { per_cell = true, colors = [0x7A3222, 0x9C4630, 0xB05A3C, 0x8A3A2C] },
         brick with { soft = 0.12, bare = true, height = 0.22 },
@@ -360,18 +706,41 @@ texture.Recipe concrete(int seed = 0) {
     ] };
 }
 
-// Coarse tarmac road asphalt with fine aggregate grit and weathered tar cracks
-texture.Recipe asphalt(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
-        clouded(5, [0x26282C, 0x34363C, 0x404248]) with { height = 0.04, dull = 0.85 },
-        speckled(256, 0.36) with { height = 0.05 },
-        texture.Layer{ .pattern = .Grain, .across = 160, .low = 0.88, .high = 1.0, .colors = [0x7C8088], .amount = 0.45 },
-        cracked(3, 0x141518, 0.65),
-        grimy(4, 0.25),
+texture.Recipe limestone(int seed = 0) {
+    texture.Layer blk = texture.Layer{ .pattern = .Bricks, .across = 3, .down = 6, .width = 0.06 };
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        clouded(6, [0xA89E8A, 0xC6BC9E, 0xDCD4BA]) with { dull = 0.85 },
+        blk with { per_cell = true, colors = [0xDCD4C4, 0xFFFFFF], blend = .Multiply, amount = 0.55 },
+        blk with { invert = true, colors = [0x7C7462], height = -0.18 },
+        speckled(160, 0.16),
     ] };
 }
 
-// Overlapping slate roof shingles
+texture.Recipe terracotta(int seed = 0) {
+    texture.Layer tile = texture.Layer{ .pattern = .Tiles, .across = 5, .width = 0.07 };
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        texture.Layer{ .colors = [0x6E584A] } with { dull = 0.9 },
+        tile with { mask = true },
+        clouded(8, [0x9E462C, 0xBE5E3C, 0xD2744E]) with { height = 0.14 },
+        tile with { per_cell = true, colors = [0xD0C4BC, 0xFFFFFF], blend = .Multiply, amount = 0.65 },
+        speckled(128, 0.18),
+    ] };
+}
+
+texture.Recipe cinderblock(int seed = 0) {
+    texture.Layer blk = texture.Layer{ .pattern = .Bricks, .across = 3, .down = 6, .width = 0.08 };
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        texture.Layer{ .colors = [0x56585A] } with { dull = 0.9 },
+        blk with { mask = true },
+        clouded(12, [0x767A7E, 0x909498]) with { height = 0.18 },
+        blk with { per_cell = true, colors = [0xC8CCCE, 0xFFFFFF], blend = .Multiply, amount = 0.45 },
+        speckled(220, 0.28),
+        grimy(3, 0.30),
+    ] };
+}
+
+// --- roofing ---
+
 texture.Recipe shingles(int seed = 0, int across = 6) {
     texture.Layer sh = texture.Layer{ .pattern = .Bricks, .across = across, .down = across * 2, .width = 0.07 };
     return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
@@ -384,7 +753,62 @@ texture.Recipe shingles(int seed = 0, int across = 6) {
     ] };
 }
 
-// Basket-weave hardwood parquet flooring
+texture.Recipe clay_tiles(int seed = 0, int across = 8) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        texture.Layer{ .pattern = .Waves, .across = across, .colors = [0x7C321C, 0xBE5430, 0xDC7446], .height = 0.34, .dull = 0.7 },
+        texture.Layer{ .pattern = .Stripes, .down = across, .width = 0.08, .colors = [0x3C180C], .amount = 0.80, .height = -0.18 },
+        texture.Layer{ .pattern = .Bricks, .across = across, .down = across, .per_cell = true, .colors = [0xD4C8C0, 0xFFFFFF], .blend = .Multiply, .amount = 0.45 },
+        speckled(128, 0.15),
+    ] };
+}
+
+texture.Recipe thatch(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        texture.Layer{ .pattern = .Noise, .across = 56, .down = 6, .octaves = 3, .warp = 0.35, .warp_across = 6,
+                       .colors = [0x6E5628, 0x9C7E40, 0xC4A65C], .height = 0.14, .dull = 0.92 },
+        texture.Layer{ .pattern = .Stripes, .down = 5, .width = 0.12, .soft = 0.08, .warp = 0.15, .colors = [0x3C2E14], .amount = 0.65, .height = -0.12 },
+        speckled(160, 0.20),
+    ] };
+}
+
+// --- streets ---
+
+texture.Recipe asphalt(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(5, [0x26282C, 0x34363C, 0x404248]) with { height = 0.04, dull = 0.85 },
+        speckled(256, 0.36) with { height = 0.05 },
+        texture.Layer{ .pattern = .Grain, .across = 160, .low = 0.88, .high = 1.0, .colors = [0x7C8088], .amount = 0.45 },
+        cracked(3, 0x141518, 0.65),
+        grimy(4, 0.25),
+    ] };
+}
+
+texture.Recipe road_stripes(int seed = 0) {
+    return asphalt(seed)
+        .plus(texture.Layer{ .pattern = .Stripes, .down = 2, .width = 0.55, .mask = true })
+        .plus(texture.Layer{ .pattern = .Stripes, .across = 1, .width = 0.07, .colors = [0xE8B824], .amount = 0.90, .dull = 0.7 });
+}
+
+texture.Recipe sidewalk(int seed = 0) {
+    texture.Layer slab = texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.04 };
+    return concrete(seed)
+        .plus(slab with { per_cell = true, colors = [0xE4E4E0, 0xFFFFFF], blend = .Multiply, amount = 0.5 })
+        .plus(slab with { invert = true, colors = [0x3C3C38], height = -0.22 });
+}
+
+texture.Recipe pavers(int seed = 0, int across = 8) {
+    texture.Layer pv = texture.Layer{ .pattern = .Bricks, .across = across, .down = across * 2, .width = 0.10 };
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        texture.Layer{ .colors = [0x343230] } with { dull = 0.9 },
+        pv with { mask = true },
+        pv with { per_cell = true, colors = [0x78564C, 0x8E6C5E, 0x6E6E72, 0x988272] },
+        pv with { soft = 0.08, bare = true, height = 0.20 },
+        speckled(160, 0.18),
+    ] };
+}
+
+// --- interiors ---
+
 texture.Recipe parquet(int seed = 0, int across = 4) {
     texture.Layer chk = texture.Layer{ .pattern = .Checker, .across = across };
     return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
@@ -393,27 +817,6 @@ texture.Recipe parquet(int seed = 0, int across = 4) {
         texture.Layer{ .pattern = .Waves, .across = 12, .warp = 0.6, .warp_across = 3, .seed = 5, .colors = [0x643C1E, 0x946234, 0xB4804A] },
         texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.05, .invert = true, .colors = [0x261408], .amount = 0.85, .height = -0.14 },
         speckled(128, 0.10),
-    ] };
-}
-
-// Woven cloth / matte textile
-texture.Recipe fabric(int seed = 0, int color = 0x3C5678) {
-    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
-        texture.Layer{ .colors = [color] } with { dull = 0.92 },
-        texture.Layer{ .pattern = .Stripes, .across = 32, .width = 0.45, .colors = [0xCCCCCC, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.04 },
-        texture.Layer{ .pattern = .Stripes, .down = 32, .width = 0.45, .colors = [0xCCCCCC, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.04 },
-        texture.Layer{ .pattern = .Checker, .across = 32, .colors = [0xD4D4D4, 0xFFFFFF], .blend = .Multiply, .amount = 0.28 },
-        speckled(192, 0.12),
-    ] };
-}
-
-// Luminous stained-glass mosaic with dark lead cames
-texture.Recipe stained_glass(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
-        texture.Layer{ .pattern = .Cells, .across = 6, .jitter = 0.85, .per_cell = true,
-                       .colors = [0xC82038, 0xE89818, 0x1C78C8, 0x20A868, 0x8430C8, 0xF0D040], .glow = 0.75, .dull = -0.4 },
-        clouded(12, [0xC0C0C0, 0xFFFFFF]) with { blend = .Multiply, amount = 0.3 },
-        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.07, .soft = 0.02, .jitter = 0.85, .colors = [0x141418], .height = 0.20, .dull = 0.85 },
     ] };
 }
 
@@ -426,13 +829,71 @@ texture.Recipe tiles(int seed = 0, int across = 6, int color = 0x4C8CA8) {
         tile with { per_cell = true, colors = [0xC0C0C0, 0xFFFFFF], blend = .Multiply, amount = 0.8 },
         tile with { soft = 0.08, bare = true, height = 0.18 },
         grimy(4, 0.15),
-        tile with { invert = true, bare = true, dull = 0.9 },        // the joints don't shine
+        tile with { invert = true, bare = true, dull = 0.9 },
     ] };
 }
 
-// ---------------------------------------------------------------------------
-// Industrial
-// ---------------------------------------------------------------------------
+texture.Recipe checker_tile(int across = 6) {
+    texture.Layer tile = texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.05 };
+    return texture.Recipe{ .relief = 0.8, .layers = [
+        texture.Layer{ .colors = [0x68686C] } with { dull = 0.8 },
+        tile with { mask = true },
+        texture.Layer{ .pattern = .Checker, .across = across, .colors = [0x1C1E24, 0xECECE8], .dull = -0.55 },
+        tile with { soft = 0.05, bare = true, height = 0.14 },
+    ] };
+}
+
+texture.Recipe fabric(int seed = 0, int color = 0x3C5678) {
+    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        texture.Layer{ .colors = [color] } with { dull = 0.92 },
+        texture.Layer{ .pattern = .Stripes, .across = 32, .width = 0.45, .colors = [0xCCCCCC, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.04 },
+        texture.Layer{ .pattern = .Stripes, .down = 32, .width = 0.45, .colors = [0xCCCCCC, 0xFFFFFF], .blend = .Multiply, .amount = 0.45, .height = 0.04 },
+        texture.Layer{ .pattern = .Checker, .across = 32, .colors = [0xD4D4D4, 0xFFFFFF], .blend = .Multiply, .amount = 0.28 },
+        speckled(192, 0.12),
+    ] };
+}
+
+texture.Recipe carpet(int seed = 0, int color = 0x7A2E34) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        texture.Layer{ .colors = [color] } with { dull = 0.98 },
+        clouded(12, [0xCCCCCC, 0xFFFFFF]) with { blend = .Multiply, amount = 0.35, height = 0.06 },
+        speckled(256, 0.35) with { height = 0.08 },
+    ] };
+}
+
+texture.Recipe wallpaper(int seed = 0, int bg = 0x263E3A, int accent = 0xC8A862) {
+    return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
+        texture.Layer{ .colors = [bg] } with { dull = 0.75 },
+        texture.Layer{ .pattern = .Stripes, .across = 8, .width = 0.18, .colors = [accent], .amount = 0.22 },
+        texture.Layer{ .pattern = .Stripes, .across = 6, .down = 6, .width = 0.08, .colors = [accent], .amount = 0.32, .height = 0.05 },
+        texture.Layer{ .pattern = .Stripes, .across = 6, .down = -6, .width = 0.08, .colors = [accent], .amount = 0.32, .height = 0.05 },
+        texture.Layer{ .pattern = .Dots, .across = 6, .width = 0.22, .colors = [accent], .amount = 0.48, .height = 0.08 },
+    ] };
+}
+
+texture.Recipe plaster(int seed = 0, int color = 0xE2D8C4) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        texture.Layer{ .colors = [color] } with { dull = 0.88 },
+        clouded(4, [0xDCD4C8, 0xFFFFFF]) with { blend = .Multiply, amount = 0.45, height = 0.09 },
+        texture.Layer{ .pattern = .Noise, .across = 18, .octaves = 4, .warp = 0.4, .colors = [0xD0C8BC, 0xFFFFFF], .blend = .Overlay, .amount = 0.25, .height = 0.04 },
+        speckled(160, 0.10),
+    ] };
+}
+
+texture.Recipe stained_glass(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        texture.Layer{ .pattern = .Cells, .across = 6, .jitter = 0.85, .per_cell = true,
+                       .colors = [0xC82038, 0xE89818, 0x1C78C8, 0x20A868, 0x8430C8, 0xF0D040], .glow = 0.75, .dull = -0.4 },
+        clouded(12, [0xC0C0C0, 0xFFFFFF]) with { blend = .Multiply, amount = 0.3 },
+        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.07, .soft = 0.02, .jitter = 0.85, .colors = [0x141418], .height = 0.20, .dull = 0.85 },
+    ] };
+}
+
+// ===========================================================================
+// 4. INDUSTRIAL (metals, heavy, machinery, hazards)
+// ===========================================================================
+
+// --- metals ---
 
 texture.Recipe metal(int seed = 0, int color = 0x9AA0A8) {
     return texture.Recipe{ .seed = seed, .layers = [
@@ -442,7 +903,24 @@ texture.Recipe metal(int seed = 0, int color = 0x9AA0A8) {
     ] };
 }
 
-// `wear`: how much of the paint has gone, 0 to 1
+texture.Recipe brushed_brass(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [0xC89E44] } with { dull = -0.35 },
+        texture.Layer{ .pattern = .Noise, .across = 2, .octaves = 2, .colors = [0x8E6822, 0xF0CE74], .blend = .Overlay, .amount = 0.45 },
+        brushed(160, 0.45),
+    ] };
+}
+
+// Spangled crystalline galvanized zinc sheet
+texture.Recipe galvanized(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.4, .layers = [
+        texture.Layer{ .colors = [0x9EA6AE] } with { dull = -0.2 },
+        texture.Layer{ .pattern = .Cells, .across = 10, .jitter = 0.9, .per_cell = true,
+                       .colors = [0x7C848C, 0xA0A8B0, 0xBCC4CC, 0x8E969E], .amount = 0.65 },
+        brushed(96, 0.25),
+    ] };
+}
+
 texture.Recipe rust(int seed = 0, float wear = 0.5, int paint = 0x4C6A70) {
     return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
         texture.Layer{ .colors = [paint] },
@@ -456,29 +934,6 @@ texture.Recipe rust(int seed = 0, float wear = 0.5, int paint = 0x4C6A70) {
     ] };
 }
 
-// Steel plates with a rivet in every corner
-texture.Recipe panels(int seed = 0, int across = 2, int color = 0x6A727C) {
-    texture.Layer plate = texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.03 };
-    texture.Recipe r = metal(seed, color);
-    return texture.Recipe{ .seed = seed, .relief = 1, .layers = r.layers }
-        .plus(plate with { per_cell = true, colors = [0xB4B4B4, 0xFFFFFF], blend = .Multiply })
-        .plus(plate with { soft = 0.02, invert = true, colors = [0x14161A], height = -0.2 })
-        .plus(plate with { width = 0.28, invert = true, mask = true })
-        .plus(texture.Layer{ .pattern = .Dots, .across = across * 8, .width = 0.42, .soft = 0.12, .colors = [0xAAB0B8], .amount = 0.7, .height = 0.05 })
-        .plus(grimy(3, 0.5));
-}
-
-texture.Recipe hazard(int seed = 0, int stripes = 4) {
-    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
-        texture.Layer{ .pattern = .Stripes, .across = stripes, .down = stripes, .colors = [0x1A1A1C, 0xF0B818] },
-        patches(7, 0.22) with { octaves = 6 },
-        clouded(10, [0x5A5C60, 0x8A8C90]) with { height = -0.05 },
-        grimy(4, 0.5),
-        speckled(128, 0.12),
-    ] };
-}
-
-// Corrugated sheet metal siding with deep ribs and light wear
 texture.Recipe corrugated(int seed = 0, float wear = 0.25, int color = 0x7A828C) {
     texture.Recipe base = texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
         texture.Layer{ .colors = [color] },
@@ -489,7 +944,6 @@ texture.Recipe corrugated(int seed = 0, float wear = 0.25, int color = 0x7A828C)
     return (wear > 0.01) ? (base |> rusted(wear, seed)) : base;
 }
 
-// Industrial tread-plate metal with alternating raised diagonal studs (uses signed diagonal Stripes!)
 texture.Recipe diamond_plate(int seed = 0, int color = 0x767E88) {
     return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
         texture.Layer{ .colors = [color] } with { dull = 0.2 },
@@ -502,7 +956,40 @@ texture.Recipe diamond_plate(int seed = 0, int color = 0x767E88) {
     ] };
 }
 
-// Interlocking industrial Truchet pipe network
+// --- heavy ---
+
+texture.Recipe panels(int seed = 0, int across = 2, int color = 0x6A727C) {
+    texture.Layer plate = texture.Layer{ .pattern = .Tiles, .across = across, .width = 0.03 };
+    texture.Recipe r = metal(seed, color);
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = r.layers }
+        .plus(plate with { per_cell = true, colors = [0xB4B4B4, 0xFFFFFF], blend = .Multiply })
+        .plus(plate with { soft = 0.02, invert = true, colors = [0x14161A], height = -0.2 })
+        .plus(plate with { width = 0.28, invert = true, mask = true })
+        .plus(texture.Layer{ .pattern = .Dots, .across = across * 8, .width = 0.42, .soft = 0.12, .colors = [0xAAB0B8], .amount = 0.7, .height = 0.05 })
+        .plus(grimy(3, 0.5));
+}
+
+texture.Recipe riveted_hull(int seed = 0) {
+    return panels(seed, 3, 0x4E5864) |> rusted(0.22, seed + 9);
+}
+
+texture.Recipe hazard(int seed = 0, int stripes = 4) {
+    return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        texture.Layer{ .pattern = .Stripes, .across = stripes, .down = stripes, .colors = [0x1A1A1C, 0xF0B818] },
+        patches(7, 0.22) with { octaves = 6 },
+        clouded(10, [0x5A5C60, 0x8A8C90]) with { height = -0.05 },
+        grimy(4, 0.5),
+        speckled(128, 0.12),
+    ] };
+}
+
+texture.Recipe caution_floor(int seed = 0) {
+    return concrete(seed)
+        .plus(texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.16, .invert = true, .mask = true })
+        .plus(texture.Layer{ .pattern = .Stripes, .across = 8, .down = 8, .colors = [0x1C1C1E, 0xE8B418], .amount = 0.88 })
+        .plus(grimy(4, 0.35));
+}
+
 texture.Recipe pipes(int seed = 0, int color = 0x6A7880) {
     texture.Layer tube = texture.Layer{ .pattern = .Truchet, .across = 4, .width = 0.38, .soft = 0.14 };
     return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
@@ -513,17 +1000,8 @@ texture.Recipe pipes(int seed = 0, int color = 0x6A7880) {
     ] };
 }
 
-// Glossy dark oil slick with iridescent rainbow sheen
-texture.Recipe oil_slick(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .layers = [
-        clouded(4, [0x0C0E14, 0x161A22]) with { dull = -0.9 },
-        texture.Layer{ .pattern = .Plasma, .across = 2, .warp = 0.45, .warp_across = 3,
-                       .colors = [0x201840, 0x2068A0, 0x20C890, 0xD0A020, 0xC03090, 0x201840], .blend = .Screen, .amount = 0.42 },
-        texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 4, .low = 0.35, .high = 0.75, .colors = [0x080A0E], .amount = 0.45 },
-    ] };
-}
+// --- machinery ---
 
-// See-through industrial catwalk / vent grate (uses Alpha cutouts)
 texture.Recipe vent_grate(int seed = 0, int bars = 12) {
     return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
         texture.Layer{ .colors = [0x5C646E] },
@@ -534,20 +1012,66 @@ texture.Recipe vent_grate(int seed = 0, int bars = 12) {
     ] };
 }
 
-// ---------------------------------------------------------------------------
-// Cyberpunk & Sci-Fi
-// ---------------------------------------------------------------------------
-
-texture.Recipe circuits(int seed = 0, int light = 0x30F0C0) {
-    texture.Layer wire = texture.Layer{ .pattern = .Circuit, .across = 14, .width = 0.12, .jitter = 0.45, .seed = 1 };
-    return texture.Recipe{ .seed = seed, .layers = [
-        clouded(4, [0x04100E, 0x0A2420]),
-        texture.Layer{ .pattern = .Circuit, .across = 28, .width = 0.14, .jitter = 0.5, .colors = [0x14463C] },
-        // the same wires twice, as wide light and as a line
-        wire with { width = 0.5, soft = 0.25, colors = [light], blend = .Add, amount = 0.22, glow = 1 },
-        wire with { colors = [light], glow = 1 },
+// See-through diagonal chain-link fence
+texture.Recipe mesh_fence(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        texture.Layer{ .colors = [0x889098] },
+        texture.Layer{ .pattern = .Stripes, .across = 12, .down = 12, .width = 0.16, .blend = .Alpha },
+        texture.Layer{ .pattern = .Stripes, .across = 12, .down = -12, .width = 0.16, .colors = [0xA4ACB4], .height = 0.20 },
     ] };
 }
+
+texture.Recipe heat_sink(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        texture.Layer{ .colors = [0x22262E] } with { dull = 0.15 },
+        texture.Layer{ .pattern = .Stripes, .across = 20, .width = 0.45, .colors = [0x3E4450], .height = 0.32, .dull = -0.3 },
+        texture.Layer{ .pattern = .Stripes, .down = 2, .width = 0.12, .colors = [0x16181E], .amount = 0.85, .height = -0.18 },
+        brushed(128, 0.25),
+    ] };
+}
+
+texture.Recipe control_panel(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(4, [0x2A3038, 0x38404A]) with { dull = 0.5 },
+        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.04, .invert = true, .colors = [0x14181E], .height = -0.18 },
+        texture.Layer{ .pattern = .Rings, .across = 2, .octaves = 2, .width = 0.20, .colors = [0x98A2AE], .amount = 0.85, .height = 0.16 },
+        texture.Layer{ .pattern = .Dots, .across = 8, .width = 0.32, .per_cell = true, .low = 0.72, .high = 0.74, .mask = true },
+        texture.Layer{ .pattern = .Dots, .across = 8, .width = 0.32, .per_cell = true, .seed = 7, .colors = [0x30FF68, 0xFF3828, 0xFFB820], .glow = 1.0 },
+    ] };
+}
+
+// --- hazards ---
+
+texture.Recipe oil_slick(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(4, [0x0C0E14, 0x161A22]) with { dull = -0.9 },
+        texture.Layer{ .pattern = .Plasma, .across = 2, .warp = 0.45, .warp_across = 3,
+                       .colors = [0x201840, 0x2068A0, 0x20C890, 0xD0A020, 0xC03090, 0x201840], .blend = .Screen, .amount = 0.42 },
+        texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 4, .low = 0.35, .high = 0.75, .colors = [0x080A0E], .amount = 0.45 },
+    ] };
+}
+
+texture.Recipe toxic_sludge(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(4, [0x14380A, 0x3A8814, 0x9CF020]) with { glow = 0.85, dull = -0.5 },
+        texture.Layer{ .pattern = .Dots, .across = 10, .width = 0.42, .soft = 0.18, .jitter = 0.9, .colors = [0xD4FF50], .amount = 0.70, .height = 0.22, .glow = 1.0 },
+        texture.Layer{ .pattern = .Cracks, .across = 6, .width = 0.04, .soft = 0.14, .warp = 0.7, .colors = [0x0C2208], .amount = 0.55 },
+    ] };
+}
+
+texture.Recipe slag(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(5, [0x1C1A1C, 0x342E30, 0x4A4240]) with { height = 0.16, dull = 0.6 },
+        texture.Layer{ .pattern = .Billow, .across = 12, .octaves = 4, .colors = [0x141214, 0x62564E], .blend = .Overlay, .amount = 0.65, .height = 0.14 },
+        speckled(128, 0.25),
+    ] };
+}
+
+// ===========================================================================
+// 5. CYBERPUNK & SCI-FI (neon_city, tech, armor, space)
+// ===========================================================================
+
+// --- neon_city ---
 
 texture.Recipe neon_grid(int line = 0xFF30D0, int ground = 0x0C0620, int across = 8) {
     texture.Layer grid = texture.Layer{ .pattern = .Tiles, .across = across, .invert = true };
@@ -558,20 +1082,55 @@ texture.Recipe neon_grid(int line = 0xFF30D0, int ground = 0x0C0620, int across 
     ] };
 }
 
-// The side of a tower at night
 texture.Recipe windows(int seed = 0, int across = 8, int down = 16) {
     texture.Layer w = texture.Layer{ .pattern = .Tiles, .across = across, .down = down, .width = 0.42 };
     return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
         clouded(3, [0x10121C, 0x1A1E2C]),
         w with { colors = [0x05060C], height = -0.1 },
-        // some rooms are lit, each in its own light
         w with { per_cell = true, low = 0.55, high = 0.56, mask = true },
         w with { mask = true },
         w with { per_cell = true, seed = 9, colors = [0xFFB860, 0xFFE0A0, 0x70D8FF, 0xFF70C8, 0x5A4830], glow = 1 },
     ] };
 }
 
-// See-through, with lines like an old screen
+texture.Recipe data_rain(int seed = 0, int color = 0x24FF88) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [0x040C08] },
+        texture.Layer{ .pattern = .Grain, .across = 28, .down = 6, .low = 0.45, .high = 1.0, .colors = [0x08381E, color], .glow = 0.85 },
+        texture.Layer{ .pattern = .Stripes, .across = 28, .width = 0.22, .invert = true, .colors = [0x020806], .amount = 0.85 },
+        texture.Layer{ .pattern = .Waves, .down = 48, .low = 0.15, .high = 1.0, .colors = [0x04100A, 0xFFFFFF], .blend = .Multiply, .amount = 0.55 },
+        texture.Layer{ .pattern = .Grain, .across = 28, .down = 28, .seed = 7, .low = 0.94, .high = 1.0, .colors = [0xE4FFF0], .glow = 1.0 },
+    ] };
+}
+
+texture.Recipe billboard(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [0x12062A, 0x380C58, 0x10183A] },
+        texture.Layer{ .pattern = .Stripes, .down = 8, .width = 0.35, .per_cell = true, .colors = [0xFF28A8, 0x28F0FF, 0xFFE038], .amount = 0.82, .glow = 0.95 },
+        texture.Layer{ .pattern = .Waves, .down = 48, .low = 0.2, .high = 1.0, .colors = [0x080412, 0xFFFFFF], .blend = .Multiply, .amount = 0.45 },
+        texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.06, .invert = true, .colors = [0x40F0FF], .glow = 1.0 },
+    ] };
+}
+
+texture.Recipe wet_asphalt(int seed = 0) {
+    texture.Recipe base = asphalt(seed) |> wet(0.55, seed + 3);
+    return base
+        .plus(patches(3, 0.40, seed + 56))
+        .plus(clouded(4, [0xFF28B8, 0x28E8FF]) with { blend = .Screen, amount = 0.22, glow = 0.35 });
+}
+
+// --- tech ---
+
+texture.Recipe circuits(int seed = 0, int light = 0x30F0C0) {
+    texture.Layer wire = texture.Layer{ .pattern = .Circuit, .across = 14, .width = 0.12, .jitter = 0.45, .seed = 1 };
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(4, [0x04100E, 0x0A2420]),
+        texture.Layer{ .pattern = .Circuit, .across = 28, .width = 0.14, .jitter = 0.5, .colors = [0x14463C] },
+        wire with { width = 0.5, soft = 0.25, colors = [light], blend = .Add, amount = 0.22, glow = 1 },
+        wire with { colors = [light], glow = 1 },
+    ] };
+}
+
 texture.Recipe hologram(int seed = 0, int light = 0x40D8FF) {
     return texture.Recipe{ .seed = seed, .layers = [
         texture.Layer{ .colors = [light], .glow = 0.5 },
@@ -581,7 +1140,36 @@ texture.Recipe hologram(int seed = 0, int light = 0x40D8FF) {
     ] };
 }
 
-// Woven dark carbon fiber composite
+texture.Recipe solar_panel(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
+        clouded(3, [0x0C2258, 0x163880]) with { dull = -0.65 },
+        texture.Layer{ .pattern = .Tiles, .across = 8, .down = 16, .width = 0.05, .invert = true, .colors = [0xB8C6DC], .height = 0.08 },
+        texture.Layer{ .pattern = .Stripes, .across = 32, .width = 0.08, .colors = [0x90A6C4], .amount = 0.45 },
+        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 4, .width = 0.04, .invert = true, .colors = [0x242A36], .height = 0.14, .dull = 0.5 },
+    ] };
+}
+
+texture.Recipe server_rack(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        texture.Layer{ .colors = [0x12151C] },
+        texture.Layer{ .pattern = .Stripes, .down = 12, .width = 0.16, .colors = [0x06080C], .height = -0.18 },
+        texture.Layer{ .pattern = .Tiles, .across = 4, .down = 12, .width = 0.10, .colors = [0x222834], .height = 0.10 },
+        texture.Layer{ .pattern = .Dots, .across = 24, .down = 12, .width = 0.34, .per_cell = true, .low = 0.72, .high = 0.74, .mask = true },
+        texture.Layer{ .pattern = .Dots, .across = 24, .down = 12, .width = 0.34, .per_cell = true, .seed = 11, .colors = [0x28FF70, 0x28D8FF, 0xFFB020], .glow = 1.0 },
+    ] };
+}
+
+texture.Recipe motherboard(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(4, [0x0A3422, 0x104C32]),
+        texture.Layer{ .pattern = .Circuit, .across = 22, .width = 0.10, .jitter = 0.55, .colors = [0xD4B044], .height = 0.08, .dull = -0.4 },
+        texture.Layer{ .pattern = .Tiles, .across = 4, .width = 0.32, .per_cell = true, .low = 0.65, .high = 0.66, .mask = true },
+        texture.Layer{ .pattern = .Tiles, .across = 4, .width = 0.32, .colors = [0x181A20], .height = 0.22, .dull = 0.5 },
+    ] };
+}
+
+// --- armor ---
+
 texture.Recipe carbon_fiber(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
         texture.Layer{ .colors = [0x16181E] } with { dull = -0.35 },
@@ -591,7 +1179,6 @@ texture.Recipe carbon_fiber(int seed = 0) {
     ] };
 }
 
-// Dark matte hexagonal armor plates with glowing energy seams
 texture.Recipe hex_armor(int seed = 0, int accent = 0x30E8FF) {
     texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 6, .down = 6, .width = 0.07 };
     return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
@@ -603,28 +1190,26 @@ texture.Recipe hex_armor(int seed = 0, int accent = 0x30E8FF) {
     ] };
 }
 
-// Deep blue photovoltaic solar panel array
-texture.Recipe solar_panel(int seed = 0) {
-    return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
-        clouded(3, [0x0C2258, 0x163880]) with { dull = -0.65 },
-        texture.Layer{ .pattern = .Tiles, .across = 8, .down = 16, .width = 0.05, .invert = true, .colors = [0xB8C6DC], .height = 0.08 },
-        texture.Layer{ .pattern = .Stripes, .across = 32, .width = 0.08, .colors = [0x90A6C4], .amount = 0.45 },
-        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 4, .width = 0.04, .invert = true, .colors = [0x242A36], .height = 0.14, .dull = 0.5 },
-    ] };
-}
-
-// Vertical glowing cyber data rain / matrix screen
-texture.Recipe data_rain(int seed = 0, int color = 0x24FF88) {
+texture.Recipe energy_shield(int seed = 0, int color = 0x38E4FF) {
     return texture.Recipe{ .seed = seed, .layers = [
-        texture.Layer{ .colors = [0x040C08] },
-        texture.Layer{ .pattern = .Grain, .across = 28, .down = 6, .low = 0.45, .high = 1.0, .colors = [0x08381E, color], .glow = 0.85 },
-        texture.Layer{ .pattern = .Stripes, .across = 28, .width = 0.22, .invert = true, .colors = [0x020806], .amount = 0.85 },
-        texture.Layer{ .pattern = .Waves, .down = 48, .low = 0.15, .high = 1.0, .colors = [0x04100A, 0xFFFFFF], .blend = .Multiply, .amount = 0.55 },
-        texture.Layer{ .pattern = .Grain, .across = 28, .down = 28, .seed = 7, .low = 0.94, .high = 1.0, .colors = [0xE4FFF0], .glow = 1.0 },
+        texture.Layer{ .colors = [color], .glow = 0.7 },
+        texture.Layer{ .pattern = .Hexagons, .across = 8, .down = 8, .width = 0.09, .invert = true, .colors = [0xFFFFFF], .glow = 1.0 },
+        texture.Layer{ .pattern = .Hexagons, .across = 8, .down = 8, .width = 0.09, .invert = true, .low = -0.35, .high = 1.0, .blend = .Alpha },
     ] };
 }
 
-// Deep space starfield
+texture.Recipe chrome_hull(int seed = 0) {
+    texture.Layer plate = texture.Layer{ .pattern = .Tiles, .across = 3, .down = 6, .width = 0.025 };
+    return texture.Recipe{ .seed = seed, .relief = 0.7, .layers = [
+        clouded(3, [0xA8B4C4, 0xDCE4EE, 0xF4F8FC]) with { dull = -0.85 },
+        brushed(128, 0.30),
+        plate with { per_cell = true, colors = [0xD4DCE6, 0xFFFFFF], blend = .Multiply, amount = 0.45 },
+        plate with { invert = true, colors = [0x363E4A], height = -0.18 },
+    ] };
+}
+
+// --- space ---
+
 texture.Recipe starfield(int seed = 0) {
     return texture.Recipe{ .seed = seed, .layers = [
         clouded(2, [0x040510, 0x0A0E22]),
@@ -634,7 +1219,6 @@ texture.Recipe starfield(int seed = 0) {
     ] };
 }
 
-// Cosmic nebula + stars
 texture.Recipe nebula(int seed = 0) {
     return texture.Recipe{ .seed = seed, .layers = [
         texture.Layer{ .colors = [0x050412] },
@@ -644,9 +1228,27 @@ texture.Recipe nebula(int seed = 0) {
     ] };
 }
 
-// ---------------------------------------------------------------------------
-// Decals (transparent Alpha overlays — stamp on walls, floors or HUD)
-// ---------------------------------------------------------------------------
+texture.Recipe alien_hive(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(5, [0x1A0C24, 0x34164A]) with { dull = -0.35 },
+        texture.Layer{ .pattern = .Cells, .across = 7, .jitter = 0.85, .colors = [0x140820, 0x56247A, 0x28E8B8], .height = 0.28, .glow = 0.55 },
+        texture.Layer{ .pattern = .Cracks, .across = 7, .width = 0.05, .soft = 0.08, .jitter = 0.85, .colors = [0x40FFD0], .glow = 0.90, .height = -0.14 },
+    ] };
+}
+
+texture.Recipe warp_core(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .colors = [0x061028] },
+        texture.Layer{ .pattern = .Plasma, .across = 2, .colors = [0x081848, 0x1870E8, 0x48F0FF, 0xFFFFFF], .glow = 0.90 },
+        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 5, .width = 0.22, .soft = 0.06, .colors = [0x101824], .amount = 0.65 },
+    ] };
+}
+
+// ===========================================================================
+// 6. DECALS (damage, weather, signage — transparent Alpha overlays)
+// ===========================================================================
+
+// --- damage ---
 
 texture.Recipe scorch_mark(int seed = 0) {
     return texture.Recipe{ .seed = seed, .layers = [
@@ -665,6 +1267,26 @@ texture.Recipe crater(int seed = 0) {
     ] };
 }
 
+texture.Recipe bullet_hole(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        texture.Layer{ .colors = [0x5C6068] },
+        texture.Layer{ .pattern = .Radial, .across = 1, .low = 0.55, .high = 0.72, .colors = [0x101014], .height = -0.45 },
+        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 1, .width = 0.22, .soft = 0.12, .bare = true, .height = 0.30 },
+        texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.10, .warp_across = 6, .low = 0.25, .high = 0.52, .blend = .Alpha },
+    ] };
+}
+
+texture.Recipe crack_decal(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.0, .layers = [
+        texture.Layer{ .colors = [0x181614] },
+        texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.05, .soft = 0.03, .warp = 0.35, .blend = .Alpha },
+        texture.Layer{ .pattern = .Radial, .across = 1, .low = 0.05, .high = 0.55, .mask = true },
+        texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.05, .soft = 0.03, .warp = 0.35, .bare = true, .height = -0.25 },
+    ] };
+}
+
+// --- weather ---
+
 texture.Recipe frost_edge(int seed = 0) {
     return texture.Recipe{ .seed = seed, .layers = [
         clouded(8, [0xC8ECFF, 0xFFFFFF]),
@@ -679,67 +1301,262 @@ texture.Recipe grime_streaks(int seed = 0) {
     ] };
 }
 
-// ---------------------------------------------------------------------------
-// Catalogs & category pickers
-// ---------------------------------------------------------------------------
+texture.Recipe water_puddle(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x385870, 0x628CA8]) with { dull = -0.95 },
+        texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.24, .warp_across = 4, .low = 0.22, .high = 0.52, .blend = .Alpha },
+    ] };
+}
 
-// Every recipe with its name, for galleries and pickers
+texture.Recipe moss_patch(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(10, [0x224618, 0x467828, 0x689838]) with { height = 0.14, dull = 0.9 },
+        texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.28, .warp_across = 5, .low = 0.20, .high = 0.58, .blend = .Alpha },
+    ] };
+}
+
+// --- signage ---
+
+texture.Recipe target_ring(int color = 0xE83030) {
+    return texture.Recipe{ .layers = [
+        texture.Layer{ .colors = [color] },
+        texture.Layer{ .pattern = .Rings, .across = 1, .octaves = 3, .width = 0.52, .soft = 0.04, .blend = .Alpha },
+    ] };
+}
+
+texture.Recipe hazard_badge(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .pattern = .Stripes, .across = 6, .down = 6, .colors = [0x18181A, 0xF4BE18] },
+        texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.14, .blend = .Alpha },
+    ] };
+}
+
+// ===========================================================================
+// Catalogs, sub-categories, pickers & matched BiomeSet kits
+// ===========================================================================
+
 class Named { string name; texture.Recipe recipe; }
+
+// Matched 4-texture kit for 3D terrain, voxel worlds, or themed arenas
+struct BiomeSet {
+    string         name;
+    texture.Recipe ground;
+    texture.Recipe cliff;
+    texture.Recipe detail;
+    texture.Recipe liquid;
+}
 
 string[] categories() {
     return ["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"];
 }
 
-Named[] category(string name, int seed = 0) {
+string[] subcategories(string main_cat) {
+    string k = lower(main_cat);
+    if (k == "oldschool" || k == "old" || k == "retro") return ["demoscene", "pixel", "vector", "arcade"];
+    if (k == "natural"   || k == "nature")              return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"];
+    if (k == "built"     || k == "urban")               return ["masonry", "roofing", "streets", "interiors"];
+    if (k == "industrial"|| k == "factory")             return ["metals", "heavy", "machinery", "hazards"];
+    if (k == "cyberpunk" || k == "scifi" || k == "cyber") return ["neon_city", "tech", "armor", "space"];
+    if (k == "decals"    || k == "decal")               return ["damage", "weather", "signage"];
+    return [];
+}
+
+string[] biomes() {
+    return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"];
+}
+
+BiomeSet biome(string name, int seed = 0) {
     string k = lower(name);
-    if (k == "oldschool" || k == "old" || k == "retro") {
-        return [
-            Named{"checker", checker()}, Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"dithered", dithered()},
-            Named{"retro_grid", retro_grid()}, Named{"moire", moire()}, Named{"pixel_bricks", pixel_bricks(seed)}, Named{"pixel_grass", pixel_grass(seed)},
-        ];
+    if (k == "snowy" || k == "tundra" || k == "alpine") {
+        return BiomeSet{ .name = "snowy", .ground = packed_snow(seed), .cliff = alpine_rock(seed), .detail = tundra(seed), .liquid = glacier(seed) };
     }
-    if (k == "natural" || k == "nature") {
-        return [
-            Named{"stone", stone(seed)}, Named{"cobbles", cobbles(seed)}, Named{"marble", marble(seed)}, Named{"wood", wood(seed)},
-            Named{"planks", planks(seed)}, Named{"bark", bark(seed)}, Named{"grass", grass(seed)}, Named{"foliage", foliage(seed)},
-            Named{"dirt", dirt(seed)}, Named{"mud", mud(seed)}, Named{"sand", sand(seed)}, Named{"snow", snow(seed)},
-            Named{"ice", ice(seed)}, Named{"scales", scales(seed)}, Named{"lava", lava(seed)}, Named{"water", water(seed)},
-            Named{"clouds", clouds(seed)},
-        ];
+    if (k == "desert" || k == "canyon" || k == "badlands") {
+        return BiomeSet{ .name = "desert", .ground = dunes(seed), .cliff = sandstone(seed), .detail = cracked_clay(seed), .liquid = salt_flat(seed) };
     }
-    if (k == "built" || k == "urban") {
-        return [
-            Named{"bricks", bricks(seed)}, Named{"concrete", concrete(seed)}, Named{"asphalt", asphalt(seed)},
-            Named{"shingles", shingles(seed)}, Named{"parquet", parquet(seed)}, Named{"fabric", fabric(seed)},
-            Named{"stained_glass", stained_glass(seed)}, Named{"tiles", tiles(seed)},
-        ];
+    if (k == "scrubland" || k == "savanna" || k == "steppe") {
+        return BiomeSet{ .name = "scrubland", .ground = scrub(seed), .cliff = sandstone(seed), .detail = savanna_grass(seed), .liquid = gravel(seed) };
+    }
+    if (k == "swamp" || k == "wetland" || k == "bog") {
+        return BiomeSet{ .name = "swamp", .ground = peat(seed), .cliff = mud(seed), .detail = reed_bed(seed), .liquid = duckweed(seed) };
+    }
+    if (k == "jungle" || k == "tropical") {
+        return BiomeSet{ .name = "jungle", .ground = jungle_floor(seed), .cliff = stone(seed) |> mossy(0.6, seed), .detail = foliage(seed), .liquid = water(seed) };
+    }
+    if (k == "coast" || k == "beach") {
+        return BiomeSet{ .name = "coast", .ground = sand(seed), .cliff = pebble_beach(seed), .detail = wet_sand(seed), .liquid = sea_foam(seed) };
+    }
+    if (k == "volcanic" || k == "ashlands") {
+        return BiomeSet{ .name = "volcanic", .ground = ash(seed), .cliff = basalt(seed), .detail = magma_crust(seed), .liquid = lava(seed) };
+    }
+    if (k == "oldschool" || k == "retro") {
+        return BiomeSet{ .name = "oldschool", .ground = checker(), .cliff = plasma(), .detail = xor(), .liquid = retro_grid() };
     }
     if (k == "industrial" || k == "factory") {
-        return [
-            Named{"metal", metal(seed)}, Named{"rust", rust(seed)}, Named{"panels", panels(seed)}, Named{"hazard", hazard(seed)},
-            Named{"corrugated", corrugated(seed)}, Named{"diamond_plate", diamond_plate(seed)}, Named{"pipes", pipes(seed)},
-            Named{"oil_slick", oil_slick(seed)}, Named{"vent_grate", vent_grate(seed)},
-        ];
+        return BiomeSet{ .name = "industrial", .ground = slag(seed), .cliff = panels(seed), .detail = hazard(seed), .liquid = lava(seed) };
     }
-    if (k == "cyberpunk" || k == "scifi" || k == "cyber") {
-        return [
-            Named{"circuits", circuits(seed)}, Named{"neon_grid", neon_grid()}, Named{"windows", windows(seed)},
-            Named{"hologram", hologram(seed)}, Named{"carbon_fiber", carbon_fiber(seed)}, Named{"hex_armor", hex_armor(seed)},
-            Named{"solar_panel", solar_panel(seed)}, Named{"data_rain", data_rain(seed)}, Named{"starfield", starfield(seed)},
-            Named{"nebula", nebula(seed)},
-        ];
+    if (k == "cyberpunk" || k == "scifi") {
+        return BiomeSet{ .name = "cyberpunk", .ground = neon_grid(), .cliff = windows(seed), .detail = circuits(seed), .liquid = wet_asphalt(seed) };
     }
-    if (k == "decals" || k == "decal") {
-        return [
-            Named{"scorch_mark", scorch_mark(seed)}, Named{"crater", crater(seed)},
-            Named{"frost_edge", frost_edge(seed)}, Named{"grime_streaks", grime_streaks(seed)},
-        ];
+    if (k == "urban" || k == "built") {
+        return BiomeSet{ .name = "urban", .ground = asphalt(seed), .cliff = bricks(seed), .detail = sidewalk(seed), .liquid = water(seed) };
     }
+    // Default: temperate forest
+    return BiomeSet{ .name = "forest", .ground = grass(seed), .cliff = stone(seed), .detail = forest_floor(seed), .liquid = water(seed) };
+}
+
+Named[] append_unique(Named[] dst, Named[] items) {
+    for (Named it : items) {
+        bool seen = false;
+        for (Named ex : dst) {
+            if (ex.name == it.name) { seen = true; break; }
+        }
+        if (!seen) dst.push(it);
+    }
+    return dst;
+}
+
+Named[] category(string name, int seed = 0) {
+    string k = lower(name);
+
+    // --- Old School sub-categories ---
+    if (k == "demoscene") return [
+        Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"moire", moire()},
+        Named{"tunnel_rings", tunnel_rings()}, Named{"copper_bars", copper_bars()},
+    ];
+    if (k == "pixel") return [
+        Named{"dithered", dithered()}, Named{"pixel_bricks", pixel_bricks(seed)}, Named{"pixel_grass", pixel_grass(seed)},
+        Named{"pixel_stone", pixel_stone(seed)}, Named{"pixel_water", pixel_water(seed)}, Named{"pixel_wood", pixel_wood(seed)},
+    ];
+    if (k == "vector") return [
+        Named{"checker", checker()}, Named{"retro_grid", retro_grid()},
+        Named{"synth_horizon", synth_horizon()}, Named{"wire_hex", wire_hex()},
+    ];
+    if (k == "arcade") return [
+        Named{"crt_phosphor", crt_phosphor()}, Named{"dot_matrix", dot_matrix(seed)},
+    ];
+
+    // --- Natural biome sub-categories ---
+    if (k == "forest") return [
+        Named{"grass", grass(seed)}, Named{"foliage", foliage(seed)}, Named{"bark", bark(seed)},
+        Named{"birch_bark", birch_bark(seed)}, Named{"wood", wood(seed)}, Named{"dirt", dirt(seed)},
+        Named{"forest_floor", forest_floor(seed)}, Named{"moss", moss(seed)}, Named{"autumn_leaves", autumn_leaves(seed)},
+    ];
+    if (k == "snowy" || k == "tundra" || k == "alpine") return [
+        Named{"snow", snow(seed)}, Named{"packed_snow", packed_snow(seed)}, Named{"tundra", tundra(seed)},
+        Named{"ice", ice(seed)}, Named{"glacier", glacier(seed)}, Named{"alpine_rock", alpine_rock(seed)},
+    ];
+    if (k == "desert" || k == "canyon") return [
+        Named{"sand", sand(seed)}, Named{"dunes", dunes(seed)}, Named{"red_sand", red_sand(seed)},
+        Named{"sandstone", sandstone(seed)}, Named{"cracked_clay", cracked_clay(seed)}, Named{"salt_flat", salt_flat(seed)},
+    ];
+    if (k == "scrubland" || k == "savanna" || k == "steppe") return [
+        Named{"scrub", scrub(seed)}, Named{"savanna_grass", savanna_grass(seed)},
+        Named{"gravel", gravel(seed)}, Named{"steppe_earth", steppe_earth(seed)},
+    ];
+    if (k == "swamp" || k == "wetland" || k == "bog") return [
+        Named{"mud", mud(seed)}, Named{"peat", peat(seed)}, Named{"duckweed", duckweed(seed)},
+        Named{"reed_bed", reed_bed(seed)}, Named{"water", water(seed)},
+    ];
+    if (k == "jungle" || k == "tropical") return [
+        Named{"jungle_floor", jungle_floor(seed)}, Named{"bamboo", bamboo(seed)},
+        Named{"palm_bark", palm_bark(seed)}, Named{"foliage", foliage(seed)},
+    ];
+    if (k == "coast" || k == "beach") return [
+        Named{"wet_sand", wet_sand(seed)}, Named{"pebble_beach", pebble_beach(seed)},
+        Named{"coral_reef", coral_reef(seed)}, Named{"sea_foam", sea_foam(seed)},
+        Named{"sand", sand(seed)}, Named{"water", water(seed)},
+    ];
+    if (k == "volcanic" || k == "ashlands") return [
+        Named{"lava", lava(seed)}, Named{"basalt", basalt(seed)}, Named{"obsidian", obsidian(seed)},
+        Named{"ash", ash(seed)}, Named{"magma_crust", magma_crust(seed)}, Named{"stone", stone(seed)},
+    ];
+
+    // --- Built sub-categories ---
+    if (k == "masonry") return [
+        Named{"bricks", bricks(seed)}, Named{"concrete", concrete(seed)}, Named{"cobbles", cobbles(seed)},
+        Named{"limestone", limestone(seed)}, Named{"terracotta", terracotta(seed)}, Named{"cinderblock", cinderblock(seed)},
+    ];
+    if (k == "roofing") return [
+        Named{"shingles", shingles(seed)}, Named{"clay_tiles", clay_tiles(seed)}, Named{"thatch", thatch(seed)},
+    ];
+    if (k == "streets") return [
+        Named{"asphalt", asphalt(seed)}, Named{"road_stripes", road_stripes(seed)},
+        Named{"sidewalk", sidewalk(seed)}, Named{"pavers", pavers(seed)},
+    ];
+    if (k == "interiors") return [
+        Named{"planks", planks(seed)}, Named{"parquet", parquet(seed)}, Named{"tiles", tiles(seed)},
+        Named{"checker_tile", checker_tile()}, Named{"fabric", fabric(seed)}, Named{"carpet", carpet(seed)},
+        Named{"wallpaper", wallpaper(seed)}, Named{"plaster", plaster(seed)}, Named{"stained_glass", stained_glass(seed)},
+    ];
+
+    // --- Industrial sub-categories ---
+    if (k == "metals") return [
+        Named{"metal", metal(seed)}, Named{"brushed_brass", brushed_brass(seed)}, Named{"galvanized", galvanized(seed)},
+        Named{"rust", rust(seed)}, Named{"corrugated", corrugated(seed)}, Named{"diamond_plate", diamond_plate(seed)},
+    ];
+    if (k == "heavy") return [
+        Named{"panels", panels(seed)}, Named{"riveted_hull", riveted_hull(seed)}, Named{"hazard", hazard(seed)},
+        Named{"caution_floor", caution_floor(seed)}, Named{"pipes", pipes(seed)},
+    ];
+    if (k == "machinery") return [
+        Named{"vent_grate", vent_grate(seed)}, Named{"mesh_fence", mesh_fence(seed)},
+        Named{"heat_sink", heat_sink(seed)}, Named{"control_panel", control_panel(seed)},
+    ];
+    if (k == "hazards") return [
+        Named{"oil_slick", oil_slick(seed)}, Named{"toxic_sludge", toxic_sludge(seed)}, Named{"slag", slag(seed)},
+    ];
+
+    // --- Cyberpunk sub-categories ---
+    if (k == "neon_city") return [
+        Named{"neon_grid", neon_grid()}, Named{"windows", windows(seed)}, Named{"data_rain", data_rain(seed)},
+        Named{"billboard", billboard(seed)}, Named{"wet_asphalt", wet_asphalt(seed)},
+    ];
+    if (k == "tech") return [
+        Named{"circuits", circuits(seed)}, Named{"hologram", hologram(seed)}, Named{"solar_panel", solar_panel(seed)},
+        Named{"server_rack", server_rack(seed)}, Named{"motherboard", motherboard(seed)},
+    ];
+    if (k == "armor") return [
+        Named{"carbon_fiber", carbon_fiber(seed)}, Named{"hex_armor", hex_armor(seed)},
+        Named{"energy_shield", energy_shield(seed)}, Named{"chrome_hull", chrome_hull(seed)},
+    ];
+    if (k == "space") return [
+        Named{"starfield", starfield(seed)}, Named{"nebula", nebula(seed)},
+        Named{"alien_hive", alien_hive(seed)}, Named{"warp_core", warp_core(seed)},
+    ];
+
+    // --- Decals sub-categories ---
+    if (k == "damage") return [
+        Named{"scorch_mark", scorch_mark(seed)}, Named{"crater", crater(seed)},
+        Named{"bullet_hole", bullet_hole(seed)}, Named{"crack_decal", crack_decal(seed)},
+    ];
+    if (k == "weather") return [
+        Named{"frost_edge", frost_edge(seed)}, Named{"grime_streaks", grime_streaks(seed)},
+        Named{"water_puddle", water_puddle(seed)}, Named{"moss_patch", moss_patch(seed)},
+    ];
+    if (k == "signage") return [
+        Named{"target_ring", target_ring()}, Named{"hazard_badge", hazard_badge(seed)},
+    ];
+
+    // --- Main categories (combine & deduplicate their sub-categories) ---
+    string[] subs = subcategories(k);
+    if (subs.len > 0) {
+        Named[] out;
+        for (string sub : subs) {
+            out = append_unique(out, category(sub, seed));
+        }
+        if (k == "natural" || k == "nature") {
+            out = append_unique(out, [
+                Named{"marble", marble(seed)}, Named{"scales", scales(seed)}, Named{"clouds", clouds(seed)},
+            ]);
+        }
+        return out;
+    }
+
     return all(seed);
 }
 
-texture.Recipe pick(string cat, int seed = 0) {
-    Named[] list = category(cat, seed);
+texture.Recipe pick(string cat_or_sub, int seed = 0) {
+    Named[] list = category(cat_or_sub, seed);
     int idx = iabs(seed) % list.len;
     return list[idx].recipe;
 }
@@ -747,9 +1564,7 @@ texture.Recipe pick(string cat, int seed = 0) {
 Named[] all(int seed = 0) {
     Named[] out;
     for (string cat : categories()) {
-        for (Named n : category(cat, seed)) {
-            out.push(n);
-        }
+        out = append_unique(out, category(cat, seed));
     }
     return out;
 }
