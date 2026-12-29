@@ -1,0 +1,66 @@
+// std:water without a window: the shape of the waves, the sheets, and which pieces there are.
+import "sdl:g3d";
+import "std:water";
+import "std:vec3";
+
+float slope(float x, float z) { return x * 0.1; }       // a shore along x = 0, with water at 0
+float flat_land(float x, float z) { return 5; }
+
+test "waves stay within their height, calm down towards the shore and move" {
+    for (g3d.Water w : [water.pond(), water.lake(), water.sea(), water.storm(), water.swamp()]) {
+        assert(w.clear > 0 && w.waves > 0 && w.length > w.waves * 4 && w.reflect <= 1);
+        float high = 0;
+        for (int i = 0; i < 400; i++) {
+            float y = water.height_at(w, i * 0.73, i * -0.41, i * 0.05);
+            assert(abs(y) <= w.waves);
+            high = max(high, y);
+        }
+        assert(high > w.waves * 0.5, "they get about as high as it says");
+        assert(water.height_at(w, 3, 4, 1, 0) == 0 && water.height_at(w, 3, 4, 1, -2) == 0);
+        assert(abs(water.height_at(w, 3, 4, 1, w.waves * 0.2)) < w.waves * 0.1);
+        assert(water.height_at(w, 3, 4, 1) != water.height_at(w, 3, 4, 1.3));
+    }
+    assert(water.height_at(water.sea() with { waves = 0.0 }, 3, 4, 1) == 0);
+}
+
+test "waves go where they are told to, however long that arrow is" {
+    g3d.Water a = water.sea() with { to_x = 0.0, to_z = 1.0 };
+    g3d.Water b = water.sea() with { to_x = 0.0, to_z = 7.0 };
+    assert(abs(water.height_at(a, 5, 9, 2) - water.height_at(b, 5, 9, 2)) < 0.000001);
+    assert(water.height_at(a, 5, 9, 2) != water.height_at(water.sea(), 5, 9, 2));
+}
+
+test "a sheet knows how deep it is, and leaves out dry land" {
+    water.Sheet s = water.sheet(slope, 0, 0, 0, 40, 8);
+    assert(s.vertices.len == 9 * 9 * 12 && s.indices.len == 8 * 4 * 6, "only the half that is water");
+    assert(abs(s.deepest - 2) < 0.0001 && abs(s.depth(0) - 2) < 0.0001 && abs(s.depth(8) + 2) < 0.0001);
+    for (int i : s.indices) assert(i >= 0 && i < 81);
+    // the triangles look up, as the land's do
+    int a = s.indices[0] * 12; int b = s.indices[1] * 12; int c = s.indices[2] * 12;
+    float up = (s.vertices[b + 2] - s.vertices[a + 2]) * (s.vertices[c] - s.vertices[a]) - (s.vertices[b] - s.vertices[a]) * (s.vertices[c + 2] - s.vertices[a + 2]);
+    assert(up > 0);
+    assert(water.sheet(flat_land, 0, 0, 0, 40, 4).indices.len == 0);
+    assert(water.sheet(null, 0, 0, 0, 40, 4).indices.len == 4 * 4 * 6, "without land it is deep everywhere");
+}
+
+test "a surface grows around the eye, a few pieces at a time, and forgets the rest" {
+    water.Surface s = water.surface(slope, 0, water.lake(), 100, 25, 4, 3);
+    assert(s.growing());
+    s.update(vec3.zero());
+    assert(s.pieces.len == 3 && s.growing());
+    int turns = 0;
+    while (s.growing()) { s.update(vec3.zero()); turns++; assert(turns < 100); }
+    int all = s.pieces.len;
+    assert(all > 40 && all < 100);
+    s.update(vec3.of(1000, 0, 0));
+    assert(s.growing() && s.pieces.len == 3, "all that was there is far away now");
+    s.fill(vec3.zero());
+    assert(!s.growing());
+    int wet = 0;
+    for (string key, water.Piece p : s.pieces) if (p.sheet != null) wet++;
+    assert(wet > 0 && wet < s.pieces.len, "nothing is made for dry land");
+    assert(s.depth(-20, 0) == 2 && s.height(20, 0, 3) == 0);
+    assert(abs(s.height(-20, 0, 3) - water.height_at(s.water, -20, 0, 3, 2)) < 0.000001);
+    s.clear();
+    assert(s.growing() && s.pieces.len == 0);
+}

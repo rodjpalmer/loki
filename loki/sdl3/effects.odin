@@ -198,13 +198,13 @@ register_effects :: proc(vm: ^loki.VM) {
 	})
 }
 
-@(private="file")
+@(private)
 or :: proc(v, default: f32) -> f32 { return v if v != 0 else default }
 
 @(private="file")
 wrap :: proc(v, size: f64) -> f64 { return v - math.floor(v / size) * size }
 
-@(private="file")
+@(private)
 shader_once :: proc(s: ^^SDL.GPUShader, code: []u8, stage: SDL.GPUShaderStage, samplers, uniforms: u32) -> bool {
 	if s^ == nil do s^ = make_shader(code, stage, samplers, uniforms)
 	return s^ != nil

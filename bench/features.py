@@ -23,6 +23,7 @@ ONLY_LOAD = {
     "examples/3d/cameras.loki": "needs a GPU",
     "examples/3d/playground.loki": "needs a GPU",
     "examples/3d/scene.loki": "needs a GPU",
+    "examples/3d/shore.loki": "needs a GPU",
     "examples/foliage/foliage.loki": "needs a GPU",
     "examples/daft/daft.loki": "needs a GPU",
     "examples/effects/effects.loki": "needs a GPU",

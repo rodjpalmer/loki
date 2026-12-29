@@ -41,6 +41,7 @@ import "terrain";
 import "look";
 import "sets";
 import "meadow";
+import "waters";
 import "sound";
 import "glider";
 import "hud";
@@ -664,9 +665,11 @@ bool! init() {
     cloud_top_mat = g3d.material(255, 236, 214);
     cloud_top_mat.a = 165;
     cloud_top_mat.specular = 0.0;
+    cloud_top_mat.bare = 1.0;
     cloud_bot_mat = g3d.material(212, 186, 174);
     cloud_bot_mat.a = 140;
     cloud_bot_mat.specular = 0.0;
+    cloud_bot_mat.bare = 1.0;
 
     sun_mat  = g3d.material(255, 240, 195);
     sun_mat.unlit = true;
@@ -703,6 +706,7 @@ bool! init() {
 // Light, sky, stars, sun and moon: what is behind everything else. Then the fog.
 void draw_sky(g3d.Camera cam) {
     look.light();
+    waters.weather();
     if (look.fancy && !crashed) {
         // the engine lights what the ship flies over
         g3d.point_light(px - sin(yaw) * 2.2, py + 0.3, pz + cos(yaw) * 2.2,
@@ -801,6 +805,7 @@ void draw_glass() {
 // Water, lava, ice, or whatever fills the valleys of this world
 void draw_liquid() {
     if (!terrain.has_water(st.cfg.theme)) return;
+    if (waters.here() && !st.wireframe) { waters.draw(clock); return; }
     g3d.Material m = look.liquid(clock);
     m.wireframe = st.wireframe;
     float snap_x = floor(px / terrain.TILE) * terrain.TILE;
@@ -1055,8 +1060,8 @@ bool frame(float dt) {
             if (py <= land_h + 0.55) {
                 py = max(land_h + 0.35, terrain.has_water(st.cfg.theme) ? st.cfg.water_level + 0.35 : 0.35);
                 crash_ship(terrain.ground_label(st.cfg.theme), vx, vy, vz);
-            } else if (terrain.has_water(st.cfg.theme) && py <= st.cfg.water_level + 0.45) {
-                py = st.cfg.water_level + 0.35;
+            } else if (terrain.has_water(st.cfg.theme) && py <= waters.level(px, pz, clock, st.cfg) + 0.45) {
+                py = waters.level(px, pz, clock, st.cfg) + 0.35;
                 crash_ship(look.liquid_label(), vx, vy, vz);
             } else {
                 string hit_prop = check_prop_collision(px, py, pz);
@@ -1079,6 +1084,7 @@ bool frame(float dt) {
             if (agl < 9.0 && speed > 12.0 && wake_wait <= 0.0) {
                 wake_wait = 0.07;
                 bool over_liquid = terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
+                if (over_liquid && waters.here()) g3d.splash(px, pz, clock, 1.6);
                 look.wake(st.cfg.theme, over_liquid, px, ground_here, pz, vx, vz, clock);
             }
             sound.update(step_dt, speed, boost_ratio, dive_rate, st.sky_mode, agl);
@@ -1120,6 +1126,8 @@ bool frame(float dt) {
         g3d.wind(sin(clock * 0.03), 1.0, 0.7 + 0.3 * sin(clock * 0.17), clock);
         g3d.press(0, px, py, pz, crashed ? 0.0 : 5.0);
     }
+
+    waters.update(land_name(), st.cfg, cam.x, cam.y, cam.z, st.fog_far);
 
     // The same scene for the shadows, for the mirror and for the picture itself
     if (look.fancy) {
@@ -1182,6 +1190,7 @@ void shutdown() {
     glider.shutdown();
     hud.shutdown();
     look.shutdown();
+    waters.free();
     if (water_mesh != null)  g3d.free_mesh(water_mesh);
     if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);
     if (sun_mesh != null)    g3d.free_mesh(sun_mesh);

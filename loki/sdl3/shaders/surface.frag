@@ -1,6 +1,6 @@
 #version 450
 // loki/sdl3: the mesh shader for materials with a normal map, a glow map or
-// reflections, and for all of them in a pass with shadows (sdl:g3d). Its light is that of mesh.frag, which draws all
+// reflections, and for all of them in a pass with shadows, a coat or wetness (sdl:g3d). Its light is that of mesh.frag, which draws all
 // other materials: keep the two in step.
 // SDL_GPU SPIR-V bindings: fragment samplers in set 2, uniforms in set 3.
 
@@ -43,6 +43,9 @@ layout(set = 3, binding = 2) uniform Surface {
     mat4 sun;              // from the world to the shadow map
     vec4 shadow;           // x: strength (0: none), y: how soft, z: a pixel of the map, w: a pixel in the world
     vec4 sun_scale;        // x: 1 / the square of what `sun` does to lengths across, y: along its light
+    vec4 coat;             // rgb: what lies on everything, a: how much of it, 0..1 (0: none)
+    vec4 coat_on;          // x: the steepest that holds it, as y of its normal, y: from this height, z: all of it so much higher, w: shine
+    vec4 wet;              // x: how wet, y: how much of the flat ground is puddles, z: 1 / size of the coat's patches
 } surface;
 
 layout(location = 0) out vec4 out_color;
@@ -115,6 +118,33 @@ float sunlit(vec3 n) {
     return mix(1.0, mix(open, 1.0, smoothstep(0.85, 1.0, edge)), surface.shadow.x);
 }
 
+float hash(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+float noise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 a = vec4(hash(i), hash(i + vec3(1, 0, 0)), hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)));
+    vec4 b = vec4(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)));
+    vec4 c = mix(a, b, f.z);
+    vec2 d = mix(c.xy, c.zw, f.y);
+    return mix(d.x, d.y, f.x);
+}
+// How much of the coat lies here. n is the normal of the mesh.
+float coated(vec3 n) {
+    float holds = smoothstep(surface.coat_on.x - 0.12, surface.coat_on.x + 0.12, n.y);
+    if (holds <= 0.0) return 0.0;
+    vec3 p = v_world * surface.wet.z;
+    float grain = noise(p) * 0.6 + noise(p * 3.7) * 0.28 + noise(p * 13.0) * 0.12;
+    float amount = surface.coat.a;
+    if (surface.coat_on.z > 0.0) amount *= smoothstep(0.0, 1.0, (v_world.y - surface.coat_on.y) / surface.coat_on.z);
+    float level = clamp((n.y - surface.coat_on.x) / (1.0 - surface.coat_on.x), 0.0, 1.0);
+    float from = 1.1 - 1.35 * amount;
+    return holds * smoothstep(from - 0.1, from + 0.1, grain * 0.6 + level * 0.4) * smoothstep(0.0, 0.05, amount);
+}
+
 void main() {
     vec4 base = texture(u_texture, v_uv) * v_color * material.color;
     vec4 map = texture(u_normal, v_uv + surface.slide.xy);
@@ -132,11 +162,40 @@ void main() {
     n = bumped(n, tilt);
     if (base.a <= material.params.w) discard;          // here, as what's above needs the neighbours
     vec3 rgb = base.rgb;
+    float shine = material.params.y, tight = material.params.z, reflects = surface.maps.y, mirror_blur = surface.maps.z;
+    bool lit = material.params.x < 0.5;
+    if (lit && surface.wet.x > 0.0) {
+        vec3 flat_n = normalize(v_normal) * (gl_FrontFacing ? 1.0 : -1.0);
+        float pool = noise(v_world * vec3(0.35, 0.0, 0.35)) * 0.7 + noise(v_world * vec3(1.3, 0.0, 1.3)) * 0.3;
+        float puddle = surface.wet.y * smoothstep(0.96, 0.99, flat_n.y);
+        puddle = puddle > 0.0 ? smoothstep(1.0 - puddle * 0.75, 1.06 - puddle * 0.75, pool) * min(surface.wet.x * 2.0, 1.0) : 0.0;
+        float damp = surface.wet.x * smoothstep(-0.3, 0.4, flat_n.y);
+        rgb *= 1.0 - 0.42 * max(damp, puddle);
+        shine = max(shine, max(damp * 0.5, puddle));
+        tight = mix(tight, 110.0, max(damp * 0.7, puddle));
+        n = normalize(mix(n, flat_n, puddle));
+        reflects = max(reflects, max(damp * 0.35, puddle * 0.85));
+        mirror_blur = mix(mirror_blur, 0.35 * (1.0 - puddle), damp);
+    }
+    if (lit && surface.coat.a > 0.0) {
+        vec3 flat_n = normalize(v_normal) * (gl_FrontFacing ? 1.0 : -1.0);
+        float on = coated(flat_n);
+        if (on > 0.0) {
+            float grit = noise(v_world * 23.0) - 0.5;
+            rgb = mix(rgb, surface.coat.rgb * (1.0 + grit * 0.12), on);
+            // it lies soft over what is under it
+            n = normalize(mix(n, normalize(flat_n + vec3(grit, 0.6, -grit) * 0.35), on * 0.85));
+            shine = mix(shine, surface.coat_on.w, on);
+            tight = mix(tight, 24.0, on);
+            reflects *= 1.0 - on;
+            glow *= 1.0 - on;
+        }
+    }
     vec3 to_eye = normalize(scene.camera_pos.xyz - v_world);
 
-    if (material.params.x < 0.5) {
-        float shininess = max(material.params.z, 1.0);
-        float gleam = material.params.y * map.a;
+    if (lit) {
+        float shininess = max(tight, 1.0);
+        float gleam = shine * map.a;
 
         vec3 l = normalize(-scene.light_dir.xyz);
         float diffuse = max(dot(n, l), 0.0);
@@ -166,14 +225,13 @@ void main() {
         rgb = rgb * light + highlight;
     }
 
-    float reflects = surface.maps.y;
     if (reflects > 0.0) {
         // more at a flat angle, as on water
         float straight = reflects * reflects;
         float edge = pow(1.0 - clamp(dot(n, to_eye), 0.0, 1.0), 5.0);
         float amount = (straight + (reflects - straight) * edge) * map.a;
-        vec3 seen = surface.mirror.x > 0.5 ? mirrored(tilt.xy, surface.maps.z)
-                                           : surroundings(reflect(-to_eye, n), surface.maps.z);
+        vec3 seen = surface.mirror.x > 0.5 ? mirrored(tilt.xy, mirror_blur)
+                                           : surroundings(reflect(-to_eye, n), mirror_blur);
         rgb = mix(rgb, seen, amount);
         base.a = mix(base.a, 1.0, amount);           // a pane shows less of what's behind it
     }

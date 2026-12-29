@@ -4,7 +4,7 @@
 //
 //   1 first person   2 third person   3 flying   4 racing
 //   B  the next settings: basic, full, and Quake's, stunt flying or a hover ship
-//   R  back to the start          V  plants or none             click  look with the mouse          Esc  leave
+//   R  back to the start          V  plants or none   N  snow   M  rain             click  look with the mouse          Esc  leave
 //
 //   on foot   W A S D, arrows look, Space jump (twice; at a wall; hold: glide, up in water)
 //             Shift sprint, Ctrl crouch, slide, dive and pound, Z lie down, Alt dash,
@@ -26,6 +26,7 @@ import "std:vec3";
 import "std:camera3d";
 import "std:player3d";
 import "std:groundcover";
+import "std:water";
 
 const float WATER = -0.7;
 const vec3.Vec3 LAKE = {-24, 0, 2};
@@ -40,7 +41,6 @@ gpu.Target view;
 Event ev = {};
 bool mouse = false;
 g3d.Mesh land;
-g3d.Mesh water;
 g3d.Mesh things_mesh;
 g3d.Mesh body;
 g3d.Mesh face;
@@ -60,6 +60,12 @@ player3d.Racer racer;
 player3d.Racer rival;
 camera3d.Rig rig = camera3d.rig();
 groundcover.Cover cover;
+water.Surface lake;
+float snowed = 0;           // 0 to 1; key N lets it snow, and thaw again
+float winter = 0;
+float rained = 0;           // and M rain
+float rain = 0;
+float last_ring = 0;
 bool grown = true;
 string[] log = [];
 float log_age = 0;
@@ -260,7 +266,7 @@ bool! init() {
     try window_open_3d("Playground", 1180, 700);
     view = try gpu.window_target(4);
     land = land_mesh();
-    water = g3d.plane(36, 36, 1);
+    lake = water.surface(land_at, WATER, water.lake() with { waves = 0.09 }, 60, 20, 24);
     things = build_things();
     csg.MeshData[] parts = csg.to_parts(things);
     things_mesh = g3d.mesh(parts[0].vertices, parts[0].indices);
@@ -292,23 +298,27 @@ bool! init() {
     if (sys.args().len > 1) kind = sys.args()[1] == "basic" ? 0 : sys.args()[1] == "extra" ? 2 : 1;
     restart();
     cover.fill(shot().eye);
+    lake.fill(shot().eye);
     return true;
 }
+
+// No snow and no rain stays on what moves.
+g3d.Material paint(int r, int g, int b) { return g3d.material(r, g, b) with { bare = 1 }; }
 
 void draw_car(player3d.Racer r, int red, int green, int blue) {
     vec3.Vec3 f = r.forward().along(r.up, r.squat).normalized();
     vec3.Vec3 u = r.up.along(f.cross(r.up), r.lean).normalized();
     vec3.Vec3 at = r.body().along(u, 0.62);
-    g3d.draw(car, g3d.facing(at.x, at.y, at.z, f.x, f.y, f.z, u.x, u.y, u.z), g3d.material(red, green, blue));
+    g3d.draw(car, g3d.facing(at.x, at.y, at.z, f.x, f.y, f.z, u.x, u.y, u.z), paint(red, green, blue));
     vec3.Vec3 top = at.along(u, 0.45).along(f, -0.3);
-    g3d.draw(cabin, g3d.facing(top.x, top.y, top.z, f.x, f.y, f.z, u.x, u.y, u.z), g3d.material(40, 46, 60));
+    g3d.draw(cabin, g3d.facing(top.x, top.y, top.z, f.x, f.y, f.z, u.x, u.y, u.z), paint(40, 46, 60));
     if (r.can.hover > 0) return;
     for (int i = 0; i < 4; i++) {
         vec3.Vec3 way = i < 2 ? r.forward().rotated(r.up, -r.wheel * 0.45) : r.forward();
         vec3.Vec3 side = way.cross(r.up).normalized();
         vec3.Vec3 w = r.place().along(r.up, 0.38).along(r.forward(), i < 2 ? 1.25 : -1.25).along(r.forward().cross(r.up), i % 2 == 0 ? 0.95 : -0.95);
         // a cylinder's top points sideways
-        g3d.draw(wheel, g3d.facing(w.x, w.y, w.z, way.x, way.y, way.z, side.x, side.y, side.z), g3d.material(26, 26, 30));
+        g3d.draw(wheel, g3d.facing(w.x, w.y, w.z, way.x, way.y, way.z, side.x, side.y, side.z), paint(26, 26, 30));
     }
 }
 
@@ -317,11 +327,11 @@ void draw_plane() {
     vec3.Vec3 u = plane.can.loops ? plane.up : player3d.right_of(plane.yaw).cross(f).normalized().rotated(f, plane.roll);
     if (plane.can.loops && plane.roll != 0) u = u.rotated(f, plane.roll);
     vec3.Vec3 p = plane.place();
-    g3d.draw(hull, g3d.facing(p.x, p.y, p.z, -u.x, -u.y, -u.z, f.x, f.y, f.z), g3d.material(236, 238, 244));
+    g3d.draw(hull, g3d.facing(p.x, p.y, p.z, -u.x, -u.y, -u.z, f.x, f.y, f.z), paint(236, 238, 244));
     g3d.Transform t = g3d.facing(p.x, p.y, p.z, f.x, f.y, f.z, u.x, u.y, u.z);
-    g3d.draw(wing, t with { sx = 5.2, sy = 0.08, sz = 0.9 }, g3d.material(226, 84, 66));
+    g3d.draw(wing, t with { sx = 5.2, sy = 0.08, sz = 0.9 }, paint(226, 84, 66));
     vec3.Vec3 tail = p.along(f, -1.2).along(u, 0.4);
-    g3d.draw(wing, t with { x = tail.x, y = tail.y, z = tail.z, sx = 0.08, sy = 0.9, sz = 0.6 }, g3d.material(226, 84, 66));
+    g3d.draw(wing, t with { x = tail.x, y = tail.y, z = tail.z, sx = 0.08, sy = 0.9, sz = 0.6 }, paint(226, 84, 66));
 }
 
 void bar(string name, float x, float share, int r, int g, int b) {
@@ -354,7 +364,7 @@ void hud() {
     draw_text(how, 440, 20);
     set_color(170, 200, 230, 255);
     draw_text(KEYS[model], 24, 38);
-    draw_text("1-4 model   B basic, full, extra   R restart   V plants   click: mouse", 24, 55);
+    draw_text("1-4 model   B basic, full, extra   R restart   V plants   N snow   M rain   click: mouse", 24, 55);
     set_color(255, 226, 150, int(255 * clamp(3 - log_age, 0, 1)));
     for (int i = 0; i < log.len; i++) draw_text(log[i], 24, 106 + i * 16);
 }
@@ -373,6 +383,8 @@ bool frame(float dt) {
         if (ev.key == .B) { kind = (kind + 1) % 3; settings(); tell(settings_name()); }
         if (ev.key == .R) restart();
         if (ev.key == .V) grown = !grown;
+        if (ev.key == .N) winter = 1 - winter;
+        if (ev.key == .M) rain = 1 - rain;
         if (ev.key == .Escape) return false;
     }
     drive_rival(dt);
@@ -382,6 +394,15 @@ bool frame(float dt) {
 
     g3d.Camera cam = rig.update(shot() with { far = 420.0 }, dt);
     cover.update(vec3.of(cam.x, cam.y, cam.z));
+    lake.update(vec3.of(cam.x, cam.y, cam.z));
+    snowed = player3d.toward(snowed, winter, dt * 0.2);
+    rained = player3d.toward(rained, rain, dt * 0.3);
+    // rings where somebody wades or swims
+    if (model <= 2 && hero.depth > 0 && !hero.under && clock - last_ring > 0.45 && hero.speed() > 0.5) {
+        g3d.splash(hero.pos.x, hero.pos.z, clock, 0.6);
+        last_ring = clock;
+    }
+    if (hero.heard(.Splash)) g3d.splash(hero.pos.x, hero.pos.z, clock, 2);
     g3d.wind(sin(clock * 0.05), 1, 0.55 + 0.35 * sin(clock * 0.21), clock);
     // it bends away from whoever goes through it
     g3d.press(0, hero.pos.x, hero.pos.y, hero.pos.z, 0.9);
@@ -394,6 +415,8 @@ bool frame(float dt) {
     g3d.ambient(170, 190, 220, 0.5);
     if (wet) g3d.fog(24, 84, 104, 1, 22);
     else g3d.fog(156, 192, 222, 90, 330);
+    g3d.coat(g3d.snow(snowed * 0.85));
+    g3d.wet(rained, rained * 0.5);
     g3d.draw(land, g3d.Transform{}, g3d.material(255, 255, 255));
     g3d.draw(things_mesh, g3d.Transform{}, g3d.material(202, 178, 150));
     for (int i = 0; i < 20; i++) g3d.draw(wing, g3d.Transform{.x = 4, .y = 0.3 + i * 0.4, .z = 19.95, .sx = 0.9, .sy = 0.07, .sz = 0.07}, g3d.material(90, 60, 40));
@@ -401,14 +424,14 @@ bool frame(float dt) {
     if (model != 1) {
         vec3.Vec3 at = hero.place();
         float turned = hero.facing * 180 / PI;
-        g3d.draw(body, g3d.Transform{.x = at.x, .y = at.y + hero.tall / 2, .z = at.z, .yaw = turned, .sy = hero.tall / 1.8}, g3d.material(226, 98, 72));
+        g3d.draw(body, g3d.Transform{.x = at.x, .y = at.y + hero.tall / 2, .z = at.z, .yaw = turned, .sy = hero.tall / 1.8}, paint(226, 98, 72));
         vec3.Vec3 nose = at.along(vec3.from_angles(hero.facing, 0), 0.38);
-        g3d.draw(face, g3d.Transform{.x = nose.x, .y = at.y + hero.tall * 0.85, .z = nose.z, .yaw = turned}, g3d.material(30, 34, 48));
+        g3d.draw(face, g3d.Transform{.x = nose.x, .y = at.y + hero.tall * 0.85, .z = nose.z, .yaw = turned}, paint(30, 34, 48));
     }
     draw_plane();
     draw_car(racer, 226, 84, 66);
     draw_car(rival, 70, 120, 220);
-    g3d.draw(water, g3d.Transform{.x = LAKE.x, .y = WATER, .z = LAKE.z, .pitch = wet ? 180.0 : 0.0}, g3d.material(70, 150, 190) with { a = 150 });
+    lake.draw(clock);
     g3d.end();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
     hud();

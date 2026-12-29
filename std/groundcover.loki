@@ -410,6 +410,7 @@ class Cover {
                 l.material = g3d.material(255, 255, 255);
                 l.material.specular = 0.06;
                 l.material.glow = l.plant.glow;
+                l.material.bare = 0.35;         // blades still look out of the snow
             }
             float switched = l.plant.fade * 0.4;
             for (string key, Piece p : l.pieces) {

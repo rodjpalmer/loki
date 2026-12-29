@@ -20,6 +20,7 @@ import t "std:timer";     // reached as t.every(...)
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
 | `shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
 | `groundcover` | grass, rushes, reeds, flowers and more on the ground around the camera, in the wind |
+| `water` | lakes and seas for `sdl:g3d`: `pond`, `lake`, `sea`, `storm`, `swamp`; a `Surface` around the camera that knows its depth, and `height` of the waves to float on |
 | `foliage` | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
 | `score`   | music as text for `loki:audio`: `hits`, `stabs`, `chord`, `line`, `roll`, `plays` |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |

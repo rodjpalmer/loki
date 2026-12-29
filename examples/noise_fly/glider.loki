@@ -119,6 +119,7 @@ void init() {
     smoke_mat.specular = 0.0;
 
     for (int i = 0; i < TRAIL_LEN; i++) trail.push(TrailPt{});
+    for (g3d.Material m : [body_mat, wing_mat, canopy_mat, ring_far_mat, smoke_mat]) m.bare = 1.0;     // no snow on what flies
     ring_rng = math.rng(9001);
 }
 

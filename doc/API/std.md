@@ -17,6 +17,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
+| [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
 | [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
@@ -619,6 +620,36 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `void reset()` | starts over |
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
+
+## `std:water`
+
+```c
+import "sdl:g3d";
+import "std:vec3";
+import "std:water";
+```
+
+Water around the camera for [`sdl:g3d`](sdl_g3d.md#water). How to use it: [HOWTO — water, snow and rain](../HOWTO/water-and-snow.md). Units are metres. `Field` is `fn(float x, float z) -> float`.
+
+| `Surface`, from `surface(Field ground, float level, g3d.Water water, float far = 200, float size = 32, int cells = 16, int budget = 2)` | Notes |
+|---|---|
+| `void update(Vec3 eye)` | every frame: makes the water that comes near, `budget` pieces at a time, and forgets what is far away |
+| `void fill(Vec3 eye)` | all that is seen from there, at once |
+| `void draw(float time)` | in a `g3d` pass, after everything solid |
+| `float height(float x, float z, float time)` | of the water there with its waves: for boats and swimmers |
+| `float depth(float x, float z)` | of the still water, below 0 on land |
+| `bool growing()` | whether more pieces are to come |
+| `void clear()` | makes everything again, and takes the meshes off the graphics card |
+| `g3d.Water water` | change it at any time |
+| `float far`, `size`, `int cells` | how far it goes, how large a piece is, which is one draw call, and its squares each way |
+
+`ground` is the height of the land; `null` is deep water everywhere. Pieces without water aren't drawn.
+
+| Other | Notes |
+|---|---|
+| `g3d.Water pond()`, `lake()`, `sea()`, `storm()`, `swamp()` | to start from: `water.sea() with { waves = 0.3 }` |
+| `float height_at(g3d.Water w, float x, float z, float time, float depth = 1000)` | how much the waves lift the water there, as `draw_water` shows them |
+| `Sheet sheet(Field ground, float level, float x, float z, float size, int cells)` | one square: `vertices` and `indices` for `g3d.mesh`, to draw at `x, level, z`, and `deepest` |
 
 ## `std:groundcover`
 

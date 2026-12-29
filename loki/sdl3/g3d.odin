@@ -71,7 +71,36 @@ class Material {
 
     float cut;              // leaves out what has this alpha or less, 0..1. About 0.5 for leaves and
                             // fences whose texture has mipmaps, which would grow solid far away
+    float bare;             // how much less of coat() and wet() it gets, 0..1. 1: none, for what moves or is indoors
 }
+
+// Water, for draw_water. std:water has lakes and seas ready made, and surfaces that know how deep they are.
+class Water {
+    int deep, shallow;      // colours, 0xRRGGBB
+    float clear;            // metres one can see down (0: 3)
+    float depth;            // how deep it is everywhere. 0: the mesh knows, u of its corners being metres
+    float waves, length;    // how high they go over the level, and from one to the next (0: 8), in metres
+    float to_x, to_z;       // where they go (0, 0: to +x)
+    float speed;            // 0: 1, as real ones
+    float ripples;          // small ones on top, about 0..1
+    float foam;             // along the shore: down to this depth, in metres
+    float reflect;          // the sky, environment() or mirror, 0..1
+    Texture mirror;         // of begin_mirror() at its level, for calm water
+}
+
+// What lies on everything that looks up: snow, sand, moss, ash.
+class Coat {
+    int r, g, b;
+    float amount;           // 0..1
+    float steep;            // the steepest it lies on: 0 only flat ground .. 1 walls (0: 0.6)
+    float from, over;       // it starts at this height, and all of it is there so many metres higher (0: at any height)
+    float size;             // of the patches it comes in, in metres (0: 1.5)
+    float shine;
+}
+Coat snow(float amount) { return Coat{.r = 206, .g = 216, .b = 232, .amount = amount, .steep = 0.65, .shine = 0.35}; }
+Coat sand(float amount) { return Coat{.r = 214, .g = 184, .b = 132, .amount = amount, .steep = 0.4, .size = 2.5, .shine = 0.05}; }
+Coat moss(float amount) { return Coat{.r = 86, .g = 118, .b = 48, .amount = amount, .steep = 0.7, .size = 0.7, .shine = 0.02}; }
+Coat ash(float amount)  { return Coat{.r = 74, .g = 70, .b = 70, .amount = amount, .steep = 0.5, .shine = 0.02}; }
 
 class Mesh { int id; int vertices; int triangles; }
 class Copies { int id; int count; }
@@ -215,6 +244,12 @@ extern void  shadows(gpu.Target t, float strength = 1.0, float soft = 0.0);   //
 // in its middle. Without it things reflect the sky colour of begin(). Mipmaps make blur
 // smooth. visible: also draws it as the sky; call it right after begin() then.
 extern void  environment(Texture panorama, float strength = 1.0, bool visible = false);
+// On all that is lit, in this pass, from here on. null: nothing any more.
+extern void  coat(Coat c);
+extern void  wet(float amount, float puddles = 0.0);              // both 0..1: darker, shining, and pools on flat ground
+// Draw it after everything solid, in every pass but begin_shadow's. Not in its own mirror, which is left out.
+extern void  draw_water(Mesh m, Transform t, Water w, float time);
+extern void  splash(float x, float z, float time, float size = 1.0);   // rings that spread from here. The last 8 are seen
 extern void  sun(float dx, float dy, float dz, int r, int g, int b, float intensity);  // the direction it shines
 extern void  ambient(int r, int g, int b, float intensity);
 extern void  point_light(float x, float y, float z, int r, int g, int b, float intensity, float range);  // up to 8
@@ -247,6 +282,8 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 
 @(private) MESH_VERT :: #load("shaders/mesh.vert.spv")
 @(private) COPIES_VERT :: #load("shaders/copies.vert.spv")
+@(private) WATER_VERT :: #load("shaders/water.vert.spv")
+@(private) WATER_FRAG :: #load("shaders/water.frag.spv")
 @(private) MESH_FRAG :: #load("shaders/mesh.frag.spv")
 @(private) SURFACE_FRAG :: #load("shaders/surface.frag.spv")
 @(private) SCREEN_VERT :: #load("shaders/screen.vert.spv")
@@ -260,6 +297,20 @@ extern float[] mvp(Camera c, gpu.Target t, Transform model);
 @(private)
 Object_UBO :: struct {
 	mvp, model, normal: Mat4,
+}
+
+// Of shaders/water.vert and water.frag
+@(private)
+Waves_UBO :: struct {
+	view_projection, model: Mat4,
+	waves, way:             [4]f32,
+}
+@(private)
+Water_UBO :: struct {
+	waves, way, deep, shallow, mirror, sky, ground: [4]f32,
+	sun:    Mat4,
+	shadow: [4]f32,
+	rings:  [8][4]f32,
 }
 
 // Of shaders/copies.vert
@@ -298,6 +349,7 @@ Surface_UBO :: struct {
 	maps, glow, slide, mirror, sky, ground: [4]f32,
 	sun:                                    Mat4,
 	shadow, sun_scale:                      [4]f32,
+	coat, coat_on, wet:                     [4]f32,
 }
 
 @(private)
@@ -328,6 +380,11 @@ G3D :: struct {
 	copies_vert:        ^SDL.GPUShader,
 	copied:             [dynamic][2]int, // gpu.pipelines ids: one for a mesh, and the same for copies of it
 	wind:               [4]f32,          // see Copies_UBO
+	coat, coat_on, wet: [4]f32,          // see Surface_UBO; of this pass
+	water_vert, water_frag: ^SDL.GPUShader,
+	water:              int,             // gpu.pipelines id
+	rings:              [8][4]f32,       // see Water_UBO
+	ring:               int,             // the next one
 	press:              [8][4]f32,
 	watcher:            Vec3,            // the eye of the last pass that wasn't begin_shadow's
 
@@ -529,6 +586,41 @@ register_g3d :: proc(vm: ^loki.VM) {
 		if g3d.around != nil && a[2].b do draw_sky(vm)
 		return {}
 	})
+	bind_main(vm, "g3d.coat", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		g3d.coat = {}
+		if a[0].kind != .Struct do return {}
+		c := a[0]
+		steep, size := field_f(c, "steep"), field_f(c, "size")
+		g3d.coat = {f32(field_i(c, "r")) / 255, f32(field_i(c, "g")) / 255, f32(field_i(c, "b")) / 255, clamp(field_f(c, "amount"), 0, 1)}
+		g3d.coat_on = {1 - clamp(steep if steep > 0 else 0.6, 0, 1), field_f(c, "from"), max(field_f(c, "over"), 0), max(field_f(c, "shine"), 0)}
+		g3d.wet.z = 1 / (size if size > 0 else 1.5)
+		return {}
+	})
+	bind_main(vm, "g3d.wet", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		g3d.wet.x, g3d.wet.y = clamp(num(a[0]), 0, 1), clamp(num(a[1]), 0, 1)
+		return {}
+	})
+	loki.vm_bind(vm, "g3d.splash", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		g3d.rings[g3d.ring] = {num(a[0]), num(a[1]), num(a[2]), max(num(a[3]), 0)}
+		g3d.ring = (g3d.ring + 1) % len(g3d.rings)
+		return {}
+	}, thread_safe = false)
+	bind_main(vm, "g3d.draw_water", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		id := handle_id(a[0])
+		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
+			loki.vm_raise(vm, "invalid or freed mesh")
+			return {}
+		}
+		if a[2].kind != .Struct {
+			loki.vm_raise(vm, "g3d.draw_water: the water is null")
+			return {}
+		}
+		if !g3d.casting do draw_water(vm, &g3d.meshes[id - 1], transform_matrix(a[1]), a[2], num(a[3]))
+		return {}
+	})
 	bind_main(vm, "g3d.sun", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !in_g3d(vm) do return {}
 		d := linalg.normalize0(Vec3{num(a[0]), num(a[1]), num(a[2])})
@@ -722,7 +814,7 @@ g3d_ensure :: proc(vm: ^loki.VM) -> bool {
 g3d_release :: proc() {
 	if g3d.vert != nil do SDL.ReleaseGPUShader(state.gpu, g3d.vert)
 	if g3d.frag != nil do SDL.ReleaseGPUShader(state.gpu, g3d.frag)
-	for s in ([]^SDL.GPUShader{g3d.copies_vert, g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
+	for s in ([]^SDL.GPUShader{g3d.copies_vert, g3d.water_vert, g3d.water_frag, g3d.surface, g3d.screen, g3d.sky_frag}) do if s != nil do SDL.ReleaseGPUShader(state.gpu, s)
 	delete(g3d.meshes)
 	delete(g3d.copies)
 	delete(g3d.copied)
@@ -753,6 +845,7 @@ g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	g3d.viewproj = proj * view
 	g3d.eye = eye
 	g3d.watcher = eye
+	g3d.coat, g3d.wet = {}, {}
 	g3d.around = nil
 	g3d.casting, g3d.cuts, g3d.shadow = false, false, 0
 	g3d.to_world = directions(view, proj)
@@ -886,7 +979,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 		ok := true
 		if !g3d.casting do surface, ok = surface_of(vm, mat, color, tex, params.x > 0)
 		if !ok do return
-	} else if g3d.shadow != 0 {
+	} else if g3d.shadow != 0 || g3d.coat.a > 0 || g3d.wet.x > 0 {
 		surface, _ = surface_of(vm, mat, color, tex, false)
 	}
 	if g3d.casting && (color.a < 1 || wire) do return
@@ -941,6 +1034,74 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 		count = copies.count
 	}
 	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, count, 0, 0, 0)
+}
+
+// 0xRRGGBB
+@(private)
+colour_of :: proc(rgb: int) -> [4]f32 {
+	return {f32(rgb >> 16 & 255) / 255, f32(rgb >> 8 & 255) / 255, f32(rgb & 255) / 255, 1}
+}
+
+@(private)
+draw_water :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, w: loki.Value, time: f32) {
+	mirror := field(w, "mirror")
+	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return // the mirror, in its own picture
+	if g3d.water == 0 {
+		if !shader_once(&g3d.water_vert, WATER_VERT, .VERTEX, 0, 1) || !shader_once(&g3d.water_frag, WATER_FRAG, .FRAGMENT, 3, 2) {
+			loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
+			return
+		}
+		attrs := make([]SDL.GPUVertexElementFormat, 4, runtime.heap_allocator())
+		attrs[0], attrs[1], attrs[2], attrs[3] = .FLOAT3, .FLOAT3, .FLOAT2, .FLOAT4
+		// it hides what of itself is behind a wave, so it writes how far away it is
+		g3d.water = add_pipeline(Pipeline_Kind{
+			vertex = g3d.water_vert, fragment = g3d.water_frag, attributes = attrs,
+			primitive = .TRIANGLELIST, cull = .NONE, depth_test = true, depth_write = true, blend = 1,
+		})
+	}
+	p := pipeline_variant(g3d.water, pass_samples())
+	if p == nil {
+		loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
+		return
+	}
+	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+	to := linalg.normalize0([2]f32{field_f(w, "to_x"), field_f(w, "to_z")})
+	if to == {} do to = {1, 0}
+	waves := [4]f32{max(field_f(w, "waves"), 0), or(field_f(w, "length"), 8), time, max(field_f(w, "depth"), 0)}
+	way := [4]f32{to.x, to.y, or(field_f(w, "speed"), 1), max(field_f(w, "ripples"), 0)}
+	v := Waves_UBO{view_projection = g3d.viewproj, model = model, waves = waves, way = way}
+	SDL.PushGPUVertexUniformData(gpu.cmd, 0, &v, size_of(Waves_UBO))
+
+	u := Water_UBO{waves = waves, way = way, sky = g3d.sky_color, ground = g3d.scene.ambient * 0.5, rings = g3d.rings}
+	u.deep, u.shallow = colour_of(field_i(w, "deep")), colour_of(field_i(w, "shallow"))
+	u.deep.w, u.shallow.w = or(field_f(w, "clear"), 3), max(field_f(w, "foam"), 0)
+	u.sky.w = g3d.around_strength if g3d.around != nil else 0
+	u.mirror.y = clamp(field_f(w, "reflect"), 0, 1)
+	seen := gpu.white
+	if mirror.kind == .Struct {
+		seen = gpu_texture_of(vm, mirror)
+		if seen == nil do return
+		t := &gpu.targets[gpu.pass_target - 1]
+		u.mirror = {1, u.mirror.y, 1 / f32(t.w), 1 / f32(t.h)}
+	}
+	dark := gpu.white
+	if g3d.shadow != 0 && gpu.targets[g3d.shadow - 1].shadow {
+		t := &gpu.targets[g3d.shadow - 1]
+		u.sun = t.sun
+		u.shadow = {g3d.shadow_strength, max(g3d.shadow_soft / t.sun_across * 0.5, 1.2 / f32(t.w)), 0, 0}
+		dark = t.depth
+	}
+	g3d.scene_dirty = true
+	push_scene()
+	SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &u, size_of(Water_UBO))
+	bind_fragment_texture(0, g3d.around if g3d.around != nil else gpu.white, true)
+	bind_fragment_texture(1, seen, true, true)
+	bind_fragment_texture(2, dark, false, true)
+	bind_vertex_buffer(gpu.buffers[m.vbuf - 1].buf)
+	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
+	SDL.BindGPUIndexBuffer(gpu.pass, ib, ._32BIT)
+	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, 1, 0, 0, 0)
+	g3d.scene_dirty = true
 }
 
 // The same pipeline, with shaders/copies.vert and a buffer of places.
@@ -1000,7 +1161,10 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	shine, reflects := field_f(mat, "glow"), clamp(field_f(mat, "reflect"), 0, 1)
 	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return {}, false // the mirror, in its own picture
 	s.shadow = g3d.shadow != 0 && !unlit && gpu.targets[g3d.shadow - 1].shadow // not if it was freed
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow
+	covered := 1 - clamp(field_f(mat, "bare"), 0, 1)
+	if unlit do covered = 0
+	coated, soaked := g3d.coat.a * covered, g3d.wet.x * covered
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
@@ -1020,6 +1184,9 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 		s.data.glow.w = 1
 	}
 	s.data.maps.y = reflects
+	s.data.coat, s.data.coat_on = g3d.coat, g3d.coat_on
+	s.data.coat.a = coated
+	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, 0}
 	s.data.maps.z = clamp(field_f(mat, "blur"), 0, 1)
 	if mirror.kind == .Struct && reflects > 0 {
 		s.mirror = gpu_texture_of(vm, mirror)

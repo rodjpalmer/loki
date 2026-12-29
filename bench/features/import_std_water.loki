@@ -1,0 +1,18 @@
+// Modules: water: `std:water`, surfaces that know their depth
+import "sdl:g3d";
+import "std:vec3";
+import "std:water";
+float ground(float x, float z) { return x * 0.1; }
+int probe() {
+    water.Surface s = water.surface(ground, 0, water.lake(), 80, 20, 4);
+    s.update(vec3.zero());
+    if (!s.growing()) return 1;
+    s.fill(vec3.zero());
+    if (s.growing() || s.pieces.len < 20) return 2;
+    g3d.Water sea = water.sea();
+    float y = water.height_at(sea, 3, 4, 1.5);
+    if (y == 0 || abs(y) > sea.waves || s.height(5, 0, 1) != 0) return 3;
+    return water.sheet(ground, 0, 0, 0, 40, 8).indices.len == 192 ? 0 : 4;
+}
+
+int main() { return probe(); }

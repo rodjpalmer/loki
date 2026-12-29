@@ -183,7 +183,7 @@ bool frame(float dt) {
 
 Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `examples/noise_fly` has lakes like that.
 
-For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move).
+For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move). For lakes and seas with waves, shallows and foam there is [`std:water`](water-and-snow.md).
 
 ## Shadows
 
@@ -266,6 +266,8 @@ void draw_effects(float now) {
 ```
 
 They need no updating: everything follows from the time. Stop the time, and the snow stands still. For smoke, make a `Burst` with a large `size`, a gravity below 0, much `drag`, a grey colour and a low `a`.
+
+What falls can also stay: `g3d.coat` puts snow on everything that looks up, and `g3d.wet` makes it shine in the rain. See [water, snow and rain](water-and-snow.md#snow-sand-moss-and-rain).
 
 ## Bloom and Film
 

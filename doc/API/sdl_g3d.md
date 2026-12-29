@@ -52,6 +52,7 @@ All are off when left at 0. A material that uses none of them is drawn by the sa
 | `float blur` | of the reflections, 0 to 1 |
 | `Texture mirror` | reflects this instead, on flat ground: the `.texture` of a target that `begin_mirror` has drawn |
 | `float slide_u`, `float slide_v` | moves the normal and glow maps over the surface, 1 being the whole picture. Two copies of the normal map cross then, as waves do |
+| `float bare` | how much less of [`coat` and `wet`](#snow-sand-and-wetness) it gets, 0 to 1. 1: none, for what moves or is indoors |
 
 `g3d.Mesh` has `vertices` and `triangles`, which are counts.
 
@@ -145,6 +146,43 @@ One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:
 | `void press(int i, float x, float y, float z, float radius)` | what has `sway` bends away from here. `i` from 0 to 7; a radius of 0 is nobody |
 
 `wind` and `press` hold for all passes until they are called again. Copies take every material, cast shadows and are seen in mirrors like any mesh.
+
+### Water
+
+Waves, shallows, foam along the shore, rings, and the sky in it. [`std:water`](std.md#stdwater) has lakes and seas ready made, and makes the meshes. How to use it: [HOWTO — water, snow and rain](../HOWTO/water-and-snow.md).
+
+| Signature | Notes |
+|---|---|
+| `void draw_water(Mesh m, Transform t, Water w, float time)` | after everything solid. The mesh is flat and only moved, not turned or scaled; `u` of its corners is how deep it is there, in units, with 0 at the shore. Nothing in a `begin_shadow` pass or in its own mirror |
+| `void splash(float x, float z, float time, float size = 1)` | rings that spread from here, in all water. The last 8 are seen. `time` as for `draw_water` |
+
+| `g3d.Water`, a class | Notes |
+|---|---|
+| `int deep`, `int shallow` | its colours, `0xRRGGBB` |
+| `float clear` | how far down one can see (0: 3) |
+| `float depth` | how deep it is everywhere. 0: the mesh knows |
+| `float waves`, `float length` | how high they go above the level, and from one to the next (0: 8). They get lower where it is shallow |
+| `float to_x`, `float to_z`, `float speed` | where they go (0, 0: to +x), and how fast (0: 1, as real ones) |
+| `float ripples` | small ones on top, about 0 to 1 |
+| `float foam` | along the shore, down to this depth. High waves have some too |
+| `float reflect`, `Texture mirror` | how much it reflects, 0 to 1: `environment` or the sky colour of `begin`, or this mirror at its level |
+
+### Snow, Sand and Wetness
+
+They lie on everything lit that is drawn after the call, until `end`, whatever its material; `bare` of a material keeps them off.
+
+| Signature | Notes |
+|---|---|
+| `void coat(Coat c)` | what lies on all that looks up. `null`: nothing any more |
+| `Coat snow(float amount)`, `sand(amount)`, `moss(amount)`, `ash(amount)` | 0 to 1 |
+| `void wet(float amount, float puddles = 0)` | darker and shining, and how much of the flat ground is puddles, each 0 to 1 |
+
+| `g3d.Coat`, a class | Notes |
+|---|---|
+| `int r, g, b`, `float amount`, `float shine` | |
+| `float steep` | the steepest that it lies on: 0 only flat ground, 1 walls too (0: 0.6) |
+| `float from`, `float over` | starts at this height, and all of it is there so many units higher. 0: at any height |
+| `float size` | of the patches that it comes in (0: 1.5) |
 
 ### Shadows
 

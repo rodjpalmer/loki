@@ -287,6 +287,12 @@ void! dress(int theme, int seed) {
         skins.push(w);
     }
     if (has_mirror()) skin(mirror_slot()).rich.mirror = below.texture;
+    // nothing settles on lava or ice, and snow needs no more of it
+    for (Skin s : skins[terrain.LIQUID].of) s.rich.bare = 1.0;
+    if (worn.weather == .Snow) for (int slot : [terrain.GROUND, terrain.NAT_SNOW]) for (Skin s : skins[slot].of) {
+        s.rich.bare = 1.0;
+        if (s.over != null) s.over.rich.bare = 1.0;
+    }
     if (worn.liquid == .Lava) {
         g3d.Material lava = skin(terrain.LIQUID).rich;      // the light flows over dark crust
         lava.r = 120; lava.g = 105; lava.b = 100;

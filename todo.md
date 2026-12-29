@@ -39,14 +39,7 @@ Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
 - [ ] Grid to 3D: floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
 - [ ] Billboards in `sdl:g3d`: camera-facing quads showing one frame of a sprite sheet, with both **cylindrical (Y-locked)** mode for upright enemies/pickups/plants and **spherical** mode for explosions/flares. Cut-outs write depth and cast shadows in the solid pass; `Material.cut` keeps their edges right with mipmaps.
 - [ ] Sort transparent `sdl:g3d` draws back to front: needed for see-through billboards (smoke, soft explosions, ghosts, halos) and glass. Only a material's own alpha below 255 blends now; one with a soft texture has to be able to ask for it.
-- [ ] `std:sky`: panoramas for `g3d.environment()`: day to night with sun and clouds, stars and nebulae, alien moons. Starts from the skies of `noise_fly` and `speed`.
-
-### Water and snow (doesn't wait for the sprites)
-
-As GPU effects like those of `sdl:g3d` now: a game that doesn't use them pays nothing. Try them in `noise_fly` and `examples/3d/playground.loki`.
-
-- [ ] Water surfaces: waves that move, reflection and fresnel, clearer where it is shallow, foam along the shore, and rings from a splash.
-- [ ] Snow, sand, moss and wetness that lie on whatever faces up, by one amount from 0 to 1, on any material.
+- [ ] `std:sky` + `std:mixer`: full day/night, season, weather, storm/lightning, and standardised audio bus stack — detailed spec in [Sky, weather, storms & audio mixer](#sky-weather-storms--audio-mixer-stdsky--stdmixer) below.
 
 ### Later, when a game needs them
 
@@ -57,6 +50,87 @@ As GPU effects like those of `sdl:g3d` now: a game that doesn't use them pays no
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
+
+## Sky, weather, storms & audio mixer (`std:sky` + `std:mixer`)
+
+Standardised audio routing so `std:` modules never collide on track numbers, paired with a full day/night, seasonal, weather, and storm/lightning atmosphere engine built on `loki:texture`, `sdl:g3d`, `sdl:effects`, `std:foliage`, and `loki:audio`.
+
+### `std:mixer` — Standardised audio bus & track allocator (pure Loki over `loki:audio`)
+
+Replaces hardcoded track indices (`TR_WIND = 0`, etc.) so `std:sky`, `std:sfx`, `std:composer`, and game code share one `loki:audio` mixer without collisions.
+
+- [ ] **Standard 5-bus layout** created by `mixer.init()` (using `audio.add_bus` and `audio.route`):
+  - `"music"` — soundtrack, `std:composer`, MIDI stems.
+  - `"ambience"` — `std:sky` wind, rain, surf, insects/birds, room tone.
+  - `"sfx"` — `std:sfx`, footsteps, weapons, impacts.
+  - `"loud"` — thunderclaps, explosions, big stingers; optionally sidechain-ducks `"music"` and `"ambience"` via `audio.fx_comp(sidechain_track = loud_bus)`.
+  - `"ui"` — menu blips/clicks (never ducked, paused, or muffled indoors).
+- [ ] **Dynamic track allocation & routing:**
+  - `int alloc(string bus = "sfx")`: allocates the next free track index and routes it into the named bus (supports custom user buses via `add_bus(name, parent = -1)`).
+  - `int[] alloc_many(string bus, int count)`: allocates a contiguous pool (e.g. for `std:sfx` voice stealing or `std:composer` stems).
+  - `int bus_id(string name)`: returns the underlying `loki:audio` track index of a bus for attaching custom FX.
+- [ ] **Global mix & environment controls:**
+  - `void volume(string bus, float gain)`, `void fade(string bus, float gain, float seconds)`, `void mute(string bus, bool on)`.
+  - `void set_indoors(float amount)` (`0..1`): smoothly sweeps a low-pass `fx_filter` (e.g. `18000 Hz` → `650 Hz`) and trims volume on `"ambience"` (and optionally `"loud"` thunder crack) when the player enters a cave, building, or goes underwater.
+  - `void set_paused(bool paused)`: smoothly muffles `"music"` and `"ambience"` while leaving `"ui"` crisp.
+  - `void set_listener(vec3.Vec3 pos, vec3.Vec3 forward, vec3.Vec3 up)`: thin wrapper forwarding to `audio.set_listener` so spatialised tracks (`fx_spatial`) stay in sync with `std:camera3d`.
+
+### `std:sky` — Day/night, seasons, weather, storms & equirectangular panoramas
+
+Split cleanly into a **pure, zero-SDL simulation & recipe layer** (headless-testable, deterministic by seed, serializable for saves) and a **stateful `Sky` driver** for `sdl:g3d` + `sdl:effects`, plus an optional `sky.Audio` bridge onto `std:mixer`.
+
+- [ ] **Timing & astronomical `Clock`:**
+  - `struct Clock`: `float hour` (`0..24`), `float day` (`0..year_days`, continuous), `float year_days` (default `120.0`, 30 days/season; `365.0` for real-scale), `float latitude` (degrees, default `45.0`), `float seconds_per_hour` (**default `60.0`** → 1 real min = 1 game hour = 24 real min/day = 60× speed), `bool paused`, `int total_days`.
+  - Helpers on `Clock` & `Sky`: `set_hour_seconds(float sec)`, `set_day_minutes(float mins)`, `set_time_scale(float mult)`, `pause()`, `resume()`, `advance_hours(float h)`, `advance_days(float d)`, `bool advance(float dt)` (wraps `hour` → `day` → `year_days`, returns `true` on midnight rollover for daily game hooks).
+  - `enum Season { Spring, Summer, Autumn, Winter }` with continuous `season_t` (`0..4`) for smooth transitions.
+  - True solar declination $\delta = 23.44^\circ \sin(2\pi \cdot \text{day} / \text{year\_days})$ so summer days arc higher/longer and winter days arc lower/shorter (and arctic latitudes support midnight sun / polar night).
+  - 29.5-day synodic `moon_phase` (`0..1`) driving moon azimuth/elevation, night ambient/moonlight strength, and painted moon phase.
+- [ ] **Weather state machine, `Climate` presets & physical persistence:**
+  - `enum WeatherKind { Clear, PartlyCloudy, Overcast, Foggy, Rain, Storm, Snow, Sandstorm, Ash }`.
+  - `struct Climate` presets: `temperate()`, `nordic()`, `desert()`, `tropical()`, `volcanic()`, `cyberpunk()`, `synthwave()` (lifted from `examples/speed/scene.loki`), and `alien()`.
+  - Seeded Markov transition model (`math.Rng` with derived sub-seeds) blending smoothly between weather states over `transition_sec` (default `25..60 s`), with manual override `set_weather(WeatherKind k, bool instant = false)`.
+  - Temperature model from season + diurnal curve + cloud cover; when `temperature <= 0 °C`, `Rain`/`Storm` automatically convert into `Snow`/blizzard.
+  - **Persistent physical surface memory:**
+    - `wetness` (`0..1`) and `puddles` (`0..1`): rise during `Rain`/`Storm`, evaporate gradually when clear and warm → drives `g3d.wet(wetness, puddles)`.
+    - `snow_cover` (`0..1`): accumulates during `Snow`, melts gradually when `temperature > 0 °C` → drives `g3d.coat(...)`.
+- [ ] **Resolved per-frame `Atmosphere` snapshot (plain value `struct`):**
+  - Palette: `zenith`, `horizon`, `ground`, `cloud`, `sun_color`, `moon_color`, `fog_color`, `ambient_color`.
+  - Lighting: `sun_dir`, `sun_elevation`, `sun_intensity`, `moon_dir`, `moon_intensity`, `shadow_dir` (smooth sun→moon handoff, pitch-clamped above horizon so shadow maps never stretch).
+  - Air & surface: `fog_start`, `fog_end`, `cloud_cover`, `stars`, `daylight` (`0..1`, for turning streetlamps/windows on at dusk), `wind_dir`, `wind_strength`, `wetness`, `puddles`, `snow_cover`, `temperature`, `rain_amount`, `snow_amount`, `dust_amount`.
+- [ ] **Proper storms & 3D lightning:**
+  - `struct LightningStrike`: `vec3.Vec3 pos`, `float distance` (`60..350 m`), `float intensity` (`0.5..1.0`), `float age`, `float duration` (`0.14..0.22 s`), `int bolt_variant`, `float thunder_delay` (`distance / 343.0` s), `bool thunder_fired`, `bool cloud_to_ground`.
+  - Multi-pulse **sheet-lightning flash** (`0.06 s` spike → brief dip → `0.12 s` restrike) temporarily boosting `ambient`, `sky`, and directional flash lighting off wet ground/puddles.
+  - **3D lightning bolts:** cache 3–4 `std:foliage.lightning(seed)` meshes inside `Sky`, place at `strike.pos` on cloud-to-ground strikes, draw with `unlit = true, glow = 2.5` (triggers `sdl:effects` bloom).
+  - **Driving rain & gusting wind:** `effects.rain(count)` scaled by `rain_amount`, slanted by `wind_dir * wind_strength * 14.0` with `stretch = 0.08`; periodic wind gusts drive `g3d.wind(...)` so `std:groundcover` grass/reeds whip realistically; optional nearby `g3d.splash(...)` raindrop ripples on water.
+- [ ] **Equirectangular panorama generator (`sky.recipe`) & flicker-free `Sky` driver:**
+  - Pure `texture.Recipe recipe(Atmosphere at, Climate c, float cloud_time)` building zenith→horizon (`fog_color`)→nadir gradient, sun/moon aureole & disc, `stars * (1 - cloud_cover)` + optional nebula, and wind-drifting `Noise`/`Billow` clouds.
+  - Double-buffered GPU texture (`sky_picture` / `sky_next`, proven in `examples/noise_fly/look.loki`): quantizes sky/sun/cloud/star parameters, repaints `textures.image(r, w, h)` + `mipmap_texture(sky_next)` only when delta exceeds threshold and `cooldown <= 0` (`~0.15 s`), and swaps on the next frame so mipmaps are always ready with zero reflection flicker. Configurable resolution (`512x256` default fast, `1024x512` crisp).
+  - One-call `g3d` + `sdl:effects` hooks:
+    - `Atmosphere! update(float dt)` — advances clock, weather, surface memory, lightning/thunder queue, and throttled panorama repaint.
+    - `void apply(bool fancy = true, bool surfaces = true)` — calls `g3d.environment`, `g3d.sun`, `g3d.ambient`, `g3d.fog`, and (when `surfaces`) `g3d.wet` + snow `g3d.coat` + `g3d.wind`.
+    - `void draw_bolts()` — draws active 3D lightning bolts inside the `g3d` pass.
+    - `void draw_weather(float time)` — emits wind-tilted GPU `effects.rain` / `snow` / `dust` / `embers`.
+    - `void free()` — frees cached panorama & bolt meshes.
+- [ ] **Optional `sky.Audio` bridge over `std:mixer`:**
+  - `sky.Audio attach_audio(mixer.Mixer mix)` allocates 3 tracks: `wind` (`ambience`, `audio.air_wind()`), `rain` (`ambience`, `audio.air_rain()`), and `thunder` (`loud`, spatialised `fx_spatial` + `fx_reverb` + `fx_filter`).
+  - `void update_audio(sky.Audio a, Atmosphere at, float dt)` smoothly drives `audio.throttle` on wind & rain from `wind_strength` and `rain_amount`, counts down `LightningStrike.thunder_delay`, and fires **distance-scaled thunder** (close = sharp crack + heavy sub-boom + long reverb; far = low-passed rolling rumble, panned to the bolt's 3D position).
+- [ ] **Verification & showcase:**
+  - Headless tests (`bench/tests/mixer.loki`, `bench/tests/sky.loki`) verifying clock rollover (24 min/day default + custom scales), seasonal sun elevation delta, temperature→snow crossover, wetness/snow accumulation & decay, speed-of-sound thunder delay, bus allocation/routing, and panorama recipe generation across VM, `loki-c`, and `loki-tp`.
+  - Interactive 3D demo (`examples/sky/sky.loki`) combining `std:sky`, `std:mixer`, `std:foliage`, `std:groundcover`, and water with live time-lapse scrubbing, season/climate/weather hotkeys, indoor-muffle toggle, and manual lightning strike trigger.
+
+### `std:world` — Optional thin 3D scaffolding harness (pure Loki, built after `std:sky` + `std:mixer`)
+
+Thin wiring glue (~150–200 lines) that removes the repeated 60–80 lines of 3D frame plumbing across FPS, dungeon, and open-world games — **not** a monolithic engine. Extract from the shared boilerplate of `examples/sky`, `csg/arena`, and the Step 3 dungeon.
+
+- [ ] **Strict independence rule:** `std:sky`, `std:mixer`, `std:camera3d`, `std:player3d`, `std:groundcover`, `std:foliage`, and `std:actions` never import `std:world`. Every field on `world.World` (`sky`, `mix`, `rig`, `player`, `actions`, `view`, `shadow`, `post`, `fancy`) stays public so any game can tweak or bypass individual pieces. No forced ECS, scene graph, or locked main loop.
+- [ ] **Setup & configuration:**
+  - `World! open(string title, int w, int h, sky.Climate climate, int seed = 1)`: opens the 3D window, creates MSAA `view` + `shadow_map` (`g3d.shadow_target`), initializes `std:mixer` + `std:sky` + `sky.Audio`, and creates a `camera3d.Rig`.
+  - `void use_player(player3d.WalkSpec spec, player3d.Collider col, vec3.Vec3 start)` (or `Pilot`/`Racer` / free-camera mode when omitted), plus optional `ground` height callback for `camera3d.Rig` clearance and `std:groundcover`.
+- [ ] **Two-call frame loop:**
+  - `void! update(float dt)`: advances `sky` + `sky.Audio`, steps `player` + `camera3d.Rig`, syncs `mix.set_listener(...)` to the active camera, and updates `g3d.wind(...)` (and optional `groundcover.Cover`).
+  - `void render(fn(bool shadow_pass) draw_scene)`: runs `g3d.begin_shadow` using `sky.shadow_dir`, runs `g3d.begin` → `sky.apply(fancy)` → `draw_scene(false)` → `sky.draw_bolts()` → `sky.draw_weather()` → `g3d.end()`, applies optional `effects.Post`, and blits `view.texture` to the window so the caller simply draws its 2D HUD and calls `present()`.
+  - `void free()`: cleanly releases `view`, `shadow`, `sky`, and audio resources.
+- [ ] Keep 2D separate: if 2D games later want the same convenience, build a separate tiny `std:stage2d` (`camera2d` + `actions` + `mixer` + `scene`) rather than mixing 2D and 3D into `std:world`.
 
 ## Real-world GIS, ecology & procedural fauna
 
