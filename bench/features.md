@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (58) | 58 | 58 | 58 | 58 | 58 |
-| Programs (60) | 50 | 50 | 22 | 50 | 50 |
+| Features (59) | 59 | 59 | 59 | 59 | 59 |
+| Programs (61) | 51 | 51 | 22 | 51 | 51 |
 
 ## Numbers
 
@@ -101,6 +101,7 @@ How many work:
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes | yes |
 | what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | yes | yes |
+| solids, cuts and collision: `loki:csg` | yes | yes | yes | yes | yes |
 | `loki:data` tables | yes | yes | yes | yes | yes |
 | `loki:data` SQL tables (SQLite) | yes | yes | yes | yes | yes |
 | `loki:encode`, `loki:compress` | yes | yes | yes | yes | yes |
@@ -167,6 +168,7 @@ How many work:
 | `bench/tests/audio.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/csg.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

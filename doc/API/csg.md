@@ -1,6 +1,6 @@
 # API — `loki:csg` (OpenSCAD-Style CSG, TrenchBroom `.map` Loader, Physics & Exports)
 
-Pure, zero-SDL-dependency `f64` Constructive Solid Geometry engine and Quake / TrenchBroom `.map` level loader with direct `sdl:g3d` mesh output, Wavefront `.obj` & binary `.stl` export, exact raycasting, convex-brush sphere collision, Quake-style capsule `move_and_slide`, and trigger volume queries. Source of truth: [`loki/csg/`](../../loki/csg/) (`core.odin`, `export.odin`, `map.odin`, `module.odin`).
+Pure, zero-SDL-dependency `f64` Constructive Solid Geometry engine and Quake / TrenchBroom `.map` level loader with direct `sdl:g3d` mesh output, Wavefront `.obj` & binary `.stl` export, exact raycasting, convex-brush sphere collision, Quake-style capsule `move_and_slide`, and trigger volume queries. Source of truth: [`loki/csg/`](../../loki/csg/) (`core.odin`, `boolean.odin`, `collide.odin`, `export.odin`, `map.odin`, `module.odin`).
 
 How to use it: [HOWTO — CSG and TrenchBroom Maps](../HOWTO/csg-and-maps.md).
 
@@ -52,15 +52,18 @@ Right-handed Y-up coordinates (matching `sdl:g3d`), angles in degrees. All trans
 | `Solid union(Solid a, Solid b)` | Boolean union `A ∪ B` |
 | `Solid difference(Solid a, Solid b)` | Boolean subtraction `A \ B` |
 | `Solid intersection(Solid a, Solid b)` | Boolean intersection `A ∩ B` |
+| `Solid simplify(Solid s)` | The same shape in fewer polygons: joins neighbours that lie in one plane and have the same material, colour and texture mapping. The booleans, `hull` and the ends of `linear_extrude` do it by themselves; use it on a `polyhedron` or a solid from a map |
 | `Solid union_all(Solid[] solids)` | Merges an array of solids |
 | `Solid hull(Solid[] solids)` | Exact 3D convex hull wrapping all input solids |
 | `void free_solid(Solid s)` | Releases a solid handle |
+
+A face that a cut doesn't change stays whole, and the pieces of the others are joined where they can be. A box that is moved with `translate` takes its texture along, so its sides don't join those of the box beside it; call `box_uv` on the result, or on both, for a texture that runs on.
 
 ## `sdl:g3d` Mesh Extraction & `.obj` / Binary `.stl` Exports
 
 | Signature | Notes |
 |---|---|
-| `MeshData[] to_parts(Solid s)` | Batches triangles by `material` name; pass each part to `g3d.mesh(p.vertices, p.indices)` |
+| `MeshData[] to_parts(Solid s)` | Batches triangles by `material` name; pass each part to `g3d.mesh(p.vertices, p.indices)`. Closed, without cracks where a long edge meets two short ones |
 | `MeshData to_mesh_data(Solid s)` | Flattens all polygons into a single `MeshData` |
 | `void! export_obj(Solid s, string path)` | Exports Wavefront `.obj` with `v`/`vt`/`vn` and `usemtl` material groups (Bastion `.Fs_Mutate` checked) |
 | `void! export_stl(Solid s, string path)` | Exports standard Binary `.stl` ready for 3D printing slicers (Bastion `.Fs_Mutate` checked) |
@@ -83,7 +86,10 @@ Supports both **Valve 220** (TrenchBroom default) and **Standard Quake** formats
 
 | Signature | Notes |
 |---|---|
-| `Hit raycast_solid(Solid s, float ox, float oy, float oz, float dx, float dy, float dz, float max_dist = 1000.0)` | Exact Möller–Trumbore ray-triangle hit test on any CSG `Solid` |
+| `Hit raycast_solid(Solid s, float ox, float oy, float oz, float dx, float dy, float dz, float max_dist = 1000.0)` | The first face a ray meets. From inside it is the back of one: the normal points along the ray |
+| `Hit collide_solid(Solid s, float x, float y, float z, float radius)` | Pushes a ball out of a solid, the shortest way, also from deep inside. `x, y, z` is where it ends up. Holes, windows and arches are open |
+| `Slide slide_solid(Solid s, float x, float y, float z, float vx, float vy, float vz, float radius, float height, float dt, float step_height = 0.5)` | `move_and_slide` against a solid |
+| `bool contains(Solid s, float x, float y, float z)` | Is this point inside? Needs a closed solid |
 | `Hit raycast_map(Map m, float ox, float oy, float oz, float dx, float dy, float dz, float max_dist = 1000.0, bool include_triggers = false)` | Exact convex-brush slab raycast returning hit position, outward normal, texture `material`, `entity_index`, and `brush_index` |
 | `Hit collide_sphere(Map m, float x, float y, float z, float radius)` | Resolves sphere penetration against all solid & `clip` brushes (exact face/edge/corner closest point); `x, y, z` holds the resolved center |
 | `Slide move_and_slide(Map m, float x, float y, float z, float vx, float vy, float vz, float radius, float height, float dt, float step_height = 0.5)` | Quake-style sub-stepped vertical capsule slide (feet at `x, y, z`) with automatic stair step-up and ground/wall/ceiling flags |

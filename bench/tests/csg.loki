@@ -1,0 +1,208 @@
+// loki:csg - booleans keep their volume and stay closed, and use few triangles
+import "loki:csg";
+
+struct P { float x, y, z; }
+
+P corner(csg.MeshData m, int i) {
+    int at = m.indices[i] * 12;
+    return P{m.vertices[at], m.vertices[at + 1], m.vertices[at + 2]};
+}
+
+// By the divergence theorem: also wrong if a face looks the wrong way
+float volume(csg.Solid s) {
+    csg.MeshData m = csg.to_mesh_data(s);
+    float v = 0;
+    for (int i = 0; i < m.indices.len; i += 3) {
+        P a = corner(m, i);
+        P b = corner(m, i + 1);
+        P c = corner(m, i + 2);
+        v += (a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x)) / 6;
+    }
+    return v;
+}
+
+int triangles(csg.Solid s) { return csg.to_mesh_data(s).triangle_count; }
+
+string spot(P p) { return format("{} {} {}", int(floor(p.x * 2000 + 0.5)), int(floor(p.y * 2000 + 0.5)), int(floor(p.z * 2000 + 0.5))); }
+
+// Edges that have a triangle on one side only: 0 for a closed mesh
+int open_edges(csg.Solid s) {
+    csg.MeshData m = csg.to_mesh_data(s);
+    map[string]int edges = {};
+    for (int i = 0; i < m.indices.len; i += 3) {
+        for (int k = 0; k < 3; k++) {
+            string a = spot(corner(m, i + k));
+            string b = spot(corner(m, i + (k + 1) % 3));
+            if (a == b) continue;
+            if (a < b) edges[a + "|" + b] += 1;
+            else edges[b + "|" + a] -= 1;
+        }
+    }
+    int open = 0;
+    for (string k, int n : edges) if (n != 0) open++;
+    return open;
+}
+
+bool about(float a, float b, float part = 0.002) { return abs(a - b) <= abs(b) * part + 0.0001; }
+
+csg.Solid at(csg.Solid s, float x, float y, float z) { return csg.translate(s, x, y, z); }
+
+csg.Solid factory() {
+    csg.Solid s = csg.box(12, 8, 9, "wall") |> csg.translate(0, 4, 0);
+    s = csg.difference(s, csg.box(11, 8, 8, "wall") |> csg.translate(0, 4.6, 0));
+    for (int i = 0; i < 4; i++) s = csg.difference(s, csg.box(1.6, 2.4, 12, "trim") |> csg.translate(-4.2 + float(i) * 2.8, 4, 0));
+    s = csg.union(s, csg.frustum(1.2, 0.8, 16, 14, "pipe") |> csg.translate(4, 8, 2));
+    s = csg.difference(s, csg.cylinder(0.6, 20, 14, "pipe") |> csg.translate(4, 10, 2));
+    return csg.difference(s, csg.cylinder(1.8, 6, 16, "trim") |> csg.rotate(90, 0, 0) |> csg.translate(0, 1, 4));
+}
+
+test "primitives are closed and have the right volume" {
+    assert(about(volume(csg.box(2, 3, 4)), 24) && open_edges(csg.box(2, 3, 4)) == 0);
+    float gon = 0.5 * 16 * sin(2 * PI / 16);                    // the area of a polygon of 16 sides
+    assert(about(volume(csg.cylinder(1, 2, 16)), 2 * gon));
+    csg.Solid[] all = [csg.cylinder(1, 2, 16), csg.cone(1, 2, 12), csg.frustum(1, 0.5, 2, 9), csg.sphere(1, 16), csg.torus(2, 0.5, 16, 8), csg.prism(1, 1, 6),
+                       csg.linear_extrude([0.0, 0, 3, 0, 3, 1, 1, 1, 1, 3, 0, 3], 2), csg.rotate_extrude([1.0, 0, 2, 0, 2, 1, 1, 1], 360, 12)];
+    for (int i = 0; i < all.len; i++) {
+        assert(volume(all[i]) > 0.5, format("{}: volume {}", i, volume(all[i])));
+        assert(open_edges(all[i]) == 0, format("{}: {} open edges", i, open_edges(all[i])));
+    }
+}
+test "two boxes that overlap" {
+    csg.Solid a = csg.cube(2);
+    csg.Solid b = at(csg.cube(2), 1, 1, 1);
+    assert(about(volume(csg.union(a, b)), 15) && about(volume(csg.difference(a, b)), 7) && about(volume(csg.intersection(a, b)), 1));
+    for (csg.Solid s : [csg.union(a, b), csg.difference(a, b), csg.intersection(a, b)]) assert(open_edges(s) == 0, format("{} open edges", open_edges(s)));
+    assert(triangles(csg.intersection(a, b)) == 12, "a box again");
+}
+test "solids that only touch" {
+    csg.Solid a = csg.cube(2);
+    csg.Solid beside = at(csg.cube(2), 2, 0, 0);
+    assert(triangles(csg.union(a, beside)) == 20, "the texture of the second starts anew, so its sides stay apart");
+    csg.Solid both = csg.union(a, csg.box_uv(beside));
+    assert(about(volume(both), 16) && open_edges(both) == 0);
+    assert(triangles(both) == 12, format("one long box: {} triangles", triangles(both)));
+    assert(about(volume(csg.difference(a, beside)), 8) && about(volume(csg.intersection(a, beside)), 0));
+    assert(about(volume(csg.union(a, a)), 8) && triangles(csg.union(a, a)) == 12, "with itself");
+    assert(about(volume(csg.difference(a, a)), 0) && about(volume(csg.intersection(a, a)), 8));
+    csg.Solid flush = csg.difference(a, at(csg.box(1, 1, 2), 0, 0.5, 0));       // a groove, level with the top
+    assert(about(volume(flush), 6) && open_edges(flush) == 0);
+}
+test "one inside another, and nothing at all" {
+    csg.Solid a = csg.cube(4);
+    csg.Solid b = csg.cube(2);
+    assert(about(volume(csg.union(a, b)), 64) && triangles(csg.union(a, b)) == 12);
+    assert(about(volume(csg.difference(a, b)), 56) && triangles(csg.difference(a, b)) == 24, "a hollow box");
+    assert(about(volume(csg.intersection(a, b)), 8) && csg.difference(b, a).polygons == 0);
+    csg.Solid far = at(b, 20, 0, 0);
+    assert(about(volume(csg.union(b, far)), 16) && csg.intersection(b, far).polygons == 0 && about(volume(csg.difference(b, far)), 8));
+}
+test "round solids with many faces" {
+    csg.Solid ball = csg.sphere(1, 28);
+    float v = volume(ball);
+    csg.Solid block = csg.cube(4);
+    csg.Solid hole = csg.difference(block, ball);
+    assert(about(volume(hole), 64 - v), format("{} and not {}", volume(hole), 64 - v));
+    assert(about(volume(csg.intersection(block, ball)), v) && about(volume(csg.union(block, ball)), 64));
+    csg.Solid half = csg.difference(ball, at(csg.cube(4), 0, 2, 0));
+    assert(about(volume(half), v / 2) && open_edges(half) == 0, format("{} of {}, {} open edges", volume(half), v, open_edges(half)));
+    csg.Solid lens = csg.intersection(ball, at(ball, 0.9, 0.2, 0.1));
+    float sum = volume(csg.union(ball, at(ball, 0.9, 0.2, 0.1))) + volume(lens);
+    assert(about(sum, 2 * v), format("{} and not {}", sum, 2 * v));
+}
+test "a building: many cuts, few triangles, no cracks" {
+    csg.Solid s = factory();
+    assert(open_edges(s) == 0, format("{} open edges", open_edges(s)));
+    int n = triangles(s);
+    print("    the factory has", n, "triangles");
+    assert(n < 900, format("{} triangles", n));
+    // the walls with four windows on both sides, before anything round
+    csg.Solid wall = csg.box(12, 8, 1);
+    float v = 96;
+    for (int i = 0; i < 4; i++) { wall = csg.difference(wall, at(csg.box(1.6, 2.4, 3), -4.2 + float(i) * 2.8, 0, 0)); v -= 1.6 * 2.4; }
+    assert(about(volume(wall), v) && open_edges(wall) == 0);
+    assert(wall.polygons < 60, format("{} polygons", wall.polygons));
+}
+test "materials, colours and textures stay where they were" {
+    csg.Solid s = csg.difference(csg.cube(4, "red") |> csg.paint("red", 255, 0, 0), at(csg.cube(2, "blue"), 0, 2, 0));
+    csg.MeshData[] parts = csg.to_parts(s);
+    assert(parts.len == 2 && parts[0].material == "blue" && parts[1].material == "red");
+    assert(parts[0].triangle_count == 10, format("the walls and floor of the hole: {}", parts[0].triangle_count));
+    for (csg.MeshData m : parts) for (int i = 0; i < m.vertices.len; i += 12) {
+        bool red = m.material == "red";
+        assert(m.vertices[i + 8] == 1 && m.vertices[i + 9] == (red ? 0.0 : 1.0));
+        float y = m.vertices[i + 1];
+        // the sides of the big cube, whose texture is by place: v is the height
+        if (red && abs(m.vertices[i + 4]) < 0.5) assert(abs(m.vertices[i + 7] - y) < 0.001, "the texture moved");
+    }
+    // two materials side by side are not made one
+    csg.Solid two = csg.union(csg.cube(2, "a"), at(csg.cube(2, "b"), 2, 0, 0));
+    assert(csg.to_parts(two).len == 2 && about(volume(two), 16) && open_edges(two) == 0);
+}
+test "simplify joins what is flat" {
+    // the hull of a box is a box
+    csg.Solid h = csg.hull([csg.cube(1), at(csg.cube(1), 3, 0, 0)]);
+    assert(h.polygons == 6 && triangles(h) == 12 && about(volume(h), 4), format("{} polygons", h.polygons));
+    csg.Solid ell = csg.linear_extrude([0.0, 0, 3, 0, 3, 1, 1, 1, 1, 3, 0, 3], 2);
+    assert(about(volume(ell), 10) && ell.polygons == 10, format("six sides, and two for each end: {}", ell.polygons));
+    csg.Solid same = csg.simplify(csg.sphere(1, 12));
+    assert(same.polygons == csg.sphere(1, 12).polygons, "nothing on a ball is flat");
+}
+test "inside or outside" {
+    csg.Solid s = factory();
+    assert(!csg.contains(s, 0, 3, 0) && csg.contains(s, 5.75, 3, 0) && csg.contains(s, 0, 0.3, 0) && !csg.contains(s, 0, 20, 0), "the hall, its wall, its floor");
+    assert(!csg.contains(s, 4, 12, 2) && csg.contains(s, 4.8, 12, 2), "the chimney is hollow");
+    assert(!csg.contains(s, -4.2, 4, 4.25) && csg.contains(s, -2.8, 4, 4.25), "a window, and the wall beside it");
+    csg.Solid ball = csg.sphere(1, 24);
+    for (int i = 0; i < 400; i++) {
+        P p = P{rand() * 2.4 - 1.2, rand() * 2.4 - 1.2, rand() * 2.4 - 1.2};
+        float r = sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+        if (r < 0.97) assert(csg.contains(ball, p.x, p.y, p.z), format("{}", p));
+        if (r > 1.001) assert(!csg.contains(ball, p.x, p.y, p.z), format("{}", p));
+    }
+}
+test "rays" {
+    csg.Solid s = factory();
+    csg.Hit h = csg.raycast_solid(s, -4.2, 4, 20, 0, 0, -1);
+    assert(!h.hit, "in at a window and out at the one behind it");
+    h = csg.raycast_solid(s, -2.8, 4, 20, 0, 0, -1);
+    assert(h.hit && about(h.t, 15.5) && h.nz > 0.99 && h.material == "wall", format("{}", h));
+    h = csg.raycast_solid(s, 0, 6, 0, 0, -1, 0);
+    assert(h.hit && about(h.y, 0.6) && h.ny > 0.99, "the floor of the hall");
+    assert(!csg.raycast_solid(s, -2.8, 4, 20, 0, 0, -1, 10).hit, "too far");
+}
+test "a ball is pushed out the shortest way" {
+    csg.Solid box = csg.cube(2);
+    csg.Hit h = csg.collide_solid(box, 1.3, 0, 0, 0.5);
+    assert(h.hit && about(h.x, 1.5) && h.nx > 0.99);
+    assert(!csg.collide_solid(box, 1.6, 0, 0, 0.5).hit && !csg.collide_solid(box, 1.45, 1.45, 0, 0.5).hit, "near a corner, but not touching");
+    h = csg.collide_solid(box, 1.2, 1.2, 0, 0.5);
+    assert(h.hit && about(h.x, h.y) && about(h.nx, 0.7071), "over an edge, away from it");
+    h = csg.collide_solid(box, 0.8, 0.1, 0, 0.5);
+    assert(h.hit && about(h.x, 1.5) && abs(h.y - 0.1) < 0.001, "from inside");
+    // through a ring, but not through its rim
+    csg.Solid ring = csg.torus(5, 1, 32, 12) |> csg.rotate(90, 0, 0);
+    for (float z = -4; z <= 4; z += 0.25) assert(!csg.collide_solid(ring, 0.5, 0.5, z, 1.5).hit, "the opening");
+    assert(csg.collide_solid(ring, 5, 0, 0.5, 0.5).hit);
+    // in a corner of the hall, two walls and the floor push at once
+    csg.Solid s = factory();
+    h = csg.collide_solid(s, 5.3, 0.8, -3.8, 0.5);
+    assert(h.hit && about(h.x, 5.0) && about(h.y, 1.1) && about(h.z, -3.5), format("{}", h));
+}
+test "walking" {
+    csg.Solid room = csg.difference(csg.box(20, 6, 20), at(csg.box(18, 6, 18), 0, 1, 0))         // the floor is at -2
+        |> csg.union(at(csg.box(2, 0.4, 18), 4, -1.8, 0));                                       // and a step at x 3
+    csg.Slide p = csg.Slide{.x = 0, .y = -1, .z = 0, .vx = 4, .vy = 0};
+    float high = -9;
+    for (int i = 0; i < 240; i++) {
+        p = csg.slide_solid(room, p.x, p.y, p.z, 4, p.vy - 9.8 / 60, 0, 0.4, 1.8, 1.0 / 60);
+        if (p.x > 3.6 && p.x < 4.4) high = max(high, p.y);
+    }
+    assert(p.on_ground && p.on_wall && about(p.y, -2, 0.01) && about(p.x, 8.6, 0.01), format("at the wall: {}", p));
+    assert(about(high, -1.6, 0.02), format("over the step at {}", high));
+    p = csg.slide_solid(room, 0, -2, 0, 4, 0, 0, 0.4, 1.8, 1.0 / 60, 0.1);
+    for (int i = 0; i < 120; i++) p = csg.slide_solid(room, p.x, p.y, p.z, 4, p.vy - 9.8 / 60, 0, 0.4, 1.8, 1.0 / 60, 0.1);
+    assert(p.x < 3.0 && p.on_wall, "too low a foot for the step");
+    // too fast to be seen in the wall
+    p = csg.slide_solid(room, 0, -1, 0, 900, 0, 0, 0.4, 1.8, 1.0 / 60, 0);
+    assert(p.x < 8.7, format("{}", p.x));
+}

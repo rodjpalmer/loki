@@ -48,7 +48,57 @@ g3d.Model build_model(csg.MeshData[] parts) {
 }
 ```
 
-## 3. Loading a TrenchBroom `.map` with Player Physics & Raycasting
+## 3. Flying and Walking Through a Solid
+
+`collide_solid`, `slide_solid`, `contains` and `raycast_solid` work on the solid itself, so an arch can be flown through without a list of boxes to collide with. The first call sorts the polygons into a tree. After that a ball costs a few microseconds, even against a building of 700 polygons.
+
+Build a shape once and use it in many places. The mesh is drawn with a `g3d.Transform`, and the ball is taken to the solid instead of the solid to the ball:
+
+```c
+import "loki:csg";
+
+class Gate {
+    float x, y, z;
+    float yaw;          // degrees
+}
+
+csg.Solid arch;
+
+void make_arch() {
+    arch = csg.box(10, 8, 3, "stone")
+        |> csg.difference(csg.box(5, 5, 4, "stone") |> csg.translate(0, -1.5, 0))
+        |> csg.difference(csg.cylinder(2.5, 4, 20, "stone") |> csg.rotate(90, 0, 0) |> csg.translate(0, 1, 0));
+}
+
+// Where a ball ends up beside a gate: `hit` says if it touched it
+csg.Hit touch(Gate g, float x, float y, float z, float radius) {
+    float c = cos(g.yaw * PI / 180);
+    float s = sin(g.yaw * PI / 180);
+    float dx = x - g.x;
+    float dz = z - g.z;
+    csg.Hit h = csg.collide_solid(arch, dx * c - dz * s, y - g.y, dx * s + dz * c, radius);
+    if (!h.hit) return h;
+    float hx = h.x;             // and back to the world
+    float nx = h.nx;
+    h.x = g.x + hx * c + h.z * s;
+    h.y += g.y;
+    h.z = g.z - hx * s + h.z * c;
+    h.nx = nx * c + h.nz * s;
+    h.nz = h.nz * c - nx * s;
+    return h;
+}
+
+void main() {
+    make_arch();
+    Gate g = Gate{100, 4, 50, 30};
+    print(touch(g, 100, 3, 50, 1.5).hit);       // false: through the middle
+    print(touch(g, 103.5, 3, 48, 1.5).hit);     // true: into the pillar
+}
+```
+
+A solid lives until `free_solid`. Every step of a chain makes one, so build shapes when the game starts, not in each frame.
+
+## 4. Loading a TrenchBroom `.map` with Player Physics & Raycasting
 
 ```c
 import "loki:csg";

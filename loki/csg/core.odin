@@ -1,7 +1,6 @@
 // loki/csg/core.odin:
 // OpenSCAD-inspired f64 Constructive Solid Geometry (CSG) kernel:
-// - Double-precision plane & polygon math with balanced BSP trees
-// - Exact booleans: union, difference, intersection, union_all
+// - Double-precision plane & polygon math (the booleans are in boolean.odin)
 // - 3D Convex Hull (incremental horizon-expansion hull)
 // - Primitives: box, cube, sphere, cylinder, cone, torus, prism, polyhedron, from_planes
 // - 2D shapes + generators: circle, rect, linear_extrude (with twist/taper + ear-clipping caps),
@@ -45,6 +44,8 @@ Solid_Data :: struct {
 	aabb_min: Vec3,
 	aabb_max: Vec3,
 	owner:    loki.Owner,
+	boxes:    [dynamic]Box_Node, // see collide.odin
+	order:    [dynamic]int,
 }
 
 // --- Vector & Plane Helpers -------------------------------------------------
@@ -183,311 +184,6 @@ compute_aabb :: proc(polys: []Polygon) -> (mn, mx: Vec3) {
 		}
 	}
 	return mn, mx
-}
-
-// --- Balanced BSP Tree & Polygonal Boolean Engine ---------------------------
-
-@(private)
-BSP_Node :: struct {
-	plane:     Plane,
-	has_plane: bool,
-	front:     ^BSP_Node,
-	back:      ^BSP_Node,
-	polys:     [dynamic]Polygon,
-}
-
-@(private)
-COPLANAR :: 0
-@(private)
-FRONT    :: 1
-@(private)
-BACK     :: 2
-@(private)
-SPANNING :: 3
-
-@(private)
-plane_split_polygon :: proc(
-	pl: Plane,
-	poly: Polygon,
-	coplanar_front, coplanar_back, front, back: ^[dynamic]Polygon,
-	alloc: runtime.Allocator,
-) {
-	poly_type := 0
-	types := make([]int, len(poly.verts), context.temp_allocator)
-	for v, i in poly.verts {
-		t := v3_dot(pl.n, v.pos) - pl.w
-		tp := BACK if t < -CSG_EPS else (FRONT if t > CSG_EPS else COPLANAR)
-		poly_type |= tp
-		types[i] = tp
-	}
-
-	switch poly_type {
-	case COPLANAR:
-		if v3_dot(pl.n, poly.plane.n) > 0 {
-			append(coplanar_front, poly_clone(poly, alloc))
-		} else {
-			append(coplanar_back, poly_clone(poly, alloc))
-		}
-	case FRONT:
-		append(front, poly_clone(poly, alloc))
-	case BACK:
-		append(back, poly_clone(poly, alloc))
-	case SPANNING:
-		f := make([dynamic]Vertex, 0, len(poly.verts) + 1, context.temp_allocator)
-		b := make([dynamic]Vertex, 0, len(poly.verts) + 1, context.temp_allocator)
-		n := len(poly.verts)
-		for i in 0 ..< n {
-			j := (i + 1) % n
-			ti, tj := types[i], types[j]
-			vi, vj := poly.verts[i], poly.verts[j]
-			if ti != BACK do append(&f, vi)
-			if ti != FRONT do append(&b, vi)
-			if (ti | tj) == SPANNING {
-				denom := v3_dot(pl.n, vj.pos - vi.pos)
-				t: f64 = 0.5
-				if abs(denom) > 1e-14 {
-					t = clamp((pl.w - v3_dot(pl.n, vi.pos)) / denom, 0.0, 1.0)
-				}
-				v := vert_lerp(vi, vj, t)
-				append(&f, v)
-				append(&b, v)
-			}
-		}
-		if len(f) >= 3 {
-			if fp, ok := poly_make(f[:], poly.material, alloc); ok {
-				fp.plane = poly.plane
-				append(front, fp)
-			}
-		}
-		if len(b) >= 3 {
-			if bp, ok := poly_make(b[:], poly.material, alloc); ok {
-				bp.plane = poly.plane
-				append(back, bp)
-			}
-		}
-	}
-}
-
-@(private)
-bsp_new :: proc(alloc: runtime.Allocator) -> ^BSP_Node {
-	n := new(BSP_Node, alloc)
-	n.polys = make([dynamic]Polygon, 0, 4, alloc)
-	return n
-}
-
-@(private)
-bsp_destroy :: proc(n: ^BSP_Node, alloc: runtime.Allocator) {
-	if n == nil do return
-	bsp_destroy(n.front, alloc)
-	bsp_destroy(n.back, alloc)
-	polys_destroy(&n.polys, alloc)
-	free(n, alloc)
-}
-
-@(private)
-bsp_choose_splitter :: proc(polys: []Polygon) -> int {
-	// Evaluate up to 12 evenly spaced candidates to keep the BSP tree balanced
-	// (prevents O(N) stack depth on spheres/cylinders).
-	n := len(polys)
-	if n <= 4 do return 0
-	samples := min(n, 12)
-	best_idx := 0
-	best_score := max(int)
-	for s in 0 ..< samples {
-		idx := (s * n) / samples
-		pl := polys[idx].plane
-		fc, bc, sc := 0, 0, 0
-		check_step := max(n / 24, 1)
-		for k := 0; k < n; k += check_step {
-			p := polys[k]
-			has_f, has_b := false, false
-			for v in p.verts {
-				d := v3_dot(pl.n, v.pos) - pl.w
-				if d > CSG_EPS do has_f = true
-				else if d < -CSG_EPS do has_b = true
-			}
-			if has_f && has_b do sc += 1
-			else if has_f do fc += 1
-			else if has_b do bc += 1
-		}
-		score := abs(fc - bc) + sc * 4
-		if score < best_score {
-			best_score = score
-			best_idx = idx
-		}
-	}
-	return best_idx
-}
-
-@(private)
-bsp_build :: proc(node: ^BSP_Node, polys: []Polygon, alloc: runtime.Allocator, depth := 0) {
-	if len(polys) == 0 do return
-	if !node.has_plane {
-		idx := bsp_choose_splitter(polys)
-		node.plane = polys[idx].plane
-		node.has_plane = true
-	}
-	front := make([dynamic]Polygon, 0, len(polys) / 2, alloc)
-	back  := make([dynamic]Polygon, 0, len(polys) / 2, alloc)
-	defer {
-		polys_destroy(&front, alloc)
-		polys_destroy(&back, alloc)
-	}
-
-	for p in polys {
-		plane_split_polygon(node.plane, p, &node.polys, &node.polys, &front, &back, alloc)
-	}
-	if len(front) > 0 {
-		if node.front == nil do node.front = bsp_new(alloc)
-		if depth < 96 {
-			bsp_build(node.front, front[:], alloc, depth + 1)
-		} else {
-			for fp in front do append(&node.front.polys, poly_clone(fp, alloc))
-		}
-	}
-	if len(back) > 0 {
-		if node.back == nil do node.back = bsp_new(alloc)
-		if depth < 96 {
-			bsp_build(node.back, back[:], alloc, depth + 1)
-		} else {
-			for bp in back do append(&node.back.polys, poly_clone(bp, alloc))
-		}
-	}
-}
-
-@(private)
-bsp_invert :: proc(n: ^BSP_Node) {
-	if n == nil do return
-	for &p in n.polys do poly_flip(&p)
-	n.plane = plane_flip(n.plane)
-	bsp_invert(n.front)
-	bsp_invert(n.back)
-	n.front, n.back = n.back, n.front
-}
-
-@(private)
-bsp_clip_polygons :: proc(n: ^BSP_Node, polys: []Polygon, alloc: runtime.Allocator) -> [dynamic]Polygon {
-	if n == nil || !n.has_plane {
-		out := make([dynamic]Polygon, 0, len(polys), alloc)
-		for p in polys do append(&out, poly_clone(p, alloc))
-		return out
-	}
-	front := make([dynamic]Polygon, 0, len(polys), alloc)
-	back  := make([dynamic]Polygon, 0, len(polys), alloc)
-	for p in polys {
-		plane_split_polygon(n.plane, p, &front, &back, &front, &back, alloc)
-	}
-	if n.front != nil {
-		clipped := bsp_clip_polygons(n.front, front[:], alloc)
-		polys_destroy(&front, alloc)
-		front = clipped
-	}
-	if n.back != nil {
-		clipped := bsp_clip_polygons(n.back, back[:], alloc)
-		polys_destroy(&back, alloc)
-		back = clipped
-	} else {
-		polys_destroy(&back, alloc)
-		back = make([dynamic]Polygon, 0, alloc)
-	}
-	for bp in back do append(&front, bp)
-	delete(back)
-	return front
-}
-
-@(private)
-bsp_clip_to :: proc(n, other: ^BSP_Node, alloc: runtime.Allocator) {
-	if n == nil do return
-	clipped := bsp_clip_polygons(other, n.polys[:], alloc)
-	polys_destroy(&n.polys, alloc)
-	n.polys = clipped
-	if n.front != nil do bsp_clip_to(n.front, other, alloc)
-	if n.back != nil do bsp_clip_to(n.back, other, alloc)
-}
-
-@(private)
-bsp_collect :: proc(n: ^BSP_Node, out: ^[dynamic]Polygon, alloc: runtime.Allocator) {
-	if n == nil do return
-	for p in n.polys do append(out, poly_clone(p, alloc))
-	bsp_collect(n.front, out, alloc)
-	bsp_collect(n.back, out, alloc)
-}
-
-@(private)
-csg_boolean :: proc(a_polys, b_polys: []Polygon, op: enum { Union, Difference, Intersection }, out_alloc: runtime.Allocator) -> [dynamic]Polygon {
-	// Fast AABB disjoint check avoids building BSP trees when solids don't overlap!
-	if len(a_polys) == 0 && len(b_polys) == 0 {
-		return make([dynamic]Polygon, 0, out_alloc)
-	}
-	amin, amax := compute_aabb(a_polys)
-	bmin, bmax := compute_aabb(b_polys)
-	disjoint := (len(a_polys) == 0 || len(b_polys) == 0) ||
-		(amax.x < bmin.x - CSG_EPS || bmax.x < amin.x - CSG_EPS ||
-		 amax.y < bmin.y - CSG_EPS || bmax.y < amin.y - CSG_EPS ||
-		 amax.z < bmin.z - CSG_EPS || bmax.z < amin.z - CSG_EPS)
-	if disjoint {
-		res := make([dynamic]Polygon, 0, len(a_polys) + len(b_polys), out_alloc)
-		switch op {
-		case .Union:
-			for p in a_polys do append(&res, poly_clone(p, out_alloc))
-			for p in b_polys do append(&res, poly_clone(p, out_alloc))
-		case .Difference:
-			for p in a_polys do append(&res, poly_clone(p, out_alloc))
-		case .Intersection:
-			// empty
-		}
-		return res
-	}
-
-	work := runtime.heap_allocator()
-	a := bsp_new(work)
-	b := bsp_new(work)
-	defer {
-		bsp_destroy(a, work)
-		bsp_destroy(b, work)
-	}
-	bsp_build(a, a_polys, work)
-	bsp_build(b, b_polys, work)
-
-	switch op {
-	case .Union:
-		bsp_clip_to(a, b, work)
-		bsp_clip_to(b, a, work)
-		bsp_invert(b)
-		bsp_clip_to(b, a, work)
-		bsp_invert(b)
-		all_b := make([dynamic]Polygon, 0, 32, work)
-		defer polys_destroy(&all_b, work)
-		bsp_collect(b, &all_b, work)
-		bsp_build(a, all_b[:], work)
-	case .Difference:
-		bsp_invert(a)
-		bsp_clip_to(a, b, work)
-		bsp_clip_to(b, a, work)
-		bsp_invert(b)
-		bsp_clip_to(b, a, work)
-		bsp_invert(b)
-		all_b := make([dynamic]Polygon, 0, 32, work)
-		defer polys_destroy(&all_b, work)
-		bsp_collect(b, &all_b, work)
-		bsp_build(a, all_b[:], work)
-		bsp_invert(a)
-	case .Intersection:
-		bsp_invert(a)
-		bsp_clip_to(b, a, work)
-		bsp_invert(b)
-		bsp_clip_to(a, b, work)
-		bsp_clip_to(b, a, work)
-		all_b := make([dynamic]Polygon, 0, 32, work)
-		defer polys_destroy(&all_b, work)
-		bsp_collect(b, &all_b, work)
-		bsp_build(a, all_b[:], work)
-		bsp_invert(a)
-	}
-
-	res := make([dynamic]Polygon, 0, 64, out_alloc)
-	bsp_collect(a, &res, out_alloc)
-	return res
 }
 
 // --- Half-Space Convex Solid Reconstruction (shared by CSG & .map loader!) ---
@@ -693,7 +389,9 @@ csg_convex_hull :: proc(points_in: []Vec3, mat: string, alloc := context.allocat
 		}
 	}
 
-	// Emit outward polygons with automatic box UVs
+	// Emit outward polygons with automatic box UVs; flat sides become one polygon each
+	tris := make([dynamic]Polygon, 0, len(faces), alloc)
+	defer polys_destroy(&tris, alloc)
 	for f in faces {
 		if !f.alive do continue
 		vs := [3]Vertex{
@@ -702,10 +400,11 @@ csg_convex_hull :: proc(points_in: []Vec3, mat: string, alloc := context.allocat
 			{pos = pts[f.c], normal = f.n, uv = box_uv_for(pts[f.c], f.n), color = {1, 1, 1, 1}},
 		}
 		if poly, pok := poly_make(vs[:], mat, alloc); pok {
-			append(&out, poly)
+			append(&tris, poly)
 		}
 	}
-	return out
+	delete(out)
+	return simplify(tris[:], alloc)
 }
 
 // --- 3D Primitives ----------------------------------------------------------
@@ -1032,6 +731,8 @@ prim_linear_extrude :: proc(pts_in: []Vec2, height, twist_deg, scale_top: f64, s
 	}
 
 	// Ear-clipped bottom & top caps (works for both convex & concave 2D shapes!)
+	caps := make([dynamic]Polygon, 0, n * 2, alloc)
+	defer polys_destroy(&caps, alloc)
 	tris := ear_clip_2d(pts)
 	for tri in tris {
 		// Top cap (+Y normal)
@@ -1043,7 +744,7 @@ prim_linear_extrude :: proc(pts_in: []Vec2, height, twist_deg, scale_top: f64, s
 			{pos = p1, normal = {0, 1, 0}, uv = {p1.x, p1.z}, color = {1, 1, 1, 1}},
 			{pos = p2, normal = {0, 1, 0}, uv = {p2.x, p2.z}, color = {1, 1, 1, 1}},
 		}
-		if p, ok := poly_make(tv[:], mat, alloc); ok do append(&out, p)
+		if p, ok := poly_make(tv[:], mat, alloc); ok do append(&caps, p)
 
 		// Bottom cap (-Y normal, reversed winding)
 		b0 := xform(pts[tri[0]], 0, h, hy, twist_rad, sc_top)
@@ -1054,8 +755,11 @@ prim_linear_extrude :: proc(pts_in: []Vec2, height, twist_deg, scale_top: f64, s
 			{pos = b1, normal = {0, -1, 0}, uv = {b1.x, b1.z}, color = {1, 1, 1, 1}},
 			{pos = b2, normal = {0, -1, 0}, uv = {b2.x, b2.z}, color = {1, 1, 1, 1}},
 		}
-		if p, ok := poly_make(bv[:], mat, alloc); ok do append(&out, p)
+		if p, ok := poly_make(bv[:], mat, alloc); ok do append(&caps, p)
 	}
+	joined := simplify(caps[:], alloc)
+	append(&out, ..joined[:])
+	delete(joined)
 	return out
 }
 
@@ -1088,10 +792,11 @@ prim_rotate_extrude :: proc(pts_in: []Vec2, angle_deg: f64, segments: int, mat: 
 		if full && s == segs - 1 do a1 = 0
 		for i in 0 ..< n {
 			j := (i + 1) % n
-			p00 := rev_pt(pts[i], a0)
-			p10 := rev_pt(pts[j], a0)
-			p11 := rev_pt(pts[j], a1)
-			p01 := rev_pt(pts[i], a1)
+			// from the end of the edge to its start, so that the faces look outward
+			p00 := rev_pt(pts[j], a0)
+			p10 := rev_pt(pts[i], a0)
+			p11 := rev_pt(pts[i], a1)
+			p01 := rev_pt(pts[j], a1)
 			// Skip zero-area edge on Y axis
 			if v3_len(p00 - p01) < 1e-7 && v3_len(p10 - p11) < 1e-7 do continue
 			if pl, ok := plane_from_points(p00, p10, p11); ok {
@@ -1113,19 +818,19 @@ prim_rotate_extrude :: proc(pts_in: []Vec2, angle_deg: f64, segments: int, mat: 
 		n_start := Vec3{0, 0, 1}
 		n_end := Vec3{-math.sin(ang_rad), 0, -math.cos(ang_rad)}
 		for tri in tris {
-			s0, s1, s2 := rev_pt(pts[tri[0]], 0), rev_pt(pts[tri[2]], 0), rev_pt(pts[tri[1]], 0)
+			s0, s1, s2 := rev_pt(pts[tri[0]], 0), rev_pt(pts[tri[1]], 0), rev_pt(pts[tri[2]], 0)
 			sv := [3]Vertex{
 				{pos = s0, normal = n_start, uv = {pts[tri[0]].x, pts[tri[0]].y}, color = {1, 1, 1, 1}},
-				{pos = s1, normal = n_start, uv = {pts[tri[2]].x, pts[tri[2]].y}, color = {1, 1, 1, 1}},
-				{pos = s2, normal = n_start, uv = {pts[tri[1]].x, pts[tri[1]].y}, color = {1, 1, 1, 1}},
+				{pos = s1, normal = n_start, uv = {pts[tri[1]].x, pts[tri[1]].y}, color = {1, 1, 1, 1}},
+				{pos = s2, normal = n_start, uv = {pts[tri[2]].x, pts[tri[2]].y}, color = {1, 1, 1, 1}},
 			}
 			if p, ok := poly_make(sv[:], mat, alloc); ok do append(&out, p)
 
-			e0, e1, e2 := rev_pt(pts[tri[0]], ang_rad), rev_pt(pts[tri[1]], ang_rad), rev_pt(pts[tri[2]], ang_rad)
+			e0, e1, e2 := rev_pt(pts[tri[0]], ang_rad), rev_pt(pts[tri[2]], ang_rad), rev_pt(pts[tri[1]], ang_rad)
 			ev := [3]Vertex{
 				{pos = e0, normal = n_end, uv = {pts[tri[0]].x, pts[tri[0]].y}, color = {1, 1, 1, 1}},
-				{pos = e1, normal = n_end, uv = {pts[tri[1]].x, pts[tri[1]].y}, color = {1, 1, 1, 1}},
-				{pos = e2, normal = n_end, uv = {pts[tri[2]].x, pts[tri[2]].y}, color = {1, 1, 1, 1}},
+				{pos = e1, normal = n_end, uv = {pts[tri[2]].x, pts[tri[2]].y}, color = {1, 1, 1, 1}},
+				{pos = e2, normal = n_end, uv = {pts[tri[1]].x, pts[tri[1]].y}, color = {1, 1, 1, 1}},
 			}
 			if p, ok := poly_make(ev[:], mat, alloc); ok do append(&out, p)
 		}
@@ -1164,9 +869,10 @@ transform_polys :: proc(src: []Polygon, m: Mat4, alloc := context.allocator) -> 
 				dst.verts[i], dst.verts[nv - 1 - i] = dst.verts[nv - 1 - i], dst.verts[i]
 			}
 		}
-		if len(dst.verts) >= 3 {
-			if pl, ok := plane_from_points(dst.verts[0].pos, dst.verts[1].pos, dst.verts[2].pos); ok {
+		for k in 1 ..< len(dst.verts) - 1 {
+			if pl, ok := plane_from_points(dst.verts[0].pos, dst.verts[k].pos, dst.verts[k + 1].pos); ok {
 				dst.plane = pl
+				break
 			}
 		}
 		append(&out, dst)

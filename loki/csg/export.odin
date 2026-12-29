@@ -45,8 +45,10 @@ append_poly_to_part :: proc(mp: ^Mesh_Part, p: Polygon) {
 		)
 		mp.verts += 1
 	}
-	for k in 1 ..< n - 1 {
-		append(&mp.indices, base, base + i32(k), base + i32(k + 1))
+	tris := make([dynamic][3]int, 0, n, context.temp_allocator)
+	triangulate(p.verts[:], &tris)
+	for t in tris {
+		append(&mp.indices, base + i32(t[0]), base + i32(t[1]), base + i32(t[2]))
 		mp.triangles += 1
 	}
 }
@@ -124,10 +126,8 @@ export_obj_file :: proc(polys: []Polygon, path: string) -> string {
 // Writes polygons to a standard Binary STL file (ready for 3D printing slicers & CAD tools).
 @(private)
 export_stl_file :: proc(polys: []Polygon, path: string) -> string {
-	tri_count: u32 = 0
-	for p in polys {
-		if len(p.verts) >= 3 do tri_count += u32(len(p.verts) - 2)
-	}
+	mp := build_flat_mesh(polys, context.temp_allocator)
+	tri_count := u32(mp.triangles)
 	total_bytes := 84 + int(tri_count) * 50
 	buf := make([]u8, total_bytes, context.temp_allocator)
 
@@ -140,13 +140,13 @@ export_stl_file :: proc(polys: []Polygon, path: string) -> string {
 	}
 
 	off := 84
-	for p in polys {
-		n := len(p.verts)
-		if n < 3 do continue
-		for k in 1 ..< n - 1 {
-			v0 := p.verts[0].pos
-			v1 := p.verts[k].pos
-			v2 := p.verts[k + 1].pos
+	{
+		corner :: proc(mp: ^Mesh_Part, i: int) -> Vec3 {
+			at := int(mp.indices[i]) * 12
+			return {f64(mp.vertices[at]), f64(mp.vertices[at + 1]), f64(mp.vertices[at + 2])}
+		}
+		for k := 0; k < len(mp.indices); k += 3 {
+			v0, v1, v2 := corner(&mp, k), corner(&mp, k + 1), corner(&mp, k + 2)
 			fn := v3_norm(v3_cross(v1 - v0, v2 - v0))
 			put_f32(buf[off + 0  : off + 4],  f32(fn.x))
 			put_f32(buf[off + 4  : off + 8],  f32(fn.y))

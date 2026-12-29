@@ -967,8 +967,8 @@ move_and_slide_map :: proc(m: ^Map_Data, feet, vel: Vec3, radius, height, dt, st
 				DOWN_STEPS :: 6
 				for ds in 1 ..= DOWN_STEPS {
 					ty := up_pos.y - step_height * (f64(ds) / f64(DOWN_STEPS))
-					dp, dog, _, _, dhn, dhm, _ := resolve_capsule_map(m, {up_pos.x, ty, up_pos.z}, r, h)
-					if dog {
+					dp, dog, _, _, dhn, dhm, dah := resolve_capsule_map(m, {up_pos.x, ty, up_pos.z}, r, h)
+					if dog || (dah && dhn.y > 0.25) {
 						best_p = dp
 						landed = true
 						land_n = dhn

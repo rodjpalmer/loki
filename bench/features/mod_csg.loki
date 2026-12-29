@@ -1,0 +1,17 @@
+// Modules: solids, cuts and collision: `loki:csg`
+import "loki:csg";
+int probe() {
+    csg.Solid s = csg.difference(csg.cube(4, "wall"), csg.box(2, 2, 6, "hole"));
+    csg.MeshData[] parts = csg.to_parts(s);
+    if (parts.len != 2 || parts[0].triangle_count != 8) return 1;
+    if (csg.contains(s, 0, 0, 0) || !csg.contains(s, 1.5, 0, 0)) return 2;
+    csg.Hit h = csg.collide_solid(s, 0, 0, 0, 0.9);
+    if (h.hit) return 3;
+    h = csg.collide_solid(s, 0, 2.2, 0, 0.5);
+    if (!h.hit || abs(h.y - 2.5) > 0.001 || h.material != "wall") return 4;
+    if (csg.raycast_solid(s, 0, 0, 9, 0, 0, -1).hit || !csg.raycast_solid(s, 1.5, 0, 9, 0, 0, -1).hit) return 5;
+    if (csg.hull([csg.cube(1), csg.cube(1) |> csg.translate(3, 0, 0)]).polygons != 6) return 6;
+    return 0;
+}
+
+int main() { return probe(); }

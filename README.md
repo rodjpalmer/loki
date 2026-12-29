@@ -63,6 +63,7 @@ loki/               the package (import it from your game)
   module.odin     import: module loading, paths, collections
   asm/            loki:asm, x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter (package loki_asm)
   audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, strings, percussion, motors, weather, voices (package loki_audio)
+  csg/            loki:csg, solids that are cut, joined and collided with, and TrenchBroom maps (package loki_csg)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces (package loki_fs)
   net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
@@ -1245,6 +1246,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |
 | [`loki:texture`](doc/API/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
+| [`loki:csg`](doc/API/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:stats`](doc/API/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:uuid`](doc/API/uuid.md) | UUIDs, version 4 and 7 |
 | [`loki:argparse`](doc/API/argparse.md) | command-line options, subcommands and `--help` |

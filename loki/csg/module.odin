@@ -135,6 +135,7 @@ extern Solid   difference(Solid a, Solid b);
 extern Solid   intersection(Solid a, Solid b);
 extern Solid   union_all(Solid[] solids);
 extern Solid   hull(Solid[] solids);
+extern Solid   simplify(Solid s);
 extern void    free_solid(Solid s);
 
 // --- g3d MeshData Extraction & .obj / Binary .stl Export ---
@@ -155,6 +156,9 @@ extern void!      export_map_stl(Map m, string path, int entity_index = -1);
 
 // --- Raycast & Collision Physics ---
 extern Hit        raycast_solid(Solid s, float ox, float oy, float oz, float dx, float dy, float dz, float max_dist = 1000.0);
+extern Hit        collide_solid(Solid s, float x, float y, float z, float radius);
+extern Slide      slide_solid(Solid s, float x, float y, float z, float vx, float vy, float vz, float radius, float height, float dt, float step_height = 0.5);
+extern bool       contains(Solid s, float x, float y, float z);
 extern Hit        raycast_map(Map m, float ox, float oy, float oz, float dx, float dy, float dz, float max_dist = 1000.0, bool include_triggers = false);
 extern Hit        collide_sphere(Map m, float x, float y, float z, float radius);
 extern Slide      move_and_slide(Map m, float x, float y, float z, float vx, float vy, float vz, float radius, float height, float dt, float step_height = 0.5);
@@ -193,7 +197,7 @@ shutdown :: proc() {
 	a := runtime.heap_allocator()
 	for &sd in reg.solids {
 		if sd.used {
-			polys_destroy(&sd.polys, a)
+			solid_destroy(&sd)
 			loki.owner_free(sd.owner)
 			sd = {}
 		}
@@ -634,13 +638,18 @@ bind_natives :: proc(vm: ^loki.VM) {
 		}
 		return wrap_solid(vm, csg_convex_hull(pts[:], mat))
 	})
+	bind(vm, "loki_csg.simplify", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sd := get_solid(vm, a[0])
+		if sd == nil do return wrap_solid(vm, make([dynamic]Polygon, 0, runtime.heap_allocator()))
+		return wrap_solid(vm, simplify(sd.polys[:], runtime.heap_allocator()))
+	})
 	bind(vm, "loki_csg.free_solid", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if reg == nil do return {}
 		id := handle_id(a[0])
 		sync.mutex_lock(&reg.lock)
 		defer sync.mutex_unlock(&reg.lock)
 		if id > 0 && id < len(reg.solids) && reg.solids[id].used && loki.vm_may_use(vm, reg.solids[id].owner) {
-			polys_destroy(&reg.solids[id].polys, runtime.heap_allocator())
+			solid_destroy(&reg.solids[id])
 			loki.owner_free(reg.solids[id].owner)
 			reg.solids[id] = {}
 		}
@@ -651,13 +660,13 @@ bind_natives :: proc(vm: ^loki.VM) {
 	bind(vm, "loki_csg.to_parts", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sd := get_solid(vm, a[0])
 		if sd == nil do return make_parts_slice_val(vm, nil)
-		parts := build_mesh_parts(sd.polys[:], context.temp_allocator)
+		parts := build_mesh_parts(seal(sd.polys[:]), context.temp_allocator)
 		return make_parts_slice_val(vm, parts[:])
 	})
 	bind(vm, "loki_csg.to_mesh_data", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sd := get_solid(vm, a[0])
 		if sd == nil do return make_mesh_data_val(vm, Mesh_Part{material = "default"})
-		mp := build_flat_mesh(sd.polys[:], context.temp_allocator)
+		mp := build_flat_mesh(seal(sd.polys[:]), context.temp_allocator)
 		return make_mesh_data_val(vm, mp)
 	})
 	bind(vm, "loki_csg.export_obj", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -666,7 +675,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		path := loki.as_string(a[1])
 		real, ok := loki.vm_path(vm, path, .Fs_Mutate)
 		if !ok do return loki.vm_path_denied(vm, path)
-		if err := export_obj_file(sd.polys[:], real); err != "" {
+		if err := export_obj_file(seal(sd.polys[:]), real); err != "" {
 			return loki.vm_fail(vm, .Failed, "export_obj: %s", err)
 		}
 		return {}
@@ -677,7 +686,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		path := loki.as_string(a[1])
 		real, ok := loki.vm_path(vm, path, .Fs_Mutate)
 		if !ok do return loki.vm_path_denied(vm, path)
-		if err := export_stl_file(sd.polys[:], real); err != "" {
+		if err := export_stl_file(seal(sd.polys[:]), real); err != "" {
 			return loki.vm_fail(vm, .Failed, "export_stl: %s", err)
 		}
 		return {}
@@ -788,8 +797,26 @@ bind_natives :: proc(vm: ^loki.VM) {
 	bind(vm, "loki_csg.raycast_solid", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sd := get_solid(vm, a[0])
 		if sd == nil do return make_hit_val(vm, Ray_Hit{entity_index = -1, brush_index = -1})
-		h := raycast_solid(sd, {f(a[1]), f(a[2]), f(a[3])}, {f(a[4]), f(a[5]), f(a[6])}, max(f(a[7]), 0.0))
+		h := ray_vs_solid(sd, {f(a[1]), f(a[2]), f(a[3])}, {f(a[4]), f(a[5]), f(a[6])}, max(f(a[7]), 0.0))
 		return make_hit_val(vm, h)
+	})
+	bind(vm, "loki_csg.collide_solid", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sd := get_solid(vm, a[0])
+		c := Vec3{f(a[1]), f(a[2]), f(a[3])}
+		if sd == nil do return make_hit_val(vm, Ray_Hit{pos = c, entity_index = -1, brush_index = -1})
+		np, hit, n, mat := resolve_sphere_solid(sd, c, max(f(a[4]), 0.0))
+		return make_hit_val(vm, Ray_Hit{hit = hit, pos = np, normal = n, material = mat, entity_index = -1, brush_index = -1})
+	})
+	bind(vm, "loki_csg.slide_solid", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sd := get_solid(vm, a[0])
+		feet := Vec3{f(a[1]), f(a[2]), f(a[3])}
+		vel := Vec3{f(a[4]), f(a[5]), f(a[6])}
+		if sd == nil do return make_slide_val(vm, Slide_Result{pos = feet + vel * f(a[9]), vel = vel})
+		return make_slide_val(vm, slide_vs_solid(sd, feet, vel, f(a[7]), f(a[8]), f(a[9]), f(a[10])))
+	})
+	bind(vm, "loki_csg.contains", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		sd := get_solid(vm, a[0])
+		return loki.bool_value(sd != nil && is_inside(sd, {f(a[1]), f(a[2]), f(a[3])}))
 	})
 	bind(vm, "loki_csg.raycast_map", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		m := get_map(vm, a[0])

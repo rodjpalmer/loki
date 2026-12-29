@@ -37,7 +37,7 @@ test "3D convex hull, intersection, mirror, linear_extrude (concave + twisted), 
     csg.Solid a = csg.cube(1.0, "hullmat") |> csg.translate(-2, 0, 0);
     csg.Solid b = csg.cube(1.0, "hullmat") |> csg.translate( 2, 0, 0);
     csg.Solid h = csg.hull([a, b]);
-    assert(h.polygons >= 12, "hull should have faces");
+    assert(h.polygons == 6, "the hull of two boxes in a row is a box: 6 faces, got " + string(h.polygons));
     csg.Hit hh = csg.raycast_solid(h, 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 20.0);
     assert(hh.hit && hh.y > 0.48 && hh.y < 0.52, "hull bridge should hit at y=0.5");
 
@@ -67,20 +67,22 @@ test "OBJ and binary STL export produce valid files" {
     csg.MeshData flat = csg.to_mesh_data(s);
     assert(flat.triangle_count > 20, "expected > 20 triangles");
 
-    try csg.export_obj(s, "tmp/test_out.obj");
-    try csg.export_stl(s, "tmp/test_out.stl");
+    try csg.export_obj(s, "bench/tests/csg_map_out.obj");
+    try csg.export_stl(s, "bench/tests/csg_map_out.stl");
 
-    fs.Path obj_p = try fs.local("tmp/test_out.obj");
-    fs.File obj_f = try obj_p.open("r");
+    fs.Path obj_p = try fs.local("bench/tests/csg_map_out.obj");
+    fs.File obj_f = try obj_p.open("rw");
     string obj_txt = try io.text(obj_f).read_all();
+    try obj_f.delete();
     obj_f.close();
     assert(strings.contains(obj_txt, "usemtl stone"), "OBJ missing stone material");
     assert(strings.contains(obj_txt, "usemtl gold"), "OBJ missing gold material");
     assert(strings.contains(obj_txt, "\nf "), "OBJ missing faces");
 
-    fs.Path stl_p = try fs.local("tmp/test_out.stl");
-    fs.File stl_f = try stl_p.open("r");
+    fs.Path stl_p = try fs.local("bench/tests/csg_map_out.stl");
+    fs.File stl_f = try stl_p.open("rw");
     binary stl_bin = try stl_f.read(1000000);
+    try stl_f.delete();
     stl_f.close();
     int expected_bytes = 84 + flat.triangle_count * 50;
     assert(stl_bin.len == expected_bytes, "STL size mismatch: got " + string(stl_bin.len) + " expected " + string(expected_bytes));
