@@ -1,0 +1,147 @@
+// Headless verification suite for loki:csg (OpenSCAD CSG, Hull, Extrude,
+// .obj / Binary .stl export, TrenchBroom .map loader, Raycast, Slide & Triggers).
+import "loki:csg";
+import "loki:fs";
+import "loki:io";
+import "std:strings";
+
+test "OpenSCAD CSG primitives, pipeable transforms, difference hole & raycast" {
+    csg.Solid block = csg.cube(2.0, "steel")
+        |> csg.difference(csg.cylinder(0.5, 3.0, 20, "brass"));
+
+    assert(block.polygons > 12, "carved block should have > 12 polygons");
+    assert(block.min_x < -0.99 && block.max_x > 0.99, "block X bounds wrong");
+
+    csg.Hit miss = csg.raycast_solid(block, 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 20.0);
+    assert(!miss.hit, "ray through carved center hole should miss!");
+
+    csg.Hit hit_top = csg.raycast_solid(block, 0.75, 5.0, 0.0, 0.0, -1.0, 0.0, 20.0);
+    assert(hit_top.hit, "ray onto solid shoulder should hit");
+    assert(hit_top.y > 0.98 && hit_top.y < 1.02, "expected hit at y=1.0, got " + string(hit_top.y));
+    assert(hit_top.material == "steel", "expected material steel, got " + hit_top.material);
+
+    csg.Hit hit_bore = csg.raycast_solid(block, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 10.0);
+    assert(hit_bore.hit, "ray inside bore should hit inner wall");
+    assert(hit_bore.x > 0.45 && hit_bore.x < 0.55, "inner bore radius should be ~0.5, got " + string(hit_bore.x));
+    assert(hit_bore.material == "brass", "inner carved bore should preserve brass material, got " + hit_bore.material);
+
+    csg.MeshData[] parts = csg.to_parts(block);
+    assert(parts.len == 2, "expected 2 material parts (brass + steel), got " + string(parts.len));
+    assert(parts[0].vertices.len == parts[0].vertex_count * 12, "vertices must be 12 floats per vertex");
+    assert(parts[0].indices.len == parts[0].triangle_count * 3, "indices must be 3 ints per triangle");
+
+    csg.free_solid(block);
+}
+
+test "3D convex hull, intersection, mirror, linear_extrude (concave + twisted), rotate_extrude" {
+    csg.Solid a = csg.cube(1.0, "hullmat") |> csg.translate(-2, 0, 0);
+    csg.Solid b = csg.cube(1.0, "hullmat") |> csg.translate( 2, 0, 0);
+    csg.Solid h = csg.hull([a, b]);
+    assert(h.polygons >= 12, "hull should have faces");
+    csg.Hit hh = csg.raycast_solid(h, 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 20.0);
+    assert(hh.hit && hh.y > 0.48 && hh.y < 0.52, "hull bridge should hit at y=0.5");
+
+    csg.Solid i1 = csg.cube(2.0);
+    csg.Solid i2 = csg.cube(2.0) |> csg.translate(1.0, 0.0, 0.0);
+    csg.Solid inter = csg.intersection(i1, i2);
+    assert(inter.min_x > -0.02 && inter.max_x < 1.02, "intersection X range should be [0, 1]");
+
+    float[] l_shape = [0.0, 0.0,  2.0, 0.0,  2.0, 0.5,  0.5, 0.5,  0.5, 2.0,  0.0, 2.0];
+    csg.Solid ext = csg.linear_extrude(l_shape, 3.0, 45.0, 0.8, 6, "wood");
+    assert(ext.polygons > 20, "extruded L-shape should have polygons");
+
+    float[] prof = [0.5, 0.0,  1.2, 0.0,  1.0, 1.5,  0.6, 1.5];
+    csg.Solid rev = csg.rotate_extrude(prof, 180.0, 16, "ceramic");
+    assert(rev.polygons > 30, "rotate_extrude should have polygons");
+
+    csg.Solid mir = csg.box(1, 1, 1) |> csg.translate(2, 0, 0) |> csg.mirror(1, 0, 0);
+    assert(mir.min_x < -2.4 && mir.max_x > -1.6, "mirrored box X bounds wrong");
+
+    csg.free_solid(a); csg.free_solid(b); csg.free_solid(h);
+    csg.free_solid(i1); csg.free_solid(i2); csg.free_solid(inter);
+    csg.free_solid(ext); csg.free_solid(rev); csg.free_solid(mir);
+}
+
+test "OBJ and binary STL export produce valid files" {
+    csg.Solid s = csg.cube(2.0, "stone") |> csg.union(csg.sphere(1.2, 10, "gold"));
+    csg.MeshData flat = csg.to_mesh_data(s);
+    assert(flat.triangle_count > 20, "expected > 20 triangles");
+
+    try csg.export_obj(s, "tmp/test_out.obj");
+    try csg.export_stl(s, "tmp/test_out.stl");
+
+    fs.Path obj_p = try fs.local("tmp/test_out.obj");
+    fs.File obj_f = try obj_p.open("r");
+    string obj_txt = try io.text(obj_f).read_all();
+    obj_f.close();
+    assert(strings.contains(obj_txt, "usemtl stone"), "OBJ missing stone material");
+    assert(strings.contains(obj_txt, "usemtl gold"), "OBJ missing gold material");
+    assert(strings.contains(obj_txt, "\nf "), "OBJ missing faces");
+
+    fs.Path stl_p = try fs.local("tmp/test_out.stl");
+    fs.File stl_f = try stl_p.open("r");
+    binary stl_bin = try stl_f.read(1000000);
+    stl_f.close();
+    int expected_bytes = 84 + flat.triangle_count * 50;
+    assert(stl_bin.len == expected_bytes, "STL size mismatch: got " + string(stl_bin.len) + " expected " + string(expected_bytes));
+
+    csg.free_solid(s);
+}
+
+test "TrenchBroom .map loader, entities, raycast, move_and_slide, stairs, and triggers" {
+    csg.Map m = try csg.load_map("examples/csg/arena.map", 1.0 / 32.0, 64.0, false);
+    assert(m.entity_count == 5, "expected 5 entities, got " + string(m.entity_count));
+    assert(m.brush_count >= 12, "expected >= 12 brushes, got " + string(m.brush_count));
+
+    csg.Entity[] spawns = csg.map_entities(m, "info_player_start");
+    assert(spawns.len == 1, "expected 1 player spawn");
+    assert(abs(spawns[0].x) < 0.01 && abs(spawns[0].y - 0.125) < 0.01 && abs(spawns[0].z - 5.5) < 0.01, "spawn swizzle wrong");
+
+    csg.MeshData[] parts = csg.map_parts(m, 0);
+    assert(parts.len >= 5, "expected >= 5 texture batches in arena");
+    for (int i = 0; i < parts.len; i++) {
+        assert(parts[i].material != "skip", "skip tool texture should never emit visual geometry");
+    }
+
+    csg.Hit hfloor = csg.raycast_map(m, 0.0, 5.0, 5.5, 0.0, -1.0, 0.0, 20.0);
+    assert(hfloor.hit, "ray down should hit floor");
+    assert(abs(hfloor.y) < 0.01 && hfloor.ny > 0.99, "floor hit should be y=0, ny=1");
+    assert(hfloor.material == "stone_floor", "expected stone_floor, got " + hfloor.material);
+
+    csg.Slide sl = csg.move_and_slide(m, 0.0, 0.5, 5.5, 0.0, -10.0, 0.0, 0.42, 1.7, 0.1, 0.55);
+    assert(sl.on_ground, "player should land on ground");
+    assert(abs(sl.y) < 0.05, "player feet should rest on y=0, got " + string(sl.y));
+
+    // Walk up the 4 stairs on the west side (X=-4.5, walking north from Z=-0.8 toward Z=-5.0)
+    float sx = -4.5;
+    float sy = 0.0;
+    float sz = -0.8;
+    for (int step = 0; step < 60; step++) {
+        csg.Slide st = csg.move_and_slide(m, sx, sy, sz, 0.0, -6.0, -5.0, 0.4, 1.7, 0.02, 0.56);
+        sx = st.x; sy = st.y; sz = st.z;
+    }
+    assert(sy > 1.85 && sy < 2.15, "walking up stairs should reach balcony height y=2.0, got y=" + string(sy));
+
+    // Trigger volume check on East jump pad: Quake (144, 0, 30) * 1/32 -> Loki (4.5, 0.9375, 0.0)
+    int[] trigs = csg.triggers_at(m, 4.5, 0.94, 0.0, 0.4);
+    assert(trigs.len == 1, "expected 1 trigger hit on East jump pad, got " + string(trigs.len));
+    csg.Entity[] all_e = csg.map_entities(m);
+    assert(all_e[trigs[0]].classname == "trigger_push", "trigger should be trigger_push");
+
+    // Standard Quake (non-Valve220) inline map + csg_merge=true
+    string q1 = "{\n\"classname\" \"worldspawn\"\n{\n" +
+        "( 0 0 64 ) ( 0 64 64 ) ( 64 0 64 ) rock 0 0 0 1 1\n" +
+        "( 0 0 0 ) ( 64 0 0 ) ( 0 64 0 ) rock 0 0 0 1 1\n" +
+        "( 0 0 0 ) ( 0 64 0 ) ( 0 0 64 ) rock 0 0 0 1 1\n" +
+        "( 64 64 0 ) ( 64 0 0 ) ( 64 64 64 ) rock 0 0 0 1 1\n" +
+        "( 0 64 0 ) ( 64 64 0 ) ( 0 64 64 ) rock 0 0 0 1 1\n" +
+        "( 64 0 0 ) ( 0 0 0 ) ( 64 0 64 ) rock 0 0 0 1 1\n" +
+        "}\n}\n";
+    csg.Map mq = try csg.parse_map(q1, 1.0 / 64.0, 64.0, true);
+    assert(mq.brush_count == 1, "Standard Quake brush failed to parse");
+    csg.Hit hq = csg.raycast_map(mq, 0.5, 5.0, -0.5, 0.0, -1.0, 0.0, 20.0);
+    assert(hq.hit && hq.material == "rock" && abs(hq.y - 1.0) < 0.01, "Standard Quake raycast failed");
+
+    csg.free_map(mq);
+    csg.free_map(m);
+}

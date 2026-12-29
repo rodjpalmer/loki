@@ -19,6 +19,7 @@ import "core:time"
 import loki ".."
 import loki_asm "../asm"
 import loki_audio "../audio"
+import loki_csg "../csg"
 import loki_data "../data"
 import loki_fs "../fs"
 import loki_markdown "../markdown"
@@ -34,6 +35,7 @@ SDL_SUPPORTED :: #config(LOKI_SDL, true)
 
 register :: proc(vm: ^loki.VM, args: []string = nil) {
 	loki_asm.register(vm)
+	loki_csg.register(vm)
 	loki_fs.register(vm)
 	loki_markdown.register(vm)
 	loki_sys.register(vm, args)
@@ -57,6 +59,7 @@ shutdown :: proc() {
 	shutdown_vm() // they may use everything below
 	loki_net.shutdown() // also ends the queries that are waiting for Postgres
 	loki_data.shutdown()
+	loki_csg.shutdown()
 	loki_asm.shutdown()
 	when SDL_SUPPORTED {
 		if sdl_used { // or this would be the first call into the DLLs

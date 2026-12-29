@@ -120,7 +120,7 @@ emit_host_tables :: proc(sb: ^strings.Builder, host: ^Host, n_funcs: int) {
 	strings.write_string(sb, "}\n_loki_host_shutdown :: proc() {\n")
 	#reverse for m in host.modules {
 		if m == "vm" do strings.write_string(sb, "\tloki_modules.shutdown_vm()\n")
-		if m == "asm" || m == "data" || m == "net" || m == "audio" || m == "sdl3" do fmt.sbprintf(sb, "\tloki_%s.shutdown()\n", m)
+		if m == "asm" || m == "csg" || m == "data" || m == "net" || m == "audio" || m == "sdl3" do fmt.sbprintf(sb, "\tloki_%s.shutdown()\n", m)
 	}
 	strings.write_string(sb, "}\n\n")
 }
