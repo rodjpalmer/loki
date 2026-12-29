@@ -1,0 +1,583 @@
+// std:procgen - maps made up from a seed: rooms and corridors, caves, mines, and where to put things.
+//
+//     import "std:procgen";
+//     procgen.Map level = procgen.rooms(64, 40, seed);         // or caves(), mines()
+//     hero = level.start;                                      // as far from level.goal as it gets
+//     for (procgen.Spot s : level.scatter("rats", 6)) ...      // never closer than 6 to each other
+//     for (string row : level.rows()) print(row);
+//
+//     procgen.caves(64, 40, seed, procgen.cave() with { fill = 0.5 });      // tighter
+//
+// The same seed and settings give the same map, on every run and every system. Every open cell can be
+// reached from every other. A map is rows of cells, which are characters: `#` is rock, `.` is floor
+// and `+` a door, so physics2d.tiles(level.rows(), 16) makes something to bump into from it. The
+// outermost cells are always rock. Nothing is drawn.
+
+import "loki:math";
+import "std:vec2";
+
+const int WALL = '#';
+const int FLOOR = '.';
+const int DOOR = '+';
+
+// --- seeds ----------------------------------------------------------------------------------
+
+// A seed of its own for each part of a game. Changing how many dice the map takes then leaves the
+// monsters as they were: sprites.monster(procgen.sub(seed, "monsters"))
+int sub(int seed, string what) {
+    int h = (seed % 1000000007 + 1000000007) % 1000000007;          // never below 0
+    for (int i = 0; i < what.len; i++) h = (h * 131 + what[i] + 1) % 1000000007;
+    return h;
+}
+
+math.Rng dice(int seed, string what) {
+    math.Rng r = math.rng(sub(seed, what) * 7919 + 17);
+    for (int i = 0; i < 4; i++) r.next_u63();           // the first ones are alike for seeds side by side
+    return r;
+}
+bool chance(math.Rng r, float p) { return r.next_float() < p; }
+
+// Any of these, from a slice; and all of them in another order
+T pick<T>(T[] from, math.Rng r) { return from[r.next_int(0, from.len - 1)]; }
+void shuffle<T>(T[] all, math.Rng r) {
+    for (int i = all.len - 1; i > 0; i--) {
+        int k = r.next_int(0, i);
+        T t = all[i];
+        all[i] = all[k];
+        all[k] = t;
+    }
+}
+
+// --- the map --------------------------------------------------------------------------------
+
+struct Spot {
+    int x, y;
+
+    float away(Spot o) { return sqrt(float(away2(o))); }
+    int away2(Spot o) { return (x - o.x) * (x - o.x) + (y - o.y) * (y - o.y); }     // squared: quicker
+}
+struct Room {
+    int x, y, w, h;             // its floor, without the walls
+
+    Spot center() { return Spot{x + w / 2, y + h / 2}; }
+    bool has(Spot s) { return s.x >= x && s.y >= y && s.x < x + w && s.y < y + h; }
+    // How much rock is between two of them, along x or y, whichever is more. 0: they touch
+    int gap(Room o) { return imax(imax(o.x - x - w, x - o.x - o.w), imax(o.y - y - h, y - o.y - o.h)); }
+}
+struct Link { int a, b; }       // a corridor between two rooms: places in Map.places
+
+int[] ACROSS = [1, 0, -1, 0];   // the four neighbours
+int[] DOWN = [0, 1, 0, -1];
+
+class Map {
+    int w, h, seed;
+    int[] cells;                // row by row
+    Spot start, goal;           // far apart: for the player and the stairs
+    Room[] places;              // of rooms() only
+    Link[] links;
+
+    bool inside(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h; }
+    int cell(int x, int y) { return inside(x, y) ? cells[y * w + x] : WALL; }
+    void set(int x, int y, int cell) { if (inside(x, y)) cells[y * w + x] = cell; }
+    bool open(int x, int y) { return cell(x, y) != WALL; }
+    // How many of the four neighbours are rock. 3: a dead end. 0: in the open
+    int walls(int x, int y) {
+        int n = 0;
+        for (int i = 0; i < 4; i++) if (!open(x + ACROSS[i], y + DOWN[i])) n++;
+        return n;
+    }
+    // The place of the room that a spot is in, or -1: it is in a corridor, or a cave
+    int room_at(Spot s) {
+        for (int i, Room r : places) if (r.has(s)) return i;
+        return -1;
+    }
+
+    string[] rows() {
+        string[] all;
+        for (int y = 0; y < h; y++) {
+            rune[] row;
+            for (int x = 0; x < w; x++) row.push(rune(cells[y * w + x]));
+            all.push(runes_to_string(row));
+        }
+        return all;
+    }
+
+    // How many steps it is to each cell, up, down, left and right. -1: no way there
+    int[] steps(Spot from) {
+        int[] far = make(int[], w * h);
+        for (int i = 0; i < far.len; i++) far[i] = -1;
+        if (!open(from.x, from.y)) return far;
+        int[] next = [from.y * w + from.x];
+        far[next[0]] = 0;
+        for (int n = 0; n < next.len; n++) {
+            int at = next[n];
+            int x = at % w;
+            int y = at / w;
+            int d = far[at] + 1;
+            if (x + 1 < w && far[at + 1] < 0 && cells[at + 1] != WALL) { far[at + 1] = d; next.push(at + 1); }
+            if (x > 0     && far[at - 1] < 0 && cells[at - 1] != WALL) { far[at - 1] = d; next.push(at - 1); }
+            if (y + 1 < h && far[at + w] < 0 && cells[at + w] != WALL) { far[at + w] = d; next.push(at + w); }
+            if (y > 0     && far[at - w] < 0 && cells[at - w] != WALL) { far[at - w] = d; next.push(at - w); }
+        }
+        return far;
+    }
+
+    // Open cells here and there, none closer than `apart` to another, and as many as there is room
+    // for, or `most`. `what` is a name of yours: each has dice of its own, so another number of rats
+    // doesn't move the gold. `fits` can say no to a cell:
+    //   level.scatter("rats", 6, 20, fn(procgen.Spot s) -> bool { return s.away(level.start) > 8; })
+    Spot[] scatter(string what, float apart, int most = 1000000, fn(Spot) -> bool fits = null) {
+        int[] from;
+        for (int i = 0; i < cells.len; i++) if (cells[i] == FLOOR) from.push(i);
+        shuffle(from, dice(seed, what));
+        bool[] full = make(bool[], cells.len);
+        int reach = int(ceil(apart));
+        Spot[] all;
+        for (int at : from) {
+            if (all.len >= most) break;
+            if (full[at]) continue;
+            Spot s = Spot{at % w, at / w};
+            if (fits != null && !fits(s)) continue;
+            all.push(s);
+            for (int y = imax(s.y - reach, 0); y <= imin(s.y + reach, h - 1); y++)
+                for (int x = imax(s.x - reach, 0); x <= imin(s.x + reach, w - 1); x++)
+                    if (float((x - s.x) * (x - s.x) + (y - s.y) * (y - s.y)) < apart * apart) full[y * w + x] = true;
+        }
+        return all;
+    }
+
+    // Makes one of all that is open. Caves of fewer than `least` cells are filled in, the others get a
+    // tunnel. For maps that you have changed; those of this module are joined already.
+    void join(int least = 0) {
+        int[] region = make(int[], cells.len);          // 0: none yet
+        int[] sizes = [0];
+        int main = 0;
+        for (int i = 0; i < cells.len; i++) {
+            if (cells[i] == WALL || region[i] != 0) continue;
+            int[] next = [i];
+            region[i] = sizes.len;
+            for (int n = 0; n < next.len; n++) {
+                int at = next[n];
+                for (int k = 0; k < 4; k++) {
+                    int x = at % w + ACROSS[k];
+                    int y = at / w + DOWN[k];
+                    if (!inside(x, y) || cells[y * w + x] == WALL || region[y * w + x] != 0) continue;
+                    region[y * w + x] = sizes.len;
+                    next.push(y * w + x);
+                }
+            }
+            if (next.len > sizes[main]) main = sizes.len;
+            sizes.push(next.len);
+        }
+        for (int i = 0; i < cells.len; i++)
+            if (region[i] != 0 && region[i] != main && sizes[region[i]] < least) { cells[i] = WALL; region[i] = 0; }
+
+        // From the largest, through rock and all, to where each of the others is nearest. Those come
+        // up with the nearest first, so a tunnel often ends in one that is joined already.
+        int[] far = make(int[], cells.len);
+        int[] next;
+        for (int i = 0; i < cells.len; i++) if (region[i] == main && main != 0) { far[i] = 1; next.push(i); }
+        bool[] joined = make(bool[], sizes.len);
+        math.Rng r = dice(seed, "tunnels");
+        for (int n = 0; n < next.len; n++) {
+            int at = next[n];
+            int now = region[at];
+            if (now != 0 && now != main && !joined[now]) {
+                joined[now] = true;
+                tunnel(at, far, r);
+            }
+            for (int k = 0; k < 4; k++) {
+                int x = at % w + ACROSS[k];
+                int y = at / w + DOWN[k];
+                if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || far[y * w + x] != 0) continue;
+                far[y * w + x] = far[at] + 1;
+                next.push(y * w + x);
+            }
+        }
+    }
+    // Back to where `far` is 1. Of the ways that are as short, a crooked one
+    void tunnel(int at, int[] far, math.Rng r) {
+        while (far[at] > 1) {
+            if (cells[at] == WALL) cells[at] = FLOOR;
+            int[] ways;
+            for (int k = 0; k < 4; k++) {
+                int to = at + ACROSS[k] + DOWN[k] * w;
+                if (far[to] == far[at] - 1) ways.push(to);
+            }
+            at = pick(ways, r);
+        }
+    }
+
+    // Puts start and goal where the way between them is long: in the middle of rooms, or anywhere
+    void place_ends() {
+        Spot[] all;
+        if (places.len > 1) all = [r.center() for r in places];
+        else for (int i = 0; i < cells.len; i++) if (cells[i] == FLOOR) all.push(Spot{i % w, i / w});
+        if (all.len == 0) return;
+        start = farthest(all, all[0]);
+        goal = farthest(all, start);
+    }
+    Spot farthest(Spot[] of, Spot from) {
+        int[] far = steps(from);
+        Spot best = from;
+        for (Spot s : of) if (far[s.y * w + s.x] > far[best.y * w + best.x]) best = s;
+        return best;
+    }
+}
+
+Map blank(int w, int h, int seed = 0) {
+    assert(w >= 3 && h >= 3, "a map needs at least 3 by 3 cells");
+    Map m = Map{.w = w, .h = h, .seed = seed, .cells = make(int[], w * h), .places = [], .links = []};
+    for (int i = 0; i < m.cells.len; i++) m.cells[i] = WALL;
+    return m;
+}
+// One drawn by hand, for scatter(), steps() and the like. Short rows get rock at their ends
+Map of(string[] rows, int seed = 0) {
+    int w = 0;
+    for (string r : rows) w = imax(w, r.len);
+    Map m = blank(w, rows.len, seed);
+    for (int y, string r : rows) for (int x = 0; x < r.len; x++) m.cells[y * w + x] = int(r[x]);
+    m.place_ends();
+    return m;
+}
+
+// --- rooms and corridors --------------------------------------------------------------------
+
+struct Rooms {
+    int least, most;            // cells along a side of a room (4, 11)
+    int wide;                   // corridors (1)
+    float loops;                // more corridors than needed, for each room (0.25). 0: only one way to anywhere
+    float doors;                // how many of the places for a door have one (0.6). Only if wide is 1
+}
+Rooms dungeon() { return Rooms{.least = 4, .most = 11, .wide = 1, .loops = 0.25, .doors = 0.6}; }
+
+// Cuts the map in two again and again (BSP), puts a room into each piece, and joins the two
+// sides of each cut.
+Map rooms(int w, int h, int seed, Rooms like = dungeon()) {
+    like.least = imax(like.least, imax(like.wide, 1));
+    like.most = imax(like.most, like.least);
+    assert(w >= like.least + 2 && h >= like.least + 2, "the map is too small for a room");
+    Map m = blank(w, h, seed);
+    Builder b = Builder{.m = m, .like = like, .owner = make(int[], w * h), .doorways = [], .trail = [],
+        .size = dice(seed, "rooms"), .way = dice(seed, "corridors")};
+    b.split(Room{0, 0, w + 1, h + 1});                  // rock is wanted on the left of a piece, and twice on the right
+    b.loops();
+    b.doors(dice(seed, "doors"));
+    m.place_ends();
+    return m;
+}
+
+struct Way { int cost; Spot[] cells; }
+
+class Builder {
+    Map m;
+    Rooms like;
+    int[] owner;                // of each cell: the room it is in, from 1
+    Spot[] doorways;
+    Spot[] trail;               // the corridor that path() is at
+    math.Rng size, way;
+
+    // Gives the rooms that are in this piece
+    int[] split(Room p) {
+        int need = like.least + 3;                      // a room, rock, and enough for a corridor with a bend
+        bool x = p.w >= need * 2;
+        bool y = p.h >= need * 2;
+        bool large = p.w > like.most + 3 || p.h > like.most + 3;
+        if (!x && !y || !large && chance(size, 0.5)) return [room(p)];
+        if (x && y) x = p.w * 4 > p.h * 5 ? true : p.h * 4 > p.w * 5 ? false : size.next_bool();
+        int[] a;
+        int[] b;
+        if (x) {
+            int at = size.next_int(need, p.w - need);
+            a = split(p with { w = at });
+            b = split(p with { x = p.x + at, w = p.w - at });
+        } else {
+            int at = size.next_int(need, p.h - need);
+            a = split(p with { h = at });
+            b = split(p with { y = p.y + at, h = p.h - at });
+        }
+        join(a, b);
+        for (int i : b) a.push(i);
+        return a;
+    }
+
+    int room(Room p) {
+        int w = side(p.w - 3);
+        int h = side(p.h - 3);
+        Room r = Room{p.x + size.next_int(1, p.w - w - 2), p.y + size.next_int(1, p.h - h - 2), w, h};
+        m.places.push(r);
+        for (int y = r.y; y < r.y + h; y++) for (int x = r.x; x < r.x + w; x++) {
+            m.cells[y * m.w + x] = FLOOR;
+            owner[y * m.w + x] = m.places.len;
+        }
+        return m.places.len - 1;
+    }
+    int side(int free) {
+        int most = imax(imin(free, like.most), like.least);
+        return size.next_int(imax(like.least, most * 6 / 10), most);
+    }
+
+    // A corridor between the two halves of a piece: of the pairs of rooms that are near, the
+    // one with the best way
+    void join(int[] a, int[] b) {
+        Link[] near;                                    // the nearest first
+        int[] gaps;
+        for (int i : a) {
+            Room from = m.places[i];
+            for (int k : b) {
+                int g = from.gap(m.places[k]);
+                if (gaps.len < 4) { near.push(Link{i, k}); gaps.push(g); }
+                else if (g >= gaps[3]) continue;
+                int at = gaps.len - 1;
+                for (; at > 0 && gaps[at - 1] > g; at--) { gaps[at] = gaps[at - 1]; near[at] = near[at - 1]; }
+                gaps[at] = g;
+                near[at] = Link{i, k};
+            }
+        }
+        Way best = Way{.cost = 1000000, .cells = []};
+        Link link;
+        for (int i, Link l : near) {
+            Way w = way_between(l, 12);
+            w.cost += i * 3;
+            if (w.cost < best.cost) { best = w; link = l; }
+        }
+        dig(link, best);
+    }
+
+    // More of them, so that there is a way round, but only where one fits well
+    void loops() {
+        int more = int(round(like.loops * m.places.len));
+        Link[] all;
+        for (int a = 0; a < m.places.len; a++) for (int b = a + 1; b < m.places.len; b++) {
+            if (m.places[a].gap(m.places[b]) > like.most + 3) continue;
+            Link l = Link{a, b};
+            bool known = false;
+            for (Link o : m.links) if (o == l || o.a == b && o.b == a) known = true;
+            if (!known) all.push(l);
+        }
+        shuffle(all, way);
+        for (Link l : all) {
+            if (more <= 0) break;
+            Way w = way_between(l, 8);
+            if (w.cost >= 10) continue;
+            dig(l, w);
+            more--;
+        }
+    }
+
+    void dig(Link l, Way w) {
+        for (Spot s : w.cells) if (!m.open(s.x, s.y)) m.set(s.x, s.y, FLOOR);
+        m.links.push(l);
+        doorways.push(w.cells[0]);
+        doorways.push(w.cells[w.cells.len - 1]);
+    }
+
+    // The best of some tries. Below 10 it touches no other room
+    Way way_between(Link l, int tries) {
+        Way best = Way{.cost = 1000000, .cells = []};
+        for (int i = 0; i < tries && best.cost > 0; i++) {
+            Way w = Way{.cost = 0, .cells = path(m.places[l.a], m.places[l.b])};
+            w.cost = cost(w.cells, l);
+            if (w.cost < best.cost) best = w;
+        }
+        return best;
+    }
+
+    // From one wall to the other, with a bend between them unless it can go straight
+    Spot[] path(Room a, Room b) {
+        int gap_x = imax(b.x - a.x - a.w, a.x - b.x - b.w);
+        int gap_y = imax(b.y - a.y - a.h, a.y - b.y - b.h);
+        bool along_x = imin(gap_x, gap_y) >= 3 ? way.next_bool() : gap_x > gap_y;
+        // Worked out from left to right; for one that goes down, x and y are swapped
+        if (!along_x) { a = turned(a); b = turned(b); }
+        if (a.x > b.x) { Room t = a; a = b; b = t; }
+        int wide = imax(like.wide, 1);
+        int from = way.next_int(a.y, a.y + a.h - wide);
+        int to = way.next_int(b.y, b.y + b.h - wide);
+        int top = imax(a.y, b.y);
+        int low = imin(a.y + a.h, b.y + b.h) - wide;
+        if (low >= top && chance(way, 0.8)) { from = way.next_int(top, low); to = from; }
+        int first = a.x + a.w;
+        int last = b.x - 1;
+        int bend = last - first >= wide + 1 ? way.next_int(first + 1, last - wide) : first;
+        trail = [];
+        for (int x = first; x <= bend; x++) thick(x, from, wide, last);
+        int step = to > from ? 1 : -1;
+        for (int y = from; y != to; y += step) thick(bend, y + step, wide, last);
+        for (int x = bend + 1; x <= last; x++) thick(x, to, wide, last);
+        return along_x ? trail : [Spot{s.y, s.x} for s in trail];
+    }
+    Room turned(Room r) { return Room{r.y, r.x, r.h, r.w}; }
+    void thick(int x, int y, int wide, int last) {
+        for (int i = 0; i < wide; i++) for (int k = 0; k < wide; k++) if (x + i <= last) trail.push(Spot{x + i, y + k});
+    }
+
+    int cost(Spot[] all, Link l) {
+        int n = 0;
+        int touching = 0;                               // its own rooms: only its ends should
+        for (Spot s : all) {
+            int at = s.y * m.w + s.x;
+            if (s.x < 1 || s.y < 1 || s.x >= m.w - 1 || s.y >= m.h - 1) return 100000;
+            if (owner[at] != 0) { n += 20; continue; }
+            bool dug = m.cells[at] != WALL;
+            for (int k = 0; k < 4; k++) {
+                int to = at + ACROSS[k] + DOWN[k] * m.w;
+                int o = owner[to];
+                if (o == l.a + 1 || o == l.b + 1) touching++;
+                else if (o != 0) { if (!dug) n += 10; }
+                else if (!dug && m.cells[to] != WALL) n++;          // next to another corridor
+            }
+        }
+        return n + imax(touching - 2 * imax(like.wide, 1), 0) * 10;
+    }
+
+    // Where a corridor of one cell comes into a room, with rock on both sides
+    void doors(math.Rng r) {
+        for (Spot s : doorways) {
+            bool wanted = chance(r, like.doors);
+            if (!wanted || like.wide > 1 || m.cell(s.x, s.y) != FLOOR || owner[s.y * m.w + s.x] != 0) continue;
+            bool l = m.open(s.x - 1, s.y);
+            bool t = m.open(s.x, s.y - 1);
+            if (l != m.open(s.x + 1, s.y) || t != m.open(s.x, s.y + 1) || l == t) continue;
+            bool near = false;                          // no two doors in a row
+            for (int k = 0; k < 4; k++) if (m.cell(s.x + ACROSS[k], s.y + DOWN[k]) == DOOR) near = true;
+            if (!near) m.set(s.x, s.y, DOOR);
+        }
+    }
+}
+
+// --- caves ----------------------------------------------------------------------------------
+
+struct Caves {
+    float fill;                 // how much is rock before it is smoothed (0.45). 0.4: wide halls, 0.5: tight
+    int passes;                 // of smoothing (5). 2: rough walls
+    int least;                  // smaller ones than this are filled in (20)
+}
+Caves cave() { return Caves{.fill = 0.45, .passes = 5, .least = 20}; }
+
+// Rock and air at random; then again and again each cell becomes what most of those around it are
+// (a cellular automaton). What isn't connected by then gets a tunnel.
+Map caves(int w, int h, int seed, Caves like = cave()) {
+    Map m = blank(w, h, seed);
+    math.Rng r = dice(seed, "caves");
+    int[] rock = make(int[], w * h);                    // 1 or 0
+    for (int i = 0; i < rock.len; i++) rock[i] = r.next_float() < like.fill || edge(i, w, h) ? 1 : 0;
+    int[] column = make(int[], w);
+    for (int pass = 0; pass < like.passes; pass++) {
+        int[] now = make(int[], w * h);
+        for (int x = 0; x < w; x++) { now[x] = 1; now[(h - 1) * w + x] = 1; }
+        for (int y = 1; y < h - 1; y++) {
+            int at = y * w;
+            for (int x = 0; x < w; x++) column[x] = rock[at + x - w] + rock[at + x] + rock[at + x + w];
+            now[at] = 1;
+            now[at + w - 1] = 1;
+            for (int x = 1; x < w - 1; x++) now[at + x] = column[x - 1] + column[x] + column[x + 1] >= 5 ? 1 : 0;
+        }
+        rock = now;
+    }
+    bool any = false;
+    for (int i = 0; i < rock.len; i++) if (rock[i] == 0) { m.cells[i] = FLOOR; any = true; }
+    if (!any) m.set(w / 2, h / 2, FLOOR);
+    m.join(like.least);
+    m.place_ends();
+    return m;
+}
+bool edge(int i, int w, int h) { return i < w || i >= w * (h - 1) || i % w == 0 || i % w == w - 1; }
+
+// --- mines ----------------------------------------------------------------------------------
+
+struct Mines {
+    float open;                 // how much is dug away (0.3)
+    float straight;             // how often a digger goes on the way they went (0.85). 0.5: halls rather than passages
+    int walk;                   // steps until the next one begins, somewhere that is dug already (40)
+}
+Mines mine() { return Mines{.open = 0.3, .straight = 0.85, .walk = 40}; }
+
+// Diggers who don't know where they are going (a drunken walk), so it hangs together by itself.
+Map mines(int w, int h, int seed, Mines like = mine()) {
+    Map m = blank(w, h, seed);
+    math.Rng r = dice(seed, "mines");
+    int want = imax(int(clamp(like.open, 0, 0.9) * float((w - 2) * (h - 2))), 1);
+    int[] dug;
+    int x = w / 2;
+    int y = h / 2;
+    int k = r.next_int(0, 3);
+    int step = 0;
+    while (dug.len < want) {
+        int at = y * w + x;
+        if (m.cells[at] == WALL) { m.cells[at] = FLOOR; dug.push(at); }
+        step++;
+        if (step >= imax(like.walk, 1)) {
+            step = 0;
+            at = pick(dug, r);
+            x = at % w;
+            y = at / w;
+        }
+        if (r.next_float() >= like.straight) k = r.next_int(0, 3);
+        int to_x = x + ACROSS[k];
+        int to_y = y + DOWN[k];
+        if (to_x < 1 || to_y < 1 || to_x >= w - 1 || to_y >= h - 1) { k = r.next_int(0, 3); continue; }
+        x = to_x;
+        y = to_y;
+    }
+    m.place_ends();
+    return m;
+}
+
+// --- without cells --------------------------------------------------------------------------
+
+// Points in a rectangle from 0, 0 to w, h, none closer than `apart` to another and none far from the
+// next (a Poisson disk, by Bridson's way): trees in a meadow, stars, houses. For Map there is scatter().
+vec2.Vec2[] points(float w, float h, float apart, int seed) {
+    assert(apart > 0, "points() needs some room between them");
+    math.Rng r = dice(seed, "points");
+    float size = apart / sqrt(2.0);                     // a square of this size has one at most
+    int across = int(w / size) + 1;
+    int down = int(h / size) + 1;
+    int[] grid = make(int[], across * down);            // which one is there, from 1
+    float[] xs = [r.next_float() * w];
+    float[] ys = [r.next_float() * h];
+    float least = apart * apart;
+    grid[int(ys[0] / size) * across + int(xs[0] / size)] = 1;
+    int[] active = [0];                                 // those that may have room around them
+    while (active.len > 0) {
+        int a = r.next_int(0, active.len - 1);
+        float from_x = xs[active[a]];
+        float from_y = ys[active[a]];
+        bool found = false;
+        for (int i = 0; i < 24 && !found; i++) {
+            // without sin and cos, which may differ in the last digit from system to system
+            float dx = r.next_range(-2 * apart, 2 * apart);
+            float dy = r.next_range(-2 * apart, 2 * apart);
+            float d = dx * dx + dy * dy;
+            float x = from_x + dx;
+            float y = from_y + dy;
+            if (d < least || d > 4 * least || x < 0 || y < 0 || x >= w || y >= h) continue;
+            int gx = int(x / size);
+            int gy = int(y / size);
+            if (grid[gy * across + gx] != 0) continue;
+            bool free = true;
+            for (int ty = imax(gy - 2, 0); ty <= imin(gy + 2, down - 1) && free; ty++)
+                for (int tx = imax(gx - 2, 0); tx <= imin(gx + 2, across - 1) && free; tx++) {
+                    int n = grid[ty * across + tx];
+                    if (n == 0) continue;
+                    dx = xs[n - 1] - x;
+                    dy = ys[n - 1] - y;
+                    if (dx * dx + dy * dy < least) free = false;
+                }
+            if (!free) continue;
+            xs.push(x);
+            ys.push(y);
+            grid[gy * across + gx] = xs.len;
+            active.push(xs.len - 1);
+            found = true;
+        }
+        if (!found) {
+            active[a] = active[active.len - 1];
+            active.pop();
+        }
+    }
+    vec2.Vec2[] all;
+    for (int i = 0; i < xs.len; i++) all.push(vec2.of(xs[i], ys[i]));
+    return all;
+}

@@ -109,6 +109,7 @@ examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
+examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
 examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
 examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse

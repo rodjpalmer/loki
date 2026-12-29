@@ -23,6 +23,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:2d/particles2d`](#std2dparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
 | [`std:2d/popups`](#std2dpopups) | numbers and words that rise and fade: damage, points, coins |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:procgen`](#stdprocgen) | maps from a seed: rooms and corridors, caves, mines; props and enemies with room between them |
 | [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
 | [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
@@ -737,6 +738,52 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprit
 | `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(fn(int) -> int f)` | all hues turned, 0 to 1; one colour; your own |
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
+
+## `std:procgen`
+
+```c
+import "std:procgen";
+```
+
+Maps made up from a seed. How to use it: [HOWTO — maps from a seed](../HOWTO/maps-from-a-seed.md). Example: `examples/procgen`. It needs no window. The same seed and settings give the same map with every backend and on every system, and every open cell can be reached from every other.
+
+| Signature | Notes |
+|---|---|
+| `Map rooms(int w, int h, int seed, Rooms like = dungeon())` | rooms and corridors (BSP) |
+| `Map caves(int w, int h, int seed, Caves like = cave())` | caves (a cellular automaton) |
+| `Map mines(int w, int h, int seed, Mines like = mine())` | passages (a drunken walk) |
+| `Map of(string[] rows, int seed = 0)`, `blank(int w, int h, int seed = 0)` | drawn by hand; all rock |
+| `Vec2[] points(float w, float h, float apart, int seed)` | points in a rectangle, none closer than `apart` to another and no large gaps (Poisson disk) |
+
+| Settings | Notes |
+|---|---|
+| `Rooms`, from `dungeon()` | `int least` (4), `most` (11): cells along a side; `int wide` (1): corridors; `float loops` (0.25): more corridors than needed, for each room; `float doors` (0.6): how many of the places for one have a door |
+| `Caves`, from `cave()` | `float fill` (0.45): rock before smoothing, 0.4 is wide and 0.5 tight; `int passes` (5): less is rougher; `int least` (20): smaller caves are filled in |
+| `Mines`, from `mine()` | `float open` (0.3): how much is dug away; `float straight` (0.85): how often a digger goes on the same way; `int walk` (40): steps until the next one begins |
+
+Change one with `with`: `procgen.cave() with { fill = 0.5 }`.
+
+| `Map` | Notes |
+|---|---|
+| `int w`, `h`, `seed`, `int[] cells` | row by row, as characters: `WALL` is `#`, `FLOOR` is `.`, `DOOR` is `+`. The outermost are always `WALL` |
+| `Spot start`, `goal` | far apart: in the middle of rooms, or anywhere in caves and mines |
+| `Room[] places`, `Link[] links` | of `rooms` only: `x`, `y`, `w`, `h`, `center()`, `has(spot)`, `gap(room)`; and which two (`a`, `b`) have a corridor |
+| `Spot[] scatter(string what, float apart, int most = all, fn(Spot) -> bool fits = null)` | cells of floor, none closer than `apart` to another. Each name has dice of its own |
+| `int[] steps(Spot from)` | how far it is to each cell, as `cells`; -1 where there is no way |
+| `int cell(int x, int y)`, `bool open(x, y)`, `void set(x, y, int cell)` | `WALL` outside |
+| `int walls(int x, int y)` | how many of its four neighbours are rock: 3 is a dead end |
+| `int room_at(Spot s)` | its place in `places`, or -1 |
+| `string[] rows()` | as text, for `physics2d.tiles(level.rows(), 16)` or `print` |
+| `void join(int least = 0)`, `place_ends()` | after you changed it: tunnels to what isn't connected; a new `start` and `goal` |
+
+`Spot`: `int x`, `y`, `float away(Spot o)`, `int away2(Spot o)` (squared).
+
+| Seeds | Notes |
+|---|---|
+| `int sub(int seed, string what)`, `math.Rng dice(int seed, string what)` | a seed, or dice, for one part of a game: the others stay as they were when it changes |
+| `T pick<T>(T[] from, math.Rng r)`, `void shuffle<T>(T[] all, math.Rng r)`, `bool chance(math.Rng r, float p)` | |
+
+An 80 by 80 map takes about 20 ms, one of 160 by 160 up to 200 ms.
 
 ## `std:scene`
 

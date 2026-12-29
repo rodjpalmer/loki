@@ -1,0 +1,22 @@
+// Modules: maps from a seed, rooms, caves and mines: `std:procgen`
+import "std:procgen";
+int sum(procgen.Map m) {
+    int h = 7;
+    for (int c : m.cells) h = (h * 31 + c) % 1000000007;
+    return h;
+}
+int probe() {
+    procgen.Map m = procgen.rooms(40, 30, 5);
+    if (m.places.len < 3 || !m.open(m.start.x, m.start.y)) return 1;
+    if (m.steps(m.start)[m.goal.y * m.w + m.goal.x] < 10) return 2;
+    if (sum(m) != 887434328) return 3;
+    procgen.Map c = procgen.caves(40, 30, 5, procgen.cave() with { fill = 0.47 });
+    if (sum(c) != 85842570) return 4;
+    if (sum(procgen.mines(40, 30, 5)) != 971665396) return 5;
+    procgen.Spot[] rats = c.scatter("rats", 4, 5, fn(procgen.Spot s) -> bool { return s.away(c.start) > 6; });
+    for (procgen.Spot s : rats) if (s.away(c.start) <= 6) return 6;
+    if (rats.len != 5 || rats[0].away(rats[1]) < 4) return 7;
+    return procgen.points(20, 20, 3, 1).len > 15 ? 0 : 8;
+}
+
+int main() { return probe(); }

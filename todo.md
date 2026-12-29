@@ -18,7 +18,8 @@ Done: `examples/platformer`, a small platformer with shooting, stands on `std:ac
 
 ### Step 2: a roguelike
 
-- [ ] `std:procgen`, first part: rooms and corridors (BSP), caves (cellular automata), mines (drunken walk), and scattering props and enemies with minimum spacing (Poisson disk).
+Done: `std:procgen`, first part (rooms, caves, mines, scattering). Its `Map` has `steps()`, the distance to every cell, which `std:nav` can build on.
+
 - [ ] `std:nav`: A* on grids (from `examples/pathfinding`), flow fields for many enemies, field of view and line of sight.
 
 ### Step 3: a first-person dungeon on the same maps

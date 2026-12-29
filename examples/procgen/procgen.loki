@@ -1,0 +1,140 @@
+// procgen.loki - rooms, caves, mines and scattered points that std:procgen makes up from seeds.
+//
+//   loki examples/procgen/procgen.loki
+//
+//   Space / Right   another seed        Left   back
+//   1  rooms   2  caves   3  mines   4  points, without cells
+//   Up / Down   more or less of what makes each: loops, rock, how straight, how far apart
+//   W  wide corridors      D  how far it is from the start      Esc  quit
+//
+// The line below shows the call that makes it. Yellow is the start, green the goal; red are rats and
+// blue is gold. Point at a cell to see how many steps it is from the start.
+
+import "std:procgen";
+import "std:font";
+import "std:vec2";
+
+const int W = 96;
+const int H = 54;
+
+enum Kind { Rooms, Caves, Mines, Points }
+
+Event ev = {};
+Kind kind = .Rooms;
+int seed = 1;
+int wide = 1;
+bool distances = false;
+float[] sets = [0.25, 0.45, 0.85, 3];                    // of each kind, what Up and Down change
+float[] steps = [0.05, 0.01, 0.05, 0.25];
+float[] least = [0, 0.36, 0, 1.5];
+float[] most = [1, 0.56, 0.95, 8];
+
+procgen.Map level;
+procgen.Spot[] rats = [];
+procgen.Spot[] gold = [];
+vec2.Vec2[] points = [];
+int[] far = [];
+string call = "";
+float took;                                             // milliseconds
+font.Face small;
+
+bool! init() {
+    try window_open("Maps from a seed", 1280, 760);
+    small = font.face(20);
+    make_it();
+    return true;
+}
+
+void make_it() {
+    float v = sets[int(kind)];
+    float t = time();
+    switch (kind) {
+        case .Rooms:
+            level = procgen.rooms(W, H, seed, procgen.dungeon() with { loops = v, wide = wide });
+            call = format("procgen.rooms({}, {}, {}, procgen.dungeon() with {{ loops = {:.2f}, wide = {} }})", W, H, seed, v, wide);
+        case .Caves:
+            level = procgen.caves(W, H, seed, procgen.cave() with { fill = v });
+            call = format("procgen.caves({}, {}, {}, procgen.cave() with {{ fill = {:.2f} }})", W, H, seed, v);
+        case .Mines:
+            level = procgen.mines(W, H, seed, procgen.mine() with { straight = v });
+            call = format("procgen.mines({}, {}, {}, procgen.mine() with {{ straight = {:.2f} }})", W, H, seed, v);
+        case .Points:
+            points = procgen.points(W, H, v, seed);
+            call = format("procgen.points({}, {}, {:.2f}, {})", W, H, v, seed);
+    }
+    took = (time() - t) * 1000;
+    if (kind == .Points) return;
+    far = level.steps(level.start);
+    rats = level.scatter("rats", 7, 40, fn(procgen.Spot s) -> bool { return s.away(level.start) > 10; });
+    gold = level.scatter("gold", 9, 20, fn(procgen.Spot s) -> bool { return level.walls(s.x, s.y) >= 2; });    // in corners
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type != .KeyDown) continue;
+        int k = int(kind);
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Space, .Right: seed++;
+            case .Left: seed--;
+            case .Up:   sets[k] = min(sets[k] + steps[k], most[k]);
+            case .Down: sets[k] = max(sets[k] - steps[k], least[k]);
+            case .W: wide = wide % 3 + 1;
+            case .D: distances = !distances; continue;
+            case .Num1: kind = .Rooms;
+            case .Num2: kind = .Caves;
+            case .Num3: kind = .Mines;
+            case .Num4: kind = .Points;
+            default: continue;
+        }
+        make_it();
+    }
+
+    set_color(24, 22, 32, 255);
+    clear();
+    float size = floor(min(float(window_width()) / W, (window_height() - 40.0) / H));
+    float left = floor((window_width() - size * W) / 2);
+    string note = "";
+    if (kind == .Points) {
+        for (vec2.Vec2 p : points) {
+            set_color(110, 190, 120, 255);
+            fill_circle(left + p.x * size, p.y * size, size * 0.4);
+        }
+        note = format("{} points", points.len);
+    } else {
+        draw_level(left, size);
+        int x = int(floor((mouse_x() - left) / size));
+        int y = int(floor(mouse_y() / size));
+        note = level.open(x, y) ? format("{} steps", far[y * W + x]) : format("{} steps to the goal", far[level.goal.y * W + level.goal.x]);
+    }
+    small.draw(call, 8, window_height() - 32, 0xffffff);
+    small.right(format("{}, {:.0f} ms", note, took), window_width() - 8, window_height() - 32, 0x9098b0);
+    present();
+    return true;
+}
+
+void draw_level(float left, float size) {
+    int longest = 1;
+    for (int d : far) longest = imax(longest, d);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int c = level.cells[y * W + x];
+        if (c == procgen.WALL) {
+            if (level.open(x, y + 1)) set_color(92, 84, 110, 255);              // its front can be seen
+            else set_color(48, 44, 62, 255);
+        } else if (c == procgen.DOOR) set_color(190, 120, 60, 255);
+        else if (distances) {
+            float d = float(far[y * W + x]) / longest;
+            set_color(int(60 + 190 * d), int(170 - 110 * d), int(190 - 60 * d), 255);
+        } else set_color(150, 140, 130, 255);
+        fill_rect(left + x * size, y * size, size, size);
+    }
+    for (procgen.Spot s : rats) mark(s, left, size, 0.3, 214, 60, 60);
+    for (procgen.Spot s : gold) mark(s, left, size, 0.3, 70, 120, 240);
+    mark(level.start, left, size, 0.8, 255, 220, 70);
+    mark(level.goal, left, size, 0.8, 80, 220, 110);
+}
+void mark(procgen.Spot s, float left, float size, float r, int red, int green, int blue) {
+    set_color(red, green, blue, 255);
+    fill_circle(left + (s.x + 0.5) * size, (s.y + 0.5) * size, size * r);
+}

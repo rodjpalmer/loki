@@ -1,0 +1,206 @@
+// bench/tests/procgen.loki - std:procgen: what it promises, for many seeds:
+//   loki -test bench/tests/procgen.loki
+import "std:procgen";
+import "std:vec2";
+import "std:2d/physics2d";
+
+string text(procgen.Map m) {
+    string s = "";
+    for (string r : m.rows()) s += r + "\n";
+    return s;
+}
+int checksum(string s) {
+    int h = 7;
+    for (int i = 0; i < s.len; i++) h = (h * 31 + s[i]) % 1000000007;
+    return h;
+}
+int open_cells(procgen.Map m) {
+    int n = 0;
+    for (int c : m.cells) if (c != procgen.WALL) n++;
+    return n;
+}
+
+// Rock all around, every open cell reached from the start, and start and goal are open and apart
+void sound(procgen.Map m, string what) {
+    assert(m.cells.len == m.w * m.h && m.rows().len == m.h, what);
+    for (int x = 0; x < m.w; x++) assert(!m.open(x, 0) && !m.open(x, m.h - 1), what + ": open at the edge");
+    for (int y = 0; y < m.h; y++) assert(!m.open(0, y) && !m.open(m.w - 1, y), what + ": open at the edge");
+    assert(m.open(m.start.x, m.start.y) && m.open(m.goal.x, m.goal.y), what + ": start or goal in rock");
+    int reached = 0;
+    int[] far = m.steps(m.start);
+    for (int d : far) if (d >= 0) reached++;
+    assert(reached == open_cells(m), format("{}: {} of {} cells reached", what, reached, open_cells(m)));
+}
+
+test "every room can be reached, and rooms keep their walls" {
+    for (int seed = 0; seed < 30; seed++) {
+        procgen.Map m = procgen.rooms(50 + seed % 5 * 8, 30 + seed % 7 * 3, seed);
+        string what = format("rooms, seed {}", seed);
+        sound(m, what);
+        assert(m.places.len >= 5 && m.links.len >= m.places.len - 1, what);
+        for (int i, procgen.Room a : m.places) {
+            assert(a.w >= 4 && a.h >= 4 && a.w <= 11 && a.h <= 11, what);
+            assert(m.room_at(a.center()) == i, what);
+            for (int k = i + 1; k < m.places.len; k++) assert(a.gap(m.places[k]) >= 3, what + ": rooms too near");
+        }
+        assert(m.start != m.goal && m.room_at(m.start) >= 0 && m.room_at(m.goal) >= 0, what);
+        // the links alone hang together, too
+        bool[] seen = make(bool[], m.places.len);
+        seen[0] = true;
+        int found = 1;
+        bool more = true;
+        while (more) {
+            more = false;
+            for (procgen.Link l : m.links) if (seen[l.a] != seen[l.b]) { seen[l.a] = true; seen[l.b] = true; found++; more = true; }
+        }
+        assert(found == m.places.len, what + ": links");
+    }
+}
+
+test "doors are in corridors, with rock on both sides" {
+    int doors = 0;
+    for (int seed = 0; seed < 12; seed++) {
+        procgen.Map m = procgen.rooms(70, 40, seed, procgen.dungeon() with { doors = 1 });
+        for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++) {
+            if (m.cell(x, y) != procgen.DOOR) continue;
+            doors++;
+            assert(m.room_at(procgen.Spot{x, y}) == -1);
+            assert(m.walls(x, y) == 2);
+            assert(m.open(x - 1, y) == m.open(x + 1, y) && m.open(x, y - 1) == m.open(x, y + 1));
+        }
+        for (int c : procgen.rooms(70, 40, seed, procgen.dungeon() with { doors = 0 }).cells) assert(c != procgen.DOOR);
+    }
+    assert(doors > 200, format("{} doors", doors));
+}
+
+test "settings of rooms" {
+    procgen.Map tree = procgen.rooms(80, 50, 3, procgen.dungeon() with { loops = 0 });
+    procgen.Map round = procgen.rooms(80, 50, 3, procgen.dungeon() with { loops = 0.5 });
+    assert(tree.links.len == tree.places.len - 1);
+    assert(round.links.len > round.places.len + 3);
+    assert(tree.places.len == round.places.len);                // corridors don't move rooms
+    for (int i = 0; i < tree.places.len; i++) assert(tree.places[i] == round.places[i]);
+    for (int seed = 0; seed < 8; seed++) {
+        sound(procgen.rooms(80, 50, seed, procgen.dungeon() with { wide = 2 }), "wide");
+        sound(procgen.rooms(80, 50, seed, procgen.dungeon() with { wide = 3, least = 5, most = 9 }), "wider");
+        sound(procgen.rooms(60, 60, seed, procgen.dungeon() with { least = 2, most = 3 }), "cells");
+    }
+    procgen.Map one = procgen.rooms(6, 6, 1);                   // just large enough
+    assert(one.places.len == 1);
+    sound(one, "one room");
+}
+
+test "caves and mines hang together" {
+    for (int seed = 0; seed < 20; seed++) {
+        procgen.Map c = procgen.caves(60, 40, seed);
+        sound(c, format("caves, seed {}", seed));
+        assert(open_cells(c) > 500 && c.steps(c.start)[c.goal.y * c.w + c.goal.x] > 40, format("caves, seed {}: {}", seed, open_cells(c)));
+        sound(procgen.caves(60, 40, seed, procgen.cave() with { fill = 0.55 }), format("tight caves, seed {}", seed));
+        procgen.Map m = procgen.mines(60, 40, seed);
+        sound(m, format("mines, seed {}", seed));
+        assert(open_cells(m) == int(0.3 * 58 * 38));
+    }
+    sound(procgen.caves(3, 3, 1), "the smallest cave");
+    sound(procgen.caves(30, 20, 1, procgen.cave() with { fill = 1 }), "solid rock");
+    sound(procgen.caves(30, 20, 1, procgen.cave() with { fill = 0 }), "no rock");
+    sound(procgen.mines(3, 3, 1), "the smallest mine");
+}
+
+test "the same seed, the same map; another seed, another" {
+    assert(text(procgen.rooms(60, 40, 5)) == text(procgen.rooms(60, 40, 5)));
+    assert(text(procgen.caves(60, 40, 5)) == text(procgen.caves(60, 40, 5)));
+    assert(text(procgen.mines(60, 40, 5)) == text(procgen.mines(60, 40, 5)));
+    assert(text(procgen.rooms(60, 40, 5)) != text(procgen.rooms(60, 40, 6)));
+    assert(text(procgen.caves(60, 40, 5)) != text(procgen.caves(60, 40, 6)));
+    assert(text(procgen.mines(60, 40, 5)) != text(procgen.mines(60, 40, -5)));
+    // On every system and with every backend. If one of these changes, so do the levels of every game:
+    // then say so in the notes of the release.
+    int[] sums = [checksum(text(procgen.rooms(60, 40, 5))), checksum(text(procgen.caves(60, 40, 5))), checksum(text(procgen.mines(60, 40, 5)))];
+    float far = 0;
+    for (vec2.Vec2 p : procgen.points(100, 60, 3, 5)) far += p.x * 3 + p.y;
+    assert(format("{} {:.3f}", sums, far) == "[598958808, 495329331, 598803869] 72845.519", format("{} {:.3f}", sums, far));
+}
+
+test "scatter keeps its distance, and fills what there is" {
+    for (int seed = 0; seed < 6; seed++) {
+        procgen.Map m = procgen.caves(50, 40, seed);
+        procgen.Spot[] all = m.scatter("rats", 4.5);
+        for (int i = 0; i < all.len; i++) {
+            assert(m.cell(all[i].x, all[i].y) == procgen.FLOOR);
+            for (int k = i + 1; k < all.len; k++) assert(all[i].away(all[k]) >= 4.5);
+        }
+        for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++) {
+            if (!m.open(x, y)) continue;
+            bool near = false;
+            for (procgen.Spot s : all) if (s.away(procgen.Spot{x, y}) < 4.5) near = true;
+            assert(near, "room for one more");
+        }
+    }
+}
+
+test "scatter: names, the most, and what fits" {
+    procgen.Map m = procgen.rooms(60, 40, 2);
+    procgen.Spot[] rats = m.scatter("rats", 5);
+    assert(format("{}", rats) == format("{}", m.scatter("rats", 5)));
+    assert(format("{}", rats) != format("{}", m.scatter("gold", 5)));
+    procgen.Spot[] few = m.scatter("rats", 5, 3);
+    assert(few.len == 3 && few[0] == rats[0] && few[2] == rats[2]);
+    for (procgen.Spot s : m.scatter("rats", 3, 100, fn(procgen.Spot s) -> bool { return s.away(m.start) > 12; })) assert(s.away(m.start) > 12);
+    for (procgen.Spot s : m.scatter("torches", 3, 100, fn(procgen.Spot s) -> bool { return m.walls(s.x, s.y) == 1; })) assert(m.walls(s.x, s.y) == 1);
+    assert(m.scatter("everywhere", 1).len + count(m, procgen.DOOR) == open_cells(m));
+    assert(procgen.blank(5, 5).scatter("nothing", 2).len == 0);
+}
+int count(procgen.Map m, int cell) {
+    int n = 0;
+    for (int c : m.cells) if (c == cell) n++;
+    return n;
+}
+
+test "a map drawn by hand" {
+    procgen.Map m = procgen.of([
+        "#########",
+        "#...#...#",
+        "#...#...#",
+        "#########",
+        "#.#..",
+        "#########",
+    ], 1);
+    assert(m.w == 9 && m.h == 6 && m.cell(8, 4) == procgen.WALL && m.cell(-1, 0) == procgen.WALL);
+    int[] far = m.steps(procgen.Spot{1, 1});
+    assert(far[9 + 1] == 0 && far[2 * 9 + 3] == 3 && far[9 + 5] == -1);
+    assert(m.walls(1, 1) == 2 && m.walls(1, 4) == 4);
+    m.join(2);
+    assert(m.cell(1, 4) == procgen.WALL);                       // only one cell: filled in
+    m.place_ends();
+    sound(m, "joined");
+    assert(m.steps(m.start)[4 * 9 + 3] >= 0 && m.steps(m.start)[9 + 7] >= 0);
+}
+
+test "a map to bump into" {
+    procgen.Map m = procgen.rooms(40, 30, 9);
+    physics2d.Tiles t = physics2d.tiles(m.rows(), 16);
+    for (int y = 0; y < m.h; y++) for (int x = 0; x < m.w; x++)
+        assert((t.solid(x, y) == .Full) == !m.open(x, y) && t.cell(x, y) == m.cell(x, y));
+}
+
+test "points" {
+    for (int seed = 0; seed < 5; seed++) {
+        vec2.Vec2[] all = procgen.points(80, 50, 4, seed);
+        assert(all.len > 140 && all.len < 220, format("{}", all.len));      // with 4 between them
+        for (int i = 0; i < all.len; i++) {
+            assert(all[i].x >= 0 && all[i].y >= 0 && all[i].x < 80 && all[i].y < 50);
+            for (int k = i + 1; k < all.len; k++) assert(vec2.distance(all[i], all[k]) >= 3.999);
+        }
+    }
+    assert(procgen.points(1, 1, 5, 1).len == 1);
+}
+
+test "seeds of their own" {
+    assert(procgen.sub(1, "map") != procgen.sub(1, "sprites") && procgen.sub(1, "map") != procgen.sub(2, "map"));
+    assert(procgen.sub(-4, "x") >= 0 && procgen.sub(4, "ab") != procgen.sub(4, "ba"));
+    int[] deck = [1, 2, 3, 4, 5, 6, 7, 8];
+    procgen.shuffle(deck, procgen.dice(3, "deck"));
+    int sum = 0;
+    for (int c : deck) sum += c;
+    assert(sum == 36 && format("{}", deck) != "[1, 2, 3, 4, 5, 6, 7, 8]");
+}
