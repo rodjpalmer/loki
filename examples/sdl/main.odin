@@ -8,6 +8,7 @@ package main
 
 import "core:fmt"
 import loki "../../loki"
+import loki_audio "../../loki/audio"
 import loki_sdl3 "../../loki/sdl3"
 import SDL "vendor:sdl3"
 
@@ -18,6 +19,8 @@ main :: proc() {
 	defer loki.vm_destroy(vm)
 	loki_sdl3.register(vm) // before vm_load: adds the window/draw/input API
 	defer loki_sdl3.shutdown()
+	loki_audio.register(vm) // loki:audio, for the sounds of the game. Leave it out if you have none
+	defer loki_audio.shutdown()
 	loki.vm_add_collection(vm, "std", "std") // import "std:..."
 
 	if !load_script(vm) do return

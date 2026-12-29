@@ -4,6 +4,7 @@
 
 import "loki:audio";
 import "std:audio/mixer";
+import "std:audio/sfx";
 import "terrain";
 import "sets";
 import "band";
@@ -79,6 +80,7 @@ void set_theme(int theme) {
 
 void init(int initial_theme = terrain.THEME_NATURAL) {
     mixer.init();
+    sfx.init();                 // for the menus
     for (int t : [TR_WIND, TR_WEATHER, TR_BELOW]) audio.route(t, mixer.AMBIENCE);
     for (int t : [TR_SHIP, TR_CHIME]) audio.route(t, mixer.SFX);
     for (int t : [TR_BOOM, TR_SUB]) audio.route(t, mixer.LOUD);
@@ -227,6 +229,9 @@ bool toggle_music() {
     music_enabled = !music_enabled;
     return music_enabled;
 }
+
+// In a pause the ship is silent. The next update() wakes it up again.
+void hush() { audio.channel_volume(TR_SHIP, 0.0); }
 
 void shutdown() {
     band.stop();

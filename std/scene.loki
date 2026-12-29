@@ -176,6 +176,7 @@ class Menu {
         jump.set(1);
         moved = false;
         does.update(0);
+        for (actions.Action a : does.all.values()) if (a.down) a.held = -100000;      // it doesn't repeat either
         mouse_was = pointer();
     }
 

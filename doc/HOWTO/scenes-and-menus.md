@@ -1,6 +1,6 @@
 # HOWTO — Title, Pause and Menus
 
-A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it.
+A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it, `examples/sdl/game.loki` is the shortest whole game with it, and `examples/loderunner`, `examples/speed`, `examples/noise_fly` and `examples/daft` have their titles, pauses and ends from it too.
 
 ## Which One is On
 
@@ -128,3 +128,20 @@ The circle can close around the hero. Tell it where the hero is before `stage.dr
 - For sounds: `if (menu.moved) sfx.play(.Blip);`, and `.Confirm` when `update` returned something.
 - A key that chooses "Continue" may also be the one that jumps. After `stage.close()`, forget it: `does.take("jump", 1)`.
 - A menu keeps its values, but a new one doesn't know the old ones: keep settings in variables of your own, and give them to each menu that shows them. [`std:saves`](file-io.md#settings-and-saved-games) keeps them until the next time.
+
+## In a 3D game
+
+It is the same: draw the menu and `stage.draw()` after the picture, before `present()`. What a 3D game has to stop as well:
+
+```c
+bool paused = stage.now == .Pause;
+float step = paused ? 0.0 : min(dt, 0.05);      // for all that moves in the game
+input.set_relative_mouse(stage.now == .Game);   // when it changes: a menu needs the pointer
+w.paused = paused;                              // the World of std:3d/world: hours and weather
+mixer.set_paused(paused);                       // the music goes on, as if from another room
+w.update(min(dt, 0.05), cam);                   // not `step`: this also mixes the sound
+```
+
+- Behind a title, let the game play itself: the autopilot of `examples/noise_fly` flies, and `examples/speed` races computer pilots.
+- `case .FocusLost:` is a good moment to open the pause.
+- If your game has a file called `scene.loki`, give the module another name: `import stages "std:scene";`, and then `stages.Stage<Place>`.

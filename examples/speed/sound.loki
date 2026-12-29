@@ -5,6 +5,7 @@
 import "loki:audio";
 import "std:vec3";
 import "std:audio/mixer";
+import "std:audio/sfx";
 import "race";
 import "band";
 
@@ -22,7 +23,7 @@ const int BAND = mixer.FIRST + 9;       // and up: the band, and its bus
 
 const float EARSHOT = 70;   // how far off a rival can be heard
 
-bool music_on = true;
+bool music_on = true;      // off as long as its volume in the menu is 0
 int  next_tune = 0;
 int  rival = -1;            // the ship on the RIVAL track
 float rival_gap = 0;        // how far away it is
@@ -36,6 +37,7 @@ audio.Instrument voice(audio.Wave wave, float attack, float decay, float sustain
 
 void init() {
     mixer.init();
+    sfx.init();                 // for the menus
     for (int t : [ENGINE, RIVAL, SHOT, CHIME, SCRAPE, BEEP, METAL]) audio.route(t, mixer.SFX);
     audio.route(WIND, mixer.AMBIENCE);
     audio.route(BOOM, mixer.LOUD);
@@ -94,8 +96,9 @@ void race_starts() {
     if (music_on) band.play(next_tune);
 }
 
-void toggle_music() {
-    music_on = !music_on;
+void set_music(bool on) {
+    if (on == music_on) return;
+    music_on = on;
     if (music_on) band.play(next_tune);
     else band.stop(0.4);
 }
@@ -230,9 +233,9 @@ test "an explosion pushes the band away, and a pause muffles it" {
     assert(after < before * 0.6, format("{} and then {}", before, after));
     for (int i = 0; i < 120; i++) { update(1.0 / 60, me, false, true); mixer.update(1.0 / 60); audio.render_offline(800); }
     assert(mixer.muffled[mixer.MUSIC] > 0.8 && audio.level(ENGINE) < 0.001);
-    toggle_music();
+    set_music(false);
     assert(!music_on && band.playing < 0);
-    toggle_music();
+    set_music(true);
     assert(music_on && band.playing >= 0);
     shutdown();
     audio.stop_all();

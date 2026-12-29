@@ -764,7 +764,7 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 | `Entry choice(string id, string text, string[] choices, int value = 0)` | one of several |
 | `string update(float dt)` | the `id` that was pressed or changed, `"back"`, or `""` |
 | `int value(string id)`, `bool on(string id)`, `Entry entry(string id)` | |
-| `void open()` | before it shows again: the first entry, and keys that are down don't count. The first `update` does it, if you don't |
+| `void open()` | before it shows again: the first entry, and keys that are down don't count until they are let go. The first `update` does it, if you don't |
 | `void draw(float x, float y, float alpha = 1)`, `float height()` | `x`: the middle, `y`: the top |
 | `bool moved`, `int at` | another entry was chosen in the last update; which one is, or -1 |
 | `int color`, `chosen`, `grey`, `float line` | `0xRRGGBB`; pixels from one entry to the next |

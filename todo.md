@@ -44,7 +44,7 @@ Uses existing `std:3d/player3d`, `std:3d/camera3d` and `std:3d/foliage`.
 
 ## Sky and weather: what is left
 
-- [ ] Save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are), for games with save files; `examples/daft` begins at 9:30 again.
+- [ ] Save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are), for games with save files; `examples/daft` keeps only the hour.
 - [ ] Rain and snow that stay out from under roofs: `std:3d/sky` only knows `flakes`, so a game has to say when the player is inside.
 - [ ] `examples/csg/arena.loki` and the dungeon of Step 3 on `std:3d/world`, if it suits them.
 - [ ] Later: `std:stage2d`, if 2D games want the same convenience: `camera2d`, `actions`, `mixer` and `scene`, apart from `std:3d/world`.

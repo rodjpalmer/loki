@@ -1,6 +1,6 @@
 # Daft — 3D Voxel Sandbox in Pure Loki
 
-A lightweight Minecraft-style 3D voxel game written entirely in Loki using `loki.exe` and its built-in SDL3 3D (`sdl:g3d`, `sdl:gpu`, `sdl:input`), `loki:math`, `loki:texture`, `loki:audio`, `loki:fs`, and `loki:compress` modules.
+A lightweight Minecraft-style 3D voxel game written entirely in Loki using `loki.exe` and its built-in SDL3 3D (`sdl:g3d`, `sdl:gpu`, `sdl:input`), `loki:math`, `loki:texture`, `loki:audio` and `loki:compress` modules, with `std:scene`, `std:actions`, `std:font` and `std:saves` for its menus, gamepad, letters and saved worlds.
 
 ## Run
 
@@ -22,16 +22,17 @@ loki examples/daft/daft.loki neon_city     # dressed in a texture set
 - **Day / Sunset / Night sky & lighting** with dynamic `g3d.point_light`s from nearby Glowstone blocks.
 - **Procedural sound effects** via `loki:audio`: every material, wind on the hills, water nearby, crickets at night, echoes in caves, and muffled ears under water
 - **Optional quiet piano music**: pieces for day, sunset and night with long pauses between them (`M`)
-- **LZ4 world save/load** (`F5` / `F9`).
+- **Nine places for worlds**, chosen on the title. A world is saved when you leave it, with where you were, the hour and your blocks, in the folder that the system has for such files (`AppData\Roaming\Loki\Daft` on Windows).
+- **Title, pause and settings** for music, sound and effects, with keys, mouse or gamepad.
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| Click window | Capture mouse / resume |
 | Mouse | Look around |
 | `W` `A` `S` `D` | Move |
 | `Space` | Jump (or ascend in Fly mode; double-tap `Space` to toggle Fly) |
+| `Ctrl` | Crouch; slide while sprinting; dive |
 | `Shift` | Sprint (or descend in Fly mode) |
 | `F` | Toggle Fly / Walk mode |
 | Left click (hold) | Break block |
@@ -40,10 +41,13 @@ loki examples/daft/daft.loki neon_city     # dressed in a texture set
 | `1`–`9` / Mouse wheel | Select hotbar block |
 | `[` / `]` | Last / next textures: the 33 sub-categories of `std:shiny`, then the game's own |
 | `PageUp` / `PageDown` | Last / next main category of textures |
-| `T` | Cycle Day / Sunset / Night |
+| `T` | On to morning, noon, sunset or night |
+| `N` | Another weather |
+| `V` | Effects on / off |
 | `M` | Toggle ambient music |
 | `G` | Toggle wireframe |
-| `H` | Toggle top controls hint |
-| `F5` / `F9` | Save / load world (`examples/daft/daft_world.lz4`) |
+| `H` | Hide / show the line at the top |
+| `F5` / `F9` | Save the world / back to how it was saved |
 | `R` | Respawn at center |
-| `Tab` / `Esc` | Release mouse (`Esc` while paused quits) |
+| `P` / `Tab` / `Esc` | Pause and settings |
+| Gamepad | Sticks move and look, South jumps, triggers dig and place, shoulders change the block, West picks one, North flies, East crouches, Start pauses |

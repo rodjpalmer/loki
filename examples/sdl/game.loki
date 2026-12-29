@@ -1,81 +1,90 @@
-// game.loki - a tiny dodge game using loki/sdl3.
+// game.loki - a small dodge game: keep away from the planets for as long as you can.
+//
+//   loki examples/sdl/game.loki
+//
+//   A D W S / arrows / left stick   fly        Space / P / Esc / Start   pause and settings
+//   click                           one more planet, if it is too easy
 //
 // Edit this file and save it while the game is running: the host reloads it
-// and every global (the player, the balls, the best time) keeps its value.
+// and every global (the player, the planets, the points) keeps its value.
 // Try changing the colors, the player speed or spawn_interval.
 
-import "sdl:textures";      // makes pictures from recipes: there are no image files
+import "loki:audio";
 import "loki:texture";
+import "sdl:textures";          // makes pictures from recipes: there are no image files
+import "std:actions";
+import "std:2d/camera2d";
+import "std:font";
+import "std:audio/mixer";
+import "std:2d/particles2d";
+import "std:2d/popups";
+import "std:saves";
+import "std:scene";
+import "std:audio/sfx";
 import "std:shiny";
+import "std:sprites";
+import "std:tween";
+import "std:vec2";
 
-enum Mode { Title, Playing, Paused }
+const float W = 800;            // the world, whatever the size of the window
+const float H = 600;
 
-struct Vec2 { float x, y; }
+enum Place { Title, Game, Pause, Over }
 
 class Ball {
-    Vec2 pos, vel;
-    float size;
-    int r, g, b;
+    vec2.Vec2 pos, vel;         // pos: the middle
+    float half;
+    int color;
     int look;
 
-    void update(float dt, float w, float h) {
-        pos.x += vel.x * dt;
-        pos.y += vel.y * dt;
-        if (pos.x < 0 || pos.x + size > w) {
-            vel.x = -vel.x;
-            pos.x = clamp(pos.x, 0, w - size);
-        }
-        if (pos.y < 0 || pos.y + size > h) {
-            vel.y = -vel.y;
-            pos.y = clamp(pos.y, 0, h - size);
-        }
+    void update(float dt) {
+        pos = pos.add(vel.scale(dt));
+        if (pos.x < half || pos.x > W - half) { vel.x = -vel.x; pos.x = clamp(pos.x, half, W - half); }
+        if (pos.y < half || pos.y > H - half) { vel.y = -vel.y; pos.y = clamp(pos.y, half, H - half); }
     }
-
     void draw() {
         Texture t = planets[look];
-        tint_texture(t, r, g, b, 255);      // the pictures are grey, so any colour will do
-        draw_texture(t, pos.x, pos.y, size, size);
+        tint_texture(t, color >> 16 & 255, color >> 8 & 255, color & 255, 255);     // the pictures are grey, so any colour will do
+        picture(t, pos, half * 2);
     }
-
-    bool touches(Vec2 p, float half) {
-        return p.x + half > pos.x && p.x - half < pos.x + size &&
-               p.y + half > pos.y && p.y - half < pos.y + size;
-    }
+    bool touches(vec2.Vec2 p, float r) { return vec2.distance(pos, p) < half + r; }
 }
 
 class Player {
-    Vec2 pos;
+    vec2.Vec2 pos;
     float speed;
     int hits;
-
-    void update(float dt, float w, float h) {
-        float dx = 0;
-        float dy = 0;
-        if (key_down(.Left)  || key_down(.A)) dx -= 1;
-        if (key_down(.Right) || key_down(.D)) dx += 1;
-        if (key_down(.Up)    || key_down(.W)) dy -= 1;
-        if (key_down(.Down)  || key_down(.S)) dy += 1;
-        pos.x = clamp(pos.x + dx * speed * dt, 10, w - 10);
-        pos.y = clamp(pos.y + dy * speed * dt, 10, h - 10);
-    }
 }
 
 // --- state: globals survive hot reload --------------------------------------
 
-Mode mode = Mode.Title;
 Player player = {.pos = {400, 300}, .speed = 260};
 Ball[] balls;
-Event ev = {};
 float survive = 0;
 float next_spawn = 0;
-int best = 0;
-
 float spawn_interval = 1.5;     // seconds between new balls
+int max_hits = 3;
+
+Event ev = {};
+actions.Map does;
+scene.Stage<Place> stage;
+scene.Menu menu;
+bool leaving;
+camera2d.Camera cam;            // it only shakes
+camera2d.View v;                // of this frame: from the world to the screen
+particles2d.Particles fx;
+popups.Popups pops;
+tween.Clock time;               // stands still for a moment when something hits
+tween.Flash safe;               // nothing can hit while it lasts
+saves.Store store;
+saves.Scores best;              // seconds
+int place = -1;                 // of the last game among the best
+int sound;                      // 0 to 10
+font.Face small;
+font.Face large;
 Texture space;
 Texture ship;
 Texture[] planets;
-Font ui;                        // optional: put a .ttf at examples/sdl/font.ttf
-int max_hits = 3;
 
 // --- pictures -------------------------------------------------------------------
 
@@ -89,7 +98,7 @@ texture.Recipe globe(texture.Layer surface) {
     ] };
 }
 
-void! make_pictures() {
+bool! make_pictures() {
     // nebulas, and stars in some of the cells of a grid
     texture.Layer star = texture.Layer{ .pattern = .Dots, .across = 48, .width = 0.12, .soft = 0.06, .jitter = 1 };
     space = try textures.image(texture.Recipe{ .layers = [
@@ -104,142 +113,230 @@ void! make_pictures() {
         try textures.image(globe(texture.Layer{ .pattern = .Cracks, .across = 4, .width = 0.1, .invert = true, .colors = light }), 64, 64),
         try textures.image(globe(texture.Layer{ .pattern = .Cells, .across = 4, .colors = light }), 64, 64),
     ];
-    ship = try textures.image(shiny.panels(2, 2, 0xC8D4F0), 64, 64);
+    ship = try textures.of(sprites.ship(12).image());
+    smooth_texture(ship, false);
+    return true;
 }
 
 // --- called by the host -------------------------------------------------------
 
-bool init() {
-    window_open("Loki + SDL3", 800, 600) catch (e) {
-        print("could not open a window:", e.message);
-        return false;
-    };
-    make_pictures() catch (e) {
-        print("could not make the pictures:", e.message);
-        return false;
-    };
-    ui = load_font("examples/sdl/font.ttf", 18) catch null;   // null if missing: label() falls back
+bool! init() {
+    try window_open("Loki + SDL3", 800, 600);
+    try make_pictures();
+    font.Look bold = font.look() with { weight = 0.14, outline = 2, outline_color = 0x0c0a1c };
+    small = font.face(24, bold);
+    large = font.face(60, bold with { outline = 4 }, "Keep away!PausedGame over");
+
+    does = actions.map_of();
+    does.axis("x", [.Left, .A], [.Right, .D]);
+    does.stick("x", .LeftX);
+    does.axis("y", [.Up, .W], [.Down, .S]);
+    does.stick("y", .LeftY);
+    does.keys("pause", [.Space, .P, .Escape]);
+    does.button("pause", .Start);
+    does.mouse_button("more", 1);
+
+    mixer.init();
+    sfx.init();
+    store = saves.store("Loki", "Dodge");
+    sound = store.load("sound", 8);
+    best = store.load("best", saves.scores(5));
+    volume();
+
+    cam = camera2d.locked(H);
+    fx = particles2d.particles(1.5);
+    pops = popups.popups(2);
+    pops.face = small;
+    time = tween.clock();
+    safe = tween.flash(1);
+    stage = scene.stage<Place>(.Title);
     return true;
 }
 
 bool frame(float dt) {
+    dt = min(dt, 0.05);         // after a hitch
     while (poll_event(ev)) {
-        switch (ev.type) {
-            case .Quit:
-                return false;
-            case .KeyDown:
-                switch (ev.key) {
-                    case .Escape:
-                        return false;
-                    case .Space, .Return:
-                        switch (mode) {
-                            case .Title:   start();
-                            case .Playing: mode = .Paused;
-                            case .Paused:  mode = .Playing;
-                        }
-                }
-            case .MouseDown:
-                if (mode == .Playing) spawn_ball(ev.x, ev.y);
-        }
+        does.event(ev);
+        if (ev.type == .Quit) return false;
     }
+    does.update(dt);
+    if (stage.update(dt)) enter();
+    if (!stage.leaving) {
+        if (stage.now == .Game) play(dt); else choose(dt);
+    }
+    mixer.update(dt);
 
-    float w = float(window_width());
-    float h = float(window_height());
-    switch (mode) {
-        case .Title:
-            draw_world(w, h);
-            banner("Loki + SDL3  -  press SPACE", w, h, 0);
-            banner("move: arrows/WASD   pause: SPACE   click: add a ball", w, h, 16);
-            if (best > 0) banner("best: " + string(best) + "s", w, h, 32);
-        case .Paused:
-            draw_world(w, h);
-            banner("PAUSED", w, h, 0);
-        case .Playing:
-            update(dt, w, h);
-            draw_world(w, h);
-    }
+    cam.update(vec2.of(W / 2, H / 2), vec2.zero(), dt);
+    v = cam.begin(window_width(), window_height());
+    draw_world();
+    draw_text_on_top();
+    stage.draw();
     present();
-    return true;
+    return !leaving;
+}
+
+// --- title, pause and end -------------------------------------------------------
+
+// What is on the stage is new, and all is dark
+void enter() {
+    menu = scene.menu(small);
+    switch (stage.now) {
+        case .Title:
+            balls.clear();
+            for (int i = 0; i < 6; i++) spawn_ball(vec2.of(rand() * W, rand() * H));
+            menu.add("play", "Play");
+            menu.range("sound", "Sound", sound, 0, 10);
+            menu.add("quit", "Quit");
+        case .Game: start();
+    }
+}
+
+void choose(float dt) {
+    // the planets fly on behind the title
+    if (stage.now != .Pause) { for (Ball b : balls) b.update(dt); fx.update(dt); pops.update(dt); }
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause") && what == "") what = "back";
+    if (menu.moved) sfx.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    sfx.play(.Confirm);
+    switch (what) {
+        case "play":  stage.go(.Game);
+        case "title": stage.go(.Title);
+        case "back":  stage.close();
+        case "quit":  leaving = true;
+        case "sound": sound = menu.value("sound"); volume(); store.save("sound", sound);
+    }
+}
+void volume() { for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, sound / 8.0); }
+
+// On top of the game, which still shows
+void open(Place p) {
+    stage.open(p);
+    menu = scene.menu(small);
+    if (p == .Pause) menu.add("back", "Continue");
+    else menu.add("play", "Again");
+    menu.range("sound", "Sound", sound, 0, 10);
+    menu.add("title", "To the title");
+    menu.open();                // now, as the key is still down
 }
 
 // --- game -----------------------------------------------------------------------
 
 void start() {
     balls.clear();
+    fx.clear();
+    pops.clear();
+    time.clear();
     player.hits = 0;
-    player.pos = {float(window_width()) / 2, float(window_height()) / 2};
+    player.pos = vec2.of(W / 2, H / 2);
     survive = 0;
     next_spawn = 0;
-    mode = .Playing;
 }
 
-void spawn_ball(float x, float y) {
-    float angle = rand() * 6.2831;
+void spawn_ball(vec2.Vec2 pos) {
+    float angle = rand() * TAU;
     float speed = 120 + rand() * 180;
     balls.push(Ball{
-        .pos = {x, y},
+        .pos = pos,
         .vel = {cos(angle) * speed, sin(angle) * speed},
-        .size = 10 + rand() * 20,
-        .look = rand_int(0, 3), .r = rand_int(80, 255), .g = rand_int(80, 255), .b = rand_int(80, 255),
+        .half = 6 + rand() * 11,
+        .look = rand_int(0, 3), .color = sprites.hsv(rand(), 0.55, 1),
     });
 }
 
-void update(float dt, float w, float h) {
+void play(float dt) {
+    if (does.pressed("pause")) { sfx.play(.Blip); open(.Pause); return; }
+    if (does.pressed("more")) spawn_ball(v.to_world(vec2.of(mouse_x(), mouse_y())));
+    pops.update(dt);
+    dt = time.pass(dt);
+    if (dt <= 0) return;
+
+    int before = int(survive / 30);
     survive += dt;
+    if (int(survive / 30) > before) {
+        sfx.play(.PowerUp);
+        pops.add(format("{} seconds", int(survive)), player.pos, 0x78f0a0);
+    }
     next_spawn -= dt;
     if (next_spawn <= 0) {
-        // spawn at a random edge, away from the player
-        float x = rand() < 0.5 ? 0 : w - 30;
-        spawn_ball(x, rand() * (h - 30));
+        // at the left or the right edge, whichever is further from the player
+        spawn_ball(vec2.of(player.pos.x > W / 2 ? 15 : W - 15, 15 + rand() * (H - 30)));
         next_spawn = spawn_interval;
     }
 
-    player.update(dt, w, h);
+    vec2.Vec2 way = does.direction("x", "y");
+    vec2.Vec2 to = player.pos.add(way.scale(player.speed * dt));
+    player.pos = vec2.of(clamp(to.x, 16, W - 16), clamp(to.y, 16, H - 16));
+    if (way.length() > 0.2 && rand() < dt * 40) fx.spray(.Fire, player.pos.sub(way.scale(14)), way.negated(), 0.1);
+
+    safe.update(dt);
+    fx.update(dt);
     for (int i = balls.len - 1; i >= 0; i--) {
         Ball b = balls[i];
-        b.update(dt, w, h);
-        if (b.touches(player.pos, 10)) {
-            balls.remove(i);
-            player.hits++;
-        }
-    }
-
-    if (player.hits >= max_hits) {
-        best = imax(best, int(survive));
-        mode = .Title;
+        b.update(dt);
+        if (safe.on() || !b.touches(player.pos, 11)) continue;
+        balls.remove(i);
+        hit(b);
+        if (player.hits >= max_hits) { over(); return; }
     }
 }
 
-void draw_world(float w, float h) {
-    set_color(18, 18, 30, 255);
-    clear();
-    draw_texture(space, 0, 0, w, h);
+void hit(Ball b) {
+    player.hits++;
+    safe.hit();
+    time.stop(0.08);
+    cam.hit(0.8);
+    fx.burst(.Explosion, b.pos);
+    fx.tinted(.Debris, b.pos, b.color, 2);
+    pops.add(player.hits < max_hits ? format("{} left", max_hits - player.hits) : "Boom", player.pos, 0xff6060);
+    sfx.play(.Explosion);
+}
+
+void over() {
+    sfx.play(.Lose);
+    place = best.add(round(survive * 10) / 10);
+    if (place >= 0) store.save("best", best);
+    open(.Over);
+}
+
+// --- drawing --------------------------------------------------------------------
+
+// Square, with its middle at a point of the world
+void picture(Texture t, vec2.Vec2 at, float size) {
+    vec2.Vec2 p = v.to_screen(at);
+    float s = size * v.scale;
+    draw_texture(t, p.x - s / 2, p.y - s / 2, s, s);
+}
+
+void draw_world() {
+    draw_texture(space, 0, 0, v.w, v.h);
+    set_color(140, 160, 255, 70);           // where the planets turn back
+    vec2.Vec2 corner = v.to_screen(vec2.zero());
+    draw_rect(corner.x, corner.y, W * v.scale, H * v.scale);
     for (Ball b : balls) b.draw();
-
-    draw_texture(ship, player.pos.x - 10, player.pos.y - 10, 20, 20);
-
-    set_color(255, 255, 255, 255);
-    label("time " + string(int(survive)) + "s   hits " + string(player.hits) + "/" + string(max_hits) +
-          "   balls " + string(balls.len), 10, 10);
+    if (stage.shows(.Game) && stage.now != .Over && !safe.blinks()) picture(ship, player.pos, 32);
+    fx.draw(v);
+    if (stage.shows(.Game)) pops.draw(v);
 }
 
-// TTF text when a font is available (any language), else the built-in ASCII font.
-void label(string text, float x, float y) {
-    if (ui != null) {
-        draw_string(ui, text, x, y);
-    } else {
-        draw_text(text, x, y);
+void draw_text_on_top() {
+    float mid = v.w / 2;
+    if (stage.shows(.Game)) {
+        small.draw(format("{:.1f}", survive), 16, 14, 0xffe26e);
+        small.right(format("{} planets   {} of {} hits", balls.len, player.hits, max_hits), v.w - 16, 14);
     }
-}
-
-void banner(string text, float w, float h, float dy) {
-    // measure in pixels with the font, or 8 px per character for the built-in one
-    float tw = ui != null ? float(string_width(ui, text)) : float(char_count(text) * 8);
-    float th = ui != null ? float(ui.height) : 8.0;
-    float x = (w - tw) / 2;
-    float y = h / 2 - 40 + dy * (th + 8.0) / 16.0;   // dy is in lines of the built-in font
-    set_color(0, 0, 0, 160);
-    fill_rect(x - 6, y - 4, tw + 12, th + 8);
-    set_color(255, 220, 120, 255);
-    label(text, x, y);
+    if (stage.now == .Game) return;
+    set_color(10, 8, 30, 130);
+    fill_rect(0, 0, v.w, v.h);
+    float top = v.h * 0.17;
+    switch (stage.now) {
+        case .Title: large.center("Keep away!", mid, top, 0xffe26e);
+        case .Pause: large.center("Paused", mid, top);
+        case .Over:  large.center("Game over", mid, top, 0xff8070); small.center(format("{:.1f} seconds", survive), mid, top + 64);
+    }
+    float at = v.h * 0.4;
+    menu.draw(mid, at);
+    if (stage.now == .Pause) return;
+    at += menu.height() + 20;
+    for (int i, saves.Score s : best.all) small.center(format("{}.  {:.1f}", i + 1, s.value), mid, at + i * 30, stage.now == .Over && i == place ? 0xffe26e : 0xb0e0ff);
 }

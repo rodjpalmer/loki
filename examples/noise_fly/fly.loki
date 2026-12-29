@@ -21,6 +21,7 @@
 //   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
 //   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
 //   - Topographic radar minimap + live loki:ui tuning drawer (O)
+//   - A title, a pause with settings (P or Esc) and a best score that is kept; keys or gamepad
 //
 // Run from the repository root:
 //     loki examples/noise_fly/fly.loki
@@ -28,12 +29,17 @@
 //     loki examples/noise_fly/fly.loki cyberpunk
 //     loki examples/noise_fly/fly.loki desert
 
+import "loki:audio";
 import "sdl:g3d";
-import "sdl:gamepad";
 import "sdl:textures";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
+import "std:actions";
+import stages "std:scene";
+import "std:saves";
+import "std:audio/mixer";
+import "std:audio/sfx";
 import "std:3d/camera3d";
 import "std:3d/player3d";
 import "std:weather";
@@ -48,7 +54,6 @@ import "sound";
 import "glider";
 import "hud";
 
-const string DIR = "examples/noise_fly/";
 const float BOOST_SPEED = 88.0;
 
 world.Scene  scene;
@@ -56,8 +61,20 @@ g3d.Material cloud_top_mat;
 g3d.Material cloud_bot_mat;
 g3d.Mesh     water_mesh;
 g3d.Mesh     cloud_mesh;
-Font         hud_font;
 Event        ev = {};
+
+enum Place { Title, Flight, Pause, Wreck }
+stages.Stage<Place> stage;
+stages.Menu  menu;              // of the place that is on, if it has one
+bool         leaving = false;
+actions.Map  does;
+struct Kept {
+    int music, sound;           // 0 to 10
+    bool effects, rings;
+    int best;                   // score
+}
+Kept         kept;
+saves.Store  store;
 
 // Aircraft / camera state
 float clock     = 0.0;
@@ -67,7 +84,6 @@ player3d.Pilot craft = player3d.pilot(player3d.basic_flight() with {
     speed = 38, turn = 1.48, climb = 1.18, respond = 5, pitch_max = 0.78, auto_level = 0.32, bank = 0.68,
     accel = 3.8, brake = 0.02, boost = 50, ceiling = 118, spin_time = 0.75, spin_shift = 9,
 }, player3d.World{}, vec3.of(0, 30, 0));
-int spin_key    = 0;        // -1 or 1: a barrel roll, once
 float pitch     = -0.06;
 float bank      = 0.0;      // with a barrel roll in it: draw_glider wants radians
 float speed     = 38.0;
@@ -97,7 +113,7 @@ camera3d.Rig rig  = camera3d.rig();     // glides between the cameras and shakes
 float  invuln_t    = 1.2;
 float  dist_flown  = 0.0;
 int    final_score = 0;
-int    best_score  = 0;
+bool   record      = false;     // it is the best one
 float  crash_x     = 0.0;
 float  crash_y     = 0.0;
 float  crash_z     = 0.0;
@@ -271,13 +287,13 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     st.show_panel = false;
 
     final_score = glider.ring_score + int(dist_flown * 0.25);
-    if (final_score > best_score) best_score = final_score;
+    record = final_score > kept.best;
+    if (record) { kept.best = final_score; store.save("settings", kept); }
 
     print(format(
         "CRASH ({})! Score: {}  (Rings: {} [+{}], Distance: {:.0f} m, Best: {})",
-        cause, final_score, glider.rings_passed, glider.ring_score, dist_flown, best_score
+        cause, final_score, glider.rings_passed, glider.ring_score, dist_flown, kept.best
     ));
-    print("Press SPACE to restart, or ESC to exit.");
 
     glider.trigger_explosion(px, py, pz, vx, vy, vz);
     look.explosion(px, py, pz, vx, vy, vz, clock);
@@ -332,7 +348,6 @@ void restart_flight() {
     speed     = st.cruise_speed;
     craft.can.speed = speed;
     craft.put(vec3.of(px, py, pz), -yaw);
-    spin_key = 0;
     fov_cur   = 68.0;
     force_map = true;
     st.autopilot = false;
@@ -485,7 +500,26 @@ bool! init() {
     try skies.init();
     look.below = skies.w.below;
     scene = world.Scene{ .lights = draw_lights, .solid = draw_pass, .cutouts = draw_low, .see_through = draw_clear, .over = draw_air };
-    hud_font = load_font(DIR + "font.ttf", 15) catch null;
+    does = actions.map_of();
+    does.axis("turn", [.A, .Left], [.D, .Right]);
+    does.stick("turn", .LeftX);
+    does.stick("turn", .RightX);
+    does.axis("climb", [.W, .Up], [.S, .Down]);
+    does.stick("climb", .LeftY);
+    does.keys("boost", [.LShift, .RShift]);
+    does.push("boost", .RightTrigger);
+    does.keys("brake", [.Space]);
+    does.push("brake", .LeftTrigger);
+    does.keys("roll left", [.Q]);
+    does.button("roll left", .LeftShoulder);
+    does.keys("roll right", [.E]);
+    does.button("roll right", .RightShoulder);
+    does.keys("camera", [.Tab]);
+    does.button("camera", .North);
+    does.keys("pause", [.P, .Escape]);
+    does.button("pause", .Start);
+    store = saves.store("Loki", "Noise Fly");
+    kept = store.load("settings", Kept{.music = 8, .sound = 8, .effects = true, .rings = true});
 
     int start_theme = pick_startup_theme();
     st = hud.TuningState{
@@ -529,8 +563,96 @@ bool! init() {
     worker_io = spawn(terrain.chunk_worker, null);
     request_missing_chunks(true); // queues the outer 40 LOD chunks asynchronously!
 
-    hud.init(hud_font);
+    hud.init();
+    apply();
+    stage = stages.stage<Place>(.Title);
+    stage.color = 0x101828;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Title, pause and wreck
+// ---------------------------------------------------------------------------
+
+// What is on the stage is new, and all is dark
+void enter() {
+    restart_flight();
+    st.show_panel = false;
+    if (stage.now != .Title) return;
+    st.autopilot = true;            // behind the menu it flies by itself
+    menu = stages.menu(hud.middle);
+    menu.add("fly", "Fly");
+    menu.choice("world", "World", [terrain.theme_name(0), terrain.theme_name(1), terrain.theme_name(2), terrain.theme_name(3)], st.cfg.theme);
+    settings();
+    menu.add("quit", "Quit");
+}
+
+void settings() {
+    menu.onoff("rings", "Sky Rings", glider.rings_enabled);
+    menu.range("music", "Music", kept.music, 0, 10);
+    menu.range("sound", "Sound", kept.sound, 0, 10);
+    menu.onoff("effects", "Effects", look.fancy);
+}
+void apply() {
+    look.fancy = kept.effects;
+    glider.rings_enabled = kept.rings;
+    sound.music_enabled = kept.music > 0;
+    audio.channel_volume(mixer.MUSIC, kept.music / 8.0);
+    for (int bus : [mixer.AMBIENCE, mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, kept.sound / 8.0);
+}
+
+// On top of the flight, which still shows
+void open(Place p) {
+    stage.open(p);
+    menu = stages.menu(hud.middle);
+    if (p == .Pause) { menu.add("back", "Continue"); settings(); }
+    else menu.add("fly", "Fly again");
+    menu.add("title", "To the title");
+    menu.open();                    // now, as the key is still down
+}
+
+void choose(float dt) {
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause") && what == "") what = "back";
+    if (menu.moved) sfx.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    sfx.play(.Confirm);
+    switch (what) {
+        case "fly":   stage.go(.Flight);
+        case "title": stage.go(.Title);
+        case "back":  stage.close();
+        case "quit":  leaving = true;
+        case "world":
+            st.cfg = st.cfg with { theme = menu.value("world") };
+            st.theme_changed = true;
+        case "rings", "music", "sound", "effects":
+            bool had = glider.rings_enabled;
+            kept.rings = menu.on("rings");
+            kept.music = menu.value("music");
+            kept.sound = menu.value("sound");
+            kept.effects = menu.on("effects");
+            apply();
+            if (kept.rings && !had) glider.reset_rings(px, pz, yaw, st.cfg);
+            store.save("settings", kept);
+    }
+}
+
+void draw_flat() {
+    float w = float(window_width());
+    float h = float(window_height());
+    if (stage.now == .Title || stage.now == .Pause) {
+        set_color(10, 14, 26, stage.now == .Title ? 90 : 160);
+        fill_rect(0, 0, w, h);
+        hud.large.center(stage.now == .Title ? "Endless Noise Fly" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
+        if (stage.now == .Title && kept.best > 0) hud.middle.center(format("Best score: {}", kept.best), w / 2, h * 0.12 + 84, 0xB0E0FF);
+        menu.draw(w / 2, h * 0.34);
+        hud.draw_keys(h - 154);
+    }
+    if (stage.now == .Wreck || stage.now == .Flight && crashed) {
+        float at = hud.draw_crash_overlay(crash_cause, final_score, kept.best, record, glider.rings_passed, dist_flown, crash_time);
+        if (stage.now == .Wreck) menu.draw(w / 2, at);
+    }
+    stage.draw();
 }
 
 // ---------------------------------------------------------------------------
@@ -670,60 +792,61 @@ void draw_clear() {
 void draw_air() { look.drifting(seen_from, ground_below, clock); }
 
 bool frame(float dt) {
-    float step_dt = min(dt, 0.05);
+    bool paused = stage.now == .Pause;
+    float step_dt = paused ? 0.0 : min(dt, 0.05);
     clock += step_dt;
     shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
 
+    bool typing = hud.wants_keyboard(st.show_panel);
     while (poll_event(ev)) {
         hud.feed_ui_event(ev, st.show_panel);
-        switch (ev.type) {
-            case .Quit:
-                return false;
-            case .KeyDown:
-                if (ev.repeat) break;
-                if (crashed) {
-                    if (ev.key == Key.Escape) return false;
-                    if (ev.key == Key.Space)  restart_flight();
-                    break;
-                }
-                if (hud.wants_keyboard(st.show_panel) && ev.key != Key.Escape && ev.key != Key.O) break;
-                switch (ev.key) {
-                    case .Escape: return false;
-                    case .F:      look.fancy = !look.fancy;
-                    case .LeftBracket:  st.want_set = (look.chosen < 0) ? sets.table().len - 1 : look.chosen - 1;
-                    case .RightBracket: st.want_set = (look.chosen + 1 == sets.table().len) ? -1 : look.chosen + 1;
-                    case .PageUp:       st.want_set = sets.next_main(look.chosen, -1);
-                    case .PageDown:     st.want_set = sets.next_main(look.chosen, 1);
-                    case .V:      st.wireframe = !st.wireframe;
-                    case .H:      st.show_hud  = !st.show_hud;
-                    case .O:      st.show_panel = !st.show_panel;
-                    case .U:      st.autopilot = !st.autopilot;
-                    case .Q:      spin_key = -1;
-                    case .E:      spin_key = 1;
-                    case .Tab:    st.chase_cam = !st.chase_cam;
-                    case .R:
-                        glider.rings_enabled = !glider.rings_enabled;
-                        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
-                    case .M:
-                        sound.toggle_music();
-                    case .T:
-                        st.auto_cycle = false;
-                        skies.next_sky();
-                    case .Y:
-                        skies.next_weather();
-                    case .C:
-                        st.auto_cycle = !st.auto_cycle;
-                    case .G:
-                        look.chosen = -1;
-                        st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
-                        st.theme_changed = true;
-                }
+        if (ev.type == .Quit) return false;
+        if (!typing) does.event(ev);
+        if (ev.type != .KeyDown || ev.repeat || stage.now != .Flight || crashed || typing && ev.key != .O) continue;
+        switch (ev.key) {
+            case .F:
+                look.fancy = !look.fancy;
+                kept.effects = look.fancy;
+                store.save("settings", kept);
+            case .LeftBracket:  st.want_set = (look.chosen < 0) ? sets.table().len - 1 : look.chosen - 1;
+            case .RightBracket: st.want_set = (look.chosen + 1 == sets.table().len) ? -1 : look.chosen + 1;
+            case .PageUp:       st.want_set = sets.next_main(look.chosen, -1);
+            case .PageDown:     st.want_set = sets.next_main(look.chosen, 1);
+            case .V:      st.wireframe = !st.wireframe;
+            case .H:      st.show_hud  = !st.show_hud;
+            case .O:      st.show_panel = !st.show_panel;
+            case .U:      st.autopilot = !st.autopilot;
+            case .R:
+                glider.rings_enabled = !glider.rings_enabled;
+                if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+                kept.rings = glider.rings_enabled;
+                store.save("settings", kept);
+            case .M:
+                sound.toggle_music();
+            case .T:
+                st.auto_cycle = false;
+                skies.next_sky();
+            case .Y:
+                skies.next_weather();
+            case .C:
+                st.auto_cycle = !st.auto_cycle;
+            case .G:
+                look.chosen = -1;
+                st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
+                st.theme_changed = true;
         }
     }
 
-    if (crashed && gamepad.connected(0) && gamepad.down(0, gamepad.Button.South)) {
-        restart_flight();
+    does.update(dt);
+    if (stage.update(dt)) enter();
+    bool flying = stage.now == .Flight && !crashed && !typing;      // the player has the stick
+    if (!stage.leaving) {
+        if (stage.now != .Flight) choose(dt);
+        else if (crashed && crash_time > 1.1) open(.Wreck);
+        else if (flying && does.pressed("pause")) { sfx.play(.Blip); open(.Pause); }
+        else if (flying && does.pressed("camera")) st.chase_cam = !st.chase_cam;
     }
+    if (leaving) return false;
 
     // Handle live world-theme switch (G key or loki:ui dropdown)
     if (st.theme_changed) {
@@ -753,7 +876,7 @@ bool frame(float dt) {
     float fwd_z   = -cos(yaw);
     float right_x = cos(yaw);
     float right_z = sin(yaw);
-    float boost_ratio = 0.0;
+    float boost_ratio = paused ? hurry : 0.0;
     float ground_here = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
     ground_below = ground_here;
 
@@ -761,34 +884,17 @@ bool frame(float dt) {
         crash_time += step_dt;
         glider.update_explosion(step_dt, st.cfg);
         sound.update_crash(step_dt, skies.sky_now());
+    } else if (paused) {
+        sound.hush();
     } else {
         if (invuln_t > 0.0) invuln_t = max(invuln_t - step_dt, 0.0);
 
         // --- Flight controls (flight-stick pitch: A=left, D=right, W/Up=dive, S/Down=climb) ---
-        float turn_in  = 0.0;
-        float pitch_in = 0.0;
-        bool boost = false;
-        bool brake = false;
-
-        if (!hud.wants_keyboard(st.show_panel)) {
-            if (key_down(Key.A) || key_down(Key.Left))  turn_in  -= 1.0;
-            if (key_down(Key.D) || key_down(Key.Right)) turn_in  += 1.0;
-            if (key_down(Key.W) || key_down(Key.Up))    pitch_in -= 1.0;
-            if (key_down(Key.S) || key_down(Key.Down))  pitch_in += 1.0;
-            boost = key_down(Key.LShift) || key_down(Key.RShift);
-            brake = key_down(Key.Space);
-        }
-
-        if (gamepad.connected(0)) {
-            float gx = gamepad.axis(0, gamepad.Axis.LeftX);
-            float gy = gamepad.axis(0, gamepad.Axis.LeftY);
-            float rx = gamepad.axis(0, gamepad.Axis.RightX);
-            if (abs(gx) > 0.12) turn_in  += gx;
-            if (abs(rx) > 0.12) turn_in  += rx;
-            if (abs(gy) > 0.12) pitch_in += gy;
-            if (gamepad.axis(0, gamepad.Axis.RightTrigger) > 0.25) boost = true;
-            if (gamepad.axis(0, gamepad.Axis.LeftTrigger)  > 0.25) brake = true;
-        }
+        float turn_in  = flying ? does.value("turn") : 0.0;
+        float pitch_in = flying ? does.value("climb") : 0.0;
+        int spin = 0;
+        if (flying && does.pressed("roll left")) spin = -1;
+        if (flying && does.pressed("roll right")) spin = 1;
 
         if (abs(pitch_in) > 0.1) st.autopilot = false;
 
@@ -811,9 +917,9 @@ bool frame(float dt) {
         craft.yaw = -yaw;
         craft.pitch = pitch;
         craft.update(player3d.Stick{
-            .turn = target_yaw_vel / 1.48, .climb = st.autopilot ? 0.0 : pitch_in, .boost = boost, .brake = brake, .spin = spin_key,
+            .turn = target_yaw_vel / 1.48, .climb = st.autopilot ? 0.0 : pitch_in,
+            .boost = flying && does.down("boost"), .brake = flying && does.down("brake"), .spin = spin,
         }, step_dt);
-        spin_key = 0;
         yaw   = -craft.yaw;
         bank  = craft.roll;
         speed = craft.speed;
@@ -938,7 +1044,9 @@ bool frame(float dt) {
     skies.w.heard.wind = sound.audio_enabled ? 0.7 : 0.0;
     skies.w.heard.rain = skies.w.heard.wind;
     skies.w.heard.thunder = skies.w.heard.wind;
-    skies.w.update(step_dt, cam);
+    skies.w.paused = paused;
+    mixer.set_paused(paused);
+    skies.w.update(min(dt, 0.05), cam);
     look.move(clock) catch (e) { print("could not paint a frame:", e.message); };
     look.begin_lamps();
     for (Chunk c : chunks) if (c.theme == st.cfg.theme && c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
@@ -963,9 +1071,7 @@ bool frame(float dt) {
     skies.w.render(cam, scene);
     look.draw_frost(py, step_dt);
 
-    if (crashed) {
-        hud.draw_crash_overlay(crash_cause, final_score, best_score, glider.rings_passed, dist_flown, crash_time);
-    } else {
+    if (stage.shows(.Flight) && !crashed) {
         if (st.show_hud) {
             hud.draw_aviator_hud(
                 step_dt, px, py, pz, yaw, pitch, bank, speed,
@@ -974,9 +1080,10 @@ bool frame(float dt) {
             );
             force_map = false;
         }
-        hud.draw_textures(clock - set_shown, st.cfg.seed);
-        hud.draw_tuning_drawer(step_dt, st);
+        if (!paused) hud.draw_tuning_drawer(step_dt, st);
     }
+    if (!crashed && !paused) hud.draw_textures(clock - set_shown, st.cfg.seed);
+    draw_flat();
 
     present();
     return true;

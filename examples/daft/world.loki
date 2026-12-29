@@ -4,7 +4,7 @@
 
 import "sdl:g3d";
 import "loki:math";
-import "loki:fs";
+import "loki:encode";
 import "loki:compress";
 import "blocks";
 
@@ -663,20 +663,11 @@ RayHit raycast(float ox, float oy, float oz, float dx, float dy, float dz, float
 // World Save / Load (LZ4-compressed binary)
 // ---------------------------------------------------------------------------
 
-void! save_world(string dir_path, string filename) {
-    binary packed = try compress.lz4_compress(binary(voxels));
-    auto dir = try fs.local(dir_path);
-    auto f = try dir.create(filename, "w");
-    defer f.close();
-    try f.write(packed);
-}
+// All blocks as text, for a saved world, and back
+string! pack() { return encode.base64_encode(try compress.lz4_compress(binary(voxels))); }
 
-void! load_world(string dir_path, string filename) {
-    auto p = try fs.local(dir_path + filename);
-    auto f = try p.open("r");
-    defer f.close();
-    binary packed = try f.read(16 * 1024 * 1024);
-    binary raw = try compress.lz4_decompress(packed);
+void! unpack(string text) {
+    binary raw = try compress.lz4_decompress(try encode.base64_decode(text));
     if (raw.len != voxels.len) {
         return error(.Invalid, "saved world has unexpected size");
     }

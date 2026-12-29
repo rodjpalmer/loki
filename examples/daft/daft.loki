@@ -1,14 +1,13 @@
 // examples/daft/daft.loki
 //
 // DAFT — a pure-Loki 3D voxel sandbox game built on sdl:g3d, sdl:gpu,
-// sdl:input, loki:math, loki:audio, loki:fs, and loki:compress.
+// sdl:input, loki:math, loki:audio and loki:compress.
 //
 // Run from the repository root:
 //     loki examples/daft/daft.loki
 //     loki examples/daft/daft.loki neon_city     in the textures of a sub-category of std:shiny
 //
 // Controls:
-//   Click window     capture mouse / resume play
 //   Mouse            look around
 //   W / A / S / D    move
 //   Space            jump (or ascend in Fly mode; double-tap Space or F to toggle Fly)
@@ -25,25 +24,36 @@
 //   V                effects: shadows, reflections, wet and white ground, bloom. Off is quicker
 //   M                toggle ambient music
 //   G                toggle wireframe
-//   F5 / F9          save / load world
+//   F5 / F9          save the world / back to how it was saved
 //   R                respawn at center
-//   Tab / Esc        release mouse (Esc again quits)
+//   P / Tab / Esc    pause and settings
+//   Gamepad: sticks move and look, South jumps, triggers dig and place, shoulders change the
+//            block, West picks one, North flies, East crouches, Start pauses
+//
+// The world is saved when you leave it, with where you were. There are nine places for worlds.
 
+import "loki:audio";
 import "sdl:g3d";
 import "sdl:input";
 import "sdl:textures";
 import "loki:texture";
 import "loki:sys";
+import "std:vec2";
 import "std:vec3";
+import "std:actions";
+import "std:font";
+import "std:saves";
+import "std:scene";
+import "std:tween";
+import "std:audio/mixer";
+import blips "std:audio/sfx";          // for the menus
 import "std:3d/camera3d";
 import "std:3d/player3d";
 import "blocks";
 import "world";
 import "sfx";
+import "tunes";
 import "skies";
-
-const string DIR        = "examples/daft/";
-const string SAVE_FILE  = "daft_world.lz4";
 
 // Player AABB & physics constants
 const float PLAYER_HW   = 0.28;
@@ -66,8 +76,32 @@ Texture      atlas;            // the one to draw with now
 int          lamp;             // the colour of the light of glowstone
 g3d.Material opaque_mat;
 g3d.Material water_mat;
-Font         hud_font;
+font.Face    small;
+font.Face    middle;
+font.Face    large;
 Event        ev = {};
+
+enum Place { Title, World, Pause }
+scene.Stage<Place> stage;
+scene.Menu   menu;             // of the place that is on, if it has one
+bool         leaving = false;
+actions.Map  does;
+struct Kept {
+    int music, sound;          // 0 to 10
+    bool effects;
+    int slot;                  // of the last world, 0 to 8
+}
+Kept         kept;
+saves.Store  store;
+int          loaded = -1;      // the slot of the world that is there
+
+struct Saved {
+    string blocks;             // see world.pack
+    float x, y, z, yaw, pitch;
+    float hour;
+    int[] hotbar;
+    bool flying;
+}
 
 // Player state (interpolated between fixed ticks)
 float px = 0.0; float py = 0.0; float pz = 0.0;
@@ -81,7 +115,6 @@ bool  underwater = false;
 sfx.Place around = sfx.Place{.water = 99};
 float listen_wait = 0;
 bool  fly_mode   = false;
-bool  captured   = false;
 bool  wireframe  = false;
 
 // Interaction & hotbar
@@ -96,6 +129,7 @@ bool  show_help      = true;
 
 string toast_msg  = "";
 float  toast_time = 0.0;
+tween.Spring picked = tween.spring(1, 4, 0.55);         // the chosen block jumps
 
 world.RayHit aim = {};
 
@@ -170,25 +204,22 @@ void change_textures(int set) {
 void spawn_player() {
     int sx = world.WORLD_X / 2;
     int sz = world.WORLD_Z / 2;
-    int sy = world.surface_y(sx, sz) + 1;
-    px = float(sx) + 0.5;
-    py = float(sy) + 0.05;
-    pz = float(sz) + 0.5;
-    prev_px = px;
-    prev_py = py;
-    prev_pz = pz;
-    vx = 0.0; vy = 0.0; vz = 0.0;
-    hero = player3d.walker(MOVES, player3d.World{.move = through_blocks, .water = water_at}, vec3.of(px, py, pz));
-    eye_now = vec3.of(px, py + PLAYER_EYE, pz);
-    eye_before = eye_now;
-    yaw = -0.45;
-    pitch = -0.12;
+    put_player(vec3.of(float(sx) + 0.5, float(world.surface_y(sx, sz) + 1) + 0.05, float(sz) + 0.5), -0.45, -0.12);
 }
 
-void set_captured(bool on) {
-    captured = on;
-    input.set_relative_mouse(on);
+void put_player(vec3.Vec3 at, float turned, float up) {
+    px = at.x; py = at.y; pz = at.z;
+    prev_px = px; prev_py = py; prev_pz = pz;
+    vx = 0.0; vy = 0.0; vz = 0.0;
+    hero = player3d.walker(MOVES, player3d.World{.move = through_blocks, .water = water_at}, at);
+    eye_now = vec3.of(px, py + PLAYER_EYE, pz);
+    eye_before = eye_now;
+    yaw = turned;
+    pitch = up;
 }
+
+// The mouse belongs to the game while one plays, and to the menu otherwise.
+bool captured() { return stage.now == .World && !stage.leaving; }
 
 // On foot the player is a Walker of std:3d/player3d. The world is made of blocks, so it gets
 // a function of our own to move through them, and one that knows how deep the water is.
@@ -316,6 +347,7 @@ void update_aim() {
     float dx = sin(yaw) * cp;
     float dy = sin(pitch);
     float dz = -cos(yaw) * cp;
+    if (!captured()) { aim.hit = false; return; }
     aim = world.raycast(eye_x, eye_y, eye_z, dx, dy, dz, REACH_DIST);
 }
 
@@ -347,6 +379,11 @@ void try_place() {
     sfx.play_place(id);
 }
 
+void choose_block(int i) {
+    selected = (i + hotbar.len) % hotbar.len;
+    picked.kick(0.2);
+}
+
 void try_pick() {
     update_aim();
     if (!aim.hit) return;
@@ -354,7 +391,7 @@ void try_pick() {
     if (id == blocks.BEDROCK) return;
     for (int i = 0; i < hotbar.len; i++) {
         if (hotbar[i] == id) {
-            selected = i;
+            choose_block(i);
             show_toast("Selected: " + blocks.block_label(id), 1.0);
             return;
         }
@@ -425,7 +462,39 @@ bool! init() {
 
     try skies.init();
     skies.show(draw_lights, draw_blocks, draw_water);
-    hud_font = load_font(DIR + "font.ttf", 16) catch null;
+    font.Look l = font.look() with { weight = 0.11, outline = 1, outline_color = 0x0C1018 };
+    small = font.face(17, l);
+    middle = font.face(27, l with { weight = 0.13, outline = 2 });
+    large = font.face(90, l with { weight = 0.16, outline = 4, shadow = 5, shadow_color = 0x0C1018 }, "DaftPaused");
+
+    does = actions.map_of();
+    does.axis("right", [.A], [.D]);
+    does.stick("right", .LeftX);
+    does.axis("back", [.W], [.S]);
+    does.stick("back", .LeftY);
+    does.stick("look right", .RightX);
+    does.stick("look down", .RightY);
+    does.keys("jump", [.Space]);
+    does.button("jump", .South);
+    does.keys("sprint", [.LShift]);
+    does.button("sprint", .LeftStick);
+    does.keys("crouch", [.LCtrl]);
+    does.button("crouch", .East);
+    does.keys("fly", [.F]);
+    does.button("fly", .North);
+    does.mouse_button("dig", 1);
+    does.push("dig", .RightTrigger);
+    does.mouse_button("place", 3);
+    does.push("place", .LeftTrigger);
+    does.mouse_button("pick", 2);
+    does.keys("pick", [.Q]);
+    does.button("pick", .West);
+    does.button("last", .LeftShoulder);
+    does.button("next", .RightShoulder);
+    does.keys("pause", [.P, .Escape, .Tab]);
+    does.button("pause", .Start);
+    store = saves.store("Loki", "Daft");
+    kept = store.load("settings", Kept{.music = 6, .sound = 8, .effects = true});
 
     opaque_mat = g3d.textured(null);
     opaque_mat.smooth = false;
@@ -445,14 +514,126 @@ bool! init() {
 
     hotbar = blocks.hotbar_blocks();
     sfx.init();
+    blips.init();
     skies.w.hear(0.8);
+    apply();
 
-    world.generate(4207);
-    world.rebuild_dirty(0); // build all initial chunks once before frame 1
-    spawn_player();
-    set_captured(true);
-    show_toast("Welcome to Daft!  LMB break, RMB place, F fly, [ ] textures, T hour, N weather, M music", 4.0);
+    bring(kept.slot);
+    stage = scene.stage<Place>(.Title);
+    stage.color = 0x141C2C;
+    if (stage.update(0)) enter();           // here, as a frame may come before the first tick
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Title, pause, and the worlds that are saved
+// ---------------------------------------------------------------------------
+
+string slot_name(int slot) { return format("world{}", slot + 1); }
+
+// The world of a slot: as it was left, or a new one
+void bring(int slot) {
+    if (loaded == slot) return;
+    loaded = slot;
+    Saved s = store.load(slot_name(slot), Saved{});
+    if (store.problem != "") show_toast("No saved world: " + store.problem, 4.0);
+    world.generate(4207 + slot * 977);
+    hotbar = blocks.hotbar_blocks();
+    fly_mode = false;
+    skies.w.above.now.clock.hour = 9.5;
+    if (s.blocks != "") {
+        bool good = true;
+        world.unpack(s.blocks) catch (e) { good = false; show_toast("No saved world: " + e.message, 4.0); };
+        if (good) {
+            if (s.hotbar.len == hotbar.len) hotbar = s.hotbar;
+            skies.w.above.now.clock.hour = s.hour;
+            fly_mode = s.flying;
+            put_player(vec3.of(s.x, s.y, s.z), s.yaw, s.pitch);
+        } else spawn_player();
+    } else spawn_player();
+    world.rebuild_dirty(0);
+}
+
+bool keep() {
+    string all = world.pack() catch (e) { show_toast("Not saved: " + e.message, 4.0); return false; };
+    Saved s = Saved{.blocks = all, .x = px, .y = py, .z = pz, .yaw = yaw, .pitch = pitch,
+                    .hour = skies.w.above.now.clock.hour, .hotbar = hotbar, .flying = fly_mode};
+    if (store.save(slot_name(loaded), s)) return true;
+    show_toast("Not saved: " + store.problem, 4.0);
+    return false;
+}
+
+// What is on the stage is new, and all is dark
+void enter() {
+    input.set_relative_mouse(stage.now == .World);
+    if (stage.now == .World) {
+        bring(kept.slot);
+        show_toast("Dig, build, or fly. P: pause and keys", 4.0);
+        return;
+    }
+    menu = scene.menu(middle);
+    menu.add("play", "Play");
+    string[] worlds = [];
+    for (int i = 0; i < 9; i++) worlds.push(format("{}{}", i + 1, store.has(slot_name(i)) ? "" : " (new)"));
+    menu.choice("world", "World", worlds, kept.slot);
+    settings();
+    menu.add("quit", "Quit");
+}
+
+void settings() {
+    menu.range("music", "Music", kept.music, 0, 10);
+    menu.range("sound", "Sound", kept.sound, 0, 10);
+    menu.onoff("effects", "Effects", skies.w.fancy);
+}
+void apply() {
+    skies.w.fancy = kept.effects;
+    if (tunes.wanted != (kept.music > 0)) sfx.toggle_music();
+    audio.channel_volume(mixer.MUSIC, kept.music / 8.0);
+    for (int bus : [mixer.AMBIENCE, mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, kept.sound / 8.0);
+}
+
+// On top of the world, which still shows
+void open_pause() {
+    if (!captured()) return;
+    stage.open(.Pause);
+    input.set_relative_mouse(false);
+    menu = scene.menu(middle);
+    menu.add("back", "Continue");
+    settings();
+    menu.add("title", "Save and leave");
+    menu.open();                    // now, as the key is still down
+    blips.play(.Blip);
+}
+
+void choose(float dt) {
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause") && what == "") what = "back";
+    if (menu.moved) blips.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    blips.play(.Confirm);
+    switch (what) {
+        case "play":  stage.go(.World);
+        case "quit":  leaving = true;
+        case "title": if (keep()) stage.go(.Title);
+        case "back":
+            stage.close();
+            input.set_relative_mouse(true);
+            break_cd = 0.3;         // the click that chose it doesn't dig
+            place_cd = 0.3;
+        case "music", "sound", "effects", "world":
+            kept.music = menu.value("music");
+            kept.sound = menu.value("sound");
+            kept.effects = menu.on("effects");
+            if (what == "world") kept.slot = menu.value("world");
+            apply();
+            store.save("settings", kept);
+    }
+}
+
+void toggle_fly() {
+    fly_mode = !fly_mode;
+    vy = 0.0;
+    show_toast(fly_mode ? "Fly mode ON" : "Fly mode OFF", 1.4);
 }
 
 void tick() {
@@ -465,7 +646,20 @@ void tick() {
     if (break_cd > 0.0) break_cd -= dt;
     if (place_cd > 0.0) place_cd -= dt;
 
-    if (!captured) return;
+    does.update(dt);
+    if (stage.update(dt)) enter();
+    if (stage.now != .World) { if (!stage.leaving) choose(dt); return; }
+    if (stage.leaving) return;
+    if (does.pressed("pause")) { open_pause(); return; }
+
+    if (does.pressed("fly")) toggle_fly();
+    if (does.pressed("jump")) {
+        if (clock - last_space_t < 0.28) { toggle_fly(); last_space_t = -10.0; }
+        else last_space_t = clock;
+    }
+    if (does.pressed("pick")) try_pick();
+    if (does.pressed("last")) choose_block(selected - 1);
+    if (does.pressed("next")) choose_block(selected + 1);
 
     // Horizontal look basis
     float fx = sin(yaw);
@@ -473,26 +667,16 @@ void tick() {
     float rx = cos(yaw);
     float rz = sin(yaw);
 
-    float mx = 0.0;
-    float mz = 0.0;
-    if (key_down(Key.W)) { mx += fx; mz += fz; }
-    if (key_down(Key.S)) { mx -= fx; mz -= fz; }
-    if (key_down(Key.D)) { mx += rx; mz += rz; }
-    if (key_down(Key.A)) { mx -= rx; mz -= rz; }
-
-    float mlen = sqrt(mx * mx + mz * mz);
-    if (mlen > 0.001) {
-        mx /= mlen;
-        mz /= mlen;
-    }
+    vec2.Vec2 go = does.direction("right", "back");
+    float mx = rx * go.x - fx * go.y;
+    float mz = rz * go.x - fz * go.y;
 
     if (fly_mode) {
-        float spd = FLY_SPEED * (key_down(Key.LShift) ? 1.0 : 1.0);
-        vx = mx * spd;
-        vz = mz * spd;
+        vx = mx * FLY_SPEED;
+        vz = mz * FLY_SPEED;
         float tv = 0.0;
-        if (key_down(Key.Space))  tv += FLY_SPEED * 0.85;
-        if (key_down(Key.LShift)) tv -= FLY_SPEED * 0.85;
+        if (does.down("jump"))   tv += FLY_SPEED * 0.85;
+        if (does.down("sprint") || does.down("crouch")) tv -= FLY_SPEED * 0.85;
         vy = tv;
         move_player(dt);
         hero.vel = vec3.of(vx, vy, vz);
@@ -502,9 +686,8 @@ void tick() {
         hero.yaw = -yaw;
         hero.pitch = pitch;
         hero.update(player3d.Walk{
-            .ahead = (key_down(Key.W) ? 1.0 : 0.0) - (key_down(Key.S) ? 1.0 : 0.0),
-            .right = (key_down(Key.D) ? 1.0 : 0.0) - (key_down(Key.A) ? 1.0 : 0.0),
-            .jump = key_down(Key.Space), .sprint = key_down(Key.LShift), .crouch = key_down(Key.LCtrl),
+            .ahead = -go.y, .right = go.x,
+            .jump = does.down("jump"), .sprint = does.down("sprint"), .crouch = does.down("crouch"),
         }, dt);
         px = hero.pos.x; py = hero.pos.y; pz = hero.pos.z;
         vy = hero.vel.y;
@@ -522,11 +705,11 @@ void tick() {
     underwater = world.get_block(int(floor(eye_now.x)), int(floor(eye_now.y)), int(floor(eye_now.z))) == blocks.WATER;
 
     // Hold-to-dig / hold-to-place repeat
-    if (mouse_down(1) && break_cd <= 0.0) {
+    if (does.down("dig") && break_cd <= 0.0 || does.pressed("dig")) {
         try_break();
         break_cd = 0.22;
     }
-    if (mouse_down(3) && place_cd <= 0.0) {
+    if (does.down("place") && place_cd <= 0.0 || does.pressed("place")) {
         try_place();
         place_cd = 0.22;
     }
@@ -557,13 +740,27 @@ void listen(float dt) {
     sfx.update(dt, around);
 }
 
-void hud_text(string s, float x, float y, int r, int g, int b) {
-    set_color(r, g, b, 255);
-    if (hud_font != null) {
-        draw_string(hud_font, s, x, y);
-    } else {
-        draw_text(s, x, y);
-    }
+void hud_text(string s, float x, float y, int r, int g, int b) { small.draw(s, x, y - 2.0, r << 16 | g << 8 | b); }
+
+// For the title and the pause: two columns, from `y` down
+const string[] KEYS = [
+    "W A S D  mouse    move, look", "Space    jump. Twice, or F: fly", "Shift  Ctrl    run, crouch", "Clicks    dig, build", "Q  1-9  wheel    choose a block",
+    "[  ]  PgUp  PgDn    textures", "T  N    hour, weather", "V  G  M    effects, wireframe, music", "F5  F9    save, go back to it", "R    to the middle of the world",
+];
+void draw_keys(float y) {
+    int half = KEYS.len / 2;
+    for (int i, string s : KEYS) small.draw(s, float(window_width()) * 0.5 - 330.0 + float(i / half) * 370.0, y + float(i % half) * 23.0, 0xB9C8DC);
+}
+
+void draw_menu() {
+    if (stage.now == .World) return;
+    float w = float(window_width());
+    float h = float(window_height());
+    set_color(10, 16, 28, stage.now == .Title ? 70 : 150);
+    fill_rect(0, 0, w, h);
+    large.center(stage.now == .Title ? "Daft" : "Paused", w / 2, h * 0.13, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
+    menu.draw(w / 2, h * 0.38);
+    draw_keys(h - 140);
 }
 
 void draw_hud() {
@@ -577,7 +774,7 @@ void draw_hud() {
     }
 
     // Centered crosshair
-    if (captured) {
+    if (captured()) {
         float cx = ww * 0.5;
         float cy = wh * 0.5;
         set_color(0, 0, 0, 170);
@@ -592,23 +789,17 @@ void draw_hud() {
     string sky_lbl = skies.label();
     string mode_lbl = fly_mode ? "FLY" : "WALK";
     set_color(12, 16, 24, 155);
-    string help = "WASD move | Space jump | F fly | LMB dig | RMB place | 1-9 block | [ ] textures | T hour | N weather | V effects | M music | H help";
-    fill_rounded_rect(10.0, 10.0, show_help ? float(char_count(help) * 8 + 20) : 310.0, show_help ? 54.0 : 30.0, 6.0);
-    hud_text(
-        format("DAFT  |  {:.0f} fps  |  pos {:.0f},{:.0f},{:.0f}  |  {}  |  {}",
-               shown_fps, px, py, pz, mode_lbl, sky_lbl),
-        20.0, 18.0, 235, 242, 252
-    );
+    string info_line = format("{:.0f} fps  |  {:.0f}, {:.0f}, {:.0f}  |  {}  |  {}", shown_fps, px, py, pz, mode_lbl, sky_lbl);
     if (show_help) {
-        hud_text(help,
-                 20.0, 40.0, 175, 192, 215);
+        fill_rounded_rect(10.0, 10.0, small.width(info_line) + 20.0, 28.0, 6.0);
+        hud_text(info_line, 20.0, 18.0, 235, 242, 252);
     }
 
     // Target block readout (top-right)
     if (aim.hit) {
         string bname = blocks.block_label(aim.block_id);
         string info = format("Target: {} ({},{},{})", bname, aim.bx, aim.by, aim.bz);
-        float bw = float(char_count(info) * 8 + 20);
+        float bw = small.width(info) + 20.0;
         set_color(12, 16, 24, 155);
         fill_rounded_rect(ww - bw - 10.0, 10.0, bw, 28.0, 6.0);
         hud_text(info, ww - bw, 18.0, 225, 235, 248);
@@ -616,13 +807,14 @@ void draw_hud() {
 
     // Toast notification
     if (toast_time > 0.0 && toast_msg != "") {
-        float tw = float(char_count(toast_msg) * 8 + 28);
+        float tw = small.width(toast_msg) + 28.0;
         float tx = (ww - tw) * 0.5;
         float ty = 74.0;
         set_color(16, 22, 32, 195);
         fill_rounded_rect(tx, ty, tw, 30.0, 8.0);
         hud_text(toast_msg, tx + 14.0, ty + 10.0, 255, 236, 170);
     }
+    if (stage.now != .World) return;
 
     // Bottom 9-slot Minecraft-style hotbar
     float slot = 48.0;
@@ -634,7 +826,7 @@ void draw_hud() {
 
     // Selected block label above hotbar
     string sel_name = blocks.block_label(hotbar[selected]);
-    float lw = float(char_count(sel_name) * 8 + 18);
+    float lw = small.width(sel_name) + 18.0;
     set_color(12, 16, 24, 165);
     fill_rounded_rect((ww - lw) * 0.5, bar_y - 26.0, lw, 22.0, 5.0);
     hud_text(sel_name, (ww - lw) * 0.5 + 9.0, bar_y - 20.0, 255, 245, 210);
@@ -658,28 +850,12 @@ void draw_hud() {
         if (hotbar[i] == blocks.GRASS) tile = blocks.T_GRASS_SIDE;
         float tx = float((tile % blocks.ATLAS_TILES) * blocks.tile_px);
         float ty = float((tile / blocks.ATLAS_TILES) * blocks.tile_px);
+        float big = (slot - 14.0) * (is_sel ? picked.value : 1.0);
         draw_texture_ex(atlas, tx, ty, float(blocks.tile_px), float(blocks.tile_px),
-                        sx + 7.0, sy + 7.0, slot - 14.0, slot - 14.0, 0.0, false);
+                        sx + (slot - big) * 0.5, sy + (slot - big) * 0.5, big, big, 0.0, false);
 
         // Slot number badge
         hud_text(format("{}", i + 1), sx + 3.0, sy + 3.0, is_sel ? 255 : 185, is_sel ? 240 : 195, is_sel ? 160 : 210);
-    }
-
-    // Paused overlay when mouse is unlocked
-    if (!captured) {
-        set_color(8, 12, 20, 130);
-        fill_rect(0.0, 0.0, ww, wh);
-        float pw = 390.0;
-        float ph = 136.0;
-        float rx = (ww - pw) * 0.5;
-        float ry = (wh - ph) * 0.5;
-        set_color(18, 24, 36, 235);
-        fill_rounded_rect(rx, ry, pw, ph, 12.0);
-        set_color(95, 130, 180, 220);
-        draw_rounded_rect(rx, ry, pw, ph, 12.0, 2.0);
-        hud_text("DAFT  -  PAUSED", rx + 125.0, ry + 24.0, 255, 235, 165);
-        hud_text("Click anywhere to resume playing", rx + 62.0, ry + 58.0, 230, 238, 248);
-        hud_text("F5 save | F9 load | R respawn | Esc quit", rx + 34.0, ry + 92.0, 165, 185, 210);
     }
 }
 
@@ -693,125 +869,69 @@ void draw_blocks() {
 }
 void draw_water() {
     for (world.Chunk c : world.chunks) if (c.water_mesh != null) g3d.draw(c.water_mesh, g3d.Transform{}, water_mat);
-    if (captured && aim.hit) draw_block_outline(aim.bx, aim.by, aim.bz);
+    if (aim.hit) draw_block_outline(aim.bx, aim.by, aim.bz);
+}
+
+// Those that only change how it looks, or save it. The others are in tick().
+void key(Key k) {
+    if (int(k) >= int(Key.Num1) && int(k) <= int(Key.Num9)) choose_block(int(k) - int(Key.Num1));
+    switch (k) {
+        case .T:            skies.next_hour();
+        case .N:            show_toast("Weather: " + skies.next_weather(), 1.4);
+        case .LeftBracket:  change_textures(blocks.worn - 1);
+        case .RightBracket: change_textures(blocks.worn + 1);
+        case .PageUp:       change_textures(blocks.next_main(blocks.worn, -1));
+        case .PageDown:     change_textures(blocks.next_main(blocks.worn, 1));
+        case .H:            show_help = !show_help;
+        case .M:            show_toast(sfx.toggle_music() ? "Ambient music ON" : "Ambient music OFF", 1.4);
+        case .V:
+            skies.w.fancy = !skies.w.fancy;
+            show_toast(skies.w.fancy ? "Effects ON" : "Effects OFF", 1.4);
+        case .G:
+            wireframe = !wireframe;
+            show_toast(wireframe ? "Wireframe ON" : "Wireframe OFF", 1.2);
+        case .R:
+            spawn_player();
+            show_toast("Respawned at center", 1.4);
+        case .F5:
+            if (keep()) show_toast("World saved", 2.0);
+        case .F9:
+            if (!store.has(slot_name(loaded))) { show_toast("It isn't saved yet", 2.0); break; }
+            int slot = loaded;
+            loaded = -1;
+            bring(slot);
+            show_toast("As it was saved", 2.0);
+    }
 }
 
 bool frame(float dt) {
     clock += dt;
     shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
     if (toast_time > 0.0) toast_time -= dt;
+    picked.update(dt);
 
     while (poll_event(ev)) {
+        does.event(ev);
         switch (ev.type) {
             case .Quit:
+                if (stage.shows(.World)) keep();
                 return false;
-
-            case .FocusLost:
-                if (captured) set_captured(false);
-
+            case .FocusLost: open_pause();
             case .MouseMove:
-                if (captured) {
+                if (captured()) {
                     yaw   += ev.dx * MOUSE_SENS;
                     pitch  = clamp(pitch - ev.dy * MOUSE_SENS, -1.52, 1.52);
                 }
-
             case .MouseWheel:
-                if (captured) {
-                    if (ev.y > 0.0) {
-                        selected = (selected + hotbar.len - 1) % hotbar.len;
-                    } else if (ev.y < 0.0) {
-                        selected = (selected + 1) % hotbar.len;
-                    }
-                }
-
-            case .MouseDown:
-                if (!captured) {
-                    set_captured(true);
-                } else {
-                    if (ev.button == 1) {
-                        try_break();
-                        break_cd = 0.25;
-                    } else if (ev.button == 3) {
-                        try_place();
-                        place_cd = 0.25;
-                    } else if (ev.button == 2) {
-                        try_pick();
-                    }
-                }
-
+                if (captured() && ev.y != 0.0) choose_block(selected + (ev.y > 0.0 ? -1 : 1));
             case .KeyDown:
-                if (ev.repeat) break;
-                switch (ev.key) {
-                    case .Escape:
-                        if (captured) {
-                            set_captured(false);
-                        } else {
-                            return false;
-                        }
-                    case .Tab:
-                        set_captured(!captured);
-                    case .Space:
-                        if (captured) {
-                            if (clock - last_space_t < 0.28) {
-                                fly_mode = !fly_mode;
-                                vy = 0.0;
-                                show_toast(fly_mode ? "Fly mode ON" : "Fly mode OFF", 1.4);
-                                last_space_t = -10.0;
-                            } else {
-                                last_space_t = clock;
-                            }
-                        }
-                    case .F:
-                        fly_mode = !fly_mode;
-                        vy = 0.0;
-                        show_toast(fly_mode ? "Fly mode ON" : "Fly mode OFF", 1.4);
-                    case .T:
-                        skies.next_hour();
-                    case .N:
-                        show_toast("Weather: " + skies.next_weather(), 1.4);
-                    case .V:
-                        skies.w.fancy = !skies.w.fancy;
-                        show_toast(skies.w.fancy ? "Effects ON" : "Effects OFF", 1.4);
-                    case .LeftBracket:  change_textures(blocks.worn - 1);
-                    case .RightBracket: change_textures(blocks.worn + 1);
-                    case .PageUp:       change_textures(blocks.next_main(blocks.worn, -1));
-                    case .PageDown:     change_textures(blocks.next_main(blocks.worn, 1));
-                    case .M:
-                        bool on = sfx.toggle_music();
-                        show_toast(on ? "Ambient music ON" : "Ambient music OFF", 1.4);
-                    case .G:
-                        wireframe = !wireframe;
-                        show_toast(wireframe ? "Wireframe ON" : "Wireframe OFF", 1.2);
-                    case .H:
-                        show_help = !show_help;
-                    case .Q:
-                        if (captured) try_pick();
-                    case .R:
-                        spawn_player();
-                        show_toast("Respawned at center", 1.4);
-                    case .F5:
-                        world.save_world(DIR, SAVE_FILE) catch (e) {
-                            show_toast("Save failed: " + e.message, 2.5);
-                            break;
-                        };
-                        show_toast("World saved to " + SAVE_FILE, 2.0);
-                    case .F9:
-                        world.load_world(DIR, SAVE_FILE) catch (e) {
-                            show_toast("Load failed: " + e.message, 2.5);
-                            break;
-                        };
-                        show_toast("World loaded!", 2.0);
-                    case .Num1: selected = 0;
-                    case .Num2: selected = 1;
-                    case .Num3: selected = 2;
-                    case .Num4: selected = 3;
-                    case .Num5: selected = 4;
-                    case .Num6: selected = 5;
-                    case .Num7: selected = 6;
-                    case .Num8: selected = 7;
-                    case .Num9: selected = 8;
-                }
+                if (!ev.repeat && captured()) key(ev.key);
         }
+    }
+    if (leaving) return false;
+    if (captured()) {
+        yaw   += does.value("look right") * 2.6 * dt;
+        pitch  = clamp(pitch - does.value("look down") * 2.0 * dt, -1.52, 1.52);
     }
 
     listen(dt);
@@ -821,27 +941,37 @@ bool frame(float dt) {
     world.rebuild_dirty(4);
     update_aim();
 
+    if (stage.now == .Title) underwater = false;
     // Smooth camera interpolation between 60 Hz physics ticks
     float a = tick_alpha();
     vec3.Vec3 eye = vec3.lerp(eye_before, eye_now, a);
     // here a positive yaw turns right
     g3d.Camera cam = (camera3d.first_person(eye, -yaw, pitch, hero.tilt) with { near = 0.08, far = 220.0 }).camera();
 
+    if (stage.now == .Title) {
+        // round the middle of the world
+        cam = camera3d.orbit(vec3.of(world.WORLD_X / 2, world.SEA_Y + 6, world.WORLD_Z / 2), clock * 0.06, 42, 17).camera();
+        cam.far = 220.0;
+    }
+
     opaque_mat.wireframe = wireframe;
     water_mat.wireframe  = wireframe;
+    skies.w.paused = stage.now == .Pause;
+    mixer.set_paused(stage.now == .Pause);
     skies.update(dt, cam, underwater, sfx.exposed);
     skies.w.render(cam, skies.parts);
-    draw_hud();
+    if (stage.shows(.World)) draw_hud();
+    draw_menu();
+    stage.draw();
     present();
     return true;
 }
 
 void shutdown() {
-    set_captured(false);
+    input.set_relative_mouse(false);
     sfx.shutdown();
     skies.w.free();
     world.free_all_meshes();
     if (painter != null) painter.close();
     free_looks();
-    if (hud_font != null) free_font(hud_font);
 }

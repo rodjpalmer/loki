@@ -103,8 +103,14 @@ test "a key that is held repeats, and what is off is left out" {
     int moves = 0;
     for (int i = 0; i < 50; i++) { m.update(0.02); if (m.moved) moves++; }      // a second
     assert(moves >= 6 && moves <= 8, format("{}", moves));
-    for (scene.Entry e : m.entries) e.off = true;
+    m.open();                                           // it is still down since before the menu came
+    for (int i = 0; i < 50; i++) { m.update(0.02); assert(!m.moved); }
     held = 0;
+    m.update(0.02);
+    int was = m.at;
+    press(m, .Down);
+    assert(m.at != was);
+    for (scene.Entry e : m.entries) e.off = true;
     m.open();
     assert(m.at == -1 && press(m, .Return) == "" && press(m, .Down) == "");
 }

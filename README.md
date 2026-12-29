@@ -88,7 +88,7 @@ std/              the std collection: strings, slices, path, set, queue, signal,
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
-examples/sdl/     SDL3 dodge game, with the smallest SDL host to copy when embedding
+examples/sdl/     SDL3 dodge game with a title, a pause and a list of the best, and the smallest SDL host to copy when embedding
 examples/hello/    a console script (main) with a local module and std imports
 examples/files/   lists, writes and deletes files through loki:fs
 examples/chat/    a chat server and its clients, over loki:net
@@ -101,9 +101,9 @@ examples/csg/     a TrenchBroom level to walk through, with a monument of joined
 examples/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
-examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom, while the sun goes down
+examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, best times, shadows and bloom, while the sun goes down
 examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
-examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny
+examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
@@ -112,7 +112,7 @@ examples/sprites/  monsters, ships and items as pixel art that std:sprites makes
 examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
 examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
-examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture is generated)
+examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
 examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
