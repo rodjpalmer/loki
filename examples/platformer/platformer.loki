@@ -1,4 +1,4 @@
-// platformer.loki - run, jump and shoot through four levels, drawn from plain shapes.
+// platformer.loki - run, jump and shoot through four levels, without any image files.
 //
 //   loki examples/platformer/platformer.loki
 //
@@ -12,12 +12,14 @@
 import "std:actions";
 import "std:camera2d";
 import "std:physics2d";
+import "std:sprites";
 import "std:vec2";
 import "sdl:gamepad";
+import "sdl:textures";
 import "play.loki";
 import "levels.loki";
 
-const float VIEW = 200;         // how much of the world is seen, from top to bottom
+const float VIEW = 180;         // how much of the world is seen, from top to bottom
 
 struct Look { int[] high, low, far, near, ground, top; }
 Look[] LOOKS = [
@@ -27,12 +29,42 @@ Look[] LOOKS = [
     Look{.high = [34, 26, 66], .low = [136, 74, 122], .far = [74, 48, 100], .near = [54, 36, 80], .ground = [92, 84, 118], .top = [168, 156, 196]},
 ];
 
+// The hero, looking right: standing, two steps, and in the air
+int[] CLOTHES = [sprites.INK, 0xd63e3e, 0xfad0a8, 0x307ad6, 0x2c3462, 0x8088a0, 0xf2b632, 0x6c4630];
+string[] ABOVE = [
+    "...1111.....",
+    "..111111....",
+    "..1111111...",
+    "...22222....",
+    "...22202....",
+    "...22222....",
+    "..666666....",
+    "..333333....",
+    "..3333255555",
+    "..333333....",
+    "..333333....",
+];
+string[][] LEGS = [
+    ["..444444....", "..44..44....", "..77..77...."],
+    ["..444444....", ".444..444...", ".77....77..."],
+    ["..444444....", "...4444.....", "...7777....."],
+    ["..4444444...", ".444...44...", ".77........."],
+];
+// The places in the sheet: the steps of the hero, a coin, a heart, then for each level its
+// walker, flyer and turret, each also in white
+const int COIN = 4;
+const int HEART = 5;
+const int FOES = 6;
+int[][] SEEDS = [[9, 6, 8], [13, 5, 3], [2, 1, 9], [20, 18, 13]];
+
 class Bit { vec2.Vec2 at, vel; float left, size; int[] color; }
 
 Event ev = {};
 actions.Map does;
 play.Game g;
 Bit[] bits = [];
+sprites.Part[] parts = [];
+Texture pictures;
 camera2d.Camera cam;
 camera2d.View v;                // of this frame: from the world to the screen
 float clock;
@@ -60,8 +92,30 @@ bool! init() {
     does.button("again", .Back);
     does.keys("pause", [.P]);
     does.button("pause", .Start);
+    try paint();
     g = play.game();
     begin(0);
+    return true;
+}
+
+bool! paint() {
+    sprites.Sprite[] all = [];
+    for (string[] legs : LEGS) {
+        string[] rows = [];
+        for (string r : ABOVE) rows.push(r);
+        for (string r : legs) rows.push(r);
+        all.push(sprites.text(rows, CLOTHES).shaded(0.22).outlined());
+    }
+    all.push(sprites.item(.Coin, 0, 11));
+    all.push(sprites.item(.Heart, 0, 14));
+    for (int[] seeds : SEEDS) {
+        sprites.Sprite[] three = [sprites.monster_of(.Walker, seeds[0]), sprites.monster_of(.Flyer, seeds[1]), sprites.monster_of(.Crawler, seeds[2])];
+        for (sprites.Sprite s : three) { all.push(s); all.push(s.silhouette()); }
+    }
+    sprites.Sheet s = sprites.sheet(all);
+    parts = s.parts;
+    pictures = try textures.of(s.image);
+    smooth_texture(pictures, false);
     return true;
 }
 
@@ -163,6 +217,12 @@ void put(float x, float y, float w, float h) {
     physics2d.Box b = v.box(physics2d.box(x, y, w, h));
     fill_rect(b.x, b.y, b.w, b.h);
 }
+// A picture by the middle of its feet. The outline goes a little into the ground.
+void picture(int i, float x, float foot, bool left = false, float wide = 1, float tall = 1) {
+    sprites.Part p = parts[i];
+    physics2d.Box b = v.box(physics2d.box(x - p.w * wide / 2, foot + 1 - p.h * tall, p.w * wide, p.h * tall));
+    draw_texture_ex(pictures, p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h, 0, left);
+}
 void dot(float x, float y, float r) {
     vec2.Vec2 p = v.to_screen(vec2.of(x, y));
     fill_circle(p.x, p.y, r * v.scale);
@@ -234,13 +294,9 @@ void draw_tiles() {
             case 'o':
                 float turn = abs(cos(clock * 3 + x * 0.4));
                 float up = sin(clock * 2.5 + x) * 1.2;
-                set_color(255, 206, 60, 255);
-                put(sx + 8 - 4 * turn - 0.5, sy + 4 + up, 8 * turn + 1, 9);
-                set_color(255, 244, 180, 255);
-                put(sx + 8 - 1.5 * turn, sy + 6 + up, 3 * turn, 5);
+                picture(COIN, sx + 8, sy + 13 + up, false, max(turn, 0.15));
             case '+':
-                set_color(255, 96, 122, 255);
-                put(sx + 6, sy + 3, 4, 11); put(sx + 2.5, sy + 6.5, 11, 4);
+                picture(HEART, sx + 8, sy + 14 + sin(clock * 3) * 1.5);
             case 'C':
                 bool here = abs(g.checkpoint.x - sx - 8) < 1 && abs(g.checkpoint.y - sy - 16) < 1;
                 set_color(230, 230, 240, 255);
@@ -279,65 +335,33 @@ void draw_things(float a) {
 }
 
 void draw_enemy(play.Enemy e, vec2.Vec2 p) {
-    bool white = e.flash > 0;
+    int i = FOES + g.level * 6 + int(e.kind) * 2 + (e.flash > 0 ? 1 : 0);
+    float foot = p.y + e.body.box.h / 2;
     switch (e.kind) {
-        case .Walker:
-            if (white) set_color(255, 255, 255, 255); else set_color(196, 70, 130, 255);
-            float step = sin(clock * 10 + e.home.x) * 1.5;
-            put(p.x - 7, p.y - 6, 14, 9);
-            put(p.x - 6, p.y + 3, 4, 3 - max(step, 0)); put(p.x + 2, p.y + 3, 4, 3 + min(step, 0));
-        case .Flyer:
-            if (white) set_color(255, 255, 255, 255); else set_color(126, 84, 206, 255);
-            float flap = sin(clock * 18) * 4;
-            put(p.x - 4, p.y - 4, 8, 8);
-            put(p.x - 10, p.y - 2 - flap / 2, 6, 3); put(p.x + 4, p.y - 2 - flap / 2, 6, 3);
-        case .Turret:
-            if (white) set_color(255, 255, 255, 255); else set_color(188, 72, 58, 255);
-            put(p.x - 7, p.y - 2, 14, 9);
-            dot(p.x, p.y - 2, 5);
-            set_color(70, 44, 52, 255);
-            put(e.face > 0 ? p.x + 3 : p.x - 11, p.y - 3, 8, 3);
+        case .Walker: picture(i, p.x, foot, false, 1, 1 + sin(clock * 10 + e.home.x) * 0.06);
+        case .Flyer:  picture(i, p.x, foot + 3, false, 1 - sin(clock * 18) * 0.08, 1 + sin(clock * 18) * 0.12);
+        case .Turret: picture(i, p.x, foot, false, 1, e.reload < 0.3 ? 0.85 : 1.0);     // ducks before it spits
     }
-    set_color(255, 255, 255, 255);
-    put(p.x + e.face * 3 - 1.5, p.y - 4, 3, 3);
-    set_color(30, 20, 40, 255);
-    put(p.x + e.face * 3.6 - 0.7, p.y - 3.4, 1.5, 2);
 }
 
 void draw_hero(vec2.Vec2 p) {
     play.Hero h = g.hero;
     if (h.safe > 0 && int(clock * 16) % 2 == 0) return;
-    float f = h.face;
-    float stretch = clamp(h.body.vel.y / 320, -1, 1);       // longer when it is fast up or down
-    float tall = 14 + abs(stretch) * 2;
-    float wide = 10 - abs(stretch) * 1.5;
-    float top = p.y + 7 - tall;
-    float swing = h.body.ground ? sin(h.ran * 0.28) * 3 : 2.0;
-    set_color(38, 44, 84, 255);                             // legs
-    put(p.x - 3.5 + swing, p.y + 3, 3, 4); put(p.x + 0.5 - swing, p.y + 3, 3, 4);
-    set_color(48, 122, 214, 255);                           // coat
-    put(p.x - wide / 2, top + 5, wide, tall - 8);
-    set_color(250, 208, 168, 255);                          // head
-    put(p.x - wide / 2 + 0.5, top, wide - 1, 6);
-    set_color(214, 62, 62, 255);                            // hat, and a scarf in the wind
-    put(p.x - wide / 2, top - 1, wide, 2.5);
-    put(p.x - f * (wide / 2 + 2) - 2, top + 5 + sin(clock * 12), 4, 1.6);
-    set_color(30, 24, 40, 255);
-    put(p.x + f * 2.4 - 0.7, top + 2.5, 1.5, 2);
-    set_color(70, 74, 92, 255);                             // what it shoots with
-    float kick = h.reload > 0.14 ? 2.0 : 0.0;
-    put(f > 0 ? p.x + 3 - kick : p.x - 9 + kick, p.y + 0.5, 6, 2.4);
+    int step = !h.body.ground ? 3 : abs(h.body.vel.x) > 12 ? [1, 0, 2, 0][int(h.ran / 7) % 4] : 0;
+    float stretch = min(abs(h.body.vel.y) / 320, 1);        // longer when it is fast up or down
+    float kick = h.reload > 0.14 ? 1.0 : 0.0;
+    picture(step, p.x + h.face * (1 - kick), p.y + 7, h.face < 0, 1 - stretch * 0.1, 1 + stretch * 0.1);
 }
 
 void draw_front() {
     float w = window_width();
     float h = window_height();
     for (int i = 0; i < 3; i++) {
-        if (i < g.hero.hp) set_color(255, 86, 110, 255); else set_color(0, 0, 0, 90);
-        float x = 24 + i * 34;
-        fill_circle(x, 26, 8); fill_circle(x + 13, 26, 8);
-        fill_triangle(x - 7, 30, x + 20, 30, x + 6.5, 44);
+        sprites.Part p = parts[HEART];
+        tint_texture(pictures, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 0, i < g.hero.hp ? 255 : 90);
+        draw_texture_ex(pictures, p.x, p.y, p.w, p.h, 16 + i * 38, 12, p.w * 2.5, p.h * 2.5, 0, false);
     }
+    tint_texture(pictures, 255, 255, 255, 255);
     words(format("coins {}/{}", g.coins, g.all_coins), 140, 20, 2.5, [255, 226, 110]);
     string time = format("{:.1f}", g.clock);
     words(time, w - 24 - time.len * 20, 20, 2.5, [255, 255, 255]);

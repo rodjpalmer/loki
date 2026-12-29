@@ -19,6 +19,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
 | [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
+| [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
@@ -634,6 +635,47 @@ What part of a 2D world is on the screen. How to use it: [HOWTO — 2D games](..
 | `Box box(Box b)` | on the screen, in whole pixels: no lines between tiles |
 | `Box seen()`, `bool sees(Box b)` | the part of the world that shows |
 | `float x`, `y`, `scale`, `w`, `h` | where 0, 0 of the world is, and pixels for each unit |
+
+## `std:sprites`
+
+```c
+import "std:sprites";
+```
+
+Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprites.md). Example: `examples/sprites`. It needs no window; [`textures.of(s.image())`](sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
+
+| Signature | Notes |
+|---|---|
+| `Sprite text(string[] rows, int[] palette = PICO8)` | a character for each cell: `0`-`9`, `a`-`z` are places in the palette, all else is clear |
+| `Sprite blank(int w, int h)` | to draw into |
+| `Sprite monster(int seed, int size = 16)`, `monster_of(Monster kind, int seed, int size = 16)` | `Blob`, `Walker`, `Flyer`, `Crawler`, `Ghost` |
+| `Sprite ship(int seed, int size = 16)` | from above, its nose up |
+| `Sprite item(Item kind, int seed = 0, int size = 16)` | `Sword`, `Axe`, `Staff`, `Shield`, `Potion`, `Key`, `Gem`, `Ring`, `Coin`, `Heart`, `Scroll`, `Bomb`, `Star`, `Chest`, `Apple`, `Mushroom` |
+| `Sheet sheet(Sprite[] all, int wide = 256)` | all in one picture: `image`, and `parts` with `x`, `y`, `w`, `h` in the same order |
+
+| `Sprite` | Notes |
+|---|---|
+| `texture.Image image()`, `string[] rows()` | a picture; as `text` reads it |
+| `int w`, `h`, `int[] cells`, `colors` | row by row, each a place in `colors` or `CLEAR` |
+| `int[] flat` | colours that `shaded` leaves alone |
+| `int color_at(int x, int y)`, `bool clear_at(x, y)`, `int at(x, y)` | `CLEAR` outside too |
+
+| Draws into it | Notes |
+|---|---|
+| `void dot(int x, int y, int color)`, `over(x, y, color)` | `over`: only where something is. `CLEAR` rubs out |
+| `void box(int x, int y, int bw, int bh, int color)`, `ellipse(cx, cy, rx, ry, color)`, `line(x1, y1, x2, y2, color, int thick = 1)`, `triangle(x1, y1, x2, y2, x3, y3, color)` | |
+| `void stamp(Sprite s, int x, int y)`, `mirror()` | another one on top; the left half again on the right |
+
+| Returns a new one | Notes |
+|---|---|
+| `Sprite shaded(float strength = 0.3, int depth = 0)` | light from the upper left. `depth`: cells from the edge to the plain colour, 0 by its size |
+| `Sprite outlined(int color = INK)` | 2 wider and higher. With `CLEAR`, a dark tone of what is next to it |
+| `Sprite flipped()`, `upended()`, `turned()` | left and right, top and bottom, a quarter clockwise |
+| `Sprite scaled(int by)`, `padded(int by)`, `moved(int dx, int dy)`, `copy()` | |
+| `Sprite swapped(int from, int to)`, `with_palette(int[] palette)`, `limited(int[] palette)` | one colour; all, place by place; each to the nearest one |
+| `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(fn(int) -> int f)` | all hues turned, 0 to 1; one colour; your own |
+
+`PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
 ## `std:shiny`
 

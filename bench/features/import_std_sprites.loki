@@ -1,0 +1,18 @@
+// Modules: pixel art from text and from seeds: `std:sprites`
+import "std:sprites";
+import "loki:texture";
+int probe() {
+    sprites.Sprite s = sprites.text([".8.", "888"]).shaded().outlined();
+    if (s.w != 5 || s.h != 4 || s.color_at(2, 0) != sprites.INK) return 1;
+    sprites.Sprite m = sprites.monster(42, 16);
+    texture.Image i = m.flipped().image();
+    if (i.w != 16 || i.rgba.len != 1024) return 2;
+    // the same on every implementation
+    int sum = 0;
+    for (sprites.Sprite p : [m, sprites.ship(3), sprites.item(.Sword, 1), sprites.item(.Potion, 2)])
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) sum = (sum * 31 + p.color_at(x, y) + 1) % 1000003;
+    print(sum);
+    return sprites.sheet([s, m]).parts.len == 2 ? 0 : 3;
+}
+
+int main() { return probe(); }

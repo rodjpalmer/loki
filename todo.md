@@ -14,9 +14,8 @@ For all steps:
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
-`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d` and `std:camera2d`; its shapes and particles are its own, and it is silent. These replace them, in this order.
+`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d` and `std:sprites`; its particles are its own, and it is silent. These replace them, in this order.
 
-- [ ] `std:sprites`, first part: sprites from string grids (as in PICO-8) and symmetric ships, monsters and items by seed, with outlines, shading and palette swaps; returns `texture.Image` (no SDL dependency).
 - [ ] `std:sfx`: arcade sounds in one call (`jump`, `laser`, `coin`, `hit`, `explosion`, `powerup`, `blip`, `footstep`) on `loki:audio`, each varied slightly by seed, with per-sound cooldown / voice capping so rapid hits don't clip. Plays on the tracks that `std:mixer` keeps for it (`mixer.POOL`).
 - [ ] `std:particles2d`: bursts, trails and rings, with colour and size over their life, gravity and drag.
 

@@ -1,0 +1,690 @@
+// std:sprites - pixel art without image files: from text, drawn by code, or made up from a seed.
+//
+//     import "std:sprites";
+//     import "sdl:textures";
+//     sprites.Sprite heart = sprites.text([
+//         ".88.88.",
+//         "8788888",                      // 0 to f: a colour of the palette, as in PICO-8
+//         "8888888",
+//         ".88888.",
+//         "..888..",
+//         "...8...",
+//     ]).shaded().outlined();
+//     sprites.Sprite foe = sprites.monster(42);           // another number, another monster
+//     Texture t = try textures.of(foe.image());
+//     smooth_texture(t, false);                           // or it is blurred when it is drawn larger
+//     draw_texture(t, 100, 100, foe.w * 4, foe.h * 4);
+//
+// A Sprite is a grid of numbers, and a palette that says which colours they are. What changes the
+// whole of it (shaded, outlined, flipped...) returns a new one and leaves the old one alone, so
+// they can be chained. Nothing here needs a window.
+
+import "loki:math";
+import "loki:texture";
+
+const int CLEAR = -1;                   // nothing there
+const int INK = 0x1a1626;               // for outlines: almost black
+
+const int[] PICO8 = [0x000000, 0x1d2b53, 0x7e2553, 0x008751, 0xab5236, 0x5f574f, 0xc2c3c7, 0xfff1e8,
+                     0xff004d, 0xffa300, 0xffec27, 0x00e436, 0x29adff, 0x83769c, 0xff77a8, 0xffccaa];
+const int[] SWEETIE = [0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57, 0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+                       0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7, 0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57];
+const int[] POCKET = [0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f];
+
+class Sprite {
+    int w, h;
+    int[] cells;                        // row by row: a place in `colors`, or CLEAR
+    int[] colors;                       // 0xRRGGBB
+    int[] flat;                         // colours that shaded() leaves alone: eyes, lights
+
+    int at(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : CLEAR; }
+    bool clear_at(int x, int y) { return at(x, y) == CLEAR; }
+    int color_at(int x, int y) { int c = at(x, y); return c == CLEAR ? CLEAR : colors[c]; }
+
+    // --- drawing into it, with colours as 0xRRGGBB. CLEAR rubs out ---
+
+    // The number of a colour, new if it has to be
+    int ink(int color) {
+        if (color == CLEAR) return CLEAR;
+        for (int i, int c : colors) if (c == color) return i;
+        colors.push(color);
+        return colors.len - 1;
+    }
+    void dot(int x, int y, int color) { if (x >= 0 && y >= 0 && x < w && y < h) cells[y * w + x] = ink(color); }
+    // Only where something is already: spots, stripes, eyes
+    void over(int x, int y, int color) { if (!clear_at(x, y)) cells[y * w + x] = ink(color); }
+    void box(int x, int y, int bw, int bh, int color) {
+        for (int j = y; j < y + bh; j++) for (int i = x; i < x + bw; i++) dot(i, j, color);
+    }
+    // The middle may lie between two cells: 7.5 is right for one that is 16 wide.
+    void ellipse(float cx, float cy, float rx, float ry, int color) {
+        for (int j = int(floor(cy - ry)); j <= int(ceil(cy + ry)); j++) for (int i = int(floor(cx - rx)); i <= int(ceil(cx + rx)); i++) {
+            float dx = (i - cx) / (rx + 0.2);
+            float dy = (j - cy) / (ry + 0.2);
+            if (dx * dx + dy * dy <= 1) dot(i, j, color);
+        }
+    }
+    void line(float x1, float y1, float x2, float y2, int color, int thick = 1) {
+        int steps = imax(int(ceil(max(abs(x2 - x1), abs(y2 - y1)))), 1);
+        for (int i = 0; i <= steps; i++) {
+            float t = float(i) / steps;
+            box(int(round(lerp(x1, x2, t) - (thick - 1) / 2.0)), int(round(lerp(y1, y2, t) - (thick - 1) / 2.0)), thick, thick, color);
+        }
+    }
+    void triangle(float x1, float y1, float x2, float y2, float x3, float y3, int color) {
+        for (int j = int(floor(min(y1, min(y2, y3)))); j <= int(ceil(max(y1, max(y2, y3)))); j++)
+            for (int i = int(floor(min(x1, min(x2, x3)))); i <= int(ceil(max(x1, max(x2, x3)))); i++) {
+                float a = side(x1, y1, x2, y2, i, j);
+                float b = side(x2, y2, x3, y3, i, j);
+                float c = side(x3, y3, x1, y1, i, j);
+                if (a >= 0 && b >= 0 && c >= 0 || a <= 0 && b <= 0 && c <= 0) dot(i, j, color);
+            }
+    }
+    // Another sprite, with its own colours. What is clear in it stays as it is.
+    void stamp(Sprite s, int x, int y) {
+        for (int j = 0; j < s.h; j++) for (int i = 0; i < s.w; i++) if (!s.clear_at(i, j)) dot(x + i, y + j, s.color_at(i, j));
+    }
+    // The left half again on the right, the other way round
+    void mirror() { for (int j = 0; j < h; j++) for (int i = 0; i < w / 2; i++) cells[j * w + w - 1 - i] = cells[j * w + i]; }
+
+    // --- new ones made from it ---
+
+    Sprite copy() { return Sprite{.w = w, .h = h, .cells = same(cells), .colors = same(colors), .flat = same(flat)}; }
+
+    Sprite flipped() { return remade(w, h, fn(int x, int y) -> int { return at(w - 1 - x, y); }); }       // left and right
+    Sprite upended() { return remade(w, h, fn(int x, int y) -> int { return at(x, h - 1 - y); }); }       // top and bottom
+    Sprite turned()  { return remade(h, w, fn(int x, int y) -> int { return at(y, h - 1 - x); }); }       // a quarter, clockwise
+    Sprite scaled(int by) { return remade(w * by, h * by, fn(int x, int y) -> int { return at(x / by, y / by); }); }
+    // Room around it, or with numbers below 0 less of it
+    Sprite padded(int by) { return remade(w + by * 2, h + by * 2, fn(int x, int y) -> int { return at(x - by, y - by); }); }
+    // Moved within its size
+    Sprite moved(int dx, int dy) { return remade(w, h, fn(int x, int y) -> int { return at(x - dx, y - dy); }); }
+
+    Sprite remade(int nw, int nh, fn(int, int) -> int from) {
+        Sprite s = Sprite{.w = nw, .h = nh, .colors = same(colors), .flat = same(flat)};
+        for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) s.cells.push(from(x, y));
+        return s;
+    }
+
+    // A line around it, one cell wide: it is 2 wider and higher. Without a colour, each cell gets
+    // a dark one of what is next to it.
+    Sprite outlined(int color = INK) {
+        Sprite s = padded(1);
+        Sprite old = s.copy();
+        for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w; x++) {
+            if (!old.clear_at(x, y)) continue;
+            int near = CLEAR;
+            for (int[] d : [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (near == CLEAR) near = old.color_at(x + d[0], y + d[1]);
+            if (near != CLEAR) s.dot(x, y, color == CLEAR ? tone(near, -0.6) : color);
+        }
+        return s;
+    }
+
+    // Light from the upper left: up to five tones of each colour, the dark ones bluer.
+    // `depth`: how many cells it takes from the edge to the plain colour. 0: by its size.
+    Sprite shaded(float strength = 0.3, int depth = 0) {
+        if (depth <= 0) depth = imax(imin(w, h) / 8, 1);
+        Sprite s = copy();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int c = color_at(x, y);
+            if (c == CLEAR || has(flat, c)) continue;
+            float light = 0;
+            for (int k = depth; k > 0; k--) {
+                float much = float(depth + 1 - k) / depth;
+                if (clear_at(x - k, y - k) || clear_at(x, y - k)) light = max(light, much);
+            }
+            float dark = 0;
+            for (int k = depth; k > 0; k--) {
+                float much = float(depth + 1 - k) / depth;
+                if (clear_at(x + k, y + k) || clear_at(x, y + k)) dark = max(dark, much);
+            }
+            float by = round((light - dark) * 2) / 2;
+            if (by != 0) s.dot(x, y, tone(c, by * strength));
+        }
+        return s;
+    }
+
+    // Other colours. These keep the shape:
+    Sprite recolored(fn(int) -> int f) {
+        Sprite s = copy();
+        for (int i, int c : colors) s.colors[i] = f(c);
+        for (int i, int c : flat) s.flat[i] = f(c);
+        return s;
+    }
+    Sprite swapped(int from, int to) { return recolored(fn(int c) -> int { return c == from ? to : c; }); }
+    Sprite with_palette(int[] palette) {        // place by place: for sprites from text
+        Sprite s = copy();
+        for (int i = 0; i < imin(palette.len, s.colors.len); i++) s.colors[i] = palette[i];
+        return s;
+    }
+    Sprite dyed(float turn) { return recolored(fn(int c) -> int { return hue_turned(c, turn); }); }    // 0.5: the opposite colours
+    Sprite limited(int[] palette) { return recolored(fn(int c) -> int { return nearest(palette, c); }); }
+    Sprite silhouette(int color = 0xffffff) { return recolored(fn(int c) -> int { return color; }); }  // for a flash when it is hit
+
+    // --- out of it ---
+
+    texture.Image image() {
+        u8[] out = make(u8[], w * h * 4);
+        put_into(out, w, 0, 0);
+        return texture.Image{.w = w, .h = h, .rgba = binary(out)};
+    }
+    void put_into(u8[] out, int wide, int px, int py) {
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int c = cells[y * w + x];
+            if (c == CLEAR) continue;
+            int rgb = colors[c];
+            int to = ((py + y) * wide + px + x) * 4;
+            out[to] = u8((rgb >> 16) & 255);
+            out[to + 1] = u8((rgb >> 8) & 255);
+            out[to + 2] = u8(rgb & 255);
+            out[to + 3] = 255;
+        }
+    }
+    // As text() reads it, for those with up to 36 colours
+    string[] rows() {
+        string[] out = [];
+        for (int y = 0; y < h; y++) {
+            string r = "";
+            for (int x = 0; x < w; x++) { int c = at(x, y); r += c == CLEAR ? "." : DIGITS[c:c + 1]; }
+            out.push(r);
+        }
+        return out;
+    }
+}
+
+const string DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+Sprite blank(int w, int h) {
+    Sprite s = Sprite{.w = w, .h = h};
+    for (int i = 0; i < w * h; i++) s.cells.push(CLEAR);
+    return s;
+}
+
+// A row of text for each row of cells: 0-9 and a-z are places in the palette, all else is clear.
+Sprite text(string[] rows, int[] palette = PICO8) {
+    int w = 0;
+    for (string r : rows) w = imax(w, r.len);
+    Sprite s = blank(w, rows.len);
+    s.colors = same(palette);
+    for (int y, string r : rows) for (int x = 0; x < r.len; x++) {
+        int c = str_find(DIGITS, r[x:x + 1]);
+        assert(c < palette.len, "the palette has no colour " + r[x:x + 1]);
+        s.cells[y * w + x] = c;
+    }
+    return s;
+}
+
+// --- many in one picture ----------------------------------------------------------------------
+
+struct Part { int x, y, w, h; }
+
+// Drawing from one texture is faster than from many:
+//     sprites.Part p = all.parts[3];
+//     draw_texture_ex(tex, p.x, p.y, p.w, p.h, x, y, p.w * 4, p.h * 4, 0, looks_left);
+class Sheet {
+    texture.Image image;
+    Part[] parts;                       // in the order of the sprites
+}
+Sheet sheet(Sprite[] all, int wide = 256) {
+    Sheet s = Sheet{.parts = []};
+    for (Sprite p : all) wide = imax(wide, p.w + 2);
+    int x = 1; int y = 1; int row = 0;
+    for (Sprite p : all) {
+        if (x + p.w + 1 > wide) { x = 1; y += row + 1; row = 0; }
+        s.parts.push(Part{x, y, p.w, p.h});
+        x += p.w + 1;
+        row = imax(row, p.h);
+    }
+    int high = y + row + 1;
+    u8[] out = make(u8[], wide * high * 4);
+    for (int i, Sprite p : all) p.put_into(out, wide, s.parts[i].x, s.parts[i].y);
+    s.image = texture.Image{.w = wide, .h = high, .rgba = binary(out)};
+    return s;
+}
+
+// --- colours ------------------------------------------------------------------------------------
+
+// h, s and v from 0 to 1. A hue goes round: 0 red, 0.33 green, 0.67 blue.
+int hsv(float h, float s, float v) {
+    return (hsv_part(5, h, s, v) << 16) | (hsv_part(3, h, s, v) << 8) | hsv_part(1, h, s, v);
+}
+int hsv_part(float n, float h, float s, float v) {
+    float k = wrap(n + h * 6, 0, 6);
+    return int(round((v - v * s * clamp(min(k, 4 - k), 0, 1)) * 255));
+}
+float[] to_hsv(int color) {
+    float r = ((color >> 16) & 255) / 255.0;
+    float g = ((color >> 8) & 255) / 255.0;
+    float b = (color & 255) / 255.0;
+    float v = max(r, max(g, b));
+    float d = v - min(r, min(g, b));
+    float h = 0;
+    if (d > 0) h = v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d;
+    return [wrap(h / 6, 0, 1), v > 0 ? d / v : 0.0, v];
+}
+int hue_turned(int color, float turn) { float[] c = to_hsv(color); return hsv(wrap(c[0] + turn, 0, 1), c[1], c[2]); }
+// Lighter and a little yellower (up to 1), or darker and bluer (down to -1)
+int tone(int color, float by) {
+    int to = by > 0 ? 0xfff6d0 : 0x14102e;
+    float t = min(abs(by), 1);
+    int out = 0;
+    for (int shift : [16, 8, 0]) {
+        float from = (color >> shift) & 255;
+        out = out | (int(round(lerp(from, (to >> shift) & 255, t))) << shift);
+    }
+    return out;
+}
+int nearest(int[] palette, int color) {
+    int best = palette[0];
+    int least = 1000000;
+    for (int p : palette) {
+        int r = ((p >> 16) & 255) - ((color >> 16) & 255);
+        int g = ((p >> 8) & 255) - ((color >> 8) & 255);
+        int b = (p & 255) - (color & 255);
+        int d = r * r * 3 + g * g * 6 + b * b;          // as the eye sees them
+        if (d < least) { least = d; best = p; }
+    }
+    return best;
+}
+
+int[] same(int[] a) { int[] out = []; for (int v : a) out.push(v); return out; }
+bool has(int[] a, int v) { for (int x : a) if (x == v) return true; return false; }
+float side(float ax, float ay, float bx, float by, float x, float y) { return (bx - ax) * (y - ay) - (by - ay) * (x - ax); }
+
+// --- made up from a seed ------------------------------------------------------------------------
+
+const int WHITE = 0xf6f4ee;
+const int BONE = 0xe6d8b8;
+const int STEEL = 0xaab4c4;
+const int GOLD = 0xf2b632;
+const int WOOD = 0x9a6238;
+const int GLASS = 0x62d0f2;
+
+// Its first numbers are alike for seeds that are next to each other
+math.Rng dice(int seed, int salt) {
+    math.Rng r = math.rng(seed * 7919 + salt * 104729 + 17);
+    for (int i = 0; i < 4; i++) r.next_u63();
+    return r;
+}
+bool chance(math.Rng r, float p) { return r.next_float() < p; }
+
+enum Monster { Blob, Walker, Flyer, Crawler, Ghost }
+
+// The same number, the same monster. It looks at you, and is as wide as it is high.
+Sprite monster(int seed, int size = 16) { return monster_of(Monster(dice(seed, 1).next_int(0, 4)), seed, size); }
+
+Sprite monster_of(Monster kind, int seed, int size = 16) {
+    math.Rng r = dice(seed, 2);
+    int n = size - 2;                   // the outline comes around it
+    Sprite s = blank(n, n);
+    float c = (n - 1) / 2.0;            // the middle; only the left half is drawn
+    float hue = r.next_float();
+    int skin = hsv(hue, r.next_range(0.5, 0.85), r.next_range(0.7, 0.95));
+    int other = hsv(wrap(hue + r.next_range(0.08, 0.6), 0, 1), r.next_range(0.45, 0.8), r.next_range(0.65, 0.95));
+    int dark = tone(skin, -0.35);
+    int limb = chance(r, 0.5) ? other : dark;
+    int thick = imax(int(round(n / 8.0)), 1);
+    float head = 0;                     // the middle, width and top of what has the face
+    float wide = 0;
+    float top = 0;
+
+    switch (kind) {
+        case .Blob:
+            wide = n * r.next_range(0.36, 0.48);
+            float high = n * r.next_range(0.32, 0.45);
+            s.ellipse(c, n - 1 - high * 0.8, wide, high, skin);
+            head = n - 1 - high * 0.95; top = n - 1 - high * 1.8;
+            // its foot runs out over the ground
+            for (int x = 0; x < n / 2; x++) if (chance(r, 0.6) && !s.clear_at(x, n - 3)) s.dot(x, n - 1, skin);
+        case .Walker:
+            wide = n * r.next_range(0.26, 0.38);
+            float tall = n * r.next_range(0.26, 0.34);
+            head = tall + n * 0.14; top = head - tall;
+            float hip = c - wide * r.next_range(0.45, 0.75);
+            s.line(hip, head, hip, n - 1, limb, thick);                         // legs, and feet outwards
+            s.line(hip, n - 1, hip - thick, n - 1, limb);
+            float reach = c - wide - n * r.next_range(0.06, 0.16);
+            s.line(c - wide * 0.8, head, reach, head + n * r.next_range(-0.2, 0.26), limb, thick);
+            s.ellipse(c, head, wide, tall, skin);
+        case .Flyer:
+            wide = n * r.next_range(0.18, 0.26);
+            float round_ = n * r.next_range(0.2, 0.27);
+            head = n * 0.46; top = head - round_;
+            float up = head - n * r.next_range(0.1, 0.34);
+            s.triangle(c, head - 1, 0, up, c, head + round_ * 0.8, other);      // wings, with notches
+            for (int i = 0; i < 3; i++) s.dot(int(c * (0.2 + i * 0.22)), int(round(lerp(up, head + round_ * 0.8, 0.22 + i * 0.22))), CLEAR);
+            s.line(c, head - 1, 0, up, dark);
+            s.ellipse(c, head, wide, round_, skin);
+            if (chance(r, 0.6)) s.line(c - 1, head + round_, c - 1.5, head + round_ + n * 0.14, limb);
+        case .Crawler:
+            wide = n * r.next_range(0.2, 0.27);
+            float low = n * r.next_range(0.18, 0.24);
+            head = n * r.next_range(0.5, 0.62); top = head - low;
+            int legs = n < 20 ? 2 : r.next_int(3, 4);
+            float bend = n * r.next_range(0.1, 0.3);
+            for (int i = 0; i < legs; i++) {                                    // up, out and down again
+                float knee_x = round((c - wide * 0.8) * (legs - 1 - i) / legs) + 1;
+                float knee_y = head - bend * (legs - i) / legs;
+                s.line(c - wide * 0.7, head, knee_x, knee_y, limb);
+                s.line(knee_x, knee_y, knee_x - 1, n - 1, limb);
+            }
+            if (chance(r, 0.4)) { s.ellipse(n * 0.12, head - n * 0.3, n * 0.09, n * 0.09, skin); s.line(n * 0.14, head - n * 0.2, c - wide, head, limb); }
+            s.ellipse(c, head, wide, low, skin);
+        case .Ghost:
+            wide = n * r.next_range(0.3, 0.42);
+            head = wide + n * 0.1; top = head - wide;
+            s.ellipse(c, head, wide, wide, skin);
+            s.box(int(round(c - wide)), int(head), n, n, skin);
+            int wave = r.next_int(2, 3);
+            for (int x = 0; x < n; x++) if (x % (wave * 2) < wave) { s.dot(x, n - 1, CLEAR); if (n > 20) s.dot(x, n - 2, CLEAR); }
+            if (chance(r, 0.5)) s.line(c - wide, head + n * 0.2, c - wide - n * 0.1, head + n * 0.08, skin, thick);
+    }
+
+    // What it has on its head
+    float brow = c - wide * 0.55;
+    switch (r.next_int(0, 4)) {
+        case 0: s.line(brow, top + n * 0.1, brow - n * 0.1, top - n * 0.08, BONE, imax(thick - 1, 1));     // horns
+                s.dot(int(round(brow - n * 0.1)), int(round(top - n * 0.14)), BONE);
+        case 1: s.line(brow + 1, top + n * 0.1, brow - n * 0.06, top - n * 0.1, dark);                     // feelers
+                s.dot(int(round(brow - n * 0.06)), int(round(top - n * 0.12)), other);
+        case 2: s.triangle(brow - n * 0.1, top - n * 0.08, brow - n * 0.04, top + n * 0.2, brow + n * 0.14, top + n * 0.1, skin);   // ears
+        case 3: for (int i = 0; i < 2; i++) s.line(c - i * 2, top + 1, c - i * 2, top - n * 0.09 + i, other);                       // a crest
+        default: ;
+    }
+
+    if (chance(r, 0.55) && kind != .Ghost) {                                     // a belly
+        int belly = tone(other, 0.35);
+        for (int y = int(head + 1); y < n; y++) for (int x = 0; x < n; x++) {
+            float dx = (x - c) / (wide * 0.6);
+            float dy = (y - head - n * 0.17) / (n * 0.15);
+            if (dx * dx + dy * dy < 1 && s.color_at(x, y) == skin) s.over(x, y, belly);
+        }
+    }
+    if (chance(r, 0.45)) for (int i = 0; i < n / 3; i++) {                       // spots
+        int x = r.next_int(0, n / 2);
+        int y = r.next_int(0, n - 1);
+        if (s.color_at(x, y) == skin) s.over(x, y, dark);
+    }
+    s.mirror();
+    s = s.shaded();
+
+    // The face. Eyes are lights: they aren't shaded
+    int big = imax(int(round(n / 14.0)), 1);
+    int pupil = chance(r, 0.2) ? 0xc01c38 : INK;
+    int look = int(round(head - n * 0.08));
+    float kind_of = r.next_float();
+    s.flat = [WHITE, pupil];
+    if (kind_of < 0.22) {                                                        // one
+        s.ellipse(c, look, big * 1.6, big * 1.6, WHITE);
+        s.box(int(floor(c - (big - 1) / 2.0)), look, n % 2 == 0 ? big + big % 2 : big, big, pupil);
+    } else {
+        int apart = imax(int(round(wide * r.next_range(0.35, 0.6))), 1);
+        int left = int(floor(c)) - apart;
+        eye(s, left, look, big, pupil);
+        if (kind_of > 0.85 && n >= 14) eye(s, imax(left - big - 1, 0), look - big - 1, big, pupil);
+    }
+    int lips = look + big * 2 + 1;
+    if (chance(r, 0.65)) {
+        int half = imax(int(wide * r.next_range(0.25, 0.6)), 1);
+        bool teeth = chance(r, 0.5);
+        for (int x = int(floor(c)) - half; x <= int(floor(c)); x++) {
+            s.over(x, lips, INK);
+            if (teeth && (int(floor(c)) - x) % 2 == 1) s.over(x, lips + 1, WHITE);
+        }
+    }
+    // the right side of the face; the light stays on the left
+    for (int y = look - big * 3; y <= lips + 1; y++) for (int x = 0; x < n / 2; x++) {
+        int k = s.color_at(x, y);
+        if (k == WHITE || k == pupil || k == INK) s.dot(n - 1 - x, y, k);
+    }
+    return s.outlined();
+}
+void eye(Sprite s, int x, int y, int big, int pupil) {
+    s.box(x, y - big, big + 1, big * 2, WHITE);
+    s.box(x + 1, y, big, big, pupil);
+}
+
+// A ship from above, its nose up. turned() points it to the right.
+Sprite ship(int seed, int size = 16) {
+    math.Rng r = dice(seed, 3);
+    int n = size - 2;
+    Sprite s = blank(n, n);
+    float c = (n - 1) / 2.0;
+    float hue = r.next_float();
+    int hull = chance(r, 0.35) ? tone(STEEL, r.next_range(-0.2, 0.3)) : hsv(hue, r.next_range(0.25, 0.8), r.next_range(0.65, 0.95));
+    int wing = hsv(wrap(hue + r.next_range(0.1, 0.6), 0, 1), r.next_range(0.5, 0.85), r.next_range(0.6, 0.9));
+    int metal = 0x6c7488;
+    float nose = n * r.next_range(0.0, 0.08);
+    float body = n * r.next_range(0.1, 0.19);
+    float tail = n * r.next_range(0.06, 0.17);
+
+    // wings: from the hull outwards, each column a little further back
+    float from = n * r.next_range(0.3, 0.55);
+    float span = n * r.next_range(0.3, 0.5);
+    float back = r.next_range(-0.3, 1.1);
+    float chord = n * r.next_range(0.2, 0.4);
+    float narrows = r.next_range(0.2, 0.9);
+    for (int x = int(ceil(c - span)); x < n / 2; x++) {
+        float d = c - x;
+        float y1 = from + d * back;
+        float y2 = y1 + chord * (1 - d / span * narrows);
+        for (int y = int(round(y1)); y <= int(round(y2)); y++) s.dot(imax(x, 0), imin(y, n - 1), wing);
+    }
+    float tip_x = max(ceil(c - span), 0);
+    float tip_y = min(from + (c - tip_x) * back, n - 2);
+    if (chance(r, 0.6)) s.line(tip_x, tip_y - n * r.next_range(0.05, 0.25), tip_x, tip_y + n * 0.14, metal);        // guns
+    if (chance(r, 0.5)) {                                                                                            // fins
+        float fin = n * r.next_range(0.14, 0.28);
+        s.triangle(c, n * 0.72, c - fin, n - 1, c, n - 1, tone(wing, -0.2));
+    }
+    // engines behind
+    int nozzles = r.next_int(1, 2);
+    for (int i = 0; i < nozzles; i++) s.box(int(floor(c - (i == 0 && nozzles == 1 ? 1.0 : 1.0 + i * n * 0.13))), n - 2 - i, nozzles == 1 ? 2 : imax(n / 12, 1), 2, metal);
+    // the hull, on top of the wings
+    for (int y = 0; y < n - 1; y++) {
+        float t = float(y) / (n - 1);
+        float half = t < 0.45 ? lerp(nose, body, math.smoothstep(0, 0.45, t)) : lerp(body, tail, (t - 0.45) / 0.55);
+        for (int x = int(round(c - half)); x < (n + 1) / 2; x++) s.dot(x, y, hull);
+    }
+    if (chance(r, 0.6)) { int band = int(n * r.next_range(0.6, 0.8)); for (int x = 0; x < n / 2; x++) if (s.color_at(x, band) == hull) s.over(x, band, wing); }
+    if (chance(r, 0.4)) for (int y = 0; y < n / 5; y++) for (int x = 0; x < n / 2; x++) if (s.color_at(x, y) == hull) s.over(x, y, wing);
+    s.mirror();
+    s = s.shaded();
+
+    float pane = n * r.next_range(0.26, 0.42);
+    float long = n * r.next_range(0.07, 0.13);
+    s.ellipse(c, pane, max(body * 0.45, 0.6), long, GLASS);
+    s.over(int(floor(c)), int(round(pane - long + 0.5)), WHITE);
+    return s.outlined();
+}
+
+enum Item { Sword, Axe, Staff, Shield, Potion, Key, Gem, Ring, Coin, Heart, Scroll, Bomb, Star, Chest, Apple, Mushroom }
+
+// Something to pick up. The same kind looks different with every seed.
+Sprite item(Item kind, int seed = 0, int size = 16) {
+    math.Rng r = dice(seed, 4);
+    int n = size - 2;
+    Sprite s = blank(n, n);
+    float c = (n - 1) / 2.0;
+    float u = n / 14.0;                 // it is thought out for 16: this is one cell of that
+    float hue = r.next_float();
+    int color = hsv(hue, r.next_range(0.65, 0.9), r.next_range(0.75, 0.95));
+    int metal = chance(r, 0.3) ? GOLD : tone(STEEL, r.next_range(-0.1, 0.35));
+    int wood = tone(WOOD, r.next_range(-0.3, 0.15));
+    int one = imax(int(round(u)), 1);
+
+    switch (kind) {
+        case .Sword:
+            float hilt = u * r.next_range(3, 4.5);
+            s.line(hilt, n - 1 - hilt, n - 1 - u, u, metal, one + (chance(r, 0.5) ? one : 0) + 1);
+            s.dot(n - 1, 0, metal);
+            float guard = u * r.next_range(2, 3.2);
+            s.line(hilt - guard * 0.6, n - 1 - hilt - guard * 0.9, hilt + guard * 0.9, n - 1 - hilt + guard * 0.6, GOLD, one);
+            s.line(u, n - 1 - u, hilt - 1, n - hilt, wood, one);
+            s.ellipse(u * 0.6, n - 1 - u * 0.6, u * 0.6, u * 0.6, color);
+        case .Axe:
+            s.line(u, n - 1 - u, n - 1 - u * 3, u * 3, wood, one + 1);
+            float blade = u * r.next_range(4.6, 6);
+            float open = r.next_range(0.5, 0.75);                               // a slice of a circle, on one side or both
+            bool both = chance(r, 0.35);
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+                float dx = x - (n - 1 - u * 4);
+                float dy = y - u * 4;
+                float away = sqrt(dx * dx + dy * dy);
+                float across = (-dx - dy) / 1.4142;
+                if (both) across = abs(across);
+                if (away <= blade && across > away * open) s.dot(x, y, away > blade - one * 1.2 ? tone(metal, 0.4) : metal);
+            }
+            s.line(u, n - 1 - u, n - 1 - u * 2.4, u * 2.4, wood, one + 1);
+        case .Staff:
+            s.line(u, n - 1 - u, n - 1 - u * 4.5, u * 4.5, wood, one + 1);
+            s.line(n - 1 - u * 7.4, u * 4.4, n - 1 - u * 4.4, u * 7.4, GOLD, one);      // a fork that holds a ball
+            s.line(n - 1 - u * 7.4, u * 4.4, n - 1 - u * 6, u * 1.4, GOLD, one);
+            s.line(n - 1 - u * 4.4, u * 7.4, n - 1 - u * 1.4, u * 6, GOLD, one);
+            float globe = u * r.next_range(2, 2.7);
+            s.ellipse(n - 1 - u * 2.8, u * 2.8, globe, globe, color);
+        case .Shield:
+            float point = r.next_range(0.45, 0.7);
+            for (int y = 0; y < n; y++) {
+                float t = float(y) / (n - 1);
+                float half = n * 0.42 * (t < point ? 1.0 : sqrt(max(1 - (t - point) / (1 - point), 0.02)));
+                for (int x = 0; x < n; x++) if (abs(x - c) <= half) s.dot(x, y, abs(x - c) > half - one || y < one ? metal : color);
+            }
+            int sign = tone(color, 0.7);
+            switch (r.next_int(0, 3)) {
+                case 0: s.box(int(floor(c)), 2 * one, n % 2 == 0 ? 2 : 1, n * 2 / 3, sign); s.box(3 * one, n / 3, n - 6 * one, one, sign);
+                case 1: s.ellipse(c, c - u, u * 2, u * 2, sign);
+                case 2: for (int y = one; y < n; y++) for (int x = 0; x < n / 2; x++) if (s.color_at(x, y) == color) s.over(x, y, sign);
+                default: s.triangle(c, u * 3, c - u * 3, u * 8, c + u * 3, u * 8, sign);
+            }
+        case .Potion:
+            float belly = u * r.next_range(4, 5.6);
+            float neck = u * r.next_range(0.9, 1.7);
+            int glass = 0xc8dce8;
+            if (chance(r, 0.5)) s.ellipse(c, n - 1 - belly, belly, belly, glass);
+            else s.triangle(c, u * 1.5, c - belly - u * 0.6, n - 1, c + belly + u * 0.6, n - 1, glass);
+            for (int y = 1; y < n / 2; y++) for (int x = 0; x < n; x++) if (abs(x - c) <= neck) s.dot(x, y, glass);
+            float full = n * r.next_range(0.42, 0.62);
+            for (int y = int(full); y < n - 1; y++) for (int x = 0; x < n; x++)
+                if (!s.clear_at(x - one, y) && !s.clear_at(x + one, y) && !s.clear_at(x, y + 1)) s.over(x, y, color);
+            for (int x = 0; x < n; x++) if (abs(x - c) <= neck) { s.dot(x, 0, wood); s.dot(x, one, wood); }
+            if (chance(r, 0.6)) s.over(int(c + 1), int(full + u * 2), tone(color, 0.6));
+        case .Key:
+            int brass = chance(r, 0.6) ? GOLD : metal;
+            float bow = u * r.next_range(2.6, 3.4);
+            s.line(c, bow * 2, c, n - 1, brass, one + 1);
+            s.ellipse(c, bow, bow, bow, brass);
+            s.ellipse(c, bow, bow * 0.45, bow * 0.45, chance(r, 0.4) ? color : CLEAR);
+            int teeth = r.next_int(2, 3);
+            for (int i = 0; i < teeth; i++) s.box(int(c) + one, n - 1 - i * 2 * one - (one - 1), r.next_int(2, 3) * one, one, brass);
+        case .Gem:
+            float girdle = n * r.next_range(0.28, 0.42);
+            float table = n * r.next_range(0.18, 0.32);
+            float widest = n * r.next_range(0.38, 0.5);
+            for (int y = int(u); y < n - 1; y++) {
+                float half = y < girdle ? lerp(table, widest, (y - u) / max(girdle - u, 1)) : widest * (1 - (y - girdle) / (n - 1 - girdle));
+                for (int x = 0; x < n; x++) if (abs(x - c) <= half) {
+                    // facets: each with its own light
+                    float d = (x - c) / max(half, 0.5);
+                    float light = y < girdle ? (d < -0.4 ? 0.35 : d < 0.4 ? 0.6 : 0.1) : (d < -0.35 ? 0.15 : d < 0.35 ? 0.0 : -0.3);
+                    s.dot(x, y, tone(color, light));
+                }
+            }
+            s.dot(int(c - table * 0.5), int(u + 1), WHITE);
+            return s.outlined();
+        case .Ring:
+            float hoop = u * r.next_range(3.8, 4.6);
+            s.ellipse(c, n - 1 - hoop, hoop, hoop, metal);
+            s.ellipse(c, n - 1 - hoop, hoop - one * 1.6, hoop - one * 1.6, CLEAR);
+            float stone = u * r.next_range(1.6, 2.6);
+            s.ellipse(c, n - 1 - hoop * 2 - stone * 0.3, stone, stone, color);
+        case .Coin:
+            int face = seed == 0 ? GOLD : [GOLD, 0xc8d0dc, 0xd08048][r.next_int(0, 2)];
+            s.ellipse(c, c, n * 0.46, n * 0.46, face);
+            s = s.shaded(0.4, one);
+            s.ellipse(c, c, n * 0.3, n * 0.3, tone(face, -0.12));
+            int mark = tone(face, 0.5);
+            switch (r.next_int(0, 2)) {
+                case 0: s.box(int(floor(c)), n / 3, n % 2 == 0 ? 2 : 1, n - n / 3 * 2, mark);
+                case 1: s.triangle(c, n * 0.3, c - n * 0.2, n * 0.64, c + n * 0.2, n * 0.64, mark);
+                default: s.ellipse(c, c, n * 0.13, n * 0.13, mark);
+            }
+            return s.outlined();
+        case .Heart:
+            int red = seed == 0 ? 0xe8364e : color;
+            float lobe = n * 0.25;
+            s.ellipse(c - lobe, lobe + u, lobe, lobe, red);
+            s.ellipse(c + lobe, lobe + u, lobe, lobe, red);
+            s.triangle(c - n * 0.48, lobe + u * 1.8, c + n * 0.48, lobe + u * 1.8, c, n - 1, red);
+            s = s.shaded();
+            s.ellipse(c - lobe * 1.1, lobe + u * 0.6, u * 0.8, u * 0.6, WHITE);
+            return s.outlined();
+        case .Scroll:
+            int paper = 0xf0e2bc;
+            s.box(int(u * 2), int(u), n - int(u * 4), n - int(u * 2), paper);
+            s.box(int(u), 0, n - int(u * 2), int(u * 2.4), tone(paper, -0.12));
+            s.box(int(u), n - int(u * 2.4), n - int(u * 2), int(u * 2.4), tone(paper, -0.12));
+            s = s.shaded(0.2, 1);
+            for (int y = int(u * 4); y < n - int(u * 3.4); y += one * 2) s.line(u * 3.4, y, n - 1 - u * r.next_range(3.4, 6), y, 0x8a7458);
+            s.ellipse(n - u * 4.5, n - u * 4.5, u * 1.2, u * 1.2, color);
+            return s.outlined();
+        case .Bomb:
+            int iron = chance(r, 0.6) ? 0x3c4258 : tone(color, -0.45);
+            float ball = u * r.next_range(4.6, 5.4);
+            s.ellipse(c - u * 0.8, n - 1 - ball, ball, ball, iron);
+            s.box(int(c), int(n - 1 - ball * 2 - u * 0.6), one * 3, one * 2, tone(iron, 0.2));
+            s = s.shaded(0.4);
+            s.line(c + u * 1.5, n - 1 - ball * 2 - u, c + u * 4, u, 0xc8a878, one);
+            s.dot(int(c + u * 5), int(u), 0xffe060); s.dot(int(c + u * 4), 0, 0xff8030);
+            s.ellipse(c - u * 3, n - 1 - ball * 1.5, u * 0.7, u * 0.7, WHITE);
+            return s.outlined();
+        case .Star:
+            int points = r.next_int(4, 6);
+            float inner = r.next_range(0.42, 0.55);
+            int shine = chance(r, 0.6) ? 0xffd23c : color;
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+                float dx = x - c;
+                float dy = y - c;
+                float a = wrap((atan2(dx, -dy) / TAU) * points, 0, 1);
+                float edge = n * 0.52 * lerp(1, inner, 1 - abs(a * 2 - 1));
+                if (dx * dx + dy * dy <= edge * edge) s.dot(x, y, shine);
+            }
+        case .Chest:
+            float lid = u * r.next_range(3.5, 5);
+            s.box(0, int(u * 2), n, n - int(u * 2), wood);
+            s.box(one, int(u), n - one * 2, one, wood);
+            s = s.shaded(0.25, one);
+            for (int x : [one * 2, n - one * 3]) for (int y = 0; y < n; y++) s.over(x, y, metal);
+            s.box(0, int(u * 2 + lid), n, one, tone(wood, -0.6));
+            s.box(int(c - u), int(u * 1 + lid), one * 3, one * 3, GOLD);
+            s.dot(int(c - u) + one, int(u * 1 + lid) + one, INK);
+            return s.outlined();
+        case .Apple:
+            int peel = [0xe03c3c, 0x8ccc3c, 0xf0b83c, 0xd84a6c][r.next_int(0, 3)];
+            float half = u * r.next_range(4.6, 5.6);
+            s.ellipse(c - u * 1.6, n - 1 - half, half * 0.8, half, peel);
+            s.ellipse(c + u * 1.6, n - 1 - half, half * 0.8, half, peel);
+            s = s.shaded();
+            s.line(c, n - 1 - half * 1.7, c + u, u, wood, one);
+            s.ellipse(c + u * 3, u * 1.4, u * 1.8, u * 0.9, 0x4cae4c);
+            s.ellipse(c - u * 3, n - 1 - half * 1.4, u * 0.6, u * 0.8, WHITE);
+            return s.outlined();
+        case .Mushroom:
+            int stem = 0xf0e4cc;
+            float thick = u * r.next_range(1.6, 2.8);
+            for (int y = n / 2; y < n; y++) for (int x = 0; x < n; x++) if (abs(x - c) <= thick + (y == n - 1 ? 1 : 0)) s.dot(x, y, stem);
+            float cap = n * r.next_range(0.5, 0.66);
+            Sprite hat = blank(n, n);
+            hat.ellipse(c, cap - 1, n * 0.47, cap - 1, color);
+            for (int y = int(cap); y < n; y++) for (int x = 0; x < n; x++) hat.dot(x, y, CLEAR);
+            s.stamp(hat, 0, 0);
+            s = s.shaded();
+            for (int i = 0; i < 5; i++) {
+                int x = r.next_int(1, n - 3);
+                int y = r.next_int(1, int(cap) - 2);
+                if (!hat.clear_at(x, y) && !hat.clear_at(x + 1, y + 1)) s.box(x, y, one + 1, one, 0xfff0e0);
+            }
+            return s.outlined();
+    }
+    return s.shaded().outlined();
+}

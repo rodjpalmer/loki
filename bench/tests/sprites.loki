@@ -1,0 +1,143 @@
+// std:sprites
+//   loki -test bench/tests/sprites.loki
+import "std:sprites";
+import "loki:texture";
+
+bool equal(string[] a, string[] b) {
+    if (a.len != b.len) return false;
+    for (int i, string r : a) if (r != b[i]) return false;
+    return true;
+}
+bool same(sprites.Sprite a, sprites.Sprite b) { return a.w == b.w && a.h == b.h && a.image().rgba == b.image().rgba; }
+int filled(sprites.Sprite s) { int n = 0; for (int c : s.cells) if (c != sprites.CLEAR) n++; return n; }
+
+test "from text and back" {
+    sprites.Sprite s = sprites.text(["8..", " 7a", "f"]);
+    assert(s.w == 3 && s.h == 3 && s.color_at(0, 0) == 0xff004d && s.color_at(2, 1) == 0xffec27);
+    assert(s.clear_at(1, 0) && s.clear_at(2, 2) && s.clear_at(-1, 0) && s.clear_at(0, 3));
+    assert(equal(s.rows(), ["8..", ".7a", "f.."]));
+    assert(sprites.text(["10"], [0x111111, 0x222222]).color_at(0, 0) == 0x222222, "a palette of one's own");
+}
+
+test "the picture: colours where cells are, clear elsewhere" {
+    texture.Image i = sprites.text(["8.", ".c"]).image();
+    assert(i.w == 2 && i.h == 2 && i.rgba.len == 16);
+    assert(i.color(0, 0) == 0xff004d && i.alpha(0, 0) == 255 && i.alpha(1, 0) == 0 && i.color(1, 1) == 0x29adff);
+}
+
+test "turned about" {
+    sprites.Sprite s = sprites.text(["12", "3."]);
+    assert(equal(s.flipped().rows(), ["21", ".3"]));
+    assert(equal(s.upended().rows(), ["3.", "12"]));
+    assert(equal(s.turned().rows(), ["31", ".2"]));
+    assert(equal(s.turned().turned().turned().turned().rows(), s.rows()));
+    assert(equal(s.scaled(2).rows(), ["1122", "1122", "33..", "33.."]));
+    assert(equal(s.padded(1).rows(), ["....", ".12.", ".3..", "...."]));
+    assert(equal(s.moved(1, 0).rows(), [".1", ".3"]));
+    assert(equal(s.rows(), ["12", "3."]), "it stays as it was");
+}
+
+test "drawing into it" {
+    sprites.Sprite s = sprites.blank(7, 7);
+    s.ellipse(3, 3, 3, 3, 0xff0000);
+    assert(!s.clear_at(3, 0) && !s.clear_at(0, 3) && s.clear_at(0, 0) && s.clear_at(6, 6));
+    s.over(0, 0, 0x00ff00);
+    assert(s.clear_at(0, 0), "over() only where something is");
+    s.over(3, 3, 0x00ff00);
+    assert(s.color_at(3, 3) == 0x00ff00 && s.colors.len == 2);
+    s.dot(3, 3, sprites.CLEAR); s.dot(99, 99, 1);
+    assert(s.clear_at(3, 3));
+    sprites.Sprite half = sprites.text(["12..", "3..."]);
+    half.mirror();
+    assert(equal(half.rows(), ["1221", "3..3"]));
+    sprites.Sprite t = sprites.blank(5, 5);
+    t.triangle(0, 0, 4, 0, 0, 4, 0xffffff);
+    assert(filled(t) == 15);
+    sprites.Sprite under = sprites.text(["11", "11"]);
+    under.stamp(sprites.text(["8."]), 0, 1);
+    assert(under.color_at(0, 1) == 0xff004d && under.color_at(1, 1) == 0x1d2b53);
+}
+
+test "an outline goes all around, and no further" {
+    sprites.Sprite s = sprites.text(["8"]).outlined();
+    assert(s.w == 3 && filled(s) == 5 && s.color_at(1, 0) == sprites.INK && s.color_at(1, 1) == 0xff004d);
+    int own = sprites.text(["8"]).outlined(sprites.CLEAR).color_at(1, 0);
+    assert(own != sprites.INK && own != 0xff004d && sprites.to_hsv(own)[2] < 0.7);
+}
+
+test "shading: light above, dark below, the same shape" {
+    sprites.Sprite s = sprites.blank(8, 8);
+    s.box(0, 0, 8, 8, 0x808080);
+    sprites.Sprite t = s.shaded();
+    float up = sprites.to_hsv(t.color_at(3, 0))[2];
+    float mid = sprites.to_hsv(t.color_at(3, 4))[2];
+    float low = sprites.to_hsv(t.color_at(3, 7))[2];
+    assert(up > mid && mid > low && t.color_at(3, 4) == 0x808080 && filled(t) == 64);
+    s.flat = [0x808080];
+    assert(same(s, s.shaded()), "what is flat stays");
+}
+
+test "other colours" {
+    sprites.Sprite s = sprites.text(["8c", "8."]);
+    assert(s.swapped(0xff004d, 0x123456).color_at(0, 1) == 0x123456 && s.color_at(0, 1) == 0xff004d);
+    assert(s.silhouette().color_at(1, 0) == 0xffffff && s.silhouette().clear_at(1, 1));
+    sprites.Sprite p = sprites.monster(5).limited(sprites.POCKET);
+    for (int c : p.colors) assert(sprites.has(sprites.POCKET, c));
+    assert(sprites.hue_turned(0xff0000, 1.0 / 3) == 0x00ff00 && sprites.hsv(2.0 / 3, 1, 1) == 0x0000ff);
+    for (int c : sprites.SWEETIE) {
+        float[] v = sprites.to_hsv(c);
+        assert(sprites.hsv(v[0], v[1], v[2]) == c);
+    }
+    assert(sprites.tone(0x808080, 0) == 0x808080 && sprites.tone(0x808080, 1) == 0xfff6d0);
+}
+
+test "a sheet: apart from each other, and all there" {
+    sprites.Sprite[] all = [];
+    for (int i = 0; i < 30; i++) all.push(sprites.monster(i, 10 + i % 9));
+    sprites.Sheet s = sprites.sheet(all, 64);
+    assert(s.parts.len == 30);
+    for (int i, sprites.Part p : s.parts) {
+        assert(p.x >= 1 && p.y >= 1 && p.x + p.w < s.image.w && p.y + p.h < s.image.h);
+        for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) {
+            assert((s.image.alpha(p.x + x, p.y + y) == 0) == all[i].clear_at(x, y));
+            if (!all[i].clear_at(x, y)) assert(s.image.color(p.x + x, p.y + y) == all[i].color_at(x, y));
+        }
+        for (int k = 0; k < i; k++) {
+            sprites.Part o = s.parts[k];
+            assert(p.x > o.x + o.w || o.x > p.x + p.w || p.y > o.y + o.h || o.y > p.y + p.h, "a clear line between two");
+        }
+    }
+}
+
+test "the same seed, the same sprite; another, another" {
+    assert(same(sprites.monster(7), sprites.monster(7)) && same(sprites.ship(7), sprites.ship(7)));
+    int differ = 0;
+    for (int i = 0; i < 40; i++) {
+        if (!same(sprites.monster(i), sprites.monster(i + 1))) differ++;
+        if (!same(sprites.ship(i), sprites.ship(i + 1))) differ++;
+    }
+    assert(differ == 80);
+}
+
+// Is it all of a piece, and inside its size?
+test "every size: filled, whole and with an outline" {
+    for (int size : [8, 10, 16, 17, 24, 32]) {
+        for (int i = 0; i < 12; i++) for (sprites.Sprite s : [sprites.monster(i, size), sprites.ship(i, size)]) {
+            assert(s.w == size && s.h == size);
+            assert(filled(s) > size * size / 6 && filled(s) < size * size, format("{} {}", size, i));
+        }
+        for (int k = 0; k < 16; k++) {
+            sprites.Sprite s = sprites.item(sprites.Item(k), k, size);
+            assert(s.w == size && s.h == size && filled(s) > size * size / 8, format("{} {}", sprites.Item(k), size));
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+                if ((x == 0 || y == 0 || x == size - 1 || y == size - 1) && !s.clear_at(x, y)) assert(s.color_at(x, y) == sprites.INK);
+        }
+    }
+}
+
+test "ships are the same on both sides" {
+    for (int i = 0; i < 20; i++) {
+        sprites.Sprite s = sprites.ship(i, 16);
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 8; x++) assert(s.clear_at(x, y) == s.clear_at(15 - x, y));
+    }
+}
