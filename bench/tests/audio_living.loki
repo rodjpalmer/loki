@@ -1,0 +1,199 @@
+// Motors, weather and voices of loki:audio, rendered offline.
+import "loki:audio";
+
+void setup(audio.Instrument inst) {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.stop_all();
+    audio.render_offline(60000);
+    inst.reverb = 0.0;
+    audio.throttle(0, 0.4, 0.5, 0.0);
+    audio.set_instrument(0, inst);
+}
+
+float[] listen(int frames) {
+    float[] mono;
+    float[] b = audio.render_offline(frames);
+    for (int i = 0; i < b.len; i += 2) {
+        assert(b[i] == b[i] && abs(b[i]) < 1.0, "not a sound");
+        mono.push(b[i]);
+    }
+    return mono;
+}
+
+float rms(float[] x) {
+    float s = 0;
+    for (float a : x) s += a * a;
+    return sqrt(s / float(x.len));
+}
+
+// How much of x is at a frequency, give or take (Goertzel, in short pieces)
+float at(float[] x, float hz, int piece = 2400) {
+    float c = 2.0 * cos(6.2831853 * hz / 48000.0);
+    float sum = 0;
+    for (int from = 0; from + piece <= x.len; from += piece) {
+        float a = 0;
+        float b = 0;
+        for (int i = from; i < from + piece; i++) {
+            float n = x[i] + c * a - b;
+            b = a;
+            a = n;
+        }
+        sum += sqrt(max(a * a + b * b - c * a * b, 0.0)) / float(piece);
+    }
+    return sum;
+}
+
+// How bright: the mean step from sample to sample, against the loudness
+float edge(float[] x) {
+    float s = 0;
+    for (int i = 1; i < x.len; i++) s += (x[i] - x[i - 1]) * (x[i] - x[i - 1]);
+    return sqrt(s / float(x.len)) / max(rms(x), 0.000001);
+}
+
+test "every motor, weather and voice goes on until it is released" {
+    string[] names = ["car", "truck", "bike", "electric", "jet", "propeller", "helicopter", "wind", "rain", "fire", "stream", "steam", "surf", "choir", "solo", "robot", "monster"];
+    audio.Instrument[] all = [
+        audio.motor_car(), audio.motor_truck(), audio.motor_bike(), audio.motor_electric(), audio.motor_jet(), audio.motor_propeller(), audio.motor_helicopter(),
+        audio.air_wind(), audio.air_rain(), audio.air_fire(), audio.air_stream(), audio.air_steam(), audio.air_surf(),
+        audio.voice_choir(), audio.voice_solo(), audio.voice_robot(), audio.voice_monster()
+    ];
+    for (int i = 0; i < all.len; i++) {
+        setup(all[i]);
+        audio.throttle(0, 1.0, 0.8, 0.0);
+        audio.note(0, 55, 0.9);
+        audio.render_offline(24000);
+        float early = rms(listen(24000));
+        audio.render_offline(96000);
+        float late = rms(listen(24000));
+        assert(early > 0.01 && late > 0.01, format("{}: {} then {}", names[i], early, late));
+        audio.release(0);
+        audio.render_offline(48000);
+        assert(rms(listen(2400)) == 0.0, names[i] + " goes on after its release");
+    }
+}
+test "a motor fires as often as its cylinders and revs say" {
+    audio.Instrument m = audio.motor_instrument(.Combustion, 4, 600.0, 6000.0, 0.0, 0.5);
+    for (float speed : [0.0, 0.5, 1.0]) {
+        setup(m);
+        audio.throttle(0, speed, 0.7, 0.0);
+        audio.note(0, 60, 0.9);
+        audio.render_offline(24000);
+        float[] x = listen(24000);
+        float hz = (600.0 + 5400.0 * speed) / 120.0 * 4.0;
+        float there = at(x, hz, 12000);
+        for (float off : [0.8, 1.25, 1.5]) assert(there > at(x, hz * off, 12000) * 4.0, format("{} Hz isn't the strongest", hz));
+    }
+    // a note is the size of the motor
+    setup(m);
+    audio.throttle(0, 0.5, 0.7, 0.0);
+    audio.note(0, 72, 0.9);
+    audio.render_offline(24000);
+    float[] small = listen(24000);
+    assert(at(small, 220.0, 12000) > at(small, 165.0, 12000) * 4.0);
+}
+test "throttle glides, and is kept for the next note" {
+    setup(audio.motor_electric());
+    audio.throttle(0, 0.0, 0.5, 0.0);
+    audio.note(0, 60, 0.9);
+    audio.render_offline(24000);
+    float slow = edge(listen(12000));
+    audio.throttle(0, 1.0, 0.5, 1.0);
+    audio.render_offline(18000);
+    float middle = edge(listen(12000));
+    audio.render_offline(48000);
+    float fast = edge(listen(12000));
+    assert(slow < middle && middle < fast, format("{} {} {}", slow, middle, fast));
+    audio.release(0);
+    audio.render_offline(48000);
+    audio.note(0, 60, 0.9);
+    audio.render_offline(24000);
+    assert(abs(edge(listen(12000)) / fast - 1.0) < 0.1);
+}
+test "weather: nothing at 0, more with strength" {
+    for (audio.Instrument a : [audio.air_wind(), audio.air_rain(), audio.air_fire(), audio.air_stream(), audio.air_steam()]) {
+        float[] r;
+        for (float strength : [0.0, 0.4, 1.0]) {
+            setup(a);
+            audio.throttle(0, strength, 0.5, 0.0);
+            audio.note(0, 60, 0.9);
+            audio.render_offline(24000);
+            r.push(rms(listen(48000)));
+        }
+        assert(r[0] < 0.0005 && r[1] > 0.003 && r[2] > r[1] * 1.2, format("{}: {}", a.air_kind, r));
+    }
+}
+test "surf comes in waves" {
+    setup(audio.air_surf());
+    audio.note(0, 60, 0.9);
+    audio.render_offline(24000);
+    float low = 1e9;
+    float high = 0;
+    for (int i = 0; i < 60; i++) {
+        float r = rms(listen(9600));
+        low = min(low, r);
+        high = max(high, r);
+    }
+    assert(high > low * 3.0, format("{} .. {}", low, high));
+}
+test "vowels have their formants" {
+    audio.Instrument v = audio.voice_robot();
+    // Ee has a gap where Ah is strongest, and rings again near 1900 Hz
+    float[] ratio;
+    for (audio.Vowel w : [audio.Vowel.Ah, audio.Vowel.Ee]) {
+        v.voice_vowel = w;
+        setup(v);
+        audio.note(0, 45, 0.9);
+        audio.render_offline(12000);
+        float[] x = listen(24000);
+        ratio.push((at(x, 660.0) + at(x, 1100.0)) / (at(x, 220.0) + at(x, 1870.0)));
+    }
+    assert(ratio[0] > ratio[1] * 4.0, format("{}", ratio));
+
+    // moving the mouth while it sounds ends up at the same place
+    v.voice_vowel = .Ah;
+    setup(v);
+    audio.note(0, 45, 0.9);
+    audio.render_offline(12000);
+    audio.vowel(0, .Ee, 0.1);
+    audio.render_offline(12000);
+    float[] x = listen(24000);
+    float moved = (at(x, 660.0) + at(x, 1100.0)) / (at(x, 220.0) + at(x, 1870.0));
+    assert(abs(moved / ratio[1] - 1.0) < 0.15, format("{} should be {}", moved, ratio[1]));
+    audio.set_instrument(0, v);                         // and a new instrument has its own again
+    audio.note(0, 45, 0.9);
+    audio.render_offline(24000);
+    x = listen(24000);
+    assert((at(x, 660.0) + at(x, 1100.0)) / (at(x, 220.0) + at(x, 1870.0)) > ratio[0] * 0.8);
+}
+test "a voice sings the note, and a choir more than one" {
+    audio.Instrument v = audio.voice_robot();
+    v.voice_growl = 0.0;
+    setup(v);
+    audio.note(0, 57, 0.9);
+    audio.render_offline(12000);
+    float[] x = listen(24000);
+    assert(at(x, 660.0, 12000) > at(x, 620.0, 12000) * 10.0 && at(x, 660.0, 12000) > at(x, 550.0, 12000) * 10.0);
+    // four singers beat against each other
+    float[] spread;
+    for (audio.Instrument who : [v, audio.voice_choir()]) {
+        setup(who);
+        audio.note(0, 57, 0.9);
+        audio.render_offline(48000);
+        float low = 1e9;
+        float high = 0;
+        for (int i = 0; i < 20; i++) { float r = rms(listen(4800)); low = min(low, r); high = max(high, r); }
+        spread.push(high / low);
+    }
+    assert(spread[1] > spread[0] * 1.1, format("{}", spread));
+}
+test "a bare instrument of each kind has sane settings" {
+    for (audio.SynthMode mode : [audio.SynthMode.Motor, audio.SynthMode.Voice]) {
+        setup(audio.Instrument{ .mode = mode, .sustain = 1.0, .volume = 0.9 });
+        audio.note(0, 57, 0.9);
+        audio.render_offline(12000);
+        assert(rms(listen(12000)) > 0.005, format("{}", mode));
+    }
+    audio.stop_all();
+}

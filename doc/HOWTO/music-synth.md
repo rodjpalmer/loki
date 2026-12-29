@@ -2,7 +2,7 @@
 
 `loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/audio.md) and [API — `sdl:audio`](../API/sdl_audio.md).
 
-Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/synth/percussion.loki` is a physical-modeling percussion studio, and `examples/synth/fx_rack.loki` demonstrates the full 11-FX per-track and master rack.
+Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/synth/percussion.loki` is a physical-modeling percussion studio, `examples/synth/fx_rack.loki` demonstrates the full 11-FX per-track and master rack, and `examples/synth/living.loki` has motors, weather and voices on a bus.
 
 ## Playing a Note & Building a 3-Oscillator Timbre
 
@@ -192,6 +192,49 @@ void main() {
 
     // Toggle any slot live without clicks:
     audio.bypass_fx(1, rev_id, false);
+}
+```
+
+## A Motor, the Weather, and Ducking Them All
+
+Motors, weather and voices start with one `note` and go on until `release`. In between, tell the track how fast and how hard: `throttle` glides there, so once a frame is enough. A bus collects tracks, and one compressor on it ducks them all when something louder happens.
+
+```c
+import "loki:audio";
+
+const int ENGINE = 0;
+const int WIND = 1;
+const int CHOIR = 2;
+const int BOOM = 3;
+
+void main() {
+    audio.set_instrument(ENGINE, audio.motor_bike());
+    audio.set_instrument(WIND, audio.air_wind());
+    audio.set_instrument(CHOIR, audio.voice_choir());
+    audio.Instrument boom = audio.instrument(.Noise);
+    boom.decay = 1.2;
+    boom.cutoff = 500;
+    audio.set_instrument(BOOM, boom);
+
+    int rest = audio.add_bus([ENGINE, WIND, CHOIR]);
+    audio.add_fx(rest, audio.fx_comp(-34, 12, 0.005, 0.5, 0, BOOM));    // duck when BOOM sounds
+
+    audio.note(ENGINE, 60);
+    audio.note(WIND, 60);
+    for (int n : [48, 55, 64]) audio.note(CHOIR, n, 0.5);
+
+    for (int i = 0; i <= 40; i++) {                 // four seconds, faster and faster
+        float speed = float(i) / 40.0;
+        audio.throttle(ENGINE, speed, 0.9);
+        audio.throttle(WIND, speed);
+        if (i == 20) audio.vowel(CHOIR, .Oo, 0.5);
+        sleep(100);
+    }
+    audio.note(BOOM, 40, 1.0);
+    audio.throttle(ENGINE, 0.6, 0.0, 0.5);          // off the gas: it crackles
+    sleep(2000);
+    audio.fade_track(rest, 0, 1.0);
+    sleep(1000);
 }
 ```
 

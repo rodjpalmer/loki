@@ -1,6 +1,6 @@
 # API — `loki:audio` (Dynamic Music Engine & Multi-Engine Physical/FM/Analog Synth)
 
-A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports six synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, **Karplus-Strong string & drum modeling**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourines, chimes, rainstick), and **dispersive metallic cymbals & hi-hats** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `percussion.odin`, `fx.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
+A dynamic interactive music handler and polyphonic multi-engine synthesizer with **no fixed limits** on tracks, timbres, voices, samples, MIDI clips, layers, or patterns. Supports nine synthesis engines — **3-oscillator subtractive analog**, **4-operator FM (8 classic algorithms)**, **Karplus-Strong string & drum modeling**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourines, chimes, rainstick), **dispersive metallic cymbals & hi-hats**, **motors** (combustion, electric, turbine, rotor), **weather, fire & water**, and **singing voices** — plus WAV/OGG wave samples & loops, Standard MIDI Files (`.mid` SMF Format 0 & 1), inline MIDI snippets, vertical dynamic music layers/stems, beat/bar quantized transitions & stingers, analog resonant filtering (4-pole 24 dB/oct ladder + 2-pole SVF), warm distortion, and stereo Freeverb reverb. Source of truth: [`loki/audio/`](../../loki/audio/) (`dsp.odin`, `fm_ks.odin`, `percussion.odin`, `fx.odin`, `sample.odin`, `midi.odin`, `music.odin`, `synth.odin`).
 
 How to use it: [HOWTO — music and synth](../HOWTO/music-synth.md).
 
@@ -25,7 +25,7 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 
 | `audio.Instrument` | Notes |
 |---|---|
-| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), `String` (Karplus-Strong), `Modal`, `Particle` (PhISEM), or `Cymbal` |
+| `SynthMode mode` | `Analog` (3-osc subtractive, default), `FM` (4-op FM), `String` (Karplus-Strong), `Modal`, `Particle` (PhISEM), `Cymbal`, `Motor`, `Air` or `Voice` |
 | `Osc osc1`, `Osc osc2`, `Osc osc3` | Three independent oscillators (`wave`, `level`, `semi`, `detune` in cents, `duty`, `table`) |
 | `Wave wave`, `float duty`, `float[] table` | Legacy single-oscillator shorthand (maps to `osc1`) |
 | `int fm_algorithm` | 4-op FM routing topology (`0..7`, used when `mode == .FM`) |
@@ -34,7 +34,10 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `ModalBody modal_body`, `float modal_decay`, `modal_hardness`, `modal_damping`, `modal_strike_pos`, `modal_inharmonicity`, `modal_pitch_drop`, `modal_pitch_time`, `modal_snare`, `modal_release_damp` | 8-mode physical percussion parameters (`mode == .Modal`) |
 | `ParticleKind particle_kind`, `float particle_decay`, `particle_density`, `particle_resonance`, `particle_brightness` | PhISEM stochastic particle parameters (`mode == .Particle`) |
 | `float cymbal_decay`, `cymbal_tone`, `cymbal_shimmer`, `cymbal_choke` | Dispersive metallic cymbal & hi-hat parameters (`mode == .Cymbal`) |
-| `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`) |
+| `MotorKind motor_kind`, `int motor_cylinders`, `float motor_idle`, `motor_redline`, `motor_rough`, `motor_exhaust` | Motor (`mode == .Motor`) |
+| `AirKind air_kind`, `float air_density`, `air_tone`, `air_gust` | Weather, fire, water (`mode == .Air`) |
+| `Vowel voice_vowel`, `float voice_size`, `voice_breath`, `voice_growl`, `voice_choir`, `voice_drift` | Singer (`mode == .Voice`) |
+| `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`, `Motor`, `Air`, `Voice`) |
 | `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
 | `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
 | `float filter_env` | Filter ADSR sweep depth in Hz (positive or negative) |
@@ -122,6 +125,44 @@ Models granular percussion as Poisson-distributed particle collisions exciting r
 | `Instrument cymbal_instrument(float decay = 0.45, float tone = 0.65, float shimmer = 0.55)` | Custom metallic cymbal / hi-hat |
 | `Instrument cymbal_hihat_closed()`, `cymbal_hihat_open()`, `cymbal_ride()`, `cymbal_crash()` | Tight closed hat, pedal-chokeable open hat, glassy ride, and blooming crash |
 
+## Motors, Weather & Voices
+
+These sound for as long as something runs, blows or sings: from `note` until `release`. Meanwhile they follow their track, so a game only says how fast and how hard. `examples/synth/living.loki` plays them all.
+
+| Signature | Notes |
+|---|---|
+| `void throttle(int track, float speed, float load = 0.5, float seconds = 0.1)` | `Motor`: `speed` from idle (`0`) to the red line (`1`; up to `1.5`), and `load`, how hard it works: louder and rougher, or with `0` a closed throttle, which crackles at speed. `Air`: `speed` is the strength (`0` is silent) and `load` brightens it. Glides there in `seconds`; the track keeps it for later notes (at first `0.4`, `0.5`) |
+| `void vowel(int track, Vowel v, float seconds = 0.1)` | `Voice`: moves the mouth to another vowel (`Ah`, `Eh`, `Ee`, `Oh`, `Oo`, `Mm`), until the track gets a new instrument |
+
+### Motors (`SynthMode.Motor`)
+
+One voice a track. Note `60` is the motor as described; other notes are the same motor smaller (higher) or bigger.
+
+| Signature | Notes |
+|---|---|
+| `Instrument motor_instrument(MotorKind kind = .Combustion, int cylinders = 4, float idle = 900, float redline = 7000, float rough = 0.3, float exhaust = 0.5)` | `cylinders` are blades for `Turbine` and `Rotor`, and poles for `Electric` (`1..16`). `idle` and `redline` in revs per minute. `rough`: how unevenly it fires. `exhaust`: muffled `0` .. open pipe `1`, or how bright the others are |
+| `Instrument motor_car()`, `motor_truck()`, `motor_bike()` | Combustion: every cylinder's pulse, through an exhaust pipe |
+| `Instrument motor_electric()`, `motor_jet()` | Whine of a tram or hovercar; a turbine |
+| `Instrument motor_propeller()`, `motor_helicopter()` | Blades that pass by |
+
+### Weather, Fire & Water (`SynthMode.Air`)
+
+One voice a track. The note raises or lowers it all.
+
+| Signature | Notes |
+|---|---|
+| `Instrument air_instrument(AirKind kind = .Wind, float density = 0.5, float tone = 0.5, float gust = 0.4)` | `AirKind`: `Wind`, `Rain`, `Fire`, `Stream`, `Steam`, `Surf`. `density`: drops, crackles or bubbles. `gust`: how much it comes and goes |
+| `Instrument air_wind()`, `air_rain()`, `air_fire()`, `air_stream()`, `air_steam()`, `air_surf()` | Ready to use |
+
+### Voices (`SynthMode.Voice`)
+
+A pulse from the vocal cords, and breath, through the five formants of a vowel. It sings vowels, not words.
+
+| Signature | Notes |
+|---|---|
+| `Instrument voice_instrument(Vowel vowel = .Ah, float size = 1, float breath = 0.15, float growl = 0, float choir = 0, float drift = 0.4)` | `size`: `0.4` a child .. `1` a man .. `2.5` a giant. `growl`: rough, with an octave below. `choir`: up to four singers for each note. `drift`: how much the pitch wanders (`0`: a robot) |
+| `Instrument voice_choir()`, `voice_solo()`, `voice_robot()`, `voice_monster()` | Ready to use; `voice_solo` has one voice a track |
+
 ## Live Playing & Per-Track Mixer
 
 | Signature | Notes |
@@ -142,15 +183,24 @@ Models granular percussion as Poisson-distributed particle collisions exciting r
 | `float level(int track)` | Live peak output meter |
 | `int! note_number(string name)` | `"C4"`, `"F#3"`, `"Bb2"` -> MIDI number (`.Invalid` on bad name) |
 
+## Buses
+
+A bus is a track that others play into. Whatever a track can do, it does for all of them: `channel_volume`, `fade_track`, `mute_track`, `solo_track`, `channel_pan`, `level`, `add_fx`, and being a `sidechain_track`. Their reverb goes with them, so a bus that is turned down or ducked leaves no reverb behind. A bus can play into another one.
+
+| Signature | Notes |
+|---|---|
+| `int add_bus(int[] tracks)` | Appends a track, lets `tracks` play into it, and returns its index. Tracks that you number yourself should come first: the new index is `track_count()` |
+| `void route(int track, int bus = -1)` | Lets `track` play into `bus`, any other track, or straight into the master (`-1`). Going round in a circle is an error |
+
 ## Per-Track & Master Stereo FX Rack
 
-Every track (`>= 0`) and the master bus (`track = -1`, or `add_master_fx`) owns an ordered, unlimited insert chain processed after per-track voice/sample summing. Heavy FX buffers (delay, chorus, reverb) are allocated lazily only when attached and freed on remove/clear.
+Every track (`>= 0`) and the master bus (`track = -1`, or `add_master_fx`) owns an ordered, unlimited insert chain processed after per-track voice/sample summing. Heavy FX buffers (delay, chorus, reverb) are allocated lazily only when attached and freed on remove/clear. The shared reverb (`Instrument.reverb`, `track_reverb`) hears a track after its effects.
 
 | Signature | Notes |
 |---|---|
 | `int add_fx(int track, Fx fx)` | Appends an FX to `track` (`>= 0`) or master (`-1`); returns its `fx_id` |
 | `void set_fx(int track, int fx_id, Fx fx)` | Updates FX parameters live without resetting delay/reverb/filter state |
-| `void bypass_fx(int track, int fx_id, bool bypassed)` | Smoothly toggles an FX slot on or off |
+| `void bypass_fx(int track, int fx_id, bool bypassed)` | Fades an FX slot out or in, over 10 ms. Once bypassed it forgets what it heard: no old echo when it comes back |
 | `void remove_fx(int track, int fx_id)` | Removes one FX slot and frees its buffers |
 | `void clear_fx(int track)` | Clears all FX on `track` (or `-1` for master) |
 | `int fx_count(int track)` | Number of active FX slots on `track` (or `-1` for master) |

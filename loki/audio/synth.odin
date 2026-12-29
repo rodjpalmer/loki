@@ -28,16 +28,19 @@ import loki ".."
 import SDL "vendor:sdl3"
 
 MODULE :: `
-// loki:audio - dynamic music engine & unlimited-track 3-oscillator analog synth:
-// wave samples/loops (WAV/OGG), Standard MIDI & inline MIDI snippets, dynamic
+// loki:audio - dynamic music engine & unlimited-track synth (analog, FM, strings,
+// percussion, motors, weather, voices), effects and buses: wave samples/loops (WAV/OGG), Standard MIDI & inline MIDI snippets, dynamic
 // vertical layers & quantized transitions, analog resonant filter, distortion & reverb.
 
 enum Wave         { Square, Saw, Triangle, Sine, Noise, Table, Off }
 enum FilterMode   { LowPass24, LowPass12, BandPass, HighPass }
 enum Quantize     { Immediate, Beat, Bar }
-enum SynthMode    { Analog, FM, String, Modal, Particle, Cymbal }
+enum SynthMode    { Analog, FM, String, Modal, Particle, Cymbal, Motor, Air, Voice }
 enum ModalBody    { Membrane, Bar, Plate, Bell }
 enum ParticleKind { Shaker, Tambourine, Cabasa, Chimes, Rainstick }
+enum MotorKind    { Combustion, Electric, Turbine, Rotor }
+enum AirKind      { Wind, Rain, Fire, Stream, Steam, Surf }
+enum Vowel        { Ah, Eh, Ee, Oh, Oo, Mm }
 enum FxType       { Drive, Eq, Comp, Crush, Tremolo, Phaser, Filter, Width, Delay, Chorus, Reverb }
 enum DriveMode    { Tube, HardClip, Fuzz, Foldback }
 
@@ -127,7 +130,29 @@ class Instrument {
     float   cymbal_shimmer;   // sizzle noise vs metallic partials (0..1)
     float   cymbal_choke;     // release choke speed (0..1; high for hi-hats)
 
-    // Amp ADSR (Analog)
+    // Engines and motors (SynthMode.Motor); throttle() sets their speed and load
+    MotorKind motor_kind;
+    int       motor_cylinders;    // or blades, or poles (1..16)
+    float     motor_idle;         // revs per minute at speed 0, for note 60; other notes are smaller or bigger motors
+    float     motor_redline;      // and at speed 1
+    float     motor_rough;        // uneven firing (0..1)
+    float     motor_exhaust;      // muffled .. open (0..1)
+
+    // Wind, weather, fire and water (SynthMode.Air); throttle() sets their strength
+    AirKind air_kind;
+    float   air_density;          // drops, crackles or bubbles (0..1)
+    float   air_tone;             // dull .. bright (0..1)
+    float   air_gust;             // how much it comes and goes (0..1)
+
+    // Singing (SynthMode.Voice); vowel() moves the mouth
+    Vowel   voice_vowel;
+    float   voice_size;           // 0.4 a child, 1 a man, 2.5 a giant
+    float   voice_breath;         // 0..1
+    float   voice_growl;          // 0..1
+    float   voice_choir;          // more singers, further apart (0..1)
+    float   voice_drift;          // how much the pitch wanders (0: a robot)
+
+    // Amp ADSR (Analog, Motor, Air, Voice)
     float   attack;           // seconds to full level
     float   decay;            // seconds from full to sustain
     float   sustain;          // 0..1
@@ -292,6 +317,30 @@ extern Instrument cymbal_hihat_open();                      // sizzling open hi-
 extern Instrument cymbal_ride();                            // glassy bronze ride cymbal
 extern Instrument cymbal_crash();                           // lush blooming crash cymbal
 
+// --- Engines, Weather & Voices: they go on until released, and follow their track ---
+extern Instrument motor_instrument(MotorKind kind = .Combustion, int cylinders = 4, float idle = 900.0, float redline = 7000.0, float rough = 0.3, float exhaust = 0.5);
+extern Instrument motor_car();                              // four cylinders
+extern Instrument motor_truck();                            // slow six-cylinder diesel
+extern Instrument motor_bike();                             // lumpy twin with an open pipe
+extern Instrument motor_electric();                         // whine of a tram or a hovercar
+extern Instrument motor_jet();                              // turbine
+extern Instrument motor_propeller();                        // small plane
+extern Instrument motor_helicopter();                       // four slow blades
+extern Instrument air_instrument(AirKind kind = .Wind, float density = 0.5, float tone = 0.5, float gust = 0.4);
+extern Instrument air_wind();
+extern Instrument air_rain();
+extern Instrument air_fire();
+extern Instrument air_stream();                             // running water and bubbles
+extern Instrument air_steam();
+extern Instrument air_surf();                               // waves on a beach
+extern Instrument voice_instrument(Vowel vowel = .Ah, float size = 1.0, float breath = 0.15, float growl = 0.0, float choir = 0.0, float drift = 0.4);
+extern Instrument voice_choir();
+extern Instrument voice_solo();
+extern Instrument voice_robot();
+extern Instrument voice_monster();
+extern void       throttle(int track, float speed, float load = 0.5, float seconds = 0.1);  // Motor, Air: speed or strength 0..1, and how hard it works
+extern void       vowel(int track, Vowel v, float seconds = 0.1);                           // Voice: move the mouth to another vowel
+
 extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
 extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
 extern int        add_timbre(Instrument i);                 // append a new timbre and return its id
@@ -309,13 +358,15 @@ extern void  arpeggio(int track, int a, int b);
 extern void  vibrato(int track, float rate, float depth);
 extern void  drive(int track, float amount);
 extern void  track_filter(int track, float cutoff, float resonance = -1.0);
-extern void  track_reverb(int track, float send);
+extern void  track_reverb(int track, float send);            // on a bus: what the whole bus sends
 extern void  channel_volume(int track, float volume);
 extern void  fade_track(int track, float volume, float seconds);
 extern void  channel_pan(int track, float pan);
 extern void  mute_track(int track, bool muted);
 extern void  solo_track(int track, bool soloed);
 extern float level(int track);
+extern void  route(int track, int bus = -1);                // play into another track, its bus (-1: the master)
+extern int   add_bus(int[] tracks);                         // a new track that these play into; returns its index
 extern int!  note_number(string name);
 
 // --- Wave Samples & Loops (WAV / OGG Vorbis, zero DLLs) ---
@@ -381,7 +432,7 @@ extern Fx   fx_reverb(float room = 0.72, float damping = 0.40, float wet = 0.32,
 
 extern int  add_fx(int track, Fx fx);                       // append FX to track (>= 0) or master (-1); returns fx_id
 extern void set_fx(int track, int fx_id, Fx fx);            // update parameters live without resetting delay/reverb state
-extern void bypass_fx(int track, int fx_id, bool bypassed); // toggle FX bypass live
+extern void bypass_fx(int track, int fx_id, bool bypassed); // fade an FX out or in (10 ms); it forgets its echoes
 extern void remove_fx(int track, int fx_id);                // remove one FX slot and free its buffers
 extern void clear_fx(int track);                            // remove all FX on track (or -1 for master)
 extern int  fx_count(int track);                            // number of FX slots on track (or -1 for master)
@@ -441,11 +492,13 @@ shutdown :: proc() {
 	for &tr in syn.tracks do fx_chain_destroy(&tr.fx)
 	fx_chain_destroy(&syn.master_fx)
 	delete(syn.tracks)
+	delete(syn.mix_order)
 	delete(syn.timbres)
 	delete(syn.timbre_defined)
 	delete(syn.voices)
 	delete(syn.ks_lines)
 	delete(syn.cym_lines)
+	delete(syn.flows)
 	delete(syn.sample_voices)
 	delete(syn.midi_players)
 	delete(syn.events)
@@ -499,6 +552,7 @@ Synth :: struct {
 	voices:         [dynamic]Synth_Voice,
 	ks_lines:       [dynamic]KS_Line,
 	cym_lines:      [dynamic]Cymbal_Line,
+	flows:          [dynamic]Flow,
 	samples:        [dynamic]Sample_Data,
 	sample_voices:  [dynamic]Sample_Voice,
 	midi_clips:     [dynamic]Midi_Clip_Data,
@@ -533,6 +587,7 @@ Synth :: struct {
 	master:         f32,
 	master_drive:   f32,
 	master_fx:      [dynamic]Fx_Node,
+	mix_order:      [dynamic]int, // tracks, each before the bus it plays into
 	rev:            Reverb,
 }
 
@@ -554,6 +609,7 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.voices         = make([dynamic]Synth_Voice, 0, 64, a)
 	s.ks_lines       = make([dynamic]KS_Line, 0, 16, a)
 	s.cym_lines      = make([dynamic]Cymbal_Line, 0, 16, a)
+	s.flows          = make([dynamic]Flow, 0, 4, a)
 	s.samples        = make([dynamic]Sample_Data, 0, 16, a)
 	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
 	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
@@ -564,6 +620,7 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.patterns       = make([dynamic]Pattern, 0, 16, a)
 	s.order          = make([dynamic]int, 0, 32, a)
 	s.master_fx      = make([dynamic]Fx_Node, 0, 8, a)
+	s.mix_order      = make([dynamic]int, 0, 16, a)
 
 	s.tick_rate = 60
 	s.speed = 6
@@ -649,6 +706,7 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	nv: Synth_Voice
 	nv.ks_slot = -1
 	nv.cym_slot = -1
+	nv.flow_slot = -1
 	voice_start(s, &nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
 	nv.arp = tr.arp
 	append(&s.voices, nv)
@@ -744,6 +802,22 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "cymbal_tone", t.cymbal.tone)
 	set_f(v, "cymbal_shimmer", t.cymbal.shimmer)
 	set_f(v, "cymbal_choke", t.cymbal.choke)
+	loki.struct_set(v, "motor_kind", loki.int_value(i64(t.motor.kind)))
+	loki.struct_set(v, "motor_cylinders", loki.int_value(i64(t.motor.cylinders)))
+	set_f(v, "motor_idle", t.motor.idle)
+	set_f(v, "motor_redline", t.motor.redline)
+	set_f(v, "motor_rough", t.motor.rough)
+	set_f(v, "motor_exhaust", t.motor.exhaust)
+	loki.struct_set(v, "air_kind", loki.int_value(i64(t.air.kind)))
+	set_f(v, "air_density", t.air.density)
+	set_f(v, "air_tone", t.air.tone)
+	set_f(v, "air_gust", t.air.gust)
+	loki.struct_set(v, "voice_vowel", loki.int_value(i64(t.voice.vowel)))
+	set_f(v, "voice_size", t.voice.size)
+	set_f(v, "voice_breath", t.voice.breath)
+	set_f(v, "voice_growl", t.voice.growl)
+	set_f(v, "voice_choir", t.voice.choir)
+	set_f(v, "voice_drift", t.voice.drift)
 	set_f(v, "attack", t.attack)
 	set_f(v, "decay", t.decay)
 	set_f(v, "sustain", t.sustain)
@@ -1022,6 +1096,66 @@ bind_natives :: proc(vm: ^loki.VM) {
 		return make_instrument_value(vm, preset_modal_bell())
 	})
 	// PhISEM particle percussion
+	loki.vm_bind(vm, "loki_audio.motor_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(Motor_Kind(clamp(a[0].i, 0, i64(max(Motor_Kind)))), int(a[1].i), num(a[2]), num(a[3]), num(a[4]), num(a[5])))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_car", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Combustion, 4, 850, 7000, 0.25, 0.45))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_truck", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Combustion, 6, 550, 2400, 0.35, 0.25))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_bike", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Combustion, 2, 1000, 9500, 0.75, 0.8))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_electric", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Electric, 6, 250, 13000, 0.1, 0.5))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_jet", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Turbine, 11, 7000, 24000, 0.2, 0.6))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_propeller", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Rotor, 3, 700, 2500, 0.1, 0.6))
+	})
+	loki.vm_bind(vm, "loki_audio.motor_helicopter", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, motor_timbre(.Rotor, 4, 180, 330, 0.12, 0.5))
+	})
+	loki.vm_bind(vm, "loki_audio.air_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(Air_Kind(clamp(a[0].i, 0, i64(max(Air_Kind)))), num(a[1]), num(a[2]), num(a[3])))
+	})
+	loki.vm_bind(vm, "loki_audio.air_wind", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Wind, 0.5, 0.45, 0.6))
+	})
+	loki.vm_bind(vm, "loki_audio.air_rain", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Rain, 0.6, 0.55, 0.2))
+	})
+	loki.vm_bind(vm, "loki_audio.air_fire", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Fire, 0.5, 0.5, 0.4))
+	})
+	loki.vm_bind(vm, "loki_audio.air_stream", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Stream, 0.5, 0.45, 0.25))
+	})
+	loki.vm_bind(vm, "loki_audio.air_steam", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Steam, 0.5, 0.5, 0.4))
+	})
+	loki.vm_bind(vm, "loki_audio.air_surf", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, air_timbre(.Surf, 0.5, 0.5, 0.5))
+	})
+	loki.vm_bind(vm, "loki_audio.voice_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, voice_timbre(Vowel(clamp(a[0].i, 0, i64(max(Vowel)))), num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5])))
+	})
+	loki.vm_bind(vm, "loki_audio.voice_choir", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_voice_choir())
+	})
+	loki.vm_bind(vm, "loki_audio.voice_solo", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_voice_solo())
+	})
+	loki.vm_bind(vm, "loki_audio.voice_robot", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, voice_timbre(.Ah, 1.0, 0, 0.1, 0, 0))
+	})
+	loki.vm_bind(vm, "loki_audio.voice_monster", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return make_instrument_value(vm, preset_voice_monster())
+	})
 	loki.vm_bind(vm, "loki_audio.particle_instrument", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		kind := Particle_Kind(clamp(a[0].i, 0, i64(Particle_Kind.Rainstick)))
 		return make_instrument_value(vm, default_particle_timbre(kind, num(a[1]), num(a[2]), num(a[3])))
@@ -1065,6 +1199,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		lock()
 		ensure_track(s, tr)
 		s.tracks[tr].timbre = timbre
+		s.tracks[tr].vowel_set = false
 		unlock()
 		return {}
 	})
@@ -1276,6 +1411,61 @@ bind_natives :: proc(vm: ^loki.VM) {
 		s.tracks[tr].solo = a[1].b
 		unlock()
 		return {}
+	})
+	bind(vm, "loki_audio.throttle", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		secs := num(a[3])
+		lock()
+		defer unlock()
+		ensure_track(s, tr)
+		t := &s.tracks[tr]
+		t.speed_to = clamp(num(a[1]), 0, 1.5)
+		t.load_to = clamp(num(a[2]), 0, 1)
+		if secs <= 0.001 {
+			t.speed, t.load, t.throttle_step = t.speed_to, t.load_to, 0
+		} else {
+			t.throttle_step = {(t.speed_to - t.speed) / (secs * RATE), (t.load_to - t.load) / (secs * RATE)}
+		}
+		return {}
+	})
+	bind(vm, "loki_audio.vowel", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		ensure_track(s, tr)
+		t := &s.tracks[tr]
+		t.vowel = Vowel(clamp(a[1].i, 0, i64(max(Vowel))))
+		t.vowel_set = true
+		t.vowel_secs = num(a[2])
+		return {}
+	})
+	bind(vm, "loki_audio.route", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr, ok := track_index(vm, a[0])
+		if !ok do return {}
+		s := ensure_engine()
+		lock()
+		fine := route_track(s, tr, int(a[1].i))
+		unlock()
+		if !fine do loki.vm_raise(vm, "audio.route: track %d can't play into track %d: that one already plays into it", tr, int(a[1].i))
+		return {}
+	})
+	bind(vm, "loki_audio.add_bus", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tracks := loki.as_slice(a[0])
+		for v in tracks {
+			if _, ok := track_index(vm, v); !ok do return {}
+		}
+		s := ensure_engine()
+		lock()
+		defer unlock()
+		for v in tracks do ensure_track(s, int(v.i))
+		bus := len(s.tracks)
+		ensure_track(s, bus)
+		for v in tracks do route_track(s, int(v.i), bus)
+		return loki.int_value(i64(bus))
 	})
 	bind(vm, "loki_audio.level", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		tr, ok := track_index(vm, a[0])
@@ -2295,7 +2485,7 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 	fm, _ := loki.struct_field(v, "filter_mode")
 	mono_v, _ := loki.struct_field(v, "mono")
 	t := Timbre{
-		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(Synth_Mode.Cymbal))),
+		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(max(Synth_Mode)))),
 		fm_algorithm   = int(clamp(loki.as_int(algo_v), 0, 7)),
 		attack         = max(f(v, "attack"), 0),
 		decay          = max(f(v, "decay"), 0),
@@ -2416,6 +2606,33 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		tone    = clamp(f(v, "cymbal_tone"), 0, 1),
 		shimmer = clamp(f(v, "cymbal_shimmer"), 0, 1),
 		choke   = clamp(f(v, "cymbal_choke"), 0, 1),
+	}
+
+	// Engines, weather and voices (sizes and speeds of 0 weren't set: use a plain one)
+	motor_v, _ := loki.struct_field(v, "motor_kind")
+	cyl_v, _ := loki.struct_field(v, "motor_cylinders")
+	cyl, idle, red := int(loki.as_int(cyl_v)), f(v, "motor_idle"), f(v, "motor_redline")
+	t.motor = motor_spec(
+		Motor_Kind(clamp(loki.as_int(motor_v), 0, i64(max(Motor_Kind)))),
+		cyl if cyl > 0 else 4, idle if idle > 0 else 900, red if red > 0 else 7000,
+		f(v, "motor_rough"), f(v, "motor_exhaust"),
+	)
+	air_v, _ := loki.struct_field(v, "air_kind")
+	t.air = Air_Spec{
+		kind    = Air_Kind(clamp(loki.as_int(air_v), 0, i64(max(Air_Kind)))),
+		density = clamp(f(v, "air_density"), 0, 1),
+		tone    = clamp(f(v, "air_tone"), 0, 1),
+		gust    = clamp(f(v, "air_gust"), 0, 1),
+	}
+	vowel_v, _ := loki.struct_field(v, "voice_vowel")
+	size := f(v, "voice_size")
+	t.voice = Voice_Spec{
+		vowel  = Vowel(clamp(loki.as_int(vowel_v), 0, i64(max(Vowel)))),
+		size   = clamp(size if size > 0 else 1, 0.4, 2.5),
+		breath = clamp(f(v, "voice_breath"), 0, 1),
+		growl  = clamp(f(v, "voice_growl"), 0, 1),
+		choir  = clamp(f(v, "voice_choir"), 0, 1),
+		drift  = clamp(f(v, "voice_drift"), 0, 1),
 	}
 	return t
 }
@@ -2543,15 +2760,66 @@ audio_callback :: proc "c" (userdata: rawptr, stream: ^SDL.AudioStream, addition
 }
 
 @(private)
+toward :: #force_inline proc(at: ^f32, to: f32, step: ^f32) {
+	at^ += step^
+	if (step^ > 0 && at^ >= to) || (step^ < 0 && at^ <= to) do at^, step^ = to, 0
+}
+
+// False if `bus` plays into `track` already, directly or not.
+@(private)
+route_track :: proc(s: ^Synth, track, bus: int) -> bool {
+	if bus < 0 {
+		ensure_track(s, track)
+		s.tracks[track].out = -1
+		return true
+	}
+	ensure_track(s, max(track, bus))
+	for at := bus; at >= 0; at = s.tracks[at].out {
+		if at == track do return false
+	}
+	s.tracks[track].out = bus
+	return true
+}
+
+// Which order to mix the tracks in, and which of them are heard. Soloing a track is
+// soloing what plays into it, and its buses have to let it through.
+@(private)
+mix_prepare :: proc(s: ^Synth) {
+	any_solo := false
+	for &tr in s.tracks {
+		tr.is_bus = false
+		tr.audible = tr.solo
+		if tr.solo do any_solo = true
+	}
+	deepest := 0
+	for &tr, i in s.tracks {
+		depth := 0
+		for at := tr.out; at >= 0; at = s.tracks[at].out {
+			depth += 1
+			if s.tracks[at].solo do tr.audible = true
+			if tr.solo do s.tracks[at].audible = true
+		}
+		deepest = max(deepest, depth)
+		if tr.out >= 0 do s.tracks[tr.out].is_bus = true
+	}
+	if !any_solo do for &tr in s.tracks do tr.audible = true
+
+	clear(&s.mix_order)
+	for depth := deepest; depth >= 0; depth -= 1 {
+		for &tr, i in s.tracks {
+			d := 0
+			for at := tr.out; at >= 0; at = s.tracks[at].out do d += 1
+			if d == depth do append(&s.mix_order, i)
+		}
+	}
+}
+
+@(private)
 render :: proc(out: []f32) {
 	s := syn
 	spt := RATE / s.tick_rate
 
-	// Check if any track is soloed
-	any_solo := false
-	for tr in s.tracks {
-		if tr.solo { any_solo = true; break }
-	}
+	mix_prepare(s)
 
 	for i := 0; i < len(out); i += 2 {
 		// 1. Tick clock (scheduled notes & tracker song)
@@ -2578,6 +2846,10 @@ render :: proc(out: []f32) {
 					tr.volume = tr.vol_target
 					tr.vol_rate = 0
 				}
+			}
+			if tr.throttle_step != 0 {
+				toward(&tr.speed, tr.speed_to, &tr.throttle_step[0])
+				toward(&tr.load, tr.load_to, &tr.throttle_step[1])
 			}
 			tr.meter *= 0.9995
 			tr.bus_l = 0
@@ -2625,27 +2897,58 @@ render :: proc(out: []f32) {
 		}
 
 		// 7. Capture live pre-FX sidechain peak on all tracks (supports muted ghost kicks & any track order)
+		// A bus isn't mixed yet: until it is, its level is that of the sample before.
+		if len(s.mix_order) != len(s.tracks) do mix_prepare(s) // a song or MIDI file added some
 		for &tr in s.tracks {
-			tr.sc_level = max(abs(tr.bus_l), abs(tr.bus_r)) * tr.volume
+			if !tr.is_bus do tr.sc_level = max(abs(tr.bus_l), abs(tr.bus_r)) * tr.volume
 		}
 
 		// 8. Run per-track distortion & ordered FX chains, apply volume/mute/solo, sum to master bus
 		l, r, send: f32
-		for &tr in s.tracks {
+		for index in s.mix_order {
+			tr := &s.tracks[index]
 			tl := tr.bus_l
 			tr_s := tr.bus_r
+			if tr.is_bus {
+				tr.sc_level = max(abs(tl), abs(tr_s)) * tr.volume
+				if tr.reverb_send >= 0 do tr.rev_send_acc = (tl + tr_s) * 0.70710678 * tr.reverb_send
+			}
+			before := (tl + tr_s) * 0.5
+			changed := false
 			if tr.drive > 0 {
 				tl = shape(tl, tr.drive)
 				tr_s = shape(tr_s, tr.drive)
+				changed = true
 			}
 			if len(tr.fx) > 0 {
 				fx_chain_process(s, &tr.fx, &tl, &tr_s)
+				changed = true
+			}
+			if changed {
+				// The shared reverb hears the track after its effects, at the share that
+				// its notes and samples asked for. Echoes keep the share of the last sound.
+				tr.send_env += 0.002 * (abs(tr.rev_send_acc) - tr.send_env)
+				tr.mono_env += 0.002 * (abs(before) - tr.mono_env)
+				if tr.mono_env > 1e-6 do tr.send_ratio = min(tr.send_env / tr.mono_env, 2)
+				tr.rev_send_acc = (tl + tr_s) * 0.5 * tr.send_ratio
 			}
 			tl *= tr.volume
 			tr_s *= tr.volume
-			if tr.mute || (any_solo && !tr.solo) do continue
+			if tr.mute || !tr.audible do continue
 			peak := max(abs(tl), abs(tr_s))
 			if peak > tr.meter do tr.meter = peak
+			if tr.out >= 0 {
+				bus := &s.tracks[tr.out]
+				if bus.pan_set {
+					angle := (bus.pan + 1) * math.PI / 4
+					tl *= math.cos(angle) * 1.41421356
+					tr_s *= math.sin(angle) * 1.41421356
+				}
+				bus.bus_l += tl
+				bus.bus_r += tr_s
+				bus.rev_send_acc += tr.rev_send_acc * tr.volume
+				continue
+			}
 			l += tl
 			r += tr_s
 			send += tr.rev_send_acc * tr.volume

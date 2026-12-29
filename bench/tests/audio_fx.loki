@@ -1,4 +1,4 @@
-// Offline DSP verification tests for the complete 11-FX per-track & master rack.
+// The effects and buses of loki:audio, rendered offline.
 import "loki:audio";
 
 float[] analyze_stereo(float[] buf) {
@@ -165,5 +165,177 @@ test "3-band EQ cuts bass, stereo width collapses to mono, ping-pong delay bounc
     float[] dst = analyze_stereo(audio.render_offline(12000));
     assert(dst[4] == 0.0, "Ping-pong delay NaN");
     assert(dst[2] > 0.008, "Ping-pong delay did not produce stereo L/R bounce (diff=" + string(dst[2]) + ")");
+    reset_engine();
+}
+
+// --- Bypass, reverb and buses ------------------------------------------------
+
+audio.Instrument tone(audio.Wave wave = .Sine) {
+    audio.Instrument i = audio.instrument(wave);
+    i.attack = 0.01; i.sustain = 1.0; i.release = 0.02; i.cutoff = 0; i.reverb = 0.0;
+    return i;
+}
+
+float loud(int frames) {
+    float[] st = analyze_stereo(audio.render_offline(frames));
+    assert(st[4] == 0.0);
+    return st[0] + st[1];
+}
+
+// The biggest step from one sample to the next
+float jump(float[] b) {
+    float top = 0;
+    for (int i = 2; i < b.len; i += 2) top = max(top, abs(b[i] - b[i - 2]));
+    return top;
+}
+
+test "bypass fades instead of clicking" {
+    audio.set_offline(true);
+    reset_engine();
+    audio.set_instrument(0, tone());
+    audio.note(0, 45, 0.9);
+    int id = audio.add_fx(0, audio.fx_filter(.HighPass, 6000.0, 0.2));  // on: next to nothing gets through
+    audio.render_offline(9600);
+    float step = 0;
+    for (int i = 0; i < 6; i++) {
+        audio.bypass_fx(0, id, i % 2 == 0);
+        audio.render_offline(0);
+        step = max(step, jump(audio.render_offline(1511)));
+    }
+    audio.bypass_fx(0, id, true);
+    audio.render_offline(2400);
+    float smooth = jump(audio.render_offline(4800));
+    assert(step < smooth * 2.0, format("a step of {}, the tone alone has {}", step, smooth));
+    reset_engine();
+}
+test "a bypassed echo is forgotten" {
+    audio.set_offline(true);
+    reset_engine();
+    audio.Instrument hit = audio.modal_woodblock();
+    hit.reverb = 0.0;
+    audio.set_instrument(0, hit);
+    int id = audio.add_fx(0, audio.fx_delay(0.5, 0.5, 0.8, 0.1, false, false, 0.5));
+    audio.note(0, 72, 0.9);
+    audio.render_offline(28000);
+    audio.bypass_fx(0, id, true);
+    audio.render_offline(96000);
+    audio.bypass_fx(0, id, false);
+    assert(loud(48000) < 0.0001, "the old echo came back");
+    audio.note(0, 72, 0.9);
+    audio.render_offline(22000);
+    assert(loud(9600) > 0.005, "no echo after switching it back on");
+    reset_engine();
+}
+test "the reverb hears a track after its effects" {
+    audio.set_offline(true);
+    float[] tail;
+    for (int i = 0; i < 3; i++) {                       // no effect, one that does nothing, one that cuts all
+        reset_engine();
+        audio.render_offline(96000);
+        audio.reverb(0.7, 0.3, 0.5);
+        audio.Instrument t = tone();
+        t.reverb = 0.6;
+        audio.set_instrument(0, t);
+        if (i > 0) audio.add_fx(0, audio.fx_eq(0.0, i == 1 ? 0.0 : -24.0, 0.0, 120.0, 220.0, 6000.0, 0.3));
+        audio.note(0, 57, 0.9);
+        audio.render_offline(24000);
+        audio.release(0);
+        audio.render_offline(4800);
+        tail.push(loud(9600));
+    }
+    assert(tail[0] > 0.001 && abs(tail[1] / tail[0] - 1.0) < 0.02, format("{}", tail));
+    assert(tail[2] < tail[0] * 0.2, format("the reverb of a sound that was cut away: {}", tail));
+    reset_engine();
+}
+test "tracks play through a bus" {
+    audio.set_offline(true);
+    reset_engine();
+    audio.reverb(0.7, 0.3, 0.4);
+    audio.set_instrument(0, tone());
+    audio.Instrument wet = tone();
+    wet.reverb = 0.5;
+    audio.set_instrument(1, wet);
+    audio.set_instrument(2, tone());
+    audio.note(0, 57, 0.8);
+    audio.note(1, 64, 0.8);
+    audio.render_offline(48000);
+    float direct = loud(48000);
+    int bus = audio.add_bus([0, 1]);
+    assert(bus == audio.track_count() - 1 && bus >= 3);
+    float routed = loud(48000);
+    assert(abs(routed / direct - 1.0) < 0.02, format("a plain bus changed the sound: {} -> {}", direct, routed));
+    assert(audio.level(bus) > 0.05);
+
+    audio.channel_volume(bus, 0.0);                     // reverb and all
+    audio.render_offline(144000);
+    assert(loud(9600) < 0.0001, "something got past the bus");
+    audio.note(2, 60, 0.8);
+    audio.render_offline(4800);
+    assert(loud(9600) > 0.05, "a track that isn't on the bus went with it");
+    audio.channel_volume(bus, 1.0);
+
+    audio.route(0);                                     // back to the master
+    audio.mute_track(bus, true);
+    audio.release(2);
+    audio.render_offline(4800);
+    assert(audio.level(0) > 0.05 && loud(4800) > 0.05);
+    audio.mute_track(bus, false);
+    audio.route(1);
+    reset_engine();
+}
+test "one compressor ducks a whole bus, in any order of tracks" {
+    audio.set_offline(true);
+    reset_engine();
+    audio.Instrument boom = tone(.Square);
+    audio.set_instrument(0, boom);
+    int music = audio.add_bus([1, 2]);
+    int all = audio.add_bus([music]);                   // a bus in a bus
+    for (int t = 1; t <= 2; t++) {
+        audio.set_instrument(t, tone());
+        audio.note(t, 50 + t * 7, 0.5);
+    }
+    audio.add_fx(music, audio.fx_comp(-30.0, 20.0, 0.002, 0.1, 0.0, 0));
+    audio.mute_track(0, true);
+    audio.render_offline(9600);
+    float open = loud(9600);
+    audio.note(0, 60, 1.0);
+    audio.render_offline(4800);
+    float ducked = loud(9600);
+    assert(ducked < open * 0.4, format("{} -> {}", open, ducked));
+    audio.release(0);
+    audio.render_offline(48000);
+    assert(loud(9600) > open * 0.95);
+
+    // the other way round: a bus is the key
+    audio.clear_fx(music);
+    audio.mute_track(0, false);
+    audio.channel_volume(all, 1.0);
+    audio.note(0, 60, 0.8);
+    audio.add_fx(0, audio.fx_comp(-30.0, 20.0, 0.002, 0.1, 0.0, all));
+    audio.channel_volume(music, 0.0);
+    audio.render_offline(24000);
+    float alone = loud(9600);
+    audio.channel_volume(music, 1.0);
+    audio.render_offline(24000);
+    float under = audio.level(0);
+    assert(alone > 0.1 && under < alone * 0.5, format("{} -> {}", alone, under));
+    audio.clear_fx(0);
+    audio.route(1); audio.route(2); audio.route(music);
+    reset_engine();
+}
+test "solo goes through buses" {
+    audio.set_offline(true);
+    reset_engine();
+    for (int t = 0; t < 3; t++) { audio.set_instrument(t, tone()); audio.note(t, 50 + t * 5, 0.6); }
+    int bus = audio.add_bus([0, 1]);
+    audio.solo_track(1, true);
+    audio.render_offline(48000);
+    assert(audio.level(1) > 0.05 && audio.level(bus) > 0.05 && audio.level(0) < 0.001 && audio.level(2) < 0.001, "one track");
+    audio.solo_track(1, false);
+    audio.solo_track(bus, true);
+    audio.render_offline(48000);
+    assert(audio.level(1) > 0.05 && audio.level(0) > 0.05 && audio.level(2) < 0.001, "the whole bus");
+    audio.solo_track(bus, false);
+    audio.route(0); audio.route(1);
     reset_engine();
 }

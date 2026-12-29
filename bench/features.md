@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | Features (57) | 57 | 57 | 57 | 57 | 57 |
-| Programs (45) | 36 | 36 | 18 | 36 | 36 |
+| Programs (55) | 46 | 46 | 22 | 46 | 46 |
 
 ## Numbers
 
@@ -124,6 +124,7 @@ How many work:
 | `examples/cli/cli_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/daft/blocks.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads | loads |
+| `examples/daft/sfx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes | yes |
 | `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads | loads |
@@ -133,6 +134,7 @@ How many work:
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads | loads |
 | `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `examples/noise_fly/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/pathfinding/pathfinding.loki` | yes | yes | yes | yes | yes |
 | `examples/plugins/plugins.loki` | yes | yes | yes | yes | yes |
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes | yes |
@@ -140,7 +142,12 @@ How many work:
 | `examples/sdl/game.loki` | yes | yes | yes | yes | yes |
 | `examples/shiny/shiny.loki` | yes | yes | yes | yes | yes |
 | `examples/speed/race.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `examples/speed/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads | loads |
+| `examples/synth/fm_strings.loki` | yes | yes | yes | yes | yes |
+| `examples/synth/fx_rack.loki` | yes | yes | yes | yes | yes |
+| `examples/synth/living.loki` | yes | yes | yes | yes | yes |
+| `examples/synth/percussion.loki` | yes | yes | yes | yes | yes |
 | `examples/synth/song.loki` | yes | yes | yes | yes | yes |
 | `examples/types/types.loki` | yes | yes | yes | yes | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | loads | loads |
@@ -152,6 +159,9 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `bench/tests/argparse.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/asm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/audio.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
+| `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

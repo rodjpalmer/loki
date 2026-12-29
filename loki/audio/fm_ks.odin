@@ -18,6 +18,9 @@ Synth_Mode :: enum i32 {
 	Modal    = 3,
 	Particle = 4,
 	Cymbal   = 5,
+	Motor    = 6,
+	Air      = 7,
+	Voice    = 8,
 }
 
 FM_Op_Spec :: struct {

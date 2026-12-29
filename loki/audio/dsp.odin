@@ -55,6 +55,10 @@ Timbre :: struct {
 	particle:       Particle_Spec,
 	// Metallic cymbal / hi-hat parameters (used when mode == .Cymbal)
 	cymbal:         Cymbal_Spec,
+	// Engines, weather and singing (mode == .Motor, .Air, .Voice)
+	motor:          Motor_Spec,
+	air:            Air_Spec,
+	voice:          Voice_Spec,
 	// Amp ADSR
 	attack:         f32,
 	decay:          f32,
@@ -169,6 +173,9 @@ Synth_Voice :: struct {
 	cym_hp_ic2:   f32,
 	cym_released: bool,
 
+	// Motor, Air or Voice: their state lives in Synth.flows[flow_slot]
+	flow_slot:    int,
+
 	// Filter state: 4-pole ladder stages + 2-pole SVF state
 	ladder:       [4]f32,
 	ic1, ic2:     f32,
@@ -202,6 +209,22 @@ Track :: struct {
 	bus_r:           f32,
 	rev_send_acc:    f32,
 	sc_level:        f32,
+	// Reverb send after the FX: how much of the track was sent, followed over time
+	send_env:        f32,
+	mono_env:        f32,
+	send_ratio:      f32,
+	// What Motor, Air and Voice follow while they sound
+	speed, load:     f32,
+	speed_to:        f32,
+	load_to:         f32,
+	throttle_step:   [2]f32, // a sample (0: arrived)
+	vowel:           Vowel,
+	vowel_set:       bool, // false: the instrument's own
+	vowel_secs:      f32,
+	// Routing: the track this one plays into (a bus), or -1 for the master
+	out:             int,
+	is_bus:          bool, // others play into it
+	audible:         bool, // false when another track is soloed
 }
 
 @(private) Comb    :: struct { buf: []f32, idx: int, store: f32 }
@@ -282,6 +305,12 @@ default_track :: proc() -> Track {
 		timbre          = default_timbre(.Square),
 		volume          = 1.0,
 		vol_target      = 1.0,
+		out             = -1,
+		speed           = 0.4,
+		speed_to        = 0.4,
+		load            = 0.5,
+		load_to         = 0.5,
+		audible         = true,
 		drive           = -1,
 		reverb_send     = -1,
 		cutoff_override = -1,
@@ -296,7 +325,11 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	if !v.active {
 		v.ks_slot = -1
 		v.cym_slot = -1
+		v.flow_slot = -1
 	} else {
+		if v.flow_slot >= 0 && (!is_living(timbre.mode) || v.timbre.mode != timbre.mode) {
+			flow_release(s, &v.flow_slot)
+		}
 		if timbre.mode != .String && v.ks_slot >= 0 {
 			ks_release_line(s, &v.ks_slot)
 		}
@@ -352,6 +385,8 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		particle_start(s, v)
 	} else if timbre.mode == .Cymbal {
 		cymbal_start(s, v)
+	} else if is_living(timbre.mode) {
+		flow_start(s, v, reuse)
 	}
 	v.arp_step = 0
 	v.vib_phase = 0
@@ -362,7 +397,7 @@ voice_release :: proc(v: ^Synth_Voice) {
 	if !v.active do return
 	// `note(); release();` lands both on one tick. An envelope still at 0 has nothing
 	// to fade, so the note would be silent: let it reach its peak first.
-	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM) {
+	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM || is_living(v.timbre.mode)) {
 		v.release_wait = true
 		return
 	}
@@ -577,6 +612,13 @@ synth_voice_sample :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> f32 {
 	case .Cymbal:
 		alive: bool
 		x, alive = cymbal_voice_render(s, v, pitch)
+		if !alive {
+			v.active = false
+			return 0
+		}
+	case .Motor, .Air, .Voice:
+		alive: bool
+		x, alive = living_voice_render(s, v, tr, pitch)
 		if !alive {
 			v.active = false
 			return 0

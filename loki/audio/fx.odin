@@ -16,6 +16,7 @@ package loki_audio
 
 import "base:runtime"
 import "core:math"
+import "core:slice"
 
 FX_DELAY_MAX_SAMPLES  :: RATE * 2    // 2.0 seconds per channel
 FX_CHORUS_MAX_SAMPLES :: 4096        // ~85 ms per channel
@@ -122,6 +123,7 @@ Biquad :: struct {
 Fx_Node :: struct {
 	id:              int,
 	spec:            Fx_Spec,
+	amount:          f32, // 0 bypassed .. 1 on; bypassing fades it
 
 	// Drive post-tone LP state
 	tone_lp:         [2]f32,
@@ -387,6 +389,7 @@ biquad_step :: #force_inline proc(b: ^Biquad, x: f32, ch: int) -> f32 {
 fx_node_init :: proc(n: ^Fx_Node, id: int, spec: Fx_Spec) {
 	n.id = id
 	n.spec = spec
+	n.amount = 0 if spec.bypass else 1
 	n.dly_cur_l = clamp(spec.time_l * RATE, 1.0, f32(FX_DELAY_MAX_SAMPLES - 2))
 	n.dly_cur_r = clamp(spec.time_r * RATE, 1.0, f32(FX_DELAY_MAX_SAMPLES - 2))
 	fx_node_configure(n, spec)
@@ -502,9 +505,63 @@ fx_svf_stereo :: #force_inline proc(x, fc, res: f32, mode: Filter_Mode, ic1, ic2
 	return v2
 }
 
+// What a slot remembers of the sound: gone once it is bypassed, so that switching it
+// back on doesn't play the end of an old echo.
+@(private)
+fx_node_forget :: proc(n: ^Fx_Node) {
+	n.tone_lp = {}
+	for &b in n.eq do b.z1, b.z2 = {}, {}
+	n.comp_env = 0
+	n.crush_phase, n.crush_hold = 0, {}
+	n.ph_ap, n.ph_fb = {}, {}
+	n.flt_ic1, n.flt_ic2, n.flt_env = {}, {}, 0
+	n.width_lp = {}
+	for side in 0 ..< 2 {
+		slice.zero(n.dly_buf[side])
+		slice.zero(n.cho_buf[side])
+	}
+	n.dly_lp = {}
+	n.cho_fb = {}
+	if n.rev != nil {
+		for side in 0 ..< 2 {
+			for &c in n.rev.combs[side] {
+				slice.zero(c.buf)
+				c.store = 0
+			}
+			for &p in n.rev.alls[side] do slice.zero(p.buf)
+		}
+	}
+	slice.zero(n.rev_pre)
+	n.rev_hp_x, n.rev_hp_y = 0, 0
+}
+
+// One slot, faded in or out over 10 ms when it is bypassed or switched back on.
 @(private)
 fx_node_process :: proc(s: ^Synth, n: ^Fx_Node, l, r: ^f32) {
-	if n.spec.bypass do return
+	STEP :: 1.0 / (0.010 * RATE)
+	if n.spec.bypass {
+		if n.amount <= 0 do return
+		n.amount -= STEP
+		if n.amount <= 0 {
+			n.amount = 0
+			fx_node_forget(n)
+			return
+		}
+	} else if n.amount < 1 {
+		n.amount = min(n.amount + STEP, 1)
+	}
+	if n.amount >= 1 {
+		fx_node_apply(s, n, l, r)
+		return
+	}
+	dry_l, dry_r := l^, r^
+	fx_node_apply(s, n, l, r)
+	l^ = dry_l + (l^ - dry_l) * n.amount
+	r^ = dry_r + (r^ - dry_r) * n.amount
+}
+
+@(private)
+fx_node_apply :: proc(s: ^Synth, n: ^Fx_Node, l, r: ^f32) {
 	sp := &n.spec
 	in_l := l^
 	in_r := r^
