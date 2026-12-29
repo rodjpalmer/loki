@@ -1,6 +1,6 @@
-// Modules: buses and shared tracks: `std:mixer`
+// Modules: buses and shared tracks: `std:audio/mixer`
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 int probe() {
     audio.set_offline(true);
     mixer.init();

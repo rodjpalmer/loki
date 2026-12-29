@@ -1,7 +1,7 @@
-// std:tween - what makes a game feel good: values that glide or bounce, a stop at each hard
+// std:2d/tween - what makes a game feel good: values that glide or bounce, a stop at each hard
 // hit, slow motion, flashes, and numbers that rise from where something happened.
 //
-//     import "std:tween";
+//     import "std:2d/tween";
 //     tween.Tween title = tween.tween(-60, 40, 0.5, .BackOut);     // from, to, seconds
 //     tween.Spring squash = tween.spring(0);
 //     tween.Clock time = tween.clock();
@@ -15,15 +15,15 @@
 //     if (dt > 0) step(dt);
 //     ...
 //     title.update(dt); squash.update(dt); pops.update(dt);        // in frame(), or in tick()
-//     pops.draw(view);                             // with the View of std:camera2d
+//     pops.draw(view);                             // with the View of std:2d/camera2d
 //
 // The curves are those of loki:math. Everything here comes out the same at any frame rate.
 // Only Popups.draw needs a window.
 
 import "loki:math";
-import "vec2";
-import "camera2d";
-import "font";
+import "std:vec2";
+import "std:2d/camera2d";
+import "std:2d/font";
 
 // --- from one value to another, in a time ---------------------------------------------------
 

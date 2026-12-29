@@ -1,7 +1,7 @@
-// std:camera2d
+// std:2d/camera2d
 //   loki -test bench/tests/camera2d.loki
-import "std:camera2d";
-import "std:physics2d";
+import "std:2d/camera2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 bool near(float a, float b, float by = 0.01) { return abs(a - b) < by; }

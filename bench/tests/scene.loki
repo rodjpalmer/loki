@@ -1,6 +1,6 @@
-// bench/tests/scene.loki - std:scene without a window:
+// bench/tests/scene.loki - std:2d/scene without a window:
 //   loki -test bench/tests/scene.loki
-import "std:scene";
+import "std:2d/scene";
 import "std:vec2";
 
 enum Place { Title, Game, Pause, Over }

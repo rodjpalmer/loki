@@ -18,7 +18,7 @@
 //
 //   track.loki   the circuit, made with std:spline
 //   race.loki    ships, pilots, weapons, laps: no pictures, so it has tests
-//   scene.loki   meshes, effects and drawing with sdl:g3d and std:world: the sun goes down
+//   scene.loki   meshes, effects and drawing with sdl:g3d and std:3d/world: the sun goes down
 //                while you race, and every other race is wet
 //   hud.loki     dials, map, menu
 //   sound.loki   engine, effects and music from loki:audio
@@ -28,7 +28,7 @@ import "sdl:gamepad";
 import "sdl:desktop";
 import "std:vec3";
 import "std:spline";
-import "std:camera3d";
+import "std:3d/camera3d";
 import "track";
 import "race";
 import "scene";

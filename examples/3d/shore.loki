@@ -1,4 +1,4 @@
-// shore.loki - the waters of std:water, and what can lie on the land: g3d.coat and g3d.wet.
+// shore.loki - the waters of std:3d/water, and what can lie on the land: g3d.coat and g3d.wet.
 //
 //     loki examples/3d/shore.loki [pond|lake|sea|storm|swamp] [none|snow|sand|moss|ash|rain]
 //
@@ -11,9 +11,9 @@ import "sdl:g3d";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
-import "std:camera3d";
-import "std:groundcover";
-import "std:water";
+import "std:3d/camera3d";
+import "std:3d/groundcover";
+import "std:3d/water";
 
 const string[] WATERS = ["pond", "lake", "sea", "storm", "swamp"];
 const string[] COATS = ["none", "snow", "sand", "moss", "ash", "rain"];

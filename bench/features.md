@@ -96,11 +96,11 @@ How many work:
 |---|:-:|:-:|:-:|:-:|:-:|
 | `import` of a file | yes | compiled | yes | yes | yes |
 | the `std:` collection | yes | yes | yes | yes | yes |
-| 3D cameras: `std:camera3d`, on `sdl:g3d` | yes | yes | yes | yes | yes |
-| generated plants: `std:foliage` | yes | yes | yes | yes | yes |
+| 3D cameras: `std:3d/camera3d`, on `sdl:g3d` | yes | yes | yes | yes | yes |
+| generated plants: `std:3d/foliage` | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
-| 3D movement: `std:player3d`, on foot, flying and racing | yes | yes | yes | yes | yes |
-| music as text: `std:score`, on `loki:audio` | yes | yes | yes | yes | yes |
+| 3D movement: `std:3d/player3d`, on foot, flying and racing | yes | yes | yes | yes | yes |
+| music as text: `std:audio/score`, on `loki:audio` | yes | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes | yes |
 | what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | yes | yes |

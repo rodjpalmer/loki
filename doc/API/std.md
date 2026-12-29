@@ -13,29 +13,29 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
-| [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
-| [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
-| [`std:shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
-| [`std:weapons`](#stdweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
-| [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
-| [`std:physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
-| [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
-| [`std:particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
-| [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
-| [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
-| [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
+| [`std:3d/camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
+| [`std:3d/player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
+| [`std:3d/shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
+| [`std:3d/weapons`](#stdweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
+| [`std:2d/actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
+| [`std:2d/physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
+| [`std:2d/camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
+| [`std:2d/particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
+| [`std:2d/sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:2d/scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
+| [`std:2d/font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
-| [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
-| [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
-| [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
-| [`std:mixer`](#stdmixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
+| [`std:3d/groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
+| [`std:3d/water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
+| [`std:3d/foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
+| [`std:audio/mixer`](#stdmixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
 | [`std:weather`](#stdweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
-| [`std:sky`](#stdsky) | shows and sounds that: sky, light, fog, rain, lightning |
-| [`std:world`](#stdworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
-| [`std:sfx`](#stdsfx) | arcade sounds in one call: jump, laser, coin, explosion... |
-| [`std:score`](#stdscore) | music written as text, for `loki:audio` |
+| [`std:3d/sky`](#stdsky) | shows and sounds that: sky, light, fog, rain, lightning |
+| [`std:3d/world`](#stdworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
+| [`std:audio/sfx`](#stdsfx) | arcade sounds in one call: jump, laser, coin, explosion... |
+| [`std:audio/score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
-| [`std:tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes, numbers that rise |
+| [`std:2d/tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes, numbers that rise |
 
 ## `std:strings`
 
@@ -280,11 +280,11 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 
 `spline.Near` has `float distance`, `float side` (right of the path is positive), `float height` and `int index`.
 
-## `std:camera3d`
+## `std:3d/camera3d`
 
 ```c
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 ```
 
 Cameras for [`sdl:g3d`](sdl_g3d.md). How to use them: [HOWTO — cameras](../HOWTO/cameras.md). Angles are in radians: a yaw of 0 looks along -z and a positive one turns left, a positive pitch looks up. `fov` is in degrees. `forward` has length 1.
@@ -335,11 +335,11 @@ Cameras for [`sdl:g3d`](sdl_g3d.md). How to use them: [HOWTO — cameras](../HOW
 | `Ray`: `from`, `dir`, `Vec3 at(float distance)`, `float to_height(float y)` | `to_height`: how far to flat ground at `y`, or -1 |
 | `float roll_of(Vec3 dir, Vec3 up)` | the `roll` of a `g3d.Camera` that brings `up` to the top of the picture |
 
-## `std:player3d`
+## `std:3d/player3d`
 
 ```c
 import "std:vec3";
-import "std:player3d";
+import "std:3d/player3d";
 ```
 
 How things move in 3D games: a `Walker`, a `Pilot` and a `Racer`. How to use them: [HOWTO — movement](../HOWTO/movement.md). Metres, seconds and radians; a yaw of 0 looks along -z and a positive one turns left, a positive pitch looks up. It handles the same at any frame rate.
@@ -533,10 +533,10 @@ All three have `can` (the settings; change them at any time), `world`, `pos`, `v
 | `float assist` | turns it along the road, radians a second |
 | `float bounce` | share of the speed into a wall that it comes back with |
 
-## `std:actions`
+## `std:2d/actions`
 
 ```c
-import "std:actions";
+import "std:2d/actions";
 import "sdl:gamepad";           // for the names of its buttons
 ```
 
@@ -561,10 +561,10 @@ What the player wants, by name, whatever it is done with. How to use it: [HOWTO 
 |---|---|
 | `void update(bool now, float dt)`, `bool ok()`, `void spend()` | the ground just after the edge. `spend` when it is used |
 
-## `std:physics2d`
+## `std:2d/physics2d`
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 import "std:vec2";
 ```
 
@@ -604,11 +604,11 @@ For games in which things move by rules, not by weight: nothing topples over. Ho
 | `Rolled roll(World w, Circle c, Vec2 vel, float dt, float bounce = 0)` | moves a circle: `circle`, `vel`, `hit`, `normal` |
 | `Grid`, from `grid(float size)`: `clear()`, `int add(Box b)`, `int[] at(Box b)`, `Pair[] pairs()` | who overlaps whom among many. The numbers are those `add` returned: 0, 1, 2... |
 
-## `std:camera2d`
+## `std:2d/camera2d`
 
 ```c
-import "std:camera2d";
-import "std:physics2d";
+import "std:2d/camera2d";
+import "std:2d/physics2d";
 import "std:vec2";
 ```
 
@@ -642,13 +642,13 @@ What part of a 2D world is on the screen. How to use it: [HOWTO — 2D games](..
 | `Box seen()`, `bool sees(Box b)` | the part of the world that shows |
 | `float x`, `y`, `scale`, `w`, `h` | where 0, 0 of the world is, and pixels for each unit |
 
-## `std:particles2d`
+## `std:2d/particles2d`
 
 ```c
-import "std:particles2d";
+import "std:2d/particles2d";
 ```
 
-Bursts, trails and rings for 2D games, drawn through a `View` of [`std:camera2d`](#stdcamera2d). How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#sparks-dust-and-smoke). Example: `examples/particles`. Only `draw` needs a window. For 3D there is [`sdl:effects`](sdl_effects.md).
+Bursts, trails and rings for 2D games, drawn through a `View` of [`std:2d/camera2d`](#stdcamera2d). How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#sparks-dust-and-smoke). Example: `examples/particles`. Only `draw` needs a window. For 3D there is [`sdl:effects`](sdl_effects.md).
 
 | `Particles`, from `particles(float scale = 1)` | Notes |
 |---|---|
@@ -679,10 +679,10 @@ Bursts, trails and rings for 2D games, drawn through a `View` of [`std:camera2d`
 | `float life`, `size`, `grow` | seconds; at the start, and how much more at the end |
 | `int[] colors`, `float solid`, `fade`, `bool glow` | over their life; how opaque; the part of their life in which they fade; brightens what is behind, for dark scenes |
 
-## `std:sprites`
+## `std:2d/sprites`
 
 ```c
-import "std:sprites";
+import "std:2d/sprites";
 ```
 
 Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprites.md). Example: `examples/sprites`. It needs no window; [`textures.of(s.image())`](sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
@@ -720,10 +720,10 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprit
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
-## `std:scene`
+## `std:2d/scene`
 
 ```c
-import "std:scene";
+import "std:2d/scene";
 ```
 
 Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../HOWTO/scenes-and-menus.md). Example: `examples/platformer`. Only drawing needs a window.
@@ -754,10 +754,10 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 
 `Entry`: `string id`, `text`, `int value`, `bool off` (grey, can't be chosen), `string[] choices`.
 
-## `std:font`
+## `std:2d/font`
 
 ```c
-import "std:font";
+import "std:2d/font";
 ```
 
 A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../HOWTO/text-and-fonts.md#a-font-without-a-file). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
@@ -849,11 +849,11 @@ These return a `texture.Layer`, for recipes of your own:
 | `cracked(int across, int color, float amount = 1)` | thin lines, cut into the surface |
 | `grimy(int across, float amount)` | dirt and age |
 
-## `std:mixer`
+## `std:audio/mixer`
 
 ```c
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 ```
 
 Five buses and a few tracks of [`loki:audio`](audio.md#buses) that always have the same numbers, so that modules and a game don't take each other's tracks. How to use it: [HOWTO — a mixer for a game](../HOWTO/music-synth.md#a-mixer-for-a-game).
@@ -880,14 +880,14 @@ A bus is a track, so `audio.channel_volume`, `fade_track`, `mute_track`, `level`
 
 When several ask for a bus to be muffled, it is as muffled as the one that asks for most.
 
-## `std:sfx`
+## `std:audio/sfx`
 
 ```c
-import "std:mixer";
-import "std:sfx";
+import "std:audio/mixer";
+import "std:audio/sfx";
 ```
 
-The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:mixer`](#stdmixer), on its tracks `POOL + 2` to `POOL + 4`.
+The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:audio/mixer`](#stdmixer), on its tracks `POOL + 2` to `POOL + 4`.
 
 | Signature | Notes |
 |---|---|
@@ -917,11 +917,11 @@ The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO
 | `float vary`, `climb` | semitones: up or down by chance; higher each time if they come quickly |
 | `float gap`, `int most` | seconds until it may start again, and how many are heard at once |
 
-## `std:score`
+## `std:audio/score`
 
 ```c
 import "loki:audio";
-import "std:score";
+import "std:audio/score";
 ```
 
 Writes drum patterns, chords and melodies into the [`MidiClip`s of `loki:audio`](audio.md#standard-midi-mid--inline-midi-snippets), which `audio.play_midi` plays. How to make a tune of it: [HOWTO — a tune as text](../HOWTO/music-synth.md#a-tune-as-text).
@@ -958,10 +958,10 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
 
-## `std:tween`
+## `std:2d/tween`
 
 ```c
-import "std:tween";
+import "std:2d/tween";
 ```
 
 What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. Only `Popups.draw` needs a window. The result is the same at any frame rate.
@@ -1002,7 +1002,7 @@ What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-gam
 | `Popup tally(string name, int amount, Vec2 at, int color = 0xffffff, float high = 0)` | adds to the one of that name, if it still shows: "+1", "+2" |
 | `void update(float dt)`, `void draw(camera2d.View view)`, `void clear()` | |
 | `float life`, `rise`, `size`, `int most` | seconds; units, for all of them; letters, 8 units high at a scale of 1; the oldest makes room (60) |
-| `font.Face face` | the letters, from [`std:font`](#stdfont). `null`: those of `draw_text` |
+| `font.Face face` | the letters, from [`std:2d/font`](#stdfont). `null`: those of `draw_text` |
 
 ## `std:weather`
 
@@ -1057,14 +1057,14 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 
 `Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
 
-## `std:sky`
+## `std:3d/sky`
 
 ```c
 import "std:weather";
-import "std:sky";
+import "std:3d/sky";
 ```
 
-Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std:mixer`](#stdmixer).
+Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std:audio/mixer`](#stdmixer).
 
 | `Sky`, from `Sky! sky(weather.Weather now, float far = 260)` | Notes |
 |---|---|
@@ -1080,19 +1080,19 @@ Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std
 
 | Other | Notes |
 |---|---|
-| `Audio attach_audio(float volume = 1)` | wind, rain and thunder on their tracks of `std:mixer`. After `mixer.init()` |
+| `Audio attach_audio(float volume = 1)` | wind, rain and thunder on their tracks of `std:audio/mixer`. After `mixer.init()` |
 | `void update(Atmosphere a, Strike[] thunder)` of it | every frame: `heard.update(above.now.air, above.now.thunder)`. Fields `wind`, `rain`, `thunder`: how loud |
 | `void dress(g3d.Sky s, Climate k, Atmosphere a)` | the colours of a moment, for a sky of your own |
 | `g3d.Mesh bolt(int seed)` | one high, its foot at 0 |
 
-## `std:world`
+## `std:3d/world`
 
 ```c
 import "std:weather";
-import "std:world";
+import "std:3d/world";
 ```
 
-Puts the passes of a 3D game together, under a sky of `std:sky`. Example: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md#a-whole-games-frame).
+Puts the passes of a 3D game together, under a sky of `std:3d/sky`. Example: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md#a-whole-games-frame).
 
 | `World`, from `World! open(string title, int w, int h, Climate climate, int seed = 1)`, or `World! world(Climate climate, int seed = 1, int msaa = 4)` in an open window | Notes |
 |---|---|
@@ -1117,12 +1117,12 @@ Puts the passes of a 3D game together, under a sky of `std:sky`. Example: [HOWTO
 | `cutouts`, `see_through` | in the picture: grass; water, then glass |
 | `over` | in the picture, after the rain |
 
-## `std:water`
+## `std:3d/water`
 
 ```c
 import "sdl:g3d";
 import "std:vec3";
-import "std:water";
+import "std:3d/water";
 ```
 
 Water around the camera for [`sdl:g3d`](sdl_g3d.md#water). How to use it: [HOWTO — water, snow and rain](../HOWTO/water-and-snow.md). Units are metres. `Field` is `fn(float x, float z) -> float`.
@@ -1147,11 +1147,11 @@ Water around the camera for [`sdl:g3d`](sdl_g3d.md#water). How to use it: [HOWTO
 | `float height_at(g3d.Water w, float x, float z, float time, float depth = 1000)` | how much the waves lift the water there, as `draw_water` shows them |
 | `Sheet sheet(Field ground, float level, float x, float z, float size, int cells)` | one square: `vertices` and `indices` for `g3d.mesh`, to draw at `x, level, z`, and `deepest` |
 
-## `std:groundcover`
+## `std:3d/groundcover`
 
 ```c
 import "std:vec3";
-import "std:groundcover";
+import "std:3d/groundcover";
 ```
 
 Plants low on the ground, around the camera, for [`sdl:g3d`](sdl_g3d.md#many-copies). How to use it: [HOWTO — grass, reeds and flowers](../HOWTO/groundcover.md). Units are metres. `Field` is `fn(float x, float z) -> float`.
@@ -1197,10 +1197,10 @@ Plants low on the ground, around the camera, for [`sdl:g3d`](sdl_g3d.md#many-cop
 | `Vec3 rgb(int r, int g, int b)` | a colour for these |
 | `float[] places(Plant p, Field height, Field density, int cx, int cz, float size, int seed = 1)` | what grows on one square, for `g3d.copies` |
 
-## `std:foliage`
+## `std:3d/foliage`
 
 ```c
-import "std:foliage";
+import "std:3d/foliage";
 ```
 
 Procedural 3D L-system trees, conifers, palms, willows, bushes, ferns, coral, mushrooms, cyberpunk wire-trees, vines, and lightning bolts with zero external assets. Pure Loki (no SDL dependency), so it runs in the VM, JIT, `loki-c`, `loki-tp`, and background `spawn()` worker threads. How to use it: [HOWTO — foliage](../HOWTO/foliage.md). Example: [`examples/foliage/foliage.loki`](../../examples/foliage/foliage.loki).
@@ -1237,13 +1237,13 @@ Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z n
 
 `F` forward + wood tube segment (with tapering, tropism, gravity, and seamless cylindrical UVs) · `f` forward without wood · `+`/`-` yaw · `&`/`^` pitch · `\`/`/` roll · `|` turn 180° · `~` organic 3D wiggle · `[`/`]` push/pop branch stack · `!` shrink radius · `"` shrink step length · `L` emit foliage · `W` emit radial whorl.
 
-## `std:shooter3d`
+## `std:3d/shooter3d`
 
 ```c
-import "std:shooter3d";
+import "std:3d/shooter3d";
 ```
 
-Data-driven 3D weapons engine for hitscan, continuous beams, and physical projectiles, with configurable `sdl:g3d` + `sdl:effects` rendering and optional `std:mixer` procedural sound effects. How to use it: [HOWTO — shooter3d](../HOWTO/shooter3d.md). Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+Data-driven 3D weapons engine for hitscan, continuous beams, and physical projectiles, with configurable `sdl:g3d` + `sdl:effects` rendering and optional `std:audio/mixer` procedural sound effects. How to use it: [HOWTO — shooter3d](../HOWTO/shooter3d.md). Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
 
 ### Presets & Configuration
 
@@ -1267,15 +1267,15 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 | `System system(Raycaster ray, int seed = 1, TargetSource targets = null)` | simulation state: `fire`, `fire_from`, `update(dt)` (handles homing, bounce, stick, Shock Combos), `take_impacts()`, `clear()` |
 | `Gun gun(Weapon w)` | magazine, reload, hold-to-charge (`charge`, `charging`), ADS spread tightening (`set_ads`), and alt-fire (`toggle_alt`, `set_alt`, `current`, `equip_pair`, `alt_trigger`) wrapper |
 | `Renderer renderer()` | configurable `sdl:g3d` + `sdl:effects` renderer: `draw_lights`, `draw_solid`, `draw_glow`, `draw_particles`, `draw_all`, `free` |
-| `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:mixer` with mono limiting |
+| `Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1)` | procedural weapon fire (`play_fire`) and explosion (`play_explosion`) sounds routed through `std:audio/mixer` with mono limiting |
 
-## `std:weapons`
+## `std:3d/weapons`
 
 ```c
-import "std:weapons";
+import "std:3d/weapons";
 ```
 
-Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 27 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil, charge glow (`set_charge`), muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:3d/shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 27 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil, charge glow (`set_charge`), muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
 
 | Signature | Notes |
 |---|---|

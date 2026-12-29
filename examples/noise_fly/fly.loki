@@ -17,7 +17,7 @@
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
 //   - Multi-layer clouds, a painted sky, night starfield & sun/moon
 //   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
-//   - Barrel rolls (Q and E), a boost, a brake and an autopilot (std:player3d)
+//   - Barrel rolls (Q and E), a boost, a brake and an autopilot (std:3d/player3d)
 //   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
 //   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
 //   - Topographic radar minimap + live loki:ui tuning drawer (O)
@@ -34,10 +34,10 @@ import "sdl:textures";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 import "std:weather";
-import "std:world";
+import "std:3d/world";
 import "terrain";
 import "look";
 import "sets";
@@ -62,7 +62,7 @@ Event        ev = {};
 // Aircraft / camera state
 float clock     = 0.0;
 float yaw       = 0.35;
-// How it flies: std:player3d. The autopilot steers it too, but keeps the height itself.
+// How it flies: std:3d/player3d. The autopilot steers it too, but keeps the height itself.
 player3d.Pilot craft = player3d.pilot(player3d.basic_flight() with {
     speed = 38, turn = 1.48, climb = 1.18, respond = 5, pitch_max = 0.78, auto_level = 0.32, bank = 0.68,
     accel = 3.8, brake = 0.02, boost = 50, ceiling = 118, spin_time = 0.75, spin_shift = 9,
@@ -649,7 +649,7 @@ void draw_clouds() {
     }
 }
 
-// What std:world calls for its passes
+// What std:3d/world calls for its passes
 void draw_pass() {
     draw_solid();
     if (skies.w.pass != .Mirror) return;

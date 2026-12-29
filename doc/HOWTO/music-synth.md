@@ -162,7 +162,7 @@ void main() {
 }
 ```
 
-`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also muffles the buses of `std:mixer` when you are under water, and has an echo that is bypassed outside of caves.
+`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also muffles the buses of `std:audio/mixer` when you are under water, and has an echo that is bypassed outside of caves.
 
 ## Per-Track & Master Stereo FX Rack
 
@@ -240,11 +240,11 @@ void main() {
 
 ## A Mixer for a Game
 
-Most games want the same buses, so [`std:mixer`](../API/std.md#stdmixer) has them: `MUSIC`, `AMBIENCE`, `SFX`, `LOUD` and `UI`. The first 16 tracks are taken by it; yours start at `mixer.FIRST`.
+Most games want the same buses, so [`std:audio/mixer`](../API/std.md#stdmixer) has them: `MUSIC`, `AMBIENCE`, `SFX`, `LOUD` and `UI`. The first 16 tracks are taken by it; yours start at `mixer.FIRST`.
 
 ```c
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 
 const int TR_ENGINE = mixer.FIRST;
 const int TR_BOOM   = mixer.FIRST + 1;
@@ -400,11 +400,11 @@ In a game, call `play_song` once with `true` to repeat it. It plays on by itself
 
 ## A Tune as Text
 
-A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:score`](../API/std.md#stdscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:
+A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:audio/score`](../API/std.md#stdscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:
 
 ```c
 import "loki:audio";
-import "std:score";
+import "std:audio/score";
 
 const int KICK = 0;
 const int HAT  = 1;

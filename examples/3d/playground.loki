@@ -1,4 +1,4 @@
-// playground.loki - the movement models of std:player3d, with everything and with the basics.
+// playground.loki - the movement models of std:3d/player3d, with everything and with the basics.
 //
 //     loki examples/3d/playground.loki [1-4] [basic|full|extra]        (from the repository root)
 //
@@ -23,10 +23,10 @@ import "loki:csg";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
-import "std:groundcover";
-import "std:water";
+import "std:3d/camera3d";
+import "std:3d/player3d";
+import "std:3d/groundcover";
+import "std:3d/water";
 
 const float WATER = -0.7;
 const vec3.Vec3 LAKE = {-24, 0, 2};

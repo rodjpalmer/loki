@@ -1,6 +1,6 @@
 # HOWTO — Movement in 3D Games
 
-`std:player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air and a **`Racer`** on a track. Every setting is in [API — `std:player3d`](../API/std.md#stdplayer3d). `examples/3d/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/csg/arena.loki`, `examples/daft` and `examples/noise_fly` are built on it.
+`std:3d/player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air and a **`Racer`** on a track. Every setting is in [API — `std:3d/player3d`](../API/std.md#stdplayer3d). `examples/3d/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/csg/arena.loki`, `examples/daft` and `examples/noise_fly` are built on it.
 
 It draws nothing and reads no keys. You give it what the player wants, as numbers from -1 to 1, and it gives you a place, some angles and a list of what happened. So a gamepad, a computer player or a test can steer it too.
 
@@ -12,8 +12,8 @@ import "sdl:g3d";
 import "sdl:input";
 import "loki:csg";
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 
 gpu.Target view;
 g3d.Mesh room;
@@ -64,7 +64,7 @@ Draw at `place()` and `eye()`, not at `pos`: a Walker moves in steps of 1/120 s,
 The settings are a plain struct in `can`. **A setting of 0 or `false` switches its feature off**, and it then costs nothing. Start from everything and take away, or from the basics and add:
 
 ```c
-import "std:player3d";
+import "std:3d/player3d";
 
 // a heavy soldier: no tricks, but swims and gets tired
 player3d.Walking soldier = player3d.first_person() with { jumps = 1, slide = 0, dash = 0, wall_run = 0, wall_jump = 0, stamina = 4 };
@@ -87,7 +87,7 @@ A `World` answers the models' questions. `on_map(csg.Map)`, `on_solid(csg.Solid)
 
 ```c
 import "std:vec3";
-import "std:player3d";
+import "std:3d/player3d";
 
 float hills(float x, float z) { return sin(x * 0.1) * 3 + cos(z * 0.13) * 2; }
 
@@ -111,7 +111,7 @@ With `water` in the World and `swim` above 0, a Walker wades, swims at the surfa
 After each `update`, `events` holds what happened. `force` says how hard:
 
 ```c
-import "std:player3d";
+import "std:3d/player3d";
 
 float health = 100;
 
@@ -132,8 +132,8 @@ void react(player3d.Walker hero) {
 
 ```c
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 
 player3d.World sky = player3d.on_land(fn(float x, float z) -> float { return 0; });
 player3d.Pilot plane = player3d.pilot(player3d.full_flight(), sky, vec3.of(0, 40, 0));
@@ -151,8 +151,8 @@ Draw it along `forward`, leaning by `roll`: that has the barrel roll in it, and 
 
 ```c
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 
 player3d.Racer car = player3d.racer(player3d.full_race(), player3d.flat(), vec3.zero());
 

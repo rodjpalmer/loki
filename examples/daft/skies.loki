@@ -1,8 +1,8 @@
 // examples/daft/skies.loki
-// Day and night over the blocks, and weather that comes and goes: std:weather, std:sky and the
-// frame of std:world. Snow lies on the blocks until it melts, and rain leaves them wet.
+// Day and night over the blocks, and weather that comes and goes: std:weather, std:3d/sky and the
+// frame of std:3d/world. Snow lies on the blocks until it melts, and rain leaves them wet.
 
-import "std:world";
+import "std:3d/world";
 import "std:weather";
 import "sdl:g3d";
 import "blocks";

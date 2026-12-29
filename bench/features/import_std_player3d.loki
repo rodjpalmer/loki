@@ -1,6 +1,6 @@
-// Modules: 3D movement: `std:player3d`, on foot, flying and racing
+// Modules: 3D movement: `std:3d/player3d`, on foot, flying and racing
 import "std:vec3";
-import "std:player3d";
+import "std:3d/player3d";
 int probe() {
     float dt = 1.0 / 60;
     player3d.World sea = player3d.flat(-5);

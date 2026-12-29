@@ -1,6 +1,6 @@
-// std:groundcover - grass, rushes, reeds and flowers on the ground, around the camera.
+// std:3d/groundcover - grass, rushes, reeds and flowers on the ground, around the camera.
 //
-//     import "std:groundcover";
+//     import "std:3d/groundcover";
 //     groundcover.Cover cover = groundcover.cover(land_at);         // fn(float x, float z) -> float
 //     cover.add(groundcover.grass());
 //     cover.add(groundcover.reeds(), groundcover.between(land_at, -0.8, 0.2));    // along the shore
@@ -17,7 +17,7 @@
 
 import "loki:math";
 import "sdl:g3d";
-import "vec3";
+import "std:vec3";
 
 typedef fn(float, float) -> float Field;        // of x and z
 

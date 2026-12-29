@@ -1,11 +1,11 @@
 // examples/daft/tunes.loki
 // The music of the sandbox: quiet pieces for piano that come and go, with long pauses between
-// them. Two for the day, one for the sunset and one for the night, written with std:score and
+// them. Two for the day, one for the sunset and one for the night, written with std:audio/score and
 // played by loki:audio. There is no beat, and never much at once: a chord spread out slowly,
 // a few notes above it, strings far away.
 
 import "loki:audio";
-import "std:score";
+import "std:audio/score";
 
 enum Part { Piano, Strings, Bells, Low }
 

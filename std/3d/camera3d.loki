@@ -1,7 +1,7 @@
-// std:camera3d - cameras for 3D games: first person, chase, flying, orbit, isometric...
+// std:3d/camera3d - cameras for 3D games: first person, chase, flying, orbit, isometric...
 //
 //     import "std:vec3";
-//     import "std:camera3d";
+//     import "std:3d/camera3d";
 //     camera3d.Rig rig = camera3d.rig();
 //     ...
 //     camera3d.Shot shot = cockpit ? camera3d.cockpit(pos, forward, bank)
@@ -18,8 +18,8 @@
 
 import "loki:math";
 import "sdl:g3d";
-import "vec3";
-import "spline";
+import "std:vec3";
+import "std:spline";
 
 // The preset a shot came from. A Rig glides from one to another when it changes.
 enum Kind { Own, FirstPerson, ThirdPerson, Chase, Flight, Cockpit, Orbit, Isometric, TopDown, SideOn, Path, Still, Free }

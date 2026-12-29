@@ -9,12 +9,12 @@ Building blocks for small scripted 2D and 3D games without external assets: maps
 For all steps:
 
 - **One seed** gives the same map, sprites and music again, on every run and system. Derive independent sub-seeds per subsystem (`map`, `sprites`, `sfx`, `music`) so tuning one generator never scrambles the others.
-- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:sprites`, `std:font`) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
-- **Use what is there:** `loki:math` (31 `Ease` curves, `damp`, `Rng`, noise), `std:shiny`, `std:foliage`, `std:camera3d`, `std:player3d`, `std:score`, `std:queue`, `loki:csg`, and what `noise_fly`, `speed` and `examples/pathfinding` already do.
+- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:2d/sprites`, `std:2d/font`) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
+- **Use what is there:** `loki:math` (31 `Ease` curves, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:3d/camera3d`, `std:3d/player3d`, `std:audio/score`, `std:queue`, `loki:csg`, and what `noise_fly`, `speed` and `examples/pathfinding` already do.
 
 ### Step 1a: a playable 2D arcade game (core loop)
 
-`examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:physics2d`, `std:camera2d`, `std:sprites`, `std:sfx` and `std:particles2d`, with a tune for each level written with `std:score`. This step is done, and most of the next: `std:tween`, `std:font` and `std:scene`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
+`examples/platformer`, a small platformer with shooting, stands on `std:2d/actions`, `std:2d/physics2d`, `std:2d/camera2d`, `std:2d/sprites`, `std:audio/sfx` and `std:2d/particles2d`, with a tune for each level written with `std:audio/score`. This step is done, and most of the next: `std:2d/tween`, `std:2d/font` and `std:2d/scene`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 
@@ -27,7 +27,7 @@ For all steps:
 
 ### Step 3: a first-person dungeon on the same maps
 
-Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
+Uses existing `std:3d/player3d`, `std:3d/camera3d` and `std:3d/foliage`.
 
 - [ ] Grid to 3D: floors, walls, ceilings, doors, pillars and lights from a tile grid, as `g3d.Mesh` with colliders and UVs. `g3d` has 8 point lights at a time, so pick the nearest.
 - [ ] Billboards in `sdl:g3d`: camera-facing quads showing one frame of a sprite sheet, with both **cylindrical (Y-locked)** mode for upright enemies/pickups/plants and **spherical** mode for explosions/flares. Cut-outs write depth and cast shadows in the solid pass; `Material.cut` keeps their edges right with mipmaps.
@@ -40,7 +40,7 @@ Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
   - A tree of bones that gives each part its place in the world. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
   - For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
   - Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
-- [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
+- [ ] `std:2d/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
@@ -49,9 +49,9 @@ Uses existing `std:player3d`, `std:camera3d` and `std:foliage`.
 ## Sky and weather: what is left
 
 - [ ] Save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are), for games with save files; `examples/daft` begins at 9:30 again.
-- [ ] Rain and snow that stay out from under roofs: `std:sky` only knows `flakes`, so a game has to say when the player is inside.
-- [ ] `examples/csg/arena.loki` and the dungeon of Step 3 on `std:world`, if it suits them.
-- [ ] Later: `std:stage2d`, if 2D games want the same convenience: `camera2d`, `actions`, `mixer` and `scene`, apart from `std:world`.
+- [ ] Rain and snow that stay out from under roofs: `std:3d/sky` only knows `flakes`, so a game has to say when the player is inside.
+- [ ] `examples/csg/arena.loki` and the dungeon of Step 3 on `std:3d/world`, if it suits them.
+- [ ] Later: `std:stage2d`, if 2D games want the same convenience: `camera2d`, `actions`, `mixer` and `scene`, apart from `std:3d/world`.
 
 ## Real-world GIS, ecology & procedural fauna
 
@@ -74,7 +74,7 @@ After the kit above: the animals need `std:rig`, and spawning them needs `std:pr
 - [ ] **Offline Region Packs (`.zip` / `loki:data` cache):**
   - Fetch and normalize a bounding box once into a self-contained pack (`heightmap` `f32[]`, `landcover` `u8[]`, local-meter `vectors` for `g3d.Builder` / `loki:csg` extrusion, ranked `ecology` table, and `meta.json` with credits). Games load the cached pack offline at 60 FPS and never hit live APIs per frame.
 - [ ] **Taxonomy → procedural flora & bio-soundscapes:**
-  - Map botanical families/genera from `ecology` to `std:foliage` presets and regional palettes (`Pinaceae` → `pine`, `Fagaceae` → `oak`, `Arecaceae` → `palm`, `Polypodiopsida` → `fern`, `Myrtaceae` → eucalyptus-tuned tall trees).
+  - Map botanical families/genera from `ecology` to `std:3d/foliage` presets and regional palettes (`Pinaceae` → `pine`, `Fagaceae` → `oak`, `Arecaceae` → `palm`, `Polypodiopsida` → `fern`, `Myrtaceae` → eucalyptus-tuned tall trees).
   - Map local birds, frogs, and insects to `loki:audio` ambient bio-soundscapes.
 
 ### Procedural CSG animals (`std:fauna`)

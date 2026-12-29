@@ -1,6 +1,6 @@
-// std:physics2d
+// std:2d/physics2d
 //   loki -test bench/tests/physics2d.loki
-import "std:physics2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 bool near(float a, float b, float by = 0.01) { return abs(a - b) < by; }

@@ -22,8 +22,8 @@ import "loki:texture";
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
-import "std:camera3d";
-import "std:foliage";
+import "std:3d/camera3d";
+import "std:3d/foliage";
 import "std:shiny";
 import "std:vec3";
 
@@ -271,7 +271,7 @@ void! save_obj(string fname, string obj) {
 }
 
 bool! init() {
-    try window_open_3d("std:foliage — Procedural L-System Trees & Foliage Studio", 1200, 720);
+    try window_open_3d("std:3d/foliage — Procedural L-System Trees & Foliage Studio", 1200, 720);
     view = try gpu.window_target(4);
 
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
@@ -432,10 +432,10 @@ bool frame(float dt) {
     fill_rect(14, 12, 940, 76);
     set_color(240, 248, 255, 255);
     if (grove_mode) {
-        draw_text("std:foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 22);
+        draw_text("std:3d/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 22);
     } else {
         int tot_tris = cur_plant.wood.triangle_count + cur_plant.leaves.triangle_count;
-        string header = "std:foliage  |  " + cur_plant.species + " (" + string(spec_idx + 1) + "/" + string(all_species.len)
+        string header = "std:3d/foliage  |  " + cur_plant.species + " (" + string(spec_idx + 1) + "/" + string(all_species.len)
             + ")  |  seed=" + string(seed) + "  LOD=" + string(lod) + "  style=" + style_name(style_override);
         draw_text(header, 24, 22);
         set_color(168, 228, 176, 255);

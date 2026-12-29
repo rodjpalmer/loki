@@ -1,6 +1,6 @@
-// Modules: ground cover: `std:groundcover`, grass and reeds as `g3d.Copies`
+// Modules: ground cover: `std:3d/groundcover`, grass and reeds as `g3d.Copies`
 import "std:vec3";
-import "std:groundcover";
+import "std:3d/groundcover";
 float height(float x, float z) { return x * 0.1; }
 int probe() {
     groundcover.Cover c = groundcover.cover(height, 10, 400);

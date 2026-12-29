@@ -1,6 +1,6 @@
-// Modules: music as text: `std:score`, on `loki:audio`
+// Modules: music as text: `std:audio/score`, on `loki:audio`
 import "loki:audio";
-import "std:score";
+import "std:audio/score";
 int probe() {
     audio.set_offline(true);
     audio.MidiClip c = audio.midi_new(480, 120);

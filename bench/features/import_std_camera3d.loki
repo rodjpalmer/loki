@@ -1,7 +1,7 @@
-// Modules: 3D cameras: `std:camera3d`, on `sdl:g3d`
+// Modules: 3D cameras: `std:3d/camera3d`, on `sdl:g3d`
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 int probe() {
     camera3d.Rig rig = camera3d.rig();
     vec3.Vec3 north = vec3.of(0, 0, -1);

@@ -12,8 +12,8 @@
 // change with it. The next level that starts plays it.
 
 import "loki:audio";
-import "std:mixer";
-import "std:score";
+import "std:audio/mixer";
+import "std:audio/score";
 import "std:strings";
 
 enum Part { Kick, Snare, Hat, Bass, Lead, Second, Arp }

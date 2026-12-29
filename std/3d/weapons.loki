@@ -1,7 +1,7 @@
-// std:weapons - Configurable, extendable 3D first-person weapon viewmodel framework.
+// std:3d/weapons - Configurable, extendable 3D first-person weapon viewmodel framework.
 //
-//     import "std:weapons";
-//     import "std:shooter3d";
+//     import "std:3d/weapons";
+//     import "std:3d/shooter3d";
 //
 //     weapons.ViewModel vm  = weapons.viewmodel(weapons.for_weapon(shooter3d.railgun()));
 //     weapons.Renderer  gfx = weapons.renderer();
@@ -24,13 +24,13 @@
 //   - Animated firing recoil (kickback, pitch rise, roll, beam vibration, muzzle flash, moving slide/barrel)
 //   - Choreographed reload animation (weapon tilt, magazine drop & re-insert, slide rack)
 //   - Smooth holster/draw weapon switching (swaps active model cleanly at the bottom of the dip)
-//   - Data-driven procedural 3D models for all 9 std:shooter3d presets, plus custom Part[] or custom draw callbacks
+//   - Data-driven procedural 3D models for all 9 std:3d/shooter3d presets, plus custom Part[] or custom draw callbacks
 //   - Pure headless Pose simulation (zero GPU calls until Renderer.draw)
 
 import "loki:math";
 import "sdl:g3d";
 import "shooter3d";
-import "vec3";
+import "std:vec3";
 
 const float _DEG2RAD = 0.017453292519943295;
 
@@ -229,7 +229,7 @@ Hand next_hand(Hand h) {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in Procedural 3D Weapon Models (for all 9 std:shooter3d presets!)
+// Built-in Procedural 3D Weapon Models (for all 9 std:3d/shooter3d presets!)
 // ---------------------------------------------------------------------------
 
 ModelSpec rifle_model(int accent = 0xFFAE38) {
@@ -728,7 +728,7 @@ ModelSpec gauss_model(int accent = 0xFFB820) {
     };
 }
 
-// Auto-pick & tint a matching procedural model for any std:shooter3d Weapon (including custom ones!).
+// Auto-pick & tint a matching procedural model for any std:3d/shooter3d Weapon (including custom ones!).
 ModelSpec for_weapon(shooter3d.Weapon w) {
     int accent = w.color_outer != 0 ? w.color_outer : 0xFFAE38;
     switch (w.name) {

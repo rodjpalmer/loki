@@ -35,8 +35,8 @@ import "sdl:textures";
 import "loki:texture";
 import "loki:sys";
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 import "blocks";
 import "world";
 import "sfx";
@@ -190,7 +190,7 @@ void set_captured(bool on) {
     input.set_relative_mouse(on);
 }
 
-// On foot the player is a Walker of std:player3d. The world is made of blocks, so it gets
+// On foot the player is a Walker of std:3d/player3d. The world is made of blocks, so it gets
 // a function of our own to move through them, and one that knows how deep the water is.
 player3d.Walker hero;
 vec3.Vec3 eye_before;
@@ -683,7 +683,7 @@ void draw_hud() {
     }
 }
 
-// What std:world calls for its passes: shadows and the picture
+// What std:3d/world calls for its passes: shadows and the picture
 void draw_lights() {
     if (underwater) g3d.fog(26, 78, 148, 3.0, 26.0);
     add_nearby_glow_lights();

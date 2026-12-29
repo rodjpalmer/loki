@@ -1,7 +1,7 @@
-// std:score - music written as text, into the MIDI clips of loki:audio.
+// std:audio/score - music written as text, into the MIDI clips of loki:audio.
 //
 //   import "loki:audio";
-//   import "std:score";
+//   import "std:audio/score";
 //   audio.MidiClip c = audio.midi_new(480, 140);
 //   for (int bar = 0; bar < 16; bar++) {
 //       score.hits(c, 0, 36, bar * 4, "X...X...X...X...");

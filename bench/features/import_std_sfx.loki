@@ -1,6 +1,6 @@
-// Modules: arcade sounds from recipes: `std:sfx`
-import "std:sfx";
-import "std:mixer";
+// Modules: arcade sounds from recipes: `std:audio/sfx`
+import "std:audio/sfx";
+import "std:audio/mixer";
 import "loki:audio";
 int probe() {
     audio.set_offline(true);

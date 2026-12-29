@@ -1,7 +1,7 @@
-// std:particles2d: how they are thrown, fly, bounce, fade out and are laid along a way. No window.
+// std:2d/particles2d: how they are thrown, fly, bounce, fade out and are laid along a way. No window.
 //   loki -test bench/tests/particles2d.loki
-import "std:particles2d";
-import "std:physics2d";
+import "std:2d/particles2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 float DT = 1.0 / 60;

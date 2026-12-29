@@ -4,7 +4,7 @@
 
 import "loki:audio";
 import "std:vec3";
-import "std:mixer";
+import "std:audio/mixer";
 import "race";
 import "band";
 
@@ -101,7 +101,7 @@ void toggle_music() {
 }
 
 // `s` is the ship that is watched. In the menu its engine is in the background; in a pause,
-// or while the ship is a wreck, the music is muffled. mixer.update is called by std:world.
+// or while the ship is a wreck, the music is muffled. mixer.update is called by std:3d/world.
 void update(float dt, race.Ship s, bool menu, bool paused) {
     float speed = clamp(abs(s.ahead) / race.TOP_SPEED, 0, 1.4);
     bool pushed = s.boosting || s.turbo_time > 0;

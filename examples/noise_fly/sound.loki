@@ -3,7 +3,7 @@
 // explosions, all made by loki:audio. The music of the four worlds is in band.loki.
 
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 import "terrain";
 import "sets";
 import "band";
@@ -13,7 +13,7 @@ const int TR_SHIP    = mixer.FIRST + 1;     // what drives it
 const int TR_CHIME   = mixer.FIRST + 2;
 const int TR_BOOM    = mixer.FIRST + 3;
 const int TR_SUB     = mixer.FIRST + 4;
-const int TR_WEATHER = mixer.FIRST + 5;     // embers, dust, bubbles. Rain and storms are heard by std:sky
+const int TR_WEATHER = mixer.FIRST + 5;     // embers, dust, bubbles. Rain and storms are heard by std:3d/sky
 const int TR_BELOW   = mixer.FIRST + 6;     // the sea, a stream, lava: louder near the ground
 const int TR_BAND    = mixer.FIRST + 7;     // and up: the band, and its bus
 
@@ -134,7 +134,7 @@ void init(int initial_theme = terrain.THEME_NATURAL) {
     audio.note(TR_WIND, 60, 0.8);
 }
 
-// `height` is over the ground. mixer.update is called by std:world.
+// `height` is over the ground. mixer.update is called by std:3d/world.
 void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_mode, float height = 30) {
     band.silence(!audio_enabled || !music_enabled);
     if (!audio_enabled) {

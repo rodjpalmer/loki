@@ -6,7 +6,7 @@
 //   Space        jump, twice for a double jump (or step onto the glowing cyan East Jump Pad!)
 //   Shift        sprint          Ctrl    crouch; while sprinting: slide
 //   Alt          dash            Q       roll, in third person
-//   1 2 3 4      how it moves (std:player3d): basic, first person, third person, Quake
+//   1 2 3 4      how it moves (std:3d/player3d): basic, first person, third person, Quake
 //   E            export the CSG monument to examples/csg/monument.obj & monument.stl
 //   Esc          quit
 
@@ -18,8 +18,8 @@ import "sdl:input";
 import "sdl:textures";
 import "std:shiny";
 import "std:vec3";
-import "std:camera3d";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:3d/player3d";
 
 Event ev = {};
 gpu.Target view;
@@ -89,7 +89,7 @@ csg.Solid build_monument() {
     return csg.union(core, spire) |> csg.box_uv(1.0);
 }
 
-// How the hero moves. The numbers of std:player3d are for wide open places; this is a room.
+// How the hero moves. The numbers of std:3d/player3d are for wide open places; this is a room.
 player3d.Walking moves(int which) {
     switch (which) {
         case 1: return player3d.basic_walk();

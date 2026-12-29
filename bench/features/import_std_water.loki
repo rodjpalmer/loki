@@ -1,7 +1,7 @@
-// Modules: water: `std:water`, surfaces that know their depth
+// Modules: water: `std:3d/water`, surfaces that know their depth
 import "sdl:g3d";
 import "std:vec3";
-import "std:water";
+import "std:3d/water";
 float ground(float x, float z) { return x * 0.1; }
 int probe() {
     water.Surface s = water.surface(ground, 0, water.lake(), 80, 20, 4);

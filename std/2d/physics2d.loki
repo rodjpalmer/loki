@@ -1,7 +1,7 @@
-// std:physics2d - boxes, circles and maps of tiles that things bump into and slide along.
+// std:2d/physics2d - boxes, circles and maps of tiles that things bump into and slide along.
 // For games where things move by rules, not by weight: nothing topples or is pushed about.
 //
-//     import "std:physics2d";
+//     import "std:2d/physics2d";
 //     physics2d.World land = physics2d.world(physics2d.tiles([
 //         "#......#",
 //         "#..==..#",                  // # is solid, = only from above
@@ -16,7 +16,7 @@
 // fill_rect. Any unit will do: pixels, or metres. Nothing is drawn, and nothing passes through a
 // wall, however fast it is.
 
-import "vec2";
+import "std:vec2";
 
 const float SKIN = 0.001;       // things that only touch don't overlap
 

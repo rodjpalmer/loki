@@ -5,8 +5,8 @@
 // platformer.loki calls step() 60 times a second, draws what is here and reads `news` to know
 // what to splash and shake.
 
-import "std:actions";
-import "std:physics2d";
+import "std:2d/actions";
+import "std:2d/physics2d";
 import "std:vec2";
 import "levels.loki";
 

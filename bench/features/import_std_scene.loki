@@ -1,5 +1,5 @@
-// Modules: scenes with fades, and menus: `std:scene`
-import "std:scene";
+// Modules: scenes with fades, and menus: `std:2d/scene`
+import "std:2d/scene";
 enum Place { Title, Game, Pause }
 int probe() {
     scene.Stage<Place> s = scene.stage<Place>(.Title);

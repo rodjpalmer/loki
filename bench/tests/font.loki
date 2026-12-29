@@ -1,6 +1,6 @@
-// bench/tests/font.loki - std:font without a window:
+// bench/tests/font.loki - std:2d/font without a window:
 //   loki -test bench/tests/font.loki
-import "std:font";
+import "std:2d/font";
 import "std:strings";
 
 // How opaque a pixel of a letter is, from the top left of its box

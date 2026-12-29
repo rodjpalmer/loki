@@ -1,5 +1,5 @@
-// Modules: generated plants: `std:foliage`
-import "std:foliage";
+// Modules: generated plants: `std:3d/foliage`
+import "std:3d/foliage";
 int probe() {
     foliage.Plant a = foliage.pine(7);
     foliage.Plant b = foliage.pine(7);

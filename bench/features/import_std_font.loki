@@ -1,5 +1,5 @@
-// Modules: a font made by code, in any size and weight: `std:font`
-import "std:font";
+// Modules: a font made by code, in any size and weight: `std:2d/font`
+import "std:2d/font";
 int probe() {
     font.Face f = font.face(24, font.look() with { weight = 0.14, outline = 2 }, "Größe 12");
     if (f.glyphs.len != 10) return 1;

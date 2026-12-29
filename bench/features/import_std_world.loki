@@ -1,6 +1,6 @@
-// Modules: the frame of a 3D game: `std:world`
+// Modules: the frame of a 3D game: `std:3d/world`
 import "sdl:g3d";
-import "std:world";
+import "std:3d/world";
 int drawn = 0;
 void count() { drawn++; }
 int probe() {

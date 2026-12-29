@@ -5,8 +5,8 @@
 //   Undertow  drum and bass, 172 bpm: broken beats, a growling Reese bass, wide chords, a choir
 
 import "loki:audio";
-import "std:score";
-import "std:mixer";
+import "std:audio/score";
+import "std:audio/mixer";
 
 enum Part { Kick, Snare, Hat, Open, Crash, Perc, Bass, Sub, Lead, Stab, Pad, Voice }
 
@@ -34,7 +34,7 @@ audio.Instrument synth(audio.Wave wave, float attack, float decay, float sustain
     return player(i, volume, reverb);
 }
 
-// A tune is written with std:score. A pattern has a character for each sixteenth, a plan one
+// A tune is written with std:audio/score. A pattern has a character for each sixteenth, a plan one
 // for every four bars.
 void hits(audio.MidiClip c, Part p, int note, int bar, string pattern, float loud = 1) {
     score.hits(c, int(p), note, float(bar * 4), pattern, loud);

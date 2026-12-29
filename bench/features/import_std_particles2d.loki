@@ -1,5 +1,5 @@
-// Modules: bursts, trails and rings for 2D games: `std:particles2d`
-import "std:particles2d";
+// Modules: bursts, trails and rings for 2D games: `std:2d/particles2d`
+import "std:2d/particles2d";
 import "std:vec2";
 int probe() {
     particles2d.Particles fx = particles2d.particles();

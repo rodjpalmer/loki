@@ -1,7 +1,7 @@
-// std:player3d - how things move in 3D games: on foot, in the air and on the road.
+// std:3d/player3d - how things move in 3D games: on foot, in the air and on the road.
 //
 //     import "loki:csg";
-//     import "std:player3d";
+//     import "std:3d/player3d";
 //     player3d.Walker hero = player3d.walker(player3d.first_person(), player3d.on_map(level), start);
 //     ...
 //     player3d.Walk keys = {.ahead = key_down(.W) ? 1.0 : 0.0, .jump = key_down(.Space)};
@@ -21,12 +21,12 @@
 // place() and eye() give is evened out between two steps; a Pilot and a Racer, whose turning
 // shows as much as their moving, take steps up to that long which end with the frame.
 //
-// Metres, seconds and radians, as in std:vec3 and std:camera3d: a yaw of 0 looks along -z
+// Metres, seconds and radians, as in std:vec3 and std:3d/camera3d: a yaw of 0 looks along -z
 // and a positive one turns left; a positive pitch looks up.
 
 import "loki:csg";
 import "loki:math";
-import "vec3";
+import "std:vec3";
 
 const float STEP = 1.0 / 120.0;
 const float NOWHERE = -1000000.0;       // the height of water where there is none

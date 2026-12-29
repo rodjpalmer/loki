@@ -1,4 +1,4 @@
-// sfx.loki - every sound of std:sfx, and variations of each.
+// sfx.loki - every sound of std:audio/sfx, and variations of each.
 //
 //   loki examples/sfx/sfx.loki
 //
@@ -6,8 +6,8 @@
 //   Space  the last one again     Left / Right  other seeds     Esc  quit
 
 import "loki:audio";
-import "std:mixer";
-import "std:sfx";
+import "std:audio/mixer";
+import "std:audio/sfx";
 
 const int ROWS = 17;
 const int ACROSS = 12;

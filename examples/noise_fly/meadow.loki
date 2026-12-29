@@ -1,11 +1,11 @@
 // examples/noise_fly/meadow.loki
 // What grows on natural land, low on the ground: grass, reeds and flowers, or what there is
-// of that kind at the bottom of the sea and under a purple sky. All of it is std:groundcover,
+// of that kind at the bottom of the sea and under a purple sky. All of it is std:3d/groundcover,
 // larger and further apart than in a game on foot.
 
 import "loki:math";
 import "std:vec3";
-import "std:groundcover";
+import "std:3d/groundcover";
 import "terrain";
 
 groundcover.Cover cover;

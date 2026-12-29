@@ -1,8 +1,8 @@
-// std:shooter3d — hitscan, beams, projectiles, railgun pierce, rocket splash, sticky goo & csg raycast tests
+// std:3d/shooter3d — hitscan, beams, projectiles, railgun pierce, rocket splash, sticky goo & csg raycast tests
 import "loki:audio";
 import "loki:csg";
-import "std:mixer";
-import "std:shooter3d";
+import "std:audio/mixer";
+import "std:3d/shooter3d";
 import "std:vec3";
 
 test "shooter3d: all 27 built-in presets" {

@@ -1,6 +1,6 @@
-// std:actions - what the player wants, by name, whatever it is done with: keys, mouse or gamepad.
+// std:2d/actions - what the player wants, by name, whatever it is done with: keys, mouse or gamepad.
 //
-//     import "std:actions";
+//     import "std:2d/actions";
 //     actions.Map does = actions.map_of();
 //     does.keys("jump", [.Space, .W]);
 //     does.button("jump", .South);
@@ -20,7 +20,7 @@
 //     if (ground.ok() && does.take("jump", 0.12)) { ground.spend(); vy = -300; }
 
 import "sdl:gamepad";
-import "vec2";
+import "std:vec2";
 
 enum Kind { Key, Mouse, Button, Stick, Push }
 

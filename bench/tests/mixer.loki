@@ -1,6 +1,6 @@
-// std:mixer: the buses, who makes room for whom, muffling, music, and the ears.
+// std:audio/mixer: the buses, who makes room for whom, muffling, music, and the ears.
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 import "std:vec3";
 
 const int BEEP = mixer.FIRST;

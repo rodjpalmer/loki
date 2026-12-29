@@ -1,6 +1,6 @@
-// std:water without a window: the shape of the waves, the sheets, and which pieces there are.
+// std:3d/water without a window: the shape of the waves, the sheets, and which pieces there are.
 import "sdl:g3d";
-import "std:water";
+import "std:3d/water";
 import "std:vec3";
 
 float slope(float x, float z) { return x * 0.1; }       // a shore along x = 0, with water at 0

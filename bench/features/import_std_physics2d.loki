@@ -1,5 +1,5 @@
-// Modules: boxes, circles and tiles to bump into: `std:physics2d`
-import "std:physics2d";
+// Modules: boxes, circles and tiles to bump into: `std:2d/physics2d`
+import "std:2d/physics2d";
 import "std:vec2";
 int probe() {
     physics2d.World land = physics2d.world(physics2d.tiles(["#....#", "#....#", "######"], 16));

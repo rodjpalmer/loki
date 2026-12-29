@@ -1,8 +1,8 @@
 # HOWTO — Grass, Reeds and Flowers
 
-`std:groundcover` grows plants on the ground around the camera, as many as there is room for: grass, rushes, reeds, wheat, flowers. They bend in the wind and away from whoever walks through them. Every call is in [API — `std:groundcover`](../API/std.md#stdgroundcover). `examples/3d/playground.loki` has a meadow and a lake with it (key V), and `examples/noise_fly` gives each of its natural lands plants of its own.
+`std:3d/groundcover` grows plants on the ground around the camera, as many as there is room for: grass, rushes, reeds, wheat, flowers. They bend in the wind and away from whoever walks through them. Every call is in [API — `std:3d/groundcover`](../API/std.md#stdgroundcover). `examples/3d/playground.loki` has a meadow and a lake with it (key V), and `examples/noise_fly` gives each of its natural lands plants of its own.
 
-For trees and single plants there is [`std:foliage`](foliage.md).
+For trees and single plants there is [`std:3d/foliage`](foliage.md).
 
 ## A Meadow
 
@@ -10,8 +10,8 @@ For trees and single plants there is [`std:foliage`](foliage.md).
 import "sdl:gpu";
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
-import "std:groundcover";
+import "std:3d/camera3d";
+import "std:3d/groundcover";
 
 gpu.Target view;
 g3d.Mesh land;
@@ -59,7 +59,7 @@ The second argument of `add` is a density: a function of x and z that gives 0 fo
 
 ```c
 import "loki:math";
-import "std:groundcover";
+import "std:3d/groundcover";
 
 float height(float x, float z) { return math.fbm2(x * 0.02, z * 0.02) * 8; }
 float road(float x, float z) { return abs(x) < 4 ? 1.0 : 0.0; }
@@ -84,7 +84,7 @@ For another shape, put one together:
 
 ```c
 import "std:vec3";
-import "std:groundcover";
+import "std:3d/groundcover";
 
 groundcover.Plant fern() {
     vec3.Vec3 low = groundcover.rgb(34, 58, 28);

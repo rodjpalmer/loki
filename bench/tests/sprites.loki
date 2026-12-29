@@ -1,6 +1,6 @@
-// std:sprites
+// std:2d/sprites
 //   loki -test bench/tests/sprites.loki
-import "std:sprites";
+import "std:2d/sprites";
 import "loki:texture";
 
 bool equal(string[] a, string[] b) {

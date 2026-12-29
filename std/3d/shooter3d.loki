@@ -1,7 +1,7 @@
-// std:shooter3d - Data-driven 3D weapons system: hitscan, continuous beams, and
-// physical projectiles with configurable rendering and optional std:mixer audio.
+// std:3d/shooter3d - Data-driven 3D weapons system: hitscan, continuous beams, and
+// physical projectiles with configurable rendering and optional std:audio/mixer audio.
 //
-//     import "std:shooter3d";
+//     import "std:3d/shooter3d";
 //
 //     shooter3d.System sys = shooter3d.system(shooter3d.on_map(level), 42);
 //     shooter3d.Gun gun = shooter3d.gun(shooter3d.railgun());
@@ -12,7 +12,7 @@
 //     sys.update(dt);
 //     for (shooter3d.Impact imp : sys.take_impacts()) { ... }
 //
-//     // Inside g3d pass (or std:world Scene callbacks):
+//     // Inside g3d pass (or std:3d/world Scene callbacks):
 //     gfx.draw_lights(sys);
 //     gfx.draw_solid(sys);
 //     gfx.draw_glow(sys, clock);
@@ -28,8 +28,8 @@ import "loki:csg";
 import "loki:math";
 import "sdl:effects";
 import "sdl:g3d";
-import "mixer";
-import "vec3";
+import "std:audio/mixer";
+import "std:vec3";
 
 const float _DEG2RAD = 0.017453292519943295;
 const float _BIG_DIST = 1000000.0;
@@ -2227,7 +2227,7 @@ class Renderer {
         }
     }
 
-    // One-call draw for simple g3d passes without std:world.
+    // One-call draw for simple g3d passes without std:3d/world.
     void draw_all(System sys, float time = 0.0) {
         draw_lights(sys);
         draw_solid(sys, time);
@@ -2239,7 +2239,7 @@ class Renderer {
 Renderer renderer() { return Renderer{}; }
 
 // ---------------------------------------------------------------------------
-// Optional Procedural Audio Bridge (uses std:mixer SFX & LOUD buses)
+// Optional Procedural Audio Bridge (uses std:audio/mixer SFX & LOUD buses)
 // ---------------------------------------------------------------------------
 
 audio.Instrument _weapon_patch(SoundKind kind) {
@@ -2375,7 +2375,7 @@ class Audio {
     }
 }
 
-// Attach weapon audio onto std:mixer's SFX & LOUD buses (call after mixer.init()).
+// Attach weapon audio onto std:audio/mixer's SFX & LOUD buses (call after mixer.init()).
 Audio attach_audio(int sfx_track = mixer.POOL, int loud_track = mixer.POOL + 1) {
     audio.release(sfx_track);
     audio.release(loud_track);

@@ -4,17 +4,17 @@ Three modules do the groundwork of a game seen from the side or from above. They
 
 | | |
 |---|---|
-| [`std:actions`](../API/std.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
-| [`std:physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
-| [`std:camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
+| [`std:2d/actions`](../API/std.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
+| [`std:2d/physics2d`](../API/std.md#stdphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
+| [`std:2d/camera2d`](../API/std.md#stdcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:sfx`](arcade-sounds.md). [`std:particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
+Pictures for them come from [`std:2d/sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:2d/tween`](#hits-that-are-felt) makes hits felt. [`std:2d/scene`](scenes-and-menus.md) has the title, the pause and their menus. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 
 ```c
-import "std:actions";
-import "std:physics2d";
+import "std:2d/actions";
+import "std:2d/physics2d";
 import "std:vec2";
 import "sdl:gamepad";
 
@@ -98,7 +98,7 @@ bool frame(float dt) {
 `label` names a key or button of an action: the gamepad's if that was used last.
 
 ```c
-import "std:actions";
+import "std:2d/actions";
 import "sdl:gamepad";
 
 void main() {
@@ -119,7 +119,7 @@ void main() {
 A `Map` asks four functions what is held down: `key`, `mouse`, `held_button` and `stick_at`. Replace them to play back a recording, to let the computer play, or for a test:
 
 ```c
-import "std:actions";
+import "std:2d/actions";
 
 test "space jumps" {
     actions.Map does = actions.map_of();
@@ -135,7 +135,7 @@ test "space jumps" {
 `tiles` reads one character for each tile. `#` is solid and `=` only from above; name others if you like. All characters stay in `cell`, so coins, spikes and starting places can be in the same text.
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 void main() {
@@ -166,7 +166,7 @@ Left and right of the map are walls, and above and below it is open. `t.beside =
 A `Block` is solid like a tile, but may be anywhere and go anywhere. Move all of them with `go`, then the bodies: who stands on one goes along, and who is in its way is pushed.
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 
 void main() {
     physics2d.World land = physics2d.world();           // no tiles
@@ -191,7 +191,7 @@ void main() {
 A shot is a ray for the way it goes in one tick, so it hits however fast it is. Ask the tiles first, then who is nearer:
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 void main() {
@@ -215,7 +215,7 @@ void main() {
 With hundreds of things, asking each about each takes too long. A `Grid` only looks at neighbours. Fill it anew in every tick:
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 
 void main() {
     physics2d.Grid near = physics2d.grid(32);           // about twice as wide as most things
@@ -234,9 +234,9 @@ void main() {
 A world is larger than the window. A `Camera` goes after the hero, and the `View` it makes for each frame turns places in the world into pixels. This is the least of it, with the mouse as the hero's aim:
 
 ```c
-import "std:actions";
-import "std:camera2d";
-import "std:physics2d";
+import "std:2d/actions";
+import "std:2d/camera2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 Event ev = {};
@@ -311,12 +311,12 @@ bool frame(float dt) {
 
 ## Sparks, Dust and Smoke
 
-`std:particles2d` shows that something happened. `examples/particles` has all kinds side by side.
+`std:2d/particles2d` shows that something happened. `examples/particles` has all kinds side by side.
 
 ```c
-import "std:camera2d";
-import "std:particles2d";
-import "std:physics2d";
+import "std:2d/camera2d";
+import "std:2d/particles2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 Event ev = {};
@@ -380,12 +380,12 @@ bool frame(float dt) {
 
 ## Hits that are Felt
 
-`std:tween` has the small things that make a game feel good. Here a box is hit with each click: everything stands still for a moment, the box is white and flat and wobbles back, and a number rises from it. The third hit in a row is a hard one, with slow motion.
+`std:2d/tween` has the small things that make a game feel good. Here a box is hit with each click: everything stands still for a moment, the box is white and flat and wobbles back, and a number rises from it. The third hit in a row is a hard one, with slow motion.
 
 ```c
-import "std:camera2d";
-import "std:physics2d";
-import "std:tween";
+import "std:2d/camera2d";
+import "std:2d/physics2d";
+import "std:2d/tween";
 import "std:vec2";
 
 Event ev = {};
@@ -455,7 +455,7 @@ bool frame(float dt) {
 - `Tween` takes a time and arrives; `Spring` has no time, and you can push it or move its target whenever you like. Use a tween for titles and menus, a spring for what the game pushes around.
 - A stop of 0.03 to 0.12 seconds is enough. Longer ones feel like a stutter.
 - Give the scaled `dt` of `time.pass` to everything in the game, particles too, and the real one to what is above it: popups, titles, springs of the display.
-- Popups use the plain letters of `draw_text`, unless you give them others: `pops.face = font.face(28)`, from [`std:font`](text-and-fonts.md#a-font-without-a-file).
+- Popups use the plain letters of `draw_text`, unless you give them others: `pops.face = font.face(28)`, from [`std:2d/font`](text-and-fonts.md#a-font-without-a-file).
 - Coins that come quickly add up in one number: `pops.tally("coins", 1, pos, 0xffe26e)`.
 - For a sprite in white, put its `silhouette()` in the sheet too, and draw that one while the flash is `on()`.
 
@@ -466,7 +466,7 @@ Without gravity, a `Body` slides along walls in both directions, and `direction`
 Round things get round corners more easily. `roll` moves a circle, and with `bounce` it is a ball:
 
 ```c
-import "std:physics2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 void main() {

@@ -1,6 +1,6 @@
-// std:foliage — procedural 3D L-system trees, plants, and foliage tests
+// std:3d/foliage — procedural 3D L-system trees, plants, and foliage tests
 import "loki:texture";
-import "std:foliage";
+import "std:3d/foliage";
 import "std:strings";
 
 bool mesh_valid(foliage.MeshData m) {

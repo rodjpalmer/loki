@@ -11,8 +11,8 @@ import "loki:math";
 import "std:vec3";
 import "std:spline";
 import "std:weather";
-import "std:sky";
-import "std:world";
+import "std:3d/sky";
+import "std:3d/world";
 import "track";
 import "race";
 

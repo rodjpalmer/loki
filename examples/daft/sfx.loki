@@ -5,14 +5,14 @@
 // No window here:  loki -test examples/daft/sfx.loki
 
 import "loki:audio";
-import "std:mixer";
+import "std:audio/mixer";
 import "blocks";
 import "tunes";
 
 // What a block is made of, as far as the ear can tell
 enum Material { Grass, Soil, Stone, Sand, Wood, Leaves, Glass, Snow, Water }
 
-const int TR_WIND     = mixer.FIRST + 14 + tunes.PARTS;    // up on the hills; std:sky has that of the weather
+const int TR_WIND     = mixer.FIRST + 14 + tunes.PARTS;    // up on the hills; std:3d/sky has that of the weather
 const int TR_JUMP     = mixer.FIRST;
 const int TR_SPLASH   = mixer.FIRST + 1;
 const int TR_MATERIAL = mixer.FIRST + 2;    // and up: a track for each Material
@@ -201,7 +201,7 @@ void play_jump() {
     audio.release(TR_JUMP);
 }
 
-// Call it every frame. mixer.update is called by std:world.
+// Call it every frame. mixer.update is called by std:3d/world.
 void update(float dt, Place p) {
     if (echoes != p.roof) {
         echoes = p.roof;

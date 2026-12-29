@@ -1,9 +1,9 @@
-// std:sfx: recipes, how they are rendered, and how often they may sound. Without a sound card.
+// std:audio/sfx: recipes, how they are rendered, and how often they may sound. Without a sound card.
 //   loki -test bench/tests/sfx.loki
-import "std:sfx";
-import "std:mixer";
+import "std:audio/sfx";
+import "std:audio/mixer";
 import "std:vec2";
-import "std:camera2d";
+import "std:2d/camera2d";
 import "loki:audio";
 
 float peak(float[] a) { float m = 0; for (float v : a) m = max(m, abs(v)); return m; }

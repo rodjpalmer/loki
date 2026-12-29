@@ -1,8 +1,8 @@
-// std:player3d: every feature of the Walker, the Pilot and the Racer, on and off
+// std:3d/player3d: every feature of the Walker, the Pilot and the Racer, on and off
 import "loki:csg";
 import "loki:math";
 import "std:vec3";
-import "std:player3d";
+import "std:3d/player3d";
 
 const float DT = 1.0 / 60.0;
 

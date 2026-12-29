@@ -1,7 +1,7 @@
-// std:mixer - five buses and a few tracks that always have the same numbers, so that modules
+// std:audio/mixer - five buses and a few tracks that always have the same numbers, so that modules
 // and games share loki:audio without taking each other's tracks.
 //
-//     import "std:mixer";
+//     import "std:audio/mixer";
 //     const int TR_ENGINE = mixer.FIRST;              // your own tracks start here
 //     const int TR_BAND = mixer.FIRST + 1;            // and up
 //     mixer.init();                                   // first of all
@@ -16,7 +16,7 @@
 // audio.mute_track and audio.add_fx work on it. What isn't routed plays straight into the master.
 
 import "loki:audio";
-import "vec3";
+import "std:vec3";
 
 // the buses
 const int MUSIC    = 0;
@@ -25,12 +25,12 @@ const int SFX      = 2;         // steps, weapons, engines
 const int LOUD     = 3;         // explosions: MUSIC and AMBIENCE make room for them
 const int UI       = 4;         // menus: never pushed down and never muffled
 
-// for std:sky
+// for std:3d/sky
 const int WIND     = 5;
 const int RAIN     = 6;
 const int THUNDER  = 7;
 
-// for std:sfx: sounds that overlap
+// for std:audio/sfx: sounds that overlap
 const int POOL      = 8;
 const int POOL_SIZE = 8;
 

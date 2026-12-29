@@ -1,18 +1,18 @@
 # HOWTO — Water, Snow and Rain
 
-Lakes and seas with waves, shallows and foam, and what the weather leaves on a scene: snow, sand, moss, ash, or a wet shine with puddles. Every call is in [API — `sdl:g3d`](../API/sdl_g3d.md#water) and [API — `std:water`](../API/std.md#stdwater). `examples/3d/shore.loki` shows all of it, with a key for each; `examples/3d/playground.loki` has a lake, snow (N) and rain (M), and `examples/noise_fly` uses them on its lands.
+Lakes and seas with waves, shallows and foam, and what the weather leaves on a scene: snow, sand, moss, ash, or a wet shine with puddles. Every call is in [API — `sdl:g3d`](../API/sdl_g3d.md#water) and [API — `std:3d/water`](../API/std.md#stdwater). `examples/3d/shore.loki` shows all of it, with a key for each; `examples/3d/playground.loki` has a lake, snow (N) and rain (M), and `examples/noise_fly` uses them on its lands.
 
 ## A Lake in Your Land
 
-`std:water` asks your land how high it is, so it knows how deep the water is everywhere. It makes water around the camera, and none where there is dry land.
+`std:3d/water` asks your land how high it is, so it knows how deep the water is everywhere. It makes water around the camera, and none where there is dry land.
 
 ```c
 import "sdl:gpu";
 import "sdl:g3d";
 import "loki:math";
 import "std:vec3";
-import "std:camera3d";
-import "std:water";
+import "std:3d/camera3d";
+import "std:3d/water";
 
 const int N = 80;                                   // corners of the land, each way
 gpu.Target view;
@@ -73,7 +73,7 @@ The ground under the water has to be drawn as well: it is what one sees in the s
 
 ```c
 import "sdl:g3d";
-import "std:water";
+import "std:3d/water";
 
 g3d.Water bay() { return water.sea() with { waves = 0.3, to_x = 1.0, to_z = -0.5, foam = 1.5 }; }
 
@@ -96,7 +96,7 @@ void rougher(water.Surface sea, float much) {
 ```c
 import "sdl:g3d";
 import "std:vec3";
-import "std:water";
+import "std:3d/water";
 
 void float_on(water.Surface sea, g3d.Mesh boat, g3d.Material paint, float x, float z, float clock) {
     float y = sea.height(x, z, clock);
@@ -107,7 +107,7 @@ void float_on(water.Surface sea, g3d.Mesh boat, g3d.Material paint, float x, flo
 
 `g3d.splash(x, z, clock, size)` makes rings that spread from a place. Call it once when something falls in, and a few times a second for whoever wades. The last eight are seen. The time has to be the one that you draw the water with.
 
-A swimmer of [`std:player3d`](movement.md) asks for the water in `World.water`: `world.water = fn(vec3.Vec3 p) -> float { return lake.height(p.x, p.z, clock); };`
+A swimmer of [`std:3d/player3d`](movement.md) asks for the water in `World.water`: `world.water = fn(vec3.Vec3 p) -> float { return lake.height(p.x, p.z, clock); };`
 
 ## What It Reflects
 

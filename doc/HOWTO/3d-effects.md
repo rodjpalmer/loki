@@ -183,7 +183,7 @@ bool frame(float dt) {
 
 Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `examples/noise_fly` has lakes like that.
 
-For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move). For lakes and seas with waves, shallows and foam there is [`std:water`](water-and-snow.md).
+For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move). For lakes and seas with waves, shallows and foam there is [`std:3d/water`](water-and-snow.md).
 
 ## Shadows
 

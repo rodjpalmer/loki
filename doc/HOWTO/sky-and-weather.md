@@ -5,8 +5,8 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 | Module | What it does |
 |---|---|
 | [`std:weather`](../API/std.md#stdweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
-| [`std:sky`](../API/std.md#stdsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
-| [`std:world`](../API/std.md#stdworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
+| [`std:3d/sky`](../API/std.md#stdsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
+| [`std:3d/world`](../API/std.md#stdworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
 `examples/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `examples/noise_fly`, `examples/speed` and `examples/daft` are games that use all three.
 
@@ -15,10 +15,10 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 ```c
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
-import "std:mixer";
+import "std:3d/camera3d";
+import "std:audio/mixer";
 import "std:weather";
-import "std:world";
+import "std:3d/world";
 
 world.World w;
 world.Scene scene;
@@ -135,7 +135,7 @@ After `w.update`, what will be shown is in `w.above.now.air`. A race whose track
 ```c
 import "std:vec3";
 import "std:weather";
-import "std:world";
+import "std:3d/world";
 
 void light_from_above(world.World w) {          // between w.update and w.render
     weather.Atmosphere a = w.above.now.air;
@@ -145,14 +145,14 @@ void light_from_above(world.World w) {          // between w.update and w.render
 }
 ```
 
-## Without std:world
+## Without std:3d/world
 
 ```c
 import "sdl:gpu";
 import "sdl:g3d";
 import "std:vec3";
 import "std:weather";
-import "std:sky";
+import "std:3d/sky";
 
 sky.Sky above;
 gpu.Target view;

@@ -1,14 +1,14 @@
 # HOWTO — Arcade Sounds
 
-`std:sfx` has the sounds that arcade games need: jumps, shots, coins, explosions. It works them out from recipes when the game starts, so there are no sound files. The calls are in [API — `std:sfx`](../API/std.md#stdsfx).
+`std:audio/sfx` has the sounds that arcade games need: jumps, shots, coins, explosions. It works them out from recipes when the game starts, so there are no sound files. The calls are in [API — `std:audio/sfx`](../API/std.md#stdsfx).
 
 `examples/sfx/sfx.loki` is a board to click through: a row for each kind of sound, a column for each seed. It shows the call for the one you clicked. `examples/platformer` uses them in a game.
 
 ## Playing Them
 
 ```c
-import "std:mixer";
-import "std:sfx";
+import "std:audio/mixer";
+import "std:audio/sfx";
 
 Event ev = {};
 
@@ -45,16 +45,16 @@ bool frame(float dt) {
 | Menus | `Blip`, `Confirm`, `Deny` |
 
 - Call `sfx.play` as often as you like. The same sound doesn't start twice in a moment, only a few of it are heard at once, and the pitch differs a little each time.
-- `Explosion` plays into the bus `LOUD` of `std:mixer`, so music steps back for it. The menu's sounds go to `UI`, and all others to `SFX`: `audio.channel_volume(mixer.SFX, 0.5)` makes them softer together.
+- `Explosion` plays into the bus `LOUD` of `std:audio/mixer`, so music steps back for it. The menu's sounds go to `UI`, and all others to `SFX`: `audio.channel_volume(mixer.SFX, 0.5)` makes them softer together.
 
 ## Where They Come From
 
-With a [`std:camera2d`](2d-games.md#a-camera), `play_at` puts a sound to the left or right, by where it happens on the screen. Outside the screen it gets softer, and further away it isn't heard at all.
+With a [`std:2d/camera2d`](2d-games.md#a-camera), `play_at` puts a sound to the left or right, by where it happens on the screen. Outside the screen it gets softer, and further away it isn't heard at all.
 
 ```c
-import "std:camera2d";
-import "std:mixer";
-import "std:sfx";
+import "std:2d/camera2d";
+import "std:audio/mixer";
+import "std:audio/sfx";
 import "std:vec2";
 
 void main() {
@@ -72,8 +72,8 @@ void main() {
 Every seed gives another variation, and always the same one. Find those you like with `examples/sfx`, and make a `Clip` of each before the game begins:
 
 ```c
-import "std:mixer";
-import "std:sfx";
+import "std:audio/mixer";
+import "std:audio/sfx";
 
 void main() {
     mixer.init();
@@ -93,8 +93,8 @@ A `Sound` is a plain value. `sfx.plain` fills in what most have in common: the w
 
 ```c
 import "loki:audio";
-import "std:mixer";
-import "std:sfx";
+import "std:audio/mixer";
+import "std:audio/sfx";
 
 void main() {
     mixer.init();
@@ -118,4 +118,4 @@ void main() {
 | rough, or broken | `noise`; a fast and wide `vibrato` |
 | a melody | `notes` and `step` |
 
-For engines, wind, bells, voices and music there are the instruments of [`loki:audio`](music-synth.md). For 3D weapons, see [`std:shooter3d`](shooter3d.md).
+For engines, wind, bells, voices and music there are the instruments of [`loki:audio`](music-synth.md). For 3D weapons, see [`std:3d/shooter3d`](shooter3d.md).

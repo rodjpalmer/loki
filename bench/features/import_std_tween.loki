@@ -1,5 +1,5 @@
-// Modules: tweens, springs, hitstop and popups for games: `std:tween`
-import "std:tween";
+// Modules: tweens, springs, hitstop and popups for games: `std:2d/tween`
+import "std:2d/tween";
 import "std:vec2";
 int probe() {
     tween.Tween t = tween.tween(0, 10, 1, .QuadOut);

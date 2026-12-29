@@ -1,6 +1,6 @@
 // std:weather - what time it is, where sun and moon are, and what the weather does: clouds that
 // come and go, rain that turns to snow in the cold, storms with lightning, and a ground that
-// stays wet or white for a while. It only works things out, and needs no window; std:sky shows it.
+// stays wet or white for a while. It only works things out, and needs no window; std:3d/sky shows it.
 //
 //     import "std:weather";
 //     weather.Weather now = weather.weather(weather.temperate(), 7);

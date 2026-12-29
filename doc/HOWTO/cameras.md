@@ -1,6 +1,6 @@
 # HOWTO — Cameras
 
-`std:camera3d` has the cameras that 3D games need: first person, third person, racing, flying, orbit, isometric and more. Every call is in [API — `std:camera3d`](../API/std.md#stdcamera3d). `examples/3d/cameras.loki` shows each one under a key of its own; `examples/speed` and `examples/noise_fly` are games built on it. [HOWTO — movement](movement.md) has the players that go with it.
+`std:3d/camera3d` has the cameras that 3D games need: first person, third person, racing, flying, orbit, isometric and more. Every call is in [API — `std:3d/camera3d`](../API/std.md#stdcamera3d). `examples/3d/cameras.loki` shows each one under a key of its own; `examples/speed` and `examples/noise_fly` are games built on it. [HOWTO — movement](movement.md) has the players that go with it.
 
 There are two parts:
 
@@ -13,7 +13,7 @@ There are two parts:
 import "sdl:gpu";
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 gpu.Target view;
 g3d.Mesh cube;
@@ -69,7 +69,7 @@ A `Shot` is a struct, so any part can be changed:
 
 ```c
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 camera3d.Shot race_camera(vec3.Vec3 pos, vec3.Vec3 forward, vec3.Vec3 up, float speed) {
     // sees up to 24 degrees more at full speed
@@ -86,7 +86,7 @@ Hand the rig another preset, and it glides over in `glide` seconds, 0.6 unless y
 
 ```c
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 camera3d.Rig rig = camera3d.rig();
 bool inside = false;
@@ -108,7 +108,7 @@ The camera doesn't know your world, so give it two functions:
 ```c
 import "loki:csg";
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 camera3d.Rig rig = camera3d.rig();
 csg.Map level;
@@ -139,7 +139,7 @@ A wall behind the player then pulls the camera in at once, and it comes out agai
 ```c
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 // where on the ground the mouse points; false if at the sky
 bool under_mouse(g3d.Camera cam, vec3.Vec3[] found) {

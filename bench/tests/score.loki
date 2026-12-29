@@ -1,6 +1,6 @@
-// std:score: patterns, plans, chords and melodies in MIDI clips of loki:audio
+// std:audio/score: patterns, plans, chords and melodies in MIDI clips of loki:audio
 import "loki:audio";
-import "std:score";
+import "std:audio/score";
 
 test "patterns and plans" {
     assert(score.loudness("Xxo.", 0) == 1 && score.loudness("Xxo.", 1) > score.loudness("Xxo.", 2) && score.loudness("Xxo.", 3) == 0);

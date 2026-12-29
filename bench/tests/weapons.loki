@@ -1,7 +1,7 @@
-// std:weapons — Left/Center/Right handedness, recoil, reload, weapon switching, movement wobble & models
-import "std:shooter3d";
+// std:3d/weapons — Left/Center/Right handedness, recoil, reload, weapon switching, movement wobble & models
+import "std:3d/shooter3d";
 import "std:vec3";
-import "std:weapons";
+import "std:3d/weapons";
 
 test "weapons: procedural models for all 27 presets and custom weapons" {
     string[] names = shooter3d.preset_names();

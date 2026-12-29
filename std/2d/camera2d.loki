@@ -1,6 +1,6 @@
-// std:camera2d - what part of a 2D world is on the screen: follows, looks ahead, zooms, shakes.
+// std:2d/camera2d - what part of a 2D world is on the screen: follows, looks ahead, zooms, shakes.
 //
-//     import "std:camera2d";
+//     import "std:2d/camera2d";
 //     camera2d.Camera cam = camera2d.side_on(200);          // sees 200 units from top to bottom
 //     cam.bounds = physics2d.box(0, 0, land.tiles.width(), land.tiles.height());
 //     ...
@@ -14,9 +14,9 @@
 //
 // The size of the window doesn't matter: a bigger one shows the same, bigger. Without ticks, call
 // update and begin one after the other in frame(), and leave the last argument out.
-// y is down, as in std:physics2d. Nothing here draws.
+// y is down, as in std:2d/physics2d. Nothing here draws.
 
-import "vec2";
+import "std:vec2";
 import "physics2d";
 
 // From the world to the screen and back, for one frame.

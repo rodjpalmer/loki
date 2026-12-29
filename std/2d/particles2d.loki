@@ -1,13 +1,13 @@
-// std:particles2d - bursts, trails and rings for 2D games: sparks, dust, smoke, debris, glitter.
+// std:2d/particles2d - bursts, trails and rings for 2D games: sparks, dust, smoke, debris, glitter.
 //
-//     import "std:particles2d";
+//     import "std:2d/particles2d";
 //     particles2d.Particles fx = particles2d.particles();
 //     ...
 //     fx.burst(.Explosion, foe.pos);
 //     fx.spray(.Sparks, wall.at, wall.normal);        // away from what was hit
 //     fx.update(dt);                                  // in tick(), or in frame()
 //     ...
-//     fx.draw(view, tick_alpha());                    // with the View of std:camera2d
+//     fx.draw(view, tick_alpha());                    // with the View of std:2d/camera2d
 //
 // Each kind has a recipe, a Look: change it, or write your own.
 //
@@ -19,7 +19,7 @@
 // Lengths fit games whose tiles are 16 units wide; particles(2) makes all of it twice as large.
 // y is down. Only draw() needs a window.
 
-import "vec2";
+import "std:vec2";
 import "physics2d";
 import "camera2d";
 

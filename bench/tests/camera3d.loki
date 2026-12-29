@@ -1,8 +1,8 @@
-// std:camera3d: the presets, following, gliding, walls, ground, shaking and picking
+// std:3d/camera3d: the presets, following, gliding, walls, ground, shaking and picking
 import "sdl:g3d";
 import "std:vec3";
 import "std:spline";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 const float DT = 1.0 / 60.0;
 

@@ -1,12 +1,12 @@
-// std:sfx - the sounds of arcade games in one call, without sound files.
+// std:audio/sfx - the sounds of arcade games in one call, without sound files.
 //
-//     import "std:mixer";
-//     import "std:sfx";
+//     import "std:audio/mixer";
+//     import "std:audio/sfx";
 //     mixer.init();
 //     sfx.init();                                 // after it, or the first sounds come late
 //     ...
 //     sfx.play(.Coin);
-//     sfx.play_at(.Explosion, foe.pos, view);     // where it is on the screen of std:camera2d
+//     sfx.play_at(.Explosion, foe.pos, view);     // where it is on the screen of std:2d/camera2d
 //
 // Each is a recipe, a Sound: change it, or write your own.
 //
@@ -21,10 +21,10 @@
 import "loki:audio";
 import "loki:math";
 import "mixer";
-import "vec2";
-import "camera2d";
+import "std:vec2";
+import "std:2d/camera2d";
 
-// Tracks of std:mixer's pool. Its first two are those of std:shooter3d.
+// Tracks of std:audio/mixer's pool. Its first two are those of std:3d/shooter3d.
 const int TRACK = mixer.POOL + 2;           // into SFX
 const int TRACK_LOUD = mixer.POOL + 3;      // into LOUD: the music makes room
 const int TRACK_UI = mixer.POOL + 4;        // into UI: also heard in a pause

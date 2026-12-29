@@ -1,7 +1,7 @@
-// std:water - lakes and seas that know how deep they are: clear in the shallows, with foam
+// std:3d/water - lakes and seas that know how deep they are: clear in the shallows, with foam
 // along the shore and waves that get lower there.
 //
-//     import "std:water";
+//     import "std:3d/water";
 //     water.Surface lake = water.surface(land_at, -0.7, water.lake());   // land_at: fn(float x, float z) -> float
 //     lake.fill(eye);                                 // once, before the first picture
 //     ...
@@ -15,7 +15,7 @@
 
 import "loki:math";
 import "sdl:g3d";
-import "vec3";
+import "std:vec3";
 
 typedef fn(float, float) -> float Field;        // of x and z
 
@@ -155,7 +155,7 @@ class Surface {
     }
 
     float depth(float x, float z) { return ground == null ? 1000.0 : level - ground(x, z); }
-    // Of the water with its waves: for boats, swimmers, and World.water of std:player3d.
+    // Of the water with its waves: for boats, swimmers, and World.water of std:3d/player3d.
     float height(float x, float z, float time) { return level + height_at(water, x, z, time, depth(x, z)); }
     bool growing() { return !known || wanted.len > 0; }
 

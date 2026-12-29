@@ -1,9 +1,9 @@
-// std:sky without a window: what it makes of the weather, and what one hears of it.
+// std:3d/sky without a window: what it makes of the weather, and what one hears of it.
 import "loki:audio";
 import "sdl:g3d";
-import "std:mixer";
+import "std:audio/mixer";
 import "std:weather";
-import "std:sky";
+import "std:3d/sky";
 import "std:vec3";
 
 weather.Weather in(weather.Climate c, weather.Kind k, float hour) {

@@ -74,7 +74,7 @@ class Material {
     float bare;             // how much less of coat() and wet() it gets, 0..1. 1: none, for what moves or is indoors
 }
 
-// Water, for draw_water. std:water has lakes and seas ready made, and surfaces that know how deep they are.
+// Water, for draw_water. std:3d/water has lakes and seas ready made, and surfaces that know how deep they are.
 class Water {
     int deep, shallow;      // colours, 0xRRGGBB
     float clear;            // metres one can see down (0: 3)
@@ -102,7 +102,7 @@ Coat sand(float amount) { return Coat{.r = 214, .g = 184, .b = 132, .amount = am
 Coat moss(float amount) { return Coat{.r = 86, .g = 118, .b = 48, .amount = amount, .steep = 0.7, .size = 0.7, .shine = 0.02}; }
 Coat ash(float amount)  { return Coat{.r = 74, .g = 70, .b = 70, .amount = amount, .steep = 0.5, .shine = 0.02}; }
 
-// A sky worked out for every pixel, for draw_sky and paint_sky. std:sky makes one for each hour and weather.
+// A sky worked out for every pixel, for draw_sky and paint_sky. std:3d/sky makes one for each hour and weather.
 class Sky {
     int zenith, horizon, ground;    // colours, 0xRRGGBB. Give fog() the colour of the horizon
     float haze;                     // how far up the horizon's colour goes: 0 to 1 (0: 0.5)

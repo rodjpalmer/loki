@@ -1,5 +1,5 @@
-// Modules: pixel art from text and from seeds: `std:sprites`
-import "std:sprites";
+// Modules: pixel art from text and from seeds: `std:2d/sprites`
+import "std:2d/sprites";
 import "loki:texture";
 int probe() {
     sprites.Sprite s = sprites.text([".8.", "888"]).shaded().outlined();

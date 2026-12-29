@@ -1,8 +1,8 @@
 // examples/noise_fly/skies.loki
 // The sky over each world: its climate (std:weather), the hour, and weather that comes and goes.
-// std:world shows it, and draws the passes: shadows, mirror and picture.
+// std:3d/world shows it, and draws the passes: shadows, mirror and picture.
 
-import "std:world";
+import "std:3d/world";
 import "std:weather";
 import "std:vec3";
 import "sets";

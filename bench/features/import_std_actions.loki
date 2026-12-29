@@ -1,5 +1,5 @@
-// Modules: named actions from keys, mouse and gamepad: `std:actions`
-import "std:actions";
+// Modules: named actions from keys, mouse and gamepad: `std:2d/actions`
+import "std:2d/actions";
 int probe() {
     bool[] held = [false];
     actions.Map m = actions.map_of();

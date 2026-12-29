@@ -1,10 +1,10 @@
 // examples/noise_fly/waters.loki
-// The lakes and seas of natural land, with waves, shallows and foam (std:water), and what the
+// The lakes and seas of natural land, with waves, shallows and foam (std:3d/water), and what the
 // land itself leaves on everything that looks up: sand, moss, ash. Only with the effects on;
 // without them, and for lava, ice and slime, fly.loki draws one flat sheet with a paint of its own.
 
 import "sdl:g3d";
-import "std:water";
+import "std:3d/water";
 import "std:vec3";
 import "terrain";
 import "look";

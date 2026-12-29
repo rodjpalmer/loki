@@ -1,11 +1,11 @@
 // examples/shooter/shooter.loki
 //
-// Interactive 3D Weapon Range showcasing std:shooter3d with std:world, std:player3d,
-// std:camera3d, std:mixer, std:shiny, and loki:csg (zero external assets).
+// Interactive 3D Weapon Range showcasing std:3d/shooter3d with std:3d/world, std:3d/player3d,
+// std:3d/camera3d, std:audio/mixer, std:shiny, and loki:csg (zero external assets).
 //
 //   loki examples/shooter/shooter.loki
 //
-//   W A S D / Space       walk, strafe & jump (std:player3d)
+//   W A S D / Space       walk, strafe & jump (std:3d/player3d)
 //   Mouse / Arrows        aim & look (click window to lock mouse; Esc releases / quits)
 //   Left Click / F        fire active weapon
 //   1..9                  switch all 9 presets:
@@ -25,15 +25,15 @@ import "sdl:effects";
 import "sdl:g3d";
 import "sdl:input";
 import "sdl:textures";
-import "std:camera3d";
-import "std:mixer";
-import "std:player3d";
+import "std:3d/camera3d";
+import "std:audio/mixer";
+import "std:3d/player3d";
 import "std:shiny";
-import "std:shooter3d";
+import "std:3d/shooter3d";
 import "std:vec3";
-import "std:weapons";
+import "std:3d/weapons";
 import "std:weather";
-import "std:world";
+import "std:3d/world";
 
 Event ev = {};
 world.World w;
@@ -168,7 +168,7 @@ void draw_over() {
 }
 
 bool! init() {
-    w = try world.open("std:shooter3d — 3D Weapon Range (1-9, 0 Custom)", 1280, 720, weather.temperate(), 17);
+    w = try world.open("std:3d/shooter3d — 3D Weapon Range (1-9, 0 Custom)", 1280, 720, weather.temperate(), 17);
     w.above.now.clock.hour = 16.8;      // warm golden late-afternoon light so glowing weapons pop
     w.above.now.clock.paused = true;
     w.post = effects.Post{.bloom = 0.45, .threshold = 0.72, .spread = 0.55, .vignette = 0.18};

@@ -1,8 +1,8 @@
-// std:world - the frame of a 3D game: shadows, a mirror for water, the picture and what is done to it
-// afterwards, in the right order, under the sky of std:sky. It is glue and nothing more: every
-// part is a field to change or use by itself, and none of them knows about std:world.
+// std:3d/world - the frame of a 3D game: shadows, a mirror for water, the picture and what is done to it
+// afterwards, in the right order, under the sky of std:3d/sky. It is glue and nothing more: every
+// part is a field to change or use by itself, and none of them knows about std:3d/world.
 //
-//     import "std:world";
+//     import "std:3d/world";
 //     world.World w;  world.Scene scene;
 //     bool! init() {
 //         w = try world.open("My game", 1280, 720, weather.temperate());
@@ -22,10 +22,10 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:effects";
-import "vec3";
-import "weather";
+import "std:vec3";
+import "std:weather";
 import "sky";
-import "mixer";
+import "std:audio/mixer";
 
 typedef fn() -> void Draw;
 typedef fn(float x, float z) -> float Ground;

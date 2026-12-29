@@ -1,4 +1,4 @@
-// cameras.loki - the presets of std:camera3d, one key for each.
+// cameras.loki - the presets of std:3d/camera3d, one key for each.
 //
 //     loki examples/3d/cameras.loki          (from the repository root)
 //
@@ -18,7 +18,7 @@ import "loki:csg";
 import "loki:sys";
 import "std:vec3";
 import "std:spline";
-import "std:camera3d";
+import "std:3d/camera3d";
 
 gpu.Target view;
 Event ev = {};

@@ -1,5 +1,5 @@
-// std:groundcover without a window: shapes, places, and which land there is.
-import "std:groundcover";
+// std:3d/groundcover without a window: shapes, places, and which land there is.
+import "std:3d/groundcover";
 import "std:vec3";
 
 float hill(float x, float z) { return x * 0.1; }

@@ -1,5 +1,5 @@
 // examples/sky/sky.loki
-// Every hour, season and weather of std:sky over a small island, in the frame of std:world:
+// Every hour, season and weather of std:3d/sky over a small island, in the frame of std:3d/world:
 //
 //   loki examples/sky/sky.loki [climate] [weather] [hour]
 //
@@ -15,14 +15,14 @@ import "loki:math";
 import "loki:sys";
 import "sdl:g3d";
 import "std:vec3";
-import "std:camera3d";
-import "std:mixer";
+import "std:3d/camera3d";
+import "std:audio/mixer";
 import "std:weather";
-import "std:sky";
-import "std:world";
-import "std:water";
-import "std:groundcover";
-import "std:foliage";
+import "std:3d/sky";
+import "std:3d/world";
+import "std:3d/water";
+import "std:3d/groundcover";
+import "std:3d/foliage";
 
 const float SIZE = 150;         // of the island
 const int   N = 90;             // squares, each way

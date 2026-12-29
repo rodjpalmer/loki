@@ -1,14 +1,14 @@
-# HOWTO — 3D Weapons & Projectiles (`std:shooter3d`)
+# HOWTO — 3D Weapons & Projectiles (`std:3d/shooter3d`)
 
-`std:shooter3d` is a data-driven 3D weapons engine supporting **hitscan**, **continuous beams**, and **physical projectiles** — where bullets, shotguns, railguns, laser beams, laser projectiles, lightning guns, rockets, plasma orbs, and bouncing sticky goo guns are all defined purely through settings on `shooter3d.Weapon`. Every function and field is listed in [API — `std:shooter3d`](../API/std.md#stdshooter3d).
+`std:3d/shooter3d` is a data-driven 3D weapons engine supporting **hitscan**, **continuous beams**, and **physical projectiles** — where bullets, shotguns, railguns, laser beams, laser projectiles, lightning guns, rockets, plasma orbs, and bouncing sticky goo guns are all defined purely through settings on `shooter3d.Weapon`. Every function and field is listed in [API — `std:3d/shooter3d`](../API/std.md#stdshooter3d).
 
-See [examples/shooter/shooter.loki](../../examples/shooter/shooter.loki) for a complete playable 3D firing range combining `std:shooter3d`, `std:world`, `std:player3d`, `std:camera3d`, `std:mixer`, `std:shiny`, and `loki:csg` with all 9 presets plus a custom weapon built in one line.
+See [examples/shooter/shooter.loki](../../examples/shooter/shooter.loki) for a complete playable 3D firing range combining `std:3d/shooter3d`, `std:3d/world`, `std:3d/player3d`, `std:3d/camera3d`, `std:audio/mixer`, `std:shiny`, and `loki:csg` with all 9 presets plus a custom weapon built in one line.
 
-## 1. Quick Start in a 3D Game (`std:world` or `sdl:g3d`)
+## 1. Quick Start in a 3D Game (`std:3d/world` or `sdl:g3d`)
 
 ```c
-import "std:shooter3d";
-import "std:mixer";
+import "std:3d/shooter3d";
+import "std:audio/mixer";
 
 shooter3d.System   guns = shooter3d.system(shooter3d.on_map(level), 42, live_targets);
 shooter3d.Gun      gun  = shooter3d.gun(shooter3d.railgun());
@@ -28,7 +28,7 @@ for (shooter3d.Impact imp : guns.take_impacts()) {
 }
 ```
 
-Inside your `std:world.Scene` callbacks (or inside `g3d.begin ... g3d.end`):
+Inside your `std:3d/world.Scene` callbacks (or inside `g3d.begin ... g3d.end`):
 * `lights`: `gfx.draw_lights(guns, 5)`
 * `solid`: `gfx.draw_solid(guns, clock)` (rockets, sticky goo globs, shards)
 * `see_through`: `gfx.draw_glow(guns, clock)` (laser bolts, plasma spheres, beams, railgun spirals, lightning arcs, shockwaves)

@@ -1,13 +1,13 @@
-// particles.loki - every kind of std:particles2d in a cell of its own, over and over.
+// particles.loki - every kind of std:2d/particles2d in a cell of its own, over and over.
 //
 //   loki examples/particles/particles.loki
 //
 //   Click          a burst of the chosen kind, there      Move the mouse   a trail of it
 //   Left / Right   choose the kind (or click its cell)    Esc  quit
 
-import "std:camera2d";
-import "std:particles2d";
-import "std:physics2d";
+import "std:2d/camera2d";
+import "std:2d/particles2d";
+import "std:2d/physics2d";
 import "std:vec2";
 
 const int KINDS = 13;
