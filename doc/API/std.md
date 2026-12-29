@@ -267,14 +267,14 @@ import "std:shiny";
 
 Recipes and pipeable combinators for [`loki:texture`](texture.md). How to use them: [HOWTO — generated textures](../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
 
-About thirty of them move when they are shown with [`textures.animate`](sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `moving()` lists them. As still pictures they look as always.
+Nearly forty of them move when they are shown with [`textures.animate`](sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `moving()` lists them. As still pictures they look as always.
 
-### Ready-Made Recipes (6 Main Categories, 27 Sub-Categories)
+### Ready-Made Recipes (6 Main Categories, 33 Sub-Categories)
 
 | Category | Sub-Categories & Recipes |
 |---|---|
 | **Old School** (`oldschool`) | **`demoscene`**: `xor`, `plasma`, `moire`, `tunnel_rings`, `copper_bars` · **`pixel`**: `dithered`, `pixel_bricks`, `pixel_grass`, `pixel_stone`, `pixel_water`, `pixel_wood` · **`vector`**: `checker`, `retro_grid`, `synth_horizon`, `wire_hex` · **`arcade`**: `crt_phosphor`, `dot_matrix` |
-| **Natural** (`natural`) | **`forest`**: `grass`, `foliage`, `bark`, `birch_bark`, `wood`, `dirt`, `forest_floor`, `moss`, `autumn_leaves` · **`snowy`**: `snow`, `packed_snow`, `tundra`, `ice`, `glacier`, `alpine_rock` · **`desert`**: `sand`, `dunes`, `red_sand`, `sandstone`, `cracked_clay`, `salt_flat` · **`scrubland`**: `scrub`, `savanna_grass`, `gravel`, `steppe_earth` · **`swamp`**: `mud`, `peat`, `duckweed`, `reed_bed`, `water` · **`jungle`**: `jungle_floor`, `bamboo`, `palm_bark`, `foliage` · **`coast`**: `wet_sand`, `pebble_beach`, `coral_reef`, `sea_foam`, `sand`, `water` · **`volcanic`**: `lava`, `basalt`, `obsidian`, `ash`, `magma_crust`, `stone` (+ `marble`, `scales`, `clouds`) |
+| **Natural** (`natural`) | **`forest`**: `grass`, `foliage`, `bark`, `birch_bark`, `wood`, `dirt`, `forest_floor`, `moss`, `autumn_leaves` · **`snowy`**: `snow`, `packed_snow`, `tundra`, `ice`, `glacier`, `alpine_rock` · **`desert`**: `sand`, `dunes`, `red_sand`, `sandstone`, `cracked_clay`, `salt_flat` · **`scrubland`**: `scrub`, `savanna_grass`, `gravel`, `steppe_earth` · **`swamp`**: `mud`, `peat`, `duckweed`, `reed_bed`, `water` · **`jungle`**: `jungle_floor`, `bamboo`, `palm_bark`, `foliage` · **`coast`**: `wet_sand`, `pebble_beach`, `coral_reef`, `sea_foam`, `sand`, `water` · **`volcanic`**: `lava`, `basalt`, `obsidian`, `ash`, `magma_crust`, `stone` (+ `marble`, `scales`, `clouds`) · **`seabed`**: `sea_floor`, `reef_rock`, `coral_reef`, `kelp`, `caustic_water` · **`crystal_cave`**: `cave_floor`, `crystal`, `flowstone`, `glow_pool` · **`mushroom`**: `mycelium`, `mushroom_gills`, `spotted_caps`, `spore_slime` · **`canyon`**: `red_sand`, `strata`, `sandstone`, `cracked_clay`, `muddy_river` · **`geyser`**: `mineral_crust`, `travertine`, `salt_flat`, `hot_spring` · **`glowwood`**: `glow_moss`, `bark`, `light_roots`, `luminous_water` |
 | **Built** (`built`) | **`masonry`**: `bricks`, `concrete`, `cobbles`, `limestone`, `terracotta`, `cinderblock` · **`roofing`**: `shingles`, `clay_tiles`, `thatch` · **`streets`**: `asphalt`, `road_stripes`, `sidewalk`, `pavers` · **`interiors`**: `planks`, `parquet`, `tiles`, `checker_tile`, `fabric`, `carpet`, `wallpaper`, `plaster`, `stained_glass` |
 | **Industrial** (`industrial`) | **`metals`**: `metal`, `brushed_brass`, `galvanized`, `rust`, `corrugated`, `diamond_plate` · **`heavy`**: `panels`, `riveted_hull`, `hazard`, `caution_floor`, `pipes` · **`machinery`**: `vent_grate`, `mesh_fence`, `heat_sink`, `control_panel` · **`hazards`**: `oil_slick`, `toxic_sludge`, `slag` |
 | **Cyberpunk** (`cyberpunk`) | **`neon_city`**: `neon_grid`, `windows`, `data_rain`, `billboard`, `wet_asphalt` · **`tech`**: `circuits`, `hologram`, `solar_panel`, `server_rack`, `motherboard` · **`armor`**: `carbon_fiber`, `hex_armor`, `energy_shield`, `chrome_hull` · **`space`**: `starfield`, `nebula`, `alien_hive`, `warp_core` |
@@ -300,12 +300,12 @@ Pipe any recipe through combinators with `|>`: `shiny.bricks(4) |> shiny.mossy(0
 | Signature | Notes |
 |---|---|
 | `string[] categories()` | `["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"]` |
-| `string[] subcategories(string main_cat)` | sub-category names for a main category (e.g. `"natural"` → 8 biomes) |
+| `string[] subcategories(string main_cat)` | sub-category names for a main category (e.g. `"natural"` → 14 biomes) |
 | `Named[] category(string name, int seed = 0)` | all recipes in any main category or sub-category (`Named` has `name`, `recipe`) |
 | `texture.Recipe pick(string cat_or_sub, int seed = 0)` | deterministically picks a recipe from any category or sub-category |
 | `Named[] moving(string name = "all", int seed = 0)` | those of a category, a sub-category or `"all"` that move |
 | `Named[] all(int seed = 0)` | every unique recipe across all categories |
-| `string[] biomes()` | `["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"]` |
+| `string[] biomes()` | `["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic", "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"]` |
 | `BiomeSet biome(string name, int seed = 0)` | matched 4-texture kit `{ name, ground, cliff, detail, liquid }` for any biome or theme (`oldschool`, `industrial`, `cyberpunk`, `urban`) |
 
 ### Layer Building Blocks

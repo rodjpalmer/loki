@@ -6,7 +6,7 @@
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
 //   - Four worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
 //     std:shiny: about thirty materials and no image files (see look.loki)
-//   - or any of the 27 sub-categories of std:shiny ([ ], PageUp and PageDown for the
+//   - or any of the 33 sub-categories of std:shiny ([ ], PageUp and PageDown for the
 //     main ones), each on a land that suits it, with every one of its textures
 //   - Grass, beaches and snow that blend over the rock; pines, factories & towers
 //   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
@@ -441,6 +441,15 @@ void update_atmosphere(float dt) {
         }
     }
 
+    if (look.chosen >= 0 && look.worn.haze != 0) {
+        // under water, in a cave: the air has a colour of its own, and there are no stars
+        float hr = float(look.worn.haze >> 16); float hg = float((look.worn.haze >> 8) & 255); float hb = float(look.worn.haze & 255);
+        t_sr = hr * 0.75; t_sg = hg * 0.75; t_sb = hb * 0.75;
+        t_fr = hr; t_fg = hg; t_fb = hb;
+        t_ar = lerp(t_ar, hr, 0.4) + 14.0; t_ag = lerp(t_ag, hg, 0.4) + 14.0; t_ab = lerp(t_ab, hb, 0.4) + 14.0;
+        t_st = 0.0;
+    }
+
     float k = clamp(dt * 1.8, 0.0, 1.0);
     sky_r  = lerp(sky_r,  t_sr, k); sky_g  = lerp(sky_g,  t_sg, k); sky_b  = lerp(sky_b,  t_sb, k);
     fog_r  = lerp(fog_r,  t_fr, k); fog_g  = lerp(fog_g,  t_fg, k); fog_b  = lerp(fog_b,  t_fb, k);
@@ -742,6 +751,7 @@ void draw_liquid() {
 
 // Multi-layer sunlit/shaded drifting cloud deck
 void draw_clouds() {
+    if (look.chosen >= 0 && look.worn.haze != 0) return;
     cloud_top_mat.r = int(cld_r);
     cloud_top_mat.g = int(cld_g);
     cloud_top_mat.b = int(cld_b);

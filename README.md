@@ -100,7 +100,7 @@ examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
 examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom
-examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 27 texture sets of std:shiny, with water, lava and neon that move
+examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move
 examples/daft/    a voxel sandbox to dig and build in, whose blocks can wear any texture set of std:shiny
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std

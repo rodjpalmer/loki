@@ -17,7 +17,7 @@
 //   Right click      place selected block
 //   Middle click / Q pick block under crosshair
 //   1..9 / Wheel     select hotbar block
-//   [ / ]            last / next textures: the 27 sub-categories of std:shiny, and the game's own
+//   [ / ]            last / next textures: the 33 sub-categories of std:shiny, and the game's own
 //   PgUp / PgDn      last / next main category of them
 //   T                cycle Day / Sunset / Night
 //   M                toggle ambient music

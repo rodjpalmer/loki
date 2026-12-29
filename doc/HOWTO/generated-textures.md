@@ -101,7 +101,7 @@ texture.Recipe floor_of(int level) {
 
 `shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
 
-You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
+You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `seabed`, `crystal_cave`, `canyon`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
 
 ```c
 texture.Recipe ruin = shiny.bricks(4) |> shiny.mossy(0.45) |> shiny.wet(0.3);

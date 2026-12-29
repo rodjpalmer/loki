@@ -226,7 +226,8 @@ texture.Recipe dot_matrix(int seed = 0) {
 }
 
 // ===========================================================================
-// 2. NATURAL (forest, snowy, desert, scrubland, swamp, jungle, coast, volcanic)
+// 2. NATURAL (forest, snowy, desert, scrubland, swamp, jungle, coast, volcanic,
+//    seabed, crystal cave, mushroom, canyon, geyser, glowwood)
 // ===========================================================================
 
 // --- Shared rocks, wood & sky ---
@@ -424,7 +425,7 @@ texture.Recipe alpine_rock(int seed = 0) {
     return stone(seed) |> snowy(0.38, seed + 5);
 }
 
-// --- desert / canyon ---
+// --- desert ---
 
 texture.Recipe sand(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
@@ -677,6 +678,194 @@ texture.Recipe magma_crust(int seed = 0) {
         clouded(6, [0x1C1818, 0x322C2A, 0x443C38]) with { height = 0.14, dull = 0.8 },
         texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.035, .soft = 0.06, .warp = 0.45, .colors = [0xFF5A10, 0xFFD038], .glow = 0.95, .pulse = 0.6, .height = -0.18 },
         speckled(128, 0.20),
+    ] };
+}
+
+// --- seabed ---
+
+// Sand in ripples, with shells.
+texture.Recipe sea_floor(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        clouded(3, [0x8E9A80, 0xB8BC98, 0xD8D4AE]) with { dull = 0.6 },
+        texture.Layer{ .pattern = .Waves, .across = 1, .down = 12, .warp = 1.3, .warp_across = 3, .colors = [0x7C8A78, 0xE6E0BC], .amount = 0.45, .height = 0.10 },
+        texture.Layer{ .pattern = .Dots, .across = 9, .width = 0.22, .soft = 0.06, .jitter = 1, .colors = [0xF4E4DC], .amount = 0.8, .height = 0.10 },
+        speckled(160, 0.20),
+    ] };
+}
+// Pitted and overgrown.
+texture.Recipe reef_rock(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.4, .layers = [
+        clouded(5, [0x24343C, 0x44585C, 0x6C8078]) with { height = 0.22, dull = 0.6 },
+        texture.Layer{ .pattern = .Dots, .across = 16, .width = 0.55, .soft = 0.25, .jitter = 1, .colors = [0x182428], .amount = 0.7, .height = -0.16 },
+        patches(4, 0.35, seed + 5),
+        clouded(18, [0x8C3C6C, 0xC85C7C, 0xE89878]) with { height = 0.10 },
+        speckled(128, 0.18),
+    ] };
+}
+texture.Recipe kelp(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        clouded(4, [0x0C2420, 0x16382C]),
+        texture.Layer{ .pattern = .Stripes, .across = 9, .width = 0.62, .soft = 0.15, .warp = 0.9, .warp_across = 3, .churn = 1, .colors = [0x4C7428], .height = 0.14 },
+        texture.Layer{ .pattern = .Stripes, .across = 9, .width = 0.12, .soft = 0.06, .warp = 0.9, .warp_across = 3, .churn = 1, .colors = [0xA8B84C], .amount = 0.8, .height = 0.04 },
+    ] };
+}
+// Light that the waves above throw down.
+texture.Recipe caustic_water(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x0A5878, 0x1484A0, 0x24A8B4]) with { churn = 1, dull = -0.4 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .churn = 1, .width = 0.03, .soft = 0.30, .warp = 0.7, .power = 2.2, .colors = [0xD8FFF0], .blend = .Screen, .amount = 0.9, .glow = 0.35 },
+        texture.Layer{ .pattern = .Cracks, .across = 8, .churn = -1, .width = 0.02, .soft = 0.30, .warp = 0.7, .power = 3, .colors = [0x88F0E0], .blend = .Screen, .amount = 0.5 },
+    ] };
+}
+
+// --- crystal cave ---
+
+texture.Recipe cave_floor(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(5, [0x241E30, 0x3A3248, 0x544A60]) with { height = 0.20, dull = 0.5 },
+        texture.Layer{ .pattern = .Dots, .across = 12, .width = 0.6, .soft = 0.2, .jitter = 1, .colors = [0x4A425A], .amount = 0.6, .height = 0.14 },
+        texture.Layer{ .pattern = .Dots, .across = 14, .width = 0.16, .jitter = 1, .colors = [0xB080FF], .glow = 0.8, .pulse = 0.5 },
+        speckled(128, 0.22),
+    ] };
+}
+// Facets that lean each its own way, lit from inside.
+texture.Recipe crystal(int seed = 0, int light = 0xB478FF) {
+    texture.Layer facet = texture.Layer{ .pattern = .Cells, .across = 5, .down = 3 };
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        facet with { per_cell = true, colors = [0x2C1460, 0x5C2CA8, 0x9058E0, 0xC49CFF], dull = -0.8, glow = 0.35, pulse = 0.4 },
+        facet with { low = 0.2, high = 1, colors = [0x606080, 0xFFFFFF], blend = .Overlay, amount = 0.7, height = 0.35 },
+        texture.Layer{ .pattern = .Noise, .across = 14, .down = 2, .octaves = 3, .low = 0.3, .high = 0.8, .blend = .Overlay, .amount = 0.35 },
+        texture.Layer{ .pattern = .Cracks, .across = 5, .down = 3, .width = 0.03, .soft = 0.05, .colors = [light], .blend = .Screen, .amount = 0.9, .glow = 0.8, .pulse = 0.4 },
+    ] };
+}
+// Lime that dripped for ages.
+texture.Recipe flowstone(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(3, [0x8C7868, 0xB8A48C, 0xDCCCB4]) with { dull = -0.3 },
+        texture.Layer{ .pattern = .Waves, .across = 9, .warp = 0.7, .warp_across = 3, .colors = [0x7C6458, 0xECDCC4], .amount = 0.5, .height = 0.24 },
+        texture.Layer{ .pattern = .Noise, .across = 6, .down = 18, .octaves = 3, .colors = [0x6C5448, 0xFFF0DC], .blend = .Overlay, .amount = 0.4, .height = 0.05 },
+    ] };
+}
+texture.Recipe glow_pool(int seed = 0, int light = 0x50F0FF) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x061C38, 0x0C4468, 0x1880A0]) with { churn = 1, dull = -0.7, glow = 0.5 },
+        texture.Layer{ .pattern = .Rings, .across = 3, .octaves = 3, .width = 0.18, .soft = 0.12, .jitter = 0.9, .churn = 1, .colors = [light], .blend = .Screen, .amount = 0.55, .glow = 0.6 },
+        texture.Layer{ .pattern = .Dots, .across = 12, .width = 0.14, .soft = 0.06, .jitter = 1, .churn = 1, .colors = [0xD8FFFF], .glow = 1 },
+    ] };
+}
+
+// --- mushroom ---
+
+// White threads through dark earth.
+texture.Recipe mycelium(int seed = 0) {
+    texture.Layer thread = texture.Layer{ .pattern = .Cracks, .width = 0.03, .soft = 0.05, .warp = 0.9 };
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        clouded(5, [0x382838, 0x54404C, 0x705860]) with { height = 0.12, dull = 0.8 },
+        thread with { across = 5, width = 0.06, colors = [0xD8C8D0], amount = 0.85, height = 0.08 },
+        thread with { across = 13, seed = 3, colors = [0xB8A4B8], amount = 0.6, height = 0.04 },
+        speckled(160, 0.22),
+    ] };
+}
+// The folds under a cap.
+texture.Recipe mushroom_gills(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        clouded(3, [0xB89880, 0xD8BCA0, 0xF0DCC4]) with { dull = 0.5 },
+        texture.Layer{ .pattern = .Waves, .across = 16, .warp = 0.8, .warp_across = 2, .colors = [0x785040, 0xF8E8D4], .amount = 0.65, .height = 0.26 },
+        texture.Layer{ .pattern = .Noise, .across = 40, .down = 4, .octaves = 2, .blend = .Overlay, .amount = 0.3 },
+    ] };
+}
+texture.Recipe spotted_caps(int seed = 0, int cap = 0xD02C28) {
+    texture.Layer spot = texture.Layer{ .pattern = .Dots, .across = 5, .width = 0.55, .jitter = 0.9 };
+    return texture.Recipe{ .seed = seed, .relief = 1, .layers = [
+        texture.Layer{ .colors = [cap], .dull = -0.4 },
+        clouded(3, [0x909090, 0xFFFFFF]) with { blend = .Multiply, amount = 0.6, height = 0.05 },
+        spot with { colors = [0xFFF4E4], height = 0.16, dull = 0.7 },
+        spot with { across = 11, width = 0.35, seed = 4, colors = [0xF8E4D0], height = 0.08, dull = 0.7 },
+    ] };
+}
+texture.Recipe spore_slime(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        clouded(3, [0x5C2C74, 0x9048A0, 0xD07CC0]) with { churn = 1, dull = -0.7, glow = 0.25 },
+        texture.Layer{ .pattern = .Dots, .across = 7, .width = 0.6, .soft = 0.2, .jitter = 0.9, .churn = 1, .colors = [0xF0A8DC], .amount = 0.5, .height = 0.2 },
+        texture.Layer{ .pattern = .Dots, .across = 16, .width = 0.16, .jitter = 1, .churn = 1, .seed = 5, .colors = [0xFFF0B0], .glow = 0.9, .pulse = 0.5 },
+    ] };
+}
+
+// --- canyon (with red_sand, cracked_clay and sandstone) ---
+
+// Bands of many ages, one above the other.
+texture.Recipe strata(int seed = 0) {
+    texture.Layer band = texture.Layer{ .pattern = .Stripes, .down = 11, .warp = 0.45, .warp_across = 2 };
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        band with { per_cell = true, colors = [0x7C3420, 0xB4552E, 0xD88850, 0xEAC088, 0x9C6858], dull = 0.8, height = 0.24 },
+        texture.Layer{ .pattern = .Noise, .across = 3, .down = 40, .octaves = 3, .warp = 0.3, .colors = [0x5C2818, 0xFFE4C0], .blend = .Overlay, .amount = 0.5, .height = 0.08 },
+        cracked(3, 0x3C1C10, 0.6),
+        speckled(160, 0.20),
+    ] };
+}
+texture.Recipe muddy_river(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 0.5, .layers = [
+        clouded(3, [0x6C4428, 0x94643C, 0xB88454]) with { churn = 1, dull = -0.5 },
+        texture.Layer{ .pattern = .Ridged, .across = 2, .down = 7, .octaves = 3, .warp = 0.6, .churn = 1, .low = 0.4, .high = 1, .colors = [0xE4C090], .amount = 0.5, .height = 0.06 },
+    ] };
+}
+
+// --- geyser (with salt_flat) ---
+
+// Pale crust, stained by sulphur and iron.
+texture.Recipe mineral_crust(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(4, [0xB4A894, 0xD8D0BC, 0xF4F0E4]) with { height = 0.12, dull = 0.6 },
+        patches(3, 0.45, seed + 3),
+        clouded(6, [0xE0B030, 0xF0D868]) with { amount = 0.75, dull = 0.6 },
+        patches(3, 0.35, seed + 8),
+        clouded(6, [0xA8501C, 0xE08838]) with { amount = 0.8, dull = 0.6 },
+        texture.Layer{ .pattern = .Cracks, .across = 9, .width = 0.04, .soft = 0.04, .warp = 0.4, .colors = [0x7C6850], .amount = 0.7, .height = -0.12 },
+        speckled(160, 0.18),
+    ] };
+}
+// Terraces of lime, each with its rim.
+texture.Recipe travertine(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.4, .layers = [
+        texture.Layer{ .pattern = .Noise, .across = 2, .down = 4, .octaves = 3, .steps = 7, .low = 0.2, .high = 0.8, .colors = [0xB89878, 0xE0C8A8, 0xF8F0E0], .height = 0.5, .dull = 0.3 },
+        texture.Layer{ .pattern = .Waves, .across = 1, .down = 16, .warp = 1.2, .warp_across = 3, .colors = [0xA87850, 0xFFF8EC], .blend = .Overlay, .amount = 0.45, .height = 0.06 },
+        speckled(160, 0.16),
+    ] };
+}
+// Deep blue in the middle, then green, yellow and orange to the rim.
+texture.Recipe hot_spring(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        texture.Layer{ .pattern = .Cells, .across = 2, .jitter = 0.6, .warp = 0.18, .warp_across = 5, .churn = 1, .low = 0.3, .high = 0.95,
+                       .colors = [0xA84818, 0xE89030, 0xF0D850, 0x58C090, 0x20A0C8, 0x1060B0], .dull = -0.7 },
+        texture.Layer{ .pattern = .Cracks, .across = 9, .churn = 1, .width = 0.02, .soft = 0.3, .warp = 0.8, .power = 3, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.35 },
+        texture.Layer{ .pattern = .Dots, .across = 14, .width = 0.18, .soft = 0.06, .jitter = 1, .churn = 1, .colors = [0xF0FFFF], .amount = 0.6 },
+    ] };
+}
+
+// --- glowwood (with bark) ---
+
+texture.Recipe glow_moss(int seed = 0, int light = 0x40FFC0) {
+    return texture.Recipe{ .seed = seed, .relief = 1.1, .layers = [
+        clouded(5, [0x0A2028, 0x12383C, 0x1C5450]) with { height = 0.14, dull = 0.7 },
+        texture.Layer{ .pattern = .Billow, .across = 14, .octaves = 4, .colors = [0x0C2C30, 0x3C9880], .blend = .Overlay, .amount = 0.6, .height = 0.10 },
+        texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 4, .low = 0.55, .high = 0.8, .colors = [light], .amount = 0.55, .glow = 0.6, .pulse = 0.6 },
+        texture.Layer{ .pattern = .Dots, .across = 18, .width = 0.2, .soft = 0.06, .jitter = 1, .colors = [0xC8FFE8], .amount = 0.9, .glow = 1, .pulse = 0.4 },
+    ] };
+}
+texture.Recipe light_roots(int seed = 0, int light = 0x58C8FF) {
+    texture.Layer vein = texture.Layer{ .pattern = .Ridged, .across = 3, .octaves = 3, .warp = 0.8 };
+    return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
+        clouded(5, [0x100C18, 0x241C2C, 0x3A2E3C]) with { height = 0.10, dull = 0.6 },
+        vein with { low = 0.55, high = 0.85, colors = [0x4C3848], height = 0.26 },
+        vein with { low = 0.78, high = 0.95, colors = [light], glow = 1, pulse = 0.7 },
+        speckled(128, 0.18),
+    ] };
+}
+texture.Recipe luminous_water(int seed = 0) {
+    return texture.Recipe{ .seed = seed, .layers = [
+        clouded(3, [0x04101C, 0x083048, 0x0C5868]) with { churn = 1, dull = -0.7, glow = 0.25 },
+        texture.Layer{ .pattern = .Ridged, .across = 3, .octaves = 4, .warp = 0.7, .churn = 1, .low = 0.6, .high = 1, .colors = [0x40E8D8], .blend = .Screen, .amount = 0.8, .glow = 0.9 },
+        texture.Layer{ .pattern = .Dots, .across = 16, .width = 0.15, .soft = 0.05, .jitter = 1, .churn = 1, .colors = [0xD0FFF0], .glow = 1 },
     ] };
 }
 
@@ -1356,7 +1545,8 @@ string[] categories() {
 string[] subcategories(string main_cat) {
     string k = lower(main_cat);
     if (k == "oldschool" || k == "old" || k == "retro") return ["demoscene", "pixel", "vector", "arcade"];
-    if (k == "natural"   || k == "nature")              return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"];
+    if (k == "natural"   || k == "nature")              return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
+            "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
     if (k == "built"     || k == "urban")               return ["masonry", "roofing", "streets", "interiors"];
     if (k == "industrial"|| k == "factory")             return ["metals", "heavy", "machinery", "hazards"];
     if (k == "cyberpunk" || k == "scifi" || k == "cyber") return ["neon_city", "tech", "armor", "space"];
@@ -1365,7 +1555,8 @@ string[] subcategories(string main_cat) {
 }
 
 string[] biomes() {
-    return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic"];
+    return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
+            "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
 }
 
 BiomeSet biome(string name, int seed = 0) {
@@ -1373,7 +1564,7 @@ BiomeSet biome(string name, int seed = 0) {
     if (k == "snowy" || k == "tundra" || k == "alpine") {
         return BiomeSet{ .name = "snowy", .ground = packed_snow(seed), .cliff = alpine_rock(seed), .detail = tundra(seed), .liquid = glacier(seed) };
     }
-    if (k == "desert" || k == "canyon" || k == "badlands") {
+    if (k == "desert" || k == "badlands") {
         return BiomeSet{ .name = "desert", .ground = dunes(seed), .cliff = sandstone(seed), .detail = cracked_clay(seed), .liquid = salt_flat(seed) };
     }
     if (k == "scrubland" || k == "savanna" || k == "steppe") {
@@ -1390,6 +1581,24 @@ BiomeSet biome(string name, int seed = 0) {
     }
     if (k == "volcanic" || k == "ashlands") {
         return BiomeSet{ .name = "volcanic", .ground = ash(seed), .cliff = basalt(seed), .detail = magma_crust(seed), .liquid = lava(seed) };
+    }
+    if (k == "seabed" || k == "ocean" || k == "reef") {
+        return BiomeSet{ .name = "seabed", .ground = sea_floor(seed), .cliff = reef_rock(seed), .detail = coral_reef(seed), .liquid = caustic_water(seed) };
+    }
+    if (k == "crystal_cave" || k == "cave") {
+        return BiomeSet{ .name = "crystal_cave", .ground = cave_floor(seed), .cliff = crystal(seed), .detail = flowstone(seed), .liquid = glow_pool(seed) };
+    }
+    if (k == "mushroom" || k == "fungus") {
+        return BiomeSet{ .name = "mushroom", .ground = mycelium(seed), .cliff = mushroom_gills(seed), .detail = spotted_caps(seed), .liquid = spore_slime(seed) };
+    }
+    if (k == "canyon" || k == "mesa") {
+        return BiomeSet{ .name = "canyon", .ground = red_sand(seed), .cliff = strata(seed), .detail = cracked_clay(seed), .liquid = muddy_river(seed) };
+    }
+    if (k == "geyser" || k == "hot_springs") {
+        return BiomeSet{ .name = "geyser", .ground = mineral_crust(seed), .cliff = travertine(seed), .detail = salt_flat(seed), .liquid = hot_spring(seed) };
+    }
+    if (k == "glowwood" || k == "glowing_forest") {
+        return BiomeSet{ .name = "glowwood", .ground = glow_moss(seed), .cliff = bark(seed), .detail = light_roots(seed), .liquid = luminous_water(seed) };
     }
     if (k == "oldschool" || k == "retro") {
         return BiomeSet{ .name = "oldschool", .ground = checker(), .cliff = plasma(), .detail = xor(), .liquid = retro_grid() };
@@ -1448,7 +1657,7 @@ Named[] category(string name, int seed = 0) {
         Named{"snow", snow(seed)}, Named{"packed_snow", packed_snow(seed)}, Named{"tundra", tundra(seed)},
         Named{"ice", ice(seed)}, Named{"glacier", glacier(seed)}, Named{"alpine_rock", alpine_rock(seed)},
     ];
-    if (k == "desert" || k == "canyon") return [
+    if (k == "desert") return [
         Named{"sand", sand(seed)}, Named{"dunes", dunes(seed)}, Named{"red_sand", red_sand(seed)},
         Named{"sandstone", sandstone(seed)}, Named{"cracked_clay", cracked_clay(seed)}, Named{"salt_flat", salt_flat(seed)},
     ];
@@ -1472,6 +1681,31 @@ Named[] category(string name, int seed = 0) {
     if (k == "volcanic" || k == "ashlands") return [
         Named{"lava", lava(seed)}, Named{"basalt", basalt(seed)}, Named{"obsidian", obsidian(seed)},
         Named{"ash", ash(seed)}, Named{"magma_crust", magma_crust(seed)}, Named{"stone", stone(seed)},
+    ];
+
+    if (k == "seabed" || k == "ocean" || k == "reef") return [
+        Named{"sea_floor", sea_floor(seed)}, Named{"reef_rock", reef_rock(seed)}, Named{"coral_reef", coral_reef(seed)},
+        Named{"kelp", kelp(seed)}, Named{"caustic_water", caustic_water(seed)},
+    ];
+    if (k == "crystal_cave" || k == "cave") return [
+        Named{"cave_floor", cave_floor(seed)}, Named{"crystal", crystal(seed)},
+        Named{"flowstone", flowstone(seed)}, Named{"glow_pool", glow_pool(seed)},
+    ];
+    if (k == "mushroom" || k == "fungus") return [
+        Named{"mycelium", mycelium(seed)}, Named{"mushroom_gills", mushroom_gills(seed)},
+        Named{"spotted_caps", spotted_caps(seed)}, Named{"spore_slime", spore_slime(seed)},
+    ];
+    if (k == "canyon" || k == "mesa") return [
+        Named{"red_sand", red_sand(seed)}, Named{"strata", strata(seed)}, Named{"sandstone", sandstone(seed)},
+        Named{"cracked_clay", cracked_clay(seed)}, Named{"muddy_river", muddy_river(seed)},
+    ];
+    if (k == "geyser" || k == "hot_springs") return [
+        Named{"mineral_crust", mineral_crust(seed)}, Named{"travertine", travertine(seed)},
+        Named{"salt_flat", salt_flat(seed)}, Named{"hot_spring", hot_spring(seed)},
+    ];
+    if (k == "glowwood" || k == "glowing_forest") return [
+        Named{"glow_moss", glow_moss(seed)}, Named{"bark", bark(seed)},
+        Named{"light_roots", light_roots(seed)}, Named{"luminous_water", luminous_water(seed)},
     ];
 
     // --- Built sub-categories ---

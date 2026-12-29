@@ -8,7 +8,7 @@ import "std:shiny";
 import "terrain";
 
 enum Liquid { Dry, Water, Ice, Sludge, Lava }
-enum Weather { Clear, Motes, Pollen, Fireflies, Snow, Dust, Embers, Rain }
+enum Weather { Clear, Motes, Bubbles, Pollen, Fireflies, Snow, Dust, Embers, Rain }
 
 struct Set {
     string  name;               // of the sub-category
@@ -19,6 +19,7 @@ struct Set {
     string  ground;             // the recipe of flat ground. Natural land takes it from shiny.biome
     Liquid  liquid;
     string  liquid_name;        // its recipe
+    int     haze;               // 0xRRGGBB: colours the air, for lands with a sky of their own. 0: as the sky is
 }
 
 Set[] table() {
@@ -39,6 +40,12 @@ Set[] table() {
         Set{"jungle",     "natural",    NAT, 1, .Pollen,    "",              .Water,  "water"},
         Set{"coast",      "natural",    NAT, 1, .Clear,     "",              .Water,  "sea_foam"},
         Set{"volcanic",   "natural",    NAT, 2, .Embers,    "",              .Lava,   "lava"},
+        Set{"seabed",     "natural",    NAT, 1, .Bubbles,   "",              .Sludge, "caustic_water",  0x1C7C94},
+        Set{"crystal_cave", "natural",  NAT, 3, .Motes,     "",              .Sludge, "glow_pool",      0x2C1C54},
+        Set{"mushroom",   "natural",    NAT, 0, .Fireflies, "",              .Sludge, "spore_slime",    0x8C6C98},
+        Set{"canyon",     "natural",    NAT, 0, .Dust,      "",              .Sludge, "muddy_river"},
+        Set{"geyser",     "natural",    NAT, 1, .Clear,     "",              .Sludge, "hot_spring"},
+        Set{"glowwood",   "natural",    NAT, 3, .Fireflies, "",              .Sludge, "luminous_water", 0x103444},
         Set{"masonry",    "built",      CYB, 1, .Clear,     "cobbles",       .Dry,    ""},
         Set{"roofing",    "built",      CYB, 0, .Clear,     "shingles",      .Dry,    ""},
         Set{"streets",    "built",      CYB, 1, .Clear,     "asphalt",       .Dry,    ""},
@@ -119,8 +126,8 @@ Choice[] choices(Set s, int seed) {
         for (shiny.Named n : shiny.category(s.name, seed)) {
             if (n.name == s.liquid_name) continue;
             int slot = terrain.NAT_ROCK;
-            if (any_of(n.name, ["bark", "wood", "bamboo"])) slot = terrain.NAT_BARK;
-            else if (any_of(n.name, ["foliage", "leaves", "moss", "grass", "scrub", "reed", "coral", "snow", "tundra"])) slot = terrain.NAT_LEAVES;
+            if (any_of(n.name, ["bark", "wood", "bamboo", "gills"])) slot = terrain.NAT_BARK;
+            else if (any_of(n.name, ["foliage", "leaves", "moss", "grass", "scrub", "reed", "coral", "kelp", "caps", "roots", "snow", "tundra"])) slot = terrain.NAT_LEAVES;
             out[slot].of.push(n);
         }
         if (out[terrain.NAT_BARK].of.len == 0)   out[terrain.NAT_BARK].of.push(named("bark", seed));

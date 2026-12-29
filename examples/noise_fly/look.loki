@@ -11,6 +11,7 @@ import "sdl:effects";
 import "loki:texture";
 import "loki:math";
 import "std:shiny";
+import "std:strings";
 import "terrain";
 import "sets";
 
@@ -206,6 +207,7 @@ Spec spec_of(shiny.Named n, int slot) {
         case "decals":     s.size = 512; s.dim = 0.85;
     }
     if (sets.any_of(n.name, ["ice", "glacier", "obsidian", "chrome", "wet", "oil"])) { s.reflect = 0.6; s.blur = 0.15; }
+    if (sets.any_of(n.name, ["mineral", "travertine", "salt", "sea_floor", "hot_spring", "caustic"]) || worn.name == "geyser") s.dim = 0.55;      // pale: or it is only white
     if (slot == terrain.GROUND && worn.theme != terrain.THEME_NATURAL && worn.theme != terrain.THEME_INDUSTRIAL) {
         // these lands are flat: a mirror works
         if (worn.main == "oldschool") s.reflect = 0.55;
@@ -216,7 +218,7 @@ Spec spec_of(shiny.Named n, int slot) {
     if (worn.theme == terrain.THEME_INDUSTRIAL && slot == terrain.IND_CRUST) s.a = 254;
     if (slot == terrain.LIQUID) {
         s.size = 512;
-        s.dim = 0;
+        if (s.dim > 0.6) s.dim = 0;
         switch (worn.liquid) {
             case .Water:  s.recipe = (n.name == "water") ? water_detail() : n.recipe; s.specular = 0.75; s.shininess = 96; s.reflect = 0.64; s.bump = 0.3; s.a = 200;
             case .Ice:    s.specular = 0.6; s.shininess = 90; s.reflect = 0.75; s.blur = 0.1; s.bump = 0.3;
@@ -467,6 +469,7 @@ g3d.Material liquid(float now) {
 }
 
 string liquid_label() {
+    if (chosen >= 0 && worn.liquid != .Dry) return upper(strings.replace(worn.liquid_name, "_", " "));
     switch (worn.liquid) {
         case .Dry:    return "HARD GROUND";
         case .Ice:    return "ICE";
@@ -543,6 +546,8 @@ void weather(int sky_mode, g3d.Camera cam, float ground, float now) {
         effects.particles(snow, now);
     }
     switch (worn.weather) {
+        case .Bubbles:
+            effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 70, .high = 44, .vy = 2.4, .swirl = 0.6, .r = 200, .g = 240, .b = 255, .a = 150 }, now);
         case .Motes:
             effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 90, .high = 50, .vy = 1.2, .swirl = 1, .twinkle = 1, .r = 150, .g = 190, .b = 255, .light = true }, now);
         case .Pollen, .Fireflies:

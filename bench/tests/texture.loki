@@ -238,3 +238,12 @@ test "frames, pulses, and recipes keep their time" {
     texture.Recipe later = shiny.lava().at(0.5);
     assert(later.vary(4).time == 0.5 && (later |> shiny.mossy(0.4)).time == 0.5 && (later |> shiny.posterize(4)).time == 0.5);
 }
+test "every biome has its kit" {
+    assert(shiny.biomes().len == shiny.subcategories("natural").len);
+    for (string name : shiny.biomes()) {
+        shiny.BiomeSet b = shiny.biome(name, 3);
+        assert(b.name == name, name);
+        texture.Image[] four = [texture.tile(r, 16) for r in [b.ground, b.cliff, b.detail, b.liquid]];
+        for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) assert(!same(four[i], four[k]), name);
+    }
+}

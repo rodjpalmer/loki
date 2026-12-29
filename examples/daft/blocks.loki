@@ -246,11 +246,11 @@ class Taste { int tile; string[] words; }
 
 Taste[] tastes() {
     return [
-        Taste{T_GRASS_TOP, ["grass", "floor", "packed_snow", "dunes", "duckweed"]},
-        Taste{T_STONE,     ["rock", "basalt", "stone", "concrete"]},
-        Taste{T_WOOD_SIDE, ["bark", "bamboo", "wood", "pipes"]},
-        Taste{T_LEAVES,    ["foliage", "leaves", "moss", "scrub", "reed", "coral", "tundra"]},
-        Taste{T_WATER,     ["water", "glacier", "sludge", "oil", "lava", "wet", "salt"]},
+        Taste{T_GRASS_TOP, ["grass", "floor", "packed_snow", "dunes", "duckweed", "glow_moss", "mycelium", "mineral", "red_sand"]},
+        Taste{T_STONE,     ["rock", "basalt", "strata", "travertine", "crystal", "stone", "concrete"]},
+        Taste{T_WOOD_SIDE, ["bark", "bamboo", "wood", "pipes", "gills"]},
+        Taste{T_LEAVES,    ["foliage", "leaves", "moss", "scrub", "reed", "kelp", "coral", "tundra", "caps", "roots"]},
+        Taste{T_WATER,     ["water", "pool", "spring", "slime", "river", "glacier", "sludge", "oil", "lava", "wet", "salt"]},
         Taste{T_DIRT,      ["dirt", "mud", "earth", "clay", "red_sand"]},
         Taste{T_SAND,      ["sand", "gravel", "pebble", "ash"]},
         Taste{T_PLANKS,    ["wood", "planks", "bamboo", "parquet"]},
@@ -492,7 +492,7 @@ void painter(MessageQueue io, Any state) {
 
 test "every texture of every set is on a block" {
     Set[] all = sets();
-    assert(all.len >= 27);
+    assert(all.len >= 33);
     for (Set s : all) {
         shiny.Named[] tiles = deal(s.name, 3);
         for (shiny.Named t : tiles) assert(t.name != "" && t.recipe.layers.len > 0, s.name);
