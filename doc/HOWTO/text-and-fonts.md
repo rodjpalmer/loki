@@ -1,6 +1,6 @@
 # HOWTO — Text and Fonts
 
-There are two ways to draw text: a built-in font for quick output, and your own font files for everything else. Every call is in [API — `loki/sdl3`](../API/sdl3.md).
+There are three ways to draw text: a built-in font for quick output, letters made by code for games that ship no files, and your own font files for every language. The calls are in [API — `loki/sdl3`](../API/sdl3.md) and [API — `std:font`](../API/std.md#stdfont).
 
 ## The Built-in Font
 
@@ -25,6 +25,46 @@ bool frame(float dt) {
     return true;
 }
 ```
+
+## A Font Without a File
+
+`std:font` makes its letters out of strokes, sharp at the size you ask for. You choose how thick, wide, round and slanted they are, and whether they have an outline and a shadow. It knows the letters of Western Europe. `examples/fonts` lets you try the settings.
+
+```c
+import "std:font";
+
+Event ev = {};
+font.Face small;
+font.Face title;
+int score = 1250;
+
+bool! init() {
+    try window_open("Letters", 960, 540);
+    small = font.face(20);
+    title = font.face(80, font.look() with { weight = 0.15, outline = 4, outline_color = 0x203468, shadow = 5 }, "Überfall!");
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    set_color(52, 62, 88, 255);
+    clear();
+    float middle = window_width() / 2;
+    title.center("Überfall!", middle, 60, 0xffe27a);
+    small.right(format("Score {}", score), window_width() - 20, 20);
+    string story = "Räuber haben den großen Kuchen gestohlen. Hol ihn zurück, bevor sie ihn essen.";
+    small.draw(small.wrap(story, 400), middle - 200, 200, 0xd0d8f0);
+    small.center("Press any key", middle, 440, 0x90f0b0, 0.5 + 0.5 * sin(time() * 4));
+    present();
+    return true;
+}
+```
+
+- Make each face once, in `init`. For a large title, name the letters it needs, as above: all of them at 80 pixels with an outline take more than half a second, these few hundredths of one.
+- `x`, `y` is the top left of the first capital. `f.line` is the way to the next line.
+- An outline makes text readable on any background. On a plain one it only makes small letters heavier.
+- `scale`, the last argument, is for letters that jump for a moment: `small.draw(s, x, y, 0xffffff, 1, spring.value)`. For another size, make another face.
+- The popups of `std:tween` take one too: `pops.face = small`.
 
 ## Your Own Font
 

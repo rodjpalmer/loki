@@ -23,6 +23,7 @@
 import "loki:math";
 import "vec2";
 import "camera2d";
+import "font";
 
 // --- from one value to another, in a time ---------------------------------------------------
 
@@ -181,8 +182,9 @@ class Popups {
     float rise;                 // units, over its life (14)
     float size;                 // of the letters, if add() isn't told another (8)
     int most;                   // the oldest makes room (60)
+    font.Face face;             // null: the letters of draw_text
 
-    // ASCII only, as draw_text is.
+    // Without a `face` ASCII only, as draw_text is.
     Popup add(string text, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
         if (all.len >= most) all.remove(0);
         Popup p = Popup{.text = text, .at = at, .color = color, .size = high > 0 ? high : size, .name = ""};
@@ -215,8 +217,14 @@ class Popups {
             float t = clamp(p.age / life, 0, 1);
             float big = p.size * (0.4 + 0.6 * math.ease(.BackOut, min(p.age / 0.14, 1)));
             vec2.Vec2 at = v.to_screen(vec2.of(p.at.x, p.at.y - rise * math.ease(.QuadOut, t)));
+            float left = min((1 - t) / 0.3, 1);
+            if (face != null) {
+                float scale = big * 0.85 * v.scale / face.capital;
+                face.center(p.text, at.x, at.y - face.capital / 2 * scale, p.color, left, scale);
+                continue;
+            }
             float scale = big * v.scale / 8;
-            int alpha = int(255 * min((1 - t) / 0.3, 1));
+            int alpha = int(255 * left);
             float x = at.x / scale - p.text.len * 4;
             float y = at.y / scale - 4;
             set_scale(scale, scale);

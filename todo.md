@@ -9,7 +9,7 @@ Building blocks for small scripted 2D and 3D games without external assets: maps
 For all steps:
 
 - **One seed** gives the same map, sprites and music again, on every run and system. Derive independent sub-seeds per subsystem (`map`, `sprites`, `sfx`, `music`) so tuning one generator never scrambles the others.
-- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:sprites`, generated font) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
+- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:sprites`, `std:font`) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
 - **Use what is there:** `loki:math` (31 `Ease` curves, `damp`, `Rng`, noise), `std:shiny`, `std:foliage`, `std:camera3d`, `std:player3d`, `std:score`, `std:queue`, `loki:csg`, and what `noise_fly`, `speed` and `examples/pathfinding` already do.
 
 ### Step 1a: a playable 2D arcade game (core loop)
@@ -18,7 +18,6 @@ For all steps:
 
 ### Step 1b: 2D polish, framing and readable text (on the same arcade game)
 
-- [ ] Generated font (`std:font`): a font of strokes (ASCII + Latin-1), drawn crisply at the size asked for, with outline and drop-shadow, as a `texture.Image` atlas, next to the built-in 8x8 ASCII-only `draw_text` and without shipping `.ttf` files. Not SDF: that needs a shader of its own, and 2D drawing has none.
 - [ ] `std:scene`: title, game, pause and game over, with fades, and a simple menu for keys, mouse and gamepad. Small; high scores and save slots go into a helper of their own over `loki:json`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 
 ### Step 2: a roguelike

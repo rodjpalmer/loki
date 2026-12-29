@@ -1,0 +1,494 @@
+// std:font - letters made by code: a font of strokes, sharp at the size you ask for, as thick,
+// wide, round and slanted as you like, with an outline and a shadow. No font file.
+//
+//     import "std:font";
+//     font.Face small = font.face(20);                 // a capital is 0.7 of that high, in pixels
+//     font.Face title = font.face(72, font.look() with { weight = 0.16, outline = 4, outline_color = 0x203060 });
+//     ...
+//     small.draw("Score: 120", 16, 12);                // the top left of the first letter
+//     title.center("Überfall!", window_width() / 2, 80, 0xffe070);
+//
+// It knows ASCII, Latin-1 and some signs (€ „ “ ” – — … • arrows). A letter it doesn't know is a
+// box. To make a face takes a few hundredths of a second, so make each once, not in every frame.
+// `image` holds the letters in white. Only drawing needs a window.
+
+import "loki:texture";
+import "std:strings";
+
+struct Look {
+    float weight;               // how thick the strokes are, as a part of the size: 0.05 to 0.2
+    float wide;                 // 1: normal
+    float round;                // the corners: 0 to 1
+    float slant;                // 0.2 leans to the right
+    float gap;                  // between two letters, as a part of the size
+    float line;                 // from one line to the next, as a part of the size
+    int outline;                // pixels around the letters. 0: none
+    int outline_color;          // 0xRRGGBB
+    float shadow;               // pixels to the right and down. 0: none
+    int shadow_color;
+}
+Look look() {
+    return Look{.weight = 0.1, .wide = 1, .round = 1, .gap = 0.1, .line = 1.3};
+}
+
+struct Glyph {
+    int x, y, w, h;             // in the image: with the outline, if it has one
+    int plain;                  // x of the same without it
+    float left, top;            // where it goes, from the place of the letter
+    float step;                 // to the next letter
+}
+
+class Face {
+    float size;
+    Look look;
+    float capital;              // how high a capital is
+    float line;                 // from one line to the next
+    texture.Image image;
+    map[int]Glyph glyphs;       // by code point
+    Texture made;               // when it is first drawn
+
+    Glyph glyph(rune r) { return glyphs.has(int(r)) ? glyphs[int(r)] : glyphs[0]; }
+
+    // Of the longest line, in pixels
+    float width(string s) {
+        float most = 0;
+        float x = 0;
+        for (rune r : s) {
+            if (r == '\n') { x = 0; continue; }
+            x += glyph(r).step;
+            most = max(most, x);
+        }
+        return max(most - look.gap * size, 0);
+    }
+    // Of all lines: from the top of the first capital to the foot of the last line
+    float height(string s) {
+        int lines = 0;
+        for (rune r : s) if (r == '\n') lines++;
+        return capital + lines * line;
+    }
+    // With line breaks, so that no line is wider than this, unless a single word is
+    string wrap(string s, float wide) {
+        string out = "";
+        for (int n, string old : strings.split(s, "\n")) {
+            if (n > 0) out += "\n";
+            string row = "";
+            for (string word : strings.split(old, " ")) {
+                string longer = row == "" ? word : row + " " + word;
+                if (row != "" && width(longer) > wide) { out += row + "\n"; row = word; }
+                else row = longer;
+            }
+            out += row;
+        }
+        return out;
+    }
+
+    // x, y: the left of the first letter and the top of the capitals. `scale` is for letters
+    // that grow or shrink for a moment; for another size, make another face.
+    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) {
+        if (made == null) {
+            Texture t = texture_from_bytes(image.rgba, image.w, image.h) catch null;
+            if (t == null) return;
+            made = t;
+        }
+        if (scale == 1) { x = round(x); y = round(y); }             // on whole pixels it is sharpest
+        if (look.shadow != 0) pass(s, x + look.shadow * scale, y + look.shadow * scale, look.shadow_color, alpha * alpha * 0.6, scale, true);
+        if (look.outline > 0) pass(s, x, y, look.outline_color, alpha, scale, true);
+        pass(s, x, y, color, alpha, scale, false);
+    }
+    void center(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) {
+        aligned(s, x, y, color, alpha, scale, 0.5);
+    }
+    void right(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) {
+        aligned(s, x, y, color, alpha, scale, 1);
+    }
+    void aligned(string s, float x, float y, int color, float alpha, float scale, float part) {
+        for (string row : strings.split(s, "\n")) {
+            draw(row, x - width(row) * scale * part, y, color, alpha, scale);
+            y += line * scale;
+        }
+    }
+    void pass(string s, float x, float y, int color, float alpha, float scale, bool around) {
+        tint_texture(made, color >> 16 & 255, color >> 8 & 255, color & 255, int(255 * clamp(alpha, 0, 1)));
+        float at = x;
+        for (rune r : s) {
+            if (r == '\n') { at = x; y += line * scale; continue; }
+            Glyph g = glyph(r);
+            if (g.w > 0) draw_texture_ex(made, around ? g.x : g.plain, g.y, g.w, g.h, at + g.left * scale, y + g.top * scale, g.w * scale, g.h * scale, 0, false);
+            at += g.step * scale;
+        }
+    }
+    // Gives its texture back. Only for a game that makes many.
+    void free() { if (made != null) free_texture(made); made = null; }
+}
+
+// `letters`: only these, which is quicker. "": all that there are.
+Face face(float size, Look l = look(), string letters = "") {
+    read_strokes();
+    Face f = Face{.size = size, .look = l, .capital = round(size * 0.7), .line = round(size * l.line), .glyphs = {}};
+    float pen = max(round(size * l.weight), 1);
+    float unit = max(f.capital - pen, 1) / 12;
+    float across = unit * l.wide * (1 + max(l.weight - 0.1, 0) * 3);        // thick strokes need room between them
+    bool both = l.outline > 0;
+
+    int[] codes = [0];
+    if (letters == "") { for (int c : ORDER) if (c != 0) codes.push(c); }
+    else for (rune r : letters) if (STROKES.has(int(r)) && !has(codes, int(r))) codes.push(int(r));
+
+    // Each letter by itself, then all into one picture
+    Drawn[] all = [];
+    int area = 0;
+    for (int c : codes) {
+        Drawn d = trace(STROKES[c], pen, across, unit, l);
+        if (c >= '0' && c <= '9') { d.shift = (7 * across - d.wide) / 2; d.wide = 7 * across; }     // all alike, so that a clock doesn't tremble
+        all.push(d);
+        area += (d.w + 1) * (d.h + 1) * (both ? 2 : 1);
+    }
+    int wide = 64;
+    while (wide * wide < area * 1.15) wide *= 2;
+    int x = 1; int y = 1; int row = 0;
+    for (int i, Drawn d : all) {
+        int need = (d.w + 1) * (both ? 2 : 1);
+        if (x + need > wide) { x = 1; y += row + 1; row = 0; }
+        f.glyphs[codes[i]] = Glyph{.x = x, .y = y, .w = d.w, .h = d.h, .plain = both ? x + d.w + 1 : x,
+                                   .left = d.left + round(d.shift), .top = d.top, .step = round(d.wide) + pen + round(size * l.gap)};
+        x += need;
+        row = imax(row, d.h);
+    }
+    int high = y + row + 1;
+    u8[] out = make(u8[], wide * high * 4);
+    for (int i, Drawn d : all) {
+        Glyph g = f.glyphs[codes[i]];
+        if (both) d.put(out, wide, g.x, g.y, pen / 2 + l.outline);
+        d.put(out, wide, g.plain, g.y, pen / 2);
+    }
+    f.image = texture.Image{.w = wide, .h = high, .rgba = binary(out)};
+    f.glyphs[int(' ')] = Glyph{.step = round(size * 0.3 * l.wide)};
+    f.glyphs[0xa0] = f.glyphs[int(' ')];
+    return f;
+}
+
+// --- from strokes to pixels -----------------------------------------------------------------
+
+struct Point { float x, y; bool soft; }         // soft: a round corner
+
+class Drawn {
+    int w, h;
+    float[] far;                // how far the middle of each pixel is from the nearest stroke
+    float left, top, wide, shift;
+
+    void put(u8[] out, int across, int x, int y, float reach) {
+        for (int j = 0; j < h; j++) {
+            int to = ((y + j) * across + x) * 4 + 3;
+            int from = j * w;
+            for (int i = 0; i < w; i++) {
+                float a = reach + 0.5 - far[from + i];
+                if (a <= -1.5) continue;
+                // white also just outside, or the edges would be dark in a smaller or larger size
+                int at = to + i * 4;
+                out[at - 3] = 255; out[at - 2] = 255; out[at - 1] = 255;
+                if (a > 0) out[at] = u8(a >= 1 ? 255 : int(a * 255));
+            }
+        }
+    }
+    // One straight piece: only the pixels near it are looked at
+    // `dot` makes it that much thicker.
+    void line(float ax, float ay, float bx, float by, float reach, float dot) {
+        int x1 = imax(int(min(ax, bx) - reach), 0);
+        int x2 = imin(int(max(ax, bx) + reach) + 1, w - 1);
+        int y1 = imax(int(min(ay, by) - reach), 0);
+        int y2 = imin(int(max(ay, by) + reach) + 1, h - 1);
+        float dx = bx - ax;
+        float dy = by - ay;
+        float len2 = dx * dx + dy * dy;
+        for (int j = y1; j <= y2; j++) {
+            float py = j + 0.5 - ay;
+            for (int i = x1; i <= x2; i++) {
+                float px = i + 0.5 - ax;
+                float t = len2 > 0 ? (px * dx + py * dy) / len2 : 0.0;
+                if (t < 0) t = 0; else if (t > 1) t = 1;
+                float ex = px - dx * t;
+                float ey = py - dy * t;
+                float d = sqrt(ex * ex + ey * ey) - dot;
+                if (d < far[j * w + i]) far[j * w + i] = d;
+            }
+        }
+    }
+}
+
+Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
+    // To pixels. The strokes go to whole ones, so that upright and level edges are sharp.
+    Point[][] all = [];
+    float wide = 0;
+    float x1 = 100000; float y1 = 100000; float x2 = -100000; float y2 = -100000;
+    for (Point[] s : strokes) {
+        Point[] line = [];
+        for (Point p : s) {
+            float x = round(p.x * across);
+            float y = round(p.y * unit);
+            wide = max(wide, x);
+            x += pen / 2 + (12 - p.y) * unit * l.slant;
+            y += pen / 2;
+            x1 = min(x1, x); x2 = max(x2, x); y1 = min(y1, y); y2 = max(y2, y);
+            line.push(Point{x, y, p.soft});
+        }
+        all.push(line);
+    }
+    float edge = pen / 2 + l.outline + 1;
+    float left = floor(x1 - edge);
+    float top = floor(y1 - edge);
+    Drawn d = Drawn{.w = int(ceil(x2 + edge) - left), .h = int(ceil(y2 + edge) - top), .left = left, .top = top, .wide = wide};
+    d.far = make(float[], d.w * d.h);
+    for (int i = 0; i < d.far.len; i++) d.far[i] = 100000;
+    for (Point[] s : all) {
+        Point[] way = rounded(s, l.round * 4.5 * unit);
+        // a dot is a little larger than the line is thick
+        float dot = way.len == 2 && way[0].x == way[1].x && way[0].y == way[1].y ? pen * 0.12 : 0.0;
+        for (int i = 1; i < way.len; i++) d.line(way[i - 1].x - left, way[i - 1].y - top, way[i].x - left, way[i].y - top, edge, dot);
+    }
+    return d;
+}
+
+// The same line with its soft corners as curves
+Point[] rounded(Point[] s, float most) {
+    Point[] out = [s[0]];
+    for (int i = 1; i < s.len; i++) {
+        Point p = s[i];
+        if (!p.soft || i == s.len - 1 || most < 0.5) { out.push(p); continue; }
+        Point a = shorter(p, s[i - 1], most);
+        Point b = shorter(p, s[i + 1], most);
+        int steps = imax(3, imin(int(abs(a.x - b.x) + abs(a.y - b.y)) / 3, 10));
+        for (int n = 0; n <= steps; n++) {
+            float t = float(n) / steps;
+            float u = 1 - t;
+            // a Bézier curve: nearly a quarter of an ellipse
+            float pa = u * u * (u + 3 * t * 0.45);
+            float pb = t * t * (t + 3 * u * 0.45);
+            float pc = 1 - pa - pb;
+            out.push(Point{a.x * pa + p.x * pc + b.x * pb, a.y * pa + p.y * pc + b.y * pb, false});
+        }
+    }
+    return out;
+}
+// From a corner towards its neighbour: at most half of the way if that is a soft corner too
+Point shorter(Point p, Point to, float most) {
+    float dx = to.x - p.x;
+    float dy = to.y - p.y;
+    float len = sqrt(dx * dx + dy * dy);
+    if (len <= 0) return p;
+    float t = min(most, to.soft ? len / 2 : len) / len;
+    return Point{p.x + dx * t, p.y + dy * t, false};
+}
+
+// --- the letters ----------------------------------------------------------------------------
+
+// A letter, then its strokes with " / " between them, as points: x to the right, y down. A capital
+// is from 0 to 12, a small letter from 4 to 12, and 16 is how far a g goes down. "~" is a round
+// corner. A stroke from a point to itself is a dot.
+string[] LETTERS = [
+    "\x00 0,0 7,0 7,12 0,12 0,0",
+    "A 0,12 4,0 8,12 / 1.4,8 6.6,8",
+    "B 0,6 0,0 7,0~ 7,5.7~ 0,5.7 / 0,5.7 7.7,5.7~ 7.7,12~ 0,12 0,5",
+    "C 8,2.7 8,0~ 0,0~ 0,12~ 8,12~ 8,9.3",
+    "D 0,0 0,12 8,12~ 8,0~ 0,0",
+    "E 7,0 0,0 0,12 7,12 / 0,6 6,6",
+    "F 7,0 0,0 0,12 / 0,6 6,6",
+    "G 8,2.7 8,0~ 0,0~ 0,12~ 8,12~ 8,6.5 4.5,6.5",
+    "H 0,0 0,12 / 8,0 8,12 / 0,6 8,6",
+    "I 0,0 0,12",
+    "J 6,0 6,12~ 0,12~ 0,9",
+    "K 0,0 0,12 / 7.5,0 0,7 / 2.6,4.7 8,12",
+    "L 0,0 0,12 6.5,12",
+    "M 0,12 0,0 5,8 10,0 10,12",
+    "N 0,12 0,0 8,12 8,0",
+    "O 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0",
+    "P 0,12 0,0 7.7,0~ 7.7,6.6~ 0,6.6",
+    "Q 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0 / 5,9 8.5,13",
+    "R 0,12 0,0 7.7,0~ 7.7,6.6~ 0,6.6 / 4,6.6 8,12",
+    "S 7.6,2 7.6,0~ 0,0~ 0,5.8~ 7.8,5.8~ 7.8,12~ 0,12~ 0,10",
+    "T 0,0 8,0 / 4,0 4,12",
+    "U 0,0 0,12~ 8,12~ 8,0",
+    "V 0,0 4,12 8,0",
+    "W 0,0 2.8,12 5.6,3 8.4,12 11.2,0",
+    "X 0,0 8,12 / 8,0 0,12",
+    "Y 0,0 4,6 8,0 / 4,6 4,12",
+    "Z 0,0 8,0 0,12 8,12",
+    "0 3.5,0 7,0~ 7,12~ 0,12~ 0,0~ 3.5,0",
+    "1 0,2.5 3,0 3,12",
+    "2 0,2.7 0,0~ 7,0~ 7,5~ 0,12 7,12",
+    "3 0,2.3 0,0~ 6.7,0~ 6.7,5.7~ 3,5.7 / 3,5.7 7,5.7~ 7,12~ 0,12~ 0,9.7",
+    "4 5.3,12 5.3,0 0,8.5 7,8.5",
+    "5 6.5,0 0.4,0 0.4,4.8 7,4.8~ 7,12~ 0,12~ 0,9.7",
+    "6 6.7,2.3 6.7,0~ 0,0~ 0,12~ 7,12~ 7,5.2~ 0,5.2~ 0,8.5",
+    "7 0,0 7,0 2.5,12",
+    "8 3.5,5.7 6.6,5.7~ 6.6,0~ 0.4,0~ 0.4,5.7~ 3.5,5.7 / 3.5,5.7 7,5.7~ 7,12~ 0,12~ 0,5.7~ 3.5,5.7",
+    "9 0.3,9.7 0.3,12~ 7,12~ 7,0~ 0,0~ 0,6.8~ 7,6.8~ 7,3.5",
+    "a 0.4,5.3 0.4,4~ 6,4~ 6,12 / 6,7.4 0,7.4~ 0,12~ 6,12",
+    "b 0,0 0,12 6.2,12~ 6.2,4~ 0,4",
+    "c 6,5.8 6,4~ 0,4~ 0,12~ 6,12~ 6,10.2",
+    "d 6.2,0 6.2,12 0,12~ 0,4~ 6.2,4",
+    "e 0,8 6.2,8 6.2,4~ 0,4~ 0,12~ 5.8,12",
+    "f 4.4,0 1.5,0~ 1.5,12 / 0,4 4,4",
+    "g 6.2,4 6.2,16~ 0.5,16 / 6.2,12 0,12~ 0,4~ 6.2,4",
+    "h 0,0 0,12 / 0,4 6,4~ 6,12",
+    "i 0,4 0,12 / 0,0.7 0,0.7",
+    "ı 0,4 0,12",
+    "j 2,4 2,16~ 0,16 / 2,0.7 2,0.7",
+    "k 0,0 0,12 / 5.5,4 0,9 / 2.1,7.3 6,12",
+    "l 0,0 0,12~ 2.2,12",
+    "m 0,4 0,12 / 0,4 9.4,4~ 9.4,12 / 4.7,4 4.7,12",
+    "n 0,4 0,12 / 0,4 6,4~ 6,12",
+    "o 3.1,4 6.2,4~ 6.2,12~ 0,12~ 0,4~ 3.1,4",
+    "p 0,4 0,16 / 0,4 6.2,4~ 6.2,12~ 0,12",
+    "q 6.2,4 6.2,16 / 6.2,4 0,4~ 0,12~ 6.2,12",
+    "r 0,12 0,4 4,4~ 4,5.6",
+    "s 5.8,5.2 5.8,4~ 0,4~ 0,7.8~ 6,7.8~ 6,12~ 0,12~ 0,10.8",
+    "t 1.6,1 1.6,12~ 4.4,12 / 0,4 4.2,4",
+    "u 0,4 0,12~ 6,12 / 6,4 6,12",
+    "v 0,4 3.1,12 6.2,4",
+    "w 0,4 2.3,12 4.7,5.5 7.1,12 9.4,4",
+    "x 0,4 6,12 / 6,4 0,12",
+    "y 0,4 3.1,12 / 6.2,4 1.7,16~ 0,16",
+    "z 0,4 6,4 0,12 6,12",
+    "! 0,0 0,8 / 0,12 0,12",
+    "\" 0,0 0,3 / 3,0 3,3",
+    "# 2.7,0.5 1.5,11.5 / 6.7,0.5 5.5,11.5 / 0.3,4 8.2,4 / 0,8 7.9,8",
+    "$ 7,2.6 7,1~ 0,1~ 0,5.8~ 7,5.8~ 7,11~ 0,11~ 0,9.4 / 3.5,-1 3.5,13",
+    "% 8.5,0 1.5,12 / 1.5,0 3,0~ 3,4~ 0,4~ 0,0~ 1.5,0 / 8.5,8 10,8~ 10,12~ 7,12~ 7,8~ 8.5,8",
+    "& 8,12 1,3.6~ 1,0~ 6,0~ 6,3.6~ 0,7~ 0,12~ 7,12~ 7.6,7",
+    "' 0,0 0,3",
+    "( 2.5,-1 0,2~ 0,11~ 2.5,14",
+    ") 0,-1 2.5,2~ 2.5,11~ 0,14",
+    "* 2.6,0.5 2.6,6.5 / 0,2 5.2,5 / 5.2,2 0,5",
+    "+ 0,7 6.4,7 / 3.2,3.8 3.2,10.2",
+    ", 0.8,12 0,14.5",
+    "- 0,7 4.5,7",
+    ". 0,12 0,12",
+    "/ 5.5,-0.5 0,12.5",
+    ": 0,5 0,5 / 0,12 0,12",
+    "; 0.8,5 0.8,5 / 0.8,12 0,14.5",
+    "< 5.5,3 0,7 5.5,11",
+    "= 0,5.2 6.4,5.2 / 0,8.8 6.4,8.8",
+    "> 0,3 5.5,7 0,11",
+    "? 0,2.6 0,0~ 6.6,0~ 6.6,5.6~ 3.3,5.6~ 3.3,8.4 / 3.3,12 3.3,12",
+    "@ 7.4,8.5 7.4,3.5 3.4,3.5~ 3.4,8.5~ 10.4,8.5~ 10.4,0~ 0,0~ 0,12~ 8.5,12",
+    "[ 2.5,-1 0,-1 0,14 2.5,14",
+    "\\ 0,-0.5 5.5,12.5",
+    "] 0,-1 2.5,-1 2.5,14 0,14",
+    "^ 0,4 3,0 6,4",
+    "_ 0,14 7,14",
+    "` 0,-0.4 2,1.6",
+    "{ 3,-1 1.4,-1~ 1.4,6.5~ 0,6.5 / 0,6.5 1.4,6.5~ 1.4,14~ 3,14",
+    "| 0,-1 0,14",
+    "} 0,-1 1.6,-1~ 1.6,6.5~ 3,6.5 / 3,6.5 1.6,6.5~ 1.6,14~ 0,14",
+    "~ 0,8.3 0,5.8~ 3.5,5.8~ 3.5,8.3~ 7,8.3~ 7,5.8",
+    // Latin-1
+    "¡ 0,4 0,4 / 0,8 0,16",
+    "¢ 6,5.8 6,4~ 0,4~ 0,12~ 6,12~ 6,10.2 / 3,2 3,14",
+    "£ 7,2.6 7,0~ 1.6,0~ 1.6,12 / 0,6.5 5.5,6.5 / 0,12 7,12",
+    "¤ 3.5,4 6,4~ 6,9~ 1,9~ 1,4~ 3.5,4 / 0,3 1.4,4.4 / 7,3 5.6,4.4 / 0,10 1.4,8.6 / 7,10 5.6,8.6",
+    "¥ 0,0 4,6 8,0 / 4,6 4,12 / 1,6.6 7,6.6 / 1,9.2 7,9.2",
+    "¦ 0,-1 0,5 / 0,8 0,14",
+    "§ 5.5,1.5 5.5,-0.5~ 0.5,-0.5~ 0.5,3~ 6,5.5~ 6,8.5~ 3,8.5 / 3,3.8 0,3.8~ 0,7~ 5.5,9.5~ 5.5,13~ 0.5,13~ 0.5,11",
+    "¨ 0,0 0,0 / 2.8,0 2.8,0",
+    "© 6,0 12,0~ 12,12~ 0,12~ 0,0~ 6,0 / 8.2,4.6 8.2,3.4~ 3.8,3.4~ 3.8,8.6~ 8.2,8.6~ 8.2,7.4",
+    "« 3,4.5 0,8 3,11.5 / 7,4.5 4,8 7,11.5",
+    "¬ 0,6 6.4,6 6.4,9",
+    "® 6,0 12,0~ 12,12~ 0,12~ 0,0~ 6,0 / 4,9 4,3.2 8,3.2~ 8,6.3~ 4,6.3 / 6,6.3 8.2,9",
+    "¯ 0,-0.5 4.5,-0.5",
+    "° 1.6,0 3.2,0~ 3.2,3.2~ 0,3.2~ 0,0~ 1.6,0",
+    "± 0,5.5 6.4,5.5 / 3.2,2.5 3.2,8.5 / 0,11.5 6.4,11.5",
+    "´ 0,1.6 2,-0.4",
+    "µ 0,4 0,16 / 0,11 0,12~ 6,12 / 6,4 6,12",
+    "¶ 6.5,12 6.5,0 0,0~ 0,6~ 3.5,6 / 3.5,0 3.5,12",
+    "· 0,7 0,7",
+    "¸ 1,12 2,13.8~ 2,15.6~ 0,15.6",
+    "» 0,4.5 3,8 0,11.5 / 4,4.5 7,8 4,11.5",
+    "¿ 3.3,4 3.3,4 / 3.3,7.6 3.3,10.4~ 0,10.4~ 0,16~ 6.6,16~ 6.6,13.4",
+    "× 0.5,4.5 5.5,9.5 / 5.5,4.5 0.5,9.5",
+    "÷ 0,7 6.4,7 / 3.2,3.6 3.2,3.6 / 3.2,10.4 3.2,10.4",
+    "Æ 0,12 5.5,0 12.5,0 / 1.8,8 6.5,8 / 6.5,0 6.5,12 12.5,12 / 6.5,6 11.5,6",
+    "æ 0.4,5.3 0.4,4~ 5.6,4~ 5.6,12 / 5.6,7.8 0,7.8~ 0,12~ 5.6,12 / 5.6,8 11.4,8 11.4,4~ 5.6,4~ 5.6,12~ 11,12",
+    "Œ 13,0 4,0 0,0~ 0,12~ 4,12 13,12 / 6.8,0 6.8,12 / 6.8,6 12,6",
+    "œ 3,4 5.6,4~ 5.6,12~ 0,12~ 0,4~ 3,4 / 5.6,8 11.4,8 11.4,4~ 5.6,4~ 5.6,12~ 11,12",
+    "Ø 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0 / 0,13 8,-1",
+    "ø 3.1,4 6.2,4~ 6.2,12~ 0,12~ 0,4~ 3.1,4 / 0,13 6.2,3",
+    "Ð 1.6,0 1.6,12 9.4,12~ 9.4,0~ 1.6,0 / 0,6 5,6",
+    "ð 6.2,8 6.2,12~ 0,12~ 0,5~ 6.2,5~ 6.2,9 / 6.2,8 6.2,3~ 2,0 / 1.5,3 5.5,0",
+    "Þ 0,0 0,12 / 0,2.6 7.7,2.6~ 7.7,9.2~ 0,9.2",
+    "þ 0,0 0,16 / 0,4 6.2,4~ 6.2,12~ 0,12",
+    "ß 0,12 0,0~ 5.6,0~ 5.6,5.2~ 2.8,5.2 / 2.8,5.2 6.4,5.2~ 6.4,12~ 2.8,12",
+    // and signs
+    "€ 8.6,2.7 8.6,0~ 1.4,0~ 1.4,12~ 8.6,12~ 8.6,9.3 / 0,4.7 6,4.7 / 0,7.3 6,7.3",
+    "– 0,7 7,7",
+    "— 0,7 12,7",
+    "… 0,12 0,12 / 4,12 4,12 / 8,12 8,12",
+    "• 1,6.5 2,6.5~ 2,7.5~ 1,7.5~ 1,6.5",
+    "‘ 0,3 0.8,0", "’ 0.8,0 0,3", "‚ 0.8,11.5 0,14.5",
+    "“ 0,3 0.8,0 / 3,3 3.8,0", "” 0.8,0 0,3 / 3.8,0 3,3", "„ 0.8,11.5 0,14.5 / 3.8,11.5 3,14.5",
+    "← 9,7 0,7 / 3.5,3.5 0,7 3.5,10.5", "→ 0,7 9,7 / 5.5,3.5 9,7 5.5,10.5",
+    "↑ 3.5,12 3.5,2 / 0,5.5 3.5,2 7,5.5", "↓ 3.5,2 3.5,12 / 0,8.5 3.5,12 7,8.5",
+];
+
+// The accents, around x = 0, over a capital
+string[] MARKS = [
+    "` -1.4,-5.1 0.8,-3.2", "´ -0.8,-3.2 1.4,-5.1", "^ -2,-3.2 0,-5.1 2,-3.2", "¨ -1.8,-3.5 -1.8,-3.5 / 1.8,-3.5 1.8,-3.5",
+    "~ -2.8,-3.3 -2.8,-4.8~ 0,-4.8~ 0,-3.4~ 2.8,-3.4~ 2.8,-4.9", "° 0,-5.8 1.5,-5.8~ 1.5,-3~ -1.5,-3~ -1.5,-5.8~ 0,-5.8",
+    "¸ 0,12 1.2,13.8~ 1.2,15.6~ -1,15.6",
+];
+// What is made of a letter and a mark
+string MADE = "ÀA` ÁA´ ÂA^ ÃA~ ÄA¨ ÅA° ÇC¸ ÈE` ÉE´ ÊE^ ËE¨ ÌI` ÍI´ ÎI^ ÏI¨ ÑN~ ÒO` ÓO´ ÔO^ ÕO~ ÖO¨ ÙU` ÚU´ ÛU^ ÜU¨ ÝY´ ŸY¨ àa` áa´ âa^ ãa~ äa¨ åa° çc¸ èe` ée´ êe^ ëe¨ ìı` íı´ îı^ ïı¨ ñn~ òo` óo´ ôo^ õo~ öo¨ ùu` úu´ ûu^ üu¨ ýy´ ÿy¨";
+// and of other letters, each at x, y and so many times as large
+string[] SMALL = [
+    "¹ 1 0 0 0.55", "² 2 0 0 0.55", "³ 3 0 0 0.55", "ª a 0 -2 0.6", "º o 0 -2 0.6",
+    "¼ 1 0 0 0.5 / 1.5 0 1 4 6 6 0.5", "½ 1 0 0 0.5 / 1.5 0 1 2 6 6 0.5", "¾ 3 0 0 0.5 / 2.5 0 1 4 7 6 0.5",
+];
+
+map[int]Point[][] STROKES = {};
+int[] ORDER = [];
+
+void learn(int code, Point[][] s) { STROKES[code] = s; ORDER.push(code); }
+
+void read_strokes() {
+    if (ORDER.len > 0) return;
+    for (string l : LETTERS) { rune r = runes(l)[0]; learn(int(r), strokes_of(l[rune_size(r) + 1:l.len])); }
+    map[int]Point[][] marks = {};
+    for (string m : MARKS) { rune r = runes(m)[0]; marks[int(r)] = strokes_of(m[rune_size(r) + 1:m.len]); }
+    for (string m : strings.split(MADE, " ")) {
+        rune[] r = runes(m);
+        Point[][] all = [];
+        float wide = 0;
+        for (Point[] s : STROKES[int(r[1])]) { all.push(s); for (Point p : s) wide = max(wide, p.x); }
+        bool low = int(r[1]) >= 'a' && r[2] != '¸';
+        for (Point[] s : marks[int(r[2])]) all.push(moved(s, wide / 2, low ? 4.0 : 0.0, 1));
+        // an accent wider than its i: to the right, so that nothing is left of 0
+        float left = 0;
+        for (Point[] s : all) for (Point p : s) left = min(left, p.x);
+        if (left < 0) for (int i = 0; i < all.len; i++) all[i] = moved(all[i], -left, 0, 1);
+        learn(int(r[0]), all);
+    }
+    for (string m : SMALL) {
+        string[] w = strings.split(m, " ");
+        Point[][] all = [];
+        for (int i = 1; i + 3 < w.len; i += 4) {
+            for (Point[] s : STROKES[int(runes(w[i])[0])]) all.push(moved(s, number(w[i + 1]), number(w[i + 2]), number(w[i + 3])));
+        }
+        learn(int(runes(w[0])[0]), all);
+    }
+}
+Point[] moved(Point[] s, float x, float y, float times) {
+    Point[] out = [];
+    for (Point p : s) out.push(Point{p.x * times + x, p.y * times + y, p.soft});
+    return out;
+}
+Point[][] strokes_of(string text) {
+    Point[][] all = [[]];
+    for (string word : strings.split(text, " ")) {
+        if (word == "/") { all.push([]); continue; }
+        bool soft = word[word.len - 1] == '~';
+        string[] xy = strings.split(soft ? word[0:word.len - 1] : word, ",");
+        all[all.len - 1].push(Point{number(xy[0]), number(xy[1]), soft});
+    }
+    return all;
+}
+float number(string s) { return parse_float(s) catch 0.0; }
+bool has(int[] all, int x) { for (int a : all) if (a == x) return true; return false; }

@@ -22,6 +22,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
 | [`std:particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
 | [`std:water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
@@ -718,6 +719,39 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprit
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
+## `std:font`
+
+```c
+import "std:font";
+```
+
+A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../HOWTO/text-and-fonts.md#a-font-without-a-file). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
+
+| Signature | Notes |
+|---|---|
+| `Face face(float size, Look look = look(), string letters = "")` | `size` in pixels; a capital is 0.7 of it high. `letters`: only these, which is quicker |
+| `Look look()` | the normal one, to change with `with` |
+
+| `Face` | Notes |
+|---|---|
+| `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)` | `x`, `y`: the left of the first letter and the top of the capitals. `\n` starts a new line. `scale` is for a letter that grows for a moment |
+| `void center(...)`, `right(...)` | the same, with `x` in the middle or at the right end of each line |
+| `float width(string s)`, `height(string s)` | in pixels: the longest line; all lines |
+| `string wrap(string s, float wide)` | with line breaks |
+| `float size`, `capital`, `line` | how high a capital is; from one line to the next |
+| `texture.Image image`, `map[int]Glyph glyphs` | the letters in white, and where each is, by code point. 0 is the box |
+| `void free()` | gives its texture back |
+
+| `Look`, a struct | Notes |
+|---|---|
+| `float weight` | how thick the strokes are, as a part of the size (0.1) |
+| `float wide`, `round`, `slant` | 1 is normal; the corners, 0 to 1 (1); 0.2 leans to the right |
+| `float gap`, `line` | between letters (0.1) and from line to line (1.3), as a part of the size |
+| `int outline`, `outline_color` | pixels around the letters; `0xRRGGBB` |
+| `float shadow`, `int shadow_color` | pixels to the right and down |
+
+All letters take about 0.03 seconds at a size of 18, 0.05 at 32 and 0.6 at 72 with an outline. Digits are all equally wide.
+
 ## `std:shiny`
 
 ```c
@@ -929,10 +963,11 @@ What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-gam
 
 | `Popups`, from `popups(float scale = 1)` | Notes |
 |---|---|
-| `Popup add(string text, Vec2 at, int color = 0xffffff, float high = 0)` | rises from there and fades. ASCII only. `high`: of the letters, in units |
+| `Popup add(string text, Vec2 at, int color = 0xffffff, float high = 0)` | rises from there and fades. Without a `face` ASCII only. `high`: of the letters, in units |
 | `Popup tally(string name, int amount, Vec2 at, int color = 0xffffff, float high = 0)` | adds to the one of that name, if it still shows: "+1", "+2" |
 | `void update(float dt)`, `void draw(camera2d.View view)`, `void clear()` | |
 | `float life`, `rise`, `size`, `int most` | seconds; units, for all of them; letters, 8 units high at a scale of 1; the oldest makes room (60) |
+| `font.Face face` | the letters, from [`std:font`](#stdfont). `null`: those of `draw_text` |
 
 ## `std:weather`
 

@@ -1,0 +1,92 @@
+// bench/tests/font.loki - std:font without a window:
+//   loki -test bench/tests/font.loki
+import "std:font";
+import "std:strings";
+
+// How opaque a pixel of a letter is, from the top left of its box
+int dot(font.Face f, rune r, int x, int y) {
+    font.Glyph g = f.glyph(r);
+    if (x < 0 || y < 0 || x >= g.w || y >= g.h) return 0;
+    return f.image.alpha(g.plain + x, g.y + y);
+}
+int ink(font.Face f, rune r) {
+    font.Glyph g = f.glyph(r);
+    int sum = 0;
+    for (int y = 0; y < g.h; y++) for (int x = 0; x < g.w; x++) if (dot(f, r, x, y) > 127) sum++;
+    return sum;
+}
+
+test "all letters are there, and each has ink" {
+    font.Face f = font.face(20);
+    for (int c = 33; c < 256; c++) {
+        if (c > 126 && c < 161) continue;
+        if (c == 0xad) continue;                        // the soft hyphen
+        assert(f.glyphs.has(c), format("{} is missing", char(rune(c))));
+        assert(ink(f, rune(c)) > 2, format("{} is empty", char(rune(c))));
+    }
+    for (rune r : "€„“”‘’–—…•←→↑↓ŒœŸ ") assert(f.glyphs.has(int(r)), char(r));
+    assert(f.glyph('漢') == f.glyphs[0] && ink(f, '漢') > 10);        // a box
+}
+
+test "no letter looks like another" {
+    font.Face f = font.face(24);
+    int[] codes = [];
+    for (int c = 33; c < 127; c++) codes.push(c);
+    for (int i, int a : codes) for (int j = i + 1; j < codes.len; j++) {
+        font.Glyph p = f.glyphs[a];
+        font.Glyph q = f.glyphs[codes[j]];
+        if (p.w != q.w || p.h != q.h || p.top != q.top) continue;
+        int other = 0;
+        for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) {
+            if (abs(dot(f, rune(a), x, y) - dot(f, rune(codes[j]), x, y)) > 100) other++;
+        }
+        assert(other >= 3, format("{} and {}", char(rune(a)), char(rune(codes[j]))));
+    }
+}
+
+test "the size is what it says, and edges are sharp" {
+    for (float size : [16.0, 24, 40, 63]) {
+        font.Face f = font.face(size);
+        font.Glyph g = f.glyph('H');
+        int top = -1; int foot = 0; int grey = 0;
+        for (int y = 0; y < g.h; y++) {
+            int a = 0;
+            for (int x = 0; x < g.w; x++) a = imax(a, dot(f, 'H', x, y));
+            if (a > 127) { if (top < 0) top = y; foot = y; }
+        }
+        assert(abs(foot - top + 1 - f.capital) <= 1, format("{}: {} high, not {}", size, foot - top + 1, f.capital));
+        assert(top + g.top == 0, format("{}: starts at {}", size, top + g.top));
+        for (int x = 0; x < g.w; x++) { int a = dot(f, 'H', x, (top + foot) / 4 + top / 2 + 1); if (a > 20 && a < 235) grey++; }
+        assert(grey == 0, format("{}: {} grey pixels across an H", size, grey));
+    }
+}
+
+test "widths, lines and breaks" {
+    font.Face f = font.face(20);
+    assert(f.width("") == 0 && f.width("AB") > f.width("A"));
+    assert(f.width("111.1") == f.width("888.8"));       // digits are all alike
+    assert(f.width("AAAA\nA") == f.width("AAAA"));
+    assert(f.height("a") == f.capital && f.height("a\nb\nc") == f.capital + 2 * f.line);
+    string text = "one two three four five six seven";
+    string out = f.wrap(text, 100);
+    for (string row : strings.split(out, "\n")) assert(f.width(row) <= 100, row);
+    assert(strings.split(out, "\n").len > 2 && f.wrap(text, 10000) == text);
+    assert(f.wrap("Donaudampfschiff ab", 40) == "Donaudampfschiff\nab");
+    assert(f.wrap("a\nb", 100) == "a\nb");
+}
+
+test "an outline, weight, slant, and only some letters" {
+    font.Face plain = font.face(30, font.look(), "Hello");
+    font.Face heavy = font.face(30, font.look() with { weight = 0.2 }, "Hello");
+    font.Face lined = font.face(30, font.look() with { outline = 3 }, "Hello");
+    font.Face slanted = font.face(30, font.look() with { slant = 0.3 }, "Hello");
+    assert(plain.glyphs.len == 7 && !plain.glyphs.has('x'));        // four letters, a box and two spaces
+    assert(ink(heavy, 'H') > ink(plain, 'H') * 1.5);
+    assert(ink(lined, 'H') == ink(plain, 'H'));
+    font.Glyph g = lined.glyph('H');
+    assert(g.x != g.plain && g.w == plain.glyph('H').w + 6);
+    int around = 0;
+    for (int y = 0; y < g.h; y++) for (int x = 0; x < g.w; x++) if (lined.image.alpha(g.x + x, g.y + y) > 127) around++;
+    assert(around > ink(lined, 'H') * 1.5);
+    assert(slanted.glyph('H').w > plain.glyph('H').w + 4 && slanted.width("Hello") == plain.width("Hello"));
+}

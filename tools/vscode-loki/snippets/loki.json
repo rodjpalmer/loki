@@ -665,6 +665,14 @@
     ],
     "description": "std:particles2d: bursts of sparks, dust, smoke..."
   },
+  "font": {
+    "prefix": "font",
+    "body": [
+      "font.Face ${1:letters} = font.face(${2:24}, font.look() with { weight = ${3:0.12}, outline = ${4:2}, outline_color = ${5:0x203060} });",
+      "// every frame: ${1:letters}.draw(\"${6:Score}\", ${7:16}, ${8:12});$0"
+    ],
+    "description": "std:font: letters made by code, without a font file"
+  },
   "tween": {
     "prefix": "tween",
     "body": [
@@ -728,7 +736,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:weapons,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:tween,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx,std:particles2d|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:score,std:camera3d,std:player3d,std:shooter3d,std:weapons,std:foliage,std:groundcover,std:shiny,std:spline,std:timer,std:tween,std:font,std:vec2,std:vec3,std:water,std:mixer,std:weather,std:sky,std:world,std:actions,std:physics2d,std:camera2d,std:sprites,std:sfx,std:particles2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

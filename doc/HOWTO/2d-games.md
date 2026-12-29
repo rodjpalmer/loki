@@ -455,6 +455,7 @@ bool frame(float dt) {
 - `Tween` takes a time and arrives; `Spring` has no time, and you can push it or move its target whenever you like. Use a tween for titles and menus, a spring for what the game pushes around.
 - A stop of 0.03 to 0.12 seconds is enough. Longer ones feel like a stutter.
 - Give the scaled `dt` of `time.pass` to everything in the game, particles too, and the real one to what is above it: popups, titles, springs of the display.
+- Popups use the plain letters of `draw_text`, unless you give them others: `pops.face = font.face(28)`, from [`std:font`](text-and-fonts.md#a-font-without-a-file).
 - Coins that come quickly add up in one number: `pops.tally("coins", 1, pos, 0xffe26e)`.
 - For a sprite in white, put its `silhouette()` in the sheet too, and draw that one while the flash is `on()`.
 

@@ -12,6 +12,7 @@
 import "loki:audio";
 import "std:actions";
 import "std:camera2d";
+import "std:font";
 import "std:mixer";
 import "std:particles2d";
 import "std:physics2d";
@@ -77,6 +78,8 @@ float clock;
 float told_at = -10;            // when the name of the level was shown
 tween.Clock time;               // stands still for a moment at each hard hit
 tween.Popups pops;              // "+1"
+font.Face small;                // the letters: for the numbers at the top,
+font.Face large;                // and for the name of the level
 tween.Flash ouch;               // the hero in white
 tween.Spring squash;            // how much taller the hero is: below 0 flat, after a fall
 tween.Spring purse;             // the coins at the top jump,
@@ -113,7 +116,11 @@ bool! init() {
     fx = particles2d.particles();
     fx.effect(.Splat).paint([0xff8080, 0xc02c40]);           // red, for the hero
     time = tween.clock();
+    font.Look bold = font.look() with { weight = 0.15, outline = 2, outline_color = 0x1c1a30, shadow = 2 };
+    small = font.face(28, bold);
+    large = font.face(72, bold with { outline = 4, shadow = 5 }, "0123456789. PausedYou made it" + strings_of(levels.NAMES));
     pops = tween.popups();
+    pops.face = small;
     ouch = tween.flash();
     squash = tween.spring(0, 3.5, 0.65);
     purse = tween.spring(1, 4, 0.7);
@@ -122,6 +129,8 @@ bool! init() {
     begin(0);
     return true;
 }
+
+string strings_of(string[] all) { string s = ""; for (string a : all) s += a; return s; }
 
 bool! paint() {
     sprites.Sprite[] all = [];
@@ -422,23 +431,14 @@ void draw_front() {
         draw_texture_ex(pictures, p.x, p.y, p.w, p.h, 16 + i * 38 + p.w * (2.5 - big) / 2, 12 + p.h * (2.5 - big) / 2, p.w * big, p.h * big, 0, false);
     }
     tint_texture(pictures, 255, 255, 255, 255);
-    words(format("coins {}/{}", g.coins, g.all_coins), 140, 30 - 10 * purse.value, 2.5 * purse.value, [255, 226, 110]);
-    string took = format("{:.1f}", g.clock);
-    words(took, w - 24 - took.len * 20, 20, 2.5, [255, 255, 255]);
+    small.draw(format("{}/{}", g.coins, g.all_coins), 140, 30 - 10 * purse.value, 0xffe26e, 1, purse.value);
+    small.right(format("{:.1f}", g.clock), w - 24, 20);
 
+    float mid = w / 2;
     if (finished) {
-        middle("You made it", h * 0.34, 7, [255, 236, 150]);
-        middle(does.label("jump") + " to play again", h * 0.34 + 80, 3, [255, 255, 255]);
-    } else if (paused) middle("Paused", h * 0.4, 6, [255, 255, 255]);
-    else if (title.value > -0.09) middle(format("{}. {}", g.level + 1, levels.NAMES[g.level]), h * title.value, 5, [255, 255, 255]);
-    if (g.level == 0 && !finished) middle(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), h - 40, 2, [255, 255, 255]);
+        large.center("You made it", mid, h * 0.32, 0xffec96);
+        small.center(does.label("jump") + " to play again", mid, h * 0.32 + 90);
+    } else if (paused) large.center("Paused", mid, h * 0.4);
+    else if (title.value > -0.09) large.center(format("{}. {}", g.level + 1, levels.NAMES[g.level]), mid, h * title.value);
+    if (g.level == 0 && !finished) small.center(format("{} jumps, {} shoots", does.label("jump"), does.label("fire")), mid, h - 40);
 }
-void words(string s, float x, float y, float size, int[] c) {
-    set_scale(size, size);
-    set_color(0, 0, 0, 150);
-    draw_text(s, x / size + 1, y / size + 1);
-    color(c);
-    draw_text(s, x / size, y / size);
-    set_scale(1, 1);
-}
-void middle(string s, float y, float size, int[] c) { words(s, (window_width() - s.len * 8 * size) / 2, y, size, c); }
