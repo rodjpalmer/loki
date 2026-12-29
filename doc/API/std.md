@@ -28,6 +28,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:weather`](#stdweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
 | [`std:sky`](#stdsky) | shows and sounds that: sky, light, fog, rain, lightning |
 | [`std:world`](#stdworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
+| [`std:sfx`](#stdsfx) | arcade sounds in one call: jump, laser, coin, explosion... |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
 
@@ -769,6 +770,43 @@ A bus is a track, so `audio.channel_volume`, `fade_track`, `mute_track`, `level`
 | `void set_listener(Vec3 pos, Vec3 forward)` | where the ears are, for `audio.fx_spatial`: the camera's eye and where it looks |
 
 When several ask for a bus to be muffled, it is as muffled as the one that asks for most.
+
+## `std:sfx`
+
+```c
+import "std:mixer";
+import "std:sfx";
+```
+
+The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:mixer`](#stdmixer), on its tracks `POOL + 2` to `POOL + 4`.
+
+| Signature | Notes |
+|---|---|
+| `void init(int seed = 0)` | after `mixer.init()`: makes all sounds. `seed`: another set of them |
+| `int play(Kind k, float volume = 1, float pan = 0, float semitones = 0)` | the voice, or -1 if it came too soon after the last |
+| `int play_at(Kind k, Vec2 pos, camera2d.View view, float volume = 1)` | left or right by its place on the screen, softer outside; -1 if too far away |
+| `Sound sound(Kind k, int seed = 0)`, `varied(Sound s, int seed, float much = 0.5)` | the recipe: 0 is the plain one, others are variations |
+| `Sound plain(audio.Wave wave, float from, float to, float hold, float decay, float volume)` | to begin one of your own |
+| `Clip clip(Sound s)` | works it out: some milliseconds |
+| `Clip of(Kind k)`, `void use(Kind k, Sound s)` | the clip of a kind; another sound in its place |
+| `float[] render(Sound s)`, `float length_of(Sound s)` | the samples, `RATE` (24000) a second; seconds |
+
+`Kind`: `Jump`, `Land`, `Laser`, `Coin`, `Hit`, `Hurt`, `Explosion`, `Crumble`, `PowerUp`, `Heal`, `Blip`, `Confirm`, `Deny`, `Footstep`, `Whoosh`, `Lose`, `Win`.
+
+`Clip`: `play(volume, pan, semitones)`, `play_at(pos, view, volume)`, `stop(float fade = 0.05)`, `free()`, `Sound sound`.
+
+| `Sound`, a struct | Notes |
+|---|---|
+| `audio.Wave wave`, `float duty` | `Square`, `Saw`, `Triangle`, `Sine`, or `Off` for noise alone |
+| `float from`, `to`, `bend` | Hz at the start and the end; `bend` below 1 gets there soon, above 1 late |
+| `int[] notes`, `float step` | semitones above that, one after the other, and seconds for each |
+| `float vibrato`, `vibrato_rate` | semitones, Hz |
+| `float attack`, `hold`, `decay`, `punch` | seconds; louder at first |
+| `float noise`, `thump` | 0 to 1: how much noise is in it, and a deep knock under it |
+| `float bright`, `dull`, `thin` | a filter that goes from Hz to Hz; takes away what is below so many Hz |
+| `float volume`, `int bus` | 0 to 1; `mixer.SFX`, `mixer.LOUD` or `mixer.UI` |
+| `float vary`, `climb` | semitones: up or down by chance; higher each time if they come quickly |
+| `float gap`, `int most` | seconds until it may start again, and how many are heard at once |
 
 ## `std:score`
 

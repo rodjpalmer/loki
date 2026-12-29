@@ -1,4 +1,4 @@
-// platformer.loki - run, jump and shoot through four levels, without any image files.
+// platformer.loki - run, jump and shoot through four levels, without any image or sound files.
 //
 //   loki examples/platformer/platformer.loki
 //
@@ -11,7 +11,9 @@
 
 import "std:actions";
 import "std:camera2d";
+import "std:mixer";
 import "std:physics2d";
+import "std:sfx";
 import "std:sprites";
 import "std:vec2";
 import "sdl:gamepad";
@@ -65,6 +67,8 @@ play.Game g;
 Bit[] bits = [];
 sprites.Part[] parts = [];
 Texture pictures;
+sfx.Clip spit;                  // of the enemies
+int steps;                      // that were heard
 camera2d.Camera cam;
 camera2d.View v;                // of this frame: from the world to the screen
 float clock;
@@ -93,6 +97,9 @@ bool! init() {
     does.keys("pause", [.P]);
     does.button("pause", .Start);
     try paint();
+    mixer.init();
+    sfx.init();
+    spit = sfx.clip(sfx.sound(.Laser, 6) with { volume = 0.25 });
     g = play.game();
     begin(0);
     return true;
@@ -135,7 +142,9 @@ void begin(int level) {
 void tick() {
     float dt = 1.0 / 60;
     does.update(dt);
-    if (does.pressed("pause")) paused = !paused;
+    if (does.pressed("pause")) { paused = !paused; sfx.play(.Blip); }
+    mixer.set_paused(paused);
+    mixer.update(dt);
     if (paused) return;
     clock += dt;
     if (finished) { if (does.pressed("jump")) begin(0); return; }
@@ -149,12 +158,31 @@ void tick() {
     }
     for (play.News n : g.news) show(n);
     move_bits(dt);
+    int now = int(g.hero.ran / 16);
+    if (now != steps && g.hero.body.ground && !g.dead) sfx.play(.Footstep);
+    steps = now;
 
     cam.zoom = g.won ? 1.4 : 1.0;
     cam.update(g.hero.body.box.center(), g.dead ? vec2.zero() : g.hero.body.vel.mul(vec2.of(1, 0.3)), dt);
 }
 
 void show(play.News n) {
+    switch (n.what) {
+        case .Jumped:     sfx.play(.Jump);
+        case .Landed:     sfx.play(.Land);
+        case .Shot:       sfx.play(.Laser, 0.5);
+        case .EnemyShot:  spit.play_at(n.at, v);
+        case .Sparks:     sfx.play_at(.Hit, n.at, v, 0.4);
+        case .Broke:      sfx.play_at(.Crumble, n.at, v);
+        case .Coin:       sfx.play(.Coin);
+        case .Heart:      sfx.play(.Heal);
+        case .Hurt:       sfx.play(.Hurt);
+        case .Died:       sfx.play(.Lose);
+        case .Killed:     sfx.play_at(.Explosion, n.at, v, 0.6);
+        case .Stomped:    sfx.play(.Hit);
+        case .Checkpoint: sfx.play(.PowerUp);
+        case .Won:        sfx.play(.Win);
+    }
     switch (n.what) {
         case .Jumped:     burst(vec2.of(n.at.x, n.at.y + 7), 5, 40, [230, 230, 230], 2);
         case .Landed:     burst(n.at, 6, 50, [230, 230, 230], 2);

@@ -1,0 +1,311 @@
+// std:sfx - the sounds of arcade games in one call, without sound files.
+//
+//     import "std:mixer";
+//     import "std:sfx";
+//     mixer.init();
+//     sfx.init();                                 // after it, or the first sounds come late
+//     ...
+//     sfx.play(.Coin);
+//     sfx.play_at(.Explosion, foe.pos, view);     // where it is on the screen of std:camera2d
+//
+// Each is a recipe, a Sound: change it, or write your own.
+//
+//     sfx.Sound s = sfx.sound(.Laser, 7);         // another number, another laser
+//     s.to = 60;
+//     sfx.Clip zap = sfx.clip(s);
+//     zap.play();
+//
+// A Clip is computed once, and played as a sample. No two shots sound quite the same, the same
+// sound can't start twice within `gap` seconds, and never more than `most` of it are heard at once.
+
+import "loki:audio";
+import "loki:math";
+import "mixer";
+import "vec2";
+import "camera2d";
+
+// Tracks of std:mixer's pool. Its first two are those of std:shooter3d.
+const int TRACK = mixer.POOL + 2;           // into SFX
+const int TRACK_LOUD = mixer.POOL + 3;      // into LOUD: the music makes room
+const int TRACK_UI = mixer.POOL + 4;        // into UI: also heard in a pause
+
+const int RATE = 24000;                     // samples a second
+
+enum Kind { Jump, Land, Laser, Coin, Hit, Hurt, Explosion, Crumble, PowerUp, Heal, Blip, Confirm, Deny, Footstep, Whoosh, Lose, Win }
+
+struct Sound {
+    audio.Wave wave;                        // Square, Saw, Triangle, Sine; or Off, for noise alone
+    float from, to;                         // Hz, at the start and at the end
+    float bend;                             // 1: evenly. Below: soon at `to`, above: late
+    float duty;                             // of a Square: 0.5 is hollow, 0.1 thin
+    int[] notes;                            // semitones above that, one after the other. Empty: just the one
+    float step;                             // seconds for each of the notes
+    float vibrato, vibrato_rate;            // semitones, and Hz
+
+    float attack, hold, decay;              // seconds. Together they are its length
+    float punch;                            // louder at first: 0 to 1
+    float noise;                            // 0 to 1: how much noise is in it
+    float thump;                            // a deep knock under it: 0 to 1
+    float bright, dull;                     // a filter, from Hz to Hz. 0: none
+    float thin;                             // takes away what is below so many Hz
+
+    float volume;                           // 0 to 1
+    int bus;                                // mixer.SFX, mixer.LOUD or mixer.UI
+    float vary;                             // semitones, up or down, each time it is played
+    float gap;                              // seconds until it may start again
+    int most;                               // how many at once
+    float climb;                            // semitones higher each time, if they come quickly: for coins
+}
+
+// --- the recipes ----------------------------------------------------------------------------
+
+// What most of them have in common
+Sound plain(audio.Wave wave, float from, float to, float hold, float decay, float volume) {
+    return Sound{.wave = wave, .from = from, .to = to, .bend = 1, .duty = 0.5, .notes = [], .step = 0.08,
+                 .hold = hold, .decay = decay, .volume = volume, .bus = mixer.SFX, .vary = 0.4, .gap = 0.04, .most = 4};
+}
+
+// 0 is the one you would expect. Every other seed is a variation, and the same each time.
+Sound sound(Kind kind, int seed = 0) {
+    Sound s = Sound{};
+    switch (kind) {
+        case .Jump:
+            s = plain(.Square, 170, 430, 0.05, 0.15, 0.27) with { bend = 0.8, duty = 0.35, bright = 5000, dull = 2500 };
+        case .Land:
+            s = plain(.Off, 200, 60, 0.01, 0.09, 0.35) with { noise = 0.6, thump = 0.7, bright = 1400, dull = 300 };
+        case .Laser:
+            s = plain(.Square, 1500, 190, 0.02, 0.17, 0.4) with { bend = 0.6, duty = 0.25, punch = 0.4, bright = 9000, dull = 3000 };
+        case .Coin:
+            s = plain(.Square, 988, 988, 0.08, 0.3, 0.3) with { notes = [0, 5], step = 0.07, vary = 0, bright = 7000, dull = 5000, climb = 1 };
+        case .Hit:
+            s = plain(.Square, 420, 110, 0.02, 0.1, 0.45) with { noise = 0.55, punch = 0.5, thump = 0.4, bright = 6000, dull = 1200, vary = 0.8 };
+        case .Hurt:
+            s = plain(.Saw, 520, 130, 0.06, 0.24, 0.45) with { noise = 0.15, punch = 0.3, vibrato = 1.5, vibrato_rate = 22, bright = 5000, dull = 1200, most = 2, gap = 0.1 };
+        case .Explosion:
+            s = plain(.Off, 420, 40, 0.1, 0.8, 0.75) with { noise = 1, punch = 0.6, thump = 0.9, bright = 5000, dull = 180, bend = 0.5, bus = mixer.LOUD, vary = 1.5, gap = 0.06 };
+        case .Crumble:
+            s = plain(.Off, 260, 60, 0.05, 0.3, 0.45) with { noise = 1, thump = 0.4, notes = [0, -5, 3, -8, -2, -12], step = 0.045, bright = 3500, dull = 700, vary = 1.5 };
+        case .PowerUp:
+            s = plain(.Square, 330, 392, 0.4, 0.25, 0.3) with { notes = [0, 4, 7, 12, 4, 7, 12, 16], step = 0.055, duty = 0.3, bright = 6000, dull = 4500, vary = 0, most = 2, vibrato = 0.3, vibrato_rate = 9 };
+        case .Heal:
+            s = plain(.Triangle, 523, 523, 0.24, 0.45, 0.5) with { notes = [0, 7, 12], step = 0.09, vibrato = 0.15, vibrato_rate = 6, vary = 0, most = 2 };
+        case .Blip:
+            s = plain(.Square, 660, 660, 0.02, 0.04, 0.22) with { bus = mixer.UI, vary = 0, bright = 5000, dull = 3500, gap = 0.02 };
+        case .Confirm:
+            s = plain(.Square, 587, 587, 0.09, 0.14, 0.24) with { notes = [0, 7], step = 0.07, bus = mixer.UI, vary = 0, bright = 5000, dull = 3500 };
+        case .Deny:
+            s = plain(.Saw, 196, 185, 0.16, 0.12, 0.28) with { notes = [0, -4], step = 0.1, bus = mixer.UI, vary = 0, bright = 2600, dull = 1500, most = 1 };
+        case .Footstep:
+            s = plain(.Off, 260, 120, 0.004, 0.05, 0.18) with { noise = 0.8, thump = 0.35, bright = 1900, dull = 500, vary = 2, gap = 0.08, most = 2 };
+        case .Whoosh:
+            s = plain(.Off, 700, 300, 0.03, 0.2, 0.35) with { attack = 0.09, noise = 1, bright = 700, dull = 2800, thin = 350, vary = 1.5 };
+        case .Lose:
+            s = plain(.Square, 392, 380, 0.6, 0.5, 0.35) with { notes = [0, -1, -2, -3, -7, -12], step = 0.11, duty = 0.3, bright = 4000, dull = 1500, vary = 0, most = 1, vibrato = 0.25, vibrato_rate = 7 };
+        case .Win:
+            s = plain(.Square, 523, 523, 0.85, 0.5, 0.32) with { notes = [0, 0, 0, 4, 7, 4, 7, 12], step = 0.1, duty = 0.3, bright = 6500, dull = 4500, vary = 0, most = 1, vibrato = 0.2, vibrato_rate = 7 };
+    }
+    return seed == 0 ? s : varied(s, seed);
+}
+
+// Another one of its kind. `much` 1: hardly to be told apart as such, 0.2: a brother.
+Sound varied(Sound s, int seed, float much = 0.5) {
+    math.Rng r = math.rng(seed * 7919 + 31);
+    for (int i = 0; i < 4; i++) r.next_u63();
+    float pitch = pow(2, r.next_range(-0.7, 0.7) * much);
+    float sweep = pow(2, r.next_range(-0.9, 0.9) * much);
+    float pace = pow(2, r.next_range(-0.7, 0.7) * much);
+    s.from = s.from * pitch;
+    s.to = s.to * pitch * (s.from == s.to ? 1.0 : sweep);
+    s.bend = s.bend * pow(2, r.next_range(-1, 1) * much);
+    s.attack = s.attack * pace;
+    s.hold = s.hold * pace;
+    s.decay = s.decay * pace;
+    s.step = s.step * pace;
+    s.duty = clamp(s.duty + r.next_range(-0.35, 0.35) * much, 0.08, 0.5);
+    s.bright = s.bright * pow(2, r.next_range(-0.8, 0.8) * much);
+    s.dull = s.dull * pow(2, r.next_range(-0.8, 0.8) * much);
+    if (s.wave != .Off && r.next_float() < much * 0.6) s.wave = [audio.Wave.Square, audio.Wave.Saw, audio.Wave.Triangle][r.next_int(0, 2)];
+    if (s.notes.len == 0 && r.next_float() < much * 0.4) { s.vibrato = r.next_range(0.3, 2); s.vibrato_rate = r.next_range(8, 30); }
+    return s;
+}
+
+// --- from a recipe to a sound ---------------------------------------------------------------
+
+float length_of(Sound s) { return max(s.attack, 0.001) + s.hold + max(s.decay, 0.004); }
+
+// RATE numbers a second, as loud as `volume` at its loudest
+float[] render(Sound s) {
+    int count = int(length_of(s) * RATE);
+    float[] out = make(float[], count);
+    float attack = max(s.attack, 0.001);
+    float decay = max(s.decay, 0.004);
+    float all = length_of(s);
+    float phase = 0;
+    float grain = 1;                        // of the noise: a new value every time it is full
+    float value = 0;
+    int dice = 12345;
+    float low = 0;
+    float lower = 0;
+    float under = 0;
+    float knock = 0;
+    float most = 0.0001;
+    float tone = s.wave == .Off ? 0.0 : 1 - s.noise;
+    float bend = s.bend > 0 ? s.bend : 1.0;
+    float from = max(s.from, 1);
+    float ratio = max(s.to, 1) / from;
+
+    // What glides is worked out for 32 samples at a time
+    for (int at = 0; at < count; at += 32) {
+        float now = float(at) / RATE;
+        float along = now / all;
+        float semi = s.vibrato > 0 ? sin(now * s.vibrato_rate * TAU) * s.vibrato : 0.0;
+        float gate = 1;
+        if (s.notes.len > 0) {
+            float place = now / max(s.step, 0.001);
+            int n = imin(int(place), s.notes.len - 1);
+            semi += s.notes[n];
+            // the same note twice: a gap between them, or it would be one long note
+            if (n + 1 < s.notes.len && s.notes[n] == s.notes[n + 1]) gate = clamp((n + 1 - place) * 4, 0, 1);
+        }
+        float hz = min(from * pow(ratio, pow(along, bend)) * pow(2, semi / 12), RATE * 0.4);
+        float move = hz / RATE;
+        float grains = min(hz * 14 / RATE, 1);
+        float open = s.bright > 0 ? 1 - exp(-TAU * min(s.bright * pow(max(s.dull, 1) / s.bright, along), RATE * 0.45) / RATE) : 1.0;
+        float cut = s.thin > 0 ? 1 - exp(-TAU * s.thin / RATE) : 0.0;
+        float knocks = (38 + 110 * exp(-now * 26)) / RATE;
+        float deep = s.thump * exp(-now * 11);
+        int end = imin(at + 32, count);
+        for (int i = at; i < end; i++) {
+            float t = float(i) / RATE;
+            float loud = t < attack ? t / attack
+                       : t < attack + s.hold ? 1 + s.punch * (1 - (t - attack) / s.hold)
+                       : 1 - (t - attack - s.hold) / decay;
+            if (t >= attack + s.hold) loud = loud * loud;
+
+            float v = 0;
+            if (tone > 0) {
+                phase += move;
+                if (phase >= 1) phase -= 1;
+                switch (s.wave) {
+                    case .Square:   v = (phase < s.duty ? 1.0 : -1.0) + smooth(phase, move) - smooth(phase < s.duty ? phase - s.duty + 1 : phase - s.duty, move) + 1 - s.duty * 2;     // without an offset, which clicks
+                    case .Saw:      v = phase * 2 - 1 - smooth(phase, move);
+                    case .Triangle: v = 1 - abs(phase * 4 - 2);
+                    default:        v = sin(phase * TAU);
+                }
+                v = v * tone;
+            }
+            if (s.noise > 0) {
+                grain += grains;
+                if (grain >= 1) {
+                    grain -= 1;
+                    dice = (dice * 1103515245 + 12345) & 2147483647;
+                    value = float(dice >> 8) / 4194304 - 1;
+                }
+                v += value * s.noise;
+            }
+            low += (v - low) * open;
+            lower += (low - lower) * open;
+            v = lower;
+            if (cut > 0) { under += (v - under) * cut; v -= under; }
+            if (deep > 0) { knock += knocks; v += sin(knock * TAU) * deep; }
+            v = v * loud * gate;
+            out[i] = v;
+            most = max(most, abs(v));
+        }
+    }
+    float gain = clamp(s.volume, 0, 1) / most;
+    for (int i = 0; i < count; i++) out[i] = out[i] * gain;
+    return out;
+}
+// Takes the edge off where a wave jumps, or high notes would whistle (PolyBLEP)
+float smooth(float phase, float move) {
+    if (phase < move) { float t = phase / move; return t + t - t * t - 1; }
+    if (phase > 1 - move) { float t = (phase - 1) / move; return t * t + t + t + 1; }
+    return 0;
+}
+
+// --- playing --------------------------------------------------------------------------------
+
+class Clip {
+    Sound sound;                            // `volume` is in it already; the rest from `bus` on may be changed
+    audio.Sample sample;
+    int[] voices;
+    int last;                               // when it was played, in ticks of loki:audio
+    int row;                                // how many times quickly, for `climb`
+
+    // Returns the voice, for audio.stop_sample and its friends. -1: too soon after the last one.
+    int play(float volume = 1, float pan = 0, float semitones = 0) {
+        ready();
+        int now = audio.now();
+        float since = last < 0 ? 1000.0 : (now - last) / 60.0;
+        if (since < sound.gap) return -1;
+        row = since < 0.6 ? imin(row + 1, 12) : 0;
+        last = now;
+        int[] still = [];
+        for (int v : voices) if (audio.sample_playing(v)) still.push(v);
+        voices = still;
+        while (voices.len > 0 && voices.len >= imax(sound.most, 1)) { audio.stop_sample(voices[0], 0.02); voices.remove(0); }
+        float up = semitones + row * sound.climb + dice.next_range(-1, 1) * sound.vary;
+        int voice = audio.play_sample(sample, track_of(sound.bus), clamp(volume, 0, 2), pow(2, up / 12), clamp(pan, -1, 1));
+        voices.push(voice);
+        return voice;
+    }
+    // From where it is on the screen: left and right, and softer the further outside it is.
+    int play_at(vec2.Vec2 pos, camera2d.View view, float volume = 1) {
+        vec2.Vec2 p = view.to_screen(pos);
+        float x = p.x / view.w * 2 - 1;
+        float y = p.y / view.h * 2 - 1;
+        float out = max(max(abs(x), abs(y)) - 1, 0);
+        if (out >= 1) return -1;
+        return play(volume * (1 - out) * (1 - out), clamp(x, -1, 1) * 0.6);
+    }
+    void stop(float fade = 0.05) { for (int v : voices) audio.stop_sample(v, fade); voices = []; }
+    void free() { voices = []; audio.free_sample(sample); }
+}
+
+// Takes some milliseconds for each: make them before the game begins.
+Clip clip(Sound s) {
+    return Clip{.sound = s, .sample = audio.sample_from_floats(render(s), 1, RATE), .voices = [], .last = -1, .row = 0};
+}
+
+int track_of(int bus) { return bus == mixer.LOUD ? TRACK_LOUD : bus == mixer.UI ? TRACK_UI : TRACK; }
+
+math.Rng dice = math.rng(1);
+Clip[] clips = [];                          // of each Kind, or null
+bool routed = false;
+int seeds = 0;
+
+// After mixer.init(). Makes all sounds, about a tenth of a second in all. `seed`: another set.
+void init(int seed = 0) {
+    for (Clip c : clips) if (c != null) c.free();
+    clips = [];
+    seeds = seed;
+    routed = false;
+    ready();
+    for (int k = 0; k <= int(Kind.Win); k++) of(Kind(k));
+}
+void ready() {
+    if (routed) return;
+    routed = true;
+    for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) {
+        int t = track_of(bus);
+        audio.route(t, bus);
+        audio.clear_fx(t);
+        audio.add_fx(t, audio.fx_limiter(-3));       // many at once don't clip
+    }
+}
+// The clip of a Kind: to change its `most`, or stop it
+Clip of(Kind k) {
+    while (clips.len <= int(k)) clips.push(null);
+    if (clips[int(k)] == null) clips[int(k)] = clip(sound(k, seeds));
+    return clips[int(k)];
+}
+// Your own sound in place of one of these
+void use(Kind k, Sound s) {
+    Clip old = of(k);
+    clips[int(k)] = clip(s);
+    old.free();
+}
+
+int play(Kind k, float volume = 1, float pan = 0, float semitones = 0) { return of(k).play(volume, pan, semitones); }
+int play_at(Kind k, vec2.Vec2 pos, camera2d.View view, float volume = 1) { return of(k).play_at(pos, view, volume); }

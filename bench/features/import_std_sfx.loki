@@ -1,0 +1,18 @@
+// Modules: arcade sounds from recipes: `std:sfx`
+import "std:sfx";
+import "std:mixer";
+import "loki:audio";
+int probe() {
+    audio.set_offline(true);
+    mixer.init();
+    sfx.init();
+    sfx.Sound s = sfx.sound(.Laser, 3) with { volume = 0.5 };
+    float[] pcm = sfx.render(s);
+    if (pcm.len != int(sfx.length_of(s) * sfx.RATE)) return 1;
+    if (sfx.play(.Coin) < 0 || sfx.play(.Coin) != -1) return 2;
+    float top = 0;
+    for (int i = 0; i < 10; i++) { audio.render_offline(960); top = max(top, audio.level(mixer.SFX)); }
+    return top > 0.05 ? 0 : 3;
+}
+
+int main() { return probe(); }
