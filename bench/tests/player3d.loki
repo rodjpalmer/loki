@@ -1,0 +1,707 @@
+// std:player3d: every feature of the Walker, the Pilot and the Racer, on and off
+import "loki:csg";
+import "loki:math";
+import "std:vec3";
+import "std:player3d";
+
+const float DT = 1.0 / 60.0;
+
+bool close(float a, float b, float by = 0.01) { return abs(a - b) <= by; }
+
+csg.Solid yard;
+// A floor at 0, a wall at z = -10, ledges, a roof to crouch under, stairs, a long wall for running
+player3d.World place() {
+    if (yard == null) {
+        yard = csg.union_all([
+            csg.box(120, 1, 120) |> csg.translate(0, -0.5, 0),
+            csg.box(8, 6, 1) |> csg.translate(0, 3, -10.5),             // a wall
+            csg.box(6, 2, 6) |> csg.translate(20, 1, -10),              // a ledge, 2 high
+            csg.box(4, 1, 4) |> csg.translate(-20, 1.8, -8),            // a roof 1.3 over the floor
+            csg.box(1, 8, 60) |> csg.translate(40.5, 4, 0),             // a long wall
+            csg.box(4, 0.4, 4) |> csg.translate(-40, 0.2, -6), csg.box(4, 0.8, 4) |> csg.translate(-40, 0.4, -7)
+        ]);
+    }
+    return player3d.on_solid(yard);
+}
+
+// Holds the keys for some seconds. What happened goes into `log`.
+player3d.What[] log;
+void hold(player3d.Walker w, player3d.Walk keys, float seconds, float dt = 1.0 / 60.0) {
+    log = [];
+    for (int i = 0; i < int(round(seconds / dt)); i++) {
+        w.update(keys, dt);
+        for (player3d.Event e : w.events) log.push(e.what);
+    }
+}
+bool had(player3d.What what) { for (player3d.What w : log) if (w == what) return true; return false; }
+
+player3d.Walker at(player3d.Walking can, float x = 0, float y = 0, float z = 5) {
+    player3d.Walker w = player3d.walker(can, place(), vec3.of(x, y, z));
+    hold(w, player3d.Walk{}, 0.3);
+    return w;
+}
+player3d.Walk ahead() { return player3d.Walk{.ahead = 1}; }
+
+test "basic: it walks, stops, falls and bumps, and nothing else" {
+    player3d.Walker w = at(player3d.basic_walk());
+    assert(w.on_ground && close(w.pos.y, 0));
+    hold(w, ahead(), 1);
+    assert(close(w.pos.z, 0, 0.1) && close(w.speed(), 5), format("{}", w.pos.z));
+    hold(w, player3d.Walk{}, 0.1);
+    assert(w.speed() == 0, "at once");
+    // all the other keys do nothing
+    w = at(player3d.basic_walk());
+    hold(w, player3d.Walk{.ahead = 1, .jump = true, .sprint = true, .crouch = true, .prone = true, .dash = true, .dodge = true, .lean = 1}, 1);
+    assert(close(w.pos.z, 0, 0.1) && close(w.pos.y, 0, 0.0001) && w.tall == 1.8 && log.len == 0 && w.tilt == 0, format("{} {}", w.pos.str(), log));
+    hold(w, ahead(), 4);
+    assert(w.pos.z > -9.7 && w.pos.z < -9.5, "the wall");
+    w = at(player3d.basic_walk(), 0, 10);
+    hold(w, player3d.Walk{}, 2);
+    assert(w.on_ground);
+    // water, ladders and walls are nothing to it
+    w.world.water = fn(vec3.Vec3 p) -> float { return 5; };
+    w.world.ladder = fn(vec3.Vec3 p) -> bool { return true; };
+    hold(w, ahead(), 0.5);
+    assert(w.gait == .Ground && w.depth == 0 && !w.under);
+    assert(w.eye().y == w.pos.y + 1.65);
+}
+
+test "the same at any frame rate" {
+    float[] ends = [];
+    for (float dt : [1.0 / 30, 1.0 / 60, 1.0 / 144, 1.0 / 240]) {
+        player3d.Walker w = at(player3d.first_person());
+        hold(w, player3d.Walk{.ahead = 1, .sprint = true, .jump = true}, 0.5, dt);
+        hold(w, player3d.Walk{.ahead = 1}, 0.5, dt);
+        ends.push(w.place().z);
+    }
+    for (float e : ends) assert(close(e, ends[0], 0.08), format("{}", ends));
+}
+
+test "it looks and walks where the yaw says" {
+    player3d.Walker w = at(player3d.basic_walk());
+    w.look(PI / 2, 0);
+    hold(w, ahead(), 1);
+    assert(close(w.pos.x, -5, 0.1), "a positive yaw turns left");
+    hold(w, player3d.Walk{.right = 1}, 1);
+    assert(close(w.pos.z, 0, 0.1), "and right is north then");
+    hold(w, player3d.Walk{.ahead = 1, .right = 1}, 0.5);
+    assert(close(w.speed(), 5), "not faster diagonally");
+    w.look(0, 9);
+    assert(w.pitch < 1.56);
+}
+
+test "sprinting and getting tired" {
+    player3d.Walking can = player3d.first_person() with { stamina = 1, stamina_back = 1 };
+    player3d.Walker w = at(can);
+    player3d.Walk keys = {.ahead = 1, .sprint = true};
+    w.look(PI, 0);
+    hold(w, keys, 0.8);
+    assert(close(w.speed(), 8, 0.1), format("{}", w.speed()));
+    hold(w, keys, 0.5);
+    assert(had(.Tired) && w.tired);
+    hold(w, player3d.Walk{}, 1.2);
+    assert(w.energy == 1 && !w.tired);
+    w = at(can with { stamina = 0 });
+    w.look(PI, 0);
+    hold(w, keys, 3);
+    assert(!had(.Tired) && close(w.speed(), 8, 0.1), "never tired");
+    w = at(can with { sprint = 0 });
+    hold(w, keys, 0.8);
+    assert(close(w.speed(), 5, 0.1));
+}
+
+float highest(player3d.Walker w, player3d.Walk keys, float seconds) {
+    float top = w.pos.y;
+    for (int i = 0; i < int(seconds / DT); i++) { w.update(keys, DT); top = max(top, w.pos.y); }
+    return top;
+}
+
+test "jumps: high and low, twice, late and early" {
+    player3d.Walking can = player3d.first_person();
+    player3d.Walk jump = {.jump = true};
+    float held = highest(at(can), jump, 1);
+    assert(close(held, 7.2 * 7.2 / 40, 0.06), format("{}", held));
+    player3d.Walker w = at(can);
+    w.update(jump, DT);
+    float tapped = highest(w, player3d.Walk{}, 1);
+    assert(tapped < held * 0.6, format("{}", tapped));
+    w = at(can with { jump_cut = 0 });
+    w.update(jump, DT);
+    assert(close(highest(w, player3d.Walk{}, 1), held, 0.06), "without a cut always the whole jump");
+
+    // the second jump
+    w = at(can);
+    hold(w, jump, 0.3);
+    hold(w, player3d.Walk{}, DT);
+    float top = highest(w, jump, 1);
+    assert(top > held * 1.5, format("{}", top));
+    w = at(can with { jumps = 1 });
+    hold(w, jump, 0.3);
+    hold(w, player3d.Walk{}, DT);
+    assert(highest(w, jump, 1) <= held + 0.01);
+    assert(highest(at(can with { jump = 0 }), jump, 1) < 0.01);
+
+    // just walked off an edge
+    for (float coyote : [0.1, 0.0]) {
+        w = at(can with { coyote = coyote, jumps = 1, step = 0 }, 20, 2, -7.6);
+        w.look(PI, 0);
+        while (w.on_ground) w.update(ahead(), DT);
+        w.update(ahead(), DT);
+        w.update(jump, DT);
+        assert(w.heard(.Jump) == (coyote > 0));
+    }
+    // pressed a moment before landing
+    for (float buffer : [0.12, 0.0]) {
+        w = at(can with { buffer = buffer, jumps = 1 }, 0, 0);
+        w.put(vec3.of(0, 0.5, 5));
+        w.vel.y = -5;
+        w.update(jump, DT);
+        hold(w, jump, 0.2);
+        assert(had(.Jump) == (buffer > 0), format("{} {}", buffer, log));
+    }
+}
+
+test "crouching needs room to stand up again" {
+    player3d.Walking can = player3d.first_person();
+    player3d.Walker w = at(can, -20, 0, -4);
+    hold(w, ahead(), 1);
+    assert(w.pos.z > -5.7, "too tall for it");
+    hold(w, player3d.Walk{.ahead = 1, .crouch = true}, 1.6);
+    assert(w.pos.z < -6.5 && w.tall == 1.1 && close(w.speed(), 2.5, 0.1), format("{} {}", w.pos.z, w.speed()));
+    assert(w.eye().y < 1.1);
+    hold(w, player3d.Walk{}, 0.5);
+    assert(w.tall == 1.1 && !had(.Stand), "still under the roof");
+    hold(w, ahead(), 2.5);
+    assert(w.tall == 1.8 && had(.Stand) && w.pos.z < -10);
+    hold(w, player3d.Walk{.prone = true}, 0.5);
+    assert(w.tall == 0.8);
+    w = at(can with { crouch = 0, prone = 0, slide = 0 });
+    hold(w, player3d.Walk{.crouch = true, .prone = true}, 0.5);
+    assert(w.tall == 1.8);
+}
+
+test "sliding" {
+    player3d.Walking can = player3d.first_person();
+    for (bool on : [true, false]) {
+        player3d.Walker w = at(on ? can : can with { slide = 0 }, 0, 0, 0);
+        w.look(PI, 0);
+        hold(w, player3d.Walk{.ahead = 1, .sprint = true}, 0.6);
+        player3d.Walk low = {.ahead = 1, .sprint = true, .crouch = true};
+        hold(w, low, 0.1);
+        assert((w.gait == .Slide) == on && (w.speed() > 9) == on && had(.Slide) == on, format("{} {}", on, w.speed()));
+        if (!on) continue;
+        // a jump takes the speed along
+        w.update(player3d.Walk{.ahead = 1, .crouch = true, .jump = true}, DT);
+        assert(w.gait == .Air && w.speed() > 8.5);
+        hold(w, low, 3);
+        assert(w.gait == .Ground, "it ends");
+    }
+    player3d.Walker w = at(can);
+    hold(w, player3d.Walk{.ahead = 1, .crouch = true}, 0.5);
+    assert(w.gait == .Ground, "not from walking");
+}
+
+test "stairs, up and down" {
+    player3d.Walker w = at(player3d.first_person(), -40, 0, 0);
+    hold(w, ahead(), 1.4);
+    assert(close(w.pos.y, 0.8, 0.02), format("{}", w.pos.str()));
+    w.look(PI, 0);
+    log = [];
+    bool flew = false;
+    for (int i = 0; i < 70; i++) { w.update(ahead(), DT); if (!w.on_ground) flew = true; }
+    assert(close(w.pos.y, 0) && !flew, "it stays on them");
+    w = at(player3d.first_person() with { step = 0, climb = 0 }, -40, 0, 0);
+    hold(w, ahead(), 1.4);
+    assert(close(w.pos.y, 0) && w.pos.z > -4, w.pos.str());
+}
+
+test "stairs that stand on the game's own land, at any speed" {
+    csg.Solid s = csg.union(csg.box(4, 0.4, 2) |> csg.translate(0, 0.2, -4), csg.box(4, 0.8, 4) |> csg.translate(0, 0.4, -7));
+    s = csg.union(s, csg.box(4, 1.4, 4) |> csg.translate(10, 0.7, -5));
+    player3d.World w = player3d.on_solid(s);
+    player3d.Mover solid = w.move;
+    w.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> player3d.Moved {
+        player3d.Moved m = solid(p, v, radius, height, dt, step);
+        if (m.pos.y <= 0) { m.pos.y = 0; m.vel.y = max(m.vel.y, 0); m.ground = true; if (!m.wall) m.normal = vec3.up(); }
+        return m;
+    };
+    for (player3d.Walk keys : [ahead(), ahead() with { crouch = true }, ahead() with { prone = true }]) {
+        player3d.Walker h = player3d.walker(player3d.first_person(), w, vec3.of(0, 0, -2));
+        for (int i = 0; i < 400 && h.pos.z > -6; i++) h.update(keys, DT);
+        assert(close(h.pos.y, 0.8, 0.05), h.pos.str());
+        // but not up something higher
+        h = player3d.walker(player3d.first_person(), w, vec3.of(10, 0, -2));
+        hold(h, keys, 2);
+        assert(close(h.pos.y, 0, 0.02) && h.pos.z > -2.7, h.pos.str());
+    }
+}
+
+test "up to a ledge" {
+    player3d.Walking can = player3d.first_person() with { jumps = 1 };
+    for (float reach : [2.2, 0.0]) {
+        player3d.Walker w = at(can with { climb = reach }, 20, 0, -5);
+        hold(w, player3d.Walk{.ahead = 1, .jump = true}, 1.6);
+        assert((w.pos.y > 1.9) == (reach > 0) && had(.Climb) == (reach > 0), format("{} {}", reach, w.pos.str()));
+    }
+    // the high wall has no ledge
+    player3d.Walker w = at(can, 0, 0, -8);
+    hold(w, player3d.Walk{.ahead = 1, .jump = true}, 1);
+    assert(!had(.Climb));
+}
+
+test "along a wall, and off it" {
+    player3d.Walking can = player3d.first_person();
+    for (bool on : [true, false]) {
+        player3d.Walker w = at(on ? can : can with { wall_run = 0 }, 38, 0, 15);
+        w.look(-0.35, 0);
+        player3d.Walk keys = {.ahead = 1, .sprint = true};
+        hold(w, keys, 0.5);
+        keys.jump = true;
+        hold(w, keys, 0.8);
+        assert(had(.WallRun) == on, format("{} {}", w.pos.str(), log));
+        if (!on) continue;
+        assert(w.gait == .WallRun && w.pos.y > 0.7 && w.tilt < 0 == (w.wall.dot(player3d.right_of(w.yaw)) < 0));
+        w.update(player3d.Walk{.ahead = 1}, DT);
+        w.update(keys, DT);
+        assert(w.heard(.WallJump) && w.vel.x < -2 && w.vel.y > 5);
+        hold(w, keys, 3);
+        assert(w.gait != .WallRun);
+    }
+}
+
+test "dashing, rolling, gliding and pounding" {
+    player3d.Walking can = player3d.third_person();
+    player3d.Walker w = at(can, 0, 0, 0);
+    hold(w, player3d.Walk{.right = 1, .dash = true}, 0.15);
+    assert(w.gait == .Dash && w.pos.x > 1.8 && had(.Dash));
+    hold(w, player3d.Walk{}, 0.1);
+    hold(w, player3d.Walk{.dash = true}, 0.1);
+    assert(!had(.Dash), "not again yet");
+    w = at(can, 0, 0, 0);
+    hold(w, player3d.Walk{.right = 1, .dodge = true}, 0.3);
+    assert(w.dodging() && w.tall == 1.1 && w.pos.x > 2);
+    hold(w, player3d.Walk{}, 0.5);
+    assert(!w.dodging() && w.tall == 1.8);
+    w = at(can with { dash = 0, dodge = 0 }, 0, 0, 0);
+    hold(w, player3d.Walk{.dodge = true, .dash = true}, 0.2);
+    assert(w.pos.x == 0 && w.pos.z == 0);
+
+    for (bool on : [true, false]) {
+        w = at(on ? can : can with { glide = 0, pound = 0 }, 0, 0, 0);
+        w.put(vec3.of(0, 20, 0));
+        hold(w, player3d.Walk{.jump = true}, 1.5);
+        assert(w.gliding == on && (w.vel.y >= -2) == on, format("{}", w.vel.y));
+        hold(w, player3d.Walk{}, DT);
+        w.put(vec3.of(0, 20, 0));
+        hold(w, player3d.Walk{.crouch = true}, 0.2);
+        assert((w.vel.y < -21) == on);
+        hold(w, player3d.Walk{}, 2);
+        assert(had(.Pound) == on && w.on_ground);
+    }
+}
+
+test "falling hurts, if it should" {
+    player3d.Walking can = player3d.first_person();
+    player3d.Walker w = at(can);
+    w.put(vec3.of(0, 3, 5));
+    hold(w, player3d.Walk{}, 2);
+    assert(had(.Land) && !had(.Hurt));
+    w.put(vec3.of(0, 30, 5));
+    hold(w, player3d.Walk{}, 4);
+    assert(had(.Hurt));
+    w = at(can with { fall_safe = 0 });
+    w.put(vec3.of(0, 30, 5));
+    hold(w, player3d.Walk{}, 4);
+    assert(!had(.Hurt) && had(.Land));
+}
+
+test "Quake: jumping gets faster than running, up to a point" {
+    player3d.Walker w = player3d.walker(player3d.arena(), player3d.flat(), vec3.zero());
+    hold(w, ahead(), 1);
+    float running = w.speed();
+    assert(close(running, 9, 0.2), format("{}", running));
+    // hop, turn left and press left
+    float best = 0;
+    for (int i = 0; i < 900; i++) {
+        w.look(1.5 * DT, 0);
+        w.update(player3d.Walk{.right = -1, .jump = w.on_ground}, DT);
+        best = max(best, w.speed());
+    }
+    assert(best > running * 1.3 && best <= 22.01, format("{}", best));
+    w = player3d.walker(player3d.first_person(), player3d.flat(), vec3.zero());
+    hold(w, ahead(), 1);
+    for (int i = 0; i < 600; i++) { w.look(1.5 * DT, 0); w.update(player3d.Walk{.right = -1, .jump = w.on_ground}, DT); }
+    assert(w.speed() < 5.3, "only with bunny");
+}
+
+test "third person: the body turns to where it goes, or to what it is locked on" {
+    player3d.Walker w = at(player3d.third_person(), 0, 0, 0);
+    hold(w, player3d.Walk{.right = 1}, 0.05);
+    assert(w.facing < -0.2 && w.facing > -1.5, "not at once");
+    hold(w, player3d.Walk{.right = 1}, 1);
+    assert(close(w.facing, -PI / 2, 0.01) && w.yaw == 0);
+    w.lock_on(vec3.of(0, 0, -200));
+    w.put(vec3.zero());
+    w.look(2, 0);
+    hold(w, player3d.Walk{.right = 1}, 1);
+    assert(close(w.facing, 0, 0.1) && w.pos.x > 4, "it walks round the target");
+    w = at(player3d.first_person(), 0, 0, 0);
+    hold(w, player3d.Walk{.right = 1}, 0.2);
+    assert(w.facing == w.yaw);
+}
+
+test "ladders" {
+    for (float speed : [3.2, 0.0]) {
+        player3d.Walker w = at(player3d.first_person() with { ladder = speed, climb = 0 }, 0, 0, -8);
+        w.world.ladder = fn(vec3.Vec3 p) -> bool { return p.z < -9 && p.y < 5; };
+        hold(w, ahead(), 1.5);
+        assert((w.gait == .Ladder) == (speed > 0) && (w.pos.y > 2) == (speed > 0), format("{}", w.pos.str()));
+        if (speed == 0) continue;
+        float y = w.pos.y;
+        hold(w, player3d.Walk{}, 1);
+        assert(close(w.pos.y, y, 0.05), "it holds on");
+        hold(w, player3d.Walk{.jump = true}, 0.3);
+        assert(w.gait == .Air && w.pos.z > -9.2, "and jumps off");
+    }
+}
+
+player3d.Walker swimmer(player3d.Walking can, float y = -4) {
+    // a pool from the surface at 0 down to -8, with a shore at z < -10
+    csg.Solid pool = csg.union_all([csg.box(60, 1, 60) |> csg.translate(0, -8.5, 0), csg.box(60, 10, 10) |> csg.translate(0, -4.8, -15)]);
+    player3d.World w = player3d.on_solid(pool);
+    w.water = fn(vec3.Vec3 p) -> float { return p.z > -10 ? 0.0 : player3d.NOWHERE; };
+    return player3d.walker(can, w, vec3.of(0, y, 0));
+}
+
+test "swimming, in first and third person" {
+    for (player3d.Walking can : [player3d.first_person(), player3d.third_person()]) {
+        player3d.Walker w = swimmer(can);
+        hold(w, player3d.Walk{}, 0.2);
+        assert(w.gait == .Swim && w.under && w.depth > 3);
+        // where it looks
+        w.look(0, -0.5);
+        hold(w, ahead(), 1);
+        assert(w.pos.z < -1.5 && w.pos.y < -4.5, w.pos.str());
+        w.look(0, 0.5);
+        hold(w, player3d.Walk{.jump = true}, 0.6);
+        assert(w.vel.y > 3);
+        // left alone it comes up, and floats with its eyes out
+        hold(w, player3d.Walk{}, 6);
+        assert(!w.under && close(w.pos.y, -1.51, 0.06) && abs(w.vel.y) < 0.05, format("{} {}", w.pos.y, w.vel.y));
+        // along the surface, also looking a little down
+        w.look(0, -0.2);
+        hold(w, ahead(), 1);
+        assert(!w.under && had(.Stroke));
+        w.look(0, -0.8);
+        hold(w, ahead(), 1);
+        assert(w.under && had(.Dive));
+        // up again, and out on the shore
+        w.look(0, 0.9);
+        hold(w, player3d.Walk{.ahead = 1, .jump = true}, 2.2);
+        assert(w.pos.z < -10 && w.pos.y > 0.1 && had(.Climb) && had(.Leave) && w.gait != .Swim, format("{} {}", w.pos.str(), log));
+        assert(w.tall == 1.8);
+    }
+}
+
+test "water: diving in, breath, currents, sinking and wading" {
+    player3d.Walking can = player3d.first_person();
+    player3d.Walker w = swimmer(can, 25);
+    hold(w, player3d.Walk{}, 3);
+    assert(had(.Splash) && !had(.Hurt) && w.gait == .Swim && w.pos.y > -7, "water breaks the fall");
+    // a short breath
+    w = swimmer(can with { breath = 1, buoyancy = -1 });
+    hold(w, player3d.Walk{}, 0.8);
+    assert(!had(.Choke) && w.air < 0.4);
+    hold(w, player3d.Walk{}, 2.4);
+    int gasps = 0;
+    for (player3d.What e : log) if (e == .Choke) gasps++;
+    assert(gasps == 3, format("{}", gasps));
+    assert(w.pos.y < -6, "below 0 it sinks");
+    w = swimmer(can with { breath = 0, buoyancy = 0 });
+    hold(w, player3d.Walk{}, 5);
+    assert(!had(.Choke) && close(w.pos.y, -4, 0.2), format("{}", w.pos.y));
+    w.world.current = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(2, 0, 0); };
+    float x = w.pos.x;
+    hold(w, player3d.Walk{}, 1);
+    assert(close(w.pos.x - x, 2, 0.05) && w.vel.x < 0.1, "carried, not faster and faster");
+    // up to the chest
+    for (float wade : [0.55, 0.0]) {
+        w = at(can with { wade = wade });
+        w.world.water = fn(vec3.Vec3 p) -> float { return 1.1; };
+        hold(w, ahead(), 1);
+        assert(w.gait == .Ground && (w.speed() < 3.5) == (wade > 0), format("{}", w.speed()));
+    }
+    // no swimming at all
+    w = swimmer(can with { swim = 0 });
+    hold(w, player3d.Walk{}, 2);
+    assert(w.gait == .Ground && w.pos.y < -7.9);
+}
+
+test "leaning, bobbing, footsteps" {
+    player3d.Walking can = player3d.first_person();
+    player3d.Walker w = at(can, 0, 0, 0);
+    hold(w, player3d.Walk{.lean = 1}, 1);
+    assert(close(w.eye().x, 0.45, 0.02) && w.tilt > 0.05);
+    w = at(can, 39.55, 0, 0);
+    hold(w, player3d.Walk{.lean = 1}, 1);
+    assert(w.eye().x < 39.6, "not into the wall");
+    w = at(can, 0, 0, 0);
+    w.look(PI, 0);
+    hold(w, ahead(), 2);
+    int steps = 0;
+    for (player3d.What e : log) if (e == .Step) steps++;
+    assert(steps >= 4 && steps <= 6, format("{}", steps));
+    w = at(can with { bob = 0, stride = 0, lean = 0 }, 0, 0, 0);
+    hold(w, player3d.Walk{.right = 1, .lean = 1}, 1);
+    assert(log.len == 0 && w.eye().x == w.place().x && close(w.eye().y, 1.65));
+}
+
+test "settings may change at any time" {
+    player3d.Walker w = swimmer(player3d.first_person());
+    hold(w, player3d.Walk{}, 0.5);
+    w.can = player3d.basic_walk();
+    hold(w, player3d.Walk{}, 2);
+    assert(w.gait == .Ground && w.pos.y < -7.9);
+    w = at(player3d.first_person());
+    hold(w, player3d.Walk{.crouch = true}, 0.3);
+    w.can = player3d.basic_walk();
+    hold(w, player3d.Walk{}, 0.3);
+    assert(w.tall == 1.8 && close(w.eye().y, 1.65));
+}
+
+// --- in the air ---
+
+player3d.What[] fly(player3d.Pilot p, player3d.Stick stick, float seconds, float dt = 1.0 / 60.0) {
+    player3d.What[] seen = [];
+    for (int i = 0; i < int(round(seconds / dt)); i++) {
+        p.update(stick, dt);
+        for (player3d.Event e : p.events) seen.push(e.what);
+    }
+    return seen;
+}
+bool has(player3d.What[] seen, player3d.What what) { for (player3d.What w : seen) if (w == what) return true; return false; }
+
+test "basic flight: straight on, left, right, up and down" {
+    player3d.Pilot p = player3d.pilot(player3d.basic_flight(), player3d.World{}, vec3.of(0, 50, 0));
+    fly(p, player3d.Stick{.thrust = 1, .strafe = 1, .roll = 1, .boost = true, .brake = true, .hover = true, .spin = 1}, 1);
+    assert(close(p.pos.z, -24, 0.3) && p.pos.x == 0 && p.pos.y == 50 && p.speed == 24 && p.roll == 0 && !p.hovering, p.pos.str());
+    fly(p, player3d.Stick{.turn = 1}, 1);
+    assert(close(p.yaw, -1.4, 0.02) && p.pos.x > 5, "right");
+    fly(p, player3d.Stick{.climb = 1}, 0.5);
+    assert(p.pitch > 0.5 && p.pos.y > 52);
+    fly(p, player3d.Stick{.climb = 1}, 3);
+    assert(close(p.pitch, 0.8), "not over the top");
+}
+
+test "throttle, boost, brake and dives" {
+    player3d.Flying can = player3d.full_flight() with { stall = 0, auto_level = 0 };
+    player3d.Pilot p = player3d.pilot(can, player3d.World{}, vec3.of(0, 100, 0));
+    fly(p, player3d.Stick{.thrust = 1}, 5);
+    assert(close(p.speed, 42, 0.5), format("{}", p.speed));
+    player3d.What[] seen = fly(p, player3d.Stick{.boost = true}, 3);
+    assert(p.speed > 60 && has(seen, .Boost) && !has(seen, .Empty) && p.hurry > 0.8);
+    seen = fly(p, player3d.Stick{.boost = true}, 2);
+    assert(has(seen, .Empty));
+    fly(p, player3d.Stick{.brake = true}, 4);
+    assert(close(p.speed, 42 * 0.4, 1));
+    // down is faster than up
+    float[] ends = [];
+    for (float way : [-1.0, 1.0]) {
+        p = player3d.pilot(can, player3d.World{}, vec3.of(0, 300, 0));
+        fly(p, player3d.Stick{.climb = way}, 3);
+        ends.push(p.speed);
+    }
+    assert(ends[0] > 27 && ends[1] < 21, format("{}", ends));
+}
+
+test "it stalls, spins, hovers and keeps off the ground" {
+    player3d.Flying can = player3d.full_flight();
+    player3d.Pilot p = player3d.pilot(can, player3d.World{}, vec3.of(0, 200, 0));
+    player3d.What[] seen = fly(p, player3d.Stick{.thrust = -1, .brake = true}, 6);
+    assert(has(seen, .Stall) && p.pos.y < 195 && p.pitch < -0.1, format("{} {}", p.pos.y, p.pitch));
+    seen = fly(p, player3d.Stick{.thrust = 1}, 6);
+    assert(!p.stalling, "and it catches itself");
+
+    p = player3d.pilot(can, player3d.World{}, vec3.of(0, 100, 0));
+    p.update(player3d.Stick{.spin = 1}, DT);
+    fly(p, player3d.Stick{}, 0.34);
+    assert(p.roll > 2 && p.roll < 5);
+    fly(p, player3d.Stick{}, 0.5);
+    assert(close(p.pos.x, 7, 0.3) && close(p.roll, 0) && p.spinning == 0, p.pos.str());
+
+    fly(p, player3d.Stick{.hover = true}, 4);
+    assert(p.hovering && p.vel.length() < 0.1);
+    vec3.Vec3 was = p.pos;
+    fly(p, player3d.Stick{.hover = true, .strafe = 1, .climb = 1}, 2);
+    assert(p.pos.x > was.x + 8 && p.pos.y > was.y + 5);
+
+    p = player3d.pilot(can, player3d.flat(), vec3.of(0, 12, 0));
+    seen = fly(p, player3d.Stick{.climb = -0.15}, 3);
+    assert(p.pos.y >= 1 && !has(seen, .Crash));
+    p = player3d.pilot(can with { ceiling = 60 }, player3d.World{}, vec3.of(0, 50, 0));
+    fly(p, player3d.Stick{.climb = 1}, 3);
+    assert(p.pos.y <= 60.001);
+    p.world.wind = fn(vec3.Vec3 at) -> vec3.Vec3 { return vec3.of(5, 0, 0); };
+    p.put(vec3.of(0, 50, 0), 0);
+    fly(p, player3d.Stick{}, 1);
+    assert(close(p.pos.x, 5, 0.1));
+}
+
+test "loops go all the way round" {
+    player3d.Pilot p = player3d.pilot(player3d.stunt_flight(), player3d.World{}, vec3.of(0, 100, 0));
+    bool upside_down = false;
+    float turned = 0;
+    vec3.Vec3 last = p.forward;
+    while (turned < TAU && turned < 50) {
+        p.update(player3d.Stick{.climb = 1}, DT);
+        turned += last.angle_to(p.forward) + 0.0001;
+        last = p.forward;
+        if (p.up.y < -0.9) upside_down = true;
+    }
+    assert(upside_down && p.forward.z < -0.95, p.forward.str());
+    assert(close(p.forward.dot(p.up), 0, 0.0001) && close(p.up.length(), 1, 0.0001));
+    fly(p, player3d.Stick{.roll = 1}, 0.6);
+    assert(p.right().y < -0.5, "rolling right");
+}
+
+test "hard is a crash, softly it scrapes along" {
+    player3d.Pilot p = player3d.pilot(player3d.basic_flight(), place(), vec3.of(0, 3, 0));
+    player3d.What[] seen = fly(p, player3d.Stick{}, 1);
+    assert(has(seen, .Crash) && p.pos.z > -9.1, p.pos.str());
+    p = player3d.pilot(player3d.basic_flight(), player3d.flat(), vec3.of(0, 3, 0));
+    fly(p, player3d.Stick{.climb = -1}, 0.12);
+    seen = fly(p, player3d.Stick{}, 2);
+    assert(has(seen, .Bump) && !has(seen, .Crash) && close(p.pitch, 0, 0.01) && p.pos.y >= 1);
+}
+
+// --- on the road ---
+
+player3d.What[] drive(player3d.Racer r, player3d.Wheel w, float seconds, float dt = 1.0 / 60.0) {
+    player3d.What[] seen = [];
+    for (int i = 0; i < int(round(seconds / dt)); i++) {
+        r.update(w, dt);
+        for (player3d.Event e : r.events) seen.push(e.what);
+    }
+    return seen;
+}
+player3d.Wheel gas() { return player3d.Wheel{.gas = 1}; }
+
+test "basic racing: gas, brake, reverse and steering without sliding" {
+    player3d.Racer r = player3d.racer(player3d.basic_race(), player3d.flat(), vec3.zero());
+    player3d.What[] seen = drive(r, player3d.Wheel{.gas = 1, .turbo = true, .hand_brake = true, .jump = true, .left = 1}, 6);
+    assert(r.ahead > 38 && r.ahead <= 40 && r.pos.y == 0 && seen.len == 0 && r.gear == 0 && r.dip == 0, format("{} {}", r.ahead, seen));
+    assert(close(r.yaw, 0), "no air brakes");
+    drive(r, player3d.Wheel{.gas = 1, .steer = 1}, 0.5);
+    assert(close(r.yaw, -0.9, 0.05) && r.slip == 0 && r.ahead > 38);
+    drive(r, player3d.Wheel{.brake = 1}, 1.4);
+    assert(r.ahead <= 0.1);
+    drive(r, player3d.Wheel{.brake = 1}, 3);
+    assert(close(r.ahead, -8, 0.1));
+}
+
+test "grip, drifting and what it pays" {
+    player3d.Racing can = player3d.full_race() with { assist = 0 };
+    player3d.Racer r = player3d.racer(can, player3d.flat(), vec3.zero());
+    drive(r, gas(), 4);
+    drive(r, player3d.Wheel{.gas = 1, .steer = 1}, 0.6);
+    float normal = abs(r.slip);
+    assert(normal > 0.5, "it slides a little");
+    player3d.What[] seen = drive(r, player3d.Wheel{.gas = 1, .steer = 1, .hand_brake = true}, 1.3);
+    assert(r.drifting && has(seen, .Drift) && abs(r.slip) > normal * 2 && r.charge == 1, format("{} {}", r.slip, normal));
+    float before = r.ahead;
+    seen = drive(r, gas(), 0.3);
+    assert(has(seen, .DriftBoost) && !r.drifting && r.ahead > before + 5);
+    r = player3d.racer(can with { drift = 0 }, player3d.flat(), vec3.zero());
+    drive(r, gas(), 4);
+    seen = drive(r, player3d.Wheel{.gas = 1, .steer = 1, .hand_brake = true}, 1.3);
+    assert(!has(seen, .Drift));
+}
+
+test "turbo, gears, slipstream and rough ground" {
+    player3d.Racing can = player3d.full_race();
+    player3d.Racer r = player3d.racer(can, player3d.flat(), vec3.zero());
+    player3d.What[] seen = drive(r, gas(), 12);
+    assert(r.gear == 6 && has(seen, .Gear) && close(r.ahead, 55, 1), format("{} {}", r.gear, r.ahead));
+    seen = drive(r, player3d.Wheel{.gas = 1, .turbo = true}, 2);
+    assert(has(seen, .Boost) && r.ahead > 65);
+    seen = drive(r, player3d.Wheel{.gas = 1, .turbo = true}, 2);
+    assert(has(seen, .Empty) && !r.boosting, "it has to be let go first");
+    drive(r, gas(), 4);
+    float alone = r.ahead;
+    for (int i = 0; i < 240; i++) {
+        r.others = [r.pos.along(r.forward(), 8)];
+        r.update(gas(), DT);
+    }
+    assert(r.drafting > 0.5 && r.ahead > alone + 3, format("{} {}", alone, r.ahead));
+    r.others = [];
+    r.world.rough = fn(vec3.Vec3 p) -> float { return 1; };
+    drive(r, gas(), 5);
+    assert(close(r.ahead, 55 * 0.45, 0.5), format("{}", r.ahead));
+    r.can = can with { rough = 0 };
+    drive(r, gas(), 8);
+    assert(r.ahead > 53);
+}
+
+test "over a crest it flies, and lands on its springs" {
+    fn(float, float) -> float hill = fn(float x, float z) -> float { return z > -60 ? -z * 0.25 : max(15 + (z + 60) * 1.2, 0); };
+    player3d.Racing can = player3d.full_race();
+    for (bool on : [true, false]) {
+        player3d.Racer r = player3d.racer(on ? can : can with { gravity = 0 }, player3d.on_land(hill), vec3.zero());
+        player3d.What[] seen = [];
+        float dipped = 0;
+        for (int i = 0; i < 400; i++) {
+            r.update(gas(), DT);
+            for (player3d.Event e : r.events) seen.push(e.what);
+            dipped = min(dipped, r.dip);
+        }
+        assert(has(seen, .TakeOff) == on && has(seen, .Land) == on && (dipped < -0.05) == on, format("{} {}", on, dipped));
+        assert(close(r.dip, 0, 0.02) && close(r.pos.y, 0));
+    }
+    player3d.Racer r = player3d.racer(can, player3d.flat(), vec3.zero());
+    r.update(player3d.Wheel{.jump = true}, DT);
+    assert(r.heard(.Jump) && !r.on_ground);
+}
+
+test "a hover ship, steering help and walls" {
+    player3d.Racer r = player3d.racer(player3d.hover_race(), player3d.flat(), vec3.zero());
+    drive(r, gas(), 6);
+    assert(r.ahead > 90 && close(r.body().y, 1.2, 0.05), format("{}", r.ahead));
+    drive(r, player3d.Wheel{.gas = 1, .right = 1}, 0.5);
+    assert(r.yaw < -0.2 && r.lean != 0);
+
+    player3d.World world = player3d.flat();
+    world.road = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(1, 0, -1); };
+    r = player3d.racer(player3d.full_race(), world, vec3.zero());
+    drive(r, gas(), 5);
+    assert(close(r.yaw, -PI / 4, 0.03), format("{}", r.yaw));
+
+    // straight into a wall, and along one
+    r = player3d.racer(player3d.basic_race(), place(), vec3.zero());
+    player3d.What[] seen = drive(r, gas(), 1.4);
+    assert(has(seen, .Crash) && r.pos.z > -9.1 && r.ahead < 5, format("{} {}", r.pos.str(), r.ahead));
+    r = player3d.racer(player3d.basic_race(), place(), vec3.of(37, 0, 25), -0.15);
+    seen = drive(r, gas(), 1.8);
+    assert(has(seen, .Bump) && !has(seen, .Crash) && r.ahead > 15, format("{} {}", r.ahead, seen));
+}
+
+test "flying and driving are the same at any frame rate, and smooth" {
+    for (float dt : [1.0 / 30, 1.0 / 60, 1.0 / 144, 1.0 / 240]) {
+        player3d.Pilot p = player3d.pilot(player3d.full_flight(), player3d.World{}, vec3.of(0, 50, 0));
+        player3d.Racer r = player3d.racer(player3d.full_race(), player3d.flat(), vec3.zero());
+        float was = 0;
+        float least = 10;
+        float most = 0;
+        for (int i = 0; i < int(round(2 / dt)); i += 1) {
+            p.update(player3d.Stick{.turn = 1, .thrust = 1}, dt);
+            r.update(player3d.Wheel{.gas = 1, .right = i * dt > 1 ? 0.5 : 0.0}, dt);
+            float step = abs(math.angle_diff(was, p.yaw)) / dt;
+            was = p.yaw;
+            if (i * dt > 1.5) { least = min(least, step); most = max(most, step); }
+        }
+        assert(most - least < 0.05, format("{} to {}", least, most));
+        if (dt > 0.03) { flown = p.pos; driven = r.pos; }
+        assert(close(vec3.distance(p.pos, flown), 0, 1) && close(vec3.distance(r.pos, driven), 0, 1), format("{}: {} {}", dt, p.pos.str(), r.pos.str()));
+    }
+}
+vec3.Vec3 flown = vec3.zero();
+vec3.Vec3 driven = vec3.zero();

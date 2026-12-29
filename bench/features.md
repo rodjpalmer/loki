@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Features (61) | 61 | 61 | 61 | 61 | 61 |
-| Programs (70) | 58 | 58 | 24 | 58 | 58 |
+| Features (62) | 62 | 62 | 62 | 62 | 62 |
+| Programs (72) | 59 | 59 | 24 | 59 | 59 |
 
 ## Numbers
 
@@ -99,6 +99,7 @@ How many work:
 | 3D cameras: `std:camera3d`, on `sdl:g3d` | yes | yes | yes | yes | yes |
 | generated plants: `std:foliage` | yes | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes | yes |
+| 3D movement: `std:player3d`, on foot, flying and racing | yes | yes | yes | yes | yes |
 | music as text: `std:score`, on `loki:audio` | yes | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes | yes |
@@ -123,6 +124,7 @@ How many work:
 | Program | Interpreter | JIT | Bundle | Native | loki-tp |
 |---|:-:|:-:|:-:|:-:|:-:|
 | `examples/3d/cameras.loki` (needs a GPU) | loads | loads | loads | loads | loads |
+| `examples/3d/playground.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/3d/scene.loki` (needs a GPU) | loads | loads | loads | loads | loads |
 | `examples/asm/jit_demo.loki` | yes | yes | yes | yes | yes |
 | `examples/chat/chat.loki` | yes | yes | yes | yes | yes |
@@ -184,6 +186,7 @@ How many work:
 | `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/loki_c/native.loki` | yes | yes | yes | yes | yes |
+| `bench/tests/player3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/postgres.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/query_nan.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |
 | `bench/tests/regex.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes | yes |

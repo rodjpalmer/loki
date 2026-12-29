@@ -131,8 +131,8 @@ bool frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type == .MouseDown) clicked = true;
         if (ev.type != .KeyDown || ev.repeat) continue;
-        int digit = int(ev.key) - int(Key.Num0);
-        if (digit >= 0 && digit <= 9) which = digit;
+        int digit = int(ev.key) - int(Key.Num1);        // 1 to 9, and then 0
+        if (digit >= 0 && digit <= 9) which = (digit + 1) % 10;
         switch (ev.key) {
             case .Escape: return false;
             case .F: which = 10;

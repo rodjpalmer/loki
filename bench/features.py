@@ -21,6 +21,7 @@ RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
 ONLY_LOAD = {
     "examples/csg/arena.loki": "needs a GPU",
     "examples/3d/cameras.loki": "needs a GPU",
+    "examples/3d/playground.loki": "needs a GPU",
     "examples/3d/scene.loki": "needs a GPU",
     "examples/foliage/foliage.loki": "needs a GPU",
     "examples/daft/daft.loki": "needs a GPU",

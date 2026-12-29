@@ -13,6 +13,7 @@
 //   W / A / S / D    move
 //   Space            jump (or ascend in Fly mode; double-tap Space or F to toggle Fly)
 //   Shift            sprint (or descend in Fly mode)
+//   Ctrl             crouch; while sprinting: slide; in water: dive
 //   Left click       break block
 //   Right click      place selected block
 //   Middle click / Q pick block under crosshair
@@ -34,6 +35,7 @@ import "loki:texture";
 import "loki:sys";
 import "std:vec3";
 import "std:camera3d";
+import "std:player3d";
 import "blocks";
 import "world";
 import "sfx";
@@ -74,7 +76,6 @@ float yaw   = 0.35;
 float pitch = -0.18;
 
 bool  on_ground  = false;
-bool  in_water   = false;
 bool  underwater = false;
 sfx.Place around = sfx.Place{.water = 99};
 float listen_wait = 0;
@@ -87,7 +88,6 @@ int[] hotbar;
 int   selected       = 0;
 float break_cd       = 0.0;
 float place_cd       = 0.0;
-float step_dist      = 0.0;
 float last_space_t   = -10.0;
 int   time_mode      = 0; // 0 = Day, 1 = Sunset, 2 = Night
 float clock          = 0.0;
@@ -177,6 +177,9 @@ void spawn_player() {
     prev_py = py;
     prev_pz = pz;
     vx = 0.0; vy = 0.0; vz = 0.0;
+    hero = player3d.walker(MOVES, player3d.World{.move = through_blocks, .water = water_at}, vec3.of(px, py, pz));
+    eye_now = vec3.of(px, py + PLAYER_EYE, pz);
+    eye_before = eye_now;
     yaw = -0.45;
     pitch = -0.12;
 }
@@ -184,6 +187,46 @@ void spawn_player() {
 void set_captured(bool on) {
     captured = on;
     input.set_relative_mouse(on);
+}
+
+// On foot the player is a Walker of std:player3d. The world is made of blocks, so it gets
+// a function of our own to move through them, and one that knows how deep the water is.
+player3d.Walker hero;
+vec3.Vec3 eye_before;
+vec3.Vec3 eye_now;
+const player3d.Walking MOVES = player3d.first_person() with {
+    speed = WALK_SPEED, gravity = GRAVITY, radius = PLAYER_HW, height = PLAYER_H, eye = PLAYER_EYE, step = 0,
+    accel = 18, friction = 18, air_control = 0.4, fall_max = 28, sprint = SPRINT_MUL, stamina = 0,
+    crouch = 1.35, prone = 0, slide = 8.5, jump = JUMP_VEL, jump_cut = 0, jumps = 1, hop = true,
+    wall_run = 0, climb = 0, dash = 0, lean = 0, bob = 0.03, stride = 1.85, fall_safe = 0,
+    swim = 4, swim_sprint = 1.5, buoyancy = 0.9, breath = 0, wade = 0.62,
+};
+
+player3d.Moved through_blocks(vec3.Vec3 at, vec3.Vec3 v, float radius, float height, float dt, float step) {
+    px = at.x; py = at.y; pz = at.z;
+    vx = v.x; vy = v.y; vz = v.z;
+    on_ground = false;
+    tall = height;
+    // only looking whether there is room
+    if (v.length2() == 0.0) return player3d.Moved{.pos = at, .ceiling = box_collides(px, py, pz)};
+    move_player(dt);
+    return player3d.Moved{
+        .pos = vec3.of(px, py, pz), .vel = vec3.of(vx, vy, vz), .ground = on_ground,
+        .wall = vx != v.x || vz != v.z, .ceiling = v.y > 0.0 && vy == 0.0,
+        .normal = vec3.of(vx != v.x ? -sign(v.x) : 0.0, 0.0, vz != v.z ? -sign(v.z) : 0.0),
+    };
+}
+float tall = PLAYER_H;
+
+// The top of the water that the player stands or swims in
+float water_at(vec3.Vec3 at) {
+    int x = int(floor(at.x));
+    int z = int(floor(at.z));
+    int y = int(floor(at.y + 0.05));
+    if (world.get_block(x, y, z) != blocks.WATER) y++;
+    if (world.get_block(x, y, z) != blocks.WATER) return player3d.NOWHERE;
+    while (world.get_block(x, y + 1, z) == blocks.WATER) y++;
+    return float(y) + 0.9;
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +237,7 @@ bool box_collides(float cx, float cy, float cz) {
     int x0 = int(floor(cx - PLAYER_HW));
     int x1 = int(floor(cx + PLAYER_HW));
     int y0 = int(floor(cy));
-    int y1 = int(floor(cy + PLAYER_H));
+    int y1 = int(floor(cy + tall));
     int z0 = int(floor(cz - PLAYER_HW));
     int z1 = int(floor(cz + PLAYER_HW));
     for (int y = y0; y <= y1; y++) {
@@ -412,6 +455,7 @@ void tick() {
     prev_px = px;
     prev_py = py;
     prev_pz = pz;
+    eye_before = eye_now;
 
     float dt = 1.0 / 60.0;
     if (break_cd > 0.0) break_cd -= dt;
@@ -438,11 +482,6 @@ void tick() {
         mz /= mlen;
     }
 
-    int feet_blk = world.get_block(int(floor(px)), int(floor(py + 0.35)), int(floor(pz)));
-    int head_blk = world.get_block(int(floor(px)), int(floor(py + PLAYER_EYE)), int(floor(pz)));
-    in_water   = (feet_blk == blocks.WATER);
-    underwater = (head_blk == blocks.WATER);
-
     if (fly_mode) {
         float spd = FLY_SPEED * (key_down(Key.LShift) ? 1.0 : 1.0);
         vx = mx * spd;
@@ -452,46 +491,31 @@ void tick() {
         if (key_down(Key.LShift)) tv -= FLY_SPEED * 0.85;
         vy = tv;
         move_player(dt);
+        hero.vel = vec3.of(vx, vy, vz);
     } else {
-        float spd = WALK_SPEED;
-        if (key_down(Key.LShift) && !in_water) spd *= SPRINT_MUL;
-        if (in_water) spd *= 0.62;
-
-        float accel = on_ground ? 18.0 : 7.0;
-        float blend = clamp(accel * dt, 0.0, 1.0);
-        vx += (mx * spd - vx) * blend;
-        vz += (mz * spd - vz) * blend;
-
-        if (in_water) {
-            vy -= GRAVITY * 0.25 * dt;
-            if (key_down(Key.Space)) {
-                vy = clamp(vy + 22.0 * dt, -4.0, 4.6);
-            }
-            vy = clamp(vy, -5.0, 5.0);
-        } else {
-            vy -= GRAVITY * dt;
-            if (vy < -28.0) vy = -28.0;
-            if (on_ground && key_down(Key.Space)) {
-                vy = JUMP_VEL;
-                on_ground = false;
-                sfx.play_jump();
-            }
-        }
-
-        float ox = px;
-        float oz = pz;
-        move_player(dt);
-
-        if ((on_ground || in_water) && mlen > 0.1) {
-            float dx = px - ox;
-            float dz = pz - oz;
-            step_dist += sqrt(dx * dx + dz * dz);
-            if (step_dist > 1.85) {
-                step_dist = 0.0;
-                sfx.play_step(in_water ? blocks.WATER : world.get_block(int(floor(px)), int(floor(py - 0.2)), int(floor(pz))));
+        // someone may have flown, or been put somewhere else
+        hero.pos = vec3.of(px, py, pz);
+        hero.yaw = -yaw;
+        hero.pitch = pitch;
+        hero.update(player3d.Walk{
+            .ahead = (key_down(Key.W) ? 1.0 : 0.0) - (key_down(Key.S) ? 1.0 : 0.0),
+            .right = (key_down(Key.D) ? 1.0 : 0.0) - (key_down(Key.A) ? 1.0 : 0.0),
+            .jump = key_down(Key.Space), .sprint = key_down(Key.LShift), .crouch = key_down(Key.LCtrl),
+        }, dt);
+        px = hero.pos.x; py = hero.pos.y; pz = hero.pos.z;
+        vy = hero.vel.y;
+        on_ground = hero.on_ground;
+        for (player3d.Event e : hero.events) {
+            switch (e.what) {
+                case .Jump:   sfx.play_jump();
+                case .Step:   sfx.play_step(hero.depth > 0.1 ? blocks.WATER : world.get_block(int(floor(px)), int(floor(py - 0.2)), int(floor(pz))));
+                case .Splash: sfx.play_step(blocks.WATER);
+                case .Stroke: sfx.play_step(blocks.WATER);
             }
         }
     }
+    eye_now = fly_mode ? vec3.of(px, py + PLAYER_EYE, pz) : hero.eye();
+    underwater = world.get_block(int(floor(eye_now.x)), int(floor(eye_now.y)), int(floor(eye_now.z))) == blocks.WATER;
 
     // Hold-to-dig / hold-to-place repeat
     if (mouse_down(1) && break_cd <= 0.0) {
@@ -778,9 +802,9 @@ bool frame(float dt) {
 
     // Smooth camera interpolation between 60 Hz physics ticks
     float a = tick_alpha();
-    vec3.Vec3 eye = vec3.lerp(vec3.of(prev_px, prev_py, prev_pz), vec3.of(px, py, pz), a).along(vec3.up(), PLAYER_EYE);
+    vec3.Vec3 eye = vec3.lerp(eye_before, eye_now, a);
     // here a positive yaw turns right
-    g3d.Camera cam = (camera3d.first_person(eye, -yaw, pitch) with { near = 0.08, far = 220.0 }).camera();
+    g3d.Camera cam = (camera3d.first_person(eye, -yaw, pitch, hero.tilt) with { near = 0.08, far = 220.0 }).camera();
 
     // Sky, fog, sun & ambient by time of day
     int sky_r = 128; int sky_g = 186; int sky_b = 245;

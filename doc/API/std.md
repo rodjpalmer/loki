@@ -14,6 +14,7 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
+| [`std:player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 | [`std:score`](#stdscore) | music written as text, for `loki:audio` |
@@ -316,6 +317,204 @@ Cameras for [`sdl:g3d`](sdl_g3d.md). How to use them: [HOWTO — cameras](../HOW
 | `Ray pick(g3d.Camera cam, float x, float y, float w, float h)` | what is under a pixel of a picture `w` by `h` |
 | `Ray`: `from`, `dir`, `Vec3 at(float distance)`, `float to_height(float y)` | `to_height`: how far to flat ground at `y`, or -1 |
 | `float roll_of(Vec3 dir, Vec3 up)` | the `roll` of a `g3d.Camera` that brings `up` to the top of the picture |
+
+## `std:player3d`
+
+```c
+import "std:vec3";
+import "std:player3d";
+```
+
+How things move in 3D games: a `Walker`, a `Pilot` and a `Racer`. How to use them: [HOWTO — movement](../HOWTO/movement.md). Metres, seconds and radians; a yaw of 0 looks along -z and a positive one turns left, a positive pitch looks up. It handles the same at any frame rate.
+
+| Settings and models | Notes |
+|---|---|
+| `Walking basic_walk()`, `first_person()`, `third_person()`, `arena()` | the basics; everything, twice; and Quake |
+| `Flying basic_flight()`, `full_flight()`, `stunt_flight()` | `stunt_flight`: with `loops` |
+| `Racing basic_race()`, `full_race()`, `hover_race()` | |
+| `Walker walker(Walking can, World world, Vec3 pos, float yaw = 0)` | `pos` at the feet |
+| `Pilot pilot(Flying can, World world, Vec3 pos, float yaw = 0)` | `pos` in its middle |
+| `Racer racer(Racing can, World world, Vec3 pos, float yaw = 0)` | `pos` on the ground under it |
+
+All three have `can` (the settings; change them at any time), `world`, `pos`, `vel`, `update(input, dt)`, `place()` (where to draw it this frame), `events` and `heard(What what)`. The two that fly and drive are put somewhere with `put(Vec3 at, float yaw)`, a Walker with `put(Vec3 at)`.
+
+### The World
+
+| `World`, a class | Notes |
+|---|---|
+| `World on_map(csg.Map m)`, `on_solid(csg.Solid s)`, `on_land(fn(float, float) -> float height)`, `flat(float y = 0)` | make one |
+| `Mover move` | `fn(Vec3 pos, Vec3 vel, float radius, float height, float dt, float step) -> Moved`: moves something upright, and climbs steps up to `step`. A Walker needs it |
+| `fn(float, float) -> float ground` | height of the land at x and z. Enough for a Pilot and a Racer |
+| `fn(Vec3) -> float water` | height of the surface here, or `NOWHERE` |
+| `fn(Vec3) -> Vec3 current`, `wind` | what carries a swimmer, and a Pilot |
+| `fn(Vec3) -> bool ladder` | is there something to climb here? |
+| `fn(Vec3) -> float rough` | for the Racer: 0 road, 1 deep sand |
+| `fn(Vec3) -> Vec3 road` | which way the road goes, for `assist` |
+
+`Moved` has `Vec3 pos`, `vel`, `normal` and `bool ground`, `wall`, `ceiling`. `slope_at(world, x, z)`, `right_of(yaw)`, `level(v)` and `yaw_of(dir)` are small helpers.
+
+### Events
+
+`struct Event { What what; float force; }`, for sounds, effects and damage. `force` is a speed for `Land`, `Splash`, `Bump` and `Crash`.
+
+| Model | `What` |
+|---|---|
+| `Walker` | `Jump`, `AirJump`, `WallJump`, `Land`, `Hurt`, `Step`, `Tired`, `Crouch`, `Stand`, `Slide`, `Climb`, `WallRun`, `Dash`, `Dodge`, `Pound`, `Splash`, `Dive`, `Surface`, `Stroke`, `Leave`, `Choke` |
+| `Pilot` | `Bump`, `Crash`, `Stall`, `Boost`, `Empty`, `Spin` |
+| `Racer` | `Bump`, `Crash`, `Boost`, `Empty`, `Drift`, `DriftBoost`, `TakeOff`, `Land`, `Jump`, `Gear`, `Draft` |
+
+### On Foot
+
+| `Walker` | Notes |
+|---|---|
+| `void look(float left, float upwards)` | turns the head, in radians |
+| `float yaw`, `pitch`, `facing`, `tilt` | where it looks, where its body looks, and the tilt of the head |
+| `Vec3 eye()` | for the camera, with crouching, leaning and bobbing |
+| `Gait gait` | `Ground`, `Air`, `Slide`, `WallRun`, `Climb`, `Dash`, `Dodge`, `Ladder`, `Swim` |
+| `bool on_ground`, `gliding`, `pounding`, `under` | `under`: the eyes are under water |
+| `float tall`, `energy`, `air`, `depth` | its height now; for sprinting and for breathing, 0 to 1; metres of water over the feet |
+| `void push(Vec3 by)` | throws it: jump pads, explosions |
+| `void lock_on(Vec3 at)`, `unlock()` | keeps its eyes on something, and walks round it |
+| `float speed()`, `bool dodging()` | |
+
+`struct Walk`, the input: `float ahead`, `right`, `up` (swimming), `lean`; `bool jump`, `sprint`, `crouch`, `prone`, `dash`, `dodge`.
+
+| `Walking`: 0 is off | Notes |
+|---|---|
+| **the basics** | |
+| `float speed` | metres a second |
+| `float gravity` |  |
+| `float radius, height, eye` | of the body, and how high the eyes are |
+| `float step` | stairs up to this high are walked up, and down |
+| **running** | |
+| `float accel` | how fast it gets going, 0: at once |
+| `float friction` | how fast it stops without a key, 0: at once |
+| `float air_control` | share of `accel` in the air, 0: none, it flies on as it jumped |
+| `float bunny` | above 0: Quake's air movement, where jumps on the beat get faster, up to this speed |
+| `float fall_max` | the fastest fall |
+| `float sprint` | times `speed` |
+| `float stamina, stamina_back` | seconds of sprinting, and until it is all back. 0: never tired |
+| **down low** | |
+| `float crouch, crouch_speed` | height, and share of `speed` |
+| `float prone, prone_speed` |  |
+| `float slide, slide_time` | speed of a slide, from sprinting into a crouch |
+| **jumping** | |
+| `float jump` | speed upwards |
+| `float jump_cut` | share of it that is left when the key is let go early |
+| `int jumps` | 2: also once in the air |
+| `bool hop` | jumps again as long as the key is held |
+| `float coyote, buffer` | seconds a jump may come late, after an edge, or early, before landing |
+| `float wall_run` | seconds along a wall |
+| `float wall_jump` | speed away from it |
+| `float climb, climb_time` | how high a ledge it pulls itself up to |
+| `float glide` | speed of falling with the jump key held |
+| `float pound` | speed downwards, from crouching in the air |
+| **bursts** | |
+| `float dash, dash_time, dash_wait` |  |
+| `float dodge, dodge_time` | a roll: low, and `dodging` |
+| **where it is** | |
+| `float ladder` | speed |
+| `float swim, swim_sprint` | speed, and times that |
+| `float water_drag` | how fast it does what the keys say in water |
+| `float buoyancy` | up (above 0) or down (below 0) without a key |
+| `float breath` | seconds. 0: needs none |
+| `float wade` | share of `speed` in water up to the chest |
+| **the head and the body** | |
+| `float lean` | how far to the side it can look round a corner |
+| `float bob` | of the head, in metres |
+| `float stride` | metres between two footsteps, for the Step event |
+| `float soft_eyes` | evens out stairs and crouching, as in math.damp |
+| `float turn` | how fast the body turns to where it goes, 0: it looks where the camera looks |
+| `float fall_safe` | lands harder than this: Hurt |
+
+### In the Air
+
+| `Pilot` | Notes |
+|---|---|
+| `Vec3 forward`, `up`, `right()` | |
+| `float yaw`, `pitch`, `bank`, `roll` | `bank`: -1 left to 1 right, as `camera3d.flight` wants it. `roll`: radians, with a barrel roll in it, to draw it |
+| `float speed`, `throttle`, `energy`, `hurry` | `energy`: for the boost. `hurry`: 0 to 1 over its usual speed |
+| `bool boosting`, `stalling`, `hovering`, `float spinning` | |
+
+`struct Stick`, the input: `float turn`, `climb`, `roll` (with `loops`), `thrust`, `strafe`; `bool boost`, `brake`, `hover`; `int spin` (-1 or 1).
+
+| `Flying`: 0 is off | Notes |
+|---|---|
+| **the basics** | |
+| `float speed` | it always flies this fast, if nothing else is on |
+| `float turn, climb` | radians a second |
+| `float radius` | of its body, for walls and the ground |
+| **how it handles** | |
+| `float respond` | how fast it does what the stick says, 0: at once |
+| `float pitch_max` | steepest, 0: 0.8. See `loops` |
+| `float auto_level` | how fast it goes back to level without a stick |
+| `float bank` | how far it leans into a turn. Only looks |
+| `bool loops` | flies in all directions, upside down too. `turn` then rolls and pulls round |
+| `float roll_rate` | with `loops`, radians a second |
+| **speed** | |
+| `float accel` | how fast the speed changes, 0: at once |
+| `float slowest, fastest` | the throttle goes between them. 0: no throttle |
+| `float brake` | the share of the speed that is left with the brake on; above 0 |
+| `float boost, boost_time, boost_back` | added speed, seconds of it (0: for ever), and until it is all back |
+| `float dive` | faster downwards and slower upwards, metres a second squared |
+| `float stall` | under this speed the nose drops and it falls |
+| `float gravity` | of that fall |
+| **tricks** | |
+| `float strafe` | speed to the sides |
+| `float spin_time, spin_shift` | a barrel roll: seconds, and metres to the side |
+| `float hover` | speed when it stands in the air like a helicopter |
+| **the world** | |
+| `float cushion` | height over the ground from which the air pushes it up |
+| `float ceiling` | no higher than this. 0: anywhere |
+| `float wind` | share of the world's wind that carries it |
+
+### On the Road
+
+| `Racer` | Notes |
+|---|---|
+| `float yaw`, `Vec3 forward()`, `up`, `body()` | `body()`: its middle, on its springs |
+| `float ahead`, `slip` | speed along its nose, and sideways |
+| `bool on_ground`, `drifting`, `boosting` | |
+| `float charge`, `energy`, `drafting`, `hurry` | 0 to 1: the drift, the turbo, the slipstream and the share of its top speed |
+| `int gear`, `float revs` | for the engine's sound |
+| `float dip`, `lean`, `squat`, `wheel` | what the springs and the front wheels do, to draw it |
+| `Vec3[] others` | who else is on the road, for the slipstream |
+| `bool walls` | with both `ground` and `move` in the World: ask `move` for walls |
+| `void push(Vec3 by)` | |
+
+`struct Wheel`, the input: `float gas`, `brake` (0 to 1; drives backwards once it stands), `steer`, `left`, `right` (air brakes); `bool hand_brake`, `turbo`, `jump`.
+
+| `Racing`: 0 is off | Notes |
+|---|---|
+| **the basics** | |
+| `float top` | speed |
+| `float accel, brake` | metres a second squared |
+| `float steer` | radians a second |
+| `float reverse` | speed backwards |
+| `float radius` |  |
+| **how it drives** | |
+| `float coast` | how fast it slows down without gas |
+| `float steer_soft` | how fast the wheels turn, as in math.damp. 0: at once |
+| `float steer_fall` | share of the steering that is gone at top speed |
+| `float grip` | how fast it stops sliding sideways. 0: it never slides |
+| `float drift` | the grip while drifting, less than `grip` |
+| `float drift_steer` | and the steering, times |
+| `float drift_boost, drift_time` | speed for a drift held for this long |
+| `float hand_brake` | metres a second squared, and the back breaks out |
+| `float air_brakes` | radians a second that one of them turns it, slowing it down |
+| `float turbo, turbo_time, turbo_back` | added speed, seconds of it, and until it is all back |
+| `float draft` | share of `top` it gains right behind somebody |
+| `float rough` | share of `top` that is left on the worst ground. 0: the ground doesn't matter |
+| `int gears` | 0: none |
+| **up and down** | |
+| `float gravity` | 0: it sticks to the ground |
+| `float hover` | floats this high |
+| `float jump` | speed upwards |
+| `float air_steer` | share of the steering in the air |
+| `float springs` | how stiff its springs are: it dips, leans and bounces |
+| **help** | |
+| `float assist` | turns it along the road, radians a second |
+| `float bounce` | share of the speed into a wall that it comes back with |
 
 ## `std:shiny`
 

@@ -2,9 +2,11 @@
 //
 //   loki examples/csg/arena.loki
 //
-//   W A S D      walk & strafe (with Quake-style move_and_slide & stair step-up!)
-//   Arrows       turn / look around (or click window for mouse look)
-//   Space        jump (or step onto the glowing cyan East Jump Pad trigger!)
+//   W A S D      walk            Arrows  look around, or click for the mouse
+//   Space        jump, twice for a double jump (or step onto the glowing cyan East Jump Pad!)
+//   Shift        sprint          Ctrl    crouch; while sprinting: slide
+//   Alt          dash            Q       roll, in third person
+//   1 2 3 4      how it moves (std:player3d): basic, first person, third person, Quake
 //   E            export the CSG monument to examples/csg/monument.obj & monument.stl
 //   Esc          quit
 
@@ -12,10 +14,12 @@ import "loki:csg";
 import "loki:texture";
 import "sdl:gpu";
 import "sdl:g3d";
+import "sdl:input";
 import "sdl:textures";
 import "std:shiny";
 import "std:vec3";
 import "std:camera3d";
+import "std:player3d";
 
 Event ev = {};
 gpu.Target view;
@@ -25,18 +29,15 @@ g3d.Model map_model;
 g3d.Model csg_model;
 csg.Entity[] entities;
 
-// Player state (feet position + velocity + look angles)
-float px = 0.0;
-float py = 0.2;
-float pz = 5.5;
-float vx = 0.0;
-float vy = 0.0;
-float vz = 0.0;
-float yaw = 0.0;       // 0 looks along -Z
-float pitch = -6.0;
-bool on_ground = false;
+player3d.Walker hero;
+camera3d.Rig rig = camera3d.rig();
+g3d.Mesh body;
+g3d.Mesh face;
+int style = 2;
+bool mouse = false;
+const string[] NAMES = ["", "BASIC", "FIRST PERSON", "THIRD PERSON", "QUAKE"];
 float spin = 0.0;
-string status_msg = "Walk up the stairs, jump on the cyan trigger pad, or press E to export .obj/.stl";
+string status_msg = "1 basic  2 first person  3 third person  4 Quake.  Shift, Ctrl, Alt, Space twice.  E exports .obj/.stl";
 string aim_info = "";
 
 // Resolve TrenchBroom / CSG material names directly to procedural std:shiny PBR textures!
@@ -88,6 +89,16 @@ csg.Solid build_monument() {
     return csg.union(core, spire) |> csg.box_uv(1.0);
 }
 
+// How the hero moves. The numbers of std:player3d are for wide open places; this is a room.
+player3d.Walking moves(int which) {
+    switch (which) {
+        case 1: return player3d.basic_walk();
+        case 3: return player3d.third_person() with { speed = 5.5, step = 0.56 };
+        case 4: return player3d.arena() with { speed = 7.5, hop = true };
+    }
+    return player3d.first_person() with { speed = 5.5, step = 0.56 };
+}
+
 bool! init() {
     try window_open_3d("loki:csg — TrenchBroom .map + OpenSCAD CSG Arena", 1120, 680);
     view = try gpu.window_target(4);
@@ -98,12 +109,22 @@ bool! init() {
 
     // Spawn at TrenchBroom's info_player_start
     csg.Entity[] spawns = csg.map_entities(level, "info_player_start");
+    vec3.Vec3 start = vec3.of(0, 0.2, 5.5);
+    float yaw = 0;
     if (spawns.len > 0) {
-        px = spawns[0].x;
-        py = spawns[0].y + 0.05;
-        pz = spawns[0].z;
-        yaw = spawns[0].angle - 90.0;
+        start = vec3.of(spawns[0].x, spawns[0].y + 0.05, spawns[0].z);
+        yaw = (spawns[0].angle - 90.0) * PI / 180.0;
     }
+
+    hero = player3d.walker(moves(2), player3d.on_map(level), start, yaw);
+    body = g3d.capsule(0.4, 1.8, 20);
+    face = g3d.box(0.34, 0.14, 0.2);
+    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float {
+        vec3.Vec3 w = b.sub(a);
+        vec3.Vec3 d = w.normalized();
+        csg.Hit h = csg.raycast_map(level, a.x, a.y, a.z, d.x, d.y, d.z, w.length());
+        return h.hit ? h.t : w.length();
+    };
 
     monument = build_monument();
     csg_model = parts_to_model(csg.to_parts(monument));
@@ -114,12 +135,12 @@ bool frame(float dt) {
     float step_dt = min(dt, 0.05);
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown) { input.set_relative_mouse(true); mouse = true; }
+        if (ev.type == .MouseMove && mouse) hero.look(-ev.dx * 0.0025, -ev.dy * 0.0025);
         if (ev.type == .KeyDown && !ev.repeat) {
             if (ev.key == .Escape) return false;
-            if (ev.key == .Space && on_ground) {
-                vy = 6.8;
-                on_ground = false;
-            }
+            int digit = int(ev.key) - int(Key.Num1) + 1;
+            if (digit >= 1 && digit <= 4) { style = digit; hero.can = moves(style); }
             if (ev.key == .E) {
                 csg.export_obj(monument, "examples/csg/monument.obj") catch (err) {
                     status_msg = "Export OBJ failed: " + err.message;
@@ -132,45 +153,32 @@ bool frame(float dt) {
         }
     }
 
-    // Look controls
-    if (key_down(.Left))  yaw += 110.0 * step_dt;
-    if (key_down(.Right)) yaw -= 110.0 * step_dt;
-    if (key_down(.Up))    pitch = clamp(pitch + 80.0 * step_dt, -75.0, 75.0);
-    if (key_down(.Down))  pitch = clamp(pitch - 80.0 * step_dt, -75.0, 75.0);
-
-    float rad = yaw * 3.14159265 / 180.0;
-    float fx = -sin(rad);
-    float fz = -cos(rad);
-    float rx = cos(rad);
-    float rz = -sin(rad);
-
-    float move_f = (key_down(.W) ? 1.0 : 0.0) - (key_down(.S) ? 1.0 : 0.0);
-    float move_r = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0);
-    float speed = 6.2;
-    vx = (fx * move_f + rx * move_r) * speed;
-    vz = (fz * move_f + rz * move_r) * speed;
-    vy -= 18.0 * step_dt; // gravity
-
-    // Quake-style capsule collision + stair step-up against the TrenchBroom .map!
-    csg.Slide sl = csg.move_and_slide(level, px, py, pz, vx, vy, vz, 0.42, 1.7, step_dt, 0.56);
-    px = sl.x; py = sl.y; pz = sl.z;
-    vx = sl.vx; vy = sl.vy; vz = sl.vz;
-    on_ground = sl.on_ground;
+    hero.look(((key_down(.Left) ? 1.0 : 0.0) - (key_down(.Right) ? 1.0 : 0.0)) * 2.2 * step_dt,
+              ((key_down(.Up) ? 1.0 : 0.0) - (key_down(.Down) ? 1.0 : 0.0)) * 1.6 * step_dt);
+    hero.update(player3d.Walk{
+        .ahead = (key_down(.W) ? 1.0 : 0.0) - (key_down(.S) ? 1.0 : 0.0),
+        .right = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0),
+        .jump = key_down(.Space), .sprint = key_down(.LShift), .crouch = key_down(.LCtrl),
+        .dash = key_down(.LAlt), .dodge = key_down(.Q),
+    }, step_dt);
+    if (hero.heard(.Pound)) rig.hit(0.8);
 
     // Check trigger volumes (East glowing cyan Jump Pad!)
-    int[] trigs = csg.triggers_at(level, px, py + 0.85, pz, 0.48);
+    int[] trigs = csg.triggers_at(level, hero.pos.x, hero.pos.y + 0.85, hero.pos.z, 0.48);
     for (int i = 0; i < trigs.len; i++) {
         int ei = trigs[i];
         if (ei >= 0 && ei < entities.len && entities[ei].classname == "trigger_push") {
-            vy = 10.2;
-            on_ground = false;
+            hero.vel.y = 0;
+            hero.push(vec3.of(0, 10.2, 0));
+            hero.pushed_up = true;
             status_msg = "WHOOSH! Triggered TrenchBroom trigger_push jump pad!";
         }
     }
 
     // Raycast forward from camera eye to inspect hit surface
-    vec3.Vec3 eye = vec3.of(px, py + 1.48, pz);
-    camera3d.Shot shot = camera3d.first_person(eye, rad, pitch * PI / 180.0);
+    vec3.Vec3 eye = hero.eye();
+    camera3d.Shot shot = style == 3 ? camera3d.third_person(hero.place(), hero.yaw, hero.pitch, 3.6)
+                                    : camera3d.first_person(eye, hero.yaw, hero.pitch, hero.tilt);
     vec3.Vec3 dir = shot.forward();
     csg.Hit hit = csg.raycast_map(level, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, 40.0);
     if (hit.hit) {
@@ -182,7 +190,7 @@ bool frame(float dt) {
     spin += 28.0 * step_dt;
 
     // Render 3D scene
-    g3d.Camera cam = (shot with { fov = 72.0, far = 200.0 }).camera();
+    g3d.Camera cam = rig.update(shot with { fov = 72.0 + hero.speed(), far = 200.0 }, step_dt);
     g3d.begin(view, cam, 18, 22, 34);
     g3d.ambient(150, 160, 185, 0.45);
     g3d.sun(-0.4, -1.0, -0.35, 255, 245, 225, 0.85);
@@ -192,6 +200,12 @@ bool frame(float dt) {
 
     g3d.draw_model(map_model, g3d.Transform{});
     g3d.draw_model(csg_model, g3d.Transform{ .x = 0.0, .y = 1.9, .z = 0.0, .yaw = spin });
+    if (style == 3) {
+        vec3.Vec3 at = hero.place();
+        g3d.draw(body, g3d.Transform{.x = at.x, .y = at.y + hero.tall / 2, .z = at.z, .yaw = hero.facing * 180.0 / PI, .sy = hero.tall / 1.8}, g3d.material(226, 98, 72));
+        vec3.Vec3 nose = at.along(vec3.from_angles(hero.facing, 0), 0.38);
+        g3d.draw(face, g3d.Transform{.x = nose.x, .y = at.y + hero.tall * 0.85, .z = nose.z, .yaw = hero.facing * 180.0 / PI}, g3d.material(30, 34, 48));
+    }
     g3d.end();
 
     draw_texture(view.texture, 0, 0, 1120, 680);
@@ -202,9 +216,9 @@ bool frame(float dt) {
     fill_rect(552, 338, 16, 4);
 
     set_color(12, 14, 22, 190);
-    fill_rect(14, 12, 740, 62);
+    fill_rect(14, 12, 860, 62);
     set_color(235, 242, 255, 255);
-    draw_text("loki:csg Arena  |  " + aim_info + "  |  " + (on_ground ? "GROUND" : "AIR"), 24, 22);
+    draw_text("loki:csg Arena  |  " + aim_info + "  |  " + NAMES[style] + ": " + string(hero.gait) + format(" {:.1f} m/s", hero.speed()), 24, 22);
     set_color(155, 215, 255, 255);
     draw_text(status_msg, 24, 46);
     present();

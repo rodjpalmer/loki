@@ -1,0 +1,1525 @@
+// std:player3d - how things move in 3D games: on foot, in the air and on the road.
+//
+//     import "loki:csg";
+//     import "std:player3d";
+//     player3d.Walker hero = player3d.walker(player3d.first_person(), player3d.on_map(level), start);
+//     ...
+//     player3d.Walk keys = {.ahead = key_down(.W) ? 1.0 : 0.0, .jump = key_down(.Space)};
+//     hero.update(keys, dt);
+//     g3d.Camera cam = camera3d.first_person(hero.eye(), hero.yaw, hero.pitch, hero.tilt).camera();
+//
+// Three models: a Walker for first and third person, a Pilot that flies, and a Racer.
+// Each has its settings in a plain struct, `can`. A setting at 0 (or false) switches
+// that feature off, and it then costs nothing:
+//
+//     basic_walk()                       walks, falls and bumps into things
+//     first_person(), third_person()     with everything
+//     hero.can = first_person() with { slide = 0, jumps = 1 };     and in between, at any time
+//
+// Nothing here draws or reads keys: a gamepad, a computer player or a test can steer, too.
+// It handles the same at any frame rate. A Walker moves in steps of 1/120 s, and what its
+// place() and eye() give is evened out between two steps; a Pilot and a Racer, whose turning
+// shows as much as their moving, take steps up to that long which end with the frame.
+//
+// Metres, seconds and radians, as in std:vec3 and std:camera3d: a yaw of 0 looks along -z
+// and a positive one turns left; a positive pitch looks up.
+
+import "loki:csg";
+import "loki:math";
+import "vec3";
+
+const float STEP = 1.0 / 120.0;
+const float NOWHERE = -1000000.0;       // the height of water where there is none
+
+// --- what happened ----------------------------------------------------------------------
+
+enum What {
+    Jump, AirJump, WallJump, Land, Hurt, Step, Tired,
+    Crouch, Stand, Slide, Climb, WallRun, Dash, Dodge, Pound,
+    Splash, Dive, Surface, Stroke, Leave, Choke,
+    Bump, Crash, Stall, Boost, Empty, Spin,
+    Drift, DriftBoost, TakeOff, Gear, Draft,
+}
+
+// For sounds, effects and damage. `force` is a speed for Land, Splash, Bump and Crash.
+struct Event {
+    What what;
+    float force;
+}
+
+// --- the world --------------------------------------------------------------------------
+
+struct Moved {
+    vec3.Vec3 pos;
+    vec3.Vec3 vel;
+    bool ground, wall, ceiling;
+    vec3.Vec3 normal;           // of the last thing it touched
+}
+
+// Moves something upright, with its feet at pos, by vel * dt, and climbs steps up to `step`.
+// With a velocity of 0 it only looks whether there is room.
+typedef fn(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step) -> Moved Mover;
+
+// What the models ask about the world. Only `move` is needed, and the Pilot and the Racer
+// can do without it if there is `ground`. A null is a world without that.
+class World {
+    Mover move;
+    fn(float, float) -> float ground;           // height of the land at x and z
+    fn(vec3.Vec3) -> float water;               // height of the water's surface here, or NOWHERE
+    fn(vec3.Vec3) -> vec3.Vec3 current;         // what the water is carried along with
+    fn(vec3.Vec3) -> bool ladder;               // is there something to climb here?
+    fn(vec3.Vec3) -> vec3.Vec3 wind;            // for the Pilot
+    fn(vec3.Vec3) -> float rough;               // for the Racer: 0 road, 1 deep sand
+    fn(vec3.Vec3) -> vec3.Vec3 road;            // which way the road goes, for steering help
+
+    bool fits(vec3.Vec3 pos, float radius, float height) {
+        Moved m = move(pos, vec3.zero(), radius, height, 0.001, 0);
+        return !m.ceiling && vec3.distance2(m.pos, pos) < 0.01;
+    }
+}
+
+Moved moved(csg.Slide s) {
+    return Moved{
+        .pos = vec3.of(s.x, s.y, s.z), .vel = vec3.of(s.vx, s.vy, s.vz),
+        .ground = s.on_ground, .wall = s.on_wall, .ceiling = s.on_ceiling, .normal = vec3.of(s.nx, s.ny, s.nz),
+    };
+}
+
+// A level from TrenchBroom, or one made with loki:csg.
+World on_map(csg.Map m) {
+    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+        return moved(csg.move_and_slide(m, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step));
+    }};
+}
+World on_solid(csg.Solid solid) {
+    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+        return moved(csg.slide_solid(solid, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step));
+    }};
+}
+// Open land with a height at every place, and nothing else on it.
+World on_land(fn(float, float) -> float height_at) {
+    World w = World{.ground = height_at};
+    w.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+        Moved m = Moved{.pos = p.along(v, dt), .vel = v};
+        float g = height_at(m.pos.x, m.pos.z);
+        if (m.pos.y <= g) {
+            m.pos.y = g;
+            m.vel.y = max(v.y, 0);
+            m.ground = true;
+            m.normal = vec3.up();
+        }
+        return m;
+    };
+    return w;
+}
+World flat(float y = 0) { return on_land(fn(float x, float z) -> float { return y; }); }
+
+// The slope of the land.
+vec3.Vec3 slope_at(World w, float x, float z, float reach = 0.6) {
+    float dx = w.ground(x - reach, z) - w.ground(x + reach, z);
+    float dz = w.ground(x, z - reach) - w.ground(x, z + reach);
+    return vec3.of(dx, reach * 2, dz).normalized();
+}
+
+vec3.Vec3 right_of(float yaw) { return vec3.of(cos(yaw), 0, -sin(yaw)); }
+vec3.Vec3 level(vec3.Vec3 v)  { return vec3.of(v.x, 0, v.z); }
+float yaw_of(vec3.Vec3 dir)   { return atan2(-dir.x, -dir.z); }
+
+// Goes from cur to target by at most `most`.
+float toward(float cur, float target, float most) { return cur + clamp(target - cur, -most, most); }
+
+// ----------------------------------------------------------------------------------------
+// On foot: first and third person
+// ----------------------------------------------------------------------------------------
+
+struct Walking {
+    // the basics
+    float speed;                // metres a second
+    float gravity;
+    float radius, height, eye;  // of the body, and how high the eyes are
+    float step;                 // stairs up to this high are walked up, and down
+    // running
+    float accel;                // how fast it gets going, 0: at once
+    float friction;             // how fast it stops without a key, 0: at once
+    float air_control;          // share of `accel` in the air, 0: none, it flies on as it jumped
+    float bunny;                // above 0: Quake's air movement, where jumps on the beat get faster, up to this speed
+    float fall_max;             // the fastest fall
+    float sprint;               // times `speed`
+    float stamina, stamina_back;    // seconds of sprinting, and until it is all back. 0: never tired
+    // down low
+    float crouch, crouch_speed; // height, and share of `speed`
+    float prone, prone_speed;
+    float slide, slide_time;    // speed of a slide, from sprinting into a crouch
+    // jumping
+    float jump;                 // speed upwards
+    float jump_cut;             // share of it that is left when the key is let go early
+    int jumps;                  // 2: also once in the air
+    bool hop;                   // jumps again as long as the key is held
+    float coyote, buffer;       // seconds a jump may come late, after an edge, or early, before landing
+    float wall_run;             // seconds along a wall
+    float wall_jump;            // speed away from it
+    float climb, climb_time;    // how high a ledge it pulls itself up to
+    float glide;                // speed of falling with the jump key held
+    float pound;                // speed downwards, from crouching in the air
+    // bursts
+    float dash, dash_time, dash_wait;
+    float dodge, dodge_time;    // a roll: low, and `dodging`
+    // where it is
+    float ladder;               // speed
+    float swim, swim_sprint;    // speed, and times that
+    float water_drag;           // how fast it does what the keys say in water
+    float buoyancy;             // up (above 0) or down (below 0) without a key
+    float breath;               // seconds. 0: needs none
+    float wade;                 // share of `speed` in water up to the chest
+    // the head and the body
+    float lean;                 // how far to the side it can look round a corner
+    float bob;                  // of the head, in metres
+    float stride;               // metres between two footsteps, for the Step event
+    float soft_eyes;            // evens out stairs and crouching, as in math.damp
+    float turn;                 // how fast the body turns to where it goes, 0: it looks where the camera looks
+    float fall_safe;            // lands harder than this: Hurt
+}
+
+Walking basic_walk() {
+    return Walking{.speed = 5, .gravity = 18, .radius = 0.4, .height = 1.8, .eye = 1.65};
+}
+
+Walking first_person() {
+    Walking w = basic_walk();
+    w.gravity = 20; w.step = 0.5; w.accel = 11; w.friction = 9; w.air_control = 0.25; w.fall_max = 45;
+    w.sprint = 1.6; w.stamina = 6; w.stamina_back = 5;
+    w.crouch = 1.1; w.crouch_speed = 0.5; w.prone = 0.8; w.prone_speed = 0.25; w.slide = 10; w.slide_time = 0.9;
+    w.jump = 7.2; w.jump_cut = 0.5; w.jumps = 2; w.coyote = 0.1; w.buffer = 0.12;
+    w.wall_run = 1.3; w.wall_jump = 6; w.climb = 2.2; w.climb_time = 0.4;
+    w.dash = 16; w.dash_time = 0.16; w.dash_wait = 1;
+    w.ladder = 3.2; w.swim = 3.6; w.swim_sprint = 1.5; w.water_drag = 4; w.buoyancy = 1.2; w.breath = 20; w.wade = 0.55;
+    w.lean = 0.45; w.bob = 0.035; w.stride = 1.9; w.soft_eyes = 14; w.fall_safe = 14;
+    return w;
+}
+
+Walking third_person() {
+    Walking w = first_person();
+    w.turn = 12; w.glide = 2; w.pound = 22; w.dodge = 9; w.dodge_time = 0.45;
+    w.lean = 0; w.bob = 0; w.air_control = 0.5;
+    return w;
+}
+
+// Quake: no sprint, much air, and jumps that get faster.
+Walking arena() {
+    Walking w = basic_walk();
+    w.speed = 9; w.gravity = 24; w.step = 0.56; w.accel = 10; w.friction = 6; w.air_control = 1; w.bunny = 22;
+    w.crouch = 1.1; w.crouch_speed = 0.5; w.slide = 13; w.slide_time = 0.8;
+    w.jump = 8.2; w.jumps = 2; w.coyote = 0.06; w.buffer = 0.1;
+    w.swim = 5; w.water_drag = 3; w.wade = 0.7; w.ladder = 5; w.soft_eyes = 18; w.stride = 2.4;
+    return w;
+}
+
+// The keys that are down. The numbers are from -1 to 1.
+struct Walk {
+    float ahead, right;
+    float up;                   // swimming; jump and crouch do that, too
+    float lean;
+    bool jump, sprint, crouch, prone, dash, dodge;
+}
+
+enum Gait { Ground, Air, Slide, WallRun, Climb, Dash, Dodge, Ladder, Swim }
+
+class Walker {
+    Walking can;
+    World world;
+    vec3.Vec3 pos;              // the feet
+    vec3.Vec3 vel;
+    float yaw, pitch;           // where it looks: see look()
+    float facing;               // where the body looks
+    float tilt;                 // of the head, for the camera
+    Gait gait;
+    bool on_ground;
+    bool gliding, pounding;
+    float tall;                 // how high it is now
+    float energy;               // for sprinting, 0 to 1
+    float air;                  // to breathe, 0 to 1
+    float depth;                // of the feet under water, 0 on land
+    bool under;                 // the eyes are under water
+    vec3.Vec3 target;           // what it is locked on
+    bool locked;
+    Event[] events;             // of the last update
+
+    // since when, and how much longer
+    float left_over;
+    vec3.Vec3 before;
+    float off_ground, wants_jump, no_dash, no_water, busy;
+    int air_jumps;
+    bool jumped, tired;
+    bool press_jump, press_crouch, press_dash, press_dodge;
+    Walk last;
+    vec3.Vec3 wall;             // its normal, while running along it
+    float wall_left;
+    vec3.Vec3 climb_from, climb_to;
+    vec3.Vec3 burst;
+    float eyes, dip, walked, bobbing, leaning, stroke;
+
+    void look(float left, float upwards) {
+        yaw = wrap(yaw + left, -PI, PI);
+        pitch = clamp(pitch + upwards, -1.55, 1.55);
+    }
+    // The body stays turned to it, and `ahead` and `right` go round it.
+    void lock_on(vec3.Vec3 at) { target = at; locked = true; }
+    void unlock() { locked = false; }
+
+    // To another place, standing still.
+    void put(vec3.Vec3 at) {
+        pos = at;
+        before = at;
+        vel = vec3.zero();
+        gait = .Air;
+        busy = 0;
+        on_ground = false; gliding = false; pounding = false; jumped = false; pushed_up = false;
+        off_ground = 1; wants_jump = 0; depth = 0;
+        energy = 1; air = 1;
+        tall = can.height;
+        eyes = can.eye;
+    }
+    // Throws it: jump pads, explosions.
+    void push(vec3.Vec3 by) {
+        vel = vel.add(by);
+        if (by.y > 0) { on_ground = false; jumped = true; off_ground = 1; if (gait == .Ground || gait == .Slide) gait = .Air; }
+    }
+
+    bool dodging() { return gait == .Dodge; }
+    float speed() { return level(vel).length(); }
+    // The feet and the eyes for this frame, evened out between two steps.
+    vec3.Vec3 place() { return vec3.lerp(before, pos, left_over / STEP); }
+    vec3.Vec3 eye() {
+        vec3.Vec3 e = place();
+        e.y += eyes - dip;
+        if (can.bob > 0) {
+            e.y += sin(walked * TAU / max(can.stride, 1)) * can.bob * bobbing;
+            e = e.along(right_of(yaw), sin(walked * PI / max(can.stride, 1)) * can.bob * 0.6 * bobbing);
+        }
+        if (leaning != 0) e = e.along(right_of(yaw), leaning * can.lean);
+        return e;
+    }
+
+    void say(What what, float force = 1) { events.push(Event{what, force}); }
+    bool heard(What what) {
+        for (Event e : events) if (e.what == what) return true;
+        return false;
+    }
+
+    void update(Walk keys, float dt) {
+        events.clear();
+        // a press counts, however short it was
+        if (keys.jump && !last.jump) press_jump = true;
+        if (keys.crouch && !last.crouch) press_crouch = true;
+        if (keys.dash && !last.dash) press_dash = true;
+        if (keys.dodge && !last.dodge) press_dodge = true;
+        last = keys;
+        left_over += min(dt, 0.1);
+        while (left_over >= STEP) {
+            before = pos;
+            one_step(keys, STEP);
+            left_over -= STEP;
+            press_jump = false; press_crouch = false; press_dash = false; press_dodge = false;
+        }
+    }
+
+    void one_step(Walk keys, float dt) {
+        off_ground += dt;
+        no_dash = max(no_dash - dt, 0);
+        no_water = max(no_water - dt, 0);
+        if (press_jump || (can.hop && keys.jump && on_ground)) wants_jump = max(can.buffer, dt);
+
+        vec3.Vec3 dir = way(keys);
+        look_at_water(dt);
+        bool was_ground = on_ground;
+        float height_before = pos.y;
+        switch (gait) {
+            case .Swim:    step_swim(keys, dt);
+            case .Climb:   step_climb(dt);
+            case .Dash:    step_burst(dt);
+            case .Dodge:   step_burst(dt);
+            case .Ladder:  step_ladder(keys, dt);
+            case .WallRun: step_wall(keys, dir, dt);
+            default:       step_walk(keys, dir, dt);
+        }
+        wants_jump = max(wants_jump - dt, 0);
+        body(keys, dir, was_ground && on_ground ? pos.y - height_before : 0.0, dt);
+    }
+
+    // Where the keys point on the level, at most 1 long.
+    vec3.Vec3 way(Walk keys) {
+        float to = yaw;
+        if (locked) {
+            vec3.Vec3 d = level(target.sub(pos));
+            if (d.length2() > 0.01) to = yaw_of(d);
+        }
+        return vec3.from_angles(to, 0).scale(keys.ahead).along(right_of(to), keys.right).limited(1);
+    }
+
+    bool room(float height) { return world.fits(pos, can.radius, height); }
+
+    // Crouching, lying and standing up again, if there is room.
+    void posture(Walk keys) {
+        float want = can.height;
+        if (can.prone > 0 && keys.prone) want = can.prone;
+        else if (can.crouch > 0 && (keys.crouch || gait == .Slide || gait == .Dodge)) want = can.crouch;
+        if (want == tall) return;
+        if (want > tall && !room(want)) {
+            // not all the way, but maybe from lying to crouching
+            if (can.crouch <= tall || can.crouch >= want || !room(can.crouch)) return;
+            want = can.crouch;
+        }
+        say(want < tall ? What.Crouch : What.Stand);
+        tall = want;
+    }
+
+    float top_speed(Walk keys, vec3.Vec3 dir, float dt) {
+        float s = can.speed;
+        bool low = tall < can.height - 0.01;
+        bool runs = can.sprint > 0 && keys.sprint && keys.ahead > 0.1 && !low && !tired && dir.length2() > 0.01;
+        if (can.stamina > 0) {
+            if (runs && on_ground) {
+                energy = max(energy - dt / can.stamina, 0);
+                if (energy == 0) { tired = true; say(.Tired); }
+            } else if (!runs) {
+                energy = min(energy + dt / max(can.stamina_back, 0.01), 1);
+                if (energy > 0.3) tired = false;
+            }
+        }
+        if (runs) s *= can.sprint;
+        else if (low) s *= can.prone > 0 && tall <= can.prone ? can.prone_speed : can.crouch_speed;
+        if (can.wade > 0 && can.swim > 0 && depth > 0) s *= lerp(1, can.wade, clamp(depth / (can.height * 0.7), 0, 1));
+        return s;
+    }
+
+    void step_walk(Walk keys, vec3.Vec3 dir, float dt) {
+        posture(keys);
+        float top = top_speed(keys, dir, dt);
+        if (starts_burst(dir)) { step_burst(dt); return; }
+
+        // sprinting into a crouch
+        if (can.slide > 0 && press_crouch && on_ground && gait == .Ground && speed() > can.speed * 1.05) start_slide();
+        if (gait == .Slide) {
+            busy -= dt;
+            float now = speed();
+            float slower = now - can.slide * 0.75 / max(can.slide_time, 0.1) * dt;
+            vel = level(vel).scale(slower / max(now, 0.001)).along(vec3.up(), vel.y);
+            // a little steering
+            vel = vel.along(dir, 4 * dt);
+            if (busy <= 0 || !keys.crouch || slower < can.speed * can.crouch_speed) gait = .Ground;
+        } else if (on_ground) {
+            run(dir, top, dt);
+        } else {
+            drift_on(dir, top, dt);
+        }
+
+        jumping(keys);
+
+        // falling
+        vel.y -= can.gravity * dt;
+        gliding = can.glide > 0 && !on_ground && !pounding && keys.jump && vel.y < -can.glide;
+        if (gliding) vel.y = -can.glide;
+        if (can.pound > 0 && press_crouch && !on_ground && !pounding) {
+            pounding = true;
+            vel = vec3.of(0, -can.pound, 0);
+        }
+        if (can.fall_max > 0) vel.y = max(vel.y, -max(can.fall_max, pounding ? can.pound : 0.0));
+
+        if (can.ladder > 0 && world.ladder != null && keys.ahead > 0.1 && world.ladder(pos)) {
+            gait = .Ladder;
+            on_ground = false; gliding = false; pounding = false;
+            return;
+        }
+        go(vel, dt);
+        if (!on_ground && last_wall && gait == .Air) {
+            if (can.climb > 0 && dir.dot(last_normal) < -0.4 && vel.y < can.jump * 0.5 && find_ledge()) return;
+            if (can.wall_run > 0 && wall_left > 0 && keys.ahead > 0.3 && abs(last_normal.y) < 0.3) start_wall();
+        }
+    }
+
+    void run(vec3.Vec3 dir, float top, float dt) {
+        vec3.Vec3 flat_vel = level(vel);
+        float y = vel.y;
+        bool pushing = dir.length2() > 0.0001;
+        if (can.bunny > 0) {
+            // Quake: friction, then up to the top speed in the direction of the keys.
+            // A jump that is already waiting comes before the friction does
+            if (wants_jump <= 0 || can.jump <= 0) {
+                float now = flat_vel.length();
+                float drop = max(now, can.speed * 0.3) * can.friction * dt;
+                flat_vel = flat_vel.scale(now > 0 ? max(now - drop, 0) / now : 0);
+            }
+            if (pushing) flat_vel = faster(flat_vel, dir, top, can.accel, dt);
+        } else {
+            float rate = pushing ? can.accel : can.friction;
+            flat_vel = vec3.lerp(flat_vel, dir.scale(top), rate > 0 ? 1 - exp(-rate * dt) : 1.0);
+        }
+        vel = vec3.of(flat_vel.x, y, flat_vel.z);
+    }
+
+    // In the air it keeps its speed, apart from what `air_control` changes.
+    void drift_on(vec3.Vec3 dir, float top, float dt) {
+        if (pounding || dir.length2() < 0.0001) return;
+        if (can.bunny > 0) {
+            vec3.Vec3 v = faster(level(vel), dir, 0.9, can.accel * can.air_control * 8, dt);
+            v = v.limited(max(can.bunny, can.speed));
+            vel = vec3.of(v.x, vel.y, v.z);
+            return;
+        }
+        if (can.air_control <= 0) return;
+        vec3.Vec3 v = level(vel);
+        // a faster jump is not slowed down by holding the key
+        float keep = max(top, v.dot(dir.normalized()));
+        float rate = can.accel > 0 ? can.accel * can.air_control : 30 * can.air_control;
+        v = vec3.lerp(v, dir.scale(keep), 1 - exp(-rate * dt));
+        vel = vec3.of(v.x, vel.y, v.z);
+    }
+
+    vec3.Vec3 faster(vec3.Vec3 v, vec3.Vec3 dir, float top, float accel, float dt) {
+        vec3.Vec3 d = dir.normalized();
+        float add = top * dir.length() - v.dot(d);
+        if (add <= 0) return v;
+        return v.along(d, min(accel * can.speed * dt, add));
+    }
+
+    void jumping(Walk keys) {
+        if (can.jump <= 0) return;
+        if (wants_jump > 0) {
+            if (on_ground || (!jumped && off_ground <= can.coyote)) {
+                leave_ground(can.jump, .Jump);
+            } else if (can.jumps > 1 && air_jumps < can.jumps - 1 && press_jump) {
+                air_jumps++;
+                leave_ground(can.jump, .AirJump);
+            }
+        }
+        if (can.jump_cut > 0 && can.jump_cut < 1 && jumped && !keys.jump && vel.y > can.jump * can.jump_cut && !pushed_up) {
+            vel.y = can.jump * can.jump_cut;
+        }
+    }
+    bool pushed_up;
+
+    void leave_ground(float up, What what) {
+        vel.y = up;
+        on_ground = false;
+        jumped = true;
+        pushed_up = false;
+        pounding = false;
+        off_ground = 1;
+        wants_jump = 0;
+        gait = .Air;
+        say(what);
+    }
+
+    bool last_wall;
+    vec3.Vec3 last_normal;
+
+    // Moves, and finds out what it stands on.
+    // Is there room to go on, a step higher?
+    bool low_enough(vec3.Vec3 v, float dt) {
+        vec3.Vec3 way = level(v);
+        if (way.length() < 0.05) return false;
+        Moved m = world.move(pos.along(vec3.up(), can.step), way.normalized().scale(0.15 / dt), can.radius, tall, dt, 0);
+        return !m.wall && !m.ceiling;
+    }
+    void go(vec3.Vec3 v, float dt) {
+        bool was = on_ground;
+        float falling = -v.y;
+        Moved m = world.move(pos, v, can.radius, tall, dt, can.step);
+        if (m.wall && was && can.step > 0 && v.y <= 0 && (m.ground || m.normal.y < 0.3) && low_enough(v, dt)) {
+            // the mover didn't get up this step, as the floor isn't its own or it goes too slowly
+            m.pos.y += max(speed(), 1.5) * dt;
+            m.ground = true;
+            m.wall = false;
+        } else if (!m.ground && was && can.step > 0 && v.y <= 0) {
+            // down stairs and slopes instead of off them
+            Moved lower = world.move(m.pos, vec3.of(0, -can.step / dt, 0), can.radius, tall, dt, 0);
+            if (lower.ground) {
+                m.pos = lower.pos;
+                m.ground = true;
+                m.vel.y = 0;
+            } else if (world.move(m.pos, vec3.of(0, -can.step / dt, 0), can.radius * 0.25, tall, dt, 0).ground) {
+                // round the edge of a step, which holds the body but not its middle
+                m.pos = world.move(m.pos, vec3.of(0, -max(speed(), 2), 0), can.radius, tall, dt, 0).pos;
+                m.ground = true;
+                m.wall = false;
+            }
+        }
+        pos = m.pos;
+        vel = m.vel;
+        last_wall = m.wall;
+        if (m.wall) last_normal = m.normal;
+        on_ground = m.ground && v.y <= 0;
+        if (on_ground) {
+            // the edge of a step or a slope lifts it, but takes no speed away
+            vel = m.wall || (can.step <= 0 && m.normal.y < 0.7) ? vec3.of(vel.x, 0, vel.z) : vec3.of(v.x, 0, v.z);
+            if (!was) landed(falling);
+            off_ground = 0;
+            air_jumps = 0;
+            jumped = false;
+            gliding = false;
+            wall_left = can.wall_run;
+            if (gait == .Air || gait == .WallRun) gait = .Ground;
+        } else if (gait == .Ground || gait == .Slide) {
+            gait = .Air;
+        }
+    }
+
+    void landed(float falling) {
+        if (pounding) say(.Pound, falling);
+        else if (falling > 1.5) say(.Land, falling);
+        if (can.fall_safe > 0 && falling > can.fall_safe && !pounding && depth < 0.5) say(.Hurt, (falling - can.fall_safe) / can.fall_safe);
+        pounding = false;
+        if (can.soft_eyes > 0) dip = min(falling * 0.018, 0.3);
+        if (can.slide > 0 && last.crouch && speed() > can.speed * 1.05) start_slide();
+    }
+
+    void start_slide() {
+        gait = .Slide;
+        busy = can.slide_time;
+        float now = speed();
+        vel = level(vel).scale(max(now, can.slide) / max(now, 0.001)).along(vec3.up(), vel.y);
+        say(.Slide);
+    }
+
+    // --- walls ---
+
+    void start_wall() {
+        vec3.Vec3 along = level(vel).reject(last_normal);
+        if (along.length() < can.speed * 0.6) return;
+        gait = .WallRun;
+        wall = last_normal;
+        air_jumps = 0;
+        jumped = true;
+        gliding = false;
+        vel.y = max(vel.y * 0.4, 0);
+        say(.WallRun);
+    }
+
+    void step_wall(Walk keys, vec3.Vec3 dir, float dt) {
+        wall_left -= dt;
+        if (press_jump) {
+            float away = can.wall_jump > 0 ? can.wall_jump : 2.0;
+            vel = vel.along(wall, away);
+            leave_ground(max(can.jump, 4), .WallJump);
+            // not straight back to the same wall
+            wall_left = min(wall_left, can.wall_run * 0.5);
+            go(vel, dt);
+            return;
+        }
+        vec3.Vec3 along = level(vel).reject(wall);
+        float now = along.length();
+        along = along.scale(toward(now, max(now, can.speed * 1.2), 6 * dt) / max(now, 0.001));
+        vel = vec3.of(along.x, vel.y - can.gravity * 0.12 * dt, along.z);
+        go(vel.along(wall, -1), dt);
+        if (!last_wall || wall_left <= 0 || keys.ahead < 0.1 || dir.dot(wall) > 0.6 || on_ground) {
+            if (gait == .WallRun) gait = .Air;
+        } else {
+            wall = last_normal;
+        }
+    }
+
+    // Something to pull itself up to?
+    bool find_ledge() {
+        vec3.Vec3 into = level(last_normal).negated().normalized();
+        if (into.length2() == 0) return false;
+        vec3.Vec3 above = pos.along(vec3.up(), can.climb);
+        float low = can.crouch > 0 ? can.crouch : tall;
+        vec3.Vec3 over = above.along(into, can.radius * 1.6);
+        if (!world.fits(above, can.radius, low) || !world.fits(over, can.radius, low)) return false;
+        Moved m = world.move(over, vec3.of(0, -can.climb / STEP, 0), can.radius, low, STEP, 0);
+        if (!m.ground || m.pos.y < pos.y + max(can.step, 0.3)) return false;
+        climb_from = pos;
+        climb_to = m.pos;
+        if (gait == .Swim) say(.Leave);
+        gait = .Climb;
+        busy = max(can.climb_time, STEP);
+        vel = vec3.zero();
+        gliding = false;
+        tall = min(tall, low);
+        say(.Climb);
+        return true;
+    }
+
+    void step_climb(float dt) {
+        busy -= dt;
+        float t = 1 - max(busy, 0) / max(can.climb_time, STEP);
+        // up first, then over
+        float up = math.smoothstep(0, 0.7, t);
+        float over = math.smoothstep(0.5, 1, t);
+        pos = vec3.of(lerp(climb_from.x, climb_to.x, over), lerp(climb_from.y, climb_to.y, up), lerp(climb_from.z, climb_to.z, over));
+        if (busy > 0) return;
+        pos = climb_to;
+        on_ground = true;
+        off_ground = 0;
+        jumped = false;
+        air_jumps = 0;
+        gait = .Ground;
+    }
+
+    // --- dashes and rolls ---
+
+    bool starts_burst(vec3.Vec3 dir) {
+        if (no_dash > 0) return false;
+        bool rolls = can.dodge > 0 && press_dodge && on_ground;
+        bool dashes = can.dash > 0 && press_dash;
+        if (!rolls && !dashes) return false;
+        burst = dir.length2() > 0.01 ? dir.normalized() : vec3.from_angles(can.turn > 0 ? facing : yaw, 0);
+        gait = rolls ? Gait.Dodge : Gait.Dash;
+        busy = rolls ? can.dodge_time : can.dash_time;
+        no_dash = max(can.dash_wait, busy);
+        gliding = false;
+        say(rolls ? What.Dodge : What.Dash);
+        if (rolls) posture(last);
+        return true;
+    }
+
+    void step_burst(float dt) {
+        busy -= dt;
+        bool rolls = gait == .Dodge;
+        vel = burst.scale(rolls ? can.dodge : can.dash);
+        // a roll stays on the ground, a dash doesn't fall
+        if (rolls) vel.y = -can.gravity * dt;
+        Gait now = gait;
+        go(vel, dt);
+        if (rolls && !on_ground) busy = 0;
+        gait = now;
+        if (busy > 0) return;
+        gait = on_ground ? Gait.Ground : Gait.Air;
+        vel = burst.scale(can.speed);
+        vel.y = 0;
+    }
+
+    // --- ladders ---
+
+    void step_ladder(Walk keys, float dt) {
+        if (press_jump || !world.ladder(pos)) {
+            gait = .Air;
+            vel = press_jump ? vec3.from_angles(yaw, 0).scale(-can.speed * 0.6).along(vec3.up(), can.jump * 0.5) : vel;
+            // over the top
+            if (!press_jump && keys.ahead > 0) vel = vec3.from_angles(yaw, 0).scale(can.speed * 0.6).along(vec3.up(), can.ladder);
+            wants_jump = 0;
+            jumped = true;
+            return;
+        }
+        float up = keys.ahead * (pitch < -0.6 ? -1.0 : 1.0);
+        vel = vec3.of(0, up * can.ladder, 0).along(right_of(yaw), keys.right * can.ladder * 0.6);
+        // pressed against it, so that the top is stepped over
+        go(vel.along(vec3.from_angles(yaw, 0), max(up, 0) * 0.5), dt);
+        gait = on_ground && up < 0 ? Gait.Ground : Gait.Ladder;
+    }
+
+    // --- water ---
+
+    void look_at_water(float dt) {
+        if (can.swim <= 0 || world.water == null) {
+            // switched off while swimming
+            if (gait == .Swim) gait = .Air;
+            depth = 0;
+            under = false;
+            return;
+        }
+        float surface = world.water(pos);
+        float now = max(surface - pos.y, 0);
+        bool was_wet = depth > 0;
+        depth = now;
+        bool was_under = under;
+        under = surface > pos.y + eyes + 0.02;
+        if (under != was_under && gait == .Swim) say(under ? What.Dive : What.Surface);
+        if (now > 0 && !was_wet && vel.y < -2) say(.Splash, -vel.y);
+
+        if (gait != .Swim && no_water <= 0 && now > can.height * 0.75 && gait != .Climb) {
+            if (gait == .Dash || gait == .Dodge) busy = 0;
+            gait = .Swim;
+            vel.y *= 0.35;                      // water breaks the fall
+            on_ground = false; gliding = false; pounding = false; jumped = false;
+            air_jumps = 0;
+            tall = min(tall, can.crouch > 0 ? can.crouch : can.height);
+        } else if (gait == .Swim && now < can.height * 0.6) {
+            gait = .Air;
+            if (can.height > tall && room(can.height)) tall = can.height;
+            say(.Leave);
+        }
+
+        if (can.breath > 0) {
+            if (under) {
+                float had = air;
+                air = max(air - dt / can.breath, 0);
+                // again every second without any
+                if (air == 0) {
+                    choking -= dt;
+                    if (had > 0 || choking <= 0) { say(.Choke); choking = 1; }
+                }
+            } else {
+                air = min(air + dt / 1.5, 1);
+            }
+        }
+    }
+    float choking;
+
+    void step_swim(Walk keys, float dt) {
+        float surface = pos.y + depth;
+        float floats = surface - can.height * 0.84;         // where the feet are when the head is out
+        bool top = pos.y > floats - 0.2;
+
+        vec3.Vec3 ahead = vec3.from_angles(yaw, pitch);
+        // on the surface, looking a little down is not diving
+        if (top && pitch > -0.45) ahead = vec3.from_angles(yaw, 0);
+        vec3.Vec3 dir = ahead.scale(keys.ahead).along(right_of(yaw), keys.right);
+        dir.y += keys.up + (keys.jump ? 1.0 : 0.0) - (keys.crouch ? 1.0 : 0.0);
+        dir = dir.limited(1);
+
+        if (top && (press_jump || (can.hop && keys.jump)) && can.jump > 0) {
+            vel.y = can.jump * 0.8;
+            gait = .Air;
+            jumped = true; pushed_up = true;
+            no_water = 0.3;
+            wants_jump = 0;
+            if (can.height > tall && room(can.height)) tall = can.height;
+            say(.Leave);
+            say(.Jump);
+            go(vel, dt);
+            return;
+        }
+
+        float fast = can.swim * (can.swim_sprint > 0 && keys.sprint ? can.swim_sprint : 1.0);
+        vec3.Vec3 want = dir.scale(fast);
+        if (abs(dir.y) < 0.1) {
+            // left alone it rises or sinks, and stops at the surface
+            float rise = can.buoyancy;
+            if (rise > 0) rise = min(rise, (floats - pos.y) * 4);
+            want.y = rise;
+        }
+        if (pos.y > floats) want.y = min(want.y, (floats - pos.y) * 6);
+        vel = vec3.lerp(vel, want, can.water_drag > 0 ? 1 - exp(-can.water_drag * dt) : 1.0);
+
+        vec3.Vec3 with_it = vel;
+        if (world.current != null) with_it = vel.add(world.current(pos));
+        vec3.Vec3 own = vel;
+        go(with_it, dt);
+        vel = last_wall || on_ground ? vel : own;
+        gait = .Swim;
+        on_ground = false;
+        if (dir.length2() > 0.1) {
+            stroke += dt * fast;
+            if (stroke > 2.6) { stroke = 0; say(.Stroke); }
+        }
+        // out over the edge of the pool
+        if (top && last_wall && can.climb > 0 && dir.dot(last_normal) < -0.4) find_ledge();
+    }
+
+    // --- the head and the body ---
+
+    void body(Walk keys, vec3.Vec3 dir, float stepped, float dt) {
+        // where the body faces
+        if (can.turn > 0 && !locked) {
+            vec3.Vec3 v = gait == .Dash || gait == .Dodge ? burst : dir;
+            if (gait == .WallRun) v = level(vel);
+            if (v.length2() > 0.01) facing = math.damp_angle(facing, yaw_of(v), can.turn, dt);
+        } else if (locked) {
+            vec3.Vec3 d = level(target.sub(pos));
+            if (d.length2() > 0.01) facing = can.turn > 0 ? math.damp_angle(facing, yaw_of(d), can.turn, dt) : yaw_of(d);
+        } else {
+            facing = yaw;
+        }
+
+        // how high the eyes are: as far under the top of the head as when standing
+        float want = gait == .Swim ? can.eye : max(tall - (can.height - can.eye), tall * 0.6);
+        if (can.soft_eyes > 0) {
+            // a step lifts the feet at once and the eyes a little later
+            if (abs(stepped) > 0.02 && abs(stepped) <= can.step + 0.05) eyes -= stepped;
+            eyes = math.damp(eyes, want, can.soft_eyes, dt);
+            dip = math.damp(dip, 0, 8, dt);
+        } else {
+            eyes = want;
+        }
+
+        float moving = on_ground && gait == .Ground ? speed() : 0.0;
+        if (can.stride > 0 || can.bob > 0) {
+            float stride = max(can.stride, 1);
+            float was = walked;
+            walked += moving * dt;
+            if (can.stride > 0 && floor(walked / stride) != floor(was / stride)) say(.Step, moving);
+            bobbing = math.damp(bobbing, clamp(moving / can.speed, 0, 1), 10, dt);
+        }
+
+        float lean_to = 0;
+        if (can.lean > 0) {
+            if (keys.lean != 0 && on_ground) {
+                lean_to = clamp(keys.lean, -1, 1);
+                // not through the wall next to it
+                vec3.Vec3 side = right_of(yaw).scale(lean_to * can.lean);
+                if (!world.fits(pos.add(side).along(vec3.up(), can.step), can.radius * 0.6, tall - can.step)) lean_to = 0;
+            }
+            leaning = math.damp(leaning, lean_to, 10, dt);
+        } else {
+            leaning = 0;
+        }
+        float roll = leaning * 0.16;
+        if (gait == .WallRun) roll = right_of(yaw).dot(wall) * 0.22;        // away from the wall
+        tilt = roll == 0 && abs(tilt) < 0.0001 ? 0.0 : math.damp(tilt, roll, 9, dt);
+    }
+}
+
+Walker walker(Walking can, World world, vec3.Vec3 pos, float yaw = 0) {
+    Walker w = Walker{.can = can, .world = world, .yaw = yaw, .facing = yaw};
+    w.put(pos);
+    w.wall_left = can.wall_run;
+    return w;
+}
+
+// ----------------------------------------------------------------------------------------
+// In the air
+// ----------------------------------------------------------------------------------------
+
+struct Flying {
+    // the basics
+    float speed;                // it always flies this fast, if nothing else is on
+    float turn, climb;          // radians a second
+    float radius;               // of its body, for walls and the ground
+    // how it handles
+    float respond;              // how fast it does what the stick says, 0: at once
+    float pitch_max;            // steepest, 0: 0.8. See `loops`
+    float auto_level;           // how fast it goes back to level without a stick
+    float bank;                 // how far it leans into a turn. Only looks
+    bool loops;                 // flies in all directions, upside down too. `turn` then rolls and pulls round
+    float roll_rate;            // with `loops`, radians a second
+    // speed
+    float accel;                // how fast the speed changes, 0: at once
+    float slowest, fastest;     // the throttle goes between them. 0: no throttle
+    float brake;                // the share of the speed that is left with the brake on; above 0
+    float boost, boost_time, boost_back;    // added speed, seconds of it (0: for ever), and until it is all back
+    float dive;                 // faster downwards and slower upwards, metres a second squared
+    float stall;                // under this speed the nose drops and it falls
+    float gravity;              // of that fall
+    // tricks
+    float strafe;               // speed to the sides
+    float spin_time, spin_shift;    // a barrel roll: seconds, and metres to the side
+    float hover;                // speed when it stands in the air like a helicopter
+    // the world
+    float cushion;              // height over the ground from which the air pushes it up
+    float ceiling;              // no higher than this. 0: anywhere
+    float wind;                 // share of the world's wind that carries it
+}
+
+Flying basic_flight() { return Flying{.speed = 24, .turn = 1.4, .climb = 1.1, .radius = 1}; }
+
+Flying full_flight() {
+    Flying f = basic_flight();
+    f.respond = 5; f.pitch_max = 1.2; f.auto_level = 0.4; f.bank = 0.8;
+    f.accel = 1.6; f.slowest = 8; f.fastest = 42; f.brake = 0.4; f.boost = 26; f.boost_time = 4; f.boost_back = 8;
+    f.dive = 9; f.stall = 11; f.gravity = 9.8;
+    f.strafe = 9; f.spin_time = 0.7; f.spin_shift = 7; f.hover = 9;
+    f.cushion = 3; f.ceiling = 400; f.wind = 1;
+    return f;
+}
+
+// Loops, rolls and flying upside down: for dogfights.
+Flying stunt_flight() { return full_flight() with { loops = true, roll_rate = 3.4, climb = 1.5, turn = 0.6, auto_level = 0, stall = 0 }; }
+
+// From -1 to 1. A positive `climb` pulls the nose up, a positive `turn` goes right.
+struct Stick {
+    float turn, climb, roll;
+    float thrust;               // moves the throttle; ahead and back when hovering
+    float strafe;
+    bool boost, brake, hover;
+    int spin;                   // -1 or 1: a barrel roll that way
+}
+
+class Pilot {
+    Flying can;
+    World world;
+    vec3.Vec3 pos;
+    vec3.Vec3 vel;
+    float speed;
+    float throttle;             // 0 to 1
+    float energy;               // for boosting, 0 to 1
+    float yaw, pitch;
+    float bank;                 // how far it leans, -1 left to 1 right, as camera3d.flight wants it
+    float roll;                 // the same in radians, with a barrel roll in it, to draw it
+    vec3.Vec3 forward, up;
+    bool boosting, stalling, hovering;
+    float spinning;             // 1 to 0 during a barrel roll
+    float hurry;                // how much faster than usual, 0 to 1: for the camera and sounds
+    Event[] events;
+
+    float turning, climbing, rolling, sideways, fall;
+    int spin_way;
+    vec3.Vec3 drifted;          // its own speed while hovering
+
+    vec3.Vec3 place() { return pos; }
+    vec3.Vec3 right() { return forward.cross(up).normalized(); }
+
+    void put(vec3.Vec3 at, float to_yaw) {
+        pos = at;
+        yaw = to_yaw;
+        pitch = 0; bank = 0; roll = 0; turning = 0; climbing = 0; rolling = 0; sideways = 0; fall = 0; spinning = 0;
+        speed = can.speed;
+        throttle = can.fastest > can.slowest ? clamp((can.speed - can.slowest) / (can.fastest - can.slowest), 0, 1) : 0.0;
+        energy = 1;
+        forward = vec3.from_angles(yaw, 0);
+        up = vec3.up();
+        vel = forward.scale(speed);
+        drifted = vec3.zero();
+        boosting = false; stalling = false; hovering = false;
+    }
+
+    void say(What what, float force = 1) { events.push(Event{what, force}); }
+    bool heard(What what) {
+        for (Event e : events) if (e.what == what) return true;
+        return false;
+    }
+
+    void update(Stick stick, float dt) {
+        events.clear();
+        int steps = int(ceil(min(dt, 0.1) / STEP - 0.01));
+        for (int i = 0; i < steps; i += 1) one_step(stick, min(dt, 0.1) / steps);
+    }
+
+    float follow(float cur, float target, float dt) {
+        return can.respond > 0 ? math.damp(cur, target, can.respond, dt) : target;
+    }
+
+    void one_step(Stick stick, float dt) {
+        hovering = can.hover > 0 && stick.hover;
+        engine(stick, dt);
+        turning = follow(turning, clamp(stick.turn, -1, 1) * can.turn, dt);
+        climbing = follow(climbing, clamp(stick.climb, -1, 1) * can.climb, dt);
+        if (can.loops && !hovering) steer_freely(stick, dt);
+        else steer(stick, dt);
+
+        if (can.spin_time > 0 && stick.spin != 0 && spinning <= 0 && !hovering) {
+            spinning = 1;
+            spin_way = stick.spin > 0 ? 1 : -1;
+            say(.Spin);
+        }
+        float shift = 0;
+        roll = can.loops ? 0.0 : bank * can.bank;
+        if (spinning > 0) {
+            spinning = max(spinning - dt / can.spin_time, 0);
+            float t = 1 - spinning;
+            roll += float(spin_way) * TAU * math.smoothstep(0, 1, t);
+            // quickest in the middle, spin_shift metres in all
+            shift = float(spin_way) * can.spin_shift / can.spin_time * (1 - cos(t * TAU));
+        }
+        sideways = can.strafe > 0 ? follow(sideways, clamp(stick.strafe, -1, 1) * can.strafe, dt) : 0.0;
+
+        vec3.Vec3 side = can.loops ? right() : right_of(yaw);
+        if (hovering) {
+            vec3.Vec3 want = vec3.from_angles(yaw, 0).scale(stick.thrust * can.hover).along(right_of(yaw), stick.strafe * can.hover)
+                .along(vec3.up(), stick.climb * can.hover * 0.7);
+            drifted = vec3.lerp(drifted, want, 1 - exp(-2.5 * dt));
+            vel = drifted;
+        } else {
+            drifted = vel;
+            vel = forward.scale(speed).along(side, sideways + shift);
+        }
+
+        // too slow to fly
+        bool slow = can.stall > 0 && speed < can.stall && !hovering;
+        if (slow) {
+            fall = min(fall + can.gravity * (1 - speed / can.stall) * dt, 30);
+            pitch = math.damp(pitch, -0.6, 0.9 * (1 - speed / can.stall) + 0.2, dt);
+        } else {
+            fall = math.damp(fall, 0, 2, dt);
+        }
+        if (slow && !stalling) say(.Stall);
+        stalling = slow;
+        vel.y -= fall;
+
+        if (can.wind > 0 && world.wind != null) vel = vel.along(world.wind(pos), can.wind);
+        if (can.cushion > 0 && world.ground != null) {
+            float free = pos.y - can.radius - world.ground(pos.x, pos.z);
+            if (free < can.cushion) vel.y = max(vel.y, vel.y * free / can.cushion) + (1 - clamp(free / can.cushion, 0, 1)) * 4;
+        }
+        if (can.ceiling > 0 && pos.y + vel.y * dt > can.ceiling) vel.y = min(vel.y, (can.ceiling - pos.y) / dt);
+        go(dt);
+    }
+
+    void engine(Stick stick, float dt) {
+        float want = can.speed;
+        if (can.fastest > can.slowest) {
+            if (!hovering) throttle = clamp(throttle + stick.thrust * 0.7 * dt, 0, 1);
+            want = lerp(can.slowest, can.fastest, throttle);
+        }
+        bool was = boosting;
+        boosting = can.boost > 0 && stick.boost && energy > 0 && !hovering && (was || energy > 0.1 || can.boost_time <= 0);
+        if (boosting) want += can.boost;
+        if (boosting && !was) say(.Boost);
+        if (can.boost_time > 0) {
+            if (boosting) {
+                energy = max(energy - dt / can.boost_time, 0);
+                if (energy == 0) say(.Empty);
+            } else {
+                energy = min(energy + dt / max(can.boost_back, 0.01), 1);
+            }
+        }
+        if (can.brake > 0 && stick.brake) want *= can.brake;
+        if (hovering) want = 0;
+        speed = can.accel > 0 ? math.damp(speed, want, can.accel, dt) : want;
+        if (can.dive > 0 && !hovering) speed = max(speed - forward.y * can.dive * dt, 0);
+        hurry = clamp((speed - can.speed) / max(can.boost > 0 ? can.boost : can.speed, 1), 0, 1);
+    }
+
+    void steer(Stick stick, float dt) {
+        yaw = wrap(yaw - turning * dt, -PI, PI);
+        if (hovering) {
+            pitch = math.damp(pitch, 0, 3, dt);
+        } else {
+            if (can.auto_level > 0 && abs(stick.climb) < 0.05) pitch = math.damp(pitch, 0, can.auto_level, dt);
+            float most = can.pitch_max > 0 ? can.pitch_max : 0.8;
+            pitch = clamp(pitch + climbing * dt, -most, most);
+        }
+        bank = can.bank > 0 && can.turn > 0 ? follow(bank, clamp(turning / can.turn, -1, 1), dt) : 0.0;
+        forward = vec3.from_angles(yaw, pitch);
+        up = right_of(yaw).cross(forward).normalized();
+        if (can.bank > 0) up = up.rotated(forward, bank * can.bank);
+    }
+
+    // Around its own axes: with `up` it knows which way is up for the one who sits in it.
+    void steer_freely(Stick stick, float dt) {
+        rolling = follow(rolling, clamp(stick.roll, -1, 1) * can.roll_rate, dt);
+        vec3.Vec3 side = right();
+        forward = forward.rotated(side, climbing * dt);
+        up = side.cross(forward).normalized();
+        forward = forward.rotated(up, -turning * dt).normalized();
+        if (rolling != 0) up = up.rotated(forward, rolling * dt);
+        if (can.auto_level > 0 && abs(stick.roll) < 0.05 && abs(forward.y) < 0.95) {
+            vec3.Vec3 level_up = vec3.up().reject(forward).normalized();
+            up = vec3.lerp(up, level_up, 1 - exp(-can.auto_level * dt));
+        }
+        up = up.reject(forward).normalized();
+        yaw = yaw_of(forward);
+        pitch = asin(clamp(forward.y, -1, 1));
+        bank = clamp(-right().y, -1, 1);
+    }
+
+    void go(float dt) {
+        if (world.move != null) {
+            // its middle is at pos, and a Mover wants the feet
+            vec3.Vec3 feet = pos.along(vec3.up(), -can.radius);
+            Moved m = world.move(feet, vel, can.radius, can.radius * 2, dt, 0);
+            pos = m.pos.along(vec3.up(), can.radius);
+            if (m.ground || m.wall || m.ceiling) {
+                float into = max(-vel.dot(m.normal), 0);
+                vel = m.vel;
+                touched(m.ground, into, m.normal);
+            }
+        } else {
+            pos = pos.along(vel, dt);
+            if (world.ground != null) {
+                float g = world.ground(pos.x, pos.z) + can.radius;
+                if (pos.y < g) {
+                    pos.y = g;
+                    float into = -vel.y;
+                    vel.y = max(vel.y, 0);
+                    touched(true, into, vec3.up());
+                }
+            }
+        }
+    }
+
+    // Hard is a Crash, which the game decides about; softly it scrapes along.
+    void touched(bool ground, float into, vec3.Vec3 normal) {
+        if (into < 0.5) { if (ground) fall = 0; return; }
+        say(into > can.speed * 0.35 ? What.Crash : What.Bump, into);
+        speed = min(speed, max(vel.length(), can.slowest * 0.5));
+        fall = 0;
+        if (hovering) drifted = vel;
+        // the nose turns along what it hit
+        vec3.Vec3 along = forward.reject(normal);
+        if (along.length() < 0.2) return;
+        forward = along.normalized();
+        yaw = yaw_of(forward);
+        pitch = asin(clamp(forward.y, -1, 1));
+        up = up.reject(forward).normalized();
+    }
+}
+
+Pilot pilot(Flying can, World world, vec3.Vec3 pos, float yaw = 0) {
+    Pilot p = Pilot{.can = can, .world = world};
+    p.put(pos, yaw);
+    return p;
+}
+
+// ----------------------------------------------------------------------------------------
+// On the road, or a little above it
+// ----------------------------------------------------------------------------------------
+
+struct Racing {
+    // the basics
+    float top;                  // speed
+    float accel, brake;         // metres a second squared
+    float steer;                // radians a second
+    float reverse;              // speed backwards
+    float radius;
+    // how it drives
+    float coast;                // how fast it slows down without gas
+    float steer_soft;           // how fast the wheels turn, as in math.damp. 0: at once
+    float steer_fall;           // share of the steering that is gone at top speed
+    float grip;                 // how fast it stops sliding sideways. 0: it never slides
+    float drift;                // the grip while drifting, less than `grip`
+    float drift_steer;          // and the steering, times
+    float drift_boost, drift_time;      // speed for a drift held for this long
+    float hand_brake;           // metres a second squared, and the back breaks out
+    float air_brakes;           // radians a second that one of them turns it, slowing it down
+    float turbo, turbo_time, turbo_back;    // added speed, seconds of it, and until it is all back
+    float draft;                // share of `top` it gains right behind somebody
+    float rough;                // share of `top` that is left on the worst ground. 0: the ground doesn't matter
+    int gears;                  // 0: none
+    // up and down
+    float gravity;              // 0: it sticks to the ground
+    float hover;                // floats this high
+    float jump;                 // speed upwards
+    float air_steer;            // share of the steering in the air
+    float springs;              // how stiff its springs are: it dips, leans and bounces
+    // help
+    float assist;               // turns it along the road, radians a second
+    float bounce;               // share of the speed into a wall that it comes back with
+}
+
+Racing basic_race() { return Racing{.top = 40, .accel = 14, .brake = 30, .steer = 1.8, .reverse = 8, .radius = 1}; }
+
+// A car, with everything.
+Racing full_race() {
+    Racing r = basic_race();
+    r.top = 55; r.accel = 16; r.coast = 3; r.steer_soft = 9; r.steer_fall = 0.45; r.grip = 7;
+    r.drift = 1.6; r.drift_steer = 1.5; r.drift_boost = 14; r.drift_time = 1; r.hand_brake = 14;
+    r.turbo = 18; r.turbo_time = 3; r.turbo_back = 12; r.draft = 0.12; r.rough = 0.45; r.gears = 6;
+    r.gravity = 22; r.air_steer = 0.3; r.springs = 60; r.jump = 6; r.assist = 0.5; r.bounce = 0.3;
+    return r;
+}
+
+// Floats over the track, and turns with its air brakes.
+Racing hover_race() {
+    return full_race() with { top = 110, accel = 32, steer = 1.3, grip = 3.4, drift = 0, hand_brake = 0, air_brakes = 0.9,
+        gears = 0, hover = 1.2, turbo = 40, jump = 0, steer_fall = 0.15 };
+}
+
+struct Wheel {
+    float gas, brake;           // 0 to 1. The brake drives backwards once it stands
+    float steer;                // -1 left to 1 right
+    float left, right;          // air brakes, 0 to 1
+    bool hand_brake, turbo, jump;
+}
+
+class Racer {
+    Racing can;
+    World world;
+    vec3.Vec3 pos;              // on the ground, under its middle
+    vec3.Vec3 vel;
+    float yaw;
+    float ahead, slip;          // speed along its nose, and to the right of it
+    vec3.Vec3 up;               // of the ground, for camera3d.chase
+    bool on_ground;
+    bool drifting, boosting;
+    float charge;               // of a drift, 0 to 1
+    float energy;               // for the turbo, 0 to 1
+    float drafting;             // 0 to 1
+    int gear;                   // from 1; 0 without gears
+    float revs;                 // 0 to 1: for the engine's sound
+    float hurry;                // the share of its top speed
+    float dip, lean, squat;     // what the springs do: lower, to the right, nose up. In metres and radians
+    float wheel;                // where the front wheels point, -1 to 1
+    vec3.Vec3[] others;         // who else is on the road, for the slipstream
+    Event[] events;
+
+    float extra;                // speed from a drift, going away
+    float dip_v, lean_v, squat_v, climb;
+    float drift_way, scraping;
+    bool had_jump, spent;
+    float shift;                // changing gears
+
+    vec3.Vec3 place() { return pos; }
+    vec3.Vec3 forward() { return vec3.from_angles(yaw, 0).reject(up).normalized(); }
+    // The middle of its body, on its springs.
+    vec3.Vec3 body() { return place().along(up, can.hover + dip); }
+
+    void put(vec3.Vec3 at, float to_yaw) {
+        pos = at; yaw = to_yaw;
+        vel = vec3.zero();
+        ahead = 0; slip = 0; extra = 0; charge = 0; energy = 1; drafting = 0;
+        dip = 0; lean = 0; squat = 0; dip_v = 0; lean_v = 0; squat_v = 0; climb = 0; wheel = 0;
+        drifting = false; boosting = false; spent = false;
+        on_ground = true;
+        up = vec3.up();
+        gear = can.gears > 0 ? 1 : 0;
+        if (world.ground != null) pos.y = world.ground(pos.x, pos.z);
+    }
+    // Throws it: explosions, other cars.
+    void push(vec3.Vec3 by) {
+        vel = vel.add(by);
+        if (by.y > 0 && can.gravity > 0) { climb = max(climb, 0) + by.y; on_ground = false; }
+        split();
+    }
+    void split() {
+        ahead = vel.dot(vec3.from_angles(yaw, 0));
+        slip = vel.dot(right_of(yaw));
+    }
+
+    void say(What what, float force = 1) { events.push(Event{what, force}); }
+    bool heard(What what) {
+        for (Event e : events) if (e.what == what) return true;
+        return false;
+    }
+
+    void update(Wheel in, float dt) {
+        events.clear();
+        if (can.draft > 0) look_ahead();
+        else drafting = 0;
+        int steps = int(ceil(min(dt, 0.1) / STEP - 0.01));
+        for (int i = 0; i < steps; i += 1) one_step(in, min(dt, 0.1) / steps);
+    }
+
+    // Is somebody close in front of it?
+    void look_ahead() {
+        float best = 0;
+        vec3.Vec3 f = vec3.from_angles(yaw, 0);
+        for (vec3.Vec3 o : others) {
+            vec3.Vec3 d = o.sub(pos);
+            float far = d.dot(f);
+            if (far < 2 || far > 25) continue;
+            float side = abs(d.dot(right_of(yaw)));
+            if (side < 2.5) best = max(best, 1 - far / 25);
+        }
+        if (best > 0.2 && drafting <= 0.2) say(.Draft);
+        drafting = best;
+    }
+
+    void one_step(Wheel in, float dt) {
+        float top = top_speed(in, dt);
+        float fast = clamp(abs(ahead) / can.top, 0, 1);
+        hurry = clamp(ahead / can.top, 0, 1.5);
+
+        // the steering
+        float want = clamp(in.steer, -1, 1);
+        wheel = can.steer_soft > 0 ? math.damp(wheel, want, can.steer_soft, dt) : want;
+        // it has to roll to turn, and backwards the other way round
+        float rate = wheel * can.steer * clamp(ahead / 5, -1, 1) * (1 - can.steer_fall * fast);
+        drift(in, want, dt);
+        if (drifting) rate = (wheel * 0.6 + drift_way * 0.5) * can.steer * can.drift_steer * (1 - can.steer_fall * fast);
+        float air = 0;
+        if (can.air_brakes > 0) {
+            air = clamp(in.right, 0, 1) - clamp(in.left, 0, 1);
+            rate += air * can.air_brakes * clamp(abs(ahead) / 20, 0, 1);
+        }
+        if (!on_ground) rate *= can.air_steer;
+        if (can.assist > 0 && world.road != null && on_ground && !drifting && abs(want) < 0.5) {
+            vec3.Vec3 way = level(world.road(pos));
+            if (way.length2() > 0 && ahead > 1) {
+                float off = wrap(yaw_of(way) - yaw, -PI, PI);
+                // against the road means that it wants to
+                if (abs(off) < 1.3) rate -= clamp(off * 2, -1, 1) * can.assist * (1 - abs(want) * 2);
+            }
+        }
+        yaw = wrap(yaw - rate * dt, -PI, PI);
+        // the speed stays where it was going, and the grip brings it round
+        split();
+
+        float pulled = ahead;
+        if (on_ground) {
+            pedals(in, top, dt);
+            if (can.grip <= 0) {
+                // on rails: nothing of the speed is lost in a bend
+                ahead = (ahead < 0 ? -1.0 : 1.0) * sqrt(ahead * ahead + slip * slip);
+                slip = 0;
+            } else {
+                float grip = drifting ? can.drift : can.grip;
+                if (can.hand_brake > 0 && in.hand_brake) grip = min(grip, 1.8);
+                float lost = slip;
+                slip *= exp(-grip * dt);
+                // most of what it loses sideways pushes it on
+                float back = (lost * lost - slip * slip) * 0.7;
+                if (ahead > 1) ahead = min(sqrt(ahead * ahead + back), max(ahead, top));
+            }
+        }
+        vel = vec3.from_angles(yaw, 0).scale(ahead).along(right_of(yaw), slip);
+
+        go(in, dt);
+        springs((ahead - pulled) / dt, rate * ahead + air * 6, dt);
+        gears(in, dt);
+    }
+
+    float top_speed(Wheel in, float dt) {
+        float top = can.top;
+        if (can.rough > 0 && world.rough != null && on_ground) top *= lerp(1, can.rough, clamp(world.rough(pos), 0, 1));
+        if (can.draft > 0) top *= 1 + can.draft * drafting;
+
+        bool was = boosting;
+        if (!in.turbo) spent = false;
+        boosting = can.turbo > 0 && in.turbo && in.gas > 0 && energy > 0 && !spent;
+        if (boosting) top += can.turbo;
+        if (boosting && !was) say(.Boost);
+        if (can.turbo_time > 0) {
+            if (boosting) {
+                energy = max(energy - dt / can.turbo_time, 0);
+                if (energy == 0) { spent = true; say(.Empty); }
+            } else {
+                energy = min(energy + dt / max(can.turbo_back, 0.01), 1);
+            }
+        }
+        extra = max(extra - can.drift_boost * 0.7 * dt, 0);
+        return top + extra;
+    }
+
+    void pedals(Wheel in, float top, float dt) {
+        float gas = clamp(in.gas, 0, 1);
+        float brake = clamp(in.brake, 0, 1);
+        if (ahead <= top) {
+            // less and less towards the top speed
+            float left = 1 - max(ahead, 0) / top;
+            float power = can.accel * (boosting || extra > 0 ? 2.2 : 1.0);
+            if (shift > 0) power *= 0.3;
+            ahead = min(ahead + gas * power * min(left * 2.5, 1) * dt, max(top, ahead));
+        } else {
+            ahead = max(ahead - max(can.coast, can.accel * 0.8) * dt, top);
+        }
+        if (brake > 0) {
+            if (ahead > 0.1) ahead = max(ahead - brake * can.brake * dt, 0);
+            else if (gas == 0) ahead = max(ahead - brake * can.accel * 0.7 * dt, -can.reverse);
+        }
+        if (gas == 0 && can.coast > 0 && brake == 0) ahead = toward(ahead, 0, can.coast * dt);
+        if (gas > 0 && ahead < 0) ahead = min(ahead + can.brake * gas * dt, 0.1);
+        if (can.hand_brake > 0 && in.hand_brake) ahead = toward(ahead, 0, can.hand_brake * dt);
+        if (can.air_brakes > 0) ahead = toward(ahead, 0, (in.left + in.right) * can.accel * 0.5 * clamp(ahead / 40, 0, 1) * dt);
+    }
+
+    // The hand brake in a bend starts one, and letting it go ends it with a push.
+    void drift(Wheel in, float want, float dt) {
+        if (can.drift <= 0) { drifting = false; charge = 0; return; }
+        if (!drifting) {
+            if (in.hand_brake && on_ground && abs(want) > 0.3 && ahead > can.top * 0.25) {
+                drifting = true;
+                drift_way = want > 0 ? 1.0 : -1.0;
+                charge = 0;
+                say(.Drift);
+            }
+            return;
+        }
+        if (on_ground && can.drift_time > 0) charge = min(charge + dt / can.drift_time, 1);
+        if (in.hand_brake && ahead > can.top * 0.18) return;
+        drifting = false;
+        if (charge >= 1 && can.drift_boost > 0) {
+            extra = can.drift_boost;
+            ahead += can.drift_boost * 0.5;
+            say(.DriftBoost);
+        }
+        charge = 0;
+    }
+
+    void go(Wheel in, float dt) {
+        bool jumps = can.jump > 0 && in.jump && !had_jump && on_ground && can.gravity > 0;
+        had_jump = in.jump;
+        scraping = max(scraping - dt, 0);
+        if (jumps) { climb = can.jump; on_ground = false; say(.Jump); }
+
+        vec3.Vec3 from = pos;
+        if (world.ground != null) {
+            pos = pos.along(vel, dt);
+            if (world.move != null && walls) {
+                Moved m = world.move(from.along(vec3.up(), 0.3), vel, can.radius, can.radius * 2, dt, 0.3);
+                if (m.wall) { pos.x = m.pos.x; pos.z = m.pos.z; hit(m.normal, dt); }
+            }
+            float g = world.ground(pos.x, pos.z);
+            if (on_ground) {
+                float rises = (g - from.y) / dt;
+                // over a crest it flies on, if the ground falls away faster than it does
+                if (can.gravity > 0 && rises < climb - can.gravity * dt - 1.5) {
+                    on_ground = false;
+                    climb -= can.gravity * dt;
+                    pos.y = from.y + climb * dt;
+                    say(.TakeOff, max(climb, 0));
+                } else {
+                    climb = rises;
+                    pos.y = g;
+                }
+            } else {
+                climb -= can.gravity * dt;
+                pos.y = from.y + climb * dt;
+            }
+            if (!on_ground && pos.y <= g) {
+                pos.y = g;
+                touch_down(-climb);
+                climb = 0;
+            }
+            vec3.Vec3 want = on_ground ? slope_at(world, pos.x, pos.z) : vec3.up();
+            up = vec3.lerp(up, want, 1 - exp(-(on_ground ? 14.0 : 1.5) * dt)).normalized();
+        } else {
+            climb = on_ground ? -can.gravity * dt : climb - can.gravity * dt;
+            Moved m = world.move(pos, vec3.of(vel.x, climb, vel.z), can.radius, can.radius * 2, dt, 0.3);
+            pos = m.pos;
+            if (m.wall) hit(m.normal, dt);
+            bool was = on_ground;
+            on_ground = (m.ground && climb <= 0) || can.gravity <= 0;
+            if (on_ground && !was) touch_down(-climb);
+            if (on_ground) climb = 0;
+            if (m.ground && m.normal.y > 0.5) up = vec3.lerp(up, m.normal, 1 - exp(-14 * dt)).normalized();
+        }
+        vel.y = climb;
+    }
+    bool walls;                 // with both `ground` and `move` in the world: `move` is asked for walls
+
+    void touch_down(float falling) {
+        on_ground = true;
+        say(.Land, falling);
+        if (can.springs > 0) dip_v -= min(falling, 12) * 0.5;
+    }
+
+    void hit(vec3.Vec3 normal, float dt) {
+        vec3.Vec3 n = level(normal).normalized();
+        float into = -vel.dot(n);
+        if (into <= 0) return;
+        // scraping along it is one bump, not one every step
+        bool first = scraping <= 0;
+        scraping = 0.25;
+        if (first && into > 1) say(into > can.top * 0.3 ? What.Crash : What.Bump, into);
+        vel = level(vel).along(n, into * (1 + (first ? can.bounce : 0.0))).scale(first ? 1 - clamp(into / can.top, 0, 1) * 0.3 : 1 - 0.4 * dt);
+        // and the nose comes round along it, unless it went in head first
+        vec3.Vec3 nose = vec3.from_angles(yaw, 0);
+        vec3.Vec3 along = nose.reject(n);
+        if (along.length() > 0.5) yaw = wrap(yaw + clamp(wrap(yaw_of(along) - yaw, -PI, PI), -3 * dt, 3 * dt), -PI, PI);
+        split();
+    }
+
+    void springs(float pull, float side, float dt) {
+        if (can.springs <= 0) { dip = 0; lean = 0; squat = 0; return; }
+        float k = can.springs;
+        float soft = 2 * sqrt(k) * 0.45;                    // bounces about twice
+        dip_v += (-k * dip - soft * dip_v) * dt;
+        dip = clamp(dip + dip_v * dt, -0.35, 0.35);
+        float lean_to = clamp(side * 0.0022, -0.16, 0.16);
+        lean_v += (k * (lean_to - lean) - soft * lean_v) * dt;
+        lean += lean_v * dt;
+        float squat_to = on_ground ? clamp(pull * 0.0025, -0.09, 0.07) : clamp(climb * 0.012, -0.3, 0.3);
+        squat_v += (k * (squat_to - squat) - soft * squat_v) * dt;
+        squat += squat_v * dt;
+    }
+
+    void gears(Wheel in, float dt) {
+        shift = max(shift - dt, 0);
+        if (can.gears <= 0) {
+            gear = 0;
+            revs = clamp(abs(ahead) / can.top, 0, 1);
+            return;
+        }
+        float each = can.top / float(can.gears);
+        float now = max(abs(ahead), 0);
+        // up a little later than down, or it would change all the time
+        if (gear < can.gears && now > each * float(gear) * 0.98) change(1);
+        else if (gear > 1 && now < each * float(gear - 1) * 0.86) change(-1);
+        float low = each * float(gear - 1) * 0.6;
+        float want = clamp((now - low) / (each * float(gear) - low), 0, 1);
+        if (!on_ground && in.gas > 0) want = 1;
+        revs = math.damp(revs, want, 12, dt);
+    }
+    void change(int by) {
+        gear += by;
+        if (by > 0) shift = 0.12;
+        say(.Gear, float(gear));
+    }
+}
+
+Racer racer(Racing can, World world, vec3.Vec3 pos, float yaw = 0) {
+    Racer r = Racer{.can = can, .world = world};
+    r.put(pos, yaw);
+    return r;
+}

@@ -1,6 +1,6 @@
 # HOWTO — Cameras
 
-`std:camera3d` has the cameras that 3D games need: first person, third person, racing, flying, orbit, isometric and more. Every call is in [API — `std:camera3d`](../API/std.md#stdcamera3d). `examples/3d/cameras.loki` shows each one under a key of its own; `examples/speed` and `examples/noise_fly` are games built on it.
+`std:camera3d` has the cameras that 3D games need: first person, third person, racing, flying, orbit, isometric and more. Every call is in [API — `std:camera3d`](../API/std.md#stdcamera3d). `examples/3d/cameras.loki` shows each one under a key of its own; `examples/speed` and `examples/noise_fly` are games built on it. [HOWTO — movement](movement.md) has the players that go with it.
 
 There are two parts:
 

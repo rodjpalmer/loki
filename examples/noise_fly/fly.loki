@@ -17,6 +17,7 @@
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
 //   - Multi-layer clouds, a painted sky, night starfield & sun/moon
 //   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
+//   - Barrel rolls (Q and E), a boost, a brake and an autopilot (std:player3d)
 //   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
 //   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
 //   - Topographic radar minimap + live loki:ui tuning drawer (O)
@@ -35,6 +36,7 @@ import "loki:math";
 import "loki:sys";
 import "std:vec3";
 import "std:camera3d";
+import "std:player3d";
 import "terrain";
 import "look";
 import "sets";
@@ -60,10 +62,14 @@ Event        ev = {};
 // Aircraft / camera state
 float clock     = 0.0;
 float yaw       = 0.35;
-float yaw_vel   = 0.0;
+// How it flies: std:player3d. The autopilot steers it too, but keeps the height itself.
+player3d.Pilot craft = player3d.pilot(player3d.basic_flight() with {
+    speed = 38, turn = 1.48, climb = 1.18, respond = 5, pitch_max = 0.78, auto_level = 0.32, bank = 0.68,
+    accel = 3.8, brake = 0.02, boost = 50, ceiling = 118, spin_time = 0.75, spin_shift = 9,
+}, player3d.World{}, vec3.of(0, 30, 0));
+int spin_key    = 0;        // -1 or 1: a barrel roll, once
 float pitch     = -0.06;
-float pitch_vel = 0.0;
-float bank      = 0.0;
+float bank      = 0.0;      // with a barrel roll in it: draw_glider wants radians
 float speed     = 38.0;
 float px        = 0.0;
 float py        = 30.0;
@@ -279,8 +285,6 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     crash_y     = py;
     crash_z     = pz;
     speed       = 0.0;
-    yaw_vel     = 0.0;
-    pitch_vel   = 0.0;
     st.show_panel = false;
 
     final_score = glider.ring_score + int(dist_flown * 0.25);
@@ -341,10 +345,11 @@ void restart_flight() {
     py        = safe_y;
     prev_py   = py;
     pitch     = 0.0;
-    pitch_vel = 0.0;
-    yaw_vel   = 0.0;
     bank      = 0.0;
     speed     = st.cruise_speed;
+    craft.can.speed = speed;
+    craft.put(vec3.of(px, py, pz), -yaw);
+    spin_key = 0;
     fov_cur   = 68.0;
     force_map = true;
     st.autopilot = false;
@@ -868,6 +873,8 @@ bool frame(float dt) {
                     case .H:      st.show_hud  = !st.show_hud;
                     case .O:      st.show_panel = !st.show_panel;
                     case .U:      st.autopilot = !st.autopilot;
+                    case .Q:      spin_key = -1;
+                    case .E:      spin_key = 1;
                     case .Tab:    st.chase_cam = !st.chase_cam;
                     case .R:
                         glider.rings_enabled = !glider.rings_enabled;
@@ -971,16 +978,18 @@ bool frame(float dt) {
                 target_yaw_vel = sin(clock * 0.17) * 0.24;
             }
         }
-        yaw_vel += (target_yaw_vel - yaw_vel) * clamp(step_dt * 4.8, 0.0, 1.0);
-        yaw += yaw_vel * step_dt;
-
-        float target_bank = clamp(yaw_vel * 0.48, -0.68, 0.68);
-        bank += (target_bank - bank) * clamp(step_dt * 5.2, 0.0, 1.0);
-
-        float target_speed = st.cruise_speed + glider.boost_burst * 24.0;
-        if (boost) target_speed = BOOST_SPEED + glider.boost_burst * 16.0;
-        if (brake) target_speed = 0.0;
-        speed += (target_speed - speed) * clamp(step_dt * 3.8, 0.0, 1.0);
+        craft.can.speed = st.cruise_speed + glider.boost_burst * 24.0;
+        craft.can.boost = BOOST_SPEED + glider.boost_burst * 16.0 - craft.can.speed;
+        craft.pos = vec3.of(px, py, pz);        // the autopilot or a new world may have moved it
+        craft.yaw = -yaw;
+        craft.pitch = pitch;
+        craft.update(player3d.Stick{
+            .turn = target_yaw_vel / 1.48, .climb = st.autopilot ? 0.0 : pitch_in, .boost = boost, .brake = brake, .spin = spin_key,
+        }, step_dt);
+        spin_key = 0;
+        yaw   = -craft.yaw;
+        bank  = craft.roll;
+        speed = craft.speed;
 
         boost_ratio = clamp((speed - st.cruise_speed) / max(BOOST_SPEED - st.cruise_speed, 1.0), 0.0, 1.0);
         float target_fov  = 68.0 + boost_ratio * 15.0;
@@ -1025,20 +1034,9 @@ bool frame(float dt) {
             pz += vz * step_dt;
             py += dy * clamp(step_dt * 2.5, 0.0, 1.0);
         } else {
-            float target_pv = pitch_in * 1.18;
-            pitch_vel += (target_pv - pitch_vel) * clamp(step_dt * 6.0, 0.0, 1.0);
-            if (abs(pitch_in) < 0.05) {
-                pitch *= (1.0 - clamp(step_dt * 0.32, 0.0, 1.0));
-            }
-            pitch = clamp(pitch + pitch_vel * step_dt, -0.78, 0.78);
-
-            float cp = cos(pitch);
-            vx = fwd_x * cp * speed;
-            vy = sin(pitch) * speed;
-            vz = fwd_z * cp * speed;
-            px += vx * step_dt;
-            pz += vz * step_dt;
-            py = min(py + vy * step_dt, 118.0);
+            pitch = craft.pitch;
+            vx = craft.vel.x; vy = craft.vel.y; vz = craft.vel.z;
+            px = craft.pos.x; py = craft.pos.y; pz = craft.pos.z;
         }
 
         float step_dx = px - old_px;
@@ -1100,8 +1098,8 @@ bool frame(float dt) {
         shot.fov = 68.0;
     } else {
         vec3.Vec3 at = vec3.of(px, py, pz);
-        shot = st.chase_cam ? camera3d.flight(at, ahead, bank, 10.5 + boost_ratio * 2.2, 2.9 - pitch * 1.4)
-                            : camera3d.cockpit(at, ahead, bank);
+        shot = st.chase_cam ? camera3d.flight(at, ahead, craft.bank * 0.68, 10.5 + boost_ratio * 2.2, 2.9 - pitch * 1.4)
+                            : camera3d.cockpit(at, ahead, craft.bank * 0.68);
         shot.fov = fov_cur;
     }
     shot.far = 480.0;

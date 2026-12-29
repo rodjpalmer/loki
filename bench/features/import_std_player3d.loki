@@ -1,0 +1,27 @@
+// Modules: 3D movement: `std:player3d`, on foot, flying and racing
+import "std:vec3";
+import "std:player3d";
+int probe() {
+    float dt = 1.0 / 60;
+    player3d.World sea = player3d.flat(-5);
+    sea.water = fn(vec3.Vec3 p) -> float { return p.x > 50 ? 0.0 : player3d.NOWHERE; };
+    player3d.Walker w = player3d.walker(player3d.first_person(), sea, vec3.of(0, -5, 0));
+    for (int i = 0; i < 60; i++) w.update(player3d.Walk{.ahead = 1}, dt);
+    if (w.pos.z > -4 || w.gait != .Ground) return 1;
+    w.update(player3d.Walk{.jump = true}, dt);
+    if (!w.heard(.Jump)) return 2;
+    w.put(vec3.of(60, -3, 0));
+    for (int i = 0; i < 60; i++) w.update(player3d.Walk{}, dt);
+    if (w.gait != .Swim) return 3;
+    w = player3d.walker(player3d.basic_walk(), sea, vec3.of(0, -5, 0));
+    w.update(player3d.Walk{.jump = true}, dt);
+    if (w.heard(.Jump)) return 4;
+    player3d.Pilot p = player3d.pilot(player3d.full_flight(), sea, vec3.of(0, 50, 0));
+    for (int i = 0; i < 60; i++) p.update(player3d.Stick{.turn = -1}, dt);
+    if (p.yaw < 0.5 || p.bank > -0.5) return 5;
+    player3d.Racer r = player3d.racer(player3d.full_race(), player3d.flat(), vec3.zero());
+    for (int i = 0; i < 120; i++) r.update(player3d.Wheel{.gas = 1}, dt);
+    return r.ahead > 20 && r.gear > 1 ? 0 : 6;
+}
+
+int main() { return probe(); }
