@@ -44,7 +44,7 @@ These don't wait. They return an id, and the choice arrives later as a `Dialog` 
 | `void set_window_position(int x, int y)`, `void center_window()` | |
 | `void set_resizable(bool on)`, `void maximize()` | |
 | `void set_opacity(float opacity)` | 0..1 |
-| `bool set_icon(string image_path)` | |
+| `void! set_icon(string image_path)` | |
 | `int pixel_width()`, `int pixel_height()` | more than `window_width()` on high-DPI screens |
 
 ## Display
@@ -61,7 +61,7 @@ The one the window is on.
 
 | Signature | Notes |
 |---|---|
-| `bool open_url(string url)` | in the default browser |
+| `void! open_url(string url)` | in the default browser |
 | `string platform()` | `"Windows"`, `"macOS"`, `"Linux"` |
 | `string locale()` | `"en_AU"`, `"fr"`; `""` if unknown |
 | `int battery()` | percent, -1 if unknown or there is none |

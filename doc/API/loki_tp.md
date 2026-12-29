@@ -66,7 +66,7 @@ Native functions of modules are written for the VM's values. A program that call
 
 Each call converts the arguments, with all they refer to, and copies back what the function changed. That is slower than the call in the VM for large data, so pass a `binary` rather than a big `T[]` of objects in hot loops. `loki:io`, `loki:sys`, `time`, `sleep`, the math and the text functions need none of this.
 
-Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries next to them (Windows) or installed, like `loki`. `loki-tp` itself does too, as it knows those modules. A `-O3` build with modules takes some 15 seconds; use `-O1` while trying things (about 3).
+Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries next to them (Windows) or installed, like `loki`. On Linux and macOS `loki-tp` itself does too, as it knows those modules; on Windows it runs without them. A `-O3` build with modules takes some 15 seconds; use `-O1` while trying things (about 3).
 
 ---
 

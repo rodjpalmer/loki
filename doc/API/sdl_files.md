@@ -22,5 +22,5 @@ Call these with the module's name in front: `try files.read_text("a.txt")`. Path
 | `void! remove(string path)` | a file, or an empty folder |
 | `void! rename(string from, string to)` | |
 | `void! copy(string from, string to)` | |
-| `string save_dir(string org, string app)` | this user's folder for saves and settings; ends with a separator |
+| `string! save_dir(string org, string app)` | this user's folder for saves and settings; ends with a separator |
 | `string base_dir()` | the folder the program runs from; ends with a separator |

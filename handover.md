@@ -4,7 +4,7 @@ What Loki is, how it is built, and what to know before changing it. What is left
 
 ## Overview and how to resume
 
-Loki is a small, statically typed scripting language with C syntax, written in Odin: about 53,000 lines of Odin and 12,000 of Loki. It has a bytecode VM with an x86-64 numeric JIT, SDL3 libraries for games (2D, 3D, input, sound), a synthesizer, a widget library, and headless libraries for files, networking, data and terminals. Scripts run in `loki`, are bundled into an executable by `loki-c`, or are translated to Odin and compiled by `loki-tp`.
+Loki is a small, statically typed scripting language with C syntax, written in Odin: about 70,000 lines of Odin and 28,000 of Loki, tests and examples included. It has a bytecode VM with an x86-64 numeric JIT, SDL3 libraries for games (2D, 3D, input, sound), a synthesizer, a widget library, and headless libraries for files, networking, data and terminals. Scripts run in `loki`, are made into an executable by `loki-c` (bundled, or as machine code), or are translated to Odin and compiled by `loki-tp`.
 
 1. Read this file and [README.md](README.md), the reference for users. The pages in `doc/API/` cover each module.
 2. Odin is on the PATH. `build.bat` (or `build.sh`) builds everything into `bin/`. To leave that alone, build elsewhere: `odin build tools/loki -o:speed -out:<dir>\loki.exe` (about half a minute). A `loki.exe` built that way needs `bin` on the PATH for the SDL3 DLLs, even for scripts that don't use SDL3: only `build.bat` passes the linker flags that load them late.
@@ -33,7 +33,7 @@ loki/                  package loki: the language
   query_compile.odin   query pipeline & QExpr compiler (slices + SQL/columnar backends)
   jit.odin             automatic x86-64 numeric VM JIT compiler (see doc/JIT.md)
   infer.odin           what can be reached, and the type of every stack slot: for loki-tp and loki-c -native
-  native.odin          loki-c -native: any program to x86-64; native_run.odin, native_amd64.odin: its runtime
+  native.odin          loki-c -native: any program to x86-64; native_run.odin, native_amd64.odin: its runtime (native_other.odin: other CPUs)
   native_image.odin    a compiled Program as bytes, and back (vm_native_image, vm_load_native)
   vm.odin              stack VM, full stack tracebacks, format, assert, sort, queries
   value.odin           values, refcounting, cycle collector, formatting
@@ -70,6 +70,7 @@ loki/                  package loki: the language
     fs.odin zip.odin
   net/                 package loki_net: loki:net (TCP+TLS 1.3), loki:http (+WebSockets), loki:nats, loki:redis, loki:mqtt
     net.odin net_windows.odin net_posix.odin http.odin nats.odin redis.odin mqtt.odin
+    tls.odin stream.odin (what loki_postgres uses)
   modules/             package loki_modules: registers everything below for the runner and loki-c, SDL3 as an extension; the frame clock
     modules.odin clock.odin vm.odin
   repl/repl.odin       package loki_repl: interactive Python-style REPL (hot-reload backed)
@@ -104,13 +105,13 @@ bench/                 everything that checks or measures; __main__.py is the en
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
-examples/              demo, hello, sdl, loderunner, 3d, synth, ui, asm, noise_fly, speed, daft, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
+examples/              demo, hello, sdl, loderunner, 3d, csg, shiny, effects, synth, ui, asm, noise_fly, speed, daft, files, saving, types, chat, cli, data, mqtt_data, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md workflow.md
 ```
 
-Largest files, in lines: `compiler.odin` (4,500), `data/column.odin` (2,130), `audio/synth.odin` (1,960), `parser.odin` (1,850), `vm.odin` (1,770), `value.odin` (1,480), `data/sqlite.odin` (1,360), `api.odin` (1,350), `serial.odin` (1,260), `query_compile.odin` (1,050), `sdl3/gpu.odin` (990).
+Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,100), `jit.odin` (2,250), `data/column.odin` (2,150), `vm.odin` (2,000), `native.odin` (1,950), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `sdl3/g3d.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
 
 ## The language
 
@@ -221,7 +222,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 ## SDL3 library (loki/sdl3)
 
-`loki_sdl3.register(vm)` adds a global 2D API plus seven in-memory modules; it’s built on Odin’s `vendor:sdl3`, `vendor:sdl3/image` and `vendor:sdl3/ttf` (SDL 3.4). Each file holds its module’s Loki declarations (a backtick string) next to the natives that implement them; natives for module `x` are bound as `"x.name"`.
+`loki_sdl3.register(vm)` adds a global 2D API plus nine in-memory modules; it’s built on Odin’s `vendor:sdl3`, `vendor:sdl3/image` and `vendor:sdl3/ttf` (SDL 3.4). Each file holds its module’s Loki declarations (a backtick string) next to the natives that implement them; natives for module `x` are bound as `"x.name"`.
 
 | File | Script API | Notes |
 | --- | --- | --- |
@@ -242,7 +243,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 **g3d conventions.** Right-handed, y up, camera looks down −z, depth 0..1, column-major matrices, triangles counter-clockwise in front (cull back). Angles in degrees; the front of a Transform is −z, and `facing` finds the angles for a direction. Zero struct fields mean defaults (fov 60, near 0.1, far 1000, scale 1, alpha 0 = opaque). Built-in mesh vertex: 12 floats (pos3, normal3, uv2, rgba4). Uniforms: vertex set 1 `Object{mvp, model, normal}`; fragment set 3 binding 0 `Scene` (sun, ambient, camera, fog, 8 point lights; 368 bytes std140), binding 1 `Material{color, params}`; sampler set 2 binding 0. Pipelines: solid, alpha (no depth write), wireframe, lines. Lines collect during the pass and draw at `end` via `g3d_flush`.
 
-**Effects in 3D.** Nothing changes for a game that doesn't use them: `draw_mesh` asks `surface_of` whether a material has a normal map, a glow map, `glow` or `reflect`; only then it takes the `surface_*` pipelines (same `mesh.vert`, `surface.frag` with 5 samplers and a third uniform buffer, `Surface_UBO`), made at first use. The light in `surface.frag` is that of `mesh.frag`: change both. Normal maps need no tangents (they come from the derivatives of place and uv). `begin_mirror` reflects the view about the plane, mirrors the projection in x so that the winding stays (the shader samples with x turned), and puts the near plane on the mirror, with pipelines that clip there (`g3d.cuts`; SDL's default flattens what is in front of the near plane onto it) (Lengyel's oblique projection, for depth 0..1). `effects.odin`: `particles.vert` computes every particle from its instance number and the time, with no buffers; drift is reduced to 0..4 boxes in f64, as speeds are quarters. `apply` keeps an output target and six bloom targets for each target it is given (`effects.posts`, by the target's texture id), freed with it by `effects_forget`. Shadows: `shadow_target` is a target whose depth can be sampled (`Target_Data.shadow`); `begin_shadow` opens a pass in it with an orthographic view along the sun, moved in whole pixels so that edges don't crawl, and keeps the matrix in the target. In that pass (`g3d.casting`) `draw_mesh` uses only the solid pipeline and skips what is see-through. `shadows` sends all lit materials of a pass through `surface.frag`, which compares 12 turned samples of 4 pixels each, along the plane of the surface (so that slopes don't shade themselves). One map, no cascades: a large world has shadows only near the camera. Proposed next: cascades, and lamps that cast shadows.
+**Effects in 3D.** Nothing changes for a game that doesn't use them: `draw_mesh` asks `surface_of` whether a material has a normal map, a glow map, `glow` or `reflect`; only then it takes the `surface_*` pipelines (same `mesh.vert`, `surface.frag` with 6 samplers and a third uniform buffer, `Surface_UBO`), made at first use. The light in `surface.frag` is that of `mesh.frag`: change both. Normal maps need no tangents (they come from the derivatives of place and uv). `begin_mirror` reflects the view about the plane, mirrors the projection in x so that the winding stays (the shader samples with x turned), and puts the near plane on the mirror, with pipelines that clip there (`g3d.cuts`; SDL's default flattens what is in front of the near plane onto it) (Lengyel's oblique projection, for depth 0..1). `effects.odin`: `particles.vert` computes every particle from its instance number and the time, with no buffers; drift is reduced to 0..4 boxes in f64, as speeds are quarters. `apply` keeps an output target and six bloom targets for each target it is given (`effects.posts`, by the target's texture id), freed with it by `effects_forget`. Shadows: `shadow_target` is a target whose depth can be sampled (`Target_Data.shadow`); `begin_shadow` opens a pass in it with an orthographic view along the sun, moved in whole pixels so that edges don't crawl, and keeps the matrix in the target. In that pass (`g3d.casting`) `draw_mesh` uses only the solid pipeline and skips what is see-through. `shadows` sends all lit materials of a pass through `surface.frag`, which compares 12 turned samples of 4 pixels each, along the plane of the surface (so that slopes don't shade themselves). One map, no cascades: a large world has shadows only near the camera. Proposed next: cascades, and lamps that cast shadows.
 
 **Teardown order** (`close_window`): end any pass, `g3d_release`, `effects_release`, free targets (destroying their wrapper textures), pipelines, buffers, shaders, samplers; then all remaining textures; then text engine, renderer, GPU device, window.
 
@@ -338,7 +339,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Solids** (`loki:csg`): a boolean makes a BSP tree of each solid, which is a flat array and only answers "inside or outside" (no depth limit: a ball gives a chain as long as it has faces). `sift` cuts the faces of one by the tree of the other, with a `Rule` for faces in the same plane. A face of which all pieces survive comes back whole, and `join` merges neighbours in one plane if material, colour, normals and texture mapping agree and the result is convex. This removes corners that neighbours may still have, so `seal` puts them back when a mesh or file is made; `triangulate` then avoids flat triangles. `Solid_Data.boxes` is a tree of boxes for collision, made on first use. Solids and maps stay at one place in memory and belong to the thread that made them (`same_thread`), so spawned functions can make their own. `bench/tests/csg.loki` checks volume, closedness, triangle counts and collision; `bench/tests/csg_map.loki` checks the files it writes and `.map` files: loading, stairs, triggers.
 
-**VS Code extension** (`tools/vscode-loki`, version 0.4.4; `build-vsix.ps1` makes `loki-language-0.4.4.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.2.vsix`.
+**VS Code extension** (`tools/vscode-loki`, version 0.4.4; `build-vsix.ps1` makes `loki-language-0.4.4.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.4.vsix`.
 
 **Shaders** (`tools/shaders`): `compile.bat` / `compile.sh` compile every `.vert`/`.frag` in a folder with `glslc` or `glslangValidator` (Vulkan SDK). SDL SPIR-V binding rules: vertex samplers set 0, vertex uniforms set 1, fragment samplers set 2, fragment uniforms set 3; entry point `main`.
 
@@ -351,6 +352,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `sdl/game.loki` | runner or `odin run examples/sdl` | dodge game, 2D, with planets and a night sky from recipes |
 | `loderunner/` | runner | 3 levels, each with its own walls and backdrop (`dress`), digging, guards, `tuning()`, uses `std:strings` |
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |
+| `csg/arena.loki` | runner | a `.map` level to walk through (`move_and_slide`, stairs, a jump pad), and a monument made with `loki:csg` that `E` exports |
 | `shiny/shiny.loki` | runner | gallery of `std:shiny`: pictures, a repeated tile, an endless plane in chunks |
 | `effects/effects.loki` | runner | a street at night with every effect of `g3d` materials and `sdl:effects`, and a key to switch each off |
 | `speed/speed.loki` | runner | anti-gravity racer: `track` (std:spline), effects (`scene.fancy`, key G: normal maps, reflections of a painted sky, shadows, GPU sparks, bloom), `race` (the simulation in track space, fixed 120 Hz steps, with `test` blocks that run whole races), `scene`, `hud`, `sound` (a turbine and wind that follow the ship through `throttle`, the nearest rival with a flanger, weapons; has tests), `band` (two tunes of 64 bars in `std:score`, one a race, on tracks `MUSIC` up; a bus ducked by the BOOM track and muffled in a pause) |
@@ -376,7 +378,7 @@ The compiler can't see a mismatch between an `extern` declaration in a module's 
 
 **Known risks, most likely first:**
 
-1. 3D on a real GPU: wrapping target textures with `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` (STATIC access, ABGR8888), and submission ordering between pass command buffers and the GPU renderer. Winding: if meshes look inside out, flip `front_face` in `gpu.odin` `pipeline_variant`.
+1. 3D on other GPUs and drivers (it works on Windows with an AMD Radeon): wrapping target textures with `SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER` (STATIC access, ABGR8888), and submission ordering between pass command buffers and the GPU renderer. Winding: if meshes look inside out, flip `front_face` in `gpu.odin` `pipeline_variant`.
 2. `loki:audio` and the runner clock: verified offline DSP rendering & compilation; live playback feel still worth a quick listen, as are the levels of the new instruments in `noise_fly`, `daft` and `speed`: and their new music: they were set by measuring.
 3. Audio: `audio_update` only runs on `poll_event`/`present`; a script that never calls either never recycles voices.
 4. `vm_new_slice` returns null when the program has no slice type of that element; natives returning `float[]`/`string[]` rely on the module declaring one.

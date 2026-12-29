@@ -82,7 +82,7 @@ uv run --python 3.15 --no-project bench/features.py maps sort    # just these; w
 uv run --python 3.15 --no-project bench/features.py --accept     # something got worse, and is meant to
 ```
 
-Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
+Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
 
 **Features** are the small programs in `features/`. To add one, put `name.loki` there:
 

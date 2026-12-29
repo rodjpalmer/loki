@@ -34,7 +34,8 @@
   - `loki -test script.loki` (run all `test "name" { ... }` blocks)
   - `loki script.loki [-- args...]` (run script or interactive SDL3/3D/UI app)
   - `loki -bastion:root=DIR script.loki` (sandboxed execution)
-  - `loki-tp script.loki -out:app.exe` (transpile to native binary via Odin)
+  - `loki-c script.loki -o app.exe` (standalone executable; `-native` for machine code)
+  - `loki-tp script.loki -o app.exe` (transpile to native binary via Odin)
 
 ---
 
@@ -261,7 +262,7 @@ Import with `import "collection:module";` (call via `module.func(...)`, or alias
 - `std:strings` — `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after`
 - `std:slices` — `index_of`, `contains`, `find`, `any`, `all`, `min_by`, `max_by`, `copy`, `concat`, `reversed`, `chunks`, `shuffled`
 - `std:path` — `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `parts`, `is_absolute`, `relative`, `is_inside`
-- `std:set` (`Set<T>`), `std:queue` (`Queue<T>`, `PriorityQueue<T>`), `std:signal` (`Signal<T>`), `std:vec2`, `std:vec3`, `std:spline`, `std:shiny`, `std:timer`
+- `std:set` (`Set<T>`), `std:queue` (`Queue<T>`, `PriorityQueue<T>`), `std:signal` (`Signal<T>`), `std:vec2`, `std:vec3`, `std:spline`, `std:shiny` (recipes for `loki:texture`), `std:score` (music as text for `loki:audio`), `std:timer`
 
 ### `loki:` Core & System Modules
 - `loki:fs` — `fs.local(path)` (`LocalPath!`), `fs.zip(path)` / `fs.zip_create(path)`; `Path` methods: `list(pattern)`, `mkdir(name)`, `rmdir(name)`, `create(name, mode)`, `open(mode)`; `File` methods: `read(n)`, `write(binary)`, `close()`, `delete()`. (`mode`: `"r"`, `"w"`, `"a"`)
@@ -269,13 +270,15 @@ Import with `import "collection:module";` (call via `module.func(...)`, or alias
 - `loki:json` — `json.encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))`, `json.write(io, v)`, `json.read(io, type_of(T))`
 - `loki:pack` — MessagePack binary serialization with the same API as `loki:json`
 - `loki:math` — OpenSimplex2/Worley noise (`noise2`, `fbm2`, `ridged2`, `billow2`, `warp2`, `worley2`, `tileable_fbm2`, `noise_grid2`), `math.ease(.QuadOut, t)`, seedable `math.rng(seed)` (`next_int`, `next_float`, `next_range`)
+- `loki:texture` — pictures from recipes, without image files: `texture.Recipe` of layers, ready-made ones in `std:shiny`; `sdl:textures` makes them drawable
+- `loki:csg` — solids: `csg.box`, `csg.sphere`, `csg.union`, `csg.difference`, `csg.to_mesh_data(s)` (for `g3d.mesh`), collision (`csg.raycast_solid`, `csg.slide_solid`), TrenchBroom levels (`csg.load_map(path)`)
 - `loki:stats` — numpy-like `float[]` stats (`mean`, `stddev`, `median`, `quantile`, `describe`, `histogram`, `corr`, `fit`, `cumsum`, `rolling_mean`, `zscores`, `linspace`)
 - `loki:data` — `data.open(path_or_memory)` (`DB!`: `create_table(name, type_of(T))`, `table(name, type_of(T))`, `exec(sql)`, `begin/commit/rollback`), `data.column_table(name, type_of(T))` / `load_column_table(path, type_of(T))`
 - `loki:time` — `time.now()`, `time.today()`, `time.date(y, m, d)`, `time.parse_date(iso)`, `time.from_seconds(s)`, `.format(...)`, `.to_iso()`
 - `loki:uuid` — `uuid.v4()`, `uuid.v7()`, `uuid.parse(s)`
 - `loki:encode` — `base64_encode/decode`, `hex_encode/decode`, `csv_parse/encode`, `ini_parse`, `crc32`, `sha256_hex`, `blake2b_hex`
 - `loki:compress` — `gzip_compress/decompress`, `lz4_compress/decompress`
-- `loki:regex` — `regex.compile(pat)` (`matches`, `find`, `find_all`, `replace`)
+- `loki:regex` — `regex.compile(pat)` (`is_match`, `find`, `find_all`, `replace`)
 - `loki:sys` — `sys.args()`, `sys.env(name)`, `sys.has_env(name)`, `sys.cwd()`, `sys.chdir(p)`, `sys.exec(cmd_slice)`, `sys.exit(code)`, `sys.stdin()/stdout()/stderr()`
 - `loki:argparse` — `argparse.parser(prog, desc, ver)` (`flag`, `option`, `int_option`, `positional`, `parse(sys.args())`)
 - `loki:term` — ANSI terminal colors, cursor, raw keys, alternate screen
@@ -289,7 +292,7 @@ Import with `import "collection:module";` (call via `module.func(...)`, or alias
 
 ### SDL3 Graphics & Input (`loki` runner)
 - **Built-in 2D globals (no import):** `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_width()`, `window_height()`, `poll_event(ev)`, `key_down(Key.A)`, `mouse_x()`, `mouse_y()`, `mouse_down(1)`, `set_color(r, g, b, a)`, `clear()`, `present()`, `fill_rect(x, y, w, h)`, `draw_rect(...)`, `fill_rounded_rect(...)`, `fill_circle(x, y, r)`, `draw_line(x1, y1, x2, y2)`, `draw_text(s, x, y)`, `load_font(path, pt)`, `draw_string(font, s, x, y)`, `load_texture(path)`, `draw_texture(tex, x, y, w, h)`, `create_canvas(w, h)`, `set_target(tex_or_null)`
-- **Modules:** `sdl:gpu` (`gpu.window_target(msaa)`), `sdl:g3d` (`g3d.Camera`, `g3d.Transform`, `g3d.material`, `g3d.box`/`sphere`/`plane`/`mesh`, `g3d.begin`/`sun`/`ambient`/`fog`/`draw`/`line`/`end`), `sdl:gamepad`, `sdl:input`, `sdl:audio`, `sdl:desktop`, `sdl:files`
+- **Modules:** `sdl:gpu` (`gpu.window_target(msaa)`), `sdl:g3d` (`g3d.Camera`, `g3d.Transform`, `g3d.material`, `g3d.box`/`sphere`/`plane`/`mesh`, `g3d.begin`/`sun`/`ambient`/`fog`/`draw`/`line`/`end`), `sdl:textures` (`textures.image`, `textures.tile`, `textures.maps`), `sdl:effects` (`effects.particles`, `effects.apply`), `sdl:gamepad`, `sdl:input`, `sdl:audio`, `sdl:desktop`, `sdl:files`
 
 ---
 

@@ -39,11 +39,11 @@ void update() {
 
 ## Status
 
-Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`.
+Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`, except `examples/demo`, which has a host of its own.
 
 Some parts are less proven:
 
-- **3D and live audio** (`examples/3d`, `examples/synth`) compile, but still need checking on real hardware.
+- **3D** runs on Windows with an AMD GPU; other GPUs, and loading glTF files, still need checking.
 - **Linux and macOS** have a build script, but the platform-specific code has been type-checked rather than run.
 
 ## Layout
@@ -84,7 +84,7 @@ loki/               the package (import it from your game)
   bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: strings, slices, path, set, queue, signal, vec2, vec3, spline, shiny, timer
+std/              the std collection: strings, slices, path, set, queue, signal, vec2, vec3, spline, shiny, score, timer
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -98,6 +98,7 @@ examples/types/   one save and load for every type, through type_of
 examples/cli/     argument parsing, colours and widgets in a terminal
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
+examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
 examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, shadows and bloom
@@ -616,7 +617,7 @@ loki.vm_add_collection(vm, "std", "std")          // Loki's own: std/strings, st
 loki.vm_add_collection(vm, "game", "assets/scripts/lib")
 ```
 
-`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `vec2` and `vec3` (vectors), `spline` (smooth curves and tracks), `shiny` (recipes for generated textures) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
+`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `slices` (find, any, all, reversed), `path` (paths as text), `set`, `queue` (also with priorities), `signal` (events), `vec2` and `vec3` (vectors), `spline` (smooth curves and tracks), `shiny` (recipes for generated textures), `score` (music as text) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
 
 ### Enums
 
@@ -1246,7 +1247,6 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:encode`](doc/API/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/compress.md) | LZ4, zlib and gzip |
 | [`loki:texture`](doc/API/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
-| [`loki:csg`](doc/API/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:stats`](doc/API/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:uuid`](doc/API/uuid.md) | UUIDs, version 4 and 7 |
 | [`loki:argparse`](doc/API/argparse.md) | command-line options, subcommands and `--help` |
@@ -1264,6 +1264,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [the bastion](doc/API/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
 | [`loki:term`](doc/API/term.md) | colours, keys, tables, progress bars and menus in a terminal |
 | [`loki:markdown`](doc/API/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
+| [`loki:csg`](doc/API/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
 | [`loki:ui`, `loki:ui_themes`](doc/API/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
 
