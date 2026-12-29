@@ -215,7 +215,7 @@ Up to 16 overlapping Hann-windowed stereo grains per voice over any loaded `audi
 
 ## Buses
 
-[`std:audio/mixer`](std.md#stdmixer) has the usual ones ready made: music, ambience, effects, loud things and menus.
+[`std:audio/mixer`](std.md#stdaudiomixer) has the usual ones ready made: music, ambience, effects, loud things and menus.
 
 A bus is a track that others play into. Whatever a track can do, it does for all of them: `channel_volume`, `fade_track`, `mute_track`, `solo_track`, `channel_pan`, `level`, `add_fx`, and being a `sidechain_track`. Their reverb goes with them, so a bus that is turned down or ducked leaves no reverb behind. A bus can play into another one.
 

@@ -135,7 +135,7 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 
 ### Many Copies
 
-One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:3d/groundcover`](std.md#stdgroundcover) grows meadows with it. How to use it: [HOWTO — grass, reeds and flowers](../HOWTO/groundcover.md#many-of-anything).
+One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:3d/groundcover`](std.md#std3dgroundcover) grows meadows with it. How to use it: [HOWTO — grass, reeds and flowers](../HOWTO/groundcover.md#many-of-anything).
 
 | Signature | Notes |
 |---|---|
@@ -149,7 +149,7 @@ One mesh, thousands of times, in one call: grass, stones, trees, a crowd. [`std:
 
 ### Water
 
-Waves, shallows, foam along the shore, rings, and the sky in it. [`std:3d/water`](std.md#stdwater) has lakes and seas ready made, and makes the meshes. How to use it: [HOWTO — water, snow and rain](../HOWTO/water-and-snow.md).
+Waves, shallows, foam along the shore, rings, and the sky in it. [`std:3d/water`](std.md#std3dwater) has lakes and seas ready made, and makes the meshes. How to use it: [HOWTO — water, snow and rain](../HOWTO/water-and-snow.md).
 
 | Signature | Notes |
 |---|---|
@@ -186,7 +186,7 @@ They lie on everything lit that is drawn after the call, until `end`, whatever i
 
 ### Sky
 
-A sky that is worked out for every pixel, with sun, moon, stars, clouds and lightning. [`std:3d/sky`](std.md#stdsky) fills it in for every hour and weather. How to use it: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md).
+A sky that is worked out for every pixel, with sun, moon, stars, clouds and lightning. [`std:3d/sky`](std.md#std3dsky) fills it in for every hour and weather. How to use it: [HOWTO — sky and weather](../HOWTO/sky-and-weather.md).
 
 | Signature | Notes |
 |---|---|

@@ -1,6 +1,6 @@
-// std:2d/actions with made-up keys and gamepads
+// std:actions with made-up keys and gamepads
 //   loki -test bench/tests/actions.loki
-import "std:2d/actions";
+import "std:actions";
 import "sdl:gamepad";
 
 class Hands { map[Key]bool keys; map[int]bool buttons; map[int]float sticks; }

@@ -608,7 +608,7 @@
       "${1:does}.button(\"${3:jump}\", .South);",
       "// every frame: ${1:does}.update(dt); then ${1:does}.value(\"${2:move}\"), ${1:does}.pressed(\"${3:jump}\")$0"
     ],
-    "description": "std:2d/actions: named actions from keys, mouse and gamepad"
+    "description": "std:actions: named actions from keys, mouse and gamepad"
   },
   "physics2d": {
     "prefix": "physics2d",
@@ -640,7 +640,7 @@
       "Texture ${5:tex} = try textures.of(${1:foe}.image());   // import \"sdl:textures\";",
       "smooth_texture(${5:tex}, false);$0"
     ],
-    "description": "std:2d/sprites: a monster or ship from a seed"
+    "description": "std:sprites: a monster or ship from a seed"
   },
   "sprite text": {
     "prefix": "spritetext",
@@ -654,7 +654,7 @@
       "    \"...8...\",",
       "]).shaded().outlined();$0"
     ],
-    "description": "std:2d/sprites: pixel art from text, 0 to f as in PICO-8"
+    "description": "std:sprites: pixel art from text, 0 to f as in PICO-8"
   },
   "particles2d": {
     "prefix": "particles2d",
@@ -673,7 +673,7 @@
       "// tick():  if (stage.update(dt)) enter(stage.now);",
       "// frame(): stage.draw();   last$0"
     ],
-    "description": "std:2d/scene: title, game, pause, over, with fades"
+    "description": "std:scene: title, game, pause, over, with fades"
   },
   "menu": {
     "prefix": "menu",
@@ -685,7 +685,16 @@
       "    case \"play\": $0",
       "}"
     ],
-    "description": "std:2d/scene: a menu for keys, mouse and gamepad"
+    "description": "std:scene: a menu for keys, mouse and gamepad"
+  },
+  "saves": {
+    "prefix": "saves",
+    "body": [
+      "saves.Store ${1:store} = saves.store(\"${2:My Studio}\", \"${3:My Game}\");",
+      "${4:Settings} ${5:now} = ${1:store}.load(\"${6:settings}\", ${4:Settings}{${7:.music = 8}});",
+      "${1:store}.save(\"${6:settings}\", ${5:now});$0"
+    ],
+    "description": "std:saves: settings, high scores and saved games"
   },
   "font": {
     "prefix": "font",
@@ -693,7 +702,7 @@
       "font.Face ${1:letters} = font.face(${2:24}, font.look() with { weight = ${3:0.12}, outline = ${4:2}, outline_color = ${5:0x203060} });",
       "// every frame: ${1:letters}.draw(\"${6:Score}\", ${7:16}, ${8:12});$0"
     ],
-    "description": "std:2d/font: letters made by code, without a font file"
+    "description": "std:font: letters made by code, without a font file"
   },
   "tween": {
     "prefix": "tween",
@@ -701,16 +710,16 @@
       "tween.Tween ${1:slide} = tween.tween(${2:0}, ${3:1}, ${4:0.5}, .${5|BackOut,QuadOut,CubicOut,QuadInOut,SineInOut,ElasticOut,BounceOut,Linear|});",
       "// every frame: float ${6:x} = ${1:slide}.update(dt);$0"
     ],
-    "description": "std:2d/tween: a value that glides from one to another"
+    "description": "std:tween: a value that glides from one to another"
   },
   "popups": {
     "prefix": "popups",
     "body": [
-      "tween.Popups ${1:pops} = tween.popups();",
+      "popups.Popups ${1:pops} = popups.popups();",
       "${1:pops}.add(\"${2:-3}\", ${3:pos}, ${4:0xff6060});",
       "// every frame: ${1:pops}.update(dt); ${1:pops}.draw(${5:view});$0"
     ],
-    "description": "std:2d/tween: numbers that rise from where something happened"
+    "description": "std:2d/popups: numbers that rise from where something happened"
   },
   "sfx": {
     "prefix": "sfx",
@@ -758,7 +767,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:audio/score,std:3d/camera3d,std:3d/player3d,std:3d/shooter3d,std:3d/weapons,std:3d/foliage,std:3d/groundcover,std:shiny,std:spline,std:timer,std:2d/tween,std:2d/font,std:2d/scene,std:vec2,std:vec3,std:3d/water,std:audio/mixer,std:weather,std:3d/sky,std:3d/world,std:2d/actions,std:2d/physics2d,std:2d/camera2d,std:2d/sprites,std:audio/sfx,std:2d/particles2d|}\";"
+      "import \"${1|loki:audio,loki:ui,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:audio/score,std:3d/camera3d,std:3d/player3d,std:3d/shooter3d,std:3d/weapons,std:3d/foliage,std:3d/groundcover,std:shiny,std:spline,std:timer,std:tween,std:font,std:scene,std:saves,std:vec2,std:vec3,std:3d/water,std:audio/mixer,std:weather,std:3d/sky,std:3d/world,std:actions,std:2d/physics2d,std:2d/camera2d,std:2d/popups,std:sprites,std:audio/sfx,std:2d/particles2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

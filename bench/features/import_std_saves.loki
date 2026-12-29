@@ -1,0 +1,19 @@
+// Modules: settings, high scores and saved games: `std:saves`
+import "sdl:files";
+import "std:saves";
+struct Settings { int music, sound; }
+int probe() {
+    saves.Store s = saves.store_in("saves_probe_folder");
+    s.save("a", Settings{.music = 3, .sound = 4});
+    Settings got = s.load("a", Settings{.music = 8});
+    int none = s.load("b", 7);
+    s.remove("a");
+    files.remove("saves_probe_folder") catch (e) {};
+    if (got.music != 3 || got.sound != 4) return 1;
+    if (none != 7 || s.has("a")) return 2;
+    saves.Scores best = saves.scores(2);
+    best.add(5); best.add(9);
+    return best.add(7) == 1 && best.all.len == 2 && best.add(1) == -1 ? 0 : 3;
+}
+
+int main() { return probe(); }

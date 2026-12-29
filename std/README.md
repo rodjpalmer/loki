@@ -24,6 +24,12 @@ import t "std:timer";            // reached as t.every(...)
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
+| `actions` | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
+| `scene`   | title, game, pause and game over: a `Stage` with fades and one on top of the other, and a `Menu` for keys, mouse and gamepad |
+| `saves`   | settings, high scores and saved games: a `Store` with `load`, `save`, `names`, that survives missing and damaged files; `Scores` |
+| `tween`   | game feel: a `Tween` along a curve, a `Spring`, a `Clock` that stops at hits and slows down, a `Flash` |
+| `font`    | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
+| `sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
 | `shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
 | `weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
 
@@ -41,12 +47,8 @@ import t "std:timer";            // reached as t.every(...)
 |------------------|--------------|
 | `2d/camera2d`    | the camera of a 2D game: `side_on`, `top_down`, `locked`; follows, looks ahead, zooms, shakes, stays in bounds; parallax layers; screen to world and back |
 | `2d/physics2d`   | boxes, circles and maps of tiles for 2D games: a `Body` that slides and stands, `Block`s that carry it, rays, `roll` for balls, a `Grid` for crowds |
-| `2d/sprites`     | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
 | `2d/particles2d` | sparks, dust, smoke, debris and more for 2D games: `burst`, `spray`, `trail`; 13 kinds, and `Look`s of your own |
-| `2d/font`        | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
-| `2d/actions`     | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
-| `2d/tween`       | game feel: a `Tween` along a curve, a `Spring`, a `Clock` that stops at hits and slows down, a `Flash`, `Popups` for damage and coins |
-| `2d/scene`       | title, game, pause and game over: a `Stage` with fades and one on top of the other, and a `Menu` for keys, mouse and gamepad |
+| `2d/popups`      | numbers and words that rise and fade: `add`, and `tally` for coins that come quickly |
 
 ## 3D Games (`std/3d/`)
 

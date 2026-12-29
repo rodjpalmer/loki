@@ -1,29 +1,23 @@
-// std:2d/tween - what makes a game feel good: values that glide or bounce, a stop at each hard
-// hit, slow motion, flashes, and numbers that rise from where something happened.
+// std:tween - what makes a game feel good: values that glide or bounce, a stop at each hard
+// hit, slow motion and flashes. For numbers that rise from a hit there is std:2d/popups.
 //
-//     import "std:2d/tween";
+//     import "std:tween";
 //     tween.Tween title = tween.tween(-60, 40, 0.5, .BackOut);     // from, to, seconds
 //     tween.Spring squash = tween.spring(0);
 //     tween.Clock time = tween.clock();
-//     tween.Popups pops = tween.popups();
 //     ...
 //     squash.kick(-0.3);                           // it landed: flat, then back with a wobble
 //     time.stop(0.06);                             // a hit that is felt
-//     pops.add("-3", foe.pos, 0xff6060);
 //     ...
 //     float dt = time.pass(1.0 / 60);              // in tick(): 0 while it stands still
 //     if (dt > 0) step(dt);
 //     ...
-//     title.update(dt); squash.update(dt); pops.update(dt);        // in frame(), or in tick()
-//     pops.draw(view);                             // with the View of std:2d/camera2d
+//     title.update(dt); squash.update(dt);           // in frame(), or in tick()
 //
 // The curves are those of loki:math. Everything here comes out the same at any frame rate.
-// Only Popups.draw needs a window.
+// It needs no window.
 
 import "loki:math";
-import "std:vec2";
-import "std:2d/camera2d";
-import "std:2d/font";
 
 // --- from one value to another, in a time ---------------------------------------------------
 
@@ -163,80 +157,3 @@ class Flash {
     bool blinks(float times = 8) { return left > 0 && int(left * times * 2) % 2 == 0; }     // times a second
 }
 Flash flash(float seconds = 0.12) { return Flash{.seconds = seconds}; }
-
-// --- numbers and words that rise ------------------------------------------------------------
-
-class Popup {
-    string text;
-    vec2.Vec2 at;               // the middle of the text, in the world
-    int color;                  // 0xRRGGBB
-    float size;                 // how high its letters are, in units
-    float age;
-    string name;                // of a tally
-    int sum;
-}
-
-class Popups {
-    Popup[] all;
-    float life;                 // seconds (0.8)
-    float rise;                 // units, over its life (14)
-    float size;                 // of the letters, if add() isn't told another (8)
-    int most;                   // the oldest makes room (60)
-    font.Face face;             // null: the letters of draw_text
-
-    // Without a `face` ASCII only, as draw_text is.
-    Popup add(string text, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
-        if (all.len >= most) all.remove(0);
-        Popup p = Popup{.text = text, .at = at, .color = color, .size = high > 0 ? high : size, .name = ""};
-        all.push(p);
-        return p;
-    }
-    // Adds up: what comes under the same name while the last still shows makes that one larger,
-    // and takes it along: "+1", "+2", "+3".
-    Popup tally(string name, int amount, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
-        for (Popup p : all) {
-            if (p.name != name) continue;
-            p.sum += amount;
-            p.text = signed(p.sum); p.at = at; p.age = 0;
-            return p;
-        }
-        Popup p = add(signed(amount), at, color, high);
-        p.name = name; p.sum = amount;
-        return p;
-    }
-    void update(float dt) {
-        for (int i = all.len - 1; i >= 0; i--) {
-            all[i].age += dt;
-            if (all[i].age >= life) all.remove(i);
-        }
-    }
-    void clear() { all.clear(); }
-
-    void draw(camera2d.View v) {
-        for (Popup p : all) {
-            float t = clamp(p.age / life, 0, 1);
-            float big = p.size * (0.4 + 0.6 * math.ease(.BackOut, min(p.age / 0.14, 1)));
-            vec2.Vec2 at = v.to_screen(vec2.of(p.at.x, p.at.y - rise * math.ease(.QuadOut, t)));
-            float left = min((1 - t) / 0.3, 1);
-            if (face != null) {
-                float scale = big * 0.85 * v.scale / face.capital;
-                face.center(p.text, at.x, at.y - face.capital / 2 * scale, p.color, left, scale);
-                continue;
-            }
-            float scale = big * v.scale / 8;
-            int alpha = int(255 * left);
-            float x = at.x / scale - p.text.len * 4;
-            float y = at.y / scale - 4;
-            set_scale(scale, scale);
-            set_color(0, 0, 0, alpha * 3 / 5);
-            draw_text(p.text, x + 1, y + 1);
-            set_color(p.color >> 16 & 255, p.color >> 8 & 255, p.color & 255, alpha);
-            draw_text(p.text, x, y);
-        }
-        set_scale(1, 1);
-    }
-}
-// scale: 2 for a game whose tiles are 32 units wide, not 16
-Popups popups(float scale = 1) { return Popups{.life = 0.8, .rise = 14 * scale, .size = 8 * scale, .most = 60}; }
-
-string signed(int n) { return n > 0 ? format("+{}", n) : format("{}", n); }

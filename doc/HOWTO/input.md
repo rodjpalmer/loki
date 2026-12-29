@@ -76,10 +76,10 @@ A held key sends `KeyDown` again and again. `ev.repeat` is true for the extra on
 
 ## Actions by Name
 
-`std:2d/actions` puts keys, mouse and gamepad behind names, and also helps with jumps that are pressed a little early or late. See [2D games](2d-games.md).
+`std:actions` puts keys, mouse and gamepad behind names, and also helps with jumps that are pressed a little early or late. See [2D games](2d-games.md).
 
 ```c
-import "std:2d/actions";
+import "std:actions";
 import "sdl:gamepad";
 
 Event ev = {};

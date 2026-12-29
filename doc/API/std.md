@@ -13,29 +13,31 @@ Small modules written in Loki, in the [`std`](../../std) folder. Call their func
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
-| [`std:3d/camera3d`](#stdcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
-| [`std:3d/player3d`](#stdplayer3d) | movement for 3D games: on foot, in the air and on the road |
-| [`std:3d/shooter3d`](#stdshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
-| [`std:3d/weapons`](#stdweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
-| [`std:2d/actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
-| [`std:2d/physics2d`](#stdphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
-| [`std:2d/camera2d`](#stdcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
-| [`std:2d/particles2d`](#stdparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
-| [`std:2d/sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
-| [`std:2d/scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
-| [`std:2d/font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
+| [`std:3d/camera3d`](#std3dcamera3d) | cameras for 3D games: first person, chase, flying, orbit, isometric |
+| [`std:3d/player3d`](#std3dplayer3d) | movement for 3D games: on foot, in the air and on the road |
+| [`std:3d/shooter3d`](#std3dshooter3d) | data-driven 3D weapons: hitscan, beams, projectiles, configurable rendering & audio |
+| [`std:3d/weapons`](#std3dweapons) | animated 3D first-person weapon viewmodels: Left/Center/Right, recoil, reload, switch, walk bob |
+| [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
+| [`std:2d/physics2d`](#std2dphysics2d) | boxes, circles and tile maps to run, fall, shoot and bump into |
+| [`std:2d/camera2d`](#std2dcamera2d) | what of a 2D world is on the screen: follows, zooms, shakes; layers |
+| [`std:2d/particles2d`](#std2dparticles2d) | sparks, dust, smoke, debris: bursts, trails and rings |
+| [`std:2d/popups`](#std2dpopups) | numbers and words that rise and fade: damage, points, coins |
+| [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
+| [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
+| [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
-| [`std:3d/groundcover`](#stdgroundcover) | grass, rushes, reeds and flowers around the camera |
-| [`std:3d/water`](#stdwater) | lakes and seas that know how deep they are, and waves to float on |
-| [`std:3d/foliage`](#stdfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
-| [`std:audio/mixer`](#stdmixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
+| [`std:3d/groundcover`](#std3dgroundcover) | grass, rushes, reeds and flowers around the camera |
+| [`std:3d/water`](#std3dwater) | lakes and seas that know how deep they are, and waves to float on |
+| [`std:3d/foliage`](#std3dfoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
+| [`std:audio/mixer`](#stdaudiomixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
 | [`std:weather`](#stdweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
-| [`std:3d/sky`](#stdsky) | shows and sounds that: sky, light, fog, rain, lightning |
-| [`std:3d/world`](#stdworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
-| [`std:audio/sfx`](#stdsfx) | arcade sounds in one call: jump, laser, coin, explosion... |
-| [`std:audio/score`](#stdscore) | music written as text, for `loki:audio` |
+| [`std:3d/sky`](#std3dsky) | shows and sounds that: sky, light, fog, rain, lightning |
+| [`std:3d/world`](#std3dworld) | the frame of a 3D game: shadows, mirror, picture, bloom |
+| [`std:audio/sfx`](#stdaudiosfx) | arcade sounds in one call: jump, laser, coin, explosion... |
+| [`std:audio/score`](#stdaudioscore) | music written as text, for `loki:audio` |
 | [`std:timer`](#stdtimer) | countdowns for games |
-| [`std:2d/tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes, numbers that rise |
+| [`std:tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes |
 
 ## `std:strings`
 
@@ -533,10 +535,10 @@ All three have `can` (the settings; change them at any time), `world`, `pos`, `v
 | `float assist` | turns it along the road, radians a second |
 | `float bounce` | share of the speed into a wall that it comes back with |
 
-## `std:2d/actions`
+## `std:actions`
 
 ```c
-import "std:2d/actions";
+import "std:actions";
 import "sdl:gamepad";           // for the names of its buttons
 ```
 
@@ -648,7 +650,7 @@ What part of a 2D world is on the screen. How to use it: [HOWTO — 2D games](..
 import "std:2d/particles2d";
 ```
 
-Bursts, trails and rings for 2D games, drawn through a `View` of [`std:2d/camera2d`](#stdcamera2d). How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#sparks-dust-and-smoke). Example: `examples/particles`. Only `draw` needs a window. For 3D there is [`sdl:effects`](sdl_effects.md).
+Bursts, trails and rings for 2D games, drawn through a `View` of [`std:2d/camera2d`](#std2dcamera2d). How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#sparks-dust-and-smoke). Example: `examples/particles`. Only `draw` needs a window. For 3D there is [`sdl:effects`](sdl_effects.md).
 
 | `Particles`, from `particles(float scale = 1)` | Notes |
 |---|---|
@@ -679,10 +681,26 @@ Bursts, trails and rings for 2D games, drawn through a `View` of [`std:2d/camera
 | `float life`, `size`, `grow` | seconds; at the start, and how much more at the end |
 | `int[] colors`, `float solid`, `fade`, `bool glow` | over their life; how opaque; the part of their life in which they fade; brightens what is behind, for dark scenes |
 
-## `std:2d/sprites`
+## `std:2d/popups`
 
 ```c
-import "std:2d/sprites";
+import "std:2d/popups";
+```
+
+Numbers and words that rise from where something happened, and fade. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. Only `draw` needs a window.
+
+| `Popups`, from `popups(float scale = 1)` | Notes |
+|---|---|
+| `Popup add(string text, Vec2 at, int color = 0xffffff, float high = 0)` | rises from there and fades. Without a `face` ASCII only. `high`: of the letters, in units |
+| `Popup tally(string name, int amount, Vec2 at, int color = 0xffffff, float high = 0)` | adds to the one of that name, if it still shows: "+1", "+2" |
+| `void update(float dt)`, `void draw(camera2d.View view)`, `void clear()` | |
+| `float life`, `rise`, `size`, `int most` | seconds; units, for all of them; letters, 8 units high at a scale of 1; the oldest makes room (60) |
+| `font.Face face` | the letters, from [`std:font`](#stdfont). `null`: those of `draw_text` |
+
+## `std:sprites`
+
+```c
+import "std:sprites";
 ```
 
 Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprites.md). Example: `examples/sprites`. It needs no window; [`textures.of(s.image())`](sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
@@ -720,10 +738,10 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../HOWTO/sprit
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
-## `std:2d/scene`
+## `std:scene`
 
 ```c
-import "std:2d/scene";
+import "std:scene";
 ```
 
 Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../HOWTO/scenes-and-menus.md). Example: `examples/platformer`. Only drawing needs a window.
@@ -754,10 +772,37 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 
 `Entry`: `string id`, `text`, `int value`, `bool off` (grey, can't be chosen), `string[] choices`.
 
-## `std:2d/font`
+## `std:saves`
 
 ```c
-import "std:2d/font";
+import "std:saves";
+```
+
+Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — file IO](../HOWTO/file-io.md#settings-and-saved-games). Example: `examples/platformer`. It needs no window.
+
+| `Store`, from `store(string studio, string game)` or `store_in(string dir)` | Notes |
+|---|---|
+| `T load<T>(string name, T fresh)` | what was saved. `fresh` if there is nothing or it is damaged; fields that the file lacks come from `fresh`, too |
+| `bool save(string name, Any value)` | anything [`loki:json`](serial.md) can write. False if it couldn't |
+| `bool has(string name)`, `int when(string name)` | when it was saved, in seconds since 1970, or 0 |
+| `string[] names(string start = "")` | all that begin like this, sorted |
+| `void remove(string name)` | |
+| `string problem`, `dir` | what went wrong the last time, or `""`; the folder |
+
+`store` uses the folder that the system has for this user and game; `store_in` any other. Names are letters, digits, `-` and `_`. The file before the last is kept as `.old`, and loaded if the newest is damaged; a damaged one is kept as `.bad`.
+
+| `Scores`, from `scores(int most = 10, bool low = false)` | Notes |
+|---|---|
+| `int add(float value, string name = "")` | its place, 0 for the first, or -1 if it isn't among the best |
+| `int place(float value)` | the same, without adding it |
+| `Score[] all` | the best first: `float value`, `string name` |
+
+`low`: the lowest is the best, as for times.
+
+## `std:font`
+
+```c
+import "std:font";
 ```
 
 A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../HOWTO/text-and-fonts.md#a-font-without-a-file). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
@@ -887,7 +932,7 @@ import "std:audio/mixer";
 import "std:audio/sfx";
 ```
 
-The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:audio/mixer`](#stdmixer), on its tracks `POOL + 2` to `POOL + 4`.
+The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:audio/mixer`](#stdaudiomixer), on its tracks `POOL + 2` to `POOL + 4`.
 
 | Signature | Notes |
 |---|---|
@@ -958,13 +1003,13 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 | `float progress()` | 0 at the start, 1 when it fires |
 | `float remaining()` | seconds |
 
-## `std:2d/tween`
+## `std:tween`
 
 ```c
-import "std:2d/tween";
+import "std:tween";
 ```
 
-What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. Only `Popups.draw` needs a window. The result is the same at any frame rate.
+What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. It needs no window. The result is the same at any frame rate.
 
 | `Tween` | Notes |
 |---|---|
@@ -995,14 +1040,6 @@ What makes a game feel good. How to use it: [HOWTO — 2D games](../HOWTO/2d-gam
 |---|---|
 | `void hit()`, `void update(float dt)`, `bool on()` | draw it in white while `on` |
 | `float amount()`, `bool blinks(float times = 8)` | from 1 down to 0; on and off, so many times a second |
-
-| `Popups`, from `popups(float scale = 1)` | Notes |
-|---|---|
-| `Popup add(string text, Vec2 at, int color = 0xffffff, float high = 0)` | rises from there and fades. Without a `face` ASCII only. `high`: of the letters, in units |
-| `Popup tally(string name, int amount, Vec2 at, int color = 0xffffff, float high = 0)` | adds to the one of that name, if it still shows: "+1", "+2" |
-| `void update(float dt)`, `void draw(camera2d.View view)`, `void clear()` | |
-| `float life`, `rise`, `size`, `int most` | seconds; units, for all of them; letters, 8 units high at a scale of 1; the oldest makes room (60) |
-| `font.Face face` | the letters, from [`std:2d/font`](#stdfont). `null`: those of `draw_text` |
 
 ## `std:weather`
 
@@ -1064,7 +1101,7 @@ import "std:weather";
 import "std:3d/sky";
 ```
 
-Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std:audio/mixer`](#stdmixer).
+Shows `std:weather` with [`sdl:g3d`](sdl_g3d.md#sky), and plays it through [`std:audio/mixer`](#stdaudiomixer).
 
 | `Sky`, from `Sky! sky(weather.Weather now, float far = 260)` | Notes |
 |---|---|
@@ -1275,7 +1312,7 @@ Enums controlling behavior & rendering: `FireMode` (`Hitscan`, `Beam`, `Projecti
 import "std:3d/weapons";
 ```
 
-Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:3d/shooter3d`](#stdshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 27 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil, charge glow (`set_charge`), muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
+Configurable, extendable 3D first-person weapon viewmodel framework paired with [`std:3d/shooter3d`](#std3dshooter3d). Provides switchable `Hand` orientations (`Right`, `Center`, `Left`), procedural 3D weapon models for all 27 `shooter3d` presets (plus custom `Part[]` or `CustomDraw` callbacks), movement wobble (walk bob, idle sway, strafe tilt, look sway, landing dip), firing recoil, charge glow (`set_charge`), muzzle flash, choreographed magazine-drop reload, and holster/draw switching. Simulation is pure data (`Pose`) with zero GPU calls until `Renderer.draw`. Example: [`examples/shooter/shooter.loki`](../../examples/shooter/shooter.loki).
 
 | Signature | Notes |
 |---|---|

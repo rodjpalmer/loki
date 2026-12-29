@@ -108,9 +108,9 @@ examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
-examples/sprites/  monsters, ships and items as pixel art that std:2d/sprites makes up from seeds
+examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
-examples/fonts/    the letters of std:2d/font, and what weight, width, slant and outline do to them
+examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
@@ -948,7 +948,7 @@ add_fallback_font(ui, emoji);
 draw_string(ui, "Score: 100 点 🎉", 10, 10);
 ```
 
-Loki doesn't ship font files. [`std:2d/font`](doc/HOWTO/text-and-fonts.md#a-font-without-a-file) makes letters by code instead: Western European ones, in any size, with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
+Loki doesn't ship font files. [`std:font`](doc/HOWTO/text-and-fonts.md#a-font-without-a-file) makes letters by code instead: Western European ones, in any size, with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
 
 ### 3D
 

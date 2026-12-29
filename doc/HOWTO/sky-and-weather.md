@@ -5,8 +5,8 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 | Module | What it does |
 |---|---|
 | [`std:weather`](../API/std.md#stdweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
-| [`std:3d/sky`](../API/std.md#stdsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
-| [`std:3d/world`](../API/std.md#stdworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
+| [`std:3d/sky`](../API/std.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
+| [`std:3d/world`](../API/std.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
 `examples/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `examples/noise_fly`, `examples/speed` and `examples/daft` are games that use all three.
 

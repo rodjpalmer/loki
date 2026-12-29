@@ -1,4 +1,4 @@
-// sprites.loki - monsters, ships and items that std:2d/sprites makes up from seeds.
+// sprites.loki - monsters, ships and items that std:sprites makes up from seeds.
 //
 //   loki examples/sprites/sprites.loki
 //
@@ -8,7 +8,7 @@
 //
 // Point at one to see the call that makes it.
 
-import "std:2d/sprites";
+import "std:sprites";
 import "sdl:textures";
 
 enum Page { Monsters, Ships, Items, Steps }

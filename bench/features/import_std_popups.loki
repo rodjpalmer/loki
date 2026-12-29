@@ -1,0 +1,13 @@
+// Modules: numbers that rise and fade, for 2D games: `std:2d/popups`
+import "std:2d/popups";
+import "std:vec2";
+int probe() {
+    popups.Popups p = popups.popups();
+    p.tally("coins", 1, vec2.zero());
+    p.tally("coins", 1, vec2.zero());
+    if (p.all.len != 1 || p.all[0].text != "+2") return 1;
+    p.update(1);
+    return p.all.len == 0 ? 0 : 2;
+}
+
+int main() { return probe(); }

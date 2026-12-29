@@ -1,14 +1,14 @@
 # HOWTO — Title, Pause and Menus
 
-A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:2d/scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it.
+A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `examples/platformer` uses all of it.
 
 ## Which One is On
 
 Give your places an `enum`. A `Stage` knows the one that is on.
 
 ```c
-import "std:2d/font";
-import "std:2d/scene";
+import "std:font";
+import "std:scene";
 
 enum Place { Title, Game, Pause, Over }
 
@@ -124,7 +124,7 @@ The circle can close around the hero. Tell it where the hero is before `stage.dr
 
 `update` returns the first text of the entry that was pressed or changed, and `"back"` for Escape or the gamepad's East button. Give an entry that isn't there yet `menu.entry("load").off = true`.
 
-- It listens to the arrow keys and WASD, Return and Space, the D-pad, the left stick and South, and to the mouse. `menu.does` is a `Map` of [`std:2d/actions`](2d-games.md#things-for-the-player-to-press), with the names "up", "down", "less", "more", "ok", "back" and "click", if you want others.
+- It listens to the arrow keys and WASD, Return and Space, the D-pad, the left stick and South, and to the mouse. `menu.does` is a `Map` of [`std:actions`](2d-games.md#things-for-the-player-to-press), with the names "up", "down", "less", "more", "ok", "back" and "click", if you want others.
 - For sounds: `if (menu.moved) sfx.play(.Blip);`, and `.Confirm` when `update` returned something.
 - A key that chooses "Continue" may also be the one that jumps. After `stage.close()`, forget it: `does.take("jump", 1)`.
-- A menu keeps its values, but a new one doesn't know the old ones: keep settings in variables of your own, and give them to each menu that shows them.
+- A menu keeps its values, but a new one doesn't know the old ones: keep settings in variables of your own, and give them to each menu that shows them. [`std:saves`](file-io.md#settings-and-saved-games) keeps them until the next time.

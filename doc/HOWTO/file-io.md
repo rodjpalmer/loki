@@ -62,6 +62,40 @@ void! main() {
 }
 ```
 
+## Settings and Saved Games
+
+For a game, `std:saves` does it in a line each: it finds the folder that the system has for such files, and a missing or damaged file never stops the game.
+
+```c
+import "std:saves";
+
+struct Settings { int music, sound; }
+class Game { int level; float x, y; string[] items; }
+
+void main() {
+    saves.Store store = saves.store("My Studio", "My Game");
+    Settings now = store.load("settings", Settings{.music = 8, .sound = 8});    // the first time: these
+    now.music = 5;
+    if (!store.save("settings", now)) print("not saved:", store.problem);
+
+    // Slots are only names
+    store.save("slot1", Game{.level = 3, .x = 10, .items = ["key"]});
+    for (string slot : store.names("slot")) print(slot, "level", store.load(slot, Game{}).level);
+
+    // The ten best
+    saves.Scores best = store.load("best", saves.scores(10));
+    int place = best.add(1250, "ANNA");
+    if (place >= 0) { store.save("best", best); print("place", place + 1); }
+    for (int i, saves.Score s : best.all) print(i + 1, s.name, s.value);
+}
+```
+
+- A new version of the game can have more settings: what an old file lacks comes from the value you pass to `load`.
+- For times the lowest is the best: `saves.scores(5, true)`.
+- Save when something was reached or changed, not in every frame.
+
+The rest of this page does it by hand, with your own files and folders.
+
 ## Saving a Struct
 
 ```c

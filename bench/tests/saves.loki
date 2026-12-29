@@ -1,0 +1,93 @@
+// bench/tests/saves.loki - std:saves, in a folder of its own that it removes again:
+//   loki -test bench/tests/saves.loki
+import "sdl:files";
+import "std:saves";
+
+const string DIR = "saves_test_folder";
+struct Old { int music; }
+struct Settings { int music, sound; string name; bool[] done; }
+class Hero { string name; int hp; map[string]int bag; }
+
+saves.Store fresh_store() {
+    saves.Store s = saves.store_in(DIR);
+    for (string f : files.list(DIR) catch []) files.remove(DIR + "/" + f) catch (e) {};
+    return s;
+}
+void clean() {
+    for (string f : files.list(DIR) catch []) files.remove(DIR + "/" + f) catch (e) {};
+    files.remove(DIR) catch (e) {};
+}
+Settings usual() { return Settings{.music = 8, .sound = 7, .name = "Zoë", .done = [true]}; }
+
+test "what is saved comes back, and without a file the default" {
+    saves.Store s = fresh_store();
+    Settings a = s.load("settings", usual());
+    assert(a.music == 8 && a.name == "Zoë" && s.problem == "" && !s.has("settings"));
+    a.music = 3; a.done.push(false);
+    assert(s.save("settings", a) && s.save("settings", a) && s.has("settings"));      // the second replaces the first
+    Settings b = s.load("settings", usual());
+    assert(b.music == 3 && b.sound == 7 && b.done.len == 2 && !b.done[1]);
+    assert(s.when("settings") > 1700000000 && s.when("nothing") == 0);
+    Hero h = Hero{"Ann", 5, {"key": 2}};
+    assert(s.save("slot1", h) && s.load("slot1", Hero{}).bag["key"] == 2);
+    assert(s.save("n", 42) && s.load("n", 0) == 42 && s.save("list", [1, 2]) && s.load<int[]>("list", []).len == 2);
+    clean();
+}
+
+test "a file from an older version, and one from a newer" {
+    saves.Store s = fresh_store();
+    s.save("settings", Old{.music = 2});
+    Settings a = s.load("settings", usual());
+    assert(a.music == 2 && a.sound == 7 && a.name == "Zoë");
+    s.save("settings", usual());
+    assert(s.load("settings", Old{.music = 1}).music == 8);
+    clean();
+}
+
+test "a damaged file: the one before it, or the default" {
+    saves.Store s = fresh_store();
+    Settings a = usual();
+    a.music = 1; s.save("settings", a);
+    a.music = 2; s.save("settings", a);
+    files.write_text(DIR + "/settings.json", "{\"music\": 2, \"sou") catch (e) {};
+    assert(s.load("settings", usual()).music == 1 && s.problem != "");
+    files.write_text(DIR + "/settings.json.old", "") catch (e) {};
+    assert(s.load("settings", usual()).music == 8 && s.problem != "");
+    assert(files.exists(DIR + "/settings.json.bad"));
+    files.write_text(DIR + "/settings.json", "{\"music\": \"loud\"}") catch (e) {};       // not a number
+    assert(s.load("settings", usual()).music == 8);
+    assert(s.save("settings", a) && s.load("settings", usual()).music == 2 && s.problem == "");
+    clean();
+}
+
+test "slots" {
+    saves.Store s = fresh_store();
+    for (string n : ["slot3", "slot1", "other"]) s.save(n, 1);
+    s.save("slot1", 2);
+    assert(s.names("slot").len == 2 && s.names("slot")[0] == "slot1" && s.names("slot")[1] == "slot3" && s.names().len == 3);
+    s.remove("slot1");
+    s.remove("slot9");
+    assert(!s.has("slot1") && s.load("slot1", 5) == 5 && s.names("slot").len == 1);
+    clean();
+}
+
+test "without a folder nothing is saved, and nothing breaks" {
+    saves.Store s = saves.Store{.dir = "", .problem = ""};
+    assert(!s.save("a", 1) && s.problem != "" && s.load("a", 7) == 7 && !s.has("a") && s.names().len == 0);
+    s.remove("a");
+}
+
+test "the best scores" {
+    saves.Scores b = saves.scores(3);
+    assert(b.add(50, "B") == 0 && b.add(90, "A") == 0 && b.add(20, "C") == 2);
+    assert(b.add(10) == -1 && b.add(20, "D") == -1 && b.all.len == 3);      // who was first stays first
+    assert(b.add(60, "E") == 1 && b.all.len == 3 && b.all[2].name == "B");
+    saves.Scores t = saves.scores(2, true);
+    t.add(31.5); t.add(28.25);
+    assert(t.all[0].value == 28.25 && t.place(30) == 1 && t.place(40) == -1);
+    saves.Store s = fresh_store();
+    s.save("best", t);
+    saves.Scores u = s.load("best", saves.scores(2, true));
+    assert(u.low && u.all.len == 2 && u.all[1].value == 31.5);
+    clean();
+}

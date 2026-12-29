@@ -9,16 +9,12 @@ Building blocks for small scripted 2D and 3D games without external assets: maps
 For all steps:
 
 - **One seed** gives the same map, sprites and music again, on every run and system. Derive independent sub-seeds per subsystem (`map`, `sprites`, `sfx`, `music`) so tuning one generator never scrambles the others.
-- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:2d/sprites`, `std:2d/font`) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
+- **Modules are `std:`, in Loki.** Pure-Loki image generators (`std:sprites`, `std:font`) stay SDL-free by returning `texture.Image`, which `textures.of(img)` already uploads. The JIT skips functions that touch arrays, structs or objects, so measure hot loops (cells, particles, broadphase) and move what is too slow into Odin.
 - **Use what is there:** `loki:math` (31 `Ease` curves, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:3d/camera3d`, `std:3d/player3d`, `std:audio/score`, `std:queue`, `loki:csg`, and what `noise_fly`, `speed` and `examples/pathfinding` already do.
 
-### Step 1a: a playable 2D arcade game (core loop)
+### Step 1: a playable 2D arcade game
 
-`examples/platformer`, a small platformer with shooting, stands on `std:2d/actions`, `std:2d/physics2d`, `std:2d/camera2d`, `std:2d/sprites`, `std:audio/sfx` and `std:2d/particles2d`, with a tune for each level written with `std:audio/score`. This step is done, and most of the next: `std:2d/tween`, `std:2d/font` and `std:2d/scene`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
-
-### Step 1b: 2D polish, framing and readable text (on the same arcade game)
-
-- [ ] `std:saves`: high scores, settings and save slots, over `loki:json`: a small helper that finds a place for the file, and gives a fresh one when it is missing or damaged. `examples/platformer` should keep its volumes and the best time of each level.
+Done: `examples/platformer`, a small platformer with shooting, stands on `std:actions`, `std:2d/physics2d`, `std:2d/camera2d`, `std:sprites`, `std:audio/sfx`, `std:audio/score`, `std:2d/particles2d`, `std:tween`, `std:2d/popups`, `std:font`, `std:scene` and `std:saves`. Scripted sequences wait for [coroutines](#coroutines-generators-and-async).
 
 ### Step 2: a roguelike
 
@@ -40,7 +36,7 @@ Uses existing `std:3d/player3d`, `std:3d/camera3d` and `std:3d/foliage`.
   - A tree of bones that gives each part its place in the world. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
   - For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
   - Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
-- [ ] `std:2d/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
+- [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.

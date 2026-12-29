@@ -1,6 +1,5 @@
-// Modules: tweens, springs, hitstop and popups for games: `std:2d/tween`
-import "std:2d/tween";
-import "std:vec2";
+// Modules: tweens, springs, hitstop and flashes for games: `std:tween`
+import "std:tween";
 int probe() {
     tween.Tween t = tween.tween(0, 10, 1, .QuadOut);
     if (abs(t.update(0.5) - 7.5) > 0.001) return 1;
@@ -12,10 +11,11 @@ int probe() {
     tween.Clock c = tween.clock();
     c.stop(0.05);
     if (c.pass(0.03) != 0 || c.pass(0.03) <= 0) return 3;
-    tween.Popups p = tween.popups();
-    p.tally("coins", 1, vec2.zero());
-    p.tally("coins", 1, vec2.zero());
-    return p.all.len == 1 && p.all[0].text == "+2" ? 0 : 4;
+    tween.Flash f = tween.flash(0.1);
+    f.hit();
+    if (!f.on()) return 4;
+    f.update(0.2);
+    return f.on() ? 5 : 0;
 }
 
 int main() { return probe(); }

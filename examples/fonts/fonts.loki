@@ -1,11 +1,11 @@
-// fonts.loki - the letters of std:2d/font, and what a Look does to them.
+// fonts.loki - the letters of std:font, and what a Look does to them.
 //
 //   loki examples/fonts/fonts.loki
 //
 //   up, down      which setting         left, right   change it
 //   and type to change the text at the top. The line at the bottom is the call for it.
 
-import "std:2d/font";
+import "std:font";
 
 Event ev = {};
 font.Face shown;                // the text that you type, with your settings
@@ -21,7 +21,7 @@ string[] NAMES = ["size", "weight", "wide", "round", "slant", "gap", "outline", 
 const string ALL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklmnopqrstuvwxyz\n0123456789  !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~\nÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŒŸ\nàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþœÿß\n¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿×÷  €„“”‚‘’–—…•←→↑↓";
 
 bool! init() {
-    try window_open("std:2d/font", 1280, 760);
+    try window_open("std:font", 1280, 760);
     small = font.face(18);
     middle = font.face(30);
     text_input(true);

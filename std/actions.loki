@@ -1,6 +1,6 @@
-// std:2d/actions - what the player wants, by name, whatever it is done with: keys, mouse or gamepad.
+// std:actions - what the player wants, by name, whatever it is done with: keys, mouse or gamepad.
 //
-//     import "std:2d/actions";
+//     import "std:actions";
 //     actions.Map does = actions.map_of();
 //     does.keys("jump", [.Space, .W]);
 //     does.button("jump", .South);

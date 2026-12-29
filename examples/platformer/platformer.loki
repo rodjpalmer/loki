@@ -10,16 +10,18 @@
 // The rules are in play.loki, the levels in levels.loki and the music in tunes.loki. Save any of them while it runs.
 
 import "loki:audio";
-import "std:2d/actions";
+import "std:actions";
 import "std:2d/camera2d";
-import "std:2d/font";
+import "std:font";
 import "std:audio/mixer";
 import "std:2d/particles2d";
 import "std:2d/physics2d";
-import "std:2d/scene";
+import "std:2d/popups";
+import "std:scene";
 import "std:audio/sfx";
-import "std:2d/sprites";
-import "std:2d/tween";
+import "std:saves";
+import "std:sprites";
+import "std:tween";
 import "std:vec2";
 import "sdl:gamepad";
 import "sdl:textures";
@@ -78,7 +80,7 @@ camera2d.View v;                // of this frame: from the world to the screen
 float clock;
 float told_at = -10;            // when the name of the level was shown
 tween.Clock time;               // stands still for a moment at each hard hit
-tween.Popups pops;              // "+1"
+popups.Popups pops;              // "+1"
 font.Face small;                // the letters: for the numbers at the top,
 font.Face large;                // and for the name of the level
 tween.Flash ouch;               // the hero in white
@@ -90,8 +92,15 @@ enum Place { Title, Game, Pause, End }
 scene.Stage<Place> stage;
 scene.Menu menu;                // of the place that is on, if it has one
 int next_level;                 // that the game begins with when it comes on
-int music = 8;                  // 0 to 10, as in the menus
-int sound = 8;
+struct Kept {
+    int music, sound;           // 0 to 10, as in the menus
+    float[] best;               // seconds for each level. 0: not done yet
+}
+Kept kept;
+saves.Store store;
+saves.Scores runs;              // the best times for all levels
+bool whole;                     // this run began with the first level and left none out
+int place = -1;                 // of the last run among the best
 bool leaving;
 float took;                     // seconds and coins of the levels that are done
 int got;
@@ -127,12 +136,17 @@ bool! init() {
     font.Look bold = font.look() with { weight = 0.15, outline = 2, outline_color = 0x1c1a30, shadow = 2 };
     small = font.face(28, bold);
     large = font.face(72, bold with { outline = 4, shadow = 5 }, "0123456789. PausedYou made itPlatformer" + strings_of(levels.NAMES));
-    pops = tween.popups();
+    pops = popups.popups();
     pops.face = small;
     ouch = tween.flash();
     squash = tween.spring(0, 3.5, 0.65);
     purse = tween.spring(1, 4, 0.7);
     health = tween.spring(1, 4, 0.7);
+    store = saves.store("Loki", "Platformer");
+    kept = store.load("settings", Kept{.music = 8, .sound = 8});
+    runs = store.load("runs", saves.scores(5, true));
+    while (kept.best.len < levels.ALL.len) kept.best.push(0);
+    volumes();
     g = play.game();
     stage = scene.stage<Place>(.Title, .Iris);
     stage.color = 0x1c1a30;
@@ -217,8 +231,12 @@ void enter() {
     }
 }
 void settings() {
-    menu.range("music", "Music", music, 0, 10);
-    menu.range("sound", "Sound", sound, 0, 10);
+    menu.range("music", "Music", kept.music, 0, 10);
+    menu.range("sound", "Sound", kept.sound, 0, 10);
+}
+void volumes() {
+    audio.fade_track(mixer.MUSIC, kept.music / 8.0, 0.1);
+    for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, kept.sound / 8.0);
 }
 void pause() {
     stage.open(.Pause);
@@ -238,15 +256,15 @@ void choose(float dt) {
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
     switch (what) {
-        case "play":  next_level = menu.value("level"); stage.go(.Game);
-        case "again": next_level = g.level; stage.go(.Game);
+        case "play":  next_level = menu.value("level"); whole = next_level == 0; stage.go(.Game);
+        case "again": took += g.clock; next_level = g.level; stage.go(.Game);
         case "title": stage.go(.Title);
         case "quit":  leaving = true;
         case "back":  stage.close(); does.take("jump", 1);      // what chose it is no jump
-        case "music": music = menu.value("music"); audio.fade_track(mixer.MUSIC, music / 8.0, 0.1);
-        case "sound":
-            sound = menu.value("sound");
-            for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, sound / 8.0);
+        case "music", "sound":
+            kept.music = menu.value("music"); kept.sound = menu.value("sound");
+            volumes();
+            store.save("settings", kept);
     }
 }
 
@@ -271,6 +289,10 @@ void run(float dt) {
         took += g.clock; got += g.coins; of_all += g.all_coins;
         next_level = g.level + 1;
         stage.go(next_level < levels.ALL.len ? Place.Game : Place.End);
+        if (next_level == levels.ALL.len) {
+            place = whole ? runs.add(took) : -1;
+            if (place >= 0) store.save("runs", runs);
+        }
     }
     for (play.News n : g.news) show(n);
     fx.update(dt);
@@ -308,7 +330,13 @@ void show(play.News n) {
         case .Died:       health.kick(-0.4); time.stop(0.12);
         case .Killed:     time.stop(0.05);
         case .Checkpoint: pops.add("Checkpoint", vec2.of(n.at.x, n.at.y - 12), 0x78f0a0, 6);
-        case .Won:        time.slow(0.3, 0.5);
+        case .Won:
+            time.slow(0.3, 0.5);
+            float old = kept.best[g.level];
+            if (old > 0 && g.clock >= old) break;
+            kept.best[g.level] = g.clock;
+            store.save("settings", kept);
+            if (old > 0) pops.add("New best time", vec2.of(n.at.x, n.at.y - 20), 0xffe26e);
     }
     switch (n.what) {
         case .Jumped:     fx.burst(.Dust, vec2.of(n.at.x, n.at.y + 7));
@@ -335,7 +363,7 @@ bool frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown) {
             int n = int(ev.key) - int(Key.Num1);
-            if (n >= 0 && n < levels.ALL.len && stage.now == .Game) { next_level = n; stage.go(.Game); }
+            if (n >= 0 && n < levels.ALL.len && stage.now == .Game) { next_level = n; whole = false; stage.go(.Game); }
         }
     }
     if (leaving) return false;
@@ -531,11 +559,15 @@ void draw_menu() {
     set_color(16, 18, 40, stage.now == .Pause ? 150 : 90);
     fill_rect(0, 0, w, h);
     switch (stage.now) {
-        case .Title: large.center("Platformer", mid, h * 0.2 + sin(clock * 1.5) * 6, 0xffe26e);
+        case .Title:
+            large.center("Platformer", mid, h * 0.2 + sin(clock * 1.5) * 6, 0xffe26e);
+            float best = kept.best[menu.value("level")];
+            if (best > 0) small.center(format("Best time: {:.1f}", best), mid, h * 0.45 + menu.height() + 20, 0xb0e0ff);
         case .Pause: large.center("Paused", mid, h * 0.2);
         case .End:
             large.center("You made it", mid, h * 0.2, 0xffec96);
             small.center(format("{:.1f} seconds,  {} of {} coins,  {}", took, got, of_all, g.deaths == 0 ? "never died" : g.deaths == 1 ? "died once" : format("died {} times", g.deaths)), mid, h * 0.2 + 100);
+            for (int i, saves.Score r : runs.all) small.center(format("{}.  {:.1f}", i + 1, r.value), mid, h * 0.45 + 70 + i * 40, i == place ? 0xffe26e : 0xb0e0ff);
     }
     menu.draw(mid, h * 0.45);
 }

@@ -1,6 +1,6 @@
 # HOWTO — Arcade Sounds
 
-`std:audio/sfx` has the sounds that arcade games need: jumps, shots, coins, explosions. It works them out from recipes when the game starts, so there are no sound files. The calls are in [API — `std:audio/sfx`](../API/std.md#stdsfx).
+`std:audio/sfx` has the sounds that arcade games need: jumps, shots, coins, explosions. It works them out from recipes when the game starts, so there are no sound files. The calls are in [API — `std:audio/sfx`](../API/std.md#stdaudiosfx).
 
 `examples/sfx/sfx.loki` is a board to click through: a row for each kind of sound, a column for each seed. It shows the call for the one you clicked. `examples/platformer` uses them in a game.
 

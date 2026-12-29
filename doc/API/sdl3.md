@@ -122,7 +122,7 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 | `int  string_width(Font f, string s)` | pixels; for the built-in font use `char_count(s) * 8` |
 | `Texture! render_text_texture(Font f, string s)` | renders UTF-8 text (or built-in 8×8 font when `f == null`) to a white RGBA32 `Texture` |
 
-Loki ships no font files. [`std:2d/font`](std.md#stdfont) makes letters by code, for Western European languages. For others, put a `font.ttf` next to your script and fall back to `draw_text` when it is
+Loki ships no font files. [`std:font`](std.md#stdfont) makes letters by code, for Western European languages. For others, put a `font.ttf` next to your script and fall back to `draw_text` when it is
 missing — see [HOWTO — text and fonts](../HOWTO/text-and-fonts.md).
 
 ## Textures (SDL3_image: PNG, JPG, BMP, ...)

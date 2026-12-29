@@ -1,0 +1,130 @@
+// std:saves - settings, high scores and saved games, in the folder that the system has for them.
+//
+//     import "std:saves";
+//     struct Settings { int music, sound; }
+//     saves.Store store = saves.store("My Studio", "My Game");
+//     Settings now = store.load("settings", Settings{.music = 8, .sound = 8});    // or these
+//     ...
+//     now.music = 5;
+//     store.save("settings", now);
+//
+//     saves.Scores best = store.load("best", saves.scores(10));
+//     int place = best.add(points, "ANNA");           // 0 is the first, -1: not among them
+//     if (place >= 0) store.save("best", best);
+//
+// Nothing here stops a game. A file that is missing or damaged gives what you passed to load(),
+// and save() returns false if it can't; `problem` says why. Each name is a JSON file.
+
+import "loki:json";
+import "sdl:files";
+import "std:strings";
+
+class Store {
+    string dir;                 // ends with a separator. "": there is none
+    string problem;             // what went wrong the last time, or ""
+
+    // Structs, classes, slices, maps, numbers: whatever loki:json can write.
+    bool save(string name, Any value) {
+        problem = "";
+        put(name, json.encode_pretty(value)) catch (e) { problem = e.message; return false; };
+        return true;
+    }
+    // First beside the old file, which then stays as .old: whatever happens, one of them is whole
+    void! put(string name, string text) {
+        string at = path(name);
+        if (dir == "") return error(.NotFound, "no folder for saved games");
+        try files.write_text(at + ".new", text);
+        if (files.exists(at)) try files.rename(at, at + ".old");
+        try files.rename(at + ".new", at);
+    }
+
+    // `fresh` if there is nothing to load. Fields that the file doesn't have, as it is from an
+    // older version of the game, are those of `fresh`.
+    T load<T>(string name, T fresh) {
+        problem = "";
+        string at = path(name);
+        for (string file : [at, at + ".old"]) {
+            if (dir == "" || !files.exists(file)) continue;
+            string text = files.read_text(file) catch (e) { problem = e.message; continue; };
+            Any found = json.decode(filled(text, json.encode(fresh)), type_of(T)) catch (e) { problem = e.message; continue; };
+            if (found != null) return T(found);
+        }
+        // The next save() replaces it, so what can't be read is put aside
+        if (problem != "" && files.exists(at)) files.copy(at, at + ".bad") catch (e) {};
+        return fresh;
+    }
+
+    bool has(string name) { return dir != "" && (files.exists(path(name)) || files.exists(path(name) + ".old")); }
+    // Seconds since 1970, or 0: for a list of saved games
+    int when(string name) { return has(name) ? files.modified(path(name)) catch 0 : 0; }
+    void remove(string name) {
+        for (string end : ["", ".old", ".new", ".bad"]) if (dir != "" && files.exists(path(name) + end)) files.remove(path(name) + end) catch (e) {};
+    }
+    // All that begin like this, sorted: names("slot") may be ["slot1", "slot3"]
+    string[] names(string start = "") {
+        string[] out = [];
+        if (dir == "") return out;
+        for (string f : files.find(dir, start + "*.json") catch []) out.push(strings.without_suffix(f, ".json"));
+        return out;
+    }
+
+    string path(string name) {
+        assert(name != "", "a save needs a name");
+        for (rune r : name) assert(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-', "only letters, digits, - and _ in the name of a save: " + name);
+        return dir + name + ".json";
+    }
+}
+
+typedef map[string]Any Fields;
+
+// The first one, with what it lacks from the second
+string filled(string text, string other) {
+    Any a = json.decode(text, null) catch null;
+    Any b = json.decode(other, null) catch null;
+    if (a == null || b == null || text[0] != '{' || other[0] != '{') return text;
+    Fields have = Fields(a);
+    for (string k, Any v : Fields(b)) if (!have.has(k)) have[k] = v;
+    return json.encode(have);
+}
+
+// The user's own folder, such as AppData\Roaming\My Studio\My Game
+Store store(string studio, string game) {
+    Store s = Store{.dir = files.save_dir(studio, game) catch "", .problem = ""};
+    if (s.dir == "") s.problem = "no folder for saved games";
+    return s;
+}
+// Another folder, for tests and tools. It is made if it isn't there.
+Store store_in(string dir) {
+    if (!strings.ends_with(dir, "/") && !strings.ends_with(dir, "\\")) dir += "/";
+    Store s = Store{.dir = dir, .problem = ""};
+    if (!files.is_dir(dir)) files.make_dir(dir) catch (e) { s.problem = e.message; s.dir = ""; };
+    return s;
+}
+
+// --- the best ones --------------------------------------------------------------------------
+
+struct Score { float value; string name; }
+
+class Scores {
+    Score[] all;                // the best first
+    int most;                   // so many are kept
+    bool low;                   // the lowest is the best, as for times
+
+    // Its place: 0 is the first. -1: it isn't among them.
+    int place(float value) {
+        int at = 0;
+        while (at < all.len && !(low ? value < all[at].value : value > all[at].value)) at++;
+        return at < most ? at : -1;
+    }
+    int add(float value, string name = "") {
+        int at = place(value);
+        if (at < 0) return -1;
+        Score[] next = [];
+        for (int i, Score s : all) { if (i == at) next.push(Score{value, name}); next.push(s); }
+        if (at == all.len) next.push(Score{value, name});
+        while (next.len > most) next.pop();
+        all = next;
+        return at;
+    }
+}
+Scores scores(int most = 10, bool low = false) { return Scores{.all = [], .most = most, .low = low}; }

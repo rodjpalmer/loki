@@ -1,6 +1,6 @@
-// std:2d/scene - title, game, pause, game over: which one is on, fades between them, and menus.
+// std:scene - title, game, pause, game over: which one is on, fades between them, and menus.
 //
-//     import "std:2d/scene";
+//     import "std:scene";
 //     enum Place { Title, Game, Pause, Over }
 //     scene.Stage<Place> stage = scene.stage<Place>(.Title);
 //     scene.Menu menu = scene.menu(font.face(30));
@@ -21,9 +21,9 @@
 // stage.open(.Pause) puts one on top at once, and close() takes it away again.
 // Only drawing needs a window.
 
-import "actions";
-import "std:2d/font";
-import "tween";
+import "std:actions";
+import "std:font";
+import "std:tween";
 import "std:vec2";
 
 // --- which one is on ------------------------------------------------------------------------
