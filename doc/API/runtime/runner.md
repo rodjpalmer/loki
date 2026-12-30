@@ -106,6 +106,7 @@ For games and other scripts with SDL3:
 | `-state:DIR` | the folder for [`app.state`](../sys/app.md), instead of `state` next to the script |
 | `-init` | make the [folder](#folders) of a new program, and don't run it. `-init -game`: one with a window |
 | `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
+| `-associate` | Windows: open `.fenrir` files with this `loki` [on a double click](fenrir.md#with-a-double-click). `-associate:off` undoes it |
 | `-ask` | ask again what [a bundle](fenrir.md#the-question), or a folder with `-bastion`, may do, instead of using the remembered answer |
 | `-check` | compile only, and report errors. Runs no script code. With a `meta.toml`, also tells what the program uses [but doesn't ask for](fenrir.md#asking-for-more) |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |

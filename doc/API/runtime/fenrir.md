@@ -106,6 +106,17 @@ A bundle is locked in [the bastion](bastion.md):
 | the network, other programs, environment variables, machine code, clipboard, web pages | `.Denied` |
 | windows, drawing, sound, input, `spawn`, `sys.exit` | work |
 
+### With a Double Click
+
+```sh
+loki -associate            # Windows, once: .fenrir files open with this loki
+loki -associate:off        # undoes it
+```
+
+It is for this user only and needs no administrator. Do it again after moving `loki`. Files that you drop on a `.fenrir` file are its arguments.
+
+A program with a window then runs without a console, and shows an error that ends it in a message box. One with `main()` runs in a console, which waits for Enter at the end, unless it ends with `sys.exit`. [The question](#the-question) is asked in the console, before the program starts.
+
 ### Files of the User
 
 A file that the user hands to the program needs no permission: handing it over is one. These are
@@ -165,7 +176,7 @@ loki -bastion:strict critter.fenrir                          # nothing more
 loki -bastion:allow=system critter.fenrir                    # everything: only if you trust it
 ```
 
-The other options of [the runner](runner.md#options) work too, such as `-check`, `-test`, `-fps:N` and `-no-jit`. A bundle isn't reloaded when its file changes, and has no prompt (`-i`).
+The other options of [the runner](runner.md#options) work too, such as `-check`, `-test`, `-fps:N` and `-no-jit`. A bundle isn't reloaded when its file changes, and has no prompt (`-i`). A runtime error in `frame()` or `tick()` ends it.
 
 Its state is in
 

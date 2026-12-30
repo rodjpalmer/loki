@@ -75,6 +75,8 @@ loki -state:try critter.fenrir
 
 If the second line says `[bastion] denied ...`, the program reaches for something that a bundle doesn't have: use `app.assets` or `app.state` there, or ask for it ([below](#if-it-needs-more)). The last line runs it as others will, with new state, in the folder `try` instead of your own.
 
+Whoever has Windows can run `loki -associate` once, and then start `critter.fenrir` with a double click.
+
 For an executable, make a folder for it, as SDL3's DLLs go next to it:
 
 ```sh

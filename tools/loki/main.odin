@@ -76,6 +76,8 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -init [-game]          make the folder critter for a new program: critter.loki,
                          meta.toml and assets. -game: with a window
   -bundle [-o:FILE]      make critter.fenrir of the script or folder critter
+  -associate             (Windows) open .fenrir files with this loki on a double click.
+                         -associate:off undoes it
   -ask                   ask again what the bundle may do, instead of remembering it
   (no script)            start the interactive prompt
   -fps:N                 at most N frames a second (default: vsync)
@@ -105,8 +107,17 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
 `
 
 main :: proc() {
-	os.exit(run())
+	code := run()
+	// After a double click the window would be gone before anybody has read it
+	if keep_console && own_console() {
+		fmt.print("\nPress Enter to close this window")
+		one: [1]u8
+		for { if n, err := os.read(os.stdin, one[:]); n == 0 || err != nil || one[0] == '\n' do break }
+	}
+	os.exit(code)
 }
+
+keep_console := false
 
 run :: proc() -> int {
 	script := ""
@@ -182,6 +193,12 @@ run :: proc() -> int {
 			make_bundle = true
 		case arg == "-init":
 			make_new = true
+		case arg == "-associate", arg == "-associate:off":
+			if len(os.args) != 2 {
+				fmt.eprintln("loki: -associate goes alone")
+				return 2
+			}
+			return associate(arg == "-associate")
 		case arg == "-game":
 			new_game = true
 		case strings.has_prefix(arg, "-o:"):
@@ -248,6 +265,7 @@ run :: proc() -> int {
 	from_folder := locked && !is_bundle(script)
 	bundled := from_folder || is_bundle(script)
 	defer loki.bundle_destroy(&bundle)
+	keep_console = bundled
 	if bundled {
 		if run_repl {
 			fmt.eprintln("loki: -repl doesn't work with a bundle or -bastion")
@@ -269,7 +287,10 @@ run :: proc() -> int {
 	}
 	defer loki.pack_close(pack)
 	if bundled && !answered && !check_only && dis == "" {
-		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it do return code
+		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it {
+			keep_console = false // "Don't run": it is all said
+			return code
+		}
 	}
 
 	vm := loki.vm_create()
@@ -417,15 +438,21 @@ run_main :: proc(vm: ^loki.VM) -> int {
 
 run_game :: proc(vm: ^loki.VM, script: string) -> int {
 	clock := &loki_modules.clock
+	bundled := script == ""
+	if bundled && own_console() do drop_console()
+	say :: proc(msg: string) {
+		fmt.eprintln(msg)
+		show_error(msg)
+	}
 	if loki.vm_has_function(vm, "init") {
 		r, ok := loki.vm_call(vm, "init")
 		if !ok {
-			fmt.eprintln(loki.vm_error(vm))
+			say(loki.vm_error(vm))
 			return 1
 		}
 		defer loki.vm_release(vm, r)
 		if loki.is_error(r) {
-			fmt.eprintln("[loki] init() failed:", loki.error_story(r))
+			say(fmt.tprintf("[loki] init() failed: %s", loki.error_story(r)))
 			return 1
 		}
 		if loki.is_bool(r) && !loki.as_bool(r) {
@@ -461,6 +488,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 
 		apply_vsync()
 
+		if broken && bundled do return 1 // nobody can fix it here
 		if broken {
 			// a runtime error: stay responsive until a file is fixed and saved
 			ev: SDL.Event
@@ -485,7 +513,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 					accumulator = 0
 					break
 				}
-				if r, ok := loki.vm_call(vm, "tick"); failed(vm, "tick", r, ok) {
+				if r, ok := loki.vm_call(vm, "tick"); failed(vm, "tick", r, ok, bundled) {
 					broken = true
 					break
 				}
@@ -497,7 +525,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 		}
 
 		r, ok := loki.vm_call(vm, "frame", loki.float_value(dt))
-		if failed(vm, "frame", r, ok) {
+		if failed(vm, "frame", r, ok, bundled) {
 			broken = true
 		} else if !loki.as_bool(r) {
 			break
@@ -532,15 +560,21 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 
 // Did a call stop on a runtime error, or return an error? Reports it, and
 // releases r if so.
-failed :: proc(vm: ^loki.VM, name: string, r: loki.Value, ok: bool) -> bool {
+failed :: proc(vm: ^loki.VM, name: string, r: loki.Value, ok, bundled: bool) -> bool {
+	msg: string
 	switch {
 	case !ok:
-		fmt.eprintln("[loki]", loki.vm_error(vm))
+		msg = fmt.tprintf("[loki] %s", loki.vm_error(vm))
 	case loki.is_error(r):
-		fmt.eprintfln("[loki] %s() failed: %s", name, loki.error_story(r))
+		msg = fmt.tprintf("[loki] %s() failed: %s", name, loki.error_story(r))
 		loki.vm_release(vm, r)
 	case:
 		return false
+	}
+	fmt.eprintln(msg)
+	if bundled {
+		show_error(msg)
+		return true
 	}
 	fmt.eprintln("[loki] fix the script and save it to continue")
 	return true

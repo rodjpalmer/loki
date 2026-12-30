@@ -92,6 +92,7 @@ vm_set_bastion :: proc(vm: ^VM, bastion: Bastion) {
 	b.outer = vm.bastion // its reference moves here
 	b.root = strings.clone(vm.root)
 	b.refs = 1
+	no_libraries_from_cwd()
 	vm.bastion = b
 }
 

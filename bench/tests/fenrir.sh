@@ -266,6 +266,30 @@ check "but nowhere else" ". Denied" "$(plain "$loki" -state:m3 mods.fenrir | gre
 bundle "$here/examples/sandbox" >/dev/null
 check "examples/sandbox" "$(plain "$loki" -state:m4 "$here/examples/sandbox")" "$(plain "$loki" -state:m5 sandbox.fenrir)"
 
+# --- a double click ---
+printf 'int n = 0;\nint[] xs = [1];\nbool! frame(float dt) { n += 1; if (n == 2) print(xs[xs.len]); return true; }\n' >stops.loki
+bundle stops.loki >/dev/null
+check "a game that stops, ends" "[loki] stops.loki:3: in frame(): runtime error: index 1 out of range (len 1)| rc=1" "$(go stops.fenrir)"
+check "-associate goes alone" "loki: -associate goes alone| rc=2" "$(out "$loki" -associate code.fenrir)"
+case $(uname) in
+MINGW*|MSYS*|CYGWIN*)
+    # A key of our own: this must not change what the user has
+    LOKI_CLASSES="Software\\$id"
+    export LOKI_CLASSES
+    value() { MSYS_NO_PATHCONV=1 reg query "HKCU\\$LOKI_CLASSES\\$1" /ve 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ *//p'; }
+    "$loki" -associate >/dev/null
+    check "-associate" "Loki.Fenrir" "$(value .fenrir)"
+    check "how it is run" "\"$(cygpath -w "$loki")\" \"%1\" %*" "$(value 'Loki.Fenrir\shell\open\command')"
+    "$loki" -associate:off >/dev/null
+    check "-associate:off leaves nothing" "" "$(MSYS_NO_PATHCONV=1 reg query "HKCU\\$LOKI_CLASSES" 2>/dev/null | tr -d '\r\n')"
+    "$loki" -associate >/dev/null
+    MSYS_NO_PATHCONV=1 reg add "HKCU\\$LOKI_CLASSES\\.fenrir" /ve /d Other /f >/dev/null
+    "$loki" -associate:off >/dev/null
+    check "and what another program made of it" "Other" "$(value .fenrir)"
+    MSYS_NO_PATHCONV=1 reg delete "HKCU\\$LOKI_CLASSES" /f >/dev/null
+    unset LOKI_CLASSES ;;
+esac
+
 # --- asking the user (the form: ask.loki in this folder) ---
 mkdir wants
 cat >wants/wants.loki <<'END'
