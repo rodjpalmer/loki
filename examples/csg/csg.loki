@@ -22,6 +22,8 @@ import "std:vec3";
 import "std:3d/camera3d";
 import "std:3d/player3d";
 
+Font letters = builtin_font();
+
 Event ev = {};
 gpu.Target view;
 csg.Map level;
@@ -218,10 +220,8 @@ bool frame(float dt) {
 
     set_color(12, 14, 22, 190);
     fill_rect(14, 12, 860, 62);
-    set_color(235, 242, 255, 255);
-    draw_text("loki:csg Arena  |  " + aim_info + "  |  " + NAMES[style] + ": " + string(hero.gait) + format(" {:.1f} m/s", hero.speed()), 24, 22);
-    set_color(155, 215, 255, 255);
-    draw_text(status_msg, 24, 46);
+    letters.draw("loki:csg Arena  |  " + aim_info + "  |  " + NAMES[style] + ": " + string(hero.gait) + format(" {:.1f} m/s", hero.speed()), 24, 20, 0xEBF2FF);
+    letters.draw(status_msg, 24, 44, 0x9BD7FF);
     present();
     return true;
 }

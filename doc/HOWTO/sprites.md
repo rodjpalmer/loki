@@ -2,7 +2,7 @@
 
 `std:sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:sprites`](../API/std/core.md#stdsprites).
 
-`examples/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `examples/platformer` has its hero as text and everything else from seeds.
+`examples/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `apps/platformer` has its hero as text and everything else from seeds.
 
 ## On the Screen
 
@@ -37,8 +37,7 @@ bool! frame(float dt) {
     set_color(74, 88, 104, 255);
     clear();
     draw_texture(foe, 192, 112, 256, 256);              // 16 pixels, each 16 times as large
-    set_color(255, 255, 255, 255);
-    draw_text("Space: another one", 20, 20);
+    builtin_font().draw("Space: another one", 20, 20);
     present();
     return true;
 }
@@ -79,7 +78,7 @@ void main() {
 | `8` red | `9` orange | `a` yellow | `b` green |
 | `c` blue | `d` lavender | `e` pink | `f` peach |
 
-- For a hero that walks, keep the upper half once and join it with different legs: `LEGS` in `examples/platformer/platformer.loki`.
+- For a hero that walks, keep the upper half once and join it with different legs: `LEGS` in `apps/platformer/platformer.loki`.
 - `sprites.SWEETIE` and `sprites.POCKET` are other palettes, for the second argument.
 
 ## Made Up from a Seed

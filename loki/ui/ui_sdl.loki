@@ -7,7 +7,7 @@ import "sdl:gpu";
 import "sdl:input";
 import "sdl:desktop";
 
-// Module-level wrappers so Renderer2D/SdlFont methods with matching names don't shadow SDL3 globals
+// Module-level wrappers so Renderer2D methods with matching names don't shadow SDL3 globals
 void _sdl_fill_rect(float x, float y, float w, float h) { fill_rect(x, y, w, h); }
 void _sdl_fill_rounded_rect(float x, float y, float w, float h, float rad) { fill_rounded_rect(x, y, w, h, rad); }
 void _sdl_fill_gradient_rect(float x, float y, float w, float h, int r1, int g1, int b1, int a1, int r2, int g2, int b2, int a2, bool horiz) {
@@ -16,41 +16,12 @@ void _sdl_fill_gradient_rect(float x, float y, float w, float h, int r1, int g1,
 void _sdl_fill_circle(float cx, float cy, float rad) { fill_circle(cx, cy, rad); }
 void _sdl_fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3) { fill_triangle(x1, y1, x2, y2, x3, y3); }
 void _sdl_draw_line(float x1, float y1, float x2, float y2) { draw_line(x1, y1, x2, y2); }
-void _sdl_draw_text(string s, float x, float y) { draw_text(s, x, y); }
-
-// Wraps an SDL3_ttf Font (or null for SDL's built-in 8x8 font) as a top-left-origin ui.Font.
-class SdlFont {
-    Font font;
-
-    float width(string s) {
-        if (this.font != null) return float(string_width(this.font, s));
-        return float(char_count(s)) * 8.0;
-    }
-
-    float line_height() {
-        if (this.font != null) return float(this.font.height);
-        return 10.0;
-    }
-
-    void draw(string s, float x, float y, int color, float alpha) {
-        int a = int(255.0 * clamp(alpha, 0.0, 1.0));
-        if (a <= 0 || s == "") return;
-        set_color((color >> 16) & 255, (color >> 8) & 255, color & 255, a);
-        if (this.font != null) {
-            draw_string(this.font, s, x, y);
-        } else {
-            _sdl_draw_text(s, x, y);
-        }
-    }
-}
-
-SdlFont sdl_font(Font font = null) {
-    return SdlFont{ .font = font };
-}
 
 // ---------------------------------------------------------------------------
 // 1. Renderer2D — SDL3 2D Renderer (works for 2D apps & 2D HUD over 3D)
 // ---------------------------------------------------------------------------
+
+int _rgb_int(ui.Color c) { return int(c.r) << 16 | int(c.g) << 8 | int(c.b); }
 
 class Renderer2D {
     ui.Font font;
@@ -146,43 +117,17 @@ class Renderer2D {
         _sdl_draw_line(x1, y1, x2, y2);
     }
 
-    ui.Font _primary() {
-        if (this.font != null) return this.font;
-        return SdlFont{};
-    }
-
     void _draw_font(ui.Font f, string text, float x, float y, ui.Color c) {
         if (c.a == 0 || text == "") return;
-        int col = (int(c.r) << 16) | (int(c.g) << 8) | int(c.b);
-        f.draw(text, x, y, col, float(c.a) / 255.0);
+        f.draw(text, x, y, _rgb_int(c), float(c.a) / 255.0);
     }
 
-    void draw_text(string text, float x, float y, ui.Color c) {
-        this._draw_font(this._primary(), text, x, y, c);
-    }
-
-    float measure_text(string text) {
-        return this._primary().width(text);
-    }
-
-    float line_height() {
-        return this._primary().line_height();
-    }
-
-    void draw_mono(string text, float x, float y, ui.Color c) {
-        ui.Font f = this.mono != null ? this.mono : this._primary();
-        this._draw_font(f, text, x, y, c);
-    }
-
-    float measure_mono(string text) {
-        ui.Font f = this.mono != null ? this.mono : this._primary();
-        return f.width(text);
-    }
-
-    float mono_line_height() {
-        ui.Font f = this.mono != null ? this.mono : this._primary();
-        return f.line_height();
-    }
+    void draw_text(string text, float x, float y, ui.Color c) { this._draw_font(this.font, text, x, y, c); }
+    float measure_text(string text) { return this.font.width(text); }
+    float line_height() { return this.font.line_height(); }
+    void draw_mono(string text, float x, float y, ui.Color c) { this._draw_font(this.mono, text, x, y, c); }
+    float measure_mono(string text) { return this.mono.width(text); }
+    float mono_line_height() { return this.mono.line_height(); }
 
     void draw_image(Any image, ui.Rect dst, ui.Color tint) {
         if (image is Texture tex) {
@@ -193,8 +138,10 @@ class Renderer2D {
     }
 }
 
+// null: the built-in 8x8 font, and `mono` as `font`
 Renderer2D renderer_2d(ui.Font font = null, ui.Font mono = null) {
-    return Renderer2D{ .font = font, .mono = mono };
+    if (font == null) font = builtin_font();
+    return Renderer2D{ .font = font, .mono = mono != null ? mono : font };
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +223,7 @@ CanvasRenderer! canvas_renderer(int width, int height, ui.Font font = null, ui.C
         .height      = height,
         .clear_color = clear_color,
         .auto_clear  = true,
-        .inner       = Renderer2D{ .font = font, .mono = mono },
+        .inner       = renderer_2d(font, mono),
     };
 }
 
@@ -284,15 +231,21 @@ CanvasRenderer! canvas_renderer(int width, int height, ui.Font font = null, ui.C
 // 3. GpuRenderer — Direct Batched sdl:gpu Target Renderer (MSAA-compatible)
 // ---------------------------------------------------------------------------
 
+// What the GPU renderer needs of a font: pictures of its texts. Those of SDL and of std:font have it
+interface PictureFont {
+    float width(string s);
+    float line_height();
+    Texture! picture(string s);
+}
+
 class GpuRenderer {
     gpu.Target target;
-    Font font;
-    Font mono_font;
+    PictureFont font;
+    PictureFont mono;
     bool clear;
     ui.Color clear_color;
     ui.Rect[] clip_stack;
     map[string]Texture text_cache;
-    string[] cache_order;
     int max_cache;
 
     void begin_frame(float width, float height) {
@@ -376,59 +329,26 @@ class GpuRenderer {
         gpu.ui_line(x1, y1, x2, y2, 1.0, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    Texture _get_text_texture(Font f, string key, string text) {
-        if (this.text_cache.has(key)) return this.text_cache[key];
-        int limit = this.max_cache > 0 ? this.max_cache : 256;
-        if (this.cache_order.len >= limit) {
-            this.clear_cache();
-        }
-        Texture tex = render_text_texture(f, text) catch null;
-        if (tex != null) {
+    void _draw_font(PictureFont f, string kind, string text, float x, float y, ui.Color c) {
+        if (c.a == 0 || text == "") return;
+        string key = kind + text;
+        Texture tex = null;
+        if (this.text_cache.has(key)) tex = this.text_cache[key];
+        else {
+            if (this.text_cache.len >= imax(this.max_cache, 1)) this.clear_cache();
+            tex = f.picture(text) catch null;
+            if (tex == null) return;
             this.text_cache[key] = tex;
-            this.cache_order.push(key);
         }
-        return tex;
+        gpu.ui_texture(tex, round(x), round(y), float(tex.w), float(tex.h), int(c.r), int(c.g), int(c.b), int(c.a), true);
     }
 
-    void draw_text(string text, float x, float y, ui.Color c) {
-        if (c.a == 0 || text == "") return;
-        Texture tex = this._get_text_texture(this.font, "p:" + text, text);
-        if (tex != null) {
-            gpu.ui_texture(tex, x, y, float(tex.w), float(tex.h),
-                int(c.r), int(c.g), int(c.b), int(c.a), this.font != null);
-        }
-    }
-
-    float measure_text(string text) {
-        if (this.font != null) return float(string_width(this.font, text));
-        return float(char_count(text)) * 8.0;
-    }
-
-    float line_height() {
-        if (this.font != null) return float(this.font.height);
-        return 10.0;
-    }
-
-    void draw_mono(string text, float x, float y, ui.Color c) {
-        if (c.a == 0 || text == "") return;
-        Font f = this.mono_font != null ? this.mono_font : this.font;
-        string prefix = this.mono_font != null ? "m:" : "p:";
-        Texture tex = this._get_text_texture(f, prefix + text, text);
-        if (tex != null) {
-            gpu.ui_texture(tex, x, y, float(tex.w), float(tex.h),
-                int(c.r), int(c.g), int(c.b), int(c.a), f != null);
-        }
-    }
-
-    float measure_mono(string text) {
-        if (this.mono_font != null) return float(string_width(this.mono_font, text));
-        return this.measure_text(text);
-    }
-
-    float mono_line_height() {
-        if (this.mono_font != null) return float(this.mono_font.height);
-        return this.line_height();
-    }
+    void draw_text(string text, float x, float y, ui.Color c) { this._draw_font(this.font, "p:", text, x, y, c); }
+    float measure_text(string text) { return this.font.width(text); }
+    float line_height() { return this.font.line_height(); }
+    void draw_mono(string text, float x, float y, ui.Color c) { this._draw_font(this.mono, "m:", text, x, y, c); }
+    float measure_mono(string text) { return this.mono.width(text); }
+    float mono_line_height() { return this.mono.line_height(); }
 
     void draw_image(Any image, ui.Rect dst, ui.Color tint) {
         if (image is Texture tex) {
@@ -442,7 +362,6 @@ class GpuRenderer {
             if (tex != null) free_texture(tex);
         }
         this.text_cache.clear();
-        this.cache_order.clear();
     }
 
     void free() {
@@ -450,11 +369,12 @@ class GpuRenderer {
     }
 }
 
-GpuRenderer gpu_renderer(gpu.Target target, Font font = null, bool clear = false, ui.Color clear_color = ui.rgba(0, 0, 0, 0), Font mono_font = null) {
+GpuRenderer gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, ui.Color clear_color = ui.rgba(0, 0, 0, 0), PictureFont mono = null) {
+    if (font == null) font = builtin_font();
     return GpuRenderer{
         .target      = target,
         .font        = font,
-        .mono_font   = mono_font,
+        .mono        = mono != null ? mono : font,
         .clear       = clear,
         .clear_color = clear_color,
         .max_cache   = 256,

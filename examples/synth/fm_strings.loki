@@ -11,6 +11,8 @@
 
 import "loki:audio";
 
+Font letters = builtin_font();
+
 Event ev = {};
 bool groove_on = true;
 bool wet_high = false;
@@ -202,14 +204,10 @@ bool frame(float dt) {
     set_color(14, 16, 26, 255);
     clear();
 
-    set_scale(2, 2);
-    set_color(235, 240, 255, 255);
-    draw_text("loki:audio — 4-Op FM & Karplus-Strong", 14, 10);
-    set_scale(1, 1);
+    letters.draw("loki:audio - 4-Op FM & Karplus-Strong", 28, 16, 0xEBF0FF, 1, 2);
 
-    set_color(150, 165, 195, 255);
     string status = groove_on ? "GROOVE: PLAYING (Space to pause)" : "GROOVE: PAUSED (Space to resume)";
-    draw_text(status + "   |   Octave: " + string(octave_shift) + " ([ / ])   |   Reverb: " + (wet_high ? "HALL" : "ROOM") + " (R)", 28, 56);
+    letters.draw(status + "   |   Octave: " + string(octave_shift) + " ([ / ])   |   Reverb: " + (wet_high ? "HALL" : "ROOM") + " (R)", 28, 54, 0x96A5C3);
 
     // Track level meters
     string[] track_names = [
@@ -229,8 +227,7 @@ bool frame(float dt) {
             set_color(110, 170, 255, 255);  // sky blue for 4-Op FM
         }
         fill_rect(220, y, 360 * meters[ch], 22);
-        set_color(215, 222, 238, 255);
-        draw_text(track_names[ch], 28, y + 6);
+        letters.draw(track_names[ch], 28, y + 4, 0xD7DEEE);
     }
 
     // 16-step indicator bar
@@ -247,30 +244,23 @@ bool frame(float dt) {
         }
         fill_rect(x, y, 26, 24);
     }
-    set_color(140, 152, 178, 255);
-    draw_text("16-Step Groove Sequencer", 620, 174);
+    letters.draw("16-Step Groove Sequencer", 620, 172, 0x8C98B2);
 
     // Solo preset selector list
-    set_color(220, 228, 245, 255);
-    draw_text("Solo Keyboard Presets (press 1-9 to switch, A..K to play):", 28, 290);
+    letters.draw("Solo Keyboard Presets (press 1-9 to switch, A..K to play):", 28, 288, 0xDCE4F5);
     for (int i = 0; i < PRESET_NAMES.len; i++) {
         float y = 316 + float(i) * 24;
         if (i == selected_preset) {
             set_color(48, 62, 98, 255);
             fill_rect(24, y - 3, 888, 20);
-            set_color(255, 235, 155, 255);
-        } else {
-            set_color(160, 170, 192, 255);
         }
-        draw_text(PRESET_NAMES[i], 32, y + 2);
+        letters.draw(PRESET_NAMES[i], 32, y, i == selected_preset ? 0xFFEB9B : 0xA0AAC0);
         if (i == selected_preset) {
-            set_color(185, 215, 255, 255);
-            draw_text(PRESET_DESC[i], 290, y + 2);
+            letters.draw(PRESET_DESC[i], 290, y, 0xB9D7FF);
         }
     }
 
-    set_color(120, 132, 156, 255);
-    draw_text("Space groove   1-9 preset   A W S E D F T G Y H U J K play   [ / ] octave   R reverb   Esc quit", 28, 564);
+    letters.draw("Space groove   1-9 preset   A W S E D F T G Y H U J K play   [ / ] octave   R reverb   Esc quit", 28, 562, 0x78849C);
     present();
     return true;
 }

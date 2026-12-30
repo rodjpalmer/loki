@@ -9,6 +9,8 @@ import "loki:audio";
 import "std:audio/mixer";
 import "std:audio/sfx";
 
+Font letters = builtin_font();
+
 const int ROWS = 17;
 const int ACROSS = 12;
 const int LEFT = 130;                   // where the names are
@@ -91,12 +93,8 @@ bool frame(float dt) {
             fill_rect(x + 4 + j * (w - 10) / 40, y + h / 2 - high / 2, max((w - 10) / 40 - 1, 1), high);
         }
     }
-    set_color(255, 255, 255, 255);
-    set_scale(1.5, 1.5);
-    for (int k = 0; k < ROWS; k++) draw_text(format("{}", sfx.Kind(k)), 8, (k * h + h / 2 - 6) / 1.5);
-    set_scale(2, 2);
-    draw_text(format("{}   seeds {} to {}", call(), first, first + ACROSS - 1), 6, (window_height() - 28) / 2.0);
-    set_scale(1, 1);
+    for (int k = 0; k < ROWS; k++) letters.draw(format("{}", sfx.Kind(k)), 12, k * h + h / 2 - 9, 0xFFFFFF, 1, 1.5);
+    letters.draw(format("{}   seeds {} to {}", call(), first, first + ACROSS - 1), 12, window_height() - 32, 0xFFFFFF, 1, 2);
     present();
     return true;
 }

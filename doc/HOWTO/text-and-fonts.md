@@ -1,46 +1,73 @@
 # HOWTO — Text and Fonts
 
-There are three ways to draw text: a built-in font for quick output, letters made by code for games that ship no files, and your own font files for every language. The calls are in [API — `loki/sdl3`](../API/sdl/sdl3.md) and [API — `std:font`](../API/std/core.md#stdfont).
+A font draws text, measures it and breaks it into lines. There are three places to get one from, and all three have the same methods, so one can take the place of another:
 
-## The Built-in Font
-
-`draw_text` needs no setup. Its characters are 8 by 8 pixels, and it only knows ASCII: no accents, no emoji.
-
-```c
-Event ev = {};
-
-bool! init() { try window_open("Text", 640, 480); return true; }
-
-bool frame(float dt) {
-    while (poll_event(ev)) if (ev.type == .Quit) return false;
-    set_color(0, 0, 0, 255);
-    clear();
-    set_color(255, 255, 255, 255);
-    draw_text("Hello Loki!", 10, 10);
-
-    set_scale(3, 3);                                // larger: 24 pixels
-    draw_text("BIG", 10, 20);                       // at 30, 60
-    set_scale(1, 1);
-    present();
-    return true;
-}
-```
-
-## A Font Without a File
-
-`std:font` makes its letters out of strokes, sharp at the size you ask for. You choose how thick, wide, round and slanted they are, and whether they have an outline and a shadow. It knows the letters of Western Europe. `examples/fonts` lets you try the settings.
+| Font | For |
+|---|---|
+| `builtin_font()` | a quick label. 8 by 8 pixels a letter, ASCII only, nothing to load |
+| `font.face(20)` | games and tools that ship no font file: letters made by code, in any size, weight and style |
+| `try load_font("font.ttf", 20)` | your own TTF or OTF file, for every language |
 
 ```c
 import "std:font";
 
 Event ev = {};
-font.Face small;
+font.Font small;                                    // any of the three
+font.Font title;
+
+bool! init() {
+    try window_open("Text", 640, 480);
+    small = load_font("font.ttf", 20) catch null;
+    if (small == null) small = font.face(20);       // without the file: letters made by code
+    title = font.face(48, font.serif());
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) if (ev.type == .Quit) return false;
+    set_color(30, 34, 48, 255);
+    clear();
+    float middle = window_width() / 2;
+    title.center("Hello, Loki!", middle, 40, 0xffe27a);
+    small.right("Score 1250", window_width() - 20, 10);
+    string story = "A long text that goes on in the next line when it gets too wide for its room.";
+    small.draw(small.wrap(story, 300), 20, 140, 0xd0d8f0);
+    small.draw("fades", 20, 300, 0xffffff, 0.5);    // half see-through
+    small.draw("BIG", 20, 340, 0xffffff, 1, 2);     // twice as large, for a moment
+    present();
+    return true;
+}
+```
+
+- `x`, `y` is the top left of the line. `center` takes the middle of the line, and `right` its right end.
+- A line is `line_height()` high, with the letters in the middle of it. The next one goes at `y + line_height()`. `\n` starts a new line by itself.
+- `width(s)` and `height(s)` say how much room a text takes. To put it in the middle of a box: `f.center(s, box.x + box.w / 2, box.y + (box.h - f.height(s)) / 2)`.
+- The colour is `0xRRGGBB` and goes with each call. The colour of `set_color` is for shapes.
+- Make a font once, in `init`, not in every frame.
+
+The calls are in [API — `std:font`](../API/std/core.md#stdfont) and [API — `loki/sdl3`](../API/sdl/sdl3.md#fonts).
+
+## Letters Made by Code
+
+`std:font` makes its letters out of strokes, sharp at the size you ask for. It knows the letters of Western Europe. `examples/fonts` lets you try everything below.
+
+| Look | |
+|---|---|
+| `font.rounded()` | the normal one, also called `font.look()`: round corners, lines as thick everywhere |
+| `font.sans()` | plain and a little squarer, for interfaces |
+| `font.serif()` | thin and thick strokes, and feet: for titles and stories |
+| `font.mono()` | every letter as wide as the next, for tables and code. It has the lines to draw boxes with |
+
+Change any of them with `with`:
+
+```c
+import "std:font";
+
+Event ev = {};
 font.Face title;
-int score = 1250;
 
 bool! init() {
     try window_open("Letters", 960, 540);
-    small = font.face(20);
     title = font.face(80, font.look() with { weight = 0.15, outline = 4, outline_color = 0x203468, shadow = 5 }, "Überfall!");
     return true;
 }
@@ -49,77 +76,28 @@ bool frame(float dt) {
     while (poll_event(ev)) if (ev.type == .Quit) return false;
     set_color(52, 62, 88, 255);
     clear();
-    float middle = window_width() / 2;
-    title.center("Überfall!", middle, 60, 0xffe27a);
-    small.right(format("Score {}", score), window_width() - 20, 20);
-    string story = "Räuber haben den großen Kuchen gestohlen. Hol ihn zurück, bevor sie ihn essen.";
-    small.draw(small.wrap(story, 400), middle - 200, 200, 0xd0d8f0);
-    small.center("Press any key", middle, 440, 0x90f0b0, 0.5 + 0.5 * sin(time() * 4));
+    title.center("Überfall!", window_width() / 2, 60, 0xffe27a, 0.6 + 0.4 * sin(time() * 4));
     present();
     return true;
 }
 ```
 
-- Make each face once, in `init`. For a large title, name the letters it needs, as above: all of them at 80 pixels with an outline take more than half a second, these few hundredths of one.
-- `x`, `y` is the top left of the first capital. `f.line` is the way to the next line.
+- For a large title, name the letters it needs, as above: all of them at 80 pixels with an outline take more than half a second, these few hundredths of one.
 - An outline makes text readable on any background. On a plain one it only makes small letters heavier.
-- `scale`, the last argument, is for letters that jump for a moment: `small.draw(s, x, y, 0xffffff, 1, spring.value)`. For another size, make another face.
-- The popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups) take one too: `pops.face = small`.
+- `scale`, the last argument of `draw`, is for letters that jump for a moment: `small.draw(s, x, y, 0xffffff, 1, spring.value)`. For another size, make another face.
+- A `font.Face` is a `font.Font` with more: `capital` is how high a capital is, and `above` how far below the top of the line it starts.
 
-For tables, code and anything in columns, `font.face(20, font.mono())` has letters that are all as wide, and the lines to draw boxes with.
+## Where Else a Font Goes
 
-## Your Own Font
+Whatever draws text takes any of the three:
 
-`load_font` reads TTF and OTF files, and returns an error if it can't. Loki doesn't come with any fonts. Load after opening the window.
-
-```c
-Event ev = {};
-Font ui;
-
-bool! init() {
-    try window_open("Fonts", 640, 480);
-    ui = load_font("font.ttf", 24) catch (e) {
-        print("no font:", e.message);
-        return true;                                // carry on without: ui stays null
-    };
-    return true;
-}
-
-// Falls back to the built-in font when the file is missing.
-void label(string s, float x, float y) {
-    if (ui != null) draw_string(ui, s, x, y);
-    else draw_text(s, x, y);
-}
-
-bool frame(float dt) {
-    while (poll_event(ev)) if (ev.type == .Quit) return false;
-    set_color(0, 0, 0, 255);
-    clear();
-    set_color(255, 255, 255, 255);
-    label("Hello, zoë!", 10, 10);
-    if (ui != null) {
-        draw_string_wrapped(ui, "A long text that continues on the next line when it gets too wide.", 10, 60, 300);
-    }
-    present();
-    return true;
-}
-```
-
-## Centring
-
-`string_width` gives the width in pixels.
-
-```c
-void draw_centred(Font f, string s, float y) {
-    draw_string(f, s, (window_width() - string_width(f, s)) / 2, y);
-}
-```
-
-For the built-in font, the width is `char_count(s) * 8`. Don't use `text_width` here: it counts terminal cells.
+- the menus of [`std:scene`](../API/std/core.md#stdscene): `scene.menu(font.face(30))`
+- the popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups): `pops.face = small`
+- the widgets of [`loki:ui`](../API/media/ui.md): `ui_sdl.renderer_2d(small, font.face(16, font.mono()))`
 
 ## Emoji and Other Scripts
 
-Few fonts have every character. Add a second font for the ones the first lacks:
+`load_font` reads TTF and OTF files, after the window is open. Loki doesn't come with any. Few fonts have every character, so add a second one for what the first lacks:
 
 ```c
 Font ui;
@@ -127,6 +105,8 @@ Font ui;
 void! load_fonts() {
     ui = try load_font("main.ttf", 24);
     add_fallback_font(ui, try load_font("emoji.ttf", 24));
-    // draw_string(ui, "Hello 🚀", 10, 10) now works
+    // ui.draw("Hello 🚀", 10, 10) now works
 }
 ```
+
+`text_width` is something else: it counts the cells of a terminal, not pixels.

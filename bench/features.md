@@ -144,6 +144,40 @@ How many work:
 | `loki:toml` | yes | yes | yes | yes |
 | `loki:vm` | yes | yes | yes | yes |
 
+## Apps
+
+| Program | Interpreter | JIT | Bundle | loki-tp |
+|---|:-:|:-:|:-:|:-:|
+| `apps/daft/blocks.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads |
+| `apps/daft/sfx.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/daft/skies.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/daft/tunes.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/dungeon/dungeon.loki` | no | no | no | no |
+| `apps/dungeon/rules.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/heist/heist.loki` | yes | yes | yes | yes |
+| `apps/heist/night.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/loderunner/loderunner.loki` | yes | yes | yes | yes |
+| `apps/noise_fly/band.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/meadow.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/noise_fly.loki` (needs a GPU) | loads | loads | loads | loads |
+| `apps/noise_fly/prefabs.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/sets.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/skies.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/sound.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/noise_fly/waters.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/platformer/platformer.loki` | yes | yes | yes | yes |
+| `apps/platformer/play.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/platformer/tunes.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/roguelike/roguelike.loki` | yes | yes | yes | yes |
+| `apps/roguelike/rules.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/roguelike/tunes.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/speed/band.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/speed/race.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/speed/sound.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads |
+| `apps/tracker/tracker.loki` | yes | yes | yes | yes |
+
 ## Examples
 
 | Program | Interpreter | JIT | Bundle | loki-tp |
@@ -157,44 +191,20 @@ How many work:
 | `examples/cli/cli.loki` | yes | yes | yes | yes |
 | `examples/cli/tui_themes_demo.loki` | yes | yes | yes | yes |
 | `examples/csg/csg.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/daft/blocks.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/daft/sfx.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/daft/skies.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/daft/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes |
-| `examples/dungeon/dungeon.loki` | no | no | no | no |
-| `examples/dungeon/rules.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/files/files.loki` | yes | yes | yes | yes |
 | `examples/foliage/foliage.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/fonts/fonts.loki` | yes | yes | yes | yes |
 | `examples/generators/generators.loki` | yes | yes | yes | yes |
-| `examples/heist/heist.loki` | yes | yes | yes | yes |
-| `examples/heist/night.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/hello/hello.loki` | yes | yes | yes | yes |
-| `examples/loderunner/loderunner.loki` | yes | yes | yes | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads |
 | `examples/nav/nav.loki` | yes | yes | yes | yes |
-| `examples/noise_fly/band.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/meadow.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/noise_fly.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/noise_fly/prefabs.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/sets.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/skies.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/sound.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/noise_fly/waters.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/particles/particles.loki` | yes | yes | yes | yes |
 | `examples/pathfinding/pathfinding.loki` | yes | yes | yes | yes |
-| `examples/platformer/platformer.loki` | yes | yes | yes | yes |
-| `examples/platformer/play.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/platformer/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/plugins/plugins.loki` | yes | yes | yes | yes |
 | `examples/procgen/procgen.loki` | yes | yes | yes | yes |
-| `examples/roguelike/roguelike.loki` | yes | yes | yes | yes |
-| `examples/roguelike/rules.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/roguelike/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | yes |
 | `examples/sdl/sdl.loki` | yes | yes | yes | yes |
@@ -202,10 +212,6 @@ How many work:
 | `examples/shiny/shiny.loki` | yes | yes | yes | yes |
 | `examples/shooter/shooter.loki` | no | no | no | no |
 | `examples/sky/sky.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/speed/band.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/speed/race.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/speed/sound.loki` (with `-test`) | yes | yes | yes | yes |
-| `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/sprites/sprites.loki` | yes | yes | yes | yes |
 | `examples/synth/fm_strings.loki` | yes | yes | yes | yes |
 | `examples/synth/fx_rack.loki` | yes | yes | yes | yes |
@@ -213,7 +219,6 @@ How many work:
 | `examples/synth/percussion.loki` | yes | yes | yes | yes |
 | `examples/synth/song.loki` | yes | yes | yes | yes |
 | `examples/synth/soundscape.loki` | yes | yes | yes | yes |
-| `examples/tracker/tracker.loki` | yes | yes | yes | yes |
 | `examples/types/types.loki` | yes | yes | yes | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/ui/ui_demo.loki` | yes | yes | yes | yes |
@@ -287,12 +292,12 @@ The first error of everything that says `no`, and what it stops.
 
 **Interpreter**
 
-- [loki] init() failed: can't open a 3D window: No supported SDL_GPU backend found!: `examples/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`
+- [loki] init() failed: can't open a 3D window: No supported SDL_GPU backend found!: `apps/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`
 
 **Bundle**
 
-- builds, but the interpreter can't run it to compare with: `examples/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`
+- builds, but the interpreter can't run it to compare with: `apps/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`
 
 **loki-tp**
 
-- builds, but the interpreter can't run it to compare with: `examples/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`
+- builds, but the interpreter can't run it to compare with: `apps/dungeon/dungeon.loki`; `examples/shooter/shooter.loki`

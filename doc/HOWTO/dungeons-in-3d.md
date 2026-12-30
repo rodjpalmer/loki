@@ -2,7 +2,7 @@
 
 `std:3d/grid3d` turns a map of characters into rooms that one can walk through: walls, floors, ceilings, pillars, doors that slide up, and lamps. It also says what is in the way of a hero, a shot or a look. `sdl:g3d` puts pictures into them that turn to the player, so monsters and things can come from [`std:sprites`](sprites.md). The calls are in [API — `std:3d/grid3d`](../API/std/3d.md#std3dgrid3d) and [API — `sdl:g3d`](../API/sdl/g3d.md#billboards).
 
-`examples/dungeon/dungeon.loki` is a whole game with all of this: six floors from a seed, five weapons and a king at the end.
+`apps/dungeon/dungeon.loki` is a whole game with all of this: six floors from a seed, five weapons and a king at the end.
 
 ## A Dungeon to Walk and Shoot In
 
@@ -169,7 +169,7 @@ void draw_monster(sprites.Part p, Texture sheet, float x, float z, bool to_the_l
 ```
 
 - Draw them with the solid things. What is clear in the picture is left out, and it casts a shadow in its shape.
-- Life comes from code: a little higher and narrower with each breath, a hop with each step, flat on the floor when it is dead. `draw_foe` in `examples/dungeon` does all three.
+- Life comes from code: a little higher and narrower with each breath, a hop with each step, flat on the floor when it is dead. `draw_foe` in `apps/dungeon` does all three.
 - For a hit, draw it for a tenth of a second from a white copy, `sprite.silhouette()`, with `unlit = true`.
 
 ## Smoke, Ghosts and Glows

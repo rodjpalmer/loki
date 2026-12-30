@@ -3,7 +3,7 @@
 //     import "std:scene";
 //     enum Place { Title, Game, Pause, Over }
 //     scene.Stage<Place> stage = scene.stage<Place>(.Title);
-//     scene.Menu menu = scene.menu(font.face(30));
+//     scene.Menu menu = scene.menu(font.face(30));            // or another font
 //     menu.add("play", "Play");
 //     menu.range("music", "Music", 8, 0, 10);
 //     menu.add("quit", "Quit");
@@ -137,7 +137,7 @@ class Menu {
     Entry[] entries;
     int at;                     // the one that is chosen now
     bool moved;                 // in the last update: for a sound
-    font.Face face;
+    font.Font face;
     int color, chosen, grey;    // 0xRRGGBB
     float line;                 // from one entry to the next, in pixels
     actions.Map does;           // "up", "down", "less", "more", "ok", "back", "click": may be changed
@@ -255,17 +255,17 @@ class Menu {
             bool now = i == at;
             int c = e.off ? grey : now ? chosen : color;
             float big = now ? jump.value : 1.0;
-            float text = top + (face.capital - face.capital * big) / 2;
+            float text = top + (line - face.line_height() * big) / 2;
+            float arrow = top + (line - face.line_height()) / 2;
             if (e.kind == .Press) face.center(e.text, x, text, c, alpha, big);
             else {
                 face.right(e.text, x - 24, text, c, alpha, big);
                 float mid = x + 54 + widest(e) / 2;
                 face.center(shown(e), mid, text, c, alpha, big);
-                if (now && (e.kind == .Choice || e.value > e.least)) face.center("←", mid - widest(e) / 2 - 28, top, c, alpha * 0.7);
-                if (now && (e.kind == .Choice || e.value < e.most)) face.center("→", mid + widest(e) / 2 + 28, top, c, alpha * 0.7);
+                if (now && (e.kind == .Choice || e.value > e.least)) face.center("←", mid - widest(e) / 2 - 28, arrow, c, alpha * 0.7);
+                if (now && (e.kind == .Choice || e.value < e.most)) face.center("→", mid + widest(e) / 2 + 28, arrow, c, alpha * 0.7);
             }
-            float edge = (line - face.capital) / 2;
-            e.left = x - wide; e.right = x + wide; e.top = top - edge; e.bottom = e.top + line;
+            e.left = x - wide; e.right = x + wide; e.top = top; e.bottom = top + line;
         }
     }
     float widest(Entry e) {
@@ -277,9 +277,9 @@ class Menu {
 }
 
 // `pad`: which gamepad
-Menu menu(font.Face face, int pad = 0) {
+Menu menu(font.Font face, int pad = 0) {
     Menu m = Menu{.entries = [], .at = -1, .face = face, .color = 0xffffff, .chosen = 0xffe26e, .grey = 0x808898,
-                  .line = face == null ? 40.0 : face.capital * 2.1, .does = keys(pad), .jump = tween.spring(1, 5, 0.5)};
+                  .line = face == null ? 40.0 : round(face.line_height() * 1.13), .does = keys(pad), .jump = tween.spring(1, 5, 0.5)};
     m.pointer = () => vec2.of(mouse_x(), mouse_y());
     return m;
 }

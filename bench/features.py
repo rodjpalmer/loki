@@ -13,6 +13,7 @@ TABLE = HERE / "features.md"
 EXE = ".exe" if os.name == "nt" else ""
 
 COLUMNS = ["Interpreter", "JIT", "Bundle", "loki-tp"]
+PROGRAMS = ("Apps", "Examples", "Tests")  # groups of whole programs; the others are of probes
 
 # What a cell can say, worst first. Moving left is a regression.
 RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
@@ -25,10 +26,10 @@ ONLY_LOAD = {
     "examples/3d/scene.loki": "needs a GPU",
     "examples/3d/shore.loki": "needs a GPU",
     "examples/foliage/foliage.loki": "needs a GPU",
-    "examples/daft/daft.loki": "needs a GPU",
+    "apps/daft/daft.loki": "needs a GPU",
     "examples/effects/effects.loki": "needs a GPU",
-    "examples/noise_fly/noise_fly.loki": "needs a GPU",
-    "examples/speed/speed.loki": "needs a GPU",
+    "apps/noise_fly/noise_fly.loki": "needs a GPU",
+    "apps/speed/speed.loki": "needs a GPU",
     "examples/sky/sky.loki": "needs a GPU",
     "examples/ui/ui_3d_demo.loki": "needs a GPU",
     "examples/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
@@ -165,7 +166,7 @@ def program(tools, script, tmp):
     work.mkdir()
     script = script.as_posix()  # loki-tp writes paths in error messages with /
     # Some write files, or read them from the folder they start in
-    for d in ("examples", "std"):
+    for d in ("apps", "examples", "std"):
         shutil.copytree(ROOT / d, work / d)
     cells, why = {}, {}
 
@@ -199,7 +200,7 @@ def program(tools, script, tmp):
                 cells[column] = "yes"
             else:
                 cells[column], why[column] = "no", f"exit code {result[0]}, output differs from the interpreter's"
-    group = "Examples" if name.startswith("examples/") else "Tests"
+    group = {"apps": "Apps", "examples": "Examples"}.get(name.split("/")[0], "Tests")
     note = ONLY_LOAD.get(name) or ("with `-test`" if tests_only else "")
     return group, f"`{name}`" + (f" ({note})" if note else ""), cells, why
 
@@ -208,7 +209,7 @@ def program(tools, script, tmp):
 
 def key(title):
     """What a row is known by: a program's path, without the note after it."""
-    return re.sub(r"^(`(?:examples|bench/tests)/[^`]*`).*", r"\1", title)
+    return re.sub(r"^(`(?:apps|examples|bench/tests)/[^`]*`).*", r"\1", title)
 
 
 def read_table():
@@ -248,8 +249,8 @@ def markdown(rows):
     for group, title, cells, why in rows:
         groups.setdefault(group, []).append((title, cells, why))
     counts = []
-    for heading, names in (("Features", [g for g in groups if g not in ("Examples", "Tests")]),
-                           ("Programs", [g for g in ("Examples", "Tests") if g in groups])):
+    for heading, names in (("Features", [g for g in groups if g not in PROGRAMS]),
+                           ("Programs", [g for g in PROGRAMS if g in groups])):
         entries = [e for g in names for e in groups[g]]
         if entries:
             works = [sum(RANK[c[col]] >= RANK["yes"] for _, c, _ in entries) for col in COLUMNS]
@@ -257,7 +258,7 @@ def markdown(rows):
     out += ["## Summary", "", "How many work:", "", "| | " + " | ".join(COLUMNS) + " |",
             "|---|" + ":-:|" * len(COLUMNS), *counts, ""]
     for group, entries in groups.items():
-        out += [f"## {group}", "", f"| {'Program' if group in ('Examples', 'Tests') else 'Feature'} | " + " | ".join(COLUMNS) + " |", "|---|" + ":-:|" * len(COLUMNS)]
+        out += [f"## {group}", "", f"| {'Program' if group in PROGRAMS else 'Feature'} | " + " | ".join(COLUMNS) + " |", "|---|" + ":-:|" * len(COLUMNS)]
         out += [f"| {title} | " + " | ".join(cells[c] for c in COLUMNS) + " |" for title, cells, _ in entries]
         out.append("")
     out += ["## Why not", "", "The first error of everything that says `no`, and what it stops.", ""]
@@ -265,7 +266,7 @@ def markdown(rows):
         reasons = {}
         for _, title, _, why in rows:
             if column in why:
-                short = re.sub(r" \(.*\)$", "", title) if title.startswith("`examples/") or title.startswith("`bench/tests/") else title
+                short = re.sub(r" \(.*\)$", "", title) if title.startswith(("`apps/", "`examples/", "`bench/tests/")) else title
                 reasons.setdefault(why[column], []).append(short.replace("\\|", "|"))
         if reasons:
             out += [f"**{column}**", ""]
@@ -283,7 +284,7 @@ def main():
     args = ap.parse_args()
     tools = Tools()
     probes = sorted((HERE / "features").glob("*.loki"))
-    programs = sorted((ROOT / "examples").rglob("*.loki")) + sorted((HERE / "tests").rglob("*.loki"))
+    programs = sorted((ROOT / "apps").rglob("*.loki")) + sorted((ROOT / "examples").rglob("*.loki")) + sorted((HERE / "tests").rglob("*.loki"))
     # these only mean something with the policy they are run with
     programs = [p for p in programs if not {"bastion", "mods"} & set(p.parts)]
     wanted = lambda p: not args.names or any(n in p.relative_to(ROOT).as_posix() for n in args.names)
@@ -293,7 +294,7 @@ def main():
         with ThreadPoolExecutor(args.workers) as ex:
             rows = [r for r in ex.map(lambda j: j[0](tools, j[1], Path(tmp)), jobs) if r]
     order = ["Numbers", "Control flow", "Text and bytes", "Collections", "Types", "Errors and tests", "Runtime",
-             "Modules", "Examples", "Tests"]
+             "Modules", *PROGRAMS]
     rows.sort(key=lambda r: order.index(r[0]))
 
     text = markdown(rows)

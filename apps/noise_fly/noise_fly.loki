@@ -1,0 +1,1106 @@
+// apps/noise_fly/noise_fly.loki
+//
+// Endless Noise Fly — scenic 3D procedural landscape showcase for Loki:
+//   - 7x7 2-level LOD terrain streaming via spawn() worker thread
+//   - Domain-warped canyons, terraced red-rock mesas, emerald valleys, pine
+//     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
+//   - Four worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
+//     std:shiny: about thirty materials and no image files (see look.loki)
+//   - or any of the 33 sub-categories of std:shiny ([ ], PageUp and PageDown for the
+//     main ones), each on a land that suits it, with every one of its textures
+//   - Grass, beaches and snow that blend over the rock; pines, factories & towers. In the
+//     natural sets palms, cacti, corals, giant mushrooms, crystals, geysers... (terrain.Plant)
+//   - A city with avenues, districts, parks, plazas and a skyway to fly under (terrain.Lot)
+//   - Halls, gates, hollow towers and ruins, carved with loki:csg, that one can fly through,
+//     and sky rings that lead into them (prefabs.loki)
+//   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
+//     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
+//   - Multi-layer clouds, a painted sky, night starfield & sun/moon
+//   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
+//   - Barrel rolls (Q and E), a boost, a brake and an autopilot (std:3d/player3d)
+//   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
+//   - Dynamic airspeed/dive-reactive wind & mood-responsive chords (loki:audio)
+//   - Topographic radar minimap + live loki:ui tuning drawer (O)
+//   - A title, a pause with settings (P or Esc) and a best score that is kept; keys or gamepad
+//
+// Run from the repository root:
+//     loki apps/noise_fly
+// or straight to a world, or to a sub-category of std:shiny:
+//     loki apps/noise_fly cyberpunk
+//     loki apps/noise_fly desert
+
+import "loki:audio";
+import "sdl:g3d";
+import "sdl:textures";
+import "loki:math";
+import "loki:sys";
+import "std:vec3";
+import "std:actions";
+import stages "std:scene";
+import "std:saves";
+import "std:audio/mixer";
+import "std:audio/sfx";
+import "std:3d/camera3d";
+import "std:3d/player3d";
+import "std:weather";
+import "std:3d/world";
+import "terrain";
+import "look";
+import "sets";
+import "meadow";
+import "waters";
+import "skies";
+import "sound";
+import "glider";
+import "hud";
+
+const float BOOST_SPEED = 88.0;
+
+world.Scene  scene;
+g3d.Material cloud_top_mat;
+g3d.Material cloud_bot_mat;
+g3d.Mesh     water_mesh;
+g3d.Mesh     cloud_mesh;
+Event        ev = {};
+
+enum Place { Title, Flight, Pause, Wreck }
+stages.Stage<Place> stage;
+stages.Menu  menu;              // of the place that is on, if it has one
+bool         leaving = false;
+actions.Map  does;
+struct Kept {
+    int music, sound;           // 0 to 10
+    bool effects, rings;
+    int best;                   // score
+}
+Kept         kept;
+saves.Store  store;
+
+// Aircraft / camera state
+float clock     = 0.0;
+float yaw       = 0.35;
+// How it flies: std:3d/player3d. The autopilot steers it too, but keeps the height itself.
+player3d.Pilot craft = player3d.pilot(player3d.basic_flight() with {
+    speed = 38, turn = 1.48, climb = 1.18, respond = 5, pitch_max = 0.78, auto_level = 0.32, bank = 0.68,
+    accel = 3.8, brake = 0.02, boost = 50, ceiling = 118, spin_time = 0.75, spin_shift = 9,
+}, player3d.World{}, vec3.of(0, 30, 0));
+float pitch     = -0.06;
+float bank      = 0.0;      // with a barrel roll in it: draw_glider wants radians
+float speed     = 38.0;
+float px        = 0.0;
+float py        = 30.0;
+float pz        = 0.0;
+float prev_py   = 30.0;
+float fov_cur   = 68.0;
+float shown_fps = 60.0;
+float ground_below = 0.0;
+g3d.Camera seen_from;
+float hurry     = 0.0;      // 0 at cruising speed, 1 at full boost
+float wake_wait = 0.0;
+float set_shown = 0.0;      // when the textures last changed: the HUD says which
+
+hud.TuningState st;
+int  gen_id   = 1;
+int  last_cx  = -999999;
+int  last_cz  = -999999;
+bool force_map = true;
+
+// Crash / run score state
+bool   crashed     = false;
+string crash_cause = "";
+float  crash_time  = 0.0;
+camera3d.Rig rig  = camera3d.rig();     // glides between the cameras and shakes
+float  invuln_t    = 1.2;
+float  dist_flown  = 0.0;
+int    final_score = 0;
+bool   record      = false;     // it is the best one
+float  crash_x     = 0.0;
+float  crash_y     = 0.0;
+float  crash_z     = 0.0;
+
+struct Piece { int slot; g3d.Mesh mesh; }     // trees, walls, grass...: one for each material
+
+class Chunk {
+    int               gx, gz;
+    int               lod;
+    int               gen_id;
+    int               theme;        // the land it is a piece of
+    int               pending_gx, pending_gz, pending_lod, pending_gen;
+    bool              has_mesh;
+    bool              pending;
+    g3d.Mesh          mesh;
+    Piece[]           pieces;
+    terrain.PropCol[] props;
+    terrain.Lamp[]    lamps;
+}
+
+struct CloudPuff {
+    float ox, oy, oz;
+    float sx, sy, sz;
+}
+
+Chunk[]      chunks;
+CloudPuff[]  clouds;
+int[]        shared_tris_hi;
+int[]        shared_tris_lo;
+MessageQueue worker_io;
+
+int chunk_slot(int gx, int gz) {
+    int sx = ((gx % terrain.GRID) + terrain.GRID) % terrain.GRID;
+    int sz = ((gz % terrain.GRID) + terrain.GRID) % terrain.GRID;
+    return sz * terrain.GRID + sx;
+}
+
+void request_missing_chunks(bool force) {
+    int cx = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
+    int cz = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
+    if (!force && cx == last_cx && cz == last_cz) return;
+    last_cx = cx;
+    last_cz = cz;
+
+    for (int dz = -terrain.HALF_GRID; dz <= terrain.HALF_GRID; dz++) {
+        for (int dx = -terrain.HALF_GRID; dx <= terrain.HALF_GRID; dx++) {
+            int gx  = cx + dx;
+            int gz  = cz + dz;
+            int lod = (iabs(dx) <= 1 && iabs(dz) <= 1) ? 0 : 1;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            bool loaded  = c.has_mesh && c.gx == gx && c.gz == gz && c.lod == lod && c.gen_id == gen_id;
+            bool pending = c.pending && c.pending_gx == gx && c.pending_gz == gz && c.pending_lod == lod && c.pending_gen == gen_id;
+            if (!loaded && !pending) {
+                c.pending     = true;
+                c.pending_gx  = gx;
+                c.pending_gz  = gz;
+                c.pending_lod = lod;
+                c.pending_gen = gen_id;
+                worker_io.send(terrain.ChunkReq{
+                    .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .cfg = st.cfg
+                });
+            }
+        }
+    }
+}
+
+void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
+    if (c.mesh != null)        g3d.free_mesh(c.mesh);
+    for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
+    c.pieces.clear();
+
+    c.gx       = cd.gx;
+    c.gz       = cd.gz;
+    c.lod      = cd.lod;
+    c.gen_id   = cd.gen_id;
+    c.theme    = cd.theme;
+    c.has_mesh = true;
+    c.pending  = false;
+    c.props    = cd.props;
+    c.lamps    = cd.lamps;
+    if (cd.tris.len > 0) {
+        c.mesh = g3d.mesh(cd.verts, cd.tris);
+    } else if (cd.lod == 0) {
+        c.mesh = g3d.mesh(cd.verts, shared_tris_hi);
+    } else {
+        c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
+    }
+    for (terrain.Part p : cd.parts) {
+        c.pieces.push(Piece{ .slot = p.slot, .mesh = g3d.mesh(p.verts, p.tris) });
+    }
+}
+
+// Does the next sky ring hang in an opening of this, or are we in it?
+bool leads_through(terrain.PropCol p) {
+    if (abs(px - p.x) < p.hx && abs(pz - p.z) < p.hz && py < p.y + p.h - 2.0) return true;
+    if (!glider.rings_enabled || glider.rings.len == 0) return false;
+    glider.SkyRing r = glider.rings[0];
+    return abs(r.x - p.x) < 1.0 && abs(r.z - p.z) < 1.0 && r.y < p.y + p.h;
+}
+
+// How high the autopilot has to be to clear what is in its way, up to `ahead` from here
+float top_ahead(float ahead, float fwd_x, float fwd_z) {
+    float top = 0.0;
+    for (Chunk c : chunks) {
+        if (!c.has_mesh || c.theme != st.cfg.theme) continue;
+        for (terrain.PropCol p : c.props) {
+            float dx = p.x - px;
+            float dz = p.z - pz;
+            float wide = max(p.hx, p.hz) + 2.8;
+            float along = dx * fwd_x + dz * fwd_z;
+            if (along < -wide || along > ahead + wide) continue;
+            if (p.kind == terrain.PROP_PREFAB && leads_through(p)) continue;
+            if (abs(dz * fwd_x - dx * fwd_z) < wide) top = max(top, p.y + p.h);
+        }
+    }
+    return top;
+}
+
+string check_prop_collision(float x, float y, float z) {
+    int cx = int(floor((x + terrain.TILE * 0.5) / terrain.TILE));
+    int cz = int(floor((z + terrain.TILE * 0.5) / terrain.TILE));
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int gx = cx + dx;
+            int gz = cz + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            if (!c.has_mesh || c.gx != gx || c.gz != gz || c.props.len == 0) continue;
+            for (terrain.PropCol p : c.props) {
+                if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
+                bool hit = false;
+                if (p.kind == terrain.PROP_PREFAB) {
+                    if (terrain.hits_prefab(p, x, y, z, 1.15)) return terrain.prop_name(p);
+                    continue;
+                }
+                terrain.Solid solid = terrain.solid(p.kind);
+                if (solid == .Cone) {
+                    // Tapered cone / pyramid radius from base to tip
+                    float h_frac = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
+                    float r_eff  = p.hx * lerp(1.04, 0.22, h_frac);
+                    float hit_r  = r_eff + 1.15;
+                    float ddx    = x - p.x;
+                    float ddz    = z - p.z;
+                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
+                } else if (solid == .Pillar) {
+                    float hit_r = p.hx + 1.15;
+                    float ddx   = x - p.x;
+                    float ddz   = z - p.z;
+                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
+                } else {
+                    // Box collider for skyscrapers, factories, cubes, monoliths, boulders, signs
+                    hit = (abs(x - p.x) <= p.hx + 1.15 && abs(z - p.z) <= p.hz + 1.15);
+                }
+                if (hit) {
+                    return terrain.prop_label(p.kind);
+                }
+            }
+        }
+    }
+    return "";
+}
+
+void crash_ship(string cause, float vx, float vy, float vz) {
+    crashed     = true;
+    crash_cause = cause;
+    crash_time  = 0.0;
+    rig.hit(1);
+    crash_x     = px;
+    crash_y     = py;
+    crash_z     = pz;
+    speed       = 0.0;
+    st.show_panel = false;
+
+    final_score = glider.ring_score + int(dist_flown * 0.25);
+    record = final_score > kept.best;
+    if (record) { kept.best = final_score; store.save("settings", kept); }
+
+    print(format(
+        "CRASH ({})! Score: {}  (Rings: {} [+{}], Distance: {:.0f} m, Best: {})",
+        cause, final_score, glider.rings_passed, glider.ring_score, dist_flown, kept.best
+    ));
+
+    glider.trigger_explosion(px, py, pz, vx, vy, vz);
+    look.explosion(px, py, pz, vx, vy, vz, clock);
+    float land = terrain.terrain_height(px, pz, st.cfg);
+    bool wet = terrain.has_water(st.cfg.theme) && land < st.cfg.water_level;
+    if (py - land < 6.0 && !wet) {
+        look.scar(px, pz, st.cfg) catch (e) { print("no crater:", e.message); };
+    }
+    sound.play_explosion();
+}
+
+// To the middle of the nearest avenue, along it
+void find_avenue() {
+    const float APART = 6.0 * terrain.LOT;      // see terrain.city_lot
+    px  = round(px / APART) * APART;
+    yaw = (cos(yaw) >= 0.0) ? 0.0 : PI;
+}
+
+void restart_flight() {
+    crashed     = false;
+    crash_cause = "";
+    crash_time  = 0.0;
+    rig.shake   = 0.0;
+    rig.cut();
+    invuln_t    = 1.2;
+    dist_flown  = 0.0;
+    final_score = 0;
+
+    glider.ring_score   = 0;
+    glider.rings_passed = 0;
+    glider.ring_combo   = 0;
+    glider.combo_timer  = 0.0;
+    glider.boost_burst  = 0.0;
+    glider.clear_explosion();
+    glider.clear_trail();
+    look.heal();
+
+    float safe_y = 24.0;
+    if (st.cfg.theme == terrain.THEME_CYBERPUNK) {
+        safe_y = 20.0;
+        find_avenue();
+    } else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) {
+        safe_y = 30.0;
+    } else {
+        float gh = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+        safe_y = gh + 22.0;
+    }
+    py        = safe_y;
+    prev_py   = py;
+    pitch     = 0.0;
+    bank      = 0.0;
+    speed     = st.cruise_speed;
+    craft.can.speed = speed;
+    craft.put(vec3.of(px, py, pz), -yaw);
+    fov_cur   = 68.0;
+    force_map = true;
+    st.autopilot = false;
+
+    if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+}
+
+void poll_ready_chunks() {
+    int uploaded = 0;
+    while (uploaded < 3) {
+        Any msg = worker_io.try_recv();
+        if (msg == null) break;
+        terrain.ChunkData cd = terrain.ChunkData(msg);
+        Chunk c = chunks[chunk_slot(cd.gx, cd.gz)];
+        if (c.pending && c.pending_gx == cd.gx && c.pending_gz == cd.gz &&
+            c.pending_lod == cd.lod && c.pending_gen == cd.gen_id) {
+            upload_chunk_data(c, cd);
+            uploaded += 1;
+        }
+    }
+}
+
+void init_clouds() {
+    math.Rng rng = math.rng(7070);
+    for (int i = 0; i < 32; i++) {
+        clouds.push(CloudPuff{
+            .ox = rng.next_range(-210.0, 210.0),
+            .oy = rng.next_range(-6.0, 14.0),
+            .oz = rng.next_range(-210.0, 210.0),
+            .sx = rng.next_range(22.0, 52.0),
+            .sy = rng.next_range(3.5, 7.5),
+            .sz = rng.next_range(18.0, 42.0),
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle: init, frame, shutdown
+// ---------------------------------------------------------------------------
+
+int pick_startup_theme() {
+    for (string a : sys.args()) {
+        string al = lower(a);
+        int set = sets.find(al);        // a sub-category of std:shiny: desert, armor, ...
+        if (set >= 0) {
+            look.chosen = set;
+            return sets.table()[set].theme;
+        }
+        if (al == "oldschool" || al == "old" || al == "retro") return terrain.THEME_OLDSCHOOL;
+        if (al == "natural"   || al == "nature")               return terrain.THEME_NATURAL;
+        if (al == "industrial" || al == "factory")             return terrain.THEME_INDUSTRIAL;
+        if (al == "cyberpunk" || al == "cyber" || al == "city") return terrain.THEME_CYBERPUNK;
+    }
+    return rand_int(0, 3);
+}
+
+// Puts on the textures of a sub-category (or -1: the world's own), with a land and
+// a sky that suit them.
+void! wear(int set) {
+    set_shown = clock;
+    bool was_plain = st.cfg.plain;
+    int  old_theme = st.cfg.theme;
+    look.chosen = set;
+    int theme = (set >= 0) ? sets.table()[set].theme : old_theme;
+    if (theme == old_theme && was_plain == (set >= 0) && st.cfg.plant == plant_worn()) {
+        // the same land: only paint it
+        try look.dress(theme, st.cfg.seed);
+        look.heal();
+        name_world();
+        return;
+    }
+    try apply_world_theme(theme, theme != old_theme);
+}
+
+terrain.Plant plant_worn() { return (look.chosen >= 0) ? sets.plant_of(sets.table()[look.chosen].name) : .Pine; }
+
+string land_name() { return (look.chosen >= 0 && st.cfg.theme == terrain.THEME_NATURAL) ? sets.table()[look.chosen].name : ""; }
+
+void name_world() {
+    st.auto_cycle = false;
+    string name = terrain.theme_name(st.cfg.theme);
+    int sky = (st.cfg.theme == terrain.THEME_CYBERPUNK) ? 3 : 0;
+    if (look.chosen >= 0) {
+        sky = look.worn.sky;
+        name = look.worn.main + " / " + look.worn.name;
+    }
+    skies.enter(look.worn, sky);
+    sound.set_land(land_name());
+    sound.set_place(look.worn.weather, look.worn.liquid, look.worn.name);
+    window_title("Endless Noise Fly - " + name);
+    print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
+}
+
+void! apply_world_theme(int theme, bool reset_pos) {
+    float wl = 3.5;
+    if (theme == terrain.THEME_INDUSTRIAL) wl = 4.2;
+    else if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) wl = -4.0;
+
+    st.cfg = st.cfg with { theme = theme, water_level = wl, plain = look.chosen >= 0, plant = plant_worn() };
+
+    if (reset_pos && theme == terrain.THEME_CYBERPUNK) find_avenue();
+
+    // Paint this world's materials
+    try look.dress(theme, st.cfg.seed);
+    look.heal();
+    name_world();
+    set_shown = clock;
+
+    // Sync procedural soundtrack genre to the active world theme
+    sound.set_theme(theme);
+
+    // Synchronously rebuild inner 3x3 chunks so the switch is seamless on frame 1
+    gen_id += 1;
+    force_map = true;
+    int cx0 = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
+    int cz0 = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int gx = cx0 + dx;
+            int gz = cz0 + dz;
+            Chunk c = chunks[chunk_slot(gx, gz)];
+            terrain.ChunkData cd = terrain.build_chunk(gx, gz, 0, gen_id, st.cfg);
+            upload_chunk_data(c, cd);
+        }
+    }
+    if (worker_io != null) request_missing_chunks(true);
+
+    if (reset_pos) {
+        float safe_y = 24.0;
+        if (theme == terrain.THEME_CYBERPUNK)      safe_y = 20.0;
+        else if (theme == terrain.THEME_OLDSCHOOL) safe_y = 30.0;
+        else safe_y = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 20.0;
+        py = safe_y;
+        prev_py = py;
+        pitch = 0.0;
+        invuln_t = 1.5;
+        glider.clear_trail();
+        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+    }
+}
+
+bool! init() {
+    rig.shake_size = 1.2;
+    rig.ground = (x, z) => max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
+    window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
+        print("could not open a 3D window:", e.message);
+        return false;
+    };
+
+    try skies.init();
+    look.below = skies.w.below;
+    scene = world.Scene{ .lights = draw_lights, .solid = draw_pass, .cutouts = draw_low, .see_through = draw_clear, .over = draw_air };
+    does = actions.map_of();
+    does.axis("turn", [.A, .Left], [.D, .Right]);
+    does.stick("turn", .LeftX);
+    does.stick("turn", .RightX);
+    does.axis("climb", [.W, .Up], [.S, .Down]);
+    does.stick("climb", .LeftY);
+    does.keys("boost", [.LShift, .RShift]);
+    does.push("boost", .RightTrigger);
+    does.keys("brake", [.Space]);
+    does.push("brake", .LeftTrigger);
+    does.keys("roll left", [.Q]);
+    does.button("roll left", .LeftShoulder);
+    does.keys("roll right", [.E]);
+    does.button("roll right", .RightShoulder);
+    does.keys("camera", [.Tab]);
+    does.button("camera", .North);
+    does.keys("pause", [.P, .Escape]);
+    does.button("pause", .Start);
+    store = saves.store("Loki", "Noise Fly");
+    kept = store.load("settings", Kept{.music = 8, .sound = 8, .effects = true, .rings = true});
+
+    int start_theme = pick_startup_theme();
+    st = hud.TuningState{
+        .want_set     = look.chosen,
+        .cfg          = terrain.default_config(start_theme),
+        .fog_far      = 245.0,
+        .cruise_speed = 38.0,
+        .cloud_alt    = 74.0,
+        .autopilot    = true,
+        .chase_cam    = true,
+        .auto_cycle   = false,
+        .wireframe    = false,
+        .show_hud     = true,
+        .show_panel   = false,
+    };
+
+    cloud_top_mat = g3d.material(255, 236, 214);
+    cloud_top_mat.a = 165;
+    cloud_top_mat.specular = 0.0;
+    cloud_top_mat.bare = 1.0;
+    cloud_bot_mat = g3d.material(212, 186, 174);
+    cloud_bot_mat.a = 140;
+    cloud_bot_mat.specular = 0.0;
+    cloud_bot_mat.bare = 1.0;
+
+    // 5 repeats a chunk, so that it lies still when it moves on by one
+    water_mesh = g3d.plane(terrain.TILE * float(terrain.GRID + 1), terrain.TILE * float(terrain.GRID + 1), 5.0 * float(terrain.GRID + 1));
+    cloud_mesh = g3d.box(1.0, 1.0, 1.0);
+    init_clouds();
+
+    shared_tris_hi = terrain.make_grid_tris(terrain.RES_HI);
+    shared_tris_lo = terrain.make_grid_tris(terrain.RES_LO);
+    for (int i = 0; i < terrain.GRID * terrain.GRID; i++) chunks.push(Chunk{});
+
+    sound.init(start_theme);
+    sound.set_land(land_name());
+    skies.w.hear(0.7);
+    glider.init();
+    try apply_world_theme(start_theme, true);
+
+    worker_io = spawn(terrain.chunk_worker, null);
+    request_missing_chunks(true); // queues the outer 40 LOD chunks asynchronously!
+
+    hud.init();
+    apply();
+    stage = stages.stage<Place>(.Title);
+    stage.color = 0x101828;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Title, pause and wreck
+// ---------------------------------------------------------------------------
+
+// What is on the stage is new, and all is dark
+void enter() {
+    restart_flight();
+    st.show_panel = false;
+    if (stage.now != .Title) return;
+    st.autopilot = true;            // behind the menu it flies by itself
+    menu = stages.menu(hud.middle);
+    menu.add("fly", "Fly");
+    menu.choice("world", "World", [terrain.theme_name(0), terrain.theme_name(1), terrain.theme_name(2), terrain.theme_name(3)], st.cfg.theme);
+    settings();
+    menu.add("quit", "Quit");
+}
+
+void settings() {
+    menu.onoff("rings", "Sky Rings", glider.rings_enabled);
+    menu.range("music", "Music", kept.music, 0, 10);
+    menu.range("sound", "Sound", kept.sound, 0, 10);
+    menu.onoff("effects", "Effects", look.fancy);
+}
+void apply() {
+    look.fancy = kept.effects;
+    glider.rings_enabled = kept.rings;
+    sound.music_enabled = kept.music > 0;
+    audio.channel_volume(mixer.MUSIC, kept.music / 8.0);
+    for (int bus : [mixer.AMBIENCE, mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, kept.sound / 8.0);
+}
+
+// On top of the flight, which still shows
+void open(Place p) {
+    stage.open(p);
+    menu = stages.menu(hud.middle);
+    if (p == .Pause) { menu.add("back", "Continue"); settings(); }
+    else menu.add("fly", "Fly again");
+    menu.add("title", "To the title");
+    menu.open();                    // now, as the key is still down
+}
+
+void choose(float dt) {
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause") && what == "") what = "back";
+    if (menu.moved) sfx.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    sfx.play(.Confirm);
+    switch (what) {
+        case "fly":   stage.go(.Flight);
+        case "title": stage.go(.Title);
+        case "back":  stage.close();
+        case "quit":  leaving = true;
+        case "world":
+            st.cfg = st.cfg with { theme = menu.value("world") };
+            st.theme_changed = true;
+        case "rings", "music", "sound", "effects":
+            bool had = glider.rings_enabled;
+            kept.rings = menu.on("rings");
+            kept.music = menu.value("music");
+            kept.sound = menu.value("sound");
+            kept.effects = menu.on("effects");
+            apply();
+            if (kept.rings && !had) glider.reset_rings(px, pz, yaw, st.cfg);
+            store.save("settings", kept);
+    }
+}
+
+void draw_flat() {
+    float w = float(window_width());
+    float h = float(window_height());
+    if (stage.now == .Title || stage.now == .Pause) {
+        set_color(10, 14, 26, stage.now == .Title ? 90 : 160);
+        fill_rect(0, 0, w, h);
+        hud.large.center(stage.now == .Title ? "Endless Noise Fly" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
+        if (stage.now == .Title && kept.best > 0) hud.middle.center(format("Best score: {}", kept.best), w / 2, h * 0.12 + 84, 0xB0E0FF);
+        menu.draw(w / 2, h * 0.34 - 10);
+        hud.draw_keys(h - 154);
+    }
+    if (stage.now == .Wreck || stage.now == .Flight && crashed) {
+        float at = hud.draw_crash_overlay(crash_cause, final_score, kept.best, record, glider.rings_passed, dist_flown, crash_time);
+        if (stage.now == .Wreck) menu.draw(w / 2, at - 10);
+    }
+    stage.draw();
+}
+
+// ---------------------------------------------------------------------------
+// The scene, in the order it is drawn
+// ---------------------------------------------------------------------------
+
+// The lights of a pass, and what lies on its land. The sky and the sun are there already.
+void draw_lights() {
+    look.light();
+    waters.on_land();
+    if (look.fancy && !crashed) {
+        // the engine lights what the ship flies over
+        g3d.point_light(px - sin(yaw) * 2.2, py + 0.3, pz + cos(yaw) * 2.2,
+                        int(lerp(110.0, 255.0, hurry)), 190, int(lerp(255.0, 110.0, hurry)), 1.2 + hurry * 1.6, 16.0);
+    }
+}
+
+g3d.Transform place_of(Chunk c) {
+    return g3d.Transform{.x = float(c.gx) * terrain.TILE, .y = 0.0, .z = float(c.gz) * terrain.TILE, .scale = 1.0};
+}
+
+// Land, buildings and the ship: what is solid, and casts shadows.
+void draw_solid() {
+    for (look.Wardrobe w : look.skins) {
+        for (look.Skin s : w.of) {
+            s.get().wireframe = st.wireframe;
+            if (s.over != null) s.over.get().wireframe = st.wireframe;
+        }
+    }
+    for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme) continue;      // still of the land before
+        g3d.Transform ct = place_of(c);
+        if (c.mesh != null) g3d.draw(c.mesh, ct, look.skin(terrain.GROUND).get());
+        for (Piece p : c.pieces) if (!look.is_cover(p.slot)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
+    }
+    if (!crashed && st.chase_cam) {
+        glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
+    }
+    glider.draw_rings(clock);
+}
+
+// Grass, sand, snow and crust: the same ground again, more or less see-through.
+// Then fences and decals on what is solid.
+void draw_covers() {
+    look.Skin ground = look.skin(terrain.GROUND);
+    for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme) continue;      // still of the land before
+        g3d.Transform ct = place_of(c);
+        if (c.mesh != null && ground.over != null) g3d.draw(c.mesh, ct, ground.over.get());
+        for (Piece p : c.pieces) {
+            look.Skin s = look.skin(p.slot, c.gx, c.gz);
+            if (look.is_cover(p.slot) && !is_glass(p.slot)) g3d.draw(p.mesh, ct, s.get());
+            if (s.over != null) g3d.draw(p.mesh, ct, s.over.get());
+        }
+    }
+    look.draw_scar();
+}
+
+// Holograms: after everything that can be seen through them. In a set they are solid.
+bool is_glass(int slot) { return st.cfg.theme == terrain.THEME_CYBERPUNK && slot == terrain.CYB_HOLOGRAM && look.is_cover(slot); }
+
+void draw_glass() {
+    for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme) continue;
+        for (Piece p : c.pieces) if (is_glass(p.slot)) g3d.draw(p.mesh, place_of(c), look.skin(p.slot, c.gx, c.gz).get());
+    }
+}
+
+// Water, lava, ice, or whatever fills the valleys of this world
+void draw_liquid() {
+    if (!terrain.has_water(st.cfg.theme)) return;
+    if (waters.here() && !st.wireframe) { waters.draw(clock); return; }
+    g3d.Material m = look.liquid(clock);
+    m.wireframe = st.wireframe;
+    float snap_x = floor(px / terrain.TILE) * terrain.TILE;
+    float snap_z = floor(pz / terrain.TILE) * terrain.TILE;
+    if (!look.fancy) {
+        snap_x += sin(clock * 0.35) * 1.2;
+        snap_z += cos(clock * 0.28) * 1.2;
+    }
+    g3d.draw(water_mesh, g3d.Transform{.x = snap_x, .y = st.cfg.water_level, .z = snap_z, .scale = 1.0}, m);
+}
+
+// Multi-layer sunlit/shaded drifting cloud deck
+void draw_clouds() {
+    if (skies.w.above.now.climate.closed) return;
+    int lit = skies.w.above.now.air.cloud;
+    int dim = skies.w.above.now.air.shade;
+    cloud_top_mat.r = lit >> 16;
+    cloud_top_mat.g = lit >> 8 & 255;
+    cloud_top_mat.b = lit & 255;
+    cloud_top_mat.wireframe = st.wireframe;
+    cloud_bot_mat.r = dim >> 16;
+    cloud_bot_mat.g = dim >> 8 & 255;
+    cloud_bot_mat.b = dim & 255;
+    cloud_bot_mat.wireframe = st.wireframe;
+
+    float span = 420.0;
+    float half_span = span * 0.5;
+    float drift = clock * 4.5;
+    for (CloudPuff p : clouds) {
+        float rx = wrap(p.ox + drift - px + half_span, 0.0, span) - half_span;
+        float rz = wrap(p.oz + drift * 0.35 - pz + half_span, 0.0, span) - half_span;
+        float cy = st.cloud_alt + p.oy;
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx, .y = cy, .z = pz + rz, .sx = p.sx, .sy = p.sy * 0.6, .sz = p.sz},
+            cloud_bot_mat
+        );
+        g3d.draw(
+            cloud_mesh,
+            g3d.Transform{.x = px + rx + 2.0, .y = cy + p.sy * 0.45, .z = pz + rz - 1.5,
+                          .sx = p.sx * 0.72, .sy = p.sy * 0.75, .sz = p.sz * 0.72},
+            cloud_top_mat
+        );
+    }
+}
+
+// What std:3d/world calls for its passes
+void draw_pass() {
+    draw_solid();
+    if (skies.w.pass != .Mirror) return;
+    draw_covers();
+    draw_clouds();
+}
+void draw_low() {
+    draw_covers();
+    if (look.fancy && !st.wireframe) meadow.draw();
+}
+void draw_clear() {
+    draw_liquid();
+    // Explosion after water so fireballs, shockwave & smoke stay vivid over lakes too
+    if (crashed) glider.draw_explosion();
+    draw_glass();
+    draw_clouds();
+}
+void draw_air() { look.drifting(seen_from, ground_below, clock); }
+
+bool frame(float dt) {
+    bool paused = stage.now == .Pause;
+    float step_dt = paused ? 0.0 : min(dt, 0.05);
+    clock += step_dt;
+    shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
+
+    bool typing = hud.wants_keyboard(st.show_panel);
+    while (poll_event(ev)) {
+        hud.feed_ui_event(ev, st.show_panel);
+        if (ev.type == .Quit) return false;
+        if (!typing) does.event(ev);
+        if (ev.type != .KeyDown || ev.repeat || stage.now != .Flight || crashed || typing && ev.key != .O) continue;
+        switch (ev.key) {
+            case .F:
+                look.fancy = !look.fancy;
+                kept.effects = look.fancy;
+                store.save("settings", kept);
+            case .LeftBracket:  st.want_set = (look.chosen < 0) ? sets.table().len - 1 : look.chosen - 1;
+            case .RightBracket: st.want_set = (look.chosen + 1 == sets.table().len) ? -1 : look.chosen + 1;
+            case .PageUp:       st.want_set = sets.next_main(look.chosen, -1);
+            case .PageDown:     st.want_set = sets.next_main(look.chosen, 1);
+            case .V:      st.wireframe = !st.wireframe;
+            case .H:      st.show_hud  = !st.show_hud;
+            case .O:      st.show_panel = !st.show_panel;
+            case .U:      st.autopilot = !st.autopilot;
+            case .R:
+                glider.rings_enabled = !glider.rings_enabled;
+                if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+                kept.rings = glider.rings_enabled;
+                store.save("settings", kept);
+            case .M:
+                sound.toggle_music();
+            case .T:
+                st.auto_cycle = false;
+                skies.next_sky();
+            case .Y:
+                skies.next_weather();
+            case .C:
+                st.auto_cycle = !st.auto_cycle;
+            case .G:
+                look.chosen = -1;
+                st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
+                st.theme_changed = true;
+        }
+    }
+
+    does.update(dt);
+    if (stage.update(dt)) enter();
+    bool flying = stage.now == .Flight && !crashed && !typing;      // the player has the stick
+    if (!stage.leaving) {
+        if (stage.now != .Flight) choose(dt);
+        else if (crashed && crash_time > 1.1) open(.Wreck);
+        else if (flying && does.pressed("pause")) { sfx.play(.Blip); open(.Pause); }
+        else if (flying && does.pressed("camera")) st.chase_cam = !st.chase_cam;
+    }
+    if (leaving) return false;
+
+    // Handle live world-theme switch (G key or loki:ui dropdown)
+    if (st.theme_changed) {
+        st.theme_changed = false;
+        st.want_set = -1;
+        look.chosen = -1;
+        apply_world_theme(st.cfg.theme, true) catch (e) {
+            print("could not switch world theme:", e.message);
+        };
+    }
+
+    // And other textures ([ ] PageUp PageDown, or the drawer)
+    if (st.want_set != look.chosen) {
+        wear(st.want_set) catch (e) { print("could not paint the world:", e.message); };
+    }
+
+    // Handle live terrain slider changes from the loki:ui drawer
+    if (st.regen_requested) {
+        st.regen_requested = false;
+        gen_id += 1;
+        force_map = true;
+        request_missing_chunks(true);
+        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+    }
+
+    float fwd_x   = sin(yaw);
+    float fwd_z   = -cos(yaw);
+    float right_x = cos(yaw);
+    float right_z = sin(yaw);
+    float boost_ratio = paused ? hurry : 0.0;
+    float ground_here = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+    ground_below = ground_here;
+
+    if (crashed) {
+        crash_time += step_dt;
+        glider.update_explosion(step_dt, st.cfg);
+        sound.update_crash(step_dt, skies.sky_now());
+    } else if (paused) {
+        sound.hush();
+    } else {
+        if (invuln_t > 0.0) invuln_t = max(invuln_t - step_dt, 0.0);
+
+        // --- Flight controls (flight-stick pitch: A=left, D=right, W/Up=dive, S/Down=climb) ---
+        float turn_in  = flying ? does.value("turn") : 0.0;
+        float pitch_in = flying ? does.value("climb") : 0.0;
+        int spin = 0;
+        if (flying && does.pressed("roll left")) spin = -1;
+        if (flying && does.pressed("roll right")) spin = 1;
+
+        if (abs(pitch_in) > 0.1) st.autopilot = false;
+
+        float target_yaw_vel = turn_in * 1.48;
+        if (st.autopilot && abs(turn_in) < 0.05) {
+            if (glider.rings_enabled && glider.rings.len > 0) {
+                // Scenic autopilot gently steers through the Sky Rings!
+                if (glider.missed_ring(px, pz)) glider.skip_ring(st.cfg);
+                glider.SkyRing r0 = glider.rings[0];
+                float want_yaw = atan2(r0.x - px, -(r0.z - pz));
+                float diff = wrap(want_yaw - yaw + PI, 0.0, TAU) - PI;
+                target_yaw_vel = clamp(diff * 1.4, -0.95, 0.95);
+            } else {
+                target_yaw_vel = sin(clock * 0.17) * 0.24;
+            }
+        }
+        craft.can.speed = st.cruise_speed + glider.boost_burst * 24.0;
+        craft.can.boost = BOOST_SPEED + glider.boost_burst * 16.0 - craft.can.speed;
+        craft.pos = vec3.of(px, py, pz);        // the autopilot or a new world may have moved it
+        craft.yaw = -yaw;
+        craft.pitch = pitch;
+        craft.update(player3d.Stick{
+            .turn = target_yaw_vel / 1.48, .climb = st.autopilot ? 0.0 : pitch_in,
+            .boost = flying && does.down("boost"), .brake = flying && does.down("brake"), .spin = spin,
+        }, step_dt);
+        yaw   = -craft.yaw;
+        bank  = craft.roll;
+        speed = craft.speed;
+
+        boost_ratio = clamp((speed - st.cruise_speed) / max(BOOST_SPEED - st.cruise_speed, 1.0), 0.0, 1.0);
+        float target_fov  = 68.0 + boost_ratio * 15.0;
+        fov_cur += (target_fov - fov_cur) * clamp(step_dt * 4.2, 0.0, 1.0);
+
+        fwd_x   = sin(yaw);
+        fwd_z   = -cos(yaw);
+        right_x = cos(yaw);
+        right_z = sin(yaw);
+
+        ground_here        = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
+        float ground_ahead = max(terrain.terrain_height(px + fwd_x * 26.0, pz + fwd_z * 26.0, st.cfg), st.cfg.water_level);
+        float floor_y      = max(ground_here, ground_ahead * 0.88) + 4.8;
+
+        float old_px = px;
+        float old_pz = pz;
+        prev_py = py;
+        float vx = 0.0;
+        float vy = 0.0;
+        float vz = 0.0;
+
+        if (st.autopilot) {
+            float view_ahead = 34.0;
+            float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
+            if (st.cfg.theme == terrain.THEME_CYBERPUNK)      desired_y = 26.0 + sin(clock * 0.45) * 6.0;
+            else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) desired_y = 36.0 + sin(clock * 0.45) * 3.5;
+            else if (st.cfg.theme == terrain.THEME_INDUSTRIAL) desired_y = max(ground_here, ground_ahead) + 22.0 + sin(clock * 0.45) * 3.5;
+            if (glider.rings_enabled && glider.rings.len > 0) {
+                desired_y = max(glider.rings[0].y, floor_y + 1.5);
+                float rx = glider.rings[0].x - px;
+                float rz = glider.rings[0].z - pz;
+                view_ahead = min(view_ahead, sqrt(rx * rx + rz * rz));
+            }
+            desired_y = max(desired_y, top_ahead(view_ahead, fwd_x, fwd_z) + 3.0);
+            float dy = desired_y - py;
+            float target_pitch = clamp(dy * 0.04, -0.38, 0.45);
+            pitch += (target_pitch - pitch) * clamp(step_dt * 2.8, 0.0, 1.0);
+            vx = fwd_x * speed;
+            vz = fwd_z * speed;
+            vy = dy * 2.5;
+            px += vx * step_dt;
+            pz += vz * step_dt;
+            py += dy * clamp(step_dt * 2.5, 0.0, 1.0);
+        } else {
+            pitch = craft.pitch;
+            vx = craft.vel.x; vy = craft.vel.y; vz = craft.vel.z;
+            px = craft.pos.x; py = craft.pos.y; pz = craft.pos.z;
+        }
+
+        float step_dx = px - old_px;
+        float step_dz = pz - old_pz;
+        dist_flown += sqrt(step_dx * step_dx + step_dz * step_dz) * 10.0;
+
+        // Collision checks against land, liquid (water/lava), trees, boulders, buildings & monuments
+        if (!st.autopilot && invuln_t <= 0.0) {
+            float h_ctr  = terrain.terrain_height(px, pz, st.cfg);
+            float h_nose = terrain.terrain_height(px + fwd_x * 1.35, pz + fwd_z * 1.35, st.cfg);
+            float h_lw   = terrain.terrain_height(px - right_x * 1.75, pz - right_z * 1.75, st.cfg);
+            float h_rw   = terrain.terrain_height(px + right_x * 1.75, pz + right_z * 1.75, st.cfg);
+            float land_h = max(max(h_ctr, h_nose), max(h_lw, h_rw));
+
+            if (py <= land_h + 0.55) {
+                py = max(land_h + 0.35, terrain.has_water(st.cfg.theme) ? st.cfg.water_level + 0.35 : 0.35);
+                crash_ship(terrain.ground_label(st.cfg.theme), vx, vy, vz);
+            } else if (terrain.has_water(st.cfg.theme) && py <= waters.level(px, pz, clock, st.cfg) + 0.45) {
+                py = waters.level(px, pz, clock, st.cfg) + 0.35;
+                crash_ship(look.liquid_label(), vx, vy, vz);
+            } else {
+                string hit_prop = check_prop_collision(px, py, pz);
+                if (hit_prop != "") {
+                    crash_ship(hit_prop, vx, vy, vz);
+                }
+            }
+        }
+
+        if (!crashed) {
+            float dive_rate = (py - prev_py) / max(step_dt, 0.001);
+            if (glider.update_rings(step_dt, px, py, pz, yaw, st.cfg)) {
+                look.ring_sparks(px, py, pz, vx, vy, vz, clock);
+                sound.play_ring_chime(glider.ring_combo);
+            }
+            glider.record_trail(px, py, pz, yaw, pitch, bank);
+            hurry = boost_ratio;
+            wake_wait -= step_dt;
+            float agl = py - ground_here;
+            if (agl < 9.0 && speed > 12.0 && wake_wait <= 0.0) {
+                wake_wait = 0.07;
+                bool over_liquid = terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
+                if (over_liquid && waters.here()) g3d.splash(px, pz, clock, 1.6);
+                look.wake(st.cfg.theme, over_liquid, px, ground_here, pz, vx, vz, clock);
+            }
+            sound.update(step_dt, speed, boost_ratio, dive_rate, skies.sky_now(), agl);
+        }
+    }
+
+    request_missing_chunks(false);
+    poll_ready_chunks();
+    // Chase camera behind the banking glider, cockpit, or round the wreck. The rig glides
+    // from one to the next and keeps the camera above the ground.
+    vec3.Vec3 ahead = vec3.of(fwd_x * cos(pitch), sin(pitch), fwd_z * cos(pitch));
+    camera3d.Shot shot;
+    if (crashed) {
+        shot = camera3d.orbit(vec3.of(crash_x, crash_y + 2.0, crash_z), -yaw - crash_time * 0.42,
+            19.0 + min(crash_time * 3.8, 12.0), 6.5 + min(crash_time * 2.2, 6.0));
+        shot.fov = 68.0;
+    } else {
+        vec3.Vec3 at = vec3.of(px, py, pz);
+        shot = st.chase_cam ? camera3d.flight(at, ahead, craft.bank * 0.68, 10.5 + boost_ratio * 2.2, 2.9 - pitch * 1.4)
+                            : camera3d.cockpit(at, ahead, craft.bank * 0.68);
+        shot.fov = fov_cur;
+    }
+    shot.far = 480.0;
+    rig.clearance = crashed ? 3.5 : 2.0;
+    g3d.Camera cam = rig.update(shot, step_dt);
+    seen_from = cam;
+
+    if (skies.to_go <= 0) skies.w.above.now.clock.paused = !st.auto_cycle;
+    skies.update(step_dt);
+    skies.w.heard.wind = sound.audio_enabled ? 0.7 : 0.0;
+    skies.w.heard.rain = skies.w.heard.wind;
+    skies.w.heard.thunder = skies.w.heard.wind;
+    skies.w.paused = paused;
+    mixer.set_paused(paused);
+    skies.w.update(min(dt, 0.05), cam);
+    look.move(clock) catch (e) { print("could not paint a frame:", e.message); };
+    look.begin_lamps();
+    for (Chunk c : chunks) if (c.theme == st.cfg.theme && c.lamps.len > 0) look.add_lamps(c.lamps, px, py, pz);
+    look.end_lamps();
+    glider.dress(look.fancy);
+
+    // Plants low on the ground. They bend in the wind, and under the glider when it skims them
+    if (look.fancy) {
+        meadow.update(land_name(), st.cfg, cam.x, cam.y, cam.z);
+        g3d.press(0, px, py, pz, crashed ? 0.0 : 5.0);
+    }
+
+    waters.update(land_name(), st.cfg, cam.x, cam.y, cam.z, st.fog_far);
+
+    // The same scene for the shadows, for the mirror and for the picture itself
+    skies.w.fancy = look.fancy;
+    skies.w.mirror = look.has_mirror();
+    skies.w.mirror_height = look.mirror_height(st.cfg);
+    skies.w.above.far = st.fog_far;
+    float heat = clamp(1.0 - (py - st.cfg.water_level - 4.0) / 26.0, 0.0, 1.0);
+    skies.w.post = look.finish(crashed ? 0.0 : hurry, heat, crashed, step_dt);
+    skies.w.render(cam, scene);
+    look.draw_frost(py, step_dt);
+
+    if (stage.shows(.Flight) && !crashed) {
+        if (st.show_hud) {
+            hud.draw_aviator_hud(
+                step_dt, px, py, pz, yaw, pitch, bank, speed,
+                ground_here, shown_fps, skies.label(),
+                st, cam, skies.w.view, force_map
+            );
+            force_map = false;
+        }
+        if (!paused) hud.draw_tuning_drawer(step_dt, st);
+    }
+    if (!crashed && !paused) hud.draw_textures(clock - set_shown, st.cfg.seed);
+    draw_flat();
+
+    present();
+    return true;
+}
+
+void shutdown() {
+    if (worker_io != null) worker_io.close();
+    sound.shutdown();
+    glider.shutdown();
+    hud.shutdown();
+    look.shutdown();
+    waters.free();
+    skies.w.free();
+    if (water_mesh != null)  g3d.free_mesh(water_mesh);
+    if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);
+    for (Chunk c : chunks) {
+        if (c.mesh != null) g3d.free_mesh(c.mesh);
+        for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
+    }
+}

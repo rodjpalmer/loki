@@ -14,7 +14,7 @@ coro.Script opening(Door door) {
 }
 ```
 
-`examples/heist` is a small game made this way: an opening that can be skipped, talks with answers, and four guards who walk, see you, run after you and give up. All calls are in [API — `std:coro`](../API/std/core.md#stdcoro).
+`apps/heist` is a small game made this way: an opening that can be skipped, talks with answers, and four guards who walk, see you, run after you and give up. All calls are in [API — `std:coro`](../API/std/core.md#stdcoro).
 
 ## The First One
 
@@ -197,7 +197,7 @@ A generator that has nothing to do with scripts fits as well: `yield sorting(num
 - **Nothing happens.** The script wasn't started, the `yield` in front is missing, or nobody calls `step`.
 - **It runs twice as fast.** The group is stepped in `tick()` and in `frame()`.
 - **One press skips two lines.** Put a `yield;` between two waits for the same press.
-- **It is gone after a hot reload.** Scripts in a global go on when other code changes. If you change a script that is running, that global begins anew, without its `defer`s. Start the story again if `scripts.len() == 0`, as `examples/heist` does.
+- **It is gone after a hot reload.** Scripts in a global go on when other code changes. If you change a script that is running, that global begins anew, without its `defer`s. Start the story again if `scripts.len() == 0`, as `apps/heist` does.
 - **It eats a whole step.** `while (true) { yield coro.wait(0); }` never waits. After 1000 rounds the group goes on with the next one. Use `yield;`.
 
 Scripts are cheap: a thousand that wait take about 0.4 milliseconds in each step in `loki`, and a few microseconds as a program made by `loki-tp`. They all run one after the other, in one thread. For work that takes long, use [`spawn`](../API/runtime/core.md#spawned-functions), and wait for its message with `until`.

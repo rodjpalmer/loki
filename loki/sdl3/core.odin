@@ -4,7 +4,9 @@ package loki_sdl3
 
 import "base:runtime"
 import "core:c"
+import "core:math"
 import "core:strings"
+import "core:unicode/utf8"
 import loki ".."
 import SDL "vendor:sdl3"
 import TTF "vendor:sdl3/ttf"
@@ -98,14 +100,39 @@ extern void   fill_triangle(float x1, float y1, float x2, float y2, float x3, fl
 extern void   fill_gradient_rect(float x, float y, float w, float h,
                                  int r1, int g1, int b1, int a1,
                                  int r2, int g2, int b2, int a2, bool horizontal = false);
-extern void   draw_text(string s, float x, float y);      // built-in 8x8 font, ASCII only
 
-// fonts (TTF/OTF via SDL3_ttf): any language, emoji with a fallback font
-class Font { int id; int height; }
+// Fonts: from a file (TTF/OTF via SDL3_ttf: any language, emoji with a fallback font), or the
+// built-in 8x8 one. Both have the methods of a font.Face of std:font, so one can take the place of
+// another. x, y is the top left of the line, which is line_height() high. Colors are 0xRRGGBB.
+class Font {
+    int id;                                                // 0: the built-in one
+    float line;                                            // from one line to the next
+    float line_height() { return line; }
+    float width(string s) { return _font_width(this, s); }         // of the longest line
+    float height(string s) {                                       // of all lines
+        float high = line;
+        for (int i = 0; i < s.len; i++) if (s[i] == 10) high += line;
+        return high;
+    }
+    string wrap(string s, float wide) { return _font_wrap(this, s, wide); }
+    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) { _font_draw(this, s, x, y, color, alpha, scale, 0); }
+    void center(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) { _font_draw(this, s, x, y, color, alpha, scale, 0.5); }
+    void right(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) { _font_draw(this, s, x, y, color, alpha, scale, 1); }
+    Texture! picture(string s) { return _font_picture(this, s); }  // one line, in white
+    void free() { if (id > 0) free_font(this); }
+}
 extern Font!  load_font(string path, float size);
+Font builtin_font() { return Font{ .line = 12.0 }; }       // 8x8, ASCII only. Needs no file
 extern void   free_font(Font f);
 extern void   add_fallback_font(Font f, Font fallback);    // used for characters f lacks
-extern void   draw_string(Font f, string s, float x, float y);              // current color
+extern float    _font_width(Font f, string s);
+extern string   _font_wrap(Font f, string s, float wide);
+extern void     _font_draw(Font f, string s, float x, float y, int color, float alpha, float scale, float part);
+extern Texture! _font_picture(Font f, string s);
+
+// The layer below: in the current color, and only for one kind of font
+extern void   draw_text(string s, float x, float y);                        // the built-in 8x8 font; y: the top of the letters
+extern void   draw_string(Font f, string s, float x, float y);              // a font of load_font
 extern void   draw_string_wrapped(Font f, string s, float x, float y, int width);
 extern int    string_width(Font f, string s);
 extern Texture! render_text_texture(Font f, string s);     // white RGBA32 texture (f == null -> 8x8 font)
@@ -297,8 +324,31 @@ register_core :: proc(vm: ^loki.VM) {
 		if f == nil do return load_failed(vm, a[0])
 		append(&fonts, f)
 		v := new_handle(vm, "Font", len(fonts))
-		loki.struct_set(v, "height", loki.int_value(i64(TTF.GetFontHeight(f))))
+		loki.struct_set(v, "line", loki.float_value(f64(TTF.GetFontHeight(f))))
 		return v
+	})
+	bind_main(vm, "_font_width", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		f: ^TTF.Font
+		if handle_id(a[0]) != 0 {
+			f = font(vm, a[0])
+			if f == nil do return {}
+		}
+		most: f32
+		rest := loki.as_string(a[1])
+		for row in strings.split_iterator(&rest, "\n") do most = max(most, row_width(f, row))
+		return loki.float_value(f64(most))
+	})
+	bind_main(vm, "_font_wrap", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		f: ^TTF.Font
+		if handle_id(a[0]) != 0 {
+			f = font(vm, a[0])
+			if f == nil do return {}
+		}
+		return loki.vm_string(vm, wrap_rows(f, loki.as_string(a[1]), num(a[2])))
+	})
+	bind_main(vm, "_font_draw", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		draw_rows(vm, a[0], loki.as_string(a[1]), num(a[2]), num(a[3]), int(a[4].i), num(a[5]), num(a[6]), num(a[7]))
+		return {}
 	})
 	bind_main(vm, "free_font", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := handle_id(a[0])
@@ -707,6 +757,110 @@ texture :: proc(vm: ^loki.VM, v: loki.Value) -> ^SDL.Texture {
 		return nil
 	}
 	return textures[id - 1]
+}
+
+BUILTIN_LETTER :: 8 // pixels, as wide as high
+@(private)
+BUILTIN_LINE :: 12 // as in builtin_font(): the letters are in the middle of it
+
+// f: nil is the built-in font
+@(private)
+row_width :: proc(f: ^TTF.Font, row: string) -> f32 {
+	if f == nil do return f32(utf8.rune_count_in_string(row) * BUILTIN_LETTER)
+	if len(row) == 0 do return 0
+	w, h: c.int
+	_ = TTF.GetStringSize(f, raw_data(row), c.size_t(len(row)), &w, &h)
+	return f32(w)
+}
+
+// With line breaks, so that no line is wider than this, unless a single word is
+@(private)
+wrap_rows :: proc(f: ^TTF.Font, s: string, wide: f32) -> string {
+	out := strings.builder_make(context.temp_allocator)
+	rest := s
+	first := true
+	for old in strings.split_iterator(&rest, "\n") {
+		if !first do strings.write_byte(&out, '\n')
+		first = false
+		start, end := 0, 0 // the row so far
+		for end < len(old) {
+			next := strings.index_byte(old[end + 1:], ' ')
+			to := len(old) if next < 0 else end + 1 + next
+			if end > start && row_width(f, old[start:to]) > wide {
+				strings.write_string(&out, old[start:end])
+				strings.write_byte(&out, '\n')
+				start = end + 1 // without the space
+			}
+			end = to
+		}
+		if start < len(old) do strings.write_string(&out, old[start:])
+	}
+	if strings.has_suffix(s, "\n") do strings.write_byte(&out, '\n') // the iterator leaves out an empty last line
+	return strings.to_string(out)
+}
+
+// For the methods of Font. `part`: how much of each row is left of x. The color, the scale and the
+// clip rectangle of the renderer are afterwards as they were.
+@(private)
+draw_rows :: proc(vm: ^loki.VM, fv: loki.Value, s: string, x, y: f32, color: int, alpha, scale, part: f32) {
+	r := renderer_or_raise(vm)
+	if r == nil do return
+	f: ^TTF.Font
+	line := f32(BUILTIN_LINE)
+	if handle_id(fv) != 0 {
+		f = font(vm, fv)
+		if f == nil || state.text_engine == nil do return
+		line = f32(TTF.GetFontHeight(f))
+	}
+	a := u8(255 * clamp(alpha, 0, 1))
+	if a == 0 || scale <= 0 || len(s) == 0 do return
+	red, green, blue := u8(color >> 16), u8(color >> 8), u8(color)
+
+	sx, sy: f32 = 1, 1
+	clip: SDL.Rect
+	clipped := false
+	if scale != 1 {
+		_ = SDL.GetRenderScale(r, &sx, &sy)
+		clipped = SDL.RenderClipEnabled(r)
+		if clipped do _ = SDL.GetRenderClipRect(r, &clip)
+		_ = SDL.SetRenderScale(r, sx * scale, sy * scale)
+		if clipped {
+			x1, y1 := math.floor(f32(clip.x) / scale), math.floor(f32(clip.y) / scale)
+			x2, y2 := math.ceil(f32(clip.x + clip.w) / scale), math.ceil(f32(clip.y + clip.h) / scale)
+			small := SDL.Rect{c.int(x1), c.int(y1), c.int(x2 - x1), c.int(y2 - y1)}
+			_ = SDL.SetRenderClipRect(r, &small)
+		}
+	}
+	defer if scale != 1 {
+		_ = SDL.SetRenderScale(r, sx, sy)
+		if clipped do _ = SDL.SetRenderClipRect(r, &clip)
+	}
+	cr, cg, cb, ca: u8
+	if f == nil {
+		_ = SDL.GetRenderDrawColor(r, &cr, &cg, &cb, &ca)
+		_ = SDL.SetRenderDrawColor(r, red, green, blue, a)
+	}
+	defer if f == nil do _ = SDL.SetRenderDrawColor(r, cr, cg, cb, ca)
+
+	rest := s
+	at := y / scale
+	for row in strings.split_iterator(&rest, "\n") {
+		defer at += line
+		if len(row) == 0 do continue
+		left := x / scale
+		if part != 0 do left -= row_width(f, row) * part
+		top := at
+		if scale == 1 do left, top = math.round(left), math.round(top) // on whole pixels it is sharpest
+		if f == nil {
+			_ = SDL.RenderDebugText(r, left, top + (BUILTIN_LINE - BUILTIN_LETTER) / 2, strings.clone_to_cstring(row, context.temp_allocator))
+			continue
+		}
+		t := TTF.CreateText(state.text_engine, f, raw_data(row), c.size_t(len(row)))
+		if t == nil do continue
+		_ = TTF.SetTextColor(t, red, green, blue, a)
+		_ = TTF.DrawRendererText(t, left, top)
+		TTF.DestroyText(t)
+	}
 }
 
 // Shapes and draws UTF-8 text with SDL3_ttf (HarfBuzz shaping, so Arabic,

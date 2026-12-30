@@ -11,6 +11,8 @@
 import "std:sprites";
 import "sdl:textures";
 
+Font letters = builtin_font();
+
 enum Page { Monsters, Ships, Items, Steps }
 
 Event ev = {};
@@ -129,10 +131,7 @@ bool! frame(float dt) {
     }
     set_color(30, 34, 44, 255);
     fill_rect(0, window_height() - 32, window_width(), 32);
-    set_color(255, 255, 255, 255);
-    set_scale(2, 2);
-    draw_text(call != "" ? call : format("{}, size {}, {}: Space, 1-4, S, P", page, size, NAMES[palette]), 6, (window_height() - 24) / 2.0);
-    set_scale(1, 1);
+    letters.draw(call != "" ? call : format("{}, size {}, {}: Space, 1-4, S, P", page, size, NAMES[palette]), 12, window_height() - 28, 0xFFFFFF, 1, 2);
     present();
     return true;
 }

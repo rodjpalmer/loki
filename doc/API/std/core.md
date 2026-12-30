@@ -195,7 +195,7 @@ Each takes its source over: it goes on from where that is, and closes it at the 
 
 ## `std:coro`
 
-Functions that wait for seconds, for something to happen or for each other, and then go on. How to use it: [HOWTO — scripts that wait](../../HOWTO/coroutines.md). Example: `examples/heist`. It needs no window.
+Functions that wait for seconds, for something to happen or for each other, and then go on. How to use it: [HOWTO — scripts that wait](../../HOWTO/coroutines.md). Example: `apps/heist`. It needs no window.
 
 ```c
 import "std:coro";
@@ -522,7 +522,7 @@ On a cave of 80 by 80 cells: `route` across all of it takes 2 to 5 ms, a flow 7 
 import "std:scene";
 ```
 
-Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../../HOWTO/scenes-and-menus.md). Example: `examples/platformer`. Only drawing needs a window.
+Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../../HOWTO/scenes-and-menus.md). Example: `apps/platformer`. Only drawing needs a window.
 
 | `Stage<T>`, from `stage<T>(T first, Cover cover = .Fade)`, with an `enum` of yours for `T` | Notes |
 |---|---|
@@ -534,7 +534,7 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 | `void draw()` | the fade. After everything else |
 | `float seconds`, `Cover cover`, `int color`, `Vec2 eye` | of each half (0.35); `Fade`, `Iris`, `Wipe`; `0xRRGGBB`; where the iris closes, as a part of the window |
 
-| `Menu`, from `menu(font.Face face, int pad = 0)` | Notes |
+| `Menu`, from `menu(font.Font face, int pad = 0)` | Notes |
 |---|---|
 | `Entry add(string id, string text)` | to press |
 | `Entry range(string id, string text, int value, int least, int most)` | a number |
@@ -543,7 +543,7 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 | `string update(float dt)` | the `id` that was pressed or changed, `"back"`, or `""` |
 | `int value(string id)`, `bool on(string id)`, `Entry entry(string id)` | |
 | `void open()` | before it shows again: the first entry, and keys that are down don't count until they are let go. The first `update` does it, if you don't |
-| `void draw(float x, float y, float alpha = 1)`, `float height()` | `x`: the middle, `y`: the top |
+| `void draw(float x, float y, float alpha = 1)`, `float height()` | `x`: the middle, `y`: the top of the first line |
 | `bool moved`, `int at` | another entry was chosen in the last update; which one is, or -1 |
 | `int color`, `chosen`, `grey`, `float line` | `0xRRGGBB`; pixels from one entry to the next |
 | `actions.Map does` | its keys: "up", "down", "less", "more", "ok", "back", "click" |
@@ -556,7 +556,7 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 import "std:saves";
 ```
 
-Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — file IO](../../HOWTO/file-io.md#settings-and-saved-games). Example: `examples/platformer`. It needs no window.
+Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — file IO](../../HOWTO/file-io.md#settings-and-saved-games). Example: `apps/platformer`. It needs no window.
 
 | `Store`, from `store(string studio, string game)` or `store_in(string dir)` | Notes |
 |---|---|
@@ -567,7 +567,7 @@ Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — 
 | `void remove(string name)` | |
 | `string problem`, `dir` | what went wrong the last time, or `""`; the folder |
 
-`store` uses the folder that the system has for this user and game; `store_in` any other. Names are letters, digits, `-` and `_`. The file before the last is kept as `.old`, and loaded if the newest is damaged; a damaged one is kept as `.bad`.
+`store` uses the folder that the system has for this user and game. In [a bundle](../runtime/fenrir.md), which may not use that, it is `state` of the program, as `app.state` of [`loki:app`](../sys/app.md) (`dir` is then `state:/`). `store_in` uses any other folder. Names are letters, digits, `-` and `_`. The file before the last is kept as `.old`, and loaded if the newest is damaged; a damaged one is kept as `.bad`.
 
 | `Scores`, from `scores(int most = 10, bool low = false)` | Notes |
 |---|---|
@@ -583,21 +583,28 @@ Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — 
 import "std:font";
 ```
 
-A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md#a-font-without-a-file). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
+A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md#letters-made-by-code). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
 
 | Signature | Notes |
 |---|---|
 | `Face face(float size, Look look = look(), string letters = "")` | `size` in pixels; a capital is 0.7 of it high. `letters`: only these, which is quicker |
 | `Look look()`, `Look rounded()` | the normal one, to change with `with`: round corners, lines as thick everywhere |
+| `Look sans()` | for interfaces: squarer corners, level strokes a little thinner |
+| `Look serif()` | for titles and stories: thin level strokes, and feet |
 | `Look mono()` | for tables, code and grids: every letter is as wide, in cells twice as high as wide. It also has lines and blocks that join those in the next cell: `─│┌┐└┘├┤┬┴┼`, the same thick and double, `╭╮╰╯`, `▁` to `█`, `▏` to `▉`, `▀▐■` and `░▒▓` |
+
+| `Font`, an interface | Notes |
+|---|---|
+| `draw`, `center`, `right`, `width`, `height`, `line_height`, `wrap`, `picture` | a `Face`, or a font of SDL: [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts). `std:scene`, `std:2d/popups` and `loki:ui` take any of them |
 
 | `Face` | Notes |
 |---|---|
-| `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)` | `x`, `y`: the left of the first letter and the top of the capitals. `\n` starts a new line. `scale` is for a letter that grows for a moment |
+| `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)` | `x`, `y`: the top left of the first line. `\n` starts a new line. `scale` is for a letter that grows for a moment |
 | `void center(...)`, `right(...)` | the same, with `x` in the middle or at the right end of each line |
-| `float width(string s)`, `height(string s)` | in pixels: the longest line; all lines |
+| `float width(string s)`, `height(string s)`, `line_height()` | in pixels: the longest line; all lines; one line |
 | `string wrap(string s, float wide)` | with line breaks |
-| `float size`, `capital`, `line` | how high a capital is; from one line to the next |
+| `Texture! picture(string s)` | one line, in white, without outline and shadow |
+| `float size`, `capital`, `line`, `above` | how high a capital is; from one line to the next; from the top of a line to that of its capitals |
 | `texture.Image image`, `map[int]Glyph glyphs` | the letters in white, and where each is, by code point. 0 is the box |
 | `void free()` | gives its texture back |
 
@@ -607,6 +614,8 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | `float wide`, `round`, `slant` | 1 is normal; the corners, 0 to 1 (1); 0.2 leans to the right |
 | `float gap`, `line` | between letters (0.1) and from line to line (1.3), as a part of the size |
 | `float advance`, `bool slash_zero` | every letter takes this part of the size, and wide ones are squeezed (0: each its own); a line through the 0 |
+| `float contrast` | how much thinner level strokes are than upright ones, 0 to 1 (0) |
+| `float serif` | how far the feet reach (0: none) |
 | `int outline`, `outline_color` | pixels around the letters; `0xRRGGBB` |
 | `float shadow`, `int shadow_color` | pixels to the right and down |
 
@@ -846,7 +855,7 @@ A timer doesn't call anything. Advance it yourself and act when `tick` says so: 
 import "std:tween";
 ```
 
-What makes a game feel good. How to use it: [HOWTO — 2D games](../../HOWTO/2d-games.md#hits-that-are-felt). Example: `examples/platformer`. It needs no window. The result is the same at any frame rate.
+What makes a game feel good. How to use it: [HOWTO — 2D games](../../HOWTO/2d-games.md#hits-that-are-felt). Example: `apps/platformer`. It needs no window. The result is the same at any frame rate.
 
 | `Tween` | Notes |
 |---|---|

@@ -1,0 +1,550 @@
+// apps/daft/blocks.loki
+// Block catalogue, face tile lookup, and the texture atlas, painted from recipes:
+// the game's own, or those of any sub-category of std:shiny. No graphics here:
+//     loki -test apps/daft/blocks.loki
+
+import "loki:texture";
+import "std:shiny";
+import "std:strings";
+
+const int AIR     = 0;
+const int GRASS   = 1;
+const int DIRT    = 2;
+const int STONE   = 3;
+const int COBBLE  = 4;
+const int SAND    = 5;
+const int WOOD    = 6;
+const int LEAVES  = 7;
+const int PLANKS  = 8;
+const int BRICK   = 9;
+const int WATER   = 10;
+const int BEDROCK = 11;
+const int GLOW    = 12;
+const int SNOW    = 13;
+
+// 4x4 grid of tiles. The game's own are 32x32, those of std:shiny have more detail.
+const int ATLAS_TILES = 4;
+const int OWN_PX      = 32;
+const int SHINY_PX    = 64;
+int tile_px = OWN_PX;           // of the atlas as it is now
+
+// Tile indices in the 4x4 atlas
+const int T_GRASS_TOP  = 0;
+const int T_GRASS_SIDE = 1;
+const int T_DIRT       = 2;
+const int T_STONE      = 3;
+const int T_SAND       = 4;
+const int T_WOOD_SIDE  = 5;
+const int T_WOOD_TOP   = 6;
+const int T_LEAVES     = 7;
+const int T_PLANKS     = 8;
+const int T_BRICK      = 9;
+const int T_WATER      = 10;
+const int T_BEDROCK    = 11;
+const int T_GLOW       = 12;
+const int T_COBBLE     = 13;
+const int T_SNOW_TOP   = 14;
+const int T_SNOW_SIDE  = 15;
+
+// 9 hotbar blocks (keys 1..9)
+int[] hotbar_blocks() {
+    return [GRASS, DIRT, STONE, COBBLE, SAND, WOOD, PLANKS, BRICK, GLOW];
+}
+
+string block_name(int id) {
+    switch (id) {
+        case GRASS:   return "Grass";
+        case DIRT:    return "Dirt";
+        case STONE:   return "Stone";
+        case COBBLE:  return "Cobblestone";
+        case SAND:    return "Sand";
+        case WOOD:    return "Oak Log";
+        case LEAVES:  return "Leaves";
+        case PLANKS:  return "Oak Planks";
+        case BRICK:   return "Brick";
+        case WATER:   return "Water";
+        case BEDROCK: return "Bedrock";
+        case GLOW:    return "Glowstone";
+        case SNOW:    return "Snow";
+    }
+    return "Air";
+}
+
+bool is_solid(int id) {
+    return id != AIR && id != WATER;
+}
+
+bool is_opaque(int id) {
+    return id != AIR && id != WATER;
+}
+
+bool is_breakable(int id) {
+    return id != AIR && id != WATER && id != BEDROCK;
+}
+
+// face: 0=+Y(top), 1=-Y(bottom), 2=side
+int block_tile(int id, int face) {
+    switch (id) {
+        case GRASS:
+            if (face == 0) return T_GRASS_TOP;
+            if (face == 1) return T_DIRT;
+            return T_GRASS_SIDE;
+        case DIRT:    return T_DIRT;
+        case STONE:   return T_STONE;
+        case COBBLE:  return T_COBBLE;
+        case SAND:    return T_SAND;
+        case WOOD:
+            if (face == 0 || face == 1) return T_WOOD_TOP;
+            return T_WOOD_SIDE;
+        case LEAVES:  return T_LEAVES;
+        case PLANKS:  return T_PLANKS;
+        case BRICK:   return T_BRICK;
+        case WATER:   return T_WATER;
+        case BEDROCK: return T_BEDROCK;
+        case GLOW:    return T_GLOW;
+        case SNOW:
+            if (face == 0) return T_SNOW_TOP;
+            if (face == 1) return T_DIRT;
+            return T_SNOW_SIDE;
+    }
+    return T_STONE;
+}
+
+// ---------------------------------------------------------------------------
+// The atlas. Blocks repeat, so every recipe is made as a seamless tile. Few
+// cells and few steps of colour keep the chunky look of a voxel game.
+// ---------------------------------------------------------------------------
+
+texture.Layer grain(float amount) { return shiny.speckled(OWN_PX, amount); }
+
+// flat areas of a few colours: the ground of most blocks
+texture.Layer mottled(int across, int[] colors, int steps = 5) {
+    return shiny.clouded(across, colors, 3) with { steps = steps, low = 0.25, high = 0.75, height = 0.08 };
+}
+
+texture.Recipe made_of(texture.Layer[] layers, int seed, float relief = 0.8) {
+    return texture.Recipe{ .layers = layers, .seed = seed, .relief = relief };
+}
+
+texture.Recipe tile_recipe(int tile) {
+    texture.Layer stones = texture.Layer{ .pattern = .Cracks, .across = 3, .width = 0.14, .jitter = 0.7, .invert = true };
+    texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.2 };
+    texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = 4, .width = 0.14 };
+    switch (tile) {
+        case T_GRASS_TOP:
+            return made_of([mottled(4, [0x3A6E26, 0x4E9032, 0x64A63E]), grain(0.35)], 1);
+        case T_DIRT, T_GRASS_SIDE, T_SNOW_SIDE:
+            return made_of([
+                mottled(4, [0x5E3E24, 0x86603C, 0x9C7248]),
+                texture.Layer{ .pattern = .Dots, .across = 5, .width = 0.4, .jitter = 1, .colors = [0xA88A66], .amount = 0.7, .height = 0.1 },
+                grain(0.25),
+            ], 2);
+        case T_STONE:
+            return made_of([mottled(3, [0x6C6E74, 0x86888E, 0x9A9CA2]), shiny.cracked(2, 0x54565C, 0.8) with { width = 0.05 }, grain(0.2)], 3);
+        case T_SAND:
+            return made_of([
+                mottled(3, [0xD4C084, 0xE4D29A, 0xEEDFAE]),
+                texture.Layer{ .pattern = .Waves, .down = 5, .warp = 0.5, .warp_across = 2, .colors = [0xC8B078, 0xF4E8BC], .amount = 0.35, .height = 0.05 },
+                grain(0.2),
+            ], 4);
+        case T_WOOD_SIDE:       // bark: long marks that go up
+            return made_of([
+                texture.Layer{ .pattern = .Ridged, .across = 8, .down = 2, .octaves = 2, .low = 0.2, .high = 0.9, .steps = 5, .colors = [0x7C5A38, 0x5E4228, 0x38260F], .height = -0.14 },
+                grain(0.25),
+            ], 5);
+        case T_WOOD_TOP:        // rings: light and dark by turns from the middle
+            return made_of([
+                texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.05, .warp_across = 3, .colors = [
+                    0x8E6A3E, 0xB89058, 0x94703F, 0xC09A62, 0x9A7442, 0xC8A46A, 0xA07A46, 0xD0AE74, 0xA8824C, 0xD6B67C ] },
+                texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.14, .invert = true, .colors = [0x523820], .height = 0.05 },
+                grain(0.15),
+            ], 6);
+        case T_LEAVES:
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 7, .per_cell = true, .colors = [0x1E4A1C, 0x2F6B28, 0x3E8432, 0x58A244] },
+                texture.Layer{ .pattern = .Cells, .across = 7, .bare = true, .height = 0.12 },
+                texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 2, .low = 0.62, .high = 0.68, .colors = [0x12300F], .amount = 0.8 },
+                grain(0.2),
+            ], 7, 1.2);
+        case T_PLANKS:
+            return made_of([
+                texture.Layer{ .colors = [0x5C4222] },
+                board with { mask = true },
+                board with { per_cell = true, colors = [0x9E7644, 0xB88C54, 0xC89E64] },
+                texture.Layer{ .pattern = .Noise, .across = 2, .down = 16, .octaves = 2, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.45 },
+                board with { bare = true, height = 0.12 },
+            ], 8);
+        case T_BRICK:
+            return made_of([
+                texture.Layer{ .colors = [0xB8B0A4] },
+                brick with { mask = true },
+                brick with { per_cell = true, colors = [0x8C3A2A, 0xA84C38, 0xBC6048] },
+                brick with { bare = true, height = 0.14 },
+                grain(0.25),
+            ], 9);
+        case T_WATER:
+            return made_of([
+                mottled(2, [0x2A74BC, 0x3088CC, 0x3C9ADC]) with { churn = 1 },
+                texture.Layer{ .pattern = .Cracks, .across = 3, .churn = 1, .width = 0.02, .soft = 0.3, .warp = 0.5, .power = 3, .steps = 4, .colors = [0xA8E4FF], .amount = 0.6 },
+            ], 10, 0);
+        case T_BEDROCK:
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 5, .per_cell = true, .colors = [0x18181C, 0x34343A, 0x4C4C54] },
+                texture.Layer{ .pattern = .Cells, .across = 5, .bare = true, .height = 0.25 },
+                grain(0.3),
+            ], 11, 1.4);
+        case T_GLOW:            // crystals in a golden frame
+            return made_of([
+                texture.Layer{ .pattern = .Cells, .across = 5, .per_cell = true, .colors = [0xE09830, 0xFAD060, 0xFFF0B0] },
+                texture.Layer{ .pattern = .Cracks, .across = 5, .width = 0.08, .colors = [0xFFFCE8] },
+                texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.12, .invert = true, .colors = [0xB07C30] },
+            ], 12, 0);
+        case T_COBBLE:
+            return made_of([
+                texture.Layer{ .colors = [0x3E4044] },
+                stones with { mask = true },
+                texture.Layer{ .pattern = .Cells, .across = 3, .jitter = 0.7, .per_cell = true, .colors = [0x74767C, 0x8C8E94, 0xA4A6AA] },
+                stones with { soft = 0.2, bare = true, height = 0.3 },
+                grain(0.25),
+            ], 13, 1.1);
+    }
+    return made_of([mottled(3, [0xDCE6F2, 0xEEF4FA, 0xFFFFFF]), grain(0.08)], 14);     // snow
+}
+
+// ---------------------------------------------------------------------------
+// Other textures: every sub-category of std:shiny can dress the blocks
+// ---------------------------------------------------------------------------
+
+struct Set { string main; string name; }
+
+Set[] sets() {
+    Set[] out;
+    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) out.push(Set{main, sub});
+    return out;
+}
+
+int worn = -1;                  // a place in sets(), or -1 for the game's own
+
+// The first set of the next (1) or last (-1) main category.
+int next_main(int from, int dir) {
+    Set[] s = sets();
+    int i = (from >= 0) ? from : (dir > 0) ? s.len - 1 : 0;
+    string left = s[i].main;
+    while (s[i].main == left) i = (i + dir + s.len) % s.len;
+    while (i > 0 && s[i - 1].main == s[i].main) i--;
+    return i;
+}
+
+int find_set(string name) {
+    Set[] s = sets();
+    for (int i = 0; i < s.len; i++) if (s[i].name == name) return i;
+    return -1;
+}
+
+// What suits a tile, best first, by words in the names of the recipes
+class Taste { int tile; string[] words; }
+
+Taste[] tastes() {
+    return [
+        Taste{T_GRASS_TOP, ["grass", "floor", "packed_snow", "dunes", "duckweed", "glow_moss", "mycelium", "mineral", "red_sand"]},
+        Taste{T_STONE,     ["rock", "basalt", "strata", "travertine", "crystal", "stone", "concrete"]},
+        Taste{T_WOOD_SIDE, ["bark", "bamboo", "wood", "pipes", "gills"]},
+        Taste{T_LEAVES,    ["foliage", "leaves", "moss", "scrub", "reed", "kelp", "coral", "tundra", "caps", "roots"]},
+        Taste{T_WATER,     ["water", "pool", "spring", "slime", "river", "glacier", "sludge", "oil", "lava", "wet", "salt"]},
+        Taste{T_DIRT,      ["dirt", "mud", "earth", "clay", "red_sand"]},
+        Taste{T_SAND,      ["sand", "gravel", "pebble", "ash"]},
+        Taste{T_PLANKS,    ["wood", "planks", "bamboo", "parquet"]},
+        Taste{T_BRICK,     ["brick", "tiles", "panels"]},
+        Taste{T_COBBLE,    ["cobbles", "pavers", "pebble"]},
+        Taste{T_SNOW_TOP,  ["snow", "ash", "foam", "frost"]},
+    ];
+}
+
+// The tiles that show most, first
+int[] by_show() {
+    return [T_GRASS_TOP, T_STONE, T_DIRT, T_LEAVES, T_SAND, T_WOOD_SIDE, T_COBBLE, T_PLANKS,
+            T_BRICK, T_GLOW, T_WATER, T_SNOW_TOP, T_WOOD_TOP, T_BEDROCK];
+}
+
+// Laid over a recipe that several blocks share, so one can tell them apart
+int tint_of(int tile) {
+    switch (tile) {
+        case T_GRASS_TOP: return 0x9CE078;
+        case T_DIRT:      return 0xB88858;
+        case T_SAND:      return 0xF4DC94;
+        case T_WOOD_SIDE: return 0x94683C;
+        case T_WOOD_TOP:  return 0xD8AC70;
+        case T_LEAVES:    return 0x58B048;
+        case T_PLANKS:    return 0xE0A85C;
+        case T_BRICK:     return 0xE07058;
+        case T_WATER:     return 0x58A8F4;
+        case T_BEDROCK:   return 0x585864;
+        case T_GLOW:      return 0xFFE48C;
+        case T_COBBLE:    return 0xA8B0C4;
+    }
+    return 0xFFFFFF;
+}
+
+bool glows(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.glow > 0) return true;
+    return false;
+}
+
+// Decals, fences and holograms: what is behind them shows.
+bool has_holes(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.blend == .Alpha) return true;
+    return false;
+}
+
+// A recipe for each tile. Every one of the set is on some block: first those
+// that suit, then the others where they show most. When they run out they take
+// turns, tinted.
+shiny.Named[] deal(string name, int seed) {
+    shiny.Named[] all = shiny.category(name, seed);
+    shiny.Named[] out;
+    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) out.push(shiny.Named{});
+    bool[] used = [false for n in all];
+    for (Taste want : tastes()) {
+        for (string word : want.words) {
+            for (int i = 0; i < all.len && out[want.tile].name == ""; i++) {
+                if (used[i] || str_find(all[i].name, word) < 0) continue;
+                out[want.tile] = all[i];
+                used[i] = true;
+            }
+        }
+    }
+    for (int i = 0; i < all.len && out[T_GLOW].name == ""; i++) {
+        if (used[i] || !glows(all[i].recipe)) continue;
+        out[T_GLOW] = all[i];
+        used[i] = true;
+    }
+    int next = 0;
+    for (int tile : by_show()) {
+        if (out[tile].name != "") continue;
+        while (next < all.len && used[next]) next++;
+        if (next < all.len) {
+            out[tile] = all[next];
+            used[next] = true;
+            continue;
+        }
+        shiny.Named again = all[tile % all.len];
+        out[tile] = shiny.Named{again.name, again.recipe |> shiny.tinted(tint_of(tile), 0.75)};
+    }
+    out[T_GRASS_SIDE] = out[T_DIRT];
+    out[T_SNOW_SIDE] = out[T_DIRT];
+    return out;
+}
+
+string[] tile_names;            // of the recipes worn, by tile. Empty with the game's own
+
+// "Dirt", or "Dirt: plasma" when it wears something else
+string block_label(int id) {
+    if (tile_names.len == 0 || id == AIR) return block_name(id);
+    return block_name(id) + ": " + strings.replace(tile_names[block_tile(id, 0)], "_", " ");
+}
+
+// How far grass or snow hangs down the side of a block at column x, of 32
+int fringe(int x, int seed) {
+    int h = (x / 2) * 374761393 + seed * 1442695041;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return 7 + ((h ^ (h >> 16)) & 7);
+}
+
+// The tiles in one picture. With `shade` there is a shadow under an overhang.
+texture.Image join(texture.Image[] pictures, bool shade) {
+    int size = pictures[0].w;
+    int wide = size * ATLAS_TILES;
+    int unit = size / OWN_PX;
+    u8[] rgba = make(u8[], wide * wide * 4);
+    for (int t = 0; t < pictures.len; t++) {
+        int left = (t % ATLAS_TILES) * size;
+        int top = (t / ATLAS_TILES) * size;
+        int cap = t == T_GRASS_SIDE ? T_GRASS_TOP : t == T_SNOW_SIDE ? T_SNOW_TOP : -1;
+        for (int x = 0; x < size; x++) {
+            int hangs = cap >= 0 ? fringe(x / unit, t) * unit : 0;
+            for (int y = 0; y < size; y++) {
+                binary from = pictures[y < hangs ? cap : t].rgba;
+                int i = (y * size + x) * 4;
+                int o = ((top + y) * wide + left + x) * 4;
+                bool dark = shade && y >= hangs && y < hangs + 2 * unit && cap >= 0;
+                for (int k = 0; k < 3; k++) rgba[o + k] = u8(int(from[i + k]) * (dark ? 2 : 3) / 3);
+                rgba[o + 3] = u8(255);
+            }
+        }
+    }
+    return texture.Image{ .w = wide, .h = wide, .rgba = binary(rgba) };
+}
+
+// A picture with holes, over another of the same size
+texture.Image over(texture.Image top, texture.Image under) {
+    u8[] rgba = make(u8[], top.rgba.len);
+    for (int i = 0; i < rgba.len; i += 4) {
+        int a = int(top.rgba[i + 3]);
+        for (int k = 0; k < 3; k++) rgba[i + k] = u8((int(top.rgba[i + k]) * a + int(under.rgba[i + k]) * (255 - a)) / 255);
+        rgba[i + 3] = u8(255);
+    }
+    return texture.Image{ .w = top.w, .h = top.h, .rgba = binary(rgba) };
+}
+
+struct Atlas {
+    texture.Image color;
+    texture.Image glow;         // what shines by itself. Only when `shines`
+    bool shines;
+    int  lamp;                  // the colour of the light that a glowstone gives
+}
+
+int average(texture.Image t) {
+    int r = 0; int g = 0; int b = 0;
+    int n = t.w * t.h;
+    for (int i = 0; i < n * 4; i += 4) { r += int(t.rgba[i]); g += int(t.rgba[i + 1]); b += int(t.rgba[i + 2]); }
+    return ((r / n) << 16) | ((g / n) << 8) | (b / n);
+}
+
+// The same colour, as bright as it goes
+int brightest(int color) {
+    int r = color >> 16; int g = (color >> 8) & 255; int b = color & 255;
+    int most = imax(imax(r, g), imax(b, 1));
+    return ((r * 255 / most) << 16) | ((g * 255 / most) << 8) | (b * 255 / most);
+}
+
+// Paints the atlas of a set, or (-1) the game's own, at any time of its loop.
+class Easel {
+    shiny.Named[] tiles;
+    int  px;                    // of a tile
+    bool own;
+    texture.Image[] pictures;   // of every tile. Those that don't move are painted once
+    texture.Image[] lights;
+
+    bool moves() {
+        for (int t = 0; t < tiles.len; t++) if (tile_moves(t)) return true;
+        return false;
+    }
+    // Under a decal the game's own block may move.
+    bool tile_moves(int t) {
+        texture.Recipe r = tiles[t].recipe;
+        return r.moves() || (has_holes(r) && tile_recipe(t).moves());
+    }
+    Atlas at(float time) {
+        bool first = pictures.len == 0;
+        bool shines = false;
+        for (int t = 0; t < tiles.len; t++) {
+            texture.Recipe r = tiles[t].recipe.at(time);
+            shines = shines || (!own && glows(r));
+            if (!first && !tile_moves(t)) continue;
+            texture.Image picture = texture.tile(r, px);
+            // decals are on the game's own blocks
+            if (has_holes(r)) picture = over(picture, texture.tile(tile_recipe(t).at(time), px));
+            texture.Image light = own ? null : texture.tile_maps(r, px).glow;
+            if (first) { pictures.push(picture); lights.push(light); }
+            else { pictures[t] = picture; lights[t] = light; }
+        }
+        Atlas a = Atlas{ .color = join(pictures, true), .shines = shines, .lamp = own ? 0xFFCE80 : brightest(average(pictures[T_GLOW])) };
+        if (shines) a.glow = join(lights, false);
+        return a;
+    }
+}
+
+Easel easel(int set, int seed = 3) {
+    if (set >= 0) return Easel{ .tiles = deal(sets()[set].name, seed), .px = SHINY_PX };
+    return Easel{ .tiles = [shiny.Named{"", tile_recipe(t)} for t in all_tiles()], .px = OWN_PX, .own = true };
+}
+
+int[] all_tiles() {
+    int[] out;
+    for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) out.push(t);
+    return out;
+}
+
+// Puts a set on, or (-1) the game's own look. Gives the start of its loop.
+Atlas dress(int set, int seed = 3) {
+    Easel e = easel(set, seed);
+    worn = set;
+    tile_px = e.px;
+    tile_names.clear();
+    if (set >= 0) for (shiny.Named t : e.tiles) tile_names.push(t.name);
+    return e.at(0);
+}
+
+// The rest of the loop is painted in another thread, frame by frame.
+const int FRAMES = 24;
+const float LOOP_SECONDS = 3.0;
+
+struct Order { int id; int set; }
+class Frame { int id; int number; bool shines; texture.Image color; texture.Image glow; }
+
+void painter(MessageQueue io, Any state) {
+    Any msg = io.recv();
+    while (msg != null) {
+        Order o = Order(msg);
+        msg = null;
+        Easel e = easel(o.set);
+        if (e.moves()) {
+            Atlas start = e.at(0);
+            for (int i = 1; i < FRAMES && msg == null; i++) {
+                Atlas a = e.at(float(i) / float(FRAMES));
+                if (!io.send(Frame{ .id = o.id, .number = i, .shines = a.shines, .color = a.color, .glow = a.glow })) return;
+                msg = io.try_recv();            // other textures are wanted by now
+            }
+        }
+        if (msg == null) msg = io.recv();
+    }
+}
+
+test "every texture of every set is on a block" {
+    Set[] all = sets();
+    assert(all.len >= 33);
+    for (Set s : all) {
+        shiny.Named[] tiles = deal(s.name, 3);
+        for (shiny.Named t : tiles) assert(t.name != "" && t.recipe.layers.len > 0, s.name);
+        for (shiny.Named n : shiny.category(s.name, 3)) {
+            bool found = false;
+            for (int id = GRASS; id <= SNOW; id++) for (int face = 0; face < 3; face++) {
+                if (tiles[block_tile(id, face)].name == n.name) found = true;
+            }
+            assert(found, s.name + " doesn't show " + n.name);
+        }
+    }
+    shiny.Named[] forest = deal("forest", 3);
+    assert(forest[T_GRASS_TOP].name == "grass" && forest[T_WOOD_SIDE].name == "bark" && forest[T_DIRT].name == "dirt");
+}
+test "stepping through the main categories" {
+    int at = -1;
+    for (string main : shiny.categories()) {
+        at = next_main(at, 1);
+        assert(sets()[at].main == main && sets()[at].name == shiny.subcategories(main)[0], main);
+    }
+    assert(next_main(at, 1) == 0 && next_main(0, -1) == at && next_main(-1, -1) == at);
+}
+test "the atlas" {
+    Atlas own = dress(-1);
+    assert(own.color.w == OWN_PX * 4 && !own.shines && block_label(DIRT) == "Dirt");
+    Atlas neon = dress(find_set("neon_city"));
+    assert(neon.color.w == SHINY_PX * 4 && neon.glow.w == neon.color.w && neon.shines && block_label(DIRT) != "Dirt");
+    Atlas marks = dress(find_set("damage"));
+    for (int i = 3; i < marks.color.rgba.len; i += 4) assert(int(marks.color.rgba[i]) == 255);
+    dress(-1);
+    assert(tile_px == OWN_PX && worn == -1);
+}
+test "the atlas moves, but only where it should" {
+    Easel own = easel(-1);
+    Atlas a = own.at(0);
+    Atlas b = own.at(0.4);
+    for (int t : all_tiles()) {
+        int x = (t % ATLAS_TILES) * OWN_PX;
+        int y = (t / ATLAS_TILES) * OWN_PX;
+        bool other = false;
+        for (int i = 0; i < OWN_PX * OWN_PX; i++) {
+            if (a.color.color(x + i % OWN_PX, y + i / OWN_PX) != b.color.color(x + i % OWN_PX, y + i / OWN_PX)) other = true;
+        }
+        assert(other == (t == T_WATER), format("tile {}", t));
+    }
+    assert(own.at(1).color.rgba == a.color.rgba);
+    MessageQueue q = spawn(painter, null);
+    q.send(Order{ .id = 1, .set = find_set("forest") });        // nothing moves there
+    q.send(Order{ .id = 2, .set = -1 });
+    for (int i = 1; i < FRAMES; i++) {
+        Frame f = Frame(q.recv());
+        assert(f.id == 2 && f.number == i && f.color.w == OWN_PX * 4 && !f.shines);
+    }
+    q.close();
+}

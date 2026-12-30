@@ -1,0 +1,91 @@
+// apps/noise_fly/waters.loki
+// The lakes and seas of natural land, with waves, shallows and foam (std:3d/water), and what the
+// land itself leaves on everything that looks up: sand, moss, ash. Only with the effects on;
+// without them, and for lava, ice and slime, noise_fly.loki draws one flat sheet with a paint of its own.
+
+import "sdl:g3d";
+import "std:3d/water";
+import "std:vec3";
+import "terrain";
+import "look";
+import "skies";
+import "std:weather";
+
+water.Surface surface;
+terrain.TerrainConfig land;
+string filled = "none";
+
+// Longer and lower waves than on foot, as one flies over them at speed.
+g3d.Water kind(string name) {
+    switch (name) {
+        case "coast":  return water.sea() with { waves = 0.6, length = 34.0, clear = 7.0, foam = 1.6 };
+        case "jungle": return water.lake() with { waves = 0.1, length = 18.0, clear = 2.5, foam = 0.4 };
+    }
+    return water.lake() with { waves = 0.18, length = 20.0, clear = 5.0, foam = 0.7 };
+}
+
+// Is it this module that draws what fills the valleys?
+bool here() { return look.fancy && look.worn.theme == terrain.THEME_NATURAL && look.worn.liquid == .Water; }
+
+// `name`: the land of sets.loki, or "" for the world's own. `far`: where the fog hides it all.
+void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, float far) {
+    if (!here()) { free(); return; }
+    vec3.Vec3 eye = vec3.of(x, y, z);
+    if (surface == null || name != filled || land.seed != cfg.seed || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
+        free();
+        land = cfg;
+        filled = name;
+        surface = water.surface((x, z) => terrain.terrain_height(x, z, land), cfg.water_level, kind(name), far, 64.0, 14);
+        surface.fill(eye);
+    }
+    surface.far = far;
+    surface.update(eye);
+}
+
+void draw(float now) {
+    // the colours of the hour, so that it is dark at night
+    surface.water.deep    = weather.shaded(skies.water_color(), 0.42);
+    surface.water.shallow = weather.mix(skies.water_color(), 0xFFFFFF, 0.06);
+    surface.water.mirror  = look.below.texture;
+    surface.draw(now);
+}
+
+// How high the liquid stands here, on its waves.
+float level(float x, float z, float now, terrain.TerrainConfig cfg) {
+    return (surface != null && here()) ? surface.height(x, z, now) : cfg.water_level;
+}
+
+void free() {
+    if (surface != null) surface.clear();
+    surface = null;
+}
+
+// What lies on the land, the rocks, the trees and the buildings of this pass. After g3d.begin.
+void on_land() {
+    // fresh snow lies on top of it
+    if (!look.fancy || skies.w.above.now.air.snow_cover > 0.1) return;
+    switch (look.worn.name) {
+        case "desert", "canyon":   g3d.coat(g3d.sand(0.4));
+        case "jungle":             g3d.coat(g3d.moss(0.35));
+        case "volcanic", "heavy":  g3d.coat(g3d.ash(0.5));
+    }
+}
+
+test "lakes and seas where the land has water, and nowhere else" {
+    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_NATURAL);
+    look.worn = look.own(terrain.THEME_NATURAL);
+    update("", cfg, 0.0, 30.0, 0.0, 200.0);
+    assert(surface != null && !surface.growing());
+    float x = 0.0;      // a place with deep water
+    while (surface.depth(x, 0.0) < 1.0) x += 5.0;
+    bool moves = false;
+    for (int t = 0; t < 20; t++) {
+        float y = level(x, 0.0, float(t) * 0.3, cfg);
+        assert(abs(y - cfg.water_level) <= surface.water.waves + 0.001);
+        if (abs(y - cfg.water_level) > 0.02) moves = true;
+    }
+    assert(moves, "it has waves");
+    look.worn = look.own(terrain.THEME_INDUSTRIAL);
+    update("", terrain.default_config(terrain.THEME_INDUSTRIAL), 0.0, 30.0, 0.0, 200.0);
+    assert(surface == null, "lava is not water");
+}

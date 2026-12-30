@@ -43,7 +43,7 @@ class Event {
     float     value;      // GamepadAxis: -1..1 (triggers 0..1); Touch*: pressure 0..1
 }
 
-class Font    { int id; int height; }
+class Font    { ... }     // see Fonts
 class Texture { int id; int w; int h; }
 class Sound   { int id; }
 ```
@@ -109,22 +109,36 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 | `void draw_circle(float cx, float cy, float radius, float thickness = 1)` | circle outline |
 | `void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3)` | filled triangle |
 | `void fill_gradient_rect(float x, float y, float w, float h, int r1, int g1, int b1, int a1, int r2, int g2, int b2, int a2, bool horizontal = false)` | vertical or horizontal linear RGBA gradient |
-| `void draw_text(string s, float x, float y)` | SDL's built-in 8x8 font: **ASCII only** |
 
-## Fonts (SDL3_ttf — any language, colour emoji with a fallback)
+## Fonts
+
+From a TTF or OTF file with SDL3_ttf, for any language and with colour emoji, or the built-in one. Both have the same methods as a [`font.Face`](../std/core.md#stdfont) of `std:font`, so one can take the place of another. How to use them: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md).
 
 | Signature | Notes |
 |---|---|
 | `Font! load_font(string path, float size)` | TTF/OTF; returns `.NotFound` / `.Failed` on error |
-| `void free_font(Font f)` | |
+| `Font builtin_font()` | SDL's 8x8 letters, in lines 12 pixels high: **ASCII only** |
 | `void add_fallback_font(Font f, Font fallback)` | used for characters `f` lacks (CJK, emoji) |
-| `void draw_string(Font f, string s, float x, float y)` | in the current colour |
-| `void draw_string_wrapped(Font f, string s, float x, float y, int width)` | wraps at `width` pixels |
-| `int  string_width(Font f, string s)` | pixels; for the built-in font use `char_count(s) * 8` |
-| `Texture! render_text_texture(Font f, string s)` | renders UTF-8 text (or built-in 8×8 font when `f == null`) to a white RGBA32 `Texture` |
 
-Loki ships no font files. [`std:font`](../std/core.md#stdfont) makes letters by code, for Western European languages. For others, put a `font.ttf` next to your script and fall back to `draw_text` when it is
-missing — see [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md).
+| `Font` | Notes |
+|---|---|
+| `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)` | `x`, `y`: the top left of the first line. `\n` starts a new one. `scale` is for letters that grow for a moment |
+| `void center(...)`, `right(...)` | the same, with `x` in the middle or at the right end of each line |
+| `float width(string s)`, `height(string s)`, `line_height()` | in pixels: the longest line; all lines; one line |
+| `string wrap(string s, float wide)` | with line breaks |
+| `Texture! picture(string s)` | one line, in white, for materials and the GPU |
+| `void free()` | the same as `free_font(f)` |
+
+They draw in the colour they are given, not in that of `set_color`, and leave that as it is. Loki ships no font files: [`std:font`](../std/core.md#stdfont) makes letters by code, for Western European languages.
+
+The calls below that, each for one kind of font only and in the colour of `set_color`:
+
+| Signature | Notes |
+|---|---|
+| `void draw_text(string s, float x, float y)` | the built-in letters; `y` is the top of the letters themselves |
+| `void draw_string(Font f, string s, float x, float y)`, `draw_string_wrapped(Font f, string s, float x, float y, int width)` | a font of `load_font` |
+| `int string_width(Font f, string s)` | of a font of `load_font` |
+| `Texture! render_text_texture(Font f, string s)` | `null`: the built-in letters |
 
 ## Textures (SDL3_image: PNG, JPG, BMP, ...)
 

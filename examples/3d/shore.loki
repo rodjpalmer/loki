@@ -15,6 +15,8 @@ import "std:3d/camera3d";
 import "std:3d/groundcover";
 import "std:3d/water";
 
+Font letters = builtin_font();
+
 const string[] WATERS = ["pond", "lake", "sea", "storm", "swamp"];
 const string[] COATS = ["none", "snow", "sand", "moss", "ash", "rain"];
 
@@ -196,10 +198,8 @@ bool frame(float dt) {
 
     set_color(12, 14, 22, 190);
     fill_rect(12, 12, 640, 44);
-    set_color(255, 255, 255, 255);
-    draw_text(WATERS[kind] + (laid > 0 ? ", " + COATS[laid] : ""), 24, 20);
-    set_color(170, 200, 230, 255);
-    draw_text("1-5 water   6 snow  7 sand  8 moss  9 ash  R rain  0 none   Space splash", 24, 38);
+    letters.draw(WATERS[kind] + (laid > 0 ? ", " + COATS[laid] : ""), 24, 18);
+    letters.draw("1-5 water   6 snow  7 sand  8 moss  9 ash  R rain  0 none   Space splash", 24, 36, 0xAAC8E6);
     present();
     return true;
 }

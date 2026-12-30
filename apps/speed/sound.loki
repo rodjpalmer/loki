@@ -1,0 +1,257 @@
+// apps/speed/sound.loki
+// What a race sounds like: the turbine, the wind, whoever comes past, the weapons. All of it is
+// made by the synthesizer in loki:audio, and so is the music, in band.loki.
+
+import "loki:audio";
+import "std:vec3";
+import "std:audio/mixer";
+import "std:audio/sfx";
+import "race";
+import "band";
+
+// tracks of the synthesizer
+const int ENGINE = mixer.FIRST;
+const int WIND = mixer.FIRST + 1;
+const int SHOT = mixer.FIRST + 2;
+const int BOOM = mixer.FIRST + 3;
+const int CHIME = mixer.FIRST + 4;
+const int SCRAPE = mixer.FIRST + 5;
+const int BEEP = mixer.FIRST + 6;
+const int METAL = mixer.FIRST + 7;      // struck hulls
+const int RIVAL = mixer.FIRST + 8;      // the engine of the nearest other ship
+const int BAND = mixer.FIRST + 9;       // and up: the band, and its bus
+
+const float EARSHOT = 70;   // how far off a rival can be heard
+
+bool music_on = true;      // off as long as its volume in the menu is 0
+int  next_tune = 0;
+int  rival = -1;            // the ship on the RIVAL track
+float rival_gap = 0;        // how far away it is
+
+audio.Instrument voice(audio.Wave wave, float attack, float decay, float sustain, float release, float cutoff, float volume) {
+    audio.Instrument i = audio.instrument(wave);
+    i.attack = attack; i.decay = decay; i.sustain = sustain; i.release = release;
+    i.cutoff = cutoff; i.volume = volume;
+    return i;
+}
+
+void init() {
+    mixer.init();
+    sfx.init();                 // for the menus
+    for (int t : [ENGINE, RIVAL, SHOT, CHIME, SCRAPE, BEEP, METAL]) audio.route(t, mixer.SFX);
+    audio.route(WIND, mixer.AMBIENCE);
+    audio.route(BOOM, mixer.LOUD);
+    audio.set_instrument(ENGINE, band.player(audio.motor_jet(), 0.26, 0.05));
+    audio.throttle(ENGINE, 0, 0.3, 0);
+    audio.set_instrument(WIND, band.player(audio.air_wind(), 0.13, 0.05));
+    audio.throttle(WIND, 0, 0.3, 0);
+
+    // The others whine past, through a flanger: the echo from the walls of the track
+    audio.set_instrument(RIVAL, band.player(audio.motor_electric(), 0.34, 0.2));
+    audio.clear_fx(RIVAL);
+    audio.add_fx(RIVAL, audio.fx_flanger(0.4, 2.2, 2.5, 0.6, 0.5));
+    audio.channel_volume(RIVAL, 0);
+
+    audio.Instrument shot = voice(.Square, 0.001, 0.12, 0, 0.05, 3200, 0.22);
+    shot.filter_env = 2600;
+    shot.reverb = 0.25;
+    audio.set_instrument(SHOT, shot);
+
+    audio.Instrument boom = voice(.Noise, 0.002, 0.7, 0, 0.5, 700, 0.55);
+    boom.osc2 = audio.osc(.Sine, 1, -24);
+    boom.drive = 0.5;
+    boom.reverb = 0.4;
+    audio.set_instrument(BOOM, boom);
+
+    audio.Instrument chime = audio.fm_bell();
+    chime.volume = 0.24;
+    chime.reverb = 0.4;
+    audio.set_instrument(CHIME, chime);
+
+    audio.Instrument scrape = voice(.Noise, 0.002, 0.12, 0, 0.05, 2600, 0.2);
+    scrape.filter_mode = .BandPass;
+    audio.set_instrument(SCRAPE, scrape);
+
+    audio.Instrument metal = audio.modal_instrument(.Plate, 0.55, 1.0, 0.25);
+    metal.modal_inharmonicity = 0.45;
+    metal.modal_strike_pos = 0.12;
+    metal.drive = 0.15;
+    metal.volume = 0.32;
+    metal.reverb = 0.3;
+    audio.set_instrument(METAL, metal);
+
+    audio.Instrument beep = voice(.Square, 0.002, 0.22, 0, 0.1, 2400, 0.2);
+    audio.set_instrument(BEEP, beep);
+
+    audio.reverb(0.6, 0.4, 0.25);
+    band.init(BAND);
+
+    for (int t : [ENGINE, WIND, RIVAL]) audio.note(t, 60, 0.8);
+    if (music_on) band.play(0);
+}
+
+// Every race has the other tune.
+void race_starts() {
+    next_tune++;
+    if (music_on) band.play(next_tune);
+}
+
+void set_music(bool on) {
+    if (on == music_on) return;
+    music_on = on;
+    if (music_on) band.play(next_tune);
+    else band.stop(0.4);
+}
+
+// `s` is the ship that is watched. In the menu its engine is in the background; in a pause,
+// or while the ship is a wreck, the music is muffled. mixer.update is called by std:3d/world.
+void update(float dt, race.Ship s, bool menu, bool paused) {
+    float speed = clamp(abs(s.ahead) / race.TOP_SPEED, 0, 1.4);
+    bool pushed = s.boosting || s.turbo_time > 0;
+    float loud = menu ? 0.3 : 1.0;
+    if (paused) loud = 0;
+    audio.throttle(ENGINE, speed * 0.85 + (pushed ? 0.25 : 0.0), pushed ? 1.0 : 0.15 + s.input.thrust * 0.55, 0.08);
+    audio.channel_volume(ENGINE, s.alive() ? loud : 0.0);
+    audio.throttle(WIND, clamp(speed * speed * 0.8, 0, 1), clamp(speed * 0.6 + (pushed ? 0.3 : 0.0), 0, 1), 0.1);
+    audio.channel_volume(WIND, loud);
+    pass(dt, s, loud);
+    band.update(pushed ? 1.0 : 0.0);
+    mixer.set_paused(paused);
+    mixer.muffle(mixer.MUSIC, menu || s.alive() ? 0.0 : 1.0);
+}
+
+// The nearest other ship: on the side it is on, higher while it comes and lower when it goes.
+void pass(float dt, race.Ship s, float loud) {
+    float gap = EARSHOT;
+    int who = -1;
+    vec3.Vec3 here = race.position(s);
+    for (race.Ship o : race.ships) {
+        if (o.id == s.id || !o.alive()) continue;
+        float d = vec3.distance(race.position(o), here);
+        if (d < gap) { gap = d; who = o.id; }
+    }
+    if (who < 0) { rival = -1; audio.channel_volume(RIVAL, 0); return; }
+    race.Ship o = race.ships[who];
+    float comes = who == rival && dt > 0 ? clamp((rival_gap - gap) / dt, -60, 60) : 0.0;     // metres in a second
+    rival = who;
+    rival_gap = gap;
+    float near = 1 - gap / EARSHOT;
+    audio.throttle(RIVAL, clamp(abs(o.ahead) / race.TOP_SPEED * 0.8 + comes * 0.004, 0, 1.4), 0.4 + near * 0.6, 0.12);
+    audio.channel_volume(RIVAL, near * near * loud);
+    audio.channel_pan(RIVAL, clamp((o.side - s.side) / max(gap, 4), -1, 1) * 0.8);
+}
+
+// What the player hears of the race: quieter the further away it is.
+void happened(race.Event e, bool own, float away) {
+    float loud = own ? 1.0 : clamp(1 - away / 180, 0, 1) * 0.7;
+    if (e.what == race.Happening.Count) { audio.note(BEEP, 64, 0.9); return; }
+    if (e.what == race.Happening.Go) { audio.note(BEEP, 76, 1); audio.note(BEEP, 83, 0.8); return; }
+    if (loud < 0.05) return;
+    switch (e.what) {
+        case .Fire:      audio.note(SHOT, e.force > 0.8 ? 50 : 74, loud);
+        case .Hit:       audio.note(BOOM, 58, loud * 0.5); audio.note(METAL, 62, loud * 0.6);
+        case .Explosion: audio.note(BOOM, 40, loud); audio.note(METAL, 41, loud * 0.8);
+        case .Wall: {
+            float hard = loud * clamp(0.4 + e.force, 0, 1);
+            audio.note(SCRAPE, 62, hard);
+            audio.note(METAL, 57, hard * hard * 0.7);
+        }
+        case .Bump:      audio.note(SCRAPE, 50, loud); audio.note(METAL, 48, loud);
+        case .Land:      audio.note(BOOM, 46, loud * 0.35);
+        case .Pickup:    if (own) { audio.note(CHIME, 72, 0.8); audio.note(CHIME, 79, 0.7); }
+        case .SpeedPad:  if (own) { audio.note(CHIME, 67, 0.7); audio.note(SHOT, 86, 0.4); }
+        case .ShieldUp:  if (own) { audio.note(CHIME, 64, 0.8); audio.note(CHIME, 71, 0.7); }
+        case .Turbo:     if (own) audio.note(BOOM, 64, 0.6);
+        case .Lap:       if (own) { audio.note(CHIME, 76, 0.9); audio.note(CHIME, 88, 0.7); }
+        case .Finish:    if (own) for (int n : [69, 73, 76, 81]) audio.note(CHIME, n, 0.8);
+        case .Respawn:   if (own) audio.note(CHIME, 60, 0.7);
+    }
+}
+
+void shutdown() {
+    band.stop(0);
+    for (int t = ENGINE; t < BAND + band.PARTS; t++) audio.release(t);
+}
+
+// The loudest that a track gets while the ship is as it is
+float heard(int track, race.Ship s, float seconds) {
+    float top = 0;
+    for (int i = 0; i < int(seconds * 60); i++) {
+        update(1.0 / 60, s, false, false);
+        mixer.update(1.0 / 60);
+        audio.render_offline(800);
+        if (i > 20) top = max(top, audio.level(track));
+    }
+    return top;
+}
+
+test "the engine and the wind follow the ship, and a rival is heard on its side" {
+    audio.set_offline(true);
+    music_on = false;
+    race.demo(1);
+    init();
+    race.Ship me = race.player();
+    race.Ship other = race.ships[1];
+    for (race.Ship s : race.ships) { s.distance = me.distance + 400; s.ahead = 0; }
+    me.distance -= 400;
+    me.input.thrust = 0;
+    float still = heard(WIND, me, 1);
+    assert(audio.level(RIVAL) < 0.001 && rival == -1, "nobody is near");
+    me.ahead = race.TOP_SPEED;
+    me.input.thrust = 1;
+    assert(heard(WIND, me, 2) > still * 4 + 0.01, "the wind blows");
+    assert(heard(ENGINE, me, 1) > 0.02, "the engine runs");
+    other.distance = me.distance + 6;
+    other.side = me.side + 5;
+    other.ahead = race.TOP_SPEED;
+    assert(heard(RIVAL, me, 1) > 0.01 && rival == other.id, "somebody passes");
+    float left = 0;
+    float right = 0;
+    audio.channel_volume(ENGINE, 0);
+    audio.channel_volume(WIND, 0);
+    float[] both = audio.render_offline(9600);
+    for (int i = 0; i < both.len; i += 2) { left += abs(both[i]); right += abs(both[i + 1]); }
+    assert(right > left * 1.3, format("left {}, right {}", left, right));
+    me.dead_time = 1;
+    heard(ENGINE, me, 0.5);
+    assert(audio.level(ENGINE) < 0.001, "a wreck has no engine");
+    music_on = true;
+    audio.stop_all();
+}
+test "an explosion pushes the band away, and a pause muffles it" {
+    audio.set_offline(true);
+    race.demo(1);
+    init();
+    band.play(0);
+    race.Ship me = race.player();
+    heard(mixer.MUSIC, me, 16);
+    float before = heard(mixer.MUSIC, me, 1.7);
+    race.Event e = race.Event{ .what = race.Happening.Explosion, .force = 1 };
+    happened(e, true, 0);
+    float after = 0;
+    for (int i = 0; i < 12; i++) { audio.render_offline(800); if (i > 3) after = max(after, audio.level(mixer.MUSIC)); }
+    assert(after < before * 0.6, format("{} and then {}", before, after));
+    for (int i = 0; i < 120; i++) { update(1.0 / 60, me, false, true); mixer.update(1.0 / 60); audio.render_offline(800); }
+    assert(mixer.muffled[mixer.MUSIC] > 0.8 && audio.level(ENGINE) < 0.001);
+    set_music(false);
+    assert(!music_on && band.playing < 0);
+    set_music(true);
+    assert(music_on && band.playing >= 0);
+    shutdown();
+    audio.stop_all();
+}
+test "a crash is louder nearby than far off" {
+    audio.set_offline(true);
+    race.Event e = race.Event{ .what = race.Happening.Explosion, .force = 1 };
+    float[] loud;
+    for (float away : [0.0, 120.0]) {
+        audio.stop_all();
+        for (int i = 0; i < 6; i++) audio.render_offline(48000);
+        happened(e, false, away);
+        float sum = 0;
+        for (float x : audio.render_offline(9600)) sum += abs(x);
+        loud.push(sum);
+    }
+    assert(loud[0] > loud[1] * 2 && loud[1] > 0, format("{}", loud));
+    audio.stop_all();
+}

@@ -17,6 +17,8 @@
 
 import "loki:audio";
 
+Font letters = builtin_font();
+
 Event ev = {};
 float[] meters = [0.0, 0.0, 0.0, 0.0];
 string[] rows = make(string[], 0);   // every pattern's rows, 16 per pattern, for the display
@@ -166,15 +168,11 @@ bool frame(float dt) {
 
     set_color(14, 16, 24, 255);
     clear();
-    set_scale(2, 2);
-    set_color(230, 230, 240, 255);
-    draw_text("loki:audio", 12, 10);
-    set_color(140, 150, 170, 255);
+    letters.draw("loki:audio", 24, 16, 0xE6E6F0, 1, 2);
     string cap_text = "vsync";
     if (CAPS[cap] > 0) cap_text = string(CAPS[cap]);
-    draw_text("fps " + string(int(fps() + 0.5)) + " (cap " + cap_text + ")   ticks " + string(ticks()), 150, 10);
-    draw_text("drive " + string(int(drive * 100 + 0.5)) + "%   reverb " + string(int(wet * 100 + 0.5)) + "%", 12, 24);
-    set_scale(1, 1);
+    letters.draw("fps " + string(int(fps() + 0.5)) + " (cap " + cap_text + ")   ticks " + string(ticks()), 300, 16, 0x8C96AA, 1, 2);
+    letters.draw("drive " + string(int(drive * 100 + 0.5)) + "%   reverb " + string(int(wet * 100 + 0.5)) + "%", 24, 44, 0x8C96AA, 1, 2);
 
     // meters
     string[] names = ["lead", "chord", "bass", "drums"];
@@ -184,30 +182,25 @@ bool frame(float dt) {
         fill_rect(110, y, 300, 22);
         set_color(90 + ch * 40, 200 - ch * 30, 140 + ch * 25, 255);
         fill_rect(110, y, 300 * meters[ch], 22);
-        set_color(200, 200, 215, 255);
-        draw_text(names[ch], 24, y + 7);
+        letters.draw(names[ch], 24, y + 5, 0xC8C8D7);
     }
 
     // the pattern playing now, tracker style
     int pos = audio.song_position();
     int row = audio.song_row();
-    set_color(140, 150, 170, 255);
-    draw_text("pattern " + string(pos) + "   row " + string(row) + (audio.song_playing() ? "" : "   (stopped)"), 450, 84);
+    letters.draw("pattern " + string(pos) + "   row " + string(row) + (audio.song_playing() ? "" : "   (stopped)"), 450, 82, 0x8C96AA);
     for (int r = 0; r < 16; r++) {
         float y = 104 + float(r) * 14;
-        if (r == row && audio.song_playing()) {
+        bool now = r == row && audio.song_playing();
+        if (now) {
             set_color(50, 60, 90, 255);
             fill_rect(444, y - 3, 460, 14);
-            set_color(255, 230, 150, 255);
-        } else {
-            set_color(150, 160, 180, 255);
         }
-        draw_text(rows[pos * 16 + r], 450, y);
+        letters.draw(rows[pos * 16 + r], 450, y - 2, now ? 0xFFE696 : 0x96A0B4);
     }
 
-    set_color(120, 130, 150, 255);
-    draw_text("Space song   A W S E D F T G Y H U J K play   1/2 drive   3/4 reverb   Tab frame cap   Esc quit",
-              24, 560);
+    letters.draw("Space song   A W S E D F T G Y H U J K play   1/2 drive   3/4 reverb   Tab frame cap   Esc quit",
+              24, 558, 0x788296);
     present();
     return true;
 }

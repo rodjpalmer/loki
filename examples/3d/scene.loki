@@ -35,7 +35,7 @@ gpu.Buffer wave_mesh;
 audio.Sound blip;
 audio.Sound hum;
 audio.Voice hum_voice;
-Font hud;                   // optional: put a .ttf at examples/3d/font.ttf
+Font hud;                   // put a .ttf at examples/3d/font.ttf for nicer letters
 
 Event ev = {};
 float yaw = 35;
@@ -62,7 +62,7 @@ bool! init() {
         shiny.Named{"bricks", shiny.bricks()}, shiny.Named{"rust", shiny.rust()}, shiny.Named{"planks", shiny.planks()},
         shiny.Named{"circuits", shiny.circuits()}, shiny.Named{"hazard", shiny.hazard()}, shiny.Named{"lava", shiny.lava()},
     ]) sides.push(try textures.tile(n.recipe, 256));
-    hud = load_font(DIR + "font.ttf", 18) catch null;
+    hud = load_font(DIR + "font.ttf", 18) catch builtin_font();
     blip = audio.load(app.assets.path("blip.wav")) catch null;
     hum = audio.load(app.assets.path("hum.wav")) catch null;
     try make_wave();
@@ -251,12 +251,7 @@ g3d.Material glow(int r, int g, int b) {
 }
 
 void hud_text(string s, float x, float y, int r, int g, int b) {
-    set_color(r, g, b, 255);
-    if (hud != null) {
-        draw_string(hud, s, x, y);
-    } else {
-        draw_text(s, x, y);
-    }
+    hud.draw(s, x, y, r << 16 | g << 8 | b);
 }
 
 // ---------------------------------------------------------------------------

@@ -322,21 +322,21 @@ void draw_world() {
 void draw_text_on_top() {
     float mid = v.w / 2;
     if (stage.shows(.Game)) {
-        small.draw(format("{:.1f}", survive), 16, 14, 0xffe26e);
-        small.right(format("{} planets   {} of {} hits", balls.len, player.hits, max_hits), v.w - 16, 14);
+        small.draw(format("{:.1f}", survive), 16, 7, 0xffe26e);
+        small.right(format("{} planets   {} of {} hits", balls.len, player.hits, max_hits), v.w - 16, 7);
     }
     if (stage.now == .Game) return;
     set_color(10, 8, 30, 130);
     fill_rect(0, 0, v.w, v.h);
-    float top = v.h * 0.17;
+    float top = v.h * 0.17 - 18;
     switch (stage.now) {
         case .Title: large.center("Keep away!", mid, top, 0xffe26e);
         case .Pause: large.center("Paused", mid, top);
-        case .Over:  large.center("Game over", mid, top, 0xff8070); small.center(format("{:.1f} seconds", survive), mid, top + 64);
+        case .Over:  large.center("Game over", mid, top, 0xff8070); small.center(format("{:.1f} seconds", survive), mid, top + 75);
     }
-    float at = v.h * 0.4;
+    float at = v.h * 0.4 - 9;
     menu.draw(mid, at);
     if (stage.now == .Pause) return;
-    at += menu.height() + 20;
+    at += menu.height() + 22;
     for (int i, saves.Score s : best.all) small.center(format("{}.  {:.1f}", i + 1, s.value), mid, at + i * 30, stage.now == .Over && i == place ? 0xffe26e : 0xb0e0ff);
 }

@@ -430,7 +430,7 @@
       "",
       "bool! init() {",
       "\ttry window_open(\"${3:Loki UI}\", ${4:900}, ${5:600});",
-      "\tFont font = load_font(\"${6:font.ttf}\", 15) catch null;",
+      "\tFont font = load_font(\"${6:font.ttf}\", 15) catch builtin_font();",
       "\tui.Theme theme = ui_themes.adwaita_dark() with { accent = ui.hex(0x4C9AFF) };",
       "\tctx = ui.create(ui_sdl.renderer_2d(font), ui_themes.modern_painter(), theme);",
       "\tsync = ui_sdl.HostSync{};",

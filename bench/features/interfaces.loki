@@ -1,7 +1,8 @@
 // Types: interfaces, `is`, `Any`
 interface Shape { float area(); }
+interface Scaled { float area(); float times(float by = 2, int more = 0); }
 struct Circle { float r;    float area() { return 3.0 * r * r; } }
-class Rect    { float w, h; float area() { return w * h; } }
+class Rect    { float w, h; float area() { return w * h; } float times(float by = 100, int more = 100) { return w * h * by + more; } }
 string name(Any x) {
     switch (x) {
         case Circle c: return "circle";
@@ -16,6 +17,8 @@ int probe() {
     if (total != 24.0) return 1;
     if (name(shapes[0]) != "circle" || name(shapes[1]) != "rect" || name(5) != "other") return 2;
     if (!(shapes[1] is Rect) || Rect(shapes[1]).w != 3.0) return 3;
+    Scaled s = Rect{3, 4};
+    if (s.times() != 24.0 || s.times(3) != 36.0 || s.times(1, 1) != 13.0) return 4;       // the defaults of the interface
     return 0;
 }
 

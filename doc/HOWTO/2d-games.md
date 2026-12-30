@@ -8,7 +8,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 | [`std:2d/physics2d`](../API/std/2d.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:2d/camera2d`](../API/std/2d.md#std2dcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:nav`](finding-the-way.md) monsters find their way in them. `examples/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
+Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:nav`](finding-the-way.md) monsters find their way in them. `apps/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 
@@ -306,7 +306,7 @@ bool frame(float dt) {
 - Call `update` where the hero moves. In `tick`, hand `tick_alpha()` to `begin`, and draw the hero between two ticks too, or it will tremble.
 - After a jump to another place, call `cut`, or the camera flies there. For the next room, `cam.enter(room)` glides over.
 - Two players, or a boss: `cam.fit(camera2d.around([a, b], 40)); cam.update(middle, vec2.zero(), dt);` zooms out as far as it must.
-- Layers line up with the world where the camera is at `home`. Hills that stand on the ground want it at the bottom of the level: see `begin` and `draw_back` in `examples/platformer/platformer.loki`.
+- Layers line up with the world where the camera is at `home`. Hills that stand on the ground want it at the bottom of the level: see `begin` and `draw_back` in `apps/platformer/platformer.loki`.
 - The text and hearts of a game don't move with the world: draw them last, in pixels.
 
 ## Sparks, Dust and Smoke
@@ -376,7 +376,7 @@ bool frame(float dt) {
 - What breaks takes the colour of what it was: `fx.tinted(.Debris, pos, 0x9090a0)`. For blood of another colour, `fx.effect(.Splat).paint([0xff8080, 0xc02c40])`.
 - Each kind is drawn after those that were used before it. For some behind the hero and some in front, use two `Particles`.
 - A thousand of them take about a millisecond for each frame.
-- Particles, a sound and `cam.hit` belong together. In `examples/platformer` the rules only say what happened, and one function, `show`, does all three.
+- Particles, a sound and `cam.hit` belong together. In `apps/platformer` the rules only say what happened, and one function, `show`, does all three.
 
 ## Hits that are Felt
 
@@ -446,8 +446,7 @@ bool frame(float dt) {
     if (white.on()) set_color(255, 255, 255, 255); else set_color(230, 120, 70, 255);
     fill_rect(b.x, b.y, b.w, b.h);
     pops.draw(v);
-    set_color(255, 255, 255, 255);
-    draw_text("Click to hit it", 420, title.value);
+    builtin_font().draw("Click to hit it", 420, title.value);
     present();
     return true;
 }
@@ -456,7 +455,7 @@ bool frame(float dt) {
 - `Tween` takes a time and arrives; `Spring` has no time, and you can push it or move its target whenever you like. Use a tween for titles and menus, a spring for what the game pushes around.
 - A stop of 0.03 to 0.12 seconds is enough. Longer ones feel like a stutter.
 - Give the scaled `dt` of `time.pass` to everything in the game, particles too, and the real one to what is above it: popups, titles, springs of the display.
-- Popups use the plain letters of `draw_text`, unless you give them others: `pops.face = font.face(28)`, from [`std:font`](text-and-fonts.md#a-font-without-a-file).
+- Popups use the plain built-in letters, unless you give them [another font](text-and-fonts.md): `pops.face = font.face(28)`.
 - Coins that come quickly add up in one number: `pops.tally("coins", 1, pos, 0xffe26e)`.
 - For a sprite in white, put its `silhouette()` in the sheet too, and draw that one while the flash is `on()`.
 

@@ -171,9 +171,9 @@ bool frame(float dt) {
     fill_circle(me.x, me.y, 6 * v.scale);
 
     string note = format("{} rats see you, {} steps to the mouse", seen, way.len);
-    small.draw(note, 10, 8, 0xffffff);
-    small.right(format("flow and sight {:.1f} ms", took), window_width() - 10, 8, 0x9098b0);
-    small.draw("WASD walk   F flee   E eight ways   L light   V flow   Space another", 10, window_height() - 30, 0x9098b0);
+    small.draw(note, 10, 2, 0xffffff);
+    small.right(format("flow and sight {:.1f} ms", took), window_width() - 10, 2, 0x9098b0);
+    small.draw("WASD walk   F flee   E eight ways   L light   V flow   Space another", 10, window_height() - 36, 0x9098b0);
     present();
     return true;
 }

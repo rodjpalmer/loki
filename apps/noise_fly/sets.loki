@@ -1,0 +1,345 @@
+// apps/noise_fly/sets.loki
+// A world for each sub-category of std:shiny ([ and ] step through them): which
+// shape of land suits it, under which sky, and which of its textures goes where.
+// No graphics here:  loki -test apps/noise_fly/sets.loki
+
+import "loki:texture";
+import "std:shiny";
+import "terrain";
+import "prefabs";
+
+enum Liquid { Dry, Water, Ice, Sludge, Lava }
+enum Weather { Clear, Motes, Bubbles, Pollen, Fireflies, Snow, Dust, Embers, Rain }
+
+struct Set {
+    string  name;               // of the sub-category
+    string  main;               // the category it is in
+    int     theme;              // terrain.THEME_*: the shape of the land
+    int     sky;                // 0 golden hour or the theme's own, 1 midday, 2 dusk, 3 night
+    Weather weather;
+    string  ground;             // the recipe of flat ground. Natural land takes it from shiny.biome
+    Liquid  liquid;
+    string  liquid_name;        // its recipe
+    int     haze;               // 0xRRGGBB: colours the air, for lands with a sky of their own. 0: as the sky is
+}
+
+Set[] table() {
+    const int OLD = terrain.THEME_OLDSCHOOL;
+    const int NAT = terrain.THEME_NATURAL;
+    const int IND = terrain.THEME_INDUSTRIAL;
+    const int CYB = terrain.THEME_CYBERPUNK;
+    return [
+        Set{"demoscene",  "oldschool",  OLD, 0, .Motes,     "xor",           .Dry,    ""},
+        Set{"pixel",      "oldschool",  OLD, 1, .Clear,     "pixel_grass",   .Dry,    ""},
+        Set{"vector",     "oldschool",  OLD, 0, .Motes,     "checker",       .Dry,    ""},
+        Set{"arcade",     "oldschool",  OLD, 0, .Motes,     "crt_phosphor",  .Dry,    ""},
+        Set{"forest",     "natural",    NAT, 1, .Pollen,    "",              .Water,  "water"},
+        Set{"snowy",      "natural",    NAT, 1, .Snow,      "",              .Ice,    "glacier"},
+        Set{"desert",     "natural",    NAT, 0, .Dust,      "",              .Dry,    "salt_flat"},
+        Set{"scrubland",  "natural",    NAT, 0, .Pollen,    "",              .Dry,    "gravel"},
+        Set{"swamp",      "natural",    NAT, 0, .Fireflies, "",              .Sludge, "duckweed"},
+        Set{"jungle",     "natural",    NAT, 1, .Pollen,    "",              .Water,  "water"},
+        Set{"coast",      "natural",    NAT, 1, .Clear,     "",              .Water,  "sea_foam"},
+        Set{"volcanic",   "natural",    NAT, 2, .Embers,    "",              .Lava,   "lava"},
+        Set{"seabed",     "natural",    NAT, 1, .Bubbles,   "",              .Sludge, "caustic_water",  0x1C7C94},
+        Set{"crystal_cave", "natural",  NAT, 3, .Motes,     "",              .Sludge, "glow_pool",      0x2C1C54},
+        Set{"mushroom",   "natural",    NAT, 0, .Fireflies, "",              .Sludge, "spore_slime",    0x8C6C98},
+        Set{"canyon",     "natural",    NAT, 0, .Dust,      "",              .Sludge, "muddy_river"},
+        Set{"geyser",     "natural",    NAT, 1, .Clear,     "",              .Sludge, "hot_spring"},
+        Set{"glowwood",   "natural",    NAT, 3, .Fireflies, "",              .Sludge, "luminous_water", 0x103444},
+        Set{"masonry",    "built",      CYB, 1, .Clear,     "cobbles",       .Dry,    ""},
+        Set{"roofing",    "built",      CYB, 0, .Clear,     "shingles",      .Dry,    ""},
+        Set{"streets",    "built",      CYB, 1, .Clear,     "asphalt",       .Dry,    ""},
+        Set{"interiors",  "built",      OLD, 1, .Dust,      "parquet",       .Dry,    ""},
+        Set{"metals",     "industrial", IND, 1, .Clear,     "diamond_plate", .Sludge, "oil_slick"},
+        Set{"heavy",      "industrial", IND, 0, .Embers,    "caution_floor", .Lava,   "lava"},
+        Set{"machinery",  "industrial", IND, 2, .Dust,      "heat_sink",     .Sludge, "oil_slick"},
+        Set{"hazards",    "industrial", IND, 0, .Embers,    "slag",          .Sludge, "toxic_sludge"},
+        Set{"neon_city",  "cyberpunk",  CYB, 3, .Rain,      "wet_asphalt",   .Dry,    ""},
+        Set{"tech",       "cyberpunk",  CYB, 3, .Motes,     "motherboard",   .Dry,    ""},
+        Set{"armor",      "cyberpunk",  CYB, 2, .Clear,     "hex_armor",     .Dry,    ""},
+        Set{"space",      "cyberpunk",  OLD, 3, .Motes,     "alien_hive",    .Dry,    ""},
+        Set{"damage",     "decals",     CYB, 1, .Dust,      "crater",        .Dry,    ""},
+        Set{"weather",    "decals",     CYB, 1, .Rain,      "water_puddle",  .Dry,    ""},
+        Set{"signage",    "decals",     OLD, 1, .Clear,     "target_ring",   .Dry,    ""},
+    ];
+}
+
+int find(string name) {
+    Set[] t = table();
+    for (int i = 0; i < t.len; i++) if (t[i].name == name) return i;
+    return -1;
+}
+
+// What grows on a natural land.
+terrain.Plant plant_of(string name) {
+    switch (name) {
+        case "forest":           return .Woods;
+        case "desert":           return .Cactus;
+        case "scrubland":        return .Acacia;
+        case "swamp":            return .Cypress;
+        case "jungle", "coast":  return .Palm;
+        case "volcanic":         return .Burnt;
+        case "seabed":           return .Reef;
+        case "crystal_cave":     return .Crystal;
+        case "mushroom":         return .Mushroom;
+        case "canyon":           return .Spire;
+        case "geyser":           return .Geyser;
+        case "glowwood":         return .Glowing;
+    }
+    return .Pine;
+}
+
+// What those plants are made of, where the names of a land's textures don't say it: wood, or
+// what is in its place, and leaves. Some borrow from another land.
+string[] plant_skins(string name) {
+    switch (name) {
+        case "desert":       return ["", "bamboo"];         // green with ribs, like a cactus
+        case "coast":        return ["palm_bark", "foliage"];
+        case "volcanic":     return ["", "obsidian"];
+        case "seabed":       return ["kelp", "coral_reef"];
+        case "crystal_cave": return ["", "crystal"];
+        case "canyon":       return ["", "strata"];
+        case "geyser":       return ["", "travertine"];
+    }
+    return ["", ""];
+}
+
+// The first set of the next (1) or last (-1) main category.
+int next_main(int from, int dir) {
+    Set[] t = table();
+    if (from < 0) return (dir > 0) ? 0 : find(shiny.subcategories(t[t.len - 1].main)[0]);
+    int i = from;
+    while (t[i].main == t[from].main) i = (i + dir + t.len) % t.len;
+    return find(shiny.subcategories(t[i].main)[0]);
+}
+
+// Recipes with holes, or see-through ones, need something behind them.
+bool has_holes(texture.Recipe r) {
+    for (texture.Layer l : r.layers) if (l.blend == .Alpha) return true;
+    return false;
+}
+
+shiny.Named named(string name, int seed) {
+    for (shiny.Named n : shiny.all(seed)) if (n.name == name) return n;
+    return shiny.Named{"stone", shiny.stone(seed)};
+}
+
+// What a slot of the terrain is made of. With several, chunks take turns.
+class Choice { shiny.Named[] of; }
+
+// The slots of a land with buildings, the ones that show most first
+int[] walls(int theme) {
+    if (theme == terrain.THEME_INDUSTRIAL) return [
+        terrain.IND_HALL, terrain.IND_ROOF, terrain.IND_SILO, terrain.IND_STACK,
+        terrain.IND_PIPES, terrain.IND_CRUST, terrain.IND_GRATE, terrain.IND_HAZARD,
+    ];
+    if (theme == terrain.THEME_CYBERPUNK) return [
+        terrain.CYB_WINDOWS, terrain.CYB_OFFICES, terrain.CYB_ARMOR, terrain.CYB_SOLAR,
+        terrain.CYB_SCREEN, terrain.CYB_CARBON, terrain.CYB_CIRCUIT, terrain.CYB_HOLOGRAM, terrain.CYB_NEON,
+    ];
+    return [terrain.OLD_BRICKS, terrain.OLD_MOIRE, terrain.OLD_PLASMA, terrain.OLD_GRID, terrain.OLD_XOR];
+}
+
+bool any_of(string name, string[] words) {
+    for (string w : words) if (str_find(name, w) >= 0) return true;
+    return false;
+}
+
+Choice[] choices(Set s, int seed) {
+    Choice[] out;
+    for (int i = 0; i < terrain.SLOTS; i++) out.push(Choice{});
+    if (s.liquid_name != "") out[terrain.LIQUID].of.push(named(s.liquid_name, seed));
+
+    if (s.main == "natural") {
+        shiny.BiomeSet b = shiny.biome(s.name, seed);
+        shiny.Named detail = shiny.Named{"detail", b.detail};
+        out[terrain.GROUND].of.push(shiny.Named{"cliff", b.cliff});
+        out[terrain.NAT_GRASS].of.push(shiny.Named{"ground", b.ground});
+        out[terrain.NAT_SAND].of.push(detail);
+        out[terrain.NAT_SNOW].of.push((s.name == "snowy") ? named("snow", seed) : detail);
+        string[] skins = plant_skins(s.name);
+        for (int i = 0; i < 2; i++) if (skins[i] != "") out[terrain.NAT_BARK + i].of.push(named(skins[i], seed));
+        for (shiny.Named n : shiny.category(s.name, seed)) {
+            if (n.name == s.liquid_name || n.name == skins[0] || n.name == skins[1]) continue;
+            int slot = terrain.NAT_ROCK;
+            if (skins[1] != "") { out[slot].of.push(n); continue; }
+            if (any_of(n.name, ["bark", "wood", "bamboo", "gills"])) slot = terrain.NAT_BARK;
+            else if (any_of(n.name, ["foliage", "leaves", "moss", "grass", "scrub", "reed", "coral", "kelp", "caps", "roots", "snow", "tundra"])) slot = terrain.NAT_LEAVES;
+            out[slot].of.push(n);
+        }
+        if (out[terrain.NAT_BARK].of.len == 0)   out[terrain.NAT_BARK].of.push(named("bark", seed));
+        if (out[terrain.NAT_LEAVES].of.len == 0) out[terrain.NAT_LEAVES].of.push(detail);
+        if (out[terrain.NAT_ROCK].of.len == 0)   out[terrain.NAT_ROCK].of.push(shiny.Named{"cliff", b.cliff});
+        return out;
+    }
+
+    out[terrain.GROUND].of.push(named(s.ground, seed));
+    shiny.Named[] rest;
+    for (shiny.Named n : shiny.category(s.name, seed)) if (n.name != s.ground) rest.push(n);
+    int[] slots = walls(s.theme);
+    for (int i = 0; i < imax(slots.len, rest.len); i++) out[slots[i % slots.len]].of.push(rest[i % rest.len]);
+    return out;
+}
+
+test "every sub-category has a world" {
+    string[] want;
+    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) want.push(main + "/" + sub);
+    Set[] t = table();
+    assert(t.len == want.len, format("{} sets for {} sub-categories", t.len, want.len));
+    for (int i = 0; i < t.len; i++) assert(t[i].main + "/" + t[i].name == want[i], want[i]);
+}
+test "no texture is left out, and no part of a world without one" {
+    for (Set s : table()) {
+        Choice[] c = choices(s, 3);
+        for (shiny.Named n : shiny.category(s.name, 3)) {
+            bool found = false;
+            for (Choice one : c) for (shiny.Named has : one.of) if (has.name == n.name) found = true;
+            assert(found, s.name + " doesn't show " + n.name);
+        }
+        for (int slot : (s.main == "natural") ? [2, 3, 4, 5, 6, 7] : walls(s.theme)) assert(c[slot].of.len > 0, format("{}: slot {}", s.name, slot));
+        assert(c[terrain.GROUND].of.len == 1);
+        assert((c[terrain.LIQUID].of.len == 1) == terrain.has_water(s.theme), s.name + ": liquid");
+        for (string n : [s.ground, s.liquid_name]) assert(n == "" || named(n, 3).name == n, s.name + ": no recipe " + n);
+    }
+}
+test "every plant is well made, and as big as what you crash into" {
+    terrain.Plant[] seen;
+    for (Set s : table()) {
+        if (s.main != "natural") continue;
+        terrain.Plant plant = plant_of(s.name);
+        seen.push(plant);
+        terrain.Grove g = terrain.Grove{ .pile = terrain.Pile{}, .ox = 640.0, .oz = -128.0 };
+        for (int i = 0; i < 40; i++) g.add(plant, i * 1637, 3.0, 10.0, -2.0, 1.0, 1.0, 0.0, true);
+        assert(g.props.len >= 40, s.name + ": something to crash into");
+        float high = 0.0;
+        for (terrain.Part p : g.pile.parts()) {
+            int n = p.verts.len / 12;
+            assert(p.tris.len / 3 < 40 * 320, format("{}: {} triangles", s.name, p.tris.len / 3));
+            for (int t : p.tris) assert(t >= 0 && t < n, s.name + ": corner");
+            for (int k = 0; k < n; k++) {
+                int o = k * 12;
+                float len = 0.0;
+                for (int e = 3; e < 6; e++) len += p.verts[o + e] * p.verts[o + e];
+                assert(abs(len - 1.0) < 0.01, format("{}: a normal of {}", s.name, len));
+                high = max(high, p.verts[o + 1]);
+            }
+            // each triangle faces the way its normals do
+            for (int t = 0; t < p.tris.len; t += 3) {
+                float[] c;
+                for (int q = 0; q < 3; q++) for (int e = 0; e < 6; e++) c.push(p.verts[p.tris[t + q] * 12 + e]);
+                float ux = c[6] - c[0];  float uy = c[7] - c[1];  float uz = c[8] - c[2];
+                float vx = c[12] - c[0]; float vy = c[13] - c[1]; float vz = c[14] - c[2];
+                float fx = uy * vz - uz * vy; float fy = uz * vx - ux * vz; float fz = ux * vy - uy * vx;
+                float with_it = fx * (c[3] + c[9] + c[15]) + fy * (c[4] + c[10] + c[16]) + fz * (c[5] + c[11] + c[17]);
+                assert(with_it > -0.001, format("{}: inside out by {} in slot {}", s.name, with_it, p.slot));
+            }
+        }
+        float top = 0.0;
+        for (terrain.PropCol p : g.props) {
+            assert(abs(p.x - 643.0) < 8.0 && abs(p.z + 130.0) < 8.0 && p.h > 0.0 && p.hx > 0.0, s.name + ": where it is");
+            assert(terrain.prop_label(p.kind) != "OBSTACLE", s.name + ": a name");
+            top = max(top, p.y + p.h);
+        }
+        assert(abs(top - high) < 3.0, format("{}: {} high, but {} to crash into", s.name, high, top));
+    }
+    terrain.Plant[] all = [.Pine, .Woods, .Cactus, .Acacia, .Cypress, .Palm, .Burnt, .Reef, .Crystal, .Mushroom, .Spire, .Geyser, .Glowing];
+    for (terrain.Plant p : all) {
+        bool found = false;
+        for (terrain.Plant q : seen) if (q == p) found = true;
+        assert(found, "a plant without a land");
+    }
+}
+test "the city has room to fly" {
+    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_CYBERPUNK);
+    int[] seen = make(int[], 9);
+    int open = 0;
+    const int WIDE = 84;
+    for (int z = 0; z < WIDE; z++) {
+        for (int x = 0; x < WIDE; x++) {
+            terrain.Lot l = terrain.city_lot(x - 40, z - 40, cfg);
+            seen[int(l)] += 1;
+            if (terrain.open_lot(l)) open += 1;
+        }
+    }
+    int all = WIDE * WIDE;
+    for (int i = 0; i < seen.len; i++) assert(seen[i] > all / 100, format("lots of kind {}: only {}", i, seen[i]));
+    assert(open > all / 2, format("{} of {} open", open, all));
+    assert(seen[int(terrain.Lot.Tower)] > all / 10 && seen[int(terrain.Lot.Tower)] < all / 3, format("{} towers", seen[int(terrain.Lot.Tower)]));
+    assert(terrain.lot_at(0.0, 0.0, cfg) == .Avenue && terrain.lot_at(0.0, -60.0, cfg) == .Avenue, "the flight begins in an avenue");
+    // the same lots as those that chunks are built from: nothing stands in an avenue but its lamps
+    for (int gz = -2; gz <= 2; gz++) {
+        terrain.ChunkData c = terrain.build_chunk(0, gz, 0, 1, cfg);
+        assert(c.props.len > 0 && c.lamps.len > 0);
+        for (terrain.PropCol p : c.props) {
+            if (p.kind != terrain.PROP_PREFAB) assert(abs(p.x) > 10.0 || p.kind == terrain.PROP_SKYWAY, terrain.prop_name(p) + " in the avenue");
+            else for (int z = -32; z < 32; z++) assert(!terrain.hits_prefab(p, 0.0, 7.0, float(gz) * terrain.TILE + float(z), 3.0), terrain.prop_name(p) + " in the avenue");
+        }
+    }
+}
+test "stepping through the main categories" {
+    int at = -1;
+    for (string main : shiny.categories()) { at = next_main(at, 1); assert(table()[at].main == main, main); }
+    assert(next_main(at, 1) == 0 && table()[next_main(0, -1)].main == "decals" && table()[next_main(-1, -1)].name == "damage");
+}
+test "each prefab stands somewhere in its world, where the chunk has it" {
+    map[string]int seen = {};
+    for (int theme = 0; theme < 4; theme++) {
+        terrain.TerrainConfig cfg = terrain.default_config(theme);
+        const int WIDE = 36;
+        int some = 0;
+        for (int z = -WIDE; z < WIDE; z++) for (int x = -WIDE; x < WIDE; x++) {
+            terrain.Place p = terrain.place_in(x, z, cfg);
+            if (p.name == "") continue;
+            seen[p.name] += 1;
+            some += 1;
+        }
+        int all = WIDE * WIDE * 4;
+        assert(some > all / 12 && some < all * 7 / 10, format("{}: {} prefabs on {} cells", terrain.theme_name(theme), some, all));
+        // near and far, a chunk has them at the same place
+        int found = 0;
+        for (int gx = 1; gx < 4; gx++) {
+            terrain.ChunkData near = terrain.build_chunk(gx, 2, 0, 1, cfg);
+            terrain.ChunkData far  = terrain.build_chunk(gx, 2, 1, 1, cfg);
+            assert(far.props.len == 0);
+            for (terrain.PropCol p : near.props) {
+                if (p.kind != terrain.PROP_PREFAB) continue;
+                found += 1;
+                int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+                bool there = false;
+                for (int j = 0; j < cells; j++) for (int i = 0; i < cells; i++) {
+                    terrain.Place q = terrain.place_in(gx * cells + i, 2 * cells + j, cfg);
+                    if (q.name == prefabs.all[p.prefab].name && abs(q.x - p.x) < 0.01 && abs(q.y - p.y) < 0.01 && abs(q.z - p.z) < 0.01) there = true;
+                }
+                assert(there, terrain.prop_name(p) + ": not where it should be");
+            }
+        }
+        assert(found > 0 || theme == terrain.THEME_NATURAL, terrain.theme_name(theme) + ": no prefab near the start");
+    }
+    for (prefabs.Info i : prefabs.all) assert(seen[i.name] > 0, i.name + ": nowhere");
+}
+test "sky rings lead through openings" {
+    for (int theme = 0; theme < 4; theme++) {
+        terrain.TerrainConfig cfg = terrain.default_config(theme);
+        int found = 0;
+        for (int k = 0; k < 400; k++) {
+            float yaw = float(k) * 0.7;
+            float x = float(k % 20) * 61.0 - 600.0; float z = float(k / 20) * 57.0 - 580.0;
+            terrain.Opening o = terrain.opening_near(x, z, yaw, cfg);
+            if (!o.found) continue;
+            found += 1;
+            assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
+            // fly it, as noise_fly.loki does: along the yaw of the ring
+            int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+            float cell = terrain.TILE / float(cells);
+            terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);
+            assert(p.name != "", "a ring at nothing");
+            terrain.PropCol col = terrain.prop_of(p, 0.0, 0.0);
+            for (int s = -30; s <= 30; s++) {
+                float d = float(s);
+                assert(!terrain.hits_prefab(col, o.x + sin(o.yaw) * d, o.y, o.z - cos(o.yaw) * d, 1.15), format("{}: hit {} from the ring", p.name, d));
+            }
+        }
+        assert(found > 20, format("{}: only {} rings of 400 lead through something", terrain.theme_name(theme), found));
+    }
+}

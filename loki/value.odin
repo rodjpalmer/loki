@@ -88,6 +88,7 @@ Method :: struct {
 	func:     ^Func, // nil for interface requirements
 	params:   []^Type,
 	defaults: []^Node,
+	module:   ^Module, // of an interface requirement: where its default values are read
 	ret:      ^Type,
 }
 

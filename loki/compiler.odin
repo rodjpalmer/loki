@@ -244,9 +244,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			append(&t.fields, Field{name = f.name, type = resolve_type(&c, f.texpr)})
 		}
 		for fd in id.methods {
-			params := make([]^Type, len(fd.params))
-			for p, i in fd.params do params[i] = resolve_type(&c, p.texpr)
-			append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(&c, fd.ret, true)})
+			append(&t.methods, iface_method(&c, id, fd))
 		}
 	}
 	for fd in ast.funcs {
@@ -941,11 +939,25 @@ instantiate_iface :: proc(c: ^Compiler, id: ^Iface_Decl, args: []^Type, line: in
 		append(&t.fields, Field{name = f.name, type = resolve_type(c, f.texpr)})
 	}
 	for fd in id.methods {
-		params := make([]^Type, len(fd.params))
-		for p, i in fd.params do params[i] = resolve_type(c, p.texpr)
-		append(&t.methods, Method{name = fd.name, params = params, ret = resolve_type(c, fd.ret, true)})
+		append(&t.methods, iface_method(c, id, fd))
 	}
 	return t
+}
+
+// A method that an interface asks for. The default values are those of the interface:
+// a call through it doesn't know which class it will find.
+@(private)
+iface_method :: proc(c: ^Compiler, id: ^Iface_Decl, fd: ^Func_Decl) -> Method {
+	params := make([]^Type, len(fd.params))
+	defaults := make([]^Node, len(fd.params))
+	for p, i in fd.params {
+		params[i] = resolve_type(c, p.texpr)
+		defaults[i] = p.def_val
+		if p.def_val == nil && i > 0 && defaults[i - 1] != nil {
+			c_error(c, p.line, "parameter '%s' needs a default value because a previous parameter has one", p.name)
+		}
+	}
+	return Method{name = fd.name, params = params, defaults = defaults, module = id.module, ret = resolve_type(c, fd.ret, true)}
 }
 
 @(private)
@@ -3071,7 +3083,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			}
 		} else if st.kind == .Interface {
 			if m := find_method(st, n.name); m != nil {
-				compile_args(c, n, m.params, n.name)
+				compile_args(c, n, m.params, n.name, m.defaults, m.module, st.type_env)
 				emit(c, .Call_Iface, program_name_index(prog, n.name), len(m.params) + 1)
 				ret_t = m.ret
 			} else {
@@ -3949,7 +3961,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 				}
 				emit_this(c, callee.line)
 				if c.this_type.kind == .Interface {
-					compile_args(c, n, m.params, name)
+					compile_args(c, n, m.params, name, m.defaults, m.module, c.this_type.type_env)
 					emit(c, .Call_Iface, program_name_index(prog, name), len(m.params) + 1)
 					return m.ret
 				}
@@ -4068,7 +4080,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			}
 		case .Interface:
 			if m := find_method(bt, name); m != nil {
-				compile_args(c, n, m.params, name)
+				compile_args(c, n, m.params, name, m.defaults, m.module, bt.type_env)
 				emit(c, .Call_Iface, program_name_index(prog, name), len(m.params) + 1)
 				return m.ret
 			}

@@ -1,0 +1,446 @@
+// night.loki - a museum at night: the story, the guards and the rules, without a window.
+//
+//   loki -test apps/heist/night.loki
+//
+// All that takes time here is a script of std:coro: what is said, where the camera looks, how a
+// guard walks his round, sees somebody, runs after him and gives up. There is no timer and no
+// "state = 3" in it.
+
+import "std:coro";
+import "std:nav";
+import "std:procgen";
+import "std:vec2";
+import "std:2d/physics2d";
+
+const float SIZE = 16;
+const float FAR = 92;                   // how far a guard sees
+const float WIDE = 0.62;                // and to each side, in radians
+
+// a-z: where guards pass. S: the hero. P: his friend. *: the stone
+const string[] MAP = [
+    "################################",
+    "#........#..........#..........#",
+    "#.d....a.#..e....f..#..........#",
+    "#........#..........#....*.....#",
+    "#....##.....................##.#",
+    "#....##..#..........#..........#",
+    "#........#....##....#.i......j.#",
+    "#.c....b.#....##....#..........#",
+    "####..####..........####..######",
+    "#........#..h....g..#..........#",
+    "#........#..........#...##.....#",
+    "#...##...####.....###...##.....#",
+    "#...##......#.....#............#",
+    "#.....................k......l.#",
+    "#...........#.....#............#",
+    "#.PS........#.....#............#",
+    "################################",
+];
+const string[] ROUNDS = ["abcd", "efgh", "ij", "kl"];
+
+enum Mood { Calm, Puzzled, Alarmed }
+enum News { Letter, Seen, Lost, Caught, Stone, Away, Skipped }
+
+class Guard {
+    Night night;
+    vec2.Vec2 pos;
+    float look;                         // an angle
+    Mood mood;
+    procgen.Spot[] round;
+    float beat;                         // of his legs
+
+    // All night long. What goes on is always one of these three.
+    coro.Script duty() {
+        while (true) {
+            yield coro.any([patrol(), coro.until(sees_him)]);
+            yield hunt();
+        }
+    }
+
+    coro.Script patrol() {
+        for (int i = 0; true; i++) {
+            yield walk(round[i % round.len], 26);
+            yield look_around(0.7);
+        }
+    }
+
+    coro.Script hunt() {
+        defer mood = .Calm;                                 // however this ends
+        mood = .Alarmed;
+        night.tell(.Seen);
+        yield turn_to(night.hero.box.center());
+        yield coro.wait(0.35);
+        procgen.Spot last = spot_of(night.hero.box.center());
+        while (true) {
+            if (sees_him()) last = spot_of(night.hero.box.center());
+            procgen.Spot[] way = night.ground.route(spot_of(pos), last);
+            if (way.len == 0) break;                        // he was here
+            yield step(way[0], 64);
+        }
+        mood = .Puzzled;
+        night.tell(.Lost);
+        yield coro.any([look_around(1.4), coro.until(sees_him)]);
+    }
+
+    coro.Script walk(procgen.Spot to, float speed) {
+        for (procgen.Spot s : night.ground.route(spot_of(pos), to)) yield step(s, speed);
+    }
+    coro.Script step(procgen.Spot to, float speed) {
+        vec2.Vec2 from = pos;
+        vec2.Vec2 there = middle(to);
+        vec2.Vec2 way = there.sub(from);
+        if (way.length() < 0.01) return;
+        yield turn_to(there);
+        yield coro.over(way.length() / speed, t => { beat += vec2.distance(pos, vec2.lerp(from, there, t)); pos = vec2.lerp(from, there, t); });
+    }
+    coro.Script look_around(float much) {
+        float ahead = look;
+        yield coro.over(2.2, t => look = ahead + sin(t * TAU) * much);
+    }
+    coro.Script turn_to(vec2.Vec2 p) {
+        float from = look;
+        float by = wrap(p.sub(pos).angle() - from, -PI, PI);
+        if (abs(by) > 0.01) yield coro.over(abs(by) / 9, t => look = from + by * t);
+    }
+
+    bool sees(vec2.Vec2 p) {
+        vec2.Vec2 to = p.sub(pos);
+        if (to.length() > FAR) return false;
+        if (to.length() > 14 && abs(wrap(to.angle() - look, -PI, PI)) > WIDE) return false;
+        return night.land.tiles.sees(pos, p);
+    }
+    bool sees_him() { return sees(night.hero.box.center()); }
+}
+
+class Night {
+    physics2d.World land;
+    nav.Ground ground;
+    physics2d.Body hero;
+    float hero_beat;
+    bool hero_left;                     // looks to the left
+    vec2.Vec2 friend;
+    vec2.Vec2 stone;
+    bool has_stone;
+    Guard[] guards;
+    News[] news;                        // since the last step
+
+    // what the player wants
+    vec2.Vec2 want;                     // where to go
+    bool go_on, skip;                   // pressed in this step
+    int choice;                         // 1, 2: an answer; 0: none
+
+    // what the scripts want to be shown
+    bool acting;                        // the hero does what the script says
+    float bars;                         // black above and below, 0 to 1
+    float dark;                         // 1: nothing to be seen
+    vec2.Vec2 eye;                      // the camera
+    string speaker, line;
+    int letters;                        // of the line, so far
+    string[] answers;
+    string title;
+    int tries;
+
+    coro.Group scripts;
+    coro.Group duty;                    // of the guards, to end them all at once
+
+    void tell(News n) { news.push(n); }
+
+    void step(float dt) {
+        news = [];
+        if (!acting) {
+            hero.vel = want.scale(58);
+            vec2.Vec2 was = hero.box.center();
+            hero.move(land, dt);
+            hero_beat += vec2.distance(was, hero.box.center());
+            if (abs(want.x) > 0.1) hero_left = want.x < 0;
+            eye = hero.box.center();
+        }
+        duty.step(dt);
+        scripts.step(dt);
+        go_on = false; skip = false; choice = 0;
+    }
+
+    // --- the story ----------------------------------------------------------------------------
+
+    coro.Script story() {
+        yield coro.any([opening(), coro.until(() => skip)]);
+        if (skip) tell(.Skipped);
+        coro.Any_Of end = null;
+        while (true) {
+            on_duty();
+            end = coro.any([theft(), coro.until(() => caught() != null)]);
+            yield end;
+            if (end.first == 0) break;
+            yield arrest(caught());
+        }
+        duty.clear();
+        yield ending();
+    }
+
+    // The two outside the hall, the way there, and a word. Skipping it cancels it wherever it is:
+    // the defers see to it that the night begins in the same way.
+    coro.Script opening() {
+        acting = true;
+        defer { acting = false; bars = 0; dark = 0; title = ""; to_start(); }
+        bars = 1; dark = 1;
+        to_start();
+        on_duty();
+        eye = middle(find("P"));
+        title = "The Night Shift";
+        yield coro.wait(1.2);
+        yield coro.over(1.5, t => dark = 1 - t);
+        yield coro.wait(0.5);
+        title = "";
+        yield say("Mole", "There it is. The Heart of the Desert.");
+        yield pan(stone, 2.2);
+        yield say("Mole", "Red, as big as a fist, and nobody looks at it.");
+        Guard g = guards[0];
+        yield coro.any([follow(g), coro.wait(3)]);
+        yield say("Mole", "Nobody but them. They see what is in their light, and no more.");
+        yield pan(friend, 1.4);
+        yield ask("Mole", "Are you ready?", ["Always.", "Tell me again."]);
+        if (answered == 2) {
+            yield say("Mole", "Stay out of the light. If one sees you, get behind a corner.");
+            yield say("Mole", "Take the stone, and come back here to me.");
+        }
+        yield say("You", "Keep the engine running.");
+    }
+
+    // To the stone and back. The hero is the player's, so this only watches.
+    coro.Script theft() {
+        yield coro.until(() => vec2.distance(hero.box.center(), stone) < 12);
+        has_stone = true;
+        tell(.Stone);
+        yield coro.any([shout("Got it. Now back to Mole."), coro.until(at_home)]);
+        yield coro.until(at_home);
+    }
+
+    coro.Script arrest(Guard by) {
+        acting = true;
+        defer { acting = false; bars = 0; }
+        duty.clear();                                       // everybody stands still
+        by.mood = .Alarmed;
+        tell(.Caught);
+        tries++;
+        yield coro.over(0.3, t => bars = t);
+        yield say("Guard", tries == 1 ? "And what do we have here?" : tries == 2 ? "You again!" : "Do you have no home?");
+        yield coro.over(0.6, t => dark = t);
+        to_start();
+        yield coro.wait(0.4);
+        yield coro.over(0.6, t => dark = 1 - t);
+    }
+
+    coro.Script ending() {
+        acting = true;
+        tell(.Away);
+        yield coro.over(0.4, t => bars = t);
+        yield say("Mole", tries == 0 ? "Not one of them saw you. Not one!" : "That took you a while.");
+        yield say("You", "Drive.");
+        yield coro.over(2, t => dark = t);
+        title = tries == 0 ? "Like a shadow" : format("Away, at try {}", tries + 1);
+        yield coro.until(() => go_on);
+        title = "";
+        has_stone = false;
+        tries = 0;
+    }
+
+    // --- its words ------------------------------------------------------------------------------
+
+    int answered;                       // by ask()
+
+    // Letter by letter. A press shows all of it, another one goes on; or it goes on by itself.
+    coro.Script say(string who, string text) {
+        yield spell(who, text);
+        yield coro.until(() => go_on, 1.2 + text.len * 0.05);
+        line = "";
+    }
+    coro.Script spell(string who, string text) {
+        speaker = who; line = text;
+        int all = char_count(text);
+        yield;                                              // or the last press would count for this too
+        yield coro.any([
+            coro.over(all / 38.0, t => { int n = int(t * all); if (n > letters && n % 3 == 0) tell(.Letter); letters = n; }),
+            coro.until(() => go_on),
+        ]);
+        letters = all;
+        yield;
+    }
+    coro.Script ask(string who, string text, string[] all) {
+        defer { line = ""; answers = []; }
+        yield spell(who, text);
+        answers = all;
+        yield coro.until(() => choice > 0 && choice <= all.len);
+        answered = choice;
+    }
+    // While the game goes on
+    coro.Script shout(string text) {
+        defer line = "";
+        yield spell("You", text);
+        yield coro.wait(2);
+    }
+
+    coro.Script pan(vec2.Vec2 to, float seconds) {
+        vec2.Vec2 from = eye;
+        yield coro.over(seconds, t => eye = vec2.lerp(from, to, t * t * (3 - 2 * t)));
+    }
+    coro.Script follow(Guard g) {
+        yield pan(g.pos, 1);
+        while (true) { eye = vec2.lerp(eye, g.pos, 1 - exp(-6 * coro.delta())); yield; }
+    }
+
+    // --- the rest -------------------------------------------------------------------------------
+
+    void on_duty() {
+        duty.clear();
+        for (Guard g : guards) {
+            g.pos = middle(g.round[0]); g.look = 0; g.mood = .Calm;
+            duty.start(g.duty());
+        }
+    }
+    void to_start() {
+        vec2.Vec2 p = middle(find("S"));
+        hero = physics2d.body(p.x - 4, p.y - 4, 8, 8);
+        hero_left = false;
+        has_stone = false;
+        letters = 0; line = ""; answers = [];
+    }
+    bool at_home() { return vec2.distance(hero.box.center(), friend) < 18; }
+    Guard caught() {
+        for (Guard g : guards) if (vec2.distance(g.pos, hero.box.center()) < 11) return g;
+        return null;
+    }
+}
+
+procgen.Spot spot_of(vec2.Vec2 p) { return procgen.Spot{int(floor(p.x / SIZE)), int(floor(p.y / SIZE))}; }
+vec2.Vec2 middle(procgen.Spot s) { return vec2.of((s.x + 0.5) * SIZE, (s.y + 0.5) * SIZE); }
+procgen.Spot find(string what) {
+    for (int y, string row : MAP) { int x = str_find(row, what); if (x >= 0) return procgen.Spot{x, y}; }
+    assert(false, what);
+    return procgen.Spot{};
+}
+
+Night night() {
+    Night n = Night{.scripts = coro.group(), .duty = coro.group()};
+    string[] rows = MAP;
+    n.land = physics2d.world(physics2d.tiles(rows, SIZE));
+    n.ground = nav.text(rows);
+    n.friend = middle(find("P"));
+    n.stone = middle(find("*"));
+    for (string round : ROUNDS) n.guards.push(Guard{.night = n, .round = [find(c) for c in chars(round)]});
+    n.to_start();
+    n.eye = n.friend;
+    return n;
+}
+
+// --- tests --------------------------------------------------------------------------------------
+
+// Steps until it is so, and says how many seconds that took
+float after(Night n, bool() fits, float most = 60, float dt = 1.0 / 60) {
+    float t = 0;
+    while (!fits()) { n.step(dt); t += dt; assert(t < most, "never came"); }
+    return t;
+}
+Night started() {
+    Night n = night();
+    n.scripts.start(n.story());
+    n.step(0.02);
+    n.skip = true;
+    n.step(0.02);
+    return n;
+}
+
+test "the opening, watched and skipped, ends in the same way" {
+    Night a = night();
+    a.scripts.start(a.story());
+    float t = after(a, () => a.answers.len == 2);
+    assert(a.acting && a.bars == 1 && t > 15 && t < 30, format("{}", t));
+    a.choice = 1;
+    after(a, () => !a.acting);
+    Night b = started();
+    for (Night n : [a, b]) assert(!n.acting && n.bars == 0 && n.dark == 0 && n.line == "" && n.title == "" && n.answers.len == 0 && n.hero.box == a.hero.box && n.duty.len() == 4);
+}
+
+test "guards walk their rounds, at any frame rate" {
+    for (float dt : [1.0 / 144, 1.0 / 60, 1.0 / 20]) {
+        Night n = started();
+        Guard g = n.guards[0];
+        for (int i = 1; i <= 4; i++) after(n, () => spot_of(g.pos) == g.round[i % 4], 20, dt);
+        for (Guard all : n.guards) assert(all.mood == .Calm);
+    }
+}
+
+void put(Night n, vec2.Vec2 p) { n.hero = physics2d.body(p.x - 4, p.y - 4, 8, 8); }
+
+test "a guard sees you, comes, and gives up behind a corner" {
+    Night n = started();
+    Guard g = n.guards[3];
+    put(n, middle(procgen.Spot{26, 13}));
+    after(n, () => g.mood == .Alarmed, 2);
+    n.step(0.5);
+    put(n, middle(find("S")));
+    after(n, () => g.mood == .Puzzled, 10);
+    after(n, () => g.mood == .Calm, 10);
+    assert(n.tries == 0);
+}
+
+test "caught, and from the start again" {
+    Night n = started();
+    put(n, middle(procgen.Spot{26, 13}));
+    after(n, () => n.tries == 1, 5);
+    assert(n.acting && n.duty.len() == 0);
+    after(n, () => !n.acting, 20);
+    assert(spot_of(n.hero.box.center()) == find("S") && n.dark == 0 && n.duty.len() == 4 && n.guards[3].mood == .Calm);
+}
+
+test "the stone, and home" {
+    Night n = started();
+    put(n, n.stone);
+    n.step(0.02);
+    assert(n.has_stone);
+    put(n, n.friend);
+    after(n, () => n.title != "", 20);
+    assert(n.title == "Like a shadow" && n.duty.len() == 0);
+    n.step(0.02);
+    n.go_on = true;
+    after(n, () => n.scripts.len() == 0, 2);
+}
+
+test "every place on the map can be reached" {
+    Night n = night();
+    for (string row : MAP) for (string c : chars(row)) if (c != "#" && c != ".") assert(c == "S" || n.ground.route(find("S"), find(c)).len > 0, c);
+}
+
+// Goes to the stone and back, waits for the light to pass, and steps back when it comes nearer
+void sneak(Night n, float dt) {
+    vec2.Vec2 p = n.hero.box.center();
+    procgen.Spot at = spot_of(p);
+    procgen.Spot[] way = n.ground.route(at, spot_of(n.has_stone ? n.friend : n.stone));
+    procgen.Spot to = way.len > 0 ? way[0] : at;
+    if (risk(n, middle(to)) > 0) {
+        float least = 1000000;
+        for (int[] d : [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            procgen.Spot s = procgen.Spot{at.x + d[0], at.y + d[1]};
+            if (n.ground.open(s.x, s.y) && risk(n, middle(s)) < least) { least = risk(n, middle(s)); to = s; }
+        }
+    }
+    vec2.Vec2 go = middle(to).sub(p);
+    n.want = go.length() > 1 ? go.normalized() : vec2.zero();
+    n.step(dt);
+}
+float risk(Night n, vec2.Vec2 p) {
+    float all = 0;
+    for (Guard g : n.guards) {
+        float far = vec2.distance(g.pos, p);
+        if (far > FAR + 24 || !n.land.tiles.sees(g.pos, p)) continue;
+        float off = abs(wrap(p.sub(g.pos).angle() - g.look, -PI, PI));
+        if (far < 34 || off < WIDE + 0.35) all += 200 - far;
+    }
+    return all;
+}
+
+test "it can be won" {
+    Night n = started();
+    float t = 0;
+    while (n.title == "") { sneak(n, 1.0 / 60); t += 1.0 / 60; assert(t < 400, format("stone {} tries {}", n.has_stone, n.tries)); }
+    print("    in", int(t), "seconds, tries:", n.tries + 1);
+}

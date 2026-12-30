@@ -162,7 +162,7 @@ void main() {
 }
 ```
 
-`examples/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also muffles the buses of `std:audio/mixer` when you are under water, and has an echo that is bypassed outside of caves.
+`apps/daft/sfx.loki` does this for each kind of block, and tests them without a sound device. It also muffles the buses of `std:audio/mixer` when you are under water, and has an echo that is bypassed outside of caves.
 
 ## Per-Track & Master Stereo FX Rack
 
@@ -279,7 +279,7 @@ void volumes(float music, float effects) {
 }
 ```
 
-The buses never move, so a module that you add later finds them too. `examples/noise_fly`, `examples/speed` and `examples/daft` all use it.
+The buses never move, so a module that you add later finds them too. `apps/noise_fly`, `apps/speed` and `apps/daft` all use it.
 
 ## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
 
@@ -444,10 +444,10 @@ void main() {
 
 Channel `c` of the clip plays on track `base_track + c`. Four games have their music like this:
 
-- `examples/speed/band.loki`: a techno and a drum and bass tune, ducked by explosions, muffled in a pause.
-- `examples/noise_fly/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
-- `examples/platformer/tunes.loki`: a tune for each level in the voices of an old console. Each is a few lines of text: the chords by name, a melody, and a bar of drums. The bass, the arpeggio and the second voice are worked out from the chords.
-- `examples/daft/tunes.loki`: quiet piano pieces that come and go with the time of day.
+- `apps/speed/band.loki`: a techno and a drum and bass tune, ducked by explosions, muffled in a pause.
+- `apps/noise_fly/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
+- `apps/platformer/tunes.loki`: a tune for each level in the voices of an old console. Each is a few lines of text: the chords by name, a melody, and a bar of drums. The bass, the arpeggio and the second voice are worked out from the chords.
+- `apps/daft/tunes.loki`: quiet piano pieces that come and go with the time of day.
 
 ## Sound Effects from Files
 

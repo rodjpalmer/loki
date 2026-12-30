@@ -35,6 +35,8 @@ import "std:3d/weapons";
 import "std:weather";
 import "std:3d/world";
 
+Font letters = builtin_font();
+
 Event ev = {};
 world.World w;
 world.Scene scene;
@@ -436,7 +438,6 @@ bool frame(float dt) {
     // HUD
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 880, 74);
-    set_color(240, 248, 255, 255);
     string ammo_txt = active_gun.weapon.mag_size <= 0
         ? "INF"
         : (active_gun.reloading ? "RELOADING..." : (string(active_gun.ammo) + "/" + string(active_gun.weapon.mag_size)));
@@ -444,11 +445,9 @@ bool frame(float dt) {
         ? (active_gun.alt_mode ? (" [ALT: " + active_gun.alt.name + "]") : (" [MMB/Q: " + active_gun.alt.name + "]"))
         : "";
     string ads_txt = vm_pose.ads > 0.1 ? ("  |  ADS " + string(int(cur_fov)) + "deg") : "";
-    draw_text("[" + string(weapon_idx + 1) + "/" + string(arsenal.len) + "] " + active_gun.weapon.name + mode_txt + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + ads_txt + "  |  Kills: " + string(kills), 24, 22);
-    set_color(168, 228, 176, 255);
-    draw_text("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 42);
-    set_color(170, 208, 245, 255);
-    draw_text(status_msg, 24, 62);
+    letters.draw("[" + string(weapon_idx + 1) + "/" + string(arsenal.len) + "] " + active_gun.weapon.name + mode_txt + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + ads_txt + "  |  Kills: " + string(kills), 24, 20, 0xF0F8FF);
+    letters.draw("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 40, 0xA8E4B0);
+    letters.draw(status_msg, 24, 60, 0xAAD0F5);
 
     present();
     return true;

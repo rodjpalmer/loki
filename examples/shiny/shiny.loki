@@ -14,6 +14,8 @@ import "sdl:textures";
 import "loki:texture";
 import "std:shiny";
 
+Font letters = builtin_font();
+
 const int SIZE = 128;           // of the pictures in the gallery
 const int CHUNK = 256;          // pixels of a piece of the endless plane
 const int LONGEST = 2;          // pieces made in one frame, so that moving stays smooth
@@ -183,8 +185,7 @@ void draw_gallery() {
             fill_rect(px - 3, py - 3, size + 6, size + 6);
         }
         draw_texture(small[i], px, py, size, size);
-        set_color(220, 220, 235, 255);
-        draw_text((recipes[i].recipe.moves() ? "> " : "") + recipes[i].name, px, py + size + 5);
+        letters.draw((recipes[i].recipe.moves() ? "> " : "") + recipes[i].name, px, py + size + 3, 0xDCDCEB);
     }
     label(active_header());
 }
@@ -232,6 +233,5 @@ void! draw_endless() {
 void label(string s) {
     set_color(10, 12, 20, 225);
     fill_rect(0, 0, float(window_width()), float(BAR_H));
-    set_color(240, 244, 255, 255);
-    draw_text(s, 10, 10);
+    letters.draw(s, 10, 8, 0xF0F4FF);
 }

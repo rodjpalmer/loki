@@ -1,6 +1,6 @@
 # HOWTO — Tracks and Curves
 
-`std:spline` makes smooth curves from a few points: race tracks, camera moves, patrol routes. Every call is in [API — `std:spline`](../API/std/core.md#stdspline). `examples/speed` is a whole racing game built on one: a banked circuit, computer pilots and weapons.
+`std:spline` makes smooth curves from a few points: race tracks, camera moves, patrol routes. Every call is in [API — `std:spline`](../API/std/core.md#stdspline). `apps/speed` is a whole racing game built on one: a banked circuit, computer pilots and weapons.
 
 ## Moving along a Curve
 
@@ -118,7 +118,7 @@ void find_place(spline.Path track, Car car, float half) {
 }
 ```
 
-Another way is to let the car live on the track: keep its distance along it and its offset to the side, and ask the path for the place in the world only to draw it. That is what `examples/speed/race.loki` does. Steering against a turn is then a matter of `track.turn(i)`, and nothing can fall through the road.
+Another way is to let the car live on the track: keep its distance along it and its offset to the side, and ask the path for the place in the world only to draw it. That is what `apps/speed/race.loki` does. Steering against a turn is then a matter of `track.turn(i)`, and nothing can fall through the road.
 
 ## Loops
 

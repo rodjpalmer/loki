@@ -1,0 +1,160 @@
+// apps/daft/tunes.loki
+// The music of the sandbox: quiet pieces for piano that come and go, with long pauses between
+// them. Two for the day, one for the sunset and one for the night, written with std:audio/score and
+// played by loki:audio. There is no beat, and never much at once: a chord spread out slowly,
+// a few notes above it, strings far away.
+
+import "loki:audio";
+import "std:audio/score";
+
+enum Part { Piano, Strings, Bells, Low }
+
+const int PARTS = 4;
+const int BARS = 24;
+
+int   base;
+bool  wanted = false;
+int   playing = -1;
+int   next = 0;             // of the two for the day
+float pause = 0;            // seconds before the next piece
+int   time_of_day = 0;      // 0 day, 1 sunset, 2 night
+audio.MidiClip[] pieces;
+
+int of(Part p) { return base + int(p); }
+
+// `chords` has a chord for each bar: its lowest note goes to the left hand. `melody` has eight
+// steps for each bar. `spread` is the order in which the notes of a chord come.
+audio.MidiClip piece(float bpm, int[][] chords, int[] melody, int[] spread, string strings, string bells) {
+    audio.MidiClip c = audio.midi_new(480, bpm);
+    for (int bar = 0; bar < BARS; bar++) {
+        float at = float(bar * 4);
+        int[] ch = chords[bar % chords.len];
+        bool last = bar == BARS - 1;
+        audio.midi_add_note(c, int(Part.Piano), ch[0], at, 3.8, 0.55);
+        if (bar % 2 == 0) audio.midi_add_note(c, int(Part.Low), ch[0] - 12, at, 7, 0.6);
+        for (int i = 0; i < spread.len; i++) {
+            if (spread[i] == 0 || last) continue;       // 0: nothing on this eighth
+            audio.midi_add_note(c, int(Part.Piano), ch[spread[i]], at + float(i) * 0.5, 2.5, 0.32 + float(i % 3) * 0.05);
+        }
+        if (bar % 2 == 0 && score.plays(strings, bar)) score.chord(c, int(Part.Strings), [ch[1], ch[2], ch[3]], at, 7.6, 0.6);
+        if (bar % 4 == 0 && score.plays(bells, bar)) score.chord(c, int(Part.Bells), [ch[3] + 12, ch[2] + 24], at + 2.5, 2, 0.4);
+    }
+    // the melody rests at first, and in the middle
+    for (int start : [16, 64]) score.line(c, int(Part.Piano), melody, float(start), 0.5, 0, 0.62);
+    audio.midi_set_length(c, float(BARS * 4) + 6);      // until the last note has died away
+    return c;
+}
+
+audio.MidiClip[] compose() {
+    return [
+        // Meadow, in C
+        piece(66, [[48, 55, 59, 64], [45, 55, 60, 64], [41, 57, 60, 64], [43, 55, 59, 62]],
+              [0, 0, 76, 1, 1, 74, 72, 1,  0, 0, 71, 1, 72, 1, 1, 1,  0, 0, 69, 1, 72, 1, 76, 1,  74, 1, 1, 1, 1, 1, 0, 0,
+               0, 0, 76, 1, 1, 79, 76, 1,  0, 0, 84, 1, 83, 1, 79, 1,  0, 0, 81, 1, 1, 79, 76, 1,  74, 1, 1, 1, 1, 1, 1, 1],
+              [0, 1, 2, 0, 3, 0, 2, 0], ".xxxxx", "..x..x"),
+        // Clouds, in G
+        piece(58, [[43, 59, 62, 66], [40, 55, 59, 66], [48, 55, 59, 64], [50, 57, 62, 64]],
+              [78, 1, 1, 1, 74, 1, 1, 1,  0, 0, 71, 1, 74, 1, 1, 1,  76, 1, 1, 1, 1, 1, 74, 71,  69, 1, 1, 1, 1, 1, 0, 0,
+               78, 1, 1, 1, 83, 1, 1, 1,  0, 0, 81, 1, 78, 1, 1, 1,  79, 1, 1, 78, 76, 1, 1, 1,  74, 1, 1, 1, 1, 1, 1, 1],
+              [0, 0, 1, 0, 2, 3, 0, 0], "..xxxx", "x..x.x"),
+        // Embers, in D minor: the sunset
+        piece(60, [[50, 57, 60, 65], [46, 57, 62, 65], [41, 57, 60, 67], [48, 55, 62, 64]],
+              [0, 0, 69, 1, 72, 1, 77, 1,  76, 1, 1, 74, 1, 1, 1, 1,  0, 0, 72, 1, 69, 1, 67, 1,  1, 1, 1, 1, 0, 0, 0, 0,
+               0, 0, 69, 1, 72, 1, 81, 1,  79, 1, 1, 77, 1, 1, 1, 1,  0, 0, 76, 1, 77, 1, 72, 1,  74, 1, 1, 1, 1, 1, 1, 1],
+              [0, 1, 0, 2, 0, 3, 2, 1], "xxxxxx", "...x.x"),
+        // Lanterns, in A minor: the night
+        piece(52, [[45, 52, 59, 64], [41, 52, 57, 64], [48, 55, 59, 62], [40, 55, 59, 62]],
+              [0, 0, 0, 0, 71, 1, 1, 1,  72, 1, 1, 1, 71, 1, 64, 1,  0, 0, 0, 0, 67, 1, 1, 1,  66, 1, 1, 1, 1, 1, 1, 1,
+               0, 0, 0, 0, 76, 1, 1, 1,  79, 1, 1, 1, 76, 1, 72, 1,  0, 0, 0, 0, 74, 1, 71, 1,  69, 1, 1, 1, 1, 1, 1, 1],
+              [0, 0, 1, 0, 0, 2, 0, 3], "xxxxxx", "x.x.xx"),
+    ];
+}
+
+audio.Instrument player(audio.Instrument i, float volume, float reverb) {
+    i.volume = volume;
+    i.reverb = reverb;
+    return i;
+}
+
+// `first` is the first of the PARTS tracks
+void init(int first) {
+    base = first;
+    // An electric piano with its lid closed, a little out of tune like an old tape
+    audio.Instrument piano = player(audio.fm_epiano(), 0.17, 0.6);
+    audio.set_instrument(of(.Piano), piano);
+    audio.clear_fx(of(.Piano));
+    audio.add_fx(of(.Piano), audio.fx_eq(2, 0, -9, 200, 1000, 2600));
+    audio.add_fx(of(.Piano), audio.fx_chorus(0.35, 1.6, 10, 0, 0.35));
+    audio.add_fx(of(.Piano), audio.fx_delay(0.61, 0.93, 0.3, 0.6, true, false, 0.16));
+
+    audio.Instrument strings = audio.instrument(.Saw);
+    strings.osc2 = audio.osc(.Saw, 0.9, 0, 9);
+    strings.osc3 = audio.osc(.Triangle, 0.8, 0, -7);
+    strings.attack = 2.2; strings.decay = 1; strings.sustain = 0.8; strings.release = 3.5;
+    strings.cutoff = 620;
+    audio.set_instrument(of(.Strings), player(strings, 0.022, 0.8));
+
+    audio.set_instrument(of(.Bells), player(audio.modal_vibraphone(), 0.05, 0.9));
+    audio.Instrument low = audio.instrument(.Sine);
+    low.attack = 0.4; low.decay = 2; low.sustain = 0.6; low.release = 2;
+    audio.set_instrument(of(.Low), player(low, 0.06, 0.2));
+    if (pieces.len == 0) pieces = compose();
+}
+
+bool toggle() {
+    wanted = !wanted;
+    pause = 0;
+    if (!wanted) stop(1.2);
+    return wanted;
+}
+
+void stop(float seconds) {
+    if (playing >= 0) audio.stop_midi(playing, seconds);
+    playing = -1;
+}
+
+// Starts the pieces that suit the time of day, one after the other. After each it is quiet for
+// a while; when the time changes, it isn't long to the next.
+void update(float dt, int time) {
+    if (time != time_of_day) {
+        time_of_day = time;
+        if (playing >= 0) { stop(3.0); pause = 4; }
+        else pause = min(pause, 4);
+    }
+    if (!wanted) return;
+    if (playing >= 0) {
+        if (audio.midi_playing(playing)) return;
+        playing = -1;
+        pause = 25 + rand() * 45;
+    }
+    pause -= dt;
+    if (pause > 0) return;
+    int which = time + 1;
+    if (time == 0) { which = next; next = 1 - next; }
+    playing = audio.play_midi(pieces[which], base);
+}
+
+test "each time of day has its music, and there are pauses" {
+    audio.set_offline(true);
+    init(20);
+    time_of_day = 0;
+    toggle();
+    for (int time : [0, 1, 2]) {
+        for (int i = 0; i < 5; i++) { update(1, time); audio.render_offline(4800); }
+        assert(playing >= 0, format("{}: nothing plays", time));
+        audio.set_midi_bpm(playing, 480);               // in a hurry: 13 seconds
+        float[] peaks = [0, 0, 0, 0];
+        for (int i = 0; i < 120; i++) {
+            for (float x : audio.render_offline(4800)) assert(abs(x) < 0.5, "too loud");
+            for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
+        }
+        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.002, format("time {}, part {} is silent: {}", time, p, peaks));
+    }
+    for (int i = 0; i < 20; i++) audio.render_offline(4800);
+    update(1, 2);
+    assert(playing < 0 && pause > 20, "a pause");
+    for (int i = 0; i < 75; i++) update(1, 2);
+    assert(playing >= 0, "and then it plays again");
+    assert(!toggle() && playing < 0);
+    audio.stop_all();
+}

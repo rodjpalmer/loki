@@ -3,7 +3,7 @@
 //
 //     import "std:2d/popups";
 //     popups.Popups pops = popups.popups();
-//     pops.face = font.face(28);                       // of std:font. Without one: draw_text
+//     pops.face = font.face(28);                       // of std:font, or any other font
 //     ...
 //     pops.add("-3", foe.pos, 0xff6060);
 //     pops.tally("coins", 1, coin.pos, 0xffe26e);      // quickly one after the other: "+1", "+2", "+3"
@@ -34,9 +34,8 @@ class Popups {
     float rise;                 // units, over its life (14)
     float size;                 // of the letters, if add() isn't told another (8)
     int most;                   // the oldest makes room (60)
-    font.Face face;             // null: the letters of draw_text
+    font.Font face;             // null: the built-in letters of SDL, with a shadow
 
-    // Without a `face` ASCII only, as draw_text is.
     Popup add(string text, vec2.Vec2 at, int color = 0xffffff, float high = 0) {
         if (all.len >= most) all.remove(0);
         Popup p = Popup{.text = text, .at = at, .color = color, .size = high > 0 ? high : size, .name = ""};
@@ -65,27 +64,18 @@ class Popups {
     void clear() { all.clear(); }
 
     void draw(camera2d.View v) {
+        font.Font f = face;
+        if (f == null) f = builtin_font();
         for (Popup p : all) {
             float t = clamp(p.age / life, 0, 1);
             float big = p.size * (0.4 + 0.6 * math.ease(.BackOut, min(p.age / 0.14, 1)));
             vec2.Vec2 at = v.to_screen(vec2.of(p.at.x, p.at.y - rise * math.ease(.QuadOut, t)));
             float left = min((1 - t) / 0.3, 1);
-            if (face != null) {
-                float scale = big * 0.85 * v.scale / face.capital;
-                face.center(p.text, at.x, at.y - face.capital / 2 * scale, p.color, left, scale);
-                continue;
-            }
-            float scale = big * v.scale / 8;
-            int alpha = int(255 * left);
-            float x = at.x / scale - p.text.len * 4;
-            float y = at.y / scale - 4;
-            set_scale(scale, scale);
-            set_color(0, 0, 0, alpha * 3 / 5);
-            draw_text(p.text, x + 1, y + 1);
-            set_color(p.color >> 16 & 255, p.color >> 8 & 255, p.color & 255, alpha);
-            draw_text(p.text, x, y);
+            float scale = big * v.scale * 1.55 / f.line_height();       // a capital is about half of a line
+            float y = at.y - f.line_height() / 2 * scale;
+            if (face == null) f.center(p.text, at.x + scale, y + scale, 0, left * 0.6, scale);
+            f.center(p.text, at.x, y, p.color, left, scale);
         }
-        set_scale(1, 1);
     }
 }
 // scale: 2 for a game whose tiles are 32 units wide, not 16

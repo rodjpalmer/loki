@@ -71,6 +71,19 @@ printf 'void main() { oops(); }\n' >bad.loki
 check "a compile error" "bad.loki:1: unknown function 'oops'" "$(bundle bad.loki)"
 check "leaves no file" "" "$(ls | grep 'bad.fenrir')"
 
+cat >saved.loki <<'END'
+import "std:saves";
+void main() {
+    saves.Store s = saves.store("Loki Tests", "Bundle");
+    int n = s.load("n", 0) + 1;
+    print(s.save("n", n), n, s.dir, s.problem);
+}
+END
+bundle saved.loki >/dev/null
+check "std:saves uses the state" "true 1 state:/ | rc=0" "$(go saved.fenrir)"
+check "and finds it again" "true 2 state:/ | rc=0" "$(go saved.fenrir)"
+rm -r st
+
 mkdir -p tool one/two
 cp code.loki tool/start.loki
 printf 'main = "start.loki"\nid = "me.tool"\n' >tool/meta.toml

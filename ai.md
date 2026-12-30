@@ -132,7 +132,7 @@ class Pool<T> { T[] items; void add(T x) { items.push(x); } }
 T first<T>(T[] xs) { return xs[0]; }      // inferred: first([10, 20])
 
 // Duck-typed interfaces (no `implements` keyword)
-interface Area { float area(); }
+interface Area { float area(); }          // its parameters may have defaults: void draw(string s, int color = 0);
 void show(Area a) {
     print(a.area());
     if (a is Vec2 v) print(v.x);          // smart `is` check + binding
@@ -275,7 +275,7 @@ test "addition works" {
 - **General:** `print(...)`, `format(tmpl, ...)` (`{}` / `{:.2f}` / `{:03d}` / `{:X}`), `assert(cond [, msg])`, `sort(xs [, cmp])`, `error(ErrorKind, msg)`, `clone(x)`, `collect()`, `make(T[], n)`, `spawn(func, state)`, `sizeof(T)`, `from_bytes(Type, binary)`, `type_of(T_or_val)`, `find_type(name)`, `items_of(v)`, `keys_of(m)`
 - **Math:** `PI`, `TAU`, `sqrt`, `pow`, `abs`, `sign`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `log`, `log2`, `log10`, `exp`, `floor`, `ceil`, `round`, `min`, `max`, `clamp`, `lerp`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`, `imin`, `imax`, `iabs`, `rand()`, `rand_int(lo, hi)`, `rand_seed(seed)`
 - **Text & UTF-8:** `char_count`, `chars`, `char_at`, `substr(s, first, count)`, `truncate`, `reverse`, `text_width`, `is_char_boundary`, `upper`, `lower`, `str_find(s, sub)`, `parse_int(s)` (`int!`), `parse_float(s)` (`float!`), `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `utf8_valid`, `is_utf8`, `decode_utf8`
-- **2D SDL3 (in `loki` runner, no import):** `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_width()`, `window_height()`, `poll_event(ev)`, `key_down(Key.A)`, `mouse_x()`, `mouse_y()`, `mouse_down(1)`, `set_color(r, g, b, a)`, `clear()`, `present()`, `fill_rect(x, y, w, h)`, `draw_rect(...)`, `fill_rounded_rect(...)`, `fill_circle(x, y, r)`, `draw_line(x1, y1, x2, y2)`, `draw_text(s, x, y)`, `load_font(path, pt)`, `draw_string(font, s, x, y)`, `load_texture(path)`, `draw_texture(tex, x, y, w, h)`, `smooth_texture(tex, bool)`, `create_canvas(w, h)`, `set_target(tex_or_null)`
+- **2D SDL3 (in `loki` runner, no import):** `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_width()`, `window_height()`, `poll_event(ev)`, `key_down(Key.A)`, `mouse_x()`, `mouse_y()`, `mouse_down(1)`, `set_color(r, g, b, a)`, `clear()`, `present()`, `fill_rect(x, y, w, h)`, `draw_rect(...)`, `fill_rounded_rect(...)`, `fill_circle(x, y, r)`, `draw_line(x1, y1, x2, y2)`, fonts: `f = builtin_font()` (8x8, ASCII) or `try load_font(path, size)`, then `f.draw(s, x, y, 0xffffff, alpha, scale)`, `f.center`, `f.right`, `f.width(s)`, `f.line_height()`, `f.wrap(s, wide)` (x, y = top left of the line), `load_texture(path)`, `draw_texture(tex, x, y, w, h)`, `smooth_texture(tex, bool)`, `create_canvas(w, h)`, `set_target(tex_or_null)`
 
 ---
 
@@ -295,7 +295,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
 | `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
 | `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
-| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap`; fixed width: `font.face(20, font.mono())` |
+| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24)`, `font.face(24, font.serif())`, also `font.sans()`, `font.mono()` (fixed width), `font.look() with { outline = 2 }`. Same methods as the fonts of SDL; `font.Font` is any of them, and `scene.menu(f)`, `pops.face = f`, `ui_sdl.renderer_2d(f)` take any |
 | `std:tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
 | `std:cells` | `cells.` | Grid games, terminal and window: a class with `bool update(float dt, string[] keys)` (`"Up"`, `"Space"`, `"a"`; false = end) and `void draw(cells.Grid g)` (`g.text(x, y, "hi", 0xFFFFFF)`, `g.put(x, y, '@')`, `g.fill`, `g.box`, `g.pixel`). Terminal: `void! main() { try cells.play(Walk{}, 40, 20); }` |
 | `std:cells_ui` | `cells_ui.` | The same in a window: `player = try cells_ui.player(Walk{}, 40, 20, "Title");` in `init`, `return player.frame(dt);` in `frame` |
@@ -305,7 +305,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |
 | `std:nav` | `nav.` | Grid pathfinding: `g = nav.on(level)`, `g.route(from, to)`, `g.flow(target)`, `g.eyes(range)`, `g.sees(a, b)` |
 | `std:scene` | `scene.` | `Stage<Place>` (`go`, `open`, `close`, `update`, `draw`) and `Menu` (`add`, `range`, `choice`, `onoff`, `update`, `draw`) |
-| `std:saves` | `saves.` | `store("Studio", "Game")` (`load(key, default)`, `save(key, val)`), `scores(10)` |
+| `std:saves` | `saves.` | `store("Studio", "Game")` (`load(key, default)`, `save(key, val)`), `scores(10)`. Works in a bundle too |
 | `std:tween` / `std:timer` | `tween.` / `timer.` | `tween(from, to, s, .BackOut)`, `spring(at)`, `clock()` (`stop`/`slow`), countdown timers |
 | `std:weather` | `weather.` | Time of day, seasons, weather state (`weather.temperate()`, `now.set(.Storm)`) |
 

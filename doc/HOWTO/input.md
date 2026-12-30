@@ -175,8 +175,7 @@ bool frame(float dt) {
     }
     set_color(0, 0, 0, 255);
     clear();
-    set_color(255, 255, 255, 255);
-    draw_text("yaw " + string(yaw) + " pitch " + string(pitch), 10, 10);
+    builtin_font().draw("yaw " + string(yaw) + " pitch " + string(pitch), 10, 10);
     present();
     return true;
 }

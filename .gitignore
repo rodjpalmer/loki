@@ -9,6 +9,7 @@
 .loki-tp-*/
 
 # What programs save (loki:app)
+/apps/*/state/
 /examples/*/state/
 /bench/**/state/
 

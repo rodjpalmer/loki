@@ -14,6 +14,8 @@ import "sdl:effects";
 import "loki:texture";
 import "std:shiny";
 
+Font letters = builtin_font();
+
 enum Weather { Clear, Rain, Snow, Embers }
 
 Event ev = {};
@@ -228,9 +230,8 @@ bool! frame(float dt) {
     if (film) { look.grain = 0.5; look.aberration = 0.6; look.contrast = 0.15; look.saturation = -0.35; look.scanlines = 0.3; }
     draw_texture(effects.apply(look, view, now), 0, 0, float(window_width()), float(window_height()));
 
-    set_color(255, 255, 255, 170);
-    draw_text(format("1 bumps {}  2 glow {}  3 reflections {}  4 {}  5 bloom {}  6 film {}  Space sparks",
-                     on(bumps), on(glows), on(reflections), weather, on(bloom), on(film)), 12, float(window_height()) - 20);
+    letters.draw(format("1 bumps {}  2 glow {}  3 reflections {}  4 {}  5 bloom {}  6 film {}  Space sparks",
+                     on(bumps), on(glows), on(reflections), weather, on(bloom), on(film)), 12, float(window_height()) - 22, 0xFFFFFF, 0.67);
     present();
     return true;
 }

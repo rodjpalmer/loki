@@ -20,6 +20,8 @@ import "std:vec3";
 import "std:spline";
 import "std:3d/camera3d";
 
+Font letters = builtin_font();
+
 gpu.Target view;
 Event ev = {};
 g3d.Mesh ground;
@@ -188,10 +190,8 @@ bool frame(float dt) {
 
     set_color(12, 14, 22, 190);
     fill_rect(12, 12, 700, 48);
-    set_color(255, 255, 255, 255);
-    draw_text(NAMES[which] + (rig.glide > 0 ? "" : "   (cuts)"), 24, 20);
-    set_color(170, 200, 230, 255);
-    draw_text("1-9, 0, F: camera   WASD: walk   arrows: look   Space: shake   G: glide or cut", 24, 40);
+    letters.draw(NAMES[which] + (rig.glide > 0 ? "" : "   (cuts)"), 24, 18);
+    letters.draw("1-9, 0, F: camera   WASD: walk   arrows: look   Space: shake   G: glide or cut", 24, 38, 0xAAC8E6);
     present();
     return true;
 }

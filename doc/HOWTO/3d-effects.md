@@ -6,7 +6,7 @@ Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. 
 - [`sdl:effects`](../API/sdl/effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
 - [`textures.maps`](../API/sdl/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
-`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `examples/speed` (its menu switches them) and `examples/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:shiny`, has its own materials, weather and look.
+`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `apps/speed` (its menu switches them) and `apps/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:shiny`, has its own materials, weather and look.
 
 ## Bumps and Glow
 
@@ -181,7 +181,7 @@ bool frame(float dt) {
 }
 ```
 
-Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `examples/noise_fly` has lakes like that.
+Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `apps/noise_fly` has lakes like that.
 
 For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move). For lakes and seas with waves, shallows and foam there is [`std:3d/water`](water-and-snow.md).
 
@@ -231,7 +231,7 @@ bool frame(float dt) {
 }
 ```
 
-- The pixels of the shadow target are spread over `size` units: a smaller piece has sharper shadows. In a large world, put its middle a little in front of the camera, as `examples/speed` does. Shadows fade out at its edges.
+- The pixels of the shadow target are spread over `size` units: a smaller piece has sharper shadows. In a large world, put its middle a little in front of the camera, as `apps/speed` does. Shadows fade out at its edges.
 - `ambient` is the light in the shade. If shadows are hard to see, use less of it, and more sun.
 - Leave out of the first pass what isn't in the way of the light, above all a ball or dome that is your sky.
 

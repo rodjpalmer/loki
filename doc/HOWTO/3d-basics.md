@@ -1,6 +1,6 @@
 # HOWTO — 3D Basics
 
-`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl/g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own, and `examples/speed` is a whole 3D racing game. For roads and other things along a curve, see [tracks and curves](tracks-and-curves.md). For walls and floors without image files, see [generated textures](generated-textures.md), and for bumps, glow, reflections, rain and bloom, [3D effects](3d-effects.md). For cameras that follow, shake or look from above, see [cameras](cameras.md).
+`sdl:g3d` draws 3D scenes without shaders. Every call is in [API — `sdl:g3d`](../API/sdl/g3d.md). `examples/3d/scene.loki` is a larger scene with lights, textures and a shader of its own, and `apps/speed` is a whole 3D racing game. For roads and other things along a curve, see [tracks and curves](tracks-and-curves.md). For walls and floors without image files, see [generated textures](generated-textures.md), and for bumps, glow, reflections, rain and bloom, [3D effects](3d-effects.md). For cameras that follow, shake or look from above, see [cameras](cameras.md).
 
 Each example is a whole script.
 
@@ -42,8 +42,7 @@ bool frame(float dt) {
     g3d.end();
 
     draw_texture(view.texture, 0, 0, window_width(), window_height());
-    set_color(255, 255, 255, 255);
-    draw_text("2D on top", 10, 10);
+    builtin_font().draw("2D on top", 10, 10);
     present();
     return true;
 }
@@ -143,6 +142,6 @@ void label(g3d.Camera cam, gpu.Target view, string s, float x, float y, float z)
     // the target is in pixels, which high-DPI windows have more of
     float px = p[0] * window_width() / view.w;
     float py = p[1] * window_height() / view.h;
-    draw_text(s, px, py);
+    builtin_font().center(s, px, py);
 }
 ```

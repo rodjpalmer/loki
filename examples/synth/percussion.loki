@@ -16,6 +16,8 @@
 
 import "loki:audio";
 
+Font letters = builtin_font();
+
 Event ev = {};
 bool groove_on = true;
 int step_idx = 0;
@@ -204,15 +206,11 @@ bool frame(float dt) {
     set_color(14, 15, 22, 255);
     clear();
 
-    set_scale(2, 2);
-    set_color(240, 238, 250, 255);
-    draw_text("Physical Modeling Percussion Studio", 14, 10);
-    set_scale(1, 1);
+    letters.draw("Physical Modeling Percussion Studio", 28, 16, 0xF0EEFA, 1, 2);
 
     string[] mel_names = ["Modal Marimba", "Modal Vibraphone", "Modal Bronze Bell", "PhISEM Wind Chimes"];
-    set_color(155, 168, 196, 255);
-    draw_text((groove_on ? "GROOVE: PLAYING (Space)" : "GROOVE: PAUSED (Space)") +
-              "   |   Melodic Track (M): " + mel_names[melodic_mode], 28, 54);
+    letters.draw((groove_on ? "GROOVE: PLAYING (Space)" : "GROOVE: PAUSED (Space)") +
+              "   |   Melodic Track (M): " + mel_names[melodic_mode], 28, 52, 0x9BA8C4);
 
     // 10 live track meters
     for (int ch = 0; ch < 10; ch++) {
@@ -229,8 +227,7 @@ bool frame(float dt) {
             set_color(115, 185, 255, 255);  // sky = Cymbal / Hi-Hat
         }
         fill_rect(235, y, 360 * meters[ch], 20);
-        set_color(218, 224, 238, 255);
-        draw_text(TRACK_NAMES[ch], 28, y + 5);
+        letters.draw(TRACK_NAMES[ch], 28, y + 3, 0xDAE0EE);
     }
 
     // 16-step visual sequencer grid
@@ -251,18 +248,16 @@ bool frame(float dt) {
     }
 
     // Legend
-    set_color(240, 155, 95, 255);  draw_text("Amber  = Modal (Membrane/Bar/Plate/Bell)", 630, 192);
-    set_color(115, 220, 165, 255); draw_text("Mint   = PhISEM Particles (Shaker/Chimes)", 630, 214);
-    set_color(115, 185, 255, 255); draw_text("Sky    = Dispersive Cymbals / Hi-Hats", 630, 236);
-    set_color(185, 140, 250, 255); draw_text("Violet = Karplus-Strong Drum Blend", 630, 258);
+    letters.draw("Amber  = Modal (Membrane/Bar/Plate/Bell)", 630, 190, 0xF09B5F);
+    letters.draw("Mint   = PhISEM Particles (Shaker/Chimes)", 630, 212, 0x73DCA5);
+    letters.draw("Sky    = Dispersive Cymbals / Hi-Hats", 630, 234, 0x73B9FF);
+    letters.draw("Violet = Karplus-Strong Drum Blend", 630, 256, 0xB98CFA);
 
-    set_color(205, 214, 232, 255);
-    draw_text("Live Pads (1-0): 1:Kick  2:Snare  3:Tom  4:ClosedHH  5:OpenHH  6:Ride  7:Crash  8:Tamb  9:Maraca  0:Cowbell", 28, 442);
-    draw_text("World Pads:      Q:Timpani  W:Conga  E:KS Tabla  R:Rainstick", 28, 468);
-    draw_text("Melodic (A..H):  D-minor pentatonic on active melodic track (press M to cycle)", 28, 494);
+    letters.draw("Live Pads (1-0): 1:Kick  2:Snare  3:Tom  4:ClosedHH  5:OpenHH  6:Ride  7:Crash  8:Tamb  9:Maraca  0:Cowbell", 28, 440, 0xCDD6E8);
+    letters.draw("World Pads:      Q:Timpani  W:Conga  E:KS Tabla  R:Rainstick", 28, 466, 0xCDD6E8);
+    letters.draw("Melodic (A..H):  D-minor pentatonic on active melodic track (press M to cycle)", 28, 492, 0xCDD6E8);
 
-    set_color(125, 136, 162, 255);
-    draw_text("Space groove   1-0 / Q W E R pads   A..H melodic   M cycle melodic   Esc quit", 28, 578);
+    letters.draw("Space groove   1-0 / Q W E R pads   A..H melodic   M cycle melodic   Esc quit", 28, 576, 0x7D88A2);
     present();
     return true;
 }

@@ -63,7 +63,7 @@ test "the size is what it says, and edges are sharp" {
                 if (a > 127) { if (top < 0) top = y; foot = y; }
             }
             assert(abs(foot - top + 1 - f.capital) <= 1, format("{}: {} high, not {}", size, foot - top + 1, f.capital));
-            assert(top + g.top == 0, format("{}: starts at {}", size, top + g.top));
+            assert(top + g.top == f.above, format("{}: starts at {}", size, top + g.top));
             for (int x = 0; x < g.w; x++) { int a = dot(f, 'H', x, (top + foot) / 4 + top / 2 + 1); if (a > 20 && a < 235) grey++; }
             assert(grey == 0, format("{}: {} grey pixels across an H", size, grey));
 
@@ -85,7 +85,7 @@ test "widths, lines and breaks" {
     assert(f.width("") == 0 && f.width("AB") > f.width("A"));
     assert(f.width("111.1") == f.width("888.8"));       // digits are all alike
     assert(f.width("AAAA\nA") == f.width("AAAA"));
-    assert(f.height("a") == f.capital && f.height("a\nb\nc") == f.capital + 2 * f.line);
+    assert(f.line_height() == f.line && f.height("a") == f.line && f.height("a\nb\nc") == 3 * f.line);
     string text = "one two three four five six seven";
     string out = f.wrap(text, 100);
     for (string row : strings.split(out, "\n")) assert(f.width(row) <= 100, row);
@@ -224,4 +224,65 @@ test "sans and serif: contrast, feet, and with mono" {
                    format("{}: mono+serif altered shape {}", size, ch));
         }
     }
+}
+
+// The first and the last row with ink, from the top of the line, in the columns x1 to x2 of its box
+int[] rows_of(font.Face f, rune r, int x1, int x2) {
+    font.Glyph g = f.glyph(r);
+    int[] out = [1000, -1000];
+    for (int y = 0; y < g.h; y++) for (int x = imax(x1, 0); x < imin(x2, g.w); x++) if (dot(f, r, x, y) > 127) {
+        out[0] = imin(out[0], y + int(g.top));
+        out[1] = imax(out[1], y + int(g.top));
+    }
+    return out;
+}
+
+test "level strokes and feet end where the upright ones do" {
+    for (font.Look look : [font.serif(), font.sans(), font.serif() with { weight = 0.16 }]) {
+        for (float size : [18.0, 28, 34, 47, 60, 100]) {
+            font.Face f = font.face(size, look, "THEo");
+            for (rune r : ['H', 'E', 'T']) {
+                int[] all = rows_of(f, r, 0, 1000);
+                assert(all[0] == int(f.above) && all[1] == int(f.above + f.capital) - 1, format("{} {}: {}", size, r, all));
+            }
+            if (look.serif == 0) continue;
+            // the feet of the H, at its left edge
+            int[] feet = rows_of(f, 'H', 0, 3 + int(size / 20));
+            assert(feet[0] == int(f.above) && feet[1] == int(f.above + f.capital) - 1, format("{}: the feet of the H are at {}", size, feet));
+        }
+    }
+}
+
+test "contrast grows evenly with the size, and a bold foot still shows" {
+    int was = 0;
+    for (int size = 16; size <= 100; size += 4) {
+        font.Face r = font.face(size, font.rounded(), "E");
+        font.Face s = font.face(size, font.serif() with { serif = 0 }, "E");
+        int less = bar_thick(r) - bar_thick(s);
+        assert(less >= was && less <= was + 1, format("{}: {} thinner, {} before", size, less, was));
+        was = less;
+    }
+    assert(was == 4);
+    assert(bar_thick(font.face(40, font.sans(), "E")) == bar_thick(font.face(40, font.rounded(), "E")) - 1);
+    for (float weight : [0.06, 0.1, 0.16, 0.2]) {
+        font.Look l = font.serif() with { weight = weight };
+        int more = font.face(40, l, "H").glyph('H').w - font.face(40, l with { serif = 0 }, "H").glyph('H').w;
+        assert(more >= 2, format("{}: {}", weight, more));
+    }
+}
+
+test "a font of SDL has the same methods" {
+    font.Font[] fonts = [font.face(20), builtin_font()];
+    for (font.Font f : fonts) {
+        float line = f.line_height();
+        assert(f.height("a") == line && f.height("a\nb") == 2 * line);
+        assert(f.width("ab\nabcd") == f.width("abcd") && f.width("") == 0);
+        string text = "one two three four five six seven";
+        string out = f.wrap(text, 100);
+        for (string row : strings.split(out, "\n")) assert(f.width(row) <= 100, row);
+        assert(strings.split(out, "\n").len > 2 && f.wrap(text, 10000) == text);
+        assert(f.wrap("Donaudampfschiff ab", 40) == "Donaudampfschiff\nab");
+        assert(f.wrap("a\nb", 100) == "a\nb" && f.wrap("", 100) == "" && f.wrap("a\n", 100) == "a\n");
+    }
+    assert(builtin_font().width("Größe") == 40);
 }

@@ -108,8 +108,8 @@ bool frame(float dt) {
         int y = int(floor(mouse_y() / size));
         note = level.open(x, y) ? format("{} steps", far[y * W + x]) : format("{} steps to the goal", far[level.goal.y * W + level.goal.x]);
     }
-    small.draw(call, 8, window_height() - 32, 0xffffff);
-    small.right(format("{}, {:.0f} ms", note, took), window_width() - 8, window_height() - 32, 0x9098b0);
+    small.draw(call, 8, window_height() - 38, 0xffffff);
+    small.right(format("{}, {:.0f} ms", note, took), window_width() - 8, window_height() - 38, 0x9098b0);
     present();
     return true;
 }

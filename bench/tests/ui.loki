@@ -227,7 +227,7 @@ class MonoMockRenderer {
 test "Section 4: second mono font in markdown and terminal, seamless box joins" {
     font.Face ui_face = font.face(17);
     font.Face mono_face = font.face(17, font.mono());
-    MonoMockRenderer r = MonoMockRenderer{ .font = ui_face.top_left(), .mono = mono_face.top_left() };
+    MonoMockRenderer r = MonoMockRenderer{ .font = ui_face, .mono = mono_face };
     ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     term.set_color_enabled(true);
 
@@ -291,46 +291,55 @@ test "Section 4: second mono font in markdown and terminal, seamless box joins" 
         assert(abs(row0[i].x - expected_x) < 0.01,
                format("segment x {} != expected {}", row0[i].x, expected_x));
     }
-
-    // 3. Seamless box-drawing vertical alignment across multiple sizes
-    for (float sz : [13.0, 16.0, 17.0, 20.0, 24.0]) {
-        font.Face mf = font.face(sz, font.mono());
-        float y = 50.0;
-        float y_off = round((mf.line - mf.capital) / 2.0);
-        for (rune ch : ['│', '─', '┌', '└', '█']) {
-            font.Glyph g = mf.glyph(ch);
-            assert(g.h == int(mf.line), format("size {} {}: h={} != line={}", sz, ch, g.h, mf.line));
-            assert(int(round(y + y_off) + g.top) == int(round(y)),
-                   format("size {} {}: top={} misaligned with y_off={}", sz, ch, g.top, y_off));
-        }
-    }
 }
 
-test "Section 5: ui.Font shared interface and font.Face.top_left() wrapper" {
-    font.Face ui_face = font.face(17);
-    ui.Font ff = ui_face.top_left();
-    assert(ff.line_height() == ui_face.line, format("expected full line pitch {}, got {}", ui_face.line, ff.line_height()));
-    assert(ff.width("abc") == ui_face.width("abc"));
-
-    // Centering a line cell of height line inside a 28px button keeps capitals centered within 0.5 px
-    float h = 28.0;
-    float y_off = round((ui_face.line - ui_face.capital) / 2.0);
-    float cap_y = (h - ff.line_height()) * 0.5 + y_off;
-    float exact_cap_y = (h - ui_face.capital) * 0.5;
-    assert(abs(cap_y - exact_cap_y) <= 0.5, format("cap_y={} vs exact={}", cap_y, exact_cap_y));
-
-    // Real font.mono() faces via top_left() align box-drawing glyphs seamlessly across sizes
+test "boxes join: lines fill the whole line of a font.mono()" {
     for (float sz : [13.0, 16.0, 17.0, 20.0, 24.0]) {
-        font.Face face = font.face(sz, font.mono());
-        font.TopLeft mf = face.top_left();
+        font.Face mf = font.face(sz, font.mono());
         ui.Font as_ui = mf;
-        assert(as_ui.line_height() == face.line, format("size {}: line_height {} != {}", sz, as_ui.line_height(), face.line));
-        float y = 50.0;
-        float off = round((face.line - face.capital) / 2.0);
+        assert(as_ui.line_height() == mf.line && as_ui.width("abc") == mf.width("abc"));
         for (rune ch : ['│', '─', '┌', '└', '█']) {
-            font.Glyph g = face.glyph(ch);
-            assert(int(round(y + off) + g.top) == int(round(y)),
-                   format("size {} {}: top_left() top={} misaligned with off={}", sz, ch, g.top, off));
+            font.Glyph g = mf.glyph(ch);
+            assert(g.h == int(mf.line) && g.top == 0, format("size {} {}: {} high at {}, not {}", sz, ch, g.h, g.top, mf.line));
         }
+    }
+    // A capital in the middle of its line is in the middle of a button too
+    font.Face f = font.face(17);
+    assert(abs(f.above - (f.line - f.capital) / 2) <= 0.5);
+}
+
+MonoMockRenderer markdown_calls(string md, float wide) {
+    MonoMockRenderer r = MonoMockRenderer{ .font = font.face(17), .mono = font.face(17, font.mono()) };
+    ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    ctx.begin(800.0, 600.0, 0.016);
+    ctx.begin_area(ui.rect(0, 0, wide, 600), 0.0);
+    ctx.markdown(md);
+    ctx.end_area();
+    ctx.end();
+    return r;
+}
+
+test "markdown: words keep their spaces next to code, and long code is broken" {
+    font.Face f = font.face(17);
+    MonoMockRenderer r = markdown_calls("one two three `code` four five", 600.0);
+    assert(r.text_calls.len == 2 && r.text_calls[0].text == "one two three" && r.text_calls[1].text == "four five", string([c.text for c in r.text_calls]));
+    float gap = r.mono_calls[0].x - 4.0 - (r.text_calls[0].x + f.width("one two three"));
+    assert(gap >= f.width("a a") - f.width("aa") - 1.0, format("{} before the code", gap));
+
+    string code = "a_very_long_name = some_function(with, many, arguments, that, go, on)";
+    r = markdown_calls("See `" + code + "` there", 200.0);
+    string all = "";
+    for (TextCall c : r.mono_calls) {
+        assert(c.x + font.face(17, font.mono()).width(c.text) + 4.0 <= 200.5, c.text);
+        all += (all == "" ? "" : " ") + c.text;                    // only broken at spaces
+    }
+    assert(r.mono_calls.len >= 3 && all == code, all);
+
+    // also in headings and quotes, which wrap
+    for (string mark : ["# ", "## ", "### ", "> ", "- "]) {
+        r = markdown_calls(mark + "The `font` of a heading that is longer than its room", 200.0);
+        assert(r.mono_calls.len == 1 && r.mono_calls[0].text == "font", mark);
+        assert(r.text_calls.len >= 3, mark);
+        for (TextCall c : r.text_calls) assert(c.x + f.width(c.text) <= 200.5 && str_find(c.text, "`") < 0, c.text);
     }
 }

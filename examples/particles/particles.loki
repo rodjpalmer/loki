@@ -10,6 +10,8 @@ import "std:2d/particles2d";
 import "std:2d/physics2d";
 import "std:vec2";
 
+Font letters = builtin_font();
+
 const int KINDS = 13;
 const int ACROSS = 5;
 const float CELL = 64;
@@ -76,10 +78,7 @@ bool frame(float dt) {
         fill_rect(b.x, b.y, b.w, b.h);
         set_color(60, 68, 94, 255);
         fill_rect(b.x, b.bottom() - 7 * v.scale, b.w, 7 * v.scale);
-        set_color(230, 234, 245, 255);
-        set_scale(2, 2);
-        draw_text(format("{}", particles2d.Kind(k)), (b.x + 10) / 2, (b.bottom() - 4.5 * v.scale) / 2);
-        set_scale(1, 1);
+        letters.draw(format("{}", particles2d.Kind(k)), b.x + 10, b.bottom() - 4.5 * v.scale - 4, 0xE6EAF5, 1, 2);
     }
     fx.draw(v, tick_alpha());
     present();

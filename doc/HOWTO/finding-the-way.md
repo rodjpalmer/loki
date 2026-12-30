@@ -1,6 +1,6 @@
 # HOWTO — Chasing, Fleeing and Seeing
 
-`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std/core.md#stdnav). `examples/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `examples/roguelike` is a [whole game](#a-whole-game) on it.
+`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std/core.md#stdnav). `examples/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
 
 ## The Ground
 
@@ -111,7 +111,7 @@ For two places without the hero, there is `ground.sees(a, b)`. For an arrow, `gr
 
 ## A Whole Game
 
-`examples/roguelike` is a game in turns with all of this. Some of its ways are worth taking over:
+`apps/roguelike` is a game in turns with all of this. Some of its ways are worth taking over:
 
 - **Rules without a window.** `rules.loki` has one function, `act(want)`, that takes a turn and leaves a list of what happened. The other file draws, and turns that list into sounds and sparks. So a test can play whole games in a few seconds, with a simple bot, and tell whether they can be won.
 - **Dice for each turn.** `luck = procgen.dice(seed, format("turn {}", turn))` at the start of a turn makes a game repeat itself exactly, and a saved game doesn't need the state of any dice. The floor isn't saved either, only what has changed on it.

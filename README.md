@@ -39,7 +39,7 @@ void update() {
 
 ## Status
 
-Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every example passes `loki -check`.
+Loki is developed on Windows, where all the programs build with Odin and SDL 3.4. The regression suite (`bench/tests/run.sh`) and the headless examples run, and every app and example passes `loki -check`.
 
 Some parts are less proven:
 
@@ -91,6 +91,15 @@ std/              the std collection: strings, slices, path, set, queue, signal,
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
+apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
+apps/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
+apps/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
+apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
+apps/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
+apps/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
+apps/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
+apps/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, best times, shadows and bloom, while the sun goes down
+apps/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/sdl/     SDL3 dodge game with a title, a pause and a list of the best, and the smallest SDL host to copy when embedding
 examples/hello/    a console script (main) with a local module and std imports
 examples/files/   lists, writes and deletes files through loki:fs
@@ -103,29 +112,20 @@ examples/forms/   a form for the fields of a struct, in the terminal and in a wi
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
-examples/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
-examples/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, best times, shadows and bloom, while the sun goes down
-examples/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
-examples/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
 examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
-examples/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 examples/pathfinding/  A* with the queues, sets and signals of std
 examples/words/    counts words in the files that you name, also as a locked bundle
 examples/permissions/  a bundle that asks the user before it goes online, and works without
 examples/sandbox/  mods that are locked into a folder with a policy
-examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
-examples/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
-examples/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
 examples/nav/  rats that find you in a dark dungeon: std:nav
 examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
 examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
-examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
 examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (asm.loki)
 examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
@@ -143,12 +143,12 @@ Scripts use the `.loki` extension. Build the runners once, from the repository r
 
 ```sh
 build.bat                 # Windows: builds loki and loki-tp in bin, and copies the SDL3 DLLs there from your Odin install
-bin\loki examples\loderunner
+bin\loki apps\loderunner
 bin\loki examples\3d
 bin\loki examples\synth
 
 ./build.sh                # Linux / macOS: builds bin/loki and bin/loki-tp
-bin/loki examples/loderunner
+bin/loki apps/loderunner
 ```
 
 All three are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
@@ -185,7 +185,7 @@ Options go before the script, and anything after it reaches the script through `
 
 The runner finds `std` in `./std`, next to the executable, or one folder above it.
 
-**SDL3 only when it is used.** A script gets the SDL3 library if it defines `frame()`, imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, or calls the 2D API (`window_open`, `draw_text`...). Any other script runs without its DLLs, and may use names such as `clear` or `Event` itself.
+**SDL3 only when it is used.** A script gets the SDL3 library if it defines `frame()`, imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, or calls the 2D API (`window_open`, `load_font`...). Any other script runs without its DLLs, and may use names such as `clear` or `Event` itself.
 
 **Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
@@ -402,7 +402,7 @@ s[0:4]                     // runtime error: that would cut the family emoji in 
 - **Source files must be valid UTF-8.** Escapes: `\u00e9`, `\U0001F600`, and `\x41` (one raw byte).
 - **Iterating runes over invalid bytes gives U+FFFD,** one per bad byte, as in Odin. `utf8_valid(s)` checks a string.
 - **Characters follow Unicode's extended grapheme cluster rules (UAX #29)**, using Odin's `core:unicode/utf8` grapheme iterator: emoji modifiers and ZWJ sequences, flags, combining marks, Hangul and Indic conjuncts.
-- **To draw this text, use a real font:** `loki/sdl3`'s `load_font` / `draw_string` (below). The built-in `draw_text` font is ASCII-only.
+- **To draw this text, use a font that has it:** `load_font` or [`std:font`](doc/HOWTO/text-and-fonts.md) (below). `builtin_font()` is ASCII-only.
 
 ### Binary: bytes
 
@@ -624,7 +624,7 @@ scripts.start(opening());                                  // a coro.Group
 scripts.step(dt);                                          // in tick() or frame()
 ```
 
-`doc/HOWTO/coroutines.md` shows how, and `examples/heist` is a game made this way.
+`doc/HOWTO/coroutines.md` shows how, and `apps/heist` is a game made this way.
 
 ### spawn and MessageQueue
 
@@ -980,8 +980,8 @@ Each module's source is its documentation: the declarations, with comments, are 
 | Window | `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_close()`, `window_title(s)`, `window_width()`, `window_height()`, `set_vsync(b)`, `show_cursor(b)`, `text_input(b)` |
 | Input | `poll_event(Event e)`, `key_down(Key)`, `mouse_x()`, `mouse_y()`, `mouse_down(button)` |
 | Time | `time()` (seconds since SDL started), `sleep(ms)` |
-| Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, rounded rectangles, circles, triangles, gradients, `set_clip_rect`, `draw_text(s, x, y)` (SDL's built-in 8×8 font, ASCII only) |
-| Fonts | `load_font(path, size)` (TTF/OTF), `free_font`, `add_fallback_font(f, fallback)`, `draw_string(f, s, x, y)`, `draw_string_wrapped(f, s, x, y, width)`, `string_width(f, s)`; `class Font { int id, height; }` |
+| Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, rounded rectangles, circles, triangles, gradients, `set_clip_rect` |
+| Fonts | `load_font(path, size)` (TTF/OTF), `builtin_font()` (8×8, ASCII only), `add_fallback_font(f, fallback)`; a `Font` has `draw(s, x, y, color, alpha, scale)`, `center`, `right`, `width(s)`, `height(s)`, `line_height()`, `wrap(s, wide)`, `picture(s)`, `free()`, like a `font.Face` of `std:font` |
 | Textures | `load_texture(path)` (PNG, JPG, BMP, …), `free_texture`, `draw_texture(t, x, y, w, h)`, `draw_texture_ex(t, sx, sy, sw, sh, x, y, w, h, angle, flip_x)`, `tint_texture`, `smooth_texture`; `create_canvas(w, h)` and `set_target(t)` draw into a texture |
 | Sound | `load_sound(path)` (WAV, OGG), `free_sound`, `play_sound`, `stop_sound`, `sound_volume(s, gain)`, on the same mixer as `sdl:audio` |
 | Types | `enum Key`, `enum EventType`, `class Event`, `enum Blend`, `class Texture { int id, w, h; }`, `class Sound` |
@@ -1007,7 +1007,7 @@ bool frame(float dt) {
     clear();
     set_color(255, 200, 0, 255);
     fill_rect(mouse_x() - 8, mouse_y() - 8, 16, 16);
-    draw_text("hello from Loki", 10, 10);
+    builtin_font().draw("hello from Loki", 10, 10);
     present();
     return true;
 }
@@ -1023,10 +1023,10 @@ Font cjk   = try load_font("fonts/NotoSansJP-Regular.ttf", 18);
 Font emoji = try load_font("fonts/NotoColorEmoji.ttf", 18);
 add_fallback_font(ui, cjk);
 add_fallback_font(ui, emoji);
-draw_string(ui, "Score: 100 点 🎉", 10, 10);
+ui.draw("Score: 100 点 🎉", 10, 10);
 ```
 
-Loki doesn't ship font files. [`std:font`](doc/HOWTO/text-and-fonts.md#a-font-without-a-file) makes letters by code instead: Western European ones, in any size, with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
+Loki doesn't ship font files. [`std:font`](doc/HOWTO/text-and-fonts.md#letters-made-by-code) makes letters by code instead: Western European ones, in any size, plain, with feet, all as wide or with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
 
 ### 3D
 
@@ -1057,7 +1057,7 @@ bool frame(float dt) {
 
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
-    draw_text("2D on top", 10, 10);
+    builtin_font().draw("2D on top", 10, 10);
     present();
     return true;
 }

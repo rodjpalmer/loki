@@ -27,6 +27,8 @@ import "std:3d/foliage";
 import "std:shiny";
 import "std:vec3";
 
+Font letters = builtin_font();
+
 Event ev = {};
 gpu.Target view;
 gpu.Target shadow_map;
@@ -430,24 +432,21 @@ bool frame(float dt) {
     // HUD overlay
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 940, 76);
-    set_color(240, 248, 255, 255);
     if (grove_mode) {
-        draw_text("std:3d/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 22);
+        letters.draw("std:3d/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 20, 0xF0F8FF);
     } else {
         int tot_tris = cur_plant.wood.triangle_count + cur_plant.leaves.triangle_count;
         string header = "std:3d/foliage  |  " + cur_plant.species + " (" + string(spec_idx + 1) + "/" + string(all_species.len)
             + ")  |  seed=" + string(seed) + "  LOD=" + string(lod) + "  style=" + style_name(style_override);
-        draw_text(header, 24, 22);
-        set_color(168, 228, 176, 255);
+        letters.draw(header, 24, 20, 0xF0F8FF);
         string stats = "Branches: " + string(cur_plant.branch_count)
             + "  |  Foliage pieces: " + string(cur_plant.leaf_count)
             + "  |  Triangles: " + string(tot_tris) + " (wood " + string(cur_plant.wood.triangle_count) + " + leaf " + string(cur_plant.leaves.triangle_count) + ")"
             + "  |  Height: " + string(int(cur_plant.height * 10.0) / 10.0) + "m"
             + "  |  Colliders: " + string(cur_plant.colliders.len);
-        draw_text(stats, 24, 44);
+        letters.draw(stats, 24, 42, 0xA8E4B0);
     }
-    set_color(170, 208, 245, 255);
-    draw_text(status_msg, 24, 66);
+    letters.draw(status_msg, 24, 64, 0xAAD0F5);
 
     present();
     return true;

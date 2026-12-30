@@ -3,7 +3,7 @@
 //
 //     odin build tools/loki -out:bin/loki.exe                  (Windows)
 //     mkdir -p bin && odin build tools/loki -out:bin/loki  (Linux, macOS)
-//     loki examples/loderunner/loderunner.loki
+//     loki apps/loderunner/loderunner.loki
 //
 // Not -out:loki at the repository root: that is the package's folder.
 //

@@ -1,0 +1,259 @@
+// apps/speed/band.loki
+// The music of the races, as it was in the anti-gravity racers of the nineties, all played by
+// loki:audio. Two tunes of 64 bars that go round, one race each:
+//   Voltage   techno, 142 bpm: four on the floor, an acid bass line, rave stabs, a trance melody
+//   Undertow  drum and bass, 172 bpm: broken beats, a growling Reese bass, wide chords, a choir
+
+import "loki:audio";
+import "std:audio/score";
+import "std:audio/mixer";
+
+enum Part { Kick, Snare, Hat, Open, Crash, Perc, Bass, Sub, Lead, Stab, Pad, Voice }
+
+const int PARTS = 12;
+const int BARS = 64;
+
+int base;                   // the track of the first part
+int tonal;                  // bus: everything with a pitch. The kick pushes it down
+int playing = -1;
+int tune = 0;
+audio.MidiClip[] tunes;
+
+int of(Part p) { return base + int(p); }
+
+audio.Instrument player(audio.Instrument i, float volume, float reverb) {
+    i.volume = volume;
+    i.reverb = reverb;
+    return i;
+}
+
+audio.Instrument synth(audio.Wave wave, float attack, float decay, float sustain, float release, float cutoff, float sweep, float volume, float reverb) {
+    audio.Instrument i = audio.instrument(wave);
+    i.attack = attack; i.decay = decay; i.sustain = sustain; i.release = release;
+    i.cutoff = cutoff; i.filter_env = sweep; i.filter_decay = decay;
+    return player(i, volume, reverb);
+}
+
+// A tune is written with std:audio/score. A pattern has a character for each sixteenth, a plan one
+// for every four bars.
+void hits(audio.MidiClip c, Part p, int note, int bar, string pattern, float loud = 1) {
+    score.hits(c, int(p), note, float(bar * 4), pattern, loud);
+}
+
+// A minor. Bars 32 to 39 are the breakdown.
+audio.MidiClip voltage() {
+    audio.MidiClip c = audio.midi_new(480, 142);
+    int[] roots = [33, 33, 29, 31];                     // two bars each: Am Am F G
+    int[][] chords = [[57, 60, 64, 69], [57, 60, 64, 71], [53, 57, 60, 64], [55, 59, 62, 67]];
+    int[] acid = [0, 0, 12, 0, 3, 0, 12, 10, 0, 0, 15, 12, 0, 7, 10, 12];
+    int[] arp = [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 2, 1, 0];
+    int[] melody = [76, 1, 1, 72, 1, 1, 69, 1,  71, 1, 72, 1, 76, 1, 1, 1,
+                    76, 1, 1, 72, 1, 1, 79, 1,  77, 1, 76, 1, 72, 1, 1, 1,
+                    77, 1, 1, 72, 1, 1, 69, 1,  72, 1, 74, 1, 76, 1, 1, 1,
+                    74, 1, 1, 71, 1, 1, 67, 1,  71, 1, 74, 1, 79, 1, 76, 1];
+    for (int bar = 0; bar < BARS; bar++) {
+        float at = float(bar * 4);
+        int which = bar / 2 % 4;
+        int root = roots[which];
+        int[] ch = chords[which];
+        bool last = bar % 8 == 7;
+        //            0   8   16  24  32  40  48  56
+        if (score.plays("xxxxxxxx..xxxxxx", bar)) hits(c, .Kick, 36, bar, last ? "X...X...X.....x." : "X...X...X...X...");
+        if (score.plays("..xxxxxx..xxxxxx", bar)) hits(c, .Snare, 52, bar, bar % 4 == 3 ? "....X..o....X.ox" : "....X.......X...");
+        if (score.plays(".xxxxxxx...xxxxx", bar)) hits(c, .Hat, 66, bar, "xoXoxoXoxoXoxoXo", 0.8);
+        if (score.plays("....xxxx..xxxx..", bar)) hits(c, .Open, 66, bar, "..X...X...X...X.");
+        if (score.plays("...x.x.x..xxxxx.", bar)) hits(c, .Perc, 60, bar, "o..x..o.x..o..x.");
+        if (bar % 16 == 0 || bar == 40 || bar == 8) audio.midi_add_note(c, int(Part.Crash), 60, at, 4, 0.9);
+        if (score.plays("..xxxxxx.xxxxxxx", bar)) {
+            for (int s = 0; s < 16; s++) {
+                if (s % 4 == 0 && bar >= 16 && bar < 32) continue;      // room for the kick
+                audio.midi_add_note(c, int(Part.Bass), root + acid[(s + bar % 2 * 3) % 16] + 12, at + float(s) * 0.25, s % 4 == 3 ? 0.3 : 0.2, s % 3 == 0 ? 0.95 : 0.65);
+            }
+        }
+        if (score.plays("xx..xxxx..xxxx..", bar)) hits(c, .Sub, root, bar, "..xx..xx..xx..xx");
+        if (score.plays("....xx.xx.xxxx..", bar)) score.stabs(c, int(Part.Stab), [ch[0], ch[1], ch[2]], at, "x..x..x...x..x..", 0.8);
+        if (score.plays("......xx.x......", bar)) {              // the arpeggio, before the melody takes over
+            for (int s = 0; s < 16; s++) audio.midi_add_note(c, int(Part.Lead), ch[arp[s]] + (bar >= 28 ? 12 : 0), at + float(s) * 0.25, 0.2, s % 4 == 0 ? 0.8 : 0.5);
+        }
+        if (bar % 8 == 0 && score.plays("..........xxxx..", bar)) score.line(c, int(Part.Lead), melody, at, 0.5, 0, 0.85);
+        if (bar % 2 == 0 && score.plays("......xxxx..xx..", bar)) score.chord(c, int(Part.Pad), ch, at, 7.8, 0.6);
+        if (bar % 2 == 0 && score.plays("........xx......", bar)) score.chord(c, int(Part.Voice), [ch[0], ch[2]], at, 7.6, 0.7);
+        if (score.plays("...x.......x..x.", bar) && bar % 4 == 3) hits(c, .Voice, 45, bar, "x..x..x.x.......", 0.9);     // the robot has something to say
+    }
+    score.roll(c, int(Part.Snare), 52, 36 * 4, 16);
+    score.roll(c, int(Part.Snare), 52, 15 * 4, 4);
+    audio.midi_set_length(c, float(BARS * 4));
+    return c;
+}
+
+// E minor. The beat falls to half its speed in bars 32 to 39.
+audio.MidiClip undertow() {
+    audio.MidiClip c = audio.midi_new(480, 172);
+    int[] roots = [28, 24, 33, 35];                     // two bars each: Em9 Cmaj7 Am9 Bm7
+    int[][] chords = [[55, 59, 62, 66], [52, 55, 59, 64], [55, 60, 64, 71], [54, 57, 62, 66]];
+    string[] kicks  = ["X.........X.....", "X.X.......X..x..", "X.........X.....", "X..X......X...x."];
+    string[] snares = ["....X..o.o..X...", "....X..o.o.oX..o", "....X..o.o..X.o.", "....X.o...X..X.x"];
+    int[] melody = [71, 1, 1, 1, 1, 1, 74, 1,  78, 1, 1, 1, 76, 1, 74, 1,
+                    71, 1, 1, 1, 1, 1, 67, 1,  69, 1, 71, 1, 1, 1, 1, 0,
+                    72, 1, 1, 1, 1, 1, 76, 1,  79, 1, 1, 1, 78, 1, 76, 1,
+                    74, 1, 1, 1, 1, 1, 78, 1,  81, 1, 78, 1, 74, 1, 1, 0];
+    int[] run = [0, 3, 2, 1, 3, 2, 0, 1];
+    for (int bar = 0; bar < BARS; bar++) {
+        float at = float(bar * 4);
+        int which = bar / 2 % 4;
+        int root = roots[which];
+        int[] ch = chords[which];
+        bool half = bar >= 32 && bar < 40;
+        if (half) {
+            hits(c, .Kick, 36, bar, bar % 2 == 0 ? "X.....x........." : "X.........x.....");
+            hits(c, .Snare, 52, bar, "........X.......");
+        }
+        if (score.plays("..xxxxxx..xxxxxx", bar)) {
+            hits(c, .Kick, 36, bar, kicks[bar % 4]);
+            hits(c, .Snare, bar % 8 == 7 ? 54 : 52, bar, bar % 8 == 7 ? "....X..XX..XXoXX" : snares[bar % 4]);
+        }
+        if (score.plays(".xxxxxxxxxxxxxxx", bar)) hits(c, .Hat, 66, bar, "x.xox.xox.xoxoxo", half ? 0.5 : 0.8);
+        if (score.plays("....xxxx..xxxx..", bar)) hits(c, .Open, 66, bar, "......x.......x.");
+        if (score.plays("xx..x.xxxxxxxx..", bar)) hits(c, .Perc, 62, bar, "oo.xo.oxoo.xo.ox", 0.8);
+        if (bar % 16 == 0 || bar == 8 || bar == 40) audio.midi_add_note(c, int(Part.Crash), 58, at, 4, 0.9);
+        if (score.plays("....xxxx..xxxxx.", bar)) {              // the Reese: long, and then a push into the next bar
+            bool turn = bar % 2 == 1;
+            audio.midi_add_note(c, int(Part.Bass), root + 12, at, turn ? 1.4 : 2.4, 0.95);
+            audio.midi_add_note(c, int(Part.Bass), root + (turn ? 15 : 12), at + (turn ? 1.5 : 2.5), turn ? 0.9 : 1.2, 0.8);
+            if (turn) audio.midi_add_note(c, int(Part.Bass), root + 19, at + 2.5, 0.7, 0.85);
+            if (turn) audio.midi_add_note(c, int(Part.Bass), root + 10, at + 3.25, 0.7, 0.85);
+        }
+        if (score.plays("..xxxxxxxxxxxxx.", bar)) audio.midi_add_note(c, int(Part.Sub), root < 28 ? root + 12 : root, at, half ? 3.6 : 2.3, 0.8);
+        if (score.plays("..xx....xx..xx..", bar)) score.stabs(c, int(Part.Stab), ch, at, "x..x......x.....", 0.8);
+        if (score.plays("......xx..xx....", bar)) {
+            for (int s = 0; s < 8; s++) audio.midi_add_note(c, int(Part.Lead), ch[run[s]] + 12, at + float(s) * 0.5, 0.4, s % 4 == 0 ? 0.7 : 0.5);
+        }
+        if (bar % 8 == 0 && score.plays("........xx..xx..", bar)) score.line(c, int(Part.Lead), melody, at, 0.5, 0, 0.8);
+        if (bar % 2 == 0 && score.plays("xxxx..xxxx..xxxx", bar)) score.chord(c, int(Part.Pad), ch, at, 7.8, 0.6);
+        if (bar % 2 == 0 && score.plays("..x...xxxx....x.", bar)) score.chord(c, int(Part.Voice), [ch[0], ch[3]], at, 7.2, 0.7);
+    }
+    score.roll(c, int(Part.Snare), 52, 38 * 4, 8);
+    audio.midi_set_length(c, float(BARS * 4));
+    return c;
+}
+
+// ---------------------------------------------------------------------------
+// The players
+// ---------------------------------------------------------------------------
+
+void hire(int which) {
+    bool techno = which == 0;
+    audio.Instrument kick = player(audio.modal_kick(), techno ? 0.60 : 0.50, 0.04);
+    if (!techno) kick.modal_decay = 0.2;
+    audio.set_instrument(of(.Kick), kick);
+    audio.set_instrument(of(.Snare), player(audio.modal_snare(), techno ? 0.16 : 0.24, 0.2));
+    audio.set_instrument(of(.Hat), player(audio.cymbal_hihat_closed(), 0.15, 0.08));
+    audio.set_instrument(of(.Open), player(audio.cymbal_hihat_open(), 0.11, 0.12));
+    audio.set_instrument(of(.Crash), player(audio.cymbal_crash(), 0.14, 0.35));
+    audio.set_instrument(of(.Perc), techno ? player(audio.modal_conga(), 0.12, 0.25) : player(audio.phisem_maraca(), 0.14, 0.15));
+
+    // The bass: a squelching little box, or three saws that beat against each other
+    audio.Instrument bass = techno ? synth(.Saw, 0.003, 0.16, 0.25, 0.05, 300, 1500, 0.095, 0.08)
+                                   : synth(.Saw, 0.01, 0.4, 0.85, 0.1, 380, 300, 0.115, 0.04);
+    bass.resonance = techno ? 0.78 : 0.3;
+    bass.drive = techno ? 0.3 : 0.35;
+    if (!techno) {
+        bass.osc1.detune = -18;
+        bass.osc2 = audio.osc(.Saw, 0.95, 0, 19);
+        bass.osc3 = audio.osc(.Square, 0.4, 0, 3);
+    }
+    bass.mono = true;
+    audio.set_instrument(of(.Bass), bass);
+
+    audio.Instrument sub = synth(.Sine, 0.004, 0.2, 0.8, 0.06, 400, 0, 0.27, 0);
+    sub.osc2 = audio.osc(.Triangle, 0.3);
+    sub.mono = true;
+    audio.set_instrument(of(.Sub), sub);
+
+    audio.Instrument lead;
+    if (techno) {                                       // the saws of a trance record
+        lead = synth(.Saw, 0.004, 0.25, 0.4, 0.2, 2600, 1800, 0.085, 0.35);
+        lead.osc2 = audio.osc(.Saw, 0.9, 0, 13);
+        lead.osc3 = audio.osc(.Saw, 0.6, 12, -11);
+    } else {
+        lead = player(audio.fm_epiano(), 0.10, 0.4);
+    }
+    audio.set_instrument(of(.Lead), lead);
+
+    audio.Instrument stab = synth(.Saw, 0.002, 0.2, 0.0, 0.12, 700, 2600, techno ? 0.08 : 0.07, 0.3);
+    stab.osc2 = audio.osc(.Square, 0.6, 12, 8);
+    stab.osc3 = audio.osc(.Saw, 0.6, 7, -9);            // a fifth in every note: the rave organ
+    stab.resonance = 0.3;
+    audio.set_instrument(of(.Stab), stab);
+
+    audio.Instrument pad = synth(.Saw, 0.6, 0.8, 0.7, 1.2, 900, 500, 0.035, 0.5);
+    pad.osc2 = audio.osc(.Saw, 0.9, 0, 15);
+    pad.osc3 = audio.osc(.Triangle, 0.8, -12);
+    audio.set_instrument(of(.Pad), pad);
+
+    audio.set_instrument(of(.Voice), player(techno ? audio.voice_robot() : audio.voice_choir(), techno ? 0.18 : 0.12, 0.5));
+    audio.vowel(of(.Voice), techno ? .Oh : .Ah);
+    for (int p = 0; p < PARTS; p++) audio.track_filter(base + p, 0);      // as the instrument says
+    audio.set_music_bpm(techno ? 142 : 172);            // the echoes keep time
+}
+
+// `first` is the first of the PARTS tracks. The band plays into mixer.MUSIC.
+void init(int first) {
+    base = first;
+    int[] pitched;
+    for (int p = 0; p < PARTS; p++) {
+        audio.set_instrument(base + p, audio.instrument(.Saw));
+        audio.clear_fx(base + p);
+        if (p >= int(Part.Bass)) pitched.push(base + p);
+        else audio.route(base + p, mixer.MUSIC);
+    }
+    tonal = audio.add_bus(pitched);
+    audio.route(tonal, mixer.MUSIC);
+    audio.add_fx(tonal, audio.fx_comp(-24, 2.2, 0.004, 0.16, 0, of(.Kick)));
+    audio.add_fx(of(.Bass), audio.fx_drive(0.3, .Tube, 0.7, 0.6));
+    audio.add_fx(of(.Lead), audio.fx_delay(0.75, 0.5, 0.42, 0.4, true, true, 0.32));
+    audio.add_fx(of(.Stab), audio.fx_delay(0.75, 0.75, 0.35, 0.5, true, true, 0.25));
+    audio.add_fx(of(.Pad), audio.fx_phaser(0.15, 0.7, 0.4, 500, 4, 0.5));
+    if (tunes.len == 0) { tunes.push(voltage()); tunes.push(undertow()); }
+}
+
+void play(int which) {
+    stop(0.2);
+    tune = which % tunes.len;
+    hire(tune);
+    playing = audio.play_midi(tunes[tune], base, true, 0, 1, 0.3);
+}
+
+void stop(float seconds) {
+    if (playing >= 0) audio.stop_midi(playing, seconds);
+    playing = -1;
+}
+
+// Knobs that somebody turns while it plays. `heat`, 0..1, opens the bass: a turbo does.
+void update(float heat) {
+    if (playing < 0) return;
+    float bar = audio.midi_beat(playing) / 4;
+    float wave = 0.5 - 0.5 * cos(bar / 16 * 6.2832);    // there and back in sixteen bars
+    if (tune == 0) audio.track_filter(of(.Bass), 260 + wave * wave * 1500 + heat * 900, 0.78);
+    else audio.track_filter(of(.Bass), 340 + (0.5 + 0.5 * sin(bar * 3.1416)) * 420 + wave * 300 + heat * 700, 0.35);
+}
+
+test "both tunes play every part, and none too loud" {
+    audio.set_offline(true);
+    mixer.init();
+    init(20);
+    for (int t = 0; t < tunes.len; t++) {
+        play(t);
+        float[] peaks;
+        for (int p = 0; p < PARTS; p++) peaks.push(0);
+        audio.set_midi_bpm(playing, 600);               // all 64 bars, in a hurry: 25.6 seconds
+        for (int i = 0; i < 260; i++) {
+            update(0);
+            for (float x : audio.render_offline(4800)) assert(abs(x) < 0.95, "too loud");
+            for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
+        }
+        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.01, format("tune {}, part {} is silent: {}", t, p, peaks));
+    }
+    stop(0);
+    audio.stop_all();
+}

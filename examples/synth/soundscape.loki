@@ -14,6 +14,8 @@
 
 import "loki:audio";
 
+Font letters = builtin_font();
+
 Event ev = {};
 bool playing = true;
 bool tape_on = false;
@@ -170,16 +172,12 @@ bool frame(float dt) {
 
     set_color(12, 14, 24, 255);
     clear();
-    set_scale(2, 2);
-    set_color(235, 242, 255, 255);
-    draw_text("Pipes, Wavetables, Granular & 3D FX", 14, 10);
-    set_scale(1, 1);
+    letters.draw("Pipes, Wavetables, Granular & 3D FX", 28, 16, 0xEBF2FF, 1, 2);
 
-    set_color(155, 175, 210, 255);
-    draw_text("Solo: " + SOLO_NAMES[solo_idx] +
+    letters.draw("Solo: " + SOLO_NAMES[solo_idx] +
               "   |   Tape (Z): " + (tape_on ? "ON" : "OFF") +
               "   |   Shimmer (X): " + (shimmer_on ? "ON" : "OFF") +
-              "   |   Formant (C): " + (formant_on ? "ON" : "OFF"), 28, 56);
+              "   |   Formant (C): " + (formant_on ? "ON" : "OFF"), 28, 54, 0x9BAFD2);
 
     string[] tnames = [
         "Track 0: Wavetable Pad (+Formant)",
@@ -194,8 +192,7 @@ bool frame(float dt) {
         fill_rect(290, y, 320, 22);
         set_color(90 + ch * 32, 210 - ch * 22, 255 - ch * 18, 255);
         fill_rect(290, y, 320 * meters[ch], 22);
-        set_color(215, 224, 240, 255);
-        draw_text(tnames[ch], 28, y + 6);
+        letters.draw(tnames[ch], 28, y + 4, 0xD7E0F0);
     }
 
     // Top-down 3D radar showing listener + orbiting wind chimes
@@ -211,11 +208,9 @@ bool frame(float dt) {
     fill_rect(cx - 5, cy - 5, 10, 10);
     float yrad = listener_yaw * 3.14159265 / 180.0;
     draw_line(cx, cy, cx - sin(yrad) * 28.0, cy - cos(yrad) * 28.0);
-    set_color(150, 165, 195, 255);
-    draw_text("3D Spatial Radar (Left/Right yaw)", 655, 344);
+    letters.draw("3D Spatial Radar (Left/Right yaw)", 655, 342, 0x96A5C3);
 
-    set_color(125, 138, 165, 255);
-    draw_text("Space play   1-5 solo   A..K keyboard   Z tape   X shimmer   C formant   Left/Right yaw   Esc quit", 28, 560);
+    letters.draw("Space play   1-5 solo   A..K keyboard   Z tape   X shimmer   C formant   Left/Right yaw   Esc quit", 28, 558, 0x7D8AA5);
     present();
     return true;
 }

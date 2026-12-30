@@ -1,0 +1,139 @@
+// apps/noise_fly/skies.loki
+// The sky over each world: its climate (std:weather), the hour, and weather that comes and goes.
+// std:3d/world shows it, and draws the passes: shadows, mirror and picture.
+
+import "std:3d/world";
+import "std:weather";
+import "std:vec3";
+import "sets";
+import "terrain";
+
+world.World w;
+int   heading = 0;              // the sky that was asked for: 0 golden hour, 1 midday, 2 dusk, 3 night
+float to_go   = 0.0;            // hours until it is there: time flies
+
+void! init() {
+    w = try world.world(weather.temperate(), 7);
+    w.shadow_size = 230;
+    w.shadow_ahead = 70;
+    w.shadow_soft = 0.35;
+    w.ground = (x, z) => 6.0;
+    w.above.murk = 0.42;        // at this speed one has to see something of what comes
+    w.above.now.turning = 14;
+    w.ready(false);             // lakes want the mirror's picture from the start
+}
+
+weather.Climate climate_of(sets.Set s) {
+    if (s.haze != 0) return weather.haze(s.name, s.haze);
+    weather.Climate c = weather.temperate();
+    switch (s.name) {
+        case "snowy":
+            c = weather.nordic(); c.latitude = 45;
+        case "desert", "scrubland", "canyon":
+            c = weather.desert();
+        case "jungle", "swamp", "coast":
+            c = weather.tropical();
+        case "volcanic":
+            c = weather.volcanic();
+        case "space":
+            c = weather.alien();
+        case "pixel", "interiors", "metals", "signage":
+            c.odds = [4, 5, 1, 0, 0, 0, 0, 0, 0];
+        default:
+            switch (s.main) {
+                case "oldschool":  c = weather.synthwave();
+                case "industrial": c = weather.volcanic();
+                case "cyberpunk":  c = weather.cyberpunk();
+            }
+    }
+    return c;
+}
+
+weather.Kind first_kind(sets.Set s) {
+    if (s.haze != 0) return .Clear;
+    switch (s.weather) {
+        case .Rain:            return .Rain;
+        case .Snow:            return .Snow;
+        case .Embers, .Pollen: return .Cloudy;
+    }
+    return .Clear;
+}
+
+float hour_of(int sky) {
+    weather.Weather now = w.above.now;
+    switch (sky) {
+        case 1: return 12;
+        case 2: return weather.hour_at(now.clock, 0.07, true);
+        case 3: return 22;
+    }
+    // the striped sun stands best in the evening
+    return now.climate.stripes > 0 ? weather.hour_at(now.clock, 0.16, true) : weather.hour_at(now.clock, 0.17);
+}
+
+// A new world, under this sky at once.
+void enter(sets.Set s, int sky) {
+    weather.Weather now = w.above.now;
+    now.climate = climate_of(s);
+    now.clock = weather.clock(12, s.weather == .Snow ? 100.0 : 20.0, 2, now.climate.latitude);
+    now.clock.paused = true;
+    now.clock.hour = hour_of(sky);
+    now.set(first_kind(s), true);
+    now.changes = !now.climate.closed;
+    now.hold = 60;
+    heading = sky;
+    to_go = 0;
+    w.above.refresh();
+}
+
+// Lets the hours fly by until it is there.
+void turn_to(int sky) {
+    heading = sky;
+    to_go = wrap(hour_of(sky) - w.above.now.clock.hour, 0, 24);
+    w.above.now.clock.paused = true;
+}
+void next_sky() { turn_to(((to_go > 0 ? heading : sky_now()) + 1) % 4); }
+
+// Another weather that there can be here.
+void next_weather() {
+    weather.Weather now = w.above.now;
+    int k = int(now.kind);
+    for (int i = 1; i <= now.climate.odds.len; i++) {
+        int next = (k + i) % now.climate.odds.len;
+        if (now.climate.odds[next] > 0) { now.set(weather.Kind(next)); return; }
+    }
+}
+
+void update(float dt) {
+    if (to_go <= 0) return;
+    float step = min(to_go, max(to_go * 2.5, 1.5) * dt);
+    w.above.now.clock.skip(step);
+    to_go -= step;
+}
+
+// Which of the four skies this hour is most like. The music goes by it.
+int sky_now() {
+    weather.Weather now = w.above.now;
+    if (now.air.sun_height < -0.05) return 3;
+    if (now.clock.hour > 8.5 && now.clock.hour < 15.5) return 1;
+    return now.clock.hour < 12 ? 0 : 2;
+}
+string label() {
+    string[] names = ["Golden Hour", "Midday", "Sunset Dusk", "Night"];
+    return format("{} {}, {}", w.above.now.clock.text(), names[sky_now()], w.above.now.kind);
+}
+bool night() { return w.above.now.air.daylight < 0.3; }
+
+// Of lakes and seas: blue by day, dark at night, and always something of the sky.
+int water_color() {
+    weather.Atmosphere a = w.above.now.air;
+    return weather.mix(weather.mix(0x16305A, 0x34A2D0, a.daylight), a.horizon, 0.22);
+}
+
+test "each world has a sky" {
+    for (sets.Set s : sets.table()) {
+        weather.Climate c = climate_of(s);
+        assert(c.odds.len == 9);
+        assert(c.odds[int(first_kind(s))] > 0, s.name + " begins with weather that it can't have");
+        assert(c.closed == (s.haze != 0));
+    }
+}

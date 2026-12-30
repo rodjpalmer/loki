@@ -46,4 +46,4 @@ if errorlevel 1 (
 )
 
 echo built loki.exe and loki-tp.exe in bin  ^(SDL3 DLLs from %SDL%^)
-echo try:  bin\loki examples\loderunner\loderunner.loki
+echo try:  bin\loki apps\loderunner

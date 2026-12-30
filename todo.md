@@ -20,7 +20,7 @@ Size: S is a session, M a few, L many.
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
-The zero-asset game kit is done: `examples/platformer`, `examples/roguelike` and `examples/dungeon` have no image or sound files.
+The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
 
 ## Later: more for games
 
@@ -28,7 +28,7 @@ For everything in the kit:
 
 - One seed gives the same map, sprites and music on every run and system. Each part takes a sub-seed of its own: `procgen.sub(seed, "sprites")`.
 - Modules are `std:`, in Loki, and only get what a game needs. Measure hot loops, as the JIT skips functions that touch arrays, structs or objects, and move what is too slow into Odin. What makes images returns `texture.Image` and doesn't need SDL.
-- Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `examples/` already do.
+- Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
 - [ ] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
@@ -37,7 +37,7 @@ For everything in the kit:
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
-- [ ] Weather in saved games: save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are). `examples/daft` keeps only the hour.
+- [ ] Weather in saved games: save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are). `apps/daft` keeps only the hour.
 - [ ] Rain and snow that stay out from under roofs: `std:3d/sky` only knows `flakes`, so a game has to say when the player is inside.
 - [ ] `examples/csg/csg.loki` on `std:3d/world`, if it suits it.
 - [ ] `std:stage2d`: `camera2d`, `actions`, `mixer` and `scene` in one, if 2D games want what `std:3d/world` is for 3D.
@@ -98,7 +98,7 @@ In steps:
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
-- [ ] Move `std:saves` and the examples to assets and state. In a bundle `std:saves` is denied now, as it uses `files.save_dir()`.
+- [ ] Move the examples to assets and state. The apps are: `std:saves` uses the state in a bundle, and the folder of the studio elsewhere.
 - [ ] Open `.fenrir` files with a double click.
 
 Still open:
@@ -147,6 +147,25 @@ Running Loki apps beyond Windows, Linux, and macOS via **Odin (LLVM AOT via `lok
 - [ ] **Static SDL3 linking in `loki-tp`:** link `libSDL3.a` / `XCFramework` instead of loose DLLs and Windows `/DELAYLOAD`.
 - [ ] **Target-aware module filtering & storage shims in `loki-tp`:** exclude desktop-only modules (`loki:term`, `loki:asm`, `sys.exec`, desktop file dialogs) on mobile/console targets, and map `loki:app` `assets`/`state` to Android APK assets / iOS bundle & sandbox directories.
 - [ ] **Rollout order:** Android (`arm64` + NDK + Vulkan) → iOS (`arm64` + Metal/MSL + callbacks) → consoles under NDA (Xbox GDK → Switch → PS5).
+
+**Cross-compilation from Windows + WSL2:**
+
+Odin's LLVM backend emits code for all targets; the practical hurdle is the linker, C sysroot, and SDL3 libraries.
+
+| Target | Difficulty | Workflow |
+|---|---|---|
+| Windows (`amd64`) | Done | Native `build.bat` (MSVC + Odin's bundled SDL3 DLLs) |
+| Linux (`amd64`, incl. Steam Deck) | Easy | Build natively inside WSL2 Ubuntu via `./build.sh` (keep a separate clone on WSL ext4, not `/mnt/c/...`, for 5–10× faster Odin/LLVM builds; compile SDL3/image/ttf via CMake if apt lacks SDL3; WSLg runs GUI apps and `bench test`, with `lavapipe`/`dzn` for 3D smoke tests; headless works via `./build.sh -define:LOKI_SDL=false`) |
+| Android (`arm64`) | Medium | Works from Windows or WSL2 using the Android NDK (`arm64-v8a` sysroot + Clang linker); build SDL3/image/ttf once with CMake + NDK, compile Odin for `arm64`, wrap in a thin Gradle/APK shell |
+| Linux (`arm64`, e.g. Raspberry Pi) | Medium | `aarch64-linux-gnu` sysroot + cross-built SDL3 in WSL2, or an `arm64` Docker/QEMU container running `./build.sh` |
+| macOS (`arm64` / `amd64`) | Hard locally | Avoid `osxcross` SDK/framework friction; build on GitHub Actions `macos-latest` (`brew install odin sdl3 sdl3_image sdl3_ttf && ./build.sh`) |
+| iOS (`arm64`) | Not practical locally | Requires Xcode, Apple SDK frameworks, and code signing/provisioning — use macOS CI |
+
+- **`loki-tp` cross-build path:** `loki-tp -emit-odin` already outputs a single portable `.odin` file that can be compiled natively in WSL2, Docker, or CI without maintaining cross-linkers inside `loki-tp`.
+- **Linux SDL note:** `build.sh` links SDL3 eagerly (no Windows `/DELAYLOAD`), so full WSL2 builds need SDL3, SDL3_image, and SDL3_ttf installed first.
+- [ ] Verify Linux `amd64` build & `bench test` inside WSL2 Ubuntu (and document SDL3 source-build steps if needed).
+- [ ] Prototype an Android NDK (`arm64-v8a`) `loki-tp` + SDL3 Vulkan proof-of-concept build.
+- [ ] Add a GitHub Actions `macos-latest` workflow for macOS (and later iOS) builds.
 
 ## Tools
 
@@ -254,13 +273,13 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 #### Wave 5 — Opt-in value `struct` conversions (5 files)
 
-Zero callers in `examples/` or `std/` null-check or alias-mutate these, though external `== null` checks would become compile errors.
+Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these, though external `== null` checks would become compile errors.
 
 - [ ] `std/shiny.loki`: `class Named` → `struct Named` (saves ~100+ heap allocs per `all()`/`category()` call).
 - [ ] `std/3d/foliage.loki`: `class Spec`, `MeshData`, `Plant` → `struct` (prevents null-deref and accidental shared-preset mutation).
 - [ ] `std/3d/groundcover.loki`: `class Plant` → `struct Plant` (pure 9-field preset container).
 - [ ] `std/3d/world.loki`: `class Scene` → `struct Scene` (prevents null-deref on uninitialized `world.Scene`) + `heard?.stop()`.
-- [ ] `std/sprites.loki`: additive `struct Hsv { float h, s, v; }` + `Hsv hsv_of(int color)` used internally by `hue_turned` (leaving `to_hsv` intact for `examples/heist/heist.loki`).
+- [ ] `std/sprites.loki`: additive `struct Hsv { float h, s, v; }` + `Hsv hsv_of(int color)` used internally by `hue_turned` (leaving `to_hsv` intact for `apps/heist/heist.loki`).
 
 #### Already clean (do not churn) & design constraints
 
@@ -273,7 +292,7 @@ Zero callers in `examples/` or `std/` null-check or alias-mutate these, though e
 
 - Run affected `bench/tests/*.loki` suites with both JIT and `-no-jit`.
 - Add targeted unit tests for `sfx.varied` (constant-pitch `.Coin`), `saves.filled` (leading whitespace + nested struct defaults), and Wave 2 lazy `Iter<T>`/`TryIter<T>`/`try_pop`/POD-key paths.
-- Run `.\bin\loki.exe -check` across `examples/**/*.loki` to verify zero caller regressions.
+- Run `.\bin\loki.exe -check` across `apps/**/*.loki` and `examples/**/*.loki` to verify zero caller regressions.
 - Update `doc/API/std/*.md` for new public APIs added in Wave 2.
 - Spot-check `loki-tp` compilation on modules using `TryIter<T>`, `switch!`, and POD `struct Cell` map keys.
 

@@ -78,7 +78,7 @@ class View {
 
     void cell(int r, int x, int y, int fg, int bg) {
         area(x, y, cell_w, cell_h, bg);
-        if (r != 32) face.draw(char(rune(r)), x, y + round((cell_h - face.capital) / 2), fg);
+        if (r != 32) face.draw(char(rune(r)), x, y, fg);
     }
 }
 

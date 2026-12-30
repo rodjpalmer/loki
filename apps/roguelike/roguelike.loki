@@ -1,0 +1,643 @@
+// roguelike.loki - eight floors down to the crown. Every game has other floors, and you die once.
+//
+//   loki apps/roguelike/roguelike.loki [seed]
+//
+//   W A S D / arrows   walk, and hit who stands there      Space     wait; on stairs: go down
+//   1 2 3 4            potion, fire, blink, dagger         Tab / E   explore by itself
+//   Mouse              click: walk there                   M         map        P / Esc  pause
+//   and a gamepad: D-pad or stick, South waits, X Y B and the right shoulder are the bag,
+//   the left shoulder explores
+//
+// Nothing moves until you do. The game is saved when you leave, and gone when you die.
+// The rules are in rules.loki, the music in tunes.loki. There are no image or sound files.
+
+import "loki:audio";
+import "loki:math";
+import "loki:sys";
+import "std:2d/camera2d";
+import "std:2d/particles2d";
+import "std:2d/physics2d";
+import "std:2d/popups";
+import "std:actions";
+import "std:audio/mixer";
+import "std:audio/sfx";
+import "std:font";
+import "std:nav";
+import "std:procgen";
+import "std:saves";
+import "std:scene";
+import "std:sprites";
+import "std:tween";
+import "std:vec2";
+import "sdl:gamepad";
+import "sdl:textures";
+import "rules.loki";
+import "tunes.loki";
+
+const float SIZE = 16;
+const float VIEW = 240;         // how much of the world is seen, from top to bottom
+const float STEP = 0.12;        // seconds that a turn takes to be seen
+
+// --- pictures -------------------------------------------------------------------------------
+
+// For each mood of tunes.loki: rock, the front of a wall, its joints, floor, and what lies on it
+int[][] LOOKS = [
+    [0x2c2a40, 0x6a6480, 0x47425c, 0x57506a, 0x494260],
+    [0x2e2320, 0x7a5a44, 0x54392c, 0x60493a, 0x523d30],
+    [0x1a3036, 0x3f6e70, 0x2a4c52, 0x3a545a, 0x30474e],
+    [0x34161e, 0x8c3a40, 0x5c2430, 0x5a3a48, 0x4b2f3d],
+];
+// The places in the sheet. Of tiles there are TILES for each mood
+const int FLOOR = 0;            // four of them
+const int FRONT = 4;            // two
+const int ROCK = 6;
+const int CLOSED = 7;
+const int OPEN = 8;
+const int STAIRS = 9;
+const int TILES = 10;
+const int THINGS = 40;
+const int HERO = 49;            // two steps, and in white
+const int MONSTERS = 52;        // each, and in white
+
+int[] CLOTHES = [sprites.INK, 0x9aa4bc, 0xf2c8a0, 0x2f6fb8, 0x6c4630, 0xd8deea, 0xf2b632, 0xb03a48];
+string[] KNIGHT = [
+    "....11117...",
+    "...1111177..",
+    "...155511...",
+    "...100201...",
+    "...122221.5.",
+    "..3311133.5.",
+    ".33333333.5.",
+    ".63333336.5.",
+    ".2333333.262",
+    "..333333..4.",
+];
+string[][] LEGS = [["..44..44....", "..44..44...."], ["..44..44....", "......44...."]];
+
+sprites.Sprite[] tiles_of(int mood) {
+    int[] c = LOOKS[mood];
+    sprites.Sprite[] all = [];
+    for (int i = 0; i < 4; i++) {
+        math.Rng r = procgen.dice(mood * 10 + i, "floor");
+        sprites.Sprite s = sprites.blank(16, 16);
+        s.box(0, 0, 16, 16, c[3]);
+        if (mood == 0 || mood == 3) { s.box(0, 15, 16, 1, c[4]); s.box(i * 5 % 16, 0, 1, 16, c[4]); s.box(0, 7, 16, 1, c[4]); }
+        for (int n = 0; n < 5; n++) { int x = r.next_int(0, 13); int y = r.next_int(0, 14); s.box(x, y, r.next_int(1, 3), 1, n % 2 == 0 ? c[4] : sprites.tone(c[3], 0.12)); }
+        all.push(s);
+    }
+    for (int i = 0; i < 2; i++) {
+        math.Rng r = procgen.dice(mood * 10 + i, "front");
+        sprites.Sprite s = sprites.blank(16, 16);
+        s.box(0, 0, 16, 16, c[1]);
+        s.box(0, 0, 16, 3, sprites.tone(c[1], 0.25));
+        if (mood == 0 || mood == 3) for (int row = 0; row < 3; row++) { s.box(0, 3 + row * 4, 16, 1, c[2]); for (int x = row % 2 * 4 + i * 2; x < 16; x += 8) s.box(x, 3 + row * 4, 1, 4, c[2]); }
+        else for (int n = 0; n < 9; n++) { int x = r.next_int(0, 13); int y = r.next_int(3, 12); s.box(x, y, r.next_int(2, 4), 1, n % 3 == 0 ? sprites.tone(c[1], 0.15) : c[2]); }
+        s.box(0, 14, 16, 2, sprites.tone(c[2], -0.4));
+        all.push(s);
+    }
+    sprites.Sprite rock = sprites.blank(16, 16);
+    rock.box(0, 0, 16, 16, c[0]);
+    all.push(rock);
+    sprites.Sprite door = sprites.blank(16, 16);
+    door.box(0, 0, 16, 16, c[2]);
+    door.box(2, 1, 12, 15, 0x8a5a34);
+    for (int x : [5, 10]) door.box(x, 1, 1, 15, 0x5e3a20);
+    door.box(2, 4, 12, 1, 0x50545e); door.box(2, 11, 12, 1, 0x50545e); door.box(11, 8, 2, 2, 0xf2b632);
+    all.push(door);
+    sprites.Sprite gone = sprites.blank(16, 16);
+    gone.box(0, 0, 16, 16, sprites.tone(c[3], -0.25));
+    gone.box(0, 0, 2, 16, 0x5e3a20); gone.box(14, 0, 2, 16, 0x5e3a20);
+    all.push(gone);
+    sprites.Sprite down = sprites.blank(16, 16);
+    down.box(0, 0, 16, 16, sprites.tone(c[2], -0.4));
+    for (int i = 0; i < 5; i++) down.box(2, 1 + i * 3, 12, 2, sprites.tone(0xc8c0b0, -0.17 * i));
+    all.push(down);
+    return all;
+}
+
+struct Face { sprites.Monster kind; int seed, size; }
+Face[] FACES = [Face{.Crawler, 47, 14}, Face{.Flyer, 9, 14}, Face{.Blob, 6, 14}, Face{.Walker, 16, 16}, Face{.Crawler, 15, 16}, Face{.Walker, 0, 22}, Face{.Ghost, 23, 18}, Face{.Walker, 31, 28}];
+
+bool! paint() {
+    sprites.Sprite[] all = [];
+    for (int mood = 0; mood < 4; mood++) for (sprites.Sprite s : tiles_of(mood)) all.push(s);
+    for (sprites.Item i : [sprites.Item.Potion, .Scroll, .Scroll, .Sword, .Sword, .Shield, .Heart, .Coin, .Ring]) all.push(sprites.item(i, 0, 12));
+    all[THINGS + 2] = sprites.item(.Scroll, 3, 12).dyed(0.5);
+    all[THINGS + 3] = sprites.item(.Sword, 0, 10);
+    all[THINGS + 4] = sprites.item(.Sword, 4, 16);
+    all[THINGS + int(rules.Thing.Crown)] = sprites.text(["6...6...6", "66.666.66", "666666666", "676636676", "666666666"], CLOTHES).shaded().outlined();
+    for (string[] legs : LEGS) {
+        string[] rows = [r for r in KNIGHT];
+        for (string r : legs) rows.push(r);
+        all.push(sprites.text(rows, CLOTHES).shaded(0.2).outlined());
+    }
+    all.push(all[HERO].silhouette());
+    for (Face f : FACES) { sprites.Sprite s = sprites.monster_of(f.kind, f.seed, f.size); all.push(s); all.push(s.silhouette()); }
+    sprites.Sheet s = sprites.sheet(all);
+    parts = s.parts;
+    pictures = try textures.of(s.image);
+    smooth_texture(pictures, false);
+    return true;
+}
+
+// --- the state ------------------------------------------------------------------------------
+
+enum Place { Title, Game, Pause, Over }
+enum Auto { None, Explore, Travel }
+struct Kept { int music, sound; }
+struct Bolt { vec2.Vec2 from, to; float age; int color; }
+
+Event ev = {};
+actions.Map does;
+scene.Stage<Place> stage;
+scene.Menu menu;
+rules.Game g;
+bool playing = false;           // g is a game, not only what the title shows
+int seed_wanted = 0;            // from the command line
+Auto pilot = .None;
+procgen.Spot goal;              // of Travel
+bool let_go = false;            // something new is here: a key that is still held doesn't count
+bool left = false;              // which way the hero looks
+float age = 1;                  // seconds since the last turn
+float clock;
+string[] said = [];             // the last lines of the log
+float said_at;
+Bolt[] bolts = [];
+sprites.Part[] parts = [];
+Texture pictures;
+camera2d.Camera cam;
+camera2d.View v;
+particles2d.Particles fx;
+popups.Popups pops;
+tween.Flash ouch;
+tween.Spring health;
+map[int]float white;            // places that flash, by cell
+bool show_map = true;
+font.Face small;
+font.Face tiny;
+font.Face large;
+Kept kept;
+saves.Store store;
+saves.Scores best;
+int place = -1;                 // of the last game among the best
+bool leaving = false;
+
+bool! init() {
+    try window_open("The Crown Below", 1280, 720);
+    does = actions.map_of();
+    does.axis("x", [.A, .Left], [.D, .Right]);
+    does.button("x", .Left, -1);
+    does.button("x", .Right);
+    does.stick("x", .LeftX);
+    does.axis("y", [.W, .Up], [.S, .Down]);
+    does.button("y", .Up, -1);
+    does.button("y", .Down);
+    does.stick("y", .LeftY);
+    does.keys("wait", [.Space, .Return]);
+    does.button("wait", .South);
+    does.keys("explore", [.Tab, .E]);
+    does.button("explore", .LeftShoulder);
+    does.mouse_button("go", 1);
+    does.keys("map", [.M]);
+    does.button("map", .Back);
+    does.keys("pause", [.P, .Escape]);
+    does.button("pause", .Start);
+    does.keys("bag0", [.Num1]); does.button("bag0", .West);
+    does.keys("bag1", [.Num2]); does.button("bag1", .North);
+    does.keys("bag2", [.Num3]); does.button("bag2", .East);
+    does.keys("bag3", [.Num4, .F]); does.button("bag3", .RightShoulder);
+    try paint();
+    mixer.init();
+    sfx.init();
+    font.Look bold = font.look() with { weight = 0.14, outline = 2, outline_color = 0x14101e, shadow = 1.5 };
+    small = font.face(24, bold);
+    tiny = font.face(18, bold);
+    large = font.face(72, bold with { outline = 4, shadow = 5 }, "The Crown BelowPausedYou diedis yours");
+    fx = particles2d.particles();
+    fx.effect(.Splat).paint([0xff8080, 0xc02c40]);
+    pops = popups.popups();
+    pops.face = small;
+    ouch = tween.flash();
+    health = tween.spring(1, 4, 0.7);
+    store = saves.store("Loki", "Crown");
+    kept = store.load("settings", Kept{.music = 8, .sound = 8});
+    best = store.load("best", saves.scores(5));
+    if (sys.args().len > 0) seed_wanted = parse_int(sys.args()[0]) catch 0;
+    volumes();
+    stage = scene.stage<Place>(.Title, .Iris);
+    stage.color = 0x14101e;
+    if (stage.update(0)) enter();
+    return true;
+}
+
+void volumes() {
+    audio.fade_track(mixer.MUSIC, kept.music / 8.0, 0.1);
+    for (int bus : [mixer.SFX, mixer.LOUD, mixer.UI]) audio.channel_volume(bus, kept.sound / 8.0);
+}
+
+// --- places and menus -----------------------------------------------------------------------
+
+void enter() {
+    menu = scene.menu(small);
+    switch (stage.now) {
+        case .Title:
+            playing = false;
+            g = rules.game(rand_int(1, 999999));        // something to look at
+            tunes.play(1, g.seed);
+            if (store.has("game")) menu.add("on", "Go on");
+            menu.add("new", "New game");
+            settings();
+            menu.add("quit", "Quit");
+        case .Game:
+            tunes.play(g.floor, g.seed);
+        case .Over:
+            menu.add("new", "Try again");
+            menu.add("title", "To the title");
+            if (g.won) { tunes.play(1, g.seed); sfx.play(.Win); }
+    }
+    arrive();
+}
+void arrive() {
+    fx.clear(); pops.clear(); bolts = []; white.clear();
+    pilot = .None; let_go = false; age = 1;
+    cam = camera2d.top_down(VIEW);
+    cam.bounds = physics2d.box(-24, -40, g.level.w * SIZE + 48, g.level.h * SIZE + 88);
+    cam.update(middle(g.hero.at), vec2.zero(), 0);
+}
+void settings() {
+    menu.range("music", "Music", kept.music, 0, 10);
+    menu.range("sound", "Sound", kept.sound, 0, 10);
+}
+void pause() {
+    stage.open(.Pause);
+    menu = scene.menu(small);
+    menu.add("back", "Continue");
+    settings();
+    menu.add("title", "Save and leave");
+    menu.open();
+    sfx.play(.Blip);
+}
+void keep() { if (playing && !g.dead && !g.won) store.save("game", g.saved()); }
+
+void choose(float dt) {
+    string what = menu.update(dt);
+    if (stage.now == .Pause && does.pressed("pause")) what = "back";
+    if (menu.moved) sfx.play(.Blip);
+    if (what == "" || what == "back" && stage.now != .Pause) return;
+    sfx.play(.Confirm);
+    switch (what) {
+        case "new":
+            g = rules.game(seed_wanted > 0 ? seed_wanted : rand_int(1, 999999));
+            seed_wanted = 0;
+            start();
+        case "on":
+            rules.Saved s = store.load("game", rules.Saved{});
+            if (s.floor < 1) { store.remove("game"); stage.go(.Title); return; }     // it can't be read
+            g = rules.Game{};
+            g.restore(s);
+            start();
+        case "title": keep(); stage.go(.Title);
+        case "quit":  leaving = true;
+        case "back":  stage.close(); let_go = true;
+        case "music", "sound":
+            kept.music = menu.value("music"); kept.sound = menu.value("sound");
+            volumes();
+            store.save("settings", kept);
+    }
+}
+void start() {
+    playing = true;
+    said = [];
+    for (rules.News n : g.news) say(n.text);
+    stage.go(.Game);
+}
+void say(string s) {
+    if (s == "") return;
+    said.push(s);
+    if (said.len > 5) said.remove(0);
+    said_at = clock;
+}
+
+// --- 60 times a second ----------------------------------------------------------------------
+
+void tick() {
+    float dt = 1.0 / 60;
+    does.update(dt);
+    if (stage.update(dt)) enter();
+    mixer.set_paused(stage.now == .Pause);
+    mixer.muffle(mixer.MUSIC, stage.now == .Over && g.dead ? 0.7 : 0.0);
+    mixer.update(dt);
+    if (stage.now != .Pause) {
+        clock += dt;
+        age += dt;
+        fx.update(dt);
+        for (int i = bolts.len - 1; i >= 0; i--) { bolts[i].age += dt; if (bolts[i].age > 0.14) bolts.remove(i); }
+        cam.update(stage.now == .Title ? stroll() : where(g.hero.was, g.hero.at, g.hero.lunge), vec2.zero(), dt);
+    }
+    if (stage.leaving) return;
+    if (stage.now == .Game) play(); else choose(dt);
+}
+vec2.Vec2 stroll() { return vec2.of(g.level.w * SIZE * (0.5 + 0.35 * sin(clock * 0.07)), g.level.h * SIZE * (0.5 + 0.3 * cos(clock * 0.09))); }
+
+void play() {
+    if (does.pressed("pause")) { pause(); return; }
+    if (does.pressed("map")) show_map = !show_map;
+    if (g.dead || g.won) { if (age > 1.2) end(); return; }
+    float x = does.value("x");
+    float y = does.value("y");
+    bool held = abs(x) > 0.5 || abs(y) > 0.5;
+    if (!held) let_go = false;
+    if (held || does.pressed("wait")) pilot = .None;
+    if (does.pressed("explore")) { if (g.danger()) say("Not while somebody watches."); else pilot = .Explore; }
+    if (does.pressed("go")) { goal = spot_of(v.to_world(vec2.of(mouse_x(), mouse_y()))); if (g.eyes.knows(goal)) pilot = .Travel; }
+    for (int i = 0; i < rules.BAG; i++) if (does.pressed(format("bag{}", i))) { turn(rules.Want{.what = .Use, .slot = i}); return; }
+    if (does.pressed("wait")) {
+        bool stairs = g.level.cell(g.hero.at.x, g.hero.at.y) == rules.STAIRS;
+        turn(rules.Want{.what = stairs ? rules.Do.Descend : rules.Do.Wait});
+        return;
+    }
+    if (age < STEP) return;
+    if (held && !let_go) {
+        // a tap is one step; after a moment it goes on
+        bool fresh = does.pressed("x") || does.pressed("y") || does.take("x", STEP) || does.take("y", STEP);
+        if (!fresh && max(does.held("x"), does.held("y")) < 0.2) return;
+        turn(abs(x) > abs(y) ? rules.Want{.what = .Step, .x = int(sign(x))} : rules.Want{.what = .Step, .y = int(sign(y))});
+        return;
+    }
+    procgen.Spot to = g.hero.at;
+    if (pilot == .Explore) to = g.explore();
+    if (pilot == .Travel) { procgen.Spot[] way = g.ground.route(g.hero.at, goal); if (way.len > 0) to = way[0]; }
+    if (to == g.hero.at) { pilot = .None; return; }
+    turn(rules.Want{.what = .Step, .x = to.x - g.hero.at.x, .y = to.y - g.hero.at.y});
+    if (g.danger() || pilot == .Explore && g.explore() == g.hero.at) pilot = .None;
+}
+
+void turn(rules.Want want) {
+    int floor = g.floor;
+    bool watched = g.danger();
+    if (want.what == .Step && want.x != 0) left = want.x < 0;
+    if (g.act(want)) age = 0;
+    if (g.floor != floor) { tunes.play(g.floor, g.seed); arrive(); keep(); }
+    if (g.danger() && !watched) let_go = true;
+    for (rules.News n : g.news) show(n);
+}
+
+void end() {
+    store.remove("game");
+    place = best.add(g.score(), g.won ? "with the crown" : format("floor {}, {}", g.floor, g.killer));
+    if (place >= 0) store.save("best", best);
+    stage.go(.Over);
+}
+
+void show(rules.News n) {
+    say(n.text);
+    vec2.Vec2 at = middle(n.at);
+    vec2.Vec2 above = vec2.of(at.x, at.y - 9);
+    switch (n.what) {
+        case .Stepped: sfx.play(.Footstep, 0.5);
+        case .Struck:
+            sfx.play_at(.Hit, at, v);
+            fx.burst(.Splat, at, 0.6);
+            pops.add(string(n.n), above, 0xffffff);
+            white[n.at.y * g.level.w + n.at.x] = clock;
+        case .Missed:  sfx.play_at(.Whoosh, at, v, 0.6); pops.add("miss", above, 0xa0a8c0, 6);
+        case .Hurt:
+            sfx.play(.Hurt);
+            ouch.hit();
+            health.kick(-0.4);
+            cam.hit(clamp(n.n / 20.0, 0.25, 0.8));
+            pops.add(format("-{}", n.n), above, 0xff6060);
+            fx.burst(.Splat, at);
+        case .Killed:  sfx.play_at(.Explosion, at, v, n.n == int(rules.Kind.Dragon) ? 1.0 : 0.45); fx.burst(.Smoke, at); fx.burst(.Ring, at); cam.hit(0.3);
+        case .Woke:    pops.add("!", above, 0xffe26e, 12);
+        case .Split:   fx.burst(.Splash, at);
+        case .Took:
+            bool good = n.n >= int(rules.Thing.Sword) && n.n <= int(rules.Thing.Heart);
+            sfx.play(n.n == int(rules.Thing.Gold) ? sfx.Kind.Coin : good ? sfx.Kind.PowerUp : sfx.Kind.Confirm);
+            fx.burst(good ? particles2d.Kind.Magic : particles2d.Kind.Glitter, at);
+        case .Opened:  sfx.play_at(.Land, at, v);
+        case .Down:    sfx.play(.Whoosh);
+        case .Threw:   sfx.play(.Whoosh); bolts.push(Bolt{middle(n.from), at, 0, 0xe0e6f0});
+        case .Spat:
+            bool fire = n.n == int(rules.Kind.Dragon);
+            sfx.play_at(fire ? sfx.Kind.Explosion : sfx.Kind.Laser, middle(n.from), v, 0.5);
+            bolts.push(Bolt{middle(n.from), at, 0, fire ? 0xff8030 : 0xd860ff});
+            if (fire) fx.burst(.Fire, at, 2);
+        case .Burned:
+            sfx.play(.Explosion);
+            cam.hit(0.6);
+            for (int i : g.eyes.lit) if (g.level.cells[i] != procgen.WALL && rand() < 0.5) fx.burst(.Fire, middle(procgen.Spot{i % g.level.w, i / g.level.w}), 0.5);
+        case .Blinked: sfx.play(.PowerUp); fx.burst(.Magic, middle(n.from), 2); fx.burst(.Magic, at, 2);
+        case .Healed:  sfx.play(.Heal); fx.burst(.Magic, at); pops.add(format("+{}", n.n), above, 0x78f0a0); health.kick(0.4);
+        case .Grew:    sfx.play(.PowerUp); fx.burst(.Confetti, at); pops.add(format("Level {}", n.n), above, 0xffe26e, 10);
+        case .Died:    sfx.play(.Lose); fx.burst(.Smoke, at, 2); fx.burst(.Splat, at, 2);
+        case .Won:     sfx.play(.Win); fx.burst(.Confetti, at, 3);
+        case .Cannot:  if (n.text != "") sfx.play(.Deny);
+    }
+}
+
+// --- each frame -----------------------------------------------------------------------------
+
+vec2.Vec2 middle(procgen.Spot s) { return vec2.of((s.x + 0.5) * SIZE, (s.y + 0.5) * SIZE); }
+procgen.Spot spot_of(vec2.Vec2 p) { return procgen.Spot{int(floor(p.x / SIZE)), int(floor(p.y / SIZE))}; }
+// On its way from one cell to the next, or halfway to who it hits
+vec2.Vec2 where(procgen.Spot was, procgen.Spot at, procgen.Spot lunge) {
+    float t = clamp(age / STEP, 0, 1);
+    float out = sin(t * PI) * 7;
+    return vec2.lerp(middle(was), middle(at), t).add(vec2.of(lunge.x * out, lunge.y * out));
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        does.event(ev);
+        if (ev.type == .Quit) { keep(); return false; }
+    }
+    if (leaving) return false;
+    if (stage.now != .Pause) { pops.update(dt); ouch.update(dt); health.update(dt); }
+    v = cam.begin(window_width(), window_height(), stage.now == .Pause ? 1.0 : tick_alpha());
+    set_color(10, 8, 16, 255);
+    clear();
+    bool all = stage.now == .Title;             // the title shows a whole floor
+    draw_floor(all);
+    draw_who(all);
+    fx.draw(v, tick_alpha());
+    pops.draw(v);
+    if (!all && stage.now != .Over) draw_front();
+    if (stage.now != .Game) draw_menu();
+    stage.eye = vec2.of(0.5, 0.5);
+    stage.draw();
+    present();
+    return true;
+}
+
+// How bright a cell is: a torch that flickers, and dim what is only remembered
+float light(procgen.Spot s, bool all) {
+    if (all) return 0.75;
+    if (!g.eyes.sees(s)) return g.eyes.knows(s) ? 0.3 : 0.0;
+    vec2.Vec2 me = where(g.hero.was, g.hero.at, procgen.Spot{0, 0});
+    return clamp(1.25 - vec2.distance(me, middle(s)) / SIZE / (rules.SIGHT + 2 + sin(clock * 9) * 0.15 + sin(clock * 23) * 0.1), 0.35, 1.1);
+}
+void tint(float bright, bool warm) {
+    tint_texture(pictures, imin(int(255 * bright), 255), imin(int((warm ? 236 : 245) * bright), 255), imin(int((warm ? 205 : 255) * bright), 255), 255);
+}
+void picture(int i, float x, float y, bool left = false, float wide = 1, float tall = 1) {      // by its middle and its foot
+    sprites.Part p = parts[i];
+    physics2d.Box b = v.box(physics2d.box(x - p.w * wide / 2, y - p.h * tall, p.w * wide, p.h * tall));
+    draw_texture_ex(pictures, p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h, 0, left);
+}
+
+void draw_floor(bool all) {
+    int mood = int(tunes.mood_of(g.floor)) * TILES;
+    physics2d.Box seen = v.seen();
+    for (int y = imax(int(seen.y / SIZE) - 1, 0); y <= imin(int(seen.bottom() / SIZE), g.level.h - 1); y++)
+        for (int x = imax(int(seen.x / SIZE) - 1, 0); x <= imin(int(seen.right() / SIZE), g.level.w - 1); x++) {
+            procgen.Spot s = procgen.Spot{x, y};
+            float bright = light(s, all);
+            if (bright <= 0) continue;
+            int n = (x * 7919 + y * 104729) % 97;
+            int c = g.level.cell(x, y);
+            int i = FLOOR + (n < 60 ? 0 : n % 4);
+            if (c == procgen.WALL) i = g.level.open(x, y + 1) ? FRONT + n % 2 : ROCK;
+            else if (c == procgen.DOOR) i = CLOSED;
+            else if (c == rules.OPEN_DOOR) i = OPEN;
+            else if (c == rules.STAIRS) i = STAIRS;
+            tint(bright, g.eyes.sees(s));
+            sprites.Part p = parts[mood + i];
+            physics2d.Box b = v.box(physics2d.box(x * SIZE, y * SIZE, SIZE, SIZE));
+            draw_texture_ex(pictures, p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h, 0, false);
+        }
+    for (rules.Lying l : g.lying) {
+        float bright = light(l.at, all);
+        if (bright <= 0) continue;
+        tint(bright, false);
+        picture(THINGS + int(l.what), middle(l.at).x, middle(l.at).y + 6 + (g.eyes.sees(l.at) ? sin(clock * 3 + l.at.x) : 0.0));
+    }
+}
+
+void draw_who(bool all) {
+    for (rules.Monster m : g.monsters) {
+        if (!all && !g.eyes.sees(m.at)) continue;
+        tint(max(light(m.at, all), 0.6), false);
+        vec2.Vec2 p = where(m.was, m.at, m.lunge);
+        bool hit = clock - white.get(m.at.y * g.level.w + m.at.x, -9) < 0.1;
+        float breath = 1 + sin(clock * (m.awake ? 6.0 : 2.0) + m.at.x) * (m.awake ? 0.05 : 0.03);
+        float up = m.kind == .Bat || m.kind == .Ghost ? 3 + sin(clock * 5 + m.at.y) * 1.5 : 0.0;
+        picture(MONSTERS + int(m.kind) * 2 + (hit ? 1 : 0), p.x, p.y + 7 - up, g.hero.at.x < m.at.x, 2 - breath, m.awake ? breath : breath * 0.85);
+        if (!m.awake && sin(clock * 2 + m.at.x) > 0.3) { vec2.Vec2 z = v.to_screen(vec2.of(p.x + 6, p.y - 8)); tiny.draw("z", z.x, z.y - 5, 0xb0c0ff); }
+        int most = rules.BREEDS[int(m.kind)].hp;
+        if (m.hp < most) bar(p.x - 7, p.y - 11, 14, float(m.hp) / most);
+    }
+    if (!all && !g.dead) {
+        tint(1, true);
+        vec2.Vec2 p = where(g.hero.was, g.hero.at, g.hero.lunge);
+        bool walks = age < STEP && g.hero.was != g.hero.at;
+        picture(ouch.on() ? HERO + 2 : HERO + (walks ? 1 : 0), p.x, p.y + 7 - (walks ? sin(age / STEP * PI) * 2 : 0.0), left);
+    }
+    tint(1, false);
+    tint_texture(pictures, 255, 255, 255, 255);
+    for (Bolt b : bolts) {
+        vec2.Vec2 p = v.to_screen(vec2.lerp(b.from, b.to, b.age / 0.14));
+        set_color(b.color >> 16 & 255, b.color >> 8 & 255, b.color & 255, 255);
+        fill_circle(p.x, p.y, 2.5 * v.scale);
+    }
+}
+void bar(float x, float y, float wide, float part) {
+    physics2d.Box b = v.box(physics2d.box(x, y, wide, 2));
+    set_color(20, 10, 20, 220);
+    fill_rect(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
+    set_color(230, 70, 70, 255);
+    fill_rect(b.x, b.y, b.w * part, b.h);
+}
+
+// --- in front of it all -----------------------------------------------------------------------
+
+void icon(int thing, float x, float y, float big) {
+    sprites.Part p = parts[THINGS + thing];
+    draw_texture_ex(pictures, p.x, p.y, p.w, p.h, x - p.w * big / 2, y - p.h * big / 2, p.w * big, p.h * big, 0, false);
+}
+
+void draw_front() {
+    float w = window_width();
+    float h = window_height();
+    rules.Hero me = g.hero;
+    float part = float(me.hp) / me.most;
+    set_color(14, 10, 24, 200);
+    fill_rect(12, 12, 244, 28);
+    set_color(part < 0.3 ? 240 : 200, part < 0.3 && sin(clock * 8) > 0 ? 110 : 50, 60, 255);
+    fill_rect(14, 14, 240 * part, 24);
+    small.center(format("{} / {}", me.hp, me.most), 134, 26 - small.line / 2 * health.value, 0xffffff, 1, health.value);
+    set_color(240, 200, 80, 255);
+    fill_rect(14, 42, 240.0 * me.xp / g.needed(me.level), 4);
+    tiny.draw(format("Level {}   Sword {}   Shield {}", me.level, me.power, me.armor), 14, 47, 0xc8d0e8);
+    small.right(format("Floor {}", g.floor), w - 16, 5);
+    small.right(format("{} gold", me.gold), w - 16, 33, 0xffe26e);
+
+    // the bag, with its keys
+    for (int i = 0; i < rules.BAG; i++) {
+        float x = w - 42 - (rules.BAG - 1 - i) * 66;
+        set_color(14, 10, 24, 190);
+        fill_rect(x - 30, h - 70, 60, 58);
+        int a = me.bag[i] > 0 ? 255 : 60;
+        tint_texture(pictures, a, a, a, 255);
+        icon(i, x, h - 42, 3);
+        tiny.draw(key_of(i), x - 26, h - 75, 0x9098b0);
+        if (me.bag[i] > 0) tiny.right(string(me.bag[i]), x + 26, h - 39);
+    }
+    tint_texture(pictures, 255, 255, 255, 255);
+
+    float old = clamp(1.6 - (clock - said_at) / 6, 0.45, 1);
+    for (int i, string s : said) tiny.draw(s, 14, h - 19 - (said.len - i) * 22, 0xe8ecf8, i == said.len - 1 ? old : old * 0.6);
+    if (show_map) draw_map(w - 16 - g.level.w * 4, 74);
+    if (stage.now == .Game && g.level.cell(me.at.x, me.at.y) == rules.STAIRS) small.center(format("{}: down", does.label("wait")), w / 2, h - 115, 0xffe26e);
+}
+
+void draw_map(float left, float top) {
+    set_color(14, 10, 24, 150);
+    fill_rect(left - 4, top - 4, g.level.w * 4 + 8, g.level.h * 4 + 8);
+    for (int i = 0; i < g.level.cells.len; i++) {
+        if (!g.eyes.known[i] || g.level.cells[i] == procgen.WALL) continue;
+        int c = g.level.cells[i];
+        if (c == rules.STAIRS) set_color(255, 226, 110, 255);
+        else if (g.eyes.now[i]) set_color(150, 150, 180, 230); else set_color(90, 88, 116, 200);
+        fill_rect(left + i % g.level.w * 4, top + i / g.level.w * 4, 4, 4);
+    }
+    set_color(120, 220, 255, 255);
+    for (rules.Lying l : g.lying) if (g.eyes.knows(l.at)) fill_rect(left + l.at.x * 4, top + l.at.y * 4, 4, 4);
+    set_color(255, 80, 80, 255);
+    for (rules.Monster m : g.monsters) if (g.eyes.sees(m.at)) fill_rect(left + m.at.x * 4, top + m.at.y * 4, 4, 4);
+    set_color(255, 255, 255, 255);
+    fill_rect(left + g.hero.at.x * 4 - 1, top + g.hero.at.y * 4 - 1, 6, 6);
+}
+
+void draw_menu() {
+    float w = window_width();
+    float h = window_height();
+    float mid = w / 2;
+    set_color(12, 8, 22, stage.now == .Title ? 130 : 185);
+    fill_rect(0, 0, w, h);
+    switch (stage.now) {
+        case .Title:
+            large.center("The Crown Below", mid, h * 0.16 + sin(clock * 1.4) * 5 - 22, 0xffe26e);
+            icon(int(rules.Thing.Crown), mid, h * 0.11, 5);
+            scores(mid, h * 0.42 + menu.height() + 24);
+        case .Pause:
+            large.center("Paused", mid, h * 0.16 - 22);
+            tiny.center(format("Seed {}", g.seed), mid, h - 45, 0x9098b0);
+        case .Over:
+            large.center(g.won ? "The Crown is yours" : "You died", mid, h * 0.12 - 22, g.won ? 0xffe26e : 0xff7070);
+            small.center(g.won ? format("{} turns, {} dead monsters, {} gold", g.turn, g.hero.kills, g.hero.gold)
+                               : format("on floor {}, by {} {}, after {} turns", g.floor, g.killer == "ogre" ? "an" : "a", g.killer, g.turn), mid, h * 0.27 - 7, 0xe8ecf8);
+            small.center(format("{} points.  Seed {}", g.score(), g.seed), mid, h * 0.27 + 25, 0xb0c0e0);
+            scores(mid, h * 0.42 + menu.height() + 24);
+    }
+    menu.draw(mid, h * 0.42 - 9);
+}
+void scores(float mid, float top) {
+    for (int i, saves.Score s : best.all)
+        tiny.center(format("{}.  {:.0f}   {}", i + 1, s.value, s.name), mid, top + i * 26 - 5, stage.now == .Over && i == place ? 0xffe26e : 0x9aa4c4);
+}
+// "1" for Num1, but "West" on a gamepad
+string key_of(int slot) {
+    string s = does.label(format("bag{}", slot));
+    return str_find(s, "Num") == 0 ? s[3:] : s;
+}

@@ -28,6 +28,8 @@ import "std:3d/player3d";
 import "std:3d/groundcover";
 import "std:3d/water";
 
+Font letters = builtin_font();
+
 const float WATER = -0.7;
 const vec3.Vec3 LAKE = {-24, 0, 2};
 const string[] MODELS = ["", "first person", "third person", "flying", "racing"];
@@ -335,8 +337,7 @@ void draw_plane() {
 }
 
 void bar(string name, float x, float share, int r, int g, int b) {
-    set_color(255, 255, 255, 255);
-    draw_text(name, x, 74);
+    letters.draw(name, x, 72);
     set_color(12, 14, 22, 190);
     fill_rect(x + 74, 74, 110, 9);
     set_color(r, g, b, 255);
@@ -346,8 +347,7 @@ void bar(string name, float x, float share, int r, int g, int b) {
 void hud() {
     set_color(12, 14, 22, 190);
     fill_rect(12, 12, 800, 80);
-    set_color(255, 255, 255, 255);
-    draw_text(MODELS[model] + ": " + settings_name(), 24, 20);
+    letters.draw(MODELS[model] + ": " + settings_name(), 24, 18);
     string how = "";
     switch (model) {
         case 3: how = format("{:.0f} m/s, {:.0f} m high{}{}", plane.speed, plane.pos.y, plane.stalling ? ", stalling" : "", plane.hovering ? ", hovering" : "");
@@ -361,12 +361,10 @@ void hud() {
             bar("energy", 24, hero.energy, 255, 190, 80);
             bar("air", 220, hero.air, 120, 200, 255);
     }
-    draw_text(how, 440, 20);
-    set_color(170, 200, 230, 255);
-    draw_text(KEYS[model], 24, 38);
-    draw_text("1-4 model   B basic, full, extra   R restart   V plants   N snow   M rain   click: mouse", 24, 55);
-    set_color(255, 226, 150, int(255 * clamp(3 - log_age, 0, 1)));
-    for (int i = 0; i < log.len; i++) draw_text(log[i], 24, 106 + i * 16);
+    letters.draw(how, 440, 18);
+    letters.draw(KEYS[model], 24, 36, 0xAAC8E6);
+    letters.draw("1-4 model   B basic, full, extra   R restart   V plants   N snow   M rain   click: mouse", 24, 53, 0xAAC8E6);
+    for (int i = 0; i < log.len; i++) letters.draw(log[i], 24, 104 + i * 16, 0xFFE296, clamp(3 - log_age, 0, 1));
 }
 
 bool frame(float dt) {

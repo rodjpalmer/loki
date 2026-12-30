@@ -1,0 +1,102 @@
+// apps/noise_fly/meadow.loki
+// What grows on natural land, low on the ground: grass, reeds and flowers, or what there is
+// of that kind at the bottom of the sea and under a purple sky. All of it is std:3d/groundcover,
+// larger and further apart than in a game on foot.
+
+import "loki:math";
+import "std:vec3";
+import "std:3d/groundcover";
+import "terrain";
+
+groundcover.Cover cover;
+terrain.TerrainConfig land;
+string grown = "none";
+bool   dry = false;         // no water: the floor of the valleys, where that would be, is land too
+
+// The land at a place, remembered: how dense it grows and how high it stands ask for the same.
+float last_x = 0.0; float last_z = 0.0; float last_y = 0.0;
+bool  known = false;
+float height(float x, float z) {
+    float y = terrain.terrain_height(x, z, land);
+    return dry ? max(y, land.water_level) : y;
+}
+float ground(float x, float z) {
+    if (known && x == last_x && z == last_z) return last_y;
+    last_x = x; last_z = z; known = true;
+    last_y = height(x, z);
+    return last_y;
+}
+
+// From `low` to `high` metres over the water, in patches, and not on steep ground.
+groundcover.Field on(float low, float high, float metres, float amount, int seed = 1) {
+    groundcover.Field patch = groundcover.patches(metres, amount, seed);
+    return (x, z) => {
+        float d = patch(x, z);
+        if (d <= 0.02) return 0.0;
+        float slope_x = height(x + 1.5, z);
+        float slope_z = height(x, z + 1.5);
+        float y = ground(x, z);
+        float over = y - land.water_level;
+        if (over < low || over > high) return 0.0;
+        return d * (1.0 - math.smoothstep(1.8, 3.2, abs(slope_x - y) + abs(slope_z - y)));
+    };
+}
+
+void add(groundcover.Plant p, float times, float each, groundcover.Field where) {
+    cover.add(p with { small = p.small * times, big = p.big * times, each = each, fade = 105.0, sink = 0.15 }, where);
+}
+
+// `name`: the land of sets.loki, or "" for the world's own.
+void plant(string name, terrain.TerrainConfig cfg) {
+    if (cover != null) cover.free();
+    cover = null;
+    known = false;
+    land = cfg;
+    grown = name;
+    dry = name == "scrubland" || name == "desert";
+    if (cfg.theme != terrain.THEME_NATURAL) return;
+    cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
+    switch (name) {
+        case "", "forest":
+            add(groundcover.grass(), 2.3, 0.8, on(0.5, 26.0, 60.0, 0.95));
+            add(groundcover.flowers(), 3.0, 0.12, on(1.0, 20.0, 30.0, 0.4, 5));
+            add(groundcover.reeds(), 1.3, 0.3, on(-0.9, 0.7, 24.0, 0.7, 9));
+        case "scrubland": add(groundcover.dry_grass(), 3.4, 0.4, on(-1.0, 40.0, 50.0, 0.65));
+        case "swamp":
+            add(groundcover.rushes(), 1.9, 0.6, on(0.2, 20.0, 40.0, 0.9));
+            add(groundcover.reeds(), 1.4, 0.4, on(-0.9, 0.8, 24.0, 0.8, 9));
+        case "jungle":
+            add(groundcover.grass(70, 132, 48, 0.55), 2.6, 0.7, on(0.5, 30.0, 40.0, 0.95));
+            add(groundcover.flowers(232, 70, 128, 5), 3.4, 0.12, on(1.0, 24.0, 26.0, 0.35, 5));
+        case "coast": add(groundcover.grass(158, 170, 98, 0.6), 2.0, 0.5, on(1.4, 22.0, 34.0, 0.65));
+        case "desert": add(groundcover.dry_grass(), 2.8, 0.09, on(-1.0, 30.0, 60.0, 0.4));
+        case "canyon": add(groundcover.dry_grass(), 2.8, 0.25, on(0.4, 30.0, 60.0, 0.5));
+        case "snowy": add(groundcover.grass(150, 146, 104, 0.5), 1.8, 0.25, on(0.5, 14.0, 44.0, 0.45));
+        case "seabed": add(groundcover.seagrass(), 2.4, 0.4, on(-3.0, 24.0, 40.0, 0.65));
+        case "mushroom": add(groundcover.grass(204, 140, 196), 2.6, 0.6, on(0.5, 26.0, 44.0, 0.9));
+        case "glowwood": add(groundcover.fibres(), 2.2, 0.35, on(0.4, 26.0, 40.0, 0.6));
+        case "crystal_cave": add(groundcover.fibres(190, 90, 255), 1.8, 0.2, on(0.4, 26.0, 36.0, 0.45));
+        default: cover = null;       // volcanic, geyser: nothing lives there
+    }
+}
+
+void update(string name, terrain.TerrainConfig cfg, float x, float y, float z) {
+    if (name != grown || land.seed != cfg.seed || land.theme != cfg.theme || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
+        plant(name, cfg);
+        if (cover != null) cover.fill(vec3.of(x, y, z));
+    }
+    if (cover != null) cover.update(vec3.of(x, y, z));
+}
+void draw() { if (cover != null) cover.draw(); }
+
+test "every natural land has its plants, and the others none" {
+    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_NATURAL);
+    for (string name : ["", "forest", "scrubland", "swamp", "jungle", "coast", "desert", "canyon", "snowy", "seabed", "mushroom", "glowwood", "crystal_cave"]) {
+        update(name, cfg, 0.0, 30.0, 0.0);
+        assert(cover != null && cover.count() > 0 && !cover.growing(), name);
+    }
+    update("volcanic", cfg, 0.0, 30.0, 0.0);
+    assert(cover == null);
+    update("", terrain.default_config(terrain.THEME_CYBERPUNK), 0.0, 30.0, 0.0);
+    assert(cover == null);
+}

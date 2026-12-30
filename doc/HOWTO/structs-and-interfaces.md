@@ -104,6 +104,14 @@ void main() {
 
 Types and parameters must match exactly. If a member is missing, the compiler says which one.
 
+A method of an interface can have default values. A call through the interface uses these, whatever the class says:
+
+```c
+interface Label { void draw(string s, int color = 0xffffff); }
+
+void greet(Label l) { l.draw("hello"); }        // in white
+```
+
 ## Lightweight Generics (`<T>`)
 
 Classes, value structs, interfaces, functions, and methods can declare type parameters in `<...>`. Generics are monomorphized at compile time (zero runtime overhead), so `struct Pair<u16, u16>` still packs inline into 4 bytes with zero heap allocation.

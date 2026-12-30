@@ -100,23 +100,24 @@ bool frame(float dt) {
     }
     set_color(52, 62, 88, 255);
     clear();
-    shown.center(text, window_width() / 2, 60 + (100 - shown.capital) / 2, 0xffe27a);
+    shown.center(text, window_width() / 2, 35 + (100 - shown.line_height()) / 2, 0xffe27a);
     for (int i, string name : NAMES) {
         int color = i == row ? 0xffffff : 0x98a4c4;
-        float y = 220 + i * 28;
+        float y = 215 + i * 28;
         if (i == row) small.draw("→", 40, y, 0xffe27a);
         small.draw(name, 70, y, color);
         small.right(value(i), 220, y, color);
     }
-    middle.draw(ALL, 290, 220);
-    small.draw("At 18 pixels: The quick brown fox jumps over the lazy dog. Zwölf Boxkämpfer jagen Viktor quer über den\ngroßen Sylter Deich. Voix ambiguë d'un cœur qui, au zéphyr, préfère les jattes de kiwis. ¿Qué tal?", 290, 460, 0xd0d8f0);
+    middle.draw(ALL, 290, 211);
+    small.draw("At 18 pixels: The quick brown fox jumps over the lazy dog. Zwölf Boxkämpfer jagen Viktor quer über den\ngroßen Sylter Deich. Voix ambiguë d'un cœur qui, au zéphyr, préfère les jattes de kiwis. ¿Qué tal?", 290, 455, 0xd0d8f0);
     for (int i, string name : STYLES) {
-        float y = 528 + i * 32;
-        small.draw(name, 290, y + 2, 0x98a4c4);
+        float y = 522 + i * 32;
+        small.draw(name, 290, y + 1, 0x98a4c4);
         presets[i].draw(SAMPLE, 385, y, 0xffffff);
     }
-    small.draw(format("font.face({}, font.{}() with {{ weight = {:.2f}, wide = {:.2f}, round = {:.1f}, slant = {:.2f}, gap = {:.2f}, outline = {}, shadow = {:.0f}, contrast = {:.2f}, serif = {:.2f} }})",
-                      size, STYLES[style], look.weight, look.wide, look.round, look.slant, look.gap, look.outline, look.shadow, look.contrast, look.serif), 40, window_height() - 40, 0x90f0b0);
+    string call = format("font.face({}, font.{}() with {{ weight = {:.2f}, wide = {:.2f}, round = {:.1f}, slant = {:.2f}, gap = {:.2f}, outline = {}, shadow = {:.0f}, contrast = {:.2f}, serif = {:.2f} }})",
+                      size, STYLES[style], look.weight, look.wide, look.round, look.slant, look.gap, look.outline, look.shadow, look.contrast, look.serif);
+    small.draw(small.wrap(call, window_width() - 80), 40, window_height() - 64, 0x90f0b0);
     present();
     return true;
 }

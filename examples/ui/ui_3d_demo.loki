@@ -60,10 +60,10 @@ bool! init() {
     screen_mesh = g3d.box(2.4, 1.5, 0.08);
     ground = g3d.plane(16, 16, 8);
 
-    Font f = load_font("examples/3d/font.ttf", 15) catch null;
-    ren_2d = ui_sdl.renderer_2d(ui_sdl.sdl_font(f));
+    Font f = load_font("examples/3d/font.ttf", 15) catch builtin_font();
+    ren_2d = ui_sdl.renderer_2d(f);
     ren_gpu = ui_sdl.gpu_renderer(view, f, false);
-    screen_canvas = try ui_sdl.canvas_renderer(384, 240, ui_sdl.sdl_font(f), ui.rgba(8, 14, 24, 240));
+    screen_canvas = try ui_sdl.canvas_renderer(384, 240, f, ui.rgba(8, 14, 24, 240));
 
     hud_ctx = ui.create(ren_2d, ui_themes.minimal_painter(), ui_themes.hud());
     screen_ctx = ui.create(screen_canvas, ui_themes.minimal_painter(), ui_themes.hud());

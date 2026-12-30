@@ -7,7 +7,7 @@ You have a folder with a game or a tool, and somebody else should run it. There 
 | `critter.fenrir` | `loki -bundle critter` | `loki` | only its own state, and what they allow |
 | `critter.exe` | `loki-tp critter` | the folder `assets` next to it, and SDL3's DLLs for a window | yes, like any program |
 
-References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/permissions`](../../examples/permissions/permissions.loki) asks for a server.
+References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/permissions`](../../examples/permissions/permissions.loki) asks for a server. The games and the tracker in [`apps`](../../apps) are made to be given away: `loki -bundle apps/roguelike`.
 
 ## The folder
 
@@ -49,12 +49,14 @@ bool! init() {
 bool! frame(float dt) {
     clear();
     draw_texture(hero, 100.0, 100.0, 64.0, 64.0);
-    draw_text(format("best: {}", best), 10.0, 10.0);
+    builtin_font().draw(format("best: {}", best), 10.0, 10.0);
     return true;
 }
 
 void! save(int score) { try app.state.write_text("best.txt", string(score)); }
 ```
+
+`std:saves` keeps [settings and saved games](file-io.md#settings-and-saved-games) in the state of a bundle by itself.
 
 `load_texture("hero.png")` would work in your folder and give `.Denied` in the bundle.
 

@@ -6,6 +6,7 @@ package loki_sdl3
 import "base:runtime"
 import "core:c"
 import "core:math"
+import "core:unicode/utf8"
 import loki ".."
 import SDL "vendor:sdl3"
 import TTF "vendor:sdl3/ttf"
@@ -116,39 +117,10 @@ register_core_ui2d :: proc(vm: ^loki.VM) {
 		return {}
 	})
 	bind_main(vm, "render_text_texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		r := renderer_or_raise(vm)
-		if r == nil do return {}
-		s := loki.as_string(a[1])
-		if len(s) == 0 {
-			surf := SDL.CreateSurface(1, 1, .RGBA32)
-			if surf == nil do return sdl_failed(vm, "render_text_texture")
-			defer SDL.DestroySurface(surf)
-			t := SDL.CreateTextureFromSurface(r, surf)
-			if t == nil do return sdl_failed(vm, "render_text_texture")
-			_ = SDL.SetTextureBlendMode(t, SDL.BLENDMODE_BLEND)
-			return texture_handle(vm, t)
-		}
-		if a[0].kind == .Struct && handle_id(a[0]) != 0 {
-			f := font(vm, a[0])
-			if f == nil do return {}
-			surf := TTF.RenderText_Blended(f, raw_data(s), c.size_t(len(s)), SDL.Color{255, 255, 255, 255})
-			if surf == nil do return sdl_failed(vm, "render_text_texture")
-			defer SDL.DestroySurface(surf)
-			t := SDL.CreateTextureFromSurface(r, surf)
-			if t == nil do return sdl_failed(vm, "render_text_texture")
-			_ = SDL.SetTextureBlendMode(t, SDL.BLENDMODE_BLEND)
-			_ = SDL.SetTextureScaleMode(t, .LINEAR)
-			return texture_handle(vm, t)
-		}
-		// Fallback: crisp embedded 8x8 ASCII bitmap font rendered to white RGBA32 surface.
-		surf := render_builtin_8x8_surface(s)
-		if surf == nil do return sdl_failed(vm, "render_text_texture")
-		defer SDL.DestroySurface(surf)
-		t := SDL.CreateTextureFromSurface(r, surf)
-		if t == nil do return sdl_failed(vm, "render_text_texture")
-		_ = SDL.SetTextureBlendMode(t, SDL.BLENDMODE_BLEND)
-		_ = SDL.SetTextureScaleMode(t, .NEAREST)
-		return texture_handle(vm, t)
+		return text_picture(vm, a[0], loki.as_string(a[1]), 0)
+	})
+	bind_main(vm, "_font_picture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return text_picture(vm, a[0], loki.as_string(a[1]), (BUILTIN_LINE - BUILTIN_LETTER) / 2)
 	})
 }
 
@@ -731,26 +703,52 @@ FONT_8X8 := [95][8]u8{
 	{0x76,0xDC,0x00,0x00,0x00,0x00,0x00,0x00}, // '~'
 }
 
+// One line of text in white, as a texture. `edge`: rows above and below the built-in letters
 @(private)
-render_builtin_8x8_surface :: proc(s: string) -> ^SDL.Surface {
-	n := len(s)
-	if n == 0 do n = 1
-	w := c.int(n * 8)
-	h := c.int(8)
+text_picture :: proc(vm: ^loki.VM, fv: loki.Value, s: string, edge: int) -> loki.Value {
+	r := renderer_or_raise(vm)
+	if r == nil do return {}
+	surf: ^SDL.Surface
+	mode := SDL.ScaleMode.LINEAR
+	if len(s) == 0 {
+		surf = SDL.CreateSurface(1, 1, .RGBA32)
+		if surf != nil do _ = SDL.ClearSurface(surf, 0, 0, 0, 0)
+	} else if fv.kind == .Struct && handle_id(fv) != 0 {
+		f := font(vm, fv)
+		if f == nil do return {}
+		surf = TTF.RenderText_Blended(f, raw_data(s), c.size_t(len(s)), SDL.Color{255, 255, 255, 255})
+	} else {
+		surf = render_builtin_8x8_surface(s, edge)
+		mode = .NEAREST
+	}
+	if surf == nil do return sdl_failed(vm, "render_text_texture")
+	defer SDL.DestroySurface(surf)
+	t := SDL.CreateTextureFromSurface(r, surf)
+	if t == nil do return sdl_failed(vm, "render_text_texture")
+	_ = SDL.SetTextureBlendMode(t, SDL.BLENDMODE_BLEND)
+	_ = SDL.SetTextureScaleMode(t, mode)
+	return texture_handle(vm, t)
+}
+
+@(private)
+render_builtin_8x8_surface :: proc(s: string, edge: int) -> ^SDL.Surface {
+	w := c.int(max(utf8.rune_count_in_string(s), 1) * 8)
+	h := c.int(8 + 2 * edge)
 	surf := SDL.CreateSurface(w, h, .RGBA32)
 	if surf == nil do return nil
 	_ = SDL.ClearSurface(surf, 0, 0, 0, 0)
 	pixels := ([^]u8)(surf.pixels)
 	pitch := int(surf.pitch)
-	for ci := 0; ci < len(s); ci += 1 {
-		ch := s[ci]
-		if ch < 32 || ch > 126 do ch = '?'
+	ci := 0
+	for letter in s {
+		defer ci += 1
+		ch := letter if letter >= 32 && letter <= 126 else '?'
 		glyph := FONT_8X8[ch - 32]
 		for row := 0; row < 8; row += 1 {
 			bits := glyph[row]
 			for col := 0; col < 8; col += 1 {
 				if (bits & (0x80 >> u8(col))) != 0 {
-					off := row * pitch + (ci * 8 + col) * 4
+					off := (row + edge) * pitch + (ci * 8 + col) * 4
 					pixels[off + 0] = 255
 					pixels[off + 1] = 255
 					pixels[off + 2] = 255

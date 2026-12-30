@@ -5,7 +5,7 @@
 //     font.Face small = font.face(20);                 // a capital is 0.7 of that high, in pixels
 //     font.Face title = font.face(72, font.look() with { weight = 0.16, outline = 4, outline_color = 0x203060 });
 //     ...
-//     small.draw("Score: 120", 16, 12);                // the top left of the first letter
+//     small.draw("Score: 120", 16, 12);                // the top left of the line
 //     title.center("Überfall!", window_width() / 2, 80, 0xffe070);
 //
 // `font.rounded()` (the default), `font.sans()`, `font.serif()`, and `font.mono()` are built-in
@@ -14,9 +14,25 @@
 // It knows ASCII, Latin-1 and some signs (€ „ “ ” – — … • arrows). A letter it doesn't know is a
 // box. To make a face takes a few hundredths of a second, so make each once, not in every frame.
 // `image` holds the letters in white. Only drawing needs a window.
+//
+// The fonts of SDL, `load_font("a.ttf", 20)` and `builtin_font()`, have the same methods with the
+// same meaning: a `font.Font` is any of them, and so is what loki:ui takes.
 
 import "loki:texture";
 import "std:strings";
+
+// A Face, or a Font of SDL. x, y is the top left of the first line, which is line_height() high; for
+// center it is the middle, for right the right end. Colors are 0xRRGGBB.
+interface Font {
+    float width(string s);                  // of the longest line
+    float height(string s);                 // of all lines
+    float line_height();
+    string wrap(string s, float wide);      // with line breaks
+    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1);
+    void center(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1);
+    void right(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1);
+    Texture! picture(string s);             // one line, in white
+}
 
 struct Look {
     float weight;               // how thick the strokes are, as a part of the size: 0.05 to 0.2
@@ -65,6 +81,7 @@ class Face {
     Look look;
     float capital;              // how high a capital is
     float line;                 // from one line to the next
+    float above;                // from the top of a line to that of its capitals
     texture.Image image;
     map[int]Glyph glyphs;       // by code point
     Texture made;               // when it is first drawn
@@ -82,11 +99,12 @@ class Face {
         }
         return max(most - (look.advance > 0 ? 0.0 : look.gap * size), 0);
     }
-    // Of all lines: from the top of the first capital to the foot of the last line
+    float line_height() { return line; }
+    // Of all lines
     float height(string s) {
-        int lines = 0;
+        int lines = 1;
         for (rune r : s) if (r == '\n') lines++;
-        return capital + lines * line;
+        return lines * line;
     }
     // With line breaks, so that no line is wider than this, unless a single word is
     string wrap(string s, float wide) {
@@ -104,8 +122,8 @@ class Face {
         return out;
     }
 
-    // x, y: the left of the first letter and the top of the capitals. `scale` is for letters
-    // that grow or shrink for a moment; for another size, make another face.
+    // x, y: the top left of the first line. `scale` is for letters that grow or shrink for a
+    // moment; for another size, make another face.
     void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1) {
         if (made == null) {
             Texture t = texture_from_bytes(image.rgba, image.w, image.h) catch null;
@@ -139,25 +157,38 @@ class Face {
             at += g.step * scale;
         }
     }
-    // A view whose origin is the top left of the line cell (height `line`), matching SDL fonts and loki:ui.
-    TopLeft top_left() { return TopLeft{ .face = this }; }
+    // One line as a texture of its own, in white and without outline or shadow: what ui_sdl.gpu_renderer
+    // draws with. It is line_height() high. Free it afterwards.
+    Texture! picture(string s) {
+        float at = 0;
+        float wide = 1;
+        for (rune r : s) { Glyph g = glyph(r); wide = max(wide, at + g.left + g.w); at += g.step; }
+        int w = int(ceil(wide));
+        int h = int(line);
+        u8[] out = make(u8[], w * h * 4);
+        for (int i = 0; i < out.len; i++) out[i] = u8(i % 4 == 3 ? 0 : 255);
+        at = 0;
+        for (rune r : s) {
+            Glyph g = glyph(r);
+            int x = int(at + g.left);
+            int y = int(g.top);
+            for (int j = imax(-y, 0); j < imin(g.h, h - y); j++) for (int i = imax(-x, 0); i < imin(g.w, w - x); i++) {
+                int to = ((y + j) * w + x + i) * 4 + 3;
+                out[to] = u8(imax(int(out[to]), image.alpha(g.plain + i, g.y + j)));
+            }
+            at += g.step;
+        }
+        return texture_from_bytes(binary(out), w, h);
+    }
     // Gives its texture back. Only for a game that makes many.
     void free() { if (made != null) free_texture(made); made = null; }
-}
-
-class TopLeft {
-    Face face;
-    float width(string s) { return face.width(s); }
-    float line_height() { return face.line; }
-    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1) {
-        face.draw(s, x, y + round((face.line - face.capital) / 2), color, alpha, 1);
-    }
 }
 
 // `letters`: only these, which is quicker. "": all that there are.
 Face face(float size, Look l = look(), string letters = "") {
     read_strokes();
     Face f = Face{.size = size, .look = l, .capital = round(size * 0.7), .line = round(size * l.line), .glyphs = {}};
+    f.above = round((f.line - f.capital) / 2);
     float pen = max(round(size * l.weight), 1);
     float unit = max(f.capital - pen, 1) / 12;
     float across = unit * l.wide * (1 + max(l.weight - 0.1, 0) * 3);        // thick strokes need room between them
@@ -175,19 +206,19 @@ Face face(float size, Look l = look(), string letters = "") {
     for (int c : codes) {
         if (cell > 0 && SHAPES.has(c)) {
             Drawn block = shape(SHAPES[c], int(cell), int(f.line), imax(int(round(size * 0.08)), 1));
-            block.top = -round((f.line - f.capital) / 2);
+            block.top = -f.above;
             all.push(block);
             area += (block.w + 1) * (block.h + 1);
             continue;
         }
         Point[][] strokes = cell > 0 && EVEN.has(c) ? EVEN[c] : STROKES[c];
-        if (l.serif > 0) strokes = with_serifs(strokes, l.serif);
-        if (c == '0' && l.slash_zero) { strokes = [s for s in strokes]; strokes.push([Point{1.6, 9, false, 0}, Point{5.4, 3, false, 0}]); }
-        float narrow = across;
-        if (cell > 0) {
-            float units = 1;
-            for (Point[] s : strokes) for (Point p : s) units = max(units, p.x);
-            narrow = min(across, max(cell - pen - 1, 1) / units);
+        if (c == '0' && l.slash_zero) { strokes = [s for s in strokes]; strokes.push([Point{.x = 1.6, .y = 9}, Point{.x = 5.4, .y = 3}]); }
+        float narrow = cell > 0 ? narrowed(strokes, across, cell - pen - 1) : across;
+        if (l.serif > 0) {
+            // A foot reaches as far out of a thick stem as out of a thin one
+            float reach = max(round(l.serif * 1.6 * unit + (pen - thin_of(pen, l.contrast)) / 2), 1);
+            strokes = with_serifs(strokes, reach / narrow, l.serif * 2);
+            if (cell > 0) narrow = narrowed(strokes, across, cell - pen - 1);
         }
         Drawn d = trace(strokes, pen, narrow, unit, l);
         if (cell > 0) { d.shift = floor((cell - pen - d.wide) / 2); d.wide = cell - pen; }          // in the middle
@@ -203,7 +234,7 @@ Face face(float size, Look l = look(), string letters = "") {
         int need = (d.w + 1) * (twice ? 2 : 1);
         if (x + need > wide) { x = 1; y += row + 1; row = 0; }
         f.glyphs[codes[i]] = Glyph{.x = x, .y = y, .w = d.w, .h = d.h, .plain = twice ? x + d.w + 1 : x,
-                                   .left = d.left + round(d.shift), .top = d.top, .step = cell > 0 ? cell : round(d.wide) + pen + round(size * l.gap)};
+                                   .left = d.left + round(d.shift), .top = d.top + f.above, .step = cell > 0 ? cell : round(d.wide) + pen + round(size * l.gap)};
         x += need;
         row = imax(row, d.h);
     }
@@ -223,7 +254,21 @@ Face face(float size, Look l = look(), string letters = "") {
 
 // --- from strokes to pixels -----------------------------------------------------------------
 
-struct Point { float x, y; bool soft; int foot; }   // soft: round corner; foot: 1 =, 2 <, 3 >, 4 _
+struct Point {
+    float x, y;
+    bool soft;                  // a round corner
+    int foot;                   // 1 =, 2 <, 3 >, 4 _
+    int side;                   // on a line that letters stand on: 1, or that they end at above: -1
+}
+
+// The scale at which these strokes are no wider than `most`
+float narrowed(Point[][] strokes, float across, float most) {
+    float units = 1;
+    for (Point[] s : strokes) for (Point p : s) units = max(units, p.x);
+    return min(across, max(most, 1) / units);
+}
+// How thick a level stroke is
+float thin_of(float pen, float contrast) { return max(pen - round(pen * contrast), 1); }
 
 class Drawn {
     int w, h;
@@ -284,6 +329,9 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
     Point[][] all = [];
     float wide = 0;
     float x1 = 100000; float y1 = 100000; float x2 = -100000; float y2 = -100000;
+    float highest = 100; float lowest = -100;
+    for (Point[] s : strokes) for (Point p : s) { highest = min(highest, p.y); lowest = max(lowest, p.y); }
+    if (highest == lowest) { highest = -100; lowest = 100; }        // a dash
     for (Point[] s : strokes) {
         Point[] line = [];
         for (Point p : s) {
@@ -293,7 +341,8 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
             x += pen / 2 + (12 - p.y) * unit * l.slant;
             y += pen / 2;
             x1 = min(x1, x); x2 = max(x2, x); y1 = min(y1, y); y2 = max(y2, y);
-            line.push(Point{x, y, p.soft, p.foot});
+            int side = p.y == 0 || p.y == 4 || p.y == highest ? -1 : p.y == 12 || p.y == 16 || p.y == lowest ? 1 : 0;
+            line.push(Point{x, y, p.soft, p.foot, side});
         }
         all.push(line);
     }
@@ -303,6 +352,7 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
     Drawn d = Drawn{.w = int(ceil(x2 + edge) - left), .h = int(ceil(y2 + edge) - top), .left = left, .top = top, .wide = wide};
     d.far = make(float[], d.w * d.h);
     for (int i = 0; i < d.far.len; i++) d.far[i] = 100000;
+    float drop = pen - thin_of(pen, l.contrast);
     for (Point[] s : all) {
         Point[] way = softened(s, l.round * 4.5 * unit);
         // a dot is a little larger than the line is thick
@@ -314,21 +364,16 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
             float bx = way[i].x - left;
             float by = way[i].y - top;
             float seg_dot = dot_extra;
-            if (!is_dot && l.contrast > 0) {
-                float dx = bx - ax;
-                float dy = by - ay;
-                float len2 = dx * dx + dy * dy;
-                if (abs(dy) < 0.01) {
-                    int p = int(pen);
-                    int drop = int(round(pen * l.contrast / 2.0)) * 2;
-                    int min_thin = (p % 2 == 1) ? 1 : 2;
-                    int thin = imax(p - drop, min_thin);
-                    seg_dot = float(thin - p) * 0.5;
-                } else if (abs(dx) < 0.01) {
-                    seg_dot = 0.0;
-                } else if (len2 > 0) {
-                    seg_dot = max(-0.5 * pen * l.contrast * (dx * dx / len2), -(pen - 1.0) * 0.5);
-                }
+            float len2 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay);
+            if (!is_dot && drop > 0 && len2 > 0) {
+                // The more level, the thinner. The outer edge stays where that of an upright stroke
+                // ends, and one in the middle on whole pixels
+                float less = drop * (bx - ax) * (bx - ax) / len2;
+                int side = way[i].side == way[i - 1].side ? way[i].side : 0;
+                float shift = side != 0 ? side * less / 2 : drop % 2 == 1 ? less / drop / 2 : 0.0;
+                ay += shift;
+                by += shift;
+                seg_dot = -less / 2;
             }
             d.line(ax, ay, bx, by, edge, seg_dot);
         }
@@ -336,20 +381,19 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
     return d;
 }
 
-Point[][] with_serifs(Point[][] strokes, float serif) {
-    float reach = serif * 2.2;
-    float beak = serif * 2.0;
+// Feet that reach so far to a side, and beaks so far up or down
+Point[][] with_serifs(Point[][] strokes, float reach, float beak) {
     Point[][] out = [];
     for (Point[] s : strokes) {
         out.push(s);
         for (Point p : s) {
             if (p.foot == 0) continue;
-            if (p.foot == 1) out.push([Point{p.x - reach, p.y, false, 0}, Point{p.x + reach, p.y, false, 0}]);
-            else if (p.foot == 2) out.push([Point{p.x - reach, p.y, false, 0}, Point{p.x, p.y, false, 0}]);
-            else if (p.foot == 3) out.push([Point{p.x, p.y, false, 0}, Point{p.x + reach, p.y, false, 0}]);
+            if (p.foot == 1) out.push([Point{.x = p.x - reach, .y = p.y}, Point{.x = p.x + reach, .y = p.y}]);
+            else if (p.foot == 2) out.push([Point{.x = p.x - reach, .y = p.y}, Point{.x = p.x, .y = p.y}]);
+            else if (p.foot == 3) out.push([Point{.x = p.x, .y = p.y}, Point{.x = p.x + reach, .y = p.y}]);
             else if (p.foot == 4) {
                 float dir = p.y <= 4 ? 1.0 : -1.0;
-                out.push([Point{p.x, p.y, false, 0}, Point{p.x, p.y + dir * beak, false, 0}]);
+                out.push([Point{.x = p.x, .y = p.y}, Point{.x = p.x, .y = p.y + dir * beak}]);
             }
         }
     }
@@ -375,7 +419,7 @@ Point[] softened(Point[] s, float most) {
             float pa = u * u * (u + 3 * t * 0.45);
             float pb = t * t * (t + 3 * u * 0.45);
             float pc = 1 - pa - pb;
-            out.push(Point{a.x * pa + p.x * pc + b.x * pb, a.y * pa + p.y * pc + b.y * pb, false, 0});
+            out.push(Point{a.x * pa + p.x * pc + b.x * pb, a.y * pa + p.y * pc + b.y * pb, false, 0, p.side});
         }
     }
     return out;
@@ -387,7 +431,7 @@ Point shorter(Point p, Point to, float most) {
     float len = sqrt(dx * dx + dy * dy);
     if (len <= 0) return p;
     float t = min(most, to.soft ? len / 2 : len) / len;
-    return Point{p.x + dx * t, p.y + dy * t, false, 0};
+    return Point{p.x + dx * t, p.y + dy * t, false, 0, p.side};
 }
 
 // --- lines and blocks -----------------------------------------------------------------------

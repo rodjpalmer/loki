@@ -24,6 +24,8 @@ import "std:3d/water";
 import "std:3d/groundcover";
 import "std:3d/foliage";
 
+Font letters = builtin_font();
+
 const float SIZE = 150;         // of the island
 const int   N = 90;             // squares, each way
 
@@ -197,11 +199,9 @@ bool frame(float dt) {
 
     set_color(12, 16, 28, 170);
     fill_rect(12, 12, 560, 62);
-    set_color(235, 240, 250, 255);
-    draw_text(format("{}   {}, day {}   {}   {}   {} C", now.clock.text(), now.clock.season(), int(now.clock.day) + 1, now.climate.name, now.kind, int(floor(now.temperature + 0.5))), 22, 22);
-    set_color(160, 180, 210, 255);
-    draw_text("arrows: time   C climate   1-9 weather  0 as it comes   L lightning", 22, 38);
-    draw_text("P stop the clock   I indoors   F effects   WASD and mouse: move", 22, 54);
+    letters.draw(format("{}   {}, day {}   {}   {}   {} C", now.clock.text(), now.clock.season(), int(now.clock.day) + 1, now.climate.name, now.kind, int(floor(now.temperature + 0.5))), 22, 20, 0xEBF0FA);
+    letters.draw("arrows: time   C climate   1-9 weather  0 as it comes   L lightning", 22, 36, 0xA0B4D2);
+    letters.draw("P stop the clock   I indoors   F effects   WASD and mouse: move", 22, 52, 0xA0B4D2);
     present();
     return true;
 }

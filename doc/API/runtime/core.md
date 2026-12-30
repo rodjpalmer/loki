@@ -160,6 +160,8 @@ void show(Shape s) {
 }
 ```
 
+The parameters of its methods can have default values, `void draw(string s, int color = 0);`, which a call through the interface uses.
+
 Any `class` or `struct` with the required members fits. Nothing is declared on the type.
 
 ## Defer
@@ -393,7 +395,7 @@ A character is what a reader sees: an emoji made of several code points is one.
 | `string substr(string s, int first, int count)` | |
 | `string truncate(string s, int n)` | the first `n` characters |
 | `string reverse(string s)` | |
-| `int text_width(string s)` | in terminal cells, not pixels. For pixels see `string_width` in [sdl3.md](../sdl/sdl3.md) |
+| `int text_width(string s)` | in terminal cells, not pixels. For pixels ask the font: `f.width(s)`, see [sdl3.md](../sdl/sdl3.md#fonts) |
 | `bool is_char_boundary(string s, int byte_offset)` | is it safe to slice here? |
 | `string upper(string s)`, `string lower(string s)` | |
 | `int str_find(string s, string sub)` | byte index, or -1 |

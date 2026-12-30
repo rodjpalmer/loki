@@ -15,6 +15,7 @@
 // Nothing here stops a game. A file that is missing or damaged gives what you passed to load(),
 // and save() returns false if it can't; `problem` says why. Each name is a JSON file.
 
+import "loki:app";
 import "loki:json";
 import "sdl:files";
 import "std:strings";
@@ -87,10 +88,15 @@ string filled(string text, string other) {
     return json.encode(have);
 }
 
-// The user's own folder, such as AppData\Roaming\My Studio\My Game
+// The user's own folder, such as AppData\Roaming\My Studio\My Game. A bundle may not use that,
+// so there it is the program's own state (loki:app).
 Store store(string studio, string game) {
-    Store s = Store{.dir = files.save_dir(studio, game) catch "", .problem = ""};
-    if (s.dir == "") s.problem = "no folder for saved games";
+    Store s = Store{.dir = "", .problem = ""};
+    s.dir = files.save_dir(studio, game) catch (e) {
+        if (e.kind == .Denied) return Store{.dir = app.state.path(""), .problem = ""};
+        s.problem = "no folder for saved games";
+        return s;
+    };
     return s;
 }
 // Another folder, for tests and tools. It is made if it isn't there.

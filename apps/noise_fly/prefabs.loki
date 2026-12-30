@@ -1,0 +1,883 @@
+// apps/noise_fly/prefabs.loki
+// The big things that stand about in the four worlds: halls, gates, towers with holes, ruins.
+// Each is carved once with loki:csg, for near by and plainer for far off, and then only copied:
+// terrain.loki puts the copies into its chunks, noise_fly.loki flies into the Solid itself, so every
+// opening is really open.
+//
+// All stand around x = 0, z = 0 on y = 0, and what can be flown through is open along z. A
+// material is the name of what it is made of; terrain.slot_of says which skin of the world that is.
+
+import "loki:csg";
+
+// One material of a prefab, as a mesh for terrain.MeshAcc: 12 numbers a corner
+class Piece {
+    string  material;
+    float[] verts;
+    int[]   tris;
+}
+
+struct Glow { float x, y, z; float range; bool smokes; }
+
+class Prefab {
+    string     name;
+    csg.Solid  solid;           // to crash into
+    Piece[]    near;
+    Piece[]    far;
+    Glow[]     lamps;
+    float      radius, high;    // how far it reaches from its middle, and up
+    int        near_triangles, far_triangles;
+}
+
+struct Info {
+    string name;
+    string label;               // for the pilot who hit it
+    float  way;                 // how high the middle of the opening along z is, 0: there is none
+    float  room;                // and how far it is from there to the walls
+    bool   crossing;            // there is one along x too
+}
+
+Info[] table() {
+    return [
+        // Old School
+        Info{"carved ball",   "CARVED BALL",    8.5,  4.4, true},
+        Info{"hollow cube",   "HOLLOW CUBE",    9.0,  5.0, true},
+        Info{"sponge",        "MENGER SPONGE",  9.0,  3.0, true},
+        Info{"ring gate",     "RING GATE",      9.6,  6.9},
+        Info{"ziggurat",      "ZIGGURAT",       4.0,  3.6, true},
+        Info{"rook",          "ROOK"},
+        // Natural
+        Info{"rock arch",     "ROCK ARCH",      5.6,  4.8},
+        Info{"needle eye",    "SEA STACK",      5.2,  3.6},
+        Info{"temple",        "RUINED TEMPLE",  5.4,  3.6},
+        Info{"stone circle",  "STONE CIRCLE",   4.0,  2.2},
+        Info{"old tower",     "RUINED TOWER"},
+        Info{"aqueduct",      "AQUEDUCT",       5.0,  3.6},
+        // Industrial
+        Info{"foundry",       "FOUNDRY",        4.6,  3.7},
+        Info{"cooling tower", "COOLING TOWER",  4.4,  3.6, true},
+        Info{"gantry crane",  "GANTRY CRANE",   6.0,  5.0},
+        Info{"pipe bridge",   "PIPE BRIDGE",    5.6,  5.2},
+        Info{"refinery",      "REFINERY"},
+        Info{"gas globe",     "GAS TANK"},
+        // Cyberpunk
+        Info{"arch tower",    "ARCH TOWER",     8.0,  5.0},
+        Info{"cross tower",   "HOLLOW TOWER",   24.0, 4.9, true},
+        Info{"twisted tower", "TWISTED TOWER"},
+        Info{"terrace tower", "TERRACE TOWER"},
+        Info{"halo tower",    "HALO TOWER"},
+        Info{"hangar",        "HANGAR",         4.4,  3.9},
+        Info{"courtyard",     "COURTYARD",      3.6,  3.2, true},
+        Info{"stadium",       "STADIUM",        2.6,  2.3, true},
+        Info{"torii",         "NEON GATE",      7.0,  5.8},
+    ];
+}
+
+Info[] all = table();
+
+int index_of(string name) {
+    for (int i = 0; i < all.len; i++) if (all[i].name == name) return i;
+    return -1;
+}
+
+// ---------------------------------------------------------------------------
+// A small tool box. Every step frees the solids that it is made of.
+// ---------------------------------------------------------------------------
+
+csg.Solid put(csg.Solid s, float x, float y, float z) {
+    csg.Solid out = csg.translate(s, x, y, z);
+    csg.free_solid(s);
+    return out;
+}
+
+csg.Solid turn(csg.Solid s, float pitch, float yaw, float roll) {
+    csg.Solid out = csg.rotate(s, pitch, yaw, roll);
+    csg.free_solid(s);
+    return out;
+}
+
+csg.Solid add(csg.Solid a, csg.Solid b) {
+    csg.Solid out = csg.union(a, b);
+    csg.free_solid(a); csg.free_solid(b);
+    return out;
+}
+
+csg.Solid cut(csg.Solid a, csg.Solid b) {
+    csg.Solid out = csg.difference(a, b);
+    csg.free_solid(a); csg.free_solid(b);
+    return out;
+}
+
+// Stands on y
+csg.Solid box(string mat, float x, float y, float z, float w, float h, float d) {
+    return put(csg.box(w, h, d, mat), x, y + h * 0.5, z);
+}
+
+// What is round keeps a texture that goes around it `around` times and `up` times to its top.
+// To say so, that is in the alpha of its colour: 255 is what is flat, and painted by its place.
+csg.Solid rounded(csg.Solid s, string mat, int around, int up) {
+    csg.Solid out = csg.paint(s, mat, 255, 255, 255, around * 16 + up);
+    csg.free_solid(s);
+    return out;
+}
+
+csg.Solid pillar(string mat, float x, float y, float z, float r0, float r1, float h, int sides, int around, int up) {
+    return put(rounded(csg.frustum(r0, r1, h, sides, mat), mat, around, up), x, y + h * 0.5, z);
+}
+
+// A round bar along x, or along z
+csg.Solid bar(string mat, float x, float y, float z, float r, float len, bool along_z, int sides = 8) {
+    csg.Solid s = rounded(csg.cylinder(r, len, sides, mat), mat, 1, int(clamp(len / 5.0, 1.0, 14.0)));
+    return put(along_z ? turn(s, 90, 0, 0) : turn(s, 0, 0, 90), x, y, z);
+}
+
+// An outline of x, y pairs, `d` deep along z
+csg.Solid slab(string mat, float[] outline, float d) { return turn(csg.linear_extrude(outline, d, 0, 1, 1, mat), 90, 0, 0); }
+
+// The outline of a gate with a round top
+float[] gate(float w, float h, int parts = 8) {
+    float r = w * 0.5;
+    float[] out = [-r, 0.0, r, 0.0];
+    for (int i = 0; i <= parts; i++) {
+        float a = PI * float(i) / float(parts);
+        out.push(cos(a) * r);
+        out.push(h - r + sin(a) * r);
+    }
+    return out;
+}
+
+csg.Solid tube(string mat, float x, float y, float z, float outer, float inner, float h, int sides, int around, int up) {
+    return put(cut(pillar(mat, 0, 0, 0, outer, outer, h, sides, around, up), pillar(mat, 0, -1, 0, inner, inner, h + 2, sides, around, up)), x, y, z);
+}
+
+float rough(int k) { return float((k * 7919 + 104729) % 1000) / 1000.0; }
+
+// Rock that follows a line of x, y, z, radius: hulls from one lump to the next
+csg.Solid lumps(string mat, float[] line, int sides) {
+    csg.Solid out;
+    csg.Solid last;
+    for (int i = 0; i * 4 < line.len; i++) {
+        float r = line[i * 4 + 3];
+        csg.Solid lump = turn(csg.scale_xyz(csg.sphere(r, sides, mat), 0.9 + 0.25 * rough(i * 3), 0.9 + 0.2 * rough(i * 5 + 1), 0.9 + 0.3 * rough(i * 7 + 2)),
+                              rough(i) * 90.0, rough(i + 31) * 180.0, rough(i + 67) * 90.0);
+        lump = put(lump, line[i * 4], line[i * 4 + 1], line[i * 4 + 2]);
+        if (i > 0) {
+            csg.Solid part = csg.hull([last, lump]);
+            out = (i == 1) ? part : add(out, part);
+            csg.free_solid(last);
+        }
+        last = lump;
+    }
+    csg.free_solid(last);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Old School: the solids of the first CSG and ray tracing pictures
+// ---------------------------------------------------------------------------
+
+csg.Solid carved_ball(bool near) {
+    int n = near ? 24 : 12;
+    csg.Solid s = put(rounded(csg.sphere(8.2, n, "moire"), "moire", 4, 2), 0, 8.5, 0);
+    s = cut(s, put(turn(rounded(csg.cylinder(4.6, 20, n, "xor"), "xor", 3, 2), 90, 0, 0), 0, 8.5, 0));
+    s = cut(s, put(turn(rounded(csg.cylinder(4.6, 20, n, "xor"), "xor", 3, 2), 0, 0, 90), 0, 8.5, 0));
+    s = cut(s, pillar("xor", 0, -2, 0, 4.6, 4.6, 20, n, 3, 2));
+    return add(s, tube("grid", 0, 0, 0, 6.4, 5.2, 1.7, n, 5, 1));
+}
+
+csg.Solid hollow_cube(bool near) {
+    const float C = 9.0;
+    csg.Solid s = box("plasma", 0, C - 8, 0, 16, 16, 16);
+    s = cut(s, box("xor", 0, C - 5.2, 0, 10.4, 10.4, 18));
+    s = cut(s, box("xor", 0, C - 5.2, 0, 18, 10.4, 10.4));
+    s = cut(s, box("xor", 0, C - 9, 0, 10.4, 18, 10.4));
+    for (int i = 0; i < 4; i++) {
+        float x = (i % 2 == 0) ? -6.6 : 6.6; float z = (i < 2) ? -6.6 : 6.6;
+        s = add(s, box("grid", x, 0, z, 1.4, 1.2, 1.4));
+        if (!near) continue;
+        // a ball in each corner
+        s = add(s, put(rounded(csg.sphere(1.7, 10, "xor"), "xor", 1, 1), x * 1.17, C + 7.7, z * 1.17));
+        s = add(s, put(rounded(csg.sphere(1.7, 10, "xor"), "xor", 1, 1), x * 1.17, C - 6.2, z * 1.17));
+    }
+    return s;
+}
+
+// Menger's: from each cube the middle of each side, and again from what is left
+csg.Solid sponge(bool near) {
+    const float C = 9.0;
+    csg.Solid s = box("bricks", 0, 0, 0, 18, 18, 18);
+    for (int axis = 0; axis < 3; axis++) {
+        csg.Solid holes = csg.box(6, 6, 20, "xor");
+        if (near) {
+            for (int i = 0; i < 9; i++) if (i != 4) holes = add(holes, put(csg.box(2, 2, 20, "xor"), float(i % 3 - 1) * 6.0, float(i / 3 - 1) * 6.0, 0));
+        }
+        if (axis == 1) holes = turn(holes, 0, 90, 0);
+        if (axis == 2) holes = turn(holes, 90, 0, 0);
+        s = cut(s, put(holes, 0, C, 0));
+    }
+    return s;
+}
+
+csg.Solid ring_gate(bool near) {
+    csg.Solid s = put(turn(rounded(csg.torus(8.4, 1.4, near ? 28 : 14, near ? 10 : 5, "plasma"), "plasma", 8, 1), 90, 0, 0), 0, 9.6, 0);
+    s = add(s, slab("bricks", [-7.5, 0.0, 7.5, 0.0, 5.5, 2.2, -5.5, 2.2], 5.0));
+    // keep the ring round where it goes into its foot
+    if (!near) return s;
+    for (int i = 0; i < 8; i++) {
+        float a = (float(i) + 0.5) * TAU / 8.0;
+        csg.Solid stud = put(turn(csg.box(1.2, 1.6, 3.6, "xor"), 0, 0, a * 180.0 / PI - 90.0), cos(a) * 9.4, 9.6 + sin(a) * 9.4, 0);
+        if (sin(a) > -0.8) s = add(s, stud); else csg.free_solid(stud);
+    }
+    return s;
+}
+
+csg.Solid ziggurat(bool near) {
+    csg.Solid s = box("bricks", 0, 0, 0, 22, 4.4, 22);
+    s = add(s, box("moire", 0, 4.4, 0, 17, 4.4, 17));
+    s = add(s, box("bricks", 0, 8.8, 0, 12, 4.4, 12));
+    s = add(s, box("moire", 0, 13.2, 0, 7, 3.4, 7));
+    // a way through each side, that meet in a hall under the open sky
+    s = cut(s, slab("xor", gate(8.0, 7.8, near ? 8 : 4), 24));
+    s = cut(s, turn(slab("xor", gate(8.0, 7.8, near ? 8 : 4), 24), 0, 90, 0));
+    s = cut(s, box("plasma", 0, 3, 0, 4.4, 16, 4.4));
+    if (!near) return s;
+    for (int i = 0; i < 4; i++) {
+        float x = (i % 2 == 0) ? -9.6 : 9.6; float z = (i < 2) ? -9.6 : 9.6;
+        s = add(s, box("grid", x, 4.4, z, 1.6, 3.4, 1.6));
+        s = add(s, box("grid", x * 0.76, 8.8, z * 0.76, 1.3, 2.6, 1.3));
+    }
+    return s;
+}
+
+// The floor is a chess board, after all
+csg.Solid rook(bool near) {
+    int n = near ? 20 : 10;
+    csg.Solid s = pillar("moire", 0, 0, 0, 6.6, 6.6, 1.6, n, 6, 1);
+    s = add(s, pillar("grid", 0, 1.6, 0, 5.9, 5.0, 1.8, n, 6, 1));
+    s = add(s, pillar("moire", 0, 3.4, 0, 4.4, 3.5, 12, n, 3, 2));
+    s = add(s, pillar("grid", 0, 15.4, 0, 3.9, 5.2, 1.6, n, 6, 1));
+    s = add(s, pillar("moire", 0, 17, 0, 5.2, 5.2, 4.2, n, 4, 1));
+    s = cut(s, pillar("xor", 0, 18.6, 0, 4.0, 4.0, 4, n, 3, 1));
+    for (int i = 0; i < 3; i++) s = cut(s, turn(box("xor", 0, 19.4, 0, 1.9, 3, 14), 0, float(i) * 60.0, 0));
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// Natural: what wind and water made, and what others left behind
+// ---------------------------------------------------------------------------
+
+csg.Solid rock_arch(bool near) {
+    return lumps("rock", [
+        -8.8, -5.0, 0.0, 4.4,   -8.6, 2.0, 0.6, 3.3,   -7.4, 8.4, -0.4, 2.7,   -3.2, 12.6, 0.0, 2.1,
+         2.0, 13.4, 0.5, 2.0,    6.8, 10.4, 0.0, 2.6,   8.6, 4.4, -0.7, 3.0,    9.4, -5.0, 0.0, 4.6,
+    ], near ? 9 : 5);
+}
+
+csg.Solid needle_eye(bool near) {
+    int n = near ? 9 : 5;
+    csg.Solid s = lumps("rock", [
+        -8.0, -5.0, 0.0, 3.9,   -7.4, 3.6, 0.3, 2.5,   -4.0, 12.4, 0.0, 2.7,   0.6, 18.0, -0.4, 2.9,   1.2, 27.0, 0.0, 1.0,
+    ], n);
+    return add(s, lumps("rock", [8.4, -5.0, 0.0, 4.0,   7.9, 3.6, -0.4, 2.7,   4.4, 12.0, 0.2, 2.6,   0.8, 16.0, 0.0, 2.8], n));
+}
+
+csg.Solid temple(bool near) {
+    csg.Solid s = box("rock", 0, -6, 0, 19, 6.6, 15);
+    s = add(s, box("rock", 0, 0.6, 0, 17.6, 0.6, 13.6));
+    // the row of each side; some have fallen
+    float[] high = [8.0, 8.0, 8.0, 3.1, 8.0,   8.0, 4.6, 1.8, 8.0, 8.0];
+    for (int i = 0; i < 10; i++) {
+        float x = (i < 5) ? -7.0 : 7.0;
+        float z = float(i % 5 - 2) * 2.9;
+        csg.Solid c = pillar("rock", x, 1.2, z, 0.85, 0.68, high[i], near ? 10 : 5, 2, 3);
+        if (high[i] < 8.0) c = cut(c, put(turn(csg.box(4, 2, 4, "rock"), 0, float(i) * 40.0, 22), x, 1.9 + high[i], z));
+        else if (near) c = add(c, box("rock", x, 8.8, z, 2.1, 0.5, 2.1));
+        s = add(s, c);
+    }
+    // what they carry, broken off in the middle
+    csg.Solid beam = add(box("rock", -7.0, 9.2, -3.0, 2.2, 1.3, 8.4), box("rock", 7.0, 9.2, 3.4, 2.2, 1.3, 7.6));
+    beam = add(beam, box("rock", 0, 9.2, -5.8, 16.2, 1.3, 2.2));
+    beam = add(beam, put(slab("rock", [-8.6, 0.0, 8.6, 0.0, 0.0, 3.6], 1.9), 0, 10.5, -5.8));
+    beam = cut(beam, put(turn(csg.box(9, 9, 6, "rock"), 0, 0, 34), 9.4, 14.6, -5.8));
+    s = add(s, beam);
+    if (!near) return s;
+    s = add(s, put(turn(csg.box(1.5, 1.2, 4.2, "rock"), 6, 24, 9), 3.9, 1.5, 3.4));
+    return add(s, put(turn(rounded(csg.cylinder(0.78, 4.4, 10, "rock"), "rock", 2, 1), 90, 62, 0), -3.6, 1.9, 0.8));
+}
+
+csg.Solid stone_circle(bool near) {
+    csg.Solid s = box("rock", 0, -5, 0, 5.6, 5.8, 1.9);       // the altar lies low in the middle
+    const int N = 8;
+    for (int i = 0; i < N; i++) {
+        float a = (float(i) + 0.5) * 360.0 / float(N);
+        float h = 6.6 + rough(i) * 0.5;
+        if (i == 3 || i == 7) h = 3.4;
+        csg.Solid stone = box("rock", 0, -5, 0, 2.3 + rough(i + 9) * 0.4, h + 5.0, 1.4);
+        stone = turn(put(turn(stone, 0, 0, (rough(i + 5) - 0.5) * 5.0), 0, 0, -9.6), 0, a, 0);
+        s = add(s, stone);
+        if (i % 4 < 2) s = add(s, turn(put(csg.box(8.8, 1.3, 1.7, "rock"), 0, 6.9, -8.95), 0, a + 22.5, 0));
+    }
+    return s;
+}
+
+csg.Solid old_tower(bool near) {
+    int n = near ? 16 : 8;
+    csg.Solid s = pillar("rock", 0, -6, 0, 5.4, 4.5, 24, n, 5, 5);
+    s = add(s, pillar("rock", 0, 14.6, 0, 4.6, 5.3, 1.2, n, 5, 1));
+    s = add(s, pillar("rock", 0, 15.8, 0, 5.3, 5.3, 3.4, n, 5, 1));
+    s = cut(s, pillar("rock", 0, 0.8, 0, 3.7, 3.7, 24, n, 4, 5));
+    for (int i = 0; i < 4; i++) s = cut(s, turn(box("rock", 0, 17.4, 0, 1.5, 3, 14), 0, float(i) * 45.0, 0));
+    s = cut(s, put(slab("rock", gate(2.6, 4.2, near ? 6 : 3), 5), 0, 0.8, 4.6));
+    // one side has come down
+    s = cut(s, put(turn(csg.box(14, 12, 12, "rock"), 0, 20, 38), 8.2, 18.4, 1.0));
+    if (!near) return s;
+    for (int i = 0; i < 4; i++) s = cut(s, turn(put(slab("rock", gate(1.1, 2.6, 4), 4), 0, 6.0 + float(i) * 2.0, -4.6), 0, float(i) * 80.0, 0));
+    s = add(s, box("bark", 0, 7.2, 0, 8.4, 0.5, 0.6));
+    return add(s, box("bark", -0.6, 11.6, 1.2, 0.6, 0.5, 8.0));
+}
+
+csg.Solid aqueduct(bool near) {
+    csg.Solid s = box("rock", 0, -7, 0, 29, 20.4, 3.2);
+    for (int i = -1; i <= 1; i++) s = cut(s, put(slab("rock", gate(7.6, 9.2, near ? 10 : 5), 6), float(i) * 9.4, 0.4, 0));
+    if (near) {
+        for (int i = 0; i < 8; i++) s = cut(s, put(slab("rock", gate(2.0, 2.6, 5), 6), -12.6 + float(i) * 3.6, 10.2, 0));
+        for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) s = add(s, box("rock", (float(i) - 0.5) * 9.4, -7, (float(k) - 0.5) * 3.8, 1.7, 13.0, 1.0));
+    }
+    s = add(s, box("rock", 0, 13.4, 0, 29, 0.5, 3.8));
+    s = cut(s, box("rock", 0, 13.6, 0, 31, 2, 2.0));          // where the water ran
+    // the end broke off
+    return cut(s, put(turn(csg.box(14, 16, 8, "rock"), 0, 0, 28), 17.4, 12.6, 0));
+}
+
+// ---------------------------------------------------------------------------
+// Industrial. They go deep into the ground, as that is seldom level.
+// ---------------------------------------------------------------------------
+
+const float DEEP = 9.0;
+
+csg.Solid foundry(bool near) {
+    csg.Solid s = box("hall", 0, -DEEP, 0, 21, DEEP + 10.6, 13);
+    s = add(s, box("roof", 0, 10.6, 0, 21.6, 0.5, 13.6));
+    s = cut(s, box("silo", 0, 0.4, 0, 19.8, 9.4, 11.8));
+    // open at both ends, wide enough for a glider
+    s = cut(s, slab("hazard", [-6.4, 0.5, 6.4, 0.5, 6.4, 6.6, 4.6, 8.8, -4.6, 8.8, -6.4, 6.6], 16));
+    // saws of glass on the roof
+    for (int i = 0; i < (near ? 3 : 1); i++) {
+        csg.Solid saw = put(slab("roof", near ? [-3.0, 0.0, 3.0, 0.0, -3.0, 2.8] : [-9.0, 0.0, 9.0, 0.0, -9.0, 2.8], 12.6), near ? float(i) * 6.4 - 6.4 : 0.0, 11.1, 0);
+        s = add(s, saw);
+    }
+    csg.Solid stack = pillar("stack", 8.4, 6, -4.6, 1.5, 1.05, 20, near ? 12 : 6, 2, 4);
+    stack = add(stack, pillar("stack", 8.4, 6, 4.2, 1.35, 0.95, 16, near ? 12 : 6, 2, 3));
+    if (near) {
+        stack = add(stack, pillar("hazard", 8.4, 24.8, -4.6, 1.35, 1.35, 0.9, 12, 2, 1));
+        stack = add(stack, pillar("hazard", 8.4, 20.9, 4.2, 1.25, 1.25, 0.8, 12, 2, 1));
+        stack = cut(stack, pillar("hazard", 8.4, 16, -4.6, 0.75, 0.75, 12, 10, 1, 2));
+        stack = cut(stack, pillar("hazard", 8.4, 14, 4.2, 0.7, 0.7, 10, 10, 1, 2));
+    }
+    s = add(s, stack);
+    if (!near) return s;
+    for (int i = 0; i < 3; i++) s = cut(s, box("hazard", 0, 3.2, float(i) * 3.8 - 3.8, 24, 3.0, 2.2));
+    // the ovens along one wall, pipes along the other
+    for (int i = 0; i < 2; i++) s = add(s, box("hazard", -8.6, 0.2, float(i) * 5.4 - 2.7, 2.6, 2.4, 3.2));
+    for (int i = 0; i < 3; i++) s = add(s, bar("silo", 11.1 + float(i % 2) * 0.5, 1.4 + float(i) * 3.4 * 0.36, 0, 0.55, 14.5, true));
+    // a walk of grating around it
+    csg.Solid walk = cut(box("grate", 0, 8.9, 0, 24, 0.2, 16.4), box("grate", 0, 8, 0, 20.6, 2, 12.6));
+    return add(s, walk);
+}
+
+csg.Solid cooling_tower(bool near) {
+    int n = near ? 20 : 10;
+    // out and up, then down again on the inside
+    float[] outline = [9.4, -DEEP, 9.4, 0.0, 7.6, 8.0, 6.5, 15.0, 6.3, 19.0, 6.9, 25.0,   6.2, 25.0, 5.6, 19.0, 5.8, 15.0, 6.9, 8.0, 8.7, 0.0, 8.7, -DEEP];
+    csg.Solid s = csg.rotate_extrude(outline, 360.0, n, "stack");
+    // one flies in at the foot and out at the top, or straight through
+    s = cut(s, put(slab("hazard", gate(8.6, 8.4, near ? 8 : 4), 24), 0, 0.3, 0));
+    s = cut(s, turn(put(slab("hazard", gate(8.6, 8.4, near ? 8 : 4), 24), 0, 0.3, 0), 0, 90, 0));
+    if (!near) return s;
+    s = add(s, tube("hazard", 0, 24.4, 0, 7.25, 6.5, 0.9, n, 6, 1));
+    s = add(s, tube("grate", 0, 14.6, 0, 8.0, 6.3, 0.2, n, 8, 1));
+    for (int i = 0; i < 4; i++) {
+        float a = (float(i) + 0.5) * PI / 2.0;
+        s = add(s, box("pipes", sin(a) * 10.0, -DEEP, cos(a) * 10.0, 2.6, DEEP + 5.0, 2.6));
+    }
+    return s;
+}
+
+csg.Solid gantry_crane(bool near) {
+    csg.Solid s = box("hall", 0, 13.6, 0, 24, 2.0, 2.2);
+    for (int i = 0; i < 2; i++) {
+        float x = (i == 0) ? -9.4 : 9.4;
+        for (int k = 0; k < 2; k++) {
+            float z = (k == 0) ? -4.4 : 4.4;
+            // the legs lean towards each other
+            s = add(s, turn(put(slab("hall", [z - 0.9, -DEEP, z + 0.9, -DEEP, z * 0.12 + 0.8, 14.0, z * 0.12 - 0.8, 14.0], 1.5), 0, 0, x), 0, 90, 0));
+        }
+        s = add(s, box("hazard", x, 5.4, 0, 1.2, 0.9, 6.6));
+        s = add(s, box("roof", x, -DEEP, 0, 2.6, DEEP + 0.7, 12.4));
+    }
+    // the cab, and what hangs from it, off to a side
+    s = add(s, box("silo", 5.4, 11.8, 0, 3.6, 5.0, 3.6));
+    s = add(s, box("hazard", 5.4, 8.6, 0, 3.0, 0.8, 3.0));
+    if (!near) return s;
+    s = add(s, pillar("roof", 5.4, 9.2, 0, 0.14, 0.14, 3.0, 5, 1, 1));
+    s = add(s, box("grate", 0, 15.8, 1.7, 24, 0.2, 1.6));
+    s = cut(s, box("hazard", 6.0, 13.0, 0, 3.0, 1.8, 4.4));
+    // holes in the beam, against the wind
+    for (int i = 0; i < 6; i++) if (i != 4) s = cut(s, put(slab("hazard", [-1.1, 0.35, 1.1, 0.35, 0.0, 1.65], 4), -9.2 + float(i) * 3.4, 13.6, 0));
+    // someone's load, and coils that wait for theirs
+    s = add(s, box("pipes", 9.4, 0.7, 3.4, 2.4, 2.4, 5.0));
+    return add(s, bar("silo", -9.4, 1.8, 3.0, 1.3, 2.6, true, 12));
+}
+
+csg.Solid pipe_bridge(bool near) {
+    csg.Solid s;
+    for (int i = 0; i < 2; i++) {
+        float x = (i == 0) ? -9.6 : 9.6;
+        csg.Solid t = box("hall", x, -DEEP, 0, 3.2, DEEP + 17.0, 5.6);
+        if (near) {
+            // only its frame stays
+            t = cut(t, box("hazard", x, 0.8, 0, 2.2, 15.4, 4.6));
+            for (int k = 0; k < 3; k++) {
+                t = cut(t, box("hazard", x, 1.0 + float(k) * 5.2, 0, 5.0, 4.4, 4.4));
+                t = cut(t, box("hazard", x, 1.0 + float(k) * 5.2, 0, 2.0, 4.4, 7.0));
+            }
+            // and stairs from floor to floor
+            for (int k = 0; k < 2; k++) t = add(t, put(turn(csg.box(1.0, 0.25, 7.2, "grate"), (k == 0) ? 48.0 : -48.0, 0, 0), x, 3.2 + float(k) * 5.2, 0));
+        }
+        s = (i == 0) ? t : add(s, t);
+    }
+    for (int i = 0; i < 3; i++) {
+        float z = float(i - 1) * 1.75;
+        s = add(s, bar((i == 1) ? "stack" : "silo", 0, 12.6 + ((i == 1) ? 1.3 : 0.0), z, 0.8, 27.0, false, near ? 10 : 5));
+        if (near) for (int k = 0; k < 4; k++) s = add(s, bar("hazard", -10.5 + float(k) * 7.0 + ((k > 1) ? 0.0 : 0.6), 12.6 + ((i == 1) ? 1.3 : 0.0), z, 1.02, 0.5, false, 10));
+    }
+    return add(s, box("grate", 0, 11.4, 0, 22, 0.22, 5.2));
+}
+
+csg.Solid refinery(bool near) {
+    int n = near ? 14 : 7;
+    csg.Solid s = box("roof", 0, -DEEP, 0, 18, DEEP + 0.8, 15);
+    float[] towers = [-5.0, -3.4, 1.9, 21.0,   0.2, -4.0, 1.4, 15.0,   4.4, -4.2, 1.1, 18.0];
+    for (int i = 0; i < 3; i++) {
+        float x = towers[i * 4]; float z = towers[i * 4 + 1]; float r = towers[i * 4 + 2]; float h = towers[i * 4 + 3];
+        s = add(s, pillar("silo", x, 0.8, z, r, r, h, n, 2, int(h / 5.0)));
+        s = add(s, pillar("silo", x, 0.8 + h, z, r, r * 0.3, r * 0.8, n, 2, 1));
+        if (near) for (int k = 1; k <= 3; k++) s = add(s, tube((k == 3) ? "hazard" : "grate", x, h * float(k) * 0.3, z, r + 0.9, r - 0.2, 0.25, n, 6, 1));
+    }
+    s = add(s, bar("silo", -2.4, 10.2, -3.7, 0.4, 5.4, false));
+    s = add(s, bar("silo", 2.4, 13.0, -4.1, 0.35, 4.4, false));
+    // two tanks that lie, and a flare that burns
+    for (int i = 0; i < 2; i++) {
+        s = add(s, bar("silo", -3.4, 3.0, 2.2 + float(i) * 3.4, 1.5, 8.4, false, n));
+        s = add(s, box("hazard", -5.6, 0.8, 2.2 + float(i) * 3.4, 0.7, 1.4, 2.4));
+        s = add(s, box("hazard", -1.2, 0.8, 2.2 + float(i) * 3.4, 0.7, 1.4, 2.4));
+    }
+    s = add(s, pillar("stack", 6.8, 0.8, 4.8, 0.7, 0.4, 24, near ? 8 : 5, 1, 5));
+    if (!near) return s;
+    s = add(s, box("pipes", 3.8, 0.8, 1.8, 3.2, 5.0, 2.6));
+    return add(s, box("hall", 3.8, 5.8, 1.8, 3.8, 0.4, 3.2));
+}
+
+csg.Solid gas_globe(bool near) {
+    int n = near ? 20 : 10;
+    csg.Solid s = put(rounded(csg.sphere(6.2, n, "silo"), "silo", 6, 3), 0, 9.4, 0);
+    int legs = near ? 8 : 4;
+    for (int i = 0; i < legs; i++) {
+        float a = float(i) * TAU / float(legs);
+        s = add(s, pillar("hall", sin(a) * 5.9, -DEEP, cos(a) * 5.9, 0.5, 0.5, DEEP + 9.4, near ? 8 : 4, 1, 4));
+    }
+    s = add(s, pillar("roof", 0, -DEEP, 0, 7.6, 7.6, DEEP + 0.6, n, 8, 2));
+    s = add(s, tube("hazard", 0, 8.8, 0, 6.75, 5.6, 1.1, n, 8, 1));
+    if (!near) return s;
+    s = add(s, tube("grate", 0, 14.4, 0, 4.8, 3.4, 0.25, n, 6, 1));
+    s = add(s, pillar("pipes", 0, 15.2, 0, 0.9, 0.9, 1.4, 8, 1, 1));
+    return add(s, put(turn(csg.box(1.3, 0.25, 11.2, "grate"), 50, 0, 0), 7.4, 4.8, 0));
+}
+
+// ---------------------------------------------------------------------------
+// Cyberpunk. "wall" is whatever the lot is built of, "light" its neon.
+// ---------------------------------------------------------------------------
+
+csg.Solid arch_tower(bool near) {
+    csg.Solid s = box("wall", 0, 0, 0, 17, 40, 11);
+    s = add(s, box("wall", 0, 40, 0, 11, 6, 8));
+    s = cut(s, slab("carbon", gate(10.8, 16.0, near ? 12 : 6), 14));
+    // a round window high up
+    s = cut(s, put(turn(rounded(csg.cylinder(3.4, 14, near ? 20 : 8, "carbon"), "carbon", 3, 2), 90, 0, 0), 0, 30, 0));
+    s = add(s, box("solar", 0, 46, 0, 10, 0.4, 7));
+    // its rims of light
+    if (near) {
+        for (int i = 0; i < 2; i++) {
+            float z = (i == 0) ? -5.5 : 5.5;
+            s = add(s, put(cut(slab("light", gate(12.0, 16.6, 12), 0.7), slab("light", gate(10.8, 16.0, 12), 3)), 0, 0, z));
+            s = add(s, put(turn(tube("light", 0, -0.35, 0, 4.0, 3.4, 0.7, 20, 4, 1), 90, 0, 0), 0, 30, z));
+        }
+        for (int i = 0; i < 4; i++) s = cut(s, box("carbon", (float(i % 2) - 0.5) * 17.6, 20, (float(i / 2) - 0.5) * 5.4, 2.4, 17, 1.6));
+        s = add(s, box("carbon", 3.4, 46.4, 0, 0.5, 9, 0.5));
+        s = add(s, box("light", 3.4, 55.4, 0, 0.8, 0.8, 0.8));
+    }
+    for (int i = 0; i < 4; i++) s = add(s, box("light", (float(i % 2) - 0.5) * 17.0, 1, (float(i / 2) - 0.5) * 11.0, 0.45, 38.6, 0.45));
+    return s;
+}
+
+csg.Solid cross_tower(bool near) {
+    csg.Solid s = box("wall", 0, 0, 0, 15, 46, 15);
+    // a hole as wide as a street, from each side to the other
+    s = cut(s, box("armor", 0, 18, 0, 10.4, 12, 18));
+    s = cut(s, box("armor", 0, 18, 0, 18, 12, 10.4));
+    for (int i = 0; i < 2; i++) {
+        float y = (i == 0) ? 17.4 : 30.0;
+        s = add(s, cut(box("light", 0, y, 0, 15.5, 0.6, 15.5), box("light", 0, y - 1.0, 0, 13, 3, 13)));
+    }
+    s = add(s, box("solar", 0, 46, 0, 14, 0.4, 14));
+    if (!near) return s;
+    // the corners cut away, and a band of balconies
+    for (int i = 0; i < 4; i++) {
+        float x = (i % 2 == 0) ? -7.5 : 7.5; float z = (i < 2) ? -7.5 : 7.5;
+        s = cut(s, put(turn(csg.box(1.6, 20, 1.6, "carbon"), 0, 45, 0), x, 7.0, z));
+        s = add(s, box("carbon", x * 0.8, 46.4, z * 0.8, 0.4, 3.0 + float(i) * 1.7, 0.4));
+    }
+    for (int k = 0; k < 3; k++) {
+        s = cut(s, box("carbon", 0, 33.5 + float(k) * 4.0, 0, 11, 2.2, 17));
+        s = cut(s, box("carbon", 0, 33.5 + float(k) * 4.0, 0, 17, 2.2, 11));
+        s = add(s, box("wall", 0, 33.2 + float(k) * 4.0, 0, 13, 2.8, 13));
+    }
+    s = cut(s, slab("light", gate(5, 5, 6), 18));
+    return add(s, box("wall", 0, 0, 0, 13, 7, 13));
+}
+
+csg.Solid twisted_tower(bool near) {
+    int slices = near ? 22 : 7;
+    float[] plan = [-6.6, -4.4, -4.4, -6.6, 4.4, -6.6, 6.6, -4.4, 6.6, 4.4, 4.4, 6.6, -4.4, 6.6, -6.6, 4.4];
+    csg.Solid s = put(csg.linear_extrude(plan, 46, 110, 0.62, slices, "wall"), 0, 23, 0);
+    s = add(s, box("carbon", 0, 0, 0, 15.6, 2.4, 15.6));
+    s = add(s, pillar("solar", 0, 46, 0, 4.0, 2.6, 1.4, near ? 12 : 6, 3, 1));
+    if (!near) return s;
+    // a groove of light winds up two of its sides
+    for (int i = 0; i < 2; i++) {
+        float x = (i == 0) ? -1.0 : 1.0;
+        float[] strip = [x * 6.6 - 0.45, -0.55, x * 6.6 + 0.45, -0.55, x * 6.6 + 0.45, 0.55, x * 6.6 - 0.45, 0.55];
+        s = add(s, put(csg.linear_extrude(strip, 46, 110, 0.62, slices, "light"), 0, 23, 0));
+    }
+    return add(s, pillar("light", 0, 47.4, 0, 0.35, 0.1, 11, 5, 1, 2));
+}
+
+csg.Solid terrace_tower(bool near) {
+    // four quarters, each higher than the last, around the middle
+    csg.Solid s = box("wall", 0, 0, 0, 5, 44, 5);
+    for (int i = 0; i < 4; i++) {
+        float x = (i == 0 || i == 3) ? -4.1 : 4.1;
+        float z = (i < 2) ? -4.1 : 4.1;
+        float h = 12.0 + float(i) * 8.6;
+        s = add(s, box("wall", x, 0, z, 8.2, h, 8.2));
+        s = add(s, box("solar", x * 1.12, h, z * 1.12, 6.0, 0.3, 6.0));
+        if (near) {
+            for (int k = 0; k < 2 + i; k++) {
+                // rooms with a view
+                float y = 3.4 + float(k) * 7.2;
+                s = cut(s, box("carbon", x * 1.95, y, z, 2.6, 3.4, 5.2));
+                s = cut(s, box("carbon", x, y, z * 1.95, 5.2, 3.4, 2.6));
+            }
+            s = add(s, box("light", x + ((x < 0) ? -4.1 : 4.1), h - 0.4, z, 0.4, 0.6, 8.4));
+            s = add(s, box("light", x, h - 0.4, z + ((z < 0) ? -4.1 : 4.1), 8.4, 0.6, 0.4));
+        }
+    }
+    return add(s, box("light", 0, 44, 0, 1.0, 8, 1.0));
+}
+
+csg.Solid halo_tower(bool near) {
+    int n = near ? 18 : 9;
+    csg.Solid s = pillar("wall", 0, 0, 0, 4.6, 3.4, 48, n, 3, 3);
+    s = add(s, pillar("carbon", 0, 0, 0, 6.4, 5.0, 3.0, n, 6, 1));
+    for (int i = 0; i < 2; i++) {
+        float y = (i == 0) ? 22.0 : 36.0; float r = (i == 0) ? 9.0 : 7.4;
+        s = add(s, tube("carbon", 0, y, 0, r, r - 1.6, 1.4, n, 8, 1));
+        s = add(s, tube("light", 0, y + 0.45, 0, r + 0.25, r - 0.6, 0.5, n, 6, 1));
+        s = add(s, box("carbon", 0, y + 0.3, 0, r * 2.0 - 1.4, 0.8, 1.0));
+        s = add(s, box("carbon", 0, y + 0.3, 0, 1.0, 0.8, r * 2.0 - 1.4));
+    }
+    s = add(s, put(rounded(csg.sphere(3.9, n, "solar"), "solar", 6, 3), 0, 48, 0));
+    if (!near) return s;
+    for (int i = 0; i < 4; i++) s = cut(s, turn(box("light", 0, 6, 4.6, 0.8, 38, 1.4), 0, float(i) * 90.0 + 45.0, 0));
+    return add(s, box("light", 0, 51.6, 0, 0.4, 7, 0.4));
+}
+
+csg.Solid hangar(bool near) {
+    csg.Solid s = slab("wall", [-9.0, 0.0, 9.0, 0.0, 9.0, 7.0, 6.4, 10.6, -6.4, 10.6, -9.0, 7.0], 17);
+    s = cut(s, slab("armor", [-7.0, 0.3, 7.0, 0.3, 7.0, 6.2, 4.8, 8.8, -4.8, 8.8, -7.0, 6.2], 20));
+    // someone lands on it, too
+    s = add(s, pillar("carbon", 0, 10.6, 0, 5.6, 6.8, 0.9, near ? 16 : 8, 6, 1));
+    s = add(s, pillar("armor", 0, 11.5, 0, 6.2, 6.2, 0.15, near ? 16 : 8, 4, 1));
+    float[] door = [-7.6, 0.0, 7.6, 0.0, 7.6, 6.5, 5.1, 9.4, -5.1, 9.4, -7.6, 6.5];
+    float[] hole = [-7.0, -1.0, 7.0, -1.0, 7.0, 6.2, 4.8, 8.8, -4.8, 8.8, -7.0, 6.2];
+    for (int i = 0; i < 2; i++) s = add(s, put(cut(slab("light", door, 0.6), slab("light", hole, 2)), 0, 0, (i == 0) ? -8.5 : 8.5));
+    if (!near) return s;
+    for (int i = 0; i < 3; i++) s = add(s, put(cut(slab("carbon", door, 0.5), slab("carbon", [-6.5, -1.0, 6.5, -1.0, 6.5, 6.0, 4.5, 8.4, -4.5, 8.4, -6.5, 6.0], 2)), 0, 0, float(i - 1) * 4.2));
+    s = add(s, tube("light", 0, 11.5, 0, 6.8, 6.3, 0.35, 16, 6, 1));
+    s = add(s, box("wall", -7.4, 7, -5.4, 3.2, 10, 4.4));
+    s = add(s, box("light", -7.4, 14.6, -5.4, 3.4, 1.0, 4.6));
+    return add(s, box("carbon", -7.4, 17, -5.4, 0.3, 4.4, 0.3));
+}
+
+csg.Solid courtyard(bool near) {
+    csg.Solid s = box("wall", 0, 0, 0, 18.6, 11, 18.6);
+    s = cut(s, box("windows", 0, 0.3, 0, 10, 20, 10));
+    // a gate in each side; and one side is lower
+    s = cut(s, put(slab("carbon", gate(7.4, 6.9, near ? 8 : 4), 22), 0, 0.3, 0));
+    s = cut(s, turn(put(slab("carbon", gate(7.4, 6.9, near ? 8 : 4), 22), 0, 0.3, 0), 0, 90, 0));
+    s = cut(s, box("solar", 0, 8.6, 7.2, 13, 5, 5));
+    s = add(s, box("light", 0, 10.6, -9.3, 18.8, 0.5, 0.4));
+    s = add(s, box("light", -9.3, 10.6, 0, 0.4, 0.5, 18.8));
+    s = add(s, box("light", 9.3, 10.6, 0, 0.4, 0.5, 18.8));
+    if (!near) return s;
+    for (int i = 0; i < 4; i++) {
+        float x = (i % 2 == 0) ? -7.0 : 7.0; float z = (i < 2) ? -7.0 : 7.0;
+        s = add(s, box("solar", x, 11, z, 3.4, 1.4, 3.4));
+        s = cut(s, box("carbon", x * 1.34, 3.2, z, 1.6, 4.6, 2.4));
+        s = cut(s, box("carbon", x, 3.2, z * 1.34, 2.4, 4.6, 1.6));
+    }
+    s = add(s, put(cut(slab("light", gate(8.2, 7.6, 8), 0.5), slab("light", gate(7.4, 7.2, 8), 2)), 0, 0, 9.35));
+    return add(s, put(cut(slab("light", gate(8.2, 7.6, 8), 0.5), slab("light", gate(7.4, 7.2, 8), 2)), 0, 0, -9.35));
+}
+
+csg.Solid stadium(bool near) {
+    int n = near ? 24 : 12;
+    csg.Solid s = csg.rotate_extrude([9.6, 0.0, 9.9, 7.6, 9.2, 8.2, 8.6, 7.4, 5.9, 1.2, 5.9, 0.0], 360.0, n, "wall");
+    s = add(s, tube("light", 0, 7.0, 0, 10.1, 9.0, 0.5, n, 8, 1));
+    // the players' ways in, and yours
+    s = cut(s, box("carbon", 0, -1, 0, 5.8, 5.9, 24));
+    s = cut(s, box("carbon", 0, -1, 0, 24, 5.9, 5.8));
+    s = add(s, pillar("armor", 0, 0, 0, 5.9, 5.9, 0.25, n, 4, 1));
+    if (!near) return s;
+    for (int i = 0; i < 4; i++) {
+        float a = (float(i) + 0.5) * PI / 2.0;
+        s = add(s, box("carbon", sin(a) * 9.2, 5.0, cos(a) * 9.2, 0.5, 8.5, 0.5));
+        s = add(s, turn(box("light", 0, 13.0, -9.0, 3.6, 1.6, 0.5), 0, a * 180.0 / PI + 180.0, 0));
+    }
+    for (int k = 0; k < 2; k++) s = cut(s, tube("solar", 0, 2.9 + float(k) * 2.0, 0, 8.0 + float(k) * 0.9, 6.5 + float(k) * 0.9, 0.9, n, 8, 1));
+    return s;
+}
+
+// It stands over an avenue: open 16 wide, 11 high
+csg.Solid torii(bool near) {
+    int n = near ? 12 : 6;
+    csg.Solid s = put(slab("carbon", [-12.6, 1.1, -12.2, 0.0, -6.0, -0.7, 6.0, -0.7, 12.2, 0.0, 12.6, 1.1, 6.2, 0.7, -6.2, 0.7], 2.4), 0, 16.4, 0);
+    s = add(s, box("light", 0, 12.6, 0, 20.6, 1.0, 1.0));
+    for (int i = 0; i < 2; i++) {
+        float x = (i == 0) ? -9.0 : 9.0;
+        s = add(s, pillar("light", x, 0, 0, 0.95, 0.75, 16.4, n, 1, 3));
+        s = add(s, pillar("carbon", x, 0, 0, 1.5, 1.3, 1.8, n, 2, 1));
+        if (near) s = add(s, tube("carbon", x, 12.0, 0, 1.15, 0.5, 2.2, n, 1, 1));
+    }
+    if (!near) return s;
+    s = add(s, box("screen", 0, 13.6, 0, 3.4, 2.3, 0.7));
+    return add(s, put(slab("light", [-12.9, 1.5, -12.6, 1.1, -6.2, 0.7, 6.2, 0.7, 12.6, 1.1, 12.9, 1.5, 6.2, 1.05, -6.2, 1.05], 2.8), 0, 16.4, 0));
+}
+
+csg.Solid shape(string name, bool near) {
+    switch (name) {
+        case "carved ball":   return carved_ball(near);
+        case "hollow cube":   return hollow_cube(near);
+        case "sponge":        return sponge(near);
+        case "ring gate":     return ring_gate(near);
+        case "ziggurat":      return ziggurat(near);
+        case "rook":          return rook(near);
+        case "rock arch":     return rock_arch(near);
+        case "needle eye":    return needle_eye(near);
+        case "temple":        return temple(near);
+        case "stone circle":  return stone_circle(near);
+        case "old tower":     return old_tower(near);
+        case "aqueduct":      return aqueduct(near);
+        case "foundry":       return foundry(near);
+        case "cooling tower": return cooling_tower(near);
+        case "gantry crane":  return gantry_crane(near);
+        case "pipe bridge":   return pipe_bridge(near);
+        case "refinery":      return refinery(near);
+        case "gas globe":     return gas_globe(near);
+        case "arch tower":    return arch_tower(near);
+        case "cross tower":   return cross_tower(near);
+        case "twisted tower": return twisted_tower(near);
+        case "terrace tower": return terrace_tower(near);
+        case "halo tower":    return halo_tower(near);
+        case "hangar":        return hangar(near);
+        case "courtyard":     return courtyard(near);
+        case "stadium":       return stadium(near);
+    }
+    return torii(near);
+}
+
+// Where it shines. The world has the colour.
+Glow[] lamps(string name) {
+    switch (name) {
+        case "carved ball":   return [Glow{0, 8.5, 0, 24}];
+        case "hollow cube":   return [Glow{0, 9.0, 0, 26}];
+        case "sponge":        return [Glow{0, 9.0, 0, 22}];
+        case "ring gate":     return [Glow{0, 20.5, 0, 24}];
+        case "ziggurat":      return [Glow{0, 6.0, 0, 22}];
+        case "foundry":       return [Glow{8.4, 26.4, -4.6, 26, true}, Glow{-5.0, 3.0, 0, 22}];
+        case "cooling tower": return [Glow{0, 24.0, 0, 26, true}, Glow{0, 3.0, 0, 20}];
+        case "gantry crane":  return [Glow{5.4, 8.0, 0, 20}];
+        case "refinery":      return [Glow{6.8, 25.6, 4.8, 28, true}];
+        case "arch tower":    return [Glow{0, 13.0, 0, 28}];
+        case "cross tower":   return [Glow{0, 24.0, 0, 30}];
+        case "twisted tower": return [Glow{8.8, 6.0, 0, 26}];
+        case "terrace tower": return [Glow{-6.0, 15.0, -6.0, 26}];
+        case "halo tower":    return [Glow{0, 24.0, 8.0, 28}];
+        case "hangar":        return [Glow{0, 7.4, 0, 26}];
+        case "courtyard":     return [Glow{0, 6.0, 0, 24}];
+        case "stadium":       return [Glow{0, 7.0, 0, 26}];
+        case "torii":         return [Glow{0, 11.6, 0, 28}];
+    }
+    return [];
+}
+
+// ---------------------------------------------------------------------------
+// From solids to meshes
+// ---------------------------------------------------------------------------
+
+struct Tile { float u, v; }      // how much one picture covers
+
+Tile tile(string material) {
+    switch (material) {
+        case "bricks":            return Tile{8.0, 8.0};
+        case "moire":             return Tile{9.0, 9.0};
+        case "plasma":            return Tile{14.0, 14.0};
+        case "xor":               return Tile{6.0, 6.0};
+        case "grid":              return Tile{8.0, 8.0};
+        case "rock":              return Tile{5.0, 5.0};
+        case "bark":              return Tile{2.0, 2.0};
+        case "hall", "silo":      return Tile{7.0, 7.0};
+        case "wall", "windows":   return Tile{11.0, 16.0};
+        case "carbon", "grate":   return Tile{4.0, 4.0};
+        case "hazard":            return Tile{4.0, 2.5};
+        case "light":             return Tile{6.0, 5.0};
+        case "screen":            return Tile{4.0, 4.0};
+    }
+    return Tile{5.0, 5.0};
+}
+
+Piece[] pieces(csg.Solid s) {
+    Piece[] out;
+    for (csg.MeshData m : csg.to_parts(s)) {
+        Tile t = tile(m.material);
+        float[] v = m.vertices;
+        for (int o = 0; o < v.len; o += 12) {
+            float nx = v[o + 3]; float ny = v[o + 4]; float nz = v[o + 5];
+            int code = int(v[o + 11] * 255.0 + 0.5);
+            if (code < 255) {
+                v[o + 6] = v[o + 6] * float(code / 16);
+                v[o + 7] = -v[o + 7] * float(code % 16);
+            } else if (abs(ny) > 0.9) {
+                v[o + 6] = v[o] / t.u;
+                v[o + 7] = v[o + 2] / t.v;
+            } else {
+                // to the right along the wall, and up it
+                float len = 1.0 / sqrt(nx * nx + nz * nz);
+                float rx = nz * len; float rz = -nx * len;
+                v[o + 6] = (v[o] * rx + v[o + 2] * rz) / t.u;
+                v[o + 7] = (v[o] * ny * rz * -1.0 - v[o + 1] * (nx * rz * -1.0 + nz * rx) + v[o + 2] * ny * rx) / t.v;
+            }
+            float shade = (ny > 0.7) ? 0.82 : ((ny < -0.7) ? 0.8 : 1.0);
+            v[o + 8] = shade; v[o + 9] = shade; v[o + 10] = shade; v[o + 11] = 1.0;
+        }
+        out.push(Piece{ .material = m.material, .verts = v, .tris = m.indices });
+    }
+    return out;
+}
+
+int triangles(Piece[] of) {
+    int n = 0;
+    for (Piece p : of) n += p.tris.len / 3;
+    return n;
+}
+
+Prefab make_prefab(string name) {
+    Prefab p = Prefab{ .name = name, .solid = shape(name, true), .lamps = lamps(name) };
+    csg.Solid plain = shape(name, false);
+    p.near = pieces(p.solid);
+    p.far = pieces(plain);
+    csg.free_solid(plain);
+    p.near_triangles = triangles(p.near);
+    p.far_triangles = triangles(p.far);
+    p.high = p.solid.max_y;
+    p.radius = max(max(p.solid.max_x, -p.solid.min_x), max(p.solid.max_z, -p.solid.min_z));
+    return p;
+}
+
+map[string]Prefab made = {};     // by this thread: each function that is spawned has its own
+
+Prefab get(string name) {
+    Prefab p = made[name];
+    if (p == null) {
+        p = make_prefab(name);
+        made[name] = p;
+    }
+    return p;
+}
+
+// Is a ball in the way of it? The prefab stands at 0, 0, 0 unturned.
+bool hits(Prefab p, float x, float y, float z, float radius) { return csg.collide_solid(p.solid, x, y, z, radius).hit; }
+
+// ---------------------------------------------------------------------------
+
+string spot(float[] v, int i) { return format("{} {} {}", int(floor(v[i * 12] * 500.0 + 0.5)), int(floor(v[i * 12 + 1] * 500.0 + 0.5)), int(floor(v[i * 12 + 2] * 500.0 + 0.5))); }
+
+// Edges with a triangle on one side only: a closed mesh has none
+int open_edges(Piece[] of) {
+    map[string]int edges = {};
+    for (Piece p : of) {
+        string[] at;
+        for (int i = 0; i * 12 < p.verts.len; i++) at.push(spot(p.verts, i));
+        for (int t = 0; t < p.tris.len; t += 3) {
+            for (int k = 0; k < 3; k++) {
+                string a = at[p.tris[t + k]]; string b = at[p.tris[t + (k + 1) % 3]];
+                if (a == b) continue;
+                if (a < b) edges[a + "|" + b] += 1; else edges[b + "|" + a] -= 1;
+            }
+        }
+    }
+    int open = 0;
+    for (string k, int n : edges) if (n != 0) open++;
+    return open;
+}
+
+test "every prefab is closed, looks outward and isn't too much to draw" {
+    for (Info i : all) {
+        Prefab p = get(i.name);
+        assert(p.near_triangles > 200 && p.near_triangles < 3500, format("{}: {} triangles", i.name, p.near_triangles));
+        assert(p.far_triangles < 1000 && p.far_triangles <= p.near_triangles, format("{}: {} triangles far off", i.name, p.far_triangles));
+        assert(p.radius < 15.0 && p.high > 4.0, i.name + ": its size");
+        for (int side = 0; side < 2; side++) {
+            Piece[] of = (side == 0) ? p.near : p.far;
+            assert(open_edges(of) == 0, format("{}: {} open edges ({})", i.name, open_edges(of), (side == 0) ? "near" : "far"));
+            for (Piece q : of) for (int t = 0; t < q.tris.len; t += 3) {
+                float[] c;
+                for (int k = 0; k < 3; k++) for (int e = 0; e < 6; e++) c.push(q.verts[q.tris[t + k] * 12 + e]);
+                float ux = c[6] - c[0];  float uy = c[7] - c[1];  float uz = c[8] - c[2];
+                float vx = c[12] - c[0]; float vy = c[13] - c[1]; float vz = c[14] - c[2];
+                float with_it = (uy * vz - uz * vy) * (c[3] + c[9] + c[15]) + (uz * vx - ux * vz) * (c[4] + c[10] + c[16]) + (ux * vy - uy * vx) * (c[5] + c[11] + c[17]);
+                assert(with_it > -0.002, format("{}: {} is inside out by {}", i.name, q.material, with_it));
+            }
+        }
+    }
+}
+
+test "what is said to be open is open, and the rest isn't" {
+    for (Info i : all) {
+        Prefab p = get(i.name);
+        assert(hits(p, p.radius * 2.0, 5.0, 0, p.radius * 2.0), i.name + ": something to crash into");
+        if (i.way == 0.0) continue;
+        for (int k = -40; k <= 40; k++) {
+            float along = float(k) * 0.5;
+            assert(!hits(p, 0, i.way, along, 1.7), format("{}: the way is blocked at {}", i.name, along));
+            if (i.crossing) assert(!hits(p, along, i.way, 0, 1.7), format("{}: the way across is blocked at {}", i.name, along));
+        }
+        // and as wide as it says, in the middle of what stands around it
+        float least = 99.0;
+        for (int k = -40; k <= 40; k++) {
+            float r = 0.5;
+            while (r < 9.0 && !hits(p, 0, i.way, float(k) * 0.5, r)) r += 0.1;
+            least = min(least, r);
+        }
+        assert(abs(least - i.room) < 0.7, format("{}: {:.1f} of room, not {}", i.name, least, i.room));
+    }
+}

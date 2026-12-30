@@ -1,0 +1,258 @@
+// tunes.loki - the music of the platformer: a tune for each level, in the voices of an old
+// console. Two pulses, a triangle for the bass, a quick arpeggio and drums.
+//
+//   loki -test apps/platformer/tunes.loki
+//
+//   Up the hill   C major, a cheerful run
+//   The mill      D minor, in three: wheels that turn
+//   Below         E minor, slow drops in the dark, with echoes
+//   The tower     A minor, in a hurry
+//
+// A Tune is text and numbers: change a chord and the bass, the arpeggio and the second voice
+// change with it. The next level that starts plays it.
+
+import "loki:audio";
+import "std:audio/mixer";
+import "std:audio/score";
+import "std:strings";
+
+enum Part { Kick, Snare, Hat, Bass, Lead, Second, Arp }
+const int PARTS = 7;
+
+struct Section {
+    string chords;              // one for each bar: "C", "Am"
+    int[] melody;               // as score.line has it: eighths, 0 is a rest, 1 holds
+}
+struct Tune {
+    float bpm;
+    int beats;                  // in a bar
+    string form;                // the sections in order. '-' is a break: A's chords, no melody, no kick
+    Section a, b;
+    string kick, snare, hat;    // for one bar of sixteenths, with a letter for each hit
+    string bass, arp;           // the same, but a digit is a note of the chord: 0 its root, 3 the octave
+    float swing;                // how late every other eighth is, in beats
+}
+
+Tune[] ALL = [
+    Tune{.bpm = 138, .beats = 4, .form = "AABA-ABB", .swing = 0.08,
+        .a = Section{"C Am F G C Am G C", [
+            67, 1, 72, 1, 76, 1, 74, 72,  76, 1, 1, 72, 69, 1, 1, 0,  69, 1, 72, 1, 77, 1, 76, 74,  74, 1, 1, 71, 67, 1, 1, 0,
+            67, 1, 72, 1, 76, 1, 79, 76,  81, 1, 1, 79, 76, 1, 72, 1,  74, 1, 77, 76, 74, 1, 71, 1,  72, 1, 1, 1, 0, 0, 0, 0]},
+        .b = Section{"F G Em Am Dm G C G", [
+            81, 1, 77, 1, 81, 1, 84, 1,  83, 1, 79, 1, 74, 1, 1, 0,  79, 1, 76, 1, 79, 1, 83, 1,  81, 1, 76, 1, 72, 1, 1, 0,
+            77, 1, 74, 1, 77, 1, 81, 1,  79, 1, 74, 1, 71, 1, 74, 1,  76, 1, 1, 72, 1, 1, 67, 1,  71, 1, 74, 1, 79, 1, 1, 0]},
+        .kick = "X.....x.X.......", .snare = "....X.......X..o", .hat = "x.o.x.o.x.o.x.o.",
+        .bass = "0...3...2...3...", .arp = "..0.1.2...0.1.2."},
+    Tune{.bpm = 168, .beats = 3, .form = "AABA-B",
+        .a = Section{"Dm Dm Gm Gm A A Dm Dm Dm Dm Gm C F Gm A Dm", [
+            69, 1, 74, 1, 77, 1,  76, 1, 74, 1, 1, 1,  74, 1, 79, 1, 82, 1,  81, 1, 79, 1, 1, 1,
+            81, 1, 79, 77, 76, 1,  73, 1, 76, 1, 1, 1,  77, 1, 76, 1, 74, 1,  69, 1, 1, 1, 0, 0,
+            69, 1, 74, 1, 77, 1,  81, 1, 77, 1, 1, 1,  79, 1, 82, 1, 79, 1,  76, 1, 79, 1, 1, 1,
+            77, 1, 81, 1, 77, 1,  74, 1, 79, 1, 1, 77,  76, 1, 73, 1, 69, 1,  74, 1, 1, 1, 0, 0]},
+        .b = Section{"F F C C Dm Dm A A Bb Bb F F Gm Gm A A", [
+            84, 1, 1, 81, 77, 1,  81, 1, 84, 1, 1, 1,  82, 1, 1, 79, 76, 1,  79, 1, 1, 1, 1, 0,
+            81, 1, 1, 77, 74, 1,  77, 1, 81, 1, 1, 1,  79, 1, 1, 76, 73, 1,  76, 1, 1, 1, 1, 0,
+            74, 1, 77, 1, 82, 1,  82, 1, 1, 77, 1, 1,  72, 1, 77, 1, 81, 1,  79, 1, 1, 77, 1, 1,
+            70, 1, 74, 1, 79, 1,  77, 1, 1, 74, 1, 1,  76, 1, 73, 1, 76, 1,  81, 1, 1, 1, 0, 0]},
+        .kick = "X...........", .snare = "....o...x...", .hat = "x.o.x.o.x.o.",
+        .bass = "0...........", .arp = "....1.2.1.2."},
+    Tune{.bpm = 100, .beats = 4, .form = "-AAB-AB",
+        .a = Section{"Em Em C D Em Em Am B", [
+            0, 0, 64, 1, 67, 1, 71, 1,  1, 1, 1, 1, 69, 1, 67, 1,  0, 0, 64, 1, 67, 1, 72, 1,  69, 1, 1, 1, 1, 1, 66, 1,
+            0, 0, 64, 1, 67, 1, 71, 1,  76, 1, 1, 1, 1, 1, 74, 71,  72, 1, 1, 1, 71, 1, 69, 1,  71, 1, 1, 1, 63, 1, 1, 1]},
+        .b = Section{"Am Em F B Am Em F B", [
+            76, 1, 1, 1, 72, 1, 69, 1,  71, 1, 1, 1, 1, 1, 0, 0,  72, 1, 1, 1, 69, 1, 65, 1,  66, 1, 1, 1, 1, 1, 0, 0,
+            69, 1, 72, 1, 76, 1, 1, 1,  79, 1, 1, 1, 76, 1, 71, 1,  77, 1, 1, 1, 72, 1, 69, 1,  71, 1, 1, 1, 75, 1, 1, 1]},
+        .kick = "X.........x.....", .snare = "........x.......", .hat = "....o.....o...o.",
+        .bass = "0.....0...2.....", .arp = "0..1..2..3..2..1"},
+    Tune{.bpm = 160, .beats = 4, .form = "AABAB-AB",
+        .a = Section{"Am Am F G Am C Dm E", [
+            69, 1, 69, 71, 72, 1, 76, 1,  76, 74, 72, 1, 69, 1, 1, 0,  72, 1, 72, 74, 77, 1, 81, 1,  79, 1, 77, 1, 74, 1, 1, 0,
+            81, 1, 81, 79, 76, 1, 72, 1,  79, 1, 76, 1, 72, 1, 1, 0,  77, 1, 76, 74, 77, 1, 81, 1,  80, 1, 1, 1, 76, 1, 1, 1]},
+        .b = Section{"F G Am Am F G C E", [
+            84, 1, 1, 81, 1, 1, 77, 1,  83, 1, 1, 79, 1, 1, 74, 1,  84, 1, 83, 1, 81, 1, 76, 1,  81, 1, 1, 1, 1, 1, 0, 0,
+            77, 1, 1, 81, 1, 1, 84, 1,  79, 1, 1, 83, 1, 1, 86, 1,  88, 1, 1, 84, 1, 1, 79, 1,  83, 1, 1, 1, 80, 1, 1, 1]},
+        .kick = "X...X...X...X.x.", .snare = "....X.......X...", .hat = "x.xox.xox.xox.xo",
+        .bass = "0.003.000.003.23", .arp = "0123210301232103"},
+];
+
+// --- from a Tune to a clip ------------------------------------------------------------------
+
+// The notes of a chord: root, third, fifth, octave, the root between `low` and `low` + 11
+int[] chord(string name, int low) {
+    int root = str_find("C D EF G A B", name[0:1]);
+    int used = 1;
+    if (name.len > used && name[used] == 'b') { root--; used++; }
+    else if (name.len > used && name[used] == '#') { root++; used++; }
+    int third = name.len > used && name[used] == 'm' ? 3 : 4;
+    root = low + ((root - low) % 12 + 12) % 12;
+    return [root, root + third, root + 7, root + 12];
+}
+
+// The second voice: the next note of the chord that is a third or more below the melody
+int below(int note, int[] ch) {
+    for (int n = note - 3; n > note - 12; n--) for (int c : ch) if ((n - c) % 12 == 0) return n;
+    return note - 12;
+}
+
+audio.MidiClip compose(Tune t) {
+    audio.MidiClip c = audio.midi_new(480, t.bpm);
+    int bar = 0;
+    int[] seen = [0, 0];                    // how often A and B were played: the second time is fuller
+    for (int part = 0; part < t.form.len; part++) {
+        int what = t.form[part];
+        bool rest = what == '-';
+        Section s = what == 'B' ? t.b : t.a;
+        int nth = 0;
+        if (!rest) { int i = what - 'A'; nth = seen[i]; seen[i]++; }
+        string[] names = strings.split(s.chords, " ");
+        for (int i = 0; i < names.len; i++) {
+            float at = float((bar + i) * t.beats);
+            int[] low = chord(names[i], 36);
+            int[] mid = chord(names[i], 57);
+            bool last = i == names.len - 1;
+            if (!rest) score.hits(c, int(Part.Kick), 36, at, t.kick);
+            if (last && t.snare != "") score.roll(c, int(Part.Snare), 52, at + t.beats - 2, 2, 0.8);
+            else if (!rest) score.hits(c, int(Part.Snare), 52, at, t.snare);
+            score.hits(c, int(Part.Hat), 66, at, t.hat, rest ? 0.6 : 1.0);
+            digits(c, .Bass, low, at, t.bass, 0.9);
+            if (rest || nth > 0 || what == 'B') digits(c, .Arp, mid, at, t.arp, rest ? 0.9 : 0.7);
+        }
+        if (!rest) sing(c, t, s, float(bar * t.beats), names, nth > 0 || what == 'B');
+        bar += names.len;
+    }
+    audio.midi_set_length(c, float(bar * t.beats));
+    return c;
+}
+
+// A digit is a note of the chord, held until the next one, but not for more than a beat
+void digits(audio.MidiClip c, Part p, int[] ch, float at, string pattern, float loud) {
+    for (int i = 0; i < pattern.len; i++) {
+        int n = pattern[i] - '0';
+        if (n < 0 || n > 3) continue;
+        int held = 1;
+        while (held < 4 && i + held < pattern.len && pattern[i + held] == '.') held++;
+        audio.midi_add_note(c, int(p), ch[n], at + i * 0.25, held * 0.25 * 0.85, i % 4 == 0 ? loud : loud * 0.8);
+    }
+}
+
+void sing(audio.MidiClip c, Tune t, Section s, float at, string[] names, bool both) {
+    int steps = t.beats * 2;
+    for (int i = 0; i < s.melody.len; i++) {
+        int note = s.melody[i];
+        if (note < 2) continue;
+        int held = 1;
+        while (i + held < s.melody.len && s.melody[i + held] == 1) held++;
+        float late = i % 2 == 1 ? t.swing : 0.0;
+        float beats = held * 0.5 * 0.92 - late;
+        float loud = i % steps == 0 ? 0.9 : 0.78;
+        audio.midi_add_note(c, int(Part.Lead), note, at + i * 0.5 + late, beats, loud);
+        if (both) audio.midi_add_note(c, int(Part.Second), below(note, chord(names[i / steps], 60)), at + i * 0.5 + late, beats, loud * 0.8);
+    }
+}
+
+// --- the players ----------------------------------------------------------------------------
+
+int base = mixer.FIRST;
+int playing = -1;
+int now = -1;                   // the tune
+
+int of(Part p) { return base + int(p); }
+
+audio.Instrument chip(audio.Wave wave, float duty, float decay, float sustain, float release, float volume, float reverb) {
+    audio.Instrument i = audio.instrument(wave);
+    i.osc1 = audio.osc(wave, 1, 0, 0, duty);
+    i.attack = 0.003; i.decay = decay; i.sustain = sustain; i.release = release;
+    i.cutoff = 7000;            // takes the edge off
+    i.volume = volume; i.reverb = reverb;
+    return i;
+}
+audio.Instrument drum(audio.Instrument i, float volume, float reverb) { i.volume = volume; i.reverb = reverb; return i; }
+
+void hire(int level) {
+    bool cave = level == 2;
+    float wet = cave ? 0.45 : 0.1;
+    for (int p = 0; p < PARTS; p++) audio.clear_fx(base + p);
+    audio.set_instrument(of(.Kick), drum(audio.modal_kick(), cave ? 0.14 : 0.18, wet * 0.3));
+    audio.set_instrument(of(.Snare), chip(.Noise, 0.5, 0.11, 0, 0.05, 0.2, wet));
+    audio.set_instrument(of(.Hat), chip(.Noise, 0.5, 0.03, 0, 0.02, 0.16, wet * 0.5) with { filter_mode = .HighPass, cutoff = 6000 });
+    audio.set_instrument(of(.Bass), chip(.Triangle, 0.5, 0.3, 0.75, 0.05, 0.24, 0));
+    audio.Instrument lead = chip(cave ? .Triangle : .Square, 0.25, 0.25, 0.55, cave ? 0.3 : 0.06, cave ? 0.24 : 0.14, wet);
+    lead.vibrato_rate = 5.5; lead.vibrato_depth = 0.12;
+    audio.set_instrument(of(.Lead), lead with { pan = -0.12 });
+    audio.set_instrument(of(.Second), chip(.Square, 0.5, 0.25, 0.45, 0.06, cave ? 0.05 : 0.075, wet) with { pan = 0.25 });
+    audio.set_instrument(of(.Arp), chip(.Square, 0.125, cave ? 0.3 : 0.09, 0, cave ? 0.3 : 0.04, cave ? 0.09 : 0.08, wet) with { pan = 0.4 });
+    audio.add_fx(of(.Lead), audio.fx_delay(0.75, 0.5, cave ? 0.5 : 0.25, 0.4, true, true, cave ? 0.4 : 0.15));
+    if (cave) audio.add_fx(of(.Arp), audio.fx_delay(0.75, 1.0, 0.45, 0.5, true, true, 0.4));
+}
+
+// The tune of a level, round and round. If it is the one that plays, it plays on.
+void play(int level) {
+    if (level == now && playing >= 0) return;
+    stop(0.1);
+    now = level;
+    Tune t = ALL[level % ALL.len];
+    audio.set_music_bpm(t.bpm);             // the echoes keep time
+    mixer.send(base, PARTS, mixer.MUSIC);
+    hire(level);
+    playing = mixer.play(compose(t), base, true);
+}
+void stop(float seconds) {
+    if (playing >= 0) audio.stop_midi(playing, seconds);
+    playing = -1;
+}
+
+// --- tests ----------------------------------------------------------------------------------
+
+test "a chord by its name" {
+    assert(format("{}", chord("C", 36)) == "[36, 40, 43, 48]");
+    assert(format("{}", chord("Am", 36)) == "[45, 48, 52, 57]");
+    assert(format("{}", chord("Bb", 57)) == "[58, 62, 65, 70]");
+    assert(format("{}", chord("F#m", 36)) == "[42, 45, 49, 54]");
+    assert(below(76, chord("C", 60)) == 72 && below(72, chord("C", 60)) == 67);
+}
+
+test "the tunes are as long as their chords, and rest on them" {
+    for (int n, Tune t : ALL) {
+        assert(t.kick.len == t.beats * 4 && t.snare.len == t.kick.len && t.hat.len == t.kick.len && t.bass.len == t.kick.len && t.arp.len == t.kick.len, format("tune {}: a pattern isn't a bar", n));
+        for (Section s : [t.a, t.b]) {
+            string[] names = strings.split(s.chords, " ");
+            int steps = t.beats * 2;
+            assert(s.melody.len == names.len * steps, format("tune {}: {} bars, but {} steps", n, names.len, s.melody.len));
+            for (int bar = 0; bar < names.len; bar++) {
+                // of the notes that are held a beat or more, most belong to the chord
+                int good = 0;
+                int all = 0;
+                for (int i = bar * steps; i < (bar + 1) * steps; i++) {
+                    if (s.melody[i] < 2 || i + 1 >= s.melody.len || s.melody[i + 1] != 1) continue;
+                    all++;
+                    for (int c : chord(names[bar], 60)) if ((s.melody[i] - c) % 12 == 0) { good++; break; }
+                }
+                assert(good * 2 >= all, format("tune {}, bar {} of {}: the melody and {} don't fit", n, bar + 1, s.chords, names[bar]));
+            }
+        }
+    }
+}
+
+test "every part of every tune is heard, and none too loud" {
+    audio.set_offline(true);
+    mixer.init();
+    for (int n = 0; n < ALL.len; n++) {
+        play(n);
+        float[] peaks = make(float[], PARTS);
+        audio.set_midi_bpm(playing, 600);               // in a hurry
+        float sum = 0;
+        float top = 0;
+        int count = 0;
+        for (int i = 0; i < 220; i++) {
+            for (float x : audio.render_offline(4800)) { top = max(top, abs(x)); sum += x * x; count++; }
+            for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
+        }
+        if (LOUDNESS) print(ALL[n].bpm, format("peak {:.2f}, average {:.3f}", top, sqrt(sum / count)), peaks);
+        assert(top < 0.8, format("tune {}: {}", n, top));
+        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.005, format("tune {}, part {} is silent: {}", n, p, peaks));
+    }
+    stop(0);
+    audio.stop_all();
+}
+const bool LOUDNESS = false;    // prints them in the test

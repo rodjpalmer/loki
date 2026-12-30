@@ -196,12 +196,12 @@ Theme default_theme() {
     };
 }
 
-// Shared top-left-origin font interface for UI renderers.
-// (x, y) is the top-left of the line cell of height line_height().
+// What a renderer needs of a font: a font.Face of std:font, or a font of SDL, load_font() or
+// builtin_font(). (x, y) is the top left of the line, which is line_height() high.
 interface Font {
     float width(string s);
     float line_height();
-    void draw(string s, float x, float y, int color, float alpha);
+    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -3337,21 +3337,22 @@ class Context {
         return r;
     }
 
-    // Word-wrapped text with optional inline `code` spans rendered in the mono font
-    void _markdown_inline(string text, bool muted = false) {
-        bool has_pair = false;
-        int first_bt = -1;
-        for (int i = 0; i < text.len; i++) {
-            if (text[i] == 96) {
-                if (first_bt < 0) first_bt = i;
-                else { has_pair = true; break; }
-            }
-        }
-        if (!has_pair) {
-            this.text_wrapped(text, muted);
-            return;
-        }
+    // How far a text moves the next one: unlike its width, with the gap after the last letter
+    float _advance(string s) { return this.measure_text(s + "|") - this.measure_text("|"); }
+    float _advance_mono(string s) { return this.measure_mono(s + "|") - this.measure_mono("|"); }
 
+    // How many letters of a code span fit: those before a space, if there is one
+    int _code_fit(string code, float room) {
+        int all = char_count(code);
+        int n = 1;
+        while (n < all && this.measure_mono(substr(code, 0, n + 1)) + 8.0 <= room) n++;
+        if (n == all) return all;
+        for (int i = n; i > 0; i--) if (substr(code, i, 1) == " ") return i;
+        return n;
+    }
+
+    // Wrapped text with `code` spans in the mono font. Gives its rows, `rh` high or higher
+    Rect[] _markdown_inline(string text, Color col, float indent = 0.0, float rh = 0.0) {
         string[] tok_text = make(string[], 0);
         bool[] tok_code = make(bool[], 0);
         bool[] tok_space = make(bool[], 0);
@@ -3398,37 +3399,62 @@ class Context {
         }
 
         LayoutNode lay = this._top_layout();
-        float max_w = max(lay.bounds.w, 40.0);
+        float max_w = max(lay.bounds.w - indent, 40.0);
         float text_h = this.line_height();
         float mono_h = this.mono_line_height();
-        float rh = max(max(text_h + 4.0, mono_h), 18.0);
-        float sp_w_full = this.measure_text(" ");
-        Color txt_col = muted ? this.theme.text_muted : this.theme.text;
+        rh = max(rh, max(max(text_h + 4.0, mono_h), 18.0));
+        float space = this._advance(" ");
 
-        Rect r = Rect{};
-        bool has_row = false;
-        float cx = 0.0;
+        Rect[] rows = [];
+        float cx = 0.0;                 // where the next token goes
+        string run = "";                // words that are drawn together, from run_x
+        float run_x = 0.0;
         for (int k = 0; k < tok_text.len; k++) {
             string tok = tok_text[k];
-            bool is_code = tok_code[k];
-            float tw = is_code ? (this.measure_mono(tok) + 8.0) : this.measure_text(tok);
-            float sp_w = (tok_space[k] && has_row && cx > 0.0) ? sp_w_full : 0.0;
-            if (!has_row || (cx > 0.0 && cx + sp_w + tw > max_w)) {
-                r = this._next_rect(rh);
-                has_row = true;
-                cx = 0.0;
-                sp_w = 0.0;
+            bool gap = tok_space[k];
+            if (!tok_code[k]) {
+                string more = run == "" ? tok : run + (gap ? " " : "") + tok;
+                float from = run != "" ? run_x : cx + (gap && cx > 0.0 ? space : 0.0);
+                if (rows.len > 0 && (from > 0.0 || run != "") && from + this.measure_text(more) > max_w) {
+                    this._markdown_run(rows, run, run_x + indent, col);
+                    rows.push(this._next_rect(rh));
+                    more = tok;
+                    from = 0.0;
+                }
+                if (rows.len == 0) rows.push(this._next_rect(rh));
+                run = more;
+                run_x = from;
+                cx = run_x + this._advance(run);
+                continue;
             }
-            cx += sp_w;
-            if (is_code) {
-                Rect pill = Rect{ .x = r.x + cx, .y = r.y + 1.0, .w = tw, .h = r.h - 2.0 };
+            if (run != "") { this._markdown_run(rows, run, run_x + indent, col); run = ""; }
+            while (tok != "") {
+                float tw = this.measure_mono(tok) + 8.0;
+                float at = cx + (gap && cx > 0.0 ? space : 0.0);
+                if (rows.len == 0 || (cx > 0.0 && at + tw > max_w)) { rows.push(this._next_rect(rh)); at = 0.0; }
+                string part = tok;
+                if (tw > max_w) {
+                    part = substr(tok, 0, this._code_fit(tok, max_w));
+                    tw = this.measure_mono(part) + 8.0;
+                }
+                tok = substr(tok, char_count(part), char_count(tok));
+                if (tok != "" && tok[0] == 32) tok = tok[1:];           // the line break stands for it
+                Rect r = rows[rows.len - 1];
+                Rect pill = Rect{ .x = r.x + indent + at, .y = r.y + 1.0, .w = tw, .h = r.h - 2.0 };
                 this.active_buf.fill_rounded_rect(pill, 3.0, this.theme.bg);
-                this.active_buf.draw_mono(tok, round(pill.x + 4.0), round(r.y + (r.h - mono_h) * 0.5), this.theme.success);
-            } else {
-                this.active_buf.draw_text(tok, r.x + cx, r.y + (r.h - text_h) * 0.5, txt_col);
+                this.active_buf.draw_mono(part, round(pill.x + 4.0), round(r.y + (r.h - mono_h) * 0.5), this.theme.success);
+                cx = at + tw;
+                gap = false;
             }
-            cx += tw;
         }
+        if (run != "") this._markdown_run(rows, run, run_x + indent, col);
+        if (rows.len == 0) rows.push(this._next_rect(rh));
+        return rows;
+    }
+
+    void _markdown_run(Rect[] rows, string run, float x, Color col) {
+        Rect r = rows[rows.len - 1];
+        if (run != "") this.active_buf.draw_text(run, r.x + x, r.y + (r.h - this.line_height()) * 0.5, col);
     }
 
     // Markdown renderer widget (headings, code blocks, inline code, quotes, lists, rules, paragraphs)
@@ -3469,23 +3495,21 @@ class Context {
             } else if (l == "---" || l == "***" || l == "___") {
                 this.separator();
             } else if (l.len >= 2 && l[:2] == "# ") {
-                Rect r = this._next_rect(max(this.line_height() + 10.0, 26.0));
-                this.active_buf.draw_text(l[2:], r.x, r.y + 2.0, this.theme.accent);
+                Rect[] rows = this._markdown_inline(l[2:], this.theme.accent, 0.0, max(this.line_height() + 10.0, 26.0));
+                Rect r = rows[rows.len - 1];
                 this.active_buf.draw_line(r.x, r.y + r.h - 2.0, r.x + r.w, r.y + r.h - 2.0, with_alpha(this.theme.accent, 140));
             } else if (l.len >= 3 && l[:3] == "## ") {
-                Rect r = this._next_rect(max(this.line_height() + 8.0, 22.0));
-                this.active_buf.draw_text(l[3:], r.x, r.y + 2.0, this.theme.accent_hover);
+                this._markdown_inline(l[3:], this.theme.accent_hover, 0.0, max(this.line_height() + 8.0, 22.0));
             } else if (l.len >= 4 && l[:4] == "### ") {
-                Rect r = this._next_rect(max(this.line_height() + 6.0, 20.0));
-                this.active_buf.draw_text(l[4:], r.x, r.y + 2.0, this.theme.text);
+                this._markdown_inline(l[4:], this.theme.text, 0.0, max(this.line_height() + 6.0, 20.0));
             } else if (l.len >= 2 && l[:2] == "> ") {
-                Rect r = this._next_rect(max(this.line_height() + 8.0, 22.0));
-                this.active_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 1.0, .w = 3.0, .h = r.h - 2.0 }, this.theme.accent);
-                this.active_buf.draw_text(l[2:], r.x + 10.0, r.y + (r.h - this.line_height()) * 0.5, this.theme.text_muted);
+                for (Rect r : this._markdown_inline(l[2:], this.theme.text_muted, 10.0, max(this.line_height() + 8.0, 22.0))) {
+                    this.active_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 1.0, .w = 3.0, .h = r.h - 2.0 }, this.theme.accent);
+                }
             } else if (l.len >= 2 && (l[:2] == "- " || l[:2] == "* ")) {
-                this._markdown_inline("  * " + l[2:], false);
+                this._markdown_inline("* " + l[2:], this.theme.text);
             } else {
-                this._markdown_inline(l, false);
+                this._markdown_inline(l, this.theme.text);
             }
         }
     }
@@ -3539,7 +3563,7 @@ class Context {
             if (is_esc || i == line.len) {
                 if (i > seg_start) {
                     string seg = line[seg_start:i];
-                    float sw = this.measure_mono(seg);
+                    float sw = this._advance_mono(seg);
                     Color efg = reverse ? bg : fg;
                     Color ebg = reverse ? fg : bg;
                     if (has_bg || reverse) {

@@ -45,7 +45,7 @@ void! main() {
 }
 ```
 
-Put saved games and settings in `files.save_dir("MyStudio", "MyGame")`, a folder the player can always write to.
+Put saved games and settings in `files.save_dir("MyStudio", "MyGame")`, a folder the player can always write to. A program that you want to give away as a [bundle](give-it-away.md) uses `app.state` instead, or `std:saves`, which works for both.
 
 Most of these calls can fail, so they return a `T!`. `try` passes the error on to the caller, and an error that leaves `main` is printed. To deal with it yourself, use `catch`: `string s = files.read_text("notes.txt") catch "";`.
 
@@ -93,7 +93,7 @@ void! main() {
 
 ## Settings and Saved Games
 
-For a game, `std:saves` does it in a line each: it finds the folder that the system has for such files, and a missing or damaged file never stops the game.
+For a game, `std:saves` does it in a line each: it finds the folder that the system has for such files, or that a bundle may use, and a missing or damaged file never stops the game.
 
 ```c
 import "std:saves";

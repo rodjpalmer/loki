@@ -13,6 +13,8 @@
 
 import "loki:audio";
 
+Font letters = builtin_font();
+
 const int MOTOR   = 0;
 const int VOICE   = 1;
 const int THUNDER = 2;
@@ -136,20 +138,17 @@ bool[] only(int len, int which) {
 }
 
 void row(string title, string[] names, string keys, float y, bool[] on) {
-    set_color(150, 165, 195, 255);
-    draw_text(title, 24, y);
+    letters.draw(title, 24, y - 2, 0x96A5C3);
     for (int i = 0; i < names.len; i++) {
         float x = 110 + float(i) * 104;
         if (on[i]) set_color(60, 130, 105, 255); else set_color(36, 40, 56, 255);
         fill_rect(x, y - 8, 98, 24);
-        set_color(235, 240, 250, 255);
-        draw_text(keys[i:i + 1] + " " + names[i], x + 7, y);
+        letters.draw(keys[i:i + 1] + " " + names[i], x + 7, y - 2, 0xEBF0FA);
     }
 }
 
 void gauge(string title, float value, float y) {
-    set_color(150, 165, 195, 255);
-    draw_text(title, 24, y);
+    letters.draw(title, 24, y - 2, 0x96A5C3);
     set_color(36, 40, 56, 255);
     fill_rect(110, y - 4, 400, 16);
     set_color(240, 170, 80, 255);
@@ -194,8 +193,7 @@ bool frame(float dt) {
     row("Voice", VOICES, "ASDF", 240, only(VOICES.len, voice));
     row("Vowel", VOWELS, "ZXCVBN", 282, only(VOWELS.len, mouth));
     gauge("Bus", audio.level(everything) * 2.0, 340);
-    set_color(120, 132, 160, 255);
-    draw_text("Up/Down throttle   Space shut it   Left/Right weather   M thunder ducks the rest   Esc quit", 24, 386);
+    letters.draw("Up/Down throttle   Space shut it   Left/Right weather   M thunder ducks the rest   Esc quit", 24, 384, 0x7884A0);
     present();
     return true;
 }

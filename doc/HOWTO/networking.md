@@ -148,8 +148,7 @@ bool frame(float dt) {
 
     set_color(20, 20, 30, 255);
     clear();
-    set_color(255, 255, 255, 255);
-    for (string who, Move m : players) draw_text(who, m.x, m.y);
+    for (string who, Move m : players) builtin_font().draw(who, m.x, m.y);
     present();
     return true;
 }
