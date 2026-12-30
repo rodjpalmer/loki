@@ -19,6 +19,7 @@ Size: S is a session, M a few, L many.
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
+| | [Network](#network): `https` servers that we can't reach, connections that stay open | S to M | |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
@@ -185,6 +186,11 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] Instructions per call or frame, or an interrupt hook, to cap work and stop endless loops.
 - [ ] Memory, size of files and responses, open handles and workers, time for a call and for sockets.
+
+## Network
+
+- [ ] `https` fails with some servers that others can reach: `TLS handshake failed (Illegal_Parameter)`, for example `a.tile.opentopomap.org`. The fault is in Odin's `core:crypto/tls` (`tls_client.odin`, where it reads the encrypted extensions): it refuses `supported_groups`, which RFC 8446 (4.2.7) lets a server send there, and OpenSSL does when it likes another group better than the one we took. The mending is one `case .Supported_Groups:` that does nothing. Report it to Odin, or keep a copy of the package here. `nginx.org` fails too, with `Unexpected_Message`, not looked into.
+- [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
 
 ## VM and platforms
 
