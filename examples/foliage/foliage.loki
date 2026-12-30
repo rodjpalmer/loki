@@ -16,7 +16,7 @@
 //   W / S / Q / E         adjust camera height & zoom
 //   Esc                   quit
 
-import "loki:fs";
+import "loki:app";
 import "loki:math";
 import "loki:texture";
 import "sdl:gpu";
@@ -265,13 +265,6 @@ void draw_scene_geometry(bool shadow_pass) {
     }
 }
 
-void! save_obj(string fname, string obj) {
-    fs.LocalPath dir = try fs.local("examples/foliage");
-    fs.File f = try dir.create(fname, "w");
-    defer f.close();
-    try f.write(binary(obj));
-}
-
 bool! init() {
     try window_open_3d("std:3d/foliage — Procedural L-System Trees & Foliage Studio", 1200, 720);
     view = try gpu.window_target(4);
@@ -368,11 +361,11 @@ bool frame(float dt) {
                 string fname = cur_plant.species + "_" + string(cur_plant.seed) + ".obj";
                 string obj = foliage.to_obj(cur_plant);
                 bool ok = true;
-                save_obj(fname, obj) catch (err) {
+                app.state.write_text(fname, obj) catch (err) {
                     status_msg = "OBJ export failed: " + err.message;
                     ok = false;
                 };
-                if (ok) status_msg = "Exported examples/foliage/" + fname + " (" + string(obj.len) + " bytes)";
+                if (ok) status_msg = "Exported state/" + fname + " (" + string(obj.len) + " bytes)";
             }
         }
     }

@@ -3,8 +3,8 @@
 `sdl:gpu` loads SPIR-V. Write GLSL (`.vert`, `.frag`) and compile it:
 
 ```sh
-tools/shaders/compile.sh examples/3d/shaders      # Linux / macOS
-tools\shaders\compile.bat examples\3d\shaders     # Windows
+tools/shaders/compile.sh examples/3d/assets/shaders      # Linux / macOS
+tools\shaders\compile.bat examples\3d\assets\shaders     # Windows
 ```
 
 Either script uses `glslc` or `glslangValidator`, both in the
@@ -26,5 +26,5 @@ Uniform data is a `float[]` in std140 layout: `mat4` is 16 floats
 (column-major, as `g3d.mvp()` returns), `vec4` is 4, and a `vec3` or a lone
 `float` still takes 4.
 
-`examples/3d/shaders/wave.vert` is a small example, and
+`examples/3d/assets/shaders/wave.vert` is a small example, and
 `loki/sdl3/shaders` has the shaders behind `sdl:g3d` and `sdl:effects`.

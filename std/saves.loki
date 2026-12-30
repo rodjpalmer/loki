@@ -47,7 +47,7 @@ class Store {
         for (string file : [at, at + ".old"]) {
             if (dir == "" || !files.exists(file)) continue;
             string text = files.read_text(file) catch (e) { problem = e.message; continue; };
-            Any found = json.decode(filled(text, json.encode(fresh)), type_of(T)) catch (e) { problem = e.message; continue; };
+            Any found = json.decode(filled(text, fresh), type_of(T)) catch (e) { problem = e.message; continue; };
             if (found != null) return T(found);
         }
         // The next save() replaces it, so what can't be read is put aside
@@ -63,10 +63,9 @@ class Store {
     }
     // All that begin like this, sorted: names("slot") may be ["slot1", "slot3"]
     string[] names(string start = "") {
-        string[] out = [];
-        if (dir == "") return out;
-        for (string f : files.find(dir, start + "*.json") catch []) out.push(strings.without_suffix(f, ".json"));
-        return out;
+        if (dir == "") return [];
+        string[] found = files.find(dir, start + "*.json") catch [];
+        return [strings.without_suffix(f, ".json") for f in found];
     }
 
     string path(string name) {
@@ -78,14 +77,25 @@ class Store {
 
 alias Fields = map[string]Any;
 
-// The first one, with what it lacks from the second
-string filled(string text, string other) {
-    Any a = json.decode(text, null) catch null;
-    Any b = json.decode(other, null) catch null;
-    if (a == null || b == null || text[0] != '{' || other[0] != '{') return text;
-    Fields have = Fields(a);
-    for (string k, Any v : Fields(b)) if (!have.has(k)) have[k] = v;
-    return json.encode(have);
+// The text of a T, with the fields that it lacks, also in the structs in it, from `fresh`.
+// The entries of a map are what was saved: one that is gone was taken out.
+string filled<T>(string text, T fresh) {
+    Any have = json.decode(text, null) catch null;
+    Any other = json.decode(json.encode(fresh), null) catch null;
+    return have == null || other == null ? text : json.encode(merged(have, other, type_of(T)));
+}
+Any merged(Any have, Any fresh, Type t) {
+    if (t.kind != .Struct && t.kind != .Class) return have;
+    if (have is Fields h) {
+        Fields f = Fields(fresh);
+        for (string k, Any v : f) if (!h.has(k)) h[k] = v;
+        for (TypeField x : t.fields) {
+            string k = x.tag("rename", x.name);
+            if (h.has(k) && f.has(k)) h[k] = merged(h[k], f[k], x.type);
+        }
+        return h;
+    }
+    return have;
 }
 
 // The user's own folder, such as AppData\Roaming\My Studio\My Game. A bundle may not use that,

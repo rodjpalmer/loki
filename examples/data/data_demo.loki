@@ -10,7 +10,7 @@
 //     bin\loki examples\data\data_demo.loki
 
 import "loki:data";
-import "loki:fs";
+import "loki:app";
 import "std:strings";
 
 // --- Domain types ---
@@ -238,7 +238,7 @@ void! run_demo() {
     print("LTTB plot points:", plot.len(), "| packed GPU f32 bytes:", gpu_verts.len);
 
     // Delta + LZ4 compressed persistence round-trip
-    string save_path = "examples/data/ticks_tmp.lkc";
+    string save_path = app.state.path("ticks.lkc");
     try ticks.save(save_path);
     auto reloaded = try data.load_column_table(save_path, type_of(Tick));
     Tick[] check = try from reloaded as t |> where t.ts == 12345;
@@ -250,9 +250,7 @@ void! run_demo() {
     batch.close();
     pmeta.close();
     ticks.close();
-    fs.Path tmp_p = try fs.local(save_path);
-    fs.File tmp_f = try tmp_p.open("w");
-    try tmp_f.delete();
+    try app.state.remove("ticks.lkc");
 }
 
 int main() {

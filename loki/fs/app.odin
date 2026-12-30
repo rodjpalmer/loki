@@ -52,8 +52,11 @@ class Files {
         return names;
     }
 
-    // A folder or file for loki:fs
-    fs.LocalPath! open(string name = "") { return fs.local(start + name); }
+    // A folder or file for loki:fs. The state itself is made if it isn't there yet
+    fs.LocalPath! open(string name = "") {
+        if (name == "" && start == "state:/") try app_make(start);
+        return fs.local(start + name);
+    }
 }
 
 Files assets = Files{ .start = "assets:/" };
@@ -64,6 +67,7 @@ extern bool app_exists(string path);
 extern binary! app_read(string path);
 extern void! app_write(string path, binary data);
 extern void! app_remove(string path);
+extern void! app_make(string path);
 extern string[]! app_list(string folder, string pattern);
 `
 
@@ -96,6 +100,8 @@ register_app :: proc(vm: ^loki.VM) {
 		if err := os.remove(path); err != nil do return failed(vm, path, err)
 		return {}
 	})
+	// the guard makes the state, as for anything that writes there
+	loki.vm_bind(vm, "app.app_make", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return {} })
 	loki.vm_bind(vm, "app.app_list", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		dir, pattern := loki.as_string(a[0]), loki.as_string(a[1])
 		if dir == "" do dir = "."
@@ -117,5 +123,6 @@ register_app :: proc(vm: ^loki.VM) {
 	loki.vm_guard_path(vm, "app.app_read", .Fs_Open, 0)
 	loki.vm_guard_path(vm, "app.app_write", .Fs_Mutate, 0)
 	loki.vm_guard_path(vm, "app.app_remove", .Fs_Mutate, 0)
+	loki.vm_guard_path(vm, "app.app_make", .Fs_Mutate, 0)
 	loki.vm_guard_path(vm, "app.app_list", .Fs_Stat, 0)
 }

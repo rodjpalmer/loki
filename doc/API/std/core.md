@@ -560,7 +560,7 @@ Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — 
 
 | `Store`, from `store(string studio, string game)` or `store_in(string dir)` | Notes |
 |---|---|
-| `T load<T>(string name, T fresh)` | what was saved. `fresh` if there is nothing or it is damaged; fields that the file lacks come from `fresh`, too |
+| `T load<T>(string name, T fresh)` | what was saved. `fresh` if there is nothing or it is damaged; fields that the file lacks come from `fresh`, too, also in structs in it, but not entries of maps, as those may have been taken out |
 | `bool save(string name, Any value)` | anything [`loki:json`](../sys/serial.md) can write. False if it couldn't |
 | `bool has(string name)`, `int when(string name)` | when it was saved, in seconds since 1970, or 0 |
 | `string[] names(string start = "")` | all that begin like this, sorted |

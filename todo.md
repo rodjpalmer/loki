@@ -11,7 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| | [Standard library modernization](#standard-library-modernization): bugs, `switch!`, lazy `Iter<T>`, `signature`, POD keys across `std/` | M | |
+| | [Standard library modernization](#standard-library-modernization): `switch!`, lazy `Iter<T>`, `signature`, POD keys across `std/` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -98,7 +98,7 @@ In steps:
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
-- [ ] Move the examples to assets and state. The apps are: `std:saves` uses the state in a bundle, and the folder of the studio elsewhere.
+- [ ] A bundle can't lock a script of its own into a folder of its state: `vm.exec` with `.root = app.state.path("mods/a")` works in a folder and is denied in a bundle, so `examples/sandbox` does nothing there.
 - [ ] Open `.fenrir` files with a double click.
 
 Still open:
@@ -196,32 +196,9 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). 29 modules have concrete upgrades organized into 5 waves. Waves 1–4 are **100% backwards-compatible**; Wave 5 is opt-in `class` → `struct` (zero repo callers null-check them, though external `== null` checks would break).
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 2 to 5; wave 1, the bugs, is done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
-#### Wave 1 — Bug fixes, leaks & fragile enum bounds (6 files, backwards-compatible)
-
-- [ ] `std/audio/sfx.loki`:
-  - Fix `varied()` (L111–130): `s.from = s.from * pitch;` mutates `s.from` *before* `s.from == s.to` is checked on the next line, giving constant-pitch sounds (`.Coin`, `.Heal`, `.Blip`) an unintended pitch sweep. Rewrite with `s with { ... }` to read original `s.from`/`s.to` and remove 10 imperative mutations.
-  - Use `switch! (kind)` in `sound()` (L69–108); keep `switch (s.wave)` (L189) as plain `switch` (external `audio.Wave` enum).
-  - Replace hardcoded `Kind.Win` bound in `init()` (L285) with `for (int k : type_of(Kind).values) of(Kind(k));`.
-  - Comprehension in `Clip.play()` (L244–246): `voices = [v for v in voices if audio.sample_playing(v)];`.
-- [ ] `std/forms_ui.loki`:
-  - Fix GPU texture leak in `run()` (L94): `font.Face f = font.face(17); defer f.free();` so modal forms opened inside an existing window don't leak a texture on exit.
-  - Add `defer ctx.pop_id();` in `draw()` (L24) and remove unused `import "loki:themes";` (L13).
-  - Cross-module `switch! (f.kind)` in `field()` (L56–68) covering `.Toggle`, `.Choice`, and `case .Text, .Int, .Float:` so new `forms.Kind` variants fail to compile here instead of falling into a textbox.
-- [ ] `std/saves.loki`:
-  - Fix `filled()` (L78–85): replace `text[0] != '{'` (breaks on leading whitespace/newlines and ignores nested structs) with `if (a is Fields have)` / `if (b is Fields defaults)` + recursive `merge_missing(have, defaults)`.
-  - Comprehension in `Store.names()` (L61–66): `[strings.without_suffix(f, ".json") for f in found]`.
-- [ ] `std/cells.loki`:
-  - Replace fragile ordinal indexing `LINES[int(style)]` (L84–94, L129) on cross-module `themes.Border` with `switch! (style)` returning `struct _BoxChars { rune h, v, tl, tr, bl, br; }`, eliminating magic indices and OOB/reorder risk.
-- [ ] `std/2d/particles2d.loki`:
-  - Replace hardcoded `Kind.Explosion` bound in `particles()` (L286 — OOB crash risk in `Particles.effect(k)` if `Kind` grows) with `for (int _ : type_of(Kind).values) p.places.push(-1);`.
-  - Use `switch! (kind)` in `look()` (L55) and `switch! (look.shape)` in `Effect.draw()` (L190). (Keep `Particles.burst()` at L259 as plain `switch`.)
-- [ ] `std/3d/grid3d.loki`:
-  - Replace `["wall", "floor", "ceiling", "post", "door"][int(w)]` in `name_of()` (L41 — allocates a 5-element `string[]` on every raycast hit) with `switch! (w)`.
-  - Replace linear `Maker` search in `pieces()` (L100, L329–352) with a local `struct PieceKey { What what; int skin; }` + `map[PieceKey]Maker`, removing transient `Grid.makers`.
-
-#### Wave 2 — Lazy `Iter<T>` / `TryIter<T>` streaming & zero-alloc data structures (9 files, backwards-compatible)
+#### Wave 2 — Lazy `Iter<T>` / `TryIter<T>` streaming & zero-alloc data structures (9 files)
 
 - [ ] `std/iter.loki`:
   - Add generic `signature`s: `Pred<T>`, `Map<T, U>`, `Fold<U, T>`.
@@ -249,7 +226,7 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
   - Replace `map[string]Piece` + `format("{} {}", cx, cz)` chunk keys with an 8-byte inline POD `struct Cell { i32 cx, cz; }` (`map[Cell]Piece`) — zero heap allocation and zero refcounting across chunk-lookup loops (verified: zero repo callers index `.pieces["..."]`).
   - Drop `max_int` in `groundcover.loki` (L447) for built-in `imax`. Keep `water.Sheet` as `class` (nulled after GPU upload).
 
-#### Wave 3 — Exhaustive `switch!`, multi-case `switch`, `with { ... }` & hot-loop cleanups (12 files, backwards-compatible)
+#### Wave 3 — Exhaustive `switch!`, multi-case `switch`, `with { ... }` & hot-loop cleanups (12 files)
 
 - [ ] `std/forms.loki`: convert all 6 `forms.Kind` dispatch sites (`Field.found`, `Field.value`, `Field.typed`, `Form.press`, `Form.field_at`, `answers<T>`) to `switch! (kind)`.
 - [ ] `std/tui.loki`: convert `from_palette` (`themes.Border`, L74–81), `badge` (`BadgeKind`, L198–204), and `_glyphs` (`term.BoxStyle`, L223–229) to `switch!` with explicit `.Single`/`.Accent` cases; drop `_rep` (L232) for `strings.repeat`; use comprehension `[term.visible_width(h) for h in headers]` in `table` (L334).
@@ -264,16 +241,16 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 - [ ] `std/3d/player3d.loki`: named `signature`s (`Ground`, `ScalarField`, `VectorField`, `Zone`) for `World`'s 7 callback fields (L69–75) and `on_land` (L106) — keep `World` as `class` (shared live reference); `switch! (gait)` with multi-case arms in `Walker.one_step` (L320–328); rewrite `first_person`, `third_person`, `arena`, `full_flight`, `full_race` (L191–218, L907–916, L1173–1182) with `with { ... }`.
 - [ ] `std/3d/foliage.loki`: `switch! (spec.leaf_style)` in `_emit_foliage` (L691–769); replace 120-line ASCII magic-number turtle interpreter (L841–962) with `for (rune ch : prog)` + multi-case `switch (ch)` using rune literals; fix 6× per-vertex `bmin = bmin with { ... }` copies in `_MeshAcc.add_vert` (L212–217) & `generate` (L980–985) using direct CoW field assignment; add lazy `Iter<Plant> forest_stream(...)` (L1599–1606); drop `_imax`/`_imin`/`_join_chunks`/`_join_all` for built-in `imax`/`imin` and `strings.join`. Optional additive `Spec! try_spec(string name)`.
 
-#### Wave 4 — Named `signature` polish (4 files, backwards-compatible)
+#### Wave 4 — Named `signature` polish (4 files)
 
 - [ ] `std/slices.loki`: `signature bool Pred<T>(T x);`, `signature float Score<T>(T x);`.
 - [ ] `std/signal.loki`: `signature void Handler<T>(T value);` (keep `Listener<T>` as `class` — required for re-entrant `disconnect()`).
 - [ ] `std/coro.loki`: `signature bool Check();`, `Step(float t)`, `Action()`, `OnError(Error e)`.
 - [ ] `std/3d/camera3d.loki`: `signature float Sight(vec3.Vec3 from, vec3.Vec3 to);`, `signature float Ground(float x, float z);`.
 
-#### Wave 5 — Opt-in value `struct` conversions (5 files)
+#### Wave 5 — Value `struct` conversions (5 files)
 
-Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these, though external `== null` checks would become compile errors.
+Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these.
 
 - [ ] `std/shiny.loki`: `class Named` → `struct Named` (saves ~100+ heap allocs per `all()`/`category()` call).
 - [ ] `std/3d/foliage.loki`: `class Spec`, `MeshData`, `Plant` → `struct` (prevents null-deref and accidental shared-preset mutation).
@@ -291,7 +268,7 @@ Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these,
 #### Verification checklist
 
 - Run affected `bench/tests/*.loki` suites with both JIT and `-no-jit`.
-- Add targeted unit tests for `sfx.varied` (constant-pitch `.Coin`), `saves.filled` (leading whitespace + nested struct defaults), and Wave 2 lazy `Iter<T>`/`TryIter<T>`/`try_pop`/POD-key paths.
+- Add targeted unit tests for Wave 2 lazy `Iter<T>`/`TryIter<T>`/`try_pop`/POD-key paths.
 - Run `.\bin\loki.exe -check` across `apps/**/*.loki` and `examples/**/*.loki` to verify zero caller regressions.
 - Update `doc/API/std/*.md` for new public APIs added in Wave 2.
 - Spot-check `loki-tp` compilation on modules using `TryIter<T>`, `switch!`, and POD `struct Cell` map keys.

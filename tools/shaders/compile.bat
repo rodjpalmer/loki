@@ -2,7 +2,7 @@
 rem Compiles every .vert and .frag in a folder to SPIR-V (.vert.spv, .frag.spv)
 rem for sdl:gpu. Needs glslc or glslangValidator on PATH: both come with the
 rem Vulkan SDK (https://vulkan.lunarg.com).
-rem   tools\shaders\compile.bat examples\3d\shaders
+rem   tools\shaders\compile.bat examples\3d\assets\shaders
 setlocal enabledelayedexpansion
 set "DIR=%~1"
 if "%DIR%"=="" set "DIR=."

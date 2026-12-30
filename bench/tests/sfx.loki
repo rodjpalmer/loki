@@ -48,6 +48,14 @@ test "the same seed, the same sound" {
     assert(a.len != c.len);
 }
 
+test "a variation of a steady sound is steady" {
+    for (int seed = 1; seed < 20; seed++) {
+        for (sfx.Kind k : [sfx.Kind.Coin, .Heal, .Blip]) { sfx.Sound s = sfx.sound(k, seed); assert(s.from == s.to && s.from != sfx.sound(k).from, string(k)); }
+        sfx.Sound jump = sfx.sound(.Jump, seed);
+        assert(jump.from != jump.to);
+    }
+}
+
 test "pitch: slides, and notes" {
     sfx.Sound s = sfx.plain(.Sine, 440, 440, 0.4, 0.1, 0.5);
     assert(abs(pitch(sfx.render(s), 2000, 9000) - 440) < 5);

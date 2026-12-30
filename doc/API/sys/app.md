@@ -31,7 +31,7 @@ All three are an `app.Files`:
 | `void! write(string name, binary data)`, `void! write_text(string name, string text)` | replaces the whole file, and makes the folders it is in |
 | `void! remove(string name)` | a file, or an empty folder |
 | `string[]! list(string pattern = "*")` | sorted names that match: `list("levels/*.txt")` gives `"levels/1.txt"`..., which the other methods take. Folders end with `/`. The pattern is for the last part only |
-| `fs.LocalPath! open(string name = "")` | a file or folder for [`loki:fs`](fs.md) |
+| `fs.LocalPath! open(string name = "")` | a file or folder for [`loki:fs`](fs.md). `app.state.open()` makes the folder if it isn't there yet |
 
 ## Names
 
@@ -44,7 +44,7 @@ All three are an `app.Files`:
 
 ## State
 
-`state` is made when the program first writes to it. If there is a folder `assets/skeleton`, `state` begins as a copy of that, when the program first uses it: put default settings or a filled database there. What the user has is never replaced later.
+`state` is made when the program first writes to it, or calls `app.state.open()`. If there is a folder `assets/skeleton`, `state` begins as a copy of that, when the program first uses it: put default settings or a filled database there. What the user has is never replaced later.
 
 ## In the Bastion
 

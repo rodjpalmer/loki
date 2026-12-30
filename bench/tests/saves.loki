@@ -44,6 +44,26 @@ test "a file from an older version, and one from a newer" {
     clean();
 }
 
+struct Place { float x, y; @rename("t") string town; }
+class Game { int level; Place at; map[string]int bag; Place[] seen; }
+
+test "structs in structs, and maps as they were saved" {
+    saves.Store s = fresh_store();
+    Game usual = Game{.level = 1, .at = Place{1, 2, "Home"}, .bag = {"key": 1, "rope": 2}};
+    assert(s.save("game", usual));
+    files.write_text(DIR + "/game.json", "\n {\"at\": {\"x\": 5}, \"bag\": {\"key\": 3}, \"seen\": [{\"x\": 9}]}") catch (e) {};
+    Game g = s.load("game", usual);
+    assert(s.problem == "" && g.level == 1 && g.at.x == 5 && g.at.y == 2 && g.at.town == "Home");
+    assert(g.bag.len == 1 && g.bag["key"] == 3, "the rope was used");
+    assert(g.seen.len == 1 && g.seen[0].x == 9);
+    files.write_text(DIR + "/bag.json", "{\"a\": 1}") catch (e) {};
+    map[string]int two = {"b": 2};
+    assert(s.load("bag", two).len == 1);
+    s.save("game", Game{.at = Place{}, .bag = {}});
+    assert(s.load("game", usual).bag.len == 0);
+    clean();
+}
+
 test "a damaged file: the one before it, or the default" {
     saves.Store s = fresh_store();
     Settings a = usual();

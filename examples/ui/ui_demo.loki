@@ -13,6 +13,7 @@ import "loki:themes";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
+import "std:font";
 
 // ---------------------------------------------------------------------------
 // Custom user-defined Draw Plugin (uses composable ui.custom_painter — only 3 hooks!)
@@ -140,7 +141,7 @@ void apply_style() {
 
 bool! init() {
     try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
-    Font f = load_font("examples/3d/font.ttf", 15) catch builtin_font();
+    font.Face f = font.face(15);
     ren = ui_sdl.renderer_2d(f);
     ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     log_lines.push("Initialized loki:ui with ModernPainter");

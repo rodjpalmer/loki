@@ -84,13 +84,13 @@ class Grid {
     // Lines around a part of the grid. What is inside stays.
     void box(int x, int y, int wide, int high, int color = KEEP, int back = KEEP, themes.Border style = themes.Border.Single) {
         if (wide < 2 || high < 2) return;
-        rune[] line = LINES[int(style)];
-        for (int i = x + 1; i < x + wide - 1; i++) { put(i, y, line[0], color, back); put(i, y + high - 1, line[0], color, back); }
-        for (int j = y + 1; j < y + high - 1; j++) { put(x, j, line[1], color, back); put(x + wide - 1, j, line[1], color, back); }
-        put(x, y, line[2], color, back);
-        put(x + wide - 1, y, line[3], color, back);
-        put(x, y + high - 1, line[4], color, back);
-        put(x + wide - 1, y + high - 1, line[5], color, back);
+        Lines line = lines_of(style);
+        for (int i = x + 1; i < x + wide - 1; i++) { put(i, y, line.across, color, back); put(i, y + high - 1, line.across, color, back); }
+        for (int j = y + 1; j < y + high - 1; j++) { put(x, j, line.down, color, back); put(x + wide - 1, j, line.down, color, back); }
+        put(x, y, line.top_left, color, back);
+        put(x + wide - 1, y, line.top_right, color, back);
+        put(x, y + high - 1, line.low_left, color, back);
+        put(x + wide - 1, y + high - 1, line.low_right, color, back);
     }
 
     // y: 0 to 2h - 1. A letter that is there makes way
@@ -127,8 +127,15 @@ Grid grid(int w, int h, int fg = 0xD0D0D0, int bg = 0x000000) {
 }
 
 const int HALF = 0x2580;            // the upper half of a cell: its colour, and the lower one behind it
-// across, down, and the corners
-rune[][] LINES = [['─', '│', '┌', '┐', '└', '┘'], ['═', '║', '╔', '╗', '╚', '╝'], ['─', '│', '╭', '╮', '╰', '╯'], ['━', '┃', '┏', '┓', '┗', '┛']];
+struct Lines { rune across, down, top_left, top_right, low_left, low_right; }
+Lines lines_of(themes.Border style) {
+    switch! (style) {
+        case .Single:  return Lines{'─', '│', '┌', '┐', '└', '┘'};
+        case .Double:  return Lines{'═', '║', '╔', '╗', '╚', '╝'};
+        case .Rounded: return Lines{'─', '│', '╭', '╮', '╰', '╯'};
+        case .Heavy:   return Lines{'━', '┃', '┏', '┓', '┗', '┛'};
+    }
+}
 
 int one_cell(int r) {
     if (r < 32 || (r >= 127 && r < 160)) return 32;     // no escape sequences

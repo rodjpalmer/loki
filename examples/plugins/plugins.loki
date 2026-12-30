@@ -1,7 +1,8 @@
-// Plugins: every script in examples/plugins/plugins runs in a VM of its own,
-// so a broken one can't stop the program. Run from the repository root:
+// Plugins: every script in assets/plugins runs in a VM of its own,
+// so a broken one can't stop the program:
 //
 //     loki examples/plugins/plugins.loki
+import "loki:app";
 import "loki:fs";
 import "loki:io";
 import "loki:vm";
@@ -25,9 +26,7 @@ Plugin! load(fs.Path path) {
 }
 
 void! main() {
-    fs.Path folder = fs.local("examples/plugins/plugins") catch (e) {
-        return error("run this from the repository root", e);
-    };
+    fs.Path folder = try app.assets.open("plugins");
     Plugin[] plugins;
     for (fs.Path p : try folder.list("*.loki")) {
         Plugin plugin = load(p) catch (e) { print("skipped:", e.story()); continue; };

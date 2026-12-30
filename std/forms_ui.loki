@@ -10,7 +10,6 @@
 //     ...
 //     if (!form.done && forms_ui.draw(ctx, form) && form.accepted) server = forms.answers(form, server);
 
-import "loki:themes";
 import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
@@ -22,6 +21,7 @@ import "std:strings";
 // then `form.accepted` says if it was with OK.
 bool draw(ui.Context ctx, forms.Form form) {
     ctx.push_id("form:" + form.title);
+    defer ctx.pop_id();
     if (form.intro != "") {
         for (string line : strings.split(form.intro, "\n")) {
             if (line == "") ctx.spacer(6.0);
@@ -49,14 +49,18 @@ bool draw(ui.Context ctx, forms.Form form) {
     if (ctx.button(form.ok + "##ok", ui.Variant.Primary)) form.accept();
     if (ctx.button(form.cancel + "##cancel")) form.leave();
     ctx.reset_row();
-    ctx.pop_id();
     return form.done;
 }
 
 // True if Enter was pressed in it
 bool field(ui.Context ctx, forms.Field f) {
-    if (f.kind == .Toggle) { f.on = ctx.toggle("##" + f.name, f.on); return false; }
-    if (f.kind == .Choice) { f.chosen = ctx.dropdown(f.name, f.choices, f.chosen); return false; }
+    switch! (f.kind) {
+        case .Toggle: f.on = ctx.toggle("##" + f.name, f.on); return false;
+        case .Choice: f.chosen = ctx.dropdown(f.name, f.choices, f.chosen); return false;
+        case .Text, .Int, .Float: return typed(ctx, f);
+    }
+}
+bool typed(ui.Context ctx, forms.Field f) {
     ctx.submitted = false;
     string shown = f.secret ? strings.repeat("•", rune_count(f.text)) : f.text;
     string now = ctx.textbox(f.name, shown);
@@ -91,7 +95,9 @@ bool! run(forms.Form form) {
     if (form.intro != "") for (string line : forms.wrap(form.intro, wide / 10)) high += line == "" ? 10 : 26;
     if (mine) try window_open(form.title, wide, imin(high, 900));
     defer if (mine) window_close();
-    ui.Context ctx = ui.create(ui_sdl.renderer_2d(font.face(17)), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
+    font.Face letters = font.face(17);
+    defer letters.free();                               // before the window is closed
+    ui.Context ctx = ui.create(ui_sdl.renderer_2d(letters), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
     ui_sdl.HostSync sync = ui_sdl.HostSync{};
     Event e = Event{};
     float last = time();

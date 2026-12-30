@@ -88,6 +88,8 @@ printf 'import "loki:vm";\nvoid! main() { vm.VM g = try vm.create(); try g.load(
 check "a VM of a script has no assets" "assets:/Hello.txt: this script has no folder for that| rc=0" "$(out "$loki" app/guest.loki)"
 printf 'P3\n1 1\n255\n255 0 0\n' >app/assets/red.pnm
 printf 'import "loki:app";\nvoid! main() { try window_open("a", 64, 64); Texture t = try load_texture(app.assets.path("red.pnm")); print(t.w); load_texture(app.assets.path("Red.pnm")) catch (e) { print(e.kind); }; }\n' >app/image.loki
+printf 'import "loki:app";\nimport "loki:fs";\nvoid! main() { fs.File f = try (try app.state.open()).create("a.txt", "w"); f.close(); print(try app.state.list()); }\n' >plain/first.loki
+check "opening the state makes it" '["a.txt"]| rc=0' "$(out "$loki" plain/first.loki)"
 mkdir outside; printf 'secret' >outside/s.txt
 case $(uname -s) in
 MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd /c 'mklink /J app\assets\link outside' >/dev/null 2>&1 ;;

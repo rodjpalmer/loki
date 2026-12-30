@@ -39,7 +39,15 @@ Shape shape() {
 }
 
 enum What { Wall, Floor, Ceiling, Post, Door }
-string name_of(What w) { return ["wall", "floor", "ceiling", "post", "door"][int(w)]; }
+string name_of(What w) {
+    switch! (w) {
+        case .Wall:    return "wall";
+        case .Floor:   return "floor";
+        case .Ceiling: return "ceiling";
+        case .Post:    return "post";
+        case .Door:    return "door";
+    }
+}
 
 // For g3d.mesh. A door is one piece for all of them: around its middle, across x. See Door.
 struct Piece {
@@ -106,7 +114,7 @@ class Grid {
     int[] door_of;                          // place in doors, or -1
     Lamp[] lamps;
     float clock;
-    Maker[] makers;
+    map[PieceKey]Maker makers;              // while pieces() works
 
     // --- where -------------------------------------------------------------------------------
 
@@ -372,7 +380,7 @@ class Grid {
 
     // All of it, in as few pieces as there are kinds and skins. Some milliseconds.
     Piece[] pieces() {
-        makers = [];
+        makers = {};
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int i = y * w + x;
             if (kinds[i] == ROCK) continue;
@@ -388,14 +396,16 @@ class Grid {
             if (kinds[i] == POST) post(maker(What.Post, skins[i]), x, y, like.roof ? tall[i] : like.high);
         }
         if (doors.len > 0) leaf(maker(What.Door, 0));
-        Piece[] all = [Piece{m.what, m.skin, m.vertices, m.indices} for m in makers];
-        makers = [];
+        Piece[] all = [];
+        for (PieceKey k, Maker m : makers) all.push(Piece{k.what, k.skin, m.vertices, m.indices});
+        makers = {};
         return all;
     }
     Maker maker(What what, int skin) {
-        for (Maker m : makers) if (m.what == what && m.skin == skin) return m;
+        PieceKey key = PieceKey{what, skin};
+        if (makers.has(key)) return makers[key];
         Maker m = Maker{.what = what, .skin = skin, .vertices = [], .indices = []};
-        makers.push(m);
+        makers[key] = m;
         return m;
     }
 
@@ -484,6 +494,7 @@ class Grid {
 
 bool among(string all, int c) { for (int i = 0; i < all.len; i++) if (all[i] == c) return true; return false; }
 
+struct PieceKey { What what; int skin; }
 class Maker {
     What what;
     int skin;

@@ -2,7 +2,7 @@
 # Compiles every .vert and .frag in a folder to SPIR-V (.vert.spv, .frag.spv)
 # for sdl:gpu. Needs glslc or glslangValidator (Vulkan SDK, or your package
 # manager's glslang / shaderc).
-#   tools/shaders/compile.sh examples/3d/shaders
+#   tools/shaders/compile.sh examples/3d/assets/shaders
 dir="${1:-.}"
 if command -v glslc >/dev/null 2>&1; then tool=glslc
 elif command -v glslangValidator >/dev/null 2>&1; then tool=glslangValidator

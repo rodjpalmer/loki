@@ -1,6 +1,6 @@
 // Saving and loading a game: as JSON to read and edit, and as compact binary.
-// Run from the repository root:
-//     loki examples/saving/saving.loki
+//     loki examples/saving
+import "loki:app";
 import "loki:fs";
 import "loki:io";
 import "loki:json";
@@ -23,10 +23,6 @@ World new_world() {
 }
 
 int! main() {
-    fs.Path here = fs.local("examples/saving") catch (e) {
-        print("run this from the repository root:", e.message);
-        return 1;
-    };
     World world = new_world();
 
     // JSON, laid out for people
@@ -36,7 +32,7 @@ int! main() {
     print("the entities are themselves again:", World(edited).entities);
 
     // the same world as binary, in a file
-    fs.File save = try here.create("world.save", "rw");
+    fs.File save = try (try app.state.open()).create("world.save", "rw");
     try pack.write(save, world);
 
     World loaded = World(try pack.read(save, type_of(World)));

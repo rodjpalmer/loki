@@ -2,7 +2,7 @@
 // SPIR-V shader with sdl:gpu in the same pass, a 2D HUD on top, and mouse,
 // gamepad and mixed sound.
 //
-//   loki examples/3d/scene.loki          (from the repository root)
+//   loki examples/3d/scene.loki
 //
 //   drag / right stick    orbit          wheel / triggers   zoom
 //   click / South (A)     blip           F  fullscreen      W  wireframe
@@ -17,10 +17,9 @@ import "sdl:gamepad";
 import "sdl:audio";
 import "sdl:desktop";
 import "sdl:textures";
+import "std:font";
 import "std:shiny";
 import "std:strings";
-
-string DIR = "examples/3d/";
 
 gpu.Target view;            // 3D is drawn here, then shown with draw_texture
 g3d.Mesh cube;
@@ -35,7 +34,7 @@ gpu.Buffer wave_mesh;
 audio.Sound blip;
 audio.Sound hum;
 audio.Voice hum_voice;
-Font hud;                   // put a .ttf at examples/3d/font.ttf for nicer letters
+font.Face hud;  
 
 Event ev = {};
 float yaw = 35;
@@ -62,7 +61,7 @@ bool! init() {
         shiny.Named{"bricks", shiny.bricks()}, shiny.Named{"rust", shiny.rust()}, shiny.Named{"planks", shiny.planks()},
         shiny.Named{"circuits", shiny.circuits()}, shiny.Named{"hazard", shiny.hazard()}, shiny.Named{"lava", shiny.lava()},
     ]) sides.push(try textures.tile(n.recipe, 256));
-    hud = load_font(DIR + "font.ttf", 18) catch builtin_font();
+    hud = font.face(18);
     blip = audio.load(app.assets.path("blip.wav")) catch null;
     hum = audio.load(app.assets.path("hum.wav")) catch null;
     try make_wave();
@@ -70,12 +69,12 @@ bool! init() {
 }
 
 // ---------------------------------------------------------------------------
-// The custom shader: a grid of triangles that shaders/wave.vert ripples.
+// The custom shader: a grid of triangles that assets/shaders/wave.vert ripples.
 // ---------------------------------------------------------------------------
 
 void! make_wave() {
-    gpu.Shader vs = try gpu.load_shader(DIR + "shaders/wave.vert.spv", gpu.Stage.Vertex, 0, 1);
-    gpu.Shader fs = try gpu.load_shader(DIR + "shaders/wave.frag.spv", gpu.Stage.Fragment, 0, 0);
+    gpu.Shader vs = try gpu.load_shader(app.assets.path("shaders/wave.vert.spv"), gpu.Stage.Vertex, 0, 1);
+    gpu.Shader fs = try gpu.load_shader(app.assets.path("shaders/wave.frag.spv"), gpu.Stage.Fragment, 0, 0);
     wave = try gpu.create_pipeline(gpu.PipelineDesc{
         .vertex = vs,
         .fragment = fs,

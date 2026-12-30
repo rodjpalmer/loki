@@ -68,7 +68,7 @@ Sound plain(audio.Wave wave, float from, float to, float hold, float decay, floa
 // 0 is the one you would expect. Every other seed is a variation, and the same each time.
 Sound sound(Kind kind, int seed = 0) {
     Sound s = Sound{};
-    switch (kind) {
+    switch! (kind) {
         case .Jump:
             s = plain(.Square, 170, 430, 0.05, 0.15, 0.27) with { bend = 0.8, duty = 0.35, bright = 5000, dull = 2500 };
         case .Land:
@@ -114,8 +114,9 @@ Sound varied(Sound s, int seed, float much = 0.5) {
     float pitch = pow(2, r.next_range(-0.7, 0.7) * much);
     float sweep = pow(2, r.next_range(-0.9, 0.9) * much);
     float pace = pow(2, r.next_range(-0.7, 0.7) * much);
+    bool steady = s.from == s.to;           // it stays so
     s.from = s.from * pitch;
-    s.to = s.to * pitch * (s.from == s.to ? 1.0 : sweep);
+    s.to = s.to * pitch * (steady ? 1.0 : sweep);
     s.bend = s.bend * pow(2, r.next_range(-1, 1) * much);
     s.attack = s.attack * pace;
     s.hold = s.hold * pace;
@@ -241,9 +242,7 @@ class Clip {
         if (since < sound.gap) return -1;
         row = since < 0.6 ? imin(row + 1, 12) : 0;
         last = now;
-        int[] still = [];
-        for (int v : voices) if (audio.sample_playing(v)) still.push(v);
-        voices = still;
+        voices = [v for v in voices if audio.sample_playing(v)];
         while (voices.len > 0 && voices.len >= imax(sound.most, 1)) { audio.stop_sample(voices[0], 0.02); voices.remove(0); }
         float up = semitones + row * sound.climb + dice.next_range(-1, 1) * sound.vary;
         int voice = audio.play_sample(sample, track_of(sound.bus), clamp(volume, 0, 2), pow(2, up / 12), clamp(pan, -1, 1));
@@ -282,7 +281,7 @@ void init(int seed = 0) {
     seeds = seed;
     routed = false;
     ready();
-    for (int k = 0; k <= int(Kind.Win); k++) of(Kind(k));
+    for (int k : type_of(Kind).values) of(Kind(k));
 }
 void ready() {
     if (routed) return;
