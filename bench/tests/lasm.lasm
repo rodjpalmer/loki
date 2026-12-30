@@ -1,0 +1,325 @@
+.file "lasm.lasm"
+
+extern fn sqrt(float) -> float
+
+struct Vec2 {
+    float x
+    float y
+}
+
+struct Pod3 {
+    int a
+    int b
+    int c
+}
+
+class Box {
+    int val
+}
+
+enum Color {
+    Red = 0
+    Green = 1
+    Blue = 2
+}
+
+interface Scorer {
+    int score()
+}
+
+global int g_count
+
+fn __init() -> void {
+    init_check g_count, @done
+    const_val 10
+    store_global g_count
+@done:
+    ret_void
+}
+
+fn Vec2.dot(Vec2 this, Vec2 other) -> float {
+    load_local this
+    field Vec2.x
+    load_local other
+    field Vec2.x
+    mul_f
+    load_local this
+    field Vec2.y
+    load_local other
+    field Vec2.y
+    mul_f
+    add_f
+    ret
+}
+
+fn Box.score(Box this) -> int {
+    load_local this
+    field Box.val
+    ret
+}
+
+fn sum_to(int n) -> int {
+    local int i
+    local int acc
+    const_val 0
+    store_local_val acc
+    const_val 1
+    store_local_val i
+@loop:
+    load_local_val i
+    load_local_val n
+    gt_i
+    jmp_true @done
+    load_local_val acc
+    load_local_val i
+    add_i
+    store_local_val acc
+    inc_local_i i 1
+    jmp @loop
+@done:
+    load_local_val acc
+    ret
+}
+
+fn maybe_double(int x) -> int! {
+    local int mark_slot
+    mark mark_slot
+    load_local_val x
+    const_val 0
+    lt_i
+    jmp_false @ok
+    drop_to mark_slot
+    const_val 4
+    const "negative"
+    push_nil
+    make_struct Error
+    to_err
+    ret
+@ok:
+    load_local_val x
+    const_val 2
+    mul_i
+    ret
+}
+
+fn make_adder(int k) -> fn(int) -> int {
+    load_local_val k
+    make_closure adder_body 1
+    ret
+}
+
+fn adder_body(int x) -> int captures 1 {
+    load_capture 0
+    load_local_val x
+    add_i
+    ret
+}
+
+test "signed, unsigned, float, and narrow arithmetic" {
+    const_val 6
+    const_val 7
+    mul_i
+    const_val 42
+    eq_i
+    assert
+
+    const_val 20u
+    const_val 4u
+    div_u
+    const_val 5u
+    eq_i
+    assert
+
+    const_val 256
+    narrow u8
+    const_val 0u
+    eq_i
+    assert
+
+    const_val 9.0
+    call sqrt 1
+    const_val 3.0
+    eq_f
+    assert
+    ret_void
+}
+
+test "JIT-eligible loop and global init" {
+    const_val 100
+    call sum_to 1
+    const_val 5050
+    eq_i
+    assert
+
+    load_global g_count
+    const_val 10
+    eq_i
+    assert
+    ret_void
+}
+
+test "value structs, classes, enums, and interfaces" {
+    local Vec2 v
+    local Vec2 w
+    local Pod3 p
+    local Box b
+    local Scorer s
+
+    const_val 3.0
+    const_val 4.0
+    make_struct Vec2
+    store_local v
+
+    load_local v
+    const_val 5.0
+    set_val_field Vec2.x
+    store_local v
+
+    load_local v
+    field Vec2.x
+    const_val 5.0
+    eq_f
+    assert
+
+    const_val 1.0
+    const_val 2.0
+    make_struct Vec2
+    store_local w
+
+    load_local v
+    load_local w
+    call_method Vec2.dot 2
+    const_val 13.0
+    eq_f
+    assert
+
+    const_val 1
+    const_val 2
+    const_val 3
+    make_struct Pod3
+    store_local p
+    load_local p
+    const_val 9
+    set_val_field Pod3.b
+    store_local p
+    load_local p
+    field Pod3.b
+    const_val 9
+    eq_i
+    assert
+
+    const_val 77
+    make_struct Box
+    store_local b
+    load_local b
+    store_local s
+    load_local s
+    call_iface score 1
+    const_val 77
+    eq_i
+    assert
+
+    const_val 1
+    enum_str Color
+    const "Green"
+    cmp_s ==
+    assert
+    ret_void
+}
+
+test "T! error propagation with mark/drop_to/jmp_ok" {
+    const_val 21
+    call maybe_double 1
+    jmp_ok @good
+    from_err
+    pop
+    const_val false
+    assert
+@good:
+    const_val 42
+    eq_i
+    assert
+
+    const_val -3
+    call maybe_double 1
+    jmp_ok @bad_ok
+    from_err
+    field Error.message
+    const "negative"
+    cmp_s ==
+    assert
+    ret_void
+@bad_ok:
+    pop
+    const_val false
+    assert
+}
+
+test "slices, fixed arrays, maps, glob_match, and closures" {
+    local int[] xs
+    local map[string]int m
+    local string c0
+    local string c1
+    local fn(int) -> int add5
+
+    const_val 1
+    const_val 2
+    const_val 3
+    make_array int[] 3
+    const_val 4
+    slice_push int[]
+    store_local xs
+    load_local xs
+    len
+    const_val 4
+    eq_i
+    assert
+
+    const_val 10
+    const_val 20
+    const_val 30
+    make_fixed_array int[3] 3
+    const_val 0
+    const_val 2
+    fixed_to_slice int[] lo hi
+    len
+    const_val 2
+    eq_i
+    assert
+
+    const "a"
+    const_val 1
+    const "b"
+    const_val 2
+    make_map map[string]int 2
+    store_local m
+    load_local m
+    const "b"
+    map_get
+    const_val 2
+    eq_i
+    assert
+
+    const "give sword to bob"
+    glob_match "give * to *" c0 2 ci
+    assert
+    load_local c0
+    const "sword"
+    cmp_s ==
+    assert
+    load_local c1
+    const "bob"
+    cmp_s ==
+    assert
+
+    const_val 5
+    call make_adder 1
+    store_local add5
+    load_local add5
+    const_val 37
+    call_value 1
+    const_val 42
+    eq_i
+    assert
+    ret_void
+}

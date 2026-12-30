@@ -38,6 +38,8 @@ class VM {
     // Compiles source and runs its global initialisers. Again: replaces the
     // program and keeps the globals. After an error the old program stays.
     void!  load(string source)              { return vm_load(this.id, source); }
+    // Assembles .lasm VM bytecode (trusted code only; denied if isolated or under bastion).
+    void!  load_asm(string source)          { return vm_load_asm(this.id, source); }
     // Calls a function of the program.
     Any!   call(string name, Any[] args)    { return vm_call(this.id, name, args); }
     bool   has(string name)                 { return vm_has(this.id, name); }
@@ -63,8 +65,19 @@ Any! exec(string source, Options options = Options{}) {
     return try v.call("main", none);
 }
 
+// Assembles and runs a .lasm program (trusted code only).
+Any! exec_asm(string source, Options options = Options{}) {
+    VM v = try create(options);
+    defer v.close();
+    try v.load_asm(source);
+    if (!v.has("main")) return null;
+    Any[] none;
+    return try v.call("main", none);
+}
+
 extern int!   vm_create(string name, bool isolated, bool capture, string root, string policy);
 extern void!  vm_load(int id, string source);
+extern void!  vm_load_asm(int id, string source);
 extern Any!   vm_call(int id, string name, Any[] args);
 extern bool   vm_has(int id, string name);
 extern Any!   vm_get(int id, string name);
@@ -81,6 +94,7 @@ Guest :: struct {
 	out_lock: sync.Mutex,     // its spawned functions print too
 	out:      strings.Builder,
 	capture:  bool,
+	isolated: bool,
 	busy:     bool,           // guests_lock
 }
 
@@ -96,6 +110,7 @@ register_vm :: proc(vm: ^loki.VM) {
 	loki.vm_add_module(vm, "loki:vm", VM_MODULE)
 	loki.vm_bind(vm, "vm.vm_create", guest_create)
 	loki.vm_bind(vm, "vm.vm_load", guest_load)
+	loki.vm_bind(vm, "vm.vm_load_asm", guest_load_asm)
 	loki.vm_bind(vm, "vm.vm_call", guest_call)
 	loki.vm_bind(vm, "vm.vm_has", guest_has)
 	loki.vm_bind(vm, "vm.vm_get", guest_get)
@@ -214,6 +229,7 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	g := new(Guest)
 	g.name = strings.clone(loki.as_string(a[0]))
 	g.capture = loki.as_bool(a[2])
+	g.isolated = loki.as_bool(a[1])
 	g.out = strings.builder_make()
 	g.vm = loki.vm_create()
 	g.vm.use_jit = g.vm.use_jit && vm.use_jit
@@ -299,6 +315,21 @@ guest_load :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	defer guest_leave(g)
 	before := g.vm.prog
 	if !loki.vm_load(g.vm, loki.as_string(a[1]), g.name) {
+		return guest_failed(vm, g, .Invalid if g.vm.prog == before else .Failed)
+	}
+	return {}
+}
+
+@(private)
+guest_load_asm :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	g := guest_enter(vm, a[0])
+	if g == nil do return {}
+	defer guest_leave(g)
+	if vm.bastion != nil || g.vm.bastion != nil || g.isolated {
+		return loki.vm_fail(vm, .Denied, "load_asm is for trusted code only and cannot run in an isolated or bastion VM")
+	}
+	before := g.vm.prog
+	if !loki.vm_load_asm(g.vm, loki.as_string(a[1]), g.name) {
 		return guest_failed(vm, g, .Invalid if g.vm.prog == before else .Failed)
 	}
 	return {}

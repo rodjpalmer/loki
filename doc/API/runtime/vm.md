@@ -23,6 +23,7 @@ How to use it: [HOWTO — plugins and scripts in scripts](../../HOWTO/plugins.md
 | Signature | Notes |
 |---|---|
 | `Any! exec(string source, Options options = Options{})` | runs a whole script: loads it and gives what its `main()` returns, or `null` if that is nothing or there is no `main()` |
+| `Any! exec_asm(string source, Options options = Options{})` | assembles and runs a `.lasm` VM bytecode program (trusted code only; returns `.Denied` if `isolated` or under `-bastion`) |
 | `VM! create(Options options = Options{})` | an empty VM |
 
 ## `vm.Options`
@@ -40,6 +41,7 @@ How to use it: [HOWTO — plugins and scripts in scripts](../../HOWTO/plugins.md
 | Method | Notes |
 |---|---|
 | `void! load(string source)` | compiles the source and runs its global initialisers. Loading again replaces the program and keeps globals with the same name and type, as hot reload does. If it doesn't compile, the old program stays |
+| `void! load_asm(string source)` | assembles `.lasm` VM bytecode into the VM (unstable, trusted code only; returns `.Denied` if `isolated` or under `-bastion`) |
 | `Any! call(string name, Any[] args)` | calls a function. What it returns has to be cast: `int(try m.call("f", []))` |
 | `bool has(string name)` | does the program have this function? |
 | `Any! get(string name)`, `void! set(string name, Any value)` | read and write a global |

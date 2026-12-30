@@ -179,6 +179,31 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true,
 		return false
 	}
 
+	return vm_install_program(vm, prog, keep_globals, run_init)
+}
+
+// Assemble and load a .lasm bytecode program. Unstable and for trusted code only:
+// the VM trusts its bytecode invariants.
+vm_load_asm :: proc(vm: ^VM, source: string, file := "script.lasm", keep_globals := true, run_init := true) -> bool {
+	context.allocator = vm.allocator
+	enter_vm(vm)
+	vm.failed = false
+
+	prog, err := assemble_program(vm, source, file)
+	if err != "" {
+		set_error(vm, err)
+		if prog != nil {
+			program_destroy(prog)
+			free(prog)
+		}
+		return false
+	}
+
+	return vm_install_program(vm, prog, keep_globals, run_init)
+}
+
+@(private)
+vm_install_program :: proc(vm: ^VM, prog: ^Program, keep_globals, run_init: bool) -> bool {
 	// Carry global state across from the previous program.
 	new_globals := make([dynamic]Value, len(prog.globals))
 	new_inited := make([dynamic]bool, len(prog.globals))

@@ -1,0 +1,241 @@
+// std:lasm - programmatic emitter for Loki VM bytecode (.lasm).
+//
+//     import "std:lasm";
+//     lasm.Module m = lasm.module("hello.lasm");
+//     lasm.Fn f = m.func("main", [], "int");
+//     f.const_i(42);
+//     f.ret_val();
+//     string asm_text = m.build();
+//
+// Unstable and for trusted code only: .lasm is refused under -bastion and isolated VMs.
+
+import "std:strings";
+
+// Escapes s into a .lasm double-quoted string literal.
+string quote(string s) {
+    string out = "\"";
+    int n = s.len;
+    for (int i = 0; i < n; i++) {
+        int b = s[i];
+        if (b == 92) out += "\\\\";
+        else if (b == 34) out += "\\\"";
+        else if (b == 10) out += "\\n";
+        else if (b == 13) out += "\\r";
+        else if (b == 9) out += "\\t";
+        else if (b == 0) out += "\\0";
+        else out += s[i:i + 1];
+    }
+    return out + "\"";
+}
+
+// Formats a float so the .lasm lexer always reads it as .Float (never .Int).
+string num_f(float v) {
+    string s = string(v);
+    if (strings.contains(s, ".") || strings.contains(s, "e") || strings.contains(s, "E")) return s;
+    return s + ".0";
+}
+
+class Fn {
+    string name;
+    string ret;
+    string[] params;
+    string[] locals;
+    map[string]bool local_set;
+    string[] body;
+    int lbl_id;
+    int tmp_id;
+    int cur_line;
+    bool is_test;
+    int captures;
+    bool has_this;
+
+    string label(string prefix = "L") {
+        string lbl = prefix + string(lbl_id);
+        lbl_id += 1;
+        return lbl;
+    }
+
+    void mark(string lbl) {
+        body.push("@" + lbl + ":");
+    }
+
+    // Emits a .line directive only when the source line changes.
+    void line(int n) {
+        if (n <= 0 || n == cur_line) return;
+        cur_line = n;
+        body.push("    .line " + string(n));
+    }
+
+    // Declares a named local (no-op if already declared) and returns its name.
+    string local_var(string vname, string ty = "") {
+        if (!local_set.has(vname)) {
+            local_set[vname] = true;
+            if (ty != "") locals.push("    local " + ty + " " + vname);
+            else locals.push("    local " + vname);
+        }
+        return vname;
+    }
+
+    // Allocates a fresh temporary local slot.
+    string temp(string prefix = "_t", string ty = "") {
+        string nm = prefix + string(tmp_id);
+        tmp_id += 1;
+        return local_var(nm, ty);
+    }
+
+    void op(string ins) {
+        body.push("    " + ins);
+    }
+
+    void const_i(int v) { op("const_val " + string(v)); }
+    void const_f(float v) { op("const_val " + num_f(v)); }
+    void const_b(bool v) { op("const_val " + (v ? "true" : "false")); }
+    void const_s(string s) { op("const " + quote(s)); }
+    void push_nil() { op("push_nil"); }
+
+    void load(string slot, bool val = false) {
+        op((val ? "load_local_val " : "load_local ") + slot);
+    }
+
+    void store(string slot, bool val = false) {
+        op((val ? "store_local_val " : "store_local ") + slot);
+    }
+
+    void jmp(string lbl) { op("jmp @" + lbl); }
+    void jmp_false(string lbl) { op("jmp_false @" + lbl); }
+    void jmp_true(string lbl) { op("jmp_true @" + lbl); }
+    void jmp_ok(string lbl) { op("jmp_ok @" + lbl); }
+
+    void call(string target, int argc) {
+        op("call " + target + " " + string(argc));
+    }
+
+    void call_method(string target, int argc) {
+        op("call_method " + target + " " + string(argc));
+    }
+
+    void ret_val() { op("ret"); }
+    void ret_void() { op("ret_void"); }
+
+    string render() {
+        string out = "";
+        if (is_test) {
+            out += "test " + quote(name) + " {\n";
+        } else {
+            string pstr = "";
+            for (int i, string p : params) {
+                if (i > 0) pstr += ", ";
+                pstr += p;
+            }
+            out += "fn " + name + "(" + pstr + ")";
+            if (ret != "") out += " -> " + ret;
+            if (captures > 0) out += " captures " + string(captures);
+            if (has_this) out += " this";
+            out += " {\n";
+        }
+        for (string l : locals) out += l + "\n";
+        if (locals.len > 0 && body.len > 0) out += "\n";
+        for (string ins : body) out += ins + "\n";
+        out += "}\n";
+        return out;
+    }
+}
+
+class Module {
+    string file_name;
+    string[] decls;
+    Fn[] funcs;
+
+    void set_file(string path) {
+        file_name = path;
+    }
+
+    void add_extern(string name, string[] param_types, string ret = "void") {
+        string ps = "";
+        for (int i, string pt : param_types) {
+            if (i > 0) ps += ", ";
+            ps += pt;
+        }
+        string line = "extern fn " + name + "(" + ps + ")";
+        if (ret != "") line += " -> " + ret;
+        decls.push(line);
+    }
+
+    void add_struct(string name, string[] fields) {
+        string s = "struct " + name + " {\n";
+        for (string f : fields) s += "    " + f + "\n";
+        s += "}";
+        decls.push(s);
+    }
+
+    void add_class(string name, string[] fields) {
+        string s = "class " + name + " {\n";
+        for (string f : fields) s += "    " + f + "\n";
+        s += "}";
+        decls.push(s);
+    }
+
+    void add_enum(string name, string[] members) {
+        string s = "enum " + name + " {\n";
+        for (string m : members) s += "    " + m + "\n";
+        s += "}";
+        decls.push(s);
+    }
+
+    void add_global(string ty, string name, bool is_const = false) {
+        decls.push((is_const ? "global const " : "global ") + ty + " " + name);
+    }
+
+    Fn func(string name, string[] params, string ret = "void") {
+        map[string]bool lset = {};
+        Fn f = Fn{
+            .name = name,
+            .ret = ret,
+            .params = params,
+            .locals = [],
+            .local_set = lset,
+            .body = [],
+        };
+        funcs.push(f);
+        return f;
+    }
+
+    Fn method(string owner, string mname, string[] params, string ret = "void") {
+        return func(owner + "." + mname, params, ret);
+    }
+
+    Fn test_fn(string desc) {
+        map[string]bool lset = {};
+        Fn f = Fn{
+            .name = desc,
+            .ret = "void",
+            .params = [],
+            .locals = [],
+            .local_set = lset,
+            .body = [],
+            .is_test = true,
+        };
+        funcs.push(f);
+        return f;
+    }
+
+    string build() {
+        string out = "";
+        if (file_name != "") out += ".file " + quote(file_name) + "\n\n";
+        for (string d : decls) out += d + "\n";
+        if (decls.len > 0 && funcs.len > 0) out += "\n";
+        for (int i, Fn f : funcs) {
+            if (i > 0) out += "\n";
+            out += f.render();
+        }
+        return out;
+    }
+}
+
+Module module(string file = "") {
+    return Module{
+        .file_name = file,
+        .decls = [],
+        .funcs = [],
+    };
+}

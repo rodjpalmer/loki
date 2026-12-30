@@ -1,0 +1,90 @@
+// minigo.loki - Mini-Go compiler showcase (loki:tokens -> std:lasm -> loki:vm)
+//
+//   loki examples/lang/minigo                   run built-in showcase + print sample .lasm
+//   loki examples/lang/minigo -- file.go        compile and execute a Mini-Go file
+//   loki examples/lang/minigo -- --asm file.go  print the generated .lasm bytecode
+
+import "loki:app";
+import "loki:sys";
+import "compile";
+
+const string DEMO = `
+package main
+
+import "fmt"
+
+type Vec2 struct {
+    X float64
+    Y float64
+}
+
+func (v Vec2) Dot(w Vec2) float64 {
+    return v.X*w.X + v.Y*w.Y
+}
+
+func (v Vec2) Len() float64 {
+    return sqrt(v.Dot(v))
+}
+
+func fib(n int) int {
+    if n <= 1 {
+        return n
+    }
+    return fib(n-1) + fib(n-2)
+}
+
+func sumRange(n int) int {
+    total := 0
+    for i := 1; i <= n; i++ {
+        total += i
+    }
+    return total
+}
+
+func main() {
+    fmt.Println("fib(10) =", fib(10))
+    fmt.Println("sum(1..100) =", sumRange(100))
+
+    a := Vec2{X: 3.0, Y: 4.0}
+    b := Vec2{1.0, 2.0}
+    fmt.Println("len(a) =", a.Len(), "dot(a,b) =", a.Dot(b))
+
+    nums := []int{2, 4, 6}
+    nums = append(nums, 8)
+    fmt.Println("nums len =", len(nums), "sub[1:3] =", nums[1:3])
+
+    counts := map[string]int{"go": 1, "loki": 2}
+    counts["lasm"] = 3
+    fmt.Println("counts[lasm] =", counts["lasm"])
+}
+`;
+
+const string TINY = `
+package main
+
+func add(a, b int) int {
+    return a + b
+}
+`;
+
+void! main() {
+    string[] args = sys.args();
+    if (args.len >= 2 && args[0] == "--asm") {
+        string src = try app.system.read_text(args[1]);
+        print(try compile.compile(src, args[1]));
+        return;
+    }
+    if (args.len >= 1) {
+        string src = try app.system.read_text(args[0]);
+        string out = try compile.run(src, args[0]);
+        print(out);
+        return;
+    }
+
+    print("=== Mini-Go output ===");
+    string out = try compile.run(DEMO, "demo.go");
+    print(out);
+
+    print("=== Sample emitted .lasm ===");
+    print(try compile.compile(TINY, "tiny.go"));
+}

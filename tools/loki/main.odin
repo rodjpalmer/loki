@@ -309,6 +309,10 @@ run :: proc() -> int {
 		rules.takes_files = rules.root == "" // in a root the names would mean something else
 	}
 	defer loki.pack_close(pack)
+	if bundled && strings.has_suffix(strings.to_lower(script), ".lasm") {
+		fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion or bundles")
+		return 2
+	}
 	if bundled && !answered && !check_only && dis == "" {
 		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it {
 			keep_console = false // "Don't run": it is all said
@@ -660,6 +664,17 @@ load :: proc(vm: ^loki.VM, script: string, run_init := true) -> bool {
 		return false
 	}
 	defer delete(src) // vm_load keeps its own copy
+	if strings.has_suffix(strings.to_lower(script), ".lasm") {
+		if vm.bastion != nil {
+			fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion")
+			return false
+		}
+		if !loki.vm_load_asm(vm, string(src), script, run_init = run_init) {
+			fmt.eprintln(loki.vm_error(vm))
+			return false
+		}
+		return true
+	}
 	if !loki.vm_load(vm, string(src), script, run_init = run_init) {
 		fmt.eprintln(loki.vm_error(vm))
 		return false

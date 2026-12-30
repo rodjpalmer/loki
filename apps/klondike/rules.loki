@@ -1,0 +1,363 @@
+enum Suit { Clubs, Diamonds, Hearts, Spades }
+enum Rank { Ace = 1, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Jack, Queen, King }
+
+struct Card {
+    int rank;
+    int suit;
+    bool face_up;
+}
+
+class Game {
+    Card[] stock;
+    Card[] waste;
+    Card[][] tableau;
+    Card[][] foundations;
+    Card[][] history;
+    Card[][] redo;
+    int draw_count;
+    int moves;
+    int score;
+    bool won;
+
+    void reset(int draw = 1) {
+        stock.clear();
+        waste.clear();
+        tableau.clear();
+        foundations.clear();
+        history.clear();
+        redo.clear();
+        draw_count = draw;
+        moves = 0;
+        score = 0;
+        won = false;
+
+        for (int suit = 0; suit < 4; suit++) {
+            for (int rank = 1; rank <= 13; rank++) {
+                stock.push(Card{.rank = rank, .suit = suit, .face_up = false});
+            }
+        }
+        for (int i = 51; i > 0; i--) {
+            int j = rand_int(0, i);
+            Card old = stock[i];
+            stock[i] = stock[j];
+            stock[j] = old;
+        }
+        for (int column = 0; column < 7; column++) {
+            tableau.push([]);
+            for (int row = 0; row <= column; row++) {
+                Card card = stock.pop();
+                card.face_up = row == column;
+                tableau[column].push(card);
+            }
+        }
+        for (int suit = 0; suit < 4; suit++) foundations.push([]);
+    }
+
+    void remember() {
+        history.push([]);
+        int snapshot = history.len - 1;
+        history[snapshot] = clone_state();
+        redo.clear();
+    }
+
+    Card[] clone_state() {
+        Card[] state = [];
+        for (Card card : stock) state.push(card);
+        state.push(Card{.rank = -1, .suit = -1});
+        for (Card card : waste) state.push(card);
+        state.push(Card{.rank = -2, .suit = -2});
+        for (Card[] column : tableau) {
+            state.push(Card{.rank = -3, .suit = -3});
+            for (Card card : column) state.push(card);
+        }
+        state.push(Card{.rank = -4, .suit = -4});
+        for (Card[] foundation : foundations) {
+            state.push(Card{.rank = -5, .suit = -5});
+            for (Card card : foundation) state.push(card);
+        }
+        return state;
+    }
+
+    void restore(Card[] state) {
+        stock.clear();
+        waste.clear();
+        tableau.clear();
+        foundations.clear();
+        int pos = 0;
+        while (pos < state.len && state[pos].rank != -1) {
+            stock.push(state[pos]);
+            pos++;
+        }
+        pos++;
+        while (pos < state.len && state[pos].rank != -2) {
+            waste.push(state[pos]);
+            pos++;
+        }
+        pos++;
+        while (pos < state.len && state[pos].rank != -4) {
+            tableau.push([]);
+            pos++;
+            while (pos < state.len && state[pos].rank != -3 && state[pos].rank != -4) {
+                tableau[tableau.len - 1].push(state[pos]);
+                pos++;
+            }
+        }
+        pos++;
+        for (int suit = 0; suit < 4; suit++) {
+            foundations.push([]);
+            pos++;
+            while (pos < state.len && state[pos].rank != -5) {
+                if (state[pos].rank >= 1) foundations[suit].push(state[pos]);
+                pos++;
+            }
+        }
+    }
+
+    void undo() {
+        if (history.len == 0) return;
+        redo.push(clone_state());
+        restore(history.pop());
+        moves = imax(0, moves - 1);
+    }
+
+    void redo_move() {
+        if (redo.len == 0) return;
+        history.push(clone_state());
+        restore(redo.pop());
+    }
+
+    void draw_stock() {
+        remember();
+        if (stock.len == 0) {
+            while (waste.len > 0) {
+                Card card = waste.pop();
+                card.face_up = false;
+                stock.push(card);
+            }
+            score = imax(0, score - 20);
+            moves++;
+            return;
+        }
+        int count = imin(draw_count, stock.len);
+        for (int i = 0; i < count; i++) {
+            Card card = stock.pop();
+            card.face_up = true;
+            waste.push(card);
+        }
+        moves++;
+    }
+
+    bool can_foundation(Card card, int foundation) {
+        Card[] pile = foundations[foundation];
+        if (pile.len == 0) return card.rank == 1;
+        Card top = pile[pile.len - 1];
+        return top.suit == card.suit && card.rank == top.rank + 1;
+    }
+
+    bool can_tableau(Card card, int column) {
+        if (tableau[column].len == 0) return card.rank == 13;
+        Card top = tableau[column][tableau[column].len - 1];
+        if (!top.face_up) return false;
+        bool moving_red = card.suit == 1 || card.suit == 2;
+        bool top_red = top.suit == 1 || top.suit == 2;
+        return moving_red != top_red && card.rank + 1 == top.rank;
+    }
+
+    bool can_move_stack(int column, int position) {
+        if (position < 0 || position >= tableau[column].len) return false;
+        for (int i = position; i < tableau[column].len; i++) {
+            if (!tableau[column][i].face_up) return false;
+            if (i > position) {
+                Card low = tableau[column][i];
+                Card high = tableau[column][i - 1];
+                bool low_red = low.suit == 1 || low.suit == 2;
+                bool high_red = high.suit == 1 || high.suit == 2;
+                if (low_red == high_red || low.rank + 1 != high.rank) return false;
+            }
+        }
+        return true;
+    }
+
+    bool move_waste_to_foundation(int foundation) {
+        if (waste.len == 0) return false;
+        remember();
+        Card card = waste[waste.len - 1];
+        if (!can_foundation(card, foundation)) {
+            redo.clear();
+            history.pop();
+            return false;
+        }
+        waste.pop();
+        foundations[foundation].push(card);
+        moves++;
+        score += 10;
+        check_won();
+        return true;
+    }
+
+    bool move_waste_to_tableau(int column) {
+        if (waste.len == 0) return false;
+        remember();
+        Card card = waste[waste.len - 1];
+        if (!can_tableau(card, column)) {
+            redo.clear();
+            history.pop();
+            return false;
+        }
+        waste.pop();
+        tableau[column].push(card);
+        moves++;
+        score += 5;
+        return true;
+    }
+
+    bool move_tableau_to_foundation(int column, int foundation) {
+        if (column < 0 || tableau[column].len == 0) return false;
+        remember();
+        Card card = tableau[column][tableau[column].len - 1];
+        if (!card.face_up || !can_foundation(card, foundation)) {
+            redo.clear();
+            history.pop();
+            return false;
+        }
+        tableau[column].pop();
+        foundations[foundation].push(card);
+        flip_top(column);
+        moves++;
+        score += 10;
+        check_won();
+        return true;
+    }
+
+    bool move_tableau_to_tableau(int source, int position, int destination) {
+        if (!can_move_stack(source, position) || source == destination) return false;
+        remember();
+        Card[] moving = clone(tableau[source][position:]);
+        Card first = moving[0];
+        if (!can_tableau(first, destination)) {
+            redo.clear();
+            history.pop();
+            return false;
+        }
+        int count = tableau[source].len - position;
+        for (int i = 0; i < count; i++) tableau[source].pop();
+        for (Card card : moving) tableau[destination].push(card);
+        flip_top(source);
+        moves++;
+        score += 5;
+        return true;
+    }
+
+    bool move_foundation_to_tableau(int foundation, int column) {
+        if (foundations[foundation].len == 0) return false;
+        remember();
+        Card card = foundations[foundation][foundations[foundation].len - 1];
+        if (!can_tableau(card, column)) {
+            redo.clear();
+            history.pop();
+            return false;
+        }
+        foundations[foundation].pop();
+        tableau[column].push(card);
+        moves++;
+        score = imax(0, score - 15);
+        return true;
+    }
+
+    void flip_top(int column) {
+        if (tableau[column].len > 0) {
+            Card top = tableau[column][tableau[column].len - 1];
+            if (!top.face_up) {
+                top.face_up = true;
+                tableau[column][tableau[column].len - 1] = top;
+                score += 5;
+            }
+        }
+    }
+
+    bool auto_complete() {
+        bool moved = false;
+        for (int pass = 0; pass < 52; pass++) {
+            bool step = false;
+            if (waste.len > 0) {
+                Card card = waste[waste.len - 1];
+                for (int foundation = 0; foundation < 4; foundation++) {
+                    if (can_foundation(card, foundation) && move_waste_to_foundation(foundation)) { step = true; break; }
+                }
+            }
+            if (!step) {
+                for (int column = 0; column < 7; column++) {
+                    if (tableau[column].len > 0) {
+                        Card card = tableau[column][tableau[column].len - 1];
+                        if (card.face_up) {
+                            for (int foundation = 0; foundation < 4; foundation++) {
+                                if (can_foundation(card, foundation) && move_tableau_to_foundation(column, foundation)) { step = true; break; }
+                            }
+                        }
+                    }
+                    if (step) break;
+                }
+            }
+            if (!step) break;
+            moved = true;
+        }
+        return moved;
+    }
+
+    void check_won() {
+        int total = 0;
+        for (Card[] pile : foundations) total += pile.len;
+        won = total == 52;
+    }
+}
+
+string suit_name(int suit) {
+    switch (suit) {
+        case 0: return "C";
+        case 1: return "D";
+        case 2: return "H";
+        default: return "S";
+    }
+}
+
+string rank_name(int rank) {
+    switch (rank) {
+        case 1: return "A";
+        case 11: return "J";
+        case 12: return "Q";
+        case 13: return "K";
+        default: return string(rank);
+    }
+}
+
+bool red_card(Card card) { return card.suit == 1 || card.suit == 2; }
+
+test "a deck deals 52 cards" {
+    Game g = Game{};
+    g.reset(1);
+    int count = g.stock.len;
+    for (Card[] column : g.tableau) count += column.len;
+    assert(count == 52);
+    assert(g.tableau.len == 7);
+}
+
+test "can build foundations by suit" {
+    Game g = Game{};
+    g.reset(1);
+    Card ace = {.rank = 1, .suit = 0, .face_up = true};
+    assert(g.can_foundation(ace, 0));
+    g.foundations[0].push(ace);
+    Card two = {.rank = 2, .suit = 0, .face_up = true};
+    assert(g.can_foundation(two, 0));
+}
+
+test "tableau alternates colors and descending ranks" {
+    Game g = Game{};
+    g.reset(1);
+    Card red = {.rank = 12, .suit = 2, .face_up = true};
+    Card black = {.rank = 11, .suit = 0, .face_up = true};
+    g.tableau[0].clear();
+    g.tableau[0].push(red);
+    assert(g.can_tableau(black, 0));
+    assert(!g.can_tableau(Card{.rank = 10, .suit = 1, .face_up = true}, 0));
+}

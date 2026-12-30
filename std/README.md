@@ -37,6 +37,7 @@ import t "std:timer";            // reached as t.every(...)
 | `shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
 | `weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
 | `themes_ui` | reusable painter and theme combo dropdown for `loki:ui` apps: `switcher()`, `apply(ctx)`, `draw(ctx)`, `draw_row(ctx)` |
+| `lasm`    | programmatic emitter for Loki VM bytecode (`.lasm`): `module()`, `Fn`, `Module`, `quote`, `num_f` |
 
 ## Audio (`std/audio/`)
 

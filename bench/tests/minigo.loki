@@ -1,0 +1,130 @@
+// Tests for std:lasm, loki:vm load_asm/exec_asm, and the Mini-Go compiler.
+import "loki:vm";
+import "std:lasm";
+import "std:strings";
+import "../../examples/lang/minigo/compile";
+
+test "std:lasm and vm.exec_asm" {
+    lasm.Module m = lasm.module("mini.lasm");
+    lasm.Fn f = m.func("main", [], "int");
+    f.const_i(20);
+    f.const_i(22);
+    f.op("add_i");
+    f.ret_val();
+    int res = int(try vm.exec_asm(m.build()));
+    assert(res == 42, format("expected 42, got {}", res));
+}
+
+test "vm.load_asm is denied in isolated VMs" {
+    vm.VM m = try vm.create(vm.Options{ .isolated = true });
+    defer m.close();
+    bool denied = false;
+    m.load_asm("fn main() -> int { const_val 1\n ret }") catch (e) {
+        denied = e.has(.Denied);
+    };
+    assert(denied, "expected .Denied for load_asm in isolated VM");
+}
+
+test "Mini-Go recursion, loops, break/continue, and globals" {
+    string src = `
+package main
+import "fmt"
+
+var base int = 100
+
+func fib(n int) int {
+    if n <= 1 { return n }
+    return fib(n-1) + fib(n-2)
+}
+
+func main() {
+    total := 0
+    for i := 0; i < 20; i++ {
+        if i % 2 == 0 { continue }
+        if i > 9 { break }
+        total += i
+    }
+    fmt.Println(fib(10), total, base)
+}
+`;
+    string out = try compile.run(src, "loop.go");
+    assert(strings.trim(out) == "55 25 100", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go structs, methods, field mutation, and float64/sqrt" {
+    string src = `
+package main
+import "fmt"
+
+type Vec2 struct {
+    X float64
+    Y float64
+}
+
+func (v Vec2) Dot(w Vec2) float64 {
+    return v.X*w.X + v.Y*w.Y
+}
+
+func (v Vec2) Len() float64 {
+    return sqrt(v.Dot(v))
+}
+
+func main() {
+    a := Vec2{X: 3.0, Y: 4.0}
+    a.X = 6.0
+    a.Y = 8.0
+    b := Vec2{1.0, 2.0}
+    fmt.Println(int(a.Len()), int(a.Dot(b)))
+}
+`;
+    string out = try compile.run(src, "vec.go");
+    assert(strings.trim(out) == "10 22", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go slices, append, slicing, and maps with delete" {
+    string src = `
+package main
+import "fmt"
+
+func main() {
+    xs := []int{10, 20, 30}
+    xs = append(xs, 40)
+    sub := xs[1:3]
+    m := map[string]int{"a": 1, "b": 2}
+    m["c"] = 3
+    m["b"] += 10
+    delete(m, "a")
+    fmt.Println(len(xs), len(sub), sub[0], sub[1], m["a"], m["b"], m["c"])
+}
+`;
+    string out = try compile.run(src, "col.go");
+    assert(strings.trim(out) == "4 2 20 30 0 12 3", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go short-circuit boolean logic" {
+    string src = `
+package main
+import "fmt"
+
+func main() {
+    z := 0
+    a := (z != 0) && (10 / z > 1)
+    b := (z == 0) || (10 / z > 1)
+    fmt.Println(a, b)
+}
+`;
+    string out = try compile.run(src, "bool.go");
+    assert(strings.trim(out) == "false true", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go compile errors and .line runtime trace mapping" {
+    string bad = "package main\nfunc main() {\n    x := 1 + \n}\n";
+    string err_msg = "";
+    compile.compile(bad, "bad.go") catch (e) { err_msg = e.message; };
+    assert(strings.contains(err_msg, "3:"), format("expected line 3 compile error, got '{}'", err_msg));
+
+    string divz = "package main\nfunc main() {\n    a := 1\n    b := 0\n    c := a / b\n    println(c)\n}\n";
+    string rt_err = "";
+    compile.run(divz, "divz.go") catch (e) { rt_err = e.message; };
+    assert(strings.contains(rt_err, "divz.go:5"), format("expected runtime error at divz.go:5, got '{}'", rt_err));
+}

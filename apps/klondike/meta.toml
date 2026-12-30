@@ -1,0 +1,16 @@
+name = "klondike"
+version = "0.1"
+author = "bwarf"
+
+# The folder on a player's computer where a bundle (loki -bundle) keeps what it saves.
+# Never change it once somebody has the program, or they lose that.
+id = "bwarf.klondike"
+
+# main = "other.loki"           # the script, if it isn't klondike.loki
+
+# What a bundle may do besides its own files. The user is asked first.
+# [bastion]
+# net = ["example.com:443"]     # connect to these
+# listen = ["localhost:8080"]   # wait for connections here
+# clipboard = true
+# why = "To show the high scores of everybody."

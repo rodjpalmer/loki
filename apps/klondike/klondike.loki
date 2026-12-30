@@ -1,0 +1,385 @@
+// Klondike - a complete card game with generated art and no image assets.
+//
+//   loki apps/klondike
+//
+//   mouse             drag cards
+//   click stock       deal from the deck
+//   D                 toggle 1/3 card draw
+//   H                 highlight a hint
+//   A                 auto-complete
+//   U / Ctrl+Z       undo
+//   Y / Ctrl+Y       redo
+//   R / N            new game
+//   Escape            quit
+
+import "std:font";
+import "std:saves";
+import "rules.loki";
+
+const float W = 1000;
+const float H = 720;
+const float CARD_W = 86;
+const float CARD_H = 120;
+const float GAP = 32;
+const float TOP_Y = 54;
+const float TABLE_Y = 210;
+
+enum Source { None, Stock, Waste, Tableau, Foundation }
+
+struct Hit {
+    Source source;
+    int column;
+    int position;
+    int foundation;
+}
+
+struct Stats {
+    int games;
+    int wins;
+    int best_moves;
+}
+
+struct SavedGame {
+    int draw_count;
+    rules.Card[] stock;
+    rules.Card[] waste;
+    rules.Card[][] tableau;
+    rules.Card[][] foundations;
+    int moves;
+    int score;
+}
+
+rules.Game game = rules.Game{};
+Stats stats;
+saves.Store store;
+font.Face small;
+font.Face title;
+Event ev = {};
+
+bool dragging;
+Source drag_source = .None;
+int drag_column;
+int drag_position;
+int drag_foundation;
+float drag_x;
+float drag_y;
+rules.Card[] drag_cards;
+
+bool hint_active;
+Source hint_source = .None;
+int hint_column;
+int hint_foundation;
+int hint_destination;
+
+bool! init() {
+    try window_open("Klondike", int(W), int(H));
+    small = font.face(18);
+    title = font.face(26, font.look() with { weight = 0.14, outline = 2, outline_color = 0x102E24 });
+    store = saves.store("Loki", "Klondike");
+    stats = store.load("stats", Stats{});
+    SavedGame saved = store.load("saved", SavedGame{.draw_count = 1});
+    game.reset(saved.draw_count);
+    if (saved.stock.len > 0 || saved.waste.len > 0 || saved.tableau.len == 7) {
+        game.stock = saved.stock;
+        game.waste = saved.waste;
+        game.tableau = saved.tableau;
+        game.foundations = saved.foundations;
+        game.moves = saved.moves;
+        game.score = saved.score;
+        if (game.foundations.len != 4) {
+            game.foundations.clear();
+            for (int suit = 0; suit < 4; suit++) game.foundations.push([]);
+        }
+    } else {
+        stats.games++;
+        store.save("stats", stats);
+    }
+    return true;
+}
+
+void save_game() {
+    SavedGame saved = SavedGame{
+        .draw_count = game.draw_count,
+        .stock = game.stock,
+        .waste = game.waste,
+        .tableau = game.tableau,
+        .foundations = game.foundations,
+        .moves = game.moves,
+        .score = game.score,
+    };
+    store.save("saved", saved);
+}
+
+bool hit(float x, float y, float rx, float ry, float rw, float rh) {
+    return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+}
+
+void draw_pile(float x, float y) {
+    set_color(31, 101, 72, 255);
+    fill_rounded_rect(x, y, CARD_W, CARD_H, 8);
+    set_color(124, 175, 146, 255);
+    draw_rect(x, y, CARD_W, CARD_H);
+}
+
+void draw_card(rules.Card card, float x, float y, bool bright) {
+    if (!card.face_up) {
+        set_color(bright ? 38 : 26, bright ? 76 : 61, bright ? 126 : 112, 255);
+        fill_rounded_rect(x, y, CARD_W, CARD_H, 8);
+        set_color(210, 220, 236, 255);
+        draw_rounded_rect(x + 5, y + 5, CARD_W - 10, CARD_H - 10, 5);
+        small.draw("K", x + 34, y + 44, 0xdce5f5);
+        return;
+    }
+    set_color(250, 247, 236, 255);
+    fill_rounded_rect(x, y, CARD_W, CARD_H, 8);
+    set_color(bright ? 240 : 64, bright ? 190 : 64, bright ? 80 : 64, 255);
+    draw_rounded_rect(x, y, CARD_W, CARD_H, 8);
+    int color = rules.red_card(card) ? 0xc62828 : 0x17213a;
+    string top = rules.rank_name(card.rank) + rules.suit_name(card.suit);
+    small.draw(top, x + 8, y + 7, color);
+    string center = rules.suit_name(card.suit);
+    title.center(center, int(x + CARD_W / 2), int(y + CARD_H / 2 - 12), color);
+}
+
+void draw_board() {
+    set_color(18, 91, 61, 255);
+    clear();
+    set_color(214, 228, 216, 255);
+    small.draw(format("Score {}  Moves {}", game.score, game.moves), 24, 14, 0xdce7df);
+    small.right(format("{} card{}   A Auto   H Hint", game.draw_count, game.draw_count == 1 ? "" : "s"), int(W - 24), 14, 0xdce7df);
+
+    draw_pile(32, TOP_Y);
+    if (game.stock.len == 0) {
+        set_color(75, 137, 112, 255);
+        fill_circle(32 + CARD_W / 2, TOP_Y + CARD_H / 2, 20);
+        small.center("RE", int(32 + CARD_W / 2), int(TOP_Y + CARD_H / 2 - 9), 0xdce7df);
+    } else {
+        draw_card(rules.Card{.rank = 1, .suit = 0, .face_up = false}, 32, TOP_Y, false);
+    }
+
+    draw_pile(150, TOP_Y);
+    if (game.waste.len > 0) {
+        draw_card(game.waste[game.waste.len - 1], 150, TOP_Y, drag_source == .Waste);
+    }
+
+    for (int foundation = 0; foundation < 4; foundation++) {
+        float x = 410 + foundation * (CARD_W + GAP);
+        draw_pile(x, TOP_Y);
+        if (game.foundations[foundation].len > 0) {
+            rules.Card card = game.foundations[foundation][game.foundations[foundation].len - 1];
+            draw_card(card, x, TOP_Y, hint_source == .Foundation && hint_foundation == foundation);
+        } else {
+            small.center(rules.suit_name(foundation), int(x + CARD_W / 2), int(TOP_Y + CARD_H / 2 - 9), 0x82b49e);
+        }
+    }
+
+    for (int column = 0; column < 7; column++) {
+        float x = 32 + column * (CARD_W + GAP);
+        draw_pile(x, TABLE_Y);
+        if (game.tableau[column].len == 0) continue;
+        for (int row = 0; row < game.tableau[column].len; row++) {
+            float y = TABLE_Y + row * 26;
+            bool bright = dragging && drag_source == .Tableau && drag_column == column && row >= drag_position;
+            if (hint_active && hint_source == .Tableau && hint_column == column) bright = true;
+            draw_card(game.tableau[column][row], x, y, bright);
+        }
+    }
+
+    if (dragging) {
+        for (int i = 0; i < drag_cards.len; i++) {
+            draw_card(drag_cards[i], drag_x - CARD_W / 2, drag_y - 18 + i * 26, true);
+        }
+    }
+
+    small.draw("R new  D draw  U undo  Y redo  H hint  A auto", 32, 690, 0xbad1c4);
+    if (game.won) {
+        set_color(10, 36, 28, 220);
+        fill_rect(250, 300, 500, 110);
+        title.center("YOU WIN!", 500, 328, 0xffdd78);
+        small.center("R to deal another game", 500, 370, 0xffffff);
+    }
+}
+
+Hit hit_card(float x, float y) {
+    if (hit(x, y, 32, TOP_Y, CARD_W, CARD_H)) return Hit{.source = .Stock, .column = -1, .position = -1, .foundation = -1};
+    if (hit(x, y, 150, TOP_Y, CARD_W, CARD_H) && game.waste.len > 0) return Hit{.source = .Waste, .column = -1, .position = -1, .foundation = -1};
+    for (int foundation = 0; foundation < 4; foundation++) {
+        float fx = 410 + foundation * (CARD_W + GAP);
+        if (hit(x, y, fx, TOP_Y, CARD_W, CARD_H)) return Hit{.source = .Foundation, .column = -1, .position = -1, .foundation = foundation};
+    }
+    for (int column = 0; column < 7; column++) {
+        float px = 32 + column * (CARD_W + GAP);
+        if (game.tableau[column].len == 0) {
+            if (hit(x, y, px, TABLE_Y, CARD_W, CARD_H)) return Hit{.source = .Tableau, .column = column, .position = 0, .foundation = -1};
+            continue;
+        }
+        for (int row = game.tableau[column].len - 1; row >= 0; row--) {
+            float py = TABLE_Y + row * 26;
+            float ph = row == game.tableau[column].len - 1 ? CARD_H : 26;
+            if (hit(x, y, px, py, CARD_W, ph)) {
+                Source source = game.tableau[column][row].face_up ? .Tableau : .None;
+                return Hit{.source = source, .column = column, .position = row, .foundation = -1};
+            }
+        }
+    }
+    return Hit{.source = .None, .column = -1, .position = -1, .foundation = -1};
+}
+
+void start_drag(Source source, float x, float y) {
+    drag_source = source;
+    drag_cards.clear();
+    dragging = true;
+    drag_x = x;
+    drag_y = y;
+    if (source == .Waste) drag_cards.push(game.waste[game.waste.len - 1]);
+    if (source == .Tableau) {
+        for (int row = drag_position; row < game.tableau[drag_column].len; row++) {
+            drag_cards.push(game.tableau[drag_column][row]);
+        }
+    }
+    if (source == .Foundation) {
+        drag_cards.push(game.foundations[drag_foundation][game.foundations[drag_foundation].len - 1]);
+    }
+}
+
+void drop_at(float x, float y) {
+    Hit destination = hit_card(x, y);
+    if (destination.source == .Foundation) {
+        if (drag_source == .Waste) game.move_waste_to_foundation(destination.foundation);
+        if (drag_source == .Tableau) game.move_tableau_to_foundation(drag_column, destination.foundation);
+    } else if (destination.source == .Tableau && destination.column >= 0) {
+        if (drag_source == .Waste) game.move_waste_to_tableau(destination.column);
+        if (drag_source == .Tableau) game.move_tableau_to_tableau(drag_column, drag_position, destination.column);
+        if (drag_source == .Foundation) game.move_foundation_to_tableau(drag_foundation, destination.column);
+    }
+    save_game();
+}
+
+void hint() {
+    hint_active = false;
+    hint_source = .None;
+    if (game.waste.len > 0) {
+        rules.Card card = game.waste[game.waste.len - 1];
+        for (int foundation = 0; foundation < 4; foundation++) {
+            if (game.can_foundation(card, foundation)) {
+                hint_active = true;
+                hint_source = .Waste;
+                hint_foundation = foundation;
+                return;
+            }
+        }
+    }
+    for (int column = 0; column < 7; column++) {
+        if (game.tableau[column].len == 0) continue;
+        rules.Card card = game.tableau[column][game.tableau[column].len - 1];
+        if (!card.face_up) continue;
+        for (int foundation = 0; foundation < 4; foundation++) {
+            if (game.can_foundation(card, foundation)) {
+                hint_active = true;
+                hint_source = .Tableau;
+                hint_column = column;
+                hint_foundation = foundation;
+                return;
+            }
+        }
+    }
+    if (game.waste.len > 0) {
+        rules.Card card = game.waste[game.waste.len - 1];
+        for (int column = 0; column < 7; column++) {
+            if (game.can_tableau(card, column)) {
+                hint_active = true;
+                hint_source = .Waste;
+                hint_destination = column;
+                return;
+            }
+        }
+    }
+    for (int source = 0; source < 7; source++) {
+        for (int position = 0; position < game.tableau[source].len; position++) {
+            if (!game.can_move_stack(source, position)) continue;
+            rules.Card card = game.tableau[source][position];
+            for (int destination = 0; destination < 7; destination++) {
+                if (source != destination && game.can_tableau(card, destination)) {
+                    hint_active = true;
+                    hint_source = .Tableau;
+                    hint_column = source;
+                    hint_destination = destination;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void new_game() {
+    stats.games++;
+    store.save("stats", stats);
+    game.reset(game.draw_count);
+    save_game();
+}
+
+void win_check() {
+    if (game.won) {
+        stats.wins++;
+        if (stats.best_moves == 0 || game.moves < stats.best_moves) stats.best_moves = game.moves;
+        store.save("stats", stats);
+        game.won = false;
+        game.won = true;
+    }
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && ev.button == 1 && !dragging) {
+            Hit hit_source = hit_card(float(ev.x), float(ev.y));
+            drag_column = hit_source.column;
+            drag_position = hit_source.position;
+            drag_foundation = hit_source.foundation;
+            hint_active = false;
+            if (hit_source.source == .Stock) {
+                game.draw_stock();
+                save_game();
+            } else if (hit_source.source == .Waste || hit_source.source == .Foundation ||
+                       hit_source.source == .Tableau) {
+                start_drag(hit_source.source, float(ev.x), float(ev.y));
+            }
+        } else if (ev.type == .MouseUp && ev.button == 1 && dragging) {
+            drop_at(float(ev.x), float(ev.y));
+            dragging = false;
+            drag_source = .None;
+            drag_cards.clear();
+            win_check();
+        } else if (ev.type != .KeyDown) {
+            continue;
+        }
+        if (ev.type == .KeyDown) {
+            switch (ev.key) {
+                case .Escape: save_game(); return false;
+                case .R, .N: new_game();
+                case .D:
+                    game.remember();
+                    game.draw_count = game.draw_count == 1 ? 3 : 1;
+                    save_game();
+                case .U:
+                    game.undo();
+                    save_game();
+                case .Y:
+                    game.redo_move();
+                    save_game();
+                case .H: hint();
+                case .A:
+                    game.auto_complete();
+                    save_game();
+                    win_check();
+            }
+        }
+    }
+    if (dragging) {
+        drag_x = float(mouse_x());
+        drag_y = float(mouse_y());
+    }
+    draw_board();
+    present();
+    return true;
+}
