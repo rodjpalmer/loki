@@ -143,6 +143,12 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 
 In steps:
 
+- [ ] `loki -init critter` starts a new program: it makes the folder `critter/` with `critter.loki`, `meta.toml` and an empty `assets/`.
+  - `critter.loki` runs as it is: a small `main()` that says hello. Perhaps `-init critter -game` for a window with `init()` and `frame()`.
+  - `meta.toml` has `name`, `version = "0.1"`, `author` and `id`, with the other keys as comments. An `id` must never change, so it says that there.
+  - `state/` isn't made, as a program makes its own. If the folder is a git repository, or inside one, `state/` goes into a `.gitignore`.
+  - It never overwrites: a folder that exists and isn't empty is an error. So is a name that can't be a file name on every system.
+  - `loki -check critter` passes right after it, which is also its test. [ai.md](ai.md) then says to start with it.
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
