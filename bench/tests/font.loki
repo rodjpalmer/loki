@@ -90,3 +90,27 @@ test "an outline, weight, slant, and only some letters" {
     assert(around > ink(lined, 'H') * 1.5);
     assert(slanted.glyph('H').w > plain.glyph('H').w + 4 && slanted.width("Hello") == plain.width("Hello"));
 }
+
+test "mono: every letter is as wide, and lines reach the edge" {
+    for (float size : [13.0, 16.0, 20, 26.667, 40]) {
+        font.Face f = font.face(size, font.mono());
+        float step = round(size * 0.6);
+        for (int c, font.Glyph g : f.glyphs) {
+            assert(g.step == step, format("{}: {} takes {}, not {}", size, char(rune(c)), g.step, step));
+            if (c > 32 && c < 127) assert(g.left >= -2 && g.left + g.w <= step + 2, format("{}: {} is outside of its cell", size, char(rune(c))));
+        }
+        assert(f.width("iiii") == 4 * step && f.width("WWWW") == 4 * step);
+        font.Glyph line = f.glyph('─');
+        font.Glyph bar = f.glyph('│');
+        assert(line.w == int(step) && line.h == int(f.line) && line.left == 0);
+        int across = 0;
+        for (int x = 0; x < line.w; x++) for (int y = 0; y < line.h; y++) if (dot(f, '─', x, y) == 255) { across++; break; }
+        int down = 0;
+        for (int y = 0; y < bar.h; y++) for (int x = 0; x < bar.w; x++) if (dot(f, '│', x, y) == 255) { down++; break; }
+        assert(across == line.w && down == bar.h);
+        for (int c : [int('┼'), int('╬'), int('╭'), int('█')]) assert(ink(f, rune(c)) > 0);
+        assert(ink(f, '█') == line.w * line.h);
+    }
+    assert(!font.face(16).glyphs.has(int('─')));
+    assert(font.look() == font.rounded());
+}

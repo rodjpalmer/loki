@@ -66,6 +66,8 @@ bool frame(float dt) {
 - `scale`, the last argument, is for letters that jump for a moment: `small.draw(s, x, y, 0xffffff, 1, spring.value)`. For another size, make another face.
 - The popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups) take one too: `pops.face = small`.
 
+For tables, code and anything in columns, `font.face(20, font.mono())` has letters that are all as wide, and the lines to draw boxes with.
+
 ## Your Own Font
 
 `load_font` reads TTF and OTF files, and returns an error if it can't. Loki doesn't come with any fonts. Load after opening the window.

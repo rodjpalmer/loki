@@ -295,7 +295,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
 | `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
 | `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
-| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap` |
+| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap`; fixed width: `font.face(20, font.mono())` |
 | `std:tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
 | `loki:themes` | `themes.` | Colours only (ints `0xRRGGBB`): `p = try themes.by_name("Nord")`, `p.bg`, `p.fg`, `p.accent`, `themes.all()`; then `tui.from_palette(p)` or `ui_themes.from_palette(p)` |
 | `std:shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |

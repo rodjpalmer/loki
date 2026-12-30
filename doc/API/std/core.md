@@ -586,7 +586,8 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | Signature | Notes |
 |---|---|
 | `Face face(float size, Look look = look(), string letters = "")` | `size` in pixels; a capital is 0.7 of it high. `letters`: only these, which is quicker |
-| `Look look()` | the normal one, to change with `with` |
+| `Look look()`, `Look rounded()` | the normal one, to change with `with`: round corners, lines as thick everywhere |
+| `Look mono()` | for tables, code and grids: every letter is as wide, in cells twice as high as wide. It also has lines and blocks that join those in the next cell: `─│┌┐└┘├┤┬┴┼`, the same thick and double, `╭╮╰╯`, `▁` to `█`, `▏` to `▉`, `▀▐■` and `░▒▓` |
 
 | `Face` | Notes |
 |---|---|
@@ -603,6 +604,7 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | `float weight` | how thick the strokes are, as a part of the size (0.1) |
 | `float wide`, `round`, `slant` | 1 is normal; the corners, 0 to 1 (1); 0.2 leans to the right |
 | `float gap`, `line` | between letters (0.1) and from line to line (1.3), as a part of the size |
+| `float advance`, `bool slash_zero` | every letter takes this part of the size, and wide ones are squeezed (0: each its own); a line through the 0 |
 | `int outline`, `outline_color` | pixels around the letters; `0xRRGGBB` |
 | `float shadow`, `int shadow_color` | pixels to the right and down |
 

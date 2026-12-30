@@ -8,6 +8,8 @@
 //     small.draw("Score: 120", 16, 12);                // the top left of the first letter
 //     title.center("Überfall!", window_width() / 2, 80, 0xffe070);
 //
+// `font.mono()` is a look with letters that are all as wide, for tables and code.
+//
 // It knows ASCII, Latin-1 and some signs (€ „ “ ” – — … • arrows). A letter it doesn't know is a
 // box. To make a face takes a few hundredths of a second, so make each once, not in every frame.
 // `image` holds the letters in white. Only drawing needs a window.
@@ -26,9 +28,18 @@ struct Look {
     int outline_color;          // 0xRRGGBB
     float shadow;               // pixels to the right and down. 0: none
     int shadow_color;
+    float advance;              // every letter takes this part of the size, and wide ones are squeezed. 0: each its own
+    bool slash_zero;            // a line through the 0, so that it isn't an O
 }
-Look look() {
+// The normal one: round corners, and lines that are as thick everywhere
+Look rounded() {
     return Look{.weight = 0.1, .wide = 1, .round = 1, .gap = 0.1, .line = 1.3};
+}
+Look look() { return rounded(); }
+// For tables, code and grids: each letter takes a cell that is twice as high as wide. It also has the
+// lines and blocks that boxes are made of, which join those in the next cell.
+Look mono() {
+    return Look{.weight = 0.09, .wide = 1, .round = 0.8, .gap = 0.1, .line = 1.2, .advance = 0.6, .slash_zero = true};
 }
 
 struct Glyph {
@@ -58,7 +69,7 @@ class Face {
             x += glyph(r).step;
             most = max(most, x);
         }
-        return max(most - look.gap * size, 0);
+        return max(most - (look.advance > 0 ? 0.0 : look.gap * size), 0);
     }
     // Of all lines: from the top of the first capital to the foot of the last line
     float height(string s) {
@@ -132,14 +143,32 @@ Face face(float size, Look l = look(), string letters = "") {
 
     int[] codes = [0];
     if (letters == "") { for (int c : ORDER) if (c != 0) codes.push(c); }
-    else for (rune r : letters) if (STROKES.has(int(r)) && !has(codes, int(r))) codes.push(int(r));
+    else for (rune r : letters) if ((STROKES.has(int(r)) || (l.advance > 0 && SHAPES.has(int(r)))) && !has(codes, int(r))) codes.push(int(r));
+    if (l.advance > 0 && letters == "") for (int c : SHAPE_ORDER) codes.push(c);
+    float cell = round(size * l.advance);           // 0: they aren't all as wide
 
     // Each letter by itself, then all into one picture
     Drawn[] all = [];
     int area = 0;
     for (int c : codes) {
-        Drawn d = trace(STROKES[c], pen, across, unit, l);
-        if (c >= '0' && c <= '9') { d.shift = (7 * across - d.wide) / 2; d.wide = 7 * across; }     // all alike, so that a clock doesn't tremble
+        if (cell > 0 && SHAPES.has(c)) {
+            Drawn block = shape(SHAPES[c], int(cell), int(f.line), imax(int(round(size * 0.08)), 1));
+            block.top = -round((f.line - f.capital) / 2);
+            all.push(block);
+            area += (block.w + 1) * (block.h + 1);
+            continue;
+        }
+        Point[][] strokes = cell > 0 && EVEN.has(c) ? EVEN[c] : STROKES[c];
+        if (c == '0' && l.slash_zero) { strokes = [s for s in strokes]; strokes.push([Point{1.6, 9, false}, Point{5.4, 3, false}]); }
+        float narrow = across;
+        if (cell > 0) {
+            float units = 1;
+            for (Point[] s : strokes) for (Point p : s) units = max(units, p.x);
+            narrow = min(across, max(cell - pen - 1, 1) / units);
+        }
+        Drawn d = trace(strokes, pen, narrow, unit, l);
+        if (cell > 0) { d.shift = floor((cell - pen - d.wide) / 2); d.wide = cell - pen; }          // in the middle
+        else if (c >= '0' && c <= '9') { d.shift = (7 * across - d.wide) / 2; d.wide = 7 * across; }     // all alike, so that a clock doesn't tremble
         all.push(d);
         area += (d.w + 1) * (d.h + 1) * (both ? 2 : 1);
     }
@@ -147,10 +176,11 @@ Face face(float size, Look l = look(), string letters = "") {
     while (wide * wide < area * 1.15) wide *= 2;
     int x = 1; int y = 1; int row = 0;
     for (int i, Drawn d : all) {
-        int need = (d.w + 1) * (both ? 2 : 1);
+        bool twice = both && d.ink.len == 0;
+        int need = (d.w + 1) * (twice ? 2 : 1);
         if (x + need > wide) { x = 1; y += row + 1; row = 0; }
-        f.glyphs[codes[i]] = Glyph{.x = x, .y = y, .w = d.w, .h = d.h, .plain = both ? x + d.w + 1 : x,
-                                   .left = d.left + round(d.shift), .top = d.top, .step = round(d.wide) + pen + round(size * l.gap)};
+        f.glyphs[codes[i]] = Glyph{.x = x, .y = y, .w = d.w, .h = d.h, .plain = twice ? x + d.w + 1 : x,
+                                   .left = d.left + round(d.shift), .top = d.top, .step = cell > 0 ? cell : round(d.wide) + pen + round(size * l.gap)};
         x += need;
         row = imax(row, d.h);
     }
@@ -158,11 +188,12 @@ Face face(float size, Look l = look(), string letters = "") {
     u8[] out = make(u8[], wide * high * 4);
     for (int i, Drawn d : all) {
         Glyph g = f.glyphs[codes[i]];
+        if (d.ink.len > 0) { d.stamp(out, wide, g.x, g.y); continue; }
         if (both) d.put(out, wide, g.x, g.y, pen / 2 + l.outline);
         d.put(out, wide, g.plain, g.y, pen / 2);
     }
     f.image = texture.Image{.w = wide, .h = high, .rgba = binary(out)};
-    f.glyphs[int(' ')] = Glyph{.step = round(size * 0.3 * l.wide)};
+    f.glyphs[int(' ')] = Glyph{.step = cell > 0 ? cell : round(size * 0.3 * l.wide)};
     f.glyphs[0xa0] = f.glyphs[int(' ')];
     return f;
 }
@@ -175,7 +206,17 @@ class Drawn {
     int w, h;
     float[] far;                // how far the middle of each pixel is from the nearest stroke
     float left, top, wide, shift;
+    u8[] ink;                   // instead of `far`: how much of each pixel is covered
 
+    void stamp(u8[] out, int across, int x, int y) {
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            int at = ((y + j) * across + x + i) * 4;
+            out[at] = 255; out[at + 1] = 255; out[at + 2] = 255; out[at + 3] = ink[j * w + i];
+        }
+    }
+    void block(int x1, int y1, int x2, int y2, int strength = 255) {
+        for (int j = imax(y1, 0); j < imin(y2, h); j++) for (int i = imax(x1, 0); i < imin(x2, w); i++) ink[j * w + i] = u8(strength);
+    }
     void put(u8[] out, int across, int x, int y, float reach) {
         for (int j = 0; j < h; j++) {
             int to = ((y + j) * across + x) * 4 + 3;
@@ -240,7 +281,7 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
     d.far = make(float[], d.w * d.h);
     for (int i = 0; i < d.far.len; i++) d.far[i] = 100000;
     for (Point[] s : all) {
-        Point[] way = rounded(s, l.round * 4.5 * unit);
+        Point[] way = softened(s, l.round * 4.5 * unit);
         // a dot is a little larger than the line is thick
         float dot = way.len == 2 && way[0].x == way[1].x && way[0].y == way[1].y ? pen * 0.12 : 0.0;
         for (int i = 1; i < way.len; i++) d.line(way[i - 1].x - left, way[i - 1].y - top, way[i].x - left, way[i].y - top, edge, dot);
@@ -249,7 +290,7 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
 }
 
 // The same line with its soft corners as curves
-Point[] rounded(Point[] s, float most) {
+Point[] softened(Point[] s, float most) {
     Point[] out = [s[0]];
     for (int i = 1; i < s.len; i++) {
         Point p = s[i];
@@ -277,6 +318,77 @@ Point shorter(Point p, Point to, float most) {
     if (len <= 0) return p;
     float t = min(most, to.soft ? len / 2 : len) / len;
     return Point{p.x + dx * t, p.y + dy * t, false};
+}
+
+// --- lines and blocks -----------------------------------------------------------------------
+
+// They fill their cell to the edge, so that they join. A line has four arms: left, right, up and
+// down, each 0 none, 1 thin, 2 thick, 3 double; 4 at the end is a round corner. A block has where
+// it is in eighths of the cell, x1, y1, x2, y2, and how dense it is, 0 to 255.
+map[int]int[] SHAPES = {};
+int[] SHAPE_ORDER = [];
+
+void read_shapes() {
+    string[] kinds = ["─━═", "│┃║", "┌┏╔", "┐┓╗", "└┗╚", "┘┛╝", "├┣╠", "┤┫╣", "┬┳╦", "┴┻╩", "┼╋╬"];
+    int[][] arms = [[1, 1, 0, 0], [0, 0, 1, 1], [0, 1, 0, 1], [1, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 0], [0, 1, 1, 1], [1, 0, 1, 1], [1, 1, 0, 1], [1, 1, 1, 0], [1, 1, 1, 1]];
+    for (int i, string three : kinds) for (int n, rune r : runes(three)) shape_of(r, [a * (n + 1) for a in arms[i]]);
+    for (int i, rune r : runes("╭╮╰╯")) { int[] a = arms[2 + i]; shape_of(r, [a[0], a[1], a[2], a[3], 4, 0]); }
+    for (int i, rune r : runes("▁▂▃▄▅▆▇█")) shape_of(r, [0, 7 - i, 8, 8, 255]);
+    for (int i, rune r : runes("▏▎▍▌▋▊▉")) shape_of(r, [0, 0, i + 1, 8, 255]);
+    shape_of('▀', [0, 0, 8, 4, 255]);
+    shape_of('▐', [4, 0, 8, 8, 255]);
+    shape_of('■', [0, 2, 8, 6, 255]);
+    for (int i, rune r : runes("░▒▓")) shape_of(r, [0, 0, 8, 8, 64 * (i + 1)]);
+}
+void shape_of(rune r, int[] s) { SHAPES[int(r)] = s; SHAPE_ORDER.push(int(r)); }
+
+Drawn shape(int[] s, int w, int h, int thin) {
+    Drawn d = Drawn{.w = w, .h = h, .ink = make(u8[], w * h), .wide = w};
+    if (s.len == 5) {
+        d.block((w * s[0] + 4) / 8, (h * s[1] + 4) / 8, (w * s[2] + 4) / 8, (h * s[3] + 4) / 8, s[4]);
+        return d;
+    }
+    int kind = imax(imax(s[0], s[1]), imax(s[2], s[3]));
+    int cx = (w - thin) / 2;
+    int cy = (h - thin) / 2;
+    if (s.len == 6) {
+        // A quarter of a circle in the middle, then straight on
+        int r = imin(w, h) / 2 - 1;
+        float mx = cx + thin / 2.0;
+        float my = cy + thin / 2.0;
+        float ox = s[1] != 0 ? mx + r : mx - r;
+        float oy = s[3] != 0 ? my + r : my - r;
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            float x = i + 0.5 - ox;
+            float y = j + 0.5 - oy;
+            if ((s[1] != 0) == (x > 0) || (s[3] != 0) == (y > 0)) continue;
+            float off = abs(sqrt(x * x + y * y) - r) - thin / 2.0;
+            d.ink[j * w + i] = u8(int(255 * clamp(0.5 - off, 0, 1)));
+        }
+        if (s[1] != 0) d.block(int(ox), cy, w, cy + thin); else d.block(0, cy, int(ceil(ox)), cy + thin);
+        if (s[3] != 0) d.block(cx, int(oy), cx + thin, h); else d.block(cx, 0, cx + thin, int(ceil(oy)));
+        return d;
+    }
+    if (kind == 2) {
+        int more = imax(thin, 1);
+        if (s[0] != 0) d.block(0, cy - more, cx + thin + more, cy + thin + more);
+        if (s[1] != 0) d.block(cx - more, cy - more, w, cy + thin + more);
+        if (s[2] != 0) d.block(cx - more, 0, cx + thin + more, cy + thin + more);
+        if (s[3] != 0) d.block(cx - more, cy - more, cx + thin + more, h);
+        return d;
+    }
+    // Of a double line each half stops where the halves of another arm begin
+    int apart = kind == 3 ? thin + imax(thin / 2, 0) : 0;
+    for (int side = -1; side <= 1; side += 2) {
+        int off = side * apart;
+        bool level = side < 0 ? s[2] != 0 : s[3] != 0;           // is there an arm on this side of a level line?
+        bool upright = side < 0 ? s[0] != 0 : s[1] != 0;
+        if (s[0] != 0) d.block(0, cy + off, cx + thin + (level ? -apart : apart), cy + off + thin);
+        if (s[1] != 0) d.block(cx + (level ? apart : -apart), cy + off, w, cy + off + thin);
+        if (s[2] != 0) d.block(cx + off, 0, cx + off + thin, cy + thin + (upright ? -apart : apart));
+        if (s[3] != 0) d.block(cx + off, cy + (upright ? apart : -apart), cx + off + thin, h);
+    }
+    return d;
 }
 
 // --- the letters ----------------------------------------------------------------------------
@@ -429,6 +541,18 @@ string[] LETTERS = [
     "↑ 3.5,12 3.5,2 / 0,5.5 3.5,2 7,5.5", "↓ 3.5,2 3.5,12 / 0,8.5 3.5,12 7,8.5",
 ];
 
+// Those that would be lost in a cell as wide as all others, for `advance`
+string[] WIDER = [
+    "I 0,0 6,0 / 3,0 3,12 / 0,12 6,12",
+    "l 0,0 3,0 3,12~ 6,12",
+    "i 0.4,4 3,4 3,12 / 0,12 6,12 / 3,0.7 3,0.7",
+    "ı 0.4,4 3,4 3,12 / 0,12 6,12",
+    "j 0.6,4 4,4 4,16~ 0,16 / 4,0.7 4,0.7",
+    "r 0.6,4 0.6,12 / 0.6,7 0.6,4~ 6,4~ 6,5.8",
+    "1 0,2.5 3,0 3,12 / 0,12 6,12",
+];
+map[int]Point[][] EVEN = {};
+
 // The accents, around x = 0, over a capital
 string[] MARKS = [
     "` -1.4,-5.1 0.8,-3.2", "´ -0.8,-3.2 1.4,-5.1", "^ -2,-3.2 0,-5.1 2,-3.2", "¨ -1.8,-3.5 -1.8,-3.5 / 1.8,-3.5 1.8,-3.5",
@@ -451,6 +575,8 @@ void learn(int code, Point[][] s) { STROKES[code] = s; ORDER.push(code); }
 void read_strokes() {
     if (ORDER.len > 0) return;
     for (string l : LETTERS) { rune r = runes(l)[0]; learn(int(r), strokes_of(l[rune_size(r) + 1:l.len])); }
+    for (string l : WIDER) { rune r = runes(l)[0]; EVEN[int(r)] = strokes_of(l[rune_size(r) + 1:l.len]); }
+    read_shapes();
     map[int]Point[][] marks = {};
     for (string m : MARKS) { rune r = runes(m)[0]; marks[int(r)] = strokes_of(m[rune_size(r) + 1:m.len]); }
     for (string m : strings.split(MADE, " ")) {
