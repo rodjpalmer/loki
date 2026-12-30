@@ -568,7 +568,7 @@ voice_render :: proc(f: ^Flow, sp: ^Voice_Spec, tr: ^Track, pitch: f32) -> f32 {
 living_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track, pitch: f32) -> (sample: f32, alive: bool) {
 	if v.flow_slot < 0 || v.flow_slot >= len(s.flows) do return 0, false
 	t := &v.timbre
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
 	if v.stage == .Off {
 		flow_release(s, &v.flow_slot)
 		return 0, false

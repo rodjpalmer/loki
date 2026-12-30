@@ -86,7 +86,7 @@ apps/critter/
 | 3D scene, water, sky, trees | `examples/3d/scene.loki`, `examples/3d/shore.loki`, `examples/sky/`, `examples/foliage/` |
 | cutscenes, guards, things that wait | `apps/heist/night.loki` |
 | grid game, terminal and window | `examples/cells/` |
-| music and synth sounds | `apps/tracker/`, `examples/synth/song.loki`; sound effects: `examples/sfx/` |
+| music and synth sounds | `apps/tracker/`, `examples/synth/song.loki`; sound effects: `examples/sfx/`; `.mid` files and 128 instruments: `examples/gm/` |
 | windows with buttons and sliders | `examples/ui/ui_demo.loki` |
 | command-line tool | `examples/cli/cli.loki`, `examples/words/` |
 | files, JSON, SQL and columns | `examples/files/`, `examples/saving/`, `examples/data/` |
@@ -367,6 +367,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:3d/sky` / `std:3d/water` | `sky.` / `water.` | Dynamic sky/rain/lightning (`above.apply()`, `above.draw_weather()`); wave/depth water (`water.surface(...)`) |
 | `std:3d/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
 | `std:audio/mixer` | `mixer.` | Buses: `mixer.init()`, `audio.route(TR, mixer.SFX)`, `mixer.update(dt)` (own tracks from `mixer.FIRST`) |
+| `std:audio/gm` | `gm.` | General MIDI: `gm.play(clip)` plays any `.mid` from `audio.load_midi(path)`; `gm.program(n)` gives one of 128 instruments (from 0), `gm.name(n)` its name |
 | `std:audio/sfx` / `std:audio/score` | `sfx.` / `score.` | One-call arcade SFX (`sfx.init()`, `sfx.play(.Jump)`); text-based music sequencer (`score.`) |
 
 ### `loki:*` & `sdl:*` Built-in Modules

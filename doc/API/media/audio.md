@@ -46,6 +46,8 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `float filter_env` | Filter ADSR sweep depth in Hz (positive or negative) |
 | `float filter_attack`, `filter_decay`, `filter_sustain`, `filter_release` | Dedicated filter ADSR (`<= 0` / `< 0` inherits amp ADSR) |
 | `float key_track` | Filter keyboard tracking around C4 (`0..1`) |
+| `float velocity_filter` | How many octaves the cutoff rises from the softest note to the loudest; velocity `0.8` is as the instrument says |
+| `bool exponential`, `float decay_track` | How envelopes decay and release. `true`: fast at first, as a string or a bar does (1% is left after the time given). `decay_track` (`0..1`): how much sooner high notes die away (`1`: twice as soon each octave) |
 | `float drive`, `float reverb` | Warm asymmetric analog distortion (`0..1`) and stereo reverb send (`0..1`) |
 | `float volume`, `float pan` | Timbre volume (`0` -> `1.0`) and pan (`-1..1`) |
 | `float vibrato_rate`, `float vibrato_depth` | Hz and semitones |

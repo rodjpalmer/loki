@@ -379,7 +379,7 @@ fm_eval_op :: proc(v: ^Synth_Voice, idx: int, base_pitch: f32, mod_rad: f32) -> 
 	if op.wave == .Off || op.level <= 0 || v.fm_stage[idx] == .Off {
 		return 0
 	}
-	step_adsr(&v.fm_stage[idx], &v.fm_level[idx], v.fm_rel_step[idx], op.attack, op.decay, op.sustain)
+	step_adsr(&v.fm_stage[idx], &v.fm_level[idx], v.fm_rel_step[idx], op.attack, op.decay, op.sustain, v.timbre.exponential)
 	if v.fm_stage[idx] == .Off do return 0
 
 	ratio := op.ratio if op.ratio > 0 else 1.0

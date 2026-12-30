@@ -8,10 +8,11 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
+| **Next** | [General MIDI](#general-midi): the sounds by ear, then the player `apps/midi` | M | someone to listen |
+| | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| **Later** | [More for games](#later-more-for-games): `std:rig`, General MIDI, `std:composer`, decals, debris | M each | a game that needs them |
+| **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
@@ -22,6 +23,53 @@ Size: S is a session, M a few, L many.
 
 The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
 
+## General MIDI
+
+The aim: a player for any `.mid` file from the web, on our own synth. Done: channels, controllers, bend range, drum kits and `midi_seek` in `loki:audio`; 128 programs and seven kits in `std:audio/gm`; the sound board `examples/gm`.
+
+**1. The sounds, by ear.** Levels and pitch are measured, but nobody has listened yet.
+
+- [ ] Go through `examples/gm` family by family, and mend what sounds wrong. The ones to doubt first: grand piano, solo violin and cello, distorted guitar, choir. After a change, measure the loudness again (`LEVELS`).
+- [ ] Keep the measuring as a script in `bench/`: it renders every program and drum, prints loudness, pitch and brightness, and writes `LEVELS` and `DRUM_LEVELS`. So far it was a throwaway.
+- [ ] Listen to what plays the "Analog" wavetable, as it lost its constant part: `wt_supersaw` in the tracker and in `std:3d/shooter3d`.
+- [ ] What the engine lacks for better ones, each only if the ear asks for it:
+  - a hammer or pick noise at the start of a note, as a second layer: piano, guitar, xylophone
+  - a tremolo of the volume in an `Instrument`: tremolo strings and vibraphone make do with vibrato
+  - the body of a violin or guitar in the instrument itself; now it is only an effect of a track (`fx_body`)
+  - a hand clap of several bursts, and a cymbal that swells backwards
+  - a slower, turning speaker for the organs
+
+**2. The player, `apps/midi`.**
+
+- [ ] Pick or drop a file, or a folder as a playlist; remember the last one in `state/`.
+- [ ] For each channel: its instrument by name, a meter, mute, solo, volume, and another instrument if you like.
+- [ ] Play, pause, a bar to `midi_seek` in, tempo, transpose, loop. There is no pause in the engine yet: `midi_pause`.
+- [ ] A picture of the notes: a piano roll that scrolls, or a keyboard for each channel. It needs the notes of a clip, which a script can't read yet: `midi_events(clip)`, or what is sounding now.
+- [ ] The name of the song and its tracks, lyrics (`.kar`) and markers: the reader skips all text.
+- [ ] Then `examples/midi/good_times.loki` can drop its own reader, and use `define_drum`.
+- [ ] Export: `render_offline` to a `.wav`.
+
+**3. More of the files out there.**
+
+- [ ] Read every file of a big, mixed collection: no crash, no note that hangs, and how long the slowest takes. `bench/tests/midi.loki` only damages one small file.
+- [ ] Not read yet: time in SMPTE frames, and format 2, whose tracks are songs of their own but play at once now.
+- [ ] Controllers without effect: portamento (5, 65, 84), sostenuto and soft pedal (66, 67), attack and release (72, 73), bank select (0, 32), pressure on one key.
+- [ ] Roland GS and Yamaha XG, which many files are made for: their banks have more sounds, and a system message can make another channel the drums. `midi_drums` does it by hand.
+- [ ] A limit on voices, with the quietest going first. There is none, so a dense file can take more than one core on a slow machine.
+
+**4. Files by address.**
+
+- [ ] A small HTTP client on `loki:net`, which has sockets and TLS: GET, redirects, a limit on size and time. Useful far beyond this, so a module of its own. Under `-bastion` it asks, like the rest of `loki:net`.
+- [ ] Then the player opens a link. What comes from the web is untrusted, so the collection in 3 is tested first.
+
+**Ideas.**
+
+- [ ] A live MIDI keyboard as input, on Windows through `winmm`. The sound board can already be played on the computer keyboard.
+- [ ] `std:composer` on these 128 instruments, so that a mood picks its band by name.
+- [ ] Games that take a `.mid` as their music, with layers that `audio.add_midi_layer` fades.
+- [ ] The tracker: programs of `gm` among its presets, and a `.mid` opened as a song.
+- [ ] SoundFonts (`.sf2`), for people who want sampled instruments. It goes against "no samples", so only as an extra.
+
 ## Later: more for games
 
 For everything in the kit:
@@ -31,10 +79,6 @@ For everything in the kit:
 - Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
 - [ ] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
-- [ ] General MIDI, for any `.mid` from the web. The engine is ready: channels, controllers, drum kits.
-  1. `std:audio/gm`: 128 programs and the drum kits through `define` and `define_drum`. One good sound for each of the 16 families first, then the programs that the files in `assets/midi` use, judged by ear. Hats, triangles, whistles, guiros and cuicas each need a choke group.
-  2. `apps/midi`: the player. A file picker, a meter, mute and solo for each channel, tempo and `midi_seek`. `examples/midi` then needs no MIDI reader of its own.
-  3. Files by address: `loki:net` has sockets and TLS, but no HTTP.
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:procgen`, second part: Wave Function Collapse.

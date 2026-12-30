@@ -1,0 +1,143 @@
+// gm.loki - the 128 programs and the drums of General MIDI, to click through.
+//
+//   loki examples/gm
+//   loki examples/gm -- song.mid        plays a file too; or drop one on the window
+//
+//   Click a name to hear it. Then play it on the keyboard: Z is a C, S the C sharp, up to M,
+//   and Q to U the octave above, with the numbers for its black keys.
+//   Up / Down  an octave higher, lower     Tab  the next drum kit     Space  stop     Esc  quit
+
+import "loki:audio";
+import "loki:sys";
+import "std:audio/gm";
+
+const int LIVE = 16;                    // the track of the keyboard; a file has 0 to 15
+const int LIST = 17;                    // and of what is clicked
+const int DRUMS = 26;                   // LIST + channel 9
+const int FOOT = 34;
+const Key[] KEYS = [.Z, .S, .X, .D, .C, .V, .G, .B, .H, .N, .J, .M,
+    .Q, .Num2, .W, .Num3, .E, .R, .Num5, .T, .Num6, .Y, .Num7, .U];
+
+Font letters = builtin_font();
+Event ev = {};
+gm.Drum[] drums = [];
+int kit = 0;                            // of gm.KITS
+int chosen = 0;                         // a program; from 128 on, a drum
+int octave = 5;
+int player = 0;                         // of what was clicked
+int song = 0;
+string title = "";
+int[] down = make(int[], 24);           // the note that a key holds, 0: none
+
+bool! init() {
+    try window_open("General MIDI", 1400, 760);
+    audio.reverb(0.7, 0.4, 0.35);
+    gm.init();
+    drums = gm.kit(0);
+    choose(0);
+    string[] files = sys.args();
+    if (files.len > 0) open(files[0]);
+    return true;
+}
+
+void open(string file) {
+    audio.stop_midi(song);
+    song = 0;
+    title = file;
+    audio.MidiClip clip = audio.load_midi(file) catch (e) { title = e.message; return; };
+    song = gm.play(clip);
+}
+
+// A few notes and a chord, where the instrument is at home
+void choose(int n) {
+    chosen = n;
+    audio.stop_midi(player);
+    audio.MidiClip c = audio.midi_new(480, 120);
+    if (n >= gm.PROGRAMS) {
+        audio.midi_add_program(c, 9, gm.KITS[kit], 0);
+        for (int i : 0..4) audio.midi_add_note(c, 9, drums[n - gm.PROGRAMS].key, i * 0.5, 0.4, i == 0 ? 1.0 : 0.7);
+    } else {
+        audio.set_instrument(LIVE, gm.program(n));
+        bool low = gm.Family(n / 8) == .Bass || n == 43 || n == 47 || n == 58;
+        int root = low ? 36 : gm.Family(n / 8) == .Pipe ? 72 : 60;
+        audio.midi_add_program(c, 0, n, 0);
+        for (int i, int up : [0, 4, 7, 12]) audio.midi_add_note(c, 0, root + up, i * 0.5, 0.45, 0.8);
+        for (int up : low ? [0] : [0, 4, 7]) audio.midi_add_note(c, 0, root + up, 2, 2, 0.7);
+        audio.midi_set_length(c, 6);
+    }
+    player = audio.play_midi(c, LIST);
+}
+
+void press(int key, bool on) {
+    if (down[key] > 0) audio.release_note(LIVE, down[key]);
+    down[key] = on ? octave * 12 + key : 0;
+    if (on) audio.note(LIVE, down[key], 0.8);
+}
+
+// In the middle of its row; a long one takes two lines
+void label(string text, float x, float y, float w, int color) {
+    int cut = text.len;
+    while (cut > 0 && (text[cut - 1:cut] != " " || letters.width(text[:cut - 1]) > w)) cut--;
+    if (cut == 0 || letters.width(text) <= w) {
+        letters.draw(text, x, y - 5, color, 1, 1);
+        return;
+    }
+    letters.draw(text[:cut - 1], x, y - 11, color, 1, 1);
+    letters.draw(text[cut:], x, y + 1, color, 1, 1);
+}
+
+// One name of the list, and whether the mouse is on it
+bool cell(string text, float x, float y, float w, float h, bool on) {
+    bool over = mouse_x() >= x && mouse_x() < x + w && mouse_y() >= y && mouse_y() < y + h;
+    if (on) set_color(90, 74, 40, 255);
+    else if (over) set_color(52, 60, 84, 255);
+    else set_color(34, 39, 56, 255);
+    fill_rect(x + 1, y + 1, w - 2, h - 2);
+    label(text, x + 6, y + h / 2, w - 8, on ? 0xFFCE5A : 0xDDE4F0);
+    return over;
+}
+
+bool frame(float dt) {
+    set_color(22, 25, 36, 255);
+    clear();
+    float w = window_width();
+    float h = window_height() - FOOT;
+    int over = -1;
+    // The programs: a row for each family
+    for (int f, string family : gm.FAMILIES) {
+        label(family, 8, f * h / 16 + h / 32, 140, 0x8FA3C8);
+        for (int i : 0..8) {
+            int n = f * 8 + i;
+            if (cell(gm.name(n), 150 + i * (w - 480) / 8, f * h / 16, (w - 480) / 8, h / 16, n == chosen)) over = n;
+        }
+    }
+    // The drums: three columns
+    for (int i, gm.Drum d : drums) {
+        if (cell(d.name, w - 324 + i / 21 * 108, i % 21 * h / 21, 108, h / 21, gm.PROGRAMS + i == chosen)) over = gm.PROGRAMS + i;
+    }
+    string now = chosen < gm.PROGRAMS ? format("program {}", chosen) : format("key {}", drums[chosen - gm.PROGRAMS].key);
+    string playing = audio.midi_playing(song) ? format("{} at beat {:.0f}", title, audio.midi_beat(song)) : title;
+    letters.draw(format("{}   octave {}   kit {}: {}   {}", now, octave, gm.KITS[kit], gm.KIT_NAMES[kit], playing), 8, h + 10, 0xFFFFFF, 1, 1.5);
+    present();
+
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && over >= 0) choose(over);
+        if (ev.type == .FileDropped) open(ev.text);
+        if (ev.type != .KeyDown && ev.type != .KeyUp || ev.repeat) continue;
+        bool on = ev.type == .KeyDown;
+        for (int i, Key k : KEYS) {
+            if (k == ev.key) press(i, on);
+        }
+        if (!on) continue;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Space:  audio.stop_all(); song = 0;
+            case .Up:     octave = imin(octave + 1, 8);
+            case .Down:   octave = imax(octave - 1, 1);
+            case .Tab:    kit = (kit + 1) % gm.KITS.len; drums = gm.kit(gm.KITS[kit]);
+            default:      ;
+        }
+    }
+    return true;
+}

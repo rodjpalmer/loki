@@ -447,3 +447,51 @@ test "ks_brightness 0 is the dullest, but a bare String instrument is bright" {
 test "an operator is a sine from fm_op()" {
     assert(audio.fm_op().wave == audio.Wave.Sine);
 }
+
+audio.Instrument plain() {
+    return audio.instrument(.Sine) with { attack = 0.001, decay = 1.0, sustain = 0.0, release = 1.0, reverb = 0.0 };
+}
+// How loud 50 ms are, from so many seconds on
+float later(audio.Instrument inst, int note, float at) {
+    setup(inst);
+    audio.note(0, note, 0.8);
+    audio.render_offline(int(at * 48000.0));
+    return loudness(2400);
+}
+float moment() { return analyze_stereo(audio.render_offline(2400))[0]; }
+test "exponential: most is gone early, but it takes as long" {
+    audio.Instrument line = plain();
+    audio.Instrument curve = plain() with { exponential = true };
+    float a = later(line, 60, 0.5) / later(line, 60, 0.02);
+    float b = later(curve, 60, 0.5) / later(curve, 60, 0.02);
+    assert(a > 0.42 && a < 0.55 && b > 0.07 && b < 0.15, format("{} {}", a, b));
+    assert(later(curve, 60, 1.8) < 0.0001, "and it ends");
+    // Released: the same fall
+    audio.Instrument held = plain() with { sustain = 1.0, exponential = true };
+    setup(held);
+    audio.note(0, 60, 0.8);
+    audio.render_offline(4800);
+    float full = moment();
+    audio.release(0);
+    audio.render_offline(24000);
+    float half = moment() / full;
+    assert(half > 0.07 && half < 0.15, format("{}", half));
+    audio.render_offline(72000);
+    assert(moment() < 0.0001);
+}
+test "decay_track: high notes die away sooner" {
+    audio.Instrument it = plain() with { decay_track = 1.0 };
+    assert(later(it, 72, 0.6) < 0.0001 && later(it, 60, 0.6) > 0.01 && later(it, 48, 1.6) > 0.01);
+}
+test "velocity_filter: soft notes are duller" {
+    float[] edge;
+    for (float v : [0.2, 0.8]) {
+        setup(audio.instrument(.Saw) with { cutoff = 1500.0, velocity_filter = 4.0, sustain = 1.0, reverb = 0.0 });
+        audio.note(0, 45, v);
+        float[] x = audio.render_offline(9600);
+        float change = 0; float all = 0;
+        for (int i = 4802; i < x.len; i += 2) { change += abs(x[i] - x[i - 2]); all += abs(x[i]); }
+        edge.push(change / all);
+    }
+    assert(edge[0] < edge[1] * 0.85, format("{}", edge));
+}

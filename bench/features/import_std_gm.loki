@@ -1,0 +1,17 @@
+// Modules: General MIDI: `std:audio/gm`, on `loki:audio`
+import "loki:audio";
+import "std:audio/gm";
+int probe() {
+    audio.set_offline(true);
+    if (gm.name(73) != "Flute" || gm.drum_name(38) != "Snare") return 1;
+    audio.MidiClip c = audio.midi_new(480, 120);
+    audio.midi_add_program(c, 0, 73, 0);
+    audio.midi_add_note(c, 0, 72, 0, 1);
+    audio.midi_add_note(c, 9, 36, 0, 1);
+    int player = gm.play(c);
+    float top = 0;
+    for (float x : audio.render_offline(9600)) top = max(top, abs(x));
+    return top > 0.05 && audio.midi_playing(player) ? 0 : 2;
+}
+
+int main() { return probe(); }

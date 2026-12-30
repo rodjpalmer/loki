@@ -124,6 +124,7 @@ examples/sandbox/  mods that are locked into a folder with a policy
 examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
 examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
 examples/nav/  rats that find you in a dark dungeon: std:nav
+examples/gm/      the 128 instruments and the drums of General MIDI, to click through and play
 examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
 examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse

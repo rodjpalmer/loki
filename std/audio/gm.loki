@@ -1,0 +1,618 @@
+// std:audio/gm - the 128 instruments and the drums of General MIDI, for any .mid file.
+//
+//     import "std:audio/gm";
+//
+//     audio.MidiClip song = try audio.load_midi("song.mid");
+//     int player = gm.play(song);             // on tracks 0 to 15, a channel on each
+//     ...
+//     audio.stop_midi(player, 1.0);
+//
+// It fills audio.define(0 to 127) and the drum kits of audio.define_drum. To change a sound,
+// define another after gm.init():
+//
+//     gm.init();
+//     audio.define(0, gm.program(4) with { reverb = 0.6 });
+//
+// The instruments are recipes for the engines of loki:audio, no samples: strings that are
+// plucked, bars and skins that are struck, pipes that are blown, voices that sing.
+
+import "loki:audio";
+
+const int PROGRAMS = 128;
+
+// The 16 families, 8 programs in each: Family(program / 8)
+enum Family { Piano, Chromatic, Organ, Guitar, Bass, Strings, Ensemble, Brass, Reed, Pipe, Lead, Pad, Effects, Ethnic, Percussive, Sounds }
+
+const string[] FAMILIES = ["Piano", "Chromatic Percussion", "Organ", "Guitar", "Bass", "Strings", "Ensemble", "Brass",
+    "Reed", "Pipe", "Synth Lead", "Synth Pad", "Synth Effects", "Ethnic", "Percussive", "Sound Effects"];
+
+const string[] NAMES = [
+    "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet",
+    "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
+    "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ", "Reed Organ", "Accordion", "Harmonica", "Tango Accordion",
+    "Nylon Guitar", "Steel Guitar", "Jazz Guitar", "Clean Guitar", "Muted Guitar", "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics",
+    "Acoustic Bass", "Fingered Bass", "Picked Bass", "Fretless Bass", "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2",
+    "Violin", "Viola", "Cello", "Contrabass", "Tremolo Strings", "Pizzicato Strings", "Orchestral Harp", "Timpani",
+    "String Ensemble 1", "String Ensemble 2", "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs", "Synth Voice", "Orchestra Hit",
+    "Trumpet", "Trombone", "Tuba", "Muted Trumpet", "French Horn", "Brass Section", "Synth Brass 1", "Synth Brass 2",
+    "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Oboe", "English Horn", "Bassoon", "Clarinet",
+    "Piccolo", "Flute", "Recorder", "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina",
+    "Square Lead", "Saw Lead", "Calliope Lead", "Chiff Lead", "Charang Lead", "Voice Lead", "Fifths Lead", "Bass and Lead",
+    "New Age Pad", "Warm Pad", "Polysynth Pad", "Choir Pad", "Bowed Pad", "Metallic Pad", "Halo Pad", "Sweep Pad",
+    "Rain", "Soundtrack", "Crystal", "Atmosphere", "Brightness", "Goblins", "Echoes", "Sci-Fi",
+    "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba", "Bagpipe", "Fiddle", "Shanai",
+    "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom", "Synth Drum", "Reverse Cymbal",
+    "Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone Ring", "Helicopter", "Applause", "Gunshot",
+];
+
+// A key of the drum channel
+struct Drum {
+    int key;
+    string name;
+    audio.Instrument sound;
+    int pitch;          // the note it plays
+    int choke;          // silences the others of its group, 0: none
+}
+
+// The programs of the drum channel that have a kit of their own. Any other plays kit 0.
+const int[] KITS = [0, 8, 16, 24, 25, 40, 48];
+const string[] KIT_NAMES = ["Standard", "Room", "Power", "Electronic", "Analog", "Brush", "Orchestra"];
+
+bool ready;
+
+// Defines everything. play() does it by itself.
+void init() {
+    if (ready) return;
+    ready = true;
+    for (int p : 0..PROGRAMS) audio.define(p, program(p));
+    for (int k : KITS) {
+        for (Drum d : kit(k)) audio.define_drum(d.key, d.sound, d.pitch, d.choke, k);
+    }
+}
+
+// Plays a clip on the 16 tracks from `first` on, and returns its player, as audio.play_midi does.
+// A channel that names no program is a piano.
+int play(audio.MidiClip clip, int first = 0, bool loop = false, float bpm = 0, float volume = 1, float fade_in = 0) {
+    init();
+    audio.Instrument piano = program(0);
+    for (int t : 0..16) audio.set_instrument(first + t, piano);
+    return audio.play_midi(clip, first, loop, bpm, volume, fade_in);
+}
+
+string name(int program) { return NAMES[int(clamp(program, 0, PROGRAMS - 1))]; }
+
+string drum_name(int key) {
+    for (Drum d : kit(0)) {
+        if (d.key == key) return d.name;
+    }
+    return "";
+}
+
+// One of the 128, from 0. Its loudness is that of the others.
+audio.Instrument program(int number) {
+    int n = int(clamp(number, 0, PROGRAMS - 1));
+    int i = n % 8;
+    audio.Instrument it;
+    switch! (Family(n / 8)) {
+        case .Piano:      it = piano(i);
+        case .Chromatic:  it = chromatic(i);
+        case .Organ:      it = organ(i);
+        case .Guitar:     it = guitar(i);
+        case .Bass:       it = bass(i);
+        case .Strings:    it = strings(i);
+        case .Ensemble:   it = ensemble(i);
+        case .Brass:      it = brass(i);
+        case .Reed:       it = reed(i);
+        case .Pipe:       it = pipe(i);
+        case .Lead:       it = lead(i);
+        case .Pad:        it = pad(i);
+        case .Effects:    it = effects(i);
+        case .Ethnic:     it = ethnic(i);
+        case .Percussive: it = percussive(i);
+        case .Sounds:     it = sounds(i);
+    }
+    it.volume *= LEVELS[n];
+    it.mono = false;            // files play chords on anything
+    return it;
+}
+
+// --- Parts of the recipes -------------------------------------------------------------------
+
+// An oscillator with these harmonics, the first is the note itself
+audio.Osc harmonics(float[] levels, float level = 1, int semi = 0, float detune = 0) {
+    float[] wave = make(float[], 256);
+    float top = 0;
+    for (int i : 0..256) {
+        float x = 0;
+        for (int h, float a : levels) x += a * sin(TAU * float(i * (h + 1)) / 256.0 + float(h * h) * 0.7);
+        wave[i] = x;
+        top = max(top, abs(x));
+    }
+    for (int i : 0..256) wave[i] /= top;
+    audio.Osc o = audio.osc(.Table, level, semi, detune);
+    o.table = wave;
+    return o;
+}
+
+// Up to three oscillators, without a filter. Struck or plucked: they die away as strings do.
+audio.Instrument mix(audio.Osc a, audio.Osc b = null, audio.Osc c = null) {
+    return audio.instrument(.Sine) with { wave = a.wave, osc1 = a, osc2 = b, osc3 = c, cutoff = 0, filter_mode = .LowPass12, exponential = true, reverb = 0.25 };
+}
+
+audio.Instrument env(audio.Instrument it, float attack, float decay, float sustain, float release) {
+    return it with { attack = attack, decay = decay, sustain = sustain, release = release };
+}
+
+// A filter that opens by `sweep` Hz and falls back within `fall` seconds. Loud notes open it further.
+audio.Instrument filter(audio.Instrument it, float cutoff, float sweep = 0, float fall = 0.5, float resonance = 0, float loud = 1) {
+    return it with { cutoff = cutoff, filter_env = sweep, filter_decay = fall, filter_sustain = 0, resonance = resonance, key_track = 0.5, velocity_filter = loud };
+}
+
+audio.Instrument vibrato(audio.Instrument it, float rate, float depth) { return it with { vibrato_rate = rate, vibrato_depth = depth }; }
+
+audio.Instrument wet(audio.Instrument it, float reverb) { return it with { reverb = reverb }; }
+
+// `decay` is how much of it is left each time around the string
+audio.Instrument plucked(float decay, float dull, float bright, float at, float damped = 0.6) {
+    return audio.string_instrument(decay, dull, bright, at) with { ks_release_damp = damped, reverb = 0.25 };
+}
+
+// A sine that dies away, with a clang at `ratio` times its pitch that is gone sooner
+audio.Instrument bell(float decay, float ratio, float clang, float gone) {
+    return audio.fm_instrument(4) with {
+        op1 = audio.fm_op(1, 0.95, 0.002, decay, 0, 0.8, -2),
+        op2 = audio.fm_op(ratio, clang, 0.001, gone, 0, 0.4),
+        op3 = audio.fm_op(1, 0.5, 0.002, decay * 0.6, 0, 0.6, 3),
+        op4 = audio.fm_op(ratio * 1.414, clang * 0.5, 0.001, gone * 0.5, 0, 0.2),
+        exponential = true, decay_track = 0.4, reverb = 0.4
+    };
+}
+
+audio.Osc saw(float level = 0.7, float detune = 0, int semi = 0) { return audio.osc(.Saw, level, semi, detune); }
+
+audio.Osc square(float level = 0.7, float duty = 0.5, float detune = 0, int semi = 0) { return audio.osc(.Square, level, semi, detune, duty); }
+
+audio.Osc sine(float level = 0.7, int semi = 0, float detune = 0) { return audio.osc(.Sine, level, semi, detune); }
+
+// Many of the same, a little out of tune and spread from left to right
+audio.Instrument section(audio.WavetableBank bank, float pos, int players, float detune) {
+    return audio.wavetable_instrument(bank, pos, players, detune, 0.85) with { wt_env = 0.0, wt_lfo_depth = 0.05, filter_mode = .LowPass12 };
+}
+
+// --- The programs ---------------------------------------------------------------------------
+
+const float[] PIANO = [1.0, 0.62, 0.36, 0.3, 0.2, 0.12, 0.05, 0.02, 0.05, 0.045, 0.03, 0.02, 0.015];
+const float[] WIRE = [0.8, 1.0, 0.75, 0.6, 0.5, 0.36, 0.3, 0.16, 0.2, 0.18, 0.12, 0.1, 0.08, 0.06];
+
+audio.Instrument strings_of(float[] tone, float detune) {
+    audio.Osc a = harmonics(tone, 0.6, 0, -detune);
+    return mix(a, a with { detune = detune }, a with { detune = detune * 0.3, level = 0.3 }) with { decay_track = 0.55 };
+}
+
+audio.Instrument piano(int i) {
+    switch (i) {
+        case 0: return filter(env(strings_of(PIANO, 1.1), 0.002, 9.0, 0, 0.35), 900, 3600, 1.8, 0, 1.6);
+        case 1: return filter(env(strings_of(WIRE, 1.4), 0.001, 8.0, 0, 0.3), 1500, 5200, 1.6, 0, 1.6);
+        case 2: return filter(env(strings_of(WIRE, 3.0), 0.001, 6.5, 0, 0.3), 1100, 3600, 0.9, 0.1, 1.4);
+        case 3: return filter(env(strings_of(WIRE, 13.0), 0.001, 6.0, 0, 0.3), 1500, 4600, 1.2, 0, 1.4);
+        case 4: return audio.fm_epiano() with {
+            op1 = audio.fm_op(1, 0.95, 0.002, 7, 0, 0.35, -2), op2 = audio.fm_op(1, 0.45, 0.002, 2.6, 0, 0.3),
+            op3 = audio.fm_op(1, 0.55, 0.002, 5, 0, 0.35, 2), op4 = audio.fm_op(14, 0.2, 0.001, 0.5, 0, 0.1),
+            exponential = true, decay_track = 0.4, vibrato_depth = 0.0
+        };
+        case 5: return audio.fm_epiano() with {
+            op1 = audio.fm_op(1, 0.9, 0.002, 8, 0, 0.4, -4), op2 = audio.fm_op(1, 0.3, 0.002, 2, 0, 0.3),
+            op3 = audio.fm_op(1, 0.7, 0.002, 6, 0, 0.4, 4), op4 = audio.fm_op(14, 0.36, 0.001, 1.1, 0, 0.2),
+            exponential = true, decay_track = 0.4, vibrato_depth = 0.0
+        };
+        case 6: return plucked(0.997, 0.08, 1.0, 0.07, 0.75);
+        default: return filter(plucked(0.9945, 0.12, 1.0, 0.1, 0.95), 1600, 3200, 0.3, 0.35);
+    }
+}
+
+audio.Instrument chromatic(int i) {
+    switch (i) {
+        case 0: return bell(2.6, 4.0, 0.14, 0.5);
+        case 1: return wet(audio.modal_instrument(.Bar, 2.4, 0.95, 0.1) with { modal_release_damp = 0.0 }, 0.4);
+        case 2: return bell(2.4, 5.4, 0.22, 0.25);
+        case 3: return audio.modal_vibraphone();
+        case 4: return audio.modal_marimba();
+        case 5: return audio.modal_instrument(.Bar, 0.38, 0.96, 0.35) with { modal_release_damp = 0.0 };
+        case 6: return bell(6.0, 3.5, 0.5, 3.0);
+        default: return plucked(0.998, 0.16, 0.9, 0.14, 0.2);
+    }
+}
+
+// Harmonics of a note an octave down: the pipes of 16, 5 1/3, 8, 2 2/3, 2 and 1 foot
+const float[] DRAWBARS = [0.8, 0.9, 0.7, 0.6, 0, 0.35, 0, 0.4, 0, 0, 0, 0, 0, 0, 0, 0.2];
+const float[] REEDS = [1.0, 0.7, 0.85, 0.5, 0.6, 0.35, 0.38, 0.2, 0.2, 0.12, 0.1, 0.06];
+
+audio.Instrument organ(int i) {
+    switch (i) {
+        case 0: return vibrato(env(mix(harmonics(DRAWBARS, 0.9, -12)), 0.004, 0.1, 1, 0.05), 6.2, 0.06);
+        case 1: return audio.fm_instrument(7) with {            // the third harmonic is a knock at the start
+            op1 = audio.fm_op(0.5, 0.6, 0.003, 0.1, 1, 0.05), op2 = audio.fm_op(1, 0.7, 0.003, 0.1, 1, 0.05),
+            op3 = audio.fm_op(1.5, 0.5, 0.003, 0.1, 1, 0.05), op4 = audio.fm_op(3, 0.9, 0.001, 0.35, 0, 0.1),
+            exponential = true, reverb = 0.25
+        };
+        case 2: return vibrato(env(mix(harmonics(DRAWBARS, 0.7, -12), square(0.2, 0.5, 4), harmonics(DRAWBARS, 0.3, 0, 3)), 0.003, 0.1, 1, 0.05), 6.8, 0.16) with { drive = 0.12 };
+        case 3: return wet(env(mix(harmonics([1.0, 0.3, 0.5, 0.1, 0.25], 0.6, -12), harmonics([1.0, 0.6, 0.45, 0.4, 0.2, 0.25, 0.1, 0.2], 0.6, 0, 3), harmonics([1.0, 0.4, 0.3], 0.35, 12, -3)), 0.05, 0.1, 1, 0.45), 0.8);
+        case 4: return filter(env(mix(harmonics(REEDS, 0.7), harmonics(REEDS, 0.3, 12, 4)), 0.05, 0.1, 1, 0.1), 2600, 0, 1, 0, 0.5);
+        case 5: return filter(env(mix(harmonics(REEDS, 0.6, 0, -8), harmonics(REEDS, 0.6, 0, 8), harmonics(REEDS, 0.25, 12)), 0.04, 0.1, 1, 0.08), 3600, 0, 1, 0, 0.7);
+        case 6: return vibrato(filter(env(mix(harmonics([0.7, 1.0, 0.8, 0.6, 0.45, 0.3, 0.3, 0.2, 0.12])), 0.045, 0.2, 0.9, 0.08), 3000, 0, 1, 0.1, 0.8), 5.0, 0.12);
+        default: return filter(env(mix(harmonics(REEDS, 0.6, 0, -3), harmonics(REEDS, 0.5, 12, 3), harmonics(REEDS, 0.3, -12)), 0.035, 0.1, 1, 0.08), 2800, 0, 1, 0, 0.7);
+    }
+}
+
+audio.Instrument guitar(int i) {
+    switch (i) {
+        case 0: return audio.ks_nylon();
+        case 1: return audio.ks_guitar();
+        case 2: return plucked(0.9965, 0.6, 0.38, 0.3, 0.7);
+        case 3: return plucked(0.9975, 0.24, 0.72, 0.16, 0.7);
+        case 4: return plucked(0.955, 0.55, 0.6, 0.1, 0.9);
+        case 5: return filter(env(mix(saw(0.7, -4), saw(0.5, 4), square(0.2)), 0.004, 5.0, 0.35, 0.12), 1500, 1800, 0.6, 0.1) with { drive = 0.22, volume = 0.4 };
+        case 6: return filter(env(mix(saw(0.8, -6), saw(0.7, 6), saw(0.4, 0, 12)), 0.004, 8.0, 0.6, 0.12), 2400, 1400, 0.8, 0.1) with { drive = 0.55, volume = 0.5 };
+        default: return env(mix(harmonics([0.1, 1.0, 0, 0.35, 0, 0.12, 0, 0.05])), 0.002, 5.0, 0, 0.5) with { decay_track = 0.4 };
+    }
+}
+
+audio.Instrument bass(int i) {
+    switch (i) {
+        case 0: return plucked(0.991, 0.62, 0.34, 0.36, 0.8);
+        case 1: return audio.ks_bass() with { drive = 0.0 };
+        case 2: return plucked(0.9962, 0.34, 0.75, 0.1, 0.85);
+        case 3: return vibrato(filter(env(mix(harmonics([1.0, 0.5, 0.35, 0.2, 0.12, 0.08])), 0.018, 5.0, 0.3, 0.12), 260, 900, 0.5, 0.3), 5.0, 0.07);
+        case 4: return plucked(0.9965, 0.12, 1.0, 0.06, 0.9);
+        case 5: return audio.fm_bass() with { exponential = true, drive = 0.0 };
+        case 6: return filter(env(mix(saw(0.8), square(0.5, 0.5, 0, -12)), 0.003, 0.9, 0.35, 0.08), 220, 2400, 0.3, 0.45);
+        default: return filter(env(mix(square(0.8), square(0.4, 0.3, 6)), 0.003, 1.4, 0.4, 0.08), 180, 1500, 0.45, 0.6);
+    }
+}
+
+// Bowed strings: the nose of the violin, and what the bigger ones have less of
+const float[] BOWED = [0.8, 1.0, 0.7, 0.75, 0.55, 0.35, 0.42, 0.26, 0.22, 0.2, 0.14, 0.1, 0.09, 0.07, 0.05, 0.04];
+
+audio.Instrument bowed(float attack, float cutoff, float shake) {
+    audio.Instrument it = env(mix(harmonics(BOWED, 0.8), saw(0.18, 3)), attack, 0.3, 0.85, 0.16);
+    return vibrato(filter(it, cutoff, 900, 0.25, 0.05), 5.6, shake) with { reverb = 0.38 };
+}
+
+audio.Instrument strings(int i) {
+    switch (i) {
+        case 0: return bowed(0.07, 4200, 0.16);
+        case 1: return bowed(0.08, 2900, 0.14);
+        case 2: return bowed(0.08, 2000, 0.12);
+        case 3: return bowed(0.1, 1200, 0.07);
+        case 4: return vibrato(env(filter(section(.Analog, 0.85, 5, 14), 3000), 0.06, 0.2, 0.85, 0.2), 11.0, 0.22) with { reverb = 0.45 };
+        case 5: return plucked(0.976, 0.5, 0.55, 0.3, 0.3) with { reverb = 0.4 };
+        case 6: return audio.ks_harp();
+        default: return audio.modal_timpani();
+    }
+}
+
+audio.Instrument ensemble(int i) {
+    switch (i) {
+        case 0: return env(filter(section(.Analog, 0.85, 6, 13), 2700, 500, 0.4), 0.11, 0.3, 0.9, 0.35) with { reverb = 0.5 };
+        case 1: return env(filter(section(.Analog, 0.8, 6, 15), 1900, 400, 0.6), 0.28, 0.4, 0.9, 0.6) with { reverb = 0.55 };
+        case 2: return env(filter(section(.Analog, 0.9, 7, 20), 2600, 1200, 0.5, 0.15), 0.08, 0.5, 0.85, 0.45) with { reverb = 0.45 };
+        case 3: return env(filter(section(.Analog, 0.55, 5, 18), 1700, 600, 0.8, 0.2), 0.2, 0.5, 0.85, 0.7) with { reverb = 0.5, wt_lfo_depth = 0.25, wt_lfo_rate = 0.5 };
+        case 4: return audio.voice_instrument(.Ah, 1.0, 0.18, 0.0, 0.85, 0.4) with { attack = 0.12, release = 0.4, reverb = 0.6 };
+        case 5: return audio.voice_instrument(.Oo, 0.95, 0.15, 0.0, 0.7, 0.35) with { attack = 0.09, release = 0.3, reverb = 0.55 };
+        case 6: return env(filter(section(.Vocal, 0.25, 4, 11), 3000), 0.07, 0.3, 0.85, 0.35) with { reverb = 0.5 };
+        default: return filter(env(mix(saw(0.8, -8), saw(0.8, 8, 12), saw(0.7, 0, -12)), 0.003, 0.9, 0, 0.25), 900, 5200, 0.3, 0.1) with { reverb = 0.55 };
+    }
+}
+
+// Lips: the louder and the further into the note, the brighter
+audio.Instrument horn(float attack, float edge, float buzz, float shake) {
+    return vibrato(audio.fm_instrument(0) with {
+        op1 = audio.fm_op(1, 0.95, attack, 0.4, 0.85, 0.12), op2 = audio.fm_op(1, edge, attack * 1.6, 0.5, 0.75, 0.1),
+        op3 = audio.fm_op(1, buzz, attack * 1.2, 0.3, 0.5, 0.08), op4 = audio.fm_op(1, 0.0),
+        reverb = 0.38
+    }, 5.2, shake);
+}
+
+audio.Instrument brass_section(float attack, float cutoff, float sweep, float resonance) {
+    return filter(env(mix(saw(0.7, -9), saw(0.7, 9), saw(0.5, 2)), attack, 0.4, 0.8, 0.16), cutoff, sweep, 0.6, resonance, 1.3) with { filter_attack = attack * 1.5, filter_sustain = 0.5, reverb = 0.38 };
+}
+
+audio.Instrument brass(int i) {
+    switch (i) {
+        case 0: return horn(0.03, 0.62, 0.35, 0.1);
+        case 1: return horn(0.045, 0.5, 0.3, 0.07);
+        case 2: return horn(0.05, 0.32, 0.15, 0.0);
+        case 3: return horn(0.03, 0.7, 0.45, 0.1) with { filter_mode = .BandPass, cutoff = 1900.0, resonance = 0.4, key_track = 0.2 };
+        case 4: return horn(0.06, 0.26, 0.15, 0.04) with { reverb = 0.55 };
+        case 5: return brass_section(0.035, 900, 3400, 0.05);
+        case 6: return brass_section(0.02, 600, 4200, 0.35);
+        default: return brass_section(0.07, 500, 2200, 0.2);
+    }
+}
+
+audio.Instrument double_reed(float[] tone, float cutoff, float shake) {
+    return vibrato(filter(env(mix(harmonics(tone)), 0.045, 0.2, 0.9, 0.1), cutoff, 0, 1, 0.1, 0.6), 5.2, shake) with { reverb = 0.38 };
+}
+
+audio.Instrument sax(float breath, float reed, float damping) {
+    return audio.pipe_sax() with { pipe_breath = breath, pipe_reed = reed, pipe_damping = damping, drive = 0.0 };
+}
+
+audio.Instrument reed(int i) {
+    switch (i) {
+        case 0: return sax(0.1, 0.5, 0.16);
+        case 1: return sax(0.14, 0.42, 0.24);
+        case 2: return sax(0.18, 0.4, 0.34);
+        case 3: return sax(0.16, 0.36, 0.44);
+        case 4: return double_reed([0.5, 0.8, 1.0, 0.9, 0.55, 0.3, 0.22, 0.12, 0.1, 0.06], 5200, 0.1);
+        case 5: return double_reed([0.7, 1.0, 0.9, 0.5, 0.3, 0.15, 0.1, 0.06], 3000, 0.1);
+        case 6: return double_reed([0.4, 0.7, 1.0, 0.8, 0.6, 0.3, 0.15, 0.12, 0.08], 1900, 0.05);
+        default: return audio.pipe_clarinet();
+    }
+}
+
+audio.Instrument pipe(int i) {
+    switch (i) {
+        case 0: return audio.pipe_flute() with { pipe_breath = 0.12, attack = 0.05 };
+        case 1: return audio.pipe_flute();
+        case 2: return audio.pipe_ocarina() with { pipe_breath = 0.08, vibrato_depth = 0.03, attack = 0.03, reverb = 0.35 };
+        case 3: return audio.pipe_flute() with { pipe_breath = 0.6, vibrato_depth = 0.05, attack = 0.04, decay = 0.3, sustain = 0.6, reverb = 0.5 };
+        case 4: return audio.pipe_ocarina() with { pipe_breath = 0.75, vibrato_depth = 0.0, attack = 0.06 };
+        case 5: return audio.pipe_flute() with { pipe_breath = 0.55, pipe_pressure = 0.85, vibrato_rate = 5.0, vibrato_depth = 0.3, attack = 0.05, reverb = 0.5 };
+        case 6: return vibrato(env(mix(sine(0.95), sine(0.04, 12)), 0.05, 0.1, 1, 0.08), 5.6, 0.22) with { reverb = 0.45 };
+        default: return audio.pipe_ocarina();
+    }
+}
+
+audio.Instrument lead(int i) {
+    switch (i) {
+        case 0: return filter(env(mix(square(0.7), square(0.3, 0.5, 5)), 0.003, 0.2, 0.85, 0.06), 5200, 0, 1, 0, 0.8);
+        case 1: return filter(env(mix(saw(0.7, -5), saw(0.7, 5)), 0.003, 0.2, 0.85, 0.08), 4800, 2000, 0.3, 0.1);
+        case 2: return vibrato(env(mix(harmonics([1.0, 0.12, 0.2, 0.05]), harmonics([1.0, 0.2], 0.3, 12, 6), audio.osc(.Noise, 0.03, 24)), 0.03, 0.1, 0.95, 0.08), 5.0, 0.08);
+        case 3: return audio.fm_instrument(6) with {            // the noisy start is a quick operator that feeds itself
+            op1 = audio.fm_op(1, 0.9, 0.01, 0.3, 0.85, 0.1), op2 = audio.fm_op(2, 0.25, 0.01, 0.3, 0.6, 0.1),
+            op3 = audio.fm_op(1, 0.6, 0.002, 0.12, 0.3, 0.1), op4 = audio.fm_op(3, 0.7, 0.001, 0.09, 0, 0.05, 0, 0.9)
+        };
+        case 4: return filter(env(mix(saw(0.8, -5), square(0.5, 0.3, 5), saw(0.3, 0, 12)), 0.003, 3.0, 0.6, 0.1), 2400, 2600, 0.4, 0.2) with { drive = 0.35, volume = 0.45 };
+        case 5: return vibrato(env(section(.Vocal, 0.3, 2, 8), 0.04, 0.2, 0.9, 0.15), 5.4, 0.14) with { reverb = 0.4 };
+        case 6: return filter(env(mix(saw(0.7), saw(0.6, 3, 7)), 0.003, 0.3, 0.85, 0.1), 3400, 1800, 0.4, 0.15);
+        default: return filter(env(mix(saw(0.7, -4), saw(0.5, 4), square(0.6, 0.5, 0, -12)), 0.003, 0.5, 0.75, 0.08), 1600, 3400, 0.3, 0.3);
+    }
+}
+
+audio.Instrument slow(audio.Instrument it, float attack, float release) {
+    return it with { attack = attack, decay = 1.0, sustain = 0.85, release = release, reverb = 0.6 };
+}
+
+audio.Instrument pad(int i) {
+    switch (i) {
+        case 0: return audio.fm_instrument(4) with {            // a bell over a slow pad
+            op1 = audio.fm_op(1, 0.7, 0.35, 1, 0.9, 1.2, -5), op2 = audio.fm_op(1, 0.22, 0.6, 1, 0.7, 1),
+            op3 = audio.fm_op(2, 0.6, 0.002, 2.5, 0.1, 1.2, 5), op4 = audio.fm_op(7, 0.25, 0.001, 0.7, 0, 0.3),
+            exponential = true, reverb = 0.6
+        };
+        case 1: return slow(filter(section(.Analog, 0.8, 5, 14), 900, 300, 1.5), 0.4, 1.0);
+        case 2: return slow(filter(mix(saw(0.6, -8), square(0.4, 0.35, 8), saw(0.3, 3, 12)), 1500, 2200, 0.8, 0.25), 0.02, 0.5);
+        case 3: return slow(audio.voice_instrument(.Oo, 1.0, 0.25, 0.0, 1.0, 0.5), 0.35, 0.9);
+        case 4: return slow(filter(section(.Glass, 0.4, 4, 9), 3200), 0.45, 1.0) with { wt_lfo_depth = 0.2 };
+        case 5: return slow(filter(section(.Metallic, 0.35, 4, 10), 4200), 0.25, 1.2) with { wt_lfo_depth = 0.15 };
+        case 6: return slow(filter(section(.Vocal, 0.6, 5, 16), 3400), 0.4, 1.2) with { wt_lfo_depth = 0.25, wt_lfo_rate = 0.25 };
+        default: return slow(section(.Analog, 0.9, 5, 14), 0.5, 1.2) with { cutoff = 500.0, filter_env = 3600.0, filter_attack = 2.2, filter_decay = 3.0, filter_sustain = 0.3, resonance = 0.4 };
+    }
+}
+
+audio.Instrument effects(int i) {
+    switch (i) {
+        case 0: return bell(2.2, 7.1, 0.35, 0.5) with { reverb = 0.7 };
+        case 1: return slow(filter(mix(saw(0.6, -7), saw(0.6, 7, 7), saw(0.4, 0, -12)), 900, 1800, 2.0, 0.15), 0.3, 1.0);
+        case 2: return bell(2.8, 4.0, 0.45, 1.0) with { reverb = 0.6 };
+        case 3: return plucked(0.9982, 0.4, 0.6, 0.35, 0.1) with { reverb = 0.7 };
+        case 4: return slow(audio.wt_glass(), 0.01, 0.9) with { sustain = 0.5 };
+        case 5: return vibrato(slow(section(.Vocal, 0.8, 4, 28), 0.6, 1.4), 0.7, 0.35) with { wt_lfo_depth = 0.6, wt_lfo_rate = 0.4 };
+        case 6: return slow(filter(section(.Glass, 0.6, 5, 20), 2600, 1800, 0.6, 0.2), 0.05, 1.6) with { sustain = 0.4, reverb = 0.8 };
+        default: return slow(filter(mix(saw(0.5, -12), saw(0.5, 12), sine(0.5, 12)), 700, 3000, 1.5, 0.55), 0.06, 1.2);
+    }
+}
+
+audio.Instrument ethnic(int i) {
+    switch (i) {
+        case 0: return plucked(0.9985, 0.05, 1.0, 0.05, 0.3) with { reverb = 0.35 };
+        case 1: return plucked(0.986, 0.12, 0.95, 0.12, 0.6);
+        case 2: return plucked(0.982, 0.24, 1.0, 0.07, 0.6);
+        case 3: return audio.ks_koto();
+        case 4: return bell(0.9, 5.9, 0.12, 0.12);
+        case 5: return filter(env(mix(harmonics(REEDS, 0.8), saw(0.25, 6)), 0.03, 0.1, 1, 0.06), 4600) with { reverb = 0.35 };
+        case 6: return bowed(0.03, 5200, 0.12);
+        default: return double_reed([0.4, 0.8, 1.0, 1.0, 0.8, 0.6, 0.45, 0.3, 0.2, 0.15, 0.1], 6500, 0.16);
+    }
+}
+
+audio.Instrument percussive(int i) {
+    switch (i) {
+        case 0: return bell(1.6, 6.7, 0.4, 0.8);
+        case 1: return audio.modal_cowbell();
+        case 2: return bell(1.3, 2.0, 0.45, 0.3) with { reverb = 0.35 };
+        case 3: return audio.modal_woodblock();
+        case 4: return audio.modal_tom() with { modal_decay = 0.9, modal_hardness = 0.4, reverb = 0.45 };
+        case 5: return audio.modal_tom();
+        case 6: return audio.modal_tom() with { modal_decay = 0.5, modal_damping = 0.95, modal_pitch_drop = 14.0, modal_pitch_time = 0.09, modal_hardness = 0.3 };
+        default: return hiss(1.6, 0.1, 5200, .HighPass) with { attack = 1.5, exponential = false };
+    }
+}
+
+// Noise around a frequency
+audio.Instrument hiss(float decay, float release, float cutoff, audio.FilterMode mode = .BandPass, float resonance = 0.2) {
+    return env(mix(audio.osc(.Noise, 1.0, 48)), 0.001, decay, 0, release) with { filter_mode = mode, cutoff = cutoff, resonance = resonance };
+}
+
+audio.Instrument sounds(int i) {
+    switch (i) {
+        case 0: return hiss(0.12, 0.05, 2600, .BandPass, 0.6);
+        case 1: return hiss(0.5, 0.2, 1800) with { attack = 0.08, sustain = 0.4 };
+        case 2: return audio.air_surf();
+        case 3: return vibrato(env(mix(sine(0.9, 24)), 0.02, 0.3, 0.6, 0.1), 9.0, 4.0) with { reverb = 0.45 };
+        case 4: return vibrato(env(mix(square(0.5, 0.5, 0, 12), sine(0.5, 16)), 0.002, 0.2, 0.9, 0.05), 20.0, 2.0);
+        case 5: return audio.motor_helicopter();
+        case 6: return audio.air_instrument(.Rain, 1.0, 0.45, 0.25) with { attack = 0.3, release = 0.6 };
+        default: return filter(hiss(0.9, 0.5, 400, .LowPass12), 300, 7000, 0.12) with { drive = 0.3, reverb = 0.6 };
+    }
+}
+
+// --- The drums ------------------------------------------------------------------------------
+
+audio.Instrument skin(float decay, float hard, float drop) {
+    return audio.modal_tom() with { modal_decay = decay, modal_hardness = hard, modal_pitch_drop = drop };
+}
+
+audio.Instrument at(audio.Instrument it, float pan) { return it with { pan = pan }; }
+
+// A whole kit. Hats, whistles, guiros, cuicas and triangles each silence their own kind.
+Drum[] kit(int number) {
+    audio.Instrument kick = audio.modal_kick();
+    audio.Instrument snare = audio.modal_snare();
+    audio.Instrument hat = audio.cymbal_hihat_closed();
+    audio.Instrument open_hat = audio.cymbal_hihat_open();
+    audio.Instrument clap = hiss(0.22, 0.1, 1300, .BandPass, 0.35);
+    audio.Instrument tom = audio.modal_tom();
+    int kick_pitch = 36;
+    int snare_pitch = 52;
+    float room = 0;
+    switch (number) {
+        case 8: room = 0.3;
+        case 16:
+            kick = kick with { modal_decay = 0.45, drive = 0.3 };
+            snare = snare with { modal_decay = 0.34, modal_snare = 1.0, reverb = 0.5 };
+            tom = tom with { modal_decay = 0.8 };
+            room = 0.12;
+        case 24, 25:
+            // Sines that fall, and noise
+            kick = skin(0.6, 0.15, 30) with { modal_damping = 1.0, modal_pitch_time = 0.03, volume = 1.4 };
+            snare = mix(sine(0.5), sine(0.35, 7), audio.osc(.Noise, 0.5, 48)) with { attack = 0.001, decay = 0.28, sustain = 0.0, release = 0.1, volume = 3.4 };
+            hat = hiss(0.07, 0.03, 8000, .HighPass);
+            open_hat = hiss(0.5, 0.1, 7500, .HighPass);
+            tom = skin(0.5, 0.15, 12) with { modal_damping = 1.0, volume = 1.5 };
+            kick_pitch = 33;
+            snare_pitch = 55;
+            if (number == 24) {
+                kick = kick with { drive = 0.2, modal_decay = 0.35 };
+                snare = snare with { drive = 0.15, volume = 2.0 };
+            }
+        case 40:
+            kick = kick with { modal_hardness = 0.35, drive = 0.0, volume = 1.4 };
+            snare = hiss(0.35, 0.2, 3200, .BandPass, 0.05) with { attack = 0.012, volume = 4.5 };
+            hat = hat with { cymbal_shimmer = 0.9 };
+    }
+
+    Drum[] all = [
+        Drum{27, "High Q", skin(0.09, 0.6, 30), 84, 0},
+        Drum{28, "Slap", hiss(0.06, 0.03, 1900), 60, 0},
+        Drum{29, "Scratch Push", hiss(0.13, 0.03, 1500, .BandPass, 0.7) with { filter_env = 1800.0, filter_decay = 0.1 }, 60, 0},
+        Drum{30, "Scratch Pull", hiss(0.15, 0.03, 2600, .BandPass, 0.7) with { filter_env = -1500.0, filter_decay = 0.12 }, 60, 0},
+        Drum{31, "Sticks", audio.modal_woodblock(), 86, 0},
+        Drum{32, "Square Click", env(mix(square(0.6)), 0.001, 0.03, 0, 0.01), 84, 0},
+        Drum{33, "Metronome Click", audio.modal_woodblock() with { modal_decay = 0.06 }, 90, 0},
+        Drum{34, "Metronome Bell", bell(0.6, 2.7, 0.2, 0.2), 96, 0},
+        Drum{35, "Bass Drum 2", kick with { modal_hardness = kick.modal_hardness * 0.7 }, kick_pitch - 2, 0},
+        Drum{36, "Bass Drum 1", kick, kick_pitch, 0},
+        Drum{37, "Side Stick", audio.modal_woodblock() with { modal_decay = 0.05 }, 74, 0},
+        Drum{38, "Snare", snare, snare_pitch, 0},
+        Drum{39, "Hand Clap", clap, 60, 0},
+        Drum{40, "Snare 2", snare, snare_pitch + 3, 0},
+        Drum{41, "Low Floor Tom", at(tom, 0.35), 41, 0},
+        Drum{42, "Closed Hi-Hat", at(hat, -0.25), 60, 1},
+        Drum{43, "High Floor Tom", at(tom, 0.25), 44, 0},
+        Drum{44, "Pedal Hi-Hat", at(hat, -0.25), 58, 1},
+        Drum{45, "Low Tom", at(tom, 0.12), 47, 0},
+        Drum{46, "Open Hi-Hat", at(open_hat, -0.25), 60, 1},
+        Drum{47, "Low-Mid Tom", at(tom, 0), 50, 0},
+        Drum{48, "Hi-Mid Tom", at(tom, -0.12), 53, 0},
+        Drum{49, "Crash 1", at(audio.cymbal_crash(), -0.4), 60, 0},
+        Drum{50, "High Tom", at(tom, -0.25), 56, 0},
+        Drum{51, "Ride 1", at(audio.cymbal_ride(), 0.4), 60, 0},
+        Drum{52, "China", at(audio.cymbal_crash() with { cymbal_decay = 1.1, cymbal_shimmer = 0.85, cymbal_tone = 0.35 }, 0.45), 56, 0},
+        Drum{53, "Ride Bell", at(audio.modal_instrument(.Plate, 0.9, 0.95, 0.2), 0.4), 86, 0},
+        Drum{54, "Tambourine", at(audio.phisem_tambourine(), 0.3), 60, 0},
+        Drum{55, "Splash", at(audio.cymbal_crash() with { cymbal_decay = 0.6, cymbal_tone = 0.8 }, -0.3), 64, 0},
+        Drum{56, "Cowbell", at(audio.modal_cowbell(), 0.2), 73, 0},
+        Drum{57, "Crash 2", at(audio.cymbal_crash() with { cymbal_tone = 0.5 }, 0.4), 57, 0},
+        Drum{58, "Vibraslap", at(audio.particle_instrument(.Cabasa, 0.7, 0.25, 0.95), -0.3), 60, 0},
+        Drum{59, "Ride 2", at(audio.cymbal_ride() with { cymbal_tone = 0.45 }, -0.4), 57, 0},
+        Drum{60, "High Bongo", at(audio.modal_conga() with { modal_decay = 0.2 }, 0.3), 69, 0},
+        Drum{61, "Low Bongo", at(audio.modal_conga() with { modal_decay = 0.24 }, 0.3), 63, 0},
+        Drum{62, "Mute High Conga", at(audio.modal_conga() with { modal_decay = 0.09 }, -0.3), 60, 0},
+        Drum{63, "Open High Conga", at(audio.modal_conga(), -0.3), 58, 0},
+        Drum{64, "Low Conga", at(audio.modal_conga(), -0.3), 53, 0},
+        Drum{65, "High Timbale", at(audio.modal_conga() with { modal_hardness = 0.95, modal_decay = 0.4 }, 0.35), 67, 0},
+        Drum{66, "Low Timbale", at(audio.modal_conga() with { modal_hardness = 0.95, modal_decay = 0.45 }, 0.35), 61, 0},
+        Drum{67, "High Agogo", at(audio.modal_cowbell(), -0.4), 86, 0},
+        Drum{68, "Low Agogo", at(audio.modal_cowbell(), -0.4), 80, 0},
+        Drum{69, "Cabasa", at(audio.phisem_cabasa(), -0.35), 60, 0},
+        Drum{70, "Maracas", at(audio.phisem_maraca(), -0.4), 60, 0},
+        Drum{71, "Short Whistle", at(whistle(0.12), 0.35), 95, 2},
+        Drum{72, "Long Whistle", at(whistle(0.45), 0.35), 95, 2},
+        Drum{73, "Short Guiro", at(audio.particle_instrument(.Cabasa, 0.1, 0.5, 0.9), 0.35), 60, 3},
+        Drum{74, "Long Guiro", at(audio.particle_instrument(.Cabasa, 0.35, 0.4, 0.9), 0.35), 60, 3},
+        Drum{75, "Claves", at(audio.modal_woodblock(), 0.3), 93, 0},
+        Drum{76, "High Woodblock", at(audio.modal_woodblock(), 0.4), 84, 0},
+        Drum{77, "Low Woodblock", at(audio.modal_woodblock(), 0.4), 77, 0},
+        Drum{78, "Mute Cuica", at(cuica(0.12), -0.35), 72, 4},
+        Drum{79, "Open Cuica", at(cuica(0.35), -0.35), 65, 4},
+        Drum{80, "Mute Triangle", at(bell(0.12, 2.76, 0.4, 0.1), -0.4), 98, 5},
+        Drum{81, "Open Triangle", at(bell(1.8, 2.76, 0.4, 1.2), -0.4), 98, 5},
+        Drum{82, "Shaker", at(audio.phisem_maraca() with { particle_brightness = 0.9 }, 0.3), 64, 0},
+        Drum{83, "Jingle Bell", at(audio.phisem_tambourine() with { particle_decay = 0.5 }, 0.3), 67, 0},
+        Drum{84, "Bell Tree", at(audio.phisem_chimes(), -0.2), 84, 0},
+        Drum{85, "Castanets", at(audio.modal_woodblock() with { modal_decay = 0.05 }, 0.2), 88, 0},
+        Drum{86, "Mute Surdo", skin(0.18, 0.35, 5), 40, 6},
+        Drum{87, "Open Surdo", skin(0.7, 0.35, 5), 40, 6},
+    ];
+    for (int i, Drum d : all) {
+        all[i].sound = d.sound with { volume = d.sound.volume * DRUM_LEVELS[i], reverb = max(d.sound.reverb, room) };
+    }
+    if (number == 48) {
+        for (int k : 41..54) all[k - 27] = Drum{k, "Timpani", program(47), k, 0};
+    }
+    return all;
+}
+
+audio.Instrument whistle(float seconds) {
+    return vibrato(env(mix(sine(0.8), sine(0.3, 1), audio.osc(.Noise, 0.12, 36)), 0.008, seconds, 0.0, 0.03), 22.0, 0.5) with { exponential = false };
+}
+
+audio.Instrument cuica(float seconds) {
+    return filter(env(mix(harmonics([1.0, 0.5, 0.35, 0.2])), 0.02, seconds, 0, 0.05), 1200, 1400, seconds, 0.3);
+}
+
+// --- Loudness -------------------------------------------------------------------------------
+
+// What brings each program to the same loudness, measured on a note of its range
+const float[] LEVELS = [
+    0.90, 0.93, 1.17, 1.26, 0.65, 0.47, 1.45, 4.13,
+    0.75, 0.37, 0.78, 0.29, 0.39, 0.86, 0.41, 1.67,
+    0.53, 0.72, 0.28, 0.62, 0.83, 0.81, 0.70, 0.89,
+    1.43, 1.84, 1.51, 1.87, 2.10, 1.06, 0.42, 0.74,
+    1.70, 1.38, 1.46, 2.21, 1.87, 1.03, 2.97, 1.69,
+    0.60, 0.79, 1.01, 1.56, 0.45, 2.13, 1.34, 0.31,
+    0.40, 0.46, 0.44, 0.50, 0.66, 0.82, 0.80, 1.71,
+    0.21, 0.27, 0.51, 0.45, 0.35, 0.80, 0.71, 0.87,
+    0.30, 0.32, 0.32, 0.34, 0.38, 0.71, 0.75, 0.30,
+    0.37, 0.37, 0.33, 0.43, 0.33, 0.38, 0.33, 0.33,
+    0.42, 0.63, 0.45, 0.46, 0.32, 0.69, 0.68, 0.71,
+    0.56, 0.47, 0.70, 0.71, 0.44, 0.40, 0.84, 0.41,
+    0.54, 0.88, 0.60, 1.15, 0.61, 0.53, 0.59, 0.66,
+    2.02, 2.26, 2.49, 1.46, 0.84, 0.65, 0.69, 0.51,
+    0.76, 0.91, 0.73, 1.45, 0.41, 0.56, 2.11, 0.23,
+    0.82, 0.46, 1.31, 0.37, 0.27, 1.12, 0.56, 1.40,
+];
+
+// And each drum, from key 27 on, to its place in the kit
+const float[] DRUM_LEVELS = [
+    2.27, 3.22, 1.06, 1.18, 0.83, 1.79, 0.86, 0.49,
+    1.00, 1.14, 1.61, 0.73, 4.23, 0.75, 0.70, 1.32,
+    0.71, 0.83, 0.73, 0.45, 0.83, 0.80, 0.49, 0.81,
+    0.46, 0.51, 0.38, 0.61, 0.58, 0.64, 0.50, 0.38,
+    0.48, 0.86, 0.78, 1.04, 0.80, 0.74, 1.08, 0.80,
+    0.49, 0.52, 0.69, 0.92, 0.51, 0.30, 0.68, 0.49,
+    0.78, 1.01, 0.92, 1.79, 1.49, 0.99, 0.34, 0.88,
+    0.41, 0.31, 1.39, 0.86, 0.57,
+];

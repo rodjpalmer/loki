@@ -82,6 +82,9 @@ Timbre :: struct {
 	vibrato_rate:   f32,
 	vibrato_depth:  f32,
 	drive:          f32, // 0..1 analog saturation/distortion
+	exponential:    bool, // decay and release fall fast at first, as those of a string do
+	decay_track:    f32,  // 0..1: how much sooner high notes die away (1: twice as soon each octave)
+	velocity_filter: f32, // octaves the cutoff rises from the softest note to the loudest
 	reverb:         f32, // 0..1 reverb send
 	volume:         f32, // 0..1
 	pan:            f32, // -1..1
@@ -376,6 +379,18 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	v.target = note
 	v.slide_rate = 0
 	v.velocity = clamp(velocity, 0, 1)
+	if timbre.decay_track > 0 {
+		k := math.pow(2, (60 - note) / 12 * timbre.decay_track)
+		v.timbre.decay *= k
+		if timbre.filter_decay > 0 do v.timbre.filter_decay *= k
+		for &op in v.timbre.fm_ops do op.decay *= k
+	}
+	if timbre.velocity_filter != 0 {
+		// A note of the usual velocity, 0.8, is as the instrument says
+		k := math.pow(2, (v.velocity - 0.8) * timbre.velocity_filter)
+		v.timbre.cutoff *= k
+		v.timbre.filter_env *= k
+	}
 	v.stage = .Attack
 	v.f_stage = .Attack
 	v.fresh = true
@@ -459,13 +474,13 @@ voice_release :: proc(v: ^Synth_Voice) {
 		for k in 0 ..< 4 {
 			if v.fm_stage[k] != .Off && v.fm_stage[k] != .Release {
 				v.fm_stage[k] = .Release
-				v.fm_rel_step[k] = v.fm_level[k] / (max(v.timbre.fm_ops[k].release, 0.002) * RATE)
+				v.fm_rel_step[k] = release_rate(&v.timbre, v.fm_level[k], v.timbre.fm_ops[k].release)
 			}
 		}
 		if v.f_stage != .Off && v.f_stage != .Release {
 			v.f_stage = .Release
 			frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
-			v.f_rel_step = v.f_level / (max(frel, 0.002) * RATE)
+			v.f_rel_step = release_rate(&v.timbre, v.f_level, frel)
 		}
 		return
 	}
@@ -487,11 +502,11 @@ voice_release :: proc(v: ^Synth_Voice) {
 	}
 	if v.stage == .Off || v.stage == .Release do return
 	v.stage = .Release
-	v.release_step = v.level / (max(v.timbre.release, 0.002) * RATE)
+	v.release_step = release_rate(&v.timbre, v.level, v.timbre.release)
 	if v.f_stage != .Off && v.f_stage != .Release {
 		v.f_stage = .Release
 		frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
-		v.f_rel_step = v.f_level / (max(frel, 0.002) * RATE)
+		v.f_rel_step = release_rate(&v.timbre, v.f_level, frel)
 	}
 }
 
@@ -547,8 +562,18 @@ osc_sample :: proc(o: ^Osc_Spec, phase: ^f32, nreg: ^u32, nout: ^f32, base_pitch
 	return x * o.level
 }
 
+// An exponential decay is at 1% after the time given, and over at 0.05%
+@(private) EXP_FALL :: 4.6
+@(private) EXP_END  :: 0.0005
+
+// What step_adsr takes away each sample: of a line, or a share of what is left
 @(private)
-step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32) {
+release_rate :: proc(t: ^Timbre, level, secs: f32) -> f32 {
+	return (EXP_FALL if t.exponential else level) / (max(secs, 0.002) * RATE)
+}
+
+@(private)
+step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32, exponential := false) {
 	switch stage^ {
 	case .Attack:
 		level^ += 1.0 / (max(atk, 0.001) * RATE)
@@ -557,16 +582,22 @@ step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32)
 			stage^ = .Decay
 		}
 	case .Decay:
-		level^ -= (1 - sus) / (max(dec, 0.001) * RATE)
-		if level^ <= sus {
+		end := sus
+		if exponential {
+			level^ -= (level^ - sus) * EXP_FALL / (max(dec, 0.001) * RATE)
+			end += EXP_END
+		} else {
+			level^ -= (1 - sus) / (max(dec, 0.001) * RATE)
+		}
+		if level^ <= end {
 			level^ = sus
 			stage^ = Stage.Sustain if sus > 0 else Stage.Off
 		}
 	case .Sustain:
 		level^ = sus
 	case .Release:
-		level^ -= rel_step
-		if level^ <= 0 {
+		level^ -= rel_step * level^ if exponential else rel_step
+		if level^ <= (EXP_END if exponential else 0) {
 			level^ = 0
 			stage^ = .Off
 		}
@@ -667,7 +698,7 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 			}
 		}
 		if gain_sum > 1.0 do x /= math.sqrt(gain_sum)
-		step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+		step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
 		if v.stage == .Off {
 			v.active = false
 			return 0, 0, 0
@@ -744,7 +775,7 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 		fatk := t.filter_attack if t.filter_attack > 0 else t.attack
 		fdec := t.filter_decay if t.filter_decay > 0 else t.decay
 		fsus := t.filter_sustain if t.filter_sustain >= 0 else t.sustain
-		step_adsr(&v.f_stage, &v.f_level, v.f_rel_step, fatk, fdec, fsus)
+		step_adsr(&v.f_stage, &v.f_level, v.f_rel_step, fatk, fdec, fsus, t.exponential)
 	}
 
 	// Analog resonant filter (cutoff + filter envelope + keyboard tracking)

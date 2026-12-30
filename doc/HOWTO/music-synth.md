@@ -400,7 +400,22 @@ In a game, call `play_song` once with `true` to repeat it. It plays on by itself
 
 ## Playing a MIDI File
 
-A file says which program each channel plays, and which keys of channel 9 are drums. You say how those sound, with `define` and `define_drum`. A program that you don't define plays the instrument that its track has:
+[`std:audio/gm`](../API/std/audio.md#stdaudiogm) has all the instruments and drums that a file may ask for:
+
+```c
+import "loki:audio";
+import "std:audio/gm";
+
+void! main() {
+    audio.MidiClip song = try audio.load_midi("song.mid");
+    int player = gm.play(song);
+    while (audio.midi_playing(player)) sleep(100);
+}
+```
+
+To change one, define it again after `gm.init()`: `audio.define(0, gm.program(4) with { reverb = 0.6 });`.
+
+You can also do without the module. A file says which program each channel plays, and which keys of channel 9 are drums. You say how those sound, with `define` and `define_drum`. A program that you don't define plays the instrument that its track has:
 
 ```c
 import "loki:audio";

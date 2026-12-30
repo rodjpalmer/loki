@@ -200,6 +200,11 @@ class Instrument {
     float   filter_sustain;   // < 0: inherit amp sustain
     float   filter_release;   // 0: inherit amp release
     float   key_track;        // 0..1 keyboard tracking around C4
+    float   velocity_filter;  // octaves that the cutoff rises from the softest note to the loudest
+
+    // How notes die away (amp, filter and FM envelopes)
+    bool    exponential;      // fast at first, as a string or a bar does; false: in a straight line
+    float   decay_track;      // 0..1: how much sooner high notes die away (1: twice as soon each octave)
 
     // Mix, expression, FX
     float   volume;           // 0..1 (0: 1)
@@ -2851,6 +2856,7 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 	algo_v, _ := loki.struct_field(v, "fm_algorithm")
 	fm, _ := loki.struct_field(v, "filter_mode")
 	mono_v, _ := loki.struct_field(v, "mono")
+	exp_v, _ := loki.struct_field(v, "exponential")
 	t := Timbre{
 		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(max(Synth_Mode)))),
 		fm_algorithm   = int(clamp(loki.as_int(algo_v), 0, 7)),
@@ -2867,6 +2873,9 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		filter_sustain = f(v, "filter_sustain"),
 		filter_release = max(f(v, "filter_release"), 0),
 		key_track      = clamp(f(v, "key_track"), 0, 1),
+		velocity_filter = clamp(f(v, "velocity_filter"), -8, 8),
+		exponential    = loki.as_bool(exp_v),
+		decay_track    = clamp(f(v, "decay_track"), 0, 1),
 		volume         = f(v, "volume"),
 		pan            = clamp(f(v, "pan"), -1, 1),
 		vibrato_rate   = max(f(v, "vibrato_rate"), 0),

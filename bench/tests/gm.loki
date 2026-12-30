@@ -1,0 +1,123 @@
+// std:audio/gm, rendered offline: every program and drum sounds, as loud as it should, and in tune.
+import "loki:audio";
+import "std:audio/gm";
+
+void setup() {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.stop_all();
+    audio.render_offline(2400);
+}
+
+// The left side of the first notes of a clip, which then stops
+float[] hear(audio.MidiClip c, int frames) {
+    int p = gm.play(c);
+    float[] b = audio.render_offline(frames);
+    audio.stop_midi(p);
+    audio.free_midi(c);
+    float[] x;
+    for (int i = 0; i < b.len; i += 2) {
+        assert(b[i] == b[i] && abs(b[i]) < 0.95, "too loud, or no number");
+        x.push(b[i]);
+    }
+    return x;
+}
+
+float[] note(int program, int key, int frames) {
+    audio.MidiClip c = audio.midi_new(480, 60);
+    audio.midi_add_program(c, 0, program, 0);
+    audio.midi_add_note(c, 0, key, 0, 2, 0.8);
+    float[] x = hear(c, frames);
+    audio.stop_all();
+    audio.render_offline(1000);
+    return x;
+}
+
+float rms(float[] x) {
+    float s = 0;
+    for (float a : x) s += a * a;
+    return sqrt(s / float(x.len));
+}
+
+// How alike x is to itself, `lag` samples later: 1 is the same
+float alike(float[] x, float lag) {
+    int whole = int(floor(lag));
+    float part = lag - float(whole);
+    float ab = 0; float aa = 0; float bb = 0;
+    for (int i = 2400; i + whole + 1 < x.len; i++) {
+        float b = x[i + whole] * (1.0 - part) + x[i + whole + 1] * part;
+        ab += x[i] * b; aa += x[i] * x[i]; bb += b * b;
+    }
+    return ab / max(sqrt(aa * bb), 0.000000001);
+}
+
+test "names" {
+    assert(gm.NAMES.len == 128 && gm.FAMILIES.len == 16 && gm.LEVELS.len == 128);
+    assert(gm.name(0) == "Acoustic Grand Piano" && gm.name(73) == "Flute" && gm.name(127) == "Gunshot");
+    assert(gm.drum_name(36) == "Bass Drum 1" && gm.drum_name(82) == "Shaker" && gm.drum_name(10) == "");
+}
+
+test "every program sounds, and none is far louder than another" {
+    setup();
+    for (int p : 0..128) {
+        bool low = gm.Family(p / 8) == .Bass;
+        float l = rms(note(p, low ? 40 : 60, 14400));
+        assert(l > 0.004 && l < 0.16, format("{} {}: {}", p, gm.name(p), l));
+    }
+}
+
+test "they are in tune" {
+    setup();
+    for (int p : 0..112) {
+        if (p == 47 || p == 96 || p == 101 || p == 44) continue;     // a skin, clangs, and two that shake
+        int key = gm.Family(p / 8) == .Bass ? 43 : 60;
+        float lag = 48000.0 / (440.0 * pow(2.0, (float(key) - 69.0) / 12.0)) * 4.0;    // four periods
+        float[] x = note(p, key, 9600);
+        float right = alike(x, lag);
+        float off = max(alike(x, lag * 1.03), alike(x, lag * 0.97));                  // half a semitone
+        assert(right > off, format("{} {}: {:.3f} against {:.3f}", p, gm.name(p), right, off));
+    }
+}
+
+test "the kits are whole" {
+    assert(gm.KITS.len == gm.KIT_NAMES.len);
+    for (int k : gm.KITS) {
+        gm.Drum[] all = gm.kit(k);
+        assert(all.len == 61);
+        for (int i, gm.Drum d : all) assert(d.key == 27 + i && d.pitch > 0 && d.name != "");
+    }
+}
+
+test "every drum sounds" {
+    setup();
+    for (int k : gm.KITS) {
+        for (int key : 27..88) {
+            if (k != 0 && (key < 35 || key > 53)) continue;      // the rest is that of kit 0
+            audio.MidiClip c = audio.midi_new(480, 60);
+            audio.midi_add_program(c, 9, k, 0);
+            audio.midi_add_note(c, 9, key, 0, 0.05, 0.8);
+            float l = rms(hear(c, 4800));
+            assert(l > 0.001 && l < 0.3, format("kit {} key {}: {}", k, key, l));
+            audio.stop_all();
+            audio.render_offline(24000);          // a surdo rings on
+        }
+    }
+}
+
+test "a channel that names no program is a piano, whatever played before" {
+    setup();
+    audio.MidiClip c = audio.midi_new(480, 60);
+    audio.midi_add_program(c, 0, 19, 0);
+    audio.midi_add_note(c, 0, 60, 0, 1);
+    hear(c, 4800);
+    audio.stop_all();
+    audio.render_offline(48000);
+    audio.MidiClip d = audio.midi_new(480, 60);
+    audio.midi_add_note(d, 0, 60, 0, 4);
+    int p = gm.play(d);
+    float early = rms(audio.render_offline(9600));
+    audio.render_offline(96000);
+    assert(rms(audio.render_offline(9600)) < early * 0.5, "it dies away, as an organ wouldn't");
+    audio.stop_midi(p);
+}

@@ -7,6 +7,7 @@ Audio helper modules written in Loki, in [`std/audio`](../../../std/audio). See 
 | [`std:audio/mixer`](#stdaudiomixer) | buses for music, ambience, effects, loud things and menus, and tracks with fixed numbers |
 | [`std:audio/sfx`](#stdaudiosfx) | arcade sounds in one call: jump, laser, coin, explosion... |
 | [`std:audio/score`](#stdaudioscore) | music written as text, for `loki:audio` |
+| [`std:audio/gm`](#stdaudiogm) | the 128 instruments and the drum kits of General MIDI, for `.mid` files |
 
 ## `std:audio/mixer`
 
@@ -96,3 +97,24 @@ A **pattern** has one character for each step: `X` loud, `x` normal, `o` soft, a
 | `void roll(audio.MidiClip clip, int channel, int note, float at, float beats, float loud = 0.85)` | quarters, then eighths, then sixteenths, louder and louder |
 | `bool plays(string plan, int bar, int bars = 4)` | whether a part plays in this bar, with `bars` bars to a character; the plan goes round |
 | `float loudness(string pattern, int step)` | `0..1`; the pattern goes round |
+
+## `std:audio/gm`
+
+```c
+import "loki:audio";
+import "std:audio/gm";
+```
+
+The instruments of General MIDI, so that any `.mid` file plays as it is meant to. They are recipes for the engines of `loki:audio`, without samples. `examples/gm` is a board to hear each of them. How to use it: [HOWTO — playing a MIDI file](../../HOWTO/music-synth.md#playing-a-midi-file).
+
+| Signature | Notes |
+|---|---|
+| `int play(audio.MidiClip clip, int first = 0, bool loop = false, float bpm = 0, float volume = 1, float fade_in = 0)` | plays a clip on the 16 tracks from `first` on, and returns the player of `audio.play_midi`. A channel that names no program is a piano |
+| `void init()` | fills `audio.define(0..127)` and `audio.define_drum`; `play` does it by itself. Afterwards you can define some of them anew |
+| `audio.Instrument program(int number)` | one of the 128, from 0, for `audio.set_instrument` or to change. All are about as loud |
+| `Drum[] kit(int number)` | the drums of a kit: `Drum { int key; string name; audio.Instrument sound; int pitch; int choke; }`, keys 27 to 87 |
+| `string name(int program)`, `drum_name(int key)` | `"Flute"`, `"Hand Clap"`; `""` for a key without a drum |
+| `NAMES`, `FAMILIES`, `Family` | the 128 names, the names of the 16 families, and an enum of these: `gm.Family(program / 8)` |
+| `KITS`, `KIT_NAMES` | the kits, by the program that picks them: `0` Standard, `8` Room, `16` Power, `24` Electronic, `25` Analog, `40` Brush, `48` Orchestra |
+
+Many channels at once add up. If a full song is too loud for `audio.master`, turn the clip down with `volume`.

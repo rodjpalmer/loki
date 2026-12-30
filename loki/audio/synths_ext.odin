@@ -251,7 +251,7 @@ pipe_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (sample: f3
 	p := &t.pipe
 
 	// Amp ADSR drives breath pressure smoothly
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
 	if v.stage == .Off {
 		pipe_release(s, &v.pipe_slot)
 		return 0, false
@@ -378,6 +378,10 @@ WT_Custom_Bank :: struct {
 
 @(private)
 wt_normalize_frame :: proc(frame: []f32) {
+	// Around 0: a constant part can't be heard, but takes up room and thumps
+	mean: f32
+	for x in frame do mean += x / f32(len(frame))
+	for &x in frame do x -= mean
 	peak: f32 = 1e-6
 	for x in frame do if abs(x) > peak do peak = abs(x)
 	inv := 0.95 / peak
@@ -640,7 +644,7 @@ wt_sample_bank :: #force_inline proc(s: ^Synth, wt: ^Wavetable_Spec, frame_pos, 
 wt_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out_r: f32, alive: bool) {
 	t := &v.timbre
 	wt := &t.wt
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
 	if v.stage == .Off do return 0, 0, false
 
 	// Morph frame position via base pos + envelope + LFO
@@ -858,7 +862,7 @@ gran_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out
 	t := &v.timbre
 	g := &t.gran
 
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain)
+	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
 	if v.stage == .Off {
 		gran_release(s, &v.gran_slot)
 		return 0, 0, false
