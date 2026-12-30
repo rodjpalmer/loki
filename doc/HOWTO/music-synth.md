@@ -364,6 +364,29 @@ void main() {
 }
 ```
 
+### A distorted guitar
+
+`drive` on its own is a fuzz: it flattens the attack and fizzes. A guitar needs the amplifier around it (`cabinet`) and an envelope behind it (`amp_env`), which gives the pick its bite back:
+
+```c
+import "loki:audio";
+
+void main() {
+    audio.Instrument lead = audio.string_instrument(0.9985, 0.2, 1.0, 0.11) with {   // picked near the bridge
+        drive = 0.85, cabinet = 1,
+        filter_mode = .LowPass12, cutoff = 2600, filter_env = 6500, filter_decay = 0.12, filter_sustain = 0,  // bright, then not
+        amp_env = true, attack = 0.001, hold = 0.006, decay = 0.09, sustain = 0.7, release = 0.07, exponential = true
+    };
+    audio.set_instrument(0, lead);
+    for (int key : [40, 47, 52]) audio.note(0, key, 0.9);
+    sleep(1500);
+    audio.release(0);
+    sleep(300);
+}
+```
+
+These are programs 29 and 30 of `std:audio/gm`. A lower `sustain` or a longer `hold` makes the attack harder, a higher `filter_env` brighter.
+
 ## A Song
 
 A song is made of patterns. A pattern is a list of rows, and a row has a cell for each channel, separated by `|`. In a cell, the note comes first and the instrument's number second. `.` leaves the channel alone, and `off` releases its note.

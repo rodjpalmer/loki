@@ -495,3 +495,76 @@ test "velocity_filter: soft notes are duller" {
     }
     assert(edge[0] < edge[1] * 0.85, format("{}", edge));
 }
+test "hold: full level before the decay" {
+    audio.Instrument it = plain() with { hold = 0.3, decay = 0.2, sustain = 0.0 };
+    assert(abs(later(it, 60, 0.25) / later(it, 60, 0.02) - 1.0) < 0.03);
+    assert(later(it, 60, 0.55) < 0.0001);
+}
+test "exponential: the attack rises fast at first, and arrives in time" {
+    float[] half;
+    for (bool curved : [false, true]) {
+        audio.Instrument it = plain() with { attack = 0.4, sustain = 1.0, exponential = curved };
+        half.push(later(it, 60, 0.175) / later(it, 60, 0.45));
+    }
+    assert(half[0] > 0.45 && half[0] < 0.55 && half[1] > 0.63 && half[1] < 0.75, format("{}", half));
+}
+test "a mono voice that is struck again goes on from its level, without a click" {
+    setup(plain() with { attack = 0.05, sustain = 1.0, release = 0.05, mono = true });
+    audio.note(0, 60, 0.8);
+    audio.render_offline(9600);
+    float full = moment();
+    audio.note(0, 60, 0.8);
+    assert(moment() > full * 0.95);
+}
+test "amp_env: strings, drums and FM swell and stop as it says" {
+    for (audio.Instrument it : [audio.ks_harp(), audio.modal_bell(), audio.cymbal_crash(), audio.fm_bell(), audio.phisem_maraca()]) {
+        audio.Instrument dry = it with { reverb = 0.0 };
+        audio.Instrument slow = dry with { amp_env = true, attack = 0.4, decay = 0.1, sustain = 1.0, release = 0.02 };
+        float a = later(slow, 60, 0.0); float b = later(dry, 60, 0.0);
+        assert(a < b * 0.2, format("it swells: {} {} {}", it.mode, a, b));
+        setup(slow);
+        audio.note(0, 60, 0.8);
+        audio.render_offline(24000);
+        audio.release(0);
+        audio.render_offline(4800);
+        assert(moment() < 0.00001, "it stops");
+        // Released before anything of it was heard: it still sounds
+        setup(dry with { amp_env = true, attack = 0.01, decay = 0.1, sustain = 1.0, release = 0.2 });
+        audio.note(0, 60, 0.8);
+        audio.release(0);
+        assert(moment() > 0.0005, "a short note is heard");
+    }
+}
+// How bright: the change from sample to sample against the level
+float edge(float[] x) {
+    float change = 0; float all = 0;
+    for (int i = 2; i < x.len; i += 2) { change += abs(x[i] - x[i - 2]); all += abs(x[i]); }
+    return change / max(all, 0.000001);
+}
+test "the filter of a string is released too" {
+    float[] bright;
+    for (float shut : [0.02, 5.0]) {
+        setup(audio.ks_harp() with { reverb = 0.0, ks_release_damp = 0.0, filter_mode = .LowPass12, cutoff = 150.0, filter_env = 9000.0,
+                                     filter_attack = 0.001, filter_sustain = 1.0, filter_release = shut });
+        audio.note(0, 57, 0.8);
+        audio.render_offline(2400);
+        audio.release(0);
+        audio.render_offline(2400);
+        bright.push(edge(audio.render_offline(4800)));
+    }
+    assert(bright[0] < bright[1] * 0.6, format("{}", bright));
+}
+test "cabinet: a driven string holds, and its volume leaves the tone alone" {
+    audio.Instrument it = audio.string_instrument(0.9985, 0.2, 1.0, 0.11) with { drive = 0.85, cabinet = 1.0, reverb = 0.0 };
+    audio.Instrument clean = it with { drive = 0.0, cabinet = 0.0 };
+    assert(later(it, 52, 1.0) / later(it, 52, 0.1) > 2.0 * later(clean, 52, 1.0) / later(clean, 52, 0.1), "it holds");
+    float[] tone;
+    for (float v : [0.2, 0.8]) {
+        // Not the string: no two plucks of it are the same
+        setup(audio.instrument(.Saw) with { cutoff = 0.0, sustain = 1.0, drive = 0.85, cabinet = 1.0, reverb = 0.0, volume = v });
+        audio.note(0, 52, 0.8);
+        audio.render_offline(4800);
+        tone.push(edge(audio.render_offline(9600)));
+    }
+    assert(abs(tone[0] / tone[1] - 1.0) < 0.1, format("{}", tone));
+}

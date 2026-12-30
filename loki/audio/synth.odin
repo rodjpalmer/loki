@@ -184,11 +184,13 @@ class Instrument {
     float   gran_pitch_jitter;    // 0..1 random per-grain semitone detune
     float   gran_spread;          // 0..1 random stereo pan spread per grain
 
-    // Amp ADSR (Analog, Motor, Air, Voice)
+    // Amp ADSR. FM, String, Modal, Particle and Cymbal die away by themselves: they need amp_env
     float   attack;           // seconds to full level
+    float   hold;             // seconds at full level before it falls
     float   decay;            // seconds from full to sustain
     float   sustain;          // 0..1
     float   release;          // seconds to silence after release
+    bool    amp_env;          // true: it shapes those five too, after the drive
 
     // Analog resonant filter + filter ADSR
     FilterMode filter_mode;   // LowPass24 (4-pole analog ladder), LowPass12, BandPass, HighPass
@@ -202,7 +204,7 @@ class Instrument {
     float   key_track;        // 0..1 keyboard tracking around C4
     float   velocity_filter;  // octaves that the cutoff rises from the softest note to the loudest
 
-    // How notes die away (amp, filter and FM envelopes)
+    // How notes start and die away (amp, filter and FM envelopes)
     bool    exponential;      // fast at first, as a string or a bar does; false: in a straight line
     float   decay_track;      // 0..1: how much sooner high notes die away (1: twice as soon each octave)
 
@@ -212,6 +214,7 @@ class Instrument {
     float   vibrato_rate;     // Hz
     float   vibrato_depth;    // semitones
     float   drive;            // analog distortion 0..1
+    float   cabinet;          // 0..1: the drive is that of a guitar amplifier, with its speaker (not in Wavetable, Granular)
     float   reverb;           // reverb send 0..1
     bool    mono;             // true: monophonic/legato; false: polyphonic
 }
@@ -1025,9 +1028,11 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "gran_pitch_jitter", t.gran.pitch_jitter)
 	set_f(v, "gran_spread", t.gran.spread)
 	set_f(v, "attack", t.attack)
+	set_f(v, "hold", t.hold)
 	set_f(v, "decay", t.decay)
 	set_f(v, "sustain", t.sustain)
 	set_f(v, "release", t.release)
+	loki.struct_set(v, "amp_env", loki.bool_value(t.amp_env))
 	loki.struct_set(v, "filter_mode", loki.int_value(i64(t.filter_mode)))
 	set_f(v, "cutoff", t.cutoff)
 	set_f(v, "resonance", t.resonance)
@@ -1037,11 +1042,15 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	set_f(v, "filter_sustain", t.filter_sustain)
 	set_f(v, "filter_release", t.filter_release)
 	set_f(v, "key_track", t.key_track)
+	set_f(v, "velocity_filter", t.velocity_filter)
+	loki.struct_set(v, "exponential", loki.bool_value(t.exponential))
+	set_f(v, "decay_track", t.decay_track)
 	set_f(v, "volume", t.volume)
 	set_f(v, "pan", t.pan)
 	set_f(v, "vibrato_rate", t.vibrato_rate)
 	set_f(v, "vibrato_depth", t.vibrato_depth)
 	set_f(v, "drive", t.drive)
+	set_f(v, "cabinet", t.cabinet)
 	set_f(v, "reverb", t.reverb)
 	loki.struct_set(v, "mono", loki.bool_value(t.mono))
 	return v
@@ -3090,10 +3099,13 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 	fm, _ := loki.struct_field(v, "filter_mode")
 	mono_v, _ := loki.struct_field(v, "mono")
 	exp_v, _ := loki.struct_field(v, "exponential")
+	env_v, _ := loki.struct_field(v, "amp_env")
 	t := Timbre{
 		mode           = Synth_Mode(clamp(loki.as_int(mode_v), 0, i64(max(Synth_Mode)))),
 		fm_algorithm   = int(clamp(loki.as_int(algo_v), 0, 7)),
 		attack         = max(f(v, "attack"), 0),
+		hold           = max(f(v, "hold"), 0),
+		amp_env        = loki.as_bool(env_v),
 		decay          = max(f(v, "decay"), 0),
 		sustain        = clamp(f(v, "sustain"), 0, 1),
 		release        = max(f(v, "release"), 0),
@@ -3114,6 +3126,7 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		vibrato_rate   = max(f(v, "vibrato_rate"), 0),
 		vibrato_depth  = f(v, "vibrato_depth"),
 		drive          = clamp(f(v, "drive"), 0, 1),
+		cabinet        = clamp(f(v, "cabinet"), 0, 1),
 		reverb         = clamp(f(v, "reverb"), 0, 1),
 		mono           = loki.as_bool(mono_v),
 	}

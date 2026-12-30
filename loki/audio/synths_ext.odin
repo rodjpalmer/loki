@@ -251,15 +251,15 @@ pipe_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (sample: f3
 	p := &t.pipe
 
 	// Amp ADSR drives breath pressure smoothly
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
-	if v.stage == .Off {
+	adsr_step(&v.amp, amp_adsr(t))
+	if v.amp.stage == .Off {
 		pipe_release(s, &v.pipe_slot)
 		return 0, false
 	}
 
 	freq := clamp(440.0 * math.pow(2.0, (pitch - 69.0) / 12.0), 30.0, RATE * 0.2)
 	noise := xorshift_f32(&st.noise_reg)
-	breath_env := v.level * (0.45 + 0.55 * v.velocity) * clamp(p.pressure, 0.1, 1.0)
+	breath_env := v.amp.level * (0.45 + 0.55 * v.velocity) * clamp(p.pressure, 0.1, 1.0)
 	breath_sig := breath_env * (1.0 + noise * clamp(p.breath, 0, 1) * 0.45)
 
 	if st.wait <= 0 {
@@ -334,7 +334,7 @@ pipe_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (sample: f3
 	dc := raw_out - st.dc_x + 0.996 * st.dc_y
 	st.dc_x = raw_out
 	st.dc_y = dc
-	return dc * LOUD[p.kind] * v.level * v.velocity, true
+	return dc * LOUD[p.kind] * v.amp.level * v.velocity, true
 }
 
 // --- 2. 2D Morphing Wavetable + Stereo Unison -------------------------------
@@ -644,11 +644,11 @@ wt_sample_bank :: #force_inline proc(s: ^Synth, wt: ^Wavetable_Spec, frame_pos, 
 wt_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out_r: f32, alive: bool) {
 	t := &v.timbre
 	wt := &t.wt
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
-	if v.stage == .Off do return 0, 0, false
+	adsr_step(&v.amp, amp_adsr(t))
+	if v.amp.stage == .Off do return 0, 0, false
 
 	// Morph frame position via base pos + envelope + LFO
-	fpos := wt.pos + wt.env_depth * v.level
+	fpos := wt.pos + wt.env_depth * v.amp.level
 	if wt.lfo_rate > 0 && wt.lfo_depth != 0 {
 		v.wt_lfo_phase += clamp(wt.lfo_rate, 0, 20.0) / RATE
 		if v.wt_lfo_phase >= 1.0 do v.wt_lfo_phase -= 1.0
@@ -683,7 +683,7 @@ wt_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out_r
 		acc_l += val * math.cos(ang)
 		acc_r += val * math.sin(ang)
 	}
-	gain := norm * v.level * v.velocity * 1.15
+	gain := norm * v.amp.level * v.velocity * 1.15
 	return acc_l * gain, acc_r * gain, true
 }
 
@@ -862,8 +862,8 @@ gran_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out
 	t := &v.timbre
 	g := &t.gran
 
-	step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
-	if v.stage == .Off {
+	adsr_step(&v.amp, amp_adsr(t))
+	if v.amp.stage == .Off {
 		gran_release(s, &v.gran_slot)
 		return 0, 0, false
 	}
@@ -917,6 +917,6 @@ gran_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, pitch: f32) -> (out_l, out
 	}
 
 	norm := 1.0 / math.sqrt(max(active_count, 1.0))
-	env := v.level * v.velocity * norm * 1.25
+	env := v.amp.level * v.velocity * norm * 1.25
 	return acc_l * env, acc_r * env, true
 }

@@ -121,3 +121,25 @@ test "a channel that names no program is a piano, whatever played before" {
     assert(rms(audio.render_offline(9600)) < early * 0.5, "it dies away, as an organ wouldn't");
     audio.stop_midi(p);
 }
+
+test "distorted guitars bite, then hold" {
+    setup();
+    for (int p : [29, 30]) {
+        for (int key : [40, 52, 64]) {
+            float[] x = note(p, key, 48000);
+            float[] pick = x[0:960];
+            float[] after = x[14400:19200];
+            assert(rms(pick) > rms(after) * 1.2, format("{} {}: the pick is louder", p, key));
+            assert(rms(x[43200:48000]) > rms(after) * 0.6, format("{} {}: it holds", p, key));
+            assert(edge(pick) > edge(after) * 1.3, format("{} {}: the pick is brighter: {} {}", p, key, edge(pick), edge(after)));
+        }
+    }
+}
+
+// How bright: the change from sample to sample against the level
+float edge(float[] x) {
+    float change = 0; float all = 0;
+    for (int i = 1; i < x.len; i++) { change += abs(x[i] - x[i - 1]); all += abs(x[i]); }
+    return change / max(all, 0.000001);
+}
+

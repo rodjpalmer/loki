@@ -665,6 +665,7 @@ drum_find :: proc(s: ^Synth, program, key: int) -> ^Drum {
 // True if a drum dies away by itself. Its note off is ignored then: files give drums any length.
 @(private="file")
 drum_decays :: proc(t: ^Timbre) -> bool {
+	if t.amp_env && t.sustain <= 0 do return true
 	#partial switch t.mode {
 	case .Modal, .Particle, .Cymbal, .String: return true
 	case .FM:

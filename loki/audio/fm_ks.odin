@@ -376,11 +376,11 @@ fm_wave_sample :: #force_inline proc(w: Wave, phase_rad: f32) -> f32 {
 @(private)
 fm_eval_op :: proc(v: ^Synth_Voice, idx: int, base_pitch: f32, mod_rad: f32) -> f32 {
 	op := &v.timbre.fm_ops[idx]
-	if op.wave == .Off || op.level <= 0 || v.fm_stage[idx] == .Off {
+	if op.wave == .Off || op.level <= 0 || v.fm_env[idx].stage == .Off {
 		return 0
 	}
-	step_adsr(&v.fm_stage[idx], &v.fm_level[idx], v.fm_rel_step[idx], op.attack, op.decay, op.sustain, v.timbre.exponential)
-	if v.fm_stage[idx] == .Off do return 0
+	adsr_step(&v.fm_env[idx], op_adsr(&v.timbre, idx))
+	if v.fm_env[idx].stage == .Off do return 0
 
 	ratio := op.ratio if op.ratio > 0 else 1.0
 	pitch := base_pitch + op.detune * 0.01
@@ -402,7 +402,7 @@ fm_eval_op :: proc(v: ^Synth_Voice, idx: int, base_pitch: f32, mod_rad: f32) -> 
 
 	vel_s := clamp(op.velocity_sens, 0, 1)
 	vel_gain := (1.0 - vel_s) + vel_s * v.velocity
-	return raw * v.fm_level[idx] * op.level * vel_gain
+	return raw * v.fm_env[idx].level * op.level * vel_gain
 }
 
 @(private)
@@ -466,7 +466,7 @@ fm_voice_render :: proc(v: ^Synth_Voice, pitch: f32) -> (sample: f32, alive: boo
 	masks := FM_CARRIER_MASK
 	mask := masks[algo]
 	for k in 0 ..< 4 {
-		if (mask & (1 << u8(k))) != 0 && v.fm_stage[k] != .Off {
+		if (mask & (1 << u8(k))) != 0 && v.fm_env[k].stage != .Off {
 			return sample, true
 		}
 	}

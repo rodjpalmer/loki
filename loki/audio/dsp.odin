@@ -65,9 +65,11 @@ Timbre :: struct {
 	gran:           Granular_Spec,
 	// Amp ADSR
 	attack:         f32,
+	hold:           f32, // seconds at full level before the decay
 	decay:          f32,
 	sustain:        f32,
 	release:        f32,
+	amp_env:        bool, // the amp ADSR also shapes FM, String, Modal, Particle and Cymbal
 	// Filter & Filter ADSR
 	filter_mode:    Filter_Mode,
 	cutoff:         f32, // Hz (0 = bypass)
@@ -82,7 +84,8 @@ Timbre :: struct {
 	vibrato_rate:   f32,
 	vibrato_depth:  f32,
 	drive:          f32, // 0..1 analog saturation/distortion
-	exponential:    bool, // decay and release fall fast at first, as those of a string do
+	cabinet:        f32, // 0..1 a guitar amplifier around the drive
+	exponential:    bool, // envelopes move fast at first, as a capacitor charges and a string dies away
 	decay_track:    f32,  // 0..1: how much sooner high notes die away (1: twice as soon each octave)
 	velocity_filter: f32, // octaves the cutoff rises from the softest note to the loudest
 	reverb:         f32, // 0..1 reverb send
@@ -91,7 +94,23 @@ Timbre :: struct {
 	mono:           bool, // true = monophonic/legato track voice; false = polyphonic
 }
 
-@(private) Stage :: enum u8 { Off, Attack, Decay, Sustain, Release }
+@(private) Stage :: enum u8 { Off, Attack, Hold, Decay, Sustain, Release }
+
+// What an envelope does. The amplifier, the filter and each FM operator have one.
+@(private)
+Adsr_Spec :: struct {
+	attack, hold, decay, sustain, release: f32, // seconds; sustain 0..1
+	exponential: bool,
+}
+
+// Where a voice is in it
+@(private)
+Adsr_State :: struct {
+	stage: Stage,
+	level: f32,
+	left:  f32, // samples of the hold still to come
+	fall:  f32, // what the release takes away each sample: of a line, or a share of what is left
+}
 
 @(private)
 Synth_Voice :: struct {
@@ -109,16 +128,12 @@ Synth_Voice :: struct {
 	sustained:    bool,   // held by MIDI CC64 sustain pedal
 
 	// Amp envelope
-	stage:        Stage,
-	level:        f32,
-	release_step: f32,
+	amp:          Adsr_State,
 	fresh:        bool,   // started, but nothing of it rendered yet
 	release_wait: bool,   // released while fresh: let go once the attack is over
 
 	// Filter envelope
-	f_stage:      Stage,
-	f_level:      f32,
-	f_rel_step:   f32,
+	filt:         Adsr_State,
 
 	// Pitch & modulation
 	note:         f32,
@@ -136,9 +151,7 @@ Synth_Voice :: struct {
 
 	// 4-operator FM states
 	fm_phase:     [4]f32,
-	fm_stage:     [4]Stage,
-	fm_level:     [4]f32,
-	fm_rel_step:  [4]f32,
+	fm_env:       [4]Adsr_State,
 	fm_fb1:       [4]f32,
 	fm_fb2:       [4]f32,
 
@@ -199,6 +212,11 @@ Synth_Voice :: struct {
 	ic1, ic2:     f32,
 	ladder_r:     [4]f32,
 	ic1_r, ic2_r: f32,
+
+	// The amplifier and its speaker (timbre.cabinet > 0)
+	amp_hp:       f32,
+	amp_in:       f32,
+	cab:          [5]Biquad,
 }
 
 @(private)
@@ -392,13 +410,11 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		v.timbre.cutoff *= k
 		v.timbre.filter_env *= k
 	}
-	v.stage = .Attack
-	v.f_stage = .Attack
+	adsr_trigger(&v.amp, reuse)
+	adsr_trigger(&v.filt, reuse)
 	v.fresh = true
 	v.release_wait = false
 	if !reuse {
-		v.level = 0
-		v.f_level = 0
 		v.phase = {0, 0, 0}
 		v.noise_reg = {1, 0x4001, 0x2A55}
 		v.noise_out = {1, 1, 1}
@@ -407,20 +423,19 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		v.ladder_r = {}
 		v.ic1_r, v.ic2_r = 0, 0
 	}
+	if timbre.cabinet > 0 do cabinet_start(v, reuse)
 	if timbre.mode == .FM {
 		for k in 0 ..< 4 {
 			op := &v.timbre.fm_ops[k]
 			if op.wave != .Off && op.level > 0 {
-				v.fm_stage[k] = .Attack
+				adsr_trigger(&v.fm_env[k], reuse)
 				if !reuse {
 					v.fm_phase[k] = 0
-					v.fm_level[k] = 0
 					v.fm_fb1[k] = 0
 					v.fm_fb2[k] = 0
 				}
 			} else {
-				v.fm_stage[k] = .Off
-				v.fm_level[k] = 0
+				v.fm_env[k] = {}
 			}
 		}
 	} else if timbre.mode == .String {
@@ -464,59 +479,43 @@ voice_end :: proc(s: ^Synth, v: ^Synth_Voice) {
 @(private)
 voice_release :: proc(v: ^Synth_Voice) {
 	if !v.active do return
+	t := &v.timbre
 	// `note(); release();` lands both on one tick. An envelope still at 0 has nothing
 	// to fade, so the note would be silent: let it reach its peak first.
-	if v.fresh && (v.timbre.mode == .Analog || v.timbre.mode == .FM || is_living(v.timbre.mode) ||
-		v.timbre.mode == .Pipe || v.timbre.mode == .Wavetable || v.timbre.mode == .Granular) {
+	if v.fresh && (t.mode == .FM || amp_shapes(t)) {
 		v.release_wait = true
 		return
 	}
-	if v.timbre.mode == .FM {
-		for k in 0 ..< 4 {
-			if v.fm_stage[k] != .Off && v.fm_stage[k] != .Release {
-				v.fm_stage[k] = .Release
-				v.fm_rel_step[k] = release_rate(&v.timbre, v.fm_level[k], v.timbre.fm_ops[k].release)
-			}
-		}
-		if v.f_stage != .Off && v.f_stage != .Release {
-			v.f_stage = .Release
-			frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
-			v.f_rel_step = release_rate(&v.timbre, v.f_level, frel)
-		}
-		return
-	}
-	if v.timbre.mode == .String {
-		v.ks_released = true
-		return
-	}
-	if v.timbre.mode == .Modal {
-		v.mod_released = true
-		return
-	}
-	if v.timbre.mode == .Particle {
-		v.part_released = true
-		return
-	}
-	if v.timbre.mode == .Cymbal {
-		v.cym_released = true
-		return
-	}
-	if v.stage == .Off || v.stage == .Release do return
-	v.stage = .Release
-	v.release_step = release_rate(&v.timbre, v.level, v.timbre.release)
-	if v.f_stage != .Off && v.f_stage != .Release {
-		v.f_stage = .Release
-		frel := v.timbre.filter_release if v.timbre.filter_release > 0 else v.timbre.release
-		v.f_rel_step = release_rate(&v.timbre, v.f_level, frel)
+	adsr_release(&v.filt, filter_adsr(t))
+	if amp_shapes(t) do adsr_release(&v.amp, amp_adsr(t))
+	#partial switch t.mode {
+	case .FM:       for &env, k in v.fm_env do adsr_release(&env, op_adsr(t, k))
+	case .String:   v.ks_released = true
+	case .Modal:    v.mod_released = true
+	case .Particle: v.part_released = true
+	case .Cymbal:   v.cym_released = true
 	}
 }
 
 @(private)
 in_attack :: proc(v: ^Synth_Voice) -> bool {
-	if v.timbre.mode != .FM do return v.stage == .Attack
-	for stage in v.fm_stage do if stage == .Attack do return true
+	if amp_shapes(&v.timbre) && v.amp.stage == .Attack do return true
+	if v.timbre.mode == .FM do for env in v.fm_env do if env.stage == .Attack do return true
 	return false
 }
+
+// The modes whose notes die away by themselves. There the amp ADSR has to be asked for (amp_env).
+@(private)
+dies_away :: proc(mode: Synth_Mode) -> bool {
+	#partial switch mode {
+	case .FM, .String, .Modal, .Particle, .Cymbal: return true
+	}
+	return false
+}
+
+// True if the amp ADSR shapes the notes of an instrument
+@(private)
+amp_shapes :: proc(t: ^Timbre) -> bool { return t.amp_env || !dies_away(t.mode) }
 
 @(private)
 osc_sample :: proc(o: ^Osc_Spec, phase: ^f32, nreg: ^u32, nout: ^f32, base_pitch: f32) -> f32 {
@@ -563,47 +562,127 @@ osc_sample :: proc(o: ^Osc_Spec, phase: ^f32, nreg: ^u32, nout: ^f32, base_pitch
 	return x * o.level
 }
 
+// --- Envelopes ---------------------------------------------------------------
+
 // An exponential decay is at 1% after the time given, and over at 0.05%
 @(private) EXP_FALL :: 4.6
 @(private) EXP_END  :: 0.0005
+// An exponential attack heads for more than full level, so that it arrives in the time given
+@(private) EXP_AIM  :: 1.25
+@(private) EXP_RISE :: 1.609438 // ln(EXP_AIM / (EXP_AIM - 1))
 
-// What step_adsr takes away each sample: of a line, or a share of what is left
 @(private)
-release_rate :: proc(t: ^Timbre, level, secs: f32) -> f32 {
-	return (EXP_FALL if t.exponential else level) / (max(secs, 0.002) * RATE)
+amp_adsr :: proc(t: ^Timbre) -> Adsr_Spec {
+	return {t.attack, t.hold, t.decay, t.sustain, t.release, t.exponential}
+}
+
+// What the filter's own envelope leaves open is that of the amplifier
+@(private)
+filter_adsr :: proc(t: ^Timbre) -> Adsr_Spec {
+	return {
+		t.filter_attack  if t.filter_attack > 0   else t.attack,
+		t.hold           if t.filter_decay <= 0   else 0,
+		t.filter_decay   if t.filter_decay > 0    else t.decay,
+		t.filter_sustain if t.filter_sustain >= 0 else t.sustain,
+		t.filter_release if t.filter_release > 0  else t.release,
+		t.exponential,
+	}
 }
 
 @(private)
-step_adsr :: proc(stage: ^Stage, level: ^f32, rel_step: f32, atk, dec, sus: f32, exponential := false) {
-	switch stage^ {
+op_adsr :: proc(t: ^Timbre, k: int) -> Adsr_Spec {
+	op := &t.fm_ops[k]
+	return {op.attack, 0, op.decay, op.sustain, op.release, t.exponential}
+}
+
+// Starts an envelope, from where it is if the voice goes on (`legato`), so without a click
+@(private)
+adsr_trigger :: proc(e: ^Adsr_State, legato: bool) {
+	e.stage = .Attack
+	if !legato do e.level = 0
+}
+
+@(private)
+adsr_release :: proc(e: ^Adsr_State, a: Adsr_Spec) {
+	if e.stage == .Off || e.stage == .Release do return
+	e.stage = .Release
+	e.fall = (EXP_FALL if a.exponential else e.level) / (max(a.release, 0.002) * RATE)
+}
+
+// One sample further; the new level
+@(private)
+adsr_step :: proc(e: ^Adsr_State, a: Adsr_Spec) -> f32 {
+	switch e.stage {
 	case .Attack:
-		level^ += 1.0 / (max(atk, 0.001) * RATE)
-		if level^ >= 1 {
-			level^ = 1
-			stage^ = .Decay
+		step := 1 / (max(a.attack, 0.001) * RATE)
+		e.level += (EXP_AIM - e.level) * EXP_RISE * step if a.exponential else step
+		if e.level >= 1 {
+			e.level = 1
+			e.left = a.hold * RATE
+			e.stage = .Hold if e.left >= 1 else .Decay
 		}
+	case .Hold:
+		e.left -= 1
+		if e.left < 1 do e.stage = .Decay
 	case .Decay:
-		end := sus
-		if exponential {
-			level^ -= (level^ - sus) * EXP_FALL / (max(dec, 0.001) * RATE)
+		end := a.sustain
+		if a.exponential {
+			e.level -= (e.level - a.sustain) * EXP_FALL / (max(a.decay, 0.001) * RATE)
 			end += EXP_END
 		} else {
-			level^ -= (1 - sus) / (max(dec, 0.001) * RATE)
+			e.level -= (1 - a.sustain) / (max(a.decay, 0.001) * RATE)
 		}
-		if level^ <= end {
-			level^ = sus
-			stage^ = Stage.Sustain if sus > 0 else Stage.Off
+		if e.level <= end {
+			e.level = a.sustain
+			e.stage = .Sustain if a.sustain > 0 else .Off
 		}
 	case .Sustain:
-		level^ = sus
+		e.level = a.sustain
 	case .Release:
-		level^ -= rel_step * level^ if exponential else rel_step
-		if level^ <= (EXP_END if exponential else 0) {
-			level^ = 0
-			stage^ = .Off
+		e.level -= e.fall * e.level if a.exponential else e.fall
+		if e.level <= (EXP_END if a.exponential else 0) {
+			e.level = 0
+			e.stage = .Off
 		}
 	case .Off:
 	}
+	return e.level
+}
+
+// --- The guitar amplifier ----------------------------------------------------
+
+// The speaker: no deep lows, a peak where a pick bites, and nothing of the fizz above
+@(private)
+cabinet_start :: proc(v: ^Synth_Voice, legato: bool) {
+	if !legato {
+		v.cab = {}
+		v.amp_hp, v.amp_in = 0, 0
+	}
+	biquad_highpass(&v.cab[0], 85, 0.75)
+	biquad_peaking(&v.cab[1], 130, 3, 1.0)
+	biquad_peaking(&v.cab[2], 2700, 6, 1.1)
+	biquad_lowpass(&v.cab[3], 5000, 0.54)
+	biquad_lowpass(&v.cab[4], 5000, 1.31)
+}
+
+// The drive between a preamplifier that thins the lows, so that they don't blur the rest, and
+// the speaker. It has the gain to hold a dying string up. The drive runs at four times the rate: its overtones would fold back otherwise.
+@(private)
+amplifier :: proc(v: ^Synth_Voice, x, drive, mix: f32) -> f32 {
+	v.amp_hp += (x - v.amp_hp) * (2 * math.PI * 220 / f32(RATE))
+	tight := (x - v.amp_hp * 0.8) * (1 + 40 * drive * drive) // a string is soon far softer than its pick
+	y := tight
+	if drive > 0 {
+		step := (tight - v.amp_in) * 0.25
+		y = 0
+		// shape(), with what stays the same worked out once
+		g, bias, middle, scale := shape_terms(drive)
+		for k in 1 ..= 4 do y += math.tanh((v.amp_in + step * f32(k) + bias) * g)
+		y = (y * 0.25 - middle) * scale
+	}
+	v.amp_in = tight
+	for &b in v.cab do y = biquad_step(&b, y, 0)
+	return x + (y - x) * mix
 }
 
 // Applies the voice's resonant ladder or SVF filter to one channel.
@@ -655,7 +734,7 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 		v.release_wait = false
 		voice_release(v)
 	}
-	if t.mode == .Analog && v.stage == .Off {
+	if t.mode == .Analog && v.amp.stage == .Off {
 		v.active = false
 		return 0, 0, 0
 	}
@@ -699,8 +778,8 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 			}
 		}
 		if gain_sum > 1.0 do x /= math.sqrt(gain_sum)
-		step_adsr(&v.stage, &v.level, v.release_step, t.attack, t.decay, t.sustain, t.exponential)
-		if v.stage == .Off {
+		adsr_step(&v.amp, amp_adsr(t))
+		if v.amp.stage == .Off {
 			v.active = false
 			return 0, 0, 0
 		}
@@ -772,12 +851,7 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 	}
 
 	// Filter ADSR (only stepped if filter_env is active)
-	if t.filter_env != 0 {
-		fatk := t.filter_attack if t.filter_attack > 0 else t.attack
-		fdec := t.filter_decay if t.filter_decay > 0 else t.decay
-		fsus := t.filter_sustain if t.filter_sustain >= 0 else t.sustain
-		step_adsr(&v.f_stage, &v.f_level, v.f_rel_step, fatk, fdec, fsus, t.exponential)
-	}
+	if t.filter_env != 0 do adsr_step(&v.filt, filter_adsr(t))
 
 	// Analog resonant filter (cutoff + filter envelope + keyboard tracking)
 	base_cut := tr.cutoff_override if tr.cutoff_override >= 0 else t.cutoff
@@ -788,7 +862,7 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 	}
 	res += mc.reso
 	if base_cut > 0 {
-		fc := base_cut + t.filter_env * v.f_level
+		fc := base_cut + t.filter_env * v.filt.level
 		if t.key_track > 0 {
 			fc *= math.pow(2.0, (pitch - 60.0) / 12.0 * t.key_track)
 		}
@@ -827,14 +901,29 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 	}
 
 	// Apply envelope/velocity/volume (non-Analog modes bake envelope & velocity into x)
-	if t.mode == .Analog {
-		x *= v.level * v.velocity * t.volume * 0.5
-	} else {
-		x *= t.volume * 0.55
-	}
+	gain: f32 = 0.55
+	if t.mode == .Analog do gain = v.amp.level * v.velocity * 0.5
 
 	// Voice-level timbre distortion (track-level tr.drive runs on the track stereo bus)
-	if tr.drive < 0 && t.drive > 0 do x = shape(x, t.drive)
+	drive := t.drive if tr.drive < 0 else 0
+	if t.cabinet > 0 {
+		// The volume is a knob behind the amplifier: it doesn't change the tone
+		x = amplifier(v, x * gain, drive, t.cabinet) * t.volume
+		// The drive levels soft and hard notes: some of the difference has to come back
+		if drive > 0 do x *= 0.35 + 0.65 * v.velocity
+	} else {
+		x *= gain * t.volume
+		if drive > 0 do x = shape(x, drive)
+	}
+
+	// Behind the drive, which would flatten it: this is what gives a distorted string its attack
+	if t.amp_env && dies_away(t.mode) {
+		x *= adsr_step(&v.amp, amp_adsr(t))
+		if v.amp.stage == .Off {
+			voice_end(s, v)
+			return 0, 0, 0
+		}
+	}
 
 	return x * math.cos(angle), x * math.sin(angle), x
 }
@@ -842,10 +931,16 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 // Asymmetric warm analog waveshaping distortion (adds subtle 2nd + 3rd harmonics).
 @(private)
 shape :: proc(x, drive: f32) -> f32 {
+	g, bias, middle, scale := shape_terms(drive)
+	return (math.tanh((x + bias) * g) - middle) * scale
+}
+
+@(private)
+shape_terms :: #force_inline proc(drive: f32) -> (g, bias, middle, scale: f32) {
 	REF :: 0.4
-	g := 1.0 + drive * 24.0
-	bias := drive * 0.08
-	return (math.tanh((x + bias) * g) - math.tanh(bias * g)) / math.tanh(g * REF) * REF
+	g = 1.0 + drive * 24.0
+	bias = drive * 0.08
+	return g, bias, math.tanh(bias * g), REF / math.tanh(g * REF)
 }
 
 @(private)
