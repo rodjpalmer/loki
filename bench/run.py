@@ -1,6 +1,6 @@
-"""Times every workload with the JIT, with the interpreter, compiled by loki-c (as
-a bundle and with -native), compiled by loki-tp and in Python, checks that all
-give the same result, and writes latest.md. See README.md.
+"""Times every workload with the JIT, with the interpreter, as an executable from
+loki-c, compiled by loki-tp and in Python, checks that all give the same result,
+and writes latest.md. See README.md.
 
     uv run --python 3.15 --no-project bench/run.py [--rounds N] [--no-write] [name ...]
 """
@@ -31,7 +31,6 @@ Every column runs the same `bench/workloads/<name>.loki`, except Python.
 |---|---|---|
 | JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki -jit fib.loki` (`-jit` is the default) |
 | Bundle ms | One executable with `loki` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki.exe fib.loki -o fib.exe`, then `fib.exe` |
-| Native ms | All functions compiled to machine code beforehand, by the JIT's code generator. No bytecode is interpreted; the runtime is still the one of the VM | `loki-c -native fib.loki -o fib.exe`, then `fib.exe` |
 | loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
 | Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
 | Python ms | The same work written in Python, as a yardstick | `python fib.py` |
@@ -79,8 +78,6 @@ class Compiler:
 
     def __init__(self, loki_c, cli, out):
         self.loki_c, self.cli, self.out = loki_c, cli, out
-        # The global keeps it from being the tiny kind without the runtime (doc/API/loki_c.md)
-        self.native_empty = self.native("empty", 'string s = "";\nvoid main() {}\n')
         self.bundle_empty = self.bundle("empty")
 
     def loki(self, *args):
@@ -93,16 +90,6 @@ class Compiler:
             sys.exit(f"bench: loki-c can't bundle {name}\n{r.stdout}{r.stderr}")
         return exe
 
-    def native(self, name, source=None):
-        script = WORK / f"{name}.loki"
-        if source:
-            script = self.out / f"{name}-native.loki"
-            script.write_text(source, encoding="utf-8")
-        exe = self.out / f"{name}-native.exe"
-        r = self.loki("-native", f"-stub:{self.cli}", script, "-o", exe)
-        if r.returncode != 0:
-            sys.exit(f"bench: loki-c -native can't build {name}\n{r.stdout}{r.stderr}")
-        return exe
 
 
 def timed(cmd):
@@ -143,7 +130,6 @@ def measure(cli, compiler, transpiler, name, rounds):
     printed, why = {}, {}
     if compiler:
         modes["bundle"] = ([compiler.bundle(name)], [compiler.bundle_empty])
-        modes["native"] = ([compiler.native(name)], [compiler.native_empty])
     if transpiler:
         exe, no = transpiler.build(name)
         if exe:
@@ -182,11 +168,11 @@ def measure(cli, compiler, transpiler, name, rounds):
 
 def run_all(cli, compiler, transpiler, names, rounds):
     """Measures the workloads, printing as it goes, and returns the tables as markdown."""
-    rows = ["| Workload | JIT ms | Bundle ms | Native ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs native | JIT vs loki-tp | JIT vs Python | Noise ms |",
-            "|---|" + "--:|" * 11]
+    rows = ["| Workload | JIT ms | Bundle ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs loki-tp | JIT vs Python | Noise ms |",
+            "|---|" + "--:|" * 9]
     print("\n".join(rows))
     labels = {"jit": "`loki -jit`", "interp": "`loki -no-jit`", "bundle": "`loki-c` bundle",
-              "native": "`loki-c -native`", "tp": "`loki-tp`", "python": "Python"}
+              "tp": "`loki-tp`", "python": "Python"}
     shaky, notes, startup = [], [], {}
     for name in names:
         net, noise, empty, why = measure(cli, compiler, transpiler, name, rounds)
@@ -195,12 +181,12 @@ def run_all(cli, compiler, transpiler, names, rounds):
         for m, reason in why.items():
             notes.append(f"`{name}` has no time for {labels[m]}, which rejects it: {reason}")
         clear = lambda m: net[m] > 5 * noise[m] and net[m] > 5
-        if not all(clear(m) for m in ("jit", "native", "tp") if m in net):
+        if not all(clear(m) for m in ("jit", "tp") if m in net):
             shaky.append(name)
-        ms = lambda m: "-" if m not in net else f"{net[m]:.1f}" if m in ("jit", "bundle", "native", "tp") else f"{net[m]:.0f}"
+        ms = lambda m: "-" if m not in net else f"{net[m]:.1f}" if m in ("jit", "bundle", "tp") else f"{net[m]:.0f}"
         times = lambda m: f"{net[m] / net['jit']:.1f}x" if m in net and clear("jit") and clear(m) else "-"
-        rows.append(f"| {name} | " + " | ".join(ms(m) for m in ("jit", "bundle", "native", "tp", "interp", "python")) +
-                    f" | {times('interp')} | {times('native')} | {times('tp')} | {times('python')} | {max(noise[m] for m in noise if m not in SLOW_ROUNDS):.1f} |")
+        rows.append(f"| {name} | " + " | ".join(ms(m) for m in ("jit", "bundle", "tp", "interp", "python")) +
+                    f" | {times('interp')} | {times('tp')} | {times('python')} | {max(noise[m] for m in noise if m not in SLOW_ROUNDS):.1f} |")
         print(rows[-1], flush=True)
     if shaky:
         notes.append("Too close to the noise to give every ratio: " + ", ".join(shaky) +
@@ -229,7 +215,7 @@ def main():
 
     loki_c = args.loki_c or default_loki_c()
     if not loki_c:
-        print("no loki-c found: leaving out bundle and native\n")
+        print("no loki-c found: leaving out the bundle\n")
     loki_tp = args.loki_tp or default_tool("loki-tp")
     if not loki_tp:
         print("no loki-tp found: leaving it out\n")

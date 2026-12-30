@@ -44,11 +44,11 @@ Type :: struct {
 	index:      int,             // index into Program.types (used by bytecode operands)
 
 	// generics (monomorphized instantiations & generic methods)
-	origin_decl:     ^Struct_Decl `image:"-"`,       // template Struct_Decl for instantiated generic struct/class
-	origin_iface:    ^Iface_Decl `image:"-"`,        // template Iface_Decl for instantiated generic interface
+	origin_decl:     ^Struct_Decl,       // template Struct_Decl for instantiated generic struct/class
+	origin_iface:    ^Iface_Decl,        // template Iface_Decl for instantiated generic interface
 	origin_args:     []^Type,            // concrete type arguments used to instantiate this type
-	type_env:        map[string]^Type `image:"-"`,   // type-param bindings for this instantiation (e.g. "T" -> int)
-	generic_methods: [dynamic]^Func_Decl `image:"-"`,// methods with their own <U, ...> type parameters
+	type_env:        map[string]^Type,   // type-param bindings for this instantiation (e.g. "T" -> int)
+	generic_methods: [dynamic]^Func_Decl,// methods with their own <U, ...> type parameters
 
 	// enums: members in declaration order. Values are plain ints at runtime.
 	enum_names: [dynamic]string,
@@ -86,7 +86,7 @@ Method :: struct {
 	name:     string,
 	func:     ^Func, // nil for interface requirements
 	params:   []^Type,
-	defaults: []^Node `image:"-"`,
+	defaults: []^Node,
 	ret:      ^Type,
 }
 

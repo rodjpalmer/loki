@@ -270,12 +270,8 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		if fd.is_extern {
 			// a native bound as "module.name" first, then by its plain name
-			f.bound_as = fd.name
 			native, ok := vm.natives[fd.name]
-			if !ok {
-				f.bound_as = fd.native
-				native, ok = vm.natives[fd.native]
-			}
+			if !ok do native, ok = vm.natives[fd.native]
 			if !ok {
 				c_error(&c, fd.line, "extern '%s' has no host binding (call vm_bind before vm_load)", fd.name)
 			}

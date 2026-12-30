@@ -9,7 +9,6 @@ import "core:os"
 import "core:strings"
 
 BUNDLE_MAGIC :: "LOKIBIN1"
-NATIVE_MAGIC :: "LOKINAT1" // a program from loki-c -native (native_image.odin)
 BUNDLE_FOOTER_SIZE :: 24 // 8B magic + 8B offset + 4B size + 4B crc32
 BUNDLE_VERSION :: u32(1)
 
@@ -139,7 +138,7 @@ payload_write_executable :: proc(stub_bytes, payload: []u8, magic: string, out_p
 	base := stub_bytes
 	if len(base) >= BUNDLE_FOOTER_SIZE {
 		tail := base[len(base) - BUNDLE_FOOTER_SIZE:]
-		if m := string(tail[0:8]); m == BUNDLE_MAGIC || m == NATIVE_MAGIC {
+		if string(tail[0:8]) == BUNDLE_MAGIC {
 			off, _ := endian.get_u64(tail[8:16], .Little)
 			if off < u64(len(base)) do base = base[:int(off)]
 		}
@@ -206,13 +205,6 @@ payload_read_file :: proc(exe_path, magic: string, allocator := context.allocato
 		return nil, false
 	}
 	return payload, true
-}
-
-// The image of the running program, if loki-c -native made it.
-native_read_self :: proc(allocator := context.allocator) -> (image: []u8, found: bool) {
-	path := self_executable_path(context.temp_allocator)
-	if path == "" do return nil, false
-	return payload_read_file(path, NATIVE_MAGIC, allocator)
 }
 
 // Checks the currently running executable for an embedded LOKIBIN1 bundle.

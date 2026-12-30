@@ -15,7 +15,7 @@ Options after the command go to its script, such as `bench speed fib mandel`. Th
 
 ## Benchmarks
 
-`speed` compares Loki's JIT, its interpreter, programs compiled by [`loki-c`](../doc/API/runtime/loki_c.md) and [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+`speed` compares Loki's JIT, its interpreter, executables from [`loki-c`](../doc/API/runtime/loki_c.md) and [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
 
 The scripts can also be run themselves:
 
@@ -23,7 +23,6 @@ The scripts can also be run themselves:
 uv run --python 3.15 --no-project bench/run.py             # everything (about a minute); writes latest.md
 uv run --python 3.15 --no-project bench/run.py fib mandel  # just these; writes nothing
 uv run --python 3.15 --no-project bench/fuzz.py            # 30 s of JIT against interpreter on random programs
-uv run --python 3.15 --no-project bench/fuzz.py --native   # the same for loki-c -native
 ```
 
 The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path`, `--loki-c path` and `--loki-tp path` measure another build, for example an older one; without a `loki-c` or `loki-tp`, its columns are left out (`loki-tp` also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter and Python are slow and run 3 and 2 times).
@@ -35,7 +34,6 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 | JIT | `loki -jit`, the default |
 | Interpreter | `loki -no-jit` |
 | Bundle | an executable from `loki-c`: the `loki` being measured with the script inside. It uses the JIT, so it should match the JIT column |
-| Native | an executable from `loki-c -native`: machine code for every function, and no bytecode |
 | loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
 | Python | the `.py` twin |
 
@@ -60,21 +58,21 @@ Close other programs and use an `-o:speed` build (what the build scripts make). 
 | `mandel` | float arithmetic |
 | `crossing` | an interpreted loop calling a small native function: the cost of crossing over. `loki-tp` has nothing to cross, as it compiles both |
 
-These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and with `loki` a script that mostly handles strings, arrays or objects runs at interpreter speed. `loki-c -native` and `loki-tp` compile those too.
+These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and with `loki` a script that mostly handles strings, arrays or objects runs at interpreter speed. `loki-tp` compiles those too.
 
 To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as `void main() { print(X); }`, and a `name.py` that does the same work the same way (leave it out if there is no fair equivalent). It is picked up by itself. Aim for at least 30 ms with the JIT, and check with `loki -dis:function bench/workloads/name.loki` that the functions you mean to measure are compiled. Python's integers don't overflow and its `//` and `%` round down rather than towards zero, so keep results in 64 bits and operands of `/` and `%` positive.
 
 ## Fuzzing
 
-`fuzz.py` checks the JIT rather than timing it. It writes random numeric functions, runs each program with `-jit` and `-no-jit`, and compares output, errors, line numbers and tracebacks. It prints its seed, and `--seed` repeats a run. Programs that differ are kept, and their paths printed.
+`fuzz.py` checks the JIT rather than timing it. It writes random functions, runs each program with `-jit` and `-no-jit`, and compares output, errors, line numbers and tracebacks. It prints its seed, and `--seed` repeats a run. Programs that differ are kept, and their paths printed.
 
-`fuzz.py --native` does the same for `loki-c -native`, against the interpreter. Every other program comes from `fuzz_values.py`, which writes functions with strings, slices, structs, classes, maps, closures, interfaces, errors and `defer`. For the ones that only use numbers, the result and the first line of an error are compared, as tiny native programs have no traceback; for the others everything is.
+Every other program comes from `fuzz_values.py`, which writes functions with strings, slices, structs, classes, maps, closures, interfaces, errors and `defer`, so that compiled functions are also called from all kinds of interpreted code.
 
-When the JIT or `-native` learns something new, teach the generator (`G.e` for expressions, `G.block` for statements; `Values` in `fuzz_values.py` for anything but numbers) to write it, and add fixed cases to `bench/tests/jit.loki` or `bench/tests/loki_c/native.loki`.
+When the JIT learns something new, teach the generator (`G.e` for expressions, `G.block` for statements; `Values` in `fuzz_values.py` for anything but numbers) to write it, and add fixed cases to `bench/tests/jit.loki` and `bench/tests/loki_tp/numbers.loki`.
 
 ## Features
 
-[features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `loki-c` bundles, `loki-c -native` and `loki-tp`. It is also a regression test:
+[features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `loki-c` bundles and `loki-tp`. It is also a regression test:
 
 ```sh
 uv run --python 3.15 --no-project bench/features.py              # everything (some 5 minutes, mostly loki-tp builds); updates features.md

@@ -12,7 +12,7 @@ ROOT = HERE.parent
 TABLE = HERE / "features.md"
 EXE = ".exe" if os.name == "nt" else ""
 
-COLUMNS = ["Interpreter", "JIT", "Bundle", "Native", "loki-tp"]
+COLUMNS = ["Interpreter", "JIT", "Bundle", "loki-tp"]
 
 # What a cell can say, worst first. Moving left is a regression.
 RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
@@ -76,7 +76,6 @@ def reason(out):
     line = re.sub(r"^loki-(c|tp): ", "", line)
     line = re.sub(r".*unknown collection '\w+' in import \"([\w:]+)\".*", r"no module `\1`", line)
     line = re.sub(r"&Type\{.*", "(a type)", line)
-    line = re.sub(r"(native backend: )|( ?\((omit -native|use loki-c for).*)|( ?— omit -native.*)", "", line)
     line = re.sub(r"(?:[A-Za-z]:|@app)?[^\s:'\"]*[/\\]([\w.-]+)", r"\1", line)
     line = re.sub(r".*main\.odin\(\d+:\d+\) Error: ", "Odin: ", line)
     return line[:140]
@@ -92,7 +91,6 @@ class Tools:
         exe = work / f"{column}.exe"
         cmd = {
             "Bundle": [self.c, f"-stub:{self.cli}", "-o", exe, script],
-            "Native": [self.c, "-native", f"-stub:{self.cli}", *(["-test"] if tests else []), "-o", exe, script],
             "loki-tp": [self.tp, *(["-test"] if tests else []), "-o", exe, script],
         }[column]
         code, out = run(cmd, work, 180)  # loki-tp makes a temporary folder where it runs
@@ -127,7 +125,7 @@ def feature(tools, script, tmp):
         # It works either way. Does the JIT turn it into native code, or leave it to the VM?
         if "jit: native code" in run([tools.cli, "-dis:probe", script], work)[1]:
             cells["JIT"] = "compiled"
-    for column in ("Bundle", "Native", "loki-tp"):
+    for column in ("Bundle", "loki-tp"):
         exe, no = tools.build(column, script, work)
         if exe:
             judge(column, [exe])
@@ -175,7 +173,7 @@ def program(tools, script, tmp):
     if ok and cells["JIT"] == "no":
         why["JIT"] = "the output differs from the interpreter's"
 
-    for column in ("Bundle", "Native", "loki-tp"):
+    for column in ("Bundle", "loki-tp"):
         exe, no = tools.build(column, script, work, tests_only)
         if not exe:
             cells[column], why[column] = "no", no
@@ -303,7 +301,7 @@ def main():
 Written by `bench/features.py`; don't edit. It is also what the next run is compared with. How it works: [README.md](README.md#features).
 
 - **Interpreter**, **JIT**: `loki -no-jit` and `-jit`
-- **Bundle**, **Native**: executables from `loki-c` and `loki-c -native`
+- **Bundle**: executables from `loki-c`
 - **loki-tp**: executables from `loki-tp`, by way of Odin
 
 `yes`: runs and gives the right result. `compiled`: also, and the JIT turns the probe itself into native code. `loads`: compiles, but can't be run here. `no`: see [Why not](#why-not).

@@ -34,7 +34,7 @@
   - `loki -test script.loki` (run all `test "name" { ... }` blocks)
   - `loki script.loki [-- args...]` (run script or interactive SDL3/3D/UI app)
   - `loki -bastion:root=DIR script.loki` (sandboxed execution)
-  - `loki-c script.loki -o app.exe` (standalone executable; `-native` for machine code)
+  - `loki-c script.loki -o app.exe` (standalone executable: the runner with the scripts inside)
   - `loki-tp script.loki -o app.exe` (transpile to native binary via Odin)
 
 ---

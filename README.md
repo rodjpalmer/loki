@@ -15,7 +15,7 @@ A small, statically typed scripting language for games, data visualisation and e
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, Postgres, statistics, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables, with the scripts inside or as x86-64 machine code (`-native`) ([`loki-c`](doc/API/runtime/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/runtime/loki_tp.md))
+- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables with the scripts inside ([`loki-c`](doc/API/runtime/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/runtime/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
@@ -128,7 +128,7 @@ examples/sky/     day and night, seasons and weather over an island, with a key 
 bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
 bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
 tools/loki/       the runner: runs any script, with SDL3 and hot reload for games
-tools/loki-c/     standalone executables: the runner with the scripts, or with -native machine code
+tools/loki-c/     standalone executables: the runner with the scripts inside
 tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/runtime/loki_tp.md)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
@@ -179,7 +179,7 @@ The runner finds `std` in `./std`, next to the executable, or one folder above i
 
 **Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
-**`loki-c`** compiles a script into a standalone executable: by default it bundles the script and all imported `.loki` files into a self-extracting binary (`loki` with the scripts appended) with no source files at runtime; with `-native` it compiles every function to x86-64 machine code instead, and the executable has neither source nor bytecode. Both support 100% of Loki. A script that only computes with numbers becomes a tiny (~2 KB) executable. See [`doc/API/runtime/loki_c.md`](doc/API/runtime/loki_c.md).
+**`loki-c`** makes a standalone executable: `loki` with the script and all imported `.loki` files appended, which needs no other files at runtime (programs with a window need the SDL3 libraries). It has the whole language and runs as fast as `loki`, and needs no Odin to build. For machine code, use `loki-tp`. See [`doc/API/runtime/loki_c.md`](doc/API/runtime/loki_c.md).
 
 **`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/runtime/loki_tp.md`](doc/API/runtime/loki_tp.md).
 

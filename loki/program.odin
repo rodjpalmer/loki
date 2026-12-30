@@ -163,28 +163,26 @@ Func :: struct {
 	name:     string,
 	index:    int,
 	params:   [dynamic]^Type,
-	defaults: [dynamic]^Node `image:"-"`, // nil for required params; AST expr for default value
+	defaults: [dynamic]^Node, // nil for required params; AST expr for default value
 	ret:      ^Type,
 	owner:    ^Type, // receiver type for methods
-	code:     [dynamic]Instr `image:"-"`,
-	lines:    [dynamic]i32 `image:"-"`,
-	type_hints: [dynamic]Type_Hint `image:"-"`, // for tools/loki-tp; the VM doesn't need them
+	code:     [dynamic]Instr,
+	lines:    [dynamic]i32,
+	type_hints: [dynamic]Type_Hint, // for tools/loki-tp; the VM doesn't need them
 	n_locals: int,
-	native:   Native_Proc `image:"-"`,
-	decl:     ^Func_Decl `image:"-"`,
+	native:   Native_Proc,
+	decl:     ^Func_Decl,
 	file:     string,
 	ref:      ^Func_Obj, // immortal plain reference, created on first use
-	native_guard: Guard `image:"-"`, // see bastion.odin
-	native_safe: bool `image:"-"`,   // native may run on a spawned worker thread
+	native_guard: Guard, // see bastion.odin
+	native_safe: bool,   // native may run on a spawned worker thread
 	n_captures:     int,  // lambdas
 	is_lambda:      bool,
 	is_inst:        bool, // monomorphized generic function or method of a generic struct
 	has_ref_locals: bool, // false when all locals/params are non-ref primitives (fast Ret)
-	jit:        ^Jit_Func `image:"-"`, // native code, or nil: interpreted (jit.odin)
-	jit_why:    string `image:"-"`,    // why it has none, and the instruction that rules it out (or -1)
-	jit_why_pc: int `image:"-"`,
-	nat:        rawptr `image:"-"`,   // machine code of a program made by loki-c -native (native_run.odin)
-	bound_as:   string,   // natives: the name the host's procedure has
+	jit:        ^Jit_Func, // native code, or nil: interpreted (jit.odin)
+	jit_why:    string,    // why it has none, and the instruction that rules it out (or -1)
+	jit_why_pc: int,
 }
 
 // Just before the instruction at `pc` runs, the value on top of the stack was
@@ -207,9 +205,9 @@ Test_Info :: struct {
 }
 
 Program :: struct {
-	arena:        virtual.Arena `image:"-"`,
-	refs:         int `image:"-"`,           // the VM that loaded it, plus workers and in-flight messages
-	allocator:    mem.Allocator `image:"-"`, // where the Program struct itself lives
+	arena:        virtual.Arena,
+	refs:         int,           // the VM that loaded it, plus workers and in-flight messages
+	allocator:    mem.Allocator, // where the Program struct itself lives
 	types:        [dynamic]^Type,
 	type_by_name: map[string]^Type,
 	slice_types:  map[^Type]^Type,
@@ -222,19 +220,18 @@ Program :: struct {
 	func_by_name: map[string]^Func,
 	queries:      [dynamic]^Query_Plan,
 	consts:       [dynamic]Value,
-	str_consts:   map[string]int `image:"-"`,
+	str_consts:   map[string]int,
 	names:        [dynamic]string, // member names for dynamic lookups
-	files:        [dynamic]string `image:"-"`, // source files: the main script and its imports
+	files:        [dynamic]string, // source files: the main script and its imports
 	warnings:     [dynamic]string, // non-fatal compile warnings (e.g. slice parameter push)
 	library_keys: map[string]bool, // in-memory modules a host or the core registered ("fs", "io")
 	prelude_names: map[string]bool, // functions, globals and types visible from every module
-	name_index:   map[string]int `image:"-"`,
+	name_index:   map[string]int,
 	globals:      [dynamic]Global_Info,
 	global_by_name: map[string]int,
 	tests:        [dynamic]Test_Info,
 	init:         ^Func,
-	jit:          Jit_Program `image:"-"`,
-	nat:          Nat_Program, // in executables made by loki-c -native
+	jit:          Jit_Program,
 
 	t_void, t_null, t_int, t_float, t_bool, t_string: ^Type,
 	t_i8, t_i16, t_i32, t_u8, t_u16, t_u32, t_u64, t_f32: ^Type,
@@ -382,6 +379,5 @@ program_name_index :: proc(prog: ^Program, name: string) -> int {
 
 program_destroy :: proc(prog: ^Program) {
 	jit_destroy(prog)
-	nat_destroy(prog)
 	virtual.arena_destroy(&prog.arena)
 }

@@ -135,4 +135,4 @@ A loop closes its iterator when it ends, however it ends. **If you call `next()`
 - **`yield` in a helper function doesn't work.** Only the function that has the `yield` stops. Make the helper a generator too, and go through it: `for (T x : helper()) yield x;`.
 - **It starts again after a hot reload.** One in a global goes on, unless its own function has changed: then the global is made anew.
 
-A step costs about 0.2 microseconds in `loki`, less in what `loki-c -native` and `loki-tp` make. For millions of numbers in an inner loop, a plain loop is still much quicker.
+A step costs about 0.2 microseconds in `loki`, much less in what `loki-tp` makes. For millions of numbers in an inner loop, a plain loop is still much quicker.

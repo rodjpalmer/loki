@@ -45,9 +45,7 @@ JIT_SUPPORTED :: ODIN_ARCH == .amd64
 // Static kind of a local or stack entry. Tells apart exactly what Value_Kind
 // does, so results come back with the kind the interpreter gives them.
 @(private)
-Jit_Kind :: enum u8 { None, Int, UInt, Float, Bool,
-	Ref, // any other Value, in memory (native.odin only)
-}
+Jit_Kind :: enum u8 { None, Int, UInt, Float, Bool }
 
 @(private)
 Jit_Ctx :: struct {
@@ -185,7 +183,7 @@ jit_run :: proc(vm: ^VM, f: ^Func, argc: int) -> bool {
 			vm.sp = base
 			v: Value
 			switch jf.ret {
-			case .None, .Ref: return true
+			case .None:  return true
 			case .Int:   v = val_int(i64(r))
 			case .UInt:  v = val_uint(r)
 			case .Float: v = val_float(ctx.fret)
@@ -261,7 +259,7 @@ jit_is_cond :: #force_inline proc(op: Op) -> bool { return op == .Jmp_False || o
 
 // Fast check: is there anything in `f` that native code can't do?
 @(private)
-jit_scan :: proc(prog: ^Program, f: ^Func, aot := false) -> bool {
+jit_scan :: proc(prog: ^Program, f: ^Func) -> bool {
 	if f.native != nil do return false
 	if f.owner != nil do return jit_reject(f, -1, "a method")
 	if f.n_captures > 0 do return jit_reject(f, -1, "a lambda with captures")
@@ -281,16 +279,11 @@ jit_scan :: proc(prog: ^Program, f: ^Func, aot := false) -> bool {
 		     .Eq_I, .Ne_I, .Lt_I, .Le_I, .Gt_I, .Ge_I, .Lt_U, .Le_U, .Gt_U, .Ge_U,
 		     .Eq_F, .Ne_F, .Lt_F, .Le_F, .Gt_F, .Ge_F, .Eq_B, .Ne_B,
 		     .I2F, .U2F, .F2I, .F2U, .B2I, .Narrow, .Jmp, .Jmp_False, .Jmp_True, .Ret, .Ret_Void, .Missing_Ret, .Dup:
-		case .Init_Check:
-			if !aot do return jit_reject(f, pc, "unsupported")
 		case .Const, .Const_Val:
 			if jit_kind_of_value(prog.consts[ins.a].kind) == .None do return jit_reject(f, pc, "not a number or bool")
 		case .Zero:
 			if jit_kind_of_type(prog.types[ins.a]) == .None do return jit_reject(f, pc, "not a number or bool")
 		case .Load_Global:
-			if jit_kind_of_type(prog.globals[ins.a].type) == .None do return jit_reject(f, pc, "a global that isn't a number or bool")
-		case .Store_Global:
-			if !aot do return jit_reject(f, pc, "unsupported")
 			if jit_kind_of_type(prog.globals[ins.a].type) == .None do return jit_reject(f, pc, "a global that isn't a number or bool")
 		case .Assert:
 			if ins.a != 0 do return jit_reject(f, pc, "unsupported")
@@ -396,7 +389,7 @@ jit_step :: proc(prog: ^Program, f: ^Func, ins: Instr, cur: ^[dynamic]Jit_Kind) 
 	sp := len(cur) - nl
 	need :: proc(op: Op) -> int {
 		#partial switch op {
-		case .Pop, .Store_Local, .Store_Local_Val, .Store_Global, .Neg_I, .Neg_F, .Not, .BNot, .F2I, .F2U, .B2I, .Narrow,
+		case .Pop, .Store_Local, .Store_Local_Val, .Neg_I, .Neg_F, .Not, .BNot, .F2I, .F2U, .B2I, .Narrow,
 		     .Jmp_False, .Jmp_True, .Ret, .Assert:
 			return 1
 		case .Add_I ..= .Mod_F, .Eq_I ..= .Ne_B:
@@ -408,13 +401,10 @@ jit_step :: proc(prog: ^Program, f: ^Func, ins: Instr, cur: ^[dynamic]Jit_Kind) 
 	top := len(cur) - 1
 
 	#partial switch ins.op {
-	case .Nop, .Init_Check, .Jmp, .Ret_Void, .Missing_Ret:
+	case .Nop, .Jmp, .Ret_Void, .Missing_Ret:
 	case .Const, .Const_Val: append(cur, jit_kind_of_value(prog.consts[ins.a].kind))
 	case .Zero:              append(cur, jit_kind_of_type(prog.types[ins.a]))
 	case .Load_Global:       append(cur, jit_kind_of_type(prog.globals[ins.a].type))
-	case .Store_Global:
-		if cur[top] != jit_kind_of_type(prog.globals[ins.a].type) do return BAD
-		pop(cur)
 	case .Pop:               pop(cur)
 	case .Dup:
 		n := int(ins.a)
@@ -658,8 +648,6 @@ Jit_Opnd :: struct {
 	kind:  Jit_Opnd_Kind,
 	reg:   int, // Reg; base for Mem
 	disp:  int, // Mem; index for Pool
-	index: int, // Mem: a register times scale (1, 2, 4 or 8), if scale isn't 0
-	scale: int,
 }
 
 @(private)
@@ -668,12 +656,6 @@ Jit_Ent_Kind :: enum u8 {
 	Var,   // still in the local's home; copied out before the local changes
 	Temp,  // in temporary register reg
 	Spill, // in the spill slot of its own depth
-
-	// Only for kind Ref (native.odin), which can also be Var: borrowed from a local.
-	Slot,  // in the VM stack slot of its own depth, which owns a reference
-	Loan,  // the same, but without a reference of its own
-	Glob,  // still in global number reg
-	Const, // constant number reg, or null if that is -1
 }
 
 @(private)
@@ -693,21 +675,13 @@ Jit_Var :: struct {
 }
 
 @(private)
-Jit_Aot_Trap :: struct {
-	fixup_at: int,
-	msg:      string,
-}
-
-@(private)
 Jit :: struct {
 	prog:      ^Program,
 	code:      [dynamic]u8,
 	pool:      [dynamic]u64,
 	pool_fix:  [dynamic]Jit_Fix,
 	call_fix:  [dynamic]Jit_Fix,
-	trap:      int, // code offset (VM JIT mode)
-	aot:       bool,
-	aot_traps: [dynamic]Jit_Aot_Trap, // per-site traps (AOT mode)
+	trap:      int, // code offset
 
 	// the function being emitted
 	an:       ^Jit_Analysis,
@@ -719,9 +693,6 @@ Jit :: struct {
 	fsaved:   [dynamic]int, // float registers to keep
 	fsave_at: int,
 	frame:    int,
-	spill_at: int, // where the spill slots start
-
-	nat: ^Nat, // native.odin: any Loki function. nil: only numbers
 }
 
 @(private)
@@ -754,7 +725,6 @@ jit_ins :: proc(j: ^Jit, prefix: u8, w: bool, esc: bool, op: u8, reg: int, rm: J
 	if w do rex |= 8
 	if reg >= 8 do rex |= 4
 	if rm.kind != .Pool && rm.reg >= 8 do rex |= 1
-	if rm.scale != 0 && rm.index >= 8 do rex |= 2
 	if rex != 0x40 do append(&j.code, rex)
 	if esc do append(&j.code, 0x0F)
 	r := u8(reg & 7) << 3
@@ -768,13 +738,8 @@ jit_ins :: proc(j: ^Jit, prefix: u8, w: bool, esc: bool, op: u8, reg: int, rm: J
 	case .Mem:
 		b := u8(rm.reg & 7)
 		short := rm.disp >= -128 && rm.disp <= 127
-		if rm.scale != 0 {
-			ss: u8 = 0 if rm.scale == 1 else 1 if rm.scale == 2 else 2 if rm.scale == 4 else 3
-			append(&j.code, op, (0x40 if short else 0x80) | r | 4, ss << 6 | u8(rm.index & 7) << 3 | b)
-		} else {
-			append(&j.code, op, (0x40 if short else 0x80) | r | b)
-			if b == 4 do append(&j.code, 0x24)
-		}
+		append(&j.code, op, (0x40 if short else 0x80) | r | b)
+		if b == 4 do append(&j.code, 0x24)
 		if short do append(&j.code, u8(i8(rm.disp)))
 		else do jit_i32(j, rm.disp)
 	}
@@ -842,42 +807,19 @@ jit_pool :: proc(j: ^Jit, bits: u64) -> Jit_Opnd {
 }
 
 @(private)
-jit_aot_trap_msg :: proc(f: ^Func, pc: int, what: string) -> string {
-	line := f.lines[pc] if (pc >= 0 && pc < len(f.lines)) else 0
-	file := f.file if f.file != "" else "script"
-	return fmt.tprintf("%s:%d: in %s(): runtime error: %s", file, line, f.name, what)
-}
-
-@(private)
-jit_trap_if :: proc(j: ^Jit, cc: u8, pc := -1, what := "") {
-	if j.nat != nil {
-		nat_trap(j, int(cc), pc, nat_error_of(what))
-		return
-	}
+jit_trap_if :: proc(j: ^Jit, cc: u8) {
 	jit_u8(j, 0x0F, 0x80 | cc)
 	at := len(j.code)
 	jit_i32(j, 0)
-	if j.aot {
-		append(&j.aot_traps, Jit_Aot_Trap{at, jit_aot_trap_msg(j.an.f, pc, what)})
-	} else {
-		jit_patch32(j, at, j.trap)
-	}
+	jit_patch32(j, at, j.trap)
 }
 
 @(private)
-jit_trap_jmp :: proc(j: ^Jit, pc := -1, what := "") {
-	if j.nat != nil {
-		nat_trap(j, -1, pc, nat_error_of(what))
-		return
-	}
+jit_trap_jmp :: proc(j: ^Jit) {
 	jit_u8(j, 0xE9)
 	at := len(j.code)
 	jit_i32(j, 0)
-	if j.aot {
-		append(&j.aot_traps, Jit_Aot_Trap{at, jit_aot_trap_msg(j.an.f, pc, what)})
-	} else {
-		jit_patch32(j, at, j.trap)
-	}
+	jit_patch32(j, at, j.trap)
 }
 
 // Short forward jumps inside one instruction's code. cc < 0: always.
@@ -898,7 +840,6 @@ jit_land :: proc(j: ^Jit, from: int) {
 jit_jump :: proc(j: ^Jit, cc: int, target: int) {
 	if cc < 0 do jit_u8(j, 0xE9)
 	else do jit_u8(j, 0x0F, 0x80 | u8(cc))
-	if j.nat != nil && nat_edge(j, target) do return // by way of a conversion
 	append(&j.jumps, Jit_Fix{len(j.code), target})
 	jit_i32(j, 0)
 }
@@ -923,14 +864,13 @@ jit_opnd :: proc(j: ^Jit, d: int, scratch := -1) -> Jit_Opnd {
 	e := j.ents[d]
 	switch e.where_ {
 	case .Temp:  return jreg(e.reg)
-	case .Spill: return jmem(RSP, j.spill_at + 8 * d)
+	case .Spill: return jmem(RSP, 8 * d)
 	case .Var:   return jit_var_opnd(j, e.reg, e.kind)
 	case .Imm:
 		if e.kind == .Float do return jit_pool(j, e.bits)
 		assert(scratch >= 0)
 		jit_mov_imm(j, scratch, e.bits)
 		return jreg(scratch)
-	case .Slot, .Loan, .Glob, .Const:
 	}
 	unreachable()
 }
@@ -980,11 +920,7 @@ jit_to_mem :: proc(j: ^Jit, d: int, m: Jit_Opnd) {
 @(private)
 jit_spill :: proc(j: ^Jit, d: int) {
 	if j.ents[d].where_ == .Spill do return
-	if j.ents[d].kind == .Ref {
-		nat_own(j, d)
-		return
-	}
-	jit_to_mem(j, d, jmem(RSP, j.spill_at + 8 * d))
+	jit_to_mem(j, d, jmem(RSP, 8 * d))
 	j.ents[d].where_ = .Spill
 }
 
@@ -1172,7 +1108,7 @@ jit_emit_func :: proc(j: ^Jit, an: ^Jit_Analysis) {
 	assert(j.frame < 4000)
 
 	// --- prologue ---
-	if !j.aot && an.has_call {
+	if an.has_call {
 		jit_ins(j, 0, false, false, 0x83, 5, jctx(offset_of(Jit_Ctx, depth))) // sub dword, 1
 		jit_u8(j, 1)
 		jit_trap_if(j, CC_LE) // no frame left for a callee
@@ -1310,7 +1246,7 @@ jit_emit_ins :: proc(j: ^Jit, pc: int) -> (next: int, live: bool) {
 	next, live = pc + 1, true
 
 	#partial switch ins.op {
-	case .Nop, .Init_Check:
+	case .Nop:
 
 	case .Const, .Const_Val:
 		v := j.prog.consts[ins.a]
@@ -1363,24 +1299,14 @@ jit_emit_ins :: proc(j: ^Jit, pc: int) -> (next: int, live: bool) {
 	case .Load_Global:
 		k := jit_kind_of_type(j.prog.globals[ins.a].type)
 		reg := jit_temp(j, k == .Float)
-		at: Jit_Opnd
-		if j.aot {
-			at = jmem(RBP, size_of(Jit_Ctx) + 8 * int(ins.a))
-		} else {
-			jit_load(j, RAX, jctx(offset_of(Jit_Ctx, globals)))
-			at = jmem(RAX, int(ins.a) * size_of(Value) + int(offset_of(Value, u)))
-		}
+		jit_load(j, RAX, jctx(offset_of(Jit_Ctx, globals)))
+		at := jmem(RAX, int(ins.a) * size_of(Value) + int(offset_of(Value, u)))
 		#partial switch k {
 		case .Float: jit_fload(j, reg, at)
 		case .Bool:  jit_ins(j, 0, true, true, 0xB6, reg, at) // movzx r, byte
 		case:        jit_load(j, reg, at)
 		}
 		jit_push_temp(j, k, reg)
-
-	case .Store_Global:
-		at := jmem(RBP, size_of(Jit_Ctx) + 8 * int(ins.a))
-		jit_to_mem(j, sp - 1, at)
-		pop(&j.ents)
 
 	case .Add_I: jit_alu(j, 0, true)
 	case .Or_I:  jit_alu(j, 1, true)
@@ -1545,11 +1471,11 @@ jit_emit_ins :: proc(j: ^Jit, pc: int) -> (next: int, live: bool) {
 
 	case .Assert:
 		jit_test_top(j)
-		jit_trap_if(j, CC_E, pc, "assertion failed")
+		jit_trap_if(j, CC_E)
 		pop(&j.ents)
 
 	case .Missing_Ret:
-		jit_trap_jmp(j, pc, fmt.tprintf("function '%s' reached its end without returning a value", f.name))
+		jit_trap_jmp(j)
 		live = false
 
 	case .Ret, .Ret_Void:
@@ -1560,7 +1486,7 @@ jit_emit_ins :: proc(j: ^Jit, pc: int) -> (next: int, live: bool) {
 			if r >= 8 do jit_u8(j, 0x41)
 			jit_u8(j, 0x58 + u8(r & 7))
 		}
-		if !j.aot && j.an.has_call {
+		if j.an.has_call {
 			jit_ins(j, 0, false, false, 0x83, 0, jctx(offset_of(Jit_Ctx, depth)))
 			jit_u8(j, 1)
 		}
@@ -1672,7 +1598,7 @@ jit_div :: proc(j: ^Jit, pc: int, signed, mod: bool) {
 	jit_to_reg(j, a, RAX)
 	if e.where_ != .Imm || e.bits == 0 {
 		jit_op(j, 0x85, RCX, jreg(RCX))
-		jit_trap_if(j, CC_E, pc, "integer modulo by zero" if mod else "integer division by zero")
+		jit_trap_if(j, CC_E)
 	}
 	// Dividing 32-bit numbers is much faster on many CPUs.
 	jit_load(j, RDX, jreg(RAX))
@@ -1809,13 +1735,6 @@ jit_call :: proc(j: ^Jit, g: ^Func, pc: int) {
 			jit_to_reg(j, first + i, i if float else JIT_ARG_REGS[i])
 		}
 	}
-	if j.aot {
-		seen := make(map[int]bool, 16, context.temp_allocator)
-		if jit_aot_reaches(j.prog, g.index, j.an.f.index, &seen) {
-			jit_op(j, 0x3B, RSP, jctx(offset_of(Jit_Ctx, stack_limit)))
-			jit_trap_if(j, CC_B, pc, "call stack overflow (too much recursion)")
-		}
-	}
 	jit_u8(j, 0xE8)
 	append(&j.call_fix, Jit_Fix{len(j.code), g.index})
 	jit_i32(j, 0)
@@ -1901,338 +1820,4 @@ jit_emit_builtin :: proc(j: ^Jit, fn: Native_Proc) {
 	case:
 		unreachable()
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Shared AOT x86-64 codegen for tools/loki-c -native
-// ---------------------------------------------------------------------------
-
-// Stack a recursive AOT call chain may use (main thread has 1 MB on Windows).
-AOT_STACK_LIMIT :: 512 * 1024
-
-Aot_Target :: enum {
-	Pe64,  // writes runtime error messages to stderr via kernel32 WriteFile
-	Elf64, // writes runtime error messages to stderr via Linux sys_write
-	Run,   // stores message pointer/length in _rt_msg/_rt_len for loki-c -run
-}
-
-Aot_Fixup :: struct {
-	patch_offset: int,
-	label:        string,
-	extra_bytes:  int,
-}
-
-Aot_Data_Label :: struct {
-	name:   string,
-	offset: int,
-}
-
-Aot_Func_Info :: struct {
-	name:   string,
-	offset: int,
-	size:   int,
-}
-
-Aot_Output :: struct {
-	text:        []u8,
-	data:        []u8,
-	data_labels: []Aot_Data_Label,
-	fixups:      []Aot_Fixup,
-	funcs:       []Aot_Func_Info,
-	pool_offset: int,
-	pool_count:  int,
-}
-
-aot_output_destroy :: proc(o: ^Aot_Output, allocator := context.allocator) {
-	delete(o.text, allocator)
-	delete(o.data, allocator)
-	delete(o.data_labels, allocator)
-	delete(o.fixups, allocator)
-	delete(o.funcs, allocator)
-	o^ = {}
-}
-
-@(private)
-jit_aot_reaches :: proc(prog: ^Program, from, to: int, seen: ^map[int]bool) -> bool {
-	if from == to do return true
-	if seen[from] do return false
-	seen[from] = true
-	for ins in prog.funcs[from].code {
-		if ins.op == .Call && prog.funcs[ins.a].native == nil && jit_aot_reaches(prog, int(ins.a), to, seen) {
-			return true
-		}
-	}
-	return false
-}
-
-@(private)
-jit_aot_format_err :: proc(prog: ^Program, f: ^Func, allocator: mem.Allocator) -> string {
-	pc := f.jit_why_pc
-	if pc >= 0 && pc < len(f.code) {
-		ins := f.code[pc]
-		if (ins.op == .Const || ins.op == .Const_Val) && f.jit_why == "not a number or bool" {
-			return fmt.aprintf("native backend: function '%s' uses non-scalar constant (%v) — omit -native to build a full-Loki standalone binary",
-				f.name, prog.consts[ins.a].kind, allocator = allocator)
-		}
-		if ins.op == .Call && f.jit_why == "calls a host function" {
-			g := prog.funcs[ins.a]
-			return fmt.aprintf("native backend: native function '%s' is not available in -native mode (omit -native to build a full-Loki standalone binary)",
-				g.name, allocator = allocator)
-		}
-		line := f.lines[pc] if pc < len(f.lines) else 0
-		return fmt.aprintf("native backend: function '%s' (line %d): %s (%v) — omit -native to build a full-Loki standalone binary",
-			f.name, line, f.jit_why, ins.op, allocator = allocator)
-	}
-	return fmt.aprintf("native backend: function '%s': %s — omit -native to build a full-Loki standalone binary",
-		f.name, f.jit_why, allocator = allocator)
-}
-
-// Compiles all reachable pure-compute functions in `prog` (starting from __init
-// and main) into standalone x86-64 machine code using the JIT's register
-// allocator, virtual stack, immediate folding, and branch fusion.
-jit_compile_aot :: proc(prog: ^Program, target: Aot_Target, allocator := context.allocator) -> (out: Aot_Output, err: string) {
-	main_fn, has_main := prog.func_by_name["main"]
-	if !has_main || main_fn == nil {
-		return {}, strings.clone("native backend: script must define main()", allocator)
-	}
-	if len(main_fn.params) != 0 {
-		return {}, strings.clone("native backend: main() must take 0 parameters", allocator)
-	}
-	if main_fn.ret != nil && main_fn.ret.kind != .Void && jit_kind_of_type(main_fn.ret) == .None {
-		return {}, fmt.aprintf("native backend: unsupported main() return type '%s' (use int, bool, or void)", main_fn.ret.name, allocator = allocator)
-	}
-
-	tmp := context.temp_allocator
-	order := make([dynamic]int, tmp)
-	visited := make(map[int]bool, 32, tmp)
-
-	collect :: proc(prog: ^Program, fn_idx: int, visited: ^map[int]bool, order: ^[dynamic]int, allocator: mem.Allocator) -> string {
-		if fn_idx < 0 || fn_idx >= len(prog.funcs) do return ""
-		if visited[fn_idx] do return ""
-		f := prog.funcs[fn_idx]
-		if f.native != nil {
-			if !jit_is_builtin(f.native) {
-				return fmt.aprintf("native backend: native function '%s' is not available in -native mode (omit -native to build a full-Loki standalone binary)",
-					f.name, allocator = allocator)
-			}
-			return ""
-		}
-		visited[fn_idx] = true
-		append(order, fn_idx)
-		for ins in f.code {
-			if ins.op == .Call {
-				if cerr := collect(prog, int(ins.a), visited, order, allocator); cerr != "" do return cerr
-			}
-		}
-		return ""
-	}
-
-	run_init := prog.init != nil && len(prog.init.code) > 0
-	if run_init {
-		if cerr := collect(prog, prog.init.index, &visited, &order, allocator); cerr != "" do return {}, cerr
-	}
-	if cerr := collect(prog, main_fn.index, &visited, &order, allocator); cerr != "" do return {}, cerr
-
-	analyses := make([]Jit_Analysis, len(order), tmp)
-	for fn_idx, i in order {
-		f := prog.funcs[fn_idx]
-		if !jit_scan(prog, f, aot = true) {
-			return {}, jit_aot_format_err(prog, f, allocator)
-		}
-		an, ok := jit_analyse(prog, f)
-		if !ok {
-			return {}, jit_aot_format_err(prog, f, allocator)
-		}
-		analyses[i] = an
-	}
-
-	j: Jit
-	j.prog = prog
-	j.aot = true
-	j.code = make([dynamic]u8, 0, 4096, tmp)
-	j.pool = make([dynamic]u64, tmp)
-	j.pool_fix = make([dynamic]Jit_Fix, tmp)
-	j.call_fix = make([dynamic]Jit_Fix, tmp)
-	j.ents = make([dynamic]Jit_Ent, tmp)
-	j.kinds = make([dynamic]Jit_Kind, tmp)
-	j.vars = make([dynamic]Jit_Var, tmp)
-	j.aot_traps = make([dynamic]Jit_Aot_Trap, tmp)
-
-	fixups := make([dynamic]Aot_Fixup, tmp)
-	funcs := make([dynamic]Aot_Func_Info, tmp)
-
-	// --- _loki_entry (C ABI entry point, offset 0) ---
-	keep := [7]int{RBX, RSI, RDI, 12, 13, 14, 15}
-	push_r :: proc(j: ^Jit, r: int) {
-		if r >= 8 do jit_u8(j, 0x41)
-		jit_u8(j, 0x50 + u8(r & 7))
-	}
-	pop_r :: proc(j: ^Jit, r: int) {
-		if r >= 8 do jit_u8(j, 0x41)
-		jit_u8(j, 0x58 + u8(r & 7))
-	}
-
-	entry_start := len(j.code)
-	push_r(&j, RBP)
-	for r in keep do push_r(&j, r)
-	jit_alu_imm(&j, 5, jreg(RSP), 168) // 10 * 16 + 8 -> rsp is 16-byte aligned
-	for i in 0 ..< 10 do jit_ins(&j, 0, false, true, 0x11, 6 + i, jmem(RSP, 16 * i)) // movups [rsp+16i], xmm(6+i)
-
-	// lea rbp, [rip + _aot_ctx]
-	jit_u8(&j, 0x48, 0x8D, 0x2D)
-	append(&fixups, Aot_Fixup{len(j.code), "_aot_ctx", 0})
-	jit_i32(&j, 0)
-
-	jit_store(&j, jctx(offset_of(Jit_Ctx, saved_rsp)), RSP)
-	jit_ins(&j, 0, true, false, 0x8D, RAX, jmem(RSP, -AOT_STACK_LIMIT)) // lea rax, [rsp - AOT_STACK_LIMIT]
-	jit_store(&j, jctx(offset_of(Jit_Ctx, stack_limit)), RAX)
-
-	if run_init {
-		jit_u8(&j, 0xE8)
-		append(&j.call_fix, Jit_Fix{len(j.code), prog.init.index})
-		jit_i32(&j, 0)
-	}
-	jit_u8(&j, 0xE8)
-	append(&j.call_fix, Jit_Fix{len(j.code), main_fn.index})
-	jit_i32(&j, 0)
-
-	if main_fn.ret == nil || main_fn.ret.kind == .Void {
-		jit_mov_imm(&j, RAX, 0)
-	} else if main_fn.ret.kind == .Float {
-		jit_u8(&j, 0x66, 0x48, 0x0F, 0x7E, 0xC0) // movq rax, xmm0
-	}
-
-	exit_at := len(j.code)
-	for i in 0 ..< 10 do jit_ins(&j, 0, false, true, 0x10, 6 + i, jmem(RSP, 16 * i)) // movups xmm(6+i), [rsp+16i]
-	jit_alu_imm(&j, 0, jreg(RSP), 168)
-	#reverse for r in keep do pop_r(&j, r)
-	pop_r(&j, RBP)
-	jit_u8(&j, 0xC3)
-	append(&funcs, Aot_Func_Info{"_loki_entry", entry_start, len(j.code) - entry_start})
-
-	// --- Reachable user functions ---
-	starts := make([]int, len(prog.funcs), tmp)
-	for &an in analyses {
-		f := an.f
-		for len(j.code) % 16 != 0 do append(&j.code, 0x90)
-		starts[f.index] = len(j.code)
-		jit_emit_func(&j, &an)
-		append(&funcs, Aot_Func_Info{f.name, starts[f.index], len(j.code) - starts[f.index]})
-	}
-	for fx in j.call_fix do jit_patch32(&j, fx.at, starts[fx.target])
-
-	// --- Runtime error trap stubs & messages (only if any trap exists) ---
-	has_traps := len(j.aot_traps) > 0
-	if has_traps {
-		trap_start := len(j.code)
-		msg_fix := make([]int, len(j.aot_traps), tmp)
-		jmp_fix := make([]int, len(j.aot_traps), tmp)
-		for t, i in j.aot_traps {
-			jit_patch32(&j, t.fixup_at, len(j.code))
-			// lea rdx, [rip + _msg_i]
-			jit_u8(&j, 0x48, 0x8D, 0x15)
-			msg_fix[i] = len(j.code)
-			jit_i32(&j, 0)
-			// mov r8, len(msg) + 1
-			jit_mov_imm(&j, 8, u64(len(t.msg) + 1))
-			// jmp _loki_trap
-			jit_u8(&j, 0xE9)
-			jmp_fix[i] = len(j.code)
-			jit_i32(&j, 0)
-		}
-
-		loki_trap_at := len(j.code)
-		for at in jmp_fix do jit_patch32(&j, at, loki_trap_at)
-
-		jit_load(&j, RSP, jctx(offset_of(Jit_Ctx, saved_rsp)))
-		switch target {
-		case .Pe64:
-			jit_alu_imm(&j, 5, jreg(RSP), 64)
-			jit_store(&j, jmem(RSP, 48), RDX)
-			jit_store(&j, jmem(RSP, 56), 8)
-			jit_mov_imm(&j, RCX, transmute(u64)i64(-12)) // STD_ERROR_HANDLE
-			jit_u8(&j, 0xFF, 0x15)
-			append(&fixups, Aot_Fixup{len(j.code), "_imp_GetStdHandle", 0})
-			jit_i32(&j, 0)
-			jit_load(&j, RCX, jreg(RAX))
-			jit_load(&j, RDX, jmem(RSP, 48))
-			jit_load(&j, 8, jmem(RSP, 56))
-			jit_ins(&j, 0, true, false, 0x8D, 9, jmem(RSP, 40)) // lea r9, [rsp + 40]
-			jit_op(&j, 0xC7, 0, jmem(RSP, 32))
-			jit_i32(&j, 0)
-			jit_u8(&j, 0xFF, 0x15)
-			append(&fixups, Aot_Fixup{len(j.code), "_imp_WriteFile", 0})
-			jit_i32(&j, 0)
-			jit_alu_imm(&j, 0, jreg(RSP), 64)
-		case .Elf64:
-			jit_load(&j, RSI, jreg(RDX))
-			jit_load(&j, RDX, jreg(8))
-			jit_mov_imm(&j, RDI, 2)
-			jit_mov_imm(&j, RAX, 1)
-			jit_u8(&j, 0x0F, 0x05) // syscall
-		case .Run:
-			jit_u8(&j, 0x48, 0x89, 0x15) // mov [rip + _rt_msg], rdx
-			append(&fixups, Aot_Fixup{len(j.code), "_rt_msg", 0})
-			jit_i32(&j, 0)
-			jit_u8(&j, 0x4C, 0x89, 0x05) // mov [rip + _rt_len], r8
-			append(&fixups, Aot_Fixup{len(j.code), "_rt_len", 0})
-			jit_i32(&j, 0)
-		}
-		jit_mov_imm(&j, RAX, 1)
-		jit_u8(&j, 0xE9)
-		exit_jmp := len(j.code)
-		jit_i32(&j, 0)
-		jit_patch32(&j, exit_jmp, exit_at)
-		append(&funcs, Aot_Func_Info{"_loki_trap", trap_start, len(j.code) - trap_start})
-
-		for t, i in j.aot_traps {
-			jit_patch32(&j, msg_fix[i], len(j.code))
-			append(&j.code, ..transmute([]u8)t.msg)
-			append(&j.code, '\n')
-		}
-	}
-
-	// --- Float constant pool ---
-	pool_at := len(j.code)
-	if len(j.pool) > 0 {
-		for len(j.code) % 8 != 0 do append(&j.code, 0x90)
-		pool_at = len(j.code)
-		for fx in j.pool_fix do jit_patch32(&j, fx.at, pool_at + 8 * fx.target)
-		for x in j.pool {
-			for b in 0 ..< uint(8) do append(&j.code, u8(x >> (8 * b)))
-		}
-	}
-
-	// --- .data section: _aot_ctx + globals + target runtime slots ---
-	data_labels := make([dynamic]Aot_Data_Label, tmp)
-	append(&data_labels, Aot_Data_Label{"_aot_ctx", 0})
-	data_size := size_of(Jit_Ctx) + len(prog.globals) * 8
-	if has_traps {
-		switch target {
-		case .Pe64:
-			append(&data_labels, Aot_Data_Label{"_imp_GetStdHandle", data_size})
-			data_size += 8
-			append(&data_labels, Aot_Data_Label{"_imp_WriteFile", data_size})
-			data_size += 8
-		case .Run:
-			append(&data_labels, Aot_Data_Label{"_rt_msg", data_size})
-			data_size += 8
-			append(&data_labels, Aot_Data_Label{"_rt_len", data_size})
-			data_size += 8
-		case .Elf64:
-		}
-	}
-
-	out.text = make([]u8, len(j.code), allocator)
-	copy(out.text, j.code[:])
-	out.data = make([]u8, data_size, allocator) // zero-initialized
-	out.data_labels = make([]Aot_Data_Label, len(data_labels), allocator)
-	copy(out.data_labels, data_labels[:])
-	out.fixups = make([]Aot_Fixup, len(fixups), allocator)
-	copy(out.fixups, fixups[:])
-	out.funcs = make([]Aot_Func_Info, len(funcs), allocator)
-	copy(out.funcs, funcs[:])
-	out.pool_offset = pool_at
-	out.pool_count = len(j.pool)
-	return out, ""
 }

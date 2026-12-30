@@ -1,5 +1,5 @@
-// Things loki-tp and loki-c -native have to get right that are easy to get wrong.
-// bench/tests/loki_tp.sh and loki_c.sh compare what this prints with the interpreter's output.
+// Things loki-tp has to get right that are easy to get wrong.
+// bench/tests/loki_tp.sh compares what this prints with the interpreter's output.
 import "loki:json";
 
 interface Shape { float area(); string name; }

@@ -147,7 +147,7 @@ Query_Plan :: struct {
 	index:        int,
 	is_backend:   bool,
 	backend_name: string, // e.g. "data.Table", "data.ColumnTable", "data.Batch"
-	backend:      Query_Backend_Proc `image:"-"`,
+	backend:      Query_Backend_Proc,
 	backend_safe: bool,
 
 	source_alias: string,

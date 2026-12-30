@@ -7,6 +7,6 @@ must be kept up to date with every new feature, should also check against existi
  * tests when appropriate and run them
  * update handover file
  * rebuild vscode plugin
- * add feature to all backends - vm, native and tp
+ * add feature to both backends - vm (bytecode) and tp (Odin transpiler)
  
  

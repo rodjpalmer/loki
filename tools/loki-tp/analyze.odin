@@ -1,4 +1,4 @@
-// The type inference is loki/infer.odin, which loki-c -native uses too.
+// The type inference is loki/infer.odin.
 package main
 
 import "core:fmt"

@@ -70,7 +70,6 @@ VM :: struct {
 	use_jit:       bool,
 	jit_suspended: bool, // interpreting a call that native code gave up on
 	jit_initing:   bool, // globals may not have their values yet
-	nat:           ^Nat_Ctx, // while running machine code from loki-c -native
 
 	// Where print() output goes. Defaults to stdout.
 	print_proc: proc(vm: ^VM, s: string),
@@ -87,7 +86,6 @@ vm_raise :: proc(vm: ^VM, format: string, args: ..any) {
 	// Where every function that is running is, the innermost first
 	Place :: struct { func: ^Func, line: int }
 	places := make([dynamic]Place, context.temp_allocator)
-	for f in nat_frames(vm, true) do append(&places, Place{vm.prog.nat.funcs[f.site.func].func, int(f.site.line)})
 	#reverse for fr in vm.frames[:vm.fc] {
 		ip := max(fr.ip - 1, 0)
 		append(&places, Place{fr.func, int(fr.func.lines[ip]) if ip < len(fr.func.lines) else 0})
@@ -312,7 +310,6 @@ same_ref :: #force_inline proc(x, y: Value) -> bool {
 // return value (or null for void) is left on top of the stack.
 // `closure` (if any) is a reference the frame takes over.
 execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> bool {
-	if entry.nat != nil do return nat_execute(vm, entry, argc, closure)
 	base_sp := vm.sp - argc
 	start_fc := vm.fc
 
@@ -331,11 +328,6 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 			vm.sp += 1
 		}
 		return true
-	}
-	if len(entry.code) == 0 { // only in a program made by loki-c -native
-		vm_raise(vm, "%s() was not compiled, as nothing in the script calls it", entry.name)
-		if closure != nil do release(val_obj(.Func, &closure.hdr))
-		return unwind(vm, base_sp, start_fc)
 	}
 	if !push_frame(vm, entry, argc) {
 		if closure != nil do release(val_obj(.Func, &closure.hdr))
@@ -724,8 +716,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 	}
 }
 
-// The operations that native code (native.odin) shares with the interpreter.
-// They take their operands from the stack and leave the result there; false
+// The larger operations of the interpreter, out of its loop. They take their operands from the stack and leave the result there; false
 // means a runtime error was raised, and what is left of the operands is still
 // on the stack. The first ones are often used, so the interpreter has them
 // inline; vm_op has all of them.

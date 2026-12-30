@@ -41,4 +41,4 @@ Very small functions without a loop or call are compiled, but only used when nat
 
 Compiled functions change nothing outside themselves. When one divides by zero, fails an `assert` or recurses too deeply, the VM drops the native call and runs it again in the interpreter, which reports the error. A long computation that ends in an error therefore takes the interpreter's time as well.
 
-The implementation is [`loki/jit.odin`](../loki/jit.odin), whose code generator [`loki-c -native`](API/runtime/loki_c.md) extends to the whole language, ahead of time. It is separate from [`loki:asm`](API/runtime/asm.md), the assembler for scripts.
+The implementation is [`loki/jit.odin`](../loki/jit.odin). It is separate from [`loki:asm`](API/runtime/asm.md), the assembler for scripts.

@@ -3,7 +3,7 @@
 `loki-tp` (`tools/loki-tp`) transpiles `.loki` scripts (plus all local and `std:`/`-collection:` imports) into a **single Odin source file** and compiles it to a native executable via `odin build` (LLVM). It handles the whole language and every module, programs with a window (`frame()`) included.
 
 - Uses Loki's real frontend (`loki.vm_load(..., run_init = false)`) for parsing, type checking, module loading, and `<T>` generic monomorphization.
-- Runs forward CFG static type inference ([`loki/infer.odin`](../../../loki/infer.odin), shared with [`loki-c -native`](loki_c.md)) to emit **100% statically-typed Odin** (zero tagged `Value` boxing for concrete types) and a WebAssembly-style **Stackifier** pass ([`emit.odin`](../../../tools/loki-tp/emit.odin)) to reconstruct native Odin labeled `for` loops and labeled blocks so LLVM optimizes and vectorizes hot loops cleanly.
+- Runs forward CFG static type inference ([`loki/infer.odin`](../../../loki/infer.odin)) to emit **100% statically-typed Odin** (zero tagged `Value` boxing for concrete types) and a WebAssembly-style **Stackifier** pass ([`emit.odin`](../../../tools/loki-tp/emit.odin)) to reconstruct native Odin labeled `for` loops and labeled blocks so LLVM optimizes and vectorizes hot loops cleanly.
 - The script itself always becomes Odin code; no bytecode runs. A script that calls no native module functions gives a file that depends only on Odin's `core:` library. One that does (`loki:json`, `loki:fs`, `sdl:*`, ...) is linked with those of Loki's own packages it needs: see [Modules](#modules).
 
 Source: [`tools/loki-tp/main.odin`](../../../tools/loki-tp/main.odin), [`loki/infer.odin`](../../../loki/infer.odin), [`tools/loki-tp/emit.odin`](../../../tools/loki-tp/emit.odin), [`tools/loki-tp/query.odin`](../../../tools/loki-tp/query.odin), [`tools/loki-tp/load.odin`](../../../tools/loki-tp/load.odin), [`tools/loki-tp/runtime.odin`](../../../tools/loki-tp/runtime.odin), and the runtime that is copied into programs, [`tools/loki-tp/rt/`](../../../tools/loki-tp/rt).
@@ -72,7 +72,7 @@ Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries nex
 
 ## Speed and coverage
 
-- [bench/latest.md](../../../bench/latest.md): `loki-tp` timed against the JIT, `loki-c`, the interpreter and Python.
+- [bench/latest.md](../../../bench/latest.md): `loki-tp` timed against the JIT, the interpreter and Python.
 - [bench/features.md](../../../bench/features.md): every tested feature.
 
 ## Tests

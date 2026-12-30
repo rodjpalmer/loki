@@ -1,9 +1,8 @@
 """Runs random programs with -jit and -no-jit and compares everything they print:
-results, errors, line numbers and tracebacks. With --native it compares
-`loki-c -native -run` with the interpreter instead, also on programs that use
-more than numbers (fuzz_values.py). See README.md.
+results, errors, line numbers and tracebacks. Every other program also uses more
+than numbers (fuzz_values.py). See README.md.
 
-    uv run --python 3.15 --no-project bench/fuzz.py [--native] [--seconds N] [--workers N] [--seed N]
+    uv run --python 3.15 --no-project bench/fuzz.py [--seconds N] [--workers N] [--seed N]
 """
 import argparse, random, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +15,7 @@ FL=['0.0','1.0','-1.0','0.5','2.0','3.25','1000000.0','0.1','-7.75','123456789.1
 
 class G:
     """Writes a random program of numeric functions, each called from main()."""
-    def __init__(s,r,native=False): s.r=r; s.funcs=[]; s.native=native
+    def __init__(s,r): s.r=r; s.funcs=[]
     def pick(s,t,env):
         v=[n for n,ty,_ in env if ty==t]
         return s.r.choice(v) if v else None
@@ -108,21 +107,16 @@ class G:
             env=G0+[(f'a{i}',t,True) for i,t in enumerate(ps)]
             o.append(f"{ret} f{f}({', '.join(f'{t} a{i}' for i,t in enumerate(ps))}) {{"); o+=s.block(env,3,1,2,ret); o+=s.block(env,2,1,1,ret)
             o.append(f'    return {s.e(ret,env,4)};\n}}'); s.funcs.append((f'f{f}',ret,ps))
-        if s.native: # it can't print: main() returns a mix of all results
-            o.append('int main() {\n    int h = 0;')
-            for n,ret,ps in s.funcs:
-                for _ in range(4): o.append(f"    h = h * 31 + int({n}({', '.join(s.e(p,[],0) for p in ps)}));")
-            o.append('    return h;\n}'); return '\n'.join(o)
         o.append('void main() {')
         for n,ret,ps in s.funcs:
             for _ in range(4): o.append(f"    print(\"{n}\", {n}({', '.join(s.e(p,[],0) for p in ps)}));")
         o.append('}'); return '\n'.join(o)
 
 
-def program(seed, native=False):
-    if native and seed % 2:
+def program(seed):
+    if seed % 2:
         return Values(random.Random(seed)).program()
-    return G(random.Random(seed), native).prog()
+    return G(random.Random(seed)).prog()
 
 
 def run(cli, flag, path):
@@ -134,72 +128,40 @@ def run(cli, flag, path):
 
 
 def compare_jit(cli, seed, path):
-    path.write_text(program(seed))
+    path.write_text(program(seed), encoding="utf-8")
     return run(cli, "-no-jit", path), run(cli, "-jit", path)
 
 
-def compare_native(cli, loki_c, seed, path):
-    """In programs with only numbers main() returns the result: they go through the kind
-    of -native that has no runtime. The runner doesn't show it, so it gets a main() that
-    prints it. Of an error only the first line counts, as that kind has no traceback."""
-    source = program(seed, native=True)
-    path.write_text(source, encoding="utf-8")
-    if seed % 2:
-        def native_run():
-            try:
-                r = subprocess.run([str(loki_c), "-native", "-run", str(path)], capture_output=True, timeout=10)
-                return r.returncode, r.stdout, r.stderr
-            except subprocess.TimeoutExpired:
-                return "timeout", b"", b""
-        return run(cli, "-no-jit", path), native_run()
-    try:
-        r = subprocess.run([str(loki_c), "-native", "-run", str(path)], capture_output=True, timeout=10)
-        native = r.returncode, r.stdout, r.stderr.split(b"\n")[0].strip()
-    except subprocess.TimeoutExpired:
-        native = "timeout", b"", b""
-    path.write_text(source.replace("int main()", "int result()") + "\nvoid main() { print(result()); }\n")
-    code, out, err = run(cli, "-no-jit", path)
-    return (code, out, err.split(b"\n")[0].strip().replace(b"in result()", b"in main()")), native
-
-
-def worker(cli, loki_c, first, until, out):
+def worker(cli, first, until, out):
     ran = results = errors = 0
     bad = []
     seed = first
     path = out / f"w{first}.loki"
     while time.time() < until and len(bad) < 5:
-        interp, other = compare_native(cli, loki_c, seed, path) if loki_c else compare_jit(cli, seed, path)
+        interp, other = compare_jit(cli, seed, path)
         ran += 1
         results += interp[1].count(b"\n")
         errors += interp[0] != 0
         if interp != other:
-            (out / f"bad{seed}.loki").write_text(program(seed, bool(loki_c)), encoding="utf-8")
+            (out / f"bad{seed}.loki").write_text(program(seed), encoding="utf-8")
             bad.append(seed)
         seed += 1
     return ran, results, errors, bad
 
 
 def main():
-    from run import default_cli, default_loki_c
+    from run import default_cli
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cli", type=Path)
-    ap.add_argument("--native", action="store_true", help="test loki-c -native instead of the JIT")
-    ap.add_argument("--loki-c", type=Path)
     ap.add_argument("--seconds", type=float, default=30)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--seed", type=int, default=random.randrange(10**6), help="the same seed gives the same programs")
     args = ap.parse_args()
     cli = (args.cli or default_cli()).resolve()
-    loki_c = None
-    if args.native:
-        loki_c = args.loki_c or default_loki_c()
-        if not loki_c:
-            sys.exit("fuzz: no loki-c found, build it first or pass --loki-c")
-        loki_c = loki_c.resolve()
     out = Path(tempfile.mkdtemp(prefix="loki-fuzz-"))
     until = time.time() + args.seconds
     with ThreadPoolExecutor(args.workers) as ex:
-        done = list(ex.map(lambda w: worker(cli, loki_c, args.seed + w * 10**7, until, out), range(args.workers)))
+        done = list(ex.map(lambda w: worker(cli, args.seed + w * 10**7, until, out), range(args.workers)))
     ran, results, errors = (sum(d[i] for d in done) for i in range(3))
     bad = [s for d in done for s in d[3]]
     print(f"seed {args.seed}: {ran} programs, {results} results, {errors} ended in an error, {len(bad)} mismatches")

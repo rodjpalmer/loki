@@ -4,7 +4,7 @@ What Loki is, how it is built, and what to know before changing it. What is left
 
 ## Overview and how to resume
 
-Loki is a small, statically typed scripting language with C syntax, written in Odin: about 70,000 lines of Odin and 28,000 of Loki, tests and examples included. It has a bytecode VM with an x86-64 numeric JIT, SDL3 libraries for games (2D, 3D, input, sound), a synthesizer, a widget library, and headless libraries for files, networking, data and terminals. Scripts run in `loki`, are made into an executable by `loki-c` (bundled, or as machine code), or are translated to Odin and compiled by `loki-tp`.
+Loki is a small, statically typed scripting language with C syntax, written in Odin: about 70,000 lines of Odin and 28,000 of Loki, tests and examples included. It has a bytecode VM with an x86-64 numeric JIT, SDL3 libraries for games (2D, 3D, input, sound), a synthesizer, a widget library, and headless libraries for files, networking, data and terminals. Scripts run in `loki`, are made into an executable by `loki-c` (the runner with the scripts inside), or are translated to Odin and compiled by `loki-tp`.
 
 1. Read this file and [README.md](README.md), the reference for users. The pages in `doc/API/` cover each module.
 2. Odin is on the PATH. `build.bat` (or `build.sh`) builds everything into `bin/`. To leave that alone, build elsewhere: `odin build tools/loki -o:speed -out:<dir>\loki.exe` (about half a minute). A `loki.exe` built that way needs `bin` on the PATH for the SDL3 DLLs, even for scripts that don't use SDL3: only `build.bat` passes the linker flags that load them late.
@@ -33,9 +33,7 @@ loki/                  package loki: the language
   query.odin           Query_Plan IR + in-memory slice query execution engine
   query_compile.odin   query pipeline & QExpr compiler (slices + SQL/columnar backends)
   jit.odin             automatic x86-64 numeric VM JIT compiler (see doc/JIT.md)
-  infer.odin           what can be reached, and the type of every stack slot: for loki-tp and loki-c -native
-  native.odin          loki-c -native: any program to x86-64; native_run.odin, native_amd64.odin: its runtime (native_other.odin: other CPUs)
-  native_image.odin    a compiled Program as bytes, and back (vm_native_image, vm_load_native)
+  infer.odin           what can be reached, and the type of every stack slot: for loki-tp
   vm.odin              stack VM, full stack tracebacks, format, assert, sort, queries
   value.odin           values, refcounting, cycle collector, formatting
   reflect.odin         Type / TypeField runtime reflection
@@ -95,7 +93,7 @@ loki/                  package loki: the language
     synth.odin dsp.odin fm_ks.odin percussion.odin living.odin synths_ext.odin fx.odin fx_ext.odin sample.odin midi.odin music.odin
 std/                   std collection: strings slices path set queue signal iter coro vec2 vec3 spline timer actions scene saves tween font sprites procgen nav shiny weather; audio/ (mixer sfx score); 2d/ (camera2d physics2d particles2d popups); 3d/ (camera3d player3d shooter3d weapons grid3d foliage groundcover water sky world) (.loki)
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, embedded bundle boot
-tools/loki-c/          standalone executables (loki-c.exe): the runner with the scripts, or with -native machine code
+tools/loki-c/          standalone executables (loki-c.exe): the runner with the scripts
 tools/loki-tp/         Loki-to-Odin transpiler & LLVM native compiler (loki-tp.exe; see doc/API/runtime/loki_tp.md); rt/ is its runtime
 tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
 tools/vscode-loki/     VS Code extension (grammar, icons, snippets); build-vsix.ps1 packages it
@@ -112,7 +110,7 @@ README.md              user-facing reference
 handover.md todo.md workflow.md
 ```
 
-Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,400), `jit.odin` (2,250), `data/column.odin` (2,150), `sdl3/g3d.odin` (2,150), `vm.odin` (2,000), `native.odin` (1,950), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
+Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,400), `data/column.odin` (2,150), `sdl3/g3d.odin` (2,150), `vm.odin` (2,000), `jit.odin` (1,850), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
 
 ## The language
 
@@ -142,7 +140,7 @@ The host feeds preludes and in-memory modules to the parser and binds natives th
 
 **Compiler passes** (`compiler.odin: compile_program`): types (with `Type.is_value` separating `struct` vs `class`), enums, typedefs; fields (plus recursive value-struct cycle check and POD/fixed-array layout computation) and methods; functions and externs (each extern binds a native: first by its qualified name, then by its plain name); globals into `__init` in order; then function bodies (lambdas compile where they appear). Lvalue kinds: Local, Global, Field, Iface\_Field, Index, Index\_Local, Map\_Index, Value\_Field, Value\_Index (recursive CoW write-back for value struct fields and fixed array elements).
 
-**Generators** (`generator.odin`). A function with `yield` becomes ordinary bytecode, so the VM, the JIT, `loki-c` and `loki-tp` know nothing about them. For `f` the compiler makes a class `f$iter` with `value`, `state_<hash>`, `closing`, a field `v<n>` for each slot that is alive at some `yield` and `c<n>` for each capture; `f` itself only makes one. `next()` jumps to a dispatcher at its end, which fills the slots again and jumps behind the `yield` it stopped at. State 0 is done or running, 1 is the start, 2 and up are the `yield`s. `close()` sets `closing` and calls `next()`, which then leaves through the waiting `defer`s. What lies on the stack in the middle of an expression can't be saved, which is why `yield` isn't allowed in a `catch` there. The hash in `state_<hash>` covers the function's source and the types of its fields: after a hot reload a changed function has another class layout, so a global that holds one is initialised again instead of going on at the wrong place. `Iter<T>` and `TryIter<T>` are plain interfaces in `PRELUDE`; `compile_for_each_iter` loops over anything that fits them. Comprehensions and queries read an iterator into a slice first (`__all`, `__try_all`). A step costs about 170 ns in the VM, 50 ns with `loki-c -native` and 3 ns in `loki-tp`.
+**Generators** (`generator.odin`). A function with `yield` becomes ordinary bytecode, so the VM, the JIT, `loki-c` and `loki-tp` know nothing about them. For `f` the compiler makes a class `f$iter` with `value`, `state_<hash>`, `closing`, a field `v<n>` for each slot that is alive at some `yield` and `c<n>` for each capture; `f` itself only makes one. `next()` jumps to a dispatcher at its end, which fills the slots again and jumps behind the `yield` it stopped at. State 0 is done or running, 1 is the start, 2 and up are the `yield`s. `close()` sets `closing` and calls `next()`, which then leaves through the waiting `defer`s. What lies on the stack in the middle of an expression can't be saved, which is why `yield` isn't allowed in a `catch` there. The hash in `state_<hash>` covers the function's source and the types of its fields: after a hot reload a changed function has another class layout, so a global that holds one is initialised again instead of going on at the wrong place. `Iter<T>` and `TryIter<T>` are plain interfaces in `PRELUDE`; `compile_for_each_iter` loops over anything that fits them. Comprehensions and queries read an iterator into a slice first (`__all`, `__try_all`). A step costs about 170 ns in the VM and 3 ns in `loki-tp`.
 
 **Bytecode.** Fixed 12-byte instructions, `Instr{op: u8, a: i32, b: i32}`, about 145 opcodes in `program.odin` (including zero-refcount primitive local/const/inc, direct local-slice index fast paths, unsigned/narrow scalar ops `Div_U`/`Mod_U`/`Shr_U`/`Lt_U`..`Ge_U`/`U2F`/`F2U`/`Narrow`, value-struct `Set_Val_Field`/`Copy_Struct`/`Eq_Val`/`Ne_Val`, and fixed-array `Make_Fixed_Array`/`Set_Val_Index`/`Fixed_To_Slice`). Names and types are resolved at compile time; only interface dispatch looks things up at runtime. The VM dispatch loop uses targeted `#no_bounds_check` on internal code/stack indexing while keeping all script-level bounds and null checks intact.
 
@@ -324,16 +322,9 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 ## Runner, build and tooling
 
 **Runners & compiler:**
-- **`loki.exe`** (`tools/loki/main.odin`): the only runner. `loki_modules.register` adds every module; the runner adds `std`, boots a bundle or a native program if it carries one, then loads the script and runs `-check`, `-test`, `-dis:fn`, `frame(float dt)` (game mode with hot reload) or `main()`. Without a script, or with `-i`, it starts the REPL (`loki/repl/repl.odin`).
+- **`loki.exe`** (`tools/loki/main.odin`): the only runner. `loki_modules.register` adds every module; the runner adds `std`, boots a bundle if it carries one, then loads the script and runs `-check`, `-test`, `-dis:fn`, `frame(float dt)` (game mode with hot reload) or `main()`. Without a script, or with `-i`, it starts the REPL (`loki/repl/repl.odin`).
 - **Extensions** (`loki/extension.odin`): SDL3 is not registered at the start. `vm_load` compiles without it first; if that fails, or the script defines `frame()`, it tries each extension in turn (`time`: just `time()` and `sleep()`; `sdl`: SDL3, `loki:audio`, `loki:ui_sdl`, the frame clock) and keeps the first that compiles. If none does, `build_extended` picks the error of the one the script was written for. This also works at the prompt, in bundles and on hot reload. `loki-tp` has its own version, as it goes on to drop every module a program doesn't use.
-- **`loki-c.exe`** (`tools/loki-c/main.odin`, `native.odin`; see [doc/API/runtime/loki_c.md](doc/API/runtime/loki_c.md)): makes standalone executables: `loki` followed by a CRC32-checked payload and a footer (`loki/bundle.odin`). By default that is a `LOKIBIN1` bundle of the scripts, with `-native` a `LOKINAT1` image of the compiled program. How `-native` fits together:
-  - `compile_tiny` (main.odin) comes first: `jit_compile_aot` takes scripts that only use numbers, and `loki/asm` writes a 2 to 4 KB PE64 or ELF64 without the runner. What it refuses goes on to the rest.
-  - `loki/infer.odin` gives the reachable functions and the type of every stack slot. `loki/native.odin` turns each function into code: numbers and bools through the JIT's `jit_emit_ins`, in registers; every other value (`Jit_Kind.Ref`) stays a `Value` in the VM's stack, with `r15` as the frame's base. An entry of its compile-time stack may be borrowed from a local, global or object (`Var`, `Glob`, `Loan`), which saves counting; `nat_own` and `nat_save` make owners of them. **Decide whether an entry is owned after `nat_save`, not before: it changes that.**
-  - What the code doesn't do itself calls a helper in `loki/native_amd64.odin`, mostly `vm_op`, which is the interpreter's own code for everything but the hot opcodes (`op_*` in `vm.odin`, used by both).
-  - Every place that calls out is a `Nat_Site`, found by its return address, that says which slots own something. Tracebacks and the cleanup after an error (`nat_unwind`) walk the machine's stack with them; nothing is kept up to date while running.
-  - `loki/native_image.odin` writes the `Program` by reflection (fields tagged `image:"-"` are left out) and reads it back, after checking a fingerprint of all its types. Host functions and query engines are bound again by name.
-  - A new opcode needs a case in `tp_step` (infer), and in `vm_op` and `nat_operands` (native.odin); then it works. Code of its own in `nat_emit_ins` is only for speed. A new native function or module needs nothing.
-  - `bench fuzz --native` writes random programs with objects as well (`bench/fuzz_values.py`). It doesn't see leaks: for that, run the same script in a host with a tracking allocator, interpreted and native, and compare what is left.
+- **`loki-c.exe`** (`tools/loki-c/main.odin`; see [doc/API/runtime/loki_c.md](doc/API/runtime/loki_c.md)): makes standalone executables: `loki` followed by a CRC32-checked `LOKIBIN1` bundle of the scripts and a footer (`loki/bundle.odin`). It compiles the script only to find errors and imports; the executable compiles it again when it starts.
 - **`loki-tp.exe`** (`tools/loki-tp/`: `main.odin`, `analyze.odin`, `emit.odin`, `query.odin`, `load.odin`, `runtime.odin`, `rt/`; see [doc/API/runtime/loki_tp.md](doc/API/runtime/loki_tp.md)): Loki-to-Odin transpiler + LLVM native compiler for the whole language, all modules, `frame()` programs and test blocks, using Loki's real frontend, forward CFG type inference, and Stackifier structured loop/block reconstruction (`-emit-odin`, `-keep-odin`, `-run`, `-test`, `-O0..-O3`, `-debug`, `-loki:dir`). How it fits together:
   - `load.odin` loads the script, first without SDL3, then with it if that fails or it has `frame()`. If the script calls native module functions, it is loaded once more with only the modules it needs, from virtual paths (`@app/`, `@col/`).
   - `loki/infer.odin` (`analyze.odin` only gives it shorter names) finds the reachable functions and the type of every stack slot. The compiler helps with `Func.type_hints` (where a null or a concrete value becomes a class or interface).
@@ -403,7 +394,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 ## Verification, risks and Odin pitfalls
 
-Windows Defender sometimes quarantines small executables that `bench/tests/loki_c.sh` builds (`mutual.exe`, `built.exe`): a false alarm, which then shows as a failed test.
+Windows Defender sometimes quarantines small executables that `bench/tests/loki_c.sh` builds (`built.exe`): a false alarm, which then shows as a failed test.
 
 The compiler can't see a mismatch between an `extern` declaration in a module's Loki source and its native: both the name and the number of arguments have to be checked by hand.
 
@@ -446,7 +437,7 @@ The compiler can't see a mismatch between an `extern` declaration in a module's 
 | Error causes | `error(kind, message, instigator)`; the instigator may be `null`. The compiler and `error_instigator` rely on the order of `Error`'s fields |
 | Failures | return `T!` (`vm_fail` with an `ErrorKind`) for anything outside the script: OS, GPU, I/O, network, bad data. `vm_raise` only for bugs in the script: null or freed handles, bad indices, calls in the wrong order. Per-frame drawing calls stay `void` |
 | Streams | `BinaryIO` is the low level interface; text goes through `StringIO` on top |
-| `loki-c -native` | the whole language, by way of the VM's runtime and values; no Odin, linker or bytecode |
+| Backends | two: the bytecode VM with its numeric JIT, and `loki-tp`. A native compiler of our own (`loki-c -native`) was removed on 2026-12-30: too much code to maintain; it is in git up to `56f86d9` |
 | Left out on purpose | operator overloading and metatables, class inheritance, implicit truthiness, multiple return values |
 
 **Working preferences.** The user is on Windows (PowerShell, `C:\Users\bwarf\Code\loki`), and now has Claude edit, build and test in the repository directly, instead of exchanging `loki.zip` files and pasted errors. They like complete features in one go (code, example, README, grammar), and asking first only when a choice really matters.

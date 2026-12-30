@@ -1,4 +1,5 @@
-// Compiled with -native and also run by loki, by bench/tests/loki_c.sh. main()
+// Arithmetic that is easy to get wrong, run by bench/tests/loki_tp.sh with the
+// interpreter, the JIT and loki-tp. main()
 // returns 0, or the number of the first check that fails. The functions keep the
 // compiler from working anything out beforehand.
 int n(int x) { return x; }

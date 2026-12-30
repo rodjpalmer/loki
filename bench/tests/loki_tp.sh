@@ -61,6 +61,7 @@ END
 
 build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" bench/tests/loki_tp/semantics.loki &
 build semantics3 -o "$tmp/semantics3.exe" bench/tests/loki_tp/semantics.loki &
+build numbers -O1 -o "$tmp/numbers.exe" bench/tests/loki_tp/numbers.loki &
 build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki" &
 build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
 build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
@@ -77,6 +78,9 @@ check "the runtime by itself" ok "$rt"
 want=$(out "$cli" bench/tests/loki_tp/semantics.loki)
 check "semantics.loki" "$want" "$(out "$tmp/semantics1.exe")"
 check "semantics.loki, optimised" "$want" "$(out "$tmp/semantics3.exe")"
+check "numbers.loki in the runner" " rc=0" "$(out "$cli" -no-jit bench/tests/loki_tp/numbers.loki)"
+check "numbers.loki with the JIT" " rc=0" "$(out "$cli" -jit bench/tests/loki_tp/numbers.loki)"
+check "numbers.loki" " rc=0" "$(out "$tmp/numbers.exe")"
 check "nothing about this computer in the program" "" "$(grep -F "$(basename "$(dirname "$here")")/$(basename "$here")" "$tmp/semantics.odin")"
 check "arguments and an exit code" '["-x", "two words"]| rc=3' "$(out "$tmp/args.exe" -x "two words")"
 check "an error from main" '[]|error: no arguments| rc=1' "$(out "$tmp/args.exe")"

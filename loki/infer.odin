@@ -1,5 +1,5 @@
 // Reachability & forward CFG static type inference over a compiled Program, for
-// the compilers: tools/loki-tp and native.odin (loki-c -native). Infers the
+// tools/loki-tp. Infers the
 // exact concrete ^Type of every local slot and expression stack entry at every
 // basic block and instruction, so that they can generate statically typed code
 // without tagged Values.
