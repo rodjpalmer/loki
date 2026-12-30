@@ -1,0 +1,2071 @@
+// solitaire.loki - Feature-rich Klondike Solitaire showcasing Loki's core language & stdlib.
+//
+//   loki apps/solitaire
+//   loki -bundle apps/solitaire
+//
+// Uses:
+//   - Core language: enum + switch!, value structs + with, class, Iter<Move> generator (yield),
+//                    comprehensions, lambdas, defer, T!/try/catch, built-in test blocks
+//   - Graphics:      Noto Sans + Symbols 2 fallback chain via app.assets (with std:font fallback),
+//                    std:font serif title/menu typography, procedural tileable felt via loki:texture
+//                    + std:shiny, crisp 104x146 vector cards with multi-pip layouts & 4 ornate backs,
+//                    staggered deal & flight animations, drag-and-drop with lean & legal-target glow,
+//                    classic Windows Solitaire bouncing card waterfall on win!
+//   - Feel:          std:2d/camera2d shake, std:2d/particles2d (glitter, ring, dust, confetti),
+//                    std:2d/popups (floating score tallies), std:tween curves
+//   - Audio:         std:audio/mixer + std:audio/sfx + std:audio/score + loki:audio lounge-jazz loop
+//                    (FM Rhodes, nylon guitar, upright bass, woodblock) + synthesized card Foley & chimes
+//   - UI & State:    loki:ui + loki:ui_sdl + loki:ui_themes top toolbar with second mono font,
+//                    std:scene Stage & Menu (Title / Play / Pause / Win), std:saves JSON persistence
+//                    backed by app.state (settings, stats, high scores, and resumable in-progress game)
+//
+// Controls:
+//   Click / drag a card or valid stack; double-click or right-click sends to foundation.
+//   Space: draw stock   Z: undo   Y: redo   H: hint   A: auto-complete
+//   N: new game   R: replay deal   M: mute music   P / Esc: pause / back
+
+import "loki:app";
+import "loki:audio";
+import "loki:json";
+import "loki:math";
+import "loki:texture";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "sdl:textures";
+import "std:2d/camera2d";
+import "std:2d/particles2d";
+import "std:2d/popups";
+import "std:audio/mixer";
+import "std:audio/score";
+import "std:audio/sfx";
+import "std:font";
+import "std:saves";
+import "std:scene";
+import "std:shiny";
+import "std:tween";
+import "std:vec2";
+
+// --- layout constants -------------------------------------------------------
+
+const int WIN_W = 1120;
+const int WIN_H = 760;
+const float BAR_H = 44.0;
+const int CARD_W = 104;
+const int CARD_H = 146;
+const int COL_STEP = 132;
+const int X0 = 112;
+const int TOP_Y = 66;
+const int TABLE_Y = 236;
+const float DOWN_GAP = 14.0;
+const float UP_GAP = 28.0;
+const float BOTTOM_MARGIN = 26.0;
+const float WASTE_FAN = 24.0;
+
+const int TR_BAND = mixer.FIRST;
+
+const string FONT_REG  = "fonts/NotoSans-Regular.ttf";
+const string FONT_BOLD = "fonts/NotoSans-Bold.ttf";
+const string FONT_SYM  = "fonts/NotoSansSymbols2-Regular.ttf";
+
+// --- enums & value structs --------------------------------------------------
+
+enum Suit { Spades, Hearts, Diamonds, Clubs }
+enum Zone { None, Stock, Waste, Foundation, Tableau }
+enum DrawMode { One, Three }
+enum Felt { Emerald, Crimson, Midnight, Walnut }
+enum CardBack { Royal, Burgundy, Gold, Tartan }
+enum Place { Title, Play, Pause, Win }
+
+struct Card {
+    int id;     // 0..51: suit = id / 13, rank = id % 13 + 1
+    bool up;
+    int rank() { return id % 13 + 1; }
+    Suit suit() { return Suit(id / 13); }
+    bool red() { Suit s = suit(); return s == .Hearts || s == .Diamonds; }
+    string rank_text() {
+        int r = rank();
+        if (r == 1) return "A";
+        if (r == 11) return "J";
+        if (r == 12) return "Q";
+        if (r == 13) return "K";
+        return format("{}", r);
+    }
+    string label() { return rank_text() + suit_glyph(suit()); }
+}
+
+struct Move {
+    Zone from_zone;
+    int from_pile;
+    int from_idx;
+    Zone to_zone;
+    int to_pile;
+    int count;
+    bool flipped;
+    int score_delta;
+    bool recycled;
+    int prev_waste_len;
+}
+
+struct Settings {
+    int draw_mode;  // 0 = Draw 1, 1 = Draw 3
+    int felt;       // 0..3
+    int back;       // 0..3
+    int music;      // 0..10
+    int sfx;        // 0..10
+}
+
+struct Stats {
+    int played;
+    int won;
+    int best_score;
+    float best_time;
+    int streak;
+    int best_streak;
+}
+
+struct SavedGame {
+    int seed;
+    int draw_mode;
+    Card[] stock;
+    Card[] waste;
+    Card[][] foundations;
+    Card[][] tableau;
+    int score;
+    int moves;
+    float elapsed;
+    bool active;
+}
+
+struct FlyCard {
+    Card card;
+    float sx, sy, ex, ey;
+    float age, dur, delay;
+    bool face_up;
+}
+
+struct CascadeCard {
+    int id;
+    float x, y, vx, vy;
+}
+
+// --- suit / theme helpers (exhaustive switch!) ------------------------------
+
+string suit_glyph(Suit s) {
+    switch! (s) {
+        case .Spades:   return "♠";
+        case .Hearts:   return "♥";
+        case .Diamonds: return "♦";
+        case .Clubs:    return "♣";
+    }
+}
+
+string suit_letter(Suit s) {
+    switch! (s) {
+        case .Spades:   return "S";
+        case .Hearts:   return "H";
+        case .Diamonds: return "D";
+        case .Clubs:    return "C";
+    }
+}
+
+int suit_color(Suit s) {
+    switch! (s) {
+        case .Hearts, .Diamonds: return 0xC62828;
+        case .Spades, .Clubs:    return 0x1E222D;
+    }
+}
+
+string felt_name(Felt f) {
+    switch! (f) {
+        case .Emerald:  return "Emerald";
+        case .Crimson:  return "Crimson";
+        case .Midnight: return "Midnight";
+        case .Walnut:   return "Walnut";
+    }
+}
+
+string back_name(CardBack b) {
+    switch! (b) {
+        case .Royal:    return "Royal";
+        case .Burgundy: return "Burgundy";
+        case .Gold:     return "Gold";
+        case .Tartan:   return "Tartan";
+    }
+}
+
+// Standard normalized pip layout coordinates (nx in 0..1 across body, ny in 0..1 down body)
+float[][] pip_coords(int rank) {
+    switch (rank) {
+        case 1:  return [[0.50, 0.50]];
+        case 2:  return [[0.50, 0.22], [0.50, 0.78]];
+        case 3:  return [[0.50, 0.20], [0.50, 0.50], [0.50, 0.80]];
+        case 4:  return [[0.28, 0.22], [0.72, 0.22], [0.28, 0.78], [0.72, 0.78]];
+        case 5:  return [[0.28, 0.22], [0.72, 0.22], [0.50, 0.50], [0.28, 0.78], [0.72, 0.78]];
+        case 6:  return [[0.28, 0.20], [0.72, 0.20], [0.28, 0.50], [0.72, 0.50], [0.28, 0.80], [0.72, 0.80]];
+        case 7:  return [[0.28, 0.20], [0.72, 0.20], [0.50, 0.35], [0.28, 0.50], [0.72, 0.50], [0.28, 0.80], [0.72, 0.80]];
+        case 8:  return [[0.28, 0.20], [0.72, 0.20], [0.50, 0.35], [0.28, 0.50], [0.72, 0.50], [0.50, 0.65], [0.28, 0.80], [0.72, 0.80]];
+        case 9:  return [[0.28, 0.18], [0.72, 0.18], [0.28, 0.39], [0.72, 0.39], [0.50, 0.50], [0.28, 0.61], [0.72, 0.61], [0.28, 0.82], [0.72, 0.82]];
+        case 10: return [[0.28, 0.18], [0.72, 0.18], [0.50, 0.29], [0.28, 0.39], [0.72, 0.39], [0.28, 0.61], [0.72, 0.61], [0.50, 0.71], [0.28, 0.82], [0.72, 0.82]];
+    }
+    return [];
+}
+
+string format_time(float secs) {
+    int s = imax(int(secs), 0);
+    return format("{:02d}:{:02d}", s / 60, s % 60);
+}
+
+// --- pure Game model --------------------------------------------------------
+
+class Game {
+    int seed;
+    DrawMode draw_mode;
+    Card[] stock;
+    Card[] waste;
+    Card[][] foundations;
+    Card[][] tableau;
+    int score;
+    int moves;
+    float elapsed;
+    bool won;
+    Move[] undo_stack;
+    Move[] redo_stack;
+
+    void deal(int new_seed, DrawMode mode) {
+        seed = new_seed;
+        draw_mode = mode;
+        int[] deck = [];
+        for (int i : 0..52) deck.push(i);
+        math.Rng rng = math.rng(seed);
+        for (int i = deck.len - 1; i > 0; i--) {
+            int j = rng.next_int(0, i);
+            int tmp = deck[i];
+            deck[i] = deck[j];
+            deck[j] = tmp;
+        }
+        stock = [];
+        waste = [];
+        foundations = [[], [], [], []];
+        tableau = [[], [], [], [], [], [], []];
+        for (int pile = 0; pile < 7; pile++) {
+            for (int j = 0; j <= pile; j++) {
+                tableau[pile].push(Card{.id = deck.pop(), .up = j == pile});
+            }
+        }
+        while (deck.len > 0) stock.push(Card{.id = deck.pop(), .up = false});
+        score = 0;
+        moves = 0;
+        elapsed = 0.0;
+        won = false;
+        undo_stack = [];
+        redo_stack = [];
+    }
+
+    int foundation_count() {
+        int n = 0;
+        for (Card[] p : foundations) n += p.len;
+        return n;
+    }
+
+    bool can_foundation(Card c, int f) {
+        if (f < 0 || f >= 4) return false;
+        if (int(c.suit()) != f) return false;
+        Card[] pile = foundations[f];
+        if (pile.len == 0) return c.rank() == 1;
+        return c.rank() == pile[pile.len - 1].rank() + 1;
+    }
+
+    bool can_tableau(Card bottom, int dest) {
+        if (dest < 0 || dest >= 7) return false;
+        Card[] pile = tableau[dest];
+        if (pile.len == 0) return bottom.rank() == 13;
+        Card top = pile[pile.len - 1];
+        return top.up && bottom.red() != top.red() && bottom.rank() == top.rank() - 1;
+    }
+
+    bool stack_valid(int pile, int from) {
+        if (pile < 0 || pile >= 7) return false;
+        Card[] col = tableau[pile];
+        if (from < 0 || from >= col.len) return false;
+        for (int i = from; i < col.len; i++) {
+            if (!col[i].up) return false;
+            if (i > from && (col[i].rank() != col[i - 1].rank() - 1 || col[i].red() == col[i - 1].red())) return false;
+        }
+        return true;
+    }
+
+    bool can_auto_complete() {
+        if (won || stock.len > 0 || waste.len > 0) return false;
+        for (Card[] col : tableau) {
+            for (Card c : col) if (!c.up) return false;
+        }
+        return foundation_count() < 52;
+    }
+
+    void check_win() {
+        won = foundation_count() == 52;
+    }
+
+    bool _move_cards(Move m, bool record) {
+        Card[] moving = [];
+        switch! (m.from_zone) {
+            case .None, .Stock:
+                return false;
+            case .Waste:
+                if (waste.len == 0 || m.count != 1) return false;
+                moving.push(waste[waste.len - 1]);
+            case .Foundation:
+                if (m.from_pile < 0 || m.from_pile >= 4) return false;
+                Card[] fp = foundations[m.from_pile];
+                if (fp.len == 0 || m.count != 1) return false;
+                moving.push(fp[fp.len - 1]);
+            case .Tableau:
+                if (!stack_valid(m.from_pile, m.from_idx)) return false;
+                Card[] col = tableau[m.from_pile];
+                if (m.from_idx + m.count != col.len) return false;
+                for (int i = m.from_idx; i < col.len; i++) moving.push(col[i]);
+        }
+
+        int delta = 0;
+        switch! (m.to_zone) {
+            case .None, .Stock, .Waste:
+                return false;
+            case .Foundation:
+                if (moving.len != 1 || !can_foundation(moving[0], m.to_pile)) return false;
+                if (m.from_zone == .Waste || m.from_zone == .Tableau) delta = 10;
+            case .Tableau:
+                if (m.from_zone == .Tableau && m.from_pile == m.to_pile) return false;
+                if (!can_tableau(moving[0], m.to_pile)) return false;
+                if (m.from_zone == .Waste) delta = 5;
+                else if (m.from_zone == .Foundation) delta = -15;
+        }
+
+        // Remove from source
+        bool flipped = false;
+        switch! (m.from_zone) {
+            case .None, .Stock: {}
+            case .Waste:
+                waste.pop();
+            case .Foundation:
+                foundations[m.from_pile].pop();
+            case .Tableau:
+                for (int i = 0; i < moving.len; i++) tableau[m.from_pile].pop();
+                Card[] src = tableau[m.from_pile];
+                if (src.len > 0 && !src[src.len - 1].up) {
+                    src[src.len - 1].up = true;
+                    flipped = true;
+                    delta += 5;
+                }
+        }
+
+        // Append to destination
+        switch! (m.to_zone) {
+            case .None, .Stock, .Waste: {}
+            case .Foundation:
+                Card c = moving[0];
+                c.up = true;
+                foundations[m.to_pile].push(c);
+            case .Tableau:
+                for (Card c : moving) {
+                    c.up = true;
+                    tableau[m.to_pile].push(c);
+                }
+        }
+
+        int prev_score = score;
+        score = imax(score + delta, 0);
+        int actual_delta = score - prev_score;
+        moves++;
+        check_win();
+
+        if (record) {
+            Move rec = m with { flipped = flipped, score_delta = actual_delta };
+            undo_stack.push(rec);
+            redo_stack.clear();
+        }
+        return true;
+    }
+
+    bool apply_move(Move m) {
+        if (m.from_zone == .Stock) return draw_stock();
+        return _move_cards(m, true);
+    }
+
+    bool draw_stock() {
+        if (won) return false;
+        if (stock.len == 0) {
+            if (waste.len == 0) return false;
+            int prev_w = waste.len;
+            while (waste.len > 0) {
+                Card c = waste.pop();
+                c.up = false;
+                stock.push(c);
+            }
+            int prev_score = score;
+            int penalty = draw_mode == .One ? -20 : 0;
+            score = imax(score + penalty, 0);
+            moves++;
+            undo_stack.push(Move{
+                .from_zone = .Waste, .to_zone = .Stock,
+                .recycled = true, .prev_waste_len = prev_w,
+                .score_delta = score - prev_score,
+            });
+            redo_stack.clear();
+            return true;
+        }
+        int want = draw_mode == .Three ? 3 : 1;
+        int take = imin(want, stock.len);
+        for (int i = 0; i < take; i++) {
+            Card c = stock.pop();
+            c.up = true;
+            waste.push(c);
+        }
+        moves++;
+        undo_stack.push(Move{
+            .from_zone = .Stock, .to_zone = .Waste,
+            .count = take, .score_delta = 0,
+        });
+        redo_stack.clear();
+        return true;
+    }
+
+    bool undo() {
+        if (undo_stack.len == 0) return false;
+        Move m = undo_stack.pop();
+        if (m.recycled) {
+            while (stock.len > 0) {
+                Card c = stock.pop();
+                c.up = true;
+                waste.push(c);
+            }
+        } else if (m.from_zone == .Stock && m.to_zone == .Waste) {
+            for (int i = 0; i < m.count; i++) {
+                Card c = waste.pop();
+                c.up = false;
+                stock.push(c);
+            }
+        } else {
+            Card[] moving = [];
+            switch! (m.to_zone) {
+                case .None, .Stock, .Waste: {}
+                case .Foundation:
+                    moving.push(foundations[m.to_pile].pop());
+                case .Tableau:
+                    int start = tableau[m.to_pile].len - m.count;
+                    for (int i = start; i < tableau[m.to_pile].len; i++) moving.push(tableau[m.to_pile][i]);
+                    for (int i = 0; i < m.count; i++) tableau[m.to_pile].pop();
+            }
+            switch! (m.from_zone) {
+                case .None, .Stock: {}
+                case .Waste:
+                    Card c = moving[0];
+                    c.up = true;
+                    waste.push(c);
+                case .Foundation:
+                    Card c = moving[0];
+                    c.up = true;
+                    foundations[m.from_pile].push(c);
+                case .Tableau:
+                    int slen = tableau[m.from_pile].len;
+                    if (m.flipped && slen > 0) tableau[m.from_pile][slen - 1].up = false;
+                    for (Card c : moving) tableau[m.from_pile].push(c);
+            }
+        }
+        score = imax(score - m.score_delta, 0);
+        moves = imax(moves - 1, 0);
+        won = false;
+        redo_stack.push(m);
+        return true;
+    }
+
+    bool redo() {
+        if (redo_stack.len == 0) return false;
+        Move m = redo_stack.pop();
+        bool ok = false;
+        if (m.recycled) {
+            while (waste.len > 0) {
+                Card c = waste.pop();
+                c.up = false;
+                stock.push(c);
+            }
+            score = imax(score + m.score_delta, 0);
+            moves++;
+            ok = true;
+        } else if (m.from_zone == .Stock && m.to_zone == .Waste) {
+            for (int i = 0; i < m.count; i++) {
+                Card c = stock.pop();
+                c.up = true;
+                waste.push(c);
+            }
+            moves++;
+            ok = true;
+        } else {
+            ok = _move_cards(m, false);
+        }
+        if (ok) undo_stack.push(m);
+        return ok;
+    }
+
+    // Priority-ordered generator of legal moves (drives Hint & Auto-Complete!)
+    Iter<Move> legal_moves() {
+        if (won) return;
+        // 1. Waste -> Foundation
+        if (waste.len > 0) {
+            Card w = waste[waste.len - 1];
+            int f = int(w.suit());
+            if (can_foundation(w, f)) {
+                yield Move{.from_zone = .Waste, .to_zone = .Foundation, .to_pile = f, .count = 1};
+            }
+        }
+        // 2. Tableau top -> Foundation
+        for (int p = 0; p < 7; p++) {
+            Card[] col = tableau[p];
+            if (col.len == 0) continue;
+            Card c = col[col.len - 1];
+            int f = int(c.suit());
+            if (c.up && can_foundation(c, f)) {
+                yield Move{.from_zone = .Tableau, .from_pile = p, .from_idx = col.len - 1, .to_zone = .Foundation, .to_pile = f, .count = 1};
+            }
+        }
+        // 3. Tableau stack -> Tableau that reveals a face-down card (or moves off non-empty base)
+        for (int p = 0; p < 7; p++) {
+            Card[] col = tableau[p];
+            for (int i = 0; i < col.len; i++) {
+                if (!col[i].up) continue;
+                if (i > 0 && col[i - 1].up) continue; // only maximal face-up run
+                if (!stack_valid(p, i)) continue;
+                if (i == 0 && col[0].rank() == 13) continue; // don't shuttle a King between empty columns
+                for (int d = 0; d < 7; d++) {
+                    if (d == p) continue;
+                    if (i == 0 && tableau[d].len == 0) continue;
+                    if (can_tableau(col[i], d)) {
+                        yield Move{.from_zone = .Tableau, .from_pile = p, .from_idx = i, .to_zone = .Tableau, .to_pile = d, .count = col.len - i};
+                    }
+                }
+            }
+        }
+        // 4. Waste -> Tableau
+        if (waste.len > 0) {
+            Card w = waste[waste.len - 1];
+            for (int d = 0; d < 7; d++) {
+                if (can_tableau(w, d)) {
+                    yield Move{.from_zone = .Waste, .to_zone = .Tableau, .to_pile = d, .count = 1};
+                }
+            }
+        }
+        // 5. Draw / recycle stock
+        if (stock.len > 0 || waste.len > 0) {
+            yield Move{.from_zone = .Stock, .to_zone = .Waste, .recycled = stock.len == 0};
+        }
+    }
+
+    SavedGame to_save(bool active) {
+        Card[][] fcopy = [];
+        for (Card[] p : foundations) fcopy.push([c for c in p]);
+        Card[][] tcopy = [];
+        for (Card[] p : tableau) tcopy.push([c for c in p]);
+        return SavedGame{
+            .seed = seed,
+            .draw_mode = int(draw_mode),
+            .stock = [c for c in stock],
+            .waste = [c for c in waste],
+            .foundations = fcopy,
+            .tableau = tcopy,
+            .score = score,
+            .moves = moves,
+            .elapsed = elapsed,
+            .active = active && !won,
+        };
+    }
+
+    void from_save(SavedGame sg) {
+        seed = sg.seed;
+        draw_mode = DrawMode(iclamp(sg.draw_mode, 0, 1));
+        stock = [c for c in sg.stock];
+        waste = [c for c in sg.waste];
+        foundations = [[], [], [], []];
+        for (int i = 0; i < 4 && i < sg.foundations.len; i++) foundations[i] = [c for c in sg.foundations[i]];
+        tableau = [[], [], [], [], [], [], []];
+        for (int i = 0; i < 7 && i < sg.tableau.len; i++) tableau[i] = [c for c in sg.tableau[i]];
+        score = sg.score;
+        moves = sg.moves;
+        elapsed = sg.elapsed;
+        won = foundation_count() == 52;
+        undo_stack = [];
+        redo_stack = [];
+    }
+}
+
+int iclamp(int v, int lo, int hi) { return imax(lo, imin(v, hi)); }
+
+// Single source of truth for tableau card positions (dynamic compression keeps 19-card columns on screen)
+float card_y_for(Card[] col, int j, float max_h) {
+    int downs = 0;
+    int ups = 0;
+    for (int i = 0; i < col.len - 1; i++) {
+        if (col[i].up) ups++; else downs++;
+    }
+    float avail = max(max_h - TABLE_Y - CARD_H - BOTTOM_MARGIN, 40.0);
+    float dgap = DOWN_GAP;
+    float ugap = UP_GAP;
+    float need = downs * dgap + ups * ugap;
+    if (need > avail) {
+        float k = avail / need;
+        ugap = max(14.0, ugap * k);
+        dgap = max(7.0, dgap * k);
+    }
+    float y = TABLE_Y;
+    for (int i = 0; i < j && i < col.len; i++) {
+        y += col[i].up ? ugap : dgap;
+    }
+    return y;
+}
+
+float col_x(int col) { return X0 + col * COL_STEP; }
+float found_x(int f) { return X0 + (3 + f) * COL_STEP; }
+float waste_x(int idx, int total) {
+    int shown = imin(total, 3);
+    int first = total - shown;
+    int slot = imax(idx - first, 0);
+    return X0 + COL_STEP + slot * WASTE_FAN;
+}
+
+// --- runtime globals --------------------------------------------------------
+
+Game g = Game{};
+saves.Store store;
+Settings cfg = Settings{.draw_mode = 0, .felt = 0, .back = 0, .music = 5, .sfx = 8};
+Stats stats = Stats{};
+saves.Scores best_scores;
+bool has_saved_game = false;
+
+scene.Stage<Place> stage;
+scene.Menu title_menu;
+scene.Menu pause_menu;
+
+ui_sdl.App ui_app;
+font.Font f_rank;
+font.Font f_pip_sm;
+font.Font f_pip_lg;
+font.Font f_court;
+font.Font f_ui;
+font.Face f_title;
+font.Face f_menu;
+font.Face f_mono;
+bool has_noto = false;
+
+Texture[] face_tex = [];
+Texture[] back_tex = [];
+Texture[] felt_tex = [];
+Texture shadow_tex;
+Texture cascade_tex;
+
+camera2d.Camera cam;
+particles2d.Particles fx;
+popups.Popups pops;
+tween.Flash flash;
+float clock = 0.0;
+
+// Audio
+sfx.Clip clip_flip;
+sfx.Clip clip_place;
+sfx.Clip clip_chime;
+sfx.Clip clip_undo;
+sfx.Clip clip_deny;
+sfx.Clip clip_win;
+int music_player = -1;
+
+// Selection, drag, double-click, hint, auto-complete & animations
+Zone sel_zone = .None;
+int sel_pile = 0;
+int sel_idx = 0;
+
+bool drag_pending = false;
+bool dragging = false;
+float drag_start_x = 0.0;
+float drag_start_y = 0.0;
+float drag_off_x = 0.0;
+float drag_off_y = 0.0;
+float drag_cur_x = 0.0;
+float drag_cur_y = 0.0;
+float drag_vel_x = 0.0;
+
+float last_click_time = -10.0;
+Zone last_click_zone = .None;
+int last_click_pile = -1;
+int last_click_idx = -1;
+
+bool has_hint = false;
+Move hint_move = Move{};
+float hint_timer = 0.0;
+string status_msg = "";
+float status_timer = 0.0;
+
+bool auto_running = false;
+float auto_timer = 0.0;
+
+FlyCard[] flights = [];
+CascadeCard[] cascade = [];
+float cascade_spawn = 0.0;
+int cascade_next = 51;
+bool showing_scores = false;
+bool save_dirty = false;
+
+// --- procedural felt & vector card art --------------------------------------
+
+void fill_rrect_rgba(float x, float y, float w, float h, float rad, int hex, int a = 255) {
+    set_color((hex >> 16) & 255, (hex >> 8) & 255, hex & 255, a);
+    fill_rounded_rect(x, y, w, h, rad);
+}
+
+void stroke_rrect_rgba(float x, float y, float w, float h, float rad, float thick, int hex, int a = 255) {
+    set_color((hex >> 16) & 255, (hex >> 8) & 255, hex & 255, a);
+    draw_rounded_rect(x, y, w, h, rad, thick);
+}
+
+void draw_vec_suit(Suit suit, float cx, float cy, float r, int color) {
+    int cr = (color >> 16) & 255;
+    int cg = (color >> 8) & 255;
+    int cb = color & 255;
+    set_color(cr, cg, cb, 255);
+    switch! (suit) {
+        case .Hearts:
+            fill_circle(cx - r * 0.45, cy - r * 0.25, r * 0.52);
+            fill_circle(cx + r * 0.45, cy - r * 0.25, r * 0.52);
+            fill_triangle(cx - r * 0.92, cy - r * 0.02, cx + r * 0.92, cy - r * 0.02, cx, cy + r * 0.96);
+        case .Diamonds:
+            fill_triangle(cx, cy - r, cx - r * 0.78, cy, cx + r * 0.78, cy);
+            fill_triangle(cx - r * 0.78, cy, cx + r * 0.78, cy, cx, cy + r);
+        case .Clubs:
+            // Right-side-up club: one top lobe, two bottom lobes, flared stem
+            fill_circle(cx, cy - r * 0.46, r * 0.44);
+            fill_circle(cx - r * 0.46, cy + r * 0.16, r * 0.44);
+            fill_circle(cx + r * 0.46, cy + r * 0.16, r * 0.44);
+            fill_triangle(cx, cy + r * 0.10, cx - r * 0.28, cy + r * 0.95, cx + r * 0.28, cy + r * 0.95);
+        case .Spades:
+            fill_triangle(cx, cy - r, cx - r * 0.88, cy + r * 0.20, cx + r * 0.88, cy + r * 0.20);
+            fill_circle(cx - r * 0.42, cy + r * 0.24, r * 0.46);
+            fill_circle(cx + r * 0.42, cy + r * 0.24, r * 0.46);
+            fill_triangle(cx, cy + r * 0.18, cx - r * 0.28, cy + r * 0.96, cx + r * 0.28, cy + r * 0.96);
+    }
+}
+
+void draw_suit_glyph(Suit suit, font.Font f, float cx, float cy, float r, int color) {
+    if (has_noto) {
+        string sym = suit_glyph(suit);
+        f.center(sym, cx, cy - f.line_height() * 0.5, color);
+    } else {
+        draw_vec_suit(suit, cx, cy, r, color);
+    }
+}
+
+Texture! build_felt_texture(Felt felt) {
+    int[] cols;
+    switch! (felt) {
+        case .Emerald:  cols = [0x11492C, 0x1A6B40, 0x227D4D];
+        case .Crimson:  cols = [0x4B141D, 0x6B1F2B, 0x7E2634];
+        case .Midnight: cols = [0x111E3A, 0x1B2F56, 0x233B6B];
+        case .Walnut:   cols = [0x332116, 0x4C3222, 0x5C3D2A];
+    }
+    texture.Recipe rec = texture.Recipe{ .layers = [
+        shiny.clouded(6, cols, 4) with { seed = 11 + int(felt) * 29 },
+        shiny.brushed(96, 0.14) with { seed = 3 },
+        shiny.speckled(256, 0.16) with { seed = 7 },
+    ] };
+    texture.Image img = texture.tile(rec, 256);
+    Texture t = try textures.of(img);
+    smooth_texture(t, true);
+    return t;
+}
+
+Texture! build_shadow_texture() {
+    Texture t = try create_canvas(CARD_W + 18, CARD_H + 18);
+    set_target(t);
+    set_blend(.None);
+    set_color(0, 0, 0, 0);
+    clear();
+    set_blend(.Alpha);
+    fill_rrect_rgba(4, 4, CARD_W + 10, CARD_H + 10, 14, 0x000000, 40);
+    fill_rrect_rgba(6, 6, CARD_W + 6, CARD_H + 6, 12, 0x000000, 55);
+    fill_rrect_rgba(8, 8, CARD_W + 2, CARD_H + 2, 10, 0x000000, 75);
+    set_target(null);
+    return t;
+}
+
+Texture! build_card_face(int id) {
+    Card c = Card{.id = id, .up = true};
+    Suit s = c.suit();
+    int r = c.rank();
+    int col = suit_color(s);
+    string rt = c.rank_text();
+
+    Texture t = try create_canvas(CARD_W, CARD_H);
+    set_target(t);
+    set_blend(.None);
+    set_color(0, 0, 0, 0);
+    clear();
+    set_blend(.Alpha);
+
+    // Ivory card body + crisp border
+    fill_rrect_rgba(0, 0, CARD_W, CARD_H, 10, 0xFFFDF5, 255);
+    fill_rrect_rgba(2, 2, CARD_W - 4, CARD_H - 4, 8, 0xFBF6E8, 255);
+    stroke_rrect_rgba(0.5, 0.5, CARD_W - 1, CARD_H - 1, 10, 1.5, 0x262932, 230);
+    stroke_rrect_rgba(5, 5, CARD_W - 10, CARD_H - 10, 6, 1.0, col, 28);
+
+    // Top corners: rank on left, suit on right (BOTH visible when stacked!)
+    f_rank.draw(rt, 9, 4, col);
+    draw_suit_glyph(s, f_pip_sm, CARD_W - 16, 15, 7.0, col);
+
+    // Bottom corners: mirrored small rank & suit
+    draw_suit_glyph(s, f_pip_sm, 16, CARD_H - 15, 7.0, col);
+    f_rank.right(rt, CARD_W - 9, CARD_H - f_rank.line_height() - 3, col);
+
+    // Center artwork
+    if (r == 1) {
+        fill_rrect_rgba(24, 45, 56, 56, 28, col, 22);
+        stroke_rrect_rgba(24, 45, 56, 56, 28, 2.0, 0xC99E3A, 180);
+        draw_suit_glyph(s, f_pip_lg, CARD_W * 0.5, CARD_H * 0.5 + 1, 19.0, col);
+    } else if (r >= 11) {
+        // Royal court medallion
+        int band = c.red() ? 0xF4DCD8 : 0xD8E0F0;
+        fill_rrect_rgba(18, 30, CARD_W - 36, CARD_H - 60, 6, band, 255);
+        stroke_rrect_rgba(18, 30, CARD_W - 36, CARD_H - 60, 6, 2.0, 0xC69A32, 255);
+        stroke_rrect_rgba(21, 33, CARD_W - 42, CARD_H - 66, 4, 1.0, col, 140);
+        if (has_noto) {
+            string crest = r == 11 ? "♞" : (r == 12 ? "♛" : "♚");
+            f_court.center(crest, CARD_W * 0.5, CARD_H * 0.5 - f_court.line_height() * 0.52, col);
+        } else {
+            // Crisp crown vector fallback
+            set_color((col >> 16) & 255, (col >> 8) & 255, col & 255, 255);
+            fill_rect(34, 82, 36, 8);
+            fill_triangle(34, 82, 38, 60, 48, 82);
+            fill_triangle(44, 82, 52, 54, 60, 82);
+            fill_triangle(56, 82, 66, 60, 70, 82);
+            fill_circle(52, 53, 3.0);
+        }
+        draw_suit_glyph(s, f_pip_sm, 30, 42, 6.0, col);
+        draw_suit_glyph(s, f_pip_sm, CARD_W - 30, CARD_H - 42, 6.0, col);
+    } else {
+        float[][] pips = pip_coords(r);
+        float bx = 18.0;
+        float by = 28.0;
+        float bw = CARD_W - 36.0;
+        float bh = CARD_H - 56.0;
+        for (float[] pt : pips) {
+            draw_suit_glyph(s, f_pip_sm, bx + pt[0] * bw, by + pt[1] * bh, 7.5, col);
+        }
+    }
+
+    set_target(null);
+    return t;
+}
+
+Texture! build_card_back(CardBack style) {
+    int bg = 0; int rim = 0; int hi = 0; int accent = 0;
+    switch! (style) {
+        case .Royal:    bg = 0x1D3B7A; rim = 0xF4E7C5; hi = 0x5C84D6; accent = 0xE8B949;
+        case .Burgundy: bg = 0x6E1B28; rim = 0xF7E4C8; hi = 0xB84A58; accent = 0xF0C35A;
+        case .Gold:     bg = 0x1B4D36; rim = 0xF2D16B; hi = 0x3D8A65; accent = 0xFFF3C4;
+        case .Tartan:   bg = 0x262938; rim = 0xE6DFCC; hi = 0xB23A3A; accent = 0x4E8098;
+    }
+    Texture t = try create_canvas(CARD_W, CARD_H);
+    set_target(t);
+    set_blend(.None);
+    set_color(0, 0, 0, 0);
+    clear();
+    set_blend(.Alpha);
+
+    fill_rrect_rgba(0, 0, CARD_W, CARD_H, 10, 0xFFFDF5, 255);
+    stroke_rrect_rgba(0.5, 0.5, CARD_W - 1, CARD_H - 1, 10, 1.5, 0x222630, 230);
+    fill_rrect_rgba(6, 6, CARD_W - 12, CARD_H - 12, 6, bg, 255);
+    stroke_rrect_rgba(9, 9, CARD_W - 18, CARD_H - 18, 4, 1.5, rim, 220);
+
+    // Repeating geometric motif
+    set_clip_rect(12, 12, CARD_W - 24, CARD_H - 24);
+    if (style == .Tartan) {
+        set_color((hi >> 16) & 255, (hi >> 8) & 255, hi & 255, 130);
+        for (int x = 14; x < CARD_W - 12; x += 18) fill_rect(x, 12, 5, CARD_H - 24);
+        for (int y = 14; y < CARD_H - 12; y += 18) fill_rect(12, y, CARD_W - 24, 5);
+        set_color((accent >> 16) & 255, (accent >> 8) & 255, accent & 255, 110);
+        for (int x = 22; x < CARD_W - 12; x += 18) fill_rect(x, 12, 2, CARD_H - 24);
+        for (int y = 22; y < CARD_H - 12; y += 18) fill_rect(12, y, CARD_W - 24, 2);
+    } else {
+        for (int y = 16; y < CARD_H - 12; y += 16) {
+            for (int x = 16; x < CARD_W - 12; x += 16) {
+                set_color((hi >> 16) & 255, (hi >> 8) & 255, hi & 255, 120);
+                fill_triangle(x, y - 5, x - 5, y, x + 5, y);
+                fill_triangle(x - 5, y, x + 5, y, x, y + 5);
+                set_color((accent >> 16) & 255, (accent >> 8) & 255, accent & 255, 190);
+                fill_circle(x, y, 1.5);
+            }
+        }
+    }
+    clear_clip_rect();
+
+    // Central crest medallion
+    fill_rrect_rgba(CARD_W * 0.5 - 20, CARD_H * 0.5 - 26, 40, 52, 20, bg, 240);
+    stroke_rrect_rgba(CARD_W * 0.5 - 20, CARD_H * 0.5 - 26, 40, 52, 20, 2.0, rim, 255);
+    fill_circle(CARD_W * 0.5, CARD_H * 0.5, 11.0);
+    draw_vec_suit(.Spades, CARD_W * 0.5, CARD_H * 0.5, 9.0, accent);
+
+    set_target(null);
+    return t;
+}
+
+// --- fonts & audio initialization -------------------------------------------
+
+font.Font load_noto(string asset_name, float size) {
+    Font f = load_font(app.assets.path(asset_name), size) catch null;
+    if (f == null) return font.face(size, font.sans());
+    Font sym = load_font(app.assets.path(FONT_SYM), size) catch null;
+    if (sym != null) add_fallback_font(f, sym);
+    has_noto = true;
+    return f;
+}
+
+void init_audio() {
+    mixer.init(0.6);
+    sfx.init();
+
+    // Custom synthesized card Foley & harmonic chimes
+    clip_flip  = sfx.clip(sfx.plain(.Off, 1400, 600, 0.015, 0.055, 0.28) with { noise = 0.9, bright = 5200, dull = 1600, vary = 1.4, gap = 0.025 });
+    clip_place = sfx.clip(sfx.plain(.Off, 420, 120, 0.01, 0.06, 0.34) with { noise = 0.55, thump = 0.55, bright = 2400, dull = 600, vary = 1.0, gap = 0.025 });
+    clip_chime = sfx.clip(sfx.plain(.Triangle, 659, 659, 0.06, 0.28, 0.28) with { notes = [0, 4, 7], step = 0.045, bus = mixer.SFX, vary = 0, climb = 1, gap = 0.03 });
+    clip_undo  = sfx.clip(sfx.plain(.Triangle, 440, 294, 0.04, 0.10, 0.22) with { bus = mixer.UI, vary = 0, gap = 0.03 });
+    clip_deny  = sfx.clip(sfx.sound(.Deny));
+    clip_win   = sfx.clip(sfx.sound(.Win));
+
+    // Gentle lounge-jazz loop via loki:audio synths + std:audio/score
+    audio.Instrument rhodes = audio.fm_epiano();
+    rhodes.volume = 0.30; rhodes.pan = -0.20;
+    audio.Instrument nylon = audio.ks_nylon();
+    nylon.volume = 0.26; nylon.pan = 0.25;
+    audio.Instrument bass = audio.fm_bass();
+    bass.volume = 0.32; bass.pan = 0.0;
+    audio.Instrument brush = audio.modal_woodblock();
+    brush.volume = 0.16; brush.pan = 0.15;
+
+    audio.set_instrument(TR_BAND + 0, rhodes);
+    audio.set_instrument(TR_BAND + 1, nylon);
+    audio.set_instrument(TR_BAND + 2, bass);
+    audio.set_instrument(TR_BAND + 3, brush);
+    mixer.send(TR_BAND, 4, mixer.MUSIC);
+
+    audio.MidiClip tune = audio.midi_new(480, 92.0);
+    int[][] prog = [
+        [60, 64, 67, 71],   // Cmaj7
+        [57, 60, 64, 67],   // Am7
+        [62, 65, 69, 72],   // Dm7
+        [55, 59, 62, 65],   // G7
+    ];
+    int[][] roots = [
+        [48, 0, 52, 0, 55, 0, 50, 0],
+        [45, 0, 48, 0, 52, 0, 47, 0],
+        [50, 0, 53, 0, 57, 0, 55, 0],
+        [43, 0, 47, 0, 50, 0, 53, 0],
+    ];
+    int[][] melody = [
+        [72, 1, 71, 67, 0, 64, 67, 0],
+        [69, 1, 67, 64, 0, 60, 64, 0],
+        [74, 1, 72, 69, 0, 65, 69, 0],
+        [71, 1, 67, 62, 0, 65, 64, 0],
+    ];
+    for (int bar = 0; bar < 8; bar++) {
+        int ci = bar % 4;
+        float at = bar * 4.0;
+        score.chord(tune, 0, prog[ci], at, 3.6, 0.45);
+        score.line(tune, 2, roots[ci], at, 0.5, 0, 0.55);
+        if (score.plays("xx", bar, 4) && bar >= 4) {
+            score.line(tune, 1, melody[ci], at, 0.5, 0, 0.5);
+        }
+        score.hits(tune, 3, 76, at, "o..o..o.o..o..o.", 0.35, 0.25);
+    }
+    music_player = mixer.play(tune, TR_BAND, true, 92.0, 0.85, 1.5);
+    apply_volumes();
+}
+
+void apply_volumes() {
+    audio.channel_volume(mixer.MUSIC, cfg.music / 10.0);
+    audio.channel_volume(mixer.SFX, cfg.sfx / 10.0);
+    audio.channel_volume(mixer.UI, cfg.sfx / 10.0);
+}
+
+// --- persistence & menus ----------------------------------------------------
+
+void save_all() {
+    store.save("settings", cfg);
+    store.save("stats", stats);
+    store.save("best", best_scores);
+    SavedGame sg = g.to_save(stage.now == .Play || stage.now == .Pause);
+    store.save("current", sg);
+    has_saved_game = sg.active;
+    save_dirty = false;
+}
+
+void toast(string msg) {
+    status_msg = msg;
+    status_timer = 2.4;
+}
+
+void sync_menus() {
+    title_menu.entry("continue").off = !has_saved_game;
+    title_menu.entry("draw").value = cfg.draw_mode;
+    title_menu.entry("felt").value = cfg.felt;
+    title_menu.entry("card_back").value = cfg.back;
+    title_menu.entry("music").value = cfg.music;
+    title_menu.entry("sfx").value = cfg.sfx;
+
+    pause_menu.entry("draw").value = cfg.draw_mode;
+    pause_menu.entry("felt").value = cfg.felt;
+    pause_menu.entry("card_back").value = cfg.back;
+    pause_menu.entry("music").value = cfg.music;
+    pause_menu.entry("sfx").value = cfg.sfx;
+}
+
+void build_menus() {
+    string[] draws = ["Draw 1", "Draw 3"];
+    string[] felts = [felt_name(.Emerald), felt_name(.Crimson), felt_name(.Midnight), felt_name(.Walnut)];
+    string[] backs = [back_name(.Royal), back_name(.Burgundy), back_name(.Gold), back_name(.Tartan)];
+
+    title_menu = scene.menu(f_menu);
+    title_menu.color = 0xEAF3EC;
+    title_menu.chosen = 0xFFD966;
+    title_menu.grey = 0x7A8C82;
+    title_menu.add("continue", "Continue Game");
+    title_menu.add("play", "New Game");
+    title_menu.choice("draw", "Mode", draws, cfg.draw_mode);
+    title_menu.choice("felt", "Felt", felts, cfg.felt);
+    title_menu.choice("card_back", "Card Back", backs, cfg.back);
+    title_menu.range("music", "Music", cfg.music, 0, 10);
+    title_menu.range("sfx", "Sound", cfg.sfx, 0, 10);
+    title_menu.add("scores", "High Scores");
+    title_menu.add("quit", "Quit");
+
+    pause_menu = scene.menu(f_menu);
+    pause_menu.color = 0xEAF3EC;
+    pause_menu.chosen = 0xFFD966;
+    pause_menu.grey = 0x7A8C82;
+    pause_menu.add("resume", "Resume");
+    pause_menu.add("new", "New Game");
+    pause_menu.add("restart", "Restart Deal");
+    pause_menu.choice("draw", "Mode", draws, cfg.draw_mode);
+    pause_menu.choice("felt", "Felt", felts, cfg.felt);
+    pause_menu.choice("card_back", "Card Back", backs, cfg.back);
+    pause_menu.range("music", "Music", cfg.music, 0, 10);
+    pause_menu.range("sfx", "Sound", cfg.sfx, 0, 10);
+    pause_menu.add("title", "Title Screen");
+    pause_menu.add("quit", "Quit");
+
+    sync_menus();
+}
+
+// --- animations, effects & game actions -------------------------------------
+
+void clear_selection() {
+    sel_zone = .None;
+    drag_pending = false;
+    dragging = false;
+}
+
+void spawn_deal_flights() {
+    flights = [];
+    float d = 0.0;
+    for (int pile = 0; pile < 7; pile++) {
+        for (int j = 0; j < g.tableau[pile].len; j++) {
+            float tx = col_x(pile);
+            float ty = card_y_for(g.tableau[pile], j, window_height());
+            flights.push(FlyCard{
+                .card = g.tableau[pile][j],
+                .sx = X0, .sy = TOP_Y,
+                .ex = tx, .ey = ty,
+                .age = 0.0, .dur = 0.24, .delay = d,
+                .face_up = j == pile,
+            });
+            d += 0.022;
+        }
+    }
+}
+
+void spawn_flight(Card c, float sx, float sy, float ex, float ey, float dur = 0.16) {
+    flights.push(FlyCard{.card = c, .sx = sx, .sy = sy, .ex = ex, .ey = ey, .age = 0.0, .dur = dur, .face_up = c.up});
+}
+
+void start_game(int seed, bool is_new_stat) {
+    g.deal(seed, DrawMode(cfg.draw_mode));
+    if (is_new_stat) stats.played++;
+    clear_selection();
+    has_hint = false;
+    auto_running = false;
+    showing_scores = false;
+    cascade = [];
+    pops.clear();
+    spawn_deal_flights();
+    clip_flip.play();
+    stage.go(.Play);
+    save_dirty = true;
+}
+
+void enter_win() {
+    stats.won++;
+    stats.streak++;
+    if (stats.streak > stats.best_streak) stats.best_streak = stats.streak;
+    if (g.score > stats.best_score) stats.best_score = g.score;
+    if (stats.best_time <= 0.0 || g.elapsed < stats.best_time) stats.best_time = g.elapsed;
+    best_scores.add(g.score, format("Seed #{} ({})", g.seed, format_time(g.elapsed)));
+    has_saved_game = false;
+    save_all();
+
+    clip_win.play();
+    fx.burst(.Confetti, vec2.of(WIN_W * 0.25, WIN_H * 0.4), 1.6);
+    fx.burst(.Confetti, vec2.of(WIN_W * 0.75, WIN_H * 0.4), 1.6);
+    flash.hit();
+    cam.hit(0.45);
+
+    // Prepare bouncing card waterfall canvas
+    if (cascade_tex == null) cascade_tex = create_canvas(WIN_W, WIN_H) catch null;
+    if (cascade_tex != null) {
+        set_target(cascade_tex);
+        set_blend(.None);
+        set_color(0, 0, 0, 0);
+        clear();
+        set_target(null);
+    }
+    cascade = [];
+    cascade_next = 51;
+    cascade_spawn = 0.0;
+    stage.open(.Win);
+}
+
+void celebrate_move(Move m, float ex, float ey) {
+    if (m.to_zone == .Foundation) {
+        clip_chime.play();
+        fx.burst(.Glitter, vec2.of(ex + CARD_W * 0.5, ey + CARD_H * 0.5), 1.3);
+        fx.burst(.Ring, vec2.of(ex + CARD_W * 0.5, ey + CARD_H * 0.5), 0.9);
+        cam.hit(0.14);
+        pops.add("+10", vec2.of(ex + CARD_W * 0.5, ey + 20), 0xFFE26A, 18);
+    } else if (m.flipped) {
+        clip_place.play();
+        fx.burst(.Dust, vec2.of(col_x(m.from_pile) + CARD_W * 0.5, ey + 30), 0.8);
+        pops.add("+5", vec2.of(ex + CARD_W * 0.5, ey + 20), 0xA8F0C2, 16);
+    } else if (m.score_delta > 0) {
+        clip_place.play();
+        pops.add(format("+{}", m.score_delta), vec2.of(ex + CARD_W * 0.5, ey + 20), 0xE8F5E9, 15);
+    } else if (m.score_delta < 0) {
+        clip_place.play();
+        pops.add(format("{}", m.score_delta), vec2.of(ex + CARD_W * 0.5, ey + 20), 0xFF8A80, 15);
+    } else {
+        clip_place.play();
+    }
+}
+
+void source_pos(Move m, float[] out) {
+    if (m.from_zone == .Waste) {
+        out[0] = waste_x(imax(g.waste.len - 1, 0), imax(g.waste.len, 1));
+        out[1] = TOP_Y;
+    } else if (m.from_zone == .Foundation) {
+        out[0] = found_x(m.from_pile);
+        out[1] = TOP_Y;
+    } else if (m.from_zone == .Tableau) {
+        out[0] = col_x(m.from_pile);
+        out[1] = card_y_for(g.tableau[m.from_pile], m.from_idx, window_height());
+    } else {
+        out[0] = X0;
+        out[1] = TOP_Y;
+    }
+}
+
+void dest_pos(Move m, float[] out) {
+    if (m.to_zone == .Foundation) {
+        out[0] = found_x(m.to_pile);
+        out[1] = TOP_Y;
+    } else if (m.to_zone == .Tableau) {
+        out[0] = col_x(m.to_pile);
+        out[1] = card_y_for(g.tableau[m.to_pile], g.tableau[m.to_pile].len, window_height());
+    } else if (m.to_zone == .Waste) {
+        out[0] = waste_x(g.waste.len, g.waste.len + 1);
+        out[1] = TOP_Y;
+    } else {
+        out[0] = X0;
+        out[1] = TOP_Y;
+    }
+}
+
+bool perform_move(Move m, bool animate = true) {
+    float[2] sp;
+    float[2] dp;
+    source_pos(m, sp[:]);
+    dest_pos(m, dp[:]);
+    Card moving_top = Card{};
+    if (m.from_zone == .Waste && g.waste.len > 0) moving_top = g.waste[g.waste.len - 1];
+    else if (m.from_zone == .Foundation && g.foundations[m.from_pile].len > 0) moving_top = g.foundations[m.from_pile][g.foundations[m.from_pile].len - 1];
+    else if (m.from_zone == .Tableau && m.from_idx >= 0 && m.from_idx < g.tableau[m.from_pile].len) moving_top = g.tableau[m.from_pile][m.from_idx];
+
+    if (!g.apply_move(m)) return false;
+    has_hint = false;
+    clear_selection();
+    save_dirty = true;
+    Move applied = g.undo_stack[g.undo_stack.len - 1];
+    if (animate && m.count == 1 && m.from_zone != .Stock) {
+        moving_top.up = true;
+        spawn_flight(moving_top, sp[0], sp[1], dp[0], dp[1], 0.14);
+    }
+    celebrate_move(applied, dp[0], dp[1]);
+    if (g.won) enter_win();
+    return true;
+}
+
+void perform_draw() {
+    if (g.won) return;
+    bool was_empty = g.stock.len == 0;
+    Card top = g.stock.len > 0 ? g.stock[g.stock.len - 1] : Card{};
+    if (!g.draw_stock()) {
+        clip_deny.play();
+        return;
+    }
+    has_hint = false;
+    clear_selection();
+    save_dirty = true;
+    clip_flip.play();
+    if (!was_empty) {
+        top.up = true;
+        spawn_flight(top, X0, TOP_Y, waste_x(g.waste.len - 1, g.waste.len), TOP_Y, 0.12);
+    } else if (g.draw_mode == .One) {
+        toast("Recycled waste (-20)");
+        pops.add("-20", vec2.of(X0 + CARD_W * 0.5, TOP_Y + 20), 0xFF8A80, 16);
+    } else {
+        toast("Recycled waste");
+    }
+}
+
+void perform_undo() {
+    if (g.undo()) {
+        clip_undo.play();
+        clear_selection();
+        has_hint = false;
+        auto_running = false;
+        save_dirty = true;
+        toast("Undid move");
+    } else {
+        clip_deny.play();
+        toast("Nothing to undo");
+    }
+}
+
+void perform_redo() {
+    if (g.redo()) {
+        clip_flip.play();
+        clear_selection();
+        has_hint = false;
+        save_dirty = true;
+        toast("Redid move");
+        if (g.won) enter_win();
+    } else {
+        clip_deny.play();
+        toast("Nothing to redo");
+    }
+}
+
+void trigger_hint() {
+    for (Move m : g.legal_moves()) {
+        hint_move = m;
+        has_hint = true;
+        hint_timer = 2.6;
+        if (m.from_zone == .Stock) {
+            toast(m.recycled ? "Hint: Recycle the waste" : "Hint: Draw from the stock");
+        } else if (m.to_zone == .Foundation) {
+            toast(format("Hint: Move to {} foundation", suit_glyph(Suit(m.to_pile))));
+        } else {
+            toast(format("Hint: Move to column {}", m.to_pile + 1));
+        }
+        sfx.play(.Blip);
+        return;
+    }
+    has_hint = false;
+    clip_deny.play();
+    toast("No legal moves — try Undo!");
+}
+
+bool try_send_to_foundation(Zone z, int pile, int idx) {
+    if (z == .Waste && g.waste.len > 0) {
+        int f = int(g.waste[g.waste.len - 1].suit());
+        return perform_move(Move{.from_zone = .Waste, .to_zone = .Foundation, .to_pile = f, .count = 1});
+    }
+    if (z == .Tableau && pile >= 0 && pile < 7) {
+        Card[] col = g.tableau[pile];
+        if (idx == col.len - 1 && col[idx].up) {
+            int f = int(col[idx].suit());
+            return perform_move(Move{.from_zone = .Tableau, .from_pile = pile, .from_idx = idx, .to_zone = .Foundation, .to_pile = f, .count = 1});
+        }
+    }
+    return false;
+}
+
+void start_auto_complete() {
+    if (g.can_auto_complete()) {
+        auto_running = true;
+        auto_timer = 0.0;
+        clear_selection();
+        toast("Auto-completing...");
+    } else {
+        clip_deny.play();
+        toast("Reveal all cards & empty stock first");
+    }
+}
+
+// --- pointer hit-testing & input --------------------------------------------
+
+bool in_rect(float mx, float my, float x, float y, float w, float h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h;
+}
+
+void handle_mouse_down(float mx, float my, int button) {
+    if (stage.now != .Play || g.won || auto_running) return;
+    if (my < BAR_H || ui_app.ctx.wants_mouse) return;
+
+    float now_t = clock;
+    // Right-click sends a card straight to its foundation
+    if (button == 3) {
+        if (g.waste.len > 0) {
+            float wx = waste_x(g.waste.len - 1, g.waste.len);
+            if (in_rect(mx, my, wx, TOP_Y, CARD_W, CARD_H)) {
+                if (!try_send_to_foundation(.Waste, 0, g.waste.len - 1)) clip_deny.play();
+                return;
+            }
+        }
+        for (int p = 0; p < 7; p++) {
+            Card[] col = g.tableau[p];
+            if (col.len == 0) continue;
+            float y = card_y_for(col, col.len - 1, window_height());
+            if (in_rect(mx, my, col_x(p), y, CARD_W, CARD_H)) {
+                if (!try_send_to_foundation(.Tableau, p, col.len - 1)) clip_deny.play();
+                return;
+            }
+        }
+        clear_selection();
+        return;
+    }
+
+    if (button != 1) return;
+
+    // 1. Stock
+    if (in_rect(mx, my, X0, TOP_Y, CARD_W, CARD_H)) {
+        perform_draw();
+        return;
+    }
+
+    // 2. Waste top card
+    if (g.waste.len > 0) {
+        float wx = waste_x(g.waste.len - 1, g.waste.len);
+        if (in_rect(mx, my, wx, TOP_Y, CARD_W, CARD_H)) {
+            bool dbl = (now_t - last_click_time < 0.32 && last_click_zone == .Waste);
+            last_click_time = now_t; last_click_zone = .Waste; last_click_pile = 0; last_click_idx = g.waste.len - 1;
+            if (dbl || (sel_zone == .Waste && try_send_to_foundation(.Waste, 0, g.waste.len - 1))) {
+                if (dbl && !try_send_to_foundation(.Waste, 0, g.waste.len - 1)) sel_zone = .Waste;
+                return;
+            }
+            sel_zone = .Waste; sel_pile = 0; sel_idx = g.waste.len - 1;
+            drag_pending = true; drag_start_x = mx; drag_start_y = my;
+            drag_off_x = mx - wx; drag_off_y = my - TOP_Y;
+            drag_cur_x = mx; drag_cur_y = my;
+            return;
+        }
+    }
+
+    // 3. Foundations
+    for (int f = 0; f < 4; f++) {
+        float fx_pos = found_x(f);
+        if (!in_rect(mx, my, fx_pos, TOP_Y, CARD_W, CARD_H)) continue;
+        if (sel_zone == .Foundation && sel_pile == f) { clear_selection(); return; }
+        if (sel_zone != .None) {
+            Move m = Move{.from_zone = sel_zone, .from_pile = sel_pile, .from_idx = sel_idx, .to_zone = .Foundation, .to_pile = f, .count = 1};
+            if (perform_move(m)) return;
+            clear_selection();
+            if (g.foundations[f].len == 0) { clip_deny.play(); return; }
+        }
+        if (g.foundations[f].len > 0) {
+            sel_zone = .Foundation; sel_pile = f; sel_idx = g.foundations[f].len - 1;
+            drag_pending = true; drag_start_x = mx; drag_start_y = my;
+            drag_off_x = mx - fx_pos; drag_off_y = my - TOP_Y;
+            drag_cur_x = mx; drag_cur_y = my;
+        }
+        return;
+    }
+
+    // 4. Tableau cards (top-down using identical card_y_for)
+    for (int p = 0; p < 7; p++) {
+        Card[] col = g.tableau[p];
+        float cx = col_x(p);
+        for (int j = col.len - 1; j >= 0; j--) {
+            float cy = card_y_for(col, j, window_height());
+            float hit_h = j == col.len - 1 ? CARD_H : max(card_y_for(col, j + 1, window_height()) - cy, 12.0);
+            if (!in_rect(mx, my, cx, cy, CARD_W, hit_h)) continue;
+
+            bool dbl = (now_t - last_click_time < 0.32 && last_click_zone == .Tableau && last_click_pile == p && last_click_idx == j);
+            last_click_time = now_t; last_click_zone = .Tableau; last_click_pile = p; last_click_idx = j;
+
+            if (sel_zone == .Tableau && sel_pile == p && sel_idx == j) {
+                if (j == col.len - 1 && try_send_to_foundation(.Tableau, p, j)) return;
+                clear_selection();
+                return;
+            }
+            if (dbl && j == col.len - 1 && try_send_to_foundation(.Tableau, p, j)) return;
+
+            if (sel_zone != .None) {
+                int cnt = sel_zone == .Tableau ? g.tableau[sel_pile].len - sel_idx : 1;
+                if (perform_move(Move{.from_zone = sel_zone, .from_pile = sel_pile, .from_idx = sel_idx, .to_zone = .Tableau, .to_pile = p, .count = cnt})) return;
+            }
+            if (col[j].up && g.stack_valid(p, j)) {
+                sel_zone = .Tableau; sel_pile = p; sel_idx = j;
+                drag_pending = true; drag_start_x = mx; drag_start_y = my;
+                drag_off_x = mx - cx; drag_off_y = my - cy;
+                drag_cur_x = mx; drag_cur_y = my;
+            } else {
+                clear_selection();
+            }
+            return;
+        }
+        // Empty tableau column slot
+        if (col.len == 0 && in_rect(mx, my, cx, TABLE_Y, CARD_W, CARD_H)) {
+            if (sel_zone != .None) {
+                int cnt = sel_zone == .Tableau ? g.tableau[sel_pile].len - sel_idx : 1;
+                if (!perform_move(Move{.from_zone = sel_zone, .from_pile = sel_pile, .from_idx = sel_idx, .to_zone = .Tableau, .to_pile = p, .count = cnt})) {
+                    clip_deny.play();
+                    clear_selection();
+                }
+            }
+            return;
+        }
+    }
+
+    clear_selection();
+}
+
+void handle_mouse_up(float mx, float my) {
+    if (!dragging) {
+        drag_pending = false;
+        return;
+    }
+    dragging = false;
+    drag_pending = false;
+
+    float drop_x = mx - drag_off_x + CARD_W * 0.5;
+    float drop_y = my - drag_off_y + CARD_H * 0.5;
+    int cnt = sel_zone == .Tableau ? g.tableau[sel_pile].len - sel_idx : 1;
+
+    // Best overlapping foundation (only single card)
+    if (cnt == 1) {
+        for (int f = 0; f < 4; f++) {
+            if (in_rect(drop_x, drop_y, found_x(f) - 16, TOP_Y - 16, CARD_W + 32, CARD_H + 32)) {
+                if (perform_move(Move{.from_zone = sel_zone, .from_pile = sel_pile, .from_idx = sel_idx, .to_zone = .Foundation, .to_pile = f, .count = 1})) return;
+            }
+        }
+    }
+    // Nearest tableau column within drop distance
+    int best_p = -1;
+    float best_d = 90.0;
+    for (int p = 0; p < 7; p++) {
+        if (sel_zone == .Tableau && sel_pile == p) continue;
+        float cx = col_x(p) + CARD_W * 0.5;
+        float dx = abs(drop_x - cx);
+        if (dx < best_d && drop_y >= TABLE_Y - 40) {
+            best_d = dx;
+            best_p = p;
+        }
+    }
+    if (best_p >= 0) {
+        if (perform_move(Move{.from_zone = sel_zone, .from_pile = sel_pile, .from_idx = sel_idx, .to_zone = .Tableau, .to_pile = best_p, .count = cnt})) return;
+    }
+    clear_selection();
+}
+
+void apply_menu_choice(string id, bool is_title) {
+    if (id == "" || id == "back") {
+        if (!is_title) stage.close();
+        else if (showing_scores) showing_scores = false;
+        return;
+    }
+    if (id == "continue") {
+        SavedGame sg = store.load("current", SavedGame{});
+        if (sg.active) {
+            g.from_save(sg);
+            clear_selection(); has_hint = false; auto_running = false;
+            stage.go(.Play);
+        }
+    } else if (id == "play" || id == "new") {
+        start_game(rand_int(1, 999999), true);
+    } else if (id == "restart") {
+        start_game(g.seed, false);
+    } else if (id == "resume") {
+        stage.close();
+    } else if (id == "title") {
+        save_all();
+        stage.go(.Title);
+    } else if (id == "scores") {
+        showing_scores = !showing_scores;
+    } else if (id == "quit") {
+        save_all();
+        window_close();
+    } else if (id == "draw") {
+        cfg.draw_mode = is_title ? title_menu.value("draw") : pause_menu.value("draw");
+        g.draw_mode = DrawMode(cfg.draw_mode);
+        sync_menus(); save_dirty = true;
+    } else if (id == "felt") {
+        cfg.felt = is_title ? title_menu.value("felt") : pause_menu.value("felt");
+        sync_menus(); save_dirty = true;
+    } else if (id == "card_back") {
+        cfg.back = is_title ? title_menu.value("card_back") : pause_menu.value("card_back");
+        sync_menus(); save_dirty = true;
+    } else if (id == "music") {
+        cfg.music = is_title ? title_menu.value("music") : pause_menu.value("music");
+        apply_volumes(); sync_menus(); save_dirty = true;
+    } else if (id == "sfx") {
+        cfg.sfx = is_title ? title_menu.value("sfx") : pause_menu.value("sfx");
+        apply_volumes(); sync_menus(); save_dirty = true;
+    }
+    if (id != "quit" && id != "music" && id != "sfx") sfx.play(.Blip);
+}
+
+// --- rendering helpers ------------------------------------------------------
+
+void draw_felt_bg() {
+    Texture ft = felt_tex[iclamp(cfg.felt, 0, felt_tex.len - 1)];
+    for (int y = 0; y < WIN_H; y += 256) {
+        for (int x = 0; x < WIN_W; x += 256) {
+            draw_texture(ft, x, y, 256, 256);
+        }
+    }
+    // Subtle dark vignette around table edges
+    fill_gradient_rect(0, 0, WIN_W, 70, 0, 0, 0, 95, 0, 0, 0, 0, false);
+    fill_gradient_rect(0, WIN_H - 90, WIN_W, 90, 0, 0, 0, 0, 0, 0, 0, 120, false);
+}
+
+void draw_slot(float x, float y, string sym, bool glow = false) {
+    fill_rrect_rgba(x, y, CARD_W, CARD_H, 10, 0x000000, 75);
+    if (glow) {
+        stroke_rrect_rgba(x - 2, y - 2, CARD_W + 4, CARD_H + 4, 12, 3.0, 0xFFE066, 240);
+    } else {
+        stroke_rrect_rgba(x + 1, y + 1, CARD_W - 2, CARD_H - 2, 10, 1.5, 0xFFFFFF, 85);
+    }
+    if (sym != "") {
+        f_pip_lg.center(sym, x + CARD_W * 0.5, y + CARD_H * 0.5 - f_pip_lg.line_height() * 0.5, 0xFFFFFF, 0.30);
+    }
+}
+
+void draw_card(Texture tex, float x, float y, bool selected = false, bool hint = false, bool shadow = true) {
+    if (shadow) draw_texture(shadow_tex, x - 6, y - 3, CARD_W + 18, CARD_H + 18);
+    draw_texture(tex, x, y, CARD_W, CARD_H);
+    if (selected) {
+        stroke_rrect_rgba(x - 2, y - 2, CARD_W + 4, CARD_H + 4, 11, 3.0, 0xFFE066, 255);
+    } else if (hint) {
+        float pulse = 0.55 + 0.45 * sin(clock * 8.0);
+        stroke_rrect_rgba(x - 3, y - 3, CARD_W + 6, CARD_H + 6, 12, 3.5, 0x7CFF9B, int(255 * pulse));
+    }
+}
+
+void draw_toolbar(float dt) {
+    ui_app.begin(dt);
+    ui.Context ctx = ui_app.ctx;
+    ctx.begin_area(ui.rect(0, 0, WIN_W, BAR_H), 6.0, true);
+    ctx.row([64, 72, 62, 62, 60, 62, 74, 88, 84, 62, 68, -1], 30.0);
+    if (ctx.button("New", .Primary)) start_game(rand_int(1, 999999), true);
+    if (ctx.button("Replay")) start_game(g.seed, false);
+    if (ctx.button("Undo")) perform_undo();
+    if (ctx.button("Redo")) perform_redo();
+    if (ctx.button("Hint")) trigger_hint();
+    if (ctx.button(g.can_auto_complete() ? "Auto!" : "Auto", g.can_auto_complete() ? .Success : .Default)) start_auto_complete();
+    if (ctx.button(cfg.draw_mode == 0 ? "Draw 1" : "Draw 3")) {
+        cfg.draw_mode = 1 - cfg.draw_mode;
+        g.draw_mode = DrawMode(cfg.draw_mode);
+        sync_menus(); save_dirty = true;
+        toast(cfg.draw_mode == 0 ? "Switched to Draw 1" : "Switched to Draw 3");
+    }
+    if (ctx.button("Felt: " + felt_name(Felt(cfg.felt)))) {
+        cfg.felt = (cfg.felt + 1) % 4; sync_menus(); save_dirty = true;
+    }
+    if (ctx.button("Back: " + back_name(CardBack(cfg.back)))) {
+        cfg.back = (cfg.back + 1) % 4; sync_menus(); save_dirty = true;
+    }
+    if (ctx.button(cfg.music > 0 ? "Mute" : "Music")) {
+        cfg.music = cfg.music > 0 ? 0 : 5;
+        apply_volumes(); sync_menus(); save_dirty = true;
+    }
+    if (ctx.button("Pause")) stage.open(.Pause);
+    string hud = format("Score {:4d}   Moves {:3d}   {}   {}/52   Streak {}", g.score, g.moves, format_time(g.elapsed), g.foundation_count(), stats.streak);
+    ctx.active_buf.draw_mono(hud, ctx.last_widget_rect.x + ctx.last_widget_rect.w + 10.0, 14.0, ui.hex(0xE8F3EB));
+    ctx.end_area();
+    ui_app.end();
+}
+
+void draw_board() {
+    Texture bt = back_tex[iclamp(cfg.back, 0, back_tex.len - 1)];
+
+    // Legal destination glow while dragging
+    Card drag_card = Card{};
+    int drag_count = 0;
+    if (sel_zone == .Waste && g.waste.len > 0) { drag_card = g.waste[g.waste.len - 1]; drag_count = 1; }
+    else if (sel_zone == .Foundation && g.foundations[sel_pile].len > 0) { drag_card = g.foundations[sel_pile][g.foundations[sel_pile].len - 1]; drag_count = 1; }
+    else if (sel_zone == .Tableau && sel_idx < g.tableau[sel_pile].len) { drag_card = g.tableau[sel_pile][sel_idx]; drag_count = g.tableau[sel_pile].len - sel_idx; }
+
+    // Stock
+    bool stock_hint = has_hint && hint_move.from_zone == .Stock;
+    if (g.stock.len > 0) {
+        draw_card(bt, X0, TOP_Y, false, stock_hint);
+        f_ui.center(format("{}", g.stock.len), X0 + CARD_W * 0.5, TOP_Y + CARD_H + 5, 0xDCEBE1);
+    } else {
+        draw_slot(X0, TOP_Y, "↻", stock_hint);
+    }
+
+    // Waste (shows up to 3 fanned cards in Draw-3)
+    draw_slot(X0 + COL_STEP, TOP_Y, "");
+    int wshown = imin(g.waste.len, 3);
+    int wstart = g.waste.len - wshown;
+    for (int i = wstart; i < g.waste.len; i++) {
+        bool is_top = i == g.waste.len - 1;
+        if (dragging && sel_zone == .Waste && is_top) continue;
+        float wx = waste_x(i, g.waste.len);
+        bool is_sel = !dragging && sel_zone == .Waste && is_top;
+        bool is_h = has_hint && hint_move.from_zone == .Waste && is_top;
+        draw_card(face_tex[g.waste[i].id], wx, TOP_Y, is_sel, is_h);
+    }
+
+    // Foundations
+    for (int f = 0; f < 4; f++) {
+        float x = found_x(f);
+        bool glow = (dragging && drag_count == 1 && g.can_foundation(drag_card, f)) || (has_hint && hint_move.to_zone == .Foundation && hint_move.to_pile == f);
+        draw_slot(x, TOP_Y, has_noto ? suit_glyph(Suit(f)) : suit_letter(Suit(f)), glow);
+        Card[] fp = g.foundations[f];
+        int show_idx = fp.len - 1;
+        if (dragging && sel_zone == .Foundation && sel_pile == f) show_idx--;
+        if (show_idx >= 0) {
+            bool is_sel = !dragging && sel_zone == .Foundation && sel_pile == f;
+            draw_card(face_tex[fp[show_idx].id], x, TOP_Y, is_sel, false);
+        }
+    }
+
+    // Tableau columns
+    for (int p = 0; p < 7; p++) {
+        float x = col_x(p);
+        Card[] col = g.tableau[p];
+        bool dest_glow = (dragging && !(sel_zone == .Tableau && sel_pile == p) && g.can_tableau(drag_card, p))
+                      || (has_hint && hint_move.to_zone == .Tableau && hint_move.to_pile == p);
+        if (col.len == 0) draw_slot(x, TABLE_Y, "K", dest_glow);
+        for (int j = 0; j < col.len; j++) {
+            if (dragging && sel_zone == .Tableau && sel_pile == p && j >= sel_idx) continue;
+            float y = card_y_for(col, j, window_height());
+            bool is_sel = !dragging && sel_zone == .Tableau && sel_pile == p && j >= sel_idx;
+            bool is_h = has_hint && hint_move.from_zone == .Tableau && hint_move.from_pile == p && j >= hint_move.from_idx;
+            if (is_sel) y -= 6.0;
+            draw_card(col[j].up ? face_tex[col[j].id] : bt, x, y, is_sel, is_h);
+        }
+        if (dest_glow && col.len > 0) {
+            float gy = card_y_for(col, col.len - 1, window_height());
+            stroke_rrect_rgba(x - 3, gy - 3, CARD_W + 6, CARD_H + 6, 12, 3.0, 0xFFE066, 230);
+        }
+    }
+
+    // Flight animations
+    for (FlyCard fl : flights) {
+        if (fl.age < fl.delay) continue;
+        float t = clamp((fl.age - fl.delay) / max(fl.dur, 0.001), 0.0, 1.0);
+        float e = math.ease(.CubicOut, t);
+        float fx_x = lerp(fl.sx, fl.ex, e);
+        float fx_y = lerp(fl.sy, fl.ey, e) - sin(t * PI) * 28.0;
+        draw_card(fl.face_up ? face_tex[fl.card.id] : bt, fx_x, fx_y, false, false);
+    }
+
+    // Active dragged stack on top with soft shadow
+    if (dragging && drag_count > 0) {
+        float dx = drag_cur_x - drag_off_x;
+        float dy = drag_cur_y - drag_off_y;
+        for (int i = 0; i < drag_count; i++) {
+            Card c = sel_zone == .Tableau ? g.tableau[sel_pile][sel_idx + i] : drag_card;
+            draw_card(face_tex[c.id], dx, dy + i * UP_GAP, true, false);
+        }
+    }
+
+    // Bottom hint / status bar
+    string bar = status_timer > 0.0 ? status_msg : "Drag or click to move  •  Double-click / right-click sends to foundation  •  Space draw  •  Z/Y undo/redo  •  H hint  •  A auto  •  P pause";
+    f_ui.center(bar, WIN_W * 0.5, WIN_H - 22, status_timer > 0.0 ? 0xFFE066 : 0xCEE0D4, 0.92);
+}
+
+void draw_win_overlay(float dt) {
+    // Update & stamp bouncing card waterfall onto persistent offscreen canvas
+    if (cascade_next >= 0) {
+        cascade_spawn -= dt;
+        if (cascade_spawn <= 0.0) {
+            cascade_spawn = 0.09;
+            int id = cascade_next;
+            cascade_next--;
+            int f = id / 13;
+            float vx = (f % 2 == 0 ? -1.0 : 1.0) * rand_int(140, 320);
+            cascade.push(CascadeCard{.id = id, .x = found_x(f), .y = TOP_Y, .vx = vx, .vy = -rand_int(80, 260)});
+        }
+    }
+    if (cascade_tex != null) {
+        set_target(cascade_tex);
+        for (int i = cascade.len - 1; i >= 0; i--) {
+            CascadeCard c = cascade[i];
+            c.vy += 980.0 * dt;
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            if (c.y + CARD_H > WIN_H) {
+                c.y = WIN_H - CARD_H;
+                c.vy = -abs(c.vy) * 0.80;
+            }
+            cascade[i] = c;
+            draw_texture(face_tex[c.id], c.x, c.y, CARD_W, CARD_H);
+            if (c.x < -CARD_W - 20 || c.x > WIN_W + 20) cascade.remove(i);
+        }
+        set_target(null);
+        draw_texture(cascade_tex, 0, 0, WIN_W, WIN_H);
+    }
+
+    // Victory panel
+    fill_rrect_rgba(WIN_W * 0.5 - 240, WIN_H * 0.5 - 125, 480, 250, 16, 0x0D1E15, 225);
+    stroke_rrect_rgba(WIN_W * 0.5 - 240, WIN_H * 0.5 - 125, 480, 250, 16, 2.5, 0xE8C15A, 255);
+    f_title.center("YOU WIN!", WIN_W * 0.5, WIN_H * 0.5 - 102, 0xFFE27A);
+    f_ui.center(format("Score: {}   •   Moves: {}   •   Time: {}", g.score, g.moves, format_time(g.elapsed)), WIN_W * 0.5, WIN_H * 0.5 - 16, 0xEAF3EC);
+    f_ui.center(format("Wins: {}/{}   •   Streak: {} (Best {})", stats.won, stats.played, stats.streak, stats.best_streak), WIN_W * 0.5, WIN_H * 0.5 + 18, 0xB8D8C2);
+    f_ui.center("Press N for a New Game   •   Press Esc for Title", WIN_W * 0.5, WIN_H * 0.5 + 72, 0xFFE066);
+}
+
+// --- lifecycle --------------------------------------------------------------
+
+bool! init() {
+    try window_open("Loki Solitaire", WIN_W, WIN_H);
+
+    // Load saved settings, stats, high scores & resumable game
+    store = saves.store_in(app.state.path(""));
+    cfg = store.load("settings", cfg);
+    stats = store.load("stats", stats);
+    best_scores = store.load("best", saves.scores(10));
+    SavedGame sg = store.load("current", SavedGame{});
+    has_saved_game = sg.active;
+
+    // Fonts: Noto Sans + Symbols 2 fallback, plus std:font serif & mono
+    f_rank   = load_noto(FONT_BOLD, 20);
+    f_pip_sm = load_noto(FONT_BOLD, 20);
+    f_pip_lg = load_noto(FONT_BOLD, 42);
+    f_court  = load_noto(FONT_BOLD, 46);
+    f_ui     = load_noto(FONT_REG, 16);
+    f_title  = font.face(60, font.serif() with { weight = 0.14, outline = 3, outline_color = 0x0A1C12, shadow = 4 });
+    f_menu   = font.face(24, font.sans() with { outline = 2, outline_color = 0x0B1912 });
+    f_mono   = font.face(15, font.mono());
+
+    ui.Theme th = ui_themes.dark() with {
+        bg = ui.hex(0x0D1F16),
+        panel = ui.hex(0x132B1E),
+        surface = ui.hex(0x1D3B2B),
+        surface_hover = ui.hex(0x28523C),
+        accent = ui.hex(0xE8B949),
+        accent_hover = ui.hex(0xF5CA62),
+        border = ui.hex(0x2F5943),
+        text = ui.hex(0xECF5EE),
+        text_on_accent = ui.hex(0x101812),
+        radius = 6.0,
+    };
+    ui_app = ui_sdl.app(ui_themes.modern_painter(), th, f_ui, 1.0, f_mono);
+
+    // Textures
+    shadow_tex = try build_shadow_texture();
+    for (int f = 0; f < 4; f++) felt_tex.push(try build_felt_texture(Felt(f)));
+    for (int b = 0; b < 4; b++) back_tex.push(try build_card_back(CardBack(b)));
+    for (int id = 0; id < 52; id++) face_tex.push(try build_card_face(id));
+
+    // Camera, particles, popups, flash, audio, scenes
+    cam = camera2d.locked(WIN_H);
+    cam.shake_size = 10.0;
+    fx = particles2d.particles(2.0);
+    pops = popups.popups(1.4);
+    pops.face = f_ui;
+    flash = tween.flash(0.35);
+    init_audio();
+
+    build_menus();
+    stage = scene.stage<Place>(.Title);
+    stage.seconds = 0.25;
+    g.deal(rand_int(1, 999999), DrawMode(cfg.draw_mode));
+    return true;
+}
+
+void shutdown() {
+    save_all();
+    audio.stop_midi(music_player);
+}
+
+bool frame(float dt) {
+    clock += dt;
+    float fdt = clamp(dt, 0.0, 0.05);
+    stage.update(fdt);
+    mixer.set_paused(stage.now == .Pause);
+    mixer.update(fdt);
+    fx.update(fdt);
+    pops.update(fdt);
+    flash.update(fdt);
+    cam.update(vec2.of(WIN_W * 0.5, WIN_H * 0.5), vec2.zero(), fdt);
+
+    if (hint_timer > 0.0) { hint_timer -= fdt; if (hint_timer <= 0.0) has_hint = false; }
+    if (status_timer > 0.0) status_timer -= fdt;
+    if (stage.now == .Play && !g.won) g.elapsed += fdt;
+
+    // Update flights
+    for (int i = flights.len - 1; i >= 0; i--) {
+        FlyCard fl = flights[i];
+        fl.age += fdt;
+        if (fl.age >= fl.delay + fl.dur) flights.remove(i);
+        else flights[i] = fl;
+    }
+
+    // Auto-complete stepping
+    if (auto_running && stage.now == .Play && !g.won) {
+        auto_timer -= fdt;
+        if (auto_timer <= 0.0) {
+            auto_timer = 0.085;
+            bool moved = false;
+            for (Move m : g.legal_moves()) {
+                if (m.to_zone == .Foundation) { moved = perform_move(m); break; }
+            }
+            if (!moved) auto_running = false;
+        }
+    }
+
+    // Events
+    Event ev = {};
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (stage.now == .Play) ui_sdl.feed_event(ui_app.ctx, ev);
+
+        if (ev.type == .KeyDown && !ev.repeat) {
+            switch (stage.now) {
+                case .Title:
+                    if (ev.key == .Escape) {
+                        if (showing_scores) showing_scores = false;
+                        else return false;
+                    }
+                case .Play:
+                    switch (ev.key) {
+                        case .Escape, .P: stage.open(.Pause);
+                        case .N: start_game(rand_int(1, 999999), true);
+                        case .R: start_game(g.seed, false);
+                        case .Z: perform_undo();
+                        case .Y: perform_redo();
+                        case .H: trigger_hint();
+                        case .A: start_auto_complete();
+                        case .Space: perform_draw();
+                        case .M:
+                            cfg.music = cfg.music > 0 ? 0 : 5;
+                            apply_volumes(); sync_menus(); save_dirty = true;
+                    }
+                case .Pause:
+                    if (ev.key == .Escape || ev.key == .P) stage.close();
+                case .Win:
+                    if (ev.key == .N) start_game(rand_int(1, 999999), true);
+                    else if (ev.key == .Escape) stage.go(.Title);
+            }
+        } else if (stage.now == .Play) {
+            if (ev.type == .MouseDown) {
+                handle_mouse_down(ev.x, ev.y, ev.button);
+            } else if (ev.type == .MouseMove) {
+                drag_vel_x = ev.x - drag_cur_x;
+                drag_cur_x = ev.x;
+                drag_cur_y = ev.y;
+                if (drag_pending && !dragging) {
+                    if (abs(ev.x - drag_start_x) > 5.0 || abs(ev.y - drag_start_y) > 5.0) {
+                        dragging = true;
+                    }
+                }
+            } else if (ev.type == .MouseUp && ev.button == 1) {
+                handle_mouse_up(ev.x, ev.y);
+            }
+        }
+    }
+
+    if (stage.now == .Title) apply_menu_choice(title_menu.update(fdt), true);
+    else if (stage.now == .Pause) apply_menu_choice(pause_menu.update(fdt), false);
+    if (save_dirty) save_all();
+
+    // --- draw ---
+    camera2d.View view = cam.begin(WIN_W, WIN_H, 1.0);
+    draw_felt_bg();
+
+    if (stage.now == .Play || stage.now == .Pause || stage.now == .Win) {
+        draw_board();
+        fx.draw(view, 1.0);
+        pops.draw(view);
+        if (stage.now == .Play || stage.now == .Pause) draw_toolbar(fdt);
+    }
+
+    if (stage.now == .Title) {
+        fill_rrect_rgba(0, 0, WIN_W, WIN_H, 0, 0x06140C, 150);
+        f_title.center("SOLITAIRE", WIN_W * 0.5, 58, 0xFFE27A);
+        string crest = has_noto ? "♠   ♥   ♦   ♣" : "KLONDIKE";
+        f_pip_sm.center(crest, WIN_W * 0.5, 134, 0xE8F3EB, 0.9);
+        if (showing_scores) {
+            fill_rrect_rgba(WIN_W * 0.5 - 230, 190, 460, 420, 14, 0x0D1E15, 235);
+            stroke_rrect_rgba(WIN_W * 0.5 - 230, 190, 460, 420, 14, 2.0, 0xE8B949, 255);
+            f_menu.center("HIGH SCORES", WIN_W * 0.5, 212, 0xFFE27A);
+            if (best_scores.all.len == 0) {
+                f_ui.center("No wins recorded yet.", WIN_W * 0.5, 340, 0x9FB8A8);
+            } else {
+                for (int i, saves.Score sc : best_scores.all) {
+                    f_mono.draw(format("{:2d}. {:5.0f}  {}", i + 1, sc.value, sc.name), WIN_W * 0.5 - 190, 266 + i * 28, 0xEAF3EC);
+                }
+            }
+            f_ui.center("Press Esc to return", WIN_W * 0.5, 574, 0xFFE066);
+        } else {
+            title_menu.draw(WIN_W * 0.5, 195);
+        }
+        f_ui.center(format("Played: {}   •   Won: {}   •   Best Score: {}   •   Best Streak: {}", stats.played, stats.won, stats.best_score, stats.best_streak), WIN_W * 0.5, WIN_H - 36, 0xC4DACB);
+    } else if (stage.now == .Pause) {
+        fill_rrect_rgba(0, 0, WIN_W, WIN_H, 0, 0x06140C, 165);
+        f_title.center("PAUSED", WIN_W * 0.5, 72, 0xFFE27A);
+        pause_menu.draw(WIN_W * 0.5, 185);
+    } else if (stage.now == .Win) {
+        draw_win_overlay(fdt);
+        fx.draw(view, 1.0);
+    }
+
+    if (flash.on()) fill_rrect_rgba(0, 0, WIN_W, WIN_H, 0, 0xFFF3B0, int(90 * flash.amount()));
+    stage.draw();
+    present();
+    return true;
+}
+
+// --- headless unit tests (loki -test tmp/solitaire.loki) --------------------
+
+test "card identity and all 52 faces unique" {
+    string[] seen = [];
+    for (int id = 0; id < 52; id++) {
+        Card c = Card{.id = id, .up = true};
+        string lbl = c.label();
+        for (string prev : seen) assert(prev != lbl, "duplicate card label: " + lbl);
+        seen.push(lbl);
+        if (c.rank() >= 1 && c.rank() <= 10) {
+            assert(pip_coords(c.rank()).len == c.rank(), format("rank {} pip count mismatch", c.rank()));
+        }
+    }
+    assert(seen.len == 52);
+    assert(Card{.id = 0}.suit() == .Spades && !Card{.id = 0}.red());
+    assert(Card{.id = 13}.suit() == .Hearts && Card{.id = 13}.red());
+    assert(Card{.id = 26}.suit() == .Diamonds && Card{.id = 26}.red());
+    assert(Card{.id = 39}.suit() == .Clubs && !Card{.id = 39}.red());
+}
+
+test "suit-matched foundation and tableau rules" {
+    Game t = Game{};
+    t.deal(123, .One);
+    // Ace of Hearts fits only Hearts foundation (1), not Spades (0)
+    Card ah = Card{.id = 13, .up = true};
+    assert(t.can_foundation(ah, 1));
+    assert(!t.can_foundation(ah, 0));
+    assert(!t.can_foundation(Card{.id = 14, .up = true}, 1));
+    // King fits empty tableau column; Queen does not
+    t.tableau[0] = [];
+    assert(t.can_tableau(Card{.id = 12, .up = true}, 0));
+    assert(!t.can_tableau(Card{.id = 11, .up = true}, 0));
+    // Red Queen fits Black King
+    t.tableau[0] = [Card{.id = 12, .up = true}];
+    assert(t.can_tableau(Card{.id = 24, .up = true}, 0));
+    assert(!t.can_tableau(Card{.id = 11, .up = true}, 0));
+}
+
+test "draw-1, draw-3, recycle and lossless undo/redo" {
+    Game t = Game{};
+    t.deal(7, .Three);
+    assert(t.stock.len == 24 && t.waste.len == 0);
+    assert(t.draw_stock() && t.waste.len == 3 && t.stock.len == 21);
+    int top_after_draw = t.waste[t.waste.len - 1].id;
+    assert(t.undo() && t.stock.len == 24 && t.waste.len == 0);
+    assert(t.redo() && t.waste.len == 3 && t.waste[t.waste.len - 1].id == top_after_draw);
+
+    // Exhaust stock and recycle
+    while (t.stock.len > 0) assert(t.draw_stock());
+    assert(t.waste.len == 24);
+    assert(t.draw_stock() && t.stock.len == 24 && t.waste.len == 0);
+    assert(t.undo() && t.stock.len == 0 && t.waste.len == 24);
+    assert(t.redo() && t.stock.len == 24 && t.waste.len == 0);
+
+    // Draw-1 recycle penalty clamps at 0
+    t.deal(7, .One);
+    t.score = 10;
+    while (t.stock.len > 0) assert(t.draw_stock());
+    assert(t.draw_stock() && t.score == 0);
+}
+
+test "move, auto-flip, foundation scoring, and undo/redo" {
+    Game t = Game{};
+    t.deal(1, .One);
+    t.tableau[0] = [Card{.id = 5, .up = false}, Card{.id = 13, .up = true}]; // hidden card + Ace of Hearts
+    assert(t.apply_move(Move{.from_zone = .Tableau, .from_pile = 0, .from_idx = 1, .to_zone = .Foundation, .to_pile = 1, .count = 1}));
+    assert(t.foundations[1].len == 1 && t.tableau[0].len == 1 && t.tableau[0][0].up);
+    assert(t.score == 15); // +10 foundation + 5 flip
+    assert(t.undo());
+    assert(t.foundations[1].len == 0 && t.tableau[0].len == 2 && !t.tableau[0][0].up && t.score == 0);
+    assert(t.redo());
+    assert(t.foundations[1].len == 1 && t.tableau[0][0].up && t.score == 15);
+
+    // Multi-card Tableau -> Tableau stack move + undo/redo
+    t.tableau[2] = [Card{.id = 12, .up = true}]; // Black King
+    t.tableau[3] = [Card{.id = 0, .up = false}, Card{.id = 24, .up = true}, Card{.id = 10, .up = true}]; // hidden + Red Q + Black J
+    assert(t.apply_move(Move{.from_zone = .Tableau, .from_pile = 3, .from_idx = 1, .to_zone = .Tableau, .to_pile = 2, .count = 2}));
+    assert(t.tableau[2].len == 3 && t.tableau[3].len == 1 && t.tableau[3][0].up);
+    assert(t.undo());
+    assert(t.tableau[2].len == 1 && t.tableau[3].len == 3 && !t.tableau[3][0].up);
+    assert(t.redo());
+    assert(t.tableau[2].len == 3 && t.tableau[3].len == 1 && t.tableau[3][0].up);
+}
+
+test "legal_moves generator and auto-complete reaches win" {
+    Game t = Game{};
+    t.deal(99, .One);
+    t.stock = []; t.waste = [];
+    t.foundations = [[], [], [], []];
+    t.tableau = [[], [], [], [], [], [], []];
+    // Place all 52 cards face-up descending across 4 columns so auto-complete finishes cleanly
+    for (int s = 0; s < 4; s++) {
+        for (int r = 13; r >= 1; r--) {
+            t.tableau[s].push(Card{.id = s * 13 + (r - 1), .up = true});
+        }
+    }
+    assert(t.can_auto_complete());
+    int guard = 0;
+    while (!t.won && guard < 100) {
+        bool moved = false;
+        for (Move m : t.legal_moves()) {
+            if (m.to_zone == .Foundation) { moved = t.apply_move(m); break; }
+        }
+        assert(moved, "expected a foundation move during auto-complete");
+        guard++;
+    }
+    assert(t.won && t.foundation_count() == 52);
+}
+
+test "dynamic card_y stays inside window even for 19-card column" {
+    Card[] tall = [];
+    for (int i = 0; i < 6; i++) tall.push(Card{.id = i, .up = false});
+    for (int i = 6; i < 19; i++) tall.push(Card{.id = i, .up = true});
+    float bottom = card_y_for(tall, 18, WIN_H) + CARD_H;
+    assert(bottom <= WIN_H - BOTTOM_MARGIN + 0.5, format("tall column overflowed: {}", bottom));
+}
+
+test "SavedGame JSON round-trip preserves full state" {
+    Game a = Game{};
+    a.deal(4242, .Three);
+    a.draw_stock();
+    a.score = 125;
+    a.elapsed = 47.5;
+    string text = json.encode(a.to_save(true));
+    SavedGame sg = SavedGame(try json.decode(text, type_of(SavedGame)));
+    Game b = Game{};
+    b.from_save(sg);
+    assert(b.seed == 4242 && b.draw_mode == .Three);
+    assert(b.score == 125 && b.stock.len == a.stock.len && b.waste.len == a.waste.len);
+    assert(b.waste[b.waste.len - 1].id == a.waste[a.waste.len - 1].id);
+}
+
+test "bundled app assets exist" {
+    assert(app.assets.exists(FONT_REG), "missing " + FONT_REG);
+    assert(app.assets.exists(FONT_BOLD), "missing " + FONT_BOLD);
+    assert(app.assets.exists(FONT_SYM), "missing " + FONT_SYM);
+}
