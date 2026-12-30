@@ -1,0 +1,14 @@
+attach state ok
+attach assets: Failed sqlite exec: unable to open database: assets:/no.db
+attach up ok
+attach real: Failed sqlite exec: unable to open database: out.db
+attach file: Failed sqlite exec: not authorized
+vacuum ok
+state ok
+3
+write: Failed sqlite exec: attempt to write a readonly database
+attach: Failed sqlite exec: unable to open database: out.db
+assets ok
+not a database: Invalid sqlite open 'assets:/top.txt': not a database
+no database: NotFound sqlite open 'assets:/no.db': doesn't exist
+["a.txt", "deep.db", "other.db", "out.db", "v.db"]

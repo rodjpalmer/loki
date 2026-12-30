@@ -3,7 +3,6 @@
 package loki_fs
 
 import "core:os"
-import "core:slice"
 import "core:strings"
 import loki ".."
 
@@ -72,12 +71,13 @@ extern string[]! app_list(string folder, string pattern);
 register_app :: proc(vm: ^loki.VM) {
 	loki.vm_add_module(vm, "loki:app", APP_MODULE)
 	loki.vm_bind(vm, "app.app_exists", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.bool_value(os.exists(loki.as_string(a[0])))
+		_, there := loki.vm_file_stat(vm, loki.as_string(a[0]))
+		return loki.bool_value(there)
 	})
 	loki.vm_bind(vm, "app.app_read", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		path := loki.as_string(a[0])
-		if os.is_directory(path) do return is_folder(vm, path)
-		data, err := os.read_entire_file(path, context.allocator)
+		if stat, _ := loki.vm_file_stat(vm, path); stat.folder do return is_folder(vm, path)
+		data, err := loki.vm_file_read(vm, path)
 		if err != nil do return failed(vm, path, err)
 		defer delete(data)
 		if len(data) > int(max(i32)) do return loki.vm_fail(vm, .Invalid, "%s: can't read more than 2 GB at once", path)
@@ -102,14 +102,13 @@ register_app :: proc(vm: ^loki.VM) {
 		if pattern == "" do pattern = "*"
 		if _, ok := loki.glob_stars(pattern); !ok do return loki.vm_fail(vm, .Invalid, "bad pattern \"%s\"", pattern)
 		out := make([dynamic]loki.Value, context.temp_allocator)
-		if !os.exists(dir) do return loki.vm_new_slice(vm, "string", out[:]) // a program without assets has none
-		entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+		if _, there := loki.vm_file_stat(vm, dir); !there do return loki.vm_new_slice(vm, "string", out[:]) // a program without assets has none
+		entries, err := loki.vm_file_list(vm, dir)
 		if err != nil do return failed(vm, dir, err)
-		slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name < y.name })
 		for e in entries {
 			if !loki.glob_match(pattern, e.name, nil, false) do continue
 			name := e.name
-			if e.type == .Directory do name = strings.concatenate({name, "/"}, context.temp_allocator)
+			if e.folder do name = strings.concatenate({name, "/"}, context.temp_allocator)
 			append(&out, loki.vm_string(vm, name))
 		}
 		return loki.vm_new_slice(vm, "string", out[:])

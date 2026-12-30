@@ -1,0 +1,71 @@
+// Loads one file of every kind from assets. packed.sh runs it with these in the folder and
+// packed in a zip file, which must give the same.
+import "loki:app";
+import "loki:data";
+import "loki:fs";
+import "loki:io";
+import "loki:audio";
+import "loki:csg";
+import sound "sdl:audio";
+import "sdl:files";
+import "sdl:gpu";
+import "sdl:g3d";
+
+struct Row { int a; float b; }
+string at(string n) { return app.assets.path(n); }
+void! must(string what, void!() f) { f() catch (e) { print(what + ":", e.kind, e.message); return; }; print(what, "ok"); }
+
+void! main() {
+    try must("window", () => { window_open_3d("t", 64, 64) catch (e) { try window_open("t", 64, 64); }; });
+    try must("png", () => { Texture t = try load_texture(at("a.png")); print(t.w, t.h); });
+    try must("tga", () => { Texture t = try load_texture(at("t.tga")); print(t.w, t.h); });
+    try must("no png", () => { try load_texture(at("no.png")); });
+    try must("bad png", () => { try load_texture(at("obj.txt")); });
+    try must("wav", () => { Sound s = try load_sound(at("a.wav")); });
+    try must("sdl:audio", () => { print((try sound.load(at("a.wav"))).length); });
+    try must("bad wav", () => { try load_sound(at("obj.txt")); });
+    try must("sample", () => { auto s = try audio.load_sample(at("a.wav")); print(s.frames, s.length); });
+    try must("midi", () => { auto c = try audio.load_midi(at("a.mid")); print(c.id > 0); });
+    try must("no midi", () => { try audio.load_midi(at("no.mid")); });
+    try must("map", () => { csg.Map m = try csg.load_map(at("a.map")); print(m.entity_count, m.brush_count); });
+    try must("no map", () => { try csg.load_map(at("no.map")); });
+    if (gpu.available()) {
+        try must("obj", () => { try g3d.load_obj(at("obj.txt")); });
+        try must("shader", () => { try gpu.load_shader(at("obj.txt"), .Vertex, 0, 1); });
+        try must("gltf mesh", () => { try g3d.load_gltf_mesh(at("m/ok.gltf")); });
+        try must("gltf", () => { g3d.Model m = try g3d.load_gltf(at("m/ok.gltf")); print(m.parts.len, m.parts[0].name, m.parts[0].material.texture != null); });
+        try must("gltf up", () => { g3d.Model m = try g3d.load_gltf(at("m/up.gltf")); print(m.parts.len); });
+        try must("gltf case", () => { try g3d.load_gltf(at("m/case.gltf")); });
+        try must("gltf out", () => { try g3d.load_gltf(at("m/out.gltf")); });
+        try must("no gltf", () => { try g3d.load_gltf(at("m/no.gltf")); });
+    }
+    try must("sqlite", () => {
+        data.DB db = try data.open(at("d.db"));
+        data.Stmt s = try db.prepare("select sum(n) from s");
+        try s.step(); print(s.col_int(0));
+        s.close();
+        db.exec("insert into s values (1)") catch (e) { print(e.message); };
+        db.close();
+    });
+    try must("columns", () => {
+        auto t = try data.load_column_table(at("t.lkc"), type_of(Row));
+        print(t.row_count());
+    });
+    try must("zip", () => { auto z = try fs.zip(at("z.zip")); for (fs.Path p : try z.list("*")) print(p.name); });
+    try must("files", () => {
+        print(files.exists(at("a.png")), files.is_dir(at("m")), try files.size(at("a.mid")), files.exists(at("no")));
+        print(try files.list(at("m")), try files.find(app.assets.path(""), "*.txt"), try files.find(app.assets.path(""), "levels/?.txt"));
+        print(try files.read_text(at("obj.txt")));
+        try files.copy(at("obj.txt"), app.state.path("copy.txt"));
+        print((try app.state.read("copy.txt")).len);
+    });
+    try must("files list", () => { try files.list(at("no")); });
+    try must("files write", () => { try files.write_text(at("obj.txt"), "x"); });
+    try must("pieces", () => {
+        fs.LocalPath p = try app.assets.open("t.lkc");
+        fs.File f = try p.open("r");
+        int n = 0; int total = 0;
+        while (true) { binary b = try f.read(100); if (b.len == 0) break; total += b.len; n += 1; }
+        print(n, total);
+    });
+}

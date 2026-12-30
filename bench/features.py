@@ -38,6 +38,8 @@ ONLY_LOAD = {
 SKIP = {
     "bench/tests/loki_tp/semantics.loki",  # ends in a runtime error on purpose; bench/tests/loki_tp.sh runs it
     "bench/tests/app/app.loki",            # needs a fresh copy of its folder for each run; bench/tests/runner.sh makes one
+    "bench/tests/packed/loaders.loki",     # bench/tests/packed.sh runs these
+    "bench/tests/packed/db.loki",
 }
 
 # Its threads race, so what it prints differs from run to run: only the exit code counts.

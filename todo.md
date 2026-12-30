@@ -55,7 +55,7 @@ For everything in the kit:
 
 ## Programs as folders
 
-A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `loki:app` has its assets and state (done, see [doc/API/sys/app.md](doc/API/sys/app.md)). Next are two ways to give it away. The design:
+A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `loki:app` has its assets and state (done, see [doc/API/sys/app.md](doc/API/sys/app.md)). A host can also give the assets as a zip file, which every loader reads (`vm_set_app_pack`). Next are two ways to give it away. The design:
 
 | | Made with | Is | Locked in the bastion |
 |---|---|---|---|
@@ -91,7 +91,6 @@ system = false                    # true: the whole computer
 
 In steps:
 
-- [ ] Loaders read assets from memory: images, fonts, sounds, MIDI, models, maps, shaders.
 - [ ] `loki -bundle critter` writes `critter.fenrir`, with every script that is imported, and `loki critter.fenrir` runs it, locked. The code has to load from outside the folders that the program sees: now a script has to be in the bastion's root.
 - [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Without a terminal or a window to ask in, the answer is no.
 - [ ] Remove `loki-c`: the tool, `loki/bundle.odin`, `bench/tests/loki_c.sh`, its docs, and its place in the builds. "Bundle" in `bench/features.md` and `bench/latest.md` becomes `.fenrir`.

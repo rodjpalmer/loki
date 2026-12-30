@@ -7,7 +7,6 @@ import "core:c"
 import "core:strings"
 import loki ".."
 import SDL "vendor:sdl3"
-import IMG "vendor:sdl3/image"
 import TTF "vendor:sdl3/ttf"
 
 CORE_PRELUDE :: `
@@ -289,7 +288,8 @@ register_core :: proc(vm: ^loki.VM) {
 
 	bind_main(vm, "load_font", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if renderer_or_raise(vm) == nil do return {}
-		f := TTF.OpenFont(cstr(a[0]), num(a[1])) if state.ttf_ok else nil
+		io := open_io(vm, loki.as_string(a[0])) if state.ttf_ok else nil
+		f := TTF.OpenFontIO(io, true, num(a[1])) if io != nil else nil // closes io with the font
 		if f == nil do return load_failed(vm, a[0])
 		append(&fonts, f)
 		v := new_handle(vm, "Font", len(fonts))
@@ -435,7 +435,7 @@ register_core :: proc(vm: ^loki.VM) {
 
 	// simple sounds: a thin layer over the mixer in audio.odin
 	bind_main(vm, "load_sound", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		id := sound_load(loki.as_string(a[0]))
+		id := sound_load(vm, a[0])
 		if id == 0 do return load_failed(vm, a[0])
 		return new_handle(vm, "Sound", id)
 	})
@@ -655,7 +655,7 @@ texture_from_surface :: proc(r: ^SDL.Renderer, surf: ^SDL.Surface) -> ^SDL.Textu
 load_texture :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	r := renderer_or_raise(vm)
 	if r == nil do return {}
-	surf := IMG.Load(cstr(a[0]))
+	surf := load_image(vm, loki.as_string(a[0]))
 	if surf == nil do return load_failed(vm, a[0])
 	defer SDL.DestroySurface(surf)
 	t := texture_from_surface(r, surf)

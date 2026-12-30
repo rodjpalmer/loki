@@ -34,6 +34,7 @@ import "core:c"
 import "core:strings"
 import loki ".."
 import SDL "vendor:sdl3"
+import IMG "vendor:sdl3/image"
 import TTF "vendor:sdl3/ttf"
 
 // ---------------------------------------------------------------------------
@@ -202,8 +203,45 @@ sdl_failed :: proc(vm: ^loki.VM, what: string) -> loki.Value {
 @(private)
 load_failed :: proc(vm: ^loki.VM, path: loki.Value) -> loki.Value {
 	why := string(SDL.GetError())
-	if !SDL.GetPathInfo(cstr(path), nil) do return loki.vm_fail(vm, .NotFound, "%s: doesn't exist", loki.as_string(path))
+	if _, there := loki.vm_file_stat(vm, loki.as_string(path)); !there do return loki.vm_fail(vm, .NotFound, "%s: doesn't exist", loki.as_string(path))
 	return loki.vm_fail(vm, .Failed, "%s: %s", loki.as_string(path), why)
+}
+
+// A file to read with SDL, also one of packed assets. nil: load_failed knows why.
+@(private)
+open_io :: proc(vm: ^loki.VM, path: string) -> ^SDL.IOStream {
+	if !loki.vm_is_packed(vm, path) do return SDL.IOFromFile(strings.clone_to_cstring(path, context.temp_allocator), "rb")
+	data, err := loki.vm_file_read(vm, path)
+	if err != nil {
+		_ = SDL.SetError("damaged where it is packed")
+		return nil
+	}
+	defer delete(data)
+	io := SDL.IOFromDynamicMem() // has its own copy, for as long as a font needs it
+	if io == nil do return nil
+	if SDL.WriteIO(io, raw_data(data), uint(len(data))) != uint(len(data)) || SDL.SeekIO(io, 0, .SEEK_SET) != 0 {
+		_ = SDL.CloseIO(io)
+		return nil
+	}
+	return io
+}
+
+// SDL.LoadFile for the same. Free it with SDL.free.
+@(private)
+load_file :: proc(vm: ^loki.VM, path: loki.Value) -> []u8 {
+	io := open_io(vm, loki.as_string(path))
+	if io == nil do return nil
+	size: uint
+	data := SDL.LoadFile_IO(io, &size, true)
+	return ([^]u8)(data)[:size] if data != nil else nil
+}
+
+@(private)
+load_image :: proc(vm: ^loki.VM, path: string) -> ^SDL.Surface {
+	io := open_io(vm, path)
+	if io == nil do return nil
+	type := path[strings.last_index_byte(path, '.') + 1:] // some formats can't be told from the data
+	return IMG.LoadTyped_IO(io, true, strings.clone_to_cstring(type, context.temp_allocator))
 }
 
 // Window, input, drawing, texture and sound natives use SDL state that

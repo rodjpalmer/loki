@@ -102,7 +102,7 @@ register_audio :: proc(vm: ^loki.VM) {
 		return loki.bool_value(audio.device != 0)
 	})
 	bind_main(vm, "audio.load", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		id := sound_load(loki.as_string(a[0]))
+		id := sound_load(vm, a[0])
 		if id == 0 do return load_failed(vm, a[0])
 		s := &audio.sounds[id - 1]
 		v := new_handle(vm, "audio.Sound", id)
@@ -265,17 +265,21 @@ audio_update :: proc() {
 
 // Loads a WAV or OGG Vorbis file and converts it to stereo f32. Returns the id, or 0.
 @(private)
-sound_load :: proc(path: string) -> int {
+sound_load :: proc(vm: ^loki.VM, path: loki.Value) -> int {
 	if !state.sdl_ok do _ = init_sdl()
-	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	src: SDL.AudioSpec
 	out: [^]u8
 	out_len: c.int
 
-	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".ogg") {
+	if strings.has_suffix(strings.to_lower(loki.as_string(path), context.temp_allocator), ".ogg") {
+		file := load_file(vm, path)
+		if file == nil do return 0
+		defer SDL.free(raw_data(file))
+		_ = SDL.SetError("not an OGG Vorbis file")
+		if len(file) > int(max(i32)) do return 0
 		ch, rate: c.int
 		pcm: [^]c.short
-		frames := vorbis.decode_filename(cpath, &ch, &rate, &pcm)
+		frames := vorbis.decode_memory(raw_data(file), c.int(len(file)), &ch, &rate, &pcm)
 		if frames <= 0 || pcm == nil do return 0
 		defer libc.free(pcm)
 		src = SDL.AudioSpec{format = .S16, channels = ch, freq = rate}
@@ -285,7 +289,8 @@ sound_load :: proc(path: string) -> int {
 	} else {
 		buf: [^]u8
 		n: u32
-		if !SDL.LoadWAV(cpath, &src, &buf, &n) do return 0
+		io := open_io(vm, loki.as_string(path))
+		if io == nil || !SDL.LoadWAV_IO(io, true, &src, &buf, &n) do return 0
 		defer SDL.free(buf)
 		dst := SDL.AudioSpec{format = .F32, channels = 2, freq = src.freq}
 		if !SDL.ConvertAudioSamples(&src, buf, c.int(n), &dst, &out, &out_len) do return 0

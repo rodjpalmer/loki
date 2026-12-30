@@ -1740,7 +1740,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 	// --- Wave Samples & Loops ---
 	bind(vm, "loki_audio.load_sample", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		path := loki.as_string(a[0])
-		data, frames, sr, ok := decode_sample_file(path)
+		data, frames, sr, ok := decode_sample_file(vm, path)
 		if !ok {
 			return loki.vm_fail(vm, .Failed, "audio.load_sample: could not decode '%s'", path)
 		}
@@ -1866,7 +1866,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 	// --- MIDI Files & Snippets ---
 	bind(vm, "loki_audio.load_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		path := loki.as_string(a[0])
-		clip, err := parse_smf_file(path)
+		clip, err := parse_smf_file(vm, path)
 		if err != "" {
 			return loki.vm_fail(vm, .Invalid, "audio.load_midi '%s': %s", path, err)
 		}

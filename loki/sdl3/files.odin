@@ -26,7 +26,7 @@ extern int!     size(string path);               // bytes
 extern int!     modified(string path);           // seconds since 1970
 extern string!  read_text(string path);
 extern void!    write_text(string path, string text);   // replaces the file
-extern string[]! list(string dir);               // names in a folder, sorted
+extern string[]! list(string dir);               // also what is in the folders below it, sorted
 extern string[]! find(string dir, string pattern);  // names matching "*.png", sorted
 extern void!    make_dir(string path);           // creates missing parent folders too
 extern void!    remove(string path);             // a file, or an empty folder
@@ -41,29 +41,28 @@ register_files :: proc(vm: ^loki.VM) {
 	loki.vm_add_module(vm, "sdl:files", FILES_MODULE)
 
 	loki.vm_bind(vm, "files.exists", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		info, ok := path_info(a[0])
+		info, ok := path_info(vm, a[0])
 		return loki.bool_value(ok && info.type != .NONE)
 	})
 	loki.vm_bind(vm, "files.is_dir", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		info, ok := path_info(a[0])
+		info, ok := path_info(vm, a[0])
 		return loki.bool_value(ok && info.type == .DIRECTORY)
 	})
 	loki.vm_bind(vm, "files.size", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		info, ok := path_info(a[0])
+		info, ok := path_info(vm, a[0])
 		if !ok do return load_failed(vm, a[0])
 		return loki.int_value(i64(info.size))
 	})
 	loki.vm_bind(vm, "files.modified", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		info, ok := path_info(a[0])
+		info, ok := path_info(vm, a[0])
 		if !ok do return load_failed(vm, a[0])
 		return loki.int_value(i64(info.modify_time) / 1_000_000_000) // SDL_Time is in ns
 	})
 	loki.vm_bind(vm, "files.read_text", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		size: uint
-		data := SDL.LoadFile(cstr(a[0]), &size)
+		data := load_file(vm, a[0])
 		if data == nil do return load_failed(vm, a[0])
-		defer SDL.free(data)
-		text := string(([^]u8)(data)[:size])
+		defer SDL.free(raw_data(data))
+		text := string(data)
 		if !utf8.valid_string(text) do return loki.vm_fail(vm, .Invalid, "%s: not UTF-8 text", loki.as_string(a[0]))
 		return loki.vm_string(vm, text)
 	})
@@ -81,7 +80,7 @@ register_files :: proc(vm: ^loki.VM) {
 		return done(vm, SDL.CreateDirectory(cstr(a[0])), a[0])
 	})
 	loki.vm_bind(vm, "files.remove", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if _, ok := path_info(a[0]); !ok do return load_failed(vm, a[0]) // SDL calls that a success
+		if _, ok := path_info(vm, a[0]); !ok do return load_failed(vm, a[0]) // SDL calls that a success
 		return done(vm, SDL.RemovePath(cstr(a[0])), a[0])
 	})
 	loki.vm_bind(vm, "files.rename", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -89,6 +88,12 @@ register_files :: proc(vm: ^loki.VM) {
 		return load_failed(vm, a[0])
 	})
 	loki.vm_bind(vm, "files.copy", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if loki.vm_is_packed(vm, loki.as_string(a[0])) {
+			data := load_file(vm, a[0])
+			if data == nil do return load_failed(vm, a[0])
+			defer SDL.free(raw_data(data))
+			return done(vm, SDL.SaveFile(cstr(a[1]), raw_data(data), uint(len(data))), a[1])
+		}
 		if SDL.CopyFile(cstr(a[0]), cstr(a[1])) do return {}
 		return load_failed(vm, a[0])
 	})
@@ -119,8 +124,13 @@ register_files :: proc(vm: ^loki.VM) {
 }
 
 @(private)
-path_info :: proc(path: loki.Value) -> (SDL.PathInfo, bool) {
+path_info :: proc(vm: ^loki.VM, path: loki.Value) -> (SDL.PathInfo, bool) {
 	info: SDL.PathInfo
+	if loki.vm_is_packed(vm, loki.as_string(path)) {
+		stat, there := loki.vm_file_stat(vm, loki.as_string(path))
+		if !there do return {}, false
+		return {type = .DIRECTORY if stat.folder else .FILE, size = u64(stat.size), modify_time = SDL.Time(stat.modified)}, true
+	}
 	ok := SDL.GetPathInfo(cstr(path), &info)
 	return info, ok
 }
@@ -134,12 +144,33 @@ done :: proc(vm: ^loki.VM, ok: bool, path: loki.Value) -> loki.Value {
 // Names in a folder, optionally matching a pattern, sorted, as a string[].
 @(private)
 glob :: proc(vm: ^loki.VM, dir: loki.Value, pattern: cstring) -> loki.Value {
+	if real := loki.as_string(dir); loki.vm_is_packed(vm, real) {
+		if stat, there := loki.vm_file_stat(vm, real); !there || !stat.folder do return load_failed(vm, dir)
+		found := make([dynamic]string, context.temp_allocator)
+		glob_packed(vm, strings.trim_right(real, "/"), "", pattern, &found)
+		slice.sort(found[:])
+		return new_string_slice(vm, found[:])
+	}
 	n: c.int
 	list := SDL.GlobDirectory(cstr(dir), pattern, {}, &n)
 	if list == nil do return load_failed(vm, dir)
 	defer SDL.free(list) // one allocation holds the array and the strings
 	out := make([]string, n, context.temp_allocator)
-	for i in 0 ..< int(n) do out[i] = strings.clone(string(cstring(list[i])), context.temp_allocator)
+	for i in 0 ..< int(n) {
+		out[i] = strings.clone(string(cstring(list[i])), context.temp_allocator)
+		when ODIN_OS == .Windows do out[i], _ = strings.replace_all(out[i], "\\", "/", context.temp_allocator)
+	}
 	slice.sort(out)
 	return new_string_slice(vm, out)
+}
+
+// Like SDL.GlobDirectory: also what is in the folders below, and * and ? stop at "/".
+@(private)
+glob_packed :: proc(vm: ^loki.VM, dir, under: string, pattern: cstring, found: ^[dynamic]string) {
+	names, _ := loki.vm_file_list(vm, strings.concatenate({dir, "/", under}, context.temp_allocator))
+	for e in names {
+		path := strings.concatenate({under, e.name}, context.temp_allocator)
+		if pattern == nil || (strings.count(path, "/") == strings.count(string(pattern), "/") && loki.glob_match_text(string(pattern), path)) do append(found, path)
+		if e.folder do glob_packed(vm, dir, strings.concatenate({path, "/"}, context.temp_allocator), pattern, found)
+	}
 }

@@ -20,6 +20,8 @@ MOUNT_START := [Mount]string{.Assets = "assets:/", .State = "state:/"}
 
 // Where assets and state of the program are. "": there are none. Neither has to exist.
 vm_set_app :: proc(vm: ^VM, assets, state: string) {
+	pack_close(vm.pack)
+	vm.pack = nil
 	for dir, m in ([Mount]string{.Assets = assets, .State = state}) {
 		delete(vm.mounts[m], vm.allocator)
 		vm.mounts[m] = ""
@@ -56,6 +58,11 @@ mount_of :: proc(path: string) -> (m: Mount, rest: string, ok: bool) {
 
 @(private)
 mount_real :: proc(vm: ^VM, m: Mount, rest: string, allocator := context.temp_allocator) -> (real: string, ok: bool) {
+	if m == .Assets && vm.pack != nil {
+		shown := jail_clean("/", rest) or_return
+		if pack_wrong_case(vm.pack, shown) != "" do return "", false
+		return strings.concatenate({"assets:", shown}, allocator), true
+	}
 	dir := vm.mounts[m]
 	if dir == "" do return "", false
 	if info, err := os.lstat(dir, context.temp_allocator); err == nil && info.type == .Symlink do return "", false
@@ -82,6 +89,7 @@ mount_path :: proc(vm: ^VM, m: Mount, rest: string, op: Access, allocator := con
 vm_shown_like :: proc(vm: ^VM, real, like: string, allocator := context.temp_allocator) -> string {
 	m, _, is := mount_of(like)
 	if !is do return vm_shown_path(vm, real, allocator)
+	if vm_is_packed(vm, real) do return strings.clone(real, allocator)
 	shown := root_shown(vm.mounts[m], real)
 	if shown == "" do return ""
 	return strings.concatenate({MOUNT_START[m], shown[1:]}, allocator)
@@ -92,6 +100,12 @@ vm_shown_like :: proc(vm: ^VM, real, like: string, allocator := context.temp_all
 path_refusal :: proc(vm: ^VM, path: string) -> (kind: Error_Kind, text: string) {
 	m, rest, is := mount_of(path)
 	if !is do return .Denied, fmt.tprintf("%s: this script may not use it", path)
+	if m == .Assets && vm.pack != nil {
+		shown, ok := jail_clean("/", rest)
+		if !ok do return .Denied, fmt.tprintf("%s: this isn't a name inside that folder, or it is a link", path)
+		if name := pack_wrong_case(vm.pack, shown); name != "" do return .NotFound, fmt.tprintf("%s: the name is '%s', and capitals count", path, name)
+		return .Denied, fmt.tprintf("%s: assets can only be read", path)
+	}
 	dir := vm.mounts[m]
 	if dir == "" do return .NotFound, fmt.tprintf("%s: this script has no folder for that", path)
 	if real, ok := root_path(dir, "/", rest); ok {
@@ -105,7 +119,7 @@ path_refusal :: proc(vm: ^VM, path: string) -> (kind: Error_Kind, text: string) 
 
 // The first name in `shown` that is written differently on the disk, or "". Only
 // Windows opens a file by such a name.
-@(private="file")
+@(private)
 wrong_case :: proc(dir, shown: string) -> string {
 	when ODIN_OS == .Windows {
 		for i in 1 ..= len(shown) {
@@ -132,8 +146,10 @@ state_make :: proc(vm: ^VM, write: bool) {
 	dir := vm.mounts[.State]
 	if os.is_directory(dir) do return
 	skeleton := ""
-	if vm.mounts[.Assets] != "" do skeleton = strings.concatenate({vm.mounts[.Assets], "/skeleton"}, context.temp_allocator)
-	has := skeleton != "" && os.is_directory(skeleton)
+	if vm.pack != nil do skeleton = "assets:/skeleton"
+	else if vm.mounts[.Assets] != "" do skeleton = strings.concatenate({vm.mounts[.Assets], "/skeleton"}, context.temp_allocator)
+	has := false
+	if skeleton != "" do has = (vm_file_stat(vm, skeleton) or_else {}).folder
 	if !write && !has do return
 	sync.mutex_lock(&state_lock)
 	defer sync.mutex_unlock(&state_lock)
@@ -144,23 +160,23 @@ state_make :: proc(vm: ^VM, write: bool) {
 	}
 	next := fmt.tprintf("%s.new-%d", dir, os.get_pid())
 	_ = os.remove_all(next)
-	if !copy_tree(skeleton, next) || os.rename(next, dir) != nil do _ = os.remove_all(next) // or another process was first
+	if !copy_tree(vm, skeleton, next) || os.rename(next, dir) != nil do _ = os.remove_all(next) // or another process was first
 }
 
 // Files and folders; links stay behind.
 @(private="file")
-copy_tree :: proc(from, to: string) -> bool {
+copy_tree :: proc(vm: ^VM, from, to: string) -> bool {
 	if os.make_directory_all(to) != nil do return false
-	entries, err := os.read_all_directory_by_path(from, context.temp_allocator)
+	entries, err := vm_file_list(vm, from)
 	if err != nil do return false
 	for e in entries {
 		a := strings.concatenate({from, "/", e.name}, context.temp_allocator)
 		b := strings.concatenate({to, "/", e.name}, context.temp_allocator)
-		#partial switch e.type {
-		case .Directory: copy_tree(a, b) or_return
-		case .Regular:
+		switch {
+		case e.folder: copy_tree(vm, a, b) or_return
+		case !e.link:
 			// not copy_file: assets may be read-only files, state isn't
-			data, rerr := os.read_entire_file(a, context.allocator)
+			data, rerr := vm_file_read(vm, a)
 			if rerr != nil do return false
 			defer delete(data)
 			if os.write_entire_file(b, data) != nil do return false

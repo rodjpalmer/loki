@@ -617,6 +617,7 @@ Worker_Start :: struct {
 	user_data:  rawptr,
 	root, cwd:  string,
 	mounts:     [Mount]string,
+	pack:       ^Pack,
 	bastion:    ^Bastion,
 }
 
@@ -648,6 +649,7 @@ vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 		print_proc = vm.print_proc, threshold = vm.gc.threshold, use_jit = vm.use_jit,
 		user_data = vm.user_data, root = strings.clone(vm.root), cwd = strings.clone(vm.cwd),
 		bastion = bastion_retain(vm.bastion), mounts = mounts_clone(vm),
+		pack = pack_retain(vm.pack),
 	}
 	program_retain(vm.prog)
 
@@ -661,6 +663,7 @@ vm_spawn :: proc(vm: ^VM, fv, state: Value) -> (Value, bool) {
 		delete(ws.root)
 		delete(ws.cwd)
 		mounts_free(ws.mounts)
+		pack_close(ws.pack)
 		bastion_release(ws.bastion)
 		free(ws)
 		return {}, false
@@ -688,6 +691,7 @@ worker_main :: proc(t: ^thread.Thread) {
 	vm.root = ws.root
 	vm.cwd = ws.cwd
 	vm.mounts = ws.mounts
+	vm.pack = ws.pack
 	vm.bastion = ws.bastion
 	vm.prog = ws.prog // the reference taken in vm_spawn now belongs to this VM
 

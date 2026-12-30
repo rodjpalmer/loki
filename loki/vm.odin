@@ -61,6 +61,7 @@ VM :: struct {
 	root:     string,                 // the folder scripts can't leave, or "" (root.odin)
 	cwd:      string,                 // with a root: where relative paths start
 	mounts:   [Mount]string,          // the real folders of assets and state, or "" (mount.odin)
+	pack:     ^Pack,                  // or the assets are in here (pack.odin)
 	bastion:  ^Bastion,               // decides what scripts may do to the system. nil: everything (bastion.odin)
 	err:      string,
 	failed:  bool,

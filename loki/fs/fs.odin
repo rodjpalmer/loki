@@ -6,7 +6,6 @@ package loki_fs
 
 import "core:io"
 import "core:os"
-import "core:slice"
 import "core:strings"
 import loki ".."
 
@@ -187,6 +186,7 @@ real_path :: proc(vm: ^loki.VM, v: loki.Value, name: string, op: loki.Access) ->
 absolute :: proc(vm: ^loki.VM, given: string, op: loki.Access) -> (path: string, fail: loki.Value, ok: bool) {
 	real, allowed := loki.vm_path(vm, given, op)
 	if !allowed do return "", loki.vm_path_denied(vm, given), false
+	if loki.vm_is_packed(vm, real) do return real, {}, true
 	abs, err := os.get_absolute_path(real, context.temp_allocator)
 	if err != nil do return "", failed(vm, given, err), false
 	return abs, {}, true
@@ -276,7 +276,7 @@ valid_mode :: proc(mode: string) -> bool {
 child :: proc(vm: ^loki.VM, self: loki.Value, name: string, op: loki.Access) -> (path: string, fail: loki.Value, ok: bool) {
 	dir := field(self, "path")
 	if dir != "" do dir = loki.vm_real_path(vm, dir) or_else ""
-	if !os.is_directory(dir) {
+	if stat, _ := loki.vm_file_stat(vm, dir); !stat.folder {
 		return "", loki.vm_fail(vm, .Invalid, "%s: not a folder", field(self, "name")), false
 	}
 	if !valid_name(name) {
@@ -300,9 +300,9 @@ local :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	// Absolute, so a later change of working directory doesn't move it.
 	path, fail, ok := absolute(vm, given, .Fs_Stat)
 	if !ok do return fail
-	if !os.exists(path) do return failed(vm, given, .Not_Exist)
-	type: Path_Type = .File
-	if os.is_directory(path) do type = .Directory
+	stat, there := loki.vm_file_stat(vm, path)
+	if !there do return failed(vm, given, .Not_Exist)
+	type: Path_Type = .Directory if stat.folder else .File
 	shown := loki.vm_shown_like(vm, path, given)
 	name := os.base(shown)
 	if m, rest, is := loki.mount_of(shown); is && rest == "" do name = strings.trim_suffix(loki.MOUNT_START[m], ":/")
@@ -315,19 +315,18 @@ local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if pattern == "" do pattern = "*"
 	dir, name := real_path(vm, self, "path", .Fs_Stat), field(self, "name")
 	if dir == "" do return loki.vm_path_denied(vm, name)
-	if !os.is_directory(dir) do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
+	if stat, _ := loki.vm_file_stat(vm, dir); !stat.folder do return loki.vm_fail(vm, .Invalid, "%s: not a folder", name)
 	if _, ok := loki.glob_stars(pattern); !ok do return loki.vm_fail(vm, .Invalid, "bad pattern \"%s\"", pattern)
-	entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+	entries, err := loki.vm_file_list(vm, dir)
 	if err != nil do return failed(vm, name, err)
 
 	out := make([dynamic]loki.Value, context.temp_allocator)
-	slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name < y.name })
 	for e in entries {
 		if !loki.glob_match(pattern, e.name, nil, false) do continue
 		path := join(dir, e.name)
 		type: Path_Type = .File
 		// anything but a plain file may be a link to a folder
-		if e.type == .Directory || (e.type != .Regular && vm.root == "" && os.is_directory(path)) do type = .Directory
+		if e.folder || (e.link && vm.root == "" && os.is_directory(path)) do type = .Directory
 		append(&out, new_path(vm, path, field(self, "path"), e.name, type))
 	}
 	return loki.vm_new_slice(vm, "fs.Path", out[:])
@@ -377,7 +376,12 @@ local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	path := real_path(vm, self, "path", .Fs_Mutate if strings.contains_any(mode, "wa") else .Fs_Open)
 	if !valid_mode(mode) do return bad_mode(vm, name, mode)
 	if path == "" do return refused(vm, field(self, "path"), name)
-	if os.is_directory(path) do return is_folder(vm, name)
+	stat, there := loki.vm_file_stat(vm, path)
+	if stat.folder do return is_folder(vm, name)
+	if loki.vm_is_packed(vm, path) {
+		if !there do return failed(vm, name, .Not_Exist)
+		return new_file(vm, path, field(a[0], "path"), name, mode)
+	}
 	// Open it once, so a missing or forbidden file fails here and not later.
 	flags: os.File_Flags
 	if strings.contains_any(mode, "r") do flags += {.Read}
@@ -412,11 +416,23 @@ local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if count < 0 do return loki.vm_fail(vm, .Invalid, "count is negative")
 	path := real_path(vm, self, "path", .Fs_Open)
 	if path == "" do return loki.vm_path_denied(vm, name)
-	f, err := os.open(path)
-	if err != nil do return failed(vm, name, err)
-	defer os.close(f)
-	size, serr := os.file_size(f)
-	if serr != nil do return failed(vm, name, serr)
+	size: i64
+	f: ^os.File
+	if loki.vm_is_packed(vm, path) {
+		stat, there := loki.vm_file_stat(vm, path)
+		if !there do return failed(vm, name, .Not_Exist)
+		size = stat.size
+	} else {
+		err: os.Error
+		f, err = os.open(path)
+		if err != nil do return failed(vm, name, err)
+		size, err = os.file_size(f)
+		if err != nil {
+			os.close(f)
+			return failed(vm, name, err)
+		}
+	}
+	defer if f != nil do os.close(f)
 
 	pos_v, _ := loki.struct_field(self, "pos")
 	pos := loki.as_int(pos_v)
@@ -426,7 +442,11 @@ local_read :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	buf := make([]u8, n)
 	defer delete(buf)
 	got := 0
-	for got < len(buf) {
+	if f == nil {
+		rerr: os.Error
+		got, rerr = loki.vm_file_read_at(vm, path, buf, pos)
+		if rerr != nil do return failed(vm, name, rerr)
+	} else do for got < len(buf) {
 		k, rerr := os.read_at(f, buf[got:], pos + i64(got))
 		got += k
 		if rerr == .EOF || (rerr == nil && k == 0) do break // it shrank meanwhile

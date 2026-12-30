@@ -8,7 +8,6 @@ import "core:strings"
 import "core:sync"
 import loki ".."
 import SDL "vendor:sdl3"
-import IMG "vendor:sdl3/image"
 
 DESKTOP_MODULE :: `
 // sdl:desktop - the program's place on the desktop.
@@ -140,7 +139,7 @@ register_desktop :: proc(vm: ^loki.VM) {
 		where_: cstring = nil
 		if len(loki.as_string(a[2])) > 0 {
 			real, ok := loki.vm_path(vm, loki.as_string(a[2]), .Fs_Stat)
-			if ok do where_ = strings.clone_to_cstring(real, context.temp_allocator)
+			if ok && !loki.vm_is_packed(vm, real) do where_ = strings.clone_to_cstring(real, context.temp_allocator)
 		}
 		SDL.ShowSaveFileDialog(dialog_done, r, state.window, filters_of(r), filter_count(r), where_)
 		return loki.int_value(i64(r.id))
@@ -191,7 +190,7 @@ register_desktop :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "desktop.set_icon", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_window(vm) do return {}
-		surface := IMG.Load(cstr(a[0]))
+		surface := load_image(vm, loki.as_string(a[0]))
 		if surface == nil do return load_failed(vm, a[0])
 		defer SDL.DestroySurface(surface)
 		if !SDL.SetWindowIcon(state.window, surface) do return sdl_failed(vm, "can't set the icon")

@@ -5,6 +5,7 @@ import "core:c"
 import "core:dynlib"
 import "core:fmt"
 import "core:math"
+import "core:os"
 import "core:strings"
 import "core:sync"
 import loki ".."
@@ -75,6 +76,9 @@ SQLite_API :: struct {
 	vfs_find:          proc "c" (name: cstring) -> ^Sq_Vfs,
 	vfs_register:      proc "c" (vfs: ^Sq_Vfs, default: c.int) -> c.int,
 	vfs_unregister:    proc "c" (vfs: ^Sq_Vfs) -> c.int,
+	// Only for a database in packed assets, may be nil
+	malloc64:          proc "c" (n: u64) -> rawptr,
+	deserialize:       proc "c" (db: rawptr, schema: cstring, data: [^]u8, size, room: i64, flags: c.uint) -> c.int,
 	set_authorizer:    proc "c" (db: rawptr, cb: proc "c" (user: rawptr, action: c.int, a, b, db, trigger: cstring) -> c.int, user: rawptr) -> c.int,
 }
 
@@ -173,6 +177,8 @@ ensure_sqlite :: proc() -> bool {
 	}
 	found_all := true
 	load(lib, "sqlite3_vfs_find", &sq.vfs_find, &found_all)
+	load(lib, "sqlite3_malloc64", &sq.malloc64, &found_all)
+	load(lib, "sqlite3_deserialize", &sq.deserialize, &found_all)
 	load(lib, "sqlite3_vfs_register", &sq.vfs_register, &found_all)
 	load(lib, "sqlite3_vfs_unregister", &sq.vfs_unregister, &found_all)
 	load(lib, "sqlite3_set_authorizer", &sq.set_authorizer, &found_all)
@@ -287,18 +293,27 @@ sqlite_connect :: proc(vm: ^loki.VM, path: string) -> (conn: rawptr, fail: loki.
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	vfs: ^Guarded_Vfs
+	packed: []u8 // a database in packed assets, which SQLite gets from memory
+	defer delete(packed)
 	flags := SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
 	mount, _, mounted := loki.mount_of(path)
 	if mounted {
 		real, ok := loki.vm_path(vm, path, .Fs_Open if mount == .Assets else .Fs_Mutate)
 		if !ok do return nil, loki.vm_path_denied(vm, path)
 		cpath = strings.clone_to_cstring(real, context.temp_allocator)
-		if mount == .Assets do flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+		if loki.vm_is_packed(vm, real) {
+			if sq.deserialize == nil || sq.malloc64 == nil do return nil, loki.vm_fail(vm, .Failed, "sqlite open '%s': this SQLite library can't read packed databases", path)
+			err: os.Error
+			packed, err = loki.vm_file_read(vm, real)
+			if err == .Not_Exist do return nil, loki.vm_fail(vm, .NotFound, "sqlite open '%s': doesn't exist", path)
+			if err != nil || len(packed) < 100 do return nil, loki.vm_fail(vm, .Invalid, "sqlite open '%s': not a database", path)
+			cpath = ":memory:"
+		} else if mount == .Assets do flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
 	}
 	if vm.root != "" || vm.bastion != nil {
-		// SQL can name other files, and what guards that doesn't know these folders
-		if mounted do return nil, loki.vm_path_denied(vm, path)
-		if path != ":memory:" {
+		if mounted {
+			if packed == nil do cpath = strings.clone_to_cstring(loki.vm_shown_like(vm, loki.vm_path(vm, path, .Fs_Stat) or_else "", path), context.temp_allocator)
+		} else if path != ":memory:" {
 			real, ok := loki.vm_path(vm, path, .Fs_Open)
 			if !ok do return nil, loki.vm_path_denied(vm, path)
 			cpath = strings.clone_to_cstring(loki.vm_shown_path(vm, real), context.temp_allocator)
@@ -313,12 +328,30 @@ sqlite_connect :: proc(vm: ^loki.VM, path: string) -> (conn: rawptr, fail: loki.
 		vfs_destroy(vfs)
 		return nil, fail
 	}
+	if packed != nil && !sqlite_load(handle, packed) {
+		fail = loki.vm_fail(vm, .Failed, "sqlite open '%s': %s", path, sq_err_str(handle))
+		sq.close_v2(handle)
+		vfs_destroy(vfs)
+		return nil, fail
+	}
 	sq.busy_timeout(handle, 5000)
 	if vfs != nil do sq.set_authorizer(handle, guarded_authorizer, nil)
 	sqlite_functions(handle)
 	db := new(SQLite, runtime.heap_allocator())
 	db^ = {handle, vfs}
 	return db, {}
+}
+
+// Makes `data` the database of a connection, to read only.
+@(private)
+sqlite_load :: proc(handle: rawptr, data: []u8) -> bool {
+	FREEONCLOSE, READONLY :: 1, 4
+	own := ([^]u8)(sq.malloc64(u64(len(data))))
+	if own == nil do return false
+	copy(own[:len(data)], data)
+	// One that was in WAL mode wants to have its second file. Without one, 1 says the same
+	for &b in own[18:20] do if b == 2 do b = 1
+	return sq.deserialize(handle, "main", own, i64(len(data)), i64(len(data)), FREEONCLOSE | READONLY) == SQLITE_OK // frees it, also when it fails
 }
 
 @(private)

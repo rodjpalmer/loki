@@ -59,6 +59,7 @@ loki/                  package loki: the language
   extension.odin       declarations added only to programs that need them (SDL3)
   bastion.odin         the gate for everything that reaches the system (vm.bastion, vm_guard), owners of handles
   mount.odin           assets and state: paths that start with "assets:/" and "state:/"
+  pack.odin            assets in a zip file, and vm_file_read/stat/list, which read those and real files
   root.odin            a folder as the whole disk: real and shown paths (with root_windows.odin, root_other.odin)
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
   asm/                 package loki_asm: loki:asm (x86-64 assembler, 8/16/32/64-bit + SIB + SSE2, W^X JIT with Win64/SysV ABI, ELF64/PE64)
@@ -101,7 +102,7 @@ tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README
 tools/vscode-loki/     VS Code extension (grammar, icons, snippets); build-vsix.ps1 packages it
 doc/API/ & doc/HOWTO/  API references and guides (plus doc/JIT.md)
 bench/                 everything that checks or measures; __main__.py is the entry point
-  tests/               regression tests: run.sh runs the .loki files with and without the JIT, tls/, runner.sh, bastion.sh, loki_c.sh and loki_tp.sh
+  tests/               regression tests: run.sh runs the .loki files with and without the JIT, tls/, runner.sh, bastion.sh, packed.sh, loki_c.sh and loki_tp.sh
   features.py          every feature and program in every implementation -> features.md
   run.py               benchmarks against Python -> latest.md
   fuzz.py              random programs, JIT against interpreter
@@ -294,7 +295,11 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 ## The files of a program (loki:app)
 
-`app.assets`, `app.state` and `app.system` (`loki/fs/app.odin`) only put a start before a name: `assets:/`, `state:/` or nothing. `vm_path` and `vm_real_path` (`loki/mount.odin`) turn that into a real path, so all natives that use `vm_guard_path` or `vm_path` take such paths, also without a root or bastion. A new native that opens files needs one of these for that too. `vm.mounts` has the real folders; the host sets them (`vm_set_app_dir`), and spawned functions get them. `loki` does so only without `-bastion:` rules, and guests of `loki:vm` never have them. `fs` objects keep the start in their path (`vm_shown_like`). SQLite opens them by itself (`sqlite_connect`), and refuses them behind a bastion, as its guard for `ATTACH` doesn't know them. `bench/tests/app` is run by `runner.sh` and `loki_tp.sh`. The plan from here is in todo.md, "Programs as folders".
+`app.assets`, `app.state` and `app.system` (`loki/fs/app.odin`) only put a start before a name: `assets:/`, `state:/` or nothing. `vm_path` and `vm_real_path` (`loki/mount.odin`) turn that into a real path, so all natives that use `vm_guard_path` or `vm_path` take such paths, also without a root or bastion. A new native that opens files needs one of these for that too. `vm.mounts` has the real folders; the host sets them (`vm_set_app_dir`), and spawned functions get them. `loki` does so only without `-bastion:` rules, and guests of `loki:vm` never have them. `fs` objects keep the start in their path (`vm_shown_like`). SQLite opens them by itself (`sqlite_connect`); behind a bastion its guard knows both folders, also in `ATTACH`.
+
+Assets can also be in a zip file (`loki/pack.odin`, `vm_set_app_pack`). `vm_path` then gives `assets:/x` itself instead of a real path, so whoever opens it as a file finds nothing: natives read with `vm_file_read`, `vm_file_stat`, `vm_file_list` and in pieces with `vm_file_read_at`, and SDL gets a stream from `open_io` (`sdl3.odin`), which owns its bytes, as a font reads from it later. cgltf reads through callbacks (`gltf_open`), a database goes to SQLite with `sqlite3_deserialize`, and a zip in the zip stays in memory (`vm_file_keep`). `vm_path_from` checks names in models. Several VMs and threads share a `Pack`. No program makes one yet: that is `.fenrir`, next in todo.md. Until then `bench/tests/packed.sh` runs every loader with assets in a folder, in a zip, and locked, through a small host; 300 damaged zips gave errors and no crash.
+
+`bench/tests/app` is run by `runner.sh` and `loki_tp.sh`. The plan from here is in todo.md, "Programs as folders".
 
 ## Filesystem (loki:fs)
 

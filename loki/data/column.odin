@@ -772,7 +772,7 @@ col_load_table :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	schema, serr := schema_from_type(row_t)
 	if serr != "" do return loki.vm_fail(vm, .Invalid, "load_column_table: %s", serr)
 
-	file_bytes, rerr := os.read_entire_file(path, context.temp_allocator)
+	file_bytes, rerr := loki.vm_file_read(vm, path, context.temp_allocator)
 	if rerr != nil {
 		free_schema(schema)
 		return loki.vm_fail(vm, .NotFound, "load_column_table '%s': %v", path, rerr)

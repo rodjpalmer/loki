@@ -1,6 +1,7 @@
 // glTF 2.0 / .glb loader for sdl:g3d (vendor:cgltf).
 package loki_sdl3
 
+import "base:runtime"
 import "core:math/linalg"
 import "core:strings"
 import loki ".."
@@ -31,19 +32,59 @@ dir_of :: proc(path: string) -> string {
 	return path[:i + 1]
 }
 
-// A model names its buffers and images. The script must be allowed to read those too.
+// Opens a model and the files that it names. fail: an Error.
 @(private)
-gltf_may_read :: proc(vm: ^loki.VM, data: ^cgltf.data, dir: string) -> bool {
-	inside :: proc(vm: ^loki.VM, uri: cstring, dir: string) -> bool {
-		if uri == nil || strings.has_prefix(string(uri), "data:") do return true
-		decoded := strings.clone_to_cstring(string(uri), context.temp_allocator)
-		_ = cgltf.decode_uri(([^]u8)(rawptr(decoded)))
-		return loki.vm_path_from(vm, dir, string(uri)) && loki.vm_path_from(vm, dir, string(decoded))
+gltf_open :: proc(vm: ^loki.VM, path: loki.Value) -> (data: ^cgltf.data, fail: loki.Value, ok: bool) {
+	name, name_c := loki.as_string(path), cstr(path)
+	opts := cgltf.options{file = {read = gltf_read, release = gltf_release, user_data = vm}}
+	res: cgltf.result
+	data, res = cgltf.parse_file(opts, name_c)
+	if res != .success do return nil, gltf_fail(vm, name, res), false
+	defer if !ok do cgltf.free(data)
+	// The script must be allowed to read those too
+	dir := dir_of(name)
+	for b in data.buffers do if why, kind, may := gltf_may_read(vm, b.uri, dir); !may do return nil, loki.vm_fail(vm, kind, "%s: %s", name, why), false
+	for i in data.images do if why, kind, may := gltf_may_read(vm, i.uri, dir); !may do return nil, loki.vm_fail(vm, kind, "%s: %s", name, why), false
+	if res = cgltf.load_buffers(opts, data, name_c); res != .success do return nil, gltf_fail(vm, name, res), false
+	return data, {}, true
+}
+
+@(private)
+gltf_may_read :: proc(vm: ^loki.VM, uri: cstring, dir: string) -> (why: string, kind: loki.Error_Kind, ok: bool) {
+	if uri == nil || strings.has_prefix(string(uri), "data:") do return "", {}, true
+	why, kind, ok = loki.vm_path_from(vm, dir, gltf_name(uri))
+	if ok && gltf_name(uri) != string(uri) do if w, k, plain := loki.vm_path_from(vm, dir, string(uri)); !plain && k == .Denied do return w, k, false
+	return
+}
+
+// A name in a model without its %20.
+@(private)
+gltf_name :: proc(uri: cstring) -> string {
+	decoded := strings.clone_to_cstring(string(uri), context.temp_allocator)
+	_ = cgltf.decode_uri(([^]u8)(rawptr(decoded)))
+	return string(decoded)
+}
+
+// For cgltf. size: how many bytes it wants, 0 for all; then how many it got.
+@(private)
+gltf_read :: proc "c" (_: ^cgltf.memory_options, file: ^cgltf.file_options, path: cstring, size: ^uint, data: ^rawptr) -> cgltf.result {
+	context = runtime.default_context()
+	bytes, err := loki.vm_file_read((^loki.VM)(file.user_data), string(path), runtime.heap_allocator())
+	if err == .Not_Exist do return .file_not_found
+	if err != nil do return .io_error
+	if size^ > uint(len(bytes)) || len(bytes) == 0 {
+		delete(bytes, runtime.heap_allocator())
+		return .data_too_short
 	}
-	if vm.root == "" && vm.bastion == nil do return true
-	for b in data.buffers do if !inside(vm, b.uri, dir) do return false
-	for i in data.images do if !inside(vm, i.uri, dir) do return false
-	return true
+	if size^ == 0 do size^ = uint(len(bytes))
+	data^ = raw_data(bytes)
+	return .success
+}
+
+@(private)
+gltf_release :: proc "c" (_: ^cgltf.memory_options, _: ^cgltf.file_options, data: rawptr) {
+	context = runtime.default_context()
+	free(data, runtime.heap_allocator())
 }
 
 @(private)
@@ -167,9 +208,7 @@ load_gltf_image :: proc(vm: ^loki.VM, img: ^cgltf.image, base_dir: string, cache
 	} else if img.uri != nil {
 		uri := string(img.uri)
 		if !strings.has_prefix(uri, "data:") {
-			full := strings.concatenate({base_dir, uri}, context.temp_allocator)
-			full_c := strings.clone_to_cstring(full, context.temp_allocator)
-			surf := IMG.Load(full_c)
+			surf := load_image(vm, strings.concatenate({base_dir, gltf_name(img.uri)}, context.temp_allocator))
 			if surf != nil {
 				defer SDL.DestroySurface(surf)
 				tex = texture_from_surface(state.renderer, surf)
@@ -242,15 +281,9 @@ gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string
 load_gltf_mesh :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if no_gpu(vm) do return {}
 	path := loki.as_string(a[0])
-	path_c := cstr(a[0])
-	opts: cgltf.options
-	data, res := cgltf.parse_file(opts, path_c)
-	if res != .success do return gltf_fail(vm, path, res)
+	data, fail, ok := gltf_open(vm, a[0])
+	if !ok do return fail
 	defer cgltf.free(data)
-	if !gltf_may_read(vm, data, dir_of(path)) do return loki.vm_path_denied(vm, "a file that it refers to")
-	if lres := cgltf.load_buffers(opts, data, path_c); lres != .success {
-		return gltf_fail(vm, path, lres)
-	}
 
 	b := builder()
 	used_nodes := false
@@ -287,15 +320,9 @@ load_gltf_mesh :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 load_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if no_gpu(vm) do return {}
 	path := loki.as_string(a[0])
-	path_c := cstr(a[0])
-	opts: cgltf.options
-	data, res := cgltf.parse_file(opts, path_c)
-	if res != .success do return gltf_fail(vm, path, res)
+	data, fail, ok := gltf_open(vm, a[0])
+	if !ok do return fail
 	defer cgltf.free(data)
-	if !gltf_may_read(vm, data, dir_of(path)) do return loki.vm_path_denied(vm, "a file that it refers to")
-	if lres := cgltf.load_buffers(opts, data, path_c); lres != .success {
-		return gltf_fail(vm, path, lres)
-	}
 
 	base_dir := dir_of(path)
 	img_cache := make(map[^cgltf.image]loki.Value, 8, context.temp_allocator)

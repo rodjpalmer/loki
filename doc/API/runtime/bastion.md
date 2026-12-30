@@ -51,7 +51,7 @@ A function that can fail returns an error with the kind `.Denied`. One that can'
 - It counts for `loki:fs`, `sdl:files`, imports, databases (also `ATTACH` and `VACUUM INTO`), column tables, fonts, images, sounds, shaders, 3D models and the files these name, and what `loki:asm` writes.
 - Imports from a collection, such as `std:`, work even if its folder is outside.
 - `files.save_dir()` is a folder in the root.
-- `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are not there.
+- `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are only there if the host of the VM gives them (see [Hosts](#hosts)); `loki` with rules doesn't. They follow no rules: `assets` can be read, `state` also written, and neither can be left.
 - A name in an SQL `ATTACH` starts at the root, also after `sys.chdir()`.
 
 Keep Loki itself out of a root that can be written: a script could replace the program or its libraries.
@@ -97,4 +97,6 @@ loki.vm_set_bastion(vm, {
 })
 ```
 
-A native procedure that reaches the system says so where it is bound, with `vm_guard(vm, .Proc_Exec, 0, "my.run")` or `vm_guard_path(vm, "my.load", .Fs_Open, 0)`. One that finds out more by itself asks with `vm_path` or `vm_allows`. Source of truth: [`loki/bastion.odin`](../../../loki/bastion.odin), [`loki/root.odin`](../../../loki/root.odin) and [`loki/bastion/bastion.odin`](../../../loki/bastion/bastion.odin).
+A native procedure that reaches the system says so where it is bound, with `vm_guard(vm, .Proc_Exec, 0, "my.run")` or `vm_guard_path(vm, "my.load", .Fs_Open, 0)`. One that finds out more by itself asks with `vm_path` or `vm_allows`. The path that it gets may be of a file packed in a zip, so read it with `vm_file_read`, `vm_file_stat` and `vm_file_list` ([`loki/pack.odin`](../../../loki/pack.odin)).
+
+`vm_set_app(vm, assets, state)` gives a VM the two folders of [`loki:app`](../sys/app.md), also a locked one. `vm_set_app_pack(vm, pack, state)` takes the assets from a zip file, opened with `pack_open(path)`: all loaders read from it, and nothing is unpacked to disk. Source of truth: [`loki/bastion.odin`](../../../loki/bastion.odin), [`loki/root.odin`](../../../loki/root.odin) and [`loki/bastion/bastion.odin`](../../../loki/bastion/bastion.odin).

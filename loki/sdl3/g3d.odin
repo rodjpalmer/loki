@@ -575,11 +575,10 @@ register_g3d :: proc(vm: ^loki.VM) {
 		return mesh_handle(vm, b)
 	})
 	bind_main(vm, "g3d.load_obj", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		size: uint
-		data := SDL.LoadFile(cstr(a[0]), &size)
+		data := load_file(vm, a[0])
 		if data == nil do return load_failed(vm, a[0])
-		defer SDL.free(data)
-		b, ok := parse_obj(string(([^]u8)(data)[:size]))
+		defer SDL.free(raw_data(data))
+		b, ok := parse_obj(string(data))
 		if !ok do return loki.vm_fail(vm, .Invalid, "%s: not a usable .obj model", loki.as_string(a[0]))
 		return mesh_handle(vm, b)
 	})

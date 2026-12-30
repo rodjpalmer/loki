@@ -1,0 +1,24 @@
+// Databases in state and in packed assets, in a locked VM. SQL must not get out of there.
+import "loki:app";
+import "loki:data";
+import "loki:fs";
+void! must(string what, void!() f) { f() catch (e) { print(what + ":", e.kind, e.message); return; }; print(what, "ok"); }
+void! main() {
+    try must("state", () => {
+        data.DB db = try data.open(app.state.path("deep.db"));
+        try db.exec("pragma journal_mode=wal; create table t(n integer); insert into t values (1),(2);");
+        try must("attach state", () => { try db.exec("attach 'state:/other.db' as o; create table o.x(n); insert into o.x values(1); detach o"); });
+        try must("attach assets", () => { try db.exec("attach 'assets:/no.db' as o; create table o.x(n); detach o"); });
+        try must("attach up", () => { try db.exec("attach 'state:/../../out.db' as u; create table u.x(n); detach u"); });
+        try must("attach real", () => { try db.exec("attach 'out.db' as r; create table r.x(n); detach r"); });
+        try must("attach file", () => { try db.exec("attach 'file:out.db' as f"); });
+        try must("vacuum", () => { try db.exec("vacuum into 'state:/v.db'"); });
+        db.close();
+    });
+    data.DB again = try data.open(app.state.path("deep.db"));
+    data.Stmt s = try again.prepare("select sum(n) from t"); try s.step(); print(s.col_int(0)); s.close(); again.close();
+    try must("assets", () => { data.DB d = try data.open(app.assets.path("d.db")); try must("write", () => { try d.exec("delete from s"); }); try must("attach", () => { try d.exec("attach 'out.db' as r; create table r.x(n)"); }); });
+    try must("not a database", () => { data.DB d = try data.open(app.assets.path("top.txt")); try d.exec("select * from sqlite_master"); });
+    try must("no database", () => { try data.open(app.assets.path("no.db")); });
+    print(try app.state.list());
+}

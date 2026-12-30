@@ -40,6 +40,7 @@ All three are an `app.Files`:
 - Assets are found by their exact name. `Hero.PNG` for a file `hero.png` gives `.NotFound` on Windows too, because it would on Linux.
 - `path` gives something like `assets:/hero.png`. Only Loki knows such a path, so other programs and SQL (`ATTACH`) can't use it.
 - An SQLite database in `assets` is opened for reading only.
+- A model in `assets` can only name images and buffers that are in there too, also by their exact names.
 
 ## State
 

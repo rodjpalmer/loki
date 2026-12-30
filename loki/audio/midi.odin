@@ -4,10 +4,10 @@
 package loki_audio
 
 import "base:runtime"
-import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import loki ".."
 
 @(private)
 Midi_Event_Kind :: enum u8 {
@@ -85,8 +85,8 @@ read_vlq :: proc(b: []u8, pos: ^int) -> (u32, bool) {
 }
 
 @(private)
-parse_smf_file :: proc(path: string) -> (clip: Midi_Clip_Data, err: string) {
-	raw, rerr := os.read_entire_file(path, context.temp_allocator)
+parse_smf_file :: proc(vm: ^loki.VM, path: string) -> (clip: Midi_Clip_Data, err: string) {
+	raw, rerr := loki.vm_file_read(vm, path, context.temp_allocator)
 	if rerr != nil do return {}, "can't read MIDI file"
 	return parse_smf_bytes(raw)
 }

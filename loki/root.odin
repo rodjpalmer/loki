@@ -6,6 +6,7 @@
 // about the files in there.
 package loki
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 
@@ -77,19 +78,33 @@ root_shown :: proc(root, real: string, allocator := context.temp_allocator) -> s
 	return ""
 }
 
-// May the script read a file that another one names, relative to its folder?
-vm_path_from :: proc(vm: ^VM, real_dir, relative: string) -> bool {
-	if vm.root == "" && vm.bastion == nil do return true
-	if vm.root == "" {
-		_, ok := vm_path(vm, strings.concatenate({real_dir, relative}, context.temp_allocator), .Fs_Open)
-		return ok
-	}
+// May the script read a file that another one names, relative to its folder? `why` says
+// why not. A file in assets can only name others in there, by their exact names.
+vm_path_from :: proc(vm: ^VM, real_dir, relative: string) -> (why: string, kind: Error_Kind, ok: bool) {
 	rel := slashed(relative)
-	if strings.has_prefix(rel, "/") do return false
-	at := vm_shown_path(vm, real_dir)
-	if at == "" do return false
-	depth := 0
-	for c in transmute([]u8)strings.trim_right(at, "/") do if c == '/' do depth += 1
+	outside := fmt.tprintf("it refers to \"%s\", which this script may not use", relative)
+	pack := vm_is_packed(vm, real_dir)
+	root, at := vm.root, ""
+	assets, mounted := pack, pack
+	if pack {
+		_, at, _ = mount_of(real_dir)
+	} else do for dir, m in vm.mounts {
+		if dir == "" do continue
+		if shown := root_shown(dir, real_dir); shown != "" do root, at, assets, mounted = dir, shown, m == .Assets, true
+	}
+	if !mounted {
+		if vm.root == "" {
+			if vm.bastion == nil do return "", {}, true
+			_, allowed := vm_path(vm, strings.concatenate({real_dir, relative}, context.temp_allocator), .Fs_Open)
+			return outside, .Denied, allowed
+		}
+		at = vm_shown_path(vm, real_dir)
+		if at == "" do return outside, .Denied, false
+	}
+	if strings.has_prefix(rel, "/") do return outside, .Denied, false
+	at = strings.trim(at, "/")
+	depth := strings.count(at, "/") + 1 if at != "" else 0
+	at = strings.concatenate({"/", at}, context.temp_allocator)
 	down := false
 	rest := rel
 	for name in strings.split_iterator(&rest, "/") {
@@ -97,13 +112,23 @@ vm_path_from :: proc(vm: ^VM, real_dir, relative: string) -> bool {
 		case "", ".":
 		case "..":
 			depth -= 1
-			if down || depth < 0 do return false // a/link/.. isn't a
+			if down || depth < 0 do return outside, .Denied, false // a/link/.. isn't a
 		case:
 			down = true
 		}
 	}
-	real, ok := root_path(vm.root, at, rel)
-	return ok && vm_allows(vm, {op = .Fs_Open, what = real})
+	shown, clean := jail_clean(at, rel)
+	if !clean do return outside, .Denied, false
+	if !pack {
+		real, inside := root_path(root, at, rel)
+		if !inside || (!mounted && !vm_allows(vm, {op = .Fs_Open, what = real})) do return outside, .Denied, false
+	}
+	if assets {
+		if name := pack_wrong_case(vm.pack, shown) if pack else wrong_case(root, shown); name != "" {
+			return fmt.tprintf("it refers to \"%s\", but the name is '%s', and capitals count", relative, name), .NotFound, false
+		}
+	}
+	return "", {}, true
 }
 
 @(private)
@@ -128,7 +153,7 @@ vm_set_cwd :: proc(vm: ^VM, dir: string) -> bool {
 
 // A path of a script without . and .., starting with "/". ".." at the top stays
 // there. Not ok: a name that means something else to the system.
-@(private = "file")
+@(private)
 jail_clean :: proc(cwd, path: string) -> (shown: string, ok: bool) {
 	p, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
 	parts := make([dynamic]string, context.temp_allocator)

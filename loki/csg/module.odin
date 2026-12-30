@@ -12,7 +12,6 @@ package loki_csg
 
 import "base:runtime"
 import "core:math"
-import "core:os"
 import "core:strings"
 import "core:sync"
 import loki ".."
@@ -721,7 +720,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		path := loki.as_string(a[0])
 		real, ok := loki.vm_path(vm, path, .Fs_Open)
 		if !ok do return loki.vm_path_denied(vm, path)
-		bytes, rerr := os.read_entire_file(real, context.temp_allocator)
+		bytes, rerr := loki.vm_file_read(vm, real, context.temp_allocator)
 		if rerr != nil {
 			return loki.vm_fail(vm, .NotFound, "load_map: cannot read %s", path)
 		}

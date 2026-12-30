@@ -31,6 +31,7 @@ Guarded_Vfs :: struct {
 	using vfs: Sq_Vfs, // first: SQLite gives us a pointer to it
 	base:      ^Sq_Vfs,
 	owner:     loki.Owner,
+	mounts:    [loki.Mount]string, // assets and state, or ""
 	names:     map[string][]u8, // SQLite keeps the names of open files
 }
 
@@ -54,6 +55,7 @@ vfs_make :: proc(vm: ^loki.VM) -> ^Guarded_Vfs {
 	v.vfs = base^
 	v.base = base
 	v.owner = loki.owner_make(vm)
+	for dir, m in vm.mounts do v.mounts[m] = strings.clone(dir)
 	sq_vfs_count += 1
 	v.name = fmt.caprintf("loki-%d", sq_vfs_count)
 	v.next = nil
@@ -85,6 +87,7 @@ vfs_free :: proc(v: ^Guarded_Vfs) {
 		delete(b)
 	}
 	delete(v.names)
+	for dir in v.mounts do delete(dir)
 	loki.owner_free(v.owner)
 	delete(v.name)
 	free(v)
@@ -107,6 +110,10 @@ guarded_authorizer :: proc "c" (user: rawptr, action: c.int, a, b, db, trigger: 
 @(private)
 vfs_real :: proc(v: ^Guarded_Vfs, path: cstring, op: loki.Access) -> (real: string, ok: bool) {
 	real = string(path)
+	if m, rest, is := loki.mount_of(real); is {
+		if v.mounts[m] == "" || (m == .Assets && op == .Fs_Mutate) do return "", false
+		return loki.root_path(v.mounts[m], "/", rest)
+	}
 	if v.owner.root != "" do real = loki.root_path(v.owner.root, "/", real) or_return
 	return real, loki.bastion_allows(v.owner.bastion, {op = op, what = real})
 }
@@ -164,10 +171,14 @@ vfs_access :: proc "c" (self: ^Sq_Vfs, path: cstring, flags: c.int, found: ^c.in
 vfs_full_path :: proc "c" (self: ^Sq_Vfs, path: cstring, n: c.int, out: [^]u8) -> c.int {
 	context = runtime.default_context()
 	v := (^Guarded_Vfs)(self)
-	if v.owner.root == "" do return v.base.full_path(v.base, path, n, out)
-	real, ok := loki.root_path(v.owner.root, "/", string(path))
+	m, rest, mounted := loki.mount_of(string(path))
+	if v.owner.root == "" && !mounted do return v.base.full_path(v.base, path, n, out)
+	root := v.mounts[m] if mounted else v.owner.root
+	if root == "" do return SQLITE_CANTOPEN
+	real, ok := loki.root_path(root, "/", rest if mounted else string(path))
 	if !ok do return SQLITE_CANTOPEN
-	shown := loki.root_shown(v.owner.root, real)
+	shown := loki.root_shown(root, real)
+	if mounted do shown = strings.concatenate({loki.MOUNT_START[m], shown[1:]}, context.temp_allocator)
 	if len(shown) >= int(n) do return SQLITE_CANTOPEN
 	copy(out[:n], shown)
 	out[len(shown)] = 0

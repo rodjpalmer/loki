@@ -112,10 +112,18 @@ open_zip_reader :: proc(vm: ^loki.VM, r: ^zip.Reader, self: loki.Value) -> zip.E
 	if field(self, "archive") != "" {
 		path := real_path(vm, self, "archive", .Fs_Open)
 		if path == "" do return os.Error(io.Error.Permission_Denied)
-		return zip.open(r, path)
+		return open_zip_at(vm, r, path)
 	}
 	blob := zip_blob(self)
 	return zip.open(r, loki.as_bytes(blob))
+}
+
+@(private)
+open_zip_at :: proc(vm: ^loki.VM, r: ^zip.Reader, path: string) -> zip.Error {
+	if !loki.vm_is_packed(vm, path) do return zip.open(r, path)
+	data, err := loki.vm_file_keep(vm, path)
+	if err != nil do return err
+	return zip.open(r, data)
 }
 
 @(private)
@@ -160,9 +168,9 @@ zip_open_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	writable := loki.as_bool(a[1])
 	path, fail, ok := absolute(vm, given, .Fs_Mutate if writable else .Fs_Open)
 	if !ok do return fail
-	if !os.exists(path) do return failed(vm, given, .Not_Exist)
+	if _, there := loki.vm_file_stat(vm, path); !there do return failed(vm, given, .Not_Exist)
 	r: zip.Reader
-	if zerr := zip.open(&r, path); zerr != nil do return zip_fail(vm, given, zerr)
+	if zerr := open_zip_at(vm, &r, path); zerr != nil do return zip_fail(vm, given, zerr)
 	zip.close(&r)
 	return new_zip_path(vm, path, given, "", os.base(path), .Directory, writable, loki.vm_binary(vm, nil))
 }

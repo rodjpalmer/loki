@@ -8,6 +8,7 @@ import "core:c"
 import "core:c/libc"
 import "core:math"
 import "core:strings"
+import loki ".."
 import SDL "vendor:sdl3"
 import vorbis "vendor:stb/vorbis"
 
@@ -40,39 +41,11 @@ Sample_Voice :: struct {
 
 // Decodes a WAV or OGG Vorbis file to stereo f32 at RATE (48 kHz).
 @(private)
-decode_sample_file :: proc(path: string) -> (data: []f32, frames, src_rate: int, ok: bool) {
-	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	src: SDL.AudioSpec
-	out: [^]u8
-	out_len: c.int
-
-	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".ogg") {
-		ch, rate: c.int
-		pcm: [^]c.short
-		nframes := vorbis.decode_filename(cpath, &ch, &rate, &pcm)
-		if nframes <= 0 || pcm == nil do return nil, 0, 0, false
-		defer libc.free(pcm)
-		src = SDL.AudioSpec{format = .S16, channels = ch, freq = rate}
-		dst := SDL.AudioSpec{format = .F32, channels = 2, freq = RATE}
-		in_bytes := nframes * ch * size_of(c.short)
-		if !SDL.ConvertAudioSamples(&src, ([^]u8)(pcm), in_bytes, &dst, &out, &out_len) do return nil, 0, 0, false
-		src_rate = int(rate)
-	} else {
-		buf: [^]u8
-		n: u32
-		if !SDL.LoadWAV(cpath, &src, &buf, &n) do return nil, 0, 0, false
-		defer SDL.free(buf)
-		dst := SDL.AudioSpec{format = .F32, channels = 2, freq = RATE}
-		if !SDL.ConvertAudioSamples(&src, buf, c.int(n), &dst, &out, &out_len) do return nil, 0, 0, false
-		src_rate = int(src.freq)
-	}
-	defer SDL.free(out)
-
-	nfloats := int(out_len) / size_of(f32)
-	if nfloats <= 0 do return nil, 0, 0, false
-	copy_buf := make([]f32, nfloats, runtime.heap_allocator())
-	copy(copy_buf, ([^]f32)(out)[:nfloats])
-	return copy_buf, nfloats / 2, src_rate, true
+decode_sample_file :: proc(vm: ^loki.VM, path: string) -> (data: []f32, frames, src_rate: int, ok: bool) {
+	raw, err := loki.vm_file_read(vm, path)
+	if err != nil do return
+	defer delete(raw)
+	return decode_sample_bytes(raw, strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".ogg"))
 }
 
 // Decodes a WAV or OGG Vorbis byte buffer in memory to stereo f32 at RATE (48 kHz).

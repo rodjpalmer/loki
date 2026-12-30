@@ -359,12 +359,11 @@ register_gpu :: proc(vm: ^loki.VM) {
 
 	bind_main(vm, "gpu.load_shader", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if no_gpu(vm) do return {}
-		size: uint
-		code := SDL.LoadFile(cstr(a[0]), &size)
+		code := load_file(vm, a[0])
 		if code == nil do return load_failed(vm, a[0])
-		defer SDL.free(code)
+		defer SDL.free(raw_data(code))
 		stage := SDL.GPUShaderStage.FRAGMENT if a[1].i == 1 else SDL.GPUShaderStage.VERTEX
-		s := make_shader(([^]u8)(code)[:size], stage, u32(max(a[2].i, 0)), u32(max(a[3].i, 0)))
+		s := make_shader(code, stage, u32(max(a[2].i, 0)), u32(max(a[3].i, 0)))
 		if s == nil do return sdl_failed(vm, loki.as_string(a[0]))
 		append(&gpu.shaders, s)
 		return new_handle(vm, "gpu.Shader", len(gpu.shaders))
