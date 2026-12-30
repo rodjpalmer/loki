@@ -793,9 +793,13 @@ void draw_solid() {
 }
 
 // The fine detail of real land, over the picture that it wears from afar, into which it fades
+const float FINE = 175.0;       // so far real land has its fine ground
 void draw_close(Chunk c, g3d.Transform at) {
+    float half = terrain.TILE * 0.5;
+    float dx = max(abs(at.x - seen_from.x) - half, 0.0); float dz = max(abs(at.z - seen_from.z) - half, 0.0);
+    if (dx * dx + dz * dz > FINE * FINE) return;        // nothing of it would show
     for (Piece p : c.pieces) if (p.slot == terrain.GROUND || p.slot != terrain.LIQUID && look.is_cover(p.slot)) {
-        g3d.draw(p.mesh, at, look.skin(p.slot).get() with { a = 254, fade_from = 30.0, fade_to = 175.0 });
+        g3d.draw(p.mesh, at, look.skin(p.slot).get() with { a = 254, fade_from = 30.0, fade_to = FINE });
     }
 }
 
