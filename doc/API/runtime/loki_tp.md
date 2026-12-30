@@ -65,7 +65,7 @@ loki-tp critter        # critter.exe, with critter/assets in it
 | | |
 |---|---|
 | `assets` | are packed into the executable, and [`app.assets`](../sys/app.md) reads them from there. Only if the program, or a module it imports, uses `loki:app` |
-| `state` | is never packed. The program keeps it in the folder that the system has for this user, such as `%LOCALAPPDATA%\loki\ID\state`, as [a bundle](fenrir.md) does. If there is a folder `state` next to the executable, it uses that one: for a program on a USB stick. `ID` is `id` in `meta.toml`, or the name of the program. A program made with `-test` always uses `state` next to it |
+| `state` | is never packed. The program keeps it in the folder that the system has for this user, such as `%LOCALAPPDATA%\loki\ID\state`, as [a bundle](fenrir.md) does. If there is a folder `state` next to the executable, it uses that one: for a program on a USB stick. Put a copy of what is in `assets/skeleton` there, as only a state that the program makes itself begins with that. `ID` is `id` in `meta.toml`, or the name of the program. A program made with `-test` always uses `state` next to it |
 | `name`, `version`, `author` | show in the properties of the executable. Windows only |
 | `icon` | a PNG in the folder, best 256x256 or more and square: the icon of the executable and its window. Windows only |
 

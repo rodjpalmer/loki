@@ -164,6 +164,7 @@ bundle_open_bytes :: proc(name: string, data: []u8, allocator := context.allocat
 
 @(private="file")
 bundle_of :: proc(from: ^Pack, path: string, allocator: mem.Allocator) -> (b: Bundle, pack: ^Pack, err: string) {
+	no_libraries_from_cwd() // a double click starts in its folder, where an SDL3.dll could lie next to it
 	if err = bundle_read(&b, from, path, allocator); err != "" {
 		pack_close(from)
 		bundle_destroy(&b, allocator)

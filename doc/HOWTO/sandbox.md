@@ -72,6 +72,8 @@ void main() {
 }
 ```
 
+Better is a folder in the state of the program, as in [`examples/sandbox`](../../examples/sandbox/sandbox.loki): `.root = app.state.path("mods/notes")` also works when the program is [a bundle](../API/runtime/fenrir.md), which can't use the current folder.
+
 If the program has a policy itself, the plugin can't get around it: both count.
 
 A plugin that needs no files or network at all is simpler with `.isolated = true`, see [plugins](plugins.md): it can't even import the modules for them.

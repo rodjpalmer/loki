@@ -31,7 +31,7 @@ How to use it: [HOWTO — plugins and scripts in scripts](../../HOWTO/plugins.md
 |---|---|
 | `string name` | the script's name in messages; its imports are relative to it. Default: `"script"` |
 | `bool isolated` | only modules that can't reach files, the network or the system: the core ones (`loki:io`, `loki:json`, `loki:math`...), `loki:markdown`, `loki:time`, `loki:ui`, `loki:themes` and `std:`. No other file can be imported |
-| `string root` | a folder it can't leave: `/` in its paths. The same as a policy with only that, so it can do nothing else to the system either. Relative to the caller's folder |
+| `string root` | a folder it can't leave: `/` in its paths. The same as a policy with only that, so it can do nothing else to the system either. Best one in the [state](../sys/app.md) of the program, `app.state.path("mods/a")`: that also works in a [bundle](fenrir.md), which may use no other folder. One in `assets` gives `.Invalid`, as those are only to read: put scripts like that in `assets/skeleton`. A plain path is relative to the caller's folder |
 | `string policy` | what it may do to the system, as JSON: see [the bastion](bastion.md). Default: the same as the caller. It can only take away from that |
 | `bool capture` | keep what the script prints for `output()` instead of printing it |
 

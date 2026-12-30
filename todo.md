@@ -181,8 +181,7 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 In steps:
 
 - [ ] `loki-tp` links SDL3 into the executable, so that no DLLs go with it. Needs static libraries of SDL3, SDL3_image and SDL3_ttf, which Odin doesn't come with.
-- [ ] A bundle can't lock a script of its own into a folder of its state: `vm.exec` with `.root = app.state.path("mods/a")` works in a folder and is denied in a bundle, so `examples/sandbox` does nothing there.
-- [ ] Open `.fenrir` files with a double click.
+- [ ] Open `.fenrir` files with a double click on Linux and macOS too, and give them an icon. Windows: `loki -associate`.
 
 Still open:
 

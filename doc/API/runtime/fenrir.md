@@ -29,6 +29,8 @@ It has
 
 and not `state`, scripts that nobody imports, and files outside of `assets`: a program that reads `"level.txt"` from the folder it starts in has to read it with [`app.assets`](../sys/app.md) instead.
 
+Empty folders in `assets` are left out.
+
 The program is compiled first, so an error in it stops the bundle. None of its code runs. The scripts are in there as you wrote them, where anybody can read them. The same program always gives the same file.
 
 `id` in `meta.toml` names the folder where the program keeps its state on the computer of the user. Choose one that nobody else has, and never change it:
@@ -104,6 +106,17 @@ A bundle is locked in [the bastion](bastion.md):
 | the network, other programs, environment variables, machine code, clipboard, web pages | `.Denied` |
 | windows, drawing, sound, input, `spawn`, `sys.exit` | work |
 
+### With a Double Click
+
+```sh
+loki -associate            # Windows, once: .fenrir files open with this loki
+loki -associate:off        # undoes it
+```
+
+It is for this user only and needs no administrator. Do it again after moving `loki`. Files that you drop on a `.fenrir` file are its arguments.
+
+A program with a window then runs without a console, and shows an error that ends it in a message box. One with `main()` runs in a console, which waits for Enter at the end, unless it ends with `sys.exit`. [The question](#the-question) is asked in the console, before the program starts.
+
 ### Files of the User
 
 A file that the user hands to the program needs no permission: handing it over is one. These are
@@ -125,6 +138,8 @@ loki convert.fenrir photo.png --out=small.png
 Use the path as you got it, with `app.system` or any loader: `load_texture(sys.args()[0])`. Only that path works. If the user picks `small`, then `small.png` is `.Denied`, so give the save dialog a name with its ending. Files that such a file refers to, such as the textures of a glTF model, are refused too, unless the user gives the folder. A SQLite database works, with the files that SQLite makes next to it.
 
 It lasts until the program ends: next time the user has to name or pick the file again, so keep a copy in `app.state` if you need one. This works with every `-bastion:` option except `root`. An inner VM of [`loki:vm`](vm.md) with a policy gets none of it.
+
+A bundle can lock scripts of its own, such as mods, into a folder of its state: `vm.Options{ .root = app.state.path("mods/a") }`. See [`examples/sandbox`](../../../examples/sandbox/sandbox.loki).
 
 ### The Question
 
@@ -161,7 +176,7 @@ loki -bastion:strict critter.fenrir                          # nothing more
 loki -bastion:allow=system critter.fenrir                    # everything: only if you trust it
 ```
 
-The other options of [the runner](runner.md#options) work too, such as `-check`, `-test`, `-fps:N` and `-no-jit`. A bundle isn't reloaded when its file changes, and has no prompt (`-i`).
+The other options of [the runner](runner.md#options) work too, such as `-check`, `-test`, `-fps:N` and `-no-jit`. A bundle isn't reloaded when its file changes, and has no prompt (`-i`). A runtime error in `frame()` or `tick()` ends it.
 
 Its state is in
 

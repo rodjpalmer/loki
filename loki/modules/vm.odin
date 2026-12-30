@@ -26,7 +26,7 @@ VM_MODULE :: `
 struct Options {
     string name;       // the script's name in messages, and imports are relative to it ("script")
     bool   isolated;   // only modules that can't reach files, the network or the system
-    string root;       // a folder it can't leave: "/" in its paths. Then it can do nothing else either
+    string root;       // a folder it can't leave: "/" in its paths, app.state.path("mods/a"). Then it can do nothing else either
     string policy;     // what it may do, as JSON (doc/API/bastion.md). Default: all that we may
     bool   capture;    // keep what it prints for output(), instead of printing it
 }
@@ -183,7 +183,25 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if given_root != "" do rules.root = given_root
 		if rules.root != "" {
 			// Our rules still count for everything in it
-			real, ok := loki.vm_real_path(vm, rules.root)
+			real: string
+			ok: bool
+			mount, _, mounted := loki.mount_of(rules.root)
+			if mounted && mount == .Assets { // packed there is no folder, and it could write in there
+				fail := loki.vm_fail(vm, .Invalid, "%s: a script can't have a root in assets. Copy it to state first, or put it in assets/skeleton", rules.root)
+				loki_bastion.destroy_profile(rules)
+				return fail
+			}
+			if mounted { // makes the state if it isn't there yet
+				real, ok = loki.vm_path(vm, rules.root, .Fs_Open)
+				rules.root_in_state = true
+			} else if vm.root == "" {
+				// Not even whether it is there, if we may not know
+				if real, ok = loki.vm_path(vm, rules.root, .Fs_Stat); !ok {
+					fail := loki.vm_path_denied(vm, rules.root)
+					loki_bastion.destroy_profile(rules)
+					return fail
+				}
+			} else do real, ok = loki.vm_real_path(vm, rules.root)
 			if !ok || !os.is_directory(real) {
 				fail := loki.vm_fail(vm, .NotFound, "%s: not a folder", rules.root)
 				loki_bastion.destroy_profile(rules)
