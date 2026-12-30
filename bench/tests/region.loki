@@ -51,6 +51,15 @@ string why(binary b) {
     c.grid("heights") catch (e) { return e.message; };
     return "";
 }
+test "neighbours agree on their edge" {
+    region.Chunk a = region.create(region.Key{0, 0}, "", "");
+    region.Chunk b = region.create(region.Key{0, 1}, "", "");
+    try a.put_grid("heights", region.grid_of([f32(12.34), f32(56.78), f32(-7.77), f32(90.12)], 2, 2), us(), "test 1");
+    try b.put_grid("heights", region.grid_of([f32(56.78), f32(3.21), f32(90.12), f32(2000.4)], 2, 2), us(), "test 1");
+    region.Grid g = try (try region.read(a.write())).grid("heights");
+    region.Grid h = try (try region.read(b.write())).grid("heights");
+    assert(near(g.at(1, 0), h.at(0, 0)) && near(g.at(1, 1), h.at(0, 1)) && near(g.at(1, 0), 56.8));
+}
 test "damaged files" {
     binary good = (try hill(region.Key{474, 109})).write();
     assert(why(good) == "" && why(binary("")) != "" && why(good[:12]) != "" && why(good[:100]) != "" && why(good[:good.len - 1]) != "");

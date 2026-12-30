@@ -268,8 +268,8 @@ class Chunk {
     // `exact`: numbers are rounded to steps of this, or coarser if they would not fit into two bytes
     void! put_grid(string id, Grid g, Origin[] origin, string builder, float exact = 0.1) {
         bool names = g.kinds.len > 0;
-        float scale = names ? 1.0 : max(exact, (g.high - g.low) / 65535);
-        float base = names ? 0.0 : g.low;
+        float scale = names ? 1.0 : max(exact, (g.high - g.low) / 65534);
+        float base = names ? 0.0 : floor(g.low / scale) * scale;        // the same steps in all chunks, so that edges agree
         int bytes = names ? 1 : 2;
         u16[] raw = make(u16[], g.values.len);
         for (int i = 0; i < raw.len; i++) raw[i] = u16(int((float(g.values[i]) - base) / scale + 0.5));
