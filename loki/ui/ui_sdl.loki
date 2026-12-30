@@ -7,6 +7,13 @@ import "sdl:gpu";
 import "sdl:input";
 import "sdl:desktop";
 
+// Duck-typed font interface (matches std:font.Face automatically without importing std:font)
+interface TextFace {
+    float width(string s);
+    float height(string s);
+    void draw(string s, float x, float y, int color, float alpha, float scale);
+}
+
 // Module-level wrappers so Renderer2D methods with matching names don't shadow SDL3 globals
 void _sdl_fill_rect(float x, float y, float w, float h) { fill_rect(x, y, w, h); }
 void _sdl_fill_rounded_rect(float x, float y, float w, float h, float rad) { fill_rounded_rect(x, y, w, h, rad); }
@@ -24,6 +31,7 @@ void _sdl_draw_text(string s, float x, float y) { draw_text(s, x, y); }
 
 class Renderer2D {
     Font font;
+    TextFace face;
     ui.Rect[] clip_stack;
 
     void begin_frame(float width, float height) {
@@ -117,6 +125,11 @@ class Renderer2D {
 
     void draw_text(string text, float x, float y, ui.Color c) {
         if (c.a == 0 || text == "") return;
+        if (this.face != null) {
+            int col = (int(c.r) << 16) | (int(c.g) << 8) | int(c.b);
+            this.face.draw(text, x, y, col, float(c.a) / 255.0, 1.0);
+            return;
+        }
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         if (this.font != null) {
             draw_string(this.font, text, x, y);
@@ -126,11 +139,13 @@ class Renderer2D {
     }
 
     float measure_text(string text) {
+        if (this.face != null) return this.face.width(text);
         if (this.font != null) return float(string_width(this.font, text));
         return float(char_count(text)) * 8.0;
     }
 
     float line_height() {
+        if (this.face != null) return max(this.face.height("A"), 10.0);
         if (this.font != null) return float(this.font.height);
         return 10.0;
     }
@@ -144,8 +159,8 @@ class Renderer2D {
     }
 }
 
-Renderer2D renderer_2d(Font font = null) {
-    return Renderer2D{ .font = font };
+Renderer2D renderer_2d(Font font = null, TextFace face = null) {
+    return Renderer2D{ .font = font, .face = face };
 }
 
 // ---------------------------------------------------------------------------
@@ -216,7 +231,7 @@ class CanvasRenderer {
     }
 }
 
-CanvasRenderer! canvas_renderer(int width, int height, Font font = null, ui.Color clear_color = ui.rgba(0, 0, 0, 0)) {
+CanvasRenderer! canvas_renderer(int width, int height, Font font = null, ui.Color clear_color = ui.rgba(0, 0, 0, 0), TextFace face = null) {
     Texture tex = try create_canvas(width, height);
     return CanvasRenderer{
         .texture     = tex,
@@ -224,7 +239,7 @@ CanvasRenderer! canvas_renderer(int width, int height, Font font = null, ui.Colo
         .height      = height,
         .clear_color = clear_color,
         .auto_clear  = true,
-        .inner       = Renderer2D{ .font = font },
+        .inner       = Renderer2D{ .font = font, .face = face },
     };
 }
 
@@ -462,4 +477,49 @@ class HostSync {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 5. App — Slimmer 2D UI application scaffold (eliminates setup boilerplate)
+// ---------------------------------------------------------------------------
+
+class App {
+    ui.Context ctx;
+    Renderer2D ren;
+    HostSync host;
+    Event ev;
+
+    bool poll() {
+        while (poll_event(this.ev)) {
+            if (this.ev.type == EventType.Quit) return false;
+            if (this.ev.type == EventType.KeyDown && this.ev.key == Key.Escape && !this.ctx.wants_text_input) return false;
+            feed_event(this.ctx, this.ev);
+        }
+        return true;
+    }
+
+    void clear_bg(int delta = -12) {
+        ui.Color bg = ui.brighten(this.ctx.theme.bg, delta);
+        set_color(int(bg.r), int(bg.g), int(bg.b), 255);
+        clear();
+    }
+
+    void begin(float dt) {
+        this.ctx.begin(float(window_width()), float(window_height()), dt);
+    }
+
+    void end() {
+        this.ctx.end();
+        this.host.sync(this.ctx);
+    }
+}
+
+App app(ui.Painter painter = null, ui.Theme theme = ui.default_theme(), Font font = null, TextFace face = null, float scale = 1.0) {
+    Renderer2D r = renderer_2d(font, face);
+    return App{
+        .ctx  = ui.create(r, painter, theme, scale),
+        .ren  = r,
+        .host = HostSync{},
+        .ev   = Event{},
+    };
 }

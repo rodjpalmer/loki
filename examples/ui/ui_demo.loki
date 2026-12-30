@@ -14,35 +14,24 @@ import "loki:ui_themes";
 import "loki:ui_sdl";
 
 // ---------------------------------------------------------------------------
-// Custom user-defined Draw Plugin (wraps ModernPainter with neon accents)
+// Custom user-defined Draw Plugin (uses composable ui.custom_painter — only 3 hooks!)
 // ---------------------------------------------------------------------------
 
-class NeonPainter {
-    ui_themes.ModernPainter base;
-
-    string name() { return "Neon Custom"; }
-
-    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
-        this.base.draw_window(r, t, body, titlebar, title, focused, collapsed, can_collapse, can_resize);
-        if (focused) {
-            r.stroke_rounded_rect(body, t.window_radius, t.accent, 2.0);
-        }
-    }
-    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
-        this.base.draw_panel(r, t, bounds, title);
-    }
-    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+ui.Painter make_neon_painter() {
+    ui.CustomPainter p = ui.custom_painter(ui_themes.modern_painter(), "Neon Custom");
+    p.on_window = (r, t, body, titlebar, title, focused, collapsed, cc, cr) => {
+        p.base.draw_window(r, t, body, titlebar, title, focused, collapsed, cc, cr);
+        if (focused) r.stroke_rounded_rect(body, t.window_radius, t.accent, 2.0);
+    };
+    p.on_separator = (r, t, bounds, horizontal) => {
         if (horizontal) {
             float y = bounds.y + bounds.h * 0.5;
             r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.with_alpha(t.accent, 140));
         } else {
-            this.base.draw_separator(r, t, bounds, horizontal);
+            p.base.draw_separator(r, t, bounds, horizontal);
         }
-    }
-    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color ov, bool has_ov) {
-        this.base.draw_label(r, t, bounds, text, align, muted, ov, has_ov);
-    }
-    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+    };
+    p.on_button = (r, t, bounds, label, st) => {
         ui.Color fill = st.hovered ? ui.with_alpha(t.accent, 65) : ui.with_alpha(t.surface, 220);
         if (st.variant == ui.Variant.Primary) fill = st.active ? t.accent_active : (st.hovered ? t.accent_hover : t.accent);
         r.fill_rounded_rect(bounds, bounds.h * 0.45, fill);
@@ -50,49 +39,8 @@ class NeonPainter {
         float tw = r.measure_text(label);
         r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
             st.variant == ui.Variant.Primary ? t.text_on_accent : t.text);
-    }
-    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
-        this.base.draw_checkbox(r, t, bounds, box, label, st);
-    }
-    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
-        this.base.draw_toggle(r, t, bounds, track, label, st);
-    }
-    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
-        this.base.draw_radio(r, t, bounds, circle, label, st);
-    }
-    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
-        this.base.draw_slider(r, t, bounds, track, ratio, label, value_text, st);
-    }
-    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
-        this.base.draw_progress(r, t, bounds, ratio, label);
-    }
-    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
-        this.base.draw_textbox(r, t, bounds, text, placeholder, caret, show_caret, st);
-    }
-    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
-        this.base.draw_header(r, t, bounds, label, open, st);
-    }
-    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
-        this.base.draw_tab(r, t, bounds, label, selected, st);
-    }
-    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
-        this.base.draw_dropdown(r, t, bounds, text, open, st);
-    }
-    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
-        this.base.draw_dropdown_popup(r, t, bounds);
-    }
-    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
-        this.base.draw_dropdown_item(r, t, bounds, text, selected, hovered);
-    }
-    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
-        this.base.draw_scrollbar(r, t, track, thumb, horizontal, st);
-    }
-    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
-        this.base.draw_tooltip(r, t, bounds, text);
-    }
-    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
-        this.base.draw_badge(r, t, bounds, text, variant);
-    }
+    };
+    return p;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +147,7 @@ void apply_style() {
         case 6: ctx.set_painter(ui_themes.apple2_painter());
         case 7: ctx.set_painter(ui_themes.amiga_painter());
         case 8: ctx.set_painter(ui_themes.turbo_vision_painter());
-        case 9: ctx.set_painter(NeonPainter{ .base = ui_themes.ModernPainter{} });
+        case 9: ctx.set_painter(make_neon_painter());
     }
     ui.Theme t = theme_by_index(theme_idx);
     t = t with {

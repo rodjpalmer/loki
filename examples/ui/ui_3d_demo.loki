@@ -34,6 +34,8 @@ bool use_gpu_hud = false;
 bool wireframe = false;
 int painter_idx = 2; // start with Minimal HUD
 ui.Color cube_color = ui.hex(0x3584E4);
+int panel_clicks = 0;
+float reactor_power = 0.65;
 
 string[] PAINTERS = ["Modern", "Classic", "Minimal HUD"];
 
@@ -106,16 +108,76 @@ void render_diegetic_panel(float dt) {
     screen_ctx.badge("LIVE", ui.Variant.Success);
     screen_ctx.reset_row();
     screen_ctx.separator();
-    screen_ctx.label(format("Uptime: {:.1f} s", clock));
-    screen_ctx.label(format("Spin:   {:.0f} deg/s", rot_speed));
-    screen_ctx.label(format("HUD:    {}", use_gpu_hud ? "sdl:gpu" : "sdl:2d"));
-    screen_ctx.spacer(6);
-    float pulse = 0.5 + 0.5 * sin(clock * 2.5);
-    screen_ctx.progress(pulse, format("Reactor {:.0f}%", pulse * 100.0));
-    screen_ctx.spacer(6);
-    screen_ctx.muted_label("Rendered via ui_sdl.CanvasRenderer -> Texture -> g3d");
+    screen_ctx.label(format("Uptime: {:.1f} s   Clicks: {}", clock, panel_clicks));
+    reactor_power = screen_ctx.slider("Reactor Power", reactor_power, 0.0, 1.0, "{:.0%}");
+    screen_ctx.progress(reactor_power, format("Output {:.0f}%", reactor_power * 100.0));
+    screen_ctx.row([0.0, 0.0]);
+    if (screen_ctx.button("Pulse Cube", ui.Variant.Primary)) {
+        panel_clicks += 1;
+        rot_speed = -rot_speed;
+    }
+    if (screen_ctx.button("Toggle Wire")) {
+        panel_clicks += 1;
+        wireframe = !wireframe;
+    }
+    screen_ctx.reset_row();
+    screen_ctx.muted_label("Click directly on this 3D monitor!");
     screen_ctx.end_area();
     screen_ctx.end();
+}
+
+// Raycast mouse into the 3D monitor quad and feed normalized UV into screen_canvas
+void update_diegetic_raycast(g3d.Camera cam, float panel_yaw_deg) {
+    if (hud_ctx.wants_mouse) {
+        screen_canvas.feed_uv(screen_ctx, -1.0, -1.0, false);
+        return;
+    }
+    float ww = max(float(window_width()), 1.0);
+    float wh = max(float(window_height()), 1.0);
+    float ndc_x = (mouse_x() / ww) * 2.0 - 1.0;
+    float ndc_y = 1.0 - (mouse_y() / wh) * 2.0;
+
+    // Camera basis
+    float fx = cam.tx - cam.x; float fy = cam.ty - cam.y; float fz = cam.tz - cam.z;
+    float fl = max(sqrt(fx * fx + fy * fy + fz * fz), 0.0001);
+    fx /= fl; fy /= fl; fz /= fl;
+    // right = normalize(cross(fwd, up(0,1,0))) = (-fz, 0, fx)
+    float rx = -fz; float ry = 0.0; float rz = fx;
+    float rl = max(sqrt(rx * rx + rz * rz), 0.0001);
+    rx /= rl; rz /= rl;
+    // up = cross(right, fwd)
+    float ux = ry * fz - rz * fy;
+    float uy = rz * fx - rx * fz;
+    float uz = rx * fy - ry * fx;
+
+    float tan_h = tan(cam.fov * PI / 360.0);
+    float aspect = ww / wh;
+    float dx = fx + rx * (ndc_x * aspect * tan_h) + ux * (ndc_y * tan_h);
+    float dy = fy + ry * (ndc_x * aspect * tan_h) + uy * (ndc_y * tan_h);
+    float dz = fz + rz * (ndc_x * aspect * tan_h) + uz * (ndc_y * tan_h);
+
+    // Monitor quad centered at (1.5, 1.1, 0.04) rotated by panel_yaw_deg around Y, size 2.4 x 1.5
+    float pyaw = panel_yaw_deg * PI / 180.0;
+    float nx = sin(pyaw); float nz = cos(pyaw);
+    float px = 1.5 + nx * 0.04; float py = 1.1; float pz = nz * 0.04;
+    float denom = dx * nx + dz * nz;
+    if (abs(denom) > 0.0001) {
+        float t = ((px - cam.x) * nx + (pz - cam.z) * nz) / denom;
+        if (t > 0.1) {
+            float hx = cam.x + dx * t - px;
+            float hy = cam.y + dy * t - py;
+            float hz = cam.z + dz * t - pz;
+            // Local right vector on monitor face: (cos(pyaw), 0, -sin(pyaw))
+            float local_x = hx * cos(pyaw) - hz * sin(pyaw);
+            float u = (local_x / 2.4) + 0.5;
+            float v = 0.5 - (hy / 1.5);
+            if (u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0) {
+                screen_canvas.feed_uv(screen_ctx, u, v, mouse_down(1));
+                return;
+            }
+        }
+    }
+    screen_canvas.feed_uv(screen_ctx, -1.0, -1.0, false);
 }
 
 bool frame(float dt) {
@@ -126,11 +188,9 @@ bool frame(float dt) {
         ui_sdl.feed_event(hud_ctx, ev);
     }
 
-    // 1. Render the diegetic 3D panel into its offscreen Texture canvas first
-    render_diegetic_panel(dt);
-
-    // 2. Render the 3D scene into `view` (using the live canvas Texture on the monitor!)
+    // 1. Compute camera & raycast mouse onto the 3D monitor, then render diegetic panel
     float rad = cam_yaw * PI / 180.0;
+    float panel_yaw = -18.0 + sin(clock * 0.7) * 8.0;
     g3d.Camera cam = g3d.Camera{
         .x = sin(rad) * cam_dist,
         .y = 2.6,
@@ -138,6 +198,10 @@ bool frame(float dt) {
         .ty = 0.8,
         .fov = 55.0,
     };
+    update_diegetic_raycast(cam, panel_yaw);
+    render_diegetic_panel(dt);
+
+    // 2. Render the 3D scene into `view` (using the live canvas Texture on the monitor!)
     g3d.begin(view, cam, 14, 18, 28);
     g3d.sun(-0.6, -1.0, -0.5, 255, 245, 230, 1.0);
     g3d.ambient(70, 85, 110, 0.5);
@@ -150,7 +214,7 @@ bool frame(float dt) {
     g3d.Material screen_mat = g3d.textured(screen_canvas.texture);
     screen_mat.unlit = true;
     screen_mat.smooth = true;
-    g3d.draw(screen_mesh, g3d.Transform{ .x = 1.5, .y = 1.1, .yaw = -18.0 + sin(clock * 0.7) * 8.0 }, screen_mat);
+    g3d.draw(screen_mesh, g3d.Transform{ .x = 1.5, .y = 1.1, .yaw = panel_yaw }, screen_mat);
     g3d.end();
 
     // 3. Draw HUD either directly into the GPU target OR via 2D renderer over the target

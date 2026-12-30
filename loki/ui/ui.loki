@@ -99,6 +99,8 @@ const int WIN_NO_RESIZE    = 4;
 const int WIN_NO_COLLAPSE  = 8;
 const int WIN_NO_SCROLL    = 16;
 const int WIN_NO_FRAME     = 32;
+const int WIN_CLOSABLE     = 64;
+const int WIN_AUTO_HEIGHT  = 128;
 const int WIN_FIXED        = WIN_NO_MOVE | WIN_NO_RESIZE | WIN_NO_COLLAPSE;
 
 struct WidgetState {
@@ -243,6 +245,123 @@ interface Painter {
     void draw_scrollbar(Renderer r, Theme t, Rect track, Rect thumb, bool horizontal, WidgetState st);
     void draw_tooltip(Renderer r, Theme t, Rect bounds, string text);
     void draw_badge(Renderer r, Theme t, Rect bounds, string text, Variant variant);
+}
+
+// ---------------------------------------------------------------------------
+// Composable CustomPainter (override only the hooks you want; rest delegates)
+// ---------------------------------------------------------------------------
+
+class CustomPainter {
+    Painter base;
+    string custom_name;
+
+    void(Renderer, Theme, Rect, Rect, string, bool, bool, bool, bool) on_window;
+    void(Renderer, Theme, Rect, string)                               on_panel;
+    void(Renderer, Theme, Rect, bool)                                 on_separator;
+    void(Renderer, Theme, Rect, string, Align, bool, Color, bool)     on_label;
+    void(Renderer, Theme, Rect, string, WidgetState)                  on_button;
+    void(Renderer, Theme, Rect, Rect, string, WidgetState)            on_checkbox;
+    void(Renderer, Theme, Rect, Rect, string, WidgetState)            on_toggle;
+    void(Renderer, Theme, Rect, Rect, string, WidgetState)            on_radio;
+    void(Renderer, Theme, Rect, Rect, float, string, string, WidgetState) on_slider;
+    void(Renderer, Theme, Rect, float, string)                        on_progress;
+    void(Renderer, Theme, Rect, string, string, int, bool, WidgetState) on_textbox;
+    void(Renderer, Theme, Rect, string, bool, WidgetState)            on_header;
+    void(Renderer, Theme, Rect, string, bool, WidgetState)            on_tab;
+    void(Renderer, Theme, Rect, string, bool, WidgetState)            on_dropdown;
+    void(Renderer, Theme, Rect)                                       on_dropdown_popup;
+    void(Renderer, Theme, Rect, string, bool, bool)                   on_dropdown_item;
+    void(Renderer, Theme, Rect, Rect, bool, WidgetState)              on_scrollbar;
+    void(Renderer, Theme, Rect, string)                               on_tooltip;
+    void(Renderer, Theme, Rect, string, Variant)                      on_badge;
+
+    string name() {
+        if (this.custom_name != "") return this.custom_name;
+        return this.base != null ? this.base.name() : "Custom";
+    }
+    void draw_window(Renderer r, Theme t, Rect body, Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        if (this.on_window != null) this.on_window(r, t, body, titlebar, title, focused, collapsed, can_collapse, can_resize);
+        else this.base.draw_window(r, t, body, titlebar, title, focused, collapsed, can_collapse, can_resize);
+    }
+    void draw_panel(Renderer r, Theme t, Rect bounds, string title) {
+        if (this.on_panel != null) this.on_panel(r, t, bounds, title);
+        else this.base.draw_panel(r, t, bounds, title);
+    }
+    void draw_separator(Renderer r, Theme t, Rect bounds, bool horizontal) {
+        if (this.on_separator != null) this.on_separator(r, t, bounds, horizontal);
+        else this.base.draw_separator(r, t, bounds, horizontal);
+    }
+    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, Color override_color, bool has_override) {
+        if (this.on_label != null) this.on_label(r, t, bounds, text, align, muted, override_color, has_override);
+        else this.base.draw_label(r, t, bounds, text, align, muted, override_color, has_override);
+    }
+    void draw_button(Renderer r, Theme t, Rect bounds, string label, WidgetState st) {
+        if (this.on_button != null) this.on_button(r, t, bounds, label, st);
+        else this.base.draw_button(r, t, bounds, label, st);
+    }
+    void draw_checkbox(Renderer r, Theme t, Rect bounds, Rect box, string label, WidgetState st) {
+        if (this.on_checkbox != null) this.on_checkbox(r, t, bounds, box, label, st);
+        else this.base.draw_checkbox(r, t, bounds, box, label, st);
+    }
+    void draw_toggle(Renderer r, Theme t, Rect bounds, Rect track, string label, WidgetState st) {
+        if (this.on_toggle != null) this.on_toggle(r, t, bounds, track, label, st);
+        else this.base.draw_toggle(r, t, bounds, track, label, st);
+    }
+    void draw_radio(Renderer r, Theme t, Rect bounds, Rect circle, string label, WidgetState st) {
+        if (this.on_radio != null) this.on_radio(r, t, bounds, circle, label, st);
+        else this.base.draw_radio(r, t, bounds, circle, label, st);
+    }
+    void draw_slider(Renderer r, Theme t, Rect bounds, Rect track, float ratio, string label, string value_text, WidgetState st) {
+        if (this.on_slider != null) this.on_slider(r, t, bounds, track, ratio, label, value_text, st);
+        else this.base.draw_slider(r, t, bounds, track, ratio, label, value_text, st);
+    }
+    void draw_progress(Renderer r, Theme t, Rect bounds, float ratio, string label) {
+        if (this.on_progress != null) this.on_progress(r, t, bounds, ratio, label);
+        else this.base.draw_progress(r, t, bounds, ratio, label);
+    }
+    void draw_textbox(Renderer r, Theme t, Rect bounds, string text, string placeholder, int caret, bool show_caret, WidgetState st) {
+        if (this.on_textbox != null) this.on_textbox(r, t, bounds, text, placeholder, caret, show_caret, st);
+        else this.base.draw_textbox(r, t, bounds, text, placeholder, caret, show_caret, st);
+    }
+    void draw_header(Renderer r, Theme t, Rect bounds, string label, bool open, WidgetState st) {
+        if (this.on_header != null) this.on_header(r, t, bounds, label, open, st);
+        else this.base.draw_header(r, t, bounds, label, open, st);
+    }
+    void draw_tab(Renderer r, Theme t, Rect bounds, string label, bool selected, WidgetState st) {
+        if (this.on_tab != null) this.on_tab(r, t, bounds, label, selected, st);
+        else this.base.draw_tab(r, t, bounds, label, selected, st);
+    }
+    void draw_dropdown(Renderer r, Theme t, Rect bounds, string text, bool open, WidgetState st) {
+        if (this.on_dropdown != null) this.on_dropdown(r, t, bounds, text, open, st);
+        else this.base.draw_dropdown(r, t, bounds, text, open, st);
+    }
+    void draw_dropdown_popup(Renderer r, Theme t, Rect bounds) {
+        if (this.on_dropdown_popup != null) this.on_dropdown_popup(r, t, bounds);
+        else this.base.draw_dropdown_popup(r, t, bounds);
+    }
+    void draw_dropdown_item(Renderer r, Theme t, Rect bounds, string text, bool selected, bool hovered) {
+        if (this.on_dropdown_item != null) this.on_dropdown_item(r, t, bounds, text, selected, hovered);
+        else this.base.draw_dropdown_item(r, t, bounds, text, selected, hovered);
+    }
+    void draw_scrollbar(Renderer r, Theme t, Rect track, Rect thumb, bool horizontal, WidgetState st) {
+        if (this.on_scrollbar != null) this.on_scrollbar(r, t, track, thumb, horizontal, st);
+        else this.base.draw_scrollbar(r, t, track, thumb, horizontal, st);
+    }
+    void draw_tooltip(Renderer r, Theme t, Rect bounds, string text) {
+        if (this.on_tooltip != null) this.on_tooltip(r, t, bounds, text);
+        else this.base.draw_tooltip(r, t, bounds, text);
+    }
+    void draw_badge(Renderer r, Theme t, Rect bounds, string text, Variant variant) {
+        if (this.on_badge != null) this.on_badge(r, t, bounds, text, variant);
+        else this.base.draw_badge(r, t, bounds, text, variant);
+    }
+}
+
+CustomPainter custom_painter(Painter base, string label = "Custom") {
+    return CustomPainter{
+        .base        = base != null ? base : FallbackPainter{},
+        .custom_name = label,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -527,14 +646,18 @@ class WindowState {
     int z;
     bool collapsed;
     bool open;
+    float scroll_x;
     float scroll_y;
+    float content_w;
     float content_h;
     int last_frame;
     DrawBuffer buf;
 }
 
 class ScrollState {
+    float scroll_x;
     float scroll_y;
+    float content_w;
     float content_h;
 }
 
@@ -571,6 +694,74 @@ class InputEv {
     string text;
 }
 
+class ToastItem {
+    string text;
+    Variant variant;
+    float time_left;
+    float duration;
+}
+
+class Terminal {
+    string[] lines;
+    string[] history;
+    int history_pos;
+    string input;
+    string prompt;
+    int max_lines;
+    float scroll_y;
+    bool auto_scroll;
+    Color bg;
+    Color fg;
+
+    void write(string text) {
+        if (text == "") return;
+        int start = 0;
+        for (int i = 0; i < text.len; i++) {
+            if (text[i] == 10) {
+                int end = i;
+                if (end > start && text[end - 1] == 13) end -= 1;
+                string seg = text[start:end];
+                if (this.lines.len == 0) this.lines.push(seg);
+                else this.lines[this.lines.len - 1] = this.lines[this.lines.len - 1] + seg;
+                this.lines.push("");
+                start = i + 1;
+            }
+        }
+        string tail = text[start:text.len];
+        if (tail != "") {
+            if (this.lines.len == 0) this.lines.push(tail);
+            else this.lines[this.lines.len - 1] = this.lines[this.lines.len - 1] + tail;
+        }
+        int cap = this.max_lines > 0 ? this.max_lines : 500;
+        while (this.lines.len > cap) this.lines.remove(0);
+        this.auto_scroll = true;
+    }
+
+    void writeln(string text = "") {
+        this.write(text + "\n");
+    }
+
+    void clear() {
+        this.lines.clear();
+        this.scroll_y = 0.0;
+        this.auto_scroll = true;
+    }
+}
+
+Terminal create_terminal(string prompt = "> ", int max_lines = 500) {
+    return Terminal{
+        .lines       = make(string[], 0),
+        .history     = make(string[], 0),
+        .history_pos = -1,
+        .input       = "",
+        .prompt      = prompt,
+        .max_lines   = max_lines,
+        .auto_scroll = true,
+        .bg          = hex(0x10131A, 255),
+        .fg          = hex(0xD8DEE9, 255),
+    };
+}
+
 // ---------------------------------------------------------------------------
 // Context — Immediate-Mode UI Controller
 // ---------------------------------------------------------------------------
@@ -579,6 +770,9 @@ class Context {
     Renderer renderer;
     Painter painter;
     Theme theme;
+    Theme base_theme;
+    bool has_base_theme;
+    float scale;
 
     float width;
     float height;
@@ -594,6 +788,14 @@ class Context {
     bool prev_mouse_down;
     bool mouse_pressed;
     bool mouse_released;
+    bool right_mouse_down;
+    bool prev_right_mouse_down;
+    bool right_mouse_pressed;
+    bool right_mouse_released;
+    bool middle_mouse_down;
+    bool prev_middle_mouse_down;
+    bool middle_mouse_pressed;
+    bool middle_mouse_released;
     float wheel_x;
     float wheel_y;
     KeyCode[] key_events;
@@ -628,21 +830,45 @@ class Context {
     map[string]ScrollState scrolls;
     map[string]bool headers;
     map[string]int carets;
+    map[string]int sel_anchors;
+    map[string]float text_scrolls;
+    map[string]float hsv_hues;
+    map[string]float hsv_sats;
+    map[string]float hsv_vals;
     int next_z;
 
-    // Popup / dropdown / tooltip state
+    // Popup / dropdown / tooltip / toast / modal / table state
     string open_dropdown_id;
     Rect open_dropdown_rect;
     int dropdown_chosen_index;
     string dropdown_chosen_id;
+    int dropdown_hover_index;
+    float dropdown_scroll_y;
     DeferredDropdown deferred_dropdown;
     string tooltip_text;
     float tooltip_x;
     float tooltip_y;
+    string hover_timer_id;
+    float hover_timer_sec;
 
-    // Window dragging / resizing
+    string open_popup_id;
+    Rect open_popup_rect;
+    bool popup_opened_this_frame;
+    string active_modal_id;
+    ToastItem[] toasts;
+    map[string]int table_sort_cols;
+    map[string]bool table_sort_ascs;
+    int table_row_index;
+    float[] table_col_widths;
+    float tree_indent;
+    float drag_start_x;
+    float drag_start_val;
+    float last_dt;
+
+    // Window dragging / resizing (0=move, 1=corner NWSE, 2=right EW, 3=bottom NS)
     string drag_win_id;
     bool drag_resizing;
+    int drag_resize_mode;
     float drag_off_x;
     float drag_off_y;
     string top_window_at_mouse;
@@ -667,7 +893,37 @@ class Context {
 
     void set_renderer(Renderer r) { this.renderer = r; }
     void set_painter(Painter p) { this.painter = p; }
-    void set_theme(Theme t) { this.theme = t; }
+    void set_theme(Theme t) {
+        this.base_theme = t;
+        this.has_base_theme = true;
+        this.theme = this._apply_scale(t);
+    }
+    void set_scale(float s) {
+        this.scale = clamp(s, 0.5, 3.0);
+        if (this.has_base_theme) this.theme = this._apply_scale(this.base_theme);
+    }
+
+    Theme _apply_scale(Theme t) {
+        float s = this.scale > 0.0 ? this.scale : 1.0;
+        if (abs(s - 1.0) < 0.001) return t;
+        return t with {
+            radius         = t.radius * s,
+            window_radius  = t.window_radius * s,
+            border_width   = max(t.border_width * s, 1.0),
+            padding        = t.padding * s,
+            spacing        = t.spacing * s,
+            row_height     = t.row_height * s,
+            title_height   = t.title_height * s,
+            scrollbar_size = t.scrollbar_size * s,
+            slider_height  = t.slider_height * s,
+            slider_knob    = t.slider_knob * s,
+            checkbox_size  = t.checkbox_size * s,
+            focus_ring     = max(t.focus_ring * s, 1.0),
+        };
+    }
+
+    bool right_clicked() { return this.last_widget_hovered && this.right_mouse_pressed; }
+    bool middle_clicked() { return this.last_widget_hovered && this.middle_mouse_pressed; }
 
     // -----------------------------------------------------------------------
     // Input feeding (backend-agnostic: called from ui_sdl.feed_event or tests)
@@ -679,10 +935,19 @@ class Context {
     }
 
     void feed_mouse_button(int button, bool down) {
-        if (button != 1) return;
-        this.mouse_down = down;
-        if (down) this.mouse_pressed = true;
-        else this.mouse_released = true;
+        if (button == 1) {
+            this.mouse_down = down;
+            if (down) this.mouse_pressed = true;
+            else this.mouse_released = true;
+        } else if (button == 2) {
+            this.middle_mouse_down = down;
+            if (down) this.middle_mouse_pressed = true;
+            else this.middle_mouse_released = true;
+        } else if (button == 3) {
+            this.right_mouse_down = down;
+            if (down) this.right_mouse_pressed = true;
+            else this.right_mouse_released = true;
+        }
     }
 
     void feed_wheel(float dx, float dy) {
@@ -709,6 +974,26 @@ class Context {
         this.clipboard_in = text;
     }
 
+    // Backend-agnostic gamepad navigation bridge (pass edge-triggered directional/button pulses)
+    void feed_gamepad(bool up, bool down, bool left, bool right, bool confirm, bool cancel) {
+        if (up)      this.feed_key(KeyCode.Tab, true, false);
+        if (down)    this.feed_key(KeyCode.Tab, false, false);
+        if (left)    this.feed_key(KeyCode.Left, false, false);
+        if (right)   this.feed_key(KeyCode.Right, false, false);
+        if (confirm) this.feed_key(KeyCode.Return, false, false);
+        if (cancel)  this.feed_key(KeyCode.Escape, false, false);
+    }
+
+    bool is_window_open(string id) {
+        WindowState w = this.windows[id];
+        return w == null ? true : w.open;
+    }
+
+    void set_window_open(string id, bool open) {
+        WindowState w = this.windows[id];
+        if (w != null) w.open = open;
+    }
+
     string take_clipboard_out() {
         this.has_clipboard_out = false;
         string s = this.clipboard_out;
@@ -722,14 +1007,36 @@ class Context {
 
     void begin(float width, float height, float dt = 0.016) {
         if (this.painter == null) this.painter = FallbackPainter{};
+        if (this.scale <= 0.0) this.scale = 1.0;
+        if (!this.has_base_theme) {
+            this.base_theme = this.theme;
+            this.has_base_theme = true;
+        }
+        this.theme = this._apply_scale(this.base_theme);
         this.width = width;
         this.height = height;
         this.frame_num += 1;
         this.time_sec += dt;
+        this.last_dt = dt;
+        this.popup_opened_this_frame = false;
+        this.tree_indent = 0.0;
+        this.active_modal_id = "";
+
+        // Tick active toast timers
+        int ti = 0;
+        while (ti < this.toasts.len) {
+            this.toasts[ti].time_left -= dt;
+            if (this.toasts[ti].time_left <= 0.0) this.toasts.remove(ti);
+            else ti += 1;
+        }
 
         // Detect edge transitions if caller only set mouse_down
         if (this.mouse_down && !this.prev_mouse_down) this.mouse_pressed = true;
         if (!this.mouse_down && this.prev_mouse_down) this.mouse_released = true;
+        if (this.right_mouse_down && !this.prev_right_mouse_down) this.right_mouse_pressed = true;
+        if (!this.right_mouse_down && this.prev_right_mouse_down) this.right_mouse_released = true;
+        if (this.middle_mouse_down && !this.prev_middle_mouse_down) this.middle_mouse_pressed = true;
+        if (!this.middle_mouse_down && this.prev_middle_mouse_down) this.middle_mouse_released = true;
 
         this.prev_hot_id = this.hot_id;
         this.hot_id = "";
@@ -801,14 +1108,63 @@ class Context {
             this.open_dropdown_id = "";
         }
 
-        // Draw deferred tooltip on overlay buffer
+        // Draw deferred tooltip on overlay buffer (supports multi-line `\n`)
         if (this.tooltip_text != "") {
+            string[] tlines = this._split_lines(this.tooltip_text);
             float pad = 8.0;
-            float tw = this.measure_text(this.tooltip_text) + pad * 2.0;
-            float th = this.line_height() + 10.0;
+            float max_w = 0.0;
+            for (string tl : tlines) max_w = max(max_w, this.measure_text(tl));
+            float tw = max_w + pad * 2.0;
+            float lh = this.line_height() + 3.0;
+            float th = float(imax(tlines.len, 1)) * lh + 8.0;
             float tx = clamp(this.tooltip_x + 12.0, 4.0, max(this.width - tw - 4.0, 4.0));
             float ty = clamp(this.tooltip_y + 18.0, 4.0, max(this.height - th - 4.0, 4.0));
-            this.painter.draw_tooltip(this.overlay_buf, this.theme, Rect{ .x = tx, .y = ty, .w = tw, .h = th }, this.tooltip_text);
+            if (tlines.len <= 1) {
+                this.painter.draw_tooltip(this.overlay_buf, this.theme, Rect{ .x = tx, .y = ty, .w = tw, .h = th }, this.tooltip_text);
+            } else {
+                Rect tr = Rect{ .x = tx, .y = ty, .w = tw, .h = th };
+                this.painter.draw_tooltip(this.overlay_buf, this.theme, tr, "");
+                for (int i = 0; i < tlines.len; i++) {
+                    this.overlay_buf.draw_text(tlines[i], tx + pad, ty + 4.0 + float(i) * lh, this.theme.text);
+                }
+            }
+        }
+
+        // Draw timed toast notifications (bottom-right stack)
+        if (this.toasts.len > 0) {
+            float ty = this.height - 16.0;
+            for (int i = this.toasts.len - 1; i >= 0; i--) {
+                ToastItem item = this.toasts[i];
+                float alpha = clamp(item.time_left * 2.5, 0.0, 1.0);
+                float tw = clamp(this.measure_text(item.text) + 28.0, 160.0, max(this.width * 0.45, 200.0));
+                float th = this.line_height() + 16.0;
+                ty -= th;
+                Rect r = Rect{ .x = this.width - tw - 16.0, .y = ty, .w = tw, .h = th };
+                Color edge = this.theme.accent;
+                if (item.variant == Variant.Success) edge = this.theme.success;
+                else if (item.variant == Variant.Danger) edge = this.theme.danger;
+                else if (item.variant == Variant.Secondary) edge = this.theme.border;
+                this.overlay_buf.fill_rounded_rect(r, this.theme.radius, with_alpha(this.theme.panel, int(235.0 * alpha)));
+                this.overlay_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 2.0, .w = 4.0, .h = max(r.h - 4.0, 0.0) }, with_alpha(edge, int(255.0 * alpha)));
+                this.overlay_buf.stroke_rounded_rect(r, this.theme.radius, with_alpha(edge, int(200.0 * alpha)), 1.0);
+                this.overlay_buf.draw_text(item.text, r.x + 12.0, r.y + (r.h - this.line_height()) * 0.5, with_alpha(this.theme.text, int(255.0 * alpha)));
+                ty -= 8.0;
+            }
+        }
+
+        // Track hover duration for delayed tooltips
+        if (this.hot_id != "" && this.hot_id == this.hover_timer_id) {
+            this.hover_timer_sec += this.last_dt;
+        } else {
+            this.hover_timer_id = this.hot_id;
+            this.hover_timer_sec = 0.0;
+        }
+
+        // Dismiss open context popup on outside click or Escape
+        if (this.open_popup_id != "" && !this.popup_opened_this_frame) {
+            if ((this.mouse_pressed && !this.open_popup_rect.contains(this.mouse_x, this.mouse_y)) || this._has_key(KeyCode.Escape)) {
+                this.open_popup_id = "";
+            }
         }
 
         // Release drag/active on mouse up
@@ -841,8 +1197,14 @@ class Context {
         this.prev_mouse_x = this.mouse_x;
         this.prev_mouse_y = this.mouse_y;
         this.prev_mouse_down = this.mouse_down;
+        this.prev_right_mouse_down = this.right_mouse_down;
+        this.prev_middle_mouse_down = this.middle_mouse_down;
         this.mouse_pressed = false;
         this.mouse_released = false;
+        this.right_mouse_pressed = false;
+        this.right_mouse_released = false;
+        this.middle_mouse_pressed = false;
+        this.middle_mouse_released = false;
         this.wheel_x = 0.0;
         this.wheel_y = 0.0;
         this.key_events.clear();
@@ -1284,8 +1646,20 @@ class Context {
         bool can_collapse = has_title && (flags & WIN_NO_COLLAPSE) == 0;
         bool can_scroll   = (flags & WIN_NO_SCROLL) == 0;
         bool no_frame     = (flags & WIN_NO_FRAME) != 0;
+        bool closable     = has_title && (flags & WIN_CLOSABLE) != 0;
+        bool auto_height  = (flags & WIN_AUTO_HEIGHT) != 0;
+
+        if (!w.open) {
+            this.current_win = null;
+            this.active_buf = this.root_buf;
+            this.pop_id();
+            return false;
+        }
 
         float th = has_title ? this.theme.title_height : 0.0;
+        if (auto_height && !w.collapsed && w.content_h > 0.0) {
+            w.bounds.h = max(th + w.content_h + this.theme.padding * 2.0, th + 48.0);
+        }
         Rect full_hit = w.collapsed
             ? Rect{ .x = w.bounds.x, .y = w.bounds.y, .w = w.bounds.w, .h = th }
             : w.bounds;
@@ -1302,11 +1676,25 @@ class Context {
         }
 
         Rect titlebar = Rect{ .x = w.bounds.x, .y = w.bounds.y, .w = w.bounds.w, .h = th };
-        Rect collapse_btn = Rect{ .x = titlebar.x + titlebar.w - th, .y = titlebar.y, .w = th, .h = th };
+        Rect close_btn = Rect{ .x = titlebar.x + titlebar.w - th, .y = titlebar.y, .w = th, .h = th };
+        Rect collapse_btn = closable
+            ? Rect{ .x = titlebar.x + titlebar.w - th * 2.0, .y = titlebar.y, .w = th, .h = th }
+            : Rect{ .x = titlebar.x + titlebar.w - th, .y = titlebar.y, .w = th, .h = th };
         Rect grip = Rect{ .x = w.bounds.x + w.bounds.w - 16.0, .y = w.bounds.y + w.bounds.h - 16.0, .w = 16.0, .h = 16.0 };
+        Rect right_edge = Rect{ .x = w.bounds.x + w.bounds.w - 6.0, .y = w.bounds.y + th, .w = 6.0, .h = max(w.bounds.h - th - 16.0, 0.0) };
+        Rect bottom_edge = Rect{ .x = w.bounds.x, .y = w.bounds.y + w.bounds.h - 6.0, .w = max(w.bounds.w - 16.0, 0.0), .h = 6.0 };
 
-        // Collapse button
-        if (can_collapse && pointer_over && collapse_btn.contains(this.mouse_x, this.mouse_y)) {
+        // Close / Collapse / Drag / Edge & Corner Resize
+        if (closable && pointer_over && close_btn.contains(this.mouse_x, this.mouse_y)) {
+            this.cursor = CursorHint.Pointer;
+            if (this.mouse_pressed) {
+                w.open = false;
+                this.current_win = null;
+                this.active_buf = this.root_buf;
+                this.pop_id();
+                return false;
+            }
+        } else if (can_collapse && pointer_over && collapse_btn.contains(this.mouse_x, this.mouse_y)) {
             this.cursor = CursorHint.Pointer;
             if (this.mouse_pressed) {
                 w.collapsed = !w.collapsed;
@@ -1316,6 +1704,7 @@ class Context {
             if (this.mouse_pressed) {
                 this.drag_win_id = id;
                 this.drag_resizing = false;
+                this.drag_resize_mode = 0;
                 this.drag_off_x = this.mouse_x - w.bounds.x;
                 this.drag_off_y = this.mouse_y - w.bounds.y;
             }
@@ -1324,7 +1713,24 @@ class Context {
             if (this.mouse_pressed) {
                 this.drag_win_id = id;
                 this.drag_resizing = true;
+                this.drag_resize_mode = 1;
                 this.drag_off_x = w.bounds.x + w.bounds.w - this.mouse_x;
+                this.drag_off_y = w.bounds.y + w.bounds.h - this.mouse_y;
+            }
+        } else if (!w.collapsed && can_resize && pointer_over && right_edge.contains(this.mouse_x, this.mouse_y)) {
+            this.cursor = CursorHint.ResizeEW;
+            if (this.mouse_pressed) {
+                this.drag_win_id = id;
+                this.drag_resizing = true;
+                this.drag_resize_mode = 2;
+                this.drag_off_x = w.bounds.x + w.bounds.w - this.mouse_x;
+            }
+        } else if (!w.collapsed && can_resize && !auto_height && pointer_over && bottom_edge.contains(this.mouse_x, this.mouse_y)) {
+            this.cursor = CursorHint.ResizeNS;
+            if (this.mouse_pressed) {
+                this.drag_win_id = id;
+                this.drag_resizing = true;
+                this.drag_resize_mode = 3;
                 this.drag_off_y = w.bounds.y + w.bounds.h - this.mouse_y;
             }
         }
@@ -1333,9 +1739,17 @@ class Context {
         if (this.drag_win_id == id && this.mouse_down) {
             this.wants_mouse = true;
             if (this.drag_resizing) {
-                this.cursor = CursorHint.ResizeNWSE;
-                w.bounds.w = max(this.mouse_x + this.drag_off_x - w.bounds.x, 140.0);
-                w.bounds.h = max(this.mouse_y + this.drag_off_y - w.bounds.y, th + 60.0);
+                if (this.drag_resize_mode == 1) {
+                    this.cursor = CursorHint.ResizeNWSE;
+                    w.bounds.w = max(this.mouse_x + this.drag_off_x - w.bounds.x, 140.0);
+                    if (!auto_height) w.bounds.h = max(this.mouse_y + this.drag_off_y - w.bounds.y, th + 60.0);
+                } else if (this.drag_resize_mode == 2) {
+                    this.cursor = CursorHint.ResizeEW;
+                    w.bounds.w = max(this.mouse_x + this.drag_off_x - w.bounds.x, 140.0);
+                } else if (this.drag_resize_mode == 3) {
+                    this.cursor = CursorHint.ResizeNS;
+                    w.bounds.h = max(this.mouse_y + this.drag_off_y - w.bounds.y, th + 60.0);
+                }
             } else {
                 this.cursor = CursorHint.Move;
                 w.bounds.x = clamp(this.mouse_x - this.drag_off_x, 0.0, max(this.width - 40.0, 0.0));
@@ -1350,7 +1764,19 @@ class Context {
             : w.bounds;
 
         if (!no_frame) {
-            this.painter.draw_window(this.active_buf, this.theme, draw_body, titlebar, title, is_top, w.collapsed, can_collapse, can_resize);
+            this.painter.draw_window(this.active_buf, this.theme, draw_body, titlebar, title, is_top, w.collapsed, can_collapse && !closable, can_resize);
+            if (closable && has_title) {
+                float cx = close_btn.x + close_btn.w * 0.5;
+                float cy = close_btn.y + close_btn.h * 0.5;
+                float s = 4.0;
+                Color xc = close_btn.contains(this.mouse_x, this.mouse_y) && pointer_over ? this.theme.danger : this.theme.title_text;
+                this.active_buf.draw_line(cx - s, cy - s, cx + s, cy + s, xc);
+                this.active_buf.draw_line(cx + s, cy - s, cx - s, cy + s, xc);
+                if (can_collapse) {
+                    float bx = collapse_btn.x + collapse_btn.w * 0.5;
+                    this.active_buf.draw_line(bx - s, cy, bx + s, cy, this.theme.title_text);
+                }
+            }
         }
 
         if (w.collapsed) {
@@ -1449,6 +1875,37 @@ class Context {
         }
         WidgetState st = WidgetState{ .hovered = hov, .active = act };
         this.painter.draw_scrollbar(this.active_buf, this.theme, track, thumb, false, st);
+    }
+
+    void _draw_h_scrollbar(string sb_id, Rect area, float content_w, ScrollState ss) {
+        if (content_w <= area.w + 1.0) return;
+        float sb_h = this.theme.scrollbar_size;
+        Rect track = Rect{
+            .x = area.x,
+            .y = area.y + area.h - sb_h,
+            .w = area.w,
+            .h = sb_h,
+        };
+        float max_scroll = max(content_w - area.w, 1.0);
+        float thumb_w = clamp(area.w * (area.w / content_w), 24.0, area.w);
+        float ratio = clamp(ss.scroll_x / max_scroll, 0.0, 1.0);
+        Rect thumb = Rect{
+            .x = track.x + (area.w - thumb_w) * ratio,
+            .y = track.y,
+            .w = thumb_w,
+            .h = sb_h,
+        };
+        bool hov = this._hit_test(track);
+        if (hov && this.mouse_pressed) this.active_id = sb_id;
+        bool act = this.active_id == sb_id;
+        if (act && this.mouse_down) {
+            float travel = max(area.w - thumb_w, 1.0);
+            float t = clamp((this.mouse_x - track.x - thumb_w * 0.5) / travel, 0.0, 1.0);
+            ss.scroll_x = t * max_scroll;
+            this.wants_mouse = true;
+        }
+        WidgetState st = WidgetState{ .hovered = hov, .active = act };
+        this.painter.draw_scrollbar(this.active_buf, this.theme, track, thumb, true, st);
     }
 
     // -----------------------------------------------------------------------
@@ -1722,6 +2179,11 @@ class Context {
         bool disabled = this._is_disabled();
         if (!disabled) this.focus_order.push(full_id);
 
+        int n = char_count(value);
+        int caret = imin(imax(this.carets.get(full_id, n), 0), n);
+        int anchor = imin(imax(this.sel_anchors.get(full_id, caret), 0), n);
+        float scroll_x = this.text_scrolls.get(full_id, 0.0);
+
         bool hovered = !disabled && this._hit_test(r);
         if (hovered) {
             this.hot_id = full_id;
@@ -1730,9 +2192,7 @@ class Context {
             if (this.mouse_pressed) {
                 this.focus_id = full_id;
                 this.active_id = full_id;
-                // Position caret near click
-                float rel_x = this.mouse_x - (r.x + 8.0);
-                int n = char_count(value);
+                float rel_x = this.mouse_x - (r.x + 8.0) + scroll_x;
                 int best = n;
                 for (int i = 0; i <= n; i++) {
                     if (this.measure_text(substr(value, 0, i)) >= rel_x) {
@@ -1740,17 +2200,31 @@ class Context {
                         break;
                     }
                 }
-                this.carets[full_id] = best;
+                caret = best;
+                if (!this.shift_down) anchor = best;
+                this.carets[full_id] = caret;
+                this.sel_anchors[full_id] = anchor;
             }
         } else if (this.mouse_pressed && this.focus_id == full_id) {
             this.focus_id = "";
         }
 
-        bool focused = !disabled && this.focus_id == full_id;
-        int n = char_count(value);
-        int caret = this.carets.get(full_id, n);
-        caret = imin(imax(caret, 0), n);
+        // Mouse drag selection
+        if (!disabled && this.active_id == full_id && this.mouse_down && !this.mouse_pressed) {
+            float rel_x = this.mouse_x - (r.x + 8.0) + scroll_x;
+            int best = n;
+            for (int i = 0; i <= n; i++) {
+                if (this.measure_text(substr(value, 0, i)) >= rel_x) {
+                    best = i;
+                    break;
+                }
+            }
+            caret = best;
+            this.carets[full_id] = caret;
+            this.wants_mouse = true;
+        }
 
+        bool focused = !disabled && this.focus_id == full_id;
         string out = value;
         if (focused) {
             this.wants_keyboard = true;
@@ -1758,32 +2232,57 @@ class Context {
 
             for (InputEv ev : this.input_events) {
                 if (!focused) break;
+                int sel_lo = imin(anchor, caret);
+                int sel_hi = imax(anchor, caret);
+                bool has_sel = sel_hi > sel_lo;
+
                 if (ev.text != "") {
                     int total = char_count(out);
-                    out = substr(out, 0, caret) + ev.text + substr(out, caret, total - caret);
-                    caret += char_count(ev.text);
+                    if (has_sel) {
+                        out = substr(out, 0, sel_lo) + ev.text + substr(out, sel_hi, total - sel_hi);
+                        caret = sel_lo + char_count(ev.text);
+                    } else {
+                        out = substr(out, 0, caret) + ev.text + substr(out, caret, total - caret);
+                        caret += char_count(ev.text);
+                    }
+                    anchor = caret;
                     this.changed = true;
                     continue;
                 }
                 switch (ev.key) {
                     case .Left:
                         caret = imax(caret - 1, 0);
+                        if (!this.shift_down) anchor = caret;
                     case .Right:
                         caret = imin(caret + 1, char_count(out));
+                        if (!this.shift_down) anchor = caret;
                     case .Home:
                         caret = 0;
+                        if (!this.shift_down) anchor = caret;
                     case .End:
                         caret = char_count(out);
+                        if (!this.shift_down) anchor = caret;
                     case .Backspace:
-                        if (caret > 0) {
-                            int total = char_count(out);
+                        int total = char_count(out);
+                        if (has_sel) {
+                            out = substr(out, 0, sel_lo) + substr(out, sel_hi, total - sel_hi);
+                            caret = sel_lo;
+                            anchor = caret;
+                            this.changed = true;
+                        } else if (caret > 0) {
                             out = substr(out, 0, caret - 1) + substr(out, caret, total - caret);
                             caret -= 1;
+                            anchor = caret;
                             this.changed = true;
                         }
                     case .Delete:
                         int total = char_count(out);
-                        if (caret < total) {
+                        if (has_sel) {
+                            out = substr(out, 0, sel_lo) + substr(out, sel_hi, total - sel_hi);
+                            caret = sel_lo;
+                            anchor = caret;
+                            this.changed = true;
+                        } else if (caret < total) {
                             out = substr(out, 0, caret) + substr(out, caret + 1, total - caret - 1);
                             this.changed = true;
                         }
@@ -1793,27 +2292,52 @@ class Context {
                         this.focus_id = "";
                         focused = false;
                     case .Copy:
-                        this.clipboard_out = out;
+                        this.clipboard_out = has_sel ? substr(out, sel_lo, sel_hi - sel_lo) : out;
                         this.has_clipboard_out = true;
                     case .Cut:
-                        this.clipboard_out = out;
+                        int total = char_count(out);
+                        if (has_sel) {
+                            this.clipboard_out = substr(out, sel_lo, sel_hi - sel_lo);
+                            out = substr(out, 0, sel_lo) + substr(out, sel_hi, total - sel_hi);
+                            caret = sel_lo;
+                        } else {
+                            this.clipboard_out = out;
+                            out = "";
+                            caret = 0;
+                        }
+                        anchor = caret;
                         this.has_clipboard_out = true;
-                        out = "";
-                        caret = 0;
                         this.changed = true;
                     case .Paste:
                         if (this.clipboard_in != "") {
                             int total = char_count(out);
-                            out = substr(out, 0, caret) + this.clipboard_in + substr(out, caret, total - caret);
-                            caret += char_count(this.clipboard_in);
+                            if (has_sel) {
+                                out = substr(out, 0, sel_lo) + this.clipboard_in + substr(out, sel_hi, total - sel_hi);
+                                caret = sel_lo + char_count(this.clipboard_in);
+                            } else {
+                                out = substr(out, 0, caret) + this.clipboard_in + substr(out, caret, total - caret);
+                                caret += char_count(this.clipboard_in);
+                            }
+                            anchor = caret;
                             this.changed = true;
                         }
                     case .SelectAll:
+                        anchor = 0;
                         caret = char_count(out);
                 }
             }
             this.carets[full_id] = caret;
+            this.sel_anchors[full_id] = anchor;
         }
+
+        // Keep caret visible with horizontal scrolling
+        float inner_w = max(r.w - 14.0, 12.0);
+        float caret_px = this.measure_text(substr(out, 0, caret));
+        if (caret_px - scroll_x > inner_w) scroll_x = caret_px - inner_w;
+        if (caret_px - scroll_x < 0.0) scroll_x = caret_px;
+        float total_px = this.measure_text(out);
+        if (total_px <= inner_w) scroll_x = 0.0;
+        this.text_scrolls[full_id] = scroll_x;
 
         bool show_caret = int(floor(this.time_sec * 2.0)) % 2 == 0;
         this._record_last(full_id, r);
@@ -1822,7 +2346,16 @@ class Context {
             .focused = focused, .disabled = disabled,
         };
         this.active_buf.push_clip(r);
-        this.painter.draw_textbox(this.active_buf, this.theme, r, out, placeholder, caret, show_caret, st);
+        Rect draw_r = scroll_x > 0.0 ? Rect{ .x = r.x - scroll_x, .y = r.y, .w = r.w + scroll_x, .h = r.h } : r;
+        this.painter.draw_textbox(this.active_buf, this.theme, draw_r, out, placeholder, caret, show_caret, st);
+        // Selection highlight overlay
+        if (focused && anchor != caret) {
+            int slo = imin(anchor, caret);
+            int shi = imax(anchor, caret);
+            float sx0 = draw_r.x + 8.0 + this.measure_text(substr(out, 0, slo));
+            float sx1 = draw_r.x + 8.0 + this.measure_text(substr(out, 0, shi));
+            this.active_buf.fill_rect(Rect{ .x = sx0, .y = r.y + 3.0, .w = max(sx1 - sx0, 2.0), .h = max(r.h - 6.0, 2.0) }, with_alpha(this.theme.accent, 95));
+        }
         this.active_buf.pop_clip();
         return out;
     }
@@ -1836,6 +2369,7 @@ class Context {
 
         Rect r = this._next_rect();
         bool disabled = this._is_disabled();
+        if (!disabled) this.focus_order.push(id);
         bool hovered = !disabled && this._hit_test(r);
         if (hovered) {
             this.hot_id = id;
@@ -1843,23 +2377,26 @@ class Context {
             this.wants_mouse = true;
             if (this.mouse_pressed) {
                 this.active_id = id;
+                this.focus_id = id;
             }
         }
         bool active = !disabled && this.active_id == id;
-        if (active && this.mouse_released && hovered) {
+        bool focused = !disabled && this.focus_id == id;
+        if ((active && this.mouse_released && hovered) ||
+            (focused && (this._has_key(KeyCode.Space) || this._has_key(KeyCode.Return)))) {
             open = !open;
             this.headers[id] = open;
             this.changed = true;
         }
         this._record_last(id, r);
         WidgetState st = WidgetState{
-            .hovered = hovered, .active = active, .disabled = disabled, .checked = open,
+            .hovered = hovered, .active = active, .focused = focused, .disabled = disabled, .checked = open,
         };
         this.painter.draw_header(this.active_buf, this.theme, r, shown, open, st);
         return open;
     }
 
-    // GTK Notebook-style tab bar
+    // GTK Notebook-style tab bar (with Left/Right keyboard navigation when focused)
     int tabs(string id, string[] labels, int selected) {
         if (labels.len == 0) return 0;
         string base = this._make_id("tabs:" + id);
@@ -1867,6 +2404,13 @@ class Context {
         int out = imin(imax(selected, 0), labels.len - 1);
         float tw = bar.w / float(labels.len);
         bool disabled = this._is_disabled();
+        if (!disabled) this.focus_order.push(base);
+
+        bool focused = !disabled && this.focus_id == base;
+        if (focused) {
+            if (this._has_key(KeyCode.Left))  { out = (out - 1 + labels.len) % labels.len; this.changed = true; }
+            if (this._has_key(KeyCode.Right)) { out = (out + 1) % labels.len; this.changed = true; }
+        }
 
         for (int i = 0; i < labels.len; i++) {
             string tid = base + "#" + string(i);
@@ -1878,11 +2422,13 @@ class Context {
                 this.wants_mouse = true;
                 if (this.mouse_pressed) {
                     out = i;
+                    this.focus_id = base;
                     this.changed = true;
                 }
             }
             WidgetState st = WidgetState{
                 .hovered = hov, .active = hov && this.mouse_down,
+                .focused = focused && i == out,
                 .disabled = disabled, .checked = i == out,
             };
             this.painter.draw_tab(this.active_buf, this.theme, tr, labels[i], i == out, st);
@@ -1891,7 +2437,7 @@ class Context {
         return out;
     }
 
-    // GTK ComboBox / Dropdown with deferred overlay menu
+    // GTK ComboBox / Dropdown with keyboard nav, scrolling, and deferred overlay menu
     int dropdown(string id, string[] options, int selected) {
         string full_id = this._make_id("dd:" + id);
         Rect r = this._next_rect();
@@ -1906,6 +2452,7 @@ class Context {
         }
 
         bool is_open = this.open_dropdown_id == full_id;
+        bool focused = !disabled && this.focus_id == full_id;
         bool hovered = !disabled && this._hit_test(r);
         if (hovered) {
             this.hot_id = full_id;
@@ -1917,8 +2464,35 @@ class Context {
                     is_open = false;
                 } else {
                     this.open_dropdown_id = full_id;
+                    this.dropdown_hover_index = out;
+                    this.dropdown_scroll_y = 0.0;
                     is_open = true;
                     this.focus_id = full_id;
+                }
+            }
+        }
+
+        // Keyboard navigation on dropdown
+        if (focused && options.len > 0) {
+            if (!is_open) {
+                if (this._has_key(KeyCode.Space) || this._has_key(KeyCode.Return) || this._has_key(KeyCode.Down)) {
+                    this.open_dropdown_id = full_id;
+                    this.dropdown_hover_index = out;
+                    this.dropdown_scroll_y = 0.0;
+                    is_open = true;
+                }
+            } else {
+                if (this._has_key(KeyCode.Up)) {
+                    this.dropdown_hover_index = (this.dropdown_hover_index - 1 + options.len) % options.len;
+                }
+                if (this._has_key(KeyCode.Down)) {
+                    this.dropdown_hover_index = (this.dropdown_hover_index + 1) % options.len;
+                }
+                if (this._has_key(KeyCode.Return) || this._has_key(KeyCode.Space)) {
+                    out = imin(imax(this.dropdown_hover_index, 0), options.len - 1);
+                    this.open_dropdown_id = "";
+                    is_open = false;
+                    this.changed = true;
                 }
             }
         }
@@ -1927,13 +2501,14 @@ class Context {
         this._record_last(full_id, r);
         WidgetState st = WidgetState{
             .hovered = hovered, .active = is_open,
-            .focused = this.focus_id == full_id, .disabled = disabled,
+            .focused = focused, .disabled = disabled,
         };
         this.painter.draw_dropdown(this.active_buf, this.theme, r, current_text, is_open, st);
 
         if (is_open && options.len > 0) {
             float item_h = this.theme.row_height;
-            float pop_h = float(options.len) * item_h + 6.0;
+            float max_pop_h = max(this.height * 0.45, item_h * 7.0);
+            float pop_h = min(float(options.len) * item_h + 6.0, max_pop_h);
             float pop_y = r.y + r.h + 2.0;
             if (pop_y + pop_h > this.height - 4.0) {
                 pop_y = max(r.y - pop_h - 2.0, 4.0);
@@ -1955,16 +2530,30 @@ class Context {
     void _finish_dropdown_popup(DeferredDropdown dd) {
         this.painter.draw_dropdown_popup(this.overlay_buf, this.theme, dd.popup_rect);
         float item_h = this.theme.row_height;
+        float content_h = float(dd.options.len) * item_h;
+        float view_h = max(dd.popup_rect.h - 6.0, item_h);
+        float max_scroll = max(content_h - view_h, 0.0);
+        if (max_scroll > 0.0 && dd.popup_rect.contains(this.mouse_x, this.mouse_y) && this.wheel_y != 0.0) {
+            this.dropdown_scroll_y = clamp(this.dropdown_scroll_y - this.wheel_y * item_h * 2.0, 0.0, max_scroll);
+            this.wants_mouse = true;
+        }
+        this.dropdown_scroll_y = clamp(this.dropdown_scroll_y, 0.0, max_scroll);
+
+        Rect clip = Rect{ .x = dd.popup_rect.x + 2.0, .y = dd.popup_rect.y + 3.0, .w = max(dd.popup_rect.w - 4.0, 0.0), .h = view_h };
+        this.overlay_buf.push_clip(clip);
         bool clicked_inside = false;
         for (int i = 0; i < dd.options.len; i++) {
+            float iy = dd.popup_rect.y + 3.0 + float(i) * item_h - this.dropdown_scroll_y;
+            if (iy + item_h < clip.y || iy > clip.y + clip.h) continue;
             Rect ir = Rect{
                 .x = dd.popup_rect.x + 3.0,
-                .y = dd.popup_rect.y + 3.0 + float(i) * item_h,
+                .y = iy,
                 .w = dd.popup_rect.w - 6.0,
                 .h = item_h,
             };
-            bool hov = ir.contains(this.mouse_x, this.mouse_y);
+            bool hov = clip.contains(this.mouse_x, this.mouse_y) && ir.contains(this.mouse_x, this.mouse_y);
             if (hov) {
+                this.dropdown_hover_index = i;
                 this.cursor = CursorHint.Pointer;
                 this.wants_mouse = true;
                 if (this.mouse_pressed) {
@@ -1974,25 +2563,117 @@ class Context {
                     clicked_inside = true;
                 }
             }
-            this.painter.draw_dropdown_item(this.overlay_buf, this.theme, ir, dd.options[i], i == dd.selected, hov);
+            this.painter.draw_dropdown_item(this.overlay_buf, this.theme, ir, dd.options[i], i == dd.selected, hov || i == this.dropdown_hover_index);
         }
+        this.overlay_buf.pop_clip();
         if ((this.mouse_pressed && !clicked_inside && !dd.popup_rect.contains(this.mouse_x, this.mouse_y) &&
              this.hot_id != dd.id) || this._has_key(KeyCode.Escape)) {
             this.open_dropdown_id = "";
         }
     }
 
-    // Compact RGBA color picker with live swatch
+    // HSV -> Color helper for color_picker
+    Color _hsv_to_rgb(float h, float s, float v, int a) {
+        float hh = wrap(h, 0.0, 1.0) * 6.0;
+        int sector = int(floor(hh)) % 6;
+        float f = hh - floor(hh);
+        float p = v * (1.0 - s);
+        float q = v * (1.0 - f * s);
+        float t = v * (1.0 - (1.0 - f) * s);
+        float rr = v; float gg = t; float bb = p;
+        switch (sector) {
+            case 1: rr = q; gg = v; bb = p;
+            case 2: rr = p; gg = v; bb = t;
+            case 3: rr = p; gg = q; bb = v;
+            case 4: rr = t; gg = p; bb = v;
+            case 5: rr = v; gg = p; bb = q;
+        }
+        return rgba(int(round(rr * 255.0)), int(round(gg * 255.0)), int(round(bb * 255.0)), a);
+    }
+
+    // Interactive HSV square + Hue bar + Hex input + RGBA sliders color picker
     Color color_picker(string id, Color col) {
         this.push_id(id);
-        int r = this.slider_int("R", int(col.r), 0, 255);
-        int g = this.slider_int("G", int(col.g), 0, 255);
-        int b = this.slider_int("B", int(col.b), 0, 255);
-        int a = this.slider_int("A", int(col.a), 0, 255);
-        Color out = rgba(r, g, b, a);
+        string fid = this._make_id("cp");
+
+        // Convert incoming RGB to HSV if not yet stored
+        float rf = float(col.r) / 255.0;
+        float gf = float(col.g) / 255.0;
+        float bf = float(col.b) / 255.0;
+        float mx = max(rf, max(gf, bf));
+        float mn = min(rf, min(gf, bf));
+        float d = mx - mn;
+        float h = this.hsv_hues.get(fid, 0.0);
+        if (d > 0.0001) {
+            if (mx == rf) h = wrap((gf - bf) / d / 6.0, 0.0, 1.0);
+            else if (mx == gf) h = wrap(((bf - rf) / d + 2.0) / 6.0, 0.0, 1.0);
+            else h = wrap(((rf - gf) / d + 4.0) / 6.0, 0.0, 1.0);
+        }
+        float s = mx > 0.0001 ? d / mx : this.hsv_sats.get(fid, 0.0);
+        float v = mx;
+        Color out = col;
+
+        // 1. SV square (interactive 2D picker)
+        Rect sv = this._next_rect(88.0);
+        string sv_id = fid + "#sv";
+        int bands = 10;
+        float bw = sv.w / float(bands);
+        float bh = sv.h / float(bands);
+        for (int iy = 0; iy < bands; iy++) {
+            float vv = 1.0 - (float(iy) + 0.5) / float(bands);
+            for (int ix = 0; ix < bands; ix++) {
+                float ss = (float(ix) + 0.5) / float(bands);
+                this.active_buf.fill_rect(Rect{ .x = sv.x + float(ix) * bw, .y = sv.y + float(iy) * bh, .w = bw + 0.5, .h = bh + 0.5 }, this._hsv_to_rgb(h, ss, vv, 255));
+            }
+        }
+        this.active_buf.stroke_rect(sv, this.theme.border, this.theme.border_width);
+        if (this._hit_test(sv) && this.mouse_pressed) this.active_id = sv_id;
+        if (this.active_id == sv_id && this.mouse_down) {
+            s = clamp((this.mouse_x - sv.x) / max(sv.w, 1.0), 0.0, 1.0);
+            v = clamp(1.0 - (this.mouse_y - sv.y) / max(sv.h, 1.0), 0.0, 1.0);
+            out = this._hsv_to_rgb(h, s, v, int(col.a));
+            this.changed = true;
+            this.wants_mouse = true;
+        }
+        float kx = sv.x + s * sv.w;
+        float ky = sv.y + (1.0 - v) * sv.h;
+        this.active_buf.stroke_circle(kx, ky, 5.0, rgba(255, 255, 255, 255), 2.0);
+        this.active_buf.stroke_circle(kx, ky, 6.0, rgba(0, 0, 0, 200), 1.0);
+
+        // 2. Hue rainbow bar
+        Rect hb = this._next_rect(14.0);
+        string hb_id = fid + "#hue";
+        int hsegs = 18;
+        float hw = hb.w / float(hsegs);
+        for (int i = 0; i < hsegs; i++) {
+            this.active_buf.fill_rect(Rect{ .x = hb.x + float(i) * hw, .y = hb.y, .w = hw + 0.5, .h = hb.h }, this._hsv_to_rgb(float(i) / float(hsegs), 1.0, 1.0, 255));
+        }
+        this.active_buf.stroke_rect(hb, this.theme.border, this.theme.border_width);
+        if (this._hit_test(hb) && this.mouse_pressed) this.active_id = hb_id;
+        if (this.active_id == hb_id && this.mouse_down) {
+            h = clamp((this.mouse_x - hb.x) / max(hb.w, 1.0), 0.0, 0.999);
+            out = this._hsv_to_rgb(h, s, v, int(col.a));
+            this.changed = true;
+            this.wants_mouse = true;
+        }
+        float hx = hb.x + h * hb.w;
+        this.active_buf.stroke_rect(Rect{ .x = hx - 2.0, .y = hb.y - 1.0, .w = 4.0, .h = hb.h + 2.0 }, rgba(255, 255, 255, 255), 1.5);
+        this.hsv_hues[fid] = h;
+        this.hsv_sats[fid] = s;
+        this.hsv_vals[fid] = v;
+
+        // 3. Compact RGBA sliders + swatch + hex label
+        int r = this.slider_int("R", int(out.r), 0, 255);
+        int g = this.slider_int("G", int(out.g), 0, 255);
+        int b = this.slider_int("B", int(out.b), 0, 255);
+        int a = this.slider_int("A", int(out.a), 0, 255);
+        out = rgba(r, g, b, a);
         Rect sw = this._next_rect(22.0);
         this.active_buf.fill_rounded_rect(sw, this.theme.radius, out);
         this.active_buf.stroke_rounded_rect(sw, this.theme.radius, this.theme.border, this.theme.border_width);
+        string hex_str = format("#{:02X}{:02X}{:02X}", int(out.r), int(out.g), int(out.b));
+        Color txt_col = (int(out.r) * 3 + int(out.g) * 6 + int(out.b)) > 1280 ? rgba(16, 16, 16, 255) : rgba(250, 250, 250, 255);
+        this.active_buf.draw_text(hex_str, sw.x + 8.0, sw.y + (sw.h - this.line_height()) * 0.5, txt_col);
         this.pop_id();
         return out;
     }
@@ -2003,13 +2684,863 @@ class Context {
         this.active_buf.draw_image(tex, r, tint);
     }
 
-    // Shows a floating tooltip if the immediately preceding widget is hovered.
-    void tooltip(string text) {
-        if (this.last_widget_hovered && text != "") {
+    // Shows a floating tooltip if the immediately preceding widget is hovered (supports `\n` & optional delay).
+    void tooltip(string text, float delay = 0.0) {
+        if (this.last_widget_hovered && text != "" && (delay <= 0.0 || this.hover_timer_sec >= delay)) {
             this.tooltip_text = text;
             this.tooltip_x = this.mouse_x;
             this.tooltip_y = this.mouse_y;
         }
+    }
+
+    // Queue a timed toast notification in the bottom-right corner.
+    void toast(string message, Variant variant = Variant.Primary, float seconds = 2.5) {
+        this.toasts.push(ToastItem{
+            .text      = message,
+            .variant   = variant,
+            .time_left = max(seconds, 0.5),
+            .duration  = max(seconds, 0.5),
+        });
+    }
+
+    string[] _split_lines(string s) {
+        string[] out = make(string[], 0);
+        int start = 0;
+        for (int i = 0; i < s.len; i++) {
+            if (s[i] == 10) {
+                int end = i;
+                if (end > start && s[end - 1] == 13) end -= 1;
+                out.push(s[start:end]);
+                start = i + 1;
+            }
+        }
+        int end = s.len;
+        if (end > start && s[end - 1] == 13) end -= 1;
+        out.push(s[start:end]);
+        return out;
+    }
+
+    // -----------------------------------------------------------------------
+    // New Layouts: Grid, Table, Splitters, Menubar, Popup, Modal
+    // -----------------------------------------------------------------------
+
+    void begin_grid(int cols, float row_h = 0.0, float spacing = -1.0) {
+        this.begin_vbox(spacing);
+        this.columns(cols, row_h);
+    }
+
+    void end_grid() {
+        this.reset_row();
+        this.end_vbox();
+    }
+
+    int table_sort_col(string id) { return this.table_sort_cols.get(this._make_id("tbl:" + id), -1); }
+    bool table_sort_asc(string id) { return this.table_sort_ascs.get(this._make_id("tbl:" + id), true); }
+
+    // Scrollable multi-column table with clickable sort headers. Returns clicked header col or -1.
+    int begin_table(string id, string[] headers, float[] col_widths, float height = 180.0) {
+        string full_id = this._make_id("tbl:" + id);
+        int clicked_col = -1;
+        this.table_row_index = 0;
+        this.table_col_widths.clear();
+        int cols = headers.len;
+        for (int i = 0; i < cols; i++) {
+            this.table_col_widths.push(i < col_widths.len ? col_widths[i] : 0.0);
+        }
+
+        this.begin_panel(id, "", height, true);
+        if (cols > 0) {
+            this.row(this.table_col_widths, max(this.line_height() + 10.0, 24.0));
+            int sort_col = this.table_sort_cols.get(full_id, -1);
+            bool sort_asc = this.table_sort_ascs.get(full_id, true);
+            for (int c = 0; c < cols; c++) {
+                Rect hr = this._next_rect();
+                bool hov = this._hit_test(hr);
+                this.active_buf.fill_rect(hr, hov ? this.theme.surface_hover : this.theme.surface);
+                this.active_buf.draw_line(hr.x, hr.y + hr.h - 1.0, hr.x + hr.w, hr.y + hr.h - 1.0, this.theme.border);
+                if (c + 1 < cols) {
+                    this.active_buf.draw_line(hr.x + hr.w, hr.y + 2.0, hr.x + hr.w, hr.y + hr.h - 2.0, with_alpha(this.theme.border, 120));
+                }
+                string lbl = headers[c];
+                if (sort_col == c) lbl += sort_asc ? " ^" : " v";
+                this.active_buf.draw_text(lbl, hr.x + 6.0, hr.y + (hr.h - this.line_height()) * 0.5, this.theme.text);
+                if (hov) {
+                    this.cursor = CursorHint.Pointer;
+                    this.wants_mouse = true;
+                    if (this.mouse_pressed) {
+                        if (sort_col == c) this.table_sort_ascs[full_id] = !sort_asc;
+                        else {
+                            this.table_sort_cols[full_id] = c;
+                            this.table_sort_ascs[full_id] = true;
+                        }
+                        clicked_col = c;
+                        this.changed = true;
+                    }
+                }
+            }
+            this.reset_row();
+        }
+        return clicked_col;
+    }
+
+    // Selectable table row with alternating stripe and hover highlight. Returns true when clicked.
+    bool table_row(string id, string[] cells, bool selected = false) {
+        int cols = imax(this.table_col_widths.len, cells.len);
+        if (cols == 0) return false;
+        float rh = max(this.line_height() + 8.0, 22.0);
+        Rect full = this._next_rect(rh);
+        bool hov = this._hit_test(full);
+        bool clicked = false;
+        if (hov) {
+            this.cursor = CursorHint.Pointer;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) {
+                clicked = true;
+                this.changed = true;
+            }
+        }
+        if (selected) {
+            this.active_buf.fill_rect(full, with_alpha(this.theme.accent, 90));
+        } else if (hov) {
+            this.active_buf.fill_rect(full, with_alpha(this.theme.surface_hover, 140));
+        } else if (this.table_row_index % 2 == 1) {
+            this.active_buf.fill_rect(full, with_alpha(this.theme.surface, 70));
+        }
+
+        // Compute column x/w
+        float fixed_sum = 0.0;
+        int flex_n = 0;
+        for (int c = 0; c < cols; c++) {
+            float spec = c < this.table_col_widths.len ? this.table_col_widths[c] : 0.0;
+            if (spec > 0.0) fixed_sum += spec;
+            else flex_n += 1;
+        }
+        float flex_w = max((full.w - fixed_sum) / float(imax(flex_n, 1)), 20.0);
+        float cx = full.x;
+        for (int c = 0; c < cols; c++) {
+            float spec = c < this.table_col_widths.len ? this.table_col_widths[c] : 0.0;
+            float cw = spec > 0.0 ? spec : flex_w;
+            if (c < cells.len) {
+                Rect cr = Rect{ .x = cx, .y = full.y, .w = cw, .h = rh };
+                this.active_buf.push_clip(cr);
+                this.active_buf.draw_text(cells[c], cx + 6.0, full.y + (rh - this.line_height()) * 0.5, this.theme.text);
+                this.active_buf.pop_clip();
+            }
+            cx += cw;
+        }
+        this.table_row_index += 1;
+        this._record_last(this._make_id("tr:" + id), full);
+        return clicked;
+    }
+
+    void end_table() {
+        this.end_panel();
+    }
+
+    // Resizable horizontal splitter bar (returns updated ratio in [min_r..max_r])
+    float hsplit(string id, float ratio, float min_r = 0.15, float max_r = 0.85) {
+        string full_id = this._make_id("hsp:" + id);
+        LayoutNode lay = this._top_layout();
+        float x = lay.bounds.x + lay.bounds.w * clamp(ratio, min_r, max_r);
+        Rect bar = Rect{ .x = x - 3.0, .y = lay.bounds.y, .w = 6.0, .h = lay.bounds.h };
+        bool hov = this._hit_test(bar);
+        if (hov) {
+            this.cursor = CursorHint.ResizeEW;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) this.active_id = full_id;
+        }
+        float out = clamp(ratio, min_r, max_r);
+        if (this.active_id == full_id && this.mouse_down) {
+            this.cursor = CursorHint.ResizeEW;
+            this.wants_mouse = true;
+            out = clamp((this.mouse_x - lay.bounds.x) / max(lay.bounds.w, 1.0), min_r, max_r);
+            this.changed = true;
+        }
+        this.active_buf.fill_rect(Rect{ .x = x - 1.0, .y = lay.bounds.y, .w = 2.0, .h = lay.bounds.h },
+            (hov || this.active_id == full_id) ? this.theme.accent : this.theme.border);
+        return out;
+    }
+
+    // Resizable vertical splitter bar (returns updated ratio in [min_r..max_r])
+    float vsplit(string id, float ratio, float min_r = 0.15, float max_r = 0.85) {
+        string full_id = this._make_id("vsp:" + id);
+        LayoutNode lay = this._top_layout();
+        float y = lay.bounds.y + lay.bounds.h * clamp(ratio, min_r, max_r);
+        Rect bar = Rect{ .x = lay.bounds.x, .y = y - 3.0, .w = lay.bounds.w, .h = 6.0 };
+        bool hov = this._hit_test(bar);
+        if (hov) {
+            this.cursor = CursorHint.ResizeNS;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) this.active_id = full_id;
+        }
+        float out = clamp(ratio, min_r, max_r);
+        if (this.active_id == full_id && this.mouse_down) {
+            this.cursor = CursorHint.ResizeNS;
+            this.wants_mouse = true;
+            out = clamp((this.mouse_y - lay.bounds.y) / max(lay.bounds.h, 1.0), min_r, max_r);
+            this.changed = true;
+        }
+        this.active_buf.fill_rect(Rect{ .x = lay.bounds.x, .y = y - 1.0, .w = lay.bounds.w, .h = 2.0 },
+            (hov || this.active_id == full_id) ? this.theme.accent : this.theme.border);
+        return out;
+    }
+
+    // Top menu bar strip
+    void begin_menubar(float height = 26.0) {
+        Rect r = Rect{ .x = 0.0, .y = 0.0, .w = this.width, .h = height };
+        this.active_buf.fill_rect(r, this.theme.title_bg);
+        this.active_buf.draw_line(0.0, height - 1.0, this.width, height - 1.0, this.theme.border);
+        this.layout_stack.push(LayoutNode{
+            .is_hbox  = true,
+            .bounds   = Rect{ .x = 6.0, .y = 2.0, .w = max(this.width - 12.0, 0.0), .h = max(height - 4.0, 12.0) },
+            .cursor_x = 6.0,
+            .cursor_y = 2.0,
+            .spacing  = 4.0,
+            .row_h    = max(height - 4.0, 12.0),
+        });
+    }
+
+    bool menu_button(string id, string label) {
+        LayoutNode lay = this._top_layout();
+        float w = this.measure_text(label) + 16.0;
+        Rect r = Rect{ .x = lay.cursor_x, .y = lay.cursor_y, .w = w, .h = lay.row_h };
+        lay.cursor_x += w + lay.spacing;
+        bool hov = this._hit_test(r);
+        bool clicked = false;
+        if (hov) {
+            this.cursor = CursorHint.Pointer;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) clicked = true;
+        }
+        if (hov) this.active_buf.fill_rounded_rect(r, 3.0, this.theme.surface_hover);
+        this.active_buf.draw_text(label, r.x + 8.0, r.y + (r.h - this.line_height()) * 0.5, this.theme.title_text);
+        this._record_last(this._make_id("mb:" + id), r);
+        return clicked;
+    }
+
+    void end_menubar() {
+        if (this.layout_stack.len > 1) this.layout_stack.pop();
+    }
+
+    // Right-click / context popup menu
+    void open_popup(string id) {
+        this.open_popup_id = id;
+        this.open_popup_rect = Rect{ .x = this.mouse_x, .y = this.mouse_y, .w = 180.0, .h = 20.0 };
+        this.popup_opened_this_frame = true;
+    }
+
+    bool begin_popup(string id, float w = 180.0) {
+        if (this.open_popup_id != id) return false;
+        float px = clamp(this.open_popup_rect.x, 4.0, max(this.width - w - 4.0, 4.0));
+        float py = clamp(this.open_popup_rect.y, 4.0, max(this.height - 120.0, 4.0));
+        this.open_popup_rect.x = px;
+        this.open_popup_rect.y = py;
+        this.open_popup_rect.w = w;
+        this.active_buf = this.overlay_buf;
+        this.push_id("popup:" + id);
+        Rect inner = Rect{ .x = px + 4.0, .y = py + 4.0, .w = w - 8.0, .h = max(this.height - py - 8.0, 40.0) };
+        this.layout_stack.push(LayoutNode{
+            .is_hbox  = false,
+            .bounds   = inner,
+            .cursor_x = inner.x,
+            .cursor_y = inner.y,
+            .max_x    = inner.x,
+            .max_y    = inner.y,
+            .spacing  = 2.0,
+            .row_h    = this.theme.row_height,
+        });
+        // Background is drawn lazily in end_popup or under items; draw initial frame using previous height
+        Rect bg_r = Rect{ .x = px, .y = py, .w = w, .h = max(this.open_popup_rect.h, this.theme.row_height + 8.0) };
+        this.painter.draw_dropdown_popup(this.overlay_buf, this.theme, bg_r);
+        return true;
+    }
+
+    bool menu_item(string label) {
+        Rect r = this._next_rect(max(this.line_height() + 8.0, 24.0));
+        bool hov = r.contains(this.mouse_x, this.mouse_y);
+        bool clicked = false;
+        if (hov) {
+            this.cursor = CursorHint.Pointer;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) {
+                clicked = true;
+                this.open_popup_id = "";
+                this.changed = true;
+            }
+        }
+        this.painter.draw_dropdown_item(this.overlay_buf, this.theme, r, label, false, hov);
+        return clicked;
+    }
+
+    void end_popup() {
+        if (this.layout_stack.len <= 1) return;
+        LayoutNode lay = this.layout_stack[this.layout_stack.len - 1];
+        this.layout_stack.pop();
+        this.open_popup_rect.h = max(lay.max_y - lay.bounds.y + 8.0, this.theme.row_height + 8.0);
+        this.active_buf = this.current_win != null ? this.current_win.buf : this.root_buf;
+        this.pop_id();
+    }
+
+    // Centered modal dialog with dimmed backdrop
+    bool begin_modal(string id, string title, float w = 360.0, float h = 200.0) {
+        this.active_modal_id = id;
+        this.overlay_buf.fill_rect(Rect{ .x = 0.0, .y = 0.0, .w = this.width, .h = this.height }, rgba(0, 0, 0, 145));
+        this.wants_mouse = true;
+        float mx = max((this.width - w) * 0.5, 8.0);
+        float my = max((this.height - h) * 0.5, 8.0);
+        Rect body = Rect{ .x = mx, .y = my, .w = w, .h = h };
+        Rect tb = Rect{ .x = mx, .y = my, .w = w, .h = this.theme.title_height };
+        this.active_buf = this.overlay_buf;
+        this.painter.draw_window(this.overlay_buf, this.theme, body, tb, title, true, false, false, false);
+        float pad = this.theme.padding;
+        Rect inner = Rect{ .x = mx + pad, .y = my + tb.h + pad, .w = max(w - pad * 2.0, 0.0), .h = max(h - tb.h - pad * 2.0, 0.0) };
+        this.push_id("modal:" + id);
+        this._push_clip(inner);
+        this.layout_stack.push(LayoutNode{
+            .is_hbox  = false,
+            .bounds   = inner,
+            .cursor_x = inner.x,
+            .cursor_y = inner.y,
+            .max_x    = inner.x,
+            .max_y    = inner.y,
+            .spacing  = this.theme.spacing,
+            .row_h    = this.theme.row_height,
+            .has_clip = true,
+            .clip_rect = inner,
+        });
+        return true;
+    }
+
+    void end_modal() {
+        if (this.layout_stack.len <= 1) return;
+        LayoutNode lay = this.layout_stack[this.layout_stack.len - 1];
+        this.layout_stack.pop();
+        if (lay.has_clip) this._pop_clip();
+        this.active_buf = this.current_win != null ? this.current_win.buf : this.root_buf;
+        this.pop_id();
+    }
+
+    // -----------------------------------------------------------------------
+    // Data, Inspector, Canvas, Markdown & Interactive ANSI Terminal Widgets
+    // -----------------------------------------------------------------------
+
+    // Word-wrapped multi-line text
+    void text_wrapped(string text, bool muted = false) {
+        LayoutNode lay = this._top_layout();
+        float max_w = max(lay.bounds.w, 40.0);
+        float lh = max(this.line_height() + 4.0, 18.0);
+        for (string para : this._split_lines(text)) {
+            if (para == "") {
+                this._next_rect(lh * 0.6);
+                continue;
+            }
+            string line = "";
+            int start = 0;
+            for (int i = 0; i <= para.len; i++) {
+                if (i == para.len || para[i] == 32) {
+                    string word = para[start:i];
+                    string cand = line == "" ? word : (line + " " + word);
+                    if (line != "" && this.measure_text(cand) > max_w) {
+                        Rect r = this._next_rect(lh);
+                        this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, Color{}, false);
+                        line = word;
+                    } else {
+                        line = cand;
+                    }
+                    start = i + 1;
+                }
+            }
+            if (line != "") {
+                Rect r = this._next_rect(lh);
+                this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, Color{}, false);
+            }
+        }
+    }
+
+    // Horizontal drag-scrub numeric input (mouse drag + Left/Right keys)
+    float drag_float(string label, float value, float speed = 0.1, float lo = -1000000.0, float hi = 1000000.0, string fmt = "{:.2f}") {
+        string id = this._make_id("drg:" + label);
+        string shown = this._display_label(label);
+        Rect r = this._next_rect();
+        bool disabled = this._is_disabled();
+        if (!disabled) this.focus_order.push(id);
+
+        bool hovered = !disabled && this._hit_test(r);
+        if (hovered) {
+            this.hot_id = id;
+            this.cursor = CursorHint.ResizeEW;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) {
+                this.active_id = id;
+                this.focus_id = id;
+                this.drag_start_x = this.mouse_x;
+                this.drag_start_val = value;
+            }
+        }
+        bool active = !disabled && this.active_id == id;
+        bool focused = !disabled && this.focus_id == id;
+        float out = clamp(value, lo, hi);
+        if (active && this.mouse_down) {
+            this.cursor = CursorHint.ResizeEW;
+            float dx = this.mouse_x - this.drag_start_x;
+            float mult = this.shift_down ? 0.1 : 1.0;
+            float next = clamp(this.drag_start_val + dx * speed * mult, lo, hi);
+            if (next != out) this.changed = true;
+            out = next;
+            this.wants_mouse = true;
+        }
+        if (focused) {
+            float step = speed * (this.shift_down ? 10.0 : 1.0);
+            if (this._has_key(KeyCode.Left))  { out = clamp(out - step, lo, hi); this.changed = true; }
+            if (this._has_key(KeyCode.Right)) { out = clamp(out + step, lo, hi); this.changed = true; }
+        }
+        this.active_buf.fill_rounded_rect(r, this.theme.radius, active ? this.theme.surface_active : (hovered ? this.theme.surface_hover : this.theme.surface));
+        this.active_buf.stroke_rounded_rect(r, this.theme.radius, focused ? this.theme.border_focus : this.theme.border, this.theme.border_width);
+        string vtext = format(fmt, out);
+        float ty = r.y + (r.h - this.line_height()) * 0.5;
+        if (shown != "") this.active_buf.draw_text(shown, r.x + 8.0, ty, this.theme.text_muted);
+        float vw = this.measure_text(vtext);
+        this.active_buf.draw_text(vtext, r.x + r.w - vw - 8.0, ty, this.theme.text);
+        this._record_last(id, r);
+        return out;
+    }
+
+    int drag_int(string label, int value, int lo = -1000000, int hi = 1000000) {
+        float v = this.drag_float(label, float(value), 0.25, float(lo), float(hi), "{:.0f}");
+        return imin(imax(int(round(v)), lo), hi);
+    }
+
+    float[] drag_vec3(string label, float x, float y, float z, float speed = 0.1) {
+        if (label != "") this.muted_label(label);
+        this.push_id(label);
+        this.columns(3);
+        float nx = this.drag_float("X", x, speed);
+        float ny = this.drag_float("Y", y, speed);
+        float nz = this.drag_float("Z", z, speed);
+        this.reset_row();
+        this.pop_id();
+        return [nx, ny, nz];
+    }
+
+    // Multiline text area editor
+    string textarea(string id, string value, float height = 110.0, string placeholder = "") {
+        string full_id = this._make_id("txta:" + id);
+        Rect r = this._next_rect(height);
+        bool disabled = this._is_disabled();
+        if (!disabled) this.focus_order.push(full_id);
+
+        bool hovered = !disabled && this._hit_test(r);
+        if (hovered) {
+            this.hot_id = full_id;
+            this.cursor = CursorHint.Text;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) {
+                this.focus_id = full_id;
+                this.active_id = full_id;
+                this.carets[full_id] = char_count(value);
+            }
+        } else if (this.mouse_pressed && this.focus_id == full_id) {
+            this.focus_id = "";
+        }
+
+        bool focused = !disabled && this.focus_id == full_id;
+        int n = char_count(value);
+        int caret = imin(imax(this.carets.get(full_id, n), 0), n);
+        string out = value;
+        if (focused) {
+            this.wants_keyboard = true;
+            this.wants_text_input = true;
+            for (InputEv ev : this.input_events) {
+                if (!focused) break;
+                if (ev.text != "") {
+                    int total = char_count(out);
+                    out = substr(out, 0, caret) + ev.text + substr(out, caret, total - caret);
+                    caret += char_count(ev.text);
+                    this.changed = true;
+                    continue;
+                }
+                switch (ev.key) {
+                    case .Return:
+                        int total = char_count(out);
+                        out = substr(out, 0, caret) + "\n" + substr(out, caret, total - caret);
+                        caret += 1;
+                        this.changed = true;
+                    case .Left:  caret = imax(caret - 1, 0);
+                    case .Right: caret = imin(caret + 1, char_count(out));
+                    case .Home:  caret = 0;
+                    case .End:   caret = char_count(out);
+                    case .Backspace:
+                        if (caret > 0) {
+                            int total = char_count(out);
+                            out = substr(out, 0, caret - 1) + substr(out, caret, total - caret);
+                            caret -= 1;
+                            this.changed = true;
+                        }
+                    case .Delete:
+                        int total = char_count(out);
+                        if (caret < total) {
+                            out = substr(out, 0, caret) + substr(out, caret + 1, total - caret - 1);
+                            this.changed = true;
+                        }
+                    case .Copy:
+                        this.clipboard_out = out;
+                        this.has_clipboard_out = true;
+                    case .Paste:
+                        if (this.clipboard_in != "") {
+                            int total = char_count(out);
+                            out = substr(out, 0, caret) + this.clipboard_in + substr(out, caret, total - caret);
+                            caret += char_count(this.clipboard_in);
+                            this.changed = true;
+                        }
+                    case .Escape:
+                        this.focus_id = "";
+                        focused = false;
+                }
+            }
+            this.carets[full_id] = caret;
+        }
+
+        this.active_buf.fill_rounded_rect(r, this.theme.radius, this.theme.bg);
+        this.active_buf.stroke_rounded_rect(r, this.theme.radius, focused ? this.theme.border_focus : this.theme.border, this.theme.border_width);
+        this.active_buf.push_clip(r.inset(4.0));
+        float lh = max(this.line_height() + 3.0, 16.0);
+        if (out == "" && placeholder != "" && !focused) {
+            this.active_buf.draw_text(placeholder, r.x + 8.0, r.y + 6.0, this.theme.text_muted);
+        } else {
+            string[] lines = this._split_lines(out);
+            for (int i = 0; i < lines.len; i++) {
+                this.active_buf.draw_text(lines[i], r.x + 8.0, r.y + 6.0 + float(i) * lh, this.theme.text);
+            }
+            if (focused && int(floor(this.time_sec * 2.0)) % 2 == 0) {
+                string before = substr(out, 0, caret);
+                string[] blines = this._split_lines(before);
+                int row_i = imax(blines.len - 1, 0);
+                float cx = r.x + 8.0 + this.measure_text(blines[row_i]);
+                float cy = r.y + 6.0 + float(row_i) * lh;
+                this.active_buf.draw_line(cx, cy, cx, cy + this.line_height(), this.theme.accent);
+            }
+        }
+        this.active_buf.pop_clip();
+        this._record_last(full_id, r);
+        return out;
+    }
+
+    // Collapsible tree node (call tree_pop() when tree_node returns true)
+    bool tree_node(string id, string label, bool default_open = false) {
+        string full_id = this._make_id("tree:" + id);
+        if (!this.headers.has(full_id)) this.headers[full_id] = default_open;
+        bool open = this.headers[full_id];
+        Rect r = this._next_rect(max(this.line_height() + 6.0, 22.0));
+        float ind = this.tree_indent;
+        bool hov = this._hit_test(r);
+        if (hov) {
+            this.cursor = CursorHint.Pointer;
+            this.wants_mouse = true;
+            this.active_buf.fill_rect(r, with_alpha(this.theme.surface_hover, 130));
+            if (this.mouse_pressed) {
+                open = !open;
+                this.headers[full_id] = open;
+                this.changed = true;
+            }
+        }
+        float ax = r.x + ind + 8.0;
+        float ay = r.y + r.h * 0.5;
+        if (open) this.active_buf.fill_triangle(ax - 4.0, ay - 2.0, ax + 4.0, ay - 2.0, ax, ay + 3.0, this.theme.text_muted);
+        else      this.active_buf.fill_triangle(ax - 2.0, ay - 4.0, ax + 3.0, ay, ax - 2.0, ay + 4.0, this.theme.text_muted);
+        this.active_buf.draw_text(label, r.x + ind + 18.0, r.y + (r.h - this.line_height()) * 0.5, this.theme.text);
+        this._record_last(full_id, r);
+        if (open) {
+            this.tree_indent += 16.0;
+            this.push_id(id);
+        }
+        return open;
+    }
+
+    void tree_pop() {
+        this.tree_indent = max(this.tree_indent - 16.0, 0.0);
+        this.pop_id();
+    }
+
+    // Selectable list item
+    bool list_item(string id, string label, bool selected = false) {
+        string full_id = this._make_id("li:" + id);
+        Rect r = this._next_rect(max(this.line_height() + 6.0, 24.0));
+        bool hov = this._hit_test(r);
+        bool clicked = false;
+        if (hov) {
+            this.cursor = CursorHint.Pointer;
+            this.wants_mouse = true;
+            if (this.mouse_pressed) {
+                clicked = true;
+                this.changed = true;
+            }
+        }
+        if (selected) this.active_buf.fill_rounded_rect(r, 3.0, this.theme.accent);
+        else if (hov) this.active_buf.fill_rounded_rect(r, 3.0, this.theme.surface_hover);
+        this.active_buf.draw_text(label, r.x + this.tree_indent + 8.0, r.y + (r.h - this.line_height()) * 0.5,
+            selected ? this.theme.text_on_accent : this.theme.text);
+        this._record_last(full_id, r);
+        return clicked;
+    }
+
+    // Custom interactive draw slot (returns Rect; draw directly onto ctx.active_buf)
+    Rect canvas(float height = 120.0, bool border = true) {
+        Rect r = this._next_rect(height);
+        this.active_buf.fill_rounded_rect(r, this.theme.radius, this.theme.bg);
+        if (border) {
+            this.active_buf.stroke_rounded_rect(r, this.theme.radius, this.theme.border, this.theme.border_width);
+        }
+        this._record_last("", r);
+        return r;
+    }
+
+    // Markdown renderer widget (headings, code blocks, quotes, lists, rules, paragraphs)
+    void markdown(string md) {
+        string[] lines = this._split_lines(md);
+        bool in_code = false;
+        string code_buf = "";
+        for (int i = 0; i < lines.len; i++) {
+            string l = lines[i];
+            if (l.len >= 3 && l[:3] == "```") {
+                if (in_code) {
+                    string[] clines = this._split_lines(code_buf);
+                    float lh = max(this.line_height() + 3.0, 16.0);
+                    Rect cr = this._next_rect(float(imax(clines.len, 1)) * lh + 10.0);
+                    this.active_buf.fill_rounded_rect(cr, 4.0, this.theme.bg);
+                    this.active_buf.stroke_rounded_rect(cr, 4.0, this.theme.border, 1.0);
+                    this.active_buf.push_clip(cr.inset(4.0));
+                    for (int ci = 0; ci < clines.len; ci++) {
+                        this.active_buf.draw_text(clines[ci], cr.x + 8.0, cr.y + 5.0 + float(ci) * lh, this.theme.success);
+                    }
+                    this.active_buf.pop_clip();
+                    code_buf = "";
+                    in_code = false;
+                } else {
+                    in_code = true;
+                    code_buf = "";
+                }
+                continue;
+            }
+            if (in_code) {
+                code_buf = code_buf == "" ? l : (code_buf + "\n" + l);
+                continue;
+            }
+            if (l == "") {
+                this.spacer(4.0);
+            } else if (l == "---" || l == "***" || l == "___") {
+                this.separator();
+            } else if (l.len >= 2 && l[:2] == "# ") {
+                Rect r = this._next_rect(max(this.line_height() + 10.0, 26.0));
+                this.active_buf.draw_text(l[2:], r.x, r.y + 2.0, this.theme.accent);
+                this.active_buf.draw_line(r.x, r.y + r.h - 2.0, r.x + r.w, r.y + r.h - 2.0, with_alpha(this.theme.accent, 140));
+            } else if (l.len >= 3 && l[:3] == "## ") {
+                Rect r = this._next_rect(max(this.line_height() + 8.0, 22.0));
+                this.active_buf.draw_text(l[3:], r.x, r.y + 2.0, this.theme.accent_hover);
+            } else if (l.len >= 4 && l[:4] == "### ") {
+                Rect r = this._next_rect(max(this.line_height() + 6.0, 20.0));
+                this.active_buf.draw_text(l[4:], r.x, r.y + 2.0, this.theme.text);
+            } else if (l.len >= 2 && l[:2] == "> ") {
+                Rect r = this._next_rect(max(this.line_height() + 8.0, 22.0));
+                this.active_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 1.0, .w = 3.0, .h = r.h - 2.0 }, this.theme.accent);
+                this.active_buf.draw_text(l[2:], r.x + 10.0, r.y + (r.h - this.line_height()) * 0.5, this.theme.text_muted);
+            } else if (l.len >= 2 && (l[:2] == "- " || l[:2] == "* ")) {
+                this.text_wrapped("  * " + l[2:], false);
+            } else {
+                this.text_wrapped(l, false);
+            }
+        }
+    }
+
+    // ANSI 16/256 color lookup for the interactive terminal widget
+    Color _ansi16(int code) {
+        switch (code) {
+            case 0:  return hex(0x101010);
+            case 1:  return hex(0xCC3333);
+            case 2:  return hex(0x33AA44);
+            case 3:  return hex(0xCC9922);
+            case 4:  return hex(0x3366CC);
+            case 5:  return hex(0xAA44AA);
+            case 6:  return hex(0x22AAAA);
+            case 7:  return hex(0xCCCCCC);
+            case 8:  return hex(0x666666);
+            case 9:  return hex(0xFF5555);
+            case 10: return hex(0x55FF66);
+            case 11: return hex(0xFFFF55);
+            case 12: return hex(0x5599FF);
+            case 13: return hex(0xFF66FF);
+            case 14: return hex(0x55FFFF);
+            case 15: return hex(0xFFFFFF);
+        }
+        return hex(0xD8DEE9);
+    }
+
+    Color _ansi256(int n) {
+        if (n < 16) return this._ansi16(n);
+        if (n >= 232) {
+            int g = 8 + (n - 232) * 10;
+            return rgba(g, g, g, 255);
+        }
+        int idx = n - 16;
+        int r = (idx / 36) * 51;
+        int g = ((idx / 6) % 6) * 51;
+        int b = (idx % 6) * 51;
+        return rgba(r, g, b, 255);
+    }
+
+    void _draw_ansi_line(string line, float x, float y, float lh, Color def_fg, Color def_bg) {
+        Color fg = def_fg;
+        Color bg = def_bg;
+        bool has_bg = false;
+        bool reverse = false;
+        float cx = x;
+        int i = 0;
+        int seg_start = 0;
+        while (i <= line.len) {
+            bool is_esc = i + 1 < line.len && line[i] == 27 && line[i + 1] == 91;
+            if (is_esc || i == line.len) {
+                if (i > seg_start) {
+                    string seg = line[seg_start:i];
+                    float sw = this.measure_text(seg);
+                    Color efg = reverse ? bg : fg;
+                    Color ebg = reverse ? fg : bg;
+                    if (has_bg || reverse) {
+                        this.active_buf.fill_rect(Rect{ .x = cx, .y = y, .w = sw, .h = lh }, ebg);
+                    }
+                    this.active_buf.draw_text(seg, cx, y + 1.0, efg);
+                    cx += sw;
+                }
+                if (!is_esc) break;
+                // Parse CSI SGR sequence: ESC [ p1;p2;... m
+                i += 2;
+                int[] nums = make(int[], 0);
+                int cur = 0;
+                bool has_num = false;
+                while (i < line.len && !(line[i] >= 64 && line[i] <= 126)) {
+                    int ch = int(line[i]);
+                    if (ch >= 48 && ch <= 57) {
+                        cur = cur * 10 + (ch - 48);
+                        has_num = true;
+                    } else if (ch == 59) {
+                        nums.push(has_num ? cur : 0);
+                        cur = 0;
+                        has_num = false;
+                    }
+                    i += 1;
+                }
+                if (has_num || nums.len == 0) nums.push(cur);
+                int cmd = i < line.len ? int(line[i]) : 0;
+                if (i < line.len) i += 1;
+                if (cmd == 109) { // 'm' = SGR
+                    int k = 0;
+                    while (k < nums.len) {
+                        int c = nums[k];
+                        if (c == 0) { fg = def_fg; bg = def_bg; has_bg = false; reverse = false; }
+                        else if (c == 7) { reverse = true; }
+                        else if (c == 27) { reverse = false; }
+                        else if (c >= 30 && c <= 37) { fg = this._ansi16(c - 30); }
+                        else if (c == 39) { fg = def_fg; }
+                        else if (c >= 40 && c <= 47) { bg = this._ansi16(c - 40); has_bg = true; }
+                        else if (c == 49) { bg = def_bg; has_bg = false; }
+                        else if (c >= 90 && c <= 97) { fg = this._ansi16(c - 90 + 8); }
+                        else if (c >= 100 && c <= 107) { bg = this._ansi16(c - 100 + 8); has_bg = true; }
+                        else if (c == 38 && k + 2 < nums.len && nums[k + 1] == 5) {
+                            fg = this._ansi256(nums[k + 2]);
+                            k += 2;
+                        } else if (c == 48 && k + 2 < nums.len && nums[k + 1] == 5) {
+                            bg = this._ansi256(nums[k + 2]);
+                            has_bg = true;
+                            k += 2;
+                        } else if (c == 38 && k + 4 < nums.len && nums[k + 1] == 2) {
+                            fg = rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
+                            k += 4;
+                        } else if (c == 48 && k + 4 < nums.len && nums[k + 1] == 2) {
+                            bg = rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
+                            has_bg = true;
+                            k += 4;
+                        }
+                        k += 1;
+                    }
+                }
+                seg_start = i;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    // Interactive ANSI terminal widget (full 16/256/TrueColor SGR + scrollback + command input).
+    // Returns the submitted command line when Enter is pressed, or "".
+    string terminal(string id, Terminal term, float height = 220.0) {
+        string full_id = this._make_id("term:" + id);
+        float input_h = max(this.theme.row_height, 26.0);
+        float out_h = max(height - input_h - 4.0, 48.0);
+        Rect out_r = this._next_rect(out_h);
+        this.active_buf.fill_rounded_rect(out_r, this.theme.radius, term.bg);
+        this.active_buf.stroke_rounded_rect(out_r, this.theme.radius, this.theme.border, this.theme.border_width);
+
+        float lh = max(this.line_height() + 3.0, 16.0);
+        float content_h = float(term.lines.len) * lh + 8.0;
+        float max_scroll = max(content_h - (out_r.h - 8.0), 0.0);
+        if (term.auto_scroll) {
+            term.scroll_y = max_scroll;
+            term.auto_scroll = false;
+        }
+        if (this._hit_test(out_r) && this.wheel_y != 0.0) {
+            term.scroll_y = clamp(term.scroll_y - this.wheel_y * lh * 3.0, 0.0, max_scroll);
+            this.wants_mouse = true;
+        }
+        term.scroll_y = clamp(term.scroll_y, 0.0, max_scroll);
+
+        Rect clip = out_r.inset(5.0);
+        this.active_buf.push_clip(clip);
+        for (int i = 0; i < term.lines.len; i++) {
+            float ly = clip.y + float(i) * lh - term.scroll_y;
+            if (ly + lh < clip.y || ly > clip.y + clip.h) continue;
+            this._draw_ansi_line(term.lines[i], clip.x, ly, lh, term.fg, term.bg);
+        }
+        this.active_buf.pop_clip();
+
+        // Command input line with Up/Down history
+        string submitted_cmd = "";
+        string inp_id = id + "#cmd";
+        string full_inp_id = this._make_id("txt:" + inp_id);
+        if (this.focus_id == full_inp_id && term.history.len > 0) {
+            if (this._has_key(KeyCode.Up)) {
+                if (term.history_pos < 0) term.history_pos = term.history.len - 1;
+                else term.history_pos = imax(term.history_pos - 1, 0);
+                term.input = term.history[term.history_pos];
+                this.carets[full_inp_id] = char_count(term.input);
+                this.sel_anchors[full_inp_id] = char_count(term.input);
+            } else if (this._has_key(KeyCode.Down)) {
+                if (term.history_pos >= 0 && term.history_pos + 1 < term.history.len) {
+                    term.history_pos += 1;
+                    term.input = term.history[term.history_pos];
+                } else {
+                    term.history_pos = -1;
+                    term.input = "";
+                }
+                this.carets[full_inp_id] = char_count(term.input);
+                this.sel_anchors[full_inp_id] = char_count(term.input);
+            }
+        }
+
+        bool prev_sub = this.submitted;
+        this.submitted = false;
+        term.input = this.textbox(inp_id, term.input, term.prompt + "type command...");
+        if (this.submitted) {
+            submitted_cmd = term.input;
+            if (submitted_cmd != "") {
+                term.history.push(submitted_cmd);
+                term.writeln("\x1b[1;36m" + term.prompt + "\x1b[0m" + submitted_cmd);
+            }
+            term.input = "";
+            term.history_pos = -1;
+            this.carets[full_inp_id] = 0;
+            this.sel_anchors[full_inp_id] = 0;
+        }
+        this.submitted = prev_sub || submitted_cmd != "";
+        this._record_last(full_id, out_r);
+        return submitted_cmd;
     }
 
     void _record_last(string id, Rect r) {
@@ -2020,10 +3551,15 @@ class Context {
 }
 
 // Convenience factory
-Context create(Renderer r, Painter p = null, Theme t = default_theme()) {
-    return Context{
-        .renderer = r,
-        .painter  = p != null ? p : FallbackPainter{},
-        .theme    = t,
+Context create(Renderer r, Painter p = null, Theme t = default_theme(), float scale = 1.0) {
+    Context c = Context{
+        .renderer       = r,
+        .painter        = p != null ? p : FallbackPainter{},
+        .theme          = t,
+        .base_theme     = t,
+        .has_base_theme = true,
+        .scale          = clamp(scale, 0.5, 3.0),
     };
+    c.theme = c._apply_scale(t);
+    return c;
 }

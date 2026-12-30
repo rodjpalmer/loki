@@ -1,0 +1,129 @@
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:term";
+import "std:tui";
+
+class MockRenderer {
+    int draws;
+    void begin_frame(float w, float h) {}
+    void end_frame() {}
+    void push_clip(ui.Rect r) {}
+    void pop_clip() {}
+    void fill_rect(ui.Rect r, ui.Color c) { draws += 1; }
+    void stroke_rect(ui.Rect r, ui.Color c, float th) { draws += 1; }
+    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) { draws += 1; }
+    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) { draws += 1; }
+    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool h) { draws += 1; }
+    void fill_circle(float cx, float cy, float rad, ui.Color c) { draws += 1; }
+    void stroke_circle(float cx, float cy, float rad, ui.Color c, float th) { draws += 1; }
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) { draws += 1; }
+    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) { draws += 1; }
+    void draw_text(string text, float x, float y, ui.Color c) { draws += 1; }
+    float measure_text(string text) { return float(char_count(text)) * 8.0; }
+    float line_height() { return 14.0; }
+    void draw_image(Any image, ui.Rect dst, ui.Color tint) { draws += 1; }
+}
+
+test "Section 1: custom_painter, multi-button mouse, and UI scale" {
+    MockRenderer r = MockRenderer{};
+    int custom_btn_calls = 0;
+    ui.CustomPainter cp = ui.custom_painter(ui_themes.modern_painter(), "TestCustom");
+    cp.on_button = (ren, t, b, lbl, st) => {
+        ren.fill_rect(b, t.accent);
+    };
+    assert(cp.name() == "TestCustom");
+
+    ui.Context ctx = ui.create(r, cp, ui_themes.adwaita_dark(), 1.5);
+    assert(ctx.theme.row_height > 40.0);
+    ctx.set_scale(1.0);
+    assert(ctx.theme.row_height < 32.0);
+
+    ctx.feed_mouse_move(40.0, 20.0);
+    ctx.feed_mouse_button(3, true);
+    ctx.begin(800.0, 600.0, 0.016);
+    ctx.button("RightClickMe");
+    assert(ctx.right_clicked());
+    ctx.end();
+    assert(r.draws > 0);
+}
+
+test "Section 2: textbox selection, dropdown, closable window, HSV picker" {
+    MockRenderer r = MockRenderer{};
+    ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+
+    // Frame 1: focus textbox via click
+    ctx.feed_mouse_move(40.0, 60.0);
+    ctx.feed_mouse_button(1, true);
+    ctx.begin(800.0, 600.0, 0.016);
+    string s = "hello";
+    if (ctx.begin_window("w", "Win", ui.rect(10, 10, 300, 320), ui.WIN_CLOSABLE)) {
+        s = ctx.textbox("t1", s);
+        ui.Color c = ctx.color_picker("cp", ui.hex(0x3584E4));
+        assert(c.a == 255);
+        ctx.end_window();
+    }
+    ctx.end();
+
+    // Frame 2: SelectAll + replace text
+    ctx.feed_mouse_button(1, false);
+    ctx.feed_key(ui.KeyCode.SelectAll, false, true);
+    ctx.feed_text("world");
+    ctx.begin(800.0, 600.0, 0.016);
+    if (ctx.begin_window("w", "Win", ui.rect(10, 10, 300, 320), ui.WIN_CLOSABLE)) {
+        s = ctx.textbox("t1", s);
+        ctx.end_window();
+    }
+    ctx.end();
+    assert(s == "world", "expected SelectAll replacement, got " + s);
+
+    ctx.set_window_open("w", false);
+    assert(!ctx.is_window_open("w"));
+}
+
+test "Section 3: layouts, overlays, markdown, canvas, and ANSI terminal" {
+    MockRenderer r = MockRenderer{};
+    ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    term.set_color_enabled(true);
+
+    ui.Terminal tm = ui.create_terminal("$ ");
+    tm.writeln(tui.box(tui.gruvbox_dark(), "Hello ANSI", "Gruvbox"));
+    tm.writeln("\x1b[1;32mOK\x1b[0m \x1b[38;5;208m256\x1b[0m");
+
+    ctx.toast("Saved!", ui.Variant.Success, 2.0);
+    ctx.begin(1000.0, 700.0, 0.016);
+    ctx.begin_menubar();
+    ctx.menu_button("file", "File");
+    ctx.end_menubar();
+
+    if (ctx.begin_window("main", "All Widgets", ui.rect(20, 34, 620, 620))) {
+        ctx.begin_grid(2);
+        ctx.drag_float("Speed", 1.5, 0.1, 0.0, 10.0);
+        ctx.drag_int("Count", 4, 0, 100);
+        ctx.end_grid();
+        ctx.drag_vec3("Pos", 1.0, 2.0, 3.0);
+
+        ctx.begin_table("t", ["Name", "Val"], [120.0, 0.0], 90.0);
+        ctx.table_row("r0", ["Alpha", "10"], true);
+        ctx.table_row("r1", ["Beta", "20"], false);
+        ctx.end_table();
+
+        if (ctx.tree_node("root", "Scene", true)) {
+            ctx.list_item("n1", "Camera", true);
+            ctx.tree_pop();
+        }
+
+        ctx.textarea("notes", "line 1\nline 2", 60.0);
+        ui.Rect cv = ctx.canvas(50.0);
+        assert(cv.w > 10.0 && cv.h == 50.0);
+        ctx.markdown("# Heading\n- bullet item\n> quote\n```\ncode()\n```\n---");
+        ctx.terminal("sh", tm, 140.0);
+        ctx.end_window();
+    }
+
+    if (ctx.begin_modal("m", "Confirm", 300.0, 140.0)) {
+        ctx.text_wrapped("Are you sure you want to continue with this operation?");
+        ctx.end_modal();
+    }
+    ctx.end();
+    assert(r.draws > 80);
+}
