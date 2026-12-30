@@ -95,6 +95,7 @@ doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
 apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
+apps/atlas/    a map of the world to drag and zoom: streets, hills or from space, finding places, pins that stay, walks from GPX files, and what was seen works without a network
 apps/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
 apps/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
@@ -1354,7 +1355,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:encode`](doc/API/data/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/data/compress.md) | LZ4, zlib and gzip |
 | [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
-| [`loki:vector`](doc/API/media/vector.md) | drawings of paths, curves, texts and gradients, sharp at any size, whose parts can be moved and clicked |
+| [`loki:vector`](doc/API/media/vector.md) | drawings of paths, curves, texts and gradients, sharp at any size, whose parts can be moved and clicked. Reads SVG |
 | [`loki:stats`](doc/API/data/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:tokens`](doc/API/data/tokens.md) | a tokenizer for small languages of your own: say what comments, texts and symbols look like |
 | [`loki:uuid`](doc/API/data/uuid.md) | UUIDs, version 4 and 7 |

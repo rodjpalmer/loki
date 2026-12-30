@@ -1,0 +1,251 @@
+// atlas.loki - a map of the world: drag it, zoom with the wheel, find places, set pins, see your walks.
+//
+//   loki apps/atlas                    goes on where you were
+//   loki apps/atlas -- walk.gpx        shows a GPX file; or drop one on the window
+//
+//   Wheel, + -, double click   zoom             Arrows   look around
+//   Right click                a pin there, or takes one away
+//   /                          find a place     L        the next kind of map
+//   Click a pin                its name and place
+//
+// What was seen once is kept and works without a network. The map comes from volunteers: please don't use it
+// to fetch whole regions. If you change this program and give it away, put your own name and address in AGENT.
+
+import "loki:app";
+import "loki:http";
+import "loki:json";
+import "loki:sys";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "std:font";
+import "std:geo";
+import "std:path";
+import "std:slippy";
+
+const string AGENT = "loki-atlas/1.0";
+const int PINS = 0xd6336c;
+const float WIDE = 270;             // the panel
+
+struct Answer { string display_name, lat, lon; string[] boundingbox; }      // of Nominatim
+struct Found { string name; geo.Place at; geo.Place[] corners; }
+struct Mark { string name; geo.Place at; }
+struct Memory { geo.Place at; float zoom; int source; Mark[] pins; }
+
+const slippy.Source[] SOURCES = [slippy.streets(), slippy.outdoors(), slippy.from_space()];
+
+ui.Context ctx = null;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+slippy.View map_view = null;
+MessageQueue finder = null;
+int source = 0;
+string words = "";
+Found[] found = [];
+bool finding = false;
+slippy.Gpx[] walks = [];
+string note = "";
+float note_for = 0;
+
+void say(string s) { note = s; note_for = 4; }
+
+// --- Finding places, in a thread ------------------------------------------------------------
+
+string for_url(string s) {
+    string out = "";
+    for (int b : binary(s)) {
+        bool plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+        out += plain ? string(rune(b)) : format("%{:02X}", b);
+    }
+    return out;
+}
+
+Found[]! read_found(string text) {
+    Found[] all = [];
+    for (Answer a : Answer[](try json.decode(text, type_of(Answer[])))) {
+        Found f = Found{.name = a.display_name, .at = geo.Place{try parse_float(a.lat), try parse_float(a.lon)}};
+        float[] box = [];               // south, north, west, east
+        for (string x : a.boundingbox) box.push(try parse_float(x));
+        if (box.len < 4) return error(.Invalid, "no size for " + a.display_name);
+        f.corners = [geo.Place{box[0], box[2]}, geo.Place{box[1], box[3]}];
+        all.push(f);
+    }
+    return all;
+}
+
+void find_places(MessageQueue q, Any state) {
+    while (true) {
+        Any m = q.recv();
+        if (m == null) return;
+        Found[] got = look_for(string(m)) catch (e) { q.send(e.message); sleep(1000); continue; };
+        q.send(got);
+        sleep(1000);                // they ask for one question a second at most
+    }
+}
+Found[]! look_for(string what) {
+    http.Response r = try http.get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=" + for_url(what), {"User-Agent": AGENT}, 20000);
+    if (r.status != 200) return error(.Failed, format("the server says {} {}", r.status, r.reason));
+    return try read_found(r.text());
+}
+
+// --- What is remembered ---------------------------------------------------------------------
+
+void remember() {
+    Memory m = Memory{.at = map_view.middle(), .zoom = map_view.zoom, .source = source,
+                      .pins = [Mark{p.name, p.at} for p in map_view.pins if p.color == PINS]};
+    app.state.write_text("atlas.json", json.encode_pretty(m)) catch (e) { say(e.message); };
+}
+void! recall() {
+    if (!app.state.exists("atlas.json")) return;
+    Memory m = Memory(try json.decode(try app.state.read_text("atlas.json"), type_of(Memory)));
+    choose(clamp_int(m.source, 0, SOURCES.len - 1));
+    map_view.go(m.at, m.zoom);
+    for (Mark p : m.pins) map_view.pins.push(slippy.Pin{.at = p.at, .name = p.name, .color = PINS});
+}
+int clamp_int(int x, int lo, int hi) { return imax(lo, imin(x, hi)); }
+
+void choose(int n) { source = n; map_view.set_source(SOURCES[n]); }
+
+void! open(string file) {
+    slippy.Gpx g = try slippy.read_gpx(try app.system.read_text(file), 0x1c6dd0);
+    if (g.name == "") g.name = path.base(file);
+    walks.push(g);
+    for (slippy.Track t : g.tracks) map_view.tracks.push(t);
+    for (slippy.Pin p : g.pins) map_view.pins.push(p);
+    map_view.look_at(g.places());
+}
+void put_away(slippy.Gpx g) {
+    map_view.tracks = [t for t in map_view.tracks if !has_track(g, t)];
+    map_view.pins = [p for p in map_view.pins if !has_pin(g, p)];
+    walks = [w for w in walks if w != g];
+}
+bool has_track(slippy.Gpx g, slippy.Track one) { for (slippy.Track t : g.tracks) if (t == one) return true; return false; }
+bool has_pin(slippy.Gpx g, slippy.Pin one) { for (slippy.Pin p : g.pins) if (p == one) return true; return false; }
+float long(slippy.Gpx g) { float all = 0; for (slippy.Track t : g.tracks) all += geo.length(t.way); return all; }
+
+// --- The window -----------------------------------------------------------------------------
+
+void! init() {
+    try window_open("Atlas", 1200, 800);
+    ctx = ui.create(ui_sdl.renderer_2d(font.face(15, font.sans())), ui_themes.modern_painter(), ui_themes.adwaita_light());
+    map_view = slippy.view(SOURCES[0], AGENT);
+    finder = spawn(find_places, null);
+    recall() catch (e) { say("Could not read what was kept: " + e.message); };
+    for (string file : sys.args()) try open(file);
+}
+
+void find() {
+    if (words == "" || finding) return;
+    finding = true;
+    found = [];
+    finder.send(words);
+}
+
+// A pin where there is none
+void right_click() {
+    if (map_view.hovered == null) map_view.pins.push(slippy.Pin{.at = map_view.mouse, .name = "Pin " + string(map_view.pins.len + 1), .color = PINS});
+    else map_view.pins = [p for p in map_view.pins if p != map_view.hovered];
+    remember();
+}
+
+void key(Key k) {
+    float step = 120;
+    switch (k) {
+        case .Equals: map_view.zoom_by(1);
+        case .Minus: map_view.zoom_by(-1);
+        case .Left: map_view.move(-step, 0);
+        case .Right: map_view.move(step, 0);
+        case .Up: map_view.move(0, -step);
+        case .Down: map_view.move(0, step);
+        case .L: choose((source + 1) % SOURCES.len);
+        default: ;
+    }
+}
+
+void area(float x, float y, float w, float h) {
+    ui.Color c = ctx.theme.panel;
+    set_color(int(c.r), int(c.g), int(c.b), 235);
+    fill_rounded_rect(x, y, w, h, 8);
+    ctx.begin_area(ui.rect(x, y, w, h));
+}
+void panel(float h) {
+    float need = 128 + found.len * 30.0 + walks.len * 30 + (finding ? 24 : 0);
+    area(10, 10, WIDE, min(need, h - 60));
+    ctx.row([0.0, 60.0]);
+    words = ctx.textbox("find", words, "Find a place");
+    bool enter = ctx.submitted;
+    if (ctx.button("Find", .Primary) || enter) find();
+    ctx.reset_row();
+    int chosen = ctx.dropdown("map", [s.name for s in SOURCES], source);
+    if (chosen != source) choose(chosen);
+    if (finding) ctx.muted_label("Looking...");
+    int went = -1;
+    for (int i, Found f : found) {
+        if (ctx.list_item(format("found{}", i), f.name, false)) went = i;
+        ctx.tooltip(f.name);
+    }
+    if (went >= 0) { map_view.look_at(found[went].corners); found = []; }
+    for (slippy.Gpx g : walks) if (ctx.button(format("{}: {}   x##{}", g.name, geo.written_length(long(g)), g.name))) { put_away(g); break; }
+    ctx.muted_label(map_view.inside ? geo.written(map_view.mouse) : format("Zoom {:.1f}", map_view.zoom));
+    if (map_view.tiles.problem != "") ctx.colored_label("No connection: " + map_view.tiles.problem, ctx.theme.danger);
+    ctx.end_area();
+}
+
+bool frame(float dt) {
+    float w = window_width();
+    float h = window_height();
+    bool typing = ctx.wants_text_input;
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .FileDropped: open(ev.text) catch (e) { say(path.base(ev.text) + ": " + e.message); };
+            case .KeyDown:
+                if (ev.key == .Escape && !typing && found.len == 0) return false;
+                if (ev.key == .Escape) { found = []; ctx.focus_id = ""; continue; }
+                if (!typing && ev.key == .Slash) { ctx.focus_id = "find"; continue; }
+                if (!typing) key(ev.key);
+            case .MouseDown: if (ev.button == 3 && !ctx.wants_mouse) right_click();
+            default: ;
+        }
+        if (!ctx.wants_mouse) map_view.feed(ev);
+        ui_sdl.feed_event(ctx, ev);
+    }
+    Any answer = finder.try_recv();
+    if (answer != null) {
+        finding = false;
+        if (type_of(answer) == type_of(string)) say("Could not ask: " + string(answer));
+        else {
+            found = Found[](answer);
+            if (found.len == 0) say("Nothing is called that");
+        }
+    }
+
+    map_view.show(0, 0, w, h, dt, ctx.wants_mouse);
+    if (map_view.clicked) { ctx.focus_id = ""; found = []; }
+    if (map_view.clicked_pin != null) say(format("{}: {}", map_view.clicked_pin.name, geo.written(map_view.clicked_pin.at)));
+    ctx.begin(w, h, dt);
+    panel(h);
+    note_for -= dt;
+    if (note_for > 0) {
+        float wide = ctx.measure_text(note) + 32;
+        area((w - wide) / 2, h - 70, wide, 40);
+        ctx.label(note, .Center);
+        ctx.end_area();
+    }
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
+}
+
+void shutdown() {
+    remember();
+    finder.close();
+    map_view.close();
+}
+
+test "what the finder says" {
+    assert(for_url("Köln 1/2") == "K%C3%B6ln%201%2F2");
+    Found[] f = try read_found(`[{"display_name": "Berlin, Germany", "lat": "52.51", "lon": "13.39", "boundingbox": ["52.3", "52.7", "13.0", "13.8"]}]`);
+    assert(f.len == 1 && f[0].name == "Berlin, Germany" && f[0].at.lat == 52.51 && f[0].corners[1].lon == 13.8);
+}

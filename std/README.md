@@ -31,6 +31,8 @@ import t "std:timer";            // reached as t.every(...)
 | `saves`   | settings, high scores and saved games: a `Store` with `load`, `save`, `names`, that survives missing and damaged files; `Scores` |
 | `tween`   | game feel: a `Tween` along a curve, a `Spring`, a `Clock` that stops at hits and slows down, a `Flash` |
 | `font`    | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
+| `geo`     | places on the earth: `distance`, `length` of a way, the map of the web (`spot`, `place`, `tile_at`), `written` |
+| `slippy`  | a map of the world from web tiles, to drag and zoom: `Pin`s, `Track`s, `read_gpx`; a view for a window or `loki:ui` |
 | `sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
 | `procgen` | maps from a seed: `rooms` and corridors, `caves`, `mines`, all of it reachable; `scatter` for props and enemies, `steps`, start and goal; `points` without cells |
 | `nav`     | finding the way on a grid: `route` (A*), a `Flow` for crowds that chase or flee, `Eyes` for what is seen and remembered, `line`, `sees` |

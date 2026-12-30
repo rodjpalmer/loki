@@ -9,6 +9,7 @@
 //     roof.fill = 0xaa3333; roof.stroke = 0x402020; roof.width = 3;
 //     texture.Image i = s.image(800, 600);         // for sdl:textures, or a file
 //     vector.Node hit = s.pick(85, 62);            // sun
+//     vector.Scene t = try vector.load_svg(text);  // the same from an SVG file
 //
 // x goes to the right and y down, angles are in degrees and clockwise, colours are 0xRRGGBB.
 // It draws without a window.
@@ -314,6 +315,7 @@ class Scene {
     float w, h;                 // what is to be seen of it: 0, 0 to w, h
     int background;             // 0xRRGGBB, or NONE
     Node root;
+    string[] skipped;           // by load_svg: what the file has, but this can't do
     texture.Image _last;
     int _mark;
 
@@ -430,8 +432,512 @@ float[] joined(float[] a, float[] b, float x, float y) {
     return out;
 }
 
+// --- SVG ------------------------------------------------------------------------------------
+
+// The tree of an SVG text: nodes with the ids of the file, to change like any others. `letters` draw its texts, as
+// font.letters() does; without them they are left out. What it can't do is listed in Scene.skipped.
+Scene! load_svg(string text, Letters letters = null) {
+    Svg svg = Svg{.letters = letters, .ids = {}, .rules = [], .skipped = []};
+    Tag top = try svg.read(text);
+    if (top == null || top.name != "svg") return error(.Invalid, "svg: this has no <svg>");
+    float[] view = numbers(top.get("viewBox"));
+    float w = svg.length(top.get("width"), 0, view.len == 4 ? view[2] : 300);
+    float h = svg.length(top.get("height"), 0, view.len == 4 ? view[3] : 150);
+    if (view.len != 4 || view[2] <= 0 || view[3] <= 0) view = [0.0, 0, w, h];
+    Scene s = scene(view[2], view[3]);
+    s.root.x = -view[0];
+    s.root.y = -view[1];
+    Tag all = Tag{.name = "g", .a = top.a, .children = top.children};
+    try svg.group(all, s.root, svg.style(all, Style{.color = 0, .fill = "black", .stroke = "none", .fill_alpha = 1, .stroke_alpha = 1, .width = 1, .miter = 4, .size = 16}), 0);
+    s.skipped = svg.skipped;
+    return s;
+}
+
+// 0xRRGGBB from "#fa0", "#ffaa00", "rgb(255, 170, 0)", "hsl(40, 100%, 50%)" or "orange". NONE for anything else
+int color(string s) { return color_alpha(s).color; }
+
+struct Paint { int color; float alpha; }
+
+Paint color_alpha(string s) {
+    s = lower(trimmed(s));
+    if (s like "#*") {
+        int[] d = [];
+        for (rune r : s[1:]) { d.push(hex_digit(int(r))); if (d[d.len - 1] < 0) return Paint{NONE, 1}; }
+        if (d.len == 3 || d.len == 4) return Paint{(d[0] * 17 << 16) | (d[1] * 17 << 8) | d[2] * 17, d.len == 4 ? d[3] / 15.0 : 1.0};
+        if (d.len == 6 || d.len == 8) return Paint{(d[0] << 20) | (d[1] << 16) | (d[2] << 12) | (d[3] << 8) | (d[4] << 4) | d[5], d.len == 8 ? (d[6] * 16 + d[7]) / 255.0 : 1.0};
+        return Paint{NONE, 1};
+    }
+    if (s like "rgb*(*" || s like "hsl*(*") {
+        float[] n = numbers(s);
+        if (n.len < 3) return Paint{NONE, 1};
+        float alpha = n.len > 3 ? clamp(n[3] / (s like "*%)" && n[3] > 1 ? 100.0 : 1.0), 0, 1) : 1.0;
+        if (s like "rgb*") {
+            float k = s like "*%*%*%*" ? 100.0 : 255.0;
+            return Paint{(byte_of(n[0] * 255 / k) << 16) | (byte_of(n[1] * 255 / k) << 8) | byte_of(n[2] * 255 / k), alpha};
+        }
+        float sat = clamp(n[1] / 100, 0, 1);
+        float light = clamp(n[2] / 100, 0, 1);
+        int out = 0;
+        for (float turn : [0.0, 8, 4]) {
+            float k = wrap(turn + n[0] / 30, 0, 12);
+            out = (out << 8) | byte_of(255 * (light - sat * min(light, 1 - light) * max(-1, min(min(k - 3, 9 - k), 1))));
+        }
+        return Paint{out, alpha};
+    }
+    if (NAMES.len == 0) {
+        string left = COLORS;
+        while (left != "") {
+            int at = str_find(left, " ");
+            string name = left[:at];
+            NAMES[name] = left[at + 1:at + 7];
+            left = left.len > at + 8 ? left[at + 8:] : "";
+        }
+    }
+    return NAMES.has(s) ? color_alpha("#" + NAMES[s]) : Paint{NONE, 1};
+}
+int byte_of(float x) { return int(clamp(round(x), 0, 255)); }
+int hex_digit(int c) { return c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : -1; }
+
+string trimmed(string s) {
+    int a = 0;
+    int b = s.len;
+    while (a < b && int(s[a]) <= 32) a++;
+    while (b > a && int(s[b - 1]) <= 32) b--;
+    return s[a:b];
+}
+
+map[string]string NAMES = {};
+string COLORS = "aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32 ";
+
+class Tag {
+    string name;
+    map[string]string a;        // attributes, and what CSS says on top
+    Tag[] children;             // a "=" is text
+    string text;
+
+    string get(string key) { return a.has(key) ? a[key] : ""; }
+}
+
+// What a group hands down
+struct Style {
+    int color;
+    string fill, stroke;
+    float fill_alpha, stroke_alpha;
+    float width, miter, dash_offset;
+    Cap cap;
+    Join join;
+    string dash;
+    bool even_odd, invisible;
+    float size;
+    Align align;
+}
+
+struct Rule { string tag, id, kind; string says; }
+
+class Svg {
+    Letters letters;
+    map[string]Tag ids;
+    Rule[] rules;
+    string[] skipped;
+    int made;
+
+    void skip(string what) { for (string s : skipped) if (s == what) return; skipped.push(what); }
+
+    // Reading ----------------------------------------------------------------------
+
+    Tag! read(string text) {
+        string[] all = read_xml(text) catch (e) { return error(.Invalid, "svg: " + e.message); };
+        Tag top = null;
+        Tag[] open = [];
+        int i = 0;
+        while (i < all.len) {
+            string s = all[i];
+            i++;
+            if (s == "/") { open.pop(); continue; }
+            if (s like "=*") {
+                if (open.len > 0) open[open.len - 1].children.push(Tag{.name = "=", .a = {}, .text = s[1:]});
+                continue;
+            }
+            Tag t = Tag{.name = s[1:], .a = {}};
+            while (i < all.len && all[i] like "@*") { t.a[all[i][1:]] = all[i + 1]; i += 2; }
+            if (t.get("id") != "" && !ids.has(t.get("id"))) ids[t.get("id")] = t;
+            if (open.len > 0) open[open.len - 1].children.push(t);
+            else if (top == null) top = t;
+            open.push(t);
+        }
+        if (top != null) { find_rules(top); dress(top); }
+        return top;
+    }
+    void find_rules(Tag t) {
+        for (Tag c : t.children) {
+            if (c.name != "style") { find_rules(c); continue; }
+            string css = "";
+            for (Tag part : c.children) css += part.text;
+            while (str_find(css, "/*") >= 0) {
+                int from = str_find(css, "/*");
+                int to = str_find(css[from:], "*/");
+                css = css[:from] + (to < 0 ? "" : css[from + to + 2:]);
+            }
+            while (str_find(css, "{") >= 0) {
+                int open = str_find(css, "{");
+                int end = str_find(css[open:], "}");
+                if (end < 0) break;
+                string says = css[open + 1:open + end];
+                for (string one : parts(css[:open], ",")) add_rule(one, says);
+                css = css[open + end + 1:];
+            }
+        }
+    }
+    // "path", ".cls-1", "#sun", "path.cls-1"
+    void add_rule(string s, string says) {
+        for (string sign : [" ", ">", ":", "[", "@", "+", "*"]) if (str_find(s, sign) >= 0) { skip("CSS " + s); return; }
+        int dot = str_find(s, ".");
+        int sharp = str_find(s, "#");
+        int end = dot >= 0 && sharp >= 0 ? imin(dot, sharp) : dot >= 0 ? dot : sharp >= 0 ? sharp : s.len;
+        rules.push(Rule{.tag = s[:end], .kind = dot >= 0 ? s[dot + 1:sharp > dot ? sharp : s.len] : "", .id = sharp >= 0 ? s[sharp + 1:dot > sharp ? dot : s.len] : "", .says = says});
+    }
+    void dress(Tag t) {
+        string[] kinds = parts(t.get("class"), " ");
+        for (int round : 0..3) for (Rule r : rules) {
+            // the more exact a rule, the later it goes
+            if ((r.id != "" ? 2 : r.kind != "" ? 1 : 0) != round) continue;
+            if ((r.tag != "" && r.tag != t.name) || (r.id != "" && r.id != t.get("id"))) continue;
+            bool fits = r.kind == "";
+            for (string k : kinds) if (k == r.kind) fits = true;
+            if (fits) say(t, r.says);
+        }
+        if (t.get("style") != "") say(t, t.get("style"));
+        for (Tag c : t.children) dress(c);
+    }
+    void say(Tag t, string css) {
+        for (string one : parts(css, ";")) {
+            int at = str_find(one, ":");
+            if (at < 0) continue;
+            string value = trimmed(one[at + 1:]);
+            int loud = str_find(value, "!important");
+            t.a[trimmed(one[:at])] = loud >= 0 ? trimmed(value[:loud]) : value;
+        }
+    }
+
+    // Numbers ----------------------------------------------------------------------
+
+    // `whole`: what 100% is
+    float length(string s, float whole, float otherwise, float size = 16) {
+        float[] n = numbers(s);
+        if (n.len == 0) return otherwise;
+        s = trimmed(s);
+        if (s like "*%") return whole > 0 ? n[0] * whole / 100 : otherwise;
+        if (s like "*pt") return n[0] * 4 / 3;
+        if (s like "*pc") return n[0] * 16;
+        if (s like "*mm") return n[0] * 96 / 25.4;
+        if (s like "*cm") return n[0] * 96 / 2.54;
+        if (s like "*in") return n[0] * 96;
+        if (s like "*em") return n[0] * size;
+        return n[0];
+    }
+    float number(Tag t, string key, float otherwise = 0) { return length(t.get(key), 0, otherwise); }
+    Matrix matrix(string s) {
+        Matrix m = identity();
+        while (str_find(s, "(") >= 0) {
+            int open = str_find(s, "(");
+            int end = str_find(s, ")");
+            if (end < open) break;
+            string name = trimmed(s[:open]);
+            while (name like ",*") name = trimmed(name[1:]);
+            float[] n = numbers(s[open + 1:end]);
+            s = s[end + 1:];
+            if (n.len == 0) continue;
+            float second = n.len > 1 ? n[1] : 0.0;
+            switch (name) {
+                case "translate": m = m.mul(moved(n[0], second));
+                case "scale": m = m.mul(scaled(n[0], n.len > 1 ? second : n[0]));
+                case "rotate":
+                    if (n.len > 2) m = m.mul(moved(n[1], n[2])).mul(rotated(n[0])).mul(moved(-n[1], -n[2]));
+                    else m = m.mul(rotated(n[0]));
+                case "skewX": m = m.mul(skewed(n[0]));
+                case "skewY": m = m.mul(skewed(0, n[0]));
+                case "matrix": if (n.len > 5) m = m.mul(Matrix{n[0], n[1], n[2], n[3], n[4], n[5]});
+            }
+        }
+        return m;
+    }
+
+    // Looks ------------------------------------------------------------------------
+
+    Style style(Tag t, Style s) {
+        for (string key, string value : t.a) {
+            if (value == "inherit") continue;
+            switch (key) {
+                case "color": { int c = color(value); if (c != NONE) s = s with { color = c }; }
+                case "fill": s = s with { fill = value };
+                case "stroke": s = s with { stroke = value };
+                case "fill-opacity": s = s with { fill_alpha = part_of(value) };
+                case "stroke-opacity": s = s with { stroke_alpha = part_of(value) };
+                case "stroke-width": s = s with { width = length(value, 0, 1, s.size) };
+                case "stroke-miterlimit": s = s with { miter = length(value, 0, 4) };
+                case "stroke-dasharray": s = s with { dash = value };
+                case "stroke-dashoffset": s = s with { dash_offset = length(value, 0, 0) };
+                case "stroke-linecap": s = s with { cap = value == "round" ? Cap.Round : value == "square" ? Cap.Square : Cap.Butt };
+                case "stroke-linejoin": s = s with { join = value == "round" ? Join.Round : value == "bevel" ? Join.Bevel : Join.Miter };
+                case "fill-rule": s = s with { even_odd = value == "evenodd" };
+                case "visibility": s = s with { invisible = value != "visible" };
+                case "font-size": s = s with { size = length(value, s.size, s.size, s.size) };
+                case "text-anchor": s = s with { align = value == "middle" ? Align.Middle : value == "end" ? Align.Right : Align.Left };
+                case "filter", "mask", "marker-start", "marker-mid", "marker-end", "mix-blend-mode": if (value != "none" && value != "normal") skip(key);
+            }
+        }
+        return s;
+    }
+    float part_of(string s) {
+        float[] n = numbers(s);
+        return n.len == 0 ? 1.0 : clamp(s like "*%" ? n[0] / 100 : n[0], 0, 1);
+    }
+
+    // What fill="..." means for a node: a colour, a gradient or nothing
+    void paint(Node n, Style s) {
+        Paint f = plain(s.fill, s);
+        n.fill = f.color;
+        n.fill_alpha = f.alpha * s.fill_alpha;
+        n.fill_gradient = gradient(s.fill);
+        n.even_odd = s.even_odd;
+        Paint l = plain(s.stroke, s);
+        n.stroke = l.color;
+        n.stroke_alpha = l.alpha * s.stroke_alpha;
+        n.stroke_gradient = gradient(s.stroke);
+        n.width = s.width;
+        n.cap = s.cap; n.join = s.join; n.miter = s.miter;
+        n.dash = s.dash == "" || s.dash == "none" ? [] : numbers(s.dash);
+        n.dash_offset = s.dash_offset;
+    }
+    Paint plain(string s, Style style) {
+        s = trimmed(s);
+        if (s == "none" || s == "transparent") return Paint{NONE, 1};
+        if (lower(s) == "currentcolor") return Paint{style.color, 1};
+        if (s like "url(*") {
+            int end = str_find(s, ")");
+            string after = end < 0 ? "" : trimmed(s[end + 1:]);
+            return after == "" ? Paint{NONE, 1} : plain(after, style);
+        }
+        return color_alpha(s);
+    }
+    Tag linked(string s) {
+        int at = str_find(s, "#");
+        if (at < 0) return null;
+        string id = s[at + 1:];
+        for (string end : [")", "\"", "'"]) if (str_find(id, end) >= 0) id = id[:str_find(id, end)];
+        return ids.has(trimmed(id)) ? ids[trimmed(id)] : null;
+    }
+    Gradient gradient(string s) {
+        if (!(trimmed(s) like "url(*")) return null;
+        Tag t = linked(s);
+        if (t == null) return null;
+        if (t.name != "linearGradient" && t.name != "radialGradient") { skip("<" + t.name + ">"); return null; }
+        // One may take over from another what it doesn't say itself
+        map[string]string a = {};
+        Tag[] stops = [];
+        Tag from = t;
+        for (int i = 0; i < 10 && from != null; i++) {
+            for (string k, string v : from.a) if (!a.has(k)) a[k] = v;
+            if (stops.len == 0) stops = [c for c in from.children if c.name == "stop"];
+            from = from.get("href") == "" ? null : linked(from.get("href"));
+        }
+        if (stops.len == 0) return null;
+        Tag all = Tag{.a = a};
+        Gradient g = Gradient{.radial = t.name == "radialGradient", .absolute = all.get("gradientUnits") == "userSpaceOnUse", .colors = [], .alphas = [], .places = []};
+        float whole = 1;
+        if (g.radial) {
+            g.x1 = length(all.get("cx"), whole, 0.5); g.y1 = length(all.get("cy"), whole, 0.5);
+            g.radius = length(all.get("r"), whole, 0.5);
+            g.x2 = length(all.get("fx"), whole, g.x1); g.y2 = length(all.get("fy"), whole, g.y1);
+        } else {
+            g.x1 = length(all.get("x1"), whole, 0); g.y1 = length(all.get("y1"), whole, 0);
+            g.x2 = length(all.get("x2"), whole, 1); g.y2 = length(all.get("y2"), whole, 0);
+        }
+        string spread = all.get("spreadMethod");
+        g.spread = spread == "reflect" ? Spread.Reflect : spread == "repeat" ? Spread.Repeat : Spread.Pad;
+        g.matrix = matrix(all.get("gradientTransform"));
+        float place = 0;
+        for (Tag stop : stops) {
+            place = max(place, part_of(stop.get("offset") == "" ? "0" : stop.get("offset")));
+            string said = stop.get("stop-color");
+            Paint c = lower(said) == "currentcolor" ? Paint{0, 1} : color_alpha(said == "" ? "black" : said);
+            g.places.push(place);
+            g.colors.push(c.color == NONE ? 0 : c.color);
+            g.alphas.push(c.alpha * (stop.get("stop-opacity") == "" ? 1.0 : part_of(stop.get("stop-opacity"))));
+        }
+        return g;
+    }
+
+    // Shapes -----------------------------------------------------------------------
+
+    // The steps of a shape at its place, or null if it isn't one
+    Path outline(Tag t) {
+        Path p = Path{.data = []};
+        switch (t.name) {
+            case "path": {
+                // As far as it is right
+                string d = t.get("d");
+                p.data = read_path(d) catch (e) { skip("a broken " + e.message); return p; };
+            }
+            case "rect": {
+                float rx = number(t, "rx", -1);
+                float ry = number(t, "ry", -1);
+                if (rx < 0) rx = max(ry, 0);
+                if (ry < 0) ry = rx;
+                p.data = [5.0, number(t, "x"), number(t, "y"), number(t, "width"), number(t, "height"), rx, ry];
+            }
+            case "circle": p.circle(number(t, "cx"), number(t, "cy"), number(t, "r"));
+            case "ellipse": p.ellipse(number(t, "cx"), number(t, "cy"), number(t, "rx"), number(t, "ry"));
+            case "line": p.lines([number(t, "x1"), number(t, "y1"), number(t, "x2"), number(t, "y2")]);
+            case "polyline": p.lines(numbers(t.get("points")));
+            case "polygon": p.lines(numbers(t.get("points")), true);
+            default: return null;
+        }
+        return p;
+    }
+
+    Path clip(string s) {
+        Tag t = linked(s);
+        if (t == null || t.name != "clipPath") return null;
+        if (t.get("clipPathUnits") == "objectBoundingBox") { skip("clipPathUnits"); return null; }
+        Path all = Path{.data = []};
+        Matrix outer = matrix(t.get("transform"));
+        for (Tag c : t.children) {
+            Matrix m = outer.mul(matrix(c.get("transform")));
+            Tag shape = c;
+            if (c.name == "use") {
+                shape = linked(c.get("href"));
+                if (shape == null) continue;
+                m = m.mul(moved(number(c, "x"), number(c, "y"))).mul(matrix(shape.get("transform")));
+            }
+            Path p = outline(shape);
+            if (p == null) continue;
+            all._more(m == identity() ? p.data : bent(p.data, [m.a, m.b, m.c, m.d, m.e, m.f]));
+        }
+        return all;
+    }
+
+    void! node(Tag t, Node into, Style s, int depth) {
+        if (t.get("display") == "none") return;
+        if (depth > 60) return error(.Invalid, "svg: <use> goes round in circles");
+        made++;
+        if (made > 500000) return error(.Invalid, "svg: too many shapes");
+        s = style(t, s);
+        Matrix m = matrix(t.get("transform"));
+        Node n = null;
+        switch (t.name) {
+            case "g", "a", "svg", "switch", "symbol", "use": {
+                n = into.group();
+                if (t.name == "use") {
+                    Tag of = linked(t.get("href"));
+                    if (of == null) { n.remove(); return; }
+                    m = m.mul(moved(number(t, "x"), number(t, "y")));
+                    if (of.name == "symbol" && of.get("viewBox") != "") m = m.mul(fitted(of, number(t, "width"), number(t, "height")));
+                    place(n, m);
+                    try node(of, n, s, depth + 1);
+                } else {
+                    if (t.name == "svg") {
+                        m = m.mul(moved(number(t, "x"), number(t, "y"))).mul(fitted(t, number(t, "width"), number(t, "height")));
+                    }
+                    place(n, m);
+                    try group(t, n, s, depth);
+                }
+            }
+            case "text": n = lettered(t, into, s, m);
+            case "=", "defs", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "clipPath", "namedview", "script", "stop": return;
+            default: {
+                Path p = outline(t);
+                if (p == null) { skip("<" + t.name + ">"); return; }
+                // A rect or circle stays one if nothing needs its own coordinates
+                bool simple = t.get("transform") == "" && t.get("clip-path") == "" && !(s.fill like "*url(*") && !(s.stroke like "*url(*");
+                if (simple && t.name == "rect" && p.data[5] == p.data[6]) n = into.rect(p.data[1], p.data[2], p.data[3], p.data[4], p.data[5]);
+                else if (simple && t.name == "circle") n = into.circle(p.data[1], p.data[2], p.data[3]);
+                else if (simple && t.name == "ellipse") n = into.ellipse(p.data[1], p.data[2], p.data[3] * 2, p.data[4] * 2);
+                else { n = into.shape_of(p); place(n, m); }
+                paint(n, s);
+                if (t.name == "line") n.fill = NONE;
+                n.hidden = s.invisible;
+            }
+        }
+        if (n == null) return;
+        n.id = t.get("id");
+        if (t.get("opacity") != "") n.opacity = part_of(t.get("opacity"));
+        if (t.get("clip-path") like "url(*") n.clip = clip(t.get("clip-path"));
+    }
+    void! group(Tag t, Node into, Style s, int depth) { for (Tag c : t.children) try node(c, into, s, depth + 1); }
+
+    // Only moved: then x and y say so, which is easier to go on with
+    void place(Node n, Matrix m) {
+        if (m == moved(m.e, m.f)) { n.x = m.e; n.y = m.f; }
+        else n.matrix = m;
+    }
+    Matrix fitted(Tag t, float w, float h) {
+        float[] v = numbers(t.get("viewBox"));
+        if (v.len != 4 || v[2] <= 0 || v[3] <= 0) return identity();
+        if (w <= 0) w = number(t, "width", v[2]);
+        if (h <= 0) h = number(t, "height", v[3]);
+        float k = min(w / v[2], h / v[3]);
+        return moved((w - v[2] * k) / 2, (h - v[3] * k) / 2).mul(scaled(k, k)).mul(moved(-v[0], -v[1]));
+    }
+
+    // In SVG x, y is on the line that letters stand on
+    Node lettered(Tag t, Node into, Style s, Matrix m) {
+        if (letters == null) { skip("<text>, as there are no letters"); return null; }
+        Node all = into.group();
+        place(all, m);
+        float[] xs = numbers(t.get("x"));
+        float[] ys = numbers(t.get("y"));
+        write(t, all, s, Point{(xs.len > 0 ? xs[0] : 0.0) + number(t, "dx"), (ys.len > 0 ? ys[0] : 0.0) + number(t, "dy")});
+        return all;
+    }
+    // Gives where the next letter goes
+    Point write(Tag t, Node into, Style s, Point at) {
+        for (Tag c : t.children) {
+            if (c.name == "=") {
+                string words = one_line(c.text);
+                if (words == "") continue;
+                float line = letters.line_height(s.size);
+                Node n = into.text(words, at.x, at.y - (line + s.size * 0.7) / 2, s.size, letters, s.align);
+                paint(n, s);
+                n.hidden = s.invisible;
+                if (s.align == .Left) at = Point{at.x + letters.width(words + " ", s.size), at.y};
+            } else if (c.name == "tspan" || c.name == "a") {
+                if (c.get("display") == "none") continue;
+                Style own = style(c, s);
+                float[] xs = numbers(c.get("x"));
+                float[] ys = numbers(c.get("y"));
+                Point from = Point{(xs.len > 0 ? xs[0] : at.x) + length(c.get("dx"), 0, 0, own.size), (ys.len > 0 ? ys[0] : at.y) + length(c.get("dy"), 0, 0, own.size)};
+                at = write(c, into, own, from);
+            } else skip("<" + c.name + ">");
+        }
+        return at;
+    }
+}
+
+string one_line(string s) {
+    string out = "";
+    for (string word : parts(s, " ")) out += (out == "" ? "" : " ") + word;
+    return out;
+}
+// Cut at each `by`, and at new lines, without spaces around and empty ones
+string[] parts(string s, string by) {
+    string[] out = [];
+    string now = "";
+    int from = 0;
+    for (int i = 0; i <= s.len; i++) {
+        if (i < s.len && s[i:i + 1] != by && !(by == " " && int(s[i]) <= 32)) continue;
+        now = trimmed(s[from:i]);
+        if (now != "") out.push(now);
+        from = i + 1;
+    }
+    return out;
+}
+
 extern binary draw(int w, int h, int background, float[][] rows, float[][] lists, binary[] pictures);
 extern int hit(float[][] rows, float[][] lists, float x, float y, float slack);
 extern float[] box(float[][] rows, float[][] lists);
 extern int mark(float[][] size, float[][] rows, float[][] lists, binary[] pictures);
 extern float[]! read_path(string d);
+extern float[] numbers(string s);
+extern float[] bent(float[] path, float[] matrix);
+extern string[]! read_xml(string s);

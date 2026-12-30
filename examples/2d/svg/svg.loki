@@ -1,0 +1,78 @@
+// Looks at SVG files: wheel to zoom, drag to look around, click a shape to see its name.
+//
+//     loki examples/2d/svg drawing.svg        or drop a file on the window
+//
+// The file becomes a tree of loki:vector, so a program can also find its parts and change them:
+// here the sails turn.
+import "loki:app";
+import "loki:sys";
+import "loki:vector";
+import "std:font";
+import "std:vector_ui";
+
+const string MILL = `<svg viewBox="0 0 200 160">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#5a9bd5"/><stop offset="1" stop-color="#fdebc8"/></linearGradient>
+    <path id="sail" d="M-2 0 L-4 -48 H10 L2 0 z M-1 -14 H7 M-2 -26 H8 M-3 -38 H9"/>
+  </defs>
+  <style>.wood { fill: #f4e8d0; stroke: #5b3a1e; stroke-width: 1.5; stroke-linejoin: round }</style>
+  <rect width="200" height="160" fill="url(#sky)"/>
+  <path id="meadow" d="M0 125 Q60 105 120 122 T200 115 V160 H0z" fill="yellowgreen"/>
+  <g id="mill" transform="translate(100 60)">
+    <path class="wood" d="M-16 0 L-24 70 H24 L16 0z" style="fill: #c98b5b"/>
+    <path class="wood" d="M-18 1 A18 16 0 0 1 18 1z" style="fill: firebrick"/>
+    <rect class="wood" x="-6" y="48" width="12" height="22" rx="6" style="fill: #5b3a1e"/>
+    <g id="sails" transform="translate(0 -4)">
+      <use href="#sail" class="wood"/><use href="#sail" class="wood" transform="rotate(90)"/>
+      <use href="#sail" class="wood" transform="rotate(180)"/><use href="#sail" class="wood" transform="rotate(270)"/>
+      <circle class="wood" r="3"/>
+    </g>
+  </g>
+  <text x="100" y="152" font-size="10" text-anchor="middle" fill="#2f4f1f">drop an SVG file here</text>
+</svg>`;
+
+vector_ui.View view;
+vector.Node sails;
+string status = "";
+
+void! open(string text) {
+    vector.Scene s = try vector.load_svg(text, font.letters());
+    if (s.root.children.len == 0) return error(.Invalid, "there is nothing in it");
+    s.background = 0xffffff;
+    if (view != null) view.free();
+    view = vector_ui.view(s);
+    sails = s.find("sails");
+    status = "";
+    for (string what : s.skipped) status += (status == "" ? "left out: " : ", ") + what;
+}
+
+void! init() {
+    string[] args = sys.args();
+    try open(args.len > 0 ? try app.system.read_text(args[0]) : MILL);
+    try window_open("SVG", 1000, 800);
+}
+
+bool frame(float dt) {
+    Event e = {};
+    while (poll_event(e)) {
+        if (e.type == .Quit || (e.type == .KeyDown && e.key == .Escape)) return false;
+        if (e.type == .KeyDown && e.key == .Home) view.reset();
+        if (e.type == .FileDropped) load(e.text) catch (x) { status = x.message; };
+        view.feed(e);
+    }
+    if (sails != null) sails.angle += 40 * dt;
+
+    set_color(255, 255, 255, 255);
+    clear();
+    view.show(0, 0, window_width(), window_height());
+    if (view.clicked != null) status = view.clicked.id == "" ? "a shape without a name" : view.clicked.id;
+    builtin_font().draw(status, 12, window_height() - 24, 0x404040, 1, 1.5);
+    present();
+    return true;
+}
+void! load(string path) { try open(try app.system.read_text(path)); }
+
+test "the mill" {
+    try open(MILL);
+    assert(status == "" && sails.children.len == 5 && view.scene.pick(100, 110).parent.id == "mill");
+}

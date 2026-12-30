@@ -1064,6 +1064,48 @@ register_vector :: proc(vm: ^VM) {
 		return val_int(transmute(i64)h)
 	})
 
+	// All numbers in a text, whatever is between them
+	vm_bind(vm, "vector.numbers", proc(vm: ^VM, a: []Value) -> Value {
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+		s := str_view(a[0])
+		items := make([dynamic]Value, context.temp_allocator)
+		for i := 0; i < len(s); {
+			if x, ok := vector_number(s, &i); ok do append(&items, val_float(x)); else do i += 1
+		}
+		return vm_new_slice(vm, "float", items[:])
+	})
+
+	// A path as straight lines, after a matrix
+	vm_bind(vm, "vector.bent", proc(vm: ^VM, a: []Value) -> Value {
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+		path, n := floats(a[0]), floats(a[1])
+		if len(n) != 6 do return vm_new_slice(vm, "float", nil)
+		rough := flatten(path, 1e30)
+		lo, hi := box_of(&rough)
+		l := flatten(path, max(hi.x - lo.x, hi.y - lo.y, 1e-6) / 5000)
+		m := Matrix{n[0], n[1], n[2], n[3], n[4], n[5]}
+		items := make([dynamic]Value, 0, len(l.points) * 3 + len(l.lines), context.temp_allocator)
+		for line in l.lines {
+			for q, i in l.points[line.first:][:line.count] {
+				p := apply(m, q)
+				append(&items, val_float(0 if i == 0 else 1), val_float(p.x), val_float(p.y))
+			}
+			if line.closed do append(&items, val_float(4))
+		}
+		return vm_new_slice(vm, "float", items[:])
+	})
+
+	// An XML text in pieces: "<name" begins a tag, then "@name" and its value for each attribute, "=..." is
+	// text and "/" ends the tag. Namespaces are cut off.
+	vm_bind(vm, "vector.read_xml", proc(vm: ^VM, a: []Value) -> Value {
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+		out, err := vector_read_xml(str_view(a[0]))
+		if err != "" do return vm_fail(vm, .Invalid, "%s", err)
+		items := make([]Value, len(out), context.temp_allocator)
+		for x, i in out do items[i] = vm_string(vm, x)
+		return vm_new_slice(vm, "string", items)
+	})
+
 	vm_bind(vm, "vector.read_path", proc(vm: ^VM, a: []Value) -> Value {
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 		out, err := vector_read_path(str_view(a[0]))
@@ -1079,40 +1121,11 @@ register_vector :: proc(vm: ^VM) {
 vector_read_path :: proc(s: string) -> (out: [dynamic]f64, err: string) {
 	out = make([dynamic]f64, 0, len(s) / 2, context.temp_allocator)
 	i := 0
-	skip :: proc(s: string, i: ^int) {
-		for i^ < len(s) && (strings.is_space(rune(s[i^])) || s[i^] == ',') do i^ += 1
-	}
-	// "1.5.5" is two numbers, and so is "1-2"
-	number :: proc(s: string, i: ^int) -> (x: f64, ok: bool) {
-		skip(s, i)
-		from := i^
-		at := from
-		digits :: proc(s: string, at: ^int) -> bool {
-			was := at^
-			for at^ < len(s) && s[at^] >= '0' && s[at^] <= '9' do at^ += 1
-			return at^ > was
-		}
-		if at < len(s) && (s[at] == '-' || s[at] == '+') do at += 1
-		some := digits(s, &at)
-		if at < len(s) && s[at] == '.' {
-			at += 1
-			some = digits(s, &at) || some
-		}
-		if !some do return
-		if at < len(s) && (s[at] == 'e' || s[at] == 'E') {
-			end := at + 1
-			if end < len(s) && (s[end] == '-' || s[end] == '+') do end += 1
-			if digits(s, &end) do at = end
-		}
-		i^ = at
-		return strconv.parse_f64(strings.trim_prefix(s[from:at], "+"))
-	}
-
 	at, start, control: Point
 	last: u8 // the step before, for S and T
 	command: u8
 	for {
-		skip(s, &i)
+		vector_skip(s, &i)
 		if i >= len(s) do break
 		where_ := i
 		again := false
@@ -1139,14 +1152,14 @@ vector_read_path :: proc(s: string) -> (out: [dynamic]f64, err: string) {
 		n: [7]f64
 		for k in 0 ..< count {
 			if kind == 'a' && (k == 3 || k == 4) { // flags need nothing between them
-				skip(s, &i)
+				vector_skip(s, &i)
 				if i >= len(s) || s[i] != '0' && s[i] != '1' do return out, fmt.tprintf("path: a 0 or 1 should be at %d", i + 1)
 				n[k] = f64(s[i] - '0')
 				i += 1
 				continue
 			}
 			ok: bool
-			if n[k], ok = number(s, &i); !ok do return out, fmt.tprintf("path: a number should be at %d", i + 1)
+			if n[k], ok = vector_number(s, &i); !ok do return out, fmt.tprintf("path: a number should be at %d", i + 1)
 		}
 		base := at if command >= 'a' else Point{}
 		switch kind {
@@ -1196,5 +1209,173 @@ vector_read_path :: proc(s: string) -> (out: [dynamic]f64, err: string) {
 		}
 		last = kind
 	}
+	return
+}
+
+@(private="file")
+vector_skip :: proc(s: string, i: ^int) {
+	for i^ < len(s) && (strings.is_space(rune(s[i^])) || s[i^] == ',') do i^ += 1
+}
+
+// "1.5.5" is two numbers, and so is "1-2"
+@(private="file")
+vector_number :: proc(s: string, i: ^int) -> (x: f64, ok: bool) {
+	vector_skip(s, i)
+	from := i^
+	at := from
+	digits :: proc(s: string, at: ^int) -> bool {
+		was := at^
+		for at^ < len(s) && s[at^] >= '0' && s[at^] <= '9' do at^ += 1
+		return at^ > was
+	}
+	if at < len(s) && (s[at] == '-' || s[at] == '+') do at += 1
+	some := digits(s, &at)
+	if at < len(s) && s[at] == '.' {
+		at += 1
+		some = digits(s, &at) || some
+	}
+	if !some do return
+	if at < len(s) && (s[at] == 'e' || s[at] == 'E') {
+		end := at + 1
+		if end < len(s) && (s[end] == '-' || s[end] == '+') do end += 1
+		if digits(s, &end) do at = end
+	}
+	i^ = at
+	return strconv.parse_f64(strings.trim_prefix(s[from:at], "+"))
+}
+
+@(private="file")
+vector_read_xml :: proc(s: string) -> (out: [dynamic]string, err: string) {
+	out = make([dynamic]string, 0, 256, context.temp_allocator)
+	named := make(map[string]string, 8, context.temp_allocator) // <!ENTITY name "text">
+	plain :: proc(s: string, named: map[string]string) -> string {
+		if strings.index_byte(s, '&') < 0 do return s
+		b := strings.builder_make(context.temp_allocator)
+		for i := 0; i < len(s); {
+			end := strings.index_byte(s[i:], ';')
+			if s[i] != '&' || end < 0 || end > 40 {
+				strings.write_byte(&b, s[i])
+				i += 1
+				continue
+			}
+			name := s[i + 1:i + end]
+			switch name {
+			case "amp":  strings.write_byte(&b, '&')
+			case "lt":   strings.write_byte(&b, '<')
+			case "gt":   strings.write_byte(&b, '>')
+			case "quot": strings.write_byte(&b, '"')
+			case "apos": strings.write_byte(&b, '\'')
+			case:
+				if strings.has_prefix(name, "#") {
+					digits, base := name[1:], 10
+					if len(name) > 2 && name[1] | 32 == 'x' do digits, base = name[2:], 16
+					code, ok := strconv.parse_int(digits, base)
+					if ok && code > 0 && code <= 0x10FFFF do strings.write_rune(&b, rune(code))
+				} else if text, ok := named[name]; ok {
+					strings.write_string(&b, text)
+				}
+			}
+			i += end + 1
+		}
+		return strings.to_string(b)
+	}
+	space :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+	local :: proc(name: string) -> string { return name[strings.last_index_byte(name, ':') + 1:] }
+	wrong :: proc(s: string, at: int, what: string) -> string { return fmt.tprintf("line %d: %s", strings.count(s[:min(at, len(s))], "\n") + 1, what) }
+
+	open := make([dynamic]string, context.temp_allocator)
+	i := 0
+	if strings.has_prefix(s, "\uFEFF") do i = 3
+	for i < len(s) {
+		if s[i] != '<' {
+			end := strings.index_byte(s[i:], '<')
+			end = len(s) if end < 0 else i + end
+			if text := s[i:end]; len(open) > 0 && strings.trim_space(text) != "" do append(&out, strings.concatenate({"=", plain(text, named)}, context.temp_allocator))
+			i = end
+			continue
+		}
+		rest := s[i:]
+		past :: proc(s: string, end: string) -> int {
+			at := strings.index(s, end)
+			return len(s) if at < 0 else at + len(end)
+		}
+		switch {
+		case strings.has_prefix(rest, "<!--"):
+			i += past(rest, "-->")
+			continue
+		case strings.has_prefix(rest, "<![CDATA["):
+			end := past(rest, "]]>")
+			if len(open) > 0 && end >= 12 do append(&out, strings.concatenate({"=", rest[9:end - 3]}, context.temp_allocator))
+			i += end
+			continue
+		case strings.has_prefix(rest, "<?"):
+			i += past(rest, "?>")
+			continue
+		case strings.has_prefix(rest, "<!"):
+			// <!DOCTYPE ... [ <!ENTITY a "b"> ]>
+			end := past(rest, ">")
+			if inner := strings.index_byte(rest, '['); inner >= 0 && inner < end {
+				end = inner + past(rest[inner:], "]")
+				list := rest[inner:end]
+				for {
+					at := strings.index(list, "<!ENTITY")
+					if at < 0 do break
+					list = list[at + 8:]
+					parts := strings.split(list[:past(list, ">")], "\"", context.temp_allocator)
+					if len(parts) >= 2 do named[strings.trim_space(parts[0])] = parts[1]
+				}
+				end += past(rest[end:], ">")
+			}
+			i += end
+			continue
+		case strings.has_prefix(rest, "</"):
+			end := strings.index_byte(rest, '>')
+			if end < 0 do return out, wrong(s, i, "a tag never ends")
+			name := strings.trim_space(rest[2:end])
+			if len(open) == 0 || open[len(open) - 1] != name do return out, wrong(s, i, fmt.tprintf("</%s> doesn't fit to what is open", name))
+			pop(&open)
+			append(&out, "/")
+			i += end + 1
+			continue
+		}
+		at := i
+		i += 1
+		from := i
+		for i < len(s) && !space(s[i]) && s[i] != '>' && s[i] != '/' do i += 1
+		name := s[from:i]
+		if name == "" do return out, wrong(s, at, "a tag without a name")
+		append(&out, strings.concatenate({"<", local(name)}, context.temp_allocator))
+		for {
+			for i < len(s) && space(s[i]) do i += 1
+			if i >= len(s) do return out, wrong(s, at, fmt.tprintf("<%s never ends", name))
+			if s[i] == '>' {
+				i += 1
+				append(&open, name)
+				break
+			}
+			if s[i] == '/' {
+				i += 1
+				if i < len(s) && s[i] == '>' {
+					i += 1
+					append(&out, "/")
+					break
+				}
+				continue
+			}
+			from = i
+			for i < len(s) && !space(s[i]) && s[i] != '=' && s[i] != '>' && s[i] != '/' do i += 1
+			key := s[from:i]
+			for i < len(s) && space(s[i]) do i += 1
+			if key == "" || i >= len(s) || s[i] != '=' do return out, wrong(s, from, fmt.tprintf("an attribute of <%s> has no value", name))
+			i += 1
+			for i < len(s) && space(s[i]) do i += 1
+			if i >= len(s) || s[i] != '"' && s[i] != '\'' do return out, wrong(s, from, fmt.tprintf("the value of %s has no quotes", key))
+			end := strings.index_byte(s[i + 1:], s[i])
+			if end < 0 do return out, wrong(s, from, fmt.tprintf("the value of %s never ends", key))
+			append(&out, strings.concatenate({"@", local(key)}, context.temp_allocator), plain(s[i + 1:][:end], named))
+			i += end + 2
+		}
+	}
+	if len(open) > 0 do return out, wrong(s, len(s), fmt.tprintf("<%s> is still open", open[len(open) - 1]))
 	return
 }

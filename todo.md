@@ -18,7 +18,8 @@ Size: S is a session, M a few, L many.
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
-| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): reading SVG into `loki:vector`, and a showcase | M | |
+| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
+| | [Network](#network): `https` servers that we can't reach, connections that stay open | S to M | |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
@@ -171,6 +172,7 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 
 In steps:
 
+- [ ] `loki-tp -test` on a script with `init()` and `frame()` does not build (`Undeclared name: _loki_script_init`): the loop of the window is written out though the test build has no such functions. `loki -test` runs them.
 - [ ] `loki-tp` links SDL3 into the executable, so that no DLLs go with it. Needs static libraries of SDL3, SDL3_image and SDL3_ttf, which Odin doesn't come with.
 - [ ] Open `.fenrir` files with a double click on Linux and macOS too, and give them an icon. Windows: `loki -associate`.
 
@@ -186,6 +188,11 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] Instructions per call or frame, or an interrupt hook, to cap work and stop endless loops.
 - [ ] Memory, size of files and responses, open handles and workers, time for a call and for sockets.
+
+## Network
+
+- [ ] `https` fails with some servers that others can reach: `TLS handshake failed (Illegal_Parameter)`, for example `a.tile.opentopomap.org`. The fault is in Odin's `core:crypto/tls` (`tls_client.odin`, where it reads the encrypted extensions): it refuses `supported_groups`, which RFC 8446 (4.2.7) lets a server send there, and OpenSSL does when it likes another group better than the one we took. The mending is one `case .Supported_Groups:` that does nothing. Report it to Odin, or keep a copy of the package here. `nginx.org` fails too, with `Unexpected_Message`, not looked into.
+- [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
 
 ## VM and platforms
 
@@ -262,7 +269,6 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
-- [ ] Static SVG icons at any size: `load_texture("icon.svg")` works (SDL3_image has NanoSVG), but in the size that the file gives. `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` would make them sharp on every screen. For drawings with parts to click see [`loki:vector`](#2d-vector-scene-graph-and-svg).
 - [ ] glTF skeletal animation.
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
@@ -270,12 +276,10 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## 2D vector scene graph and SVG
 
-Done: `loki:vector`, the tree of shapes, its drawing by the processor and `pick`; `std:vector_ui`, a view for windows and `loki:ui` with zoom, looking around, clicks and dragging. See [its page](doc/API/media/vector.md). What is left, in this order:
+Done: `loki:vector` with its SVG reader, and `std:vector_ui`. See [the page](doc/API/media/vector.md). Only if needed:
 
-- [ ] **SVG:** `vector.load_svg(text)` fills the same tree. `<svg>` with `viewBox`, `<g>`, `<defs>` and `<use>`, the basic shapes, `<path>`, `transform`, colours (names, hex, `rgb()`), `style="..."`, `<linearGradient>`, `<radialGradient>`, `<clipPath>`, `<text>` in our own letters. What groups hand down is worked out while reading, as nodes don't inherit. It lists what it left out. Uses `core:encoding/xml`, which XML in `loki:encode` could share.
-- [ ] **Showcase:** a map or diagram to pan, zoom and click.
-- Not planned: all of CSS, `<filter>`, `<mask>`, `<pattern>`, text on a path, SMIL.
-- Only if needed: drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
+- [ ] SVG: `<marker>` (arrow heads), `<pattern>`, `<image>` with a picture inside, `<mask>`, text on a path, `<filter>` (blur and shadow).
+- [ ] Drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
 
 ## Standard library modernization
 
