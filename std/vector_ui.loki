@@ -1,0 +1,163 @@
+// std:vector_ui - shows a scene of loki:vector in a window: zoom with the wheel, drag to look around,
+// and hear what is under the mouse, clicked or moved.
+//
+//     import "std:vector_ui";
+//     vector_ui.View view = vector_ui.view(scene);
+//     ...
+//     while (poll_event(e)) view.feed(e);              // for the wheel
+//     view.show(0, 0, window_width(), window_height());
+//     if (view.clicked != null) print(view.clicked.id);
+//
+// Between the widgets of loki:ui: `view.widget(ctx, 300)` instead of `feed` and `show`.
+//
+// What the mouse finds is the nearest node with an `id`, going up from the shape under it. So give an id to
+// what is one thing, such as the group of a house.
+
+import "loki:texture";
+import "loki:ui";
+import "loki:vector";
+import "sdl:textures";
+
+class View {
+    vector.Scene scene;
+    float zoom;                     // 1: all of it, as large as fits
+    float x, y;                     // the place of the scene that is in the middle
+    float least, most;              // of the zoom
+    bool can_zoom, can_pan;
+    bool can_move;                  // dragging something moves it, instead of looking around
+    float slack;                    // how many pixels beside a line still count
+
+    // Since the last frame. Null if there is none
+    vector.Node hovered;            // under the mouse
+    vector.Node clicked;            // pressed and let go, without dragging
+    vector.Node held;               // the mouse went down on it, and is still down
+    vector.Node moved;              // `held`, if it was dragged just now
+    vector.Node dropped;            // let go after dragging
+    vector.Point mouse;             // where it is in the scene
+
+    Texture texture;                // what shows, and the picture it was made of
+    texture.Image drawn;
+    float wide, high;               // the room it had last
+    float wheel;
+    bool down, dragging, panning;
+    float last_x, last_y;           // the mouse, in pixels
+    float down_x, down_y;
+
+    // From the scene to pixels in a room of this size
+    vector.Matrix matrix(float w, float h) {
+        float k = scale(w, h);
+        return vector.Matrix{k, 0, 0, k, w / 2 - x * k, h / 2 - y * k};
+    }
+    float scale(float w, float h) { return scene.w > 0 && scene.h > 0 ? min(w / scene.w, h / scene.h) * zoom : zoom; }
+    // Everything again
+    void reset() { zoom = 1; x = scene.w / 2; y = scene.h / 2; }
+    // Shows this part, as large as fits
+    void look_at(vector.Box b) {
+        if (b.w <= 0 || b.h <= 0 || scene.w <= 0 || scene.h <= 0 || wide <= 0 || high <= 0) return;
+        zoom = clamp(min(wide / b.w, high / b.h) / min(wide / scene.w, high / scene.h), least, most);
+        x = b.x + b.w / 2; y = b.y + b.h / 2;
+    }
+
+    // One frame of the mouse. px, py: from the top left of the view, in pixels. `inside`: it is over the view,
+    // with nothing on top
+    void input(float px, float py, bool inside, bool pressed, float turned, float w, float h) {
+        clicked = null; moved = null; dropped = null;
+        wide = w; high = h;
+        if (w < 1 || h < 1) return;
+
+        if (can_zoom && inside && turned != 0) {
+            vector.Point at = matrix(w, h).inverse().apply(px, py);
+            zoom = clamp(zoom * pow(1.2, clamp(turned, -5, 5)), least, most);
+            // what is under the mouse stays there
+            float k = scale(w, h);
+            x = at.x - (px - w / 2) / k;
+            y = at.y - (py - h / 2) / k;
+            _stay();
+        }
+        vector.Point was = matrix(w, h).inverse().apply(last_x, last_y);
+        mouse = matrix(w, h).inverse().apply(px, py);
+
+        if (pressed && !down && inside) {
+            held = _under();
+            down_x = px; down_y = py;
+            panning = can_pan && (held == null || !can_move);
+        } else if (!pressed) {
+            if (down && !dragging && inside && held == _under()) clicked = held;
+            if (dragging && !panning) dropped = held;
+            held = null; dragging = false; panning = false;
+        } else if ((held != null || panning) && (dragging || abs(px - down_x) + abs(py - down_y) > 4)) {
+            if (!dragging) was = matrix(w, h).inverse().apply(down_x, down_y);
+            dragging = true;
+            if (panning) {
+                x += was.x - mouse.x; y += was.y - mouse.y;
+                _stay();
+                mouse = matrix(w, h).inverse().apply(px, py);
+            } else if (can_move && (mouse.x != was.x || mouse.y != was.y)) {
+                moved = held;
+                vector.Point a = held.parent == null ? was : held.parent.from_scene(was.x, was.y);
+                vector.Point b = held.parent == null ? mouse : held.parent.from_scene(mouse.x, mouse.y);
+                held.x += b.x - a.x;
+                held.y += b.y - a.y;
+            }
+        }
+        down = pressed;
+        last_x = px; last_y = py;
+        hovered = dragging ? held : inside ? _under() : null;
+    }
+
+    // The nearest one with an id, or else the shape itself
+    vector.Node _under() {
+        vector.Node n = scene.pick(mouse.x, mouse.y, slack / scale(wide, high));
+        for (vector.Node up = n; up != null; up = up.parent) if (up.id != "") return up;
+        return n;
+    }
+    // The middle can't leave the scene, so that it doesn't get lost
+    void _stay() { x = clamp(x, 0, scene.w); y = clamp(y, 0, scene.h); }
+
+    // A picture of it, and a new texture if anything has changed
+    void draw_in(int w, int h) {
+        if (w < 1 || h < 1) return;
+        texture.Image now = scene.draw_with(w, h, matrix(w, h));
+        if (now == drawn && texture != null) return;
+        if (texture != null && drawn != null && drawn.w == w && drawn.h == h) {
+            textures.update(texture, now) catch (e) { free(); };
+        } else free();
+        if (texture == null) texture = textures.of(now) catch null;
+        drawn = now;
+    }
+
+    // In a plain window -----------------------------------------------------------
+
+    void feed(Event e) { if (e.type == .MouseWheel) wheel += e.y; }
+    void show(float left, float top, float w, float h) {
+        float mx = mouse_x() - left;
+        float my = mouse_y() - top;
+        input(mx, my, mx >= 0 && my >= 0 && mx < w && my < h, mouse_down(1), wheel, w, h);
+        wheel = 0;
+        draw_in(int(w), int(h));
+        if (texture != null) draw_texture(texture, left, top, int(w), int(h));
+    }
+
+    // As a widget of loki:ui ------------------------------------------------------
+
+    // As wide as the row. Gives the place it has
+    ui.Rect widget(ui.Context ctx, float height = 240, bool border = true) {
+        ui.Rect r = ctx.canvas(height, border);
+        ui.Rect room = border ? r.inset(ctx.theme.border_width) : r;
+        room = ui.rect(round(room.x), round(room.y), floor(room.w), floor(room.h));
+        bool inside = ctx.last_widget_hovered;
+        input(ctx.mouse_x - room.x, ctx.mouse_y - room.y, inside, ctx.mouse_down, ctx.wheel_y, room.w, room.h);
+        if (inside && can_zoom) ctx.wheel_y = 0;            // not for a scroll area around it too
+        draw_in(int(room.w), int(room.h));
+        if (texture != null) ctx.active_buf.draw_image(texture, room, ui.rgb(255, 255, 255));
+        return r;
+    }
+
+    void free() { if (texture != null) free_texture(texture); texture = null; }
+}
+
+View view(vector.Scene scene) {
+    View v = View{.scene = scene, .least = 0.5, .most = 40, .can_zoom = true, .can_pan = true, .slack = 3};
+    v.reset();
+    return v;
+}
