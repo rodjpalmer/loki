@@ -13,7 +13,7 @@ import "loki:net";
 | Signature | Notes |
 |---|---|
 | `Connection! connect(string host, int port)` | Connects to a server (`host` is a name, IPv4, or IPv6 address). Gives up after 10 seconds |
-| `Connection! connect_tls(string host, int port, bool insecure = false)` | Connects over TLS 1.3 (`core:crypto/tls`), verifying against the OS certificate store unless `insecure = true` |
+| `Connection! connect_tls(string host, int port, bool insecure = false)` | Connects over TLS 1.3 (servers that only have TLS 1.2 can't be reached), verifying against the OS certificate store unless `insecure = true` |
 | `Listener! listen(string address, int port)` | Starts a server (`"localhost"` for local only, `""` for all IPv4 interfaces; port `0` picks a free port) |
 
 ## `net.Connection`

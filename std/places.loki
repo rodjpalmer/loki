@@ -1,0 +1,49 @@
+// std:places - finds places by their names, with Nominatim, the search of OpenStreetMap. It needs no window.
+//
+//     import "std:places";
+//     for (places.Found f : try places.find("Garmisch", "my-program/1.0 (me@example.com)")) print(f.name, geo.written(f.at));
+//
+// Its server is run by volunteers: ask when the user asks, not at every key, and at most once a second. Show
+// "© OpenStreetMap contributors" near the answers. It waits for the network, so a program with a window asks in
+// a thread, as apps/atlas does.
+
+import "loki:http";
+import "loki:json";
+import "std:geo";
+
+struct Found { string name; geo.Place at; geo.Place[] corners; }            // south-west and north-east
+
+struct Answer { string display_name, lat, lon; string[] boundingbox; }
+
+Found[]! find(string what, string agent, int most = 8) {
+    http.Response r = try http.get(format("https://nominatim.openstreetmap.org/search?format=jsonv2&limit={}&q={}", most, for_url(what)), {"User-Agent": agent}, 20000);
+    if (r.status != 200) return error(.Failed, format("the server says {} {}", r.status, r.reason));
+    return try read(r.text());
+}
+Found[]! read(string text) {
+    Found[] all = [];
+    for (Answer a : Answer[](try json.decode(text, type_of(Answer[])))) {
+        Found f = Found{.name = a.display_name, .at = geo.Place{try parse_float(a.lat), try parse_float(a.lon)}};
+        float[] box = [];               // south, north, west, east
+        for (string x : a.boundingbox) box.push(try parse_float(x));
+        if (box.len < 4) return error(.Invalid, "no size for " + a.display_name);
+        f.corners = [geo.Place{box[0], box[2]}, geo.Place{box[1], box[3]}];
+        all.push(f);
+    }
+    return all;
+}
+
+string for_url(string s) {
+    string out = "";
+    for (int b : binary(s)) {
+        bool plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+        out += plain ? string(rune(b)) : format("%{:02X}", b);
+    }
+    return out;
+}
+
+test "an answer" {
+    assert(for_url("Köln 1/2") == "K%C3%B6ln%201%2F2");
+    Found[] f = try read(`[{"display_name": "Berlin, Germany", "lat": "52.51", "lon": "13.39", "boundingbox": ["52.3", "52.7", "13.0", "13.8"]}]`);
+    assert(f.len == 1 && f[0].name == "Berlin, Germany" && f[0].at.lat == 52.51 && f[0].corners[1].lon == 13.8);
+}

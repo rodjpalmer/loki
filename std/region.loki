@@ -1,0 +1,553 @@
+// std:region - pieces of the real world for games: heights, land cover, water, roads, buildings, names.
+// It needs no window and no network. apps/geofetch makes them; the format is in doc/API/media/regions.md.
+//
+//     import "std:region";
+//     region.Region here = try region.open("zugspitze");      // a folder in assets
+//     float y = here.height(120, -300);                       // 120 m east and 300 m north of its start
+//     for (region.Chunk c : here.around(0, 0, 5000)) {
+//         region.Things roads = c.things("roads");
+//         for (int i : 0..roads.count) print(roads.kind(i), here.line(c, roads, i, 0));
+//     }
+//     print(here.credits());                                  // show them somewhere
+
+import "loki:app";
+import "loki:compress";
+import "loki:encode";
+import "loki:json";
+import "loki:texture";
+import "loki:toml";
+import "std:geo";
+
+const int FULL = 1000000;               // a chunk is so many units wide and high
+const float DEGREES = 0.1;
+const int WIDEST = 8192;                // points in a row of a grid, at most
+const int MOST = 268435456;             // bytes of a layer, unpacked
+
+class Origin { string credit, licence, link, source, taken; }
+
+class GridHead { int across, down; bool cells; int bytes, bands; float scale, base, low, high; string[] kinds; }
+class ThingsHead { int count, parts, points; string[] kinds, numbers, texts; }
+class Layer {
+    string id, shape, builder;          // shape: "grid", "points", "lines", "areas" or "table"
+    int from, size, full, crc;
+    Origin[] origin;
+    GridHead grid;
+    ThingsHead things;
+}
+class Head { int row, col; string made, by; Layer[] layers; }
+
+struct Key { int row, col; }
+Key key_of(geo.Place p) {
+    int col = int(floor(p.lon * 10 + 0.0000001));
+    return Key{imax(-900, imin(int(floor(p.lat * 10 + 0.0000001)), 899)), ((col + 1800) % 3600 + 3600) % 3600 - 1800};
+}
+string file_name(Key k) { return format("{}_{}.chunk", k.row, k.col); }
+
+// --- Grids ----------------------------------------------------------------------------------
+
+// Rows from south to north, each from west to east
+class Grid {
+    f32[] values;
+    int across, down;
+    bool cells;                         // each number is a square, not a point
+    float low, high;
+    string[] kinds;                     // what the numbers mean, if they are kinds
+
+    // x to the east and y to the north, both from 0 to 1. Between the four around it
+    float at(float x, float y) {
+        float gx = cells ? x * across - 0.5 : x * (across - 1);
+        float gy = cells ? y * down - 0.5 : y * (down - 1);
+        gx = clamp(gx, 0, across - 1); gy = clamp(gy, 0, down - 1);
+        int ix = imax(imin(int(gx), across - 2), 0);
+        int iy = imax(imin(int(gy), down - 2), 0);
+        int right = across > 1 ? 1 : 0;
+        int up = down > 1 ? across : 0;
+        int i = iy * across + ix;
+        float south = lerp(float(values[i]), float(values[i + right]), gx - ix);
+        float north = lerp(float(values[i + up]), float(values[i + up + right]), gx - ix);
+        return lerp(south, north, gy - iy);
+    }
+    // The one that is nearest: for kinds
+    int nearest(float x, float y) {
+        int ix = int(cells ? x * across : x * (across - 1) + 0.5);
+        int iy = int(cells ? y * down : y * (down - 1) + 0.5);
+        return int(values[imax(0, imin(iy, down - 1)) * across + imax(0, imin(ix, across - 1))]);
+    }
+    string kind(float x, float y) { int k = nearest(x, y); return k >= 0 && k < kinds.len ? kinds[k] : ""; }
+}
+Grid grid_of(f32[] values, int across, int down, bool cells = false, string[] kinds = []) {
+    Grid g = Grid{.values = values, .across = across, .down = down, .cells = cells, .kinds = kinds, .low = 0, .high = 0};
+    if (values.len == 0) return g;
+    g.low = float(values[0]); g.high = g.low;
+    for (f32 v : values) { g.low = min(g.low, float(v)); g.high = max(g.high, float(v)); }
+    return g;
+}
+
+// Neighbours in a row are alike, so that differences pack much better
+u16[] _differences(u16[] a, int across, int mask) {
+    u16[] out = make(u16[], a.len);
+    for (int i = 0; i < a.len; i++) {
+        int before = i % across > 0 ? int(a[i - 1]) : i >= across ? int(a[i - across]) : 0;
+        out[i] = u16((int(a[i]) - before) & mask);
+    }
+    return out;
+}
+
+// --- Points, lines, areas and tables --------------------------------------------------------
+
+class Things {
+    string shape;
+    int count;
+    string[] kinds;
+    int[] ids;
+    i32[] part_from, point_from, xy;    // as in the file, but xy without differences
+    u16[] kind_of;
+    map[string]f32[] numbers;
+    map[string]string[] texts;
+
+    string kind(int i) { return kinds[int(kind_of[i])]; }
+    int parts(int i) { return int(part_from[i + 1]) - int(part_from[i]); }
+    // x, y, x, y... in units of the chunk, from its south-west corner
+    int[] points(int i, int part) {
+        int p = int(part_from[i]) + part;
+        int[] out = [];
+        for (int k = int(point_from[p]) * 2; k < int(point_from[p + 1]) * 2; k++) out.push(int(xy[k]));
+        return out;
+    }
+    int[][] all_parts(int i) {
+        int[][] out = [];
+        for (int p = 0; p < parts(i); p++) out.push(points(i, p));
+        return out;
+    }
+    float number(int i, string field) { return numbers.has(field) ? float(numbers[field][i]) : 0.0 / 0.0; }
+    string text(int i, string field) { return texts.has(field) ? texts[field][i] : ""; }
+
+    void add(string kind, int id, int[][] parts, map[string]float n = {}, map[string]string t = {}) {
+        int k = -1;
+        for (int j, string one : kinds) if (one == kind) k = j;
+        if (k < 0) { k = kinds.len; kinds.push(kind); }
+        kind_of.push(u16(k));
+        ids.push(id);
+        for (int[] p : parts) {
+            for (int v : p) xy.push(i32(v));
+            point_from.push(i32(xy.len / 2));
+        }
+        part_from.push(i32(point_from.len - 1));
+        for (string f : numbers.keys()) numbers[f].push(f32(n.has(f) ? n[f] : 0.0 / 0.0));
+        for (string f : texts.keys()) texts[f].push(t.has(f) ? t[f] : "");
+        count++;
+    }
+}
+Things things_of(string shape, string[] numbers = [], string[] texts = []) {
+    Things t = Things{.shape = shape, .count = 0, .kinds = [], .ids = [], .part_from = [i32(0)], .point_from = [i32(0)], .xy = [], .kind_of = [], .numbers = {}, .texts = {}};
+    for (string f : numbers) t.numbers[f] = [];
+    for (string f : texts) t.texts[f] = [];
+    return t;
+}
+
+// --- A chunk --------------------------------------------------------------------------------
+
+class Chunk {
+    Key key;
+    string made, by;
+    Layer[] layers;
+    map[string]binary packed;
+    map[string]Grid grids;              // those that were asked for
+    map[string]Things all_things;
+
+    Layer find(string id) { for (Layer l : layers) if (l.id == id) return l; return null; }
+    bool has(string id) { return find(id) != null; }
+    geo.Place place(int x, int y) { return geo.Place{(key.row * FULL + y) / 10000000.0, (key.col * FULL + x) / 10000000.0}; }
+
+    binary! _open(Layer l) {
+        binary all = compress.zlib_decompress(packed[l.id]) catch (e) { return error(.Invalid, format("{}: the layer {} is damaged", file_name(key), l.id)); };
+        if (all.len != l.full || encode.crc32(all) != l.crc) return error(.Invalid, format("{}: the layer {} is damaged", file_name(key), l.id));
+        return all;
+    }
+    Layer! _get(string id, bool grid) {
+        Layer l = find(id);
+        if (l == null) return error(.NotFound, format("{} has no layer {}", file_name(key), id));
+        if ((l.shape == "grid") != grid) return error(.Invalid, format("the layer {} is a {}", id, l.shape));
+        return l;
+    }
+
+    // One layer. .NotFound if this chunk doesn't have it
+    Grid! grid(string id) {
+        if (grids.has(id)) return grids[id];
+        Layer l = try _get(id, true);
+        GridHead h = l.grid;
+        if (h.bands > 1) return error(.Invalid, "the layer " + id + " is a picture");
+        binary all = try _open(l);
+        int n = h.across * h.down;
+        f32[] out = make(f32[], n);
+        int mask = h.bytes == 1 ? 255 : 65535;
+        u16[] wide = [];
+        if (h.bytes == 2) wide = u16[](try from_bytes(type_of(u16[]), all));
+        int first = 0;
+        int v = 0;
+        for (int i = 0; i < n; i++) {
+            int d = h.bytes == 1 ? int(all[i]) : int(wide[i]);
+            if (i % h.across == 0) { v = (first + d) & mask; first = v; }
+            else v = (v + d) & mask;
+            out[i] = f32(v * h.scale + h.base);
+        }
+        grids[id] = Grid{.values = out, .across = h.across, .down = h.down, .cells = h.cells, .low = h.low, .high = h.high, .kinds = h.kinds};
+        return grids[id];
+    }
+    // A grid with red, green and blue. As in other pictures the north is on top
+    texture.Image! picture(string id) {
+        Layer l = try _get(id, true);
+        GridHead h = l.grid;
+        if (h.bands != 3 || h.bytes != 1) return error(.Invalid, "the layer " + id + " is no picture");
+        binary all = try _open(l);
+        int n = h.across * h.down;
+        u8[] out = make(u8[], n * 4);
+        for (int band = 0; band < 3; band++) {
+            int first = 0;
+            int v = 0;
+            for (int i = 0; i < n; i++) {
+                if (i % h.across == 0) { v = (first + int(all[band * n + i])) & 255; first = v; }
+                else v = (v + int(all[band * n + i])) & 255;
+                out[((h.down - 1 - i / h.across) * h.across + i % h.across) * 4 + band] = u8(v);
+            }
+        }
+        for (int i = 0; i < n; i++) out[i * 4 + 3] = u8(255);
+        return texture.Image{.w = h.across, .h = h.down, .rgba = binary(out)};
+    }
+    Things! things(string id) {
+        if (all_things.has(id)) return all_things[id];
+        Layer l = try _get(id, false);
+        binary all = try _open(l);
+        ThingsHead h = l.things;
+        string bad = format("{}: the layer {} makes no sense", file_name(key), id);
+        int n = h.count;
+        int at = n * 8 + (n + 1) * 4 + (h.parts + 1) * 4 + h.points * 8;
+        if (all.len < at + n * 4 * h.numbers.len + n * 2) return error(.Invalid, bad);
+        Things t = things_of(l.shape);
+        t.count = n; t.kinds = h.kinds;
+        u32[] ids = u32[](try from_bytes(type_of(u32[]), all[:n * 8]));
+        for (int i = 0; i < n; i++) t.ids.push(int(ids[i * 2]) | (int(ids[i * 2 + 1]) << 32));
+        at = n * 8;
+        t.part_from = i32[](try from_bytes(type_of(i32[]), all[at:at + (n + 1) * 4]));
+        at += (n + 1) * 4;
+        t.point_from = i32[](try from_bytes(type_of(i32[]), all[at:at + (h.parts + 1) * 4]));
+        at += (h.parts + 1) * 4;
+        if (!_rises(t.part_from, h.parts) || !_rises(t.point_from, h.points)) return error(.Invalid, bad);
+        t.xy = i32[](try from_bytes(type_of(i32[]), all[at:at + h.points * 8]));
+        at += h.points * 8;
+        for (int p = 0; p < h.parts; p++) for (int k = int(t.point_from[p]) * 2 + 2; k < int(t.point_from[p + 1]) * 2; k++) t.xy[k] = i32(int(t.xy[k]) + int(t.xy[k - 2]));
+        for (string f : h.numbers) { t.numbers[f] = f32[](try from_bytes(type_of(f32[]), all[at:at + n * 4])); at += n * 4; }
+        for (string f : h.texts) {
+            if (all.len < at + (n + 1) * 4) return error(.Invalid, bad);
+            i32[] from = i32[](try from_bytes(type_of(i32[]), all[at:at + (n + 1) * 4]));
+            at += (n + 1) * 4;
+            int size = int(from[n]);
+            if (size < 0 || all.len < at + size || !_rises(from, size)) return error(.Invalid, bad);
+            string[] list = [];
+            for (int i = 0; i < n; i++) list.push(from[i] == from[i + 1] ? "" : string(all[at + int(from[i]):at + int(from[i + 1])]));
+            t.texts[f] = list;
+            at += size;
+        }
+        if (all.len != at + n * 2) return error(.Invalid, bad);
+        t.kind_of = u16[](try from_bytes(type_of(u16[]), all[at:]));
+        for (u16 k : t.kind_of) if (int(k) >= t.kinds.len) return error(.Invalid, bad);
+        all_things[id] = t;
+        return t;
+    }
+
+    // Making one -------------------------------------------------------------------
+
+    void! _put(Layer l, binary raw) {
+        binary small = try compress.zlib_compress(raw);
+        l.size = small.len; l.full = raw.len; l.crc = encode.crc32(raw);
+        layers = [x for x in layers if x.id != l.id];
+        layers.push(l);
+        packed[l.id] = small;
+        grids.remove(l.id); all_things.remove(l.id);
+    }
+    // `exact`: numbers are rounded to steps of this, or coarser if they would not fit into two bytes
+    void! put_grid(string id, Grid g, Origin[] origin, string builder, float exact = 0.1) {
+        bool names = g.kinds.len > 0;
+        float scale = names ? 1.0 : max(exact, (g.high - g.low) / 65534);
+        float base = names ? 0.0 : floor(g.low / scale) * scale;        // the same steps in all chunks, so that edges agree
+        int bytes = names ? 1 : 2;
+        u16[] raw = make(u16[], g.values.len);
+        for (int i = 0; i < raw.len; i++) raw[i] = u16(int((float(g.values[i]) - base) / scale + 0.5));
+        u16[] d = _differences(raw, g.across, names ? 255 : 65535);
+        GridHead h = GridHead{.across = g.across, .down = g.down, .cells = g.cells, .bytes = bytes, .bands = 1, .scale = scale, .base = base, .low = g.low, .high = g.high, .kinds = g.kinds};
+        try _put(Layer{.id = id, .shape = "grid", .builder = builder, .origin = origin, .grid = h}, names ? binary([u8(int(v)) for v in d]) : binary(d));
+    }
+    // A picture as wide and high as the chunk, the north on top
+    void! put_picture(string id, texture.Image p, Origin[] origin, string builder) {
+        int n = p.w * p.h;
+        u8[] raw = make(u8[], n * 3);
+        for (int band = 0; band < 3; band++) for (int y = 0; y < p.h; y++) {
+            int row = (p.h - 1 - y) * p.w * 4 + band;
+            for (int x = 0; x < p.w; x++) {
+                int before = x > 0 ? int(p.rgba[row + x * 4 - 4]) : y > 0 ? int(p.rgba[row + p.w * 4]) : 0;
+                raw[band * n + y * p.w + x] = u8((int(p.rgba[row + x * 4]) - before) & 255);
+            }
+        }
+        GridHead h = GridHead{.across = p.w, .down = p.h, .cells = true, .bytes = 1, .bands = 3, .scale = 1, .base = 0, .low = 0, .high = 255, .kinds = []};
+        try _put(Layer{.id = id, .shape = "grid", .builder = builder, .origin = origin, .grid = h}, binary(raw));
+    }
+    void! put_things(string id, Things t, Origin[] origin, string builder) {
+        i32[] d = make(i32[], t.xy.len);
+        for (int p = 0; p < t.point_from.len - 1; p++) for (int k = int(t.point_from[p]) * 2; k < int(t.point_from[p + 1]) * 2; k++) {
+            d[k] = k < int(t.point_from[p]) * 2 + 2 ? t.xy[k] : i32(int(t.xy[k]) - int(t.xy[k - 2]));
+        }
+        u32[] ids = make(u32[], t.count * 2);
+        for (int i, int id : t.ids) { ids[i * 2] = u32(id & 0xffffffff); ids[i * 2 + 1] = u32((id >> 32) & 0xffffffff); }
+        binary raw = binary(ids) + binary(t.part_from) + binary(t.point_from) + binary(d);
+        ThingsHead h = ThingsHead{.count = t.count, .parts = t.point_from.len - 1, .points = t.xy.len / 2, .kinds = t.kinds, .numbers = t.numbers.keys(), .texts = t.texts.keys()};
+        for (string f : h.numbers) raw = raw + binary(t.numbers[f]);
+        for (string f : h.texts) {
+            i32[] from = [i32(0)];
+            binary all = binary("");
+            for (string one : t.texts[f]) { all = all + binary(one); from.push(i32(all.len)); }
+            raw = raw + binary(from) + all;
+        }
+        try _put(Layer{.id = id, .shape = t.shape, .builder = builder, .origin = origin, .things = h}, raw + binary(t.kind_of));
+    }
+    binary write() {
+        int at = 0;
+        for (Layer l : layers) { l.from = at; at += l.size; }
+        binary head = binary(json.encode(Head{.row = key.row, .col = key.col, .made = made, .by = by, .layers = layers}));
+        binary all = binary(MAGIC) + binary([u32(1), u32(head.len)]) + head;
+        for (Layer l : layers) all = all + packed[l.id];
+        return all;
+    }
+}
+const string MAGIC = "LOKIGEO\n";
+bool _rises(i32[] a, int end) {
+    if (a[0] != 0 || int(a[a.len - 1]) != end) return false;
+    for (int i = 1; i < a.len; i++) if (a[i] < a[i - 1]) return false;
+    return true;
+}
+
+Chunk create(Key key, string made, string by) { return Chunk{.key = key, .made = made, .by = by, .layers = [], .packed = {}, .grids = {}, .all_things = {}}; }
+
+// The file of a chunk. Layers are unpacked when they are asked for
+Chunk! read(binary file) {
+    if (file.len < 16 || file[:8] != binary(MAGIC)) return error(.Invalid, "this is no .chunk file");
+    u32[] n = u32[](try from_bytes(type_of(u32[]), file[8:16]));
+    if (int(n[0]) != 1) return error(.Invalid, format("a .chunk file of version {}, only 1 can be read", n[0]));
+    int start = 16 + int(n[1]);
+    if (start > file.len) return error(.Invalid, "the .chunk file is cut off");
+    Head h = Head(try json.decode(string(file[16:start]), type_of(Head)));
+    Chunk c = create(Key{h.row, h.col}, h.made, h.by);
+    for (Layer l : h.layers) {
+        bool grid = l.shape == "grid";
+        if (!grid && l.shape != "points" && l.shape != "lines" && l.shape != "areas" && l.shape != "table") continue;     // of a later version
+        int full = 0;
+        if (grid && l.grid != null) {
+            GridHead g = l.grid;
+            if (g.bands == 0) g.bands = 1;
+            if (g.across > 0 && g.down > 0 && g.across <= WIDEST && g.down <= WIDEST && (g.bytes == 1 || g.bytes == 2) && (g.bands == 1 || g.bands == 3)) full = g.across * g.down * g.bytes * g.bands;
+        }
+        bool fine = grid ? full > 0 && l.full == full : l.things != null && l.things.count >= 0 && l.things.parts >= 0 && l.things.points >= 0 && l.things.count + l.things.parts + l.things.points < MOST;
+        if (!fine || l.full < 0 || l.full > MOST || l.from < 0 || l.size < 0 || start + l.from + l.size > file.len) return error(.Invalid, format("the layer {} makes no sense", l.id));
+        c.layers.push(l);
+        c.packed[l.id] = file[start + l.from:start + l.from + l.size];
+    }
+    return c;
+}
+
+// --- Curves and painting --------------------------------------------------------------------
+
+// The outline of an area whose `curve` is 1: its points steer Bezier curves from the middle of one side to
+// the middle of the next. Points on the edge of the chunk stay. `steps` for each curve
+int[] rounded(int[] p, int steps = 4) {
+    int n = p.len / 2;
+    if (n < 3) return p;
+    int[] out = [];
+    for (int i = 0; i < n; i++) {
+        int x = p[i * 2];
+        int y = p[i * 2 + 1];
+        if (on_edge(x, y)) { out.push(x); out.push(y); continue; }
+        int b = (i + n - 1) % n * 2;
+        int a = (i + 1) % n * 2;
+        float x0 = on_edge(p[b], p[b + 1]) ? p[b] : (p[b] + x) / 2.0;
+        float y0 = on_edge(p[b], p[b + 1]) ? p[b + 1] : (p[b + 1] + y) / 2.0;
+        float x1 = on_edge(p[a], p[a + 1]) ? p[a] : (p[a] + x) / 2.0;
+        float y1 = on_edge(p[a], p[a + 1]) ? p[a + 1] : (p[a + 1] + y) / 2.0;
+        for (int k = 0; k < steps; k++) {
+            float t = (k + 0.5) / steps;
+            float s = 1 - t;
+            out.push(int(x0 * s * s + x * 2 * s * t + x1 * t * t + 0.5));
+            out.push(int(y0 * s * s + y * 2 * s * t + y1 * t * t + 0.5));
+        }
+    }
+    return out;
+}
+bool on_edge(int x, int y) { return x <= 0 || y <= 0 || x >= FULL || y >= FULL; }
+
+// Areas as a grid of cells as fine as you need, each with the place of its kind in `kinds`. The last area that
+// covers a cell counts
+Grid painted(Things t, int across, int down) {
+    f32[] out = make(f32[], across * down);
+    bool curves = t.numbers.has("curve");
+    for (int i = 0; i < t.count; i++) {
+        float[] ends = [];                                  // x1, y1, x2, y2 in cells
+        float low = down;
+        float high = 0;
+        for (int part = 0; part < t.parts(i); part++) {
+            int[] p = t.points(i, part);
+            if (curves && t.numbers["curve"][i] == 1) p = rounded(p, 3);
+            int n = p.len / 2;
+            for (int k = 0; k < n; k++) {
+                int next = (k + 1) % n;
+                float y1 = float(p[k * 2 + 1]) * down / FULL;
+                float y2 = float(p[next * 2 + 1]) * down / FULL;
+                low = min(low, y1); high = max(high, y1);
+                if (y1 == y2) continue;
+                int from = y1 < y2 ? k : next;              // always upwards: neighbours get exactly the same line
+                int to = y1 < y2 ? next : k;
+                ends.push(float(p[from * 2]) * across / FULL); ends.push(min(y1, y2));
+                ends.push(float(p[to * 2]) * across / FULL); ends.push(max(y1, y2));
+            }
+        }
+        int first = imax(0, int(low - 0.5));
+        int last = imin(down - 1, int(high + 0.5));
+        if (last < first) continue;
+        float[][] cross = [];
+        for (int r = first; r <= last; r++) cross.push([]);
+        for (int k = 0; k < ends.len; k += 4) {
+            float y1 = ends[k + 1];
+            float y2 = ends[k + 3];
+            float slope = (ends[k + 2] - ends[k]) / (y2 - y1);
+            int from = imax(first, int(ceil(y1 - 0.5)));
+            for (int r = from; r <= last && r + 0.5 < y2; r++) cross[r - first].push(ends[k] + (r + 0.5 - y1) * slope);
+        }
+        f32 kind = f32(int(t.kind_of[i]));
+        for (int r = first; r <= last; r++) {
+            float[] at = cross[r - first];
+            sort(at, bool(float a, float b) => a < b);
+            for (int k = 0; k + 1 < at.len; k += 2) {
+                int to = imin(across, int(ceil(at[k + 1] - 0.5)));
+                for (int c = imax(0, int(ceil(at[k] - 0.5))); c < to; c++) out[r * across + c] = kind;
+            }
+        }
+    }
+    return grid_of(out, across, down, true, t.kinds);
+}
+
+// --- A region -------------------------------------------------------------------------------
+
+class Plan {                            // region.toml
+    string name;
+    float[] start;                      // lat, lon
+    string detail;
+    map[string]string layers;
+    string[] chunks;
+}
+
+struct Point { float x, z; }
+
+class Region {
+    string name;
+    geo.Place start;                    // x = 0, z = 0
+    Plan plan;
+    binary!(string) reader;             // gives a file of the folder
+    map[string]Chunk loaded;            // null: there is none
+    string problem;                     // of the last chunk that could not be read
+
+    // Metres from the start, x to the east and z to the south, as in sdl:g3d
+    Point point(geo.Place p) {
+        float k = geo.RADIUS * PI / 180;
+        return Point{(wrap(p.lon - start.lon + 180, 0, 360) - 180) * k * cos(start.lat * PI / 180), (start.lat - p.lat) * k};
+    }
+    geo.Place place(float x, float z) {
+        float k = geo.RADIUS * PI / 180;
+        return geo.Place{start.lat - z / k, wrap(start.lon + x / (k * cos(start.lat * PI / 180)) + 180, 0, 360) - 180};
+    }
+    // The size of a chunk: x is how wide it is, z how high
+    Point chunk_size() { float k = geo.RADIUS * PI / 180 * DEGREES; return Point{k * cos(start.lat * PI / 180), k}; }
+
+    // null if the region doesn't have it
+    Chunk chunk(Key k) {
+        string name = file_name(k);
+        if (loaded.has(name)) return loaded[name];
+        Chunk got = null;
+        if (_listed(name)) got = _load(name) catch (e) { problem = e.message; loaded[name] = null; return null; };
+        loaded[name] = got;
+        return got;
+    }
+    bool _listed(string name) { for (string c : plan.chunks) if (c + ".chunk" == name) return true; return false; }
+    Chunk! _load(string name) { return try read(try reader(name)); }
+    void forget(Key k) { loaded.remove(file_name(k)); }
+
+    // Those that are nearer than `metres`, the nearest first
+    Chunk[] around(float x, float z, float metres) {
+        Point size = chunk_size();
+        Key mid = key_of(place(x, z));
+        int far_x = int(metres / size.x) + 1;
+        int far_z = int(metres / size.z) + 1;
+        Chunk[] all = [];
+        for (int r : -far_z..far_z + 1) for (int c : -far_x..far_x + 1) {
+            Key k = Key{mid.row + r, ((mid.col + c + 1800) % 3600 + 3600) % 3600 - 1800};
+            if (_far(k, x, z) > metres) continue;
+            Chunk got = chunk(k);
+            if (got != null) all.push(got);
+        }
+        sort(all, bool(Chunk a, Chunk b) => _far(a.key, x, z) < _far(b.key, x, z));
+        return all;
+    }
+    float _far(Key k, float x, float z) {
+        Point size = chunk_size();
+        Point sw = point(geo.Place{k.row / 10.0, k.col / 10.0});
+        float dx = max(max(sw.x - x, x - sw.x - size.x), 0);
+        float dz = max(max(sw.z - size.z - z, z - sw.z), 0);
+        return sqrt(dx * dx + dz * dz);
+    }
+
+    // Metres above the sea. 0 where there is no chunk
+    float height(float x, float z) {
+        geo.Place p = place(x, z);
+        Chunk c = chunk(key_of(p));
+        if (c == null) return 0;
+        Grid g = c.grid("heights") catch return 0.0;
+        return g.at(p.lon * 10 - c.key.col, p.lat * 10 - c.key.row);
+    }
+    // A part of a thing in metres: x, z, x, z...
+    float[] line(Chunk c, Things t, int i, int part) {
+        int[] p = t.points(i, part);
+        if (t.numbers.has("curve") && t.numbers["curve"][i] == 1) p = rounded(p);
+        Point size = chunk_size();
+        Point sw = point(geo.Place{c.key.row / 10.0, c.key.col / 10.0});
+        float[] out = [];
+        for (int k = 0; k + 1 < p.len; k += 2) { out.push(sw.x + size.x * p[k] / FULL); out.push(sw.z - size.z * p[k + 1] / FULL); }
+        return out;
+    }
+    // Of all chunks that were loaded, each once. `ids`: only of these layers
+    string[] credits(string[] ids = []) {
+        string[] all = [];
+        for (string name, Chunk c : loaded) {
+            if (c != null) for (string says : credits_of(c, ids)) if (!_in(all, says)) all.push(says);
+        }
+        return all;
+    }
+}
+string[] credits_of(Chunk c, string[] ids = []) {
+    string[] all = [];
+    for (Layer l : c.layers) if (ids.len == 0 || _in(ids, l.id)) for (Origin o : l.origin) {
+        string says = o.licence == "" ? o.credit : o.credit + " (" + o.licence + ")";
+        if (!_in(all, says)) all.push(says);
+    }
+    return all;
+}
+bool _in(string[] list, string s) { for (string x : list) if (x == s) return true; return false; }
+
+// A folder in assets
+Region! open(string folder) { return try open_from(binary!(string name) => app.assets.read(folder + "/" + name)); }
+Region! open_from(binary!(string) reader) {
+    Plan p = Plan(try toml.decode(string(try reader("region.toml")), type_of(Plan)));
+    if (p.start.len != 2) return error(.Invalid, "region.toml: start should be a latitude and a longitude");
+    return Region{.name = p.name, .start = geo.Place{p.start[0], p.start[1]}, .plan = p, .reader = reader, .loaded = {}, .problem = ""};
+}
+
+test "keys" {
+    assert(key_of(geo.Place{47.4211, 10.9853}) == Key{474, 109} && key_of(geo.Place{-33.87, 151.21}) == Key{-339, 1512});
+    assert(key_of(geo.Place{47.4, 180}) == Key{474, -1800} && file_name(Key{-339, 1512}) == "-339_1512.chunk");
+    assert(key_of(create(Key{474, 109}, "", "").place(0, 0)) == Key{474, 109});
+}

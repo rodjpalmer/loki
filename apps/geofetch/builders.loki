@@ -1,0 +1,24 @@
+// builders.loki - all builders, in the order in which they run. Add your own here.
+
+import "build.loki";
+import "ground.loki";
+import "life.loki";
+
+// Everything from OpenStreetMap but land cover
+class Drawn {
+    string id() { return "osm"; }
+    string version() { return "1"; }
+    void! build(build.Work w) {
+        auto m = try w.osm();
+        for (string layer : w.wanted) {
+            auto t = layer == "water" ? m.water : layer == "streams" ? m.streams : layer == "roads" ? m.roads : layer == "buildings" ? m.buildings
+                   : layer == "trees" ? m.trees : layer == "hedges" ? m.hedges : layer == "places" ? m.places : null;
+            if (t == null) return error(.Invalid, "OpenStreetMap makes no layer " + layer);
+            try w.chunk.put_things(layer, t, [w.osm_origin()], w.by);
+        }
+    }
+}
+
+build.Builder[] all() {
+    return [ground.Terrarium{}, Drawn{}, ground.WorldCover{.files = {}}, ground.Sentinel{}, life.Power{}, life.Macrostrat{}, life.Gbif{.known = {}}];
+}

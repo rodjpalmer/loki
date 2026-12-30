@@ -1,5 +1,6 @@
 // Function values whose `this` is an interface, or that sit in fields: loki-tp needs a
 // function in between for some of them. Must print what the interpreter prints.
+import "loki:sys";
 interface Entity { void update(float dt); }
 interface Has { float x; Get.get get; }
 interface Get { float get(); }
@@ -46,6 +47,8 @@ void main() {
     got = p;
     print(got.get());
     names();
+    sys.exit(3);
+    print("never");                    // Odin refuses code after its own exit
 }
 
 class P { int n; int add(int k) { return n + k; } }

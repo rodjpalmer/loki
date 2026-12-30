@@ -13,7 +13,6 @@
 // to fetch whole regions. If you change this program and give it away, put your own name and address in AGENT.
 
 import "loki:app";
-import "loki:http";
 import "loki:json";
 import "loki:sys";
 import "loki:ui";
@@ -22,6 +21,7 @@ import "loki:ui_themes";
 import "std:font";
 import "std:geo";
 import "std:path";
+import "std:places";
 import "std:slippy";
 import "std:terrain";
 import "std:tiles";
@@ -30,8 +30,6 @@ const string AGENT = "loki-atlas/1.0";
 const int PINS = 0xd6336c;
 const float WIDE = 270;             // the panel
 
-struct Answer { string display_name, lat, lon; string[] boundingbox; }      // of Nominatim
-struct Found { string name; geo.Place at; geo.Place[] corners; }
 struct Mark { string name; geo.Place at; }
 struct Memory { geo.Place at; float zoom; int source; Mark[] pins; }
 
@@ -44,7 +42,7 @@ slippy.View map_view = null;
 MessageQueue finder = null;
 int source = 0;
 string words = "";
-Found[] found = [];
+places.Found[] found = [];
 bool finding = false;
 slippy.Gpx[] walks = [];
 terrain.Terrain land = null;
@@ -61,43 +59,15 @@ void say(string s) { note = s; note_for = 4; }
 
 // --- Finding places, in a thread ------------------------------------------------------------
 
-string for_url(string s) {
-    string out = "";
-    for (int b : binary(s)) {
-        bool plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-        out += plain ? string(rune(b)) : format("%{:02X}", b);
-    }
-    return out;
-}
-
-Found[]! read_found(string text) {
-    Found[] all = [];
-    for (Answer a : Answer[](try json.decode(text, type_of(Answer[])))) {
-        Found f = Found{.name = a.display_name, .at = geo.Place{try parse_float(a.lat), try parse_float(a.lon)}};
-        float[] box = [];               // south, north, west, east
-        for (string x : a.boundingbox) box.push(try parse_float(x));
-        if (box.len < 4) return error(.Invalid, "no size for " + a.display_name);
-        f.corners = [geo.Place{box[0], box[2]}, geo.Place{box[1], box[3]}];
-        all.push(f);
-    }
-    return all;
-}
-
 void find_places(MessageQueue q, Any state) {
     while (true) {
         Any m = q.recv();
         if (m == null) return;
-        Found[] got = look_for(string(m)) catch (e) { q.send(e.message); sleep(1000); continue; };
+        places.Found[] got = places.find(string(m), AGENT) catch (e) { q.send(e.message); sleep(1000); continue; };
         q.send(got);
         sleep(1000);                // they ask for one question a second at most
     }
 }
-Found[]! look_for(string what) {
-    http.Response r = try http.get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=" + for_url(what), {"User-Agent": AGENT}, 20000);
-    if (r.status != 200) return error(.Failed, format("the server says {} {}", r.status, r.reason));
-    return try read_found(r.text());
-}
-
 // --- What is remembered ---------------------------------------------------------------------
 
 void remember() {
@@ -201,7 +171,7 @@ void panel(float h) {
     if (chosen != source) choose(chosen);
     if (finding) ctx.muted_label("Looking...");
     int went = -1;
-    for (int i, Found f : found) {
+    for (int i, places.Found f : found) {
         if (ctx.list_item(format("found{}", i), f.name, false)) went = i;
         ctx.tooltip(f.name);
     }
@@ -269,7 +239,7 @@ bool frame(float dt) {
         finding = false;
         if (type_of(answer) == type_of(string)) say("Could not ask: " + string(answer));
         else {
-            found = Found[](answer);
+            found = places.Found[](answer);
             if (found.len == 0) say("Nothing is called that");
         }
     }
@@ -299,10 +269,4 @@ void shutdown() {
     finder.close();
     land.close();
     map_view.close();
-}
-
-test "what the finder says" {
-    assert(for_url("Köln 1/2") == "K%C3%B6ln%201%2F2");
-    Found[] f = try read_found(`[{"display_name": "Berlin, Germany", "lat": "52.51", "lon": "13.39", "boundingbox": ["52.3", "52.7", "13.0", "13.8"]}]`);
-    assert(f.len == 1 && f[0].name == "Berlin, Germany" && f[0].at.lat == 52.51 && f[0].corners[1].lon == 13.8);
 }

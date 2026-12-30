@@ -1,6 +1,6 @@
-# API — `std:geo`, `std:tiles`, `std:terrain`, `std:slippy`
+# API — `std:geo`, `std:tiles`, `std:terrain`, `std:places`, `std:slippy`
 
-Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Only the last needs a window. Source of truth: [`std/geo.loki`](../../../std/geo.loki), [`std/tiles.loki`](../../../std/tiles.loki), [`std/terrain.loki`](../../../std/terrain.loki) and [`std/slippy.loki`](../../../std/slippy.loki).
+Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Pieces of the world as files for games: [regions.md](regions.md). Only the last needs a window. Source of truth: [`std/geo.loki`](../../../std/geo.loki), [`std/tiles.loki`](../../../std/tiles.loki), [`std/terrain.loki`](../../../std/terrain.loki) and [`std/slippy.loki`](../../../std/slippy.loki).
 
 How to use it: [HOWTO — maps of the world](../../HOWTO/world-maps.md). A whole program: [`apps/atlas`](../../../apps/atlas/atlas.loki).
 
@@ -59,6 +59,16 @@ How high the ground is, anywhere. Needs a network the first time, but no window.
 | `void close()` | |
 
 The data is 5 to 30 m fine on land, by region, so sharp peaks are some metres low, and it is much coarser under the sea. Show `tiles.heights().credit` with it.
+
+## `std:places`
+
+Finds places by their names with Nominatim, the search of OpenStreetMap. It waits for the network, so a program with a window asks in a thread, as [`apps/atlas`](../../../apps/atlas/atlas.loki) does. Its server is run by volunteers: ask when the user asks and not at every key, at most once a second, and show "© OpenStreetMap contributors". Source of truth: [`std/places.loki`](../../../std/places.loki).
+
+| Signature | Notes |
+|---|---|
+| `Found[]! find(string what, string agent, int most = 8)` | `Found{string name; geo.Place at; geo.Place[] corners}`: the best first. The corners, south-west and north-east, are for `View.look_at`. `agent` as for tiles |
+| `Found[]! read(string text)` | an answer that you fetched yourself |
+| `string for_url(string s)` | text for the query of an address |
 
 ## `std:slippy`
 

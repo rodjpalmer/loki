@@ -1,0 +1,7 @@
+name = "Geofetch"
+version = "1.0"
+id = "loki.apps.geofetch"
+
+[bastion]
+net = ["s3.amazonaws.com:443", "overpass-api.de:443", "esa-worldcover.s3.eu-central-1.amazonaws.com:443", "tiles.maps.eox.at:443", "power.larc.nasa.gov:443", "macrostrat.org:443", "api.gbif.org:443", "tile.openstreetmap.org:443", "nominatim.openstreetmap.org:443"]
+why = "To get heights, maps, pictures and what grows there for the places that you choose"

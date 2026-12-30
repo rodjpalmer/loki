@@ -1,0 +1,507 @@
+// osm.loki - what people drew on OpenStreetMap: one question for all layers of a chunk, and what becomes of the
+// answer. It is asked through overpass-api.de, which volunteers pay for.
+
+import "loki:json";
+import "std:region";
+
+struct At { float lat, lon; }
+struct Member { string type, role; int ref; At[] geometry; }
+struct Item { string type; int id; float lat, lon; map[string]string tags; At[] geometry; Member[] members; }
+struct Answer { string remark; Item[] elements; }
+
+// `box`: "south,west,north,east"
+string question(string box) {
+    string q = "[out:json][timeout:170][maxsize:536870912][bbox:" + box + "];(";
+    for (string way : ["natural", "landuse", "leisure", "waterway", "highway", "railway", "aerialway", "building", "aeroway"]) q += "way[" + way + "];";
+    q += "way[barrier=hedge];way[tourism];way[historic];";
+    for (string area : ["natural", "landuse", "leisure", "waterway", "building"]) q += "relation[type=multipolygon][" + area + "];";
+    for (string point : ["place", "natural", "mountain_pass=yes", "tourism", "historic", "aeroway=aerodrome"]) q += "node[" + point + "];";
+    return q + ");out geom qt;";
+}
+
+class Osm {
+    region.Things cover, water, streams, roads, buildings, trees, hedges, places;
+    bool empty;                         // nothing at all is drawn here
+}
+
+// --- What tags mean -------------------------------------------------------------------------
+
+string tag(Item i, string key) { return i.tags.has(key) ? i.tags[key] : ""; }
+bool one_of(string s, string[] list) { for (string x : list) if (x == s) return true; return false; }
+
+// "12", "12.5 m", "12,5"; feet and other things aren't known
+float number(string s) {
+    string n = "";
+    int end = 0;
+    for (int b : binary(s)) {
+        if ((b < 48 || b > 57) && b != 46 && !(b == 45 && end == 0)) break;
+        end++;
+    }
+    string rest = s[end:];
+    if (end == 0 || (rest != "" && rest != " m" && rest != "m")) return 0.0 / 0.0;
+    return parse_float(s[:end]) catch 0.0 / 0.0;
+}
+string species(Item i) { return tag(i, "species") != "" ? tag(i, "species") : tag(i, "taxon") != "" ? tag(i, "taxon") : tag(i, "genus"); }
+
+string cover_kind(Item i) {
+    string n = tag(i, "natural");
+    string u = tag(i, "landuse");
+    string l = tag(i, "leisure");
+    if (n == "wood" || u == "forest") {
+        switch (tag(i, "leaf_type")) {
+            case "needleleaved": return "needle forest";
+            case "broadleaved": return "leaf forest";
+            case "mixed": return "mixed forest";
+            default: return tag(i, "wood") == "coniferous" ? "needle forest" : tag(i, "wood") == "deciduous" ? "leaf forest" : "forest";
+        }
+    }
+    switch (n) {
+        case "scrub", "heath", "shrubbery": return "scrub";
+        case "grassland", "fell": return "grass";
+        case "wetland": return tag(i, "wetland") == "mangrove" ? "mangrove" : "wetland";
+        case "bare_rock": return "rock";
+        case "scree", "shingle", "blockfield": return "scree";
+        case "sand", "beach", "dune": return "sand";
+        case "glacier": return "ice";
+        default: ;
+    }
+    switch (u) {
+        case "meadow", "grass", "village_green", "recreation_ground", "greenfield": return "grass";
+        case "farmland": return "crops";
+        case "orchard": return "orchard";
+        case "vineyard": return "vineyard";
+        case "residential", "commercial", "industrial", "retail", "construction", "farmyard", "garages": return "urban";
+        case "cemetery", "allotments": return "park";
+        case "quarry", "landfill", "brownfield": return "bare";
+        default: ;
+    }
+    if (one_of(l, ["park", "garden", "golf_course"])) return "park";
+    return l == "pitch" ? "grass" : "";
+}
+string water_kind(Item i) {
+    if (tag(i, "waterway") == "riverbank") return "river";
+    if (tag(i, "natural") != "water" && !one_of(tag(i, "landuse"), ["reservoir", "basin"])) return "";
+    return one_of(tag(i, "water"), ["river", "canal", "stream"]) ? "river" : "lake";
+}
+struct Road { string kind; float width; }
+Road road_of(Item i) {
+    string h = tag(i, "highway");
+    Road r = Road{"", 0};
+    switch (h) {
+        case "motorway": r = Road{"motorway", 11};
+        case "trunk": r = Road{"motorway", 9};
+        case "motorway_link", "trunk_link": r = Road{"motorway", 5};
+        case "primary", "secondary": r = Road{"main", 7};
+        case "tertiary", "primary_link", "secondary_link", "tertiary_link": r = Road{"main", 6};
+        case "residential", "unclassified", "living_street", "road": r = Road{"street", 5};
+        case "pedestrian": r = Road{"street", 4};
+        case "service": r = Road{"street", 3.5};
+        case "track": r = Road{"track", 2.5};
+        case "cycleway": r = Road{"path", 2};
+        case "path", "footway", "bridleway", "steps": r = Road{"path", 1.2};
+        default: ;
+    }
+    if (r.kind == "") {
+        if (one_of(tag(i, "railway"), ["rail", "light_rail", "narrow_gauge", "tram", "funicular", "monorail"])) r = Road{"rail", 3};
+        else if (one_of(tag(i, "aerialway"), ["cable_car", "gondola", "mixed_lift", "chair_lift", "drag_lift", "t-bar", "j-bar", "platter", "rope_tow"])) r = Road{"lift", 3};
+        else if (tag(i, "aeroway") == "runway") r = Road{"runway", 30};
+        else return r;
+    }
+    float wide = number(tag(i, "width"));
+    float lanes = number(tag(i, "lanes"));
+    if (wide > 0.2 && wide < 100) r.width = wide;
+    else if (lanes >= 1 && lanes < 13 && one_of(r.kind, ["motorway", "main", "street"])) r.width = lanes * 3.25;
+    return r;
+}
+float road_level(Item i) {
+    float layer = number(tag(i, "layer"));
+    if (tag(i, "bridge") != "" && tag(i, "bridge") != "no") return is_nan(layer) || layer < 1 ? 1.0 : layer;
+    if (tag(i, "tunnel") != "" && tag(i, "tunnel") != "no") return is_nan(layer) || layer > -1 ? -1.0 : layer;
+    return 0;
+}
+string building_kind(Item i) {
+    string b = tag(i, "building");
+    if (b == "" || b == "no") return "";
+    if (tag(i, "amenity") == "place_of_worship" || one_of(b, ["church", "cathedral", "chapel", "mosque", "temple", "synagogue", "monastery"])) return "church";
+    if (one_of(b, ["tower", "water_tower", "silo", "bell_tower"]) || tag(i, "man_made") == "tower") return "tower";
+    if (one_of(b, ["industrial", "warehouse", "hangar", "barn", "sports_hall", "retail", "supermarket", "farm_auxiliary", "greenhouse", "stable", "cowshed", "train_station"])) return "hall";
+    return "building";
+}
+float building_height(Item i) {
+    float h = number(tag(i, "height"));
+    if (h > 0) return h;
+    float levels = number(tag(i, "building:levels"));
+    return levels > 0 ? levels * 3.2 : 0.0 / 0.0;
+}
+string place_kind(Item i) {
+    if (one_of(tag(i, "place"), ["city", "town", "village", "hamlet"])) return tag(i, "place");
+    string n = tag(i, "natural");
+    if (n == "peak" || n == "volcano") return "peak";
+    if (n == "saddle" || tag(i, "mountain_pass") == "yes") return "pass";
+    if (one_of(tag(i, "tourism"), ["alpine_hut", "wilderness_hut"])) return "hut";
+    if (tag(i, "aeroway") == "aerodrome") return "airport";
+    if (tag(i, "name") == "") return "";
+    if (one_of(tag(i, "tourism"), ["attraction", "viewpoint", "zoo", "theme_park"]) || one_of(tag(i, "historic"), ["castle", "monument", "ruins", "fort", "archaeological_site", "tower"])) return "sight";
+    return n == "waterfall" || n == "cave_entrance" ? "sight" : "";
+}
+
+// --- Shapes ---------------------------------------------------------------------------------
+
+float area(int[] p) {
+    float sum = 0;
+    int n = p.len;
+    for (int k = 0; k < n; k += 2) sum += float(p[k]) * p[(k + 3) % n] - float(p[(k + 2) % n]) * p[k + 1];
+    return sum / 2;
+}
+bool inside(int[] p, int x, int y) {
+    bool in_it = false;
+    int n = p.len;
+    for (int k = 0; k < n; k += 2) {
+        int x1 = p[k];
+        int y1 = p[k + 1];
+        int x2 = p[(k + 2) % n];
+        int y2 = p[(k + 3) % n];
+        if ((y1 > y) != (y2 > y) && x < x1 + float(x2 - x1) * (y - y1) / (y2 - y1)) in_it = !in_it;
+    }
+    return in_it;
+}
+// Pieces that begin where others end become one. `turn`: they may be drawn in any direction
+int[][] joined(int[][] pieces, bool turn) {
+    int[][] left = [p for p in pieces if p.len >= 4];
+    map[string]int[] ends = {};                             // the pieces that begin or end at a point
+    for (int i, int[] p : left) for (string k : [_key(p, 0), _key(p, p.len - 2)]) { if (!ends.has(k)) ends[k] = []; ends[k].push(i); }
+    bool[] used = make(bool[], left.len);
+    int[][] out = [];
+    for (int start : 0..left.len) {
+        if (used[start]) continue;
+        used[start] = true;
+        int[] way = [v for v in left[start]];
+        for (int side : 0..2) {
+            while (!closed(way)) {
+                int next = -1;
+                string end = _key(way, way.len - 2);
+                for (int i : ends[end]) if (!used[i] && (turn || _key(left[i], side == 0 ? 0 : left[i].len - 2) == end)) { next = i; break; }
+                if (next < 0) break;
+                used[next] = true;
+                int[] p = _key(left[next], 0) == end ? left[next] : backwards(left[next]);
+                for (int k = 2; k < p.len; k++) way.push(p[k]);
+            }
+            way = backwards(way);                           // then on from its beginning
+        }
+        out.push(way);
+    }
+    return out;
+}
+string _key(int[] p, int at) { return format("{} {}", p[at], p[at + 1]); }
+bool closed(int[] p) { return p.len >= 8 && p[0] == p[p.len - 2] && p[1] == p[p.len - 1]; }
+int[] backwards(int[] p) {
+    int[] out = [];
+    for (int k = p.len - 2; k >= 0; k -= 2) { out.push(p[k]); out.push(p[k + 1]); }
+    return out;
+}
+
+// The part of an area in the chunk; [] if there is none
+int[] cut_area(int[] p) {
+    for (int side : 0..4) {
+        int[] out = [];
+        int n = p.len;
+        for (int k = 0; k < n; k += 2) {
+            int j = (k + 2) % n;
+            bool a = _within(p[k], p[k + 1], side);
+            bool b = _within(p[j], p[j + 1], side);
+            if (a) { out.push(p[k]); out.push(p[k + 1]); }
+            if (a == b) continue;
+            int[] c = _crossing(p[k], p[k + 1], p[j], p[j + 1], side);
+            out.push(c[0]); out.push(c[1]);
+        }
+        p = out;
+        if (p.len < 6) return [];
+    }
+    return area(p) == 0 ? [] : p;
+}
+bool _within(int x, int y, int side) { return side == 0 ? x >= 0 : side == 1 ? x <= region.FULL : side == 2 ? y >= 0 : y <= region.FULL; }
+int[] _crossing(int x1, int y1, int x2, int y2, int side) {
+    int edge = side % 2 == 0 ? 0 : region.FULL;
+    if (side < 2) return [edge, int(floor(y1 + float(y2 - y1) * (edge - x1) / (x2 - x1) + 0.5))];
+    return [int(floor(x1 + float(x2 - x1) * (edge - y1) / (y2 - y1) + 0.5)), edge];
+}
+// The parts of a line in the chunk
+int[][] cut_line(int[] p) {
+    int[][] out = [];
+    int[] way = [];
+    for (int k = 0; k + 3 < p.len; k += 2) {
+        int[] s = [p[k], p[k + 1], p[k + 2], p[k + 3]];
+        bool gone = false;
+        for (int side : 0..4) {
+            bool a = _within(s[0], s[1], side);
+            bool b = _within(s[2], s[3], side);
+            if (!a && !b) { gone = true; break; }
+            if (a && b) continue;
+            int[] c = _crossing(s[0], s[1], s[2], s[3], side);
+            if (a) { s[2] = c[0]; s[3] = c[1]; } else { s[0] = c[0]; s[1] = c[1]; }
+        }
+        if (gone || (s[0] == s[2] && s[1] == s[3])) continue;
+        if (way.len > 0 && (way[way.len - 2] != s[0] || way[way.len - 1] != s[1])) { out.push(way); way = []; }
+        if (way.len == 0) { way.push(s[0]); way.push(s[1]); }
+        way.push(s[2]); way.push(s[3]);
+    }
+    if (way.len > 0) out.push(way);
+    return out;
+}
+
+// Areas of the sea from coasts, which have the water on their right. Each has its edge first and then islands
+int[][][] sea(int[][] coasts) {
+    int[][] pieces = [];
+    int[][] islands = [];
+    int[][][] out = [];
+    int[] all = [0, 0, 0, region.FULL, region.FULL, region.FULL, region.FULL, 0];
+    for (int[] c : joined(coasts, false)) {
+        int[][] parts = cut_line(c);
+        if (closed(c) && parts.len == 1 && closed(parts[0])) {
+            int[] ring = parts[0][:parts[0].len - 2];
+            if (area(ring) > 0) islands.push(ring); else out.push([ring]);
+            continue;
+        }
+        // A ring that begins in the chunk comes back to that place
+        if (closed(c) && parts.len > 1 && _along(parts[0], 0) < 0) {
+            int[] last = parts[parts.len - 1];
+            for (int k = 2; k < parts[0].len; k++) last.push(parts[0][k]);
+            parts[parts.len - 1] = last;
+            parts = parts[1:];
+        }
+        for (int[] p : parts) if (_along(p, 0) >= 0 && _along(p, p.len - 2) >= 0) pieces.push(p);     // others end nowhere
+    }
+    bool[] used = make(bool[], pieces.len);
+    for (int start : 0..pieces.len) {
+        if (used[start]) continue;
+        int[] ring = [];
+        int i = start;
+        while (!used[i]) {
+            used[i] = true;
+            for (int v : pieces[i]) ring.push(v);
+            // Clockwise on the edge to where the next one comes in
+            float from = _along(pieces[i], pieces[i].len - 2);
+            float best = 100;
+            int next = start;
+            for (int k : 0..pieces.len) {
+                if (used[k] && k != start) continue;
+                float far = wrap(_along(pieces[k], 0) - from, 0, 4);
+                if (far < best) { best = far; next = k; }
+            }
+            for (int c : 1..5) {
+                float corner = floor(from) + c;
+                if (corner >= from + best) break;
+                int n = int(corner) % 4 * 2;
+                ring.push(all[n]); ring.push(all[n + 1]);
+            }
+            i = next;
+        }
+        if (ring.len >= 6) out.push([ring]);
+    }
+    bool whole = out.len == 0 && islands.len > 0;
+    if (whole) out.push([all]);
+    for (int[] one : islands) for (int k : 0..out.len) if (inside(out[k][0], one[0], one[1]) || whole) { out[k].push(one); break; }
+    return out;
+}
+// How far along the edge a point is, clockwise from the south-west: 1 is the north-west. -1: not on the edge
+float _along(int[] p, int at) {
+    float x = float(p[at]) / region.FULL;
+    float y = float(p[at + 1]) / region.FULL;
+    if (x == 0 && y < 1) return y;
+    if (y == 1 && x < 1) return 1 + x;
+    if (x == 1 && y > 0) return 3 - y;
+    return y == 0 ? wrap(4 - x, 0, 4) : -1.0;
+}
+
+// --- All of it ------------------------------------------------------------------------------
+
+struct Shape { string kind, species; int id; int[][] parts; float size; }
+
+class Reader {
+    region.Key key;
+    float!(float, float) height;        // at a latitude and longitude; null: not known
+    Osm out;
+    Shape[] grounds;                    // cover, the largest will come first
+    int[][] coasts;
+
+    int[] points(At[] g) {
+        int[] p = [];
+        for (At a : g) {
+            int x = int(floor(a.lon * 10000000 + 0.5)) - key.col * region.FULL;
+            int y = int(floor(a.lat * 10000000 + 0.5)) - key.row * region.FULL;
+            if (p.len == 0 || p[p.len - 2] != x || p[p.len - 1] != y) { p.push(x); p.push(y); }
+        }
+        return p;
+    }
+    bool ours(int x, int y) { return x >= 0 && y >= 0 && x < region.FULL && y < region.FULL; }
+
+    // Areas of an item, each with its edge first and then the holes
+    int[][][] areas(Item i) {
+        if (i.type == "way") {
+            int[] p = points(i.geometry);
+            return closed(p) ? [[p[:p.len - 2]]] : [];
+        }
+        int[][] edges = [];
+        int[][] holes = [];
+        for (Member m : i.members) if (m.type == "way") { if (m.role == "inner") holes.push(points(m.geometry)); else edges.push(points(m.geometry)); }
+        int[][][] all = [[p[:p.len - 2]] for p in joined(edges, true) if closed(p)];
+        for (int[] h : joined(holes, true)) {
+            if (!closed(h)) continue;
+            for (int k : 0..all.len) if (inside(all[k][0], h[0], h[1]) || inside(all[k][0], h[2], h[3])) { all[k].push(h[:h.len - 2]); break; }
+        }
+        return all;
+    }
+    int[][] cut(int[][] parts) {
+        int[] edge = cut_area(parts[0]);
+        if (edge.len == 0) return [];
+        int[][] all = [edge];
+        for (int[] h : parts[1:]) { int[] c = cut_area(h); if (c.len > 0) all.push(c); }
+        return all;
+    }
+    // The same in all chunks that the lake is in, so it looks at all of its shore
+    float level(int[] edge) {
+        if (height == null) return 0.0 / 0.0;
+        float[] all = [];
+        int n = edge.len / 2;
+        for (int k : 0..imin(n, 12)) {
+            int i = k * n / imin(n, 12) * 2;
+            float h = height((float(key.row) * region.FULL + edge[i + 1]) / 10000000, (float(key.col) * region.FULL + edge[i]) / 10000000) catch continue;
+            all.push(h);
+        }
+        if (all.len == 0) return 0.0 / 0.0;
+        sort(all, bool(float a, float b) => a < b);
+        return all[all.len / 4];                            // shores are higher than the water
+    }
+
+    void read(Item i) {
+        int id = i.id * 4 + (i.type == "node" ? 1 : i.type == "way" ? 2 : 3);
+        string name = tag(i, "name");
+        if (i.type == "node") {
+            int[] p = points([At{i.lat, i.lon}]);
+            if (!ours(p[0], p[1])) return;
+            if (tag(i, "natural") == "tree") out.trees.add("tree", id, [p], {"height": number(tag(i, "height"))}, {"latin": species(i)});
+            else place(i, id, p);
+            return;
+        }
+        if (tag(i, "natural") == "coastline" && i.type == "way") coasts.push(points(i.geometry));
+        string kind = cover_kind(i);
+        if (kind != "") for (int[][] a : areas(i)) {
+            int[][] parts = cut(a);
+            if (parts.len > 0) grounds.push(Shape{kind, species(i), id, parts, abs(area(a[0]))});
+        }
+        kind = water_kind(i);
+        if (kind != "") for (int[][] a : areas(i)) {
+            int[][] parts = cut(a);
+            if (parts.len > 0) out.water.add(kind, id, parts, {"level": kind == "lake" ? level(a[0]) : 0.0 / 0.0}, {"name": name});
+        }
+        kind = building_kind(i);
+        if (kind != "") for (int[][] a : areas(i)) {
+            int x = a[0][0];
+            int y = a[0][1];
+            for (int k = 0; k < a[0].len; k += 2) { x = imin(x, a[0][k]); y = imin(y, a[0][k + 1]); }
+            if (ours(x, y)) out.buildings.add(kind, id, a, {"height": building_height(i)}, {"name": name});
+        }
+        if (i.type != "way") return;
+        int[] p = points(i.geometry);
+        if (p.len < 4) return;
+        if (place_kind(i) != "") {                          // in the middle of it
+            int x = p[0];
+            int y = p[1];
+            int far_x = x;
+            int far_y = y;
+            for (int k = 0; k < p.len; k += 2) { x = imin(x, p[k]); far_x = imax(far_x, p[k]); y = imin(y, p[k + 1]); far_y = imax(far_y, p[k + 1]); }
+            x = (x + far_x) / 2; y = (y + far_y) / 2;
+            if (ours(x, y)) place(i, id, [x, y]);
+        }
+        Road r = road_of(i);
+        if (r.kind != "" && tag(i, "area") != "yes") {
+            int[][] parts = cut_line(p);
+            if (parts.len > 0) out.roads.add(r.kind, id, parts, {"width": r.width, "level": road_level(i)}, {"name": name != "" ? name : tag(i, "ref")});
+        }
+        string w = tag(i, "waterway");
+        if (one_of(w, ["river", "canal", "stream", "ditch", "drain"]) && one_of(tag(i, "tunnel"), ["", "no"])) {
+            kind = w == "river" || w == "canal" ? w : "stream";
+            float wide = number(tag(i, "width"));
+            if (!(wide > 0)) wide = w == "river" ? 12.0 : w == "canal" ? 8.0 : w == "stream" ? 1.5 : 1.0;
+            int[][] parts = cut_line(p);
+            if (parts.len > 0) out.streams.add(kind, id, parts, {"width": wide}, {"name": name});
+        }
+        if (tag(i, "barrier") == "hedge" || tag(i, "natural") == "tree_row") {
+            int[][] parts = cut_line(p);
+            if (parts.len > 0) out.hedges.add(tag(i, "barrier") == "hedge" ? "hedge" : "row", id, parts, {"height": number(tag(i, "height"))}, {"latin": species(i)});
+        }
+    }
+    void place(Item i, int id, int[] at) {
+        string kind = place_kind(i);
+        if (kind != "") out.places.add(kind, id, [at], {"height": number(tag(i, "ele")), "people": number(tag(i, "population"))}, {"name": tag(i, "name")});
+    }
+}
+
+// `deep`: the chunk has no ground above the sea
+Osm! read_osm(string text, region.Key key, bool deep = false, float!(float, float) height = null) {
+    Answer a = Answer(try json.decode(text, type_of(Answer)));
+    if (a.remark like "*error*") return error(.Failed, "OpenStreetMap: " + a.remark);
+    Osm o = Osm{.cover = region.things_of("areas", ["curve"], ["species"]), .water = region.things_of("areas", ["level"], ["name"]),
+                .streams = region.things_of("lines", ["width"], ["name"]), .roads = region.things_of("lines", ["width", "level"], ["name"]),
+                .buildings = region.things_of("areas", ["height"], ["name"]), .trees = region.things_of("points", ["height"], ["latin"]),
+                .hedges = region.things_of("lines", ["height"], ["latin"]), .places = region.things_of("points", ["height", "people"], ["name"]), .empty = a.elements.len == 0};
+    o.cover.kinds = ["none"];                               // so that painted() has something where nothing is
+    Reader r = Reader{.key = key, .height = height, .out = o, .grounds = [], .coasts = []};
+    for (Item i : a.elements) r.read(i);
+    int[][][] seas = sea(r.coasts);
+    if (r.coasts.len == 0 && o.empty && deep) seas = [[[0, 0, region.FULL, 0, region.FULL, region.FULL, 0, region.FULL]]];
+    for (int[][] s : seas) o.water.add("sea", 0, s, {"level": 0});
+    sort(r.grounds, bool(Shape x, Shape y) => x.size > y.size);
+    for (Shape s : r.grounds) o.cover.add(s.kind, s.id, s.parts, {"curve": 0}, {"species": s.species});
+    return o;
+}
+
+const string SMALL = `{"elements": [
+ {"type": "node", "id": 5, "lat": 47.45, "lon": 10.95, "tags": {"natural": "peak", "name": "Top", "ele": "2962"}},
+ {"type": "node", "id": 6, "lat": 47.55, "lon": 10.95, "tags": {"place": "town", "name": "Elsewhere"}},
+ {"type": "way", "id": 7, "tags": {"highway": "primary", "lanes": "2", "bridge": "yes", "name": "Road"}, "geometry": [{"lat": 47.45, "lon": 10.85}, {"lat": 47.45, "lon": 10.95}, {"lat": 47.55, "lon": 10.95}]},
+ {"type": "way", "id": 8, "tags": {"building": "church", "building:levels": "2"}, "geometry": [{"lat": 47.499, "lon": 10.95}, {"lat": 47.501, "lon": 10.95}, {"lat": 47.501, "lon": 10.951}, {"lat": 47.499, "lon": 10.95}]},
+ {"type": "way", "id": 9, "tags": {"landuse": "meadow"}, "geometry": [{"lat": 47.41, "lon": 10.91}, {"lat": 47.41, "lon": 10.92}, {"lat": 47.42, "lon": 10.92}, {"lat": 47.41, "lon": 10.91}]},
+ {"type": "relation", "id": 10, "tags": {"type": "multipolygon", "natural": "wood", "leaf_type": "needleleaved"}, "members": [
+   {"type": "way", "ref": 1, "role": "outer", "geometry": [{"lat": 47.4, "lon": 10.8}, {"lat": 47.4, "lon": 10.95}, {"lat": 47.45, "lon": 10.95}]},
+   {"type": "way", "ref": 2, "role": "outer", "geometry": [{"lat": 47.4, "lon": 10.8}, {"lat": 47.45, "lon": 10.8}, {"lat": 47.45, "lon": 10.95}]},
+   {"type": "way", "ref": 3, "role": "inner", "geometry": [{"lat": 47.42, "lon": 10.92}, {"lat": 47.42, "lon": 10.93}, {"lat": 47.43, "lon": 10.93}, {"lat": 47.42, "lon": 10.92}]}]},
+ {"type": "way", "id": 11, "tags": {"natural": "water", "name": "Lake"}, "geometry": [{"lat": 47.46, "lon": 10.96}, {"lat": 47.46, "lon": 10.97}, {"lat": 47.47, "lon": 10.97}, {"lat": 47.46, "lon": 10.96}]}]}`;
+
+test "a small map" {
+    Osm o = try read_osm(SMALL, region.Key{474, 109}, false, float!(float lat, float lon) => 700.0);
+    assert(o.places.count == 1 && o.places.text(0, "name") == "Top" && o.places.number(0, "height") == 2962 && o.places.ids[0] == 21);
+    assert(o.roads.count == 1 && o.roads.kind(0) == "main" && o.roads.number(0, "width") == 6.5 && o.roads.number(0, "level") == 1);
+    assert(format("{}", o.roads.points(0, 0)) == "[0, 500000, 500000, 500000, 500000, 1000000]");
+    assert(o.buildings.count == 1 && o.buildings.kind(0) == "church" && abs(o.buildings.number(0, "height") - 6.4) < 0.001 && o.buildings.points(0, 0)[3] == 1010000);
+    assert(o.cover.count == 2 && o.cover.kind(0) == "needle forest" && o.cover.parts(0) == 2 && o.cover.kind(1) == "grass");
+    region.Grid g = region.painted(o.cover, 100, 100);
+    assert(g.kind(0.05, 0.4) == "needle forest" && g.kind(0.28, 0.22) == "none" && g.kind(0.18, 0.12) == "grass" && g.kind(0.6, 0.2) == "none");
+    assert(o.water.count == 1 && o.water.kind(0) == "lake" && o.water.number(0, "level") == 700);
+}
+test "numbers" {
+    assert(number("12.5 m") == 12.5 && number("-3") == -3 && is_nan(number("40'")) && is_nan(number("")) && is_nan(number("wide")));
+}
+
+float wet(int[][] coasts) {
+    region.Things t = region.things_of("areas");
+    t.kinds = ["land"];
+    for (int[][] s : sea(coasts)) t.add("sea", 0, s);
+    float sum = 0;
+    for (f32 v : region.painted(t, 100, 100).values) sum += float(v);
+    return sum / 10000;
+}
+bool near(float a, float b) { return abs(a - b) < 0.02; }
+test "the sea is on the right" {
+    int f = region.FULL;
+    assert(near(wet([[-f, f / 4, 2 * f, f / 4]]), 0.25) && near(wet([[2 * f, f / 4, -f, f / 4]]), 0.75));
+    assert(near(wet([[-f, f / 4, f / 2, f / 4], [f / 2, f / 4, 2 * f, f / 4]]), 0.25));
+    int[] island = [f / 4, f / 4, f / 2, f / 4, f / 2, f / 2, f / 4, f / 2, f / 4, f / 4];
+    assert(near(wet([island]), 0.9375) && near(wet([backwards(island)]), 0.0625));
+    // Two coasts with a strait between them, and an island in it
+    assert(near(wet([[-f, f * 3 / 4, f * 2, f * 3 / 4], [2 * f, f / 5, -f, f / 5], island]), 0.55 - 0.0625));
+    // A cape: it begins and ends on the same side
+    assert(near(wet([[f / 4, -f, f / 4, f / 2, f * 3 / 4, f / 2, f * 3 / 4, -f]]), 0.25));
+    assert(near(wet([[f * 3 / 4, -f, f * 3 / 4, f / 2, f / 4, f / 2, f / 4, -f]]), 0.75));
+    assert(wet([]) == 0);
+}
