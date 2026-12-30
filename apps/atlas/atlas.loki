@@ -1,4 +1,5 @@
 // atlas.loki - a map of the world: drag it, zoom with the wheel, find places, set pins, see your walks.
+// It knows how high the ground is under the mouse and along a walk.
 //
 //   loki apps/atlas                    goes on where you were
 //   loki apps/atlas -- walk.gpx        shows a GPX file; or drop one on the window
@@ -22,6 +23,8 @@ import "std:font";
 import "std:geo";
 import "std:path";
 import "std:slippy";
+import "std:terrain";
+import "std:tiles";
 
 const string AGENT = "loki-atlas/1.0";
 const int PINS = 0xd6336c;
@@ -32,7 +35,7 @@ struct Found { string name; geo.Place at; geo.Place[] corners; }
 struct Mark { string name; geo.Place at; }
 struct Memory { geo.Place at; float zoom; int source; Mark[] pins; }
 
-const slippy.Source[] SOURCES = [slippy.streets(), slippy.outdoors(), slippy.from_space()];
+const tiles.Source[] SOURCES = [tiles.streets(), tiles.outdoors(), tiles.from_space()];
 
 ui.Context ctx = null;
 ui_sdl.HostSync host = ui_sdl.HostSync{};
@@ -44,6 +47,13 @@ string words = "";
 Found[] found = [];
 bool finding = false;
 slippy.Gpx[] walks = [];
+terrain.Terrain land = null;
+geo.Place still;                    // where the mouse rests, and for how long
+float rests = 0;
+string ground = "";                 // the height there
+slippy.Gpx shown = null;            // whose heights are drawn
+geo.Place[] steps = [];
+float[] profile = [];
 string note = "";
 float note_for = 0;
 
@@ -110,14 +120,23 @@ void! open(string file) {
     slippy.Gpx g = try slippy.read_gpx(try app.system.read_text(file), 0x1c6dd0);
     if (g.name == "") g.name = path.base(file);
     walks.push(g);
+    show_heights(g);
     for (slippy.Track t : g.tracks) map_view.tracks.push(t);
     for (slippy.Pin p : g.pins) map_view.pins.push(p);
     map_view.look_at(g.places());
+}
+void show_heights(slippy.Gpx g) {
+    geo.Place[] way = [];
+    for (slippy.Track t : g.tracks) for (geo.Place p : t.way) way.push(p);
+    profile = [];
+    steps = geo.evenly(way, 200);
+    shown = way.len > 1 ? g : null;
 }
 void put_away(slippy.Gpx g) {
     map_view.tracks = [t for t in map_view.tracks if !has_track(g, t)];
     map_view.pins = [p for p in map_view.pins if !has_pin(g, p)];
     walks = [w for w in walks if w != g];
+    if (shown == g) shown = null;
 }
 bool has_track(slippy.Gpx g, slippy.Track one) { for (slippy.Track t : g.tracks) if (t == one) return true; return false; }
 bool has_pin(slippy.Gpx g, slippy.Pin one) { for (slippy.Pin p : g.pins) if (p == one) return true; return false; }
@@ -130,6 +149,8 @@ void! init() {
     ctx = ui.create(ui_sdl.renderer_2d(font.face(15, font.sans())), ui_themes.modern_painter(), ui_themes.adwaita_light());
     map_view = slippy.view(SOURCES[0], AGENT);
     finder = spawn(find_places, null);
+    land = terrain.open(AGENT);
+    map_view.also = "Heights: " + tiles.heights().credit;
     recall() catch (e) { say("Could not read what was kept: " + e.message); };
     for (string file : sys.args()) try open(file);
 }
@@ -186,8 +207,41 @@ void panel(float h) {
     }
     if (went >= 0) { map_view.look_at(found[went].corners); found = []; }
     for (slippy.Gpx g : walks) if (ctx.button(format("{}: {}   x##{}", g.name, geo.written_length(long(g)), g.name))) { put_away(g); break; }
-    ctx.muted_label(map_view.inside ? geo.written(map_view.mouse) : format("Zoom {:.1f}", map_view.zoom));
-    if (map_view.tiles.problem != "") ctx.colored_label("No connection: " + map_view.tiles.problem, ctx.theme.danger);
+    ctx.muted_label(map_view.inside ? geo.written(map_view.mouse, 3) + ground : format("Zoom {:.1f}", map_view.zoom));
+    if (map_view.pictures.store.problem != "") ctx.colored_label("No connection: " + map_view.pictures.store.problem, ctx.theme.danger);
+    ctx.end_area();
+}
+
+// The height under the mouse once it rests, and the heights of a walk when their data has come
+void! look_up(float dt) {
+    if (map_view.mouse != still) { still = map_view.mouse; rests = 0; ground = ""; }
+    rests += dt;
+    if (shown != null && profile.len == 0) {
+        land.zoom = 12;
+        if (!land.ready(steps)) return;
+        float[] all = [];
+        for (geo.Place p : steps) all.push(try land.height(p));
+        profile = all;
+    } else if (map_view.inside && rests > 0.15 && ground == "") {
+        land.zoom = imax(3, imin(int(map_view.zoom), 12));
+        if (land.ready([still])) ground = format(", {:.0f} m", try land.height(still));
+    }
+}
+
+void draw_profile(float w, float h) {
+    if (shown == null || profile.len == 0) return;
+    terrain.Climb c = terrain.climb(profile);
+    float wide = min(460, w - 40);
+    float left = (w - wide) / 2;
+    area(left, h - 150, wide, 132);
+    ctx.label(format("{}: {:.0f} m up, {:.0f} m down, {:.0f} to {:.0f} m", shown.name, c.up, c.down, c.low, c.high), .Center);
+    ui.Rect r = ctx.canvas(84);
+    float each = (r.w - 2) / profile.len;
+    float tall = max(c.high - c.low, 50) / (r.h - 14);
+    for (int i, float up : profile) {
+        float high = 6 + (up - c.low) / tall;
+        ctx.active_buf.fill_rect(ui.rect(r.x + 1 + i * each, r.y + r.h - 1 - high, each + 0.5, high), ui.hex(0x1c6dd0));
+    }
     ctx.end_area();
 }
 
@@ -225,10 +279,12 @@ bool frame(float dt) {
     if (map_view.clicked_pin != null) say(format("{}: {}", map_view.clicked_pin.name, geo.written(map_view.clicked_pin.at)));
     ctx.begin(w, h, dt);
     panel(h);
+    look_up(dt) catch (e) { say("No heights: " + e.message); if (profile.len == 0) shown = null; ground = " "; };
+    draw_profile(w, h);
     note_for -= dt;
     if (note_for > 0) {
         float wide = ctx.measure_text(note) + 32;
-        area((w - wide) / 2, h - 70, wide, 40);
+        area((w - wide) / 2, h - (shown != null ? 200 : 70), wide, 40);
         ctx.label(note, .Center);
         ctx.end_area();
     }
@@ -241,6 +297,7 @@ bool frame(float dt) {
 void shutdown() {
     remember();
     finder.close();
+    land.close();
     map_view.close();
 }
 

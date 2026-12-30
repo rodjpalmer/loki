@@ -3,5 +3,5 @@ version = "1.0"
 id = "loki.apps.atlas"
 
 [bastion]
-net = ["tile.openstreetmap.org:443", "a.tile-cyclosm.openstreetmap.fr:443", "gibs.earthdata.nasa.gov:443", "nominatim.openstreetmap.org:443"]
-why = "To get the pieces of the map that you look at, and to find places by name"
+net = ["tile.openstreetmap.org:443", "a.tile-cyclosm.openstreetmap.fr:443", "gibs.earthdata.nasa.gov:443", "s3.amazonaws.com:443", "nominatim.openstreetmap.org:443"]
+why = "To get the pieces of the map that you look at, how high it is there, and to find places by name"

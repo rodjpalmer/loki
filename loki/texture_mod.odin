@@ -1,5 +1,9 @@
 package loki
 
+import "base:runtime"
+import "core:image"
+import "core:image/jpeg"
+import "core:image/png"
 import "core:math"
 import "core:os"
 import "core:sync"
@@ -126,6 +130,14 @@ class Image {
     int alpha(int x, int y) { return int(rgba[(y * w + x) * 4 + 3]); }
 }
 
+// The picture in a PNG or JPEG file. It needs no window, so tools and threads can use it.
+Image! decode(binary file) {
+    binary all = try read_file(file);
+    int w = int(all[0]) | (int(all[1]) << 8);
+    int h = int(all[2]) | (int(all[3]) << 8);
+    return Image{ .w = w, .h = h, .rgba = all[4:] };
+}
+
 // The same recipe for a surface that shaders light, as g3d.mapped() makes it.
 class Maps {
     Image color;        // without the painted light of the relief
@@ -201,6 +213,8 @@ binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool 
     return render(numbers, colors, fields, w, h, unit, cx, cy, wraps, r.relief, r.seed, maps, r.time);
 }
 
+// The size, two bytes each, and then the pixels
+extern binary! read_file(binary file);
 extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed, bool maps, float time);
 `
 
@@ -751,6 +765,35 @@ whole_steps :: proc(v, step: f32) -> f32 {
 @(private)
 register_texture :: proc(vm: ^VM) {
 	vm_add_module(vm, "loki:texture", TEXTURE_MODULE)
+
+	vm_bind(vm, "texture.read_file", proc(vm: ^VM, a: []Value) -> Value {
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+		// A picture is large, so it isn't left to the temporary allocator
+		allocator := runtime.heap_allocator()
+		data := as_bytes(a[0])
+		img: ^image.Image
+		err: image.Error
+		#partial switch image.which(data) {
+		case .PNG:  img, err = png.load_from_bytes(data, {.alpha_add_if_missing}, allocator)
+		case .JPEG: img, err = jpeg.load_from_bytes(data, {.alpha_add_if_missing}, allocator)
+		case:
+			return vm_fail(vm, .Invalid, "texture: only PNG and JPEG files can be read")
+		}
+		defer image.destroy(img, allocator)
+		if err != nil || img == nil do return vm_fail(vm, .Invalid, "texture: the picture is damaged, or of a kind that can't be read (%v)", err)
+		pixels := img.pixels[:]
+		wide := img.depth / 8 // bytes for each of the four; with two the higher one is enough
+		if img.channels != 4 || img.width > 65535 || img.height > 65535 || len(pixels) < img.width * img.height * 4 * wide {
+			return vm_fail(vm, .Invalid, "texture: a picture of this kind can't be read")
+		}
+		out := make([]u8, 4 + img.width * img.height * 4, allocator)
+		defer delete(out, allocator)
+		out[0], out[1] = u8(img.width), u8(img.width >> 8)
+		out[2], out[3] = u8(img.height), u8(img.height >> 8)
+		if wide == 1 do copy(out[4:], pixels)
+		else do for i in 0 ..< len(out) - 4 do out[4 + i] = u8((^u16)(raw_data(pixels[i * 2:]))^ >> 8)
+		return vm_binary(vm, out)
+	})
 
 	vm_bind(vm, "texture.render", proc(vm: ^VM, a: []Value) -> Value {
 		numbers, colors, fields := floats(a[0]), floats(a[1]), floats(a[2])
