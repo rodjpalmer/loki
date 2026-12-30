@@ -18,6 +18,7 @@ Size: S is a session, M a few, L many.
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
+| | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
 The zero-asset game kit is done: `examples/platformer`, `examples/roguelike` and `examples/dungeon` have no image or sound files.
 
@@ -118,6 +119,34 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 - [ ] Faster allocation in the VM: every object is a call to the system's heap, which is most of the time in programs that make many. Size classes per thread would help.
 - [ ] Save compiled bytecode, to start faster. Only for files that `loki` made itself: see [why bundles have source](#programs-as-folders). Git has a start: `loki/native_image.odin` before the native compiler was removed (in `56f86d9`) wrote and read a whole `Program` by reflection.
 - [ ] On Linux and macOS, load SDL3 only when a script uses it, as on Windows. Now it has to be installed for `loki` to start.
+
+## Cross-platform
+
+Running Loki apps beyond Windows, Linux, and macOS via **Odin (LLVM AOT via `loki-tp`) + SDL3**.
+
+**What Loki already has:**
+- `loki-tp` compiles ahead of time to native Odin (no W^X JIT required on iOS or consoles; `loki/jit.odin` already gates the VM JIT to `ODIN_ARCH == .amd64`).
+- `init()` / `frame(dt)` / `shutdown()` maps cleanly onto SDL3's mobile callback lifecycle (`SDL_AppInit`, `SDL_AppEvent`, `SDL_AppIterate`, `SDL_AppQuit`).
+- `loki/sdl3/core.odin` already exposes `TouchDown`/`TouchUp`/`TouchMove` and `sdl:gamepad`, and `loki:app` (`assets` vs `state`) matches sandboxed mobile/console storage.
+
+**Platform feasibility:**
+
+| Platform | Odin compiler | SDL3 support | Graphics / shaders | Verdict |
+|---|---|---|---|---|
+| Android | `arm64` via LLVM + NDK | Official (no Java glue needed) | Vulkan (SPIR-V) / GLES | **Most practical first target** — matches Loki's existing SPIR-V shaders |
+| iOS | `arm64` via LLVM + Obj-C interop | Official | Metal (needs MSL) | **Very doable** — requires AOT + MSL shaders + callback main loop |
+| Xbox Series X/S | `amd64` Windows-like ABI (GDK) | Official GDK backend (NDA) | D3D12 (needs DXIL) | **Easiest console** — same CPU/ABI family as Windows, needs ID@Xbox/GDK NDA |
+| Nintendo Switch | `arm64` `.o` via LLVM (no `core:os`) | NDA-only SDL3 port | Vulkan (SPIR-V) | **Moderate-hard** — shaders carry over, needs `.o` linking + SDK/libc shims |
+| PlayStation (PS4/PS5) | `amd64` `.o` via LLVM (no `core:os`) | NDA-only | Proprietary AGC/GNM | **Hardest** — no Vulkan/DX12, requires Sony Clang toolchain + custom OS shims |
+
+*(Console constraint is NDA licensing: Nintendo, Sony, and Microsoft keep console SDKs closed, so no open-source toolchain ships out-of-the-box console targets.)*
+
+**Work needed:**
+- [ ] **Multi-format shaders in `loki/sdl3/gpu.odin` and `tools/shaders/`:** currently hardcoded to `format = {.SPIRV}`. Add MSL (iOS/macOS Metal) and DXIL (Xbox/D3D12) output/loading via `spirv-cross` or `SDL_shadercross`.
+- [ ] **SDL3 callback main loop in `tools/loki-tp/rt/game.odin`:** emit `SDL_AppInit`, `SDL_AppEvent`, `SDL_AppIterate`, and `SDL_AppQuit` on mobile targets instead of a blocking frame loop.
+- [ ] **Static SDL3 linking in `loki-tp`:** link `libSDL3.a` / `XCFramework` instead of loose DLLs and Windows `/DELAYLOAD`.
+- [ ] **Target-aware module filtering & storage shims in `loki-tp`:** exclude desktop-only modules (`loki:term`, `loki:asm`, `sys.exec`, desktop file dialogs) on mobile/console targets, and map `loki:app` `assets`/`state` to Android APK assets / iOS bundle & sandbox directories.
+- [ ] **Rollout order:** Android (`arm64` + NDK + Vulkan) → iOS (`arm64` + Metal/MSL + callbacks) → consoles under NDA (Xbox GDK → Switch → PS5).
 
 ## Tools
 
