@@ -1,0 +1,114 @@
+// loki:vector: reading SVG
+import "loki:vector";
+import "std:font";
+import "std:strings";
+
+vector.Scene! load(string inside, string size = "viewBox='0 0 100 100'") {
+    return vector.load_svg("<?xml version='1.0'?>\n<!-- x --><svg xmlns='http://www.w3.org/2000/svg' " + size + ">" + inside + "</svg>", font.letters());
+}
+int at(vector.Scene s, int x, int y) { s.background = 0xffffff; return s.image(int(s.w), int(s.h)).color(x, y); }
+string problem(string s) { vector.load_svg(s) catch (e) { return e.message; }; return "none"; }
+bool near(float a, float b, float d = 0.01) { return abs(a - b) <= d; }
+
+test "colours" {
+    assert(vector.color("#fa0") == 0xffaa00 && vector.color(" #12aB34 ") == 0x12ab34 && vector.color("Orange") == 0xffa500);
+    assert(vector.color("rgb(1, 2,3)") == 0x010203 && vector.color("rgb(100%,0%,50%)") == 0xff0080 && vector.color("rgba(255 0 0 / 50%)") == 0xff0000);
+    assert(vector.color("hsl(120, 100%, 50%)") == 0x00ff00 && vector.color("hsl(0,0%,100%)") == 0xffffff);
+    assert(vector.color("aliceblue") == 0xf0f8ff && vector.color("yellowgreen") == 0x9acd32);
+    assert(vector.color("none") == vector.NONE && vector.color("#12") == vector.NONE && vector.color("nocolor") == vector.NONE && vector.color("") == vector.NONE);
+}
+
+test "shapes" {
+    vector.Scene s = try load(`<rect id="r" x="10" y="10" width="20" height="20" fill="red"/>
+        <circle cx="50" cy="20" r="10" fill="#00f"/><ellipse cx="80" cy="20" rx="15" ry="5"/>
+        <polygon points="10,50 30,50 10,70" fill="lime"/><polyline points="40 50 60 50 60 70" fill="none" stroke="black" stroke-width="4"/>
+        <line x1="70" y1="50" x2="90" y2="50" stroke="#ff0000" stroke-width="6"/><path d="M10 80h20v10h-20z"/>`);
+    assert(s.w == 100.0 && s.skipped.len == 0);
+    assert(at(s, 15, 15) == 0xff0000 && at(s, 50, 20) == 0x0000ff && at(s, 92, 20) == 0 && at(s, 12, 60) == 0x00ff00);
+    assert(at(s, 50, 50) == 0 && at(s, 50, 60) == 0xffffff && at(s, 80, 51) == 0xff0000 && at(s, 20, 85) == 0);
+    vector.Node r = s.find("r");
+    assert(r.kind == .Rect && r.x == 10.0 && r.w == 20.0 && s.pick(15, 15) == r, "a rect stays one");
+}
+
+test "what groups hand down" {
+    vector.Scene s = try load(`<g fill="red" stroke-width="3" color="blue"><rect width="10" height="10"/><rect x="20" width="10" height="10" fill="currentColor"/>
+        <g style="fill: green !important; stroke: none"><rect x="40" width="10" height="10"/></g></g>`);
+    assert(at(s, 5, 5) == 0xff0000 && at(s, 25, 5) == 0x0000ff && at(s, 45, 5) == 0x008000);
+}
+
+test "transforms" {
+    vector.Scene s = try load(`<g id="g" transform="translate(50,50)"><rect id="a" width="10" height="4" transform="rotate(90)"/></g>
+        <rect id="b" x="1" y="1" width="2" height="2" transform="matrix(2 0 0 2 10 0) scale(2, 1)"/><rect id="c" width="10" height="10" transform="rotate(180 20 20)"/>`);
+    assert(s.find("g").x == 50.0);
+    vector.Box a = s.find("a").bounds();
+    assert(near(a.x, 46) && near(a.y, 50) && near(a.w, 4) && near(a.h, 10));
+    vector.Box b = s.find("b").bounds();
+    assert(near(b.x, 14) && near(b.y, 2) && near(b.w, 8) && near(b.h, 4));
+    vector.Box c = s.find("c").bounds();
+    assert(near(c.x, 30) && near(c.y, 30));
+}
+
+test "size and view" {
+    vector.Scene s = try load(`<rect x="-10" y="-10" width="10" height="10"/>`, "viewBox='-10 -10 20 40' width='5cm'");
+    assert(s.w == 20.0 && s.h == 40.0 && at(s, 5, 5) == 0 && at(s, 12, 5) == 0xffffff);
+    assert((try load("", "width='1in' height='20mm'")).w == 96.0);
+    assert((try load("", "")).w == 300.0);
+}
+
+test "gradients" {
+    vector.Scene s = try load(`<defs><linearGradient id="base"><stop offset="0" stop-color="red"/><stop offset="100%" style="stop-color:blue"/></linearGradient>
+        <linearGradient id="own" href="#base" gradientUnits="userSpaceOnUse" x1="0" x2="100"/><radialGradient id="r" xlink:href="#base"/></defs>
+        <rect width="50" height="10" fill="url(#base)"/><rect x="50" y="20" width="50" height="10" fill="url('#own')"/><circle cx="50" cy="70" r="20" fill="url(#r)"/>
+        <rect y="40" width="10" height="5" fill="url(#gone) green"/>`);
+    assert((at(s, 1, 5) >> 16) > 245 && (at(s, 48, 5) & 255) > 240);
+    assert(abs((at(s, 51, 25) & 255) - 130) < 4, "in the units of the drawing");
+    assert((at(s, 50, 70) >> 16) > 245 && (at(s, 69, 70) & 255) > 230 && at(s, 5, 42) == 0x008000);
+}
+
+test "use, clips and what is hidden" {
+    vector.Scene s = try load(`<defs><rect id="box" width="10" height="10" fill="red"/><clipPath id="c"><circle cx="50" cy="50" r="5"/><rect width="5" height="5" transform="translate(60 60)"/></clipPath></defs>
+        <use href="#box" x="20" y="0"/><use xlink:href="#box" transform="translate(0 20)"/><use href="#nothing"/>
+        <rect x="40" y="40" width="30" height="30" clip-path="url(#c)"/><rect x="80" width="9" height="9" display="none"/><rect x="90" width="9" height="9" visibility="hidden"/>`);
+    assert(at(s, 5, 5) == 0xffffff && at(s, 25, 5) == 0xff0000 && at(s, 5, 25) == 0xff0000);
+    assert(at(s, 50, 50) == 0 && at(s, 42, 42) == 0xffffff && at(s, 62, 62) == 0 && at(s, 84, 4) == 0xffffff && at(s, 94, 4) == 0xffffff);
+}
+
+test "CSS" {
+    vector.Scene s = try load(`<style type="text/css"><![CDATA[ /* .a{fill:lime} */ rect { fill: red } .a, .b{fill:blue} #i {fill:green} g rect {fill:pink} ]]></style>
+        <rect width="10" height="10" fill="black"/><rect class="x a" x="20" width="10" height="10"/><rect class="a" id="i" x="40" width="10" height="10"/>
+        <rect class="b" style="fill:white" x="60" width="10" height="10"/>`);
+    assert(at(s, 5, 5) == 0xff0000 && at(s, 25, 5) == 0x0000ff && at(s, 45, 5) == 0x008000 && at(s, 65, 5) == 0xffffff);
+    assert(s.skipped.len == 1 && s.skipped[0] == "CSS g rect", format("{}", s.skipped));
+}
+
+test "fading" {
+    vector.Scene s = try load(`<g opacity="0.5"><rect width="20" height="20" fill="red"/><rect x="10" width="20" height="20" fill="blue"/></g>
+        <rect y="50" width="20" height="20" fill="#ff000080"/><rect y="80" width="20" height="20" fill="red" fill-opacity="50.2%"/>`);
+    assert(at(s, 15, 5) == 0x8080ff && at(s, 5, 55) == at(s, 5, 85));
+}
+
+test "texts" {
+    vector.Scene s = try load(`<text id="t" x="50" y="40" font-size="20" text-anchor="middle">Hi &amp;
+        you</text><text x="0" y="90" font-size="10">a<tspan fill="red" dy="5">b</tspan></text>`);
+    vector.Node t = s.find("t");
+    assert(t.children.len == 1 && t.children[0].words == "Hi & you");
+    vector.Box b = s.find("t").bounds();
+    assert(near(b.x + b.w / 2, 50, 1.5) && b.y > 24 && b.y < 28, "it stands on its y");
+    assert(s.root.children[1].children[1].fill == 0xff0000);
+    vector.Scene bare = try vector.load_svg("<svg><text>x</text></svg>");
+    assert(bare.skipped.len == 1 && bare.root.children.len == 0);
+}
+
+test "a letter, a named one and what it leaves out" {
+    vector.Scene s = try vector.load_svg(`<!DOCTYPE svg PUBLIC "a" "b" [ <!ENTITY red "#ff0000"> ]><svg viewBox="0 0 10 10"><rect id="&#65;&lt;" width="10" height="10" fill="&red;"/>
+        <image href="a.png"/><rect filter="url(#f)"/><foreignObject><p>x</p></foreignObject><path d="M0 0 L5 x"/></svg>`);
+    assert(s.find("A<").fill == 0xff0000);
+    assert(strings.join(s.skipped, "|") == "<image>|filter|<foreignObject>|a broken path: a number should be at 9", format("{}", s.skipped));
+}
+
+test "what is wrong" {
+    assert(problem("") == "svg: this has no <svg>" && problem("<html></html>") == "svg: this has no <svg>");
+    assert(problem("<svg>\n<g></svg>") == "svg: line 2: </svg> doesn't fit to what is open");
+    assert(problem("<svg><rect x=5/></svg>") == "svg: line 1: the value of x has no quotes" && problem("<svg><g>") == "svg: line 1: <g> is still open");
+    assert(problem("<svg><g id='a'><use href='#a'/></g></svg>") == "svg: <use> goes round in circles");
+}

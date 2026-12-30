@@ -18,7 +18,7 @@ Size: S is a session, M a few, L many.
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
-| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): reading SVG into `loki:vector`, and a showcase | M | |
+| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
@@ -261,7 +261,6 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
-- [ ] Static SVG icons at any size: `load_texture("icon.svg")` works (SDL3_image has NanoSVG), but in the size that the file gives. `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` would make them sharp on every screen. For drawings with parts to click see [`loki:vector`](#2d-vector-scene-graph-and-svg).
 - [ ] glTF skeletal animation.
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
@@ -269,12 +268,10 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## 2D vector scene graph and SVG
 
-Done: `loki:vector`, the tree of shapes, its drawing by the processor and `pick`; `std:vector_ui`, a view for windows and `loki:ui` with zoom, looking around, clicks and dragging. See [its page](doc/API/media/vector.md). What is left, in this order:
+Done: `loki:vector` with its SVG reader, and `std:vector_ui`. See [the page](doc/API/media/vector.md). Only if needed:
 
-- [ ] **SVG:** `vector.load_svg(text)` fills the same tree. `<svg>` with `viewBox`, `<g>`, `<defs>` and `<use>`, the basic shapes, `<path>`, `transform`, colours (names, hex, `rgb()`), `style="..."`, `<linearGradient>`, `<radialGradient>`, `<clipPath>`, `<text>` in our own letters. What groups hand down is worked out while reading, as nodes don't inherit. It lists what it left out. Uses `core:encoding/xml`, which XML in `loki:encode` could share.
-- [ ] **Showcase:** a map or diagram to pan, zoom and click.
-- Not planned: all of CSS, `<filter>`, `<mask>`, `<pattern>`, text on a path, SMIL.
-- Only if needed: drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
+- [ ] SVG: `<marker>` (arrow heads), `<pattern>`, `<image>` with a picture inside, `<mask>`, text on a path, `<filter>` (blur and shadow).
+- [ ] Drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
 
 ## Standard library modernization
 

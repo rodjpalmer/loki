@@ -1354,7 +1354,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:encode`](doc/API/data/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/data/compress.md) | LZ4, zlib and gzip |
 | [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
-| [`loki:vector`](doc/API/media/vector.md) | drawings of paths, curves, texts and gradients, sharp at any size, whose parts can be moved and clicked |
+| [`loki:vector`](doc/API/media/vector.md) | drawings of paths, curves, texts and gradients, sharp at any size, whose parts can be moved and clicked. Reads SVG |
 | [`loki:stats`](doc/API/data/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:tokens`](doc/API/data/tokens.md) | a tokenizer for small languages of your own: say what comments, texts and symbols look like |
 | [`loki:uuid`](doc/API/data/uuid.md) | UUIDs, version 4 and 7 |

@@ -97,3 +97,17 @@ dial.clip = vector.Path{}.rect(0, 0, 100, 100, 8);   // nothing sticks out of th
 ## Without a Window
 
 A scene gives a `texture.Image`, so it also works in tools and tests, and as a texture in 3D: `g3d.textured(try textures.of(s.image(512, 512)))`.
+
+## From an SVG File
+
+Draw it in Inkscape or another editor, give names to the parts there, and make them move here:
+
+```c
+vector.Scene s = try vector.load_svg(try app.assets.read_text("mill.svg"), font.letters());
+if (s.skipped.len > 0) print("left out:", s.skipped);
+vector.Node sails = s.find("sails");
+...
+sails.angle += 40 * dt;
+```
+
+It turns around the `0, 0` of its group, so put what turns into `<g id="sails" transform="translate(100 60)">` and draw it around zero. `examples/2d/svg/svg.loki` does this, and shows any file that you drop on it.
