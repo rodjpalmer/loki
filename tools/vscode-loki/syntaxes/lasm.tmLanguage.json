@@ -1,0 +1,160 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "lasm",
+  "scopeName": "source.lasm",
+  "fileTypes": [
+    "lasm"
+  ],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#directives" },
+    { "include": "#strings" },
+    { "include": "#labels" },
+    { "include": "#slots" },
+    { "include": "#keywords" },
+    { "include": "#opcodes" },
+    { "include": "#modifiers" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.lasm",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.line.semicolon.lasm",
+          "begin": ";",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.lasm",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "keyword.other.directive.lasm",
+          "match": "\\.(?:file|line)\\b"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.bytes.lasm",
+          "begin": "b\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lasm",
+              "match": "\\\\(?:[\\\\\"nrt0]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.lasm",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lasm",
+              "match": "\\\\(?:[\\\\\"nrt0]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
+            }
+          ]
+        }
+      ]
+    },
+    "labels": {
+      "patterns": [
+        {
+          "name": "entity.name.label.lasm",
+          "match": "@[A-Za-z_]\\w*:?"
+        }
+      ]
+    },
+    "slots": {
+      "patterns": [
+        {
+          "name": "variable.other.slot.lasm",
+          "match": "\\$\\d+"
+        },
+        {
+          "name": "constant.numeric.field-index.lasm",
+          "match": "#\\d+"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.lasm",
+          "match": "\\b(?:extern|fn|struct|class|enum|interface|global|const|test|local|captures|this)\\b"
+        },
+        {
+          "name": "constant.language.lasm",
+          "match": "\\b(?:true|false|null)\\b"
+        }
+      ]
+    },
+    "opcodes": {
+      "patterns": [
+        {
+          "name": "support.function.opcode.lasm",
+          "match": "\\b(?:nop|const_val|const|push_nil|pop|dup|load_local_val|load_local|store_local_val|store_local|inc_local_i|take_local|clear_local|load_global|store_global|field|set_field|set_val_field|copy_struct|index_local|set_index_local|index|set_index|set_val_index|str_index|slice_push|slice_pop|slice_clear|slice_remove|slice_sort|slice|len|add_i|sub_i|mul_i|div_i|mod_i|and_i|or_i|xor_i|shl_i|shr_i|div_u|mod_u|shr_u|add_f|sub_f|mul_f|div_f|mod_f|neg_i|neg_f|not|bnot|eq_i|ne_i|lt_i|le_i|gt_i|ge_i|lt_u|le_u|gt_u|ge_u|eq_f|ne_f|lt_f|le_f|gt_f|ge_f|eq_b|ne_b|eq_ref|ne_ref|eq_val|ne_val|cmp_s|concat|i2f|u2f|f2i|f2u|b2i|narrow|jmp_false|jmp_true|jmp_ok|jmp|call_method|call_iface|call_value|call_field|call|ret_void|ret|missing_ret|to_err|from_err|mark|drop_to|make_struct|make_array|make_fixed_array|make_slice|fixed_to_slice|zero|init_check|enum_str|rune_str|str_next_char|str_next|glob_match|print|format|assert|to_str|to_bin|type_of|own_slice|clone|collect|iface_field|iface_set_field|is|cast|make_map|map_get_or|map_get|map_set|map_has|map_remove|map_clear|map_keys|map_values|map_next|make_bound_iface|make_bound|make_closure|load_capture|spawn|queue_send|queue_recv|queue_pending|queue_closed|queue_close|run_query)\\b"
+        }
+      ]
+    },
+    "modifiers": {
+      "patterns": [
+        {
+          "name": "storage.modifier.lasm",
+          "match": "\\b(?:ci|self|prim|lo|hi|frame|msg|cmp|nowait)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.lasm",
+          "match": "\\b(?:void|int|float|bool|string|binary|rune|Any|Type|MessageQueue|Error|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|map)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.lasm",
+          "match": "-?0[xX][0-9A-Fa-f_]+u?"
+        },
+        {
+          "name": "constant.numeric.float.lasm",
+          "match": "-?\\d+\\.\\d+(?:[eE][+-]?\\d+)?|-?\\d+[eE][+-]?\\d+"
+        },
+        {
+          "name": "constant.numeric.integer.lasm",
+          "match": "-?\\d+u?"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.lasm",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.comparison.lasm",
+          "match": "==|!=|<=|>=|<|>"
+        }
+      ]
+    }
+  }
+}

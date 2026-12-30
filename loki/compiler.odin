@@ -154,6 +154,8 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		t := program_add_type(prog, .Struct, sd.name)
 		t.is_value = sd.is_value
+		t.file = sd.file
+		t.line = sd.line
 	}
 	for id in ast.ifaces {
 		if _, exists := prog.type_by_name[id.name]; exists || id.name in c.generic_structs || id.name in c.generic_ifaces {
@@ -164,7 +166,10 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			c.generic_ifaces[id.name] = id
 			continue
 		}
-		c.iface_decls[program_add_type(prog, .Interface, id.name)] = id
+		t := program_add_type(prog, .Interface, id.name)
+		t.file = id.file
+		t.line = id.line
+		c.iface_decls[t] = id
 	}
 	for ed in ast.enums {
 		if _, exists := prog.type_by_name[ed.name]; exists || ed.name in c.generic_structs || ed.name in c.generic_ifaces {
@@ -172,6 +177,8 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			continue
 		}
 		t := program_add_type(prog, .Enum, ed.name)
+		t.file = ed.file
+		t.line = ed.line
 		t.byte_size = 8
 		t.byte_align = 8
 		next: i64 = 0
@@ -831,6 +838,8 @@ instantiate_struct :: proc(c: ^Compiler, sd: ^Struct_Decl, args: []^Type, line: 
 
 	t := program_add_type(c.prog, .Struct, mangled)
 	t.is_value = sd.is_value
+	t.file = sd.file
+	t.line = sd.line
 	t.origin_decl = sd
 	t.origin_args = make([]^Type, len(args))
 	copy(t.origin_args, args)
@@ -912,6 +921,8 @@ instantiate_iface :: proc(c: ^Compiler, id: ^Iface_Decl, args: []^Type, line: in
 	if existing, ok := c.prog.type_by_name[mangled]; ok do return existing
 
 	t := program_add_type(c.prog, .Interface, mangled)
+	t.file = id.file
+	t.line = id.line
 	t.origin_iface = id
 	t.origin_args = make([]^Type, len(args))
 	copy(t.origin_args, args)
@@ -1352,7 +1363,7 @@ compile_global :: proc(c: ^Compiler, n: ^Node) {
 		if t.kind == .Void do c_error(c, n.line, "variable '%s' cannot be void", n.name)
 	}
 	g := len(c.prog.globals)
-	append(&c.prog.globals, Global_Info{name = n.name, type = t, is_const = n.bval})
+	append(&c.prog.globals, Global_Info{name = n.name, type = t, is_const = n.bval, file = c.file, line = n.line})
 
 	check := emit(c, .Init_Check, g, 0)
 	if n.a != nil {

@@ -24,7 +24,6 @@ foreach ($l in $pkg.contributes.languages) {
         if (-not $tagList.Contains($e)) { [void]$tagList.Add($e) }
     }
 }
-[void]$tagList.Add('__web_extension')
 $tags = ($tagList -join ',')
 
 function XmlEscape([string]$s) {
@@ -45,7 +44,7 @@ $manifest = @"
 			<Property Id="Microsoft.VisualStudio.Code.Engine" Value="$(XmlEscape $engine)" />
 			<Property Id="Microsoft.VisualStudio.Code.ExtensionDependencies" Value="" />
 			<Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value="" />
-			<Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui,workspace,web" />
+			<Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />
 			<Property Id="Microsoft.VisualStudio.Code.LocalizedLanguages" Value="" />
 			<Property Id="Microsoft.VisualStudio.Code.EnabledApiProposals" Value="" />
 			<Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true" />
@@ -67,7 +66,7 @@ $manifest = @"
 </PackageManifest>
 "@
 
-$contentTypes = '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension=".json" ContentType="application/json"/><Default Extension=".md" ContentType="text/markdown"/><Default Extension=".png" ContentType="image/png"/><Default Extension=".svg" ContentType="image/svg+xml"/><Default Extension=".txt" ContentType="text/plain"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>'
+$contentTypes = '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension=".js" ContentType="application/javascript"/><Default Extension=".json" ContentType="application/json"/><Default Extension=".md" ContentType="text/markdown"/><Default Extension=".png" ContentType="image/png"/><Default Extension=".svg" ContentType="image/svg+xml"/><Default Extension=".txt" ContentType="text/plain"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>'
 
 $outFile = Join-Path $root "$name-$version.vsix"
 if (Test-Path $outFile) { Remove-Item $outFile -Force }
@@ -96,15 +95,18 @@ try {
     Add-TextEntry '[Content_Types].xml'   $contentTypes
 
     $files = @(
-        @('extension/LICENSE.txt',                  'LICENSE'),
-        @('extension/readme.md',                    'README.md'),
-        @('extension/language-configuration.json',  'language-configuration.json'),
-        @('extension/package.json',                 'package.json'),
-        @('extension/snippets/loki.json',           'snippets\loki.json'),
-        @('extension/icons/icon.png',               'icons\icon.png'),
-        @('extension/icons/loki.svg',               'icons\loki.svg'),
-        @('extension/icons/loki-light.svg',         'icons\loki-light.svg'),
-        @('extension/syntaxes/loki.tmLanguage.json','syntaxes\loki.tmLanguage.json')
+        @('extension/LICENSE.txt',                      'LICENSE'),
+        @('extension/readme.md',                        'README.md'),
+        @('extension/extension.js',                     'extension.js'),
+        @('extension/language-configuration.json',      'language-configuration.json'),
+        @('extension/lasm-language-configuration.json', 'lasm-language-configuration.json'),
+        @('extension/package.json',                     'package.json'),
+        @('extension/snippets/loki.json',               'snippets\loki.json'),
+        @('extension/icons/icon.png',                   'icons\icon.png'),
+        @('extension/icons/loki.svg',                   'icons\loki.svg'),
+        @('extension/icons/loki-light.svg',             'icons\loki-light.svg'),
+        @('extension/syntaxes/loki.tmLanguage.json',    'syntaxes\loki.tmLanguage.json'),
+        @('extension/syntaxes/lasm.tmLanguage.json',    'syntaxes\lasm.tmLanguage.json')
     )
     foreach ($pair in $files) {
         Add-FileEntry $pair[0] (Join-Path $root $pair[1])

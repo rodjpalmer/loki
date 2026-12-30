@@ -145,6 +145,7 @@ Enum_Member :: struct {
 
 Enum_Decl :: struct {
 	name:    string,
+	file:    string,
 	line:    int,
 	members: [dynamic]Enum_Member,
 }
@@ -797,6 +798,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		advance(p)
 		ed := new(Enum_Decl)
 		ed.name = qual(p, expect(p, .Ident, "enum name").text)
+		ed.file = p.file
 		ed.line = t.line
 		expect(p, .LBrace)
 		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {

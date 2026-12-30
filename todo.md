@@ -16,7 +16,7 @@ Size: S is a session, M a few, L many.
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Synth improvements](#synth-improvements): unified ADSR across all 12 modes, curved envelopes, pitch ADSR, live `track_adsr`, MIDI CC 72/73/75, tracker sliders | M | |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
-| | [Tools](#tools): language server, debugger, `.lasm` | L | |
+| | [Tools](#tools): language server, debugger (`.lasm` & VS Code extension done) | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
@@ -250,7 +250,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Tools
 
-- [ ] Format Document and format on save in VS Code, through `loki -format -`. See the [notes](#formatting-in-vs-code).
+- [x] Format Document and format on save in VS Code, through `loki -format -` (plus `-check`, `-symbols`, CodeLens, disassembly, `.lasm` support, and tasks). See the [notes](#formatting-in-vs-code).
 - [ ] Language server, debugger with breakpoints, profiler.
 - [x] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm) and [doc/API/runtime/lasm.md](doc/API/runtime/lasm.md).
 
