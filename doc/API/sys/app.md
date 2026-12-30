@@ -1,0 +1,50 @@
+# API — `loki:app`
+
+The files of a program, in three places: what comes with it, what it saves, and the rest of the computer. Source of truth: `APP_MODULE` in [`loki/fs/app.odin`](../../../loki/fs/app.odin) and [`loki/mount.odin`](../../../loki/mount.odin).
+
+How to use it: [HOWTO — file IO](../../HOWTO/file-io.md#the-files-of-a-program).
+
+```c
+import "loki:app";
+
+Texture hero = try load_texture(app.assets.path("hero.png"));
+try app.state.write_text("save.json", json.encode(game));
+```
+
+| | What | Where |
+|---|---|---|
+| `app.assets` | images, sounds, levels, fonts. Can only be read | the folder `assets` next to the script |
+| `app.state` | settings, high scores, databases | the folder `state` next to the script |
+| `app.system` | everything else on the computer | plain paths, as everywhere |
+
+For an executable, made with [`loki-c`](../runtime/loki_c.md) or [`loki-tp`](../runtime/loki_tp.md), `assets` and `state` are next to the executable for now: copy `assets` there yourself.
+
+## Functions
+
+All three are an `app.Files`:
+
+| Method | Notes |
+|---|---|
+| `string path(string name)` | a path for anything that takes one: `load_texture`, `load_font`, `load_gltf`, `audio.load_midi`, `data.open`... |
+| `bool exists(string name)` | a file or a folder |
+| `binary! read(string name)`, `string! read_text(string name)` | the whole file. `.Invalid` if the text isn't UTF-8 |
+| `void! write(string name, binary data)`, `void! write_text(string name, string text)` | replaces the whole file, and makes the folders it is in |
+| `void! remove(string name)` | a file, or an empty folder |
+| `string[]! list(string pattern = "*")` | sorted names that match: `list("levels/*.txt")` gives `"levels/1.txt"`..., which the other methods take. Folders end with `/`. The pattern is for the last part only |
+| `fs.LocalPath! open(string name = "")` | a file or folder for [`loki:fs`](fs.md) |
+
+## Names
+
+- `/` goes down into folders, on every system.
+- `assets` and `state` can't be left: `..` stops at the top, and a link or a name like `C:` gives `.Denied`.
+- Assets are found by their exact name. `Hero.PNG` for a file `hero.png` gives `.NotFound` on Windows too, because it would on Linux.
+- `path` gives something like `assets:/hero.png`. Only Loki knows such a path, so other programs and SQL (`ATTACH`) can't use it.
+- An SQLite database in `assets` is opened for reading only.
+
+## State
+
+`state` is made when the program first writes to it. If there is a folder `assets/skeleton`, `state` begins as a copy of that, when the program first uses it: put default settings or a filled database there. What the user has is never replaced later.
+
+## In the Bastion
+
+With any `-bastion:` option, and in a VM that a script makes with [`loki:vm`](../runtime/vm.md), there are no `assets` and `state`, and using them gives `.NotFound`. `app.system` follows the rules of the [bastion](../runtime/bastion.md), like all other paths.

@@ -36,6 +36,7 @@ vm_set_root :: proc(vm: ^VM, dir: string) -> bool {
 // The real path for one that a script gave, if it may do this with it. Allocated
 // with `allocator` if there is a root.
 vm_path :: proc(vm: ^VM, path: string, op: Access, allocator := context.temp_allocator) -> (real: string, ok: bool) {
+	if m, rest, is := mount_of(path); is do return mount_path(vm, m, rest, op, allocator)
 	real = vm_real_path(vm, path, allocator) or_return
 	if vm.bastion == nil do return real, true
 	abs := real
@@ -51,6 +52,7 @@ vm_path :: proc(vm: ^VM, path: string, op: Access, allocator := context.temp_all
 // Only the path, for the host. Not ok: it can't be inside the root. Without a
 // root every path is what it is.
 vm_real_path :: proc(vm: ^VM, path: string, allocator := context.temp_allocator) -> (real: string, ok: bool) {
+	if m, rest, is := mount_of(path); is do return mount_real(vm, m, rest, allocator)
 	if vm.root == "" do return path, true
 	return root_path(vm.root, vm.cwd, path, allocator)
 }
@@ -104,7 +106,7 @@ vm_path_from :: proc(vm: ^VM, real_dir, relative: string) -> bool {
 	return ok && vm_allows(vm, {op = .Fs_Open, what = real})
 }
 
-@(private = "file")
+@(private)
 slashed :: proc(path: string, allocator := context.temp_allocator) -> string {
 	when ODIN_OS == .Windows {
 		s, _ := strings.replace_all(path, "\\", "/", allocator)

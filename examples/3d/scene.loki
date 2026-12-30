@@ -10,6 +10,7 @@
 //
 // Hot reload works here too: change a colour, a light or the fog and save.
 
+import "loki:app";
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
@@ -62,8 +63,8 @@ bool! init() {
         shiny.Named{"circuits", shiny.circuits()}, shiny.Named{"hazard", shiny.hazard()}, shiny.Named{"lava", shiny.lava()},
     ]) sides.push(try textures.tile(n.recipe, 256));
     hud = load_font(DIR + "font.ttf", 18) catch null;
-    blip = audio.load(DIR + "assets/blip.wav") catch null;
-    hum = audio.load(DIR + "assets/hum.wav") catch null;
+    blip = audio.load(app.assets.path("blip.wav")) catch null;
+    hum = audio.load(app.assets.path("hum.wav")) catch null;
     try make_wave();
     return true;
 }

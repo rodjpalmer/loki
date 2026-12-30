@@ -14,7 +14,7 @@ How many work:
 
 | | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
-| Features (86) | 86 | 86 | 86 | 86 |
+| Features (87) | 87 | 87 | 87 | 87 |
 | Programs (125) | 108 | 108 | 36 | 108 |
 
 ## Numbers
@@ -125,6 +125,7 @@ How many work:
 | water: `std:3d/water`, surfaces that know their depth | yes | yes | yes | yes |
 | time, sun, moon and weather: `std:weather` | yes | yes | yes | yes |
 | the frame of a 3D game: `std:3d/world` | yes | yes | yes | yes |
+| `loki:app` | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes |
 | what `vm.Options.policy` lets a guest do (the bastion) | yes | yes | yes | yes |
 | solids, cuts and collision: `loki:csg` | yes | yes | yes | yes |

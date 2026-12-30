@@ -322,6 +322,7 @@ Always import with `import "collection:path";` — access via the **last segment
 ### `loki:*` & `sdl:*` Built-in Modules
 | Import | Prefix | Key API |
 |---|---|---|
+| `loki:app` | `app.` | Program files: `app.assets.path("hero.png")` (read-only, `assets/` next to script), `app.state.write_text(name, s)` / `read_text(name)` / `exists(name)` (`state/`), `.list("levels/*.txt")`; `app.system` = any path |
 | `loki:fs` / `loki:io` | `fs.` / `io.` | `fs.local(path)`, `p.open("r")`, `p.create(name, "w")`, `io.text(f).read_all()` / `write_line(s)` |
 | `loki:json` / `loki:pack` / `loki:toml` | `json.` / `pack.` / `toml.` | `encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
 | `loki:data` / `loki:stats` | `data.` / `stats.` | `data.open(path)` (SQLite), `data.column_table(...)`; `stats.mean`, `median`, `stddev`, `corr`, `histogram` |

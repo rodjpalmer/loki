@@ -60,6 +60,7 @@ VM :: struct {
 	read_file:   Read_File_Proc,      // loads imported modules; default reads from disk
 	root:     string,                 // the folder scripts can't leave, or "" (root.odin)
 	cwd:      string,                 // with a root: where relative paths start
+	mounts:   [Mount]string,          // the real folders of assets and state, or "" (mount.odin)
 	bastion:  ^Bastion,               // decides what scripts may do to the system. nil: everything (bastion.odin)
 	err:      string,
 	failed:  bool,

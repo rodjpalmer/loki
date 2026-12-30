@@ -8,5 +8,9 @@
 # What loki-tp works in while it builds
 .loki-tp-*/
 
+# What programs save (loki:app)
+/examples/*/state/
+/bench/**/state/
+
 # Python cache from bench/
 __pycache__/

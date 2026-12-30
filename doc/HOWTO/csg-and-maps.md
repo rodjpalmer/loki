@@ -115,7 +115,7 @@ A solid lives until `free_solid`. Every step of a chain makes one, so build shap
 import "loki:csg";
 
 void! demo() {
-    csg.Map level = try csg.load_map("examples/csg/arena.map", 1.0 / 32.0, 64.0, false);
+    csg.Map level = try csg.load_map("examples/csg/assets/arena.map", 1.0 / 32.0, 64.0, false);
 
     // Find info_player_start
     csg.Entity[] spawns = csg.map_entities(level, "info_player_start");

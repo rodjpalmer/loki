@@ -8,6 +8,8 @@ How to use it: [HOWTO — file IO](../../HOWTO/file-io.md). Source of truth: `MO
 import "loki:fs";
 ```
 
+For the files of your own program, `loki:app` is easier: see [app.md](app.md).
+
 ## Functions
 
 | Signature | Notes |

@@ -66,7 +66,8 @@ loki/               the package (import it from your game)
   audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, wavetables, strings, winds, percussion, motors, weather, voices, grains (package loki_audio)
   csg/            loki:csg, solids that are cut, joined and collided with, and TrenchBroom maps (package loki_csg)
   ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
-  fs/             loki:fs, files and folders behind interfaces (package loki_fs)
+  fs/             loki:fs, files and folders behind interfaces, and loki:app (package loki_fs)
+  mount.odin      assets and state, the two folders of a program
   net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
   data/           loki:data, SQL and columnar tables (package loki_data)
   postgres/       Postgres as an engine of loki:data (package loki_postgres)
@@ -1225,6 +1226,18 @@ To send several JSON values over one stream, send lines: `encode` never contains
 JavaScript and some other JSON readers round ints beyond 2^53. Send those as strings if such a program reads them.
 
 ---
+
+## The files of a program (`loki:app`)
+
+```c
+import "loki:app";
+
+Texture hero = try load_texture(app.assets.path("hero.png"));     // in assets/ next to the script: only to read
+try app.state.write_text("save.json", json.encode(game));         // in state/: what the program saves
+string text = try app.system.read_text(sys.args()[0]);            // anywhere else
+```
+
+`assets` and `state` are found wherever the program is started, and neither can be left. `state` can begin as a copy of `assets/skeleton`. See [`loki:app`](doc/API/sys/app.md).
 
 ## Files and folders (`loki:fs`)
 

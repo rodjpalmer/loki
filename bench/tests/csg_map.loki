@@ -93,7 +93,7 @@ test "OBJ and binary STL export produce valid files" {
 }
 
 test "TrenchBroom .map loader, entities, raycast, move_and_slide, stairs, and triggers" {
-    csg.Map m = try csg.load_map("examples/csg/arena.map", 1.0 / 32.0, 64.0, false);
+    csg.Map m = try csg.load_map("examples/csg/assets/arena.map", 1.0 / 32.0, 64.0, false);
     assert(m.entity_count == 5, "expected 5 entities, got " + string(m.entity_count));
     assert(m.brush_count >= 12, "expected >= 12 brushes, got " + string(m.brush_count));
 

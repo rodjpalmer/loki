@@ -157,6 +157,7 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "fs.local_create", local_create)
 	loki.vm_bind(vm, "fs.local_open", local_open)
 	register_zip(vm)
+	register_app(vm)
 }
 
 // --- helpers ------------------------------------------------------------------
@@ -202,6 +203,13 @@ failed :: proc(vm: ^loki.VM, name: string, err: os.Error) -> loki.Value {
 	return loki.vm_fail(vm, .Failed, "%s: %s", name, os.error_string(err))
 }
 
+// The reason is known for a path in assets or state. Others are only named.
+@(private)
+refused :: proc(vm: ^loki.VM, shown, name: string) -> loki.Value {
+	_, _, is := loki.mount_of(shown)
+	return loki.vm_path_denied(vm, shown if is else name)
+}
+
 @(private)
 bad_mode :: proc(vm: ^loki.VM, name, mode: string) -> loki.Value {
 	return loki.vm_fail(vm, .Invalid, "%s: the mode \"%s\" must combine r, w and a", name, mode)
@@ -213,20 +221,20 @@ is_folder :: proc(vm: ^loki.VM, name: string) -> loki.Value {
 }
 
 @(private)
-new_path :: proc(vm: ^loki.VM, path, name: string, type: Path_Type) -> loki.Value {
+new_path :: proc(vm: ^loki.VM, path, like, name: string, type: Path_Type) -> loki.Value {
 	v := loki.vm_new_struct(vm, "fs.LocalPath")
 	loki.struct_set(v, "type", loki.int_value(i64(type)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_path(vm, path)))
+	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_like(vm, path, like)))
 	return v
 }
 
 @(private)
-new_file :: proc(vm: ^loki.VM, path, name, mode: string) -> loki.Value {
+new_file :: proc(vm: ^loki.VM, path, like, name, mode: string) -> loki.Value {
 	v := loki.vm_new_struct(vm, "fs.LocalFile")
 	loki.struct_set(v, "type", loki.int_value(i64(Path_Type.File)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_path(vm, path)))
+	loki.struct_set(v, "path", loki.vm_string(vm, loki.vm_shown_like(vm, path, like)))
 	loki.struct_set(v, "mode", loki.vm_string(vm, mode))
 	return v
 }
@@ -276,8 +284,9 @@ child :: proc(vm: ^loki.VM, self: loki.Value, name: string, op: loki.Access) -> 
 	}
 	path = join(dir, name)
 	// In a VM with a root it can also be a link, or a device
-	if _, allowed := loki.vm_path(vm, loki.vm_shown_path(vm, path), op); !allowed {
-		return "", loki.vm_path_denied(vm, name), false
+	shown := loki.vm_shown_like(vm, path, field(self, "path"))
+	if _, allowed := loki.vm_path(vm, shown, op); !allowed {
+		return "", refused(vm, shown, name), false
 	}
 	return path, {}, true
 }
@@ -294,7 +303,10 @@ local :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if !os.exists(path) do return failed(vm, given, .Not_Exist)
 	type: Path_Type = .File
 	if os.is_directory(path) do type = .Directory
-	return new_path(vm, path, os.base(loki.vm_shown_path(vm, path)), type)
+	shown := loki.vm_shown_like(vm, path, given)
+	name := os.base(shown)
+	if m, rest, is := loki.mount_of(shown); is && rest == "" do name = strings.trim_suffix(loki.MOUNT_START[m], ":/")
+	return new_path(vm, path, given, name, type)
 }
 
 @(private)
@@ -316,7 +328,7 @@ local_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		type: Path_Type = .File
 		// anything but a plain file may be a link to a folder
 		if e.type == .Directory || (e.type != .Regular && vm.root == "" && os.is_directory(path)) do type = .Directory
-		append(&out, new_path(vm, path, e.name, type))
+		append(&out, new_path(vm, path, field(self, "path"), e.name, type))
 	}
 	return loki.vm_new_slice(vm, "fs.Path", out[:])
 }
@@ -328,7 +340,7 @@ local_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if !ok do return fail
 	// one that is already there is fine
 	if err := os.make_directory(path); err != nil && !os.is_directory(path) do return failed(vm, name, err)
-	return new_path(vm, path, name, .Directory)
+	return new_path(vm, path, field(a[0], "path"), name, .Directory)
 }
 
 @(private)
@@ -355,7 +367,7 @@ local_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if err != nil do return failed(vm, name, err)
 		os.close(f)
 	}
-	return new_file(vm, path, name, mode)
+	return new_file(vm, path, field(a[0], "path"), name, mode)
 }
 
 @(private)
@@ -364,7 +376,7 @@ local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	name := field(self, "name")
 	path := real_path(vm, self, "path", .Fs_Mutate if strings.contains_any(mode, "wa") else .Fs_Open)
 	if !valid_mode(mode) do return bad_mode(vm, name, mode)
-	if path == "" do return loki.vm_path_denied(vm, name)
+	if path == "" do return refused(vm, field(self, "path"), name)
 	if os.is_directory(path) do return is_folder(vm, name)
 	// Open it once, so a missing or forbidden file fails here and not later.
 	flags: os.File_Flags
@@ -373,7 +385,7 @@ local_open :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	f, err := os.open(path, flags)
 	if err != nil do return failed(vm, name, err)
 	os.close(f)
-	return new_file(vm, path, name, mode)
+	return new_file(vm, path, field(a[0], "path"), name, mode)
 }
 
 // --- File ---------------------------------------------------------------------

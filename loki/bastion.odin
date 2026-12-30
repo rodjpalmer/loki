@@ -134,7 +134,8 @@ vm_guard_path :: proc(vm: ^VM, name: string, op: Access, args: ..int) {
 
 // The error for a path that vm_path refuses.
 vm_path_denied :: proc(vm: ^VM, path: string) -> Value {
-	return vm_fail(vm, .Denied, "%s: this script may not use it", path)
+	kind, text := path_refusal(vm, path)
+	return vm_fail(vm, kind, "%s", text)
 }
 
 // --- handles ------------------------------------------------------------------
@@ -178,7 +179,15 @@ Guard :: struct {
 @(private)
 native_call :: proc(vm: ^VM, f: ^Func, given: []Value) -> Value {
 	g := &f.native_guard
-	if (vm.root == "" && vm.bastion == nil) || (!g.asks && g.count == 0) do return f.native(vm, given)
+	if !g.asks && g.count == 0 do return f.native(vm, given)
+	if vm.root == "" && vm.bastion == nil { // then only paths in assets and state are special
+		special := false
+		for p in g.paths[:g.count] {
+			_, _, is := mount_of(str_view(given[p.arg]))
+			special ||= is
+		}
+		if !special do return f.native(vm, given)
+	}
 
 	// An error if it can return one, else what it gives when there is nothing.
 	refuse :: proc(vm: ^VM, f: ^Func, format: string, what: string) -> Value {
@@ -212,7 +221,11 @@ native_call :: proc(vm: ^VM, f: ^Func, given: []Value) -> Value {
 	for p in paths {
 		path := str_view(given[p.arg])
 		real, ok := vm_path(vm, path, p.op)
-		if !ok do return refuse(vm, f, "%s: this script may not use it", path)
+		if !ok {
+			if f.ret.kind == .Result do return vm_path_denied(vm, path)
+			_, text := path_refusal(vm, path)
+			return refuse(vm, f, "%s", text)
+		}
 		args[p.arg] = make_string(real)
 	}
 	r := f.native(vm, args)

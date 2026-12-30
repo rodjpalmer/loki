@@ -1,8 +1,37 @@
 # HOWTO — File IO
 
-For whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`, and `loki:toml` for settings that people edit.
+For the assets of a program and what it saves, use `loki:app`. For other whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`, and `loki:toml` for settings that people edit.
 
 The calls are in [API — `sdl:files`](../API/sdl/files.md), [API — `loki:fs`](../API/sys/fs.md), [API — `loki:io`](../API/sys/io.md) and [API — serialization](../API/sys/serial.md). Each example is a whole script. Run it with `loki name.loki`.
+
+## The Files of a Program
+
+Put images, sounds and levels in a folder `assets` next to the script, and let `loki:app` find them. It works from whatever folder the program is started, and `app.state` is a place to save things:
+
+```c
+import "loki:app";
+import "loki:json";
+
+struct Settings { int volume; string name; }
+
+Settings! read_settings() {
+    if (!app.state.exists("settings.json")) return Settings{.volume = 8};
+    return Settings(try json.decode(try app.state.read_text("settings.json"), type_of(Settings)));
+}
+
+void! main() {
+    for (string level : try app.assets.list("levels/*.txt")) print(level, try app.assets.read_text(level));
+    Settings s = try read_settings();
+    s.volume += 1;
+    try app.state.write_text("settings.json", json.encode_pretty(s));
+}
+```
+
+- Whatever takes a path takes `app.assets.path("hero.png")`: `load_texture`, `load_font`, `audio.load`, `data.open`.
+- Files that `state` should begin with go in `assets/skeleton`.
+- `app.system` has the same calls for other files, such as one that the user names on the command line.
+
+The rest is in [API — `loki:app`](../API/sys/app.md).
 
 ## Whole Text Files
 

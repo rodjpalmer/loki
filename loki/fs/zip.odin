@@ -81,11 +81,11 @@ zip_path_type :: proc(v: loki.Value) -> Path_Type {
 }
 
 @(private)
-new_zip_path :: proc(vm: ^loki.VM, archive_path, entry, name: string, type: Path_Type, writable: bool, blob: loki.Value) -> loki.Value {
+new_zip_path :: proc(vm: ^loki.VM, archive_path, like, entry, name: string, type: Path_Type, writable: bool, blob: loki.Value) -> loki.Value {
 	v := loki.vm_new_struct(vm, "fs.ZipPath")
 	loki.struct_set(v, "type", loki.int_value(i64(type)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_path(vm, archive_path)))
+	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_like(vm, archive_path, like)))
 	loki.struct_set(v, "entry", loki.vm_string(vm, entry))
 	loki.struct_set(v, "writable", loki.bool_value(writable))
 	loki.vm_retain(vm, blob)
@@ -94,11 +94,11 @@ new_zip_path :: proc(vm: ^loki.VM, archive_path, entry, name: string, type: Path
 }
 
 @(private)
-new_zip_file :: proc(vm: ^loki.VM, archive_path, entry, name, mode: string, writable: bool, blob: loki.Value) -> loki.Value {
+new_zip_file :: proc(vm: ^loki.VM, archive_path, like, entry, name, mode: string, writable: bool, blob: loki.Value) -> loki.Value {
 	v := loki.vm_new_struct(vm, "fs.ZipFile")
 	loki.struct_set(v, "type", loki.int_value(i64(Path_Type.File)))
 	loki.struct_set(v, "name", loki.vm_string(vm, name))
-	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_path(vm, archive_path)))
+	loki.struct_set(v, "archive", loki.vm_string(vm, loki.vm_shown_like(vm, archive_path, like)))
 	loki.struct_set(v, "entry", loki.vm_string(vm, entry))
 	loki.struct_set(v, "mode", loki.vm_string(vm, mode))
 	loki.struct_set(v, "writable", loki.bool_value(writable))
@@ -164,7 +164,7 @@ zip_open_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	r: zip.Reader
 	if zerr := zip.open(&r, path); zerr != nil do return zip_fail(vm, given, zerr)
 	zip.close(&r)
-	return new_zip_path(vm, path, "", os.base(path), .Directory, writable, loki.vm_binary(vm, nil))
+	return new_zip_path(vm, path, given, "", os.base(path), .Directory, writable, loki.vm_binary(vm, nil))
 }
 
 @(private)
@@ -177,7 +177,7 @@ zip_create_disk :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if zerr := zip.create(&zw, path); zerr != nil do return zip_fail(vm, given, zerr)
 	defer zip.close(&zw)
 	if cerr := zip.commit(&zw); cerr != nil do return zip_fail(vm, given, cerr)
-	return new_zip_path(vm, path, "", os.base(path), .Directory, true, loki.vm_binary(vm, nil))
+	return new_zip_path(vm, path, given, "", os.base(path), .Directory, true, loki.vm_binary(vm, nil))
 }
 
 @(private)
@@ -186,7 +186,7 @@ zip_open_bytes :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	r: zip.Reader
 	if zerr := zip.open(&r, bytes); zerr != nil do return zip_fail(vm, "<memory.zip>", zerr)
 	zip.close(&r)
-	return new_zip_path(vm, "", "", "<memory.zip>", .Directory, false, a[0])
+	return new_zip_path(vm, "", "", "", "<memory.zip>", .Directory, false, a[0])
 }
 
 // --- Path methods ------------------------------------------------------------
@@ -245,7 +245,7 @@ zip_list :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	out := make([dynamic]loki.Value, 0, len(names), context.temp_allocator)
 	for cname in names {
 		t := children[cname]
-		append(&out, new_zip_path(vm, archive_path, zip_join(base, cname), cname, t, writable, blob))
+		append(&out, new_zip_path(vm, archive_path, field(self, "archive"), zip_join(base, cname), cname, t, writable, blob))
 	}
 	return loki.vm_new_slice(vm, "fs.Path", out[:])
 }
@@ -268,7 +268,7 @@ zip_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 
 	if exists {
 		if !is_dir do return loki.vm_fail(vm, .Exists, "%s: a file with that name exists", name)
-		return new_zip_path(vm, archive_path, entry, name, .Directory, true, zip_blob(self))
+		return new_zip_path(vm, archive_path, field(self, "archive"), entry, name, .Directory, true, zip_blob(self))
 	}
 
 	zw: zip.Writer
@@ -281,7 +281,7 @@ zip_mkdir :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	}
 	if werr := zip.write_entry(&zw, fi, nil); werr != nil do return zip_fail(vm, name, werr)
 	if cerr := zip.commit(&zw); cerr != nil do return zip_fail(vm, name, cerr)
-	return new_zip_path(vm, archive_path, entry, name, .Directory, true, zip_blob(self))
+	return new_zip_path(vm, archive_path, field(self, "archive"), entry, name, .Directory, true, zip_blob(self))
 }
 
 @(private)
@@ -339,7 +339,7 @@ zip_create_file :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if werr := zip.write_entry(&zw, entry, []u8{}); werr != nil do return zip_fail(vm, name, werr)
 		if cerr := zip.commit(&zw); cerr != nil do return zip_fail(vm, name, cerr)
 	}
-	return new_zip_file(vm, archive_path, entry, name, mode, true, zip_blob(self))
+	return new_zip_file(vm, archive_path, field(self, "archive"), entry, name, mode, true, zip_blob(self))
 }
 
 @(private)
@@ -358,7 +358,7 @@ zip_open_file :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	if zerr := open_zip_reader(vm, &r, self); zerr != nil do return zip_fail(vm, name, zerr)
 	defer zip.close(&r)
 	if _, ferr := zip.find(&r, entry); ferr != nil do return zip_fail(vm, name, ferr)
-	return new_zip_file(vm, real_path(vm, self, "archive", .Fs_Open), entry, name, mode, writable, zip_blob(self))
+	return new_zip_file(vm, real_path(vm, self, "archive", .Fs_Open), field(self, "archive"), entry, name, mode, writable, zip_blob(self))
 }
 
 // --- File methods ------------------------------------------------------------

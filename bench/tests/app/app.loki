@@ -1,0 +1,57 @@
+// Assets, state and system (loki:app). runner.sh and loki_tp.sh run it in a copy of this
+// folder and compare what it prints.
+import "loki:app";
+import "loki:data";
+import "loki:fs";
+import "loki:io";
+
+void! must_not(string what, void!() f) {
+    f() catch (e) { print(what + ":", e.kind, e.message); return; };
+    print(what + ": worked");
+}
+
+void! main() {
+    print("assets", try app.assets.list(), try app.assets.list("levels/*.txt"));
+    print((try app.assets.read_text("Hello.txt")).len, app.assets.path("levels/1.txt"));
+    try must_not("write", () => { try app.assets.write_text("new.txt", "x"); });
+    try must_not("remove", () => { try app.assets.remove("Hello.txt"); });
+    try must_not("case", () => { try app.assets.read("hello.TXT"); });
+    try must_not("missing", () => { try app.assets.read("nothing.txt"); });
+    try must_not("name", () => { try app.assets.read("C:/x"); });
+    print("up", app.assets.exists("../app.loki"), app.assets.exists("a/../levels/../Hello.txt"));
+
+    // state begins as assets/skeleton
+    print("state", try app.state.read_text("maps/a.txt"), try app.state.list());
+    try app.state.write_text("saves/deep/1.txt", "saved");
+    print(try app.state.read_text("saves/deep/1.txt"), try app.state.list("saves/*"));
+    try app.state.write_text("saves/deep/1.txt", "new");
+    print(try app.state.read_text("saves/deep/1.txt"));
+    try app.state.remove("saves/deep/1.txt");
+    print(app.state.exists("saves/deep/1.txt"));
+    try must_not("again", () => { try app.state.remove("saves/deep/1.txt"); });
+    print("skeleton stays", try app.assets.read_text("skeleton/settings.toml") == try app.state.read_text("settings.toml"));
+
+    // the same through loki:fs, a database and a spawned function
+    fs.LocalPath levels = try app.assets.open("levels");
+    for (fs.Path p : try levels.list("*")) {
+        fs.File f = try p.open("r");
+        print(p.name, try io.text(f).read_all());
+    }
+    print(levels.path, (try app.assets.open()).name);
+    try must_not("fs", () => { fs.LocalPath p = try app.assets.open("levels"); try p.create("3.txt", "w"); });
+    fs.File made = try (try app.state.open("saves")).create("b.txt", "w");
+    try made.write(binary("by fs"));
+    print(try app.state.read_text("saves/b.txt"));
+    data.DB db = try data.open(app.state.path("scores.db"));
+    try db.exec("CREATE TABLE s (n INTEGER)");
+    db.close();
+    print("database", app.state.exists("scores.db"));
+    print("spawned", spawn(worker, 0).recv());
+
+    // and the rest of the computer
+    try app.system.write_text("app_test.txt", "here");
+    print("system", try app.system.read_text("app_test.txt"), app.system.path("a/b"));
+    try app.system.remove("app_test.txt");
+}
+
+void worker(MessageQueue q, Any state) { q.send(app.assets.read_text("levels/2.txt") catch "failed"); }

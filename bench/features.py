@@ -35,7 +35,10 @@ ONLY_LOAD = {
     "bench/tests/tls/handshake.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
     "bench/tests/tls/timeouts.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
 }
-SKIP = {"bench/tests/loki_tp/semantics.loki"}  # ends in a runtime error on purpose; bench/tests/loki_tp.sh runs it
+SKIP = {
+    "bench/tests/loki_tp/semantics.loki",  # ends in a runtime error on purpose; bench/tests/loki_tp.sh runs it
+    "bench/tests/app/app.loki",            # needs a fresh copy of its folder for each run; bench/tests/runner.sh makes one
+}
 
 # Its threads race, so what it prints differs from run to run: only the exit code counts.
 VARIES = {"examples/chat/chat.loki"}

@@ -8,6 +8,7 @@ package rt
 import "base:runtime"
 import "core:fmt"
 import "core:mem"
+import "core:os"
 import "core:strings"
 import loki "../../../loki"
 
@@ -48,6 +49,7 @@ _loki_host_start :: proc() {
 	vm := loki.vm_create()
 	vm.use_jit = false
 	_loki_host_register(vm)
+	if dir, err := os.get_executable_directory(context.temp_allocator); err == nil do loki.vm_set_app_dir(vm, dir)
 	b := loki.Bundle{entry = _loki_entry}
 	for f in _loki_files do b.files[f[0]] = f[1]
 	for c in _loki_collections do b.collections[c[0]] = c[1]

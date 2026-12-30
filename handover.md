@@ -58,6 +58,7 @@ loki/                  package loki: the language
   host.odin            value conversion for programs made by loki-tp
   extension.odin       declarations added only to programs that need them (SDL3)
   bastion.odin         the gate for everything that reaches the system (vm.bastion, vm_guard), owners of handles
+  mount.odin           assets and state: paths that start with "assets:/" and "state:/"
   root.odin            a folder as the whole disk: real and shown paths (with root_windows.odin, root_other.odin)
   api.odin             host API, PRELUDE (Error/ErrorKind, math, rand_seed), hot reload
   asm/                 package loki_asm: loki:asm (x86-64 assembler, 8/16/32/64-bit + SIB + SSE2, W^X JIT with Win64/SysV ABI, ELF64/PE64)
@@ -290,6 +291,10 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 `loki/serial.odin`, registered by `vm_create`. Requirement from the user: it must work across platforms. One encoder walks a value along its static type and writes either format; each format has a small parser into `Data_Node`s, and one builder (`dec_value`) makes typed values from them. `loki:pack` is standard MessagePack; `pack.write` adds a 4-byte big-endian length. All multi-byte numbers go through shifts (`put_be`, `pack_be`): never `transmute` or copy memory into the output. Structs in interface positions carry `"$type"`; types of in-memory modules (`Program.library_keys`) can't be named by data. `decode` and `read` return `Any!`, so bad input is an `Error`, never a runtime error.
 
 `loki:toml` (`loki/toml.odin`) is a third parser into `Data_Node`s, strict TOML 1.0; for tables, `Data_Node.i` says how they came to be (`IMPLICIT`, `HEADER`, `DOTTED`, `CLOSED`), which decides what may be added to them. It was compared with Python's `tomllib` on 60,000 damaged documents. `encode` packs the value first and writes the nodes of that. `folder_script` in the same file is what `loki`, `loki-c` and `loki-tp` use for a folder: `main` in its `meta.toml`, or the script with its name.
+
+## The files of a program (loki:app)
+
+`app.assets`, `app.state` and `app.system` (`loki/fs/app.odin`) only put a start before a name: `assets:/`, `state:/` or nothing. `vm_path` and `vm_real_path` (`loki/mount.odin`) turn that into a real path, so all natives that use `vm_guard_path` or `vm_path` take such paths, also without a root or bastion. A new native that opens files needs one of these for that too. `vm.mounts` has the real folders; the host sets them (`vm_set_app_dir`), and spawned functions get them. `loki` does so only without `-bastion:` rules, and guests of `loki:vm` never have them. `fs` objects keep the start in their path (`vm_shown_like`). SQLite opens them by itself (`sqlite_connect`), and refuses them behind a bastion, as its guard for `ATTACH` doesn't know them. `bench/tests/app` is run by `runner.sh` and `loki_tp.sh`. The plan from here is in todo.md, "Programs as folders".
 
 ## Filesystem (loki:fs)
 

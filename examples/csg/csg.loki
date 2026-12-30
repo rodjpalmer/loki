@@ -7,9 +7,10 @@
 //   Shift        sprint          Ctrl    crouch; while sprinting: slide
 //   Alt          dash            Q       roll, in third person
 //   1 2 3 4      how it moves (std:3d/player3d): basic, first person, third person, Quake
-//   E            export the CSG monument to examples/csg/monument.obj & monument.stl
+//   E            export the CSG monument to state/monument.obj & monument.stl
 //   Esc          quit
 
+import "loki:app";
 import "loki:csg";
 import "loki:texture";
 import "sdl:gpu";
@@ -103,7 +104,7 @@ bool! init() {
     try window_open_3d("loki:csg — TrenchBroom .map + OpenSCAD CSG Arena", 1120, 680);
     view = try gpu.window_target(4);
 
-    level = try csg.load_map("examples/csg/arena.map", 1.0 / 32.0, 64.0, false);
+    level = try csg.load_map(app.assets.path("arena.map"), 1.0 / 32.0, 64.0, false);
     map_model = parts_to_model(csg.map_parts(level, 0));
     entities = csg.map_entities(level);
 
@@ -142,13 +143,13 @@ bool frame(float dt) {
             int digit = int(ev.key) - int(Key.Num1) + 1;
             if (digit >= 1 && digit <= 4) { style = digit; hero.can = moves(style); }
             if (ev.key == .E) {
-                csg.export_obj(monument, "examples/csg/monument.obj") catch (err) {
+                csg.export_obj(monument, app.state.path("monument.obj")) catch (err) {
                     status_msg = "Export OBJ failed: " + err.message;
                 };
-                csg.export_stl(monument, "examples/csg/monument.stl") catch (err) {
+                csg.export_stl(monument, app.state.path("monument.stl")) catch (err) {
                     status_msg = "Export STL failed: " + err.message;
                 };
-                status_msg = "Exported examples/csg/monument.obj and monument.stl!";
+                status_msg = "Exported state/monument.obj and monument.stl!";
             }
         }
     }

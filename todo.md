@@ -55,7 +55,7 @@ For everything in the kit:
 
 ## Programs as folders
 
-A folder is a program: `loki critter` runs it, and `meta.toml` describes it (done). Next are its data, and two ways to give it away. The design:
+A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `loki:app` has its assets and state (done, see [doc/API/sys/app.md](doc/API/sys/app.md)). Next are two ways to give it away. The design:
 
 | | Made with | Is | Locked in the bastion |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Every program has three filesystems:
 
 - Assets and state are the same with and without the lock, so a program that only uses these two behaves the same everywhere. Neither can be left with `..` or a link.
 - Paths as they are now (`fs.local`, `load_texture("a.png")`) belong to the system. When it is denied they give the error `.Denied`; the script still compiles and runs.
-- Loaders take a path, and glTF files open others, so a manager gives paths that all loaders know: `load_texture(app.assets.path("hero.png"))`. The names (`import "loki:app"`, `app.assets`, `app.state`, `app.system`) are a proposal.
+- Loaders take a path, and glTF files open others, so a manager gives paths that all loaders know: `load_texture(app.assets.path("hero.png"))`.
 - `state` is made when it is first used, as a copy of `assets/skeleton`. It is never packed.
 - `meta.toml` comes with the bundle, so it can only ask. `loki` shows what it asks for, and the user decides.
 
@@ -91,7 +91,6 @@ system = false                    # true: the whole computer
 
 In steps:
 
-- [ ] The three filesystems in `loki`, on the providers of `loki:fs`. A wrong case in the name of an asset (`Hero.PNG`) is an error on Windows too, as in a zip.
 - [ ] Loaders read assets from memory: images, fonts, sounds, MIDI, models, maps, shaders.
 - [ ] `loki -bundle critter` writes `critter.fenrir`, with every script that is imported, and `loki critter.fenrir` runs it, locked. The code has to load from outside the folders that the program sees: now a script has to be in the bastion's root.
 - [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Without a terminal or a window to ask in, the answer is no.
@@ -230,7 +229,8 @@ Remove friction and expand the existing skeleton across [loki/ui/ui.loki](loki/u
   - `color_picker`: HSV square/wheel + hex input in addition to RGBA sliders.
   - 3D diegetic interaction: demonstrate raycast-to-UV clicking on the 3D monitor via `CanvasRenderer.feed_uv` in `examples/ui/ui_3d_demo.loki`.
 - **New containers & widgets:**
+  - Layouts: upgrade `hbox`/`vbox` with auto-sized & flex-weighted children + alignment, add a **Grid** layout, and add a full **Table** layout (`begin_table` / headers / column dividers / sorting / row selection / virtual scrolling).
   - Overlays: modal dialogs (`begin_modal`), right-click context menus (`begin_popup`), timed toast notifications, and delayed/multi-line tooltips.
   - App/tool chrome: menu bar (`begin_menubar` / `menu` / `menu_item`), resizable splitters (`hsplit` / `vsplit`), status bar helpers.
-  - Data & inspector widgets: wrapped text (`text_wrapped`), multiline `textarea`, numeric drag/stepper (`drag_float`, `drag_int`, `vec2`/`vec3`), selectable **List / Table** (columns, sorting, virtual scrolling), and collapsible **Tree** nodes.
-  - Custom draw slot: `Rect r = ctx.canvas(h)` returning an interactive rect + draw access for waveforms, minimaps, graphs, and custom editors.
+  - Data & inspector widgets: wrapped text (`text_wrapped`), multiline `textarea`, numeric drag/stepper (`drag_float`, `drag_int`, `vec2`/`vec3`), selectable **List**, and collapsible **Tree** nodes.
+  - Custom draw & rich content: `Rect r = ctx.canvas(h)` (interactive custom draw slot for waveforms, minimaps, graphs, editors), a **Markdown renderer widget** (`ctx.markdown(md)` built on `loki:markdown.parse` for headings, wrapped text, lists, code blocks, quotes, tables, and clickable links), and an **Interactive ANSI Terminal widget** (`ctx.terminal(...)` with full ANSI SGR/color/scrollback + line input that works with `loki:term` / `std:tui`).

@@ -1,0 +1,17 @@
+// Modules: `loki:app`
+import "loki:app";
+int! run() {
+    string name = "mod_app_" + string(int(rand() * 1000000)) + ".txt";
+    try app.system.write_text(name, "five");
+    int n = (try app.system.read_text(name)).len;
+    try app.system.remove(name);
+    app.assets.write_text("x", "") catch (e) { return n + 1; };
+    return 0;
+}
+int probe() {
+    if ((run() catch 0) != 5) return 1;
+    if (app.assets.exists("there is no such file")) return 2;
+    return 0;
+}
+
+int main() { return probe(); }

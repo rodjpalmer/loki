@@ -51,6 +51,7 @@ A function that can fail returns an error with the kind `.Denied`. One that can'
 - It counts for `loki:fs`, `sdl:files`, imports, databases (also `ATTACH` and `VACUUM INTO`), column tables, fonts, images, sounds, shaders, 3D models and the files these name, and what `loki:asm` writes.
 - Imports from a collection, such as `std:`, work even if its folder is outside.
 - `files.save_dir()` is a folder in the root.
+- `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are not there.
 - A name in an SQL `ATTACH` starts at the root, also after `sys.chdir()`.
 
 Keep Loki itself out of a root that can be written: a script could replace the program or its libraries.

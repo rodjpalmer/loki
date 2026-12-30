@@ -101,6 +101,7 @@ vm_destroy :: proc(vm: ^VM) {
 	delete(vm.module_keys)
 	delete(vm.root)
 	delete(vm.cwd)
+	mounts_free(vm.mounts)
 	bastion_release(vm.bastion)
 	delete(vm.err)
 	free(vm)

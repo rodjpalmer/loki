@@ -4,6 +4,7 @@
 # work without its libraries.
 cd "$(dirname "$0")/../.." || exit 1
 abs() { case $1 in /*|?:*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+here=$PWD
 loki=$(abs "${1:-bin/loki}")
 [ -f "$loki.exe" ] && loki=$loki.exe
 echo "== bench/tests/runner"
@@ -67,6 +68,30 @@ printf 'main = "../critter/critter.loki"\n' >wrong/meta.toml
 check "main stays in its folder" "loki: wrong/meta.toml: main should be a script in this folder| rc=1" "$(out "$loki" wrong)"
 printf 'main = "gone.loki"\n' >wrong/meta.toml
 check "main has to be there" "loki: wrong/meta.toml: main is 'gone.loki', but there is no such file| rc=1" "$(out "$loki" wrong)"
+
+# Assets, state and system
+cp -r "$here/bench/tests/app" .
+"$loki" app 2>&1 </dev/null | tr -d '\r' >app.txt
+check "loki:app" "" "$(tr -d '\r' <"$here/bench/tests/app/expected.txt" | diff - app.txt)"
+check "state stays" "new| rc=0" "$(printf 'new' >app/state/maps/a.txt; printf 'import "loki:app";\nvoid! main() { print(try app.state.read_text("maps/a.txt")); }\n' >app/again.loki; out "$loki" app/again.loki)"
+mkdir plain
+printf 'import "loki:app";\nvoid! main() { print(app.state.exists("x")); print(try app.assets.list()); }\n' >plain/none.loki
+check "a program without either" "false|[]| rc=0" "$(out "$loki" plain/none.loki)"
+check "looking doesn't make a state folder" "none.loki" "$(ls plain)"
+printf 'import "loki:app";\nvoid main() { app.assets.read("Hello.txt") catch (e) { print(e.message); }; app.state.write_text("x", "") catch (e) { print(e.message); }; }\n' >app/rules.loki
+check "with rules only they count" "assets:/Hello.txt: this script has no folder for that|state:/x: this script has no folder for that| rc=0" "$(out "$loki" -bastion:strict app/rules.loki)"
+printf 'import "loki:vm";\nvoid! main() { vm.VM g = try vm.create(); try g.load("import \\"loki:app\\"; string f() { app.assets.read(\\"Hello.txt\\") catch (e) { return e.message; }; return \\"read\\"; }"); print(try g.call("f", [])); }\n' >app/guest.loki
+check "a VM of a script has no assets" "assets:/Hello.txt: this script has no folder for that| rc=0" "$(out "$loki" app/guest.loki)"
+printf 'P3\n1 1\n255\n255 0 0\n' >app/assets/red.pnm
+printf 'import "loki:app";\nvoid! main() { try window_open("a", 64, 64); Texture t = try load_texture(app.assets.path("red.pnm")); print(t.w); load_texture(app.assets.path("Red.pnm")) catch (e) { print(e.kind); }; }\n' >app/image.loki
+mkdir outside; printf 'secret' >outside/s.txt
+case $(uname -s) in
+MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd /c 'mklink /J app\assets\link outside' >/dev/null 2>&1 ;;
+*) ln -s ../../outside app/assets/link ;;
+esac
+printf 'import "loki:app";\nvoid! main() { print(try app.assets.read_text("link/s.txt")); }\n' >app/link.loki
+check "a link doesn't lead out" "error: assets:/link/s.txt: this isn't a name inside that folder, or it is a link| rc=1" "$(out "$loki" app/link.loki)"
+check "a loader takes a path of the assets" "1|NotFound| rc=0" "$(out "$loki" app/image.loki)"
 
 # The message is about what the script was written for
 printf 'void clear() { }\nvoid main() {\n    oops();\n}\n' >bad1.loki

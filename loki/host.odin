@@ -55,6 +55,7 @@ host_fork :: proc(vm: ^VM) -> ^VM {
 	w.is_worker = true
 	w.root = strings.clone(vm.root)
 	w.cwd = strings.clone(vm.cwd)
+	w.mounts = mounts_clone(vm)
 	w.bastion = bastion_retain(vm.bastion)
 	program_retain(vm.prog)
 	w.prog = vm.prog

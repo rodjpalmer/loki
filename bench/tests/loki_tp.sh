@@ -67,6 +67,7 @@ mkdir "$tmp/tool"
 printf 'void main() { print("from a folder"); }\n' >"$tmp/tool/start.loki"
 printf 'main = "start.loki"\n' >"$tmp/tool/meta.toml"
 build folder -O1 -o "$tmp/folder.exe" "$tmp/tool" &
+build app -O1 -o "$tmp/app_built.exe" bench/tests/app &
 build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki" &
 build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
 build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
@@ -78,6 +79,8 @@ for f in bench/tests/*.loki; do
 done
 if wait $rt; then rt=ok; else rt=$(cat "$tmp/rt.log"); fi
 wait
+cp -r bench/tests/app "$tmp/" && mv "$tmp/app_built.exe" "$tmp/app/app.exe" # its folders are next to it
+check "loki:app" "" "$(cd "$tmp" && ./app/app.exe 2>&1 </dev/null | tr -d '\r' | diff "$here/bench/tests/app/expected.txt" - )"
 check "a folder with a meta.toml" "from a folder| rc=0" "$(out "$tmp/folder.exe")"
 check "the runtime by itself" ok "$rt"
 

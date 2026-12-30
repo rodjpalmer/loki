@@ -210,6 +210,8 @@ run :: proc() -> int {
 		}
 		script = strings.clone(entry)
 	}
+	// A script with rules only gets what those say
+	if rules == nil do loki.vm_set_app_dir(vm, folder_of(script))
 
 	if !load(vm, script, run_init = !check_only && dis == "") do return 1
 
@@ -255,6 +257,7 @@ run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
 	loki_modules.register(vm, args)
 	defer loki_modules.shutdown()
 
+	if dir, err := os.get_executable_directory(context.temp_allocator); err == nil do loki.vm_set_app_dir(vm, dir)
 	if !loki.vm_load_bundle(vm, bundle) {
 		fmt.eprintln(loki.vm_error(vm))
 		return 1
@@ -265,6 +268,11 @@ run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
 	if loki.vm_has_function(vm, "main") do return run_main(vm)
 	fmt.eprintln("error: bundled script defines neither frame(float dt) nor main()")
 	return 1
+}
+
+folder_of :: proc(path: string) -> string {
+	cut := strings.last_index_any(path, "/\\")
+	return "." if cut < 0 else path[:cut + 1]
 }
 
 run_tests_of :: proc(vm: ^loki.VM) -> int {

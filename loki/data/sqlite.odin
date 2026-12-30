@@ -22,6 +22,7 @@ import loki ".."
 @(private) SQLITE_DONE       :: c.int(101)
 @(private) SQLITE_NULL       :: c.int(5)
 
+@(private) SQLITE_OPEN_READONLY  :: c.int(0x00000001)
 @(private) SQLITE_OPEN_READWRITE :: c.int(0x00000002)
 @(private) SQLITE_OPEN_CREATE    :: c.int(0x00000004)
 @(private) SQLITE_OPEN_FULLMUTEX :: c.int(0x00010000)
@@ -286,7 +287,17 @@ sqlite_connect :: proc(vm: ^loki.VM, path: string) -> (conn: rawptr, fail: loki.
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	vfs: ^Guarded_Vfs
+	flags := SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+	mount, _, mounted := loki.mount_of(path)
+	if mounted {
+		real, ok := loki.vm_path(vm, path, .Fs_Open if mount == .Assets else .Fs_Mutate)
+		if !ok do return nil, loki.vm_path_denied(vm, path)
+		cpath = strings.clone_to_cstring(real, context.temp_allocator)
+		if mount == .Assets do flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+	}
 	if vm.root != "" || vm.bastion != nil {
+		// SQL can name other files, and what guards that doesn't know these folders
+		if mounted do return nil, loki.vm_path_denied(vm, path)
 		if path != ":memory:" {
 			real, ok := loki.vm_path(vm, path, .Fs_Open)
 			if !ok do return nil, loki.vm_path_denied(vm, path)
@@ -296,7 +307,6 @@ sqlite_connect :: proc(vm: ^loki.VM, path: string) -> (conn: rawptr, fail: loki.
 		if vfs == nil do return nil, loki.vm_fail(vm, .Denied, "sqlite open '%s': this SQLite library can't be guarded", path)
 	}
 	handle: rawptr
-	flags := SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
 	if sq.open_v2(cpath, &handle, flags, vfs.name if vfs != nil else nil) != SQLITE_OK {
 		fail = loki.vm_fail(vm, .Failed, "sqlite open '%s': %s", path, sq_err_str(handle))
 		if handle != nil do sq.close_v2(handle)

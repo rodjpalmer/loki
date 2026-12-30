@@ -16,6 +16,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 ## [System, I/O & CLI](sys/)
 | Page | Covers |
 |---|---|
+| [app.md](sys/app.md) | The files of a program: assets, state and the system (`loki:app`) |
 | [fs.md](sys/fs.md) | Files, directories, paths (`loki:fs`) |
 | [io.md](sys/io.md) | Streams, stdin/stdout, readers/writers (`loki:io`) |
 | [sys.md](sys/sys.md) | Environment, args, processes (`loki:sys`) |

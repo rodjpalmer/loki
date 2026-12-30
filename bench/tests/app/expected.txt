@@ -1,0 +1,22 @@
+assets ["Hello.txt", "levels/", "skeleton/"] ["levels/1.txt", "levels/2.txt"]
+6 assets:/levels/1.txt
+write: Denied assets:/new.txt: assets can only be read
+remove: Denied assets:/Hello.txt: assets can only be read
+case: NotFound assets:/hello.TXT: the name is 'Hello.txt', and capitals count
+missing: NotFound assets:/nothing.txt: doesn't exist
+name: Denied assets:/C:/x: this isn't a name inside that folder, or it is a link
+up false true
+state start ["maps/", "settings.toml"]
+saved ["saves/deep/"]
+new
+false
+again: NotFound state:/saves/deep/1.txt: doesn't exist
+skeleton stays true
+1.txt one
+2.txt two
+assets:/levels assets
+fs: Denied assets:/levels/3.txt: assets can only be read
+by fs
+database true
+spawned two
+system here a/b
