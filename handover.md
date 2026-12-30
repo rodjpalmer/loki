@@ -1,6 +1,6 @@
 # Loki: handover
 
-What Loki is, how it is built, and what to know before changing it. What is left to do is in [todo.md](todo.md); what each new feature has to come with is in [workflow.md](workflow.md); finished work is in the git history.
+What Loki is, how it is built, and what to know before changing it. What is left to do is in [todo.md](todo.md); what each new feature has to come with is [below](#with-every-new-feature); finished work is in the git history.
 
 ## Overview and how to resume
 
@@ -8,7 +8,7 @@ Loki is a small, statically typed scripting language with C syntax, written in O
 
 1. Read this file and [README.md](README.md), the reference for users. The pages in `doc/API/` cover each module.
 2. Odin is on the PATH. `build.bat` (or `build.sh`) builds everything into `bin/`. To leave that alone, build elsewhere: `odin build tools/loki -o:speed -out:<dir>\loki.exe` (about half a minute). A `loki.exe` built that way needs `bin` on the PATH for the SDL3 DLLs, even for scripts that don't use SDL3: only `build.bat` passes the linker flags that load them late.
-3. Check changes with the one entry point in `bench/`, then keep `bench/features.md` if it changed:
+3. Check changes with the one entry point in `bench/`. `test` is for every change; `features` takes minutes, and is only run now and then, when asked for (keep `bench/features.md` if it changed):
 
    ```
    uv run --python 3.15 --no-project bench test        # regression tests
@@ -20,6 +20,21 @@ Loki is a small, statically typed scripting language with C syntax, written in O
 4. Windows, GPU output and live sound need the user to look and listen. Without a sound device, `audio.set_offline(true)` with `render_offline` tests the synth.
 
 Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `examples/speed`, `noise_fly` and `daft`, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
+
+## With every new feature
+
+Also check the docs and features that are there already, and improve them.
+
+- `doc/API`: always.
+- `doc/HOWTO`: for a higher-level feature that uses several parts of the API.
+- `examples`: for a higher-level feature.
+- Tests, where they make sense, and run them.
+- This file.
+- [ai.md](ai.md): it is for small local models that see only that file, so keep it short and exact, with the current syntax and examples to copy.
+- The VS Code plugin: rebuild it with `tools/vscode-loki/build-vsix.ps1`.
+- Both backends: the VM (bytecode) and `loki-tp` (the Odin transpiler).
+
+The features table (`bench features`) isn't part of this.
 
 ## Repository layout
 
@@ -90,8 +105,8 @@ loki/                  package loki: the language
                        closing cracks), collide.odin (rays, balls and walking against a Solid), map.odin (.map files and their
                        collision), export.odin (meshes, .obj, .stl), module.odin
   markdown/markdown.odin package loki_markdown: loki:markdown (vendor:commonmark AST, HTML/XML/LaTeX/man/plain/ANSI)
-  ui/                  package loki_ui: loki:ui, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
-    ui.odin ui.loki ui_themes.loki ui_sdl.loki
+  ui/                  package loki_ui: loki:ui, loki:themes, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
+    ui.odin ui.loki themes.loki ui_themes.loki ui_sdl.loki
   audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, synth: 3-osc analog, 4-op FM, strings, percussion, motors, weather, voices, winds, wavetables, grains; FX and buses)
     synth.odin dsp.odin fm_ks.odin percussion.odin living.odin synths_ext.odin fx.odin fx_ext.odin sample.odin midi.odin music.odin
 std/                   std collection: strings slices path set queue signal iter coro vec2 vec3 spline timer actions scene saves tween font sprites procgen nav shiny weather; audio/ (mixer sfx score); 2d/ (camera2d physics2d particles2d popups); 3d/ (camera3d player3d shooter3d weapons grid3d foliage groundcover water sky world) (.loki)
@@ -109,7 +124,7 @@ bin/                   build output: the three programs and the SDL3 DLLs (not i
 examples/              hello, sdl, loderunner, platformer, roguelike, dungeon, sprites, procgen, nav, sfx, particles, fonts, 3d, sky, csg, shiny, foliage, shooter, effects, synth, ui, asm, noise_fly, speed, daft, tracker, files, saving, types, chat, cli, data, mqtt_data, generators, heist, pathfinding, plugins, sandbox
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
-handover.md todo.md workflow.md
+handover.md todo.md
 ```
 
 Largest files, in lines: `compiler.odin` (4,500), `audio/synth.odin` (3,400), `data/column.odin` (2,150), `sdl3/g3d.odin` (2,150), `vm.odin` (2,000), `jit.odin` (1,850), `parser.odin` (1,850), `asm/parser.odin` (1,600), `value.odin` (1,500), `api.odin` (1,450), `serial.odin` (1,300), `sdl3/gpu.odin` (1,250).
@@ -328,6 +343,7 @@ Assets can also be in a zip file (`loki/pack.odin`, `vm_set_app_pack`). `vm_path
 - **`loki:term`** (`loki/term/`, package `loki_term`, registered by the runner): ANSI 16/256/TrueColor RGB styling (respecting `NO_COLOR`/`FORCE_COLOR`/TTY, enabling VT100 + UTF-8 on Windows), terminal size/cursor/alt-screen control, raw key input (`read_key`), `strip_ansi`/`visible_width`, and TUI widgets (`box`, `rule`, `table`, `progress_bar`, `spinner_frame`, `confirm`, `select`).
 - **`loki:fs` zip/pak provider** (`loki/fs/zip.odin`): `fs.zip(path, writable = false)`, `fs.zip_create(path)`, and `fs.zip_bytes(binary)` implement `fs.Path` and `fs.File` over `.zip`/`.pak` archives via `core:archive/zip`.
 - **`loki:time`** (`loki/time/`, package `loki_time`): `Date`, `Time`, `DateTime`, `TimeSpan`, `TimeZone` (UTC, local, IANA names, fixed offsets), ISO 8601 / RFC 3339 parsing, custom format tokens, and native OS locale display (`locale_windows.odin` using Win32 `GetDateFormatEx`/`GetTimeFormatEx`/`GetLocaleInfoEx`, `locale_posix.odin` fallback).
+- **`loki:themes`** (`loki/ui/themes.loki`, registered with `loki:ui`): palettes only. It is built in because `loki:ui_themes` can't import `std:`. A palette has the values of the terminal; a function in `ui_themes.loki` is `from_palette(...) with {...}`, where the `with` has the sizes and the colours that differ in a window. A new theme: a palette and a line in `all()`, then if needed a function in `std/tui.loki` or `ui_themes.loki` (and a line in its `by_name` and `painter_for`). `bench/tests/themes.loki` checks that it can be read.
 - **`loki:vm`** (`loki/modules/vm.odin`): VMs inside a script. It lives in `loki_modules` because a guest that isn't isolated gets every module. `vm_copy_value` moves values between two programs: the message encoding of `spawn` copies them, then `migrate_value(across = true)` maps their types by name and layout without adding types to the target, which running workers may be reading. A guest's `user_data` points to its `Guest`. `std` is embedded for guests that are isolated or in a bundle.
 - **The bastion** (`loki/bastion.odin`, `loki/root.odin`, `loki/bastion/`; see [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md)): `vm.bastion == nil` is the raw system. Otherwise `native_call`, which the VM, the JIT and `loki-tp`'s host calls all go through, asks it about natives marked with `vm_guard` or `vm_guard_path`, and gives them real paths. **Every new native that reaches the system needs one of those, or a call of `vm_path`/`vm_allows`; nothing checks that it has one**, so add a line to `bench/tests/bastion/escape.loki` as well. Bastions form a chain (`outer`), are shared by threads, and compare paths in the root of the VM they were set on. Handles are numbers that a script can make up, so databases, tables, connections and guests have an `Owner`. SQLite gets a VFS of its own for each guarded database (`sqlite_guard.odin`), because SQL and journals name files too.
 - **`loki:sys`** (`loki/sys/`, package `loki_sys`, registered by the runner): `args()`, `env`/`has_env`/`set_env`, `cwd`/`chdir`, `exit`, `stdin`/`stdout`/`stderr` (`io.BinaryIO`), and `exec`. Runners pass args after `script.loki` (or `--`) to `sys.args()`, and lexer skips optional UTF-8 BOM + leading `#!` shebang lines.

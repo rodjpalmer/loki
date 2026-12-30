@@ -5,7 +5,7 @@ A simple, fully themable immediate-mode widget library inspired by **microui** (
 Architecture is cleanly split into three decoupled layers:
 
 1. **`loki:ui`** (`loki/ui/ui.loki`) — Backend-agnostic widget & layout engine, `Theme` value struct, `Renderer` interface, and `Painter` draw-plugin interface. Works without SDL3.
-2. **`loki:ui_themes`** (`loki/ui/ui_themes.loki`) — Separate pluggable draw plugins (modern, minimal, and classics from the Apple II to Mac OS X), curated theme presets, and JSON theme load/save.
+2. **`loki:ui_themes`** (`loki/ui/ui_themes.loki`) — Separate pluggable draw plugins (modern, minimal, and classics from the Apple II to Mac OS X), theme presets made from the colours in [`loki:themes`](themes.md), and JSON theme load/save.
 3. **`loki:ui_sdl`** (`loki/ui/ui_sdl.loki`) — Pluggable SDL3 renderer backends for 2D, 2D HUD over 3D, offscreen `Texture` canvases (diegetic 3D panels), and direct batched `sdl:gpu` passes, plus SDL event & host sync.
 
 ```c
@@ -148,6 +148,9 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 | `ui_themes.nextstep()`, `beos()` | palettes for `classic_painter()` |
 | `ui_themes.contrast_dark()`, `contrast_light()` | for people who don't see well: text with a contrast of 7 to 1 or more, thick borders and focus rings. For `modern_painter()` and `classic_painter()` |
 | `ui_themes.adwaita_dark()`, `adwaita_light()`, `dark()`, `light()`, `nord()`, `retro()`, `hud()` | Built-in `ui.Theme` presets |
+| `ui.Theme! by_name(string name)` | any of the 52 themes of [`loki:themes`](themes.md), by its name or id. If it has a function here, it is the same theme |
+| `ui.Theme from_palette(themes.Palette p)` | a theme with these colours |
+| `ui.Painter painter_for(themes.Palette p)` | the painter that goes with it: `win95_painter()` for Windows 95, `classic_painter()` for a terminal of the eighties, else `modern_painter()` |
 | `string to_json(ui.Theme t)`, `ui.Theme! from_json(string text)` | JSON theme export & import via `loki:json` |
 
 ---

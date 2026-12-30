@@ -1,6 +1,6 @@
 # Loki: todo
 
-Open work only. How things work is in [handover.md](handover.md), and what a new feature comes with is in [workflow.md](workflow.md). Designs that take more than a line are in the [notes](#notes) at the end.
+Open work only. How things work, and what a new feature comes with, is in [handover.md](handover.md). Designs that take more than a line are in the [notes](#notes) at the end.
 
 ## Priorities
 
@@ -11,7 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): asking for permissions, and assets in `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| | [Shared themes and forms](#shared-themes-and-forms): `loki:themes`, then `std:forms` | M | themes before forms |
+| | [Forms](#forms): `std:forms` and `std:forms_ui` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -137,8 +137,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Libraries
 
-- [ ] `loki:themes`: one set of colours for `std:tui` and `loki:ui`. See the [notes](#shared-themes-and-forms).
-- [ ] `std:forms`: a form for a struct, in a terminal or a window. See the [notes](#shared-themes-and-forms).
+- [ ] `std:forms`: a form for a struct, in a terminal or a window. See the [notes](#forms).
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
@@ -210,16 +209,9 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 - **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
-## Shared themes and forms
+## Forms
 
-One set of colours for terminal and window, and forms that work in both. In this order:
-
-#### `loki:themes`
-
-- A built-in module, so that `loki:ui_themes` and `std:tui` can both import it: built-in modules can import each other, but not `std:`. Nothing moves, and no script has to change its imports.
-- Only colours and hints, no drawing: `bg`, `panel`, `fg`, `muted`, `border`, `title_bg`, `title_fg`, `accent`, `accent_fg`, `highlight`, `success`, `warning`, `danger`; for buttons and fields `surface`, `surface_hover`, `surface_active`, `accent_hover`, `accent_active`; and `rounded`, `shadow`, `double_border`. Found with `by_name`, `all`, `modern` and `retro`.
-- The colours come from what is there: the 35 themes of `std:tui`, which have the hover and pressed colours too, and those of `loki:ui_themes`. Where both have one (Nord, Apple II, Turbo Vision), decide which colours win. No theme should look different afterwards by accident.
-- `loki:ui_themes` keeps the painters (`Modern`, `MacClassic`, `Win31`, `Motif`, `Apple2`, `Amiga`, `TurboVision`, `Minimal`), and sizes such as `radius` and `row_height` stay in `ui.Theme`. `std:tui` keeps its widgets.
+Forms that work in a terminal and in a window, with the themes of `loki:themes`.
 
 #### `std:forms`
 

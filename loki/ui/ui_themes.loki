@@ -2,93 +2,104 @@
 // curated GTK/microui/HUD theme presets, and JSON theme load/save.
 
 import "loki:ui";
+import "loki:themes";
 import "loki:json";
 
 // ---------------------------------------------------------------------------
 // Theme presets (all ui.Theme value structs — tweak with `t with { ... }`)
 // ---------------------------------------------------------------------------
 
+// Any palette of loki:themes, also those of terminals: ui_themes.from_palette(themes.dracula())
+ui.Theme from_palette(themes.Palette p) {
+    bool round = p.border_style == themes.Border.Rounded;
+    ui.Theme t = ui.default_theme();
+    return t with {
+        // Some have text only on panels, and a screen in a colour that it can't be read on
+        bg = ui.hex(themes.contrast(p.fg, p.bg) >= 3.0 ? p.bg : p.panel), panel = ui.hex(p.panel), text = ui.hex(p.fg), text_muted = ui.hex(p.muted),
+        border = ui.hex(p.border), border_focus = ui.hex(p.accent),
+        surface = ui.hex(p.surface), surface_hover = ui.hex(p.surface_hover),
+        // The text on it stays the same, so it can't be a colour that needs another
+        surface_active = ui.hex(p.pressed_fg == p.fg ? p.surface_active : themes.mix(p.surface, p.fg, 0.25)),
+        accent = ui.hex(p.accent), accent_hover = ui.hex(p.accent_hover), accent_active = ui.hex(p.accent_active), text_on_accent = ui.hex(p.accent_fg),
+        title_bg = ui.hex(p.title_bg), title_text = ui.hex(p.title_fg), title_bg_inactive = ui.hex(themes.mix(p.title_bg, p.title_fg, 0.25)),
+        scrollbar_bg = ui.hex(themes.mix(p.panel, p.border, 0.25)), scrollbar_thumb = ui.hex(p.muted),
+        danger = ui.hex(p.danger), success = ui.hex(p.success), warning = ui.hex(p.warning),
+        shadow = ui.rgba(0, 0, 0, p.shadow ? 150 : 90),
+        radius = round ? t.radius : 0.0, window_radius = round ? t.window_radius : 0.0,
+    };
+}
+
+// Of any theme by its name or id: as its function here has it, or else made from
+// its palette. "Windows 95", "tokyo_night"
+ui.Theme! by_name(string name) {
+    themes.Palette p = try themes.by_name(name);
+    switch (p.id) {
+        case "adwaita_dark": return adwaita_dark();
+        case "adwaita_light": return adwaita_light();
+        case "nord": return nord();
+        case "retro": return retro();
+        case "hud": return hud();
+        case "mac_classic": return mac_classic();
+        case "win31": return win31();
+        case "motif": return motif();
+        case "amiga": return amiga();
+        case "turbo_vision": return turbo_vision();
+        case "nextstep": return nextstep();
+        case "beos": return beos();
+        case "win95": return win95();
+        case "winxp": return winxp();
+        case "aqua": return aqua();
+        case "gem": return gem();
+        case "platinum": return platinum();
+        case "cde": return cde();
+        case "contrast_dark": return contrast_dark();
+        case "contrast_light": return contrast_light();
+        case "apple2_green": return apple2();
+        case "amber": return apple2_amber();
+        default: return from_palette(p);
+    }
+}
+
+// The painter that goes with a palette
+ui.Painter painter_for(themes.Palette p) {
+    switch (p.id) {
+        case "win31": return win31_painter();
+        case "win95": return win95_painter();
+        case "winxp": return winxp_painter();
+        case "mac_classic": return mac_classic_painter();
+        case "platinum": return platinum_painter();
+        case "aqua": return aqua_painter();
+        case "motif", "cde": return motif_painter();
+        case "amiga": return amiga_painter();
+        case "gem": return gem_painter();
+        case "apple2_green", "amber": return apple2_painter();
+        case "turbo_vision": return turbo_vision_painter();
+        case "hud": return minimal_painter();
+        default: return p.kind == themes.Kind.Classic ? classic_painter() : modern_painter();
+    }
+}
+
 ui.Theme dark() {
     return ui.default_theme();
 }
 
 ui.Theme adwaita_dark() {
-    return ui.Theme{
-        .bg                = ui.hex(0x242424, 248),
-        .panel             = ui.hex(0x2D2D2D, 248),
-        .surface           = ui.hex(0x383838, 255),
-        .surface_hover     = ui.hex(0x454545, 255),
-        .surface_active    = ui.hex(0x2E2E2E, 255),
-        .accent            = ui.hex(0x3584E4, 255),
-        .accent_hover      = ui.hex(0x4D94EB, 255),
-        .accent_active     = ui.hex(0x1C71D8, 255),
-        .text              = ui.hex(0xFFFFFF, 255),
-        .text_muted        = ui.hex(0xA6A6A6, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x4A4A4A, 255),
-        .border_focus      = ui.hex(0x78AEED, 255),
-        .title_bg          = ui.hex(0x303030, 255),
-        .title_bg_inactive = ui.hex(0x262626, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0x1E1E1E, 180),
-        .scrollbar_thumb   = ui.hex(0x636363, 220),
-        .danger            = ui.hex(0xE01B24, 255),
-        .success           = ui.hex(0x2EC27E, 255),
-        .warning           = ui.hex(0xE5A50A, 255),
-        .shadow            = ui.rgba(0, 0, 0, 125),
-
-        .radius            = 6.0,
-        .window_radius     = 10.0,
-        .border_width      = 1.0,
-        .padding           = 12.0,
-        .spacing           = 6.0,
-        .row_height        = 30.0,
-        .title_height      = 32.0,
-        .scrollbar_size    = 9.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 8.5,
-        .checkbox_size     = 18.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.adwaita_dark()) with {
+        bg = ui.hex(0x242424, 248), panel = ui.hex(0x2D2D2D, 248), border_focus = ui.hex(0x78AEED), title_bg_inactive = ui.hex(0x262626),
+        scrollbar_bg = ui.hex(0x1E1E1E, 180), scrollbar_thumb = ui.hex(0x636363, 220), shadow = ui.hex(0x000000, 125),
+        radius = 6.0, window_radius = 10.0, border_width = 1.0, padding = 12.0,
+        spacing = 6.0, row_height = 30.0, title_height = 32.0, scrollbar_size = 9.0,
+        slider_height = 6.0, slider_knob = 8.5, checkbox_size = 18.0, focus_ring = 2.0,
     };
 }
 
 ui.Theme adwaita_light() {
-    return ui.Theme{
-        .bg                = ui.hex(0xFAFAFA, 250),
-        .panel             = ui.hex(0xF0F0F0, 250),
-        .surface           = ui.hex(0xE4E4E6, 255),
-        .surface_hover     = ui.hex(0xD8D8DC, 255),
-        .surface_active    = ui.hex(0xC9C9CF, 255),
-        .accent            = ui.hex(0x3584E4, 255),
-        .accent_hover      = ui.hex(0x1C71D8, 255),
-        .accent_active     = ui.hex(0x1A5FB4, 255),
-        .text              = ui.hex(0x242424, 255),
-        .text_muted        = ui.hex(0x6B6B72, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0xC8C8CE, 255),
-        .border_focus      = ui.hex(0x3584E4, 255),
-        .title_bg          = ui.hex(0xEBEBEC, 255),
-        .title_bg_inactive = ui.hex(0xF5F5F6, 255),
-        .title_text        = ui.hex(0x242424, 255),
-        .scrollbar_bg      = ui.hex(0xE8E8EA, 200),
-        .scrollbar_thumb   = ui.hex(0xAEAEB6, 230),
-        .danger            = ui.hex(0xC01C28, 255),
-        .success           = ui.hex(0x26A269, 255),
-        .warning           = ui.hex(0xC64600, 255),
-        .shadow            = ui.rgba(0, 0, 0, 55),
-
-        .radius            = 6.0,
-        .window_radius     = 10.0,
-        .border_width      = 1.0,
-        .padding           = 12.0,
-        .spacing           = 6.0,
-        .row_height        = 30.0,
-        .title_height      = 32.0,
-        .scrollbar_size    = 9.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 8.5,
-        .checkbox_size     = 18.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.adwaita_light()) with {
+        bg = ui.hex(0xFAFAFA, 250), panel = ui.hex(0xF0F0F0, 250), border_focus = ui.hex(0x3584E4), title_bg_inactive = ui.hex(0xF5F5F6),
+        scrollbar_bg = ui.hex(0xE8E8EA, 200), scrollbar_thumb = ui.hex(0xAEAEB6, 230), shadow = ui.hex(0x000000, 55),
+        radius = 6.0, window_radius = 10.0, border_width = 1.0, padding = 12.0,
+        spacing = 6.0, row_height = 30.0, title_height = 32.0, scrollbar_size = 9.0,
+        slider_height = 6.0, slider_knob = 8.5, checkbox_size = 18.0, focus_ring = 2.0,
     };
 }
 
@@ -97,124 +108,36 @@ ui.Theme light() {
 }
 
 ui.Theme nord() {
-    return ui.Theme{
-        .bg                = ui.hex(0x2E3440, 246),
-        .panel             = ui.hex(0x3B4252, 246),
-        .surface           = ui.hex(0x434C5E, 255),
-        .surface_hover     = ui.hex(0x4C566A, 255),
-        .surface_active    = ui.hex(0x353C4A, 255),
-        .accent            = ui.hex(0x88C0D0, 255),
-        .accent_hover      = ui.hex(0x8FBCBB, 255),
-        .accent_active     = ui.hex(0x5E81AC, 255),
-        .text              = ui.hex(0xECEFF4, 255),
-        .text_muted        = ui.hex(0xB8C2D4, 255),
-        .text_on_accent    = ui.hex(0x2E3440, 255),
-        .border            = ui.hex(0x556077, 255),
-        .border_focus      = ui.hex(0x88C0D0, 255),
-        .title_bg          = ui.hex(0x3B4252, 255),
-        .title_bg_inactive = ui.hex(0x2E3440, 255),
-        .title_text        = ui.hex(0xECEFF4, 255),
-        .scrollbar_bg      = ui.hex(0x272C36, 180),
-        .scrollbar_thumb   = ui.hex(0x5E81AC, 220),
-        .danger            = ui.hex(0xBF616A, 255),
-        .success           = ui.hex(0xA3BE8C, 255),
-        .warning           = ui.hex(0xEBCB8B, 255),
-        .shadow            = ui.rgba(10, 14, 22, 120),
-
-        .radius            = 5.0,
-        .window_radius     = 7.0,
-        .border_width      = 1.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 28.0,
-        .title_height      = 30.0,
-        .scrollbar_size    = 9.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 8.0,
-        .checkbox_size     = 18.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.nord()) with {
+        bg = ui.hex(0x2E3440, 246), panel = ui.hex(0x3B4252, 246), text_muted = ui.hex(0xB8C2D4), border = ui.hex(0x556077),
+        border_focus = ui.hex(0x88C0D0), title_bg = ui.hex(0x3B4252), title_bg_inactive = ui.hex(0x2E3440), title_text = ui.hex(0xECEFF4),
+        scrollbar_bg = ui.hex(0x272C36, 180), scrollbar_thumb = ui.hex(0x5E81AC, 220), shadow = ui.hex(0x0A0E16, 120),
+        radius = 5.0, window_radius = 7.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 30.0, scrollbar_size = 9.0,
+        slider_height = 6.0, slider_knob = 8.0, checkbox_size = 18.0, focus_ring = 2.0,
     };
 }
 
 // 90s workstation / GTK2 / microui classic palette (pairs with ClassicPainter)
 ui.Theme retro() {
-    return ui.Theme{
-        .bg                = ui.hex(0xC6C3C6, 255),
-        .panel             = ui.hex(0xD4D0C8, 255),
-        .surface           = ui.hex(0xD4D0C8, 255),
-        .surface_hover     = ui.hex(0xDFDCD5, 255),
-        .surface_active    = ui.hex(0xB8B4AC, 255),
-        .accent            = ui.hex(0x0A246A, 255),
-        .accent_hover      = ui.hex(0x1E4296, 255),
-        .accent_active     = ui.hex(0x06184A, 255),
-        .text              = ui.hex(0x101010, 255),
-        .text_muted        = ui.hex(0x585858, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x6E6C68, 255),
-        .border_focus      = ui.hex(0x0A246A, 255),
-        .title_bg          = ui.hex(0x0A246A, 255),
-        .title_bg_inactive = ui.hex(0x808080, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0xE8E6E0, 255),
-        .scrollbar_thumb   = ui.hex(0xC0BCB4, 255),
-        .danger            = ui.hex(0xB02020, 255),
-        .success           = ui.hex(0x1E7A38, 255),
-        .warning           = ui.hex(0xB87A00, 255),
-        .shadow            = ui.rgba(0, 0, 0, 80),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 8.0,
-        .spacing           = 5.0,
-        .row_height        = 26.0,
-        .title_height      = 26.0,
-        .scrollbar_size    = 14.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 1.0,
+    return from_palette(themes.retro()) with {
+        border_focus = ui.hex(0x0A246A), title_bg_inactive = ui.hex(0x808080), scrollbar_bg = ui.hex(0xE8E6E0), scrollbar_thumb = ui.hex(0xC0BCB4),
+        shadow = ui.hex(0x000000, 80),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 8.0,
+        spacing = 5.0, row_height = 26.0, title_height = 26.0, scrollbar_size = 14.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 16.0, focus_ring = 1.0,
     };
 }
 
 // Translucent glass HUD palette (pairs with MinimalPainter for 3D overlays)
 ui.Theme hud() {
-    return ui.Theme{
-        .bg                = ui.rgba(12, 18, 28, 195),
-        .panel             = ui.rgba(18, 26, 40, 185),
-        .surface           = ui.rgba(26, 38, 56, 200),
-        .surface_hover     = ui.rgba(38, 58, 86, 220),
-        .surface_active    = ui.rgba(20, 32, 48, 230),
-        .accent            = ui.hex(0x00D4FF, 255),
-        .accent_hover      = ui.hex(0x5CE5FF, 255),
-        .accent_active     = ui.hex(0x009EC2, 255),
-        .text              = ui.hex(0xE8F6FF, 255),
-        .text_muted        = ui.hex(0x7EA4BE, 255),
-        .text_on_accent    = ui.hex(0x061622, 255),
-        .border            = ui.rgba(0, 212, 255, 110),
-        .border_focus      = ui.hex(0x00D4FF, 255),
-        .title_bg          = ui.rgba(0, 180, 220, 48),
-        .title_bg_inactive = ui.rgba(20, 32, 48, 140),
-        .title_text        = ui.hex(0xA6F2FF, 255),
-        .scrollbar_bg      = ui.rgba(10, 16, 24, 140),
-        .scrollbar_thumb   = ui.rgba(0, 212, 255, 150),
-        .danger            = ui.hex(0xFF4D6D, 255),
-        .success           = ui.hex(0x00E59B, 255),
-        .warning           = ui.hex(0xFFB703, 255),
-        .shadow            = ui.rgba(0, 0, 0, 100),
-
-        .radius            = 2.0,
-        .window_radius     = 2.0,
-        .border_width      = 1.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 28.0,
-        .scrollbar_size    = 7.0,
-        .slider_height     = 4.0,
-        .slider_knob       = 6.5,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 1.5,
+    return from_palette(themes.hud()) with {
+        bg = ui.hex(0x0C121C, 195), panel = ui.hex(0x121A28, 185), surface = ui.hex(0x1A2638, 200), surface_hover = ui.hex(0x263A56, 220),
+        surface_active = ui.hex(0x142030, 230), border = ui.hex(0x00D4FF, 110), border_focus = ui.hex(0x00D4FF), title_bg = ui.hex(0x00B4DC, 48),
+        title_bg_inactive = ui.hex(0x142030, 140), scrollbar_bg = ui.hex(0x0A1018, 140), scrollbar_thumb = ui.hex(0x00D4FF, 150), shadow = ui.hex(0x000000, 100),
+        radius = 2.0, window_radius = 2.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 28.0, scrollbar_size = 7.0,
+        slider_height = 4.0, slider_knob = 6.5, checkbox_size = 16.0, focus_ring = 1.5,
     };
 }
 
@@ -925,456 +848,194 @@ class MinimalPainter {
 
 // Classic Macintosh (System 1-7, 1984-1991): crisp 1-bit monochrome
 ui.Theme mac_classic() {
-    return ui.Theme{
-        .bg                = ui.hex(0xFFFFFF, 255),
-        .panel             = ui.hex(0xFFFFFF, 255),
-        .surface           = ui.hex(0xFFFFFF, 255),
-        .surface_hover     = ui.hex(0xEEEEEE, 255),
-        .surface_active    = ui.hex(0x000000, 255),
-        .accent            = ui.hex(0x000000, 255),
-        .accent_hover      = ui.hex(0x222222, 255),
-        .accent_active     = ui.hex(0x000000, 255),
-        .text              = ui.hex(0x000000, 255),
-        .text_muted        = ui.hex(0x555555, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x000000, 255),
-        .border_focus      = ui.hex(0x000000, 255),
-        .title_bg          = ui.hex(0xFFFFFF, 255),
-        .title_bg_inactive = ui.hex(0xFFFFFF, 255),
-        .title_text        = ui.hex(0x000000, 255),
-        .scrollbar_bg      = ui.hex(0xDDDDDD, 255),
-        .scrollbar_thumb   = ui.hex(0xFFFFFF, 255),
-        .danger            = ui.hex(0x000000, 255),
-        .success           = ui.hex(0x000000, 255),
-        .warning           = ui.hex(0x000000, 255),
-        .shadow            = ui.hex(0x000000, 255),
-
-        .radius            = 6.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 15.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 14.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.mac_classic()) with {
+        surface_active = ui.hex(0x000000), border_focus = ui.hex(0x000000), title_bg_inactive = ui.hex(0xFFFFFF), scrollbar_bg = ui.hex(0xDDDDDD),
+        scrollbar_thumb = ui.hex(0xFFFFFF), shadow = ui.hex(0x000000),
+        radius = 6.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 15.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 2.0,
     };
 }
 
 // Windows 3.1 (1992): light grey chrome, navy titlebar, crisp black 1px outlines
 ui.Theme win31() {
-    return ui.Theme{
-        .bg                = ui.hex(0xC0C0C0, 255),
-        .panel             = ui.hex(0xC0C0C0, 255),
-        .surface           = ui.hex(0xC0C0C0, 255),
-        .surface_hover     = ui.hex(0xCFCFCF, 255),
-        .surface_active    = ui.hex(0xA8A8A8, 255),
-        .accent            = ui.hex(0x000080, 255),
-        .accent_hover      = ui.hex(0x1010A0, 255),
-        .accent_active     = ui.hex(0x000060, 255),
-        .text              = ui.hex(0x000000, 255),
-        .text_muted        = ui.hex(0x585858, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x000000, 255),
-        .border_focus      = ui.hex(0x000080, 255),
-        .title_bg          = ui.hex(0x000080, 255),
-        .title_bg_inactive = ui.hex(0xFFFFFF, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0xDFDFDF, 255),
-        .scrollbar_thumb   = ui.hex(0xC0C0C0, 255),
-        .danger            = ui.hex(0x800000, 255),
-        .success           = ui.hex(0x008000, 255),
-        .warning           = ui.hex(0x808000, 255),
-        .shadow            = ui.rgba(0, 0, 0, 90),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 8.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 16.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 14.0,
-        .focus_ring        = 1.0,
+    return from_palette(themes.win31()) with {
+        border_focus = ui.hex(0x000080), title_bg_inactive = ui.hex(0xFFFFFF), scrollbar_bg = ui.hex(0xDFDFDF), scrollbar_thumb = ui.hex(0xC0C0C0),
+        shadow = ui.hex(0x000000, 90),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 8.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 16.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 1.0,
     };
 }
 
 // X11 Motif / CDE (1990s Unix workstation): slate grey, teal/crimson accents, thick 3D chisels
 ui.Theme motif() {
-    return ui.Theme{
-        .bg                = ui.hex(0xAEB2C3, 255),
-        .panel             = ui.hex(0xA4A8BA, 255),
-        .surface           = ui.hex(0xAEB2C3, 255),
-        .surface_hover     = ui.hex(0xBCC0D0, 255),
-        .surface_active    = ui.hex(0x9498AA, 255),
-        .accent            = ui.hex(0xB24D7A, 255),
-        .accent_hover      = ui.hex(0xC65F8C, 255),
-        .accent_active     = ui.hex(0x963C64, 255),
-        .text              = ui.hex(0x101218, 255),
-        .text_muted        = ui.hex(0x424656, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x525668, 255),
-        .border_focus      = ui.hex(0x1C1E28, 255),
-        .title_bg          = ui.hex(0x5F9EA0, 255),
-        .title_bg_inactive = ui.hex(0x8C90A2, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0x8D91A3, 255),
-        .scrollbar_thumb   = ui.hex(0xAEB2C3, 255),
-        .danger            = ui.hex(0xA83232, 255),
-        .success           = ui.hex(0x2E7D5E, 255),
-        .warning           = ui.hex(0xB8860B, 255),
-        .shadow            = ui.rgba(0, 0, 0, 90),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 2.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 28.0,
-        .title_height      = 26.0,
-        .scrollbar_size    = 16.0,
-        .slider_height     = 10.0,
-        .slider_knob       = 8.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.motif()) with {
+        border_focus = ui.hex(0x1C1E28), title_bg_inactive = ui.hex(0x8C90A2), scrollbar_bg = ui.hex(0x8D91A3), scrollbar_thumb = ui.hex(0xAEB2C3),
+        shadow = ui.hex(0x000000, 90),
+        radius = 0.0, window_radius = 0.0, border_width = 2.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 26.0, scrollbar_size = 16.0,
+        slider_height = 10.0, slider_knob = 8.0, checkbox_size = 16.0, focus_ring = 2.0,
     };
 }
 
 // Apple II (Green Phosphor CRT)
 ui.Theme apple2() {
-    return ui.Theme{
-        .bg                = ui.hex(0x071007, 255),
-        .panel             = ui.hex(0x0A160A, 255),
-        .surface           = ui.hex(0x071007, 255),
-        .surface_hover     = ui.hex(0x143214, 255),
-        .surface_active    = ui.hex(0x33FF33, 255),
-        .accent            = ui.hex(0x33FF33, 255),
-        .accent_hover      = ui.hex(0x66FF66, 255),
-        .accent_active     = ui.hex(0x1ECC1E, 255),
-        .text              = ui.hex(0x33FF33, 255),
-        .text_muted        = ui.hex(0x1F9E1F, 255),
-        .text_on_accent    = ui.hex(0x071007, 255),
-        .border            = ui.hex(0x33FF33, 255),
-        .border_focus      = ui.hex(0x99FF99, 255),
-        .title_bg          = ui.hex(0x33FF33, 255),
-        .title_bg_inactive = ui.hex(0x143814, 255),
-        .title_text        = ui.hex(0x071007, 255),
-        .scrollbar_bg      = ui.hex(0x0D200D, 255),
-        .scrollbar_thumb   = ui.hex(0x33FF33, 255),
-        .danger            = ui.hex(0x33FF33, 255),
-        .success           = ui.hex(0x33FF33, 255),
-        .warning           = ui.hex(0x33FF33, 255),
-        .shadow            = ui.rgba(0, 0, 0, 0),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 12.0,
-        .slider_height     = 10.0,
-        .slider_knob       = 6.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 1.0,
+    return from_palette(themes.apple2_green()) with {
+        bg = ui.hex(0x071007), panel = ui.hex(0x0A160A), surface = ui.hex(0x071007), surface_active = ui.hex(0x33FF33),
+        text_muted = ui.hex(0x1F9E1F), text_on_accent = ui.hex(0x071007), border_focus = ui.hex(0x99FF99), title_bg_inactive = ui.hex(0x143814),
+        title_text = ui.hex(0x071007), scrollbar_bg = ui.hex(0x0D200D), scrollbar_thumb = ui.hex(0x33FF33), danger = ui.hex(0x33FF33),
+        success = ui.hex(0x33FF33), shadow = ui.hex(0x000000, 0),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 12.0,
+        slider_height = 10.0, slider_knob = 6.0, checkbox_size = 16.0, focus_ring = 1.0,
     };
 }
 
 // Apple II / Monitor III (Amber Phosphor CRT)
 ui.Theme apple2_amber() {
-    return apple2() with {
-        bg                = ui.hex(0x120B04, 255),
-        panel             = ui.hex(0x1A1006, 255),
-        surface           = ui.hex(0x120B04, 255),
-        surface_hover     = ui.hex(0x38240A, 255),
-        surface_active    = ui.hex(0xFFB000, 255),
-        accent            = ui.hex(0xFFB000, 255),
-        accent_hover      = ui.hex(0xFFCC44, 255),
-        accent_active     = ui.hex(0xCC8800, 255),
-        text              = ui.hex(0xFFB000, 255),
-        text_muted        = ui.hex(0xA67000, 255),
-        text_on_accent    = ui.hex(0x120B04, 255),
-        border            = ui.hex(0xFFB000, 255),
-        border_focus      = ui.hex(0xFFE080, 255),
-        title_bg          = ui.hex(0xFFB000, 255),
-        title_bg_inactive = ui.hex(0x402A08, 255),
-        title_text        = ui.hex(0x120B04, 255),
-        scrollbar_bg      = ui.hex(0x241606, 255),
-        scrollbar_thumb   = ui.hex(0xFFB000, 255),
-        danger            = ui.hex(0xFFB000, 255),
-        success           = ui.hex(0xFFB000, 255),
-        warning           = ui.hex(0xFFB000, 255),
+    return from_palette(themes.amber()) with {
+        bg = ui.hex(0x120B04), panel = ui.hex(0x1A1006), surface = ui.hex(0x120B04), surface_active = ui.hex(0xFFB000),
+        text_muted = ui.hex(0xA67000), text_on_accent = ui.hex(0x120B04), border = ui.hex(0xFFB000), border_focus = ui.hex(0xFFE080),
+        title_bg_inactive = ui.hex(0x402A08), title_text = ui.hex(0x120B04), scrollbar_bg = ui.hex(0x241606), scrollbar_thumb = ui.hex(0xFFB000),
+        danger = ui.hex(0xFFB000), success = ui.hex(0xFFB000), shadow = ui.hex(0x000000, 0),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 12.0,
+        slider_height = 10.0, slider_knob = 6.0, checkbox_size = 16.0, focus_ring = 1.0,
     };
 }
 
 // Amiga Workbench 1.3 (1985): iconic 4-color blue / white / black / orange
 ui.Theme amiga() {
-    return ui.Theme{
-        .bg                = ui.hex(0x0055AA, 255),
-        .panel             = ui.hex(0x004890, 255),
-        .surface           = ui.hex(0x0055AA, 255),
-        .surface_hover     = ui.hex(0x0066CC, 255),
-        .surface_active    = ui.hex(0xFF8800, 255),
-        .accent            = ui.hex(0xFF8800, 255),
-        .accent_hover      = ui.hex(0xFFA033, 255),
-        .accent_active     = ui.hex(0xDD7000, 255),
-        .text              = ui.hex(0xFFFFFF, 255),
-        .text_muted        = ui.hex(0xB8D4F2, 255),
-        .text_on_accent    = ui.hex(0x000022, 255),
-        .border            = ui.hex(0xFFFFFF, 255),
-        .border_focus      = ui.hex(0xFF8800, 255),
-        .title_bg          = ui.hex(0xFFFFFF, 255),
-        .title_bg_inactive = ui.hex(0xD8E4F0, 255),
-        .title_text        = ui.hex(0x0055AA, 255),
-        .scrollbar_bg      = ui.hex(0x000022, 255),
-        .scrollbar_thumb   = ui.hex(0xFFFFFF, 255),
-        .danger            = ui.hex(0xFF8800, 255),
-        .success           = ui.hex(0xFFFFFF, 255),
-        .warning           = ui.hex(0xFF8800, 255),
-        .shadow            = ui.hex(0x000022, 255),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 2.0,
-        .padding           = 9.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 14.0,
-        .slider_height     = 10.0,
-        .slider_knob       = 8.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 2.0,
+    return from_palette(themes.amiga()) with {
+        surface_active = ui.hex(0xFF8800), border_focus = ui.hex(0xFF8800), title_bg_inactive = ui.hex(0xD8E4F0), scrollbar_bg = ui.hex(0x000022),
+        scrollbar_thumb = ui.hex(0xFFFFFF), shadow = ui.hex(0x000022),
+        radius = 0.0, window_radius = 0.0, border_width = 2.0, padding = 9.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 14.0,
+        slider_height = 10.0, slider_knob = 8.0, checkbox_size = 16.0, focus_ring = 2.0,
     };
 }
 
 // Borland DOS Turbo Vision (1990): blue/cyan TUI, emerald shadowed buttons, yellow highlights
 ui.Theme turbo_vision() {
-    return ui.Theme{
-        .bg                = ui.hex(0x00AAAA, 255),
-        .panel             = ui.hex(0x0000AA, 255),
-        .surface           = ui.hex(0x00AA00, 255),
-        .surface_hover     = ui.hex(0x00CC00, 255),
-        .surface_active    = ui.hex(0x008800, 255),
-        .accent            = ui.hex(0x00AA00, 255),
-        .accent_hover      = ui.hex(0x00CC00, 255),
-        .accent_active     = ui.hex(0x008800, 255),
-        .text              = ui.hex(0x000000, 255),
-        .text_muted        = ui.hex(0xFFFFFF, 255),
-        .text_on_accent    = ui.hex(0xFFFF55, 255),
-        .border            = ui.hex(0xFFFFFF, 255),
-        .border_focus      = ui.hex(0xFFFF55, 255),
-        .title_bg          = ui.hex(0x00AAAA, 255),
-        .title_bg_inactive = ui.hex(0x008080, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0x0000AA, 255),
-        .scrollbar_thumb   = ui.hex(0x00AAAA, 255),
-        .danger            = ui.hex(0xAA0000, 255),
-        .success           = ui.hex(0x00AA00, 255),
-        .warning           = ui.hex(0xFFFF55, 255),
-        .shadow            = ui.rgba(0, 0, 0, 190),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 10.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 14.0,
-        .slider_height     = 8.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 1.0,
+    return from_palette(themes.turbo_vision()) with {
+        // Its text is black, so the green can be brighter
+        bg = ui.hex(0x00AAAA), surface = ui.hex(0x00AA00), surface_hover = ui.hex(0x00CC00), surface_active = ui.hex(0x008800),
+        accent_hover = ui.hex(0x00CC00), text = ui.hex(0x000000), text_muted = ui.hex(0xFFFFFF), border_focus = ui.hex(0xFFFF55), title_bg_inactive = ui.hex(0x008080),
+        scrollbar_bg = ui.hex(0x0000AA), scrollbar_thumb = ui.hex(0x00AAAA), shadow = ui.hex(0x000000, 190),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 14.0,
+        slider_height = 8.0, slider_knob = 7.0, checkbox_size = 16.0, focus_ring = 1.0,
     };
 }
 
 // NeXTSTEP (1989): 4-shade monochrome grey with stark black titlebars (pairs with ClassicPainter)
 ui.Theme nextstep() {
-    return ui.Theme{
-        .bg                = ui.hex(0xAAAAAA, 255),
-        .panel             = ui.hex(0x9A9A9A, 255),
-        .surface           = ui.hex(0xBBBBBB, 255),
-        .surface_hover     = ui.hex(0xCCCCCC, 255),
-        .surface_active    = ui.hex(0xFFFFFF, 255),
-        .accent            = ui.hex(0x333333, 255),
-        .accent_hover      = ui.hex(0x444444, 255),
-        .accent_active     = ui.hex(0x000000, 255),
-        .text              = ui.hex(0x000000, 255),
-        .text_muted        = ui.hex(0x444444, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x555555, 255),
-        .border_focus      = ui.hex(0x000000, 255),
-        .title_bg          = ui.hex(0x000000, 255),
-        .title_bg_inactive = ui.hex(0x555555, 255),
-        .title_text        = ui.hex(0xFFFFFF, 255),
-        .scrollbar_bg      = ui.hex(0x777777, 255),
-        .scrollbar_thumb   = ui.hex(0xBBBBBB, 255),
-        .danger            = ui.hex(0x222222, 255),
-        .success           = ui.hex(0x333333, 255),
-        .warning           = ui.hex(0x555555, 255),
-        .shadow            = ui.rgba(0, 0, 0, 110),
-
-        .radius            = 0.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 9.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 15.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 15.0,
-        .focus_ring        = 1.0,
+    return from_palette(themes.nextstep()) with {
+        border_focus = ui.hex(0x000000), title_bg_inactive = ui.hex(0x555555), scrollbar_bg = ui.hex(0x777777), scrollbar_thumb = ui.hex(0xBBBBBB),
+        shadow = ui.hex(0x000000, 110),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 9.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 15.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 15.0, focus_ring = 1.0,
     };
 }
 
 // BeOS / Haiku (1995): crisp light grey with signature golden-yellow titlebars & accents
 ui.Theme beos() {
-    return ui.Theme{
-        .bg                = ui.hex(0xDDDDDD, 255),
-        .panel             = ui.hex(0xD4D4D4, 255),
-        .surface           = ui.hex(0xE8E8E8, 255),
-        .surface_hover     = ui.hex(0xF2F2F2, 255),
-        .surface_active    = ui.hex(0xCCCCCC, 255),
-        .accent            = ui.hex(0x336699, 255),
-        .accent_hover      = ui.hex(0x447BB2, 255),
-        .accent_active     = ui.hex(0x244C75, 255),
-        .text              = ui.hex(0x141414, 255),
-        .text_muted        = ui.hex(0x5A5A5A, 255),
-        .text_on_accent    = ui.hex(0xFFFFFF, 255),
-        .border            = ui.hex(0x888888, 255),
-        .border_focus      = ui.hex(0x336699, 255),
-        .title_bg          = ui.hex(0xFFCB00, 255),
-        .title_bg_inactive = ui.hex(0xE8D890, 255),
-        .title_text        = ui.hex(0x141414, 255),
-        .scrollbar_bg      = ui.hex(0xC4C4C4, 255),
-        .scrollbar_thumb   = ui.hex(0xE4E4E4, 255),
-        .danger            = ui.hex(0xC83232, 255),
-        .success           = ui.hex(0x2E8B57, 255),
-        .warning           = ui.hex(0xE0A000, 255),
-        .shadow            = ui.rgba(0, 0, 0, 75),
-
-        .radius            = 2.0,
-        .window_radius     = 0.0,
-        .border_width      = 1.0,
-        .padding           = 9.0,
-        .spacing           = 6.0,
-        .row_height        = 26.0,
-        .title_height      = 24.0,
-        .scrollbar_size    = 14.0,
-        .slider_height     = 6.0,
-        .slider_knob       = 7.0,
-        .checkbox_size     = 16.0,
-        .focus_ring        = 1.5,
+    return from_palette(themes.beos()) with {
+        border_focus = ui.hex(0x336699), title_bg_inactive = ui.hex(0xE8D890), scrollbar_bg = ui.hex(0xC4C4C4), scrollbar_thumb = ui.hex(0xE4E4E4),
+        shadow = ui.hex(0x000000, 75),
+        radius = 2.0, window_radius = 0.0, border_width = 1.0, padding = 9.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 14.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 16.0, focus_ring = 1.5,
     };
 }
 
 // Windows 95 (1995): grey with two-step bevels, and a navy title (pairs with win95_painter)
 ui.Theme win95() {
-    return win31() with {
-        surface_hover = ui.hex(0xCACACA), surface_active = ui.hex(0xB4B4B4),
-        border = ui.hex(0x808080), title_bg_inactive = ui.hex(0x808080),
-        accent_hover = ui.hex(0x1084D0), accent_active = ui.hex(0x000050),
-        success = ui.hex(0x007800), warning = ui.hex(0x808000), shadow = ui.rgba(0, 0, 0, 70),
-        title_height = 24.0, row_height = 25.0, checkbox_size = 14.0, slider_height = 5.0,
+    return from_palette(themes.win95()) with {
+        border_focus = ui.hex(0x000080), title_bg_inactive = ui.hex(0x808080), scrollbar_bg = ui.hex(0xDFDFDF), scrollbar_thumb = ui.hex(0xC0C0C0),
+        shadow = ui.hex(0x000000, 70),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 8.0,
+        spacing = 6.0, row_height = 25.0, title_height = 24.0, scrollbar_size = 16.0,
+        slider_height = 5.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 1.0,
     };
 }
 
 // Windows XP, Luna (2001): cream, bright blue, and a glow of orange (pairs with winxp_painter)
 ui.Theme winxp() {
-    return win31() with {
-        bg = ui.hex(0xECE9D8), panel = ui.hex(0xF4F3EC),
-        surface = ui.hex(0xEAE8DE), surface_hover = ui.hex(0xFFE7B0), surface_active = ui.hex(0xDCD9CB),
-        accent = ui.hex(0x316AC5), accent_hover = ui.hex(0x2A5CAE), accent_active = ui.hex(0x1D4488),
-        text_muted = ui.hex(0x6B6959), border = ui.hex(0x003C74), border_focus = ui.hex(0x316AC5),
-        title_bg = ui.hex(0x0A55E0), title_bg_inactive = ui.hex(0x7A96DF),
-        scrollbar_bg = ui.hex(0xF3F2EA), danger = ui.hex(0xC42B1C), success = ui.hex(0x2A7F2A), warning = ui.hex(0x9A6A00),
-        radius = 3.0, window_radius = 8.0, title_height = 30.0, slider_height = 5.0,
+    return from_palette(themes.winxp()) with {
+        border_focus = ui.hex(0x316AC5), title_bg_inactive = ui.hex(0x7A96DF), scrollbar_bg = ui.hex(0xF3F2EA), scrollbar_thumb = ui.hex(0xC0C0C0),
+        shadow = ui.hex(0x000000, 90),
+        radius = 3.0, window_radius = 8.0, border_width = 1.0, padding = 8.0,
+        spacing = 6.0, row_height = 26.0, title_height = 30.0, scrollbar_size = 16.0,
+        slider_height = 5.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 1.0,
     };
 }
 
 // Mac OS X, Aqua (2001): pinstripes and drops of blue gel (pairs with aqua_painter)
 ui.Theme aqua() {
-    return ui.default_theme() with {
-        bg = ui.hex(0xF2F2F2), panel = ui.hex(0xEAEAEA),
-        surface = ui.hex(0xE6E6E6), surface_hover = ui.hex(0xDCE6F2), surface_active = ui.hex(0x9CBCE8),
-        accent = ui.hex(0x3278D2), accent_hover = ui.hex(0x2A6CC2), accent_active = ui.hex(0x1D4E96),
-        text = ui.hex(0x000000), text_muted = ui.hex(0x666666), text_on_accent = ui.hex(0xFFFFFF),
-        border = ui.hex(0x8C8C8C), border_focus = ui.hex(0x5A9BEF),
-        title_bg = ui.hex(0xD6D6D6), title_bg_inactive = ui.hex(0xEEEEEE), title_text = ui.hex(0x000000),
-        scrollbar_bg = ui.hex(0xDADADA, 255), scrollbar_thumb = ui.hex(0x3D8CF0, 255),
-        danger = ui.hex(0xCC3028), success = ui.hex(0x2C8A3A), warning = ui.hex(0xA66A00), shadow = ui.rgba(0, 0, 0, 90),
-        radius = 13.0, window_radius = 8.0, scrollbar_size = 14.0,
+    return from_palette(themes.aqua()) with {
+        border_focus = ui.hex(0x5A9BEF), title_bg_inactive = ui.hex(0xEEEEEE), scrollbar_bg = ui.hex(0xDADADA), scrollbar_thumb = ui.hex(0x3D8CF0),
+        shadow = ui.hex(0x000000, 90),
+        radius = 13.0, window_radius = 8.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 30.0, scrollbar_size = 14.0,
+        slider_height = 6.0, slider_knob = 8.0, checkbox_size = 18.0, focus_ring = 2.0,
     };
 }
 
 // Atari ST, GEM (1985): black on white, for a bright green desktop (pairs with gem_painter)
 ui.Theme gem() {
-    return mac_classic() with {
-        surface_hover = ui.hex(0xD8D8D8), accent_hover = ui.hex(0x444444), text_muted = ui.hex(0x6A6A6A),
-        danger = ui.hex(0xC00000), success = ui.hex(0x007800), warning = ui.hex(0x806000),
-        radius = 0.0, title_height = 24.0, shadow = ui.rgba(0, 0, 0, 0),
+    return from_palette(themes.gem()) with {
+        surface_active = ui.hex(0x000000), border_focus = ui.hex(0x000000), title_bg_inactive = ui.hex(0xFFFFFF), scrollbar_bg = ui.hex(0xDDDDDD),
+        scrollbar_thumb = ui.hex(0xFFFFFF), shadow = ui.hex(0x000000, 0),
+        radius = 0.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 15.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 2.0,
     };
 }
 
 // Mac OS 8 and 9, Platinum (1997): light grey, bevels, ridges in the title (pairs with platinum_painter)
 ui.Theme platinum() {
-    return mac_classic() with {
-        bg = ui.hex(0xDDDDDD), panel = ui.hex(0xE4E4E4),
-        surface = ui.hex(0xDDDDDD), surface_hover = ui.hex(0xE9E9F6), surface_active = ui.hex(0x666666),
-        accent = ui.hex(0x5C5CB8), accent_hover = ui.hex(0x4C4CA6), accent_active = ui.hex(0x333380),
-        border = ui.hex(0x555555), border_focus = ui.hex(0x7C7CD0),
-        title_bg = ui.hex(0xCCCCCC), title_bg_inactive = ui.hex(0xDDDDDD), scrollbar_bg = ui.hex(0xB8B8B8),
-        danger = ui.hex(0xB02020), success = ui.hex(0x207A30), warning = ui.hex(0x8A5A00), shadow = ui.rgba(0, 0, 0, 70),
-        radius = 4.0,
+    return from_palette(themes.platinum()) with {
+        surface_active = ui.hex(0x666666), border_focus = ui.hex(0x7C7CD0), title_bg_inactive = ui.hex(0xDDDDDD), scrollbar_bg = ui.hex(0xB8B8B8),
+        scrollbar_thumb = ui.hex(0xFFFFFF), shadow = ui.hex(0x000000, 70),
+        radius = 4.0, window_radius = 0.0, border_width = 1.0, padding = 10.0,
+        spacing = 6.0, row_height = 26.0, title_height = 24.0, scrollbar_size = 15.0,
+        slider_height = 6.0, slider_knob = 7.0, checkbox_size = 14.0, focus_ring = 2.0,
     };
 }
 
 // CDE on Solaris (1993): grey-blue windows, a crimson title (pairs with motif_painter)
 ui.Theme cde() {
-    return motif() with {
-        bg = ui.hex(0xAEB2C3), panel = ui.hex(0x9FA6B9), surface = ui.hex(0xAEB2C3),
-        surface_hover = ui.hex(0xBEC2D1), surface_active = ui.hex(0x959AAE),
-        accent = ui.hex(0x4A6B7C), accent_hover = ui.hex(0x3F5D6C), accent_active = ui.hex(0x2E4552),
-        title_bg = ui.hex(0xA0446C), title_bg_inactive = ui.hex(0x7C8399),
+    return from_palette(themes.cde()) with {
+        border_focus = ui.hex(0x1C1E28), title_bg_inactive = ui.hex(0x7C8399), scrollbar_bg = ui.hex(0x8D91A3), scrollbar_thumb = ui.hex(0xAEB2C3),
+        shadow = ui.hex(0x000000, 90),
+        radius = 0.0, window_radius = 0.0, border_width = 2.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 26.0, scrollbar_size = 16.0,
+        slider_height = 10.0, slider_knob = 8.0, checkbox_size = 16.0, focus_ring = 2.0,
     };
 }
 
 // For people who don't see well: all text has a contrast of 7 to 1 or more, and
 // the focus a thick ring (pairs with classic_painter and modern_painter)
 ui.Theme contrast_dark() {
-    return ui.default_theme() with {
-        bg = ui.hex(0x000000), panel = ui.hex(0x000000),
-        surface = ui.hex(0x1A1A1A), surface_hover = ui.hex(0x003C8C), surface_active = ui.hex(0x4A4A4A),
-        accent = ui.hex(0xFFFF00), accent_hover = ui.hex(0xFFFFFF), accent_active = ui.hex(0xFFC000),
-        text = ui.hex(0xFFFFFF), text_muted = ui.hex(0xD0D0D0), text_on_accent = ui.hex(0x000000),
-        border = ui.hex(0xFFFFFF), border_focus = ui.hex(0x00FFFF),
-        title_bg = ui.hex(0x003C8C), title_bg_inactive = ui.hex(0x202020), title_text = ui.hex(0xFFFFFF),
-        scrollbar_bg = ui.hex(0x202020), scrollbar_thumb = ui.hex(0xFFFFFF),
-        danger = ui.hex(0xFF8080), success = ui.hex(0x00FF00), warning = ui.hex(0xFFD000),
-        border_width = 2.0, focus_ring = 4.0,
+    return from_palette(themes.contrast_dark()) with {
+        border_focus = ui.hex(0x00FFFF), title_bg = ui.hex(0x003C8C), title_bg_inactive = ui.hex(0x202020), title_text = ui.hex(0xFFFFFF),
+        scrollbar_bg = ui.hex(0x202020), scrollbar_thumb = ui.hex(0xFFFFFF), shadow = ui.hex(0x000000, 110),
+        radius = 6.0, window_radius = 8.0, border_width = 2.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 30.0, scrollbar_size = 10.0,
+        slider_height = 6.0, slider_knob = 8.0, checkbox_size = 18.0, focus_ring = 4.0,
     };
 }
 
 ui.Theme contrast_light() {
-    return contrast_dark() with {
-        bg = ui.hex(0xFFFFFF), panel = ui.hex(0xFFFFFF),
-        surface = ui.hex(0xFFFFFF), surface_hover = ui.hex(0xD6E4FF), surface_active = ui.hex(0xBBBBBB),
-        accent = ui.hex(0x0000B0), accent_hover = ui.hex(0x0000FF), accent_active = ui.hex(0x000050),
-        text = ui.hex(0x000000), text_muted = ui.hex(0x333333), text_on_accent = ui.hex(0xFFFFFF),
-        border = ui.hex(0x000000), border_focus = ui.hex(0x0000B0),
-        title_bg = ui.hex(0x000000), title_bg_inactive = ui.hex(0x444444),
-        scrollbar_bg = ui.hex(0xE0E0E0), scrollbar_thumb = ui.hex(0x000000),
-        danger = ui.hex(0xA00000), success = ui.hex(0x005A00), warning = ui.hex(0x5C3600),
+    return from_palette(themes.contrast_light()) with {
+        border_focus = ui.hex(0x0000B0), title_bg_inactive = ui.hex(0x444444), scrollbar_bg = ui.hex(0xE0E0E0), scrollbar_thumb = ui.hex(0x000000),
+        shadow = ui.hex(0x000000, 110),
+        radius = 6.0, window_radius = 8.0, border_width = 2.0, padding = 10.0,
+        spacing = 6.0, row_height = 28.0, title_height = 30.0, scrollbar_size = 10.0,
+        slider_height = 6.0, slider_knob = 8.0, checkbox_size = 18.0, focus_ring = 4.0,
     };
 }
 

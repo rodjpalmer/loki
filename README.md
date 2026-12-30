@@ -65,7 +65,7 @@ loki/               the package (import it from your game)
   asm/            loki:asm, x86-64 assembler, W^X JIT runner, and ELF64/PE64 emitter (package loki_asm)
   audio/          loki:audio, dynamic music handler & synthesizer: analog, FM, wavetables, strings, winds, percussion, motors, weather, voices, grains (package loki_audio)
   csg/            loki:csg, solids that are cut, joined and collided with, and TrenchBroom maps (package loki_csg)
-  ui/             loki:ui, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
+  ui/             loki:ui, loki:themes, loki:ui_themes, loki:ui_sdl — pluggable widget library, draw plugins & 2D/3D/GPU renderers (package loki_ui)
   fs/             loki:fs, files and folders behind interfaces, and loki:app (package loki_fs)
   mount.odin      assets and state, the two folders of a program
   net/            loki:net (TCP, TLS), loki:http, loki:nats, loki:redis, loki:mqtt (package loki_net)
@@ -1359,6 +1359,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |
 | [`loki:ui`, `loki:ui_themes`](doc/API/media/ui.md) | windows, buttons, sliders, tabs and text fields, with themes and replaceable drawing |
+| [`loki:themes`](doc/API/media/themes.md) | the colours of 52 themes, for a terminal and for a window |
 
 `loki:ui_sdl` draws `loki:ui` with SDL3: in 2D, over 3D, or on a surface inside a 3D scene.
 

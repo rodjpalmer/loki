@@ -1,0 +1,727 @@
+// loki:themes - the colours of the themes of std:tui and loki:ui, for anything else
+// that wants them: a game, a report, a drawing program. No drawing in here.
+//
+//     import "loki:themes";
+//     themes.Palette p = try themes.by_name("Gruvbox Dark");
+//     tui.Theme in_terminal = tui.from_palette(p);
+//     ui.Theme in_window = ui_themes.from_palette(p);
+
+enum Kind { Modern, Classic, Contrast }
+enum Border { Single, Double, Rounded, Heavy }
+
+// All colours are 0xRRGGBB
+struct Palette {
+    string id;            // the name of its function: "gruvbox_dark"
+    string name;          // to show: "Gruvbox Dark"
+    Kind kind;
+    Border border_style;
+    bool shadow;          // windows and boxes have one
+
+    int bg;               // the screen behind it all. In a few classics fg can't be read on it
+    int panel;            // boxes and groups on it
+    int fg;               // text, on panel and surface
+    int muted;            // text that matters less
+    int border;
+    int title_bg;
+    int title_fg;
+    int highlight;        // text that matters more
+    int success;
+    int warning;
+    int danger;
+    int surface;          // buttons and fields,
+    int surface_hover;    //   under the pointer,
+    int surface_active;   //   and pressed,
+    int pressed_fg;       //   with this text on them
+    int accent;           // the main button, what is chosen, a full bar,
+    int accent_fg;        //   with this text on them
+    int accent_hover;
+    int accent_active;
+
+    bool dark() { return luminance(bg) < luminance(fg); }
+}
+
+struct Rgb { int r, g, b; }
+
+// 0 to 255 each, for functions that take three numbers
+Rgb rgb(int color) { return Rgb{ .r = (color >> 16) & 255, .g = (color >> 8) & 255, .b = color & 255 }; }
+
+// From a (0.0) to b (1.0)
+int mix(int a, int b, float t) {
+    Rgb x = rgb(a);
+    Rgb y = rgb(b);
+    float k = clamp(t, 0.0, 1.0);
+    int r = int(round(lerp(float(x.r), float(y.r), k)));
+    int g = int(round(lerp(float(x.g), float(y.g), k)));
+    int c = int(round(lerp(float(x.b), float(y.b), k)));
+    return (r << 16) | (g << 8) | c;
+}
+
+float _light(int part) {
+    float x = float(part) / 255.0;
+    return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
+}
+
+// How bright a colour is to the eye: 0.0 black, 1.0 white
+float luminance(int color) {
+    Rgb c = rgb(color);
+    return 0.2126 * _light(c.r) + 0.7152 * _light(c.g) + 0.0722 * _light(c.b);
+}
+
+// How well one can be read on the other: 1.0 not at all, 4.5 well, 21.0 black on white
+float contrast(int a, int b) {
+    float x = luminance(a);
+    float y = luminance(b);
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05);
+}
+
+// Black or white, whichever can be read on this colour
+int text_on(int color) { return contrast(color, 0xFFFFFF) >= contrast(color, 0x000000) ? 0xFFFFFF : 0x000000; }
+
+// --- Modern ---
+
+// Gruvbox Dark (modern, warm, eye-friendly retro-groove palette)
+Palette gruvbox_dark() {
+    return Palette{
+        .id = "gruvbox_dark", .name = "Gruvbox Dark", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x282828, .panel = 0x32302F, .fg = 0xEBDBB2, .muted = 0xA89984, .border = 0x665C54,
+        .title_bg = 0xFABD2F, .title_fg = 0x282828, .highlight = 0xFABD2F, .success = 0xB8BB26, .warning = 0xFABD2F, .danger = 0xFB4934,
+        .surface = 0x3C3836, .surface_hover = 0x504945, .surface_active = 0x1D2021, .pressed_fg = 0xEBDBB2,
+        .accent = 0xFE8019, .accent_fg = 0x282828, .accent_hover = 0xFF9A45, .accent_active = 0xD65D0E,
+    };
+}
+
+// Gruvbox Light (warm paper background, low eye strain in daylight)
+Palette gruvbox_light() {
+    return Palette{
+        .id = "gruvbox_light", .name = "Gruvbox Light", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0xFBF1C7, .panel = 0xF2E5BC, .fg = 0x3C3836, .muted = 0x7C6F64, .border = 0xB57614,
+        .title_bg = 0xD65D0E, .title_fg = 0xFBF1C7, .highlight = 0xB57614, .success = 0x79740E, .warning = 0xB57614, .danger = 0xCC241D,
+        .surface = 0xEBDBB2, .surface_hover = 0xD5C4A1, .surface_active = 0xBDAE93, .pressed_fg = 0x3C3836,
+        .accent = 0xD65D0E, .accent_fg = 0xFBF1C7, .accent_hover = 0xC04F08, .accent_active = 0xAF3A03,
+    };
+}
+
+// Everforest Dark (soft forest-slate, engineered for minimal eye strain)
+Palette everforest_dark() {
+    return Palette{
+        .id = "everforest_dark", .name = "Everforest Dark", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x2D353B, .panel = 0x343F44, .fg = 0xD3C6AA, .muted = 0x859289, .border = 0x56635F,
+        .title_bg = 0xA7C080, .title_fg = 0x2D353B, .highlight = 0xDBBC7F, .success = 0xA7C080, .warning = 0xDBBC7F, .danger = 0xE67E80,
+        .surface = 0x3D484D, .surface_hover = 0x475258, .surface_active = 0x232A2E, .pressed_fg = 0xD3C6AA,
+        .accent = 0xA7C080, .accent_fg = 0x2D353B, .accent_hover = 0xBFD69B, .accent_active = 0x83A05F,
+    };
+}
+
+// Nord (calm arctic blue-grey & frost cyan)
+Palette nord() {
+    return Palette{
+        .id = "nord", .name = "Nord", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x2E3440, .panel = 0x3B4252, .fg = 0xECEFF4, .muted = 0x81A1C1, .border = 0x4C566A,
+        .title_bg = 0x88C0D0, .title_fg = 0x2E3440, .highlight = 0xEBCB8B, .success = 0xA3BE8C, .warning = 0xEBCB8B, .danger = 0xBF616A,
+        .surface = 0x434C5E, .surface_hover = 0x4C566A, .surface_active = 0x353C4A, .pressed_fg = 0xECEFF4,
+        .accent = 0x88C0D0, .accent_fg = 0x2E3440, .accent_hover = 0x8FBCBB, .accent_active = 0x5E81AC,
+    };
+}
+
+// Catppuccin Mocha (cozy charcoal with warm pastel accents)
+Palette catppuccin_mocha() {
+    return Palette{
+        .id = "catppuccin_mocha", .name = "Catppuccin Mocha", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x1E1E2E, .panel = 0x262638, .fg = 0xCDD6F4, .muted = 0x9399B2, .border = 0x585B70,
+        .title_bg = 0xCBA6F7, .title_fg = 0x1E1E2E, .highlight = 0xF9E2AF, .success = 0xA6E3A1, .warning = 0xFAB387, .danger = 0xF38BA8,
+        .surface = 0x313244, .surface_hover = 0x45475A, .surface_active = 0x181825, .pressed_fg = 0xCDD6F4,
+        .accent = 0x89B4FA, .accent_fg = 0x1E1E2E, .accent_hover = 0xB4BEFE, .accent_active = 0x74C7EC,
+    };
+}
+
+// Catppuccin Latte (soft light cream with gentle pastel accents)
+Palette catppuccin_latte() {
+    return Palette{
+        .id = "catppuccin_latte", .name = "Catppuccin Latte", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0xEFF1F5, .panel = 0xE6E9EF, .fg = 0x4C4F69, .muted = 0x6C6F85, .border = 0x9CA0B0,
+        .title_bg = 0x8839EF, .title_fg = 0xEFF1F5, .highlight = 0xDF8E1D, .success = 0x40A02B, .warning = 0xFE640B, .danger = 0xD20F39,
+        .surface = 0xCCD0DA, .surface_hover = 0xBCC0CC, .surface_active = 0xACB0BE, .pressed_fg = 0x4C4F69,
+        .accent = 0x1E66F5, .accent_fg = 0xEFF1F5, .accent_hover = 0x1756D6, .accent_active = 0x1147B5,
+    };
+}
+
+// Solarized Dark (Ethan Schoonover's calibrated deep teal-slate)
+Palette solarized_dark() {
+    return Palette{
+        .id = "solarized_dark", .name = "Solarized Dark", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x002B36, .panel = 0x073642, .fg = 0x839496, .muted = 0x586E75, .border = 0x586E75,
+        .title_bg = 0x268BD2, .title_fg = 0x002B36, .highlight = 0xB58900, .success = 0x859900, .warning = 0xCB4B16, .danger = 0xDC322F,
+        .surface = 0x073642, .surface_hover = 0x0B404E, .surface_active = 0x002B36, .pressed_fg = 0x839496,
+        .accent = 0x2AA198, .accent_fg = 0x002B36, .accent_hover = 0x35B8AE, .accent_active = 0x1F857D,
+    };
+}
+
+// Solarized Light (calibrated warm parchment)
+Palette solarized_light() {
+    return Palette{
+        .id = "solarized_light", .name = "Solarized Light", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0xFDF6E3, .panel = 0xEEE8D5, .fg = 0x657B83, .muted = 0x93A1A1, .border = 0x93A1A1,
+        .title_bg = 0x268BD2, .title_fg = 0xFDF6E3, .highlight = 0xB58900, .success = 0x859900, .warning = 0xCB4B16, .danger = 0xDC322F,
+        .surface = 0xFDF6E3, .surface_hover = 0xF7F1DE, .surface_active = 0xE4DDC8, .pressed_fg = 0x657B83,
+        .accent = 0x2AA198, .accent_fg = 0xFDF6E3, .accent_hover = 0x238C84, .accent_active = 0x1C746D,
+    };
+}
+
+// Tokyo Night (deep indigo with crisp soft blue, violet & cyan)
+Palette tokyo_night() {
+    return Palette{
+        .id = "tokyo_night", .name = "Tokyo Night", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x1A1B26, .panel = 0x24283B, .fg = 0xC0CAF5, .muted = 0x565F89, .border = 0x414868,
+        .title_bg = 0x7AA2F7, .title_fg = 0x1A1B26, .highlight = 0xE0AF68, .success = 0x9ECE6A, .warning = 0xE0AF68, .danger = 0xF7768E,
+        .surface = 0x292E42, .surface_hover = 0x3B4261, .surface_active = 0x1A1B26, .pressed_fg = 0xC0CAF5,
+        .accent = 0xBB9AF7, .accent_fg = 0x1A1B26, .accent_hover = 0xCDB4FA, .accent_active = 0x9D7CD8,
+    };
+}
+
+// Kanagawa (warm Japanese ink-wash / Ukiyo-e palette)
+Palette kanagawa() {
+    return Palette{
+        .id = "kanagawa", .name = "Kanagawa", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x1F1F28, .panel = 0x2A2A37, .fg = 0xDCD7BA, .muted = 0x727169, .border = 0x54546D,
+        .title_bg = 0x7E9CD8, .title_fg = 0x1F1F28, .highlight = 0xE6C384, .success = 0x98BB6C, .warning = 0xFFA066, .danger = 0xE82424,
+        .surface = 0x363646, .surface_hover = 0x45455C, .surface_active = 0x16161D, .pressed_fg = 0xDCD7BA,
+        .accent = 0x957FB8, .accent_fg = 0x1F1F28, .accent_hover = 0xAD9BCB, .accent_active = 0x7E69A1,
+    };
+}
+
+// Dracula (dark purple-slate with vibrant pink, purple, cyan & green)
+Palette dracula() {
+    return Palette{
+        .id = "dracula", .name = "Dracula", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x282A36, .panel = 0x303341, .fg = 0xF8F8F2, .muted = 0x6272A4, .border = 0x6272A4,
+        .title_bg = 0xBD93F9, .title_fg = 0x282A36, .highlight = 0xF1FA8C, .success = 0x50FA7B, .warning = 0xFFB86C, .danger = 0xFF5555,
+        .surface = 0x383A4C, .surface_hover = 0x44475A, .surface_active = 0x21222C, .pressed_fg = 0xF8F8F2,
+        .accent = 0xFF79C6, .accent_fg = 0x282A36, .accent_hover = 0xFF92DF, .accent_active = 0xE05FAA,
+    };
+}
+
+// Monokai (warm dark charcoal with punchy magenta, yellow, green & orange)
+Palette monokai() {
+    return Palette{
+        .id = "monokai", .name = "Monokai", .kind = Kind.Modern, .border_style = Border.Single, .shadow = false,
+        .bg = 0x272822, .panel = 0x30312A, .fg = 0xF8F8F2, .muted = 0x75715E, .border = 0x75715E,
+        .title_bg = 0xA6E22E, .title_fg = 0x272822, .highlight = 0xE6DB74, .success = 0xA6E22E, .warning = 0xFD971F, .danger = 0xF92672,
+        .surface = 0x3E3D32, .surface_hover = 0x49483E, .surface_active = 0x1E1F1A, .pressed_fg = 0xF8F8F2,
+        .accent = 0xF92672, .accent_fg = 0xF8F8F2, .accent_hover = 0xE11F65, .accent_active = 0xC2185B,
+    };
+}
+
+// One Dark (balanced neutral charcoal with clean syntax primaries)
+Palette one_dark() {
+    return Palette{
+        .id = "one_dark", .name = "One Dark", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x282C34, .panel = 0x2F343F, .fg = 0xABB2BF, .muted = 0x5C6370, .border = 0x4B5263,
+        .title_bg = 0x61AFEF, .title_fg = 0x282C34, .highlight = 0xE5C07B, .success = 0x98C379, .warning = 0xE5C07B, .danger = 0xE06C75,
+        .surface = 0x3A3F4B, .surface_hover = 0x454B58, .surface_active = 0x21252B, .pressed_fg = 0xABB2BF,
+        .accent = 0xC678DD, .accent_fg = 0x282C34, .accent_hover = 0xD38FE8, .accent_active = 0xA95FC0,
+    };
+}
+
+// Rosé Pine (muted twilight with dusty rose, gold & foam accents)
+Palette rose_pine() {
+    return Palette{
+        .id = "rose_pine", .name = "Rose Pine", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x191724, .panel = 0x1F1D2E, .fg = 0xE0DEF4, .muted = 0x6E6A86, .border = 0x403D52,
+        .title_bg = 0xEBBCBA, .title_fg = 0x191724, .highlight = 0xF6C177, .success = 0x9CCFD8, .warning = 0xF6C177, .danger = 0xEB6F92,
+        .surface = 0x26233A, .surface_hover = 0x403D52, .surface_active = 0x14121F, .pressed_fg = 0xE0DEF4,
+        .accent = 0xC4A7E7, .accent_fg = 0x191724, .accent_hover = 0xD6C0EF, .accent_active = 0xA88BCB,
+    };
+}
+
+// High-Contrast E-Ink / Monochrome Light (crisp black on warm paper for sunlight & e-ink)
+Palette eink_light() {
+    return Palette{
+        .id = "eink_light", .name = "E-Ink Monochrome", .kind = Kind.Modern, .border_style = Border.Single, .shadow = false,
+        .bg = 0xF5F5F0, .panel = 0xFFFFFF, .fg = 0x111111, .muted = 0x666666, .border = 0x111111,
+        .title_bg = 0x111111, .title_fg = 0xFFFFFF, .highlight = 0x000000, .success = 0x222222, .warning = 0x444444, .danger = 0x000000,
+        .surface = 0xFFFFFF, .surface_hover = 0xE0E0DC, .surface_active = 0xBEBEBA, .pressed_fg = 0x111111,
+        .accent = 0x111111, .accent_fg = 0xFFFFFF, .accent_hover = 0x444444, .accent_active = 0x000000,
+    };
+}
+
+// GNOME's Adwaita, dark
+Palette adwaita_dark() {
+    return Palette{
+        .id = "adwaita_dark", .name = "Adwaita Dark", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = true,
+        .bg = 0x242424, .panel = 0x2D2D2D, .fg = 0xFFFFFF, .muted = 0xA6A6A6, .border = 0x4A4A4A,
+        .title_bg = 0x303030, .title_fg = 0xFFFFFF, .highlight = 0x78AEED, .success = 0x2EC27E, .warning = 0xE5A50A, .danger = 0xE01B24,
+        .surface = 0x383838, .surface_hover = 0x454545, .surface_active = 0x2E2E2E, .pressed_fg = 0xFFFFFF,
+        .accent = 0x3584E4, .accent_fg = 0xFFFFFF, .accent_hover = 0x4D94EB, .accent_active = 0x1C71D8,
+    };
+}
+
+// GNOME's Adwaita, light
+Palette adwaita_light() {
+    return Palette{
+        .id = "adwaita_light", .name = "Adwaita Light", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = true,
+        .bg = 0xFAFAFA, .panel = 0xF0F0F0, .fg = 0x242424, .muted = 0x6B6B72, .border = 0xC8C8CE,
+        .title_bg = 0xEBEBEC, .title_fg = 0x242424, .highlight = 0x1A5FB4, .success = 0x26A269, .warning = 0xC64600, .danger = 0xC01C28,
+        .surface = 0xE4E4E6, .surface_hover = 0xD8D8DC, .surface_active = 0xC9C9CF, .pressed_fg = 0x242424,
+        .accent = 0x3584E4, .accent_fg = 0xFFFFFF, .accent_hover = 0x1C71D8, .accent_active = 0x1A5FB4,
+    };
+}
+
+// A head-up display: cyan on dark glass. ui_themes.hud() has it see-through
+Palette hud() {
+    return Palette{
+        .id = "hud", .name = "Glass HUD", .kind = Kind.Modern, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0x0C121C, .panel = 0x121A28, .fg = 0xE8F6FF, .muted = 0x7EA4BE, .border = 0x006A80,
+        .title_bg = 0x06303F, .title_fg = 0xA6F2FF, .highlight = 0xA6F2FF, .success = 0x00E59B, .warning = 0xFFB703, .danger = 0xFF4D6D,
+        .surface = 0x1A2638, .surface_hover = 0x263A56, .surface_active = 0x142030, .pressed_fg = 0xE8F6FF,
+        .accent = 0x00D4FF, .accent_fg = 0x061622, .accent_hover = 0x5CE5FF, .accent_active = 0x009EC2,
+    };
+}
+
+// --- Classic ---
+
+// Classic Linux VGA Virtual Console (tty1: black bg, silver fg, standard ANSI colors)
+Palette linux_classic() {
+    return Palette{
+        .id = "linux_classic", .name = "Linux Classic (TTY)", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xAAAAAA, .muted = 0x555555, .border = 0xAAAAAA,
+        .title_bg = 0x0000AA, .title_fg = 0xFFFFFF, .highlight = 0xFFFFFF, .success = 0x55FF55, .warning = 0xFFFF55, .danger = 0xFF5555,
+        .surface = 0x000000, .surface_hover = 0x0000AA, .surface_active = 0x555555, .pressed_fg = 0xAAAAAA,
+        .accent = 0x00AAAA, .accent_fg = 0x000000, .accent_hover = 0x55FFFF, .accent_active = 0xAAAAAA,
+    };
+}
+
+// Apple II Green Phosphor CRT (P31 phosphor)
+Palette apple2_green() {
+    return Palette{
+        .id = "apple2_green", .name = "Apple II Green", .kind = Kind.Classic, .border_style = Border.Double, .shadow = false,
+        .bg = 0x050E05, .panel = 0x071407, .fg = 0x33FF33, .muted = 0x1B8F1B, .border = 0x33FF33,
+        .title_bg = 0x33FF33, .title_fg = 0x050E05, .highlight = 0x99FF99, .success = 0x66FF66, .warning = 0x33FF33, .danger = 0x99FF99,
+        .surface = 0x0C200C, .surface_hover = 0x143214, .surface_active = 0x1E4D1E, .pressed_fg = 0x33FF33,
+        .accent = 0x33FF33, .accent_fg = 0x050E05, .accent_hover = 0x66FF66, .accent_active = 0x1ECC1E,
+    };
+}
+
+// Classic Gas-Plasma Display (Compaq Portable III / Toshiba T3100 orange-red neon)
+Palette plasma() {
+    return Palette{
+        .id = "plasma", .name = "Gas Plasma", .kind = Kind.Classic, .border_style = Border.Double, .shadow = false,
+        .bg = 0x140400, .panel = 0x1D0700, .fg = 0xFF661A, .muted = 0x9E380B, .border = 0xFF5500,
+        .title_bg = 0xFF661A, .title_fg = 0x140400, .highlight = 0xFFAA44, .success = 0xFF8833, .warning = 0xFFAA44, .danger = 0xFF3300,
+        .surface = 0x2A0A00, .surface_hover = 0x3D1000, .surface_active = 0x521600, .pressed_fg = 0xFF661A,
+        .accent = 0xFF5500, .accent_fg = 0x140400, .accent_hover = 0xFF7733, .accent_active = 0xCC4400,
+    };
+}
+
+// Amber Phosphor Terminal (DEC VT220 / Monitor III P3 phosphor)
+Palette amber() {
+    return Palette{
+        .id = "amber", .name = "Amber VT220", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x120A02, .panel = 0x1A0F04, .fg = 0xFFB000, .muted = 0x996600, .border = 0xE09800,
+        .title_bg = 0xFFB000, .title_fg = 0x120A02, .highlight = 0xFFE080, .success = 0xFFCC44, .warning = 0xFFB000, .danger = 0xFF7700,
+        .surface = 0x261606, .surface_hover = 0x38240A, .surface_active = 0x4D3310, .pressed_fg = 0xFFB000,
+        .accent = 0xFFB000, .accent_fg = 0x120A02, .accent_hover = 0xFFCC44, .accent_active = 0xCC8800,
+    };
+}
+
+// VT100 / Sun Paper-White (P4 phosphor: crisp warm white on deep black)
+Palette vt100_white() {
+    return Palette{
+        .id = "vt100_white", .name = "VT100 Paper-White", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x080808, .panel = 0x0E0E0E, .fg = 0xE8E8E0, .muted = 0x888880, .border = 0xD0D0C8,
+        .title_bg = 0xE8E8E0, .title_fg = 0x080808, .highlight = 0xFFFFFF, .success = 0xE8E8E0, .warning = 0xD0D0C8, .danger = 0xFFFFFF,
+        .surface = 0x181818, .surface_hover = 0x2A2A28, .surface_active = 0x3C3C38, .pressed_fg = 0xE8E8E0,
+        .accent = 0xE8E8E0, .accent_fg = 0x080808, .accent_hover = 0xFFFFFF, .accent_active = 0xB0B0A8,
+    };
+}
+
+// Classic DOS White-on-Blue (MS-DOS Edit / QBasic / BIOS Setup)
+Palette dos_blue() {
+    return Palette{
+        .id = "dos_blue", .name = "DOS White-on-Blue", .kind = Kind.Classic, .border_style = Border.Double, .shadow = true,
+        .bg = 0x0000AA, .panel = 0x0000AA, .fg = 0xFFFFFF, .muted = 0xAAAAAA, .border = 0xFFFFFF,
+        .title_bg = 0xFFFFFF, .title_fg = 0x0000AA, .highlight = 0xFFFF55, .success = 0x55FF55, .warning = 0xFFFF55, .danger = 0xFF5555,
+        .surface = 0x0000AA, .surface_hover = 0x5555FF, .surface_active = 0x000000, .pressed_fg = 0xFFFFFF,
+        .accent = 0x00AAAA, .accent_fg = 0x000000, .accent_hover = 0x55FFFF, .accent_active = 0xAAAAAA,
+    };
+}
+
+// Borland Turbo C / Turbo Pascal (grey dialogs, red & yellow highlights, black shadows)
+Palette turbo_c() {
+    return Palette{
+        .id = "turbo_c", .name = "Turbo C (Grey/Red/Yellow)", .kind = Kind.Classic, .border_style = Border.Double, .shadow = true,
+        .bg = 0x0000AA, .panel = 0xAAAAAA, .fg = 0x000000, .muted = 0x555555, .border = 0xFFFFFF,
+        .title_bg = 0xAA0000, .title_fg = 0xFFFF55, .highlight = 0xFFFF55, .success = 0x008800, .warning = 0xAA5500, .danger = 0xAA0000,
+        .surface = 0x00AA00, .surface_hover = 0x55FF55, .surface_active = 0x00AAAA, .pressed_fg = 0x000000,
+        .accent = 0xAA0000, .accent_fg = 0xFFFF55, .accent_hover = 0xAA5500, .accent_active = 0x000000,
+    };
+}
+
+// Norton Commander (deep blue panels, cyan frames, yellow active & headers)
+Palette norton() {
+    return Palette{
+        .id = "norton", .name = "Norton Commander", .kind = Kind.Classic, .border_style = Border.Double, .shadow = true,
+        .bg = 0x000088, .panel = 0x0000AA, .fg = 0x55FFFF, .muted = 0x00AAAA, .border = 0x55FFFF,
+        .title_bg = 0x00AAAA, .title_fg = 0x000000, .highlight = 0xFFFF55, .success = 0x55FF55, .warning = 0xFFFF55, .danger = 0xFF5555,
+        .surface = 0x0000AA, .surface_hover = 0x5555FF, .surface_active = 0x000000, .pressed_fg = 0x55FFFF,
+        .accent = 0x00AAAA, .accent_fg = 0x000000, .accent_hover = 0x55FFFF, .accent_active = 0xAAAAAA,
+    };
+}
+
+// Commodore 64 (iconic light-blue on C64 blue)
+Palette c64() {
+    return Palette{
+        .id = "c64", .name = "Commodore 64", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x6C5EB5, .panel = 0x352879, .fg = 0xA0A0FF, .muted = 0x7869C4, .border = 0xA0A0FF,
+        .title_bg = 0xA0A0FF, .title_fg = 0x352879, .highlight = 0xFFFFFF, .success = 0x9AD284, .warning = 0xBFCE72, .danger = 0xB86962,
+        .surface = 0x352879, .surface_hover = 0x444444, .surface_active = 0x000000, .pressed_fg = 0xA0A0FF,
+        .accent = 0xA0A0FF, .accent_fg = 0x352879, .accent_hover = 0xFFFFFF, .accent_active = 0x959595,
+    };
+}
+
+// IBM 3270 Mainframe Terminal (black bg, phosphor green, cyan headers, red alerts)
+Palette ibm3270() {
+    return Palette{
+        .id = "ibm3270", .name = "IBM 3270", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000000, .panel = 0x080808, .fg = 0x33FF66, .muted = 0x228844, .border = 0x44CCFF,
+        .title_bg = 0x44CCFF, .title_fg = 0x000000, .highlight = 0xFFFFFF, .success = 0x33FF66, .warning = 0xFFFF55, .danger = 0xFF4444,
+        .surface = 0x101810, .surface_hover = 0x1C2E20, .surface_active = 0x284430, .pressed_fg = 0x33FF66,
+        .accent = 0xFFFFFF, .accent_fg = 0x000000, .accent_hover = 0x44CCFF, .accent_active = 0x33FF66,
+    };
+}
+
+// WordPerfect 5.1 for DOS (1989): light grey on blue, and little else
+Palette wordperfect() {
+    return Palette{
+        .id = "wordperfect", .name = "WordPerfect 5.1", .kind = Kind.Classic, .border_style = Border.Double, .shadow = false,
+        .bg = 0x0000AA, .panel = 0x0000AA, .fg = 0xAAAAAA, .muted = 0x00AAAA, .border = 0xAAAAAA,
+        .title_bg = 0xAA0000, .title_fg = 0xFFFFFF, .highlight = 0xFFFFFF, .success = 0x55FF55, .warning = 0xFFFF55, .danger = 0xFF5555,
+        .surface = 0x0000AA, .surface_hover = 0x000000, .surface_active = 0xAA0000, .pressed_fg = 0xAAAAAA,
+        .accent = 0xAAAAAA, .accent_fg = 0x0000AA, .accent_hover = 0xFFFFFF, .accent_active = 0x55FFFF,
+    };
+}
+
+// IBM CGA graphics (1981), palette 1: black, cyan, magenta and white
+Palette cga() {
+    return Palette{
+        .id = "cga", .name = "CGA", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xFFFFFF, .muted = 0x55FFFF, .border = 0xFF55FF,
+        .title_bg = 0x55FFFF, .title_fg = 0x000000, .highlight = 0x55FFFF, .success = 0x55FFFF, .warning = 0xFFFFFF, .danger = 0xFF55FF,
+        .surface = 0x000000, .surface_hover = 0xAA00AA, .surface_active = 0x555555, .pressed_fg = 0xFFFFFF,
+        .accent = 0xFF55FF, .accent_fg = 0x000000, .accent_hover = 0x55FFFF, .accent_active = 0xFFFFFF,
+    };
+}
+
+// The other one, palette 0: black, green, red and yellow
+Palette cga_red_green() {
+    return Palette{
+        .id = "cga_red_green", .name = "CGA Red & Green", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xFFFF55, .muted = 0x55FF55, .border = 0xFF5555,
+        .title_bg = 0x55FF55, .title_fg = 0x000000, .highlight = 0x55FF55, .success = 0x55FF55, .warning = 0xFFFF55, .danger = 0xFF5555,
+        .surface = 0x000000, .surface_hover = 0xAA0000, .surface_active = 0x555555, .pressed_fg = 0xFFFF55,
+        .accent = 0xFF5555, .accent_fg = 0x000000, .accent_hover = 0xFFFF55, .accent_active = 0x55FF55,
+    };
+}
+
+// Hercules and MDA (1981): black, grey, white, as the monochrome screens of Borland had it
+Palette hercules() {
+    return Palette{
+        .id = "hercules", .name = "Hercules", .kind = Kind.Classic, .border_style = Border.Double, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xAAAAAA, .muted = 0x7A7A7A, .border = 0xAAAAAA,
+        .title_bg = 0xAAAAAA, .title_fg = 0x000000, .highlight = 0xFFFFFF, .success = 0xFFFFFF, .warning = 0xFFFFFF, .danger = 0xFFFFFF,
+        .surface = 0x202020, .surface_hover = 0x3A3A3A, .surface_active = 0x555555, .pressed_fg = 0xAAAAAA,
+        .accent = 0xAAAAAA, .accent_fg = 0x000000, .accent_hover = 0xFFFFFF, .accent_active = 0x808080,
+    };
+}
+
+// Sinclair ZX Spectrum (1982): black ink on white paper, and its pure colours in normal and bright.
+// There is no green text: nobody could read that on white paper
+Palette zx_spectrum() {
+    return Palette{
+        .id = "zx_spectrum", .name = "ZX Spectrum", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xD7D7D7, .panel = 0xD7D7D7, .fg = 0x000000, .muted = 0x0000D7, .border = 0x000000,
+        .title_bg = 0x000000, .title_fg = 0xFFFFFF, .highlight = 0xD70000, .success = 0x0000D7, .warning = 0xD700D7, .danger = 0xD70000,
+        .surface = 0xFFFFFF, .surface_hover = 0xFFFF00, .surface_active = 0x00FFFF, .pressed_fg = 0x000000,
+        .accent = 0x0000D7, .accent_fg = 0xFFFFFF, .accent_hover = 0x0000FF, .accent_active = 0x000000,
+    };
+}
+
+// Teletext and Ceefax on a BBC Micro (1981): black, white and the six pure colours
+Palette teletext() {
+    return Palette{
+        .id = "teletext", .name = "Teletext", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xFFFFFF, .muted = 0x00FFFF, .border = 0x0000FF,
+        .title_bg = 0x0000FF, .title_fg = 0xFFFF00, .highlight = 0x00FF00, .success = 0x00FF00, .warning = 0xFFFF00, .danger = 0xFF0000,
+        .surface = 0x000000, .surface_hover = 0x0000FF, .surface_active = 0xFF0000, .pressed_fg = 0xFFFFFF,
+        .accent = 0xFFFF00, .accent_fg = 0x000000, .accent_hover = 0x00FF00, .accent_active = 0x00FFFF,
+    };
+}
+
+// Amstrad CPC 464 (1984): bright yellow on deep blue
+Palette amstrad_cpc() {
+    return Palette{
+        .id = "amstrad_cpc", .name = "Amstrad CPC", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x000080, .panel = 0x000080, .fg = 0xFFFF00, .muted = 0x00FFFF, .border = 0xFFFF00,
+        .title_bg = 0xFFFF00, .title_fg = 0x000080, .highlight = 0xFFFFFF, .success = 0x00FF00, .warning = 0xFF8000, .danger = 0xFF8080,
+        .surface = 0x000080, .surface_hover = 0x0000FF, .surface_active = 0x800080, .pressed_fg = 0xFFFF00,
+        .accent = 0x00FFFF, .accent_fg = 0x000080, .accent_hover = 0xFFFFFF, .accent_active = 0x00FF00,
+    };
+}
+
+// Nintendo Game Boy (1989): four shades of olive green, and two between them for pressed buttons
+Palette gameboy() {
+    return Palette{
+        .id = "gameboy", .name = "Game Boy", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x9BBC0F, .panel = 0x9BBC0F, .fg = 0x0F380F, .muted = 0x306230, .border = 0x0F380F,
+        .title_bg = 0x0F380F, .title_fg = 0x9BBC0F, .highlight = 0x0F380F, .success = 0x306230, .warning = 0x306230, .danger = 0x0F380F,
+        .surface = 0x9BBC0F, .surface_hover = 0x8BAC0F, .surface_active = 0x6F8F12, .pressed_fg = 0x0F380F,
+        .accent = 0x306230, .accent_fg = 0x9BBC0F, .accent_hover = 0x0F380F, .accent_active = 0x1F4D1F,
+    };
+}
+
+// Mac System 1 to 7 (1984): black and white, and pressed is the other way round
+Palette mac_classic() {
+    return Palette{
+        .id = "mac_classic", .name = "Mac Classic", .kind = Kind.Classic, .border_style = Border.Single, .shadow = true,
+        .bg = 0xFFFFFF, .panel = 0xFFFFFF, .fg = 0x000000, .muted = 0x555555, .border = 0x000000,
+        .title_bg = 0xFFFFFF, .title_fg = 0x000000, .highlight = 0x000000, .success = 0x000000, .warning = 0x000000, .danger = 0x000000,
+        .surface = 0xFFFFFF, .surface_hover = 0xEEEEEE, .surface_active = 0x000000, .pressed_fg = 0xFFFFFF,
+        .accent = 0x000000, .accent_fg = 0xFFFFFF, .accent_hover = 0x222222, .accent_active = 0x000000,
+    };
+}
+
+// Windows 3.1 (1992): light grey, a navy title, black outlines
+Palette win31() {
+    return Palette{
+        .id = "win31", .name = "Windows 3.1", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xC0C0C0, .panel = 0xC0C0C0, .fg = 0x000000, .muted = 0x585858, .border = 0x000000,
+        .title_bg = 0x000080, .title_fg = 0xFFFFFF, .highlight = 0x000080, .success = 0x008000, .warning = 0x808000, .danger = 0x800000,
+        .surface = 0xC0C0C0, .surface_hover = 0xCFCFCF, .surface_active = 0xA8A8A8, .pressed_fg = 0x000000,
+        .accent = 0x000080, .accent_fg = 0xFFFFFF, .accent_hover = 0x1010A0, .accent_active = 0x000060,
+    };
+}
+
+// Windows 95 (1995): grey, and a navy title
+Palette win95() {
+    return Palette{
+        .id = "win95", .name = "Windows 95", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xC0C0C0, .panel = 0xC0C0C0, .fg = 0x000000, .muted = 0x585858, .border = 0x808080,
+        .title_bg = 0x000080, .title_fg = 0xFFFFFF, .highlight = 0x000080, .success = 0x007800, .warning = 0x808000, .danger = 0x800000,
+        .surface = 0xC0C0C0, .surface_hover = 0xCACACA, .surface_active = 0xB4B4B4, .pressed_fg = 0x000000,
+        .accent = 0x000080, .accent_fg = 0xFFFFFF, .accent_hover = 0x1084D0, .accent_active = 0x000050,
+    };
+}
+
+// A workstation of the 90s, GTK 2 and Windows 2000
+Palette retro() {
+    return Palette{
+        .id = "retro", .name = "90s Workstation", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xC6C3C6, .panel = 0xD4D0C8, .fg = 0x101010, .muted = 0x585858, .border = 0x6E6C68,
+        .title_bg = 0x0A246A, .title_fg = 0xFFFFFF, .highlight = 0x0A246A, .success = 0x1E7A38, .warning = 0xB87A00, .danger = 0xB02020,
+        .surface = 0xD4D0C8, .surface_hover = 0xDFDCD5, .surface_active = 0xB8B4AC, .pressed_fg = 0x101010,
+        .accent = 0x0A246A, .accent_fg = 0xFFFFFF, .accent_hover = 0x1E4296, .accent_active = 0x06184A,
+    };
+}
+
+// Windows XP, Luna (2001): cream, bright blue, and a glow of orange
+Palette winxp() {
+    return Palette{
+        .id = "winxp", .name = "Windows XP", .kind = Kind.Classic, .border_style = Border.Rounded, .shadow = false,
+        .bg = 0xECE9D8, .panel = 0xF4F3EC, .fg = 0x000000, .muted = 0x6B6959, .border = 0x003C74,
+        .title_bg = 0x0A55E0, .title_fg = 0xFFFFFF, .highlight = 0x0A55E0, .success = 0x2A7F2A, .warning = 0x9A6A00, .danger = 0xC42B1C,
+        .surface = 0xEAE8DE, .surface_hover = 0xFFE7B0, .surface_active = 0xDCD9CB, .pressed_fg = 0x000000,
+        .accent = 0x316AC5, .accent_fg = 0xFFFFFF, .accent_hover = 0x2A5CAE, .accent_active = 0x1D4488,
+    };
+}
+
+// Mac OS 8 and 9, Platinum (1997): light grey with a little violet
+Palette platinum() {
+    return Palette{
+        .id = "platinum", .name = "Mac OS 9 Platinum", .kind = Kind.Classic, .border_style = Border.Single, .shadow = true,
+        .bg = 0xDDDDDD, .panel = 0xE4E4E4, .fg = 0x000000, .muted = 0x555555, .border = 0x555555,
+        .title_bg = 0xCCCCCC, .title_fg = 0x000000, .highlight = 0x333380, .success = 0x207A30, .warning = 0x8A5A00, .danger = 0xB02020,
+        .surface = 0xDDDDDD, .surface_hover = 0xE9E9F6, .surface_active = 0x666666, .pressed_fg = 0xFFFFFF,
+        .accent = 0x5C5CB8, .accent_fg = 0xFFFFFF, .accent_hover = 0x4C4CA6, .accent_active = 0x333380,
+    };
+}
+
+// Mac OS X, Aqua (2001): light grey stripes and blue gel
+Palette aqua() {
+    return Palette{
+        .id = "aqua", .name = "Mac OS X Aqua", .kind = Kind.Classic, .border_style = Border.Rounded, .shadow = true,
+        .bg = 0xF2F2F2, .panel = 0xEAEAEA, .fg = 0x000000, .muted = 0x666666, .border = 0x8C8C8C,
+        .title_bg = 0xD6D6D6, .title_fg = 0x000000, .highlight = 0x1D4E96, .success = 0x2C8A3A, .warning = 0xA66A00, .danger = 0xCC3028,
+        .surface = 0xE6E6E6, .surface_hover = 0xDCE6F2, .surface_active = 0x9CBCE8, .pressed_fg = 0x000000,
+        .accent = 0x3278D2, .accent_fg = 0xFFFFFF, .accent_hover = 0x2A6CC2, .accent_active = 0x1D4E96,
+    };
+}
+
+// X11 Motif (1990): slate, teal and crimson
+Palette motif() {
+    return Palette{
+        .id = "motif", .name = "X11 Motif", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xAEB2C3, .panel = 0xA4A8BA, .fg = 0x101218, .muted = 0x424656, .border = 0x525668,
+        .title_bg = 0x5F9EA0, .title_fg = 0xFFFFFF, .highlight = 0x7A2048, .success = 0x2E7D5E, .warning = 0xB8860B, .danger = 0xA83232,
+        .surface = 0xAEB2C3, .surface_hover = 0xBCC0D0, .surface_active = 0x9498AA, .pressed_fg = 0x101218,
+        .accent = 0xB24D7A, .accent_fg = 0xFFFFFF, .accent_hover = 0xC65F8C, .accent_active = 0x963C64,
+    };
+}
+
+// CDE on Solaris (1993): grey-blue, with a crimson title
+Palette cde() {
+    return Palette{
+        .id = "cde", .name = "CDE", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xAEB2C3, .panel = 0x9FA6B9, .fg = 0x101218, .muted = 0x424656, .border = 0x525668,
+        .title_bg = 0xA0446C, .title_fg = 0xFFFFFF, .highlight = 0x7A2048, .success = 0x2E7D5E, .warning = 0xB8860B, .danger = 0xA83232,
+        .surface = 0xAEB2C3, .surface_hover = 0xBEC2D1, .surface_active = 0x959AAE, .pressed_fg = 0x101218,
+        .accent = 0x4A6B7C, .accent_fg = 0xFFFFFF, .accent_hover = 0x3F5D6C, .accent_active = 0x2E4552,
+    };
+}
+
+// NeXTSTEP (1989): four shades of grey, and black titles
+Palette nextstep() {
+    return Palette{
+        .id = "nextstep", .name = "NeXTSTEP", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xAAAAAA, .panel = 0x9A9A9A, .fg = 0x000000, .muted = 0x444444, .border = 0x555555,
+        .title_bg = 0x000000, .title_fg = 0xFFFFFF, .highlight = 0x000000, .success = 0x333333, .warning = 0x555555, .danger = 0x222222,
+        .surface = 0xBBBBBB, .surface_hover = 0xCCCCCC, .surface_active = 0xFFFFFF, .pressed_fg = 0x000000,
+        .accent = 0x333333, .accent_fg = 0xFFFFFF, .accent_hover = 0x444444, .accent_active = 0x000000,
+    };
+}
+
+// BeOS and Haiku (1995): light grey, with yellow titles
+Palette beos() {
+    return Palette{
+        .id = "beos", .name = "BeOS", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xDDDDDD, .panel = 0xD4D4D4, .fg = 0x141414, .muted = 0x5A5A5A, .border = 0x888888,
+        .title_bg = 0xFFCB00, .title_fg = 0x141414, .highlight = 0x244C75, .success = 0x2E8B57, .warning = 0xE0A000, .danger = 0xC83232,
+        .surface = 0xE8E8E8, .surface_hover = 0xF2F2F2, .surface_active = 0xCCCCCC, .pressed_fg = 0x141414,
+        .accent = 0x336699, .accent_fg = 0xFFFFFF, .accent_hover = 0x447BB2, .accent_active = 0x244C75,
+    };
+}
+
+// Amiga Workbench 1.3 (1985): blue, white, black and orange
+Palette amiga() {
+    return Palette{
+        .id = "amiga", .name = "Amiga Workbench", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0x0055AA, .panel = 0x004890, .fg = 0xFFFFFF, .muted = 0xB8D4F2, .border = 0xFFFFFF,
+        .title_bg = 0xFFFFFF, .title_fg = 0x0055AA, .highlight = 0xFF8800, .success = 0xFFFFFF, .warning = 0xFF8800, .danger = 0xFF8800,
+        .surface = 0x0055AA, .surface_hover = 0x0066CC, .surface_active = 0xFF8800, .pressed_fg = 0x000022,
+        .accent = 0xFF8800, .accent_fg = 0x000022, .accent_hover = 0xFFA033, .accent_active = 0xDD7000,
+    };
+}
+
+// Atari ST, GEM (1985): black on white, for a bright green desktop
+Palette gem() {
+    return Palette{
+        .id = "gem", .name = "Atari ST GEM", .kind = Kind.Classic, .border_style = Border.Single, .shadow = false,
+        .bg = 0xFFFFFF, .panel = 0xFFFFFF, .fg = 0x000000, .muted = 0x6A6A6A, .border = 0x000000,
+        .title_bg = 0xFFFFFF, .title_fg = 0x000000, .highlight = 0x000000, .success = 0x007800, .warning = 0x806000, .danger = 0xC00000,
+        .surface = 0xFFFFFF, .surface_hover = 0xD8D8D8, .surface_active = 0x000000, .pressed_fg = 0xFFFFFF,
+        .accent = 0x000000, .accent_fg = 0xFFFFFF, .accent_hover = 0x444444, .accent_active = 0x000000,
+    };
+}
+
+// Turbo Vision (1990): white on blue, green buttons, yellow for what matters
+Palette turbo_vision() {
+    return Palette{
+        .id = "turbo_vision", .name = "Turbo Vision", .kind = Kind.Classic, .border_style = Border.Double, .shadow = true,
+        .bg = 0x00AAAA, .panel = 0x0000AA, .fg = 0xFFFFFF, .muted = 0x55FFFF, .border = 0xFFFFFF,
+        .title_bg = 0x00AAAA, .title_fg = 0xFFFFFF, .highlight = 0xFFFF55, .success = 0x00AA00, .warning = 0xFFFF55, .danger = 0xAA0000,
+        .surface = 0x008800, .surface_hover = 0x009A00, .surface_active = 0x006600, .pressed_fg = 0xFFFFFF,
+        .accent = 0x00AA00, .accent_fg = 0xFFFF55, .accent_hover = 0x009A00, .accent_active = 0x008800,
+    };
+}
+
+// --- For people who don't see well ---
+
+// For people who don't see well: all text has a contrast of 7 to 1 or more
+Palette contrast_dark() {
+    return Palette{
+        .id = "contrast_dark", .name = "High Contrast Dark", .kind = Kind.Contrast, .border_style = Border.Heavy, .shadow = false,
+        .bg = 0x000000, .panel = 0x000000, .fg = 0xFFFFFF, .muted = 0xD0D0D0, .border = 0xFFFFFF,
+        .title_bg = 0xFFFFFF, .title_fg = 0x000000, .highlight = 0x00FFFF, .success = 0x00FF00, .warning = 0xFFD000, .danger = 0xFF8080,
+        .surface = 0x1A1A1A, .surface_hover = 0x003C8C, .surface_active = 0x4A4A4A, .pressed_fg = 0xFFFFFF,
+        .accent = 0xFFFF00, .accent_fg = 0x000000, .accent_hover = 0xFFFFFF, .accent_active = 0xFFC000,
+    };
+}
+
+// The same on white
+Palette contrast_light() {
+    return Palette{
+        .id = "contrast_light", .name = "High Contrast Light", .kind = Kind.Contrast, .border_style = Border.Heavy, .shadow = false,
+        .bg = 0xFFFFFF, .panel = 0xFFFFFF, .fg = 0x000000, .muted = 0x333333, .border = 0x000000,
+        .title_bg = 0x000000, .title_fg = 0xFFFFFF, .highlight = 0x8B0000, .success = 0x005A00, .warning = 0x5C3600, .danger = 0xA00000,
+        .surface = 0xFFFFFF, .surface_hover = 0xD6E4FF, .surface_active = 0xBBBBBB, .pressed_fg = 0x000000,
+        .accent = 0x0000B0, .accent_fg = 0xFFFFFF, .accent_hover = 0x0000FF, .accent_active = 0x000050,
+    };
+}
+
+// --- Finding one ---
+
+// All of them: modern, classic, and high contrast
+Palette[] all() {
+    return [
+        gruvbox_dark(),
+        gruvbox_light(),
+        everforest_dark(),
+        nord(),
+        catppuccin_mocha(),
+        catppuccin_latte(),
+        solarized_dark(),
+        solarized_light(),
+        tokyo_night(),
+        kanagawa(),
+        dracula(),
+        monokai(),
+        one_dark(),
+        rose_pine(),
+        eink_light(),
+        adwaita_dark(),
+        adwaita_light(),
+        hud(),
+        linux_classic(),
+        apple2_green(),
+        plasma(),
+        amber(),
+        vt100_white(),
+        dos_blue(),
+        turbo_c(),
+        norton(),
+        c64(),
+        ibm3270(),
+        wordperfect(),
+        cga(),
+        cga_red_green(),
+        hercules(),
+        zx_spectrum(),
+        teletext(),
+        amstrad_cpc(),
+        gameboy(),
+        mac_classic(),
+        win31(),
+        win95(),
+        retro(),
+        winxp(),
+        platinum(),
+        aqua(),
+        motif(),
+        cde(),
+        nextstep(),
+        beos(),
+        amiga(),
+        gem(),
+        turbo_vision(),
+        contrast_dark(),
+        contrast_light(),
+    ];
+}
+
+// (Not a parameter called kind: in a comprehension that would be the field)
+Palette[] of_kind(Kind wanted) { return [p for p in all() if p.kind == wanted]; }
+
+// By its name or id, in any case: "Tokyo Night", "tokyo_night"
+Palette! by_name(string name) {
+    string wanted = lower(name);
+    for (Palette p : all()) if (p.id == wanted || lower(p.name) == wanted) return p;
+    return error(.NotFound, "no theme '" + name + "'");
+}

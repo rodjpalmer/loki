@@ -9,6 +9,7 @@
 //   * Live switching of pluggable Draw Plugins (Modern / Classic / Minimal / Custom)
 //   * Live Theme presets + value-struct `with` accent overrides + JSON export
 
+import "loki:themes";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
@@ -53,7 +54,7 @@ ui_sdl.HostSync host = ui_sdl.HostSync{};
 Event ev = {};
 
 int painter_idx = 0;
-int theme_idx = 0;
+int theme_idx = 0;  // in PALETTES
 int active_tab = 0;
 int quality_idx = 1;
 int radio_choice = 0;
@@ -84,83 +85,29 @@ string[] PAINTER_NAMES = [
     "Atari ST GEM (1985)",
     "Mac OS 9 Platinum (1997)",
 ];
-string[] THEME_NAMES = [
-    "Adwaita Dark",
-    "Adwaita Light",
-    "Nord",
-    "Retro",
-    "HUD Glass",
-    "Mac Classic (1984)",
-    "Windows 3.1 (1992)",
-    "X11 Motif / CDE",
-    "Apple II Green",
-    "Apple II Amber",
-    "Amiga Workbench",
-    "DOS Turbo Vision",
-    "NeXTSTEP (1989)",
-    "BeOS / Haiku",
-    "Windows 95 (1995)",
-    "Windows XP (2001)",
-    "Mac OS X Aqua (2001)",
-    "Atari ST GEM (1985)",
-    "Mac OS 9 Platinum (1997)",
-    "CDE / Solaris (1993)",
-    "High Contrast Dark",
-    "High Contrast Light",
-];
+// Every palette there is, of windows and of terminals
+themes.Palette[] PALETTES = themes.all();
+string[] THEME_NAMES = [p.name for p in PALETTES];
 string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
 string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
 
 string[] log_lines = make(string[], 0);
 
 ui.Theme theme_by_index(int idx) {
-    switch (idx) {
-        case 0:  return ui_themes.adwaita_dark();
-        case 1:  return ui_themes.adwaita_light();
-        case 2:  return ui_themes.nord();
-        case 3:  return ui_themes.retro();
-        case 4:  return ui_themes.hud();
-        case 5:  return ui_themes.mac_classic();
-        case 6:  return ui_themes.win31();
-        case 7:  return ui_themes.motif();
-        case 8:  return ui_themes.apple2();
-        case 9:  return ui_themes.apple2_amber();
-        case 10: return ui_themes.amiga();
-        case 11: return ui_themes.turbo_vision();
-        case 12: return ui_themes.nextstep();
-        case 13: return ui_themes.beos();
-        case 14: return ui_themes.win95();
-        case 15: return ui_themes.winxp();
-        case 16: return ui_themes.aqua();
-        case 17: return ui_themes.gem();
-        case 18: return ui_themes.platinum();
-        case 19: return ui_themes.cde();
-        case 20: return ui_themes.contrast_dark();
-        case 21: return ui_themes.contrast_light();
-    }
-    return ui_themes.adwaita_dark();
+    return ui_themes.by_name(PALETTES[idx].id) catch ui.default_theme();
 }
 
-int default_theme_for_painter(int p_idx) {
-    switch (p_idx) {
-        case 0: return 0;  // Modern -> Adwaita Dark
-        case 1: return 3;  // Classic -> Retro
-        case 2: return 4;  // Minimal -> HUD Glass
-        case 3: return 5;  // Mac Classic -> Mac Classic
-        case 4: return 6;  // Windows 3.1 -> Windows 3.1
-        case 5: return 7;  // X11 Motif -> Motif
-        case 6: return 8;  // Apple II -> Apple II Green
-        case 7: return 10; // Amiga -> Amiga Workbench
-        case 8: return 11; // Turbo Vision -> DOS Turbo Vision
-        case 9: return 0;  // Neon -> Adwaita Dark
-        case 10: return 14; // and the later ones in the same order
-        case 11: return 15;
-        case 12: return 16;
-        case 13: return 17;
-        case 14: return 18;
-    }
+int theme_index(string id) {
+    for (int i = 0; i < PALETTES.len; i++) if (PALETTES[i].id == id) return i;
     return 0;
 }
+
+// The palettes that go with PAINTER_NAMES
+string[] PAINTER_THEMES = [
+    "adwaita_dark", "retro", "hud", "mac_classic", "win31", "motif", "apple2_green", "amiga", "turbo_vision", "adwaita_dark",
+    "win95", "winxp", "aqua", "gem", "platinum",
+];
+int default_theme_for_painter(int p_idx) { return theme_index(PAINTER_THEMES[p_idx]); }
 
 void apply_style() {
     switch (painter_idx) {
@@ -197,6 +144,7 @@ bool! init() {
     ren = ui_sdl.renderer_2d(f);
     ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     log_lines.push("Initialized loki:ui with ModernPainter");
+    theme_idx = theme_index("adwaita_dark");
     apply_style();
     return true;
 }

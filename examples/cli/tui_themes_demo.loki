@@ -7,6 +7,7 @@
 
 import "loki:sys";
 import "loki:term";
+import "loki:themes";
 import "std:strings";
 import "std:tui";
 
@@ -24,21 +25,21 @@ string buttons(tui.Theme t, bool primary) {
            tui.button(t, "Pressed", true, true, primary);
 }
 
-void draw_showcase(tui.Theme[] themes, int idx) {
-    tui.Theme t = themes[idx];
+void draw_showcase(tui.Theme[] list, int idx) {
+    tui.Theme t = list[idx];
     int w = term.width();
     int h = term.height();
 
     tui.fill_screen(t);
     term.move(1, 1);
-    term.write(tui.header_bar(t, "LOKI TERMINAL UI THEMES", format("{}/{}  {}", idx + 1, themes.len, t.name), w));
+    term.write(tui.header_bar(t, "LOKI TERMINAL UI THEMES", format("{}/{}  {}", idx + 1, list.len, t.name), w));
 
     // Left panel: theme switcher menu (windowed so it fits on 80x24 terminals)
-    int max_vis = imax(imin(h - 7, themes.len), 8);
-    int start = imax(imin(idx - max_vis / 2, themes.len - max_vis), 0);
+    int max_vis = imax(imin(h - 7, list.len), 8);
+    int start = imax(imin(idx - max_vis / 2, list.len - max_vis), 0);
     string[] names = make(string[], max_vis);
-    for (int i = 0; i < max_vis; i++) names[i] = themes[start + i].name;
-    draw_block(3, 3, tui.menu(t, format("Themes ({}/{})", idx + 1, themes.len), names, idx - start, 30));
+    for (int i = 0; i < max_vis; i++) names[i] = list[start + i].name;
+    draw_block(3, 3, tui.menu(t, format("Themes ({}/{})", idx + 1, list.len), names, idx - start, 30));
 
     // Right panel: live widgets preview
     string body = tui.highlight(t, "Welcome to " + t.name) + "\n" +
@@ -63,8 +64,8 @@ void draw_showcase(tui.Theme[] themes, int idx) {
     term.write(tui.status_bar(t, "Up/Down or Left/Right: Switch Theme   Q / Esc: Quit", "std:tui", imax(w - 1, 1)));
 }
 
-void print_preview(tui.Theme[] themes) {
-    for (tui.Theme t : themes) {
+void print_preview(tui.Theme[] list) {
+    for (tui.Theme t : list) {
         string sample = tui.highlight(t, t.name) + "  " +
                         tui.badge(t, "OK", .Success) + " " +
                         tui.badge(t, "WARN", .Warning) + " " +
@@ -77,13 +78,17 @@ void print_preview(tui.Theme[] themes) {
 }
 
 void main() {
-    tui.Theme[] themes = tui.all_themes();
+    tui.Theme[] all = tui.all_themes();
+    // And the palettes that were made for windows
+    for (themes.Palette p : themes.all()) {
+        if ([t for t in all if t.name == p.name].len == 0) all.push(tui.from_palette(p));
+    }
     bool preview = false;
     for (string a : sys.args()) {
         if (a == "--preview" || a == "-p") preview = true;
     }
     if (preview || !term.is_tty()) {
-        print_preview(themes);
+        print_preview(all);
         return;
     }
 
@@ -94,12 +99,12 @@ void main() {
 
     int idx = 0;
     while (true) {
-        draw_showcase(themes, idx);
+        draw_showcase(all, idx);
         term.Key k = term.read_key();
         if (k.name == "Up" || k.name == "Left" || k.text == "k") {
-            idx = (idx - 1 + themes.len) % themes.len;
+            idx = (idx - 1 + all.len) % all.len;
         } else if (k.name == "Down" || k.name == "Right" || k.text == "j" || k.name == "Space") {
-            idx = (idx + 1) % themes.len;
+            idx = (idx + 1) % all.len;
         } else if (k.name == "Escape" || k.name == "Ctrl+C" || k.name == "EOF" || k.text == "q" || k.text == "Q") {
             break;
         }

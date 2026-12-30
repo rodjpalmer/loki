@@ -1,0 +1,75 @@
+import "loki:themes";
+import "loki:ui";
+import "loki:ui_themes";
+import "std:tui";
+
+void readable(themes.Palette p, int text, int on, float least, string what) {
+    float c = themes.contrast(text, on);
+    assert(c >= least, format("{}: {} {:.2f}", p.id, what, c));
+}
+
+test "every palette can be read" {
+    themes.Palette[] all = themes.all();
+    assert(all.len == 52);
+    map[string]bool seen = {};
+    for (themes.Palette p : all) {
+        assert(!seen.has(p.id) && p.name != "", p.id);
+        seen[p.id] = true;
+        // High contrast means 7 to 1 for all of it
+        float least = p.kind == themes.Kind.Contrast ? 7.0 : 2.8;
+        readable(p, p.fg, p.panel, least, "fg on panel");
+        readable(p, p.title_fg, p.title_bg, least, "title");
+        readable(p, p.fg, p.surface, least, "button");
+        readable(p, p.fg, p.surface_hover, least, "button, hover");
+        readable(p, p.pressed_fg, p.surface_active, least, "button, pressed");
+        readable(p, p.accent_fg, p.accent, least, "accent");
+        readable(p, p.accent_fg, p.accent_hover, least, "accent, hover");
+        readable(p, p.accent_fg, p.accent_active, least, "accent, pressed");
+        assert(p.surface != p.surface_hover && p.surface_hover != p.surface_active, p.id);
+    }
+}
+
+test "finding a palette" {
+    assert((try themes.by_name("Tokyo Night")).id == "tokyo_night");
+    assert((try themes.by_name("tokyo_night")).name == "Tokyo Night");
+    assert((try themes.by_name("WINDOWS 95")).id == "win95");
+    themes.by_name("nothing") catch (e) { assert(e.kind == .NotFound); return; };
+    assert(false);
+}
+
+test "kinds, and dark or light" {
+    int n = 0;
+    for (themes.Kind k : [themes.Kind.Modern, themes.Kind.Classic, themes.Kind.Contrast]) n += themes.of_kind(k).len;
+    assert(n == themes.all().len);
+    assert(themes.of_kind(.Contrast).len == 2);
+    assert(themes.nord().dark() && !themes.solarized_light().dark() && !themes.win95().dark());
+}
+
+test "colours" {
+    themes.Rgb c = themes.rgb(0x123456);
+    assert(c.r == 0x12 && c.g == 0x34 && c.b == 0x56);
+    assert(themes.mix(0x000000, 0xFFFFFF, 0.0) == 0x000000);
+    assert(themes.mix(0x000000, 0xFFFFFF, 1.0) == 0xFFFFFF);
+    assert(themes.mix(0x204060, 0x406080, 0.5) == 0x305070);
+    assert(themes.contrast(0x000000, 0xFFFFFF) > 20.99);
+    assert(themes.contrast(0x808080, 0x808080) == 1.0);
+    assert(themes.text_on(0xFFFF00) == 0x000000 && themes.text_on(0x000080) == 0xFFFFFF);
+}
+
+test "each works in a terminal and in a window" {
+    for (themes.Palette p : themes.all()) {
+        tui.Theme t = tui.from_palette(p);
+        assert(t.name == p.name && t.fg == tui.hex(p.fg) && t.pressed_fg == tui.hex(p.pressed_fg));
+        for (ui.Theme u : [ui_themes.from_palette(p), try ui_themes.by_name(p.id)]) {
+            assert(u.accent == ui.hex(p.accent) || p.id == "amiga", p.id);
+            if (u.text == ui.hex(p.fg)) readable(p, p.fg, (int(u.bg.r) << 16) | (int(u.bg.g) << 8) | int(u.bg.b), 2.8, "window");
+            assert(u.row_height > 0.0 && u.checkbox_size > 0.0);
+        }
+        assert(ui_themes.painter_for(p).name() != "");
+    }
+    // One that has more to it than the palette stays as it is
+    assert(try ui_themes.by_name("Windows 95") == ui_themes.win95());
+    assert(try ui_themes.by_name("Nord") == ui_themes.nord());
+    ui.Theme t = ui_themes.by_name("nothing") catch (e) { assert(e.kind == .NotFound); return; };
+    assert(t.radius < 0.0, "found a theme that isn't there");
+}

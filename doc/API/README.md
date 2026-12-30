@@ -53,6 +53,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | [texture.md](media/texture.md) | Procedural texture generation (`loki:texture`) |
 | [csg.md](media/csg.md) | 3D CSG modeling & Quake/TrenchBroom maps (`loki:csg`) |
 | [ui.md](media/ui.md) | Pluggable 2D/3D widget library (`loki:ui`) |
+| [themes.md](media/themes.md) | The colours of 52 themes, for terminals and windows (`loki:themes`) |
 
 ## [SDL3 Plugin](sdl/)
 | Page | Covers |
