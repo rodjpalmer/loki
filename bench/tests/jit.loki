@@ -96,7 +96,7 @@ int deep(int n) { return n == 0 ? 0 : 1 + deep(n - 1); }
 int nested(int n) { return n * 2 + (n + 1) * (fib(5) + (n + 2) * fib(n)) - fib(n + 1) * (n - fib(3)); }
 
 // No locals at all.
-void nothing() { }
+void nothing() {}
 int pick() { return scale > 1.0 ? (LIMIT > 3 ? 1 : 2) : (LIMIT > 9 ? 3 : 4); }
 int spin() { while (scale > 100.0) { if (LIMIT == 0) return 1; } return 2; }
 

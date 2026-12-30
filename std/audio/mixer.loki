@@ -35,7 +35,7 @@ const int POOL      = 8;
 const int POOL_SIZE = 8;
 
 // The first track that is yours. Count from it, as it may grow.
-const int FIRST    = 16;
+const int FIRST = 16;
 
 const int BUSES = 5;
 const int CLIP_TRACKS = 16;     // a MIDI clip has so many channels

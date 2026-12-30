@@ -99,7 +99,7 @@ void! run_demo() {
     // Set operations on slices
     int[] friends = [1, 2, 3, 4, 5];
     int[] online  = [3, 4, 5, 6, 7];
-    int[] online_friends  = (from friends as x |> select x) |> intersect (from online as y |> select y);
+    int[] online_friends  = (from friends as x |> select x) |> intersect(from online as y |> select y);
     int[] offline_friends = (from friends as x |> select x) |> except    (from online as y |> select y);
     print("online friends:", online_friends, "| offline:", offline_friends);
 

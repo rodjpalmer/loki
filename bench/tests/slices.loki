@@ -1,23 +1,23 @@
 test "remove leaves another view alone" {
-    int[] a = [1,2,3]; int[] b = a;
+    int[] a = [1, 2, 3]; int[] b = a;
     a.remove(0);
     assert(a.len == 2 && a[0] == 2 && a[1] == 3);
     assert(b.len == 3 && b[0] == 1 && b[1] == 2 && b[2] == 3);
 }
 test "remove boxed" {
-    string[] a = ["x","y","z"]; string[] b = a;
+    string[] a = ["x", "y", "z"]; string[] b = a;
     a.remove(1);
     assert(a.len == 2 && a[1] == "z");
     assert(b.len == 3 && b[1] == "y");
 }
 test "remove from tail view" {
-    string[] a = ["x","y","z"]; string[] b = a[1:];
+    string[] a = ["x", "y", "z"]; string[] b = a[1:];
     b.remove(0);
     assert(b.len == 1 && b[0] == "z");
     assert(a.len == 3 && a[1] == "y" && a[2] == "z");
 }
 test "remove while looping" {
-    int[] a = [1,2,3,4]; int n = 0;
+    int[] a = [1, 2, 3, 4]; int n = 0;
     for (int x : a) { n += x; if (a.len > 0) a.remove(0); }
     assert(n == 10 && a.len == 0);
 }

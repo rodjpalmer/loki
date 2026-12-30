@@ -1,3 +1,3 @@
 // Doesn't compile: isolated plugins can't reach the disk.
 import "loki:fs";
-void on_shot(Any s) { }
+void on_shot(Any s) {}

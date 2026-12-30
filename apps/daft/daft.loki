@@ -675,7 +675,7 @@ void tick() {
         vx = mx * FLY_SPEED;
         vz = mz * FLY_SPEED;
         float tv = 0.0;
-        if (does.down("jump"))   tv += FLY_SPEED * 0.85;
+        if (does.down("jump")) tv += FLY_SPEED * 0.85;
         if (does.down("sprint") || does.down("crouch")) tv -= FLY_SPEED * 0.85;
         vy = tv;
         move_player(dt);

@@ -35,7 +35,7 @@ Look[] default_looks() {
         Look{ .id = "win31",        .name = "Windows 3.1 (1992)",  .palette = "win31",        .painter = ui_themes.win31_painter },
         Look{ .id = "win95",        .name = "Windows 95 (1995)",   .palette = "win95",        .painter = ui_themes.win95_painter },
         Look{ .id = "winxp",        .name = "Windows XP (2001)",   .palette = "winxp",        .painter = ui_themes.winxp_painter },
-        Look{ .id = "aqua",         .name = "Mac OS X Aqua (2001)",.palette = "aqua",         .painter = ui_themes.aqua_painter },
+        Look{ .id = "aqua",         .name = "Mac OS X Aqua (2001)", .palette = "aqua",         .painter = ui_themes.aqua_painter },
         Look{ .id = "platinum",     .name = "Mac OS 9 Platinum (1997)", .palette = "platinum", .painter = ui_themes.platinum_painter },
         Look{ .id = "motif",        .name = "X11 Motif / CDE",     .palette = "motif",        .painter = ui_themes.motif_painter },
         Look{ .id = "apple2",       .name = "Apple II CRT",        .palette = "apple2_green", .painter = ui_themes.apple2_painter },

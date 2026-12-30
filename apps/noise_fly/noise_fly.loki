@@ -109,7 +109,7 @@ bool force_map = true;
 bool   crashed     = false;
 string crash_cause = "";
 float  crash_time  = 0.0;
-camera3d.Rig rig  = camera3d.rig();     // glides between the cameras and shakes
+camera3d.Rig rig = camera3d.rig();     // glides between the cameras and shakes
 float  invuln_t    = 1.2;
 float  dist_flown  = 0.0;
 int    final_score = 0;
@@ -181,7 +181,7 @@ void request_missing_chunks(bool force) {
 }
 
 void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
-    if (c.mesh != null)        g3d.free_mesh(c.mesh);
+    if (c.mesh != null) g3d.free_mesh(c.mesh);
     for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
     c.pieces.clear();
 

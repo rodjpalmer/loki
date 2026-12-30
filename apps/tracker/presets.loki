@@ -126,7 +126,7 @@ void init_presets() {
     add_p("Pipe Ocarina",       "Ocarina", 9, 72);
 
     // 10: 2D Morphing Wavetables + Unison (59..63)
-    add_p("WT 7-Voice Supersaw","WTSuper", 10, 60);
+    add_p("WT 7-Voice Supersaw", "WTSuper", 10, 60);
     add_p("WT Morph Glass Pad", "WTPad  ", 10, 57);
     add_p("WT Acid Morph Bass", "WTBass ", 10, 41);
     add_p("WT PPG Metal Glass", "WTGlass", 10, 67);

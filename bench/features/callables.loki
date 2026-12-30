@@ -4,7 +4,7 @@ alias Ints = int[];
 interface Entity { void update(int n); }
 class Walker { int x, speed; Entity.update update; }
 void wander(Walker this, int n) { x += speed * n; }
-void rest(Entity this, int n) { }
+void rest(Entity this, int n) {}
 T best<T>(T[] xs, Compare<T> less) { T b = xs[0]; for (T x : xs) if (less(x, b)) b = x; return b; }
 U[] map_slice<T, U>(T[] xs, U(T) f) { U[] out = []; for (T x : xs) out.push(f(x)); return out; }
 int(int) adder(int n) { return x => x + n; }

@@ -213,7 +213,7 @@ void draw_minimap(float dt, float px, float pz, float yaw, terrain.TerrainConfig
     float rrz = sin(yaw);
     set_color(255, 92, 72, 255);
     fill_triangle(
-        cx + fx * 8.0,            cy + fz * 8.0,
+        cx + fx * 8.0,   cy + fz * 8.0,
         cx - fx * 5.0 - rrx * 5.0, cy - fz * 5.0 - rrz * 5.0,
         cx - fx * 5.0 + rrx * 5.0, cy - fz * 5.0 + rrz * 5.0
     );

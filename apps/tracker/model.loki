@@ -38,12 +38,12 @@ class TrackState {
 }
 
 Cell[][] patterns = [];              // MAX_ROWS * NUM_TRACKS cells each: cell_idx()
-TrackState[]  tracks   = [];
+TrackState[] tracks = [];
 fx_panel.FxSlot[] master_fx = [];
 
 // Clipboard for Copy/Paste Bar (16 rows * 8 tracks)
 Cell[] clip = [];
-bool  has_clip  = false;
+bool has_clip = false;
 
 // Transport & global state
 bool  playing       = false;
