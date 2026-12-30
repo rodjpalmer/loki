@@ -119,7 +119,7 @@ net = ["api.example.com:443"]
 why = "To fetch the high scores"
 ```
 
-`loki critter.fenrir` then shows the player what it wants, and why, before it starts. They can say yes, for once or for good, or no. The other things to ask for are in [the reference](../API/runtime/fenrir.md#asking-for-more). Ask for little: `system = true` unlocks everything, and warns the player about it.
+`loki -check critter` tells what is missing here, with the line that needs it. `loki critter.fenrir` then shows the player what it wants, and why, before it starts. They can say yes, for once or for good, or no. The other things to ask for are in [the reference](../API/runtime/fenrir.md#asking-for-more). Ask for little: `system = true` unlocks everything, and warns the player about it.
 
 Players who say no still run your program, so handle the error:
 

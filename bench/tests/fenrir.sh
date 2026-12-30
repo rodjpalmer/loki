@@ -240,6 +240,53 @@ check "-ask is for bundles" "loki: -ask is for a bundle or -bastion, and without
 check "-ask or options" "loki: -ask is for a bundle or -bastion, and without -bastion: options| rc=2" "$(ask -ask -bastion:strict wants.fenrir)"
 check "-ask with nothing to ask" "loki: code.fenrir asks for nothing|hi| rc=7" "$(ask -ask code.fenrir)"
 
+# --- what it uses and doesn't ask for ---
+mkdir notes
+cat >notes/part.loki <<'END'
+import "loki:http"; import "sdl:desktop";
+void! fetch() { http.Response r = try http.get("http://127.0.0.1:9/"); }
+void never() { desktop.set_clipboard("x"); }
+END
+cat >notes/notes.loki <<'END'
+import "part"; import "loki:sys"; import "loki:ui"; import "loki:ui_sdl";
+ui_sdl.HostSync host;
+void! main() {
+    void!() f = part.fetch;
+    f() catch (e) { };
+    try sys.exec(["whoami"]);
+    if (host != null) host.sync(null);
+}
+test "t" { try sys.set_env("A", "b"); }
+END
+asks() { printf 'id = "%s"\n[bastion]\n%s\n' "$id" "$1" >notes/meta.toml; }
+notes() { plain "$loki" -check notes | grep '^note:' | tr '\n' '|'; }
+net="http.get() connects to other computers. A bundle may only do that if meta.toml asks for it, in [bastion]: net = [\"HOST:PORT\"]"
+exec="sys.exec() runs other programs. A bundle may only do that if meta.toml asks for it, in [bastion]: system = true, which unlocks everything"
+asks ''
+check "-check tells what it doesn't ask for" "note: notes/notes.loki:6: $exec|note: notes/part.loki:2: $net|" "$(notes)"
+check "and -bundle" "note: notes.loki:6: $exec|note: part.loki:2: $net|" "$(bundle notes | grep '^note:' | tr '\n' '|')"
+asks 'net = ["127.0.0.1:9"]
+desktop = true'
+check "what it asks for, but doesn't use" "note: notes/notes.loki:6: $exec|note: meta.toml asks for desktop, but nothing in the program uses it|" "$(notes)"
+asks 'system = true'
+check "system is everything" "" "$(notes)"
+rm notes/meta.toml
+check "without a meta.toml it isn't given away" "" "$(notes)"
+cat >clip.loki <<'END'
+import "loki:ui"; import "loki:ui_sdl";
+void! main() {
+    try window_open("t", 64, 64);
+    ui.Context c = ui.create(ui_sdl.Renderer2D{});
+    c.clipboard_out = "hello";
+    c.has_clipboard_out = true;
+    ui_sdl.HostSync h = ui_sdl.HostSync{};
+    h.sync(c);
+    print(c.has_clipboard_out, ui_sdl.own_clipboard);
+}
+END
+bundle clip.loki >/dev/null
+check "copying in a text field without the clipboard" "false hello| rc=0" "$(go clip.fenrir)"
+
 # --- a folder as its bundle ---
 errs() { "$@" 2>&1 >/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }
 said() { "$@" 2>/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }

@@ -107,7 +107,7 @@ For games and other scripts with SDL3:
 | `-init` | make the [folder](#folders) of a new program, and don't run it. `-init -game`: one with a window |
 | `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
 | `-ask` | ask again what [a bundle](fenrir.md#the-question), or a folder with `-bastion`, may do, instead of using the remembered answer |
-| `-check` | compile only, and report errors. Runs no script code |
+| `-check` | compile only, and report errors. Runs no script code. With a `meta.toml`, also tells what the program uses [but doesn't ask for](fenrir.md#asking-for-more) |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |
 | `-jit` / `-no-jit` | run functions that only compute with numbers as native code (default), or interpret everything. See [JIT](../../JIT.md) |

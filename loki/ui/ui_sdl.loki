@@ -405,7 +405,8 @@ void feed_event(ui.Context ctx, Event ev) {
             if (ctrl && ev.key == Key.C) {
                 ctx.feed_key(ui.KeyCode.Copy, shift, ctrl);
             } else if (ctrl && ev.key == Key.V) {
-                if (desktop.has_clipboard()) ctx.feed_clipboard(desktop.clipboard());
+                if (!desktop.may_use_clipboard()) { if (own_clipboard != "") ctx.feed_clipboard(own_clipboard); }
+                else if (desktop.has_clipboard()) ctx.feed_clipboard(desktop.clipboard());
                 ctx.feed_key(ui.KeyCode.Paste, shift, ctrl);
             } else if (ctrl && ev.key == Key.X) {
                 ctx.feed_key(ui.KeyCode.Cut, shift, ctrl);
@@ -432,13 +433,18 @@ void feed_event(ui.Context ctx, Event ev) {
     }
 }
 
+// In a bundle that may not use the clipboard, copy and paste work inside the program
+string own_clipboard = "";
+
 class HostSync {
     bool text_active;
     ui.CursorHint last_cursor;
 
     void sync(ui.Context ctx) {
         if (ctx.has_clipboard_out) {
-            desktop.set_clipboard(ctx.take_clipboard_out());
+            string text = ctx.take_clipboard_out();
+            if (desktop.may_use_clipboard()) desktop.set_clipboard(text);
+            else own_clipboard = text;
         }
         if (ctx.wants_text_input != this.text_active) {
             this.text_active = ctx.wants_text_input;

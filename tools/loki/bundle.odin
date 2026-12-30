@@ -52,6 +52,7 @@ Program :: struct {
 	home:   string, // the folder of its script, with a "/"
 	has_id: bool,   // or the id is just the name
 	asks:   loki.Asks,
+	notes:  []string, // for its author
 }
 
 @(private="file")
@@ -77,6 +78,7 @@ bundle_program :: proc(given, given_out: string, collections: [][2]string) -> in
 	fmt.printfln("%s: %d script%s, %d asset%s, %d KB", out, len(p.files), "" if len(p.files) == 1 else "s", assets, "" if assets == 1 else "s", (size + 1023) / 1024)
 	if len(p.asks.list) > 0 do fmt.printfln("It asks the user for %s", strings.join(asked_names(p.asks), ", ", context.temp_allocator))
 	if !p.has_id do fmt.printfln("It has no id in a %s, so it shares its state with every other program called \"%s\"", loki.META_FILE, p.name)
+	for n in p.notes do fmt.println(n)
 	return 0
 }
 
@@ -133,19 +135,14 @@ read_program :: proc(p: ^Program, given: string, collections: [][2]string) -> (c
 		if script, name, err = loki.folder_script(given); err != "" do return fail(err)
 	}
 	script, name = strings.clone(script), strings.clone(name) // loading clears the temp allocator
-	meta_text: string
 	about: loki.Meta
 	asks: loki.Asks
-	if text, err := os.read_entire_file(fmt.tprintf("%s/%s", dir, loki.META_FILE), context.allocator); err == nil {
-		// It isn't about any other script in there
-		entry, _, _ := loki.folder_script(dir)
-		if folder || same_path(entry, script) {
-			meta_text = string(text)
-			merr: string
-			if about, merr = loki.meta_read(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
-			about.id = strings.clone(about.id)
-			if asks, merr = read_asks(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
-		}
+	meta_text := own_meta(dir, script, folder)
+	if meta_text != "" {
+		merr: string
+		if about, merr = loki.meta_read(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
+		about.id = strings.clone(about.id)
+		if asks, merr = read_asks(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
 	}
 
 	full, perr := os.get_absolute_path(script, context.temp_allocator)
@@ -175,6 +172,10 @@ read_program :: proc(p: ^Program, given: string, collections: [][2]string) -> (c
 			msg, _ := strings.replace_all(w, home, "", context.temp_allocator)
 			fmt.eprintln(msg)
 		}
+		inside := make([dynamic][2]string, context.temp_allocator)
+		for c in collections do append(&inside, [2]string{c[0], fmt.tprintf("@%s", c[0])})
+		p.notes = compare_needs(vm, asks, inside[:])
+		for &n in p.notes do n, _ = strings.replace_all(n, home, "")
 	}
 
 	// Names in the bundle start at the folder that all scripts are in: that of the
@@ -193,6 +194,14 @@ read_program :: proc(p: ^Program, given: string, collections: [][2]string) -> (c
 	p.name, p.home, p.meta, p.asks = name, home, meta_text, asks
 	for path, text in capture.files do p.files[strings.clone(path if path[0] == '@' else path[len(root):])] = strings.clone(text)
 	return 0
+}
+
+// The text of the meta.toml in dir, or "": also if it is about another script in there.
+own_meta :: proc(dir, script: string, folder: bool) -> string {
+	text, err := os.read_entire_file(fmt.tprintf("%s/%s", dir, loki.META_FILE), context.allocator)
+	if err != nil do return ""
+	if entry, _, _ := loki.folder_script(dir); !folder && !same_path(entry, script) do return ""
+	return string(text)
 }
 
 @(private="file")

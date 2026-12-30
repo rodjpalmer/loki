@@ -95,7 +95,8 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -bastion:policy=FILE     the same as a JSON file
   -bastion:log             tell what was denied
   -state:DIR             where loki:app keeps the program's state
-  -check                 compile only
+  -check                 compile only. With a meta.toml, also tell what the program uses
+                         but doesn't ask for (-bundle does that too)
   -test                  run all test "..." { ... } blocks
   -i, -repl              start the prompt, after running the script if there is one
   -jit, -no-jit          run functions that only compute with numbers as native
@@ -234,6 +235,7 @@ run :: proc() -> int {
 		return 2
 	}
 
+	given := script
 	// The program of a bundle: it is locked in, as nobody knows who made it
 	bundle: loki.Bundle
 	pack: ^loki.Pack
@@ -317,6 +319,15 @@ run :: proc() -> int {
 
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))
+		// A program that is made to be given away
+		if meta := "" if bundled || rules != nil else own_meta(given, given, true) if os.is_directory(given) else own_meta(folder_of(given), given, false); meta != "" {
+			asks, aerr := read_asks(meta)
+			if aerr != "" {
+				fmt.eprintfln("loki: %s: %s", loki.META_FILE, aerr)
+				return 1
+			}
+			for n in compare_needs(vm, asks, collections[:]) do fmt.println(n)
+		}
 		return 0
 	}
 	if dis != "" {

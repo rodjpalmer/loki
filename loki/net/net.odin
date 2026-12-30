@@ -107,6 +107,8 @@ register :: proc(vm: ^loki.VM) {
 	loki.vm_bind(vm, "net.listener_ready", handle_ready)
 	loki.vm_bind(vm, "net.listener_close", close_handle)
 	register_http(vm)
+	loki.vm_guards_itself(vm, .Net_Connect, "net.connect", "net.connect_tls")
+	loki.vm_guards_itself(vm, .Net_Listen, "net.listen")
 	register_nats(vm)
 	register_redis(vm)
 	register_mqtt(vm)

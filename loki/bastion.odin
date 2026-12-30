@@ -238,6 +238,7 @@ Guard :: struct {
 	what:  int,
 	count: int,
 	paths: [2]struct{arg: int, op: Access},
+	itself: bit_set[Access], // what it asks about in its own code: vm_guards_itself
 }
 
 // Calls a native if the script may.

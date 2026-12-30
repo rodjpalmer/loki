@@ -15,6 +15,7 @@ Call these with the module's name in front: `desktop.set_fullscreen(true)`.
 | `string clipboard()` | its text |
 | `void set_clipboard(string text)` | |
 | `bool has_clipboard()` | |
+| `bool may_use_clipboard()` | `false` in a [bundle](../runtime/fenrir.md) that didn't ask for it, or was refused. Then `clipboard()` gives `""`, and `set_clipboard` is a runtime error: ask this first |
 
 ## Message Boxes
 

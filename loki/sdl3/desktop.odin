@@ -28,6 +28,7 @@ enum MessageKind { Info, Warning, Error }
 extern string clipboard();
 extern void   set_clipboard(string text);
 extern bool   has_clipboard();
+extern bool   may_use_clipboard();                // false in a bundle that didn't ask, or if the user said no
 
 // message boxes
 extern void   message(MessageKind kind, string title, string text);
@@ -101,6 +102,10 @@ register_desktop :: proc(vm: ^loki.VM) {
 	})
 	bind_main(vm, "desktop.has_clipboard", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return loki.bool_value(init_sdl() && SDL.HasClipboardText())
+	})
+
+	bind_main(vm, "desktop.may_use_clipboard", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return loki.bool_value(loki.vm_allows(vm, {op = .Clipboard}))
 	})
 
 	bind_main(vm, "desktop.message", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

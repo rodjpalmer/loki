@@ -51,7 +51,7 @@
   - `loki script.loki [-- args...]` — run script or SDL3 app
   - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki -check critter`, `loki -test critter`, `loki-tp critter`). See "Programs as Folders" below
   - `loki -bastion:root=DIR script.loki` — sandboxed execution
-  - `loki -bastion critter` — run a folder locked, as its bundle would run. Prints `[bastion] denied ...` for what a bundle may not do. Try this before `-bundle`
+  - `loki -bastion critter` — run a folder locked, as its bundle would run. Prints `[bastion] denied ...` for what a bundle may not do. Try this before `-bundle`. `loki -check critter` prints `note: ...` with the lines to add to `[bastion]` in `meta.toml`
   - `loki -bundle critter` — make `critter.fenrir`, one file with scripts and `assets/`; `loki critter.fenrir` runs it locked: only `app.assets`, `app.state` and files that the user names as arguments, picks in a dialog or drops work; other files and the network give `.Denied`, unless `meta.toml` asks and the user says yes: `[bastion]` with `net = ["host:443"]`, `listen`, `clipboard = true`, `desktop`, `system`, `why = "..."`
   - `loki-tp script.loki -o app.exe` — build standalone binary. For a folder: `loki-tp critter -o out/critter.exe`, with `critter/assets` packed in it and the SDL3 DLLs put next to it
 

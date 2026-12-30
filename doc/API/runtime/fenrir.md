@@ -59,6 +59,17 @@ why = "To fetch the high scores"  # shown to the user, in quotes
 | `system` | do everything, as if there were no lock: all files, other programs, environment variables, machine code. The user sees a warning |
 | `why` | nothing: one or two sentences for the user, who sees 200 characters |
 
+`loki -check critter` and `loki -bundle critter` tell what you forgot, and what you ask for without using it:
+
+```text
+note: critter/scores.loki:12: http.get() connects to other computers. A bundle may only do that if meta.toml asks for it, in [bastion]: net = ["HOST:PORT"]
+note: meta.toml asks for clipboard, but nothing in the program uses it
+```
+
+They look at the code that `main()` or `frame()` can reach, without running it, so some of it may never happen. `-check` only does this if there is a `meta.toml`. They don't see which hosts, files outside of `assets` and `state`, a PostgreSQL server that `data.open` connects to, and scripts that the program runs with `loki:vm`: for those, [try it](#trying-one).
+
+Text fields of `loki:ui` need no `clipboard`: without it, copy and paste work inside the program only.
+
 Ask for as little as you can. `loki -bundle` prints what the program asks for, and stops at a mistake. There can be 16 requests, and a host has at most 100 plain letters.
 
 The answer can be no, and then the program runs without it: what was refused gives `.Denied`, so handle that. `[bastion]` does nothing for the program in its folder, which isn't locked, unless you [try it](#trying-one).
