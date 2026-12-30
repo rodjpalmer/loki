@@ -1,6 +1,7 @@
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:term";
+import "std:font";
 import "std:tui";
 
 class MockRenderer {
@@ -180,4 +181,183 @@ test "every look draws every widget in every state" {
     draw_all(ui_themes.aqua_painter(), ui_themes.aqua(), r);
     draw_all(ui_themes.gem_painter(), ui_themes.gem(), r);
     draw_all(ui_themes.platinum_painter(), ui_themes.platinum(), r);
+}
+
+struct TextCall {
+    string text;
+    float x, y;
+}
+
+class MonoMockRenderer {
+    ui.FontFace font;
+    ui.FontFace mono;
+    TextCall[] text_calls;
+    TextCall[] mono_calls;
+
+    void clear_calls() {
+        this.text_calls.clear();
+        this.mono_calls.clear();
+    }
+    void begin_frame(float w, float h) {}
+    void end_frame() {}
+    void push_clip(ui.Rect r) {}
+    void pop_clip() {}
+    void fill_rect(ui.Rect r, ui.Color c) {}
+    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
+    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool h) {}
+    void fill_circle(float cx, float cy, float rad, ui.Color c) {}
+    void stroke_circle(float cx, float cy, float rad, ui.Color c, float th) {}
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) {}
+    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) {}
+    void draw_text(string text, float x, float y, ui.Color c) {
+        this.text_calls.push(TextCall{ .text = text, .x = x, .y = y });
+    }
+    float measure_text(string text) { return this.font.width(text); }
+    float line_height() { return this.font.line_height(); }
+    void draw_mono(string text, float x, float y, ui.Color c) {
+        this.mono_calls.push(TextCall{ .text = text, .x = x, .y = y });
+    }
+    float measure_mono(string text) { return this.mono.width(text); }
+    float mono_line_height() { return this.mono.line_height(); }
+    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+}
+
+test "Section 4: second mono font in markdown and terminal, seamless box joins" {
+    font.Face ui_face = font.face(17);
+    font.Face mono_face = font.face(17, font.mono());
+    MonoMockRenderer r = MonoMockRenderer{ .font = ui.face_font(ui_face), .mono = ui.face_font(mono_face) };
+    ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    term.set_color_enabled(true);
+
+    // 1. Markdown: headings/prose use draw_text; inline code and fenced code use draw_mono
+    r.clear_calls();
+    ctx.begin(800.0, 600.0, 0.016);
+    ctx.begin_area(ui.rect(10, 10, 500, 400));
+    ctx.markdown("# Title\nUse `font.mono()` here.\n```\nline_a();\nline_b();\nline_c();\n```");
+    ctx.end_area();
+    ctx.end();
+
+    bool saw_heading = false;
+    bool saw_prose = false;
+    for (TextCall tc : r.text_calls) {
+        if (tc.text == "Title") saw_heading = true;
+        if (tc.text == "Use") saw_prose = true;
+        assert(tc.text != "font.mono()" && tc.text != "line_a();", "code should not use draw_text: " + tc.text);
+    }
+    assert(saw_heading && saw_prose, "heading and prose should use draw_text");
+
+    bool saw_inline = false;
+    float[] code_ys = make(float[], 0);
+    for (TextCall mc : r.mono_calls) {
+        if (mc.text == "font.mono()") saw_inline = true;
+        if (mc.text == "line_a();" || mc.text == "line_b();" || mc.text == "line_c();") code_ys.push(mc.y);
+    }
+    assert(saw_inline, "inline code should use draw_mono");
+    assert(code_ys.len == 3, format("expected 3 fenced code lines, got {}", code_ys.len));
+    assert(code_ys[1] - code_ys[0] == mono_face.line, format("code line step {} != {}", code_ys[1] - code_ys[0], mono_face.line));
+    assert(code_ys[2] - code_ys[1] == mono_face.line, format("code line step {} != {}", code_ys[2] - code_ys[1], mono_face.line));
+
+    // 2. Terminal: output uses draw_mono with exact mono_face.line stepping and exact ANSI segment X advance
+    ui.Terminal tm = ui.create_terminal("$ ");
+    tm.writeln(tui.box(tui.gruvbox_dark(), "Line 1\nLine 2", "Box"));
+    r.clear_calls();
+    ctx.begin(800.0, 600.0, 0.016);
+    ctx.begin_area(ui.rect(10, 10, 500, 300));
+    ctx.terminal("sh", tm, 200.0);
+    ctx.end_area();
+    ctx.end();
+
+    assert(r.mono_calls.len > 4, format("expected mono calls from terminal, got {}", r.mono_calls.len));
+    for (TextCall tc : r.text_calls) {
+        assert(tc.y > 160.0, "terminal output should not use draw_text: " + tc.text);
+    }
+    float[] term_ys = make(float[], 0);
+    for (TextCall mc : r.mono_calls) {
+        if (term_ys.len == 0 || abs(mc.y - term_ys[term_ys.len - 1]) > 0.1) term_ys.push(mc.y);
+    }
+    assert(term_ys.len >= 4, format("expected >= 4 terminal rows, got {}", term_ys.len));
+    for (int i = 1; i < term_ys.len; i++) {
+        assert(term_ys[i] - term_ys[i - 1] == mono_face.line,
+               format("terminal row step {} != {}", term_ys[i] - term_ys[i - 1], mono_face.line));
+    }
+    // Check horizontal segment advance on a line with multiple ANSI segments
+    float first_y = term_ys[0];
+    TextCall[] row0 = make(TextCall[], 0);
+    for (TextCall mc : r.mono_calls) if (mc.y == first_y) row0.push(mc);
+    for (int i = 1; i < row0.len; i++) {
+        float expected_x = row0[i - 1].x + mono_face.width(row0[i - 1].text);
+        assert(abs(row0[i].x - expected_x) < 0.01,
+               format("segment x {} != expected {}", row0[i].x, expected_x));
+    }
+
+    // 3. Seamless box-drawing vertical alignment across multiple sizes
+    for (float sz : [13.0, 16.0, 17.0, 20.0, 24.0]) {
+        font.Face mf = font.face(sz, font.mono());
+        float y = 50.0;
+        float y_off = round((mf.line - mf.capital) / 2.0);
+        for (rune ch : ['│', '─', '┌', '└', '█']) {
+            font.Glyph g = mf.glyph(ch);
+            assert(g.h == int(mf.line), format("size {} {}: h={} != line={}", sz, ch, g.h, mf.line));
+            assert(int(round(y + y_off) + g.top) == int(round(y)),
+                   format("size {} {}: top={} misaligned with y_off={}", sz, ch, g.top, y_off));
+        }
+    }
+}
+
+class SpyTextFace {
+    float cap;
+    float line;
+    string last_s;
+    float last_x, last_y;
+    int last_color;
+    float last_alpha;
+
+    float width(string s) { return float(char_count(s)) * 7.0; }
+    float height(string s) {
+        int lines = 0;
+        for (rune r : s) if (r == '\n') lines++;
+        return this.cap + float(lines) * this.line;
+    }
+    void draw(string s, float x, float y, int color, float alpha, float scale) {
+        this.last_s = s;
+        this.last_x = x;
+        this.last_y = y;
+        this.last_color = color;
+        this.last_alpha = alpha;
+    }
+}
+
+test "Section 5: FontFace shared interface and FaceFont origin wrapper" {
+    assert(ui.face_font(null) == null);
+
+    SpyTextFace spy = SpyTextFace{ .cap = 12.0, .line = 20.0 };
+    ui.FontFace ff = ui.face_font(spy);
+    assert(ff.line_height() == 20.0, format("expected full line pitch 20, got {}", ff.line_height()));
+    assert(ff.width("abc") == spy.width("abc"));
+
+    ff.draw("Hi", 10.0, 50.0, ui.rgba(255, 128, 0, 255));
+    assert(spy.last_s == "Hi");
+    assert(spy.last_x == 10.0);
+    assert(spy.last_y == 54.0, format("expected y=54 (50 + round((20-12)/2)), got {}", spy.last_y));
+    assert(spy.last_color == 0xFF8000, format("expected 0xFF8000, got {}", spy.last_color));
+
+    // Centering a line cell of height 20 inside a 28px button lands capitals at 100 + (28-12)/2 = 108
+    float ty = 100.0 + (28.0 - ff.line_height()) * 0.5;
+    ff.draw("OK", 10.0, ty, ui.rgba(255, 255, 255, 255));
+    assert(spy.last_y == 108.0, format("expected centered capitals at 108, got {}", spy.last_y));
+
+    // Real font.mono() faces via FaceFont align box-drawing glyphs seamlessly across sizes
+    for (float sz : [13.0, 16.0, 17.0, 20.0, 24.0]) {
+        font.Face face = font.face(sz, font.mono());
+        ui.FaceFont mf = ui.face_font(face);
+        assert(mf.line_height() == face.line, format("size {}: line_height {} != {}", sz, mf.line_height(), face.line));
+        float y = 50.0;
+        for (rune ch : ['│', '─', '┌', '└', '█']) {
+            font.Glyph g = face.glyph(ch);
+            assert(int(round(y + mf.y_off) + g.top) == int(round(y)),
+                   format("size {} {}: FaceFont top={} misaligned with y_off={}", sz, ch, g.top, mf.y_off));
+        }
+    }
 }

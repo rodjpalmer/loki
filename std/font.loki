@@ -8,7 +8,8 @@
 //     small.draw("Score: 120", 16, 12);                // the top left of the first letter
 //     title.center("Überfall!", window_width() / 2, 80, 0xffe070);
 //
-// `font.mono()` is a look with letters that are all as wide, for tables and code.
+// `font.rounded()` (the default), `font.sans()`, `font.serif()`, and `font.mono()` are built-in
+// looks. `font.mono()` puts every letter in the same cell, for tables and code.
 //
 // It knows ASCII, Latin-1 and some signs (€ „ “ ” – — … • arrows). A letter it doesn't know is a
 // box. To make a face takes a few hundredths of a second, so make each once, not in every frame.
@@ -30,12 +31,22 @@ struct Look {
     int shadow_color;
     float advance;              // every letter takes this part of the size, and wide ones are squeezed. 0: each its own
     bool slash_zero;            // a line through the 0, so that it isn't an O
+    float contrast;             // 0: even strokes. 0.42: thinner level strokes, thicker upright
+    float serif;                // 0: none. 0.55: feet on the ends of letters
 }
 // The normal one: round corners, and lines that are as thick everywhere
 Look rounded() {
     return Look{.weight = 0.1, .wide = 1, .round = 1, .gap = 0.1, .line = 1.3};
 }
 Look look() { return rounded(); }
+// Crisp, modern sans: slightly squared corners and a hint of stroke contrast
+Look sans() {
+    return Look{.weight = 0.1, .wide = 1, .round = 0.65, .gap = 0.08, .line = 1.3, .contrast = 0.15};
+}
+// Classic serif: thinner level strokes and feet on the ends of letters
+Look serif() {
+    return Look{.weight = 0.1, .wide = 1, .round = 0.55, .gap = 0.1, .line = 1.3, .contrast = 0.42, .serif = 0.55};
+}
 // For tables, code and grids: each letter takes a cell that is twice as high as wide. It also has the
 // lines and blocks that boxes are made of, which join those in the next cell.
 Look mono() {
@@ -159,7 +170,8 @@ Face face(float size, Look l = look(), string letters = "") {
             continue;
         }
         Point[][] strokes = cell > 0 && EVEN.has(c) ? EVEN[c] : STROKES[c];
-        if (c == '0' && l.slash_zero) { strokes = [s for s in strokes]; strokes.push([Point{1.6, 9, false}, Point{5.4, 3, false}]); }
+        if (l.serif > 0) strokes = with_serifs(strokes, l.serif);
+        if (c == '0' && l.slash_zero) { strokes = [s for s in strokes]; strokes.push([Point{1.6, 9, false, 0}, Point{5.4, 3, false, 0}]); }
         float narrow = across;
         if (cell > 0) {
             float units = 1;
@@ -200,7 +212,7 @@ Face face(float size, Look l = look(), string letters = "") {
 
 // --- from strokes to pixels -----------------------------------------------------------------
 
-struct Point { float x, y; bool soft; }         // soft: a round corner
+struct Point { float x, y; bool soft; int foot; }   // soft: round corner; foot: 1 =, 2 <, 3 >, 4 _
 
 class Drawn {
     int w, h;
@@ -270,7 +282,7 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
             x += pen / 2 + (12 - p.y) * unit * l.slant;
             y += pen / 2;
             x1 = min(x1, x); x2 = max(x2, x); y1 = min(y1, y); y2 = max(y2, y);
-            line.push(Point{x, y, p.soft});
+            line.push(Point{x, y, p.soft, p.foot});
         }
         all.push(line);
     }
@@ -283,10 +295,57 @@ Drawn trace(Point[][] strokes, float pen, float across, float unit, Look l) {
     for (Point[] s : all) {
         Point[] way = softened(s, l.round * 4.5 * unit);
         // a dot is a little larger than the line is thick
-        float dot = way.len == 2 && way[0].x == way[1].x && way[0].y == way[1].y ? pen * 0.12 : 0.0;
-        for (int i = 1; i < way.len; i++) d.line(way[i - 1].x - left, way[i - 1].y - top, way[i].x - left, way[i].y - top, edge, dot);
+        bool is_dot = way.len == 2 && way[0].x == way[1].x && way[0].y == way[1].y;
+        float dot_extra = is_dot ? pen * 0.12 : 0.0;
+        for (int i = 1; i < way.len; i++) {
+            float ax = way[i - 1].x - left;
+            float ay = way[i - 1].y - top;
+            float bx = way[i].x - left;
+            float by = way[i].y - top;
+            float seg_dot = dot_extra;
+            if (!is_dot && l.contrast > 0) {
+                float dx = bx - ax;
+                float dy = by - ay;
+                float len2 = dx * dx + dy * dy;
+                if (abs(dy) < 0.01) {
+                    int p = int(pen);
+                    int drop = int(round(pen * l.contrast / 2.0)) * 2;
+                    int min_thin = (p % 2 == 1) ? 1 : 2;
+                    int thin = imax(p - drop, min_thin);
+                    seg_dot = float(thin - p) * 0.5;
+                } else if (abs(dx) < 0.01) {
+                    seg_dot = 0.0;
+                } else if (len2 > 0) {
+                    seg_dot = max(-0.5 * pen * l.contrast * (dx * dx / len2), -(pen - 1.0) * 0.5);
+                }
+            }
+            d.line(ax, ay, bx, by, edge, seg_dot);
+        }
     }
     return d;
+}
+
+Point[][] with_serifs(Point[][] strokes, float serif) {
+    float reach = serif * 2.2;
+    float beak = serif * 2.0;
+    Point[][] out = [];
+    for (Point[] s : strokes) {
+        out.push(s);
+        for (Point p : s) {
+            if (p.foot == 0) continue;
+            if (p.foot == 1) out.push([Point{p.x - reach, p.y, false, 0}, Point{p.x + reach, p.y, false, 0}]);
+            else if (p.foot == 2) out.push([Point{p.x - reach, p.y, false, 0}, Point{p.x, p.y, false, 0}]);
+            else if (p.foot == 3) out.push([Point{p.x, p.y, false, 0}, Point{p.x + reach, p.y, false, 0}]);
+            else if (p.foot == 4) {
+                float dir = p.y <= 4 ? 1.0 : -1.0;
+                out.push([Point{p.x, p.y, false, 0}, Point{p.x, p.y + dir * beak, false, 0}]);
+            }
+        }
+    }
+    float min_x = 0;
+    for (Point[] s : out) for (Point p : s) min_x = min(min_x, p.x);
+    if (min_x < 0) for (int i = 0; i < out.len; i++) out[i] = moved(out[i], -min_x, 0, 1, false);
+    return out;
 }
 
 // The same line with its soft corners as curves
@@ -305,7 +364,7 @@ Point[] softened(Point[] s, float most) {
             float pa = u * u * (u + 3 * t * 0.45);
             float pb = t * t * (t + 3 * u * 0.45);
             float pc = 1 - pa - pb;
-            out.push(Point{a.x * pa + p.x * pc + b.x * pb, a.y * pa + p.y * pc + b.y * pb, false});
+            out.push(Point{a.x * pa + p.x * pc + b.x * pb, a.y * pa + p.y * pc + b.y * pb, false, 0});
         }
     }
     return out;
@@ -317,7 +376,7 @@ Point shorter(Point p, Point to, float most) {
     float len = sqrt(dx * dx + dy * dy);
     if (len <= 0) return p;
     float t = min(most, to.soft ? len / 2 : len) / len;
-    return Point{p.x + dx * t, p.y + dy * t, false};
+    return Point{p.x + dx * t, p.y + dy * t, false, 0};
 }
 
 // --- lines and blocks -----------------------------------------------------------------------
@@ -395,35 +454,36 @@ Drawn shape(int[] s, int w, int h, int thin) {
 
 // A letter, then its strokes with " / " between them, as points: x to the right, y down. A capital
 // is from 0 to 12, a small letter from 4 to 12, and 16 is how far a g goes down. "~" is a round
-// corner. A stroke from a point to itself is a dot.
+// corner. A trailing "=" is a serif foot on both sides, "<" left, ">" right, "_" a beak.
+// A stroke from a point to itself is a dot.
 string[] LETTERS = [
     "\x00 0,0 7,0 7,12 0,12 0,0",
-    "A 0,12 4,0 8,12 / 1.4,8 6.6,8",
-    "B 0,6 0,0 7,0~ 7,5.7~ 0,5.7 / 0,5.7 7.7,5.7~ 7.7,12~ 0,12 0,5",
+    "A 0,12= 4,0 8,12= / 1.4,8 6.6,8",
+    "B 0,6 0,0< 7,0~ 7,5.7~ 0,5.7 / 0,5.7 7.7,5.7~ 7.7,12~ 0,12< 0,5",
     "C 8,2.7 8,0~ 0,0~ 0,12~ 8,12~ 8,9.3",
-    "D 0,0 0,12 8,12~ 8,0~ 0,0",
-    "E 7,0 0,0 0,12 7,12 / 0,6 6,6",
-    "F 7,0 0,0 0,12 / 0,6 6,6",
+    "D 0,0< 0,12< 8,12~ 8,0~ 0,0",
+    "E 7,0_ 0,0< 0,12< 7,12_ / 0,6 6,6",
+    "F 7,0_ 0,0< 0,12= / 0,6 6,6",
     "G 8,2.7 8,0~ 0,0~ 0,12~ 8,12~ 8,6.5 4.5,6.5",
-    "H 0,0 0,12 / 8,0 8,12 / 0,6 8,6",
-    "I 0,0 0,12",
-    "J 6,0 6,12~ 0,12~ 0,9",
-    "K 0,0 0,12 / 7.5,0 0,7 / 2.6,4.7 8,12",
-    "L 0,0 0,12 6.5,12",
-    "M 0,12 0,0 5,8 10,0 10,12",
-    "N 0,12 0,0 8,12 8,0",
+    "H 0,0= 0,12= / 8,0= 8,12= / 0,6 8,6",
+    "I 0,0= 0,12=",
+    "J 6,0= 6,12~ 0,12~ 0,9",
+    "K 0,0= 0,12= / 7.5,0= 0,7 / 2.6,4.7 8,12=",
+    "L 0,0= 0,12< 6.5,12_",
+    "M 0,12= 0,0< 5,8 10,0> 10,12=",
+    "N 0,12= 0,0< 8,12 8,0=",
     "O 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0",
-    "P 0,12 0,0 7.7,0~ 7.7,6.6~ 0,6.6",
+    "P 0,12= 0,0< 7.7,0~ 7.7,6.6~ 0,6.6",
     "Q 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0 / 5,9 8.5,13",
-    "R 0,12 0,0 7.7,0~ 7.7,6.6~ 0,6.6 / 4,6.6 8,12",
+    "R 0,12= 0,0< 7.7,0~ 7.7,6.6~ 0,6.6 / 4,6.6 8,12>",
     "S 7.6,2 7.6,0~ 0,0~ 0,5.8~ 7.8,5.8~ 7.8,12~ 0,12~ 0,10",
-    "T 0,0 8,0 / 4,0 4,12",
-    "U 0,0 0,12~ 8,12~ 8,0",
-    "V 0,0 4,12 8,0",
-    "W 0,0 2.8,12 5.6,3 8.4,12 11.2,0",
-    "X 0,0 8,12 / 8,0 0,12",
-    "Y 0,0 4,6 8,0 / 4,6 4,12",
-    "Z 0,0 8,0 0,12 8,12",
+    "T 0,0_ 8,0_ / 4,0 4,12=",
+    "U 0,0= 0,12~ 8,12~ 8,0=",
+    "V 0,0= 4,12 8,0=",
+    "W 0,0= 2.8,12 5.6,3 8.4,12 11.2,0=",
+    "X 0,0= 8,12= / 8,0= 0,12=",
+    "Y 0,0= 4,6 8,0= / 4,6 4,12=",
+    "Z 0,0_ 8,0 0,12 8,12_",
     "0 3.5,0 7,0~ 7,12~ 0,12~ 0,0~ 3.5,0",
     "1 0,2.5 3,0 3,12",
     "2 0,2.7 0,0~ 7,0~ 7,5~ 0,12 7,12",
@@ -434,33 +494,33 @@ string[] LETTERS = [
     "7 0,0 7,0 2.5,12",
     "8 3.5,5.7 6.6,5.7~ 6.6,0~ 0.4,0~ 0.4,5.7~ 3.5,5.7 / 3.5,5.7 7,5.7~ 7,12~ 0,12~ 0,5.7~ 3.5,5.7",
     "9 0.3,9.7 0.3,12~ 7,12~ 7,0~ 0,0~ 0,6.8~ 7,6.8~ 7,3.5",
-    "a 0.4,5.3 0.4,4~ 6,4~ 6,12 / 6,7.4 0,7.4~ 0,12~ 6,12",
-    "b 0,0 0,12 6.2,12~ 6.2,4~ 0,4",
+    "a 0.4,5.3 0.4,4~ 6,4~ 6,12> / 6,7.4 0,7.4~ 0,12~ 6,12",
+    "b 0,0< 0,12 6.2,12~ 6.2,4~ 0,4",
     "c 6,5.8 6,4~ 0,4~ 0,12~ 6,12~ 6,10.2",
-    "d 6.2,0 6.2,12 0,12~ 0,4~ 6.2,4",
+    "d 6.2,0< 6.2,12> 0,12~ 0,4~ 6.2,4",
     "e 0,8 6.2,8 6.2,4~ 0,4~ 0,12~ 5.8,12",
-    "f 4.4,0 1.5,0~ 1.5,12 / 0,4 4,4",
+    "f 4.4,0 1.5,0~ 1.5,12= / 0,4 4,4",
     "g 6.2,4 6.2,16~ 0.5,16 / 6.2,12 0,12~ 0,4~ 6.2,4",
-    "h 0,0 0,12 / 0,4 6,4~ 6,12",
-    "i 0,4 0,12 / 0,0.7 0,0.7",
-    "ı 0,4 0,12",
-    "j 2,4 2,16~ 0,16 / 2,0.7 2,0.7",
-    "k 0,0 0,12 / 5.5,4 0,9 / 2.1,7.3 6,12",
-    "l 0,0 0,12~ 2.2,12",
-    "m 0,4 0,12 / 0,4 9.4,4~ 9.4,12 / 4.7,4 4.7,12",
-    "n 0,4 0,12 / 0,4 6,4~ 6,12",
+    "h 0,0< 0,12= / 0,4 6,4~ 6,12=",
+    "i 0,4< 0,12= / 0,0.7 0,0.7",
+    "ı 0,4< 0,12=",
+    "j 2,4< 2,16~ 0,16 / 2,0.7 2,0.7",
+    "k 0,0< 0,12= / 5.5,4= 0,9 / 2.1,7.3 6,12=",
+    "l 0,0< 0,12~ 2.2,12",
+    "m 0,4< 0,12= / 0,4 9.4,4~ 9.4,12= / 4.7,4 4.7,12=",
+    "n 0,4< 0,12= / 0,4 6,4~ 6,12=",
     "o 3.1,4 6.2,4~ 6.2,12~ 0,12~ 0,4~ 3.1,4",
-    "p 0,4 0,16 / 0,4 6.2,4~ 6.2,12~ 0,12",
-    "q 6.2,4 6.2,16 / 6.2,4 0,4~ 0,12~ 6.2,12",
-    "r 0,12 0,4 4,4~ 4,5.6",
+    "p 0,4< 0,16= / 0,4 6.2,4~ 6.2,12~ 0,12",
+    "q 6.2,4 6.2,16= / 6.2,4 0,4~ 0,12~ 6.2,12",
+    "r 0,12= 0,4< 4,4~ 4,5.6",
     "s 5.8,5.2 5.8,4~ 0,4~ 0,7.8~ 6,7.8~ 6,12~ 0,12~ 0,10.8",
     "t 1.6,1 1.6,12~ 4.4,12 / 0,4 4.2,4",
-    "u 0,4 0,12~ 6,12 / 6,4 6,12",
-    "v 0,4 3.1,12 6.2,4",
-    "w 0,4 2.3,12 4.7,5.5 7.1,12 9.4,4",
-    "x 0,4 6,12 / 6,4 0,12",
-    "y 0,4 3.1,12 / 6.2,4 1.7,16~ 0,16",
-    "z 0,4 6,4 0,12 6,12",
+    "u 0,4< 0,12~ 6,12> / 6,4< 6,12",
+    "v 0,4= 3.1,12 6.2,4=",
+    "w 0,4= 2.3,12 4.7,5.5 7.1,12 9.4,4=",
+    "x 0,4= 6,12= / 6,4= 0,12=",
+    "y 0,4= 3.1,12 / 6.2,4= 1.7,16~ 0,16",
+    "z 0,4_ 6,4 0,12 6,12_",
     "! 0,0 0,8 / 0,12 0,12",
     "\" 0,0 0,3 / 3,0 3,3",
     "# 2.7,0.5 1.5,11.5 / 6.7,0.5 5.5,11.5 / 0.3,4 8.2,4 / 0,8 7.9,8",
@@ -518,17 +578,17 @@ string[] LETTERS = [
     "¿ 3.3,4 3.3,4 / 3.3,7.6 3.3,10.4~ 0,10.4~ 0,16~ 6.6,16~ 6.6,13.4",
     "× 0.5,4.5 5.5,9.5 / 5.5,4.5 0.5,9.5",
     "÷ 0,7 6.4,7 / 3.2,3.6 3.2,3.6 / 3.2,10.4 3.2,10.4",
-    "Æ 0,12 5.5,0 12.5,0 / 1.8,8 6.5,8 / 6.5,0 6.5,12 12.5,12 / 6.5,6 11.5,6",
+    "Æ 0,12= 5.5,0 12.5,0_ / 1.8,8 6.5,8 / 6.5,0 6.5,12< 12.5,12_ / 6.5,6 11.5,6",
     "æ 0.4,5.3 0.4,4~ 5.6,4~ 5.6,12 / 5.6,7.8 0,7.8~ 0,12~ 5.6,12 / 5.6,8 11.4,8 11.4,4~ 5.6,4~ 5.6,12~ 11,12",
-    "Œ 13,0 4,0 0,0~ 0,12~ 4,12 13,12 / 6.8,0 6.8,12 / 6.8,6 12,6",
+    "Œ 13,0_ 4,0 0,0~ 0,12~ 4,12 13,12_ / 6.8,0 6.8,12 / 6.8,6 12,6",
     "œ 3,4 5.6,4~ 5.6,12~ 0,12~ 0,4~ 3,4 / 5.6,8 11.4,8 11.4,4~ 5.6,4~ 5.6,12~ 11,12",
     "Ø 4,0 8,0~ 8,12~ 0,12~ 0,0~ 4,0 / 0,13 8,-1",
     "ø 3.1,4 6.2,4~ 6.2,12~ 0,12~ 0,4~ 3.1,4 / 0,13 6.2,3",
-    "Ð 1.6,0 1.6,12 9.4,12~ 9.4,0~ 1.6,0 / 0,6 5,6",
+    "Ð 1.6,0< 1.6,12< 9.4,12~ 9.4,0~ 1.6,0 / 0,6 5,6",
     "ð 6.2,8 6.2,12~ 0,12~ 0,5~ 6.2,5~ 6.2,9 / 6.2,8 6.2,3~ 2,0 / 1.5,3 5.5,0",
-    "Þ 0,0 0,12 / 0,2.6 7.7,2.6~ 7.7,9.2~ 0,9.2",
-    "þ 0,0 0,16 / 0,4 6.2,4~ 6.2,12~ 0,12",
-    "ß 0,12 0,0~ 5.6,0~ 5.6,5.2~ 2.8,5.2 / 2.8,5.2 6.4,5.2~ 6.4,12~ 2.8,12",
+    "Þ 0,0= 0,12= / 0,2.6 7.7,2.6~ 7.7,9.2~ 0,9.2",
+    "þ 0,0< 0,16= / 0,4 6.2,4~ 6.2,12~ 0,12",
+    "ß 0,12= 0,0~ 5.6,0~ 5.6,5.2~ 2.8,5.2 / 2.8,5.2 6.4,5.2~ 6.4,12~ 2.8,12",
     // and signs
     "€ 8.6,2.7 8.6,0~ 1.4,0~ 1.4,12~ 8.6,12~ 8.6,9.3 / 0,4.7 6,4.7 / 0,7.3 6,7.3",
     "– 0,7 7,7",
@@ -596,23 +656,30 @@ void read_strokes() {
         string[] w = strings.split(m, " ");
         Point[][] all = [];
         for (int i = 1; i + 3 < w.len; i += 4) {
-            for (Point[] s : STROKES[int(runes(w[i])[0])]) all.push(moved(s, number(w[i + 1]), number(w[i + 2]), number(w[i + 3])));
+            for (Point[] s : STROKES[int(runes(w[i])[0])]) all.push(moved(s, number(w[i + 1]), number(w[i + 2]), number(w[i + 3]), false));
         }
         learn(int(runes(w[0])[0]), all);
     }
 }
-Point[] moved(Point[] s, float x, float y, float times) {
+Point[] moved(Point[] s, float x, float y, float times, bool keep_foot = true) {
     Point[] out = [];
-    for (Point p : s) out.push(Point{p.x * times + x, p.y * times + y, p.soft});
+    for (Point p : s) out.push(Point{p.x * times + x, p.y * times + y, p.soft, keep_foot ? p.foot : 0});
     return out;
 }
 Point[][] strokes_of(string text) {
     Point[][] all = [[]];
     for (string word : strings.split(text, " ")) {
         if (word == "/") { all.push([]); continue; }
-        bool soft = word[word.len - 1] == '~';
-        string[] xy = strings.split(soft ? word[0:word.len - 1] : word, ",");
-        all[all.len - 1].push(Point{number(xy[0]), number(xy[1]), soft});
+        int foot = 0;
+        bool soft = false;
+        int last = word[word.len - 1];
+        if (last == '~') soft = true;
+        else if (last == '=') foot = 1;
+        else if (last == '<') foot = 2;
+        else if (last == '>') foot = 3;
+        else if (last == '_') foot = 4;
+        string[] xy = strings.split(soft || foot != 0 ? word[0:word.len - 1] : word, ",");
+        all[all.len - 1].push(Point{number(xy[0]), number(xy[1]), soft, foot});
     }
     return all;
 }

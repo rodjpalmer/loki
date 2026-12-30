@@ -141,7 +141,7 @@ void apply_style() {
 bool! init() {
     try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
     Font f = load_font("examples/3d/font.ttf", 15) catch null;
-    ren = ui_sdl.renderer_2d(f);
+    ren = ui_sdl.renderer_2d(ui_sdl.sdl_font(f));
     ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     log_lines.push("Initialized loki:ui with ModernPainter");
     theme_idx = theme_index("adwaita_dark");

@@ -61,6 +61,14 @@ Fields:
 
 ## Pluggable Interfaces (`loki:ui`)
 
+### `ui.FontFace`, `ui.TextFace`, and `ui.FaceFont` (shared top-left-origin font interface)
+
+`loki:ui` uses a single **top-left-of-line-cell** origin convention for all text, matching SDL `Font` directly. `std:font.Face` uses the **top of capitals** as its origin, so wrap it with `ui.face_font(f)` when passing it to a renderer. `FaceFont` exposes the full row pitch (`f.line`) as `line_height()` and shifts `draw()` down by `round((f.line - f.capital) / 2)` so capitals stay centered in widgets, accents stay inside the row, and `font.mono()` box-drawing lines join seamlessly.
+
+- `interface FontFace`: `float width(string s)`, `float line_height()`, `void draw(string s, float x, float y, Color c)`
+- `interface TextFace`: `float width(string s)`, `float height(string s)`, `void draw(string s, float x, float y, int color, float alpha, float scale)` (matches `std:font.Face`)
+- `ui.face_font(TextFace f)` -> `FaceFont` (returns `null` if `f == null`)
+
 ### `ui.Renderer` (backend plugin)
 
 Implement these methods on any `class` to plug in a new renderer backend (2D, 3D, GPU, terminal, or headless test mock):
@@ -76,6 +84,13 @@ Implement these methods on any `class` to plug in a new renderer backend (2D, 3D
 - `draw_text(string text, float x, float y, Color c)`
 - `float measure_text(string text)`, `float line_height()`
 - `draw_image(Any image, Rect dst, Color tint)`
+
+### `ui.MonoRenderer` (optional second font interface)
+
+Implement these methods on a `Renderer` to supply a separate monospace font for Markdown fenced code blocks, inline `` `code` `` spans, and `ctx.terminal` (with exact row-height alignment so box-drawing glyphs join seamlessly across lines). Renderers that don't implement `MonoRenderer` automatically fall back to `draw_text` / `measure_text` / `line_height`.
+
+- `draw_mono(string text, float x, float y, Color c)`
+- `float measure_mono(string text)`, `float mono_line_height()`
 
 ### `ui.Painter` (separate draw plugin / theme engine)
 
@@ -100,7 +115,7 @@ You can compose over an existing painter (e.g., hold `ui_themes.ModernPainter ba
 | `feed_key(KeyCode k, bool shift = false, bool ctrl = false)`, `feed_text(string s)` | Chronologically ordered keyboard & UTF-8 text input |
 | `feed_clipboard(string text)`, `string take_clipboard_out()` | Clipboard bridge |
 
-Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`, `changed`, `submitted`, `cursor`, `last_widget_rect`, `last_widget_hovered`.
+Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`, `changed`, `submitted`, `cursor`, `last_widget_rect`, `last_widget_hovered`. Metric helpers: `measure_text(s)`, `line_height()`, `measure_mono(s)`, `mono_line_height()`.
 
 ### Windows & Containers
 | Signature | Notes |
@@ -159,8 +174,11 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 
 | Type / Function | Context | Notes |
 |---|---|---|
-| `ui_sdl.renderer_2d(Font font = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and `SDL3_ttf` (falls back to built-in 8×8 font when `font == null`) |
-| `ui_sdl.canvas_renderer(int w, int h, Font font = null, Color clear = transparent)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
-| `ui_sdl.gpu_renderer(gpu.Target target, Font font = null, bool clear = false, Color clear_color = transparent)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown) |
+| `ui_sdl.sdl_font(Font font = null)` -> `SdlFont` | Font wrapper | Adapts an SDL3_ttf `Font` (or `null` for the built-in 8×8 font) to top-left-origin `ui.FontFace` |
+| `ui_sdl.face_font(ui.TextFace f)` -> `ui.FaceFont` | Font wrapper | Convenience alias for `ui.face_font(f)` (wraps `std:font.Face` to top-left-origin `ui.FontFace`) |
+| `ui_sdl.renderer_2d(ui.FontFace font = null, ui.FontFace mono = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and any `ui.FontFace` (falls back to built-in 8×8 font when `font == null`). Optional `mono` powers Markdown code and `ctx.terminal` with row-aligned `font.mono()` box joins |
+| `ui_sdl.canvas_renderer(int w, int h, ui.FontFace font = null, Color clear = transparent, ui.FontFace mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
+| `ui_sdl.gpu_renderer(gpu.Target target, Font font = null, bool clear = false, Color clear_color = transparent, Font mono_font = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown; supports separate `mono_font`) |
+| `ui_sdl.app(Painter painter = null, Theme theme = default_theme(), ui.FontFace font = null, float scale = 1.0, ui.FontFace mono = null)` -> `App` | 2D app scaffold | Wraps `ui.Context`, `Renderer2D`, `HostSync`, and event polling |
 | `ui_sdl.feed_event(ui.Context ctx, Event ev)` | Input bridge | Translates SDL mouse, wheel, keyboard, text, and Ctrl+C/V/X/A clipboard events |
 | `ui_sdl.HostSync` (`.sync(ctx)`) | Host sync | Automatically syncs OS clipboard output, `text_input(bool)` IME state, and `sdl:input.set_cursor` |

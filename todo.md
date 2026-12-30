@@ -136,8 +136,6 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Libraries
 
-- [ ] `std:font`: `sans()` and `serif()` next to `rounded()` and `mono()`. See the [notes](#fonts).
-- [ ] `loki:ui`: a second font, so that code in Markdown and `ctx.terminal` can use `font.mono()` between normal text. Their rows are 3 pixels higher than the font, so the lines of boxes don't join yet.
 - [ ] More kinds of fields for `std:forms`. See the [notes](#forms).
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
@@ -209,19 +207,6 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
   - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
 - **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
-
-## Fonts
-
-Two more looks for `std:font`, from the same strokes. `rounded()` (the default, unchanged) and `mono()` are done.
-
-- **`font.sans()`:** `round = 0.65`, level strokes a little thinner than upright ones (`contrast = 0.15`), and letters slightly closer together.
-- **`font.serif()`:** `contrast = 0.42`, and feet on the ends of the strokes (`serif = 0.55`).
-- **New fields of `Look`** are 0 or `false` in `rounded()`, so that `font.look() == font.rounded()` and no game changes.
-- **`contrast`** belongs in `Drawn.line`, from the direction of each piece: `dot` there already makes a piece thicker by itself, so a thinner one is a negative `dot`. Thin strokes have to stay whole pixels, at least one, and as odd or even as the pen, or the sharp edges are lost: the test "the size is what it says, and edges are sharp" only looks at `H`, so add letters with level strokes such as `E`.
-- **`serif`** only on letters, not on `!`, `"`, `/` and `|`, and not on closed strokes (`O`, `0` start and end at the top). The ends of strokes aren't enough: in `E`, `B`, `D`, `F` and `L` the foot of the stem is a corner in the middle of a stroke, while the same corner in `b` has none. It may need a mark in the table of strokes.
-- **With `mono()`:** `face` squeezes a letter with `narrow` before `trace`, from the widest point of its strokes. Feet that `trace` adds are not in that width, so a serif in a cell needs room for them. `WIDER` has strokes with feet for `I l i j r 1`: don't add them twice.
-- **Lines and blocks** (`SHAPES`, `shape`) are pixels in `Drawn.ink`, not strokes: `contrast` and `serif` don't touch them.
-- **To look at it:** `examples/fonts` could show the looks by name.
 
 ## Forms
 

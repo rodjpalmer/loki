@@ -197,6 +197,68 @@ Theme default_theme() {
 }
 
 // ---------------------------------------------------------------------------
+// Shared Top-Left-Origin Font Interface & TextFace Adapter
+// ---------------------------------------------------------------------------
+
+// Shared top-left-origin font interface for UI renderers.
+// (x, y) is the top-left of the line cell of height line_height().
+// Matches SDL Font directly; wrap std:font.Face with ui.face_font(f).
+interface FontFace {
+    float width(string s);
+    float line_height();
+    void draw(string s, float x, float y, Color c);
+}
+
+// Duck-typed interface matching std:font.Face (top-of-capitals origin).
+interface TextFace {
+    float width(string s);
+    float height(string s);
+    void draw(string s, float x, float y, int color, float alpha, float scale);
+}
+
+// Adapts a top-of-capitals TextFace (e.g. std:font.Face) to top-left-origin FontFace.
+// line_height() is the full row pitch (f.line) and draw() shifts y by round((line - cap) / 2)
+// so capitals stay centered in widgets, accents stay inside the row, and mono box lines join.
+class FaceFont {
+    TextFace face;
+    float cap;
+    float line;
+    float y_off;
+
+    void _sync() {
+        if (this.face == null) return;
+        this.cap = this.face.height("A");
+        float step = this.face.height("A\nA") - this.cap;
+        this.line = step > 0.0 ? step : max(this.cap, 10.0);
+        this.y_off = this.line > this.cap ? round((this.line - this.cap) / 2.0) : 0.0;
+    }
+
+    float width(string s) {
+        if (this.face == null) return float(char_count(s)) * 8.0;
+        return this.face.width(s);
+    }
+
+    float line_height() {
+        if (this.line <= 0.0) this._sync();
+        return this.line > 0.0 ? this.line : 10.0;
+    }
+
+    void draw(string s, float x, float y, Color c) {
+        if (c.a == 0 || s == "" || this.face == null) return;
+        if (this.line <= 0.0) this._sync();
+        int col = (int(c.r) << 16) | (int(c.g) << 8) | int(c.b);
+        this.face.draw(s, x, y + this.y_off, col, float(c.a) / 255.0, 1.0);
+    }
+}
+
+FaceFont face_font(TextFace f) {
+    if (f == null) return null;
+    FaceFont ff = FaceFont{ .face = f };
+    ff._sync();
+    return ff;
+}
+
+// ---------------------------------------------------------------------------
 // Pluggable Renderer Backend Interface
 // ---------------------------------------------------------------------------
 
@@ -218,6 +280,13 @@ interface Renderer {
     float measure_text(string text);
     float line_height();
     void draw_image(Any image, Rect dst, Color tint);
+}
+
+// Optional second (monospace) font backend for code blocks, inline code, and terminal widgets
+interface MonoRenderer {
+    void draw_mono(string text, float x, float y, Color c);
+    float measure_mono(string text);
+    float mono_line_height();
 }
 
 // ---------------------------------------------------------------------------
@@ -375,7 +444,7 @@ enum DrawOp {
     FillGradientRect,
     FillCircle, StrokeCircle,
     FillTriangle, DrawLine,
-    DrawText, DrawImage,
+    DrawText, DrawMono, DrawImage,
 }
 
 class DrawCmd {
@@ -437,12 +506,25 @@ class DrawBuffer {
     void draw_text(string text, float x, float y, Color col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.DrawText, .text = text, .a = x, .b = y, .col = col });
     }
+    void draw_mono(string text, float x, float y, Color col) {
+        this.cmds.push(DrawCmd{ .op = DrawOp.DrawMono, .text = text, .a = x, .b = y, .col = col });
+    }
     float measure_text(string text) {
         if (this.metrics == null) return float(char_count(text)) * 8.0;
         return this.metrics.measure_text(text);
     }
     float line_height() {
         if (this.metrics == null) return 14.0;
+        return this.metrics.line_height();
+    }
+    float measure_mono(string text) {
+        if (this.metrics == null) return float(char_count(text)) * 8.0;
+        if (this.metrics is MonoRenderer mr) return mr.measure_mono(text);
+        return this.metrics.measure_text(text);
+    }
+    float mono_line_height() {
+        if (this.metrics == null) return 14.0;
+        if (this.metrics is MonoRenderer mr) return mr.mono_line_height();
         return this.metrics.line_height();
     }
     void draw_image(Any image, Rect dst, Color tint) {
@@ -464,6 +546,9 @@ class DrawBuffer {
                 case .FillTriangle:       target.fill_triangle(cmd.a, cmd.b, cmd.c, cmd.d, cmd.e, cmd.f, cmd.col);
                 case .DrawLine:           target.draw_line(cmd.a, cmd.b, cmd.c, cmd.d, cmd.col);
                 case .DrawText:           target.draw_text(cmd.text, cmd.a, cmd.b, cmd.col);
+                case .DrawMono:
+                    if (target is MonoRenderer mr) mr.draw_mono(cmd.text, cmd.a, cmd.b, cmd.col);
+                    else target.draw_text(cmd.text, cmd.a, cmd.b, cmd.col);
                 case .DrawImage:          target.draw_image(cmd.image, cmd.r, cmd.col);
             }
         }
@@ -1222,6 +1307,18 @@ class Context {
 
     float line_height() {
         if (this.renderer == null) return 14.0;
+        return this.renderer.line_height();
+    }
+
+    float measure_mono(string s) {
+        if (this.renderer == null) return float(char_count(s)) * 8.0;
+        if (this.renderer is MonoRenderer mr) return mr.measure_mono(s);
+        return this.renderer.measure_text(s);
+    }
+
+    float mono_line_height() {
+        if (this.renderer == null) return 14.0;
+        if (this.renderer is MonoRenderer mr) return mr.mono_line_height();
         return this.renderer.line_height();
     }
 
@@ -3294,7 +3391,101 @@ class Context {
         return r;
     }
 
-    // Markdown renderer widget (headings, code blocks, quotes, lists, rules, paragraphs)
+    // Word-wrapped text with optional inline `code` spans rendered in the mono font
+    void _markdown_inline(string text, bool muted = false) {
+        bool has_pair = false;
+        int first_bt = -1;
+        for (int i = 0; i < text.len; i++) {
+            if (text[i] == 96) {
+                if (first_bt < 0) first_bt = i;
+                else { has_pair = true; break; }
+            }
+        }
+        if (!has_pair) {
+            this.text_wrapped(text, muted);
+            return;
+        }
+
+        string[] tok_text = make(string[], 0);
+        bool[] tok_code = make(bool[], 0);
+        bool[] tok_space = make(bool[], 0);
+        bool pending_space = false;
+        int pos = 0;
+        while (pos < text.len) {
+            int open = -1;
+            int close = -1;
+            for (int i = pos; i < text.len; i++) {
+                if (text[i] == 96) {
+                    if (open < 0) open = i;
+                    else { close = i; break; }
+                }
+            }
+            int plain_end = (open >= 0 && close >= 0) ? open : text.len;
+            if (plain_end > pos) {
+                int start = pos;
+                for (int i = pos; i <= plain_end; i++) {
+                    bool is_sp = i < plain_end && text[i] == 32;
+                    if (is_sp || i == plain_end) {
+                        if (i > start) {
+                            tok_text.push(text[start:i]);
+                            tok_code.push(false);
+                            tok_space.push(pending_space);
+                            pending_space = false;
+                        }
+                        if (is_sp) pending_space = true;
+                        start = i + 1;
+                    }
+                }
+            }
+            if (open >= 0 && close >= 0) {
+                string code = text[open + 1:close];
+                if (code != "") {
+                    tok_text.push(code);
+                    tok_code.push(true);
+                    tok_space.push(pending_space);
+                    pending_space = false;
+                }
+                pos = close + 1;
+            } else {
+                break;
+            }
+        }
+
+        LayoutNode lay = this._top_layout();
+        float max_w = max(lay.bounds.w, 40.0);
+        float text_h = this.line_height();
+        float mono_h = this.mono_line_height();
+        float rh = max(max(text_h + 4.0, mono_h), 18.0);
+        float sp_w_full = this.measure_text(" ");
+        Color txt_col = muted ? this.theme.text_muted : this.theme.text;
+
+        Rect r = Rect{};
+        bool has_row = false;
+        float cx = 0.0;
+        for (int k = 0; k < tok_text.len; k++) {
+            string tok = tok_text[k];
+            bool is_code = tok_code[k];
+            float tw = is_code ? (this.measure_mono(tok) + 8.0) : this.measure_text(tok);
+            float sp_w = (tok_space[k] && has_row && cx > 0.0) ? sp_w_full : 0.0;
+            if (!has_row || (cx > 0.0 && cx + sp_w + tw > max_w)) {
+                r = this._next_rect(rh);
+                has_row = true;
+                cx = 0.0;
+                sp_w = 0.0;
+            }
+            cx += sp_w;
+            if (is_code) {
+                Rect pill = Rect{ .x = r.x + cx, .y = r.y + 1.0, .w = tw, .h = r.h - 2.0 };
+                this.active_buf.fill_rounded_rect(pill, 3.0, this.theme.bg);
+                this.active_buf.draw_mono(tok, round(pill.x + 4.0), round(r.y + (r.h - mono_h) * 0.5), this.theme.success);
+            } else {
+                this.active_buf.draw_text(tok, r.x + cx, r.y + (r.h - text_h) * 0.5, txt_col);
+            }
+            cx += tw;
+        }
+    }
+
+    // Markdown renderer widget (headings, code blocks, inline code, quotes, lists, rules, paragraphs)
     void markdown(string md) {
         string[] lines = this._split_lines(md);
         bool in_code = false;
@@ -3304,13 +3495,15 @@ class Context {
             if (l.len >= 3 && l[:3] == "```") {
                 if (in_code) {
                     string[] clines = this._split_lines(code_buf);
-                    float lh = max(this.line_height() + 3.0, 16.0);
+                    float lh = max(this.mono_line_height(), 1.0);
                     Rect cr = this._next_rect(float(imax(clines.len, 1)) * lh + 10.0);
                     this.active_buf.fill_rounded_rect(cr, 4.0, this.theme.bg);
                     this.active_buf.stroke_rounded_rect(cr, 4.0, this.theme.border, 1.0);
                     this.active_buf.push_clip(cr.inset(4.0));
+                    float x0 = round(cr.x + 8.0);
+                    float y0 = round(cr.y + 5.0);
                     for (int ci = 0; ci < clines.len; ci++) {
-                        this.active_buf.draw_text(clines[ci], cr.x + 8.0, cr.y + 5.0 + float(ci) * lh, this.theme.success);
+                        this.active_buf.draw_mono(clines[ci], x0, y0 + float(ci) * lh, this.theme.success);
                     }
                     this.active_buf.pop_clip();
                     code_buf = "";
@@ -3344,9 +3537,9 @@ class Context {
                 this.active_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 1.0, .w = 3.0, .h = r.h - 2.0 }, this.theme.accent);
                 this.active_buf.draw_text(l[2:], r.x + 10.0, r.y + (r.h - this.line_height()) * 0.5, this.theme.text_muted);
             } else if (l.len >= 2 && (l[:2] == "- " || l[:2] == "* ")) {
-                this.text_wrapped("  * " + l[2:], false);
+                this._markdown_inline("  * " + l[2:], false);
             } else {
-                this.text_wrapped(l, false);
+                this._markdown_inline(l, false);
             }
         }
     }
@@ -3400,13 +3593,13 @@ class Context {
             if (is_esc || i == line.len) {
                 if (i > seg_start) {
                     string seg = line[seg_start:i];
-                    float sw = this.measure_text(seg);
+                    float sw = this.measure_mono(seg);
                     Color efg = reverse ? bg : fg;
                     Color ebg = reverse ? fg : bg;
                     if (has_bg || reverse) {
                         this.active_buf.fill_rect(Rect{ .x = cx, .y = y, .w = sw, .h = lh }, ebg);
                     }
-                    this.active_buf.draw_text(seg, cx, y + 1.0, efg);
+                    this.active_buf.draw_mono(seg, cx, y, efg);
                     cx += sw;
                 }
                 if (!is_esc) break;
@@ -3478,7 +3671,7 @@ class Context {
         this.active_buf.fill_rounded_rect(out_r, this.theme.radius, term.bg);
         this.active_buf.stroke_rounded_rect(out_r, this.theme.radius, this.theme.border, this.theme.border_width);
 
-        float lh = max(this.line_height() + 3.0, 16.0);
+        float lh = max(this.mono_line_height(), 1.0);
         float content_h = float(term.lines.len) * lh + 8.0;
         float max_scroll = max(content_h - (out_r.h - 8.0), 0.0);
         if (term.auto_scroll) {
@@ -3492,11 +3685,13 @@ class Context {
         term.scroll_y = clamp(term.scroll_y, 0.0, max_scroll);
 
         Rect clip = out_r.inset(5.0);
+        float base_x = round(clip.x);
+        float base_y = round(clip.y - term.scroll_y);
         this.active_buf.push_clip(clip);
         for (int i = 0; i < term.lines.len; i++) {
-            float ly = clip.y + float(i) * lh - term.scroll_y;
+            float ly = base_y + float(i) * lh;
             if (ly + lh < clip.y || ly > clip.y + clip.h) continue;
-            this._draw_ansi_line(term.lines[i], clip.x, ly, lh, term.fg, term.bg);
+            this._draw_ansi_line(term.lines[i], base_x, ly, lh, term.fg, term.bg);
         }
         this.active_buf.pop_clip();
 

@@ -31,7 +31,7 @@ string md_source =
     "Live Markdown rendered inside a scrollable panel.\n\n" +
     "## Features\n" +
     "- Headings, horizontal rules, and wrapped paragraphs\n" +
-    "- Blockquotes and fenced code blocks\n" +
+    "- Blockquotes, inline `font.mono()` code, and fenced code blocks\n" +
     "- Zero external assets (uses std:font)\n\n" +
     "> Try editing the text above to see instant updates!\n\n" +
     "```\n" +
@@ -122,7 +122,8 @@ bool! init() {
     try window_open("Loki UI — Canvas, Markdown & ANSI Terminal", 1220, 740);
     term.set_color_enabled(true);
     font.Face ui_face = font.face(17);
-    app = ui_sdl.app(ui_themes.modern_painter(), ui_themes.adwaita_dark(), null, ui_face);
+    font.Face mono_face = font.face(17, font.mono());
+    app = ui_sdl.app(ui_themes.modern_painter(), ui_themes.adwaita_dark(), ui.face_font(ui_face), 1.0, ui.face_font(mono_face));
 
     tui_themes = tui.all_themes();
     shell = ui.create_terminal("$ ", 400);

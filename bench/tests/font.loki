@@ -15,6 +15,13 @@ int ink(font.Face f, rune r) {
     for (int y = 0; y < g.h; y++) for (int x = 0; x < g.w; x++) if (dot(f, r, x, y) > 127) sum++;
     return sum;
 }
+int bar_thick(font.Face f) {
+    font.Glyph ge = f.glyph('E');
+    int px = ge.w / 2;
+    int n = 0;
+    for (int y = ge.h / 3; y < (ge.h * 2) / 3; y++) if (dot(f, 'E', px, y) > 127) n++;
+    return n;
+}
 
 test "all letters are there, and each has ink" {
     font.Face f = font.face(20);
@@ -45,19 +52,31 @@ test "no letter looks like another" {
 }
 
 test "the size is what it says, and edges are sharp" {
-    for (float size : [16.0, 24, 40, 63]) {
-        font.Face f = font.face(size);
-        font.Glyph g = f.glyph('H');
-        int top = -1; int foot = 0; int grey = 0;
-        for (int y = 0; y < g.h; y++) {
-            int a = 0;
-            for (int x = 0; x < g.w; x++) a = imax(a, dot(f, 'H', x, y));
-            if (a > 127) { if (top < 0) top = y; foot = y; }
+    for (font.Look look : [font.rounded(), font.sans(), font.serif()]) {
+        for (float size : [16.0, 24, 40, 63]) {
+            font.Face f = font.face(size, look);
+            font.Glyph g = f.glyph('H');
+            int top = -1; int foot = 0; int grey = 0;
+            for (int y = 0; y < g.h; y++) {
+                int a = 0;
+                for (int x = 0; x < g.w; x++) a = imax(a, dot(f, 'H', x, y));
+                if (a > 127) { if (top < 0) top = y; foot = y; }
+            }
+            assert(abs(foot - top + 1 - f.capital) <= 1, format("{}: {} high, not {}", size, foot - top + 1, f.capital));
+            assert(top + g.top == 0, format("{}: starts at {}", size, top + g.top));
+            for (int x = 0; x < g.w; x++) { int a = dot(f, 'H', x, (top + foot) / 4 + top / 2 + 1); if (a > 20 && a < 235) grey++; }
+            assert(grey == 0, format("{}: {} grey pixels across an H", size, grey));
+
+            // Horizontal bar sharpness on E (top bar and middle bar columns away from stem/beak)
+            font.Glyph ge = f.glyph('E');
+            int grey_e = 0;
+            int probe_x = ge.w / 2;
+            for (int y = 0; y < ge.h; y++) {
+                int a = dot(f, 'E', probe_x, y);
+                if (a > 20 && a < 235) grey_e++;
+            }
+            assert(grey_e == 0, format("{}: {} grey pixels down an E", size, grey_e));
         }
-        assert(abs(foot - top + 1 - f.capital) <= 1, format("{}: {} high, not {}", size, foot - top + 1, f.capital));
-        assert(top + g.top == 0, format("{}: starts at {}", size, top + g.top));
-        for (int x = 0; x < g.w; x++) { int a = dot(f, 'H', x, (top + foot) / 4 + top / 2 + 1); if (a > 20 && a < 235) grey++; }
-        assert(grey == 0, format("{}: {} grey pixels across an H", size, grey));
     }
 }
 
@@ -113,4 +132,96 @@ test "mono: every letter is as wide, and lines reach the edge" {
     }
     assert(!font.face(16).glyphs.has(int('─')));
     assert(font.look() == font.rounded());
+}
+
+test "sans and serif: contrast, feet, and with mono" {
+    assert(font.look() == font.rounded());
+
+    // Every ASCII and Latin-1 letter has ink and stays distinct for sans and serif
+    for (font.Look look : [font.sans(), font.serif()]) {
+        font.Face f = font.face(24, look);
+        for (int c = 33; c < 256; c++) {
+            if (c > 126 && c < 161) continue;
+            if (c == 0xad) continue;
+            assert(ink(f, rune(c)) > 2, format("{} is empty", char(rune(c))));
+        }
+        int[] codes = [];
+        for (int c = 33; c < 127; c++) codes.push(c);
+        for (int i, int a : codes) for (int j = i + 1; j < codes.len; j++) {
+            font.Glyph p = f.glyphs[a];
+            font.Glyph q = f.glyphs[codes[j]];
+            if (p.w != q.w || p.h != q.h || p.top != q.top) continue;
+            int other = 0;
+            for (int y = 0; y < p.h; y++) for (int x = 0; x < p.w; x++) {
+                if (abs(dot(f, rune(a), x, y) - dot(f, rune(codes[j]), x, y)) > 100) other++;
+            }
+            assert(other >= 3, format("{} and {} look alike", char(rune(a)), char(rune(codes[j]))));
+        }
+    }
+
+    // Contrast: E's middle horizontal bar is thinner in serif than in rounded at 40 px
+    font.Face r40 = font.face(40, font.rounded());
+    font.Face s40 = font.face(40, font.serif());
+    font.Face sc40 = font.face(40, font.serif() with { serif = 0 });
+    assert(bar_thick(s40) < bar_thick(r40), format("expected thinner E bar: {} vs {}", bar_thick(s40), bar_thick(r40)));
+    assert(bar_thick(sc40) < bar_thick(r40));
+
+    // Serif feet widen H, E, L, add ink to T, and leave ! | O 0 unchanged
+    for (rune ch : ['H', 'E', 'L']) {
+        assert(s40.glyph(ch).w > sc40.glyph(ch).w, format("expected serif foot on {}", ch));
+    }
+    assert(ink(s40, 'T') > ink(sc40, 'T'), "expected serif feet and beaks on T");
+    for (rune ch : ['!', '|', 'O', '0']) {
+        assert(s40.glyph(ch).w == sc40.glyph(ch).w && ink(s40, ch) == ink(sc40, ch), format("{} should not gain serifs", ch));
+    }
+    // b has a top-left serif foot on its ascender, NOT a bottom-left foot on its baseline
+    font.Glyph gb = s40.glyph('b');
+    int b_top_y = -1; int b_bot_y = -1;
+    for (int y = 0; y < gb.h; y++) for (int x = 0; x < gb.w; x++) {
+        if (dot(s40, 'b', x, y) > 127) { if (b_top_y < 0) b_top_y = y; b_bot_y = y; }
+    }
+    int b_top_x = gb.w; int b_mid_x = gb.w; int b_bot_x = gb.w;
+    for (int x = 0; x < gb.w; x++) {
+        if (b_top_x == gb.w && dot(s40, 'b', x, b_top_y + 1) > 127) b_top_x = x;
+        if (b_mid_x == gb.w && dot(s40, 'b', x, (b_top_y + b_bot_y) / 3) > 127) b_mid_x = x;
+        if (b_bot_x == gb.w && dot(s40, 'b', x, b_bot_y - 1) > 127) b_bot_x = x;
+    }
+    assert(b_top_x < b_mid_x, format("b should have top-left foot: top={} mid={}", b_top_x, b_mid_x));
+    assert(b_bot_x == b_mid_x, format("b should have no bottom-left foot: bot={} mid={}", b_bot_x, b_mid_x));
+    // By contrast, E has a bottom-left foot extending left of its stem
+    font.Glyph ge = s40.glyph('E');
+    int e_top_y = -1; int e_bot_y = -1;
+    for (int y = 0; y < ge.h; y++) for (int x = 0; x < ge.w; x++) {
+        if (dot(s40, 'E', x, y) > 127) { if (e_top_y < 0) e_top_y = y; e_bot_y = y; }
+    }
+    int e_mid_x = ge.w; int e_bot_x = ge.w;
+    for (int x = 0; x < ge.w; x++) {
+        if (e_mid_x == ge.w && dot(s40, 'E', x, (e_top_y + e_bot_y) / 3) > 127) e_mid_x = x;
+        if (e_bot_x == ge.w && dot(s40, 'E', x, e_bot_y - 1) > 127) e_bot_x = x;
+    }
+    assert(e_bot_x < e_mid_x, format("E should have bottom-left foot: bot={} mid={}", e_bot_x, e_mid_x));
+
+    // mono() combined with contrast and serif stays in its cell and leaves SHAPES untouched
+    font.Look ms = font.mono() with { contrast = 0.42, serif = 0.55 };
+    for (float size : [16.0, 20, 40]) {
+        font.Face fm = font.face(size, ms);
+        font.Face fbase = font.face(size, font.mono());
+        float step = round(size * 0.6);
+        for (int c, font.Glyph g : fm.glyphs) {
+            assert(g.step == step, format("{}: {} step {} != {}", size, char(rune(c)), g.step, step));
+            if (c > 32 && c < 127) assert(g.left >= -2 && g.left + g.w <= step + 2, format("{}: {} outside cell", size, char(rune(c))));
+        }
+        // EVEN glyphs I and 1 should not gain extra serifs when serif is set on mono
+        for (rune ch : ['I', 'l', 'i', 'j', 'r', '1']) {
+            assert(fm.glyph(ch).w == fbase.glyph(ch).w && fm.glyph(ch).left == fbase.glyph(ch).left,
+                   format("{}: mono+serif altered EVEN glyph {}", size, ch));
+        }
+        // SHAPES stay untouched
+        for (rune ch : ['─', '│', '█']) {
+            font.Glyph g1 = fm.glyph(ch);
+            font.Glyph g2 = fbase.glyph(ch);
+            assert(g1.w == g2.w && g1.h == g2.h && ink(fm, ch) == ink(fbase, ch),
+                   format("{}: mono+serif altered shape {}", size, ch));
+        }
+    }
 }
