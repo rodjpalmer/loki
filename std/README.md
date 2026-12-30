@@ -45,7 +45,7 @@ import t "std:timer";            // reached as t.every(...)
 | `audio/mixer` | buses for `loki:audio` (`MUSIC`, `AMBIENCE`, `SFX`, `LOUD`, `UI`), tracks with fixed numbers, `play`, `muffle`, `set_indoors`, `set_paused`, `set_listener` |
 | `audio/sfx`   | arcade sounds in one call: `play(.Jump)`, `play_at(.Hit, pos, view)`; 17 kinds, variations by seed, and `Sound` recipes of your own |
 | `audio/score` | music as text for `loki:audio`: `hits`, `stabs`, `chord`, `line`, `roll`, `plays` |
-| `audio/vis`   | theme-aware audio visualization plugins (`Spectrum`, `Scope`, `Mirror`, `Radial`, `Vector`, `Meters`) and `Rack` switcher |
+| `audio/vis`   | theme-aware audio visualization plugins (`Spectrum`, `Scope`, `Mirror`, `Radial`, `Vector`, `Meters`, `Waterfall`) and `Rack` switcher |
 
 ## 2D Games (`std/2d/`)
 

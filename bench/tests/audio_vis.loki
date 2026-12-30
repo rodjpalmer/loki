@@ -160,7 +160,7 @@ test "vis sampler smooths bands and decays when silent" {
 test "vis rack switching, custom plugin, and dropdown" {
     reset_audio();
     vis.Rack r = vis.rack(-1, "test_vis");
-    assert(r.items.len == 6);
+    assert(r.items.len == 7);
     assert(r.current_name() == "Spectrum");
 
     r.next();
@@ -205,5 +205,28 @@ test "vis rack switching, custom plugin, and dropdown" {
     ctx.feed_mouse_button(1, false);
     ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); bool c2 = r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
     assert((c1 || c2) && r.current_name() == "Oscilloscope");
+    audio.stop_all();
+}
+
+test "waterfall accumulates history and caps cleanly" {
+    reset_audio();
+    vis.Waterfall wf = vis.Waterfall{ .cap = 8, .step_dt = 0.02 };
+    vis.Sampler s = vis.sampler(-1, 16, 128);
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 69, 0.9);
+    audio.render_offline(2400);
+
+    for (int i = 0; i < 12; i++) {
+        wf.update(s.sample(0.025, float(i)));
+    }
+    assert(wf.count == 8, format("expected capped history of 8, got {}", wf.count));
+    assert(wf.rows.len == 8);
+    int latest = (wf.head - 1 + wf.cap) % wf.cap;
+    assert(wf.rows[latest].len == 16);
+    assert(max_abs(wf.rows[latest]) > 0.2, "waterfall should record active spectrum");
+
+    vis.Rack r = vis.rack(-1, "wf_rack");
+    r.select("Waterfall");
+    assert(r.current_name() == "Waterfall");
     audio.stop_all();
 }

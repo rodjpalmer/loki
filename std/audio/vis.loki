@@ -459,8 +459,120 @@ class Meters {
     }
 }
 
+// 7. Scrolling spectrogram waterfall with live top crest bars
+class Waterfall {
+    Frame f;
+    float[][] rows;
+    int head;
+    int count;
+    int cap;
+    float accum;
+    float step_dt;
+    string lut_id;
+    int[] lut;
+
+    string name() { return "Waterfall"; }
+
+    void push_row(float[] src) {
+        if (cap <= 0) cap = 80;
+        if (rows.len != cap) {
+            rows = make(float[][], cap);
+            head = 0;
+            count = 0;
+        }
+        rows[head] = [v for v in src];
+        head = (head + 1) % cap;
+        if (count < cap) count += 1;
+    }
+
+    void update(Frame next) {
+        f = next;
+        if (cap <= 0) cap = 80;
+        if (step_dt <= 0.0) step_dt = 1.0 / 30.0;
+        if (count == 0) {
+            push_row(next.bands);
+            return;
+        }
+        accum += next.dt;
+        int pushes = 0;
+        while (accum >= step_dt && pushes < 8) {
+            push_row(next.bands);
+            accum -= step_dt;
+            pushes += 1;
+        }
+        if (accum >= step_dt) accum = 0.0;
+    }
+
+    void ensure_lut(themes.Palette pal, int bg) {
+        if (lut_id == pal.id && lut.len == 32) return;
+        lut = make(int[], 32);
+        for (int i = 0; i < 32; i++) {
+            float t = float(i) / 31.0;
+            if (t < 0.40) lut[i] = themes.mix(bg, pal.accent, t / 0.40);
+            else if (t < 0.78) lut[i] = themes.mix(pal.accent, pal.highlight, (t - 0.40) / 0.38);
+            else lut[i] = themes.mix(pal.highlight, pal.fg, (t - 0.78) / 0.22);
+        }
+        lut_id = pal.id;
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        ensure_lut(pal, bg);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float crest_h = clamp(h * 0.16, 24.0, 64.0);
+        int n_bands = f.bands.len;
+        if (n_bands > 0) {
+            float slot = w / float(n_bands);
+            float gap = slot > 5.0 ? 1.5 : 0.5;
+            float bw = max(slot - gap, 1.0);
+            float inner_h = max(crest_h - 6.0, 4.0);
+            for (int i = 0; i < n_bands; i++) {
+                float v = clamp(f.bands[i], 0.0, 1.0);
+                float pk = i < f.peaks.len ? clamp(f.peaks[i], 0.0, 1.0) : v;
+                float bh = v * inner_h;
+                float bx = x + float(i) * slot;
+                _paint(themes.mix(pal.accent, pal.highlight, v), 0.92);
+                fill_rect(bx, y + crest_h - 2.0 - bh, bw, bh);
+                _paint(pal.fg, 0.85);
+                fill_rect(bx, y + crest_h - 2.0 - pk * inner_h - 1.0, bw, 1.5);
+            }
+        }
+
+        _paint(pal.border, 0.8);
+        fill_rect(x, y + crest_h, w, 1.0);
+
+        float wy = y + crest_h + 1.0;
+        float wh = max(h - crest_h - 1.0, 10.0);
+        if (cap > 0 && count > 0) {
+            float row_h = wh / float(cap);
+            float sub_y = step_dt > 0.0 ? clamp(accum / step_dt, 0.0, 1.0) * row_h : 0.0;
+            float rh = row_h + 0.75;
+            for (int r = 0; r < count; r++) {
+                float ry = wy + float(r) * row_h + sub_y;
+                if (ry >= y + h) break;
+                int slot = (head - 1 - r + cap) % cap;
+                float[] band_row = rows[slot];
+                int nb = band_row.len;
+                if (nb == 0) continue;
+                float bw = w / float(nb);
+                for (int i = 0; i < nb; i++) {
+                    float v = band_row[i];
+                    if (v < 0.03) continue;
+                    int ci = imax(imin(int(v * 31.0), 31), 0);
+                    _paint(lut[ci]);
+                    fill_rect(x + float(i) * bw, ry, bw + 0.5, rh);
+                }
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
 Visualizer[] defaults() {
-    return [Spectrum{}, Scope{}, Mirror{}, Radial{}, Vector{}, Meters{}];
+    return [Spectrum{}, Scope{}, Mirror{}, Radial{}, Vector{}, Meters{}, Waterfall{}];
 }
 
 // --- Plugin Rack & switcher -------------------------------------------------
