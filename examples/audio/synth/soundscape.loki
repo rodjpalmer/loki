@@ -1,0 +1,197 @@
+// soundscape.loki - Showcases Blown Pipe/Brass, 2D Morphing Wavetable + Unison,
+// Granular Sample Clouds, Shimmer Reverb, 3D Spatializer, Tape, Body & Formant FX!
+//
+//   loki examples/audio/synth/soundscape.loki
+//
+//   Space        play / pause the cinematic arrangement
+//   1 .. 5       switch solo keyboard: Flute / Clarinet / Sax / Brass / Supersaw
+//   A W S E D F T G Y H U J K   play solo keyboard
+//   Z            toggle Lo-Fi Tape FX on Master
+//   X            toggle Shimmer Reverb on Flute/Solo
+//   C            toggle Formant Vowel LFO on Wavetable Pad
+//   Left / Right rotate 3D listener yaw (hear the orbiting fire/chimes move around you!)
+//   Esc          quit
+
+import "loki:audio";
+import "piano.loki";
+
+Font letters = builtin_font();
+
+Event ev = {};
+bool playing = true;
+bool tape_on = false;
+bool shimmer_on = true;
+bool formant_on = false;
+int solo_idx = 0;
+float listener_yaw = 0.0;
+float orbit_angle = 0.0;
+int step_idx = 0;
+int tick_accum = 0;
+
+int tape_fx = 0;
+int shimmer_fx = 0;
+int formant_fx = 0;
+int spatial_fx = 0;
+
+float[] meters = [0.0, 0.0, 0.0, 0.0, 0.0];
+int[] MELODY = [64, -1, 67, -1, 71, -1, 74, -1, 72, -1, 69, -1, 67, -1, 64, -1];
+
+struct Solo { string name; audio.Instrument() sound; }
+
+Solo[] SOLOS = [
+    {"1: Pipe Flute", audio.pipe_flute},
+    {"2: Pipe Clarinet", audio.pipe_clarinet},
+    {"3: Pipe Saxophone", audio.pipe_sax},
+    {"4: Pipe Brass Horn", audio.pipe_brass},
+    {"5: Wavetable 7-Voice Supersaw", audio.wt_supersaw},
+];
+
+void set_solo(int idx) {
+    solo_idx = idx;
+    audio.Instrument inst = SOLOS[idx].sound();
+    audio.release(4);
+    audio.set_instrument(4, inst with { volume = 0.72 });
+}
+
+bool! init() {
+    window_open("loki:audio — Pipes, Wavetables, Granular & 3D Spatial FX", 940, 600) catch return false;
+    set_tick_rate(60);
+    audio.reverb(0.6, 0.4, 0.0); // use per-track Shimmer/Reverb FX instead
+
+    // Build a warm harmonic procedural sample for the Granular Cloud drone
+    float[] pcm = make(float[], 48000);
+    for (int i = 0; i < 48000; i++) {
+        float t = float(i) / 48000.0;
+        pcm[i] = sin(t * 261.63 * TAU) * 0.55 +
+                 sin(t * 392.00 * TAU) * 0.30 +
+                 sin(t * 523.25 * TAU) * 0.15;
+    }
+    audio.Sample drone_src = audio.sample_from_floats(pcm, 1, 48000);
+
+    // Track 0: Morphing Wavetable Pad + toggleable Formant Vowel LFO
+    audio.set_instrument(0, audio.wt_pad() with { reverb = 0.0, volume = 0.55 });
+    formant_fx = audio.add_fx(0, audio.fx_formant(0.0, 0.0, 0.82, 0.35, 1.8, 0.75));
+    audio.bypass_fx(0, formant_fx, !formant_on);
+
+    // Track 1: Frozen Granular Cloud Drone
+    audio.set_instrument(1, audio.gran_freeze(drone_src) with { reverb = 0.0, volume = 0.50 });
+    audio.add_fx(1, audio.fx_shimmer(0.86, 0.35, 0.48, 12.0, 0.40));
+
+    // Track 2: Karplus-Strong Acoustic Guitar through Wooden Acoustic Body FX!
+    audio.set_instrument(2, audio.ks_guitar() with { reverb = 0.0, volume = 0.65 });
+    audio.add_fx(2, audio.fx_body(.AcousticGuitar, 0.85));
+
+    // Track 3: Orbiting 3D Spatialized PhISEM Wind Chimes!
+    audio.set_instrument(3, audio.phisem_chimes() with { reverb = 0.0, volume = 0.85 });
+    spatial_fx = audio.add_fx(3, audio.fx_spatial(4.0, 0.0, -3.0, 1.5, 24.0, 1.0, 0.6));
+
+    // Track 4: Playable Pipe / Wavetable Solo + Shimmer Reverb
+    set_solo(0);
+    shimmer_fx = audio.add_fx(4, audio.fx_shimmer(0.84, 0.35, 0.45, 12.0, 0.38));
+
+    // Master FX: Lo-Fi Tape (toggleable) + Brickwall Lookahead Limiter!
+    tape_fx = audio.add_master_fx(audio.fx_tape(0.35, 0.25, 0.55, 0.14, 0.10, 1.0));
+    audio.bypass_fx(-1, tape_fx, !tape_on);
+    audio.add_master_fx(audio.fx_limiter(-0.5, 0.08, 1.5));
+
+    // Start lush Granular drone + initial pad chord
+    audio.note(1, 52, 0.75); // E3 frozen cloud
+    audio.note(0, 52, 0.65);
+    audio.note(0, 59, 0.60);
+    audio.note(0, 64, 0.58);
+    return true;
+}
+
+void tick() {
+    for (int ch = 0; ch < 5; ch++) {
+        meters[ch] = max(meters[ch] * 0.86, min(audio.level(ch) * 2.5, 1.0));
+    }
+    orbit_angle += 0.018;
+    float ox = sin(orbit_angle) * 5.0;
+    float oz = -cos(orbit_angle) * 5.0;
+    audio.set_spatial_pos(3, spatial_fx, ox, 0.4, oz);
+    audio.set_listener(0.0, 0.0, 0.0, listener_yaw, 0.0);
+
+    if (playing) {
+        if (tick_accum == 0) {
+            int n = MELODY[step_idx];
+            if (n >= 0) audio.note(2, n, 0.75);
+            if (step_idx % 4 == 0) audio.note(3, 64 + (step_idx % 8), 0.75);
+            step_idx = (step_idx + 1) % 16;
+        }
+        tick_accum = (tick_accum + 1) % 12;
+    }
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .KeyDown:
+                if (ev.repeat) continue;
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:
+                        playing = !playing;
+                        if (!playing) { audio.release(0); audio.release(1); }
+                        else { audio.note(1, 52, 0.75); audio.note(0, 52, 0.65); audio.note(0, 59, 0.60); }
+                    case .Z: tape_on = !tape_on; audio.bypass_fx(-1, tape_fx, !tape_on);
+                    case .X: shimmer_on = !shimmer_on; audio.bypass_fx(4, shimmer_fx, !shimmer_on);
+                    case .C: formant_on = !formant_on; audio.bypass_fx(0, formant_fx, !formant_on);
+                }
+                int digit = int(ev.key) - int(Key.Num1);
+                if (digit >= 0 && digit < SOLOS.len) set_solo(digit);
+                int n = piano.note(ev.key);
+                if (n >= 0) audio.note(4, n, 0.85);
+            case .KeyUp:
+                int n = piano.note(ev.key);
+                if (n >= 0) audio.release_note(4, n);
+        }
+    }
+    if (key_down(.Left))  listener_yaw += 90.0 * dt;
+    if (key_down(.Right)) listener_yaw -= 90.0 * dt;
+
+    set_color(12, 14, 24, 255);
+    clear();
+    letters.draw("Pipes, Wavetables, Granular & 3D FX", 28, 16, 0xEBF2FF, 1, 2);
+
+    letters.draw("Solo: " + SOLOS[solo_idx].name +
+              "   |   Tape (Z): " + (tape_on ? "ON" : "OFF") +
+              "   |   Shimmer (X): " + (shimmer_on ? "ON" : "OFF") +
+              "   |   Formant (C): " + (formant_on ? "ON" : "OFF"), 28, 54, 0x9BAFD2);
+
+    string[] tnames = [
+        "Track 0: Wavetable Pad (+Formant)",
+        "Track 1: Granular Freeze (+Shimmer)",
+        "Track 2: KS Guitar (+Acoustic Body)",
+        "Track 3: 3D Orbiting Wind Chimes",
+        "Track 4: Playable Solo (+Shimmer)"
+    ];
+    for (int ch = 0; ch < 5; ch++) {
+        float y = 92 + float(ch) * 38;
+        set_color(32, 36, 54, 255);
+        fill_rect(290, y, 320, 22);
+        set_color(90 + ch * 32, 210 - ch * 22, 255 - ch * 18, 255);
+        fill_rect(290, y, 320 * meters[ch], 22);
+        letters.draw(tnames[ch], 28, y + 4, 0xD7E0F0);
+    }
+
+    // Top-down 3D radar showing listener + orbiting wind chimes
+    float cx = 765.0;
+    float cy = 225.0;
+    set_color(28, 34, 52, 255);
+    fill_rect(655, 115, 220, 220);
+    set_color(110, 235, 255, 255);
+    float sx = cx + sin(orbit_angle) * 78.0;
+    float sy = cy - cos(orbit_angle) * 78.0;
+    fill_rect(sx - 6, sy - 6, 12, 12);
+    set_color(255, 225, 110, 255);
+    fill_rect(cx - 5, cy - 5, 10, 10);
+    float yrad = listener_yaw * PI / 180.0;
+    draw_line(cx, cy, cx - sin(yrad) * 28.0, cy - cos(yrad) * 28.0);
+    letters.draw("3D Spatial Radar (Left/Right yaw)", 655, 342, 0x96A5C3);
+
+    letters.draw("Space play   1-5 solo   A..K keyboard   Z tape   X shimmer   C formant   Left/Right yaw   Esc quit", 28, 558, 0x7D8AA5);
+    present();
+    return true;
+}

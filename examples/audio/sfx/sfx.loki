@@ -1,0 +1,100 @@
+// sfx.loki - every sound of std:audio/sfx, and variations of each.
+//
+//   loki examples/audio/sfx/sfx.loki
+//
+//   Click one to hear it: a row for each kind, a column for each seed. 0 is the plain one.
+//   Space  the last one again     Left / Right  other seeds     Esc  quit
+
+import "loki:audio";
+import "std:audio/mixer";
+import "std:audio/sfx";
+
+Font letters = builtin_font();
+
+const int ROWS = 17;
+const int ACROSS = 12;
+const int LEFT = 130;                   // where the names are
+const int FOOT = 40;
+
+Event ev = {};
+int first = 0;
+sfx.Clip[] clips = [];                  // row by row
+float[][] shapes = [];                  // how loud each is, in steps, to draw it
+int chosen = 0;
+
+bool! init() {
+    try window_open("Sounds", 1280, 760);
+    mixer.init();
+    fill();
+    return true;
+}
+
+void fill() {
+    for (sfx.Clip c : clips) c.free();
+    clips = []; shapes = [];
+}
+// Some in every frame, so that the window doesn't wait for all of them
+void more(int count) {
+    for (int n = 0; n < count && clips.len < ROWS * ACROSS; n++) {
+        sfx.Sound s = sfx.sound(sfx.Kind(clips.len / ACROSS), first + clips.len % ACROSS);
+        clips.push(sfx.clip(s));
+        float[] pcm = sfx.render(s);
+        float[] shape = [];
+        int step = imax(pcm.len / 40, 1);
+        for (int at = 0; at + step <= pcm.len; at += step) {
+            float top = 0;
+            for (int j = at; j < at + step; j++) top = max(top, abs(pcm[j]));
+            shape.push(top);
+        }
+        shapes.push(shape);
+    }
+}
+string call() {
+    int seed = first + chosen % ACROSS;
+    string name = format("{}", sfx.Kind(chosen / ACROSS));
+    return seed == 0 ? format("sfx.play(.{})", name) : format("sfx.clip(sfx.sound(.{}, {}))", name, seed);
+}
+
+bool frame(float dt) {
+    mixer.update(dt);
+    more(3);
+    float w = (window_width() - LEFT) / float(ACROSS);
+    float h = (window_height() - FOOT) / float(ROWS);
+    int column = int(floor((mouse_x() - LEFT) / w));
+    int row = int(floor(mouse_y() / h));
+    int over = column >= 0 && column < ACROSS && row >= 0 && row < ROWS ? row * ACROSS + column : -1;
+    if (over >= clips.len) over = -1;
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && over >= 0) { chosen = over; clips[chosen].play(); }
+        if (ev.type != .KeyDown) continue;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Space:  if (chosen < clips.len) clips[chosen].play();
+            case .Right:  first += ACROSS; fill();
+            case .Left:   if (first > 0) { first -= ACROSS; fill(); }
+            default:      ;
+        }
+    }
+
+    set_color(22, 25, 36, 255);
+    clear();
+    for (int i, float[] shape : shapes) {
+        float x = LEFT + i % ACROSS * w;
+        float y = i / ACROSS * h;
+        bool on = clips[i].voices.len > 0 && audio.sample_playing(clips[i].voices[clips[i].voices.len - 1]);
+        if (on) set_color(90, 74, 40, 255);
+        else if (i == over) set_color(52, 60, 84, 255);
+        else set_color(34, 39, 56, 255);
+        fill_rect(x + 1, y + 1, w - 3, h - 3);
+        if (on) set_color(255, 206, 90, 255); else set_color(110, 170, 230, 255);
+        for (int j, float v : shape) {
+            float high = max(v * (h - 8), 1);
+            fill_rect(x + 4 + j * (w - 10) / 40, y + h / 2 - high / 2, max((w - 10) / 40 - 1, 1), high);
+        }
+    }
+    for (int k = 0; k < ROWS; k++) letters.draw(format("{}", sfx.Kind(k)), 12, k * h + h / 2 - 9, 0xFFFFFF, 1, 1.5);
+    letters.draw(format("{}   seeds {} to {}", call(), first, first + ACROSS - 1), 12, window_height() - 32, 0xFFFFFF, 1, 2);
+    present();
+    return true;
+}

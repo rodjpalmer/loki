@@ -1,0 +1,208 @@
+// examples/3d/sky/sky.loki
+// Every hour, season and weather of std:3d/sky over a small island, in the frame of std:3d/world:
+//
+//   loki examples/3d/sky/sky.loki [climate] [weather] [hour]
+//
+//   Left / Right   an hour back or on (hold Shift: a month)        P       stop or start the clock
+//   Up / Down      time goes faster or slower                      1 - 9   a weather; 0: as it comes
+//   C              the next climate                                L       lightning, now
+//   I              step indoors: the weather is only heard dimly   F       effects on or off
+//   mouse, W A S D look around, and fly
+//
+// Climates: temperate nordic desert tropical volcanic cyberpunk synthwave alien
+
+import "loki:math";
+import "loki:sys";
+import "sdl:g3d";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:audio/mixer";
+import "std:weather";
+import "std:3d/sky";
+import "std:3d/world";
+import "std:3d/water";
+import "std:3d/groundcover";
+import "std:3d/foliage";
+
+Font letters = builtin_font();
+
+const float SIZE = 150;         // of the island
+const int   N = 90;             // squares, each way
+
+world.World w;
+world.Scene scene;
+camera3d.Flyer eye;
+g3d.Mesh land;
+g3d.Mesh trunk;
+g3d.Mesh crown;
+g3d.Mesh hut;
+g3d.Mesh roof;
+g3d.Mesh window;
+g3d.Material ground;
+g3d.Material bark;
+g3d.Material leaf;
+g3d.Material wall;
+g3d.Material thatch;
+g3d.Material lamp;
+water.Surface sea;
+groundcover.Cover grass;
+vec3.Vec3[] trees = [];
+int  climate = 0;
+bool indoors = false;
+
+weather.Climate[] climates() {
+    return [weather.temperate(), weather.nordic(), weather.desert(), weather.tropical(), weather.volcanic(), weather.cyberpunk(), weather.synthwave(), weather.alien()];
+}
+
+float height(float x, float z) {
+    float away = sqrt(x * x + z * z) / (SIZE * 0.5);
+    return 9 * (1 - math.smoothstep(0.15, 0.95, away)) - 3 + math.fbm2(x * 0.03, z * 0.03) * 4 * (1 - away * 0.5);
+}
+
+g3d.Mesh make_land() {
+    float[] v = [];
+    int[] at = [];
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+        float x = (float(i) / N - 0.5) * SIZE * 1.3;
+        float z = (float(j) / N - 0.5) * SIZE * 1.3;
+        float y = height(x, z);
+        vec3.Vec3 n = vec3.of(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalized();
+        float green = math.smoothstep(0.5, 1.6, y) * math.smoothstep(0.75, 0.9, n.y);
+        for (float f : [x, y, z, n.x, n.y, n.z, x * 0.1, z * 0.1, lerp(0.76, 0.36, green), lerp(0.66, 0.47, green), lerp(0.48, 0.26, green), 1]) v.push(f);
+        if (i == N || j == N) continue;
+        int a = j * (N + 1) + i;
+        for (int k : [a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2]) at.push(k);
+    }
+    return g3d.mesh(v, at);
+}
+
+bool! init() {
+    string[] args = sys.args();
+    int k = 0;
+    float hour = 17;
+    weather.Kind kind = .Cloudy;
+    bool fixed = false;
+    for (string a : args) {
+        for (int i, weather.Climate c : climates()) if (c.name == a) k = i;
+        for (int i : 0..9) if (lower(string(weather.Kind(i))) == a) { kind = weather.Kind(i); fixed = true; }
+        hour = float_of(a, hour);
+    }
+    climate = k;
+    w = try world.open("Sky", 1200, 740, climates()[k]);
+    w.above.now.clock.hour = hour;
+    if (fixed) w.above.now.set(kind, true);
+    w.above.now.flashes = 0.8;
+    w.mirror = true;
+    mixer.init();
+    w.hear();
+
+    land = make_land();
+    ground = g3d.material(255, 255, 255) with { specular = 0.05 };
+    foliage.Plant p = foliage.pine(4);
+    trunk = g3d.mesh(p.wood.vertices, p.wood.indices);
+    crown = g3d.mesh(p.leaves.vertices, p.leaves.indices);
+    bark = g3d.material(255, 255, 255) with { specular = 0 };
+    leaf = bark;
+    hut = g3d.box(6, 3.4, 5);
+    roof = g3d.box(7, 0.5, 6);
+    window = g3d.box(1.2, 1.1, 0.1);
+    wall = g3d.material(168, 128, 92);
+    thatch = g3d.material(110, 72, 56);
+    lamp = g3d.material(255, 206, 120);
+    math.Rng dice = math.rng(5);
+    while (trees.len < 26) {
+        float x = dice.next_range(-55, 55);
+        float z = dice.next_range(-55, 55);
+        float y = height(x, z);
+        if (y > 1.4 && sqrt((x - 2) * (x - 2) + (z + 4) * (z + 4)) > 11 && abs(x - 18) + abs(z - 30) > 16) trees.push(vec3.of(x, y - 0.1, z));
+    }
+    sea = water.surface(height, 0, water.lake() with { waves = 0.16, length = 12.0, clear = 5.0, foam = 0.5 }, 320, 40, 12);
+    grass = groundcover.cover(height);
+    grass.add(groundcover.grass(), groundcover.both(groundcover.between(height, 1.1, 40), groundcover.patches(14, 0.8)));
+    grass.add(groundcover.flowers(), groundcover.both(groundcover.between(height, 1.3, 40), groundcover.patches(9, 0.3, 5)));
+    eye = camera3d.flyer(vec3.of(17, 11, 22), 0.45, -0.1);
+    sea.fill(eye.pos);
+    grass.fill(eye.pos);
+    scene = world.Scene{.lights = lights, .solid = solid, .cutouts = cutouts, .see_through = see_through};
+    return true;
+}
+
+float float_of(string s, float or_else) { return parse_float(s) catch or_else; }
+
+float lamps() { return 1 - math.smoothstep(0.2, 0.45, w.above.now.air.daylight); }
+float FLOOR() { return height(2, -4) + 1.2; }
+
+void lights() {
+    if (lamps() > 0) g3d.point_light(2, FLOOR() + 1.4, 1, 255, 190, 100, 2.2 * lamps(), 14);
+}
+void solid() {
+    g3d.draw(land, g3d.Transform{}, ground);
+    g3d.draw(hut, g3d.at(2, FLOOR(), -4), wall);
+    g3d.draw(roof, g3d.at(2, FLOOR() + 1.9, -4), thatch);
+    lamp.unlit = lamps() > 0.5;
+    lamp.glow = lamps() * 1.2;
+    for (float x : [0.4, 3.6]) g3d.draw(window, g3d.at(x, FLOOR() + 0.3, -1.5), lamp);
+    for (int i, vec3.Vec3 at : trees) {
+        g3d.Transform t = g3d.Transform{.x = at.x, .y = at.y, .z = at.z, .yaw = float(i * 77), .scale = 1.0 + float(i % 5) * 0.14};
+        g3d.draw(trunk, t, bark);
+        g3d.draw(crown, t, leaf);
+    }
+}
+void cutouts() { grass.draw(); }
+void see_through() {
+    // the colours of the hour, or a lake would shine at night
+    weather.Atmosphere a = w.above.now.air;
+    sea.water.mirror = w.fancy ? w.below.texture : null;
+    sea.water.waves = 0.08 + a.wind * 0.35;
+    sea.draw(w.above.time);
+}
+
+void choose(int k) {
+    climate = k % climates().len;
+    w.above.now.climate = climates()[climate];
+    w.above.now.clock.latitude = climates()[climate].latitude;
+}
+
+bool frame(float dt) {
+    weather.Weather now = w.above.now;
+    Event ev = {};
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseMove && mouse_down(1)) eye.turn(-ev.dx * 0.004, -ev.dy * 0.004);
+        if (ev.type != .KeyDown) continue;
+        int digit = int(ev.key) - int(Key.Num1);
+        if (digit >= 0 && digit < 9) now.set(weather.Kind(digit));
+        bool shift = key_down(.LShift);
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Num0:   now.free();
+            case .Right:  now.clock.skip(shift ? now.clock.year * 2 : 1);
+            case .Left:   now.clock.skip(shift ? now.clock.year * -2 : -1);
+            case .Up:     now.clock.hour_seconds = max(now.clock.hour_seconds / 2, 0.25);
+            case .Down:   now.clock.hour_seconds = min(now.clock.hour_seconds * 2, 3600);
+            case .P:      now.clock.paused = !now.clock.paused;
+            case .C:      choose(climate + 1);
+            case .L:      now.strike(eye.pos, 90);
+            case .I:      indoors = !indoors; mixer.set_indoors(indoors ? 1.0 : 0.0);
+            case .F:      w.fancy = !w.fancy;
+        }
+    }
+    eye.move(dt, axis(.W, .S), axis(.D, .A));
+    eye.pos.y = max(eye.pos.y, max(height(eye.pos.x, eye.pos.z), 0) + 1.2);
+    sea.update(eye.pos);
+    grass.update(eye.pos);
+    g3d.Camera cam = eye.shot().camera();
+    w.update(dt, cam);
+    w.render(cam, scene);
+
+    set_color(12, 16, 28, 170);
+    fill_rect(12, 12, 560, 62);
+    letters.draw(format("{}   {}, day {}   {}   {}   {} C", now.clock.text(), now.clock.season(), int(now.clock.day) + 1, now.climate.name, now.kind, int(floor(now.temperature + 0.5))), 22, 20, 0xEBF0FA);
+    letters.draw("arrows: time   C climate   1-9 weather  0 as it comes   L lightning", 22, 36, 0xA0B4D2);
+    letters.draw("P stop the clock   I indoors   F effects   WASD and mouse: move", 22, 52, 0xA0B4D2);
+    present();
+    return true;
+}
+float axis(Key more, Key less) { return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0); }
+
+void shutdown() { w.free(); }

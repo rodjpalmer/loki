@@ -81,21 +81,21 @@ apps/critter/
 | To make | Read |
 |---|---|
 | 2D game with levels, title, pause | `apps/platformer/` (`play.loki` rules, `levels.loki` levels as text, `platformer.loki` window) |
-| 2D game in one file | `examples/sdl/sdl.loki`, `apps/loderunner/loderunner.loki` |
+| 2D game in one file | `examples/2d/sdl/sdl.loki`, `apps/loderunner/loderunner.loki` |
 | cards, dragging with the mouse, undo, a toolbar | `apps/solitaire/solitaire.loki` |
-| turns, maps from a seed, a saved game | `apps/roguelike/` (`rules.loki`), `examples/saving/`, `examples/procgen/` |
-| first-person 3D game | `apps/dungeon/`, `examples/shooter/` |
-| 3D racing or flying | `apps/speed/`, `examples/3d/playground.loki` |
-| 3D scene, water, sky, trees | `examples/3d/scene.loki`, `examples/3d/shore.loki`, `examples/sky/`, `examples/foliage/` |
+| turns, maps from a seed, a saved game | `apps/roguelike/` (`rules.loki`), `examples/data/saving/`, `examples/games/procgen/` |
+| first-person 3D game | `apps/dungeon/`, `examples/3d/shooter/` |
+| 3D racing or flying | `apps/speed/`, `examples/3d/scenes/playground.loki` |
+| 3D scene, water, sky, trees | `examples/3d/scenes/scene.loki`, `examples/3d/scenes/shore.loki`, `examples/3d/sky/`, `examples/3d/foliage/` |
 | cutscenes, guards, things that wait | `apps/heist/night.loki` |
-| grid game, terminal and window | `examples/cells/` |
-| music and synth sounds | `apps/tracker/`, `examples/synth/song.loki`; sound effects: `examples/sfx/`; 128 instruments: `examples/gm/` |
+| grid game, terminal and window | `examples/ui/cells/` |
+| music and synth sounds | `apps/tracker/`, `examples/audio/synth/song.loki`; sound effects: `examples/audio/sfx/`; 128 instruments: `examples/audio/gm/` |
 | play or show `.mid` files | `apps/midi/` (`song.loki` reads one: channels, bars, lyrics; `midi.loki` window) |
-| windows with buttons and sliders | `examples/ui/ui_demo.loki` |
-| command-line tool | `examples/cli/cli.loki`, `examples/words/` |
-| files, JSON, SQL and columns | `examples/files/`, `examples/saving/`, `examples/data/` |
-| network, MQTT | `examples/chat/`, `examples/mqtt_data/` |
-| plugins in their own VM | `examples/plugins/` |
+| windows with buttons and sliders | `examples/ui/widgets/ui_demo.loki` |
+| command-line tool | `examples/cli/term/cli.loki`, `examples/cli/words/` |
+| files, JSON, SQL and columns | `examples/data/files/`, `examples/data/saving/`, `examples/data/queries/` |
+| network, MQTT | `examples/net/chat/`, `examples/net/mqtt_data/` |
+| plugins in their own VM | `examples/runtime/plugins/` |
 
 `apps/daft/` and `apps/noise_fly/` are big (2,800 and 7,400 lines): open them only for one question at a time.
 

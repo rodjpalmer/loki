@@ -1,6 +1,6 @@
 # HOWTO — Movement in 3D Games
 
-`std:3d/player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air and a **`Racer`** on a track. Every setting is in [API — `std:3d/player3d`](../API/std/3d.md#std3dplayer3d). `examples/3d/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/csg/csg.loki`, `apps/daft` and `apps/noise_fly` are built on it.
+`std:3d/player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air and a **`Racer`** on a track. Every setting is in [API — `std:3d/player3d`](../API/std/3d.md#std3dplayer3d). `examples/3d/scenes/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/3d/csg/csg.loki`, `apps/daft` and `apps/noise_fly` are built on it.
 
 It draws nothing and reads no keys. You give it what the player wants, as numbers from -1 to 1, and it gives you a place, some angles and a list of what happened. So a gamepad, a computer player or a test can steer it too.
 
@@ -165,7 +165,7 @@ camera3d.Shot drive(player3d.Wheel wheel, vec3.Vec3[] others, float dt) {
 
 Hold the hand brake in a bend to drift; `charge` fills up, and at 1 letting go gives a push. `rough` in the World slows it down off the road, and `road` gives `assist` a direction to help with. Set `walls = true` when the World has a `move` besides its `ground`, to bump into things.
 
-A computer driver is a few lines: aim at a place on the road ahead, and steer by the angle to it. See `drive_rival` in `examples/3d/playground.loki`.
+A computer driver is a few lines: aim at a place on the road ahead, and steer by the angle to it. See `drive_rival` in `examples/3d/scenes/playground.loki`.
 
 ## When Not to Use It
 

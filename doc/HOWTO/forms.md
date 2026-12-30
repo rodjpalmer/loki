@@ -1,6 +1,6 @@
 # HOWTO — Forms in the Terminal and in a Window
 
-`std:forms` asks for the fields of a struct and checks the answers. The same form runs in a terminal and, with `std:forms_ui`, in a window. The calls are in [API — `std:forms`](../API/std/core.md#stdforms). `examples/forms` has one form in both.
+`std:forms` asks for the fields of a struct and checks the answers. The same form runs in a terminal and, with `std:forms_ui`, in a window. The calls are in [API — `std:forms`](../API/std/core.md#stdforms). `examples/ui/forms` has one form in both.
 
 ## A Struct Is Enough
 

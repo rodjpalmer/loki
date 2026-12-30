@@ -1,6 +1,6 @@
 # HOWTO — Networking
 
-Connect programs over TCP with `loki:net`. Every call is listed in [API — `loki:net`](../API/net/net.md), and `examples/chat/chat.loki` is a complete server with clients.
+Connect programs over TCP with `loki:net`. Every call is listed in [API — `loki:net`](../API/net/net.md), and `examples/net/chat/chat.loki` is a complete server with clients.
 
 Each example below is a whole script. Run it with `loki name.loki`.
 

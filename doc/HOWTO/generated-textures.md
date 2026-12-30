@@ -6,13 +6,13 @@ A game can make its textures when it starts, and ship without image files. Three
 - [`loki:texture`](../API/media/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 
-`examples/shiny/shiny.loki` shows every recipe as a picture, as a tile (which moves, if it can) and as an endless plane. These games paint everything they show:
+`examples/2d/shiny/shiny.loki` shows every recipe as a picture, as a tile (which moves, if it can) and as an endless plane. These games paint everything they show:
 
 - `apps/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
 - `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:shiny`.
 - `apps/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:shiny`.
 - `apps/speed` has nearly white textures for its track and ships, and colours them in the meshes.
-- `examples/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
+- `examples/2d/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
 
 ## A First Texture
 

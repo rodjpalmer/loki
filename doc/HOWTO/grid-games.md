@@ -2,7 +2,7 @@
 
 Snake, a roguelike or a file browser need no pictures: a grid of letters and coloured squares is enough. With `std:cells` you write such a program once, and it runs in a terminal and in a window. The calls are in [API — `std:cells`](../API/std/core.md#stdcells).
 
-`examples/cells` has a menu, Snake and falling blocks: `loki examples/cells` in the terminal, `loki examples/cells/window.loki` in a window.
+`examples/ui/cells` has a menu, Snake and falling blocks: `loki examples/ui/cells` in the terminal, `loki examples/ui/cells/window.loki` in a window.
 
 ## The Game
 
@@ -67,7 +67,7 @@ These are two programs, as one that imports `std:cells_ui` needs SDL3 and a term
 
 A terminal doesn't tell when a key is let go, so the grid doesn't either. For a game that moves a little in each step, keep the direction and let a key change it, as Snake does. A game in which you hold a key to run is better made with [`std:actions`](input.md).
 
-If two quick presses must both count, keep them in a list and take one for each step: `examples/cells/snake.loki` does this with its turns.
+If two quick presses must both count, keep them in a list and take one for each step: `examples/ui/cells/snake.loki` does this with its turns.
 
 ## Squares
 

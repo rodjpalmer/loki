@@ -1,0 +1,3 @@
+# The folder has several programs: this one runs with  loki examples/ui/widgets
+main = "ui_demo.loki"
+name = "Widgets"

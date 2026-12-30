@@ -1,0 +1,3 @@
+# The folder has several programs: this one runs with  loki examples/cli/term
+main = "cli.loki"
+name = "CLI & TUI"

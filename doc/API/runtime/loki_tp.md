@@ -34,8 +34,8 @@ loki-tp [options] folder [-- script args...]      # its script, see runner.md
 ## Examples
 
 ```sh
-loki-tp examples/hello/hello.loki -o hello.exe        # transpile + compile with Odin (-o:speed)
-loki-tp -run examples/hello/hello.loki                # transpile, compile, and run immediately
+loki-tp examples/lang/hello/hello.loki -o hello.exe        # transpile + compile with Odin (-o:speed)
+loki-tp -run examples/lang/hello/hello.loki                # transpile, compile, and run immediately
 loki-tp -emit-odin bench/workloads/loops.loki         # inspect generated Odin source
 loki-tp -keep-odin out.odin app.loki -o app.exe       # build exe and keep standalone out.odin
 ```

@@ -1,0 +1,207 @@
+// shore.loki - the waters of std:3d/water, and what can lie on the land: g3d.coat and g3d.wet.
+//
+//     loki examples/3d/scenes/shore.loki [pond|lake|sea|storm|swamp] [none|snow|sand|moss|ash|rain]
+//
+//   1 pond   2 lake   3 sea   4 storm   5 swamp          each turns into the next
+//   0 nothing   6 snow   7 sand   8 moss   9 ash   R rain
+//   W A S D, arrows   fly      Space   something falls into the water      Esc  leave
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "loki:math";
+import "loki:sys";
+import "std:slices";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:3d/groundcover";
+import "std:3d/water";
+
+Font letters = builtin_font();
+
+const string[] WATERS = ["pond", "lake", "sea", "storm", "swamp"];
+enum Coat { None, Snow, Sand, Moss, Ash, Rain }
+
+gpu.Target view;
+gpu.Target dark;
+Event ev = {};
+g3d.Mesh land;
+g3d.Mesh hull;
+g3d.Mesh mast;
+g3d.Mesh stone;
+g3d.Copies stones;
+groundcover.Cover grass;
+water.Surface sea;
+camera3d.Flyer eye = camera3d.flyer(vec3.of(7, 3.6, 25), 0.35, -0.2, 14);
+math.Rng dice = math.rng(4);
+
+int kind = 2;
+Coat laid = .None;          // what lies on the land
+Coat next_laid = .None;
+float amount = 0;
+float clock = 0;
+
+// A bay with an island in it. The water is at 0.
+float land_at(float x, float z) {
+    float d = sqrt(x * x + (z - 60) * (z - 60));
+    float beach = (d - 95) * -0.11;
+    float isle = 9 * exp(-((x + 14) * (x + 14) + (z + 30) * (z + 30)) / 260) + 6 * exp(-((x - 30) * (x - 30) + (z + 14) * (z + 14)) / 90);
+    float shore = 2.4 * math.smoothstep(24, 60, z) - 5 * math.smoothstep(30, -14, z);
+    return max(shore + math.fbm2(x * 0.05, z * 0.05, 3) * 1.6, -7) + isle + beach * 0.02;
+}
+
+g3d.Water water_of(int i) { return [water.pond(), water.lake(), water.sea(), water.storm(), water.swamp()][i]; }
+
+g3d.Mesh land_mesh() {
+    const int N = 130;
+    const float CELL = 1.6;
+    float[] v = [];
+    int[] ix = [];
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+        float x = (i - N / 2) * CELL;
+        float z = (j - N / 2) * CELL;
+        float y = land_at(x, z);
+        vec3.Vec3 n = vec3.of(land_at(x - 0.8, z) - land_at(x + 0.8, z), 1.6, land_at(x, z - 0.8) - land_at(x, z + 0.8)).normalized();
+        vec3.Vec3 colour = vec3.lerp(vec3.of(0.8, 0.7, 0.5), vec3.of(0.36, 0.48, 0.26), math.smoothstep(0.9, 2.0, y + math.noise2(x * 0.2, z * 0.2) * 0.4));
+        colour = vec3.lerp(vec3.of(0.46, 0.43, 0.4), colour, math.smoothstep(0.72, 0.86, n.y));
+        for (float f : [x, y, z, n.x, n.y, n.z, x, z, colour.x, colour.y, colour.z, 1]) v.push(f);
+        if (i < N && j < N) {
+            int a = j * (N + 1) + i;
+            int b = a + N + 1;
+            for (int k : [a, b, a + 1, a + 1, b, b + 1]) ix.push(k);
+        }
+    }
+    return g3d.mesh(v, ix);
+}
+
+bool! init() {
+    try window_open_3d("Shore", 1180, 700);
+    view = try gpu.window_target(4);
+    dark = try g3d.shadow_target(2048);
+    land = land_mesh();
+    hull = g3d.capsule(0.7, 3.4, 16);
+    mast = g3d.box(0.12, 3, 0.12);
+    stone = g3d.sphere(1, 9);
+    float[] places = [];
+    for (int i = 0; i < 260; i++) {
+        float x = dice.next_range(-90, 90);
+        float z = dice.next_range(-90, 60);
+        float size = dice.next_range(0.2, 1.1);
+        float y = land_at(x, z);
+        if (y < -2 || y > 5) continue;
+        float g = dice.next_range(0.8, 1.1);
+        for (float f : [x, y + size * 0.1, z, dice.next_range(0, 360), size, g, g, g]) places.push(f);
+    }
+    stones = g3d.copies(places);
+    string[] args = sys.args();
+    if (args.len > 0) kind = imax(slices.index_of(WATERS, args[0]), 0);
+    if (args.len > 1) for (int i : 0..6) if (lower(string(Coat(i))) == args[1]) { laid = Coat(i); next_laid = laid; amount = 0.85; }
+    sea = water.surface(land_at, 0, water_of(kind), 110, 24, 20);
+    grass = groundcover.cover(land_at);
+    grass.add(groundcover.grass() with { fade = 60 }, groundcover.both(groundcover.between(land_at, 1.6, 20, 0.5), groundcover.gentle(land_at, 0.6)));
+    grass.add(groundcover.reeds() with { sway = 0.15 }, groundcover.both(groundcover.between(land_at, -0.5, 0.1), groundcover.patches(9, 0.3)));
+    sea.fill(eye.pos);
+    grass.fill(eye.pos);
+    return true;
+}
+
+float axis(Key plus, Key minus) { return (key_down(plus) ? 1.0 : 0.0) - (key_down(minus) ? 1.0 : 0.0); }
+
+// The present water a little nearer to the wanted one.
+void turn_into(g3d.Water w, float k) {
+    g3d.Water n = sea.water;
+    n.waves = lerp(n.waves, w.waves, k);
+    n.ripples = lerp(n.ripples, w.ripples, k);
+    n.clear = lerp(n.clear, w.clear, k);
+    n.foam = lerp(n.foam, w.foam, k);
+    n.reflect = lerp(n.reflect, w.reflect, k);
+}
+
+// A boat lies on the waves as the water under it does.
+void boat(float x, float z, float yaw, int r, int g, int b) {
+    float y = sea.height(x, z, clock);
+    vec3.Vec3 way = vec3.from_angles(yaw, 0);
+    vec3.Vec3 side = vec3.of(-way.z, 0, way.x);
+    vec3.Vec3 front = way.scale(3).along(vec3.up(), sea.height(x + way.x * 1.5, z + way.z * 1.5, clock) - sea.height(x - way.x * 1.5, z - way.z * 1.5, clock)).normalized();
+    vec3.Vec3 over = side.scale(1.4).along(vec3.up(), sea.height(x + side.x * 0.7, z + side.z * 0.7, clock) - sea.height(x - side.x * 0.7, z - side.z * 0.7, clock)).normalized();
+    vec3.Vec3 up = over.cross(front).normalized();
+    g3d.Material paint = g3d.material(r, g, b) with { bare = 1 };
+    // the capsule stands: its top is the bow
+    g3d.draw(hull, g3d.facing(x, y + 0.1, z, -up.x, -up.y, -up.z, front.x, front.y, front.z), paint);
+    vec3.Vec3 top = vec3.of(x, y, z).along(up, 1.9);
+    g3d.draw(mast, g3d.facing(top.x, top.y, top.z, front.x, front.y, front.z, up.x, up.y, up.z), paint);
+}
+
+void solid() {
+    g3d.draw(land, g3d.Transform{}, g3d.material(255, 255, 255) with { specular = 0.1 });
+    g3d.draw_copies(stone, stones, g3d.material(136, 132, 126));
+    boat(4, 8, 0.7, 214, 78, 58);
+    boat(16, -2, -0.4, 236, 232, 220);
+    boat(-22, 2, 2.2, 66, 116, 176);
+}
+
+bool frame(float dt) {
+    dt = min(dt, 0.05);
+    clock += dt;
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type != .KeyDown || ev.repeat) continue;
+        int digit = int(ev.key) - int(Key.Num1) + 1;
+        if (digit >= 1 && digit <= 5) {
+            kind = digit - 1;
+            // the length of the waves can't glide: they would run through each other
+            sea.water = water_of(kind) with { waves = sea.water.waves, ripples = sea.water.ripples, foam = sea.water.foam, clear = sea.water.clear };
+        }
+        if (digit >= 6 && digit <= 9) next_laid = Coat(digit - 5);
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Num0: next_laid = .None;
+            case .R: next_laid = .Rain;
+            case .Space: g3d.splash(eye.pos.x - sin(eye.yaw) * 14, eye.pos.z - cos(eye.yaw) * 14, clock, 2);
+        }
+    }
+    if (laid == .Rain && dice.next_float() < dt * 30) g3d.splash(eye.pos.x + dice.next_range(-14, 14), eye.pos.z + dice.next_range(-24, 4), clock, 0.25);
+    // what lies there goes first, and then the next comes
+    if (laid != next_laid) { amount = max(amount - dt * 0.6, 0); if (amount == 0) laid = next_laid; }
+    else if (laid != .None) amount = min(amount + dt * 0.25, 0.85);
+    turn_into(water_of(kind), 1 - exp(-1.5 * dt));
+
+    eye.turn(axis(.Left, .Right) * 1.4 * dt, axis(.Up, .Down) * dt);
+    eye.move(dt, axis(.W, .S), axis(.D, .A));
+    eye.pos.y = max(eye.pos.y, max(land_at(eye.pos.x, eye.pos.z) + 1, -5));
+    sea.update(eye.pos);
+    grass.update(eye.pos);
+    bool wild = kind == 3;
+    g3d.wind(1, 0.2, wild ? 1.6 : 0.5, clock);
+
+    g3d.begin_shadow(dark, -0.6, -0.7, -0.5, eye.pos.x - sin(eye.yaw) * 30, 0, eye.pos.z - cos(eye.yaw) * 30, 90);
+    solid();
+    g3d.end();
+
+    bool grey = wild || laid == .Rain;
+    int[] sky = grey ? [128, 140, 150] : [150, 194, 228];
+    g3d.begin(view, eye.shot().camera(), sky[0], sky[1], sky[2]);
+    g3d.sun(-0.6, -0.7, -0.5, 255, 242, 220, grey ? 0.55 : 0.85);
+    g3d.ambient(170, 190, 220, 0.45);
+    g3d.fog(sky[0], sky[1], sky[2], 60, 130);
+    g3d.shadows(dark, 0.9, 0.15);
+    switch! (laid) {
+        case .None: ;
+        case .Snow: g3d.coat(g3d.snow(amount));
+        case .Sand: g3d.coat(g3d.sand(amount));
+        case .Moss: g3d.coat(g3d.moss(amount));
+        case .Ash:  g3d.coat(g3d.ash(amount));
+        case .Rain: g3d.wet(amount, 0.5);
+    }
+    solid();
+    grass.draw();
+    sea.draw(clock);
+    g3d.end();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    set_color(12, 14, 22, 190);
+    fill_rect(12, 12, 640, 44);
+    letters.draw(WATERS[kind] + (laid != .None ? ", " + lower(string(laid)) : ""), 24, 18);
+    letters.draw("1-5 water   6 snow  7 sand  8 moss  9 ash  R rain  0 none   Space splash", 24, 36, 0xAAC8E6);
+    present();
+    return true;
+}

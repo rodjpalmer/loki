@@ -2,7 +2,7 @@
 
 A function with `yield` gives many values, one at a time. It stops at each `yield` and goes on from there when the next value is wanted, with all its variables as they were. That suits what is long, endless or slow, and whatever is easy to write as a loop but awkward to stop in the middle.
 
-`examples/generators/generators.loki` has primes without end, a function that goes into itself, the lines of a file, and a sort that can be watched.
+`examples/lang/generators/generators.loki` has primes without end, a function that goes into itself, the lines of a file, and a sort that can be watched.
 
 ## The First One
 

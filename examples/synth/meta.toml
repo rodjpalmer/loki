@@ -1,3 +1,0 @@
-# The folder has several programs: this one runs with  loki examples/synth
-main = "song.loki"
-name = "Synthesizer"

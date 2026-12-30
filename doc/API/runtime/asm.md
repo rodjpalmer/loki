@@ -6,7 +6,7 @@ An x86-64 Intel-syntax assembler, W^X in-memory JIT runner (with native Win64/Sy
 import "loki:asm";
 ```
 
-Example: [`examples/asm/asm.loki`](../../../examples/asm/asm.loki).
+Example: [`examples/lang/asm/asm.loki`](../../../examples/lang/asm/asm.loki).
 
 ---
 

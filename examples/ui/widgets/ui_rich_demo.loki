@@ -1,0 +1,223 @@
+// examples/ui/widgets/ui_rich_demo.loki
+//
+// Interactive showcase of loki:ui's 3 rich content widgets:
+//   1. Custom Draw Canvas (ctx.canvas) — live waveform + freehand sketch + right-click menu
+//   2. Live Markdown Renderer (ctx.markdown) — edit Markdown & see live preview
+//   3. Interactive ANSI Terminal (ctx.terminal) — 24-bit TrueColor ANSI + std:tui themes
+//
+//     loki examples/ui/widgets/ui_rich_demo.loki
+
+import "loki:term";
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:ui_sdl";
+import "std:font";
+import "std:strings";
+import "std:tui";
+
+ui_sdl.App app;
+float clock = 0.0;
+
+// --- 1. Canvas state ---
+float wave_freq = 3.0;
+float wave_amp  = 0.65;
+bool  show_grid = true;
+struct Dot { float x, y; }          // 0 to 1, of the canvas
+Dot[] sketch = [];
+
+// --- 2. Markdown state ---
+string md_source =
+    "# Loki Rich UI Widgets\n" +
+    "Live Markdown rendered inside a scrollable panel.\n\n" +
+    "## Features\n" +
+    "- Headings, horizontal rules, and wrapped paragraphs\n" +
+    "- Blockquotes, inline `font.mono()` code, and fenced code blocks\n" +
+    "- Zero external assets (uses std:font)\n\n" +
+    "> Try editing the text above to see instant updates!\n\n" +
+    "```\n" +
+    "ui.Terminal sh = ui.create_terminal(\"$ \");\n" +
+    "string cmd = ctx.terminal(\"sh\", sh, 240.0);\n" +
+    "```\n" +
+    "---\n" +
+    "Powered by loki:ui + std:tui + std:font.";
+
+// --- 3. Interactive ANSI Terminal state ---
+ui.Terminal shell;
+tui.Theme[] tui_themes;
+int tui_idx = 0;
+
+void apply_tui_theme(int idx) {
+    tui_idx = (idx % tui_themes.len + tui_themes.len) % tui_themes.len;
+    tui.Theme t = tui_themes[tui_idx];
+    shell.bg = ui.rgb(int(t.panel_bg.r), int(t.panel_bg.g), int(t.panel_bg.b));
+    shell.fg = ui.rgb(int(t.fg.r), int(t.fg.g), int(t.fg.b));
+}
+
+void print_status() {
+    tui.Theme t = tui_themes[tui_idx];
+    shell.writeln(tui.table(t, ["Widget", "Mode", "Status"], [
+        ["ctx.canvas",   "Live + Sketch", tui.success(t, "OK")],
+        ["ctx.markdown", "Live Preview",  tui.success(t, "OK")],
+        ["ctx.terminal", t.name,          tui.highlight(t, "24-BIT ANSI")],
+    ]));
+    shell.writeln(tui.progress(t, 0.78, 22, "Buffer"));
+}
+
+void print_help() {
+    tui.Theme t = tui_themes[tui_idx];
+    string msg = tui.highlight(t, "Commands:") + "\n" +
+                 "  help          - show this box\n" +
+                 "  status        - themed table + progress bar\n" +
+                 "  themes        - list all std:tui themes\n" +
+                 "  theme <name>  - switch theme (e.g. turbo, apple, plasma, dos, gruvbox)\n" +
+                 "  clear         - clear terminal";
+    shell.writeln(tui.box(t, msg, t.name, 1, 52));
+}
+
+void run_command(string raw) {
+    string cmd = strings.trim(raw);
+    tui.Theme t = tui_themes[tui_idx];
+    switch (lower(cmd)) {
+        case "": ;
+        case "help", "?":    print_help();
+        case "clear", "cls": shell.clear();
+        case "status":       print_status();
+        case "themes":
+            for (int i, tui.Theme one : tui_themes) {
+                string line = format(" {:2d}. {}", i + 1, one.name);
+                shell.writeln(i == tui_idx ? tui.accent(t, line + " ") : tui.text(t, line));
+            }
+        case like "theme *" (query): choose_theme(strings.trim(query));
+        default: shell.writeln(tui.warning(t, "Unknown command: " + cmd + " (try 'help')"));
+    }
+}
+
+// By its number in the list, or by a part of its name
+void choose_theme(string query) {
+    int found = (parse_int(query) catch 0) - 1;
+    if (found < 0 || found >= tui_themes.len) {
+        found = -1;
+        for (int i, tui.Theme t : tui_themes) if (strings.contains(lower(t.name), query)) { found = i; break; }
+    }
+    if (found < 0) { shell.writeln(tui.danger(tui_themes[tui_idx], "Unknown theme: " + query)); return; }
+    apply_tui_theme(found);
+    tui.Theme t = tui_themes[found];
+    shell.writeln(tui.badge(t, "THEME", .Success) + " " + tui.highlight(t, t.name));
+    app.ctx.toast("Terminal theme: " + t.name, ui.Variant.Success, 2.0);
+}
+
+bool! init() {
+    try window_open("Loki UI — Canvas, Markdown & ANSI Terminal", 1220, 740);
+    term.set_color_enabled(true);
+    font.Face ui_face = font.face(17);
+    font.Face mono_face = font.face(17, font.mono());
+    app = ui_sdl.app(ui_themes.modern_painter(), ui_themes.adwaita_dark(), ui_face, 1.0, mono_face);
+
+    tui_themes = tui.all_themes();
+    shell = ui.create_terminal("$ ", 400);
+    apply_tui_theme(0); // Gruvbox Dark
+    print_help();
+    print_status();
+    return true;
+}
+
+bool frame(float dt) {
+    clock += dt;
+    if (!app.poll()) return false;
+
+    app.clear_bg();
+    app.begin(dt);
+    ui.Context ctx = app.ctx;
+
+    // Top menu bar
+    ctx.begin_menubar(28.0);
+    if (ctx.menu_button("help", "Terminal Help")) run_command("help");
+    if (ctx.menu_button("status", "Run Status"))  run_command("status");
+    if (ctx.menu_button("clear", "Clear Sketch")) { sketch.clear(); ctx.toast("Canvas cleared", ui.Variant.Secondary, 1.5); }
+    ctx.end_menubar();
+
+    // Window 1: Custom Draw Canvas
+    if (ctx.begin_window("canvas_win", "1. Interactive Canvas", ui.rect(18, 42, 560, 320))) {
+        ctx.begin_grid(2);
+        wave_freq = ctx.drag_float("Freq", wave_freq, 0.05, 0.5, 12.0, "{:.1f} Hz");
+        wave_amp  = ctx.drag_float("Amp", wave_amp, 0.01, 0.1, 0.95, "{:.2f}");
+        ctx.end_grid();
+
+        ui.Rect cv = ctx.canvas(210.0, true);
+        if (ctx.right_clicked()) ctx.open_popup("canvas_menu");
+
+        // Freehand sketch on left-drag inside canvas
+        if (ctx.last_widget_hovered && ctx.mouse_down) {
+            sketch.push(Dot{(ctx.mouse_x - cv.x) / max(cv.w, 1.0), (ctx.mouse_y - cv.y) / max(cv.h, 1.0)});
+            if (sketch.len > 400) sketch.remove(0);
+        }
+
+        // Draw oscilloscope grid, animated sine wave, and user sketch directly onto ctx.active_buf
+        ctx.active_buf.push_clip(cv.inset(2.0));
+        if (show_grid) {
+            ui.Color gc = ui.with_alpha(ctx.theme.border, 70);
+            for (int gx = 1; gx < 8; gx++) {
+                float x = cv.x + cv.w * float(gx) / 8.0;
+                ctx.active_buf.draw_line(x, cv.y, x, cv.y + cv.h, gc);
+            }
+            for (int gy = 1; gy < 4; gy++) {
+                float y = cv.y + cv.h * float(gy) / 4.0;
+                ctx.active_buf.draw_line(cv.x, y, cv.x + cv.w, y, gc);
+            }
+        }
+        int pts = 96;
+        float mid_y = cv.y + cv.h * 0.5;
+        float amp_px = cv.h * 0.42 * wave_amp;
+        for (int i : 0..pts) {
+            float t0 = float(i) / float(pts);
+            float t1 = float(i + 1) / float(pts);
+            float x0 = cv.x + t0 * cv.w;
+            float x1 = cv.x + t1 * cv.w;
+            float y0 = mid_y + sin(t0 * TAU * wave_freq + clock * 3.0) * amp_px;
+            float y1 = mid_y + sin(t1 * TAU * wave_freq + clock * 3.0) * amp_px;
+            ctx.active_buf.draw_line(x0, y0, x1, y1, ctx.theme.accent);
+            ctx.active_buf.draw_line(x0, y0 + 1.0, x1, y1 + 1.0, ctx.theme.accent);
+        }
+        for (Dot d : sketch) ctx.active_buf.fill_circle(cv.x + d.x * cv.w, cv.y + d.y * cv.h, 3.0, ctx.theme.warning);
+        ctx.active_buf.pop_clip();
+        ctx.muted_label("Left-drag on canvas to draw   |   Right-click for options");
+        ctx.end_window();
+    }
+
+    // Context menu for canvas
+    if (ctx.begin_popup("canvas_menu", 170.0)) {
+        if (ctx.menu_item(show_grid ? "Hide Grid" : "Show Grid")) show_grid = !show_grid;
+        if (ctx.menu_item("Clear Sketch")) { sketch.clear(); }
+        if (ctx.menu_item("Reset Wave")) { wave_freq = 3.0; wave_amp = 0.65; }
+        ctx.end_popup();
+    }
+
+    // Window 2: Live Markdown Editor & Renderer
+    if (ctx.begin_window("md_win", "2. Live Markdown Renderer", ui.rect(18, 376, 560, 344))) {
+        md_source = ctx.textarea("md_edit", md_source, 96.0, "Write Markdown...");
+        ctx.begin_panel("md_view", "Rendered Preview", 180.0, true);
+        ctx.markdown(md_source);
+        ctx.end_panel();
+        ctx.end_window();
+    }
+
+    // Window 3: Interactive ANSI Terminal (with std:tui 24-bit TrueColor themes!)
+    if (ctx.begin_window("term_win", "3. Interactive ANSI Terminal (std:tui)", ui.rect(596, 42, 606, 678))) {
+        ctx.columns(6);
+        if (ctx.button("Gruvbox"))   run_command("theme gruvbox dark");
+        if (ctx.button("Turbo C"))   run_command("theme turbo c");
+        if (ctx.button("Apple II"))  run_command("theme apple ii");
+        if (ctx.button("Plasma"))    run_command("theme plasma");
+        if (ctx.button("DOS Blue"))  run_command("theme dos");
+        if (ctx.button("Linux TTY")) run_command("theme linux");
+        ctx.reset_row();
+
+        string cmd = ctx.terminal("main_shell", shell, 575.0);
+        if (cmd != "") run_command(cmd);
+        ctx.end_window();
+    }
+
+    app.end();
+    present();
+    return true;
+}

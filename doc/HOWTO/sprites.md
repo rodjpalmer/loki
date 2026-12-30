@@ -2,7 +2,7 @@
 
 `std:sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:sprites`](../API/std/core.md#stdsprites).
 
-`examples/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `apps/platformer` has its hero as text and everything else from seeds.
+`examples/2d/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `apps/platformer` has its hero as text and everything else from seeds.
 
 ## On the Screen
 
@@ -97,7 +97,7 @@ void main() {
 }
 ```
 
-- Let `examples/sprites` help you choose: try many, and write down the numbers you like.
+- Let `examples/2d/sprites` help you choose: try many, and write down the numbers you like.
 - They are square, and the size is with the outline. 12 to 32 suits them; below 10 the faces get lost.
 - Sprites for one level look like a family with the same palette: `.limited(sprites.SWEETIE)`.
 

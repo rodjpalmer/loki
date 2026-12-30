@@ -20,19 +20,19 @@ RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
 
 # Programs that can't run here by themselves: they are only compiled.
 ONLY_LOAD = {
-    "examples/csg/csg.loki": "needs a GPU",
-    "examples/3d/cameras.loki": "needs a GPU",
-    "examples/3d/playground.loki": "needs a GPU",
-    "examples/3d/scene.loki": "needs a GPU",
-    "examples/3d/shore.loki": "needs a GPU",
-    "examples/foliage/foliage.loki": "needs a GPU",
+    "examples/3d/csg/csg.loki": "needs a GPU",
+    "examples/3d/scenes/cameras.loki": "needs a GPU",
+    "examples/3d/scenes/playground.loki": "needs a GPU",
+    "examples/3d/scenes/scene.loki": "needs a GPU",
+    "examples/3d/scenes/shore.loki": "needs a GPU",
+    "examples/3d/foliage/foliage.loki": "needs a GPU",
     "apps/daft/daft.loki": "needs a GPU",
-    "examples/effects/effects.loki": "needs a GPU",
+    "examples/3d/effects/effects.loki": "needs a GPU",
     "apps/noise_fly/noise_fly.loki": "needs a GPU",
     "apps/speed/speed.loki": "needs a GPU",
-    "examples/sky/sky.loki": "needs a GPU",
-    "examples/ui/ui_3d_demo.loki": "needs a GPU",
-    "examples/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
+    "examples/3d/sky/sky.loki": "needs a GPU",
+    "examples/ui/widgets/ui_3d_demo.loki": "needs a GPU",
+    "examples/net/mqtt_data/mqtt_data.loki": "needs an MQTT broker",
     "bench/tests/tls/handshake.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
     "bench/tests/tls/timeouts.loki": "needs a TLS server; `bench/tests/run.sh` runs it",
 }
@@ -44,7 +44,7 @@ SKIP = {
 }
 
 # Its threads race, so what it prints differs from run to run: only the exit code counts.
-VARIES = {"examples/chat/chat.loki"}
+VARIES = {"examples/net/chat/chat.loki"}
 
 GUI_SECONDS = 4  # a window program that still runs after this works
 

@@ -14,7 +14,7 @@ import "loki:ui_themes";
 import "loki:ui_sdl";
 ```
 
-Examples: [`examples/ui/ui_demo.loki`](../../../examples/ui/ui_demo.loki) (2D showcase + custom draw plugin) and [`examples/ui/ui_3d_demo.loki`](../../../examples/ui/ui_3d_demo.loki) (all 3 renderers in one 3D scene).
+Examples: [`examples/ui/widgets/ui_demo.loki`](../../../examples/ui/widgets/ui_demo.loki) (2D showcase + custom draw plugin) and [`examples/ui/widgets/ui_3d_demo.loki`](../../../examples/ui/widgets/ui_3d_demo.loki) (all 3 renderers in one 3D scene).
 
 ---
 
@@ -97,7 +97,7 @@ Every widget delegates all visual styling to `ctx.painter`. Swap at any time via
 - `string name()`
 - `draw_window`, `draw_panel`, `draw_separator`, `draw_label`, `draw_button`, `draw_checkbox`, `draw_toggle`, `draw_radio`, `draw_slider`, `draw_progress`, `draw_textbox`, `draw_header`, `draw_tab`, `draw_dropdown`, `draw_dropdown_popup`, `draw_dropdown_item`, `draw_scrollbar`, `draw_tooltip`, `draw_badge`.
 
-You can compose over an existing painter (e.g., hold `ui_themes.ModernPainter base` and override just `draw_button` and `draw_window`) — see `NeonPainter` in `examples/ui/ui_demo.loki`.
+You can compose over an existing painter (e.g., hold `ui_themes.ModernPainter base` and override just `draw_button` and `draw_window`) — see `NeonPainter` in `examples/ui/widgets/ui_demo.loki`.
 
 ---
 

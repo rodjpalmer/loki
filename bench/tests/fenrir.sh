@@ -263,8 +263,8 @@ check "locked in state, in a folder" "$want" "$(tr '\n' '|' <mods.txt)"
 bundle mods >/dev/null
 check "and in the bundle" "$want" "$(plain "$loki" -state:m2 mods.fenrir | grep -v '^\. ' | tr '\n' '|')"
 check "but nowhere else" ". Denied" "$(plain "$loki" -state:m3 mods.fenrir | grep '^\. ')"
-bundle "$here/examples/sandbox" >/dev/null
-check "examples/sandbox" "$(plain "$loki" -state:m4 "$here/examples/sandbox")" "$(plain "$loki" -state:m5 sandbox.fenrir)"
+bundle "$here/examples/runtime/sandbox" >/dev/null
+check "examples/runtime/sandbox" "$(plain "$loki" -state:m4 "$here/examples/runtime/sandbox")" "$(plain "$loki" -state:m5 sandbox.fenrir)"
 
 # --- a double click ---
 printf 'int n = 0;\nint[] xs = [1];\nbool! frame(float dt) { n += 1; if (n == 2) print(xs[xs.len]); return true; }\n' >stops.loki

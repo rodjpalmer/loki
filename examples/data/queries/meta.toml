@@ -1,0 +1,3 @@
+# The folder has several programs: this one runs with  loki examples/data/queries
+main = "data_demo.loki"
+name = "Data and queries"

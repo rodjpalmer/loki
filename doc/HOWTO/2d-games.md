@@ -311,7 +311,7 @@ bool frame(float dt) {
 
 ## Sparks, Dust and Smoke
 
-`std:2d/particles2d` shows that something happened. `examples/particles` has all kinds side by side.
+`std:2d/particles2d` shows that something happened. `examples/2d/particles` has all kinds side by side.
 
 ```c
 import "std:2d/camera2d";

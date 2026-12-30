@@ -1,6 +1,6 @@
 # HOWTO — Data and Queries
 
-Keep rows somewhere, ask questions about them, and work with the numbers that come back. The full lists are in [API — `loki:data`](../API/data/data.md) and [API — `loki:stats`](../API/data/stats.md). A complete program is [`examples/data/latency.loki`](../../examples/data/latency.loki).
+Keep rows somewhere, ask questions about them, and work with the numbers that come back. The full lists are in [API — `loki:data`](../API/data/data.md) and [API — `loki:stats`](../API/data/stats.md). A complete program is [`examples/data/queries/latency.loki`](../../examples/data/queries/latency.loki).
 
 ## Where to keep the rows
 

@@ -1,0 +1,49 @@
+// Saving and loading a game: as JSON to read and edit, and as compact binary.
+//     loki examples/data/saving
+import "loki:app";
+import "loki:fs";
+import "loki:io";
+import "loki:json";
+import "loki:pack";
+
+enum Class { Fighter, Mage, Thief }
+
+interface Entity { string name; void update(); }
+class Slime  { string name; int size; void update() { size++; } }
+class Ghost  { string name; bool visible; void update() { visible = !visible; } }
+
+class Player { string name; Class role; int hp; map[string]int bag; }
+class World  { int level; Player player; Entity[] entities; }
+
+World new_world() {
+    World w = {.level = 3, .player = Player{"Zoë", .Mage, 25, {"potion": 2, "key": 1}}};
+    w.entities.push(Slime{"Blob", 4});
+    w.entities.push(Ghost{"Boo", true});
+    return w;
+}
+
+int! main() {
+    World world = new_world();
+
+    // JSON, laid out for people
+    string text = json.encode_pretty(world);
+    print(text);
+    Any edited = try json.decode(text, type_of(World));
+    print("the entities are themselves again:", World(edited).entities);
+
+    // the same world as binary, in a file
+    fs.File save = try (try app.state.open()).create("world.save", "rw");
+    try pack.write(save, world);
+
+    World loaded = World(try pack.read(save, type_of(World)));
+    for (Entity e : loaded.entities) e.update();
+    print("loaded:", loaded);
+    print("bytes as JSON:", json.encode(world).len, "| as binary:", pack.encode(world).len);
+    try save.delete();
+
+    // a mistake in the data says where it is
+    json.decode("{\"player\": {\"hp\": \"lots\"}}", type_of(World)) catch (e) {
+        print(e.message);
+    };
+    return 0;
+}

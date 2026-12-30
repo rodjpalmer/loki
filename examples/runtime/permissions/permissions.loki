@@ -1,0 +1,36 @@
+// A program that needs a server, and works without it too. In its folder it isn't locked:
+//
+//     loki examples/runtime/permissions
+//
+// As a bundle it is, and loki asks you first, as [bastion] in meta.toml wants example.com:
+//
+//     loki -bundle examples/runtime/permissions
+//     loki permissions.fenrir
+//     loki -ask permissions.fenrir                 (forgets your answer, and asks again)
+
+import "loki:app";
+import "loki:http";
+import "std:strings";
+
+string title_of(string page) { return strings.before(strings.after(page, "<title>"), "</title>"); }
+
+string! look_up() {
+    http.Response r = try http.get("https://example.com/");
+    string title = title_of(r.text());
+    try app.state.write_text("title.txt", title);       // its own state never needs to be asked for
+    return title;
+}
+
+void main() {
+    string title = look_up() catch (e) {
+        if (e.kind == .Denied) print("I may not ask example.com. That's fine:");
+        else print("No answer from example.com:", e.message);
+        print("the last title I know is", app.state.read_text("title.txt") catch "none");
+        return;
+    };
+    print("example.com is called", title);
+}
+
+test "the title of a page" {
+    assert(title_of("<html><title>Hi there</title></html>") == "Hi there" && title_of("no page") == "");
+}

@@ -102,38 +102,38 @@ apps/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds o
 apps/solitaire/  Klondike with cards, felt and card backs drawn by the program: dragging, undo and redo, hints, auto-complete, statistics and a game that is still there the next day
 apps/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, best times, shadows and bloom, while the sun goes down
 apps/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
-examples/sdl/     SDL3 dodge game with a title, a pause and a list of the best, and the smallest SDL host to copy when embedding
-examples/hello/    a console script (main) with a local module and std imports
-examples/files/   lists, writes and deletes files through loki:fs
-examples/chat/    a chat server and its clients, over loki:net
-examples/saving/  saves a game as JSON and as binary, and loads it back
-examples/types/   one save and load for every type, through type_of
-examples/cli/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
-examples/cells/   Snake and falling blocks on a grid of letters, the same in a terminal and in a window
-examples/forms/   a form for the fields of a struct, in the terminal and in a window
-examples/data/    SQL and columnar tables, queries over them, and statistics
-examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
-examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
-examples/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
-examples/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
-examples/plugins/  scripts that run in their own VMs, with one that breaks
-examples/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
-examples/pathfinding/  A* with the queues, sets and signals of std
-examples/words/    counts words in the files that you name, also as a locked bundle
-examples/permissions/  a bundle that asks the user before it goes online, and works without
-examples/sandbox/  mods that are locked into a folder with a policy
-examples/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
-examples/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
-examples/nav/  rats that find you in a dark dungeon: std:nav
-examples/gm/      the 128 instruments and the drums of General MIDI, to click through and play
-examples/sfx/     every sound of std:audio/sfx and variations of each, to click through
-examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
-examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
-examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (asm.loki)
-examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
-examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
-examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
-examples/sky/     day and night, seasons and weather over an island, with a key for each
+examples/2d/sdl/     SDL3 dodge game with a title, a pause and a list of the best, and the smallest SDL host to copy when embedding
+examples/lang/hello/    a console script (main) with a local module and std imports
+examples/data/files/   lists, writes and deletes files through loki:fs
+examples/net/chat/    a chat server and its clients, over loki:net
+examples/data/saving/  saves a game as JSON and as binary, and loads it back
+examples/lang/types/   one save and load for every type, through type_of
+examples/cli/term/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
+examples/ui/cells/   Snake and falling blocks on a grid of letters, the same in a terminal and in a window
+examples/ui/forms/   a form for the fields of a struct, in the terminal and in a window
+examples/data/queries/    SQL and columnar tables, queries over them, and statistics
+examples/net/mqtt_data/  stores JSON messages from MQTT in a columnar table
+examples/3d/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
+examples/2d/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
+examples/3d/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
+examples/runtime/plugins/  scripts that run in their own VMs, with one that breaks
+examples/lang/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
+examples/games/pathfinding/  A* with the queues, sets and signals of std
+examples/cli/words/    counts words in the files that you name, also as a locked bundle
+examples/runtime/permissions/  a bundle that asks the user before it goes online, and works without
+examples/runtime/sandbox/  mods that are locked into a folder with a policy
+examples/2d/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
+examples/games/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
+examples/games/nav/  rats that find you in a dark dungeon: std:nav
+examples/audio/gm/      the 128 instruments and the drums of General MIDI, to click through and play
+examples/audio/sfx/     every sound of std:audio/sfx and variations of each, to click through
+examples/2d/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
+examples/2d/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
+examples/lang/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (asm.loki)
+examples/audio/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
+examples/ui/widgets/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
+examples/3d/scenes/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
+examples/3d/sky/     day and night, seasons and weather over an island, with a key for each
 bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
 bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
 tools/loki/       the runner: runs any script, with SDL3 and hot reload for games, and makes and runs bundles
@@ -163,7 +163,7 @@ To check a build, run the regression tests with `uv run --python 3.15 --no-proje
 On Windows, scripts that use SDL3 need `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to `loki.exe`, which `build.bat` takes care of (it asks `odin root` where Odin is installed). Other scripts run without them. On Linux and macOS the runner itself needs SDL3; `./build.sh -define:LOKI_SDL=false` builds one without, for a server.
 
 ```sh
-loki examples/sdl
+loki examples/2d/sdl
 ```
 
 `loki -init critter` starts a new program: it makes the folder `critter` with a script that runs, a `meta.toml` and `assets`. With `-game` the script opens a window.
@@ -209,10 +209,10 @@ int   ticks();                 // tick() calls so far
 float fps();                   // measured
 ```
 
-To see how a program of your own runs scripts, look at `examples/sdl`: the same dodge game as above, through a small host with hot reload.
+To see how a program of your own runs scripts, look at `examples/2d/sdl`: the same dodge game as above, through a small host with hot reload.
 
 ```sh
-odin run examples/sdl
+odin run examples/2d/sdl
 ```
 
 ---
@@ -504,7 +504,7 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 | `t.create()` | a new class or struct with every field at its default, or the default value of any other type |
 | `t.from_items(Any[])`, `t.from_entries(Any[] keys, Any[] values)` | a new slice or map of this type, each value checked |
 
-`items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/types/types.loki` uses all this to save and load any type.
+`items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/lang/types/types.loki` uses all this to save and load any type.
 
 - **Use `set` on classes, and `replaced` on structs.** Structs are values, and setting a field of a small one is a runtime error.
 - **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
@@ -695,7 +695,7 @@ if (g.state == enemies.State.Chasing) { ... }
 - If the file name isn't a valid name (`my-utils.loki`) or is a reserved word (`map.loki`), give the import one: `import utils "my-utils";`. If two imported files share a file name, the names keep them apart.
 - Names declared in a module are stored as `module.name`. Hosts use that form: `vm_call(vm, "enemies.spawn", ...)`, `vm_new_struct(vm, "vec2.Vec2")`. Names in the main script have no prefix. An `extern` declared in a module is namespaced too (`physics.raycast`); its native is looked up as `"physics.raycast"` first, then by its plain name, so one `vm_bind(vm, "raycast", ...)` serves either.
 - Hosts and libraries can also register modules held in memory with `vm_add_module(vm, "name:module", source)`; scripts import them like files from a collection. `loki/sdl3` ships its API that way (`import "sdl:gpu";`). The name stays reserved: a script file called `gpu.loki` gets the internal name `gpu_2`, though scripts still import it as `gpu`.
-- Hot reload covers every file: `vm_source_files(vm)` lists them, so a host can watch them all, as the runner and `examples/sdl` do.
+- Hot reload covers every file: `vm_source_files(vm)` lists them, so a host can watch them all, as the runner and `examples/2d/sdl` do.
 
 #### Collections: libraries of reusable modules
 
@@ -1071,7 +1071,7 @@ bool frame(float dt) {
 
 Fields left at zero mean sensible defaults (`Camera{}` has a 60° view, `Transform{}` has scale 1), and angles are in degrees. The coordinate system is right-handed with y up, and triangles are counter-clockwise from the front.
 
-For your own shaders, `sdl:gpu` takes SPIR-V (see `tools/shaders`: compile scripts and SDL's binding rules). `gpu.bind`, `gpu.vertex_uniforms` and `gpu.draw` also work inside a `g3d.begin`/`g3d.end` pass, with `g3d.mvp(camera, target, transform)` providing the matrix, so custom effects mix with g3d's meshes and depth buffer. `examples/3d/scene.loki` does this with a rippling surface.
+For your own shaders, `sdl:gpu` takes SPIR-V (see `tools/shaders`: compile scripts and SDL's binding rules). `gpu.bind`, `gpu.vertex_uniforms` and `gpu.draw` also work inside a `g3d.begin`/`g3d.end` pass, with `g3d.mvp(camera, target, transform)` providing the matrix, so custom effects mix with g3d's meshes and depth buffer. `examples/3d/scenes/scene.loki` does this with a rippling surface.
 
 A pass's command buffer is submitted at `end()` (or at `present()` if a pass is left open), before the 2D renderer submits its frame. At `begin`, the 2D renderer is flushed first, so textures loaded this frame are on the GPU before 3D samples them.
 
@@ -1087,7 +1087,7 @@ A pass's command buffer is submitted at `end()` (or at `present()` if a pass is 
 | `window_is_open()` | for host main loops |
 | `load_text_file(path)`, `file_modified(path)` | for loading and hot-reloading scripts |
 
-`examples/sdl/main.odin` is the smallest host, and `tools/loki` is a complete one: a script that hits a runtime error pauses until you fix and save it, without restarting the game.
+`examples/2d/sdl/main.odin` is the smallest host, and `tools/loki` is a complete one: a script that hits a runtime error pauses until you fix and save it, without restarting the game.
 
 ---
 
@@ -1154,7 +1154,7 @@ audio.play_song([0, 1, 2, 3], 6, true);          // order, ticks per row, loop
 audio.set_bpm(120, 4);                           // 4 rows a beat
 ```
 
-A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names. `doc/API/media/audio.md` has every call.
+A cell's instrument switches the channel's sound, so one channel can play kick, snare and hat (as `examples/audio/synth/song.loki` does). `song_position()`, `song_row()` and `level(ch)` drive displays and meters. Notes are MIDI numbers (60 = C4), and `note_number("F#3")` converts names. `doc/API/media/audio.md` has every call.
 
 ---
 

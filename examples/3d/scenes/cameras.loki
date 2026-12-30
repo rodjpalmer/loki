@@ -1,0 +1,197 @@
+// cameras.loki - the presets of std:3d/camera3d, one key for each.
+//
+//     loki examples/3d/scenes/cameras.loki          (from the repository root)
+//
+//   1 first person   2 third person   3 isometric   4 top down   5 from the side
+//   6 chase          7 flight         8 cockpit     9 riding     0 orbit         F free
+//
+//   W A S D   walk (or fly, with F)      arrows   look round
+//   click     walk there, in 3 and 4     Space    shake
+//   G         glide between the cameras, or cut   Esc  leave
+//
+// 1 to 5 are about the walker in the yard: in third person, back up against a wall and
+// the camera stays inside. 6 to 9 follow the glider that goes round it.
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "loki:csg";
+import "loki:sys";
+import "std:vec3";
+import "std:spline";
+import "std:3d/camera3d";
+
+Font letters = builtin_font();
+
+gpu.Target view;
+Event ev = {};
+g3d.Mesh ground;
+g3d.Mesh yard_mesh;
+g3d.Mesh body;
+g3d.Mesh nose;
+g3d.Mesh hull;
+g3d.Mesh wing;
+csg.Solid yard;
+
+camera3d.Rig rig = camera3d.rig();
+camera3d.Flyer flyer;
+int which = 2;
+
+// the walker, at the feet
+vec3.Vec3 pos = {0, 0, 3};
+vec3.Vec3 goal;
+bool going = false;
+float yaw = 0;
+float pitch = -0.15;
+float facing = 0;
+
+spline.Path course;
+float clock = 0;
+
+const string[] NAMES = ["orbit", "first person", "third person", "isometric", "top down", "from the side",
+    "chase", "flight", "cockpit", "riding along", "free"];
+
+bool! init() {
+    try window_open_3d("Cameras", 1120, 680);
+    view = try gpu.window_target(4);
+    ground = g3d.plane(500, 500, 1);
+    body = g3d.capsule(0.35, 1.7, 20);
+    nose = g3d.box(0.3, 0.14, 0.3);
+    hull = g3d.cone(0.5, 2.4, 12);
+    wing = g3d.box(3.4, 0.08, 0.7);
+
+    // four walls with a gate, and pillars
+    yard = csg.box(16, 3, 16) |> csg.difference(csg.box(15, 4, 15)) |> csg.difference(csg.box(3, 4, 4) |> csg.translate(0, 0, -8));
+    for (int i = 0; i < 4; i++) {
+        yard = csg.union(yard, csg.box(1.2, 3, 1.2) |> csg.translate(i % 2 == 0 ? -3.5 : 3.5, 0, i < 2 ? -3.0 : 3.0));
+    }
+    yard = csg.translate(yard, 0, 1.5, 0);
+    csg.MeshData[] parts = csg.to_parts(yard);
+    yard_mesh = g3d.mesh(parts[0].vertices, parts[0].indices);
+
+    course = spline.path(spline.closed([vec3.of(22, 5, 0), vec3.of(12, 9, -20), vec3.of(-14, 5, -18),
+        vec3.of(-24, 8, 2), vec3.of(-10, 4, 20), vec3.of(14, 7, 18)]), 300);
+    course.bank(9, 0.7, 6);
+
+    rig.sight = (from, to) => {
+        vec3.Vec3 way = to.sub(from);
+        float length = way.length();
+        vec3.Vec3 dir = way.normalized();
+        csg.Hit hit = csg.raycast_solid(yard, from.x, from.y, from.z, dir.x, dir.y, dir.z, length);
+        return hit.hit ? hit.t : length;
+    };
+    rig.ground = (x, z) => 0;
+    rig.clearance = 0.3;
+    flyer = camera3d.flyer(vec3.of(0, 8, 24), 0, -0.3);
+    if (sys.args().len > 0) which = parse_int(sys.args()[0]) catch 2;
+    return true;
+}
+
+float axis(Key plus, Key minus) { return (key_down(plus) ? 1.0 : 0.0) - (key_down(minus) ? 1.0 : 0.0); }
+
+void walk(float dt) {
+    float ahead = axis(.W, .S);
+    float right = axis(.D, .A);
+    vec3.Vec3 way;
+    if (ahead != 0 || right != 0) {
+        going = false;
+        // where up is on the screen
+        float turned = which == 3 ? PI / 4 : (which == 4 || which == 5 ? 0.0 : yaw);
+        way = vec3.from_angles(turned, 0).scale(ahead).add(vec3.of(cos(turned), 0, -sin(turned)).scale(right)).normalized();
+    } else if (going) {
+        way = goal.sub(pos).reject(vec3.up());
+        if (way.length() < 0.15) { going = false; way = vec3.zero(); }
+        way = way.normalized();
+    }
+    if (way.length2() > 0) facing = atan2(-way.x, -way.z);
+    csg.Slide s = csg.slide_solid(yard, pos.x, pos.y, pos.z, way.x * 5, 0, way.z * 5, 0.4, 1.7, dt, 0);
+    pos = vec3.of(s.x, 0, s.z);
+}
+
+camera3d.Shot shot(spline.Frame f) {
+    // how far it leans to the right, -1 to 1
+    float bank = clamp(-f.right.y * 1.6, -1, 1);
+    switch (which) {
+        case 1: return camera3d.first_person(pos.along(vec3.up(), 1.6), yaw, pitch);
+        case 2: return camera3d.third_person(pos, yaw, pitch);
+        case 3: return camera3d.isometric(pos, 18);
+        case 4: return camera3d.top_down(pos, 20);
+        case 5: return camera3d.side_on(pos, 6);
+        case 6: return camera3d.chase(f.pos, f.forward, f.up, 7, 2.2).wider(0.5);
+        case 7: return camera3d.flight(f.pos, f.forward, bank, 7, 2);
+        case 8: return camera3d.cockpit(f.pos.along(f.up, 0.4), f.forward, bank, 0.5);
+        case 9: return camera3d.on_path(course, clock * 6, 1.5);
+        case 10: return flyer.shot();
+    }
+    return camera3d.orbit(vec3.zero(), clock * 0.3, 26, 14);
+}
+
+bool frame(float dt) {
+    dt = min(dt, 0.05);
+    clock += dt;
+    bool clicked = false;
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown) clicked = true;
+        if (ev.type != .KeyDown || ev.repeat) continue;
+        int digit = int(ev.key) - int(Key.Num1);        // 1 to 9, and then 0
+        if (digit >= 0 && digit <= 9) which = (digit + 1) % 10;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .F: which = 10;
+            case .G: rig.glide = rig.glide > 0 ? 0.0 : 0.6;
+            case .Space: rig.hit(1);
+        }
+    }
+
+    float left = axis(.Left, .Right) * 2 * dt;
+    float upwards = axis(.Up, .Down) * 1.5 * dt;
+    if (which == 10) {
+        flyer.turn(left, upwards);
+        flyer.move(dt, axis(.W, .S), axis(.D, .A), axis(.E, .Q));
+    } else {
+        yaw += left;
+        pitch = clamp(pitch + upwards, -1.2, 1.2);
+        walk(dt);
+    }
+
+    spline.Frame f = course.at(clock * 11);
+    g3d.Camera cam = rig.update(shot(f), dt);
+    if (clicked && (which == 3 || which == 4)) {
+        camera3d.Ray ray = camera3d.pick(cam, float(ev.x), float(ev.y), float(window_width()), float(window_height()));
+        float far = ray.to_height(0);
+        if (far >= 0) { goal = ray.at(far); going = true; }
+    }
+
+    g3d.begin(view, cam, 142, 184, 220);
+    g3d.sun(-0.5, -1, -0.3, 255, 244, 224, 0.9);
+    if (which != 3) g3d.fog(142, 184, 220, 50, 170);
+    g3d.ambient(170, 190, 220, 0.5);
+    g3d.draw(ground, g3d.Transform{}, g3d.material(104, 142, 96));
+    for (int i = -8; i <= 8; i++) {
+        g3d.line(float(i) * 5, 0.02, -40, float(i) * 5, 0.02, 40, 84, 120, 80);
+        g3d.line(-40, 0.02, float(i) * 5, 40, 0.02, float(i) * 5, 84, 120, 80);
+    }
+    g3d.draw(yard_mesh, g3d.Transform{}, g3d.material(196, 172, 146));
+    if (going) g3d.draw(nose, g3d.at(goal.x, 0.07, goal.z), g3d.material(255, 220, 90));
+    if (which != 1) {
+        vec3.Vec3 front = pos.along(vec3.from_angles(facing, 0), 0.3);
+        g3d.draw(body, g3d.at(pos.x, 0.85, pos.z), g3d.material(226, 98, 72));
+        g3d.draw(nose, g3d.Transform{.x = front.x, .y = 1.4, .z = front.z, .yaw = facing * 180 / PI}, g3d.material(40, 44, 60));
+    }
+    if (which != 8) {
+        // the cone's tip points along the way
+        g3d.draw(hull, g3d.facing(f.pos.x, f.pos.y, f.pos.z,
+            -f.up.x, -f.up.y, -f.up.z, f.forward.x, f.forward.y, f.forward.z), g3d.material(70, 110, 210));
+        g3d.draw(wing, g3d.facing(f.pos.x, f.pos.y, f.pos.z,
+            f.forward.x, f.forward.y, f.forward.z, f.up.x, f.up.y, f.up.z), g3d.material(236, 238, 244));
+    }
+    g3d.end();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    set_color(12, 14, 22, 190);
+    fill_rect(12, 12, 700, 48);
+    letters.draw(NAMES[which] + (rig.glide > 0 ? "" : "   (cuts)"), 24, 18);
+    letters.draw("1-9, 0, F: camera   WASD: walk   arrows: look   Space: shake   G: glide or cut", 24, 38, 0xAAC8E6);
+    present();
+    return true;
+}

@@ -2,7 +2,7 @@
 
 Dust, snow, rain and sparks in a [`sdl:g3d`](g3d.md) scene, and bloom, grading and grain over a finished picture. All of it runs on the GPU. Needs `window_open_3d`. Source of truth: [`loki/sdl3/effects.odin`](../../../loki/sdl3/effects.odin).
 
-How to use it: [HOWTO — 3D effects](../../HOWTO/3d-effects.md). `examples/effects` shows everything at once, and switches each part on and off.
+How to use it: [HOWTO — 3D effects](../../HOWTO/3d-effects.md). `examples/3d/effects` shows everything at once, and switches each part on and off.
 
 ```c
 import "sdl:effects";

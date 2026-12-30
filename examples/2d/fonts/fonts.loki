@@ -1,0 +1,99 @@
+// fonts.loki - the letters of std:font, and what a Look does to them.
+//
+//   loki examples/2d/fonts/fonts.loki
+//
+//   up, down      which setting         left, right   change it
+//   and type to change the text at the top. The line at the bottom is the call for it.
+
+import "std:font";
+
+Event ev = {};
+font.Face shown;                // the text that you type, with your settings
+font.Face small;
+font.Face middle;
+font.Face[] presets;
+string text = "Hello, Wörld!";
+int style = 0;
+font.Look look = font.look() with { weight = 0.14, outline = 3, outline_color = 0x203468, shadow = 4 };
+int size = 84;
+int row = 2;
+bool changed = true;
+
+string[] STYLES = ["rounded", "sans", "serif", "mono"];
+
+// What can be changed: the name, how, and how it reads
+struct Setting { string name; void(int way) turn; string() text; }
+
+Setting[] SETTINGS = [
+    {"style", way => { style = (style + STYLES.len + way) % STYLES.len; look = preset_look(style); }, () => STYLES[style]},
+    {"size", way => { size = int(clamp(size + way * 4, 12, 140)); }, () => string(size)},
+    {"weight", way => { look.weight = clamp(look.weight + way * 0.01, 0.02, 0.22); }, () => two(look.weight)},
+    {"wide", way => { look.wide = clamp(look.wide + way * 0.05, 0.5, 2); }, () => two(look.wide)},
+    {"round", way => { look.round = clamp(look.round + way * 0.1, 0, 1); }, () => format("{:.1f}", look.round)},
+    {"slant", way => { look.slant = clamp(look.slant + way * 0.05, -0.5, 0.5); }, () => two(look.slant)},
+    {"gap", way => { look.gap = clamp(look.gap + way * 0.01, 0, 0.4); }, () => two(look.gap)},
+    {"outline", way => { look.outline = int(clamp(look.outline + way, 0, 8)); }, () => string(look.outline)},
+    {"shadow", way => { look.shadow = clamp(look.shadow + way, 0, 12); }, () => format("{:.0f}", look.shadow)},
+    {"contrast", way => { look.contrast = clamp(look.contrast + way * 0.05, 0, 0.8); }, () => two(look.contrast)},
+    {"serif", way => { look.serif = clamp(look.serif + way * 0.05, 0, 1); }, () => two(look.serif)},
+];
+string two(float x) { return format("{:.2f}", x); }
+
+const string ALL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklmnopqrstuvwxyz\n0123456789  !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~\nÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŒŸ\nàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþœÿß\n¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿×÷  €„“”‚‘’–—…•←→↑↓";
+const string SAMPLE = "The quick brown fox 0123456789 H E B D F L b";
+
+bool! init() {
+    try window_open("std:font", 1280, 760);
+    small = font.face(18);
+    middle = font.face(30);
+    presets = [font.face(20, preset_look(i)) for i in [0, 1, 2, 3]];
+    text_input(true);
+    return true;
+}
+
+font.Look preset_look(int i) { return [font.rounded(), font.sans(), font.serif(), font.mono()][i]; }
+
+void turn(int way) { SETTINGS[row].turn(way); changed = true; }
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .Text && char_count(text) < 40) { text += ev.text; changed = true; }
+        if (ev.type != .KeyDown) continue;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Up:     row = (row + SETTINGS.len - 1) % SETTINGS.len;
+            case .Down:   row = (row + 1) % SETTINGS.len;
+            case .Left:   turn(-1);
+            case .Right:  turn(1);
+            case .Backspace: if (text != "") { text = substr(text, 0, char_count(text) - 1); changed = true; }
+        }
+    }
+    if (changed) {
+        changed = false;
+        if (shown != null) shown.free();
+        shown = font.face(size, look, text);            // only the letters it needs: quick enough for each key
+    }
+    set_color(52, 62, 88, 255);
+    clear();
+    shown.center(text, window_width() / 2, 35 + (100 - shown.line_height()) / 2, 0xffe27a);
+    for (int i, Setting set : SETTINGS) {
+        int color = i == row ? 0xffffff : 0x98a4c4;
+        float y = 215 + i * 28;
+        if (i == row) small.draw("→", 40, y, 0xffe27a);
+        small.draw(set.name, 70, y, color);
+        small.right(set.text(), 220, y, color);
+    }
+    middle.draw(ALL, 290, 211);
+    small.draw("At 18 pixels: The quick brown fox jumps over the lazy dog. Zwölf Boxkämpfer jagen Viktor quer über den\ngroßen Sylter Deich. Voix ambiguë d'un cœur qui, au zéphyr, préfère les jattes de kiwis. ¿Qué tal?", 290, 455, 0xd0d8f0);
+    for (int i, string name : STYLES) {
+        float y = 522 + i * 32;
+        small.draw(name, 290, y + 1, 0x98a4c4);
+        presets[i].draw(SAMPLE, 385, y, 0xffffff);
+    }
+    string call = format("font.face({}, font.{}() with {{ weight = {:.2f}, wide = {:.2f}, round = {:.1f}, slant = {:.2f}, gap = {:.2f}, outline = {}, shadow = {:.0f}, contrast = {:.2f}, serif = {:.2f} }})",
+                      size, STYLES[style], look.weight, look.wide, look.round, look.slant, look.gap, look.outline, look.shadow, look.contrast, look.serif);
+    small.draw(small.wrap(call, window_width() - 80), 40, window_height() - 64, 0x90f0b0);
+    present();
+    return true;
+}

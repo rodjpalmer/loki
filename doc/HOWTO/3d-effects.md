@@ -6,7 +6,7 @@ Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. 
 - [`sdl:effects`](../API/sdl/effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
 - [`textures.maps`](../API/sdl/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
-`examples/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `apps/speed` (its menu switches them) and `apps/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:shiny`, has its own materials, weather and look.
+`examples/3d/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `apps/speed` (its menu switches them) and `apps/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:shiny`, has its own materials, weather and look.
 
 ## Bumps and Glow
 

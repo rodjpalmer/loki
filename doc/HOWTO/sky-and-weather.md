@@ -8,7 +8,7 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 | [`std:3d/sky`](../API/std/3d.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
 | [`std:3d/world`](../API/std/3d.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
-`examples/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `apps/noise_fly`, `apps/speed` and `apps/daft` are games that use all three.
+`examples/3d/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `apps/noise_fly`, `apps/speed` and `apps/daft` are games that use all three.
 
 ## A Whole Game's Frame
 

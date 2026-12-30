@@ -1,3 +1,0 @@
-# The folder has several programs: this one runs with  loki examples/data
-main = "data_demo.loki"
-name = "Data and queries"

@@ -2,7 +2,7 @@
 
 [`loki:vm`](../API/runtime/vm.md) runs a script inside another. Each gets a VM of its own, so it can't see your variables, and its mistakes come back as `Error`s instead of stopping you.
 
-Every example is a whole script. Run it with `loki name.loki`. A larger one is in [`examples/plugins`](../../examples/plugins/plugins.loki).
+Every example is a whole script. Run it with `loki name.loki`. A larger one is in [`examples/runtime/plugins`](../../examples/runtime/plugins/plugins.loki).
 
 ## Run a Piece of Code
 

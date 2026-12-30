@@ -1,0 +1,15 @@
+// A form for a struct, in the terminal:
+//
+//     loki examples/ui/forms
+//
+// The same in a window: loki examples/ui/forms/window.loki
+import "std:forms";
+import "server.loki";
+
+void! main() {
+    server.Server s = forms.edit(server.usual(), "New server") catch (e) {
+        print("Nothing changed:", e.message);
+        return;
+    };
+    print(s);
+}

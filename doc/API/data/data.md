@@ -2,7 +2,7 @@
 
 SQL databases (`data.Table<T>`, in SQLite, Postgres or an engine of the host) and high-frequency ClickHouse/Arrow-style columnar storage (`data.ColumnTable<T>`, `data.Batch<T>`), queried through Loki's `from ... |> ...` pipeline syntax and list comprehensions.
 
-Guide: [HOWTO — data and queries](../../HOWTO/data-and-queries.md). Examples: [`data_demo.loki`](../../../examples/data/data_demo.loki), [`latency.loki`](../../../examples/data/latency.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../../loki/data/data.odin).
+Guide: [HOWTO — data and queries](../../HOWTO/data-and-queries.md). Examples: [`data_demo.loki`](../../../examples/data/queries/data_demo.loki), [`latency.loki`](../../../examples/data/queries/latency.loki). Source of truth: `MODULE` in [`loki/data/data.odin`](../../../loki/data/data.odin).
 
 ```c
 import "loki:data";

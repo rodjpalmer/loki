@@ -6,7 +6,7 @@ The GPU directly: your own shaders, pipelines and buffers. Needs `window_open_3d
 import "sdl:gpu";
 ```
 
-Call these with the module's name in front: `gpu.begin(...)`. `examples/3d/scene.loki` uses a shader of its own.
+Call these with the module's name in front: `gpu.begin(...)`. `examples/3d/scenes/scene.loki` uses a shader of its own.
 
 ## Types
 

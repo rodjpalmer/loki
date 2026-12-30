@@ -19,7 +19,7 @@ Loki is a small, statically typed scripting language with C syntax, written in O
 
 4. Windows, GPU output and live sound need the user to look and listen. Without a sound device, `audio.set_offline(true)` with `render_offline` tests the synth.
 
-Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `apps/speed`, `noise_fly` and `daft`, live playback of `examples/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
+Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `apps/speed`, `noise_fly` and `daft`, live playback of `examples/audio/synth/song.loki`, OGG playback, and the Lode Runner fix for false "caught" deaths.
 
 ## With every new feature
 
@@ -124,7 +124,7 @@ bench/                 everything that checks or measures; __main__.py is the en
   fuzz.py              random programs, JIT against interpreter
 bin/                   build output: the three programs and the SDL3 DLLs (not in git)
 apps/                  whole programs: noise_fly, speed, daft, dungeon, roguelike, platformer, loderunner, solitaire, heist, midi, tracker
-examples/              patterns: hello, sdl, sprites, procgen, nav, sfx, particles, fonts, 3d, sky, csg, shiny, foliage, shooter, effects, synth, ui, asm, files, saving, types, chat, cli, data, mqtt_data, generators, pathfinding, cells, forms, words, permissions, plugins, sandbox
+examples/              patterns: lang/ (hello types generators asm), 2d/ (sdl sprites fonts particles shiny), games/ (procgen nav pathfinding), 3d/ (scenes csg foliage sky effects shooter), audio/ (synth gm sfx), ui/ (widgets forms cells), cli/ (term words), data/ (files saving queries), net/ (chat mqtt_data), runtime/ (plugins sandbox permissions)
 build.bat / build.sh   build the three programs into bin/; build.bat copies the SDL3 DLLs there via `odin root`
 README.md              user-facing reference
 handover.md todo.md
@@ -213,7 +213,7 @@ import "sdl:gpu";            // in-memory module registered by loki_sdl3
 
 **Text** (`text.odin`, lexer). Strings are UTF-8 the way Odin does it. Source is validated as UTF-8; escapes `\x`, `\u`, `\U` and rune literals. `s.len` and `s[i]` are bytes; a “character” is a grapheme cluster (`utf8.decode_grapheme_iterate`). Slicing checks boundaries, so emoji and combining marks can’t be cut in half. `TEXT_PRELUDE`: `char_count`, `chars`, `char_at`, `substr`, `truncate`, `reverse`, `text_width`, `is_char_boundary`. `like` matching is per grapheme. Rendering uses SDL3\_ttf with HarfBuzz and fallback fonts.
 
-**Hot reload.** `vm_load(vm, source, file, keep_globals)` builds a new program; on success globals migrate by name and type (`migrate_value`, `remap_type`), function references are remapped by name (`func_ref_in`), and the old program is released when no worker holds it. A program that fails to compile leaves the running one untouched. The runner and `examples/sdl` reload when any file in `vm_source_files` changes; after a runtime error the runner pauses (window stays responsive) until a file is fixed and saved.
+**Hot reload.** `vm_load(vm, source, file, keep_globals)` builds a new program; on success globals migrate by name and type (`migrate_value`, `remap_type`), function references are remapped by name (`func_ref_in`), and the old program is released when no worker holds it. A program that fails to compile leaves the running one untouched. The runner and `examples/2d/sdl` reload when any file in `vm_source_files` changes; after a runtime error the runner pauses (window stays responsive) until a file is fixed and saved.
 
 ## Host API
 
@@ -300,7 +300,7 @@ Ownership: values passed to natives are borrowed; values returned are owned by t
 
 **General MIDI (`std/audio/gm.loki`):** a recipe for each of the 128 programs, a family a function, and `kit` for the drums. `LEVELS` and `DRUM_LEVELS` bring them to one loudness: they were measured, on a note of each one's range (the loudest 0.4 s, weighted as BS.1770 does), so measure a program again when you change its recipe. What rings must say `exponential = true`, or it dies away in a straight line and sounds like an organ. An `Instrument` is an object: change it with `with`, as recipes share some. `bench/tests/gm.loki` checks that every program and drum sounds, about as loud, and in tune.
 
-**Dynamic Music Handler (`music.odin`):** global musical transport (`set_music_bpm`, `music_beat`, `music_bar`), unlimited phase-synced named vertical layers (`add_sample_layer`, `add_midi_layer`, `set_layer_volume`, `set_layer_state`, `remove_layer`), and `Quantize` (`.Immediate`, `.Beat`, `.Bar`) stingers (`play_stinger`, `play_midi_stinger`) and scene crossfades (`transition_to`). Backwards-compatible unlimited-channel tracker song player (`pattern`, `play_song`) preserved for `examples/synth/song.loki`.
+**Dynamic Music Handler (`music.odin`):** global musical transport (`set_music_bpm`, `music_beat`, `music_bar`), unlimited phase-synced named vertical layers (`add_sample_layer`, `add_midi_layer`, `set_layer_volume`, `set_layer_state`, `remove_layer`), and `Quantize` (`.Immediate`, `.Beat`, `.Bar`) stingers (`play_stinger`, `play_midi_stinger`) and scene crossfades (`transition_to`). Backwards-compatible unlimited-channel tracker song player (`pattern`, `play_song`) preserved for `examples/audio/synth/song.loki`.
 
 ## Streams (loki:io)
 
@@ -385,7 +385,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Build.** `build.bat` (Windows) builds `loki.exe` (`tools\loki`) and `loki-tp.exe` (`tools\loki-tp`) with `-o:speed` (extra flags are passed on, so `-debug` works, but a second `-o:` fails with “Previous flag set”), finds Odin with `odin root`, and xcopies `SDL3.dll`, `vendor\sdl3\image\*.dll` and `vendor\sdl3\ttf\*.dll` into `bin\`. The DLLs are linked with `/DELAYLOAD`, so they are loaded at the first SDL call; `sdl_ready` in `loki/modules` checks for them first, because a missing one would then crash. `build.sh` builds `bin/loki` and `bin/loki-tp` with `-o:speed`. `loki-tp` looks for `std` and for Loki's source next to itself, one folder up, and in the current folder, so it works from `bin/`.
 
-**Other hosts.** `examples/sdl/main.odin` is the smallest SDL host with hot reload.
+**Other hosts.** `examples/2d/sdl/main.odin` is the smallest SDL host with hot reload.
 
 **Solids** (`loki:csg`): a boolean makes a BSP tree of each solid, which is a flat array and only answers "inside or outside" (no depth limit: a ball gives a chain as long as it has faces). `sift` cuts the faces of one by the tree of the other, with a `Rule` for faces in the same plane. A face of which all pieces survive comes back whole, and `join` merges neighbours in one plane if material, colour, normals and texture mapping agree and the result is convex. This removes corners that neighbours may still have, so `seal` puts them back when a mesh or file is made; `triangulate` then avoids flat triangles. `Solid_Data.boxes` is a tree of boxes for collision, made on first use. Solids and maps stay at one place in memory and belong to the thread that made them (`same_thread`), so spawned functions can make their own. `bench/tests/csg.loki` checks volume, closedness, triangle counts and collision; `bench/tests/csg_map.loki` checks the files it writes and `.map` files: loading, stairs, triggers.
 
@@ -411,12 +411,12 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Shared assets.** `assets/` in the root is a store for whoever writes a program, not for programs: they see only their own `assets/`, so copy the files over (with their licence, such as `assets/fonts/OFL.txt`), and only those in use. Git ignores the store, so a fresh clone doesn't have it; the copies in `apps/NAME/assets/` are committed.
 
-**Examples.** Each folder, of an app too, runs by its name (`loki examples/hello`): keep the script named after the folder, or say `main` in a `meta.toml` where a folder has several programs. People and small models copy from the examples, so they use the newest syntax: `switch` on `ev.key`, `with`, `for (int i, T x : xs)`, comprehensions, and one table of structs (functions as fields too) rather than lists side by side. An example that grows gets a second file. [ai.md](ai.md) says which one to read for what: keep that table right when a folder comes or goes.
+**Examples.** Each folder, of an app too, runs by its name (`loki examples/lang/hello`): keep the script named after the folder, or say `main` in a `meta.toml` where a folder has several programs. People and small models copy from the examples, so they use the newest syntax: `switch` on `ev.key`, `with`, `for (int i, T x : xs)`, comprehensions, and one table of structs (functions as fields too) rather than lists side by side. An example that grows gets a second file. [ai.md](ai.md) says which one to read for what: keep that table right when a folder comes or goes.
 
 | Example | Run with | Shows |
 | --- | --- | --- |
 | `hello/` | runner | `main()` mode, local module, std |
-| `sdl/sdl.loki` | runner or `odin run examples/sdl` | dodge game, 2D, with planets and a night sky from recipes. The smallest whole game on `std:scene`, `std:actions`, `std:saves` and the others; all of it runs in `frame`, as `examples/sdl/main.odin` calls no `tick` |
+| `sdl/sdl.loki` | runner or `odin run examples/2d/sdl` | dodge game, 2D, with planets and a night sky from recipes. The smallest whole game on `std:scene`, `std:actions`, `std:saves` and the others; all of it runs in `frame`, as `examples/2d/sdl/main.odin` calls no `tick` |
 | `particles/particles.loki` | runner | every `Kind` of `std:2d/particles2d` in a cell, and as a trail behind the mouse |
 | `cells/cells.loki`, `cells/window.loki` | runner | Snake, falling blocks and a menu as `cells.Game`s, in the terminal and in a window |
 | `forms/forms.loki`, `forms/window.loki` | runner | one form for a struct, in the terminal and in a window |

@@ -2,7 +2,7 @@
 
 `std:3d/shooter3d` is a data-driven 3D weapons engine supporting **hitscan**, **continuous beams**, and **physical projectiles** — where bullets, shotguns, railguns, laser beams, laser projectiles, lightning guns, rockets, plasma orbs, and bouncing sticky goo guns are all defined purely through settings on `shooter3d.Weapon`. Every function and field is listed in [API — `std:3d/shooter3d`](../API/std/3d.md#std3dshooter3d).
 
-See [examples/shooter/shooter.loki](../../examples/shooter/shooter.loki) for a complete playable 3D firing range combining `std:3d/shooter3d`, `std:3d/world`, `std:3d/player3d`, `std:3d/camera3d`, `std:audio/mixer`, `std:shiny`, and `loki:csg` with all 27 presets plus a custom weapon built in one line. The arena and the dummies to shoot at are in [range.loki](../../examples/shooter/range.loki).
+See [examples/3d/shooter/shooter.loki](../../examples/3d/shooter/shooter.loki) for a complete playable 3D firing range combining `std:3d/shooter3d`, `std:3d/world`, `std:3d/player3d`, `std:3d/camera3d`, `std:audio/mixer`, `std:shiny`, and `loki:csg` with all 27 presets plus a custom weapon built in one line. The arena and the dummies to shoot at are in [range.loki](../../examples/3d/shooter/range.loki).
 
 ## 1. Quick Start in a 3D Game (`std:3d/world` or `sdl:g3d`)
 

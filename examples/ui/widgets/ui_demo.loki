@@ -1,0 +1,240 @@
+// ui_demo.loki - 2D widget showcase for loki:ui, loki:ui_themes, and loki:ui_sdl.
+//
+//   loki examples/ui/widgets/ui_demo.loki
+//
+// Demonstrates:
+//   * Draggable, resizable, collapsible Z-ordered floating windows
+//   * GTK-style containers (vbox, hbox, panel, scroll, notebook tabs, expander)
+//   * Microui-style rows & columns
+//   * Live switching of pluggable Draw Plugins (Modern / Classic / Minimal / Custom)
+//   * Live Theme presets + value-struct `with` accent overrides + JSON export
+
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:ui_sdl";
+import "std:font";
+import "std:themes_ui";
+
+// ---------------------------------------------------------------------------
+// Custom user-defined Draw Plugin (uses composable ui.custom_painter — only 3 hooks!)
+// ---------------------------------------------------------------------------
+
+ui.Painter make_neon_painter() {
+    ui.CustomPainter p = ui.custom_painter(ui_themes.modern_painter(), "Neon Custom");
+    p.on_window = (r, t, body, titlebar, title, focused, collapsed, cc, cr) => {
+        p.base.draw_window(r, t, body, titlebar, title, focused, collapsed, cc, cr);
+        if (focused) r.stroke_rounded_rect(body, t.window_radius, t.accent, 2.0);
+    };
+    p.on_separator = (r, t, bounds, horizontal) => {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.with_alpha(t.accent, 140));
+        } else {
+            p.base.draw_separator(r, t, bounds, horizontal);
+        }
+    };
+    p.on_button = (r, t, bounds, label, st) => {
+        ui.Color fill = st.hovered ? ui.with_alpha(t.accent, 65) : ui.with_alpha(t.surface, 220);
+        if (st.variant == .Primary) fill = st.active ? t.accent_active : (st.hovered ? t.accent_hover : t.accent);
+        r.fill_rounded_rect(bounds, bounds.h * 0.45, fill);
+        r.stroke_rounded_rect(bounds, bounds.h * 0.45, st.hovered || st.focused ? t.accent : t.border, 1.5);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            st.variant == .Primary ? t.text_on_accent : t.text);
+    };
+    return p;
+}
+
+// ---------------------------------------------------------------------------
+// App state
+// ---------------------------------------------------------------------------
+
+ui.Context ctx;
+ui_sdl.Renderer2D ren;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+
+themes_ui.Switcher look;
+int active_tab = 0;
+int quality_idx = 1;
+int radio_choice = 0;
+bool opt_shadows = true;
+bool opt_vsync = true;
+bool opt_disabled = false;
+float volume = 0.72;
+float radius_override = 6.0;
+int click_count = 0;
+string user_name = "Loki";
+string status_msg = "Try dragging windows, switching painters, or editing themes.";
+ui.Color custom_accent = ui.hex(0x3584E4);
+
+string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
+string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
+
+string[] log_lines = [];
+
+bool! init() {
+    try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
+    font.Face f = font.face(15);
+    ren = ui_sdl.renderer_2d(f);
+    ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    log_lines.push("Initialized loki:ui with ModernPainter");
+    look = themes_ui.switcher("adwaita_dark", "modern");
+    look.add(themes_ui.Look{ .id = "neon", .name = "Neon (Custom)", .palette = "adwaita_dark", .painter = make_neon_painter });
+    look.adjust = t => t with {
+        accent = custom_accent,
+        accent_hover = ui.brighten(custom_accent, 22),
+        accent_active = ui.brighten(custom_accent, -24),
+        border_focus = ui.brighten(custom_accent, 28),
+        radius = radius_override,
+    };
+    custom_accent = look.base_theme.accent;
+    radius_override = look.base_theme.radius;
+    look.apply(ctx);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input) return false;
+        ui_sdl.feed_event(ctx, ev);
+    }
+
+    // Background matched subtly to active theme
+    ui.Color bg = ui.brighten(ctx.theme.bg, -12);
+    set_color(int(bg.r), int(bg.g), int(bg.b), 255);
+    clear();
+
+    ctx.begin(float(window_width()), float(window_height()), dt);
+
+    // Window 1: Style & Plugin Switcher
+    if (ctx.begin_window("style_win", "Style & Draw Plugin", ui.rect(24, 24, 340, 470))) {
+        ctx.muted_label("Swap draw plugin or theme live:");
+        if (look.draw(ctx)) {
+            custom_accent = look.base_theme.accent;
+            radius_override = look.base_theme.radius;
+            look.apply(ctx);
+            log_lines.push("Switched -> " + look.painter_name() + " / " + look.theme_name());
+        }
+
+        ctx.separator();
+        float nr = ctx.slider("Corner Radius", radius_override, 0.0, 14.0, "{:.1f} px");
+        if (nr != radius_override) {
+            radius_override = nr;
+            look.apply(ctx);
+        }
+
+        if (ctx.header("Accent Color Picker", true)) {
+            ui.Color nc = ctx.color_picker("accent", custom_accent);
+            if (nc != custom_accent) {
+                custom_accent = nc;
+                look.apply(ctx);
+            }
+        }
+
+        ctx.separator();
+        if (ctx.button("Test JSON Theme Round-Trip", .Secondary)) {
+            string j = ui_themes.to_json(ctx.theme);
+            ui.Theme loaded = ui_themes.from_json(j) catch ctx.theme;
+            ctx.set_theme(loaded);
+            status_msg = format("Theme JSON round-trip ok ({} bytes)", j.len);
+            log_lines.push(status_msg);
+        }
+        ctx.tooltip("Serializes ui.Theme to JSON via loki:json and reloads it");
+        ctx.end_window();
+    }
+
+    // Window 2: Widget Showcase (Tabs + Boxes + Controls)
+    if (ctx.begin_window("widgets_win", "Widget Gallery", ui.rect(390, 24, 460, 560))) {
+        active_tab = ctx.tabs("main_tabs", TAB_NAMES, active_tab);
+        ctx.spacer(4);
+
+        switch (active_tab) {
+            case 0: controls_page();
+            case 1: theme_page();
+            case 2: log_page();
+        }
+        ctx.end_window();
+    }
+
+    // Docked bottom status bar (no window frame needed)
+    float wh = float(window_height());
+    float ww = float(window_width());
+    ctx.begin_area(ui.rect(0, wh - 34, ww, 34), 4.0, false);
+    ctx.row([0.0, 220.0], 26.0);
+    ctx.muted_label("  " + status_msg);
+    ctx.muted_label(format("Painter: {}  ", ctx.painter.name()), ui.Align.End);
+    ctx.end_area();
+
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
+}
+
+// --- the pages of the widget gallery ---
+
+void controls_page() {
+    ctx.columns(3);
+    if (ctx.button("Primary", .Primary)) { click_count += 1; log_lines.push("Primary clicked"); }
+    ctx.tooltip("Primary accent button");
+    if (ctx.button("Success", .Success)) { click_count += 1; log_lines.push("Success clicked"); }
+    if (ctx.button("Danger", .Danger))   { click_count = 0; log_lines.push("Counter reset"); }
+    ctx.reset_row();
+
+    ctx.row([0.0, 90.0]);
+    ctx.label(format("Clicks: {}", click_count));
+    ctx.badge(click_count > 0 ? "ACTIVE" : "IDLE", click_count > 0 ? .Success : .Secondary);
+    ctx.reset_row();
+
+    ctx.separator();
+    opt_shadows = ctx.checkbox("Enable soft shadows", opt_shadows);
+    opt_vsync   = ctx.toggle("VSync enabled", opt_vsync);
+    opt_disabled = ctx.toggle("Disable inputs below", opt_disabled);
+
+    ctx.push_disabled(opt_disabled);
+    ctx.separator();
+    volume = ctx.slider("Master Volume", volume, 0.0, 1.0, "{:.0%}");
+    ctx.progress(volume, format("Output {:.0f}%", volume * 100.0));
+
+    ctx.label("Display Name:");
+    user_name = ctx.textbox("username", user_name, "Enter your name...");
+    if (ctx.submitted) {
+        status_msg = "Hello, " + user_name + "!";
+        log_lines.push(status_msg);
+    }
+
+    ctx.label("Graphics Quality:");
+    quality_idx = ctx.dropdown("quality", QUALITIES, quality_idx);
+
+    if (ctx.header("Radio Group", true)) {
+        ctx.columns(3);
+        if (ctx.radio("2D", radio_choice == 0)) radio_choice = 0;
+        if (ctx.radio("Canvas", radio_choice == 1)) radio_choice = 1;
+        if (ctx.radio("GPU", radio_choice == 2)) radio_choice = 2;
+        ctx.reset_row();
+    }
+    ctx.pop_disabled();
+}
+
+void theme_page() {
+    ctx.label("Current Painter: " + ctx.painter.name());
+    ctx.muted_label("loki:ui separates layout/state from rendering and painting.");
+    ctx.separator();
+    ctx.begin_panel("palette_preview", "Palette Swatches", 220.0, true);
+    ctx.colored_label("Primary Text", ctx.theme.text);
+    ctx.colored_label("Muted Text", ctx.theme.text_muted);
+    ctx.colored_label("Accent Color", ctx.theme.accent);
+    ctx.colored_label("Success Color", ctx.theme.success);
+    ctx.colored_label("Warning Color", ctx.theme.warning);
+    ctx.colored_label("Danger Color", ctx.theme.danger);
+    ctx.end_panel();
+}
+
+void log_page() {
+    ctx.begin_panel("event_log", "Event Log", 380.0, true);
+    for (int i, string line : log_lines) ctx.muted_label(format("{}. {}", i + 1, line));
+    ctx.end_panel();
+    if (ctx.button("Clear Log", .Ghost)) log_lines.clear();
+}

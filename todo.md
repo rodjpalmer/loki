@@ -26,11 +26,11 @@ The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/d
 
 ## General MIDI
 
-The aim: a player for any `.mid` file from the web, on our own synth. Done: channels, controllers, bend range, drum kits and `midi_seek` in `loki:audio`; 128 programs and seven kits in `std:audio/gm`; the sound board `examples/gm`; the player `apps/midi`.
+The aim: a player for any `.mid` file from the web, on our own synth. Done: channels, controllers, bend range, drum kits and `midi_seek` in `loki:audio`; 128 programs and seven kits in `std:audio/gm`; the sound board `examples/audio/gm`; the player `apps/midi`.
 
 **1. The sounds, by ear.** Levels and pitch are measured, but nobody has listened yet.
 
-- [ ] Go through `examples/gm` family by family, and mend what sounds wrong. The ones to doubt first: grand piano, solo violin and cello, distorted guitar, choir. After a change, measure the loudness again (`LEVELS`).
+- [ ] Go through `examples/audio/gm` family by family, and mend what sounds wrong. The ones to doubt first: grand piano, solo violin and cello, distorted guitar, choir. After a change, measure the loudness again (`LEVELS`).
 - [ ] Keep the measuring as a script in `bench/`: it renders every program and drum, prints loudness, pitch and brightness, and writes `LEVELS` and `DRUM_LEVELS`. So far it was a throwaway.
 - [ ] Listen to what plays the "Analog" wavetable, as it lost its constant part: `wt_supersaw` in the tracker and in `std:3d/shooter3d`.
 - [ ] What the engine lacks for better ones, each only if the ear asks for it:
@@ -99,7 +99,7 @@ Audit of ADSR in `loki:audio`: `loki/audio/dsp.odin` already has Amp ADSR on 7 o
 
 **5. External visualization plugins.**
 
-- [ ] External visualization plugins (`loki:vm`): dynamically load third-party `.loki` `vis.Visualizer` scripts from a folder in a sandboxed child VM (like `examples/plugins/`) without disk/network access.
+- [ ] External visualization plugins (`loki:vm`): dynamically load third-party `.loki` `vis.Visualizer` scripts from a folder in a sandboxed child VM (like `examples/runtime/plugins/`) without disk/network access.
 
 **Open questions:**
 
@@ -124,7 +124,7 @@ For everything in the kit:
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
 - [ ] Weather in saved games: save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are). `apps/daft` keeps only the hour.
 - [ ] Rain and snow that stay out from under roofs: `std:3d/sky` only knows `flakes`, so a game has to say when the player is inside.
-- [ ] `examples/csg/csg.loki` on `std:3d/world`, if it suits it.
+- [ ] `examples/3d/csg/csg.loki` on `std:3d/world`, if it suits it.
 - [ ] `std:stage2d`: `camera2d`, `actions`, `mixer` and `scene` in one, if 2D games want what `std:3d/world` is for 3D.
 - [ ] Lode Runner: stop guards climbing out of a hole into a player standing on their head.
 

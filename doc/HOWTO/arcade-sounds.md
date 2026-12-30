@@ -2,7 +2,7 @@
 
 `std:audio/sfx` has the sounds that arcade games need: jumps, shots, coins, explosions. It works them out from recipes when the game starts, so there are no sound files. The calls are in [API — `std:audio/sfx`](../API/std/audio.md#stdaudiosfx).
 
-`examples/sfx/sfx.loki` is a board to click through: a row for each kind of sound, a column for each seed. It shows the call for the one you clicked. `apps/platformer` uses them in a game.
+`examples/audio/sfx/sfx.loki` is a board to click through: a row for each kind of sound, a column for each seed. It shows the call for the one you clicked. `apps/platformer` uses them in a game.
 
 ## Playing Them
 
@@ -69,7 +69,7 @@ void main() {
 
 ## Others of Their Kind
 
-Every seed gives another variation, and always the same one. Find those you like with `examples/sfx`, and make a `Clip` of each before the game begins:
+Every seed gives another variation, and always the same one. Find those you like with `examples/audio/sfx`, and make a `Clip` of each before the game begins:
 
 ```c
 import "std:audio/mixer";

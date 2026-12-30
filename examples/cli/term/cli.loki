@@ -1,0 +1,49 @@
+#!/usr/bin/env loki
+// CLI demo: shebang + Python-style loki:argparse + ANSI/TUI loki:term.
+// Run with:
+//     loki examples/cli/term -- --help
+//     loki examples/cli/term -- --title "Server Status" --color --progress 72
+import "loki:argparse";
+import "loki:sys";
+import "loki:term";
+
+int! main() {
+    auto p = argparse.parser("cli_demo", "Showcase loki:argparse and loki:term ANSI/TUI output", "1.0.0");
+    p.option("title", "t", "Loki Dashboard", "Box title");
+    p.int_option("progress", "p", 68, "Progress percentage (0..100)");
+    p.flag("color", "c", "Force ANSI color even when piped");
+    p.flag("no-box", "", "Skip summary box");
+
+    auto args = try p.parse(sys.args());
+    if (args.help_requested || args.version_requested) {
+        print(args.help_text);
+        return 0;
+    }
+
+    if (args.get_bool("color")) term.set_color_enabled(true);
+
+    string title = args.get_string("title");
+    int pct = args.get_int("progress");
+    float frac = clamp(float(pct) / 100.0, 0.0, 1.0);
+
+    print(term.rule(title, .Cyan, 52));
+    if (!args.get_bool("no-box")) {
+        string body = term.bold("Engine: ") + term.rgb("Loki CLI (zero DLLs)", 90, 220, 160) + "\n"
+                    + term.bold("TTY:    ") + (term.is_tty() ? term.green("interactive") : term.yellow("piped"))
+                    + format(" ({}x{})", term.width(), term.height());
+        print(term.box(body, "Environment", .Rounded, .Cyan));
+    }
+
+    print(term.table(
+        ["Subsystem", "Status", "Latency"],
+        [
+            ["loki:argparse", term.green("OK"),     "0.1 ms"],
+            ["loki:term",     term.green("OK"),     "0.2 ms"],
+            ["loki:data",     term.cyan("Ready"),   "1.4 ms"]
+        ],
+        .Rounded
+    ));
+
+    print(term.progress_bar(frac, 30, "Pipeline"));
+    return 0;
+}

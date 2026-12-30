@@ -1,0 +1,190 @@
+// nav.loki - std:nav in a dark dungeon: rats that find you, and only what you see is lit.
+//
+//   loki examples/games/nav/nav.loki
+//
+//   W A S D   walk          F      the rats flee instead
+//   Mouse     the way to where it points; the line is red where a wall is in between
+//   E         eight directions rather than four (a slanted way is shorter)
+//   L         light on      V      the flow: which way each cell sends a rat
+//   Space     another map   Esc    quit
+//
+// All rats follow one flow, worked out again only when you come to another cell.
+
+import "std:procgen";
+import "std:nav";
+import "std:font";
+import "std:vec2";
+import "std:2d/physics2d";
+import "std:2d/camera2d";
+
+const float SIZE = 16;
+const int RATS = 60;
+
+struct Rat { physics2d.Body body; vec2.Vec2 was; }
+
+Event ev = {};
+int seed = 1;
+procgen.Map level;
+physics2d.World land;
+nav.Ground ground;
+nav.Flow scent;                     // towards the hero
+nav.Flow fear;                      // away
+nav.Eyes eyes;
+physics2d.Body hero;
+vec2.Vec2 hero_was;
+procgen.Spot here;                  // the hero's cell
+Rat[] rats = [];
+procgen.Spot[] way = [];            // to the mouse
+procgen.Spot aim;
+camera2d.Camera cam;
+font.Face small;
+bool flee = false;
+bool light = false;
+bool arrows = false;
+float took;                         // the last time that the flow and the eyes were updated, in ms
+
+bool! init() {
+    try window_open("Rats", 1280, 760);
+    small = font.face(20, font.look() with { outline = 2 });
+    begin();
+    return true;
+}
+
+void begin() {
+    level = procgen.rooms(64, 44, seed, procgen.dungeon() with { wide = 2, loops = 0.5 });
+    land = physics2d.world(physics2d.tiles(level.rows(), SIZE));
+    bool eight = ground != null && ground.eight;
+    ground = nav.on(level);
+    ground.eight = eight;
+    scent = ground.flow(level.start);
+    eyes = ground.eyes(11);
+    hero = body_at(level.start, 11);
+    hero_was = hero.box.center();
+    rats = [];
+    for (procgen.Spot s : level.scatter("rats", 3, RATS, s => scent.distance(s) > 14)) {
+        physics2d.Body b = body_at(s, 8);
+        rats.push(Rat{b, b.box.center()});
+    }
+    cam = camera2d.top_down(300);
+    cam.bounds = physics2d.box(0, 0, land.tiles.width(), land.tiles.height());
+    arrive(level.start);
+}
+physics2d.Body body_at(procgen.Spot s, float size) {
+    return physics2d.body((s.x + 0.5) * SIZE - size / 2, (s.y + 0.5) * SIZE - size / 2, size, size);
+}
+procgen.Spot spot_of(vec2.Vec2 p) { return procgen.Spot{int(floor(p.x / SIZE)), int(floor(p.y / SIZE))}; }
+
+// The hero is in another cell
+void arrive(procgen.Spot s) {
+    here = s;
+    float t = time();
+    scent.update(here);
+    fear = scent.fleeing();
+    eyes.look(here);
+    took = (time() - t) * 1000;
+}
+
+// Two keys that pull opposite ways
+float axis(Key more, Key less) { return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0); }
+
+void tick() {
+    float dt = 1.0 / 60;
+    float x = axis(.D, .A);
+    float y = axis(.S, .W);
+    hero_was = hero.box.center();
+    hero.vel = vec2.of(x, y).normalized().scale(110);
+    hero.move(land, dt);
+    procgen.Spot now = spot_of(hero.box.center());
+    if (now != here) arrive(now);
+    cam.update(hero.box.center(), hero.vel, dt);
+
+    for (int i, Rat r : rats) {
+        vec2.Vec2 p = r.body.box.center();
+        rats[i].was = p;
+        vec2.Vec2 to_hero = hero.box.center().sub(p);
+        vec2.Vec2 go = (flee ? fear : scent).way(p, SIZE);
+        if (!flee && to_hero.length() < SIZE * 1.5) go = to_hero.length() > 12 ? to_hero.normalized() : vec2.zero();
+        // and not onto each other
+        for (int k, Rat o : rats) {
+            if (k == i) continue;
+            vec2.Vec2 d = p.sub(o.body.box.center());
+            float l = d.length();
+            if (l < 9 && l > 0) go = go.add(d.scale((9 - l) / l * 0.35));
+        }
+        if (go.length() > 1.3) go = go.normalized();
+        r.body.vel = go.scale(flee ? 80 : 62);
+        r.body.move(land, dt);
+    }
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type != .KeyDown || ev.repeat) continue;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .Space: seed++; begin();
+            case .F: flee = !flee;
+            case .L: light = !light;
+            case .V: arrows = !arrows;
+            case .E: ground.eight = !ground.eight; arrive(here);
+        }
+    }
+
+    set_color(12, 11, 17, 255);
+    clear();
+    camera2d.View v = cam.begin(window_width(), window_height(), tick_alpha());
+    for (int y = 0; y < level.h; y++) for (int x = 0; x < level.w; x++) {
+        procgen.Spot s = procgen.Spot{x, y};
+        bool seen = light || eyes.sees(s);
+        if (!seen && !eyes.knows(s)) continue;
+        float bright = !seen ? 0.28 : light ? 0.9 : clamp(1.15 - here.away(s) / 14, 0.35, 1);
+        if (level.open(x, y)) set_color(int(150 * bright), int(136 * bright), int(118 * bright), 255);
+        else set_color(int(84 * bright), int(78 * bright), int(112 * bright), 255);
+        physics2d.Box b = v.box(land.tiles.box_of(x, y));
+        fill_rect(b.x, b.y, b.w + 1, b.h + 1);
+        if (arrows && level.open(x, y)) draw_arrow(v, s);
+    }
+
+    aim = spot_of(v.to_world(vec2.of(mouse_x(), mouse_y())));
+    way = ground.route(here, aim);
+    set_color(255, 225, 120, 170);
+    for (procgen.Spot s : way) {
+        vec2.Vec2 p = v.to_screen(land.tiles.box_of(s.x, s.y).center());
+        fill_circle(p.x, p.y, 2 * v.scale);
+    }
+    vec2.Vec2 me = v.to_screen(hero_was.along(hero.box.center().sub(hero_was), tick_alpha()));
+    if (way.len > 0) {
+        if (ground.sees(here, aim)) set_color(120, 230, 140, 120); else set_color(240, 80, 80, 120);
+        vec2.Vec2 to = v.to_screen(land.tiles.box_of(aim.x, aim.y).center());
+        draw_line(me.x, me.y, to.x, to.y);
+    }
+
+    int seen = 0;
+    for (Rat r : rats) {
+        vec2.Vec2 p = r.was.along(r.body.box.center().sub(r.was), tick_alpha());
+        bool lit = eyes.sees(spot_of(p));
+        if (lit) seen++;
+        if (!lit && !light) continue;
+        p = v.to_screen(p);
+        set_color(205, 70, 62, 255);
+        fill_circle(p.x, p.y, 4.5 * v.scale);
+    }
+    set_color(255, 220, 90, 255);
+    fill_circle(me.x, me.y, 6 * v.scale);
+
+    string note = format("{} rats see you, {} steps to the mouse", seen, way.len);
+    small.draw(note, 10, 2, 0xffffff);
+    small.right(format("flow and sight {:.1f} ms", took), window_width() - 10, 2, 0x9098b0);
+    small.draw("WASD walk   F flee   E eight ways   L light   V flow   Space another", 10, window_height() - 36, 0x9098b0);
+    present();
+    return true;
+}
+
+void draw_arrow(camera2d.View v, procgen.Spot s) {
+    procgen.Spot to = (flee ? fear : scent).next(s);
+    vec2.Vec2 a = v.to_screen(land.tiles.box_of(s.x, s.y).center());
+    set_color(20, 20, 30, 200);
+    draw_line(a.x, a.y, a.x + (to.x - s.x) * 7 * v.scale, a.y + (to.y - s.y) * 7 * v.scale);
+    fill_circle(a.x, a.y, 1.2 * v.scale);
+}

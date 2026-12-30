@@ -1,0 +1,20 @@
+// Runs two mods, each locked into a folder of its own with a policy:
+//
+//     loki examples/runtime/sandbox
+//
+// The policy is in policy.json, next to the mod. The nosy one tries to get out. The mods are in
+// the state of this program, as they are the user's, and one of them writes there. The first two
+// come from assets/skeleton.
+import "loki:app";
+import "loki:vm";
+
+void! run_mod(string name) {
+    print("--", name);
+    string home = "mods/" + name;
+    vm.Options o = vm.Options{ .name = name, .policy = try app.state.read_text(home + "/policy.json"), .root = app.state.path(home) };
+    print("result:", try vm.exec(try app.state.read_text(home + "/main.loki"), o));
+}
+
+void main() {
+    for (string name : ["notes", "nosy"]) run_mod(name) catch (e) { print("stopped:", e.message); };
+}

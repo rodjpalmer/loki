@@ -132,7 +132,7 @@ Models granular percussion as Poisson-distributed particle collisions exciting r
 
 ## Motors, Weather & Voices
 
-These sound for as long as something runs, blows or sings: from `note` until `release`. Meanwhile they follow their track, so a game only says how fast and how hard. `examples/synth/living.loki` plays them all.
+These sound for as long as something runs, blows or sings: from `note` until `release`. Meanwhile they follow their track, so a game only says how fast and how hard. `examples/audio/synth/living.loki` plays them all.
 
 | Signature | Notes |
 |---|---|

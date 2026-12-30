@@ -49,7 +49,7 @@ The calls are in [API — `std:font`](../API/std/core.md#stdfont) and [API — `
 
 ## Letters Made by Code
 
-`std:font` makes its letters out of strokes, sharp at the size you ask for. It knows the letters of Western Europe. `examples/fonts` lets you try everything below.
+`std:font` makes its letters out of strokes, sharp at the size you ask for. It knows the letters of Western Europe. `examples/2d/fonts` lets you try everything below.
 
 | Look | |
 |---|---|

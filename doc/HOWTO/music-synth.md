@@ -2,7 +2,7 @@
 
 `loki:audio` is Loki's dynamic music engine and unlimited-track synthesizer supporting **3-oscillator subtractive analog**, **4-operator FM (8 algorithms)**, **Karplus-Strong strings & drum-blend**, **Modal physical percussion** (membranes, bars, plates, bells), **PhISEM stochastic particle percussion** (shakers, tambourine, chimes, rainstick), and **dispersive metallic cymbals & hi-hats**. It mixes WAV/OGG wave samples & loops, Standard MIDI (`.mid`) files & inline MIDI snippets, vertical dynamic music layers with beat/bar-quantized transitions, and live/tracker synthesis through shared analog resonance, distortion, and stereo reverb. Every call is in [API — `loki:audio`](../API/media/audio.md) and [API — `sdl:audio`](../API/sdl/audio.md).
 
-Each example is a whole script. `examples/synth/song.loki` is a full tracker song with a playable keyboard, `examples/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/synth/percussion.loki` is a physical-modeling percussion studio, `examples/synth/fx_rack.loki` demonstrates the per-track FX rack, `examples/synth/living.loki` has motors, weather and voices on a bus, and `examples/synth/soundscape.loki` showcases Blown Pipes, Morphing Wavetables, Granular Clouds, Shimmer Reverb, Tape, Body, Formant, and 3D Spatialized audio.
+Each example is a whole script. `examples/audio/synth/song.loki` is a full tracker song with a playable keyboard, `examples/audio/synth/fm_strings.loki` showcases 4-op FM and Karplus-Strong strings, `examples/audio/synth/percussion.loki` is a physical-modeling percussion studio, `examples/audio/synth/fx_rack.loki` demonstrates the per-track FX rack, `examples/audio/synth/living.loki` has motors, weather and voices on a bus, and `examples/audio/synth/soundscape.loki` showcases Blown Pipes, Morphing Wavetables, Granular Clouds, Shimmer Reverb, Tape, Body, Formant, and 3D Spatialized audio.
 
 ## Playing a Note & Building a 3-Oscillator Timbre
 
@@ -511,7 +511,7 @@ audio.Sound jump;
 
 bool! init() {
     try window_open("Press Space", 400, 200);
-    jump = audio.load("examples/3d/assets/blip.wav") catch (e) {
+    jump = audio.load("examples/3d/scenes/assets/blip.wav") catch (e) {
         print("no sound:", e.message);
         return true;                // carry on without: jump stays null
     };

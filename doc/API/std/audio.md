@@ -48,7 +48,7 @@ import "std:audio/mixer";
 import "std:audio/sfx";
 ```
 
-The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../../HOWTO/arcade-sounds.md). Example: `examples/sfx`. It plays through [`std:audio/mixer`](#stdaudiomixer), on its tracks `POOL + 2` to `POOL + 4`.
+The sounds of arcade games, from recipes instead of files. How to use it: [HOWTO — arcade sounds](../../HOWTO/arcade-sounds.md). Example: `examples/audio/sfx`. It plays through [`std:audio/mixer`](#stdaudiomixer), on its tracks `POOL + 2` to `POOL + 4`.
 
 | Signature | Notes |
 |---|---|
@@ -106,7 +106,7 @@ import "loki:audio";
 import "std:audio/gm";
 ```
 
-The instruments of General MIDI, so that any `.mid` file plays as it is meant to. They are recipes for the engines of `loki:audio`, without samples. `examples/gm` is a board to hear each of them. How to use it: [HOWTO — playing a MIDI file](../../HOWTO/music-synth.md#playing-a-midi-file).
+The instruments of General MIDI, so that any `.mid` file plays as it is meant to. They are recipes for the engines of `loki:audio`, without samples. `examples/audio/gm` is a board to hear each of them. How to use it: [HOWTO — playing a MIDI file](../../HOWTO/music-synth.md#playing-a-midi-file).
 
 | Signature | Notes |
 |---|---|

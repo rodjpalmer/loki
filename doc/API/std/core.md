@@ -403,7 +403,7 @@ What the player wants, by name, whatever it is done with. How to use it: [HOWTO 
 import "std:sprites";
 ```
 
-Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sprites.md). Example: `examples/sprites`. It needs no window; [`textures.of(s.image())`](../sdl/sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
+Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sprites.md). Example: `examples/2d/sprites`. It needs no window; [`textures.of(s.image())`](../sdl/sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
 
 | Signature | Notes |
 |---|---|
@@ -444,7 +444,7 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sp
 import "std:procgen";
 ```
 
-Maps made up from a seed. How to use it: [HOWTO — maps from a seed](../../HOWTO/maps-from-a-seed.md). Example: `examples/procgen`. It needs no window. The same seed and settings give the same map with every backend and on every system, and every open cell can be reached from every other.
+Maps made up from a seed. How to use it: [HOWTO — maps from a seed](../../HOWTO/maps-from-a-seed.md). Example: `examples/games/procgen`. It needs no window. The same seed and settings give the same map with every backend and on every system, and every open cell can be reached from every other.
 
 | Signature | Notes |
 |---|---|
@@ -490,7 +490,7 @@ An 80 by 80 map takes about 20 ms, one of 160 by 160 up to 200 ms.
 import "std:nav";
 ```
 
-Finding the way on a grid of cells, and what can be seen from one. How to use it: [HOWTO — chasing, fleeing and seeing](../../HOWTO/finding-the-way.md). Example: `examples/nav`. It needs no window. Cells are the `Spot`s of [`std:procgen`](#stdprocgen).
+Finding the way on a grid of cells, and what can be seen from one. How to use it: [HOWTO — chasing, fleeing and seeing](../../HOWTO/finding-the-way.md). Example: `examples/games/nav`. It needs no window. Cells are the `Spot`s of [`std:procgen`](#stdprocgen).
 
 | Makes a `Ground` | Notes |
 |---|---|
@@ -595,7 +595,7 @@ Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — 
 import "std:font";
 ```
 
-A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md#letters-made-by-code). Example: `examples/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
+A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md#letters-made-by-code). Example: `examples/2d/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
 
 | Signature | Notes |
 |---|---|
@@ -635,7 +635,7 @@ All letters take about 0.03 seconds at a size of 18, 0.05 at 32 and 0.6 at 72 wi
 
 ## `std:cells`
 
-A grid of letters and coloured squares, for games and tools that look like a terminal. The same program runs in a terminal, with `cells.play`, and in a window, with [`std:cells_ui`](#stdcells_ui). How to use it: [HOWTO — a game on a grid](../../HOWTO/grid-games.md). Example: `examples/cells`, with Snake and falling blocks.
+A grid of letters and coloured squares, for games and tools that look like a terminal. The same program runs in a terminal, with `cells.play`, and in a window, with [`std:cells_ui`](#stdcells_ui). How to use it: [HOWTO — a game on a grid](../../HOWTO/grid-games.md). Example: `examples/ui/cells`, with Snake and falling blocks.
 
 ```c
 import "std:cells";
@@ -690,7 +690,7 @@ import "std:cells_ui";
 
 ## `std:forms`
 
-Asks for the fields of a struct, or for any list of values, in the terminal. How to use it: [HOWTO — forms](../../HOWTO/forms.md). Example: `examples/forms`.
+Asks for the fields of a struct, or for any list of values, in the terminal. How to use it: [HOWTO — forms](../../HOWTO/forms.md). Example: `examples/ui/forms`.
 
 ```c
 import "std:forms";
@@ -802,7 +802,7 @@ The colours of buttons and fields are `surface`, `surface_hover` and `surface_ac
 tui.Theme mine = tui.nord() with { accent = tui.hex(0x83A598), shadow = true };
 ```
 
-Example: [`examples/cli/tui_themes_demo.loki`](../../../examples/cli/tui_themes_demo.loki) shows every theme.
+Example: [`examples/cli/term/tui_themes_demo.loki`](../../../examples/cli/term/tui_themes_demo.loki) shows every theme.
 
 ## `std:shiny`
 
@@ -810,7 +810,7 @@ Example: [`examples/cli/tui_themes_demo.loki`](../../../examples/cli/tui_themes_
 import "std:shiny";
 ```
 
-Recipes and pipeable combinators for [`loki:texture`](../media/texture.md). How to use them: [HOWTO — generated textures](../../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/shiny` shows them all. In [maps](../sdl/sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
+Recipes and pipeable combinators for [`loki:texture`](../media/texture.md). How to use them: [HOWTO — generated textures](../../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/2d/shiny` shows them all. In [maps](../sdl/sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
 
 Nearly forty of them move when they are shown with [`textures.animate`](../sdl/sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `moving()` lists them. As still pictures they look as always.
 

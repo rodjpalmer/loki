@@ -139,7 +139,7 @@ Use the path as you got it, with `app.system` or any loader: `load_texture(sys.a
 
 It lasts until the program ends: next time the user has to name or pick the file again, so keep a copy in `app.state` if you need one. This works with every `-bastion:` option except `root`. An inner VM of [`loki:vm`](vm.md) with a policy gets none of it.
 
-A bundle can lock scripts of its own, such as mods, into a folder of its state: `vm.Options{ .root = app.state.path("mods/a") }`. See [`examples/sandbox`](../../../examples/sandbox/sandbox.loki).
+A bundle can lock scripts of its own, such as mods, into a folder of its state: `vm.Options{ .root = app.state.path("mods/a") }`. See [`examples/runtime/sandbox`](../../../examples/runtime/sandbox/sandbox.loki).
 
 ### The Question
 

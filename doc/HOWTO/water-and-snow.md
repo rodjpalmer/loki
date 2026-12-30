@@ -1,6 +1,6 @@
 # HOWTO — Water, Snow and Rain
 
-Lakes and seas with waves, shallows and foam, and what the weather leaves on a scene: snow, sand, moss, ash, or a wet shine with puddles. Every call is in [API — `sdl:g3d`](../API/sdl/g3d.md#water) and [API — `std:3d/water`](../API/std/3d.md#std3dwater). `examples/3d/shore.loki` shows all of it, with a key for each; `examples/3d/playground.loki` has a lake, snow (N) and rain (M), and `apps/noise_fly` uses them on its lands.
+Lakes and seas with waves, shallows and foam, and what the weather leaves on a scene: snow, sand, moss, ash, or a wet shine with puddles. Every call is in [API — `sdl:g3d`](../API/sdl/g3d.md#water) and [API — `std:3d/water`](../API/std/3d.md#std3dwater). `examples/3d/scenes/shore.loki` shows all of it, with a key for each; `examples/3d/scenes/playground.loki` has a lake, snow (N) and rain (M), and `apps/noise_fly` uses them on its lands.
 
 ## A Lake in Your Land
 

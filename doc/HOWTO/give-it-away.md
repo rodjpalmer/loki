@@ -7,7 +7,7 @@ You have a folder with a game or a tool, and somebody else should run it. There 
 | `critter.fenrir` | `loki -bundle critter` | `loki` | only its own state, and what they allow |
 | `critter.exe` | `loki-tp critter` | nothing, or for a window the DLLs that come with it | yes, like any program |
 
-References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/permissions`](../../examples/permissions/permissions.loki) asks for a server. The games and the tracker in [`apps`](../../apps) are made to be given away: `loki -bundle apps/roguelike`.
+References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/runtime/permissions`](../../examples/runtime/permissions/permissions.loki) asks for a server. The games and the tracker in [`apps`](../../apps) are made to be given away: `loki -bundle apps/roguelike`.
 
 ## The folder
 
@@ -109,7 +109,7 @@ int picking = desktop.open_file_dialog("Pictures", "png;jpg", false);
 if (e.type == .Dialog && e.id == picking && e.text != "") hero = try load_texture(e.text);
 ```
 
-Files can be read and written, folders only read, and nothing next to them: see [the rules](../API/runtime/fenrir.md#files-of-the-user). [`examples/words`](../../examples/words/words.loki) is a tool that works like this.
+Files can be read and written, folders only read, and nothing next to them: see [the rules](../API/runtime/fenrir.md#files-of-the-user). [`examples/cli/words`](../../examples/cli/words/words.loki) is a tool that works like this.
 
 ## If it needs more
 

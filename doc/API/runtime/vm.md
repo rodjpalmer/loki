@@ -16,7 +16,7 @@ void! main() {
 }
 ```
 
-How to use it: [HOWTO — plugins and scripts in scripts](../../HOWTO/plugins.md), [HOWTO — limit what a script can do](../../HOWTO/sandbox.md). Example: [`examples/plugins`](../../../examples/plugins/plugins.loki).
+How to use it: [HOWTO — plugins and scripts in scripts](../../HOWTO/plugins.md), [HOWTO — limit what a script can do](../../HOWTO/sandbox.md). Example: [`examples/runtime/plugins`](../../../examples/runtime/plugins/plugins.loki).
 
 ## Functions
 

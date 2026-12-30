@@ -1,6 +1,6 @@
 # HOWTO — Chasing, Fleeing and Seeing
 
-`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std/core.md#stdnav). `examples/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
+`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std/core.md#stdnav). `examples/games/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
 
 ## The Ground
 
@@ -87,7 +87,7 @@ rat.body.vel = scent.way(rat.body.box.center(), 16).scale(60);      // 16: the s
 rat.body.move(land, dt);
 ```
 
-`way` aims at the middle of the next cell, so a body smaller than a cell gets round every corner. It is 0 in the hero's own cell; when a rat is as near as that, go straight for the hero. Rats that all follow the same flow end up in one line, one on top of the other: push them apart a little, as `tick` in `examples/nav` does.
+`way` aims at the middle of the next cell, so a body smaller than a cell gets round every corner. It is 0 in the hero's own cell; when a rat is as near as that, go straight for the hero. Rats that all follow the same flow end up in one line, one on top of the other: push them apart a little, as `tick` in `examples/games/nav` does.
 
 In 3D it is the same, with `x` and `z`.
 

@@ -2,7 +2,7 @@
 
 A gate between scripts and the system. Files, imports, the network, other programs, environment variables, machine code, the clipboard and dialogs all go through it, whichever module a script uses. Without a policy there is nothing in between, and a script can do what the program can. With one, everything is denied except what a rule allows.
 
-How to use it: [HOWTO — limit what a script can do](../../HOWTO/sandbox.md). Example: [`examples/sandbox`](../../../examples/sandbox/sandbox.loki).
+How to use it: [HOWTO — limit what a script can do](../../HOWTO/sandbox.md). Example: [`examples/runtime/sandbox`](../../../examples/runtime/sandbox/sandbox.loki).
 
 [Bundles](fenrir.md) always run in the bastion, and [ask the user](fenrir.md#the-question) for what they need besides. `loki -bastion critter` runs a folder [in the same way](fenrir.md#trying-one). For anything else there are three places to set a policy:
 

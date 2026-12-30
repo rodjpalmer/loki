@@ -2,7 +2,7 @@
 
 `loki:csg` combines an OpenSCAD-inspired `f64` CSG modeler with a Quake / TrenchBroom `.map` loader, raycasting, Quake-style capsule collision, and `.obj` / binary `.stl` export. Every function is listed in [API — `loki:csg`](../API/media/csg.md).
 
-See [examples/csg/csg.loki](../../examples/csg/csg.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
+See [examples/3d/csg/csg.loki](../../examples/3d/csg/csg.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
 
 ## 1. OpenSCAD-Style Parametric Modeling & Export
 
@@ -115,7 +115,7 @@ A solid lives until `free_solid`. Every step of a chain makes one, so build shap
 import "loki:csg";
 
 void! demo() {
-    csg.Map level = try csg.load_map("examples/csg/assets/arena.map", 1.0 / 32.0, 64.0, false);
+    csg.Map level = try csg.load_map("examples/3d/csg/assets/arena.map", 1.0 / 32.0, 64.0, false);
 
     // Find info_player_start
     csg.Entity[] spawns = csg.map_entities(level, "info_player_start");
