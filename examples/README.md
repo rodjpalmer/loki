@@ -12,7 +12,7 @@ loki examples/ui/widgets
 
 | Folder | What's in it |
 |---|---|
-| `lang/` | `hello`, `types`, `generators`, `asm` — core language, reflection/types, `yield` iterators, inline x86-64 JIT |
+| `lang/` | `hello`, `types`, `generators`, `turtle`, `asm` — core language, reflection/types, `yield` iterators, a mini language with `loki:tokens`, inline x86-64 JIT |
 | `2d/` | `sdl`, `sprites`, `fonts`, `particles`, `shiny` — 2D SDL3 + Odin host starter, procedural pixel art, fonts, particles, textures |
 | `games/` | `procgen`, `nav`, `pathfinding` — seeded maps, flow fields/sightlines, A* pathfinding |
 | `3d/` | `scenes`, `csg`, `foliage`, `sky`, `effects`, `shooter` — `sdl:gpu`/`sdl:g3d`, CSG & `.map`, L-system trees, sky/weather, post-FX, 3D weapons |

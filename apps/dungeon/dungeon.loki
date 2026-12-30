@@ -430,7 +430,7 @@ void show(rules.News n) {
         case .Locked: sfx.play(.Deny);
         case .Threw:  at(.Laser, n.at, 0.6);
         case .Lunged: at(.Whoosh, n.at, 0.9);
-        case .Burst:  at(.Explosion, n.at); 
+        case .Burst:  at(.Explosion, n.at);
             if (n.n == 1) { splash(n.at, 90, 0xff8030); return; }
             rig.hit(n.n == 0 ? 0.5 : 0.25);
             bangs.play_explosion(clock, 0.8);

@@ -64,7 +64,7 @@ void things() {
     stopped = false;
     net.connect("127.0.0.1", 9) catch (e) { stopped = e.kind == .Denied; };      check(stopped, "connect");
     stopped = false;
-    data.open("postgres://u:p@127.0.0.1:9/d") catch (e) { stopped = e.kind == .Denied; };      check(stopped, "postgres");
+    data.open("postgres://u:p@127.0.0.1:9/d") catch (e) { stopped = e.kind == .Denied; };   check(stopped, "postgres");
     stopped = false;
     net.listen("localhost", 0) catch (e) { stopped = e.kind == .Denied; };       check(stopped, "listen");
     stopped = false;

@@ -155,7 +155,7 @@ texture.Recipe tile_recipe(int tile) {
         case T_WOOD_TOP:        // rings: light and dark by turns from the middle
             return made_of([
                 texture.Layer{ .pattern = .Radial, .across = 1, .warp = 0.05, .warp_across = 3, .colors = [
-                    0x8E6A3E, 0xB89058, 0x94703F, 0xC09A62, 0x9A7442, 0xC8A46A, 0xA07A46, 0xD0AE74, 0xA8824C, 0xD6B67C ] },
+                    0x8E6A3E, 0xB89058, 0x94703F, 0xC09A62, 0x9A7442, 0xC8A46A, 0xA07A46, 0xD0AE74, 0xA8824C, 0xD6B67C] },
                 texture.Layer{ .pattern = .Tiles, .across = 1, .width = 0.14, .invert = true, .colors = [0x523820], .height = 0.05 },
                 grain(0.15),
             ], 6);

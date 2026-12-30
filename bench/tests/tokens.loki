@@ -1,0 +1,142 @@
+// loki:tokens: a tokenizer for mini languages
+import "loki:tokens";
+import "std:strings";
+
+string kinds(string source, tokens.Rules rules) {
+    tokens.Token[] all = tokens.scan(source, rules) catch (e) { return e.message; };
+    return strings.join([format("{}", t.kind) for t in all], " ");
+}
+
+string texts(string source, tokens.Rules rules) {
+    tokens.Token[] all = tokens.scan(source, rules) catch (e) { return e.message; };
+    return strings.join([t.text for t in all], "|");
+}
+
+string problem(string source, tokens.Rules rules) {
+    tokens.scan(source, rules) catch (e) { return e.message; };
+    return "none";
+}
+
+test "words, keywords, numbers, texts and symbols" {
+    tokens.Rules r = tokens.rules(["let"], ["=", "==", "+"]);
+    assert(kinds("let x == 1 + 2.5 \"a\"", r) == "Keyword Word Symbol Int Symbol Float Text End");
+    assert(texts("a==b=c", r) == "a|==|b|=|c|", "the longest symbol wins");
+    assert(texts("letter let_ let", r) == "letter|let_|let|");
+}
+
+test "without symbols each sign is one" {
+    assert(texts("a<=b;", tokens.rules()) == "a|<|=|b|;|");
+}
+
+test "what numbers are worth" {
+    tokens.Token[] t = try tokens.scan("12 0xFF 0b101 1_000 2.5 1e3 1..2 7px 18446744073709551615", tokens.rules());
+    assert(format("{}", [x.whole for x in t[0:4]]) == "[12, 255, 5, 1000]");
+    assert(t[4].number == 2.5 && t[5].number == 1000.0 && t[5].kind == .Float && t[0].number == 12.0);
+    assert(strings.join([x.text for x in t[6:12]], " ") == "1 . . 2 7 px");
+    assert(problem("a 99999999999999999999", tokens.rules()) == "1:3: the number 99999999999999999999 is too big");
+}
+
+test "texts" {
+    tokens.Rules r = tokens.rules();
+    tokens.Token[] t = try tokens.scan("\"a\\n\\\"b\" 'it\\'s' `one\ntwo\\n` \"\"", r);
+    assert(strings.join([x.value for x in t], "|") == "a\n\"b|it's|one\ntwo\\n||");
+    assert(t[0].text == "\"a\\n\\\"b\"", "as written");
+    assert((try tokens.scan("'it''s \\n'", r with { doubled = true }))[0].value == "it's \\n");
+    assert(problem("x = \"abc\ny", r) == "1:5: this text never ends");
+    assert(problem("\"a\\q\"", r) == "1:3: this isn't an escape: write \\\\ for a \\");
+}
+
+test "comments" {
+    tokens.Rules r = tokens.rules();
+    assert(texts("a // b\nc /* d\n */ e", r) == "a|c|e|");
+    assert(texts("a // b\r\nc /* d */ e", r with { comments = true }) == "a|// b|c|/* d */|e|");
+    assert(texts("a # b\n-- c", r with { line_comments = ["#", "--"] }) == "a|");
+    assert(texts("(* a (* b *) c *) d", r with { block_comments = ["(*", "*)"], nested = true }) == "d|");
+    assert(problem("a\n  /* b", r) == "2:3: this comment never ends");
+}
+
+test "where they are" {
+    string source = "é = 1\n\tbb";
+    tokens.Token[] t = try tokens.scan(source, tokens.rules());
+    assert(t[0].text == "é" && t[1].column == 3 && t[1].start == 3, "columns are characters, places are bytes");
+    assert(t[3].line == 2 && t[3].column == 2);
+    for (tokens.Token x : t) assert(source[x.start:x.end] == x.text);
+}
+
+test "lines, other words, any case" {
+    tokens.Rules r = tokens.rules(["print"]);
+    assert(kinds("\na\n\n\nb\n", r with { newlines = true }) == "Word Newline Word Newline End");
+    assert(texts("$x is-ok? y", r with { word_start = "$", word_more = "-?" }) == "$x|is-ok?|y|");
+    assert(kinds("PRINT Print", r with { any_case = true }) == "Keyword Keyword End");
+    assert(kinds("PRINT", r) == "Word End");
+    assert(problem("a ~ b", tokens.rules([], ["+"])) == "1:3: '~' means nothing here");
+    assert(kinds("", r) == "End");
+}
+
+// --- A calculator with names, as a parser would be written -----------------------------------
+
+class Calc {
+    tokens.Reader r;
+    map[string]float vars;
+
+    float! line() {
+        if (r.accept("let")) {
+            string name = (try r.word()).text;
+            try r.expect("=");
+            vars[name] = try sum();
+        }
+        float x = r.done() ? 0.0 : try sum();
+        if (!r.done()) try r.fail("expected an operator");
+        return x;
+    }
+
+    float! sum() {
+        float x = try product();
+        while (true) {
+            if (r.accept("+")) x += try product();
+            else if (r.accept("-")) x -= try product();
+            else return x;
+        }
+    }
+
+    float! product() {
+        float x = try value();
+        while (true) {
+            if (r.accept("*")) x *= try value();
+            else if (r.accept("/")) x /= try value();
+            else return x;
+        }
+    }
+
+    float! value() {
+        if (r.accept("-")) return -(try value());
+        if (r.accept("(")) { float x = try sum(); try r.expect(")"); return x; }
+        tokens.Token t = r.peek();
+        if (t.kind == .Int || t.kind == .Float) return r.next().number;
+        if (t.kind == .Word && vars.has(t.text)) return vars[r.next().text];
+        try r.fail("expected a number");
+        return 0;
+    }
+}
+
+string calc(Calc c, string source) {
+    c.r = tokens.read(source, tokens.rules(["let"], ["+", "-", "*", "/", "(", ")", "="])) catch (e) { return e.message; };
+    float x = c.line() catch (e) { return e.message; };
+    return format("{:.2f}", x);
+}
+
+test "a reader makes a small language" {
+    Calc c = Calc{.vars = {}};
+    assert(calc(c, "1 + 2 * (3 - 1) / 4") == "2.00");
+    calc(c, "let speed = 2.5 * 4");
+    assert(calc(c, "-speed + 1") == "-9.00");
+    assert(calc(c, "(1 + 2") == "1:7: expected ')', not the end");
+    assert(calc(c, "1 + \n  )") == "2:3: expected a number, not ')'");
+    assert(calc(c, "let 5 = 1") == "1:5: expected a name, not '5'");
+}
+
+test "a text never passes for a symbol" {
+    tokens.Reader r = try tokens.read("\"(\" (", tokens.rules() with { quotes = "\"" });
+    assert(!r.accept("\"(\"") && !r.accept("(") && (try r.take(.Text)).value == "(" && r.accept("(") && r.done());
+    assert(r.next().kind == .End && r.peek(5).kind == .End, "it stays at the end");
+}

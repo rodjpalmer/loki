@@ -32,7 +32,7 @@ struct Point {
 class Doubler { Mapper<int, string>.apply apply; }
 
 void wander(Walker this, float dt) { x += speed * dt; }
-void freeze(Entity this, float dt) { }
+void freeze(Entity this, float dt) {}
 void shamble(Mover this, float dt) { x += speed * dt * 0.5; }
 void twice(Entity this, float dt) { log.push("twice"); }
 void nudge(Walker this, float dt) { step2(this, dt); this.x += 1; }

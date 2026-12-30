@@ -142,4 +142,3 @@ float edge(float[] x) {
     for (int i = 1; i < x.len; i++) { change += abs(x[i] - x[i - 1]); all += abs(x[i]); }
     return change / max(all, 0.000001);
 }
-

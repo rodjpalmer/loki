@@ -348,6 +348,7 @@ tp_hint_at :: proc(tp: ^TP_Program, an: ^TP_Func_Analysis, cur: []^Type, pc: int
 	t = tp_compute_type(tp.prog, t)
 	if top == t || top == nil do return nil
 	if top.kind == .Func && t.kind == .Func do return t
+	if t.kind == .Result do return top.kind != .Result ? t : nil
 	if top == tp.prog.t_null || an.strict && t.kind == .Interface && top.kind != .Interface && top.kind != .Result do return t
 	return nil
 }

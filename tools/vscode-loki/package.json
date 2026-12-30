@@ -2,7 +2,7 @@
   "name": "loki-language",
   "displayName": "Loki",
   "description": "Syntax highlighting, file icon, editing support and snippets for the Loki scripting language",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "publisher": "loki-lang",
   "license": "MIT",
   "icon": "icons/icon.png",

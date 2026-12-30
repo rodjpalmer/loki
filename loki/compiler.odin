@@ -1126,6 +1126,16 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 	return false
 }
 
+// Where a T and a T! meet, as in `return ok ? value : fail()`: to the VM they are
+// the same value, tools/loki-tp has to know that the T is to become a T!.
+@(private)
+hint_result :: proc(c: ^Compiler, have, want: ^Type) {
+	if want.kind != .Result || have.kind == .Result || have == c.prog.t_error do return
+	if hints := c.fn.type_hints[:]; len(hints) > 0 && hints[len(hints) - 1].pc == here(c) do emit(c, .Nop) // coerce left one here
+	hint_type(c, want)
+	emit(c, .Nop)
+}
+
 // A T! was used as if it were a T.
 @(private)
 unhandled :: proc(c: ^Compiler, t: ^Type, line: int) {
@@ -2707,11 +2717,20 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		t := expr_raw(c, n.b, want)
 		if want != nil && t != want && !c.failed {
 			coerce(c, t, want, n.line)
+			hint_result(c, t, want)
 			t = want
 		}
 		jend := emit(c, .Jmp)
 		patch(c, jf, here(c))
-		expr_to(c, n.c, t)
+		if t != nil && t.kind == .Result {
+			other := expr_raw(c, n.c, t)
+			if other != t && !c.failed {
+				coerce(c, other, t, n.line)
+				hint_result(c, other, t)
+			}
+		} else {
+			expr_to(c, n.c, t)
+		}
 		patch(c, jend, here(c))
 		return t
 

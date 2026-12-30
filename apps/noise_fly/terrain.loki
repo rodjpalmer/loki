@@ -68,7 +68,7 @@ const int CYB_HOLOGRAM = 9;     // see-through
 const int CYB_NEON     = 10;    // as CYB_CIRCUIT, in another colour
 
 struct TerrainConfig {
-    Theme   theme;
+    Theme theme;
     int   seed;
     float height_scale;
     float water_level;

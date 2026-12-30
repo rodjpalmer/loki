@@ -150,12 +150,12 @@ void init_fx_meta() {
     // 17: Transient Shaper
     add_fxm("Transient Shaper", "Trans",
         "Attack", -1.0, 1.0, 0.55,
-        "Sustain",-1.0, 1.0, 0.0,
+        "Sustain", -1.0, 1.0, 0.0,
         "Mix",     0.0, 1.0, 1.0,
         "Unused",  0.0, 1.0, 0.0);
     // 18: Lookahead Limiter
     add_fxm("Lookahead Limit", "Limit",
-        "Ceil dB",-18.0, 0.0, -0.5,
+        "Ceil dB", -18.0, 0.0, -0.5,
         "Release", 0.01, 0.5, 0.08,
         "Gain dB", 0.0, 18.0, 1.5,
         "Unused",  0.0, 1.0, 0.0);

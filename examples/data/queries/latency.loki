@@ -46,9 +46,9 @@ void! main() {
     float tail = 0.99;
     PathStats[] paths = try from requests as r
         |> group r.path aggregate {
-               n = count(), hours = count_distinct(r.hour),
-               mid = median(r.ms), p99 = quantile(r.ms, tail), spread = stddev(r.ms), size = corr(r.bytes, r.ms),
-           }
+            n = count(), hours = count_distinct(r.hour),
+            mid = median(r.ms), p99 = quantile(r.ms, tail), spread = stddev(r.ms), size = corr(r.bytes, r.ms),
+        }
         |> order p99 desc
         |> select PathStats{r.path, n, hours, mid, p99, spread, size};
     print("\npath        n   median     p99  stddev  size~time");

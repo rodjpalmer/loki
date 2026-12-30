@@ -7,7 +7,7 @@ test "nan" {
 }
 test "nan in struct" {
     float z = 0.0; f32 a = f32(z / z);
-    V[] xs = [V{.x=a,.y=1.0}, V{.x=-a,.y=1.0}];
+    V[] xs = [V{.x = a, .y = 1.0}, V{.x = -a, .y = 1.0}];
     auto r = from xs |> distinct;
     assert(r.len == 1);
 }

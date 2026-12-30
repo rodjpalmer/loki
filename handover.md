@@ -33,6 +33,7 @@ Also check the docs and features that are there already, and improve them.
 - Tests, where they make sense, and run them.
 - This file.
 - [ai.md](ai.md): it is for small local models that see only that file, so keep it short and exact, with the current syntax and examples to copy.
+- `loki -format std loki tools apps examples bench` before the commit, so that scripts keep one layout.
 - The VS Code plugin: rebuild it with `tools/vscode-loki/build-vsix.ps1`.
 - Both backends: the VM (bytecode) and `loki-tp` (the Odin transpiler).
 
@@ -57,6 +58,8 @@ loki/                  package loki: the language
   io.odin              loki:io (BinaryIO, StringIO, MemoryIO)
   serial.odin          loki:json and loki:pack (cross-platform)
   toml.odin            loki:toml, and folder_script: the script of a folder (meta.toml)
+  tokens.odin          loki:tokens: a tokenizer driven by rules, which keeps the place of everything
+  format.odin          loki -format, on top of tokens.odin: changes only space, and checks that with the lexer
   uuid.odin            loki:uuid (v4, v7, parse/format)
   stats.odin           running statistics of queries; copied into loki-tp's programs too
   stats_mod.odin       loki:stats (arrays, mergeable Summary)
@@ -391,7 +394,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 
 **Solids** (`loki:csg`): a boolean makes a BSP tree of each solid, which is a flat array and only answers "inside or outside" (no depth limit: a ball gives a chain as long as it has faces). `sift` cuts the faces of one by the tree of the other, with a `Rule` for faces in the same plane. A face of which all pieces survive comes back whole, and `join` merges neighbours in one plane if material, colour, normals and texture mapping agree and the result is convex. This removes corners that neighbours may still have, so `seal` puts them back when a mesh or file is made; `triangulate` then avoids flat triangles. `Solid_Data.boxes` is a tree of boxes for collision, made on first use. Solids and maps stay at one place in memory and belong to the thread that made them (`same_thread`), so spawned functions can make their own. `bench/tests/csg.loki` checks volume, closedness, triangle counts and collision; `bench/tests/csg_map.loki` checks the files it writes and `.map` files: loading, stairs, triggers.
 
-**VS Code extension** (`tools/vscode-loki`, version 0.4.9; `build-vsix.ps1` makes `loki-language-0.4.9.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `yield`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.9.vsix`.
+**VS Code extension** (`tools/vscode-loki`, version 0.4.10; `build-vsix.ps1` makes `loki-language-0.4.10.vsix`): TextMate grammar `source.loki` (full syntax including `class`/`struct`/`with`, sized scalars `i8`..`u64`/`f32`/`f64`, `sizeof`/`from_bytes`, generics `<T>`, `T!`, `const`, `defer`, `yield`, `try`, `catch`, `switch!`, `test`, `@tag` annotations, `?.`/`??`, `|>` pipes & `from` query stages, raw backtick strings, `0b` binary literals, `#!` shebangs, `import` collections, types, enums, method calls, ternaries), dark/light `.loki` SVG file icons + 128×128 extension icon, language configuration (incl. backtick pairs), and snippets (incl. `loki:audio`, `trycatch`, `test`, `defer`, `query`, `switch!`, `typeswitch`). Install: `code --install-extension loki-language-0.4.10.vsix`.
 
 **Shaders** (`tools/shaders`): `compile.bat` / `compile.sh` compile every `.vert`/`.frag` in a folder with `glslc` or `glslangValidator` (Vulkan SDK). SDL SPIR-V binding rules: vertex samplers set 0, vertex uniforms set 1, fragment samplers set 2, fragment uniforms set 3; entry point `main`.
 

@@ -619,5 +619,5 @@ float ice = 0.0;
 void shutdown() {
     heal();
     free_painted();
-    if (frost != null)       free_texture(frost);
+    if (frost != null) free_texture(frost);
 }

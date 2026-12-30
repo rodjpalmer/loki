@@ -203,8 +203,7 @@ class Menu {
             if (does.pressed("click") && under == at) {
                 bool left = p.x < (e.left + e.right) / 2 + (e.right - e.left) / 4;      // the value is the right half
                 done = e.kind == .Range ? turn(e, left ? -1 : 1, false) : press(e);
-            }
-            else if (does.pressed("ok")) done = press(e);
+            } else if (does.pressed("ok")) done = press(e);
             else if (again("less", dt)) done = turn(e, -1, false);
             else if (again("more", dt)) done = turn(e, 1, false);
         }

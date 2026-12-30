@@ -9,7 +9,7 @@ import "blocks";
 
 world.World w;
 weather.Climate land;           // of the textures that are worn
-bool  diving = false;
+bool diving = false;
 
 // daft.loki has a module called world of its own, so it takes these from here
 signature void Draw();

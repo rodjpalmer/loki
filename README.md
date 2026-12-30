@@ -82,6 +82,8 @@ loki/               the package (import it from your game)
   toml.odin       loki:toml, and meta.toml: which script a folder stands for
   math_mod.odin   loki:math; also stats_mod.odin, texture_mod.odin, uuid.odin, compress.odin, encode.odin, regex.odin and
                   argparse.odin, one built-in module each
+  tokens.odin     loki:tokens, a tokenizer for other small languages
+  format.odin     the layout that loki -format gives to scripts
   match.odin      glob matcher behind like / ilike
   jit.odin        x86-64 numeric JIT compiler for pure-compute VM functions (see doc/JIT.md)
   bundle.odin     reads and writes .fenrir bundles: the scripts and assets of a program in a zip file
@@ -184,6 +186,7 @@ Options go before the script, and anything after it reaches the script through `
 | `-ask` | ask again what a bundle may do, instead of remembering it |
 | `-state:DIR` | the folder for `app.state` of `loki:app` |
 | `-check` | compile only, report errors and the files used |
+| `-format`, `-format:check` | give scripts, or all in a folder, the [standard layout](doc/API/runtime/runner.md#layout), or only name those that don't have it |
 | `-test` | run the script's `test "..." { ... }` blocks; the exit code is 1 if any fail |
 | `-i` or `-repl` | start the interactive prompt, after running the script if there is one |
 | `-jit`, `-no-jit` | run functions that only compute with numbers as native code (the default), or interpret everything: see [JIT](doc/JIT.md) |
@@ -1351,6 +1354,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:compress`](doc/API/data/compress.md) | LZ4, zlib and gzip |
 | [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
 | [`loki:stats`](doc/API/data/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
+| [`loki:tokens`](doc/API/data/tokens.md) | a tokenizer for small languages of your own: say what comments, texts and symbols look like |
 | [`loki:uuid`](doc/API/data/uuid.md) | UUIDs, version 4 and 7 |
 | [`loki:argparse`](doc/API/sys/argparse.md) | command-line options, subcommands and `--help` |
 
