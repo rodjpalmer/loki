@@ -1,0 +1,28 @@
+import "std:cells_ui";
+
+test "a cell is twice as high as wide, and a letter fits it" {
+    cells_ui.View v = cells_ui.View{};
+    for (int high : [8, 16, 21, 32, 50]) {
+        v.resize(high);
+        assert(v.cell_h == high / 2 * 2 && v.cell_w * 2 == v.cell_h);
+        assert(v.face.width("M") == float(v.cell_w), format("{}: {}", high, v.face.width("M")));
+        assert(v.face.line == float(v.cell_h));
+        assert(v.face.glyph('│').h == v.cell_h && v.face.glyph('─').w == v.cell_w);
+    }
+    v.fit(40, 20, 800, 600);
+    assert(v.cell_h == 30);
+    v.fit(40, 20, 400, 600);
+    assert(v.cell_h == 20);
+}
+
+test "names of keys" {
+    Event e = Event{ .type = .KeyDown, .key = .Return };
+    assert(cells_ui.key_name(e) == "Enter");
+    e.key = .A;                                 // comes again as text
+    assert(cells_ui.key_name(e) == "");
+    e = Event{ .type = .Text, .text = "ä" };
+    assert(cells_ui.key_name(e) == "ä");
+    e.text = " ";                               // is "Space"
+    assert(cells_ui.key_name(e) == "");
+    assert(cells_ui.key_name(Event{ .type = .KeyUp, .key = .Up }) == "");
+}

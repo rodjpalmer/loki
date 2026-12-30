@@ -2657,7 +2657,7 @@ emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, firs
 	case "sys.set_env": assign(sb, indent, dst, fmt.tprintf("_loki_sys_set_env(%s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "sys.cwd":     assign(sb, indent, dst, "_loki_sys_cwd()")
 	case "sys.chdir":   assign(sb, indent, dst, fmt.tprintf("_loki_sys_chdir(%s)", arg(e, cur, nl, first, 0)))
-	case "sys.exit":    fmt.sbprintf(sb, "%sos.exit(int(%s))\n", indent, arg(e, cur, nl, first, 0))
+	case "sys.exit":    fmt.sbprintf(sb, "%s_loki_restore_console(); os.exit(int(%s))\n", indent, arg(e, cur, nl, first, 0))
 	case:
 		emit_host_call(e, g, cur, nl, first, indent)
 	}

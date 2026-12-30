@@ -98,6 +98,7 @@ examples/chat/    a chat server and its clients, over loki:net
 examples/saving/  saves a game as JSON and as binary, and loads it back
 examples/types/   one save and load for every type, through type_of
 examples/cli/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
+examples/cells/   Snake and falling blocks on a grid of letters, the same in a terminal and in a window
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
@@ -1354,7 +1355,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes, and [`std:cells`](doc/API/std/core.md#stdcells) runs games there |
 | [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

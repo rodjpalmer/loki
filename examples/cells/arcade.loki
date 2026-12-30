@@ -1,0 +1,53 @@
+// A menu, and the game that was chosen. It is a cells.Game itself.
+import "std:cells";
+import "loki:themes";
+import "snake.loki";
+import "blocks.loki";
+
+class Arcade {
+    themes.Palette look;
+    string[] names;
+    int chosen;
+    cells.Game game;                    // null: the menu
+    cells.Game[] games;
+
+    bool update(float dt, string[] keys) {
+        if (game != null) {
+            if (!game.update(dt, keys)) game = null;        // back to the menu
+            return true;
+        }
+        for (string k : keys) {
+            switch (k) {
+                case "Up", "w": chosen = (chosen + names.len - 1) % names.len;
+                case "Down", "s": chosen = (chosen + 1) % names.len;
+                case "Escape", "q": return false;
+                case "Enter", "Space": {
+                    if (chosen == names.len - 1) return false;
+                    game = games[chosen];
+                    return true;
+                }
+            }
+        }
+        return true;
+    }
+    void draw(cells.Grid g) {
+        if (game != null) { game.draw(g); return; }
+        g.fill(0, 0, g.w, g.h, look.bg);
+        int x = g.w / 2 - 11;
+        int y = g.h / 2 - 4;
+        g.fill(x + 1, y + 1, 22, 8, 0x000000);              // its shadow
+        g.fill(x, y, 22, 8, look.panel);
+        g.box(x, y, 22, 8, look.border, look.panel, look.border_style);
+        g.center(y, " Arcade ", look.highlight);
+        for (int i, string name : names) {
+            bool this_one = i == chosen;
+            if (this_one) g.fill(x + 2, y + 2 + i, 18, 1, look.accent);
+            g.text(x + 4, y + 2 + i, name, this_one ? look.accent_fg : look.fg);
+        }
+        g.center(y + 6, "↑ ↓ Enter", look.muted);
+    }
+}
+
+Arcade start() {
+    return Arcade{ .look = themes.turbo_vision(), .names = ["Snake", "Blocks", "Leave"], .games = [snake.game(), blocks.game()] };
+}

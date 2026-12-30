@@ -1,0 +1,228 @@
+// std:cells - a grid of letters and coloured squares, for games and tools that look like a
+// terminal. The same program runs in a terminal, with `play` here, and in a window, with
+// std:cells_ui.
+//
+//     import "std:cells";
+//
+//     class Walk {
+//         int x, y;
+//         bool update(float dt, string[] keys) {
+//             for (string k : keys) {
+//                 if (k == "Left") x--;
+//                 if (k == "Right") x++;
+//                 if (k == "Escape") return false;            // the end
+//             }
+//             return true;
+//         }
+//         void draw(cells.Grid g) {                           // on an empty grid each time
+//             g.text(1, 0, "Arrows to walk");
+//             g.put(x, y, '@', 0xFFD040);
+//         }
+//     }
+//     void! main() { try cells.play(Walk{ .x = 5, .y = 5 }, 40, 20); }
+//
+// A cell is twice as high as wide. `pixel` colours half of one, which is about a square: the grid
+// is w x h letters, or w x 2h pixels. All colours are 0xRRGGBB.
+//
+// `Grid` draws nothing by itself, so a game can be tested without a screen: `g.row(0)`.
+
+import "loki:term";
+import "loki:themes";
+import "std:strings";
+
+const int KEEP = -1;                // as a colour: the one of the grid, or the one that is there
+
+class Grid {
+    int w, h;                       // in cells
+    int fg, bg;                     // what `clear` makes it, and text without a colour
+    int[] runes;                    // three numbers for each cell, row by row
+    int[] fgs;
+    int[] bgs;
+
+    bool has(int x, int y) { return x >= 0 && y >= 0 && x < w && y < h; }
+
+    void clear() {
+        for (int i = 0; i < runes.len; i++) { runes[i] = 32; fgs[i] = fg; bgs[i] = bg; }
+    }
+    // The colours of a theme of loki:themes, from the next clear on
+    void theme(themes.Palette p) {
+        bg = p.bg;
+        fg = themes.contrast(p.fg, p.bg) >= 3.0 ? p.fg : themes.text_on(p.bg);
+    }
+
+    // One letter. Outside of the grid nothing happens. Without `back`, what is behind it stays.
+    // Letters that take two cells, such as emoji, become a '?'.
+    void put(int x, int y, rune letter, int color = KEEP, int back = KEEP) {
+        if (!has(x, y)) return;
+        int i = y * w + x;
+        if (back == KEEP) back = bgs[i];
+        runes[i] = one_cell(int(letter));
+        fgs[i] = color == KEEP ? fg : color;
+        bgs[i] = back;
+    }
+    // Text in one line, or with line breaks in several. Gives the x after the last letter.
+    int text(int x, int y, string s, int color = KEEP, int back = KEEP) {
+        int at = x;
+        for (rune r : s) {
+            if (r == '\n') { y++; at = x; continue; }
+            put(at, y, r, color, back);
+            at++;
+        }
+        return at;
+    }
+    void center(int y, string s, int color = KEEP, int back = KEEP) {
+        for (int i, string line : strings.split(s, "\n")) text((w - rune_count(line)) / 2, y + i, line, color, back);
+    }
+    // The last letter is at x
+    void right(int x, int y, string s, int color = KEEP, int back = KEEP) { text(x - rune_count(s) + 1, y, s, color, back); }
+
+    void fill(int x, int y, int wide, int high, int color) {
+        for (int j = imax(y, 0); j < imin(y + high, h); j++) {
+            for (int i = imax(x, 0); i < imin(x + wide, w); i++) put(i, j, ' ', color, color);
+        }
+    }
+    // Lines around a part of the grid. What is inside stays.
+    void box(int x, int y, int wide, int high, int color = KEEP, int back = KEEP, themes.Border style = themes.Border.Single) {
+        if (wide < 2 || high < 2) return;
+        rune[] line = LINES[int(style)];
+        for (int i = x + 1; i < x + wide - 1; i++) { put(i, y, line[0], color, back); put(i, y + high - 1, line[0], color, back); }
+        for (int j = y + 1; j < y + high - 1; j++) { put(x, j, line[1], color, back); put(x + wide - 1, j, line[1], color, back); }
+        put(x, y, line[2], color, back);
+        put(x + wide - 1, y, line[3], color, back);
+        put(x, y + high - 1, line[4], color, back);
+        put(x + wide - 1, y + high - 1, line[5], color, back);
+    }
+
+    // y: 0 to 2h - 1. A letter that is there makes way
+    void pixel(int x, int y, int color) {
+        if (y < 0 || !has(x, y / 2)) return;
+        int i = y / 2 * w + x;
+        if (runes[i] != HALF) { runes[i] = HALF; fgs[i] = bgs[i]; }
+        if (y % 2 == 0) fgs[i] = color; else bgs[i] = color;
+    }
+    void pixels(int x, int y, int wide, int high, int color) {
+        for (int j = y; j < y + high; j++) for (int i = x; i < x + wide; i++) pixel(i, j, color);
+    }
+    // Its colour, or -1 outside of the grid
+    int pixel_at(int x, int y) {
+        if (y < 0 || !has(x, y / 2)) return -1;
+        int i = y / 2 * w + x;
+        return y % 2 == 0 && runes[i] == HALF ? fgs[i] : bgs[i];
+    }
+
+    rune at(int x, int y) { return has(x, y) ? rune(runes[y * w + x]) : ' '; }
+    // The letters of a row, for tests
+    string row(int y) {
+        string out = "";
+        for (int x = 0; x < w; x++) out += string(at(x, y));
+        return out;
+    }
+}
+
+Grid grid(int w, int h, int fg = 0xD0D0D0, int bg = 0x000000) {
+    int n = imax(w, 1) * imax(h, 1);
+    Grid g = Grid{ .w = imax(w, 1), .h = imax(h, 1), .fg = fg, .bg = bg, .runes = make(int[], n), .fgs = make(int[], n), .bgs = make(int[], n) };
+    g.clear();
+    return g;
+}
+
+const int HALF = 0x2580;            // the upper half of a cell: its colour, and the lower one behind it
+// across, down, and the corners
+rune[][] LINES = [['─', '│', '┌', '┐', '└', '┘'], ['═', '║', '╔', '╗', '╚', '╝'], ['─', '│', '╭', '╮', '╰', '╯'], ['━', '┃', '┏', '┓', '┗', '┛']];
+
+int one_cell(int r) {
+    if (r < 32 || (r >= 127 && r < 160)) return 32;     // no escape sequences
+    if (r < 0x300 || (r >= 0x2010 && r <= 0x25A1)) return r;
+    return term.visible_width(string(rune(r))) == 1 ? r : int('?');
+}
+
+// What `play` and std:cells_ui can run
+interface Game {
+    // The keys pressed since the last time: "Up", "Down", "Left", "Right", "Enter", "Escape", "Space",
+    // "Backspace", "Tab", "Delete", "Home", "End", "PageUp", "PageDown", or a letter: "a", "A", "7".
+    // One that is held comes again and again; a terminal doesn't say when it is let go.
+    // false: the end.
+    bool update(float dt, string[] keys);
+    void draw(Grid g);
+}
+
+// Runs a game in the terminal until its update gives false, or on Ctrl+C. An error if this isn't
+// a terminal. Afterwards the screen is as it was before.
+void! play(Game game, int w, int h, int fps = 30) {
+    if (!term.is_tty()) return error(.Invalid, "this needs a terminal");
+    Grid g = grid(w, h);
+    Screen screen = Screen{};
+    term.full_screen(true);
+    defer term.full_screen(false);
+    float step = 1.0 / float(clamp(fps, 1, 120));
+    float last = time();
+    float next = last;
+    while (true) {
+        string[] keys = [];
+        while (true) {
+            int wait = int(ceil((next - time()) * 1000.0));
+            string k = key_name(term.wait_key(imax(wait, 0)));
+            if (k == "Ctrl+C" || k == "EOF") return;
+            if (k != "") keys.push(k);
+            else if (time() >= next) break;
+            if (keys.len > 200) break;
+        }
+        float now = time();
+        next = max(next + step, now);
+        // After a pause (the window was held, the computer slept) it doesn't jump
+        if (!game.update(min(now - last, 0.25), keys)) return;
+        last = now;
+        g.clear();
+        game.draw(g);
+        term.write(screen.show(g, term.width(), term.height()));
+    }
+}
+
+string key_name(term.Key k) {
+    if (k.name != "Char") return k.name;
+    if (k.ctrl || k.alt) return "";
+    return k.text;
+}
+
+// Turns a grid into what a terminal has to be told. It knows what it sent before, and sends only
+// the cells that changed.
+class Screen {
+    int[] runes;
+    int[] fgs;
+    int[] bgs;
+    int w, h, left, top;            // where the grid is
+
+    string show(Grid g, int columns, int rows) {
+        string[] out = [];
+        int x = imax((columns - g.w) / 2, 0);
+        int y = imax((rows - g.h) / 2, 0);
+        if (g.w > columns || g.h > rows) {
+            w = 0;                  // all of it again, once there is room
+            return format("\x1b[0m\x1b[2J\x1b[1;1HToo small: this needs {} x {}", g.w, g.h);
+        }
+        bool all = w != g.w || h != g.h || left != x || top != y;
+        if (all) {
+            w = g.w; h = g.h; left = x; top = y;
+            runes = make(int[], g.runes.len);
+            fgs = make(int[], g.runes.len);
+            bgs = make(int[], g.runes.len);
+            out.push("\x1b[0m\x1b[2J");
+        }
+        int fg = -1;
+        int bg = -1;
+        int next = -1;              // the cell that the cursor is at
+        for (int i = 0; i < runes.len; i++) {
+            int r = g.runes[i]; int f = g.fgs[i]; int b = g.bgs[i];
+            if (!all && r == runes[i] && b == bgs[i] && f == fgs[i]) continue;
+            runes[i] = r; fgs[i] = f; bgs[i] = b;
+            if (i != next || i % w == 0) out.push(format("\x1b[{};{}H", top + i / w + 1, left + i % w + 1));
+            if (f != fg && r != 32) { out.push(format("\x1b[38;2;{};{};{}m", f >> 16 & 255, f >> 8 & 255, f & 255)); fg = f; }
+            if (b != bg) { out.push(format("\x1b[48;2;{};{};{}m", b >> 16 & 255, b >> 8 & 255, b & 255)); bg = b; }
+            out.push(string(rune(r)));
+            next = i + 1;
+        }
+        if (out.len == 0) return "";
+        // A terminal that knows ?2026 shows it all at once
+        return "\x1b[?2026h" + strings.join(out, "") + "\x1b[0m\x1b[?2026l";
+    }
+}

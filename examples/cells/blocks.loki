@@ -1,0 +1,124 @@
+// Falling blocks, for std:cells. A block is two half cells wide, so that there is room for the
+// field and what comes next.
+import "std:cells";
+import "loki:math";
+import "loki:themes";
+import "snake.loki";
+
+const int W = 10;
+const int H = 20;
+
+// The seven shapes as four places each, turned about 0,0
+int[][] SHAPES = [
+    [-1, 0, 0, 0, 1, 0, 2, 0], [0, 0, 1, 0, 0, 1, 1, 1], [-1, 0, 0, 0, 1, 0, 0, 1], [-1, 0, 0, 0, 1, 0, 1, 1],
+    [-1, 0, 0, 0, 1, 0, -1, 1], [0, 0, 1, 0, -1, 1, 0, 1], [-1, 0, 0, 0, 0, 1, 1, 1],
+];
+int[] COLORS = [0x3FD0E0, 0xF0D040, 0xB060E0, 0xF09030, 0x4070F0, 0x50C850, 0xE84848];
+
+class Blocks {
+    themes.Palette look;
+    math.Rng dice;
+    int[] field;                   // 0: empty, or a colour + 1
+    int[] piece;                   // x and y of each of the four, from px, py
+    int px, py, kind, next;
+    int lines, points, best;
+    float wait;
+    bool over;
+
+    void start(int seed) {
+        dice = math.rng(seed);
+        field = make(int[], W * H);
+        lines = 0; points = 0;
+        over = false;
+        next = dice.next_int(0, 6);
+        new_piece();
+    }
+    void new_piece() {
+        kind = next;
+        next = dice.next_int(0, 6);
+        piece = [v for v in SHAPES[kind]];
+        px = W / 2 - 1; py = 0;
+        wait = 0;
+        if (!fits(piece, px, py)) { over = true; best = imax(best, points); }
+    }
+    bool fits(int[] p, int x, int y) {
+        for (int i = 0; i < p.len; i += 2) {
+            int cx = x + p[i]; int cy = y + p[i + 1];
+            if (cx < 0 || cx >= W || cy >= H || (cy >= 0 && field[cy * W + cx] != 0)) return false;
+        }
+        return true;
+    }
+    void move(int by) { if (fits(piece, px + by, py)) px += by; }
+    void turn() {
+        if (kind == 1) return;          // the square
+        int[] turned = [];
+        for (int i = 0; i < piece.len; i += 2) { turned.push(-piece[i + 1]); turned.push(piece[i]); }
+        for (int aside : [0, -1, 1, -2, 2]) if (fits(turned, px + aside, py)) { piece = turned; px += aside; return; }
+    }
+    // false: it has landed
+    bool fall() {
+        wait = 0;
+        if (fits(piece, px, py + 1)) { py++; return true; }
+        for (int i = 0; i < piece.len; i += 2) if (py + piece[i + 1] >= 0) field[(py + piece[i + 1]) * W + px + piece[i]] = kind + 1;
+        int full = 0;
+        for (int y = 0; y < H; y++) {
+            bool all = true;
+            for (int x = 0; x < W; x++) all = all && field[y * W + x] != 0;
+            if (!all) continue;
+            full++;
+            for (int i = y * W + W - 1; i >= 0; i--) field[i] = i >= W ? field[i - W] : 0;
+        }
+        lines += full;
+        points += [0, 100, 300, 500, 800][full] * (1 + lines / 10);
+        new_piece();
+        return false;
+    }
+
+    bool update(float dt, string[] keys) {
+        if (field.len == 0) start(int(time() * 1000) + 1);
+        for (string k : keys) {
+            if (k == "Escape" || k == "q") return false;
+            if (over) { if (k == "Space" || k == "Enter") start(int(time() * 1000) + 1); continue; }
+            switch (k) {
+                case "Left", "a": move(-1);
+                case "Right", "d": move(1);
+                case "Up", "w": turn();
+                case "Down", "s": fall();
+                case "Space": while (fall()) {}
+            }
+        }
+        if (over) return true;
+        wait += dt;
+        if (wait > max(0.7 - lines / 10 * 0.07, 0.08)) fall();
+        return true;
+    }
+
+    // Two cells wide, one high: square
+    void block(cells.Grid g, int x, int y, int color) { g.fill(x, y, 2, 1, color); }
+
+    void draw(cells.Grid g) {
+        g.theme(look);
+        g.fill(0, 0, g.w, g.h, look.bg);
+        int x = 2;
+        int y = 1;
+        g.box(x - 1, y - 1, W * 2 + 2, H + 2, look.border, look.bg, look.border_style);
+        for (int i, int c : field) if (c != 0) block(g, x + i % W * 2, y + i / W, COLORS[c - 1]);
+        if (piece.len > 0) {
+            int foot = py;
+            while (!over && fits(piece, px, foot + 1)) foot++;
+            for (int i = 0; i < piece.len; i += 2) if (foot + piece[i + 1] >= 0) block(g, x + (px + piece[i]) * 2, y + foot + piece[i + 1], look.surface);
+            for (int i = 0; i < piece.len; i += 2) if (py + piece[i + 1] >= 0) block(g, x + (px + piece[i]) * 2, y + py + piece[i + 1], COLORS[kind]);
+        }
+        int side = x + W * 2 + 3;
+        g.text(side, 1, "Next", look.muted);
+        for (int i = 0; i < 8; i += 2) block(g, side + 2 + SHAPES[next][i] * 2, 3 + SHAPES[next][i + 1], COLORS[next]);
+        g.text(side, 7, "Points", look.muted); g.text(side, 8, string(points), look.highlight);
+        g.text(side, 10, "Lines", look.muted); g.text(side, 11, string(lines));
+        g.text(side, 13, "Best", look.muted); g.text(side, 14, string(best));
+        g.text(side, 17, "←→ move", look.muted); g.text(side, 18, "↑  turn", look.muted);
+        g.text(side, 19, "↓  faster", look.muted); g.text(side, 20, "Space drop", look.muted);
+        if (over) snake.message(g, look, "The end\nSpace to play again");
+    }
+}
+
+Blocks game() { return Blocks{ .look = themes.tokyo_night(), .field = [], .piece = [] }; }

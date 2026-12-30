@@ -3,6 +3,7 @@ package loki_term
 
 import "core:os"
 import "core:sys/windows"
+import "core:time"
 import "core:unicode/utf8"
 
 @(private)
@@ -41,13 +42,67 @@ os_term_size :: proc() -> (w: int, h: int) {
 	return 80, 24
 }
 
+@(private) FILE_TYPE_PIPE :: 3
+
+// Is there a key within so many milliseconds? Then os_read_key doesn't wait.
 @(private)
-os_key_available :: proc() -> bool {
+os_wait_key :: proc(ms: int) -> bool {
 	h := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
-	if h == nil || h == windows.INVALID_HANDLE_VALUE do return false
-	n: windows.DWORD
-	if !windows.GetNumberOfConsoleInputEvents(h, &n) || n == 0 do return false
-	return true
+	if h == nil || h == windows.INVALID_HANDLE_VALUE {
+		windows.Sleep(windows.DWORD(ms))
+		return false
+	}
+	start := time.tick_now()
+	left :: proc(start: time.Tick, ms: int) -> int { return ms - int(time.duration_milliseconds(time.tick_since(start))) }
+	mode: windows.DWORD
+	if !windows.GetConsoleMode(h, &mode) {
+		if windows.GetFileType(h) != FILE_TYPE_PIPE do return true // a file: a key, or its end
+		for {
+			n: windows.DWORD
+			if !windows.PeekNamedPipe(h, nil, 0, nil, &n, nil) || n > 0 do return true
+			if left(start, ms) <= 0 do return false
+			windows.Sleep(1)
+		}
+	}
+	for {
+		// Everything that isn't a key going down is thrown away: os_read_key would wait for the next
+		for {
+			rec: windows.INPUT_RECORD
+			n: windows.DWORD
+			if !windows.PeekConsoleInputW(h, &rec, 1, &n) || n == 0 do break
+			if rec.EventType == .KEY_EVENT && is_key(rec.Event.KeyEvent) do return true
+			_ = windows.ReadConsoleInputW(h, &rec, 1, &n)
+		}
+		wait := left(start, ms)
+		if wait <= 0 do return false
+		_ = windows.WaitForSingleObject(h, windows.DWORD(wait))
+	}
+}
+
+// Does os_read_key have a name or a letter for it? Shift by itself has neither.
+@(private)
+is_key :: proc(ke: windows.KEY_EVENT_RECORD) -> bool {
+	if !ke.bKeyDown do return false
+	switch ke.wVirtualKeyCode {
+	case 0x26, 0x28, 0x25, 0x27, 0x0D, 0x1B, 0x08, 0x09, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x20: return true
+	}
+	return ke.uChar.UnicodeChar != 0
+}
+
+@(private) mode_before: windows.DWORD
+@(private) mode_changed: bool
+
+// Keys one by one and not shown, until it is off again
+@(private)
+os_raw_keys :: proc(on: bool) {
+	h := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
+	if on {
+		mode_changed = bool(windows.GetConsoleMode(h, &mode_before))
+		if mode_changed do _ = windows.SetConsoleMode(h, mode_before &~ (windows.ENABLE_LINE_INPUT | windows.ENABLE_ECHO_INPUT | windows.ENABLE_PROCESSED_INPUT))
+	} else if mode_changed {
+		_ = windows.SetConsoleMode(h, mode_before)
+		mode_changed = false
+	}
 }
 
 @(private)

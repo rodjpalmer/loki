@@ -5,4 +5,5 @@ package rt
 
 //---
 _loki_host_stop :: proc() {}
+_loki_restore_console :: proc() {}
 _loki_host_thread_stop :: proc() {}

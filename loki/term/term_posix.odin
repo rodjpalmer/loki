@@ -4,6 +4,13 @@ package loki_term
 import "core:os"
 import "core:sys/posix"
 
+foreign import libc "system:c"
+@(private) TIOCGWINSZ :: uint(0x5413) when ODIN_OS == .Linux else uint(0x40087468)
+@(default_calling_convention = "c")
+foreign libc {
+	@(private) ioctl :: proc(fd: i32, request: uint, #c_vararg args: ..any) -> i32 ---
+}
+
 @(private)
 os_init_term :: proc() {
 	// POSIX terminals process ANSI escape sequences natively.
@@ -16,6 +23,10 @@ os_is_tty :: proc() -> bool {
 
 @(private)
 os_term_size :: proc() -> (w: int, h: int) {
+	size: [4]u16 // rows, columns, and both in pixels
+	if ioctl(i32(posix.STDOUT_FILENO), TIOCGWINSZ, &size) == 0 && size[0] > 0 && size[1] > 0 {
+		return int(size[1]), int(size[0])
+	}
 	// Fallback 80x24; respects COLUMNS / LINES env vars when set.
 	w, h = 80, 24
 	if cs, ok := os.lookup_env("COLUMNS", context.temp_allocator); ok {
@@ -27,10 +38,29 @@ os_term_size :: proc() -> (w: int, h: int) {
 	return w, h
 }
 
+// Is there a key within so many milliseconds? Then os_read_key doesn't wait.
 @(private)
-os_key_available :: proc() -> bool {
+os_wait_key :: proc(ms: int) -> bool {
 	pfd := posix.pollfd{fd = posix.STDIN_FILENO, events = {.IN}}
-	return posix.poll(&pfd, 1, 0) > 0
+	return posix.poll(&pfd, 1, i32(ms)) > 0
+}
+
+@(private) mode_before: posix.termios
+@(private) mode_changed: bool
+
+// Keys one by one and not shown, until it is off again
+@(private)
+os_raw_keys :: proc(on: bool) {
+	if on {
+		mode_changed = posix.tcgetattr(posix.STDIN_FILENO, &mode_before) == .OK
+		if !mode_changed do return
+		raw := mode_before
+		raw.c_lflag -= {.ICANON, .ECHO, .ISIG}
+		_ = posix.tcsetattr(posix.STDIN_FILENO, .TCSANOW, &raw)
+	} else if mode_changed {
+		_ = posix.tcsetattr(posix.STDIN_FILENO, .TCSANOW, &mode_before)
+		mode_changed = false
+	}
 }
 
 @(private)
@@ -52,7 +82,7 @@ os_read_key :: proc() -> (name: string, text: string, ctrl: bool, alt: bool) {
 
 	if buf[0] == 0x1b {
 		// Check if an ANSI CSI sequence follows (e.g. ESC [ A = Up)
-		if os_key_available() {
+		if os_wait_key(0) {
 			n2, _ := os.read(os.stdin, buf[1:3])
 			if n2 >= 2 && buf[1] == '[' {
 				switch buf[2] {

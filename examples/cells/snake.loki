@@ -1,0 +1,100 @@
+// Snake, for std:cells: it knows nothing about terminals or windows.
+import "std:cells";
+import "loki:math";
+import "loki:themes";
+
+struct Spot { int x, y; }
+
+const int W = 36;                       // the field, in pixels
+const int H = 36;
+
+class Snake {
+    themes.Palette look;
+    math.Rng dice;
+    Spot[] body;                   // the head is the last one
+    Spot way;
+    Spot[] turns;                  // pressed, but not yet taken: two quick ones both count
+    Spot food;
+    int best;
+    float wait;
+    bool dead;
+
+    int score() { return imax(body.len - 4, 0); }
+
+    void start(int seed) {
+        dice = math.rng(seed);
+        body = [Spot{W / 2 - 3, H / 2}, Spot{W / 2 - 2, H / 2}, Spot{W / 2 - 1, H / 2}, Spot{W / 2, H / 2}];
+        way = Spot{1, 0};
+        turns = [];
+        dead = false;
+        wait = 0;
+        place_food();
+    }
+    void place_food() {
+        while (true) {
+            food = Spot{dice.next_int(0, W - 1), dice.next_int(0, H - 1)};
+            if (!on_body(food)) return;
+        }
+    }
+    bool on_body(Spot s) { for (Spot b : body) if (b == s) return true; return false; }
+
+    void turn(int x, int y) {
+        Spot last = turns.len > 0 ? turns[turns.len - 1] : way;
+        if (turns.len < 2 && (x != 0) != (last.x != 0)) turns.push(Spot{x, y});
+    }
+
+    bool update(float dt, string[] keys) {
+        if (body.len == 0) start(int(time() * 1000) + 1);
+        for (string k : keys) {
+            switch (k) {
+                case "Up", "w": turn(0, -1);
+                case "Down", "s": turn(0, 1);
+                case "Left", "a": turn(-1, 0);
+                case "Right", "d": turn(1, 0);
+                case "Space", "Enter": if (dead) start(int(time() * 1000) + 1);
+                case "Escape", "q": return false;
+            }
+        }
+        if (dead) return true;
+        wait += dt;
+        float step = max(0.12 - score() * 0.002, 0.05);
+        while (wait >= step && !dead) { wait -= step; move(); }
+        return true;
+    }
+    void move() {
+        if (turns.len > 0) { way = turns[0]; turns.remove(0); }
+        Spot head = body[body.len - 1];
+        Spot next = Spot{head.x + way.x, head.y + way.y};
+        if (next.x < 0 || next.y < 0 || next.x >= W || next.y >= H) { dead = true; return; }
+        if (next == food) { body.push(next); best = imax(best, score()); place_food(); return; }
+        body.remove(0);                 // the tail moves away first, so the head may follow it
+        if (on_body(next)) dead = true;
+        body.push(next);
+    }
+
+    void draw(cells.Grid g) {
+        g.theme(look);
+        g.fill(0, 0, g.w, g.h, look.bg);
+        int x = (g.w - W) / 2;
+        int y = 2;
+        g.text(x - 1, 0, format("Snake  {}", score()), look.fg);
+        g.right(x + W, 0, format("best {}", best), look.fg);
+        g.box(x - 1, y - 1, W + 2, H / 2 + 2, look.border, look.bg);
+        for (int i, Spot s : body) g.pixel(x + s.x, y * 2 + s.y, i == body.len - 1 ? look.highlight : look.fg);
+        g.pixel(x + food.x, y * 2 + food.y, look.accent);
+        if (dead) message(g, look, "Ouch!\nSpace to play again");
+    }
+}
+
+Snake game() { return Snake{ .look = themes.gameboy(), .body = [], .turns = [] }; }
+
+// Some lines in a box in the middle
+void message(cells.Grid g, themes.Palette p, string text) {
+    int wide = 0;
+    int high = 1;
+    int now = 0;
+    for (rune r : text) { if (r == '\n') { high++; now = 0; } else { now++; wide = imax(wide, now); } }
+    int y = (g.h - high) / 2;
+    g.fill((g.w - wide) / 2 - 2, y - 1, wide + 4, high + 2, p.accent);
+    g.center(y, text, p.accent_fg);
+}

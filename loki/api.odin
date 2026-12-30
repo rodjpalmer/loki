@@ -59,6 +59,15 @@ leave_vm :: proc(prev: VM_Thread_State) {
 	current_prog = prev.prog
 }
 
+// While a script has the whole terminal (loki:term's full_screen), what gives it
+// back. Whoever shows an error or ends the program calls restore_console first:
+// `defer` doesn't run after a runtime error, and the message would be lost with
+// the screen.
+console_restore: proc()
+restore_console :: proc() {
+	if console_restore != nil do console_restore()
+}
+
 vm_destroy :: proc(vm: ^VM) {
 	context.allocator = vm.allocator
 	enter_vm(vm)

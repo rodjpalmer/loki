@@ -35,6 +35,7 @@ Color output automatically respects `NO_COLOR`, `FORCE_COLOR`, and `is_tty()`, a
 | `void hide_cursor()`, `void show_cursor()` | toggle cursor visibility (pair with `defer term.show_cursor();`) |
 | `void alt_screen(bool enter)` | enter/leave alternate screen buffer (pair with `defer term.alt_screen(false);`) |
 | `void bell()` | terminal bell |
+| `void full_screen(bool on)` | for a program that redraws the whole screen: the alternate screen, no cursor, and keys that aren't shown while they wait. Off again when the program ends, also after a runtime error or `sys.exit`. [`std:cells`](../std/core.md#stdcells) does this for you |
 
 ## ANSI Styling & Measurement
 
@@ -59,6 +60,7 @@ Color output automatically respects `NO_COLOR`, `FORCE_COLOR`, and `is_tty()`, a
 | `string progress_bar(float fraction, int bar_width = 30, string label = "", Color fill_color = .Green)` | `0.0..1.0` progress bar (`[█████░░░░░]  50%`) |
 | `string spinner_frame(int tick, string label = "", Color color = .Cyan)` | Braille spinner frame (`⠋`..`⠏`) |
 | `Key read_key()`, `bool key_available()` | raw single-keypress input (restores console/termios mode on return) |
+| `Key wait_key(int ms)` | the next key, but waits no longer than this. Its `name` is `""` if there was none |
 | `string! read_line(string prompt = "")` | reads a line from stdin (returns `.End` on EOF) |
 | `bool confirm(string question, bool default_yes = true)` | interactive `[Y/n]` or `[y/N]` prompt |
 | `int select(string prompt, string[] choices, Color accent = .Cyan)` | interactive arrow-key (`↑`/`↓`, `j`/`k`, `Enter`, `Esc`) menu; returns index or `-1` |

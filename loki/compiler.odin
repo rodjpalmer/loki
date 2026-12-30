@@ -3706,6 +3706,7 @@ compile_generic_call :: proc(c: ^Compiler, n: ^Node, fd: ^Func_Decl, owner: ^Typ
 		for i in len(n.list) ..< len(f.params) {
 			expr_to(c, f.defaults[i], f.params[i])
 		}
+		c.line = n.line // of the call, not of the default
 		c.type_env = saved_env
 		c.mod = saved_mod
 		c.file = saved_file
@@ -3742,6 +3743,7 @@ compile_args :: proc(c: ^Compiler, n: ^Node, params: []^Type, what: string, defa
 		for i in len(n.list) ..< len(params) {
 			expr_to(c, defaults[i], params[i])
 		}
+		c.line = n.line // of the call, not of the default
 		c.mod = saved_mod
 		c.type_env = saved_env
 	}

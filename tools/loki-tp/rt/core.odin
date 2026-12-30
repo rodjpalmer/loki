@@ -38,6 +38,7 @@ _loki_panic :: #force_no_inline proc(at: int, format: string, args: ..any) -> ! 
 			libc.longjmp(&_loki_test_jump, 1)
 		}
 	}
+	_loki_restore_console()
 	fmt.eprintln(msg)
 	_loki_exit(1)
 }
@@ -49,6 +50,7 @@ _loki_test_jump: libc.jmp_buf
 
 // Every normal or failing end of the program comes through here.
 _loki_exit :: proc(code: int) -> ! {
+	_loki_restore_console()
 	when LOKI_THREADS do _loki_join_workers()
 	_loki_host_stop()
 	os.exit(code)

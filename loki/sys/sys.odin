@@ -112,6 +112,7 @@ register :: proc(vm: ^loki.VM, script_args: []string = nil) {
 		return {}
 	})
 	loki.vm_bind(vm, "sys.exit", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		loki.restore_console()
 		os.exit(int(loki.as_int(a[0])))
 	})
 	loki.vm_bind(vm, "sys.exec", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

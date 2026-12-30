@@ -305,6 +305,7 @@ run_tests_of :: proc(vm: ^loki.VM) -> int {
 	passed := 0
 	for i in 0 ..< total {
 		name, err, ok := loki.vm_run_test(vm, i)
+		loki.restore_console()
 		if ok {
 			fmt.printf("PASS  %s\n", name)
 			passed += 1
@@ -318,6 +319,7 @@ run_tests_of :: proc(vm: ^loki.VM) -> int {
 
 run_main :: proc(vm: ^loki.VM) -> int {
 	r, ok := loki.vm_call(vm, "main")
+	loki.restore_console()
 	if !ok {
 		fmt.eprintln(loki.vm_error(vm))
 		return 1

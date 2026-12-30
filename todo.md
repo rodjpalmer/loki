@@ -232,6 +232,7 @@ Forms that work in a terminal and in a window, with the themes of `loki:themes`.
 
 - **Two modules.** `std:forms` has the fields, the checks and the terminal version (`std:tui`). `std:forms_ui` draws the same form with `loki:ui`. They can't be one: importing `loki:ui_sdl` makes a script need SDL3, also when it only wants the terminal.
 - **Which one runs.** A script that imports `std:forms_ui` gets the window, and others the terminal. `sdl_available()` says whether the script has SDL3, not whether a window is open.
+- **On `std:cells`.** A form in the terminal is drawn on a `cells.Grid`, which sends only what changed, so typing doesn't flicker.
 - **In a window** a form is drawn in each frame, `form.draw(ctx)`, and says when it is done, as `frame()` can't wait. `run()`, which waits, is for the terminal and for programs that have no window yet.
 - **First `forms.edit`:** `ServerConfig cfg = try forms.edit(ServerConfig{});` makes the fields from `type_of(T)` and the tags `@rename`, `@range` and `@skip`, checks them, and returns the struct. The builder, `forms.form("Title").text(...).toggle(...).run()`, makes the same list of fields.
 - **First fields:** text, `int` and `float` with a range, toggle, choice (enums), and an error next to each field. Later, when something needs them: several lines, tables, markdown, pages.

@@ -112,6 +112,9 @@ check "a mistake in a program that sleeps" "1" "$(out "$loki" bad4.loki | grep -
 printf 'void! read() { return error(.NotFound, "no file"); }\nvoid! main() { read() catch (e) { return error("loading", e); }; }\n' >cause.loki
 check "an error and its cause" "error: loading|  caused by: no file| rc=1" "$(out "$loki" cause.loki)"
 
+printf 'int f(int a, int b = 2) { int[] x = [1]; return x[a + b]; }\n\n\nvoid main() {\n    f(5);\n}\n' >default.loki
+check "the line of a call with a default value" "1" "$(out "$loki" default.loki | grep -c "called from default.loki:5 in main")"
+
 # The prompt keeps its state while SDL3 comes and goes
 repl() { "$loki" 2>&1 | tr -d '\r' | tr '\n' '|' | sed 's/|$//'; }
 check "the prompt" "42|true|42" "$(printf 'int a = 42;\na\nimport "sdl:input";\nticks() == 0\na\n' | repl)"

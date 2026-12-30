@@ -1,0 +1,9 @@
+// Two small games on a grid of std:cells, in the terminal:
+//
+//     loki examples/cells
+//
+// The same in a window: loki examples/cells/window.loki
+import "std:cells";
+import "arcade.loki";
+
+void! main() { try cells.play(arcade.start(), 40, 22); }

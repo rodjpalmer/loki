@@ -1,0 +1,154 @@
+// std:cells_ui - shows a grid of std:cells in a window, and runs its games there.
+//
+//     import "std:cells_ui";
+//     import "walk.loki";                                  // has a class Walk: see std:cells
+//
+//     cells_ui.Player player;
+//     void! init() { player = try cells_ui.player(walk.Walk{ .x = 5, .y = 5 }, 40, 20, "Walk"); }
+//     bool frame(float dt) { return player.frame(dt); }
+//
+// With something around it, draw a `View` by yourself: `view.show(grid)` in each frame, then
+// `view.draw(x, y)`, or `view.widget(ctx)` between the other widgets of loki:ui.
+
+import "loki:ui";
+import "std:cells";
+import "std:font";
+
+// A grid as a picture. Only the cells that changed are drawn again.
+class View {
+    Texture texture;                // null before the first `show`
+    int cell_w, cell_h;             // in pixels
+    int w, h;                       // of the grid
+    font.Face face;
+    int[] runes;
+    int[] fgs;
+    int[] bgs;
+
+    int width() { return w * cell_w; }
+    int height() { return h * cell_h; }
+
+    void show(cells.Grid g) {
+        if (cell_h == 0) resize(16);
+        bool all = texture == null || w != g.w || h != g.h;
+        if (all) {
+            free();
+            w = g.w; h = g.h;
+            texture = create_canvas(width(), height()) catch null;
+            if (texture == null) return;
+            runes = make(int[], g.runes.len);
+            fgs = make(int[], g.runes.len);
+            bgs = make(int[], g.runes.len);
+        }
+        bool drawing = false;
+        for (int i = 0; i < runes.len; i++) {
+            int r = g.runes[i]; int f = g.fgs[i]; int b = g.bgs[i];
+            if (!all && r == runes[i] && b == bgs[i] && f == fgs[i]) continue;
+            if (!drawing) { drawing = true; set_target(texture); clear_clip_rect(); }
+            runes[i] = r; fgs[i] = f; bgs[i] = b;
+            cell(r, i % w * cell_w, i / w * cell_h, f, b);
+        }
+        if (drawing) { set_target(null); clear_clip_rect(); }
+    }
+
+    // How high a cell is, in pixels: an even number, as it is half as wide
+    void resize(int high) {
+        high = imax(high / 2 * 2, 8);
+        if (high == cell_h) return;
+        free();
+        cell_h = high;
+        cell_w = high / 2;
+        if (face != null) face.free();
+        face = font.face(high / 1.2, font.mono() with { advance = 0.6, line = 1.2 });       // exactly one cell
+    }
+    // The largest that has room for w x h cells
+    void fit(int w, int h, float wide, float high) { resize(int(min(wide / float(imax(w, 1)) * 2.0, high / float(imax(h, 1))))); }
+
+    void draw(float x, float y) { if (texture != null) draw_texture(texture, x, y, float(width()), float(height())); }
+    // As a widget of loki:ui, for its 2D renderer: in the middle of the row, as large as it is, or smaller if there
+    // is no room. Gives the place it has, for the mouse
+    ui.Rect widget(ui.Context ctx) {
+        ui.Rect r = ctx.canvas(float(height()), false);
+        if (texture == null) return r;
+        float k = min(1.0, r.w / float(width()));
+        ui.Rect at = ui.rect(r.x + (r.w - width() * k) / 2.0, r.y, width() * k, height() * k);
+        ctx.active_buf.draw_image(texture, at, ui.rgb(255, 255, 255));
+        return at;
+    }
+    void free() { if (texture != null) free_texture(texture); texture = null; }
+
+    void cell(int r, int x, int y, int fg, int bg) {
+        area(x, y, cell_w, cell_h, bg);
+        if (r != 32) face.draw(char(rune(r)), x, y + round((cell_h - face.capital) / 2), fg);
+    }
+}
+
+void area(int x, int y, int w, int h, int color) {
+    set_color(color >> 16 & 255, color >> 8 & 255, color & 255, 255);
+    fill_rect(x, y, w, h);
+}
+
+// The name that std:cells has for a key, from an event of the window. "": not one
+string key_name(Event e) {
+    if (e.type == .Text) return e.text == " " || rune_count(e.text) != 1 ? "" : e.text;
+    if (e.type != .KeyDown) return "";
+    switch (e.key) {
+        case .Up: return "Up";
+        case .Down: return "Down";
+        case .Left: return "Left";
+        case .Right: return "Right";
+        case .Return: return "Enter";
+        case .Escape: return "Escape";
+        case .Space: return "Space";
+        case .Backspace: return "Backspace";
+        case .Tab: return "Tab";
+        case .Delete: return "Delete";
+        case .Home: return "Home";
+        case .End: return "End";
+        case .PageUp: return "PageUp";
+        case .PageDown: return "PageDown";
+    }
+    return "";
+}
+
+// Runs a game of std:cells: what `cells.play` is for a terminal
+class Player {
+    cells.Game game;
+    cells.Grid grid;
+    View view;
+    float step;                     // from one update to the next, in seconds
+    float since;
+    string[] keys;
+
+    // Call it in each frame. false: the end
+    bool frame(float dt) {
+        Event e = Event{};
+        while (poll_event(e)) {
+            if (e.type == .Quit) return false;
+            string k = key_name(e);
+            if (k != "") keys.push(k);
+        }
+        since += dt;
+        if (since >= step) {
+            if (!game.update(min(since, 0.25), keys)) return false;
+            since = 0;
+            keys = [];
+            grid.clear();
+            game.draw(grid);
+        }
+        view.fit(grid.w, grid.h, window_width(), window_height());
+        view.show(grid);
+        area(0, 0, window_width(), window_height(), grid.bg);
+        view.draw((window_width() - view.width()) / 2, (window_height() - view.height()) / 2);
+        present();
+        return true;
+    }
+}
+
+// Opens a window, large enough for cells of `high` pixels, if none is open
+Player! player(cells.Game game, int w, int h, string title, int high = 32, int fps = 30) {
+    if (window_width() == 0) try window_open(title, w * high / 2, h * high);
+    text_input(true);
+    cells.Grid g = cells.grid(w, h);
+    game.draw(g);
+    return Player{ .game = game, .grid = g, .view = View{}, .step = 1.0 / clamp(fps, 1, 120), .keys = [] };
+}

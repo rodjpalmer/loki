@@ -297,6 +297,8 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
 | `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap`; fixed width: `font.face(20, font.mono())` |
 | `std:tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
+| `std:cells` | `cells.` | Grid games, terminal and window: a class with `bool update(float dt, string[] keys)` (`"Up"`, `"Space"`, `"a"`; false = end) and `void draw(cells.Grid g)` (`g.text(x, y, "hi", 0xFFFFFF)`, `g.put(x, y, '@')`, `g.fill`, `g.box`, `g.pixel`). Terminal: `void! main() { try cells.play(Walk{}, 40, 20); }` |
+| `std:cells_ui` | `cells_ui.` | The same in a window: `player = try cells_ui.player(Walk{}, 40, 20, "Title");` in `init`, `return player.frame(dt);` in `frame` |
 | `loki:themes` | `themes.` | Colours only (ints `0xRRGGBB`): `p = try themes.by_name("Nord")`, `p.bg`, `p.fg`, `p.accent`, `themes.all()`; then `tui.from_palette(p)` or `ui_themes.from_palette(p)` |
 | `std:shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |
 | `std:procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |

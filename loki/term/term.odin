@@ -63,9 +63,16 @@ extern void   show_cursor();
 extern void   alt_screen(bool enter);
 extern void   bell();
 
+// The whole screen for a program that redraws it: a screen of its own, without a
+// cursor, and keys that aren't shown or waited for. Off again when the program
+// ends, however it ends.
+extern void   full_screen(bool on);
+
 // Keyboard & line input
 extern Key     read_key();
 extern bool    key_available();
+// The next key, waiting for it no longer than this. Its name is "" if there was none
+extern Key     wait_key(int ms);
 extern string! read_line(string prompt = "");
 
 // ANSI styling & measurement
@@ -409,6 +416,32 @@ write_stdout :: proc(s: string) {
 }
 
 @(private)
+key_value :: proc(vm: ^loki.VM, name, text: string, ctrl, alt: bool) -> loki.Value {
+	k := loki.vm_new_struct(vm, "term.Key")
+	loki.struct_set(k, "name", loki.vm_string(vm, name))
+	loki.struct_set(k, "text", loki.vm_string(vm, text))
+	loki.struct_set(k, "ctrl", loki.bool_value(ctrl))
+	loki.struct_set(k, "alt", loki.bool_value(alt))
+	return k
+}
+
+@(private) is_full_screen: bool
+
+@(private)
+full_screen :: proc(on: bool) {
+	if on == is_full_screen do return
+	is_full_screen = on
+	os_raw_keys(on)
+	if on {
+		write_stdout("\x1b[?1049h\x1b[?25l")
+		loki.console_restore = proc() { full_screen(false) }
+	} else {
+		write_stdout("\x1b[0m\x1b[?25h\x1b[?1049l")
+		loki.console_restore = nil
+	}
+}
+
+@(private)
 style_field_b :: proc(v: loki.Value, name: string) -> bool {
 	f, _ := loki.struct_field(v, name)
 	return loki.as_bool(f)
@@ -495,17 +528,19 @@ register :: proc(vm: ^loki.VM) {
 		return {}
 	})
 
+	loki.vm_bind(vm, "term.full_screen", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		full_screen(loki.as_bool(a[0]))
+		return {}
+	}, thread_safe = false)
 	loki.vm_bind(vm, "term.read_key", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		name, text, ctrl, alt := os_read_key()
-		k := loki.vm_new_struct(vm, "term.Key")
-		loki.struct_set(k, "name", loki.vm_string(vm, name))
-		loki.struct_set(k, "text", loki.vm_string(vm, text))
-		loki.struct_set(k, "ctrl", loki.bool_value(ctrl))
-		loki.struct_set(k, "alt", loki.bool_value(alt))
-		return k
+		return key_value(vm, os_read_key())
+	})
+	loki.vm_bind(vm, "term.wait_key", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !os_wait_key(int(clamp(a[0].i, 0, 1 << 30))) do return key_value(vm, "", "", false, false)
+		return key_value(vm, os_read_key())
 	})
 	loki.vm_bind(vm, "term.key_available", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		return loki.bool_value(os_key_available())
+		return loki.bool_value(os_wait_key(0))
 	})
 	loki.vm_bind(vm, "term.read_line", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		prompt := loki.as_string(a[0])

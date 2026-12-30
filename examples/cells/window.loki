@@ -1,0 +1,7 @@
+// The games of cells.loki in a window. It can have any size: the letters grow with it.
+import "std:cells_ui";
+import "arcade.loki";
+
+cells_ui.Player player;
+void! init() { player = try cells_ui.player(arcade.start(), 40, 22, "Arcade"); }
+bool frame(float dt) { return player.frame(dt); }

@@ -67,6 +67,7 @@ _loki_host_start :: proc() {
 	_loki_vm = vm
 }
 
+_loki_restore_console :: proc() { loki.restore_console() }
 _loki_host_stop :: proc() {
 	if _loki_main_vm == nil do return
 	context.allocator = runtime.heap_allocator()

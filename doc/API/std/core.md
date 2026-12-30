@@ -22,6 +22,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
 | [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
+| [`std:cells`](#stdcells), [`std:cells_ui`](#stdcells_ui) | a grid of letters and coloured squares: games and tools that run in a terminal and in a window |
 | [`std:tui`](#stdtui) | themed boxes, tables, menus and bars for the terminal |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:timer`](#stdtimer) | countdowns for games |
@@ -609,6 +610,61 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | `float shadow`, `int shadow_color` | pixels to the right and down |
 
 All letters take about 0.03 seconds at a size of 18, 0.05 at 32 and 0.6 at 72 with an outline. Digits are all equally wide.
+
+## `std:cells`
+
+A grid of letters and coloured squares, for games and tools that look like a terminal. The same program runs in a terminal, with `cells.play`, and in a window, with [`std:cells_ui`](#stdcells_ui). How to use it: [HOWTO — a game on a grid](../../HOWTO/grid-games.md). Example: `examples/cells`, with Snake and falling blocks.
+
+```c
+import "std:cells";
+```
+
+| Signature | Notes |
+|---|---|
+| `Grid grid(int w, int h, int fg = 0xD0D0D0, int bg = 0x000000)` | in cells. All colours are `0xRRGGBB` |
+| `void! play(Game game, int w, int h, int fps = 30)` | runs a game in the terminal until its `update` gives `false`, or on Ctrl+C. `.Invalid` if this isn't a terminal. Afterwards the screen is as it was, also after a runtime error |
+
+| `Game`, an interface | Notes |
+|---|---|
+| `bool update(float dt, string[] keys)` | the keys pressed since the last time: `"Up"`, `"Down"`, `"Left"`, `"Right"`, `"Enter"`, `"Escape"`, `"Space"`, `"Backspace"`, `"Tab"`, `"Delete"`, `"Home"`, `"End"`, `"PageUp"`, `"PageDown"`, or a letter as it was typed: `"a"`, `"A"`. A key that is held comes again and again; when it is let go isn't known, as a terminal doesn't say it. `false`: the end |
+| `void draw(Grid g)` | on an empty grid each time |
+
+A cell is twice as high as wide. `pixel` colours half of one, which is a square: a grid of 40 x 20 has 40 x 40 pixels. What is outside of the grid is left out.
+
+| `Grid` | Notes |
+|---|---|
+| `void put(int x, int y, rune letter, int color = KEEP, int back = KEEP)` | without `back`, what is behind it stays. Letters that need two cells (emoji, Chinese) become a `?` |
+| `int text(int x, int y, string s, int color = KEEP, int back = KEEP)` | with line breaks; gives the `x` after the last letter |
+| `void center(int y, string s, ...)`, `right(int x, int y, string s, ...)` | in the middle of the grid; so that it ends at `x` |
+| `void fill(int x, int y, int wide, int high, int color)` | |
+| `void box(int x, int y, int wide, int high, int color = KEEP, int back = KEEP, themes.Border style = Single)` | lines around a part of it |
+| `void pixel(int x, int y, int color)`, `pixels(x, y, wide, high, color)` | `y` counts half cells |
+| `int pixel_at(int x, int y)`, `rune at(int x, int y)`, `string row(int y)` | what is there, for games and tests |
+| `void clear()`, `void theme(themes.Palette p)` | all empty; the colours of a theme of [`loki:themes`](../media/themes.md), from the next `clear` on |
+| `int w`, `h`, `fg`, `bg` | |
+
+`Screen` turns a grid into text for a terminal, `term.write(screen.show(g, term.width(), term.height()))`, and sends only the cells that changed. `play` does this for you.
+
+## `std:cells_ui`
+
+Shows a grid of [`std:cells`](#stdcells) in a window, with the letters of `font.mono()`. A module by itself, as it needs SDL3.
+
+```c
+import "std:cells_ui";
+```
+
+| Signature | Notes |
+|---|---|
+| `Player! player(cells.Game game, int w, int h, string title, int high = 32, int fps = 30)` | opens a window if there is none, with cells `high` pixels high. Then `player.frame(dt)` in each frame, until it gives `false`. The window can have any size: the cells grow with it |
+| `string key_name(Event e)` | the name that `Game.update` has for a key, or `""` |
+
+| `View` | Notes |
+|---|---|
+| `void show(cells.Grid g)` | takes over the cells that changed |
+| `void resize(int high)`, `void fit(int w, int h, float wide, float high)` | how high a cell is, in pixels; as large as there is room for `w` x `h` cells |
+| `void draw(float x, float y)` | in the window |
+| `ui.Rect widget(ui.Context ctx)` | between the other widgets of [`loki:ui`](../media/ui.md), with `ui_sdl.renderer_2d`. Gives the place it has |
+| `int cell_w`, `cell_h`, `Texture texture`, `void free()` | |
 
 ## `std:tui`
 
