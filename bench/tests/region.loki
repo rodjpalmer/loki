@@ -1,0 +1,110 @@
+// std:region: writing and reading chunks, painting areas, and metres
+import "loki:texture";
+import "std:geo";
+import "std:region";
+
+string says(Any a) { return format("{}", a); }
+bool near(float a, float b, float off = 0.001) { return abs(a - b) < off; }
+region.Origin[] us() { return [region.Origin{.credit = "us", .licence = "CC0", .link = "", .source = "", .taken = "2026-12-30"}]; }
+
+// A slope to the north-east of 5 x 5 heights
+region.Chunk! hill(region.Key k) {
+    region.Chunk c = region.create(k, "2026-12-30", "test");
+    f32[] h = [];
+    for (int y : 0..5) for (int x : 0..5) h.push(f32((k.row - 474) * 400 + (k.col - 109) * 40 + y * 100 + x * 10 - 50.5));
+    try c.put_grid("heights", region.grid_of(h, 5, 5), us(), "test 1");
+    return c;
+}
+region.Things roads() {
+    region.Things t = region.things_of("lines", ["width"], ["name"]);
+    t.add("street", 12345678901, [[0, 0, 500000, 500000, 1000000, 400000]], {"width": 6.5}, {"name": "Hauptstraße"});
+    t.add("path", 7, [[10, 20, 5, 30], [1, 2, 3, 4, 5, 6]]);
+    t.add("street", 0, [[9, 9, 8, 8]], {}, {"name": "B"});
+    return t;
+}
+
+test "there and back" {
+    region.Chunk c = try hill(region.Key{474, 109});
+    try c.put_things("roads", roads(), us(), "test 1");
+    try c.put_grid("kinds", region.grid_of([f32(0), f32(2), f32(1), f32(2)], 2, 2, true, ["none", "wood", "lake"]), us(), "test 1");
+    texture.Image p = texture.Image{.w = 2, .h = 1, .rgba = binary([u8(1), u8(2), u8(3), u8(255), u8(250), u8(0), u8(7), u8(255)])};
+    try c.put_picture("picture", p, us(), "test 1");
+    region.Chunk back = try region.read(c.write());
+    assert(back.key == region.Key{474, 109} && back.by == "test" && back.layers.len == 4 && back.find("roads").origin[0].licence == "CC0");
+
+    region.Grid g = try back.grid("heights");
+    assert(near(g.low, -50.5) && near(g.high, 389.5) && near(g.at(0, 0), -50.5) && near(g.at(1, 1), 389.5) && near(g.at(0.125, 0.5), 154.5, 0.06));
+    g = try back.grid("kinds");
+    assert(g.kind(0.1, 0.1) == "none" && g.kind(0.9, 0.1) == "lake" && g.kind(0.1, 0.9) == "wood" && g.kind(1, 1) == "lake");
+    texture.Image q = try back.picture("picture");
+    assert(q.w == 2 && q.color(0, 0) == 0x010203 && q.color(1, 0) == 0xfa0007);
+
+    region.Things t = try back.things("roads");
+    assert(t.count == 3 && t.shape == "lines" && t.kind(1) == "path" && t.ids[0] == 12345678901);
+    assert(says(t.points(0, 0)) == says([0, 0, 500000, 500000, 1000000, 400000]) && t.parts(1) == 2 && says(t.points(1, 1)) == says([1, 2, 3, 4, 5, 6]));
+    assert(t.number(0, "width") == 6.5 && is_nan(t.number(1, "width")) && is_nan(t.number(0, "height")));
+    assert(t.text(0, "name") == "Hauptstraße" && t.text(1, "name") == "" && t.text(2, "name") == "B");
+}
+
+string why(binary b) {
+    region.Chunk c = region.read(b) catch (e) { return e.message; };
+    c.grid("heights") catch (e) { return e.message; };
+    return "";
+}
+test "damaged files" {
+    binary good = (try hill(region.Key{474, 109})).write();
+    assert(why(good) == "" && why(binary("")) != "" && why(good[:12]) != "" && why(good[:100]) != "" && why(good[:good.len - 1]) != "");
+    u8[] bad = u8[](try from_bytes(type_of(u8[]), good));
+    bad[good.len - 5] = u8(int(bad[good.len - 5]) ^ 255);
+    assert(why(binary(bad)) == "474_109.chunk: the layer heights is damaged");
+    bad = u8[](try from_bytes(type_of(u8[]), good));
+    bad[8] = u8(2);
+    assert(why(binary(bad)) like "*version 2*");
+    region.Chunk c = try hill(region.Key{474, 109});
+    string none = "";
+    c.things("roads") catch (e) { none = e.message; };
+    assert(none == "474_109.chunk has no layer roads");
+}
+
+test "areas as cells, the last one counts" {
+    region.Things t = region.things_of("areas", ["curve"]);
+    t.add("grass", 0, [[0, 0, 1000000, 0, 1000000, 1000000, 0, 1000000]]);
+    t.add("wood", 0, [[200000, 200000, 800000, 200000, 800000, 800000, 200000, 800000], [400000, 400000, 600000, 400000, 600000, 600000, 400000, 600000]], {"curve": 0});
+    region.Grid g = region.painted(t, 10, 10);
+    assert(g.kind(0.05, 0.05) == "grass" && g.kind(0.25, 0.25) == "wood" && g.kind(0.5, 0.5) == "grass" && g.kind(0.75, 0.5) == "wood" && g.kind(0.85, 0.5) == "grass");
+    int woods = 0;
+    for (f32 v : g.values) if (int(v) == 1) woods++;
+    assert(woods == 32);
+}
+
+test "curves" {
+    int[] square = [200000, 200000, 800000, 200000, 800000, 800000, 200000, 800000];
+    int[] round = region.rounded(square, 8);
+    for (int i = 0; i < round.len; i += 2) {
+        float far = sqrt(pow(round[i] - 500000, 2) + pow(round[i + 1] - 500000, 2));
+        assert(far > 299000 && far < 330000, "nearly a circle");
+    }
+    int[] all = [0, 0, 1000000, 0, 1000000, 1000000, 0, 1000000];
+    assert(says(region.rounded(all)) == says(all), "the edge of a chunk stays");
+}
+
+test "a region" {
+    map[string]binary files = {
+        "region.toml": binary("name = \"Test\"\nstart = [47.45, 10.95]\ndetail = \"simple\"\nchunks = [\"474_109\", \"474_110\", \"475_109\"]\n[layers]\n"),
+        "474_109.chunk": (try hill(region.Key{474, 109})).write(),
+        "474_110.chunk": (try hill(region.Key{474, 110})).write()};
+    region.Region r = try region.open_from(binary!(string name) => files.has(name) ? files[name] : error(.NotFound, "no " + name));
+    assert(r.name == "Test" && near(r.height(0, 0), 169.5, 0.06));
+    region.Point size = r.chunk_size();
+    assert(near(size.z, 11119.5, 0.1) && near(size.x, 7519.7, 1));
+    assert(near(r.height(size.x / 2 - 0.01, 0), r.height(size.x / 2 + 0.01, 0), 0.01), "chunks join");
+    assert(r.around(0, 0, 100).len == 1 && r.around(0, 0, size.x * 0.6).len == 2);
+    assert(r.chunk(region.Key{475, 109}) == null && r.problem == "no 475_109.chunk" && r.chunk(region.Key{0, 0}) == null);
+    geo.Place p = r.place(1234, -5678);
+    region.Point back = r.point(p);
+    assert(near(back.x, 1234) && near(back.z, -5678) && p.lat > 47.45 && p.lon > 10.95);
+    region.Things t = roads();
+    float[] line = r.line(r.chunk(region.Key{474, 109}), t, 0, 0);
+    assert(line.len == 6 && near(line[2], 0) && near(line[3], 0) && near(line[0], -size.x / 2) && near(line[1], size.z / 2));
+    assert(r.credits().len == 1 && r.credits()[0] == "us (CC0)");
+}
