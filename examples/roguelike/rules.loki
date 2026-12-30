@@ -138,7 +138,7 @@ class Game {
         Kind[] live = [];
         for (int k, Breed b : BREEDS) if (b.first <= floor && b.last >= floor) { live.push(Kind(k)); if (b.first >= floor - 1) live.push(Kind(k)); }
         int[] far = level.steps(level.start);
-        for (procgen.Spot s : level.scatter("monsters", 4, 5 + floor, fn(procgen.Spot s) -> bool { return far[s.y * level.w + s.x] > 10; }))
+        for (procgen.Spot s : level.scatter("monsters", 4, 5 + floor, s => far[s.y * level.w + s.x] > 10))
             place(procgen.pick(live, r), s);
         if (floor == FLOORS) {
             place(.Dragon, level.goal);
@@ -148,7 +148,7 @@ class Game {
         // Things: some on every floor, the others as the dice fall
         Thing[] things = [.Potion, .Heart, .Dagger, floor % 2 == 1 ? Thing.Sword : Thing.Shield, .Gold, .Gold, .Gold];
         for (int i = 0; i < 2 + floor / 3; i++) things.push(procgen.pick([Thing.Potion, .Fire, .Fire, .Blink, .Blink, .Dagger, .Gold, .Gold], r));
-        procgen.Spot[] places = level.scatter("things", 5, things.len, fn(procgen.Spot s) -> bool { return s != level.start && s != level.goal && level.walls(s.x, s.y) > 0; });
+        procgen.Spot[] places = level.scatter("things", 5, things.len, s => s != level.start && s != level.goal && level.walls(s.x, s.y) > 0);
         for (int i, procgen.Spot s : places) lying.push(Lying{things[i], s, things[i] == .Gold ? r.next_int(5, 10) * (floor + 2) : things[i] == .Dagger ? 2 : 1});
 
         ground.enter(hero.at);
@@ -271,7 +271,7 @@ class Game {
                 tell(.Burned, hero.at, 0, "Fire fills the room.");
                 for (Monster m : all) hit(m, 9 + floor * 2, "Fire burns");
             case .Blink:
-                procgen.Spot[] to = level.scatter(format("blink {}", turn), 3, 1, fn(procgen.Spot s) -> bool { return scent.distance(s) < 0 || scent.distance(s) > 12; });
+                procgen.Spot[] to = level.scatter(format("blink {}", turn), 3, 1, s => scent.distance(s) < 0 || scent.distance(s) > 12);
                 if (to.len == 0) { tell(.Cannot, hero.at); return false; }
                 procgen.Spot from = hero.at;
                 ground.move(from, to[0]);
@@ -431,7 +431,7 @@ class Game {
     }
     // Nobody can wait here for ever
     void wander() {
-        procgen.Spot[] s = level.scatter(format("wander {}", turn), 3, 1, fn(procgen.Spot s) -> bool { return !eyes.sees(s) && !ground.taken(s) && s.away(hero.at) > 12; });
+        procgen.Spot[] s = level.scatter(format("wander {}", turn), 3, 1, s => !eyes.sees(s) && !ground.taken(s) && s.away(hero.at) > 12);
         if (s.len == 0) return;
         Kind[] all = [];
         for (int k, Breed b : BREEDS) if (b.first <= floor && b.last >= floor) all.push(Kind(k));

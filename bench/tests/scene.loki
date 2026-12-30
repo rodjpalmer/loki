@@ -53,9 +53,9 @@ vec2.Vec2 mouse = {};
 scene.Menu menu() {
     held = 0; clicked = false; mouse = vec2.of(-10, -10);
     scene.Menu m = scene.menu(null);
-    m.does.key = fn(Key k) -> bool { return int(k) == held; };
-    m.does.mouse = fn(int b) -> bool { return clicked; };
-    m.pointer = fn() -> vec2.Vec2 { return mouse; };
+    m.does.key = k => int(k) == held;
+    m.does.mouse = b => clicked;
+    m.pointer = () => mouse;
     m.add("play", "Play");
     m.range("music", "Music", 2, 0, 3);
     m.onoff("full", "Full screen", false);

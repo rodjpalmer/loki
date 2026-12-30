@@ -1,7 +1,7 @@
 import "loki:json";
 import "loki:pack";
-typedef map[u64]string MU;
-typedef map[u8]int MB;
+alias MU = map[u64]string;
+alias MB = map[u8]int;
 enum E { A, B }
 bool bad8(string s) { i8 x = i8(json.decode(s, type_of(i8)) catch (e) { return true; }); return false; }
 bool badint(string s) { int x = int(json.decode(s, type_of(int)) catch (e) { return true; }); return false; }

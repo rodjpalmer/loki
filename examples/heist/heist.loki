@@ -68,7 +68,7 @@ bool! init() {
     sprites.Sprite[] all = [];
     for (int[] c : [[0x2a2f4a, 0x343b63, 0x1c2038], [0x6b4a2a, 0x7a5a34, 0x3a2c1e], [0x1d3b66, 0x3f7fc4, 0x24344f]])
         for (int pose : 0..3) all.push(person(c[0], c[1], c[2], pose));
-    all.push(sprites.item(.Gem, 4, 14).recolored(fn(int c) -> int { return sprites.hsv(0.98, 0.85, sprites.to_hsv(c)[2]); }));
+    all.push(sprites.item(.Gem, 4, 14).recolored(c => sprites.hsv(0.98, 0.85, sprites.to_hsv(c)[2])));
     sheet = sprites.sheet(all);
     tex = try textures.of(sheet.image);
     smooth_texture(tex, false);

@@ -59,19 +59,19 @@ struct Moved {
 
 // Moves something upright, with its feet at pos, by vel * dt, and climbs steps up to `step`.
 // With a velocity of 0 it only looks whether there is room.
-typedef fn(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step) -> Moved Mover;
+signature Moved Mover(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step);
 
 // What the models ask about the world. Only `move` is needed, and the Pilot and the Racer
 // can do without it if there is `ground`. A null is a world without that.
 class World {
     Mover move;
-    fn(float, float) -> float ground;           // height of the land at x and z
-    fn(vec3.Vec3) -> float water;               // height of the water's surface here, or NOWHERE
-    fn(vec3.Vec3) -> vec3.Vec3 current;         // what the water is carried along with
-    fn(vec3.Vec3) -> bool ladder;               // is there something to climb here?
-    fn(vec3.Vec3) -> vec3.Vec3 wind;            // for the Pilot
-    fn(vec3.Vec3) -> float rough;               // for the Racer: 0 road, 1 deep sand
-    fn(vec3.Vec3) -> vec3.Vec3 road;            // which way the road goes, for steering help
+    float(float, float) ground;           // height of the land at x and z
+    float(vec3.Vec3) water;               // height of the water's surface here, or NOWHERE
+    vec3.Vec3(vec3.Vec3) current;         // what the water is carried along with
+    bool(vec3.Vec3) ladder;               // is there something to climb here?
+    vec3.Vec3(vec3.Vec3) wind;            // for the Pilot
+    float(vec3.Vec3) rough;               // for the Racer: 0 road, 1 deep sand
+    vec3.Vec3(vec3.Vec3) road;            // which way the road goes, for steering help
 
     bool fits(vec3.Vec3 pos, float radius, float height) {
         Moved m = move(pos, vec3.zero(), radius, height, 0.001, 0);
@@ -88,26 +88,22 @@ Moved moved(csg.Slide s) {
 
 // A level from TrenchBroom, or one made with loki:csg.
 World on_map(csg.Map m) {
-    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
-        return moved(csg.move_and_slide(m, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step));
-    }};
+    return World{.move = (p, v, radius, height, dt, step) => moved(csg.move_and_slide(m, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step))};
 }
 World on_solid(csg.Solid solid) {
-    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
-        return moved(csg.slide_solid(solid, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step));
-    }};
+    return World{.move = (p, v, radius, height, dt, step) => moved(csg.slide_solid(solid, p.x, p.y, p.z, v.x, v.y, v.z, radius, height, dt, step))};
 }
 // The rooms and corridors of std:3d/grid3d.
 World on_grid(grid3d.Grid g) {
-    return World{.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+    return World{.move = (p, v, radius, height, dt, step) => {
         grid3d.Moved m = g.move(p, v, radius, height, dt);
         return Moved{.pos = m.pos, .vel = m.vel, .ground = m.ground, .wall = m.wall, .ceiling = m.ceiling, .normal = m.normal};
     }};
 }
 // Open land with a height at every place, and nothing else on it.
-World on_land(fn(float, float) -> float height_at) {
+World on_land(float(float, float) height_at) {
     World w = World{.ground = height_at};
-    w.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> Moved {
+    w.move = (p, v, radius, height, dt, step) => {
         Moved m = Moved{.pos = p.along(v, dt), .vel = v};
         float g = height_at(m.pos.x, m.pos.z);
         if (m.pos.y <= g) {
@@ -120,7 +116,7 @@ World on_land(fn(float, float) -> float height_at) {
     };
     return w;
 }
-World flat(float y = 0) { return on_land(fn(float x, float z) -> float { return y; }); }
+World flat(float y = 0) { return on_land((x, z) => y); }
 
 // The slope of the land.
 vec3.Vec3 slope_at(World w, float x, float z, float reach = 0.6) {

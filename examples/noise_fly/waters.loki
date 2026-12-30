@@ -35,7 +35,7 @@ void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, f
         free();
         land = cfg;
         filled = name;
-        surface = water.surface(fn(float x, float z) -> float { return terrain.terrain_height(x, z, land); }, cfg.water_level, kind(name), far, 64.0, 14);
+        surface = water.surface((x, z) => terrain.terrain_height(x, z, land), cfg.water_level, kind(name), far, 64.0, 14);
         surface.fill(eye);
     }
     surface.far = far;

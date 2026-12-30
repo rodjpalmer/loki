@@ -11,7 +11,7 @@ int probe() {
     if (s.len() != 2 || !s.has(2)) return 2;
     Got g = Got{};
     signal.Signal<int> hit = signal.Signal<int>{};
-    hit.connect(fn(int x) { g.sum += x; });
+    hit.connect(x => g.sum += x);
     hit.emit(3);
     hit.emit(4);
     if (g.sum != 7) return 3;

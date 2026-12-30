@@ -47,10 +47,10 @@ class Map {
     bool with_pad;              // the last thing that was used was a gamepad: for label()
 
     // Where it all comes from. Change them for a replay, a computer player or a test.
-    fn(Key) -> bool key;
-    fn(int) -> bool mouse;
-    fn(int, gamepad.Button) -> bool held_button;
-    fn(int, gamepad.Axis) -> float stick_at;
+    bool(Key) key;
+    bool(int) mouse;
+    bool(int, gamepad.Button) held_button;
+    float(int, gamepad.Axis) stick_at;
 
     Action make_action(string name) {
         if (!all.has(name)) all[name] = Action{.name = name, .since = 1000};
@@ -162,10 +162,10 @@ float settled(float v, float dead) {
 Map map_of(int pad = 0) {
     return Map{
         .pad = pad,
-        .key = fn(Key k) -> bool { return key_down(k); },
-        .mouse = fn(int b) -> bool { return mouse_down(b); },
-        .held_button = fn(int p, gamepad.Button b) -> bool { return gamepad.connected(p) && gamepad.down(p, b); },
-        .stick_at = fn(int p, gamepad.Axis a) -> float { return gamepad.connected(p) ? gamepad.axis(p, a) : 0.0; },
+        .key = k => key_down(k),
+        .mouse = b => mouse_down(b),
+        .held_button = (p, b) => gamepad.connected(p) && gamepad.down(p, b),
+        .stick_at = (p, a) => gamepad.connected(p) ? gamepad.axis(p, a) : 0.0,
     };
 }
 

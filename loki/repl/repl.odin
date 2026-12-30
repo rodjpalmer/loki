@@ -225,10 +225,19 @@ is_stmt_keyword :: proc(w: string) -> bool {
 @(private)
 is_top_decl_keyword :: proc(w: string) -> bool {
 	switch w {
-	case "class", "struct", "interface", "enum", "typedef", "extern", "const", "test":
+	case "class", "struct", "interface", "enum", "typedef", "signature", "extern", "const", "test":
 		return true
 	}
 	return false
+}
+
+// alias Name = Type;   (`alias` alone can be a variable)
+@(private)
+is_alias_decl :: proc(t: string) -> bool {
+	if first_word(t) != "alias" do return false
+	rest := strings.trim_space(t[len("alias"):])
+	name := first_word(rest)
+	return name != "" && strings.has_prefix(strings.trim_space(rest[len(name):]), "=")
 }
 
 // Extracts the declared identifier from `struct Foo ...`, `int foo(...) { ... }`,
@@ -242,6 +251,24 @@ extract_decl_name :: proc(code: string) -> (name: string, rhs: string, is_var_in
 		return first_word(rest), "", false
 	}
 	if w == "typedef" || w == "extern" || w == "test" do return "", "", false
+	if is_alias_decl(t) do return first_word(strings.trim_space(t[len("alias"):])), "", false
+	if w == "signature" {
+		// the word before the parameters, or before <T>(
+		head := ""
+		depth := 0
+		for i := len(t) - 1; i >= 0; i -= 1 { // the '(' that belongs to the last ')'
+			if t[i] == ')' do depth += 1
+			if t[i] != '(' do continue
+			depth -= 1
+			if depth == 0 {
+				head = t[:i]
+				break
+			}
+		}
+		head = strings.trim_space(head)
+		if strings.has_suffix(head, ">") do head = strings.trim_space(head[:max(strings.last_index_byte(head, '<'), 0)])
+		return head[strings.last_index_any(head, " \t\n]>)!") + 1:], "", false
+	}
 
 	// Strip optional leading `const`
 	body := t
@@ -360,8 +387,8 @@ eval_input :: proc(s: ^Session, input: string) {
 
 	w := first_word(t)
 
-	// 2. Explicit top-level declaration (`struct`, `enum`, `interface`, `typedef`, `extern`, `const`, `test`, or function def)
-	if is_top_decl_keyword(w) || looks_like_func_decl(t) {
+	// 2. Explicit top-level declaration (`struct`, `enum`, `interface`, `signature`, `alias`, `extern`, `const`, `test`, or function def)
+	if is_top_decl_keyword(w) || is_alias_decl(t) || looks_like_func_decl(t) {
 		code := t if strings.has_suffix(t, "}") else ensure_semi(t)
 		try_commit_decl(s, code, true)
 		return
@@ -526,7 +553,7 @@ handle_command :: proc(s: ^Session, cmdline: string) -> (should_quit: bool) {
 		fmt.println("  :imports           list active imports")
 		fmt.println("  :source            show accumulated session source")
 		fmt.println("  :load <file>       load a .loki script into this session")
-		fmt.println("  :dis <fn>          disassemble a function's bytecode")
+		fmt.println("  :dis <function>    disassemble a function's bytecode")
 		fmt.println("  :clear             clear the terminal screen")
 		fmt.println("  :reset             reset the session")
 		fmt.println("  :quit, :q          exit the REPL")

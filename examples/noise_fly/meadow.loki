@@ -30,7 +30,7 @@ float ground(float x, float z) {
 // From `low` to `high` metres over the water, in patches, and not on steep ground.
 groundcover.Field on(float low, float high, float metres, float amount, int seed = 1) {
     groundcover.Field patch = groundcover.patches(metres, amount, seed);
-    return fn(float x, float z) -> float {
+    return (x, z) => {
         float d = patch(x, z);
         if (d <= 0.02) return 0.0;
         float slope_x = height(x + 1.5, z);

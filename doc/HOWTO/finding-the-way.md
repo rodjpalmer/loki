@@ -48,7 +48,7 @@ void main() {
     nav.Ground ground = nav.on(level);
     procgen.Spot hero = level.start;
     nav.Flow scent = ground.flow(hero);
-    procgen.Spot[] rats = level.scatter("rats", 5, 12, fn(procgen.Spot s) -> bool { return s != hero; });
+    procgen.Spot[] rats = level.scatter("rats", 5, 12, s => s != hero);
     for (procgen.Spot r : rats) ground.enter(r);            // they don't walk through each other
 
     int bites = 0;

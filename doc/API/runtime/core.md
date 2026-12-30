@@ -134,7 +134,7 @@ void main() {
   - **Raw byte interop (`sizeof`, `binary`, `from_bytes`):** `sizeof(T)` returns the packed byte size at compile time (`sizeof(Color16) == 8`, `sizeof(Vertex) == 24`); `binary(v)` converts any POD `struct` or packed slice (or sub-slice) directly into little-endian bytes for `sdl:gpu`, `loki:net`, or `loki:fs`; `from_bytes(type_of(T), bin)` / `type_of(T[]).from_bytes(bin)` unpacks bytes back with size validation (returning `Any!`).
 - **`with` & `..base` spread**: `expr with { field = val, ... }` (accepts `field = val` or `.field = val`) and `Type{ ..base, field = val }` work on both `struct` and `class`.
 - **Field tags**: `@tag` or `@tag(arg)` metadata annotations before any `class` or `struct` field are exposed via reflection (`TypeField.tags`, `has_tag`, `tag`) and honored by `loki:json` and `loki:pack` (`@skip`, `@rename("wire_name")`).
-- **Lightweight generics (`<T>`, `<A, B>`):** compile-time monomorphized generic `class`es (`Pool<T>`, `Set<T>`, `RingBuffer<T>`, `Signal<T>`), value `struct`s (`Pair<A, B>`, `Box<T>` — automatically inheriting ≤ 8B inline POD packing, flat POD layouts, and packed slices), `interface`s (`Getter<T>`), top-level functions (`T first<T>(T[] xs)`, `U[] map_slice<T, U>(T[] xs, fn(T) -> U f)`), and generic methods (`Box<U> map_to<U>(fn(T) -> U f)`). Generic functions and methods support both explicit type arguments (`first<int>(xs)`) and automatic type inference from call arguments (`first(xs)`, `make_pair("hp", 100)`). Nested generics (`Pool<Pair<int, string>>`, `Box<Box<Box<int>>>`) work without extra spaces.
+- **Lightweight generics (`<T>`, `<A, B>`):** compile-time monomorphized generic `class`es (`Pool<T>`, `Set<T>`, `RingBuffer<T>`, `Signal<T>`), value `struct`s (`Pair<A, B>`, `Box<T>` — automatically inheriting ≤ 8B inline POD packing, flat POD layouts, and packed slices), `interface`s (`Getter<T>`), top-level functions (`T first<T>(T[] xs)`, `U[] map_slice<T, U>(T[] xs, U(T) f)`), and generic methods (`Box<U> map_to<U>(U(T) f)`). Generic functions and methods support both explicit type arguments (`first<int>(xs)`) and automatic type inference from call arguments (`first(xs)`, `make_pair("hp", 100)`). Nested generics (`Pool<Pair<int, string>>`, `Box<Box<Box<int>>>`) work without extra spaces.
 
 ## Null Safety (`?.`, `??`)
 
@@ -362,7 +362,7 @@ test "math basics" {
 
 ## Global Functions
 
-`print(...)` writes its arguments with spaces between them. `format(tmpl, ...)` formats a string supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names and runes). `assert(cond)` / `assert(cond, msg)` checks invariants and raises a runtime error with a full stack trace on failure. `sort(slice)` sorts primitive slices in place; `sort(slice, cmp)` performs a stable in-place sort using `fn(T, T) -> bool`. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
+`print(...)` writes its arguments with spaces between them. `format(tmpl, ...)` formats a string supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names and runes). `assert(cond)` / `assert(cond, msg)` checks invariants and raises a runtime error with a full stack trace on failure. `sort(slice)` sorts primitive slices in place; `sort(slice, cmp)` performs a stable in-place sort using `bool(T, T)`. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
 
 ### Numbers
 

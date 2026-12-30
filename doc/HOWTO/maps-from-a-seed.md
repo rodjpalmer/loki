@@ -52,11 +52,11 @@ void main() {
 
     // at least 6 cells between two rats, no more than 20, and none near the player
     Rat[] rats = [];
-    for (procgen.Spot s : level.scatter("rats", 6, 20, fn(procgen.Spot s) -> bool { return s.away(level.start) > 10; }))
+    for (procgen.Spot s : level.scatter("rats", 6, 20, s => s.away(level.start) > 10))
         rats.push(Rat{s, 3});
 
-    procgen.Spot[] torches = level.scatter("torches", 5, 100, fn(procgen.Spot s) -> bool { return level.walls(s.x, s.y) == 1; });
-    procgen.Spot[] chests = level.scatter("chests", 8, 6, fn(procgen.Spot s) -> bool { return level.walls(s.x, s.y) >= 2 && level.room_at(s) >= 0; });
+    procgen.Spot[] torches = level.scatter("torches", 5, 100, s => level.walls(s.x, s.y) == 1);
+    procgen.Spot[] chests = level.scatter("chests", 8, 6, s => level.walls(s.x, s.y) >= 2 && level.room_at(s) >= 0);
 
     for (Rat r : rats) level.set(r.at.x, r.at.y, 'r');
     for (procgen.Spot s : torches) level.set(s.x, s.y, 'i');

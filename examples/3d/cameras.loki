@@ -70,14 +70,14 @@ bool! init() {
         vec3.of(-24, 8, 2), vec3.of(-10, 4, 20), vec3.of(14, 7, 18)]), 300);
     course.bank(9, 0.7, 6);
 
-    rig.sight = fn(vec3.Vec3 from, vec3.Vec3 to) -> float {
+    rig.sight = (from, to) => {
         vec3.Vec3 way = to.sub(from);
         float length = way.length();
         vec3.Vec3 dir = way.normalized();
         csg.Hit hit = csg.raycast_solid(yard, from.x, from.y, from.z, dir.x, dir.y, dir.z, length);
         return hit.hit ? hit.t : length;
     };
-    rig.ground = fn(float x, float z) -> float { return 0; };
+    rig.ground = (x, z) => 0;
     rig.clearance = 0.3;
     flyer = camera3d.flyer(vec3.of(0, 8, 24), 0, -0.3);
     if (sys.args().len > 0) which = parse_int(sys.args()[0]) catch 2;

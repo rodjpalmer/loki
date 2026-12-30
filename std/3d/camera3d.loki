@@ -183,10 +183,10 @@ class Rig {
     // Keeps shots with `walls` in front of them: third person, chase and flight have it.
     // How far one can see from a point to another: a number at least as long as the way if
     // nothing is between them.
-    fn(vec3.Vec3, vec3.Vec3) -> float sight;
+    float(vec3.Vec3, vec3.Vec3) sight;
     float margin;               // how far in front of them (0.3)
     // The height of the ground at x and z, and how far above it the camera stays.
-    fn(float, float) -> float ground;
+    float(float, float) ground;
     float clearance;            // (1)
 
     Shot shot;                  // what the last update showed, before the shaking

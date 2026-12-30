@@ -12,7 +12,7 @@ weather.Climate land;           // of the textures that are worn
 bool  diving = false;
 
 // daft.loki has a module called world of its own, so it takes these from here
-typedef fn() -> void Draw;
+signature void Draw();
 float to_go  = 0.0;             // hours until the one that was asked for: time flies
 
 void! init() {

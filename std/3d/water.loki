@@ -2,7 +2,7 @@
 // along the shore and waves that get lower there.
 //
 //     import "std:3d/water";
-//     water.Surface lake = water.surface(land_at, -0.7, water.lake());   // land_at: fn(float x, float z) -> float
+//     water.Surface lake = water.surface(land_at, -0.7, water.lake());   // land_at: float(float x, float z)
 //     lake.fill(eye);                                 // once, before the first picture
 //     ...
 //     lake.update(eye);                               // every frame
@@ -17,7 +17,7 @@ import "loki:math";
 import "sdl:g3d";
 import "std:vec3";
 
-typedef fn(float, float) -> float Field;        // of x and z
+signature float Field(float x, float z);
 
 // --- waters, for g3d.draw_water -----------------------------------------------------------
 
@@ -138,7 +138,7 @@ class Surface {
             Piece p = Piece{.cx = i, .cz = j, .x = (i + 0.5) * size, .z = (j + 0.5) * size};
             if (away(p, eye) <= far + size * 0.7 && !pieces.has(name(i, j))) wanted.push(p);
         }
-        sort(wanted, fn(Piece a, Piece b) -> bool { return away(a, eye) > away(b, eye); });
+        sort(wanted, (a, b) => away(a, eye) > away(b, eye));
     }
     void drop(Piece p) {
         if (p.mesh != null) g3d.free_mesh(p.mesh);

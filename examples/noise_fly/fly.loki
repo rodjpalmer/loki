@@ -491,7 +491,7 @@ void! apply_world_theme(int theme, bool reset_pos) {
 
 bool! init() {
     rig.shake_size = 1.2;
-    rig.ground = fn(float x, float z) -> float { return max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level); };
+    rig.ground = (x, z) => max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
     window_open_3d("Endless Noise Fly", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;

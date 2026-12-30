@@ -3,7 +3,7 @@ int probe() {
     int[] a = [3, 1, 2];
     sort(a);
     if (a[0] != 1 || a[2] != 3) return 1;
-    sort(a, fn(int x, int y) -> bool { return x > y; });
+    sort(a, (x, y) => x > y);
     if (a[0] != 3 || a[2] != 1) return 2;
     return 0;
 }

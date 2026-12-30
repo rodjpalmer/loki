@@ -141,7 +141,7 @@ class Menu {
     int color, chosen, grey;    // 0xRRGGBB
     float line;                 // from one entry to the next, in pixels
     actions.Map does;           // "up", "down", "less", "more", "ok", "back", "click": may be changed
-    fn() -> vec2.Vec2 pointer;  // where the mouse is
+    vec2.Vec2() pointer;  // where the mouse is
 
     tween.Spring jump;          // of the chosen one
     vec2.Vec2 mouse_was;
@@ -280,7 +280,7 @@ class Menu {
 Menu menu(font.Face face, int pad = 0) {
     Menu m = Menu{.entries = [], .at = -1, .face = face, .color = 0xffffff, .chosen = 0xffe26e, .grey = 0x808898,
                   .line = face == null ? 40.0 : face.capital * 2.1, .does = keys(pad), .jump = tween.spring(1, 5, 0.5)};
-    m.pointer = fn() -> vec2.Vec2 { return vec2.of(mouse_x(), mouse_y()); };
+    m.pointer = () => vec2.of(mouse_x(), mouse_y());
     return m;
 }
 

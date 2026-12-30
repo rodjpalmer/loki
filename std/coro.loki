@@ -7,7 +7,7 @@
 //     coro.Script opening(Door door) {
 //         say("It is dark.");
 //         yield coro.wait(1.5);                                    // seconds
-//         yield coro.until(fn() -> bool { return door.open; });
+//         yield coro.until(() => door.open);
 //         yield walk_to(door);                                     // another script, to its end
 //         yield coro.all([fade_out(), coro.wait(2)]);              // both
 //         yield;                                                   // until the next step
@@ -26,7 +26,7 @@
 // class with these two will do, and any function with `yield`.
 interface Wait { bool next(); void close(); }
 
-typedef Iter<Wait> Script;
+alias Script = Iter<Wait>;
 
 // Seconds of this step that are not used up yet. For the one thread that a program's scripts run in.
 float left_over = 0;
@@ -50,7 +50,7 @@ class Timer {
 Timer wait(float seconds) { return Timer{seconds}; }
 
 class Until {
-    fn() -> bool fits;
+    bool() fits;
     float most;                 // seconds; 0: for as long as it takes
     float waited;
     bool timed_out;
@@ -65,11 +65,11 @@ class Until {
     void close() {}
 }
 // Asks once in each step. After `most` seconds it gives up, and is `timed_out`.
-Until until(fn() -> bool fits, float most = 0) { return Until{.fits = fits, .most = most}; }
+Until until(bool() fits, float most = 0) { return Until{.fits = fits, .most = most}; }
 
 class Over {
     float seconds;
-    fn(float) go;
+    void(float) go;
     float age;
     bool next() {
         if (age + left_over < seconds) { age += left_over; go(age / seconds); return true; }
@@ -81,7 +81,7 @@ class Over {
     void close() {}
 }
 // Calls go in each step, with how far it is: up to 1, which always comes.
-Over over(float seconds, fn(float) go) { return Over{.seconds = seconds, .go = go}; }
+Over over(float seconds, void(float) go) { return Over{.seconds = seconds, .go = go}; }
 
 // --- a script that runs -----------------------------------------------------------------------
 
@@ -95,7 +95,7 @@ class Task {
     bool cancelled;
     bool paused;
     bool running;
-    fn() after;                 // see then()
+    void() after;                 // see then()
 
     // Ends it, and whatever it waits for, and runs the `defer`s in them. A script may cancel its
     // own task: it then still goes on to its next yield.
@@ -105,7 +105,7 @@ class Task {
         if (!running) end();
     }
     // Called when it is at its end, but not if it was cancelled
-    Task then(fn() f) { after = f; return this; }
+    Task then(void() f) { after = f; return this; }
 
     void push(Wait w) {
         Level l = Level{.what = w};
@@ -188,7 +188,7 @@ class Any_Of {
 Any_Of any(Wait[] parts) { return Any_Of{[task(w) for w in parts], -1}; }
 
 // A script that can fail as one that can't: `failed` gets the error, and it is over.
-Script caught(TryIter<Wait> script, fn(Error) failed) {
+Script caught(TryIter<Wait> script, void(Error) failed) {
     defer script.close();
     while (true) {
         bool more = script.next() catch (e) { failed(e); return; };

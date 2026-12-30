@@ -64,6 +64,7 @@ check "an error and its cause" "error: loading|  caused by: no file| rc=1" "$(ou
 # The prompt keeps its state while SDL3 comes and goes
 repl() { "$loki" 2>&1 | tr -d '\r' | tr '\n' '|' | sed 's/|$//'; }
 check "the prompt" "42|true|42" "$(printf 'int a = 42;\na\nimport "sdl:input";\nticks() == 0\na\n' | repl)"
+check "signature and alias in the prompt" "[1, 2, 3]|5" "$(printf 'signature bool Less(int a, int b);\nalias Ints = int[];\nInts xs = [3, 1, 2];\nLess up = (a, b) => a < b;\nsort(xs, up);\nxs\nint alias = 4;\nalias = 5;\nalias\n' | repl)"
 
 cd / && rm -rf "$tmp"
 echo "$passed passed, $failed failed"

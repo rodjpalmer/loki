@@ -104,7 +104,7 @@ test "walls pull it in at once and let it out slowly" {
     camera3d.Rig rig = camera3d.rig();
     camera3d.Shot s = camera3d.third_person(vec3.zero(), 0, 0, 4, 1.7, 0);
     float[] wall = [100.0];
-    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float { return wall[0]; };
+    rig.sight = (a, b) => wall[0];
     assert(close(rig.update(s, DT).z, 4));
     wall[0] = 2;
     assert(close(rig.update(s, DT).z, 1.7), "the margin in front of the wall");
@@ -119,7 +119,7 @@ test "walls pull it in at once and let it out slowly" {
 
 test "it stays above the ground" {
     camera3d.Rig rig = camera3d.rig();
-    rig.ground = fn(float x, float z) -> float { return z; };       // a slope: higher behind
+    rig.ground = (x, z) => z;       // a slope: higher behind
     rig.clearance = 2;
     assert(close(rig.update(camera3d.flight(vec3.zero(), north(), 0), DT).y, 12.5));
     assert(close(rig.update(camera3d.first_person(vec3.of(0, 1, 5), 0, 0) with { kind = camera3d.Kind.Flight }, DT).y, 1), "not in first person");

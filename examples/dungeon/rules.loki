@@ -194,7 +194,7 @@ class Game {
     // Torches along the walls, one here and there
     void light() {
         bool cave = floor == 4;
-        for (procgen.Spot s : level.scatter("torches", cave ? 4.5 : 4.2, 1000, fn(procgen.Spot s) -> bool { return level.walls(s.x, s.y) >= 1; })) {
+        for (procgen.Spot s : level.scatter("torches", cave ? 4.5 : 4.2, 1000, s => level.walls(s.x, s.y) >= 1)) {
             for (int i = 0; i < 4; i++) {
                 int side = (i + s.x + s.y) % 4;
                 if (level.open(s.x + procgen.ACROSS[side], s.y + procgen.DOWN[side])) continue;
@@ -231,7 +231,7 @@ class Game {
             put(.Arms, procgen.Spot{best % level.w, best / level.w}, floor);
         }
         Kind[] who = LIVE[floor - 1];
-        fn(procgen.Spot) -> bool far = fn(procgen.Spot s) -> bool { return from[s.y * level.w + s.x] > 7; };
+        bool(procgen.Spot) far = s => from[s.y * level.w + s.x] > 7;
         for (procgen.Spot s : level.scatter("foes", 2.6, 14 + floor * 3 + hard * 4, far)) add(procgen.pick(who, dice), s);
         for (procgen.Spot s : level.scatter("barrels", 6, 7, far)) if (level.walls(s.x, s.y) >= 1) add(.Barrel, s);
         for (procgen.Spot s : level.scatter("gold", 5, 9)) put(.Gold, s, dice.next_int(5, 20));
@@ -446,7 +446,7 @@ class Game {
         if (king.hp > king.breed().hp * (0.7 - king.anger * 0.35)) return;
         king.anger++;
         say(.Called, king.middle(), 0, "The King calls his servants!");
-        for (procgen.Spot s : level.scatter(format("servants {}", king.anger), 4, 3 + hard, fn(procgen.Spot s) -> bool { return s.away(place.spot(hero.pos)) > 4; })) {
+        for (procgen.Spot s : level.scatter(format("servants {}", king.anger), 4, 3 + hard, s => s.away(place.spot(hero.pos)) > 4)) {
             Foe f = add(king.anger == 1 ? Kind.Imp : Kind.Ghoul, s);
             f.state = .Awake;
             say(.Burst, f.pos.along(vec3.up(), 0.6), 1);

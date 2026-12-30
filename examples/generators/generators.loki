@@ -75,7 +75,7 @@ Iter<int[]> sorting(int[] all) {
 void! main() {
     print("Primes:");
     print("  ", iter.all(primes() |> iter.take(12)));
-    auto big = primes() |> iter.where(fn(int p) -> bool { return p > 10000 && p % 100 == 1; });
+    auto big = primes() |> iter.where(p => p > 10000 && p % 100 == 1);
     big.next();
     print("   the first above 10000 that ends in 01 is", big.value);
     big.close();

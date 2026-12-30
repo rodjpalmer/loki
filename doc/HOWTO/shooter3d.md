@@ -66,12 +66,12 @@ shooter3d.Weapon lava_goo = shooter3d.goo() with {
 
 ## 3. Pluggable Collision & Targets
 
-`shooter3d.system` takes any `Raycaster` (`fn(vec3.Vec3 from, vec3.Vec3 dir, float max_dist) -> shooter3d.Hit`) and an optional `TargetSource` (`fn() -> shooter3d.Target[]`):
+`shooter3d.system` takes any `Raycaster` (`shooter3d.Hit(vec3.Vec3 from, vec3.Vec3 dir, float max_dist)`) and an optional `TargetSource` (`shooter3d.Target[]()`):
 
 * `shooter3d.on_map(csg.Map m)` — TrenchBroom `.map` levels
 * `shooter3d.on_solid(csg.Solid s)` — OpenSCAD CSG solids
 * `shooter3d.on_grid(grid3d.Grid g)` — the rooms of [`std:3d/grid3d`](dungeons-in-3d.md)
-* `shooter3d.on_ground(fn(float, float) -> float height_at)` — procedural heightmap terrain
+* `shooter3d.on_ground(float(float, float) height_at)` — procedural heightmap terrain
 * `shooter3d.on_plane(float y)` — flat floor (great for arenas and headless tests)
 
 Targets are spheres (`height <= radius * 2`) or vertical capsules (`height > radius * 2`). Splash damage (`splash_radius > 0`) automatically checks every target within range with linear distance falloff and chain-detonates any stuck goo globs inside the blast radius.

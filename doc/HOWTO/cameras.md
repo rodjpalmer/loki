@@ -115,13 +115,13 @@ csg.Map level;
 
 void set_up() {
     // how far one can see from a towards b
-    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float {
+    rig.sight = (a, b) => {
         vec3.Vec3 way = b.sub(a);
         vec3.Vec3 dir = way.normalized();
         csg.Hit hit = csg.raycast_map(level, a.x, a.y, a.z, dir.x, dir.y, dir.z, way.length());
         return hit.hit ? hit.t : way.length();
     };
-    rig.ground = fn(float x, float z) -> float { return 0; };   // the height of the land there
+    rig.ground = (x, z) => 0;   // the height of the land there
     rig.clearance = 0.5;
 }
 ```

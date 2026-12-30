@@ -33,7 +33,7 @@ test "shooter3d: hitscan, shotgun spread, and railgun piercing" {
     ];
     shooter3d.System sys = shooter3d.system(
         shooter3d.on_plane(0.0), 42,
-        fn() -> shooter3d.Target[] { return line; }
+        () => line
     );
 
     // Railgun pierces all 3 lined-up targets in a single shot and leaves a Spiral trace
@@ -57,7 +57,7 @@ test "shooter3d: continuous laser_beam and lightning_gun" {
     ];
     shooter3d.System sys = shooter3d.system(
         shooter3d.on_plane(0.0), 7,
-        fn() -> shooter3d.Target[] { return ts; }
+        () => ts
     );
 
     sys.fire(shooter3d.laser_beam(), vec3.of(0.0, 1.0, 0.0), vec3.of(0.0, 0.0, -1.0));
@@ -80,7 +80,7 @@ test "shooter3d: rocket splash damage and shockwave" {
     ];
     shooter3d.System sys = shooter3d.system(
         shooter3d.on_plane(0.0), 11,
-        fn() -> shooter3d.Target[] { return ts; }
+        () => ts
     );
 
     // Fire rocket downward to impact floor at (0, 0, -6)
@@ -197,7 +197,7 @@ test "shooter3d: homing missile steers toward off-axis target" {
     ];
     shooter3d.System sys = shooter3d.system(
         shooter3d.on_plane(0.0), 31,
-        fn() -> shooter3d.Target[] { return ts; }
+        () => ts
     );
 
     // Fire straight ahead (-Z) while target is 3.5m to the right (+X): homing must curve into it!
@@ -219,7 +219,7 @@ test "shooter3d: gauss_cannon hold-to-charge and shock_rifle combo detonation" {
     ];
     shooter3d.System sys = shooter3d.system(
         shooter3d.on_plane(0.0), 37,
-        fn() -> shooter3d.Target[] { return ts; }
+        () => ts
     );
 
     // 1. Hold-to-charge Gauss Cannon: holding charges without firing, release fires scaled shot

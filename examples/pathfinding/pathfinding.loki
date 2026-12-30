@@ -65,7 +65,7 @@ void main() {
 #       #       #  B#
 #####################`) };
     set.Set<Tile> seen = set.Set<Tile>{};
-    cave.visited.connect(fn(Tile t) { seen.add(t); });
+    cave.visited.connect(t => seen.add(t));
 
     Tile[] way = cave.route(cave.find("A"), cave.find("B"));
     set.Set<Tile> on_way = set.of(way);

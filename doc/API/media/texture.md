@@ -75,7 +75,7 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `float move_x`, `float move_y` | 0, 0 | cells it goes in one loop. See below |
 | `float churn` | 0 | whole turns of what is random in it, in one loop |
 | `float pulse` | 0 | only in maps: its `glow` fades by this much and comes back, 0 to 1 |
-| `fn(float, float) -> float custom` | | for `Pattern.Custom` |
+| `float(float, float) custom` | | for `Pattern.Custom` |
 
 ### Layers that Move
 

@@ -14,9 +14,9 @@ int probe() {
     if (s.now != .Game) return 3;
     scene.Menu m = scene.menu(null);
     m.add("play", "Play");
-    m.does.key = fn(Key k) -> bool { return false; };
+    m.does.key = k => false;
     m.open();
-    m.does.key = fn(Key k) -> bool { return k == .Return; };
+    m.does.key = k => k == .Return;
     return m.update(0.1) == "play" ? 0 : 4;
 }
 

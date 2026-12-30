@@ -32,8 +32,8 @@ Iter<int> numbers() { int n = 1; while (true) { yield n; n++; } }
 
 void main() {
     auto odd_squares = numbers()
-        |> iter.where(fn(int n) -> bool { return n % 2 == 1; })
-        |> iter.each(fn(int n) -> int { return n * n; });
+        |> iter.where(n => n % 2 == 1)
+        |> iter.each(n => n * n);
     for (int n : odd_squares |> iter.take(5)) print(n);         // 1 9 25 49 81
 
     int[] first = iter.all(numbers() |> iter.take(3));          // a slice

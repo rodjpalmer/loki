@@ -3,7 +3,7 @@ import "std:actions";
 int probe() {
     bool[] held = [false];
     actions.Map m = actions.map_of();
-    m.key = fn(Key k) -> bool { return held[0] && k == .Space; };
+    m.key = k => held[0] && k == .Space;
     m.keys("jump", [.Space]);
     m.axis("move", [.A], [.D, .Space]);
     m.update(0.1);

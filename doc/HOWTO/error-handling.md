@@ -278,13 +278,13 @@ class MemoryStore {
     }
 }
 
-typedef fn(string) -> int! Parse;
+signature int! Parse(string s);
 
 void main() {
     Store s = MemoryStore{};
     print(s.fetch("hp") catch "none");           // none
 
-    Parse doubled = fn(string t) -> int! { return try parse_int(t) * 2; };
+    Parse doubled = t => try parse_int(t) * 2;
     print(doubled("21") catch 0);                // 42
 }
 ```

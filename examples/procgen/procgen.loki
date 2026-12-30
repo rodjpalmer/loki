@@ -65,8 +65,8 @@ void make_it() {
     took = (time() - t) * 1000;
     if (kind == .Points) return;
     far = level.steps(level.start);
-    rats = level.scatter("rats", 7, 40, fn(procgen.Spot s) -> bool { return s.away(level.start) > 10; });
-    gold = level.scatter("gold", 9, 20, fn(procgen.Spot s) -> bool { return level.walls(s.x, s.y) >= 2; });    // in corners
+    rats = level.scatter("rats", 7, 40, s => s.away(level.start) > 10);
+    gold = level.scatter("gold", 9, 20, s => level.walls(s.x, s.y) >= 2);    // in corners
 }
 
 bool frame(float dt) {

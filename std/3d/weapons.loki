@@ -139,7 +139,7 @@ struct Pose {
     float     ads;              // 0 = hipfire .. 1 = full Aim Down Sights
 }
 
-typedef fn(Pose pose) -> void CustomDraw;
+signature void CustomDraw(Pose pose);
 
 // Extendable weapon visual definition: either procedural `Part[]`, a `g3d.Model`, or a `CustomDraw` callback.
 class ModelSpec {

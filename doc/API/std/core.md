@@ -68,9 +68,9 @@ None of these change the slice they are given. Filtering, mapping, sorting and g
 | Signature | Notes |
 |---|---|
 | `int index_of<T>(T[] xs, T x)`, `bool contains(xs, x)` | -1 if it isn't there |
-| `int find<T>(T[] xs, fn(T) -> bool f)` | index of the first that `f` is true for, or -1 |
+| `int find<T>(T[] xs, bool(T) f)` | index of the first that `f` is true for, or -1 |
 | `bool any(xs, f)`, `bool all(xs, f)` | |
-| `int min_by<T>(T[] xs, fn(T) -> float score)`, `max_by(xs, score)` | index of the lowest or highest, or -1 |
+| `int min_by<T>(T[] xs, float(T) score)`, `max_by(xs, score)` | index of the lowest or highest, or -1 |
 | `bool equal(a, b)` | the same values in the same order |
 | `T[] copy(xs)`, `concat(a, b)`, `reversed(xs)` | |
 | `T[] inserted(xs, int i, T x)` | with `x` at index `i` |
@@ -143,7 +143,7 @@ class Player { int hp; signal.Signal<int> hurt; }
 
 void main() {
     Player p = Player{ .hp = 10, .hurt = signal.Signal<int>{} };
-    int id = p.hurt.connect(fn(int amount) { print("ouch", amount); });
+    int id = p.hurt.connect(amount => print("ouch", amount));
     p.hurt.emit(3);
     p.hurt.disconnect(id);
 }
@@ -151,8 +151,8 @@ void main() {
 
 | Method of `signal.Signal<T>` | Notes |
 |---|---|
-| `int connect(fn(T) f)` | a function, a lambda or a bound method (`hud.on_hurt`). Gives the number for `disconnect` |
-| `int once(fn(T) f)` | only for the next `emit` |
+| `int connect(void(T) f)` | a function, a lambda or a bound method (`hud.on_hurt`). Gives the number for `disconnect` |
+| `int once(void(T) f)` | only for the next `emit` |
 | `bool disconnect(int id)`, `void clear()`, `int len()` | |
 | `void emit(T value)` | calls them in the order they were connected |
 
@@ -168,8 +168,8 @@ Iter<int> numbers() { int n = 1; while (true) { yield n; n++; } }
 
 void main() {
     auto odd_squares = numbers()
-        |> iter.where(fn(int n) -> bool { return n % 2 == 1; })
-        |> iter.each(fn(int n) -> int { return n * n; });
+        |> iter.where(n => n % 2 == 1)
+        |> iter.each(n => n * n);
     for (int n : odd_squares |> iter.take(5)) print(n);         // 1 9 25 49 81
 }
 ```
@@ -178,15 +178,15 @@ void main() {
 |---|---|
 | `Iter<T> of<T>(T[] all)` | the elements of a slice |
 | `Iter<int> range(int lo, int hi, int step = 1)` | `lo`, `lo + step`, and so on, below `hi`; above it if `step` is negative |
-| `Iter<T> where<T>(Iter<T> it, fn(T) -> bool fits)` | those that fit |
-| `Iter<U> each<T, U>(Iter<T> it, fn(T) -> U f)` | what `f` makes of each |
+| `Iter<T> where<T>(Iter<T> it, bool(T) fits)` | those that fit |
+| `Iter<U> each<T, U>(Iter<T> it, U(T) f)` | what `f` makes of each |
 | `Iter<T> take<T>(Iter<T> it, int n)`, `Iter<T> skip<T>(Iter<T> it, int n)` | the first `n`; all but the first `n` |
-| `Iter<T> take_while<T>(Iter<T> it, fn(T) -> bool fits)` | those before the first that doesn't fit |
+| `Iter<T> take_while<T>(Iter<T> it, bool(T) fits)` | those before the first that doesn't fit |
 | `Iter<T> chain<T>(Iter<T>[] all)` | one after the other |
 | `Iter<Pair<A, B>> zip<A, B>(Iter<A> a, Iter<B> b)` | pairs with an `a` and a `b`, until one of the two ends |
 | `Iter<T[]> chunks<T>(Iter<T> it, int n)` | slices of `n`; the last may be shorter |
 | `T[] all<T>(Iter<T> it)`, `int count<T>(Iter<T> it)` | read it to the end: as a slice, or only how many |
-| `U fold<T, U>(Iter<T> it, U start, fn(U, T) -> U f)` | reads it to the end, into one value |
+| `U fold<T, U>(Iter<T> it, U start, U(U, T) f)` | reads it to the end, into one value |
 
 Each takes its source over: it goes on from where that is, and closes it at the end. They take an `Iter<T>`, not a `TryIter<T>`.
 
@@ -201,7 +201,7 @@ bool open = false;
 
 coro.Script walk() { print("walks"); yield coro.wait(2); print("is there"); }
 coro.Script opening() {
-    yield coro.until(fn() -> bool { return open; });
+    yield coro.until(() => open);
     yield walk();
     yield coro.any([walk(), coro.wait(1)]);
 }
@@ -218,8 +218,8 @@ A `coro.Script` is an `Iter<coro.Wait>`: a [function with `yield`](../runtime/co
 | To wait for | Notes |
 |---|---|
 | `Timer wait(float seconds)` | what is left of a step counts for the next wait, so times add up exactly |
-| `Until until(fn() -> bool fits, float most = 0)` | asked once in each step. Gives up after `most` seconds, if that isn't 0, and is `timed_out` then |
-| `Over over(float seconds, fn(float) go)` | calls `go` in each step with how far it is, above 0 up to 1. The 1 always comes |
+| `Until until(bool() fits, float most = 0)` | asked once in each step. Gives up after `most` seconds, if that isn't 0, and is `timed_out` then |
+| `Over over(float seconds, void(float) go)` | calls `go` in each step with how far it is, above 0 up to 1. The 1 always comes |
 | `All all(Wait[] parts)` | the last of them |
 | `Any_Of any(Wait[] parts)` | the first of them: `int first` is its number. The others are cancelled |
 | another `Script`, or a `Task` | to its end |
@@ -236,12 +236,12 @@ A `coro.Script` is an `Iter<coro.Wait>`: a [function with `yield`](../runtime/co
 |---|---|
 | `void cancel()` | ends it and runs its `defer`s, the innermost script first. From inside the script: at its next `yield` |
 | `bool done`, `cancelled`, `paused` | set `paused` yourself |
-| `Task then(fn() f)` | called at its end, not if it is cancelled. Gives the task itself |
+| `Task then(void() f)` | called at its end, not if it is cancelled. Gives the task itself |
 
 | Other | Notes |
 |---|---|
 | `float delta()` | seconds since the script went on the last time |
-| `Script caught(TryIter<Wait> script, fn(Error) failed)` | for a script that can fail: an error ends it and goes to `failed` |
+| `Script caught(TryIter<Wait> script, void(Error) failed)` | for a script that can fail: an error ends it and goes to `failed` |
 | `Task task(Wait what)` | one without a group. It does nothing until something waits for it with `all` or `any`, or calls `run()` |
 
 ## `std:vec2`
@@ -421,7 +421,7 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sp
 | `Sprite flipped()`, `upended()`, `turned()` | left and right, top and bottom, a quarter clockwise |
 | `Sprite scaled(int by)`, `padded(int by)`, `moved(int dx, int dy)`, `copy()` | |
 | `Sprite swapped(int from, int to)`, `with_palette(int[] palette)`, `limited(int[] palette)` | one colour; all, place by place; each to the nearest one |
-| `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(fn(int) -> int f)` | all hues turned, 0 to 1; one colour; your own |
+| `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(int(int) f)` | all hues turned, 0 to 1; one colour; your own |
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
@@ -454,7 +454,7 @@ Change one with `with`: `procgen.cave() with { fill = 0.5 }`.
 | `int w`, `h`, `seed`, `int[] cells` | row by row, as characters: `WALL` is `#`, `FLOOR` is `.`, `DOOR` is `+`. The outermost are always `WALL` |
 | `Spot start`, `goal` | far apart: in the middle of rooms, or anywhere in caves and mines |
 | `Room[] places`, `Link[] links` | of `rooms` only: `x`, `y`, `w`, `h`, `center()`, `has(spot)`, `gap(room)`; and which two (`a`, `b`) have a corridor |
-| `Spot[] scatter(string what, float apart, int most = all, fn(Spot) -> bool fits = null)` | cells of floor, none closer than `apart` to another. Each name has dice of its own |
+| `Spot[] scatter(string what, float apart, int most = all, bool(Spot) fits = null)` | cells of floor, none closer than `apart` to another. Each name has dice of its own |
 | `int[] steps(Spot from)` | how far it is to each cell, as `cells`; -1 where there is no way |
 | `int cell(int x, int y)`, `bool open(x, y)`, `void set(x, y, int cell)` | `WALL` outside |
 | `int walls(int x, int y)` | how many of its four neighbours are rock: 3 is a dead end |

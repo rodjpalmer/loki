@@ -124,7 +124,7 @@ import "std:actions";
 test "space jumps" {
     actions.Map does = actions.map_of();
     does.keys("jump", [.Space]);
-    does.key = fn(Key k) -> bool { return k == .Space; };
+    does.key = k => k == .Space;
     does.update(1.0 / 60);
     assert(does.pressed("jump"));
 }

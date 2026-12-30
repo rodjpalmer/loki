@@ -43,7 +43,7 @@ For everything in the kit:
 
 ## Language
 
-- [ ] [Unified callable syntax](#unified-callable-syntax): `signature`, `Interface.method`, an explicit `this`, `=>` lambdas and `alias`, in place of `typedef` and `fn(...) -> ...`. Step 1 is done: the new syntax works next to the old one.
+- [ ] [Unified callable syntax](#unified-callable-syntax): `signature`, `Interface.method`, an explicit `this`, `=>` lambdas and `alias`, in place of `typedef` and `fn(...) -> ...`. Steps 1 to 3 are done: everything uses it, and the old syntax still works.
 - [ ] `async` and `await`, in the [notes](#async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
@@ -207,7 +207,7 @@ alias Fields = map[string]Any;
 - **Order of work:**
   1. Done: parser and type checker, `loki-tp` too, with the old syntax still accepted. `signature` and `alias` are only keywords at the start of a declaration, so they stay usable as names.
   2. Done: names of function types in error messages, `print`, reflection and hot reload.
-  3. Convert about 230 uses by script: `std/`, `examples/`, `bench/`, the Loki code inside `loki/*.odin`, README, `ai.md`, `doc/`, and the grammar and snippets of `tools/vscode-loki/`.
+  3. Done: about 230 uses converted by script: `std/`, `examples/`, `bench/`, the Loki code inside `loki/*.odin`, README, `ai.md`, `doc/`, and the grammar and snippets of `tools/vscode-loki/`.
   4. Remove `fn`, `->` and `typedef`, with an error that shows the new way to write it.
 - **Perhaps later: extension methods,** so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them. Nothing above depends on them.
 

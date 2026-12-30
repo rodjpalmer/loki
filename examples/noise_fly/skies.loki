@@ -17,7 +17,7 @@ void! init() {
     w.shadow_size = 230;
     w.shadow_ahead = 70;
     w.shadow_soft = 0.35;
-    w.ground = fn(float x, float z) -> float { return 6.0; };
+    w.ground = (x, z) => 6.0;
     w.above.murk = 0.42;        // at this speed one has to see something of what comes
     w.above.now.turning = 14;
     w.ready(false);             // lakes want the mirror's picture from the start

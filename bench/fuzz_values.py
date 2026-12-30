@@ -6,7 +6,7 @@ PRELUDE = '''interface Shape { int area(); string tag; }
 struct Small { i32 x; f32 y; }
 struct Wide { i32 a; float b; u8[4] c; Small s; }
 struct Mix { string s; int n; int[] xs; Small p; }
-class Node { int v; string s; Node next; int[] xs; Mix m; Any any; fn(int) -> int f; int twice() { return v * 2; } Node me() { return this; } }
+class Node { int v; string s; Node next; int[] xs; Mix m; Any any; int(int) f; int twice() { return v * 2; } Node me() { return this; } }
 class Box { string tag; int w; int area() { return w * w; } }
 class Tri { string tag; Mix m; int area() { return m.n + m.xs.len; } }
 struct Dot { string tag; int area() { return tag.len; } }
@@ -23,16 +23,16 @@ string! word(int n) { int v = try check(n, "w"); if (v > 100) return error(.NotF
 
 VALUE = {'int', 'float', 'bool', 'string', 'Small', 'Wide', 'Mix', 'int[]', 'string[]', 'Small[]', 'Mix[]', 'map[string]int', 'Color', 'float[3]', 'string[2]'}
 TYPES = ['int', 'int', 'float', 'bool', 'string', 'string', 'string', 'Small', 'Wide', 'Mix', 'Mix', 'Node', 'Node', 'Shape', 'Any', 'Any',
-         'int[]', 'int[]', 'string[]', 'Small[]', 'Mix[]', 'Node[]', 'Any[]', 'Shape[]', 'map[string]int', 'map[int]Mix', 'fn(int) -> int', 'Color',
+         'int[]', 'int[]', 'string[]', 'Small[]', 'Mix[]', 'Node[]', 'Any[]', 'Shape[]', 'map[string]int', 'map[int]Mix', 'int(int)', 'Color',
          'float[3]', 'string[2]', 'int[][]']
 WORDS = ['""', '"a"', '"bc"', '"héé"', '"long enough text"', '"key"', '"x y"']
 GLOBALS = [('gi', 'int'), ('gs', 'string'), ('gxs', 'int[]'), ('gm', 'Mix'), ('gn', 'Node'), ('ga', 'Any'), ('gmap', 'map[string]int')]
 FIELDS = {'Small': [('x', 'i32'), ('y', 'f32')], 'Wide': [('b', 'float'), ('s', 'Small')],
           'Mix': [('s', 'string'), ('n', 'int'), ('xs', 'int[]'), ('p', 'Small')],
-          'Node': [('v', 'int'), ('s', 'string'), ('next', 'Node'), ('xs', 'int[]'), ('m', 'Mix'), ('any', 'Any'), ('f', 'fn(int) -> int')]}
+          'Node': [('v', 'int'), ('s', 'string'), ('next', 'Node'), ('xs', 'int[]'), ('m', 'Mix'), ('any', 'Any'), ('f', 'int(int)')]}
 WRAP = {t: 'to_' + ''.join(c if c.isalnum() else '_' for c in t) for t in
         ['Shape', 'Any', 'Node', 'int[]', 'string[]', 'Small[]', 'Mix[]', 'Node[]', 'Any[]', 'Shape[]', 'int[][]', 'map[string]int', 'map[int]Mix',
-         'fn(int) -> int', 'float[3]', 'string[2]']}
+         'int(int)', 'float[3]', 'string[2]']}
 PRELUDE += ''.join(f'{t} {f}({t} x) {{ return x; }}\n' for t, f in WRAP.items())
 ELEM = {'int[]': 'int', 'string[]': 'string', 'Small[]': 'Small', 'Mix[]': 'Mix', 'Node[]': 'Node', 'Any[]': 'Any', 'Shape[]': 'Shape', 'int[][]': 'int[]'}
 
@@ -105,7 +105,7 @@ class Values:
             if k < .70: return f"({E('Node')} ?? gn).{r.choice(['twice()', 'me().v', 'me().me().xs.len'])}"
             if k < .78: return f"(check({E('int')}, {E('string')}) catch {E('int')})"
             if k < .84: return f"{E('map[string]int')}[{E('string')}]"
-            if k < .90: return f"({E('fn(int) -> int')} ?? fn(int q) -> int {{ return q; }})({E('int')})"
+            if k < .90: return f"({E('int(int)')} ?? int(int q) => q)({E('int')})"
             if k < .95: return f"int({E('Small')}.x)"
             return f"{E(r.choice(list(ELEM)))}.len"
         if t == 'float':
@@ -142,7 +142,7 @@ class Values:
             if d <= 0: return r.choice(['null', 'gn'])
             if k < .1: return 'null'
             if k < .25: return f"({E('Node')} ?? gn).me()"
-            return f"Node{{{E('int')}, {E('string')}, {E('Node')}, {E('int[]')}, {E('Mix')}, {E('Any')}, {E('fn(int) -> int')}}}"
+            return f"Node{{{E('int')}, {E('string')}, {E('Node')}, {E('int[]')}, {E('Mix')}, {E('Any')}, {E('int(int)')}}}"
         if t == 'Shape':
             if d <= 0: return 'null' if k < .3 else f'Box{{"bx", {r.randint(0, 5)}}}'
             return r.choice([lambda: f"Box{{{E('string')}, {E('int')}}}", lambda: f"Tri{{{E('string')}, {E('Mix')}}}", lambda: f"Dot{{{E('string')}}}"])()
@@ -153,11 +153,11 @@ class Values:
             return "{" + ", ".join(f"{w}: {self.e('int', env, min(d - 1, 1))}" for w in r.sample(WORDS, r.randint(1, 3))) + "}"
         if t == 'map[int]Mix':
             return "{" + ", ".join(f"{i}: {self.e('Mix', env, min(d - 1, 1))}" for i in range(r.randint(1, 3))) + "}"
-        if t == 'fn(int) -> int':
+        if t == 'int(int)':
             if k < .1: return 'null'
             if d > 0 and k < .3: return f"({E('Node')} ?? gn).f"
             q = self.new()
-            return f"fn(int {q}) -> int {{ return {self.e('int', env + [(q, 'int')], min(d - 1, 2))}; }}"
+            return f"int(int {q}) => {self.e('int', env + [(q, 'int')], min(d - 1, 2))}"
         if t == 'float[3]': return f"float[3]{{{E('float')}, {E('float')}, {E('float')}}}"
         if t == 'string[2]': return f"string[2]{{{E('string')}, {E('string')}}}"
         raise ValueError(t)
@@ -165,7 +165,7 @@ class Values:
     def show(self, x, t):
         """An expression that is safe to print: objects can refer to themselves."""
         if t in ('Node', 'Shape', 'Any'): return f"name({x})"
-        if t == 'fn(int) -> int': return f"{x} == null"
+        if t == 'int(int)': return f"{x} == null"
         if t in ('Node[]', 'Any[]', 'Shape[]'): return f"{x}.len"
         return x
 
@@ -211,7 +211,7 @@ class Values:
             elif k < .66:
                 t = r.choice(TYPES)
                 x = self.e(t, env, 1)
-                o.append(f"{p}print({self.show(x if t != 'fn(int) -> int' else f'({x})', t)});")
+                o.append(f"{p}print({self.show(x if t != 'int(int)' else f'({x})', t)});")
             elif k < .76 and d:
                 o += [f"{p}if ({self.e('bool', env, 2)}) {{", *self.block(env, d - 1, ind + 1, ret, loop), p + "}"]
                 if r.random() < .5:

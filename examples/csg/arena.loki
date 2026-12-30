@@ -119,7 +119,7 @@ bool! init() {
     hero = player3d.walker(moves(2), player3d.on_map(level), start, yaw);
     body = g3d.capsule(0.4, 1.8, 20);
     face = g3d.box(0.34, 0.14, 0.2);
-    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float {
+    rig.sight = (a, b) => {
         vec3.Vec3 w = b.sub(a);
         vec3.Vec3 d = w.normalized();
         csg.Hit h = csg.raycast_map(level, a.x, a.y, a.z, d.x, d.y, d.z, w.length());

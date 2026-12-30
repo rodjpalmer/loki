@@ -101,7 +101,7 @@ test "a crowd in turns: nobody on another, and all arrive" {
     procgen.Map m = procgen.rooms(40, 30, 3);
     nav.Ground g = nav.on(m);
     nav.Flow f = g.flow(m.goal);
-    procgen.Spot[] rats = m.scatter("rats", 4, 20, fn(procgen.Spot s) -> bool { return s != m.goal; });
+    procgen.Spot[] rats = m.scatter("rats", 4, 20, s => s != m.goal);
     for (procgen.Spot r : rats) g.enter(r);
     int arrived = 0;
     for (int turn = 0; turn < 300 && arrived < rats.len; turn++) for (int i = 0; i < rats.len; i++) {

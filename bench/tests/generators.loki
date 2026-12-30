@@ -71,7 +71,7 @@ struct Big { int a, b, c; string name; }
 class Node { int n; Node next; }
 enum Mode { Off, On }
 
-Iter<string> keeps(int n, float f, string s, int[] list, map[string]int m, Small small, Big big, Node node, Mode mode, fn(int) -> int twice, f32[4] fixed, rune r, u8 tiny, Any any) {
+Iter<string> keeps(int n, float f, string s, int[] list, map[string]int m, Small small, Big big, Node node, Mode mode, int(int) twice, f32[4] fixed, rune r, u8 tiny, Any any) {
     int[] mine = []; int[] own = list;
     for (int i : 0..3) {
         yield format("{}", i);
@@ -87,7 +87,7 @@ test "variables of every kind survive a yield" {
     Small small = Small{5}; Big big = Big{1, 2, 3, "big"};
     f32[4] fixed = [1.0, 2.0, 3.0, 4.0];
     string[] all = [];
-    for (string s : keeps(1, 0.5, "s", list, {}, small, big, Node{.n = 1}, .On, fn(int x) -> int { return x * 2; }, fixed, 'x', 250, "any")) all.push(s);
+    for (string s : keeps(1, 0.5, "s", list, {}, small, big, Node{.n = 1}, .On, x => x * 2, fixed, 'x', 250, "any")) all.push(s);
     assert(all.len == 5 && all[2] == "2", format("{}", all));
     assert(all[3] == "4 2.0 s!!! 4 3 8 32 big... 7 true 8 5.0 38" || all[3] == "4 2 s!!! 4 3 8 32 big... 7 true 8 5 38", all[3]);
     assert(all[4] == "x any [2, 3, 4]", all[4]);
@@ -242,28 +242,28 @@ class Tree {
 }
 struct Span { int lo, hi; Iter<int> each() { for (int i : lo..hi) yield i; } }
 class Bag<T> { T[] all; Iter<T> each() { for (T x : all) yield x; } }
-Iter<U> mapped<T, U>(Iter<T> it, fn(T) -> U f) { for (T x : it) yield f(x); }
+Iter<U> mapped<T, U>(Iter<T> it, U(T) f) { for (T x : it) yield f(x); }
 Iter<T> first<T>(Iter<T> it, int n) { if (n <= 0) return; for (T x : it) { yield x; n--; if (n == 0) return; } }
 
 test "methods and generic functions" {
     Tree t = Tree{4, Tree{2, Tree{1, null, null}, Tree{3, null, null}}, Tree{5, null, null}};
     assert(text(t.walk()) == "1 2 3 4 5");
     assert(text(Span{2, 5}.each()) == "2 3 4" && text(Bag<string>{["x", "y"]}.each()) == "x y");
-    assert(text(first(mapped(forever(), fn(int x) -> string { return format("<{}>", x * x); }), 4)) == "<0> <1> <4> <9>");
+    assert(text(first(mapped(forever(), x => format("<{}>", x * x)), 4)) == "<0> <1> <4> <9>");
 }
 
 class Maker {
     int base;
-    fn() -> Iter<int> make_it(int[] extra) {
+    Iter<int>() make_it(int[] extra) {
         int k = 100;
-        return fn() -> Iter<int> { for (int x : extra) { yield base + x; auto f = fn(int y) -> int { return y + k + x + base; }; yield f(0); } };
+        return Iter<int>() => { for (int x : extra) { yield base + x; auto f = int(int y) => y + k + x + base; yield f(0); } };
     }
 }
 test "lambdas with captures" {
     auto made = Maker{1000}.make_it([1, 2]);
     assert(text(made()) == "1001 1101 1002 1102" && text(made()) == "1001 1101 1002 1102");
     int[] odd = [];
-    auto squares = fn(int n) -> Iter<int> { for (int i : 0..n) yield i * i; };
+    auto squares = Iter<int>(int n) => { for (int i : 0..n) yield i * i; };
     for (int x : squares(4)) odd.push(x);
     assert(odd.len == 4 && odd[3] == 9);
 }

@@ -13,7 +13,7 @@ int probe() {
     procgen.Map c = procgen.caves(40, 30, 5, procgen.cave() with { fill = 0.47 });
     if (sum(c) != 85842570) return 4;
     if (sum(procgen.mines(40, 30, 5)) != 971665396) return 5;
-    procgen.Spot[] rats = c.scatter("rats", 4, 5, fn(procgen.Spot s) -> bool { return s.away(c.start) > 6; });
+    procgen.Spot[] rats = c.scatter("rats", 4, 5, s => s.away(c.start) > 6);
     for (procgen.Spot s : rats) if (s.away(c.start) <= 6) return 6;
     if (rats.len != 5 || rats[0].away(rats[1]) < 4) return 7;
     return procgen.points(20, 20, 3, 1).len > 15 ? 0 : 8;

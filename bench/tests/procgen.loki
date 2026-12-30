@@ -145,8 +145,8 @@ test "scatter: names, the most, and what fits" {
     assert(format("{}", rats) != format("{}", m.scatter("gold", 5)));
     procgen.Spot[] few = m.scatter("rats", 5, 3);
     assert(few.len == 3 && few[0] == rats[0] && few[2] == rats[2]);
-    for (procgen.Spot s : m.scatter("rats", 3, 100, fn(procgen.Spot s) -> bool { return s.away(m.start) > 12; })) assert(s.away(m.start) > 12);
-    for (procgen.Spot s : m.scatter("torches", 3, 100, fn(procgen.Spot s) -> bool { return m.walls(s.x, s.y) == 1; })) assert(m.walls(s.x, s.y) == 1);
+    for (procgen.Spot s : m.scatter("rats", 3, 100, s => s.away(m.start) > 12)) assert(s.away(m.start) > 12);
+    for (procgen.Spot s : m.scatter("torches", 3, 100, s => m.walls(s.x, s.y) == 1)) assert(m.walls(s.x, s.y) == 1);
     assert(m.scatter("everywhere", 1).len + count(m, procgen.DOOR) == open_cells(m));
     assert(procgen.blank(5, 5).scatter("nothing", 2).len == 0);
 }

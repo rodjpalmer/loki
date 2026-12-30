@@ -829,9 +829,7 @@ class Context {
             this.renderer.begin_frame(this.width, this.height);
             this.root_buf.replay(this.renderer);
 
-            sort(this.frame_windows, fn(WindowState a, WindowState b) -> bool {
-                return a.z < b.z;
-            });
+            sort(this.frame_windows, (a, b) => a.z < b.z);
             for (WindowState w : this.frame_windows) {
                 w.buf.replay(this.renderer);
             }

@@ -2,7 +2,7 @@
 //
 //     import "std:slices";
 //     slices.index_of(names, "Ada")                  // -1 if she isn't there
-//     slices.find(units, fn(Unit u) -> bool { return u.hp <= 0; })
+//     slices.find(units, u => u.hp <= 0)
 //     slices.chunks([1, 2, 3, 4, 5], 2)              // {{1, 2}, {3, 4}, {5}}
 //
 // Filtering, mapping, sorting and grouping are in the language: comprehensions
@@ -16,19 +16,19 @@ int index_of<T>(T[] xs, T x) {
 bool contains<T>(T[] xs, T x) { return index_of(xs, x) >= 0; }
 
 // The index of the first one that f is true for, or -1
-int find<T>(T[] xs, fn(T) -> bool f) {
+int find<T>(T[] xs, bool(T) f) {
     for (int i, T x : xs) if (f(x)) return i;
     return -1;
 }
-bool any<T>(T[] xs, fn(T) -> bool f) { return find(xs, f) >= 0; }
-bool all<T>(T[] xs, fn(T) -> bool f) {
+bool any<T>(T[] xs, bool(T) f) { return find(xs, f) >= 0; }
+bool all<T>(T[] xs, bool(T) f) {
     for (T x : xs) if (!f(x)) return false;
     return true;
 }
 
 // The index of the one with the lowest or highest score; -1 if there are none.
 // Of equals: the first
-int min_by<T>(T[] xs, fn(T) -> float score) {
+int min_by<T>(T[] xs, float(T) score) {
     int best = -1;
     float lowest;
     for (int i, T x : xs) {
@@ -37,7 +37,7 @@ int min_by<T>(T[] xs, fn(T) -> float score) {
     }
     return best;
 }
-int max_by<T>(T[] xs, fn(T) -> float score) { return min_by(xs, fn(T x) -> float { return -score(x); }); }
+int max_by<T>(T[] xs, float(T) score) { return min_by(xs, x => -score(x)); }
 
 // The same values in one slice
 bool equal<T>(T[] a, T[] b) {

@@ -39,8 +39,8 @@ import "io";
 
 // For reading JSON without a struct for it: decode(text, null) gives these,
 // and int, float, string, bool or null.
-typedef map[string]Any Object;
-typedef Any[] Array;
+alias Object = map[string]Any;
+alias Array = Any[];
 
 extern string encode(Any v);                   // on one line
 extern string encode_pretty(Any v);            // indented, for people
@@ -69,8 +69,8 @@ PACK_MODULE :: `
 // MessagePack, as other languages read and write it.
 import "io";
 
-typedef map[string]Any Object;
-typedef Any[] Array;
+alias Object = map[string]Any;
+alias Array = Any[];
 
 int max_size = 268435456;    // read() refuses anything longer
 

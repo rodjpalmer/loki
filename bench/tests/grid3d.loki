@@ -9,7 +9,7 @@ import "std:3d/shooter3d";
 
 grid3d.Grid made(int seed) {
     procgen.Map m = seed % 2 == 0 ? procgen.rooms(40, 30, seed) : procgen.caves(40, 30, seed);
-    for (procgen.Spot s : m.scatter("posts", 5, 12, fn(procgen.Spot s) -> bool { return m.walls(s.x, s.y) == 0; })) m.set(s.x, s.y, 'I');
+    for (procgen.Spot s : m.scatter("posts", 5, 12, s => m.walls(s.x, s.y) == 0)) m.set(s.x, s.y, 'I');
     grid3d.Grid g = grid3d.on(m);
     for (procgen.Room r : m.places) g.rise(r, 4);
     return g;

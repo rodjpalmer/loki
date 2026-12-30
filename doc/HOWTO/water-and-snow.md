@@ -107,7 +107,7 @@ void float_on(water.Surface sea, g3d.Mesh boat, g3d.Material paint, float x, flo
 
 `g3d.splash(x, z, clock, size)` makes rings that spread from a place. Call it once when something falls in, and a few times a second for whoever wades. The last eight are seen. The time has to be the one that you draw the water with.
 
-A swimmer of [`std:3d/player3d`](movement.md) asks for the water in `World.water`: `world.water = fn(vec3.Vec3 p) -> float { return lake.height(p.x, p.z, clock); };`
+A swimmer of [`std:3d/player3d`](movement.md) asks for the water in `World.water`: `world.water = p => lake.height(p.x, p.z, clock);`
 
 ## What It Reflects
 

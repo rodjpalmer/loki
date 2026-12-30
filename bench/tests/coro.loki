@@ -69,9 +69,9 @@ test "cancelling runs the defers, from the inside out" {
 }
 
 class Door { bool open; }
-coro.Script opens(Door d) { yield coro.until(fn() -> bool { return d.open; }); say("in"); }
+coro.Script opens(Door d) { yield coro.until(() => d.open); say("in"); }
 coro.Script gives_up(Door d) {
-    coro.Until u = coro.until(fn() -> bool { return d.open; }, 1);
+    coro.Until u = coro.until(() => d.open, 1);
     yield u;
     say(u.timed_out ? "too late" : "in time");
     say(format("{:.2f}", now - coro.delta()));
@@ -115,7 +115,7 @@ test "all, and any" {
     assert(heard() == "+x -x" && g.len() == 0);
 }
 
-coro.Script glides() { yield coro.over(1, fn(float t) {}); say(format("{:.2f}", now - coro.delta())); }
+coro.Script glides() { yield coro.over(1, t => {}); say(format("{:.2f}", now - coro.delta())); }
 test "over a time" {
     coro.Group g = coro.group();
     now = 0;
@@ -123,7 +123,7 @@ test "over a time" {
     pass(g, 1.2, 0.4);
     assert(heard() == "1.00");
     coro.Group h = coro.group();
-    h.start(coro.over(0.5, fn(float t) { say(format("{:.1f}", t)); }));
+    h.start(coro.over(0.5, t => say(format("{:.1f}", t))));
     pass(h, 0.8, 0.2);
     assert(heard() == "0.4 0.8 1.0");
 }
@@ -140,14 +140,14 @@ test "delta" {
 coro.Script waits_for(coro.Task t) { yield t; say("after"); }
 test "tasks: waiting for one, pausing, then" {
     coro.Group g = coro.group();
-    coro.Task t = g.start(inner("a")).then(fn() { say("then"); });
+    coro.Task t = g.start(inner("a")).then(() => say("then"));
     g.start(waits_for(t));
     pass(g, 0.5); heard();
     t.paused = true;
     pass(g, 5); assert(heard() == "" && g.len() == 2);
     t.paused = false;
     pass(g, 0.7); assert(heard() == "a -a then after" && g.len() == 0);
-    t = g.start(inner("b")).then(fn() { say("then"); });
+    t = g.start(inner("b")).then(() => say("then"));
     g.step(0.1); t.cancel();
     assert(heard() == "+b -b");
 }
@@ -180,8 +180,8 @@ int! risky(bool bad) { if (bad) return error(.NotFound, "no map"); return 1; }
 TryIter<coro.Wait> loads(bool bad) { defer say("closed"); yield; int n = try risky(bad); yield coro.wait(0.15); say(format("got {}", n)); }
 test "scripts that can fail" {
     coro.Group g = coro.group();
-    g.start(coro.caught(loads(false), fn(Error e) { say(e.message); }));
-    g.start(coro.caught(loads(true), fn(Error e) { say(e.message); }));
+    g.start(coro.caught(loads(false), e => say(e.message)));
+    g.start(coro.caught(loads(true), e => say(e.message)));
     pass(g, 0.5);
     assert(heard() == "closed no map got 1 closed");
 }

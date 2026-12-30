@@ -75,7 +75,7 @@ class Store {
     }
 }
 
-typedef map[string]Any Fields;
+alias Fields = map[string]Any;
 
 // The first one, with what it lacks from the second
 string filled(string text, string other) {

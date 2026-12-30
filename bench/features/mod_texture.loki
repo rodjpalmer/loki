@@ -4,7 +4,7 @@ import "std:shiny";
 int probe() {
     texture.Recipe r = texture.Recipe{ .layers = [
         texture.Layer{ .pattern = .Checker, .across = 2, .colors = [0x000000, 0xFF8000] },
-        texture.Layer{ .pattern = .Custom, .custom = fn(float x, float y) -> float { return y < 0.5 ? 1.0 : 0.0; }, .blend = .Alpha },
+        texture.Layer{ .pattern = .Custom, .custom = (x, y) => y < 0.5 ? 1.0 : 0.0, .blend = .Alpha },
     ] };
     texture.Image t = texture.tile(r, 8);
     if (t.color(1, 1) != 0xFF8000 || t.color(6, 1) != 0 || t.alpha(1, 1) != 255 || t.alpha(1, 6) != 0) return 1;

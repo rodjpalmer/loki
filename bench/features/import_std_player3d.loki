@@ -4,7 +4,7 @@ import "std:3d/player3d";
 int probe() {
     float dt = 1.0 / 60;
     player3d.World sea = player3d.flat(-5);
-    sea.water = fn(vec3.Vec3 p) -> float { return p.x > 50 ? 0.0 : player3d.NOWHERE; };
+    sea.water = p => p.x > 50 ? 0.0 : player3d.NOWHERE;
     player3d.Walker w = player3d.walker(player3d.first_person(), sea, vec3.of(0, -5, 0));
     for (int i = 0; i < 60; i++) w.update(player3d.Walk{.ahead = 1}, dt);
     if (w.pos.z > -4 || w.gait != .Ground) return 1;

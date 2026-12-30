@@ -125,8 +125,8 @@ class Map {
     // Open cells here and there, none closer than `apart` to another, and as many as there is room
     // for, or `most`. `what` is a name of yours: each has dice of its own, so another number of rats
     // doesn't move the gold. `fits` can say no to a cell:
-    //   level.scatter("rats", 6, 20, fn(procgen.Spot s) -> bool { return s.away(level.start) > 8; })
-    Spot[] scatter(string what, float apart, int most = 1000000, fn(Spot) -> bool fits = null) {
+    //   level.scatter("rats", 6, 20, s => s.away(level.start) > 8)
+    Spot[] scatter(string what, float apart, int most = 1000000, bool(Spot) fits = null) {
         int[] from;
         for (int i = 0; i < cells.len; i++) if (cells[i] == FLOOR) from.push(i);
         shuffle(from, dice(seed, what));

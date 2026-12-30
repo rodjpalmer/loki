@@ -401,7 +401,7 @@ void rank() {
 // the ships, first to last
 Ship[] standings() {
     Ship[] r = [s for s in ships];
-    sort(r, fn(Ship a, Ship b) -> bool { return a.place < b.place; });
+    sort(r, (a, b) => a.place < b.place);
     return r;
 }
 

@@ -423,7 +423,7 @@ a.push(4);  a.pop();  a.remove(0);  a.clear();
 int[] mid = a[1:3];           // view sharing a's storage
 for (int x : a) print(x);
 for (int i, int x : a) print(i, x);   // index and element
-sort(a);                              // in place; sort(a, less) takes a fn(T, T) -> bool
+sort(a);                              // in place; sort(a, less) takes a bool(T, T)
 int[] big = [x * 2 for x in a if x > 1];
 ```
 
@@ -607,7 +607,7 @@ One that can fail returns a `TryIter<T>`. It may use `try`, and is looped over w
 coro.Script opening() {
     say("It is dark.");
     yield coro.wait(1.5);
-    yield coro.until(fn() -> bool { return door.open; });
+    yield coro.until(() => door.open);
     yield coro.any([walk_to(door), pressed("skip")]);      // other scripts
 }
 scripts.start(opening());                                  // a coro.Group

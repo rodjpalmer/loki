@@ -61,7 +61,7 @@ void begin() {
     hero = body_at(level.start, 11);
     hero_was = hero.box.center();
     rats = [];
-    for (procgen.Spot s : level.scatter("rats", 3, RATS, fn(procgen.Spot s) -> bool { return scent.distance(s) > 14; })) {
+    for (procgen.Spot s : level.scatter("rats", 3, RATS, s => scent.distance(s) > 14)) {
         physics2d.Body b = body_at(s, 8);
         rats.push(Rat{b, b.box.center()});
     }

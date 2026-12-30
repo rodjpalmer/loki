@@ -59,8 +59,8 @@ test "basic: it walks, stops, falls and bumps, and nothing else" {
     hold(w, player3d.Walk{}, 2);
     assert(w.on_ground);
     // water, ladders and walls are nothing to it
-    w.world.water = fn(vec3.Vec3 p) -> float { return 5; };
-    w.world.ladder = fn(vec3.Vec3 p) -> bool { return true; };
+    w.world.water = p => 5;
+    w.world.ladder = p => true;
     hold(w, ahead(), 0.5);
     assert(w.gait == .Ground && w.depth == 0 && !w.under);
     assert(w.eye().y == w.pos.y + 1.65);
@@ -220,7 +220,7 @@ test "stairs that stand on the game's own land, at any speed" {
     s = csg.union(s, csg.box(4, 1.4, 4) |> csg.translate(10, 0.7, -5));
     player3d.World w = player3d.on_solid(s);
     player3d.Mover solid = w.move;
-    w.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> player3d.Moved {
+    w.move = (p, v, radius, height, dt, step) => {
         player3d.Moved m = solid(p, v, radius, height, dt, step);
         if (m.pos.y <= 0) { m.pos.y = 0; m.vel.y = max(m.vel.y, 0); m.ground = true; if (!m.wall) m.normal = vec3.up(); }
         return m;
@@ -353,7 +353,7 @@ test "third person: the body turns to where it goes, or to what it is locked on"
 test "ladders" {
     for (float speed : [3.2, 0.0]) {
         player3d.Walker w = at(player3d.first_person() with { ladder = speed, climb = 0 }, 0, 0, -8);
-        w.world.ladder = fn(vec3.Vec3 p) -> bool { return p.z < -9 && p.y < 5; };
+        w.world.ladder = p => p.z < -9 && p.y < 5;
         hold(w, ahead(), 1.5);
         assert((w.gait == .Ladder) == (speed > 0) && (w.pos.y > 2) == (speed > 0), format("{}", w.pos.str()));
         if (speed == 0) continue;
@@ -369,7 +369,7 @@ player3d.Walker swimmer(player3d.Walking can, float y = -4) {
     // a pool from the surface at 0 down to -8, with a shore at z < -10
     csg.Solid pool = csg.union_all([csg.box(60, 1, 60) |> csg.translate(0, -8.5, 0), csg.box(60, 10, 10) |> csg.translate(0, -4.8, -15)]);
     player3d.World w = player3d.on_solid(pool);
-    w.water = fn(vec3.Vec3 p) -> float { return p.z > -10 ? 0.0 : player3d.NOWHERE; };
+    w.water = p => p.z > -10 ? 0.0 : player3d.NOWHERE;
     return player3d.walker(can, w, vec3.of(0, y, 0));
 }
 
@@ -420,14 +420,14 @@ test "water: diving in, breath, currents, sinking and wading" {
     w = swimmer(can with { breath = 0, buoyancy = 0 });
     hold(w, player3d.Walk{}, 5);
     assert(!had(.Choke) && close(w.pos.y, -4, 0.2), format("{}", w.pos.y));
-    w.world.current = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(2, 0, 0); };
+    w.world.current = p => vec3.of(2, 0, 0);
     float x = w.pos.x;
     hold(w, player3d.Walk{}, 1);
     assert(close(w.pos.x - x, 2, 0.05) && w.vel.x < 0.1, "carried, not faster and faster");
     // up to the chest
     for (float wade : [0.55, 0.0]) {
         w = at(can with { wade = wade });
-        w.world.water = fn(vec3.Vec3 p) -> float { return 1.1; };
+        w.world.water = p => 1.1;
         hold(w, ahead(), 1);
         assert(w.gait == .Ground && (w.speed() < 3.5) == (wade > 0), format("{}", w.speed()));
     }
@@ -541,7 +541,7 @@ test "it stalls, spins, hovers and keeps off the ground" {
     p = player3d.pilot(can with { ceiling = 60 }, player3d.World{}, vec3.of(0, 50, 0));
     fly(p, player3d.Stick{.climb = 1}, 3);
     assert(p.pos.y <= 60.001);
-    p.world.wind = fn(vec3.Vec3 at) -> vec3.Vec3 { return vec3.of(5, 0, 0); };
+    p.world.wind = at => vec3.of(5, 0, 0);
     p.put(vec3.of(0, 50, 0), 0);
     fly(p, player3d.Stick{}, 1);
     assert(close(p.pos.x, 5, 0.1));
@@ -634,7 +634,7 @@ test "turbo, gears, slipstream and rough ground" {
     }
     assert(r.drafting > 0.5 && r.ahead > alone + 3, format("{} {}", alone, r.ahead));
     r.others = [];
-    r.world.rough = fn(vec3.Vec3 p) -> float { return 1; };
+    r.world.rough = p => 1;
     drive(r, gas(), 5);
     assert(close(r.ahead, 55 * 0.45, 0.5), format("{}", r.ahead));
     r.can = can with { rough = 0 };
@@ -643,7 +643,7 @@ test "turbo, gears, slipstream and rough ground" {
 }
 
 test "over a crest it flies, and lands on its springs" {
-    fn(float, float) -> float hill = fn(float x, float z) -> float { return z > -60 ? -z * 0.25 : max(15 + (z + 60) * 1.2, 0); };
+    float(float, float) hill = (x, z) => z > -60 ? -z * 0.25 : max(15 + (z + 60) * 1.2, 0);
     player3d.Racing can = player3d.full_race();
     for (bool on : [true, false]) {
         player3d.Racer r = player3d.racer(on ? can : can with { gravity = 0 }, player3d.on_land(hill), vec3.zero());
@@ -670,7 +670,7 @@ test "a hover ship, steering help and walls" {
     assert(r.yaw < -0.2 && r.lean != 0);
 
     player3d.World world = player3d.flat();
-    world.road = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(1, 0, -1); };
+    world.road = p => vec3.of(1, 0, -1);
     r = player3d.racer(player3d.full_race(), world, vec3.zero());
     drive(r, gas(), 5);
     assert(close(r.yaw, -PI / 4, 0.03), format("{}", r.yaw));

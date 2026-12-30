@@ -88,7 +88,7 @@ struct Layer {
                             // go on and off. Rings run outwards, Conic turns, Plasma flows
     float pulse;            // its glow fades by this much and comes back, 0..1. Only in the maps
 
-    fn(float, float) -> float custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
+    float(float, float) custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
 }
 
 struct Recipe {

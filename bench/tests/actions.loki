@@ -7,10 +7,10 @@ class Hands { map[Key]bool keys; map[int]bool buttons; map[int]float sticks; }
 
 actions.Map with_hands(Hands h) {
     actions.Map m = actions.map_of();
-    m.key = fn(Key k) -> bool { return h.keys.get(k, false); };
-    m.mouse = fn(int b) -> bool { return false; };
-    m.held_button = fn(int p, gamepad.Button b) -> bool { return h.buttons.get(int(b), false); };
-    m.stick_at = fn(int p, gamepad.Axis a) -> float { return h.sticks.get(int(a), 0.0); };
+    m.key = k => h.keys.get(k, false);
+    m.mouse = b => false;
+    m.held_button = (p, b) => h.buttons.get(int(b), false);
+    m.stick_at = (p, a) => h.sticks.get(int(a), 0.0);
     return m;
 }
 bool near(float a, float b) { return abs(a - b) < 0.001; }

@@ -142,7 +142,7 @@ player3d.World build_world() {
     player3d.Mover solid = w.move;
     w.ground = land_at;
     // the things first, and then the land
-    w.move = fn(vec3.Vec3 p, vec3.Vec3 v, float radius, float height, float dt, float step) -> player3d.Moved {
+    w.move = (p, v, radius, height, dt, step) => {
         player3d.Moved m = solid(p, v, radius, height, dt, step);
         float g = land_at(m.pos.x, m.pos.z);
         if (m.pos.y <= g) {
@@ -153,11 +153,11 @@ player3d.World build_world() {
         }
         return m;
     };
-    w.water = fn(vec3.Vec3 p) -> float { return hypot(p.x - LAKE.x, p.z - LAKE.z) < 18 ? WATER : player3d.NOWHERE; };
+    w.water = p => hypot(p.x - LAKE.x, p.z - LAKE.z) < 18 ? WATER : player3d.NOWHERE;
     w.ladder = on_ladder;
-    w.wind = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(2 * sin(clock * 0.3), 0, 1.5); };
-    w.rough = fn(vec3.Vec3 p) -> float { return math.smoothstep(6, 10, off_track(p.x, p.z)); };
-    w.road = fn(vec3.Vec3 p) -> vec3.Vec3 {
+    w.wind = p => vec3.of(2 * sin(clock * 0.3), 0, 1.5);
+    w.rough = p => math.smoothstep(6, 10, off_track(p.x, p.z));
+    w.road = p => {
         float a = atan2(p.z, p.x);
         return on_track(a + 0.03).sub(on_track(a - 0.03)).normalized();
     };
@@ -167,7 +167,7 @@ player3d.World build_world() {
 // Grass with flowers in it, reeds along the lake and ribbons in it. None on the road.
 void plant() {
     cover = groundcover.cover(land_at);
-    groundcover.Field off_road = fn(float x, float z) -> float { return math.smoothstep(7.5, 10, off_track(x, z)); };
+    groundcover.Field off_road = (x, z) => math.smoothstep(7.5, 10, off_track(x, z));
     groundcover.Field meadow = groundcover.both(groundcover.between(land_at, WATER + 0.45, 60), off_road);
     cover.add(groundcover.grass(), groundcover.both(meadow, groundcover.patches(16, 0.95)));
     cover.add(groundcover.flowers(), groundcover.both(meadow, groundcover.patches(9, 0.35, 5)));
@@ -286,7 +286,7 @@ bool! init() {
     rival = player3d.racer(player3d.full_race() with { top = 46, gears = 0 }, world, on_track(0.3), PI);
     racer.walls = true;
 
-    rig.sight = fn(vec3.Vec3 a, vec3.Vec3 b) -> float {
+    rig.sight = (a, b) => {
         vec3.Vec3 way = b.sub(a);
         vec3.Vec3 d = way.normalized();
         csg.Hit h = csg.raycast_solid(things, a.x, a.y, a.z, d.x, d.y, d.z, way.length());

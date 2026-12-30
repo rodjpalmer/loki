@@ -8,7 +8,7 @@ import "std:coro";
 coro.Script opening(Door door) {
     say("It is dark.");
     yield coro.wait(1.5);                                       // seconds
-    yield coro.until(fn() -> bool { return door.open; });
+    yield coro.until(() => door.open);
     yield walk_to(door);                                        // another script, to its end
     say("At last.");
 }
@@ -50,7 +50,7 @@ There is no thread and no clock behind it. Without `step`, nothing happens, so t
 | `yield other();` | for another script |
 | `yield coro.all([a(), b()]);` | for all of them, side by side |
 | `yield coro.any([a(), b()]);` | for the first of them. The others are cancelled |
-| `yield coro.over(2, fn(float t) { dark = t; });` | for two seconds, while `t` goes from 0 to 1 |
+| `yield coro.over(2, t => dark = t);` | for two seconds, while `t` goes from 0 to 1 |
 | `yield;` | until the next step |
 | `yield task;` | for a script that runs already |
 
@@ -85,13 +85,13 @@ Skipping is `any` too. A `defer` puts everything where it belongs, wherever the 
 
 ```c
 coro.Script story() {
-    yield coro.any([opening(), coro.until(fn() -> bool { return skip; })]);
+    yield coro.any([opening(), coro.until(() => skip)]);
     begin();
 }
 coro.Script opening() {
     acting = true;
     defer { acting = false; bars = 0; hero.pos = START; }
-    yield coro.over(0.5, fn(float t) { bars = t; });
+    yield coro.over(0.5, t => bars = t);
     yield say("Mole", "There it is.");
 }
 ```
@@ -108,7 +108,7 @@ coro.Script say(string who, string text) {
     speaker = who; line = text;
     int all = char_count(text);
     yield coro.any([
-        coro.over(all / 38.0, fn(float t) { letters = int(t * all); }),
+        coro.over(all / 38.0, t => letters = int(t * all)),
         coro.until(pressed),
     ]);
     letters = all;
@@ -135,7 +135,7 @@ test "the opening ends" {
 ```c
 coro.Script step_to(vec2.Vec2 to) {
     vec2.Vec2 from = pos;
-    yield coro.over(vec2.distance(from, to) / SPEED, fn(float t) { pos = vec2.lerp(from, to, t); });
+    yield coro.over(vec2.distance(from, to) / SPEED, t => pos = vec2.lerp(from, to, t));
 }
 ```
 
@@ -154,7 +154,7 @@ When a wait ends in the middle of a step, the rest of the step counts for the ne
 ## Starting, Stopping, Pausing
 
 ```c
-coro.Task t = scripts.start(opening()).then(fn() { print("over"); });
+coro.Task t = scripts.start(opening()).then(() => print("over"));
 t.paused = true;                        // this one only
 t.cancel();                             // runs its defers
 if (t.done) ...
@@ -175,7 +175,7 @@ TryIter<coro.Wait> load(fs.Path p) {
     level = try read_level(p);
 }
 
-scripts.start(coro.caught(load(p), fn(Error e) { print(e.message); }));
+scripts.start(coro.caught(load(p), e => print(e.message)));
 ```
 
 ## Your Own Waits

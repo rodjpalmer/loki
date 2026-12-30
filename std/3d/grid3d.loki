@@ -120,9 +120,9 @@ class Grid {
     // --- how it looks ------------------------------------------------------------------------
 
     // Another ceiling over a room; and other materials: numbers of yours, see Piece.skin
-    void rise(procgen.Room r, float high) { each(r, fn(int i) { if (kinds[i] != GATE) tall[i] = high; }); }
-    void paint(procgen.Room r, int skin) { each(r, fn(int i) { skins[i] = skin; }); }
-    void each(procgen.Room r, fn(int) -> void f) {
+    void rise(procgen.Room r, float high) { each(r, i => { if (kinds[i] != GATE) tall[i] = high; }); }
+    void paint(procgen.Room r, int skin) { each(r, i => skins[i] = skin); }
+    void each(procgen.Room r, void(int) f) {
         for (int y = imax(r.y, 0); y < imin(r.y + r.h, h); y++) for (int x = imax(r.x, 0); x < imin(r.x + r.w, w); x++) f(y * w + x);
     }
 

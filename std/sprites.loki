@@ -91,16 +91,16 @@ class Sprite {
 
     Sprite copy() { return Sprite{.w = w, .h = h, .cells = same(cells), .colors = same(colors), .flat = same(flat)}; }
 
-    Sprite flipped() { return remade(w, h, fn(int x, int y) -> int { return at(w - 1 - x, y); }); }       // left and right
-    Sprite upended() { return remade(w, h, fn(int x, int y) -> int { return at(x, h - 1 - y); }); }       // top and bottom
-    Sprite turned()  { return remade(h, w, fn(int x, int y) -> int { return at(y, h - 1 - x); }); }       // a quarter, clockwise
-    Sprite scaled(int by) { return remade(w * by, h * by, fn(int x, int y) -> int { return at(x / by, y / by); }); }
+    Sprite flipped() { return remade(w, h, (x, y) => at(w - 1 - x, y)); }       // left and right
+    Sprite upended() { return remade(w, h, (x, y) => at(x, h - 1 - y)); }       // top and bottom
+    Sprite turned()  { return remade(h, w, (x, y) => at(y, h - 1 - x)); }       // a quarter, clockwise
+    Sprite scaled(int by) { return remade(w * by, h * by, (x, y) => at(x / by, y / by)); }
     // Room around it, or with numbers below 0 less of it
-    Sprite padded(int by) { return remade(w + by * 2, h + by * 2, fn(int x, int y) -> int { return at(x - by, y - by); }); }
+    Sprite padded(int by) { return remade(w + by * 2, h + by * 2, (x, y) => at(x - by, y - by)); }
     // Moved within its size
-    Sprite moved(int dx, int dy) { return remade(w, h, fn(int x, int y) -> int { return at(x - dx, y - dy); }); }
+    Sprite moved(int dx, int dy) { return remade(w, h, (x, y) => at(x - dx, y - dy)); }
 
-    Sprite remade(int nw, int nh, fn(int, int) -> int from) {
+    Sprite remade(int nw, int nh, int(int, int) from) {
         Sprite s = Sprite{.w = nw, .h = nh, .colors = same(colors), .flat = same(flat)};
         for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) s.cells.push(from(x, y));
         return s;
@@ -145,21 +145,21 @@ class Sprite {
     }
 
     // Other colours. These keep the shape:
-    Sprite recolored(fn(int) -> int f) {
+    Sprite recolored(int(int) f) {
         Sprite s = copy();
         for (int i, int c : colors) s.colors[i] = f(c);
         for (int i, int c : flat) s.flat[i] = f(c);
         return s;
     }
-    Sprite swapped(int from, int to) { return recolored(fn(int c) -> int { return c == from ? to : c; }); }
+    Sprite swapped(int from, int to) { return recolored(c => c == from ? to : c); }
     Sprite with_palette(int[] palette) {        // place by place: for sprites from text
         Sprite s = copy();
         for (int i = 0; i < imin(palette.len, s.colors.len); i++) s.colors[i] = palette[i];
         return s;
     }
-    Sprite dyed(float turn) { return recolored(fn(int c) -> int { return hue_turned(c, turn); }); }    // 0.5: the opposite colours
-    Sprite limited(int[] palette) { return recolored(fn(int c) -> int { return nearest(palette, c); }); }
-    Sprite silhouette(int color = 0xffffff) { return recolored(fn(int c) -> int { return color; }); }  // for a flash when it is hit
+    Sprite dyed(float turn) { return recolored(c => hue_turned(c, turn)); }    // 0.5: the opposite colours
+    Sprite limited(int[] palette) { return recolored(c => nearest(palette, c)); }
+    Sprite silhouette(int color = 0xffffff) { return recolored(c => color); }  // for a flash when it is hit
 
     // --- out of it ---
 

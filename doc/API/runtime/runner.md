@@ -68,7 +68,7 @@ For games and other scripts with SDL3:
 
 Running `loki` with no script (or `loki -i script.loki`) starts a stateful, hot-reload-backed REPL with:
 - Auto-printed expressions (including `T!` results), persistent `import`s, variables, `class`es, `struct`s, `enum`s, functions (with redefinition), multiline `{`/`(`/`[`/`` ` `` continuation, and Up/Down command history with cursor editing.
-- Meta-commands: `:help`, `:vars`, `:funcs`, `:types`, `:imports`, `:source`, `:load <file>`, `:dis <fn>`, `:clear`, `:reset`, `:quit`.
+- Meta-commands: `:help`, `:vars`, `:funcs`, `:types`, `:imports`, `:source`, `:load <file>`, `:dis <function>`, `:clear`, `:reset`, `:quit`.
 
 Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](../sys/sys.md):
 

@@ -33,7 +33,7 @@ test "values of every plain kind" {
 test "functions stay in their VM" {
     vm.VM m = try vm.create();
     defer m.close();
-    try m.load("fn() -> int f() { return fn() -> int { return 1; }; }");
+    try m.load("int() f() { return () => 1; }");
     m.call("f", []) catch (e) { assert(e.kind == .Invalid); return; };
     assert(false);
 }

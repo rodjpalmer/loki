@@ -3,7 +3,7 @@
 //     import "std:signal";
 //     class Player { signal.Signal<int> hurt; }
 //     Player player = Player{ .hurt = signal.Signal<int>{} };
-//     int id = player.hurt.connect(fn(int amount) { shake(amount); });
+//     int id = player.hurt.connect(amount => shake(amount));
 //     player.hurt.connect(hud.on_hurt);              // a bound method
 //     player.hurt.emit(5);                           // calls them, in that order
 //     player.hurt.disconnect(id);
@@ -16,7 +16,7 @@ class Listener<T> {
     int id;
     bool once;
     bool gone;
-    fn(T) call;
+    void(T) call;
 }
 
 class Signal<T> {
@@ -24,9 +24,9 @@ class Signal<T> {
     int last_id;
 
     // The number is for disconnect()
-    int connect(fn(T) f) { return _add(f, false); }
+    int connect(void(T) f) { return _add(f, false); }
     // Only for the next time
-    int once(fn(T) f) { return _add(f, true); }
+    int once(void(T) f) { return _add(f, true); }
 
     // False if it was gone already
     bool disconnect(int id) {
@@ -53,7 +53,7 @@ class Signal<T> {
         }
     }
 
-    int _add(fn(T) f, bool once) {
+    int _add(void(T) f, bool once) {
         last_id++;
         // a new slice: emit() may be going through the old one
         Listener<T>[] more = [l for l in listeners];

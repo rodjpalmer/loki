@@ -52,8 +52,8 @@ test "signal" {
     Log log = Log{};
     int[] order;
     int first = s.connect(log.hear);
-    int second = s.connect(fn(int x) { log.got.push(x * 10); });
-    s.once(fn(int x) { log.got.push(-x); });
+    int second = s.connect(x => log.got.push(x * 10));
+    s.once(x => log.got.push(-x));
     s.emit(1);
     s.emit(2);
     assert(slices.equal(log.got, [1, 10, -1, 2, 20]) && s.len() == 2);
@@ -108,9 +108,9 @@ test "queues" {
 
 test "slices" {
     int[] xs = [3, 1, 2, 1];
-    assert(slices.index_of(xs, 1) == 1 && slices.index_of(xs, 9) == -1 && slices.contains(xs, 2) && slices.find(xs, fn(int x) -> bool { return x < 3; }) == 1);
-    assert(slices.any(xs, fn(int x) -> bool { return x > 2; }) && !slices.all(xs, fn(int x) -> bool { return x > 2; }));
-    assert(slices.min_by(xs, fn(int x) -> float { return float(x); }) == 1 && slices.max_by(xs, fn(int x) -> float { return float(x); }) == 0);
+    assert(slices.index_of(xs, 1) == 1 && slices.index_of(xs, 9) == -1 && slices.contains(xs, 2) && slices.find(xs, x => x < 3) == 1);
+    assert(slices.any(xs, x => x > 2) && !slices.all(xs, x => x > 2));
+    assert(slices.min_by(xs, x => float(x)) == 1 && slices.max_by(xs, x => float(x)) == 0);
     assert(slices.equal(slices.reversed(xs), [1, 2, 1, 3]) && slices.equal(slices.inserted(xs, 1, 8), [3, 8, 1, 2, 1]) && slices.equal(slices.inserted(xs, 4, 8), [3, 1, 2, 1, 8]));
     assert(slices.equal(slices.concat(xs, [5]), [3, 1, 2, 1, 5]) && slices.equal(xs, [3, 1, 2, 1]));
     int[][] c = slices.chunks([1, 2, 3, 4, 5], 2);

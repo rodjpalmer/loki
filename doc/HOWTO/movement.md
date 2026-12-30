@@ -93,9 +93,9 @@ float hills(float x, float z) { return sin(x * 0.1) * 3 + cos(z * 0.13) * 2; }
 
 player3d.World island() {
     player3d.World w = player3d.on_land(hills);
-    w.water = fn(vec3.Vec3 p) -> float { return -1; };                              // a sea at -1
-    w.current = fn(vec3.Vec3 p) -> vec3.Vec3 { return vec3.of(0.4, 0, 0); };
-    w.ladder = fn(vec3.Vec3 p) -> bool { return vec3.distance(p, vec3.of(4, p.y, 0)) < 0.6 && p.y < 6; };
+    w.water = p => -1;                              // a sea at -1
+    w.current = p => vec3.of(0.4, 0, 0);
+    w.ladder = p => vec3.distance(p, vec3.of(4, p.y, 0)) < 0.6 && p.y < 6;
     return w;
 }
 ```
@@ -135,7 +135,7 @@ import "std:vec3";
 import "std:3d/camera3d";
 import "std:3d/player3d";
 
-player3d.World sky = player3d.on_land(fn(float x, float z) -> float { return 0; });
+player3d.World sky = player3d.on_land((x, z) => 0);
 player3d.Pilot plane = player3d.pilot(player3d.full_flight(), sky, vec3.of(0, 40, 0));
 
 camera3d.Shot fly(player3d.Stick stick, float dt) {

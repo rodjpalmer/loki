@@ -27,8 +27,8 @@ import "std:weather";
 import "sky";
 import "std:audio/mixer";
 
-typedef fn() -> void Draw;
-typedef fn(float x, float z) -> float Ground;
+signature void Draw();
+signature float Ground(float x, float z);
 
 enum Pass { None, Shadow, Mirror, Picture }
 

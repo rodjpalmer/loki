@@ -151,7 +151,7 @@ is_packed_slice :: #force_inline proc(elem: ^Type) -> bool {
 //   T[]     -> array object;    the value is a view (obj, off, len)
 //   struct  -> struct object, shared by assignment (use clone() to copy)
 //   map     -> map object, shared by assignment (never null)
-//   fn(..)  -> function object: a function plus an optional bound receiver
+//   Ret(..) -> function object: a function plus an optional bound receiver
 //              and captured values (null when unset)
 //   Type    -> points at a type of the program; not refcounted (reflect.odin)
 //   null    -> kind .Nil

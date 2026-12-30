@@ -99,7 +99,7 @@ test "relief lights one side of a bump" {
     assert(middle == 128 && (t.color(9, 9) & 255) > 130 && (t.color(22, 22) & 255) < 126);
 }
 test "a pattern of one's own" {
-    texture.Layer mine = texture.Layer{ .pattern = .Custom, .custom = fn(float x, float y) -> float { return x; } };
+    texture.Layer mine = texture.Layer{ .pattern = .Custom, .custom = (x, y) => x };
     texture.Recipe r = texture.Recipe{ .layers = [texture.Layer{ .colors = [0x102030] }, mine] };
     texture.Image t = texture.tile(r, 4);
     assert(t.color(0, 0) == 0x202020 && t.color(3, 3) == 0xDFDFDF);

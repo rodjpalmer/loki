@@ -1,7 +1,7 @@
 // std:3d/groundcover - grass, rushes, reeds and flowers on the ground, around the camera.
 //
 //     import "std:3d/groundcover";
-//     groundcover.Cover cover = groundcover.cover(land_at);         // fn(float x, float z) -> float
+//     groundcover.Cover cover = groundcover.cover(land_at);         // float(float x, float z)
 //     cover.add(groundcover.grass());
 //     cover.add(groundcover.reeds(), groundcover.between(land_at, -0.8, 0.2));    // along the shore
 //     cover.fill(eye);                                               // once, before the first picture
@@ -19,7 +19,7 @@ import "loki:math";
 import "sdl:g3d";
 import "std:vec3";
 
-typedef fn(float, float) -> float Field;        // of x and z
+signature float Field(float x, float z);
 
 // --- the shapes ---------------------------------------------------------------------------
 
@@ -258,33 +258,33 @@ Plant fibres(int r = 60, int g = 230, int b = 255) {
 
 // Patches of about `metres`, on `amount` of the land.
 Field patches(float metres, float amount = 0.5, int seed = 1) {
-    return fn(float x, float z) -> float {
+    return (x, z) => {
         float n = math.noise2(x / metres, z / metres, seed) * 0.8 + math.noise2(x * 3 / metres, z * 3 / metres, seed + 1) * 0.2;
         return math.smoothstep(-0.15, 0.15, n + (amount - 0.5) * 1.6);
     };
 }
 // Where the land is between two heights, getting thinner over `soft` metres outside of them.
 Field between(Field height, float low, float high, float soft = 0.3) {
-    return fn(float x, float z) -> float {
+    return (x, z) => {
         float y = height(x, z);
         return math.smoothstep(low - soft, low, y) * (1 - math.smoothstep(high, high + soft, y));
     };
 }
 // Not on slopes: `steepest` is metres up on a metre along.
 Field gentle(Field height, float steepest = 0.7) {
-    return fn(float x, float z) -> float {
+    return (x, z) => {
         float dx = height(x + 0.5, z) - height(x - 0.5, z);
         float dz = height(x, z + 0.5) - height(x, z - 0.5);
         return 1 - math.smoothstep(steepest * 0.7, steepest, sqrt(dx * dx + dz * dz));
     };
 }
 Field both(Field a, Field b) {
-    return fn(float x, float z) -> float {
+    return (x, z) => {
         float d = a(x, z);
         return d <= 0 ? 0.0 : d * b(x, z);
     };
 }
-Field except(Field a, Field b) { return fn(float x, float z) -> float { return a(x, z) * (1 - clamp(b(x, z), 0, 1)); }; }
+Field except(Field a, Field b) { return (x, z) => a(x, z) * (1 - clamp(b(x, z), 0, 1)); }
 
 // The places for g3d.copies on one square: at cx, cz squares of `size` metres from 0, 0.
 float[] places(Plant p, Field height, Field density, int cx, int cz, float size, int seed = 1) {
@@ -355,7 +355,7 @@ class Layer {
         }
         float ex = eye.x;
         float ez = eye.z;
-        sort(wanted, fn(Piece a, Piece b) -> bool { return hypot(a.x - ex, a.z - ez) > hypot(b.x - ex, b.z - ez); });
+        sort(wanted, (a, b) => hypot(a.x - ex, a.z - ez) > hypot(b.x - ex, b.z - ez));
     }
     void drop(Piece p) {
         if (p.copies != null) g3d.free_copies(p.copies);

@@ -4,8 +4,8 @@
 //     import "std:iter";
 //     Iter<int> numbers() { int n = 1; while (true) { yield n; n++; } }
 //
-//     auto odd_squares = numbers() |> iter.where(fn(int n) -> bool { return n % 2 == 1; })
-//                                  |> iter.each(fn(int n) -> int { return n * n; });
+//     auto odd_squares = numbers() |> iter.where(n => n % 2 == 1)
+//                                  |> iter.each(n => n * n);
 //     for (int n : odd_squares |> iter.take(5)) print(n);          // 1 9 25 49 81
 //
 // Each of them takes its source over: it goes on where that is, and closes it at the end.
@@ -18,8 +18,8 @@ Iter<int> range(int lo, int hi, int step = 1) {
 }
 
 // Those that fit; what f makes of each.
-Iter<T> where<T>(Iter<T> it, fn(T) -> bool fits) { for (T x : it) if (fits(x)) yield x; }
-Iter<U> each<T, U>(Iter<T> it, fn(T) -> U f) { for (T x : it) yield f(x); }
+Iter<T> where<T>(Iter<T> it, bool(T) fits) { for (T x : it) if (fits(x)) yield x; }
+Iter<U> each<T, U>(Iter<T> it, U(T) f) { for (T x : it) yield f(x); }
 
 // The first n, and not a step more; all but the first n; those before the first that doesn't fit.
 Iter<T> take<T>(Iter<T> it, int n) {
@@ -31,7 +31,7 @@ Iter<T> skip<T>(Iter<T> it, int n) {
     for (int i = 0; i < n; i++) if (!it.next()) return;
     while (it.next()) yield it.value;
 }
-Iter<T> take_while<T>(Iter<T> it, fn(T) -> bool fits) { for (T x : it) { if (!fits(x)) return; yield x; } }
+Iter<T> take_while<T>(Iter<T> it, bool(T) fits) { for (T x : it) { if (!fits(x)) return; yield x; } }
 
 // One after the other; two side by side, as long as both have something.
 Iter<T> chain<T>(Iter<T>[] all) {
@@ -58,4 +58,4 @@ Iter<T[]> chunks<T>(Iter<T> it, int n) {
 // These read it to its end.
 T[] all<T>(Iter<T> it) { return [x for x in it]; }
 int count<T>(Iter<T> it) { int n = 0; for (T x : it) n++; return n; }
-U fold<T, U>(Iter<T> it, U start, fn(U, T) -> U f) { U so_far = start; for (T x : it) so_far = f(so_far, x); return so_far; }
+U fold<T, U>(Iter<T> it, U start, U(U, T) f) { U so_far = start; for (T x : it) so_far = f(so_far, x); return so_far; }
