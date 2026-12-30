@@ -123,7 +123,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 ## Tools
 
 - [ ] `loki -format`: one layout for all scripts, next to `-check` and `-test`. It has to keep comments, which the lexer drops now.
-- [ ] [UI library (`loki:ui`)](#ui-library-lokiui): friction fixes, finished widgets (`textbox`, `dropdown`, windows, nav), overlays, and tool/inspector widgets.
+- [ ] [Shared themes & dual forms](#shared-themes-and-dual-forms): `std:themes` (unified palettes) and `std:forms` (terminal + GUI forms & struct reflection editor).
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
 
@@ -151,6 +151,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] `order` in queries: `nulls first` or `nulls last`.
 - [ ] `.lasm`: whether it can import `.loki` modules, and whether local types are required.
+- [ ] `std:themes` module placement: **Option 1** (pure-data `std/themes.loki` with `to_ui`/`painter_for` adapters, keeping `loki:ui*` as built-in virtual modules) vs **Option 2** (move `loki:ui*` into `std/ui/` so `ui_themes` imports `std:themes` directly). See [notes](#shared-themes-and-dual-forms).
 
 ---
 
@@ -210,26 +211,26 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 - **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
-## UI library (`loki:ui`)
+## Shared themes and dual forms
 
-Remove friction and expand the existing skeleton across [loki/ui/ui.loki](loki/ui/ui.loki), [loki/ui/ui_themes.loki](loki/ui/ui_themes.loki), and [loki/ui/ui_sdl.loki](loki/ui/ui_sdl.loki):
+Unify palettes across `std:tui` and `loki:ui` into `std:themes`, and add `std:forms` for declarative forms/wizards/struct editors that render natively in either a terminal (`std:tui`) or a graphical window (`loki:ui`) depending on context.
 
-- **Friction & boilerplate:**
-  - Composable `Painter` overrides so customizing a few widgets doesn't require forwarding all 19 methods (pairs naturally with `Interface.method` callable fields).
-  - Slimmer app/frame setup helper (combining `Renderer2D`/`GpuRenderer`, `Context`, `HostSync`, and event wiring).
-  - First-class `std:font` support in `ui_sdl` so zero-asset UIs don't need `.ttf` files or fall back to raw 8×8 text.
-  - Multi-button mouse support (right-click, middle-click) in `feed_mouse_button` / `Context`.
-  - Global UI scale factor (`ctx.scale`) for HiDPI displays.
-- **Finish existing skeletons:**
-  - `textbox`: text selection (`Shift+Left/Right`, mouse drag-select, real `Ctrl+A`/`C`/`X` on selection) and horizontal scrolling for long text.
-  - `dropdown`: keyboard navigation (`Up`/`Down`/`Return`), scrolling for long option lists, and eliminate the 1-frame selection lag.
-  - Windows: edge resizing (not just the 16×16 corner grip), close button (`open` state), horizontal scrollbars, and optional auto-fit height.
-  - Keyboard & gamepad navigation: add keyboard support to `header`, `tabs`, `dropdown`, and scrollable panels, plus gamepad D-pad/stick navigation.
-  - `color_picker`: HSV square/wheel + hex input in addition to RGBA sliders.
-  - 3D diegetic interaction: demonstrate raycast-to-UV clicking on the 3D monitor via `CanvasRenderer.feed_uv` in `examples/ui/ui_3d_demo.loki`.
-- **New containers & widgets:**
-  - Layouts: upgrade `hbox`/`vbox` with auto-sized & flex-weighted children + alignment, add a **Grid** layout, and add a full **Table** layout (`begin_table` / headers / column dividers / sorting / row selection / virtual scrolling).
-  - Overlays: modal dialogs (`begin_modal`), right-click context menus (`begin_popup`), timed toast notifications, and delayed/multi-line tooltips.
-  - App/tool chrome: menu bar (`begin_menubar` / `menu` / `menu_item`), resizable splitters (`hsplit` / `vsplit`), status bar helpers.
-  - Data & inspector widgets: wrapped text (`text_wrapped`), multiline `textarea`, numeric drag/stepper (`drag_float`, `drag_int`, `vec2`/`vec3`), selectable **List**, and collapsible **Tree** nodes.
-  - Custom draw & rich content: `Rect r = ctx.canvas(h)` (interactive custom draw slot for waveforms, minimaps, graphs, editors), a **Markdown renderer widget** (`ctx.markdown(md)` built on `loki:markdown.parse` for headings, wrapped text, lists, code blocks, quotes, tables, and clickable links), and an **Interactive ANSI Terminal widget** (`ctx.terminal(...)` with full ANSI SGR/color/scrollback + line input that works with `loki:term` / `std:tui`).
+#### `std:themes` (unified color palettes)
+
+- **Decision needed (Option 1 vs Option 2):** In-memory virtual modules (`loki:ui`, `loki:ui_themes`) cannot import disk `std:*` modules:
+  - **Option 1 (zero breaking changes):** Put pure-data `themes.Palette` + all ~32 modern & retro palettes in `std/themes.loki`, with `themes.to_ui(p)` / `themes.painter_for(p)` / `themes.to_tui(p)` adapters. `std:tui`, `std:forms`, games (`std:scene`, `std:font`), and `loki:ui` apps all import `std:themes` while `import "loki:ui"` stays unchanged.
+  - **Option 2 (single `std/` home):** Move `loki:ui*` out of `loki/ui/` into `std/ui/` so `ui_themes` imports `std:themes` directly (requires updating `import "loki:ui"` imports).
+- **Clean separation of concerns:**
+  - `std:themes`: colors & era metadata only (`bg`, `panel`, `surface`, `fg`, `muted`, `border`, `title_bg`, `title_fg`, `accent`, `accent_fg`, `highlight`, `success`, `warning`, `danger`, plus `rounded`/`shadow`/`double_border` hints), searchable via `by_name`, `all`, `modern`, `retro`.
+  - `loki:ui_themes`: graphical `Painter` draw engines (`Modern`, `MacClassic`, `Win31`, `Motif`, `Apple2`, `Amiga`, `TurboVision`, `Minimal`).
+  - `std:tui`: terminal ANSI widgets consuming `themes.Palette`.
+
+#### `std:forms` (dual terminal / GUI forms)
+
+- **Shared control subset** (1-to-1 native mapping between `std:tui` and `loki:ui`):
+  - Sections/groups (`tui.box`/`rule` ↔ `begin_panel`/`header`), pages/tabs (`step bar` ↔ `ctx.tabs`)
+  - Inputs: `text`, `multiline`, `integer`/`float` range, `toggle`/`checkbox`, `choice`/enum picker, `table`/list picker
+  - Display & overlays: `markdown` (`markdown.to_ansi` ↔ `ctx.markdown`), `badge`/`progress`, `confirm`/alert modal, inline per-field validation errors.
+- **Two APIs + auto backend detection (`.Auto`, `.Tui`, `.Gui`):**
+  - **Fluent builder:** `forms.form("Title").theme("gruvbox").text(...).integer(...).toggle(...).choice(...).run()`.
+  - **Struct reflection:** `ServerConfig cfg = try forms.edit(ServerConfig{});` using `type_of(T)` + `@rename`, `@range`, `@skip` tags to generate fields, validate ranges, and return the populated struct.
