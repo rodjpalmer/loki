@@ -1,0 +1,33 @@
+// Errors & defer: fallible T! calls mixing ok and error paths with LIFO defer cleanup.
+class Counter {
+    int cleanups;
+}
+
+int! checked_div(int a, int b, Counter c) {
+    defer { c.cleanups++; }
+    if (b == 0) return error(.Invalid, "div by zero");
+    if (b < 0) return error(.Invalid, "negative");
+    return a / b;
+}
+
+int! outer_step(int x, Counter c) {
+    defer { c.cleanups++; }
+    int v = try checked_div(x * 7 + 13, (x % 7) - 1, c);
+    return v + 1;
+}
+
+int run_errors(int rounds) {
+    Counter c = Counter{};
+    int total = 0;
+    int errs = 0;
+    for (int i = 0; i < rounds; i++) {
+        int v = outer_step(i, c) catch (e) {
+            errs += e.message.len;
+            continue;
+        };
+        total += v;
+    }
+    return total + errs + c.cleanups;
+}
+
+void main() { print(run_errors(400000)); }

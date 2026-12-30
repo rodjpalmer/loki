@@ -1,0 +1,35 @@
+// Objects and GC: creating/destroying many class instances, chains, and cycles.
+class Node {
+    int val;
+    Node next;
+    Node prev;
+}
+
+int churn_objects(int rounds) {
+    int total = 0;
+    for (int r = 0; r < rounds; r++) {
+        Node head = null;
+        for (int i = 0; i < 40; i++) {
+            Node n = Node{.val = r + i, .next = head};
+            if (head != null) head.prev = n;
+            head = n;
+        }
+        Node cur = head;
+        while (cur != null) {
+            total += cur.val;
+            cur = cur.next;
+        }
+        // Create a small reference cycle every 25 rounds and drop it.
+        if (r % 25 == 0) {
+            Node a = Node{.val = r};
+            Node b = Node{.val = r + 1, .next = a};
+            a.next = b;
+        }
+        if (r % 100 == 0) {
+            collect();
+        }
+    }
+    return total;
+}
+
+void main() { print(churn_objects(25000)); }

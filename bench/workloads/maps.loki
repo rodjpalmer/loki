@@ -1,0 +1,33 @@
+// Maps: string and int hash maps with insert, update, has/get, iterate, remove.
+int work_maps(int rounds) {
+    int checksum = 0;
+    string[] keys = make(string[], 64);
+    for (int i = 0; i < 64; i++) keys[i] = "k" + string(i);
+
+    for (int r = 0; r < rounds; r++) {
+        map[string]int sm = {};
+        map[int]int im = {};
+        for (int i = 0; i < 64; i++) {
+            sm[keys[i]] = i + r;
+            im[i * 3 + 1] = i ^ r;
+        }
+        for (int i = 0; i < 64; i++) {
+            if (sm.has(keys[i])) {
+                sm[keys[i]] = sm[keys[i]] + 1;
+            }
+            checksum += im.get(i * 3 + 1, 0);
+            checksum += im.get(i * 3 + 2, -1);
+        }
+        for (string k, int v : sm) {
+            checksum += k.len + v;
+        }
+        for (int i = 0; i < 32; i++) {
+            sm.remove(keys[i * 2]);
+            im.remove((i * 2) * 3 + 1);
+        }
+        checksum += sm.len + im.len;
+    }
+    return checksum;
+}
+
+void main() { print(work_maps(2000)); }

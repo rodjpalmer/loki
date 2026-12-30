@@ -1,0 +1,49 @@
+// Callables: `Interface.method` receiver fields, `this` free functions, and `signature`.
+signature int Combine(int a, int b);
+
+interface Agent {
+    int step(int tick);
+}
+
+class Walker {
+    int pos;
+    int speed;
+    Agent.step step;
+}
+
+int walk_step(Walker this, int tick) {
+    pos += speed + (tick & 3);
+    return pos;
+}
+
+int run_step(Walker this, int tick) {
+    pos += speed * 2 - (tick & 1);
+    return pos;
+}
+
+int reduce_all(Walker[] list, int tick, Combine f) {
+    int s = 0;
+    for (Walker w : list) {
+        s = f(s, w.step(tick));
+    }
+    return s;
+}
+
+int work_callables(int rounds) {
+    Walker[] agents = [];
+    for (int i = 0; i < 40; i++) {
+        Walker w = Walker{.pos = i, .speed = (i % 5) + 1};
+        if (i % 3 == 0) w.step = walk_step;
+        else if (i % 3 == 1) w.step = run_step;
+        else w.step = (this, tick) => { pos += (speed ^ (tick & 7)); return pos; };
+        agents.push(w);
+    }
+    int total = 0;
+    Combine add = (a, b) => a + b;
+    for (int r = 0; r < rounds; r++) {
+        total += reduce_all(agents, r, add);
+    }
+    return total;
+}
+
+void main() { print(work_callables(18000)); }

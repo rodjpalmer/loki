@@ -1,0 +1,45 @@
+// Value structs & packed slices: direct field writes and `with` copy-updates.
+struct Body {
+    float x, y, z;
+    float vx, vy, vz;
+}
+
+int step_bodies(int count, int steps) {
+    Body[] bodies = make(Body[], count);
+    for (int i = 0; i < count; i++) {
+        bodies[i] = Body{
+            .x = float(i) * 0.5,
+            .y = float(i % 17) * 0.25,
+            .z = float(i % 13) * 0.1,
+            .vx = 0.01 * float((i % 7) + 1),
+            .vy = -0.02 * float((i % 5) + 1),
+            .vz = 0.015 * float((i % 3) + 1),
+        };
+    }
+    float dt = 0.016;
+    for (int s = 0; s < steps; s++) {
+        for (int i = 0; i < count; i++) {
+            Body b = bodies[i];
+            if ((i + s) % 2 == 0) {
+                b = b with {
+                    x = b.x + b.vx * dt,
+                    y = b.y + b.vy * dt,
+                    z = b.z + b.vz * dt,
+                };
+            } else {
+                b.x += b.vx * dt;
+                b.y += b.vy * dt;
+                b.z += b.vz * dt;
+            }
+            if (b.y < -10.0) b.vy = -b.vy;
+            bodies[i] = b;
+        }
+    }
+    float sum = 0.0;
+    for (int i = 0; i < count; i++) {
+        sum += bodies[i].x + bodies[i].y + bodies[i].z;
+    }
+    return int(sum * 100.0);
+}
+
+void main() { print(step_bodies(200, 3000)); }

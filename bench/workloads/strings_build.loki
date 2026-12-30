@@ -1,0 +1,24 @@
+// Strings: concatenation (+=), format, strings.join, substr, str_find, upper/lower.
+import "std:strings";
+
+int build_strings(int rounds) {
+    int checksum = 0;
+    for (int r = 0; r < rounds; r++) {
+        string buf = "";
+        string[] parts = [];
+        for (int i = 0; i < 60; i++) {
+            string chunk = format("item-{:03d}:val={}", i, (r * 31 + i * 7) % 997);
+            buf += chunk + ";";
+            parts.push(chunk);
+        }
+        string joined = strings.join(parts, "|");
+        string up = upper(buf);
+        string lo = lower(up);
+        int idx = str_find(lo, "item-042");
+        string piece = idx >= 0 ? substr(joined, idx, 12) : "";
+        checksum += buf.len + joined.len + idx + piece.len;
+    }
+    return checksum;
+}
+
+void main() { print(build_strings(800)); }

@@ -1,0 +1,43 @@
+// Interfaces & type checks: duck-typed dispatch mixing struct and class, plus `switch`.
+interface Shape {
+    float area();
+}
+
+struct Circle {
+    float r;
+    float area() { return 3.14159265 * r * r; }
+}
+
+struct Box {
+    float w, h;
+    float area() { return w * h; }
+}
+
+class Tri {
+    float b, h;
+    float area() { return 0.5 * b * h; }
+}
+
+int run_interfaces(int rounds) {
+    Shape[] shapes = [];
+    for (int i = 0; i < 60; i++) {
+        int m = i % 3;
+        if (m == 0) shapes.push(Circle{.r = float((i % 9) + 1)});
+        else if (m == 1) shapes.push(Box{.w = float((i % 7) + 1), .h = float((i % 5) + 2)});
+        else shapes.push(Tri{.b = float((i % 11) + 1), .h = float((i % 6) + 2)});
+    }
+    float total = 0.0;
+    for (int r = 0; r < rounds; r++) {
+        for (Shape s : shapes) {
+            total += s.area();
+            switch (s) {
+                case Circle c: total += c.r * 0.1;
+                case Box b:    total += b.w * 0.05;
+                case Tri t:    total += t.b * 0.02;
+            }
+        }
+    }
+    return int(total);
+}
+
+void main() { print(run_interfaces(15000)); }

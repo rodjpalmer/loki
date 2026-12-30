@@ -1,0 +1,23 @@
+// Slices: push, pop, remove, sub-slice views, make, and list comprehensions.
+int work_slices(int rounds) {
+    int checksum = 0;
+    for (int r = 0; r < rounds; r++) {
+        int[] xs = make(int[], 0);
+        for (int i = 0; i < 120; i++) {
+            xs.push((i * 13 + r * 7) % 101);
+        }
+        int[] mid = xs[20:100];
+        int[] filtered = [x * 2 for x in mid if x % 3 != 0];
+        if (filtered.len > 10) {
+            int last = filtered.pop();
+            checksum += last;
+            filtered.remove(5);
+        }
+        int s = 0;
+        for (int x : filtered) s += x;
+        checksum += s + filtered.len;
+    }
+    return checksum;
+}
+
+void main() { print(work_slices(6000)); }

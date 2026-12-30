@@ -1,5 +1,5 @@
 """Times every workload with the JIT, with the interpreter, as a .fenrir
-bundle, compiled by loki-tp and in Python, checks that all give the same result,
+bundle and compiled by loki-tp, checks that all give the same result,
 and writes latest.md. See README.md.
 
     uv run --python 3.15 --no-project bench/run.py [--rounds N] [--no-write] [name ...]
@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORK = HERE / "workloads"
 # The slow modes take a second or more, and their ratios are large: a few rounds do
-SLOW_ROUNDS = {"interp": 3, "python": 2}
+SLOW_ROUNDS = {"interp": 3}
 
 
 def default_cli():
@@ -25,20 +25,19 @@ def default_cli():
 COLUMNS = """
 ## What the columns are
 
-Every column runs the same `bench/workloads/<name>.loki`, except Python.
+Every column runs the same `bench/workloads/<name>.loki`.
 
 | Column | What runs | How it is run |
 |---|---|---|
 | JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki -jit fib.loki` (`-jit` is the default) |
 | Bundle ms | The script in a `.fenrir` file, locked in the bastion. The same VM and JIT, so about the same time as JIT | `loki -bundle fib.loki`, then `loki fib.fenrir` |
 | loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
-| Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
-| Python ms | The same work written in Python, as a yardstick | `python fib.py` |
+| Interp ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
 
 - **The time** is that of the whole process, in milliseconds, less that of an empty program run the same way (see Startup). Building the executables and bundles isn't counted. The JIT's compiling is, as it happens on every run.
-- **JIT vs ...** is that column's time divided by the JIT's: above 1x the JIT is faster, below 1x slower.
+- **... prev** is the previous run's time from `latest.md`, with the change: `(~)` within noise, negative is faster, positive is slower, `-` if new.
 - **Noise ms** is how far apart the fastest runs were. Smaller differences than that mean nothing.
-- **-** means that it can't run the workload, or that the time is too close to the noise for a ratio.
+- **-** means that mode can't run the workload, or there was no previous run.
 """
 
 
@@ -115,7 +114,7 @@ def commit():
 
 def measure(cli, bundler, transpiler, name, rounds):
     """One run of each per round, in turn, so that a busy spell hits them all."""
-    script, twin = WORK / f"{name}.loki", WORK / f"{name}.py"
+    script = WORK / f"{name}.loki"
     modes = {
         "jit": ([cli, "-jit", script], [cli, "-jit", WORK / "empty.loki"]),
         "interp": ([cli, "-no-jit", script], [cli, "-no-jit", WORK / "empty.loki"]),
@@ -128,8 +127,6 @@ def measure(cli, bundler, transpiler, name, rounds):
             modes["tp"] = ([exe], [transpiler.empty])
         else:
             why["tp"] = no
-    if twin.exists():
-        modes["python"] = ([sys.executable, twin], [sys.executable, WORK / "empty.py"])
     full = {m: [] for m in modes}
     empty = {m: [] for m in modes}
     # Untimed: the first start of a new executable can take a second, as Windows scans it
@@ -150,7 +147,7 @@ def measure(cli, bundler, transpiler, name, rounds):
                 sys.exit(f"bench: {name} gives a different result each time in {m}")
     if len(set(printed.values())) != 1:
         sys.exit(f"bench: {name} gives different results: {printed}")
-    net = {m: min(full[m]) - min(empty[m]) for m in modes}
+    net = {m: max(0.0, min(full[m]) - min(empty[m])) for m in modes}
     # How closely the fastest quarter of the runs agree. If they do, the best one is
     # the real time, however slow the others were. A time not well above this means nothing.
     spread = lambda ts: sorted(ts)[len(ts) // 4] - min(ts)
@@ -158,35 +155,132 @@ def measure(cli, bundler, transpiler, name, rounds):
     return net, noise, {m: min(empty[m]) for m in modes}, why
 
 
-def run_all(cli, bundler, transpiler, names, rounds):
+def load_previous(path):
+    """Parses the previous latest.md (both old and new formats) for prev columns."""
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    date, loki = "", ""
+    workloads, startup = {}, {}
+    lines = text.splitlines()
+
+    for line in lines:
+        if line.startswith("- Date: "):
+            date = line[8:].strip()
+        elif line.startswith("- Loki: "):
+            loki = line[8:].strip()
+
+    def parse_num(s):
+        s = s.strip()
+        if not s or s == "-":
+            return None
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    # Parse main workload table by header name so both old and new formats work
+    header_map = {
+        "JIT ms": "jit",
+        "Bundle ms": "bundle",
+        "loki-tp ms": "tp",
+        "Interp ms": "interp",
+        "Interpreter ms": "interp",
+    }
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("| Workload |"):
+            hdr = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+            col_idx = {header_map[h]: idx for idx, h in enumerate(hdr) if h in header_map}
+            i += 2  # skip separator row
+            while i < len(lines) and lines[i].startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if cells:
+                    name = cells[0]
+                    workloads[name] = {
+                        m: parse_num(cells[idx]) if idx < len(cells) else None
+                        for m, idx in col_idx.items()
+                    }
+                i += 1
+            break
+        i += 1
+
+    label_map = {
+        "`loki -jit`": "jit",
+        "`loki -no-jit`": "interp",
+        "`.fenrir` bundle": "bundle",
+        "`loki-tp`": "tp",
+    }
+    in_startup = False
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == "## Startup":
+            in_startup = True
+        elif in_startup and lines[i].startswith("| Mode |"):
+            i += 2  # skip separator row
+            while i < len(lines) and lines[i].startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if len(cells) >= 2 and cells[0] in label_map:
+                    v = parse_num(cells[1])
+                    if v is not None:
+                        startup[label_map[cells[0]]] = v
+                i += 1
+            break
+        i += 1
+
+    if not workloads:
+        return None
+    return {"date": date, "loki": loki, "workloads": workloads, "startup": startup}
+
+
+def fmt_prev(cur, old, noise_val, is_interp=False):
+    if old is None:
+        return "-"
+    old_s = f"{old:.0f}" if is_interp else f"{old:.1f}"
+    if cur is None:
+        return old_s
+    diff = cur - old
+    tol = max(2.0 * noise_val, 2.0)
+    if abs(diff) <= tol:
+        return f"{old_s} (~)"
+    if old > 5.0:
+        pct = (diff / old) * 100.0
+        return f"{old_s} ({pct:+.0f}%)"
+    return f"{old_s} ({diff:+.1f})"
+
+
+def run_all(cli, bundler, transpiler, names, rounds, prev=None):
     """Measures the workloads, printing as it goes, and returns the tables as markdown."""
-    rows = ["| Workload | JIT ms | Bundle ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs loki-tp | JIT vs Python | Noise ms |",
-            "|---|" + "--:|" * 9]
+    rows = [
+        "| Workload | JIT ms | JIT prev | Bundle ms | Bundle prev | loki-tp ms | loki-tp prev | Interp ms | Interp prev | Noise ms |",
+        "|---|" + "--:|" * 9,
+    ]
     print("\n".join(rows))
     labels = {"jit": "`loki -jit`", "interp": "`loki -no-jit`", "bundle": "`.fenrir` bundle",
-              "tp": "`loki-tp`", "python": "Python"}
-    shaky, notes, startup = [], [], {}
+              "tp": "`loki-tp`"}
+    notes, startup = [], {}
     for name in names:
         net, noise, empty, why = measure(cli, bundler, transpiler, name, rounds)
         for m, t in empty.items():
             startup[m] = min(t, startup.get(m, t))
         for m, reason in why.items():
             notes.append(f"`{name}` has no time for {labels[m]}, which rejects it: {reason}")
-        clear = lambda m: net[m] > 5 * noise[m] and net[m] > 5
-        if not all(clear(m) for m in ("jit", "tp") if m in net):
-            shaky.append(name)
+        pw = prev["workloads"].get(name, {}) if prev else {}
         ms = lambda m: "-" if m not in net else f"{net[m]:.1f}" if m in ("jit", "bundle", "tp") else f"{net[m]:.0f}"
-        times = lambda m: f"{net[m] / net['jit']:.1f}x" if m in net and clear("jit") and clear(m) else "-"
-        rows.append(f"| {name} | " + " | ".join(ms(m) for m in ("jit", "bundle", "tp", "interp", "python")) +
-                    f" | {times('interp')} | {times('tp')} | {times('python')} | {max(noise[m] for m in noise if m not in SLOW_ROUNDS):.1f} |")
+        cells = []
+        for m in ("jit", "bundle", "tp", "interp"):
+            cells.append(ms(m))
+            cells.append(fmt_prev(net.get(m), pw.get(m), noise.get(m, 0.0), m == "interp"))
+        noise_ms = max(noise[m] for m in noise if m not in SLOW_ROUNDS)
+        rows.append(f"| {name} | " + " | ".join(cells) + f" | {noise_ms:.1f} |")
         print(rows[-1], flush=True)
-    if shaky:
-        notes.append("Too close to the noise to give every ratio: " + ", ".join(shaky) +
-                     ". Make the workload bigger, or run again on a quieter machine.")
     tail = [""] + [n + "\n" for n in notes]
     tail += ["## Startup", "", "The empty program: starting the process, loading and exiting. Already subtracted above.", "",
-             "| Mode | ms |", "|---|--:|"]
-    tail += [f"| {labels[m]} | {startup[m]:.1f} |" for m in labels if m in startup]
+             "| Mode | ms | prev |", "|---|--:|--:|"]
+    for m in labels:
+        if m in startup:
+            ps = prev["startup"].get(m) if prev else None
+            tail.append(f"| {labels[m]} | {startup[m]:.1f} | {fmt_prev(startup[m], ps, 0.75, False)} |")
     print("\n".join(tail))
     return "\n".join(rows + tail) + "\n"
 
@@ -203,6 +297,7 @@ def main():
         ap.error("--rounds must be at least 4, or the noise can't be judged")
     cli = (args.cli or default_cli()).resolve()
     names = args.names or sorted(p.stem for p in WORK.glob("*.loki") if p.stem != "empty")
+    prev = load_previous(HERE / "latest.md")
 
     loki_tp = args.loki_tp or default_tool("loki-tp")
     if not loki_tp:
@@ -210,21 +305,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix="loki-bench-", ignore_cleanup_errors=True) as tmp:
         bundler = Bundler(cli, Path(tmp))
         transpiler = Transpiler(loki_tp.resolve(), Path(tmp)) if loki_tp else None
-        report = run_all(cli, bundler, transpiler, names, args.rounds)
+        report = run_all(cli, bundler, transpiler, names, args.rounds, prev=prev)
     if args.names or args.no_write:
         return
+    prev_line = f"- Previous: {prev['loki']} ({prev['date']})\n" if prev else ""
     (HERE / "latest.md").write_text(f"""# Latest results
 
 Written by `bench/run.py`; don't edit. How it is measured: [README.md](README.md). What each column is: [below](#what-the-columns-are).
 
 - Date: {datetime.date.today()}
 - Loki: {commit()}
-- Python: {platform.python_version()}
-- CPU: {cpu_name()}
+{prev_line}- CPU: {cpu_name()}
 - OS: {platform.system()} {platform.release()}
-- Rounds: {args.rounds} (interpreter: {min(args.rounds, SLOW_ROUNDS['interp'])}, Python: {min(args.rounds, SLOW_ROUNDS['python'])})
+- Rounds: {args.rounds} (interpreter: {min(args.rounds, SLOW_ROUNDS['interp'])})
 
-Times are the best round, without process startup. "Nx" means the JIT is N times as fast, so below 1x it is slower. All modes gave the same results.
+Times are the best round, without process startup. Each `prev` column shows the previous run's time and change (`~` within noise, negative is faster, positive is slower). All modes gave the same results.
 
 """ + report + COLUMNS, encoding="utf-8", newline="\n")
     print("wrote bench/latest.md")

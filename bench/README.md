@@ -15,7 +15,7 @@ Options after the command go to its script, such as `bench speed fib mandel`. Th
 
 ## Benchmarks
 
-`speed` compares Loki's JIT, its interpreter, [`.fenrir` bundles](../doc/API/runtime/fenrir.md), executables from [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+`speed` compares Loki's JIT, its interpreter, [`.fenrir` bundles](../doc/API/runtime/fenrir.md), and executables from [`loki-tp`](../doc/API/runtime/loki_tp.md) on the same workloads. Each run compares every mode against the previous `latest.md` in its `<Mode> prev` column (including for subset and `--no-write` runs). The last results are in [latest.md](latest.md).
 
 The scripts can also be run themselves:
 
@@ -25,7 +25,7 @@ uv run --python 3.15 --no-project bench/run.py fib mandel  # just these; writes 
 uv run --python 3.15 --no-project bench/fuzz.py            # 30 s of JIT against interpreter on random programs
 ```
 
-The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path` and `--loki-tp path` measure another build, for example an older one; without a `loki-tp`, its columns are left out (it also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter and Python are slow and run 3 and 2 times).
+The scripts need only Python's standard library. `--cli path` and `--loki-tp path` measure another build, for example an older one; without a `loki-tp`, its columns are left out (it also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter is slow and runs 3 times).
 
 ## Modes
 
@@ -35,7 +35,6 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 | Interpreter | `loki -no-jit` |
 | Bundle | a `.fenrir` from `loki -bundle`, run by the `loki` being measured and locked in the bastion. It uses the JIT, so it should match the JIT column |
 | loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
-| Python | the `.py` twin |
 
 ## Method
 
@@ -44,23 +43,35 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 - **Best of N:** other programs can only make a run slower, so the fastest run is the closest to the truth.
 - **In turn:** each round runs every mode once (the slow ones only in some rounds), so a busy spell on the machine affects them all. Nothing runs in parallel.
 - **Same answer:** all modes must give the same result, or the run stops.
-- **Noise:** "Noise" is how far apart the fastest quarter of the runs are, for the empty program or the workload, whichever is worse; the table shows it for the worst mode, without the slow ones. When those agree, the best run is the real time, however much a busy machine slowed the rest. A time that isn't at least 5 times the noise of its own mode, and at least 5 ms, gets no ratio: make the workload bigger.
+- **Noise:** "Noise" is how far apart the fastest quarter of the runs are, for the empty program or the workload, whichever is worse; the table shows it for the worst mode, without the slow ones. When those agree, the best run is the real time, however much a busy machine slowed the rest. Changes within twice the noise (or 2 ms) are marked `(~)` in the `prev` columns.
 
 Close other programs and use an `-o:speed` build (what the build scripts make). Ratios are more stable than times, and only compare times from the same machine.
 
 ## Workloads
 
-| | |
+| Workload | Measures |
 |---|---|
 | `fib` | recursion: calls between functions |
 | `loops` | nested loops with integer arithmetic |
 | `primes` | integer remainder and early exits |
 | `mandel` | float arithmetic |
-| `crossing` | an interpreted loop calling a small native function: the cost of crossing over. `loki-tp` has nothing to cross, as it compiles both |
+| `crossing` | an interpreted loop calling a small native function: the cost of getting into native code and back (`loki-tp` compiles both) |
+| `strings_build` | building text from many strings: `+=`, `format`, `strings.join`, `substr`, `str_find`, `upper`/`lower` |
+| `objects_churn` | creating and dropping many `class` objects, linked chains, reference cycles and `collect()` |
+| `structs_pod` | value `struct`s, direct field writes, `with` copy-updates, and packed `struct[]` slices |
+| `slices` | dynamic slices: `push`, `pop`, `remove`, sub-slice views, `make`, and list comprehensions |
+| `maps` | `map[string]int` and `map[int]int`: insert, update, `has`/`get`, iteration, and `remove` |
+| `sort_lambdas` | `sort` with custom `=>` comparators on `int[]` and `struct[]`, plus capturing closures |
+| `interfaces` | duck-typed `interface` dispatch mixing `struct` and `class`, plus type-`switch` |
+| `callables` | `Interface.method` receiver fields, `this` free functions, receiver lambdas, and `signature` dispatch |
+| `generators` | chained `yield` / `Iter<T>` producer, filter, and map stages |
+| `queries` | `from ... \|> where \|> derive \|> group ... aggregate \|> order \|> take \|> select` pipelines |
+| `errors_defer` | fallible `T!` functions mixing success and caught `error(...)` paths with LIFO `defer` cleanup |
+| `json_serde` | `loki:json` encoding and decoding of nested structs and slices |
 
-These show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)), and with `loki` a script that mostly handles strings, arrays or objects runs at interpreter speed. `loki-tp` compiles those too.
+The first five (`fib`, `loops`, `primes`, `mandel`, `crossing`) show the JIT at its best: only functions that just compute with numbers are compiled (see [JIT](../doc/JIT.md)). The remaining twelve cover general language features (strings, objects/GC, structs, slices, maps, sorting/lambdas, interfaces, callables, generators, queries, errors/defer, and JSON), where `loki` runs at interpreter speed and `loki-tp` compiles the whole program to native code.
 
-To add one, put `name.loki` in `workloads/`, with a `main()` written exactly as `void main() { print(X); }`, and a `name.py` that does the same work the same way (leave it out if there is no fair equivalent). It is picked up by itself. Aim for at least 30 ms with the JIT, and check with `loki -dis:function bench/workloads/name.loki` that the functions you mean to measure are compiled. Python's integers don't overflow and its `//` and `%` round down rather than towards zero, so keep results in 64 bits and operands of `/` and `%` positive.
+To add one, put `name.loki` in `workloads/`, with a `main()` written as `void main() { print(X); }` printing a deterministic data-dependent checksum so LLVM can't optimize the work away. It is picked up by itself. Aim for at least 30 ms with `loki -jit` (and enough work that `loki-tp` clears the noise floor), and check numeric workloads with `loki -dis:function bench/workloads/name.loki` to confirm the hot functions are compiled.
 
 ## Fuzzing
 

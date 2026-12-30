@@ -1,0 +1,30 @@
+// Generators: chained `yield` / `Iter<T>` producer, filter, and map stages.
+Iter<int> count_up(int n, int seed) {
+    for (int i = 0; i < n; i++) {
+        yield (i * 17 + seed) % 1000;
+    }
+}
+
+Iter<int> only_even(Iter<int> src) {
+    for (int x : src) {
+        if ((x & 1) == 0) yield x;
+    }
+}
+
+Iter<int> doubled(Iter<int> src) {
+    for (int x : src) {
+        yield x * 2 + 1;
+    }
+}
+
+int run_generators(int rounds) {
+    int total = 0;
+    for (int r = 0; r < rounds; r++) {
+        for (int v : doubled(only_even(count_up(120, r * 13)))) {
+            total += v;
+        }
+    }
+    return total;
+}
+
+void main() { print(run_generators(3000)); }

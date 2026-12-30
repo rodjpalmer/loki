@@ -1,0 +1,39 @@
+// JSON serialization & deserialization: nested structs and slices via loki:json.
+import "loki:json";
+
+struct Entry {
+    string label;
+    int score;
+    float weight;
+}
+
+struct Payload {
+    string name;
+    int version;
+    bool active;
+    Entry[] entries;
+}
+
+int run_json(int rounds) {
+    Payload src = Payload{
+        .name = "bench-payload",
+        .version = 3,
+        .active = true,
+        .entries = [
+            Entry{.label = "alpha", .score = 100, .weight = 1.5},
+            Entry{.label = "beta",  .score = 250, .weight = 2.25},
+            Entry{.label = "gamma", .score = 420, .weight = 0.75},
+            Entry{.label = "delta", .score = 80,  .weight = 3.0},
+        ],
+    };
+    int checksum = 0;
+    for (int r = 0; r < rounds; r++) {
+        src.version = r;
+        string encoded = json.encode(src);
+        Payload decoded = Payload(json.decode(encoded, type_of(Payload)) catch src);
+        checksum += encoded.len + decoded.version + decoded.entries[1].score;
+    }
+    return checksum;
+}
+
+void main() { print(run_json(4000)); }
