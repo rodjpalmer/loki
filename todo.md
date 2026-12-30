@@ -21,8 +21,7 @@ Size: S is a session, M a few, L many.
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
 | | [Network](#network): `https` servers that we can't reach, connections that stay open | S to M | |
-| **Some day** | [Animals](#real-places-and-animals): `std:fauna`, bodies from a few plans | L | |
-| | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
+| **Some day** | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
 The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
 
@@ -366,15 +365,13 @@ Real places as game worlds that work offline, from open data. Done: `std:geo`, `
 
 Every source has its credit and its hosts, and a bundle asks for those hosts in `meta.toml`.
 
-#### Procedural CSG animals (`std:fauna`)
+#### Procedural organic animals (`std:fauna` + `loki:sdf` + `std:shiny`)
 
-A thing of its own: it needs no map data, only [`std:rig`](#stdrig).
+Done (`loki/sdf/`, `std/shiny.loki`, `std/rig.loki`, `std/fauna.loki`, `g3d.update_mesh`, `bench/tests/sdf.loki`, `bench/tests/fauna.loki`, `examples/3d/fauna/fauna.loki`, `examples/3d/rig/rig.loki`):
 
-- **CSG body-plan generator (`std:fauna` over `loki:csg`):**
-  - Approximate real animals from taxonomic traits (size, proportions, limb count, neck/tail/ear/horn/beak/wing/fin flags, coat/plumage palette and markings via `std:shiny` or vertex gradients) using a small set of parametric biological body plans: **quadruped** (mammal), **biped / avian** (bird), **aquatic** (fish/marine), **sprawling** (reptile/amphibian), and **arthropod** (insect/spider).
-  - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
-- **Ecological spawning & wildlife behaviours:**
-  - Seed spawn tables from the region's `species` and the habitat in `cover`, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
+- **`loki:sdf`:** zero-SDL 3D Signed Distance Fields (`sphere`, `ellipsoid`, `box`, tapered `capsule`, `cylinder`, `torus`, `plane`, `mirror_x`, `smooth_union`/`subtract`/`intersect`, `onion`, `paint_grad`), Surface Nets meshing with Newton projection, 4-tap analytic normals, baked 3-tap AO, triplanar UVs, and native 4-bone LBS (`bind_skin` + `deform`).
+- **Organic `std:shiny` normal-map recipes:** `fur`, `feathers`, `fish_scales`, `reptile_skin`, and `chitin` wired via `fauna.surface_recipe(...)` and `textures.maps(...)`.
+- **`std:fauna`:** 5 biological body plans (`Quadruped`, `Avian`, `Aquatic`, `Sprawling`, `Arthropod`), 17 presets, LOD 0–2, seamless SDF bodies smoothly skinned to `std:rig` skeletons, habitat/taxonomy mapping, and `Agent` behaviours (`Graze`, `Wander`, `Flock`, `Swim`, `Perch`, `Flee`).
 
 ## Forms
 

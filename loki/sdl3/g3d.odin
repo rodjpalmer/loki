@@ -179,6 +179,7 @@ extern Mesh  torus(float radius, float tube, int segments, int sides = 12);     
 extern Mesh  capsule(float radius, float height, int segments);                  // height with the round ends
 extern Mesh  mesh(float[] vertices, int[] indices);      // 12 floats a vertex:
                                                           //   x y z  nx ny nz  u v  r g b a (0..1)
+extern void  update_mesh(Mesh m, float[] vertices);      // replaces vertex buffer in place (same vertex count)
 extern Mesh!  load_obj(string path);                     // Wavefront .obj
 extern Mesh!  load_gltf_mesh(string path);               // glTF 2.0 (.gltf/.glb), flattened to one Mesh
 extern Model! load_gltf(string path, bool maps = false); // glTF 2.0 (.gltf/.glb), preserving parts, materials & textures;
@@ -418,11 +419,12 @@ Sky_UBO :: struct {
 
 @(private)
 Mesh_Data :: struct {
-	vbuf, ibuf: int, // gpu.buffers ids
-	indices:    u32,
-	used:       bool,
-	reach, top: f32, // how far its vertices are from the origin, and the height of the highest
-	middle:     Vec3,
+	vbuf, ibuf:   int, // gpu.buffers ids
+	indices:      u32,
+	vertex_count: u32,
+	used:         bool,
+	reach, top:   f32, // how far its vertices are from the origin, and the height of the highest
+	middle:       Vec3,
 }
 
 // All that one draw call needs. See-through ones may wait for g3d.sorted().
@@ -578,6 +580,24 @@ register_g3d :: proc(vm: ^loki.VM) {
 		}
 		return mesh_handle(vm, b)
 	})
+	bind_main(vm, "g3d.update_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		id := handle_id(a[0])
+		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
+			loki.vm_raise(vm, "g3d.update_mesh: invalid or freed mesh")
+			return {}
+		}
+		m := &g3d.meshes[id - 1]
+		verts := floats_of(a[1])
+		want := int(m.vertex_count) * FLOATS_PER_VERTEX
+		if len(verts) != want {
+			loki.vm_raise(vm, "g3d.update_mesh: expected %d floats (%d vertices), got %d", want, m.vertex_count, len(verts))
+			return {}
+		}
+		draw_held()
+		update_buffer(&gpu.buffers[m.vbuf - 1], raw_data(verts), u32(len(verts) * 4))
+		return {}
+	})
 	bind_main(vm, "g3d.load_obj", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		data := load_file(vm, a[0])
 		if data == nil do return load_failed(vm, a[0])
@@ -585,6 +605,24 @@ register_g3d :: proc(vm: ^loki.VM) {
 		b, ok := parse_obj(string(data))
 		if !ok do return loki.vm_fail(vm, .Invalid, "%s: not a usable .obj model", loki.as_string(a[0]))
 		return mesh_handle(vm, b)
+	})
+	bind_main(vm, "g3d.update_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if no_gpu(vm) do return {}
+		id := handle_id(a[0])
+		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
+			loki.vm_raise(vm, "g3d.update_mesh: invalid or freed mesh")
+			return {}
+		}
+		m := &g3d.meshes[id - 1]
+		verts := floats_of(a[1])
+		want := int(m.vertex_count) * FLOATS_PER_VERTEX
+		if len(verts) != want {
+			loki.vm_raise(vm, "g3d.update_mesh: expected %d floats (%d vertices), got %d", want, m.vertex_count, len(verts))
+			return {}
+		}
+		draw_held()
+		update_buffer(&gpu.buffers[m.vbuf - 1], raw_data(verts), u32(len(verts) * 4))
+		return {}
 	})
 	register_gltf(vm)
 	bind_main(vm, "g3d.free_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -2132,7 +2170,7 @@ mesh_handle :: proc(vm: ^loki.VM, b: Builder) -> loki.Value {
 
 @(private)
 add_mesh :: proc(b: Builder) -> int {
-	m := Mesh_Data{used = true, indices = u32(len(b.idx))}
+	m := Mesh_Data{used = true, indices = u32(len(b.idx)), vertex_count = u32(len(b.verts) / FLOATS_PER_VERTEX)}
 	low, high := Vec3(1e30), Vec3(-1e30)
 	for i := 0; i < len(b.verts); i += FLOATS_PER_VERTEX {
 		at := Vec3{b.verts[i], b.verts[i + 1], b.verts[i + 2]}

@@ -1,0 +1,1411 @@
+// std:fauna - procedural 3D animals & wildlife sculpted with loki:sdf (smooth
+// blending, carved cavities, baked SDF AO, triplanar UVs) and bound with native
+// 4-bone Linear Blend Skinning onto std:rig skeletons, paired with std:shiny
+// organic normal-map recipes (fur, feathers, fish scales, reptile skin, chitin).
+//
+// Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
+// Draw skinned parts via g3d.update_mesh(mesh, a.deform_part(i)) + g3d.draw(),
+// and rigid accent parts (eyes, antlers, wings) via g3d.draw_matrix().
+
+import "loki:csg";
+import "loki:sdf";
+import "loki:math";
+import "loki:texture";
+import "std:shiny";
+import "std:vec3";
+import "std:rig";
+
+// ---------------------------------------------------------------------------
+// Public enums, colors, meshes, specs
+// ---------------------------------------------------------------------------
+
+enum BodyPlan { Quadruped, Avian, Aquatic, Sprawling, Arthropod }
+enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico }
+enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn }
+enum EarStyle { None, Pointed, Rounded, Long, Floppy }
+enum Behavior { Graze, Wander, Flock, Swim, Perch, Flee }
+enum Habitat { Forest, Grassland, Water, Wetland, Mountain, Desert, Urban, Sky }
+enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin }
+
+struct Color {
+    float r, g, b;
+}
+
+Color rgb(int r, int g, int b) {
+    return Color{
+        clamp(float(r) / 255.0, 0.0, 1.0),
+        clamp(float(g) / 255.0, 0.0, 1.0),
+        clamp(float(b) / 255.0, 0.0, 1.0)
+    };
+}
+
+int cbyte(float x) {
+    return int(clamp(x * 255.0, 0.0, 255.0));
+}
+
+Color color_lerp(Color a, Color b, float t) {
+    float k = clamp(t, 0.0, 1.0);
+    return Color{
+        a.r + (b.r - a.r) * k,
+        a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k
+    };
+}
+
+Color tint_color(Color c, float factor) {
+    return Color{
+        clamp(c.r * factor, 0.0, 1.0),
+        clamp(c.g * factor, 0.0, 1.0),
+        clamp(c.b * factor, 0.0, 1.0)
+    };
+}
+
+// Matching std:shiny normal-map recipe (use with textures.maps + g3d.mapped(null, maps.normal)).
+texture.Recipe surface_recipe(SurfaceKind kind, int seed = 0) {
+    switch (kind) {
+        case SurfaceKind.Fur:         return shiny.fur(seed);
+        case SurfaceKind.Feathers:    return shiny.feathers(seed);
+        case SurfaceKind.FishScales:  return shiny.fish_scales(seed);
+        case SurfaceKind.ReptileSkin: return shiny.reptile_skin(seed);
+        case SurfaceKind.Chitin:      return shiny.chitin(seed);
+    }
+    return shiny.fur(seed);
+}
+
+class MeshData {
+    float[] vertices; // 12 floats/vertex: x y z nx ny nz u v r g b a
+    int[] indices;    // CCW outward triangles
+    int vertex_count;
+    int triangle_count;
+}
+
+class Part {
+    string name;
+    int bone;        // owner bone (for rigid parts)
+    bool skinned;    // true: deform via Animal.deform_part(i) + draw at identity
+    sdf.Skin skin;   // non-null when skinned == true
+    bool use_surface; // true: apply SurfaceKind normal map; false: smooth glossy accent (eyes, antlers)
+    MeshData mesh;
+    float specular;
+    float shininess;
+}
+
+class Spec {
+    string name;
+    BodyPlan plan;
+    SurfaceKind surface;
+    int seed;
+    int lod; // 0 = high, 1 = medium, 2 = low
+
+    // Proportions (metres)
+    float length;
+    float height;
+    float width;
+    float neck_len;
+    float head_size;
+    float snout_len;
+    float tail_len;
+    float tail_radius;
+    float leg_thickness;
+    float wingspan;
+
+    // Anatomical traits
+    EarStyle ears;
+    HornStyle horns;
+    bool hooked_beak;
+    bool hooves;
+    bool dorsal_fin;
+    bool scutes;
+    bool mandibles;
+    bool elytra;
+    int leg_pairs;
+    int spine_segments;
+
+    // Palette & surface
+    Color primary;
+    Color secondary;
+    Color belly;
+    Color accent;
+    Color eye_color;
+    Pattern pattern;
+    float specular;
+    float shininess;
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers (SDF resolution, rigid accents, vertex patterns)
+// ---------------------------------------------------------------------------
+
+int sdf_res_for_lod(int lod, int hi, int med, int lo) {
+    if (lod <= 0) return hi;
+    if (lod == 1) return med;
+    return lo;
+}
+
+int radial_for_lod(int lod, int hi, int med, int lo) {
+    if (lod <= 0) return hi;
+    if (lod == 1) return med;
+    return lo;
+}
+
+MeshData from_sdf_mesh(sdf.MeshData sm) {
+    return MeshData{
+        .vertices = sm.vertices,
+        .indices = sm.indices,
+        .vertex_count = sm.vertex_count,
+        .triangle_count = sm.triangle_count
+    };
+}
+
+// Applies optional procedural striped / spotted / banded / calico markings on top
+// of SDF-baked counter-shading and ambient occlusion (preserving AO luminance).
+void apply_pattern_overlay(MeshData m, Spec spec) {
+    if (spec.pattern == Pattern.Solid || spec.pattern == Pattern.Dorsal) return;
+    int n = m.vertex_count;
+    for (int i = 0; i < n; i += 1) {
+        int o = i * 12;
+        float x = m.vertices[o];
+        float y = m.vertices[o + 1];
+        float z = m.vertices[o + 2];
+        float ny = m.vertices[o + 4];
+        float r = m.vertices[o + 8];
+        float g = m.vertices[o + 9];
+        float b = m.vertices[o + 10];
+
+        float top_w = clamp(ny * 0.5 + 0.5, 0.0, 1.0);
+        float mix_w = 0.0;
+        Color target = spec.secondary;
+
+        switch (spec.pattern) {
+            case Pattern.Striped:
+                float st = sin(z * 11.0 + sin(y * 7.0) * 0.9);
+                mix_w = clamp((st - 0.35) * 2.5, 0.0, 1.0) * top_w * 0.72;
+            case Pattern.Spotted:
+                float cell = math.noise3(x * 10.0, y * 10.0, z * 10.0, spec.seed + 17);
+                mix_w = clamp((cell - 0.28) * 3.5, 0.0, 1.0) * top_w * 0.78;
+            case Pattern.Banded:
+                float bd = sin(z * 10.0);
+                mix_w = clamp((bd + 0.05) * 2.2, 0.0, 1.0) * 0.65;
+            case Pattern.Calico:
+                float p1 = math.noise3(x * 4.2, y * 4.2, z * 4.2, spec.seed + 3);
+                float p2 = math.noise3(x * 5.0, y * 5.0, z * 5.0, spec.seed + 31);
+                if (p1 > 0.25) {
+                    mix_w = 0.80;
+                    target = spec.secondary;
+                } else if (p2 > 0.32) {
+                    mix_w = 0.75;
+                    target = spec.belly;
+                }
+            case Pattern.Solid:
+                mix_w = 0.0;
+            case Pattern.Dorsal:
+                mix_w = 0.0;
+        }
+
+        if (mix_w > 0.01) {
+            // Preserve baked AO brightness relative to primary luminance.
+            float p_lum = max(0.08, spec.primary.r * 0.3 + spec.primary.g * 0.59 + spec.primary.b * 0.11);
+            float v_lum = r * 0.3 + g * 0.59 + b * 0.11;
+            float ao_est = clamp(v_lum / p_lum, 0.35, 1.15);
+            m.vertices[o + 8] = clamp(lerp(r, target.r * ao_est, mix_w), 0.0, 1.0);
+            m.vertices[o + 9] = clamp(lerp(g, target.g * ao_est, mix_w), 0.0, 1.0);
+            m.vertices[o + 10] = clamp(lerp(b, target.b * ao_est, mix_w), 0.0, 1.0);
+        }
+    }
+}
+
+class MeshBuilder {
+    float[] verts;
+    int[] inds;
+    int vcount;
+
+    int vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, Color c) {
+        vec3.Vec3 nn = n.length2() < 1e-10 ? vec3.of(0, 1, 0) : n.normalized();
+        int idx = vcount;
+        verts.push(p.x); verts.push(p.y); verts.push(p.z);
+        verts.push(nn.x); verts.push(nn.y); verts.push(nn.z);
+        verts.push(u); verts.push(v);
+        verts.push(clamp(c.r, 0.0, 1.0));
+        verts.push(clamp(c.g, 0.0, 1.0));
+        verts.push(clamp(c.b, 0.0, 1.0));
+        verts.push(1.0);
+        vcount += 1;
+        return idx;
+    }
+
+    void tri(int a, int b, int c) { inds.push(a); inds.push(b); inds.push(c); }
+    void quad(int a, int b, int c, int d) { inds.push(a); inds.push(b); inds.push(c); inds.push(a); inds.push(c); inds.push(d); }
+
+    MeshData build() {
+        return MeshData{.vertices = verts, .indices = inds, .vertex_count = vcount, .triangle_count = inds.len / 3};
+    }
+
+    void add_ellipsoid(vec3.Vec3 center, float rx, float ry, float rz, int segs, int rings, Color col) {
+        int s = segs > 4 ? segs : 4;
+        int rg = rings > 3 ? rings : 3;
+        int base = vcount;
+        for (int iy = 0; iy <= rg; iy += 1) {
+            float v = float(iy) / float(rg);
+            float phi = v * PI;
+            float sp = sin(phi);
+            float cp = cos(phi);
+            for (int ix = 0; ix <= s; ix += 1) {
+                float u = float(ix) / float(s);
+                float th = u * TAU;
+                float nx = cos(th) * sp;
+                float ny = cp;
+                float nz = sin(th) * sp;
+                vec3.Vec3 p = vec3.of(center.x + nx * rx, center.y + ny * ry, center.z + nz * rz);
+                vec3.Vec3 n = vec3.of(nx / max(rx, 1e-5), ny / max(ry, 1e-5), nz / max(rz, 1e-5)).normalized();
+                vert(p, n, u, v, col);
+            }
+        }
+        int row = s + 1;
+        for (int iy = 0; iy < rg; iy += 1) {
+            for (int ix = 0; ix < s; ix += 1) {
+                int a = base + iy * row + ix;
+                int b = a + 1;
+                int c = a + row;
+                int d = c + 1;
+                if (iy > 0) tri(a, b, c);
+                if (iy < rg - 1) tri(b, d, c);
+            }
+        }
+    }
+
+    void add_wing_airfoil(float span, float root_chord, float tip_chord, float thickness, float sweep, float camber, float side, int segs, Spec spec) {
+        int nx = segs > 2 ? segs : 2;
+        int nc = 6;
+        int base = vcount;
+        for (int ix = 0; ix <= nx; ix += 1) {
+            float u = float(ix) / float(nx);
+            float x = side * span * u;
+            float chord = lerp(root_chord, tip_chord, u * u * 0.55 + u * 0.45);
+            float th = thickness * lerp(1.0, 0.30, u);
+            float le_z = -chord * 0.32 + sweep * u;
+            float y_off = camber * sin(u * PI) * 0.25;
+            for (int ic = 0; ic <= nc; ic += 1) {
+                float t = float(ic) / float(nc);
+                float ang = t * TAU;
+                float ct = (cos(ang) + 1.0) * 0.5;
+                float st = sin(ang);
+                float py = st * th * (0.35 + 0.65 * sqrt(clamp(1.0 - (ct - 0.3) * (ct - 0.3), 0.0, 1.0)));
+                float z = le_z + (1.0 - ct) * chord;
+                float y = y_off + py + sin((1.0 - ct) * PI) * camber * 0.5;
+                vec3.Vec3 p = vec3.of(x, y, z);
+                vec3.Vec3 norm = vec3.of(0, st >= 0.0 ? 1.0 : -1.0, (ct - 0.5) * -0.35).normalized();
+                Color c = color_lerp(spec.primary, spec.secondary, clamp(u * 0.72 + (1.0 - ct) * 0.4, 0.0, 1.0));
+                if (st < -0.2) c = color_lerp(c, spec.belly, 0.5);
+                vert(p, norm, u * 1.6, t * 1.2, c);
+            }
+        }
+        int stride = nc + 1;
+        for (int ix = 0; ix < nx; ix += 1) {
+            for (int ic = 0; ic < nc; ic += 1) {
+                int a = base + ix * stride + ic;
+                int b = a + 1;
+                int c = a + stride;
+                int d = c + 1;
+                if (side >= 0.0) quad(a, b, d, c);
+                else quad(a, c, d, b);
+            }
+        }
+        int tip_row = base + nx * stride;
+        int ci = vert(vec3.of(side * span, camber * 0.02, sweep + tip_chord * 0.15), vec3.of(side, 0, 0), 1.6, 0.5, spec.secondary);
+        for (int ic = 0; ic < nc; ic += 1) {
+            if (side >= 0.0) tri(ci, tip_row + ic, tip_row + ic + 1);
+            else tri(ci, tip_row + ic + 1, tip_row + ic);
+        }
+    }
+
+    void add_fin_blade(vec3.Vec3 base_p, vec3.Vec3 dir, vec3.Vec3 normal_hint, float length, float width, float thickness, Color c_base, Color c_tip) {
+        vec3.Vec3 d = dir.normalized();
+        vec3.Vec3 n = normal_hint.reject(d);
+        if (n.length2() < 1e-8) n = vec3.of(1, 0, 0).reject(d);
+        n = n.normalized();
+        vec3.Vec3 w = n.cross(d).normalized();
+        vec3.Vec3 p_front = base_p.along(w, -width * 0.5);
+        vec3.Vec3 p_back = base_p.along(w, width * 0.5);
+        vec3.Vec3 p_mid_l = base_p.along(d, length * 0.48).along(n, thickness * 0.5);
+        vec3.Vec3 p_mid_r = base_p.along(d, length * 0.48).along(n, -thickness * 0.5);
+        vec3.Vec3 p_tip = base_p.along(d, length).along(w, width * 0.18);
+        Color cm = color_lerp(c_base, c_tip, 0.45);
+
+        int a = vert(p_front, n.along(w, -0.4), 0, 0, c_base);
+        int b = vert(p_back, n.along(w, 0.4), 1, 0, c_base);
+        int m1 = vert(p_mid_l, n, 0.5, 0.5, cm);
+        int t1 = vert(p_tip, n.along(d, 0.3), 0.7, 1, c_tip);
+        tri(a, b, m1); tri(a, m1, t1); tri(m1, b, t1);
+
+        vec3.Vec3 nb = n.negated();
+        int a2 = vert(p_front, nb.along(w, -0.4), 0, 0, c_base);
+        int b2 = vert(p_back, nb.along(w, 0.4), 1, 0, c_base);
+        int m2 = vert(p_mid_r, nb, 0.5, 0.5, cm);
+        int t2 = vert(p_tip, nb.along(d, 0.3), 0.7, 1, c_tip);
+        tri(a2, m2, b2); tri(a2, t2, m2); tri(m2, t2, b2);
+    }
+
+    void add_loft(vec3.Vec3[] centers, float[] rxs, float[] rys, int radial_segs, Color col) {
+        int n = centers.len;
+        if (n < 2) return;
+        int s = radial_segs > 4 ? radial_segs : 4;
+        int base = vcount;
+        vec3.Vec3 prev_up = vec3.of(0, 1, 0);
+        for (int i = 0; i < n; i += 1) {
+            vec3.Vec3 c = centers[i];
+            vec3.Vec3 tangent = i == 0 ? centers[1].sub(centers[0]) : i == n - 1 ? centers[n - 1].sub(centers[n - 2]) : centers[i + 1].sub(centers[i - 1]);
+            if (tangent.length2() < 1e-10) tangent = vec3.of(0, 1, 0);
+            tangent = tangent.normalized();
+            vec3.Vec3 up = prev_up;
+            if (abs(tangent.dot(up)) > 0.92) up = abs(tangent.z) < 0.9 ? vec3.of(0, 0, 1) : vec3.of(1, 0, 0);
+            vec3.Vec3 right = tangent.cross(up).normalized();
+            up = right.cross(tangent).normalized();
+            prev_up = up;
+            float rx = max(1e-4, rxs[i]);
+            float ry = max(1e-4, rys[i]);
+            float v = float(i) / float(n - 1);
+            for (int j = 0; j <= s; j += 1) {
+                float u = float(j) / float(s);
+                float ang = u * TAU;
+                vec3.Vec3 p = c.along(right, cos(ang) * rx).along(up, sin(ang) * ry);
+                vec3.Vec3 norm = right.scale(cos(ang) / rx).along(up, sin(ang) / ry).normalized();
+                vert(p, norm, u, v, col);
+            }
+        }
+        int stride = s + 1;
+        for (int i = 0; i < n - 1; i += 1) {
+            for (int j = 0; j < s; j += 1) {
+                int a = base + i * stride + j;
+                quad(a, a + 1, a + stride + 1, a + stride);
+            }
+        }
+    }
+
+    void add_csg_solid(csg.Solid s) {
+        csg.MeshData md = csg.to_mesh_data(s);
+        int base = vcount;
+        for (int i = 0; i < md.vertex_count; i += 1) {
+            int o = i * 12;
+            for (int k = 0; k < 12; k += 1) verts.push(md.vertices[o + k]);
+            vcount += 1;
+        }
+        for (int i = 0; i < md.indices.len; i += 1) inds.push(base + md.indices[i]);
+        csg.free_solid(s);
+    }
+}
+
+MeshBuilder mesh_builder() { return MeshBuilder{.verts = [], .inds = [], .vcount = 0}; }
+
+Part make_rigid_part(string name, int bone, MeshBuilder mb, float spec_str, float shiny, bool use_surface = false) {
+    return Part{.name = name, .bone = bone, .skinned = false, .use_surface = use_surface, .mesh = mb.build(), .specular = spec_str, .shininess = shiny};
+}
+
+Part make_eyes_part(int bone, vec3.Vec3 local_r, float radius, Spec spec) {
+    MeshBuilder mb = mesh_builder();
+    int seg = radial_for_lod(spec.lod, 10, 7, 5);
+    int rng = radial_for_lod(spec.lod, 7, 5, 4);
+    mb.add_ellipsoid(local_r, radius, radius, radius, seg, rng, spec.eye_color);
+    mb.add_ellipsoid(vec3.of(-local_r.x, local_r.y, local_r.z), radius, radius, radius, seg, rng, spec.eye_color);
+    if (spec.lod <= 1) {
+        Color pupil = rgb(14, 14, 18);
+        float pr = radius * 0.56;
+        mb.add_ellipsoid(local_r.along(vec3.of(0.18, 0.0, -0.82), radius * 0.58), pr, pr, pr, 6, 4, pupil);
+        mb.add_ellipsoid(vec3.of(-local_r.x, local_r.y, local_r.z).along(vec3.of(-0.18, 0.0, -0.82), radius * 0.58), pr, pr, pr, 6, 4, pupil);
+    }
+    return make_rigid_part("eyes", bone, mb, 0.85, 96.0, false);
+}
+
+Part make_antlers_part(int bone, float hs, Spec spec) {
+    int r = cbyte(spec.accent.r); int g = cbyte(spec.accent.g); int b = cbyte(spec.accent.b);
+    int seg = radial_for_lod(spec.lod, 8, 6, 4);
+    MeshBuilder mb = mesh_builder();
+    for (int side = -1; side <= 1; side += 2) {
+        float sx = float(side);
+        csg.Solid stem = csg.hull([
+            csg.sphere(hs * 0.08, seg) |> csg.translate(sx * hs * 0.24, hs * 0.34, hs * 0.08),
+            csg.sphere(hs * 0.06, seg) |> csg.translate(sx * hs * 0.65, hs * 0.92, hs * 0.16),
+            csg.sphere(hs * 0.035, seg) |> csg.translate(sx * hs * 0.94, hs * 1.48, hs * 0.05)
+        ]);
+        csg.Solid tine1 = csg.hull([
+            csg.sphere(hs * 0.045, seg) |> csg.translate(sx * hs * 0.56, hs * 0.78, hs * 0.14),
+            csg.sphere(hs * 0.025, seg) |> csg.translate(sx * hs * 0.58, hs * 1.06, -hs * 0.34)
+        ]);
+        csg.Solid tine2 = csg.hull([
+            csg.sphere(hs * 0.04, seg) |> csg.translate(sx * hs * 0.78, hs * 1.15, hs * 0.12),
+            csg.sphere(hs * 0.022, seg) |> csg.translate(sx * hs * 1.18, hs * 1.44, -hs * 0.18)
+        ]);
+        csg.Solid full = csg.union_all([stem, tine1, tine2]) |> csg.paint("antler", r, g, b, 255);
+        csg.free_solid(stem); csg.free_solid(tine1); csg.free_solid(tine2);
+        mb.add_csg_solid(full);
+    }
+    return make_rigid_part("antlers", bone, mb, 0.22, 24.0, false);
+}
+
+sdf.Field cap_between(vec3.Vec3 a, vec3.Vec3 b, float r1, float r2) {
+    return sdf.capsule(a.x, a.y, a.z, b.x, b.y, b.z, r1, r2);
+}
+
+// ---------------------------------------------------------------------------
+// Sprawling reptile rig (lateral S-wave spine + splayed 2-bone legs)
+// ---------------------------------------------------------------------------
+
+class Sprawling {
+    rig.Rig r;
+    float length, height;
+    int hips, spine, chest, neck, head;
+    int tail0, tail1, tail2, tail3;
+    int fl_upper, fl_lower;
+    int fr_upper, fr_lower;
+    int bl_upper, bl_lower;
+    int br_upper, br_lower;
+
+    void animate(float phase, float speed, float time, float turn = 0.0) {
+        r.reset_pose();
+        float w = clamp(speed, 0.0, 1.5);
+        float sway = sin(phase) * 0.18 * w;
+        r.translate_local(hips, vec3.of(sin(phase) * 0.025 * length * w, 0, 0));
+        r.rotate_euler(hips, sway + turn * 0.08, 0, 0);
+        r.rotate_euler(spine, -sway * 1.65 + turn * 0.10, 0, 0);
+        r.rotate_euler(chest, sway * 1.25 + turn * 0.12, 0, 0);
+        r.rotate_euler(neck, -sway * 0.65 + turn * 0.12, sin(time * 1.5) * 0.04, 0);
+        r.rotate_euler(head, -sway * 0.35 + turn * 0.14, 0, 0);
+        r.rotate_euler(tail0, sin(phase - 0.8) * 0.24 * w, 0, 0);
+        r.rotate_euler(tail1, sin(phase - 1.6) * 0.30 * w, 0, 0);
+        r.rotate_euler(tail2, sin(phase - 2.4) * 0.36 * w, 0, 0);
+        r.rotate_euler(tail3, sin(phase - 3.2) * 0.42 * w, 0, 0);
+        float amp = 0.50 * w;
+        float lift = 0.30 * w;
+        r.rotate_euler(fl_upper, sin(phase) * amp, 0, -max(0.0, cos(phase)) * lift);
+        r.rotate_euler(fr_upper, sin(phase + PI) * amp, 0, max(0.0, cos(phase + PI)) * lift);
+        r.rotate_euler(bl_upper, sin(phase + PI) * amp, 0, -max(0.0, cos(phase + PI)) * lift);
+        r.rotate_euler(br_upper, sin(phase) * amp, 0, max(0.0, cos(phase)) * lift);
+        r.rotate_euler(fl_lower, 0, 0, max(0.0, cos(phase)) * lift * 0.5);
+        r.rotate_euler(fr_lower, 0, 0, -max(0.0, cos(phase + PI)) * lift * 0.5);
+        r.rotate_euler(bl_lower, 0, 0, max(0.0, cos(phase + PI)) * lift * 0.5);
+        r.rotate_euler(br_lower, 0, 0, -max(0.0, cos(phase)) * lift * 0.5);
+        r.solve();
+    }
+}
+
+Sprawling sprawling_rig(float L, float H, float W) {
+    rig.Rig sk = rig.rig();
+    vec3.Vec3 fwd = vec3.of(0, 0, -1);
+    vec3.Vec3 back = vec3.of(0, 0, 1);
+    vec3.Vec3 down = vec3.of(0, -1, 0);
+
+    int hips = sk.add("hips", -1, rig.pose_at(vec3.of(0, H * 0.58, L * 0.25)), L * 0.26, fwd);
+    int spine = sk.add("spine", hips, rig.pose_at(vec3.of(0, 0, -L * 0.26)), L * 0.26, fwd);
+    int chest = sk.add("chest", spine, rig.pose_at(vec3.of(0, 0, -L * 0.26)), L * 0.20, fwd);
+    int neck = sk.add("neck", chest, rig.pose_at(vec3.of(0, H * 0.04, -L * 0.18)), L * 0.14, fwd);
+    int head = sk.add("head", neck, rig.pose_at(vec3.of(0, 0, -L * 0.14)), L * 0.22, fwd);
+
+    float tseg = L * 0.24;
+    int tail0 = sk.add("tail0", hips, rig.pose_at(vec3.of(0, -H * 0.02, L * 0.05)), tseg, back);
+    int tail1 = sk.add("tail1", tail0, rig.pose_at(vec3.of(0, 0, tseg)), tseg, back);
+    int tail2 = sk.add("tail2", tail1, rig.pose_at(vec3.of(0, 0, tseg)), tseg * 0.9, back);
+    int tail3 = sk.add("tail3", tail2, rig.pose_at(vec3.of(0, 0, tseg * 0.9)), tseg * 0.85, back);
+
+    float ulen = W * 0.65;
+    float llen = H * 0.58;
+    int fl_u = sk.add("fl_upper", chest, rig.pose_at(vec3.of(-W * 0.45, -H * 0.05, -L * 0.08)), ulen, vec3.of(-1, -0.1, 0));
+    int fl_l = sk.add("fl_lower", fl_u, rig.pose_at(vec3.of(-ulen, -H * 0.05, 0)), llen, down);
+    int fr_u = sk.add("fr_upper", chest, rig.pose_at(vec3.of(W * 0.45, -H * 0.05, -L * 0.08)), ulen, vec3.of(1, -0.1, 0));
+    int fr_l = sk.add("fr_lower", fr_u, rig.pose_at(vec3.of(ulen, -H * 0.05, 0)), llen, down);
+    int bl_u = sk.add("bl_upper", hips, rig.pose_at(vec3.of(-W * 0.42, -H * 0.05, 0)), ulen, vec3.of(-1, -0.1, 0));
+    int bl_l = sk.add("bl_lower", bl_u, rig.pose_at(vec3.of(-ulen, -H * 0.05, 0)), llen, down);
+    int br_u = sk.add("br_upper", hips, rig.pose_at(vec3.of(W * 0.42, -H * 0.05, 0)), ulen, vec3.of(1, -0.1, 0));
+    int br_l = sk.add("br_lower", br_u, rig.pose_at(vec3.of(ulen, -H * 0.05, 0)), llen, down);
+
+    sk.solve();
+    return Sprawling{
+        .r = sk, .length = L, .height = H,
+        .hips = hips, .spine = spine, .chest = chest, .neck = neck, .head = head,
+        .tail0 = tail0, .tail1 = tail1, .tail2 = tail2, .tail3 = tail3,
+        .fl_upper = fl_u, .fl_lower = fl_l, .fr_upper = fr_u, .fr_lower = fr_l,
+        .bl_upper = bl_u, .bl_lower = bl_l, .br_upper = br_u, .br_lower = br_l
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Unified Animal wrapper
+// ---------------------------------------------------------------------------
+
+class Animal {
+    Spec spec;
+    rig.Rig sk;
+    rig.Quadruped quad;
+    rig.Avian bird;
+    rig.Serpent serp;
+    rig.Insect bug;
+    Sprawling crawl;
+    Part[] parts;
+
+    void set_root(vec3.Vec3 pos, float yaw = 0.0, float pitch = 0.0, float roll = 0.0, float scale = 1.0) {
+        sk.set_root(pos, yaw, pitch, roll, scale);
+    }
+
+    void animate(float phase, float speed, float time, float turn = 0.0, rig.QuadGait gait = rig.QuadGait.Walk, float glide = 0.0, bool has_look = false, vec3.Vec3 look_target = vec3.Vec3{0, 0, 0}, rig.Ground ground = null) {
+        switch (spec.plan) {
+            case BodyPlan.Quadruped:
+                quad.animate(gait, phase, speed, time, has_look, look_target, ground);
+            case BodyPlan.Avian:
+                bird.animate(phase, 1.0 - glide, glide, time, clamp(turn * 0.65, -0.7, 0.7));
+            case BodyPlan.Aquatic:
+                serp.animate(phase, speed, turn);
+            case BodyPlan.Sprawling:
+                if (crawl != null) crawl.animate(phase, speed, time, turn);
+                else serp.animate(phase, speed, turn);
+            case BodyPlan.Arthropod:
+                bug.animate(phase, speed, time);
+        }
+    }
+
+    // Deforms a skinned part using current rig bone matrices (ready for g3d.update_mesh).
+    float[] deform_part(int idx) {
+        if (idx < 0 || idx >= parts.len || !parts[idx].skinned) return [];
+        return sdf.deform(parts[idx].skin, sk.skin_matrices());
+    }
+
+    void free() {
+        for (int i = 0; i < parts.len; i += 1) {
+            if (parts[i].skinned) sdf.free_skin(parts[i].skin);
+        }
+    }
+
+    int total_triangles() {
+        int sum = 0;
+        for (int i = 0; i < parts.len; i += 1) sum += parts[i].mesh.triangle_count;
+        return sum;
+    }
+}
+
+class CapsuleList {
+    float[] data;
+
+    void add(int bone, vec3.Vec3 a, vec3.Vec3 b, float r) {
+        data.push(float(bone));
+        data.push(a.x); data.push(a.y); data.push(a.z);
+        data.push(b.x); data.push(b.y); data.push(b.z);
+        data.push(r);
+    }
+}
+
+CapsuleList capsule_list() { return CapsuleList{.data = []}; }
+
+// ---------------------------------------------------------------------------
+// SDF-Sculpted & Skinned Body-Plan Builders
+// ---------------------------------------------------------------------------
+
+Animal build_quadruped(Spec spec) {
+    rig.Quadruped q = rig.quadruped(spec.length, spec.height);
+    rig.Rig sk = q.r;
+    sk.capture_bind_pose();
+
+    float L = spec.length;
+    float H = spec.height;
+    float W = spec.width;
+    float hs = spec.head_size;
+    float sl = spec.snout_len;
+    float lt = spec.leg_thickness;
+    float blend = min(W, H) * 0.16;
+
+    vec3.Vec3 p_hips = sk.world_pos(q.hips);
+    vec3.Vec3 p_spine = sk.world_pos(q.spine);
+    vec3.Vec3 p_chest = sk.world_pos(q.chest);
+    vec3.Vec3 p_neck = sk.world_pos(q.neck);
+    vec3.Vec3 p_head = sk.world_pos(q.head);
+    vec3.Vec3 p_t0 = sk.world_pos(q.tail0);
+    vec3.Vec3 p_t1 = sk.world_pos(q.tail1);
+    vec3.Vec3 p_t2 = sk.world_pos(q.tail2);
+    vec3.Vec3 p_ttip = sk.world_tip(q.tail2);
+
+    // Torso: muscular chest -> tucked waist -> rounded haunches
+    sdf.Field body = cap_between(p_hips, p_spine, W * 0.44, W * 0.36);
+    body = sdf.smooth_union(body, cap_between(p_spine, p_chest, W * 0.36, W * 0.48), blend);
+    body = sdf.smooth_union(body, sdf.ellipsoid(W * 0.48, H * 0.24, L * 0.20) |> sdf.translate(p_chest.x, p_chest.y - H * 0.02, p_chest.z - L * 0.02), blend * 0.9);
+    body = sdf.smooth_union(body, sdf.ellipsoid(W * 0.46, H * 0.22, L * 0.18) |> sdf.translate(p_hips.x, p_hips.y, p_hips.z - L * 0.02), blend * 0.9);
+
+    // Neck flowing smoothly into chest and head
+    float neck_r = W * (spec.name == "bear" ? 0.34 : 0.24);
+    body = sdf.smooth_union(body, cap_between(p_chest.add(vec3.of(0, H * 0.04, -L * 0.08)), p_head.add(vec3.of(0, -hs * 0.06, hs * 0.16)), neck_r * 1.25, neck_r * 0.85), blend * 0.85);
+    if (spec.name == "horse") {
+        // Sculpted neck mane crest
+        sdf.Field mane = cap_between(p_chest.add(vec3.of(0, H * 0.22, -L * 0.04)), p_head.add(vec3.of(0, hs * 0.24, hs * 0.18)), W * 0.11, W * 0.08);
+        body = sdf.smooth_union(body, mane, blend * 0.35);
+    }
+
+    // Sculpted head with brow, tapered snout, carved eye sockets, mouth line, ears
+    vec3.Vec3 skull_c = p_head.add(vec3.of(0, hs * 0.04, -hs * 0.08));
+    sdf.Field head_f = sdf.ellipsoid(hs * 0.42, hs * 0.36, hs * 0.46) |> sdf.translate(skull_c.x, skull_c.y, skull_c.z);
+    vec3.Vec3 snout_end = p_head.add(vec3.of(0, -hs * 0.08, -hs * (0.34 + sl)));
+    head_f = sdf.smooth_union(head_f, cap_between(p_head.add(vec3.of(0, -hs * 0.04, -hs * 0.22)), snout_end, hs * 0.28, hs * 0.13), hs * 0.16);
+    // Brow ridge
+    head_f = sdf.smooth_union(head_f, sdf.ellipsoid(hs * 0.30, hs * 0.12, hs * 0.18) |> sdf.translate(p_head.x, p_head.y + hs * 0.22, p_head.z - hs * 0.26), hs * 0.12);
+    // Carve eye sockets (symmetric via mirror_x)
+    sdf.Field eye_cut = sdf.sphere(hs * 0.105) |> sdf.translate(hs * 0.28, p_head.y + hs * 0.12, p_head.z - hs * 0.34) |> sdf.mirror_x();
+    head_f = sdf.smooth_subtract(head_f, eye_cut, hs * 0.05);
+    // Carve subtle mouth line
+    sdf.Field mouth_cut = sdf.capsule(-hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.032) |> sdf.translate(0, p_head.y, p_head.z);
+    head_f = sdf.smooth_subtract(head_f, mouth_cut, hs * 0.025);
+    // Ears
+    if (spec.ears == EarStyle.Pointed) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.24, p_head.y + hs * 0.26, p_head.z + hs * 0.02), vec3.of(hs * 0.36, p_head.y + hs * 0.68, p_head.z - hs * 0.04), hs * 0.13, hs * 0.032) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
+    } else if (spec.ears == EarStyle.Rounded) {
+        sdf.Field ear = sdf.ellipsoid(hs * 0.14, hs * 0.14, hs * 0.08) |> sdf.translate(hs * 0.32, p_head.y + hs * 0.34, p_head.z + hs * 0.02) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
+    } else if (spec.ears == EarStyle.Long) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.22, p_head.y + hs * 0.26, p_head.z + hs * 0.05), vec3.of(hs * 0.56, p_head.y + hs * 0.66, p_head.z + hs * 0.18), hs * 0.13, hs * 0.04) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
+    }
+    body = sdf.smooth_union(body, head_f, blend * 0.6);
+
+    // Tail smoothly attached to hips
+    float tr = spec.tail_radius;
+    float tl = spec.tail_len;
+    vec3.Vec3 t_mid1 = p_t0.add(p_t1.sub(p_t0).scale(tl));
+    vec3.Vec3 t_mid2 = p_t0.add(p_t2.sub(p_t0).scale(tl));
+    vec3.Vec3 t_end = p_t0.add(p_ttip.sub(p_t0).scale(tl));
+    sdf.Field tail = cap_between(p_hips.add(vec3.of(0, H * 0.02, L * 0.02)), t_mid1, tr * 1.1, tr * 1.25);
+    tail = sdf.smooth_union(tail, cap_between(t_mid1, t_mid2, tr * 1.25, tr * 0.95), tr * 0.6);
+    tail = sdf.smooth_union(tail, cap_between(t_mid2, t_end, tr * 0.95, tr * 0.35), tr * 0.5);
+    body = sdf.smooth_union(body, tail, blend * 0.55);
+
+    // Four legs with shoulder/hip musculature and paws/hooves (mirrored left+right via exact bone coords)
+    int[] uppers = [q.fl_upper, q.fr_upper, q.bl_upper, q.br_upper];
+    int[] lowers = [q.fl_lower, q.fr_lower, q.bl_lower, q.br_lower];
+    CapsuleList caps = capsule_list();
+    caps.add(q.hips, p_hips, p_spine, W * 0.35);
+    caps.add(q.spine, p_spine, p_chest, W * 0.35);
+    caps.add(q.chest, p_chest, p_neck, W * 0.36);
+    caps.add(q.neck, p_neck, p_head, neck_r);
+    caps.add(q.head, p_head, snout_end, hs * 0.25);
+    caps.add(q.tail0, p_t0, t_mid1, tr);
+    caps.add(q.tail1, t_mid1, t_mid2, tr);
+    caps.add(q.tail2, t_mid2, t_end, tr * 0.7);
+
+    for (int i = 0; i < 4; i += 1) {
+        vec3.Vec3 u0 = sk.world_pos(uppers[i]);
+        vec3.Vec3 u1 = sk.world_tip(uppers[i]);
+        vec3.Vec3 l0 = sk.world_pos(lowers[i]);
+        vec3.Vec3 l1 = sk.world_tip(lowers[i]);
+        bool is_back = i >= 2;
+        float top_r = lt * (is_back ? 1.65 : 1.35);
+        // Subtle digitigrade hock bend for hind legs
+        vec3.Vec3 knee = is_back ? u1.add(vec3.of(0, 0.02 * H, lt * 0.95)) : u1.add(vec3.of(0, 0, -lt * 0.2));
+        sdf.Field leg = cap_between(u0, knee, top_r, lt * 0.88);
+        leg = sdf.smooth_union(leg, cap_between(knee, l1, lt * 0.82, lt * 0.62), lt * 0.5);
+        vec3.Vec3 paw_c = l1.add(vec3.of(0, lt * 0.15, spec.hooves ? -lt * 0.2 : -lt * 0.55));
+        sdf.Field paw = spec.hooves
+            ? (sdf.ellipsoid(lt * 0.75, lt * 0.52, lt * 0.82) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z))
+            : (sdf.ellipsoid(lt * 0.92, lt * 0.50, lt * 1.28) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z));
+        leg = sdf.smooth_union(leg, paw, lt * 0.35);
+        body = sdf.smooth_union(body, leg, blend * (is_back ? 0.95 : 0.78));
+
+        caps.add(uppers[i], u0, l0, lt * 0.9);
+        caps.add(lowers[i], l0, l1, lt * 0.65);
+    }
+
+    // Dorsal/belly gradient paint (AO multiplies on top in Surface Nets)
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), H * 0.15, H * 0.92);
+
+    // Nose tip accent painted directly in SDF
+    sdf.Field nose = sdf.ellipsoid(hs * 0.12, hs * 0.09, hs * 0.09) |> sdf.translate(snout_end.x, snout_end.y + hs * 0.03, snout_end.z - hs * 0.02) |> sdf.paint(28, 24, 26);
+    body = sdf.smooth_union(body, nose, hs * 0.025);
+
+    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
+    float pad = max(W, hs) * 0.75;
+    float min_z = snout_end.z - pad;
+    float max_z = max(t_end.z, p_hips.z) + pad;
+    float min_y = -0.14;
+    float max_y = p_head.y + hs * 0.95;
+    float hw_x = max(W * 0.95, hs * 0.85) + pad * 0.25;
+
+    sdf.MeshData sm = sdf.mesh(body, -hw_x, min_y, min_z, hw_x, max_y, max_z, res, 0.45, 2.2 / max(L, 0.5));
+    MeshData bm = from_sdf_mesh(sm);
+    apply_pattern_overlay(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, min(W, H) * 0.28);
+
+    Part[] parts = [
+        Part{.name = "body", .bone = q.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+    ];
+    // Glossy rigid eyes & antlers attached cleanly to head bone
+    parts.push(make_eyes_part(q.head, vec3.of(hs * 0.26, hs * 0.12, -hs * 0.36), hs * 0.072, spec));
+    if (spec.horns == HornStyle.Antler) {
+        parts.push(make_antlers_part(q.head, hs, spec));
+    }
+    return Animal{.spec = spec, .sk = sk, .quad = q, .parts = parts};
+}
+
+Animal build_avian(Spec spec) {
+    rig.Avian av = rig.avian(spec.wingspan, spec.length);
+    rig.Rig sk = av.r;
+    sk.capture_bind_pose();
+
+    float bl = spec.length;
+    float hs = spec.head_size;
+    float hw = spec.wingspan * 0.5;
+    vec3.Vec3 p_body = sk.world_pos(av.body);
+    vec3.Vec3 p_neck = sk.world_pos(av.neck);
+    vec3.Vec3 p_head = sk.world_pos(av.head);
+    vec3.Vec3 p_tail = sk.world_pos(av.tail);
+
+    sdf.Field body = sdf.ellipsoid(bl * 0.22, bl * 0.20, bl * 0.46) |> sdf.translate(p_body.x, p_body.y, p_body.z);
+    body = sdf.smooth_union(body, cap_between(p_body.add(vec3.of(0, bl * 0.06, -bl * 0.26)), p_head, bl * 0.15, bl * 0.12), bl * 0.10);
+    // Head + carved eye sockets
+    sdf.Field head_f = sdf.ellipsoid(hs * 0.36, hs * 0.34, hs * 0.42) |> sdf.translate(p_head.x, p_head.y + hs * 0.04, p_head.z - hs * 0.08);
+    head_f = sdf.smooth_subtract(head_f, sdf.sphere(hs * 0.09) |> sdf.translate(hs * 0.26, p_head.y + hs * 0.10, p_head.z - hs * 0.24) |> sdf.mirror_x(), hs * 0.03);
+    head_f = sdf.paint(head_f, cbyte(spec.accent.r), cbyte(spec.accent.g), cbyte(spec.accent.b));
+
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -bl * 0.22, bl * 0.22);
+    body = sdf.smooth_union(body, head_f, bl * 0.06);
+
+    // Beak (hooked raptor or pointed songbird)
+    sdf.Field beak;
+    if (spec.hooked_beak) {
+        beak = cap_between(p_head.add(vec3.of(0, 0.0, -hs * 0.34)), p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.78)), hs * 0.16, hs * 0.08);
+        beak = sdf.smooth_union(beak, cap_between(p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.76)), p_head.add(vec3.of(0, -hs * 0.24, -hs * 0.90)), hs * 0.075, hs * 0.02), hs * 0.04);
+    } else {
+        beak = cap_between(p_head.add(vec3.of(0, 0.0, -hs * 0.34)), p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.86)), hs * 0.13, hs * 0.022);
+    }
+    beak = sdf.paint(beak, 232, 182, 52);
+    body = sdf.smooth_union(body, beak, hs * 0.03);
+
+    // Smooth tail root
+    body = sdf.smooth_union(body, cap_between(p_body.add(vec3.of(0, 0, bl * 0.3)), p_tail.add(vec3.of(0, 0, bl * 0.12)), bl * 0.13, bl * 0.08), bl * 0.06);
+
+    CapsuleList caps = capsule_list();
+    caps.add(av.body, p_body.add(vec3.of(0, 0, bl * 0.25)), p_neck, bl * 0.18);
+    caps.add(av.neck, p_neck, p_head, bl * 0.11);
+    caps.add(av.head, p_head, p_head.add(vec3.of(0, 0, -hs * 0.8)), hs * 0.22);
+    caps.add(av.tail, p_tail, p_tail.add(vec3.of(0, 0, bl * 0.3)), bl * 0.12);
+
+    int res = sdf_res_for_lod(spec.lod, 34, 24, 16);
+    float pad = bl * 0.35;
+    sdf.MeshData sm = sdf.mesh(body, -bl * 0.45, -bl * 0.35, p_head.z - hs * 1.15, bl * 0.45, p_head.y + hs * 0.65, p_tail.z + bl * 0.35 + pad * 0.3, res, 0.42, 3.0 / max(bl, 0.3));
+    MeshData bm = from_sdf_mesh(sm);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, bl * 0.18);
+
+    Part[] parts = [
+        Part{.name = "body", .bone = av.body, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+    ];
+    parts.push(make_eyes_part(av.head, vec3.of(hs * 0.25, hs * 0.10, -hs * 0.26), hs * 0.062, spec));
+
+    // Cambered airfoil wings + splayed primary feather tips
+    int wseg = radial_for_lod(spec.lod, 8, 5, 3);
+    MeshBuilder lwi = mesh_builder();
+    lwi.add_wing_airfoil(hw * 0.48, bl * 0.46, bl * 0.38, bl * 0.075, bl * 0.06, bl * 0.045, -1.0, wseg, spec);
+    parts.push(make_rigid_part("l_wing_inner", av.l_wing_inner, lwi, spec.specular, spec.shininess, true));
+
+    MeshBuilder lwo = mesh_builder();
+    lwo.add_wing_airfoil(hw * 0.50, bl * 0.38, bl * 0.14, bl * 0.05, bl * 0.20, bl * 0.03, -1.0, wseg, spec);
+    for (int f = 0; f < 4; f += 1) {
+        float ang = float(f) * 0.18 - 0.18;
+        lwo.add_fin_blade(vec3.of(-hw * 0.42, 0, bl * 0.08 + float(f) * bl * 0.04), vec3.of(-cos(ang), 0.05, sin(ang) + 0.25), vec3.of(0, 1, 0), hw * 0.18, bl * 0.065, bl * 0.015, spec.secondary, spec.secondary);
+    }
+    parts.push(make_rigid_part("l_wing_outer", av.l_wing_outer, lwo, spec.specular, spec.shininess, true));
+
+    MeshBuilder rwi = mesh_builder();
+    rwi.add_wing_airfoil(hw * 0.48, bl * 0.46, bl * 0.38, bl * 0.075, bl * 0.06, bl * 0.045, 1.0, wseg, spec);
+    parts.push(make_rigid_part("r_wing_inner", av.r_wing_inner, rwi, spec.specular, spec.shininess, true));
+
+    MeshBuilder rwo = mesh_builder();
+    rwo.add_wing_airfoil(hw * 0.50, bl * 0.38, bl * 0.14, bl * 0.05, bl * 0.20, bl * 0.03, 1.0, wseg, spec);
+    for (int f = 0; f < 4; f += 1) {
+        float ang = float(f) * 0.18 - 0.18;
+        rwo.add_fin_blade(vec3.of(hw * 0.42, 0, bl * 0.08 + float(f) * bl * 0.04), vec3.of(cos(ang), 0.05, sin(ang) + 0.25), vec3.of(0, 1, 0), hw * 0.18, bl * 0.065, bl * 0.015, spec.secondary, spec.secondary);
+    }
+    parts.push(make_rigid_part("r_wing_outer", av.r_wing_outer, rwo, spec.specular, spec.shininess, true));
+
+    // Fanned tail feathers
+    MeshBuilder tail_m = mesh_builder();
+    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0, 0, 1), vec3.of(0, 1, 0), bl * 0.58, bl * 0.34, bl * 0.032, spec.primary, spec.accent);
+    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(-0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
+    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
+    parts.push(make_rigid_part("tail_fan", av.tail, tail_m, spec.specular, spec.shininess, true));
+
+    // Tucked legs
+    int lseg = radial_for_lod(spec.lod, 8, 6, 4);
+    for (int side = 0; side < 2; side += 1) {
+        MeshBuilder lm = mesh_builder();
+        lm.add_loft([vec3.of(0, 0, 0), vec3.of(0, -bl * 0.22, 0)], [bl * 0.04, bl * 0.025], [bl * 0.04, bl * 0.025], lseg, rgb(215, 168, 52));
+        parts.push(make_rigid_part(side == 0 ? "l_leg" : "r_leg", side == 0 ? av.l_shin : av.r_shin, lm, 0.25, 24.0, false));
+    }
+
+    return Animal{.spec = spec, .sk = sk, .bird = av, .parts = parts};
+}
+
+Animal build_aquatic(Spec spec) {
+    int segs = spec.spine_segments > 4 ? spec.spine_segments : 8;
+    rig.Serpent s = rig.serpent(segs, spec.length, true);
+    rig.Rig sk = s.r;
+    sk.capture_bind_pose();
+
+    float L = spec.length;
+    float W = spec.width;
+    float H = spec.height;
+    float seg_len = L / float(segs + 1);
+    float blend = min(W, H) * 0.28;
+
+    vec3.Vec3 p_head = sk.world_pos(s.head);
+    vec3.Vec3 p_snout = p_head.add(vec3.of(0, -H * 0.02, -seg_len * 0.9));
+
+    // Seamless hydrodynamic torpedo body along all spine bones
+    sdf.Field body = cap_between(p_snout, p_head, W * 0.14, W * 0.44);
+    CapsuleList caps = capsule_list();
+    caps.add(s.head, p_snout, p_head, W * 0.35);
+
+    for (int i = 0; i < segs; i += 1) {
+        float t0 = float(i) / float(segs);
+        float t1 = float(i + 1) / float(segs);
+        float r0 = W * (0.10 + 0.38 * sin(clamp(t0 * 0.85 + 0.15, 0.0, 1.0) * PI));
+        float r1 = W * (0.10 + 0.38 * sin(clamp(t1 * 0.85 + 0.15, 0.0, 1.0) * PI));
+        vec3.Vec3 a = sk.world_pos(s.segs[i]);
+        vec3.Vec3 b = sk.world_tip(s.segs[i]);
+        body = sdf.smooth_union(body, cap_between(a, b, r0, r1), blend * 0.8);
+        caps.add(s.segs[i], a, b, max(r0, r1) * 0.85);
+    }
+
+    // Flatten torso slightly vertically into fish silhouette & carve eye sockets
+    body = sdf.smooth_subtract(body, sdf.sphere(W * 0.11) |> sdf.translate(W * 0.34, p_head.y + H * 0.09, p_head.z - seg_len * 0.35) |> sdf.mirror_x(), W * 0.04);
+
+    // Swept dorsal fin
+    if (spec.dorsal_fin) {
+        vec3.Vec3 dp = sk.world_pos(s.segs[segs / 3]);
+        sdf.Field dfin = cap_between(dp.add(vec3.of(0, H * 0.25, -seg_len * 0.1)), dp.add(vec3.of(0, H * 0.88, seg_len * 0.55)), H * 0.12, H * 0.025);
+        sdf.Field dbox = sdf.box(W * 0.09, H * 0.9, seg_len * 1.4, W * 0.02) |> sdf.translate(dp.x, dp.y + H * 0.5, dp.z + seg_len * 0.2);
+        body = sdf.smooth_union(body, sdf.smooth_intersect(dfin, dbox, 0.04), blend * 0.4);
+    }
+
+    // Sculpted crescent/forked caudal tail fin
+    vec3.Vec3 tp = sk.world_tip(s.segs[segs - 1]);
+    sdf.Field c_up = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.15)), tp.add(vec3.of(0, H * 0.62, seg_len * 0.95)), H * 0.14, H * 0.028);
+    sdf.Field c_dn = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.15)), tp.add(vec3.of(0, -H * 0.48, seg_len * 0.82)), H * 0.12, H * 0.025);
+    sdf.Field c_clip = sdf.box(W * 0.10, H * 1.6, seg_len * 1.8, W * 0.02) |> sdf.translate(tp.x, tp.y, tp.z + seg_len * 0.35);
+    body = sdf.smooth_union(body, sdf.smooth_intersect(sdf.smooth_union(c_up, c_dn, 0.04), c_clip, 0.03), blend * 0.35);
+
+    // Pectoral fins (smoothly blended into body & skinned to l_fin/r_fin)
+    if (s.l_fin >= 0) {
+        vec3.Vec3 lp = sk.world_pos(s.l_fin);
+        vec3.Vec3 ltip = sk.world_tip(s.l_fin);
+        vec3.Vec3 rp = sk.world_pos(s.r_fin);
+        vec3.Vec3 rtip = sk.world_tip(s.r_fin);
+        sdf.Field pfin = cap_between(lp, ltip, W * 0.14, W * 0.035) |> sdf.mirror_x();
+        body = sdf.smooth_union(body, pfin, blend * 0.4);
+        caps.add(s.l_fin, lp, ltip, W * 0.12);
+        caps.add(s.r_fin, rp, rtip, W * 0.12);
+    }
+
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -H * 0.42, H * 0.42);
+
+    int res = sdf_res_for_lod(spec.lod, 42, 30, 18);
+    float pad = max(W, H) * 0.45;
+    sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -H * 0.65 - pad * 0.3, p_snout.z - pad, W * 1.4 + pad * 0.3, H * 0.95 + pad * 0.3, tp.z + seg_len * 1.0 + pad * 0.3, res, 0.42, 2.6 / max(L, 0.5));
+    MeshData bm = from_sdf_mesh(sm);
+    apply_pattern_overlay(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, seg_len) * 0.45);
+
+    Part[] parts = [
+        Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        make_eyes_part(s.head, vec3.of(W * 0.28, H * 0.10, -seg_len * 0.42), W * 0.095, spec)
+    ];
+    return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
+}
+
+Animal build_sprawling(Spec spec) {
+    // Legless snake: single seamless SDF body skinned along Serpent chain
+    if (spec.leg_pairs == 0) {
+        int segs = spec.spine_segments > 5 ? spec.spine_segments : 10;
+        rig.Serpent s = rig.serpent(segs, spec.length, false);
+        rig.Rig sk = s.r;
+        sk.capture_bind_pose();
+        float L = spec.length;
+        float W = spec.width;
+        float seg_len = L / float(segs + 1);
+        vec3.Vec3 p_head = sk.world_pos(s.head);
+        vec3.Vec3 p_snout = p_head.add(vec3.of(0, -W * 0.1, -seg_len * 0.75));
+        sdf.Field body = sdf.ellipsoid(W * 0.78, W * 0.45, seg_len * 0.75) |> sdf.translate(p_head.x, p_head.y, p_head.z - seg_len * 0.25);
+        body = sdf.smooth_subtract(body, sdf.sphere(W * 0.18) |> sdf.translate(W * 0.46, p_head.y + W * 0.16, p_head.z - seg_len * 0.4) |> sdf.mirror_x(), W * 0.05);
+
+        CapsuleList caps = capsule_list();
+        caps.add(s.head, p_snout, p_head, W * 0.55);
+        for (int i = 0; i < segs; i += 1) {
+            float t0 = float(i) / float(segs);
+            float t1 = float(i + 1) / float(segs);
+            float r0 = W * lerp(0.56, 0.12, t0 * t0);
+            float r1 = W * lerp(0.56, 0.09, t1 * t1);
+            vec3.Vec3 a = sk.world_pos(s.segs[i]);
+            vec3.Vec3 b = sk.world_tip(s.segs[i]);
+            body = sdf.smooth_union(body, cap_between(a, b, r0, r1), W * 0.35);
+            caps.add(s.segs[i], a, b, max(r0, r1));
+        }
+        body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -W * 0.45, W * 0.45);
+        int res = sdf_res_for_lod(spec.lod, 42, 30, 18);
+        vec3.Vec3 tend = sk.world_tip(s.segs[segs - 1]);
+        sdf.MeshData sm = sdf.mesh(body, -W * 1.4, -W * 0.85, p_snout.z - W, W * 1.4, W * 0.85, tend.z + W, res, 0.42, 2.5 / max(L, 0.5));
+        MeshData bm = from_sdf_mesh(sm);
+        apply_pattern_overlay(bm, spec);
+        sdf.Skin skin = sdf.bind_skin(sm, caps.data, seg_len * 0.85);
+        Part[] parts = [
+            Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+            make_eyes_part(s.head, vec3.of(W * 0.46, W * 0.16, -seg_len * 0.4), W * 0.14, spec)
+        ];
+        return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
+    }
+
+    Sprawling cr = sprawling_rig(spec.length, spec.height, spec.width);
+    rig.Rig sk = cr.r;
+    sk.capture_bind_pose();
+
+    float L = spec.length;
+    float H = spec.height;
+    float W = spec.width;
+    float hs = spec.head_size;
+    float lt = spec.leg_thickness;
+    float blend = min(W, H) * 0.28;
+
+    vec3.Vec3 p_hips = sk.world_pos(cr.hips);
+    vec3.Vec3 p_spine = sk.world_pos(cr.spine);
+    vec3.Vec3 p_chest = sk.world_pos(cr.chest);
+    vec3.Vec3 p_neck = sk.world_pos(cr.neck);
+    vec3.Vec3 p_head = sk.world_pos(cr.head);
+    vec3.Vec3 p_snout = p_head.add(vec3.of(0, -H * 0.04, -hs * (0.45 + spec.snout_len)));
+
+    sdf.Field body = cap_between(p_hips, p_chest, W * 0.48, W * 0.44);
+    body = sdf.smooth_union(body, cap_between(p_chest, p_head, W * 0.40, W * 0.34), blend);
+    body = sdf.smooth_union(body, cap_between(p_head, p_snout, W * 0.36, W * 0.16), blend * 0.7);
+    body = sdf.smooth_subtract(body, sdf.sphere(H * 0.12) |> sdf.translate(W * 0.24, p_head.y + H * 0.16, p_head.z - hs * 0.18) |> sdf.mirror_x(), H * 0.04);
+
+    int[] tails = [cr.tail0, cr.tail1, cr.tail2, cr.tail3];
+    CapsuleList caps = capsule_list();
+    caps.add(cr.hips, p_hips, p_spine, W * 0.38);
+    caps.add(cr.spine, p_spine, p_chest, W * 0.38);
+    caps.add(cr.chest, p_chest, p_neck, W * 0.35);
+    caps.add(cr.neck, p_neck, p_head, W * 0.30);
+    caps.add(cr.head, p_head, p_snout, W * 0.28);
+
+    for (int i = 0; i < 4; i += 1) {
+        vec3.Vec3 ta = sk.world_pos(tails[i]);
+        vec3.Vec3 tb = sk.world_tip(tails[i]);
+        float r0 = W * lerp(0.38, 0.08, float(i) / 4.0);
+        float r1 = W * lerp(0.38, 0.05, float(i + 1) / 4.0);
+        body = sdf.smooth_union(body, cap_between(ta, tb, r0, r1), blend * 0.65);
+        caps.add(tails[i], ta, tb, r0);
+    }
+
+    int[] ups = [cr.fl_upper, cr.fr_upper, cr.bl_upper, cr.br_upper];
+    int[] lows = [cr.fl_lower, cr.fr_lower, cr.bl_lower, cr.br_lower];
+    for (int i = 0; i < 4; i += 1) {
+        vec3.Vec3 u0 = sk.world_pos(ups[i]);
+        vec3.Vec3 u1 = sk.world_tip(ups[i]);
+        vec3.Vec3 l1 = sk.world_tip(lows[i]);
+        body = sdf.smooth_union(body, cap_between(u0, u1, lt * 1.25, lt * 0.85), blend * 0.6);
+        body = sdf.smooth_union(body, cap_between(u1, l1, lt * 0.85, lt * 0.58), lt * 0.45);
+        caps.add(ups[i], u0, u1, lt);
+        caps.add(lows[i], u1, l1, lt * 0.7);
+    }
+
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), H * 0.10, H * 0.78);
+    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
+    vec3.Vec3 tail_end = sk.world_tip(cr.tail3);
+    float pad = W * 0.85;
+    sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -0.10, p_snout.z - pad * 0.5, W * 1.4 + pad * 0.3, H * 1.05, tail_end.z + pad * 0.4, res, 0.45, 2.2 / max(L, 0.5));
+    MeshData bm = from_sdf_mesh(sm);
+    apply_pattern_overlay(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, H) * 0.32);
+
+    Part[] parts = [
+        Part{.name = "body", .bone = cr.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        make_eyes_part(cr.head, vec3.of(W * 0.24, H * 0.18, -hs * 0.18), H * 0.085, spec)
+    ];
+    return Animal{.spec = spec, .sk = sk, .crawl = cr, .parts = parts};
+}
+
+Animal build_arthropod(Spec spec) {
+    int pairs = spec.leg_pairs > 2 ? spec.leg_pairs : 3;
+    rig.Insect bug = rig.insect(pairs, spec.length, spec.height);
+    rig.Rig sk = bug.r;
+    float bl = spec.length;
+    float ll = spec.height;
+    float W = spec.width;
+
+    // Sculpted carapace segments with SDF (pinched waist, elytra groove, eye recesses)
+    Part[] parts = [];
+
+    // Thorax
+    sdf.Field th_f = sdf.ellipsoid(W * 0.44, bl * 0.16, bl * 0.25) |> sdf.paint(cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b));
+    sdf.MeshData th_sm = sdf.mesh(th_f, -W * 0.55, -bl * 0.22, -bl * 0.32, W * 0.55, bl * 0.22, bl * 0.32, sdf_res_for_lod(spec.lod, 24, 18, 12), 0.4, 3.0 / max(bl, 0.3));
+    parts.push(Part{.name = "thorax", .bone = bug.thorax, .skinned = false, .use_surface = true, .mesh = from_sdf_mesh(th_sm), .specular = spec.specular, .shininess = spec.shininess});
+
+    // Abdomen (with optional carved elytra wing-case seam for beetle)
+    float ab_rx = W * (pairs >= 4 ? 0.68 : 0.56);
+    float ab_ry = bl * (pairs >= 4 ? 0.26 : 0.22);
+    float ab_rz = bl * (pairs >= 4 ? 0.36 : 0.34);
+    sdf.Field ab_f = sdf.ellipsoid(ab_rx, ab_ry, ab_rz) |> sdf.translate(0, bl * 0.02, bl * 0.26);
+    if (spec.elytra) {
+        sdf.Field seam = sdf.box(ab_rx * 0.09, ab_ry * 0.45, ab_rz * 2.1, ab_rx * 0.02) |> sdf.translate(0, ab_ry * 0.92, bl * 0.26);
+        ab_f = sdf.smooth_subtract(ab_f, seam, ab_rx * 0.04);
+    }
+    ab_f = sdf.paint_grad(ab_f, cbyte((spec.elytra ? spec.accent : spec.primary).r), cbyte((spec.elytra ? spec.accent : spec.primary).g), cbyte((spec.elytra ? spec.accent : spec.primary).b), cbyte(spec.secondary.r), cbyte(spec.secondary.g), cbyte(spec.secondary.b), -ab_ry, ab_ry);
+    sdf.MeshData ab_sm = sdf.mesh(ab_f, -ab_rx * 1.15, -ab_ry * 1.15, bl * 0.26 - ab_rz * 1.15, ab_rx * 1.15, ab_ry * 1.25, bl * 0.26 + ab_rz * 1.15, sdf_res_for_lod(spec.lod, 28, 20, 12), 0.45, 3.0 / max(bl, 0.3));
+    MeshData ab_m = from_sdf_mesh(ab_sm);
+    apply_pattern_overlay(ab_m, spec);
+    parts.push(Part{.name = "abdomen", .bone = bug.abdomen, .skinned = false, .use_surface = true, .mesh = ab_m, .specular = spec.specular, .shininess = spec.shininess});
+
+    // Head + optional mandibles
+    sdf.Field hd_f = sdf.ellipsoid(W * 0.34, bl * 0.13, bl * 0.16) |> sdf.translate(0, 0, -bl * 0.05);
+    if (spec.mandibles) {
+        sdf.Field mnd = cap_between(vec3.of(W * 0.18, -bl * 0.02, -bl * 0.12), vec3.of(W * 0.28, -bl * 0.03, -bl * 0.32), bl * 0.038, bl * 0.012);
+        mnd = sdf.smooth_union(mnd, cap_between(vec3.of(W * 0.28, -bl * 0.03, -bl * 0.32), vec3.of(W * 0.10, -bl * 0.03, -bl * 0.38), bl * 0.016, bl * 0.008), 0.01);
+        hd_f = sdf.smooth_union(hd_f, sdf.mirror_x(mnd), 0.015);
+    }
+    hd_f = sdf.paint(hd_f, cbyte(spec.secondary.r), cbyte(spec.secondary.g), cbyte(spec.secondary.b));
+    sdf.MeshData hd_sm = sdf.mesh(hd_f, -W * 0.46, -bl * 0.18, -bl * 0.44, W * 0.46, bl * 0.18, bl * 0.16, sdf_res_for_lod(spec.lod, 22, 16, 10), 0.4, 3.0 / max(bl, 0.3));
+    parts.push(Part{.name = "head", .bone = bug.head, .skinned = false, .use_surface = true, .mesh = from_sdf_mesh(hd_sm), .specular = spec.specular, .shininess = spec.shininess});
+    parts.push(make_eyes_part(bug.head, vec3.of(W * 0.25, bl * 0.04, -bl * 0.12), bl * 0.042, spec));
+
+    // Antennae & tapered jointed legs
+    int lseg = radial_for_lod(spec.lod, 8, 6, 4);
+    for (int side = 0; side < 2; side += 1) {
+        float sx = side == 0 ? -1.0 : 1.0;
+        MeshBuilder am = mesh_builder();
+        am.add_loft([vec3.of(0, 0, 0), vec3.of(sx * bl * 0.08, bl * 0.06, -bl * 0.16), vec3.of(sx * bl * 0.14, bl * 0.04, -bl * 0.30)], [bl * 0.018, bl * 0.014, bl * 0.010], [bl * 0.018, bl * 0.014, bl * 0.010], 5, spec.secondary);
+        parts.push(make_rigid_part(side == 0 ? "l_antenna" : "r_antenna", side == 0 ? bug.l_antenna : bug.r_antenna, am, spec.specular, spec.shininess, true));
+    }
+
+    float ulen = ll * 0.55;
+    float llen = ll * 0.65;
+    float lt = spec.leg_thickness;
+    for (int i = 0; i < pairs; i += 1) {
+        float t = pairs > 1 ? float(i) / float(pairs - 1) : 0.5;
+        float splay = lerp(-0.35, 0.35, t);
+        vec3.Vec3 ld = vec3.of(-1, 0.25, splay).normalized();
+        vec3.Vec3 rd = vec3.of(1, 0.25, splay).normalized();
+        vec3.Vec3 llow = vec3.of(-0.35, -1, splay * 0.25).normalized();
+        vec3.Vec3 rlow = vec3.of(0.35, -1, splay * 0.25).normalized();
+
+        MeshBuilder lum = mesh_builder(); lum.add_loft([vec3.of(0, 0, 0), ld.scale(ulen)], [lt * 1.1, lt * 0.72], [lt * 1.1, lt * 0.72], lseg, spec.secondary);
+        parts.push(make_rigid_part("l_u" + string(i), bug.l_upper[i], lum, spec.specular, spec.shininess, true));
+        MeshBuilder llm = mesh_builder(); llm.add_loft([vec3.of(0, 0, 0), llow.scale(llen)], [lt * 0.72, lt * 0.34], [lt * 0.72, lt * 0.34], lseg, spec.secondary);
+        parts.push(make_rigid_part("l_l" + string(i), bug.l_lower[i], llm, spec.specular, spec.shininess, true));
+        MeshBuilder rum = mesh_builder(); rum.add_loft([vec3.of(0, 0, 0), rd.scale(ulen)], [lt * 1.1, lt * 0.72], [lt * 1.1, lt * 0.72], lseg, spec.secondary);
+        parts.push(make_rigid_part("r_u" + string(i), bug.r_upper[i], rum, spec.specular, spec.shininess, true));
+        MeshBuilder rlm = mesh_builder(); rlm.add_loft([vec3.of(0, 0, 0), rlow.scale(llen)], [lt * 0.72, lt * 0.34], [lt * 0.72, lt * 0.34], lseg, spec.secondary);
+        parts.push(make_rigid_part("r_l" + string(i), bug.r_lower[i], rlm, spec.specular, spec.shininess, true));
+    }
+
+    return Animal{.spec = spec, .sk = sk, .bug = bug, .parts = parts};
+}
+
+Animal build(Spec spec) {
+    math.Rng rng = math.rng(spec.seed == 0 ? 1 : spec.seed);
+    Spec s = Spec{
+        .name = spec.name, .plan = spec.plan, .surface = spec.surface, .seed = spec.seed, .lod = spec.lod,
+        .length = spec.length * rng.next_range(0.95, 1.05),
+        .height = spec.height * rng.next_range(0.95, 1.05),
+        .width = spec.width * rng.next_range(0.94, 1.06),
+        .neck_len = spec.neck_len, .head_size = spec.head_size, .snout_len = spec.snout_len,
+        .tail_len = spec.tail_len, .tail_radius = spec.tail_radius, .leg_thickness = spec.leg_thickness,
+        .wingspan = spec.wingspan * rng.next_range(0.95, 1.05),
+        .ears = spec.ears, .horns = spec.horns, .hooked_beak = spec.hooked_beak, .hooves = spec.hooves,
+        .dorsal_fin = spec.dorsal_fin, .scutes = spec.scutes, .mandibles = spec.mandibles, .elytra = spec.elytra,
+        .leg_pairs = spec.leg_pairs, .spine_segments = spec.spine_segments,
+        .primary = tint_color(spec.primary, rng.next_range(0.92, 1.08)),
+        .secondary = tint_color(spec.secondary, rng.next_range(0.92, 1.08)),
+        .belly = spec.belly, .accent = spec.accent, .eye_color = spec.eye_color,
+        .pattern = spec.pattern, .specular = spec.specular, .shininess = spec.shininess
+    };
+    switch (s.plan) {
+        case BodyPlan.Quadruped: return build_quadruped(s);
+        case BodyPlan.Avian:     return build_avian(s);
+        case BodyPlan.Aquatic:   return build_aquatic(s);
+        case BodyPlan.Sprawling: return build_sprawling(s);
+        case BodyPlan.Arthropod: return build_arthropod(s);
+    }
+    return build_quadruped(s);
+}
+
+// ---------------------------------------------------------------------------
+// 17 Species Presets
+// ---------------------------------------------------------------------------
+
+Spec wolf_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "wolf", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.85, .width = 0.42, .neck_len = 0.9, .head_size = 0.30, .snout_len = 0.72, .tail_len = 1.15, .tail_radius = 0.068, .leg_thickness = 0.056, .ears = EarStyle.Pointed, .primary = rgb(118, 118, 122), .secondary = rgb(62, 62, 68), .belly = rgb(206, 202, 194), .accent = rgb(75, 72, 70), .eye_color = rgb(215, 175, 62), .pattern = Pattern.Dorsal, .specular = 0.10, .shininess = 14.0};
+}
+Spec deer_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = rgb(168, 118, 72), .secondary = rgb(112, 74, 44), .belly = rgb(232, 222, 200), .accent = rgb(198, 178, 146), .eye_color = rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
+}
+Spec bear_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "bear", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.70, .height = 1.08, .width = 0.68, .neck_len = 0.72, .head_size = 0.38, .snout_len = 0.56, .tail_len = 0.28, .tail_radius = 0.055, .leg_thickness = 0.095, .ears = EarStyle.Rounded, .primary = rgb(98, 66, 44), .secondary = rgb(58, 38, 24), .belly = rgb(138, 98, 66), .accent = rgb(62, 42, 28), .eye_color = rgb(28, 22, 20), .pattern = Pattern.Dorsal, .specular = 0.07, .shininess = 10.0};
+}
+Spec fox_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "fox", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.02, .height = 0.58, .width = 0.30, .neck_len = 0.85, .head_size = 0.23, .snout_len = 0.75, .tail_len = 1.45, .tail_radius = 0.068, .leg_thickness = 0.036, .ears = EarStyle.Pointed, .primary = rgb(206, 98, 38), .secondary = rgb(56, 36, 28), .belly = rgb(238, 232, 222), .accent = rgb(242, 238, 230), .eye_color = rgb(202, 138, 36), .pattern = Pattern.Dorsal, .specular = 0.12, .shininess = 16.0};
+}
+Spec horse_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "horse", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.88, .height = 1.42, .width = 0.56, .neck_len = 1.55, .head_size = 0.36, .snout_len = 0.92, .tail_len = 1.25, .tail_radius = 0.065, .leg_thickness = 0.062, .ears = EarStyle.Pointed, .hooves = true, .primary = rgb(124, 76, 46), .secondary = rgb(44, 30, 22), .belly = rgb(156, 102, 66), .accent = rgb(40, 28, 22), .eye_color = rgb(32, 24, 20), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+}
+Spec eagle_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "eagle", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.62, .head_size = 0.24, .wingspan = 2.1, .hooked_beak = true, .primary = rgb(78, 54, 36), .secondary = rgb(44, 30, 20), .belly = rgb(104, 72, 48), .accent = rgb(238, 235, 228), .eye_color = rgb(235, 198, 60), .pattern = Pattern.Dorsal, .specular = 0.16, .shininess = 20.0};
+}
+Spec crow_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "crow", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.44, .head_size = 0.18, .wingspan = 1.15, .primary = rgb(34, 36, 46), .secondary = rgb(20, 22, 30), .belly = rgb(44, 48, 62), .accent = rgb(30, 32, 42), .eye_color = rgb(18, 18, 22), .pattern = Pattern.Solid, .specular = 0.35, .shininess = 42.0};
+}
+Spec robin_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "robin", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.30, .head_size = 0.14, .wingspan = 0.72, .primary = rgb(92, 86, 80), .secondary = rgb(58, 54, 50), .belly = rgb(206, 86, 44), .accent = rgb(86, 78, 72), .eye_color = rgb(20, 18, 18), .pattern = Pattern.Dorsal, .specular = 0.14, .shininess = 18.0};
+}
+Spec shark_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "shark", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 2.1, .height = 0.46, .width = 0.38, .dorsal_fin = true, .spine_segments = 8, .primary = rgb(92, 108, 126), .secondary = rgb(58, 72, 88), .belly = rgb(224, 228, 232), .accent = rgb(68, 82, 98), .eye_color = rgb(16, 18, 24), .pattern = Pattern.Dorsal, .specular = 0.45, .shininess = 52.0};
+}
+Spec trout_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "trout", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 0.85, .height = 0.22, .width = 0.16, .dorsal_fin = true, .spine_segments = 7, .primary = rgb(78, 126, 98), .secondary = rgb(44, 62, 48), .belly = rgb(220, 212, 192), .accent = rgb(212, 118, 126), .eye_color = rgb(220, 195, 78), .pattern = Pattern.Spotted, .specular = 0.55, .shininess = 64.0};
+}
+Spec koi_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "koi", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 0.92, .height = 0.24, .width = 0.20, .dorsal_fin = true, .spine_segments = 8, .primary = rgb(232, 104, 42), .secondary = rgb(36, 32, 34), .belly = rgb(246, 242, 234), .accent = rgb(245, 220, 178), .eye_color = rgb(24, 20, 20), .pattern = Pattern.Calico, .specular = 0.58, .shininess = 68.0};
+}
+Spec lizard_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "lizard", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 0.78, .height = 0.24, .width = 0.22, .head_size = 0.20, .snout_len = 0.45, .leg_thickness = 0.028, .leg_pairs = 2, .primary = rgb(84, 162, 76), .secondary = rgb(46, 98, 44), .belly = rgb(198, 216, 146), .accent = rgb(120, 186, 86), .eye_color = rgb(226, 190, 48), .pattern = Pattern.Striped, .specular = 0.36, .shininess = 42.0};
+}
+Spec crocodile_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "crocodile", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 1.95, .height = 0.38, .width = 0.48, .head_size = 0.42, .snout_len = 1.15, .leg_thickness = 0.068, .scutes = true, .leg_pairs = 2, .primary = rgb(72, 92, 58), .secondary = rgb(42, 54, 34), .belly = rgb(176, 168, 128), .accent = rgb(52, 64, 42), .eye_color = rgb(198, 176, 48), .pattern = Pattern.Banded, .specular = 0.34, .shininess = 36.0};
+}
+Spec snake_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "snake", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 1.85, .height = 0.14, .width = 0.14, .leg_pairs = 0, .spine_segments = 11, .primary = rgb(98, 134, 62), .secondary = rgb(52, 64, 32), .belly = rgb(208, 202, 150), .accent = rgb(162, 142, 64), .eye_color = rgb(215, 162, 34), .pattern = Pattern.Banded, .specular = 0.42, .shininess = 48.0};
+}
+Spec beetle_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "beetle", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.72, .height = 0.46, .width = 0.42, .leg_thickness = 0.024, .mandibles = true, .elytra = true, .leg_pairs = 3, .primary = rgb(36, 98, 118), .secondary = rgb(22, 42, 56), .belly = rgb(28, 32, 38), .accent = rgb(48, 156, 148), .eye_color = rgb(22, 16, 18), .pattern = Pattern.Dorsal, .specular = 0.68, .shininess = 80.0};
+}
+Spec ant_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ant", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.56, .height = 0.38, .width = 0.24, .leg_thickness = 0.016, .mandibles = true, .leg_pairs = 3, .primary = rgb(118, 42, 26), .secondary = rgb(62, 22, 16), .belly = rgb(88, 30, 20), .accent = rgb(48, 18, 14), .eye_color = rgb(18, 14, 14), .pattern = Pattern.Solid, .specular = 0.52, .shininess = 62.0};
+}
+Spec spider_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "spider", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.68, .height = 0.62, .width = 0.36, .leg_thickness = 0.022, .mandibles = true, .leg_pairs = 4, .primary = rgb(52, 44, 48), .secondary = rgb(28, 24, 28), .belly = rgb(68, 56, 60), .accent = rgb(192, 58, 42), .eye_color = rgb(16, 12, 16), .pattern = Pattern.Spotted, .specular = 0.32, .shininess = 36.0};
+}
+
+Animal wolf(int seed = 1, int lod = 0) { return build(wolf_spec(seed, lod)); }
+Animal deer(int seed = 1, int lod = 0) { return build(deer_spec(seed, lod)); }
+Animal bear(int seed = 1, int lod = 0) { return build(bear_spec(seed, lod)); }
+Animal fox(int seed = 1, int lod = 0) { return build(fox_spec(seed, lod)); }
+Animal horse(int seed = 1, int lod = 0) { return build(horse_spec(seed, lod)); }
+Animal eagle(int seed = 1, int lod = 0) { return build(eagle_spec(seed, lod)); }
+Animal crow(int seed = 1, int lod = 0) { return build(crow_spec(seed, lod)); }
+Animal robin(int seed = 1, int lod = 0) { return build(robin_spec(seed, lod)); }
+Animal shark(int seed = 1, int lod = 0) { return build(shark_spec(seed, lod)); }
+Animal trout(int seed = 1, int lod = 0) { return build(trout_spec(seed, lod)); }
+Animal koi(int seed = 1, int lod = 0) { return build(koi_spec(seed, lod)); }
+Animal lizard(int seed = 1, int lod = 0) { return build(lizard_spec(seed, lod)); }
+Animal crocodile(int seed = 1, int lod = 0) { return build(crocodile_spec(seed, lod)); }
+Animal snake(int seed = 1, int lod = 0) { return build(snake_spec(seed, lod)); }
+Animal beetle(int seed = 1, int lod = 0) { return build(beetle_spec(seed, lod)); }
+Animal ant(int seed = 1, int lod = 0) { return build(ant_spec(seed, lod)); }
+Animal spider(int seed = 1, int lod = 0) { return build(spider_spec(seed, lod)); }
+
+string[] preset_names() {
+    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider"];
+}
+
+Spec spec_by_name(string name, int seed = 1, int lod = 0) {
+    switch (lower(name)) {
+        case "wolf":      return wolf_spec(seed, lod);
+        case "deer":      return deer_spec(seed, lod);
+        case "bear":      return bear_spec(seed, lod);
+        case "fox":       return fox_spec(seed, lod);
+        case "horse":     return horse_spec(seed, lod);
+        case "eagle":     return eagle_spec(seed, lod);
+        case "crow":      return crow_spec(seed, lod);
+        case "robin":     return robin_spec(seed, lod);
+        case "shark":     return shark_spec(seed, lod);
+        case "trout":     return trout_spec(seed, lod);
+        case "koi":       return koi_spec(seed, lod);
+        case "lizard":    return lizard_spec(seed, lod);
+        case "crocodile": return crocodile_spec(seed, lod);
+        case "snake":     return snake_spec(seed, lod);
+        case "beetle":    return beetle_spec(seed, lod);
+        case "ant":       return ant_spec(seed, lod);
+        case "spider":    return spider_spec(seed, lod);
+    }
+    return wolf_spec(seed, lod);
+}
+
+Animal from_name(string name, int seed = 1, int lod = 0) {
+    return build(spec_by_name(name, seed, lod));
+}
+
+// ---------------------------------------------------------------------------
+// Habitat spawning & Taxonomy mapping
+// ---------------------------------------------------------------------------
+
+Spec[] habitat_species(Habitat h, int seed = 1, int lod = 0) {
+    switch (h) {
+        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), robin_spec(seed + 4, lod), beetle_spec(seed + 5, lod)];
+        case Habitat.Grassland: return [horse_spec(seed, lod), deer_spec(seed + 1, lod), fox_spec(seed + 2, lod), eagle_spec(seed + 3, lod), ant_spec(seed + 4, lod)];
+        case Habitat.Water:     return [shark_spec(seed, lod), trout_spec(seed + 1, lod), koi_spec(seed + 2, lod)];
+        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), crow_spec(seed + 3, lod)];
+        case Habitat.Mountain:  return [eagle_spec(seed, lod), wolf_spec(seed + 1, lod), bear_spec(seed + 2, lod)];
+        case Habitat.Desert:    return [lizard_spec(seed, lod), snake_spec(seed + 1, lod), spider_spec(seed + 2, lod), beetle_spec(seed + 3, lod)];
+        case Habitat.Urban:     return [crow_spec(seed, lod), robin_spec(seed + 1, lod), fox_spec(seed + 2, lod), ant_spec(seed + 3, lod), spider_spec(seed + 4, lod)];
+        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod)];
+    }
+    return [fox_spec(seed, lod)];
+}
+
+Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
+    string k = lower(taxon);
+    if (k == "canidae" || k == "wolf") return wolf_spec(seed, lod);
+    if (k == "vulpes" || k == "fox") return fox_spec(seed, lod);
+    if (k == "cervidae" || k == "deer") return deer_spec(seed, lod);
+    if (k == "ursidae" || k == "bear") return bear_spec(seed, lod);
+    if (k == "equidae" || k == "horse") return horse_spec(seed, lod);
+    if (k == "accipitridae" || k == "eagle") return eagle_spec(seed, lod);
+    if (k == "corvidae" || k == "crow") return crow_spec(seed, lod);
+    if (k == "turdidae" || k == "robin") return robin_spec(seed, lod);
+    if (k == "carcharhinidae" || k == "shark") return shark_spec(seed, lod);
+    if (k == "salmonidae" || k == "trout") return trout_spec(seed, lod);
+    if (k == "cyprinidae" || k == "koi") return koi_spec(seed, lod);
+    if (k == "lacertidae" || k == "lizard") return lizard_spec(seed, lod);
+    if (k == "crocodylidae" || k == "crocodile") return crocodile_spec(seed, lod);
+    if (k == "colubridae" || k == "snake") return snake_spec(seed, lod);
+    if (k == "scarabaeidae" || k == "beetle") return beetle_spec(seed, lod);
+    if (k == "formicidae" || k == "ant") return ant_spec(seed, lod);
+    if (k == "araneidae" || k == "spider") return spider_spec(seed, lod);
+    return fox_spec(seed, lod);
+}
+
+// ---------------------------------------------------------------------------
+// Lightweight Wildlife Behaviours
+// ---------------------------------------------------------------------------
+
+class Agent {
+    Animal animal;
+    Behavior state;
+    vec3.Vec3 pos;
+    vec3.Vec3 vel;
+    float yaw;
+    float phase;
+    float speed;
+    float timer;
+    float time;
+    vec3.Vec3 home;
+    float roam_radius;
+    float fear_radius;
+    float cruise_height;
+    math.Rng rng;
+
+    void update(float dt, Agent[] neighbors, vec3.Vec3 threat = vec3.Vec3{0, 0, 0}, bool has_threat = false, rig.Ground ground = null) {
+        if (dt <= 0.0) return;
+        time += dt;
+        timer -= dt;
+        vec3.Vec3 desired = vec3.zero();
+        float target_spd = 0.0;
+        rig.QuadGait gait = rig.QuadGait.Walk;
+        float glide = 0.0;
+        float turn_hint = 0.0;
+        bool fleeing = false;
+
+        if (has_threat) {
+            vec3.Vec3 away = pos.sub(threat);
+            float dist = away.length();
+            if (dist < fear_radius && dist > 1e-4) {
+                fleeing = true;
+                desired = away.scale(1.0 / dist);
+                target_spd = animal.spec.plan == BodyPlan.Avian ? 4.2 : animal.spec.plan == BodyPlan.Aquatic ? 2.8 : 2.6;
+                gait = rig.QuadGait.Gallop;
+                if (state == Behavior.Perch) state = Behavior.Flock;
+            }
+        }
+
+        if (!fleeing) {
+            switch (state) {
+                case Behavior.Graze:
+                    if (timer <= 0.0) {
+                        if (speed > 0.1) { speed = 0.0; timer = rng.next_range(1.6, 3.2); }
+                        else { float ang = rng.next_range(0.0, TAU); vel = vec3.of(sin(ang), 0, cos(ang)).scale(0.65); timer = rng.next_range(1.8, 3.5); }
+                    }
+                    desired = home.sub(pos).length() > roam_radius ? home.sub(pos).normalized() : vel.normalized();
+                    target_spd = timer > 0.0 && vel.length2() > 0.05 && speed >= 0.05 ? 0.65 : (vel.length2() > 0.05 && timer < 1.2 ? 0.55 : 0.0);
+                case Behavior.Wander:
+                    if (timer <= 0.0) {
+                        float ang = yaw + rng.next_range(-1.2, 1.2);
+                        desired = vec3.of(-sin(ang), 0, -cos(ang));
+                        timer = rng.next_range(1.5, 3.4);
+                    } else {
+                        desired = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
+                    }
+                    vec3.Vec3 to_home = home.sub(pos);
+                    if (to_home.length() > roam_radius) desired = desired.add(to_home.normalized().scale(1.6)).normalized();
+                    target_spd = animal.spec.plan == BodyPlan.Arthropod ? 0.55 : 1.05;
+                    gait = rig.QuadGait.Trot;
+                case Behavior.Flock:
+                    vec3.Vec3 sep = vec3.zero(); vec3.Vec3 ali = vec3.zero(); vec3.Vec3 coh = vec3.zero(); int ncount = 0;
+                    for (int i = 0; i < neighbors.len; i += 1) {
+                        Agent nb = neighbors[i];
+                        if (nb == this || nb.animal.spec.plan != BodyPlan.Avian) continue;
+                        vec3.Vec3 d = pos.sub(nb.pos); float dl = d.length();
+                        if (dl < 3.5 && dl > 1e-4) {
+                            if (dl < 1.4) sep = sep.add(d.scale(1.0 / (dl * dl)));
+                            ali = ali.add(nb.vel); coh = coh.add(nb.pos); ncount += 1;
+                        }
+                    }
+                    desired = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
+                    if (ncount > 0) {
+                        ali = ali.scale(1.0 / float(ncount)).normalized();
+                        coh = coh.scale(1.0 / float(ncount)).sub(pos).normalized();
+                        desired = desired.add(sep.scale(1.5)).add(ali.scale(0.65)).add(coh.scale(0.45));
+                    }
+                    vec3.Vec3 to_orbit = home.add(vec3.of(0, cruise_height - home.y, 0)).sub(pos);
+                    if (to_orbit.length() > roam_radius * 0.85) desired = desired.add(to_orbit.normalized().scale(1.4));
+                    desired = desired.normalized();
+                    target_spd = 3.2;
+                    glide = clamp(sin(time * 0.85) * 0.8 + 0.2, 0.0, 1.0);
+                case Behavior.Swim:
+                    vec3.Vec3 s_sep = vec3.zero();
+                    for (int i = 0; i < neighbors.len; i += 1) {
+                        Agent nb = neighbors[i];
+                        if (nb == this || nb.animal.spec.plan != BodyPlan.Aquatic) continue;
+                        vec3.Vec3 d = pos.sub(nb.pos); float dl = d.length();
+                        if (dl < 1.8 && dl > 1e-4) s_sep = s_sep.add(d.scale(1.0 / (dl * dl)));
+                    }
+                    vec3.Vec3 base_d = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
+                    desired = base_d.add(s_sep.scale(0.9));
+                    vec3.Vec3 sw_home = home.sub(pos);
+                    if (sw_home.length() > roam_radius * 0.8) desired = desired.add(sw_home.normalized().scale(1.5));
+                    desired = vec3.of(desired.x, desired.y * 0.25, desired.z).normalized();
+                    target_spd = 1.6;
+                case Behavior.Perch:
+                    target_spd = 0.0;
+                case Behavior.Flee:
+                    target_spd = 2.4; gait = rig.QuadGait.Gallop;
+                    desired = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
+            }
+        }
+
+        if (target_spd > 0.01 && desired.length2() > 1e-5) {
+            vec3.Vec3 want_v = desired.normalized().scale(target_spd);
+            vel = vec3.lerp(vel, want_v, clamp(dt * 3.2, 0.0, 1.0));
+            pos = pos.add(vel.scale(dt));
+            float want_yaw = atan2(-vel.x, -vel.z);
+            turn_hint = math.angle_diff(yaw, want_yaw);
+            yaw = math.damp_angle(yaw, want_yaw, 5.5, dt);
+        } else {
+            vel = vel.scale(clamp(1.0 - dt * 5.0, 0.0, 1.0));
+        }
+
+        if (ground != null && animal.spec.plan != BodyPlan.Avian && animal.spec.plan != BodyPlan.Aquatic) {
+            pos = pos with { y = ground(pos.x, pos.z) };
+        }
+        speed = vel.length();
+        float cycle_rate = animal.spec.plan == BodyPlan.Avian ? 7.2 : lerp(1.0, 8.5, clamp(speed * 0.45, 0.0, 1.0));
+        phase += dt * cycle_rate;
+        animal.set_root(pos, yaw, 0.0, 0.0, 1.0);
+        animal.animate(phase, clamp(speed * 0.5, 0.0, 1.2), time, clamp(turn_hint, -1.0, 1.0), gait, glide, state == Behavior.Perch && has_threat, threat, ground);
+    }
+}
+
+Agent agent(Animal a, vec3.Vec3 home, Behavior initial = Behavior.Wander, int seed = 1) {
+    math.Rng r = math.rng(seed == 0 ? 1 : seed);
+    float ang = r.next_range(0.0, TAU);
+    return Agent{
+        .animal = a, .state = initial, .pos = home, .vel = vec3.of(-sin(ang), 0, -cos(ang)).scale(0.5),
+        .yaw = ang, .phase = r.next_range(0.0, TAU), .speed = 0.0, .timer = r.next_range(0.5, 2.0), .time = 0.0,
+        .home = home, .roam_radius = 6.0, .fear_radius = 4.0, .cruise_height = home.y > 0.5 ? home.y : 3.0, .rng = r
+    };
+}

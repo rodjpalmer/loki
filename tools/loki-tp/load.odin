@@ -10,6 +10,7 @@ import loki "../../loki"
 import loki_asm "../../loki/asm"
 import loki_audio "../../loki/audio"
 import loki_csg "../../loki/csg"
+import loki_sdf "../../loki/sdf"
 import loki_data "../../loki/data"
 import loki_fs "../../loki/fs"
 import loki_markdown "../../loki/markdown"
@@ -22,10 +23,10 @@ import loki_time "../../loki/time"
 import loki_ui "../../loki/ui"
 
 // Packages under loki/ that register modules, in the order of loki/modules.
-MODULES := []string{"asm", "csg", "fs", "markdown", "sys", "term", "time", "ui", "data", "net", "vm"}
+MODULES := []string{"asm", "csg", "sdf", "fs", "markdown", "sys", "term", "time", "ui", "data", "net", "vm"}
 // And with SDL3, for programs with a window. "ui_sdl" is part of loki/ui,
 // "runner" the frame clock (rt/game.odin).
-GUI_MODULES := []string{"sdl3", "audio", "asm", "csg", "fs", "markdown", "sys", "term", "time", "ui", "ui_sdl", "data", "net", "vm", "runner"}
+GUI_MODULES := []string{"sdl3", "audio", "asm", "csg", "sdf", "fs", "markdown", "sys", "term", "time", "ui", "ui_sdl", "data", "net", "vm", "runner"}
 
 // What loki/modules has for scripts without SDL3, which the generated program has itself.
 TIME_PRELUDE :: "extern float time();\nextern void sleep(int ms);\nextern bool sdl_available();\n"
@@ -52,6 +53,7 @@ new_vm :: proc(modules: []string) -> ^loki.VM {
 		switch m {
 		case "asm":      loki_asm.register(vm)
 		case "csg":      loki_csg.register(vm)
+		case "sdf":      loki_sdf.register(vm)
 		case "fs":       loki_fs.register(vm)
 		case "markdown": loki_markdown.register(vm)
 		case "sys":      loki_sys.register(vm, nil)
