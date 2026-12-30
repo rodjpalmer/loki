@@ -4,10 +4,10 @@ You have a folder with a game or a tool, and somebody else should run it. There 
 
 | | Make it with | They need | It may touch their files |
 |---|---|---|---|
-| `critter.fenrir` | `loki -bundle critter` | `loki` | no, only its own state |
+| `critter.fenrir` | `loki -bundle critter` | `loki` | only its own state, and what they allow |
 | `critter.exe` | `loki-tp critter` | the folder `assets` next to it, and SDL3's DLLs for a window | yes, like any program |
 
-References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md).
+References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/permissions`](../../examples/permissions/permissions.loki) asks for a server.
 
 ## The folder
 
@@ -70,17 +70,28 @@ The last line runs it as others will: locked, and with new state, in the folder 
 
 ## If it needs more
 
-A program that talks to a server can't, until the user allows it:
+A program that talks to a server asks for it in `meta.toml`:
 
-```sh
-loki -bastion:allow-net=api.example.com:443 critter.fenrir
+```toml
+[bastion]
+net = ["api.example.com:443"]
+why = "To fetch the high scores"
 ```
 
-So handle the error, and say what is missing:
+`loki critter.fenrir` then shows the player what it wants, and why, before it starts. They can say yes, for once or for good, or no. The other things to ask for are in [the reference](../API/runtime/fenrir.md#asking-for-more). Ask for little: `system = true` unlocks everything, and warns the player about it.
+
+Players who say no still run your program, so handle the error:
 
 ```c
 net.Connection c = net.connect("api.example.com", 443) catch (e) {
-    if (e.kind == .Denied) print("Start me with -bastion:allow-net=api.example.com:443 to play online");
+    if (e.kind == .Denied) print("Playing offline: loki -ask critter.fenrir asks again");
     return;
 };
+```
+
+To try it without being asked, for example in a test, answer with options:
+
+```sh
+loki -bastion:allow-net=api.example.com:443 critter.fenrir
+loki -bastion:strict critter.fenrir                          # no to everything
 ```

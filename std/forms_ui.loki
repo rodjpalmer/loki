@@ -22,6 +22,13 @@ import "std:strings";
 // then `form.accepted` says if it was with OK.
 bool draw(ui.Context ctx, forms.Form form) {
     ctx.push_id("form:" + form.title);
+    if (form.intro != "") {
+        for (string line : strings.split(form.intro, "\n")) {
+            if (line == "") ctx.spacer(6.0);
+            else ctx.text_wrapped(line);
+        }
+        ctx.spacer(8.0);
+    }
     float left = 60.0;
     for (forms.Field f : form.fields) left = max(left, ctx.measure_text(f.label) + 16.0);
     for (forms.Field f : form.fields) {
@@ -78,8 +85,11 @@ string uncovered(string before, string dots, int caret) {
 bool! run(forms.Form form) {
     form.done = false;
     bool mine = window_width() == 0;
-    int high = form.lines() * 38 + 130;
-    if (mine) try window_open(form.title, 520, imin(high + 60, 900));
+    // About as big as it needs to be, with room for a problem or the choices of a list
+    int wide = imin(imax(form.label_width() * 10 + 240, 520), 760);
+    int high = form.lines() * 36 + 140;
+    if (form.intro != "") for (string line : forms.wrap(form.intro, wide / 10)) high += line == "" ? 10 : 26;
+    if (mine) try window_open(form.title, wide, imin(high, 900));
     defer if (mine) window_close();
     ui.Context ctx = ui.create(ui_sdl.renderer_2d(font.face(17).top_left()), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
     ui_sdl.HostSync sync = ui_sdl.HostSync{};

@@ -457,6 +457,8 @@ style_field_i :: proc(v: loki.Value, name: string) -> i64 {
 
 init_console :: proc() { os_init_term() }
 is_tty :: proc() -> bool { return os_is_tty() }
+// Somebody can read what is written, and type an answer
+can_ask :: proc() -> bool { return os_is_tty() && os.is_tty(os.stdin) }
 colors_active :: proc() -> bool { return should_color() }
 read_key_raw :: proc() -> (name: string, text: string, ctrl: bool, alt: bool) { return os_read_key() }
 

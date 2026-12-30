@@ -78,6 +78,7 @@ class Field {
 
 class Form {
     string title;
+    string intro;                   // above the fields, over as many lines as it needs
     Field[] fields;
     string ok, cancel;              // what the buttons say
     themes.Palette look;
@@ -136,7 +137,7 @@ class Form {
     bool! run() {
         done = false;
         int wide = imin(imax(width(), 44), imax(term.width(), 1));
-        int high = imin(lines() + 6 + imin(fields.len, 2), imax(term.height(), 1));  // with room for a problem or two
+        int high = imin(lines() + 6 + head(wide) + imin(fields.len, 2), imax(term.height(), 1));  // with room for a problem or two
         try cells.play(this, wide, imax(high, 1));
         return done && accepted;
     }
@@ -221,13 +222,20 @@ class Form {
     int label_width() {
         int most = 0;
         for (Field f : fields) most = imax(most, rune_count(f.label));
-        return imin(most, 24);
+        return imin(most, 48);
     }
     int width() {
-        int most = imax(rune_count(title) + 8, label_width() + 34);
+        int most = imax(rune_count(title) + 8, label_width() + (typing_needed() ? 34 : 20));
+        if (intro != "") most = imax(most, 70);
         for (Field f : fields) most = imax(most, rune_count(f.help) + 6);
         return imin(most, 76);
     }
+    bool typing_needed() {
+        for (Field f : fields) if (f.typed()) return true;
+        return false;
+    }
+    // Lines above the fields, with an empty one after them
+    int head(int wide) { return intro == "" ? 0 : wrap(intro, imax(wide - 6, 1)).len + 1; }
     int lines() {
         int n = fields.len;
         for (Field f : fields) if (f.problem != "") n++;
@@ -242,9 +250,16 @@ class Form {
         if (title != "") g.center(0, " " + title + " ", p.title_fg, p.title_bg);
 
         int x = 3;
-        int to = x + label_width() + 2;
+        int to = x + imax(imin(label_width(), g.w - 22), 1) + 2;
         int wide = g.w - to - 3;
-        int room = imax(g.h - 6, 1);                    // the frame, the buttons, the help and a line between
+        int start = 2;
+        if (intro != "") {
+            string[] above = wrap(intro, imax(g.w - 6, 1));
+            int fit = imin(above.len, imax(g.h - 9, 0));        // two fields stay in view
+            for (int i = 0; i < fit; i++) g.text(x, 2 + i, above[i], p.fg);
+            if (fit > 0) start += fit + 1;
+        }
+        int room = imax(g.h - start - 4, 1);            // the frame, the buttons, the help and a line between
         // The field that has the keys, and its problem, are always in view
         int line = 0;
         for (int i = 0; i < imin(at, fields.len); i++) line += fields[i].problem != "" ? 2 : 1;
@@ -253,18 +268,18 @@ class Form {
         if (foot >= top + room) top = foot - room + 1;
         top = imin(imin(top, line), imax(lines() - room, 0));
 
-        int y = 2 - top;
+        int y = start - top;
         for (int i, Field f : fields) {
-            if (y >= 2 && y < 2 + room) field_at(g, f, i == at, x, to, y, wide);
+            if (y >= start && y < start + room) field_at(g, f, i == at, x, to, y, wide);
             y++;
             if (f.problem == "") continue;
-            if (y >= 2 && y < 2 + room) g.text(to, y, cut(f.problem, wide), p.danger);
+            if (y >= start && y < start + room) g.text(to, y, cut(f.problem, wide), p.danger);
             y++;
         }
-        if (top > 0) g.put(g.w - 2, 2, '↑', p.muted);
-        if (lines() - top > room) g.put(g.w - 2, 1 + room, '↓', p.muted);
+        if (top > 0) g.put(g.w - 2, start, '↑', p.muted);
+        if (lines() - top > room) g.put(g.w - 2, start - 1 + room, '↓', p.muted);
 
-        if (at < fields.len) g.text(x, g.h - 2, fields[at].help, p.muted);
+        if (at < fields.len) g.text(x, g.h - 2, cut(fields[at].help, g.w - 6), p.muted);
         int right = g.w - 3 - rune_count(cancel) - 4;
         button(g, right, g.h - 3, cancel, at == fields.len + 1);
         button(g, right - rune_count(ok) - 6, g.h - 3, ok, at == fields.len);
@@ -369,6 +384,27 @@ string words(string name) {
         if (big && small_before) out += " ";
         if (out == "") out = upper(char(r));
         else out += big && !big_before && !big_after ? lower(char(r)) : char(r);        // "ID" stays
+    }
+    return out;
+}
+
+// In lines of at most `wide` letters. A word that is longer is broken
+string[] wrap(string s, int wide) {
+    string[] out = [];
+    for (string part : strings.split(s, "\n")) {
+        string line = "";
+        for (string word : strings.split(part, " ")) {
+            while (rune_count(word) > wide) {
+                if (line != "") { out.push(line); line = ""; }
+                rune[] all = runes(word);
+                out.push(runes_to_string(all[0:wide]));
+                word = runes_to_string(all[wide:all.len]);
+            }
+            if (line == "") line = word;
+            else if (rune_count(line) + 1 + rune_count(word) <= wide) line += " " + word;
+            else { out.push(line); line = word; }
+        }
+        out.push(line);
     }
     return out;
 }

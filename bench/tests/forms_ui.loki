@@ -87,6 +87,13 @@ test "a form in a window" {
     assert(after == Login{ .user = "anna", .password = "abyzc", .level = 5 });
 }
 
+test "an introduction in a window" {
+    forms.Form f = forms.form("").toggle("a", "A");
+    f.intro = "Hello there";
+    Window w = window(f);
+    assert(w.seen.texts.has("Hello there") && w.seen.texts["Hello there"].y < w.seen.texts["A"].y);
+}
+
 test "leaving it" {
     Window w = window(forms.form("").text("a", "A"));
     assert(w.click("Cancel") && w.form.done && !w.form.accepted);

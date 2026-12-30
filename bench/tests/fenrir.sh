@@ -12,7 +12,14 @@ PATH=$(dirname "$loki"):$PWD/bin:$PATH # SDL3's DLLs
 SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-dummy} SDL_AUDIO_DRIVER=dummy
 export PATH SDL_VIDEO_DRIVER SDL_AUDIO_DRIVER
 tmp=$(mktemp -d)
-trap 'cd /; rm -rf "$tmp"' EXIT
+# Answers are kept in the folder of the user. Windows has only that one, so there it is an id of our own
+id=loki.test.$$
+case $(uname) in
+MINGW*|MSYS*|CYGWIN*) kept=$(cygpath -u "$LOCALAPPDATA")/loki/$id ;;
+Darwin) HOME=$tmp; export HOME; kept="$tmp/Library/Application Support/loki/$id" ;;
+*) XDG_DATA_HOME=$tmp/data; export XDG_DATA_HOME; kept=$tmp/data/loki/$id ;;
+esac
+trap 'cd /; rm -rf "$tmp" "$kept"' EXIT
 mkdir "$tmp/alone"
 cp "$loki" "$tmp/alone/loki.exe" # without std and the DLLs
 cp -r bench/tests/packed bench/tests/app "$tmp/"
@@ -145,6 +152,55 @@ check "nothing written" "" "$(ls | grep made.txt)"
 check "state" "kept" "$(cat st/n.txt)"
 check "what the user allows" "fs WORKED" "$(go -bastion:allow=system lock.fenrir | tr '|' '\n' | grep '^fs')"
 
+# --- asking the user (the form: ask.loki in this folder) ---
+mkdir wants
+cat >wants/wants.loki <<'END'
+import "loki:net"; import "loki:app";
+void! main() {
+    net.connect("127.0.0.1", 9) catch (e) { print("one", e.kind == .Denied); };
+    net.connect("127.0.0.2", 9) catch (e) { print("two", e.kind == .Denied); };
+}
+test "t" { net.connect("127.0.0.1", 9) catch (e) { assert(e.kind == .Denied); }; }
+END
+meta() { printf 'id = "%s"\n[bastion]\n%s\n' "$id" "$1" >wants/meta.toml; }
+# Which driver doesn't matter: nobody must see a window
+ask() { SDL_VIDEO_DRIVER=dummy go "$@"; }
+meta 'net = ["127.0.0.1:9", "127.0.0.2:9"]
+clipboard = true
+desktop = false
+why = "To play"'
+check "-bundle says what it asks for" "It asks the user for net 127.0.0.1:9, net 127.0.0.2:9, clipboard" "$(bundle wants | sed -n 2p)"
+how="loki: wants.fenrir wants more than its own files, and there is nobody to ask, so it doesn't get it. To allow it: -bastion:allow-net=127.0.0.1:9 -bastion:allow-net=127.0.0.2:9 -bastion:allow=clipboard|loki: to run it without, and without this message: -bastion:strict"
+check "nobody to ask: no" "$how|one true|two true| rc=0" "$(ask wants.fenrir)"
+check "and with -test" "$how|PASS  t|1/1 tests passed| rc=0" "$(ask -test wants.fenrir)"
+check "-check asks nothing" "ok: wants.loki| rc=0" "$(ask -check wants.fenrir)"
+check "options are the answer" "one false|two true| rc=0" "$(ask -bastion:allow-net=127.0.0.1:9 wants.fenrir)"
+check "no is one too" "one true|two true| rc=0" "$(ask -bastion:strict wants.fenrir)"
+check "-ask is for bundles" "loki: -ask is for a bundle, and without -bastion: options| rc=2" "$(ask -ask wants)"
+check "-ask or options" "loki: -ask is for a bundle, and without -bastion: options| rc=2" "$(ask -ask -bastion:strict wants.fenrir)"
+check "-ask with nothing to ask" "loki: code.fenrir asks for nothing|hi| rc=7" "$(ask -ask code.fenrir)"
+
+sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | tr -d '\\\\' | cut -d' ' -f1; }
+mkdir -p "$kept/allowed"
+answer="$kept/allowed/$(sum wants.fenrir).txt"
+printf '# a note\nnet 127.0.0.2:9\nsystem\n' >"$answer"
+check "a kept answer, and only what it asks for" "one true|two false| rc=0" "$(ask wants.fenrir)"
+cp wants.fenrir moved.fenrir
+check "belongs to the file, whatever its name" "one true|two false| rc=0" "$(ask moved.fenrir)"
+check "options go first" "one false|two true| rc=0" "$(ask -bastion:allow-net=127.0.0.1:9 wants.fenrir)"
+echo "// new" >>wants/wants.loki
+bundle -o:newer.fenrir wants >/dev/null
+check "another file with this id has no answer" "one true|two true| rc=0" "$(ask newer.fenrir | sed 's/.*strict|//')"
+check "-ask forgets it" "one true|two true| " "$(ask -ask wants.fenrir | sed 's/.*strict|//;s/ rc=0//') $(cat "$answer" 2>/dev/null)"
+
+bad() { meta "$1"; bundle wants; }
+check "a request that doesn't exist" 'loki: wants/meta.toml: [bastion] there is no "exec": a program can ask for net, listen, clipboard, desktop and system, and say why' "$(bad 'exec = ["git"]')"
+check "a host that isn't one" 'loki: wants/meta.toml: [bastion] net: "a:b" is not a host, host:port or address/bits' "$(bad 'net = ["a:b"]')"
+check "a host that looks like another" "1" "$(bad 'net = ["ex\u0430mple.com"]' | grep -c 'is not a host')"
+check "not a list" 'loki: wants/meta.toml: [bastion] net should be a list, like ["api.example.com:443"]' "$(bad 'net = "a.com"')"
+check "not a yes or no" 'loki: wants/meta.toml: [bastion] system should be true or false' "$(bad 'system = "yes"')"
+check "too many" "loki: wants/meta.toml: [bastion] asks for 17 things, and more than 16 is too much to ask" "$(bad 'net = ["a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a"]')"
+
 # --- others than ours ---
 head -c 200 code.fenrir >cut.fenrir
 echo "not a zip" >text.fenrir
@@ -153,25 +209,30 @@ check "another file" "loki: text.fenrir is not a bundle, or it is damaged| rc=1"
 check "no file" "loki: can't read none.fenrir| rc=1" "$(go none.fenrir)"
 cat >fake.loki <<'END'
 import "loki:fs";
-void! build(string name, string about, string script) {
+void! build(string name, string about, string script, string meta = "") {
     fs.ZipPath z = try fs.zip_create(name);
     fs.File f = try z.create("fenrir.toml", "w");
     try f.write(binary(about));
     fs.Path d = try z.mkdir("scripts");
     fs.File s = try d.create(script, "w");
     try s.write(binary("void main() { print(1); }"));
+    if (meta == "") return;
+    fs.File m = try z.create("meta.toml", "w");
+    try m.write(binary(meta));
 }
 void! main() {
     try build("new.fenrir", "format = 2", "a.loki");
     try build("id.fenrir", "format = 1\nmain = \"a.loki\"\nid = \"../../x\"", "a.loki");
     try build("main.fenrir", "format = 1\nmain = \"../a.loki\"\nid = \"x\"", "a.loki");
     try build("good.fenrir", "format = 1\nmain = \"a.loki\"\nid = \"x\"", "a.loki");
+    try build("odd.fenrir", "format = 1\nmain = \"a.loki\"\nid = \"x\"", "a.loki", "[bastion]\nexec = [\"rm\"]");
 }
 END
 check "made by hand" " rc=0" "$(out "$loki" fake.loki)"
 check "a newer format" "loki: new.fenrir needs a newer loki| rc=1" "$(go new.fenrir)"
 check "an id that leaves its folder" "loki: id.fenrir: a wrong id in fenrir.toml| rc=1" "$(go id.fenrir)"
 check "a main that isn't in there" "loki: main.fenrir has no main script| rc=1" "$(go main.fenrir)"
+check "a request that nobody knows" 'loki: odd.fenrir: meta.toml: [bastion] there is no "exec": a program can ask for net, listen, clipboard, desktop and system, and say why| rc=1' "$(go odd.fenrir)"
 check "a good one" "1| rc=0" "$(go good.fenrir)"
 
 echo "$passed passed, $failed failed"

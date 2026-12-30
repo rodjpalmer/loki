@@ -679,6 +679,62 @@ meta_read :: proc(text: string) -> (meta: Meta, err: string) {
 	return meta, ""
 }
 
+// One thing that a program asks for in [bastion], named like the rule of the bastion.
+Ask :: struct {
+	name: string, // net, listen, clipboard, desktop, system
+	host: string, // net and listen: which
+}
+
+Asks :: struct {
+	list: []Ask,
+	why:  string, // the author's words
+}
+
+ASKS_MAX    :: 16  // a user has to read them
+ASK_HOST_MAX :: 100 // characters
+
+// What the [bastion] of a meta.toml asks the user for. Hosts are plain ASCII, so that none can
+// look like another; whether they make sense is for loki_bastion.add.
+meta_asks :: proc(text: string, allocator := context.allocator) -> (asks: Asks, err: string) {
+	root, terr := toml_table(text)
+	if terr != "" do return {}, terr
+	table := find_key(&root, "bastion")
+	if table == nil do return
+	if table.type != .Map do return {}, "bastion should be a table: [bastion]"
+	list := make([dynamic]Ask, context.temp_allocator)
+	why := ""
+	for i := 0; i < len(table.items); i += 2 {
+		name, v := table.items[i].s, &table.items[i + 1]
+		switch name {
+		case "why":
+			if v.type != .Str do return {}, "[bastion] why should be a text"
+			why = v.s
+		case "net", "listen":
+			if v.type != .Array do return {}, fmt.tprintf("[bastion] %s should be a list, like [\"api.example.com:443\"]", name)
+			for &host in v.items {
+				if host.type != .Str || host.s == "" do return {}, fmt.tprintf("[bastion] %s should be a list of hosts, like [\"api.example.com:443\"]", name)
+				if len(host.s) > ASK_HOST_MAX do return {}, fmt.tprintf("[bastion] %s: a host can have %d characters", name, ASK_HOST_MAX)
+				for c, at in transmute([]u8)host.s do switch c {
+				case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '.', '-', '_', ':', '/', '*', ']':
+				case '[': if at != 0 do return {}, fmt.tprintf("[bastion] %s: %q is not a host", name, host.s)
+				case: return {}, fmt.tprintf("[bastion] %s: %q is not a host", name, host.s)
+				}
+				append(&list, Ask{name, host.s})
+			}
+		case "clipboard", "desktop", "system":
+			if v.type != .Bool do return {}, fmt.tprintf("[bastion] %s should be true or false", name)
+			if v.i != 0 do append(&list, Ask{name, ""})
+		case:
+			return {}, fmt.tprintf("[bastion] there is no %q: a program can ask for net, listen, clipboard, desktop and system, and say why", name)
+		}
+	}
+	if len(list) > ASKS_MAX do return {}, fmt.tprintf("[bastion] asks for %d things, and more than %d is too much to ask", len(list), ASKS_MAX)
+	asks.list = make([]Ask, len(list), allocator)
+	for a, i in list do asks.list[i] = {strings.clone(a.name, allocator), strings.clone(a.host, allocator)}
+	asks.why = strings.clone(why, allocator)
+	return
+}
+
 // In the temp allocator.
 @(private)
 toml_table :: proc(text: string) -> (root: Data_Node, err: string) {

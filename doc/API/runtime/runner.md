@@ -41,6 +41,7 @@ name = "3D scene"
 |---|---|
 | `main` | the script, in this folder or one below it |
 | `id` | names the folder for the state of its [bundle](fenrir.md#making-one), such as `"rod.critter"` |
+| `[bastion]` | what its bundle [asks the user for](fenrir.md#asking-for-more): the network, the clipboard... |
 
 Other keys, such as `name`, `version` and `author`, are free to use and do nothing for now.
 
@@ -85,6 +86,7 @@ For games and other scripts with SDL3:
 | `-bastion:strict`, `-bastion:root=DIR`, ... | limit what the script can do to the system: files only in one folder, chosen hosts, nothing else. See [the bastion](bastion.md) |
 | `-state:DIR` | the folder for [`app.state`](../sys/app.md), instead of `state` next to the script |
 | `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
+| `-ask` | ask again what [a bundle](fenrir.md#the-question) may do, instead of using the remembered answer |
 | `-check` | compile only, and report errors. Runs no script code |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |

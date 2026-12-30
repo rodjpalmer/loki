@@ -1,0 +1,6 @@
+name = "Permissions"
+id = "loki.examples.permissions"
+
+[bastion]
+net = ["example.com:443"]
+why = "To look up the title of example.com"

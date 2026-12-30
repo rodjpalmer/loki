@@ -121,6 +121,26 @@ test "more fields than there is room for" {
     assert(f.at == 0);
 }
 
+test "an introduction" {
+    forms.Form f = forms.form("T").toggle("a", "A label that is longer than twenty-four letters");
+    f.intro = "First.\n\n" + strings.repeat("word ", 30) + strings.repeat("x", 90);
+    int wide = f.width();
+    cells.Grid g = cells.grid(wide, f.head(wide) + 9);
+    f.draw(g);
+    assert(strings.contains(g.row(2), "First.") && strings.trim(cells_inside(g, 3)) == "" && strings.contains(g.row(4), "word word"), g.row(4));
+    assert(strings.contains(g.row(2 + f.head(wide)), "A label that is longer than twenty-four letters  [ ] no"), g.row(2 + f.head(wide)));
+    cells.Grid low = cells.grid(44, 12);
+    f.draw(low);
+    string all = "";
+    for (int y = 0; y < low.h; y++) all += low.row(y);
+    assert(strings.contains(all, "[ ] no") && strings.contains(all, "OK"), "the fields stay in view");
+    assert(strings.join(forms.wrap("ab cd efghijk", 5), "|") == "ab cd|efghi|jk" && forms.wrap("", 5).len == 1);
+}
+string cells_inside(cells.Grid g, int y) {
+    rune[] all = runes(g.row(y));
+    return runes_to_string(all[1:all.len - 1]);
+}
+
 test "names" {
     assert(forms.words("max_players") == "Max players" && forms.words("maxPlayers") == "Max players");
     assert(forms.words("hp") == "Hp" && forms.words("userID") == "User ID", forms.words("userID"));

@@ -239,7 +239,6 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 // bundle or an executable made by loki-tp.
 @(private) STD_FILES := #load_directory("../../std")
 
-@(private)
 add_std :: proc(vm: ^loki.VM) {
 	for f in STD_FILES {
 		if !strings.has_suffix(f.name, ".loki") do continue

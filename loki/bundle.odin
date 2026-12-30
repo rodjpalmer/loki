@@ -28,6 +28,7 @@ BUNDLE_FILE   :: "fenrir.toml"
 Bundle :: struct {
 	entry:       string,
 	id:          string,            // names the folder for its state
+	meta:        string,            // the text of its meta.toml, or "". Only from a file
 	collections: map[string]string, // collection name -> virtual dir, "@std"
 	files:       map[string]string, // path -> source text: "critter.loki", "@std/vec2.loki"
 }
@@ -35,6 +36,7 @@ Bundle :: struct {
 bundle_destroy :: proc(b: ^Bundle, allocator := context.allocator) {
 	delete(b.entry, allocator)
 	delete(b.id, allocator)
+	delete(b.meta, allocator)
 	for k, v in b.collections {
 		delete(k, allocator)
 		delete(v, allocator)
@@ -154,7 +156,7 @@ bundle_read :: proc(b: ^Bundle, pack: ^Pack, path: string, allocator: mem.Alloca
 		if fi.type != .Regular do continue
 		name := ""
 		switch {
-		case fi.path == BUNDLE_FILE:
+		case fi.path == BUNDLE_FILE, fi.path == META_FILE:
 		case strings.has_prefix(fi.path, "scripts/"):
 			name = fi.path[len("scripts/"):]
 			if strings.has_prefix(name, "@") do name = "" // it would be one of a collection
@@ -162,10 +164,14 @@ bundle_read :: proc(b: ^Bundle, pack: ^Pack, path: string, allocator: mem.Alloca
 			name = strings.concatenate({"@", fi.path[len("collections/"):]}, context.temp_allocator)
 		case: continue
 		}
-		if fi.path != BUNDLE_FILE && (name == "" || bundle_name_ok(name) != "") do continue
+		if fi.path != BUNDLE_FILE && fi.path != META_FILE && (name == "" || bundle_name_ok(name) != "") do continue
 		if fi.size > BUNDLE_SCRIPT_MAX do return fmt.tprintf("%s: %s is too big", path, fi.path)
 		if e := zip.extract_current(&it, &data); e != nil do return fmt.tprintf("%s is damaged: can't read %s", path, fi.path)
 		if len(data) > BUNDLE_SCRIPT_MAX do return fmt.tprintf("%s: %s is too big", path, fi.path)
+		if fi.path == META_FILE {
+			if b.meta == "" do b.meta = strings.clone(string(data[:]), allocator)
+			continue
+		}
 		if name == "" {
 			about = strings.clone(string(data[:]), context.temp_allocator)
 			continue

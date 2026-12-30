@@ -23,6 +23,8 @@
 //                            (void! main, int! main), that is printed and the
 //                            exit code is 1.
 //
+// A bundle that wants more than its own files asks the user for it first: ask.odin.
+//
 // Options:
 //     -fps:N                 at most N frames a second (default: the display's
 //                            refresh rate, through vsync)
@@ -65,8 +67,10 @@ import SDL "vendor:sdl3"
 USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   (a folder)             run its meta.toml's main, or the script named after it
   (a .fenrir file)       run that bundle, locked in the bastion: it has its assets and
-                         its state, and what -bastion: options allow
+                         its state, and what you allow when it asks. With
+                         -bastion: options nothing is asked: they are the answer
   -bundle [-o:FILE]      make critter.fenrir of the script or folder critter
+  -ask                   ask again what the bundle may do, instead of remembering it
   (no script)            start the interactive prompt
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
@@ -103,6 +107,7 @@ run :: proc() -> int {
 	run_tests := false
 	run_repl := false
 	make_bundle := false
+	ask_again, answered := false, false
 	out_path, state_dir := "", ""
 	dis := ""
 	rules: ^loki_bastion.Profile
@@ -149,6 +154,9 @@ run :: proc() -> int {
 				fmt.eprintfln("loki: %s: %s", arg, err)
 				return 2
 			}
+			if arg != "-bastion:log" do answered = true
+		case arg == "-ask":
+			ask_again = true
 		case arg == "-jit":
 			use_jit = true
 		case arg == "-no-jit":
@@ -192,6 +200,11 @@ run :: proc() -> int {
 	}
 	if make_bundle do return bundle_program(script, out_path, collections[:])
 
+	if ask_again && (!is_bundle(script) || answered) {
+		fmt.eprintln("loki: -ask is for a bundle, and without -bastion: options")
+		return 2
+	}
+
 	// The program of a bundle: it is locked in, as nobody knows who made it
 	bundle: loki.Bundle
 	pack: ^loki.Pack
@@ -210,6 +223,9 @@ run :: proc() -> int {
 		if rules == nil do rules = loki_bastion.make_profile()
 	}
 	defer loki.pack_close(pack)
+	if bundled && !answered && !check_only && dis == "" {
+		if code, run_it := ask_user(rules, script, &bundle, ask_again); !run_it do return code
+	}
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)

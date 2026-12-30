@@ -63,7 +63,7 @@ forms.Form f = forms.form("Sign up")
 if (try f.run()) print(f.text_of("user"), f.text_of("color"), f.is_on("news"));
 ```
 
-`needed`, `range`, `help`, `secret` and `rule` are about the field before them.
+`needed`, `range`, `help`, `secret` and `rule` are about the field before them. `f.intro = "..."` puts a text above the fields, and `f.ok` and `f.cancel` are what the buttons say.
 
 ## Rules of Your Own
 

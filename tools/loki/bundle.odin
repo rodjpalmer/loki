@@ -15,9 +15,14 @@ is_bundle :: proc(path: string) -> bool {
 
 // Where the state of a bundle is: a folder of the user, by the program's id.
 state_of :: proc(id: string) -> string {
+	folder := folder_of_id(id)
+	return fmt.tprintf("%s/state", folder) if folder != "" else ""
+}
+
+folder_of_id :: proc(id: string) -> string {
 	dir, err := os.user_data_dir(context.temp_allocator)
 	if err != nil do return ""
-	return fmt.tprintf("%s/loki/%s/state", dir, id)
+	return fmt.tprintf("%s/loki/%s", dir, id)
 }
 
 // The files that compiling reads, by the path it asks for.
@@ -70,6 +75,7 @@ bundle_program :: proc(given, given_out: string, collections: [][2]string) -> in
 	script, name = strings.clone(script), strings.clone(name) // loading clears the temp allocator
 	meta_text: string
 	about: loki.Meta
+	asks: loki.Asks
 	if text, err := os.read_entire_file(fmt.tprintf("%s/%s", dir, loki.META_FILE), context.allocator); err == nil {
 		// It isn't about any other script in there
 		entry, _, _ := loki.folder_script(dir)
@@ -78,6 +84,7 @@ bundle_program :: proc(given, given_out: string, collections: [][2]string) -> in
 			merr: string
 			if about, merr = loki.meta_read(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
 			about.id = strings.clone(about.id)
+			if asks, merr = read_asks(meta_text); merr != "" do return fail(fmt.tprintf("%s/%s: %s", dir, loki.META_FILE, merr))
 		}
 	}
 
@@ -131,6 +138,7 @@ bundle_program :: proc(given, given_out: string, collections: [][2]string) -> in
 	size: i64
 	if info, serr := os.stat(out, context.temp_allocator); serr == nil do size = info.size
 	fmt.printfln("%s: %d script%s, %d asset%s, %d KB", out, len(b.files), "" if len(b.files) == 1 else "s", assets, "" if assets == 1 else "s", (size + 1023) / 1024)
+	if len(asks.list) > 0 do fmt.printfln("It asks the user for %s", strings.join(asked_names(asks), ", ", context.temp_allocator))
 	if about.id == "" do fmt.printfln("It has no id in a %s, so it shares its state with every other program called \"%s\"", loki.META_FILE, name)
 	return 0
 }

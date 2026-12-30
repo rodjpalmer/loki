@@ -697,7 +697,9 @@ import "std:forms";
 | `bool done`, `accepted` | it was left; with OK |
 | `bool check()`, `void accept()`, `void leave()` | looks at all fields; what OK does; what Cancel does |
 | `Field field(string name)` | with `label`, `help`, `rule`, `problem`, `text`, ... |
-| `themes.Palette look`, `string title`, `ok`, `cancel` | the colours, from [`loki:themes`](../media/themes.md), and what the frame and the buttons say |
+| `themes.Palette look`, `string title`, `intro`, `ok`, `cancel` | the colours, from [`loki:themes`](../media/themes.md), what the frame says, text above the fields, and what the buttons say |
+
+`string[] wrap(string s, int wide)` breaks a text into lines, and `string cut(string s, int n)` shortens it with a `…`.
 
 A `Form` is a `Game` of [`std:cells`](#stdcells): `update(dt, keys)` and `draw(grid)`.
 

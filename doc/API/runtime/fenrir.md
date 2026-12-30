@@ -1,6 +1,6 @@
 # API — Bundles (`.fenrir`)
 
-`loki -bundle critter` makes one file, `critter.fenrir`, of a program: its scripts and its assets. Everybody who has `loki` can run it, on every system, and it can't do anything to their computer.
+`loki -bundle critter` makes one file, `critter.fenrir`, of a program: its scripts and its assets. Everybody who has `loki` can run it, on every system, and it can't do anything to their computer that they don't allow.
 
 ```sh
 loki -bundle critter              # critter.fenrir, from the folder critter
@@ -39,6 +39,30 @@ id = "rod.critter"      # letters, digits, ".", "-" and "_"
 
 Without one it is the name of the bundle, which other programs may have too.
 
+### Asking for More
+
+A program that needs more than its assets and state asks for it in `meta.toml`:
+
+```toml
+[bastion]
+net = ["api.example.com:443"]     # connect to these
+clipboard = true
+why = "To fetch the high scores"  # shown to the user, in quotes
+```
+
+| Key | Asks to |
+|---|---|
+| `net` | connect to these [hosts](bastion.md#hosts) |
+| `listen` | accept connections on these: `["localhost:8080"]` |
+| `clipboard` | read and change the clipboard |
+| `desktop` | show file dialogs and open web pages |
+| `system` | do everything, as if there were no lock: all files, other programs, environment variables, machine code. The user sees a warning |
+| `why` | nothing: one or two sentences for the user, who sees 200 characters |
+
+Ask for as little as you can. `loki -bundle` prints what the program asks for, and stops at a mistake. There can be 16 requests, and a host has at most 100 plain letters.
+
+The answer can be no, and then the program runs without it: what was refused gives `.Denied`, so handle that. `meta.toml` does nothing for the program in its folder, which isn't locked.
+
 ## Running One
 
 A bundle is locked in [the bastion](bastion.md):
@@ -51,10 +75,38 @@ A bundle is locked in [the bastion](bastion.md):
 | the network, other programs, environment variables, machine code, clipboard, file dialogs | `.Denied` |
 | windows, drawing, sound, input, `spawn`, `sys.exit` | work |
 
-You can allow more, for one run, with the [options of the bastion](bastion.md#rules):
+### The Question
+
+If the program [asks for more](#asking-for-more), `loki` asks you before any of its code runs, in the terminal, or in a window if there is none:
+
+```text
+╭─────────────── critter wants more than its own files ────────────────╮
+│                                                                      │
+│  critter.fenrir (id rod.critter) runs locked in: it can't do what    │
+│  you say no to.                                                      │
+│                                                                      │
+│  It says: "To fetch the high scores"                                 │
+│                                                                      │
+│  Connect to api.example.com:443  [ ] no                              │
+│  Read and change the clipboard   [ ] no                              │
+│  Remember this                   just this time                      │
+│                                                                      │
+│                                                Run      Don't run    │
+│  api.example.com:443                                                 │
+╰──────────────────────────────────────────────────────────────────────╯
+```
+
+- Everything starts at no: Enter all the way runs it, locked. The space bar says yes. Escape doesn't run it, and `loki` ends with exit code 1.
+- "Remember this: for this file" keeps the answer in `allowed`, next to the program's `state` (below), where the program can't reach it. It belongs to exactly this file: a new version asks again, and so does another program with the same `id`.
+- `loki -ask critter.fenrir` forgets the answer, and asks again.
+- Without a terminal and without a screen the answer is no, with a message.
+- `-check` and `-dis` don't ask, as they run nothing. `-test` does.
+
+With one of the [options of the bastion](bastion.md#rules), other than `-bastion:log`, there is no question. They are the whole answer, for this run, and also go before a remembered one:
 
 ```sh
 loki -bastion:allow-net=api.example.com:443 critter.fenrir   # this host
+loki -bastion:strict critter.fenrir                          # nothing more
 loki -bastion:allow=system critter.fenrir                    # everything: only if you trust it
 ```
 
@@ -70,7 +122,7 @@ Its state is in
 
 or where `-state:DIR` says. That option works for a script and a folder as well.
 
-`loki` doesn't check who made a bundle. Two bundles with the same `id` share their state, so one can read what the other saved.
+`loki` doesn't check who made a bundle. Two bundles with the same `id` share their state, so one can read what the other saved. What you allowed one of them is not allowed to the other.
 
 ## The File
 

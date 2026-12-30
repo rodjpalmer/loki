@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Programs as folders](#programs-as-folders): asking for permissions, and assets in `loki-tp` | L | |
+| **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and files that the user names | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -89,9 +89,10 @@ net = ["api.example.com:443"]
 system = false                    # true: the whole computer
 ```
 
+Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answer belongs to the exact file, so every new version asks again. Bundles that are signed by their author could keep it.
+
 In steps:
 
-- [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Until then the user allows it with `-bastion:` options. Without a terminal or a window to ask in, the answer is no.
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
 - [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `loki convert.fenrir photo.png` needs no permission.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
@@ -214,5 +215,4 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 
 - text with several lines, tables of rows, a Markdown note between fields, and forms with pages
 - fields inside of a field that is a struct itself
-- the question that `loki` asks when a [bundle](#programs-as-folders) wants more than its assets and state: a good first user
 

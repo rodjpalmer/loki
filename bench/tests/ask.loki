@@ -1,0 +1,47 @@
+import "../../tools/loki/ask";
+import "std:cells";
+import "std:forms";
+import "std:strings";
+
+forms.Form all_of_it() {
+    return ask.question("critter.fenrir", "rod.critter", "To fetch the scores", "net api.example.com:443\nlisten localhost:80\nclipboard\nsystem");
+}
+
+test "all answers start at no, and Enter all the way keeps them" {
+    forms.Form f = all_of_it();
+    int n = 0;
+    while (!f.done && n < 50) { f.update(0.03, ["Enter"]); n++; }
+    assert(f.accepted && ask.answer(f, true) == "once 0000", ask.answer(f, true));
+}
+
+test "yes to one, and remembering it" {
+    forms.Form f = all_of_it();
+    f.update(0.03, ["Down", "Down", "Space", "Down", "Down", "Right"]);
+    f.accept();
+    assert(ask.answer(f, f.accepted) == "remember 0010", ask.answer(f, f.accepted));
+}
+
+test "not to run it" {
+    forms.Form f = all_of_it();
+    f.update(0.03, ["Space", "Escape"]);
+    assert(f.done && ask.answer(f, f.accepted) == "");
+}
+
+test "what it shows" {
+    forms.Form f = all_of_it();
+    cells.Grid g = cells.grid(f.width(), 24);
+    f.draw(g);
+    string all = "";
+    for (int y = 0; y < g.h; y++) all += g.row(y) + "\n";
+    for (string s : ["critter wants more", "(id rod.critter)", "It says: \"To fetch the scores\"", "delete all your files", "Connect to api.example.com:443", "Be reached at localhost:80",
+                     "Read and change the clipboard", "Do everything", "just this time", "Don't run"]) assert(strings.contains(all, s), s + "\n" + all);
+    assert(!strings.contains(ask.question("a.fenrir", "a", "", "clipboard").intro, "delete"), "only for system");
+}
+
+test "hosts" {
+    for (string s : ["*", "*:443", "*.*", "0.0.0.0/0", "0.0.0.0/0:80", "::/0"]) assert(ask.anywhere(s), s);
+    for (string s : ["*.example.org", "10.0.0.0/8", "[::1]:80", "localhost"]) assert(!ask.anywhere(s), s);
+    // The end says who it is
+    string long = ask.question("a", "a", "", "net bank.example.com." + strings.repeat("x", 40) + ".evil.org:443").fields[0].label;
+    assert(strings.ends_with(long, ".evil.org:443") && !strings.contains(long, "bank"), long);
+}
