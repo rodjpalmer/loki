@@ -16,7 +16,7 @@ Tok :: enum u8 {
 	Amp, Pipe, Caret, Tilde, Bang, Shl, Shr,
 	Eq, EqEq, NotEq, Lt, LtEq, Gt, GtEq, AndAnd, OrOr,
 	PlusEq, MinusEq, StarEq, SlashEq, PercentEq,
-	PlusPlus, MinusMinus, Arrow, PipeGt,
+	PlusPlus, MinusMinus, Arrow, FatArrow, PipeGt,
 
 	// keywords
 	K_Class, K_Struct, K_Interface, K_Extern, K_Null,
@@ -267,6 +267,7 @@ tokenize :: proc(src: string, file: string) -> (toks: [dynamic]Token, err: strin
 		case c == '+' && next == '+': kind = .PlusPlus
 		case c == '-' && next == '-': kind = .MinusMinus
 		case c == '-' && next == '>': kind = .Arrow
+		case c == '=' && next == '>': kind = .FatArrow
 		case c == '|' && next == '>': kind = .PipeGt
 		case c == '.' && next == '.': kind = .DotDot
 		case c == '?' && next == '.': kind = .QuestionDot
@@ -374,6 +375,7 @@ tok_name :: proc(k: Tok) -> string {
 	case .Float: return "float"
 	case .String: return "string"
 	case .Char: return "rune literal"
+	case .FatArrow: return "'=>'"
 	case .LParen: return "'('"
 	case .RParen: return "')'"
 	case .LBrace: return "'{'"

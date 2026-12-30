@@ -1,0 +1,268 @@
+// Functions, function types, lambdas and `this`, in one syntax with the return type first.
+import "loki:json";
+
+signature bool Compare<T>(T a, T b);
+signature int Op(int a, int b);
+signature Op Maker(int k);
+alias Fields = map[string]Any;
+alias Ints = int[];
+alias Later = Early[];          // the order doesn't matter
+alias Early = float;
+
+interface Entity { void update(float dt); }
+interface Mover { float x; float speed; }
+interface Mapper<T, U> { U apply(T x); }
+interface Named { string name(); }
+
+class Walker {
+    float x, speed;
+    Entity.update update;
+    int(int) twist;             // no `this`: gets only its own arguments
+    void(Walker this) hello;
+    void step(float dt) { update(dt); }
+}
+class Zombie {
+    float x, speed;
+    void update(float dt) { shamble(this, dt); }
+}
+struct Point {
+    int x, y;
+    Named.name name;
+}
+class Doubler { Mapper<int, string>.apply apply; }
+
+void wander(Walker this, float dt) { x += speed * dt; }
+void freeze(Entity this, float dt) { }
+void shamble(Mover this, float dt) { x += speed * dt * 0.5; }
+void twice(Entity this, float dt) { log.push("twice"); }
+void nudge(Walker this, float dt) { step2(this, dt); this.x += 1; }
+void step2(Walker w, float dt) { w.x += dt; }
+void plain(Walker w, float dt) { w.x = -1; }
+string point_name(Point this) { return "p" + string(x) + "," + string(y); }
+
+string[] log = [];
+
+T[] keep<T>(T[] xs, bool(T) fits) {
+    T[] out = [];
+    for (T x : xs) if (fits(x)) out.push(x);
+    return out;
+}
+U[] map_slice<T, U>(T[] xs, U(T) f) {
+    U[] out = [];
+    for (T x : xs) out.push(f(x));
+    return out;
+}
+U fold<T, U>(U(U acc, T x) f, U start, T[] xs) {
+    U acc = start;
+    for (T x : xs) acc = f(acc, x);
+    return acc;
+}
+T best<T>(T[] xs, Compare<T> less) {
+    T b = xs[0];
+    for (T x : xs) if (less(x, b)) b = x;
+    return b;
+}
+U use<T, U>(T x, Mapper<T, U>.apply f, Mapper<T, U> m) { return f(m, x); }
+int! parse(string s) {
+    if (s == "") return error(.Invalid, "empty");
+    return s.len * 6;
+}
+int! run(int!(string s) f, string s) { return f(s); }
+Compare<int> pick(bool up) {
+    if (up) return (a, b) => a < b;
+    return (a, b) => a > b;
+}
+Op! maybe(bool ok) {
+    if (!ok) return error(.NotFound, "no op");
+    return (a, b) => a - b;
+}
+int apply(int x, int(int) f = n => n + 100) { return f(x); }
+void each(int[] xs, void(int) f) { for (int x : xs) f(x); }
+
+test "lambdas take their types from where they are used" {
+    int[] xs = [3, 1, 2];
+    sort(xs, (a, b) => a > b);
+    assert(xs[0] == 3 && xs[2] == 1);
+    assert(keep(xs, x => x > 1).len == 2);
+    Op add = (a, b) => a + b;
+    assert(add(2, 3) == 5);
+    add = (a, b) => { int s = a * b; return s; };
+    assert(add(2, 3) == 6);
+    assert(pick(true)(1, 2) && !pick(false)(1, 2));
+    Op[] ops = [(a, b) => a + b, (a, b) => a - b];
+    assert(ops[0](5, 2) == 7 && ops[1](5, 2) == 3);
+    ops.push((a, b) => a);
+    assert(ops[2](9, 1) == 9);
+    map[string]Op named = {"add": (a, b) => a + b};
+    assert(named["add"](1, 1) == 2);
+    Op t = xs.len > 2 ? (a, b) => a : (a, b) => b;
+    assert(t(1, 2) == 1);
+    assert(apply(1) == 101 && apply(1, n => n * 7) == 7);
+    int sum = (maybe(true) catch (a, b) => 0)(5, 3);
+    assert(sum == 2);
+    assert((maybe(false) catch (a, b) => 42)(5, 3) == 42);
+}
+
+test "lambdas that write their types" {
+    auto less = bool(int a, int b) => a < b;
+    auto square = int(int n) => { return n * n; };
+    auto none = void() => { log.push("none"); };
+    auto ints = int[](int n) => [n, n + 1];
+    auto adder = int(int)(int k) => n => n + k;
+    auto f = int!(string s) => parse(s);
+    auto g = int!(string s) => (try parse(s)) * 2;
+    assert(less(1, 2) && square(5) == 25 && ints(3)[1] == 4 && adder(2)(3) == 5);
+    none();
+    assert(log.pop() == "none");
+    assert((run(f, "12") catch 0) == 12 && (run(g, "12") catch 0) == 24 && (run(g, "") catch -1) == -1);
+    assert((run(s => parse(s) catch 9, "") catch 0) == 9);
+}
+
+test "bodies that give nothing" {
+    Walker w = {.speed = 2};
+    each([1, 2, 3], n => w.x += n);
+    assert(w.x == 6);
+    each([1], n => w.x++);
+    assert(w.x == 7);
+    each([4, 5], n => log.push(string(n)));
+    assert(log.len == 2);
+    log.clear();
+    w.hello = this => x = 0;
+    w.hello();
+    assert(w.x == 0);
+}
+
+test "generic functions and lambdas without types" {
+    int[] xs = [1, 2, 3];
+    string[] s = map_slice(xs, x => "n" + string(x));
+    assert(s[2] == "n3");
+    float[] fs = map_slice(xs, x => { if (x == 1) return 0.5; return float(x); });
+    assert(fs[0] == 0.5 && fs[2] == 3.0);
+    assert(fold((acc, x) => acc + string(x), "", xs) == "123");
+    assert(best(xs, (a, b) => a > b) == 3);
+    assert(best<int>(xs, (a, b) => a < b) == 1);
+    int k = 10;
+    assert(map_slice(map_slice(xs, x => x + k), x => x * 2)[0] == 22);
+    Doubler d = {.apply = (this, x) => string(x * 2)};
+    assert(use(4, (this, x) => this.apply(x) + "!", Mapper<int, string>(d)) == "8!");
+}
+
+test "a field for a method of an interface" {
+    Walker w = {.speed = 10, .update = wander};
+    w.update(0.5);
+    assert(w.x == 5);
+    w.step(0.5);
+    assert(w.x == 10);
+    w.update = freeze;
+    w.update(1);
+    assert(w.x == 10);
+    w.update = shamble;
+    w.update(1);
+    assert(w.x == 15);
+    w.update = (this, dt) => x += speed * dt * 3;
+    w.update(1);
+    assert(w.x == 45);
+    w.update = nudge;
+    w.update(1);
+    assert(w.x == 47);
+    w.update = (it, dt) => { it.x = dt; };
+    w.update(2);
+    assert(w.x == 2);
+    w.update = plain;               // the name of the parameter doesn't matter
+    w.update(2);
+    assert(w.x == -1);
+
+    // the field counts as the method
+    Zombie z = {.speed = 10};
+    w.update = wander;
+    w.x = 0;
+    Entity[] all = [w, z];
+    for (Entity e : all) e.update(1);
+    assert(w.x == 10 && z.x == 5);
+    void(float) bound = all[0].update;
+    bound(1);
+    assert(w.x == 20);
+    Entity.update act = twice;      // outside of a class, `this` is the interface
+    act(z, 1);
+    assert(log.pop() == "twice");
+    freeze(w, 1);
+    w.update = null;
+    assert(w.update == null);
+}
+
+test "fields without this get only their own arguments" {
+    Walker w = {.twist = n => n * 3};
+    assert(w.twist(4) == 12);
+    int(int) f = w.twist;
+    assert(f(1) == 3);
+}
+
+test "a struct as this" {
+    Point p = {1, 2, point_name};
+    assert(p.name() == "p1,2");
+    Named n = p;
+    assert(n.name() == "p1,2");
+    Point q = {3, 4, this => "q" + string(x)};
+    assert(q.name() == "q3");
+}
+
+class Boss {
+    float x, speed;
+    int hits;
+    Walker pet;
+    void tame() {
+        float speed = 100;          // hidden by the lambda's own speed
+        pet.update = (this, dt) => x += speed * dt;
+        pet.update(1);
+    }
+    void watch() { pet.hello = w => hits += 1; }
+    void nested() {
+        pet.update = (this, dt) => {
+            void(int) f = n => x += n;
+            f(5);
+        };
+        pet.update(1);
+    }
+}
+
+test "this inside a method" {
+    Boss b = {.pet = Walker{.x = 0, .speed = 2}};
+    b.tame();
+    assert(b.pet.x == 2 && b.x == 0);
+    b.watch();
+    b.pet.hello();
+    b.pet.hello();
+    assert(b.hits == 2);
+    b.nested();
+    assert(b.pet.x == 7 && b.x == 0);
+}
+
+Iter<int> upto(int n) { for (int i = 0; i < n; i++) yield i; }
+
+test "blocks with yield" {
+    auto evens = Iter<int>(int n) => { for (int i : upto(n)) if (i % 2 == 0) yield i; };
+    int sum = 0;
+    for (int i : evens(7)) sum += i;
+    assert(sum == 12);
+}
+
+test "aliases and signatures as types" {
+    Fields f = {"a": 1};
+    Any many = f;
+    assert(Fields(many).len == 1 && Ints([1, 2]).len == 2);
+    Later l = [1.5];
+    assert(l[0] == 1.5);
+    int signature = 1;              // still usable as names
+    int alias = 2;
+    alias = signature + alias;
+    assert(alias == 3);
+    Maker m = k => (a, b) => a * b + k;
+    assert(m(1)(2, 3) == 7);
+}
+
+test "the old way still works" {
+    fn(int, int) -> int f = (a, b) => a + b;
+    Op g = fn(int a, int b) -> int { return a - b; };
+    f = g;
+    assert(f(3, 1) == 2);
+}

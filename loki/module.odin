@@ -342,8 +342,44 @@ collect_type_names :: proc(m: ^Module, type_names, prelude_types: ^map[string]bo
 				}
 			}
 		}
+		// signature Ret Name(...);   signature Ret Name<T>(...);   alias Name = Type;
+		if k == .Ident && (i == 0 || toks[i - 1].kind == .Semi || toks[i - 1].kind == .RBrace) {
+			switch toks[i].text {
+			case "alias":
+				if toks[i + 1].kind == .Ident && toks[i + 2].kind == .Eq do add(m, toks[i + 1].text, type_names, prelude_types)
+			case "signature":
+				if j := signature_name_at(toks, i); j > 0 do add(m, toks[j].text, type_names, prelude_types)
+			}
+		}
 		if (k == .K_Class || k == .K_Struct || k == .K_Interface || k == .K_Enum) && toks[i + 1].kind == .Ident {
 			add(m, toks[i + 1].text, type_names, prelude_types)
 		}
 	}
+}
+
+// The token with the name in `signature Ret Name(...);` at i, or 0 if that isn't
+// one: an identifier with `(` or `<...>(` after it, where the `)` ends the statement.
+@(private)
+signature_name_at :: proc(toks: []Token, i: int) -> int {
+	if toks[i + 1].kind != .Ident && toks[i + 1].kind != .K_Map && toks[i + 1].kind != .K_Fn do return 0
+	depth := 0
+	open := 0 // the last '(' outside of any other
+	for j := i + 1; j < len(toks); j += 1 {
+		#partial switch toks[j].kind {
+		case .LParen:
+			if depth == 0 do open = j
+			depth += 1
+		case .RParen: depth -= 1
+		case .Semi:
+			if open == 0 || toks[j - 1].kind != .RParen do return 0
+			k := open - 1
+			if toks[k].kind == .Gt {
+				for k > i && toks[k].kind != .Lt do k -= 1
+				k -= 1
+			}
+			return k if k > i + 1 && toks[k].kind == .Ident else 0
+		case .LBrace, .RBrace, .Eq, .EOF: return 0
+		}
+	}
+	return 0
 }

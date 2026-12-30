@@ -191,19 +191,44 @@ For strings, `s.len` and `s[i]` count bytes. Use the text functions below for ch
 ## Functions as Values
 
 ```c
-typedef fn(int) -> int Change;
+signature int Change(int x);                    // a function type with a name; also Compare<T>(T a, T b)
 
 Change adder(int n) {
-    return fn(int x) -> int { return x + n; };      // a lambda; captures are copies
+    return x => x + n;                          // a lambda; captures are copies
 }
 
 void main() {
     Change add5 = adder(5);
     print(add5(10));
+    int(int, int) smaller = (a, b) => a < b ? a : b;
 }
 ```
 
-`fn` is only for lambdas and function types. Functions and bound methods (`player.update`) can be stored the same way.
+| | |
+|---|---|
+| `signature Ret Name(Params);` | names a function type; types of the same shape are the same |
+| `Ret(Types)` | a function type without a name; an array of them needs a `signature` |
+| `(a, b) => body`, `x => body`, `() => body` | a lambda, with the types from the argument, field, variable or `return` it is for |
+| `Ret(Params) => body` | a lambda where nothing else says the types: `auto less = bool(int a, int b) => a < b;` |
+| `Ret f(Type this, ...)` | a function with a receiver: a class, struct or interface. Bare names find its members |
+| `Interface.method` | the type of that method. As a field, `this` is the class with the field, and the field counts as the method |
+| `alias Name = Type;` | a second name for any type |
+
+The body of a lambda is an expression, an assignment (where nothing is returned) or a `{ block }`. Functions and bound methods (`player.update`) are values too.
+
+```c
+interface Entity { void update(float dt); }
+class Walker { float x, speed; Entity.update update; }
+
+void wander(Walker this, float dt) { x += speed * dt; }
+void freeze(Entity this, float dt) { }          // fits any class that is an Entity
+
+Walker w = {.speed = 10, .update = wander};
+w.update(0.1);                                  // passes w as `this`
+w.update = (this, dt) => x += speed * dt * 3;
+```
+
+A field whose function has no `this` gets only its own arguments. The older `fn(int) -> int`, `fn(int x) -> int { ... }` and `typedef Type Name;` still work, but are going away.
 
 ## Enums and Switch
 
@@ -386,4 +411,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`.)
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`, and `signature` and `alias` at the start of a declaration.)

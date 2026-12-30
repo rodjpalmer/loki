@@ -166,6 +166,7 @@ Func :: struct {
 	defaults: [dynamic]^Node, // nil for required params; AST expr for default value
 	ret:      ^Type,
 	owner:    ^Type, // receiver type for methods
+	has_this: bool,  // a function that isn't a method, but whose first parameter is `this`
 	code:     [dynamic]Instr,
 	lines:    [dynamic]i32,
 	type_hints: [dynamic]Type_Hint, // for tools/loki-tp; the VM doesn't need them
@@ -312,13 +313,14 @@ table_of :: proc(prog: ^Program, base, row: ^Type) -> ^Type {
 	return t
 }
 
-func_type_of :: proc(prog: ^Program, params: []^Type, ret: ^Type) -> ^Type {
-	key := func_type_name(params, ret)
+func_type_of :: proc(prog: ^Program, params: []^Type, ret: ^Type, has_this := false) -> ^Type {
+	key := func_type_name(params, ret, has_this)
 	if t, ok := prog.func_types[key]; ok do return t
 	t := program_add_type(prog, .Func, key)
 	t.params = make([]^Type, len(params))
 	copy(t.params, params)
 	t.ret = ret
+	t.has_this = has_this
 	prog.func_types[key] = t
 	return t
 }

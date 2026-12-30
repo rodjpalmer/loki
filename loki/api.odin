@@ -1075,8 +1075,8 @@ remap_type :: proc(t: ^Type, np: ^Program, known := false) -> ^Type {
 		}
 		ret := remap_type(t.ret, np, known)
 		if ret == nil do return nil
-		if known do return np.func_types[func_type_name(params, ret)]
-		return func_type_of(np, params, ret)
+		if known do return np.func_types[func_type_name(params, ret, t.has_this)]
+		return func_type_of(np, params, ret, t.has_this)
 	}
 	nt, ok := np.type_by_name[t.name]
 	if !ok || nt.kind != t.kind do return nil

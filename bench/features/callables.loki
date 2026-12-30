@@ -1,0 +1,27 @@
+// Types: `=>` lambdas, `signature`, `alias`, `Interface.method` fields and `this` parameters
+signature bool Compare<T>(T a, T b);
+alias Ints = int[];
+interface Entity { void update(int n); }
+class Walker { int x, speed; Entity.update update; }
+void wander(Walker this, int n) { x += speed * n; }
+void rest(Entity this, int n) { }
+T best<T>(T[] xs, Compare<T> less) { T b = xs[0]; for (T x : xs) if (less(x, b)) b = x; return b; }
+U[] map_slice<T, U>(T[] xs, U(T) f) { U[] out = []; for (T x : xs) out.push(f(x)); return out; }
+int(int) adder(int n) { return x => x + n; }
+int probe() {
+    Ints xs = [3, 1, 2];
+    if (best(xs, (a, b) => a < b) != 1 || adder(5)(10) != 15) return 1;
+    if (map_slice(xs, x => "n" + string(x))[0] != "n3") return 2;
+    Walker w = {.speed = 2, .update = wander};
+    w.update(3);
+    w.update = rest;
+    w.update(3);
+    w.update = (this, n) => x += n;
+    Entity e = w;
+    e.update(1);
+    if (w.x != 7) return 3;
+    auto twice = int(int n) => { return n * 2; };
+    return twice(4) == 8 ? 0 : 4;
+}
+
+int main() { return probe(); }

@@ -18,9 +18,16 @@ TP_Emit :: struct {
 	plain_wraps:   map[int]bool, // func indices needing plain-fn Fn_N wrapper procs
 	bound_wraps:   map[int]bool, // method func indices needing bound-method wrapper procs
 	host:          ^Host,
+	adapters:      [dynamic][2]^loki.Type, // see adapter_for
+	binders:       [dynamic]TP_Binder,
 	closure_envs:  map[int]bool, // lambda func indices needing Env_N structs
 	sites:         [dynamic]TP_Site,       // where runtime errors can happen
 	site_of:       map[TP_Site]int,
+}
+
+// Turns the function with a `this` in a field into one without: entity.update
+TP_Binder :: struct {
+	from, to, this: ^loki.Type,
 }
 
 TP_Site :: struct {
@@ -78,6 +85,8 @@ transpile_program :: proc(prog: ^loki.Program, tests: bool, host: ^Host, allocat
 	emit_wrappers(&e)
 	emit_functions(&e)
 	emit_main(&e)
+	emit_binders(&e)
+	emit_adapters(&e)
 	// Last: the functions decide which types and places are needed.
 	emit_types(&e)
 	emit_iface_helpers(&e)
@@ -274,6 +283,7 @@ coerce_expr :: proc(e: ^TP_Emit, expr: string, from_t, to_t: ^loki.Type) -> stri
 
 	// Func types with matching signature but different type indices.
 	if cf.kind == .Func && ct.kind == .Func {
+		if id := adapter_for(e, cf, ct); id >= 0 do return fmt.tprintf("_adapt_%d(%s)", id, expr)
 		return fmt.tprintf("%s{{call = (%s).call, env = (%s).env}}", odin_type(e, ct), expr, expr)
 	}
 
@@ -286,6 +296,64 @@ coerce_expr :: proc(e: ^TP_Emit, expr: string, from_t, to_t: ^loki.Type) -> stri
 	}
 
 	return expr
+}
+
+// A function for any Entity where one for a Walker is wanted: the two take their
+// first argument in different forms, so that needs a function in between.
+// Returns its number, or -1 if there is no difference.
+adapter_for :: proc(e: ^TP_Emit, from, to: ^loki.Type) -> int {
+	differs := false
+	for p, i in from.params do if odin_type(e, p) != odin_type(e, to.params[i]) do differs = true
+	if !differs do return -1
+	for a, i in e.adapters do if a == {from, to} do return i
+	append(&e.adapters, [2]^loki.Type{from, to})
+	return len(e.adapters) - 1
+}
+
+// Its captures are the function it calls.
+emit_adapters :: proc(e: ^TP_Emit) {
+	sb := &e.sb
+	for i := 0; i < len(e.adapters); i += 1 {
+		from, to := e.adapters[i][0], e.adapters[i][1]
+		ft, tt := odin_type(e, from), odin_type(e, to)
+		fmt.sbprintf(sb, "Env_adapt_%d :: struct {{ f: %s }}\n", i, ft)
+		fmt.sbprintf(sb, "_adapt_call_%d :: proc(_env: rawptr", i)
+		for p, k in to.params do fmt.sbprintf(sb, ", p%d: %s", k, odin_type(e, p))
+		strings.write_byte(sb, ')')
+		has_ret := to.ret != nil && to.ret.kind != .Void
+		if has_ret do fmt.sbprintf(sb, " -> %s", odin_type(e, to.ret))
+		fmt.sbprintf(sb, " {{\n\tf := (^Env_adapt_%d)(_env).f\n\t%sf.call(f.env", i, "return " if has_ret else "")
+		for p, k in to.params do fmt.sbprintf(sb, ", %s", coerce_expr(e, fmt.tprintf("p%d", k), p, from.params[k]))
+		strings.write_string(sb, ")\n}\n")
+		fmt.sbprintf(sb, "_adapt_%d :: proc(f: %s) -> %s {{\n\tif f.call == nil do return {{}}\n", i, ft, tt)
+		fmt.sbprintf(sb, "\tenv := new(Env_adapt_%d); env.f = f\n\treturn {{call = _adapt_call_%d, env = env}}\n}}\n\n", i, i)
+	}
+}
+
+binder_for :: proc(e: ^TP_Emit, b: TP_Binder) -> int {
+	for x, i in e.binders do if x == b do return i
+	append(&e.binders, b)
+	return len(e.binders) - 1
+}
+
+// Before emit_adapters, as these may need some.
+emit_binders :: proc(e: ^TP_Emit) {
+	sb := &e.sb
+	for b, i in e.binders {
+		ft, tt, rt := odin_type(e, b.from), odin_type(e, b.to), odin_type(e, b.this)
+		fmt.sbprintf(sb, "Env_bind_%d :: struct {{ f: %s, r: %s }}\n", i, ft, rt)
+		fmt.sbprintf(sb, "_bind_call_%d :: proc(_env: rawptr", i)
+		for p, k in b.to.params do fmt.sbprintf(sb, ", p%d: %s", k, odin_type(e, p))
+		strings.write_byte(sb, ')')
+		has_ret := b.to.ret != nil && b.to.ret.kind != .Void
+		if has_ret do fmt.sbprintf(sb, " -> %s", odin_type(e, b.to.ret))
+		fmt.sbprintf(sb, " {{\n\te := (^Env_bind_%d)(_env)\n\t%se.f.call(e.f.env, %s", i, "return " if has_ret else "",
+			coerce_expr(e, "e.r", b.this, b.from.params[0]))
+		for p, k in b.to.params do fmt.sbprintf(sb, ", %s", coerce_expr(e, fmt.tprintf("p%d", k), p, b.from.params[k + 1]))
+		strings.write_string(sb, ")\n}\n")
+		fmt.sbprintf(sb, "_bind_%d :: proc(f: %s, r: %s) -> %s {{\n", i, ft, rt, tt)
+		fmt.sbprintf(sb, "\tenv := new(Env_bind_%d); env^ = {{f, r}}\n\treturn {{call = _bind_call_%d, env = env}}\n}}\n\n", i, i)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -416,6 +484,14 @@ emit_tables :: proc(e: ^TP_Emit) {
 			}
 			strings.write_string(sb, "}},\n")
 		}
+	}
+	for b, i in e.binders {
+		fmt.sbprintf(sb, "\t{{call = rawptr(_bind_call_%d), name = \"\", index = -1, type_ = %d, env = .Captures, size = size_of(Env_bind_%d), caps = {{{{\"\", %d, 0}}, {{\"\", %d, offset_of(Env_bind_%d, r)}}}}}},\n",
+			i, b.to.index, i, odin_type_id(e, b.from), odin_type_id(e, b.this), i)
+	}
+	for a, i in e.adapters {
+		fmt.sbprintf(sb, "\t{{call = rawptr(_adapt_call_%d), name = \"\", index = -1, type_ = %d, env = .Captures, size = size_of(Env_adapt_%d), caps = {{{{\"\", %d, 0}}}}}},\n",
+			i, a[1].index, i, odin_type_id(e, a[0]))
 	}
 	strings.write_string(sb, "\t{},\n}\n\n")
 
@@ -1831,7 +1907,31 @@ emit_ins_raw :: proc(
 		rv, rt := sv(e, cur[:], nl, first)
 		mname := prog.names[ins.a]
 		// Devirtualize directly if receiver has a known concrete struct/class type!
-		if rt != nil && rt.kind == .Struct {
+		if rt != nil && rt.kind == .Struct && loki.find_method(rt, mname) == nil {
+			// a function in a field stands in for the method
+			fi := loki.field_index(rt, mname)
+			if fi < 0 {
+				e.err = fmt.aprintf("loki-tp: '%s' has no method '%s' in %s", rt.name, mname, f.name)
+				return false
+			}
+			ft := rt.fields[fi].type
+			if !rt.is_value {
+				fmt.sbprintf(sb, "%sif %s == nil do _loki_panic(\x01, \"null reference (calling %s)\")\n", indent, rv, mname)
+			}
+			e.tmp_seq += 1
+			id := e.tmp_seq
+			fmt.sbprintf(sb, "%s_cf%d := %s.f_%s\n", indent, id, rv, mname)
+			fmt.sbprintf(sb, "%sif _cf%d.call == nil do _loki_panic(\x01, \"value has no method '%s' (or the function field is null)\")\n", indent, id, mname)
+			strings.write_string(sb, indent)
+			if ft.ret != nil && ft.ret.kind != .Void do fmt.sbprintf(sb, "%s = ", stack_name(e, first, ft.ret))
+			fmt.sbprintf(sb, "_cf%d.call(_cf%d.env", id, id)
+			skip := argc - len(ft.params) // 1 if it doesn't take the receiver
+			for i in skip ..< argc {
+				av, at := sv(e, cur[:], nl, first + i)
+				fmt.sbprintf(sb, ", %s", coerce_expr(e, av, at, ft.params[i - skip]))
+			}
+			strings.write_string(sb, ")\n")
+		} else if rt != nil && rt.kind == .Struct {
 			for m in rt.methods {
 				if m.name == mname && m.func != nil {
 					if !rt.is_value {
@@ -2343,8 +2443,7 @@ emit_ins_raw :: proc(
 	case .Make_Bound_Iface:
 		rv, rt := sv(e, cur[:], nl, sp - 1)
 		mname := prog.names[ins.a]
-		ft: ^loki.Type
-		for m in rt.methods do if m.name == mname do ft = tp_method_func_type(prog, m.params, m.ret)
+		ft := loki.tp_bound_type(prog, rt, mname, int(ins.b))
 		dst := stack_name(e, sp - 1, ft)
 		boxed := coerce_expr(e, rv, rt, prog.t_any)
 		fmt.sbprintf(sb, "%s{{\n%s\t_r := %s\n%s\tif _r.ptr == nil do _loki_panic(\x01, \"null reference (taking method '%s')\")\n%s\tswitch _r.tid {{\n",
@@ -2359,8 +2458,13 @@ emit_ins_raw :: proc(
 			}
 			if found do continue
 			for fld in st.fields {
-				if fld.name != mname || len(fld.type.params) != len(ft.params) do continue
+				if fld.name != mname do continue
 				val := fmt.tprintf("(%s).f_%s", unbox_expr(e, st, "_r"), mname)
+				if len(fld.type.params) == len(ft.params) + 1 {
+					fmt.sbprintf(sb, "%s\tcase %d:\n%s\t\tif (%s).call == nil do _loki_panic(\x01, \"value has no method '%s'\")\n", indent, st.index, indent, val, mname)
+					fmt.sbprintf(sb, "%s\t\t%s = _bind_%d(%s, %s)\n", indent, dst, binder_for(e, {fld.type, ft, st}), val, unbox_expr(e, st, "_r"))
+					continue
+				}
 				fmt.sbprintf(sb, "%s\tcase %d: %s = %s\n", indent, st.index, dst, coerce_expr(e, val, fld.type, ft))
 			}
 		}

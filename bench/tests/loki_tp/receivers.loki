@@ -1,0 +1,48 @@
+// Function values whose `this` is an interface, or that sit in fields: loki-tp needs a
+// function in between for some of them. Must print what the interpreter prints.
+interface Entity { void update(float dt); }
+interface Has { float x; Get.get get; }
+interface Get { float get(); }
+class Plain { float() get; }
+class Walker { float x; Entity.update update; Get.get get; Any extra; }
+void freeze(Entity this, float dt) { print("freeze", type_of(this).name); }
+float zero(Get this) { return 0.5; }
+void again(Entity this, float dt) { if (dt > 0) update(dt - 1); else print("done"); }
+void taker(MessageQueue io, Any state) { Walker w = Walker(state); w.update(2); io.send("ok"); }
+void main() {
+    Walker[] ws = [];
+    for (int i = 0; i < 20000; i++) ws.push({.x = i, .update = freeze, .get = zero});
+    collect();
+    float s = 0;
+    for (Walker w : ws) s += w.get();
+    print(s, ws[7].update, ws[7].get == null);
+    ws[3].update(1);
+    void(Walker this, float) f = null;
+    ws[4].update = f;
+    print(ws[4].update == null, ws[4].update);
+    ws[5].extra = ws[5].update;
+    print(ws[5].extra);
+    auto g = ws.len > 3 ? ws[3].update : freeze;
+    g(ws[1], 1);
+    ws[6].get = this => x * 2;
+    Get e = ws[6];
+    print(e.get());
+    float() m = e.get;
+    print(m());
+    MessageQueue q = spawn(taker, ws[3]);
+    print(q.recv());
+    Entity en = ws[8];
+    ws[8].update = (this, dt) => { x = dt; };
+    en.update(9);
+    print(ws[8].x);
+    Walker one = {.x = 3, .get = zero, .update = (this, dt) => x += dt};
+    Entity known = one;                 // loki-tp sees that it is a Walker
+    known.update(4);
+    void(float) step = known.update;
+    step(1);
+    Get got = one;
+    print(one.x, got.get());
+    Plain p = {.get = () => 7.5};
+    got = p;
+    print(got.get());
+}

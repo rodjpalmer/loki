@@ -1,82 +1,104 @@
 # Loki Programming Language — AI Quick Reference
 
-**Loki** is a statically typed, C-syntax scripting language. Read the rules below first, then copy the patterns from the examples. Never guess C, Go, Python, Rust, or JS syntax when writing Loki.
+**Loki** is a statically typed, C-syntax scripting language.
+**Rules for generating Loki code:**
+1. Follow the exact syntax below — **never** guess C, C++, C#, Go, Python, Rust, or JS syntax.
+2. Put all executable code inside `void main()` / `void! main()` (CLI) or `bool! init()` + `bool frame(float dt)` (apps/games) — **no top-level statements**.
+3. If a function uses `try`, its return type **must** end with `!` (`void!`, `int!`, `bool!`).
+4. Always verify with `loki -check script.loki` (and `loki -test script.loki` if tests exist) and fix all errors.
 
 ---
 
-## 1. Critical Rules (Avoid Common Mistakes)
+## 1. Critical Pitfalls (Do NOT Write → Write This)
 
-| Do NOT write | Write this in Loki |
+| Do NOT write (WRONG) | Write this in Loki (CORRECT) |
 |---|---|
 | `let x = 1;`, `var x = 1;`, `x := 1;` | `int x = 1;` or `auto x = 1;` (`const int X = 1;` for constants) |
-| `func add(a, b)`, `def add(a, b):`, `fn add(int a)` | `int add(int a, int b) { ... }` (return type first; `fn` is **only** for lambdas and function types) |
+| `double`, `long`, `char`, `uint`, `str` | `float` (`f64`), `int` (`i64`), `rune`, `u64`, `string` |
+| `None`, `nil`, `True`, `False` | `null`, `true`, `false` |
+| `func f(a)`, `def f(a):`, `fn f(int a) -> int` | `int f(int a) { return a; }` (return type first, no keyword) |
+| `typedef fn(int) -> int Op;` / `fn(int x) -> int { ... }` | `signature int Op(int x);` / `x => x + 1` or `int(int x) => x + 1` |
 | `int arr[4];` | `int[4] arr;` (fixed-size value array) or `int[] arr;` (dynamic slice) |
 | `new Player()` | `Player{}` or `Player{.hp = 100}` (no `new` keyword) |
-| `a.length`, `a.size()`, `a.append(x)` | `a.len`, `a.push(x)`, `a.pop()`, `a.remove(i)`, `a.clear()` |
-| `try { f(); } catch (e) {}` or `throw` | `auto v = try f();` or `auto v = f() catch fallback;` or `f() catch (e) { ... };` |
-| `struct Node { Node next; }` or `my_struct == null` | Use `class` for references/nullable/mutable methods; `struct` is a non-null value type |
-| `this.x = 5;` inside a `struct` method | Inside `struct` methods `this` is read-only: return `this with { x = 5 };` (use `class` for mutable `this`) |
-| `void add(int[] xs, int x) { xs.push(x); }` | Slice headers are passed by value — **return the slice**: `int[] add(int[] xs, int x) { xs.push(x); return xs; }` |
-| `switch (x) { case 1: a(); break; }` | `switch` **never falls through**; `break` is not needed (and multiple values use `case 1, 2:`) |
-| `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (always double-quoted string + `;`; access via last segment `fs.local(...)`) |
+| `class Enemy extends Entity` | No inheritance — use composition + duck-typed `interface` |
+| `for (int x in nums)` | `for (int x : nums)` (`:` in `for` loops; `in` is ONLY in `[x for x in nums]`) |
+| `"score: " + score` | `"score: " + string(score)` or `format("score: {}", score)` (no implicit int→string) |
 | `printf("%d\n", x)` or `f"{x}"` | `print("x =", x);` or `format("x = {:.2f}", x)` |
+| `a.length`, `a.size()`, `a.append(x)` | `a.len`, `a.push(x)`, `a.pop()`, `a.remove(i)`, `a.clear()` |
+| `void add(int[] xs, int x) { xs.push(x); }` | Slice headers pass by value — **return it**: `int[] add(int[] xs, int x) { xs.push(x); return xs; }` |
+| `try { f(); } catch (e) {}` or `throw err;` | `auto v = try f();` or `auto v = f() catch fallback;` or `return error(.Invalid, "msg");` |
+| Calling `T!` function without `try`/`catch` | Must handle every `T!` return with `try` or `catch` |
+| `struct Node { Node next; }` or `my_struct == null` | `struct` is a non-null value type; use `class` for references, `null`, or recursion |
+| `this.x = 5;` inside a `struct` method | `this` is read-only in `struct` methods: return `this with { x = 5 };` (use `class` to mutate) |
+| `switch (x) { case 1: a(); break; }` | `switch` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
+| `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (double-quoted string + `;`; prefix is the last path segment: `fs.`) |
+| `import "std:physics2d";` | Subfolder modules need the full path: `import "std:2d/physics2d";` (still accessed as `physics2d.`) |
 | `fs.read_file("a.txt")` | `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
-| `import "sdl";` for 2D window/drawing | 2D SDL3 functions (`window_open`, `poll_event`, `clear`, `present`, `fill_rect`, `key_down`) need **no import** |
+| `import "sdl";` for 2D drawing | 2D SDL3 globals (`window_open`, `poll_event`, `clear`, `present`, `fill_rect`, `key_down`) need **no import** |
+| `load_texture("hero.png")` in zero-asset games | Generate art/fonts/audio with `std:sprites`, `std:font`, `std:shiny`, `std:audio/sfx` |
 
 ---
 
 ## 2. Entry Points & CLI
 
-- **Program script:** define `void main()`, `int main()`, `void! main()`, or `int! main()`.
-- **Game / interactive app (`loki`):** define `bool frame(float dt)` (return `false` to quit). Optional hooks: `bool init()` (or `bool! init()`), `void tick()` (fixed 60 Hz), `void shutdown()`.
-- **Always validate syntax & types with:**
-  - `loki -check script.loki` (compile-check only; zero execution)
-  - `loki -test script.loki` (run all `test "name" { ... }` blocks)
-  - `loki script.loki [-- args...]` (run script or interactive SDL3/3D/UI app)
-  - `loki -bastion:root=DIR script.loki` (sandboxed execution)
-  - `loki-c script.loki -o app.exe` (standalone executable: the runner with the scripts inside)
-  - `loki-tp script.loki -o app.exe` (transpile to native binary via Odin)
+- **CLI / script:** `void main()`, `int main()`, `void! main()`, or `int! main()`.
+- **Game / interactive app:** `bool frame(float dt)` (return `false` to quit). Optional: `bool init()` / `bool! init()`, `void tick()` (fixed 60 Hz), `void shutdown()`. Keep cross-frame state in top-level variables.
+- **Commands:**
+  - `loki -check script.loki` — type-check only (fast, no execution)
+  - `loki -test script.loki` — run all `test "name" { ... }` blocks
+  - `loki script.loki [-- args...]` — run script or SDL3 app
+  - `loki -bastion:root=DIR script.loki` — sandboxed execution
+  - `loki-c script.loki -o app.exe` / `loki-tp script.loki -o app.exe` — build standalone binary
 
 ---
 
-## 3. Core Types & Declarations
+## 3. Core Types, Functions & Lambdas
 
 ```c
-// Primitives (zero-initialized by default)
-int   a = 42;            // alias for i64 (signed 64-bit). Also: i8, i16, i32, i64
-u8    b = 255;           // unsigned: u8, u16, u32, u64
-float c = 3.14;          // alias for f64. Also: f32, f64
-bool  d = true;          // true | false
-string s = "hello";      // immutable UTF-8 text; raw multiline: `line 1\nline 2`
+// Primitives (always zero-initialized)
+int    a = 42;             // i64; also i8, i16, i32, i64
+u8     b = 255;            // unsigned: u8, u16, u32, u64
+float  c = 3.14;           // f64; also f32, f64
+bool   d = true;           // true | false
+string s = "hello";        // immutable UTF-8; raw multiline: `line 1\nline 2`
 binary bin = binary("hi"); // immutable byte sequence
-rune  r = 'é';           // Unicode code point
+rune   r = 'é';            // Unicode code point
 
 // Numeric literals: 1_000_000, 0xFF_80, 0b1010_0101
-// Implicit conversion: ONLY int -> float. All other numeric casts are explicit: f32(c), int(c), u8(a).
+// Implicit cast: ONLY int -> float. All others are explicit: f32(c), int(c), u8(a), string(a).
 
 // Containers
 int[]          nums = [1, 2, 3];             // dynamic slice (make(int[], 10) for 10 zeros)
-f32[4]         quat = [0.0, 0.0, 0.0, 1.0];  // fixed-size value array (slicing quat[:] gives f32[])
+f32[4]         quat = [0.0, 0.0, 0.0, 1.0];  // fixed-size value array (quat[:] gives f32[])
 map[string]int bag  = {"gold": 50};          // insertion-ordered hash map
 
-// Constants & type inference
+// Constants & inference
 const int MAX_HP = 100;
 auto label = "Loki";
 
-// Functions & trailing default parameters
+// Functions (trailing default arguments allowed)
 int add(int x, int y = 1) { return x + y; }
 
-// Lambdas & function types (capture by value)
-typedef fn(int) -> int IntOp;
-IntOp mul2 = fn(int x) -> int { return x * 2; };
+// Signatures, function types, aliases, and lambdas (captures are read-only value copies)
+signature int IntOp(int x);                  // named function type (also generic: Compare<T>(T a, T b))
+IntOp mul2 = x => x * 2;                     // inferred from target (arg, field, var, return)
+auto less = bool(int a, int b) => a < b;     // explicit when no target: Ret(Params) => expr
+void(int) show = n => { print(n); };         // unnamed type: Ret(Types); `{` after `=>` is always a block
+alias Fields = map[string]Any;               // type alias
+
+// Callable behaviour in a field (`this` as first parameter of a free function)
+interface Entity { void update(float dt); }
+class Walker { float x, speed; Entity.update update; }      // field satisfies Entity.update
+void wander(Walker this, float dt) { x += speed * dt; }     // bare names access fields
+Walker w = {.speed = 10, .update = wander};                 // w.update(0.1) passes w as `this`
 ```
 
 ---
 
-## 4. `class` vs `struct`, `with`, Generics & Interfaces
+## 4. `class` vs `struct`, `with`, Generics, Interfaces & Enums
 
 ```c
-// VALUE TYPE: copy-on-write, never null, structural ==, usable as map key, read-only `this` in methods.
+// VALUE TYPE: copy-on-write, never null, structural ==, map-key eligible, read-only `this` in methods.
 struct Vec2 {
     float x, y;
     float len() { return sqrt(x * x + y * y); }
@@ -85,40 +107,33 @@ struct Vec2 {
 
 // REFERENCE TYPE: heap-allocated, nullable (default null), identity ==, mutable methods.
 class Player {
-    @rename("hp")            // field tag honored by loki:json / loki:pack (also @skip)
+    @rename("hp")            // field tag for loki:json / loki:pack (also @skip)
     int health = 100;
     Vec2 pos;
-
-    void move(float dx, float dy) {
-        this.pos.x += dx;    // `this.` is optional inside methods
-        this.pos.y += dy;
-    }
+    void move(float dx, float dy) { pos.x += dx; pos.y += dy; }
 }
 
 // Literals, `with`, and `..spread`
 Vec2 v1 = Vec2{3.0, 4.0};                 // positional
 Vec2 v2 = Vec2{.y = 1.0, .x = 2.0};       // named (leading dot optional: { x = 2.0, y = 1.0 })
-Vec2 v3 = v1 with { y = 9.0 };            // copy with field overrides (works on struct & class)
+Vec2 v3 = v1 with { y = 9.0 };            // copy with overrides (works on struct & class)
 Vec2 v4 = Vec2{ ..v1, .x = 7.0 };         // spread copy
 
-// POD raw bytes (for GPU/network/binary files)
-int sz = sizeof(Vec2);                    // compile-time byte size
-binary raw = binary(v1);                  // little-endian bytes (also works on packed POD slices)
+// POD raw bytes (for GPU / net / binary files)
+int sz = sizeof(Vec2);
+binary raw = binary(v1);
 Vec2 back = Vec2(try from_bytes(type_of(Vec2), raw));
 
-// Compile-time generics (class, struct, interface, functions, methods)
+// Generics (class, struct, interface, functions, methods)
 struct Pair<A, B> { A first; B second; }
-class Pool<T> {
-    T[] items;
-    void add(T x) { this.items.push(x); }
-}
-T first<T>(T[] xs) { return xs[0]; }      // inferred at call site: first([10, 20])
+class Pool<T> { T[] items; void add(T x) { items.push(x); } }
+T first<T>(T[] xs) { return xs[0]; }      // inferred: first([10, 20])
 
 // Duck-typed interfaces (no `implements` keyword)
 interface Area { float area(); }
 void show(Area a) {
     print(a.area());
-    if (a is Vec2 v) print(v.x);          // smart `is` type check + binding
+    if (a is Vec2 v) print(v.x);          // smart `is` check + binding
 }
 
 // Enums
@@ -128,38 +143,30 @@ State st = .Idle;                         // shorthand when type is known, or St
 
 ---
 
-## 5. Control Flow, Error Handling (`T!`) & Null Safety
+## 5. Control Flow, Generators, Error Handling (`T!`) & Null Safety
 
 ```c
-// Loops
+// Loops (ALWAYS `:` in for-each loops)
 for (int i = 0; i < 10; i++) { ... }
 for (int i : 0..10) { ... }               // half-open [0, 10)
 for (int x : nums) { ... }                // slice elements
 for (int i, int x : nums) { ... }         // index and element
 for (string k, int v : bag) { ... }       // map keys and values (insertion order)
-for (string ch : s) { ... }               // grapheme characters (use `rune r` for code points)
+for (string ch : s) { ... }               // grapheme characters (`rune r` for code points)
 while (cond) { ... }
-for (T x : gen()) { ... }                 // Iter<T>: what a function with `yield` returns
 
-// Generators: run step by step, only as far as the loop asks (endless is fine)
+// Generators (`yield` -> Iter<T> or TryIter<T>)
 Iter<int> evens() { int n = 0; while (true) { yield n; n += 2; } }
-TryIter<string> lines(fs.Path p) { ... }  // may use `try`, `return error(...)`; NOT `Iter<T>!`
-for (string l : try lines(p)) { ... }     // each step can fail: needs a T! function
-Iter<int> it = evens();                   // by hand: nothing has run yet
-if (it.next()) print(it.value);
-it.close();                               // needed if you stop early and it has a `defer`
+for (int n : evens()) { if (n > 10) break; print(n); }
+// Fallible generator returns `TryIter<T>` (NOT `Iter<T>!`), looped with: for (string l : try lines(p)) { ... }
 
-// Scripts that wait (`import "std:coro";`): cutscenes, AI. `yield` is needed before every wait
-coro.Script intro() { yield coro.wait(1.5); yield walk_to(door); yield; /* next step */ }
-coro.Group scripts = coro.group();        // scripts.start(intro()); then scripts.step(dt) each frame
-
-// Switch (NO fallthrough; supports multiple cases, ranges, glob matching, type cases)
-switch! (st) {                            // `switch!` enforces exhaustive enum handling
+// Switch (NO fallthrough; multi-value, ranges, globs, type cases)
+switch! (st) {                            // `switch!` enforces exhaustive enum cases
     case .Idle, .Run: print("ground");
     case .Jump:       print("air");
 }
 switch (line) {
-    case like "give * to *" (item, who): print(who, item); // case-sensitive glob (`ilike` ignores case)
+    case like "give * to *" (item, who): print(who, item); // glob (`ilike` ignores case)
     case "quit": return;
     default: print("unknown");
 }
@@ -168,10 +175,10 @@ switch (any_or_iface) {
     default: print("other");
 }
 
-// Error handling: functions that can fail return T! (or void!)
+// Error handling: fallible functions return T! (or void!)
 // ErrorKind: .Failed, .NotFound, .Exists, .Denied, .Invalid, .Closed, .Timeout, .Unreachable, .End
 int! parse_port(string text) {
-    int p = try parse_int(text);          // propagates Error to caller (caller must return T!)
+    int p = try parse_int(text);          // propagates Error (caller must return T!)
     if (p < 1 || p > 65535) return error(.Invalid, "port out of range");
     return p;
 }
@@ -181,13 +188,13 @@ int p2 = parse_port("bad") catch (e) {    // block handler (`e.kind`, `e.message
     return 80;
 };
 
-// Defer (runs in LIFO order on block exit, return, try-error, break, or continue)
+// Defer (LIFO cleanup on scope exit, return, try-error, break, continue)
 defer f.close();
 defer { cleanup(); }
 
 // Null safety (on nullable types: class, interface, Any, MessageQueue)
 Player who = maybe_player ?? Player{};    // null coalescing
-int hp = maybe_player?.health;            // null-conditional (returns 0 / "" / null if receiver is null)
+int hp = maybe_player?.health;            // null-conditional (yields zero value if null)
 ```
 
 ---
@@ -195,7 +202,7 @@ int hp = maybe_player?.health;            // null-conditional (returns 0 / "" / 
 ## 6. Slices, Maps, Pipes, Comprehensions & Queries
 
 ```c
-// Slice operations
+// Slices
 int[] a = [3, 1, 2];
 a.push(4);                // append
 int last = a.pop();       // remove & return last
@@ -203,10 +210,10 @@ a.remove(0);              // remove at index
 a.clear();
 int[] sub = a[1:3];       // view slice (no copy)
 int[] zeros = make(int[], 8);
-sort(a);                  // in-place ascending sort
-sort(a, fn(int x, int y) -> bool { return x > y; }); // custom comparator
+sort(a);                  // ascending in-place
+sort(a, (x, y) => x > y); // custom comparator
 
-// Map operations
+// Maps
 map[string]int m = {"a": 1};
 m["b"] = 2;
 bool ok = m.has("a");
@@ -218,10 +225,10 @@ int[]    vs = m.values();
 // Function pipe (`|>`): x |> f(a) == f(x, a)
 string clean = "  Hi-There  " |> strings.trim |> lower;
 
-// List comprehension
-int[] evens = [x * 2 for x in nums if x % 2 == 0];
+// List comprehension (uses `in`)
+int[] doubled = [x * 2 for x in nums if x % 2 == 0];
 
-// Unified query pipeline (works on T[], data.Table<T>, data.ColumnTable<T>, data.Batch<T>)
+// Query pipeline (works on T[], Iter<T>, data.Table<T>, data.ColumnTable<T>, data.Batch<T>)
 // Stages: where | [left] join src [as b] on cond | derive { k = expr }
 //         | group keys... aggregate { k = agg } | aggregate { ... } | distinct [by ...]
 //         | order expr [asc|desc] | skip n | take n | select expr | union [all] | intersect | except | to_batch
@@ -238,20 +245,20 @@ auto top = from scores as s
 ## 7. Concurrency (`spawn`) & Built-in Tests (`test`)
 
 ```c
-// Spawn runs a function in an OS thread; values sent over MessageQueue are copied (no shared memory)
-void worker(MessageQueue io, Any init_state) {
+// OS-thread worker; MessageQueue copies values (no shared memory)
+void worker(MessageQueue q, Any init_state) {
     while (true) {
-        Any msg = io.recv();              // blocks; returns null when parent closes
+        Any msg = q.recv();               // blocks; null when parent closes
         if (msg == null) break;
-        io.send(int(msg) * 2);
+        q.send(int(msg) * 2);
     }
 }
 MessageQueue q = spawn(worker, null);
 q.send(21);
-int ans = int(q.recv());                  // 42 (use q.try_recv() for non-blocking poll)
+int ans = int(q.recv());                  // 42 (use q.try_recv() to poll)
 q.close();
 
-// Built-in tests (run with `loki -test file.loki`; body is `void!` so `try` works)
+// Tests (`loki -test file.loki`; body is `void!` so `try` works)
 test "addition works" {
     assert(add(2, 3) == 5, "expected 5");
 }
@@ -261,57 +268,78 @@ test "addition works" {
 
 ## 8. Built-in Globals (No Import Needed)
 
-- **General:** `print(...)`, `format(tmpl, ...)` (`{}` / `{:.2f}` / `{:03d}` / `{:X}`), `assert(cond [, msg])`, `sort(xs [, cmp])`, `error(ErrorKind, msg)`, `clone(x)`, `collect()`, `make(T[], n)`, `spawn(fn, state)`, `sizeof(T)`, `from_bytes(Type, binary)`, `type_of(T_or_val)`, `find_type(name)`, `items_of(v)`, `keys_of(m)`
+- **General:** `print(...)`, `format(tmpl, ...)` (`{}` / `{:.2f}` / `{:03d}` / `{:X}`), `assert(cond [, msg])`, `sort(xs [, cmp])`, `error(ErrorKind, msg)`, `clone(x)`, `collect()`, `make(T[], n)`, `spawn(func, state)`, `sizeof(T)`, `from_bytes(Type, binary)`, `type_of(T_or_val)`, `find_type(name)`, `items_of(v)`, `keys_of(m)`
 - **Math:** `PI`, `TAU`, `sqrt`, `pow`, `abs`, `sign`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `log`, `log2`, `log10`, `exp`, `floor`, `ceil`, `round`, `min`, `max`, `clamp`, `lerp`, `move_toward`, `remap`, `wrap`, `is_nan`, `is_inf`, `imin`, `imax`, `iabs`, `rand()`, `rand_int(lo, hi)`, `rand_seed(seed)`
 - **Text & UTF-8:** `char_count`, `chars`, `char_at`, `substr(s, first, count)`, `truncate`, `reverse`, `text_width`, `is_char_boundary`, `upper`, `lower`, `str_find(s, sub)`, `parse_int(s)` (`int!`), `parse_float(s)` (`float!`), `char(rune)`, `rune_count`, `runes`, `runes_to_string`, `rune_at`, `utf8_valid`, `is_utf8`, `decode_utf8`
+- **2D SDL3 (in `loki` runner, no import):** `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_width()`, `window_height()`, `poll_event(ev)`, `key_down(Key.A)`, `mouse_x()`, `mouse_y()`, `mouse_down(1)`, `set_color(r, g, b, a)`, `clear()`, `present()`, `fill_rect(x, y, w, h)`, `draw_rect(...)`, `fill_rounded_rect(...)`, `fill_circle(x, y, r)`, `draw_line(x1, y1, x2, y2)`, `draw_text(s, x, y)`, `load_font(path, pt)`, `draw_string(font, s, x, y)`, `load_texture(path)`, `draw_texture(tex, x, y, w, h)`, `smooth_texture(tex, bool)`, `create_canvas(w, h)`, `set_target(tex_or_null)`
 
 ---
 
-## 9. Standard Modules Cheat Sheet
+## 9. Modules Cheat Sheet
 
-Import with `import "collection:module";` (call via `module.func(...)`, or alias with `import alias "collection:module";`).
+Always import with `import "collection:path";` — access via the **last segment** (or alias with `import alias "collection:path";`).
 
-### `std:` Modules (Pure Loki)
-- `std:strings` — `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after`
-- `std:slices` — `index_of`, `contains`, `find`, `any`, `all`, `min_by`, `max_by`, `copy`, `concat`, `reversed`, `chunks`, `shuffled`
-- `std:path` — `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `parts`, `is_absolute`, `relative`, `is_inside`
-- `std:set` (`Set<T>`), `std:queue` (`Queue<T>`, `PriorityQueue<T>`), `std:signal` (`Signal<T>`), `std:iter` (lazy steps on `Iter<T>`: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; `all`, `count`, `fold` read to the end), `std:coro` (scripts that wait: `wait`, `until`, `over(seconds, fn(float))`, `all([..])`, `any([..])` with `.first`, `group()` with `start`/`step`/`clear`, `Task` with `cancel`/`done`/`paused`), `std:vec2`, `std:vec3`, `std:spline`, `std:3d/camera3d` (cameras for `sdl:g3d`: `rig.update(camera3d.chase(pos, forward, up), dt)`), `std:3d/player3d` (movement on foot, in the air and on the road: `player3d.walker(player3d.first_person(), player3d.on_map(level), pos)`, then `hero.update(player3d.Walk{.ahead = 1}, dt)`; settings at 0 are off), `std:actions` (named actions: `does = actions.map_of(); does.keys("jump", [.Space]); does.button("jump", .South); does.update(dt); does.pressed("jump")`, and `value`, `take`, `label`), `std:2d/physics2d` (2D boxes, circles and tile maps, y down: `land = physics2d.world(physics2d.tiles(rows, 16)); hero = physics2d.body(x, y, w, h); hero.vel.y += 900 * dt; hero.move(land, dt); hero.ground`, and `ray_box`, `roll`, `grid`), `std:2d/camera2d` (`cam = camera2d.side_on(200); cam.update(pos, vel, dt); v = cam.begin(window_width(), window_height(), tick_alpha()); b = v.box(hero.box); far = cam.layer(0.3)`), `std:sprites` (pixel art: `sprites.text([".8.", "888"]).shaded().outlined()`, `sprites.monster(seed)`, `ship(seed)`, `item(.Key)`; `tex = try textures.of(s.image()); smooth_texture(tex, false);`, many in one with `sprites.sheet(all)`), `std:shiny` (recipes for `loki:texture`), `std:3d/groundcover` (meadows: `Cover c = groundcover.cover(height); c.add(groundcover.grass()); c.update(eye); c.draw();`), `std:3d/water` (lakes and seas: `Surface s = water.surface(height, level, water.lake()); s.update(eye); s.draw(time);`), `std:3d/grid3d` (rooms in 3D from a `procgen.Map`: `place = grid3d.on(level)`; `for (grid3d.Piece p : place.pieces()) g3d.mesh(p.vertices, p.indices)`; `player3d.on_grid(place)`, `shooter3d.on_grid(place)`, `place.at(spot)`, `place.update(dt, [hero.pos])` for the doors, `place.lamps_near(eye, 5, dt)`), `std:3d/foliage` (generated trees and plants as meshes: `foliage.oak(seed)`), `std:weather` (hour, seasons, weather, no window: `now.set(.Storm); now.air.daylight`), `std:3d/sky` (shows it: `above.update(dt, eye)`, in the pass `above.apply()` first and `above.draw_weather()` last), `std:3d/world` (the frame of a 3D game: `w = try world.open("Game", 1280, 720, weather.temperate()); w.update(dt, cam); w.render(cam, world.Scene{.solid = draw_solid});`), `std:audio/mixer` (buses: `mixer.init(); audio.route(TR, mixer.SFX); mixer.update(dt);`, own tracks from `mixer.FIRST` on), `std:procgen` (maps from a seed, no window: `procgen.Map m = procgen.rooms(64, 40, seed)`, `caves`, `mines`, settings `procgen.cave() with { fill = 0.5 }`; `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()` for `physics2d.tiles`, `m.scatter("rats", 6)`, `m.steps(m.start)`; `procgen.points(w, h, apart, seed)`), `std:nav` (on a grid, no window: `nav.Ground g = nav.on(level)`; `g.route(from, to)` gives `procgen.Spot[]`, the next step first; for crowds `nav.Flow f = g.flow(hero)`, `f.next(rat)`, `f.way(pos, 16)`, `f.update(hero)`, `f.fleeing()`; `nav.Eyes e = g.eyes(8); e.look(hero); e.sees(spot); e.knows(spot)`; `g.sees(a, b)`, `g.line(a, b)`), `std:scene` (`scene.Stage<Place> stage = scene.stage<Place>(.Title)`; `if (stage.update(dt)) enter(stage.now)`, `stage.go(.Game)`, `open(.Pause)`, `close()`, `stage.draw()` last; `scene.Menu m = scene.menu(face)`, `m.add("play", "Play")`, `switch (m.update(dt)) { case "play": ... }`), `std:saves` (`saves.Store st = saves.store("Studio", "Game")`, `Settings s = st.load("settings", Settings{.music = 8})`, `st.save("settings", s)`; `saves.scores(10).add(points, "ANNA")` gives the place or -1), `std:font` (letters without a file: `font.Face f = font.face(24, font.look() with { outline = 2 })`, then `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.right`, `f.width`, `f.wrap`; make each face once), `std:tween` (`tween.tween(from, to, seconds, .BackOut).update(dt)`, `tween.spring(at)` with `target` and `kick`, `tween.clock()` with `stop`, `slow`, `pass(dt)`, `std:2d/popups`: `popups.popups().add("-3", pos, 0xff6060)`), `std:2d/particles2d` (2D: `fx = particles2d.particles(); fx.burst(.Explosion, pos); fx.spray(.Sparks, hit.at, hit.normal); fx.update(dt); fx.draw(view, tick_alpha())`), `std:audio/sfx` (arcade sounds: after `mixer.init()` call `sfx.init()`, then `sfx.play(.Jump)`, `sfx.play_at(.Explosion, pos, view)`, `sfx.clip(sfx.sound(.Laser, seed)).play()`), `std:audio/score` (music as text for `loki:audio`), `std:timer`
+### `std:` Core & Shared Game Modules
+| Import | Prefix | Key API |
+|---|---|---|
+| `std:strings` | `strings.` | `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after` |
+| `std:slices` | `slices.` | `index_of`, `contains`, `find`, `any`, `all`, `min_by`, `max_by`, `copy`, `concat`, `reversed`, `chunks`, `shuffled` |
+| `std:path` | `path.` | `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `parts`, `is_absolute`, `relative`, `is_inside` |
+| `std:set` / `std:queue` / `std:signal` | `set.` / `queue.` / `signal.` | `Set<T>`, `Queue<T>`, `PriorityQueue<T>`, `Signal<T>` |
+| `std:iter` | `iter.` | Lazy `Iter<T>` steps: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; sinks: `all`, `count`, `fold` |
+| `std:coro` | `coro.` | Coroutine scripts (`coro.Script`): `wait(s)`, `until(cond)`, `over(s, void(float))`, `all([..])`, `any([..])`, `group()` (`start`/`step`/`clear`) |
+| `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
+| `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
+| `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
+| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap` |
+| `std:shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |
+| `std:procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |
+| `std:nav` | `nav.` | Grid pathfinding: `g = nav.on(level)`, `g.route(from, to)`, `g.flow(target)`, `g.eyes(range)`, `g.sees(a, b)` |
+| `std:scene` | `scene.` | `Stage<Place>` (`go`, `open`, `close`, `update`, `draw`) and `Menu` (`add`, `range`, `choice`, `onoff`, `update`, `draw`) |
+| `std:saves` | `saves.` | `store("Studio", "Game")` (`load(key, default)`, `save(key, val)`), `scores(10)` |
+| `std:tween` / `std:timer` | `tween.` / `timer.` | `tween(from, to, s, .BackOut)`, `spring(at)`, `clock()` (`stop`/`slow`), countdown timers |
+| `std:weather` | `weather.` | Time of day, seasons, weather state (`weather.temperate()`, `now.set(.Storm)`) |
 
-### `loki:` Core & System Modules
-- `loki:fs` — `fs.local(path)` (`LocalPath!`), `fs.zip(path)` / `fs.zip_create(path)`; `Path` methods: `list(pattern)`, `mkdir(name)`, `rmdir(name)`, `create(name, mode)`, `open(mode)`; `File` methods: `read(n)`, `write(binary)`, `close()`, `delete()`. (`mode`: `"r"`, `"w"`, `"a"`)
-- `loki:io` — `io.text(file)` (`StringIO`: `read_line()`, `read_all()`, `write(s)`, `write_line(s)`), `io.memory(bin)`, `io.read_all(bin_io)`, `io.stream(from, to, bufsiz = 0)`, `io.copy(from, to)`
-- `loki:json` — `json.encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))`, `json.write(io, v)`, `json.read(io, type_of(T))`
-- `loki:pack` — MessagePack binary serialization with the same API as `loki:json`
-- `loki:math` — OpenSimplex2/Worley noise (`noise2`, `fbm2`, `ridged2`, `billow2`, `warp2`, `worley2`, `tileable_fbm2`, `noise_grid2`), `math.ease(.QuadOut, t)`, seedable `math.rng(seed)` (`next_int`, `next_float`, `next_range`)
-- `loki:texture` — pictures from recipes, without image files: `texture.Recipe` of layers, ready-made ones in `std:shiny`; `sdl:textures` makes them drawable
-- `loki:csg` — solids: `csg.box`, `csg.sphere`, `csg.union`, `csg.difference`, `csg.to_mesh_data(s)` (for `g3d.mesh`), collision (`csg.raycast_solid`, `csg.slide_solid`), TrenchBroom levels (`csg.load_map(path)`)
-- `loki:stats` — numpy-like `float[]` stats (`mean`, `stddev`, `median`, `quantile`, `describe`, `histogram`, `corr`, `fit`, `cumsum`, `rolling_mean`, `zscores`, `linspace`)
-- `loki:data` — `data.open(path_or_memory)` (`DB!`: `create_table(name, type_of(T))`, `table(name, type_of(T))`, `exec(sql)`, `begin/commit/rollback`), `data.column_table(name, type_of(T))` / `load_column_table(path, type_of(T))`
-- `loki:time` — `time.now()`, `time.today()`, `time.date(y, m, d)`, `time.parse_date(iso)`, `time.from_seconds(s)`, `.format(...)`, `.to_iso()`
-- `loki:uuid` — `uuid.v4()`, `uuid.v7()`, `uuid.parse(s)`
-- `loki:encode` — `base64_encode/decode`, `hex_encode/decode`, `csv_parse/encode`, `ini_parse`, `crc32`, `sha256_hex`, `blake2b_hex`
-- `loki:compress` — `gzip_compress/decompress`, `lz4_compress/decompress`
-- `loki:regex` — `regex.compile(pat)` (`is_match`, `find`, `find_all`, `replace`)
-- `loki:sys` — `sys.args()`, `sys.env(name)`, `sys.has_env(name)`, `sys.cwd()`, `sys.chdir(p)`, `sys.exec(cmd_slice)`, `sys.exit(code)`, `sys.stdin()/stdout()/stderr()`
-- `loki:argparse` — `argparse.parser(prog, desc, ver)` (`flag`, `option`, `int_option`, `positional`, `parse(sys.args())`)
-- `loki:term` — ANSI terminal colors, cursor, raw keys, alternate screen
-- `loki:http` — `http.get(url)`, `http.post_json(url, payload)`, `http.request(...)`, `http.ws_connect(url)`
-- `loki:net` — TCP/TLS sockets (`net.connect`, `net.listen`), plus `loki:mqtt`, `loki:nats`, `loki:redis`
-- `loki:markdown` — `markdown.to_html(md)`, `markdown.to_ansi(md, width)`, `markdown.parse(md)`
-- `loki:audio` — Multi-track 3-oscillator synth, filters, reverb, tracker patterns, WAV/OGG/MIDI playback (`audio.instrument`, `audio.set_instrument`, `audio.note`, `audio.release`, `audio.reverb`)
-- `loki:ui` + `loki:ui_themes` + `loki:ui_sdl` — Immediate-mode themed widget UI (`ui.create`, `begin`/`end`, `begin_window`/`end_window`, `button`, `slider`, `toggle`, `textbox`, `dropdown`, `header`)
-- `loki:vm` — Run nested/sandboxed Loki scripts (`vm.exec(src, vm.Options{.isolated = true})`, `vm.create(...)`)
-- `loki:asm` — Inline x86-64 assembler, W^X JIT (`asm.compile`, `buf.call_args`), and ELF64/PE64 emitter
+### `std:2d/*`, `std:3d/*`, `std:audio/*` Subfolder Modules
+| Import | Prefix | Key API |
+|---|---|---|
+| `std:2d/physics2d` | `physics2d.` | `world(tiles(rows, 16))`, `body(x, y, w, h)`, `hero.move(land, dt)`, `hero.ground`, `ray_box`, `grid` |
+| `std:2d/camera2d` | `camera2d.` | `side_on(200)`, `cam.update(pos, vel, dt)`, `v = cam.begin(w, h, tick_alpha())`, `cam.layer(0.3)` |
+| `std:2d/particles2d` | `particles2d.` | `particles()`, `burst(.Explosion, pos)`, `spray(.Sparks, at, normal)`, `update(dt)`, `draw(view, alpha)` |
+| `std:2d/popups` | `popups.` | Rising damage/score numbers: `popups()`, `add("-3", pos, 0xff6060)` |
+| `std:3d/world` | `world.` | 3D game scaffold: `w = try world.open("Game", 1280, 720, weather.temperate())`, `w.update(dt, cam)`, `w.render(cam, world.Scene{.solid = draw})` |
+| `std:3d/camera3d` | `camera3d.` | `rig.update(camera3d.chase(pos, fwd, up), dt)` (first-person, chase, orbit, fly, iso) |
+| `std:3d/player3d` | `player3d.` | `walker(first_person(), on_map(level), pos)`, `hero.update(player3d.Walk{.ahead = 1}, dt)` |
+| `std:3d/grid3d` | `grid3d.` | 3D dungeons from `procgen.Map`: `place = grid3d.on(level)`, `place.pieces()`, `place.update(dt, [pos])` |
+| `std:3d/shooter3d` / `std:3d/weapons` | `shooter3d.` / `weapons.` | Hitscan/beam/projectile 3D weapons + animated first-person viewmodels with ADS zoom |
+| `std:3d/sky` / `std:3d/water` | `sky.` / `water.` | Dynamic sky/rain/lightning (`above.apply()`, `above.draw_weather()`); wave/depth water (`water.surface(...)`) |
+| `std:3d/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
+| `std:audio/mixer` | `mixer.` | Buses: `mixer.init()`, `audio.route(TR, mixer.SFX)`, `mixer.update(dt)` (own tracks from `mixer.FIRST`) |
+| `std:audio/sfx` / `std:audio/score` | `sfx.` / `score.` | One-call arcade SFX (`sfx.init()`, `sfx.play(.Jump)`); text-based music sequencer (`score.`) |
 
-### SDL3 Graphics & Input (`loki` runner)
-- **Built-in 2D globals (no import):** `window_open(title, w, h)`, `window_open_3d(title, w, h)`, `window_width()`, `window_height()`, `poll_event(ev)`, `key_down(Key.A)`, `mouse_x()`, `mouse_y()`, `mouse_down(1)`, `set_color(r, g, b, a)`, `clear()`, `present()`, `fill_rect(x, y, w, h)`, `draw_rect(...)`, `fill_rounded_rect(...)`, `fill_circle(x, y, r)`, `draw_line(x1, y1, x2, y2)`, `draw_text(s, x, y)`, `load_font(path, pt)`, `draw_string(font, s, x, y)`, `load_texture(path)`, `draw_texture(tex, x, y, w, h)`, `create_canvas(w, h)`, `set_target(tex_or_null)`
-- **Modules:** `sdl:gpu` (`gpu.window_target(msaa)`), `sdl:g3d` (`g3d.Camera`, `g3d.Transform`, `g3d.material`, `g3d.box`/`sphere`/`plane`/`mesh`, `g3d.begin`/`sun`/`ambient`/`fog`/`draw`/`line`/`end`; sprites that face the camera: `g3d.billboard(g3d.Board{.x = 2, .h = 1.6}, g3d.textured(tex))`; see-through things after the solid ones, between `g3d.sort()` and `g3d.sorted()`; weather on everything: `g3d.coat(g3d.snow(0.8))`, `g3d.wet(0.7, 0.5)`), `sdl:textures` (`textures.image`, `textures.tile`, `textures.maps`), `sdl:effects` (`effects.particles`, `effects.apply`), `sdl:gamepad`, `sdl:input`, `sdl:audio`, `sdl:desktop`, `sdl:files`
+### `loki:*` & `sdl:*` Built-in Modules
+| Import | Prefix | Key API |
+|---|---|---|
+| `loki:fs` / `loki:io` | `fs.` / `io.` | `fs.local(path)`, `p.open("r")`, `p.create(name, "w")`, `io.text(f).read_all()` / `write_line(s)` |
+| `loki:json` / `loki:pack` | `json.` / `pack.` | `encode(v)`, `encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
+| `loki:data` / `loki:stats` | `data.` / `stats.` | `data.open(path)` (SQLite), `data.column_table(...)`; `stats.mean`, `median`, `stddev`, `corr`, `histogram` |
+| `loki:math` | `math.` | `noise2`, `fbm2`, `worley2`, `ease(.QuadOut, t)`, `rng(seed)` (`next_int`, `next_float`, `next_range`) |
+| `loki:time` / `loki:uuid` | `time.` / `uuid.` | `time.now()`, `time.date(y, m, d)`, `.format(...)`, `.to_iso()`; `uuid.v4()`, `uuid.v7()` |
+| `loki:encode` / `loki:compress` / `loki:regex` | `encode.` / `compress.` / `regex.` | `base64_*`, `hex_*`, `csv_*`, `sha256_hex`; `gzip_*`, `lz4_*`; `regex.compile(pat)` |
+| `loki:sys` / `loki:argparse` / `loki:term` | `sys.` / `argparse.` / `term.` | `sys.args()`, `sys.env(k)`, `sys.exec(cmd)`; CLI parser; ANSI terminal control |
+| `loki:http` / `loki:net` | `http.` / `net.` | `http.get(url)`, `http.post_json(url, v)`, `http.ws_connect(url)`; TCP/TLS (`loki:mqtt`, `nats`, `redis`) |
+| `loki:audio` / `loki:texture` / `loki:csg` | `audio.` / `texture.` / `csg.` | Multi-track synth/FX; procedural textures; 3D CSG solids & TrenchBroom `.map` loader |
+| `loki:ui` / `loki:ui_themes` / `loki:ui_sdl` | `ui.` / `ui_themes.` / `ui_sdl.` | Immediate-mode themed widgets (`ui.create`, `begin`/`end`, `begin_window`, `button`, `slider`, `textbox`) |
+| `loki:vm` / `loki:asm` / `loki:markdown` | `vm.` / `asm.` / `markdown.` | Sandboxed child VMs; inline x86-64 JIT assembler; Markdown HTML/ANSI |
+| `sdl:gpu` / `sdl:g3d` / `sdl:textures` | `gpu.` / `g3d.` / `textures.` | `gpu.window_target(4)`; 3D meshes/lighting/billboards/coats; `textures.of(img)` |
+| `sdl:effects` / `sdl:input` / `sdl:gamepad` | `effects.` / `input.` / `gamepad.` | Post-FX/particles; keyboard/mouse/cursor helpers; gamepad axes/buttons/rumble |
+| `sdl:audio` / `sdl:desktop` / `sdl:files` | `audio.` / `desktop.` / `files.` | SDL audio; fullscreen/clipboard; native file dialogs |
 
 ---
 
-## 10. Verified Starter Templates
+## 10. Verified Starter Templates (Copy & Adapt)
 
-### Template A: CLI Script (Files + JSON + Error Handling + Test)
+### Template A: CLI Script (Files + JSON + `T!` + `test`)
 ```c
 import "loki:fs";
 import "loki:io";
@@ -377,42 +405,51 @@ void main() {
 }
 ```
 
-### Template C: 2D SDL3 Interactive App
+### Template C: Zero-Asset 2D Game (`std:sprites` + `std:font` + `std:actions`)
 ```c
+import "sdl:textures";
+import "std:actions";
+import "std:font";
+import "std:sprites";
+
 Event ev = {};
+actions.Map does;
+Texture hero_tex;
+font.Face hud_font;
 float px = 400.0;
 float py = 300.0;
 
 bool! init() {
     try window_open("Loki 2D", 800, 600);
+    does = actions.map_of();
+    does.axis("x", [.A, .Left], [.D, .Right]);
+    does.axis("y", [.W, .Up], [.S, .Down]);
+    sprites.Sprite s = sprites.ship(7, 16);
+    hero_tex = try textures.of(s.image());
+    smooth_texture(hero_tex, false);
+    hud_font = font.face(22, font.look() with { outline = 2 });
     return true;
 }
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
-            case .Quit: return false;
-            case .KeyDown: if (ev.key == .Escape) return false;
-        }
+        does.event(ev);
+        if (ev.type == .Quit || (ev.type == .KeyDown && ev.key == .Escape)) return false;
     }
-    float spd = 260.0 * dt;
-    if (key_down(Key.A) || key_down(Key.Left))  px -= spd;
-    if (key_down(Key.D) || key_down(Key.Right)) px += spd;
-    if (key_down(Key.W) || key_down(Key.Up))    py -= spd;
-    if (key_down(Key.S) || key_down(Key.Down))  py += spd;
+    does.update(dt);
+    px = clamp(px + does.value("x") * 260.0 * dt, 32.0, float(window_width()) - 32.0);
+    py = clamp(py + does.value("y") * 260.0 * dt, 32.0, float(window_height()) - 32.0);
 
     set_color(18, 22, 32, 255);
     clear();
-    set_color(245, 185, 75, 255);
-    fill_circle(px, py, 24.0);
-    set_color(230, 235, 245, 255);
-    draw_text("WASD to move, Esc to quit", 16.0, 16.0);
+    draw_texture(hero_tex, px - 32.0, py - 32.0, 64.0, 64.0);
+    hud_font.draw("WASD / Arrows to fly, Esc to quit", 16.0, 16.0, 0xE6EBF5);
     present();
     return true;
 }
 ```
 
-### Template D: 3D SDL3 App (`sdl:g3d` + `sdl:gpu`)
+### Template D: 3D App (`sdl:g3d` + `sdl:gpu`)
 ```c
 import "sdl:gpu";
 import "sdl:g3d";
@@ -452,5 +489,45 @@ bool frame(float dt) {
 
 void shutdown() {
     if (cube != null) g3d.free_mesh(cube);
+}
+```
+
+### Template E: Themed UI App (`loki:ui` + `loki:ui_themes` + `loki:ui_sdl`)
+```c
+import "loki:ui";
+import "loki:ui_themes";
+import "loki:ui_sdl";
+
+ui.Context ctx;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+int clicks = 0;
+float volume = 0.7;
+
+bool! init() {
+    try window_open("Loki UI", 800, 500);
+    ctx = ui.create(ui_sdl.renderer_2d(), ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit || (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input)) return false;
+        ui_sdl.feed_event(ctx, ev);
+    }
+    set_color(20, 24, 32, 255);
+    clear();
+
+    ctx.begin(float(window_width()), float(window_height()), dt);
+    if (ctx.begin_window("main", "Controls", ui.rect(24, 24, 320, 220))) {
+        if (ctx.button("Click Me", ui.Variant.Primary)) clicks += 1;
+        ctx.label(format("Clicks: {}", clicks));
+        volume = ctx.slider("Volume", volume, 0.0, 1.0, "{:.0%}");
+        ctx.end_window();
+    }
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
 }
 ```

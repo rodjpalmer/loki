@@ -1,5 +1,6 @@
 // loki:vm: what a script may do to the one that runs it, and what it may not.
 import "loki:vm";
+import "std:strings";
 
 vm.Options isolated() { return vm.Options{ .isolated = true, .capture = true }; }
 
@@ -109,4 +110,42 @@ test "VMs on several threads" {
 test "left open" {
     vm.VM m = try vm.create();
     try m.load("int x = 1;");
+}
+
+// What the compiler says about `body`, after "script:N: ".
+string! refused(string body) {
+    vm.VM m = try vm.create();
+    defer m.close();
+    string start = "interface Entity { void update(float dt); } class Walker { float x; Entity.update update; } "
+        + "class Zombie { float x; void update(float dt) { x += dt; } } T made<T>(int n, T(T) f) { return f(f(n)); } ";
+    m.load(start + body) catch (e) { return e.message; };
+    return "";
+}
+
+test "what lambdas and function types can't do is explained" {
+    string[] bad = [
+        "void main() { Walker w = {.update = Zombie.update}; }", "cannot use",
+        "void w(Walker this, float dt) { } void main() { Entity.update f = w; }", "cannot use",
+        "void main() { Walker w = {.update = a => a}; }", "has 1 parameter(s)",
+        "void main() { auto f = (a, b) => a + b; }", "write them, as in",
+        "void main() { auto f = (int a, int b) => a + b; }", "starts with the type of its result",
+        "void main() { int x = a => a; }", "can't be used as 'int'",
+        "void main() { Any x = a => a; }", "doesn't say which types",
+        "void main() { made(1, x => x); }", "write the types of the lambda",
+        "void main() { int(int) f = x => x = 1; }", "an assignment gives nothing",
+        "void main() { int(int)[] fs = []; }", "needs a name for their type",
+        "void main() { signature bool F(int a); }", "outside of functions",
+        "void f(int this) { }", "can be a class, a struct or an interface",
+        "void f(int a, Walker this) { }", "only the first parameter",
+        "class A { void f(A this) { } }", "not in a class",
+        "class A { Walker.update f; }", "would have to be an interface",
+        "class A { Entity.updat f; }", "has no method 'updat'",
+        "class A { void(Walker this) f; } void main() { A a = {}; a.f(); }", "takes a 'Walker' as 'this'",
+        "alias A = B; alias B = A;", "made from itself",
+        "interface I { void m(I.m x); } void main() { I.m f = null; }", "made from itself",
+    ];
+    for (int i = 0; i < bad.len; i += 2) {
+        string said = try refused(bad[i]);
+        assert(strings.contains(said, bad[i + 1]), bad[i] + "\n  gives: " + said);
+    }
 }

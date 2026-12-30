@@ -51,7 +51,7 @@ Loki_Map_Ops :: struct {
 Loki_Fn :: struct {
 	call:  rawptr,
 	name:  string,
-	index: int,          // the script function
+	index: int,          // the script function, or -1 for an adapter
 	type_: int,          // its type
 	env:   Loki_Env_Kind,
 	size:  int,          // of the captures
@@ -132,7 +132,15 @@ _loki_float :: proc(t: ^Loki_Type, p: rawptr) -> f64 {
 	return f64((^f32)(p)^) if t.size == 4 else (^f64)(p)^
 }
 
+// The function itself, not one that loki-tp put in front of it (see emit_adapters).
+_loki_fn_inner :: proc(f: ^Loki_Raw_Fn) -> ^Loki_Fn {
+	info := _loki_fn_info(f.call)
+	if info != nil && info.index < 0 do return _loki_fn_inner((^Loki_Raw_Fn)(f.env))
+	return info
+}
+
 _loki_fn_info :: proc(call: rawptr) -> ^Loki_Fn {
+	if call == nil do return nil // the table ends with an empty entry
 	for &f in _loki_fns do if f.call == call do return &f
 	return nil
 }
@@ -230,7 +238,7 @@ _loki_write :: proc(b: ^strings.Builder, t: ^Loki_Type, p: rawptr, quote := fals
 		}
 		strings.write_byte(b, '}')
 	case .Func:
-		f := _loki_fn_info((^Loki_Raw_Fn)(p).call)
+		f := _loki_fn_inner((^Loki_Raw_Fn)(p))
 		if f == nil do strings.write_string(b, "null")
 		else do fmt.sbprintf(b, "<fn %s>", f.name)
 	case .Queue:

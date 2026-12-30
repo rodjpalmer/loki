@@ -320,6 +320,20 @@
           }
         },
         {
+          "match": "^\\s*(signature)\\b(?=\\s+[A-Za-z_])|^\\s*(alias)\\s+([A-Za-z_]\\w*)(?=\\s*=)",
+          "captures": {
+            "1": {
+              "name": "storage.type.signature.loki"
+            },
+            "2": {
+              "name": "storage.type.alias.loki"
+            },
+            "3": {
+              "name": "entity.name.type.loki"
+            }
+          }
+        },
+        {
           "match": "\\b(typedef)\\b",
           "captures": {
             "1": {
@@ -542,7 +556,7 @@
         },
         {
           "name": "keyword.operator.arrow.loki",
-          "match": "->"
+          "match": "->|=>"
         },
         {
           "name": "keyword.operator.range.loki",

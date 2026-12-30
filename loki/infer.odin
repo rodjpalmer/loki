@@ -347,6 +347,7 @@ tp_hint_at :: proc(tp: ^TP_Program, an: ^TP_Func_Analysis, cur: []^Type, pc: int
 	top := cur[len(cur) - 1]
 	t = tp_compute_type(tp.prog, t)
 	if top == t || top == nil do return nil
+	if top.kind == .Func && t.kind == .Func do return t
 	if top == tp.prog.t_null || an.strict && t.kind == .Interface && top.kind != .Interface && top.kind != .Result do return t
 	return nil
 }
@@ -805,14 +806,7 @@ tp_step :: proc(
 		recv_t := cur[len(cur) - argc]
 		mname := prog.names[ins.a]
 		ret_t: ^Type = nil
-		if recv_t != nil && (recv_t.kind == .Interface || recv_t.kind == .Struct) {
-			for m in recv_t.methods {
-				if m.name == mname {
-					ret_t = m.ret
-					break
-				}
-			}
-		}
+		if ft := tp_bound_type(prog, recv_t, mname, argc - 1); ft != nil do ret_t = ft.ret
 		resize(cur, len(cur) - argc)
 		if ret_t != nil && ret_t.kind != .Void {
 			tp_mark_type(tp, ret_t)
@@ -1050,18 +1044,9 @@ tp_step :: proc(
 
 	case .Make_Bound_Iface:
 		if sp < 1 do return "stack underflow on Make_Bound_Iface"
-		it := cur[len(cur) - 1]
-		mname := prog.names[ins.a]
-		ft: ^Type = prog.t_any
-		if it != nil && (it.kind == .Interface || it.kind == .Struct) {
-			for m in it.methods {
-				if m.name == mname {
-					ft = tp_method_func_type(prog, m.params, m.ret)
-					tp_mark_type(tp, ft)
-					break
-				}
-			}
-		}
+		ft := tp_bound_type(prog, cur[len(cur) - 1], prog.names[ins.a], int(ins.b))
+		if ft != nil do tp_mark_type(tp, ft)
+		else do ft = prog.t_any
 		cur[len(cur) - 1] = ft
 
 	case .Make_Closure:
@@ -1121,6 +1106,17 @@ tp_step :: proc(
 // Finds or synthesizes a Func ^Type for a user function/method/lambda.
 tp_func_type :: proc(prog: ^Program, f: ^Func) -> ^Type {
 	return tp_method_func_type(prog, f.params[:], f.ret)
+}
+
+// The type of `value.name` without a call, where that is a method that takes argc
+// arguments, or a function in a field.
+tp_bound_type :: proc(prog: ^Program, t: ^Type, name: string, argc: int) -> ^Type {
+	if t == nil do return nil
+	if m := find_method(t, name); m != nil do return tp_method_func_type(prog, m.params, m.ret)
+	fi := field_index(t, name)
+	if fi < 0 || t.fields[fi].type.kind != .Func do return nil
+	ft := t.fields[fi].type
+	return tp_method_func_type(prog, ft.params[len(ft.params) - argc:], ft.ret)
 }
 
 tp_method_func_type :: proc(prog: ^Program, params: []^Type, ret: ^Type) -> ^Type {

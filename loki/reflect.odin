@@ -86,8 +86,8 @@ type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
 		m := (^Map_Obj)(v.obj)
 		return prog.map_types[{m.key_type, m.val_type}]
 	case .Func:
-		params, ret := func_value_sig(v)
-		return prog.func_types[func_type_name(params, ret, context.temp_allocator)]
+		params, ret, has_this := func_value_sig(v)
+		return prog.func_types[func_type_name(params, ret, has_this, context.temp_allocator)]
 	}
 	return nil
 }
@@ -110,15 +110,17 @@ find_type_named :: proc(prog: ^Program, name: string) -> ^Type {
 
 // What a function value takes when called (a bound receiver is already in).
 @(private)
-func_value_sig :: proc(v: Value) -> ([]^Type, ^Type) {
+func_value_sig :: proc(v: Value) -> (args: []^Type, ret: ^Type, has_this: bool) {
 	fo := (^Func_Obj)(v.obj)
 	f := fo.func
-	if f.owner == nil do return f.params[:], f.ret
-	if _, bound := func_bound(fo); bound do return f.params[:], f.ret
+	_, bound := func_bound(fo)
+	if f.owner == nil && !bound do return f.params[:], f.ret, f.has_this
+	if f.owner == nil do return f.params[1:], f.ret, false
+	if bound do return f.params[:], f.ret, false
 	params := make([]^Type, len(f.params) + 1, context.temp_allocator)
 	params[0] = f.owner
 	copy(params[1:], f.params[:])
-	return params, f.ret
+	return params, f.ret, true
 }
 
 // `v` as an owned value that can be stored where a `t` belongs.
@@ -131,7 +133,7 @@ value_for_type :: proc(v: Value, t: ^Type) -> (Value, bool) {
 	if t.kind == .Int && (v.kind == .Int || v.kind == .UInt) do return narrow_value(v, t.scalar), true
 	if t.kind == .Func {
 		if v.kind != .Func do return {}, false
-		params, ret := func_value_sig(v)
+		params, ret, _ := func_value_sig(v)
 		if len(params) != len(t.params) || !type_sig_equal(ret, t.ret) do return {}, false
 		for p, i in params {
 			if !type_sig_equal(p, t.params[i]) do return {}, false

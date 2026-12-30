@@ -43,7 +43,7 @@ For everything in the kit:
 
 ## Language
 
-- [ ] [Unified callable syntax](#unified-callable-syntax): `signature`, `Interface.method`, an explicit `this`, `=>` lambdas and `alias`, in place of `typedef` and `fn(...) -> ...`.
+- [ ] [Unified callable syntax](#unified-callable-syntax): `signature`, `Interface.method`, an explicit `this`, `=>` lambdas and `alias`, in place of `typedef` and `fn(...) -> ...`. Step 1 is done: the new syntax works next to the old one.
 - [ ] `async` and `await`, in the [notes](#async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
@@ -68,6 +68,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Tools
 
+- [ ] [UI library (`loki:ui`)](#ui-library-lokiui): friction fixes, finished widgets (`textbox`, `dropdown`, windows, nav), overlays, and tool/inspector widgets.
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
 
@@ -202,10 +203,33 @@ alias Fields = map[string]Any;
   - The body can also be an assignment (`t => bars = t`), if the function returns `void`.
   - Captures stay as they are: read-only copies. Blocks can have `yield`, and failing functions are `int!(string s) => ...`.
 - **`alias Name = Type;`** gives a type a second name, as `typedef` does now. It isn't a type of its own: an `alias Meters = float;` goes wherever a `float` does.
-- **To settle while building:** how to infer a generic function's own types from a lambda without types (`map_slice(xs, x => x * 2)`): from the other arguments first, then the result type from the body.
+  - A generic function's own types (`map_slice(xs, x => x * 2)`) come from the other arguments first, then the result type from the body.
 - **Order of work:**
-  1. Parser and type checker, with the old syntax still accepted. `signature` and `alias` are only keywords at the start of a declaration, so they stay usable as names.
-  2. Names of function types in error messages, `print`, reflection and hot reload. The VM can already pass the object to a function field; check `loki-tp`.
+  1. Done: parser and type checker, `loki-tp` too, with the old syntax still accepted. `signature` and `alias` are only keywords at the start of a declaration, so they stay usable as names.
+  2. Names of function types in error messages, `print`, reflection and hot reload. Types still show as `fn(Walker this, float) -> int`.
   3. Convert about 230 uses by script: `std/`, `examples/`, `bench/`, the Loki code inside `loki/*.odin`, README, `ai.md`, `doc/`, and the grammar and snippets of `tools/vscode-loki/`.
   4. Remove `fn`, `->` and `typedef`, with an error that shows the new way to write it.
 - **Perhaps later: extension methods,** so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them. Nothing above depends on them.
+
+## UI library (`loki:ui`)
+
+Remove friction and expand the existing skeleton across [loki/ui/ui.loki](loki/ui/ui.loki), [loki/ui/ui_themes.loki](loki/ui/ui_themes.loki), and [loki/ui/ui_sdl.loki](loki/ui/ui_sdl.loki):
+
+- **Friction & boilerplate:**
+  - Composable `Painter` overrides so customizing a few widgets doesn't require forwarding all 19 methods (pairs naturally with `Interface.method` callable fields).
+  - Slimmer app/frame setup helper (combining `Renderer2D`/`GpuRenderer`, `Context`, `HostSync`, and event wiring).
+  - First-class `std:font` support in `ui_sdl` so zero-asset UIs don't need `.ttf` files or fall back to raw 8×8 text.
+  - Multi-button mouse support (right-click, middle-click) in `feed_mouse_button` / `Context`.
+  - Global UI scale factor (`ctx.scale`) for HiDPI displays.
+- **Finish existing skeletons:**
+  - `textbox`: text selection (`Shift+Left/Right`, mouse drag-select, real `Ctrl+A`/`C`/`X` on selection) and horizontal scrolling for long text.
+  - `dropdown`: keyboard navigation (`Up`/`Down`/`Return`), scrolling for long option lists, and eliminate the 1-frame selection lag.
+  - Windows: edge resizing (not just the 16×16 corner grip), close button (`open` state), horizontal scrollbars, and optional auto-fit height.
+  - Keyboard & gamepad navigation: add keyboard support to `header`, `tabs`, `dropdown`, and scrollable panels, plus gamepad D-pad/stick navigation.
+  - `color_picker`: HSV square/wheel + hex input in addition to RGBA sliders.
+  - 3D diegetic interaction: demonstrate raycast-to-UV clicking on the 3D monitor via `CanvasRenderer.feed_uv` in `examples/ui/ui_3d_demo.loki`.
+- **New containers & widgets:**
+  - Overlays: modal dialogs (`begin_modal`), right-click context menus (`begin_popup`), timed toast notifications, and delayed/multi-line tooltips.
+  - App/tool chrome: menu bar (`begin_menubar` / `menu` / `menu_item`), resizable splitters (`hsplit` / `vsplit`), status bar helpers.
+  - Data & inspector widgets: wrapped text (`text_wrapped`), multiline `textarea`, numeric drag/stepper (`drag_float`, `drag_int`, `vec2`/`vec3`), selectable **List / Table** (columns, sorting, virtual scrolling), and collapsible **Tree** nodes.
+  - Custom draw slot: `Rect r = ctx.canvas(h)` returning an interactive rect + draw access for waveforms, minimaps, graphs, and custom editors.

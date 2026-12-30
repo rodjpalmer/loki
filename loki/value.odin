@@ -38,6 +38,7 @@ Type :: struct {
 	elem:       ^Type,           // slices; map values; results: the T of T!
 	key:        ^Type,           // map keys
 	params:     []^Type,         // function types
+	has_this:   bool,            // function types: the first of params is the receiver
 	ret:        ^Type,           // function types
 	fields:     [dynamic]Field,  // struct fields, or fields an interface requires
 	methods:    [dynamic]Method, // struct methods, or methods an interface requires
@@ -1405,8 +1406,8 @@ Fn_Field_Mode :: enum u8 { No, Plain, Self }
 // How a function stored in a field of struct `owner` can be called with
 // `params` and give `ret`:
 //   Plain: the function takes exactly those parameters
-//   Self:  it takes the struct first, then those parameters, so calling
-//          obj.field(args) passes obj automatically
+//   Self:  it takes the struct first (`Walker this`), then those parameters, so
+//          calling obj.field(args) passes obj automatically
 fn_field_mode :: proc(owner: ^Type, ft: ^Type, params: []^Type, ret: ^Type) -> Fn_Field_Mode {
 	if ft.kind != .Func || !type_sig_equal(ft.ret, ret) do return .No
 	same :: proc(a, b: []^Type) -> bool {
@@ -1416,19 +1417,51 @@ fn_field_mode :: proc(owner: ^Type, ft: ^Type, params: []^Type, ret: ^Type) -> F
 		}
 		return true
 	}
+	fits := len(ft.params) == len(params) + 1 && same(ft.params[1:], params)
+	if ft.has_this do return .Self if fits && this_fits(owner, ft.params[0]) else .No
 	if same(ft.params, params) do return .Plain
-	if len(ft.params) == len(params) + 1 && same(ft.params[1:], params) {
-		if type_sig_equal(ft.params[0], owner) do return .Self
-	}
+	if fits && type_sig_equal(ft.params[0], owner) do return .Self
 	return .No
 }
 
-func_type_name :: proc(params: []^Type, ret: ^Type, allocator := context.allocator) -> string {
+// Can a `have` be passed as the receiver of a function with `want this`?
+this_fits :: proc(have, want: ^Type) -> bool {
+	if type_sig_equal(have, want) do return true
+	if want.kind != .Interface do return false
+	// A Walker is an Entity because of its field for `void update(Entity this)`,
+	// which needs a Walker to be an Entity: assume so while checking the rest.
+	@(thread_local) checking: [16][2]^Type
+	@(thread_local) n: int
+	for c in checking[:n] do if c == {have, want} do return true
+	if n == len(checking) do return false
+	checking[n] = {have, want}
+	n += 1
+	defer n -= 1
+	return satisfies(have, want)
+}
+
+// Can a function of type `have` be used where a `want` is? The types are the same,
+// or the receiver is an interface that the wanted one satisfies: a function for any
+// Entity is good for a Walker. Whether the first parameter is called `this` only
+// matters for the field it is in.
+func_fits :: proc(have, want: ^Type) -> bool {
+	if have.kind != .Func || want.kind != .Func || len(have.params) != len(want.params) do return false
+	if !type_sig_equal(have.ret, want.ret) do return false
+	for p, i in have.params {
+		if type_sig_equal(p, want.params[i]) do continue
+		w := want.params[i]
+		if i > 0 || !have.has_this || !want.has_this || w.kind != .Struct || !this_fits(w, p) do return false
+	}
+	return true
+}
+
+func_type_name :: proc(params: []^Type, ret: ^Type, has_this := false, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
 	strings.write_string(&b, "fn(")
 	for p, i in params {
 		if i > 0 do strings.write_string(&b, ", ")
 		strings.write_string(&b, type_name(p))
+		if i == 0 && has_this do strings.write_string(&b, " this")
 	}
 	strings.write_byte(&b, ')')
 	if ret != nil && ret.kind != .Void {
@@ -1457,7 +1490,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 	case .Fixed_Array:    return a.array_len == b.array_len && type_sig_equal(a.elem, b.elem)
 	case .Map, .Table: return type_sig_equal(a.key, b.key) && type_sig_equal(a.elem, b.elem)
 	case .Func:
-		if len(a.params) != len(b.params) || !type_sig_equal(a.ret, b.ret) do return false
+		if a.has_this != b.has_this || len(a.params) != len(b.params) || !type_sig_equal(a.ret, b.ret) do return false
 		for p, i in a.params {
 			if !type_sig_equal(p, b.params[i]) do return false
 		}
@@ -1476,6 +1509,6 @@ type_name :: proc(t: ^Type) -> string {
 	if t.kind == .Result do return fmt.tprintf("%s!", type_name(t.elem))
 	if t.kind == .Map do return fmt.tprintf("map[%s]%s", type_name(t.key), type_name(t.elem))
 	if t.kind == .Table do return fmt.tprintf("%s<%s>", type_name(t.key), type_name(t.elem))
-	if t.kind == .Func do return func_type_name(t.params, t.ret, context.temp_allocator)
+	if t.kind == .Func do return func_type_name(t.params, t.ret, t.has_this, context.temp_allocator)
 	return t.name
 }

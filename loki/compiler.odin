@@ -128,6 +128,11 @@ Compiler :: struct {
 	generic_structs: map[string]^Struct_Decl,
 	generic_ifaces:  map[string]^Iface_Decl,
 	generic_funcs:   map[string]^Func_Decl,
+	generic_sigs:    map[string]^Typedef_Decl, // signature Ret Name<T>(Params);
+	aliases:         map[string]^Typedef_Decl, // alias and signature: resolved when first needed
+	iface_decls:     map[^Type]^Iface_Decl,
+	method_types:    [dynamic]^Func_Decl,      // the interface methods whose types are being resolved
+	t_infer:         ^Type,                    // the result of a lambda that its body decides
 	type_env:        map[string]^Type,
 	inst_structs:    [dynamic]^Type,
 	pending_bodies:  [dynamic]Pending_Func,
@@ -159,7 +164,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 			c.generic_ifaces[id.name] = id
 			continue
 		}
-		program_add_type(prog, .Interface, id.name)
+		c.iface_decls[program_add_type(prog, .Interface, id.name)] = id
 	}
 	for ed in ast.enums {
 		if _, exists := prog.type_by_name[ed.name]; exists || ed.name in c.generic_structs || ed.name in c.generic_ifaces {
@@ -182,14 +187,19 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		if len(ed.members) == 0 do c_error(&c, ed.line, "enum '%s' has no members", ed.name)
 	}
-	// typedef <type> Name;  (in source order; may use any struct/enum/interface/generic instantiation)
+	// alias and signature: these may use any other type, also ones that come later
 	for td in ast.typedefs {
-		if _, exists := prog.type_by_name[td.name]; exists || td.name in c.generic_structs || td.name in c.generic_ifaces {
+		c.file = td.file
+		if _, exists := prog.type_by_name[td.name]; exists || td.name in c.generic_structs || td.name in c.generic_ifaces ||
+		   td.name in c.aliases || td.name in c.generic_sigs {
 			c_error(&c, td.line, "type '%s' is already declared", td.name)
 			continue
 		}
-		prog.type_by_name[td.name] = resolve_type(&c, td.texpr)
+		if len(td.type_params) > 0 do c.generic_sigs[td.name] = td
+		else do c.aliases[td.name] = td
 	}
+	for td in ast.typedefs do if len(td.type_params) == 0 do resolve_alias(&c, td)
+	c.file = file
 	if c.failed do return c.err
 	prog.t_error = prog.type_by_name["Error"]
 
@@ -201,7 +211,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		c.file = sd.file
 		c.mod = sd.module
 		for f in sd.fields {
-			ft := resolve_type(&c, f.texpr)
+			ft := resolve_field_type(&c, f.texpr, t)
 			if ft.kind == .Void do c_error(&c, f.line, "field '%s' cannot be void", f.name)
 			if field_index(t, f.name) >= 0 do c_error(&c, f.line, "duplicate field '%s'", f.name)
 			append(&t.fields, Field{name = f.name, type = ft, tags = f.tags[:]})
@@ -545,15 +555,17 @@ is_map_key_type :: proc(t: ^Type) -> bool {
 
 @(private)
 resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
+	if te.member != "" do return resolve_method_type(c, te, nil)
 	if te.is_fn {
 		params := make([]^Type, len(te.params), context.temp_allocator)
 		for p, i in te.params {
 			params[i] = resolve_type(c, p)
 			if params[i].kind == .Void do c_error(c, p.line, "function parameters cannot be void")
 		}
+		if te.has_this do check_this_type(c, params[0], te.line)
 		ret := c.prog.t_void
 		if te.ret != nil do ret = resolve_type(c, te.ret, true)
-		t := func_type_of(c.prog, params, ret)
+		t := func_type_of(c.prog, params, ret, te.has_this)
 		for d in te.dims {
 			t = slice_of(c.prog, t) if d < 0 else fixed_array_of(c.prog, t, d)
 		}
@@ -597,9 +609,19 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		for ta, i in te.type_args do args[i] = resolve_type(c, ta)
 		if c.failed do return c.prog.t_void
 		t = instantiate_iface(c, id, args, te.line)
+	} else if td, is_gen_sig := c.generic_sigs[te.name]; is_gen_sig {
+		t = resolve_generic_sig(c, td, te)
+		if c.failed do return c.prog.t_void
 	} else {
 		ok: bool
 		t, ok = c.prog.type_by_name[te.name]
+		if !ok {
+			if td, is_alias := c.aliases[te.name]; is_alias {
+				t = resolve_alias(c, td)
+				if c.failed do return c.prog.t_void
+				ok = true
+			}
+		}
 		if !ok || t.kind == .Null {
 			c_error(c, te.line, "unknown type '%s'", te.name)
 			return c.prog.t_void
@@ -625,6 +647,123 @@ resolve_plain_type :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type {
 		t = slice_of(c.prog, t) if d < 0 else fixed_array_of(c.prog, t, d)
 	}
 	return t
+}
+
+// The type that an alias or a signature stands for.
+@(private)
+resolve_alias :: proc(c: ^Compiler, td: ^Typedef_Decl) -> ^Type {
+	if td.state == .Done do return c.prog.type_by_name[td.name]
+	saved_env, saved_mod, saved_file := c.type_env, c.mod, c.file
+	c.type_env = nil
+	c.mod = td.module
+	c.file = td.file
+	defer {
+		c.type_env = saved_env
+		c.mod = saved_mod
+		c.file = saved_file
+	}
+	if td.state == .Busy {
+		c_error(c, td.line, "type '%s' is made from itself", td.name)
+		return c.prog.t_void
+	}
+	td.state = .Busy
+	t := resolve_type(c, td.texpr)
+	td.state = .Done
+	c.prog.type_by_name[td.name] = t
+	return t
+}
+
+// Compare<int>, for `signature bool Compare<T>(T a, T b);`
+@(private)
+resolve_generic_sig :: proc(c: ^Compiler, td: ^Typedef_Decl, te: ^Type_Expr) -> ^Type {
+	if len(te.type_args) != len(td.type_params) {
+		c_error(c, te.line, "signature '%s' needs %d type argument(s), got %d", td.name, len(td.type_params), len(te.type_args))
+		return c.prog.t_void
+	}
+	env := make(map[string]^Type, len(te.type_args), context.temp_allocator)
+	for ta, i in te.type_args do env[td.type_params[i]] = resolve_type(c, ta)
+	if c.failed do return c.prog.t_void
+	if td.state == .Busy {
+		c_error(c, td.line, "type '%s' is made from itself", td.name)
+		return c.prog.t_void
+	}
+	td.state = .Busy
+	saved_env, saved_mod, saved_file := c.type_env, c.mod, c.file
+	c.type_env = env
+	c.mod = td.module
+	c.file = td.file
+	t := resolve_type(c, td.texpr)
+	c.type_env = saved_env
+	c.mod = saved_mod
+	c.file = saved_file
+	td.state = .New
+	return t
+}
+
+// The type of a field of `owner`: with `Entity.update update;`, `this` is the owner.
+@(private)
+resolve_field_type :: proc(c: ^Compiler, te: ^Type_Expr, owner: ^Type) -> ^Type {
+	if te.member != "" && !te.result do return resolve_method_type(c, te, owner)
+	return resolve_type(c, te)
+}
+
+// Entity.update: a function with the shape of that method. `this` is the interface,
+// or `owner` if there is one.
+@(private)
+resolve_method_type :: proc(c: ^Compiler, te: ^Type_Expr, owner: ^Type) -> ^Type {
+	base := te^
+	base.member = ""
+	t := resolve_plain_type(c, &base)
+	if c.failed do return c.prog.t_void
+	if t.kind != .Interface {
+		c_error(c, te.line, "'%s.%s' is no type: '%s' would have to be an interface with that method", type_name(t), te.member, type_name(t))
+		return c.prog.t_void
+	}
+	params, ret, ok := iface_method_sig(c, t, te.member, te.line)
+	if !ok do return c.prog.t_void
+	all := make([]^Type, len(params) + 1, context.temp_allocator)
+	all[0] = owner if owner != nil else t
+	copy(all[1:], params)
+	return func_type_of(c.prog, all, ret, true)
+}
+
+// What a method of an interface takes and returns. Interfaces get their methods
+// after the classes got their fields, so this may have to look at the declaration.
+@(private)
+iface_method_sig :: proc(c: ^Compiler, t: ^Type, name: string, line: int) -> (params: []^Type, ret: ^Type, ok: bool) {
+	if m := find_method(t, name); m != nil do return m.params, m.ret, true
+	id := t.origin_iface if t.origin_iface != nil else c.iface_decls[t]
+	if id != nil {
+		for fd in id.methods {
+			if fd.name != name do continue
+			for busy in c.method_types {
+				if busy != fd do continue
+				c_error(c, line, "the type of '%s.%s' is made from itself", type_name(t), name)
+				return
+			}
+			append(&c.method_types, fd)
+			saved_env, saved_mod, saved_file := c.type_env, c.mod, c.file
+			c.type_env = t.type_env
+			c.mod = id.module
+			c.file = id.file
+			params = make([]^Type, len(fd.params))
+			for p, i in fd.params do params[i] = resolve_type(c, p.texpr)
+			ret = resolve_type(c, fd.ret, true)
+			c.type_env = saved_env
+			c.mod = saved_mod
+			c.file = saved_file
+			pop(&c.method_types)
+			return params, ret, !c.failed
+		}
+	}
+	c_error(c, line, "interface '%s' has no method '%s'", type_name(t), name)
+	return
+}
+
+@(private)
+check_this_type :: proc(c: ^Compiler, t: ^Type, line: int) {
+	if t.kind == .Struct || t.kind == .Interface do return
+	c_error(c, line, "'this' can be a class, a struct or an interface, not '%s'", type_name(t))
 }
 
 MAX_GENERIC_DEPTH :: 16
@@ -719,7 +858,7 @@ instantiate_struct :: proc(c: ^Compiler, sd: ^Struct_Decl, args: []^Type, line: 
 	}
 
 	for f in sd.fields {
-		ft := resolve_type(c, f.texpr)
+		ft := resolve_field_type(c, f.texpr, t)
 		if c.failed do return t
 		if ft.kind == .Void do c_error(c, f.line, "field '%s' cannot be void", f.name)
 		if field_index(t, f.name) >= 0 do c_error(c, f.line, "duplicate field '%s'", f.name)
@@ -899,6 +1038,10 @@ make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
 	for p in fd.params {
 		pt := resolve_type(c, p.texpr)
 		if pt.kind == .Void do c_error(c, p.line, "parameter '%s' cannot be void", p.name)
+		if p.name == "this" {
+			check_this_type(c, pt, p.line)
+			f.has_this = true
+		}
 		if p.def_val != nil {
 			seen_default = true
 		} else if seen_default {
@@ -942,6 +1085,11 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 	}
 	if have.kind == .Null && is_ref_type(want) {
 		hint_type(c, want)
+		return true
+	}
+	if func_fits(have, want) {
+		hint_type(c, want)
+		emit(c, .Nop) // so that the hint doesn't end up behind a jump to the next instruction
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
@@ -993,7 +1141,7 @@ missing_member :: proc(have, iface: ^Type) -> string {
 		hm := find_method(have, m.name)
 		if hm == nil do return fmt.tprintf(" (missing method '%s')", m.name)
 		if !method_sig_equal(hm^, m) {
-			ft := func_type_name(m.params, nil, context.temp_allocator)
+			ft := func_type_name(m.params, nil, allocator = context.temp_allocator)
 			return fmt.tprintf(" (its method should be '%s %s%s')", type_name(m.ret), m.name, ft[2:])
 		}
 	}
@@ -1119,9 +1267,7 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 		c.this_type = f.owner
 		c.this_slot = alloc_slot(c, false, f.owner) // receiver is passed first
 	}
-	for p, i in f.decl.params {
-		declare_local(c, p.name, f.params[i], p.line, is_param = true)
-	}
+	declare_params(c, f)
 	gen_params_done(c)
 	c.line = f.decl.line
 	for s in f.decl.body.list do stmt(c, s)
@@ -1130,6 +1276,18 @@ compile_func_body :: proc(c: ^Compiler, f: ^Func) {
 	check_slice_param_warnings(c)
 	gen_end(c)
 	end_func(c)
+}
+
+@(private)
+declare_params :: proc(c: ^Compiler, f: ^Func) {
+	for p, i in f.decl.params {
+		if p.name == "this" {
+			c.this_type = f.params[i]
+			c.this_slot = alloc_slot(c, is_prim_val(f.params[i]), f.params[i])
+			continue
+		}
+		declare_local(c, p.name, f.params[i], p.line, is_param = true)
+	}
 }
 
 // What happens when the last statement of f has run.
@@ -1470,6 +1628,15 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			gen_return_stmt(c, n)
 			return
 		}
+		if c.fn.ret == c.t_infer {
+			infer_lambda_ret(c, n.a)
+			if c.failed || n.a == nil {
+				emit(c, .Ret_Void)
+				return
+			}
+			emit_ret(c)
+			return
+		}
 		if c.fn.ret.kind == .Void {
 			if n.a != nil do c_error(c, n.line, "void function '%s' cannot return a value", c.fn.name)
 			if has_any_defers(c) do emit_defers_from(c, 0)
@@ -1488,14 +1655,7 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			c.escape_depth += 1
 			expr_to(c, n.a, c.fn.ret)
 			c.escape_depth -= 1
-			if has_any_defers(c) {
-				// Evaluate return expression BEFORE running deferred cleanup!
-				ret_slot := alloc_slot(c)
-				emit(c, .Store_Local, ret_slot)
-				emit_defers_from(c, 0)
-				emit(c, .Take_Local, ret_slot)
-			}
-			emit(c, .Ret)
+			emit_ret(c)
 		}
 
 	case .Break, .Continue:
@@ -1590,6 +1750,19 @@ has_break :: proc(n: ^Node) -> bool {
 }
 
 // try a: the T of a T!, or returns its error from this function.
+// Returns what is on the stack.
+@(private)
+emit_ret :: proc(c: ^Compiler) {
+	if has_any_defers(c) {
+		// Evaluate return expression BEFORE running deferred cleanup!
+		ret_slot := alloc_slot(c)
+		emit(c, .Store_Local, ret_slot)
+		emit_defers_from(c, 0)
+		emit(c, .Take_Local, ret_slot)
+	}
+	emit(c, .Ret)
+}
+
 @(private)
 compile_try :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	return finish_try(c, expr_raw(c, n.a, nil), n.line)
@@ -1609,6 +1782,10 @@ finish_try :: proc(c: ^Compiler, t: ^Type, line: int) -> ^Type {
 	}
 	if c.fn == c.prog.init {
 		c_error(c, line, "`try` passes an error to the caller, and a global has none: use `catch`")
+		return c.prog.t_void
+	}
+	if c.fn.ret == c.t_infer {
+		c_error(c, line, "`try` needs to know what this lambda returns: write its types, as in int!(string s) => ...")
 		return c.prog.t_void
 	}
 	if c.fn.ret.kind != .Result {
@@ -1837,7 +2014,7 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 			}
 			return LValue{.Local, l.slot, l.type, nil}, true
 		}
-		if c.is_lambda && n.name != "this" {
+		if c.is_lambda && n.name != "this" && !hides_outer(c.this_type, c.this_slot, n.name) {
 			if i, _ := capture_at(c, len(c.outer), n.name); i >= 0 {
 				c_error(c, n.line, "'%s' is captured by value and can't be assigned in the lambda (capture a class and change its fields instead)", n.name)
 				return
@@ -1850,6 +2027,9 @@ lv_prepare :: proc(c: ^Compiler, n: ^Node) -> (lv: LValue, ok: bool) {
 					return
 				}
 				emit_this(c, n.line)
+				if c.this_type.kind == .Interface {
+					return LValue{.Iface_Field, program_name_index(prog, n.name), c.this_type.fields[fi].type, nil}, true
+				}
 				return LValue{.Field, fi, c.this_type.fields[fi].type, nil}, true
 			}
 		}
@@ -2381,7 +2561,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			emit(c, Op.Load_Local_Val if is_prim_val(l.type) else Op.Load_Local, l.slot)
 			return l.type
 		}
-		if c.is_lambda {
+		if c.is_lambda && !hides_outer(c.this_type, c.this_slot, n.name) {
 			if i, t := capture_at(c, len(c.outer), n.name); i >= 0 {
 				emit_capture(c, i)
 				return t
@@ -2390,13 +2570,15 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		if c.this_type != nil {
 			if fi := field_index(c.this_type, n.name); fi >= 0 {
 				emit_this(c, n.line)
-				emit(c, .Field, fi)
+				if c.this_type.kind == .Interface do emit(c, .Iface_Field, program_name_index(prog, n.name))
+				else do emit(c, .Field, fi)
 				return c.this_type.fields[fi].type
 			}
 			if m := find_method(c.this_type, n.name); m != nil {
 				// a method name alone is a delegate bound to this
 				emit_this(c, n.line)
-				emit(c, .Make_Bound, m.func.index)
+				if c.this_type.kind == .Interface do emit(c, .Make_Bound_Iface, program_name_index(prog, n.name), len(m.params))
+				else do emit(c, .Make_Bound, m.func.index)
 				return func_type_of(prog, m.params, m.ret)
 			}
 		}
@@ -2407,7 +2589,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		if f, ok := find_func(c, n.name); ok {
 			// a function name alone is a function value
 			emit(c, .Const, const_value(c, func_ref(f)))
-			return func_type_of(prog, f.params[:], f.ret)
+			return func_type_of(prog, f.params[:], f.ret, f.has_this)
 		}
 		if _, ok := find_generic_func(c, n.name); ok {
 			c_error(c, n.line, "'%s' is a generic function and must be called with arguments or explicit type arguments", n.name)
@@ -2429,7 +2611,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return c.this_type
 
 	case .Lambda:
-		return compile_lambda(c, n)
+		return compile_lambda(c, n, want)
 
 	case .Query:
 		return compile_query(c, n, want)
@@ -2573,7 +2755,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			}
 			if f, ok := prog.func_by_name[full]; ok {
 				emit(c, .Const, const_value(c, func_ref(f)))
-				return func_type_of(prog, f.params[:], f.ret)
+				return func_type_of(prog, f.params[:], f.ret, f.has_this)
 			}
 			if _, ok := c.generic_funcs[full]; ok {
 				c_error(c, n.line, "'%s.%s' is a generic function and must be called with arguments or explicit type arguments", n.a.name, n.name)
@@ -3189,6 +3371,129 @@ is_in_type_params :: proc(name: string, tparams: []string) -> bool {
 	return false
 }
 
+// A function type as Ret(Params), where it is written as Compare<T> or Mapper<T, U>.apply.
+@(private)
+fn_texpr :: proc(c: ^Compiler, te: ^Type_Expr) -> ^Type_Expr {
+	if te == nil || len(te.dims) > 0 do return nil
+	if te.is_fn do return te
+	args := make(map[string]^Type_Expr, len(te.type_args), context.temp_allocator)
+	if td, is_sig := c.generic_sigs[te.name]; is_sig {
+		if len(te.type_args) != len(td.type_params) do return nil
+		for tp, i in td.type_params do args[tp] = te.type_args[i]
+		out, ok := subst_texpr(td.texpr, args)
+		return out if ok else nil
+	}
+	id, is_gen := c.generic_ifaces[te.name]
+	if te.member == "" || !is_gen || len(te.type_args) != len(id.type_params) do return nil
+	for tp, i in id.type_params do args[tp] = te.type_args[i]
+	for fd in id.methods {
+		if fd.name != te.member do continue
+		ft := new(Type_Expr, context.temp_allocator)
+		ft.is_fn = true
+		ft.has_this = true
+		ft.line = te.line
+		this := new(Type_Expr, context.temp_allocator)
+		this^ = te^
+		this.member = ""
+		ft.params = make([dynamic]^Type_Expr, context.temp_allocator)
+		append(&ft.params, this)
+		for p in fd.params {
+			pt, ok := subst_texpr(p.texpr, args)
+			if !ok do return nil
+			append(&ft.params, pt)
+		}
+		ok: bool
+		ft.ret, ok = subst_texpr(fd.ret, args)
+		return ft if ok else nil
+	}
+	return nil
+}
+
+@(private)
+subst_texpr :: proc(te: ^Type_Expr, args: map[string]^Type_Expr) -> (out: ^Type_Expr, ok: bool) {
+	if te == nil do return nil, true
+	out = new(Type_Expr, context.temp_allocator)
+	if to, is_arg := args[te.name]; is_arg && !te.is_fn && te.key == nil {
+		out^ = to^
+		out.result = to.result || te.result
+		if len(te.dims) == 0 do return out, true
+		if to.key != nil || to.member != "" do return nil, false
+		out.dims = make([dynamic]int, context.temp_allocator)
+		append(&out.dims, ..to.dims[:])
+		append(&out.dims, ..te.dims[:])
+		return out, true
+	}
+	out^ = te^
+	out.key = subst_texpr(te.key, args) or_return
+	out.val = subst_texpr(te.val, args) or_return
+	out.ret = subst_texpr(te.ret, args) or_return
+	out.params = make([dynamic]^Type_Expr, context.temp_allocator)
+	for p in te.params do append(&out.params, subst_texpr(p, args) or_return)
+	out.type_args = make([dynamic]^Type_Expr, context.temp_allocator)
+	for a in te.type_args do append(&out.type_args, subst_texpr(a, args) or_return)
+	return out, true
+}
+
+// An argument without types (x => x * 2) for a parameter that is still waiting for
+// some of the generic function's own: the other arguments decide what the lambda
+// takes, and its body what it gives.
+@(private)
+compile_generic_lambda :: proc(c: ^Compiler, n: ^Node, i: int, fd: ^Func_Decl, inferred: ^map[string]^Type, bound: ^map[string]bool) -> ^Type {
+	prog := c.prog
+	arg := n.list[i]
+	ft := fn_texpr(c, fd.params[i].texpr)
+	if ft == nil do return compile_lambda(c, arg, nil)
+	if len(arg.fdecl.params) != len(ft.params) {
+		c_error(c, arg.line, "this lambda has %d parameter(s), and '%s' of %s has %d", len(arg.fdecl.params), fd.params[i].name, fd.name, len(ft.params))
+		return prog.t_void
+	}
+	tparams := fd.type_params[:]
+	for p in ft.params {
+		if texpr_fully_bound(p, tparams, bound) do continue
+		for j in i + 1 ..< len(n.list) {
+			later := n.list[j]
+			if later.kind == .Lambda && later.fdecl.untyped || texpr_fully_bound(fd.params[j].texpr, tparams, bound) do continue
+			// Only for its type: it is compiled again when it is its turn.
+			start := here(c)
+			got := expr(c, later, nil)
+			truncate(c, start)
+			if c.failed do return prog.t_void
+			unify_type_expr(c, fd.params[j].texpr, got, inferred, bound, tparams, later.line)
+			if c.failed do return prog.t_void
+		}
+		break
+	}
+	params := make([]^Type, len(ft.params), context.temp_allocator)
+	ret: ^Type
+	{
+		saved_env, saved_mod, saved_file := c.type_env, c.mod, c.file
+		c.type_env = inferred^
+		c.mod = fd.module
+		c.file = fd.file
+		defer {
+			c.type_env = saved_env
+			c.mod = saved_mod
+			c.file = saved_file
+		}
+		for p, k in ft.params {
+			if texpr_fully_bound(p, tparams, bound) do params[k] = resolve_type(c, p)
+		}
+		if texpr_fully_bound(ft.ret, tparams, bound) do ret = resolve_type(c, ft.ret, true)
+	}
+	if c.failed do return prog.t_void
+	for p, k in params {
+		if p != nil do continue
+		c_error(c, arg.line, "the other arguments of %s don't say what '%s' is: write the types of the lambda, as in int(int a, int b) => a + b",
+			fd.name, arg.fdecl.params[k].name)
+		return prog.t_void
+	}
+	got := compile_lambda_as(c, arg, params, ret)
+	if c.failed do return prog.t_void
+	got = func_type_of(prog, params, got.ret, ft.has_this)
+	unify_type_expr(c, ft, got, inferred, bound, tparams, arg.line)
+	return got
+}
+
 @(private)
 texpr_fully_bound :: proc(te: ^Type_Expr, tparams: []string, bound: ^map[string]bool) -> bool {
 	if te == nil do return true
@@ -3216,6 +3521,10 @@ texpr_fully_bound :: proc(te: ^Type_Expr, tparams: []string, bound: ^map[string]
 @(private)
 unify_type_expr :: proc(c: ^Compiler, te: ^Type_Expr, got: ^Type, inferred: ^map[string]^Type, bound: ^map[string]bool, tparams: []string, line: int) {
 	if te == nil || got == nil || c.failed do return
+	te := te
+	if len(te.type_args) > 0 && got.kind == .Func {
+		if ft := fn_texpr(c, te); ft != nil do te = ft
+	}
 	g := got
 	if te.result {
 		if g.kind != .Result do return
@@ -3344,6 +3653,9 @@ compile_generic_call :: proc(c: ^Compiler, n: ^Node, fd: ^Func_Decl, owner: ^Typ
 			if c.failed do return prog.t_void
 			expr_to(c, arg, want)
 			arg_types[i] = want
+		} else if arg.kind == .Lambda && arg.fdecl.untyped {
+			arg_types[i] = compile_generic_lambda(c, n, i, fd, &inferred, &bound)
+			if c.failed do return prog.t_void
 		} else {
 			got := expr(c, arg, nil)
 			if c.failed do return prog.t_void
@@ -3371,6 +3683,7 @@ compile_generic_call :: proc(c: ^Compiler, n: ^Node, fd: ^Func_Decl, owner: ^Typ
 		if have == want do continue
 		if want.kind == .Table && have == want.key do continue
 		if have.kind == .Table && want == have.key do continue
+		if func_fits(have, want) do continue
 		if want.kind == .Interface && have.kind != .Slice && satisfies(have, want) do continue
 		c_error(c, n.list[i].line, "cannot use '%s' as '%s'", type_name(have), type_name(want))
 		return prog.t_void
@@ -3451,7 +3764,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			emit(c, .Load_Local, l.slot)
 			return compile_value_call(c, n, l.type)
 		}
-		if c.is_lambda {
+		if c.is_lambda && !hides_outer(c.this_type, c.this_slot, name) {
 			if i, t := capture_at(c, len(c.outer), name); i >= 0 {
 				emit_capture(c, i)
 				return compile_value_call(c, n, t)
@@ -3495,7 +3808,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			return prog.t_void
 		case "sort":
 			if len(n.list) != 1 && len(n.list) != 2 {
-				c_error(c, n.line, "sort() takes a slice, or a slice and a comparator fn(T, T) -> bool")
+				c_error(c, n.line, "sort() takes a slice, or a slice and a comparator bool(T, T)")
 				return prog.t_void
 			}
 			st := expr(c, n.list[0], nil)
@@ -3508,8 +3821,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 				#partial switch st.elem.kind {
 				case .Int, .Float, .Bool, .String, .Enum, .Rune, .Binary:
 				case:
-					c_error(c, n.line, "sort() on '%s' needs a comparator: sort(xs, fn(%s a, %s b) -> bool { ... })",
-						type_name(st), type_name(st.elem), type_name(st.elem))
+					c_error(c, n.line, "sort() on '%s' needs a comparator: sort(xs, (a, b) => a.x < b.x)", type_name(st))
 					return prog.t_void
 				}
 				emit(c, .Slice_Sort, 0)
@@ -3628,12 +3940,18 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 					return prog.t_void
 				}
 				emit_this(c, callee.line)
+				if c.this_type.kind == .Interface {
+					compile_args(c, n, m.params, name)
+					emit(c, .Call_Iface, program_name_index(prog, name), len(m.params) + 1)
+					return m.ret
+				}
 				compile_args(c, n, m.params, name, m.defaults, m.func.decl.module if m.func != nil && m.func.decl != nil else nil, c.this_type.type_env)
 				emit(c, .Call_Method, m.func.index, len(m.params) + 1)
 				return m.ret
 			}
 			if fi := field_index(c.this_type, name); fi >= 0 && c.this_type.fields[fi].type.kind == .Func {
 				emit_this(c, callee.line)
+				if c.this_type.kind == .Interface do return compile_iface_field_call(c, n, c.this_type, fi)
 				return compile_field_call(c, n, c.this_type, fi)
 			}
 		}
@@ -3747,8 +4065,7 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 				return m.ret
 			}
 			if fi := field_index(bt, name); fi >= 0 && bt.fields[fi].type.kind == .Func {
-				emit(c, .Iface_Field, program_name_index(prog, name))
-				return compile_value_call(c, n, bt.fields[fi].type)
+				return compile_iface_field_call(c, n, bt, fi)
 			}
 		}
 		c_error(c, n.line, "'%s' has no method '%s'", type_name(bt), name)
@@ -3774,12 +4091,18 @@ compile_value_call :: proc(c: ^Compiler, n: ^Node, ft: ^Type) -> ^Type {
 }
 
 // obj.field(args) where the field holds a function. The struct is on the
-// stack. If the function takes the struct as its first parameter and one
-// argument is left out, obj is passed automatically (fn_field_mode .Self).
+// stack. It is passed if the function has a `this`, or takes the struct as its
+// first parameter and one argument is left out (fn_field_mode .Self).
 @(private)
 compile_field_call :: proc(c: ^Compiler, n: ^Node, st: ^Type, fi: int) -> ^Type {
 	f := st.fields[fi]
 	ft := f.type
+	if ft.has_this {
+		if !check_field_this(c, n, st, f) do return c.prog.t_void
+		compile_args(c, n, ft.params[1:], f.name)
+		emit(c, .Call_Field, fi, len(n.list) | (1 << 16))
+		return ft.ret
+	}
 	if len(n.list) == len(ft.params) {
 		compile_args(c, n, ft.params, f.name)
 		emit(c, .Call_Field, fi, len(ft.params))
@@ -3794,6 +4117,34 @@ compile_field_call :: proc(c: ^Compiler, n: ^Node, st: ^Type, fi: int) -> ^Type 
 	return c.prog.t_void
 }
 
+// The same with an interface on the stack.
+@(private)
+compile_iface_field_call :: proc(c: ^Compiler, n: ^Node, it: ^Type, fi: int) -> ^Type {
+	f := it.fields[fi]
+	field := program_name_index(c.prog, f.name)
+	if !f.type.has_this {
+		emit(c, .Iface_Field, field)
+		return compile_value_call(c, n, f.type)
+	}
+	if !check_field_this(c, n, it, f) do return c.prog.t_void
+	obj := alloc_slot(c, false, it)
+	emit(c, .Store_Local, obj)
+	emit(c, .Load_Local, obj)
+	emit(c, .Iface_Field, field)
+	emit(c, .Load_Local, obj)
+	compile_args(c, n, f.type.params[1:], f.name)
+	emit(c, .Call_Value, 0, len(f.type.params))
+	return f.type.ret
+}
+
+@(private)
+check_field_this :: proc(c: ^Compiler, n: ^Node, t: ^Type, f: Field) -> bool {
+	if this_fits(t, f.type.params[0]) do return true
+	c_error(c, n.line, "'%s' of '%s' takes a '%s' as 'this'%s", f.name, type_name(t), type_name(f.type.params[0]),
+		missing_member(t, f.type.params[0]) if f.type.params[0].kind == .Interface else "")
+	return false
+}
+
 // `Player` in `Player.update`, unless the name is shadowed by a variable.
 @(private)
 struct_type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
@@ -3802,13 +4153,13 @@ struct_type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	return t
 }
 
-// fn(Owner, params...) -> ret
+// ret(Owner this, params...)
 @(private)
 unbound_method_type :: proc(c: ^Compiler, owner: ^Type, m: ^Method) -> ^Type {
 	params := make([]^Type, len(m.params) + 1, context.temp_allocator)
 	params[0] = owner
 	copy(params[1:], m.params)
-	return func_type_of(c.prog, params, m.ret)
+	return func_type_of(c.prog, params, m.ret, true)
 }
 
 // Pushes the receiver: the `this` slot in a method, or a capture of it in a lambda.
@@ -3825,6 +4176,14 @@ emit_this :: proc(c: ^Compiler, line: int) {
 		}
 	}
 	c_error(c, line, "'this' is not available here")
+}
+
+// In a lambda with its own `this` (or any method), do the members of that hide
+// what `name` is outside of the lambda?
+@(private)
+hides_outer :: proc(this_type: ^Type, this_slot: int, name: string) -> bool {
+	if this_type == nil || this_slot < 0 do return false
+	return field_index(this_type, name) >= 0 || find_method(this_type, name) != nil || find_generic_method(this_type, name) != nil
 }
 
 @(private)
@@ -3863,6 +4222,8 @@ capture_at :: proc(c: ^Compiler, level: int, name: string) -> (int, ^Type) {
 	} else if l, ok := lookup_in(parent.scopes[:], name); ok {
 		append(caps, Capture{name = name, type = l.type, from_local = true, slot = l.slot})
 		return len(caps^) - 1, l.type
+	} else if hides_outer(parent.this_type, parent.this_slot, name) {
+		return -1, nil // a member of that lambda's `this`
 	}
 	if parent.is_lambda {
 		if pi, pt := capture_at(c, level - 1, name); pi >= 0 {
@@ -3873,17 +4234,124 @@ capture_at :: proc(c: ^Compiler, level: int, name: string) -> (int, ^Type) {
 	return -1, nil
 }
 
-// fn(params) -> ret { body }: compiled as its own function right away, so it
-// can see (and capture) the enclosing locals declared so far.
+// A lambda. One without types takes them from `want`.
 @(private)
-compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
+compile_lambda :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
+	prog := c.prog
+	fd := n.fdecl
+	target := want
+	if target != nil && target.kind == .Result do target = target.elem
+	if fd.untyped {
+		if target == nil {
+			c_error(c, n.line, "nothing here says which types this lambda has: write them, as in int(int a, int b) => a + b")
+			return prog.t_void
+		}
+		if target.kind != .Func {
+			if target.kind == .Interface {
+				c_error(c, n.line, "'%s' doesn't say which types this lambda has: write them, as in int(int a, int b) => a + b", type_name(target))
+			} else {
+				c_error(c, n.line, "a lambda can't be used as '%s'", type_name(target))
+			}
+			return prog.t_void
+		}
+		if len(fd.params) != len(target.params) {
+			c_error(c, n.line, "this lambda has %d parameter(s), and '%s' has %d", len(fd.params), type_name(target), len(target.params))
+			return prog.t_void
+		}
+		compile_lambda_as(c, n, target.params, target.ret)
+		return target
+	}
+	return compile_lambda_as(c, n, nil, nil)
+}
+
+// Finds out what a lambda returns from the first value it gives (nil: none).
+// Leaves that on the stack.
+@(private)
+infer_lambda_ret :: proc(c: ^Compiler, value: ^Node) {
+	if value == nil {
+		c.fn.ret = c.prog.t_void
+		return
+	}
+	c.escape_depth += 1
+	t := expr(c, value, nil)
+	c.escape_depth -= 1
+	if t.kind == .Null do c_error(c, value.line, "null doesn't say what this lambda returns: write its types, as in Node(int id) => null")
+	c.fn.ret = t
+}
+
+// The body of a lambda that is one expression, or one assignment.
+@(private)
+compile_lambda_expr :: proc(c: ^Compiler, f: ^Func, body: ^Node) {
+	if body.kind != .Expr_Stmt {
+		if f.ret == c.t_infer do f.ret = c.prog.t_void
+		if f.ret.kind != .Void && !(f.ret.kind == .Result && f.ret.elem.kind == .Void) {
+			c_error(c, body.line, "this lambda has to give '%s', and an assignment gives nothing", type_name(f.ret))
+		}
+		stmt(c, body)
+		return
+	}
+	if f.ret == c.t_infer {
+		infer_lambda_ret(c, body.a)
+		emit(c, .Ret_Void if f.ret.kind == .Void else .Ret)
+		return
+	}
+	if f.ret.kind == .Void {
+		stmt(c, body)
+		return
+	}
+	if f.ret.kind == .Result && f.ret.elem.kind == .Void && body.a.kind != .Else {
+		// what it gives is not used, unless that is an error
+		t := expr_raw(c, body.a, nil)
+		if c.failed do return
+		if t.kind == .Result || t == c.prog.t_error {
+			coerce(c, t, f.ret, body.line)
+			emit(c, .Ret)
+		} else if t.kind != .Void {
+			emit(c, .Pop)
+		}
+		return
+	}
+	if f.ret.kind == .Result && f.ret.elem.kind == .Void {
+		stmt(c, body)
+		return
+	}
+	ret := Node{kind = .Return, line = body.line, a = body.a}
+	stmt(c, &ret)
+}
+
+// Compiles a lambda as its own function right away, so it can see (and capture)
+// the enclosing locals declared so far. One without types gets the given ones;
+// its ret may be nil: whatever the body gives. Returns its type.
+@(private)
+compile_lambda_as :: proc(c: ^Compiler, n: ^Node, params: []^Type, ret: ^Type) -> ^Type {
 	prog := c.prog
 	fd := n.fdecl
 	c.lambda_count += 1
-	f := make_func(c, fd, fmt.aprintf("%s$lambda%d", c.fn.name, c.lambda_count))
+	name := fmt.aprintf("%s$lambda%d", c.fn.name, c.lambda_count)
+	f: ^Func
+	if fd.untyped {
+		f = new(Func)
+		f.name = name
+		f.decl = fd
+		if c.t_infer == nil {
+			c.t_infer = new(Type)
+			c.t_infer.name = "?"
+		}
+		f.ret = ret if ret != nil else c.t_infer
+		for p, i in params {
+			append(&f.params, p)
+			append(&f.defaults, nil)
+			if fd.params[i].name != "this" do continue
+			check_this_type(c, p, fd.params[i].line)
+			f.has_this = true
+		}
+		f.index = len(prog.funcs)
+		append(&prog.funcs, f)
+	} else {
+		f = make_func(c, fd, name)
+	}
 	f.is_lambda = true
 	f.file = c.file
-	ftype := func_type_of(prog, f.params[:], f.ret)
 	if c.failed do return prog.t_void
 
 	append(&c.outer, Fn_State{
@@ -3911,10 +4379,12 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	c.this_slot = -1 // this_type stays: fields and `this` are reached through a capture
 	append(&c.scopes, Scope{})
 	if fd.yields do gen_begin(c, f)
-	for p, i in fd.params do declare_local(c, p.name, f.params[i], p.line, is_param = true)
+	declare_params(c, f)
 	gen_params_done(c)
-	for st in fd.body.list do stmt(c, st)
+	if fd.is_expr do compile_lambda_expr(c, f, fd.body.list[0])
+	else do for st in fd.body.list do stmt(c, st)
 	if has_any_defers(c) do emit_defers_from(c, 0)
+	if f.ret == c.t_infer do f.ret = prog.t_void
 	emit_end(c, f)
 	check_slice_param_warnings(c)
 	gen_end(c)
@@ -3949,7 +4419,7 @@ compile_lambda :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 		}
 		emit(c, .Make_Closure, f.index, len(caps))
 	}
-	return ftype
+	return func_type_of(prog, f.params[:], f.ret, f.has_this)
 }
 
 // a.push(x), a.pop(), a.clear(), a.remove(i)

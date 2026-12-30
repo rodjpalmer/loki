@@ -241,7 +241,7 @@ _loki_to_value :: proc(b: ^Loki_Bridge, t: ^Loki_Type, p: rawptr) -> loki.Value 
 		return v
 	case .Func:
 		f := (^Loki_Raw_Fn)(p)
-		info := _loki_fn_info(f.call)
+		info := _loki_fn_inner(f)
 		if info == nil do return {}
 		// Hosts can only hold on to it and give it back.
 		key := new(Loki_Raw_Fn)

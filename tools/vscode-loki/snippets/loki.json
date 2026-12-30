@@ -68,13 +68,25 @@
     "description": "Fallible function returning T!"
   },
   "lambda": {
-    "prefix": "fn",
+    "prefix": "lambda",
     "body": [
-      "fn(${1:int x}) -> ${2:int} {",
-      "\t$0",
-      "}"
+      "(${1:a, b}) => ${0:a + b}"
     ],
     "description": "Lambda (captures by value)"
+  },
+  "signature": {
+    "prefix": "signature",
+    "body": [
+      "signature ${1:bool} ${2:Name}(${3:int a, int b});"
+    ],
+    "description": "Named function type"
+  },
+  "alias": {
+    "prefix": "alias",
+    "body": [
+      "alias ${1:Name} = ${2:int[]};"
+    ],
+    "description": "Second name for a type"
   },
   "for": {
     "prefix": "for",

@@ -16,7 +16,7 @@ Node_Kind :: enum u8 {
 	Enum_Sel,   // .Member (enum type from context)
 	Like,       // a like "pattern"  (bval: case-insensitive)
 	Range,      // a .. b in a case label
-	Lambda,     // fn(params) -> ret { body }   (fdecl)
+	Lambda,     // params => body, Ret(params) => body   (fdecl)
 	Spawn,      // spawn(a, b)
 	Try,        // try a
 	Else,       // a catch b  |  a catch (name) { c }  |  a catch return/break/continue (c)
@@ -64,17 +64,26 @@ Type_Expr :: struct {
 	key:  ^Type_Expr, // map[key]val
 	val:  ^Type_Expr,
 	type_args: [dynamic]^Type_Expr, // generic / table type args: Pool<int>, Pair<A, B>, Table<Row>
-	is_fn:  bool,     // fn(params) -> ret
+	member: string,   // Entity.update: the function type of that method of an interface
+	is_fn:  bool,     // Ret(params)
+	has_this: bool,   // the first of params is the receiver
 	params: [dynamic]^Type_Expr,
 	ret:    ^Type_Expr, // nil = void
 	result: bool,       // T!: the type itself or an error
 }
 
+// alias Name = Type;   signature Ret Name(Params);
 Typedef_Decl :: struct {
-	name:  string,
-	line:  int,
-	texpr: ^Type_Expr,
+	name:        string,
+	line:        int,
+	type_params: [dynamic]string, // signature Ret Name<T>(Params);
+	texpr:       ^Type_Expr,
+	file:        string,
+	module:      ^Module,
+	state:       Alias_State,
 }
+
+Alias_State :: enum u8 { New, Busy, Done }
 
 Param :: struct {
 	name:    string,
@@ -101,6 +110,8 @@ Func_Decl :: struct {
 	file:        string,
 	module:      ^Module,
 	yields:      bool, // a generator
+	untyped:     bool, // a lambda without types: they come from where it is used
+	is_expr:     bool, // a lambda whose body is one expression
 	src_hash:    u64,  // of a generator's tokens
 }
 
@@ -139,7 +150,7 @@ Enum_Decl :: struct {
 }
 
 File_AST :: struct {
-	typedefs: [dynamic]Typedef_Decl,
+	typedefs: [dynamic]^Typedef_Decl,
 	enums:   [dynamic]^Enum_Decl,
 	structs: [dynamic]^Struct_Decl,
 	ifaces:  [dynamic]^Iface_Decl,
@@ -319,22 +330,66 @@ parse_type :: proc(p: ^Parser) -> ^Type_Expr {
 	return te
 }
 
-// Type: Name ('[' ']')*  |  map '[' Type ']' Type  |  fn '(' Type [name], ... ')' ['->' Type]
+// A type, or the type of a function that returns it: Type '(' Type [name], ... ')'
 @(private="file")
 parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
+	return parse_fn_types(p, parse_base_type(p))
+}
+
+// Ret(int, string name): what follows the return type of a function type.
+@(private="file")
+parse_fn_types :: proc(p: ^Parser, ret: ^Type_Expr) -> ^Type_Expr {
+	te := ret
+	for !p.failed {
+		if at(p, .Bang) && peek(p, 1).kind == .LParen {
+			advance(p)
+			te.result = true
+		}
+		if !at(p, .LParen) do return te
+		ft := new(Type_Expr)
+		ft.name = "fn"
+		ft.is_fn = true
+		ft.line = te.line
+		ft.ret = te
+		parse_fn_type_params(p, ft)
+		te = ft
+		if at(p, .LBracket) {
+			error(p, peek(p).line, "an array of functions needs a name for their type: signature int Step(int x);   Step[] steps;")
+		}
+	}
+	return te
+}
+
+@(private="file")
+parse_fn_type_params :: proc(p: ^Parser, te: ^Type_Expr) {
+	expect(p, .LParen)
+	if at(p, .Ident) && peek(p).text == "void" && peek(p, 1).kind == .RParen do advance(p) // `(void)` like C
+	for !p.failed && !at(p, .RParen) {
+		append(&te.params, parse_type(p))
+		if at(p, .K_This) {
+			if len(te.params) > 1 do error(p, peek(p).line, "only the first parameter can be 'this'")
+			advance(p)
+			te.has_this = true
+		} else if at(p, .Ident) {
+			advance(p) // parameter names are allowed and ignored
+		}
+		if !accept(p, .Comma) do break
+	}
+	expect(p, .RParen)
+}
+
+// Type: Name ('[' ']')*  |  Interface '.' method  |  map '[' Type ']' Type
+//     | fn '(' Type [name], ... ')' ['->' Type]
+// In an expression (member = false), a '.' after it is not a part of the type.
+@(private="file")
+parse_base_type :: proc(p: ^Parser, member := true) -> ^Type_Expr {
 	if at(p, .K_Fn) {
 		ft := advance(p)
 		te := new(Type_Expr)
 		te.name = "fn"
 		te.is_fn = true
 		te.line = ft.line
-		expect(p, .LParen)
-		for !p.failed && !at(p, .RParen) {
-			append(&te.params, parse_type(p))
-			if at(p, .Ident) do advance(p) // parameter names are allowed and ignored
-			if !accept(p, .Comma) do break
-		}
-		expect(p, .RParen)
+		parse_fn_type_params(p, te)
 		if accept(p, .Arrow) {
 			te.ret = parse_type(p)
 		} else {
@@ -380,6 +435,11 @@ parse_plain_type :: proc(p: ^Parser) -> ^Type_Expr {
 			if !accept(p, .Comma) do break
 		}
 		expect_gt(p, "after type argument")
+	}
+	if member && at(p, .Dot) && peek(p, 1).kind == .Ident {
+		advance(p)
+		te.member = advance(p).text
+		return te
 	}
 	parse_array_dims(p, &te.dims)
 	return te
@@ -432,7 +492,9 @@ peek_generic_func_params :: proc(p: ^Parser) -> [dynamic]string {
 					break
 				}
 				if ok && len(params) > 0 && peek(p, j).kind == .Gt && peek(p, j + 1).kind == .LParen {
-					return params
+					// Pair<A, B>(A) make: the type of a function, not `make<A, B>(...) {`
+					after := peek(p, skip_parens(p, j + 1)).kind
+					if after != .Ident && after != .LParen do return params
 				}
 				delete(params)
 			}
@@ -442,28 +504,61 @@ peek_generic_func_params :: proc(p: ^Parser) -> [dynamic]string {
 	return nil
 }
 
+// Past the ')' for the '(' at k (or at the end of the file).
+@(private="file")
+skip_parens :: proc(p: ^Parser, k: int) -> int {
+	depth := 0
+	for k := k; ; k += 1 {
+		#partial switch peek(p, k).kind {
+		case .LParen: depth += 1
+		case .RParen:
+			depth -= 1
+			if depth == 0 do return k + 1
+		case .EOF: return k
+		}
+	}
+}
+
+// Past the parameters of a function type, if the '(' at k starts any.
+@(private="file")
+skip_fn_type_params :: proc(p: ^Parser, k: int) -> (int, bool) {
+	if peek(p, k).kind != .LParen do return k, false
+	k := k + 1
+	if peek(p, k).kind == .RParen do return k + 1, true
+	for {
+		gt_rem := 0
+		ok: bool
+		k, ok = skip_type_expr(p, k, &gt_rem)
+		if !ok || gt_rem != 0 do return k, false
+		if peek(p, k).kind == .Bang do k += 1
+		if peek(p, k).kind == .Ident || peek(p, k).kind == .K_This do k += 1
+		if peek(p, k).kind != .Comma do break
+		k += 1
+	}
+	return k + 1, peek(p, k).kind == .RParen
+}
+
 @(private="file")
 skip_type_expr :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
+	k, ok := skip_base_type(p, k, gt_rem)
+	for ok && gt_rem^ == 0 {
+		at_paren := k + 1 if peek(p, k).kind == .Bang else k
+		k2, is_fn := skip_fn_type_params(p, at_paren)
+		if !is_fn do break
+		k = k2
+	}
+	return k, ok
+}
+
+@(private="file")
+skip_base_type :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
 	k := k
 	if gt_rem^ > 0 do return k, false
 	t := peek(p, k)
 	if t.kind == .K_Fn {
-		k += 1
-		if peek(p, k).kind != .LParen do return k, false
-		k += 1
-		if peek(p, k).kind != .RParen {
-			for {
-				ok: bool
-				k, ok = skip_type_expr(p, k, gt_rem)
-				if !ok do return k, false
-				if gt_rem^ == 0 && peek(p, k).kind == .Bang do k += 1
-				if gt_rem^ == 0 && peek(p, k).kind == .Ident do k += 1
-				if gt_rem^ == 0 && peek(p, k).kind == .Comma { k += 1; continue }
-				break
-			}
-		}
-		if gt_rem^ > 0 || peek(p, k).kind != .RParen do return k, false
-		k += 1
+		fok: bool
+		k, fok = skip_fn_type_params(p, k + 1)
+		if !fok do return k, false
 		if peek(p, k).kind == .Arrow {
 			k += 1
 			ok: bool
@@ -494,6 +589,7 @@ skip_type_expr :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
 		if !ok do return k, false
 	}
 	if gt_rem^ == 0 {
+		if peek(p, k).kind == .Dot && peek(p, k + 1).kind == .Ident do return k + 2, true
 		k = skip_array_dims(p, k)
 	}
 	return k, true
@@ -584,10 +680,9 @@ looks_like_type_arg :: proc(p: ^Parser) -> bool {
 	if k == 0 do return false
 	k_ta, has_ta := skip_type_args(p, k)
 	k2 := skip_array_dims(p, k_ta)
-	if has_ta || k2 > k {
-		return peek(p, k2).kind == .RParen
-	}
-	return false
+	if (has_ta || k2 > k) && peek(p, k2).kind == .RParen do return true
+	k3, is_fn := skip_fn_type_params(p, k2 + 1 if peek(p, k2).kind == .Bang else k2)
+	return is_fn && peek(p, k3).kind == .RParen
 }
 
 // Is the upcoming token sequence a type followed by an identifier?
@@ -595,14 +690,12 @@ looks_like_type_arg :: proc(p: ^Parser) -> bool {
 looks_like_decl :: proc(p: ^Parser) -> bool {
 	t := peek(p)
 	if t.kind == .K_Auto || t.kind == .K_Const || t.kind == .K_Map || t.kind == .K_Fn do return true
-	k := type_name_len(p)
-	if k == 0 do return false
-	if peek(p, k).kind == .Lt {
-		k2, ok := skip_type_args(p, k)
-		if !ok do return false
-		k = k2
+	gt_rem := 0
+	k, ok := skip_type_expr(p, 0, &gt_rem)
+	if !ok || gt_rem != 0 do return false
+	if k > 0 && peek(p, k - 1).kind == .RParen && peek(p, k).kind == .LBracket && peek(p, k + 1).kind == .RBracket {
+		return true // int(int)[] fs: parse_type explains
 	}
-	k = skip_array_dims(p, k)
 	if peek(p, k).kind == .Bang do k += 1 // not allowed here, which the compiler explains
 	if peek(p, k).kind == .Ident do return true
 	// `int catch = 1;`: a reserved word where the name goes. Say so, instead of
@@ -616,7 +709,7 @@ looks_like_decl :: proc(p: ^Parser) -> bool {
 }
 
 @(private="file")
-parse_params :: proc(p: ^Parser) -> [dynamic]Param {
+parse_params :: proc(p: ^Parser, allow_this := false) -> [dynamic]Param {
 	params: [dynamic]Param
 	expect(p, .LParen)
 	// allow `(void)` like C
@@ -626,7 +719,18 @@ parse_params :: proc(p: ^Parser) -> [dynamic]Param {
 	for !p.failed && !at(p, .RParen) {
 		line := peek(p).line
 		te := parse_type(p)
-		name := expect(p, .Ident, "parameter name")
+		name: Token
+		if at(p, .K_This) {
+			name = advance(p)
+			if !allow_this {
+				error(p, line, "only a function that is not in a class or interface can have a 'this' parameter")
+			} else if len(params) > 0 {
+				error(p, line, "only the first parameter can be 'this'")
+			}
+			if at(p, .Eq) do error(p, line, "'this' can't have a default value")
+		} else {
+			name = expect(p, .Ident, "parameter name")
+		}
 		def_val: ^Node
 		if accept(p, .Eq) {
 			def_val = parse_expr(p)
@@ -804,7 +908,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		te := parse_type(p)
 		name := expect(p, .Ident, "type name")
 		expect(p, .Semi)
-		append(&ast.typedefs, Typedef_Decl{name = qual(p, name.text), line = t.line, texpr = te})
+		add_type_alias(p, ast, name.text, t.line, te)
 
 	case .Ident, .K_Map, .K_Fn:
 		// Contextual top-level test block: `test "description" { ... }`
@@ -823,6 +927,21 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 			parse_body(p, fd)
 			append(&ast.funcs, fd)
 			append(&ast.tests, Test_Decl{name = tname, fdecl = fd})
+			return
+		}
+		// alias Name = Type;
+		if t.kind == .Ident && t.text == "alias" && peek(p, 1).kind == .Ident && peek(p, 2).kind == .Eq {
+			advance(p)
+			name := advance(p)
+			advance(p)
+			te := parse_type(p)
+			expect(p, .Semi)
+			add_type_alias(p, ast, name.text, t.line, te)
+			return
+		}
+		// signature Ret Name(Params);
+		if t.kind == .Ident && t.text == "signature" && signature_name_at(p.toks, p.pos) > 0 {
+			parse_signature(p, ast)
 			return
 		}
 		tp_mark := len(p.type_params)
@@ -853,13 +972,47 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		fd.file = p.file
 		fd.module = p.mod
 		if at(p, .Lt) do fd.type_params = parse_type_params(p)
-		fd.params = parse_params(p)
+		fd.params = parse_params(p, true)
 		parse_body(p, fd)
 		append(&ast.funcs, fd)
 
 	case:
 		error(p, t.line, "expected a declaration, got %s", tok_name(t.kind))
 	}
+}
+
+@(private="file")
+add_type_alias :: proc(p: ^Parser, ast: ^File_AST, name: string, line: int, te: ^Type_Expr) -> ^Typedef_Decl {
+	td := new(Typedef_Decl)
+	td.name = qual(p, name)
+	td.line = line
+	td.texpr = te
+	td.file = p.file
+	td.module = p.mod
+	append(&ast.typedefs, td)
+	return td
+}
+
+// signature Ret Name(Params);   signature Ret Name<T, U>(Params);
+@(private="file")
+parse_signature :: proc(p: ^Parser, ast: ^File_AST) {
+	name_at := signature_name_at(p.toks, p.pos)
+	line := advance(p).line
+	tp_mark := len(p.type_params)
+	defer resize(&p.type_params, tp_mark)
+	for k := name_at + 1; p.toks[k].kind != .LParen; k += 1 { // the return type can use them too
+		if p.toks[k].kind == .Ident do append(&p.type_params, p.toks[k].text)
+	}
+	te := new(Type_Expr)
+	te.name = "fn"
+	te.is_fn = true
+	te.line = line
+	te.ret = parse_type(p)
+	name := expect(p, .Ident, "for the signature")
+	type_params := parse_type_params(p)
+	parse_fn_type_params(p, te)
+	expect(p, .Semi)
+	add_type_alias(p, ast, name.text, line, te).type_params = type_params
 }
 
 @(private="file")
@@ -1028,6 +1181,9 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 		n := parse_var_decl(p)
 		expect(p, .Semi)
 		return n
+	}
+	if t.kind == .Ident && (t.text == "signature" || t.text == "alias") && peek(p, 1).kind == .Ident {
+		error(p, t.line, "'%s' goes outside of functions and classes", t.text)
 	}
 	n := parse_simple_stmt(p)
 	expect(p, .Semi)
@@ -1395,6 +1551,91 @@ parse_compound_body :: proc(p: ^Parser, n: ^Node) {
 	expect(p, .RBrace)
 }
 
+// (a, b) =>   (this, a) =>   () =>
+@(private="file")
+at_untyped_lambda :: proc(p: ^Parser) -> bool {
+	k := 1
+	if peek(p, k).kind != .RParen {
+		for {
+			if peek(p, k).kind != .Ident && peek(p, k).kind != .K_This do return false
+			k += 1
+			if peek(p, k).kind != .Comma do break
+			k += 1
+		}
+		if peek(p, k).kind != .RParen do return false
+	}
+	return peek(p, k + 1).kind == .FatArrow
+}
+
+@(private="file")
+parse_untyped_lambda :: proc(p: ^Parser) -> ^Node {
+	fd := new(Func_Decl)
+	fd.line = peek(p).line
+	fd.untyped = true
+	one := !accept(p, .LParen)
+	for !p.failed && !at(p, .RParen) {
+		t := advance(p) // a name or `this`: the caller has looked
+		if t.kind == .K_This && len(fd.params) > 0 do error(p, t.line, "only the first parameter can be 'this'")
+		append(&fd.params, Param{name = t.text, line = t.line})
+		if one || !accept(p, .Comma) do break
+	}
+	if !one do expect(p, .RParen)
+	return parse_lambda_body(p, fd)
+}
+
+// Ret(params) =>
+@(private="file")
+at_typed_lambda :: proc(p: ^Parser) -> bool {
+	k := type_name_len(p)
+	if k == 0 do return false
+	k, _ = skip_type_args(p, k)
+	if peek(p, k).kind == .Dot && peek(p, k + 1).kind == .Ident do k += 2
+	k = skip_array_dims(p, k)
+	for {
+		if peek(p, k).kind == .Bang do k += 1
+		if peek(p, k).kind != .LParen do return false
+		k = skip_parens(p, k)
+		if peek(p, k).kind == .FatArrow do return true
+	}
+}
+
+@(private="file")
+parse_typed_lambda :: proc(p: ^Parser) -> ^Node {
+	fd := new(Func_Decl)
+	fd.line = peek(p).line
+	fd.ret = parse_base_type(p)
+	for !p.failed {
+		if accept(p, .Bang) do fd.ret.result = true
+		if peek(p, skip_parens(p, 0)).kind == .FatArrow do break
+		ft := new(Type_Expr) // a function that gives a function: int(int)(int a) => ...
+		ft.name = "fn"
+		ft.is_fn = true
+		ft.line = fd.line
+		ft.ret = fd.ret
+		parse_fn_type_params(p, ft)
+		fd.ret = ft
+	}
+	fd.params = parse_params(p, true)
+	return parse_lambda_body(p, fd)
+}
+
+@(private="file")
+parse_lambda_body :: proc(p: ^Parser, fd: ^Func_Decl) -> ^Node {
+	fd.file = p.file
+	fd.module = p.mod
+	n := new_node(.Lambda, fd.line)
+	n.fdecl = fd
+	expect(p, .FatArrow)
+	if at(p, .LBrace) {
+		parse_body(p, fd)
+		return n
+	}
+	fd.is_expr = true
+	fd.body = new_node(.Block, peek(p).line)
+	append(&fd.body.list, parse_simple_stmt(p))
+	return n
+}
+
 @(private="file")
 parse_primary :: proc(p: ^Parser) -> ^Node {
 	t := peek(p)
@@ -1427,6 +1668,7 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		n.bval = t.kind == .K_True
 		return n
 	case .K_This:
+		if peek(p, 1).kind == .FatArrow do return parse_untyped_lambda(p)
 		advance(p)
 		return new_node(.This, t.line)
 	case .K_Null:
@@ -1449,7 +1691,7 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		fd.line = t.line
 		fd.file = p.file
 		fd.module = p.mod
-		fd.params = parse_params(p)
+		fd.params = parse_params(p, true)
 		if accept(p, .Arrow) {
 			fd.ret = parse_type(p)
 		} else {
@@ -1466,6 +1708,13 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		n.name = expect(p, .Ident, "enum member").text
 		return n
 	case .LParen:
+		if at_untyped_lambda(p) do return parse_untyped_lambda(p)
+		gt_rem := 0
+		if k, ok := skip_type_expr(p, 1, &gt_rem); ok && gt_rem == 0 && (peek(p, k).kind == .Ident || peek(p, k).kind == .K_This) &&
+		   peek(p, skip_parens(p, 0)).kind == .FatArrow {
+			error(p, t.line, "a lambda with types starts with the type of its result: int(int a, int b) => a + b. Where the types are known, leave them all out: (a, b) => a + b")
+			return new_node(.Int_Lit, t.line)
+		}
 		advance(p)
 		e := parse_expr(p)
 		expect(p, .RParen)
@@ -1525,6 +1774,8 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		expect(p, .RParen)
 		return n
 	case .Ident:
+		if peek(p, 1).kind == .FatArrow do return parse_untyped_lambda(p)
+		if at_typed_lambda(p) do return parse_typed_lambda(p)
 		// Contextual `from <source> [as <alias>] |> ...` query pipeline
 		if t.text == "from" && looks_like_query_from(p) {
 			return parse_query(p)
@@ -1538,12 +1789,12 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 				after := peek(p, k).kind
 				if after == .LParen || (has_ta && k == k_ta && after == .Dot) {
 					tn := new_node(.Type_Ref, t.line)
-					tn.texpr = parse_plain_type(p)
+					tn.texpr = parse_base_type(p, member = false)
 					return tn
 				}
 				if after == .LBrace {
 					n := new_node(.Struct_Lit, t.line)
-					n.texpr = parse_plain_type(p)
+					n.texpr = parse_base_type(p, member = false)
 					parse_compound_body(p, n)
 					return n
 				}

@@ -2,7 +2,7 @@
 
 A small, statically typed scripting language for games, data visualisation and experimental hacking, written in Odin.
 
-- **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, classes, structs, enums, `typedef`, `//` and `/* */`
+- **C syntax**: `int x = 5;`, `for (;;)`, `while`, `if/else`, `?:`, `++`, `+=`, classes, structs, enums, `alias`, `//` and `/* */`
 - **`spawn`**: run a function on its own thread, fork-style, and talk to it through a locked `MessageQueue`, like goroutines and channels
 - **Values and references**: a `struct` is a value and is never null, a `class` is a shared reference. Sized numbers (`u8`, `f32`, ...) and `T[N]` arrays pack into plain bytes, ready for a GPU or a socket.
 - **Generics**: `Pool<T>`, `Pair<A, B>`, `first(xs)`, compiled once per type, with no cost at runtime
@@ -492,66 +492,92 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 
 - **Use `set` on classes.** Structs are values, and setting a field of a small one is a runtime error.
 - **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
-- **To get a slice or map back out of an `Any`,** name its type first: `typedef int[] Ints;`, then `Ints(x)`.
+- **To get a slice or map back out of an `Any`,** name its type first: `alias Ints = int[];`, then `Ints(x)`.
 - **Methods can be listed but not called by name.** To call one on an unknown object, cast it to an interface that has the method.
 
 ### Functions as values
 
-```c
-typedef fn(float) -> void Tick;          // name a function type (typedef works for any type)
+A function type is written like the head of a function: the result, then the parameters.
 
-fn(int, int) -> int add = plus;          // a named function
-fn(float) step = player.update;          // a delegate: method + the object it's bound to
-fn(Player, float) upd = Player.update;   // a method as a function taking the receiver first
-fn(int) -> int twice = fn(int x) -> int { return x * 2; };   // a lambda
+```c
+signature void Tick(float dt);           // a function type with a name
+signature bool Compare<T>(T a, T b);     // also generic: Compare<int>
+
+int(int, int) add = plus;                // without a name: Ret(Types). A named function
+void(float) step = player.update;        // a delegate: method + the object it's bound to
+void(Player, float) upd = Player.update; // a method as a function taking the receiver first
+int(int) twice = x => x * 2;             // a lambda
 Tick nothing = null;                     // function values can be null
 
 print(add(2, 3), twice(4));              // 5 8
 upd(player, 0.016);                      // same as player.update(0.016)
 ```
 
-**Lambdas** are written `fn(params) -> ret { body }`. Leave out `-> ret` for `void`. A lambda captures the enclosing variables it uses by value when it's created, and `this` too inside a method, so it can outlive the call that made it:
+Signatures of the same shape are the same type; the names of a signature and its parameters don't matter. An array of functions needs a `signature`, as `int[](int)` is a function that returns an array. `alias Fields = map[string]Any;` gives any other type a second name.
+
+**Lambdas** are written `params => body`. Where the types are known (an argument, a field, a variable with a type, a `return`) they are left out:
 
 ```c
-fn(int) -> int make_adder(int n) {
-    return fn(int x) -> int { return x + n; };
-}
-fn(int) -> int add5 = make_adder(5);
+sort(scores, (a, b) => a > b);
+int[] big = keep(scores, s => s > 100);             // one parameter needs no parentheses
+each(scores, s => total.sum += s);                  // an assignment, where nothing is returned
+on_click(() => { save(); close(); });               // after `=>`, a { always starts a block
+
+auto less = bool(int a, int b) => a < b;            // nothing says the types here: Ret(Params) => body
+auto parse = int!(string s) => { ... };             // may fail
+```
+
+A generic function works out its own types from the other arguments first and then from what the body gives: `map_slice(xs, x => "n" + string(x))` returns a `string[]`.
+
+A lambda captures the enclosing variables it uses by value when it's created, and `this` too inside a method, so it can outlive the call that made it:
+
+```c
+int(int) make_adder(int n) { return x => x + n; }
+
+int(int) add5 = make_adder(5);
 print(add5(10));                          // 15
 ```
 
 Captured variables are read-only copies. A captured class or map is still the same object, though, so to share mutable state, capture one and change its contents. Lambdas can nest, and an inner lambda captures through its parent.
 
-**Reusing code without wrappers.** A class can store behaviour in a function-typed field. If that function takes the class as its first parameter, calling it like a method passes the object for you. Such a field also counts as the method when checking an interface:
+**Behaviour in a field.** A function outside of a class can take a receiver: call its first parameter `this`, and bare names find the fields and methods, as in a method. A field for such a function is called like a method, and also counts as one when checking an interface. `Entity.update` is the type of that method of an interface, with the class that has the field as `this`:
 
 ```c
-typedef fn(Walker, float) -> void Brain;
+interface Entity { void update(float dt); }
 
 class Walker {
     string name;
     float x, speed;
-    Brain update;                         // satisfies `void update(float dt)` in Entity
+    Entity.update update;                 // here: void(Walker this, float dt)
 }
 
-void wander(Walker w, float dt) { w.x += w.speed * dt; }
-void chase(Walker w, float dt)  { w.x += w.speed * 3.0 * dt; }
+void wander(Walker this, float dt) { x += speed * dt; }
+void chase(Walker this, float dt)  { x += speed * 3.0 * dt; }
+void freeze(Entity this, float dt) { }    // for anything that is an Entity
 
 Walker ghost = {.name = "ghost", .speed = 10, .update = wander};
 Walker hound = {.name = "hound", .speed = 10, .update = chase};
 ghost.update(1.0);                        // calls wander(ghost, 1.0)
 Entity[] pack = [ghost, hound];           // both are Entities: no wrapper methods
 for (Entity e : pack) e.update(1.0);
+
+ghost.update = freeze;                    // a Walker is an Entity
+hound.update = (this, dt) => x -= speed * dt;
 ```
 
-`Walker` has to be a `class` here. With a `struct`, `wander` would move its own copy.
+- `this` can be a class, a struct or an interface. In a lambda inside a method, its own `this` hides the outer one, and so do the fields of that.
+- A field takes a function for its own class or for an interface which that satisfies, but not one of another class: `Zombie.update` doesn't fit a Walker. To share behaviour, write it for an interface with the fields it needs: `interface Mover { float x; float speed; }  void shamble(Mover this, float dt) { ... }`.
+- `Walker` has to be a `class` here. The fields of a `struct` can't be changed through `this`.
+- A field without `this` (`void(float) update`) is called with exactly its own arguments. That's the form to use for a delegate bound to something else.
+- Outside of a class, `Entity.update` has the interface as `this`: `Entity.update act = freeze;  act(ghost, 1.0);`
 
-A field whose function doesn't take the class (`fn(float) update`) is called with exactly its own parameters. That's the form to use for a delegate bound to something else.
+The old way to write these, `fn(int) -> int`, `fn(int x) -> int { return x * 2; }` and `typedef int[] Ints;`, still works, but is going away.
 
 - Function values are refcounted references. Plain function references cost no allocation, while delegates and capturing lambdas are small objects.
 - `==` compares identity.
 - `print` shows `<fn name>`.
 - Cycles formed through captures (a button whose `on_click` lambda captures the button) are reclaimed by the cycle collector.
-- Natives (`extern`s) are values too: `fn(float) -> float f = sqrt;`.
+- Natives (`extern`s) are values too: `float(float) f = sqrt;`.
 - Hosts can call a callback a script hands them with `loki.vm_call_value(vm, fn_value, args...)`.
 - On hot reload, function values in globals are re-pointed at the new code by name. Lambdas are named by their position in the enclosing function, so moving them around can make a global that holds one fall back to its initialiser.
 
@@ -624,7 +650,7 @@ int primes = int(q.recv());
 
 - **What can travel:** messages can be any value. Ints, strings, slices, classes, structs, maps and function values (including closures and bound delegates) are deep-copied. Shared references and cycles inside one message stay shared. A `MessageQueue` can be sent too, giving channels of channels as in Go: the receiver gets a working end.
 - **`Any`** is the built-in empty interface. Use `is` to test what arrived, and casts to get it out: `int(m)`, `Player(m)`, `string(m)`.
-- **`spawn` also takes lambdas.** Their captures are copied in: `spawn(fn(MessageQueue io, Any s) { io.send(greeting); }, null)`.
+- **`spawn` also takes lambdas.** Their captures are copied in: `spawn((io, s) => { io.send(greeting); }, null)`.
 - **Ending:** a worker ends when its function returns. A runtime error in a worker is printed to stderr, and its queue closes. A queue end is released like any other value when the last reference to it goes, so a parent that drops its queue makes the worker's `recv()` return `null`. `vm_destroy` waits for all workers, so **write workers to return when `recv()` gives `null`.**
 - **Main-thread-only natives:** natives bound with `vm_bind(..., thread_safe = false)` raise an error if a spawned function calls them. All of `loki/sdl3` that touches the window, input or sound is bound that way, so workers compute and the main script draws.
 - **Host side:** `loki.queue_send(vm, q, v)` and `loki.queue_try_recv(vm, q)` let the host use a queue the script gave it. The allocator passed to `vm_create` must be thread-safe (the default heap allocator is).
@@ -1326,7 +1352,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 - Captured variables are copies. Capture a class to share mutable state.
 - Only the function that has the `yield` stops, not one that it calls: that has to be a generator too. `async` and `await` for files and connections don't exist yet.
 - An iterator that is dropped before its end, without a loop or `close()`, doesn't run its `defer`s.
-- `fn(int) -> int[]` returns an `int[]`. Write a slice of non-void functions through a typedef: `typedef fn(int) -> int F;  F[] fs;`.
+- `int[](int)` returns an `int[]`. Write a slice of functions through a signature: `signature int F(int x);  F[] fs;`.
 - Patterns backtrack, so a pattern with many stars against a long string can be slow. That's fine for commands and file names.
 - Character functions scan from the start of the string: `char_at`, `substr` and slice checks are O(n) in the string's length. That's fine for UI text, but loop with `for (string ch : s)` over long text instead of calling `char_at` in a loop.
 - Freeing a very long chain of objects (for example a 100,000-node linked list) recurses once per node, as do the collector's traversals. That's fine for game-sized data, and an explicit work list would remove the limit.

@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
-| Features (84) | 84 | 84 | 84 | 84 |
-| Programs (120) | 103 | 103 | 34 | 103 |
+| Features (85) | 85 | 85 | 85 | 85 |
+| Programs (122) | 105 | 105 | 35 | 105 |
 
 ## Numbers
 
@@ -68,6 +68,7 @@ How many work:
 
 | Feature | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
+| `=>` lambdas, `signature`, `alias`, `Interface.method` fields and `this` parameters | yes | yes | yes | yes |
 | `class`: references, methods, `null`, `?.`, `??` | yes | yes | yes | yes |
 | generic classes and structs | yes | yes | yes | yes |
 | interfaces, `is`, `Any` | yes | yes | yes | yes |
@@ -225,6 +226,7 @@ How many work:
 | `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/audio_winds.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `bench/tests/callables.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/camera2d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/camera3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/coro.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
@@ -240,6 +242,7 @@ How many work:
 | `bench/tests/iter.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/loki_tp/numbers.loki` | yes | yes | yes | yes |
+| `bench/tests/loki_tp/receivers.loki` | yes | yes | yes | yes |
 | `bench/tests/mixer.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/nav.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/particles2d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
