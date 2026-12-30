@@ -16,19 +16,19 @@ string repeat(string s, int n) {
 }
 
 // s padded on the left with fill until it is width characters wide
-string pad_left(string s, int width, string fill) {
+string pad_left(string s, int width, string fill = " ") {
     while (char_count(s) < width) s = fill + s;
     return s;
 }
 
 // s padded on the right with fill until it is width characters wide
-string pad_right(string s, int width, string fill) {
+string pad_right(string s, int width, string fill = " ") {
     while (char_count(s) < width) s = s + fill;
     return s;
 }
 
 // s in the middle of width characters
-string center(string s, int width, string fill) {
+string center(string s, int width, string fill = " ") {
     int n = char_count(s);
     return pad_right(pad_left(s, n + (width - n) / 2, fill), width, fill);
 }
@@ -93,8 +93,8 @@ string without_suffix(string s, string suffix) { return ends_with(s, suffix) ? s
 
 // s with its first character in upper case
 string capitalize(string s) {
-    string[] cs = chars(s);
-    return cs.len == 0 ? s : upper(cs[0]) + s[cs[0].len:];
+    for (string ch : s) return upper(ch) + s[ch.len:];
+    return s;
 }
 
 bool is_space(int b) {
@@ -149,6 +149,39 @@ string[] split(string s, string sep) {
     }
     out.push(s[start:]);
     return out;
+}
+
+// The same, one at a time: for a long text that isn't read to its end, and for std:iter.
+// For all of them, those above are faster.
+Iter<string> each_line(string s) {
+    int start = 0;
+    while (start < s.len) {
+        int i = find_from(s, "\n", start);
+        int crlf = find_from(s[:i < 0 ? s.len : i + 1], "\r\n", start);
+        if (crlf >= 0) { yield s[start:crlf]; start = crlf + 2; continue; }
+        if (i < 0) { yield s[start:]; return; }
+        yield s[start:i];
+        start = i + 1;
+    }
+}
+Iter<string> each_word(string s) {
+    int start = -1;
+    for (int i = 0; i <= s.len; i++) {
+        bool space = i == s.len || is_space(s[i]);
+        if (!space && start < 0) start = i;
+        if (space && start >= 0) { yield s[start:i]; start = -1; }
+    }
+}
+Iter<string> each_split(string s, string sep) {
+    assert(sep != "", "each_split needs a separator");
+    int start = 0;
+    while (true) {
+        int i = find_from(s, sep, start);
+        if (i < 0) break;
+        yield s[start:i];
+        start = i + sep.len;
+    }
+    yield s[start:];
 }
 
 // the parts joined with sep between them

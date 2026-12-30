@@ -290,7 +290,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:slices` | `slices.` | `index_of`, `contains`, `find`, `any`, `all`, `min_by`, `max_by`, `copy`, `concat`, `reversed`, `chunks`, `shuffled` |
 | `std:path` | `path.` | `join`, `normalise`, `base`, `dir`, `ext`, `stem`, `with_ext`, `parts`, `is_absolute`, `relative`, `is_inside` |
 | `std:set` / `std:queue` / `std:signal` | `set.` / `queue.` / `signal.` | `Set<T>`, `Queue<T>`, `PriorityQueue<T>`, `Signal<T>` |
-| `std:iter` | `iter.` | Lazy `Iter<T>` steps: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; sinks: `all`, `count`, `fold` |
+| `std:iter` | `iter.` | Lazy `Iter<T>` steps: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; sinks: `all`, `count`, `fold`, `any`, and with an error if there is none: `try iter.first(it)`, `try iter.find(it, x => x > 5)`; `flat_map`. For a `TryIter<T>`: `try_where`, `try_each`, `try_all`... |
 | `std:coro` | `coro.` | Coroutine scripts (`coro.Script`): `wait(s)`, `until(cond)`, `over(s, void(float))`, `all([..])`, `any([..])`, `group()` (`start`/`step`/`clear`) |
 | `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
 | `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |

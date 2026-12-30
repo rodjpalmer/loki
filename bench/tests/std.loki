@@ -41,6 +41,9 @@ test "set" {
     set.Set<int> n = set.Set<int>{};
     n.add_all([3, 3, 4]);
     assert(n.len() == 2);
+    int sum = 0;
+    for (int x : n.iter()) sum += x;
+    assert(sum == 7);
 }
 
 class Log {
@@ -104,6 +107,16 @@ test "queues" {
     queue.PriorityQueue<int> big = queue.PriorityQueue<int>{};
     for (int i = 0; i < 1000; i++) big.push(i * 7919 % 1000, float(i * 7919 % 1000));
     for (int i = 0; i < 1000; i++) assert(big.pop() == i);
+
+    string why = "";
+    big.try_pop() catch (e) { why = e.message; };
+    assert(why == "the queue is empty" && (q.try_peek() catch -1) == -1);
+    q.push(3); p.push("z", 1);
+    assert((q.try_pop() catch -1) == 3 && (p.try_peek() catch "") == "z");
+    q.push(5);
+    string order = "";
+    for (int n : q.drain()) { order += string(n); if (n > 0) q.push(n - 1); }     // what comes in between, too
+    assert(order == "543210" && q.len() == 0);
 }
 
 test "slices" {
@@ -131,4 +144,28 @@ test "strings" {
     assert(!strings.starts_with("école", "e") && strings.starts_with("école", "é") && !strings.ends_with("café", "e") && strings.find_last("é/ü/é", "/") == 5);
     assert(strings.capitalize("élan vital") == "Élan vital" && strings.capitalize("") == "");
     assert(slices.equal(strings.split("a,,b", ","), ["a", "", "b"]) && strings.join(["a", "b", "c"], ", ") == "a, b, c" && strings.join([], ",") == "" && strings.replace("aXbX", "X", "--") == "a--b--");
+}
+
+test "where a text can be cut, however long it is" {
+    // a flag, a family, a thumb, accents of their own, Hindi, Korean in parts, Chinese, Windows' ends of lines
+    string[] odd = ["🇯🇵", "🇫🇷🇩", "👨‍👩‍👧", "👍🏽", "e\u0301", "é", "क्षि", "\u1112\u1161\u11ab", "한국", "漢字。", "\r\n", "\n", "\r", " ", "a", "ж", "©\ufe0f"];
+    int n = 1;
+    for (int k = 0; k < 300; k++) {
+        string s = "";
+        for (int i = 0; i < 6; i++) { n = (n * 1103515245 + 12345) & 2147483647; s += odd[(n >> 8) % odd.len]; }
+        int[] ends = [0];
+        for (string ch : s) ends.push(ends[ends.len - 1] + ch.len);
+        int next = 0;
+        for (int i = 0; i <= s.len; i++) {
+            bool here = next < ends.len && ends[next] == i;
+            if (here) next++;
+            assert(is_char_boundary(s, i) == here, format("{} of {}", i, chars(s)));
+        }
+    }
+    // Takes hours if a cut looks at all that comes before it
+    string long = "漢字 text\n";
+    while (long.len < 1000000) long += long;
+    int letters = 0;
+    for (int i = 0; i < 100000; i++) letters += long[long.len - 12:long.len - 1].len;
+    assert(letters == 1100000);
 }

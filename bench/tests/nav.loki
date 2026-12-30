@@ -1,5 +1,6 @@
 // bench/tests/nav.loki - std:nav: routes, flows and sight, checked against each other:
 //   loki -test bench/tests/nav.loki
+import "loki:math";
 import "std:procgen";
 import "std:nav";
 import "std:vec2";
@@ -202,4 +203,37 @@ test "lines" {
         assert(one.len == imax(iabs(x - 14), iabs(y - 13)) + 1 && one[0] == a && one[one.len - 1] == b);
         for (int i = 0; i < one.len; i++) assert(one[i] == two[two.len - 1 - i]);
     }
+}
+
+test "sight is what line() goes through" {
+    procgen.Map m = procgen.caves(50, 40, 7);
+    nav.Ground g = nav.on(m);
+    math.Rng r = math.rng(3);
+    int seen = 0;
+    for (int n = 0; n < 1500; n++) {
+        procgen.Spot a = procgen.Spot{r.next_int(-2, 51), r.next_int(-2, 41)};
+        procgen.Spot b = n % 9 == 0 ? a : n % 2 == 0 ? procgen.Spot{a.x + r.next_int(-4, 4), a.y + r.next_int(-4, 4)} : procgen.Spot{r.next_int(0, 49), r.next_int(0, 39)};
+        procgen.Spot[] way = g.line(a, b);
+        bool clear = true;
+        for (int i = 1; i < way.len - 1; i++) if (!g.inside(way[i].x, way[i].y) || g.dark[way[i].y * g.w + way[i].x]) clear = false;
+        assert(g.sees(a, b) == clear && g.sees(b, a) == clear, format("{} {}", a, b));
+        if (clear) seen++;
+    }
+    assert(seen > 200 && seen < 1400);
+}
+
+test "a way and a view, one cell at a time" {
+    procgen.Map m = procgen.rooms(40, 30, 4);
+    nav.Ground g = nav.on(m);
+    nav.Flow f = g.flow(m.goal);
+    procgen.Spot last = m.start;
+    int n = 0;
+    for (procgen.Spot s : f.path(m.start)) { assert(n == 0 || f.distance(s) < f.distance(last)); last = s; n++; }
+    assert(last == m.goal && n == int(f.distance(m.start)) + 1);
+    for (procgen.Spot s : f.path(procgen.Spot{-1, 0})) assert(false);
+    nav.Eyes e = g.eyes(6);
+    e.look(m.start);
+    n = 0;
+    for (procgen.Spot s : e.visible()) { assert(e.sees(s)); n++; }
+    assert(n == e.lit.len && n > 4);
 }

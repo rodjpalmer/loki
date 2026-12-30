@@ -422,7 +422,17 @@ class Grid {
     // All that overlap each other, each pair once, a < b
     Pair[] pairs() {
         Pair[] out = [];
-        for (int id = 0; id < boxes.len; id++) for (int o : at(boxes[id])) if (o > id) out.push(Pair{id, o});
+        int[] near = [];
+        for (int id = 0; id < boxes.len; id++) {            // like at(), without a new slice for each
+            Box b = boxes[id];
+            near.clear();
+            int right = cell(b.right());
+            int bottom = cell(b.bottom());
+            for (int y = cell(b.y); y <= bottom; y++) for (int x = cell(b.x); x <= right; x++)
+                for (int o : cells[key(x, y)]) if (o > id && b.overlaps(boxes[o]) && first(b, boxes[o], x, y)) near.push(o);
+            if (near.len > 1) sort(near);
+            for (int o : near) out.push(Pair{id, o});
+        }
         return out;
     }
     int cell(float v) { return int(floor(v / size)); }

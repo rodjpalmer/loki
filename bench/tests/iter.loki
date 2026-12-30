@@ -1,5 +1,6 @@
 // std:iter: lazy steps over iterators.
 import "std:iter";
+import "std:strings";
 
 string[] said = [];
 Iter<int> numbers(string name = "n") { defer said.push(name); int n = 0; while (true) { yield n; n++; } }
@@ -34,4 +35,45 @@ test "take asks for no more than it gives" {
     Iter<int> two = iter.take(it, 2);
     two.next(); two.next();
     assert(it.value == 2 && !two.next() && !it.next());     // and it is closed then
+}
+
+test "those that stop early" {
+    said = [];
+    assert((try iter.first(numbers())) == 0 && (try iter.find(numbers(), n => n > 5)) == 6 && iter.any(numbers(), n => n == 9));
+    assert(said.len == 3);                      // all closed
+    assert(!iter.any(iter.range(0, 3), n => n == 9));
+    iter.first(iter.range(0, 0)) catch (e) { said.push(e.message); assert(e.kind == .End); };
+    iter.find(iter.range(0, 3), odd |> not_) catch (e) { said.push(e.message); };
+    assert(said.len == 4);
+}
+iter.Pred<int> not_(iter.Pred<int> f) { return n => !f(n); }
+
+test "one in another" {
+    int[] all = iter.all(iter.range(0, 4) |> iter.flat_map(n => iter.range(0, n)));
+    assert(string(all) == "[0, 0, 1, 0, 1, 2]");
+    assert(iter.count(iter.flatten(iter.each(iter.range(0, 3), n => iter.of([n, n])))) == 6);
+    assert(iter.all(strings.each_line("a b\nc") |> iter.flat_map(l => strings.each_word(l))).len == 3);
+}
+
+TryIter<int> shaky(int good) { defer said.push("shut"); for (int i = 0; i < good; i++) yield i; return error(.Invalid, "broke"); }
+int! doubled(int n) { if (n == 3) return error(.Denied, "not 3"); return n * 2; }
+
+test "those that can fail" {
+    said = [];
+    assert(string(try iter.try_all(shaky(9) |> iter.try_where(odd) |> iter.try_take(2))) == "[1, 3]" && said.len == 1);
+    assert((try iter.try_count(iter.try_of(iter.range(0, 5)) |> iter.try_skip(2))) == 3);
+    assert((try iter.try_fold(iter.try_of(iter.range(1, 5)), 0, (s, n) => s + n)) == 10);
+    string[] why = [];
+    iter.try_all(shaky(2)) catch (e) { why.push(e.message); };
+    iter.try_count(shaky(9) |> iter.try_each(doubled)) catch (e) { why.push(e.message); };
+    assert(string(why) == string(["broke", "not 3"]) && said.len == 3, string(why));
+}
+
+test "texts, one piece at a time" {
+    for (string s : ["", "a", "a\n", "a\r\nb\n\nc", "\n", "é\r\n\r\nü", "x\ry\nz"]) {
+        assert(string(iter.all(strings.each_line(s))) == string(strings.lines(s)), s);
+        assert(string(iter.all(strings.each_word(s))) == string(strings.words(s)));
+    }
+    for (string s : ["", ",", "a,,b", "a,b,"]) assert(string(iter.all(strings.each_split(s, ","))) == string(strings.split(s, ",")));
+    assert(strings.capitalize("élan") == "Élan" && strings.capitalize("") == "" && strings.pad_left("7", 3) == "  7");
 }

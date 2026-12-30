@@ -11,7 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| | [Standard library modernization](#standard-library-modernization): `switch!`, lazy `Iter<T>`, `signature`, POD keys across `std/` | M | |
+| | [Standard library modernization](#standard-library-modernization): `switch!`, `signature` and value structs across `std/` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -196,35 +196,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 2 to 5; wave 1, the bugs, is done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
-
-#### Wave 2 — Lazy `Iter<T>` / `TryIter<T>` streaming & zero-alloc data structures (9 files)
-
-- [ ] `std/iter.loki`:
-  - Add generic `signature`s: `Pred<T>`, `Map<T, U>`, `Fold<U, T>`.
-  - Add `TryIter<T>` pipeline support: `try_of<T>`, `try_where<T>`, `try_each<T, U>`, `try_take<T>`, `try_skip<T>`, `try_all<T>` (`T[]!`), `try_count<T>` (`int!`), `try_fold<T, U>` (`U!`).
-  - Add short-circuiting sinks & flattening: `T! first<T>(Iter<T>)`, `T! find<T>(Iter<T>, Pred<T>)`, `bool any<T>(Iter<T>, Pred<T>)`, `Iter<U> flat_map<T, U>(...)`, `Iter<T> flatten<T>(Iter<Iter<T>>)`.
-- [ ] `std/strings.loki`:
-  - O(1) `capitalize()` (L95–98) via `for (string ch : s) return upper(ch) + s[ch.len:]; return s;` instead of allocating `chars(s)`.
-  - Add lazy `Iter<string>` generators (`each_line`, `each_split`, `each_word`); rewrite `lines()` (L120–124) as `[l for l in each_line(s)]` to eliminate the 3-pass `split(replace(...))` allocation storm.
-  - Default `string fill = " "` on `pad_left`/`pad_right`/`center` (L19, L25, L31) for `|>` pipe ergonomics.
-  - Direct UTF-8 slicing in `without_prefix`/`without_suffix` (L91–92), dropping the unnecessary `binary` round-trip.
-- [ ] `std/set.loki`:
-  - Add lazy `Iter<T> iter() { for (T x, bool _ : entries) yield x; }`.
-  - Iterate `entries` directly inside `is_subset`, `union`, `intersect`, `except`, and `copy` — eliminates 1–2 intermediate `T[]` slice allocations per call and enables O(1) short-circuit in `is_subset`.
-- [ ] `std/queue.loki`:
-  - Add `Iter<T> drain()` and fallible `T! try_pop()` / `T! try_peek()` (`error(.End, "queue is empty")`) on both `Queue<T>` and `PriorityQueue<T>` (keep existing `pop()`/`peek()` unchanged).
-  - Simplify `Queue.pop` compaction (L25–30) with `items = head == items.len ? [] : [x for x in items[head:]]; head = 0;`.
-- [ ] `std/2d/physics2d.loki`:
-  - Add lazy zero-alloc `Grid.near(Box)` (`Iter<int>`) and `Grid.each_pair()` (`Iter<Pair>`), and rewrite `Grid.pairs()` (L412–427) internally to use `near()` — eliminates $N$ temporary `int[]` allocations and $N$ sorts per tick while preserving `at()`'s sorted `int[]`.
-- [ ] `std/nav.loki`:
-  - Zero-alloc early-exit `Ground.sees()` (L169–173): run canonicalized Bresenham stepping directly with immediate `return false` instead of allocating 1–2 `Spot[]` slices via `line()`.
-  - Add lazy generators: `Ground.ray(Spot a, Spot b)`, `Eyes.visible()`, and `Flow.path(Spot from)`.
-- [ ] `std/procgen.loki`:
-  - Add `signature bool SpotFits(Spot s);` for `Map.scatter` (L129) and additive lazy `Map.scattered(...)` (`Iter<Spot>`). Keep Bridson `points()` eager (stopping early via `iter.take` clumps around the seed).
-- [ ] `std/3d/groundcover.loki` & `std/3d/water.loki`:
-  - Replace `map[string]Piece` + `format("{} {}", cx, cz)` chunk keys with an 8-byte inline POD `struct Cell { i32 cx, cz; }` (`map[Cell]Piece`) — zero heap allocation and zero refcounting across chunk-lookup loops (verified: zero repo callers index `.pieces["..."]`).
-  - Drop `max_int` in `groundcover.loki` (L447) for built-in `imax`. Keep `water.Sheet` as `class` (nulled after GPU upload).
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 3 to 5; the bugs (wave 1) and the steps and structures (wave 2) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
 #### Wave 3 — Exhaustive `switch!`, multi-case `switch`, `with { ... }` & hot-loop cleanups (12 files)
 
@@ -263,15 +235,16 @@ Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these.
 - Already idiomatic: `std/path.loki`, `std/timer.loki`, `std/tween.loki`, `std/vec2.loki`, `std/vec3.loki`, `std/cells_ui.loki`, `std/font.loki`, `std/2d/camera2d.loki`, `std/2d/popups.loki`, `std/audio/mixer.loki`, `std/audio/score.loki`, `std/3d/sky.loki`.
 - Do not force `Interface.method` + `this`-param functions onto `std/` callbacks (they close over external game state, not fields on the callback holder; `signature` is the right abstraction).
 - Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
+- Measured, and slower than what is there: an `Iter<int>` in `physics2d.Grid.pairs` (by 20 to 60%), and `strings.lines` by way of `each_line`. A generator is for what may stop early or never ends, not for inner loops.
+- `strings.without_prefix` keeps its way through `binary`: a slice would fail where the prefix ends inside a character, as in "e" and "é" of two runes.
 - Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
 
 #### Verification checklist
 
 - Run affected `bench/tests/*.loki` suites with both JIT and `-no-jit`.
-- Add targeted unit tests for Wave 2 lazy `Iter<T>`/`TryIter<T>`/`try_pop`/POD-key paths.
 - Run `.\bin\loki.exe -check` across `apps/**/*.loki` and `examples/**/*.loki` to verify zero caller regressions.
-- Update `doc/API/std/*.md` for new public APIs added in Wave 2.
-- Spot-check `loki-tp` compilation on modules using `TryIter<T>`, `switch!`, and POD `struct Cell` map keys.
+- Update `doc/API/std/*.md` for new public APIs.
+- Spot-check `loki-tp` compilation on modules using `switch!`.
 
 ## To decide
 

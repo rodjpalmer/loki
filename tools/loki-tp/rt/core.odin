@@ -436,9 +436,37 @@ _loki_is_char_boundary :: proc(s: string, offset: int) -> bool {
 	if offset == 0 || offset == len(s) do return true
 	if offset < 0 || offset > len(s) do return false
 	if s[offset] & 0xC0 == 0x80 do return false
-	p := 0
+	// Only the text near by counts: from the last place before it that is a boundary for sure
+	p := offset
+	for p > 0 && !_loki_surely_boundary(s, p) do p -= 1
 	for p < offset do p = _loki_next_char_end(s, p)
 	return p == offset
+}
+
+// Between two letters of the common alphabets, before and after control characters. A false
+// says nothing. 0 < p < len(s).
+@(private="file")
+_loki_surely_boundary :: proc(s: string, p: int) -> bool {
+	b, c := s[p - 1], s[p]
+	if c & 0xC0 == 0x80 do return false
+	if b < 0x7F && c < 0x7F do return !(b == '\r' && c == '\n')
+	if c < 0x20 || b < 0x20 && !(b == '\n' && p > 1 && s[p - 2] == '\r') do return true // the decoder joins marks to \r\n
+	before, _ := utf8.decode_last_rune_in_string(s[:p])
+	after, _ := utf8.decode_rune_in_string(s[p:])
+	return _loki_stands_alone(before) && _loki_stands_alone(after)
+}
+
+// Doesn't join with another of these: no marks, emoji, joiners or parts of syllables.
+@(private="file")
+_loki_stands_alone :: proc(r: rune) -> bool {
+	switch r {
+	case 0 ..= 0x7E, 0xC0 ..= 0x2FF: return true  // Latin, and after a control character
+	case 0x370 ..= 0x482, 0x48A ..= 0x52F: return true  // Greek, Cyrillic
+	case 0x2010 ..= 0x2027: return true  // dashes, quotes
+	case 0x3001 ..= 0x3002, 0x3041 ..= 0x3096, 0x30A1 ..= 0x30FA, 0x3400 ..= 0x4DBF, 0x4E00 ..= 0x9FFF: return true  // Japanese, Chinese
+	case 0xAC00 ..= 0xD7A3: return true  // Korean syllables
+	}
+	return false
 }
 
 _loki_str_slice :: proc(at: int, s: string, lo, hi: i64) -> string {

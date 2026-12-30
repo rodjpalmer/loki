@@ -10,7 +10,9 @@
 //     while (open.len() > 0) visit(open.pop());      // the lowest cost first
 //
 // Taking from the front of a slice moves all the rest; these don't. pop() and
-// peek() of an empty one are a runtime error, as with a slice.
+// peek() of an empty one are a runtime error, as with a slice; try_pop() and
+// try_peek() give an error to catch, and drain() takes until there is none:
+//     for (string s : todo.drain()) work(s);         // also what work() adds
 
 class Queue<T> {
     T[] items;
@@ -24,13 +26,14 @@ class Queue<T> {
         head++;
         // Half of it is waste: move the rest, which costs less than it took to get here
         if (head * 2 > items.len && head > 16 || head == items.len) {
-            T[] rest;
-            for (int i = head; i < items.len; i++) rest.push(items[i]);
-            items = rest;
+            items = [x for x in items[head:]];
             head = 0;
         }
         return x;
     }
+    T! try_peek() { if (len() == 0) return error(.End, "the queue is empty"); return peek(); }
+    T! try_pop()  { if (len() == 0) return error(.End, "the queue is empty"); return pop(); }
+    Iter<T> drain() { while (len() > 0) yield pop(); }
     void clear() { items = []; head = 0; }
 }
 
@@ -73,6 +76,9 @@ class PriorityQueue<T> {
         }
         return first;
     }
+    T! try_peek() { if (len() == 0) return error(.End, "the queue is empty"); return peek(); }
+    T! try_pop()  { if (len() == 0) return error(.End, "the queue is empty"); return pop(); }
+    Iter<T> drain() { while (len() > 0) yield pop(); }
     void clear() { items = []; priorities = []; order = []; }
 
     bool _before(int a, int b) {

@@ -167,8 +167,20 @@ class Ground {
     }
     // Does nothing dark lie between them? The ends themselves don't count. From b to a it is the same
     bool sees(procgen.Spot a, procgen.Spot b) {
-        procgen.Spot[] all = line(a, b);
-        for (int i = 1; i < all.len - 1; i++) if (!inside(all[i].x, all[i].y) || dark[all[i].y * w + all[i].x]) return false;
+        if (a.y > b.y || a.y == b.y && a.x > b.x) { procgen.Spot c = a; a = b; b = c; }
+        int dx = iabs(b.x - a.x);
+        int dy = b.y - a.y;
+        int side = b.x > a.x ? 1 : -1;
+        int off = dx - dy;
+        int x = a.x;
+        int y = a.y;
+        while (x != b.x || y != b.y) {                      // the steps of line(), and no further than it has to
+            int twice = off * 2;
+            if (twice > -dy) { off -= dy; x += side; }
+            if (twice < dx) { off += dx; y++; }
+            if (x == b.x && y == b.y) break;
+            if (!inside(x, y) || dark[y * w + x]) return false;
+        }
         return true;
     }
 
@@ -219,6 +231,19 @@ class Flow {
         if (!ground.inside(s.x, s.y)) return -1;
         int d = far[s.y * ground.w + s.x];
         return d < 0 ? -1.0 : d / float(STRAIGHT);
+    }
+
+    // The cells from there to the goal, with both, one step after the other: to draw the way, or to see
+    // how it goes on. It ends early where somebody stands in it.
+    Iter<procgen.Spot> path(procgen.Spot from) {
+        if (distance(from) < 0) return;
+        yield from;
+        while (true) {
+            procgen.Spot to = next(from);
+            if (to == from) return;
+            from = to;
+            yield from;
+        }
     }
 
     // For what isn't bound to cells: the direction from a point, 1 long, or 0 at the goal and where
@@ -288,6 +313,9 @@ class Eyes {
 
     bool sees(procgen.Spot s)  { return ground.inside(s.x, s.y) && now[s.y * ground.w + s.x]; }
     bool knows(procgen.Spot s) { return ground.inside(s.x, s.y) && known[s.y * ground.w + s.x]; }
+
+    // All that it sees now
+    Iter<procgen.Spot> visible() { for (int i : lit) yield procgen.Spot{i % ground.w, i / ground.w}; }
 
     // After each step, and when a door opens (shadow casting, after Albert Ford)
     void look(procgen.Spot from) {

@@ -10,6 +10,10 @@
 //
 // Each of them takes its source over: it goes on where that is, and closes it at the end.
 
+signature bool Pred<T>(T x);
+signature U Map<T, U>(T x);
+signature U Fold<T, U>(U so_far, T x);
+
 // The elements of a slice; lo, lo + step... below hi (or above it, if step is negative).
 Iter<T> of<T>(T[] all) { for (T x : all) yield x; }
 Iter<int> range(int lo, int hi, int step = 1) {
@@ -18,8 +22,8 @@ Iter<int> range(int lo, int hi, int step = 1) {
 }
 
 // Those that fit; what f makes of each.
-Iter<T> where<T>(Iter<T> it, bool(T) fits) { for (T x : it) if (fits(x)) yield x; }
-Iter<U> each<T, U>(Iter<T> it, U(T) f) { for (T x : it) yield f(x); }
+Iter<T> where<T>(Iter<T> it, Pred<T> fits) { for (T x : it) if (fits(x)) yield x; }
+Iter<U> each<T, U>(Iter<T> it, Map<T, U> f) { for (T x : it) yield f(x); }
 
 // The first n, and not a step more; all but the first n; those before the first that doesn't fit.
 Iter<T> take<T>(Iter<T> it, int n) {
@@ -31,7 +35,7 @@ Iter<T> skip<T>(Iter<T> it, int n) {
     for (int i = 0; i < n; i++) if (!it.next()) return;
     while (it.next()) yield it.value;
 }
-Iter<T> take_while<T>(Iter<T> it, bool(T) fits) { for (T x : it) { if (!fits(x)) return; yield x; } }
+Iter<T> take_while<T>(Iter<T> it, Pred<T> fits) { for (T x : it) { if (!fits(x)) return; yield x; } }
 
 // One after the other; two side by side, as long as both have something.
 Iter<T> chain<T>(Iter<T>[] all) {
@@ -44,6 +48,10 @@ Iter<Pair<A, B>> zip<A, B>(Iter<A> a, Iter<B> b) {
     while (a.next() && b.next()) yield Pair<A, B>{a.value, b.value};
 }
 
+// All of those in each: the words of every line.
+Iter<T> flatten<T>(Iter<Iter<T>> all) { for (Iter<T> it : all) for (T x : it) yield x; }
+Iter<U> flat_map<T, U>(Iter<T> it, Iter<U>(T) f) { for (T x : it) for (U y : f(x)) yield y; }
+
 // Slices of n; the last one may be shorter.
 Iter<T[]> chunks<T>(Iter<T> it, int n) {
     assert(n > 0, "iter.chunks needs a size");
@@ -55,7 +63,33 @@ Iter<T[]> chunks<T>(Iter<T> it, int n) {
     if (some.len > 0) yield some;
 }
 
+// These stop as soon as they know. An error of kind .End: there is none.
+T! first<T>(Iter<T> it) { for (T x : it) return x; return error(.End, "there is none"); }
+T! find<T>(Iter<T> it, Pred<T> fits) { for (T x : it) if (fits(x)) return x; return error(.End, "none fits"); }
+bool any<T>(Iter<T> it, Pred<T> fits) { for (T x : it) if (fits(x)) return true; return false; }
+
 // These read it to its end.
 T[] all<T>(Iter<T> it) { return [x for x in it]; }
 int count<T>(Iter<T> it) { int n = 0; for (T x : it) n++; return n; }
-U fold<T, U>(Iter<T> it, U start, U(U, T) f) { U so_far = start; for (T x : it) so_far = f(so_far, x); return so_far; }
+U fold<T, U>(Iter<T> it, U start, Fold<T, U> f) { U so_far = start; for (T x : it) so_far = f(so_far, x); return so_far; }
+
+// --- for those that can fail ----------------------------------------------------------------
+
+// The same for a TryIter, such as the lines of a file. An error of the source ends them, and goes on
+// to whoever asks for the next one:  for (string l : try lines |> iter.try_where(fits)) ...
+// try_of() turns an Iter into one, to go where a TryIter is wanted.
+TryIter<T> try_of<T>(Iter<T> it) { for (T x : it) yield x; }
+TryIter<T> try_where<T>(TryIter<T> it, Pred<T> fits) { for (T x : try it) if (fits(x)) yield x; }
+TryIter<U> try_each<T, U>(TryIter<T> it, U!(T) f) { for (T x : try it) yield try f(x); }
+TryIter<T> try_take<T>(TryIter<T> it, int n) {
+    defer it.close();
+    for (int i = 0; i < n && try it.next(); i++) yield it.value;
+}
+TryIter<T> try_skip<T>(TryIter<T> it, int n) {
+    defer it.close();
+    for (int i = 0; i < n; i++) if (!try it.next()) return;
+    while (try it.next()) yield it.value;
+}
+T[]! try_all<T>(TryIter<T> it) { T[] out = []; for (T x : try it) out.push(x); return out; }
+int! try_count<T>(TryIter<T> it) { int n = 0; for (T x : try it) n++; return n; }
+U! try_fold<T, U>(TryIter<T> it, U start, Fold<T, U> f) { U so_far = start; for (T x : try it) so_far = f(so_far, x); return so_far; }

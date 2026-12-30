@@ -57,7 +57,7 @@ test "a surface grows around the eye, a few pieces at a time, and forgets the re
     s.fill(vec3.zero());
     assert(!s.growing());
     int wet = 0;
-    for (string key, water.Piece p : s.pieces) if (p.sheet != null) wet++;
+    for (water.Cell key, water.Piece p : s.pieces) if (p.sheet != null) wet++;
     assert(wet > 0 && wet < s.pieces.len, "nothing is made for dry land");
     assert(s.depth(-20, 0) == 2 && s.height(20, 0, 3) == 0);
     assert(abs(s.height(-20, 0, 3) - water.height_at(s.water, -20, 0, 3, 2)) < 0.000001);

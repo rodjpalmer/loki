@@ -103,7 +103,7 @@ class Surface {
     float size;                 // of a piece
     int cells;                  // of a piece, each way. Waves need a few to be seen: size / cells about a quarter of their length
     int budget;                 // pieces that one update makes, at most
-    map[string]Piece pieces;
+    map[Cell]Piece pieces;
     Piece[] wanted;             // the nearest last
     int cx, cz;
     bool known;
@@ -118,7 +118,7 @@ class Surface {
             Piece p = wanted.pop();
             p.sheet = sheet(ground, level, p.x, p.z, size, cells);
             if (p.sheet.indices.len == 0) p.sheet = null;
-            pieces[name(p.cx, p.cz)] = p;
+            pieces[cell(p.cx, p.cz)] = p;
             most--;
         }
     }
@@ -128,7 +128,7 @@ class Surface {
         if (known && x == cx && z == cz) return;
         known = true;
         cx = x; cz = z;
-        for (string key : pieces.keys()) {
+        for (Cell key : pieces.keys()) {
             Piece p = pieces[key];
             if (away(p, eye) > far + size * 2) { drop(p); pieces.remove(key); }
         }
@@ -136,7 +136,7 @@ class Surface {
         int n = int(ceil(far / size)) + 1;
         for (int j = z - n; j <= z + n; j++) for (int i = x - n; i <= x + n; i++) {
             Piece p = Piece{.cx = i, .cz = j, .x = (i + 0.5) * size, .z = (j + 0.5) * size};
-            if (away(p, eye) <= far + size * 0.7 && !pieces.has(name(i, j))) wanted.push(p);
+            if (away(p, eye) <= far + size * 0.7 && !pieces.has(cell(i, j))) wanted.push(p);
         }
         sort(wanted, (a, b) => away(a, eye) > away(b, eye));
     }
@@ -148,7 +148,7 @@ class Surface {
 
     // Inside a g3d pass, after everything that is solid.
     void draw(float time) {
-        for (string key, Piece p : pieces) {
+        for (Cell key, Piece p : pieces) {
             if (p.sheet != null) { p.mesh = g3d.mesh(p.sheet.vertices, p.sheet.indices); p.sheet = null; }
             if (p.mesh != null) g3d.draw_water(p.mesh, g3d.at(p.x, level, p.z), water, time);
         }
@@ -161,13 +161,14 @@ class Surface {
 
     // The land or the level has changed, or it isn't needed any more.
     void clear() {
-        for (string key, Piece p : pieces) drop(p);
+        for (Cell key, Piece p : pieces) drop(p);
         pieces = {};
         wanted = [];
         known = false;
     }
 }
-string name(int cx, int cz) { return format("{} {}", cx, cz); }
+struct Cell { i32 x, z; }                   // of the pieces of land
+Cell cell(int x, int z) { return Cell{i32(x), i32(z)}; }
 float away(Piece p, vec3.Vec3 eye) { return sqrt((p.x - eye.x) * (p.x - eye.x) + (p.z - eye.z) * (p.z - eye.z)); }
 
 Surface surface(Field ground, float level, g3d.Water w, float far = 200, float size = 32, int cells = 16, int budget = 2) {

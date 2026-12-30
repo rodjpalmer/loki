@@ -30,19 +30,33 @@ class Set<T> {
     }
     void clear() { entries.clear(); }
     T[] items() { return entries.keys(); }
-    Set<T> copy() { return of(items()); }
+    // The same without a slice of them, for steps of std:iter
+    Iter<T> iter() { for (T x, bool _ : entries) yield x; }
+    Set<T> copy() {
+        Set<T> out = Set<T>{};
+        for (T x, bool _ : entries) out.entries[x] = true;
+        return out;
+    }
 
     // New sets: in either, in both, in this one only
     Set<T> union(Set<T> other) {
         Set<T> out = copy();
-        out.add_all(other.items());
+        for (T x, bool _ : other.entries) out.entries[x] = true;
         return out;
     }
-    Set<T> intersect(Set<T> other) { return of([x for x in items() if other.has(x)]); }
-    Set<T> except(Set<T> other) { return of([x for x in items() if !other.has(x)]); }
+    Set<T> intersect(Set<T> other) {
+        Set<T> out = Set<T>{};
+        for (T x, bool _ : entries) if (other.entries.has(x)) out.entries[x] = true;
+        return out;
+    }
+    Set<T> except(Set<T> other) {
+        Set<T> out = Set<T>{};
+        for (T x, bool _ : entries) if (!other.entries.has(x)) out.entries[x] = true;
+        return out;
+    }
 
     bool is_subset(Set<T> other) {
-        for (T x : items()) if (!other.has(x)) return false;
+        for (T x, bool _ : entries) if (!other.entries.has(x)) return false;
         return true;
     }
     // The same values, in any order. (== asks if it is the same Set.)

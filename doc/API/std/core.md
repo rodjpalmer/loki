@@ -39,9 +39,9 @@ import "std:strings";
 | Signature | Notes |
 |---|---|
 | `string repeat(string s, int n)` | |
-| `string pad_left(string s, int width, string fill)` | padding on the left, up to `width` characters |
-| `string pad_right(string s, int width, string fill)` | |
-| `string center(string s, int width, string fill)` | |
+| `string pad_left(string s, int width, string fill = " ")` | padding on the left, up to `width` characters |
+| `string pad_right(string s, int width, string fill = " ")` | |
+| `string center(string s, int width, string fill = " ")` | |
 | `string pad_int(int n, int width)` | leading zeros: `pad_int(7, 3)` is `"007"` |
 | `bool starts_with(string s, string prefix)` | |
 | `bool ends_with(string s, string suffix)` | |
@@ -57,6 +57,7 @@ import "std:strings";
 | `string[] lines(string s)` | ends with `\n` or `\r\n`; both are left out |
 | `string[] words(string s)` | however much space is between them |
 | `string[] split(string s, string sep)` | |
+| `Iter<string> each_line(string s)`, `each_word(s)`, `each_split(s, sep)` | the same as `lines`, `words` and `split`, one at a time: for [`std:iter`](#stditer), and for texts that aren't read to their end |
 | `string join(string[] parts, string sep)` | |
 | `string replace(string s, string from, string to)` | every `from` |
 
@@ -115,7 +116,7 @@ set.Set<int> none = set.Set<int>{};
 | `bool add(T x)`, `bool remove(T x)` | false if it was there already, or wasn't |
 | `void add_all(T[] xs)`, `void clear()` | |
 | `bool has(T x)`, `int len()` | |
-| `T[] items()` | in the order they were added |
+| `T[] items()`, `Iter<T> iter()` | in the order they were added: as a slice, or one at a time |
 | `Set<T> union(other)`, `intersect(other)`, `except(other)`, `copy()` | new sets |
 | `bool equals(other)`, `is_subset(other)` | the order doesn't matter |
 
@@ -136,7 +137,10 @@ queue.PriorityQueue<string> jobs = queue.PriorityQueue<string>{};
 | `T pop()`, `T peek()`, `float peek_priority()` | the lowest priority; of equals, the one that came first |
 | `int len()`, `void clear()` | |
 
-`pop` and `peek` of an empty queue are a runtime error.
+| Method of both | Notes |
+|---|---|
+| `T! try_pop()`, `T! try_peek()` | an error of kind `.End` if it is empty, where `pop` and `peek` are a runtime error |
+| `Iter<T> drain()` | takes one after the other until there is none, also what is pushed in between |
 
 ## `std:signal`
 
@@ -177,21 +181,27 @@ void main() {
 }
 ```
 
+`Pred<T>` is a function `bool f(T x)`, `Map<T, U>` one `U f(T x)`, and `Fold<T, U>` one `U f(U so_far, T x)`.
+
 | Function | Gives |
 |---|---|
 | `Iter<T> of<T>(T[] all)` | the elements of a slice |
 | `Iter<int> range(int lo, int hi, int step = 1)` | `lo`, `lo + step`, and so on, below `hi`; above it if `step` is negative |
-| `Iter<T> where<T>(Iter<T> it, bool(T) fits)` | those that fit |
-| `Iter<U> each<T, U>(Iter<T> it, U(T) f)` | what `f` makes of each |
+| `Iter<T> where<T>(Iter<T> it, Pred<T> fits)` | those that fit |
+| `Iter<U> each<T, U>(Iter<T> it, Map<T, U> f)` | what `f` makes of each |
 | `Iter<T> take<T>(Iter<T> it, int n)`, `Iter<T> skip<T>(Iter<T> it, int n)` | the first `n`; all but the first `n` |
-| `Iter<T> take_while<T>(Iter<T> it, bool(T) fits)` | those before the first that doesn't fit |
+| `Iter<T> take_while<T>(Iter<T> it, Pred<T> fits)` | those before the first that doesn't fit |
 | `Iter<T> chain<T>(Iter<T>[] all)` | one after the other |
 | `Iter<Pair<A, B>> zip<A, B>(Iter<A> a, Iter<B> b)` | pairs with an `a` and a `b`, until one of the two ends |
 | `Iter<T[]> chunks<T>(Iter<T> it, int n)` | slices of `n`; the last may be shorter |
+| `Iter<T> flatten<T>(Iter<Iter<T>> all)`, `Iter<U> flat_map<T, U>(Iter<T> it, Iter<U>(T) f)` | all of those in each, and in what `f` makes of each |
+| `T! first<T>(Iter<T> it)`, `T! find<T>(Iter<T> it, Pred<T> fits)`, `bool any<T>(Iter<T> it, Pred<T> fits)` | stop as soon as they know. An error of kind `.End` if there is none |
 | `T[] all<T>(Iter<T> it)`, `int count<T>(Iter<T> it)` | read it to the end: as a slice, or only how many |
-| `U fold<T, U>(Iter<T> it, U start, U(U, T) f)` | reads it to the end, into one value |
+| `U fold<T, U>(Iter<T> it, U start, Fold<T, U> f)` | reads it to the end, into one value |
 
-Each takes its source over: it goes on from where that is, and closes it at the end. They take an `Iter<T>`, not a `TryIter<T>`.
+Each takes its source over: it goes on from where that is, and closes it at the end.
+
+For a `TryIter<T>`, one that can fail, there are `try_where`, `try_each` (whose function can fail, too), `try_take`, `try_skip`, `try_all`, `try_count` and `try_fold`, and `try_of` makes one of an `Iter<T>`. An error of the source, or of the function, ends them and is passed on: `string[] odd = try iter.try_all(lines |> iter.try_where(fits));`
 
 ## `std:coro`
 
@@ -504,6 +514,7 @@ Finding the way on a grid of cells, and what can be seen from one. How to use it
 |---|---|
 | `Spot next(Spot from)` | the next step; `from` itself if none is nearer and free |
 | `Vec2 way(Vec2 pos, float size)` | a direction, 1 long, for what moves freely; `size` is that of a cell. 0 at the goal |
+| `Iter<Spot> path(Spot from)` | the cells from there to the goal, with both, one after the other. It ends early where somebody stands in the way |
 | `float distance(Spot s)` | in steps, -1 where there is no way |
 | `void update(Spot to)`, `update_to(Spot[] all)` | after the goal has moved, or the ground has changed |
 | `Flow fleeing()` | where to run from it |
@@ -512,6 +523,7 @@ Finding the way on a grid of cells, and what can be seen from one. How to use it
 |---|---|
 | `void look(Spot from)` | works out what is seen, walls too (symmetric shadow casting). After each step, and when a door opens |
 | `bool sees(Spot s)`, `knows(Spot s)` | now; ever |
+| `Iter<Spot> visible()` | all that is seen now |
 | `bool[] now`, `known`, `int[] lit` | cell by cell; the places of those that are seen now |
 
 On a cave of 80 by 80 cells: `route` across all of it takes 2 to 5 ms, a flow 7 ms, with `eight` 16 ms, `look` 0.03 ms, `next` 0.002 ms.

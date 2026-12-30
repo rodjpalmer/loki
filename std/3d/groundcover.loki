@@ -328,7 +328,7 @@ class Layer {
     Plant plant;
     Field density;
     int seed;
-    map[string]Piece pieces;
+    map[Cell]Piece pieces;
     Piece[] wanted;             // to be made, the nearest last
     int cx, cz;                 // where that was worked out
     bool known;
@@ -343,7 +343,7 @@ class Layer {
         cx = x; cz = z;
         float reach = plant.fade + size * 0.75;
         int n = int(ceil(reach / size));
-        for (string key : pieces.keys()) {
+        for (Cell key : pieces.keys()) {
             Piece p = pieces[key];
             // a little further than it was made at, so that going to and fro costs nothing
             if (hypot(p.x - eye.x, p.z - eye.z) > reach + size * 1.5) { drop(p); pieces.remove(key); }
@@ -351,7 +351,7 @@ class Layer {
         wanted = [];
         for (int j = z - n; j <= z + n; j++) for (int i = x - n; i <= x + n; i++) {
             Piece p = Piece{.cx = i, .cz = j, .x = (i + 0.5) * size, .z = (j + 0.5) * size};
-            if (hypot(p.x - eye.x, p.z - eye.z) <= reach + size * 0.5 && !pieces.has(name(i, j))) wanted.push(p);
+            if (hypot(p.x - eye.x, p.z - eye.z) <= reach + size * 0.5 && !pieces.has(cell(i, j))) wanted.push(p);
         }
         float ex = eye.x;
         float ez = eye.z;
@@ -363,7 +363,8 @@ class Layer {
         p.places = [];
     }
 }
-string name(int cx, int cz) { return format("{} {}", cx, cz); }
+struct Cell { i32 x, z; }                   // of the pieces of land
+Cell cell(int x, int z) { return Cell{i32(x), i32(z)}; }
 float hypot(float x, float z) { return sqrt(x * x + z * z); }
 
 class Cover {
@@ -390,12 +391,12 @@ class Cover {
         eye = at;
         for (Layer l : layers) l.look_round(at, size);
         for (Layer l : layers) {
-            int cost = max_int(int(l.plant.each * size * size), 1);
+            int cost = imax(int(l.plant.each * size * size), 1);
             while (tries > 0 && l.wanted.len > 0) {
                 Piece p = l.wanted.pop();
                 p.places = places(l.plant, height, l.density, p.cx, p.cz, size, l.seed);
                 p.count = p.places.len / 8;
-                l.pieces[name(p.cx, p.cz)] = p;
+                l.pieces[cell(p.cx, p.cz)] = p;
                 tries -= cost;
             }
         }
@@ -413,7 +414,7 @@ class Cover {
                 l.material.bare = 0.35;         // blades still look out of the snow
             }
             float switched = l.plant.fade * 0.4;
-            for (string key, Piece p : l.pieces) {
+            for (Cell key, Piece p : l.pieces) {
                 if (p.count == 0) continue;
                 if (p.copies == null) { p.copies = g3d.copies(p.places); p.places = []; }
                 bool close = hypot(p.x - eye.x, p.z - eye.z) < switched;
@@ -423,13 +424,13 @@ class Cover {
     }
 
     // How many tufts there are now, and whether some are still to come.
-    int count() { int n = 0; for (Layer l : layers) for (string key, Piece p : l.pieces) n += p.count; return n; }
+    int count() { int n = 0; for (Layer l : layers) for (Cell key, Piece p : l.pieces) n += p.count; return n; }
     bool growing() { for (Layer l : layers) if (!l.known || l.wanted.len > 0) return true; return false; }
 
     // The land has changed: grows again.
     void clear() {
         for (Layer l : layers) {
-            for (string key, Piece p : l.pieces) l.drop(p);
+            for (Cell key, Piece p : l.pieces) l.drop(p);
             l.pieces = {};
             l.wanted = [];
             l.known = false;
@@ -445,7 +446,6 @@ class Cover {
         }
     }
 }
-int max_int(int a, int b) { return a > b ? a : b; }
 
 Cover cover(Field height, float size = 12, int budget = 1500, int seed = 1) {
     return Cover{.height = height, .size = size, .budget = budget, .seed = seed, .layers = []};
