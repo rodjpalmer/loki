@@ -1,0 +1,144 @@
+// life.loki - builders for the climate, for what lies under the ground, and for what grows there.
+
+import "build.loki";
+import "loki:json";
+import "std:region";
+
+// --- Climate: NASA POWER --------------------------------------------------------------------
+
+const string[] MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const map[string]string FIELDS = {"warm": "T2M", "rain": "PRECTOTCORR", "wind": "WS10M", "cloud": "CLOUD_AMT"};
+struct Means { map[string]map[string]float parameter; }
+struct Weather { Means properties; }
+
+class Power {
+    string id() { return "power"; }
+    string version() { return "1"; }
+    void! build(build.Work w) {
+        if (!w.wants("climate")) return;
+        string url = format("https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=T2M,PRECTOTCORR,WS10M,CLOUD_AMT&community=RE&latitude={:.2f}&longitude={:.2f}&format=JSON", w.south() + 0.05, w.west() + 0.05);
+        region.Things t = try months(string(try w.ask(url)));
+        try w.chunk.put_things("climate", t, [w.origin("NASA Prediction Of Worldwide Energy Resources (POWER)", "", "https://power.larc.nasa.gov/docs/referencing/", "https://power.larc.nasa.gov")], w.by);
+    }
+}
+region.Things! months(string text) {
+    Weather got = Weather(try json.decode(text, type_of(Weather)));
+    region.Things t = region.things_of("table", ["warm", "rain", "wind", "cloud"]);
+    for (int i, string month : MONTHS) {
+        map[string]float n = {};
+        for (string field, string name : FIELDS) {
+            string key = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"][i];
+            if (!got.properties.parameter.has(name) || !got.properties.parameter[name].has(key)) return error(.Invalid, "no " + name + " for " + key);
+            float v = got.properties.parameter[name][key];
+            if (v > -900) n[field] = v;                     // -999: not known
+        }
+        t.add(month, i + 1, [], n);
+    }
+    return t;
+}
+
+// --- Rock: Macrostrat -----------------------------------------------------------------------
+
+struct Unit { string name, lith, descrip, best_int_name, scale; }
+struct Units { Unit[] data; }
+struct Rocks { Units success; }
+
+// The first of these that is in the text. Loose things last: "sandstone, clay" is stone
+const string[][] STONES = [
+    ["limestone", "limestone", "dolo", "carbonate", "chalk", "marble", "travertine"], ["basalt", "basalt", "gabbro", "mafic"],
+    ["volcanic", "volcanic", "andesit", "rhyolit", "tuff", "lava", "dacit", "pyroclastic"], ["granite", "granit", "plutonic", "diorit", "syenit", "intrusive", "felsic", "igneous"],
+    ["gneiss", "gneiss", "schist", "metamorph", "quartzit", "amphibolit", "migmatit"], ["slate", "slate", "shale", "phyllit", "mudstone", "siltstone", "claystone", "marl"],
+    ["sandstone", "sandstone", "conglomerat", "greywacke", "graywacke", "arkose", "flysch", "molasse", "breccia", "siliciclastic", "sedimentary"], ["salt", "evaporit", "gypsum", "halite"],
+    ["loose", "sand", "gravel", "clay", "silt", "till", "alluvi", "moraine", "glaci", "loess", "peat", "mud", "unconsolidated", "quaternary", "colluvi", "talus"], ["ice", "ice"]];
+string stone(string text) {
+    text = lower(text);
+    for (string[] s : STONES) for (string word : s[1:]) if (str_find(text, word) >= 0) return s[0];
+    return "";
+}
+
+class Macrostrat {
+    string id() { return "macrostrat"; }
+    string version() { return "1"; }
+    void! build(build.Work w) {
+        if (!w.wants("rock")) return;
+        region.Things t = region.things_of("points", [], ["name", "age"]);
+        int[] at = [region.FULL / 6, region.FULL / 2, region.FULL * 5 / 6];
+        string[] urls = [];
+        for (int y : at) for (int x : at) urls.push(format("https://macrostrat.org/api/v2/geologic_units/map?lat={:.4f}&lng={:.4f}", w.south() + 0.1 * y / region.FULL, w.west() + 0.1 * x / region.FULL));
+        for (int n, binary answer : try w.ask_all(urls)) {
+            int x = at[n % 3];
+            int y = at[n / 3];
+            Unit u = best_unit(try json.decode(string(answer), type_of(Rocks)));
+            string kind = stone(u.lith + " " + u.name + " " + u.descrip);
+            t.add(kind == "" ? "unknown" : kind, 0, [[x, y]], {}, {"name": u.name != "" ? u.name : u.lith, "age": u.best_int_name});
+        }
+        try w.chunk.put_things("rock", t, [w.origin("Macrostrat, and the geological surveys whose maps it holds", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "https://macrostrat.org")], w.by);
+    }
+}
+// The most detailed map that names a kind of rock
+Unit best_unit(Any answer) {
+    Units all = Rocks(answer).success;
+    for (string scale : ["large", "medium", "small", "tiny"]) for (Unit u : all.data) {
+        if (u.scale == scale && stone(u.lith + " " + u.name + " " + u.descrip) != "") return u;
+    }
+    return Unit{};
+}
+
+// --- What grows there: GBIF -----------------------------------------------------------------
+
+struct Count { string name; int count; }
+struct Facet { Count[] counts; }
+struct Reports { Facet[] facets; }
+class Species { string canonicalName, order, family, genus; int classKey; }
+
+// GBIF doesn't say how a plant grows, so woody ones are known by their genus
+const string[] TREES = ["Abies", "Acacia", "Acer", "Aesculus", "Ailanthus", "Albizia", "Alnus", "Anacardium", "Artocarpus", "Avicennia", "Azadirachta", "Bauhinia", "Betula", "Bombax", "Brachychiton", "Carpinus", "Carya", "Castanea", "Casuarina", "Catalpa", "Cecropia", "Ceiba", "Celtis", "Cinnamomum", "Citrus", "Corymbia", "Delonix", "Diospyros", "Dipterocarpus", "Eucalyptus", "Fagus", "Ficus", "Fraxinus", "Ginkgo", "Gleditsia", "Grevillea", "Ilex", "Jacaranda", "Juglans", "Khaya", "Laurus", "Liquidambar", "Liriodendron", "Magnolia", "Malus", "Mangifera", "Melaleuca", "Melia", "Metrosideros", "Morus", "Nothofagus", "Nyssa", "Olea", "Ostrya", "Paulownia", "Persea", "Pistacia", "Platanus", "Populus", "Prunus", "Pyrus", "Quercus", "Rhizophora", "Robinia", "Salix", "Sassafras", "Schinus", "Senegalia", "Shorea", "Sorbus", "Styphnolobium", "Swietenia", "Syzygium", "Tabebuia", "Tamarindus", "Tectona", "Terminalia", "Tilia", "Ulmus", "Vachellia", "Zelkova"];
+const string[] SHRUBS = ["Amelanchier", "Arbutus", "Arctostaphylos", "Artemisia", "Atriplex", "Banksia", "Berberis", "Buddleja", "Buxus", "Calluna", "Camellia", "Ceanothus", "Cistus", "Clematis", "Cornus", "Corylus", "Cotoneaster", "Crataegus", "Cytisus", "Daphne", "Elaeagnus", "Empetrum", "Erica", "Euonymus", "Forsythia", "Frangula", "Fuchsia", "Genista", "Hakea", "Hedera", "Hibiscus", "Hippophae", "Kalmia", "Lantana", "Larrea", "Ligustrum", "Lonicera", "Mahonia", "Nerium", "Philadelphus", "Protea", "Rhamnus", "Rhododendron", "Ribes", "Rosa", "Rosmarinus", "Rubus", "Sambucus", "Spartium", "Spiraea", "Symphoricarpos", "Syringa", "Tamarix", "Ulex", "Vaccinium", "Viburnum"];
+bool _in(string[] list, string s) { for (string x : list) if (x == s) return true; return false; }
+string grows(Species s) {
+    if (s.classKey == 194) return s.genus == "Juniperus" ? "shrub" : "needle";
+    if (s.order == "Arecales") return "palm";
+    if (s.family == "Poaceae" || s.family == "Cyperaceae" || s.family == "Juncaceae") return "grass";
+    if (s.classKey == 7228684) return "fern";
+    return _in(TREES, s.genus) ? "leaf" : _in(SHRUBS, s.genus) ? "shrub" : "herb";
+}
+
+class Gbif {
+    map[string]Species known;
+    string id() { return "gbif"; }
+    string version() { return "1"; }
+
+    // All vascular plants, and those with most of the trees again: people report flowers far more often
+    void! build(build.Work w) {
+        if (!w.wants("species")) return;
+        region.Things t = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
+        map[string]bool have = {};
+        for (string of : ["taxonKey=194&taxonKey=1354&taxonKey=7681&taxonKey=933&facetLimit=30", "taxonKey=7707728&facetLimit=70"]) {
+            string url = format("https://api.gbif.org/v1/occurrence/search?limit=0&facet=speciesKey&license=CC0_1_0&license=CC_BY_4_0&decimalLatitude={:.1f},{:.1f}&decimalLongitude={:.1f},{:.1f}&{}", w.south(), w.south() + 0.1, w.west(), w.west() + 0.1, of);
+            Reports r = Reports(try json.decode(string(try w.ask(url)), type_of(Reports)));
+            if (r.facets.len == 0) continue;
+            string[] fresh = [c.name for c in r.facets[0].counts if !known.has(c.name)];
+            for (int i, binary answer : try w.ask_all(["https://api.gbif.org/v1/species/" + key for key in fresh])) known[fresh[i]] = Species(try json.decode(string(answer), type_of(Species)));
+            for (Count c : r.facets[0].counts) {
+                if (have.has(c.name)) continue;
+                have[c.name] = true;
+                Species s = known[c.name];
+                t.add(grows(s), parse_int(c.name) catch 0, [], {"seen": c.count}, {"latin": s.canonicalName, "genus": s.genus, "family": s.family});
+            }
+        }
+        try w.chunk.put_things("species", t, [w.origin("GBIF.org, from occurrences that are CC0 or CC BY 4.0", "CC BY 4.0", "https://www.gbif.org/terms", "https://www.gbif.org")], w.by);
+    }
+}
+
+test "months" {
+    string year = "";
+    for (string m : ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]) year += (year == "" ? "" : ",") + "\"" + m + "\": " + (m == "JUL" ? "-999" : "3.5");
+    string all = "";
+    for (string p : ["T2M", "PRECTOTCORR", "WS10M", "CLOUD_AMT"]) all += (all == "" ? "" : ",") + "\"" + p + "\": {" + year + "}";
+    region.Things t = try months("{\"properties\": {\"parameter\": {" + all + "}}}");
+    assert(t.count == 12 && t.kind(0) == "january" && t.number(0, "rain") == 3.5 && is_nan(t.number(6, "warm")));
+}
+test "stones and plants" {
+    assert(stone("Major:{carbonates, consolidated}, Minor{sandstone,marl}") == "limestone" && stone("Gravel and sand") == "loose" && stone("water") == "");
+    assert(grows(Species{.classKey = 194, .genus = "Picea"}) == "needle" && grows(Species{.genus = "Fagus"}) == "leaf" && grows(Species{.genus = "Primula"}) == "herb");
+}

@@ -1,0 +1,246 @@
+// build.loki - what a builder is, and how a region is made of them. No window.
+//
+// A builder of your own: a class with these three, added to `all` in builders.loki. It asks for data through
+// `Work.ask` and puts layers into `Work.chunk`, with the credit of everybody whose data is in them.
+
+import "loki:app";
+import "loki:http";
+import "loki:time";
+import "loki:toml";
+import osm_map "osm.loki";
+import "std:geo";
+import "std:places";
+import "std:region";
+import "std:terrain";
+
+const string AGENT = "loki-geofetch/1.0";
+
+interface Builder {
+    string id();                        // as in region.toml
+    string version();
+    void! build(Work w);                // makes those of w.wanted that it can
+}
+
+struct Asked { string url; binary body; }
+
+class Work {
+    region.Chunk chunk;
+    string[] wanted;                    // layers
+    string by;                          // id and version of the builder that runs
+    void(string) say;
+    Asked[] kept;                       // the last answers: neighbours often need the same
+    string[] problems;
+    terrain.Terrain land;               // heights, past the chunk too
+    region.Key read_for;                // whose map is in `read`
+    osm_map.Osm read_map;
+
+    bool wants(string layer) { for (string l : wanted) if (l == layer) return true; return false; }
+    float south() { return chunk.key.row / 10.0; }
+    float west() { return chunk.key.col / 10.0; }
+    // Of a place in units of the chunk
+    int x(float lon) { return int(floor((lon * 10 - chunk.key.col) * region.FULL + 0.5)); }
+    int y(float lat) { return int(floor((lat * 10 - chunk.key.row) * region.FULL + 0.5)); }
+
+    // Tries again if a server is busy. `keep`: for what other chunks may ask too
+    binary! ask(string url, string form = "", map[string]string headers = {}, bool keep = false) {
+        string mark = url + form;
+        for (string k : ["Range"]) if (headers.has(k)) mark += headers[k];
+        for (Asked a : kept) if (a.url == mark) return a.body;
+        headers["User-Agent"] = AGENT;
+        string why = "";
+        for (int go : 0..4) {
+            if (go > 0) { say(format("{}, trying again", why)); sleep(4000 * go * go); }
+            http.Response r = _once(url, form, headers) catch (e) { why = e.message; continue; };
+            if (r.status == 200 || r.status == 206) {
+                if (keep) { if (kept.len > 40) kept = kept[1:]; kept.push(Asked{mark, r.body}); }
+                return r.body;
+            }
+            why = format("{} says {} {}", host(url), r.status, r.reason);
+            if (r.status != 429 && r.status < 500) return error(r.status == 404 ? .NotFound : .Failed, why);
+        }
+        return error(.Failed, why);
+    }
+    // Many small questions, up to six at the same time; the answers in the same order
+    binary[]! ask_all(string[] urls) {
+        int many = imin(6, urls.len);
+        MessageQueue[] lines = [];
+        for (int i : 0..many) lines.push(spawn(_asker, null));
+        defer for (MessageQueue q : lines) q.close();
+        for (int i, string url : urls) lines[i % many].send(url);
+        binary[] all = [];
+        for (int i, string url : urls) {
+            Any got = lines[i % many].recv();
+            if (type_of(got) != type_of(binary)) return error(.Failed, string(got));
+            all.push(binary(got));
+        }
+        return all;
+    }
+    http.Response! _once(string url, string form, map[string]string headers) {
+        if (form == "") return try http.get(url, headers, 120000);
+        return try http.post(url, binary(form), "application/x-www-form-urlencoded", headers, 180000);
+    }
+
+    // What people drew here, for all layers at once. It is asked for only once
+    osm_map.Osm! osm() {
+        if (read_map != null && read_for == chunk.key) return read_map;
+        string box = format("{:.7f},{:.7f},{:.7f},{:.7f}", south(), west(), south() + 0.1, west() + 0.1);
+        string text = string(try ask("https://overpass-api.de/api/interpreter", "data=" + places.for_url(osm_map.question(box))));
+        bool deep = false;
+        if (chunk.has("heights")) deep = (try chunk.grid("heights")).high <= 0;
+        read_map = try osm_map.read_osm(text, chunk.key, deep, float!(float lat, float lon) => land.height(geo.Place{lat, lon}));
+        read_for = chunk.key;
+        return read_map;
+    }
+    region.Origin osm_origin() { return origin("© OpenStreetMap contributors", "ODbL 1.0", "https://www.openstreetmap.org/copyright", "https://www.openstreetmap.org"); }
+
+    region.Origin origin(string credit, string licence, string link, string source) {
+        return region.Origin{.credit = credit, .licence = licence, .link = link, .source = source, .taken = today()};
+    }
+}
+void _asker(MessageQueue q, Any state) {
+    Work w = work(null, void(string s) => {});
+    while (true) {
+        Any m = q.recv();
+        if (m == null) return;
+        binary got = w.ask(string(m)) catch (e) { q.send(e.message); continue; };
+        q.send(got);
+    }
+}
+string host(string url) { int at = str_find(url, "//"); string s = url[at + 2:]; int end = str_find(s, "/"); return end < 0 ? s : s[:end]; }
+float seconds() { return (time.now() catch return 0.0).unix_ms() / 1000.0; }
+string today() { return (time.now() catch return "").format("yyyy-MM-dd"); }
+
+// The builder for each layer. "" and "none": it is left out
+map[string]string! recipe(string detail, map[string]string other) {
+    map[string]string r = {"heights": "terrarium", "cover": "worldcover", "water": "osm", "streams": "osm", "roads": "osm", "buildings": "osm", "places": "osm", "climate": "power"};
+    if (detail == "full") {
+        r["trees"] = "osm"; r["hedges"] = "osm"; r["picture"] = "sentinel"; r["rock"] = "macrostrat"; r["species"] = "gbif";
+    } else if (detail != "simple" && detail != "") return error(.Invalid, "detail is simple or full, not " + detail);
+    for (string layer, string by : other) r[layer] = by;
+    return r;
+}
+
+Work work(terrain.Terrain land, void(string) say) {
+    return Work{.wanted = [], .by = "", .say = say, .kept = [], .problems = [], .land = land};
+}
+
+// Fills a chunk. A layer whose builder fails is left out, and w.problems says why
+void! fill(Work w, Builder[] builders, map[string]string recipe) {
+    for (Builder b : builders) {
+        w.wanted = [layer for layer in recipe.keys() if recipe[layer] == b.id()];
+        if (w.wanted.len == 0) continue;
+        w.by = b.id() + " " + b.version();
+        w.say(b.id());
+        float from = seconds();
+        b.build(w) catch (e) { w.problems.push(format("{}: {}", b.id(), e.message)); };
+        w.say(format("{}: {:.1f} s", b.id(), seconds() - from));
+    }
+}
+
+// --- A region -------------------------------------------------------------------------------
+
+const int MOST = 100;                   // chunks at once: these servers belong to others
+
+struct Order {
+    string name;
+    string folder;                      // in app.state, or with `outside` anywhere
+    bool outside;
+    geo.Place middle;
+    float size;                         // kilometres
+    string detail;                      // "": as the region has it, or simple
+    map[string]string layers;           // what differs from that
+    string[] only;                      // makes these layers again, even if they are there
+    bool again;                         // makes all of them again
+}
+
+app.Files files(Order o) { return o.outside ? app.system : app.state; }
+
+region.Key[]! keys(geo.Place middle, float size) {
+    if (size <= 0 || size > 1000) return error(.Invalid, "the size is in kilometres, more than 0");
+    float half = size * 500;
+    region.Key a = region.key_of(geo.moved(middle, -half, half));
+    region.Key b = region.key_of(geo.moved(middle, half, -half));
+    if (a.row < -849 || b.row > 848) return error(.Invalid, "the maps end at 84.9 degrees north and south");
+    int wide = ((b.col - a.col) % 3600 + 3600) % 3600 + 1;
+    if (wide * (b.row - a.row + 1) > MOST) return error(.Invalid, format("that would be {} chunks, and {} is the most at once", wide * (b.row - a.row + 1), MOST));
+    region.Key[] all = [];
+    for (int row : a.row..b.row + 1) for (int i : 0..wide) all.push(region.Key{row, (a.col + i + 1800) % 3600 - 1800});
+    return all;
+}
+
+region.Plan! plan(Order o) {
+    region.Plan p = region.Plan{.name = o.name, .start = [o.middle.lat, o.middle.lon], .detail = "simple", .layers = {}, .chunks = []};
+    string file = o.folder + "/region.toml";
+    if (files(o).exists(file)) p = region.Plan(try toml.decode(try files(o).read_text(file), type_of(region.Plan)));
+    if (o.detail != "") p.detail = o.detail;
+    for (string layer, string by : o.layers) p.layers[layer] = by;
+    return p;
+}
+
+// Makes the chunks of a square, or what is missing in them. After each: how many are done, and the chunk.
+// The result are the problems; the same order again tries only what is missing
+string[]! region_of(Order o, Builder[] builders, void(string) say, void(int, int, region.Chunk) done) {
+    region.Key[] all = try keys(o.middle, o.size);
+    region.Plan p = try plan(o);
+    map[string]string how = try recipe(p.detail, p.layers);
+    for (string layer, string by : how) {
+        bool known = by == "" || by == "none";
+        for (Builder b : builders) if (b.id() == by) known = true;
+        if (!known) return error(.Invalid, format("there is no builder {} (for {})", by, layer));
+    }
+    for (string layer : o.only) if (!how.has(layer)) return error(.Invalid, format("the recipe has no layer {}", layer));
+    terrain.Terrain land = terrain.open(AGENT, 12);
+    defer land.close();
+    string[] problems = [];
+    Work w = work(land, say);
+    for (int i, region.Key k : all) {
+        string file = o.folder + "/" + region.file_name(k);
+        string where = format("{}/{} {}: ", i + 1, all.len, region.file_name(k));
+        w.say = void(string s) => say(where + s);
+        region.Chunk c = region.create(k, today(), "geofetch 1.0");
+        if (files(o).exists(file)) {
+            region.Chunk old = region.read(try files(o).read(file)) catch null;
+            if (old != null) c = old;
+        }
+        map[string]string need = {};
+        for (string layer, string by : how) {
+            if (by == "" || by == "none" || (o.only.len > 0 && !osm_map.one_of(layer, o.only))) continue;
+            if (o.again || o.only.len > 0 || !c.has(layer)) need[layer] = by;
+        }
+        if (need.len > 0) {
+            w.chunk = c;
+            w.problems = [];
+            try fill(w, builders, need);
+            for (string s : w.problems) problems.push(where + s);
+            c.made = today();
+            try files(o).write(file, c.write());
+        }
+        string name = format("{}_{}", k.row, k.col);
+        if (!osm_map.one_of(name, p.chunks)) p.chunks.push(name);
+        try files(o).write_text(o.folder + "/region.toml", toml.encode(p));
+        done(i + 1, all.len, c);
+    }
+    return problems;
+}
+
+test "which chunks" {
+    region.Key[] k = try keys(geo.Place{47.45, 10.95}, 5);
+    assert(k.len == 1 && k[0] == region.Key{474, 109});
+    k = try keys(geo.Place{0, 180}, 5);
+    assert(k.len == 4 && k[0] == region.Key{-1, 1799} && k[1] == region.Key{-1, -1800});
+    string why = "";
+    keys(geo.Place{47, 11}, 500) catch (e) { why = e.message; };
+    assert(why like "*100 is the most*");
+}
+class Fake {
+    string id() { return "osm"; }
+    string version() { return "9"; }
+    void! build(Work w) { region.Things t = region.things_of("lines"); try w.chunk.put_things("roads", t, [w.osm_origin()], w.by); }
+}
+test "what is missing" {
+    assert((try recipe("full", {"rock": "none"}))["rock"] == "none" && !(try recipe("simple", {})).has("species"));
+    Work w = work(null, void(string s) => {});
+    w.chunk = region.create(region.Key{474, 109}, "", "");
+    try fill(w, [Fake{}], {"roads": "osm", "rock": "macrostrat"});
+    assert(w.chunk.has("roads") && w.chunk.find("roads").builder == "osm 9" && w.chunk.layers.len == 1);
+}

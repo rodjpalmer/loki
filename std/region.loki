@@ -114,6 +114,11 @@ class Things {
         for (int k = int(point_from[p]) * 2; k < int(point_from[p + 1]) * 2; k++) out.push(int(xy[k]));
         return out;
     }
+    int[][] all_parts(int i) {
+        int[][] out = [];
+        for (int p = 0; p < parts(i); p++) out.push(points(i, p));
+        return out;
+    }
     float number(int i, string field) { return numbers.has(field) ? float(numbers[field][i]) : 0.0 / 0.0; }
     string text(int i, string field) { return texts.has(field) ? texts[field][i] : ""; }
 
@@ -396,8 +401,10 @@ Grid painted(Things t, int across, int down) {
                 float y2 = float(p[next * 2 + 1]) * down / FULL;
                 low = min(low, y1); high = max(high, y1);
                 if (y1 == y2) continue;
-                ends.push(float(p[k * 2]) * across / FULL); ends.push(y1);
-                ends.push(float(p[next * 2]) * across / FULL); ends.push(y2);
+                int from = y1 < y2 ? k : next;              // always upwards: neighbours get exactly the same line
+                int to = y1 < y2 ? next : k;
+                ends.push(float(p[from * 2]) * across / FULL); ends.push(min(y1, y2));
+                ends.push(float(p[to * 2]) * across / FULL); ends.push(max(y1, y2));
             }
         }
         int first = imax(0, int(low - 0.5));
@@ -409,8 +416,8 @@ Grid painted(Things t, int across, int down) {
             float y1 = ends[k + 1];
             float y2 = ends[k + 3];
             float slope = (ends[k + 2] - ends[k]) / (y2 - y1);
-            int from = imax(first, int(ceil(min(y1, y2) - 0.5)));
-            for (int r = from; r <= last && r + 0.5 < max(y1, y2); r++) cross[r - first].push(ends[k] + (r + 0.5 - y1) * slope);
+            int from = imax(first, int(ceil(y1 - 0.5)));
+            for (int r = from; r <= last && r + 0.5 < y2; r++) cross[r - first].push(ends[k] + (r + 0.5 - y1) * slope);
         }
         f32 kind = f32(int(t.kind_of[i]));
         for (int r = first; r <= last; r++) {
@@ -516,14 +523,18 @@ class Region {
     string[] credits(string[] ids = []) {
         string[] all = [];
         for (string name, Chunk c : loaded) {
-            if (c == null) continue;
-            for (Layer l : c.layers) if (ids.len == 0 || _in(ids, l.id)) for (Origin o : l.origin) {
-                string says = o.licence == "" ? o.credit : o.credit + " (" + o.licence + ")";
-                if (!_in(all, says)) all.push(says);
-            }
+            if (c != null) for (string says : credits_of(c, ids)) if (!_in(all, says)) all.push(says);
         }
         return all;
     }
+}
+string[] credits_of(Chunk c, string[] ids = []) {
+    string[] all = [];
+    for (Layer l : c.layers) if (ids.len == 0 || _in(ids, l.id)) for (Origin o : l.origin) {
+        string says = o.licence == "" ? o.credit : o.credit + " (" + o.licence + ")";
+        if (!_in(all, says)) all.push(says);
+    }
+    return all;
 }
 bool _in(string[] list, string s) { for (string x : list) if (x == s) return true; return false; }
 

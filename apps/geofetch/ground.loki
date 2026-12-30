@@ -1,0 +1,277 @@
+// ground.loki - builders for heights, for pictures from space, and for what the ground is.
+
+import "build.loki";
+import "loki:compress";
+import "loki:texture";
+import "std:geo";
+import "std:region";
+import "std:tiles";
+import "trace.loki";
+
+// --- Heights --------------------------------------------------------------------------------
+
+const int HEIGHTS = 361;
+
+class Terrarium {
+    string id() { return "terrarium"; }
+    string version() { return "1"; }
+    void! build(build.Work w) {
+        if (!w.wants("heights")) return;
+        float edge = 0.0015;                                // the points on the edge need those past it
+        try w.land.store.fetch(w.land.store.covering(geo.Place{w.south() + 0.1 + edge, w.west() - edge}, geo.Place{w.south() - edge, w.west() + 0.1 + edge}, w.land.zoom));
+        int wide = HEIGHTS + 8;
+        f32[] more = make(f32[], wide * wide);
+        for (int y : 0..wide) for (int x : 0..wide) {
+            more[y * wide + x] = f32(try w.land.height(geo.Place{(w.chunk.key.row * 360 + y - 4) / 3600.0, (w.chunk.key.col * 360 + x - 4) / 3600.0}));
+        }
+        more = no_spikes(no_spikes(more, wide), wide);
+        f32[] all = make(f32[], HEIGHTS * HEIGHTS);
+        for (int y : 0..HEIGHTS) for (int x : 0..HEIGHTS) all[y * HEIGHTS + x] = more[(y + 4) * wide + x + 4];
+        region.Origin from = w.origin(tiles.heights().credit, "", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md", "https://registry.opendata.aws/terrain-tiles/");
+        try w.chunk.put_grid("heights", region.grid_of(all, HEIGHTS, HEIGHTS), [from], w.by);
+    }
+}
+
+// The data has spikes, hundreds of metres up or down, that are a few points wide. A cliff isn't one: there are
+// others as high two points away
+const float SPIKE = 100;
+f32[] no_spikes(f32[] all, int wide) {
+    f32[] out = [v for v in all];
+    for (int y = 2; y < all.len / wide - 2; y++) for (int x = 2; x < wide - 2; x++) {
+        int i = y * wide + x;
+        float v = float(all[i]);
+        if (abs(v - float(all[i - 2])) < SPIKE && abs(v - float(all[i + 2])) < SPIKE) continue;
+        float[] ring = [];
+        for (int d = -2; d < 2; d++) {
+            ring.push(float(all[i - 2 * wide + d])); ring.push(float(all[i + 2 * wide - d]));
+            ring.push(float(all[i + d * wide + 2])); ring.push(float(all[i - d * wide - 2]));
+        }
+        sort(ring, bool(float a, float b) => a < b);
+        if (v < ring[3] - SPIKE || v > ring[12] + SPIKE) out[i] = f32((ring[7] + ring[8]) / 2);
+    }
+    return out;
+}
+test "spikes and cliffs" {
+    f32[] a = [];
+    for (int y : 0..12) for (int x : 0..12) a.push(f32((x > 7 ? 900 : 0) + y));
+    f32[] spiky = [v for v in a];
+    for (int i : [40, 41, 52, 53]) spiky[i] = f32(-600);
+    f32[] out = no_spikes(no_spikes(spiky, 12), 12);
+    for (int i, f32 v : out) assert(abs(float(v) - float(a[i])) < 3);
+}
+
+// --- A picture from space -------------------------------------------------------------------
+
+const int PICTURE = 1024;
+
+tiles.Source sentinel() {
+    return tiles.Source{.id = "sentinel2016", .name = "Sentinel-2", .most = 14, .dark = true, .regions = true, .lasting = true, .at_once = 4,
+                        .url = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg",
+                        .credit = "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)"};
+}
+class Sentinel {
+    tiles.Store store;
+    string id() { return "sentinel"; }
+    string version() { return "1"; }
+    void! build(build.Work w) {
+        if (!w.wants("picture")) return;
+        if (store == null) store = tiles.store(sentinel(), build.AGENT);
+        int z = 14;
+        geo.Place nw = geo.Place{w.south() + 0.1, w.west()};
+        geo.Place se = geo.Place{w.south(), w.west() + 0.1 - 0.0000001};
+        geo.Tile[] all = store.covering(nw, se, z);
+        try store.fetch(all);
+        geo.Tile first = all[0];
+        int wide = all[all.len - 1].x - first.x + 1;
+        texture.Image[] parts = [];
+        for (geo.Tile t : all) {
+            texture.Image p = texture.decode(try store.read(t)) catch (e) { store.forget(t); return e; };
+            if (p.w != 256 || p.h != 256) return error(.Invalid, "a tile of a wrong size");
+            parts.push(p);
+        }
+        u8[] out = make(u8[], PICTURE * PICTURE * 4);
+        float world = 256 << z;
+        for (int y = 0; y < PICTURE; y++) {
+            geo.Spot s = geo.spot(geo.Place{w.south() + 0.1 * (PICTURE - y - 0.5) / PICTURE, w.west()});
+            int py = int(s.y * world) - first.y * 256;
+            for (int x = 0; x < PICTURE; x++) {
+                int px = int((w.west() + 0.1 * (x + 0.5) / PICTURE + 180) / 360 * world) - first.x * 256;
+                binary from = parts[(py >> 8) * wide + (px >> 8)].rgba;
+                int a = ((py & 255) * 256 + (px & 255)) * 4;
+                int b = (y * PICTURE + x) * 4;
+                out[b] = u8(from[a]); out[b + 1] = u8(from[a + 1]); out[b + 2] = u8(from[a + 2]); out[b + 3] = u8(255);
+            }
+        }
+        region.Origin from = w.origin(sentinel().credit, "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "https://s2maps.eu");
+        try w.chunk.put_picture("picture", texture.Image{.w = PICTURE, .h = PICTURE, .rgba = binary(out)}, [from], w.by);
+    }
+}
+
+// --- Land cover -----------------------------------------------------------------------------
+
+const int CELLS = 1200;                                     // of 10 m, in a chunk
+const string[] COVER = ["unknown", "forest", "scrub", "grass", "crops", "urban", "bare", "ice", "water", "wetland", "mangrove", "moss"];
+int cover_of(int code) {
+    switch (code) {
+        case 10: return 1;
+        case 20: return 2;
+        case 30: return 3;
+        case 40: return 4;
+        case 50: return 5;
+        case 60: return 6;
+        case 70: return 7;
+        case 90: return 9;
+        case 95: return 10;
+        case 100: return 11;
+        default: return 8;                                  // 80, and 0: out at sea
+    }
+}
+
+// The first picture in a GeoTIFF with square tiles, one byte for each pixel, packed with deflate. Only its
+// beginning is read, and then the tiles that are needed
+class Tiff {
+    string url;
+    int across, down, side;
+    u32[] places, sizes;
+}
+int _u16(binary b, int at) { return int(b[at]) | (int(b[at + 1]) << 8); }
+int _u32(binary b, int at) { return _u16(b, at) | (_u16(b, at + 2) << 16); }
+Tiff! read_tiff(string url, binary b) {
+    if (b.len < 8 || b[0] != 73 || b[1] != 73 || _u16(b, 2) != 42) return error(.Invalid, "no TIFF file: " + url);
+    Tiff t = Tiff{.url = url, .across = 0, .down = 0, .side = 0};
+    int at = _u32(b, 4);
+    if (at + 2 > b.len) return error(.Invalid, "a TIFF file with its head elsewhere: " + url);
+    int packing = 0;
+    int bits = 8;
+    int guess = 1;
+    for (int i : 0.._u16(b, at)) {
+        int e = at + 2 + i * 12;
+        if (e + 12 > b.len) return error(.Invalid, "the head of a TIFF file is cut off: " + url);
+        int count = _u32(b, e + 4);
+        int v = _u16(b, e + 2) == 3 ? _u16(b, e + 8) : _u32(b, e + 8);
+        switch (_u16(b, e)) {
+            case 256: t.across = v;
+            case 257: t.down = v;
+            case 258: bits = v;
+            case 259: packing = v;
+            case 317: guess = v;
+            case 322: t.side = v;
+            case 324, 325:
+                if (count < 2 || v + count * 4 > b.len) return error(.Invalid, "the head of a TIFF file is too long: " + url);
+                u32[] list = u32[](try from_bytes(type_of(u32[]), b[v:v + count * 4]));
+                if (_u16(b, e) == 324) t.places = list; else t.sizes = list;
+            default: ;
+        }
+    }
+    int need = t.side > 0 ? ((t.across + t.side - 1) / t.side) * ((t.down + t.side - 1) / t.side) : -1;
+    if (t.side <= 0 || t.side > 4096 || bits != 8 || guess != 1 || (packing != 8 && packing != 32946) || t.places.len != need || t.sizes.len != need) return error(.Invalid, "a TIFF file of an unknown sort: " + url);
+    return t;
+}
+// Pixels from (x, y), counted from the north-west; the rows of the result go from the south to the north
+int[]! read_pixels(build.Work w, Tiff t, int x, int y, int across, int down) {
+    int[] out = make(int[], across * down);
+    int columns = (t.across + t.side - 1) / t.side;
+    for (int ty : y / t.side..(y + down - 1) / t.side + 1) for (int tx : x / t.side..(x + across - 1) / t.side + 1) {
+        int n = ty * columns + tx;
+        if (int(t.sizes[n]) == 0) continue;
+        binary part = try w.ask(t.url, "", {"Range": format("bytes={}-{}", t.places[n], int(t.places[n]) + int(t.sizes[n]) - 1)}, true);
+        if (part.len != int(t.sizes[n])) return error(.Failed, "the server sent another part of " + t.url);
+        binary all = try compress.zlib_decompress(part);
+        if (all.len != t.side * t.side) return error(.Invalid, "a damaged tile in " + t.url);
+        for (int py = imax(y, ty * t.side); py < imin(y + down, (ty + 1) * t.side); py++) {
+            int from = (py - ty * t.side) * t.side - tx * t.side;
+            int to = (y + down - 1 - py) * across - x;
+            for (int px = imax(x, tx * t.side); px < imin(x + across, (tx + 1) * t.side); px++) out[to + px] = int(all[from + px]);
+        }
+    }
+    return out;
+}
+
+// What the satellites saw, and over it what people drew on OpenStreetMap. In a wood that somebody drew, it
+// shows the larger clearings
+class WorldCover {
+    map[string]Tiff files;                                  // null: all sea
+    string id() { return "worldcover"; }
+    string version() { return "1"; }
+
+    int[]! seen(build.Work w) {
+        int row = w.chunk.key.row;
+        int col = w.chunk.key.col;
+        int lat = int(floor(row / 30.0)) * 3;
+        int lon = int(floor(col / 30.0)) * 3;
+        string name = format("{}{:02}{}{:03}", lat < 0 ? "S" : "N", lat < 0 ? -lat : lat, lon < 0 ? "W" : "E", lon < 0 ? -lon : lon);
+        if (!files.has(name)) {
+            string url = format("https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{}_Map.tif", name);
+            binary head = w.ask(url, "", {"Range": "bytes=0-65535"}) catch (e) {
+                if (e.kind != .NotFound) return e;
+                files[name] = null;                         // there is no land in it
+                return _wet();
+            };
+            files[name] = try read_tiff(url, head);
+        }
+        Tiff t = files[name];
+        if (t == null) return _wet();
+        int[] got = try read_pixels(w, t, (col - lon * 10) * CELLS, (lat * 10 + 29 - row) * CELLS, CELLS, CELLS);
+        return [cover_of(v) for v in got];
+    }
+    int[] _wet() {
+        int[] all = make(int[], CELLS * CELLS);
+        for (int i = 0; i < all.len; i++) all[i] = 8;
+        return all;
+    }
+    void! build(build.Work w) {
+        if (!w.wants("cover")) return;
+        int[] kinds = trace.calm(try seen(w), CELLS, CELLS, 12);
+        region.Things t = region.things_of("areas", ["curve"], ["species"]);
+        int most = common(kinds, COVER.len);
+        t.add(COVER[most], 0, [[0, 0, region.FULL, 0, region.FULL, region.FULL, 0, region.FULL]], {"curve": 0});
+        trace.trace(t, kinds, CELLS, CELLS, COVER, most);
+
+        region.Origin[] from = [w.origin("© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "https://esa-worldcover.org")];
+        region.Things drawn = (try w.osm()).cover;
+        if (drawn.count > 0) {
+            from.push(w.osm_origin());
+            for (int i : 0..drawn.count) copy(t, drawn, i);
+            region.Grid woods = region.painted(drawn, CELLS, CELLS);
+            int[] clear = make(int[], kinds.len);
+            for (int i = 0; i < clear.len; i++) {
+                bool wood = woods.values[i] >= 0 && woods.kinds[int(woods.values[i])] like "*forest";
+                if (wood && kinds[i] != 1 && kinds[i] != 2) clear[i] = kinds[i];
+            }
+            trace.trace(t, trace.calm(clear, CELLS, CELLS, 40), CELLS, CELLS, COVER, 0);
+        }
+        try w.chunk.put_things("cover", t, from, w.by);
+    }
+}
+int common(int[] kinds, int count) {
+    int[] votes = make(int[], count);
+    for (int k : kinds) votes[k]++;
+    int best = 0;
+    for (int k : 0..count) if (votes[k] > votes[best]) best = k;
+    return best;
+}
+void copy(region.Things to, region.Things from, int i) {
+    to.add(from.kind(i), from.ids[i], from.all_parts(i), {"curve": 0}, {"species": from.text(i, "species")});
+}
+
+test "a small TIFF" {
+    // 4 x 4 pixels in tiles of 2, as the satellites' files have them
+    binary[] parts = [];
+    for (int n : 0..4) parts.push(try compress.zlib_compress(binary([u8(n * 4), u8(n * 4 + 1), u8(n * 4 + 2), u8(n * 4 + 3)])));
+    binary data = binary("");
+    u32[] places = [];
+    u32[] sizes = [];
+    int start = 8 + 2 + 8 * 12 + 4 + 32;
+    for (binary p : parts) { places.push(u32(start + data.len)); sizes.push(u32(p.len)); data = data + p; }
+    binary head = binary([u16(0x4949), u16(42)]) + binary([u32(8)]) + binary([u16(8)]);
+    for (int[] tag : [[256, 4], [257, 4], [258, 8], [259, 8], [322, 2], [323, 2], [324, 110], [325, 126]]) {
+        head = head + binary([u16(tag[0]), u16(4)]) + binary([u32(tag[0] == 324 || tag[0] == 325 ? 4 : 1), u32(tag[1])]);
+    }
+    head = head + binary([u32(0)]) + binary(places) + binary(sizes) + data;
+    Tiff t = try read_tiff("x", head);
+    assert(t.across == 4 && t.side == 2 && int(t.places[0]) == start);
+    build.Work w = build.work(null, void(string s) => {});
+    for (int n : 0..4) w.kept.push(build.Asked{format("xbytes={}-{}", t.places[n], int(t.places[n]) + int(t.sizes[n]) - 1), parts[n]});
+    int[] got = try read_pixels(w, t, 1, 0, 2, 3);
+    assert(format("{}", got) == "[9, 12, 3, 6, 1, 4]");
+}
