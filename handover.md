@@ -333,7 +333,7 @@ Assets can also be in a zip file (`loki/pack.odin`, `vm_set_app_pack`). `vm_path
 
 ## Networking & Messaging (`loki:net`, `loki:http`, `loki:nats`, `loki:redis`, `loki:mqtt`)
 
-`loki_net.register(vm)` adds `loki:net` (package `loki_net`, `loki/net/`, on `core:net` + `core:crypto/tls` + `core:crypto/cert_store`, no SDL, zero extra DLLs) along with four pure-Loki protocol clients layered directly on `net.Connection` (`io.BinaryIO`):
+`loki_net.register(vm)` adds `loki:net` (package `loki_net`, `loki/net/`, on `core:net` + `tls13`, a mended copy of `core:crypto/tls`, + `core:crypto/cert_store`, no SDL, zero extra DLLs) along with four pure-Loki protocol clients layered directly on `net.Connection` (`io.BinaryIO`):
 - **`loki:net`** (`net.odin`): `net.connect` (TCP), `net.connect_tls(host, port, insecure = false)` (TLS 1.3 with OS root certificate verification), and `net.listen`. Both TCP and TLS `Connection`s share the same `io.BinaryIO` interface.
 - **`loki:http`** (`http.odin`): HTTP/1.1 + HTTPS client (`get`, `post`, `post_json`, `put`, `del`, `request` with chunked decoding & redirect following) plus RFC 6455 WebSocket (`ws://` / `wss://`) client (`ws_connect`, masked frames, auto-pong, fragmentation).
 - **`loki:nats`** (`nats.odin`): NATS pub/sub, queue groups, `PING`/`PONG` keepalive, and `_INBOX.*` `request()` over TCP or TLS.

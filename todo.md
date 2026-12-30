@@ -192,7 +192,8 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Network
 
-- [ ] `https` fails with some servers that others can reach: `TLS handshake failed (Illegal_Parameter)`, for example `a.tile.opentopomap.org`. The fault is in Odin's `core:crypto/tls` (`tls_client.odin`, where it reads the encrypted extensions): it refuses `supported_groups`, which RFC 8446 (4.2.7) lets a server send there, and OpenSSL does when it likes another group better than the one we took. The mending is one `case .Supported_Groups:` that does nothing. Report it to Odin, or keep a copy of the package here. `nginx.org` fails too, with `Unexpected_Message`, not looked into.
+- [ ] TLS 1.2, for servers that have nothing newer, such as `api.inaturalist.org` and `nginx.org`: Odin's `core:crypto/tls` only speaks 1.3. Better to wait for Odin, or use the TLS of the system, than to write it here.
+- [ ] `loki/net/tls13` is a copy of `core:crypto/tls` with two small changes (see its README). Report them to Odin, and delete the copy when they are in.
 - [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
 
 ## VM and platforms
