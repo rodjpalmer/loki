@@ -40,6 +40,29 @@ float length(Place[] way) {
     for (int i = 1; i < way.len; i++) sum += distance(way[i - 1], way[i]);
     return sum;
 }
+// So many metres to the east and south, for distances up to some hundred kilometres
+Place moved(Place p, float east, float south) {
+    float lat = p.lat - south / RADIUS * 180 / PI;
+    return Place{lat, wrap(p.lon + east / (RADIUS * cos(p.lat * PI / 180)) * 180 / PI, -180, 180)};
+}
+// `count` places along a way, from its first to its last with the same distance between all of them
+Place[] evenly(Place[] way, int count) {
+    if (way.len < 2 || count < 2) return [p for p in way];
+    float step = length(way) / (count - 1);
+    Place[] out = [way[0]];
+    float done = 0;                     // up to way[i - 1]
+    for (int i = 1; i < way.len; i++) {
+        float part = distance(way[i - 1], way[i]);
+        while (out.len < count - 1 && part > 0 && out.len * step <= done + part) {
+            float t = (out.len * step - done) / part;
+            float side = wrap(way[i].lon - way[i - 1].lon + 180, 0, 360) - 180;
+            out.push(Place{lerp(way[i - 1].lat, way[i].lat, t), wrap(way[i - 1].lon + side * t, -180, 180)});
+        }
+        done += part;
+    }
+    while (out.len < count) out.push(way[way.len - 1]);
+    return out;
+}
 // How many metres a pixel of a web map is at this latitude, where the world is 256 * 2^zoom pixels wide
 float metres_per_pixel(float lat, float zoom) { return TAU * 6378137 * cos(lat * PI / 180) / (256 * pow(2, zoom)); }
 
@@ -76,6 +99,14 @@ test "tiles" {
     Tile t = tile_at(Place{52.52, 13.405}, 12);
     assert(t.x == 2200 && t.y == 1343, format("{}", t));
     assert(tile_at(Place{-90, 180}, 2) == Tile{2, 0, 3} && tile_at(Place{1, -1}, 0) == Tile{0, 0, 0});
+}
+
+test "along a way" {
+    Place a = Place{47, 11};
+    Place b = moved(a, 3000, -4000);
+    assert(abs(distance(a, b) - 5000) < 5 && b.lat > a.lat && b.lon > a.lon);
+    Place[] all = evenly([a, b, a], 5);
+    assert(all.len == 5 && all[4] == a && abs(distance(all[2], b)) < 1 && abs(distance(all[0], all[1]) - 2500) < 5);
 }
 
 test "distances" {

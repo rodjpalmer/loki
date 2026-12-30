@@ -7,12 +7,13 @@
 ```c
 import "std:geo";
 import "std:slippy";
+import "std:tiles";
 
 slippy.View world;
 
 void! init() {
     try window_open("Berlin", 900, 600);
-    world = slippy.view(slippy.streets(), "my-program/1.0 (me@example.com)");
+    world = slippy.view(tiles.streets(), "my-program/1.0 (me@example.com)");
     world.go(geo.Place{52.52, 13.405}, 12);
 }
 
@@ -52,12 +53,32 @@ world.look_at(walk.places());
 print(walk.name, geo.written_length(geo.length(walk.tracks[0].way)));
 ```
 
-## Another Map
+## How High It Is
 
-`slippy.outdoors()` has hills and contour lines, and `slippy.from_space()` is what satellites saw. Any server with tiles of 256 pixels works:
+[`std:terrain`](../API/media/maps.md#stdterrain) knows the height of the ground everywhere. It needs no window, so it works in a tool too:
 
 ```c
-slippy.Source mine = slippy.Source{.id = "mine", .name = "Mine", .url = "https://tiles.example.com/{z}/{x}/{y}.png", .credit = "© somebody", .most = 18};
+terrain.Terrain land = terrain.open("my-program/1.0 (me@example.com)");
+print(try land.height(geo.Place{47.4211, 10.9853}));                        // 2936: the Zugspitze
+terrain.Climb c = terrain.climb(try land.profile(walk.tracks[0].way));
+print(format("{:.0f} m up, {:.0f} m down", c.up, c.down));
+```
+
+`grid` gives a piece of the real world for a game, in metres from its middle:
+
+```c
+terrain.Grid g = try land.grid(geo.Place{47.42, 10.98}, 8000, 257);         // 8 by 8 km
+float under = g.at(player.x, player.z);
+```
+
+These wait for the network the first time. In a program with a window, call `land.ready(places)` each frame until it is true, as `apps/atlas` does.
+
+## Another Map
+
+`tiles.outdoors()` has hills and contour lines, and `tiles.from_space()` is what satellites saw. Any server with tiles of 256 pixels works:
+
+```c
+tiles.Source mine = tiles.Source{.id = "mine", .name = "Mine", .url = "https://tiles.example.com/{z}/{x}/{y}.png", .credit = "© somebody", .most = 18};
 world.set_source(mine);
 ```
 

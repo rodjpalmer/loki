@@ -1096,7 +1096,7 @@ class Compiler {
         // Field assignment: v.X = expr / v.X += expr / v.X++
         if (t.kind == .Word && r.peek(1).text == "." && r.peek(2).kind == .Word &&
             (r.peek(3).text == "=" || r.peek(3).text == "+=" || r.peek(3).text == "-=" ||
-             r.peek(3).text == "*=" || r.peek(3).text == "/=" || r.peek(3).text == "++" || r.peek(3).text == "--")) {
+                r.peek(3).text == "*=" || r.peek(3).text == "/=" || r.peek(3).text == "++" || r.peek(3).text == "--")) {
             string vname = r.next().text;
             r.next();
             string fname = r.next().text;
@@ -1198,7 +1198,7 @@ class Compiler {
         // Simple variable assignment: x = expr / x += expr / x++
         if (t.kind == .Word &&
             (r.peek(1).text == "=" || r.peek(1).text == "+=" || r.peek(1).text == "-=" ||
-             r.peek(1).text == "*=" || r.peek(1).text == "/=" || r.peek(1).text == "++" || r.peek(1).text == "--")) {
+                r.peek(1).text == "*=" || r.peek(1).text == "/=" || r.peek(1).text == "++" || r.peek(1).text == "--")) {
             string vname = r.next().text;
             string op = r.next().text;
             if (!locals.has(vname) && !globals.has(vname)) {

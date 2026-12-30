@@ -1,6 +1,6 @@
-# API — `std:geo` and `std:slippy`
+# API — `std:geo`, `std:tiles`, `std:terrain`, `std:slippy`
 
-Places on the earth, and a map of the world to drag and zoom, made of the tiles of a web map. Source of truth: [`std/geo.loki`](../../../std/geo.loki) and [`std/slippy.loki`](../../../std/slippy.loki).
+Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Only the last needs a window. Source of truth: [`std/geo.loki`](../../../std/geo.loki), [`std/tiles.loki`](../../../std/tiles.loki), [`std/terrain.loki`](../../../std/terrain.loki) and [`std/slippy.loki`](../../../std/slippy.loki).
 
 How to use it: [HOWTO — maps of the world](../../HOWTO/world-maps.md). A whole program: [`apps/atlas`](../../../apps/atlas/atlas.loki).
 
@@ -13,9 +13,52 @@ Needs no window. `Place{float lat, lon}` is in degrees, with north and east coun
 | `Spot spot(Place p)`, `Place place(Spot s)` | there and back. The map ends at 85.05° north and south |
 | `Tile tile_at(Place p, int z)` | |
 | `float distance(Place a, Place b)`, `float length(Place[] way)` | in metres |
+| `Place moved(Place p, float east, float south)` | so many metres away, up to some hundred kilometres |
+| `Place[] evenly(Place[] way, int count)` | places along a way with the same distance between all of them |
 | `float metres_per_pixel(float lat, float zoom)` | |
 | `string written(Place p, int digits = 4)` | `"52.5200° N, 13.4050° E"` |
 | `string written_length(float metres)` | `"350 m"`, `"2.4 km"` |
+
+## `std:tiles`
+
+Fetches squares of a map and keeps them. Needs a network, but no window.
+
+| Signature | Notes |
+|---|---|
+| `Source streets()`, `outdoors()`, `from_space()` | OpenStreetMap; CyclOSM, with hills and contour lines; Blue Marble of NASA |
+| `Source heights()` | the height of the ground, packed into colours for `std:terrain` |
+| `Source{string id, name, url, credit, int least, most, bool dark, regions, lasting, int at_once}` | any other: `url` has `{z}`, `{x}` and `{y}`, `id` names the folder of its tiles, `regions` allows whole regions, `lasting` keeps tiles for good, `at_once` is how many connections (2) |
+| `Store store(Source source, string agent)` | `agent` names your program and a way to reach you, as those who run the servers ask |
+
+| `Store` | Notes |
+|---|---|
+| `Tile[] covering(Place north_west, Place south_east, int z)` | all tiles of a region |
+| `void! fetch(Tile[] all, void(int, int) said = null)` | waits until all are here; `said` hears how many are, of how many. `.Denied` for more than one tile if the source doesn't allow regions, as OpenStreetMap doesn't. 4096 at most |
+| `binary! read(Tile t)`, `string find(Tile t)` | the file; its name in `app.state`, or `""` |
+| `void tick()`, `string want(Tile t)` | for programs with a window: `tick` once a frame, then `want` gives the name, or `""` and asks for the tile |
+| `string problem` | why the last one failed, or `""` |
+| `void forget(Tile t)`, `void close()` | for a damaged one; ends the threads |
+
+Tiles are kept in [`app.state`](../sys/app.md), under `tiles/`: lasting ones for good, others for one to two months. [`texture.decode`](texture.md) reads their pixels.
+
+## `std:terrain`
+
+How high the ground is, anywhere. Needs a network the first time, but no window.
+
+| Signature | Notes |
+|---|---|
+| `Terrain open(string agent, int zoom = 12)` | 12 has a height every 38 m at the equator, and each level more halves that. 15 is the most, and more than 14 rarely shows more |
+| `Climb climb(float[] heights, float least = 5)` | `float up, down, low, high`. Changes of less than `least` metres don't count |
+
+| `Terrain` | Notes |
+|---|---|
+| `float! height(Place p)` | metres above the sea, or below |
+| `float[]! profile(Place[] way, int count = 200)` | along a way, evenly |
+| `Grid! grid(Place middle, float metres, int across, void(int, int) said = null)` | a square for a game: `f32[] heights` in rows from the north, `int across`, `float step`, `low`, `high`, and `float at(float x, float z)` in metres from the middle, x to the east and z to the south |
+| `bool ready(Place[] all)` | for programs with a window: true when `height` at all of them won't wait. If not, they are asked for |
+| `void close()` | |
+
+The data is 5 to 30 m fine on land, by region, so sharp peaks are some metres low, and it is much coarser under the sea. Show `tiles.heights().credit` with it.
 
 ## `std:slippy`
 
@@ -23,23 +66,22 @@ Needs SDL3 and a network.
 
 | Signature | Notes |
 |---|---|
-| `Source streets()`, `outdoors()`, `from_space()` | OpenStreetMap; CyclOSM, with hills and contour lines; Blue Marble of NASA |
-| `Source{string id, name, url, credit, int least, most, bool dark}` | any other: `url` has `{z}`, `{x}` and `{y}`, `id` names the folder of its tiles |
-| `View view(Source source, string agent)` | `agent` names your program and a way to reach you, as those who run the servers ask |
+| `View view(tiles.Source source, string agent)` | `agent` as in `std:tiles` |
 
 | `View` | Notes |
 |---|---|
 | `void go(Place p, float zoom)`, `void look_at(Place[] places)` | there at once; all of these, as large as fits |
 | `void zoom_by(float steps)`, `void move(float dx, float dy)` | softly; by pixels |
 | `Place middle()`, `float zoom` | what it shows. Zoom 0 is the world in 256 pixels, and each step doubles it |
-| `void set_source(Source s)` | another map of the same place |
+| `void set_source(tiles.Source s)` | another map of the same place |
 | `Pin[] pins` | `Pin{Place at, string name, int color}`; the name shows under the mouse |
 | `Track[] tracks` | `Track{Place[] way, int color, float width}`, in pixels. To change its `way`, put in a new `Track` |
 | `bool can_zoom`, `can_pan` | |
 | `Place mouse`, `bool inside` | where the mouse is, and whether it is on the map |
 | `bool clicked`, `Pin hovered`, `clicked_pin` | since the last frame. A pin is null if there is none |
 | `Place to_place(float px, float py)`, `vector.Point to_pixel(Place p)` | from the top left of the map |
-| `int tiles.waiting`, `string tiles.problem` | tiles that are still missing; why the last one failed, or `""` |
+| `int pictures.waiting`, `string pictures.store.problem` | tiles that are still missing; why the last one failed, or `""` |
+| `string also` | credit for other data that you show on it |
 | `void close()` | ends its two threads |
 
 In a window call `feed(Event e)` for each event and `show(x, y, w, h, dt, covered = false)` once a frame; `covered` says that something else has the mouse, such as `ctx.wants_mouse`. Between the widgets of [`loki:ui`](ui.md) call `ui.Rect widget(ctx, dt, height = 300)` instead of both. `input(px, py, over_it, pressed, turned, dt, w, h)` is one frame of the mouse without a window, for tests.
@@ -48,6 +90,6 @@ In a window call `feed(Event e)` for each event and `show(x, y, w, h, dt, covere
 |---|---|
 | `Gpx! read_gpx(string text, int color = 0xd6336c)` | a file of a walk or ride: `string name`, `Track[] tracks`, `Pin[] pins`, `Place[] places()` |
 
-Tiles are kept in [`app.state`](../sys/app.md), under `tiles/`, for one to two months, and work without a network after that first time. Two threads fetch them, the middle of the map first; until one is there, a part of a coarser one fills its place. The credit and a scale are always drawn: the maps are free on the condition that the credit is seen. Don't fetch regions in advance, which OpenStreetMap forbids.
+What was seen works without a network later. Two threads fetch the tiles, the middle of the map first; until one is there, a part of a coarser one fills its place. The credit and a scale are always drawn: the maps are free on the condition that the credit is seen.
 
 A [bundle](../runtime/fenrir.md) has to ask for the hosts in its `meta.toml`, for example `net = ["tile.openstreetmap.org:443"]`.

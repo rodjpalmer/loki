@@ -2,148 +2,64 @@
 //
 //     import "std:slippy";
 //     import "std:geo";
-//     slippy.View map_view = slippy.view(slippy.streets(), "my-program/1.0 (me@example.com)");
+//     import "std:tiles";
+//     slippy.View map_view = slippy.view(tiles.streets(), "my-program/1.0 (me@example.com)");
 //     map_view.go(geo.Place{52.52, 13.405}, 12);
 //     ...
 //     while (poll_event(e)) map_view.feed(e);              // for the wheel
 //     map_view.show(0, 0, window_width(), window_height(), dt);
 //
-// Those who run such servers want to know who asks: name your program and a way to reach you. The tiles that
-// were seen are kept in app.state for about two months, so they work without a network, and at most two are
-// fetched at a time. Never fetch a region in advance: OpenStreetMap forbids that.
+// Where the tiles come from, and what those who run the servers ask of you: std:tiles.
 //
 // A bundle has to ask for the hosts in its meta.toml: net = ["tile.openstreetmap.org:443"]
 
 import "loki:app";
-import "loki:http";
 import "loki:texture";
-import "loki:time";
 import "loki:ui";
 import "loki:vector";
 import "sdl:textures";
 import "std:font";
 import "std:geo";
+import "std:tiles";
 
-// --- Where the tiles come from --------------------------------------------------------------
-
-struct Source {
-    string id;                  // names the folder that keeps its tiles
-    string name;
-    string url;                 // with {z}, {x} and {y}
-    string credit;              // shown on the map, as they all ask for
-    int least, most;            // zoom levels that it has
-    bool dark;                  // for the colour of what is written on it
-}
-Source streets() {
-    return Source{.id = "osm", .name = "Streets", .url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png", .credit = "© OpenStreetMap contributors", .most = 19};
-}
-// For riding and walking, with hills and contour lines
-Source outdoors() {
-    return Source{.id = "cyclosm", .name = "Outdoors", .url = "https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
-                  .credit = "CyclOSM | © OpenStreetMap contributors", .most = 19};
-}
-Source from_space() {
-    return Source{.id = "bluemarble", .name = "From space", .credit = "NASA EOSDIS GIBS, Blue Marble", .most = 8, .dark = true,
-                  .url = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"};
-}
-
-string url_of(Source s, geo.Tile t) {
-    return s.url |> _put("{z}", string(t.z)) |> _put("{x}", string(t.x)) |> _put("{y}", string(t.y));
-}
-string _put(string s, string what, string by) {
-    int at = str_find(s, what);
-    return at < 0 ? s : s[:at] + by + s[at + what.len:];
-}
-
-float _now() { return (time.now() catch return 0.0).unix(); }
-
-// --- Fetching, in threads of their own ------------------------------------------------------
-
-class Job { string key, url, file; }
-class Done { string key, problem; }
-
-void _fetcher(MessageQueue q, Any state) {
-    string agent = string(state);
-    while (true) {
-        Any m = q.recv();
-        if (m == null) return;
-        Job j = Job(m);
-        string problem = "";
-        _fetch(j, agent) catch (e) { problem = e.message; };
-        q.send(Done{.key = j.key, .problem = problem});
-    }
-}
-void! _fetch(Job j, string agent) {
-    http.Response r = try http.get(j.url, {"User-Agent": agent}, 20000);
-    if (r.status != 200) return error(.Failed, format("the server says {} {}", r.status, r.reason));
-    try app.state.write(j.file, r.body);
-}
+// --- Their pictures -------------------------------------------------------------------------
 
 class Kept { Texture texture; int used; }
 
-class Tiles {
-    Source source;
-    string agent;
+class Pictures {
+    tiles.Store store;
     map[string]Kept kept;       // on the graphics card
-    map[string]float busy;      // being fetched, or failed: not before this time again
-    MessageQueue[] workers;
-    bool[] free;
     int frame, loaded;
-    string problem;             // of the last one that failed, "" when one worked
     int waiting;                // how many are missing on the map now
-
-    string key(geo.Tile t) { return format("{}/{}/{}/{}", source.id, t.z, t.x, t.y); }
-    // The folder changes every month, so that nothing gets too old
-    string file(string key, int month) { return format("tiles/{}/{}.{}", month, key, source.url like "*.jp*g" ? "jpg" : "png"); }
-    int month() { return int(_now() / 86400 / 30); }
 
     void begin_frame() {
         frame++; loaded = 0; waiting = 0;
-        for (int i, MessageQueue q : workers) {
-            Any m = q.try_recv();
-            if (m == null) continue;
-            free[i] = true;
-            Done d = Done(m);
-            problem = d.problem;
-            if (d.problem == "") busy.remove(d.key);
-            else busy[d.key] = _now() + 15;
-        }
+        store.tick();
         if (kept.len > 500) for (string k : kept.keys()) if (kept[k].used < frame - 60) { free_texture(kept[k].texture); kept.remove(k); }
     }
     // The picture of a tile if it is here already
     Texture get(geo.Tile t) {
-        string k = key(t);
+        string k = store.key(t);
         if (!kept.has(k)) return null;
         kept[k].used = frame;
         return kept[k].texture;
     }
     // Gets it from the disk, or asks for it. Call it for what is on the map, the most important first
     void want(geo.Tile t) {
-        string k = key(t);
+        string k = store.key(t);
         if (kept.has(k)) return;
         waiting++;
-        if (busy.has(k) && busy[k] > _now()) return;
         if (loaded >= 6) return;                // enough for this frame
-        int now = month();
-        for (int m : [now, now - 1]) {
-            if (!app.state.exists(file(k, m))) continue;
-            loaded++;
-            Texture got = load_texture(app.state.path(file(k, m))) catch null;
-            if (got == null) { app.state.remove(file(k, m)) catch (e) {}; continue; }
-            repeat_texture(got, false);
-            kept[k] = Kept{.texture = got, .used = frame};
-            return;
-        }
-        for (int i, bool idle : free) {
-            if (!idle) continue;
-            free[i] = false;
-            busy[k] = _now() + 60;
-            workers[i].send(Job{.key = k, .url = url_of(source, t), .file = file(k, now)});
-            return;
-        }
+        string name = store.want(t);
+        if (name == "") return;
+        loaded++;
+        Texture got = load_texture(app.state.path(name)) catch null;
+        if (got == null) { store.forget(t); return; }
+        repeat_texture(got, false);
+        kept[k] = Kept{.texture = got, .used = frame};
     }
     void close() {
-        for (MessageQueue q : workers) q.close();
+        store.close();
         for (string k, Kept x : kept) free_texture(x.texture);
         kept.clear();
     }
@@ -166,10 +82,11 @@ class Track {
 // --- The map --------------------------------------------------------------------------------
 
 class View {
-    Tiles tiles;
+    Pictures pictures;
     float x, y;                 // what is in the middle: a geo.Spot
     float zoom;                 // the world is 256 * 2^zoom pixels wide
     bool can_zoom, can_pan;
+    string also;                // credit for other data that you show on it
     Pin[] pins;
     Track[] tracks;
 
@@ -220,10 +137,10 @@ class View {
         float room_y = (high > 0 ? high : 600) * 0.85 / 256;
         go(geo.place(geo.Spot{(a.x + b.x) / 2, (a.y + b.y) / 2}), min(min(log2(room_x / max(b.x - a.x, 0.0000001)), log2(room_y / max(b.y - a.y, 0.0000001))), 16));
     }
-    void set_source(Source s) { tiles.source = s; tiles.problem = ""; goal = clamp(goal, _least(), most()); }
-    float most() { return tiles.source.most + 1; }
+    void set_source(tiles.Source s) { pictures.store.source = s; pictures.store.problem = ""; goal = clamp(goal, _least(), most()); }
+    float most() { return pictures.store.source.most + 1; }
     // Not smaller than the window is high
-    float _least() { return max(tiles.source.least, high > 0 ? log2(high / 256) : 1.0); }
+    float _least() { return max(pictures.store.source.least, high > 0 ? log2(high / 256) : 1.0); }
     void _stay() {
         x = wrap(x, 0, 1);
         float half = high / 2 / size();
@@ -301,7 +218,7 @@ class View {
     // The tiles that are to be seen, those in the middle first, and where each goes: x may be past the ends of
     // the world, which begins again there
     geo.Tile[] visible() {
-        int z = imin(imax(int(round(zoom)), tiles.source.least), tiles.source.most);
+        int z = imin(imax(int(round(zoom)), pictures.store.source.least), pictures.store.source.most);
         float each = size() / float(1 << z);
         int x1 = int(floor((x * size() - wide / 2) / each));
         int x2 = int(floor((x * size() + wide / 2) / each));
@@ -316,8 +233,8 @@ class View {
     }
 
     void draw(float left, float top) {
-        tiles.begin_frame();
-        set_color(tiles.source.dark ? 10 : 214, tiles.source.dark ? 14 : 218, tiles.source.dark ? 30 : 222, 255);
+        pictures.begin_frame();
+        set_color(pictures.store.source.dark ? 10 : 214, pictures.store.source.dark ? 14 : 218, pictures.store.source.dark ? 30 : 222, 255);
         fill_rect(left, top, wide, high);
         float ox = left + wide / 2 - x * size();
         float oy = top + high / 2 - y * size();
@@ -326,7 +243,7 @@ class View {
         for (geo.Tile t : all) {
             int n = 1 << t.z;
             geo.Tile real = geo.Tile{t.z, ((t.x % n) + n) % n, t.y};
-            if (t.z >= tiles.source.least + 3 && tiles.get(real) == null) tiles.want(geo.Tile{t.z - 3, real.x >> 3, real.y >> 3});
+            if (t.z >= pictures.store.source.least + 3 && pictures.get(real) == null) pictures.want(geo.Tile{t.z - 3, real.x >> 3, real.y >> 3});
         }
         for (geo.Tile t : all) {
             int n = 1 << t.z;
@@ -337,10 +254,10 @@ class View {
             float x2 = floor(ox + (t.x + 1) * each);
             float y2 = floor(oy + (t.y + 1) * each);
             geo.Tile real = geo.Tile{t.z, ((t.x % n) + n) % n, t.y};
-            tiles.want(real);
+            pictures.want(real);
             // Until it is here, a part of a larger one
             for (int up = 0; up <= t.z && up < 8; up++) {
-                Texture got = tiles.get(geo.Tile{real.z - up, real.x >> up, real.y >> up});
+                Texture got = pictures.get(geo.Tile{real.z - up, real.x >> up, real.y >> up});
                 if (got == null) continue;
                 int parts = 1 << up;
                 float part = 256.0 / parts;
@@ -434,7 +351,7 @@ class View {
         fill_rect(left + 16, bottom - 16, 2, 6);
         fill_rect(left + 14 + w, bottom - 16, 2, 6);
         face.draw(geo.written_length(long), left + 16, bottom - 32, 0x282c34);
-        string credit = tiles.source.credit;
+        string credit = pictures.store.source.credit + (also == "" ? "" : " | " + also);
         w = face.width(credit) + 12;
         set_color(255, 255, 255, 190);
         fill_rect(left + wide - w, bottom - 21, w, 21);
@@ -480,7 +397,7 @@ class View {
 
     // Ends the threads and gives the textures back
     void close() {
-        tiles.close();
+        pictures.close();
         for (int color, Texture t : heads) free_texture(t);
         heads.clear();
         if (over_texture != null) free_texture(over_texture);
@@ -490,22 +407,11 @@ class View {
 }
 
 // `agent`: the name of your program and an address or mail for the people who run the server
-View view(Source source, string agent) {
-    Tiles t = Tiles{.source = source, .agent = agent, .kept = {}, .busy = {}, .workers = [], .free = []};
-    for (int i : 0..2) { t.workers.push(spawn(_fetcher, agent)); t.free.push(true); }
-    // Months that nobody looks at any more
-    int now = t.month();
-    for (string old : app.state.list("tiles/*") catch []) {
-        int m = parse_int(old |> _put("tiles/", "") |> _put("/", "")) catch now;
-        if (m < now - 1) _remove(old);
-    }
-    View v = View{.tiles = t, .can_zoom = true, .can_pan = true, .pins = [], .tracks = [], .heads = {}, .since_click = 10, .face = font.face(15, font.sans())};
+View view(tiles.Source source, string agent) {
+    View v = View{.pictures = Pictures{.store = tiles.store(source, agent), .kept = {}}, .can_zoom = true, .can_pan = true, .also = "", .pins = [], .tracks = [], .heads = {},
+                  .since_click = 10, .face = font.face(15, font.sans())};
     v.go(geo.Place{30, 10}, 2);
     return v;
-}
-void _remove(string folder) {
-    for (string name : app.state.list(folder + "*") catch []) if (name like "*/") _remove(name); else app.state.remove(name) catch (e) {};
-    app.state.remove(folder) catch (e) {};
 }
 
 // --- GPX, the files of walks and rides that phones and watches write ------------------------
@@ -559,8 +465,4 @@ Gpx! read_gpx(string text, int color = 0xd6336c) {
     }
     if (g.tracks.len == 0 && g.pins.len == 0) return error(.Invalid, "there is no way and no place in it");
     return g;
-}
-
-test "the url of a tile" {
-    assert(url_of(streets(), geo.Tile{3, 4, 2}) == "https://tile.openstreetmap.org/3/4/2.png");
 }

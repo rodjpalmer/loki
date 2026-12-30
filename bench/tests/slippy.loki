@@ -1,12 +1,13 @@
 // std:slippy: the mouse on a map, and GPX, without a network
 import "std:geo";
 import "std:slippy";
+import "std:tiles";
 import "loki:vector";
 
 bool near(float a, float b, float off = 0.001) { return abs(a - b) < off; }
 
 slippy.View test_map(float zoom = 5) {
-    slippy.View v = slippy.view(slippy.streets(), "loki-tests/1.0");
+    slippy.View v = slippy.view(tiles.streets(), "loki-tests/1.0");
     at(v, 0, 0);
     v.go(geo.Place{50, 10}, zoom);
     return v;

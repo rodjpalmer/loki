@@ -1,0 +1,155 @@
+// std:terrain - how high the ground is, anywhere on Earth. It needs no window.
+//
+//     import "std:terrain";
+//     terrain.Terrain land = terrain.open("my-program/1.0 (me@example.com)");
+//     print(try land.height(geo.Place{47.4211, 10.9853}));             // 2900 or so
+//     terrain.Climb c = terrain.climb(try land.profile(walk.way));     // c.up, c.down, c.high, c.low
+//     terrain.Grid g = try land.grid(geo.Place{47.42, 10.98}, 8000, 257);   // 8 by 8 km, for a game
+//     land.close();
+//
+// The data is as fine as 5 to 30 m on land, by region, and much coarser under the sea. A zoom of 12 is a height
+// every 38 m at the equator, and each level more halves that; more than 14 rarely shows more.
+// Show the credit: tiles.heights().credit.
+
+import "loki:app";
+import "loki:texture";
+import "std:geo";
+import "std:tiles";
+
+struct Climb { float up, down, low, high; }
+
+// Heights in rows from north to south, with the same distance between all of them
+class Grid {
+    f32[] heights;
+    int across;                 // and down
+    float step;                 // metres between two
+    float low, high;
+    geo.Place middle;
+
+    // Metres from the middle: x to the east, z to the south, as in sdl:g3d. Past the edge it goes on level
+    float at(float x, float z) {
+        float gx = clamp(x / step + (across - 1) / 2.0, 0, across - 1);
+        float gz = clamp(z / step + (across - 1) / 2.0, 0, across - 1);
+        int ix = imin(int(gx), across - 2);
+        int iz = imin(int(gz), across - 2);
+        int i = iz * across + ix;
+        float north = lerp(float(heights[i]), float(heights[i + 1]), gx - ix);
+        float south = lerp(float(heights[i + across]), float(heights[i + across + 1]), gx - ix);
+        return lerp(north, south, gz - iz);
+    }
+}
+
+class Terrain {
+    tiles.Store store;
+    int zoom;
+    map[int]texture.Image kept;
+    int[] order;                // the oldest first
+    int last;
+    texture.Image last_image;
+
+    int _number(geo.Tile t) { return (t.x << 20) | t.y | (t.z << 40); }
+    texture.Image! _open(geo.Tile t) {
+        int n = _number(t);
+        if (n == last) return last_image;
+        if (!kept.has(n)) {
+            if (store.find(t) == "") try store.fetch([t]);
+            texture.Image got = texture.decode(try store.read(t)) catch (e) { store.forget(t); return e; };
+            if (got.w != 256 || got.h != 256) { store.forget(t); return error(.Invalid, "a tile of a wrong size"); }
+            if (order.len >= 64) { kept.remove(order[0]); order = order[1:]; }
+            kept[n] = got;
+            order.push(n);
+        }
+        last = n; last_image = kept[n];
+        return last_image;
+    }
+    float! _pixel(int x, int y) {
+        int all = 256 << zoom;
+        x = (x % all + all) % all;
+        y = imax(0, imin(y, all - 1));
+        int c = (try _open(geo.Tile{zoom, x >> 8, y >> 8})).color(x & 255, y & 255);
+        return c / 256.0 - 32768;
+    }
+
+    // Metres above the sea, or below. Waits for the network if it wasn't asked before
+    float! height(geo.Place p) {
+        geo.Spot s = geo.spot(p);
+        float px = s.x * (256 << zoom) - 0.5;
+        float py = s.y * (256 << zoom) - 0.5;
+        int x = int(floor(px));
+        int y = int(floor(py));
+        float north = lerp(try _pixel(x, y), try _pixel(x + 1, y), px - x);
+        float south = lerp(try _pixel(x, y + 1), try _pixel(x + 1, y + 1), px - x);
+        return lerp(north, south, py - y);
+    }
+
+    // The tiles that heights at these places need
+    geo.Tile[] _tiles(geo.Place[] all) {
+        map[int]bool seen = {};
+        geo.Tile[] need = [];
+        float half = 0.5 / (256 << zoom);
+        for (geo.Place p : all) {
+            geo.Spot s = geo.spot(p);
+            for (int corner : 0..4) {
+                geo.Tile t = geo.tile_at(geo.place(geo.Spot{s.x + (corner % 2 == 0 ? -half : half), clamp(s.y + (corner < 2 ? -half : half), 0, 1)}), zoom);
+                if (!seen.has(_number(t))) { seen[_number(t)] = true; need.push(t); }
+            }
+        }
+        return need;
+    }
+    // For programs with a window: true when height() at all of these won't wait. If not, they are asked for;
+    // call it again in later frames
+    bool ready(geo.Place[] all) {
+        store.tick();
+        bool here = true;
+        for (geo.Tile t : _tiles(all)) if (!kept.has(_number(t)) && store.want(t) == "") here = false;
+        return here;
+    }
+
+    // The heights along a way, with the same distance between all of them
+    float[]! profile(geo.Place[] way, int count = 200) {
+        geo.Place[] all = geo.evenly(way, count);
+        try store.fetch(_tiles(all));
+        float[] out = [];
+        for (geo.Place p : all) out.push(try height(p));
+        return out;
+    }
+
+    // A square of so many metres with `across` by `across` heights
+    Grid! grid(geo.Place middle, float metres, int across, void(int, int) said = null) {
+        if (across < 2 || across > 4097 || metres <= 0) return error(.Invalid, "a grid has 2 to 4097 heights across, and a size");
+        geo.Place nw = geo.moved(middle, -metres / 2, -metres / 2);
+        geo.Place se = geo.moved(middle, metres / 2, metres / 2);
+        float pixel = 1.0 / (256 << zoom);
+        geo.Spot a = geo.spot(nw);
+        geo.Spot b = geo.spot(se);
+        try store.fetch(store.covering(geo.place(geo.Spot{a.x - pixel, a.y - pixel}), geo.place(geo.Spot{b.x + pixel, b.y + pixel}), zoom), said);
+        Grid g = Grid{.heights = [], .across = across, .step = metres / (across - 1), .low = 1000000, .high = -1000000, .middle = middle};
+        for (int row : 0..across) for (int col : 0..across) {
+            float h = try height(geo.moved(middle, col * g.step - metres / 2, row * g.step - metres / 2));
+            g.heights.push(f32(h));
+            g.low = min(g.low, h); g.high = max(g.high, h);
+        }
+        return g;
+    }
+
+    void close() { store.close(); }
+}
+
+Terrain open(string agent, int zoom = 12) {
+    tiles.Source s = tiles.heights();
+    return Terrain{.store = tiles.store(s, agent), .zoom = imax(0, imin(zoom, s.most)), .kept = {}, .order = [], .last = -1};
+}
+
+// How far a way goes up and down. Less than `least` metres doesn't count: that is noise in the data, which
+// would add up to a mountain on a long way
+Climb climb(float[] heights, float least = 5) {
+    if (heights.len == 0) return Climb{};
+    Climb c = Climb{.low = heights[0], .high = heights[0]};
+    float from = heights[0];
+    for (float h : heights) {
+        c.low = min(c.low, h); c.high = max(c.high, h);
+        if (h - from >= least) { c.up += h - from; from = h; }
+        else if (from - h >= least) { c.down += from - h; from = h; }
+    }
+    return c;
+}
