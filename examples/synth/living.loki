@@ -12,6 +12,7 @@
 //   Esc          quit
 
 import "loki:audio";
+import "std:slices";
 
 Font letters = builtin_font();
 
@@ -25,51 +26,31 @@ string[] SKIES  = ["wind", "rain", "fire", "stream", "steam", "surf"];
 string[] VOICES = ["choir", "solo", "robot", "monster"];
 string[] VOWELS = ["Ah", "Eh", "Ee", "Oh", "Oo", "Mm"];
 
+Key[] MOTOR_KEYS = [.Num1, .Num2, .Num3, .Num4, .Num5, .Num6, .Num7];
+Key[] SKY_KEYS   = [.Q, .W, .E, .R, .T, .Y];
+Key[] VOICE_KEYS = [.A, .S, .D, .F];
+Key[] VOWEL_KEYS = [.Z, .X, .C, .V, .B, .N];
+
 Event ev = {};
 int    motor = -1;
 int    voice = -1;
 int    mouth = 0;
-bool[] sky = [false, false, false, false, false, false];
+bool[] sky = make(bool[], 6);
 float  gas = 0.2;           // where the throttle is
 float  strength = 0.6;
 int    everything;          // the bus
 
 audio.Instrument motor_of(int i) {
-    switch (i) {
-        case 0: return audio.motor_car();
-        case 1: return audio.motor_truck();
-        case 2: return audio.motor_bike();
-        case 3: return audio.motor_electric();
-        case 4: return audio.motor_jet();
-        case 5: return audio.motor_propeller();
-    }
-    return audio.motor_helicopter();
+    return [audio.motor_car(), audio.motor_truck(), audio.motor_bike(), audio.motor_electric(), audio.motor_jet(),
+            audio.motor_propeller(), audio.motor_helicopter()][i];
 }
-
 audio.Instrument sky_of(int i) {
-    switch (i) {
-        case 0: return audio.air_wind();
-        case 1: return audio.air_rain();
-        case 2: return audio.air_fire();
-        case 3: return audio.air_stream();
-        case 4: return audio.air_steam();
-    }
-    return audio.air_surf();
+    return [audio.air_wind(), audio.air_rain(), audio.air_fire(), audio.air_stream(), audio.air_steam(), audio.air_surf()][i];
 }
-
 audio.Instrument voice_of(int i) {
-    switch (i) {
-        case 0: return audio.voice_choir();
-        case 1: return audio.voice_solo();
-        case 2: return audio.voice_robot();
-    }
-    return audio.voice_monster();
+    return [audio.voice_choir(), audio.voice_solo(), audio.voice_robot(), audio.voice_monster()][i];
 }
-
-audio.Vowel vowel_of(int i) {
-    audio.Vowel[] all = [.Ah, .Eh, .Ee, .Oh, .Oo, .Mm];
-    return all[i];
-}
+audio.Vowel[] VOWEL_OF = [.Ah, .Eh, .Ee, .Oh, .Oo, .Mm];
 
 void setup() {
     int[] members = [MOTOR, VOICE];
@@ -78,11 +59,10 @@ void setup() {
         audio.throttle(WEATHER + i, strength, 0.5, 0.0);
         members.push(WEATHER + i);
     }
-    audio.Instrument thunder = audio.instrument(.Noise);
-    thunder.osc2 = audio.osc(.Sine, 1.0, -30);
-    thunder.attack = 0.01; thunder.decay = 2.2; thunder.release = 2.0;
-    thunder.cutoff = 320; thunder.drive = 0.4; thunder.reverb = 0.6;
-    audio.set_instrument(THUNDER, thunder);
+    audio.set_instrument(THUNDER, audio.instrument(.Noise) with {
+        osc2 = audio.osc(.Sine, 1.0, -30), attack = 0.01, decay = 2.2, release = 2.0, cutoff = 320,
+        drive = 0.4, reverb = 0.6,
+    });
 
     everything = audio.add_bus(members);
     audio.add_fx(everything, audio.fx_comp(-34.0, 12.0, 0.005, 0.6, 0.0, THUNDER));
@@ -103,24 +83,19 @@ void choose_voice(int i) {
     voice = (voice == i) ? -1 : i;
     if (voice < 0) return;
     audio.set_instrument(VOICE, voice_of(i));
-    audio.vowel(VOICE, vowel_of(mouth));
+    audio.vowel(VOICE, VOWEL_OF[mouth]);
     if (i == 0) for (int n : [48, 55, 60, 64]) audio.note(VOICE, n, 0.6);
     else audio.note(VOICE, [0, 57, 45, 33][i], 0.8);
 }
 
 void choose_vowel(int i) {
     mouth = i;
-    audio.vowel(VOICE, vowel_of(i), 0.15);
+    audio.vowel(VOICE, VOWEL_OF[i], 0.15);
 }
 
 void toggle_sky(int i) {
     sky[i] = !sky[i];
     if (sky[i]) audio.note(WEATHER + i, 60, 0.8); else audio.release(WEATHER + i);
-}
-
-int key_in(Key k, Key[] keys) {
-    for (int i = 0; i < keys.len; i++) if (keys[i] == k) return i;
-    return -1;
 }
 
 bool! init() {
@@ -131,19 +106,13 @@ bool! init() {
     return true;
 }
 
-bool[] only(int len, int which) {
-    bool[] on;
-    for (int i = 0; i < len; i++) on.push(i == which);
-    return on;
-}
-
-void row(string title, string[] names, string keys, float y, bool[] on) {
+void row(string title, string[] names, string keys, float y, bool(int) on) {
     letters.draw(title, 24, y - 2, 0x96A5C3);
-    for (int i = 0; i < names.len; i++) {
+    for (int i, string name : names) {
         float x = 110 + float(i) * 104;
-        if (on[i]) set_color(60, 130, 105, 255); else set_color(36, 40, 56, 255);
+        if (on(i)) set_color(60, 130, 105, 255); else set_color(36, 40, 56, 255);
         fill_rect(x, y - 8, 98, 24);
-        letters.draw(keys[i:i + 1] + " " + names[i], x + 7, y - 2, 0xEBF0FA);
+        letters.draw(keys[i:i + 1] + " " + name, x + 7, y - 2, 0xEBF0FA);
     }
 }
 
@@ -159,39 +128,40 @@ bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type != .KeyDown || ev.repeat) continue;
-        if (ev.key == Key.Escape) return false;
-        int i = key_in(ev.key, [Key.Num1, Key.Num2, Key.Num3, Key.Num4, Key.Num5, Key.Num6, Key.Num7]);
+        if (ev.key == .Escape) return false;
+        // each row of the keyboard is a list: where the key is in it is what it chooses
+        int i = slices.index_of(MOTOR_KEYS, ev.key);
         if (i >= 0) choose_motor(i);
-        i = key_in(ev.key, [Key.Q, Key.W, Key.E, Key.R, Key.T, Key.Y]);
+        i = slices.index_of(SKY_KEYS, ev.key);
         if (i >= 0) toggle_sky(i);
-        i = key_in(ev.key, [Key.A, Key.S, Key.D, Key.F]);
+        i = slices.index_of(VOICE_KEYS, ev.key);
         if (i >= 0) choose_voice(i);
-        i = key_in(ev.key, [Key.Z, Key.X, Key.C, Key.V, Key.B, Key.N]);
+        i = slices.index_of(VOWEL_KEYS, ev.key);
         if (i >= 0) choose_vowel(i);
-        if (ev.key == Key.M) { audio.note(THUNDER, 40, 1.0); audio.release(THUNDER); }
+        if (ev.key == .M) { audio.note(THUNDER, 40, 1.0); audio.release(THUNDER); }
     }
 
     // the revs follow the pedal, and the load is how hard they have to
-    bool up = key_down(Key.Up);
-    bool shut = key_down(Key.Space);
+    bool up = key_down(.Up);
+    bool shut = key_down(.Space);
     if (up) gas = min(gas + dt * 0.45, 1.0);
-    if (key_down(Key.Down)) gas = max(gas - dt * 0.6, 0.0);
+    if (key_down(.Down)) gas = max(gas - dt * 0.6, 0.0);
     if (shut) gas = max(gas - dt * 0.35, 0.0);
     audio.throttle(MOTOR, gas, shut ? 0.0 : (up ? 1.0 : 0.35), 0.08);
 
     float wind = strength;
-    if (key_down(Key.Right)) strength = min(strength + dt * 0.5, 1.0);
-    if (key_down(Key.Left))  strength = max(strength - dt * 0.5, 0.0);
+    if (key_down(.Right)) strength = min(strength + dt * 0.5, 1.0);
+    if (key_down(.Left))  strength = max(strength - dt * 0.5, 0.0);
     if (strength != wind) for (int i = 0; i < SKIES.len; i++) audio.throttle(WEATHER + i, strength, 0.5, 0.1);
 
     set_color(14, 16, 24, 255);
     clear();
-    row("Motor", MOTORS, "1234567", 40, only(MOTORS.len, motor));
+    row("Motor", MOTORS, "1234567", 40, i => i == motor);
     gauge("Throttle", gas, 82);
-    row("Weather", SKIES, "QWERTY", 140, sky);
+    row("Weather", SKIES, "QWERTY", 140, i => sky[i]);
     gauge("Strength", strength, 182);
-    row("Voice", VOICES, "ASDF", 240, only(VOICES.len, voice));
-    row("Vowel", VOWELS, "ZXCVBN", 282, only(VOWELS.len, mouth));
+    row("Voice", VOICES, "ASDF", 240, i => i == voice);
+    row("Vowel", VOWELS, "ZXCVBN", 282, i => i == mouth);
     gauge("Bus", audio.level(everything) * 2.0, 340);
     letters.draw("Up/Down throttle   Space shut it   Left/Right weather   M thunder ducks the rest   Esc quit", 24, 384, 0x7884A0);
     present();

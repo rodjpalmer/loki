@@ -22,8 +22,8 @@ float clock = 0.0;
 float wave_freq = 3.0;
 float wave_amp  = 0.65;
 bool  show_grid = true;
-float[] sketch_x = make(float[], 0);
-float[] sketch_y = make(float[], 0);
+struct Dot { float x, y; }          // 0 to 1, of the canvas
+Dot[] sketch = [];
 
 // --- 2. Markdown state ---
 string md_source =
@@ -68,7 +68,7 @@ void print_help() {
     string msg = tui.highlight(t, "Commands:") + "\n" +
                  "  help          - show this box\n" +
                  "  status        - themed table + progress bar\n" +
-                 "  themes        - list all 25 std:tui themes\n" +
+                 "  themes        - list all std:tui themes\n" +
                  "  theme <name>  - switch theme (e.g. turbo, apple, plasma, dos, gruvbox)\n" +
                  "  clear         - clear terminal";
     shell.writeln(tui.box(t, msg, t.name, 1, 52));
@@ -76,46 +76,34 @@ void print_help() {
 
 void run_command(string raw) {
     string cmd = strings.trim(raw);
-    if (cmd == "") return;
-    string lo = lower(cmd);
-
-    if (lo == "help" || lo == "?") {
-        print_help();
-    } else if (lo == "clear" || lo == "cls") {
-        shell.clear();
-    } else if (lo == "status") {
-        print_status();
-    } else if (lo == "themes") {
-        tui.Theme t = tui_themes[tui_idx];
-        for (int i = 0; i < tui_themes.len; i++) {
-            string line = format("{:2d}. {}", i + 1, tui_themes[i].name);
-            shell.writeln(i == tui_idx ? tui.accent(t, " " + line + " ") : tui.text(t, " " + line));
-        }
-    } else if (strings.starts_with(lo, "theme ")) {
-        string query = strings.trim(lo[6:]);
-        int found = -1;
-        int parsed = parse_int(query) catch -1;
-        if (parsed >= 1 && parsed <= tui_themes.len) {
-            found = parsed - 1;
-        } else {
-            for (int i = 0; i < tui_themes.len; i++) {
-                if (strings.contains(lower(tui_themes[i].name), query)) {
-                    found = i;
-                    break;
-                }
+    tui.Theme t = tui_themes[tui_idx];
+    switch (lower(cmd)) {
+        case "": ;
+        case "help", "?":    print_help();
+        case "clear", "cls": shell.clear();
+        case "status":       print_status();
+        case "themes":
+            for (int i, tui.Theme one : tui_themes) {
+                string line = format(" {:2d}. {}", i + 1, one.name);
+                shell.writeln(i == tui_idx ? tui.accent(t, line + " ") : tui.text(t, line));
             }
-        }
-        if (found >= 0) {
-            apply_tui_theme(found);
-            tui.Theme t = tui_themes[tui_idx];
-            shell.writeln(tui.badge(t, "THEME", .Success) + " " + tui.highlight(t, t.name));
-            app.ctx.toast("Terminal theme: " + t.name, ui.Variant.Success, 2.0);
-        } else {
-            shell.writeln(tui.danger(tui_themes[tui_idx], "Unknown theme: " + query));
-        }
-    } else {
-        shell.writeln(tui.warning(tui_themes[tui_idx], "Unknown command: " + cmd + " (try 'help')"));
+        case like "theme *" (query): choose_theme(strings.trim(query));
+        default: shell.writeln(tui.warning(t, "Unknown command: " + cmd + " (try 'help')"));
     }
+}
+
+// By its number in the list, or by a part of its name
+void choose_theme(string query) {
+    int found = (parse_int(query) catch 0) - 1;
+    if (found < 0 || found >= tui_themes.len) {
+        found = -1;
+        for (int i, tui.Theme t : tui_themes) if (strings.contains(lower(t.name), query)) { found = i; break; }
+    }
+    if (found < 0) { shell.writeln(tui.danger(tui_themes[tui_idx], "Unknown theme: " + query)); return; }
+    apply_tui_theme(found);
+    tui.Theme t = tui_themes[found];
+    shell.writeln(tui.badge(t, "THEME", .Success) + " " + tui.highlight(t, t.name));
+    app.ctx.toast("Terminal theme: " + t.name, ui.Variant.Success, 2.0);
 }
 
 bool! init() {
@@ -145,7 +133,7 @@ bool frame(float dt) {
     ctx.begin_menubar(28.0);
     if (ctx.menu_button("help", "Terminal Help")) run_command("help");
     if (ctx.menu_button("status", "Run Status"))  run_command("status");
-    if (ctx.menu_button("clear", "Clear Sketch")) { sketch_x.clear(); sketch_y.clear(); ctx.toast("Canvas cleared", ui.Variant.Secondary, 1.5); }
+    if (ctx.menu_button("clear", "Clear Sketch")) { sketch.clear(); ctx.toast("Canvas cleared", ui.Variant.Secondary, 1.5); }
     ctx.end_menubar();
 
     // Window 1: Custom Draw Canvas
@@ -160,11 +148,8 @@ bool frame(float dt) {
 
         // Freehand sketch on left-drag inside canvas
         if (ctx.last_widget_hovered && ctx.mouse_down) {
-            float nx = (ctx.mouse_x - cv.x) / max(cv.w, 1.0);
-            float ny = (ctx.mouse_y - cv.y) / max(cv.h, 1.0);
-            sketch_x.push(nx);
-            sketch_y.push(ny);
-            if (sketch_x.len > 400) { sketch_x.remove(0); sketch_y.remove(0); }
+            sketch.push(Dot{(ctx.mouse_x - cv.x) / max(cv.w, 1.0), (ctx.mouse_y - cv.y) / max(cv.h, 1.0)});
+            if (sketch.len > 400) sketch.remove(0);
         }
 
         // Draw oscilloscope grid, animated sine wave, and user sketch directly onto ctx.active_buf
@@ -183,7 +168,7 @@ bool frame(float dt) {
         int pts = 96;
         float mid_y = cv.y + cv.h * 0.5;
         float amp_px = cv.h * 0.42 * wave_amp;
-        for (int i = 0; i < pts; i++) {
+        for (int i : 0..pts) {
             float t0 = float(i) / float(pts);
             float t1 = float(i + 1) / float(pts);
             float x0 = cv.x + t0 * cv.w;
@@ -193,9 +178,7 @@ bool frame(float dt) {
             ctx.active_buf.draw_line(x0, y0, x1, y1, ctx.theme.accent);
             ctx.active_buf.draw_line(x0, y0 + 1.0, x1, y1 + 1.0, ctx.theme.accent);
         }
-        for (int i = 0; i < sketch_x.len; i++) {
-            ctx.active_buf.fill_circle(cv.x + sketch_x[i] * cv.w, cv.y + sketch_y[i] * cv.h, 3.0, ctx.theme.warning);
-        }
+        for (Dot d : sketch) ctx.active_buf.fill_circle(cv.x + d.x * cv.w, cv.y + d.y * cv.h, 3.0, ctx.theme.warning);
         ctx.active_buf.pop_clip();
         ctx.muted_label("Left-drag on canvas to draw   |   Right-click for options");
         ctx.end_window();
@@ -204,7 +187,7 @@ bool frame(float dt) {
     // Context menu for canvas
     if (ctx.begin_popup("canvas_menu", 170.0)) {
         if (ctx.menu_item(show_grid ? "Hide Grid" : "Show Grid")) show_grid = !show_grid;
-        if (ctx.menu_item("Clear Sketch")) { sketch_x.clear(); sketch_y.clear(); }
+        if (ctx.menu_item("Clear Sketch")) { sketch.clear(); }
         if (ctx.menu_item("Reset Wave")) { wave_freq = 3.0; wave_amp = 0.65; }
         ctx.end_popup();
     }

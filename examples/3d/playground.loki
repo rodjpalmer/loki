@@ -13,8 +13,9 @@
 //             Q E barrel roll, or round and round when stunt flying, Z C sideways
 //   racing    W gas, S brake, A D steer, Space hand brake: drift, Shift turbo, F jump, Q E air brakes
 //
-// There is a lake to swim in, a ladder, ledges to climb, a low gate to crouch under and two
-// walls to jump up between. A computer car goes round the track: stay close behind it.
+// The land with all that is in it is made in playground_land.loki. There is a lake to swim in,
+// a ladder, ledges to climb, a low gate to crouch under and two walls to jump up between.
+// A computer car goes round the track: stay close behind it.
 
 import "sdl:gpu";
 import "sdl:g3d";
@@ -27,11 +28,10 @@ import "std:3d/camera3d";
 import "std:3d/player3d";
 import "std:3d/groundcover";
 import "std:3d/water";
+import ground "playground_land.loki";
 
 Font letters = builtin_font();
 
-const float WATER = -0.7;
-const vec3.Vec3 LAKE = {-24, 0, 2};
 const string[] MODELS = ["", "first person", "third person", "flying", "racing"];
 const string[] KEYS = ["",
     "WASD  Space jump  Shift sprint  Ctrl crouch, slide  Z lie  Alt dash  QE lean",
@@ -51,7 +51,6 @@ g3d.Mesh wing;
 g3d.Mesh car;
 g3d.Mesh cabin;
 g3d.Mesh wheel;
-csg.Solid things;
 
 int model = 1;
 int kind = 1;               // 0 basic, 1 full, 2 the other one
@@ -73,112 +72,6 @@ string[] log = [];
 float log_age = 0;
 float clock = 0;
 
-// --- the land ----------------------------------------------------------------------------
-
-// The track goes round the middle, in and out a little.
-float track_radius(float angle) { return 78 + 9 * sin(angle * 3); }
-float off_track(float x, float z) { return abs(hypot(x, z) - track_radius(atan2(z, x))); }
-vec3.Vec3 on_track(float angle) { return vec3.of(cos(angle), 0, sin(angle)).scale(track_radius(angle)); }
-
-float hypot(float x, float z) { return sqrt(x * x + z * z); }
-
-float land_at(float x, float z) {
-    float angle = atan2(z, x);
-    float road = 2.5 + 2.2 * sin(angle * 2) + 2.2 * exp(-pow(wrap(angle - 2.4, -PI, PI) * 14, 2));
-    float r = hypot(x, z);
-    float wild = r < track_radius(angle) ? 0.0 : 6 + 13 * math.fbm2(x * 0.012, z * 0.012, 3);
-    wild -= 5 * math.smoothstep(17, 8, hypot(x - LAKE.x, z - LAKE.z));
-    return lerp(road, wild, math.smoothstep(8, 26, abs(r - track_radius(angle))));
-}
-
-g3d.Mesh land_mesh() {
-    const int N = 150;
-    const float CELL = 2.4;
-    float[] heights = [];
-    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) heights.push(land_at((i - N / 2) * CELL, (j - N / 2) * CELL));
-    float[] v = [];
-    int[] ix = [];
-    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
-        float x = (i - N / 2) * CELL;
-        float z = (j - N / 2) * CELL;
-        float y = heights[j * (N + 1) + i];
-        float left = heights[j * (N + 1) + (i > 0 ? i - 1 : 0)];
-        float right = heights[j * (N + 1) + (i < N ? i + 1 : N)];
-        float back = heights[(j > 0 ? j - 1 : 0) * (N + 1) + i];
-        float front = heights[(j < N ? j + 1 : N) * (N + 1) + i];
-        vec3.Vec3 n = vec3.of(left - right, CELL * 2, back - front).normalized();
-        float shade = 0.9 + 0.1 * math.noise2(x * 0.3, z * 0.3);
-        vec3.Vec3 colour = vec3.of(0.36, 0.5, 0.3);
-        if (y < WATER + 0.5) colour = vec3.of(0.76, 0.68, 0.48);
-        colour = vec3.lerp(vec3.of(0.3, 0.31, 0.35), colour, math.smoothstep(6, 8.5, off_track(x, z))).scale(shade);
-        for (float f : [x, y, z, n.x, n.y, n.z, x, z, colour.x, colour.y, colour.z, 1]) v.push(f);
-        if (i < N && j < N) {
-            int a = j * (N + 1) + i;
-            int b = a + N + 1;
-            for (int k : [a, b, a + 1, a + 1, b, b + 1]) ix.push(k);
-        }
-    }
-    return g3d.mesh(v, ix);
-}
-
-// A box that stands at y.
-csg.Solid block(float x, float y, float z, float w, float h, float d) { return csg.box(w, h, d) |> csg.translate(x, y + h / 2, z); }
-
-csg.Solid build_things() {
-    csg.Solid s = block(14, 0, -14, 6, 2.4, 6);                                     // stairs up to a platform
-    for (int i = 0; i < 5; i++) s = csg.union(s, block(14, 0, -10.6 + i * 0.8, 6, 2.0 - i * 0.4, 0.8));
-    s = csg.union(s, block(14, 0, -19.5, 6, 4.4, 5));                               // a ledge to climb from there
-    s = csg.union(s, block(0, 0, -16, 6, 1, 3));                                    // one to jump on
-    s = csg.union(s, block(0, 0, -20.5, 6, 2, 6));                                  // and one to climb
-    s = csg.union(s, block(-9, 0, -14, 0.6, 7, 12));                                // two walls
-    s = csg.union(s, block(-5.5, 0, -14, 0.6, 7, 12));
-    s = csg.union(s, block(16, 0, 6, 5, 2.5, 5) |> csg.difference(block(16, -0.1, 6, 3, 1.3, 6)));      // a low gate
-    s = csg.union(s, block(4, 0, 22, 4, 8, 4));                                     // a tower with a ladder
-    s = csg.union(s, block(LAKE.x, -6, LAKE.z - 8, 3, 6, 10));                      // a jetty to dive from
-    return s;
-}
-bool on_ladder(vec3.Vec3 p) { return abs(p.x - 4) < 0.6 && p.z > 19 && p.z < 20.2 && p.y < 8.1; }
-
-player3d.World build_world() {
-    player3d.World w = player3d.on_solid(things);
-    player3d.Mover solid = w.move;
-    w.ground = land_at;
-    // the things first, and then the land
-    w.move = (p, v, radius, height, dt, step) => {
-        player3d.Moved m = solid(p, v, radius, height, dt, step);
-        float g = land_at(m.pos.x, m.pos.z);
-        if (m.pos.y <= g) {
-            m.pos.y = g;
-            m.vel.y = max(m.vel.y, 0);
-            m.ground = true;
-            if (!m.wall) m.normal = vec3.up();
-        }
-        return m;
-    };
-    w.water = p => hypot(p.x - LAKE.x, p.z - LAKE.z) < 18 ? WATER : player3d.NOWHERE;
-    w.ladder = on_ladder;
-    w.wind = p => vec3.of(2 * sin(clock * 0.3), 0, 1.5);
-    w.rough = p => math.smoothstep(6, 10, off_track(p.x, p.z));
-    w.road = p => {
-        float a = atan2(p.z, p.x);
-        return on_track(a + 0.03).sub(on_track(a - 0.03)).normalized();
-    };
-    return w;
-}
-
-// Grass with flowers in it, reeds along the lake and ribbons in it. None on the road.
-void plant() {
-    cover = groundcover.cover(land_at);
-    groundcover.Field off_road = (x, z) => math.smoothstep(7.5, 10, off_track(x, z));
-    groundcover.Field meadow = groundcover.both(groundcover.between(land_at, WATER + 0.45, 60), off_road);
-    cover.add(groundcover.grass(), groundcover.both(meadow, groundcover.patches(16, 0.95)));
-    cover.add(groundcover.flowers(), groundcover.both(meadow, groundcover.patches(9, 0.35, 5)));
-    cover.add(groundcover.flowers(214, 52, 40, 5), groundcover.both(meadow, groundcover.patches(12, 0.25, 9)));
-    cover.add(groundcover.rushes(), groundcover.both(groundcover.between(land_at, WATER + 0.05, WATER + 0.4), off_road));
-    cover.add(groundcover.reeds(), groundcover.both(groundcover.between(land_at, WATER - 0.7, WATER), groundcover.patches(7, 0.6, 3)));
-    cover.add(groundcover.seagrass() with { big = 1.0 }, groundcover.between(land_at, -9, WATER - 1.2));
-}
-
 // --- the players -------------------------------------------------------------------------
 
 void settings() {
@@ -190,8 +83,7 @@ void settings() {
     }
 }
 string settings_name() {
-    if (kind < 2) return kind == 0 ? "the basics" : "everything";
-    return ["", "Quake", "with bunny hopping", "stunts", "a hover ship"][model];
+    return ["the basics", "everything", ["", "Quake", "with bunny hopping", "stunts", "a hover ship"][model]][kind];
 }
 
 void restart() {
@@ -200,7 +92,7 @@ void restart() {
     hero.yaw = 0;
     hero.pitch = 0;
     plane.put(vec3.of(0, 22, 60), 0);
-    racer.put(on_track(0.1), PI);
+    racer.put(ground.on_track(0.1), PI);
     log = [];
     rig.cut();
 }
@@ -240,7 +132,7 @@ void drive(float dt) {
 // The computer looks at a place on the road ahead, and steers there.
 void drive_rival(float dt) {
     float ahead = atan2(rival.pos.z, rival.pos.x) + 0.22;
-    float turn = math.angle_diff(rival.yaw, player3d.yaw_of(on_track(ahead).sub(rival.pos)));
+    float turn = math.angle_diff(rival.yaw, player3d.yaw_of(ground.on_track(ahead).sub(rival.pos)));
     rival.update(player3d.Wheel{.gas = abs(turn) > 0.5 ? 0.3 : 0.8, .steer = clamp(-turn * 3, -1, 1)}, dt);
 }
 
@@ -267,10 +159,10 @@ camera3d.Shot shot() {
 bool! init() {
     try window_open_3d("Playground", 1180, 700);
     view = try gpu.window_target(4);
-    land = land_mesh();
-    lake = water.surface(land_at, WATER, water.lake() with { waves = 0.09 }, 60, 20, 24);
-    things = build_things();
-    csg.MeshData[] parts = csg.to_parts(things);
+    land = ground.mesh();
+    lake = water.surface(ground.height, ground.WATER, water.lake() with { waves = 0.09 }, 60, 20, 24);
+    ground.build();
+    csg.MeshData[] parts = csg.to_parts(ground.things);
     things_mesh = g3d.mesh(parts[0].vertices, parts[0].indices);
     body = g3d.capsule(0.4, 1.8, 20);
     face = g3d.box(0.34, 0.14, 0.2);
@@ -280,21 +172,21 @@ bool! init() {
     cabin = g3d.box(1.4, 0.45, 1.7);
     wheel = g3d.cylinder(0.38, 0.3, 16);
 
-    plant();
-    world = build_world();
+    cover = ground.plants();
+    world = ground.world();
     hero = player3d.walker(player3d.first_person(), world, vec3.of(2, 0, 6));
     plane = player3d.pilot(player3d.full_flight(), world, vec3.of(0, 22, 60));
-    racer = player3d.racer(player3d.full_race(), world, on_track(0.1), PI);
-    rival = player3d.racer(player3d.full_race() with { top = 46, gears = 0 }, world, on_track(0.3), PI);
+    racer = player3d.racer(player3d.full_race(), world, ground.on_track(0.1), PI);
+    rival = player3d.racer(player3d.full_race() with { top = 46, gears = 0 }, world, ground.on_track(0.3), PI);
     racer.walls = true;
 
     rig.sight = (a, b) => {
         vec3.Vec3 way = b.sub(a);
         vec3.Vec3 d = way.normalized();
-        csg.Hit h = csg.raycast_solid(things, a.x, a.y, a.z, d.x, d.y, d.z, way.length());
+        csg.Hit h = csg.raycast_solid(ground.things, a.x, a.y, a.z, d.x, d.y, d.z, way.length());
         return h.hit ? h.t : way.length();
     };
-    rig.ground = land_at;
+    rig.ground = ground.height;
 
     if (sys.args().len > 0) model = int(clamp(parse_int(sys.args()[0]) catch 1, 1, 4));
     if (sys.args().len > 1) kind = sys.args()[1] == "basic" ? 0 : sys.args()[1] == "extra" ? 2 : 1;
@@ -364,12 +256,13 @@ void hud() {
     letters.draw(how, 440, 18);
     letters.draw(KEYS[model], 24, 36, 0xAAC8E6);
     letters.draw("1-4 model   B basic, full, extra   R restart   V plants   N snow   M rain   click: mouse", 24, 53, 0xAAC8E6);
-    for (int i = 0; i < log.len; i++) letters.draw(log[i], 24, 104 + i * 16, 0xFFE296, clamp(3 - log_age, 0, 1));
+    for (int i, string line : log) letters.draw(line, 24, 104 + i * 16, 0xFFE296, clamp(3 - log_age, 0, 1));
 }
 
 bool frame(float dt) {
     dt = min(dt, 0.05);
     clock += dt;
+    ground.clock = clock;           // for its wind
     log_age += dt;
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
@@ -378,12 +271,14 @@ bool frame(float dt) {
         if (ev.type != .KeyDown || ev.repeat) continue;
         int digit = int(ev.key) - int(Key.Num1) + 1;
         if (digit >= 1 && digit <= 4) { model = digit; settings(); rig.glide_over(0.8); }
-        if (ev.key == .B) { kind = (kind + 1) % 3; settings(); tell(settings_name()); }
-        if (ev.key == .R) restart();
-        if (ev.key == .V) grown = !grown;
-        if (ev.key == .N) winter = 1 - winter;
-        if (ev.key == .M) rain = 1 - rain;
-        if (ev.key == .Escape) return false;
+        switch (ev.key) {
+            case .B: kind = (kind + 1) % 3; settings(); tell(settings_name());
+            case .R: restart();
+            case .V: grown = !grown;
+            case .N: winter = 1 - winter;
+            case .M: rain = 1 - rain;
+            case .Escape: return false;
+        }
     }
     drive_rival(dt);
     if (model <= 2) walk(dt);

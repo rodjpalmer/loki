@@ -274,3 +274,20 @@ test "the names of function types" {
     assert(type_of(f).name == "void(float)");
     assert(string(f) == "<function Walker.step>");
 }
+
+struct Named_Op { string name; float(float, float) go; }
+
+test "functions of the host as values" {
+    string(string) up = upper;
+    assert(up("abc") == "ABC");
+    Named_Op[] ops = [{"min", min}, {"max", max}, {"pow", pow}];
+    assert([o.go(2, 3) for o in ops][2] == 8 && ops[0].go(2, 3) == 2 && ops[1].go(2, 3) == 3);
+    int!(string) number = parse_int;
+    assert(try number("12") == 12 && (number("x") catch -1) == -1);
+    string(Any) text = json.encode;
+    assert(text([1, 2]) == "[1,2]");
+    int(string, string) find = str_find;
+    assert(find("hello", "l") == 2);
+    void(int) seed = rand_seed;
+    seed(4);
+}

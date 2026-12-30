@@ -1,0 +1,115 @@
+// range.loki - the place to shoot in, for shooter.loki: the arena and the dummies in it.
+import "loki:csg";
+import "loki:texture";
+import "sdl:g3d";
+import "sdl:textures";
+import "std:3d/shooter3d";
+import "std:shiny";
+import "std:vec3";
+
+class Dummy {
+    int       id;
+    vec3.Vec3 home, pos, vel;
+    float     hp;
+    float     flash;                // seconds that it still shows a hit
+    float     respawn;              // seconds until it stands again; 0: it stands
+    float     phase;
+    bool      moves;
+}
+
+const float FULL = 100;
+
+csg.Solid arena;                    // to walk and shoot against
+g3d.Model model;                    // the same, to draw
+Dummy[]   dummies;
+g3d.Mesh  body;
+g3d.Mesh  head;
+
+void build() {
+    // 36 by 36 metres of floor, four walls, and cover: for bolts that bounce, goo that sticks, and splash
+    arena = csg.box(36, 1, 36, "floor") |> csg.translate(0, -0.5, 0)
+        |> csg.union(block("wall",     0,  -18,   36,  6,   1))
+        |> csg.union(block("wall",     0,   18,   36,  6,   1))
+        |> csg.union(block("wall",   -18,    0,    1,  6,   36))
+        |> csg.union(block("wall",    18,    0,    1,  6,   36))
+        |> csg.union(block("pillar",  -6,   -4,    2,  4.5, 2))
+        |> csg.union(block("pillar",   6,   -4,    2,  4.5, 2))
+        |> csg.union(block("crate", -2.8, -7.5,  2.4,  1.4, 1.6))
+        |> csg.union(block("crate",  2.8, -7.5,  2.4,  1.4, 1.6))
+        |> csg.union(block("wall",     0,  -13,  4.5,  3.2, 1.2))
+        |> csg.box_uv(0.5);
+    model = g3d.Model{.parts = [g3d.ModelPart{.name = p.material, .mesh = g3d.mesh(p.vertices, p.indices), .material = look_of(p.material)}
+                                for p in csg.to_parts(arena)]};
+
+    body = g3d.capsule(0.42, 1.35, 14);
+    head = g3d.sphere(0.28, 12);
+    // a row to pierce with the railgun, and two that run from side to side
+    dummies = [];
+    for (int i, vec3.Vec3 at : [vec3.of(-9.5, 0, -9), vec3.of(-4.5, 0, -10), vec3.of(0, 0, -6), vec3.of(0, 0, -8.5),
+                                vec3.of(0, 0, -11), vec3.of(4.5, 0, -10), vec3.of(9.5, 0, -9)]) {
+        dummies.push(Dummy{.id = i, .home = at, .pos = at, .hp = FULL, .phase = i * 1.1, .moves = i == 0 || i == 6});
+    }
+}
+
+// It stands on the floor
+csg.Solid block(string material, float x, float z, float w, float h, float d) {
+    return csg.box(w, h, d, material) |> csg.translate(x, h / 2, z);
+}
+
+g3d.Material look_of(string name) {
+    texture.Recipe r = shiny.concrete();
+    switch (name) {
+        case "floor":  r = shiny.cobbles();
+        case "wall":   r = shiny.bricks();
+        case "pillar": r = shiny.metal();
+        case "crate":  r = shiny.planks();
+    }
+    textures.Maps m = textures.maps(r, 128) catch return g3d.material(185, 190, 200);
+    return g3d.mapped(m.color, m.normal, null) with { specular = 0.35, shininess = 36 };
+}
+
+// Those that can be hit now
+shooter3d.Target[] targets() {
+    return [shooter3d.Target{.id = d.id, .pos = d.pos, .radius = 0.52, .height = 1.85} for d in dummies if d.respawn <= 0];
+}
+
+// True if that was its end
+bool hurt(shooter3d.Impact hit) {
+    if (hit.target_id < 0 || hit.target_id >= dummies.len) return false;
+    Dummy d = dummies[hit.target_id];
+    if (d.respawn > 0) return false;
+    d.hp -= hit.damage;
+    d.flash = 0.14;
+    d.vel = d.vel.along(vec3.of(hit.dir.x, 0, hit.dir.z), hit.knockback * 0.45);
+    if (d.hp > 0) return false;
+    d.respawn = 3;
+    d.hp = FULL;
+    return true;
+}
+
+void update(float dt, float clock) {
+    for (Dummy d : dummies) {
+        d.flash = max(d.flash - dt, 0);
+        if (d.respawn > 0) {
+            d.respawn = max(d.respawn - dt, 0);
+            if (d.respawn == 0) { d.pos = d.home; d.vel = vec3.zero(); }
+        } else if (d.moves) {
+            d.pos = d.home.along(vec3.right(), sin(clock * 1.4 + d.phase) * 3.2);
+        } else {
+            // pushed away, and slowly back
+            d.pos = vec3.lerp(d.pos.along(d.vel, dt), d.home, min(dt * 1.8, 1));
+            d.vel = d.vel.scale(max(1 - 6 * dt, 0));
+        }
+    }
+}
+
+void draw() {
+    g3d.draw_model(model, g3d.Transform{});
+    for (Dummy d : dummies) {
+        if (d.respawn > 0) continue;
+        bool hit = d.flash > 0;
+        g3d.Material skin = hit ? g3d.material(255, 80, 60) with { glow = 0.9 } : g3d.material(220, 140, 55);
+        g3d.draw(body, g3d.at(d.pos.x, d.pos.y + 0.72, d.pos.z), skin with { specular = 0.3 });
+        g3d.draw(head, g3d.at(d.pos.x, d.pos.y + 1.56, d.pos.z), g3d.material(245, 225, 195) with { glow = hit ? 0.8 : 0.0 });
+    }
+}

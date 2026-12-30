@@ -80,12 +80,11 @@ bool! init() {
     string[] args = sys.args();
     int k = 0;
     float hour = 17;
-    weather.Kind kind = weather.Kind.Cloudy;
+    weather.Kind kind = .Cloudy;
     bool fixed = false;
     for (string a : args) {
-        weather.Climate[] all = climates();
-        for (int i = 0; i < all.len; i++) if (all[i].name == a) k = i;
-        for (int i = 0; i < 9; i++) if (lower(format("{}", weather.Kind(i))) == a) { kind = weather.Kind(i); fixed = true; }
+        for (int i, weather.Climate c : climates()) if (c.name == a) k = i;
+        for (int i : 0..9) if (lower(string(weather.Kind(i))) == a) { kind = weather.Kind(i); fixed = true; }
         hour = float_of(a, hour);
     }
     climate = k;
@@ -98,13 +97,12 @@ bool! init() {
     w.hear();
 
     land = make_land();
-    ground = g3d.material(255, 255, 255);
-    ground.specular = 0.05;
+    ground = g3d.material(255, 255, 255) with { specular = 0.05 };
     foliage.Plant p = foliage.pine(4);
     trunk = g3d.mesh(p.wood.vertices, p.wood.indices);
     crown = g3d.mesh(p.leaves.vertices, p.leaves.indices);
-    bark = g3d.material(255, 255, 255); bark.specular = 0;
-    leaf = g3d.material(255, 255, 255); leaf.specular = 0;
+    bark = g3d.material(255, 255, 255) with { specular = 0 };
+    leaf = bark;
     hut = g3d.box(6, 3.4, 5);
     roof = g3d.box(7, 0.5, 6);
     window = g3d.box(1.2, 1.1, 0.1);
@@ -144,8 +142,8 @@ void solid() {
     lamp.unlit = lamps() > 0.5;
     lamp.glow = lamps() * 1.2;
     for (float x : [0.4, 3.6]) g3d.draw(window, g3d.at(x, FLOOR() + 0.3, -1.5), lamp);
-    for (int i = 0; i < trees.len; i++) {
-        g3d.Transform t = g3d.Transform{.x = trees[i].x, .y = trees[i].y, .z = trees[i].z, .yaw = float(i * 77), .scale = 1.0 + float(i % 5) * 0.14};
+    for (int i, vec3.Vec3 at : trees) {
+        g3d.Transform t = g3d.Transform{.x = at.x, .y = at.y, .z = at.z, .yaw = float(i * 77), .scale = 1.0 + float(i % 5) * 0.14};
         g3d.draw(trunk, t, bark);
         g3d.draw(crown, t, leaf);
     }

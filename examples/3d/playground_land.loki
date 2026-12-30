@@ -1,0 +1,119 @@
+// playground_land.loki - the land for playground.loki: how high it is, the road round it, a lake,
+// the things to climb, and what player3d has to know of all this.
+import "loki:csg";
+import "loki:math";
+import "sdl:g3d";
+import "std:vec3";
+import "std:3d/groundcover";
+import "std:3d/player3d";
+
+const float WATER = -0.7;
+const vec3.Vec3 LAKE = {-24, 0, 2};
+
+csg.Solid things;           // from build()
+float clock = 0;            // the program sets it: the wind turns with it
+
+// The track goes round the middle, in and out a little.
+float track_radius(float angle) { return 78 + 9 * sin(angle * 3); }
+float off_track(float x, float z) { return abs(hypot(x, z) - track_radius(atan2(z, x))); }
+vec3.Vec3 on_track(float angle) { return vec3.of(cos(angle), 0, sin(angle)).scale(track_radius(angle)); }
+
+float hypot(float x, float z) { return sqrt(x * x + z * z); }
+
+float height(float x, float z) {
+    float angle = atan2(z, x);
+    float road = 2.5 + 2.2 * sin(angle * 2) + 2.2 * exp(-pow(wrap(angle - 2.4, -PI, PI) * 14, 2));
+    float r = hypot(x, z);
+    float wild = r < track_radius(angle) ? 0.0 : 6 + 13 * math.fbm2(x * 0.012, z * 0.012, 3);
+    wild -= 5 * math.smoothstep(17, 8, hypot(x - LAKE.x, z - LAKE.z));
+    return lerp(road, wild, math.smoothstep(8, 26, abs(r - track_radius(angle))));
+}
+
+g3d.Mesh mesh() {
+    const int N = 150;
+    const float CELL = 2.4;
+    float[] heights = [];
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) heights.push(height((i - N / 2) * CELL, (j - N / 2) * CELL));
+    float[] v = [];
+    int[] ix = [];
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+        float x = (i - N / 2) * CELL;
+        float z = (j - N / 2) * CELL;
+        float y = heights[j * (N + 1) + i];
+        float left = heights[j * (N + 1) + (i > 0 ? i - 1 : 0)];
+        float right = heights[j * (N + 1) + (i < N ? i + 1 : N)];
+        float back = heights[(j > 0 ? j - 1 : 0) * (N + 1) + i];
+        float front = heights[(j < N ? j + 1 : N) * (N + 1) + i];
+        vec3.Vec3 n = vec3.of(left - right, CELL * 2, back - front).normalized();
+        float shade = 0.9 + 0.1 * math.noise2(x * 0.3, z * 0.3);
+        vec3.Vec3 colour = vec3.of(0.36, 0.5, 0.3);
+        if (y < WATER + 0.5) colour = vec3.of(0.76, 0.68, 0.48);
+        colour = vec3.lerp(vec3.of(0.3, 0.31, 0.35), colour, math.smoothstep(6, 8.5, off_track(x, z))).scale(shade);
+        for (float f : [x, y, z, n.x, n.y, n.z, x, z, colour.x, colour.y, colour.z, 1]) v.push(f);
+        if (i < N && j < N) {
+            int a = j * (N + 1) + i;
+            int b = a + N + 1;
+            for (int k : [a, b, a + 1, a + 1, b, b + 1]) ix.push(k);
+        }
+    }
+    return g3d.mesh(v, ix);
+}
+
+// A box that stands at y.
+csg.Solid block(float x, float y, float z, float w, float h, float d) { return csg.box(w, h, d) |> csg.translate(x, y + h / 2, z); }
+
+void build() {
+    csg.Solid s = block(14, 0, -14, 6, 2.4, 6);                                     // stairs up to a platform
+    for (int i = 0; i < 5; i++) s = csg.union(s, block(14, 0, -10.6 + i * 0.8, 6, 2.0 - i * 0.4, 0.8));
+    s = csg.union(s, block(14, 0, -19.5, 6, 4.4, 5));                               // a ledge to climb from there
+    s = csg.union(s, block(0, 0, -16, 6, 1, 3));                                    // one to jump on
+    s = csg.union(s, block(0, 0, -20.5, 6, 2, 6));                                  // and one to climb
+    s = csg.union(s, block(-9, 0, -14, 0.6, 7, 12));                                // two walls
+    s = csg.union(s, block(-5.5, 0, -14, 0.6, 7, 12));
+    s = csg.union(s, block(16, 0, 6, 5, 2.5, 5) |> csg.difference(block(16, -0.1, 6, 3, 1.3, 6)));      // a low gate
+    s = csg.union(s, block(4, 0, 22, 4, 8, 4));                                     // a tower with a ladder
+    s = csg.union(s, block(LAKE.x, -6, LAKE.z - 8, 3, 6, 10));                      // a jetty to dive from
+    things = s;
+}
+bool on_ladder(vec3.Vec3 p) { return abs(p.x - 4) < 0.6 && p.z > 19 && p.z < 20.2 && p.y < 8.1; }
+
+player3d.World world() {
+    player3d.World w = player3d.on_solid(things);
+    player3d.Mover solid = w.move;
+    w.ground = height;
+    // the things first, and then the land
+    w.move = (p, v, radius, tall, dt, step) => {
+        player3d.Moved m = solid(p, v, radius, tall, dt, step);
+        float g = height(m.pos.x, m.pos.z);
+        if (m.pos.y <= g) {
+            m.pos.y = g;
+            m.vel.y = max(m.vel.y, 0);
+            m.ground = true;
+            if (!m.wall) m.normal = vec3.up();
+        }
+        return m;
+    };
+    w.water = p => hypot(p.x - LAKE.x, p.z - LAKE.z) < 18 ? WATER : player3d.NOWHERE;
+    w.ladder = on_ladder;
+    w.wind = p => vec3.of(2 * sin(clock * 0.3), 0, 1.5);
+    w.rough = p => math.smoothstep(6, 10, off_track(p.x, p.z));
+    w.road = p => {
+        float a = atan2(p.z, p.x);
+        return on_track(a + 0.03).sub(on_track(a - 0.03)).normalized();
+    };
+    return w;
+}
+
+// Grass with flowers in it, reeds along the lake and ribbons in it. None on the road.
+groundcover.Cover plants() {
+    groundcover.Cover cover = groundcover.cover(height);
+    groundcover.Field off_road = (x, z) => math.smoothstep(7.5, 10, off_track(x, z));
+    groundcover.Field meadow = groundcover.both(groundcover.between(height, WATER + 0.45, 60), off_road);
+    cover.add(groundcover.grass(), groundcover.both(meadow, groundcover.patches(16, 0.95)));
+    cover.add(groundcover.flowers(), groundcover.both(meadow, groundcover.patches(9, 0.35, 5)));
+    cover.add(groundcover.flowers(214, 52, 40, 5), groundcover.both(meadow, groundcover.patches(12, 0.25, 9)));
+    cover.add(groundcover.rushes(), groundcover.both(groundcover.between(height, WATER + 0.05, WATER + 0.4), off_road));
+    cover.add(groundcover.reeds(), groundcover.both(groundcover.between(height, WATER - 0.7, WATER), groundcover.patches(7, 0.6, 3)));
+    cover.add(groundcover.seagrass() with { big = 1.0 }, groundcover.between(height, -9, WATER - 1.2));
+    return cover;
+}

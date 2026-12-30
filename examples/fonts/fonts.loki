@@ -11,7 +11,7 @@ Event ev = {};
 font.Face shown;                // the text that you type, with your settings
 font.Face small;
 font.Face middle;
-font.Face[4] presets;
+font.Face[] presets;
 string text = "Hello, Wörld!";
 int style = 0;
 font.Look look = font.look() with { weight = 0.14, outline = 3, outline_color = 0x203468, shadow = 4 };
@@ -20,7 +20,25 @@ int row = 2;
 bool changed = true;
 
 string[] STYLES = ["rounded", "sans", "serif", "mono"];
-string[] NAMES = ["style", "size", "weight", "wide", "round", "slant", "gap", "outline", "shadow", "contrast", "serif"];
+
+// What can be changed: the name, how, and how it reads
+struct Setting { string name; void(int way) turn; string() text; }
+
+Setting[] SETTINGS = [
+    {"style", way => { style = (style + STYLES.len + way) % STYLES.len; look = preset_look(style); }, () => STYLES[style]},
+    {"size", way => { size = int(clamp(size + way * 4, 12, 140)); }, () => string(size)},
+    {"weight", way => { look.weight = clamp(look.weight + way * 0.01, 0.02, 0.22); }, () => two(look.weight)},
+    {"wide", way => { look.wide = clamp(look.wide + way * 0.05, 0.5, 2); }, () => two(look.wide)},
+    {"round", way => { look.round = clamp(look.round + way * 0.1, 0, 1); }, () => format("{:.1f}", look.round)},
+    {"slant", way => { look.slant = clamp(look.slant + way * 0.05, -0.5, 0.5); }, () => two(look.slant)},
+    {"gap", way => { look.gap = clamp(look.gap + way * 0.01, 0, 0.4); }, () => two(look.gap)},
+    {"outline", way => { look.outline = int(clamp(look.outline + way, 0, 8)); }, () => string(look.outline)},
+    {"shadow", way => { look.shadow = clamp(look.shadow + way, 0, 12); }, () => format("{:.0f}", look.shadow)},
+    {"contrast", way => { look.contrast = clamp(look.contrast + way * 0.05, 0, 0.8); }, () => two(look.contrast)},
+    {"serif", way => { look.serif = clamp(look.serif + way * 0.05, 0, 1); }, () => two(look.serif)},
+];
+string two(float x) { return format("{:.2f}", x); }
+
 const string ALL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklmnopqrstuvwxyz\n0123456789  !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~\nÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞŒŸ\nàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþœÿß\n¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿×÷  €„“”‚‘’–—…•←→↑↓";
 const string SAMPLE = "The quick brown fox 0123456789 H E B D F L b";
 
@@ -28,56 +46,14 @@ bool! init() {
     try window_open("std:font", 1280, 760);
     small = font.face(18);
     middle = font.face(30);
-    presets = [
-        font.face(20, font.rounded()),
-        font.face(20, font.sans()),
-        font.face(20, font.serif()),
-        font.face(20, font.mono()),
-    ];
+    presets = [font.face(20, preset_look(i)) for i in [0, 1, 2, 3]];
     text_input(true);
     return true;
 }
 
-font.Look preset_look(int i) {
-    switch (i) {
-        case 1: return font.sans();
-        case 2: return font.serif();
-        case 3: return font.mono();
-    }
-    return font.rounded();
-}
+font.Look preset_look(int i) { return [font.rounded(), font.sans(), font.serif(), font.mono()][i]; }
 
-void turn(int way) {
-    switch (row) {
-        case 0: style = (style + STYLES.len + way) % STYLES.len; look = preset_look(style);
-        case 1: size = int(clamp(size + way * 4, 12, 140));
-        case 2: look.weight = clamp(look.weight + way * 0.01, 0.02, 0.22);
-        case 3: look.wide = clamp(look.wide + way * 0.05, 0.5, 2);
-        case 4: look.round = clamp(look.round + way * 0.1, 0, 1);
-        case 5: look.slant = clamp(look.slant + way * 0.05, -0.5, 0.5);
-        case 6: look.gap = clamp(look.gap + way * 0.01, 0, 0.4);
-        case 7: look.outline = int(clamp(look.outline + way, 0, 8));
-        case 8: look.shadow = clamp(look.shadow + way, 0, 12);
-        case 9: look.contrast = clamp(look.contrast + way * 0.05, 0, 0.8);
-        case 10: look.serif = clamp(look.serif + way * 0.05, 0, 1.0);
-    }
-    changed = true;
-}
-string value(int i) {
-    switch (i) {
-        case 0: return STYLES[style];
-        case 1: return format("{}", size);
-        case 2: return format("{:.2f}", look.weight);
-        case 3: return format("{:.2f}", look.wide);
-        case 4: return format("{:.1f}", look.round);
-        case 5: return format("{:.2f}", look.slant);
-        case 6: return format("{:.2f}", look.gap);
-        case 7: return format("{}", look.outline);
-        case 8: return format("{:.0f}", look.shadow);
-        case 9: return format("{:.2f}", look.contrast);
-    }
-    return format("{:.2f}", look.serif);
-}
+void turn(int way) { SETTINGS[row].turn(way); changed = true; }
 
 bool frame(float dt) {
     while (poll_event(ev)) {
@@ -86,8 +62,8 @@ bool frame(float dt) {
         if (ev.type != .KeyDown) continue;
         switch (ev.key) {
             case .Escape: return false;
-            case .Up:     row = (row + NAMES.len - 1) % NAMES.len;
-            case .Down:   row = (row + 1) % NAMES.len;
+            case .Up:     row = (row + SETTINGS.len - 1) % SETTINGS.len;
+            case .Down:   row = (row + 1) % SETTINGS.len;
             case .Left:   turn(-1);
             case .Right:  turn(1);
             case .Backspace: if (text != "") { text = substr(text, 0, char_count(text) - 1); changed = true; }
@@ -101,12 +77,12 @@ bool frame(float dt) {
     set_color(52, 62, 88, 255);
     clear();
     shown.center(text, window_width() / 2, 35 + (100 - shown.line_height()) / 2, 0xffe27a);
-    for (int i, string name : NAMES) {
+    for (int i, Setting set : SETTINGS) {
         int color = i == row ? 0xffffff : 0x98a4c4;
         float y = 215 + i * 28;
         if (i == row) small.draw("→", 40, y, 0xffe27a);
-        small.draw(name, 70, y, color);
-        small.right(value(i), 220, y, color);
+        small.draw(set.name, 70, y, color);
+        small.right(set.text(), 220, y, color);
     }
     middle.draw(ALL, 290, 211);
     small.draw("At 18 pixels: The quick brown fox jumps over the lazy dog. Zwölf Boxkämpfer jagen Viktor quer über den\ngroßen Sylter Deich. Voix ambiguë d'un cœur qui, au zéphyr, préfère les jattes de kiwis. ¿Qué tal?", 290, 455, 0xd0d8f0);

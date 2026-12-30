@@ -84,10 +84,13 @@ void arrive(procgen.Spot s) {
     took = (time() - t) * 1000;
 }
 
+// Two keys that pull opposite ways
+float axis(Key more, Key less) { return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0); }
+
 void tick() {
     float dt = 1.0 / 60;
-    float x = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0);
-    float y = (key_down(.S) ? 1.0 : 0.0) - (key_down(.W) ? 1.0 : 0.0);
+    float x = axis(.D, .A);
+    float y = axis(.S, .W);
     hero_was = hero.box.center();
     hero.vel = vec2.of(x, y).normalized().scale(110);
     hero.move(land, dt);

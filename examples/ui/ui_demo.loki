@@ -35,12 +35,12 @@ ui.Painter make_neon_painter() {
     };
     p.on_button = (r, t, bounds, label, st) => {
         ui.Color fill = st.hovered ? ui.with_alpha(t.accent, 65) : ui.with_alpha(t.surface, 220);
-        if (st.variant == ui.Variant.Primary) fill = st.active ? t.accent_active : (st.hovered ? t.accent_hover : t.accent);
+        if (st.variant == .Primary) fill = st.active ? t.accent_active : (st.hovered ? t.accent_hover : t.accent);
         r.fill_rounded_rect(bounds, bounds.h * 0.45, fill);
         r.stroke_rounded_rect(bounds, bounds.h * 0.45, st.hovered || st.focused ? t.accent : t.border, 1.5);
         float tw = r.measure_text(label);
         r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
-            st.variant == ui.Variant.Primary ? t.text_on_accent : t.text);
+            st.variant == .Primary ? t.text_on_accent : t.text);
     };
     return p;
 }
@@ -69,74 +69,62 @@ string user_name = "Loki";
 string status_msg = "Try dragging windows, switching painters, or editing themes.";
 ui.Color custom_accent = ui.hex(0x3584E4);
 
-string[] PAINTER_NAMES = [
-    "Modern (GTK4)",
-    "Classic (90s)",
-    "Minimal (HUD)",
-    "Mac Classic (1984)",
-    "Windows 3.1 (1992)",
-    "X11 Motif / CDE",
-    "Apple II CRT",
-    "Amiga Workbench 1.3",
-    "DOS Turbo Vision",
-    "Neon (Custom)",
-    "Windows 95 (1995)",
-    "Windows XP (2001)",
-    "Mac OS X Aqua (2001)",
-    "Atari ST GEM (1985)",
-    "Mac OS 9 Platinum (1997)",
+// A draw plugin, and the palette that goes with it
+struct Look { string name; string palette; ui.Painter() painter; }
+
+Look[] LOOKS = [
+    {"Modern (GTK4)", "adwaita_dark", ui_themes.modern_painter},
+    {"Classic (90s)", "retro", ui_themes.classic_painter},
+    {"Minimal (HUD)", "hud", ui_themes.minimal_painter},
+    {"Mac Classic (1984)", "mac_classic", ui_themes.mac_classic_painter},
+    {"Windows 3.1 (1992)", "win31", ui_themes.win31_painter},
+    {"X11 Motif / CDE", "motif", ui_themes.motif_painter},
+    {"Apple II CRT", "apple2_green", ui_themes.apple2_painter},
+    {"Amiga Workbench 1.3", "amiga", ui_themes.amiga_painter},
+    {"DOS Turbo Vision", "turbo_vision", ui_themes.turbo_vision_painter},
+    {"Neon (Custom)", "adwaita_dark", make_neon_painter},
+    {"Windows 95 (1995)", "win95", ui_themes.win95_painter},
+    {"Windows XP (2001)", "winxp", ui_themes.winxp_painter},
+    {"Mac OS X Aqua (2001)", "aqua", ui_themes.aqua_painter},
+    {"Atari ST GEM (1985)", "gem", ui_themes.gem_painter},
+    {"Mac OS 9 Platinum (1997)", "platinum", ui_themes.platinum_painter},
 ];
+string[] LOOK_NAMES = [l.name for l in LOOKS];
 // Every palette there is, of windows and of terminals
 themes.Palette[] PALETTES = themes.all();
 string[] THEME_NAMES = [p.name for p in PALETTES];
 string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
 string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
 
-string[] log_lines = make(string[], 0);
+string[] log_lines = [];
 
 ui.Theme theme_by_index(int idx) {
     return ui_themes.by_name(PALETTES[idx].id) catch ui.default_theme();
 }
 
 int theme_index(string id) {
-    for (int i = 0; i < PALETTES.len; i++) if (PALETTES[i].id == id) return i;
+    for (int i, themes.Palette p : PALETTES) if (p.id == id) return i;
     return 0;
 }
 
-// The palettes that go with PAINTER_NAMES
-string[] PAINTER_THEMES = [
-    "adwaita_dark", "retro", "hud", "mac_classic", "win31", "motif", "apple2_green", "amiga", "turbo_vision", "adwaita_dark",
-    "win95", "winxp", "aqua", "gem", "platinum",
-];
-int default_theme_for_painter(int p_idx) { return theme_index(PAINTER_THEMES[p_idx]); }
+// The palette's own accent and corners, until they are changed by hand
+void choose_theme(int idx) {
+    theme_idx = idx;
+    ui.Theme base = theme_by_index(idx);
+    custom_accent = base.accent;
+    radius_override = base.radius;
+    apply_style();
+}
 
 void apply_style() {
-    switch (painter_idx) {
-        case 0: ctx.set_painter(ui_themes.modern_painter());
-        case 1: ctx.set_painter(ui_themes.classic_painter());
-        case 2: ctx.set_painter(ui_themes.minimal_painter());
-        case 3: ctx.set_painter(ui_themes.mac_classic_painter());
-        case 4: ctx.set_painter(ui_themes.win31_painter());
-        case 5: ctx.set_painter(ui_themes.motif_painter());
-        case 6: ctx.set_painter(ui_themes.apple2_painter());
-        case 7: ctx.set_painter(ui_themes.amiga_painter());
-        case 8: ctx.set_painter(ui_themes.turbo_vision_painter());
-        case 9: ctx.set_painter(make_neon_painter());
-        case 10: ctx.set_painter(ui_themes.win95_painter());
-        case 11: ctx.set_painter(ui_themes.winxp_painter());
-        case 12: ctx.set_painter(ui_themes.aqua_painter());
-        case 13: ctx.set_painter(ui_themes.gem_painter());
-        case 14: ctx.set_painter(ui_themes.platinum_painter());
-    }
-    ui.Theme t = theme_by_index(theme_idx);
-    t = t with {
+    ctx.set_painter(LOOKS[painter_idx].painter());
+    ctx.set_theme(theme_by_index(theme_idx) with {
         accent = custom_accent,
         accent_hover = ui.brighten(custom_accent, 22),
         accent_active = ui.brighten(custom_accent, -24),
         border_focus = ui.brighten(custom_accent, 28),
         radius = radius_override,
-    };
-    ctx.set_theme(t);
+    });
 }
 
 bool! init() {
@@ -152,8 +140,8 @@ bool! init() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        if (ev.type == EventType.Quit) return false;
-        if (ev.type == EventType.KeyDown && ev.key == Key.Escape && !ctx.wants_text_input) return false;
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input) return false;
         ui_sdl.feed_event(ctx, ev);
     }
 
@@ -167,24 +155,16 @@ bool frame(float dt) {
     // Window 1: Style & Plugin Switcher
     if (ctx.begin_window("style_win", "Style & Draw Plugin", ui.rect(24, 24, 340, 470))) {
         ctx.muted_label("Swap draw plugin or theme live:");
-        int np = ctx.dropdown("painter", PAINTER_NAMES, painter_idx);
+        int np = ctx.dropdown("painter", LOOK_NAMES, painter_idx);
         if (np != painter_idx) {
             painter_idx = np;
-            theme_idx = default_theme_for_painter(painter_idx);
-            ui.Theme base = theme_by_index(theme_idx);
-            custom_accent = base.accent;
-            radius_override = base.radius;
-            apply_style();
-            log_lines.push("Switched painter -> " + PAINTER_NAMES[painter_idx]);
+            choose_theme(theme_index(LOOKS[np].palette));
+            log_lines.push("Switched painter -> " + LOOKS[np].name);
         }
         int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
         if (nt != theme_idx) {
-            theme_idx = nt;
-            ui.Theme base = theme_by_index(theme_idx);
-            custom_accent = base.accent;
-            radius_override = base.radius;
-            apply_style();
-            log_lines.push("Switched theme -> " + THEME_NAMES[theme_idx]);
+            choose_theme(nt);
+            log_lines.push("Switched theme -> " + THEME_NAMES[nt]);
         }
 
         ctx.separator();
@@ -203,7 +183,7 @@ bool frame(float dt) {
         }
 
         ctx.separator();
-        if (ctx.button("Test JSON Theme Round-Trip", ui.Variant.Secondary)) {
+        if (ctx.button("Test JSON Theme Round-Trip", .Secondary)) {
             string j = ui_themes.to_json(ctx.theme);
             ui.Theme loaded = ui_themes.from_json(j) catch ctx.theme;
             ctx.set_theme(loaded);
@@ -219,66 +199,10 @@ bool frame(float dt) {
         active_tab = ctx.tabs("main_tabs", TAB_NAMES, active_tab);
         ctx.spacer(4);
 
-        if (active_tab == 0) {
-            ctx.columns(3);
-            if (ctx.button("Primary", ui.Variant.Primary)) { click_count += 1; log_lines.push("Primary clicked"); }
-            ctx.tooltip("Primary accent button");
-            if (ctx.button("Success", ui.Variant.Success)) { click_count += 1; log_lines.push("Success clicked"); }
-            if (ctx.button("Danger", ui.Variant.Danger))   { click_count = 0; log_lines.push("Counter reset"); }
-            ctx.reset_row();
-
-            ctx.row([0.0, 90.0]);
-            ctx.label(format("Clicks: {}", click_count));
-            ctx.badge(click_count > 0 ? "ACTIVE" : "IDLE", click_count > 0 ? ui.Variant.Success : ui.Variant.Secondary);
-            ctx.reset_row();
-
-            ctx.separator();
-            opt_shadows = ctx.checkbox("Enable soft shadows", opt_shadows);
-            opt_vsync   = ctx.toggle("VSync enabled", opt_vsync);
-            opt_disabled = ctx.toggle("Disable inputs below", opt_disabled);
-
-            ctx.push_disabled(opt_disabled);
-            ctx.separator();
-            volume = ctx.slider("Master Volume", volume, 0.0, 1.0, "{:.0%}");
-            ctx.progress(volume, format("Output {:.0f}%", volume * 100.0));
-
-            ctx.label("Display Name:");
-            user_name = ctx.textbox("username", user_name, "Enter your name...");
-            if (ctx.submitted) {
-                status_msg = "Hello, " + user_name + "!";
-                log_lines.push(status_msg);
-            }
-
-            ctx.label("Graphics Quality:");
-            quality_idx = ctx.dropdown("quality", QUALITIES, quality_idx);
-
-            if (ctx.header("Radio Group", true)) {
-                ctx.columns(3);
-                if (ctx.radio("2D", radio_choice == 0)) radio_choice = 0;
-                if (ctx.radio("Canvas", radio_choice == 1)) radio_choice = 1;
-                if (ctx.radio("GPU", radio_choice == 2)) radio_choice = 2;
-                ctx.reset_row();
-            }
-            ctx.pop_disabled();
-        } else if (active_tab == 1) {
-            ctx.label("Current Painter: " + ctx.painter.name());
-            ctx.muted_label("loki:ui separates layout/state from rendering and painting.");
-            ctx.separator();
-            ctx.begin_panel("palette_preview", "Palette Swatches", 220.0, true);
-            ctx.colored_label("Primary Text", ctx.theme.text);
-            ctx.colored_label("Muted Text", ctx.theme.text_muted);
-            ctx.colored_label("Accent Color", ctx.theme.accent);
-            ctx.colored_label("Success Color", ctx.theme.success);
-            ctx.colored_label("Warning Color", ctx.theme.warning);
-            ctx.colored_label("Danger Color", ctx.theme.danger);
-            ctx.end_panel();
-        } else {
-            ctx.begin_panel("event_log", "Event Log", 380.0, true);
-            for (int i = 0; i < log_lines.len; i++) {
-                ctx.muted_label(format("{}. {}", i + 1, log_lines[i]));
-            }
-            ctx.end_panel();
-            if (ctx.button("Clear Log", ui.Variant.Ghost)) log_lines.clear();
+        switch (active_tab) {
+            case 0: controls_page();
+            case 1: theme_page();
+            case 2: log_page();
         }
         ctx.end_window();
     }
@@ -296,4 +220,70 @@ bool frame(float dt) {
     host.sync(ctx);
     present();
     return true;
+}
+
+// --- the pages of the widget gallery ---
+
+void controls_page() {
+    ctx.columns(3);
+    if (ctx.button("Primary", .Primary)) { click_count += 1; log_lines.push("Primary clicked"); }
+    ctx.tooltip("Primary accent button");
+    if (ctx.button("Success", .Success)) { click_count += 1; log_lines.push("Success clicked"); }
+    if (ctx.button("Danger", .Danger))   { click_count = 0; log_lines.push("Counter reset"); }
+    ctx.reset_row();
+
+    ctx.row([0.0, 90.0]);
+    ctx.label(format("Clicks: {}", click_count));
+    ctx.badge(click_count > 0 ? "ACTIVE" : "IDLE", click_count > 0 ? .Success : .Secondary);
+    ctx.reset_row();
+
+    ctx.separator();
+    opt_shadows = ctx.checkbox("Enable soft shadows", opt_shadows);
+    opt_vsync   = ctx.toggle("VSync enabled", opt_vsync);
+    opt_disabled = ctx.toggle("Disable inputs below", opt_disabled);
+
+    ctx.push_disabled(opt_disabled);
+    ctx.separator();
+    volume = ctx.slider("Master Volume", volume, 0.0, 1.0, "{:.0%}");
+    ctx.progress(volume, format("Output {:.0f}%", volume * 100.0));
+
+    ctx.label("Display Name:");
+    user_name = ctx.textbox("username", user_name, "Enter your name...");
+    if (ctx.submitted) {
+        status_msg = "Hello, " + user_name + "!";
+        log_lines.push(status_msg);
+    }
+
+    ctx.label("Graphics Quality:");
+    quality_idx = ctx.dropdown("quality", QUALITIES, quality_idx);
+
+    if (ctx.header("Radio Group", true)) {
+        ctx.columns(3);
+        if (ctx.radio("2D", radio_choice == 0)) radio_choice = 0;
+        if (ctx.radio("Canvas", radio_choice == 1)) radio_choice = 1;
+        if (ctx.radio("GPU", radio_choice == 2)) radio_choice = 2;
+        ctx.reset_row();
+    }
+    ctx.pop_disabled();
+}
+
+void theme_page() {
+    ctx.label("Current Painter: " + ctx.painter.name());
+    ctx.muted_label("loki:ui separates layout/state from rendering and painting.");
+    ctx.separator();
+    ctx.begin_panel("palette_preview", "Palette Swatches", 220.0, true);
+    ctx.colored_label("Primary Text", ctx.theme.text);
+    ctx.colored_label("Muted Text", ctx.theme.text_muted);
+    ctx.colored_label("Accent Color", ctx.theme.accent);
+    ctx.colored_label("Success Color", ctx.theme.success);
+    ctx.colored_label("Warning Color", ctx.theme.warning);
+    ctx.colored_label("Danger Color", ctx.theme.danger);
+    ctx.end_panel();
+}
+
+void log_page() {
+    ctx.begin_panel("event_log", "Event Log", 380.0, true);
+    for (int i, string line : log_lines) ctx.muted_label(format("{}. {}", i + 1, line));
+    ctx.end_panel();
+    if (ctx.button("Clear Log", .Ghost)) log_lines.clear();
 }

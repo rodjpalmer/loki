@@ -8,32 +8,29 @@
 //   W A S D / Space       walk, strafe & jump (std:3d/player3d)
 //   Mouse / Arrows        aim & look (click window to lock mouse; Esc releases / quits)
 //   Left Click / F        fire active weapon
-//   1..9                  switch all 9 presets:
-//                           1 bullet, 2 shotgun, 3 railgun, 4 laser_beam, 5 lightning_gun,
-//                           6 laser_bolt, 7 rocket, 8 plasma, 9 goo
-//   0                     custom weapon built in 1 line via `with { ... }` (Tri-Bounce Plasma)
-//   [ / ] or Wheel        cycle weapons (animated holster & draw)
+//   Right Click / V       aim down the sights
+//   Middle Click / Q      the other way that it fires, if it has one
+//   1..9, 0               the first ten presets of std:3d/shooter3d
+//   [ / ] or Wheel        cycle all of them; the last is a weapon of our own, made in 1 line via `with { ... }`
 //   H                     switch weapon orientation: Right -> Center -> Left
 //   R                     reload (animated tilt + magazine drop + slide rack)
 //   Esc                   quit
+//
+// The arena and what stands in it are in range.loki.
 
 import "loki:audio";
-import "loki:csg";
-import "loki:math";
-import "loki:texture";
 import "sdl:effects";
 import "sdl:g3d";
 import "sdl:input";
-import "sdl:textures";
 import "std:3d/camera3d";
 import "std:audio/mixer";
 import "std:3d/player3d";
-import "std:shiny";
 import "std:3d/shooter3d";
 import "std:vec3";
 import "std:3d/weapons";
 import "std:weather";
 import "std:3d/world";
+import "range.loki";
 
 Font letters = builtin_font();
 
@@ -41,8 +38,6 @@ Event ev = {};
 world.World w;
 world.Scene scene;
 
-csg.Solid          arena_solid;
-g3d.Model          arena_model;
 player3d.Walker    hero;
 camera3d.Rig       rig;
 shooter3d.System   guns;
@@ -55,73 +50,10 @@ weapons.Renderer   vm_gfx;
 weapons.Pose       vm_pose;
 int                weapon_idx = 0;
 
-class Dummy {
-    int       id;
-    vec3.Vec3 home;
-    vec3.Vec3 pos;
-    vec3.Vec3 vel;
-    float     hp;
-    float     max_hp;
-    float     flash;
-    float     respawn;
-    float     phase;
-    bool      moves;
-}
-
-Dummy[] dummies;
-g3d.Mesh dummy_body;
-g3d.Mesh dummy_head;
 int   kills = 0;
 float clock = 0.0;
 bool  mouse_locked = false;
 string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire switch | H hand | R reload | [ ] weapons";
-
-g3d.Material resolve_mat(string name) {
-    texture.Recipe r = shiny.concrete();
-    switch (name) {
-        case "floor":  r = shiny.cobbles();
-        case "wall":   r = shiny.bricks();
-        case "pillar": r = shiny.metal();
-        case "crate":  r = shiny.planks();
-        default:       r = shiny.concrete();
-    }
-    textures.Maps m = textures.maps(r, 128) catch return g3d.material(185, 190, 200);
-    g3d.Material mat = g3d.mapped(m.color, m.normal, null);
-    mat.specular = 0.35;
-    mat.shininess = 36.0;
-    return mat;
-}
-
-csg.Solid build_arena() {
-    // 36m x 36m firing range floor + perimeter walls + cover pillars + backstop blocks
-    csg.Solid s = csg.box(36.0, 1.0, 36.0, "floor") |> csg.translate(0.0, -0.5, 0.0);
-    s = s |> csg.union(csg.box(36.0, 6.0, 1.0, "wall") |> csg.translate(0.0, 3.0, -18.0));
-    s = s |> csg.union(csg.box(36.0, 6.0, 1.0, "wall") |> csg.translate(0.0, 3.0,  18.0));
-    s = s |> csg.union(csg.box(1.0, 6.0, 36.0, "wall") |> csg.translate(-18.0, 3.0, 0.0));
-    s = s |> csg.union(csg.box(1.0, 6.0, 36.0, "wall") |> csg.translate( 18.0, 3.0, 0.0));
-
-    // Cover pillars & crates for bouncing laser bolts, sticky goo, and splash damage tests
-    s = s |> csg.union(csg.box(2.0, 4.5, 2.0, "pillar") |> csg.translate(-6.0, 2.25, -4.0));
-    s = s |> csg.union(csg.box(2.0, 4.5, 2.0, "pillar") |> csg.translate( 6.0, 2.25, -4.0));
-    s = s |> csg.union(csg.box(2.4, 1.4, 1.6, "crate")  |> csg.translate(-2.8, 0.70, -7.5));
-    s = s |> csg.union(csg.box(2.4, 1.4, 1.6, "crate")  |> csg.translate( 2.8, 0.70, -7.5));
-    s = s |> csg.union(csg.box(4.5, 3.2, 1.2, "wall")   |> csg.translate( 0.0, 1.60, -13.0));
-    return s |> csg.box_uv(0.5);
-}
-
-shooter3d.Target[] live_targets() {
-    shooter3d.Target[] out = make(shooter3d.Target[], 0);
-    for (int i = 0; i < dummies.len; i++) {
-        if (dummies[i].respawn > 0.0) continue;
-        out.push(shooter3d.Target{
-            .id     = dummies[i].id,
-            .pos    = dummies[i].pos,
-            .radius = 0.52,
-            .height = 1.85,
-        });
-    }
-    return out;
-}
 
 void equip_index(int idx) {
     int next = (idx + arsenal.len) % arsenal.len;
@@ -129,33 +61,29 @@ void equip_index(int idx) {
     weapon_idx = next;
     active_gun.equip(arsenal[weapon_idx]);
     vm.switch_to(weapons.for_weapon(active_gun.weapon));
-    status_msg = "Equipped [" + string(weapon_idx == 9 ? 0 : weapon_idx + 1) + "] " + active_gun.weapon.name;
+    status_msg = "Equipped " + active_gun.weapon.name;
 }
+
+void toggle_alt() {
+    if (!active_gun.has_alt) return;
+    active_gun.toggle_alt();
+    status_msg = "Fire mode: " + active_gun.current().name + (active_gun.alt_mode ? " (ALT)" : " (PRIMARY)");
+}
+
+void lock_mouse(bool on) {
+    mouse_locked = on;
+    input.set_relative_mouse(on);
+}
+
+// Two keys that pull opposite ways
+float axis(Key more, Key less) { return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0); }
 
 void draw_lights() {
     gfx.draw_lights(guns, 5);
 }
 
 void draw_solid() {
-    g3d.draw_model(arena_model, g3d.Transform{});
-
-    // Draw target dummies
-    for (int i = 0; i < dummies.len; i++) {
-        Dummy d = dummies[i];
-        if (d.respawn > 0.0) continue;
-        int rr = d.flash > 0.0 ? 255 : 220;
-        int gg = d.flash > 0.0 ? 80  : 140;
-        int bb = d.flash > 0.0 ? 60  : 55;
-        g3d.Material bm = g3d.material(rr, gg, bb);
-        bm.specular = 0.3;
-        if (d.flash > 0.0) bm.glow = 0.9;
-        g3d.draw(dummy_body, g3d.Transform{.x = d.pos.x, .y = d.pos.y + 0.72, .z = d.pos.z}, bm);
-
-        g3d.Material hm = g3d.material(245, 225, 195);
-        if (d.flash > 0.0) hm.glow = 0.8;
-        g3d.draw(dummy_head, g3d.Transform{.x = d.pos.x, .y = d.pos.y + 1.56, .z = d.pos.z}, hm);
-    }
-
+    range.draw();
     gfx.draw_solid(guns, clock);
     if (w.pass == .Picture) vm_gfx.draw(vm, vm_pose);
 }
@@ -179,55 +107,19 @@ bool! init() {
     w.hear(0.35);
     sfx = shooter3d.attach_audio();
 
-    arena_solid = build_arena();
-    csg.MeshData[] parts = csg.to_parts(arena_solid);
-    g3d.ModelPart[] mp = make(g3d.ModelPart[], 0);
-    for (int i = 0; i < parts.len; i++) {
-        mp.push(g3d.ModelPart{
-            .name     = parts[i].material,
-            .mesh     = g3d.mesh(parts[i].vertices, parts[i].indices),
-            .material = resolve_mat(parts[i].material),
-        });
-    }
-    arena_model = g3d.Model{.parts = mp};
-
-    hero = player3d.walker(player3d.first_person(), player3d.on_solid(arena_solid), vec3.of(0.0, 0.1, 10.5));
+    range.build();
+    hero = player3d.walker(player3d.first_person(), player3d.on_solid(range.arena), vec3.of(0.0, 0.1, 10.5));
     rig  = camera3d.rig();
     rig.shake_size = 0.35;
 
-    // Populate target dummies (static line for railgun piercing + strafing targets)
-    dummies = make(Dummy[], 0);
-    vec3.Vec3[] spots = [
-        vec3.of(-9.5, 0.0, -9.0),
-        vec3.of(-4.5, 0.0, -10.0),
-        vec3.of( 0.0, 0.0, -6.0),
-        vec3.of( 0.0, 0.0, -8.5),
-        vec3.of( 0.0, 0.0, -11.0),
-        vec3.of( 4.5, 0.0, -10.0),
-        vec3.of( 9.5, 0.0, -9.0),
-    ];
-    for (int i = 0; i < spots.len; i++) {
-        dummies.push(Dummy{
-            .id = i, .home = spots[i], .pos = spots[i], .vel = vec3.zero(),
-            .hp = 100.0, .max_hp = 100.0, .phase = float(i) * 1.1,
-            .moves = (i == 0 || i == 6),
-        });
-    }
-    dummy_body = g3d.capsule(0.42, 1.35, 14);
-    dummy_head = g3d.sphere(0.28, 12);
-
-    // Build arsenal: all 27 built-in presets + 1 custom data-driven weapon!
-    arsenal = make(shooter3d.Weapon[], 0);
-    string[] pnames = shooter3d.preset_names();
-    for (int i = 0; i < pnames.len; i++) {
-        arsenal.push(shooter3d.preset(pnames[i]));
-    }
+    // All presets, and one of our own
+    arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names()];
     arsenal.push(shooter3d.plasma() with {
         name = "tri_bounce_plasma",
         pellets = 3, spread_deg = 4.2, bounces = 3, bounce_damp = 0.88,
         color_core = 0xFFF0FF, color_outer = 0xFF22D8, fire_rate = 3.2,
     });
-    guns = shooter3d.system(shooter3d.on_solid(arena_solid), 42, live_targets);
+    guns = shooter3d.system(shooter3d.on_solid(range.arena), 42, range.targets);
     gfx  = shooter3d.renderer();
     active_gun = shooter3d.gun(arsenal[0]);
     vm     = weapons.viewmodel(weapons.for_weapon(arsenal[0]), .Right);
@@ -250,16 +142,8 @@ bool frame(float dt) {
     float turn_y = 0.0;
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
-        if (ev.type == .MouseDown && ev.button == 1 && !mouse_locked) {
-            mouse_locked = true;
-            input.set_relative_mouse(true);
-        }
-        if (ev.type == .MouseDown && ev.button == 2) {
-            if (active_gun.has_alt) {
-                active_gun.toggle_alt();
-                status_msg = "Fire mode: " + active_gun.current().name + (active_gun.alt_mode ? " (ALT)" : " (PRIMARY)");
-            }
-        }
+        if (ev.type == .MouseDown && ev.button == 1 && !mouse_locked) lock_mouse(true);
+        if (ev.type == .MouseDown && ev.button == 2) toggle_alt();
         if (ev.type == .MouseMove && mouse_locked) {
             float sens = 0.0024 * vm.sensitivity(72.0);
             turn_x -= ev.dx * sens;
@@ -269,56 +153,35 @@ bool frame(float dt) {
             if (ev.y > 0.0) equip_index(weapon_idx - 1);
             if (ev.y < 0.0) equip_index(weapon_idx + 1);
         }
-        if (ev.type == .KeyDown && !ev.repeat) {
-            if (ev.key == .Escape) {
-                if (mouse_locked) {
-                    mouse_locked = false;
-                    input.set_relative_mouse(false);
-                } else {
-                    return false;
-                }
-            }
-            if (ev.key == .Num1) equip_index(0);
-            if (ev.key == .Num2) equip_index(1);
-            if (ev.key == .Num3) equip_index(2);
-            if (ev.key == .Num4) equip_index(3);
-            if (ev.key == .Num5) equip_index(4);
-            if (ev.key == .Num6) equip_index(5);
-            if (ev.key == .Num7) equip_index(6);
-            if (ev.key == .Num8) equip_index(7);
-            if (ev.key == .Num9) equip_index(8);
-            if (ev.key == .Num0) equip_index(9);
-            if (ev.key == .LeftBracket)  equip_index(weapon_idx - 1);
-            if (ev.key == .RightBracket) equip_index(weapon_idx + 1);
-            if (ev.key == .H) {
+        if (ev.type != .KeyDown || ev.repeat) continue;
+        int digit = int(ev.key) - int(Key.Num1);        // 1 to 9, and then 0
+        if (digit >= 0 && digit < 10) equip_index(digit);
+        switch (ev.key) {
+            case .Escape:
+                if (!mouse_locked) return false;
+                lock_mouse(false);
+            case .LeftBracket:  equip_index(weapon_idx - 1);
+            case .RightBracket: equip_index(weapon_idx + 1);
+            case .Q, .Tab:      toggle_alt();
+            case .H:
                 vm.cycle_hand();
                 status_msg = "Weapon orientation: " + weapons.hand_name(vm.hand);
-            }
-            if (ev.key == .Q || ev.key == .Tab) {
-                if (active_gun.has_alt) {
-                    active_gun.toggle_alt();
-                    status_msg = "Fire mode: " + active_gun.current().name + (active_gun.alt_mode ? " (ALT)" : " (PRIMARY)");
-                }
-            }
-            if (ev.key == .R) {
+            case .R:
                 bool was_rel = active_gun.reloading;
                 active_gun.start_reload();
                 if (!was_rel && active_gun.reloading) vm.on_reload(active_gun.weapon.reload_time);
-            }
         }
     }
 
-    if (key_down(.Left))  turn_x += 2.1 * step_dt;
-    if (key_down(.Right)) turn_x -= 2.1 * step_dt;
-    if (key_down(.Up))    turn_y += 1.6 * step_dt;
-    if (key_down(.Down))  turn_y -= 1.6 * step_dt;
+    turn_x += axis(.Left, .Right) * 2.1 * step_dt;
+    turn_y += axis(.Up, .Down) * 1.6 * step_dt;
 
     hero.yaw   += turn_x;
     hero.pitch = clamp(hero.pitch + turn_y, -1.45, 1.45);
 
     player3d.Walk wk = player3d.Walk{
-        .ahead  = (key_down(.W) ? 1.0 : 0.0) - (key_down(.S) ? 1.0 : 0.0),
-        .right  = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0),
+        .ahead  = axis(.W, .S),
+        .right  = axis(.D, .A),
         .jump   = key_down(.Space),
         .sprint = key_down(.LShift),
         .crouch = key_down(.LCtrl),
@@ -363,68 +226,42 @@ bool frame(float dt) {
 
     guns.update(step_dt);
 
-    // Process impacts & splash damage on dummies
-    for (shooter3d.Impact imp : guns.take_impacts()) {
-        if (imp.is_splash || imp.weapon == "rocket" || imp.weapon == "goo") {
-            if (!imp.is_splash) sfx.play_explosion(clock, imp.weapon == "rocket" ? 1.0 : 0.65);
-        }
-        if (imp.target_id >= 0 && imp.target_id < dummies.len) {
-            Dummy d = dummies[imp.target_id];
-            if (d.respawn > 0.0) continue;
-            d.hp -= imp.damage;
-            d.flash = 0.14;
-            d.vel = d.vel.along(vec3.of(imp.dir.x, 0.0, imp.dir.z), imp.knockback * 0.45);
-            if (d.hp <= 0.0) {
-                d.respawn = 3.0;
-                d.hp = d.max_hp;
-                kills++;
-                sfx.play_explosion(clock, 0.7);
-            }
-        }
+    for (shooter3d.Impact hit : guns.take_impacts()) {
+        if (!hit.is_splash && (hit.weapon == "rocket" || hit.weapon == "goo")) sfx.play_explosion(clock, hit.weapon == "rocket" ? 1.0 : 0.65);
+        if (range.hurt(hit)) { kills++; sfx.play_explosion(clock, 0.7); }
     }
-
-    // Update dummies (motion, knockback damping, respawn)
-    for (int i = 0; i < dummies.len; i++) {
-        Dummy d = dummies[i];
-        if (d.flash > 0.0) d.flash = max(0.0, d.flash - step_dt);
-        if (d.respawn > 0.0) {
-            d.respawn = max(0.0, d.respawn - step_dt);
-            if (d.respawn <= 0.0) { d.pos = d.home; d.vel = vec3.zero(); }
-            continue;
-        }
-        if (d.moves) {
-            d.pos = d.home.along(vec3.right(), sin(clock * 1.4 + d.phase) * 3.2);
-        } else {
-            d.pos = d.pos.add(d.vel.scale(step_dt));
-            d.vel = d.vel.scale(max(0.0, 1.0 - 6.0 * step_dt));
-            d.pos = vec3.lerp(d.pos, d.home, min(1.0, step_dt * 1.8));
-        }
-    }
+    range.update(step_dt, clock);
 
     float cur_fov = vm.fov(72.0);
     g3d.Camera cam = rig.update(shot with { fov = cur_fov, far = 240.0 }, step_dt);
     w.update(step_dt, cam);
     w.render(cam, scene);
 
-    // Dynamic crosshair (tightens into precision dot / scope reticle when zoomed ADS)
-    int cx = window_width() / 2;
-    int cy = window_height() / 2;
-    if (vm_pose.ads > 0.75 && active_gun.weapon.name == "sniper") {
+    crosshair(window_width() / 2, window_height() / 2);
+    hud(cur_fov);
+    present();
+    return true;
+}
+
+// It tightens into a dot when zoomed, or into the reticle of a scope
+void crosshair(int cx, int cy) {
+    float ads = vm_pose.ads;
+    if (ads > 0.75 && active_gun.weapon.name == "sniper") {
         set_color(20, 24, 30, 210);
         fill_rect(cx - 180, cy, 360, 1);
         fill_rect(cx, cy - 180, 1, 360);
         set_color(255, 65, 65, 240);
         fill_rect(cx - 2, cy - 2, 4, 4);
     } else {
-        int gap = int(lerp(6.0, 2.0, vm_pose.ads));
-        int arm = int(lerp(6.0, 3.0, vm_pose.ads));
-        set_color(255, 255, 255, int(lerp(220.0, 150.0, vm_pose.ads)));
+        int gap = int(lerp(6, 2, ads));
+        int arm = int(lerp(6, 3, ads));
+        set_color(255, 255, 255, int(lerp(220, 150, ads)));
         fill_rect(cx - gap - arm, cy - 1, arm, 2);
-        fill_rect(cx + gap,       cy - 1, arm, 2);
+        fill_rect(cx + gap, cy - 1, arm, 2);
         fill_rect(cx - 1, cy - gap - arm, 2, arm);
-        fill_rect(cx - 1, cy + gap,       2, arm);
-        if (vm_pose.ads > 0.2) {
-            set_color(255, 90, 70, int(230.0 * vm_pose.ads));
+        fill_rect(cx - 1, cy + gap, 2, arm);
+        if (ads > 0.2) {
+            set_color(255, 90, 70, int(230 * ads));
             fill_rect(cx - 1, cy - 1, 2, 2);
         }
     }
@@ -432,23 +269,20 @@ bool frame(float dt) {
         set_color(20, 24, 34, 200);
         fill_rect(cx - 32, cy + 16, 64, 6);
         set_color(255, 205, 65, 240);
-        fill_rect(cx - 31, cy + 17, int(62.0 * active_gun.charge), 4);
+        fill_rect(cx - 31, cy + 17, int(62 * active_gun.charge), 4);
     }
+}
 
-    // HUD
+void hud(float fov) {
+    shooter3d.Gun g = active_gun;
+    string ammo = g.weapon.mag_size <= 0 ? "INF" : g.reloading ? "RELOADING..." : format("{}/{}", g.ammo, g.weapon.mag_size);
+    string mode = !g.has_alt ? "" : format(g.alt_mode ? " [ALT: {}]" : " [MMB/Q: {}]", g.alt.name);
+    string zoom = vm_pose.ads > 0.1 ? format("  |  ADS {:.0f}deg", fov) : "";
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 880, 74);
-    string ammo_txt = active_gun.weapon.mag_size <= 0
-        ? "INF"
-        : (active_gun.reloading ? "RELOADING..." : (string(active_gun.ammo) + "/" + string(active_gun.weapon.mag_size)));
-    string mode_txt = active_gun.has_alt
-        ? (active_gun.alt_mode ? (" [ALT: " + active_gun.alt.name + "]") : (" [MMB/Q: " + active_gun.alt.name + "]"))
-        : "";
-    string ads_txt = vm_pose.ads > 0.1 ? ("  |  ADS " + string(int(cur_fov)) + "deg") : "";
-    letters.draw("[" + string(weapon_idx + 1) + "/" + string(arsenal.len) + "] " + active_gun.weapon.name + mode_txt + "  |  Hand: " + weapons.hand_name(vm.hand) + "  |  Ammo: " + ammo_txt + ads_txt + "  |  Kills: " + string(kills), 24, 20, 0xF0F8FF);
-    letters.draw("Active: " + string(guns.projectiles.len) + " projectiles, " + string(guns.traces.len) + " traces  |  Shots: " + string(guns.shots_fired) + "  Hits: " + string(guns.hits_recorded), 24, 40, 0xA8E4B0);
+    letters.draw(format("[{}/{}] {}{}  |  Hand: {}  |  Ammo: {}{}  |  Kills: {}",
+                        weapon_idx + 1, arsenal.len, g.weapon.name, mode, weapons.hand_name(vm.hand), ammo, zoom, kills), 24, 20, 0xF0F8FF);
+    letters.draw(format("Active: {} projectiles, {} traces  |  Shots: {}  Hits: {}",
+                        guns.projectiles.len, guns.traces.len, guns.shots_fired, guns.hits_recorded), 24, 40, 0xA8E4B0);
     letters.draw(status_msg, 24, 60, 0xAAD0F5);
-
-    present();
-    return true;
 }

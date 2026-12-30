@@ -11,6 +11,7 @@
 // Hot reload works here too: change a colour, a light or the fog and save.
 
 import "loki:app";
+import "loki:texture";
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:gamepad";
@@ -19,7 +20,7 @@ import "sdl:desktop";
 import "sdl:textures";
 import "std:font";
 import "std:shiny";
-import "std:strings";
+import "std:vec2";
 
 gpu.Target view;            // 3D is drawn here, then shown with draw_texture
 g3d.Mesh cube;
@@ -34,7 +35,7 @@ gpu.Buffer wave_mesh;
 audio.Sound blip;
 audio.Sound hum;
 audio.Voice hum_voice;
-font.Face hud;  
+font.Face hud;
 
 Event ev = {};
 float yaw = 35;
@@ -57,10 +58,9 @@ bool! init() {
     ground = g3d.plane(16, 16, 8);
     floor_tiles = try textures.tile(shiny.tiles(1, 4, 0x8AA890), 256);
     marble = try textures.tile(shiny.marble(3), 256);
-    for (shiny.Named n : [
-        shiny.Named{"bricks", shiny.bricks()}, shiny.Named{"rust", shiny.rust()}, shiny.Named{"planks", shiny.planks()},
-        shiny.Named{"circuits", shiny.circuits()}, shiny.Named{"hazard", shiny.hazard()}, shiny.Named{"lava", shiny.lava()},
-    ]) sides.push(try textures.tile(n.recipe, 256));
+    for (texture.Recipe r : [shiny.bricks(), shiny.rust(), shiny.planks(), shiny.circuits(), shiny.hazard(), shiny.lava()]) {
+        sides.push(try textures.tile(r, 256));
+    }
     hud = font.face(18);
     blip = audio.load(app.assets.path("blip.wav")) catch null;
     hum = audio.load(app.assets.path("hum.wav")) catch null;
@@ -73,33 +73,26 @@ bool! init() {
 // ---------------------------------------------------------------------------
 
 void! make_wave() {
-    gpu.Shader vs = try gpu.load_shader(app.assets.path("shaders/wave.vert.spv"), gpu.Stage.Vertex, 0, 1);
-    gpu.Shader fs = try gpu.load_shader(app.assets.path("shaders/wave.frag.spv"), gpu.Stage.Fragment, 0, 0);
+    gpu.Shader vs = try gpu.load_shader(app.assets.path("shaders/wave.vert.spv"), .Vertex, 0, 1);
+    gpu.Shader fs = try gpu.load_shader(app.assets.path("shaders/wave.frag.spv"), .Fragment, 0, 0);
     wave = try gpu.create_pipeline(gpu.PipelineDesc{
         .vertex = vs,
         .fragment = fs,
-        .attributes = [gpu.Format.Float3, gpu.Format.Float4],   // position, colour
-        .primitive = gpu.Primitive.Triangles,
-        .cull = gpu.Cull.None,
+        .attributes = [.Float3, .Float4],   // position, colour
+        .primitive = .Triangles,
+        .cull = .None,
         .depth_test = true,
         .depth_write = true,
     });
 
-    float[] v = make(float[], 0);
-    int n = 48;
-    float size = 4;
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j < n; j++) {
-            float x0 = -size / 2 + size * float(i) / float(n);
-            float x1 = -size / 2 + size * float(i + 1) / float(n);
-            float z0 = -size / 2 + size * float(j) / float(n);
-            float z1 = -size / 2 + size * float(j + 1) / float(n);
-            v = wave_vertex(v, x0, z0);
-            v = wave_vertex(v, x1, z0);
-            v = wave_vertex(v, x1, z1);
-            v = wave_vertex(v, x0, z0);
-            v = wave_vertex(v, x1, z1);
-            v = wave_vertex(v, x0, z1);
+    float[] v = [];
+    const int N = 48;
+    const float CELL = 4.0 / N;
+    for (int i : 0..N) for (int j : 0..N) {
+        float x = i * CELL - 2;
+        float z = j * CELL - 2;
+        for (vec2.Vec2 c : [vec2.of(0, 0), vec2.of(1, 0), vec2.of(1, 1), vec2.of(0, 0), vec2.of(1, 1), vec2.of(0, 1)]) {
+            v = wave_vertex(v, x + c.x * CELL, z + c.y * CELL);
         }
     }
     wave_mesh = gpu.vertex_buffer(v);
@@ -107,8 +100,7 @@ void! make_wave() {
 
 // 7 floats a vertex: x y z, r g b a
 float[] wave_vertex(float[] v, float x, float z) {
-    v.push(x); v.push(0); v.push(z);
-    v.push(0.2 + (x + 2) * 0.15); v.push(0.45); v.push(0.9 - (z + 2) * 0.12); v.push(1);
+    for (float f : [x, 0, z, 0.2 + (x + 2) * 0.15, 0.45, 0.9 - (z + 2) * 0.12, 1]) v.push(f);
     return v;
 }
 
@@ -125,33 +117,29 @@ bool frame(float dt) {
             case .Quit:
                 return false;
             case .KeyDown:
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.F) desktop.set_fullscreen(!desktop.fullscreen());
-                if (ev.key == Key.W) wire = !wire;
-                if (ev.key == Key.M) toggle_hum();
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .F: desktop.set_fullscreen(!desktop.fullscreen());
+                    case .W: wire = !wire;
+                    case .M: toggle_hum();
+                }
             case .MouseDown:
                 if (ev.button == 1) {
                     dragging = true;
                     fire(ev.x);
                 }
-            case .MouseUp:
-                if (ev.button == 1) dragging = false;
-            case .MouseMove:
-                if (dragging) {
-                    yaw -= ev.dx * 0.3;
-                    pitch += ev.dy * 0.3;
-                }
-            case .MouseWheel:
-                dist -= ev.y * 0.8;
+            case .MouseUp:    if (ev.button == 1) dragging = false;
+            case .MouseMove:  if (dragging) { yaw -= ev.dx * 0.3; pitch += ev.dy * 0.3; }
+            case .MouseWheel: dist -= ev.y * 0.8;
             case .GamepadDown:
                 if (ev.control == int(gamepad.Button.South)) fire(float(window_width()) / 2);
         }
     }
 
     if (gamepad.connected(0)) {
-        yaw -= gamepad.axis(0, gamepad.Axis.RightX) * 120 * dt;
-        pitch += gamepad.axis(0, gamepad.Axis.RightY) * 90 * dt;
-        dist += (gamepad.axis(0, gamepad.Axis.LeftTrigger) - gamepad.axis(0, gamepad.Axis.RightTrigger)) * 8 * dt;
+        yaw -= gamepad.axis(0, .RightX) * 120 * dt;
+        pitch += gamepad.axis(0, .RightY) * 90 * dt;
+        dist += (gamepad.axis(0, .LeftTrigger) - gamepad.axis(0, .RightTrigger)) * 8 * dt;
     }
     pitch = clamp(pitch, -5, 85);
     dist = clamp(dist, 3, 30);
@@ -174,18 +162,16 @@ bool frame(float dt) {
     set_color(0, 0, 0, 255);
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
-    hud_text("Loki 3D   " + gpu.driver() + "   " + strings.pad_left(string(int(shown_fps)), 4, " ") + " fps   " +
-             string(view.w) + " x " + string(view.h), 12, 12, 230, 230, 240);
-    hud_text("drag / right stick: orbit    wheel / triggers: zoom    click / A: blip    F: fullscreen    W: wireframe    M: hum",
-             12, float(window_height()) - 26, 150, 160, 180);
-    if (gamepad.connected(0)) hud_text("gamepad: " + gamepad.name(0), 12, 34, 150, 220, 150);
+    hud.draw(format("Loki 3D   {}   {:4.0f} fps   {} x {}", gpu.driver(), shown_fps, view.w, view.h), 12, 12, 0xE6E6F0);
+    hud.draw("drag / right stick: orbit    wheel / triggers: zoom    click / A: blip    F: fullscreen    W: wireframe    M: hum",
+             12, float(window_height()) - 26, 0x96A0B4);
+    if (gamepad.connected(0)) hud.draw("gamepad: " + gamepad.name(0), 12, 34, 0x96DC96);
 
     // a label that follows a point in the scene
     float lx = cos(clock) * 3;
     float lz = sin(clock) * 3;
     float[] p = g3d.project(cam, view, lx, 1.7, lz);
-    if (p[0] >= 0) hud_text("warm light", p[0] * float(window_width()) / float(view.w) - 36,
-                            p[1] * float(window_height()) / float(view.h), 255, 190, 140);
+    if (p[0] >= 0) hud.draw("warm light", p[0] * window_width() / view.w - 36, p[1] * window_height() / view.h, 0xFFBE8C);
     present();
     return true;
 }
@@ -206,17 +192,14 @@ void draw_scene(g3d.Camera cam) {
     for (int i = 0; i < 6; i++) {
         float a = float(i) * 60 + clock * 20;
         float r = a * PI / 180;
-        g3d.Material m = g3d.textured(sides[i]);
-        m.specular = 0.4;
-        m.wireframe = wire;
+        g3d.Material m = g3d.textured(sides[i]) with { specular = 0.4, wireframe = wire };
         g3d.draw(cube, g3d.Transform{
             .x = cos(r) * 4.5, .y = 0.6 + sin(clock * 2 + float(i)) * 0.25, .z = sin(r) * 4.5,
             .yaw = a * 2, .pitch = clock * 30, .scale = 0.9,
         }, m);
     }
 
-    g3d.Material stone = g3d.textured(marble);
-    stone.wireframe = wire;
+    g3d.Material stone = g3d.textured(marble) with { wireframe = wire };
     for (int i = 0; i < 4; i++) {
         float r = (float(i) * 90 + 45) * PI / 180;
         g3d.draw(pillar, g3d.Transform{.x = cos(r) * 6.5, .y = 1, .z = sin(r) * 6.5}, stone);
@@ -229,28 +212,19 @@ void draw_scene(g3d.Camera cam) {
     // the custom shader, in the same pass: it uses g3d's camera through mvp()
     gpu.bind(wave);
     float[] u = g3d.mvp(cam, view, g3d.Transform{.y = 0.35});
-    u.push(clock); u.push(0); u.push(0); u.push(0);   // vec4 time: std140 pads to 4 floats
+    for (float f : [clock, 0, 0, 0]) u.push(f);       // vec4 time: std140 pads to 4 floats
     gpu.vertex_uniforms(0, u);
     gpu.draw(wave_mesh, 0, wave_mesh.count / 7);
 
     // see-through things go last
-    g3d.Material glass = g3d.material(180, 220, 255);
-    glass.a = 80;
-    glass.specular = 1;
-    glass.shininess = 96;
+    g3d.Material glass = g3d.material(180, 220, 255) with { a = 80, specular = 1, shininess = 96 };
     g3d.draw(ball, g3d.Transform{.y = 2.4, .scale = 1.4}, glass);
 
     g3d.end();
 }
 
 g3d.Material glow(int r, int g, int b) {
-    g3d.Material m = g3d.material(r, g, b);
-    m.unlit = true;
-    return m;
-}
-
-void hud_text(string s, float x, float y, int r, int g, int b) {
-    hud.draw(s, x, y, r << 16 | g << 8 | b);
+    return g3d.material(r, g, b) with { unlit = true };
 }
 
 // ---------------------------------------------------------------------------
@@ -266,9 +240,6 @@ void fire(float x) {
 
 void toggle_hum() {
     if (hum == null) return;
-    if (audio.playing(hum_voice)) {
-        audio.fade_out(hum_voice, 0.5);
-    } else {
-        hum_voice = audio.play_ex(hum, 0.4, 1, 0, true);
-    }
+    if (audio.playing(hum_voice)) audio.fade_out(hum_voice, 0.5);
+    else hum_voice = audio.play_ex(hum, 0.4, 1, 0, true);
 }

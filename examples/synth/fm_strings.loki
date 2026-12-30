@@ -10,6 +10,7 @@
 //   Esc          quit
 
 import "loki:audio";
+import "piano.loki";
 
 Font letters = builtin_font();
 
@@ -21,28 +22,19 @@ int octave_shift = 0;
 int step_idx = 0;
 int tick_accum = 0;
 
-string[] PRESET_NAMES = [
-    "1: FM E-Piano (Algo 4)",
-    "2: FM Slap Bass (Algo 1)",
-    "3: FM Tubular Bell (Algo 4)",
-    "4: FM Synth Brass (Algo 2)",
-    "5: KS Steel Guitar",
-    "6: KS Nylon Guitar",
-    "7: KS Concert Harp",
-    "8: KS Plucked Bass",
-    "9: KS Koto / Harpsichord"
-];
+// What the solo track can play. A function makes the instrument, so each choice is a new one
+struct Preset { string name; string about; audio.Instrument() sound; }
 
-string[] PRESET_DESC = [
-    "4-op DX Rhodes: dual modulator->carrier pairs with tine sparkle",
-    "4-op YM2612/DX punchy slap bass with op4 self-feedback grit",
-    "4-op inharmonic 3.5x & 1.414x metallic tubular bell",
-    "4-op swelling brass (Algo 2) routed through 24dB ladder filter",
-    "Karplus-Strong steel acoustic guitar (fractional delay + pick comb)",
-    "Karplus-Strong warm classical nylon guitar with softer damping",
-    "Karplus-Strong concert harp with long shimmering decay",
-    "Karplus-Strong deep fingerstyle plucked bass guitar",
-    "Karplus-Strong crisp near-bridge koto / harpsichord"
+Preset[] PRESETS = [
+    {"FM E-Piano (Algo 4)", "4-op DX Rhodes: dual modulator->carrier pairs with tine sparkle", audio.fm_epiano},
+    {"FM Slap Bass (Algo 1)", "4-op YM2612/DX punchy slap bass with op4 self-feedback grit", audio.fm_bass},
+    {"FM Tubular Bell (Algo 4)", "4-op inharmonic 3.5x & 1.414x metallic tubular bell", audio.fm_bell},
+    {"FM Synth Brass (Algo 2)", "4-op swelling brass (Algo 2) routed through 24dB ladder filter", audio.fm_brass},
+    {"KS Steel Guitar", "Karplus-Strong steel acoustic guitar (fractional delay + pick comb)", audio.ks_guitar},
+    {"KS Nylon Guitar", "Karplus-Strong warm classical nylon guitar with softer damping", audio.ks_nylon},
+    {"KS Concert Harp", "Karplus-Strong concert harp with long shimmering decay", audio.ks_harp},
+    {"KS Plucked Bass", "Karplus-Strong deep fingerstyle plucked bass guitar", audio.ks_bass},
+    {"KS Koto / Harpsichord", "Karplus-Strong crisp near-bridge koto / harpsichord", audio.ks_koto},
 ];
 
 float[] meters = [0.0, 0.0, 0.0, 0.0, 0.0];
@@ -52,27 +44,11 @@ int[] BASS_NOTES  = [38, -1, -1, 38, -1, -1, 41, -1, 43, -1, -1, 43, -1, 45, 43,
 int[] GUIT_NOTES  = [62, 65, 69, 72, 69, 65, 62, 69, 60, 64, 67, 71, 67, 64, 60, 67];
 int[] BELL_NOTES  = [74, -1, -1, -1, -1, -1, 77, -1, -1, -1, 79, -1, -1, -1, 81, -1];
 
-audio.Instrument make_preset(int idx) {
-    switch (idx) {
-        case 0: return audio.fm_epiano();
-        case 1: return audio.fm_bass();
-        case 2: return audio.fm_bell();
-        case 3: return audio.fm_brass();
-        case 4: return audio.ks_guitar();
-        case 5: return audio.ks_nylon();
-        case 6: return audio.ks_harp();
-        case 7: return audio.ks_bass();
-        case 8: return audio.ks_koto();
-    }
-    return audio.fm_epiano();
-}
-
 void apply_solo_preset(int idx) {
     selected_preset = idx;
     audio.release(4);
-    audio.Instrument inst = make_preset(idx);
-    inst.volume = 0.78;
-    audio.set_instrument(4, inst);
+    audio.Instrument inst = PRESETS[idx].sound();
+    audio.set_instrument(4, inst with { volume = 0.78 });
 }
 
 bool! init() {
@@ -80,28 +56,16 @@ bool! init() {
     set_tick_rate(60);
 
     // Track 0: FM Rhodes chords
-    audio.Instrument ep = audio.fm_epiano();
-    ep.volume = 0.50;
-    ep.pan = -0.25;
-    audio.set_instrument(0, ep);
+    audio.set_instrument(0, audio.fm_epiano() with { volume = 0.50, pan = -0.25 });
 
     // Track 1: Karplus-Strong acoustic guitar arpeggio
-    audio.Instrument gtr = audio.ks_guitar();
-    gtr.volume = 0.58;
-    gtr.pan = 0.30;
-    audio.set_instrument(1, gtr);
+    audio.set_instrument(1, audio.ks_guitar() with { volume = 0.58, pan = 0.30 });
 
     // Track 2: 4-Op FM punchy slap bass
-    audio.Instrument bass = audio.fm_bass();
-    bass.volume = 0.62;
-    bass.pan = 0.0;
-    audio.set_instrument(2, bass);
+    audio.set_instrument(2, audio.fm_bass() with { volume = 0.62, pan = 0.0 });
 
     // Track 3: FM Bell + shimmer accents
-    audio.Instrument bell = audio.fm_bell();
-    bell.volume = 0.34;
-    bell.pan = -0.40;
-    audio.set_instrument(3, bell);
+    audio.set_instrument(3, audio.fm_bell() with { volume = 0.34, pan = -0.40 });
 
     // Track 4: Playable solo instrument
     apply_solo_preset(0);
@@ -114,16 +78,10 @@ void trigger_step(int s) {
     // Rhodes pad chords on steps 0 and 8
     if (s == 0) {
         audio.release(0);
-        audio.note(0, 50, 0.65);  // D3
-        audio.note(0, 57, 0.65);  // A3
-        audio.note(0, 60, 0.60);  // C4
-        audio.note(0, 64, 0.58);  // E4
+        for (int n : [50, 57, 60, 64]) audio.note(0, n, 0.62);      // D3 A3 C4 E4
     } else if (s == 8) {
         audio.release(0);
-        audio.note(0, 48, 0.65);  // C3
-        audio.note(0, 55, 0.65);  // G3
-        audio.note(0, 59, 0.60);  // B3
-        audio.note(0, 62, 0.58);  // D4
+        for (int n : [48, 55, 59, 62]) audio.note(0, n, 0.62);      // C3 G3 B3 D4
     }
 
     // Karplus-Strong acoustic guitar arpeggio on every 16th/8th
@@ -167,34 +125,27 @@ bool frame(float dt) {
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.Space) {
-                    groove_on = !groove_on;
-                    if (!groove_on) {
-                        for (int t = 0; t < 4; t++) audio.release(t);
-                    }
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:
+                        groove_on = !groove_on;
+                        if (!groove_on) {
+                            for (int t = 0; t < 4; t++) audio.release(t);
+                        }
+                    case .LeftBracket:  octave_shift = imax(octave_shift - 1, -2);
+                    case .RightBracket: octave_shift = imin(octave_shift + 1, 2);
+                    case .R:
+                        wet_high = !wet_high;
+                        audio.reverb(wet_high ? 0.88 : 0.72, 0.38, wet_high ? 0.55 : 0.32);
                 }
-                if (ev.key == Key.Num1) apply_solo_preset(0);
-                if (ev.key == Key.Num2) apply_solo_preset(1);
-                if (ev.key == Key.Num3) apply_solo_preset(2);
-                if (ev.key == Key.Num4) apply_solo_preset(3);
-                if (ev.key == Key.Num5) apply_solo_preset(4);
-                if (ev.key == Key.Num6) apply_solo_preset(5);
-                if (ev.key == Key.Num7) apply_solo_preset(6);
-                if (ev.key == Key.Num8) apply_solo_preset(7);
-                if (ev.key == Key.Num9) apply_solo_preset(8);
-                if (ev.key == Key.LeftBracket && octave_shift > -2) octave_shift -= 1;
-                if (ev.key == Key.RightBracket && octave_shift < 2) octave_shift += 1;
-                if (ev.key == Key.R) {
-                    wet_high = !wet_high;
-                    audio.reverb(wet_high ? 0.88 : 0.72, 0.38, wet_high ? 0.55 : 0.32);
-                }
-                int n = piano(ev.key);
+                int digit = int(ev.key) - int(Key.Num1);
+                if (digit >= 0 && digit < PRESETS.len) apply_solo_preset(digit);
+                int n = piano.note(ev.key);
                 if (n >= 0) {
                     audio.note(4, n + octave_shift * 12, 0.88);
                 }
             case .KeyUp:
-                int n = piano(ev.key);
+                int n = piano.note(ev.key);
                 if (n >= 0) {
                     audio.release_note(4, n + octave_shift * 12);
                 }
@@ -248,38 +199,17 @@ bool frame(float dt) {
 
     // Solo preset selector list
     letters.draw("Solo Keyboard Presets (press 1-9 to switch, A..K to play):", 28, 288, 0xDCE4F5);
-    for (int i = 0; i < PRESET_NAMES.len; i++) {
+    for (int i, Preset p : PRESETS) {
         float y = 316 + float(i) * 24;
         if (i == selected_preset) {
             set_color(48, 62, 98, 255);
             fill_rect(24, y - 3, 888, 20);
         }
-        letters.draw(PRESET_NAMES[i], 32, y, i == selected_preset ? 0xFFEB9B : 0xA0AAC0);
-        if (i == selected_preset) {
-            letters.draw(PRESET_DESC[i], 290, y, 0xB9D7FF);
-        }
+        letters.draw(format("{}: {}", i + 1, p.name), 32, y, i == selected_preset ? 0xFFEB9B : 0xA0AAC0);
+        if (i == selected_preset) letters.draw(p.about, 290, y, 0xB9D7FF);
     }
 
     letters.draw("Space groove   1-9 preset   A W S E D F T G Y H U J K play   [ / ] octave   R reverb   Esc quit", 28, 562, 0x78849C);
     present();
     return true;
-}
-
-int piano(Key k) {
-    switch (k) {
-        case .A: return 60;
-        case .W: return 61;
-        case .S: return 62;
-        case .E: return 63;
-        case .D: return 64;
-        case .F: return 65;
-        case .T: return 66;
-        case .G: return 67;
-        case .Y: return 68;
-        case .H: return 69;
-        case .U: return 70;
-        case .J: return 71;
-        case .K: return 72;
-    }
-    return -1;
 }

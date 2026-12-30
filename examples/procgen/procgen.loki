@@ -48,7 +48,7 @@ bool! init() {
 void make_it() {
     float v = sets[int(kind)];
     float t = time();
-    switch (kind) {
+    switch! (kind) {
         case .Rooms:
             level = procgen.rooms(W, H, seed, procgen.dungeon() with { loops = v, wide = wide });
             call = format("procgen.rooms({}, {}, {}, procgen.dungeon() with {{ loops = {:.2f}, wide = {} }})", W, H, seed, v, wide);

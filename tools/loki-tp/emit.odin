@@ -578,6 +578,10 @@ emit_wrappers :: proc(e: ^TP_Emit) {
 		strings.write_byte(sb, ')')
 		has_ret := f.ret != nil && f.ret.kind != .Void
 		if has_ret do fmt.sbprintf(sb, " -> %s", odin_type(e, f.ret))
+		if f.native != nil {
+			emit_native_wrapper(e, f)
+			continue
+		}
 		strings.write_string(sb, " {\n\t")
 		if has_ret do strings.write_string(sb, "return ")
 		fmt.sbprintf(sb, "fn_%d(", fid)
@@ -613,6 +617,28 @@ emit_wrappers :: proc(e: ^TP_Emit) {
 		}
 		strings.write_string(sb, ")\n}\n\n")
 	}
+}
+
+// The body for a function of the host that is used as a value: there is no fn_N, so
+// it makes the same call as emit_native_call does in a script.
+emit_native_wrapper :: proc(e: ^TP_Emit, f: ^loki.Func) {
+	sb := &e.sb
+	start := len(sb.buf)
+	strings.write_string(sb, " {\n")
+	has_ret := f.ret != nil && f.ret.kind != .Void
+	cur := make([]^loki.Type, len(f.params), context.temp_allocator)
+	for p, i in f.params {
+		cur[i] = tp_compute_type(e.prog, p)
+		fmt.sbprintf(sb, "\t%s: %s = p%d\n", stack_name(e, i, cur[i]), odin_type(e, cur[i]), i)
+	}
+	dst := stack_name(e, 0, f.ret) if has_ret else ""
+	if has_ret && (len(f.params) == 0 || dst != stack_name(e, 0, cur[0])) {
+		fmt.sbprintf(sb, "\t%s: %s\n", dst, odin_type(e, f.ret))
+	}
+	emit_native_call(e, f, cur, 0, 0, "\t")
+	if has_ret do fmt.sbprintf(sb, "\treturn %s\n", dst)
+	strings.write_string(sb, "}\n\n")
+	place_site(e, start, TP_Site{f.index, 0})
 }
 
 // ---------------------------------------------------------------------------
@@ -1293,6 +1319,23 @@ emit_block_transfer :: proc(e: ^TP_Emit, an: ^TP_Func_Analysis, cur: []^loki.Typ
 	}
 }
 
+// "\x01" stands for a place in the script, in what was written from `start` on.
+place_site :: proc(e: ^TP_Emit, start: int, site: TP_Site) {
+	text := string(e.sb.buf[start:])
+	if strings.contains(text, "\x01") {
+		id, ok := e.site_of[site]
+		if !ok {
+			id = len(e.sites)
+			append(&e.sites, site)
+			e.site_of[site] = id
+		}
+		fixed, _ := strings.replace_all(text, "\x01", fmt.tprintf("%d", id), context.temp_allocator)
+		fixed = strings.clone(fixed, context.temp_allocator)
+		resize(&e.sb.buf, start)
+		strings.write_string(&e.sb, fixed)
+	}
+}
+
 // Emits one instruction (or fused pair) and updates `cur` in lockstep with tp_step.
 emit_ins :: proc(
 	e: ^TP_Emit,
@@ -1306,21 +1349,7 @@ emit_ins :: proc(
 ) -> bool {
 	start := len(e.sb.buf)
 	if !emit_ins_raw(e, an, f, pc, ins, cur, indent, terminated) do return false
-	// "\x01" stands for this place in the script.
-	text := string(e.sb.buf[start:])
-	if strings.contains(text, "\x01") {
-		site := TP_Site{f.index, f.lines[pc]}
-		id, ok := e.site_of[site]
-		if !ok {
-			id = len(e.sites)
-			append(&e.sites, site)
-			e.site_of[site] = id
-		}
-		fixed, _ := strings.replace_all(text, "\x01", fmt.tprintf("%d", id), context.temp_allocator)
-		fixed = strings.clone(fixed, context.temp_allocator)
-		resize(&e.sb.buf, start)
-		strings.write_string(&e.sb, fixed)
-	}
+	place_site(e, start, TP_Site{f.index, f.lines[pc]})
 	return true
 }
 

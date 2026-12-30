@@ -33,7 +33,7 @@ Texture[]     small;
 textures.Animation large;       // the chosen one, as a tile
 float         now = 0;
 Piece[]       pieces;
-Show          show = Show.Gallery;
+Show          show = .Gallery;
 int           chosen = 0;
 int           seed = 0;
 float         x = 0;
@@ -51,13 +51,8 @@ string active_cat_name() {
 
 string active_header() {
     string mc = main_cats[main_idx];
-    string sub_str = "";
-    if (mc != "all") {
-        string[] subs = shiny.subcategories(mc);
-        sub_str = (sub_idx < 0)
-            ? format(" / all ({} sub-cats)", subs.len)
-            : format(" / {}", subs[sub_idx]);
-    }
+    string[] subs = shiny.subcategories(mc);
+    string sub_str = mc == "all" ? "" : sub_idx < 0 ? format(" / all ({} sub-cats)", subs.len) : " / " + subs[sub_idx];
     return format("Shiny: {}{} ({} textures)  |  Tab: category  [ ]: sub-cat  1-3: view  Space: seed={}",
                   mc, sub_str, recipes.len, seed);
 }
@@ -122,9 +117,9 @@ bool! frame(float dt) {
             case .KeyDown:
                 switch (ev.key) {
                     case .Escape: return false;
-                    case .Num1: show = Show.Gallery;
-                    case .Num2: show = Show.Tile;
-                    case .Num3: show = Show.Endless;
+                    case .Num1: show = .Gallery;
+                    case .Num2: show = .Tile;
+                    case .Num3: show = .Endless;
                     case .Space: seed++; try make_gallery();
                     case .Tab:
                         main_idx = (main_idx + 1) % main_cats.len;
@@ -132,31 +127,31 @@ bool! frame(float dt) {
                         try make_gallery();
                     case .LeftBracket:  try step_sub(-1);
                     case .RightBracket: try step_sub(1);
-                    case .Left:  if (show == Show.Gallery) try choose(chosen - 1);
-                    case .Right: if (show == Show.Gallery) try choose(chosen + 1);
+                    case .Left:  if (show == .Gallery) try choose(chosen - 1);
+                    case .Right: if (show == .Gallery) try choose(chosen + 1);
                 }
             case .MouseDown:
                 dragging = true;
-                if (show == Show.Gallery && int(ev.y) >= BAR_H) {
+                if (show == .Gallery && int(ev.y) >= BAR_H) {
                     int cols = gallery_cols();
                     int i = (int(ev.y) - BAR_H) / cell_h() * cols + int(ev.x) / cell_w();
-                    if (i >= 0 && i < recipes.len) { try choose(i); show = Show.Tile; }
+                    if (i >= 0 && i < recipes.len) { try choose(i); show = .Tile; }
                 }
             case .MouseUp: dragging = false;
             case .MouseMove: if (dragging) { x -= ev.dx; y -= ev.dy; }
         }
     }
-    if (show != Show.Gallery) {
+    if (show != .Gallery) {
         float speed = 500 * dt;
-        if (key_down(Key.Left))  x -= speed;
-        if (key_down(Key.Right)) x += speed;
-        if (key_down(Key.Up))    y -= speed;
-        if (key_down(Key.Down))  y += speed;
+        if (key_down(.Left))  x -= speed;
+        if (key_down(.Right)) x += speed;
+        if (key_down(.Up))    y -= speed;
+        if (key_down(.Down))  y += speed;
     }
 
     set_color(14, 14, 22, 255);
     clear();
-    switch (show) {
+    switch! (show) {
         case .Gallery: draw_gallery();
         case .Tile:    draw_tiles();
         case .Endless: try draw_endless();
@@ -177,14 +172,14 @@ void draw_gallery() {
     int cw = cell_w();
     int ch = cell_h();
     float size = float(imax(imin(cw - 12, ch - 26), 24));
-    for (int i = 0; i < small.len; i++) {
+    for (int i, Texture picture : small) {
         float px = float(i % cols * cw) + (float(cw) - size) / 2;
         float py = float(BAR_H + i / cols * ch) + 5;
         if (i == chosen) {
             set_color(255, 220, 90, 255);
             fill_rect(px - 3, py - 3, size + 6, size + 6);
         }
-        draw_texture(small[i], px, py, size, size);
+        draw_texture(picture, px, py, size, size);
         letters.draw((recipes[i].recipe.moves() ? "> " : "") + recipes[i].name, px, py + size + 3, 0xDCDCEB);
     }
     label(active_header());
@@ -204,16 +199,13 @@ void! draw_endless() {
     int across = window_width() / CHUNK + 2;
     int down = window_height() / CHUNK + 2;
 
-    int i = 0;
-    while (i < pieces.len) {
-        Piece p = pieces[i];
-        if (p.cx < first_x - 1 || p.cx > first_x + across || p.cy < first_y - 1 || p.cy > first_y + down) {
-            free_texture(p.picture);
-            pieces.remove(i);
-        } else {
-            i++;
-        }
+    // what is out of sight is let go
+    Piece[] near = [];
+    for (Piece p : pieces) {
+        if (p.cx < first_x - 1 || p.cx > first_x + across || p.cy < first_y - 1 || p.cy > first_y + down) free_texture(p.picture);
+        else near.push(p);
     }
+    pieces = near;
     int made = 0;
     for (int cy = first_y; cy < first_y + down; cy++) {
         for (int cx = first_x; cx < first_x + across; cx++) {

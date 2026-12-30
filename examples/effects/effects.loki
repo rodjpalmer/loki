@@ -25,7 +25,7 @@ gpu.Target below;               // the scene from under the street, for its pudd
 bool bumps = true;
 bool glows = true;
 bool reflections = true;
-Weather weather = Weather.Rain;
+Weather weather = .Rain;
 bool bloom = true;
 bool film = false;
 float now = 0;
@@ -76,14 +76,13 @@ texture.Recipe night() {
 }
 
 // Materials with maps, and the maps to give back when they are switched on again
-g3d.Material[] made;
-textures.Maps[] maps_of;
+struct Made { g3d.Material look; textures.Maps maps; }
+Made[] made;
 
 g3d.Material! made_of(texture.Recipe r, int size) {
     textures.Maps maps = try textures.maps(r, size);
     g3d.Material m = g3d.mapped(maps.color, maps.normal, maps.glow);
-    made.push(m);
-    maps_of.push(maps);
+    made.push(Made{m, maps});
     return m;
 }
 
@@ -118,9 +117,7 @@ bool! init() {
     water.specular = 1;
     water.shininess = 100;
     stone = try made_of(shiny.stone(), 256);
-    chrome = g3d.material(200, 205, 215);
-    chrome.specular = 1;
-    chrome.shininess = 90;
+    chrome = g3d.material(200, 205, 215) with { specular = 1, shininess = 90 };
 
     dust = effects.dust();
     falling = [effects.dust(1), effects.rain(), effects.snow(), effects.embers()];
@@ -168,14 +165,14 @@ void draw_scene() {
     g3d.draw(pool, g3d.at(3.3, 0.46, -0.4), water);
 
     effects.particles(dust, now);
-    if (weather != Weather.Clear) effects.particles(falling[int(weather)], now);
+    if (weather != .Clear) effects.particles(falling[int(weather)], now);
     effects.burst(sparks, now - sparks_at);
 }
 
 void switch_effects() {
-    for (int i = 0; i < made.len; i++) {
-        made[i].normal_map = bumps ? maps_of[i].normal : null;
-        made[i].glow_map = glows ? maps_of[i].glow : null;
+    for (Made m : made) {
+        m.look.normal_map = bumps ? m.maps.normal : null;
+        m.look.glow_map = glows ? m.maps.glow : null;
     }
     tower.glow = glows ? 0.6 : 0;
     asphalt.reflect = reflections ? 0.75 : 0;

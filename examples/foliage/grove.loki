@@ -1,0 +1,45 @@
+// grove.loki - a wood for foliage.loki: 36 plants of 5 species, drawn with 15 pairs of meshes.
+import "loki:math";
+import "sdl:g3d";
+import "std:3d/foliage";
+
+const int VARIANTS = 3;                         // of each species
+string[] KINDS = ["oak", "birch", "pine", "bush", "fern"];
+const int FERN = 4;
+
+struct Item { int kind, variant; float x, z, yaw, scale; }
+
+g3d.Mesh[] wood = [];                           // by species, then variant; null: it has none
+g3d.Mesh[] leaves = [];
+Item[] items = [];
+
+g3d.Mesh mesh_of(foliage.MeshData m) { return m.triangle_count > 0 ? g3d.mesh(m.vertices, m.indices) : null; }
+
+// Once, the first time that somebody wants to see it
+void build() {
+    if (items.len > 0) return;
+    for (int k, string name : KINDS) {
+        for (foliage.Plant p : foliage.forest_variants(foliage.spec(name), VARIANTS, 100 + k * 53, 1)) {
+            wood.push(mesh_of(p.wood));
+            leaves.push(mesh_of(p.leaves));
+        }
+    }
+    math.Rng dice = math.rng(2026);
+    for (int i : 0..36) {
+        float angle = i / 36.0 * TAU + dice.next_range(-0.18, 0.18);
+        float away = dice.next_range(3.2, 16.5);
+        int kind = i < 10 ? 0 : i < 16 ? 1 : i < 24 ? 2 : i < 30 ? 3 : FERN;
+        if (kind >= 3) away = dice.next_range(1.6, 11.5);       // what is low stands in the middle
+        items.push(Item{kind, dice.next_int(0, VARIANTS - 1), cos(angle) * away, sin(angle) * away,
+                        dice.next_range(0, 360), dice.next_range(0.82, 1.24)});
+    }
+}
+
+void draw(g3d.Material bark, g3d.Material leaf, g3d.Material frond) {
+    for (Item it : items) {
+        int mesh = it.kind * VARIANTS + it.variant;
+        g3d.Transform at = g3d.Transform{.x = it.x, .z = it.z, .yaw = it.yaw, .scale = it.scale};
+        if (it.kind != FERN && wood[mesh] != null) g3d.draw(wood[mesh], at, bark);
+        if (leaves[mesh] != null) g3d.draw(leaves[mesh], at, it.kind == FERN ? frond : leaf);
+    }
+}

@@ -16,12 +16,14 @@
 // tick(), which the runner calls 60 times a second however fast frames come.
 
 import "loki:audio";
+import "piano.loki";
+import "std:strings";
 
 Font letters = builtin_font();
 
 Event ev = {};
 float[] meters = [0.0, 0.0, 0.0, 0.0];
-string[] rows = make(string[], 0);   // every pattern's rows, 16 per pattern, for the display
+string[] rows = [];      // every pattern's rows, 16 per pattern, for the display
 float drive = 0.35;
 float wet = 0.35;
 int cap = 0;              // index into CAPS
@@ -33,55 +35,28 @@ bool! init() {
 
     // Instruments 0..5. Each channel plays one at a time, and a song row can
     // switch it: channel 3 here plays kick, snare and hat.
-    audio.Instrument lead = audio.instrument(audio.Wave.Square);
-    lead.duty = 0.25;
-    lead.decay = 0.2;
-    lead.sustain = 0.5;
-    lead.release = 0.25;
-    lead.vibrato_rate = 5.5;
-    lead.vibrato_depth = 0.15;
-    lead.reverb = 0.35;
-    lead.volume = 0.55;
+    audio.Instrument lead = audio.instrument(.Square) with {
+        duty = 0.25, decay = 0.2, sustain = 0.5, release = 0.25, vibrato_rate = 5.5, vibrato_depth = 0.15,
+        reverb = 0.35, volume = 0.55,
+    };
     audio.define(0, lead);
 
-    audio.Instrument arp = audio.instrument(audio.Wave.Triangle);
-    arp.decay = 0.3;
-    arp.sustain = 0.45;
-    arp.release = 0.4;
-    arp.reverb = 0.5;
-    arp.volume = 0.5;
-    audio.define(1, arp);
+    audio.define(1, audio.instrument(.Triangle) with {
+        decay = 0.3, sustain = 0.45, release = 0.4, reverb = 0.5, volume = 0.5,
+    });
 
-    audio.Instrument bass = audio.instrument(audio.Wave.Saw);
-    bass.attack = 0.002;
-    bass.decay = 0.25;
-    bass.sustain = 0.3;
-    bass.release = 0.08;
-    bass.cutoff = 700;
-    bass.resonance = 0.6;
-    bass.drive = drive;
-    bass.volume = 0.7;
-    audio.define(2, bass);
+    audio.define(2, audio.instrument(.Saw) with {
+        attack = 0.002, decay = 0.25, sustain = 0.3, release = 0.08, cutoff = 700, resonance = 0.6,
+        drive = drive, volume = 0.7,
+    });
 
-    audio.Instrument kick = audio.instrument(audio.Wave.Sine);
-    kick.attack = 0.001;
-    kick.decay = 0.14;
-    kick.sustain = 0;
-    kick.drive = 0.5;
-    kick.volume = 1;
-    audio.define(3, kick);
+    audio.define(3, audio.instrument(.Sine) with {
+        attack = 0.001, decay = 0.14, sustain = 0, drive = 0.5, volume = 1,
+    });
 
-    audio.Instrument snare = audio.instrument(audio.Wave.Noise);
-    snare.decay = 0.14;
-    snare.cutoff = 6000;
-    snare.reverb = 0.25;
-    snare.volume = 0.55;
-    audio.define(4, snare);
+    audio.define(4, audio.instrument(.Noise) with { decay = 0.14, cutoff = 6000, reverb = 0.25, volume = 0.55 });
 
-    audio.Instrument hat = audio.instrument(audio.Wave.Noise);
-    hat.decay = 0.035;
-    hat.volume = 0.25;
-    audio.define(5, hat);
+    audio.define(5, audio.instrument(.Noise) with { decay = 0.035, volume = 0.25 });
 
     audio.set_instrument(0, lead);     // the keyboard plays the lead sound
     audio.reverb(0.75, 0.4, wet);
@@ -102,21 +77,17 @@ bool! init() {
 
 // One 16-row pattern: a row is four cells, "lead | chord | bass | drums".
 void! add_bar(int id, string[] lead, string chord, string arp, string bass) {
-    string[] pattern = make(string[], 0);
-    for (int r = 0; r < 16; r++) {
-        string c = ".";
-        if (r == 0) c = chord + " 1 40 " + arp;          // held, arpeggiated each tick
-        string b = "off";
-        if (r % 2 == 0) b = bass + " 2";
+    string[] pattern = [];
+    for (int r, string note : lead) {
+        string c = r == 0 ? chord + " 1 40 " + arp : ".";       // held, arpeggiated each tick
+        string b = r % 2 == 0 ? bass + " 2" : "off";
         string d = ".";
-        if (r % 8 == 0) {
-            d = "C-2 3";                                   // kick
-        } else if (r % 8 == 4) {
-            d = "D-3 4";                                   // snare: noise, pitched
-        } else if (r % 2 == 0) {
-            d = "A-6 5";                                   // hat
+        switch (r % 8) {
+            case 0:    d = "C-2 3";                             // kick
+            case 4:    d = "D-3 4";                             // snare: noise, pitched
+            case 2, 6: d = "A-6 5";                             // hat
         }
-        string row = lead[r] + " | " + c + " | " + b + " | " + d;
+        string row = strings.join([note, c, b, d], " | ");
         pattern.push(row);
         rows.push(row);
     }
@@ -143,52 +114,46 @@ bool frame(float dt) {
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.Space) {
-                    if (audio.song_playing()) {
-                        audio.stop_song();
-                    } else {
-                        start_song();
-                    }
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:
+                        if (audio.song_playing()) audio.stop_song(); else start_song();
+                    case .Num1: set_drive(drive - 0.1);
+                    case .Num2: set_drive(drive + 0.1);
+                    case .Num3: set_wet(wet - 0.1);
+                    case .Num4: set_wet(wet + 0.1);
+                    case .Tab:
+                        cap = (cap + 1) % CAPS.len;
+                        set_fps(CAPS[cap]);
                 }
-                if (ev.key == Key.Num1) set_drive(drive - 0.1);
-                if (ev.key == Key.Num2) set_drive(drive + 0.1);
-                if (ev.key == Key.Num3) set_wet(wet - 0.1);
-                if (ev.key == Key.Num4) set_wet(wet + 0.1);
-                if (ev.key == Key.Tab) {
-                    cap = (cap + 1) % CAPS.len;
-                    set_fps(CAPS[cap]);
-                }
-                int n = piano(ev.key);
+                int n = piano.note(ev.key);
                 if (n >= 0) audio.note(0, n, 0.9);
             case .KeyUp:
-                if (piano(ev.key) >= 0) audio.release(0);
+                if (piano.note(ev.key) >= 0) audio.release(0);
         }
     }
 
     set_color(14, 16, 24, 255);
     clear();
     letters.draw("loki:audio", 24, 16, 0xE6E6F0, 1, 2);
-    string cap_text = "vsync";
-    if (CAPS[cap] > 0) cap_text = string(CAPS[cap]);
-    letters.draw("fps " + string(int(fps() + 0.5)) + " (cap " + cap_text + ")   ticks " + string(ticks()), 300, 16, 0x8C96AA, 1, 2);
-    letters.draw("drive " + string(int(drive * 100 + 0.5)) + "%   reverb " + string(int(wet * 100 + 0.5)) + "%", 24, 44, 0x8C96AA, 1, 2);
+    string cap_text = CAPS[cap] > 0 ? string(CAPS[cap]) : "vsync";
+    letters.draw(format("fps {:.0f} (cap {})   ticks {}", fps(), cap_text, ticks()), 300, 16, 0x8C96AA, 1, 2);
+    letters.draw(format("drive {:.0%}   reverb {:.0%}", drive, wet), 24, 44, 0x8C96AA, 1, 2);
 
     // meters
-    string[] names = ["lead", "chord", "bass", "drums"];
-    for (int ch = 0; ch < 4; ch++) {
+    for (int ch, string name : ["lead", "chord", "bass", "drums"]) {
         float y = 80 + float(ch) * 34;
         set_color(40, 44, 60, 255);
         fill_rect(110, y, 300, 22);
         set_color(90 + ch * 40, 200 - ch * 30, 140 + ch * 25, 255);
         fill_rect(110, y, 300 * meters[ch], 22);
-        letters.draw(names[ch], 24, y + 5, 0xC8C8D7);
+        letters.draw(name, 24, y + 5, 0xC8C8D7);
     }
 
     // the pattern playing now, tracker style
     int pos = audio.song_position();
     int row = audio.song_row();
-    letters.draw("pattern " + string(pos) + "   row " + string(row) + (audio.song_playing() ? "" : "   (stopped)"), 450, 82, 0x8C96AA);
+    letters.draw(format("pattern {}   row {}{}", pos, row, audio.song_playing() ? "" : "   (stopped)"), 450, 82, 0x8C96AA);
     for (int r = 0; r < 16; r++) {
         float y = 104 + float(r) * 14;
         bool now = r == row && audio.song_playing();
@@ -213,24 +178,4 @@ void set_drive(float d) {
 void set_wet(float w) {
     wet = clamp(w, 0, 1);
     audio.reverb(0.75, 0.4, wet);
-}
-
-// A piano on the home row: A = C4 ... K = C5. -1 for other keys.
-int piano(Key k) {
-    switch (k) {
-        case .A: return 60;
-        case .W: return 61;
-        case .S: return 62;
-        case .E: return 63;
-        case .D: return 64;
-        case .F: return 65;
-        case .T: return 66;
-        case .G: return 67;
-        case .Y: return 68;
-        case .H: return 69;
-        case .U: return 70;
-        case .J: return 71;
-        case .K: return 72;
-    }
-    return -1;
 }

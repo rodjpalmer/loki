@@ -39,20 +39,19 @@ bool! fill() {
     calls = [];
     across = size > 24 ? 10 : size > 16 ? 14 : 20;
     int down = size > 24 ? 5 : size > 16 ? 7 : 10;
-    switch (page) {
+    switch! (page) {
         case .Monsters:
-            for (int i = first; i < first + across * down; i++) { all.push(sprites.monster(i, size)); calls.push(format("sprites.monster({}, {})", i, size)); }
+            for (int i : first..first + across * down) show(sprites.monster(i, size), format("sprites.monster({}, {})", i, size));
         case .Ships:
-            for (int i = first; i < first + across * down; i++) { all.push(sprites.ship(i, size)); calls.push(format("sprites.ship({}, {})", i, size)); }
+            for (int i : first..first + across * down) show(sprites.ship(i, size), format("sprites.ship({}, {})", i, size));
         case .Items:
             across = 16;
-            for (int y = 0; y < (size > 24 ? 6 : 8); y++) for (int k = 0; k < 16; k++) {
-                all.push(sprites.item(sprites.Item(k), first + y, size));
-                calls.push(format("sprites.item(.{}, {}, {})", sprites.Item(k), first + y, size));
+            for (int seed : first..first + (size > 24 ? 6 : 8)) for (int k : 0..16) {
+                show(sprites.item(sprites.Item(k), seed, size), format("sprites.item(.{}, {}, {})", sprites.Item(k), seed, size));
             }
         case .Steps:
             across = 9;
-            for (int i = first; i < first + 6; i++) {
+            for (int i : first..first + 6) {
                 sprites.Sprite plain = sprites.text([
                     "..88..88..",
                     ".88888888.",
@@ -79,8 +78,8 @@ bool! fill() {
             }
     }
     int[][] palettes = [[], sprites.PICO8, sprites.SWEETIE, sprites.POCKET];
-    if (palette > 0) for (int i = 0; i < all.len; i++) {
-        all[i] = all[i].limited(palettes[palette]);
+    if (palette > 0) for (int i, sprites.Sprite s : all) {
+        all[i] = s.limited(palettes[palette]);
         calls[i] += format(".limited(sprites.{})", NAMES[palette]);
     }
     if (tex != null) free_texture(tex);
@@ -97,7 +96,7 @@ bool! frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type != .KeyDown) continue;
         changed = true;
-        int step = page == .Items ? 8 : page == .Steps ? 5 : 100;
+        int step = [100, 100, 8, 5][int(page)];
         switch (ev.key) {
             case .Escape: return false;
             case .Space, .Right: first += step;

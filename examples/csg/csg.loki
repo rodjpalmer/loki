@@ -45,7 +45,7 @@ string aim_info = "";
 
 // Resolve TrenchBroom / CSG material names directly to procedural std:shiny PBR textures!
 g3d.Material resolve_material(string name) {
-    texture.Recipe r = shiny.cobbles();
+    texture.Recipe r = shiny.concrete();
     bool has_glow = false;
     switch (name) {
         case "stone_floor": r = shiny.cobbles();
@@ -57,24 +57,16 @@ g3d.Material resolve_material(string name) {
         case "brass":       r = shiny.brushed_brass();
         case "steel":       r = shiny.metal(1, 0x7A8490);
         case "spire":       r = shiny.glow_pool(); has_glow = true;
-        default:            r = shiny.concrete();
     }
     textures.Maps m = textures.maps(r, 128) catch return g3d.material(200, 205, 215);
-    g3d.Material mat = g3d.mapped(m.color, m.normal, has_glow ? m.glow : null);
-    mat.specular = 0.45;
-    mat.shininess = 48.0;
+    g3d.Material mat = g3d.mapped(m.color, m.normal, has_glow ? m.glow : null) with { specular = 0.45, shininess = 48.0 };
     if (has_glow) mat.glow = 1.4;
     return mat;
 }
 
 g3d.Model parts_to_model(csg.MeshData[] parts) {
-    g3d.ModelPart[] mp = make(g3d.ModelPart[], 0);
-    for (int i = 0; i < parts.len; i++) {
-        g3d.Mesh mesh = g3d.mesh(parts[i].vertices, parts[i].indices);
-        g3d.Material mat = resolve_material(parts[i].material);
-        mp.push(g3d.ModelPart{ .name = parts[i].material, .mesh = mesh, .material = mat });
-    }
-    return g3d.Model{ .parts = mp };
+    return g3d.Model{ .parts = [g3d.ModelPart{ .name = p.material, .mesh = g3d.mesh(p.vertices, p.indices), .material = resolve_material(p.material) }
+                                for p in parts] };
 }
 
 // Build an OpenSCAD-style mechanical CSG monument (booleans + hull + twisted extrude)
@@ -101,6 +93,14 @@ player3d.Walking moves(int which) {
     }
     return player3d.first_person() with { speed = 5.5, step = 0.56 };
 }
+
+void! export_monument() {
+    try csg.export_obj(monument, app.state.path("monument.obj"));
+    try csg.export_stl(monument, app.state.path("monument.stl"));
+}
+
+// Two keys that pull opposite ways
+float axis(Key more, Key less) { return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0); }
 
 bool! init() {
     try window_open_3d("loki:csg — TrenchBroom .map + OpenSCAD CSG Arena", 1120, 680);
@@ -145,22 +145,17 @@ bool frame(float dt) {
             int digit = int(ev.key) - int(Key.Num1) + 1;
             if (digit >= 1 && digit <= 4) { style = digit; hero.can = moves(style); }
             if (ev.key == .E) {
-                csg.export_obj(monument, app.state.path("monument.obj")) catch (err) {
-                    status_msg = "Export OBJ failed: " + err.message;
-                };
-                csg.export_stl(monument, app.state.path("monument.stl")) catch (err) {
-                    status_msg = "Export STL failed: " + err.message;
-                };
                 status_msg = "Exported state/monument.obj and monument.stl!";
+                export_monument() catch (e) { status_msg = "Export failed: " + e.message; };
             }
         }
     }
 
-    hero.look(((key_down(.Left) ? 1.0 : 0.0) - (key_down(.Right) ? 1.0 : 0.0)) * 2.2 * step_dt,
-              ((key_down(.Up) ? 1.0 : 0.0) - (key_down(.Down) ? 1.0 : 0.0)) * 1.6 * step_dt);
+    hero.look(axis(.Left, .Right) * 2.2 * step_dt,
+              axis(.Up, .Down) * 1.6 * step_dt);
     hero.update(player3d.Walk{
-        .ahead = (key_down(.W) ? 1.0 : 0.0) - (key_down(.S) ? 1.0 : 0.0),
-        .right = (key_down(.D) ? 1.0 : 0.0) - (key_down(.A) ? 1.0 : 0.0),
+        .ahead = axis(.W, .S),
+        .right = axis(.D, .A),
         .jump = key_down(.Space), .sprint = key_down(.LShift), .crouch = key_down(.LCtrl),
         .dash = key_down(.LAlt), .dodge = key_down(.Q),
     }, step_dt);
@@ -168,8 +163,7 @@ bool frame(float dt) {
 
     // Check trigger volumes (East glowing cyan Jump Pad!)
     int[] trigs = csg.triggers_at(level, hero.pos.x, hero.pos.y + 0.85, hero.pos.z, 0.48);
-    for (int i = 0; i < trigs.len; i++) {
-        int ei = trigs[i];
+    for (int ei : trigs) {
         if (ei >= 0 && ei < entities.len && entities[ei].classname == "trigger_push") {
             hero.vel.y = 0;
             hero.push(vec3.of(0, 10.2, 0));
@@ -184,11 +178,7 @@ bool frame(float dt) {
                                     : camera3d.first_person(eye, hero.yaw, hero.pitch, hero.tilt);
     vec3.Vec3 dir = shot.forward();
     csg.Hit hit = csg.raycast_map(level, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, 40.0);
-    if (hit.hit) {
-        aim_info = "Aim: " + hit.material + " (" + string(int(hit.t * 10.0) / 10.0) + "m)";
-    } else {
-        aim_info = "Aim: sky";
-    }
+    aim_info = hit.hit ? format("Aim: {} ({:.1f}m)", hit.material, hit.t) : "Aim: sky";
 
     spin += 28.0 * step_dt;
 
@@ -211,16 +201,18 @@ bool frame(float dt) {
     }
     g3d.end();
 
-    draw_texture(view.texture, 0, 0, 1120, 680);
+    int w = window_width();
+    int h = window_height();
+    draw_texture(view.texture, 0, 0, w, h);
 
     // Crosshair + HUD
     set_color(255, 255, 255, 210);
-    fill_rect(558, 332, 4, 16);
-    fill_rect(552, 338, 16, 4);
+    fill_rect(w / 2 - 2, h / 2 - 8, 4, 16);
+    fill_rect(w / 2 - 8, h / 2 - 2, 16, 4);
 
     set_color(12, 14, 22, 190);
     fill_rect(14, 12, 860, 62);
-    letters.draw("loki:csg Arena  |  " + aim_info + "  |  " + NAMES[style] + ": " + string(hero.gait) + format(" {:.1f} m/s", hero.speed()), 24, 20, 0xEBF2FF);
+    letters.draw(format("loki:csg Arena  |  {}  |  {}: {} {:.1f} m/s", aim_info, NAMES[style], hero.gait, hero.speed()), 24, 20, 0xEBF2FF);
     letters.draw(status_msg, 24, 44, 0x9BD7FF);
     present();
     return true;

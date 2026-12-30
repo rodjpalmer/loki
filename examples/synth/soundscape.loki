@@ -13,6 +13,7 @@
 //   Esc          quit
 
 import "loki:audio";
+import "piano.loki";
 
 Font letters = builtin_font();
 
@@ -35,27 +36,21 @@ int spatial_fx = 0;
 float[] meters = [0.0, 0.0, 0.0, 0.0, 0.0];
 int[] MELODY = [64, -1, 67, -1, 71, -1, 74, -1, 72, -1, 69, -1, 67, -1, 64, -1];
 
-string[] SOLO_NAMES = [
-    "1: Pipe Flute",
-    "2: Pipe Clarinet",
-    "3: Pipe Saxophone",
-    "4: Pipe Brass Horn",
-    "5: Wavetable 7-Voice Supersaw"
+struct Solo { string name; audio.Instrument() sound; }
+
+Solo[] SOLOS = [
+    {"1: Pipe Flute", audio.pipe_flute},
+    {"2: Pipe Clarinet", audio.pipe_clarinet},
+    {"3: Pipe Saxophone", audio.pipe_sax},
+    {"4: Pipe Brass Horn", audio.pipe_brass},
+    {"5: Wavetable 7-Voice Supersaw", audio.wt_supersaw},
 ];
 
 void set_solo(int idx) {
     solo_idx = idx;
+    audio.Instrument inst = SOLOS[idx].sound();
     audio.release(4);
-    audio.Instrument inst = audio.pipe_flute();
-    switch (idx) {
-        case 0: inst = audio.pipe_flute();
-        case 1: inst = audio.pipe_clarinet();
-        case 2: inst = audio.pipe_sax();
-        case 3: inst = audio.pipe_brass();
-        case 4: inst = audio.wt_supersaw();
-    }
-    inst.volume = 0.72;
-    audio.set_instrument(4, inst);
+    audio.set_instrument(4, inst with { volume = 0.72 });
 }
 
 bool! init() {
@@ -67,39 +62,27 @@ bool! init() {
     float[] pcm = make(float[], 48000);
     for (int i = 0; i < 48000; i++) {
         float t = float(i) / 48000.0;
-        pcm[i] = sin(t * 261.63 * 6.2831853) * 0.55 +
-                 sin(t * 392.00 * 6.2831853) * 0.30 +
-                 sin(t * 523.25 * 6.2831853) * 0.15;
+        pcm[i] = sin(t * 261.63 * TAU) * 0.55 +
+                 sin(t * 392.00 * TAU) * 0.30 +
+                 sin(t * 523.25 * TAU) * 0.15;
     }
     audio.Sample drone_src = audio.sample_from_floats(pcm, 1, 48000);
 
     // Track 0: Morphing Wavetable Pad + toggleable Formant Vowel LFO
-    audio.Instrument pad = audio.wt_pad();
-    pad.reverb = 0.0;
-    pad.volume = 0.55;
-    audio.set_instrument(0, pad);
+    audio.set_instrument(0, audio.wt_pad() with { reverb = 0.0, volume = 0.55 });
     formant_fx = audio.add_fx(0, audio.fx_formant(0.0, 0.0, 0.82, 0.35, 1.8, 0.75));
     audio.bypass_fx(0, formant_fx, !formant_on);
 
     // Track 1: Frozen Granular Cloud Drone
-    audio.Instrument cloud = audio.gran_freeze(drone_src);
-    cloud.reverb = 0.0;
-    cloud.volume = 0.50;
-    audio.set_instrument(1, cloud);
+    audio.set_instrument(1, audio.gran_freeze(drone_src) with { reverb = 0.0, volume = 0.50 });
     audio.add_fx(1, audio.fx_shimmer(0.86, 0.35, 0.48, 12.0, 0.40));
 
     // Track 2: Karplus-Strong Acoustic Guitar through Wooden Acoustic Body FX!
-    audio.Instrument gtr = audio.ks_guitar();
-    gtr.reverb = 0.0;
-    gtr.volume = 0.65;
-    audio.set_instrument(2, gtr);
+    audio.set_instrument(2, audio.ks_guitar() with { reverb = 0.0, volume = 0.65 });
     audio.add_fx(2, audio.fx_body(.AcousticGuitar, 0.85));
 
     // Track 3: Orbiting 3D Spatialized PhISEM Wind Chimes!
-    audio.Instrument chimes = audio.phisem_chimes();
-    chimes.reverb = 0.0;
-    chimes.volume = 0.85;
-    audio.set_instrument(3, chimes);
+    audio.set_instrument(3, audio.phisem_chimes() with { reverb = 0.0, volume = 0.85 });
     spatial_fx = audio.add_fx(3, audio.fx_spatial(4.0, 0.0, -3.0, 1.5, 24.0, 1.0, 0.6));
 
     // Track 4: Playable Pipe / Wavetable Solo + Shimmer Reverb
@@ -146,24 +129,22 @@ bool frame(float dt) {
             case .Quit: return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.Space) {
-                    playing = !playing;
-                    if (!playing) { audio.release(0); audio.release(1); }
-                    else { audio.note(1, 52, 0.75); audio.note(0, 52, 0.65); audio.note(0, 59, 0.60); }
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:
+                        playing = !playing;
+                        if (!playing) { audio.release(0); audio.release(1); }
+                        else { audio.note(1, 52, 0.75); audio.note(0, 52, 0.65); audio.note(0, 59, 0.60); }
+                    case .Z: tape_on = !tape_on; audio.bypass_fx(-1, tape_fx, !tape_on);
+                    case .X: shimmer_on = !shimmer_on; audio.bypass_fx(4, shimmer_fx, !shimmer_on);
+                    case .C: formant_on = !formant_on; audio.bypass_fx(0, formant_fx, !formant_on);
                 }
-                if (ev.key == Key.Num1) set_solo(0);
-                if (ev.key == Key.Num2) set_solo(1);
-                if (ev.key == Key.Num3) set_solo(2);
-                if (ev.key == Key.Num4) set_solo(3);
-                if (ev.key == Key.Num5) set_solo(4);
-                if (ev.key == Key.Z) { tape_on = !tape_on; audio.bypass_fx(-1, tape_fx, !tape_on); }
-                if (ev.key == Key.X) { shimmer_on = !shimmer_on; audio.bypass_fx(4, shimmer_fx, !shimmer_on); }
-                if (ev.key == Key.C) { formant_on = !formant_on; audio.bypass_fx(0, formant_fx, !formant_on); }
-                int n = piano(ev.key);
+                int digit = int(ev.key) - int(Key.Num1);
+                if (digit >= 0 && digit < SOLOS.len) set_solo(digit);
+                int n = piano.note(ev.key);
                 if (n >= 0) audio.note(4, n, 0.85);
             case .KeyUp:
-                int n = piano(ev.key);
+                int n = piano.note(ev.key);
                 if (n >= 0) audio.release_note(4, n);
         }
     }
@@ -174,7 +155,7 @@ bool frame(float dt) {
     clear();
     letters.draw("Pipes, Wavetables, Granular & 3D FX", 28, 16, 0xEBF2FF, 1, 2);
 
-    letters.draw("Solo: " + SOLO_NAMES[solo_idx] +
+    letters.draw("Solo: " + SOLOS[solo_idx].name +
               "   |   Tape (Z): " + (tape_on ? "ON" : "OFF") +
               "   |   Shimmer (X): " + (shimmer_on ? "ON" : "OFF") +
               "   |   Formant (C): " + (formant_on ? "ON" : "OFF"), 28, 54, 0x9BAFD2);
@@ -206,21 +187,11 @@ bool frame(float dt) {
     fill_rect(sx - 6, sy - 6, 12, 12);
     set_color(255, 225, 110, 255);
     fill_rect(cx - 5, cy - 5, 10, 10);
-    float yrad = listener_yaw * 3.14159265 / 180.0;
+    float yrad = listener_yaw * PI / 180.0;
     draw_line(cx, cy, cx - sin(yrad) * 28.0, cy - cos(yrad) * 28.0);
     letters.draw("3D Spatial Radar (Left/Right yaw)", 655, 342, 0x96A5C3);
 
     letters.draw("Space play   1-5 solo   A..K keyboard   Z tape   X shimmer   C formant   Left/Right yaw   Esc quit", 28, 558, 0x7D8AA5);
     present();
     return true;
-}
-
-int piano(Key k) {
-    switch (k) {
-        case .A: return 60; case .W: return 61; case .S: return 62; case .E: return 63;
-        case .D: return 64; case .F: return 65; case .T: return 66; case .G: return 67;
-        case .Y: return 68; case .H: return 69; case .U: return 70; case .J: return 71;
-        case .K: return 72;
-    }
-    return -1;
 }

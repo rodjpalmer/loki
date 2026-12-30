@@ -399,7 +399,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `heist/heist.loki` | runner | The Night Shift: a small game of sneaking on `std:coro`. `night.loki`: the story, the talks and the guards as scripts, without a window, with a bot that wins it in the tests. `heist.loki` draws what they say |
 | `tracker/tracker.loki` | runner | a tracker: 8 tracks, 8 patterns of 64 bars, all presets (`presets.loki`) and effects (`fx_panel.loki`); `model.loki` plays, saves and loads |
 
-**Examples.** Each folder, of an app too, runs by its name (`loki examples/hello`): keep the script named after the folder, or say `main` in a `meta.toml` where a folder has several programs.
+**Examples.** Each folder, of an app too, runs by its name (`loki examples/hello`): keep the script named after the folder, or say `main` in a `meta.toml` where a folder has several programs. People and small models copy from the examples, so they use the newest syntax: `switch` on `ev.key`, `with`, `for (int i, T x : xs)`, comprehensions, and one table of structs (functions as fields too) rather than lists side by side. An example that grows gets a second file. [ai.md](ai.md) says which one to read for what: keep that table right when a folder comes or goes.
 
 | Example | Run with | Shows |
 | --- | --- | --- |
@@ -414,14 +414,14 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `procgen/procgen.loki` | runner | viewer for `std:procgen`: rooms, caves, mines and points, their settings, distances from the start, what is scattered; shows the call |
 | `nav/nav.loki` | runner | sixty rats in a dark dungeon follow one flow of `std:nav`, or flee; `Eyes` for what is lit and remembered; the route to the mouse; arrows for the flow |
 | `3d/scene.loki` | runner | g3d scene, custom wave shader in the same pass, HUD, gamepad, panned sounds, hum loop |
-| `3d/playground.loki` | runner | the `Walker`, `Pilot` and `Racer` of `std:3d/player3d` in one landscape (keys 1-4), with the basics, everything or something else (B); arguments pick them. A meadow with `std:3d/groundcover`, a lake with `std:3d/water`, snow (N) and rain (M) |
+| `3d/playground.loki` | runner | the `Walker`, `Pilot` and `Racer` of `std:3d/player3d` in one landscape (keys 1-4), with the basics, everything or something else (B); arguments pick them. A meadow with `std:3d/groundcover`, a lake with `std:3d/water`, snow (N) and rain (M). The land and what `player3d.World` asks about it are in `playground_land.loki` |
 | `3d/shore.loki` | runner | a bay with boats for `std:3d/water` (1-5: which water) and `g3d.coat`/`wet` (6-9, R); arguments pick them |
 | `sky/sky.loki` | runner | an island under `std:3d/sky`, in the frame of `std:3d/world`: keys for the hour, month, climate, weather, lightning and indoors; arguments pick them (`temperate storm 21`) |
 | `3d/cameras.loki` | runner | every preset of `std:3d/camera3d` under a key, with walls and clicking on the ground; an argument picks the first |
 | `csg/csg.loki` | runner | a `.map` level to walk through with a `player3d.Walker` (keys 1-4: basic, first person, third person, Quake), with a jump pad, and a monument made with `loki:csg` that `E` exports |
 | `shiny/shiny.loki` | runner | gallery of `std:shiny`: pictures, a repeated tile, an endless plane in chunks |
-| `foliage/foliage.loki` | runner | interactive 3D studio for all 13 `std:3d/foliage` L-system species, LOD & leaf-style overrides, alpha-cutout textures, trunk colliders, mixed instanced forest grove, and `.obj` export |
-| `shooter/shooter.loki` | runner | interactive 3D weapon range for `std:3d/shooter3d` + `std:3d/weapons` on `std:3d/world` + `std:3d/player3d` + `loki:csg`: animated Left/Center/Right 3D viewmodels (`H`), recoil/reload/switch/bob, all 9 presets + custom one-line weapon |
+| `foliage/foliage.loki` | runner | interactive 3D studio for all 13 `std:3d/foliage` L-system species, LOD & leaf-style overrides, alpha-cutout textures, trunk colliders, mixed instanced forest grove, and `.obj` export; the grove is a module, `grove.loki` |
+| `shooter/shooter.loki` | runner | interactive 3D weapon range for `std:3d/shooter3d` + `std:3d/weapons` on `std:3d/world` + `std:3d/player3d` + `loki:csg`: animated Left/Center/Right 3D viewmodels (`H`), recoil/reload/switch/bob, all 27 presets + custom one-line weapon; the arena and its dummies are a module, `range.loki` |
 | `effects/effects.loki` | runner | a street at night with every effect of `g3d` materials and `sdl:effects`, and a key to switch each off |
 | `files`, `saving`, `types`, `chat`, `cli`, `data` | runner | files, serialisation, reflection, networking, terminal UI, queries |
 | `generators/generators.loki` | runner | `yield`: primes, permutations, the lines of a file (`TryIter`), a sort step by step |
@@ -432,7 +432,7 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `sandbox/sandbox.loki` | runner | the bastion: two mods with a policy, one tries to get out |
 | `plugins/plugins.loki` | runner | `loki:vm`: isolated plugins, one that doesn't compile, one that fails |
 | `synth/song.loki` | runner | 4-bar tracker song, keyboard on A..K, drive 1/2, reverb 3/4, Tab cycles fps cap, meters in `tick()` |
-| `synth/fm_strings.loki`, `synth/percussion.loki` | runner | the FM and string presets, and the drums, mallets, shakers and cymbals: a groove on Space, and the presets on the keys |
+| `synth/fm_strings.loki`, `synth/percussion.loki` | runner | the FM and string presets, and the drums, mallets, shakers and cymbals: a groove on Space, and the presets on the keys; `piano.loki` is the keyboard that three of these share |
 | `synth/fx_rack.loki`, `synth/living.loki` | runner | eleven effects, switched by keys; motors, weather and voices on a bus that thunder ducks |
 | `synth/soundscape.loki` | runner | winds, wavetables and grains, with shimmer, tape, formants and sound that moves around the listener |
 | `ui/ui_demo.loki` | runner | 2D widget gallery, Z-ordered windows, live draw plugin & theme switcher, custom `NeonPainter`, JSON theme round-trip |

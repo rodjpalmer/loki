@@ -8,14 +8,14 @@
 import "loki:sys";
 import "loki:term";
 import "loki:themes";
+import "std:slices";
 import "std:strings";
 import "std:tui";
 
 void draw_block(int start_row, int col, string text) {
-    string[] lines = strings.split(text, "\n");
-    for (int i = 0; i < lines.len; i++) {
+    for (int i, string line : strings.split(text, "\n")) {
         term.move(start_row + i, col);
-        term.write(lines[i]);
+        term.write(line);
     }
 }
 
@@ -37,8 +37,7 @@ void draw_showcase(tui.Theme[] list, int idx) {
     // Left panel: theme switcher menu (windowed so it fits on 80x24 terminals)
     int max_vis = imax(imin(h - 7, list.len), 8);
     int start = imax(imin(idx - max_vis / 2, list.len - max_vis), 0);
-    string[] names = make(string[], max_vis);
-    for (int i = 0; i < max_vis; i++) names[i] = list[start + i].name;
+    string[] names = [theme.name for theme in list[start:imin(start + max_vis, list.len)]];
     draw_block(3, 3, tui.menu(t, format("Themes ({}/{})", idx + 1, list.len), names, idx - start, 30));
 
     // Right panel: live widgets preview
@@ -81,12 +80,9 @@ void main() {
     tui.Theme[] all = tui.all_themes();
     // And the palettes that were made for windows
     for (themes.Palette p : themes.all()) {
-        if ([t for t in all if t.name == p.name].len == 0) all.push(tui.from_palette(p));
+        if (!slices.any(all, t => t.name == p.name)) all.push(tui.from_palette(p));
     }
-    bool preview = false;
-    for (string a : sys.args()) {
-        if (a == "--preview" || a == "-p") preview = true;
-    }
+    bool preview = slices.any(sys.args(), a => a == "--preview" || a == "-p");
     if (preview || !term.is_tty()) {
         print_preview(all);
         return;

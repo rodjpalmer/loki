@@ -20,6 +20,7 @@
 | `typedef fn(int) -> int Op;` / `fn(int x) -> int { ... }` | `signature int Op(int x);` / `x => x + 1` or `int(int x) => x + 1` |
 | `int arr[4];` | `int[4] arr;` (fixed-size value array) or `int[] arr;` (dynamic slice) |
 | `new Player()` | `Player{}` or `Player{.hp = 100}` (no `new` keyword) |
+| `class Player { int hp = 100; }` | Fields have no defaults: `class Player { int hp; }` and `Player{.hp = 100}` |
 | `class Enemy extends Entity` | No inheritance — use composition + duck-typed `interface` |
 | `for (int x in nums)` | `for (int x : nums)` (`:` in `for` loops; `in` is ONLY in `[x for x in nums]`) |
 | `"score: " + score` | `"score: " + string(score)` or `format("score: {}", score)` (no implicit int→string) |
@@ -33,7 +34,7 @@
 | `switch (x) { case 1: a(); break; }` | `switch` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
 | `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (double-quoted string + `;`; prefix is the last path segment: `fs.`) |
 | `import "std:physics2d";` | Subfolder modules need the full path: `import "std:2d/physics2d";` (still accessed as `physics2d.`) |
-| `fs.read_file("a.txt")` | `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
+| `fs.read_file("a.txt")` | `string s = try app.state.read_text("a.txt");` (`import "loki:app";`), or for any path: `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
 | `import "sdl";` for 2D drawing | 2D SDL3 globals (`window_open`, `poll_event`, `clear`, `present`, `fill_rect`, `key_down`) need **no import** |
 | `load_texture("hero.png")` in zero-asset games | Generate art/fonts/audio with `std:sprites`, `std:font`, `std:shiny`, `std:audio/sfx` |
 
@@ -47,10 +48,50 @@
   - `loki -check script.loki` — type-check only (fast, no execution)
   - `loki -test script.loki` — run all `test "name" { ... }` blocks
   - `loki script.loki [-- args...]` — run script or SDL3 app
-  - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki-tp`)
+  - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki -check critter`, `loki -test critter`, `loki-tp critter`). See "Programs as Folders" below
   - `loki -bastion:root=DIR script.loki` — sandboxed execution
   - `loki -bundle critter` — make `critter.fenrir`, one file with scripts and `assets/`; `loki critter.fenrir` runs it locked: only `app.assets`, `app.state` and files that the user names as arguments, picks in a dialog or drops work; other files and the network give `.Denied`, unless `meta.toml` asks and the user says yes: `[bastion]` with `net = ["host:443"]`, `listen`, `clipboard = true`, `desktop`, `system`, `why = "..."`
   - `loki-tp script.loki -o app.exe` — build standalone binary
+
+### Programs as Folders: `apps/` and `examples/`
+
+| Folder | What is in it | Put yours here when |
+|---|---|---|
+| `apps/NAME/` | complete games and tools | it is a program to use or play |
+| `examples/NAME/` | small programs that each show one pattern | it shows how to do one thing |
+
+```text
+apps/critter/
+  critter.loki    the program: has the folder's name, and main() or frame()
+  rules.loki      a module of it: import "rules.loki"; then rules.step(...)
+  meta.toml       name = "Critter"   version = "1.0"   id = "me.critter"
+  assets/         files that come with it, read only:  app.assets.path("map.txt")
+  state/          files that it writes, made by itself: app.state.write_text("save.txt", s)
+```
+
+- Run from the root of the repository: `loki apps/critter`. Arguments for the program: `loki apps/critter -- a b`.
+- Keep the rules in a module that has no window, and test them: `loki -test apps/critter` also runs the tests of its modules.
+- Write paths with `app.assets` and `app.state` only. Never `"apps/critter/..."`: a bundle has no such folder.
+- Before you write something new, read the nearest program and copy its shape:
+
+| To make | Read |
+|---|---|
+| 2D game with levels, title, pause | `apps/platformer/` (`play.loki` rules, `levels.loki` levels as text, `platformer.loki` window) |
+| 2D game in one file | `examples/sdl/sdl.loki`, `apps/loderunner/loderunner.loki` |
+| turns, maps from a seed, a saved game | `apps/roguelike/` (`rules.loki`), `examples/saving/`, `examples/procgen/` |
+| first-person 3D game | `apps/dungeon/`, `examples/shooter/` |
+| 3D racing or flying | `apps/speed/`, `examples/3d/playground.loki` |
+| 3D scene, water, sky, trees | `examples/3d/scene.loki`, `examples/3d/shore.loki`, `examples/sky/`, `examples/foliage/` |
+| cutscenes, guards, things that wait | `apps/heist/night.loki` |
+| grid game, terminal and window | `examples/cells/` |
+| music and synth sounds | `apps/tracker/`, `examples/synth/song.loki`; sound effects: `examples/sfx/` |
+| windows with buttons and sliders | `examples/ui/ui_demo.loki` |
+| command-line tool | `examples/cli/cli.loki`, `examples/words/` |
+| files, JSON, SQL and columns | `examples/files/`, `examples/saving/`, `examples/data/` |
+| network, MQTT | `examples/chat/`, `examples/mqtt_data/` |
+| plugins in their own VM | `examples/plugins/` |
+
+`apps/daft/` and `apps/noise_fly/` are big (2,800 and 7,400 lines): open them only for one question at a time.
 
 ---
 
@@ -110,7 +151,7 @@ struct Vec2 {
 // REFERENCE TYPE: heap-allocated, nullable (default null), identity ==, mutable methods.
 class Player {
     @rename("hp")            // field tag for loki:json / loki:pack (also @skip)
-    int health = 100;
+    int health;              // no defaults for fields: 0, "", false, null until a literal sets them
     Vec2 pos;
     void move(float dx, float dy) { pos.x += dx; pos.y += dy; }
 }
@@ -537,6 +578,77 @@ bool frame(float dt) {
     }
     ctx.end();
     host.sync(ctx);
+    present();
+    return true;
+}
+```
+
+### Template F: A Program in a Folder (rules with tests, a window, a saved best)
+`apps/critter/meta.toml`
+```toml
+name = "Critter"
+version = "1.0"
+id = "me.critter"
+```
+`apps/critter/rules.loki`
+```c
+// No window and no keys in here, so that it can be tested
+const float WIDTH = 640;
+
+class Game {
+    float x;
+    int   points;
+
+    void step(float way, float dt) {
+        x += way * 200 * dt;
+        if (x >= WIDTH) { x = 0; points++; }
+        x = max(x, 0);
+    }
+}
+
+test "a point for each crossing" {
+    Game g = Game{};
+    for (int i : 0..240) g.step(1, 1.0 / 60);
+    assert(g.points == 1, string(g.points));
+}
+```
+`apps/critter/critter.loki`
+```c
+import "std:font";
+import "std:saves";
+import "rules.loki";
+
+rules.Game  game = rules.Game{};
+saves.Store store;
+font.Face   small;
+Event       ev = {};
+int         best;
+
+bool! init() {
+    try window_open("Critter", 640, 360);
+    small = font.face(20);
+    store = saves.store("Me", "Critter");
+    best = store.load("best", 0);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type != .KeyDown) continue;
+        switch (ev.key) {
+            case .Escape: return false;
+            case .R:      game = rules.Game{};
+        }
+    }
+    game.step((key_down(.Right) ? 1.0 : 0.0) - (key_down(.Left) ? 1.0 : 0.0), dt);
+    if (game.points > best) { best = game.points; store.save("best", best); }
+
+    set_color(20, 24, 36, 255);
+    clear();
+    set_color(255, 190, 80, 255);
+    fill_circle(game.x, 200, 16);
+    small.draw(format("{} points, best {}", game.points, best), 12, 10, 0xFFFFFF);
     present();
     return true;
 }

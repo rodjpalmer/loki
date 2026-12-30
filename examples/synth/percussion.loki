@@ -37,7 +37,7 @@ string[] TRACK_NAMES = [
     "9: KS Tabla / Extra"
 ];
 
-float[] meters = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+float[] meters = make(float[], 10);
 
 // 16-step funky physical-modeling drum & mallet groove
 int[] KICK_PAT   = [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0];
@@ -48,29 +48,21 @@ int[] MARACA_PAT = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 int[] MARIMBA_P  = [62, -1, 65, -1, 69, -1, 67, 65, 62, -1, 60, -1, 65, 67, 69, -1];
 int[] TABLA_PAT  = [50, -1, -1, 55, -1, -1, 52, -1, -1, 50, -1, 57, -1, -1, 55, -1];
 
+// What M goes through, on track 8
+struct Mallet { string name; audio.Instrument() sound; float volume; }
+
+Mallet[] MALLETS = [
+    {"Modal Marimba", audio.modal_marimba, 0.72},
+    {"Modal Vibraphone", audio.modal_vibraphone, 0.66},
+    {"Modal Bronze Bell", audio.modal_bell, 0.52},
+    {"PhISEM Wind Chimes", audio.phisem_chimes, 0.75},
+];
+
 void apply_melodic_track() {
+    Mallet m = MALLETS[melodic_mode];
+    audio.Instrument inst = m.sound();
     audio.release(8);
-    if (melodic_mode == 0) {
-        audio.Instrument inst = audio.modal_marimba();
-        inst.volume = 0.72;
-        inst.pan = 0.25;
-        audio.set_instrument(8, inst);
-    } else if (melodic_mode == 1) {
-        audio.Instrument inst = audio.modal_vibraphone();
-        inst.volume = 0.66;
-        inst.pan = 0.25;
-        audio.set_instrument(8, inst);
-    } else if (melodic_mode == 2) {
-        audio.Instrument inst = audio.modal_bell();
-        inst.volume = 0.52;
-        inst.pan = 0.25;
-        audio.set_instrument(8, inst);
-    } else {
-        audio.Instrument inst = audio.phisem_chimes();
-        inst.volume = 0.75;
-        inst.pan = 0.25;
-        audio.set_instrument(8, inst);
-    }
+    audio.set_instrument(8, inst with { volume = m.volume, pan = 0.25 });
 }
 
 bool! init() {
@@ -80,41 +72,21 @@ bool! init() {
     audio.set_instrument(0, audio.modal_kick());
     audio.set_instrument(1, audio.modal_snare());
 
-    audio.Instrument chh = audio.cymbal_hihat_closed();
-    chh.pan = -0.35;
-    chh.volume = 0.55;
-    audio.set_instrument(2, chh);
+    audio.set_instrument(2, audio.cymbal_hihat_closed() with { pan = -0.35, volume = 0.55 });
 
-    audio.Instrument ohh = audio.cymbal_hihat_open();
-    ohh.pan = -0.35;
-    ohh.volume = 0.52;
-    audio.set_instrument(3, ohh);
+    audio.set_instrument(3, audio.cymbal_hihat_open() with { pan = -0.35, volume = 0.52 });
 
-    audio.Instrument tom = audio.modal_tom();
-    tom.pan = 0.15;
-    audio.set_instrument(4, tom);
+    audio.set_instrument(4, audio.modal_tom() with { pan = 0.15 });
 
-    audio.Instrument tamb = audio.phisem_tambourine();
-    tamb.pan = 0.45;
-    tamb.volume = 0.62;
-    audio.set_instrument(5, tamb);
+    audio.set_instrument(5, audio.phisem_tambourine() with { pan = 0.45, volume = 0.62 });
 
-    audio.Instrument mar = audio.phisem_maraca();
-    mar.pan = -0.50;
-    mar.volume = 0.42;
-    audio.set_instrument(6, mar);
+    audio.set_instrument(6, audio.phisem_maraca() with { pan = -0.50, volume = 0.42 });
 
-    audio.Instrument crash = audio.cymbal_crash();
-    crash.pan = 0.40;
-    crash.volume = 0.55;
-    audio.set_instrument(7, crash);
+    audio.set_instrument(7, audio.cymbal_crash() with { pan = 0.40, volume = 0.55 });
 
     apply_melodic_track();
 
-    audio.Instrument tabla = audio.ks_tabla();
-    tabla.pan = -0.20;
-    tabla.volume = 0.58;
-    audio.set_instrument(9, tabla);
+    audio.set_instrument(9, audio.ks_tabla() with { pan = -0.20, volume = 0.58 });
 
     // Extra one-shot tracks for live pads (tracks 10..14)
     audio.set_instrument(10, audio.cymbal_ride());
@@ -140,11 +112,8 @@ void trigger_step(int s) {
     if (OHH_PAT[s] == 1) audio.note(3, 66, 0.68);
     if (MARACA_PAT[s] == 1) audio.note(6, 62, s % 2 == 0 ? 0.45 : 0.26);
 
-    int mn = MARIMBA_P[s];
-    if (mn >= 0) audio.note(8, mn, 0.78);
-
-    int tn = TABLA_PAT[s];
-    if (tn >= 0) audio.note(9, tn, 0.72);
+    if (MARIMBA_P[s] >= 0) audio.note(8, MARIMBA_P[s], 0.78);
+    if (TABLA_PAT[s] >= 0) audio.note(9, TABLA_PAT[s], 0.72);
 }
 
 void tick() {
@@ -168,38 +137,39 @@ bool frame(float dt) {
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                if (ev.key == Key.Escape) return false;
-                if (ev.key == Key.Space) groove_on = !groove_on;
-                if (ev.key == Key.M) {
-                    melodic_mode = (melodic_mode + 1) % 4;
-                    apply_melodic_track();
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space: groove_on = !groove_on;
+                    case .M:
+                        melodic_mode = (melodic_mode + 1) % MALLETS.len;
+                        apply_melodic_track();
+
+                    // Live drum & percussion trigger pads
+                    case .Num1: audio.note(0, 36, 0.98);           // Modal Kick
+                    case .Num2: audio.note(1, 52, 0.95);           // Modal Snare
+                    case .Num3: audio.note(4, 48, 0.90);           // Modal Tom
+                    case .Num4: audio.release(3); audio.note(2, 66, 0.85); // Closed HH
+                    case .Num5: audio.note(3, 66, 0.85);           // Open HH
+                    case .Num6: audio.note(10, 66, 0.85);          // Ride
+                    case .Num7: audio.note(7, 62, 0.85);           // Crash
+                    case .Num8: audio.note(5, 64, 0.88);           // Tambourine
+                    case .Num9: audio.note(6, 62, 0.85);           // Maraca
+                    case .Num0: audio.note(11, 69, 0.88);          // Cowbell
+
+                    // World & extra physical percussion
+                    case .Q: audio.note(12, 43, 0.92);             // Timpani G2
+                    case .W: audio.note(13, 57, 0.90);             // Conga
+                    case .E: audio.note(9, 53, 0.88);              // KS Tabla
+                    case .R: audio.note(14, 60, 0.90);             // PhISEM Rainstick
+
+                    // Melodic physical bar/chime keyboard (D minor pentatonic)
+                    case .A: audio.note(8, 62, 0.88);
+                    case .S: audio.note(8, 65, 0.88);
+                    case .D: audio.note(8, 67, 0.88);
+                    case .F: audio.note(8, 69, 0.88);
+                    case .G: audio.note(8, 72, 0.88);
+                    case .H: audio.note(8, 74, 0.88);
                 }
-
-                // Live drum & percussion trigger pads
-                if (ev.key == Key.Num1) audio.note(0, 36, 0.98);           // Modal Kick
-                if (ev.key == Key.Num2) audio.note(1, 52, 0.95);           // Modal Snare
-                if (ev.key == Key.Num3) audio.note(4, 48, 0.90);           // Modal Tom
-                if (ev.key == Key.Num4) { audio.release(3); audio.note(2, 66, 0.85); } // Closed HH
-                if (ev.key == Key.Num5) audio.note(3, 66, 0.85);           // Open HH
-                if (ev.key == Key.Num6) audio.note(10, 66, 0.85);          // Ride
-                if (ev.key == Key.Num7) audio.note(7, 62, 0.85);           // Crash
-                if (ev.key == Key.Num8) audio.note(5, 64, 0.88);           // Tambourine
-                if (ev.key == Key.Num9) audio.note(6, 62, 0.85);           // Maraca
-                if (ev.key == Key.Num0) audio.note(11, 69, 0.88);          // Cowbell
-
-                // World & extra physical percussion
-                if (ev.key == Key.Q) audio.note(12, 43, 0.92);             // Timpani G2
-                if (ev.key == Key.W) audio.note(13, 57, 0.90);             // Conga
-                if (ev.key == Key.E) audio.note(9, 53, 0.88);              // KS Tabla
-                if (ev.key == Key.R) audio.note(14, 60, 0.90);             // PhISEM Rainstick
-
-                // Melodic physical bar/chime keyboard (D minor pentatonic)
-                if (ev.key == Key.A) audio.note(8, 62, 0.88);
-                if (ev.key == Key.S) audio.note(8, 65, 0.88);
-                if (ev.key == Key.D) audio.note(8, 67, 0.88);
-                if (ev.key == Key.F) audio.note(8, 69, 0.88);
-                if (ev.key == Key.G) audio.note(8, 72, 0.88);
-                if (ev.key == Key.H) audio.note(8, 74, 0.88);
         }
     }
 
@@ -208,23 +178,19 @@ bool frame(float dt) {
 
     letters.draw("Physical Modeling Percussion Studio", 28, 16, 0xF0EEFA, 1, 2);
 
-    string[] mel_names = ["Modal Marimba", "Modal Vibraphone", "Modal Bronze Bell", "PhISEM Wind Chimes"];
     letters.draw((groove_on ? "GROOVE: PLAYING (Space)" : "GROOVE: PAUSED (Space)") +
-              "   |   Melodic Track (M): " + mel_names[melodic_mode], 28, 52, 0x9BA8C4);
+              "   |   Melodic Track (M): " + MALLETS[melodic_mode].name, 28, 52, 0x9BA8C4);
 
     // 10 live track meters
     for (int ch = 0; ch < 10; ch++) {
         float y = 84 + float(ch) * 32;
         set_color(34, 38, 54, 255);
         fill_rect(235, y, 360, 20);
-        if (ch <= 1 || ch == 4 || ch == 8) {
-            set_color(240, 155, 95, 255);   // amber = Modal
-        } else if (ch == 5 || ch == 6) {
-            set_color(115, 220, 165, 255);  // mint = PhISEM Particles
-        } else if (ch == 9) {
-            set_color(185, 140, 250, 255);  // violet = KS Drum Blend
-        } else {
-            set_color(115, 185, 255, 255);  // sky = Cymbal / Hi-Hat
+        switch (ch) {
+            case 0, 1, 4, 8: set_color(240, 155, 95, 255);      // amber: modal
+            case 5, 6:       set_color(115, 220, 165, 255);     // mint: PhISEM particles
+            case 9:          set_color(185, 140, 250, 255);     // violet: KS drum blend
+            default:         set_color(115, 185, 255, 255);     // sky: cymbals and hi-hats
         }
         fill_rect(235, y, 360 * meters[ch], 20);
         letters.draw(TRACK_NAMES[ch], 28, y + 3, 0xDAE0EE);

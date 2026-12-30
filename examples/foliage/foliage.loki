@@ -15,10 +15,10 @@
 //   Space                 pause / resume camera orbit
 //   W / S / Q / E         adjust camera height & zoom
 //   Esc                   quit
+//
+// The grove, many plants from a few meshes, is in grove.loki.
 
 import "loki:app";
-import "loki:math";
-import "loki:texture";
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
@@ -26,6 +26,7 @@ import "std:3d/camera3d";
 import "std:3d/foliage";
 import "std:shiny";
 import "std:vec3";
+import "grove.loki";
 
 Font letters = builtin_font();
 
@@ -51,10 +52,8 @@ string status_msg = "Press [ ] for species, R for seed, L for LOD, F for leaf st
 
 // Current specimen meshes & metadata
 foliage.Plant cur_plant;
-g3d.Mesh      wood_mesh;
+g3d.Mesh      wood_mesh;         // null: it has none
 g3d.Mesh      leaf_mesh;
-bool          has_wood = false;
-bool          has_leaf = false;
 
 // Shared procedural textures & ground
 g3d.Mesh     ground_mesh;
@@ -69,63 +68,24 @@ Texture       leaf_card_tex;
 Texture       frond_tex;
 bool          tex_ready = false;
 
-// Grove instancing data (5 oak, 4 birch, 5 pine, 4 bush, 4 fern variants)
-struct GroveItem {
-    int   kind;   // 0=oak, 1=birch, 2=pine, 3=bush, 4=fern
-    int   var_i;
-    float x, z, yaw, scale;
-}
-g3d.Mesh[] grove_wood;
-g3d.Mesh[] grove_leaf;
-GroveItem[] grove_items;
-bool grove_built = false;
-
-string style_name(int s) {
-    switch (s) {
-        case -1: return "Default";
-        case 0:  return "None";
-        case 1:  return "Clump";
-        case 2:  return "Cards";
-        case 3:  return "Fronds";
-        case 4:  return "Nodes";
-        case 5:  return "Caps";
-        default: return "Default";
-    }
-}
-
-foliage.LeafStyle style_from_int(int s) {
-    switch (s) {
-        case 0:  return .None;
-        case 1:  return .Clump;
-        case 2:  return .Cards;
-        case 3:  return .Fronds;
-        case 4:  return .Nodes;
-        case 5:  return .Caps;
-        default: return .Clump;
-    }
-}
+// -1: the style that the species has itself
+string style_name(int s) { return s < 0 ? "Default" : string(foliage.LeafStyle(s)); }
 
 void rebuild_specimen() {
-    if (has_wood) { g3d.free_mesh(wood_mesh); has_wood = false; }
-    if (has_leaf) { g3d.free_mesh(leaf_mesh); has_leaf = false; }
+    if (wood_mesh != null) g3d.free_mesh(wood_mesh);
+    if (leaf_mesh != null) g3d.free_mesh(leaf_mesh);
 
     string name = all_species[spec_idx];
     foliage.Spec sp = foliage.spec(name);
     if (style_override >= 0) {
-        sp.leaf_style = style_from_int(style_override);
+        sp.leaf_style = foliage.LeafStyle(style_override);
         if (sp.leaf_style != .None && sp.leaf_size <= 0.0) sp.leaf_size = 0.55;
         if (sp.leaf_style != .None) sp.leaves_at_tips = true;
     }
 
     cur_plant = foliage.generate(sp, seed, lod);
-    if (cur_plant.wood.triangle_count > 0) {
-        wood_mesh = g3d.mesh(cur_plant.wood.vertices, cur_plant.wood.indices);
-        has_wood = true;
-    }
-    if (cur_plant.leaves.triangle_count > 0) {
-        leaf_mesh = g3d.mesh(cur_plant.leaves.vertices, cur_plant.leaves.indices);
-        has_leaf = true;
-    }
+    wood_mesh = grove.mesh_of(cur_plant.wood);
+    leaf_mesh = grove.mesh_of(cur_plant.leaves);
 
     // Frame camera nicely to the plant's height
     float h = max(cur_plant.height, 2.0);
@@ -133,126 +93,60 @@ void rebuild_specimen() {
     orbit_y    = clamp(h * 0.52 + 0.6, 1.4, 8.0);
 }
 
-void build_grove() {
-    if (grove_built) return;
-    grove_wood = make(g3d.Mesh[], 0);
-    grove_leaf = make(g3d.Mesh[], 0);
-    grove_items = make(GroveItem[], 0);
-
-    // 3 variants each of 5 species = 15 meshes total, instanced across 36 placements!
-    string[] kinds = ["oak", "birch", "pine", "bush", "fern"];
-    for (int k = 0; k < 5; k++) {
-        foliage.Plant[] vars = foliage.forest_variants(foliage.spec(kinds[k]), 3, 100 + k * 53, 1);
-        for (int v = 0; v < 3; v++) {
-            grove_wood.push(vars[v].wood.triangle_count > 0
-                ? g3d.mesh(vars[v].wood.vertices, vars[v].wood.indices)
-                : g3d.cube(0.001));
-            grove_leaf.push(vars[v].leaves.triangle_count > 0
-                ? g3d.mesh(vars[v].leaves.vertices, vars[v].leaves.indices)
-                : g3d.cube(0.001));
-        }
-    }
-
-    math.Rng rng = math.rng(2026);
-    for (int i = 0; i < 36; i++) {
-        float ang = (float(i) / 36.0) * TAU + rng.next_range(-0.18, 0.18);
-        float dist = rng.next_range(3.2, 16.5);
-        int kind = i < 10 ? 0 : (i < 16 ? 1 : (i < 24 ? 2 : (i < 30 ? 3 : 4)));
-        if (kind >= 3) dist = rng.next_range(1.6, 11.5);
-        grove_items.push(GroveItem{
-            .kind  = kind,
-            .var_i = rng.next_int(0, 2),
-            .x     = cos(ang) * dist,
-            .z     = sin(ang) * dist,
-            .yaw   = rng.next_range(0.0, 360.0),
-            .scale = rng.next_range(0.82, 1.24),
-        });
-    }
-    grove_built = true;
-}
-
 g3d.Material wood_material(string sp_name) {
     if (sp_name == "lightning") {
-        g3d.Material m = g3d.material(220, 240, 255);
-        m.unlit = true;
-        m.glow = 1.9;
-        return m;
+        return g3d.material(220, 240, 255) with { unlit = true, glow = 1.9 };
     }
     if (use_textures && tex_ready && sp_name != "cyber_tree" && sp_name != "coral" && sp_name != "mushroom") {
-        g3d.Material m = g3d.mapped(bark_maps.color, bark_maps.normal, null);
-        m.r = 255; m.g = 255; m.b = 255;
-        m.bump = 0.85;
-        m.specular = 0.08;
-        return m;
+        return g3d.mapped(bark_maps.color, bark_maps.normal, null) with {
+            r = 255, g = 255, b = 255, bump = 0.85, specular = 0.08,
+        };
     }
-    g3d.Material m = g3d.material(255, 255, 255);
-    m.specular = sp_name == "cyber_tree" ? 0.55 : 0.12;
-    m.shininess = sp_name == "cyber_tree" ? 64.0 : 20.0;
-    return m;
+    return g3d.material(255, 255, 255) with {
+        specular = sp_name == "cyber_tree" ? 0.55 : 0.12,
+        shininess = sp_name == "cyber_tree" ? 64.0 : 20.0,
+    };
 }
 
 g3d.Material leaf_material(string sp_name, foliage.LeafStyle active_style) {
     if (sp_name == "cyber_tree" || active_style == .Nodes) {
-        g3d.Material m = g3d.material(255, 255, 255);
-        m.glow = 1.55;
-        m.specular = 0.4;
-        return m;
+        return g3d.material(255, 255, 255) with { glow = 1.55, specular = 0.4 };
     }
     if (use_textures && tex_ready && active_style == .Cards) {
-        g3d.Material m = g3d.textured(leaf_card_tex);
-        m.cut = 0.5;
-        m.r = 255; m.g = 255; m.b = 255;
-        m.smooth = true;
-        m.specular = 0.08;
-        return m;
+        return g3d.textured(leaf_card_tex) with { cut = 0.5, r = 255, g = 255, b = 255, smooth = true, specular = 0.08 };
     }
     if (use_textures && tex_ready && active_style == .Fronds) {
-        g3d.Material m = g3d.textured(frond_tex);
-        m.cut = 0.5;
-        m.r = 255; m.g = 255; m.b = 255;
-        m.smooth = true;
-        m.specular = 0.12;
-        return m;
+        return g3d.textured(frond_tex) with { cut = 0.5, r = 255, g = 255, b = 255, smooth = true, specular = 0.12 };
     }
-    g3d.Material m = g3d.material(255, 255, 255);
-    m.specular = active_style == .Caps ? 0.35 : 0.10;
-    m.shininess = active_style == .Caps ? 42.0 : 18.0;
-    return m;
+    return g3d.material(255, 255, 255) with {
+        specular = active_style == .Caps ? 0.35 : 0.10, shininess = active_style == .Caps ? 42.0 : 18.0,
+    };
 }
 
 void draw_scene_geometry(bool shadow_pass) {
     if (grove_mode) {
         if (!shadow_pass) g3d.draw(ground_mesh, g3d.Transform{}, ground_grass);
-        g3d.Material wm = wood_material("oak");
-        g3d.Material lm_clump = leaf_material("oak", .Clump);
-        g3d.Material lm_frond = leaf_material("fern", .Fronds);
-
-        for (int i = 0; i < grove_items.len; i++) {
-            GroveItem it = grove_items[i];
-            int idx = it.kind * 3 + it.var_i;
-            g3d.Transform tr = g3d.Transform{.x = it.x, .y = 0.0, .z = it.z, .yaw = it.yaw, .scale = it.scale};
-            if (it.kind != 4) g3d.draw(grove_wood[idx], tr, wm);
-            g3d.draw(grove_leaf[idx], tr, it.kind == 4 ? lm_frond : lm_clump);
-        }
+        grove.draw(wood_material("oak"), leaf_material("oak", .Clump), leaf_material("fern", .Fronds));
         return;
     }
 
     string sp_name = all_species[spec_idx];
-    foliage.LeafStyle eff_style = style_override >= 0 ? style_from_int(style_override) : foliage.spec(sp_name).leaf_style;
+    foliage.LeafStyle eff_style = style_override >= 0 ? foliage.LeafStyle(style_override) : foliage.spec(sp_name).leaf_style;
 
     if (!shadow_pass) {
         g3d.Material gm = ground_grass;
-        if (sp_name == "palm" || sp_name == "coral") gm = ground_sand;
-        if (sp_name == "cyber_tree" || sp_name == "lightning" || sp_name == "dead_tree") gm = ground_dark;
+        switch (sp_name) {
+            case "palm", "coral": gm = ground_sand;
+            case "cyber_tree", "lightning", "dead_tree": gm = ground_dark;
+        }
         g3d.draw(ground_mesh, g3d.Transform{}, gm);
     }
 
-    if (has_wood) g3d.draw(wood_mesh, g3d.Transform{}, wood_material(sp_name));
-    if (has_leaf) g3d.draw(leaf_mesh, g3d.Transform{}, leaf_material(sp_name, eff_style));
+    if (wood_mesh != null) g3d.draw(wood_mesh, g3d.Transform{}, wood_material(sp_name));
+    if (leaf_mesh != null) g3d.draw(leaf_mesh, g3d.Transform{}, leaf_material(sp_name, eff_style));
 
     if (!shadow_pass && show_colliders) {
-        for (int i = 0; i < cur_plant.colliders.len; i++) {
-            foliage.Collider c = cur_plant.colliders[i];
+        for (foliage.Collider c : cur_plant.colliders) {
             vec3.Vec3 mid = c.a.add(c.b).scale(0.5);
             float seg_len = c.b.sub(c.a).length();
             float r = (c.r0 + c.r1) * 0.5;
@@ -263,6 +157,22 @@ void draw_scene_geometry(bool shadow_pass) {
             g3d.draw(col_mesh, ct, col_mat);
         }
     }
+}
+
+void choose(int i) {
+    spec_idx = (i + all_species.len) % all_species.len;
+    grove_mode = false;
+    rebuild_specimen();
+}
+
+void export_obj() {
+    string name = format("{}_{}.obj", cur_plant.species, cur_plant.seed);
+    string obj = foliage.to_obj(cur_plant);
+    app.state.write_text(name, obj) catch (err) {
+        status_msg = "OBJ export failed: " + err.message;
+        return;
+    };
+    status_msg = format("Exported state/{} ({} bytes)", name, obj.len);
 }
 
 bool! init() {
@@ -310,62 +220,41 @@ bool frame(float dt) {
             orbit_dist = clamp(orbit_dist - ev.y * 0.8, 3.0, 28.0);
         }
         if (ev.type == .KeyDown && !ev.repeat) {
-            if (ev.key == .Escape) return false;
-            if (ev.key == .Space) auto_orbit = !auto_orbit;
-            if (ev.key == .Left || ev.key == .LeftBracket) {
-                spec_idx = (spec_idx + all_species.len - 1) % all_species.len;
-                grove_mode = false;
-                rebuild_specimen();
-            }
-            if (ev.key == .Right || ev.key == .RightBracket) {
-                spec_idx = (spec_idx + 1) % all_species.len;
-                grove_mode = false;
-                rebuild_specimen();
-            }
-            if (ev.key == .R) {
-                seed += 13;
-                rebuild_specimen();
-                status_msg = "New seed: " + string(seed);
-            }
-            if (ev.key == .L) {
-                lod = (lod + 1) % 3;
-                rebuild_specimen();
-                status_msg = "LOD level: " + string(lod);
-            }
-            if (ev.key == .F) {
-                style_override = style_override >= 5 ? -1 : style_override + 1;
-                rebuild_specimen();
-                status_msg = "Leaf style: " + style_name(style_override);
-            }
-            if (ev.key == .T) {
-                use_textures = !use_textures;
-                status_msg = use_textures ? "Procedural textures: ON" : "Procedural textures: OFF (vertex colors)";
-            }
-            if (ev.key == .C) {
-                show_colliders = !show_colliders;
-                status_msg = show_colliders ? "Trunk colliders: VISIBLE" : "Trunk colliders: HIDDEN";
-            }
-            if (ev.key == .G) {
-                grove_mode = !grove_mode;
-                if (grove_mode) {
-                    build_grove();
-                    orbit_dist = 20.0;
-                    orbit_y = 8.5;
-                    status_msg = "Mixed Procedural Grove: 36 instanced plants from 15 LOD-1 variants";
-                } else {
+            switch (ev.key) {
+                case .Escape: return false;
+                case .Space: auto_orbit = !auto_orbit;
+                case .Left, .LeftBracket: choose(spec_idx - 1);
+                case .Right, .RightBracket: choose(spec_idx + 1);
+                case .R:
+                    seed += 13;
                     rebuild_specimen();
-                    status_msg = "Specimen Studio mode";
-                }
-            }
-            if (ev.key == .X) {
-                string fname = cur_plant.species + "_" + string(cur_plant.seed) + ".obj";
-                string obj = foliage.to_obj(cur_plant);
-                bool ok = true;
-                app.state.write_text(fname, obj) catch (err) {
-                    status_msg = "OBJ export failed: " + err.message;
-                    ok = false;
-                };
-                if (ok) status_msg = "Exported state/" + fname + " (" + string(obj.len) + " bytes)";
+                    status_msg = "New seed: " + string(seed);
+                case .L:
+                    lod = (lod + 1) % 3;
+                    rebuild_specimen();
+                    status_msg = "LOD level: " + string(lod);
+                case .F:
+                    style_override = style_override >= 5 ? -1 : style_override + 1;
+                    rebuild_specimen();
+                    status_msg = "Leaf style: " + style_name(style_override);
+                case .T:
+                    use_textures = !use_textures;
+                    status_msg = use_textures ? "Procedural textures: ON" : "Procedural textures: OFF (vertex colors)";
+                case .C:
+                    show_colliders = !show_colliders;
+                    status_msg = show_colliders ? "Trunk colliders: VISIBLE" : "Trunk colliders: HIDDEN";
+                case .G:
+                    grove_mode = !grove_mode;
+                    if (grove_mode) {
+                        grove.build();
+                        orbit_dist = 20.0;
+                        orbit_y = 8.5;
+                        status_msg = "Mixed Procedural Grove: 36 instanced plants from 15 LOD-1 variants";
+                    } else {
+                        rebuild_specimen();
+                        status_msg = "Specimen Studio mode";
+                    }
+                case .X: export_obj();
             }
         }
     }
@@ -420,7 +309,7 @@ bool frame(float dt) {
     draw_scene_geometry(false);
     g3d.end();
 
-    draw_texture(view.texture, 0, 0, 1200, 720);
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
 
     // HUD overlay
     set_color(10, 14, 22, 195);
@@ -428,16 +317,11 @@ bool frame(float dt) {
     if (grove_mode) {
         letters.draw("std:3d/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 20, 0xF0F8FF);
     } else {
-        int tot_tris = cur_plant.wood.triangle_count + cur_plant.leaves.triangle_count;
-        string header = "std:3d/foliage  |  " + cur_plant.species + " (" + string(spec_idx + 1) + "/" + string(all_species.len)
-            + ")  |  seed=" + string(seed) + "  LOD=" + string(lod) + "  style=" + style_name(style_override);
-        letters.draw(header, 24, 20, 0xF0F8FF);
-        string stats = "Branches: " + string(cur_plant.branch_count)
-            + "  |  Foliage pieces: " + string(cur_plant.leaf_count)
-            + "  |  Triangles: " + string(tot_tris) + " (wood " + string(cur_plant.wood.triangle_count) + " + leaf " + string(cur_plant.leaves.triangle_count) + ")"
-            + "  |  Height: " + string(int(cur_plant.height * 10.0) / 10.0) + "m"
-            + "  |  Colliders: " + string(cur_plant.colliders.len);
-        letters.draw(stats, 24, 42, 0xA8E4B0);
+        foliage.Plant p = cur_plant;
+        letters.draw(format("std:3d/foliage  |  {} ({}/{})  |  seed={}  LOD={}  style={}",
+                            p.species, spec_idx + 1, all_species.len, seed, lod, style_name(style_override)), 24, 20, 0xF0F8FF);
+        letters.draw(format("Branches: {}  |  Foliage pieces: {}  |  Triangles: {} wood + {} leaf  |  Height: {:.1f}m  |  Colliders: {}",
+                            p.branch_count, p.leaf_count, p.wood.triangle_count, p.leaves.triangle_count, p.height, p.colliders.len), 24, 42, 0xA8E4B0);
     }
     letters.draw(status_msg, 24, 64, 0xAAD0F5);
 

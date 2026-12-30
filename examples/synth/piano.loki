@@ -1,0 +1,15 @@
+// piano.loki - the keys of the computer as a piano, for the examples in this folder.
+//
+//      W E   T Y U
+//     A S D F G H J K        A is C4, K is C5
+import "std:slices";
+
+Key[] KEYS = [.A, .W, .S, .E, .D, .F, .T, .G, .Y, .H, .U, .J, .K];
+
+// The MIDI number of the note; -1 for other keys
+int note(Key k) {
+    int at = slices.index_of(KEYS, k);
+    return at < 0 ? -1 : 60 + at;
+}
+
+test "piano" { assert(note(.A) == 60 && note(.K) == 72 && note(.Z) == -1); }

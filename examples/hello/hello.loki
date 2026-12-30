@@ -17,9 +17,7 @@ int main() {
     // a fake clock: 10 frames of 0.25s against a timer that fires every second
     timer.Timer t = timer.every(1);
     int fired = 0;
-    for (int frame = 0; frame < 10; frame++) {
-        if (t.tick(0.25)) fired++;
-    }
+    for (int frame : 0..10) if (t.tick(0.25)) fired++;
     print("timer fired", fired, "times in 2.5s; progress now", t.progress());
     return 0;
 }
