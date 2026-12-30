@@ -40,15 +40,17 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `PipeKind pipe_kind`, `float pipe_breath`, `pipe_pressure`, `pipe_reed`, `pipe_damping` | Wind instrument (`mode == .Pipe`), each `0..1` |
 | `WavetableBank wt_bank`, `float wt_pos`, `wt_env`, `wt_lfo_rate`, `wt_lfo_depth`, `int wt_unison`, `float wt_detune`, `wt_spread`, `int wt_custom_id` | Morphing table (`mode == .Wavetable`) |
 | `Sample gran_sample`, `int gran_sample_id`, `float gran_pos`, `gran_speed`, `gran_size` (seconds), `gran_density` (grains a second), `gran_spray`, `gran_pitch_jitter`, `gran_spread` | Cloud of grains (`mode == .Granular`) |
-| `float attack`, `decay`, `sustain`, `release` | Amp ADSR envelope (`Analog`, `Motor`, `Air`, `Voice`) |
+| `float attack`, `hold`, `decay`, `sustain`, `release` | Amp ADSR envelope, with `hold` seconds at full level before the decay. `FM`, `String`, `Modal`, `Particle` and `Cymbal` die away by themselves and leave it out unless `amp_env` is set |
+| `bool amp_env` | `true`: the amp ADSR shapes those five modes too, on top of their own fading and after the drive: a cymbal that swells, a drum cut short, a distorted string with a hard pick |
 | `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
 | `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
 | `float filter_env` | Filter ADSR sweep depth in Hz (positive or negative) |
 | `float filter_attack`, `filter_decay`, `filter_sustain`, `filter_release` | Dedicated filter ADSR (`<= 0` / `< 0` inherits amp ADSR) |
 | `float key_track` | Filter keyboard tracking around C4 (`0..1`) |
 | `float velocity_filter` | How many octaves the cutoff rises from the softest note to the loudest; velocity `0.8` is as the instrument says |
-| `bool exponential`, `float decay_track` | How envelopes decay and release. `true`: fast at first, as a string or a bar does (1% is left after the time given). `decay_track` (`0..1`): how much sooner high notes die away (`1`: twice as soon each octave) |
+| `bool exponential`, `float decay_track` | How envelopes move. `true`: fast at first, as a capacitor charges and a string dies away (the attack is at full level after its time, and 1% is left after that of a decay or release); `false`: in straight lines. `decay_track` (`0..1`): how much sooner high notes die away (`1`: twice as soon each octave) |
 | `float drive`, `float reverb` | Warm asymmetric analog distortion (`0..1`) and stereo reverb send (`0..1`) |
+| `float cabinet` | `0..1`: how much of a guitar amplifier is around `drive`: thinner lows and much more gain before it, a speaker behind it that cuts the fizz. `volume` then no longer changes the tone. Not in `Wavetable` and `Granular` |
 | `float volume`, `float pan` | Timbre volume (`0` -> `1.0`) and pan (`-1..1`) |
 | `float vibrato_rate`, `float vibrato_depth` | Hz and semitones |
 | `bool mono` | `false`: polyphonic (default); `true`: monophonic/legato track voice |
