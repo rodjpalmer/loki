@@ -1,0 +1,1039 @@
+// std:tui - Themed terminal UI widgets over loki:term (24-bit TrueColor).
+//
+// Includes classic retro terminal tributes (Apple II Green, Gas Plasma, Amber VT220,
+// DOS White-on-Blue, Borland Turbo C, Norton Commander, C64, IBM 3270) plus modern
+// eye-friendly Gruvbox Dark & Gruvbox Light themes.
+//
+//     import "std:tui";
+//     tui.Theme t = tui.turbo_c();
+//     print(tui.box(t, "Build complete.\n0 errors, 0 warnings.", "Turbo C++"));
+//     print(tui.table(t, ["Module", "State"], [["loki:term", tui.success(t, "READY")]]));
+
+import "loki:term";
+import "std:strings";
+
+// ---------------------------------------------------------------------------
+// Core types
+// ---------------------------------------------------------------------------
+
+struct Rgb {
+    u8 r, g, b;
+}
+
+Rgb rgb(int r, int g, int b) {
+    return Rgb{
+        .r = u8(imin(imax(r, 0), 255)),
+        .g = u8(imin(imax(g, 0), 255)),
+        .b = u8(imin(imax(b, 0), 255)),
+    };
+}
+
+Rgb hex(int value) {
+    return rgb((value >> 16) & 255, (value >> 8) & 255, value & 255);
+}
+
+enum BadgeKind { Accent, Success, Warning, Danger, Muted }
+
+struct Theme {
+    string name;
+    term.BoxStyle box_style;
+    bool shadow;            // classic DOS / Turbo-C dark drop shadow
+
+    // Palette
+    Rgb bg;                 // screen / desktop background
+    Rgb panel_bg;           // dialog / box interior background
+    Rgb fg;                 // primary text
+    Rgb muted;              // secondary / dim text
+    Rgb border;             // box & table border lines
+    Rgb title_fg;           // box title / header bar text
+    Rgb title_bg;           // box title / header bar background
+    Rgb accent;             // primary highlight / selected item background
+    Rgb accent_fg;          // text on accent background
+    Rgb highlight;          // hotkeys / bright emphasis
+    Rgb success;
+    Rgb warning;
+    Rgb danger;
+    Rgb bar_fill;
+    Rgb bar_empty;
+    Rgb shadow_bg;
+
+    // Progress bar glyphs
+    string bar_fill_ch;
+    string bar_empty_ch;
+}
+
+// ---------------------------------------------------------------------------
+// Classic & Modern Theme Presets
+// ---------------------------------------------------------------------------
+
+// Apple II Green Phosphor CRT (P31 phosphor)
+Theme apple2_green() {
+    return Theme{
+        .name         = "Apple II Green",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = false,
+        .bg           = hex(0x050E05),
+        .panel_bg     = hex(0x071407),
+        .fg           = hex(0x33FF33),
+        .muted        = hex(0x1B8F1B),
+        .border       = hex(0x33FF33),
+        .title_fg     = hex(0x050E05),
+        .title_bg     = hex(0x33FF33),
+        .accent       = hex(0x33FF33),
+        .accent_fg    = hex(0x050E05),
+        .highlight    = hex(0x99FF99),
+        .success      = hex(0x66FF66),
+        .warning      = hex(0x33FF33),
+        .danger       = hex(0x99FF99),
+        .bar_fill     = hex(0x33FF33),
+        .bar_empty    = hex(0x144814),
+        .shadow_bg    = hex(0x020602),
+        .bar_fill_ch  = "#",
+        .bar_empty_ch = ".",
+    };
+}
+
+// Classic Gas-Plasma Display (Compaq Portable III / Toshiba T3100 orange-red neon)
+Theme plasma() {
+    return Theme{
+        .name         = "Gas Plasma",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = false,
+        .bg           = hex(0x140400),
+        .panel_bg     = hex(0x1D0700),
+        .fg           = hex(0xFF661A),
+        .muted        = hex(0x9E380B),
+        .border       = hex(0xFF5500),
+        .title_fg     = hex(0x140400),
+        .title_bg     = hex(0xFF661A),
+        .accent       = hex(0xFF5500),
+        .accent_fg    = hex(0x140400),
+        .highlight    = hex(0xFFAA44),
+        .success      = hex(0xFF8833),
+        .warning      = hex(0xFFAA44),
+        .danger       = hex(0xFF3300),
+        .bar_fill     = hex(0xFF661A),
+        .bar_empty    = hex(0x4A1804),
+        .shadow_bg    = hex(0x080200),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Amber Phosphor Terminal (DEC VT220 / Monitor III P3 phosphor)
+Theme amber() {
+    return Theme{
+        .name         = "Amber VT220",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x120A02),
+        .panel_bg     = hex(0x1A0F04),
+        .fg           = hex(0xFFB000),
+        .muted        = hex(0x996600),
+        .border       = hex(0xE09800),
+        .title_fg     = hex(0x120A02),
+        .title_bg     = hex(0xFFB000),
+        .accent       = hex(0xFFB000),
+        .accent_fg    = hex(0x120A02),
+        .highlight    = hex(0xFFE080),
+        .success      = hex(0xFFCC44),
+        .warning      = hex(0xFFB000),
+        .danger       = hex(0xFF7700),
+        .bar_fill     = hex(0xFFB000),
+        .bar_empty    = hex(0x4D3208),
+        .shadow_bg    = hex(0x080400),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Classic DOS White-on-Blue (MS-DOS Edit / QBasic / BIOS Setup)
+Theme dos_blue() {
+    return Theme{
+        .name         = "DOS White-on-Blue",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = true,
+        .bg           = hex(0x0000AA),
+        .panel_bg     = hex(0x0000AA),
+        .fg           = hex(0xFFFFFF),
+        .muted        = hex(0xAAAAAA),
+        .border       = hex(0xFFFFFF),
+        .title_fg     = hex(0x0000AA),
+        .title_bg     = hex(0xFFFFFF),
+        .accent       = hex(0x00AAAA),
+        .accent_fg    = hex(0x000000),
+        .highlight    = hex(0xFFFF55),
+        .success      = hex(0x55FF55),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0xFFFF55),
+        .bar_empty    = hex(0x000055),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Borland Turbo C / Turbo Pascal (grey dialogs, red & yellow highlights, black shadows)
+Theme turbo_c() {
+    return Theme{
+        .name         = "Turbo C (Grey/Red/Yellow)",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = true,
+        .bg           = hex(0x0000AA),
+        .panel_bg     = hex(0xAAAAAA),
+        .fg           = hex(0x000000),
+        .muted        = hex(0x555555),
+        .border       = hex(0xFFFFFF),
+        .title_fg     = hex(0xFFFF55),
+        .title_bg     = hex(0xAA0000),
+        .accent       = hex(0xAA0000),
+        .accent_fg    = hex(0xFFFF55),
+        .highlight    = hex(0xFFFF55),
+        .success      = hex(0x008800),
+        .warning      = hex(0xAA5500),
+        .danger       = hex(0xAA0000),
+        .bar_fill     = hex(0xAA0000),
+        .bar_empty    = hex(0x555555),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Norton Commander (deep blue panels, cyan frames, yellow active & headers)
+Theme norton() {
+    return Theme{
+        .name         = "Norton Commander",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = true,
+        .bg           = hex(0x000088),
+        .panel_bg     = hex(0x0000AA),
+        .fg           = hex(0x55FFFF),
+        .muted        = hex(0x00AAAA),
+        .border       = hex(0x55FFFF),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0x00AAAA),
+        .accent       = hex(0x00AAAA),
+        .accent_fg    = hex(0x000000),
+        .highlight    = hex(0xFFFF55),
+        .success      = hex(0x55FF55),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0xFFFF55),
+        .bar_empty    = hex(0x004466),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "▒",
+    };
+}
+
+// Commodore 64 (iconic light-blue on C64 blue)
+Theme c64() {
+    return Theme{
+        .name         = "Commodore 64",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x6C5EB5),
+        .panel_bg     = hex(0x352879),
+        .fg           = hex(0xA0A0FF),
+        .muted        = hex(0x7869C4),
+        .border       = hex(0xA0A0FF),
+        .title_fg     = hex(0x352879),
+        .title_bg     = hex(0xA0A0FF),
+        .accent       = hex(0xA0A0FF),
+        .accent_fg    = hex(0x352879),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0x9AD284),
+        .warning      = hex(0xBFCE72),
+        .danger       = hex(0xB86962),
+        .bar_fill     = hex(0xA0A0FF),
+        .bar_empty    = hex(0x4E3FA0),
+        .shadow_bg    = hex(0x201850),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// IBM 3270 Mainframe Terminal (black bg, phosphor green, cyan headers, red alerts)
+Theme ibm3270() {
+    return Theme{
+        .name         = "IBM 3270",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x080808),
+        .fg           = hex(0x33FF66),
+        .muted        = hex(0x228844),
+        .border       = hex(0x44CCFF),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0x44CCFF),
+        .accent       = hex(0xFFFFFF),
+        .accent_fg    = hex(0x000000),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0x33FF66),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF4444),
+        .bar_fill     = hex(0x44CCFF),
+        .bar_empty    = hex(0x183844),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "=",
+        .bar_empty_ch = "-",
+    };
+}
+
+// Gruvbox Dark (modern, warm, eye-friendly retro-groove palette)
+Theme gruvbox_dark() {
+    return Theme{
+        .name         = "Gruvbox Dark",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x282828),
+        .panel_bg     = hex(0x32302F),
+        .fg           = hex(0xEBDBB2),
+        .muted        = hex(0xA89984),
+        .border       = hex(0x665C54),
+        .title_fg     = hex(0x282828),
+        .title_bg     = hex(0xFABD2F),
+        .accent       = hex(0xFE8019),
+        .accent_fg    = hex(0x282828),
+        .highlight    = hex(0xFABD2F),
+        .success      = hex(0xB8BB26),
+        .warning      = hex(0xFABD2F),
+        .danger       = hex(0xFB4934),
+        .bar_fill     = hex(0xB8BB26),
+        .bar_empty    = hex(0x504945),
+        .shadow_bg    = hex(0x1D2021),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Gruvbox Light (warm paper background, low eye strain in daylight)
+Theme gruvbox_light() {
+    return Theme{
+        .name         = "Gruvbox Light",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0xFBF1C7),
+        .panel_bg     = hex(0xF2E5BC),
+        .fg           = hex(0x3C3836),
+        .muted        = hex(0x7C6F64),
+        .border       = hex(0xB57614),
+        .title_fg     = hex(0xFBF1C7),
+        .title_bg     = hex(0xD65D0E),
+        .accent       = hex(0xD65D0E),
+        .accent_fg    = hex(0xFBF1C7),
+        .highlight    = hex(0xB57614),
+        .success      = hex(0x79740E),
+        .warning      = hex(0xB57614),
+        .danger       = hex(0xCC241D),
+        .bar_fill     = hex(0x79740E),
+        .bar_empty    = hex(0xD5C4A1),
+        .shadow_bg    = hex(0xBDAE93),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Classic Linux VGA Virtual Console (tty1: black bg, silver fg, standard ANSI colors)
+Theme linux_classic() {
+    return Theme{
+        .name         = "Linux Classic (TTY)",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xAAAAAA),
+        .muted        = hex(0x555555),
+        .border       = hex(0xAAAAAA),
+        .title_fg     = hex(0xFFFFFF),
+        .title_bg     = hex(0x0000AA),
+        .accent       = hex(0x00AAAA),
+        .accent_fg    = hex(0x000000),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0x55FF55),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0x55FF55),
+        .bar_empty    = hex(0x555555),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Everforest Dark (soft forest-slate, engineered for minimal eye strain)
+Theme everforest_dark() {
+    return Theme{
+        .name         = "Everforest Dark",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x2D353B),
+        .panel_bg     = hex(0x343F44),
+        .fg           = hex(0xD3C6AA),
+        .muted        = hex(0x859289),
+        .border       = hex(0x56635F),
+        .title_fg     = hex(0x2D353B),
+        .title_bg     = hex(0xA7C080),
+        .accent       = hex(0xA7C080),
+        .accent_fg    = hex(0x2D353B),
+        .highlight    = hex(0xDBBC7F),
+        .success      = hex(0xA7C080),
+        .warning      = hex(0xDBBC7F),
+        .danger       = hex(0xE67E80),
+        .bar_fill     = hex(0x83C092),
+        .bar_empty    = hex(0x475258),
+        .shadow_bg    = hex(0x232A2E),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Nord (calm arctic blue-grey & frost cyan)
+Theme nord() {
+    return Theme{
+        .name         = "Nord",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x2E3440),
+        .panel_bg     = hex(0x3B4252),
+        .fg           = hex(0xECEFF4),
+        .muted        = hex(0x81A1C1),
+        .border       = hex(0x4C566A),
+        .title_fg     = hex(0x2E3440),
+        .title_bg     = hex(0x88C0D0),
+        .accent       = hex(0x88C0D0),
+        .accent_fg    = hex(0x2E3440),
+        .highlight    = hex(0xEBCB8B),
+        .success      = hex(0xA3BE8C),
+        .warning      = hex(0xEBCB8B),
+        .danger       = hex(0xBF616A),
+        .bar_fill     = hex(0x88C0D0),
+        .bar_empty    = hex(0x434C5E),
+        .shadow_bg    = hex(0x242933),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Catppuccin Mocha (cozy charcoal with warm pastel accents)
+Theme catppuccin_mocha() {
+    return Theme{
+        .name         = "Catppuccin Mocha",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x1E1E2E),
+        .panel_bg     = hex(0x262638),
+        .fg           = hex(0xCDD6F4),
+        .muted        = hex(0x9399B2),
+        .border       = hex(0x585B70),
+        .title_fg     = hex(0x1E1E2E),
+        .title_bg     = hex(0xCBA6F7),
+        .accent       = hex(0x89B4FA),
+        .accent_fg    = hex(0x1E1E2E),
+        .highlight    = hex(0xF9E2AF),
+        .success      = hex(0xA6E3A1),
+        .warning      = hex(0xFAB387),
+        .danger       = hex(0xF38BA8),
+        .bar_fill     = hex(0xCBA6F7),
+        .bar_empty    = hex(0x45475A),
+        .shadow_bg    = hex(0x11111B),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Catppuccin Latte (soft light cream with gentle pastel accents)
+Theme catppuccin_latte() {
+    return Theme{
+        .name         = "Catppuccin Latte",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0xEFF1F5),
+        .panel_bg     = hex(0xE6E9EF),
+        .fg           = hex(0x4C4F69),
+        .muted        = hex(0x6C6F85),
+        .border       = hex(0x9CA0B0),
+        .title_fg     = hex(0xEFF1F5),
+        .title_bg     = hex(0x8839EF),
+        .accent       = hex(0x1E66F5),
+        .accent_fg    = hex(0xEFF1F5),
+        .highlight    = hex(0xDF8E1D),
+        .success      = hex(0x40A02B),
+        .warning      = hex(0xFE640B),
+        .danger       = hex(0xD20F39),
+        .bar_fill     = hex(0x8839EF),
+        .bar_empty    = hex(0xCCD0DA),
+        .shadow_bg    = hex(0xBCC0CC),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Solarized Dark (Ethan Schoonover's calibrated deep teal-slate)
+Theme solarized_dark() {
+    return Theme{
+        .name         = "Solarized Dark",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x002B36),
+        .panel_bg     = hex(0x073642),
+        .fg           = hex(0x839496),
+        .muted        = hex(0x586E75),
+        .border       = hex(0x586E75),
+        .title_fg     = hex(0x002B36),
+        .title_bg     = hex(0x268BD2),
+        .accent       = hex(0x2AA198),
+        .accent_fg    = hex(0x002B36),
+        .highlight    = hex(0xB58900),
+        .success      = hex(0x859900),
+        .warning      = hex(0xCB4B16),
+        .danger       = hex(0xDC322F),
+        .bar_fill     = hex(0x2AA198),
+        .bar_empty    = hex(0x0E4654),
+        .shadow_bg    = hex(0x001E26),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Solarized Light (calibrated warm parchment)
+Theme solarized_light() {
+    return Theme{
+        .name         = "Solarized Light",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0xFDF6E3),
+        .panel_bg     = hex(0xEEE8D5),
+        .fg           = hex(0x657B83),
+        .muted        = hex(0x93A1A1),
+        .border       = hex(0x93A1A1),
+        .title_fg     = hex(0xFDF6E3),
+        .title_bg     = hex(0x268BD2),
+        .accent       = hex(0x2AA198),
+        .accent_fg    = hex(0xFDF6E3),
+        .highlight    = hex(0xB58900),
+        .success      = hex(0x859900),
+        .warning      = hex(0xCB4B16),
+        .danger       = hex(0xDC322F),
+        .bar_fill     = hex(0x268BD2),
+        .bar_empty    = hex(0xDDD6C1),
+        .shadow_bg    = hex(0xD5CEB8),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Tokyo Night (deep indigo with crisp soft blue, violet & cyan)
+Theme tokyo_night() {
+    return Theme{
+        .name         = "Tokyo Night",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x1A1B26),
+        .panel_bg     = hex(0x24283B),
+        .fg           = hex(0xC0CAF5),
+        .muted        = hex(0x565F89),
+        .border       = hex(0x414868),
+        .title_fg     = hex(0x1A1B26),
+        .title_bg     = hex(0x7AA2F7),
+        .accent       = hex(0xBB9AF7),
+        .accent_fg    = hex(0x1A1B26),
+        .highlight    = hex(0xE0AF68),
+        .success      = hex(0x9ECE6A),
+        .warning      = hex(0xE0AF68),
+        .danger       = hex(0xF7768E),
+        .bar_fill     = hex(0x7DCFFF),
+        .bar_empty    = hex(0x363B54),
+        .shadow_bg    = hex(0x13141C),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Kanagawa (warm Japanese ink-wash / Ukiyo-e palette)
+Theme kanagawa() {
+    return Theme{
+        .name         = "Kanagawa",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x1F1F28),
+        .panel_bg     = hex(0x2A2A37),
+        .fg           = hex(0xDCD7BA),
+        .muted        = hex(0x727169),
+        .border       = hex(0x54546D),
+        .title_fg     = hex(0x1F1F28),
+        .title_bg     = hex(0x7E9CD8),
+        .accent       = hex(0x957FB8),
+        .accent_fg    = hex(0x1F1F28),
+        .highlight    = hex(0xE6C384),
+        .success      = hex(0x98BB6C),
+        .warning      = hex(0xFFA066),
+        .danger       = hex(0xE82424),
+        .bar_fill     = hex(0x7FB4CA),
+        .bar_empty    = hex(0x363646),
+        .shadow_bg    = hex(0x16161D),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Dracula (dark purple-slate with vibrant pink, purple, cyan & green)
+Theme dracula() {
+    return Theme{
+        .name         = "Dracula",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x282A36),
+        .panel_bg     = hex(0x303341),
+        .fg           = hex(0xF8F8F2),
+        .muted        = hex(0x6272A4),
+        .border       = hex(0x6272A4),
+        .title_fg     = hex(0x282A36),
+        .title_bg     = hex(0xBD93F9),
+        .accent       = hex(0xFF79C6),
+        .accent_fg    = hex(0x282A36),
+        .highlight    = hex(0xF1FA8C),
+        .success      = hex(0x50FA7B),
+        .warning      = hex(0xFFB86C),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0x8BE9FD),
+        .bar_empty    = hex(0x44475A),
+        .shadow_bg    = hex(0x1E1F29),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Monokai (warm dark charcoal with punchy magenta, yellow, green & orange)
+Theme monokai() {
+    return Theme{
+        .name         = "Monokai",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x272822),
+        .panel_bg     = hex(0x30312A),
+        .fg           = hex(0xF8F8F2),
+        .muted        = hex(0x75715E),
+        .border       = hex(0x75715E),
+        .title_fg     = hex(0x272822),
+        .title_bg     = hex(0xA6E22E),
+        .accent       = hex(0xF92672),
+        .accent_fg    = hex(0xF8F8F2),
+        .highlight    = hex(0xE6DB74),
+        .success      = hex(0xA6E22E),
+        .warning      = hex(0xFD971F),
+        .danger       = hex(0xF92672),
+        .bar_fill     = hex(0x66D9EF),
+        .bar_empty    = hex(0x49483E),
+        .shadow_bg    = hex(0x1C1D18),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// One Dark (balanced neutral charcoal with clean syntax primaries)
+Theme one_dark() {
+    return Theme{
+        .name         = "One Dark",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x282C34),
+        .panel_bg     = hex(0x2F343F),
+        .fg           = hex(0xABB2BF),
+        .muted        = hex(0x5C6370),
+        .border       = hex(0x4B5263),
+        .title_fg     = hex(0x282C34),
+        .title_bg     = hex(0x61AFEF),
+        .accent       = hex(0xC678DD),
+        .accent_fg    = hex(0x282C34),
+        .highlight    = hex(0xE5C07B),
+        .success      = hex(0x98C379),
+        .warning      = hex(0xE5C07B),
+        .danger       = hex(0xE06C75),
+        .bar_fill     = hex(0x56B6C2),
+        .bar_empty    = hex(0x3E4451),
+        .shadow_bg    = hex(0x1E2127),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Rosé Pine (muted twilight with dusty rose, gold & foam accents)
+Theme rose_pine() {
+    return Theme{
+        .name         = "Rose Pine",
+        .box_style    = term.BoxStyle.Rounded,
+        .shadow       = false,
+        .bg           = hex(0x191724),
+        .panel_bg     = hex(0x1F1D2E),
+        .fg           = hex(0xE0DEF4),
+        .muted        = hex(0x6E6A86),
+        .border       = hex(0x403D52),
+        .title_fg     = hex(0x191724),
+        .title_bg     = hex(0xEBBCBA),
+        .accent       = hex(0xC4A7E7),
+        .accent_fg    = hex(0x191724),
+        .highlight    = hex(0xF6C177),
+        .success      = hex(0x9CCFD8),
+        .warning      = hex(0xF6C177),
+        .danger       = hex(0xEB6F92),
+        .bar_fill     = hex(0x31748F),
+        .bar_empty    = hex(0x26233A),
+        .shadow_bg    = hex(0x12101A),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// VT100 / Sun Paper-White (P4 phosphor: crisp warm white on deep black)
+Theme vt100_white() {
+    return Theme{
+        .name         = "VT100 Paper-White",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x080808),
+        .panel_bg     = hex(0x0E0E0E),
+        .fg           = hex(0xE8E8E0),
+        .muted        = hex(0x888880),
+        .border       = hex(0xD0D0C8),
+        .title_fg     = hex(0x080808),
+        .title_bg     = hex(0xE8E8E0),
+        .accent       = hex(0xE8E8E0),
+        .accent_fg    = hex(0x080808),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0xE8E8E0),
+        .warning      = hex(0xD0D0C8),
+        .danger       = hex(0xFFFFFF),
+        .bar_fill     = hex(0xE8E8E0),
+        .bar_empty    = hex(0x383834),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// High-Contrast E-Ink / Monochrome Light (crisp black on warm paper for sunlight & e-ink)
+Theme eink_light() {
+    return Theme{
+        .name         = "E-Ink Monochrome",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0xF5F5F0),
+        .panel_bg     = hex(0xFFFFFF),
+        .fg           = hex(0x111111),
+        .muted        = hex(0x666666),
+        .border       = hex(0x111111),
+        .title_fg     = hex(0xFFFFFF),
+        .title_bg     = hex(0x111111),
+        .accent       = hex(0x111111),
+        .accent_fg    = hex(0xFFFFFF),
+        .highlight    = hex(0x000000),
+        .success      = hex(0x222222),
+        .warning      = hex(0x444444),
+        .danger       = hex(0x000000),
+        .bar_fill     = hex(0x111111),
+        .bar_empty    = hex(0xCCCCCC),
+        .shadow_bg    = hex(0xAAAAAA),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Returns all built-in terminal themes in display order.
+Theme[] all_themes() {
+    return [
+        // Modern eye-friendly
+        gruvbox_dark(),
+        gruvbox_light(),
+        everforest_dark(),
+        nord(),
+        catppuccin_mocha(),
+        catppuccin_latte(),
+        solarized_dark(),
+        solarized_light(),
+        tokyo_night(),
+        kanagawa(),
+        dracula(),
+        monokai(),
+        one_dark(),
+        rose_pine(),
+        // Classic & retro terminals
+        linux_classic(),
+        apple2_green(),
+        plasma(),
+        amber(),
+        vt100_white(),
+        dos_blue(),
+        turbo_c(),
+        norton(),
+        c64(),
+        ibm3270(),
+        eink_light(),
+    ];
+}
+
+// ---------------------------------------------------------------------------
+// Styling helpers (24-bit TrueColor ANSI SGR)
+// ---------------------------------------------------------------------------
+
+string paint(string s, Rgb fg, Rgb bg, bool bold = false, bool dim = false) {
+    if (!term.colors_enabled() || s == "") return s;
+    string attr = bold ? "1;" : (dim ? "2;" : "");
+    return format("\x1b[{}38;2;{};{};{};48;2;{};{};{}m{}\x1b[0m",
+        attr, int(fg.r), int(fg.g), int(fg.b), int(bg.r), int(bg.g), int(bg.b), s);
+}
+
+string text(Theme t, string s)      { return paint(s, t.fg, t.panel_bg); }
+string muted(Theme t, string s)     { return paint(s, t.muted, t.panel_bg); }
+string accent(Theme t, string s)    { return paint(s, t.accent_fg, t.accent, true); }
+string highlight(Theme t, string s) { return paint(s, t.highlight, t.panel_bg, true); }
+string success(Theme t, string s)   { return paint(s, t.success, t.panel_bg, true); }
+string warning(Theme t, string s)   { return paint(s, t.warning, t.panel_bg, true); }
+string danger(Theme t, string s)    { return paint(s, t.danger, t.panel_bg, true); }
+
+string badge(Theme t, string s, BadgeKind kind = BadgeKind.Accent) {
+    Rgb bg = t.accent;
+    Rgb fg = t.accent_fg;
+    switch (kind) {
+        case .Success: bg = t.success; fg = t.bg;
+        case .Warning: bg = t.warning; fg = t.bg;
+        case .Danger:  bg = t.danger;  fg = hex(0xFFFFFF);
+        case .Muted:   bg = t.border;  fg = t.panel_bg;
+        default:       bg = t.accent;  fg = t.accent_fg;
+    }
+    return paint(" " + s + " ", fg, bg, true);
+}
+
+// ---------------------------------------------------------------------------
+// Box glyphs & padding helpers
+// ---------------------------------------------------------------------------
+
+struct _Glyphs {
+    string tl, tr, bl, br, h, v, ml, mr, tm, bm, x;
+}
+
+_Glyphs _glyphs(term.BoxStyle st) {
+    switch (st) {
+        case .Double:  return _Glyphs{"╔", "╗", "╚", "╝", "═", "║", "╠", "╣", "╦", "╩", "╬"};
+        case .Rounded: return _Glyphs{"╭", "╮", "╰", "╯", "─", "│", "├", "┤", "┬", "┴", "┼"};
+        case .Heavy:   return _Glyphs{"┏", "┓", "┗", "┛", "━", "┃", "┣", "┫", "┳", "┻", "╋"};
+        case .Ascii:   return _Glyphs{"+", "+", "+", "+", "-", "|", "+", "+", "+", "+", "+"};
+        default:       return _Glyphs{"┌", "┐", "└", "┘", "─", "│", "├", "┤", "┬", "┴", "┼"};
+    }
+}
+
+string _rep(string ch, int n) {
+    string out = "";
+    for (int i = 0; i < n; i++) out += ch;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Themed TUI Widgets
+// ---------------------------------------------------------------------------
+
+// Paints the entire terminal with the theme's desktop background color (no scroll/flicker).
+void fill_screen(Theme t) {
+    if (term.colors_enabled()) {
+        term.write(format("\x1b[38;2;{};{};{};48;2;{};{};{}m",
+            int(t.fg.r), int(t.fg.g), int(t.fg.b),
+            int(t.bg.r), int(t.bg.g), int(t.bg.b)));
+    }
+    term.clear();
+    if (term.colors_enabled()) term.write("\x1b[0m");
+}
+
+// Full-width top header bar (e.g. Turbo C / DOS / Gruvbox top strip).
+string header_bar(Theme t, string left, string right = "", int w = 0) {
+    int width = w > 0 ? w : term.width();
+    string l = " " + left;
+    string r = right != "" ? (right + " ") : "";
+    int gap = imax(width - term.visible_width(l) - term.visible_width(r), 1);
+    return paint(l + _rep(" ", gap) + r, t.title_fg, t.title_bg, true);
+}
+
+// Full-width bottom status bar (avoids bottom-right cell wrap on Windows Terminal).
+string status_bar(Theme t, string left, string right = "", int w = 0) {
+    int width = w > 0 ? w : imax(term.width() - 1, 1);
+    string l = " " + left;
+    string r = right != "" ? (right + " ") : "";
+    int gap = imax(width - term.visible_width(l) - term.visible_width(r), 1);
+    return paint(l + _rep(" ", gap) + r, t.accent_fg, t.accent, false);
+}
+
+// Themed horizontal divider rule.
+string rule(Theme t, string title = "", int w = 0) {
+    int width = w > 0 ? w : term.width();
+    _Glyphs g = _glyphs(t.box_style);
+    if (title == "") return paint(_rep(g.h, width), t.border, t.panel_bg);
+    string label = " " + title + " ";
+    int lw = term.visible_width(label);
+    int left_n = imax((width - lw) / 2, 2);
+    int right_n = imax(width - lw - left_n, 2);
+    return paint(_rep(g.h, left_n), t.border, t.panel_bg) +
+           paint(label, t.highlight, t.panel_bg, true) +
+           paint(_rep(g.h, right_n), t.border, t.panel_bg);
+}
+
+// Themed multiline box with filled panel background, styled title, and optional drop shadow.
+string box(Theme t, string content, string title = "", int pad_x = 1, int min_width = 0) {
+    _Glyphs g = _glyphs(t.box_style);
+    string[] lines = strings.split(content, "\n");
+    int inner_w = imax(min_width - 2 - pad_x * 2, 0);
+    for (string l : lines) inner_w = imax(inner_w, term.visible_width(l));
+    if (title != "") inner_w = imax(inner_w, term.visible_width(title) + 2);
+    int total_inner = inner_w + pad_x * 2;
+    string pad = _rep(" ", pad_x);
+
+    // Top border with optional title pill
+    string top = "";
+    if (title == "") {
+        top = paint(g.tl + _rep(g.h, total_inner) + g.tr, t.border, t.panel_bg);
+    } else {
+        string tstr = " " + title + " ";
+        int tw = term.visible_width(tstr);
+        int left_n = imax((total_inner - tw) / 2, 1);
+        int right_n = imax(total_inner - tw - left_n, 1);
+        top = paint(g.tl + _rep(g.h, left_n), t.border, t.panel_bg) +
+              paint(tstr, t.title_fg, t.title_bg, true) +
+              paint(_rep(g.h, right_n) + g.tr, t.border, t.panel_bg);
+    }
+
+    string sh_edge = t.shadow ? paint("  ", t.shadow_bg, t.shadow_bg) : "";
+    string[] out = [top + (t.shadow ? paint("  ", t.bg, t.bg) : "")];
+
+    for (string l : lines) {
+        int pad_right = imax(inner_w - term.visible_width(l), 0);
+        string body = paint(pad, t.fg, t.panel_bg) +
+                      (l == "" ? "" : (term.strip_ansi(l) == l ? paint(l, t.fg, t.panel_bg) : l)) +
+                      paint(_rep(" ", pad_right) + pad, t.fg, t.panel_bg);
+        out.push(paint(g.v, t.border, t.panel_bg) + body + paint(g.v, t.border, t.panel_bg) + sh_edge);
+    }
+
+    out.push(paint(g.bl + _rep(g.h, total_inner) + g.br, t.border, t.panel_bg) + sh_edge);
+    if (t.shadow) {
+        out.push(paint("  ", t.bg, t.bg) + paint(_rep(" ", total_inner + 2), t.shadow_bg, t.shadow_bg));
+    }
+    return strings.join(out, "\n");
+}
+
+// Themed multi-column table with filled panel background.
+string table(Theme t, string[] headers, string[][] rows) {
+    _Glyphs g = _glyphs(t.box_style);
+    int cols = headers.len;
+    if (cols == 0) return "";
+    int[] widths = make(int[], cols);
+    for (int c = 0; c < cols; c++) widths[c] = term.visible_width(headers[c]);
+    for (string[] row : rows) {
+        for (int c = 0; c < imin(cols, row.len); c++) {
+            widths[c] = imax(widths[c], term.visible_width(row[c]));
+        }
+    }
+
+    string top = g.tl;
+    string mid = g.ml;
+    string bot = g.bl;
+    for (int c = 0; c < cols; c++) {
+        string seg = _rep(g.h, widths[c] + 2);
+        top += seg + (c + 1 < cols ? g.tm : g.tr);
+        mid += seg + (c + 1 < cols ? g.x : g.mr);
+        bot += seg + (c + 1 < cols ? g.bm : g.br);
+    }
+
+    string[] out = [paint(top, t.border, t.panel_bg)];
+
+    // Header row
+    string hrow = paint(g.v, t.border, t.panel_bg);
+    for (int c = 0; c < cols; c++) {
+        int pr = imax(widths[c] - term.visible_width(headers[c]), 0);
+        hrow += paint(" " + headers[c] + _rep(" ", pr) + " ", t.title_fg, t.title_bg, true) +
+                paint(g.v, t.border, t.panel_bg);
+    }
+    out.push(hrow);
+    out.push(paint(mid, t.border, t.panel_bg));
+
+    // Data rows
+    for (string[] row : rows) {
+        string line = paint(g.v, t.border, t.panel_bg);
+        for (int c = 0; c < cols; c++) {
+            string cell = c < row.len ? row[c] : "";
+            int pr = imax(widths[c] - term.visible_width(cell), 0);
+            string styled_cell = term.strip_ansi(cell) == cell ? paint(cell, t.fg, t.panel_bg) : cell;
+            line += paint(" ", t.fg, t.panel_bg) + styled_cell + paint(_rep(" ", pr + 1), t.fg, t.panel_bg) +
+                    paint(g.v, t.border, t.panel_bg);
+        }
+        out.push(line);
+    }
+    out.push(paint(bot, t.border, t.panel_bg));
+    return strings.join(out, "\n");
+}
+
+// Themed progress bar with theme-specific glyphs & TrueColor fill.
+string progress(Theme t, float fraction, int bar_width = 28, string label = "") {
+    float f = clamp(fraction, 0.0, 1.0);
+    int filled = int(round(f * float(bar_width)));
+    int empty = imax(bar_width - filled, 0);
+    string pct = format("{:3d}%", int(round(f * 100.0)));
+    string bar = paint("[", t.border, t.panel_bg) +
+                 paint(_rep(t.bar_fill_ch, filled), t.bar_fill, t.panel_bg, true) +
+                 paint(_rep(t.bar_empty_ch, empty), t.bar_empty, t.panel_bg) +
+                 paint("] ", t.border, t.panel_bg) +
+                 paint(pct, t.highlight, t.panel_bg, true);
+    if (label != "") bar += paint(" " + label, t.fg, t.panel_bg);
+    return bar;
+}
+
+// Renders a themed menu box with the selected item highlighted.
+string menu(Theme t, string title, string[] choices, int selected, int min_width = 30) {
+    string[] lines = make(string[], 0);
+    int max_w = imax(min_width - 4, 16);
+    for (string c : choices) max_w = imax(max_w, term.visible_width(c) + 4);
+    for (int i = 0; i < choices.len; i++) {
+        string prefix = i == selected ? "> " : "  ";
+        string raw = prefix + choices[i];
+        int pr = imax(max_w - term.visible_width(raw), 0);
+        if (i == selected) {
+            lines.push(paint(raw + _rep(" ", pr), t.accent_fg, t.accent, true));
+        } else {
+            lines.push(paint(raw + _rep(" ", pr), t.fg, t.panel_bg));
+        }
+    }
+    return box(t, strings.join(lines, "\n"), title, 1, min_width);
+}
+
+// Interactive themed menu picker (Up/Down, j/k, Enter, Esc). Returns index or -1.
+int select(Theme t, string title, string[] choices, int initial = 0) {
+    if (choices.len == 0) return -1;
+    int idx = imin(imax(initial, 0), choices.len - 1);
+    term.alt_screen(true);
+    defer term.alt_screen(false);
+    term.hide_cursor();
+    defer term.show_cursor();
+
+    while (true) {
+        fill_screen(t);
+        term.move(1, 1);
+        term.write(header_bar(t, title, t.name));
+        term.move(3, 3);
+        string[] mlines = strings.split(menu(t, title, choices, idx, 36), "\n");
+        for (int i = 0; i < mlines.len; i++) {
+            term.move(3 + i, 3);
+            term.write(mlines[i]);
+        }
+        term.move(term.height(), 1);
+        term.write(status_bar(t, "Up/Down: Move   Enter: Select   Esc: Cancel", ""));
+
+        term.Key k = term.read_key();
+        if (k.name == "Up" || k.text == "k") {
+            idx = (idx - 1 + choices.len) % choices.len;
+        } else if (k.name == "Down" || k.text == "j") {
+            idx = (idx + 1) % choices.len;
+        } else if (k.name == "Enter" || k.name == "Space") {
+            return idx;
+        } else if (k.name == "Escape" || k.name == "Ctrl+C" || k.name == "EOF" || k.text == "q") {
+            return -1;
+        }
+    }
+}

@@ -22,6 +22,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
 | [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
+| [`std:tui`](#stdtui) | themed boxes, tables, menus and bars for the terminal |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:timer`](#stdtimer) | countdowns for games |
 | [`std:tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes |
@@ -606,6 +607,43 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | `float shadow`, `int shadow_color` | pixels to the right and down |
 
 All letters take about 0.03 seconds at a size of 18, 0.05 at 32 and 0.6 at 72 with an outline. Digits are all equally wide.
+
+## `std:tui`
+
+Themed widgets for the terminal, in 24-bit colour, on top of [`loki:term`](../sys/term.md).
+
+```c
+import "std:tui";
+
+tui.Theme t = tui.gruvbox_dark();
+print(tui.box(t, "Build complete.", "Loki"));
+print(tui.table(t, ["Module", "State"], [["loki:term", tui.success(t, "READY")]]));
+int i = tui.select(t, "Which one?", ["First", "Second"]);
+```
+
+The widgets return text, which can have several lines. `w = 0` is the width of the terminal.
+
+| Signature | Notes |
+|---|---|
+| `string box(Theme t, string content, string title = "", int pad_x = 1, int min_width = 0)` | with a shadow if the theme has one |
+| `string table(Theme t, string[] headers, string[][] rows)` | cells may have colours already |
+| `string progress(Theme t, float fraction, int bar_width = 28, string label = "")` | 0 to 1 |
+| `string rule(Theme t, string title = "", int w = 0)` | a line across |
+| `string header_bar(Theme t, string left, string right = "", int w = 0)`, `status_bar(...)` | the first and the last line of a screen |
+| `string menu(Theme t, string title, string[] choices, int selected, int min_width = 30)` | draws a menu |
+| `int select(Theme t, string title, string[] choices, int initial = 0)` | shows one on the whole screen and waits: the index, or -1 for Esc |
+| `string badge(Theme t, string s, BadgeKind kind = BadgeKind.Accent)` | `Accent`, `Success`, `Warning`, `Danger`, `Muted` |
+| `string text(Theme t, string s)`, `muted`, `accent`, `highlight`, `success`, `warning`, `danger` | text in a colour of the theme |
+| `string paint(string s, Rgb fg, Rgb bg, bool bold = false, bool dim = false)` | in any colours: `tui.rgb(r, g, b)`, `tui.hex(0x83A598)` |
+| `void fill_screen(Theme t)` | the background of the theme everywhere |
+
+Themes: `apple2_green`, `plasma`, `amber`, `dos_blue`, `turbo_c`, `norton`, `c64`, `ibm3270`, `gruvbox_dark`, `gruvbox_light`, `linux_classic`, `everforest_dark`, `nord`, `catppuccin_mocha`, `catppuccin_latte`, `solarized_dark`, `solarized_light`, `tokyo_night`, `kanagawa`, `dracula`, `monokai`, `one_dark`, `rose_pine`, `vt100_white`, `eink_light`. `all_themes()` has them all. Change one with `with`:
+
+```c
+tui.Theme mine = tui.nord() with { accent = tui.hex(0x83A598), shadow = true };
+```
+
+Example: [`examples/cli/tui_themes_demo.loki`](../../../examples/cli/tui_themes_demo.loki) shows every theme.
 
 ## `std:shiny`
 

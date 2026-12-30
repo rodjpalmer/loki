@@ -1,0 +1,99 @@
+// examples/cli/tui_themes_demo.loki
+//
+// Interactive showcase of classic & modern terminal UI themes in std:tui.
+//
+//     loki examples/cli/tui_themes_demo.loki               (interactive full-screen switcher)
+//     loki examples/cli/tui_themes_demo.loki -- --preview  (print a card for every theme)
+
+import "loki:sys";
+import "loki:term";
+import "std:strings";
+import "std:tui";
+
+void draw_block(int start_row, int col, string text) {
+    string[] lines = strings.split(text, "\n");
+    for (int i = 0; i < lines.len; i++) {
+        term.move(start_row + i, col);
+        term.write(lines[i]);
+    }
+}
+
+void draw_showcase(tui.Theme[] themes, int idx) {
+    tui.Theme t = themes[idx];
+    int w = term.width();
+    int h = term.height();
+
+    tui.fill_screen(t);
+    term.move(1, 1);
+    term.write(tui.header_bar(t, "LOKI TERMINAL UI THEMES", format("{}/{}  {}", idx + 1, themes.len, t.name), w));
+
+    // Left panel: theme switcher menu (windowed so it fits on 80x24 terminals)
+    int max_vis = imax(imin(h - 7, themes.len), 8);
+    int start = imax(imin(idx - max_vis / 2, themes.len - max_vis), 0);
+    string[] names = make(string[], max_vis);
+    for (int i = 0; i < max_vis; i++) names[i] = themes[start + i].name;
+    draw_block(3, 3, tui.menu(t, format("Themes ({}/{})", idx + 1, themes.len), names, idx - start, 30));
+
+    // Right panel: live widgets preview
+    string body = tui.highlight(t, "Welcome to " + t.name) + "\n" +
+                  tui.muted(t, "24-bit TrueColor terminal theming over loki:term") + "\n\n" +
+                  tui.badge(t, "READY", .Success) + " " +
+                  tui.badge(t, "WARN", .Warning) + " " +
+                  tui.badge(t, "ERR", .Danger) + " " +
+                  tui.badge(t, "INFO", .Accent) + "\n\n" +
+                  tui.progress(t, 0.74, 24, "Build") + "\n" +
+                  tui.progress(t, 0.42, 24, "Memory");
+    draw_block(3, 37, tui.box(t, body, "Status & Controls", 1, 44));
+
+    string tbl = tui.table(t, ["Subsystem", "Mode", "Status"], [
+        ["loki:term", "TrueColor", tui.success(t, "OK")],
+        ["std:tui",   t.name,      tui.highlight(t, "ACTIVE")],
+        ["Keyboard",  "Raw TTY",   tui.warning(t, "LIVE")],
+    ]);
+    draw_block(15, 37, tbl);
+
+    term.move(h, 1);
+    term.write(tui.status_bar(t, "Up/Down or Left/Right: Switch Theme   Q / Esc: Quit", "std:tui", imax(w - 1, 1)));
+}
+
+void print_preview(tui.Theme[] themes) {
+    for (tui.Theme t : themes) {
+        string sample = tui.highlight(t, t.name) + "  " +
+                        tui.badge(t, "OK", .Success) + " " +
+                        tui.badge(t, "WARN", .Warning) + " " +
+                        tui.badge(t, "ERR", .Danger) + "\n" +
+                        tui.progress(t, 0.68, 22, "Load");
+        print(tui.box(t, sample, t.name, 1, 50));
+        print("");
+    }
+}
+
+void main() {
+    tui.Theme[] themes = tui.all_themes();
+    bool preview = false;
+    for (string a : sys.args()) {
+        if (a == "--preview" || a == "-p") preview = true;
+    }
+    if (preview || !term.is_tty()) {
+        print_preview(themes);
+        return;
+    }
+
+    term.alt_screen(true);
+    defer term.alt_screen(false);
+    term.hide_cursor();
+    defer term.show_cursor();
+
+    int idx = 0;
+    while (true) {
+        draw_showcase(themes, idx);
+        term.Key k = term.read_key();
+        if (k.name == "Up" || k.name == "Left" || k.text == "k") {
+            idx = (idx - 1 + themes.len) % themes.len;
+        } else if (k.name == "Down" || k.name == "Right" || k.text == "j" || k.name == "Space") {
+            idx = (idx + 1) % themes.len;
+        } else if (k.name == "Escape" || k.name == "Ctrl+C" || k.name == "EOF" || k.text == "q" || k.text == "Q") {
+            break;
+        }
+    }
+}

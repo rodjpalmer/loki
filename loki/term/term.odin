@@ -553,7 +553,7 @@ register :: proc(vm: ^loki.VM) {
 	})
 	loki.vm_bind(vm, "term.styled", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		text := loki.as_string(a[0])
-		if !should_color() || len(text) == 0 || a[1].kind != .Struct {
+		if !should_color() || len(text) == 0 || (a[1].kind != .Struct && a[1].kind != .Pod && a[1].kind != .Packed) {
 			return loki.vm_string(vm, text)
 		}
 		st := a[1]

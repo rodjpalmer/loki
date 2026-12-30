@@ -1,0 +1,56 @@
+import "loki:json";
+import "loki:term";
+import "std:tui";
+import "std:strings";
+
+test "all 25 terminal themes exist and render widgets" {
+    term.set_color_enabled(true);
+    tui.Theme[] themes = tui.all_themes();
+    assert(themes.len == 25);
+
+    for (tui.Theme t : themes) {
+        assert(t.name != "");
+        string b = tui.box(t, "Line 1\nLine 2", t.name, 1, 30);
+        assert(b.len > term.strip_ansi(b).len, "ANSI color codes must be emitted");
+        assert(strings.contains(term.strip_ansi(b), t.name));
+        assert(strings.contains(term.strip_ansi(b), "Line 1"));
+
+        string tb = tui.table(t, ["ColA", "ColB"], [["x", tui.success(t, "OK")]]);
+        assert(strings.contains(term.strip_ansi(tb), "ColA"));
+        assert(strings.contains(term.strip_ansi(tb), "OK"));
+
+        string p = tui.progress(t, 0.5, 20, "Half");
+        assert(strings.contains(term.strip_ansi(p), "50%"));
+
+        string m = tui.menu(t, "Pick", ["First", "Second"], 1);
+        assert(strings.contains(term.strip_ansi(m), "> Second"));
+
+        string r = tui.rule(t, "Section", 32);
+        assert(strings.contains(term.strip_ansi(r), "Section"));
+
+        string h = tui.header_bar(t, "LEFT", "RIGHT", 40);
+        assert(term.visible_width(h) == 40);
+
+        string s = tui.status_bar(t, "HELP", "v1", 40);
+        assert(term.visible_width(s) == 40);
+    }
+}
+
+test "theme customization with `with` works" {
+    tui.Theme custom = tui.gruvbox_dark() with {
+        name = "Custom Gruvbox",
+        accent = tui.hex(0x83A598),
+        shadow = true,
+    };
+    assert(custom.name == "Custom Gruvbox");
+    assert(custom.shadow);
+    string out = tui.box(custom, "Hello", "Test");
+    // shadow adds an extra bottom line
+    assert(strings.split(out, "\n").len == 4);
+}
+
+test "term.styled takes any Style" {
+    term.set_color_enabled(true);
+    term.Style s = term.Style{.bold = true, .has_fg_rgb = true, .fg_r = 1, .fg_g = 2, .fg_b = 3};
+    assert(term.styled("x", s) == "\x1b[1;38;2;1;2;3mx\x1b[0m", json.encode(term.styled("x", s)));
+}
