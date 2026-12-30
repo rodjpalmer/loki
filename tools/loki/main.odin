@@ -90,9 +90,15 @@ main :: proc() {
 }
 
 run :: proc() -> int {
-	if bundle, has_bundle := loki.bundle_read_self(); has_bundle {
+	bundle, has_bundle, readable := loki.bundle_read_self()
+	if has_bundle {
 		defer loki.bundle_destroy(&bundle)
 		return run_bundled(&bundle, os.args[1:])
+	}
+	if !readable {
+		// Perhaps a bundle that lost its script: don't pass for a prompt that went well.
+		fmt.eprintln("loki: this program can't read its own file (is a virus scanner blocking it?)")
+		if len(os.args) == 1 do return 1
 	}
 
 	script := ""

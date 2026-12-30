@@ -379,24 +379,12 @@ parse_fn_type_params :: proc(p: ^Parser, te: ^Type_Expr) {
 }
 
 // Type: Name ('[' ']')*  |  Interface '.' method  |  map '[' Type ']' Type
-//     | fn '(' Type [name], ... ')' ['->' Type]
 // In an expression (member = false), a '.' after it is not a part of the type.
 @(private="file")
 parse_base_type :: proc(p: ^Parser, member := true) -> ^Type_Expr {
 	if at(p, .K_Fn) {
-		ft := advance(p)
-		te := new(Type_Expr)
-		te.name = "fn"
-		te.is_fn = true
-		te.line = ft.line
-		parse_fn_type_params(p, te)
-		if accept(p, .Arrow) {
-			te.ret = parse_type(p)
-		} else {
-			// without '->' (void), trailing [] or [N] makes a slice/array of functions: fn(int)[]
-			parse_array_dims(p, &te.dims)
-		}
-		return te
+		old_fn(p)
+		return new(Type_Expr)
 	}
 	if at(p, .K_Map) {
 		mt := advance(p)
@@ -555,21 +543,6 @@ skip_base_type :: proc(p: ^Parser, k: int, gt_rem: ^int) -> (int, bool) {
 	k := k
 	if gt_rem^ > 0 do return k, false
 	t := peek(p, k)
-	if t.kind == .K_Fn {
-		fok: bool
-		k, fok = skip_fn_type_params(p, k + 1)
-		if !fok do return k, false
-		if peek(p, k).kind == .Arrow {
-			k += 1
-			ok: bool
-			k, ok = skip_type_expr(p, k, gt_rem)
-			if !ok do return k, false
-			if gt_rem^ == 0 && peek(p, k).kind == .Bang do k += 1
-		} else {
-			k = skip_array_dims(p, k)
-		}
-		return k, true
-	}
 	if t.kind == .K_Map {
 		k += 1
 		if peek(p, k).kind != .LBracket do return k, false
@@ -671,11 +644,11 @@ skip_array_dims :: proc(p: ^Parser, k: int) -> int {
 }
 
 // True when the argument inside `type_of(...)` / `sizeof(...)` is unambiguously a type
-// expression (e.g. `Vertex[]`, `f32[4]`, `Pair<int, string>`, `map[K]V`, `fn(...)`).
+// expression (e.g. `Vertex[]`, `f32[4]`, `Pair<int, string>`, `map[K]V`, `int(int)`).
 @(private="file")
 looks_like_type_arg :: proc(p: ^Parser) -> bool {
 	t := peek(p)
-	if t.kind == .K_Map || t.kind == .K_Fn do return true
+	if t.kind == .K_Map do return true
 	k := type_name_len(p)
 	if k == 0 do return false
 	k_ta, has_ta := skip_type_args(p, k)
@@ -904,11 +877,7 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		expect(p, .Semi)
 
 	case .K_Typedef:
-		advance(p)
-		te := parse_type(p)
-		name := expect(p, .Ident, "type name")
-		expect(p, .Semi)
-		add_type_alias(p, ast, name.text, t.line, te)
+		old_typedef(p)
 
 	case .Ident, .K_Map, .K_Fn:
 		// Contextual top-level test block: `test "description" { ... }`
@@ -978,6 +947,118 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 
 	case:
 		error(p, t.line, "expected a declaration, got %s", tok_name(t.kind))
+	}
+}
+
+// `fn(int) -> int`, `fn(int x) -> int { ... }` and `typedef` are how older scripts
+// write what is now `int(int)`, `x => ...`, `signature` and `alias`. The words are
+// still reserved, to say how to write it instead.
+
+// The tokens from k up to end, as text; "..." if there is something old in them.
+@(private="file")
+source_text :: proc(p: ^Parser, k, end: int) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	word := false
+	key_end := -1 // the ']' of map[K]: no space before the value type
+	for i in k ..< end {
+		t := peek(p, i)
+		if t.kind == .K_Fn || t.kind == .String do return "..."
+		is_word := t.kind == .Ident || t.kind >= .K_Class
+		if is_word && word do strings.write_byte(&b, ' ')
+		#partial switch t.kind { // only names and words keep their text
+		case .Comma:    strings.write_string(&b, ", ")
+		case .Dot:      strings.write_string(&b, ".")
+		case .Lt:       strings.write_string(&b, "<")
+		case .Gt:       strings.write_string(&b, ">")
+		case .Shr:      strings.write_string(&b, ">>")
+		case .LParen:   strings.write_string(&b, "(")
+		case .RParen:   strings.write_string(&b, ")")
+		case .LBracket: strings.write_string(&b, "[")
+		case .RBracket: strings.write_string(&b, "]")
+		case .Bang:     strings.write_string(&b, "!")
+		case .Int:      strings.write_i64(&b, t.ival)
+		case .K_Map:
+			strings.write_string(&b, "map")
+			depth := 0
+			for j in i + 1 ..< end {
+				if peek(p, j).kind == .LBracket do depth += 1
+				if peek(p, j).kind == .RBracket do depth -= 1
+				if depth == 0 {
+					key_end = j
+					break
+				}
+			}
+		case:
+			if t.text == "" do return "..."
+			strings.write_string(&b, t.text)
+		}
+		word = is_word || t.kind == .RBracket && i != key_end || t.kind == .Gt || t.kind == .Shr || t.kind == .RParen || t.kind == .Bang
+	}
+	return strings.to_string(b)
+}
+
+// Takes `fn(params) -> ret` at k apart. Not ok if it isn't one.
+@(private="file")
+old_fn_parts :: proc(p: ^Parser, k: int) -> (params, names, ret: string, end: int, ok: bool) {
+	if peek(p, k + 1).kind != .LParen do return
+	end = skip_parens(p, k + 1)
+	params = source_text(p, k + 2, end - 1)
+	b := strings.builder_make(context.temp_allocator)
+	depth := 0
+	for i in k + 1 ..< end {
+		#partial switch peek(p, i).kind {
+		case .LParen, .LBracket, .Lt: depth += 1
+		case .RParen, .RBracket, .Gt: depth -= 1
+		}
+		if peek(p, i).kind == .Ident && (depth == 1 && peek(p, i + 1).kind == .Comma || i + 2 == end) {
+			if strings.builder_len(b) > 0 do strings.write_string(&b, ", ")
+			strings.write_string(&b, peek(p, i).text)
+		}
+	}
+	names = strings.to_string(b)
+	ret = "void"
+	if peek(p, end).kind == .Arrow {
+		gt_rem := 0
+		from := end + 1
+		if peek(p, from).kind == .K_Fn {
+			_, _, _, e := old_fn_parts(p, from) or_return
+			ret, end = "...", e
+		} else {
+			e := skip_type_expr(p, from, &gt_rem) or_return
+			if peek(p, e).kind == .Bang do e += 1
+			ret, end = source_text(p, from, e), e
+		}
+	}
+	return params, names, ret, end, true
+}
+
+@(private="file")
+old_fn :: proc(p: ^Parser) {
+	line := peek(p).line
+	params, names, ret, end, ok := old_fn_parts(p, 0)
+	if !ok {
+		error(p, line, "a function is written without a keyword, its result first: int add(int a, int b) {{ return a + b; }}")
+	} else if peek(p, end).kind == .LBrace {
+		error(p, line, "lambdas are no longer written with 'fn': (%s) => {{ ... }}, or %s(%s) => {{ ... }} where nothing else says the types",
+			names, ret, params)
+	} else {
+		error(p, line, "function types are no longer written with 'fn': this is %s(%s)", ret, params)
+	}
+}
+
+@(private="file")
+old_typedef :: proc(p: ^Parser) {
+	line := peek(p).line
+	if params, _, ret, end, ok := old_fn_parts(p, 1); ok && peek(p, 1).kind == .K_Fn && peek(p, end).kind == .Ident {
+		error(p, line, "'typedef' is gone: signature %s %s(%s);", ret, peek(p, end).text, params)
+		return
+	}
+	end := 1
+	for peek(p, end).kind != .Semi && peek(p, end).kind != .EOF do end += 1
+	if end > 2 && peek(p, end - 1).kind == .Ident {
+		error(p, line, "'typedef' is gone: alias %s = %s;", peek(p, end - 1).text, source_text(p, 1, end - 1))
+	} else {
+		error(p, line, "'typedef' is gone: alias Name = Type;")
 	}
 }
 
@@ -1684,24 +1765,8 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		expect(p, .RParen)
 		return n
 	case .K_Fn:
-		// lambda: fn(float dt) -> bool { ... }   (no '->' means void)
-		advance(p)
-		n := new_node(.Lambda, t.line)
-		fd := new(Func_Decl)
-		fd.line = t.line
-		fd.file = p.file
-		fd.module = p.mod
-		fd.params = parse_params(p, true)
-		if accept(p, .Arrow) {
-			fd.ret = parse_type(p)
-		} else {
-			fd.ret = new(Type_Expr)
-			fd.ret.name = "void"
-			fd.ret.line = t.line
-		}
-		parse_body(p, fd)
-		n.fdecl = fd
-		return n
+		old_fn(p)
+		return new_node(.Null_Lit, t.line)
 	case .Dot:
 		advance(p)
 		n := new_node(.Enum_Sel, t.line)

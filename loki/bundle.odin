@@ -172,8 +172,7 @@ bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b
 
 // The payload at the end of an executable file, if it has one of that kind.
 payload_read_file :: proc(exe_path, magic: string, allocator := context.allocator) -> (payload: []u8, found: bool) {
-	f, err := os.open(exe_path)
-	if err != nil do return nil, false
+	f := open_to_read(exe_path) or_return
 	defer os.close(f)
 
 	file_size, serr := os.file_size(f)
@@ -207,11 +206,26 @@ payload_read_file :: proc(exe_path, magic: string, allocator := context.allocato
 	return payload, true
 }
 
-// Checks the currently running executable for an embedded LOKIBIN1 bundle.
-bundle_read_self :: proc(allocator := context.allocator) -> (b: Bundle, found: bool) {
+// Checks the currently running executable for an embedded LOKIBIN1 bundle. `readable`
+// is false when the file can't be opened, so nobody knows whether there is one.
+bundle_read_self :: proc(allocator := context.allocator) -> (b: Bundle, found, readable: bool) {
 	path := self_executable_path(context.temp_allocator)
-	if path == "" do return {}, false
-	return bundle_read_file(path, allocator)
+	if path == "" do return {}, false, false
+	f := open_to_read(path) or_return
+	os.close(f)
+	b, found = bundle_read_file(path, allocator)
+	return b, found, true
+}
+
+@(private="file")
+open_to_read :: proc(path: string) -> (f: ^os.File, ok: bool) {
+	when ODIN_OS == .Windows {
+		return open_shared(path)
+	} else {
+		err: os.Error
+		f, err = os.open(path)
+		return f, err == nil
+	}
 }
 
 // Installs a Bundle into `vm` (registers its collections and in-memory read_file)

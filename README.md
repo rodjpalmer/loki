@@ -571,7 +571,7 @@ hound.update = (this, dt) => x -= speed * dt;
 - A field without `this` (`void(float) update`) is called with exactly its own arguments. That's the form to use for a delegate bound to something else.
 - Outside of a class, `Entity.update` has the interface as `this`: `Entity.update act = freeze;  act(ghost, 1.0);`
 
-The old way to write these, `fn(int) -> int`, `fn(int x) -> int { return x * 2; }` and `typedef int[] Ints;`, still works, but is going away.
+Scripts from before this syntax have `fn(int) -> int`, `fn(int x) -> int { return x * 2; }` and `typedef int[] Ints;`. The compiler tells how to write each one now.
 
 - Function values are refcounted references. Plain function references cost no allocation, while delegates and capturing lambdas are small objects.
 - `==` compares identity.

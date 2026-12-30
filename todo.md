@@ -8,7 +8,6 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Unified callable syntax](#unified-callable-syntax): one way to write functions, their types and lambdas | M | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -43,7 +42,6 @@ For everything in the kit:
 
 ## Language
 
-- [ ] [Unified callable syntax](#unified-callable-syntax): `signature`, `Interface.method`, an explicit `this`, `=>` lambdas and `alias`, in place of `typedef` and `fn(...) -> ...`. Steps 1 to 3 are done: everything uses it, and the old syntax still works.
 - [ ] `async` and `await`, in the [notes](#async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
@@ -51,6 +49,7 @@ For everything in the kit:
 - [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
 - [ ] `==` on two `Any` values compares the values; now equal strings can differ and `0 == false` is true.
 - [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
+- [ ] Perhaps: extension methods, so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them.
 - [ ] Doc comments (`///`), for hover text and generated API pages.
 
 ## Bastion
@@ -154,62 +153,6 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
   - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
 - **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
-
-## Unified callable syntax
-
-One syntax for functions, methods, function types and lambdas, with the return type first everywhere. `fn`, `->` and `typedef` go.
-
-```c
-// Function types
-signature bool Compare<T>(T a, T b);            // with a name; also without <T>
-T[] keep<T>(T[] xs, bool(T) fits) { ... }       // without a name, for one use
-
-// Behaviour in a field: no typedef and no signature
-interface Entity { void update(float dt); }
-class Walker {
-    float x, speed;
-    Entity.update update;                       // here: void(Walker this, float dt)
-}
-void wander(Walker this, float dt) { x += speed * dt; }   // only for Walkers
-void freeze(Entity this, float dt) { }                    // for any Entity
-
-Walker w = {.speed = 10, .update = wander};
-w.update(0.1);                                  // passes w as `this`
-w.update = freeze;                              // a Walker is an Entity
-
-// Lambdas
-sort(nums, (a, b) => a < b);                    // the types come from the target
-rats = m.scatter("rats", 3, 100, s => s.away(m.start) > 12);
-w.update = (this, dt) => x += speed * dt * 3;
-auto less = bool(int a, int b) => a < b;        // no target: written out
-auto twice = int(int n) => { return n * 2; };
-
-// Other types
-alias Fields = map[string]Any;
-```
-
-- **`signature Ret Name(Params);`**, also generic, names a function type, written like the head of a function. Signatures of the same shape are the same type: the name of the signature and those of its parameters don't matter.
-- **Function types without a name:** `Ret(Types)`, with parameter names if wanted. An array of them needs a `signature`, as `int[](int)` returns an array.
-- **`this` as the first parameter** makes a function take a receiver. Its type can be a class, a struct or an interface.
-  - It is part of the type. A field whose type has `this` is called with the object, any other field with just its own arguments. Now the compiler guesses that from the type of the first parameter.
-  - In the body, bare names find fields and methods, as in a method. In a lambda inside a method, its own `this` hides the outer one.
-  - A `struct` receiver is a copy, so what the function changes in it is lost. For behaviour that changes the object, use a `class`.
-- **`Interface.method` as a type:** the shape of that method, also as `mod.Entity.update` and `Mapper<T, U>.apply`.
-  - As a field, `this` is the class or struct that has the field, and the field counts as the method when an interface is checked. Anywhere else, `this` is the interface.
-  - A field for `Walker this` also takes a function with `Entity this`, if `Walker` satisfies `Entity`; never the other way round. Function types have to match exactly today, so `loki-tp` may need a small function in between.
-- **Lambdas:** `params => body`.
-  - Without types where the target is known: an argument, a field, a variable with a type, a `return`. One parameter needs no parentheses. Otherwise `Ret(Params) => body`. A lambda without types and without a target is an error that says so.
-  - After `=>`, `{` always starts a block, never a map or struct literal; put those in parentheses.
-  - The body can also be an assignment (`t => bars = t`), if the function returns `void`.
-  - Captures stay as they are: read-only copies. Blocks can have `yield`, and failing functions are `int!(string s) => ...`.
-- **`alias Name = Type;`** gives a type a second name, as `typedef` does now. It isn't a type of its own: an `alias Meters = float;` goes wherever a `float` does.
-  - A generic function's own types (`map_slice(xs, x => x * 2)`) come from the other arguments first, then the result type from the body.
-- **Order of work:**
-  1. Done: parser and type checker, `loki-tp` too, with the old syntax still accepted. `signature` and `alias` are only keywords at the start of a declaration, so they stay usable as names.
-  2. Done: names of function types in error messages, `print`, reflection and hot reload.
-  3. Done: about 230 uses converted by script: `std/`, `examples/`, `bench/`, the Loki code inside `loki/*.odin`, README, `ai.md`, `doc/`, and the grammar and snippets of `tools/vscode-loki/`.
-  4. Remove `fn`, `->` and `typedef`, with an error that shows the new way to write it.
-- **Perhaps later: extension methods,** so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them. Nothing above depends on them.
 
 ## UI library (`loki:ui`)
 

@@ -334,7 +334,7 @@ collect_type_names :: proc(m: ^Module, type_names, prelude_types: ^map[string]bo
 	toks := m.toks[:]
 	for i in 0 ..< len(toks) - 1 {
 		k := toks[i].kind
-		if k == .K_Typedef {
+		if k == .K_Typedef { // an error, but let that be the first one
 			for j := i + 1; j < len(toks); j += 1 {
 				if toks[j].kind == .Semi || toks[j].kind == .EOF {
 					if toks[j - 1].kind == .Ident do add(m, toks[j - 1].text, type_names, prelude_types)
@@ -361,7 +361,7 @@ collect_type_names :: proc(m: ^Module, type_names, prelude_types: ^map[string]bo
 // one: an identifier with `(` or `<...>(` after it, where the `)` ends the statement.
 @(private)
 signature_name_at :: proc(toks: []Token, i: int) -> int {
-	if toks[i + 1].kind != .Ident && toks[i + 1].kind != .K_Map && toks[i + 1].kind != .K_Fn do return 0
+	if toks[i + 1].kind != .Ident && toks[i + 1].kind != .K_Map do return 0
 	depth := 0
 	open := 0 // the last '(' outside of any other
 	for j := i + 1; j < len(toks); j += 1 {

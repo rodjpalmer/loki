@@ -50,6 +50,16 @@ cp code.loki "josé ü/é.loki"
 bundle "josé ü/é.loki" -o "josé ü/built.exe" >/dev/null
 check "bundle built in a non-ASCII folder" "hi| rc=7" "$(out "./josé ü/built.exe")"
 
+# A virus scanner can have a new program open like this (DeleteOnClose asks for delete
+# access): Windows starts it, and it must still find its script.
+if command -v powershell >/dev/null && [ "$OS" = Windows_NT ]; then
+    cp code.exe held.exe
+    check "a bundle something else holds open for deleting" "hi rc=7" "$(powershell -NoProfile -Command '
+        $f = [IO.FileStream]::new((Join-Path $PWD "held.exe"), [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            [IO.FileShare]"ReadWrite, Delete", 4096, [IO.FileOptions]::DeleteOnClose)
+        $o = $null | .\held.exe; "$o rc=$LASTEXITCODE"; $f.Close()' </dev/null 2>&1 | tr -d '\r')"
+fi
+
 printf 'int setup() { print("INIT"); return 1; }\nint g = setup();\nvoid main() { print(g); }\n' >init.loki
 check "globals aren't initialised at build time" "" "$(bundle init.loki -o init.exe | grep INIT)"
 check "globals are initialised at run time" "INIT|1| rc=0" "$(out ./init.exe)"

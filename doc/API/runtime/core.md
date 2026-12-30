@@ -228,7 +228,7 @@ w.update(0.1);                                  // passes w as `this`
 w.update = (this, dt) => x += speed * dt * 3;
 ```
 
-A field whose function has no `this` gets only its own arguments. The older `fn(int) -> int`, `fn(int x) -> int { ... }` and `typedef Type Name;` still work, but are going away.
+A field whose function has no `this` gets only its own arguments.
 
 ## Enums and Switch
 
@@ -411,4 +411,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `fn`, `typedef`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`, and `signature` and `alias` at the start of a declaration.)
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`, and `signature` and `alias` at the start of a declaration.) `fn` and `typedef`, from older scripts, stay reserved.
