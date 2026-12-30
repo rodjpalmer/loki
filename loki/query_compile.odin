@@ -203,6 +203,11 @@ compile_query :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		return prog.t_void
 	}
 
+	if n.bval && row_type.kind == .Struct {
+		for st in n.list do check_bare_names(c, st.a, n.name, row_type)
+		if c.failed do return prog.t_void
+	}
+
 	// Emit any Join / Set_Op right-hand sources right after source 0.
 	for st, i in n.list {
 		if st.stage == .Join {
@@ -695,6 +700,65 @@ compile_q_closure_core :: proc(c: ^Compiler, schema: ^QSchema, expr_node: ^Node,
 	idx := n_params^
 	n_params^ += 1
 	return idx, res_t
+}
+
+// In a query a bare name is a column first. A comprehension looks like an
+// ordinary loop, where the reader expects the variable: a name that could be
+// either is an error there. Goes to the same places as rewrite_qnode.
+@(private="file")
+check_bare_names :: proc(c: ^Compiler, n: ^Node, alias: string, row: ^Type) {
+	if n == nil || c.failed do return
+	#partial switch n.kind {
+	case .Ident:
+		if n.name == alias || field_index(row, n.name) < 0 do return
+		if owner, found := outer_variable(c, n.name); found {
+			if owner != nil {
+				c_error(c, n.line, "'%s' is a field of '%s' and of '%s': write %s.%s or this.%s", n.name, type_name(row), type_name(owner), alias, n.name, n.name)
+			} else {
+				c_error(c, n.line, "'%s' is a field of '%s' and also a variable: write %s.%s for the field, or give the variable another name", n.name, type_name(row), alias, n.name)
+			}
+		}
+		return
+	case .Call:
+		if n.a.kind == .Ident && n.a.name != alias && field_index(row, n.a.name) >= 0 {
+			if _, found := find_func(c, n.a.name); found {
+				c_error(c, n.line, "'%s' is a field of '%s' and also a function: write %s.%s for the field, or give the function another name", n.a.name, type_name(row), alias, n.a.name)
+				return
+			}
+		}
+		check_bare_names(c, n.a, alias, row)
+	case .Member, .Unary, .Like, .Is, .Try, .Opt_Member:
+		check_bare_names(c, n.a, alias, row)
+	case .Binary, .Index, .Else:
+		check_bare_names(c, n.a, alias, row)
+		check_bare_names(c, n.b, alias, row)
+	case .Ternary, .Slice:
+		check_bare_names(c, n.a, alias, row)
+		check_bare_names(c, n.b, alias, row)
+		check_bare_names(c, n.c, alias, row)
+	case .Struct_Lit, .Array_Lit, .Opt_Call, .With:
+		check_bare_names(c, n.a, alias, row)
+		for v in n.vals do check_bare_names(c, v, alias, row)
+	case:
+		return
+	}
+	for item in n.list do check_bare_names(c, item, alias, row)
+}
+
+// Is there a variable of that name here? `owner`: whose field it is, if it is one of `this`.
+@(private="file")
+outer_variable :: proc(c: ^Compiler, name: string) -> (owner: ^Type, found: bool) {
+	if _, ok := lookup(c, name); ok do return nil, true
+	if hides_outer(c.this_type, c.this_slot, name) do return c.this_type, true
+	inside := c.is_lambda
+	for i := len(c.outer) - 1; inside && i >= 0; i -= 1 {
+		o := &c.outer[i]
+		if _, ok := lookup_in(o.scopes[:], name); ok do return nil, true
+		if hides_outer(o.this_type, o.this_slot, name) do return o.this_type, true
+		inside = o.is_lambda
+	}
+	_, found = find_global(c, name)
+	return nil, found
 }
 
 // Rewrites query column / alias / bucket references into `__qN` locals so

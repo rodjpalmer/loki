@@ -110,7 +110,7 @@ texture.Recipe tinted(texture.Recipe r, int color, float amount = 0.35) {
 
 // Quantizes every painted layer in the recipe to a limited palette (16-bit / PS1 feel)
 texture.Recipe posterize(texture.Recipe r, int steps = 6, bool dither = true) {
-    texture.Layer[] out;            // not a comprehension: `steps` would be that of the layer there
+    texture.Layer[] out;
     for (texture.Layer l : r.layers) out.push(l.mask || l.bare || l.blend == .Alpha ? l : l with { steps = steps, dither = dither });
     return r with { layers = out };
 }

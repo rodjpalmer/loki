@@ -11,7 +11,6 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| | [Standard library modernization](#standard-library-modernization): `switch!`, `signature` and value structs across `std/` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -220,34 +219,22 @@ Interactive, zoomable, procedural vector graphics built around a retained 2D sce
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is wave 5; the bugs (wave 1), the steps and structures (wave 2), `switch!`, `with` and the hot loops (wave 3) and names for the types of functions (wave 4) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). It is done but for two small things. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
-#### Wave 5 — Value `struct` conversions (5 files)
+#### When the file is open anyway
 
-Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these.
-
-- [ ] `std/shiny.loki`: `class Named` → `struct Named` (saves ~100+ heap allocs per `all()`/`category()` call).
-- [ ] `std/3d/foliage.loki`: `class Spec`, `MeshData`, `Plant` → `struct` (prevents null-deref and accidental shared-preset mutation).
-- [ ] `std/3d/groundcover.loki`: `class Plant` → `struct Plant` (pure 9-field preset container).
-- [ ] `std/3d/world.loki`: `class Scene` → `struct Scene` (prevents null-deref on uninitialized `world.Scene`) + `heard?.stop()`.
-- [ ] `std/sprites.loki`: additive `struct Hsv { float h, s, v; }` + `Hsv hsv_of(int color)` used internally by `hue_turned` (leaving `to_hsv` intact for `apps/heist/heist.loki`).
+- [ ] `std/3d/foliage.loki` `Spec` and `std/3d/groundcover.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
+- [ ] `std/sprites.loki`: `struct Hsv { float h, s, v; }` in place of the `float[]` of `to_hsv`.
 
 #### Already clean (do not churn) & design constraints
 
 - Already idiomatic: `std/path.loki`, `std/timer.loki`, `std/tween.loki`, `std/vec2.loki`, `std/vec3.loki`, `std/cells_ui.loki`, `std/font.loki`, `std/2d/camera2d.loki`, `std/2d/popups.loki`, `std/audio/mixer.loki`, `std/audio/score.loki`, `std/3d/sky.loki`.
 - Do not force `Interface.method` + `this`-param functions onto `std/` callbacks (they close over external game state, not fields on the callback holder; `signature` is the right abstraction).
-- Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
+- Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `world.Scene` (one that was never set is an error, not an empty picture), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
 - Measured, and slower than what is there: an `Iter<int>` in `physics2d.Grid.pairs` (by 20 to 60%), and `strings.lines` by way of `each_line`. A generator is for what may stop early or never ends, not for inner loops.
 - `strings.without_prefix` keeps its way through `binary`: a slice would fail where the prefix ends inside a character, as in "e" and "é" of two runes.
-- `shiny.posterize` keeps its loop: in a comprehension over layers, `steps` and `dither` would be the fields of the layer and not the parameters, without an error.
+- A struct with text or slices in it costs as much to make as a class: both are on the heap. `shiny.Named` and the meshes of `foliage` stay classes.
 - Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
-
-#### Verification checklist
-
-- Run affected `bench/tests/*.loki` suites with both JIT and `-no-jit`.
-- Run `.\bin\loki.exe -check` across `apps/**/*.loki` and `examples/**/*.loki` to verify zero caller regressions.
-- Update `doc/API/std/*.md` for new public APIs.
-- Spot-check `loki-tp` compilation on modules using `switch!`.
 
 ## To decide
 

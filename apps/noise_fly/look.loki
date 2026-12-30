@@ -52,8 +52,8 @@ Skin[]    moving;               // the skins with loops
 const int LOOP_SIZE = 256;      // pixels of a frame: there are many
 
 // Every layer of it shines by itself.
-texture.Recipe shining(texture.Recipe r, float glow) {
-    return r with { layers = [l with { glow = glow } for l in r.layers] };
+texture.Recipe shining(texture.Recipe r, float much) {
+    return r with { layers = [l with { glow = much } for l in r.layers] };
 }
 
 Spec[] specs(int theme, int seed) {

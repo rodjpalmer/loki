@@ -359,7 +359,7 @@ test "math basics" {
 ## Pipes, Comprehensions, and Queries
 
 - **Function pipe (`|>`):** `raw |> trim |> lower |> replace("-", "_")` desugars left-to-right (`x |> f(a)` → `f(x, a)`).
-- **List comprehension:** `[e.name for e in enemies if e.hp > 0]` and `[x * 2 for x in nums]`.
+- **List comprehension:** `[e.name for e in enemies if e.hp > 0]` and `[x * 2 for x in nums]`. A bare name that is a field of the item and also a variable, a field of `this` or a function outside is an error: `[l with { steps = steps } for l in layers]` doesn't say which `steps` it means. Give the variable another name, or write `l.steps` or `this.steps`.
 - **Query pipelines (`from ... |> ...`):** `where`, `[left] join ... on`, `derive`, `group ... aggregate`, `distinct [by]`, `order`, `skip`, `take`, `select`, `union [all]` / `intersect` / `except`, and `to_batch` — works over slices (`T[]`), `Iter<T>`, `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>`. See [`loki:data`](../data/data.md).
 
 ## Global Functions

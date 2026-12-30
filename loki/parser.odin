@@ -1804,6 +1804,7 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 			q := new_node(.Query, t.line)
 			q.a = src
 			q.name = alias
+			q.bval = true // a comprehension: see check_bare_names
 			if cond != nil {
 				ws := new_node(.Query_Stage, cond.line)
 				ws.stage = .Where

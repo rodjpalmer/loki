@@ -229,7 +229,7 @@ string clean = "  Hi-There  " |> strings.trim |> lower;
 
 // List comprehension (uses `in`)
 int[] doubled = [x * 2 for x in nums if x % 2 == 0];
-// Items with a field `kind`: don't compare with a variable `kind`, a bare name is the field
+// Items with a field `kind` and a variable `kind`: a bare `kind` is a compile error. Write i.kind, and name the variable differently
 Item[] same = [i for i in items if i.kind == wanted];
 
 // Query pipeline (works on T[], Iter<T>, data.Table<T>, data.ColumnTable<T>, data.Batch<T>)

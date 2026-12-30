@@ -17,7 +17,7 @@ Works uniformly over in-memory slices (`T[]`), SQL tables (`data.Table<T>`), col
 - Queries on `T[]` return `Out[]` directly.
 - Queries on `data.Table<T>`, `data.ColumnTable<T>`, and `data.Batch<T>` return `Out[]!` (or `data.Batch<Out>!` when terminated with `|> to_batch`).
 - Captured outer Loki variables automatically become bind parameters in SQL queries (never string-concatenated).
-- A bare name means the column first, and the variable outside only if there is no such column: in `where t.day == day` both are the column.
+- A bare name means the column first, and the variable outside only if there is no such column: in `where t.day == day` both are the column. In a comprehension, `[t for t in ts if t.day == day]`, that is an error.
 
 ### Stages
 

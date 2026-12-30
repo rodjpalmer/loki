@@ -111,6 +111,22 @@ check "a mistake after an import of sdl:" "1" "$(out "$loki" bad5.loki | grep -c
 printf 'void main() {\n    sleep(1);\n    oops();\n}\n' >bad4.loki
 check "a mistake in a program that sleeps" "1" "$(out "$loki" bad4.loki | grep -c "bad4.loki:3:.*'oops'")"
 
+# In a comprehension a name that could be the field or something outside is an error
+bare() {
+    printf 'struct L { int steps, k; }\nint far = 5;\nint twice(int x) { return x * 2; }\nint k(int x) { return x; }\n%s\n' "$1" >bare.loki
+    out "$loki" bare.loki | sed 's/|bare.*//; s/ rc=.*//; s/|$//'
+}
+check "a field or a parameter" "bare.loki:5: 'steps' is a field of 'L' and also a variable: write l.steps for the field, or give the variable another name" \
+    "$(bare 'L[] f(L[] ls, int steps) { return [l with { steps = steps } for l in ls]; } void main() { }')"
+check "a field or a variable in the condition" "1" "$(bare 'void main() { int steps = 1; L[] ls = []; print([l for l in ls if l.steps == steps]); }' | grep -c "write l.steps")"
+check "a field or a variable around the lambda" "1" "$(bare 'void main() { int steps = 1; L[] ls = []; int() f = () => [steps for l in ls].len; print(f()); }' | grep -c "write l.steps")"
+check "a field of both" "bare.loki:5: 'steps' is a field of 'L' and of 'C': write l.steps or this.steps" \
+    "$(bare 'class C { int steps; int[] f(L[] ls) { return [l.k + steps for l in ls]; } } void main() { }')"
+check "a field or a function" "1" "$(bare 'void main() { L[] ls = []; print([k(l.steps) for l in ls]); }' | grep -c "also a function: write l.k")"
+check "names that can only be one thing" "[8, 12]|[2, 4]|[1]|[L{.steps = 7, .k = 2}, L{.steps = 7, .k = 4}]" \
+    "$(bare 'class C { int steps; int[] f(L[] ls) { return [l.steps for l in ls if l.k == this.steps]; } }
+void main() { L[] ls = [L{1, 2}, L{3, 4}]; int more = 1; print([twice(l.steps) + far + more for l in ls if far > 0]); print([k for l in ls]); print(C{2}.f(ls)); print([l with { steps = far + 2 } for l in ls]); }')"
+
 printf 'void! read() { return error(.NotFound, "no file"); }\nvoid! main() { read() catch (e) { return error("loading", e); }; }\n' >cause.loki
 check "an error and its cause" "error: loading|  caused by: no file| rc=1" "$(out "$loki" cause.loki)"
 
