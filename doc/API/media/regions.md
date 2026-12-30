@@ -6,7 +6,7 @@ Pieces of the real world for games: heights, land cover, water, roads, buildings
 
 ```
 zugspitze/
-  region.toml           name, start, credits
+  region.toml           name, start, and which builder made which layer
   474_109.chunk
   474_110.chunk
 ```
@@ -40,19 +40,28 @@ A chunk has any of these. Programs may add others. These names always mean the s
 | Layer | Shape | Kinds | Fields |
 |---|---|---|---|
 | `heights` | grid of points, 361 x 361 (every 1/3600°, 31 m) | | metres above the sea |
-| `cover` | grid of cells, 1200 x 1200 (every 1/12000°, 9 m) | see below | |
+| `cover` | areas | see below | `curve`, `species` |
+| `canopy` | grid of cells, as fine as the builder likes | | how high the trees stand, in metres; 0: none |
+| `species` | a table | `needle`, `leaf`, `palm`, `shrub`, `herb`, `grass`, `fern` | `height`, `seen`, `latin`, `genus`, `family` |
 | `water` | areas | `sea`, `lake`, `river` | `level`, `name` |
 | `streams` | lines | `river`, `canal`, `stream` | `width`, `name` |
 | `roads` | lines | `motorway`, `main`, `street`, `track`, `path`, `rail`, `lift` | `width`, `level`, `name` |
 | `buildings` | areas | `building`, `church`, `tower`, `hall` | `height`, `name` |
-| `plants` | points, or lines | `tree`, `row`, `hedge` | `height` |
+| `trees` | points | `tree` | `height`, `latin` |
+| `hedges` | lines | `hedge`, `row` | `height`, `latin` |
 | `places` | points | `city`, `town`, `village`, `hamlet`, `peak`, `pass`, `hut` | `height`, `people`, `name` |
 
 The `level` of water is how high its surface lies, in metres above the sea, the same in all chunks that a lake is in. The `level` of a road is 1 or more on a bridge and less than 0 in a tunnel.
 
 ### `cover`
 
-What the ground is, everywhere, one answer for each place. There is no layer for woods: a wood is cover.
+What the ground is, everywhere. There is no layer for woods: a wood is cover.
+
+Areas may lie over each other, and **the last one counts**. So each place has one answer, and the first area is the whole chunk, for places that nothing else covers. A game that wants a grid paints one from them, as fine as it needs: coarse for the far view, a metre for walking.
+
+**Curves:** where `curve` is 1, the points aren't the corners but the control points of quadratic Bézier curves, each from the middle of one side to the middle of the next. Such an outline is smooth at any size. Points on the edge of the chunk stay corners, so that neighbours fit. Fields and parks, which people measured, have 0; shapes traced from satellite pictures have 1.
+
+`species` is the latin name if it is known, as for some planted woods.
 
 | Group | Kinds |
 |---|---|
@@ -61,6 +70,37 @@ What the ground is, everywhere, one answer for each place. There is no layer for
 | fields | `crops`, `orchard`, `vineyard` |
 | bare | `bare` (not known which), `rock`, `scree`, `sand` |
 | others | `unknown`, `water`, `ice`, `urban`, `park` |
+
+### `species`
+
+What grows in the chunk, for games that want the right trees. A game looks for a model by `latin`, then `genus`, then `family`, and last by the kind, which every generator has. `seen` is how often people reported it. That isn't how common it is: a rare orchid is reported more often than the spruces around it.
+
+## Builders
+
+`geofetch` makes each layer with a builder, and there can be several for the same layer. A file looks the same whichever made it, so a game doesn't have to know.
+
+| Layer | Simple | Full |
+|---|---|---|
+| `heights` | Terrarium tiles, 30 m | better data of a country, where there is some |
+| `cover` | OpenStreetMap over ESA WorldCover, traced and smoothed | the same, with the edges and clearings of `canopy` |
+| `canopy` | | Meta and WRI, 1 m |
+| `species` | | GBIF, only plants |
+| `trees`, `hedges` | | OpenStreetMap |
+| `water`, `streams`, `roads`, `buildings`, `places` | OpenStreetMap | OpenStreetMap |
+
+`region.toml` has the choice, so that a region can be made again:
+
+```toml
+name = "Zugspitze"
+start = [47.4211, 10.9853]
+detail = "simple"           # or "full"
+
+[layers]                    # what differs from that
+species = "gbif"
+buildings = "none"
+```
+
+A builder of your own is a Loki module that says which layers it makes, which it needs first, which servers it asks and whom to credit.
 
 ## The File
 
@@ -82,11 +122,11 @@ A reader ignores what it doesn't know: other keys, other layers, other `shape`s.
 {
   "row": 474, "col": 109, "made": "2026-12-30", "by": "geofetch 1.0",
   "layers": [
-    {"id": "heights", "shape": "grid", "from": 0, "size": 171023, "full": 260642, "crc": 305419896,
-     "origin": [{"credit": "...", "licence": "...", "source": "https://...", "taken": "2026-12-30"}],
+    {"id": "heights", "shape": "grid", "from": 0, "size": 171023, "full": 260642, "crc": 305419896, "builder": "terrarium 1",
+     "origin": [{"credit": "...", "licence": "...", "link": "https://...", "source": "https://...", "taken": "2026-12-30"}],
      "grid": {"across": 361, "down": 361, "cells": false, "bytes": 2, "scale": 0.1, "base": 640.2, "low": 640.2, "high": 2936.4}},
-    {"id": "cover", "shape": "grid", "...": "...",
-     "grid": {"across": 1200, "down": 1200, "cells": true, "bytes": 1, "kinds": ["unknown", "grass", "needle forest"]}},
+    {"id": "cover", "shape": "areas", "...": "...",
+     "things": {"count": 340, "parts": 415, "points": 20110, "kinds": ["grass", "needle forest"], "numbers": ["curve"], "texts": ["species"]}},
     {"id": "roads", "shape": "lines", "...": "...",
      "things": {"count": 512, "parts": 530, "points": 9120, "kinds": ["street", "path"], "numbers": ["width", "level"], "texts": ["name"]}}
   ]
@@ -94,7 +134,8 @@ A reader ignores what it doesn't know: other keys, other layers, other `shape`s.
 ```
 
 - `from` and `size` are the bytes of the layer in the file, packed with zlib. `full` is its size unpacked, and `crc` the CRC-32 of the unpacked bytes.
-- `origin` names everybody whose data is in the layer. The credits have to be shown somewhere in the game.
+- `builder` is what made the layer, and its version.
+- `origin` names everybody whose data is in the layer: the `credit` word for word, the `licence`, a `link` to it, the `source` and the day it was `taken`. A program shows the credits of all layers that it uses.
 
 ### A Grid
 
