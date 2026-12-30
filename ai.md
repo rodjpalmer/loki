@@ -374,6 +374,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:audio/mixer` | `mixer.` | Buses: `mixer.init()`, `audio.route(TR, mixer.SFX)`, `mixer.update(dt)` (own tracks from `mixer.FIRST`) |
 | `std:audio/gm` | `gm.` | General MIDI: `gm.play(clip)` plays any `.mid` from `audio.load_midi(path)`; `gm.program(n)` gives one of 128 instruments (from 0), `gm.name(n)` its name |
 | `std:audio/sfx` / `std:audio/score` | `sfx.` / `score.` | One-call arcade SFX (`sfx.init()`, `sfx.play(.Jump)`); text-based music sequencer (`score.`) |
+| `std:audio/vis` | `vis.` | Theme-aware audio visualizers & switcher: `r = vis.rack();`, `r.update(dt, beat, levels);`, `r.draw(x, y, w, h, pal);`, `r.draw_dropdown(ctx)` (over `audio.waveform`/`spectrum`/`peaks`/`tap`) |
 
 ### `loki:*` & `sdl:*` Built-in Modules
 | Import | Prefix | Key API |

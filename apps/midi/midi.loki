@@ -8,6 +8,7 @@
 //   N, B    next, previous song        Up, Down      louder, quieter
 //   L       repeat: all, one, off      + -           transpose
 //   O, F    open files, a folder       P             the playlist
+//   V       next visualizer
 //   1 to 0  mute a channel, with Shift hear only that one       R   as written
 //
 // Click the name of an instrument to choose another, drag the bar beside it for its volume,
@@ -25,6 +26,7 @@ import "loki:ui_themes";
 import "sdl:desktop";
 import "sdl:files";
 import "std:audio/gm";
+import "std:audio/vis";
 import "std:font";
 import "std:path";
 import "std:saves";
@@ -54,6 +56,7 @@ class Settings {
     bool shows_list;
     string theme;
     string painter;
+    string view;
 }
 
 // What the listener changed on a channel
@@ -72,9 +75,10 @@ font.Face big = null;
 font.Face sung = null;
 
 saves.Store store = null;
-Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true, .theme = "adwaita_dark", .painter = ""};
+Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true, .theme = "adwaita_dark", .painter = "", .view = "Piano Roll"};
 themes_ui.Switcher look = themes_ui.switcher("adwaita_dark", "", t => t with { row_height = 26, spacing = 5, padding = 8 });
 themes.Palette pal = look.palette;
+vis.Rack views = null;
 song.Song playing = null;
 int player = 0;
 Strip[] strips = [];
@@ -107,6 +111,11 @@ bool! init() {
     pal = look.palette;
     now.theme = look.theme_id();
     now.painter = look.painter_id();
+    views = vis.empty_rack(-1, "midi_view");
+    views.add(PianoRoll{});
+    views.add_defaults();
+    views.select(now.view);
+    now.view = views.current_name();
     audio.reverb(0.7, 0.4, 0.3);
     audio.master(now.volume);
     gm.init();
@@ -334,6 +343,12 @@ bool inside(float x, float y, float w, float h) { return mouse_x() >= x && mouse
 
 const bool[] BLACK = [false, true, false, true, false, false, true, false, true, false, true, false];
 
+class PianoRoll {
+    string name() { return "Piano Roll"; }
+    void update(vis.Frame f) {}
+    void draw(float x, float y, float w, float h, themes.Palette p) { draw_notes(x, y, w, h); }
+}
+
 void draw_notes(float x, float y, float w, float h) {
     song.Song s = playing;
     int bg = well_bg();
@@ -468,7 +483,7 @@ void top_bar(float w) {
     int b = s.bar(beat);
     string where_ = format("bar {}   {:.0f} BPM", b + 1, tempo());
     float right_w = max(big.width(clock), small.width(where_)) + 32;
-    float dd_w = 326;
+    float dd_w = 436;
     float dd_x = max(w - right_w - dd_w - 8, 220);
     float title_w = max(dd_x - 28, 60);
     big.right(clock, w - 16, 7, pal.fg);
@@ -476,11 +491,14 @@ void top_bar(float w) {
     big.draw(fit(big, s.title, title_w), 16, s.about == "" ? 14.0 : 7.0, pal.fg);
     small.draw(fit(small, s.about, title_w), 16, 35, pal.muted);
     ctx.begin_area(ui.rect(dd_x, (TOP - 28) / 2, dd_w, 28), 0);
-    if (look.draw_row(ctx, 26)) {
+    ctx.row([120.0, 152.0, -1.0], 26);
+    if (views.draw_dropdown(ctx)) now.view = views.current_name();
+    if (look.draw_painter(ctx) || look.draw_theme(ctx)) {
         pal = look.palette;
         now.theme = look.theme_id();
         now.painter = look.painter_id();
     }
+    ctx.reset_row();
     ctx.end_area();
 }
 
@@ -543,7 +561,7 @@ void press(int button) {
         else if (x > LEFT - 98) dragging = 100 + n;
         if (button == 3 && x > LEFT - 98) { dragging = 0; strips[n].volume = 1; apply(n); }
     } else if (y >= TOP + h + 8 && y < TOP + h + 48 && x >= 12 && x < window_width() - 12) dragging = 2;
-    else if (x >= LEFT && x < grid_right() && y >= TOP && y < TOP + h) dragging = 1;
+    else if (views.index == 0 && x >= LEFT && x < grid_right() && y >= TOP && y < TOP + h) dragging = 1;
 }
 
 void drag(float dx) {
@@ -668,6 +686,7 @@ void key(Key k) {
         case .B:     skip(-1, !paused);
         case .L:     turn_repeat();
         case .P:     now.shows_list = !now.shows_list;
+        case .V:     views.next(); now.view = views.current_name();
         case .O:     ask_files();
         case .F:     dialog = desktop.folder_dialog(false);
         case .R:     transpose = 0; speed = 1; reset(); audio.midi_speed(player, 1); audio.midi_transpose(player, 0);
@@ -702,7 +721,7 @@ bool frame(float dt) {
             case .MouseUp: dragging = 0;
             case .MouseMove: if (dragging > 0) drag(ev.dx);
             case .MouseWheel:
-                if (picking < 0 && ctx.open_dropdown_id == "" && inside(LEFT, TOP, grid_right() - LEFT, middle)) zoom = clamp(zoom * pow(1.15, ev.y), 6, 400);
+                if (picking < 0 && ctx.open_dropdown_id == "" && views.index == 0 && inside(LEFT, TOP, grid_right() - LEFT, middle)) zoom = clamp(zoom * pow(1.15, ev.y), 6, 400);
             default: ;
         }
         if (saving == null) ui_sdl.feed_event(ctx, ev);
@@ -713,10 +732,13 @@ bool frame(float dt) {
     if (saving != null) export_step();
     follow(dt);
 
+    float[] ch_levels = [audio.level(c.number) for c in playing.channels];
+    views.update(dt, beat, ch_levels);
+
     paint(well_bg());
     clear();
     ctx.begin(w, h, dt);
-    draw_notes(LEFT, TOP, grid_right() - LEFT, middle);
+    views.draw(LEFT, TOP, grid_right() - LEFT, middle, pal);
     ctx.push_disabled(picking >= 0);
     top_bar(w);
     channels(middle);

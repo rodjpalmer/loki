@@ -382,6 +382,10 @@ audio.define_drum(36, audio.fm_bass(), 24, 0, 25);              // the kick of k
 | `void stop_all()` | Stops song, dynamic music, samples, MIDI players, and releases all voices |
 | `void set_tick_rate(float hz)`, `int now()` | Synth tick clock (default 60 Hz) |
 | `void set_offline(bool on)`, `float[] render_offline(int frames)` | Deterministic stereo `f32` offline rendering (works without audio hardware) |
+| `void tap(int track, bool enabled = true)` | Enables or frees a per-track/bus stereo ring buffer tap (`track = -1` master is always tapped) |
+| `float[] waveform(int track = -1, int samples = 256, int channel = 0)` | Recent PCM samples (`1..2048`), oldest first; `channel` `0` = mono, `1` = left, `2` = right |
+| `float[] spectrum(int track = -1, int bands = 64)` | Log-spaced Hann-windowed FFT spectrum (`4..256` bands, `24 Hz..18 kHz`, `0..1` over 60 dB) |
+| `float[] peaks(int track = -1)` | `[peak_l, peak_r, rms_l, rms_r]` (decayed peak and latest 512-frame RMS) |
 | `void! pattern(int id, string[] rows)` | Unlimited patterns, unlimited rows, unlimited `|`-separated channels (`note [inst] [vol] [aXY]`) |
 | `void play_song(int[] order, int ticks_per_row, bool loop, int base_track = 0)`, `void stop_song()` | Tracker song playback. The first channel plays on `base_track`, the others on the tracks after it |
 | `void set_speed(int ticks_per_row)`, `void set_bpm(float bpm, int rows_per_beat)` | Tracker timing |

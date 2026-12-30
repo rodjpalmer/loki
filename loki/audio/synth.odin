@@ -591,6 +591,12 @@ extern void  stop_all();
 extern void  set_tick_rate(float hz);
 extern int   now();
 
+// --- Audio Analysis & Visualization Taps (track = -1: master, >= 0: tapped track/bus) ---
+extern void    tap(int track, bool enabled = true);
+extern float[] waveform(int track = -1, int samples = 256, int channel = 0); // 0=mono, 1=left, 2=right
+extern float[] spectrum(int track = -1, int bands = 64);                     // log-spaced 0..1 (24 Hz..18 kHz)
+extern float[] peaks(int track = -1);                                        // [peak_l, peak_r, rms_l, rms_r]
+
 // --- Offline Rendering (renders stereo interleaved f32 frames without needing audio hardware) ---
 extern void    set_offline(bool on);
 extern float[] render_offline(int frames);
@@ -634,7 +640,10 @@ shutdown :: proc() {
 	music_clear(syn)
 	delete(syn.layers)
 	delete(syn.music_queue)
-	for &tr in syn.tracks do fx_chain_destroy(&tr.fx)
+	for &tr in syn.tracks {
+		fx_chain_destroy(&tr.fx)
+		if tr.tap != nil do free(tr.tap, runtime.heap_allocator())
+	}
 	fx_chain_destroy(&syn.master_fx)
 	delete(syn.tracks)
 	delete(syn.mix_order)
@@ -753,6 +762,7 @@ Synth :: struct {
 	rev:            Reverb,
 	chorus:         Fx_Node, // shared, for MIDI channels that ask for it
 	chorus_left:    int,     // samples until it has rung out (0: idle)
+	master_tap:     Tap_Ring,
 }
 
 @(private) syn: ^Synth
@@ -2786,6 +2796,88 @@ bind_natives :: proc(vm: ^loki.VM) {
 		return loki.vm_new_slice(vm, "float", vals)
 	})
 
+	// --- Audio Analysis & Visualization Taps ---
+	bind(vm, "loki_audio.tap", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr := int(a[0].i)
+		if tr < 0 do return {} // master is always tapped
+		enabled := a[1].b
+		s := ensure_engine(open_audio = false)
+		lock()
+		ensure_track(s, tr)
+		t := &s.tracks[tr]
+		if enabled && t.tap == nil {
+			t.tap = new(Tap_Ring, runtime.heap_allocator())
+		} else if !enabled && t.tap != nil {
+			free(t.tap, runtime.heap_allocator())
+			t.tap = nil
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.waveform", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr := int(a[0].i)
+		samples := int(clamp(a[1].i, 1, TAP_SIZE))
+		channel := int(a[2].i)
+		buf_l := make([]f32, samples, context.temp_allocator)
+		buf_r := make([]f32, samples, context.temp_allocator)
+		if syn != nil {
+			lock()
+			if ring := tap_for(syn, tr); ring != nil {
+				tap_copy_recent(ring, buf_l, buf_r)
+			}
+			unlock()
+		}
+		vals := make([]loki.Value, samples, context.temp_allocator)
+		switch channel {
+		case 1:  for i in 0 ..< samples do vals[i] = loki.float_value(f64(buf_l[i]))
+		case 2:  for i in 0 ..< samples do vals[i] = loki.float_value(f64(buf_r[i]))
+		case:    for i in 0 ..< samples do vals[i] = loki.float_value(f64((buf_l[i] + buf_r[i]) * 0.5))
+		}
+		return loki.vm_new_slice(vm, "float", vals)
+	})
+	bind(vm, "loki_audio.spectrum", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr := int(a[0].i)
+		nb := int(clamp(a[1].i, 4, 256))
+		buf_l: [TAP_SIZE]f32
+		buf_r: [TAP_SIZE]f32
+		has_ring := false
+		if syn != nil {
+			lock()
+			if ring := tap_for(syn, tr); ring != nil {
+				tap_copy_recent(ring, buf_l[:], buf_r[:])
+				has_ring = true
+			}
+			unlock()
+		}
+		bands := make([]f32, nb, context.temp_allocator)
+		if has_ring {
+			mono: [TAP_SIZE]f32
+			for i in 0 ..< TAP_SIZE do mono[i] = (buf_l[i] + buf_r[i]) * 0.5
+			compute_spectrum(mono[:], bands)
+		}
+		vals := make([]loki.Value, nb, context.temp_allocator)
+		for x, i in bands do vals[i] = loki.float_value(f64(x))
+		return loki.vm_new_slice(vm, "float", vals)
+	})
+	bind(vm, "loki_audio.peaks", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		tr := int(a[0].i)
+		pk: [4]f32
+		if syn != nil {
+			lock()
+			if ring := tap_for(syn, tr); ring != nil {
+				pk = tap_peaks(ring)
+			}
+			unlock()
+		}
+		vals := [4]loki.Value{
+			loki.float_value(f64(pk[0])),
+			loki.float_value(f64(pk[1])),
+			loki.float_value(f64(pk[2])),
+			loki.float_value(f64(pk[3])),
+		}
+		return loki.vm_new_slice(vm, "float", vals[:])
+	})
+
 	// --- Unlimited Tracker Songs ---
 	bind(vm, "loki_audio.pattern", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		id := int(a[0].i)
@@ -3516,7 +3608,11 @@ render :: proc(out: []f32) {
 			}
 			tl *= tr.volume
 			tr_s *= tr.volume
-			if tr.mute || !tr.audible do continue
+			if tr.mute || !tr.audible {
+				if tr.tap != nil do tap_push(tr.tap, 0, 0)
+				continue
+			}
+			if tr.tap != nil do tap_push(tr.tap, tl, tr_s)
 			peak := max(abs(tl), abs(tr_s))
 			if peak > tr.meter do tr.meter = peak
 			if tr.out >= 0 {
@@ -3560,6 +3656,7 @@ render :: proc(out: []f32) {
 		}
 		out[i] = soft_clip(l)
 		out[i + 1] = soft_clip(r)
+		tap_push(&s.master_tap, out[i], out[i + 1])
 	}
 }
 

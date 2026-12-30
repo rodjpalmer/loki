@@ -97,6 +97,10 @@ Audit of ADSR in `loki:audio`: `loki/audio/dsp.odin` already has Amp ADSR on 7 o
 - [ ] Add offline render tests (`audio.set_offline(true)` / `render_offline`) in `bench/tests/audio.loki` and `bench/tests/midi.loki` covering Attack/Decay/Sustain/Release timings, linear vs. exponential curves, `mono` click-free retrigger, `decay_track`, Filter ADSR release on `String`/`Modal`/`Particle`/`Cymbal`, `make_instrument_value` round-trip, `track_adsr`, Pitch ADSR, and MIDI CC 72/73/75; verify VM, JIT, and `loki-tp` via `bench test`.
 - [ ] Update `doc/API/media/audio.md`, `doc/HOWTO/music-synth.md`, `ai.md`, and `handover.md`.
 
+**5. External visualization plugins.**
+
+- [ ] External visualization plugins (`loki:vm`): dynamically load third-party `.loki` `vis.Visualizer` scripts from a folder in a sandboxed child VM (like `examples/plugins/`) without disk/network access.
+
 **Open questions:**
 
 - **Scope:** Full set (unified core + all 12 modes + Pitch ADSR + `track_adsr` + MIDI CC 72/73/75 + tracker sliders) or a narrower subset (e.g. engine-only without tracker UI, Pitch ADSR, or sample ADSR)?

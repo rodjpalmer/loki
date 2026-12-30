@@ -8,6 +8,7 @@ Audio helper modules written in Loki, in [`std/audio`](../../../std/audio). See 
 | [`std:audio/sfx`](#stdaudiosfx) | arcade sounds in one call: jump, laser, coin, explosion... |
 | [`std:audio/score`](#stdaudioscore) | music written as text, for `loki:audio` |
 | [`std:audio/gm`](#stdaudiogm) | the 128 instruments and the drum kits of General MIDI, for `.mid` files |
+| [`std:audio/vis`](#stdaudiovis) | theme-aware audio visualization plugins (spectrum, scope, mirror, radial, vectorscope, VU, waterfall) and switcher rack |
 
 ## `std:audio/mixer`
 
@@ -118,3 +119,28 @@ The instruments of General MIDI, so that any `.mid` file plays as it is meant to
 | `KITS`, `KIT_NAMES` | the kits, by the program that picks them: `0` Standard, `8` Room, `16` Power, `24` Electronic, `25` Analog, `40` Brush, `48` Orchestra |
 
 Many channels at once add up. If a full song is too loud for `audio.master`, turn the clip down with `volume`.
+
+## `std:audio/vis`
+
+```c
+import "std:audio/vis";
+import "loki:themes";
+
+vis.Rack views = vis.rack();                    // master tap, 7 built-in visuals
+views.add(MyVisualizer{});                      // any class matching Visualizer
+// each frame:
+views.update(dt, beat, channel_levels);
+views.draw(x, y, w, h, themes.nord());
+if (views.draw_dropdown(ctx)) { ... }           // optional loki:ui dropdown
+```
+
+Theme-aware audio visualization plugins and a switcher rack on top of `loki:audio`'s ring-buffer taps (`waveform`, `spectrum`, `peaks`). Only `draw()` calls SDL 2D primitives; `Sampler`, `Frame`, and `Rack` run headless too.
+
+| Type / Function | Notes |
+|---|---|
+| `interface Visualizer` | `string name(); void update(Frame f); void draw(float x, float y, float w, float h, themes.Palette pal);` |
+| `struct Frame` | `dt`, `time`, `beat`, `peak_l`, `peak_r`, `rms_l`, `rms_r`, `bass`, `mid`, `high`, `pulse`, `wave`, `wave_l`, `wave_r`, `bands`, `peaks`, `tracks` |
+| `Sampler sampler(int track = -1, int band_count = 48, int wave_count = 256)` | builds a smoother with `Frame sample(float dt, float beat = -1.0, float[] track_levels = [])` |
+| `Visualizer[] defaults()` | 7 built-in visuals: `Spectrum`, `Scope` (`"Oscilloscope"`), `Mirror` (`"Mirror Bars"`), `Radial`, `Vector` (`"Vectorscope"`), `Meters` (`"Channel & VU"`), `Waterfall` |
+| `Rack rack(int track = -1, string prefix = "vis")` | switcher pre-loaded with `defaults()`; `empty_rack(...)` starts empty |
+| `Rack` methods | `add(v)`, `add_defaults()`, `current()`, `current_name()`, `select(name)`, `next()`, `update(dt, beat, track_levels)`, `draw(x, y, w, h, pal)`, `bool draw_dropdown(ctx)` |
