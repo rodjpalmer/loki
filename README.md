@@ -96,6 +96,7 @@ doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
 apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
 apps/atlas/    a map of the world to drag and zoom: streets, hills or from space, finding places, pins that stay, walks from GPX files with their heights, and what was seen works without a network
+apps/geofetch/ pieces of the real world for your games, for any place: heights, land cover, water, roads, buildings, names, climate, rock and plants, in files that need no network
 apps/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
 apps/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)

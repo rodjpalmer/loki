@@ -9,7 +9,7 @@ Size: S is a session, M a few, L many.
 | | What | Size | Waits for |
 |---|---|:-:|---|
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
-| | [Real places](#real-places-and-animals): fly over real ground, region packs, roads and buildings | M each | |
+| | [Real places](#real-places-and-animals): fly over real ground, meshes of roads and buildings, more data | M each | |
 | | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -351,14 +351,16 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 ## Real places and animals
 
-Real places as game worlds that work offline, from open data. Done: `std:geo` (places and distances), `std:tiles` (fetching and keeping, and which servers allow regions), `std:terrain` (heights anywhere, a grid for a game) and `std:slippy`, with `apps/atlas`. Next, in this order:
+Real places as game worlds that work offline, from open data. Done: `std:geo`, `std:tiles`, `std:terrain`, `std:places` and `std:slippy`, with `apps/atlas`; the files of [`std:region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
 
-1. [ ] **Fly over real ground:** a mesh from `terrain.Grid` for `sdl:g3d` with detail by distance, and a land in `apps/noise_fly` made of it.
-2. [ ] **Region packs:** one file with a square of the world: heights, a `meta.toml` with place, size and credits, later the layers below. `tools/loki-geo` makes them on the command line; a game puts one into its assets and asks no server.
-3. [ ] **Roads, water, buildings, woods** from OpenStreetMap, through the Overpass API or an extract, never from map pictures. In metres from the middle of the pack, so that no projection library is needed; buildings with their levels for `g3d.Builder` or `loki:csg`.
-4. [ ] **Land cover:** ESA WorldCover (10 m) as a few kinds (`Water`, `Forest`, `Scrub`, `Grass`, `Desert`, `Snow`, `Urban`, `Wetland`, `Rock`) that choose a set of `std:shiny` and what grows.
-5. [ ] **What lives there:** species by region from GBIF and iNaturalist. Plant families choose presets of `std:3d/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), and birds, frogs and insects the sounds.
-6. [ ] **Better data of single countries** (`AU` ELVIS, `US` 3DEP, `GB` LiDAR, `NZ` LINZ, `JP` GSI) only when a second country needs it: the sources above cover the Earth, and each more has to be looked after.
+1. [ ] **Fly over real ground:** a fifth world "Real" in `apps/noise_fly`. One unit is 10 m, a region of 40 x 40 km, a coarse mesh of all of it far away, colours by the real height and latitude, a choice of places, a gentle turn at the edge, true heights with a slider. The hook is `terrain_height(x, z, cfg)` and the copy of it in `build_chunk`; `TerrainConfig` is copied to the worker, so hand the region over once.
+2. [ ] **Roads, houses and water as meshes:** from the layers of a region for `g3d.Builder` or `loki:csg`. Roads that lie on the ground, bridges by their `level`, roofs.
+3. [ ] **From plants to models:** families choose presets of `std:3d/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:shiny`. Birds, frogs and insects by region for the sounds.
+4. [ ] **More builders in `apps/geofetch`:**
+   - `canopy`, how high the trees stand, from Meta and WRI (1 m). Its files have no tiles and no smaller versions, so find out first what a chunk costs.
+   - better heights of single countries (`AU` ELVIS, `US` 3DEP, `GB` LiDAR, `NZ` LINZ, `JP` GSI), when a second country needs it.
+   - others that are free and were tried: soil (SoilGrids), lights at night (NASA GIBS), airports with runways (OurAirports), earthquakes (USGS), articles about places (Wikipedia).
+5. [ ] Heights for buildings that have none on OpenStreetMap, which are most.
 
 Every source has its credit and its hosts, and a bundle asks for those hosts in `meta.toml`.
 
@@ -370,7 +372,7 @@ A thing of its own: it needs no map data, only [`std:rig`](#stdrig).
   - Approximate real animals from taxonomic traits (size, proportions, limb count, neck/tail/ear/horn/beak/wing/fin flags, coat/plumage palette and markings via `std:shiny` or vertex gradients) using a small set of parametric biological body plans: **quadruped** (mammal), **biped / avian** (bird), **aquatic** (fish/marine), **sprawling** (reptile/amphibian), and **arthropod** (insect/spider).
   - Build smooth organic body segments (`torso`, `neck`, `head`, `limbs`, `wings`, `tail`) with `csg.hull` (bridging joint spheres/capsules), `csg.frustum`, `csg.linear_extrude`, and `csg.sphere`, split into rigid per-bone `MeshData` parts so each limb animates independently (with LOD simplification for distant herds/flocks).
 - **Ecological spawning & wildlife behaviours:**
-  - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
+  - Seed spawn tables from the region's `species` and the habitat in `cover`, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
 ## Forms
 

@@ -73,6 +73,38 @@ float under = g.at(player.x, player.z);
 
 These wait for the network the first time. In a program with a window, call `land.ready(places)` each frame until it is true, as `apps/atlas` does.
 
+## A Piece of the World for a Game
+
+A game should not ask servers while it runs. [`apps/geofetch`](../../apps/geofetch/geofetch.loki) fetches a region once, with roads, houses, woods and water, into files that you put into `assets`:
+
+```
+loki apps/geofetch                                                        a map to choose on
+loki apps/geofetch -- 47.42,10.98 --size 20 --name Zugspitze --out mygame/assets/zugspitze
+loki apps/geofetch -- Garmisch --full --out mygame/assets/garmisch        with trees, plants, rock and a picture
+loki apps/geofetch -- info mygame/assets/garmisch                         what is in it, and whom to credit
+loki apps/geofetch -- picture mygame/assets/garmisch map.png              a map of it
+```
+
+A chunk is a tenth of a degree, up to 11 km, takes about 20 seconds and 0.6 to 4 MB, most of it for a big city or the picture. If a server was busy, the same command again fetches only what is missing. `--only roads,buildings` makes these layers again, and `--layer rock=none` leaves one out.
+
+[`std:region`](../API/media/regions.md) reads them, in metres from the middle of the region:
+
+```c
+region.Region here = try region.open("zugspitze");
+float under = here.height(player.x, player.z);
+for (region.Chunk c : here.around(player.x, player.z, 3000)) {
+    region.Things houses = try c.things("buildings");
+    for (int i : 0..houses.count) {
+        float tall = houses.number(i, "height");                            // not known for most
+        build_house(here.line(c, houses, i, 0), is_nan(tall) ? 7.0 : tall);
+    }
+    region.Grid ground = region.painted(try c.things("cover"), 256, 256);   // what the ground is, as fine as you need
+}
+for (string s : here.credits()) print(s);                                   // has to be seen somewhere in the game
+```
+
+Trees of the right sort: look for a model by the `latin` name in the layer `species`, then by `genus`, then `family`, and otherwise take any that suits the kind of the ground, such as `needle forest`.
+
 ## Another Map
 
 `tiles.outdoors()` has hills and contour lines, and `tiles.from_space()` is what satellites saw. Any server with tiles of 256 pixels works:
