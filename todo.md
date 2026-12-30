@@ -125,6 +125,7 @@ For everything in the kit:
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
 - [ ] `switch` and `if` as expressions.
 - [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
+- [ ] Tuples / anonymous value structs (`(int, bool)` + destructuring), in the [notes](#tuples).
 - [ ] `==` on two `Any` values compares the values; now equal strings can differ and `0 == false` is true.
 - [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
 - [ ] Perhaps: extension methods, so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them.
@@ -379,4 +380,19 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 
 - text with several lines, tables of rows, a Markdown note between fields, and forms with pages
 - fields inside of a field that is a struct itself
+
+## Tuples
+
+Anonymous value structs (`(int, bool)` / `tuple<A, B, ...>`) with destructuring. Considered as a sidetrack during `.lasm` / Mini-Go work — useful eventually, but lower priority than tagged unions.
+
+- **Where they earn their keep:**
+  - Multiple return values + destructuring (`(int, bool) lookup(...)`, `int q, int r = divmod(a, b)`) without throwaway `DivResult` / `HitResult` structs.
+  - Zero-allocation composite map keys (`map[(i32, i32)]Tile` for grid games, reusing existing `<= 8`-byte inline POD struct packing).
+  - Cleaner generic combinators such as `iter.zip` returning `(A, B)`.
+- **Why they are heavier than they look in Loki:**
+  - Parser ambiguity with `(a, b) => expr` lambdas and `(expr)` grouping in `loki/parser.odin` and `loki/format.odin`.
+  - Cross-cutting touch points across `compiler.odin`, `infer.odin`, `reflect.odin`, `serial.odin`, `loki:vm`'s `vm_copy_value`, and `tools/loki-tp/` (Odin has multi-return procedures rather than first-class tuple values, so `loki-tp` must still emit generated structs under the hood).
+- **Recommended design if tackled:**
+  - **No new VM `Type_Kind` or opcodes** — lower `(A, B)` as compiler sugar to a canonical monomorphized value `struct` (`__tuple_2<A, B>` with `_0`, `_1`), inheriting inline POD layout automatically, paired with destructuring assignment (`(a, b) = ...`).
+  - Meanwhile, `T!` already covers `(T, error)` and generic value structs (`struct Pair<A, B> { A a; B b; }`) cover most ad-hoc cases; `examples/lang/minigo/compile.loki` lowers Go multi-returns directly to generated `.lasm` value structs (`__tup_*`).
 

@@ -182,6 +182,13 @@ class Module {
         decls.push(s);
     }
 
+    void add_interface(string name, string[] members) {
+        string s = "interface " + name + " {\n";
+        for (string m : members) s += "    " + m + "\n";
+        s += "}";
+        decls.push(s);
+    }
+
     void add_global(string ty, string name, bool is_const = false) {
         decls.push((is_const ? "global const " : "global ") + ty + " " + name);
     }

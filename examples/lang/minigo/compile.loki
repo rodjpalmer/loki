@@ -2,15 +2,22 @@
 // Built on loki:tokens -> std:lasm -> loki:vm.
 //
 // Supported subset:
-//   package main, import "fmt", type T struct { ... }, global var,
-//   func name(params) ret, value-receiver methods func (v T) name(...) ret,
-//   types: int, float64, bool, string, []T, map[K]V, user structs,
-//   statements: :=, var, = / += / -= / *= / /= / ++ / -- (locals, globals,
-//   slice/map indices, struct fields), if/else, for (infinite / cond / 3-clause),
-//   break, continue, return, fmt.Println / println, delete(m, k),
-//   expressions: full precedence, short-circuit && / ||, unary - / !,
-//   struct/slice/map literals, indexing, slicing, field access, method calls,
-//   builtins: len, append, make, int, float64, fmt.Sprintf, sqrt.
+//   package main, import "fmt", type T struct { ... }, type I interface { ... },
+//   global var / const (+ iota), func name(params) ret | (r1, r2),
+//   value-receiver methods func (v T) name(...) ret, closures func(...) ...,
+//   types: int, int8/16/32/64, uint/uint8/16/32/64, byte, rune, float32/64,
+//          bool, string, []T, [N]T, map[K]V, chan T, func(...) ..., structs, interfaces,
+//   statements: :=, var, const, parallel & discard (_) assignment,
+//               = / += / -= / *= / /= / ++ / -- (locals, globals, slices, fixed arrays,
+//               maps, struct fields), if [init;] cond / else,
+//               for (infinite / cond / 3-clause / range over slice, array, string, map),
+//               switch [tag] { case ...: default: }, break, continue, return (multi),
+//               go worker(ch, args...), ch <- v, close(ch), fmt.Println / println, delete(m, k),
+//   expressions: full precedence, short-circuit && / ||, unary - / ! / <-ch,
+//                struct/slice/fixed-array/map literals, indexing, slicing, field access,
+//                method/interface/closure calls,
+//   builtins: len, append, make, int/float64/byte/uint8..uint64/int8..int32/rune/float32,
+//             fmt.Sprintf, sqrt.
 
 import "loki:tokens";
 import "loki:vm";
@@ -18,13 +25,13 @@ import "std:lasm";
 import "std:strings";
 
 const string[] KEYWORDS = [
-    "package", "import", "func", "type", "struct", "var",
-    "if", "else", "for", "break", "continue", "return",
-    "true", "false", "nil", "map",
+    "package", "import", "func", "type", "struct", "interface", "var", "const", "iota",
+    "if", "else", "for", "range", "switch", "case", "default", "break", "continue", "return",
+    "true", "false", "nil", "map", "go", "chan",
 ];
 
 const string[] SYMBOLS = [
-    ":=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "++", "--",
+    ":=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "++", "--", "<-",
     "{", "}", "(", ")", "[", "]", ",", ";", ":", ".", "+", "-", "*", "/", "%", "!", "=", "<", ">",
 ];
 
@@ -44,10 +51,16 @@ class StructDef {
     map[string]string field_types;
 }
 
+class IfaceDef {
+    string name;
+    map[string]FnSig methods;
+}
+
 class FnSig {
     string name;
     string owner;
     string[] param_types;
+    string[] ret_types;
     string ret;
 }
 
@@ -56,6 +69,9 @@ class GlobalDef {
     string ty;
     int init_at;
     int line;
+    bool is_const;
+    bool has_iota;
+    int iota_val;
 }
 
 class FnDecl {
@@ -63,26 +79,75 @@ class FnDecl {
     string owner;
     string[] param_names;
     string[] param_types;
+    string[] ret_types;
     string ret;
     int body_at;
     int line;
 }
 
+bool is_unsigned_type(string ty) {
+    return ty == "u8" || ty == "u16" || ty == "u32" || ty == "u64";
+}
+
+bool is_signed_int_type(string ty) {
+    return ty == "int" || ty == "i8" || ty == "i16" || ty == "i32" || ty == "i64";
+}
+
+bool is_int_type(string ty) {
+    return is_signed_int_type(ty) || is_unsigned_type(ty);
+}
+
+bool is_float_type(string ty) {
+    return ty == "float" || ty == "f32" || ty == "f64";
+}
+
+bool is_narrow_type(string ty) {
+    return ty == "i8" || ty == "i16" || ty == "i32" || ty == "u8" || ty == "u16" || ty == "u32" || ty == "f32";
+}
+
 bool is_val_type(string ty) {
-    return ty == "int" || ty == "float" || ty == "bool";
+    return is_int_type(ty) || is_float_type(ty) || ty == "bool";
 }
 
 bool is_slice_type(string ty) {
     return strings.ends_with(ty, "[]");
 }
 
+bool is_fixed_array_type(string ty) {
+    if (!strings.ends_with(ty, "]") || strings.ends_with(ty, "[]")) return false;
+    int idx = strings.find_last(ty, "[");
+    return idx > 0;
+}
+
 bool is_map_type(string ty) {
     return strings.starts_with(ty, "map[");
+}
+
+bool is_chan_type(string ty) {
+    return strings.starts_with(ty, "chan<") && strings.ends_with(ty, ">");
+}
+
+bool is_fn_type(string ty) {
+    return strings.starts_with(ty, "fn(");
+}
+
+string chan_elem(string ty) {
+    return ty[5:ty.len - 1];
 }
 
 string slice_elem(string ty) {
     int n = ty.len;
     return n >= 2 ? ty[0:n - 2] : ty;
+}
+
+string fixed_elem(string ty) {
+    int idx = strings.find_last(ty, "[");
+    return idx > 0 ? ty[0:idx] : ty;
+}
+
+string fixed_len(string ty) {
+    int idx = strings.find_last(ty, "[");
+    return idx > 0 ? ty[idx + 1:ty.len - 1] : "0";
 }
 
 string map_key_type(string ty) {
@@ -113,24 +178,67 @@ string map_val_type(string ty) {
     return "int";
 }
 
-string map_key_slice_type(string ty) {
-    return map_key_type(ty) + "[]";
+string sanitize_name(string ty) {
+    string out = "";
+    for (int i = 0; i < ty.len; i++) {
+        int b = ty[i];
+        bool ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+        out += ok ? ty[i:i + 1] : "_";
+    }
+    return out;
+}
+
+// Converts internal Mini-Go type spelling to .lasm type spelling.
+string lasm_type(string ty) {
+    if (is_chan_type(ty)) return "MessageQueue";
+    if (is_slice_type(ty)) return lasm_type(slice_elem(ty)) + "[]";
+    if (is_fixed_array_type(ty)) return lasm_type(fixed_elem(ty)) + "[" + fixed_len(ty) + "]";
+    if (is_map_type(ty)) return "map[" + lasm_type(map_key_type(ty)) + "]" + lasm_type(map_val_type(ty));
+    return ty;
+}
+
+string fn_ret_type(string fty) {
+    int idx = strings.find_from(fty, " -> ", 0);
+    if (idx < 0) return "void";
+    return fty[idx + 4:fty.len];
+}
+
+string[] fn_param_types_of(string fty) {
+    int lp = strings.find_from(fty, "(", 0);
+    int rp = strings.find_last(fty, ")");
+    if (lp < 0 || rp <= lp + 1) return [];
+    string inner = fty[lp + 1:rp];
+    string[] parts = strings.split(inner, ",");
+    string[] out = [];
+    for (string p : parts) {
+        string t = strings.trim(p);
+        if (t != "") out.push(t);
+    }
+    return out;
 }
 
 class Compiler {
     tokens.Reader r;
     lasm.Module mod;
     map[string]StructDef structs;
+    map[string]IfaceDef ifaces;
     map[string]FnSig funcs;
     map[string]string globals;
+    map[string]bool const_globals;
     GlobalDef[] global_inits;
     FnDecl[] fn_decls;
     bool has_sqrt;
+    int lam_id;
+    int go_id;
+    int iota_val;
+    bool in_const_eval;
 
     // Active function context
     lasm.Fn cur;
     string cur_ret;
+    string[] cur_ret_types;
     map[string]string locals;
+    map[string]int captures_map;
     string[] break_labels;
     string[] cont_labels;
 
@@ -144,14 +252,6 @@ class Compiler {
         }
     }
 
-    void expect_sep() {
-        tokens.Token t = r.peek();
-        if (t.kind == .Newline || t.text == ";" || t.text == "}" || t.kind == .End) {
-            skip_sep();
-            return;
-        }
-    }
-
     string! fail_at(tokens.Token t, string msg) {
         return error(.Invalid, format("{}:{}: {}", t.line, t.column, msg));
     }
@@ -162,18 +262,72 @@ class Compiler {
         mod.add_extern("sqrt", ["float"], "float");
     }
 
+    // Registers (once) a canonical value struct for multi-return / go-state packing.
+    string tuple_struct(string[] tys) {
+        string name = "__tup";
+        for (string t : tys) name += "_" + sanitize_name(lasm_type(t));
+        if (structs.has(name)) return name;
+        StructDef sd = StructDef{ .name = name, .field_names = [], .field_types = {} };
+        string[] lf = [];
+        for (int i = 0; i < tys.len; i++) {
+            string fnm = "_" + string(i);
+            sd.field_names.push(fnm);
+            sd.field_types[fnm] = tys[i];
+            lf.push(lasm_type(tys[i]) + " " + fnm);
+        }
+        structs[name] = sd;
+        mod.add_struct(name, lf);
+        return name;
+    }
+
+    void emit_narrow_if_needed(string ty) {
+        if (is_narrow_type(ty)) cur.op("narrow " + ty);
+    }
+
+    void emit_coerce(string have, string want) {
+        if (have == want) return;
+        if (is_float_type(want) && is_int_type(have)) {
+            cur.op(is_unsigned_type(have) ? "u2f 0" : "i2f 0");
+            emit_narrow_if_needed(want);
+        } else if (is_int_type(want) && is_float_type(have)) {
+            cur.op(is_unsigned_type(want) ? "f2u" : "f2i");
+            emit_narrow_if_needed(want);
+        } else if (want == "int" && have == "bool") {
+            cur.op("b2i");
+        } else if (is_narrow_type(want) && (is_int_type(have) || is_float_type(have))) {
+            emit_narrow_if_needed(want);
+        } else if (want == "u64" && is_signed_int_type(have)) {
+            cur.op("narrow u64");
+        } else if (want == "int" && is_unsigned_type(have)) {
+            cur.op("narrow i64");
+        }
+    }
+
     void emit_zero(string ty) {
-        if (ty == "int") cur.const_i(0);
-        else if (ty == "float") cur.const_f(0.0);
-        else if (ty == "bool") cur.const_b(false);
+        if (is_int_type(ty)) {
+            cur.const_i(0);
+            emit_narrow_if_needed(ty);
+        } else if (is_float_type(ty)) {
+            cur.const_f(0.0);
+            emit_narrow_if_needed(ty);
+        } else if (ty == "bool") cur.const_b(false);
         else if (ty == "string") cur.const_s("");
-        else if (is_map_type(ty)) cur.op("make_map " + ty + " 0");
-        else if (is_slice_type(ty)) cur.op("make_array " + ty + " 0");
-        else cur.op("zero " + ty);
+        else if (is_chan_type(ty) || is_fn_type(ty)) cur.push_nil();
+        else if (is_map_type(ty)) cur.op("make_map " + lasm_type(ty) + " 0");
+        else if (is_slice_type(ty)) cur.op("make_array " + lasm_type(ty) + " 0");
+        else cur.op("zero " + lasm_type(ty));
+    }
+
+    string var_type(string name) {
+        if (locals.has(name)) return locals[name];
+        if (globals.has(name)) return globals[name];
+        return "";
     }
 
     void emit_load_var(string name) {
-        if (locals.has(name)) {
+        if (captures_map.has(name)) {
+            cur.op("load_capture " + string(captures_map[name]));
+        } else if (locals.has(name)) {
             string ty = locals[name];
             cur.load(name, is_val_type(ty));
         } else {
@@ -194,6 +348,12 @@ class Compiler {
         tokens.Token t = r.peek();
         if (t.text == "[") {
             r.next();
+            if (r.peek().kind == .Int) {
+                int len_n = r.next().whole;
+                try r.expect("]");
+                string elem = try parse_type();
+                return elem + "[" + string(len_n) + "]";
+            }
             try r.expect("]");
             string elem = try parse_type();
             return elem + "[]";
@@ -206,13 +366,64 @@ class Compiler {
             string vt = try parse_type();
             return "map[" + kt + "]" + vt;
         }
+        if (t.text == "chan") {
+            r.next();
+            string elem = try parse_type();
+            return "chan<" + elem + ">";
+        }
+        if (t.text == "func") {
+            r.next();
+            try r.expect("(");
+            skip_nl();
+            string[] pts = [];
+            while (!r.sees(")") && !r.done()) {
+                string pt = try parse_type();
+                pts.push(lasm_type(pt));
+                skip_nl();
+                if (!r.accept(",")) break;
+                skip_nl();
+            }
+            try r.expect(")");
+            string rt = "void";
+            if (!r.sees(",") && !r.sees(")") && !r.sees("{") && !r.sees(";") && r.peek().kind != .Newline && r.peek().kind != .End) {
+                rt = lasm_type(try parse_type());
+            }
+            string pstr = "";
+            for (int i, string p : pts) {
+                if (i > 0) pstr += ", ";
+                pstr += p;
+            }
+            return "fn(" + pstr + ") -> " + rt;
+        }
         if (t.kind != .Word) return fail_at(t, "expected type name, not '" + t.text + "'");
         r.next();
-        if (t.text == "int") return "int";
+        if (t.text == "int" || t.text == "int64") return "int";
+        if (t.text == "int8") return "i8";
+        if (t.text == "int16") return "i16";
+        if (t.text == "int32" || t.text == "rune") return "i32";
+        if (t.text == "byte" || t.text == "uint8") return "u8";
+        if (t.text == "uint16") return "u16";
+        if (t.text == "uint32") return "u32";
+        if (t.text == "uint" || t.text == "uint64") return "u64";
         if (t.text == "float64") return "float";
+        if (t.text == "float32") return "f32";
         if (t.text == "bool") return "bool";
         if (t.text == "string") return "string";
         return t.text;
+    }
+
+    bool looks_like_type_start() {
+        tokens.Token t = r.peek();
+        if (t.text == "[" || t.text == "map" || t.text == "chan" || t.text == "func") return true;
+        if (t.kind == .Word) {
+            string s = t.text;
+            if (s == "int" || s == "int8" || s == "int16" || s == "int32" || s == "int64" ||
+                s == "uint" || s == "uint8" || s == "uint16" || s == "uint32" || s == "uint64" ||
+                s == "byte" || s == "rune" || s == "float32" || s == "float64" ||
+                s == "bool" || s == "string") return true;
+            if (structs.has(s) || ifaces.has(s)) return true;
+        }
+        return false;
     }
 
     void skip_balanced(string open, string close) {
@@ -228,6 +439,27 @@ class Compiler {
             }
             r.next();
         }
+    }
+
+    int skip_expr_end() {
+        int pdepth = 0;
+        int bdepth = 0;
+        while (!r.done()) {
+            tokens.Token pk = r.peek();
+            if (pk.text == "(" || pk.text == "[") pdepth += 1;
+            else if (pk.text == ")" || pk.text == "]") {
+                if (pdepth == 0) break;
+                pdepth -= 1;
+            } else if (pk.text == "{") bdepth += 1;
+            else if (pk.text == "}") {
+                if (bdepth == 0) break;
+                bdepth -= 1;
+            } else if (pdepth == 0 && bdepth == 0 && (pk.kind == .Newline || pk.text == ";")) {
+                break;
+            }
+            r.next();
+        }
+        return r.at;
     }
 
     // --- Pass 1: parse top-level declarations ---
@@ -258,56 +490,148 @@ class Compiler {
             tokens.Token tok = r.peek();
             if (r.accept("type")) {
                 string sname = (try r.word()).text;
-                try r.expect("struct");
-                skip_nl();
-                try r.expect("{");
-                skip_sep();
-                StructDef sd = StructDef{ .name = sname, .field_names = [], .field_types = {} };
-                string[] lasm_fields = [];
-                while (!r.sees("}") && !r.done()) {
-                    string[] fnames = [];
-                    fnames.push((try r.word()).text);
-                    while (r.accept(",")) fnames.push((try r.word()).text);
-                    string ft = try parse_type();
-                    for (string fnm : fnames) {
-                        sd.field_names.push(fnm);
-                        sd.field_types[fnm] = ft;
-                        lasm_fields.push(ft + " " + fnm);
-                    }
+                if (r.accept("struct")) {
+                    skip_nl();
+                    try r.expect("{");
                     skip_sep();
+                    StructDef sd = StructDef{ .name = sname, .field_names = [], .field_types = {} };
+                    string[] lasm_fields = [];
+                    while (!r.sees("}") && !r.done()) {
+                        string[] fnames = [];
+                        fnames.push((try r.word()).text);
+                        while (r.accept(",")) fnames.push((try r.word()).text);
+                        string ft = try parse_type();
+                        for (string fnm : fnames) {
+                            sd.field_names.push(fnm);
+                            sd.field_types[fnm] = ft;
+                            lasm_fields.push(lasm_type(ft) + " " + fnm);
+                        }
+                        skip_sep();
+                    }
+                    try r.expect("}");
+                    structs[sname] = sd;
+                    mod.add_struct(sname, lasm_fields);
+                } else if (r.accept("interface")) {
+                    skip_nl();
+                    try r.expect("{");
+                    skip_sep();
+                    IfaceDef id = IfaceDef{ .name = sname, .methods = {} };
+                    string[] members = [];
+                    while (!r.sees("}") && !r.done()) {
+                        string mname = (try r.word()).text;
+                        try r.expect("(");
+                        skip_nl();
+                        string[] ptypes = [];
+                        while (!r.sees(")") && !r.done()) {
+                            // Supports both `Method(x int)` and `Method(int)`
+                            if (r.peek().kind == .Word && r.peek(1).text != "," && r.peek(1).text != ")") {
+                                string[] grp = [];
+                                grp.push((try r.word()).text);
+                                while (r.accept(",")) {
+                                    if (r.peek().kind == .Word && r.peek(1).text != "," && r.peek(1).text != ")") {
+                                        grp.push((try r.word()).text);
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                string pt = try parse_type();
+                                for (string _ : grp) ptypes.push(pt);
+                            } else {
+                                ptypes.push(try parse_type());
+                            }
+                            skip_nl();
+                            if (!r.accept(",")) break;
+                            skip_nl();
+                        }
+                        try r.expect(")");
+                        string[] rtypes = [];
+                        string ret = "void";
+                        if (r.accept("(")) {
+                            skip_nl();
+                            while (!r.sees(")") && !r.done()) {
+                                rtypes.push(try parse_type());
+                                skip_nl();
+                                if (!r.accept(",")) break;
+                                skip_nl();
+                            }
+                            try r.expect(")");
+                            if (rtypes.len == 1) ret = rtypes[0];
+                            else if (rtypes.len > 1) ret = tuple_struct(rtypes);
+                        } else if (r.peek().kind != .Newline && r.peek().text != ";" && r.peek().text != "}") {
+                            ret = try parse_type();
+                            rtypes.push(ret);
+                        }
+                        id.methods[mname] = FnSig{ .name = mname, .owner = sname, .param_types = ptypes, .ret_types = rtypes, .ret = ret };
+                        string ps = "";
+                        for (int i, string pt : ptypes) {
+                            if (i > 0) ps += ", ";
+                            ps += lasm_type(pt);
+                        }
+                        members.push(lasm_type(ret) + " " + mname + "(" + ps + ")");
+                        skip_sep();
+                    }
+                    try r.expect("}");
+                    ifaces[sname] = id;
+                    mod.add_interface(sname, members);
+                } else {
+                    try r.fail("expected 'struct' or 'interface' after type name");
                 }
-                try r.expect("}");
-                structs[sname] = sd;
-                mod.add_struct(sname, lasm_fields);
+            } else if (r.accept("const")) {
+                skip_nl();
+                if (r.accept("(")) {
+                    skip_sep();
+                    int iota_i = 0;
+                    int last_init = -1;
+                    string last_ty = "";
+                    while (!r.sees(")") && !r.done()) {
+                        tokens.Token ct = r.peek();
+                        string cname = (try r.word()).text;
+                        string cty = last_ty;
+                        int init_at = last_init;
+                        if (!r.sees("=") && r.peek().kind != .Newline && r.peek().text != ";" && r.peek().text != ")") {
+                            cty = try parse_type();
+                        }
+                        if (r.accept("=")) {
+                            init_at = r.at;
+                            skip_expr_end();
+                            last_init = init_at;
+                            last_ty = cty;
+                        }
+                        if (init_at < 0) try fail_at(ct, "const '" + cname + "' needs an initializer");
+                        if (cty == "") cty = "int";
+                        globals[cname] = cty;
+                        const_globals[cname] = true;
+                        mod.add_global(lasm_type(cty), cname, true);
+                        global_inits.push(GlobalDef{ .name = cname, .ty = cty, .init_at = init_at, .line = ct.line, .is_const = true, .has_iota = true, .iota_val = iota_i });
+                        iota_i += 1;
+                        skip_sep();
+                    }
+                    try r.expect(")");
+                } else {
+                    string cname = (try r.word()).text;
+                    string cty = "";
+                    if (!r.sees("=")) cty = try parse_type();
+                    try r.expect("=");
+                    int init_at = r.at;
+                    skip_expr_end();
+                    if (cty == "") cty = "int";
+                    globals[cname] = cty;
+                    const_globals[cname] = true;
+                    mod.add_global(lasm_type(cty), cname, true);
+                    global_inits.push(GlobalDef{ .name = cname, .ty = cty, .init_at = init_at, .line = tok.line, .is_const = true, .has_iota = true, .iota_val = 0 });
+                }
             } else if (r.accept("var")) {
                 string gname = (try r.word()).text;
                 string gty = "";
                 int init_at = -1;
-                if (!r.sees("=")) {
-                    gty = try parse_type();
-                }
+                if (!r.sees("=")) gty = try parse_type();
                 if (r.accept("=")) {
                     init_at = r.at;
-                    // Skip initializer expression to end of statement
-                    int pdepth = 0;
-                    int bdepth = 0;
-                    while (!r.done()) {
-                        tokens.Token pk = r.peek();
-                        if (pk.text == "(" || pk.text == "[") pdepth += 1;
-                        else if (pk.text == ")" || pk.text == "]") pdepth -= 1;
-                        else if (pk.text == "{") bdepth += 1;
-                        else if (pk.text == "}") {
-                            if (bdepth == 0) break;
-                            bdepth -= 1;
-                        } else if (pdepth == 0 && bdepth == 0 && (pk.kind == .Newline || pk.text == ";")) {
-                            break;
-                        }
-                        r.next();
-                    }
+                    skip_expr_end();
                 }
                 if (gty == "") gty = "int";
                 globals[gname] = gty;
-                mod.add_global(gty, gname);
+                mod.add_global(lasm_type(gty), gname);
                 if (init_at >= 0) {
                     global_inits.push(GlobalDef{ .name = gname, .ty = gty, .init_at = init_at, .line = tok.line });
                 }
@@ -317,7 +641,6 @@ class Compiler {
                 string[] pnames = [];
                 string[] ptypes = [];
 
-                // Method receiver: func (v Vec2) Name(...)
                 if (r.accept("(")) {
                     rname = (try r.word()).text;
                     owner = try parse_type();
@@ -331,10 +654,7 @@ class Compiler {
                 while (!r.sees(")") && !r.done()) {
                     string[] grp = [];
                     grp.push((try r.word()).text);
-                    while (r.accept(",")) {
-                        // Look ahead to handle Go's grouped params (a, b int) vs (a int, b float64)
-                        grp.push((try r.word()).text);
-                    }
+                    while (r.accept(",")) grp.push((try r.word()).text);
                     string pt = try parse_type();
                     for (string pn : grp) {
                         pnames.push(pn);
@@ -345,9 +665,23 @@ class Compiler {
                     skip_nl();
                 }
                 try r.expect(")");
+
+                string[] rtypes = [];
                 string ret = "void";
-                if (!r.sees("{") && r.peek().kind != .Newline) {
+                if (r.accept("(")) {
+                    skip_nl();
+                    while (!r.sees(")") && !r.done()) {
+                        rtypes.push(try parse_type());
+                        skip_nl();
+                        if (!r.accept(",")) break;
+                        skip_nl();
+                    }
+                    try r.expect(")");
+                    if (rtypes.len == 1) ret = rtypes[0];
+                    else if (rtypes.len > 1) ret = tuple_struct(rtypes);
+                } else if (!r.sees("{") && r.peek().kind != .Newline) {
                     ret = try parse_type();
+                    rtypes.push(ret);
                 }
                 skip_nl();
                 int body_at = r.at;
@@ -355,14 +689,14 @@ class Compiler {
                 skip_balanced("{", "}");
 
                 string qname = owner != "" ? (owner + "." + fname) : fname;
-                funcs[qname] = FnSig{ .name = qname, .owner = owner, .param_types = ptypes, .ret = ret };
+                funcs[qname] = FnSig{ .name = qname, .owner = owner, .param_types = ptypes, .ret_types = rtypes, .ret = ret };
                 fn_decls.push(FnDecl{
                     .name = fname, .owner = owner,
                     .param_names = pnames, .param_types = ptypes,
-                    .ret = ret, .body_at = body_at, .line = tok.line,
+                    .ret_types = rtypes, .ret = ret, .body_at = body_at, .line = tok.line,
                 });
             } else {
-                try r.fail("expected package, import, type, var, or func");
+                try r.fail("expected package, import, type, const, var, or func");
             }
             skip_sep();
         }
@@ -373,7 +707,9 @@ class Compiler {
         if (global_inits.len > 0) {
             cur = mod.func("__init", [], "void");
             cur_ret = "void";
+            cur_ret_types = [];
             locals = {};
+            captures_map = {};
             break_labels = [];
             cont_labels = [];
             for (GlobalDef gd : global_inits) {
@@ -382,8 +718,11 @@ class Compiler {
                 cur.op("init_check " + gd.name + " @" + skip_lbl);
                 int saved = r.at;
                 r.at = gd.init_at;
+                in_const_eval = gd.has_iota;
+                iota_val = gd.iota_val;
                 string ety = try compile_expr();
-                if (gd.ty == "float" && ety == "int") cur.op("i2f 0");
+                in_const_eval = false;
+                emit_coerce(ety, gd.ty);
                 cur.op("store_global " + gd.name);
                 cur.mark(skip_lbl);
                 r.at = saved;
@@ -394,21 +733,22 @@ class Compiler {
         for (FnDecl fd : fn_decls) {
             string[] lasm_params = [];
             locals = {};
+            captures_map = {};
             for (int i = 0; i < fd.param_names.len; i++) {
-                lasm_params.push(fd.param_types[i] + " " + fd.param_names[i]);
+                lasm_params.push(lasm_type(fd.param_types[i]) + " " + fd.param_names[i]);
                 locals[fd.param_names[i]] = fd.param_types[i];
             }
             cur = fd.owner != ""
-                ? mod.method(fd.owner, fd.name, lasm_params, fd.ret)
-                : mod.func(fd.name, lasm_params, fd.ret);
+                ? mod.method(fd.owner, fd.name, lasm_params, lasm_type(fd.ret))
+                : mod.func(fd.name, lasm_params, lasm_type(fd.ret));
             cur_ret = fd.ret;
+            cur_ret_types = fd.ret_types;
             break_labels = [];
             cont_labels = [];
 
             r.at = fd.body_at;
             try compile_block();
 
-            // Safety return at end of function body
             if (cur.ret == "void") cur.ret_void();
             else cur.op("missing_ret");
         }
@@ -425,9 +765,216 @@ class Compiler {
         try r.expect("}");
     }
 
+    void assign_target(string name, string ty, bool is_decl) {
+        if (name == "_") {
+            cur.op("pop");
+            return;
+        }
+        if (is_decl || !locals.has(name) && !globals.has(name)) {
+            locals[name] = ty;
+            cur.local_var(name, lasm_type(ty));
+        }
+        emit_store_var(name);
+    }
+
+    // Detects a bare `m[k]` map index expression (used for `v, ok := m[k]`).
+    string[] peek_map_index_rhs() {
+        int save = r.at;
+        tokens.Token t = r.peek();
+        if (t.kind != .Word || r.peek(1).text != "[") return [];
+        string cname = t.text;
+        string cty = var_type(cname);
+        if (!is_map_type(cty)) return [];
+        r.next();
+        r.next();
+        int idx_at = r.at;
+        int depth = 1;
+        while (!r.done() && depth > 0) {
+            if (r.sees("[")) depth += 1;
+            else if (r.sees("]")) depth -= 1;
+            if (depth > 0) r.next();
+        }
+        if (!r.sees("]")) { r.at = save; return []; }
+        r.next();
+        tokens.Token after = r.peek();
+        bool is_end = after.kind == .Newline || after.text == ";" || after.text == "}" || after.kind == .End;
+        r.at = save;
+        if (!is_end) return [];
+        return [cname, cty, string(idx_at)];
+    }
+
+    void! compile_multi_assign(string[] lhs, bool is_decl, tokens.Token tok) {
+        // Case 1: comma-ok map lookup: v, ok := m[k]
+        string[] minfo = peek_map_index_rhs();
+        if (lhs.len == 2 && minfo.len == 3) {
+            string mname = minfo[0];
+            string mty = minfo[1];
+            string vty = map_val_type(mty);
+            string kty = map_key_type(mty);
+            string mtmp = cur.temp("_mm", lasm_type(mty));
+            emit_load_var(mname);
+            cur.store(mtmp, false);
+
+            r.next();
+            r.next();
+            string ke = try compile_expr();
+            emit_coerce(ke, kty);
+            try r.expect("]");
+            string ktmp = cur.temp("_mk", lasm_type(kty));
+            cur.store(ktmp, is_val_type(kty));
+
+            if (lhs[0] != "_") {
+                cur.load(mtmp, false);
+                cur.load(ktmp, is_val_type(kty));
+                cur.op("map_get");
+                assign_target(lhs[0], vty, is_decl);
+            }
+            if (lhs[1] != "_") {
+                cur.load(mtmp, false);
+                cur.load(ktmp, is_val_type(kty));
+                cur.op("map_has");
+                assign_target(lhs[1], "bool", is_decl);
+            }
+            return;
+        }
+
+        // Evaluate all RHS expressions left-to-right into temporaries
+        string[] rhs_tmps = [];
+        string[] rhs_tys = [];
+        while (true) {
+            string ety = try compile_expr();
+            string tmp = cur.temp("_ma", lasm_type(ety));
+            cur.store(tmp, is_val_type(ety));
+            rhs_tmps.push(tmp);
+            rhs_tys.push(ety);
+            if (!r.accept(",")) break;
+        }
+
+        // Case 2: single RHS returning a tuple struct (multi-return call)
+        if (rhs_tys.len == 1 && lhs.len > 1 && structs.has(rhs_tys[0])) {
+            StructDef sd = structs[rhs_tys[0]];
+            if (sd.field_names.len != lhs.len) {
+                try fail_at(tok, format("assignment mismatch: {} targets for {} return values", lhs.len, sd.field_names.len));
+            }
+            for (int i = 0; i < lhs.len; i++) {
+                if (lhs[i] == "_") continue;
+                string fnm = sd.field_names[i];
+                string fty = sd.field_types[fnm];
+                cur.load(rhs_tmps[0], false);
+                cur.op("field " + sd.name + "." + fnm);
+                assign_target(lhs[i], fty, is_decl);
+            }
+            return;
+        }
+
+        // Case 3: parallel assignment a, b = b, a
+        if (rhs_tys.len != lhs.len) {
+            try fail_at(tok, format("assignment mismatch: {} targets for {} values", lhs.len, rhs_tys.len));
+        }
+        for (int i = 0; i < lhs.len; i++) {
+            if (lhs[i] == "_") continue;
+            cur.load(rhs_tmps[i], is_val_type(rhs_tys[i]));
+            if (!is_decl && (locals.has(lhs[i]) || globals.has(lhs[i]))) {
+                emit_coerce(rhs_tys[i], var_type(lhs[i]));
+            }
+            assign_target(lhs[i], rhs_tys[i], is_decl);
+        }
+    }
+
+    void! compile_go_stmt(tokens.Token tok) {
+        // Supports `go worker(ch, a1, ...)` where ch is a chan<T> variable
+        if (r.peek().kind != .Word || r.peek(1).text != "(") {
+            try fail_at(tok, "go expects a function call worker(ch, ...)");
+        }
+        string wname = r.next().text;
+        if (!funcs.has(wname)) try fail_at(tok, "unknown function '" + wname + "'");
+        FnSig wsig = funcs[wname];
+        try r.expect("(");
+        skip_nl();
+        if (r.sees(")")) try fail_at(tok, "go worker call expects a channel as first argument");
+        if (r.peek().kind != .Word) try fail_at(tok, "first argument to go worker must be a channel variable");
+        string ch_name = r.next().text;
+        string ch_ty = var_type(ch_name);
+        if (!is_chan_type(ch_ty)) try fail_at(tok, "'" + ch_name + "' is not a chan");
+
+        // Evaluate extra arguments into temps
+        string[] arg_tmps = [];
+        string[] arg_tys = [];
+        while (r.accept(",")) {
+            skip_nl();
+            string ety = try compile_expr();
+            int pi = 1 + arg_tys.len;
+            if (pi < wsig.param_types.len) {
+                emit_coerce(ety, wsig.param_types[pi]);
+                ety = wsig.param_types[pi];
+            }
+            string atmp = cur.temp("_ga", lasm_type(ety));
+            cur.store(atmp, is_val_type(ety));
+            arg_tmps.push(atmp);
+            arg_tys.push(ety);
+            skip_nl();
+        }
+        try r.expect(")");
+
+        // Synthesize wrapper fn __go_N(MessageQueue _q, <state_ty> _st) -> void
+        string state_ty = "int";
+        string pack_name = "";
+        if (arg_tys.len == 1) state_ty = arg_tys[0];
+        else if (arg_tys.len > 1) {
+            pack_name = tuple_struct(arg_tys);
+            state_ty = pack_name;
+        }
+        string wrap_name = "__go_" + string(go_id);
+        go_id += 1;
+        lasm.Fn wf = mod.func(wrap_name, ["MessageQueue _q", lasm_type(state_ty) + " _st"], "void");
+        wf.line(tok.line);
+        wf.load("_q", false);
+        if (arg_tys.len == 1) {
+            wf.load("_st", is_val_type(state_ty));
+        } else if (arg_tys.len > 1) {
+            for (int i = 0; i < arg_tys.len; i++) {
+                wf.load("_st", false);
+                wf.op("field " + pack_name + "._" + string(i));
+            }
+        }
+        wf.call(wname, 1 + arg_tys.len);
+        if (wsig.ret != "void") wf.op("pop");
+        wf.ret_void();
+
+        // Emit spawn in caller
+        cur.op("const fn " + wrap_name);
+        if (arg_tys.len == 0) {
+            cur.const_i(0);
+        } else if (arg_tys.len == 1) {
+            cur.load(arg_tmps[0], is_val_type(arg_tys[0]));
+        } else {
+            for (int i = 0; i < arg_tys.len; i++) {
+                cur.load(arg_tmps[i], is_val_type(arg_tys[i]));
+            }
+            cur.op("make_struct " + pack_name);
+        }
+        cur.op("spawn");
+        emit_store_var(ch_name);
+    }
+
     void! compile_simple_stmt(bool allow_decl) {
         tokens.Token t = r.peek();
         cur.line(t.line);
+
+        // local const x [T] = expr
+        if (r.accept("const")) {
+            string nm = (try r.word()).text;
+            string ty = "";
+            if (!r.sees("=")) ty = try parse_type();
+            try r.expect("=");
+            string ety = try compile_expr();
+            if (ty == "") ty = ety;
+            emit_coerce(ety, ty);
+            locals[nm] = ty;
+            cur.local_var(nm, lasm_type(ty));
+            cur.store(nm, is_val_type(ty));
+            return;
+        }
 
         // var name [type] [= expr]
         if (r.accept("var")) {
@@ -439,13 +986,13 @@ class Compiler {
             if (r.accept("=")) {
                 string ety = try compile_expr();
                 if (ty == "") ty = ety;
-                if (ty == "float" && ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, ty);
             } else {
                 if (ty == "") try fail_at(t, "var '" + nm + "' needs a type or initializer");
                 emit_zero(ty);
             }
             locals[nm] = ty;
-            cur.local_var(nm, ty);
+            cur.local_var(nm, lasm_type(ty));
             cur.store(nm, is_val_type(ty));
             return;
         }
@@ -460,6 +1007,16 @@ class Compiler {
             try r.expect(")");
             cur.op("map_remove");
             cur.op("pop");
+            return;
+        }
+
+        // close(ch)
+        if (t.text == "close" && r.peek(1).text == "(") {
+            r.next();
+            try r.expect("(");
+            try compile_expr();
+            try r.expect(")");
+            cur.op("queue_close");
             return;
         }
 
@@ -482,18 +1039,61 @@ class Compiler {
             return;
         }
 
-        // Check for short declaration: name := expr
+        // Multi-target short decl or parallel assignment: a, b := ... / a, b = ...
+        if (t.kind == .Word && r.peek(1).text == ",") {
+            int save = r.at;
+            string[] lhs = [];
+            while (r.peek().kind == .Word) {
+                lhs.push(r.next().text);
+                if (!r.accept(",")) break;
+            }
+            if (allow_decl && r.accept(":=")) {
+                try compile_multi_assign(lhs, true, t);
+                return;
+            }
+            if (r.accept("=")) {
+                try compile_multi_assign(lhs, false, t);
+                return;
+            }
+            r.at = save;
+        }
+
+        // Channel send: ch <- expr
+        if (t.kind == .Word && r.peek(1).text == "<-") {
+            string cname = r.next().text;
+            r.next();
+            string cty = var_type(cname);
+            if (!is_chan_type(cty)) try fail_at(t, "'" + cname + "' is not a chan");
+            emit_load_var(cname);
+            string ety = try compile_expr();
+            emit_coerce(ety, chan_elem(cty));
+            cur.op("queue_send");
+            cur.op("pop");
+            return;
+        }
+
+        // Single short declaration: name := expr
         if (allow_decl && t.kind == .Word && r.peek(1).text == ":=") {
             string nm = r.next().text;
             r.next();
             string ty = try compile_expr();
+            if (nm == "_") { cur.op("pop"); return; }
             locals[nm] = ty;
-            cur.local_var(nm, ty);
+            cur.local_var(nm, lasm_type(ty));
             cur.store(nm, is_val_type(ty));
             return;
         }
 
-        // Check for field assignment: v.X = expr / v.X += expr / v.X++
+        // Discard assignment: _ = expr
+        if (t.kind == .Word && t.text == "_" && r.peek(1).text == "=") {
+            r.next();
+            r.next();
+            string ty = try compile_expr();
+            if (ty != "void") cur.op("pop");
+            return;
+        }
+
+        // Field assignment: v.X = expr / v.X += expr / v.X++
         if (t.kind == .Word && r.peek(1).text == "." && r.peek(2).kind == .Word &&
             (r.peek(3).text == "=" || r.peek(3).text == "+=" || r.peek(3).text == "-=" ||
              r.peek(3).text == "*=" || r.peek(3).text == "/=" || r.peek(3).text == "++" || r.peek(3).text == "--")) {
@@ -501,7 +1101,7 @@ class Compiler {
             r.next();
             string fname = r.next().text;
             string op = r.next().text;
-            string vty = locals.has(vname) ? locals[vname] : globals[vname];
+            string vty = var_type(vname);
             if (!structs.has(vty)) try fail_at(t, "'" + vname + "' is not a struct");
             StructDef sd = structs[vty];
             if (!sd.field_types.has(fname)) try fail_at(t, "struct '" + vty + "' has no field '" + fname + "'");
@@ -511,12 +1111,13 @@ class Compiler {
             emit_load_var(vname);
             if (op == "=") {
                 string ety = try compile_expr();
-                if (fty == "float" && ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, fty);
             } else if (op == "++" || op == "--") {
                 emit_load_var(vname);
                 cur.op("field " + qf);
-                if (fty == "float") { cur.const_f(1.0); cur.op(op == "++" ? "add_f" : "sub_f"); }
+                if (is_float_type(fty)) { cur.const_f(1.0); cur.op(op == "++" ? "add_f" : "sub_f"); }
                 else { cur.const_i(1); cur.op(op == "++" ? "add_i" : "sub_i"); }
+                emit_narrow_if_needed(fty);
             } else {
                 emit_load_var(vname);
                 cur.op("field " + qf);
@@ -528,7 +1129,7 @@ class Compiler {
             return;
         }
 
-        // Check for index assignment: a[i] = expr / m[k] += expr
+        // Index assignment: a[i] = expr / m[k] += expr / fixed[i] = expr
         if (t.kind == .Word && r.peek(1).text == "[") {
             int save = r.at;
             string cname = r.next().text;
@@ -546,9 +1147,10 @@ class Compiler {
                 if (next_op == "=" || next_op == "+=" || next_op == "-=" || next_op == "*=" || next_op == "/=" || next_op == "++" || next_op == "--") {
                     r.next();
                     int after = r.at;
-                    string cty = locals.has(cname) ? locals[cname] : globals[cname];
+                    string cty = var_type(cname);
                     bool is_mp = is_map_type(cty);
-                    string ety_want = is_mp ? map_val_type(cty) : slice_elem(cty);
+                    bool is_fx = is_fixed_array_type(cty);
+                    string ety_want = is_mp ? map_val_type(cty) : (is_fx ? fixed_elem(cty) : slice_elem(cty));
 
                     emit_load_var(cname);
                     r.at = idx_start;
@@ -557,9 +1159,8 @@ class Compiler {
                     r.at = after;
                     if (next_op == "=") {
                         string rhs = try compile_expr();
-                        if (ety_want == "float" && rhs == "int") cur.op("i2f 0");
+                        emit_coerce(rhs, ety_want);
                     } else if (next_op == "++" || next_op == "--") {
-                        // Read existing value, bump by 1
                         int after2 = r.at;
                         emit_load_var(cname);
                         r.at = idx_start;
@@ -567,8 +1168,9 @@ class Compiler {
                         try r.expect("]");
                         r.at = after2;
                         cur.op(is_mp ? "map_get" : "index");
-                        if (ety_want == "float") { cur.const_f(1.0); cur.op(next_op == "++" ? "add_f" : "sub_f"); }
+                        if (is_float_type(ety_want)) { cur.const_f(1.0); cur.op(next_op == "++" ? "add_f" : "sub_f"); }
                         else { cur.const_i(1); cur.op(next_op == "++" ? "add_i" : "sub_i"); }
+                        emit_narrow_if_needed(ety_want);
                     } else {
                         int after_idx = r.at;
                         emit_load_var(cname);
@@ -580,7 +1182,13 @@ class Compiler {
                         string rhs = try compile_expr();
                         emit_arith_assign(next_op, ety_want, rhs);
                     }
-                    cur.op(is_mp ? "map_set" : "set_index");
+                    if (is_mp) cur.op("map_set");
+                    else if (is_fx) {
+                        cur.op("set_val_index");
+                        emit_store_var(cname);
+                    } else {
+                        cur.op("set_index");
+                    }
                     return;
                 }
             }
@@ -596,18 +1204,19 @@ class Compiler {
             if (!locals.has(vname) && !globals.has(vname)) {
                 try fail_at(t, "undefined variable '" + vname + "'");
             }
-            string vty = locals.has(vname) ? locals[vname] : globals[vname];
+            string vty = var_type(vname);
             if (op == "=") {
                 string rhs = try compile_expr();
-                if (vty == "float" && rhs == "int") cur.op("i2f 0");
+                emit_coerce(rhs, vty);
             } else if (op == "++" || op == "--") {
                 if (vty == "int" && locals.has(vname)) {
                     cur.op("inc_local_i " + vname + (op == "++" ? " 1" : " -1"));
                     return;
                 }
                 emit_load_var(vname);
-                if (vty == "float") { cur.const_f(1.0); cur.op(op == "++" ? "add_f" : "sub_f"); }
+                if (is_float_type(vty)) { cur.const_f(1.0); cur.op(op == "++" ? "add_f" : "sub_f"); }
                 else { cur.const_i(1); cur.op(op == "++" ? "add_i" : "sub_i"); }
+                emit_narrow_if_needed(vty);
             } else {
                 emit_load_var(vname);
                 string rhs = try compile_expr();
@@ -617,7 +1226,6 @@ class Compiler {
             return;
         }
 
-        // Expression statement
         string ety = try compile_expr();
         if (ety != "void") cur.op("pop");
     }
@@ -627,22 +1235,234 @@ class Compiler {
             cur.op("concat");
             return;
         }
-        bool is_flt = (lhs_ty == "float" || rhs_ty == "float");
+        bool is_flt = (is_float_type(lhs_ty) || is_float_type(rhs_ty));
         if (is_flt) {
-            if (lhs_ty == "int") cur.op("i2f 1");
-            if (rhs_ty == "int") cur.op("i2f 0");
+            if (is_int_type(lhs_ty)) cur.op(is_unsigned_type(lhs_ty) ? "u2f 1" : "i2f 1");
+            if (is_int_type(rhs_ty)) cur.op(is_unsigned_type(rhs_ty) ? "u2f 0" : "i2f 0");
         }
+        bool is_u = !is_flt && (is_unsigned_type(lhs_ty) || is_unsigned_type(rhs_ty));
         if (op == "+=") cur.op(is_flt ? "add_f" : "add_i");
         else if (op == "-=") cur.op(is_flt ? "sub_f" : "sub_i");
         else if (op == "*=") cur.op(is_flt ? "mul_f" : "mul_i");
-        else if (op == "/=") cur.op(is_flt ? "div_f" : "div_i");
+        else if (op == "/=") cur.op(is_flt ? "div_f" : (is_u ? "div_u" : "div_i"));
+        emit_narrow_if_needed(lhs_ty);
+    }
+
+    void emit_eq(string ty) {
+        if (ty == "string") cur.op("cmp_s ==");
+        else if (is_float_type(ty)) cur.op("eq_f");
+        else if (ty == "bool") cur.op("eq_b");
+        else if (structs.has(ty)) cur.op("eq_val");
+        else cur.op("eq_i");
+    }
+
+    void! compile_switch() {
+        skip_nl();
+        bool has_tag = !r.sees("{");
+        string tag_tmp = "";
+        string tag_ty = "bool";
+        if (has_tag) {
+            tag_ty = try compile_expr();
+            tag_tmp = cur.temp("_sw", lasm_type(tag_ty));
+            cur.store(tag_tmp, is_val_type(tag_ty));
+        }
+        skip_nl();
+        try r.expect("{");
+        skip_sep();
+
+        string end_lbl = cur.label("sw_end");
+        break_labels.push(end_lbl);
+        string next_case = "";
+        while (!r.sees("}") && !r.done()) {
+            if (next_case != "") {
+                cur.mark(next_case);
+                next_case = "";
+            }
+            if (r.accept("case")) {
+                string body_lbl = cur.label("sw_body");
+                next_case = cur.label("sw_next");
+                while (true) {
+                    if (has_tag) {
+                        cur.load(tag_tmp, is_val_type(tag_ty));
+                        string cty = try compile_expr();
+                        emit_coerce(cty, tag_ty);
+                        emit_eq(tag_ty);
+                    } else {
+                        try compile_expr();
+                    }
+                    cur.jmp_true(body_lbl);
+                    if (!r.accept(",")) break;
+                }
+                try r.expect(":");
+                cur.jmp(next_case);
+                cur.mark(body_lbl);
+                skip_sep();
+                while (!r.sees("case") && !r.sees("default") && !r.sees("}") && !r.done()) {
+                    try compile_stmt();
+                    skip_sep();
+                }
+                cur.jmp(end_lbl);
+            } else if (r.accept("default")) {
+                try r.expect(":");
+                skip_sep();
+                while (!r.sees("case") && !r.sees("default") && !r.sees("}") && !r.done()) {
+                    try compile_stmt();
+                    skip_sep();
+                }
+                cur.jmp(end_lbl);
+            } else {
+                try r.fail("expected 'case' or 'default' inside switch");
+            }
+        }
+        if (next_case != "") cur.mark(next_case);
+        try r.expect("}");
+        break_labels.pop();
+        cur.mark(end_lbl);
+    }
+
+    void! compile_for_range() {
+        string cond_lbl = cur.label("rng_cond");
+        string post_lbl = cur.label("rng_post");
+        string end_lbl = cur.label("rng_end");
+
+        string kname = "";
+        string vname = "";
+        bool is_decl = false;
+        if (!r.accept("range")) {
+            kname = (try r.word()).text;
+            if (r.accept(",")) vname = (try r.word()).text;
+            if (r.accept(":=")) is_decl = true;
+            else try r.expect("=");
+            try r.expect("range");
+        }
+
+        string cty = try compile_expr();
+        if (is_slice_type(cty) || is_fixed_array_type(cty)) {
+            string col_tmp = cur.temp("_rs", lasm_type(cty));
+            string len_tmp = cur.temp("_rn", "int");
+            string idx_tmp = cur.temp("_ri", "int");
+            string ety = is_slice_type(cty) ? slice_elem(cty) : fixed_elem(cty);
+            cur.store(col_tmp, false);
+            cur.load(col_tmp, false);
+            cur.op("len");
+            cur.store(len_tmp, true);
+            cur.const_i(0);
+            cur.store(idx_tmp, true);
+
+            cur.mark(cond_lbl);
+            cur.load(idx_tmp, true);
+            cur.load(len_tmp, true);
+            cur.op("lt_i");
+            cur.jmp_false(end_lbl);
+            if (kname != "" && kname != "_") {
+                cur.load(idx_tmp, true);
+                assign_target(kname, "int", is_decl);
+            }
+            if (vname != "" && vname != "_") {
+                cur.load(col_tmp, false);
+                cur.load(idx_tmp, true);
+                cur.op("index");
+                assign_target(vname, ety, is_decl);
+            }
+            break_labels.push(end_lbl);
+            cont_labels.push(post_lbl);
+            try compile_block();
+            break_labels.pop();
+            cont_labels.pop();
+            cur.mark(post_lbl);
+            cur.op("inc_local_i " + idx_tmp + " 1");
+            cur.jmp(cond_lbl);
+            cur.mark(end_lbl);
+        } else if (cty == "string") {
+            string stmp = cur.temp("_rstr", "string");
+            string cur_tmp = cur.temp("_rcur", "int");
+            cur.store(stmp, false);
+            cur.const_i(0);
+            cur.store(cur_tmp, true);
+
+            cur.mark(cond_lbl);
+            cur.load(stmp, false);
+            cur.op("str_next " + cur_tmp);
+            cur.jmp_false(end_lbl);
+            // stack: byte_index, rune
+            if (vname != "" && vname != "_") assign_target(vname, "i32", is_decl);
+            else cur.op("pop");
+            if (kname != "" && kname != "_") assign_target(kname, "int", is_decl);
+            else cur.op("pop");
+
+            break_labels.push(end_lbl);
+            cont_labels.push(post_lbl);
+            try compile_block();
+            break_labels.pop();
+            cont_labels.pop();
+            cur.mark(post_lbl);
+            cur.jmp(cond_lbl);
+            cur.mark(end_lbl);
+        } else if (is_map_type(cty)) {
+            string mtmp = cur.temp("_rmap", lasm_type(cty));
+            string cur_tmp = cur.temp("_rcur", "int");
+            string kty = map_key_type(cty);
+            string vty = map_val_type(cty);
+            cur.store(mtmp, false);
+            cur.const_i(0);
+            cur.store(cur_tmp, true);
+
+            cur.mark(cond_lbl);
+            cur.load(mtmp, false);
+            cur.op("map_next " + cur_tmp);
+            cur.jmp_false(end_lbl);
+            // stack: key, value
+            if (vname != "" && vname != "_") assign_target(vname, vty, is_decl);
+            else cur.op("pop");
+            if (kname != "" && kname != "_") assign_target(kname, kty, is_decl);
+            else cur.op("pop");
+
+            break_labels.push(end_lbl);
+            cont_labels.push(post_lbl);
+            try compile_block();
+            break_labels.pop();
+            cont_labels.pop();
+            cur.mark(post_lbl);
+            cur.jmp(cond_lbl);
+            cur.mark(end_lbl);
+        } else {
+            try r.fail("cannot range over type '" + cty + "'");
+        }
     }
 
     void! compile_stmt() {
         tokens.Token t = r.peek();
         cur.line(t.line);
 
+        if (r.accept("go")) {
+            try compile_go_stmt(t);
+            return;
+        }
+
+        if (r.accept("switch")) {
+            try compile_switch();
+            return;
+        }
+
         if (r.accept("if")) {
+            // Look ahead for `if init; cond {`
+            int save = r.at;
+            bool has_init = false;
+            int depth = 0;
+            while (!r.done()) {
+                tokens.Token pk = r.peek();
+                if (pk.text == "(" || pk.text == "[") depth += 1;
+                else if (pk.text == ")" || pk.text == "]") depth -= 1;
+                else if (pk.text == "{" && depth == 0) break;
+                else if (pk.text == ";" && depth == 0) { has_init = true; break; }
+                else if (pk.kind == .Newline && depth == 0) break;
+                r.next();
+            }
+            r.at = save;
+            if (has_init) {
+                try compile_simple_stmt(true);
+                try r.expect(";");
+            }
             try compile_expr();
             string else_lbl = cur.label("else");
             string end_lbl = cur.label("endif");
@@ -665,7 +1485,6 @@ class Compiler {
             string post_lbl = cur.label("for_post");
             string end_lbl = cur.label("for_end");
 
-            // Case 1: infinite loop  for { ... }
             if (r.sees("{")) {
                 cur.mark(cond_lbl);
                 break_labels.push(end_lbl);
@@ -678,20 +1497,27 @@ class Compiler {
                 return;
             }
 
-            // Look ahead to distinguish `for cond {` vs `for init; cond; post {`
+            // Detect `range` or 3-clause `;` before `{`
             int save = r.at;
             bool is_three = false;
+            bool is_range = false;
             int depth = 0;
             while (!r.done()) {
                 tokens.Token pk = r.peek();
                 if (pk.text == "(" || pk.text == "[") depth += 1;
                 else if (pk.text == ")" || pk.text == "]") depth -= 1;
                 else if (pk.text == "{" && depth == 0) break;
+                else if (pk.text == "range" && depth == 0) { is_range = true; break; }
                 else if (pk.text == ";" && depth == 0) { is_three = true; break; }
                 else if (pk.kind == .Newline && depth == 0) break;
                 r.next();
             }
             r.at = save;
+
+            if (is_range) {
+                try compile_for_range();
+                return;
+            }
 
             if (!is_three) {
                 cur.mark(cond_lbl);
@@ -707,7 +1533,6 @@ class Compiler {
                 return;
             }
 
-            // 3-clause for init; cond; post { ... }
             if (!r.sees(";")) try compile_simple_stmt(true);
             try r.expect(";");
             cur.mark(cond_lbl);
@@ -736,7 +1561,7 @@ class Compiler {
         }
 
         if (r.accept("break")) {
-            if (break_labels.len == 0) try fail_at(t, "break outside loop");
+            if (break_labels.len == 0) try fail_at(t, "break outside loop or switch");
             cur.jmp(break_labels[break_labels.len - 1]);
             return;
         }
@@ -752,9 +1577,17 @@ class Compiler {
             if (pk.kind == .Newline || pk.text == ";" || pk.text == "}" || pk.kind == .End) {
                 if (cur_ret == "void") cur.ret_void();
                 else { emit_zero(cur_ret); cur.ret_val(); }
+            } else if (cur_ret_types.len > 1) {
+                for (int i = 0; i < cur_ret_types.len; i++) {
+                    if (i > 0) try r.expect(",");
+                    string ety = try compile_expr();
+                    emit_coerce(ety, cur_ret_types[i]);
+                }
+                cur.op("make_struct " + cur_ret);
+                cur.ret_val();
             } else {
                 string ety = try compile_expr();
-                if (cur_ret == "float" && ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, cur_ret);
                 cur.ret_val();
             }
             return;
@@ -807,9 +1640,9 @@ class Compiler {
             string rt = try compile_add();
             if (lt == "string" && rt == "string") {
                 cur.op("cmp_s " + op);
-            } else if (lt == "float" || rt == "float") {
-                if (lt == "int") cur.op("i2f 1");
-                if (rt == "int") cur.op("i2f 0");
+            } else if (is_float_type(lt) || is_float_type(rt)) {
+                if (is_int_type(lt)) cur.op(is_unsigned_type(lt) ? "u2f 1" : "i2f 1");
+                if (is_int_type(rt)) cur.op(is_unsigned_type(rt) ? "u2f 0" : "i2f 0");
                 if (op == "==") cur.op("eq_f");
                 else if (op == "!=") cur.op("ne_f");
                 else if (op == "<") cur.op("lt_f");
@@ -822,6 +1655,13 @@ class Compiler {
                 cur.op("eq_val");
             } else if (structs.has(lt) && op == "!=") {
                 cur.op("ne_val");
+            } else if (is_unsigned_type(lt) || is_unsigned_type(rt)) {
+                if (op == "==") cur.op("eq_i");
+                else if (op == "!=") cur.op("ne_i");
+                else if (op == "<") cur.op("lt_u");
+                else if (op == "<=") cur.op("le_u");
+                else if (op == ">") cur.op("gt_u");
+                else if (op == ">=") cur.op("ge_u");
             } else {
                 if (op == "==") cur.op("eq_i");
                 else if (op == "!=") cur.op("ne_i");
@@ -843,14 +1683,16 @@ class Compiler {
             if (op == "+" && lt == "string" && rt == "string") {
                 cur.op("concat");
                 lt = "string";
-            } else if (lt == "float" || rt == "float") {
-                if (lt == "int") cur.op("i2f 1");
-                if (rt == "int") cur.op("i2f 0");
+            } else if (is_float_type(lt) || is_float_type(rt)) {
+                if (is_int_type(lt)) cur.op(is_unsigned_type(lt) ? "u2f 1" : "i2f 1");
+                if (is_int_type(rt)) cur.op(is_unsigned_type(rt) ? "u2f 0" : "i2f 0");
                 cur.op(op == "+" ? "add_f" : "sub_f");
-                lt = "float";
+                lt = (lt == "f32" && rt == "f32") ? "f32" : "float";
+                emit_narrow_if_needed(lt);
             } else {
                 cur.op(op == "+" ? "add_i" : "sub_i");
-                lt = "int";
+                if (lt == rt && is_narrow_type(lt)) emit_narrow_if_needed(lt);
+                else lt = (is_unsigned_type(lt) || is_unsigned_type(rt)) ? "u64" : "int";
             }
         }
         return lt;
@@ -861,14 +1703,19 @@ class Compiler {
         while (r.sees("*") || r.sees("/") || r.sees("%")) {
             string op = r.next().text;
             string rt = try compile_unary();
-            if (lt == "float" || rt == "float") {
-                if (lt == "int") cur.op("i2f 1");
-                if (rt == "int") cur.op("i2f 0");
+            if (is_float_type(lt) || is_float_type(rt)) {
+                if (is_int_type(lt)) cur.op(is_unsigned_type(lt) ? "u2f 1" : "i2f 1");
+                if (is_int_type(rt)) cur.op(is_unsigned_type(rt) ? "u2f 0" : "i2f 0");
                 cur.op(op == "*" ? "mul_f" : (op == "/" ? "div_f" : "mod_f"));
-                lt = "float";
+                lt = (lt == "f32" && rt == "f32") ? "f32" : "float";
+                emit_narrow_if_needed(lt);
             } else {
-                cur.op(op == "*" ? "mul_i" : (op == "/" ? "div_i" : "mod_i"));
-                lt = "int";
+                bool is_u = is_unsigned_type(lt) || is_unsigned_type(rt);
+                if (op == "*") cur.op("mul_i");
+                else if (op == "/") cur.op(is_u ? "div_u" : "div_i");
+                else cur.op(is_u ? "mod_u" : "mod_i");
+                if (lt == rt && is_narrow_type(lt)) emit_narrow_if_needed(lt);
+                else lt = is_u ? "u64" : "int";
             }
         }
         return lt;
@@ -877,13 +1724,20 @@ class Compiler {
     string! compile_unary() {
         if (r.accept("-")) {
             string ty = try compile_unary();
-            cur.op(ty == "float" ? "neg_f" : "neg_i");
+            cur.op(is_float_type(ty) ? "neg_f" : "neg_i");
+            emit_narrow_if_needed(ty);
             return ty;
         }
         if (r.accept("!")) {
             try compile_unary();
             cur.op("not");
             return "bool";
+        }
+        if (r.accept("<-")) {
+            string cty = try compile_unary();
+            if (!is_chan_type(cty)) try r.fail("cannot receive from non-chan type '" + cty + "'");
+            cur.op("queue_recv");
+            return chan_elem(cty);
         }
         return compile_postfix();
     }
@@ -906,8 +1760,8 @@ class Compiler {
                 if (!sd.field_types.has(fnm)) try fail_at(r.peek(), "struct '" + sname + "' has no field '" + fnm + "'");
                 string fty = sd.field_types[fnm];
                 string ety = try compile_expr();
-                if (fty == "float" && ety == "int") cur.op("i2f 0");
-                string tmp = cur.temp("_sf", fty);
+                emit_coerce(ety, fty);
+                string tmp = cur.temp("_sf", lasm_type(fty));
                 cur.store(tmp, is_val_type(fty));
                 val_saved[fnm] = ordered_temps.len;
                 ordered_temps.push(tmp);
@@ -917,8 +1771,8 @@ class Compiler {
                 string fnm = sd.field_names[pos];
                 string fty = sd.field_types[fnm];
                 string ety = try compile_expr();
-                if (fty == "float" && ety == "int") cur.op("i2f 0");
-                string tmp = cur.temp("_sf", fty);
+                emit_coerce(ety, fty);
+                string tmp = cur.temp("_sf", lasm_type(fty));
                 cur.store(tmp, is_val_type(fty));
                 val_saved[fnm] = ordered_temps.len;
                 ordered_temps.push(tmp);
@@ -942,6 +1796,136 @@ class Compiler {
         return sname;
     }
 
+    string! compile_closure() {
+        try r.expect("(");
+        skip_nl();
+        string[] pnames = [];
+        string[] ptypes = [];
+        while (!r.sees(")") && !r.done()) {
+            string[] grp = [];
+            grp.push((try r.word()).text);
+            while (r.accept(",")) grp.push((try r.word()).text);
+            string pt = try parse_type();
+            for (string pn : grp) {
+                pnames.push(pn);
+                ptypes.push(pt);
+            }
+            skip_nl();
+            if (!r.accept(",")) break;
+            skip_nl();
+        }
+        try r.expect(")");
+
+        string[] rtypes = [];
+        string ret = "void";
+        if (r.accept("(")) {
+            skip_nl();
+            while (!r.sees(")") && !r.done()) {
+                rtypes.push(try parse_type());
+                skip_nl();
+                if (!r.accept(",")) break;
+                skip_nl();
+            }
+            try r.expect(")");
+            if (rtypes.len == 1) ret = rtypes[0];
+            else if (rtypes.len > 1) ret = tuple_struct(rtypes);
+        } else if (!r.sees("{") && r.peek().kind != .Newline) {
+            ret = try parse_type();
+            rtypes.push(ret);
+        }
+        skip_nl();
+        int body_at = r.at;
+        if (!r.sees("{")) try r.fail("expected '{' for function literal body");
+        skip_balanced("{", "}");
+        int after_body = r.at;
+
+        // Scan body tokens to find outer locals/captures referenced inside the lambda
+        map[string]bool inner_names = {};
+        for (string pn : pnames) inner_names[pn] = true;
+        string[] cap_names = [];
+        map[string]bool cap_seen = {};
+        int scan_at = body_at;
+        while (scan_at < after_body) {
+            tokens.Token tk = r.all[scan_at];
+            tokens.Token nx = scan_at + 1 < after_body ? r.all[scan_at + 1] : tokens.Token{};
+            if (tk.kind == .Word && (nx.text == ":=")) {
+                inner_names[tk.text] = true;
+            } else if (tk.text == "var" && nx.kind == .Word) {
+                inner_names[nx.text] = true;
+            } else if (tk.kind == .Word && !inner_names.has(tk.text) && !cap_seen.has(tk.text)) {
+                tokens.Token pv = scan_at > body_at ? r.all[scan_at - 1] : tokens.Token{};
+                if (pv.text != "." && (locals.has(tk.text) || captures_map.has(tk.text))) {
+                    cap_seen[tk.text] = true;
+                    cap_names.push(tk.text);
+                }
+            }
+            scan_at += 1;
+        }
+
+        // Save enclosing function state
+        lasm.Fn prev_cur = cur;
+        string prev_ret = cur_ret;
+        string[] prev_rets = cur_ret_types;
+        map[string]string prev_locals = locals;
+        map[string]int prev_caps = captures_map;
+        string[] prev_breaks = break_labels;
+        string[] prev_conts = cont_labels;
+
+        // Compile lambda body
+        string lname = "__lam_" + string(lam_id);
+        lam_id += 1;
+        string[] lp = [];
+        locals = {};
+        for (int i = 0; i < pnames.len; i++) {
+            lp.push(lasm_type(ptypes[i]) + " " + pnames[i]);
+            locals[pnames[i]] = ptypes[i];
+        }
+        captures_map = {};
+        for (int i, string cn : cap_names) {
+            captures_map[cn] = i;
+        }
+        cur = mod.func(lname, lp, lasm_type(ret));
+        cur.captures = cap_names.len;
+        cur_ret = ret;
+        cur_ret_types = rtypes;
+        break_labels = [];
+        cont_labels = [];
+
+        r.at = body_at;
+        try compile_block();
+        if (cur.ret == "void") cur.ret_void();
+        else cur.op("missing_ret");
+
+        // Restore enclosing state
+        cur = prev_cur;
+        cur_ret = prev_ret;
+        cur_ret_types = prev_rets;
+        locals = prev_locals;
+        captures_map = prev_caps;
+        break_labels = prev_breaks;
+        cont_labels = prev_conts;
+        r.at = after_body;
+
+        // Emit capture pushes + make_closure
+        for (string cn : cap_names) emit_load_var(cn);
+        cur.op("make_closure " + lname + " " + string(cap_names.len));
+
+        string pstr = "";
+        for (int i, string pt : ptypes) {
+            if (i > 0) pstr += ", ";
+            pstr += lasm_type(pt);
+        }
+        return "fn(" + pstr + ") -> " + lasm_type(ret);
+    }
+
+    string! compile_conv(string target) {
+        r.next();
+        string ety = try compile_expr();
+        try r.expect(")");
+        emit_coerce(ety, target);
+        return target;
+    }
+
     string! compile_primary() {
         tokens.Token t = r.peek();
         if (t.kind == .Int) {
@@ -962,29 +1946,38 @@ class Compiler {
         if (r.accept("true")) { cur.const_b(true); return "bool"; }
         if (r.accept("false")) { cur.const_b(false); return "bool"; }
         if (r.accept("nil")) { cur.push_nil(); return "null"; }
+        if (r.accept("iota")) {
+            if (!in_const_eval) try fail_at(t, "iota can only be used in const declarations");
+            cur.const_i(iota_val);
+            return "int";
+        }
+        if (r.accept("func")) {
+            return compile_closure();
+        }
         if (r.accept("(")) {
             string ty = try compile_expr();
             try r.expect(")");
             return ty;
         }
 
-        // Slice literal: []T{a, b, c}
-        if (t.text == "[" && r.peek(1).text == "]") {
+        // Slice literal: []T{...} or Fixed array literal: [N]T{...}
+        if (t.text == "[" && (r.peek(1).text == "]" || r.peek(1).kind == .Int)) {
             string sty = try parse_type();
-            string elem = slice_elem(sty);
+            bool is_fx = is_fixed_array_type(sty);
+            string elem = is_fx ? fixed_elem(sty) : slice_elem(sty);
             try r.expect("{");
             skip_nl();
             int cnt = 0;
             while (!r.sees("}") && !r.done()) {
                 string ety = try compile_expr();
-                if (elem == "float" && ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, elem);
                 cnt += 1;
                 skip_nl();
                 if (!r.accept(",")) break;
                 skip_nl();
             }
             try r.expect("}");
-            cur.op("make_array " + sty + " " + string(cnt));
+            cur.op((is_fx ? "make_fixed_array " : "make_array ") + lasm_type(sty) + " " + string(cnt));
             return sty;
         }
 
@@ -998,24 +1991,23 @@ class Compiler {
             int pairs = 0;
             while (!r.sees("}") && !r.done()) {
                 string ke = try compile_expr();
-                if (kty == "float" && ke == "int") cur.op("i2f 0");
+                emit_coerce(ke, kty);
                 try r.expect(":");
                 string ve = try compile_expr();
-                if (vty == "float" && ve == "int") cur.op("i2f 0");
+                emit_coerce(ve, vty);
                 pairs += 1;
                 skip_nl();
                 if (!r.accept(",")) break;
                 skip_nl();
             }
             try r.expect("}");
-            cur.op("make_map " + mty + " " + string(pairs));
+            cur.op("make_map " + lasm_type(mty) + " " + string(pairs));
             return mty;
         }
 
         if (t.kind != .Word) return fail_at(t, "unexpected token '" + t.text + "'");
         string nm = r.next().text;
 
-        // Struct literal: Vec2{...}
         if (structs.has(nm) && r.sees("{")) {
             return compile_struct_lit(nm);
         }
@@ -1041,7 +2033,7 @@ class Compiler {
             return fail_at(t, "unsupported fmt." + mem);
         }
 
-        // Builtins & function calls
+        // Builtins, conversions, function calls, and closure variable calls
         if (r.sees("(")) {
             if (nm == "len") {
                 r.next();
@@ -1056,9 +2048,9 @@ class Compiler {
                 string elem = slice_elem(sty);
                 try r.expect(",");
                 string ety = try compile_expr();
-                if (elem == "float" && ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, elem);
                 try r.expect(")");
-                cur.op("slice_push " + sty);
+                cur.op("slice_push " + lasm_type(sty));
                 return sty;
             }
             if (nm == "make") {
@@ -1068,37 +2060,58 @@ class Compiler {
                     try r.expect(",");
                     try compile_expr();
                     try r.expect(")");
-                    cur.op("make_slice " + mty);
+                    cur.op("make_slice " + lasm_type(mty));
+                } else if (is_chan_type(mty)) {
+                    if (r.accept(",")) try compile_expr();
+                    try r.expect(")");
+                    cur.push_nil();
                 } else {
                     try r.expect(")");
-                    cur.op("make_map " + mty + " 0");
+                    cur.op("make_map " + lasm_type(mty) + " 0");
                 }
                 return mty;
             }
-            if (nm == "int") {
-                r.next();
-                string ety = try compile_expr();
-                try r.expect(")");
-                if (ety == "float") cur.op("f2i");
-                else if (ety == "bool") cur.op("b2i");
-                return "int";
-            }
-            if (nm == "float64") {
-                r.next();
-                string ety = try compile_expr();
-                try r.expect(")");
-                if (ety == "int") cur.op("i2f 0");
-                return "float";
-            }
+            if (nm == "int" || nm == "int64") return compile_conv("int");
+            if (nm == "int8") return compile_conv("i8");
+            if (nm == "int16") return compile_conv("i16");
+            if (nm == "int32" || nm == "rune") return compile_conv("i32");
+            if (nm == "byte" || nm == "uint8") return compile_conv("u8");
+            if (nm == "uint16") return compile_conv("u16");
+            if (nm == "uint32") return compile_conv("u32");
+            if (nm == "uint" || nm == "uint64") return compile_conv("u64");
+            if (nm == "float64") return compile_conv("float");
+            if (nm == "float32") return compile_conv("f32");
             if (nm == "sqrt") {
                 need_sqrt();
                 r.next();
                 string ety = try compile_expr();
-                if (ety == "int") cur.op("i2f 0");
+                emit_coerce(ety, "float");
                 try r.expect(")");
                 cur.call("sqrt", 1);
                 return "float";
             }
+
+            // Calling a closure / function variable
+            string vty = var_type(nm);
+            if (is_fn_type(vty)) {
+                emit_load_var(nm);
+                string[] pts = fn_param_types_of(vty);
+                r.next();
+                skip_nl();
+                int argc = 0;
+                while (!r.sees(")") && !r.done()) {
+                    string ety = try compile_expr();
+                    if (argc < pts.len) emit_coerce(ety, pts[argc]);
+                    argc += 1;
+                    skip_nl();
+                    if (!r.accept(",")) break;
+                    skip_nl();
+                }
+                try r.expect(")");
+                cur.op("call_value " + string(argc));
+                return fn_ret_type(vty);
+            }
+
             if (!funcs.has(nm)) return fail_at(t, "unknown function '" + nm + "'");
             FnSig sig = funcs[nm];
             r.next();
@@ -1106,9 +2119,7 @@ class Compiler {
             int argc = 0;
             while (!r.sees(")") && !r.done()) {
                 string ety = try compile_expr();
-                if (argc < sig.param_types.len && sig.param_types[argc] == "float" && ety == "int") {
-                    cur.op("i2f 0");
-                }
+                if (argc < sig.param_types.len) emit_coerce(ety, sig.param_types[argc]);
                 argc += 1;
                 skip_nl();
                 if (!r.accept(",")) break;
@@ -1119,15 +2130,10 @@ class Compiler {
             return sig.ret;
         }
 
-        // Variable lookup
-        if (locals.has(nm)) {
-            string ty = locals[nm];
-            cur.load(nm, is_val_type(ty));
-            return ty;
-        }
-        if (globals.has(nm)) {
-            cur.op("load_global " + nm);
-            return globals[nm];
+        // Variable / capture lookup
+        if (captures_map.has(nm) || locals.has(nm) || globals.has(nm)) {
+            emit_load_var(nm);
+            return var_type(nm);
         }
         return fail_at(t, "undefined identifier '" + nm + "'");
     }
@@ -1138,25 +2144,44 @@ class Compiler {
             if (r.accept(".")) {
                 string mem = (try r.word()).text;
                 if (r.sees("(")) {
-                    string qm = ty + "." + mem;
-                    if (!funcs.has(qm)) return fail_at(r.peek(), "type '" + ty + "' has no method '" + mem + "'");
-                    FnSig sig = funcs[qm];
-                    r.next();
-                    skip_nl();
-                    int argc = 1; // receiver already on stack
-                    while (!r.sees(")") && !r.done()) {
-                        string ety = try compile_expr();
-                        if (argc < sig.param_types.len && sig.param_types[argc] == "float" && ety == "int") {
-                            cur.op("i2f 0");
+                    // Interface dynamic dispatch
+                    if (ifaces.has(ty)) {
+                        IfaceDef id = ifaces[ty];
+                        if (!id.methods.has(mem)) return fail_at(r.peek(), "interface '" + ty + "' has no method '" + mem + "'");
+                        FnSig sig = id.methods[mem];
+                        r.next();
+                        skip_nl();
+                        int argc = 1;
+                        while (!r.sees(")") && !r.done()) {
+                            string ety = try compile_expr();
+                            if (argc - 1 < sig.param_types.len) emit_coerce(ety, sig.param_types[argc - 1]);
+                            argc += 1;
+                            skip_nl();
+                            if (!r.accept(",")) break;
+                            skip_nl();
                         }
-                        argc += 1;
+                        try r.expect(")");
+                        cur.op("call_iface " + mem + " " + string(argc));
+                        ty = sig.ret;
+                    } else {
+                        string qm = ty + "." + mem;
+                        if (!funcs.has(qm)) return fail_at(r.peek(), "type '" + ty + "' has no method '" + mem + "'");
+                        FnSig sig = funcs[qm];
+                        r.next();
                         skip_nl();
-                        if (!r.accept(",")) break;
-                        skip_nl();
+                        int argc = 1;
+                        while (!r.sees(")") && !r.done()) {
+                            string ety = try compile_expr();
+                            if (argc < sig.param_types.len) emit_coerce(ety, sig.param_types[argc]);
+                            argc += 1;
+                            skip_nl();
+                            if (!r.accept(",")) break;
+                            skip_nl();
+                        }
+                        try r.expect(")");
+                        cur.call_method(qm, argc);
+                        ty = sig.ret;
                     }
-                    try r.expect(")");
-                    cur.call_method(qm, argc);
-                    ty = sig.ret;
                 } else {
                     if (!structs.has(ty)) return fail_at(r.peek(), "type '" + ty + "' has no field '" + mem + "'");
                     StructDef sd = structs[ty];
@@ -1166,37 +2191,46 @@ class Compiler {
                 }
             } else if (r.accept("[")) {
                 if (is_map_type(ty)) {
-                    try compile_expr();
+                    string ke = try compile_expr();
+                    emit_coerce(ke, map_key_type(ty));
                     try r.expect("]");
                     cur.op("map_get");
                     ty = map_val_type(ty);
                 } else if (r.sees(":")) {
-                    // a[:hi] or a[:]
                     r.next();
+                    bool is_fx = is_fixed_array_type(ty);
+                    string slice_t = is_fx ? (fixed_elem(ty) + "[]") : ty;
                     if (r.sees("]")) {
                         r.next();
-                        cur.op("slice");
+                        cur.op(is_fx ? ("fixed_to_slice " + lasm_type(slice_t)) : "slice");
                     } else {
                         try compile_expr();
                         try r.expect("]");
-                        cur.op("slice hi");
+                        cur.op(is_fx ? ("fixed_to_slice " + lasm_type(slice_t) + " hi") : "slice hi");
                     }
+                    ty = slice_t;
                 } else {
                     try compile_expr();
                     if (r.accept(":")) {
+                        bool is_fx = is_fixed_array_type(ty);
+                        string slice_t = is_fx ? (fixed_elem(ty) + "[]") : ty;
                         if (r.sees("]")) {
                             r.next();
-                            cur.op("slice lo");
+                            cur.op(is_fx ? ("fixed_to_slice " + lasm_type(slice_t) + " lo") : "slice lo");
                         } else {
                             try compile_expr();
                             try r.expect("]");
-                            cur.op("slice lo hi");
+                            cur.op(is_fx ? ("fixed_to_slice " + lasm_type(slice_t) + " lo hi") : "slice lo hi");
                         }
+                        ty = slice_t;
                     } else {
                         try r.expect("]");
                         if (ty == "string") {
                             cur.op("str_index");
                             ty = "int";
+                        } else if (is_fixed_array_type(ty)) {
+                            cur.op("index");
+                            ty = fixed_elem(ty);
                         } else {
                             cur.op("index");
                             ty = slice_elem(ty);
@@ -1217,11 +2251,14 @@ string! compile(string source, string file = "prog.go") {
         .r = r,
         .mod = lasm.module(file),
         .structs = {},
+        .ifaces = {},
         .funcs = {},
         .globals = {},
+        .const_globals = {},
         .global_inits = [],
         .fn_decls = [],
         .locals = {},
+        .captures_map = {},
         .break_labels = [],
         .cont_labels = [],
     };

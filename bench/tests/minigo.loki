@@ -128,3 +128,211 @@ test "Mini-Go compile errors and .line runtime trace mapping" {
     compile.run(divz, "divz.go") catch (e) { rt_err = e.message; };
     assert(strings.contains(rt_err, "divz.go:5"), format("expected runtime error at divz.go:5, got '{}'", rt_err));
 }
+
+test "Mini-Go multi-returns, comma-ok map lookup, parallel swap, and discard" {
+    string src = `
+package main
+import "fmt"
+
+func divmod(a, b int) (int, int) {
+    return a / b, a % b
+}
+
+func main() {
+    q, r := divmod(17, 5)
+    _, rem := divmod(23, 7)
+    a, b := 1, 2
+    a, b = b, a
+    m := map[string]int{"x": 42}
+    v1, ok1 := m["x"]
+    v2, ok2 := m["y"]
+    fmt.Println(q, r, rem, a, b, v1, ok1, v2, ok2)
+}
+`;
+    string out = try compile.run(src, "multi.go");
+    assert(strings.trim(out) == "3 2 2 2 1 42 true 0 false", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go const iota, if init, and switch" {
+    string src = `
+package main
+import "fmt"
+
+const (
+    Zero = iota
+    One
+    Two
+)
+
+func classify(x int) string {
+    switch x {
+    case Zero, One:
+        return "small"
+    case Two:
+        return "two"
+    default:
+        return "big"
+    }
+}
+
+func main() {
+    const k = 5
+    tag := ""
+    if n := k + 1; n > 5 {
+        tag = "gt5"
+    }
+    res := ""
+    switch {
+    case k < 0:
+        res = "neg"
+    case k == 5:
+        res = "five"
+        break
+    default:
+        res = "other"
+    }
+    fmt.Println(Zero, One, Two, classify(1), classify(2), classify(9), tag, res)
+}
+`;
+    string out = try compile.run(src, "ctrl.go");
+    assert(strings.trim(out) == "0 1 2 small two big gt5 five", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go for range on slices, strings, and maps" {
+    string src = `
+package main
+import "fmt"
+
+func main() {
+    xs := []int{10, 20, 30}
+    idx_sum := 0
+    val_sum := 0
+    for i, v := range xs {
+        idx_sum += i
+        val_sum += v
+    }
+
+    r_count := 0
+    for _, ch := range "abc" {
+        if ch > 0 {
+            r_count++
+        }
+    }
+
+    m := map[string]int{"p": 3, "q": 7}
+    m_sum := 0
+    for _, v := range m {
+        m_sum += v
+    }
+    fmt.Println(idx_sum, val_sum, r_count, m_sum)
+}
+`;
+    string out = try compile.run(src, "range.go");
+    assert(strings.trim(out) == "3 60 3 10", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go interfaces and dynamic dispatch" {
+    string src = `
+package main
+import "fmt"
+
+type Area interface {
+    Calc() int
+}
+
+type Square struct {
+    Side int
+}
+
+func (s Square) Calc() int {
+    return s.Side * s.Side
+}
+
+type Rect struct {
+    W int
+    H int
+}
+
+func (r Rect) Calc() int {
+    return r.W * r.H
+}
+
+func show(a Area) int {
+    return a.Calc()
+}
+
+func main() {
+    s := Square{Side: 5}
+    r := Rect{W: 3, H: 7}
+    fmt.Println(show(s), show(r))
+}
+`;
+    string out = try compile.run(src, "iface.go");
+    assert(strings.trim(out) == "25 21", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go closures capturing outer locals and func parameters" {
+    string src = `
+package main
+import "fmt"
+
+func makeAdder(k int) func(int) int {
+    return func(x int) int {
+        return x + k
+    }
+}
+
+func apply(f func(int) int, x int) int {
+    return f(x)
+}
+
+func main() {
+    add7 := makeAdder(7)
+    fmt.Println(add7(5), apply(add7, 35))
+}
+`;
+    string out = try compile.run(src, "closure.go");
+    assert(strings.trim(out) == "12 42", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go goroutines and channels" {
+    string src = `
+package main
+import "fmt"
+
+func worker(ch chan int, a int, b int) {
+    ch <- a * b
+    close(ch)
+}
+
+func main() {
+    ch := make(chan int)
+    go worker(ch, 6, 7)
+    res := <-ch
+    fmt.Println(res)
+}
+`;
+    string out = try compile.run(src, "go.go");
+    assert(strings.trim(out) == "42", format("unexpected output: '{}'", out));
+}
+
+test "Mini-Go narrow numeric types and fixed arrays" {
+    string src = `
+package main
+import "fmt"
+
+func main() {
+    b := byte(256)
+    u := uint64(10)
+    f := float32(1.5)
+    fmt.Println(b, u > uint64(5), f > float32(1.0))
+
+    arr := [3]int{10, 20, 30}
+    arr[1] = 99
+    sub := arr[1:3]
+    fmt.Println(arr[0], arr[1], len(sub), sub[0], sub[1])
+}
+`;
+    string out = try compile.run(src, "narrow.go");
+    assert(strings.trim(out) == "0 true true\n10 99 2 99 30", format("unexpected output: '{}'", out));
+}

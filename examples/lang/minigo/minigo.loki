@@ -13,57 +13,81 @@ package main
 
 import "fmt"
 
-type Vec2 struct {
-    X float64
-    Y float64
+const (
+    ModeIdle = iota
+    ModeRun
+    ModeDone
+)
+
+type Shape interface {
+    Area() float64
 }
 
-func (v Vec2) Dot(w Vec2) float64 {
-    return v.X*w.X + v.Y*w.Y
+type Rect struct {
+    W float64
+    H float64
 }
 
-func (v Vec2) Len() float64 {
-    return sqrt(v.Dot(v))
+func (r Rect) Area() float64 {
+    return r.W * r.H
 }
 
-func fib(n int) int {
-    if n <= 1 {
-        return n
+func divmod(a, b int) (int, int) {
+    return a / b, a % b
+}
+
+func makeAdder(k int) func(int) int {
+    return func(x int) int {
+        return x + k
     }
-    return fib(n-1) + fib(n-2)
 }
 
-func sumRange(n int) int {
-    total := 0
+func worker(ch chan int, n int) {
+    sum := 0
     for i := 1; i <= n; i++ {
-        total += i
+        sum += i
     }
-    return total
+    ch <- sum
+    close(ch)
 }
 
 func main() {
-    fmt.Println("fib(10) =", fib(10))
-    fmt.Println("sum(1..100) =", sumRange(100))
+    q, r := divmod(17, 5)
+    fmt.Println("divmod(17,5) =", q, r)
 
-    a := Vec2{X: 3.0, Y: 4.0}
-    b := Vec2{1.0, 2.0}
-    fmt.Println("len(a) =", a.Len(), "dot(a,b) =", a.Dot(b))
+    var s Shape = Rect{W: 3.0, H: 4.5}
+    fmt.Println("shape area =", s.Area())
 
-    nums := []int{2, 4, 6}
-    nums = append(nums, 8)
-    fmt.Println("nums len =", len(nums), "sub[1:3] =", nums[1:3])
+    add10 := makeAdder(10)
+    fmt.Println("add10(32) =", add10(32))
 
-    counts := map[string]int{"go": 1, "loki": 2}
-    counts["lasm"] = 3
-    fmt.Println("counts[lasm] =", counts["lasm"])
+    xs := []int{2, 4, 6}
+    sum := 0
+    for _, v := range xs {
+        sum += v
+    }
+    fmt.Println("range sum =", sum)
+
+    switch ModeRun {
+    case ModeIdle:
+        fmt.Println("mode = idle")
+    case ModeRun:
+        fmt.Println("mode = run")
+    default:
+        fmt.Println("mode = other")
+    }
+
+    ch := make(chan int)
+    go worker(ch, 100)
+    fmt.Println("goroutine sum =", <-ch)
 }
 `;
 
 const string TINY = `
 package main
 
-func add(a, b int) int {
-    return a + b
+func divmod(a, b int) (int, int) {
+    return a / b, a % b
 }
 `;
 
