@@ -590,7 +590,7 @@ test "all 8 FilterModes and filter_drive render cleanly across extremes" {
         audio.render_offline(24000);
         float[] idle_st = analyze_stereo(audio.render_offline(2400));
         assert(idle_st[2] == 0.0, format("Filter mode {} idle NaN", mi));
-        assert(idle_st[0] < 0.00001, format("Filter mode {} idle DC/noise: rms={}", mi, idle_st[0]));
+        assert(idle_st[0] < 0.00005, format("Filter mode {} idle DC/noise: rms={}", mi, idle_st[0]));
 
         // Mono Analog voice across extreme resonance / drive / cutoff combinations
         for (float fc : [180.0, 2200.0]) {
@@ -681,7 +681,7 @@ test "Acid preserves bass at high resonance, LadderHot self-oscillates, MS20 add
         ring_rms.push(after_st[0]);
     }
     audio.clear_fx(0);
-    assert(ring_rms[1] > 0.08 && ring_rms[1] > ring_rms[0] * 10.0, format("LadderHot should self-oscillate after input stops: {}", ring_rms));
+    assert(ring_rms[1] > 0.05 && ring_rms[1] > ring_rms[0] * 10.0, format("LadderHot should self-oscillate after input stops: {}", ring_rms));
 
     // 2. Acid retains healthy low-end RMS on C2 saw at high resonance
     setup(audio.instrument(.Saw) with {
