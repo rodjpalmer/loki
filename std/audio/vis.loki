@@ -2,7 +2,7 @@
 //
 //     import "std:audio/vis";
 //
-//     vis.Rack views = vis.rack();                    // master tap, 6 built-in visuals
+//     vis.Rack views = vis.rack();                    // master tap, 17 built-in visuals
 //     views.add(MyVisualizer{});                      // register any class matching Visualizer
 //     ...
 //     views.update(dt, beat, channel_levels);         // once a frame
@@ -47,6 +47,72 @@ void _paint(int color, float alpha = 1.0) {
 
 int _bg_of(themes.Palette pal) {
     return themes.contrast(pal.fg, pal.bg) >= 3.0 ? pal.bg : pal.panel;
+}
+
+const float _PI = TAU * 0.5;
+
+void _paint_grad(float x, float y, float w, float h, int c1, float a1, int c2, float a2, bool horiz = false) {
+    fill_gradient_rect(
+        x, y, w, h,
+        (c1 >> 16) & 255, (c1 >> 8) & 255, c1 & 255, int(clamp(a1, 0.0, 1.0) * 255.0),
+        (c2 >> 16) & 255, (c2 >> 8) & 255, c2 & 255, int(clamp(a2, 0.0, 1.0) * 255.0),
+        horiz
+    );
+}
+
+void _thick_line(float x1, float y1, float x2, float y2, float thickness) {
+    if (thickness <= 1.2) {
+        draw_line(x1, y1, x2, y2);
+        return;
+    }
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    float len = sqrt(dx * dx + dy * dy);
+    if (len < 0.0001) return;
+    float hw = thickness * 0.5;
+    float nx = (-dy / len) * hw;
+    float ny = (dx / len) * hw;
+    fill_triangle(x1 + nx, y1 + ny, x1 - nx, y1 - ny, x2 - nx, y2 - ny);
+    fill_triangle(x1 + nx, y1 + ny, x2 - nx, y2 - ny, x2 + nx, y2 + ny);
+}
+
+int _rng_step(int s) {
+    return (s * 1103515245 + 12345) & 0x7fffffff;
+}
+
+float _rng_unit(int s) {
+    return float((s >> 8) & 0x7fff) / 32767.0;
+}
+
+float[] _bucket_bands(float[] bands, int count) {
+    int n = imax(count, 1);
+    float[] out = make(float[], n);
+    int src_n = bands.len;
+    if (src_n <= 0) return out;
+    if (src_n >= n) {
+        for (int i = 0; i < n; i++) {
+            int a = (i * src_n) / n;
+            int b = imax(((i + 1) * src_n) / n, a + 1);
+            if (b > src_n) b = src_n;
+            float best = 0.0;
+            for (int j = a; j < b; j++) {
+                float v = clamp(bands[j], 0.0, 1.0);
+                if (v > best) best = v;
+            }
+            out[i] = best;
+        }
+    } else {
+        for (int i = 0; i < n; i++) {
+            float pos = n > 1 ? float(i) * float(src_n - 1) / float(n - 1) : 0.0;
+            int i0 = imax(imin(int(pos), src_n - 1), 0);
+            int i1 = imin(i0 + 1, src_n - 1);
+            float t = pos - float(i0);
+            float v0 = clamp(bands[i0], 0.0, 1.0);
+            float v1 = clamp(bands[i1], 0.0, 1.0);
+            out[i] = v0 + (v1 - v0) * t;
+        }
+    }
+    return out;
 }
 
 class Sampler {
@@ -571,8 +637,1147 @@ class Waterfall {
     }
 }
 
+// 8. Stacked ridge-line spectrum ("Unknown Pleasures") with back-to-front occlusion
+class Ridgeline {
+    Frame f;
+    float[][] rows;
+    int head;
+    int count;
+    int cap;
+    float accum;
+    float step_dt;
+
+    string name() { return "Ridgeline"; }
+
+    void push_row(float[] src) {
+        if (cap <= 0) cap = 28;
+        if (rows.len != cap) {
+            rows = make(float[][], cap);
+            head = 0;
+            count = 0;
+        }
+        rows[head] = [v for v in src];
+        head = (head + 1) % cap;
+        if (count < cap) count += 1;
+    }
+
+    void update(Frame next) {
+        f = next;
+        if (cap <= 0) cap = 28;
+        if (step_dt <= 0.0) step_dt = 1.0 / 24.0;
+        if (count == 0) {
+            push_row(next.bands);
+            return;
+        }
+        accum += next.dt;
+        int pushes = 0;
+        while (accum >= step_dt && pushes < 8) {
+            push_row(next.bands);
+            accum -= step_dt;
+            pushes += 1;
+        }
+        if (accum >= step_dt) accum = 0.0;
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        int back_col = themes.mix(bg, pal.fg, 0.35);
+        int front_col = themes.mix(pal.accent, pal.highlight, 0.5);
+
+        if (cap > 0 && count > 0) {
+            for (int r = count - 1; r >= 0; r--) {
+                int slot = (head - 1 - r + cap) % cap;
+                float[] band_row = rows[slot];
+                int nb = band_row.len;
+                if (nb < 2) continue;
+                float d = count > 1 ? float(count - 1 - r) / float(count - 1) : 1.0;
+                float by = y + h * (0.20 + 0.72 * d);
+                float rw = w * (0.68 + 0.22 * d);
+                float rx = x + (w - rw) * 0.5;
+                float amp = h * (0.14 + 0.08 * d);
+                float floor_y = by + 6.0;
+
+                float px = rx;
+                float u0 = 0.0;
+                float env0 = 0.15 + 0.85 * sin(_PI * u0);
+                float py = by - clamp(band_row[0], 0.0, 1.0) * amp * env0;
+                for (int i = 1; i < nb; i++) {
+                    float u = float(i) / float(nb - 1);
+                    float env = 0.15 + 0.85 * sin(_PI * u);
+                    float nx = rx + rw * u;
+                    float ny = by - clamp(band_row[i], 0.0, 1.0) * amp * env;
+                    _paint(bg, 1.0);
+                    fill_triangle(px, py, nx, ny, nx, floor_y);
+                    fill_triangle(px, py, nx, floor_y, px, floor_y);
+                    px = nx;
+                    py = ny;
+                }
+
+                int col = themes.mix(back_col, front_col, d);
+                _paint(col, 0.35 + 0.65 * d);
+                float thick = 1.0 + 1.0 * d;
+                px = rx;
+                py = by - clamp(band_row[0], 0.0, 1.0) * amp * 0.15;
+                for (int i = 1; i < nb; i++) {
+                    float u = float(i) / float(nb - 1);
+                    float env = 0.15 + 0.85 * sin(_PI * u);
+                    float nx = rx + rw * u;
+                    float ny = by - clamp(band_row[i], 0.0, 1.0) * amp * env;
+                    if (d > 0.55) _thick_line(px, py, nx, ny, thick);
+                    else draw_line(px, py, nx, ny);
+                    px = nx;
+                    py = ny;
+                }
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 9. Retro synthwave horizon with scrolling grid, sliced sun, and spectrum mountains
+class Synthwave {
+    Frame f;
+    float scroll;
+    float sun_pulse;
+
+    string name() { return "Synthwave"; }
+
+    void update(Frame next) {
+        f = next;
+        scroll += next.dt * (0.55 + next.bass * 1.4 + next.pulse * 1.8);
+        while (scroll >= 1.0) scroll -= 1.0;
+        if (scroll < 0.0) scroll = 0.0;
+        sun_pulse = max(sun_pulse * exp(-6.0 * next.dt), next.pulse);
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+
+        float hy = y + h * 0.52;
+        float sky_h = max(hy - y, 1.0);
+        float ground_h = max(y + h - hy, 1.0);
+        float cx = x + w * 0.5;
+
+        // Sky gradient
+        int sky_top = themes.mix(bg, pal.accent, 0.14);
+        int sky_bot = themes.mix(bg, pal.highlight, 0.34);
+        _paint_grad(x, y, w, sky_h, sky_top, 1.0, sky_bot, 1.0, false);
+
+        // Twinkling deterministic stars
+        int s = 7717;
+        for (int i = 0; i < 28; i++) {
+            s = _rng_step(s);
+            float sx = x + _rng_unit(s) * w;
+            s = _rng_step(s);
+            float sy = y + _rng_unit(s) * (sky_h * 0.78);
+            s = _rng_step(s);
+            float ph = _rng_unit(s) * TAU;
+            float tw = 0.35 + 0.65 * (0.5 + 0.5 * sin(f.time * 2.4 + ph));
+            _paint(pal.fg, tw * 0.8);
+            fill_circle(sx, sy, (i % 5 == 0) ? 1.8 : 1.1);
+        }
+
+        // Sliced retro sun
+        float sun_r = min(w, h) * (0.17 + f.bass * 0.025 + sun_pulse * 0.025);
+        float sun_y = hy - sun_r * 0.22;
+        _paint(pal.highlight, 0.14 + sun_pulse * 0.14);
+        fill_circle(cx, sun_y, sun_r * 1.45);
+        _paint(themes.mix(pal.warning, pal.highlight, 0.45), 0.96);
+        fill_circle(cx, sun_y, sun_r);
+
+        // 5 horizontal cutout bars across lower half of sun
+        for (int k = 0; k < 5; k++) {
+            float t = float(k) / 4.0;
+            float by = sun_y + sun_r * (0.08 + 0.78 * t);
+            float bh = max(sun_r * (0.04 + 0.10 * t), 1.5);
+            int cut_col = themes.mix(sky_top, sky_bot, clamp((by - y) / sky_h, 0.0, 1.0));
+            _paint(cut_col, 1.0);
+            fill_rect(cx - sun_r - 2.0, by, sun_r * 2.0 + 4.0, bh);
+        }
+
+        // Symmetric spectrum mountains framing the sun (bass on outer flanks)
+        int m_count = 32;
+        float[] buckets = _bucket_bands(f.bands, m_count);
+        int half = m_count / 2;
+        float max_mh = sky_h * 0.62;
+        int mtn_fill = themes.mix(bg, pal.panel, 0.88);
+        float[] mx = make(float[], m_count);
+        float[] my = make(float[], m_count);
+        for (int i = 0; i < m_count; i++) {
+            int dist = i < half ? i : (m_count - 1 - i);
+            float edge = 1.0 - float(dist) / float(imax(half - 1, 1));
+            float ridge_env = 0.22 + 0.78 * edge;
+            float v = buckets[dist];
+            mx[i] = x + w * float(i) / float(m_count - 1);
+            my[i] = hy - (0.04 + v * 0.96) * max_mh * ridge_env;
+        }
+        _paint(mtn_fill, 0.96);
+        for (int i = 1; i < m_count; i++) {
+            fill_triangle(mx[i - 1], my[i - 1], mx[i], my[i], mx[i], hy);
+            fill_triangle(mx[i - 1], my[i - 1], mx[i], hy, mx[i - 1], hy);
+        }
+        _paint(pal.highlight, 0.9);
+        for (int i = 1; i < m_count; i++) {
+            _thick_line(mx[i - 1], my[i - 1], mx[i], my[i], 1.6);
+        }
+
+        // Perspective ground plane
+        int g_top = themes.mix(bg, pal.accent, 0.20);
+        _paint_grad(x, hy, w, ground_h, g_top, 1.0, bg, 1.0, false);
+
+        for (int k = 0; k < 12; k++) {
+            float z = (float(k) + scroll) / 12.0;
+            float gy = hy + ground_h * z * z;
+            _paint(pal.accent, 0.22 + 0.65 * z);
+            fill_rect(x, gy, w, 1.0 + z * 0.6);
+        }
+
+        int rays = 15;
+        _paint(pal.accent, 0.50);
+        for (int i = 0; i < rays; i++) {
+            float t = float(i) / float(rays - 1) - 0.5;
+            float bx = cx + t * w * 2.2;
+            draw_line(cx, hy, bx, y + h);
+        }
+
+        // Bright horizon glow line
+        _paint(pal.highlight, 0.95);
+        fill_rect(x, hy - 1.0, w, 2.0);
+        clear_clip_rect();
+    }
+}
+
+// 10. Dual vintage analog VU meters with spring-damped needles and clip LEDs
+class AnalogVU {
+    Frame f;
+    float pos_l;
+    float vel_l;
+    float pos_r;
+    float vel_r;
+    float clip_l;
+    float clip_r;
+
+    string name() { return "Analog VU"; }
+
+    void update(Frame next) {
+        f = next;
+        float step = min(next.dt, 0.033);
+        float stiff = 160.0;
+        float damp = 14.0;
+
+        float tgt_l = clamp(sqrt(max(next.rms_l, 0.0)) * 1.25 + next.peak_l * 0.25, 0.0, 1.12);
+        vel_l += ((tgt_l - pos_l) * stiff - vel_l * damp) * step;
+        pos_l = clamp(pos_l + vel_l * step, -0.05, 1.15);
+
+        float tgt_r = clamp(sqrt(max(next.rms_r, 0.0)) * 1.25 + next.peak_r * 0.25, 0.0, 1.12);
+        vel_r += ((tgt_r - pos_r) * stiff - vel_r * damp) * step;
+        pos_r = clamp(pos_r + vel_r * step, -0.05, 1.15);
+
+        clip_l = next.peak_l > 0.90 ? 1.0 : max(clip_l - next.dt * 1.8, 0.0);
+        clip_r = next.peak_r > 0.90 ? 1.0 : max(clip_r - next.dt * 1.8, 0.0);
+    }
+
+    void draw_gauge(float gx, float gy, float gw, float gh, float pos, float clip, string label, int bg, themes.Palette pal) {
+        float rad = min(min(gw, gh) * 0.06, 12.0);
+        int bezel = themes.mix(bg, pal.panel, 0.65);
+        int face = themes.mix(pal.panel, pal.fg, 0.06);
+        _paint(bezel, 1.0);
+        fill_rounded_rect(gx, gy, gw, gh, rad);
+        _paint(pal.border, 0.9);
+        draw_rounded_rect(gx, gy, gw, gh, rad, 1.5);
+
+        float inset = max(min(gw, gh) * 0.06, 6.0);
+        float fx = gx + inset;
+        float fy = gy + inset;
+        float fw = max(gw - inset * 2.0, 10.0);
+        float fh = max(gh - inset * 2.0, 10.0);
+        _paint(face, 1.0);
+        fill_rounded_rect(fx, fy, fw, fh, max(rad - 2.0, 2.0));
+
+        float px = fx + fw * 0.5;
+        float py = fy + fh * 0.92;
+        float r_arc = min(fw * 0.44, fh * 0.72);
+        float a_min = -_PI * 0.5 - 0.68;
+        float a_max = -_PI * 0.5 + 0.68;
+
+        // Scale arc (24 segments; top 25% red zone)
+        int segs = 24;
+        for (int i = 0; i < segs; i++) {
+            float t0 = float(i) / float(segs);
+            float t1 = float(i + 1) / float(segs);
+            float a0 = a_min + (a_max - a_min) * t0;
+            float a1 = a_min + (a_max - a_min) * t1;
+            int col = t0 >= 0.75 ? pal.danger : pal.fg;
+            _paint(col, t0 >= 0.75 ? 0.95 : 0.65);
+            _thick_line(px + cos(a0) * r_arc, py + sin(a0) * r_arc, px + cos(a1) * r_arc, py + sin(a1) * r_arc, t0 >= 0.75 ? 2.6 : 1.6);
+        }
+
+        // 11 scale ticks
+        for (int i = 0; i <= 10; i++) {
+            float t = float(i) / 10.0;
+            float a = a_min + (a_max - a_min) * t;
+            float inner = r_arc - ((i % 2 == 0) ? r_arc * 0.14 : r_arc * 0.08);
+            float outer = r_arc + 2.0;
+            int col = t >= 0.75 ? pal.danger : pal.fg;
+            _paint(col, t >= 0.75 ? 0.95 : 0.75);
+            draw_line(px + cos(a) * inner, py + sin(a) * inner, px + cos(a) * outer, py + sin(a) * outer);
+        }
+
+        // Labels
+        _paint(pal.fg, 0.75);
+        draw_text("VU", px - 8.0, fy + fh * 0.52);
+        _paint(pal.accent, 0.9);
+        draw_text(label, fx + 10.0, fy + 10.0);
+
+        // Peak-clip LED in top-right corner
+        float led_x = fx + fw - 14.0;
+        float led_y = fy + 14.0;
+        int led_col = clip > 0.05 ? themes.mix(pal.border, pal.danger, clip) : themes.mix(face, pal.danger, 0.18);
+        if (clip > 0.1) {
+            _paint(pal.danger, clip * 0.35);
+            fill_circle(led_x, led_y, 8.5);
+        }
+        _paint(led_col, 0.95);
+        fill_circle(led_x, led_y, 4.5);
+
+        // Spring-damped needle with soft shadow
+        float norm = clamp(pos / 1.0, -0.05, 1.15);
+        float na = a_min + (a_max - a_min) * norm;
+        float n_len = r_arc * 0.94;
+        float tx = px + cos(na) * n_len;
+        float ty = py + sin(na) * n_len;
+        _paint(0x000000, 0.25);
+        _thick_line(px + 2.0, py + 2.0, tx + 2.0, ty + 2.0, 2.4);
+        int needle_col = pos > 0.78 ? themes.mix(pal.accent, pal.danger, clamp((pos - 0.78) / 0.25, 0.0, 1.0)) : pal.accent;
+        _paint(needle_col, 0.98);
+        _thick_line(px, py, tx, ty, 2.4);
+
+        // Pivot cap
+        _paint(pal.border, 1.0);
+        fill_circle(px, py, max(min(gw, gh) * 0.045, 5.0));
+        _paint(pal.fg, 0.85);
+        fill_circle(px, py, max(min(gw, gh) * 0.022, 2.5));
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float pad = 16.0;
+        float gap = 14.0;
+        if (w >= h * 1.15) {
+            float gw = max((w - pad * 2.0 - gap) * 0.5, 20.0);
+            float gh = max(h - pad * 2.0, 20.0);
+            draw_gauge(x + pad, y + pad, gw, gh, pos_l, clip_l, "L", bg, pal);
+            draw_gauge(x + pad + gw + gap, y + pad, gw, gh, pos_r, clip_r, "R", bg, pal);
+        } else {
+            float gw = max(w - pad * 2.0, 20.0);
+            float gh = max((h - pad * 2.0 - gap) * 0.5, 20.0);
+            draw_gauge(x + pad, y + pad, gw, gh, pos_l, clip_l, "L", bg, pal);
+            draw_gauge(x + pad, y + pad + gh + gap, gw, gh, pos_r, clip_r, "R", bg, pal);
+        }
+        clear_clip_rect();
+    }
+}
+
+// 11. Segmented retro hi-fi LED deck with phosphor afterglow and peak hold
+class LedDeck {
+    Frame f;
+    int cols;
+    int rows;
+    float[] glow;
+    float[] hold;
+
+    string name() { return "LED Deck"; }
+
+    void update(Frame next) {
+        f = next;
+        if (cols <= 0) cols = 24;
+        if (rows <= 0) rows = 14;
+        if (glow.len != cols * rows) glow = make(float[], cols * rows);
+        if (hold.len != cols) hold = make(float[], cols);
+
+        float[] b = _bucket_bands(next.bands, cols);
+        float decay = exp(-9.0 * next.dt);
+        for (int c = 0; c < cols; c++) {
+            int lit = int(clamp(b[c], 0.0, 1.0) * float(rows) + 0.25);
+            hold[c] = max(hold[c] - next.dt * 4.5, float(lit) - 0.2);
+            for (int r = 0; r < rows; r++) {
+                int idx = c * rows + r;
+                if (r < lit) {
+                    glow[idx] = 1.0;
+                } else {
+                    float g = glow[idx] * decay;
+                    glow[idx] = g < 0.005 ? 0.0 : g;
+                }
+            }
+        }
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        int nc = cols > 0 ? cols : 24;
+        int nr = rows > 0 ? rows : 14;
+        float pad = 18.0;
+        float ix = x + pad;
+        float iy = y + pad;
+        float iw = max(w - pad * 2.0, 10.0);
+        float ih = max(h - pad * 2.0, 10.0);
+
+        _paint(themes.mix(bg, pal.panel, 0.55), 0.9);
+        fill_rounded_rect(x + 8.0, y + 8.0, max(w - 16.0, 4.0), max(h - 16.0, 4.0), 8.0);
+        _paint(pal.border, 0.6);
+        draw_rounded_rect(x + 8.0, y + 8.0, max(w - 16.0, 4.0), max(h - 16.0, 4.0), 8.0, 1.0);
+
+        float cell_w = iw / float(nc);
+        float cell_h = ih / float(nr);
+        float gx = cell_w > 7.0 ? 3.0 : 2.0;
+        float gy = cell_h > 7.0 ? 3.0 : 2.0;
+        float bw = max(cell_w - gx, 2.0);
+        float bh = max(cell_h - gy, 2.0);
+        float rad = min(min(bw, bh) * 0.25, 4.0);
+
+        for (int r = 0; r < nr; r++) {
+            float frac = float(r) / float(imax(nr - 1, 1));
+            int zone_col = frac < 0.55 ? pal.success : (frac < 0.80 ? pal.warning : pal.danger);
+            int unlit = themes.mix(bg, zone_col, 0.12);
+            float cy = iy + float(nr - 1 - r) * cell_h + gy * 0.5;
+            for (int c = 0; c < nc; c++) {
+                float cx = ix + float(c) * cell_w + gx * 0.5;
+                _paint(unlit, 1.0);
+                fill_rounded_rect(cx, cy, bw, bh, rad);
+
+                int idx = c * nr + r;
+                float g = idx < glow.len ? glow[idx] : 0.0;
+                if (g > 0.02) {
+                    _paint(zone_col, 0.15 + 0.82 * g);
+                    fill_rounded_rect(cx, cy, bw, bh, rad);
+                }
+            }
+        }
+
+        // Peak-hold LED cap
+        for (int c = 0; c < nc; c++) {
+            if (c >= hold.len) break;
+            int hr = int(hold[c]);
+            if (hr >= 0 && hr < nr && hold[c] > 0.35) {
+                float frac = float(hr) / float(imax(nr - 1, 1));
+                int zone_col = frac < 0.55 ? pal.success : (frac < 0.80 ? pal.warning : pal.danger);
+                float cx = ix + float(c) * cell_w + gx * 0.5;
+                float cy = iy + float(nr - 1 - hr) * cell_h + gy * 0.5;
+                _paint(themes.mix(zone_col, pal.fg, 0.45), 0.95);
+                fill_rounded_rect(cx, cy, bw, bh, rad);
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 12. 3D perspective starfield warp tunnel with beat-driven rings
+class Starfield {
+    Frame f;
+    int seed;
+    int count;
+    float[] sx;
+    float[] sy;
+    float[] sz;
+    float[] spz;
+    float[] shue;
+    float[] ring_z;
+    float ring_cd;
+
+    string name() { return "Starfield"; }
+
+    void respawn(int i, bool random_z) {
+        float x = 0.0;
+        float y = 0.0;
+        for (int tries = 0; tries < 6; tries++) {
+            seed = _rng_step(seed);
+            x = _rng_unit(seed) * 2.0 - 1.0;
+            seed = _rng_step(seed);
+            y = _rng_unit(seed) * 2.0 - 1.0;
+            if (x * x + y * y > 0.02) break;
+        }
+        sx[i] = x;
+        sy[i] = y;
+        float z = 1.0;
+        if (random_z) {
+            seed = _rng_step(seed);
+            z = 0.05 + _rng_unit(seed) * 0.95;
+        }
+        sz[i] = z;
+        spz[i] = z;
+        seed = _rng_step(seed);
+        shue[i] = _rng_unit(seed);
+    }
+
+    void update(Frame next) {
+        f = next;
+        if (count <= 0) count = 180;
+        if (seed == 0) seed = 1337;
+        if (sx.len != count) {
+            sx = make(float[], count);
+            sy = make(float[], count);
+            sz = make(float[], count);
+            spz = make(float[], count);
+            shue = make(float[], count);
+            for (int i = 0; i < count; i++) respawn(i, true);
+        }
+
+        float spd = 0.28 + next.bass * 1.15 + next.pulse * 1.6;
+        for (int i = 0; i < count; i++) {
+            spz[i] = sz[i];
+            sz[i] -= spd * next.dt;
+            if (sz[i] <= 0.02) respawn(i, false);
+        }
+
+        ring_cd = max(ring_cd - next.dt, 0.0);
+        bool want_ring = (next.pulse > 0.28 && ring_cd <= 0.0) || (ring_z.len == 0 && next.bass > 0.08);
+        if (want_ring && ring_z.len < 12) {
+            ring_z.push(1.0);
+            ring_cd = 0.22;
+        }
+        float[] next_rings = [];
+        for (int i = 0; i < ring_z.len; i++) {
+            float z = ring_z[i] - spd * 0.85 * next.dt;
+            if (z > 0.04) next_rings.push(z);
+        }
+        ring_z = next_rings;
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float scale = min(w, h) * 0.55;
+
+        // Wireframe octagon warp rings
+        for (int i = 0; i < ring_z.len; i++) {
+            float z = max(ring_z[i], 0.04);
+            float rad = scale * 0.24 / z;
+            float fade = clamp(1.0 - z, 0.05, 1.0);
+            float spin = f.time * 0.35 + z * 1.4;
+            int col = themes.mix(pal.accent, pal.highlight, fade);
+            _paint(col, fade * 0.55);
+            for (int k = 0; k < 8; k++) {
+                float a0 = spin + TAU * float(k) / 8.0;
+                float a1 = spin + TAU * float(k + 1) / 8.0;
+                draw_line(cx + cos(a0) * rad, cy + sin(a0) * rad, cx + cos(a1) * rad, cy + sin(a1) * rad);
+            }
+        }
+
+        // Star streaks and heads
+        for (int i = 0; i < sx.len; i++) {
+            float z = max(sz[i], 0.02);
+            float pz = max(spz[i], z);
+            float hx = cx + (sx[i] / z) * scale;
+            float hy = cy + (sy[i] / z) * scale;
+            float tx = cx + (sx[i] / pz) * scale;
+            float ty = cy + (sy[i] / pz) * scale;
+
+            // Clamp tail length cleanly
+            float dx = tx - hx;
+            float dy = ty - hy;
+            float dist = sqrt(dx * dx + dy * dy);
+            float max_tail = 48.0;
+            if (dist > max_tail) {
+                float k = max_tail / dist;
+                tx = hx + dx * k;
+                ty = hy + dy * k;
+            }
+
+            float depth = clamp(1.0 - z, 0.0, 1.0);
+            int col = themes.mix(pal.accent, pal.fg, shue[i] * 0.55 + depth * 0.45);
+            _paint(col, 0.25 + 0.75 * depth);
+            draw_line(tx, ty, hx, hy);
+            fill_circle(hx, hy, 1.0 + depth * 2.2);
+        }
+        clear_clip_rect();
+    }
+}
+
+// 13. 6-fold mirrored kaleidoscope / mandala driven by stereo wave and epicycles
+class Kaleidoscope {
+    Frame f;
+    float[][] trail_x;
+    float[][] trail_y;
+    float angle;
+
+    string name() { return "Kaleidoscope"; }
+
+    void update(Frame next) {
+        f = next;
+        angle += next.dt * (0.35 + next.mid * 0.9 + next.pulse * 0.8);
+
+        int pts = 28;
+        float[] px = make(float[], pts);
+        float[] py = make(float[], pts);
+        int wn = imin(next.wave_l.len, next.wave_r.len);
+        for (int i = 0; i < pts; i++) {
+            float u = float(i) / float(pts - 1);
+            float theta = u * TAU;
+            float wl = wn > 0 ? clamp(next.wave_l[(i * wn) / pts], -1.0, 1.0) : 0.0;
+            float wr = wn > 0 ? clamp(next.wave_r[(i * wn) / pts], -1.0, 1.0) : 0.0;
+            float r_epi = 0.22 + next.bass * 0.25 + 0.16 * sin(theta * 3.0 + angle * 2.0) * (0.3 + next.mid);
+            float ex = r_epi * cos(theta) + 0.18 * (0.2 + next.high) * cos(theta * 5.0 - angle * 3.0);
+            float ey = r_epi * sin(theta) + 0.18 * (0.2 + next.high) * sin(theta * 5.0 - angle * 3.0);
+            px[i] = clamp(ex + wl * 0.28, -1.0, 1.0);
+            py[i] = clamp(ey + wr * 0.28, -1.0, 1.0);
+        }
+        trail_x.push(px);
+        trail_y.push(py);
+        while (trail_x.len > 4) {
+            trail_x.remove(0);
+            trail_y.remove(0);
+        }
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float rad = min(w, h) * 0.44;
+
+        // Soft glowing center orb
+        _paint(pal.accent, 0.10 + f.pulse * 0.18);
+        fill_circle(cx, cy, rad * (0.22 + f.bass * 0.08 + f.pulse * 0.06));
+
+        int nt = trail_x.len;
+        for (int t = 0; t < nt; t++) {
+            float[] xs = trail_x[t];
+            float[] ys = trail_y[t];
+            int np = imin(xs.len, ys.len);
+            if (np < 2) continue;
+            float age = float(t + 1) / float(nt);
+            int col = themes.mix(pal.accent, pal.highlight, age);
+            _paint(col, 0.16 + 0.72 * age * age);
+            bool thick = (t == nt - 1);
+
+            for (int fold = 0; fold < 6; fold++) {
+                float rot = angle + float(fold) * (TAU / 6.0);
+                float cr = cos(rot);
+                float sr = sin(rot);
+                for (int m = 0; m < 2; m++) {
+                    float sgn = m == 0 ? 1.0 : -1.0;
+                    float ax0 = xs[0] * rad;
+                    float ay0 = ys[0] * sgn * rad;
+                    float ppx = cx + ax0 * cr - ay0 * sr;
+                    float ppy = cy + ax0 * sr + ay0 * cr;
+                    for (int i = 1; i < np; i++) {
+                        float ax = xs[i] * rad;
+                        float ay = ys[i] * sgn * rad;
+                        float nx = cx + ax * cr - ay * sr;
+                        float ny = cy + ax * sr + ay * cr;
+                        if (thick) _thick_line(ppx, ppy, nx, ny, 1.8);
+                        else draw_line(ppx, ppy, nx, ny);
+                        ppx = nx;
+                        ppy = ny;
+                    }
+                }
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 14. Polar / cymatic trigger-locked waveform wrapped around concentric fading rings
+class PolarWave {
+    Frame f;
+    float[][] rings;
+    float spin;
+
+    string name() { return "Polar Wave"; }
+
+    int trigger(float[] src) {
+        int lim = src.len / 2;
+        for (int i = 1; i < lim; i++) {
+            if (src[i - 1] <= 0.0 && src[i] > 0.0) return i;
+        }
+        return 0;
+    }
+
+    void update(Frame next) {
+        f = next;
+        spin += next.dt * (0.25 + next.mid * 0.45);
+        int out_n = 96;
+        float[] ring = make(float[], out_n);
+        int wn = next.wave.len;
+        if (wn >= 2) {
+            int start = trigger(next.wave);
+            int span = imin(wn - start, imax(wn / 2, 2));
+            for (int i = 0; i < out_n; i++) {
+                int idx = start + (i * span) / out_n;
+                if (idx >= wn) idx = wn - 1;
+                ring[i] = clamp(next.wave[idx], -1.0, 1.0);
+            }
+            // Crossfade last 8 points toward point 0 for a seamless closed loop
+            float first = ring[0];
+            for (int k = 0; k < 8; k++) {
+                float t = float(k + 1) / 8.0;
+                int idx = out_n - 8 + k;
+                ring[idx] = ring[idx] * (1.0 - t) + first * t;
+            }
+        }
+        rings.push(ring);
+        while (rings.len > 5) rings.remove(0);
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float base = min(w, h) * (0.26 + f.bass * 0.04 + f.pulse * 0.03);
+        float amp = min(w, h) * 0.14;
+
+        // Subtle concentric guide circles
+        _paint(themes.mix(bg, pal.border, 0.38));
+        draw_circle(cx, cy, base * 0.65, 1.0);
+        draw_circle(cx, cy, base, 1.0);
+        draw_circle(cx, cy, base * 1.32, 1.0);
+
+        int nr = rings.len;
+        for (int t = 0; t < nr; t++) {
+            float[] ring = rings[t];
+            int n = ring.len;
+            if (n < 3) continue;
+            float age = float(t + 1) / float(nr);
+            float r_scale = 0.84 + 0.05 * float(t);
+            float a_off = spin - float(nr - 1 - t) * 0.16;
+            bool newest = (t == nr - 1);
+            int col = themes.mix(pal.accent, pal.highlight, age);
+            _paint(col, 0.18 + 0.78 * age);
+
+            float r0 = base * r_scale + ring[0] * amp;
+            float a0 = a_off;
+            float sx0 = cx + cos(a0) * r0;
+            float sy0 = cy + sin(a0) * r0;
+            float px = sx0;
+            float py = sy0;
+            for (int i = 1; i < n; i++) {
+                float a = a_off + TAU * float(i) / float(n);
+                float rr = base * r_scale + ring[i] * amp;
+                float nx = cx + cos(a) * rr;
+                float ny = cy + sin(a) * rr;
+                if (newest) _thick_line(px, py, nx, ny, 2.0);
+                else draw_line(px, py, nx, ny);
+                px = nx;
+                py = ny;
+            }
+            if (newest) _thick_line(px, py, sx0, sy0, 2.0);
+            else draw_line(px, py, sx0, sy0);
+        }
+        clear_clip_rect();
+    }
+}
+
+// 15. Physics-driven bouncing EQ orbs with gravity and comet tails
+class BouncingOrbs {
+    Frame f;
+    int count;
+    float[] py;
+    float[] vy;
+    float[] energy;
+
+    string name() { return "Bouncing Orbs"; }
+
+    void update(Frame next) {
+        f = next;
+        if (count <= 0) count = 20;
+        if (py.len != count) {
+            py = make(float[], count);
+            vy = make(float[], count);
+            energy = make(float[], count);
+        }
+
+        float[] b = _bucket_bands(next.bands, count);
+        for (int i = 0; i < count; i++) {
+            float v = b[i];
+            float kick = max(v - energy[i], 0.0);
+            energy[i] = v;
+            if (kick > 0.04) {
+                vy[i] = max(vy[i], 1.15 + v * 1.9 + kick * 2.4);
+            } else if (py[i] <= 0.01 && v > 0.08) {
+                vy[i] = max(vy[i], 0.8 + v * 1.7);
+            }
+            vy[i] -= 3.6 * next.dt;
+            py[i] += vy[i] * next.dt;
+            if (py[i] <= 0.0) {
+                py[i] = 0.0;
+                if (vy[i] < 0.0) vy[i] = -vy[i] * 0.45;
+                if (abs(vy[i]) < 0.08) vy[i] = 0.0;
+            }
+            if (py[i] >= 1.0) {
+                py[i] = 1.0;
+                if (vy[i] > 0.0) vy[i] = -vy[i] * 0.35;
+            }
+        }
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float pad = 22.0;
+        float floor_y = y + h - 24.0;
+        float usable = max(h - 56.0, 20.0);
+        float pw = max(w - pad * 2.0, 10.0);
+
+        _paint(pal.border, 0.55);
+        fill_rect(x + pad, floor_y + 1.0, pw, 1.5);
+
+        int n = py.len > 0 ? py.len : 20;
+        float slot = pw / float(n);
+        float base_r = clamp(slot * 0.28, 4.0, 14.0);
+        for (int i = 0; i < py.len; i++) {
+            float ox = x + pad + (float(i) + 0.5) * slot;
+            float oy = floor_y - base_r - py[i] * usable;
+            float e = clamp(energy[i], 0.0, 1.0);
+            float rad = base_r * (0.85 + e * 0.35);
+            int col = themes.mix(pal.accent, pal.highlight, float(i) / float(imax(n - 1, 1)));
+
+            // Vertical guide and floor shadow
+            _paint(col, 0.10 + e * 0.12);
+            draw_line(ox, oy, ox, floor_y);
+            _paint(col, 0.22 * (1.0 - py[i] * 0.6));
+            fill_circle(ox, floor_y + 1.0, rad * 0.75);
+
+            // 3 trailing comet dots along -vy
+            for (int t = 1; t <= 3; t++) {
+                float ty = clamp(oy + vy[i] * float(t) * 10.0, y + 6.0, floor_y - 2.0);
+                _paint(col, (0.38 - float(t) * 0.10) * (0.5 + 0.5 * e));
+                fill_circle(ox, ty, rad * (0.82 - float(t) * 0.18));
+            }
+
+            // Outer glow, main orb, specular dot
+            _paint(col, 0.18 + e * 0.22);
+            fill_circle(ox, oy, rad * 1.45);
+            _paint(col, 0.94);
+            fill_circle(ox, oy, rad);
+            _paint(pal.fg, 0.85);
+            fill_circle(ox - rad * 0.28, oy - rad * 0.28, max(rad * 0.28, 1.5));
+        }
+        clear_clip_rect();
+    }
+}
+
+// 16. Particle fountain, bass fireworks bursts, and high-frequency sparkles
+class Fireworks {
+    Frame f;
+    int seed;
+    int max_particles;
+    float[] px;
+    float[] py;
+    float[] vx;
+    float[] vy;
+    float[] life;
+    float[] max_life;
+    float[] size;
+    int[] kind;
+    float[] prev_bands;
+    float burst_cd;
+
+    string name() { return "Fireworks"; }
+
+    void emit(float x0, float y0, float vx0, float vy0, float life0, float sz, int k) {
+        if (max_particles <= 0) max_particles = 220;
+        if (px.len >= max_particles) return;
+        px.push(x0);
+        py.push(y0);
+        vx.push(vx0);
+        vy.push(vy0);
+        life.push(life0);
+        max_life.push(life0);
+        size.push(sz);
+        kind.push(k);
+    }
+
+    void update(Frame next) {
+        f = next;
+        if (max_particles <= 0) max_particles = 220;
+        if (seed == 0) seed = 4242;
+        burst_cd = max(burst_cd - next.dt, 0.0);
+
+        float[] npx = [];
+        float[] npy = [];
+        float[] nvx = [];
+        float[] nvy = [];
+        float[] nlife = [];
+        float[] nmax = [];
+        float[] nsize = [];
+        int[] nkind = [];
+
+        float d_fountain = exp(-0.35 * next.dt);
+        float d_burst = exp(-1.2 * next.dt);
+        float d_spark = exp(-2.0 * next.dt);
+        for (int i = 0; i < px.len; i++) {
+            int k = kind[i];
+            float drag = k == 1 ? d_burst : (k == 2 ? d_spark : d_fountain);
+            float vx1 = vx[i] * drag;
+            float vy1 = (vy[i] + 0.85 * next.dt) * drag;
+            float px1 = px[i] + vx1 * next.dt;
+            float py1 = py[i] + vy1 * next.dt;
+            float lf = life[i] - next.dt;
+            if (lf > 0.0 && px1 >= -0.05 && px1 <= 1.05 && py1 <= 1.08) {
+                npx.push(px1);
+                npy.push(py1);
+                nvx.push(vx1);
+                nvy.push(vy1);
+                nlife.push(lf);
+                nmax.push(max_life[i]);
+                nsize.push(size[i]);
+                nkind.push(k);
+            }
+        }
+        px = npx;
+        py = npy;
+        vx = nvx;
+        vy = nvy;
+        life = nlife;
+        max_life = nmax;
+        size = nsize;
+        kind = nkind;
+
+        // Fountain embers along 16 frequency bins
+        int bins = 16;
+        float[] b = _bucket_bands(next.bands, bins);
+        if (prev_bands.len != bins) prev_bands = make(float[], bins);
+        int peak_bin = 0;
+        float peak_val = 0.0;
+        for (int i = 0; i < bins; i++) {
+            float v = b[i];
+            if (v > peak_val) { peak_val = v; peak_bin = i; }
+            float rise = v - prev_bands[i];
+            prev_bands[i] = v;
+            if (rise > 0.08 || (v > 0.45 && ((i + int(next.time * 24.0)) % 3 == 0))) {
+                float bx = (float(i) + 0.5) / float(bins);
+                seed = _rng_step(seed);
+                float svx = (_rng_unit(seed) - 0.5) * 0.16;
+                seed = _rng_step(seed);
+                float svy = -(0.55 + v * 0.65 + _rng_unit(seed) * 0.18);
+                seed = _rng_step(seed);
+                emit(bx, 0.98, svx, svy, 0.85 + _rng_unit(seed) * 0.55, 2.2 + v * 2.2, 0);
+            }
+        }
+
+        // Bass firework burst
+        if (next.pulse > 0.30 && burst_cd <= 0.0) {
+            float bx = (float(peak_bin) + 0.5) / float(bins);
+            seed = _rng_step(seed);
+            float by = 0.25 + _rng_unit(seed) * 0.30;
+            for (int k = 0; k < 18; k++) {
+                float a = TAU * float(k) / 18.0;
+                seed = _rng_step(seed);
+                float sp = 0.28 + _rng_unit(seed) * 0.34;
+                seed = _rng_step(seed);
+                emit(bx, by, cos(a) * sp, sin(a) * sp - 0.12, 0.70 + _rng_unit(seed) * 0.50, 2.4 + _rng_unit(seed) * 1.8, 1);
+            }
+            burst_cd = 0.24;
+        }
+
+        // High-frequency sparkles in upper half
+        if (next.high > 0.22) {
+            int sc = next.high > 0.45 ? 2 : 1;
+            for (int k = 0; k < sc; k++) {
+                seed = _rng_step(seed);
+                float sx = 0.06 + _rng_unit(seed) * 0.88;
+                seed = _rng_step(seed);
+                float sy = 0.08 + _rng_unit(seed) * 0.42;
+                seed = _rng_step(seed);
+                float svx = (_rng_unit(seed) - 0.5) * 0.08;
+                seed = _rng_step(seed);
+                emit(sx, sy, svx, -0.05 - _rng_unit(seed) * 0.08, 0.32 + _rng_unit(seed) * 0.25, 1.8 + _rng_unit(seed) * 1.4, 2);
+            }
+        }
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        for (int i = 0; i < px.len; i++) {
+            float sx = x + px[i] * w;
+            float sy = y + py[i] * h;
+            float t = clamp(life[i] / max(max_life[i], 0.01), 0.0, 1.0);
+            int k = kind[i];
+            int col = k == 1 ? pal.highlight : (k == 2 ? pal.fg : pal.accent);
+            float sz = size[i] * (0.45 + 0.55 * t);
+
+            // Velocity tail
+            float tx = sx - vx[i] * w * 0.045;
+            float ty = sy - vy[i] * h * 0.045;
+            _paint(col, t * 0.55);
+            draw_line(tx, ty, sx, sy);
+
+            // Halo + core
+            _paint(col, t * 0.26);
+            fill_circle(sx, sy, sz * 2.1);
+            _paint(themes.mix(col, pal.fg, 0.4), t * 0.95);
+            fill_circle(sx, sy, sz);
+        }
+        clear_clip_rect();
+    }
+}
+
+// 17. Multi-track / band constellation ring with shockwave ripples and co-peak chords
+class Constellation {
+    Frame f;
+    float[] smooth;
+    float[] prev;
+    float[] rip_a;
+    float[] rip_r;
+    float[] rip_alpha;
+    float drift;
+
+    string name() { return "Constellation"; }
+
+    void update(Frame next) {
+        f = next;
+        drift += next.dt * 0.14;
+
+        bool use_tracks = next.tracks.len >= 3;
+        int n = use_tracks ? imin(next.tracks.len, 16) : 12;
+        float[] vals = use_tracks ? make(float[], n) : _bucket_bands(next.bands, n);
+        if (use_tracks) {
+            for (int i = 0; i < n; i++) {
+                vals[i] = clamp(sqrt(max(next.tracks[i], 0.0)) * 1.25, 0.0, 1.0);
+            }
+        }
+
+        if (smooth.len != n) {
+            smooth = make(float[], n);
+            prev = make(float[], n);
+        }
+        float rise_k = 1.0 - exp(-22.0 * next.dt);
+        float fall_k = 1.0 - exp(-7.0 * next.dt);
+        for (int i = 0; i < n; i++) {
+            float v = vals[i];
+            float cur = smooth[i];
+            cur += (v - cur) * (v > cur ? rise_k : fall_k);
+            smooth[i] = cur;
+            if (v - prev[i] > 0.14 && v > 0.26 && rip_a.len < 24) {
+                float a = drift + TAU * float(i) / float(n);
+                rip_a.push(a);
+                rip_r.push(0.02);
+                rip_alpha.push(0.85);
+            }
+            prev[i] = v;
+        }
+
+        float[] na = [];
+        float[] nr = [];
+        float[] nl = [];
+        for (int i = 0; i < rip_a.len; i++) {
+            float al = rip_alpha[i] - next.dt * 1.4;
+            if (al > 0.02) {
+                na.push(rip_a[i]);
+                nr.push(rip_r[i] + next.dt * 0.55);
+                nl.push(al);
+            }
+        }
+        rip_a = na;
+        rip_r = nr;
+        rip_alpha = nl;
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float rx = w * 0.34;
+        float ry = h * 0.34;
+        float min_r = min(rx, ry);
+
+        // Subtle orbital guide
+        _paint(themes.mix(bg, pal.border, 0.38));
+        draw_circle(cx, cy, min_r, 1.0);
+
+        int n = smooth.len;
+        if (n > 0) {
+            float[] nx = make(float[], n);
+            float[] ny = make(float[], n);
+            for (int i = 0; i < n; i++) {
+                float a = drift + TAU * float(i) / float(n);
+                float mod = 1.0 + smooth[i] * 0.14;
+                nx[i] = cx + cos(a) * rx * mod;
+                ny[i] = cy + sin(a) * ry * mod;
+            }
+
+            // Chord lines between co-peaking nodes
+            for (int i = 0; i < n; i++) {
+                if (smooth[i] <= 0.18) continue;
+                for (int j = i + 1; j < n; j++) {
+                    if (smooth[j] <= 0.18) continue;
+                    float strength = min(smooth[i], smooth[j]);
+                    int lcol = themes.mix(pal.accent, pal.highlight, strength);
+                    _paint(lcol, clamp(strength * 0.72, 0.08, 0.72));
+                    draw_line(nx[i], ny[i], nx[j], ny[j]);
+                }
+            }
+
+            // Expanding shockwave ripples at node angles
+            for (int i = 0; i < rip_a.len; i++) {
+                float a = rip_a[i];
+                float px = cx + cos(a) * rx;
+                float py = cy + sin(a) * ry;
+                float rad = max(rip_r[i] * min_r * 0.65, 2.0);
+                _paint(pal.highlight, rip_alpha[i] * 0.75);
+                draw_circle(px, py, rad, 1.4);
+            }
+
+            // Node halos, bodies, and bright cores
+            for (int i = 0; i < n; i++) {
+                float lv = clamp(smooth[i], 0.0, 1.0);
+                float body_r = 4.0 + lv * 11.0;
+                int col = themes.mix(pal.accent, pal.highlight, float(i) / float(imax(n - 1, 1)));
+                _paint(col, 0.16 + lv * 0.28);
+                fill_circle(nx[i], ny[i], body_r * 1.9);
+                _paint(col, 0.92);
+                fill_circle(nx[i], ny[i], body_r);
+                _paint(pal.fg, 0.85);
+                fill_circle(nx[i], ny[i], max(body_r * 0.35, 1.8));
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
 Visualizer[] defaults() {
-    return [Spectrum{}, Scope{}, Mirror{}, Radial{}, Vector{}, Meters{}, Waterfall{}];
+    return [
+        Spectrum{}, Scope{}, Mirror{}, Radial{}, Vector{}, Meters{}, Waterfall{},
+        Ridgeline{}, Synthwave{}, AnalogVU{}, LedDeck{}, Starfield{},
+        Kaleidoscope{}, PolarWave{}, BouncingOrbs{}, Fireworks{}, Constellation{},
+    ];
 }
 
 // --- Plugin Rack & switcher -------------------------------------------------

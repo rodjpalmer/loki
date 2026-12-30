@@ -160,7 +160,7 @@ test "vis sampler smooths bands and decays when silent" {
 test "vis rack switching, custom plugin, and dropdown" {
     reset_audio();
     vis.Rack r = vis.rack(-1, "test_vis");
-    assert(r.items.len == 7);
+    assert(r.items.len == 17);
     assert(r.current_name() == "Spectrum");
 
     r.next();
@@ -229,4 +229,103 @@ test "waterfall accumulates history and caps cleanly" {
     r.select("Waterfall");
     assert(r.current_name() == "Waterfall");
     audio.stop_all();
+}
+
+test "all default visualizers register uniquely and update cleanly" {
+    reset_audio();
+    vis.Visualizer[] all = vis.defaults();
+    assert(all.len == 17, format("expected 17 default visualizers, got {}", all.len));
+
+    map[string]bool seen = {};
+    vis.Rack r = vis.rack(-1, "all_vis");
+    for (vis.Visualizer v : all) {
+        string nm = v.name();
+        assert(nm != "", "visualizer name must not be empty");
+        assert(!seen.has(nm), format("duplicate visualizer name: {}", nm));
+        seen[nm] = true;
+        r.select(nm);
+        assert(r.current_name() == nm, format("failed to select {}", nm));
+    }
+
+    vis.Sampler s = vis.sampler(-1, 48, 256);
+    float[] tracks = [0.6, 0.2, 0.8, 0.1, 0.5, 0.3];
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 69, 0.9);
+    audio.render_offline(2400);
+
+    for (int i = 0; i < 15; i++) {
+        vis.Frame fr = s.sample(0.025, float(i) * 0.25, tracks);
+        for (vis.Visualizer v : all) v.update(fr);
+    }
+
+    audio.stop_all();
+    audio.render_offline(4800);
+    for (int i = 0; i < 10; i++) {
+        vis.Frame fr = s.sample(0.05, float(i) * 0.25, []);
+        for (vis.Visualizer v : all) v.update(fr);
+    }
+}
+
+test "stateful visualizers maintain bounds and decay" {
+    reset_audio();
+    vis.Sampler s = vis.sampler(-1, 48, 256);
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 60, 0.95);
+    audio.render_offline(2400);
+
+    vis.Ridgeline rl = vis.Ridgeline{ .cap = 10, .step_dt = 0.02 };
+    vis.Synthwave sw = vis.Synthwave{};
+    vis.AnalogVU vu = vis.AnalogVU{};
+    vis.LedDeck ld = vis.LedDeck{};
+    vis.Starfield sf = vis.Starfield{};
+    vis.Kaleidoscope kd = vis.Kaleidoscope{};
+    vis.PolarWave pw = vis.PolarWave{};
+    vis.BouncingOrbs bo = vis.BouncingOrbs{};
+    vis.Fireworks fw = vis.Fireworks{};
+    vis.Constellation co = vis.Constellation{};
+
+    for (int i = 0; i < 16; i++) {
+        float[] tr = (i % 2 == 0) ? [0.9, 0.1, 0.7, 0.4] : [0.2, 0.8, 0.1, 0.6];
+        vis.Frame fr = s.sample(0.03, float(i) * 0.25, tr);
+        rl.update(fr);
+        sw.update(fr);
+        vu.update(fr);
+        ld.update(fr);
+        sf.update(fr);
+        kd.update(fr);
+        pw.update(fr);
+        bo.update(fr);
+        fw.update(fr);
+        co.update(fr);
+    }
+
+    assert(rl.count == 10 && rl.rows.len == 10, "ridgeline should cap history");
+    assert(sw.scroll >= 0.0 && sw.scroll < 1.0, "synthwave scroll should wrap in [0, 1)");
+    assert(vu.pos_l > 0.1 || vu.pos_r > 0.1, "analog VU should deflect on active signal");
+    float max_glow = max_abs(ld.glow);
+    assert(max_glow > 0.2, "LED deck should light up on active signal");
+    assert(sf.sx.len == 180 && sf.ring_z.len <= 12, "starfield should keep valid stars and capped rings");
+    assert(kd.trail_x.len <= 4 && kd.trail_y.len <= 4, "kaleidoscope trail should cap at 4");
+    assert(pw.rings.len <= 5, "polar wave rings should cap at 5");
+    for (float yv : bo.py) {
+        assert(yv >= 0.0 && yv <= 1.0, "bouncing orbs must stay within [0, 1]");
+    }
+    assert(fw.px.len > 0 && fw.px.len <= fw.max_particles, "fireworks should spawn and cap particles");
+    assert(co.smooth.len == 4, "constellation should use track count when >= 3");
+
+    // Silence decay and bands fallback
+    audio.stop_all();
+    audio.render_offline(9600);
+    float vu_peak = max(vu.pos_l, vu.pos_r);
+    for (int i = 0; i < 40; i++) {
+        vis.Frame fr = s.sample(0.05, 0.0, []);
+        vu.update(fr);
+        ld.update(fr);
+        fw.update(fr);
+        co.update(fr);
+    }
+    assert(max(vu.pos_l, vu.pos_r) < vu_peak, "analog VU should decay in silence");
+    assert(max_abs(ld.glow) < max_glow, "LED deck glow should decay in silence");
+    assert(fw.px.len == 0, "fireworks particles should expire in silence");
+    assert(co.smooth.len == 12, "constellation should fall back to 12 band nodes");
 }
