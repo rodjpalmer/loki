@@ -1,0 +1,108 @@
+// std:vector_ui: the mouse in a view, without a window
+import "loki:vector";
+import "std:vector_ui";
+
+bool near(float a, float b) { return abs(a - b) < 0.001; }
+
+vector_ui.View test_view() {
+    vector.Scene s = vector.scene(100, 50);
+    vector.Node house = s.root.group(20, 20);
+    house.id = "house";
+    house.rect(0, 0, 10, 10);
+    s.root.rect(60, 20, 10, 10);
+    return vector_ui.view(s);
+}
+void at(vector_ui.View v, float x, float y, bool down = false, float wheel = 0) { v.input(x, y, true, down, wheel, 400, 400); }
+
+test "all of the scene fits, in the middle" {
+    vector_ui.View v = test_view();
+    at(v, 0, 100);
+    assert(near(v.mouse.x, 0) && near(v.mouse.y, 0));
+    at(v, 400, 300);
+    assert(near(v.mouse.x, 100) && near(v.mouse.y, 50));
+}
+
+test "a shape stands for the thing it belongs to" {
+    vector_ui.View v = test_view();
+    at(v, 100, 200);
+    assert(v.hovered != null && v.hovered.id == "house");
+    at(v, 260, 200);
+    assert(v.hovered == v.scene.root.children[1], "or for itself");
+    at(v, 10, 10);
+    assert(v.hovered == null);
+}
+
+test "the wheel zooms at the mouse" {
+    vector_ui.View v = test_view();
+    at(v, 100, 200);
+    vector.Point was = v.mouse;
+    at(v, 100, 200, false, 3);
+    assert(v.zoom > 1.7 && near(v.mouse.x, was.x) && near(v.mouse.y, was.y));
+    for (int i : 0..40) at(v, 100, 200, false, 5);
+    assert(v.zoom == v.most);
+    v.reset();
+    at(v, 100, 200);
+    assert(near(v.mouse.x, was.x));
+}
+
+test "clicks" {
+    vector_ui.View v = test_view();
+    at(v, 100, 200, true);
+    assert(v.held.id == "house" && v.clicked == null);
+    at(v, 102, 201, true);
+    at(v, 102, 201);
+    assert(v.clicked.id == "house" && v.held == null && v.x == 50, "a small tremble is no drag");
+    at(v, 102, 201);
+    assert(v.clicked == null, "only once");
+    at(v, 100, 200, true);
+    at(v, 200, 200, true);
+    at(v, 200, 200);
+    assert(v.clicked == null && v.dropped == null);
+}
+
+test "dragging looks around" {
+    vector_ui.View v = test_view();
+    at(v, 200, 200, true);
+    at(v, 160, 200, true);
+    assert(near(v.x, 60) && near(v.y, 25) && near(v.mouse.x, 50), "what was taken stays under the mouse");
+    at(v, 120, 200, true);
+    assert(near(v.x, 70));
+    for (int i : 0..50) { at(v, 390, 200, true); at(v, 390, 200); at(v, 10, 200, true); }
+    assert(v.x <= 100);
+}
+
+test "or moves things" {
+    vector_ui.View v = test_view();
+    v.can_move = true;
+    vector.Node house = v.scene.find("house");
+    v.scene.root.set_scale(0.5);
+    v.scene.root.x = 25;
+    at(v, 145, 145);                                // 36, 11 in the scene
+    assert(v.hovered == house);
+    at(v, 145, 145, true);
+    at(v, 185, 145, true);
+    assert(v.moved == house && near(house.x, 40) && near(house.y, 20) && v.x == 50, "in the units of its group");
+    at(v, 185, 145, true);
+    assert(v.moved == null && v.held == house);
+    at(v, 185, 145);
+    assert(v.dropped == house && v.clicked == null);
+    at(v, 10, 145, true);
+    at(v, 50, 145, true);
+    assert(near(v.x, 40), "nothing there: looks around");
+}
+
+test "not when something else has the mouse" {
+    vector_ui.View v = test_view();
+    v.input(100, 200, false, true, 1, 400, 400);
+    assert(v.hovered == null && v.held == null && v.zoom == 1.0);
+    at(v, 100, 200, true);
+    assert(v.held == null, "it went down elsewhere");
+}
+
+test "a part of it" {
+    vector_ui.View v = test_view();
+    at(v, 0, 0);
+    v.look_at(v.scene.find("house").bounds());
+    at(v, 0, 0);
+    assert(near(v.mouse.x, 20) && near(v.mouse.y, 20));
+}

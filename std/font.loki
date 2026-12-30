@@ -252,6 +252,83 @@ Face face(float size, Look l = look(), string letters = "") {
     return f;
 }
 
+// The letters as lines, for loki:vector, where they stay sharp at any size:
+//     vector.Node t = s.root.text("Hello", 20, 20, 24, font.letters());
+// An outline, a shadow and contrast are not for these.
+class Letters {
+    Look look;
+
+    float thick(float size) { return size * look.weight; }
+    float line_height(float size) { return size * look.line; }
+    float width(string s, float size) {
+        float wide = 0;
+        for (string l : strings.split(s, "\n")) {
+            float x = 0;
+            for (rune r : l) x += _step(int(r), size);
+            wide = max(wide, x - (look.advance > 0 ? 0.0 : size * look.gap));
+        }
+        return wide;
+    }
+    // One line, as the steps of a path for a round pen that is thick(size) wide
+    float[] path(string s, float size) {
+        float[] out = [];
+        float left = 0;
+        for (rune r : s) {
+            int c = int(r);
+            if (c != ' ' && c != 0xa0) out = _letter(out, _strokes(c), c, left, size);
+            left += _step(c, size);
+        }
+        return out;
+    }
+
+    Point[][] _strokes(int c) {
+        read_strokes();
+        Point[][] all = look.advance > 0 && EVEN.has(c) ? EVEN[c] : STROKES.has(c) ? STROKES[c] : STROKES[0];
+        if (c == '0' && look.slash_zero) { all = [s for s in all]; all.push([Point{.x = 1.6, .y = 9}, Point{.x = 5.4, .y = 3}]); }
+        if (look.serif > 0) all = with_serifs(all, look.serif * 3.2, look.serif * 2);
+        return all;
+    }
+    float _unit(float size) { return max(size * 0.7 - thick(size), size * 0.01) / 12; }
+    float _across(Point[][] all, float size) {
+        float across = _unit(size) * look.wide * (1 + max(look.weight - 0.1, 0) * 3);
+        return look.advance > 0 ? narrowed(all, across, size * look.advance - thick(size) * 1.3) : across;
+    }
+    float _wide(Point[][] all) {
+        float x = 0;
+        for (Point[] s : all) for (Point p : s) x = max(x, p.x);
+        return x;
+    }
+    float _step(int c, float size) {
+        if (look.advance > 0) return size * look.advance;
+        if (c == ' ' || c == 0xa0) return size * 0.3 * look.wide;
+        Point[][] all = _strokes(c);
+        return (c >= '0' && c <= '9' ? 7.0 : _wide(all)) * _across(all, size) + thick(size) + size * look.gap;
+    }
+    float[] _letter(float[] out, Point[][] all, int c, float left, float size) {
+        float across = _across(all, size);
+        float unit = _unit(size);
+        float pen = thick(size);
+        float from = left + pen / 2;
+        if (look.advance > 0) from += (size * look.advance - pen - _wide(all) * across) / 2;
+        else if (c >= '0' && c <= '9') from += (7 - _wide(all)) * across / 2;
+        float top = size * (look.line - 0.7) / 2 + pen / 2;
+        for (Point[] s : all) {
+            Point[] line = [Point{.x = from + p.x * across + (12 - p.y) * unit * look.slant, .y = top + p.y * unit, .soft = p.soft} for p in s];
+            out = steps(out, [0.0, line[0].x, line[0].y]);
+            for (int i = 1; i < line.len; i++) {
+                Point p = line[i];
+                if (!p.soft || i == line.len - 1 || look.round <= 0) { out = steps(out, [1.0, p.x, p.y]); continue; }
+                Point a = shorter(p, line[i - 1], look.round * 4.5 * unit);
+                Point b = shorter(p, line[i + 1], look.round * 4.5 * unit);
+                out = steps(out, [1.0, a.x, a.y, 3, lerp(a.x, p.x, 0.55), lerp(a.y, p.y, 0.55), lerp(b.x, p.x, 0.55), lerp(b.y, p.y, 0.55), b.x, b.y]);
+            }
+        }
+        return out;
+    }
+}
+Letters letters(Look l = look()) { return Letters{.look = l}; }
+float[] steps(float[] out, float[] numbers) { for (float n : numbers) out.push(n); return out; }
+
 // --- from strokes to pixels -----------------------------------------------------------------
 
 struct Point {

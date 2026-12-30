@@ -1,0 +1,86 @@
+// A drawing that stays alive: loki:vector keeps every shape, so each can be found under the
+// mouse, moved and turned. Drag anything. The right button turns it, the wheel zooms, dragging the
+// sky looks around, and Home shows all of it again.
+import "loki:vector";
+import "std:font";
+import "std:vector_ui";
+
+vector.Scene scene;
+vector.Node hands;          // of the clock on the house
+vector_ui.View view;
+
+void build() {
+    scene = vector.scene(480, 320, 0x7a9a5a);
+    vector.Node root = scene.root;
+    vector.Node sky = root.rect(0, 0, 480, 210);
+    sky.fill_gradient = vector.linear([0x4a7ab5, 0xf7dcb0]);
+    sky.ignored = true;     // the mouse goes through it
+
+    vector.Node sun = root.circle(390, 60, 28);
+    sun.fill_gradient = vector.radial([0xffffff, 0xffc820]);
+
+    vector.Node hills = root.path("M0 215 C80 130 150 150 220 205 S380 140 480 195 V230 H0 z");
+    hills.fill = 0x5a8a4a;
+    hills.ignored = true;
+
+    // A group moves, turns and fades as one. With an id it is one thing for the mouse too
+    vector.Node house = root.group(150, 190);
+    house.id = "house";
+    look(house.rect(0, 0, 110, 80, 3), 0xf0dfc0, 3);
+    look(house.path("M-12 2 L55 -50 L122 2 z"), 0xb04040, 4);
+    look(house.path("M42 80 V48 A13 13 0 0 1 68 48 V80 z"), 0x704a28, 2);
+    look(house.circle(55, -16, 12), 0xffffff, 2);
+    hands = house.group(55, -16);
+    hands.line(0, 0, 0, -9, 1.5, 0x302018);
+    hands.line(0, 0, 5, 3, 1.5, 0x302018);
+
+    for (int i : 0..3) {
+        vector.Node tree = root.group(310 + i * 55, 230 + i % 2 * 14);
+        tree.id = "tree";
+        look(tree.rect(-4, 0, 8, 26), 0x70502c, 2);
+        look(tree.path("M0 -52 L24 4 Q0 14 -24 4 z"), 0x2f6b3a, 3);
+    }
+    root.text("Drag me", 60, 270, 26, font.letters(), .Middle).fill = 0xffffff;
+
+    view = vector_ui.view(scene);
+    view.can_move = true;
+}
+
+void look(vector.Node n, int fill, float width) {
+    n.fill = fill;
+    n.stroke = 0x302018;
+    n.width = width;
+    n.join = .Round;
+}
+
+bool! init() {
+    try window_open("Vector", 960, 640);
+    build();
+    return true;
+}
+
+bool frame(float dt) {
+    Event e = {};
+    while (poll_event(e)) {
+        if (e.type == .Quit || (e.type == .KeyDown && e.key == .Escape)) return false;
+        if (e.type == .KeyDown && e.key == .Home) view.reset();
+        view.feed(e);
+    }
+    if (mouse_down(3) && view.hovered != null) view.hovered.angle += 90 * dt;
+    if (view.held != null) view.held.to_front();
+    hands.angle += 30 * dt;
+
+    set_color(0, 0, 0, 255);
+    clear();
+    view.show(0, 0, window_width(), window_height());
+    present();
+    return true;
+}
+
+test "a part of the house moves all of it" {
+    build();
+    view.input(205 * 2, 260 * 2, true, false, 0, 960, 640);
+    assert(view.hovered == scene.find("house"));
+    view.input(20, 20, true, false, 0, 960, 640);
+    assert(view.hovered == null, "the sky is ignored");
+}

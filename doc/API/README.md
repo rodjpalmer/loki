@@ -51,6 +51,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | Page | Covers |
 |---|---|
 | [audio.md](media/audio.md) | Synthesizers, samplers, trackers & FX (`loki:audio`) |
+| [vector.md](media/vector.md) | Shapes that stay sharp, in a tree you can change and click (`loki:vector`) |
 | [texture.md](media/texture.md) | Procedural texture generation (`loki:texture`) |
 | [csg.md](media/csg.md) | 3D CSG modeling & Quake/TrenchBroom maps (`loki:csg`) |
 | [ui.md](media/ui.md) | Pluggable 2D/3D widget library (`loki:ui`) |
