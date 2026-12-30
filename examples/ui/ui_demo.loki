@@ -119,28 +119,89 @@ string user_name = "Loki";
 string status_msg = "Try dragging windows, switching painters, or editing themes.";
 ui.Color custom_accent = ui.hex(0x3584E4);
 
-string[] PAINTER_NAMES = ["Modern (GTK4)", "Classic (90s)", "Minimal (HUD)", "Neon (Custom)"];
-string[] THEME_NAMES   = ["Adwaita Dark", "Adwaita Light", "Nord", "Retro", "HUD Glass"];
+string[] PAINTER_NAMES = [
+    "Modern (GTK4)",
+    "Classic (90s)",
+    "Minimal (HUD)",
+    "Mac Classic (1984)",
+    "Windows 3.1 (1992)",
+    "X11 Motif / CDE",
+    "Apple II CRT",
+    "Amiga Workbench 1.3",
+    "DOS Turbo Vision",
+    "Neon (Custom)",
+];
+string[] THEME_NAMES = [
+    "Adwaita Dark",
+    "Adwaita Light",
+    "Nord",
+    "Retro",
+    "HUD Glass",
+    "Mac Classic (1984)",
+    "Windows 3.1 (1992)",
+    "X11 Motif / CDE",
+    "Apple II Green",
+    "Apple II Amber",
+    "Amiga Workbench",
+    "DOS Turbo Vision",
+    "NeXTSTEP (1989)",
+    "BeOS / Haiku",
+];
 string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
 string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
 
 string[] log_lines = make(string[], 0);
+
+ui.Theme theme_by_index(int idx) {
+    switch (idx) {
+        case 0:  return ui_themes.adwaita_dark();
+        case 1:  return ui_themes.adwaita_light();
+        case 2:  return ui_themes.nord();
+        case 3:  return ui_themes.retro();
+        case 4:  return ui_themes.hud();
+        case 5:  return ui_themes.mac_classic();
+        case 6:  return ui_themes.win31();
+        case 7:  return ui_themes.motif();
+        case 8:  return ui_themes.apple2();
+        case 9:  return ui_themes.apple2_amber();
+        case 10: return ui_themes.amiga();
+        case 11: return ui_themes.turbo_vision();
+        case 12: return ui_themes.nextstep();
+        case 13: return ui_themes.beos();
+    }
+    return ui_themes.adwaita_dark();
+}
+
+int default_theme_for_painter(int p_idx) {
+    switch (p_idx) {
+        case 0: return 0;  // Modern -> Adwaita Dark
+        case 1: return 3;  // Classic -> Retro
+        case 2: return 4;  // Minimal -> HUD Glass
+        case 3: return 5;  // Mac Classic -> Mac Classic
+        case 4: return 6;  // Windows 3.1 -> Windows 3.1
+        case 5: return 7;  // X11 Motif -> Motif
+        case 6: return 8;  // Apple II -> Apple II Green
+        case 7: return 10; // Amiga -> Amiga Workbench
+        case 8: return 11; // Turbo Vision -> DOS Turbo Vision
+        case 9: return 0;  // Neon -> Adwaita Dark
+    }
+    return 0;
+}
 
 void apply_style() {
     switch (painter_idx) {
         case 0: ctx.set_painter(ui_themes.modern_painter());
         case 1: ctx.set_painter(ui_themes.classic_painter());
         case 2: ctx.set_painter(ui_themes.minimal_painter());
-        case 3: ctx.set_painter(NeonPainter{ .base = ui_themes.ModernPainter{} });
+        case 3: ctx.set_painter(ui_themes.mac_classic_painter());
+        case 4: ctx.set_painter(ui_themes.win31_painter());
+        case 5: ctx.set_painter(ui_themes.motif_painter());
+        case 6: ctx.set_painter(ui_themes.apple2_painter());
+        case 7: ctx.set_painter(ui_themes.amiga_painter());
+        case 8: ctx.set_painter(ui_themes.turbo_vision_painter());
+        case 9: ctx.set_painter(NeonPainter{ .base = ui_themes.ModernPainter{} });
     }
-    ui.Theme t = ui_themes.adwaita_dark();
-    switch (theme_idx) {
-        case 0: t = ui_themes.adwaita_dark();
-        case 1: t = ui_themes.adwaita_light();
-        case 2: t = ui_themes.nord();
-        case 3: t = ui_themes.retro();
-        case 4: t = ui_themes.hud();
-    }
+    ui.Theme t = theme_by_index(theme_idx);
     t = t with {
         accent = custom_accent,
         accent_hover = ui.brighten(custom_accent, 22),
@@ -181,21 +242,17 @@ bool frame(float dt) {
         int np = ctx.dropdown("painter", PAINTER_NAMES, painter_idx);
         if (np != painter_idx) {
             painter_idx = np;
+            theme_idx = default_theme_for_painter(painter_idx);
+            ui.Theme base = theme_by_index(theme_idx);
+            custom_accent = base.accent;
+            radius_override = base.radius;
             apply_style();
             log_lines.push("Switched painter -> " + PAINTER_NAMES[painter_idx]);
         }
         int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
         if (nt != theme_idx) {
             theme_idx = nt;
-            // Sync accent swatch to the new preset's accent
-            ui.Theme base = ui_themes.adwaita_dark();
-            switch (theme_idx) {
-                case 0: base = ui_themes.adwaita_dark();
-                case 1: base = ui_themes.adwaita_light();
-                case 2: base = ui_themes.nord();
-                case 3: base = ui_themes.retro();
-                case 4: base = ui_themes.hud();
-            }
+            ui.Theme base = theme_by_index(theme_idx);
             custom_accent = base.accent;
             radius_override = base.radius;
             apply_style();

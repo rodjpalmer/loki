@@ -918,7 +918,1583 @@ class MinimalPainter {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Retro Tribute Theme Presets (Historical UI Homages)
+// ---------------------------------------------------------------------------
+
+// Classic Macintosh (System 1-7, 1984-1991): crisp 1-bit monochrome
+ui.Theme mac_classic() {
+    return ui.Theme{
+        .bg                = ui.hex(0xFFFFFF, 255),
+        .panel             = ui.hex(0xFFFFFF, 255),
+        .surface           = ui.hex(0xFFFFFF, 255),
+        .surface_hover     = ui.hex(0xEEEEEE, 255),
+        .surface_active    = ui.hex(0x000000, 255),
+        .accent            = ui.hex(0x000000, 255),
+        .accent_hover      = ui.hex(0x222222, 255),
+        .accent_active     = ui.hex(0x000000, 255),
+        .text              = ui.hex(0x000000, 255),
+        .text_muted        = ui.hex(0x555555, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x000000, 255),
+        .border_focus      = ui.hex(0x000000, 255),
+        .title_bg          = ui.hex(0xFFFFFF, 255),
+        .title_bg_inactive = ui.hex(0xFFFFFF, 255),
+        .title_text        = ui.hex(0x000000, 255),
+        .scrollbar_bg      = ui.hex(0xDDDDDD, 255),
+        .scrollbar_thumb   = ui.hex(0xFFFFFF, 255),
+        .danger            = ui.hex(0x000000, 255),
+        .success           = ui.hex(0x000000, 255),
+        .warning           = ui.hex(0x000000, 255),
+        .shadow            = ui.hex(0x000000, 255),
+
+        .radius            = 6.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 15.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 14.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+// Windows 3.1 (1992): light grey chrome, navy titlebar, crisp black 1px outlines
+ui.Theme win31() {
+    return ui.Theme{
+        .bg                = ui.hex(0xC0C0C0, 255),
+        .panel             = ui.hex(0xC0C0C0, 255),
+        .surface           = ui.hex(0xC0C0C0, 255),
+        .surface_hover     = ui.hex(0xCFCFCF, 255),
+        .surface_active    = ui.hex(0xA8A8A8, 255),
+        .accent            = ui.hex(0x000080, 255),
+        .accent_hover      = ui.hex(0x1010A0, 255),
+        .accent_active     = ui.hex(0x000060, 255),
+        .text              = ui.hex(0x000000, 255),
+        .text_muted        = ui.hex(0x585858, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x000000, 255),
+        .border_focus      = ui.hex(0x000080, 255),
+        .title_bg          = ui.hex(0x000080, 255),
+        .title_bg_inactive = ui.hex(0xFFFFFF, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0xDFDFDF, 255),
+        .scrollbar_thumb   = ui.hex(0xC0C0C0, 255),
+        .danger            = ui.hex(0x800000, 255),
+        .success           = ui.hex(0x008000, 255),
+        .warning           = ui.hex(0x808000, 255),
+        .shadow            = ui.rgba(0, 0, 0, 90),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 8.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 16.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 14.0,
+        .focus_ring        = 1.0,
+    };
+}
+
+// X11 Motif / CDE (1990s Unix workstation): slate grey, teal/crimson accents, thick 3D chisels
+ui.Theme motif() {
+    return ui.Theme{
+        .bg                = ui.hex(0xAEB2C3, 255),
+        .panel             = ui.hex(0xA4A8BA, 255),
+        .surface           = ui.hex(0xAEB2C3, 255),
+        .surface_hover     = ui.hex(0xBCC0D0, 255),
+        .surface_active    = ui.hex(0x9498AA, 255),
+        .accent            = ui.hex(0xB24D7A, 255),
+        .accent_hover      = ui.hex(0xC65F8C, 255),
+        .accent_active     = ui.hex(0x963C64, 255),
+        .text              = ui.hex(0x101218, 255),
+        .text_muted        = ui.hex(0x424656, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x525668, 255),
+        .border_focus      = ui.hex(0x1C1E28, 255),
+        .title_bg          = ui.hex(0x5F9EA0, 255),
+        .title_bg_inactive = ui.hex(0x8C90A2, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0x8D91A3, 255),
+        .scrollbar_thumb   = ui.hex(0xAEB2C3, 255),
+        .danger            = ui.hex(0xA83232, 255),
+        .success           = ui.hex(0x2E7D5E, 255),
+        .warning           = ui.hex(0xB8860B, 255),
+        .shadow            = ui.rgba(0, 0, 0, 90),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 2.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 28.0,
+        .title_height      = 26.0,
+        .scrollbar_size    = 16.0,
+        .slider_height     = 10.0,
+        .slider_knob       = 8.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+// Apple II (Green Phosphor CRT)
+ui.Theme apple2() {
+    return ui.Theme{
+        .bg                = ui.hex(0x071007, 255),
+        .panel             = ui.hex(0x0A160A, 255),
+        .surface           = ui.hex(0x071007, 255),
+        .surface_hover     = ui.hex(0x143214, 255),
+        .surface_active    = ui.hex(0x33FF33, 255),
+        .accent            = ui.hex(0x33FF33, 255),
+        .accent_hover      = ui.hex(0x66FF66, 255),
+        .accent_active     = ui.hex(0x1ECC1E, 255),
+        .text              = ui.hex(0x33FF33, 255),
+        .text_muted        = ui.hex(0x1F9E1F, 255),
+        .text_on_accent    = ui.hex(0x071007, 255),
+        .border            = ui.hex(0x33FF33, 255),
+        .border_focus      = ui.hex(0x99FF99, 255),
+        .title_bg          = ui.hex(0x33FF33, 255),
+        .title_bg_inactive = ui.hex(0x143814, 255),
+        .title_text        = ui.hex(0x071007, 255),
+        .scrollbar_bg      = ui.hex(0x0D200D, 255),
+        .scrollbar_thumb   = ui.hex(0x33FF33, 255),
+        .danger            = ui.hex(0x33FF33, 255),
+        .success           = ui.hex(0x33FF33, 255),
+        .warning           = ui.hex(0x33FF33, 255),
+        .shadow            = ui.rgba(0, 0, 0, 0),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 12.0,
+        .slider_height     = 10.0,
+        .slider_knob       = 6.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 1.0,
+    };
+}
+
+// Apple II / Monitor III (Amber Phosphor CRT)
+ui.Theme apple2_amber() {
+    return apple2() with {
+        bg                = ui.hex(0x120B04, 255),
+        panel             = ui.hex(0x1A1006, 255),
+        surface           = ui.hex(0x120B04, 255),
+        surface_hover     = ui.hex(0x38240A, 255),
+        surface_active    = ui.hex(0xFFB000, 255),
+        accent            = ui.hex(0xFFB000, 255),
+        accent_hover      = ui.hex(0xFFCC44, 255),
+        accent_active     = ui.hex(0xCC8800, 255),
+        text              = ui.hex(0xFFB000, 255),
+        text_muted        = ui.hex(0xA67000, 255),
+        text_on_accent    = ui.hex(0x120B04, 255),
+        border            = ui.hex(0xFFB000, 255),
+        border_focus      = ui.hex(0xFFE080, 255),
+        title_bg          = ui.hex(0xFFB000, 255),
+        title_bg_inactive = ui.hex(0x402A08, 255),
+        title_text        = ui.hex(0x120B04, 255),
+        scrollbar_bg      = ui.hex(0x241606, 255),
+        scrollbar_thumb   = ui.hex(0xFFB000, 255),
+        danger            = ui.hex(0xFFB000, 255),
+        success           = ui.hex(0xFFB000, 255),
+        warning           = ui.hex(0xFFB000, 255),
+    };
+}
+
+// Amiga Workbench 1.3 (1985): iconic 4-color blue / white / black / orange
+ui.Theme amiga() {
+    return ui.Theme{
+        .bg                = ui.hex(0x0055AA, 255),
+        .panel             = ui.hex(0x004890, 255),
+        .surface           = ui.hex(0x0055AA, 255),
+        .surface_hover     = ui.hex(0x0066CC, 255),
+        .surface_active    = ui.hex(0xFF8800, 255),
+        .accent            = ui.hex(0xFF8800, 255),
+        .accent_hover      = ui.hex(0xFFA033, 255),
+        .accent_active     = ui.hex(0xDD7000, 255),
+        .text              = ui.hex(0xFFFFFF, 255),
+        .text_muted        = ui.hex(0xB8D4F2, 255),
+        .text_on_accent    = ui.hex(0x000022, 255),
+        .border            = ui.hex(0xFFFFFF, 255),
+        .border_focus      = ui.hex(0xFF8800, 255),
+        .title_bg          = ui.hex(0xFFFFFF, 255),
+        .title_bg_inactive = ui.hex(0xD8E4F0, 255),
+        .title_text        = ui.hex(0x0055AA, 255),
+        .scrollbar_bg      = ui.hex(0x000022, 255),
+        .scrollbar_thumb   = ui.hex(0xFFFFFF, 255),
+        .danger            = ui.hex(0xFF8800, 255),
+        .success           = ui.hex(0xFFFFFF, 255),
+        .warning           = ui.hex(0xFF8800, 255),
+        .shadow            = ui.hex(0x000022, 255),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 2.0,
+        .padding           = 9.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 14.0,
+        .slider_height     = 10.0,
+        .slider_knob       = 8.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 2.0,
+    };
+}
+
+// Borland DOS Turbo Vision (1990): blue/cyan TUI, emerald shadowed buttons, yellow highlights
+ui.Theme turbo_vision() {
+    return ui.Theme{
+        .bg                = ui.hex(0x00AAAA, 255),
+        .panel             = ui.hex(0x0000AA, 255),
+        .surface           = ui.hex(0x00AA00, 255),
+        .surface_hover     = ui.hex(0x00CC00, 255),
+        .surface_active    = ui.hex(0x008800, 255),
+        .accent            = ui.hex(0x00AA00, 255),
+        .accent_hover      = ui.hex(0x00CC00, 255),
+        .accent_active     = ui.hex(0x008800, 255),
+        .text              = ui.hex(0x000000, 255),
+        .text_muted        = ui.hex(0xFFFFFF, 255),
+        .text_on_accent    = ui.hex(0xFFFF55, 255),
+        .border            = ui.hex(0xFFFFFF, 255),
+        .border_focus      = ui.hex(0xFFFF55, 255),
+        .title_bg          = ui.hex(0x00AAAA, 255),
+        .title_bg_inactive = ui.hex(0x008080, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0x0000AA, 255),
+        .scrollbar_thumb   = ui.hex(0x00AAAA, 255),
+        .danger            = ui.hex(0xAA0000, 255),
+        .success           = ui.hex(0x00AA00, 255),
+        .warning           = ui.hex(0xFFFF55, 255),
+        .shadow            = ui.rgba(0, 0, 0, 190),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 10.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 14.0,
+        .slider_height     = 8.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 1.0,
+    };
+}
+
+// NeXTSTEP (1989): 4-shade monochrome grey with stark black titlebars (pairs with ClassicPainter)
+ui.Theme nextstep() {
+    return ui.Theme{
+        .bg                = ui.hex(0xAAAAAA, 255),
+        .panel             = ui.hex(0x9A9A9A, 255),
+        .surface           = ui.hex(0xBBBBBB, 255),
+        .surface_hover     = ui.hex(0xCCCCCC, 255),
+        .surface_active    = ui.hex(0xFFFFFF, 255),
+        .accent            = ui.hex(0x333333, 255),
+        .accent_hover      = ui.hex(0x444444, 255),
+        .accent_active     = ui.hex(0x000000, 255),
+        .text              = ui.hex(0x000000, 255),
+        .text_muted        = ui.hex(0x444444, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x555555, 255),
+        .border_focus      = ui.hex(0x000000, 255),
+        .title_bg          = ui.hex(0x000000, 255),
+        .title_bg_inactive = ui.hex(0x555555, 255),
+        .title_text        = ui.hex(0xFFFFFF, 255),
+        .scrollbar_bg      = ui.hex(0x777777, 255),
+        .scrollbar_thumb   = ui.hex(0xBBBBBB, 255),
+        .danger            = ui.hex(0x222222, 255),
+        .success           = ui.hex(0x333333, 255),
+        .warning           = ui.hex(0x555555, 255),
+        .shadow            = ui.rgba(0, 0, 0, 110),
+
+        .radius            = 0.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 9.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 15.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 15.0,
+        .focus_ring        = 1.0,
+    };
+}
+
+// BeOS / Haiku (1995): crisp light grey with signature golden-yellow titlebars & accents
+ui.Theme beos() {
+    return ui.Theme{
+        .bg                = ui.hex(0xDDDDDD, 255),
+        .panel             = ui.hex(0xD4D4D4, 255),
+        .surface           = ui.hex(0xE8E8E8, 255),
+        .surface_hover     = ui.hex(0xF2F2F2, 255),
+        .surface_active    = ui.hex(0xCCCCCC, 255),
+        .accent            = ui.hex(0x336699, 255),
+        .accent_hover      = ui.hex(0x447BB2, 255),
+        .accent_active     = ui.hex(0x244C75, 255),
+        .text              = ui.hex(0x141414, 255),
+        .text_muted        = ui.hex(0x5A5A5A, 255),
+        .text_on_accent    = ui.hex(0xFFFFFF, 255),
+        .border            = ui.hex(0x888888, 255),
+        .border_focus      = ui.hex(0x336699, 255),
+        .title_bg          = ui.hex(0xFFCB00, 255),
+        .title_bg_inactive = ui.hex(0xE8D890, 255),
+        .title_text        = ui.hex(0x141414, 255),
+        .scrollbar_bg      = ui.hex(0xC4C4C4, 255),
+        .scrollbar_thumb   = ui.hex(0xE4E4E4, 255),
+        .danger            = ui.hex(0xC83232, 255),
+        .success           = ui.hex(0x2E8B57, 255),
+        .warning           = ui.hex(0xE0A000, 255),
+        .shadow            = ui.rgba(0, 0, 0, 75),
+
+        .radius            = 2.0,
+        .window_radius     = 0.0,
+        .border_width      = 1.0,
+        .padding           = 9.0,
+        .spacing           = 6.0,
+        .row_height        = 26.0,
+        .title_height      = 24.0,
+        .scrollbar_size    = 14.0,
+        .slider_height     = 6.0,
+        .slider_knob       = 7.0,
+        .checkbox_size     = 16.0,
+        .focus_ring        = 1.5,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 4: MacClassicPainter (Original Mac System 1-7, 1984)
+// ---------------------------------------------------------------------------
+
+class MacClassicPainter {
+    string name() { return "Mac Classic (1984)"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        // Hard 1-bit offset drop shadow
+        r.fill_rect(ui.Rect{ .x = body.x + 2.0, .y = body.y + 2.0, .w = body.w, .h = body.h }, t.shadow);
+        r.fill_rect(body, t.bg);
+        r.stroke_rect(body, t.border, 1.0);
+
+        if (titlebar.h > 0.0) {
+            r.fill_rect(titlebar, t.bg);
+            // Iconic horizontal pinstripe titlebar when focused
+            if (focused) {
+                float y0 = titlebar.y + 4.0;
+                float y1 = titlebar.y + titlebar.h - 4.0;
+                for (float y = y0; y <= y1; y += 2.0) {
+                    r.draw_line(titlebar.x + 4.0, y, titlebar.x + titlebar.w - 4.0, y, t.border);
+                }
+            }
+            // Centered white cutout behind title text
+            float tw = r.measure_text(title);
+            float cut_w = min(tw + 14.0, max(titlebar.w - 44.0, 0.0));
+            float cut_x = titlebar.x + (titlebar.w - cut_w) * 0.5;
+            r.fill_rect(ui.Rect{ .x = cut_x, .y = titlebar.y + 2.0, .w = cut_w, .h = max(titlebar.h - 4.0, 0.0) }, t.bg);
+            r.draw_text(title, titlebar.x + (titlebar.w - tw) * 0.5, titlebar.y + (titlebar.h - r.line_height()) * 0.5, t.title_text);
+
+            // Classic square Mac close/shade box on right (matches Context hit area)
+            if (can_collapse) {
+                float sz = min(titlebar.h - 8.0, 14.0);
+                ui.Rect cb = ui.Rect{ .x = titlebar.x + titlebar.w - titlebar.h + (titlebar.h - sz) * 0.5, .y = titlebar.y + (titlebar.h - sz) * 0.5, .w = sz, .h = sz };
+                r.fill_rect(cb.inset(-2.0), t.bg);
+                r.fill_rect(cb, t.bg);
+                r.stroke_rect(cb, t.border, 1.0);
+                if (!collapsed) {
+                    r.draw_line(cb.x + 2.0, cb.y + cb.h * 0.5, cb.x + cb.w - 2.0, cb.y + cb.h * 0.5, t.border);
+                }
+            }
+            r.draw_line(titlebar.x, titlebar.y + titlebar.h, titlebar.x + titlebar.w, titlebar.y + titlebar.h, t.border);
+        }
+
+        // Classic double-square Mac grow box in bottom-right
+        if (!collapsed && can_resize) {
+            ui.Rect gb = ui.Rect{ .x = body.x + body.w - 15.0, .y = body.y + body.h - 15.0, .w = 15.0, .h = 15.0 };
+            r.fill_rect(gb, t.bg);
+            r.stroke_rect(gb, t.border, 1.0);
+            r.stroke_rect(ui.Rect{ .x = gb.x + 3.0, .y = gb.y + 3.0, .w = 7.0, .h = 7.0 }, t.border, 1.0);
+            r.stroke_rect(ui.Rect{ .x = gb.x + 6.0, .y = gb.y + 6.0, .w = 6.0, .h = 6.0 }, t.border, 1.0);
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, t.border, 1.0);
+        if (title != "") {
+            float tw = r.measure_text(title);
+            r.fill_rect(ui.Rect{ .x = bounds.x + 6.0, .y = bounds.y - 2.0, .w = tw + 8.0, .h = r.line_height() + 4.0 }, t.bg);
+            r.draw_text(title, bounds.x + 10.0, bounds.y + 2.0, t.text);
+        }
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            for (float x = bounds.x; x < bounds.x + bounds.w; x += 3.0) {
+                r.draw_line(x, y, min(x + 1.0, bounds.x + bounds.w), y, t.border);
+            }
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, t.border);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        float rad = max(t.radius, 5.0);
+        bool invert = st.active && !st.disabled;
+        // Signature Mac double-ring default/Primary button outline
+        if (st.variant == ui.Variant.Primary) {
+            r.stroke_rounded_rect(bounds.inset(-2.0), rad + 2.0, t.border, 2.0);
+        }
+        r.fill_rounded_rect(bounds, rad, invert ? t.accent : (st.hovered ? t.surface_hover : t.surface));
+        r.stroke_rounded_rect(bounds, rad, st.disabled ? t.text_muted : t.border, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            invert ? t.text_on_accent : (st.disabled ? t.text_muted : t.text));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, t.bg);
+        r.stroke_rect(box, t.border, st.active ? 2.0 : 1.0);
+        if (st.checked) {
+            r.draw_line(box.x + 2.0, box.y + 2.0, box.x + box.w - 2.0, box.y + box.h - 2.0, t.border);
+            r.draw_line(box.x + box.w - 2.0, box.y + 2.0, box.x + 2.0, box.y + box.h - 2.0, t.border);
+        }
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        float rad = track.h * 0.5;
+        r.fill_rounded_rect(track, rad, st.checked ? t.accent : t.bg);
+        r.stroke_rounded_rect(track, rad, t.border, 1.0);
+        float kx = st.checked ? (track.x + track.w - rad) : (track.x + rad);
+        r.fill_circle(kx, track.y + rad, rad - 2.5, st.checked ? t.bg : t.border);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(cx, cy, rad, t.bg);
+        r.stroke_circle(cx, cy, rad, t.border, st.active ? 2.0 : 1.0);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.48, t.border);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.text_muted);
+        }
+        r.fill_rect(track, t.bg);
+        r.stroke_rect(track, t.border, 1.0);
+        r.fill_rect(ui.Rect{ .x = track.x, .y = track.y, .w = track.w * ratio, .h = track.h }, t.border);
+        float kx = track.x + track.w * ratio;
+        ui.Rect knob = ui.Rect{ .x = kx - 5.0, .y = track.y - 4.0, .w = 10.0, .h = track.h + 8.0 };
+        r.fill_rect(knob, st.active ? t.border : t.bg);
+        r.stroke_rect(knob, t.border, 1.0);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.bg);
+        r.fill_rect(ui.Rect{ .x = bounds.x, .y = bounds.y, .w = bounds.w * ratio, .h = bounds.h }, t.border);
+        r.stroke_rect(bounds, t.border, 1.0);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            float tx = bounds.x + (bounds.w - tw) * 0.5;
+            r.fill_rect(ui.Rect{ .x = tx - 4.0, .y = bounds.y + 2.0, .w = tw + 8.0, .h = max(bounds.h - 4.0, 0.0) }, t.bg);
+            r.draw_text(label, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.border, st.focused ? 2.0 : 1.0);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.text);
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.draw_line(cx, bounds.y + 4.0, cx, bounds.y + bounds.h - 4.0, t.border);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, st.hovered ? t.surface_hover : t.bg);
+        r.draw_line(bounds.x, bounds.y + bounds.h - 1.0, bounds.x + bounds.w, bounds.y + bounds.h - 1.0, t.border);
+        float ax = bounds.x + 9.0;
+        float ay = bounds.y + bounds.h * 0.5;
+        if (open) r.fill_triangle(ax - 4.0, ay - 2.0, ax + 4.0, ay - 2.0, ax, ay + 3.0, t.border);
+        else      r.fill_triangle(ax - 2.0, ay - 4.0, ax + 3.0, ay, ax - 2.0, ay + 4.0, t.border);
+        r.draw_text(label, bounds.x + 20.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.border : (st.hovered ? t.surface_hover : t.bg));
+        r.stroke_rect(bounds, t.border, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.bg : t.text);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        // Classic Mac popup menu with 1px bottom-right shadow
+        r.fill_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = bounds.w, .h = bounds.h }, t.border);
+        r.fill_rect(bounds, open ? t.border : t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+        ui.Color fg = open ? t.bg : t.text;
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, fg);
+        float ax = bounds.x + bounds.w - 12.0;
+        float ay = bounds.y + bounds.h * 0.5;
+        r.fill_triangle(ax - 4.0, ay - 2.0, ax + 4.0, ay - 2.0, ax, ay + 3.0, fg);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = bounds.w, .h = bounds.h }, t.border);
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.border);
+        string lbl = (selected ? "* " : "  ") + text;
+        r.draw_text(lbl, bounds.x + 4.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? t.bg : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        // Stippled hash lines for classic Mac scrollbar feel
+        for (float y = track.y + 2.0; y < track.y + track.h - 2.0; y += 3.0) {
+            r.draw_line(track.x + 2.0, y, track.x + track.w - 2.0, y, ui.rgba(0, 0, 0, 60));
+        }
+        r.stroke_rect(track, t.border, 1.0);
+        r.fill_rect(thumb, st.active ? t.border : t.bg);
+        r.stroke_rect(thumb, t.border, 1.0);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = bounds.w, .h = bounds.h }, t.border);
+        r.fill_rounded_rect(bounds, 5.0, t.bg);
+        r.stroke_rounded_rect(bounds, 5.0, t.border, 1.0);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        bool solid = variant == ui.Variant.Primary || variant == ui.Variant.Danger || variant == ui.Variant.Success;
+        r.fill_rounded_rect(bounds, 4.0, solid ? t.border : t.bg);
+        r.stroke_rounded_rect(bounds, 4.0, t.border, 1.0);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, solid ? t.bg : t.text);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 5: Win31Painter (Windows 3.1, 1992)
+// ---------------------------------------------------------------------------
+
+class Win31Painter {
+    string name() { return "Windows 3.1 (1992)"; }
+
+    void _bevel2(ui.Renderer r, ui.Rect b, bool sunken) {
+        ui.Color hi = sunken ? ui.hex(0x808080) : ui.hex(0xFFFFFF);
+        ui.Color lo = sunken ? ui.hex(0xFFFFFF) : ui.hex(0x808080);
+        for (float i = 0.0; i < 2.0; i += 1.0) {
+            r.draw_line(b.x + i, b.y + i, b.x + b.w - 1.0 - i, b.y + i, hi);
+            r.draw_line(b.x + i, b.y + i, b.x + i, b.y + b.h - 1.0 - i, hi);
+            r.draw_line(b.x + i, b.y + b.h - 1.0 - i, b.x + b.w - 1.0 - i, b.y + b.h - 1.0 - i, lo);
+            r.draw_line(b.x + b.w - 1.0 - i, b.y + i, b.x + b.w - 1.0 - i, b.y + b.h - 1.0 - i, lo);
+        }
+    }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(body, t.bg);
+        // Classic Win 3.1 thick frame with 1px black outer + inner border
+        r.stroke_rect(body, ui.hex(0x000000), 1.0);
+        r.stroke_rect(body.inset(1.0), ui.hex(0xC0C0C0), 2.0);
+        r.stroke_rect(body.inset(3.0), ui.hex(0x000000), 1.0);
+
+        if (titlebar.h > 0.0) {
+            ui.Rect tb = ui.Rect{ .x = titlebar.x + 3.0, .y = titlebar.y + 3.0, .w = max(titlebar.w - 6.0, 0.0), .h = max(titlebar.h - 3.0, 0.0) };
+            r.fill_rect(tb, focused ? t.title_bg : t.title_bg_inactive);
+            r.stroke_rect(tb, ui.hex(0x000000), 1.0);
+
+            // Signature Win 3.1 system menu box [-] on the left
+            float bsz = tb.h;
+            ui.Rect sys_box = ui.Rect{ .x = tb.x, .y = tb.y, .w = bsz, .h = bsz };
+            r.fill_rect(sys_box, ui.hex(0xC0C0C0));
+            r.stroke_rect(sys_box, ui.hex(0x000000), 1.0);
+            r.fill_rect(ui.Rect{ .x = sys_box.x + 4.0, .y = sys_box.y + sys_box.h * 0.5 - 1.5, .w = sys_box.w - 8.0, .h = 3.0 }, ui.hex(0xFFFFFF));
+            r.stroke_rect(ui.Rect{ .x = sys_box.x + 4.0, .y = sys_box.y + sys_box.h * 0.5 - 1.5, .w = sys_box.w - 8.0, .h = 3.0 }, ui.hex(0x000000), 1.0);
+
+            // Centered title
+            float tw = r.measure_text(title);
+            r.draw_text(title, tb.x + (tb.w - tw) * 0.5, tb.y + (tb.h - r.line_height()) * 0.5, focused ? t.title_text : ui.hex(0x000000));
+
+            // Right minimize/collapse button with triangle
+            if (can_collapse) {
+                ui.Rect cb = ui.Rect{ .x = tb.x + tb.w - bsz, .y = tb.y, .w = bsz, .h = bsz };
+                r.fill_rect(cb, ui.hex(0xC0C0C0));
+                this._bevel2(r, cb.inset(1.0), false);
+                r.stroke_rect(cb, ui.hex(0x000000), 1.0);
+                float cx = cb.x + cb.w * 0.5;
+                float cy = cb.y + cb.h * 0.5;
+                if (collapsed) r.fill_triangle(cx - 4.0, cy + 2.0, cx + 4.0, cy + 2.0, cx, cy - 3.0, ui.hex(0x000000));
+                else           r.fill_triangle(cx - 4.0, cy - 2.0, cx + 4.0, cy - 2.0, cx, cy + 3.0, ui.hex(0x000000));
+            }
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        if (title != "") r.draw_text(title, bounds.x + 6.0, bounds.y + 4.0, ui.hex(0x000080));
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.hex(0x808080));
+            r.draw_line(bounds.x, y + 1.0, bounds.x + bounds.w, y + 1.0, ui.hex(0xFFFFFF));
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, ui.hex(0x808080));
+            r.draw_line(x + 1.0, bounds.y, x + 1.0, bounds.y + bounds.h, ui.hex(0xFFFFFF));
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        r.fill_rect(bounds, st.active ? t.surface_active : t.surface);
+        this._bevel2(r, bounds.inset(1.0), st.active);
+        r.stroke_rect(bounds, ui.hex(0x000000), st.variant == ui.Variant.Primary ? 2.0 : 1.0);
+        if (st.focused) r.stroke_rect(bounds.inset(4.0), ui.hex(0x000000), 1.0);
+        float tw = r.measure_text(label);
+        float off = st.active ? 1.0 : 0.0;
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5 + off, bounds.y + (bounds.h - r.line_height()) * 0.5 + off,
+            st.disabled ? t.text_muted : ui.hex(0x000000));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, ui.hex(0xFFFFFF));
+        r.stroke_rect(box, ui.hex(0x000000), 1.0);
+        if (st.checked) {
+            r.draw_line(box.x + 2.0, box.y + 2.0, box.x + box.w - 2.0, box.y + box.h - 2.0, ui.hex(0x000000));
+            r.draw_line(box.x + box.w - 2.0, box.y + 2.0, box.x + 2.0, box.y + box.h - 2.0, ui.hex(0x000000));
+        }
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, st.checked ? t.accent : ui.hex(0xFFFFFF));
+        r.stroke_rect(track, ui.hex(0x000000), 1.0);
+        float kw = track.w * 0.45;
+        ui.Rect knob = ui.Rect{ .x = st.checked ? (track.x + track.w - kw) : track.x, .y = track.y, .w = kw, .h = track.h };
+        r.fill_rect(knob, t.surface);
+        this._bevel2(r, knob.inset(1.0), false);
+        r.stroke_rect(knob, ui.hex(0x000000), 1.0);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(cx, cy, rad, ui.hex(0xFFFFFF));
+        r.stroke_circle(cx, cy, rad, ui.hex(0x000000), 1.0);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.45, ui.hex(0x000000));
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.text_muted);
+        }
+        r.fill_rect(track, ui.hex(0xFFFFFF));
+        r.stroke_rect(track, ui.hex(0x000000), 1.0);
+        r.fill_rect(ui.Rect{ .x = track.x + 1.0, .y = track.y + 1.0, .w = max(track.w * ratio - 2.0, 0.0), .h = max(track.h - 2.0, 0.0) }, t.accent);
+        float kx = track.x + track.w * ratio;
+        ui.Rect knob = ui.Rect{ .x = kx - 6.0, .y = track.y - 4.0, .w = 12.0, .h = track.h + 8.0 };
+        r.fill_rect(knob, t.surface);
+        this._bevel2(r, knob.inset(1.0), false);
+        r.stroke_rect(knob, ui.hex(0x000000), 1.0);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.fill_rect(ui.Rect{ .x = bounds.x + 1.0, .y = bounds.y + 1.0, .w = max((bounds.w - 2.0) * ratio, 0.0), .h = max(bounds.h - 2.0, 0.0) }, t.accent);
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ratio > 0.5 ? ui.hex(0xFFFFFF) : ui.hex(0x000000));
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, ui.hex(0x000000));
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.draw_line(cx, bounds.y + 4.0, cx, bounds.y + bounds.h - 4.0, ui.hex(0x000000));
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, t.surface);
+        this._bevel2(r, bounds.inset(1.0), open);
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        r.draw_text((open ? "[-] " : "[+] ") + label, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.accent : t.surface);
+        this._bevel2(r, bounds.inset(1.0), selected);
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? ui.hex(0xFFFFFF) : t.text);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0x000000));
+        ui.Rect ab = ui.Rect{ .x = bounds.x + bounds.w - bounds.h, .y = bounds.y, .w = bounds.h, .h = bounds.h };
+        r.fill_rect(ab, t.surface);
+        this._bevel2(r, ab.inset(1.0), open);
+        r.stroke_rect(ab, ui.hex(0x000000), 1.0);
+        float cx = ab.x + ab.w * 0.5;
+        float cy = ab.y + ab.h * 0.5;
+        r.fill_triangle(cx - 4.0, cy - 2.0, cx + 4.0, cy - 2.0, cx, cy + 3.0, ui.hex(0x000000));
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered || selected) r.fill_rect(bounds, t.accent);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, (hovered || selected) ? ui.hex(0xFFFFFF) : ui.hex(0x000000));
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        r.stroke_rect(track, ui.hex(0x000000), 1.0);
+        r.fill_rect(thumb, t.surface);
+        this._bevel2(r, thumb.inset(1.0), false);
+        r.stroke_rect(thumb, ui.hex(0x000000), 1.0);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, ui.hex(0xFFFFE1));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0x000000));
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        ui.Color bg = variant == ui.Variant.Danger ? t.danger : (variant == ui.Variant.Success ? t.success : t.accent);
+        r.fill_rect(bounds, bg);
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFFFF));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 6: MotifPainter (X11 Motif / CDE, thick 3D chisels & diamond radios)
+// ---------------------------------------------------------------------------
+
+class MotifPainter {
+    string name() { return "X11 Motif / CDE"; }
+
+    void _chisel(ui.Renderer r, ui.Rect b, bool sunken, ui.Theme t) {
+        ui.Color hi = sunken ? ui.brighten(t.bg, -65) : ui.brighten(t.bg, 52);
+        ui.Color lo = sunken ? ui.brighten(t.bg, 52) : ui.brighten(t.bg, -65);
+        for (float i = 0.0; i < 2.0; i += 1.0) {
+            r.draw_line(b.x + i, b.y + i, b.x + b.w - 1.0 - i, b.y + i, hi);
+            r.draw_line(b.x + i, b.y + i, b.x + i, b.y + b.h - 1.0 - i, hi);
+            r.draw_line(b.x + i, b.y + b.h - 1.0 - i, b.x + b.w - 1.0 - i, b.y + b.h - 1.0 - i, lo);
+            r.draw_line(b.x + b.w - 1.0 - i, b.y + i, b.x + b.w - 1.0 - i, b.y + b.h - 1.0 - i, lo);
+        }
+    }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(body, t.bg);
+        // Thick Motif Window Manager (MWM) outer resize border with corner notches
+        this._chisel(r, body, false, t);
+        this._chisel(r, body.inset(4.0), true, t);
+        // Corner notch lines
+        float n = 16.0;
+        r.draw_line(body.x + n, body.y, body.x + n, body.y + 4.0, t.border);
+        r.draw_line(body.x + body.w - n, body.y, body.x + body.w - n, body.y + 4.0, t.border);
+        r.draw_line(body.x + n, body.y + body.h - 4.0, body.x + n, body.y + body.h, t.border);
+        r.draw_line(body.x + body.w - n, body.y + body.h - 4.0, body.x + body.w - n, body.y + body.h, t.border);
+
+        if (titlebar.h > 0.0) {
+            ui.Rect tb = ui.Rect{ .x = titlebar.x + 4.0, .y = titlebar.y + 4.0, .w = max(titlebar.w - 8.0, 0.0), .h = max(titlebar.h - 4.0, 0.0) };
+            r.fill_rect(tb, focused ? t.title_bg : t.title_bg_inactive);
+            this._chisel(r, tb, false, t);
+            float tw = r.measure_text(title);
+            r.draw_text(title, tb.x + (tb.w - tw) * 0.5, tb.y + (tb.h - r.line_height()) * 0.5, t.title_text);
+
+            if (can_collapse) {
+                ui.Rect cb = ui.Rect{ .x = tb.x + tb.w - tb.h, .y = tb.y, .w = tb.h, .h = tb.h };
+                r.fill_rect(cb, t.bg);
+                this._chisel(r, cb, false, t);
+                r.stroke_rect(cb.inset(collapsed ? 4.0 : 6.0), t.text, 1.0);
+            }
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        this._chisel(r, bounds, true, t);
+        if (title != "") r.draw_text(title, bounds.x + 8.0, bounds.y + 4.0, t.text);
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.brighten(t.bg, -65));
+            r.draw_line(bounds.x, y + 1.0, bounds.x + bounds.w, y + 1.0, ui.brighten(t.bg, 52));
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, ui.brighten(t.bg, -65));
+            r.draw_line(x + 1.0, bounds.y, x + 1.0, bounds.y + bounds.h, ui.brighten(t.bg, 52));
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        if (st.variant == ui.Variant.Primary) {
+            this._chisel(r, bounds, true, t);
+            bounds = bounds.inset(2.0);
+        }
+        r.fill_rect(bounds, _variant_fill(t, st));
+        this._chisel(r, bounds, st.active, t);
+        if (st.focused) r.stroke_rect(bounds.inset(-1.0), t.border_focus, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, _variant_text(t, st));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, st.checked ? t.accent : t.surface_active);
+        this._chisel(r, box, st.checked, t);
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, t.surface_active);
+        this._chisel(r, track, true, t);
+        float kw = track.w * 0.5;
+        ui.Rect knob = ui.Rect{ .x = st.checked ? (track.x + track.w - kw + 1.0) : (track.x + 1.0), .y = track.y + 1.0, .w = kw - 2.0, .h = track.h - 2.0 };
+        r.fill_rect(knob, st.checked ? t.accent : t.surface);
+        this._chisel(r, knob, false, t);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    // Signature Motif diamond-shaped radio button!
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        ui.Color fill = st.checked ? t.accent : t.surface_active;
+        r.fill_triangle(cx, cy - rad, cx + rad, cy, cx - rad, cy, fill);
+        r.fill_triangle(cx, cy + rad, cx + rad, cy, cx - rad, cy, fill);
+        ui.Color hi = st.checked ? ui.brighten(t.bg, -65) : ui.brighten(t.bg, 52);
+        ui.Color lo = st.checked ? ui.brighten(t.bg, 52) : ui.brighten(t.bg, -65);
+        r.draw_line(cx, cy - rad, cx - rad, cy, hi);
+        r.draw_line(cx, cy - rad, cx + rad, cy, hi);
+        r.draw_line(cx - rad, cy, cx, cy + rad, lo);
+        r.draw_line(cx + rad, cy, cx, cy + rad, lo);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.text_muted);
+        }
+        // Deep sunken Motif trough
+        r.fill_rect(track, t.scrollbar_bg);
+        this._chisel(r, track, true, t);
+        float kx = track.x + track.w * ratio;
+        ui.Rect knob = ui.Rect{ .x = kx - 8.0, .y = track.y - 3.0, .w = 16.0, .h = track.h + 6.0 };
+        r.fill_rect(knob, st.active ? t.accent : t.surface);
+        this._chisel(r, knob, false, t);
+        r.draw_line(kx, knob.y + 3.0, kx, knob.y + knob.h - 3.0, t.border);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.scrollbar_bg);
+        this._chisel(r, bounds, true, t);
+        ui.Rect fill = ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = max((bounds.w - 4.0) * ratio, 0.0), .h = max(bounds.h - 4.0, 0.0) };
+        r.fill_rect(fill, t.accent);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text_on_accent);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, ui.hex(0xD8DCE8));
+        this._chisel(r, bounds, true, t);
+        float tx = bounds.x + 7.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.text);
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.draw_line(cx, bounds.y + 4.0, cx, bounds.y + bounds.h - 4.0, t.text);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, t.surface);
+        this._chisel(r, bounds, open, t);
+        r.draw_text((open ? "v " : "> ") + label, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.title_bg : t.surface);
+        this._chisel(r, bounds, selected, t);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.title_text : t.text);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, t.surface);
+        this._chisel(r, bounds, open, t);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+        // Classic Motif horizontal option-menu bar indicator on right
+        ui.Rect bar = ui.Rect{ .x = bounds.x + bounds.w - 18.0, .y = bounds.y + bounds.h * 0.5 - 3.0, .w = 10.0, .h = 6.0 };
+        r.fill_rect(bar, t.surface);
+        this._chisel(r, bar, false, t);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, t.surface);
+        this._chisel(r, bounds, false, t);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) { r.fill_rect(bounds, t.accent); this._chisel(r, bounds, false, t); }
+        else if (selected) r.fill_rect(bounds, t.surface_active);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? t.text_on_accent : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        this._chisel(r, track, true, t);
+        r.fill_rect(thumb.inset(2.0), t.scrollbar_thumb);
+        this._chisel(r, thumb.inset(2.0), false, t);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, ui.hex(0xF0E6B8));
+        this._chisel(r, bounds, false, t);
+        r.draw_text(text, bounds.x + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        r.fill_rect(bounds, variant == ui.Variant.Success ? t.success : (variant == ui.Variant.Danger ? t.danger : t.accent));
+        this._chisel(r, bounds, false, t);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text_on_accent);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 7: Apple2Painter (8-bit Phosphor CRT, inverse video & scanlines)
+// ---------------------------------------------------------------------------
+
+class Apple2Painter {
+    string name() { return "Apple II CRT"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(body, t.bg);
+        // Subtle CRT scanlines
+        for (float y = body.y + 2.0; y < body.y + body.h; y += 3.0) {
+            r.draw_line(body.x, y, body.x + body.w, y, ui.with_alpha(t.accent, 14));
+        }
+        // Double-line phosphor border
+        r.stroke_rect(body, t.border, 1.0);
+        r.stroke_rect(body.inset(2.0), t.border, 1.0);
+
+        if (titlebar.h > 0.0) {
+            ui.Rect tb = ui.Rect{ .x = titlebar.x + 3.0, .y = titlebar.y + 3.0, .w = max(titlebar.w - 6.0, 0.0), .h = max(titlebar.h - 4.0, 0.0) };
+            // Inverse-video phosphor bar when focused
+            r.fill_rect(tb, focused ? t.title_bg : t.title_bg_inactive);
+            r.draw_text("] " + title, tb.x + 6.0, tb.y + (tb.h - r.line_height()) * 0.5, focused ? t.title_text : t.text);
+            if (can_collapse) {
+                string sym = collapsed ? "[+]" : "[-]";
+                float sw = r.measure_text(sym);
+                r.draw_text(sym, tb.x + tb.w - sw - 4.0, tb.y + (tb.h - r.line_height()) * 0.5, focused ? t.title_text : t.text);
+            }
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, t.border, 1.0);
+        if (title != "") r.draw_text("== " + title + " ==", bounds.x + 6.0, bounds.y + 4.0, t.text);
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            for (float x = bounds.x; x < bounds.x + bounds.w; x += 6.0) {
+                r.draw_line(x, y, min(x + 3.0, bounds.x + bounds.w), y, t.text_muted);
+            }
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, t.text_muted);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        bool inv = (st.active || st.hovered || st.variant == ui.Variant.Primary) && !st.disabled;
+        r.fill_rect(bounds, inv ? t.accent : t.bg);
+        r.stroke_rect(bounds, st.disabled ? t.text_muted : t.border, 1.0);
+        string shown = "[ " + label + " ]";
+        float tw = r.measure_text(shown);
+        r.draw_text(shown, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            inv ? t.text_on_accent : (st.disabled ? t.text_muted : t.text));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, t.bg);
+        r.stroke_rect(box, t.border, 1.0);
+        if (st.checked) r.fill_rect(box.inset(3.0), t.accent);
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, st.disabled ? t.text_muted : t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, st.checked ? t.accent : t.bg);
+        r.stroke_rect(track, t.border, 1.0);
+        string tag = st.checked ? "ON" : "OFF";
+        float tw = r.measure_text(tag);
+        r.draw_text(tag, track.x + (track.w - tw) * 0.5, track.y + (track.h - r.line_height()) * 0.5, st.checked ? t.text_on_accent : t.text);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        r.stroke_rect(circle, t.border, 1.0);
+        if (st.checked) r.fill_rect(circle.inset(3.0), t.accent);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.text);
+        }
+        r.fill_rect(track, t.bg);
+        r.stroke_rect(track, t.border, 1.0);
+        // Segmented phosphor block bar
+        int segs = 16;
+        float sw = (track.w - 4.0) / float(segs);
+        int filled = int(round(ratio * float(segs)));
+        for (int i = 0; i < filled; i++) {
+            r.fill_rect(ui.Rect{ .x = track.x + 2.0 + float(i) * sw, .y = track.y + 2.0, .w = max(sw - 2.0, 1.0), .h = max(track.h - 4.0, 1.0) }, t.accent);
+        }
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+        r.fill_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = max((bounds.w - 4.0) * ratio, 0.0), .h = max(bounds.h - 4.0, 0.0) }, t.accent);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ratio > 0.5 ? t.text_on_accent : t.text);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, st.focused ? t.border_focus : t.border, 1.0);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.text);
+        // Classic blinking block cursor
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.fill_rect(ui.Rect{ .x = cx, .y = bounds.y + 4.0, .w = 8.0, .h = max(bounds.h - 8.0, 4.0) }, t.accent);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, st.hovered ? t.surface_hover : t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+        r.draw_text((open ? "[-] " : "[+] ") + label, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.accent : t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.text_on_accent : t.text);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, open ? t.accent : t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+        ui.Color fg = open ? t.text_on_accent : t.text;
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, fg);
+        r.draw_text("v", bounds.x + bounds.w - 14.0, bounds.y + (bounds.h - r.line_height()) * 0.5, fg);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, t.bg);
+        r.stroke_rect(bounds, t.border, 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.accent);
+        r.draw_text((selected ? "> " : "  ") + text, bounds.x + 4.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? t.text_on_accent : t.text);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        r.stroke_rect(track, t.border, 1.0);
+        r.fill_rect(thumb.inset(2.0), t.accent);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, t.accent);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text_on_accent);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        r.fill_rect(bounds, t.accent);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text_on_accent);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 8: AmigaPainter (Amiga Workbench 1.3, 1985)
+// ---------------------------------------------------------------------------
+
+class AmigaPainter {
+    string name() { return "Amiga Workbench 1.3"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        r.fill_rect(body, t.bg);
+        // Chunky 2px Amiga white border with inner black trim
+        r.stroke_rect(body, t.border, 2.0);
+        r.stroke_rect(body.inset(2.0), t.shadow, 1.0);
+
+        if (titlebar.h > 0.0) {
+            ui.Rect tb = ui.Rect{ .x = titlebar.x + 2.0, .y = titlebar.y + 2.0, .w = max(titlebar.w - 4.0, 0.0), .h = max(titlebar.h - 2.0, 0.0) };
+            r.fill_rect(tb, focused ? t.title_bg : t.title_bg_inactive);
+            // Iconic Amiga double horizontal blue drag bars
+            float tw = r.measure_text(title);
+            float bar_x = tb.x + tw + 16.0;
+            float bar_end = tb.x + tb.w - (can_collapse ? tb.h + 4.0 : 6.0);
+            if (bar_end > bar_x + 8.0) {
+                r.fill_rect(ui.Rect{ .x = bar_x, .y = tb.y + 5.0, .w = bar_end - bar_x, .h = 3.0 }, t.bg);
+                r.fill_rect(ui.Rect{ .x = bar_x, .y = tb.y + tb.h - 8.0, .w = bar_end - bar_x, .h = 3.0 }, t.bg);
+            }
+            r.draw_text(title, tb.x + 8.0, tb.y + (tb.h - r.line_height()) * 0.5, t.title_text);
+
+            // Signature Amiga front/back depth gadget on right
+            if (can_collapse) {
+                ui.Rect cb = ui.Rect{ .x = tb.x + tb.w - tb.h, .y = tb.y, .w = tb.h, .h = tb.h };
+                r.fill_rect(cb, t.bg);
+                r.stroke_rect(cb, t.border, 1.0);
+                r.fill_rect(ui.Rect{ .x = cb.x + 3.0, .y = cb.y + 3.0, .w = 9.0, .h = 7.0 }, t.shadow);
+                r.fill_rect(ui.Rect{ .x = cb.x + 7.0, .y = cb.y + 7.0, .w = 9.0, .h = 7.0 }, t.accent);
+                r.stroke_rect(ui.Rect{ .x = cb.x + 7.0, .y = cb.y + 7.0, .w = 9.0, .h = 7.0 }, t.border, 1.0);
+            }
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, t.border, 2.0);
+        if (title != "") r.draw_text(title, bounds.x + 8.0, bounds.y + 4.0, t.accent);
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, t.border);
+            r.draw_line(bounds.x, y + 1.0, bounds.x + bounds.w, y + 1.0, t.shadow);
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, t.border);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        bool hot = (st.active || st.variant == ui.Variant.Primary) && !st.disabled;
+        r.fill_rect(bounds, hot ? t.accent : (st.hovered ? t.surface_hover : t.surface));
+        r.stroke_rect(bounds, t.border, 2.0);
+        r.stroke_rect(bounds.inset(2.0), t.shadow, 1.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5,
+            hot ? t.text_on_accent : t.text);
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, st.checked ? t.accent : t.shadow);
+        r.stroke_rect(box, t.border, 2.0);
+        r.draw_text(label, box.x + box.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, st.checked ? t.accent : t.shadow);
+        r.stroke_rect(track, t.border, 2.0);
+        float kw = track.w * 0.45;
+        r.fill_rect(ui.Rect{ .x = st.checked ? (track.x + track.w - kw - 2.0) : (track.x + 2.0), .y = track.y + 2.0, .w = kw, .h = track.h - 4.0 }, t.border);
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float cx = circle.x + circle.w * 0.5;
+        float cy = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(cx, cy, rad, t.shadow);
+        r.stroke_circle(cx, cy, rad, t.border, 2.0);
+        if (st.checked) r.fill_circle(cx, cy, rad * 0.5, t.accent);
+        r.draw_text(label, circle.x + circle.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, t.accent);
+        }
+        r.fill_rect(track, t.shadow);
+        r.fill_rect(ui.Rect{ .x = track.x + 2.0, .y = track.y + 2.0, .w = max((track.w - 4.0) * ratio, 0.0), .h = max(track.h - 4.0, 0.0) }, t.accent);
+        r.stroke_rect(track, t.border, 2.0);
+        float kx = track.x + track.w * ratio;
+        r.fill_rect(ui.Rect{ .x = kx - 5.0, .y = track.y - 3.0, .w = 10.0, .h = track.h + 6.0 }, t.border);
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.shadow);
+        r.fill_rect(ui.Rect{ .x = bounds.x + 2.0, .y = bounds.y + 2.0, .w = max((bounds.w - 4.0) * ratio, 0.0), .h = max(bounds.h - 4.0, 0.0) }, t.accent);
+        r.stroke_rect(bounds, t.border, 2.0);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.border);
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, t.shadow);
+        r.stroke_rect(bounds, st.focused ? t.accent : t.border, 2.0);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, t.text_muted);
+        else r.draw_text(text, tx, ty, t.border);
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.fill_rect(ui.Rect{ .x = cx, .y = bounds.y + 4.0, .w = 7.0, .h = max(bounds.h - 8.0, 4.0) }, t.accent);
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, open ? t.border : t.surface);
+        r.stroke_rect(bounds, t.border, 2.0);
+        r.draw_text((open ? "v " : "> ") + label, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, open ? t.bg : t.border);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.accent : t.surface);
+        r.stroke_rect(bounds, t.border, 2.0);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? t.shadow : t.border);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, open ? t.accent : t.shadow);
+        r.stroke_rect(bounds, t.border, 2.0);
+        ui.Color fg = open ? t.shadow : t.border;
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, fg);
+        r.draw_text("v", bounds.x + bounds.w - 14.0, bounds.y + (bounds.h - r.line_height()) * 0.5, fg);
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(bounds, t.border);
+        r.stroke_rect(bounds, t.shadow, 2.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.accent);
+        else if (selected) r.fill_rect(bounds, t.bg);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? t.shadow : (selected ? t.border : t.bg));
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.shadow);
+        r.stroke_rect(track, t.border, 1.0);
+        r.fill_rect(thumb.inset(2.0), st.active ? t.accent : t.border);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, t.accent);
+        r.stroke_rect(bounds, t.border, 2.0);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.shadow);
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        r.fill_rect(bounds, t.accent);
+        r.stroke_rect(bounds, t.border, 1.0);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, t.shadow);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draw Plugin 9: TurboVisionPainter (Borland DOS TUI, 1990)
+// ---------------------------------------------------------------------------
+
+class TurboVisionPainter {
+    string name() { return "DOS Turbo Vision"; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        // Hard 1-cell TUI drop shadow
+        r.fill_rect(ui.Rect{ .x = body.x + 6.0, .y = body.y + 6.0, .w = body.w, .h = body.h }, t.shadow);
+        r.fill_rect(body, t.bg);
+        // Double-line white DOS box frame
+        ui.Color frame = focused ? ui.hex(0xFFFFFF) : ui.hex(0xD0D0D0);
+        r.stroke_rect(body.inset(2.0), frame, 1.0);
+        r.stroke_rect(body.inset(5.0), frame, 1.0);
+
+        if (titlebar.h > 0.0) {
+            // Centered title cut into top double border
+            float tw = r.measure_text(title);
+            float cx = titlebar.x + (titlebar.w - tw) * 0.5;
+            r.fill_rect(ui.Rect{ .x = cx - 6.0, .y = titlebar.y + 1.0, .w = tw + 12.0, .h = r.line_height() + 4.0 }, t.bg);
+            r.draw_text(title, cx, titlebar.y + 3.0, focused ? ui.hex(0xFFFF55) : ui.hex(0xFFFFFF));
+
+            if (can_collapse) {
+                string sym = collapsed ? "[+]" : "[-]";
+                float sw = r.measure_text(sym);
+                r.fill_rect(ui.Rect{ .x = titlebar.x + titlebar.w - sw - 12.0, .y = titlebar.y + 1.0, .w = sw + 4.0, .h = r.line_height() + 4.0 }, t.bg);
+                r.draw_text(sym, titlebar.x + titlebar.w - sw - 10.0, titlebar.y + 3.0, ui.hex(0x00FF55));
+            }
+        }
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, ui.hex(0xFFFFFF), 1.0);
+        if (title != "") r.draw_text(title, bounds.x + 8.0, bounds.y + 4.0, ui.hex(0xFFFF55));
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.hex(0xFFFFFF));
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, ui.hex(0xFFFFFF));
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        ui.Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+        float tw = r.measure_text(text);
+        float tx = bounds.x;
+        if (align == ui.Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
+        else if (align == ui.Align.End) tx = bounds.x + bounds.w - tw;
+        r.draw_text(text, tx, bounds.y + (bounds.h - r.line_height()) * 0.5, col);
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        // Signature Turbo Vision emerald button with hard bottom-right black shadow!
+        ui.Rect br = ui.Rect{ .x = bounds.x, .y = bounds.y, .w = max(bounds.w - 4.0, 4.0), .h = max(bounds.h - 4.0, 4.0) };
+        if (st.active) {
+            br.x += 3.0;
+            br.y += 3.0;
+        } else {
+            r.fill_rect(ui.Rect{ .x = br.x + 4.0, .y = br.y + 4.0, .w = br.w, .h = br.h }, ui.hex(0x000000));
+        }
+        ui.Color bg = st.variant == ui.Variant.Danger ? t.danger : (st.hovered ? t.surface_hover : t.surface);
+        r.fill_rect(br, bg);
+        float tw = r.measure_text(label);
+        r.draw_text(label, br.x + (br.w - tw) * 0.5, br.y + (br.h - r.line_height()) * 0.5,
+            st.hovered || st.focused || st.variant == ui.Variant.Primary ? ui.hex(0xFFFF55) : ui.hex(0x000000));
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        r.fill_rect(box, t.panel);
+        r.draw_text(st.checked ? "[X]" : "[ ]", box.x, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+        r.draw_text(label, box.x + box.w + 10.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        r.fill_rect(track, st.checked ? t.surface : t.panel);
+        string tag = st.checked ? " ON " : " OFF";
+        float tw = r.measure_text(tag);
+        r.draw_text(tag, track.x + (track.w - tw) * 0.5, track.y + (track.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+        r.draw_text(label, track.x + track.w + 8.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        r.draw_text(st.checked ? "(*)" : "( )", circle.x, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+        r.draw_text(label, circle.x + circle.w + 10.0, bounds.y + (bounds.h - r.line_height()) * 0.5, t.text);
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") {
+            float vw = r.measure_text(value_text);
+            r.draw_text(value_text, bounds.x + bounds.w - vw, bounds.y, ui.hex(0xFFFF55));
+        }
+        r.fill_rect(track, t.panel);
+        r.fill_rect(ui.Rect{ .x = track.x, .y = track.y, .w = track.w * ratio, .h = track.h }, t.surface);
+        float kx = track.x + track.w * ratio;
+        r.fill_rect(ui.Rect{ .x = kx - 4.0, .y = track.y - 2.0, .w = 8.0, .h = track.h + 4.0 }, ui.hex(0xFFFF55));
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        r.fill_rect(bounds, t.panel);
+        r.fill_rect(ui.Rect{ .x = bounds.x, .y = bounds.y, .w = bounds.w * ratio, .h = bounds.h }, t.surface);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        r.fill_rect(bounds, t.panel);
+        float tx = bounds.x + 6.0;
+        float ty = bounds.y + (bounds.h - r.line_height()) * 0.5;
+        if (text == "" && placeholder != "" && !st.focused) r.draw_text(placeholder, tx, ty, ui.hex(0x88AAAA));
+        else r.draw_text(text, tx, ty, ui.hex(0xFFFFFF));
+        if (st.focused && show_caret) {
+            float cx = tx + r.measure_text(substr(text, 0, caret));
+            r.fill_rect(ui.Rect{ .x = cx, .y = bounds.y + bounds.h - 5.0, .w = 8.0, .h = 3.0 }, ui.hex(0xFFFF55));
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, t.panel);
+        r.draw_text((open ? "[-] " : "[+] ") + label, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        r.fill_rect(bounds, selected ? t.surface : t.panel);
+        float tw = r.measure_text(label);
+        r.draw_text(label, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, selected ? ui.hex(0xFFFF55) : ui.hex(0xFFFFFF));
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        r.fill_rect(bounds, t.panel);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFFFF));
+        r.fill_rect(ui.Rect{ .x = bounds.x + bounds.w - 20.0, .y = bounds.y, .w = 20.0, .h = bounds.h }, t.surface);
+        r.draw_text("v", bounds.x + bounds.w - 14.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(ui.Rect{ .x = bounds.x + 5.0, .y = bounds.y + 5.0, .w = bounds.w, .h = bounds.h }, ui.hex(0x000000));
+        r.fill_rect(bounds, t.panel);
+        r.stroke_rect(bounds, ui.hex(0xFFFFFF), 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.surface);
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, hovered ? ui.hex(0xFFFF55) : ui.hex(0xFFFFFF));
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.panel);
+        r.fill_rect(thumb, t.bg);
+        r.stroke_rect(thumb, ui.hex(0xFFFFFF), 1.0);
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, ui.hex(0xFFFF55));
+        r.draw_text(text, bounds.x + 6.0, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0x000000));
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        r.fill_rect(bounds, variant == ui.Variant.Danger ? t.danger : t.panel);
+        float tw = r.measure_text(text);
+        r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
+    }
+}
+
 // Convenience plugin constructors
-ui.Painter modern_painter()  { return ModernPainter{}; }
-ui.Painter classic_painter() { return ClassicPainter{}; }
-ui.Painter minimal_painter() { return MinimalPainter{}; }
+ui.Painter modern_painter()       { return ModernPainter{}; }
+ui.Painter classic_painter()      { return ClassicPainter{}; }
+ui.Painter minimal_painter()      { return MinimalPainter{}; }
+ui.Painter mac_classic_painter()  { return MacClassicPainter{}; }
+ui.Painter win31_painter()        { return Win31Painter{}; }
+ui.Painter motif_painter()        { return MotifPainter{}; }
+ui.Painter apple2_painter()       { return Apple2Painter{}; }
+ui.Painter amiga_painter()        { return AmigaPainter{}; }
+ui.Painter turbo_vision_painter() { return TurboVisionPainter{}; }
