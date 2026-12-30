@@ -57,6 +57,7 @@ class Sound   { int id; }
 
 | Signature | Notes |
 |---|---|
+| `bool   sdl_available()` | `true` once the script has initialized SDL (e.g. via `window_open`); `false` in terminal/headless scripts without touching `SDL3.dll` |
 | `void!  window_open(string title, int w, int h)` | returns `Error` if SDL could not start |
 | `void!  window_open_3d(string title, int w, int h)` | also creates the GPU device (Vulkan) for `sdl:gpu` / `sdl:g3d` |
 | `void   window_close()` | |

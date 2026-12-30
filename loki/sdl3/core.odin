@@ -56,6 +56,7 @@ class Texture { int id; int w; int h; }
 class Sound   { int id; }
 
 // window
+extern bool   sdl_available();                             // true once the SDL subsystem has been initialized/opened
 extern void!  window_open(string title, int w, int h);
 extern void!  window_open_3d(string title, int w, int h);  // with the GPU: see sdl:gpu, sdl:g3d
 extern void   window_close();
@@ -145,6 +146,9 @@ fonts: [dynamic]^TTF.Font
 register_core :: proc(vm: ^loki.VM) {
 	loki.vm_add_prelude(vm, "sdl3", CORE_PRELUDE)
 
+	bind_main(vm, "sdl_available", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return loki.bool_value(state.sdl_ok || state.window != nil)
+	})
 	bind_main(vm, "window_open", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !create_window(cstr(a[0]), c.int(a[1].i), c.int(a[2].i), false) do return sdl_failed(vm, "can't open the window")
 		return {}
