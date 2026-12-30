@@ -171,6 +171,7 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 
 In steps:
 
+- [ ] `loki-tp -test` on a script with `init()` and `frame()` does not build (`Undeclared name: _loki_script_init`): the loop of the window is written out though the test build has no such functions. `loki -test` runs them.
 - [ ] `loki-tp` links SDL3 into the executable, so that no DLLs go with it. Needs static libraries of SDL3, SDL3_image and SDL3_ttf, which Odin doesn't come with.
 - [ ] Open `.fenrir` files with a double click on Linux and macOS too, and give them an icon. Windows: `loki -associate`.
 
