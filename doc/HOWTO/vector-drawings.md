@@ -29,19 +29,26 @@ The numbers are your own, not pixels: this drawing is 200 wide, in a window of a
 
 ## Show It in a Window
 
-```c
-import "sdl:textures";
+[`std:vector_ui`](../API/media/vector.md#stdvector_ui) shows it, zooms with the wheel and looks around by dragging:
 
-texture.Image now = s.image(window_width(), window_height());
-if (now != last) {                          // something has changed
-    if (shown != null) free_texture(shown);
-    shown = try textures.of(now);
-    last = now;
+```c
+import "std:vector_ui";
+
+vector_ui.View view = vector_ui.view(s);
+
+bool frame(float dt) {
+    Event e = {};
+    while (poll_event(e)) {
+        if (e.type == .Quit) return false;
+        view.feed(e);
+    }
+    view.show(0, 0, window_width(), window_height());
+    present();
+    return true;
 }
-draw_texture(shown, 0, 0, window_width(), window_height());
 ```
 
-`image` works out by itself whether anything is different, so change what you like and call it in every frame.
+Change what you like in the tree at any time: it is drawn again only if something is different. Between the widgets of `loki:ui`, write `view.widget(ctx, 300)` instead of `feed` and `show`.
 
 ## Put Things Together
 
@@ -61,15 +68,19 @@ Put what turns at the `0, 0` it should turn around: a path around its own zero, 
 
 ## Find What Is under the Mouse
 
+Give an `id` to each thing, such as the group that a house is made of. The view then tells what happens to it:
+
 ```c
-vector.Point at = s.fit(window_width(), window_height()).inverse().apply(mouse_x(), mouse_y());
-vector.Node n = s.pick(at.x, at.y, 2);
-if (n != null) n.fill = 0xffe080;
+house.id = "house";
+view.can_move = true;       // dragging a thing moves it
+
+if (view.clicked != null) print("clicked", view.clicked.id);
+if (view.dropped != null) save_places();
 ```
 
-- `pick` gives the smallest part. To get the group that it is in, go up with `n.parent`.
+- `hovered` is what the mouse is on. To let it glow, change it, and change back the one before.
 - Set `ignored` for backgrounds and texts that shouldn't be in the way.
-- The last number helps to hit thin lines.
+- Without a view, `s.pick(x, y)` finds the shape at a place of the scene.
 
 ## Holes, Clips and Pictures
 

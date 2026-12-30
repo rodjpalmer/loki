@@ -1,16 +1,13 @@
 // A drawing that stays alive: loki:vector keeps every shape, so each can be found under the
-// mouse, moved and turned. Drag anything. The right button turns it, and the window can be resized.
+// mouse, moved and turned. Drag anything. The right button turns it, the wheel zooms, dragging the
+// sky looks around, and Home shows all of it again.
 import "loki:vector";
-import "loki:texture";
-import "sdl:textures";
 import "std:font";
+import "std:vector_ui";
 
 vector.Scene scene;
 vector.Node hands;          // of the clock on the house
-vector.Node held;           // what the mouse drags
-vector.Point grip;          // where it was taken, in the scene
-Texture shown;
-texture.Image last;
+vector_ui.View view;
 
 void build() {
     scene = vector.scene(480, 320, 0x7a9a5a);
@@ -26,7 +23,7 @@ void build() {
     hills.fill = 0x5a8a4a;
     hills.ignored = true;
 
-    // A group moves, turns and fades as one
+    // A group moves, turns and fades as one. With an id it is one thing for the mouse too
     vector.Node house = root.group(150, 190);
     house.id = "house";
     look(house.rect(0, 0, 110, 80, 3), 0xf0dfc0, 3);
@@ -44,6 +41,9 @@ void build() {
         look(tree.path("M0 -52 L24 4 Q0 14 -24 4 z"), 0x2f6b3a, 3);
     }
     root.text("Drag me", 60, 270, 26, font.letters(), .Middle).fill = 0xffffff;
+
+    view = vector_ui.view(scene);
+    view.can_move = true;
 }
 
 void look(vector.Node n, int fill, float width) {
@@ -53,12 +53,6 @@ void look(vector.Node n, int fill, float width) {
     n.join = .Round;
 }
 
-// What moves when this is taken: the whole house, not only its door
-vector.Node whole(vector.Node n) {
-    while (n != null && n.parent != scene.root) n = n.parent;
-    return n;
-}
-
 bool! init() {
     try window_open("Vector", 960, 640);
     build();
@@ -66,36 +60,27 @@ bool! init() {
 }
 
 bool frame(float dt) {
-    int w = window_width();
-    int h = window_height();
-    vector.Point mouse = scene.fit(w, h).inverse().apply(mouse_x(), mouse_y());
-
-    if (!mouse_down(1)) held = null;
-    else if (held == null) held = whole(scene.pick(mouse.x, mouse.y, 2));
-    else { held.x += mouse.x - grip.x; held.y += mouse.y - grip.y; }
-    grip = mouse;
-    if (mouse_down(3)) {
-        vector.Node n = whole(scene.pick(mouse.x, mouse.y));
-        if (n != null) n.angle += 90 * dt;
+    Event e = {};
+    while (poll_event(e)) {
+        if (e.type == .Quit || (e.type == .KeyDown && e.key == .Escape)) return false;
+        if (e.type == .KeyDown && e.key == .Home) view.reset();
+        view.feed(e);
     }
+    if (mouse_down(3) && view.hovered != null) view.hovered.angle += 90 * dt;
+    if (view.held != null) view.held.to_front();
     hands.angle += 30 * dt;
 
-    // The same picture comes back as long as nothing has changed
-    texture.Image now = scene.image(w, h);
-    if (now != last) {
-        if (shown != null) free_texture(shown);
-        shown = textures.of(now) catch (e) { print(e.message); return false; };
-        last = now;
-    }
     set_color(0, 0, 0, 255);
     clear();
-    draw_texture(shown, 0, 0, w, h);
+    view.show(0, 0, window_width(), window_height());
     present();
-    return !key_down(Key.Escape);
+    return true;
 }
 
 test "a part of the house moves all of it" {
     build();
-    vector.Node door = scene.pick(205, 260);
-    assert(whole(door) == scene.find("house") && scene.pick(10, 10) == null);
+    view.input(205 * 2, 260 * 2, true, false, 0, 960, 640);
+    assert(view.hovered == scene.find("house"));
+    view.input(20, 20, true, false, 0, 960, 640);
+    assert(view.hovered == null, "the sky is ignored");
 }

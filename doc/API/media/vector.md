@@ -93,6 +93,37 @@ Made by the group it goes into. The last one is on top. All fields can be change
 
 A `Gradient` has more fields: `places` and `alphas` for each colour, `spread` (`.Pad`, `.Reflect`, `.Repeat`), `absolute` for numbers in the units of the node, and a `matrix`.
 
+## `std:vector_ui`
+
+Shows a scene in a window or between the widgets of [`loki:ui`](ui.md), and says what the mouse does there. The wheel zooms at the mouse and dragging looks around. A module by itself, as it needs SDL3. Source of truth: [`std/vector_ui.loki`](../../../std/vector_ui.loki).
+
+```c
+import "std:vector_ui";
+
+vector_ui.View view = vector_ui.view(scene);
+// in each frame:
+while (poll_event(e)) view.feed(e);
+view.show(0, 0, window_width(), window_height());
+if (view.clicked != null) print(view.clicked.id);
+```
+
+The mouse finds the nearest node with an `id`, going up from the shape under it, or else that shape. So give an `id` to the group of a house, and its door is the house.
+
+| `View` | Notes |
+|---|---|
+| `void feed(Event e)`, `show(float x, float y, float w, float h)` | in a plain window: the wheel, and one frame of it. The window's drawing calls go on as usual |
+| `ui.Rect widget(ui.Context ctx, float height = 240, bool border = true)` | instead of both, between other widgets: as wide as the row |
+| `Node hovered`, `held` | under the mouse; what it went down on, while it is down |
+| `Node clicked`, `moved`, `dropped` | for one frame: let go without dragging; dragged a bit; let go after dragging |
+| `Point mouse` | where it is in the scene |
+| `bool can_zoom`, `can_pan`, `can_move` | on, on and off. With `can_move`, dragging a thing moves it |
+| `float slack` | how many pixels beside a line still count (3) |
+| `float zoom`, `x`, `y`, `least`, `most` | 1 shows all of it; the place in the middle; limits of the zoom (0.5 to 40) |
+| `void reset()`, `look_at(Box b)` | everything; only a part, such as `node.bounds()` |
+| `void free()` | gives its texture back |
+
+A new texture is only made after a change.
+
 ## Speed
 
 A picture is drawn by the processor, all of it again when something has changed. At 1280 × 720 that took about 10 ms with 300 circles of 80 pixels, and 6 ms with ten of 600; a drawing that hasn't changed took about 1 ms or less. So diagrams, maps and panels can move in every frame. For thousands of moving things use [sprites](../std/core.md).
