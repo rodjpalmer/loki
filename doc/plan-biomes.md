@@ -35,13 +35,21 @@ All without SDL, so they work in tests, in spawned functions and in `loki-tp`.
 | `std:flora` | plants from 3 `u64`s | new |
 | `std:biome` | 3 `u64`s, and all of the above from them | new |
 
-`std:genetics` has 1,800 lines, and much of it writes out each locus by hand: decode, encode, cross, mutate, compare. Two more like it would be 5,000 lines to keep in step. With a table, a locus is one row and the rest is shared:
+A chromosome is a table, one row for a locus, lowest bits first. Reading, writing, crossing and mutating are then the same few lines for every kind of life:
 
 ```c
-genes.Locus[] FORM = [ {"kind", 0, 4, .Choice}, {"height", 4, 4, .Amount}, {"angle", 8, 4, .Amount}, ... ];
+genes.Locus[] FORM = genes.table([ {"kind", 4, .Choice}, {"height", 4, .Amount}, {"leaf_hue", 4, .Wheel}, ... ]);
 ```
 
-`std:genetics` can move to it later without changing a bit of its layout. It doesn't have to wait.
+**Checked against `std:genetics`** as it was on 2026-12-31, with a prototype of 60 lines and tables for its 25 + 21 + 18 loci. All names, places and values are the same, and with the same dice so were 4,000 of 4,000 crossings and 4,000 of 4,000 mutations, bit for bit. What it takes:
+
+- Three kinds: `Amount` (blends, drifts by steps), `Choice` (one of), `Wheel` (hues: inherited whole, but drift by steps).
+- `showy`, for what changes more often in a dramatic mutation (tail tip, ears, horns, horn size, crest), and `top`, for a choice whose last values are doubles (pattern, base behaviour).
+- An own function for three loci: `body_plan` (can be locked), `surface` (exotic or not), `tex_effects` (flips one bit).
+
+What stays in each module: what a gene means (`to_spec`, `from_spec`), good random ones (`random`, `random_wild`), `similarity`, `describe`. That is most of the 2,000 lines of `std:genetics`. The table replaces about 350 of them, and about 250 more (bits, HSV, hex, ACGT, evolution) can be shared. So it is worth it for the new modules, and moving `std:genetics` over can wait. When it does, no genome changes.
+
+What `std:biome` finds there already: `preferred_habitat`, `thermal_pref`, `diet`, `circadian`, `sociality` (size of a herd), `vocal_pitch` (sounds). There is no gene for wetness; the habitat has to say it. `random_for_habitat` starts from the presets, which suits believable biomes; strange ones take `random_wild`.
 
 ## `std:matter`: Textures
 
@@ -98,7 +106,11 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 
 ## Order
 
-1. **Join `std:fauna`.** The other session and the branch `relief` both change it: 7 places clash, all small. The horn gene has 8 values and there are 9 styles then, so one style has to share. Two new patterns fit exactly into the values that are doubles now.
+1. **Join `std:fauna`.** The other session and the branch `relief` both change it: 7 places clash, all small. In the genes:
+   - Horns: 3 bits, and value 1 is a second "none", so `Cattle` can have it. `Hooked` has no place left: read it as `Curved`.
+   - Patterns: `Patched` and `Points` take 6 and 7, which are doubles now. `mutate` and `random_wild` stop at 5 and need the new end.
+   - `Wool` can take one of the five surface values that all mean "as the body plan has it".
+   - A hue can't drift past the end from 31 to 0, so reds never cross over. `similarity` does treat hues as a circle.
 2. **`std:genes`**, with tests of its own.
 3. **`std:matter`**, with a contact sheet of random ones, to see what is ugly and limit it.
 4. **`std:flora`**, the same way.
