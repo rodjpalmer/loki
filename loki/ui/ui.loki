@@ -196,66 +196,12 @@ Theme default_theme() {
     };
 }
 
-// ---------------------------------------------------------------------------
-// Shared Top-Left-Origin Font Interface & TextFace Adapter
-// ---------------------------------------------------------------------------
-
 // Shared top-left-origin font interface for UI renderers.
 // (x, y) is the top-left of the line cell of height line_height().
-// Matches SDL Font directly; wrap std:font.Face with ui.face_font(f).
-interface FontFace {
+interface Font {
     float width(string s);
     float line_height();
-    void draw(string s, float x, float y, Color c);
-}
-
-// Duck-typed interface matching std:font.Face (top-of-capitals origin).
-interface TextFace {
-    float width(string s);
-    float height(string s);
-    void draw(string s, float x, float y, int color, float alpha, float scale);
-}
-
-// Adapts a top-of-capitals TextFace (e.g. std:font.Face) to top-left-origin FontFace.
-// line_height() is the full row pitch (f.line) and draw() shifts y by round((line - cap) / 2)
-// so capitals stay centered in widgets, accents stay inside the row, and mono box lines join.
-class FaceFont {
-    TextFace face;
-    float cap;
-    float line;
-    float y_off;
-
-    void _sync() {
-        if (this.face == null) return;
-        this.cap = this.face.height("A");
-        float step = this.face.height("A\nA") - this.cap;
-        this.line = step > 0.0 ? step : max(this.cap, 10.0);
-        this.y_off = this.line > this.cap ? round((this.line - this.cap) / 2.0) : 0.0;
-    }
-
-    float width(string s) {
-        if (this.face == null) return float(char_count(s)) * 8.0;
-        return this.face.width(s);
-    }
-
-    float line_height() {
-        if (this.line <= 0.0) this._sync();
-        return this.line > 0.0 ? this.line : 10.0;
-    }
-
-    void draw(string s, float x, float y, Color c) {
-        if (c.a == 0 || s == "" || this.face == null) return;
-        if (this.line <= 0.0) this._sync();
-        int col = (int(c.r) << 16) | (int(c.g) << 8) | int(c.b);
-        this.face.draw(s, x, y + this.y_off, col, float(c.a) / 255.0, 1.0);
-    }
-}
-
-FaceFont face_font(TextFace f) {
-    if (f == null) return null;
-    FaceFont ff = FaceFont{ .face = f };
-    ff._sync();
-    return ff;
+    void draw(string s, float x, float y, int color, float alpha);
 }
 
 // ---------------------------------------------------------------------------

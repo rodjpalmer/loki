@@ -189,8 +189,8 @@ struct TextCall {
 }
 
 class MonoMockRenderer {
-    ui.FontFace font;
-    ui.FontFace mono;
+    ui.Font font;
+    ui.Font mono;
     TextCall[] text_calls;
     TextCall[] mono_calls;
 
@@ -227,7 +227,7 @@ class MonoMockRenderer {
 test "Section 4: second mono font in markdown and terminal, seamless box joins" {
     font.Face ui_face = font.face(17);
     font.Face mono_face = font.face(17, font.mono());
-    MonoMockRenderer r = MonoMockRenderer{ .font = ui.face_font(ui_face), .mono = ui.face_font(mono_face) };
+    MonoMockRenderer r = MonoMockRenderer{ .font = ui_face.top_left(), .mono = mono_face.top_left() };
     ui.Context ctx = ui.create(r, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     term.set_color_enabled(true);
 
@@ -306,58 +306,31 @@ test "Section 4: second mono font in markdown and terminal, seamless box joins" 
     }
 }
 
-class SpyTextFace {
-    float cap;
-    float line;
-    string last_s;
-    float last_x, last_y;
-    int last_color;
-    float last_alpha;
+test "Section 5: ui.Font shared interface and font.Face.top_left() wrapper" {
+    font.Face ui_face = font.face(17);
+    ui.Font ff = ui_face.top_left();
+    assert(ff.line_height() == ui_face.line, format("expected full line pitch {}, got {}", ui_face.line, ff.line_height()));
+    assert(ff.width("abc") == ui_face.width("abc"));
 
-    float width(string s) { return float(char_count(s)) * 7.0; }
-    float height(string s) {
-        int lines = 0;
-        for (rune r : s) if (r == '\n') lines++;
-        return this.cap + float(lines) * this.line;
-    }
-    void draw(string s, float x, float y, int color, float alpha, float scale) {
-        this.last_s = s;
-        this.last_x = x;
-        this.last_y = y;
-        this.last_color = color;
-        this.last_alpha = alpha;
-    }
-}
+    // Centering a line cell of height line inside a 28px button keeps capitals centered within 0.5 px
+    float h = 28.0;
+    float y_off = round((ui_face.line - ui_face.capital) / 2.0);
+    float cap_y = (h - ff.line_height()) * 0.5 + y_off;
+    float exact_cap_y = (h - ui_face.capital) * 0.5;
+    assert(abs(cap_y - exact_cap_y) <= 0.5, format("cap_y={} vs exact={}", cap_y, exact_cap_y));
 
-test "Section 5: FontFace shared interface and FaceFont origin wrapper" {
-    assert(ui.face_font(null) == null);
-
-    SpyTextFace spy = SpyTextFace{ .cap = 12.0, .line = 20.0 };
-    ui.FontFace ff = ui.face_font(spy);
-    assert(ff.line_height() == 20.0, format("expected full line pitch 20, got {}", ff.line_height()));
-    assert(ff.width("abc") == spy.width("abc"));
-
-    ff.draw("Hi", 10.0, 50.0, ui.rgba(255, 128, 0, 255));
-    assert(spy.last_s == "Hi");
-    assert(spy.last_x == 10.0);
-    assert(spy.last_y == 54.0, format("expected y=54 (50 + round((20-12)/2)), got {}", spy.last_y));
-    assert(spy.last_color == 0xFF8000, format("expected 0xFF8000, got {}", spy.last_color));
-
-    // Centering a line cell of height 20 inside a 28px button lands capitals at 100 + (28-12)/2 = 108
-    float ty = 100.0 + (28.0 - ff.line_height()) * 0.5;
-    ff.draw("OK", 10.0, ty, ui.rgba(255, 255, 255, 255));
-    assert(spy.last_y == 108.0, format("expected centered capitals at 108, got {}", spy.last_y));
-
-    // Real font.mono() faces via FaceFont align box-drawing glyphs seamlessly across sizes
+    // Real font.mono() faces via top_left() align box-drawing glyphs seamlessly across sizes
     for (float sz : [13.0, 16.0, 17.0, 20.0, 24.0]) {
         font.Face face = font.face(sz, font.mono());
-        ui.FaceFont mf = ui.face_font(face);
-        assert(mf.line_height() == face.line, format("size {}: line_height {} != {}", sz, mf.line_height(), face.line));
+        font.TopLeft mf = face.top_left();
+        ui.Font as_ui = mf;
+        assert(as_ui.line_height() == face.line, format("size {}: line_height {} != {}", sz, as_ui.line_height(), face.line));
         float y = 50.0;
+        float off = round((face.line - face.capital) / 2.0);
         for (rune ch : ['│', '─', '┌', '└', '█']) {
             font.Glyph g = face.glyph(ch);
-            assert(int(round(y + mf.y_off) + g.top) == int(round(y)),
-                   format("size {} {}: FaceFont top={} misaligned with y_off={}", sz, ch, g.top, mf.y_off));
+            assert(int(round(y + off) + g.top) == int(round(y)),
+                   format("size {} {}: top_left() top={} misaligned with off={}", sz, ch, g.top, off));
         }
     }
 }

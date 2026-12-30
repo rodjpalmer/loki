@@ -61,13 +61,11 @@ Fields:
 
 ## Pluggable Interfaces (`loki:ui`)
 
-### `ui.FontFace`, `ui.TextFace`, and `ui.FaceFont` (shared top-left-origin font interface)
+### `ui.Font` (shared top-left-origin font interface)
 
-`loki:ui` uses a single **top-left-of-line-cell** origin convention for all text, matching SDL `Font` directly. `std:font.Face` uses the **top of capitals** as its origin, so wrap it with `ui.face_font(f)` when passing it to a renderer. `FaceFont` exposes the full row pitch (`f.line`) as `line_height()` and shifts `draw()` down by `round((f.line - f.capital) / 2)` so capitals stay centered in widgets, accents stay inside the row, and `font.mono()` box-drawing lines join seamlessly.
+`loki:ui` uses a single **top-left-of-line-cell** origin convention for all text, matching SDL `Font` directly. For SDL fonts, wrap with `ui_sdl.sdl_font(f)`. For `std:font.Face` (whose origin is the **top of capitals**), call `f.top_left()` — it exposes the full row pitch (`f.line`) as `line_height()` and shifts `draw()` down by `round((f.line - f.capital) / 2)` so capitals stay centered in widgets, accents stay inside the row, and `font.mono()` box-drawing lines join seamlessly.
 
-- `interface FontFace`: `float width(string s)`, `float line_height()`, `void draw(string s, float x, float y, Color c)`
-- `interface TextFace`: `float width(string s)`, `float height(string s)`, `void draw(string s, float x, float y, int color, float alpha, float scale)` (matches `std:font.Face`)
-- `ui.face_font(TextFace f)` -> `FaceFont` (returns `null` if `f == null`)
+- `interface Font`: `float width(string s)`, `float line_height()`, `void draw(string s, float x, float y, int color, float alpha)`
 
 ### `ui.Renderer` (backend plugin)
 
@@ -174,11 +172,10 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 
 | Type / Function | Context | Notes |
 |---|---|---|
-| `ui_sdl.sdl_font(Font font = null)` -> `SdlFont` | Font wrapper | Adapts an SDL3_ttf `Font` (or `null` for the built-in 8×8 font) to top-left-origin `ui.FontFace` |
-| `ui_sdl.face_font(ui.TextFace f)` -> `ui.FaceFont` | Font wrapper | Convenience alias for `ui.face_font(f)` (wraps `std:font.Face` to top-left-origin `ui.FontFace`) |
-| `ui_sdl.renderer_2d(ui.FontFace font = null, ui.FontFace mono = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and any `ui.FontFace` (falls back to built-in 8×8 font when `font == null`). Optional `mono` powers Markdown code and `ctx.terminal` with row-aligned `font.mono()` box joins |
-| `ui_sdl.canvas_renderer(int w, int h, ui.FontFace font = null, Color clear = transparent, ui.FontFace mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
+| `ui_sdl.sdl_font(Font font = null)` -> `SdlFont` | Font wrapper | Adapts an SDL3_ttf `Font` (or `null` for the built-in 8×8 font) to top-left-origin `ui.Font` |
+| `ui_sdl.renderer_2d(ui.Font font = null, ui.Font mono = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and any `ui.Font` (falls back to built-in 8×8 font when `font == null`). Optional `mono` powers Markdown code and `ctx.terminal` with row-aligned `font.mono()` box joins |
+| `ui_sdl.canvas_renderer(int w, int h, ui.Font font = null, Color clear = transparent, ui.Font mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
 | `ui_sdl.gpu_renderer(gpu.Target target, Font font = null, bool clear = false, Color clear_color = transparent, Font mono_font = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown; supports separate `mono_font`) |
-| `ui_sdl.app(Painter painter = null, Theme theme = default_theme(), ui.FontFace font = null, float scale = 1.0, ui.FontFace mono = null)` -> `App` | 2D app scaffold | Wraps `ui.Context`, `Renderer2D`, `HostSync`, and event polling |
+| `ui_sdl.app(Painter painter = null, Theme theme = default_theme(), ui.Font font = null, float scale = 1.0, ui.Font mono = null)` -> `App` | 2D app scaffold | Wraps `ui.Context`, `Renderer2D`, `HostSync`, and event polling |
 | `ui_sdl.feed_event(ui.Context ctx, Event ev)` | Input bridge | Translates SDL mouse, wheel, keyboard, text, and Ctrl+C/V/X/A clipboard events |
 | `ui_sdl.HostSync` (`.sync(ctx)`) | Host sync | Automatically syncs OS clipboard output, `text_input(bool)` IME state, and `sdl:input.set_cursor` |

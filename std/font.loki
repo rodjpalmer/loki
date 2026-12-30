@@ -139,8 +139,19 @@ class Face {
             at += g.step * scale;
         }
     }
+    // A view whose origin is the top left of the line cell (height `line`), matching SDL fonts and loki:ui.
+    TopLeft top_left() { return TopLeft{ .face = this }; }
     // Gives its texture back. Only for a game that makes many.
     void free() { if (made != null) free_texture(made); made = null; }
+}
+
+class TopLeft {
+    Face face;
+    float width(string s) { return face.width(s); }
+    float line_height() { return face.line; }
+    void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1) {
+        face.draw(s, x, y + round((face.line - face.capital) / 2), color, alpha, 1);
+    }
 }
 
 // `letters`: only these, which is quicker. "": all that there are.

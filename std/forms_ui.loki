@@ -81,7 +81,7 @@ bool! run(forms.Form form) {
     int high = form.lines() * 38 + 130;
     if (mine) try window_open(form.title, 520, imin(high + 60, 900));
     defer if (mine) window_close();
-    ui.Context ctx = ui.create(ui_sdl.renderer_2d(ui.face_font(font.face(17))), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
+    ui.Context ctx = ui.create(ui_sdl.renderer_2d(font.face(17).top_left()), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
     ui_sdl.HostSync sync = ui_sdl.HostSync{};
     Event e = Event{};
     float last = time();

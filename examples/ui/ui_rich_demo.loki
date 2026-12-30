@@ -123,7 +123,7 @@ bool! init() {
     term.set_color_enabled(true);
     font.Face ui_face = font.face(17);
     font.Face mono_face = font.face(17, font.mono());
-    app = ui_sdl.app(ui_themes.modern_painter(), ui_themes.adwaita_dark(), ui.face_font(ui_face), 1.0, ui.face_font(mono_face));
+    app = ui_sdl.app(ui_themes.modern_painter(), ui_themes.adwaita_dark(), ui_face.top_left(), 1.0, mono_face.top_left());
 
     tui_themes = tui.all_themes();
     shell = ui.create_terminal("$ ", 400);
