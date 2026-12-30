@@ -364,7 +364,29 @@ test "math basics" {
 
 ## Global Functions
 
-`print(...)` writes its arguments with spaces between them. `format(tmpl, ...)` formats a string supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names and runes). `assert(cond)` / `assert(cond, msg)` checks invariants and raises a runtime error with a full stack trace on failure. `sort(slice)` sorts primitive slices in place; `sort(slice, cmp)` performs a stable in-place sort using `bool(T, T)`. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
+`print(...)` writes its arguments with spaces between them. `format(tmpl, ...)` formats a string supporting both `{}` / `{:.2f}` / `{:X}` and `%s`/`%d`/`%f`/`%x`/`%v` (including enum names and runes); see [below](#format). `assert(cond)` / `assert(cond, msg)` checks invariants and raises a runtime error with a full stack trace on failure. `sort(slice)` sorts primitive slices in place; `sort(slice, cmp)` performs a stable in-place sort using `bool(T, T)`. `clone(x)` copies a struct or map. `collect()` frees reference cycles now and returns how many objects that was.
+
+### format
+
+After the `:` comes `[side][+][0][width][.digits][kind]`, each of them optional:
+
+| Part | Meaning |
+|---|---|
+| side | `<` left, `>` right, `^` in the middle. Without it numbers go to the right, everything else to the left |
+| `+` | a sign also for numbers above 0 |
+| `0` | zeros in front of a number instead of spaces |
+| width | at least so many characters. What is longer isn't cut |
+| `.digits` | after the point |
+| kind | `d` a whole number, `f` with digits after the point, `x` and `X` hexadecimal, `%` times 100 and a percent sign |
+
+```c
+format("{:02d}:{:02d}", 7, 5)          // "07:05"
+format("{:<8}|{:>8}|{:^8}", "a", "b", "c")  // "a       |       b|   c    "
+format("{:8.2f}|{:+d}|{:.0%}", 3.14159, 5, 0.25)   // "    3.14|+5|25%"
+format("#{:02X}{:02X}{:02X}", 255, 0, 10)          // "#FF000A"
+```
+
+`%5d`, `%-5d`, `%05d` and `%.2f` do the same as in C. `{{`, `}}` and `%%` are the characters themselves.
 
 ### Numbers
 

@@ -10,9 +10,9 @@
 
 // s repeated n times
 string repeat(string s, int n) {
-    string out = "";
-    for (int i = 0; i < n; i++) out = out + s;
-    return out;
+    if (n <= 0) return "";
+    string half = repeat(s, n / 2);
+    return n % 2 == 0 ? half + half : half + half + s;
 }
 
 // s padded on the left with fill until it is width characters wide
@@ -185,13 +185,12 @@ Iter<string> each_split(string s, string sep) {
 }
 
 // the parts joined with sep between them
-string join(string[] parts, string sep) {
-    string out = "";
-    for (int i, string p : parts) {
-        if (i > 0) out = out + sep;
-        out = out + p;
-    }
-    return out;
+string join(string[] parts, string sep) { return parts.len > 0 ? join_from(parts, sep, 0, parts.len) : ""; }
+// By halves: adding one part after the other copies the first ones again and again
+string join_from(string[] parts, string sep, int from, int to) {
+    if (to - from == 1) return parts[from];
+    int middle = (from + to) / 2;
+    return join_from(parts, sep, from, middle) + sep + join_from(parts, sep, middle, to);
 }
 
 // s with every `from` replaced by `to`

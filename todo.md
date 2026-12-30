@@ -17,6 +17,7 @@ Size: S is a session, M a few, L many.
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
+| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): retained `ctx.canvas` vector tree, paths, hit-testing, SVG-Tiny importer | L | |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
@@ -189,29 +190,37 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
+- [ ] Static SVG textures via `SDL3_image`: `SDL3_image` (already shipped with Loki) includes built-in NanoSVG support — verify `load_texture("icon.svg")` and consider exposing `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` for crisp DPI-scaled static icons (separate from the interactive [2D vector scene graph](#2d-vector-scene-graph-and-svg)).
 - [ ] glTF skeletal animation.
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
 - [ ] Only if needed: curl (HTTP/2), ggpo (rollback netcode), AMQP or Kafka.
 
+## 2D vector scene graph and SVG
+
+Interactive, zoomable, procedural vector graphics built around a retained 2D scene graph (usable standalone and inside `loki:ui`'s `ctx.canvas`), with an SVG-Tiny importer layered on top rather than a separate engine. For static `.svg` files loaded directly as textures, see the `SDL3_image` item under [Libraries](#libraries).
+
+- [ ] **Retained 2D scene graph (standalone + `ctx.canvas` widget integration):**
+  - Node tree: `Group`, `Path`, `Rect` (with `rx`/`ry`), `Circle`/`Ellipse`, `Line`/`Polyline`/`Polygon`, `Text`, and `Image` (with source sub-rect cropping).
+  - Inherited 2D affine transform stack (`translate`, `rotate`, `scale`, `skew`, `matrix`), opacity, visibility, z-order, fill/stroke style inheritance, and node `id` lookup.
+  - Viewport camera: `viewBox`, fit modes, pan/zoom, and screen ↔ world coordinate conversion.
+  - Retained hit-testing: world AABB broadphase + inverse-transform point-in-fill / point-on-stroke queries so vector shapes and imported SVG elements can be hovered, clicked, dragged, and animated.
+- [ ] **Vector geometry & rendering backend (in Odin; goes beyond `loki/sdl3/ui2d.odin`'s convex `SDL.RenderGeometry` fans):**
+  - `Path` builder and adaptive curve flattening for `M/L/H/V/Q/T/C/S/A/Z` (cubic/quadratic Beziers and elliptical arcs).
+  - Concave & holed polygon fills supporting both `nonzero` and `evenodd` winding rules. Two backend options:
+    - *CPU analytical/scanline rasterizer → `texture.Image` (~400–600 LOC in Odin):* handles AA, winding rules, holes, dashes, gradients, and `<clipPath>` cleanly in one place; cached to a `Texture` and re-rasterized on zoom/DPI change.
+    - *GPU earcut triangulation + `sdl:gpu` fragment/stencil shader:* best for live 60 FPS animated or panning paths (`SDL_Renderer` has no stencil buffer).
+  - Stroke expansion (~200–300 LOC): variable width, `linecap` (`butt`, `round`, `square`), `linejoin` (`miter`, `round`, `bevel`, miter limit), and `dasharray`/`dashoffset`.
+  - Paint & clipping: arbitrary-angle multi-stop linear and radial gradients, plus non-rectangular clip paths (`<clipPath>`).
+- [ ] **SVG-Tiny importer (~400–600 LOC in Odin over `core:encoding/xml`, shared with XML in `loki:encode`):**
+  - Parse `<svg>`, `viewBox`, `<g>`, `<defs>`/`<use>`, basic shapes, `<path d="...">` (absolute & relative commands), `transform="..."`, CSS/hex/`rgb()`/named colors, `<linearGradient>`/`<radialGradient>`, and `<clipPath>`.
+  - Emit directly into the same retained scene graph so imported SVGs are immediately zoomable, mutable, and hit-testable.
+- **Out of scope for v1:** full CSS cascade, `<filter>` effects (blur/drop-shadow), `<mask>`, text-on-a-path, `<pattern>`, and SMIL animations.
+- [ ] **Tests & showcase:** unit tests for curve flattening, `nonzero`/`evenodd` fills, stroke caps/joins, affine hit-testing, and SVG parsing; interactive pan/zoom + clickable vector diagram/card/map example inside `ctx.canvas`.
+
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 3 to 5; the bugs (wave 1) and the steps and structures (wave 2) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
-
-#### Wave 3 — Exhaustive `switch!`, multi-case `switch`, `with { ... }` & hot-loop cleanups (12 files)
-
-- [ ] `std/forms.loki`: convert all 6 `forms.Kind` dispatch sites (`Field.found`, `Field.value`, `Field.typed`, `Form.press`, `Form.field_at`, `answers<T>`) to `switch! (kind)`.
-- [ ] `std/tui.loki`: convert `from_palette` (`themes.Border`, L74–81), `badge` (`BadgeKind`, L198–204), and `_glyphs` (`term.BoxStyle`, L223–229) to `switch!` with explicit `.Single`/`.Accent` cases; drop `_rep` (L232) for `strings.repeat`; use comprehension `[term.visible_width(h) for h in headers]` in `table` (L334).
-- [ ] `std/scene.loki`: `switch!` on `Cover` (`Stage.draw`, L93) and `Kind` (`Menu.press`, `Menu.shown`, `Menu.widest`, L224–279); add `signature vec2.Vec2 Pointer();` for `Menu.pointer` (L145); replace `under[under.len - 1]; under.remove(...)` with `under.pop()` in `Stage.close` (L60).
-- [ ] `std/actions.loki`: `switch! (i.kind)` in `Map.strength` (L109) and `Map.label` (L142); add named `signature`s (`KeySource`, `MouseSource`, `ButtonSource`, `AxisSource`) for `Map`'s 4 input-source fields (L49–52).
-- [ ] `std/weather.loki`: `switch! (k)` in `mood_of` (L84); rewrite `nordic`, `desert`, `tropical`, and `haze` (L130–152, L193–201) with declarative `with { ... }`; use `format("{:02d}:{:02d}", ...)` in `Clock.text()` (L47) and drop `two()`.
-- [ ] `std/sprites.loki`: `switch! (kind)` in `monster_of` (L331) and `item` (L516); use `type_of(Monster).values` in `monster()` (L314) instead of hardcoded `next_int(0, 4)`; add `signature int PixelMap(int x, int y);` and `signature int ColorMap(int color);` for `remade` (L103) and `recolored` (L148).
-- [ ] `std/spline.loki`: `switch! (up)` in `path()` (L275–283 — also avoids unused `vec3.up().reject(f.forward)` work in `.Carried` mode).
-- [ ] `std/shiny.loki`: collapse 55+ chained `if (k == ... || k == ...)` branches across `subcategories()` (L1545), `biome()` (L1562), and `category()` (L1630) into multi-case `switch (lower(name))`; replace 10-line loop in `posterize()` (L112–122) with a comprehension.
-- [ ] `std/3d/shooter3d.loki`: `switch!` on all 4 enums (`FireMode`, `VisualKind`, `TrailKind`, `SoundKind`) across 6 sites (`fire_from` L1484, `draw_solid` L2033, `draw_glow` projectiles L2094 & traces L2143, `_weapon_patch` L2258, `play_fire` L2359); `signature float Ground(float x, float z);` on `on_ground` (L264); comprehension pruning for `traces`/`shockwaves`/`bursts`/`lights` in `System.update` (L1690–1725); `for (int i, Projectile pr : ...)` in `Renderer`; multi-case `switch` in `has_alt_preset` (L1301). Optional additive `Weapon! try_preset(string name)`.
-- [ ] `std/3d/weapons.loki`: `switch!` on `Hand` (`_hand_sign` L200, `hand_name` L209, `next_hand` L218), `PartShape` & `PartRole` (`Renderer.draw` L1179, L1226), and cross-module `shooter3d.VisualKind` (`for_weapon` L765–774); multi-case arms in `for_weapon` (L734–762). Keep `ModelSpec` as `class` (nullable for unarmed state).
-- [ ] `std/3d/player3d.loki`: named `signature`s (`Ground`, `ScalarField`, `VectorField`, `Zone`) for `World`'s 7 callback fields (L69–75) and `on_land` (L106) — keep `World` as `class` (shared live reference); `switch! (gait)` with multi-case arms in `Walker.one_step` (L320–328); rewrite `first_person`, `third_person`, `arena`, `full_flight`, `full_race` (L191–218, L907–916, L1173–1182) with `with { ... }`.
-- [ ] `std/3d/foliage.loki`: `switch! (spec.leaf_style)` in `_emit_foliage` (L691–769); replace 120-line ASCII magic-number turtle interpreter (L841–962) with `for (rune ch : prog)` + multi-case `switch (ch)` using rune literals; fix 6× per-vertex `bmin = bmin with { ... }` copies in `_MeshAcc.add_vert` (L212–217) & `generate` (L980–985) using direct CoW field assignment; add lazy `Iter<Plant> forest_stream(...)` (L1599–1606); drop `_imax`/`_imin`/`_join_chunks`/`_join_all` for built-in `imax`/`imin` and `strings.join`. Optional additive `Spec! try_spec(string name)`.
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 4 and 5; the bugs (wave 1), the steps and structures (wave 2) and `switch!`, `with` and the hot loops (wave 3) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
 #### Wave 4 — Named `signature` polish (4 files)
 
@@ -237,6 +246,7 @@ Zero callers in `apps/`, `examples/` or `std/` null-check or alias-mutate these.
 - Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
 - Measured, and slower than what is there: an `Iter<int>` in `physics2d.Grid.pairs` (by 20 to 60%), and `strings.lines` by way of `each_line`. A generator is for what may stop early or never ends, not for inner loops.
 - `strings.without_prefix` keeps its way through `binary`: a slice would fail where the prefix ends inside a character, as in "e" and "é" of two runes.
+- `shiny.posterize` keeps its loop: in a comprehension over layers, `steps` and `dither` would be the fields of the layer and not the parameters, without an error.
 - Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
 
 #### Verification checklist

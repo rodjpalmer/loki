@@ -29,12 +29,11 @@
 
 import "loki:math";
 import "loki:texture";
+import "std:strings";
 import "std:vec3";
 
 const float _DEG2RAD = 0.017453292519943295;
 
-int _imax(int a, int b) { return a > b ? a : b; }
-int _imin(int a, int b) { return a < b ? a : b; }
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -217,12 +216,12 @@ class _MeshAcc {
             bmax = p;
             has_bounds = true;
         } else {
-            if (p.x < bmin.x) bmin = bmin with { x = p.x };
-            if (p.y < bmin.y) bmin = bmin with { y = p.y };
-            if (p.z < bmin.z) bmin = bmin with { z = p.z };
-            if (p.x > bmax.x) bmax = bmax with { x = p.x };
-            if (p.y > bmax.y) bmax = bmax with { y = p.y };
-            if (p.z > bmax.z) bmax = bmax with { z = p.z };
+            if (p.x < bmin.x) bmin.x = p.x;
+            if (p.y < bmin.y) bmin.y = p.y;
+            if (p.z < bmin.z) bmin.z = p.z;
+            if (p.x > bmax.x) bmax.x = p.x;
+            if (p.y > bmax.y) bmax.y = p.y;
+            if (p.z > bmax.z) bmax.z = p.z;
         }
         return id;
     }
@@ -288,20 +287,6 @@ class _MeshAcc {
     }
 }
 
-// O(N log N) string chunk joiner (avoids O(N^2) concatenation for large expansions / OBJs).
-string _join_chunks(string[] parts, int lo, int hi) {
-    int count = hi - lo;
-    if (count <= 0) return "";
-    if (count == 1) return parts[lo];
-    if (count == 2) return parts[lo] + parts[lo + 1];
-    int mid = lo + count / 2;
-    return _join_chunks(parts, lo, mid) + _join_chunks(parts, mid, hi);
-}
-
-string _join_all(string[] parts) {
-    return _join_chunks(parts, 0, parts.len);
-}
-
 // ---------------------------------------------------------------------------
 // Stage A: Stochastic L-system string expansion
 // ---------------------------------------------------------------------------
@@ -361,7 +346,7 @@ string expand(Spec spec, int seed = 1, int lod = 0) {
                 produced++;
             }
         }
-        cur = _join_all(chunks);
+        cur = strings.join(chunks, "");
     }
     return cur;
 }
@@ -696,19 +681,19 @@ void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, v
 // Emit foliage at a turtle pose (single L or whorl W).
 int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
                   RGB c_base, RGB c_alt, math.Rng rng) {
-    if (spec.leaf_style == .None) return 0;
-
     float lod_scale = lod == 0 ? 1.0 : (lod == 1 ? 1.18 : 1.35);
     float size = (spec.leaf_size > 0.0 ? spec.leaf_size : 0.55) * lod_scale;
     int count = spec.leaf_count > 0 ? spec.leaf_count : 1;
-    if (lod >= 2 && count > 2 && !whorl) count = _imax(1, count / 2);
+    if (lod >= 2 && count > 2 && !whorl) count = imax(1, count / 2);
     int detail = spec.leaf_detail > 0 ? spec.leaf_detail : 1;
     if (lod >= 2) detail = 0;
 
     int emitted = 0;
-    switch (spec.leaf_style) {
+    switch! (spec.leaf_style) {
+        case .None: return 0;
+
         case .Clump:
-            int n = whorl ? _imax(count, 4) : count;
+            int n = whorl ? imax(count, 4) : count;
             for (int i = 0; i < n; i++) {
                 vec3.Vec3 offset = vec3.zero();
                 if (whorl) {
@@ -729,7 +714,7 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
             }
 
         case .Cards:
-            int n = whorl ? _imax(count, 4) : _imax(count, 2);
+            int n = whorl ? imax(count, 4) : imax(count, 2);
             _emit_cards(acc, t.pos, t.fwd, t.right, t.side, size, n,
                         c_base, c_alt, spec.color_jitter, rng);
             emitted += n;
@@ -737,10 +722,10 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
         case .Fronds:
             float flen = (spec.frond_len > 0.0 ? spec.frond_len : size * 2.4) * (lod >= 2 ? 1.08 : 1.0);
             float fwid = (spec.frond_width > 0.0 ? spec.frond_width : size * 0.55) * lod_scale;
-            int segs = detail <= 0 ? 3 : _imax(4, detail * 5);
+            int segs = detail <= 0 ? 3 : imax(4, detail * 5);
             if (whorl) {
-                int n = _imax(count, 6);
-                if (lod >= 2) n = _imax(5, n - 2);
+                int n = imax(count, 6);
+                if (lod >= 2) n = imax(5, n - 2);
                 for (int i = 0; i < n; i++) {
                     float a = (float(i) / float(n)) * TAU + rng.next_range(-0.14, 0.14);
                     vec3.Vec3 radial = t.right.scale(cos(a)).add(t.side.scale(sin(a)));
@@ -771,11 +756,13 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
             _emit_cap(acc, t.pos, t.fwd, t.right, t.side, size, spec.cap_height, spec.cap_skirt,
                       detail, c_base, c_alt, spec.color_jitter, rng);
             emitted++;
-
-        default:
-            return 0;
     }
     return emitted;
+}
+
+// The turn of one symbol, with its jitter
+float _some_turn(Spec spec, float angle, math.Rng rng) {
+    return angle * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -799,7 +786,7 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
     int   sides0     = spec.trunk_sides > 0 ? spec.trunk_sides : 6;
     int   min_sides  = spec.min_sides > 0 ? spec.min_sides : 3;
     if (lod == 1 && sides0 > 4) sides0--;
-    if (lod >= 2) sides0 = _imin(sides0, 4);
+    if (lod >= 2) sides0 = imin(sides0, 4);
     if (min_sides < 3) min_sides = 3;
 
     vec3.Vec3 trop_dir = spec.tropism_dir.length2() > 0.0001 ? spec.tropism_dir.normalized() : vec3.up();
@@ -840,134 +827,123 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
     _Turtle[] stack = make(_Turtle[], 0);
     int total_leaves = 0;
 
-    for (int i = 0; i < prog.len; i++) {
-        int ch = prog[i];
+    for (rune ch : prog) {
+        switch (ch) {
+            case 'F':  // forward + emit wood tube segment
+                float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
+                float dist = cur.step_len * jlen;
+                float r0 = max(cur.radius, min_rad);
+                float r1 = max(r0 * taper, min_rad);
+                int sides = imax(min_sides, sides0 - cur.depth);
 
-        if (ch == 70) { // 'F' — forward + emit wood tube segment
-            float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
-            float dist = cur.step_len * jlen;
-            float r0 = max(cur.radius, min_rad);
-            float r1 = max(r0 * taper, min_rad);
-            int sides = _imax(min_sides, sides0 - cur.depth);
+                float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
+                RGB c0 = _lerp_rgb(wood_base, wood_tip, depth_t);
+                RGB c1 = _lerp_rgb(wood_base, wood_tip, clamp(depth_t + 0.12, 0.0, 1.0));
 
-            float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
-            RGB c0 = _lerp_rgb(wood_base, wood_tip, depth_t);
-            RGB c1 = _lerp_rgb(wood_base, wood_tip, clamp(depth_t + 0.12, 0.0, 1.0));
+                vec3.Vec3 next_pos = cur.pos.along(cur.fwd, dist);
 
-            vec3.Vec3 next_pos = cur.pos.along(cur.fwd, dist);
-
-            int start_ring = cur.ring_start;
-            float v0 = cur.ring_v;
-            if (!cur.has_ring || cur.ring_sides != sides) {
-                float base_r = (segs.len == 0 && cur.depth == 0) ? r0 * root_flare : r0;
-                start_ring = _emit_ring(wood_acc, cur.pos, cur.right, cur.side, base_r, sides, v0, c0);
-            }
-
-            // Bend forward direction slightly by tropism & gravity for smooth curved ring alignment
-            vec3.Vec3 next_fwd = cur.fwd;
-            if (spec.tropism != 0.0) {
-                next_fwd = next_fwd.along(trop_dir, spec.tropism).normalized();
-            }
-            if (spec.gravity != 0.0) {
-                float g = spec.gravity * (1.0 + float(cur.depth) * spec.gravity_depth_scale);
-                next_fwd = next_fwd.along(vec3.of(0.0, -1.0, 0.0), g).normalized();
-            }
-
-            _Turtle nxt = _ortho(cur with { fwd = next_fwd });
-            float v1 = v0 + dist * uv_scale;
-            int end_ring = _emit_ring(wood_acc, next_pos, nxt.right, nxt.side, r1, sides, v1, c1);
-            _stitch_rings(wood_acc, start_ring, end_ring, sides);
-
-            segs.push(Segment{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1, .depth = cur.depth});
-            if (cur.depth <= spec.collider_max_depth) {
-                cols.push(Collider{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1});
-            }
-
-            cur = nxt with {
-                pos        = next_pos,
-                radius     = r1,
-                step_len   = cur.step_len * step_dec,
-                has_ring   = true,
-                ring_start = end_ring,
-                ring_sides = sides,
-                ring_v     = v1,
-                moved      = true,
-                emitted_leaf = false,
-            };
-
-        } else if (ch == 102) { // 'f' — move forward without wood
-            float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
-            cur = cur with {
-                pos      = cur.pos.along(cur.fwd, cur.step_len * jlen),
-                has_ring = false,
-            };
-
-        } else if (ch == 43) { // '+' yaw left
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _yaw(cur, a);
-        } else if (ch == 45) { // '-' yaw right
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _yaw(cur, -a);
-        } else if (ch == 38) { // '&' pitch down
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _pitch(cur, a);
-        } else if (ch == 94) { // '^' pitch up
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _pitch(cur, -a);
-        } else if (ch == 92) { // '\' roll cw
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _roll(cur, a);
-        } else if (ch == 47) { // '/' roll ccw
-            float a = base_ang * (1.0 + (spec.angle_jitter > 0.0 ? rng.next_range(-spec.angle_jitter, spec.angle_jitter) : 0.0));
-            cur = _roll(cur, -a);
-        } else if (ch == 124) { // '|' turn 180
-            cur = _yaw(cur, 3.14159265);
-        } else if (ch == 126) { // '~' organic 3D wiggle
-            float w = base_ang * 0.45;
-            cur = _yaw(cur, rng.next_range(-w, w));
-            cur = _pitch(cur, rng.next_range(-w, w));
-            cur = _roll(cur, rng.next_range(-0.6, 0.6));
-
-        } else if (ch == 33) { // '!' shrink radius
-            cur = cur with { radius = max(cur.radius * taper, min_rad) };
-        } else if (ch == 34) { // '"' shrink step length
-            cur = cur with { step_len = cur.step_len * len_dec };
-
-        } else if (ch == 91) { // '[' push branch
-            stack.push(cur);
-            cur = cur with {
-                step_len     = cur.step_len * len_dec,
-                radius       = max(cur.radius * rad_dec, min_rad),
-                depth        = cur.depth + 1,
-                has_ring     = false,
-                moved        = false,
-                emitted_leaf = false,
-            };
-
-        } else if (ch == 93) { // ']' pop branch
-            if (cur.moved) {
-                if (cur.has_ring) {
-                    float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
-                    _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+                int start_ring = cur.ring_start;
+                float v0 = cur.ring_v;
+                if (!cur.has_ring || cur.ring_sides != sides) {
+                    float base_r = (segs.len == 0 && cur.depth == 0) ? r0 * root_flare : r0;
+                    start_ring = _emit_ring(wood_acc, cur.pos, cur.right, cur.side, base_r, sides, v0, c0);
                 }
+
+                // Bend forward direction slightly by tropism & gravity for smooth curved ring alignment
+                vec3.Vec3 next_fwd = cur.fwd;
+                if (spec.tropism != 0.0) {
+                    next_fwd = next_fwd.along(trop_dir, spec.tropism).normalized();
+                }
+                if (spec.gravity != 0.0) {
+                    float g = spec.gravity * (1.0 + float(cur.depth) * spec.gravity_depth_scale);
+                    next_fwd = next_fwd.along(vec3.of(0.0, -1.0, 0.0), g).normalized();
+                }
+
+                _Turtle nxt = _ortho(cur with { fwd = next_fwd });
+                float v1 = v0 + dist * uv_scale;
+                int end_ring = _emit_ring(wood_acc, next_pos, nxt.right, nxt.side, r1, sides, v1, c1);
+                _stitch_rings(wood_acc, start_ring, end_ring, sides);
+
+                segs.push(Segment{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1, .depth = cur.depth});
+                if (cur.depth <= spec.collider_max_depth) {
+                    cols.push(Collider{.a = cur.pos, .b = next_pos, .r0 = r0, .r1 = r1});
+                }
+
+                cur = nxt with {
+                    pos        = next_pos,
+                    radius     = r1,
+                    step_len   = cur.step_len * step_dec,
+                    has_ring   = true,
+                    ring_start = end_ring,
+                    ring_sides = sides,
+                    ring_v     = v1,
+                    moved      = true,
+                    emitted_leaf = false,
+                };
+
+            case 'f':  // move forward without wood
+                float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
+                cur = cur with {
+                    pos      = cur.pos.along(cur.fwd, cur.step_len * jlen),
+                    has_ring = false,
+                };
+
+            case '+':  // yaw left
+                cur = _yaw(cur, _some_turn(spec, base_ang, rng));
+            case '-':  // yaw right
+                cur = _yaw(cur, -_some_turn(spec, base_ang, rng));
+            case '&':  // pitch down
+                cur = _pitch(cur, _some_turn(spec, base_ang, rng));
+            case '^':  // pitch up
+                cur = _pitch(cur, -_some_turn(spec, base_ang, rng));
+            case '\\': // roll cw
+                cur = _roll(cur, _some_turn(spec, base_ang, rng));
+            case '/':  // roll ccw
+                cur = _roll(cur, -_some_turn(spec, base_ang, rng));
+            case '|':  // turn 180
+                cur = _yaw(cur, 3.14159265);
+            case '~':  // organic 3D wiggle
+                float w = base_ang * 0.45;
+                cur = _yaw(cur, rng.next_range(-w, w));
+                cur = _pitch(cur, rng.next_range(-w, w));
+                cur = _roll(cur, rng.next_range(-0.6, 0.6));
+
+            case '!':  // shrink radius
+                cur = cur with { radius = max(cur.radius * taper, min_rad) };
+            case '"':  // shrink step length
+                cur = cur with { step_len = cur.step_len * len_dec };
+
+            case '[':  // push branch
+                stack.push(cur);
+                cur = cur with {
+                    step_len     = cur.step_len * len_dec,
+                    radius       = max(cur.radius * rad_dec, min_rad),
+                    depth        = cur.depth + 1,
+                    has_ring     = false,
+                    moved        = false,
+                    emitted_leaf = false,
+                };
+
+            case ']':  // pop branch
+                if (cur.moved) {
+                    if (cur.has_ring) {
+                        float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
+                        _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+                    }
+                    tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
+                    if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {
+                        total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
+                    }
+                }
+                if (stack.len > 0) {
+                    cur = stack.pop();
+                }
+
+            case 'L', 'W': // emit foliage, W as a radial whorl
+                total_leaves += _emit_foliage(leaf_acc, spec, cur, ch == 'W', lod, leaf_base, leaf_alt, rng);
                 tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
-                if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {
-                    total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
-                }
-            }
-            if (stack.len > 0) {
-                cur = stack.pop();
-            }
-
-        } else if (ch == 76) { // 'L' emit foliage
-            total_leaves += _emit_foliage(leaf_acc, spec, cur, false, lod, leaf_base, leaf_alt, rng);
-            tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
-            cur = cur with { emitted_leaf = true };
-
-        } else if (ch == 87) { // 'W' emit radial whorl
-            total_leaves += _emit_foliage(leaf_acc, spec, cur, true, lod, leaf_base, leaf_alt, rng);
-            tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
-            cur = cur with { emitted_leaf = true };
+                cur = cur with { emitted_leaf = true };
+            default: ;     // only a symbol of the rules
         }
     }
 
@@ -994,12 +970,8 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
         if (!has_b) {
             bmin = leaf_acc.bmin; bmax = leaf_acc.bmax;
         } else {
-            if (leaf_acc.bmin.x < bmin.x) bmin = bmin with { x = leaf_acc.bmin.x };
-            if (leaf_acc.bmin.y < bmin.y) bmin = bmin with { y = leaf_acc.bmin.y };
-            if (leaf_acc.bmin.z < bmin.z) bmin = bmin with { z = leaf_acc.bmin.z };
-            if (leaf_acc.bmax.x > bmax.x) bmax = bmax with { x = leaf_acc.bmax.x };
-            if (leaf_acc.bmax.y > bmax.y) bmax = bmax with { y = leaf_acc.bmax.y };
-            if (leaf_acc.bmax.z > bmax.z) bmax = bmax with { z = leaf_acc.bmax.z };
+            bmin = vec3.of(min(bmin.x, leaf_acc.bmin.x), min(bmin.y, leaf_acc.bmin.y), min(bmin.z, leaf_acc.bmin.z));
+            bmax = vec3.of(max(bmax.x, leaf_acc.bmax.x), max(bmax.y, leaf_acc.bmax.y), max(bmax.z, leaf_acc.bmax.z));
         }
     }
 
@@ -1578,7 +1550,10 @@ string[] species_names() {
     ];
 }
 
-Spec spec(string name) {
+// The species of that name, or the oak
+Spec spec(string name) { return try_spec(name) catch oak_spec(); }
+
+Spec! try_spec(string name) {
     switch (name) {
         case "oak":        return oak_spec();
         case "birch":      return birch_spec();
@@ -1593,7 +1568,7 @@ Spec spec(string name) {
         case "cyber_tree": return cyber_tree_spec();
         case "vine":       return vine_spec();
         case "lightning":  return lightning_spec();
-        default:           return oak_spec();
+        default:           return error(.NotFound, "no species is called " + name);
     }
 }
 
@@ -1603,11 +1578,12 @@ Plant species(string name, int seed = 1, int lod = 0) {
 
 // Generate `count` seeded variants of a Spec for instanced forests.
 Plant[] forest_variants(Spec s, int count, int base_seed = 1, int lod = 0) {
-    Plant[] out = make(Plant[], 0);
-    for (int i = 0; i < count; i++) {
-        out.push(generate(s, base_seed + i * 37, lod));
-    }
-    return out;
+    return [p for p in forest_stream(s, count, base_seed, lod)];
+}
+
+// The same one after the other: a loading screen can move on between two of them.
+Iter<Plant> forest_stream(Spec s, int count, int base_seed = 1, int lod = 0) {
+    for (int i = 0; i < count; i++) yield generate(s, base_seed + i * 37, lod);
 }
 
 // ---------------------------------------------------------------------------
@@ -1727,5 +1703,5 @@ string to_obj(Plant p, string name = "") {
         v_offset += m.vertex_count;
     }
 
-    return _join_all(out);
+    return strings.join(out, "");
 }

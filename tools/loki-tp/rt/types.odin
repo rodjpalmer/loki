@@ -285,7 +285,73 @@ _loki_any_to_str :: proc(at: int, a: Loki_Any) -> string {
 	return _loki_to_str(t.index, p)
 }
 
-// format(): `{}`, `{:.2f}`, `{:x}` and `%s`, `%d`, `%.2f`, `%x`, `%v`.
+// How to write one value: [<|^|>|-|+|0]* [width] [.digits] [d|x|X|f|%|s|v]
+_Loki_Format_Spec :: struct {
+	align:      u8,   // '<', '^', '>', or 0: text to the left, numbers to the right
+	zero, plus: bool,
+	width:      int,  // in characters
+	prec:       int,  // -1: not given
+	kind:       u8,
+}
+
+_loki_parse_format_spec :: proc(spec: string) -> (f: _Loki_Format_Spec, ok: bool) {
+	number :: proc(s: string, i: ^int) -> (n: int) {
+		for i^ < len(s) && s[i^] >= '0' && s[i^] <= '9' {
+			n = min(n * 10 + int(s[i^] - '0'), 1000)
+			i^ += 1
+		}
+		return
+	}
+	i := 0
+	flags: for i < len(spec) {
+		switch spec[i] {
+		case '<', '^', '>': f.align = spec[i]
+		case '-': f.align = '<'
+		case '+': f.plus = true
+		case '0': f.zero = true
+		case: break flags
+		}
+		i += 1
+	}
+	f.width = number(spec, &i)
+	f.prec = -1
+	if i < len(spec) && spec[i] == '.' {
+		i += 1
+		f.prec = number(spec, &i)
+	}
+	if i < len(spec) {
+		switch spec[i] {
+		case 'd', 'x', 'X', 'f', '%', 's', 'v': f.kind = spec[i]
+		case: return {}, false
+		}
+		i += 1
+	}
+	return f, i == len(spec)
+}
+
+// Writes `text`, and what is missing to the width
+_loki_write_padded :: proc(b: ^strings.Builder, text: string, f: _Loki_Format_Spec, number: bool) {
+	text := text
+	sign := ""
+	if number {
+		if strings.has_prefix(text, "-") do sign, text = "-", text[1:]
+		else if f.plus do sign = "+"
+	}
+	missing := max(f.width - len(sign) - strings.rune_count(text), 0)
+	left, zeros := 0, 0
+	switch {
+	case number && f.zero && f.align == 0: zeros = missing
+	case f.align == '^':                   left = missing / 2
+	case f.align == '>', f.align == 0 && number: left = missing
+	}
+	for _ in 0 ..< left do strings.write_byte(b, ' ')
+	strings.write_string(b, sign)
+	for _ in 0 ..< zeros do strings.write_byte(b, '0')
+	strings.write_string(b, text)
+	for _ in 0 ..< missing - left - zeros do strings.write_byte(b, ' ')
+}
+
+// format(): `{}`, `{:.2f}`, `{:03d}`, `{:<8}` and `%s`, `%d`, `%.2f`, `%x`, `%v`.
 _loki_format :: proc(tmpl: string, args: ..Loki_Any) -> string {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	b := strings.builder_make()
@@ -293,40 +359,40 @@ _loki_format :: proc(tmpl: string, args: ..Loki_Any) -> string {
 		a := a
 		t, p := &_loki_types[a.tid], a.ptr
 		if t.kind == .Interface do t, p = _loki_unbox((^Loki_Any)(p))
-		last := spec[len(spec) - 1] if spec != "" else 0
-		if t == nil || last != 'x' && last != 'X' && last != 'd' && last != 'f' {
-			if t == nil do strings.write_string(b, "null")
-			else do _loki_write(b, t, p)
+		f, ok := _loki_parse_format_spec(spec)
+		if t == nil {
+			strings.write_string(b, "null")
 			return
 		}
+		if spec == "" || !ok {
+			_loki_write(b, t, p)
+			return
+		}
+		text := strings.builder_make(context.temp_allocator)
 		is_float := t.kind == .Float
-		is_int := t.kind == .Int || t.kind == .Enum || t.kind == .Rune
-		if last == 'f' {
-			f := _loki_float(t, p) if is_float else 0
-			if is_int do f = f64(u64(_loki_int(t, p))) if t.unsigned else f64(_loki_int(t, p))
-			if dot := strings.index_byte(spec, '.'); dot >= 0 {
-				prec := 0
-				for c in transmute([]u8)spec[dot + 1:] do if c >= '0' && c <= '9' do prec = prec * 10 + int(c - '0')
-				fmt.sbprintf(b, "%.*f", prec, f)
-			} else {
-				fmt.sbprintf(b, "%f", f)
+		number := is_float || t.kind == .Int || (t.kind == .Enum || t.kind == .Rune) && f.kind != 0 && f.kind != 's' && f.kind != 'v'
+		if number {
+			whole := i64(_loki_float(t, p)) if is_float else _loki_int(t, p)
+			real := _loki_float(t, p) if is_float else f64(u64(whole)) if t.unsigned else f64(whole)
+			switch f.kind {
+			case 'x', 'X', 'd':
+				verb := "%x" if f.kind == 'x' else "%X" if f.kind == 'X' else "%d"
+				if t.unsigned do fmt.sbprintf(&text, verb, u64(whole))
+				else do fmt.sbprintf(&text, verb, whole)
+			case 'f':
+				if f.prec >= 0 do fmt.sbprintf(&text, "%.*f", f.prec, real)
+				else do fmt.sbprintf(&text, "%f", real)
+			case '%':
+				fmt.sbprintf(&text, "%.*f", max(f.prec, 0), real * 100)
+				strings.write_byte(&text, '%')
+			case:
+				if f.prec >= 0 && is_float do fmt.sbprintf(&text, "%.*f", f.prec, real)
+				else do _loki_write(&text, t, p)
 			}
-			return
+		} else {
+			_loki_write(&text, t, p)
 		}
-		x := _loki_int(t, p) if is_int else i64(_loki_float(t, p) if is_float else 0)
-		if t.unsigned {
-			switch last {
-			case 'x': fmt.sbprintf(b, "%x", u64(x))
-			case 'X': fmt.sbprintf(b, "%X", u64(x))
-			case:     fmt.sbprintf(b, "%d", u64(x))
-			}
-			return
-		}
-		switch last {
-		case 'x': fmt.sbprintf(b, "%x", x)
-		case 'X': fmt.sbprintf(b, "%X", x)
-		case:     fmt.sbprintf(b, "%d", x)
-		}
+		_loki_write_padded(b, strings.to_string(text), f, number)
 	}
 	ai, i, n := 0, 0, len(tmpl)
 	for i < n {

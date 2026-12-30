@@ -40,6 +40,12 @@ class Action {
     float since;                // seconds since it was pressed, for take()
 }
 
+// Where a Map gets it from
+signature bool KeySource(Key k);
+signature bool MouseSource(int button);
+signature bool ButtonSource(int pad, gamepad.Button b);
+signature float AxisSource(int pad, gamepad.Axis a);
+
 class Map {
     map[string]Action all;
     int pad;                    // which gamepad: 0 is the first
@@ -47,10 +53,10 @@ class Map {
     bool with_pad;              // the last thing that was used was a gamepad: for label()
 
     // Where it all comes from. Change them for a replay, a computer player or a test.
-    bool(Key) key;
-    bool(int) mouse;
-    bool(int, gamepad.Button) held_button;
-    float(int, gamepad.Axis) stick_at;
+    KeySource key;
+    MouseSource mouse;
+    ButtonSource held_button;
+    AxisSource stick_at;
 
     Action make_action(string name) {
         if (!all.has(name)) all[name] = Action{.name = name, .since = 1000};
@@ -106,14 +112,13 @@ class Map {
         }
     }
     float strength(Input i) {
-        switch (i.kind) {
+        switch! (i.kind) {
             case .Key:    return key(Key(i.code)) ? 1.0 : 0.0;
             case .Mouse:  return mouse(i.code) ? 1.0 : 0.0;
             case .Button: return held_button(pad, gamepad.Button(i.code)) ? 1.0 : 0.0;
             case .Stick:  return settled(stick_at(pad, gamepad.Axis(i.code)), dead);
             case .Push:   return max(settled(stick_at(pad, gamepad.Axis(i.code)), dead) * i.way, 0);
         }
-        return 0;
     }
 
     Action of(string name) {
@@ -140,7 +145,7 @@ class Map {
     string label(string name) {
         for (int round = 0; round < 2; round++) for (Input i : of(name).inputs) {
             if (on_pad(i) != with_pad && round == 0) continue;
-            switch (i.kind) {
+            switch! (i.kind) {
                 case .Key:    return format("{}", Key(i.code));
                 case .Mouse:  return i.code == 1 ? "Left click" : i.code == 3 ? "Right click" : "Middle click";
                 case .Button: return format("{}", gamepad.Button(i.code));

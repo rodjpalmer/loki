@@ -52,28 +52,36 @@ class Field {
         return problem == "";
     }
     string found() {
-        if (kind == .Int) {
-            int n = parse_int(strings.trim(text)) catch (e) { return "a whole number, please"; };
-            if (ranged && (float(n) < lo || float(n) > hi)) return format("from {} to {}", int(lo), int(hi));
-        } else if (kind == .Float) {
-            float x = parse_float(strings.trim(text)) catch (e) { return "a number, please"; };
-            if (ranged && (x < lo || x > hi)) return format("from {} to {}", lo, hi);
-        } else if (kind == .Text && ranged) {
-            int n = rune_count(text);
-            if (float(n) < lo) return n == 0 ? "this is needed" : format("at least {} letters", int(lo));
-            if (float(n) > hi) return format("at most {} letters", int(hi));
+        switch! (kind) {
+            case .Int:
+                int n = parse_int(strings.trim(text)) catch (e) { return "a whole number, please"; };
+                if (ranged && (float(n) < lo || float(n) > hi)) return format("from {} to {}", int(lo), int(hi));
+            case .Float:
+                float x = parse_float(strings.trim(text)) catch (e) { return "a number, please"; };
+                if (ranged && (x < lo || x > hi)) return format("from {} to {}", lo, hi);
+            case .Text:
+                int n = rune_count(text);
+                if (ranged && float(n) < lo) return n == 0 ? "this is needed" : format("at least {} letters", int(lo));
+                if (ranged && float(n) > hi) return format("at most {} letters", int(hi));
+            case .Toggle, .Choice: ;
         }
         return rule != null ? rule(value()) : "";
     }
     // As text, whatever it is
     string value() {
-        switch (kind) {
+        switch! (kind) {
+            case .Text: return text;
+            case .Int, .Float: return strings.trim(text);
             case .Toggle: return string(on);
             case .Choice: return choices.len > 0 ? choices[chosen] : "";
         }
-        return kind == .Text ? text : strings.trim(text);
     }
-    bool typed() { return kind == .Text || kind == .Int || kind == .Float; }
+    bool typed() {
+        switch! (kind) {
+            case .Text, .Int, .Float: return true;
+            case .Toggle, .Choice: return false;
+        }
+    }
 }
 
 class Form {
@@ -177,16 +185,17 @@ class Form {
             return;
         }
         Field f = fields[at];
-        if (f.kind == .Toggle) {
-            if (k == "Space" || k == "Left" || k == "Right") f.on = !f.on;
-        } else if (f.kind == .Choice) {
-            int n = imax(f.choices.len, 1);
-            if (k == "Space" || k == "Right") f.chosen = (f.chosen + 1) % n;
-            else if (k == "Left") f.chosen = (f.chosen + n - 1) % n;
-            else f.chosen = starting_with(f, k);
-        } else {
-            typing(f, k);
-            if (f.problem != "") f.check();         // gone as soon as it is right
+        switch! (f.kind) {
+            case .Toggle:
+                if (k == "Space" || k == "Left" || k == "Right") f.on = !f.on;
+            case .Choice:
+                int n = imax(f.choices.len, 1);
+                if (k == "Space" || k == "Right") f.chosen = (f.chosen + 1) % n;
+                else if (k == "Left") f.chosen = (f.chosen + n - 1) % n;
+                else f.chosen = starting_with(f, k);
+            case .Text, .Int, .Float:
+                typing(f, k);
+                if (f.problem != "") f.check();     // gone as soon as it is right
         }
     }
     // A mistake shows when you go on, not while you still type
@@ -290,21 +299,20 @@ class Form {
     void field_at(cells.Grid g, Field f, bool here, int x, int to, int y, int wide) {
         themes.Palette p = look;
         g.text(x, y, cut(f.label, to - x - 1), here ? p.highlight : p.fg);
-        if (f.kind == .Toggle) {
-            string mark = f.on ? "[x] yes" : "[ ] no";
-            g.text(to, y, mark, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
-            return;
+        switch! (f.kind) {
+            case .Toggle:
+                string mark = f.on ? "[x] yes" : "[ ] no";
+                g.text(to, y, mark, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
+            case .Choice:
+                string now = cut(f.value(), imax(wide - 4, 1));
+                g.text(to, y, here ? "< " + now + " >" : now, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
+            case .Text, .Int, .Float:
+                g.fill(to, y, wide, 1, here ? p.surface_hover : p.surface);
+                rune[] all = f.secret ? runes(strings.repeat("•", rune_count(f.text))) : runes(f.text);
+                int from = here ? imax(caret - wide + 1, 0) : 0;        // a long text moves along
+                for (int i = from; i < imin(all.len, from + wide); i++) g.put(to + i - from, y, all[i], p.fg);
+                if (here) g.put(to + caret - from, y, caret < all.len ? all[caret] : ' ', p.accent_fg, p.accent);
         }
-        if (f.kind == .Choice) {
-            string now = cut(f.value(), imax(wide - 4, 1));
-            g.text(to, y, here ? "< " + now + " >" : now, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
-            return;
-        }
-        g.fill(to, y, wide, 1, here ? p.surface_hover : p.surface);
-        rune[] all = f.secret ? runes(strings.repeat("•", rune_count(f.text))) : runes(f.text);
-        int from = here ? imax(caret - wide + 1, 0) : 0;        // a long text moves along
-        for (int i = from; i < imin(all.len, from + wide); i++) g.put(to + i - from, y, all[i], p.fg);
-        if (here) g.put(to + caret - from, y, caret < all.len ? all[caret] : ' ', p.accent_fg, p.accent);
     }
 }
 
@@ -353,7 +361,7 @@ T answers<T>(Form form, T value) {
     for (Field f : form.fields) {
         TypeField t = type_of(T).field(f.name);
         if (t == null) continue;                        // one that was added to the form
-        switch (f.kind) {
+        switch! (f.kind) {
             case .Text: out = t.replaced(out, f.text);
             case .Int: out = t.replaced(out, parse_int(f.value()) catch 0);
             case .Float: out = t.replaced(out, parse_float(f.value()) catch 0.0);

@@ -48,9 +48,8 @@ class Clock {
     Season season() { return Season(int(season_t()) % 4); }
     // 0 new, 0.5 full
     float moon() { return wrap((float(days) + hour / 24) / 29.5 + 0.3, 0, 1); }
-    string text() { return two(int(hour) % 24) + ":" + two(int((hour - floor(hour)) * 60)); }
+    string text() { return format("{:02d}:{:02d}", int(hour) % 24, int((hour - floor(hour)) * 60)); }
 }
-string two(int n) { return n < 10 ? format("0{}", n) : format("{}", n); }
 Clock clock(float hour = 9, float day = 20, float day_minutes = 24, float latitude = 45, float year = 120) {
     return Clock{.hour = hour, .day = day, .year = year, .latitude = latitude, .hour_seconds = day_minutes * 60 / 24};
 }
@@ -87,7 +86,7 @@ enum Kind { Clear, Cloudy, Overcast, Foggy, Rain, Storm, Snow, Sandstorm, Ash }
 struct Mood { float clouds, dark, fog, rain, snow, dust, ash, wind, storm; }
 
 Mood mood_of(Kind k) {
-    switch (k) {
+    switch! (k) {
         case .Clear:     return Mood{.clouds = 0.14, .wind = 0.25};
         case .Cloudy:    return Mood{.clouds = 0.62, .dark = 0.2, .fog = 0.05, .wind = 0.4};
         case .Overcast:  return Mood{.clouds = 0.95, .dark = 0.45, .fog = 0.12, .wind = 0.4};
@@ -98,7 +97,6 @@ Mood mood_of(Kind k) {
         case .Sandstorm: return Mood{.clouds = 0.5, .dark = 0.25, .fog = 0.85, .dust = 1, .wind = 1};
         case .Ash:       return Mood{.clouds = 0.9, .dark = 0.65, .fog = 0.5, .ash = 1, .wind = 0.3};
     }
-    return Mood{};
 }
 Mood between(Mood a, Mood b, float k) {
     return Mood{lerp(a.clouds, b.clouds, k), lerp(a.dark, b.dark, k), lerp(a.fog, b.fog, k), lerp(a.rain, b.rain, k), lerp(a.snow, b.snow, k),
@@ -136,26 +134,31 @@ Climate temperate() {
 }
 Climate nordic() {
     Climate c = temperate();
-    c.name = "nordic"; c.warm = -2; c.seasons = 13; c.daily = 3; c.latitude = 62;
-    c.odds = [3, 4, 4, 2, 1, 0.3, 6, 0, 0];
-    c.day.zenith = 0x5C94CC; c.day.horizon = 0xC0D6E6; c.day.ambient = 0x8CA6C8;
-    c.nebula = 0.7; c.nebula_color = 0x30C890;          // northern lights
-    return c;
+    return c with {
+        name = "nordic", warm = -2, seasons = 13, daily = 3, latitude = 62,
+        odds = [3, 4, 4, 2, 1, 0.3, 6, 0, 0],
+        day = c.day with { zenith = 0x5C94CC, horizon = 0xC0D6E6, ambient = 0x8CA6C8 },
+        nebula = 0.7, nebula_color = 0x30C890,          // northern lights
+    };
 }
 Climate desert() {
     Climate c = temperate();
-    c.name = "desert"; c.warm = 28; c.seasons = 7; c.daily = 13; c.latitude = 25;
-    c.odds = [9, 3, 0.4, 0, 0.1, 0.1, 0, 1.6, 0];
-    c.day.zenith = 0x3F86D0; c.day.horizon = 0xE4D2B0; c.day.ground = 0x9C8058; c.day.ambient = 0xA89C8C;
-    c.dusk.horizon = 0xEC8C50; c.stars = 1;
-    return c;
+    return c with {
+        name = "desert", warm = 28, seasons = 7, daily = 13, latitude = 25,
+        odds = [9, 3, 0.4, 0, 0.1, 0.1, 0, 1.6, 0],
+        day = c.day with { zenith = 0x3F86D0, horizon = 0xE4D2B0, ground = 0x9C8058, ambient = 0xA89C8C },
+        dusk = c.dusk with { horizon = 0xEC8C50 },
+        stars = 1,
+    };
 }
 Climate tropical() {
     Climate c = temperate();
-    c.name = "tropical"; c.warm = 27; c.seasons = 2; c.daily = 4; c.latitude = 8;
-    c.odds = [4, 5, 1, 1, 3, 3, 0, 0, 0];
-    c.day.zenith = 0x2E88D8; c.day.horizon = 0xA4DCE8; c.dusk.horizon = 0xF07C5C; c.dusk.zenith = 0x583C80;
-    return c;
+    return c with {
+        name = "tropical", warm = 27, seasons = 2, daily = 4, latitude = 8,
+        odds = [4, 5, 1, 1, 3, 3, 0, 0, 0],
+        day = c.day with { zenith = 0x2E88D8, horizon = 0xA4DCE8 },
+        dusk = c.dusk with { zenith = 0x583C80, horizon = 0xF07C5C },
+    };
 }
 Climate volcanic() {
     return Climate{
@@ -202,10 +205,8 @@ Climate alien() {
 // Air of one colour, in a cave or under water. It has day and night, but they are only lighter and darker.
 Climate haze(string name, int color) {
     Palette p = Palette{shaded(color, 0.72), color, shaded(color, 0.45), mix(color, 0xFFFFFF, 0.6), mix(color, 0x9098A8, 0.45), color, shaded(color, 0.7), 0.8, 0.95};
-    Palette low = p;
-    low.zenith = shaded(color, 0.5); low.horizon = shaded(color, 0.72); low.ground = shaded(color, 0.3);
-    Palette night = p;
-    night.zenith = shaded(color, 0.3); night.horizon = shaded(color, 0.5); night.ground = shaded(color, 0.2); night.sun_power = 0.5;
+    Palette low = p with { zenith = shaded(color, 0.5), horizon = shaded(color, 0.72), ground = shaded(color, 0.3) };
+    Palette night = p with { zenith = shaded(color, 0.3), horizon = shaded(color, 0.5), ground = shaded(color, 0.2), sun_power = 0.5 };
     return Climate{.name = name, .warm = 15, .latitude = 30, .odds = [1, 0, 0, 0, 0, 0, 0, 0, 0], .day = p, .dusk = low, .night = night, .closed = true};
 }
 

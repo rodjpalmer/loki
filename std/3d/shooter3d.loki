@@ -132,6 +132,7 @@ struct Target {
 
 signature Hit Raycaster(vec3.Vec3 from, vec3.Vec3 dir, float max_dist);
 signature Target[] TargetSource();
+signature float Ground(float x, float z);
 
 Hit no_hit() {
     return Hit{.hit = false, .dist = _BIG_DIST, .normal = vec3.up(), .target_id = -1};
@@ -255,7 +256,7 @@ Raycaster on_grid(grid3d.Grid g) {
 }
 
 // Raycast an open heightfield ground(x, z) -> y (with binary refinement).
-Raycaster on_ground(float(float, float) height_at) {
+Raycaster on_ground(Ground height_at) {
     return (from, dir, max_dist) => {
         float step = 0.5;
         float prev_t = 0.0;
@@ -1280,7 +1281,10 @@ Weapon gauss_cannon() {
 
 // Paired alt-fire weapon for weapons that have a classic secondary mode (right-click).
 bool has_alt_preset(string name) {
-    return name == "shock_rifle" || name == "flak_cannon" || name == "shotgun" || name == "goo" || name == "arcane_staff";
+    switch (name) {
+        case "shock_rifle", "flak_cannon", "shotgun", "goo", "arcane_staff": return true;
+        default: return false;
+    }
 }
 
 Weapon alt_preset(string name) {
@@ -1306,7 +1310,10 @@ string[] preset_names() {
     ];
 }
 
-Weapon preset(string name) {
+// The weapon of that name, or the plain bullet
+Weapon preset(string name) { return try_preset(name) catch bullet(); }
+
+Weapon! try_preset(string name) {
     switch (name) {
         case "bullet":           return bullet();
         case "shotgun":          return shotgun();
@@ -1335,7 +1342,7 @@ Weapon preset(string name) {
         case "arcane_staff":     return arcane_staff();
         case "fireball_tome":    return fireball_tome();
         case "gauss_cannon":     return gauss_cannon();
-        default:                 return bullet();
+        default:                 return error(.NotFound, "no weapon is called " + name);
     }
 }
 
@@ -1495,107 +1502,108 @@ class System {
             _add_light(muzzle, w.color_outer, w.light_power * 0.75, w.light_range * 0.75, 0.07);
         }
 
-        if (w.mode == .Hitscan || w.mode == .Beam) {
-            for (int p = 0; p < count; p++) {
-                vec3.Vec3 d = _apply_spread(dir0, w.spread_deg, rng);
-                int[] hit_ids = make(int[], 0);
-                vec3.Vec3 seg_from = eye;
-                float rem = max_r;
-                vec3.Vec3 end_pt = eye.along(d, max_r);
+        switch! (w.mode) {
+            case .Hitscan, .Beam:
+                for (int p = 0; p < count; p++) {
+                    vec3.Vec3 d = _apply_spread(dir0, w.spread_deg, rng);
+                    int[] hit_ids = make(int[], 0);
+                    vec3.Vec3 seg_from = eye;
+                    float rem = max_r;
+                    vec3.Vec3 end_pt = eye.along(d, max_r);
 
-                int steps = w.mode == .Hitscan ? (w.pierce + 1) : 1;
-                for (int s = 0; s < steps; s++) {
-                    Hit h = _cast(seg_from, d, rem, hit_ids);
-                    // Shock Combo check: hitscan/beam with combo_trigger detonates active combo_orb projectiles mid-air!
-                    if (w.combo_trigger) {
-                        float max_orb_d = h.hit ? h.dist : rem;
-                        int hit_orb = -1;
-                        float best_orb_t = max_orb_d;
-                        for (int oi = 0; oi < projectiles.len; oi++) {
-                            Projectile orb = projectiles[oi];
-                            if (!orb.alive || !orb.weapon.combo_orb) continue;
-                            vec3.Vec3 to_orb = orb.pos.sub(seg_from);
-                            float proj_t = to_orb.dot(d);
-                            if (proj_t <= 0.0 || proj_t >= best_orb_t) continue;
-                            vec3.Vec3 closest = seg_from.along(d, proj_t);
-                            float hit_rad = max(orb.weapon.radius, 0.2) * 2.8;
-                            if (vec3.distance(closest, orb.pos) <= hit_rad) {
-                                best_orb_t = proj_t;
-                                hit_orb = oi;
+                    int steps = w.mode == .Hitscan ? (w.pierce + 1) : 1;
+                    for (int s = 0; s < steps; s++) {
+                        Hit h = _cast(seg_from, d, rem, hit_ids);
+                        // Shock Combo check: hitscan/beam with combo_trigger detonates active combo_orb projectiles mid-air!
+                        if (w.combo_trigger) {
+                            float max_orb_d = h.hit ? h.dist : rem;
+                            int hit_orb = -1;
+                            float best_orb_t = max_orb_d;
+                            for (int oi = 0; oi < projectiles.len; oi++) {
+                                Projectile orb = projectiles[oi];
+                                if (!orb.alive || !orb.weapon.combo_orb) continue;
+                                vec3.Vec3 to_orb = orb.pos.sub(seg_from);
+                                float proj_t = to_orb.dot(d);
+                                if (proj_t <= 0.0 || proj_t >= best_orb_t) continue;
+                                vec3.Vec3 closest = seg_from.along(d, proj_t);
+                                float hit_rad = max(orb.weapon.radius, 0.2) * 2.8;
+                                if (vec3.distance(closest, orb.pos) <= hit_rad) {
+                                    best_orb_t = proj_t;
+                                    hit_orb = oi;
+                                }
+                            }
+                            if (hit_orb >= 0) {
+                                Projectile orb = projectiles[hit_orb];
+                                end_pt = orb.pos;
+                                orb.alive = false;
+                                Weapon combo = w with {
+                                    name = "shock_combo", damage = 140.0, splash_radius = 7.2, splash_damage = 135.0,
+                                    knockback = 22.0, explosion_radius = 6.2, impact_sparks = 110,
+                                    impact_size = 0.08, impact_speed = 15.0, impact_life = 0.9,
+                                    color_core = 0xFFF4FF, color_outer = 0xC838FF,
+                                };
+                                _detonate(combo, orb.pos, d.negated(), d, -1);
+                                break;
                             }
                         }
-                        if (hit_orb >= 0) {
-                            Projectile orb = projectiles[hit_orb];
-                            end_pt = orb.pos;
-                            orb.alive = false;
-                            Weapon combo = w with {
-                                name = "shock_combo", damage = 140.0, splash_radius = 7.2, splash_damage = 135.0,
-                                knockback = 22.0, explosion_radius = 6.2, impact_sparks = 110,
-                                impact_size = 0.08, impact_speed = 15.0, impact_life = 0.9,
-                                color_core = 0xFFF4FF, color_outer = 0xC838FF,
-                            };
-                            _detonate(combo, orb.pos, d.negated(), d, -1);
+                        if (!h.hit) {
+                            end_pt = seg_from.along(d, rem);
                             break;
                         }
+                        end_pt = h.pos;
+                        _detonate(w, h.pos, h.normal, d, h.target_id);
+                        if (h.target_id < 0 || s == steps - 1) break;
+                        hit_ids.push(h.target_id);
+                        seg_from = h.pos.along(d, 0.05);
+                        rem -= h.dist + 0.05;
+                        if (rem <= 0.1) break;
                     }
-                    if (!h.hit) {
-                        end_pt = seg_from.along(d, rem);
-                        break;
-                    }
-                    end_pt = h.pos;
-                    _detonate(w, h.pos, h.normal, d, h.target_id);
-                    if (h.target_id < 0 || s == steps - 1) break;
-                    hit_ids.push(h.target_id);
-                    seg_from = h.pos.along(d, 0.05);
-                    rem -= h.dist + 0.05;
-                    if (rem <= 0.1) break;
-                }
 
-                if (w.trail != .None) {
-                    traces.push(Trace{
-                        .kind          = w.trail,
-                        .a             = muzzle,
-                        .b             = end_pt,
-                        .color_core    = w.color_core,
-                        .color_outer   = w.color_outer,
-                        .width         = w.trail_width > 0.0 ? w.trail_width : max(w.size, 0.02),
-                        .glow          = w.glow > 0.0 ? w.glow : 1.6,
-                        .age           = 0.0,
-                        .life          = max(w.trail_life, 0.06),
-                        .spiral_radius = w.spiral_radius > 0.0 ? w.spiral_radius : 0.15,
-                        .spiral_turns  = w.spiral_turns > 0 ? w.spiral_turns : 2,
-                        .arc_jitter    = w.arc_jitter > 0.0 ? w.arc_jitter : 0.25,
-                        .arc_segments  = w.arc_segments > 0 ? w.arc_segments : 12,
-                        .seed          = rng.next_int(1, 999999),
-                        .sustained     = w.mode == .Beam,
+                    if (w.trail != .None) {
+                        traces.push(Trace{
+                            .kind          = w.trail,
+                            .a             = muzzle,
+                            .b             = end_pt,
+                            .color_core    = w.color_core,
+                            .color_outer   = w.color_outer,
+                            .width         = w.trail_width > 0.0 ? w.trail_width : max(w.size, 0.02),
+                            .glow          = w.glow > 0.0 ? w.glow : 1.6,
+                            .age           = 0.0,
+                            .life          = max(w.trail_life, 0.06),
+                            .spiral_radius = w.spiral_radius > 0.0 ? w.spiral_radius : 0.15,
+                            .spiral_turns  = w.spiral_turns > 0 ? w.spiral_turns : 2,
+                            .arc_jitter    = w.arc_jitter > 0.0 ? w.arc_jitter : 0.25,
+                            .arc_segments  = w.arc_segments > 0 ? w.arc_segments : 12,
+                            .seed          = rng.next_int(1, 999999),
+                            .sustained     = w.mode == .Beam,
+                        });
+                    }
+                }
+            case .Projectile:
+                // Projectile delivery: aim from eye to convergence point so crosshair stays accurate!
+                Hit aim_hit = _cast(eye, dir0, max_r, []);
+                vec3.Vec3 aim_pt = aim_hit.hit ? aim_hit.pos : eye.along(dir0, max_r);
+                vec3.Vec3 base_dir = aim_pt.sub(muzzle).normalized();
+                if (base_dir.dot(dir0) < 0.25) base_dir = dir0;
+
+                float spd = w.speed > 0.0 ? w.speed : 40.0;
+                for (int p = 0; p < count; p++) {
+                    vec3.Vec3 d = _apply_spread(base_dir, w.spread_deg, rng);
+                    projectiles.push(Projectile{
+                        .weapon       = w,
+                        .pos          = muzzle,
+                        .vel          = d.scale(spd),
+                        .stick_normal = vec3.up(),
+                        .age          = 0.0,
+                        .max_life     = w.max_life > 0.0 ? w.max_life : 4.0,
+                        .smoke_timer  = 0.0,
+                        .bounces_left = w.bounces,
+                        .stuck        = false,
+                        .stick_left   = 0.0,
+                        .stuck_target = -1,
+                        .alive        = true,
                     });
                 }
-            }
-        } else {
-            // Projectile delivery: aim from eye to convergence point so crosshair stays accurate!
-            Hit aim_hit = _cast(eye, dir0, max_r, []);
-            vec3.Vec3 aim_pt = aim_hit.hit ? aim_hit.pos : eye.along(dir0, max_r);
-            vec3.Vec3 base_dir = aim_pt.sub(muzzle).normalized();
-            if (base_dir.dot(dir0) < 0.25) base_dir = dir0;
-
-            float spd = w.speed > 0.0 ? w.speed : 40.0;
-            for (int p = 0; p < count; p++) {
-                vec3.Vec3 d = _apply_spread(base_dir, w.spread_deg, rng);
-                projectiles.push(Projectile{
-                    .weapon       = w,
-                    .pos          = muzzle,
-                    .vel          = d.scale(spd),
-                    .stick_normal = vec3.up(),
-                    .age          = 0.0,
-                    .max_life     = w.max_life > 0.0 ? w.max_life : 4.0,
-                    .smoke_timer  = 0.0,
-                    .bounces_left = w.bounces,
-                    .stuck        = false,
-                    .stick_left   = 0.0,
-                    .stuck_target = -1,
-                    .alive        = true,
-                });
-            }
         }
 
         shots_fired++;
@@ -1743,40 +1751,20 @@ class System {
         projectiles = next_proj;
 
         // 2. Age & prune traces
-        Trace[] next_tr = make(Trace[], 0);
-        for (int i = 0; i < traces.len; i++) {
-            Trace tr = traces[i];
-            tr.age += step_dt;
-            if (tr.age < tr.life) next_tr.push(tr);
-        }
-        traces = next_tr;
+        for (Trace tr : traces) tr.age += step_dt;
+        traces = [tr for tr in traces if tr.age < tr.life];
 
         // 3. Age & prune shockwaves
-        Shockwave[] next_sw = make(Shockwave[], 0);
-        for (int i = 0; i < shockwaves.len; i++) {
-            Shockwave sw = shockwaves[i];
-            sw.age += step_dt;
-            if (sw.age < sw.life) next_sw.push(sw);
-        }
-        shockwaves = next_sw;
+        for (Shockwave sw : shockwaves) sw.age += step_dt;
+        shockwaves = [sw for sw in shockwaves if sw.age < sw.life];
 
         // 4. Age & prune particle bursts
-        SparkBurst[] next_b = make(SparkBurst[], 0);
-        for (int i = 0; i < bursts.len; i++) {
-            SparkBurst sb = bursts[i];
-            sb.age += step_dt;
-            if (sb.age < sb.life) next_b.push(sb);
-        }
-        bursts = next_b;
+        for (SparkBurst sb : bursts) sb.age += step_dt;
+        bursts = [sb for sb in bursts if sb.age < sb.life];
 
         // 5. Age & prune flash lights
-        FlashLight[] next_l = make(FlashLight[], 0);
-        for (int i = 0; i < lights.len; i++) {
-            FlashLight fl = lights[i];
-            fl.age += step_dt;
-            if (fl.age < fl.life) next_l.push(fl);
-        }
-        lights = next_l;
+        for (FlashLight fl : lights) fl.age += step_dt;
+        lights = [fl for fl in lights if fl.age < fl.life];
     }
 
     // Drain all impacts recorded since last call.
@@ -2030,57 +2018,56 @@ class Renderer {
     // Solid projectiles (rockets, goo globs, shards) — call in solid pass (casts shadows!).
     void draw_solid(System sys, float time = 0.0) {
         _ensure();
-        for (int i = 0; i < sys.projectiles.len; i++) {
-            Projectile pr = sys.projectiles[i];
+        for (int i, Projectile pr : sys.projectiles) {
             Weapon w = pr.weapon;
-            if (w.visual == .Rocket) {
-                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
-                float r = w.size > 0.0 ? w.size : 0.12;
-                float len = w.length > 0.0 ? w.length : 0.72;
-                vec3.Vec3 back = pr.pos.along(dir, -len * 0.45);
-                vec3.Vec3 tip  = pr.pos.along(dir,  len * 0.45);
+            switch! (w.visual) {
+                case .Rocket:
+                    vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                    float r = w.size > 0.0 ? w.size : 0.12;
+                    float len = w.length > 0.0 ? w.length : 0.72;
+                    vec3.Vec3 back = pr.pos.along(dir, -len * 0.45);
+                    vec3.Vec3 tip  = pr.pos.along(dir,  len * 0.45);
 
-                g3d.Material body_m = g3d.material(180, 186, 196);
-                body_m.specular = 0.55; body_m.shininess = 48.0;
-                g3d.draw(cyl_m, _segment_transform(back, tip, r * 0.85), body_m);
+                    g3d.Material body_m = g3d.material(180, 186, 196);
+                    body_m.specular = 0.55; body_m.shininess = 48.0;
+                    g3d.draw(cyl_m, _segment_transform(back, tip, r * 0.85), body_m);
 
-                // Warhead cone
-                g3d.Material nose_m = g3d.material(215, 58, 42);
-                nose_m.specular = 0.4;
-                g3d.draw(cone_m, _segment_transform(tip, tip.along(dir, len * 0.38), r * 0.85), nose_m);
+                    // Warhead cone
+                    g3d.Material nose_m = g3d.material(215, 58, 42);
+                    nose_m.specular = 0.4;
+                    g3d.draw(cone_m, _segment_transform(tip, tip.along(dir, len * 0.38), r * 0.85), nose_m);
 
-                // Glowing exhaust thruster
-                g3d.Material ex_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
-                ex_m.unlit = true; ex_m.glow = w.glow;
-                float flicker = 0.85 + 0.30 * sin(time * 42.0 + float(i) * 3.1);
-                g3d.draw(sphere_m, g3d.Transform{.x = back.x, .y = back.y, .z = back.z, .scale = r * 2.1 * flicker}, ex_m);
+                    // Glowing exhaust thruster
+                    g3d.Material ex_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    ex_m.unlit = true; ex_m.glow = w.glow;
+                    float flicker = 0.85 + 0.30 * sin(time * 42.0 + float(i) * 3.1);
+                    g3d.draw(sphere_m, g3d.Transform{.x = back.x, .y = back.y, .z = back.z, .scale = r * 2.1 * flicker}, ex_m);
+                case .Glob:
+                    float pulse = 1.0 + 0.12 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 7.0) + float(i) * 2.3);
+                    float r = (w.size > 0.0 ? w.size : 0.18) * 2.0;
+                    g3d.Material gm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    gm.specular = 0.85; gm.shininess = 96.0; gm.glow = w.glow * 0.7;
 
-            } else if (w.visual == .Glob) {
-                float pulse = 1.0 + 0.12 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 7.0) + float(i) * 2.3);
-                float r = (w.size > 0.0 ? w.size : 0.18) * 2.0;
-                g3d.Material gm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
-                gm.specular = 0.85; gm.shininess = 96.0; gm.glow = w.glow * 0.7;
-
-                if (pr.stuck) {
-                    // Flattened splat oriented to surface normal!
-                    vec3.Vec3 up = pr.stick_normal;
-                    vec3.Vec3 fwd = _perp(up);
-                    g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
-                    tr.sx = r * 1.45 * pulse;
-                    tr.sy = r * 0.42;
-                    tr.sz = r * 1.45 * pulse;
-                    g3d.draw(sphere_m, tr, gm);
-                } else {
-                    g3d.Transform tr = g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * pulse};
-                    g3d.draw(sphere_m, tr, gm);
-                }
-
-            } else if (w.visual == .Shard) {
-                g3d.Material sm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
-                sm.specular = 0.7;
-                float s = (w.size > 0.0 ? w.size : 0.08) * 2.0;
-                g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
-                                               .yaw = pr.age * 360.0, .pitch = pr.age * 240.0, .scale = s}, sm);
+                    if (pr.stuck) {
+                        // Flattened splat oriented to surface normal!
+                        vec3.Vec3 up = pr.stick_normal;
+                        vec3.Vec3 fwd = _perp(up);
+                        g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+                        tr.sx = r * 1.45 * pulse;
+                        tr.sy = r * 0.42;
+                        tr.sz = r * 1.45 * pulse;
+                        g3d.draw(sphere_m, tr, gm);
+                    } else {
+                        g3d.Transform tr = g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * pulse};
+                        g3d.draw(sphere_m, tr, gm);
+                    }
+                case .Shard:
+                    g3d.Material sm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    sm.specular = 0.7;
+                    float s = (w.size > 0.0 ? w.size : 0.08) * 2.0;
+                    g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                                                   .yaw = pr.age * 360.0, .pitch = pr.age * 240.0, .scale = s}, sm);
+                case .None, .Bolt, .Sphere, .Ring: ;
             }
         }
     }
@@ -2090,140 +2077,136 @@ class Renderer {
         _ensure();
 
         // 1. Glowing energy projectiles (Bolt, Sphere, Ring)
-        for (int i = 0; i < sys.projectiles.len; i++) {
-            Projectile pr = sys.projectiles[i];
+        for (int i, Projectile pr : sys.projectiles) {
             Weapon w = pr.weapon;
-            if (w.visual == .Bolt) {
-                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
-                float r = w.size > 0.0 ? w.size : 0.05;
-                float len = w.length > 0.0 ? w.length : 1.2;
-                vec3.Vec3 a = pr.pos.along(dir, -len * 0.5);
-                vec3.Vec3 b = pr.pos.along(dir,  len * 0.5);
+            switch! (w.visual) {
+                case .Bolt:
+                    vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                    float r = w.size > 0.0 ? w.size : 0.05;
+                    float len = w.length > 0.0 ? w.length : 1.2;
+                    vec3.Vec3 a = pr.pos.along(dir, -len * 0.5);
+                    vec3.Vec3 b = pr.pos.along(dir,  len * 0.5);
 
-                g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
-                core_m.unlit = true; core_m.glow = w.glow;
-                g3d.draw(cyl_m, _segment_transform(a, b, r * 0.6), core_m);
+                    g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    core_m.unlit = true; core_m.glow = w.glow;
+                    g3d.draw(cyl_m, _segment_transform(a, b, r * 0.6), core_m);
 
-                g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
-                halo_m.unlit = true; halo_m.glow = w.glow * 0.8; halo_m.a = 120;
-                g3d.draw(cyl_m, _segment_transform(a.along(dir, -r), b.along(dir, r), r * 1.45), halo_m);
+                    g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    halo_m.unlit = true; halo_m.glow = w.glow * 0.8; halo_m.a = 120;
+                    g3d.draw(cyl_m, _segment_transform(a.along(dir, -r), b.along(dir, r), r * 1.45), halo_m);
+                case .Sphere:
+                    float pulse = 1.0 + 0.16 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 16.0) + float(i) * 1.7);
+                    float r = (w.size > 0.0 ? w.size : 0.14) * 2.0;
 
-            } else if (w.visual == .Sphere) {
-                float pulse = 1.0 + 0.16 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 16.0) + float(i) * 1.7);
-                float r = (w.size > 0.0 ? w.size : 0.14) * 2.0;
+                    g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    core_m.unlit = true; core_m.glow = w.glow;
+                    g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 0.72 * pulse}, core_m);
 
-                g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
-                core_m.unlit = true; core_m.glow = w.glow;
-                g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 0.72 * pulse}, core_m);
-
-                g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
-                halo_m.unlit = true; halo_m.glow = w.glow * 0.9; halo_m.a = 115;
-                g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 1.45 * pulse}, halo_m);
-
-            } else if (w.visual == .Ring) {
-                vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
-                vec3.Vec3 fwd = _perp(dir);
-                g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, dir.x, dir.y, dir.z);
-                tr.scale = (w.size > 0.0 ? w.size : 0.25) * 2.0;
-                g3d.Material rm = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
-                rm.unlit = true; rm.glow = w.glow;
-                g3d.draw(ring_m, tr, rm);
+                    g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    halo_m.unlit = true; halo_m.glow = w.glow * 0.9; halo_m.a = 115;
+                    g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 1.45 * pulse}, halo_m);
+                case .Ring:
+                    vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+                    vec3.Vec3 fwd = _perp(dir);
+                    g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, dir.x, dir.y, dir.z);
+                    tr.scale = (w.size > 0.0 ? w.size : 0.25) * 2.0;
+                    g3d.Material rm = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    rm.unlit = true; rm.glow = w.glow;
+                    g3d.draw(ring_m, tr, rm);
+                case .None, .Rocket, .Glob, .Shard: ;
             }
         }
 
         // 2. Traces: Line, Beam, Spiral (Railgun), Lightning
-        for (int i = 0; i < sys.traces.len; i++) {
-            Trace tr = sys.traces[i];
+        for (Trace tr : sys.traces) {
             float fade = 1.0 - clamp(tr.age / tr.life, 0.0, 1.0);
             if (fade <= 0.01) continue;
 
-            if (tr.kind == .Line) {
-                g3d.Material m = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
-                m.unlit = true; m.glow = tr.glow * fade; m.a = int(220.0 * fade);
-                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * (0.4 + 0.6 * fade)), m);
-
-            } else if (tr.kind == .Beam) {
-                float w_core = tr.width * 0.52 * (0.6 + 0.4 * fade);
-                float w_out  = tr.width * 1.45 * (0.6 + 0.4 * fade);
-
-                g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
-                cm.unlit = true; cm.glow = tr.glow;
-                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_core), cm);
-
-                g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
-                om.unlit = true; om.glow = tr.glow * 0.9; om.a = int(125.0 * fade);
-                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_out), om);
-
-                // Glowing scorch orb at impact point
-                g3d.draw(sphere_m, g3d.Transform{.x = tr.b.x, .y = tr.b.y, .z = tr.b.z, .scale = tr.width * 4.5 * fade}, om);
-
-            } else if (tr.kind == .Spiral) {
-                // Classic Quake Railgun: straight inner core + coiled outer helix rings!
-                g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
-                cm.unlit = true; cm.glow = tr.glow * fade; cm.a = int(240.0 * fade);
-                g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * 0.55 * fade), cm);
-
-                vec3.Vec3 span = tr.b.sub(tr.a);
-                float dist = span.length();
-                if (dist > 0.2) {
-                    vec3.Vec3 dir = span.scale(1.0 / dist);
-                    vec3.Vec3 u = _perp(dir);
-                    vec3.Vec3 v = dir.cross(u).normalized();
-                    int segs = int(clamp(dist * float(tr.spiral_turns) * 3.0, 12.0, 72.0));
-                    float rad = tr.spiral_radius * (1.0 + (1.0 - fade) * 0.85);
-                    float spin = time * 5.0;
-
-                    g3d.Material sm = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
-                    sm.unlit = true; sm.glow = tr.glow * fade; sm.a = int(195.0 * fade);
-
-                    vec3.Vec3 prev = tr.a;
-                    for (int s = 1; s <= segs; s++) {
-                        float t = float(s) / float(segs);
-                        float ang = t * dist * float(tr.spiral_turns) * 2.2 + spin;
-                        vec3.Vec3 pt = tr.a.along(dir, t * dist).along(u, cos(ang) * rad).along(v, sin(ang) * rad);
-                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.42 * fade), sm);
-                        prev = pt;
-                    }
-                }
-
-            } else if (tr.kind == .Lightning) {
-                // Animated jagged electric arc dancing between muzzle and target!
-                vec3.Vec3 span = tr.b.sub(tr.a);
-                float dist = span.length();
-                if (dist > 0.1) {
-                    vec3.Vec3 dir = span.scale(1.0 / dist);
-                    vec3.Vec3 u = _perp(dir);
-                    vec3.Vec3 v = dir.cross(u).normalized();
-                    int segs = tr.arc_segments > 2 ? tr.arc_segments : 12;
-                    // Re-seed every ~1/30 s for crisp electric crackle
-                    int tick_seed = tr.seed + int(time * 30.0) * 997;
-                    math.Rng lr = math.rng(tick_seed);
+            switch! (tr.kind) {
+                case .Line:
+                    g3d.Material m = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    m.unlit = true; m.glow = tr.glow * fade; m.a = int(220.0 * fade);
+                    g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * (0.4 + 0.6 * fade)), m);
+                case .Beam:
+                    float w_core = tr.width * 0.52 * (0.6 + 0.4 * fade);
+                    float w_out  = tr.width * 1.45 * (0.6 + 0.4 * fade);
 
                     g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
                     cm.unlit = true; cm.glow = tr.glow;
-                    g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
-                    om.unlit = true; om.glow = tr.glow * 0.85; om.a = int(145.0 * fade);
+                    g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_core), cm);
 
-                    vec3.Vec3 prev = tr.a;
-                    for (int s = 1; s <= segs; s++) {
-                        float t = float(s) / float(segs);
-                        vec3.Vec3 pt = tr.a.along(dir, t * dist);
-                        if (s < segs) {
-                            float env = sin(t * 3.14159265);
-                            float amp = tr.arc_jitter * env * min(dist * 0.12, 1.5);
-                            pt = pt.along(u, lr.next_range(-amp, amp)).along(v, lr.next_range(-amp, amp));
+                    g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                    om.unlit = true; om.glow = tr.glow * 0.9; om.a = int(125.0 * fade);
+                    g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_out), om);
+
+                    // Glowing scorch orb at impact point
+                    g3d.draw(sphere_m, g3d.Transform{.x = tr.b.x, .y = tr.b.y, .z = tr.b.z, .scale = tr.width * 4.5 * fade}, om);
+                case .Spiral:
+                    // Classic Quake Railgun: straight inner core + coiled outer helix rings!
+                    g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    cm.unlit = true; cm.glow = tr.glow * fade; cm.a = int(240.0 * fade);
+                    g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * 0.55 * fade), cm);
+
+                    vec3.Vec3 span = tr.b.sub(tr.a);
+                    float dist = span.length();
+                    if (dist > 0.2) {
+                        vec3.Vec3 dir = span.scale(1.0 / dist);
+                        vec3.Vec3 u = _perp(dir);
+                        vec3.Vec3 v = dir.cross(u).normalized();
+                        int segs = int(clamp(dist * float(tr.spiral_turns) * 3.0, 12.0, 72.0));
+                        float rad = tr.spiral_radius * (1.0 + (1.0 - fade) * 0.85);
+                        float spin = time * 5.0;
+
+                        g3d.Material sm = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                        sm.unlit = true; sm.glow = tr.glow * fade; sm.a = int(195.0 * fade);
+
+                        vec3.Vec3 prev = tr.a;
+                        for (int s = 1; s <= segs; s++) {
+                            float t = float(s) / float(segs);
+                            float ang = t * dist * float(tr.spiral_turns) * 2.2 + spin;
+                            vec3.Vec3 pt = tr.a.along(dir, t * dist).along(u, cos(ang) * rad).along(v, sin(ang) * rad);
+                            g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.42 * fade), sm);
+                            prev = pt;
                         }
-                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.55), cm);
-                        g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 1.45), om);
-                        prev = pt;
                     }
-                }
+                case .Lightning:
+                    // Animated jagged electric arc dancing between muzzle and target!
+                    vec3.Vec3 span = tr.b.sub(tr.a);
+                    float dist = span.length();
+                    if (dist > 0.1) {
+                        vec3.Vec3 dir = span.scale(1.0 / dist);
+                        vec3.Vec3 u = _perp(dir);
+                        vec3.Vec3 v = dir.cross(u).normalized();
+                        int segs = tr.arc_segments > 2 ? tr.arc_segments : 12;
+                        // Re-seed every ~1/30 s for crisp electric crackle
+                        int tick_seed = tr.seed + int(time * 30.0) * 997;
+                        math.Rng lr = math.rng(tick_seed);
+
+                        g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                        cm.unlit = true; cm.glow = tr.glow;
+                        g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                        om.unlit = true; om.glow = tr.glow * 0.85; om.a = int(145.0 * fade);
+
+                        vec3.Vec3 prev = tr.a;
+                        for (int s = 1; s <= segs; s++) {
+                            float t = float(s) / float(segs);
+                            vec3.Vec3 pt = tr.a.along(dir, t * dist);
+                            if (s < segs) {
+                                float env = sin(t * 3.14159265);
+                                float amp = tr.arc_jitter * env * min(dist * 0.12, 1.5);
+                                pt = pt.along(u, lr.next_range(-amp, amp)).along(v, lr.next_range(-amp, amp));
+                            }
+                            g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 0.55), cm);
+                            g3d.draw(cyl_m, _segment_transform(prev, pt, tr.width * 1.45), om);
+                            prev = pt;
+                        }
+                    }
+                case .None, .Smoke, .Droplets: ;
             }
         }
 
         // 3. Expanding explosion shockwaves
-        for (int i = 0; i < sys.shockwaves.len; i++) {
-            Shockwave sw = sys.shockwaves[i];
+        for (Shockwave sw : sys.shockwaves) {
             float t = clamp(sw.age / sw.life, 0.0, 1.0);
             float ease_t = 1.0 - (1.0 - t) * (1.0 - t);
             float rad = max(0.05, sw.max_radius * ease_t);
@@ -2238,10 +2221,7 @@ class Renderer {
 
     // GPU particle bursts (sparks, smoke, goo splatters, explosions) — call in `over` pass.
     void draw_particles(System sys) {
-        for (int i = 0; i < sys.bursts.len; i++) {
-            SparkBurst sb = sys.bursts[i];
-            effects.burst(sb.burst, sb.age);
-        }
+        for (SparkBurst sb : sys.bursts) effects.burst(sb.burst, sb.age);
     }
 
     // One-call draw for simple g3d passes without std:3d/world.
@@ -2261,7 +2241,7 @@ Renderer renderer() { return Renderer{}; }
 
 audio.Instrument _weapon_patch(SoundKind kind) {
     audio.Instrument ins;
-    switch (kind) {
+    switch! (kind) {
         case .Bullet:
             ins = audio.modal_snare();
             ins.modal_decay = 0.09;
@@ -2310,7 +2290,7 @@ audio.Instrument _weapon_patch(SoundKind kind) {
             ins = audio.modal_conga();
             ins.modal_decay = 0.14;
             ins.volume = 0.28;
-        default:
+        case .Silent:
             ins = audio.modal_snare();
             ins.volume = 0.24;
     }
@@ -2355,8 +2335,9 @@ class Audio {
             }
         }
 
-        int midi = 60;
-        switch (w.sound) {
+        int midi;
+        switch! (w.sound) {
+            case .Silent:    return;
             case .Bullet:    midi = int(62.0 * pitch);
             case .Shotgun:   midi = int(44.0 * pitch);
             case .Laser:     midi = int(74.0 * pitch);
@@ -2366,7 +2347,6 @@ class Audio {
             case .Rocket:    midi = int(42.0 * pitch);
             case .Plasma:    midi = int(67.0 * pitch);
             case .Goo:       midi = int(50.0 * pitch);
-            default:         return;
         }
         // Trigger one-shot: releasing immediately after note() lets the attack/decay
         // play cleanly without ever leaving stuck sustained voices.

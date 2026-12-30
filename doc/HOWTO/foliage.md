@@ -86,7 +86,7 @@ foliage.Plant p = foliage.generate(bonsai, 7, 0);
 
 ## 4. Forests, LODs, Colliders & `.obj` Export
 
-* **Fast forest instancing:** Generate 3–6 seeded variants once at startup with `foliage.forest_variants(foliage.pine_spec(), 5, 100, 1)`, bake their `g3d.Mesh` handles, and draw them across hundreds of positions with varied `yaw` and `scale`.
+* **Fast forest instancing:** Generate 3–6 seeded variants once at startup with `foliage.forest_variants(foliage.pine_spec(), 5, 100, 1)`, bake their `g3d.Mesh` handles, and draw them across hundreds of positions with varied `yaw` and `scale`. `foliage.forest_stream` makes the same ones one at a time, so that a loading screen can move on in between.
 * **Built-in LODs:** Pass `lod = 0` (close-up), `lod = 1` (mid-range), or `lod = 2` (distant forest). Higher LODs cut iterations and cylinder sides while gently enlarging canopy pieces so the silhouette stays intact at a fraction of the triangles.
 * **Collision & attachments:** Every `Plant` exposes `p.colliders` (trunk capsule segments), `p.segments` (the full 3D branch skeleton), and `p.tips` (branch tip positions and directions for attaching lanterns, fruit, glowing spores, or fireflies).
 * **Wavefront `.obj` export:** Call `foliage.to_obj(p)` to serialize both `wood` and `leaves` groups to standard `.obj` text for inspection or external tools.

@@ -280,15 +280,18 @@ Path path(Curve c, int steps, Up up = .World) {
     for (int i = 0; i < count; i++) {
         Frame f = r.frames[i];
         vec3.Vec3 level = vec3.up().reject(f.forward);
-        if (up == Up.World && level.length() > 0.001) above = level.normalized();
-        else if (i > 0) above = above.reject(f.forward).normalized();
+        vec3.Vec3 carried = i > 0 ? above.reject(f.forward).normalized() : above;
+        switch! (up) {
+            case .World: above = level.length() > 0.001 ? level.normalized() : carried;
+            case .Carried: above = carried;
+        }
         f.up = above;
         f.right = f.forward.cross(above);
         r.frames[i] = f;
     }
 
     // Carried once round, up rarely ends where it began: share out the difference.
-    if (up == Up.Carried && c.is_closed) {
+    if (up == .Carried && c.is_closed) {
         Frame f = r.frames[0];
         vec3.Vec3 end = above.reject(f.forward).normalized();
         float off = atan2(end.dot(f.right), end.dot(f.up));

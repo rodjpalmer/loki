@@ -110,14 +110,8 @@ texture.Recipe tinted(texture.Recipe r, int color, float amount = 0.35) {
 
 // Quantizes every painted layer in the recipe to a limited palette (16-bit / PS1 feel)
 texture.Recipe posterize(texture.Recipe r, int steps = 6, bool dither = true) {
-    texture.Layer[] out;
-    for (texture.Layer l : r.layers) {
-        if (!l.mask && !l.bare && l.blend != .Alpha) {
-            out.push(l with { steps = steps, dither = dither });
-        } else {
-            out.push(l);
-        }
-    }
+    texture.Layer[] out;            // not a comprehension: `steps` would be that of the layer there
+    for (texture.Layer l : r.layers) out.push(l.mask || l.bare || l.blend == .Alpha ? l : l with { steps = steps, dither = dither });
     return r with { layers = out };
 }
 
@@ -1543,15 +1537,16 @@ string[] categories() {
 }
 
 string[] subcategories(string main_cat) {
-    string k = lower(main_cat);
-    if (k == "oldschool" || k == "old" || k == "retro") return ["demoscene", "pixel", "vector", "arcade"];
-    if (k == "natural"   || k == "nature")              return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
-            "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
-    if (k == "built"     || k == "urban")               return ["masonry", "roofing", "streets", "interiors"];
-    if (k == "industrial"|| k == "factory")             return ["metals", "heavy", "machinery", "hazards"];
-    if (k == "cyberpunk" || k == "scifi" || k == "cyber") return ["neon_city", "tech", "armor", "space"];
-    if (k == "decals"    || k == "decal")               return ["damage", "weather", "signage"];
-    return [];
+    switch (lower(main_cat)) {
+        case "oldschool", "old", "retro": return ["demoscene", "pixel", "vector", "arcade"];
+        case "natural", "nature": return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
+                "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
+        case "built", "urban": return ["masonry", "roofing", "streets", "interiors"];
+        case "industrial", "factory": return ["metals", "heavy", "machinery", "hazards"];
+        case "cyberpunk", "scifi", "cyber": return ["neon_city", "tech", "armor", "space"];
+        case "decals", "decal": return ["damage", "weather", "signage"];
+        default: return [];
+    }
 }
 
 string[] biomes() {
@@ -1560,60 +1555,44 @@ string[] biomes() {
 }
 
 BiomeSet biome(string name, int seed = 0) {
-    string k = lower(name);
-    if (k == "snowy" || k == "tundra" || k == "alpine") {
-        return BiomeSet{ .name = "snowy", .ground = packed_snow(seed), .cliff = alpine_rock(seed), .detail = tundra(seed), .liquid = glacier(seed) };
+    switch (lower(name)) {
+        case "snowy", "tundra", "alpine":
+            return BiomeSet{ .name = "snowy", .ground = packed_snow(seed), .cliff = alpine_rock(seed), .detail = tundra(seed), .liquid = glacier(seed) };
+        case "desert", "badlands":
+            return BiomeSet{ .name = "desert", .ground = dunes(seed), .cliff = sandstone(seed), .detail = cracked_clay(seed), .liquid = salt_flat(seed) };
+        case "scrubland", "savanna", "steppe":
+            return BiomeSet{ .name = "scrubland", .ground = scrub(seed), .cliff = sandstone(seed), .detail = savanna_grass(seed), .liquid = gravel(seed) };
+        case "swamp", "wetland", "bog":
+            return BiomeSet{ .name = "swamp", .ground = peat(seed), .cliff = mud(seed), .detail = reed_bed(seed), .liquid = duckweed(seed) };
+        case "jungle", "tropical":
+            return BiomeSet{ .name = "jungle", .ground = jungle_floor(seed), .cliff = stone(seed) |> mossy(0.6, seed), .detail = foliage(seed), .liquid = water(seed) };
+        case "coast", "beach":
+            return BiomeSet{ .name = "coast", .ground = sand(seed), .cliff = pebble_beach(seed), .detail = wet_sand(seed), .liquid = sea_foam(seed) };
+        case "volcanic", "ashlands":
+            return BiomeSet{ .name = "volcanic", .ground = ash(seed), .cliff = basalt(seed), .detail = magma_crust(seed), .liquid = lava(seed) };
+        case "seabed", "ocean", "reef":
+            return BiomeSet{ .name = "seabed", .ground = sea_floor(seed), .cliff = reef_rock(seed), .detail = coral_reef(seed), .liquid = caustic_water(seed) };
+        case "crystal_cave", "cave":
+            return BiomeSet{ .name = "crystal_cave", .ground = cave_floor(seed), .cliff = crystal(seed), .detail = flowstone(seed), .liquid = glow_pool(seed) };
+        case "mushroom", "fungus":
+            return BiomeSet{ .name = "mushroom", .ground = mycelium(seed), .cliff = mushroom_gills(seed), .detail = spotted_caps(seed), .liquid = spore_slime(seed) };
+        case "canyon", "mesa":
+            return BiomeSet{ .name = "canyon", .ground = red_sand(seed), .cliff = strata(seed), .detail = cracked_clay(seed), .liquid = muddy_river(seed) };
+        case "geyser", "hot_springs":
+            return BiomeSet{ .name = "geyser", .ground = mineral_crust(seed), .cliff = travertine(seed), .detail = salt_flat(seed), .liquid = hot_spring(seed) };
+        case "glowwood", "glowing_forest":
+            return BiomeSet{ .name = "glowwood", .ground = glow_moss(seed), .cliff = bark(seed), .detail = light_roots(seed), .liquid = luminous_water(seed) };
+        case "oldschool", "retro":
+            return BiomeSet{ .name = "oldschool", .ground = checker(), .cliff = plasma(), .detail = xor(), .liquid = retro_grid() };
+        case "industrial", "factory":
+            return BiomeSet{ .name = "industrial", .ground = slag(seed), .cliff = panels(seed), .detail = hazard(seed), .liquid = lava(seed) };
+        case "cyberpunk", "scifi":
+            return BiomeSet{ .name = "cyberpunk", .ground = neon_grid(), .cliff = windows(seed), .detail = circuits(seed), .liquid = wet_asphalt(seed) };
+        case "urban", "built":
+            return BiomeSet{ .name = "urban", .ground = asphalt(seed), .cliff = bricks(seed), .detail = sidewalk(seed), .liquid = water(seed) };
+        default:                    // a temperate forest
+            return BiomeSet{ .name = "forest", .ground = grass(seed), .cliff = stone(seed), .detail = forest_floor(seed), .liquid = water(seed) };
     }
-    if (k == "desert" || k == "badlands") {
-        return BiomeSet{ .name = "desert", .ground = dunes(seed), .cliff = sandstone(seed), .detail = cracked_clay(seed), .liquid = salt_flat(seed) };
-    }
-    if (k == "scrubland" || k == "savanna" || k == "steppe") {
-        return BiomeSet{ .name = "scrubland", .ground = scrub(seed), .cliff = sandstone(seed), .detail = savanna_grass(seed), .liquid = gravel(seed) };
-    }
-    if (k == "swamp" || k == "wetland" || k == "bog") {
-        return BiomeSet{ .name = "swamp", .ground = peat(seed), .cliff = mud(seed), .detail = reed_bed(seed), .liquid = duckweed(seed) };
-    }
-    if (k == "jungle" || k == "tropical") {
-        return BiomeSet{ .name = "jungle", .ground = jungle_floor(seed), .cliff = stone(seed) |> mossy(0.6, seed), .detail = foliage(seed), .liquid = water(seed) };
-    }
-    if (k == "coast" || k == "beach") {
-        return BiomeSet{ .name = "coast", .ground = sand(seed), .cliff = pebble_beach(seed), .detail = wet_sand(seed), .liquid = sea_foam(seed) };
-    }
-    if (k == "volcanic" || k == "ashlands") {
-        return BiomeSet{ .name = "volcanic", .ground = ash(seed), .cliff = basalt(seed), .detail = magma_crust(seed), .liquid = lava(seed) };
-    }
-    if (k == "seabed" || k == "ocean" || k == "reef") {
-        return BiomeSet{ .name = "seabed", .ground = sea_floor(seed), .cliff = reef_rock(seed), .detail = coral_reef(seed), .liquid = caustic_water(seed) };
-    }
-    if (k == "crystal_cave" || k == "cave") {
-        return BiomeSet{ .name = "crystal_cave", .ground = cave_floor(seed), .cliff = crystal(seed), .detail = flowstone(seed), .liquid = glow_pool(seed) };
-    }
-    if (k == "mushroom" || k == "fungus") {
-        return BiomeSet{ .name = "mushroom", .ground = mycelium(seed), .cliff = mushroom_gills(seed), .detail = spotted_caps(seed), .liquid = spore_slime(seed) };
-    }
-    if (k == "canyon" || k == "mesa") {
-        return BiomeSet{ .name = "canyon", .ground = red_sand(seed), .cliff = strata(seed), .detail = cracked_clay(seed), .liquid = muddy_river(seed) };
-    }
-    if (k == "geyser" || k == "hot_springs") {
-        return BiomeSet{ .name = "geyser", .ground = mineral_crust(seed), .cliff = travertine(seed), .detail = salt_flat(seed), .liquid = hot_spring(seed) };
-    }
-    if (k == "glowwood" || k == "glowing_forest") {
-        return BiomeSet{ .name = "glowwood", .ground = glow_moss(seed), .cliff = bark(seed), .detail = light_roots(seed), .liquid = luminous_water(seed) };
-    }
-    if (k == "oldschool" || k == "retro") {
-        return BiomeSet{ .name = "oldschool", .ground = checker(), .cliff = plasma(), .detail = xor(), .liquid = retro_grid() };
-    }
-    if (k == "industrial" || k == "factory") {
-        return BiomeSet{ .name = "industrial", .ground = slag(seed), .cliff = panels(seed), .detail = hazard(seed), .liquid = lava(seed) };
-    }
-    if (k == "cyberpunk" || k == "scifi") {
-        return BiomeSet{ .name = "cyberpunk", .ground = neon_grid(), .cliff = windows(seed), .detail = circuits(seed), .liquid = wet_asphalt(seed) };
-    }
-    if (k == "urban" || k == "built") {
-        return BiomeSet{ .name = "urban", .ground = asphalt(seed), .cliff = bricks(seed), .detail = sidewalk(seed), .liquid = water(seed) };
-    }
-    // Default: temperate forest
-    return BiomeSet{ .name = "forest", .ground = grass(seed), .cliff = stone(seed), .detail = forest_floor(seed), .liquid = water(seed) };
 }
 
 Named[] append_unique(Named[] dst, Named[] items) {
@@ -1629,150 +1608,151 @@ Named[] append_unique(Named[] dst, Named[] items) {
 
 Named[] category(string name, int seed = 0) {
     string k = lower(name);
+    switch (k) {
+        // --- Old School sub-categories ---
+        case "demoscene": return [
+            Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"moire", moire()},
+            Named{"tunnel_rings", tunnel_rings()}, Named{"copper_bars", copper_bars()},
+        ];
+        case "pixel": return [
+            Named{"dithered", dithered()}, Named{"pixel_bricks", pixel_bricks(seed)}, Named{"pixel_grass", pixel_grass(seed)},
+            Named{"pixel_stone", pixel_stone(seed)}, Named{"pixel_water", pixel_water(seed)}, Named{"pixel_wood", pixel_wood(seed)},
+        ];
+        case "vector": return [
+            Named{"checker", checker()}, Named{"retro_grid", retro_grid()},
+            Named{"synth_horizon", synth_horizon()}, Named{"wire_hex", wire_hex()},
+        ];
+        case "arcade": return [
+            Named{"crt_phosphor", crt_phosphor()}, Named{"dot_matrix", dot_matrix(seed)},
+        ];
 
-    // --- Old School sub-categories ---
-    if (k == "demoscene") return [
-        Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"moire", moire()},
-        Named{"tunnel_rings", tunnel_rings()}, Named{"copper_bars", copper_bars()},
-    ];
-    if (k == "pixel") return [
-        Named{"dithered", dithered()}, Named{"pixel_bricks", pixel_bricks(seed)}, Named{"pixel_grass", pixel_grass(seed)},
-        Named{"pixel_stone", pixel_stone(seed)}, Named{"pixel_water", pixel_water(seed)}, Named{"pixel_wood", pixel_wood(seed)},
-    ];
-    if (k == "vector") return [
-        Named{"checker", checker()}, Named{"retro_grid", retro_grid()},
-        Named{"synth_horizon", synth_horizon()}, Named{"wire_hex", wire_hex()},
-    ];
-    if (k == "arcade") return [
-        Named{"crt_phosphor", crt_phosphor()}, Named{"dot_matrix", dot_matrix(seed)},
-    ];
+        // --- Natural biome sub-categories ---
+        case "forest": return [
+            Named{"grass", grass(seed)}, Named{"foliage", foliage(seed)}, Named{"bark", bark(seed)},
+            Named{"birch_bark", birch_bark(seed)}, Named{"wood", wood(seed)}, Named{"dirt", dirt(seed)},
+            Named{"forest_floor", forest_floor(seed)}, Named{"moss", moss(seed)}, Named{"autumn_leaves", autumn_leaves(seed)},
+        ];
+        case "snowy", "tundra", "alpine": return [
+            Named{"snow", snow(seed)}, Named{"packed_snow", packed_snow(seed)}, Named{"tundra", tundra(seed)},
+            Named{"ice", ice(seed)}, Named{"glacier", glacier(seed)}, Named{"alpine_rock", alpine_rock(seed)},
+        ];
+        case "desert": return [
+            Named{"sand", sand(seed)}, Named{"dunes", dunes(seed)}, Named{"red_sand", red_sand(seed)},
+            Named{"sandstone", sandstone(seed)}, Named{"cracked_clay", cracked_clay(seed)}, Named{"salt_flat", salt_flat(seed)},
+        ];
+        case "scrubland", "savanna", "steppe": return [
+            Named{"scrub", scrub(seed)}, Named{"savanna_grass", savanna_grass(seed)},
+            Named{"gravel", gravel(seed)}, Named{"steppe_earth", steppe_earth(seed)},
+        ];
+        case "swamp", "wetland", "bog": return [
+            Named{"mud", mud(seed)}, Named{"peat", peat(seed)}, Named{"duckweed", duckweed(seed)},
+            Named{"reed_bed", reed_bed(seed)}, Named{"water", water(seed)},
+        ];
+        case "jungle", "tropical": return [
+            Named{"jungle_floor", jungle_floor(seed)}, Named{"bamboo", bamboo(seed)},
+            Named{"palm_bark", palm_bark(seed)}, Named{"foliage", foliage(seed)},
+        ];
+        case "coast", "beach": return [
+            Named{"wet_sand", wet_sand(seed)}, Named{"pebble_beach", pebble_beach(seed)},
+            Named{"coral_reef", coral_reef(seed)}, Named{"sea_foam", sea_foam(seed)},
+            Named{"sand", sand(seed)}, Named{"water", water(seed)},
+        ];
+        case "volcanic", "ashlands": return [
+            Named{"lava", lava(seed)}, Named{"basalt", basalt(seed)}, Named{"obsidian", obsidian(seed)},
+            Named{"ash", ash(seed)}, Named{"magma_crust", magma_crust(seed)}, Named{"stone", stone(seed)},
+        ];
 
-    // --- Natural biome sub-categories ---
-    if (k == "forest") return [
-        Named{"grass", grass(seed)}, Named{"foliage", foliage(seed)}, Named{"bark", bark(seed)},
-        Named{"birch_bark", birch_bark(seed)}, Named{"wood", wood(seed)}, Named{"dirt", dirt(seed)},
-        Named{"forest_floor", forest_floor(seed)}, Named{"moss", moss(seed)}, Named{"autumn_leaves", autumn_leaves(seed)},
-    ];
-    if (k == "snowy" || k == "tundra" || k == "alpine") return [
-        Named{"snow", snow(seed)}, Named{"packed_snow", packed_snow(seed)}, Named{"tundra", tundra(seed)},
-        Named{"ice", ice(seed)}, Named{"glacier", glacier(seed)}, Named{"alpine_rock", alpine_rock(seed)},
-    ];
-    if (k == "desert") return [
-        Named{"sand", sand(seed)}, Named{"dunes", dunes(seed)}, Named{"red_sand", red_sand(seed)},
-        Named{"sandstone", sandstone(seed)}, Named{"cracked_clay", cracked_clay(seed)}, Named{"salt_flat", salt_flat(seed)},
-    ];
-    if (k == "scrubland" || k == "savanna" || k == "steppe") return [
-        Named{"scrub", scrub(seed)}, Named{"savanna_grass", savanna_grass(seed)},
-        Named{"gravel", gravel(seed)}, Named{"steppe_earth", steppe_earth(seed)},
-    ];
-    if (k == "swamp" || k == "wetland" || k == "bog") return [
-        Named{"mud", mud(seed)}, Named{"peat", peat(seed)}, Named{"duckweed", duckweed(seed)},
-        Named{"reed_bed", reed_bed(seed)}, Named{"water", water(seed)},
-    ];
-    if (k == "jungle" || k == "tropical") return [
-        Named{"jungle_floor", jungle_floor(seed)}, Named{"bamboo", bamboo(seed)},
-        Named{"palm_bark", palm_bark(seed)}, Named{"foliage", foliage(seed)},
-    ];
-    if (k == "coast" || k == "beach") return [
-        Named{"wet_sand", wet_sand(seed)}, Named{"pebble_beach", pebble_beach(seed)},
-        Named{"coral_reef", coral_reef(seed)}, Named{"sea_foam", sea_foam(seed)},
-        Named{"sand", sand(seed)}, Named{"water", water(seed)},
-    ];
-    if (k == "volcanic" || k == "ashlands") return [
-        Named{"lava", lava(seed)}, Named{"basalt", basalt(seed)}, Named{"obsidian", obsidian(seed)},
-        Named{"ash", ash(seed)}, Named{"magma_crust", magma_crust(seed)}, Named{"stone", stone(seed)},
-    ];
+        case "seabed", "ocean", "reef": return [
+            Named{"sea_floor", sea_floor(seed)}, Named{"reef_rock", reef_rock(seed)}, Named{"coral_reef", coral_reef(seed)},
+            Named{"kelp", kelp(seed)}, Named{"caustic_water", caustic_water(seed)},
+        ];
+        case "crystal_cave", "cave": return [
+            Named{"cave_floor", cave_floor(seed)}, Named{"crystal", crystal(seed)},
+            Named{"flowstone", flowstone(seed)}, Named{"glow_pool", glow_pool(seed)},
+        ];
+        case "mushroom", "fungus": return [
+            Named{"mycelium", mycelium(seed)}, Named{"mushroom_gills", mushroom_gills(seed)},
+            Named{"spotted_caps", spotted_caps(seed)}, Named{"spore_slime", spore_slime(seed)},
+        ];
+        case "canyon", "mesa": return [
+            Named{"red_sand", red_sand(seed)}, Named{"strata", strata(seed)}, Named{"sandstone", sandstone(seed)},
+            Named{"cracked_clay", cracked_clay(seed)}, Named{"muddy_river", muddy_river(seed)},
+        ];
+        case "geyser", "hot_springs": return [
+            Named{"mineral_crust", mineral_crust(seed)}, Named{"travertine", travertine(seed)},
+            Named{"salt_flat", salt_flat(seed)}, Named{"hot_spring", hot_spring(seed)},
+        ];
+        case "glowwood", "glowing_forest": return [
+            Named{"glow_moss", glow_moss(seed)}, Named{"bark", bark(seed)},
+            Named{"light_roots", light_roots(seed)}, Named{"luminous_water", luminous_water(seed)},
+        ];
 
-    if (k == "seabed" || k == "ocean" || k == "reef") return [
-        Named{"sea_floor", sea_floor(seed)}, Named{"reef_rock", reef_rock(seed)}, Named{"coral_reef", coral_reef(seed)},
-        Named{"kelp", kelp(seed)}, Named{"caustic_water", caustic_water(seed)},
-    ];
-    if (k == "crystal_cave" || k == "cave") return [
-        Named{"cave_floor", cave_floor(seed)}, Named{"crystal", crystal(seed)},
-        Named{"flowstone", flowstone(seed)}, Named{"glow_pool", glow_pool(seed)},
-    ];
-    if (k == "mushroom" || k == "fungus") return [
-        Named{"mycelium", mycelium(seed)}, Named{"mushroom_gills", mushroom_gills(seed)},
-        Named{"spotted_caps", spotted_caps(seed)}, Named{"spore_slime", spore_slime(seed)},
-    ];
-    if (k == "canyon" || k == "mesa") return [
-        Named{"red_sand", red_sand(seed)}, Named{"strata", strata(seed)}, Named{"sandstone", sandstone(seed)},
-        Named{"cracked_clay", cracked_clay(seed)}, Named{"muddy_river", muddy_river(seed)},
-    ];
-    if (k == "geyser" || k == "hot_springs") return [
-        Named{"mineral_crust", mineral_crust(seed)}, Named{"travertine", travertine(seed)},
-        Named{"salt_flat", salt_flat(seed)}, Named{"hot_spring", hot_spring(seed)},
-    ];
-    if (k == "glowwood" || k == "glowing_forest") return [
-        Named{"glow_moss", glow_moss(seed)}, Named{"bark", bark(seed)},
-        Named{"light_roots", light_roots(seed)}, Named{"luminous_water", luminous_water(seed)},
-    ];
+        // --- Built sub-categories ---
+        case "masonry": return [
+            Named{"bricks", bricks(seed)}, Named{"concrete", concrete(seed)}, Named{"cobbles", cobbles(seed)},
+            Named{"limestone", limestone(seed)}, Named{"terracotta", terracotta(seed)}, Named{"cinderblock", cinderblock(seed)},
+        ];
+        case "roofing": return [
+            Named{"shingles", shingles(seed)}, Named{"clay_tiles", clay_tiles(seed)}, Named{"thatch", thatch(seed)},
+        ];
+        case "streets": return [
+            Named{"asphalt", asphalt(seed)}, Named{"road_stripes", road_stripes(seed)},
+            Named{"sidewalk", sidewalk(seed)}, Named{"pavers", pavers(seed)},
+        ];
+        case "interiors": return [
+            Named{"planks", planks(seed)}, Named{"parquet", parquet(seed)}, Named{"tiles", tiles(seed)},
+            Named{"checker_tile", checker_tile()}, Named{"fabric", fabric(seed)}, Named{"carpet", carpet(seed)},
+            Named{"wallpaper", wallpaper(seed)}, Named{"plaster", plaster(seed)}, Named{"stained_glass", stained_glass(seed)},
+        ];
 
-    // --- Built sub-categories ---
-    if (k == "masonry") return [
-        Named{"bricks", bricks(seed)}, Named{"concrete", concrete(seed)}, Named{"cobbles", cobbles(seed)},
-        Named{"limestone", limestone(seed)}, Named{"terracotta", terracotta(seed)}, Named{"cinderblock", cinderblock(seed)},
-    ];
-    if (k == "roofing") return [
-        Named{"shingles", shingles(seed)}, Named{"clay_tiles", clay_tiles(seed)}, Named{"thatch", thatch(seed)},
-    ];
-    if (k == "streets") return [
-        Named{"asphalt", asphalt(seed)}, Named{"road_stripes", road_stripes(seed)},
-        Named{"sidewalk", sidewalk(seed)}, Named{"pavers", pavers(seed)},
-    ];
-    if (k == "interiors") return [
-        Named{"planks", planks(seed)}, Named{"parquet", parquet(seed)}, Named{"tiles", tiles(seed)},
-        Named{"checker_tile", checker_tile()}, Named{"fabric", fabric(seed)}, Named{"carpet", carpet(seed)},
-        Named{"wallpaper", wallpaper(seed)}, Named{"plaster", plaster(seed)}, Named{"stained_glass", stained_glass(seed)},
-    ];
+        // --- Industrial sub-categories ---
+        case "metals": return [
+            Named{"metal", metal(seed)}, Named{"brushed_brass", brushed_brass(seed)}, Named{"galvanized", galvanized(seed)},
+            Named{"rust", rust(seed)}, Named{"corrugated", corrugated(seed)}, Named{"diamond_plate", diamond_plate(seed)},
+        ];
+        case "heavy": return [
+            Named{"panels", panels(seed)}, Named{"riveted_hull", riveted_hull(seed)}, Named{"hazard", hazard(seed)},
+            Named{"caution_floor", caution_floor(seed)}, Named{"pipes", pipes(seed)},
+        ];
+        case "machinery": return [
+            Named{"vent_grate", vent_grate(seed)}, Named{"mesh_fence", mesh_fence(seed)},
+            Named{"heat_sink", heat_sink(seed)}, Named{"control_panel", control_panel(seed)},
+        ];
+        case "hazards": return [
+            Named{"oil_slick", oil_slick(seed)}, Named{"toxic_sludge", toxic_sludge(seed)}, Named{"slag", slag(seed)},
+        ];
 
-    // --- Industrial sub-categories ---
-    if (k == "metals") return [
-        Named{"metal", metal(seed)}, Named{"brushed_brass", brushed_brass(seed)}, Named{"galvanized", galvanized(seed)},
-        Named{"rust", rust(seed)}, Named{"corrugated", corrugated(seed)}, Named{"diamond_plate", diamond_plate(seed)},
-    ];
-    if (k == "heavy") return [
-        Named{"panels", panels(seed)}, Named{"riveted_hull", riveted_hull(seed)}, Named{"hazard", hazard(seed)},
-        Named{"caution_floor", caution_floor(seed)}, Named{"pipes", pipes(seed)},
-    ];
-    if (k == "machinery") return [
-        Named{"vent_grate", vent_grate(seed)}, Named{"mesh_fence", mesh_fence(seed)},
-        Named{"heat_sink", heat_sink(seed)}, Named{"control_panel", control_panel(seed)},
-    ];
-    if (k == "hazards") return [
-        Named{"oil_slick", oil_slick(seed)}, Named{"toxic_sludge", toxic_sludge(seed)}, Named{"slag", slag(seed)},
-    ];
+        // --- Cyberpunk sub-categories ---
+        case "neon_city": return [
+            Named{"neon_grid", neon_grid()}, Named{"windows", windows(seed)}, Named{"data_rain", data_rain(seed)},
+            Named{"billboard", billboard(seed)}, Named{"wet_asphalt", wet_asphalt(seed)},
+        ];
+        case "tech": return [
+            Named{"circuits", circuits(seed)}, Named{"hologram", hologram(seed)}, Named{"solar_panel", solar_panel(seed)},
+            Named{"server_rack", server_rack(seed)}, Named{"motherboard", motherboard(seed)},
+        ];
+        case "armor": return [
+            Named{"carbon_fiber", carbon_fiber(seed)}, Named{"hex_armor", hex_armor(seed)},
+            Named{"energy_shield", energy_shield(seed)}, Named{"chrome_hull", chrome_hull(seed)},
+        ];
+        case "space": return [
+            Named{"starfield", starfield(seed)}, Named{"nebula", nebula(seed)},
+            Named{"alien_hive", alien_hive(seed)}, Named{"warp_core", warp_core(seed)},
+        ];
 
-    // --- Cyberpunk sub-categories ---
-    if (k == "neon_city") return [
-        Named{"neon_grid", neon_grid()}, Named{"windows", windows(seed)}, Named{"data_rain", data_rain(seed)},
-        Named{"billboard", billboard(seed)}, Named{"wet_asphalt", wet_asphalt(seed)},
-    ];
-    if (k == "tech") return [
-        Named{"circuits", circuits(seed)}, Named{"hologram", hologram(seed)}, Named{"solar_panel", solar_panel(seed)},
-        Named{"server_rack", server_rack(seed)}, Named{"motherboard", motherboard(seed)},
-    ];
-    if (k == "armor") return [
-        Named{"carbon_fiber", carbon_fiber(seed)}, Named{"hex_armor", hex_armor(seed)},
-        Named{"energy_shield", energy_shield(seed)}, Named{"chrome_hull", chrome_hull(seed)},
-    ];
-    if (k == "space") return [
-        Named{"starfield", starfield(seed)}, Named{"nebula", nebula(seed)},
-        Named{"alien_hive", alien_hive(seed)}, Named{"warp_core", warp_core(seed)},
-    ];
-
-    // --- Decals sub-categories ---
-    if (k == "damage") return [
-        Named{"scorch_mark", scorch_mark(seed)}, Named{"crater", crater(seed)},
-        Named{"bullet_hole", bullet_hole(seed)}, Named{"crack_decal", crack_decal(seed)},
-    ];
-    if (k == "weather") return [
-        Named{"frost_edge", frost_edge(seed)}, Named{"grime_streaks", grime_streaks(seed)},
-        Named{"water_puddle", water_puddle(seed)}, Named{"moss_patch", moss_patch(seed)},
-    ];
-    if (k == "signage") return [
-        Named{"target_ring", target_ring()}, Named{"hazard_badge", hazard_badge(seed)},
-    ];
+        // --- Decals sub-categories ---
+        case "damage": return [
+            Named{"scorch_mark", scorch_mark(seed)}, Named{"crater", crater(seed)},
+            Named{"bullet_hole", bullet_hole(seed)}, Named{"crack_decal", crack_decal(seed)},
+        ];
+        case "weather": return [
+            Named{"frost_edge", frost_edge(seed)}, Named{"grime_streaks", grime_streaks(seed)},
+            Named{"water_puddle", water_puddle(seed)}, Named{"moss_patch", moss_patch(seed)},
+        ];
+        case "signage": return [
+            Named{"target_ring", target_ring()}, Named{"hazard_badge", hazard_badge(seed)},
+        ];
+    }
 
     // --- Main categories (combine & deduplicate their sub-categories) ---
     string[] subs = subcategories(k);

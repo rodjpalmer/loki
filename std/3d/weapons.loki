@@ -202,29 +202,26 @@ int _green(int hex) { return (hex >> 8) & 255; }
 int _blue(int hex)  { return hex & 255; }
 
 float _hand_sign(Hand h) {
-    switch (h) {
+    switch! (h) {
         case .Right:  return  1.0;
         case .Center: return  0.0;
         case .Left:   return -1.0;
-        default:      return  1.0;
     }
 }
 
 string hand_name(Hand h) {
-    switch (h) {
+    switch! (h) {
         case .Right:  return "Right";
         case .Center: return "Center";
         case .Left:   return "Left";
-        default:      return "Right";
     }
 }
 
 Hand next_hand(Hand h) {
-    switch (h) {
+    switch! (h) {
         case .Right:  return .Center;
         case .Center: return .Left;
         case .Left:   return .Right;
-        default:      return .Right;
     }
 }
 
@@ -738,9 +735,9 @@ ModelSpec for_weapon(shooter3d.Weapon w) {
         case "laser_beam":       return laser_beam_model(accent);
         case "lightning_gun":    return lightning_model(accent);
         case "laser_bolt":       return laser_bolt_model(accent);
-        case "rocket":           return rocket_model(accent);
+        case "rocket", "homing_missile": return rocket_model(accent);
         case "plasma":           return plasma_model(accent);
-        case "goo":              return goo_model(accent);
+        case "goo", "cluster_mortar": return goo_model(accent);
         case "minigun":          return minigun_model(accent);
         case "grenade_launcher": return grenade_model(accent);
         case "flak_cannon":      return flak_model(accent);
@@ -751,22 +748,22 @@ ModelSpec for_weapon(shooter3d.Weapon w) {
         case "cryo_beam":        return cryo_model(accent);
         case "sonic_cannon":     return sonic_model(accent);
         case "bfg":              return bfg_model(accent);
-        case "cluster_mortar":   return goo_model(accent);
-        case "homing_missile":   return rocket_model(accent);
         case "needler":          return needler_model(accent);
-        case "shock_rifle":      return shock_model(accent);
-        case "shock_orb":        return shock_model(accent);
+        case "shock_rifle", "shock_orb": return shock_model(accent);
         case "arcane_staff":     return staff_model(accent);
         case "fireball_tome":    return tome_model(accent);
         case "gauss_cannon":     return gauss_model(accent);
         default:
             // Infer best chassis from weapon delivery & visual settings!
-            if (w.visual == .Rocket)   return rocket_model(accent);
-            if (w.visual == .Glob)     return goo_model(accent);
-            if (w.visual == .Ring)     return sonic_model(accent);
-            if (w.visual == .Shard)    return flak_model(accent);
-            if (w.visual == .Sphere)   return plasma_model(accent);
-            if (w.visual == .Bolt)     return laser_bolt_model(accent);
+            switch! (w.visual) {
+                case .Rocket: return rocket_model(accent);
+                case .Glob:   return goo_model(accent);
+                case .Ring:   return sonic_model(accent);
+                case .Shard:  return flak_model(accent);
+                case .Sphere: return plasma_model(accent);
+                case .Bolt:   return laser_bolt_model(accent);
+                case .None: ;           // no projectile: by its trail
+            }
             if (w.trail == .Spiral)    return railgun_model(accent);
             if (w.trail == .Lightning) return lightning_model(accent);
             if (w.mode == .Beam)       return laser_beam_model(accent);
@@ -1174,20 +1171,24 @@ class Renderer {
         float s_kick = a.slide_kick > 0.0 ? a.slide_kick : 0.075;
         float m_drop = a.reload_mag_drop > 0.0 ? a.reload_mag_drop : 0.18;
 
-        for (int i = 0; i < vm.model.parts.len; i++) {
-            Part pt = vm.model.parts[i];
+        for (int i, Part pt : vm.model.parts) {
             float lx = pose.mirrored ? -pt.x : pt.x;
             float ly = pt.y;
             float lz = pt.z;
             float scale_pulse = 1.0;
+            float roll_rad = pt.roll_deg * _DEG2RAD;
 
             // Animate role-tagged sub-parts automatically!
-            if (pt.role == .Slide) {
-                lz -= pose.slide_offset * s_kick;
-            } else if (pt.role == .Magazine) {
-                ly -= pose.mag_drop * m_drop;
-            } else if (pt.role == .Tank) {
-                scale_pulse = 1.0 + 0.06 * sin(pose.time * 6.5 + float(i));
+            switch! (pt.role) {
+                case .Slide:
+                    lz -= pose.slide_offset * s_kick;
+                case .Magazine:
+                    ly -= pose.mag_drop * m_drop;
+                case .Tank:
+                    scale_pulse = 1.0 + 0.06 * sin(pose.time * 6.5 + float(i));
+                case .Barrel:
+                    if (abs(pose.barrel_spin) > 0.0001) roll_rad += pose.barrel_spin;
+                case .Body, .GlowCore, .Coil: ;
             }
 
             vec3.Vec3 wp = pose.pos.along(pose.right, lx).along(pose.up, ly).along(pose.forward, lz);
@@ -1198,10 +1199,6 @@ class Renderer {
             if (abs(pt.pitch_deg) > 0.01) {
                 pf = pf.rotated(pr, pt.pitch_deg * _DEG2RAD).normalized();
                 pu = pr.cross(pf).normalized();
-            }
-            float roll_rad = pt.roll_deg * _DEG2RAD;
-            if (pt.role == .Barrel && abs(pose.barrel_spin) > 0.0001) {
-                roll_rad += pose.barrel_spin;
             }
             if (abs(roll_rad) > 0.0001) {
                 pr = pr.rotated(pf, roll_rad).normalized();
@@ -1232,14 +1229,13 @@ class Renderer {
                 mat.glow = pt.glow * pulse * dim + pose.glow_boost * 1.2;
             }
 
-            switch (pt.shape) {
+            switch! (pt.shape) {
                 case .Box:      g3d.draw(box_m, tr, mat);
                 case .Cylinder: g3d.draw(cyl_m, tr, mat);
                 case .Cone:     g3d.draw(cone_m, tr, mat);
                 case .Sphere:   g3d.draw(sphere_m, tr, mat);
                 case .Capsule:  g3d.draw(cap_m, tr, mat);
                 case .Ring:     g3d.draw(ring_m, tr, mat);
-                default:        g3d.draw(box_m, tr, mat);
             }
         }
     }

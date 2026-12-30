@@ -58,8 +58,7 @@ class Stage<T> {
     }
     void close() {
         if (leaving || under.len == 0) return;
-        now = under[under.len - 1];
-        under.remove(under.len - 1);
+        now = under.pop();
         age = 0;
     }
     // On, or below the one that is
@@ -90,7 +89,7 @@ class Stage<T> {
         int b = color & 255;
         set_color(r, g, b, 255);
         if (dark >= 1) { fill_rect(0, 0, w, h); return; }
-        switch (cover) {
+        switch! (cover) {
             case .Fade:
                 set_color(r, g, b, int(dark * 255));
                 fill_rect(0, 0, w, h);
@@ -121,6 +120,7 @@ Stage<T> stage<T>(T first, Cover cover = .Fade) {
 // --- menus ----------------------------------------------------------------------------------
 
 enum Kind { Press, Switch, Range, Choice }
+signature vec2.Vec2 Pointer();
 
 class Entry {
     string id;                  // what update() gives back
@@ -141,7 +141,7 @@ class Menu {
     int color, chosen, grey;    // 0xRRGGBB
     float line;                 // from one entry to the next, in pixels
     actions.Map does;           // "up", "down", "less", "more", "ok", "back", "click": may be changed
-    vec2.Vec2() pointer;  // where the mouse is
+    Pointer pointer;            // where the mouse is
 
     tween.Spring jump;          // of the chosen one
     vec2.Vec2 mouse_was;
@@ -214,8 +214,11 @@ class Menu {
         return done;
     }
     string press(Entry e) {
-        if (e.kind == .Press) return e.id;
-        return e.kind == .Range ? "" : turn(e, 1, true);
+        switch! (e.kind) {
+            case .Press: return e.id;
+            case .Range: return "";
+            case .Switch, .Choice: return turn(e, 1, true);
+        }
     }
     // `round`: after the last comes the first
     string turn(Entry e, int by, bool round) {
@@ -241,7 +244,14 @@ class Menu {
         return held > 0 && int(held / 0.09) != int(max(held - dt, 0) / 0.09);
     }
 
-    string shown(Entry e) { return e.kind == .Range ? format("{}", e.value) : e.choices[e.value]; }
+    // Its value, as text
+    string shown(Entry e) {
+        switch! (e.kind) {
+            case .Press: return "";
+            case .Range: return format("{}", e.value);
+            case .Switch, .Choice: return e.choices[e.value];
+        }
+    }
     float height() { return entries.len * line; }
 
     // x: the middle, y: the top of the first entry
@@ -269,10 +279,14 @@ class Menu {
         }
     }
     float widest(Entry e) {
-        if (e.kind == .Range) return max(face.width(format("{}", e.most)), face.width(format("{}", e.least)));
-        float w = 0;
-        for (string c : e.choices) w = max(w, face.width(c));
-        return w;
+        switch! (e.kind) {
+            case .Press: return 0;
+            case .Range: return max(face.width(format("{}", e.most)), face.width(format("{}", e.least)));
+            case .Switch, .Choice:
+                float w = 0;
+                for (string c : e.choices) w = max(w, face.width(c));
+                return w;
+        }
     }
 }
 

@@ -1,0 +1,31 @@
+// format(): widths, signs, digits and sides
+
+enum Suit { Clubs, Hearts }
+
+void same(string got, string want) { assert(got == want, format("got [{}], not [{}]", got, want)); }
+
+test "a width: numbers to the right, everything else to the left" {
+    same(format("{:4}|{:4d}|{:8.2f}|{:4}|{:6}|{:3}", 7, -7, 3.14159, "ab", true, 'x'), "   7|  -7|    3.14|ab  |true  |x  ");
+    same(format("{:<4}|{:>4}|{:^5}|{:^6}|", 7, "ab", 1, "abc"), "7   |  ab|  1  | abc  |");
+    same(format("{:2}|{:1}", 12345, "long"), "12345|long");
+    same(format("{:5}|{:>5}|", "é漢", "é漢"), "é漢   |   é漢|");          // characters, not bytes
+}
+
+test "zeros, signs, hexadecimal, digits and percent" {
+    same(format("{:02d}:{:02d} {:03} {:04d}", 7, 42, 5, -5), "07:42 005 -005");
+    same(format("#{:02X}{:02x}{:X}", 10, 255, 255), "#0Aff" + "FF");
+    same(format("{:+d} {:+d} {:+.1f} {:06.2f}", 5, -5, 2.0, -1.5), "+5 -5 +2.0 -01.50");
+    same(format("{:.0%} {:.1%} {:5.0%}", 0.256, 0.256, 0.5), "26% 25.6%   50%");
+    same(format("{:.2} {:.2f} {:.0f} {}", 3.14159, 2, 2.6, 2.5), "3.14 2.00 3 2.5");
+    u8 b = 200;
+    u64 big = 18446744073709551615;
+    same(format("{:4d}|{:x}|{:d}", b, b, big), " 200|c8|18446744073709551615");
+}
+
+test "text among numbers, and what isn't a format" {
+    same(format("{:03d}|{:>7}|{:s}", "ab", Suit.Hearts, "s"), "ab |" + " Hearts|s");
+    same(format("{} {{}} {name} {:?} {}", 1, 2, 3), "1 {} 2 3 {}");
+    same(format("%3d|%-3d|%03d|%5.1f|%s|%%", 7, 7, 7, 2.25, "x"), "  7|7  |007|  2.2|x|%");
+    int[] xs = [1, 2];
+    same(format("{:8}|", xs), "[1, 2]  |");
+}

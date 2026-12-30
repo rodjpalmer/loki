@@ -61,17 +61,23 @@ struct Moved {
 // With a velocity of 0 it only looks whether there is room.
 signature Moved Mover(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step);
 
+// What the world has at a place
+signature float Ground(float x, float z);
+signature float ScalarField(vec3.Vec3 p);
+signature vec3.Vec3 VectorField(vec3.Vec3 p);
+signature bool Zone(vec3.Vec3 p);
+
 // What the models ask about the world. Only `move` is needed, and the Pilot and the Racer
 // can do without it if there is `ground`. A null is a world without that.
 class World {
     Mover move;
-    float(float, float) ground;           // height of the land at x and z
-    float(vec3.Vec3) water;               // height of the water's surface here, or NOWHERE
-    vec3.Vec3(vec3.Vec3) current;         // what the water is carried along with
-    bool(vec3.Vec3) ladder;               // is there something to climb here?
-    vec3.Vec3(vec3.Vec3) wind;            // for the Pilot
-    float(vec3.Vec3) rough;               // for the Racer: 0 road, 1 deep sand
-    vec3.Vec3(vec3.Vec3) road;            // which way the road goes, for steering help
+    Ground ground;              // height of the land at x and z
+    ScalarField water;          // height of the water's surface here, or NOWHERE
+    VectorField current;        // what the water is carried along with
+    Zone ladder;                // is there something to climb here?
+    VectorField wind;           // for the Pilot
+    ScalarField rough;          // for the Racer: 0 road, 1 deep sand
+    VectorField road;           // which way the road goes, for steering help
 
     bool fits(vec3.Vec3 pos, float radius, float height) {
         Moved m = move(pos, vec3.zero(), radius, height, 0.001, 0);
@@ -101,7 +107,7 @@ World on_grid(grid3d.Grid g) {
     }};
 }
 // Open land with a height at every place, and nothing else on it.
-World on_land(float(float, float) height_at) {
+World on_land(Ground height_at) {
     World w = World{.ground = height_at};
     w.move = (p, v, radius, height, dt, step) => {
         Moved m = Moved{.pos = p.along(v, dt), .vel = v};
@@ -189,33 +195,33 @@ Walking basic_walk() {
 }
 
 Walking first_person() {
-    Walking w = basic_walk();
-    w.gravity = 20; w.step = 0.5; w.accel = 11; w.friction = 9; w.air_control = 0.25; w.fall_max = 45;
-    w.sprint = 1.6; w.stamina = 6; w.stamina_back = 5;
-    w.crouch = 1.1; w.crouch_speed = 0.5; w.prone = 0.8; w.prone_speed = 0.25; w.slide = 10; w.slide_time = 0.9;
-    w.jump = 7.2; w.jump_cut = 0.5; w.jumps = 2; w.coyote = 0.1; w.buffer = 0.12;
-    w.wall_run = 1.3; w.wall_jump = 6; w.climb = 2.2; w.climb_time = 0.4;
-    w.dash = 16; w.dash_time = 0.16; w.dash_wait = 1;
-    w.ladder = 3.2; w.swim = 3.6; w.swim_sprint = 1.5; w.water_drag = 4; w.buoyancy = 1.2; w.breath = 20; w.wade = 0.55;
-    w.lean = 0.45; w.bob = 0.035; w.stride = 1.9; w.soft_eyes = 14; w.fall_safe = 14;
-    return w;
+    return basic_walk() with {
+        gravity = 20, step = 0.5, accel = 11, friction = 9, air_control = 0.25, fall_max = 45,
+        sprint = 1.6, stamina = 6, stamina_back = 5,
+        crouch = 1.1, crouch_speed = 0.5, prone = 0.8, prone_speed = 0.25, slide = 10, slide_time = 0.9,
+        jump = 7.2, jump_cut = 0.5, jumps = 2, coyote = 0.1, buffer = 0.12,
+        wall_run = 1.3, wall_jump = 6, climb = 2.2, climb_time = 0.4,
+        dash = 16, dash_time = 0.16, dash_wait = 1,
+        ladder = 3.2, swim = 3.6, swim_sprint = 1.5, water_drag = 4, buoyancy = 1.2, breath = 20, wade = 0.55,
+        lean = 0.45, bob = 0.035, stride = 1.9, soft_eyes = 14, fall_safe = 14,
+    };
 }
 
 Walking third_person() {
-    Walking w = first_person();
-    w.turn = 12; w.glide = 2; w.pound = 22; w.dodge = 9; w.dodge_time = 0.45;
-    w.lean = 0; w.bob = 0; w.air_control = 0.5;
-    return w;
+    return first_person() with {
+        turn = 12, glide = 2, pound = 22, dodge = 9, dodge_time = 0.45,
+        lean = 0, bob = 0, air_control = 0.5,
+    };
 }
 
 // Quake: no sprint, much air, and jumps that get faster.
 Walking arena() {
-    Walking w = basic_walk();
-    w.speed = 9; w.gravity = 24; w.step = 0.56; w.accel = 10; w.friction = 6; w.air_control = 1; w.bunny = 22;
-    w.crouch = 1.1; w.crouch_speed = 0.5; w.slide = 13; w.slide_time = 0.8;
-    w.jump = 8.2; w.jumps = 2; w.coyote = 0.06; w.buffer = 0.1;
-    w.swim = 5; w.water_drag = 3; w.wade = 0.7; w.ladder = 5; w.soft_eyes = 18; w.stride = 2.4;
-    return w;
+    return basic_walk() with {
+        speed = 9, gravity = 24, step = 0.56, accel = 10, friction = 6, air_control = 1, bunny = 22,
+        crouch = 1.1, crouch_speed = 0.5, slide = 13, slide_time = 0.8,
+        jump = 8.2, jumps = 2, coyote = 0.06, buffer = 0.1,
+        swim = 5, water_drag = 3, wade = 0.7, ladder = 5, soft_eyes = 18, stride = 2.4,
+    };
 }
 
 // The keys that are down. The numbers are from -1 to 1.
@@ -337,14 +343,13 @@ class Walker {
         look_at_water(dt);
         bool was_ground = on_ground;
         float height_before = pos.y;
-        switch (gait) {
+        switch! (gait) {
             case .Swim:    step_swim(keys, dt);
             case .Climb:   step_climb(dt);
-            case .Dash:    step_burst(dt);
-            case .Dodge:   step_burst(dt);
+            case .Dash, .Dodge: step_burst(dt);
             case .Ladder:  step_ladder(keys, dt);
             case .WallRun: step_wall(keys, dir, dt);
-            default:       step_walk(keys, dir, dt);
+            case .Ground, .Air, .Slide: step_walk(keys, dir, dt);
         }
         wants_jump = max(wants_jump - dt, 0);
         body(keys, dir, was_ground && on_ground ? pos.y - height_before : 0.0, dt);
@@ -908,13 +913,13 @@ struct Flying {
 Flying basic_flight() { return Flying{.speed = 24, .turn = 1.4, .climb = 1.1, .radius = 1}; }
 
 Flying full_flight() {
-    Flying f = basic_flight();
-    f.respond = 5; f.pitch_max = 1.2; f.auto_level = 0.4; f.bank = 0.8;
-    f.accel = 1.6; f.slowest = 8; f.fastest = 42; f.brake = 0.4; f.boost = 26; f.boost_time = 4; f.boost_back = 8;
-    f.dive = 9; f.stall = 11; f.gravity = 9.8;
-    f.strafe = 9; f.spin_time = 0.7; f.spin_shift = 7; f.hover = 9;
-    f.cushion = 3; f.ceiling = 400; f.wind = 1;
-    return f;
+    return basic_flight() with {
+        respond = 5, pitch_max = 1.2, auto_level = 0.4, bank = 0.8,
+        accel = 1.6, slowest = 8, fastest = 42, brake = 0.4, boost = 26, boost_time = 4, boost_back = 8,
+        dive = 9, stall = 11, gravity = 9.8,
+        strafe = 9, spin_time = 0.7, spin_shift = 7, hover = 9,
+        cushion = 3, ceiling = 400, wind = 1,
+    };
 }
 
 // Loops, rolls and flying upside down: for dogfights.
@@ -1185,12 +1190,12 @@ Racing basic_race() { return Racing{.top = 40, .accel = 14, .brake = 30, .steer 
 
 // A car, with everything.
 Racing full_race() {
-    Racing r = basic_race();
-    r.top = 55; r.accel = 16; r.coast = 3; r.steer_soft = 9; r.steer_fall = 0.45; r.grip = 7;
-    r.drift = 1.6; r.drift_steer = 1.5; r.drift_boost = 14; r.drift_time = 1; r.hand_brake = 14;
-    r.turbo = 18; r.turbo_time = 3; r.turbo_back = 12; r.draft = 0.12; r.rough = 0.45; r.gears = 6;
-    r.gravity = 22; r.air_steer = 0.3; r.springs = 60; r.jump = 6; r.assist = 0.5; r.bounce = 0.3;
-    return r;
+    return basic_race() with {
+        top = 55, accel = 16, coast = 3, steer_soft = 9, steer_fall = 0.45, grip = 7,
+        drift = 1.6, drift_steer = 1.5, drift_boost = 14, drift_time = 1, hand_brake = 14,
+        turbo = 18, turbo_time = 3, turbo_back = 12, draft = 0.12, rough = 0.45, gears = 6,
+        gravity = 22, air_steer = 0.3, springs = 60, jump = 6, assist = 0.5, bounce = 0.3,
+    };
 }
 
 // Floats over the track, and turns with its air brakes.

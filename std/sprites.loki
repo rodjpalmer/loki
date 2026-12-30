@@ -31,6 +31,9 @@ const int[] SWEETIE = [0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57, 0xffcd75, 0xa7f07
                        0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7, 0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57];
 const int[] POCKET = [0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f];
 
+signature int PixelMap(int x, int y);        // which cell goes there
+signature int ColorMap(int color);          // what becomes of it
+
 class Sprite {
     int w, h;
     int[] cells;                        // row by row: a place in `colors`, or CLEAR
@@ -100,7 +103,7 @@ class Sprite {
     // Moved within its size
     Sprite moved(int dx, int dy) { return remade(w, h, (x, y) => at(x - dx, y - dy)); }
 
-    Sprite remade(int nw, int nh, int(int, int) from) {
+    Sprite remade(int nw, int nh, PixelMap from) {
         Sprite s = Sprite{.w = nw, .h = nh, .colors = same(colors), .flat = same(flat)};
         for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) s.cells.push(from(x, y));
         return s;
@@ -145,7 +148,7 @@ class Sprite {
     }
 
     // Other colours. These keep the shape:
-    Sprite recolored(int(int) f) {
+    Sprite recolored(ColorMap f) {
         Sprite s = copy();
         for (int i, int c : colors) s.colors[i] = f(c);
         for (int i, int c : flat) s.flat[i] = f(c);
@@ -311,7 +314,7 @@ bool chance(math.Rng r, float p) { return r.next_float() < p; }
 enum Monster { Blob, Walker, Flyer, Crawler, Ghost }
 
 // The same number, the same monster. It looks at you, and is as wide as it is high.
-Sprite monster(int seed, int size = 16) { return monster_of(Monster(dice(seed, 1).next_int(0, 4)), seed, size); }
+Sprite monster(int seed, int size = 16) { return monster_of(Monster(dice(seed, 1).next_int(0, type_of(Monster).values.len - 1)), seed, size); }
 
 Sprite monster_of(Monster kind, int seed, int size = 16) {
     math.Rng r = dice(seed, 2);
@@ -328,7 +331,7 @@ Sprite monster_of(Monster kind, int seed, int size = 16) {
     float wide = 0;
     float top = 0;
 
-    switch (kind) {
+    switch! (kind) {
         case .Blob:
             wide = n * r.next_range(0.36, 0.48);
             float high = n * r.next_range(0.32, 0.45);
@@ -513,7 +516,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
     int wood = tone(WOOD, r.next_range(-0.3, 0.15));
     int one = imax(int(round(u)), 1);
 
-    switch (kind) {
+    switch! (kind) {
         case .Sword:
             float hilt = u * r.next_range(3, 4.5);
             s.line(hilt, n - 1 - hilt, n - 1 - u, u, metal, one + (chance(r, 0.5) ? one : 0) + 1);

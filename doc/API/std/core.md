@@ -434,7 +434,7 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sp
 | `Sprite flipped()`, `upended()`, `turned()` | left and right, top and bottom, a quarter clockwise |
 | `Sprite scaled(int by)`, `padded(int by)`, `moved(int dx, int dy)`, `copy()` | |
 | `Sprite swapped(int from, int to)`, `with_palette(int[] palette)`, `limited(int[] palette)` | one colour; all, place by place; each to the nearest one |
-| `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(int(int) f)` | all hues turned, 0 to 1; one colour; your own |
+| `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(ColorMap f)` | all hues turned, 0 to 1; one colour; your own |
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 

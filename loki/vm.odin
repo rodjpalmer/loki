@@ -1813,7 +1813,75 @@ unwind :: proc(vm: ^VM, base_sp, start_fc: int) -> bool {
 	return false
 }
 
-// Formats a template string supporting both `{}` / `{:.2f}` / `{:x}` and
+// How to write one value: [<|^|>|-|+|0]* [width] [.digits] [d|x|X|f|%|s|v]
+Format_Spec :: struct {
+	align:      u8,   // '<', '^', '>', or 0: text to the left, numbers to the right
+	zero, plus: bool,
+	width:      int,  // in characters
+	prec:       int,  // -1: not given
+	kind:       u8,
+}
+
+@(private)
+parse_format_spec :: proc(spec: string) -> (f: Format_Spec, ok: bool) {
+	number :: proc(s: string, i: ^int) -> (n: int) {
+		for i^ < len(s) && s[i^] >= '0' && s[i^] <= '9' {
+			n = min(n * 10 + int(s[i^] - '0'), 1000)
+			i^ += 1
+		}
+		return
+	}
+	i := 0
+	flags: for i < len(spec) {
+		switch spec[i] {
+		case '<', '^', '>': f.align = spec[i]
+		case '-': f.align = '<'
+		case '+': f.plus = true
+		case '0': f.zero = true
+		case: break flags
+		}
+		i += 1
+	}
+	f.width = number(spec, &i)
+	f.prec = -1
+	if i < len(spec) && spec[i] == '.' {
+		i += 1
+		f.prec = number(spec, &i)
+	}
+	if i < len(spec) {
+		switch spec[i] {
+		case 'd', 'x', 'X', 'f', '%', 's', 'v': f.kind = spec[i]
+		case: return {}, false
+		}
+		i += 1
+	}
+	return f, i == len(spec)
+}
+
+// Writes `text`, and what is missing to the width
+@(private)
+write_padded :: proc(b: ^strings.Builder, text: string, f: Format_Spec, number: bool) {
+	text := text
+	sign := ""
+	if number {
+		if strings.has_prefix(text, "-") do sign, text = "-", text[1:]
+		else if f.plus do sign = "+"
+	}
+	missing := max(f.width - len(sign) - strings.rune_count(text), 0)
+	left, zeros := 0, 0
+	switch {
+	case number && f.zero && f.align == 0: zeros = missing
+	case f.align == '^':                   left = missing / 2
+	case f.align == '>', f.align == 0 && number: left = missing
+	}
+	for _ in 0 ..< left do strings.write_byte(b, ' ')
+	strings.write_string(b, sign)
+	for _ in 0 ..< zeros do strings.write_byte(b, '0')
+	strings.write_string(b, text)
+	for _ in 0 ..< missing - left - zeros do strings.write_byte(b, ' ')
+}
+
+// Formats a template string supporting both `{}` / `{:.2f}` / `{:03d}` / `{:<8}` and
 // C-style `%s`, `%d`, `%f`, `%.2f`, `%x`, `%X`, `%v` (plus `%%`, `{{`, `}}`).
 @(private)
 format_template :: proc(tmpl: string, args: []Value) -> string {
@@ -1826,37 +1894,34 @@ format_template :: proc(tmpl: string, args: []Value) -> string {
 			format_value(b, v)
 			return
 		}
-		last := spec[len(spec) - 1]
-		switch last {
-		case 'x':
-			if v.kind == .UInt do fmt.sbprintf(b, "%x", v.uv)
-			else do fmt.sbprintf(b, "%x", v.i if v.kind == .Int else i64(v.f))
-		case 'X':
-			if v.kind == .UInt do fmt.sbprintf(b, "%X", v.uv)
-			else do fmt.sbprintf(b, "%X", v.i if v.kind == .Int else i64(v.f))
-		case 'd':
-			if v.kind == .UInt do fmt.sbprintf(b, "%d", v.uv)
-			else do fmt.sbprintf(b, "%d", v.i if v.kind == .Int else i64(v.f))
-		case 'f':
-			prec := -1
-			for k := 0; k < len(spec) - 1; k += 1 {
-				if spec[k] == '.' {
-					prec = 0
-					for m := k + 1; m < len(spec) - 1; m += 1 {
-						if spec[m] >= '0' && spec[m] <= '9' do prec = prec * 10 + int(spec[m] - '0')
-					}
-					break
-				}
-			}
-			fv := v.f if v.kind == .Float else (f64(v.uv) if v.kind == .UInt else f64(v.i))
-			if prec >= 0 {
-				fmt.sbprintf(b, "%.*f", prec, fv)
-			} else {
-				fmt.sbprintf(b, "%f", fv)
-			}
-		case:
+		f, ok := parse_format_spec(spec)
+		if !ok {
 			format_value(b, v)
+			return
 		}
+		text := strings.builder_make(context.temp_allocator)
+		number := v.kind == .Int || v.kind == .UInt || v.kind == .Float
+		if number {
+			real := v.f if v.kind == .Float else (f64(v.uv) if v.kind == .UInt else f64(v.i))
+			switch f.kind {
+			case 'x', 'X', 'd':
+				verb := "%x" if f.kind == 'x' else "%X" if f.kind == 'X' else "%d"
+				if v.kind == .UInt do fmt.sbprintf(&text, verb, v.uv)
+				else do fmt.sbprintf(&text, verb, v.i if v.kind == .Int else i64(v.f))
+			case 'f':
+				if f.prec >= 0 do fmt.sbprintf(&text, "%.*f", f.prec, real)
+				else do fmt.sbprintf(&text, "%f", real)
+			case '%':
+				fmt.sbprintf(&text, "%.*f", max(f.prec, 0), real * 100)
+				strings.write_byte(&text, '%')
+			case:
+				if f.prec >= 0 && v.kind == .Float do fmt.sbprintf(&text, "%.*f", f.prec, real)
+				else do format_value(&text, v)
+			}
+		} else {
+			format_value(&text, v)
+		}
+		write_padded(b, strings.to_string(text), f, number)
 	}
 	for i < n {
 		c := tmpl[i]

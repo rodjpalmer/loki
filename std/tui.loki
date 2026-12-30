@@ -75,12 +75,12 @@ struct Theme {
 
 // Any palette of loki:themes, also those of windows: tui.from_palette(themes.win95())
 Theme from_palette(themes.Palette p) {
-    term.BoxStyle box = term.BoxStyle.Single;
-    switch (p.border_style) {
-        case .Double:  box = term.BoxStyle.Double;
-        case .Rounded: box = term.BoxStyle.Rounded;
-        case .Heavy:   box = term.BoxStyle.Heavy;
-        default:
+    term.BoxStyle box;
+    switch! (p.border_style) {
+        case .Single:  box = .Single;
+        case .Double:  box = .Double;
+        case .Rounded: box = .Rounded;
+        case .Heavy:   box = .Heavy;
     }
     return Theme{
         .name = p.name, .box_style = box, .shadow = p.shadow,
@@ -197,14 +197,14 @@ string danger(Theme t, string s)    { return paint(s, t.danger, t.panel_bg, true
 bool _is_light(Rgb c) { return int(c.r) * 3 + int(c.g) * 6 + int(c.b) > 1500; }
 
 string badge(Theme t, string s, BadgeKind kind = BadgeKind.Accent) {
-    Rgb bg = t.accent;
-    Rgb fg = t.accent_fg;
-    switch (kind) {
+    Rgb bg;
+    Rgb fg;
+    switch! (kind) {
+        case .Accent:  bg = t.accent;  fg = t.accent_fg;
         case .Success: bg = t.success; fg = t.bg;
         case .Warning: bg = t.warning; fg = t.bg;
         case .Danger:  bg = t.danger;  fg = _is_light(t.danger) ? hex(0x000000) : hex(0xFFFFFF);
         case .Muted:   bg = t.border;  fg = t.panel_bg;
-        default:       bg = t.accent;  fg = t.accent_fg;
     }
     return paint(" " + s + " ", fg, bg, true);
 }
@@ -225,19 +225,13 @@ struct _Glyphs {
 }
 
 _Glyphs _glyphs(term.BoxStyle st) {
-    switch (st) {
+    switch! (st) {
+        case .Single:  return _Glyphs{"┌", "┐", "└", "┘", "─", "│", "├", "┤", "┬", "┴", "┼"};
         case .Double:  return _Glyphs{"╔", "╗", "╚", "╝", "═", "║", "╠", "╣", "╦", "╩", "╬"};
         case .Rounded: return _Glyphs{"╭", "╮", "╰", "╯", "─", "│", "├", "┤", "┬", "┴", "┼"};
         case .Heavy:   return _Glyphs{"┏", "┓", "┗", "┛", "━", "┃", "┣", "┫", "┳", "┻", "╋"};
         case .Ascii:   return _Glyphs{"+", "+", "+", "+", "-", "|", "+", "+", "+", "+", "+"};
-        default:       return _Glyphs{"┌", "┐", "└", "┘", "─", "│", "├", "┤", "┬", "┴", "┼"};
     }
-}
-
-string _rep(string ch, int n) {
-    string out = "";
-    for (int i = 0; i < n; i++) out += ch;
-    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +255,7 @@ string header_bar(Theme t, string left, string right = "", int w = 0) {
     string l = " " + left;
     string r = right != "" ? (right + " ") : "";
     int gap = imax(width - term.visible_width(l) - term.visible_width(r), 1);
-    return paint(l + _rep(" ", gap) + r, t.title_fg, t.title_bg, true);
+    return paint(l + strings.repeat(" ", gap) + r, t.title_fg, t.title_bg, true);
 }
 
 // Full-width bottom status bar (avoids bottom-right cell wrap on Windows Terminal).
@@ -270,21 +264,21 @@ string status_bar(Theme t, string left, string right = "", int w = 0) {
     string l = " " + left;
     string r = right != "" ? (right + " ") : "";
     int gap = imax(width - term.visible_width(l) - term.visible_width(r), 1);
-    return paint(l + _rep(" ", gap) + r, t.accent_fg, t.accent, false);
+    return paint(l + strings.repeat(" ", gap) + r, t.accent_fg, t.accent, false);
 }
 
 // Themed horizontal divider rule.
 string rule(Theme t, string title = "", int w = 0) {
     int width = w > 0 ? w : term.width();
     _Glyphs g = _glyphs(t.box_style);
-    if (title == "") return paint(_rep(g.h, width), t.border, t.panel_bg);
+    if (title == "") return paint(strings.repeat(g.h, width), t.border, t.panel_bg);
     string label = " " + title + " ";
     int lw = term.visible_width(label);
     int left_n = imax((width - lw) / 2, 2);
     int right_n = imax(width - lw - left_n, 2);
-    return paint(_rep(g.h, left_n), t.border, t.panel_bg) +
+    return paint(strings.repeat(g.h, left_n), t.border, t.panel_bg) +
            paint(label, t.highlight, t.panel_bg, true) +
-           paint(_rep(g.h, right_n), t.border, t.panel_bg);
+           paint(strings.repeat(g.h, right_n), t.border, t.panel_bg);
 }
 
 // Themed multiline box with filled panel background, styled title, and optional drop shadow.
@@ -295,20 +289,20 @@ string box(Theme t, string content, string title = "", int pad_x = 1, int min_wi
     for (string l : lines) inner_w = imax(inner_w, term.visible_width(l));
     if (title != "") inner_w = imax(inner_w, term.visible_width(title) + 2);
     int total_inner = inner_w + pad_x * 2;
-    string pad = _rep(" ", pad_x);
+    string pad = strings.repeat(" ", pad_x);
 
     // Top border with optional title pill
     string top = "";
     if (title == "") {
-        top = paint(g.tl + _rep(g.h, total_inner) + g.tr, t.border, t.panel_bg);
+        top = paint(g.tl + strings.repeat(g.h, total_inner) + g.tr, t.border, t.panel_bg);
     } else {
         string tstr = " " + title + " ";
         int tw = term.visible_width(tstr);
         int left_n = imax((total_inner - tw) / 2, 1);
         int right_n = imax(total_inner - tw - left_n, 1);
-        top = paint(g.tl + _rep(g.h, left_n), t.border, t.panel_bg) +
+        top = paint(g.tl + strings.repeat(g.h, left_n), t.border, t.panel_bg) +
               paint(tstr, t.title_fg, t.title_bg, true) +
-              paint(_rep(g.h, right_n) + g.tr, t.border, t.panel_bg);
+              paint(strings.repeat(g.h, right_n) + g.tr, t.border, t.panel_bg);
     }
 
     string sh_edge = t.shadow ? paint("  ", t.shadow_bg, t.shadow_bg) : "";
@@ -318,13 +312,13 @@ string box(Theme t, string content, string title = "", int pad_x = 1, int min_wi
         int pad_right = imax(inner_w - term.visible_width(l), 0);
         string body = paint(pad, t.fg, t.panel_bg) +
                       (l == "" ? "" : (term.strip_ansi(l) == l ? paint(l, t.fg, t.panel_bg) : l)) +
-                      paint(_rep(" ", pad_right) + pad, t.fg, t.panel_bg);
+                      paint(strings.repeat(" ", pad_right) + pad, t.fg, t.panel_bg);
         out.push(paint(g.v, t.border, t.panel_bg) + body + paint(g.v, t.border, t.panel_bg) + sh_edge);
     }
 
-    out.push(paint(g.bl + _rep(g.h, total_inner) + g.br, t.border, t.panel_bg) + sh_edge);
+    out.push(paint(g.bl + strings.repeat(g.h, total_inner) + g.br, t.border, t.panel_bg) + sh_edge);
     if (t.shadow) {
-        out.push(paint("  ", t.bg, t.bg) + paint(_rep(" ", total_inner + 2), t.shadow_bg, t.shadow_bg));
+        out.push(paint("  ", t.bg, t.bg) + paint(strings.repeat(" ", total_inner + 2), t.shadow_bg, t.shadow_bg));
     }
     return strings.join(out, "\n");
 }
@@ -334,8 +328,7 @@ string table(Theme t, string[] headers, string[][] rows) {
     _Glyphs g = _glyphs(t.box_style);
     int cols = headers.len;
     if (cols == 0) return "";
-    int[] widths = make(int[], cols);
-    for (int c = 0; c < cols; c++) widths[c] = term.visible_width(headers[c]);
+    int[] widths = [term.visible_width(h) for h in headers];
     for (string[] row : rows) {
         for (int c = 0; c < imin(cols, row.len); c++) {
             widths[c] = imax(widths[c], term.visible_width(row[c]));
@@ -346,7 +339,7 @@ string table(Theme t, string[] headers, string[][] rows) {
     string mid = g.ml;
     string bot = g.bl;
     for (int c = 0; c < cols; c++) {
-        string seg = _rep(g.h, widths[c] + 2);
+        string seg = strings.repeat(g.h, widths[c] + 2);
         top += seg + (c + 1 < cols ? g.tm : g.tr);
         mid += seg + (c + 1 < cols ? g.x : g.mr);
         bot += seg + (c + 1 < cols ? g.bm : g.br);
@@ -358,7 +351,7 @@ string table(Theme t, string[] headers, string[][] rows) {
     string hrow = paint(g.v, t.border, t.panel_bg);
     for (int c = 0; c < cols; c++) {
         int pr = imax(widths[c] - term.visible_width(headers[c]), 0);
-        hrow += paint(" " + headers[c] + _rep(" ", pr) + " ", t.title_fg, t.title_bg, true) +
+        hrow += paint(" " + headers[c] + strings.repeat(" ", pr) + " ", t.title_fg, t.title_bg, true) +
                 paint(g.v, t.border, t.panel_bg);
     }
     out.push(hrow);
@@ -371,7 +364,7 @@ string table(Theme t, string[] headers, string[][] rows) {
             string cell = c < row.len ? row[c] : "";
             int pr = imax(widths[c] - term.visible_width(cell), 0);
             string styled_cell = term.strip_ansi(cell) == cell ? paint(cell, t.fg, t.panel_bg) : cell;
-            line += paint(" ", t.fg, t.panel_bg) + styled_cell + paint(_rep(" ", pr + 1), t.fg, t.panel_bg) +
+            line += paint(" ", t.fg, t.panel_bg) + styled_cell + paint(strings.repeat(" ", pr + 1), t.fg, t.panel_bg) +
                     paint(g.v, t.border, t.panel_bg);
         }
         out.push(line);
@@ -387,8 +380,8 @@ string progress(Theme t, float fraction, int bar_width = 28, string label = "") 
     int empty = imax(bar_width - filled, 0);
     string pct = format("{:3d}%", int(round(f * 100.0)));
     string bar = paint("[", t.border, t.panel_bg) +
-                 paint(_rep(t.bar_fill_ch, filled), t.bar_fill, t.panel_bg, true) +
-                 paint(_rep(t.bar_empty_ch, empty), t.bar_empty, t.panel_bg) +
+                 paint(strings.repeat(t.bar_fill_ch, filled), t.bar_fill, t.panel_bg, true) +
+                 paint(strings.repeat(t.bar_empty_ch, empty), t.bar_empty, t.panel_bg) +
                  paint("] ", t.border, t.panel_bg) +
                  paint(pct, t.highlight, t.panel_bg, true);
     if (label != "") bar += paint(" " + label, t.fg, t.panel_bg);
@@ -405,9 +398,9 @@ string menu(Theme t, string title, string[] choices, int selected, int min_width
         string raw = prefix + choices[i];
         int pr = imax(max_w - term.visible_width(raw), 0);
         if (i == selected) {
-            lines.push(paint(raw + _rep(" ", pr), t.accent_fg, t.accent, true));
+            lines.push(paint(raw + strings.repeat(" ", pr), t.accent_fg, t.accent, true));
         } else {
-            lines.push(paint(raw + _rep(" ", pr), t.fg, t.panel_bg));
+            lines.push(paint(raw + strings.repeat(" ", pr), t.fg, t.panel_bg));
         }
     }
     return box(t, strings.join(lines, "\n"), title, 1, min_width);
