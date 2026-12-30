@@ -1,11 +1,23 @@
 // Types: `type_of`, fields, `clone`
 class Player { string name; int hp; }
+struct Tiny { u8 a, b; }
+struct Plain { float x, y, z; }
+struct Named { string name; int n; }
 int probe() {
     Player p = Player{"zoe", 5};
     Type t = type_of(p);
     if (t.name != "Player" || t.fields.len != 2) return 1;
     t.field("hp").set(p, 50);
     if (p.hp != 50 || clone(p) == p) return 2;
+    Tiny small = Tiny{1, 2};
+    Tiny other = Tiny(type_of(small).field("b").replaced(small, 9));
+    if (other != Tiny{1, 9} || small != Tiny{1, 2}) return 3;
+    Plain here = Plain{1, 2, 3};
+    if (Plain(type_of(here).field("y").replaced(here, 8.0)) != Plain{1, 8, 3} || here.y != 2.0) return 4;
+    Named one = Named{"a", 1};
+    if (Named(type_of(one).field("name").replaced(one, "b")) != Named{"b", 1} || one.name != "a") return 5;
+    Player q = Player(t.field("hp").replaced(p, 7));
+    if (q.hp != 7 || p.hp != 50) return 6;
     return 0;
 }
 

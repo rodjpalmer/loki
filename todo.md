@@ -11,7 +11,6 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): asking for permissions, and assets in `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| | [Forms](#forms): `std:forms` and `std:forms_ui` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -139,7 +138,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] `std:font`: `sans()` and `serif()` next to `rounded()` and `mono()`. See the [notes](#fonts).
 - [ ] `loki:ui`: a second font, so that code in Markdown and `ctx.terminal` can use `font.mono()` between normal text. Their rows are 3 pixels higher than the font, so the lines of boxes don't join yet.
-- [ ] `std:forms`: a form for a struct, in a terminal or a window. See the [notes](#forms).
+- [ ] More kinds of fields for `std:forms`. See the [notes](#forms).
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
@@ -226,15 +225,9 @@ Two more looks for `std:font`, from the same strokes. `rounded()` (the default, 
 
 ## Forms
 
-Forms that work in a terminal and in a window, with the themes of `loki:themes`.
+`std:forms` and `std:forms_ui` are done, for text, numbers, toggles and choices. Left, for when something needs them:
 
-#### `std:forms`
+- text with several lines, tables of rows, a Markdown note between fields, and forms with pages
+- fields inside of a field that is a struct itself
+- the question that `loki` asks when a [bundle](#programs-as-folders) wants more than its assets and state: a good first user
 
-- **Two modules.** `std:forms` has the fields, the checks and the terminal version (`std:tui`). `std:forms_ui` draws the same form with `loki:ui`. They can't be one: importing `loki:ui_sdl` makes a script need SDL3, also when it only wants the terminal.
-- **Which one runs.** A script that imports `std:forms_ui` gets the window, and others the terminal. `sdl_available()` says whether the script has SDL3, not whether a window is open.
-- **On `std:cells`.** A form in the terminal is drawn on a `cells.Grid`, which sends only what changed, so typing doesn't flicker.
-- **In a window** a form is drawn in each frame, `form.draw(ctx)`, and says when it is done, as `frame()` can't wait. `run()`, which waits, is for the terminal and for programs that have no window yet.
-- **First `forms.edit`:** `ServerConfig cfg = try forms.edit(ServerConfig{});` makes the fields from `type_of(T)` and the tags `@rename`, `@range` and `@skip`, checks them, and returns the struct. The builder, `forms.form("Title").text(...).toggle(...).run()`, makes the same list of fields.
-- **First fields:** text, `int` and `float` with a range, toggle, choice (enums), and an error next to each field. Later, when something needs them: several lines, tables, markdown, pages.
-- Without a terminal or a window to ask in, `edit` and `run` return an error.
-- A good first user is the question that `loki` asks when a [bundle](#programs-as-folders) wants more than its assets and state.

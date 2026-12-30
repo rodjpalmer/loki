@@ -1,0 +1,114 @@
+// std:forms_ui - the forms of std:forms in a window.
+//
+//     import "std:forms_ui";
+//
+//     Server s = try forms_ui.edit(server);            // a window that waits for the answer
+//
+// In a program that draws its own frames, between the widgets of loki:ui:
+//
+//     forms.Form form = forms.form_of(server);
+//     ...
+//     if (!form.done && forms_ui.draw(ctx, form) && form.accepted) server = forms.answers(form, server);
+
+import "loki:themes";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "std:font";
+import "std:forms";
+import "std:strings";
+
+// The fields and the buttons, where the next widget of `ctx` would go. True when the form is done:
+// then `form.accepted` says if it was with OK.
+bool draw(ui.Context ctx, forms.Form form) {
+    ctx.push_id("form:" + form.title);
+    float left = 60.0;
+    for (forms.Field f : form.fields) left = max(left, ctx.measure_text(f.label) + 16.0);
+    for (forms.Field f : form.fields) {
+        ctx.row([left, -1.0]);
+        ctx.label(f.label);
+        bool enter = field(ctx, f);
+        if (f.help != "") ctx.tooltip(f.help);
+        if (enter) form.accept();
+        if (f.problem == "") continue;
+        ctx.row([left, -1.0]);
+        ctx.label("");
+        ctx.colored_label(f.problem, ctx.theme.danger);
+    }
+    ctx.reset_row();
+    ctx.spacer(6.0);
+    ctx.row([0.0, 110.0, 110.0]);
+    ctx.label("");
+    if (ctx.button(form.ok + "##ok", ui.Variant.Primary)) form.accept();
+    if (ctx.button(form.cancel + "##cancel")) form.leave();
+    ctx.reset_row();
+    ctx.pop_id();
+    return form.done;
+}
+
+// True if Enter was pressed in it
+bool field(ui.Context ctx, forms.Field f) {
+    if (f.kind == .Toggle) { f.on = ctx.toggle("##" + f.name, f.on); return false; }
+    if (f.kind == .Choice) { f.chosen = ctx.dropdown(f.name, f.choices, f.chosen); return false; }
+    ctx.submitted = false;
+    string shown = f.secret ? strings.repeat("•", rune_count(f.text)) : f.text;
+    string now = ctx.textbox(f.name, shown);
+    bool enter = ctx.submitted;
+    if (now != shown) {
+        f.text = f.secret ? uncovered(f.text, now, ctx.carets.get(ctx._make_id("txt:" + f.name), rune_count(now))) : now;
+        if (f.problem != "") f.check();                 // gone as soon as it is right
+    }
+    return enter;
+}
+
+// What was typed into a row of dots: `before` as it was, the dots with new letters in between, and
+// where the caret is after them
+string uncovered(string before, string dots, int caret) {
+    rune[] old = runes(before);
+    rune[] now = runes(dots);
+    string added = "";
+    int n = 0;
+    for (rune r : now) if (r != '•') { added += char(r); n++; }
+    int start = imin(imax(caret - n, 0), old.len);
+    int rest = imin(imax(now.len - caret, 0), old.len - start);
+    return runes_to_string(old[0:start]) + added + runes_to_string(old[old.len - rest:old.len]);
+}
+
+// Waits until the form is left. True: with OK. It opens a window if there is none, and closes it again.
+bool! run(forms.Form form) {
+    form.done = false;
+    bool mine = window_width() == 0;
+    int high = form.lines() * 38 + 130;
+    if (mine) try window_open(form.title, 520, imin(high + 60, 900));
+    defer if (mine) window_close();
+    ui.Context ctx = ui.create(ui_sdl.renderer_2d(null, font.face(17)), ui_themes.painter_for(form.look), try ui_themes.by_name(form.look.id));
+    ui_sdl.HostSync sync = ui_sdl.HostSync{};
+    Event e = Event{};
+    float last = time();
+    while (!form.done) {
+        while (poll_event(e)) {
+            if (e.type == .Quit || (e.type == .KeyDown && e.key == .Escape)) form.leave();
+            ui_sdl.feed_event(ctx, e);
+        }
+        float now = time();
+        ui.Color back = ctx.theme.panel;
+        set_color(int(back.r), int(back.g), int(back.b), 255);
+        clear();
+        ctx.begin(window_width(), window_height(), now - last);
+        last = now;
+        ctx.begin_area(ui.rect(0, 0, window_width(), window_height()), 18.0);
+        if (!form.done) draw(ctx, form);
+        ctx.end_area();
+        ctx.end();
+        sync.sync(ctx);
+        present();
+        sleep(5);
+    }
+    return form.accepted;
+}
+
+T! edit<T>(T value, string title = "") {
+    forms.Form f = forms.form_of(value, title);
+    if (!try run(f)) return error(.Closed, "the form was left");
+    return forms.answers(f, value);
+}

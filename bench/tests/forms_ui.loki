@@ -1,0 +1,100 @@
+import "loki:ui";
+import "std:forms";
+import "std:forms_ui";
+
+// Draws nothing, and remembers where each text went
+class Nowhere {
+    map[string]ui.Rect texts;
+    void begin_frame(float w, float h) { texts = {}; }
+    void end_frame() {}
+    void push_clip(ui.Rect r) {}
+    void pop_clip() {}
+    void fill_rect(ui.Rect r, ui.Color c) {}
+    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
+    void fill_gradient_rect(ui.Rect r, ui.Color a, ui.Color b, bool h) {}
+    void fill_circle(float x, float y, float rad, ui.Color c) {}
+    void stroke_circle(float x, float y, float rad, ui.Color c, float th) {}
+    void fill_triangle(float a, float b, float c, float d, float e, float f, ui.Color k) {}
+    void draw_line(float a, float b, float c, float d, ui.Color k) {}
+    void draw_text(string s, float x, float y, ui.Color c) { texts[s] = ui.rect(x, y, measure_text(s), 14.0); }
+    float measure_text(string s) { return float(rune_count(s)) * 7.0; }
+    float line_height() { return 14.0; }
+    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+}
+
+struct Login { @needed string user; @secret string password; @range(1, 9) int level; bool stay; }
+
+class Window {
+    Nowhere seen;
+    ui.Context ctx;
+    forms.Form form;
+    bool frame() {
+        ctx.begin(400, 400, 0.016);
+        ctx.begin_area(ui.rect(0, 0, 400, 400));
+        bool done = forms_ui.draw(ctx, form);
+        ctx.end_area();
+        ctx.end();
+        return done;
+    }
+    bool click(string text, float right = 0.0) {
+        assert(seen.texts.has(text), text + " isn't there");
+        ui.Rect r = seen.texts[text];
+        ctx.feed_mouse_move(r.x + 2.0 + right, r.y + 5.0);
+        frame();
+        ctx.feed_mouse_button(1, true);
+        bool done = frame();
+        ctx.feed_mouse_button(1, false);
+        return frame() || done;
+    }
+}
+Window window(forms.Form f) {
+    Nowhere n = Nowhere{ .texts = {} };
+    Window w = Window{ .seen = n, .ctx = ui.create(n), .form = f };
+    w.frame();
+    return w;
+}
+
+test "a form in a window" {
+    Login before = Login{ .user = "ann", .password = "abc", .level = 5 };
+    Window w = window(forms.form_of(before));
+    assert(w.seen.texts.has("User") && w.seen.texts.has("•••") && !w.seen.texts.has("abc"));
+    w.click("ann", 60.0);
+    w.ctx.feed_text("a");
+    w.frame();
+    assert(w.form.text_of("user") == "anna", w.form.text_of("user"));
+    w.click("•••", 60.0);
+    w.ctx.feed_key(.Left);
+    w.ctx.feed_text("x");
+    w.frame();
+    w.ctx.feed_key(.Backspace);
+    w.ctx.feed_text("yz");
+    w.frame();
+    assert(w.form.text_of("password") == "abyzc", w.form.text_of("password"));
+    w.click("5", 60.0);
+    w.ctx.feed_text("0");
+    w.frame();
+    assert(!w.click("OK") && !w.form.done, "50 is too many");
+    w.frame();
+    assert(w.seen.texts.has("from 1 to 9"));
+    w.click("50", 60.0);
+    w.ctx.feed_key(.Backspace);
+    w.frame();
+    assert(w.form.field("level").problem == "");
+    assert(w.click("OK") && w.form.accepted);
+    Login after = forms.answers(w.form, before);
+    assert(after == Login{ .user = "anna", .password = "abyzc", .level = 5 });
+}
+
+test "leaving it" {
+    Window w = window(forms.form("").text("a", "A"));
+    assert(w.click("Cancel") && w.form.done && !w.form.accepted);
+}
+
+test "text under dots" {
+    assert(forms_ui.uncovered("abc", "•••d", 4) == "abcd");
+    assert(forms_ui.uncovered("abc", "••", 1) == "ac");
+    assert(forms_ui.uncovered("abc", "", 0) == "");
+    assert(forms_ui.uncovered("abc", "•x•", 2) == "axc");           // the b was selected
+}

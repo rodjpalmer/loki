@@ -1,0 +1,128 @@
+import "std:cells";
+import "std:forms";
+import "std:strings";
+
+enum Mode { Coop, FreeForAll, Versus }
+struct Server {
+    @needed string name;
+    @range(1, 65535) int port;
+    @label("Players") @range(2, 64) @help("Without the host") u8 max_players;
+    float speed;
+    bool open;
+    Mode mode;
+    @skip int id;
+    string[] tags;
+}
+struct Small { bool a; u8 b; }
+class Player { string name; int hp; }
+
+Server start() { return Server{ .name = "Home", .port = 7000, .max_players = 8, .speed = 1.5, .mode = .FreeForAll, .id = 42, .tags = ["x"] }; }
+void type(forms.Form f, string text) { for (rune r : text) f.press(r == ' ' ? "Space" : char(r)); }
+void press(forms.Form f, string[] keys) { f.update(0.03, keys); }
+
+test "fields of a struct" {
+    forms.Form f = forms.form_of(start());
+    assert(f.title == "Server" && f.fields.len == 6);
+    assert(f.fields[2].label == "Players" && f.fields[2].help == "Without the host");
+    assert(f.fields[1].label == "Port" && f.text_of("port") == "7000");
+    assert(strings.join(f.fields[5].choices, "|") == "Coop|Free for all|Versus" && f.chosen_of("mode") == 1);
+    Server same = forms.answers(f, start());
+    assert(same.name == "Home" && same.port == 7000 && same.max_players == 8 && same.speed == 1.5 && same.mode == .FreeForAll && same.id == 42);
+}
+
+test "filling it in" {
+    Server before = start();
+    forms.Form f = forms.form_of(before);
+    press(f, ["Home", "Delete", "D", "End", "Space", "ö"]);
+    assert(f.text_of("name") == "Dome ö");
+    press(f, ["Down", "Backspace", "Backspace", "Left", "1"]);      // 7000 -> 710
+    assert(f.text_of("port") == "710", f.text_of("port"));
+    press(f, ["Tab", "Tab", "Tab", "Space", "Enter", "Right"]);
+    assert(f.is_on("open") && f.chosen_of("mode") == 2);
+    press(f, ["c"]);                                                // the first one with a C
+    assert(f.chosen_of("mode") == 0);
+    press(f, ["Enter", "Enter"]);
+    assert(f.done && f.accepted);
+    Server after = forms.answers(f, before);
+    assert(after.name == "Dome ö" && after.open && after.mode == .Coop && after.id == 42 && after.tags.len == 1 && after.speed == 1.5);
+    assert(before.name == "Home" && before.mode == .FreeForAll && !before.open, "the first one stays as it was");
+}
+
+test "a number is changed where the caret is" {
+    forms.Form f = forms.form("").whole("n", "N", 7000);
+    press(f, ["Backspace", "Left", "1"]);
+    assert(f.text_of("n") == "7010", f.text_of("n"));
+}
+
+test "problems" {
+    forms.Form f = forms.form_of(start());
+    press(f, ["Backspace", "Backspace", "Backspace", "Backspace"]);
+    assert(f.fields[0].problem == "", "not yet, while it is typed");
+    press(f, ["Down"]);
+    assert(f.fields[0].problem == "this is needed");
+    type(f, "0");
+    press(f, ["Down"]);
+    assert(f.fields[1].problem == "from 1 to 65535");
+    type(f, "x");
+    press(f, ["Down"]);
+    assert(f.fields[2].problem == "a whole number, please");
+    f.accept();
+    assert(!f.done && f.at == 0, "to the first one that is wrong");
+    type(f, "A");
+    assert(f.fields[0].problem == "", "gone as soon as it is right");
+    f.press("Escape");
+    assert(f.done && !f.accepted);
+}
+
+test "without a struct, with a rule" {
+    forms.Form f = forms.form("Sign up").text("user", "User").needed().text("pass", "Password").secret().range(3, 8)
+        .toggle("news", "News", true).choice("color", "Colour", ["Red", "Green"], 1).number("pi", "Pi", 3.25);
+    f.field("user").rule = s => s == "root" ? "somebody has that name" : "";
+    type(f, "root");
+    press(f, ["Down"]);
+    assert(f.field("user").problem == "somebody has that name");
+    type(f, "ab");
+    press(f, ["Down"]);
+    assert(f.field("pass").problem == "at least 3 letters");
+    assert(f.is_on("news") && f.text_of("color") == "Green" && f.float_of("pi") == 3.25);
+    cells.Grid g = cells.grid(f.width(), 16);
+    f.draw(g);
+    string all = "";
+    for (int y = 0; y < g.h; y++) all += g.row(y) + "\n";
+    assert(strings.contains(all, "Sign up") && strings.contains(all, "••") && !strings.contains(all, "ab "), all);
+    assert(strings.contains(all, "at least 3 letters") && strings.contains(all, "[x] yes") && strings.contains(all, "Cancel"));
+}
+
+test "small structs, classes and limits of a type" {
+    forms.Form f = forms.form_of(Small{ .b = 5 });
+    press(f, ["Space", "Down", "5", "5"]);
+    assert(forms.answers(f, Small{ .b = 5 }).a);
+    f.check();
+    assert(f.fields[1].problem == "from 0 to 255");
+    Player p = Player{ .name = "a", .hp = 1 };
+    forms.Form g = forms.form_of(p);
+    press(g, ["b", "Down", "2"]);
+    Player q = forms.answers(g, p);
+    assert(q.name == "ab" && q.hp == 12 && p.name == "a" && p.hp == 1);
+}
+
+test "more fields than there is room for" {
+    forms.Form f = forms.form("Long");
+    for (int i = 0; i < 20; i++) f.whole("f" + string(i), "Field " + string(i), i);
+    cells.Grid g = cells.grid(50, 12);
+    for (int i = 0; i < 22; i++) {
+        g.clear();
+        f.draw(g);
+        bool seen = i >= 20;
+        for (int y = 0; y < g.h; y++) seen = seen || strings.contains(g.row(y), format("Field {} ", i));
+        assert(seen, format("{} can't be seen", i));
+        press(f, ["Down"]);
+    }
+    assert(f.at == 0);
+}
+
+test "names" {
+    assert(forms.words("max_players") == "Max players" && forms.words("maxPlayers") == "Max players");
+    assert(forms.words("hp") == "Hp" && forms.words("userID") == "User ID", forms.words("userID"));
+    assert(forms.cut("abcdef", 4) == "abc…" && forms.cut("abcd", 4) == "abcd");
+}

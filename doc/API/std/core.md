@@ -23,6 +23,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:cells`](#stdcells), [`std:cells_ui`](#stdcells_ui) | a grid of letters and coloured squares: games and tools that run in a terminal and in a window |
+| [`std:forms`](#stdforms), [`std:forms_ui`](#stdforms_ui) | asks for the fields of a struct and checks them, in a terminal or a window |
 | [`std:tui`](#stdtui) | themed boxes, tables, menus and bars for the terminal |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:timer`](#stdtimer) | countdowns for games |
@@ -665,6 +666,53 @@ import "std:cells_ui";
 | `void draw(float x, float y)` | in the window |
 | `ui.Rect widget(ui.Context ctx)` | between the other widgets of [`loki:ui`](../media/ui.md), with `ui_sdl.renderer_2d`. Gives the place it has |
 | `int cell_w`, `cell_h`, `Texture texture`, `void free()` | |
+
+## `std:forms`
+
+Asks for the fields of a struct, or for any list of values, in the terminal. How to use it: [HOWTO — forms](../../HOWTO/forms.md). Example: `examples/forms`.
+
+```c
+import "std:forms";
+```
+
+| Signature | Notes |
+|---|---|
+| `T! edit<T>(T value, string title = "")` | asks for the fields of a struct or class that are text, numbers, `bool` or an enum, and gives a changed copy. `.Closed` if it was left without OK, `.Invalid` without a terminal |
+| `Form form_of<T>(T value, string title = "")`, `T answers<T>(Form f, T value)` | the two halves of `edit`: a form for it, and the copy with its answers |
+| `Form form(string title)` | an empty one, to add fields to |
+
+| Tag of a field | Notes |
+|---|---|
+| `@label("Players")`, `@help("...")` | instead of the name of the field; shown while it is asked for |
+| `@range(2, 64)` | of a number, or how long a text is |
+| `@needed`, `@secret`, `@skip` | not empty; shown as dots; not asked for |
+
+| `Form` | Notes |
+|---|---|
+| `Form text(string name, string label, string value = "")`, `whole(...)`, `number(...)`, `toggle(...)` | adds a field for text, an `int`, a `float` or a `bool`, and gives the form, so that they can be written in a row |
+| `Form choice(string name, string label, string[] choices, int value = 0)` | one of several |
+| `Form needed()`, `range(float lo, float hi)`, `help(string text)`, `secret()`, `rule(Rule r)` | about the last field. A `Rule` is `string(string text)`: what is wrong, or `""` |
+| `string text_of(string name)`, `int_of`, `float_of`, `bool is_on(name)`, `int chosen_of(name)` | the answers |
+| `bool! run()` | shows it in the terminal and waits. `true`: left with OK |
+| `bool done`, `accepted` | it was left; with OK |
+| `bool check()`, `void accept()`, `void leave()` | looks at all fields; what OK does; what Cancel does |
+| `Field field(string name)` | with `label`, `help`, `rule`, `problem`, `text`, ... |
+| `themes.Palette look`, `string title`, `ok`, `cancel` | the colours, from [`loki:themes`](../media/themes.md), and what the frame and the buttons say |
+
+A `Form` is a `Game` of [`std:cells`](#stdcells): `update(dt, keys)` and `draw(grid)`.
+
+## `std:forms_ui`
+
+The forms of [`std:forms`](#stdforms) in a window, with the widgets of [`loki:ui`](../media/ui.md). A module by itself, as it needs SDL3.
+
+```c
+import "std:forms_ui";
+```
+
+| Signature | Notes |
+|---|---|
+| `bool draw(ui.Context ctx, forms.Form form)` | the fields and buttons, where the next widget would go. Call it in each frame. `true` when the form is done |
+| `T! edit<T>(T value, string title = "")`, `bool! run(forms.Form form)` | as in `std:forms`, for a program that doesn't draw frames of its own: opens a window if there is none, and waits |
 
 ## `std:tui`
 

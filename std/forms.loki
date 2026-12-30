@@ -1,0 +1,380 @@
+// std:forms - asks for the fields of a struct, or for any list of values: text, numbers, yes or
+// no, one of several. In the terminal here, and with the same calls in a window in std:forms_ui.
+//
+//     import "std:forms";
+//
+//     enum Mode { Coop, Versus }
+//     struct Server {
+//         string name;
+//         @range(1, 65535) int port;
+//         @label("Players") @range(2, 64) @help("Without the host") int players;
+//         bool open;
+//         Mode mode;
+//         @skip int id;                                   // not asked for, and stays as it is
+//     }
+//     void! main() {
+//         Server s = try forms.edit(Server{ .name = "Home", .port = 7000, .players = 8 });
+//         print(s);
+//     }
+//
+// `edit` gives a changed copy, or an error of the kind .Closed if it was left with Escape.
+//
+// A `Form` is also a game of std:cells, so a test can fill it in without a terminal:
+// `form.update(0, ["Tab", "7"])`.
+
+import "loki:term";
+import "loki:themes";
+import "std:cells";
+import "std:strings";
+
+enum Kind { Text, Int, Float, Toggle, Choice }
+
+// What is wrong with a text, to show next to it, or ""
+signature string Rule(string text);
+
+class Field {
+    string name;                    // to find it again
+    string label;
+    string help;                    // shown while it is asked for
+    Kind kind;
+    string text;                    // as it was typed: Text, Int, Float
+    bool secret;                    // shown as dots
+    bool on;                        // Toggle
+    string[] choices;
+    int chosen;
+    bool ranged;                    // the number, or how long the text is, is from lo to hi
+    float lo, hi;
+    Rule rule;                      // null, or one of your own
+    string problem;                 // "" if all is well
+
+    bool check() {
+        problem = found();
+        return problem == "";
+    }
+    string found() {
+        if (kind == .Int) {
+            int n = parse_int(strings.trim(text)) catch (e) { return "a whole number, please"; };
+            if (ranged && (float(n) < lo || float(n) > hi)) return format("from {} to {}", int(lo), int(hi));
+        } else if (kind == .Float) {
+            float x = parse_float(strings.trim(text)) catch (e) { return "a number, please"; };
+            if (ranged && (x < lo || x > hi)) return format("from {} to {}", lo, hi);
+        } else if (kind == .Text && ranged) {
+            int n = rune_count(text);
+            if (float(n) < lo) return n == 0 ? "this is needed" : format("at least {} letters", int(lo));
+            if (float(n) > hi) return format("at most {} letters", int(hi));
+        }
+        return rule != null ? rule(value()) : "";
+    }
+    // As text, whatever it is
+    string value() {
+        switch (kind) {
+            case .Toggle: return string(on);
+            case .Choice: return choices.len > 0 ? choices[chosen] : "";
+        }
+        return kind == .Text ? text : strings.trim(text);
+    }
+    bool typed() { return kind == .Text || kind == .Int || kind == .Float; }
+}
+
+class Form {
+    string title;
+    Field[] fields;
+    string ok, cancel;              // what the buttons say
+    themes.Palette look;
+    bool done, accepted;            // it was left; with OK
+
+    int at;                         // the field that has the keys; after the last one the two buttons
+    int caret;                      // before this letter
+    int top;                        // the first line that is shown, if there is no room for all
+
+    // --- what to ask ---
+
+    Form text(string name, string label, string value = "") { return add(Field{ .name = name, .label = label, .kind = Kind.Text, .text = value }); }
+    Form whole(string name, string label, int value = 0) { return add(Field{ .name = name, .label = label, .kind = Kind.Int, .text = string(value) }); }
+    Form number(string name, string label, float value = 0.0) { return add(Field{ .name = name, .label = label, .kind = Kind.Float, .text = string(value) }); }
+    Form toggle(string name, string label, bool value = false) { return add(Field{ .name = name, .label = label, .kind = Kind.Toggle, .on = value }); }
+    Form choice(string name, string label, string[] choices, int value = 0) {
+        return add(Field{ .name = name, .label = label, .kind = Kind.Choice, .choices = choices, .chosen = imin(imax(value, 0), imax(choices.len - 1, 0)) });
+    }
+    Form add(Field f) {
+        fields.push(f);
+        if (fields.len == 1) go(0);
+        return this;
+    }
+    // These are about the last one
+    Form range(float lo, float hi) { Field f = last(); f.ranged = true; f.lo = lo; f.hi = hi; return this; }
+    Form needed() { return range(1, 1000000); }
+    Form help(string text) { last().help = text; return this; }
+    Form secret() { last().secret = true; return this; }
+    Form rule(Rule r) { last().rule = r; return this; }
+    Field last() { assert(fields.len > 0, "a form needs a field first"); return fields[fields.len - 1]; }
+
+    // --- what the answers are ---
+
+    Field field(string name) {
+        for (Field f : fields) if (f.name == name) return f;
+        assert(false, "the form has no field '" + name + "'");
+        return null;
+    }
+    string text_of(string name) { return field(name).value(); }
+    int int_of(string name) { return parse_int(field(name).value()) catch 0; }
+    float float_of(string name) { return parse_float(field(name).value()) catch 0.0; }
+    bool is_on(string name) { return field(name).on; }
+    int chosen_of(string name) { return field(name).chosen; }
+
+    // Looks at all of it, and goes to the first one that is wrong
+    bool check() {
+        int wrong = -1;
+        for (int i, Field f : fields) if (!f.check() && wrong < 0) wrong = i;
+        if (wrong >= 0) go(wrong);
+        return wrong < 0;
+    }
+    void accept() { if (check()) { done = true; accepted = true; } }
+    void leave() { done = true; accepted = false; }
+
+    // In the terminal, until it is left. True: with OK
+    bool! run() {
+        done = false;
+        int wide = imin(imax(width(), 44), imax(term.width(), 1));
+        int high = imin(lines() + 6 + imin(fields.len, 2), imax(term.height(), 1));  // with room for a problem or two
+        try cells.play(this, wide, imax(high, 1));
+        return done && accepted;
+    }
+
+    // --- in a grid ---
+
+    void go(int to) {
+        at = to;
+        if (at < fields.len) caret = rune_count(fields[at].text);
+    }
+
+    bool update(float dt, string[] keys) {
+        for (string k : keys) {
+            if (done) break;
+            press(k);
+        }
+        return !done;
+    }
+    void press(string k) {
+        int all = fields.len + 2;
+        switch (k) {
+            case "Escape": leave(); return;
+            case "Up": left_field(); go((at + all - 1) % all); return;
+            case "Down", "Tab": left_field(); go((at + 1) % all); return;
+            case "Enter": {
+                if (at == fields.len + 1) { leave(); return; }
+                if (at == fields.len) { accept(); return; }
+                left_field();
+                go(at + 1);
+                return;
+            }
+        }
+        if (at >= fields.len) {
+            if (k == "Left") go(fields.len);
+            else if (k == "Right") go(fields.len + 1);
+            else if (k == "Space") { if (at == fields.len) accept(); else leave(); }
+            return;
+        }
+        Field f = fields[at];
+        if (f.kind == .Toggle) {
+            if (k == "Space" || k == "Left" || k == "Right") f.on = !f.on;
+        } else if (f.kind == .Choice) {
+            int n = imax(f.choices.len, 1);
+            if (k == "Space" || k == "Right") f.chosen = (f.chosen + 1) % n;
+            else if (k == "Left") f.chosen = (f.chosen + n - 1) % n;
+            else f.chosen = starting_with(f, k);
+        } else {
+            typing(f, k);
+            if (f.problem != "") f.check();         // gone as soon as it is right
+        }
+    }
+    // A mistake shows when you go on, not while you still type
+    void left_field() { if (at < fields.len) fields[at].check(); }
+
+    int starting_with(Field f, string k) {
+        if (rune_count(k) != 1) return f.chosen;
+        for (int i = 1; i <= f.choices.len; i++) {
+            int n = (f.chosen + i) % f.choices.len;
+            if (strings.starts_with(lower(f.choices[n]), lower(k))) return n;
+        }
+        return f.chosen;
+    }
+    void typing(Field f, string k) {
+        rune[] all = runes(f.text);
+        caret = imin(imax(caret, 0), all.len);
+        switch (k) {
+            case "Left": caret = imax(caret - 1, 0); return;
+            case "Right": caret = imin(caret + 1, all.len); return;
+            case "Home": caret = 0; return;
+            case "End": caret = all.len; return;
+            case "Backspace": if (caret > 0) { caret--; all.remove(caret); f.text = runes_to_string(all); } return;
+            case "Delete": if (caret < all.len) { all.remove(caret); f.text = runes_to_string(all); } return;
+            case "Space": k = " ";
+        }
+        if (rune_count(k) != 1) return;
+        f.text = runes_to_string(all[0:caret]) + k + runes_to_string(all[caret:all.len]);
+        caret++;
+    }
+
+    // --- the picture ---
+
+    int label_width() {
+        int most = 0;
+        for (Field f : fields) most = imax(most, rune_count(f.label));
+        return imin(most, 24);
+    }
+    int width() {
+        int most = imax(rune_count(title) + 8, label_width() + 34);
+        for (Field f : fields) most = imax(most, rune_count(f.help) + 6);
+        return imin(most, 76);
+    }
+    int lines() {
+        int n = fields.len;
+        for (Field f : fields) if (f.problem != "") n++;
+        return n;
+    }
+
+    void draw(cells.Grid g) {
+        themes.Palette p = look;
+        g.theme(p);
+        g.fill(0, 0, g.w, g.h, p.panel);
+        g.box(0, 0, g.w, g.h, p.border, p.panel, p.border_style);
+        if (title != "") g.center(0, " " + title + " ", p.title_fg, p.title_bg);
+
+        int x = 3;
+        int to = x + label_width() + 2;
+        int wide = g.w - to - 3;
+        int room = imax(g.h - 6, 1);                    // the frame, the buttons, the help and a line between
+        // The field that has the keys, and its problem, are always in view
+        int line = 0;
+        for (int i = 0; i < imin(at, fields.len); i++) line += fields[i].problem != "" ? 2 : 1;
+        int foot = at < fields.len && fields[at].problem != "" ? line + 1 : line;
+        if (at >= fields.len) foot = imax(line - 1, 0);
+        if (foot >= top + room) top = foot - room + 1;
+        top = imin(imin(top, line), imax(lines() - room, 0));
+
+        int y = 2 - top;
+        for (int i, Field f : fields) {
+            if (y >= 2 && y < 2 + room) field_at(g, f, i == at, x, to, y, wide);
+            y++;
+            if (f.problem == "") continue;
+            if (y >= 2 && y < 2 + room) g.text(to, y, cut(f.problem, wide), p.danger);
+            y++;
+        }
+        if (top > 0) g.put(g.w - 2, 2, '↑', p.muted);
+        if (lines() - top > room) g.put(g.w - 2, 1 + room, '↓', p.muted);
+
+        if (at < fields.len) g.text(x, g.h - 2, fields[at].help, p.muted);
+        int right = g.w - 3 - rune_count(cancel) - 4;
+        button(g, right, g.h - 3, cancel, at == fields.len + 1);
+        button(g, right - rune_count(ok) - 6, g.h - 3, ok, at == fields.len);
+    }
+    void button(cells.Grid g, int x, int y, string label, bool here) {
+        g.text(x, y, "  " + label + "  ", here ? look.accent_fg : look.fg, here ? look.accent : look.surface);
+    }
+    void field_at(cells.Grid g, Field f, bool here, int x, int to, int y, int wide) {
+        themes.Palette p = look;
+        g.text(x, y, cut(f.label, to - x - 1), here ? p.highlight : p.fg);
+        if (f.kind == .Toggle) {
+            string mark = f.on ? "[x] yes" : "[ ] no";
+            g.text(to, y, mark, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
+            return;
+        }
+        if (f.kind == .Choice) {
+            string now = cut(f.value(), imax(wide - 4, 1));
+            g.text(to, y, here ? "< " + now + " >" : now, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
+            return;
+        }
+        g.fill(to, y, wide, 1, here ? p.surface_hover : p.surface);
+        rune[] all = f.secret ? runes(strings.repeat("•", rune_count(f.text))) : runes(f.text);
+        int from = here ? imax(caret - wide + 1, 0) : 0;        // a long text moves along
+        for (int i = from; i < imin(all.len, from + wide); i++) g.put(to + i - from, y, all[i], p.fg);
+        if (here) g.put(to + caret - from, y, caret < all.len ? all[caret] : ' ', p.accent_fg, p.accent);
+    }
+}
+
+Form form(string title) {
+    return Form{ .title = title, .fields = [], .ok = "OK", .cancel = "Cancel", .look = themes.nord() };
+}
+
+// A form for the fields of a struct or class that are text, numbers, bool or an enum. The others stay as they are.
+// Tags: @label("Players"), @help("..."), @range(1, 64), @needed, @secret and @skip.
+Form form_of<T>(T value, string title = "") {
+    Form f = form(title != "" ? title : words(type_of(T).name));
+    for (TypeField t : type_of(T).fields) {
+        if (t.has_tag("skip")) continue;
+        string label = t.tag("label", words(t.name));
+        Any now = t.get(value);
+        switch (t.type.kind) {
+            case .String: f.text(t.name, label, string(now));
+            case .Int: f.add(Field{ .name = t.name, .label = label, .kind = Kind.Int, .text = string(now) });
+            case .Float: f.add(Field{ .name = t.name, .label = label, .kind = Kind.Float, .text = string(now) });
+            case .Bool: f.toggle(t.name, label, bool(now));
+            case .Enum: {
+                int at = 0;
+                for (int i, int v : t.type.values) if (v == int(now)) at = i;
+                f.choice(t.name, label, [words(m) for m in t.type.members], at);
+            }
+            default: continue;
+        }
+        if (t.has_tag("help")) f.help(t.tag("help"));
+        if (t.has_tag("needed")) f.needed();
+        if (t.has_tag("secret")) f.secret();
+        if (t.has_tag("range")) {
+            string[] ends = strings.split(t.tag("range"), ",");
+            if (ends.len == 2) f.range(parse_float(strings.trim(ends[0])) catch 0.0, parse_float(strings.trim(ends[1])) catch 0.0);
+        } else if (t.type.kind == .Int && t.type.size > 0 && t.type.size < 8) {
+            int bits = t.type.size * 8;
+            bool signed = t.type.name[0] == 'i';
+            f.range(signed ? -pow(2.0, bits - 1.0) : 0.0, pow(2.0, signed ? bits - 1.0 : float(bits)) - 1.0);
+        }
+    }
+    return f;
+}
+
+// `value` with the answers of the form: a changed copy
+T answers<T>(Form form, T value) {
+    Any out = value;
+    for (Field f : form.fields) {
+        TypeField t = type_of(T).field(f.name);
+        if (t == null) continue;                        // one that was added to the form
+        switch (f.kind) {
+            case .Text: out = t.replaced(out, f.text);
+            case .Int: out = t.replaced(out, parse_int(f.value()) catch 0);
+            case .Float: out = t.replaced(out, parse_float(f.value()) catch 0.0);
+            case .Toggle: out = t.replaced(out, f.on);
+            case .Choice: if (f.choices.len > 0) out = t.replaced(out, t.type.values[f.chosen]);
+        }
+    }
+    return T(out);
+}
+
+// Asks for them in the terminal
+T! edit<T>(T value, string title = "") {
+    Form f = form_of(value, title);
+    if (!try f.run()) return error(.Closed, "the form was left");
+    return answers(f, value);
+}
+
+// "maxPlayers", "max_players" -> "Max players"
+string words(string name) {
+    string out = "";
+    rune[] all = runes(name);
+    for (int i, rune r : all) {
+        if (r == '_' || r == '.') { out += out == "" ? "" : " "; continue; }
+        bool big = r >= 'A' && r <= 'Z';
+        bool small_before = i > 0 && all[i - 1] >= 'a' && all[i - 1] <= 'z';
+        bool big_before = i > 0 && all[i - 1] >= 'A' && all[i - 1] <= 'Z';
+        bool big_after = i + 1 < all.len && all[i + 1] >= 'A' && all[i + 1] <= 'Z';
+        if (big && small_before) out += " ";
+        if (out == "") out = upper(char(r));
+        else out += big && !big_before && !big_after ? lower(char(r)) : char(r);        // "ID" stays
+    }
+    return out;
+}
+
+// The first letters of it, with … if there are more
+string cut(string s, int n) {
+    if (rune_count(s) <= n) return s;
+    return runes_to_string(runes(s)[0:imax(n - 1, 0)]) + "…";
+}

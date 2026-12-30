@@ -327,7 +327,7 @@ void main() {
 | `Any[] items_of(Any v)` | a slice's elements, or a map's values |
 | `Any[] keys_of(Any map_value)` | in the same order |
 
-A `TypeField` has `name`, `type`, `tags` (`map[string]string`), `has_tag(key)`, `tag(key, fallback = "")`, `get(obj)` and `set(obj, value)`.
+A `TypeField` has `name`, `type`, `tags` (`map[string]string`), `has_tag(key)`, `tag(key, fallback = "")`, `get(obj)`, `set(obj, value)`, and `replaced(obj, value)`: a copy with this field changed, for structs too.
 
 ## Built-in Tests
 

@@ -99,6 +99,7 @@ examples/saving/  saves a game as JSON and as binary, and loads it back
 examples/types/   one save and load for every type, through type_of
 examples/cli/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
 examples/cells/   Snake and falling blocks on a grid of letters, the same in a terminal and in a window
+examples/forms/   a form for the fields of a struct, in the terminal and in a window
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
@@ -486,7 +487,7 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 |---|---|
 | `t.name`, `t.kind` | the name as written in code; a `TypeKind`: `Int Float Bool String Binary Rune Enum Slice Map Class Struct Interface Function Queue Type Array` |
 | `t.size`, `t.len` | the packed size in bytes, for types made of plain numbers; the `N` of a `T[N]` |
-| `t.fields`, `t.field(name)` | `TypeField`s of a class or struct in order (or the fields an interface requires), each with `name`, `type`, `tags`, `get(obj)` and `set(obj, value)` |
+| `t.fields`, `t.field(name)` | `TypeField`s of a class or struct in order (or the fields an interface requires), each with `name`, `type`, `tags`, `get(obj)`, `set(obj, value)`, and `replaced(obj, value)`, a copy with this field changed |
 | `t.methods` | method names |
 | `t.elem`, `t.key` | what a slice or map holds, and a map's key type; otherwise `null` |
 | `t.members`, `t.values` | an enum's names and their values |
@@ -496,7 +497,7 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 
 `items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/types/types.loki` uses all this to save and load any type.
 
-- **Use `set` on classes.** Structs are values, and setting a field of a small one is a runtime error.
+- **Use `set` on classes, and `replaced` on structs.** Structs are values, and setting a field of a small one is a runtime error.
 - **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
 - **To get a slice or map back out of an `Any`,** name its type first: `alias Ints = int[];`, then `Ints(x)`.
 - **Methods can be listed but not called by name.** To call one on an unknown object, cast it to an interface that has the method.
@@ -1355,7 +1356,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes, and [`std:cells`](doc/API/std/core.md#stdcells) runs games there |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes, [`std:cells`](doc/API/std/core.md#stdcells) runs games there, and [`std:forms`](doc/API/std/core.md#stdforms) asks for the fields of a struct |
 | [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

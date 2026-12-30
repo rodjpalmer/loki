@@ -1,0 +1,11 @@
+// The form of forms.loki in a window of its own
+import "std:forms_ui";
+import "server.loki";
+
+void! main() {
+    server.Server s = forms_ui.edit(server.usual(), "New server") catch (e) {
+        print("Nothing changed:", e.message);
+        return;
+    };
+    print(s);
+}

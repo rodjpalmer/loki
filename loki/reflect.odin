@@ -23,6 +23,7 @@ class TypeField {
     map[string]string tags;
     Any get(Any obj) { return __field_get(obj, name); }
     void set(Any obj, Any value) { __field_set(obj, name, value); }
+    Any replaced(Any obj, Any value) { return __field_replaced(obj, name, value); }     // a copy; also of a struct
     bool has_tag(string key) { return tags.has(key); }
     string tag(string key, string fallback = "") { return tags.get(key, fallback); }
 }
@@ -50,6 +51,7 @@ extern Any         __type_from_entries(Type t, Any[] keys, Any[] values);
 extern Any!        __type_from_bytes(Type t, binary data);
 extern Any         __field_get(Any obj, string name);
 extern void        __field_set(Any obj, string name, Any value);
+extern Any         __field_replaced(Any obj, string name, Any value);
 `
 
 // In the order of the script's TypeKind.
@@ -209,6 +211,55 @@ field_slot :: proc(vm: ^VM, obj, name: Value) -> (^Value, ^Type) {
 		return nil, nil
 	}
 	return &so.fields[i], so.type.fields[i].type
+}
+
+// Changes a field of obj, after a check that the value fits it. Gives obj, which
+// is another value for a struct that is packed into it.
+@(private)
+field_store :: proc(vm: ^VM, obj, name, value: Value) -> Value {
+	slot: ^Value
+	t, owner: ^Type
+	at := 0
+	#partial switch obj.kind {
+	case .Pod, .Packed:
+		owner = packed_type(obj, vm.prog) if obj.kind == .Packed else (^Pod_Obj)(obj.obj).type
+		i := field_index(owner, str_view(name)) if owner != nil else -1
+		if i < 0 {
+			vm_raise(vm, "'%s' has no field '%s'", owner.name if owner != nil else "?", str_view(name))
+			return obj
+		}
+		t = owner.fields[i].type
+		at = owner.fields[i].byte_off
+	case:
+		slot, t = field_slot(vm, obj, name)
+		if slot == nil do return obj
+	}
+	v, ok := value_for_type(value, t)
+	if !ok {
+		have := "null"
+		if ht := type_of_value(vm.prog, value); ht != nil do have = type_name(ht)
+		vm_raise(vm, "field '%s' is a '%s', not a '%s'", str_view(name), type_name(t), have)
+		return obj
+	}
+	#partial switch obj.kind {
+	case .Pod:
+		pack_value(t, (^Pod_Obj)(obj.obj).data[at:at + t.byte_size], v)
+		release(v)
+	case .Packed:
+		out := obj
+		buf: [8]u8
+		mem.copy(&buf[0], &out.uv, owner.byte_size)
+		pack_value(t, buf[at:at + t.byte_size], v)
+		out.uv = 0
+		mem.copy(&out.uv, &buf[0], owner.byte_size)
+		release(v)
+		return out
+	case:
+		old := slot^
+		slot^ = v
+		release(old)
+	}
+	return obj
 }
 
 @(private)
@@ -494,43 +545,16 @@ register_reflect :: proc(vm: ^VM) {
 		return box_value(slot^, t)
 	})
 	vm_bind(vm, "__field_set", proc(vm: ^VM, a: []Value) -> Value {
-		if a[0].kind == .Pod {
-			po := (^Pod_Obj)(a[0].obj)
-			name := str_view(a[1])
-			i := field_index(po.type, name)
-			if i < 0 {
-				vm_raise(vm, "'%s' has no field '%s'", po.type.name, name)
-				return {}
-			}
-			f := po.type.fields[i]
-			v, ok := value_for_type(a[2], f.type)
-			if !ok {
-				have := "null"
-				if ht := type_of_value(vm.prog, a[2]); ht != nil do have = type_name(ht)
-				vm_raise(vm, "field '%s' is a '%s', not a '%s'", name, type_name(f.type), have)
-				return {}
-			}
-			pack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size], v)
-			release(v)
-			return {}
-		}
 		if a[0].kind == .Packed {
 			t := packed_type(a[0], vm.prog)
-			vm_raise(vm, "cannot mutate inline packed struct '%s' in place via TypeField.set()", t.name if t != nil else "?")
+			vm_raise(vm, "cannot mutate inline packed struct '%s' in place via TypeField.set(); replaced() gives a changed copy", t.name if t != nil else "?")
 			return {}
 		}
-		slot, t := field_slot(vm, a[0], a[1])
-		if slot == nil do return {}
-		v, ok := value_for_type(a[2], t)
-		if !ok {
-			have := "null"
-			if ht := type_of_value(vm.prog, a[2]); ht != nil do have = type_name(ht)
-			vm_raise(vm, "field '%s' is a '%s', not a '%s'", str_view(a[1]), type_name(t), have)
-			return {}
-		}
-		old := slot^
-		slot^ = v
-		release(old)
+		field_store(vm, a[0], a[1], a[2])
 		return {}
+	})
+	vm_bind(vm, "__field_replaced", proc(vm: ^VM, a: []Value) -> Value {
+		out := clone_value(a[0])
+		return field_store(vm, out, a[1], a[2])
 	})
 }

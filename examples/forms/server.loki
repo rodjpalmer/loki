@@ -1,0 +1,17 @@
+// What both programs ask for
+enum Mode { Coop, FreeForAll, CaptureTheFlag }
+
+struct Server {
+    @needed @help("What others see in their list") string name;
+    @range(1024, 65535) @help("1024 to 65535") int port;
+    @label("Players") @range(2, 64) int max_players;
+    @secret @range(0, 20) @help("Empty: everybody may come in") string password;
+    Mode mode;
+    @label("Speed") @range(0.5, 3) float game_speed;
+    bool friendly_fire;
+    @skip int id;                       // not asked for, and stays as it is
+}
+
+Server usual() {
+    return Server{ .name = "My server", .port = 7777, .max_players = 8, .mode = .FreeForAll, .game_speed = 1.0, .id = 42 };
+}
