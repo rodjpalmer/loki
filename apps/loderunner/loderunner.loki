@@ -498,7 +498,7 @@ void kill_player() {
 // ---------------------------------------------------------------------------
 
 void update_holes(float dt) {
-    int[] filled = make(int[], 0);
+    int[] filled = [];
     for (int cell, float left : holes) {
         holes[cell] = left - dt;
         if (left - dt <= 0) filled.push(cell);
@@ -869,9 +869,7 @@ texture.Recipe brick_recipe(int n) {
 }
 
 texture.Recipe backdrop_recipe(int n) {
-    texture.Recipe r = shiny.stone(2);
-    if (n == 1) r = shiny.panels(4, 4);
-    if (n == 2) r = shiny.wood(6);
+    texture.Recipe r = n == 1 ? shiny.panels(4, 4) : n == 2 ? shiny.wood(6) : shiny.stone(2);
     // far behind: dark, blue, and darker towards the bottom
     return r.plus(texture.Layer{ .colors = [0x26263E], .blend = .Multiply })
             .plus(texture.Layer{ .pattern = .Ramp, .down = 1, .colors = [0xFFFFFF, 0x606070], .blend = .Multiply });

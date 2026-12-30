@@ -14,7 +14,7 @@ enum Weather { Clear, Motes, Bubbles, Pollen, Fireflies, Snow, Dust, Embers, Rai
 struct Set {
     string  name;               // of the sub-category
     string  main;               // the category it is in
-    int     theme;              // terrain.THEME_*: the shape of the land
+    terrain.Theme theme;        // the shape of the land
     int     sky;                // 0 golden hour or the theme's own, 1 midday, 2 dusk, 3 night
     Weather weather;
     string  ground;             // the recipe of flat ground. Natural land takes it from shiny.biome
@@ -24,10 +24,10 @@ struct Set {
 }
 
 Set[] table() {
-    const int OLD = terrain.THEME_OLDSCHOOL;
-    const int NAT = terrain.THEME_NATURAL;
-    const int IND = terrain.THEME_INDUSTRIAL;
-    const int CYB = terrain.THEME_CYBERPUNK;
+    const terrain.Theme OLD = .Oldschool;
+    const terrain.Theme NAT = .Natural;
+    const terrain.Theme IND = .Industrial;
+    const terrain.Theme CYB = .Cyberpunk;
     return [
         Set{"demoscene",  "oldschool",  OLD, 0, .Motes,     "xor",           .Dry,    ""},
         Set{"pixel",      "oldschool",  OLD, 1, .Clear,     "pixel_grass",   .Dry,    ""},
@@ -66,8 +66,7 @@ Set[] table() {
 }
 
 int find(string name) {
-    Set[] t = table();
-    for (int i = 0; i < t.len; i++) if (t[i].name == name) return i;
+    for (int i, Set s : table()) if (s.name == name) return i;
     return -1;
 }
 
@@ -129,12 +128,12 @@ shiny.Named named(string name, int seed) {
 class Choice { shiny.Named[] of; }
 
 // The slots of a land with buildings, the ones that show most first
-int[] walls(int theme) {
-    if (theme == terrain.THEME_INDUSTRIAL) return [
+int[] walls(terrain.Theme theme) {
+    if (theme == .Industrial) return [
         terrain.IND_HALL, terrain.IND_ROOF, terrain.IND_SILO, terrain.IND_STACK,
         terrain.IND_PIPES, terrain.IND_CRUST, terrain.IND_GRATE, terrain.IND_HAZARD,
     ];
-    if (theme == terrain.THEME_CYBERPUNK) return [
+    if (theme == .Cyberpunk) return [
         terrain.CYB_WINDOWS, terrain.CYB_OFFICES, terrain.CYB_ARMOR, terrain.CYB_SOLAR,
         terrain.CYB_SCREEN, terrain.CYB_CARBON, terrain.CYB_CIRCUIT, terrain.CYB_HOLOGRAM, terrain.CYB_NEON,
     ];
@@ -187,7 +186,7 @@ test "every sub-category has a world" {
     for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) want.push(main + "/" + sub);
     Set[] t = table();
     assert(t.len == want.len, format("{} sets for {} sub-categories", t.len, want.len));
-    for (int i = 0; i < t.len; i++) assert(t[i].main + "/" + t[i].name == want[i], want[i]);
+    for (int i, Set s : t) assert(s.main + "/" + s.name == want[i], want[i]);
 }
 test "no texture is left out, and no part of a world without one" {
     for (Set s : table()) {
@@ -251,7 +250,7 @@ test "every plant is well made, and as big as what you crash into" {
     }
 }
 test "the city has room to fly" {
-    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_CYBERPUNK);
+    terrain.TerrainConfig cfg = terrain.default_config(.Cyberpunk);
     int[] seen = make(int[], 9);
     int open = 0;
     const int WIDE = 84;
@@ -263,7 +262,7 @@ test "the city has room to fly" {
         }
     }
     int all = WIDE * WIDE;
-    for (int i = 0; i < seen.len; i++) assert(seen[i] > all / 100, format("lots of kind {}: only {}", i, seen[i]));
+    for (int i, int n : seen) assert(n > all / 100, format("lots of kind {}: only {}", i, n));
     assert(open > all / 2, format("{} of {} open", open, all));
     assert(seen[int(terrain.Lot.Tower)] > all / 10 && seen[int(terrain.Lot.Tower)] < all / 3, format("{} towers", seen[int(terrain.Lot.Tower)]));
     assert(terrain.lot_at(0.0, 0.0, cfg) == .Avenue && terrain.lot_at(0.0, -60.0, cfg) == .Avenue, "the flight begins in an avenue");
@@ -272,7 +271,7 @@ test "the city has room to fly" {
         terrain.ChunkData c = terrain.build_chunk(0, gz, 0, 1, cfg);
         assert(c.props.len > 0 && c.lamps.len > 0);
         for (terrain.PropCol p : c.props) {
-            if (p.kind != terrain.PROP_PREFAB) assert(abs(p.x) > 10.0 || p.kind == terrain.PROP_SKYWAY, terrain.prop_name(p) + " in the avenue");
+            if (p.kind != .Prefab) assert(abs(p.x) > 10.0 || p.kind == .Skyway, terrain.prop_name(p) + " in the avenue");
             else for (int z = -32; z < 32; z++) assert(!terrain.hits_prefab(p, 0.0, 7.0, float(gz) * terrain.TILE + float(z), 3.0), terrain.prop_name(p) + " in the avenue");
         }
     }
@@ -284,7 +283,8 @@ test "stepping through the main categories" {
 }
 test "each prefab stands somewhere in its world, where the chunk has it" {
     map[string]int seen = {};
-    for (int theme = 0; theme < 4; theme++) {
+    for (int n : 0..terrain.THEMES) {
+        terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         const int WIDE = 36;
         int some = 0;
@@ -303,9 +303,9 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
             terrain.ChunkData far  = terrain.build_chunk(gx, 2, 1, 1, cfg);
             assert(far.props.len == 0);
             for (terrain.PropCol p : near.props) {
-                if (p.kind != terrain.PROP_PREFAB) continue;
+                if (p.kind != .Prefab) continue;
                 found += 1;
-                int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+                int cells = (theme == .Natural) ? 1 : ((theme == .Cyberpunk) ? 3 : 2);
                 bool there = false;
                 for (int j = 0; j < cells; j++) for (int i = 0; i < cells; i++) {
                     terrain.Place q = terrain.place_in(gx * cells + i, 2 * cells + j, cfg);
@@ -314,12 +314,13 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
                 assert(there, terrain.prop_name(p) + ": not where it should be");
             }
         }
-        assert(found > 0 || theme == terrain.THEME_NATURAL, terrain.theme_name(theme) + ": no prefab near the start");
+        assert(found > 0 || theme == .Natural, terrain.theme_name(theme) + ": no prefab near the start");
     }
     for (prefabs.Info i : prefabs.all) assert(seen[i.name] > 0, i.name + ": nowhere");
 }
 test "sky rings lead through openings" {
-    for (int theme = 0; theme < 4; theme++) {
+    for (int n : 0..terrain.THEMES) {
+        terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         int found = 0;
         for (int k = 0; k < 400; k++) {
@@ -330,7 +331,7 @@ test "sky rings lead through openings" {
             found += 1;
             assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
             // fly it, as noise_fly.loki does: along the yaw of the ring
-            int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
+            int cells = (theme == .Natural) ? 1 : ((theme == .Cyberpunk) ? 3 : 2);
             float cell = terrain.TILE / float(cells);
             terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);
             assert(p.name != "", "a ring at nothing");

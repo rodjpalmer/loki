@@ -219,15 +219,15 @@ class Game {
         }
         // The key is as far from both the start and the portal as it gets
         int at = 0;
-        for (int i = 0; i < from.len; i++) if (level.cells[i] == procgen.FLOOR && imin(from[i], to[i]) > imin(from[at], to[at])) at = i;
+        for (int i, int c : level.cells) if (c == procgen.FLOOR && imin(from[i], to[i]) > imin(from[at], to[at])) at = i;
         procgen.Spot k = procgen.Spot{at % level.w, at / level.w};
         put(.Key, k);
         // Its guard, and a new weapon halfway
         add(floor >= 4 ? Kind.Brute : Kind.Ghoul, k);
         if (floor < ARMS) {
             int best = -1;
-            for (int i = 0; i < from.len; i++)
-                if (level.cells[i] == procgen.FLOOR && from[i] > 4 && (best < 0 || iabs(from[i] - 11) < iabs(from[best] - 11))) best = i;
+            for (int i, int c : level.cells)
+                if (c == procgen.FLOOR && from[i] > 4 && (best < 0 || iabs(from[i] - 11) < iabs(from[best] - 11))) best = i;
             put(.Arms, procgen.Spot{best % level.w, best / level.w}, floor);
         }
         Kind[] who = LIVE[floor - 1];

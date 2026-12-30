@@ -79,6 +79,7 @@ apps/critter/
 |---|---|
 | 2D game with levels, title, pause | `apps/platformer/` (`play.loki` rules, `levels.loki` levels as text, `platformer.loki` window) |
 | 2D game in one file | `examples/sdl/sdl.loki`, `apps/loderunner/loderunner.loki` |
+| cards, dragging with the mouse, undo, a toolbar | `apps/solitaire/solitaire.loki` |
 | turns, maps from a seed, a saved game | `apps/roguelike/` (`rules.loki`), `examples/saving/`, `examples/procgen/` |
 | first-person 3D game | `apps/dungeon/`, `examples/shooter/` |
 | 3D racing or flying | `apps/speed/`, `examples/3d/playground.loki` |
@@ -113,7 +114,7 @@ rune   r = 'é';            // Unicode code point
 
 // Containers
 int[]          nums = [1, 2, 3];             // dynamic slice (make(int[], 10) for 10 zeros)
-f32[4]         quat = [0.0, 0.0, 0.0, 1.0];  // fixed-size value array (quat[:] gives f32[])
+f32[4]         quat = [0.0, 0.0, 0.0, 1.0];  // fixed-size value array. quat[:] gives f32[], but a COPY: a function that fills it changes nothing here
 map[string]int bag  = {"gold": 50};          // insertion-ordered hash map
 
 // Constants & inference

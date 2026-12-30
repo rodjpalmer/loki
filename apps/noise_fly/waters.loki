@@ -25,7 +25,7 @@ g3d.Water kind(string name) {
 }
 
 // Is it this module that draws what fills the valleys?
-bool here() { return look.fancy && look.worn.theme == terrain.THEME_NATURAL && look.worn.liquid == .Water; }
+bool here() { return look.fancy && look.worn.theme == .Natural && look.worn.liquid == .Water; }
 
 // `name`: the land of sets.loki, or "" for the world's own. `far`: where the fog hides it all.
 void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, float far) {
@@ -72,8 +72,8 @@ void on_land() {
 }
 
 test "lakes and seas where the land has water, and nowhere else" {
-    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_NATURAL);
-    look.worn = look.own(terrain.THEME_NATURAL);
+    terrain.TerrainConfig cfg = terrain.default_config(.Natural);
+    look.worn = look.own(.Natural);
     update("", cfg, 0.0, 30.0, 0.0, 200.0);
     assert(surface != null && !surface.growing());
     float x = 0.0;      // a place with deep water
@@ -85,7 +85,7 @@ test "lakes and seas where the land has water, and nowhere else" {
         if (abs(y - cfg.water_level) > 0.02) moves = true;
     }
     assert(moves, "it has waves");
-    look.worn = look.own(terrain.THEME_INDUSTRIAL);
-    update("", terrain.default_config(terrain.THEME_INDUSTRIAL), 0.0, 30.0, 0.0, 200.0);
+    look.worn = look.own(.Industrial);
+    update("", terrain.default_config(.Industrial), 0.0, 30.0, 0.0, 200.0);
     assert(surface == null, "lava is not water");
 }

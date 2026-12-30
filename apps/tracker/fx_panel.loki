@@ -23,7 +23,7 @@ class FxSlot {
     float p3;
 }
 
-FxMeta[] FX_META = make(FxMeta[], 0);
+FxMeta[] FX_META = [];
 bool fx_meta_ready = false;
 
 void add_fxm(string name, string short_name,
@@ -224,20 +224,17 @@ FxSlot make_default_slot(int kind) {
     };
 }
 
-float slot_param(FxSlot sl, int pi) {
-    if (pi == 0) return sl.p0;
-    if (pi == 1) return sl.p1;
-    if (pi == 2) return sl.p2;
-    return sl.p3;
-}
+float slot_param(FxSlot sl, int pi) { return [sl.p0, sl.p1, sl.p2, sl.p3][pi]; }
 
 void slot_set_param(FxSlot sl, int pi, float v) {
     FxMeta m = FX_META[sl.kind];
     float cv = clamp(v, m.p_min[pi], m.p_max[pi]);
-    if (pi == 0) sl.p0 = cv;
-    else if (pi == 1) sl.p1 = cv;
-    else if (pi == 2) sl.p2 = cv;
-    else sl.p3 = cv;
+    switch (pi) {
+        case 0: sl.p0 = cv;
+        case 1: sl.p1 = cv;
+        case 2: sl.p2 = cv;
+        case 3: sl.p3 = cv;
+    }
 }
 
 string format_param(FxSlot sl, int pi) {
@@ -261,13 +258,7 @@ string format_param(FxSlot sl, int pi) {
     // 2 decimal places for small ranges, integer for large Hz ranges
     FxMeta m = FX_META[sl.kind];
     if (m.p_max[pi] >= 100.0) return string(int(round(v)));
-    int tenths = int(round(v * 100.0));
-    bool neg = tenths < 0;
-    if (neg) tenths = -tenths;
-    int whole = tenths / 100;
-    int frac = tenths % 100;
-    string fs = frac < 10 ? "0" + string(frac) : string(frac);
-    return (neg ? "-" : "") + string(whole) + "." + fs;
+    return format("{:.2f}", round(v * 100.0) / 100.0 + 0.0);      // + 0: no "-0.00"
 }
 
 int clamp_int(int x, int lo, int hi) {

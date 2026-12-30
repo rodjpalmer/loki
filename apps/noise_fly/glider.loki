@@ -21,6 +21,8 @@ class SkyRing {
     bool  passed;
 }
 
+enum Scrap { Wing, Hull, Canopy, Ember, Smoke }
+
 class Debris {
     float x, y, z;
     float vx, vy, vz;
@@ -28,7 +30,7 @@ class Debris {
     float vyaw, vpitch;
     float sx, sy, sz;
     float age, max_age;
-    int   kind; // 0=red wing shard, 1=white hull, 2=canopy, 3=ember/spark, 4=smoke puff
+    Scrap kind;
 }
 
 // Glider meshes & materials
@@ -140,26 +142,23 @@ void clear_trail() {
 }
 
 float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
-    if (cfg.theme == terrain.THEME_CYBERPUNK) {
-        // low over streets, parks and plazas, else over the roofs
-        return terrain.open_lot(terrain.lot_at(rx, rz, cfg)) ? ring_rng.next_range(9.0, 24.0) : ring_rng.next_range(34.0, 44.0);
+    switch! (cfg.theme) {
+        case .Cyberpunk:        // low over streets, parks and plazas, else over the roofs
+            return terrain.open_lot(terrain.lot_at(rx, rz, cfg)) ? ring_rng.next_range(9.0, 24.0) : ring_rng.next_range(34.0, 44.0);
+        case .Oldschool:
+            return ring_rng.next_range(12.0, 30.0);
+        case .Industrial:
+            return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(12.0, 24.0);
+        case .Natural:
+            return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(8.5, 18.0);
     }
-    if (cfg.theme == terrain.THEME_OLDSCHOOL) {
-        return ring_rng.next_range(12.0, 30.0);
-    }
-    if (cfg.theme == terrain.THEME_INDUSTRIAL) {
-        float gh = max(terrain.terrain_height(rx, rz, cfg), cfg.water_level);
-        return gh + ring_rng.next_range(12.0, 24.0);
-    }
-    float gh = max(terrain.terrain_height(rx, rz, cfg), cfg.water_level);
-    return gh + ring_rng.next_range(8.5, 18.0);
 }
 
 // The next ring, `dist` from x, z and about in the direction of `yaw`. In the city it
 // looks for a way between the towers.
 SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.TerrainConfig cfg) {
     float best = yaw + ring_rng.next_range(-bend, bend);
-    if (cfg.theme == terrain.THEME_CYBERPUNK) {
+    if (cfg.theme == .Cyberpunk) {
         int most = -1;
         for (int i = 0; i < 9; i++) {
             float way = yaw + ring_rng.next_range(-0.7, 0.7);
@@ -173,7 +172,7 @@ SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.
     }
     float nx = x + sin(best) * dist;
     float nz = z - cos(best) * dist;
-    if (cfg.theme == terrain.THEME_CYBERPUNK && terrain.open_lot(terrain.lot_at(nx, nz, cfg))) {
+    if (cfg.theme == .Cyberpunk && terrain.open_lot(terrain.lot_at(nx, nz, cfg))) {
         nx = round(nx / terrain.LOT) * terrain.LOT;     // the middle of it, clear of the walls beside
         nz = round(nz / terrain.LOT) * terrain.LOT;
     }
@@ -343,8 +342,7 @@ void draw_glider(float gx, float gy, float gz, float yaw, float pitch, float ban
 
 void draw_rings(float clock) {
     if (!rings_enabled) return;
-    for (int i = 0; i < rings.len; i++) {
-        SkyRing r = rings[i];
+    for (int i, SkyRing r : rings) {
         float pulse = (i == 0) ? (1.0 + sin(clock * 4.5) * 0.05) : 1.0;
         g3d.Transform t = g3d.Transform{
             .x = r.x, .y = r.y, .z = r.z,
@@ -376,9 +374,9 @@ void trigger_explosion(float x, float y, float z, float vx, float vy, float vz) 
     for (int i = 0; i < 22; i++) {
         float ang = r.next_range(0.0, TAU);
         float spd = r.next_range(10.0, 32.0);
-        int kind = i % 3;
-        float sx = (kind == 0) ? r.next_range(1.1, 2.2) : r.next_range(0.45, 1.05);
-        float sy = (kind == 0) ? 0.16 : r.next_range(0.28, 0.55);
+        Scrap kind = [Scrap.Wing, Scrap.Hull, Scrap.Canopy][i % 3];
+        float sx = (kind == .Wing) ? r.next_range(1.1, 2.2) : r.next_range(0.45, 1.05);
+        float sy = (kind == .Wing) ? 0.16 : r.next_range(0.28, 0.55);
         float sz = r.next_range(0.55, 1.5);
         debris.push(Debris{
             .x = x + r.next_range(-0.8, 0.8),
@@ -410,7 +408,7 @@ void trigger_explosion(float x, float y, float z, float vx, float vy, float vz) 
             .vz = vz * 0.18 + sin(ang) * spd,
             .sx = sz, .sy = sz, .sz = sz,
             .age = 0.0, .max_age = r.next_range(1.0, 2.2),
-            .kind = 3,
+            .kind = .Ember,
         });
     }
 
@@ -428,7 +426,7 @@ void trigger_explosion(float x, float y, float z, float vx, float vy, float vz) 
             .vz = sin(ang) * spd,
             .sx = sz, .sy = sz, .sz = sz,
             .age = 0.0, .max_age = r.next_range(3.2, 5.5),
-            .kind = 4,
+            .kind = .Smoke,
         });
     }
 }
@@ -439,7 +437,7 @@ void update_explosion(float dt, terrain.TerrainConfig cfg) {
     for (Debris d : debris) {
         if (d.age >= d.max_age) continue;
         d.age += dt;
-        if (d.kind == 4) {
+        if (d.kind == .Smoke) {
             // Smoke rises and expands gently
             d.x += d.vx * dt;
             d.y += d.vy * dt;
@@ -517,26 +515,27 @@ void draw_explosion() {
     for (Debris d : debris) {
         if (d.age >= d.max_age) continue;
         float rem = 1.0 - d.age / d.max_age;
-        if (d.kind == 3) {
-            fire_mat.r = 255;
-            fire_mat.g = int(lerp(80.0, 235.0, rem));
-            fire_mat.b = int(lerp(20.0, 120.0, rem));
-            fire_mat.a = int(clamp(rem * 255.0, 1.0, 255.0));
-            g3d.draw(shard_mesh, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx * (0.4 + 0.6 * rem)}, fire_mat);
-        } else if (d.kind == 4) {
-            smoke_mat.a = int(clamp(rem * 155.0, 1.0, 255.0));
-            g3d.draw(boom_sphere, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx}, smoke_mat);
-        } else {
-            g3d.Material m = (d.kind == 0) ? wing_mat : ((d.kind == 1) ? body_mat : canopy_mat);
-            g3d.draw(
-                shard_mesh,
-                g3d.Transform{
-                    .x = d.x, .y = d.y, .z = d.z,
-                    .yaw = d.yaw, .pitch = d.pitch, .roll = d.roll,
-                    .sx = d.sx, .sy = d.sy, .sz = d.sz,
-                },
-                m
-            );
+        switch! (d.kind) {
+            case .Ember:
+                fire_mat.r = 255;
+                fire_mat.g = int(lerp(80.0, 235.0, rem));
+                fire_mat.b = int(lerp(20.0, 120.0, rem));
+                fire_mat.a = int(clamp(rem * 255.0, 1.0, 255.0));
+                g3d.draw(shard_mesh, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx * (0.4 + 0.6 * rem)}, fire_mat);
+            case .Smoke:
+                smoke_mat.a = int(clamp(rem * 155.0, 1.0, 255.0));
+                g3d.draw(boom_sphere, g3d.Transform{.x = d.x, .y = d.y, .z = d.z, .scale = d.sx}, smoke_mat);
+            case .Wing, .Hull, .Canopy:
+                g3d.Material m = d.kind == .Wing ? wing_mat : d.kind == .Hull ? body_mat : canopy_mat;
+                g3d.draw(
+                    shard_mesh,
+                    g3d.Transform{
+                        .x = d.x, .y = d.y, .z = d.z,
+                        .yaw = d.yaw, .pitch = d.pitch, .roll = d.roll,
+                        .sx = d.sx, .sy = d.sy, .sz = d.sz,
+                    },
+                    m
+                );
         }
     }
 }

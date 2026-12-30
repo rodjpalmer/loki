@@ -81,17 +81,18 @@ class Game {
         for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w; x++) {
             vec2.Vec2 floor_at = vec2.of((x + 0.5) * SIZE, (y + 1) * SIZE);
             int c = t.cell(x, y);
-            if (c == 'o') all_coins++;
-            if (c == 'P') start = floor_at;
-            if (c == 'E') exit = floor_at;
-            if (c == 'w') enemies.push(enemy(.Walker, floor_at, 14, 12, 2));
-            if (c == 'f') enemies.push(enemy(.Flyer, floor_at, 12, 10, 1));
-            if (c == 't') enemies.push(enemy(.Turret, floor_at, 14, 14, 3));
-            if (c == 'm' || c == 'v') {
-                physics2d.Block b = physics2d.Block{.box = physics2d.box(x * SIZE, y * SIZE, SIZE * 2, 5), .one_way = true};
-                vec2.Vec2 at = vec2.of(b.box.x, b.box.y);
-                land.blocks.push(b);
-                lifts.push(Lift{.block = b, .home = at, .was = at, .way = c == 'm' ? vec2.of(5 * SIZE, 0) : vec2.of(0, -5 * SIZE)});
+            switch (c) {
+                case 'o': all_coins++;
+                case 'P': start = floor_at;
+                case 'E': exit = floor_at;
+                case 'w': enemies.push(enemy(.Walker, floor_at, 14, 12, 2));
+                case 'f': enemies.push(enemy(.Flyer, floor_at, 12, 10, 1));
+                case 't': enemies.push(enemy(.Turret, floor_at, 14, 14, 3));
+                case 'm', 'v':
+                    physics2d.Block b = physics2d.Block{.box = physics2d.box(x * SIZE, y * SIZE, SIZE * 2, 5), .one_way = true};
+                    vec2.Vec2 at = vec2.of(b.box.x, b.box.y);
+                    land.blocks.push(b);
+                    lifts.push(Lift{.block = b, .home = at, .was = at, .way = c == 'm' ? vec2.of(5 * SIZE, 0) : vec2.of(0, -5 * SIZE)});
             }
             if (str_find("PEwftmv", string(rune(c))) >= 0) t.set(x, y, 0, .Empty);
         }

@@ -219,16 +219,12 @@ Interactive, zoomable, procedural vector graphics built around a retained 2D sce
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). It is done but for two small things, and the examples have had the same pass; `apps` is next. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). It is done but for two small things, and the examples and apps have had the same pass. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
 #### When the file is open anyway
 
 - [ ] `std/3d/foliage.loki` `Spec` and `std/3d/groundcover.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
 - [ ] `std/sprites.loki`: `struct Hsv { float h, s, v; }` in place of the `float[]` of `to_hsv`.
-
-#### The same for `apps`
-
-- [ ] Go through `apps/` as was done for `examples/`: ladders of `if (ev.key == ...)` to `switch`, runs of `x.a = ...; x.b = ...` to `with`, index loops to `for (int i, T x : xs)`, lists side by side to one table of structs, `switch!` over enums. Look at each before and after.
 
 #### Already clean (do not churn) & design constraints
 

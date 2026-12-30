@@ -29,13 +29,16 @@ string song_name() { return sys.args().len > 0 ? song : "the song"; }
 
 Event ev = {};
 
+enum Sub  { Note, Inst, Vol, Cmd }                // columns of a cell
+enum Drag { None, Volume, Pan, Throttle, Param }  // what a slider changes
+
 int WIN_W = 1440;
 int WIN_H = 860;
 
 // Editor cursor & UI state
 int  cur_row       = 0;      // 0..1023 (64 bars * 16 rows)
 int  cur_trk       = 0;      // 0..7
-int  cur_sub       = 0;      // 0=Note, 1=Inst, 2=Vol, 3=Cmd
+Sub  cur_sub       = .Note;
 int  cur_oct       = 4;      // 1..7
 bool edit_mode     = true;
 bool follow_play   = true;
@@ -44,9 +47,11 @@ int  preset_cat    = 0;      // 0..11
 int  fx_target     = 0;      // 0..7 track, 8=Master
 int  fx_selected   = 0;      // selected slot in active FX chain
 int  digit_hi      = -1;     // first digit typed in Inst/Vol/CmdVal
-int  drag_kind     = 0;      // 0=none, 1=trk_vol, 2=trk_pan, 3=throttle, 4=fx_param
-int  drag_idx      = 0;
+Drag drag_kind     = .None;
+int  drag_idx      = 0;      // which FX parameter
 string status_msg  = "Ready! 64-bar patterns, 8 tracks, 66 presets & 20 FX live. Press Space to play.";
+
+const int[] LOOPS = [4, 8, 16, 32, 64];      // bars
 
 // Layout constants
 int GRID_X  = 12;
@@ -132,29 +137,21 @@ void tick() {
 // --- Mouse Interaction ------------------------------------------------------
 
 void handle_drag(float mx) {
-    if (drag_kind == 1) {
-        // Track volume slider in Presets tab (x: INSP_X+96 .. INSP_X+366)
-        float t = clamp((mx - float(INSP_X + 96)) / 270.0, 0.0, 1.0);
-        model.set_track_volume(cur_trk, t);
-    } else if (drag_kind == 2) {
-        // Track pan slider
-        float t = clamp((mx - float(INSP_X + 96)) / 270.0, 0.0, 1.0);
-        model.set_track_pan(cur_trk, t * 2.0 - 1.0);
-    } else if (drag_kind == 3) {
-        // Motor/Air throttle slider
-        float t = clamp((mx - float(INSP_X + 96)) / 270.0, 0.0, 1.0);
-        model.set_track_throttle(cur_trk, t);
-    } else if (drag_kind == 4) {
-        // Selected FX parameter slider (drag_idx = 0..3)
-        fx_panel.FxSlot[] list = model.fx_list(fx_target);
-        if (fx_selected >= 0 && fx_selected < list.len) {
+    // The sliders of a track in the Presets tab, x: INSP_X+96 .. INSP_X+366
+    float t = clamp((mx - float(INSP_X + 96)) / 270.0, 0.0, 1.0);
+    switch! (drag_kind) {
+        case .None: ;
+        case .Volume:   model.set_track_volume(cur_trk, t);
+        case .Pan:      model.set_track_pan(cur_trk, t * 2.0 - 1.0);
+        case .Throttle: model.set_track_throttle(cur_trk, t);
+        case .Param:
+            fx_panel.FxSlot[] list = model.fx_list(fx_target);
+            if (fx_selected < 0 || fx_selected >= list.len) return;
             fx_panel.FxSlot sl = list[fx_selected];
             fx_panel.FxMeta meta = fx_panel.FX_META[sl.kind];
-            float t = clamp((mx - float(INSP_X + 96)) / 252.0, 0.0, 1.0);
-            float val = meta.p_min[drag_idx] + t * (meta.p_max[drag_idx] - meta.p_min[drag_idx]);
-            fx_panel.slot_set_param(sl, drag_idx, val);
+            float part = clamp((mx - float(INSP_X + 96)) / 252.0, 0.0, 1.0);
+            fx_panel.slot_set_param(sl, drag_idx, lerp(meta.p_min[drag_idx], meta.p_max[drag_idx], part));
             model.update_slot_fx(fx_target, fx_selected);
-        }
     }
 }
 
@@ -183,11 +180,9 @@ void handle_mouse_down(float mx, float my, int button) {
         if (hit_rect(mx, my, 404, 8, 24, 28)) { model.cur_pat = fx_panel.clamp_int(model.cur_pat - 1, 0, model.NUM_PATTERNS - 1); return; }
         if (hit_rect(mx, my, 482, 8, 24, 28)) { model.cur_pat = fx_panel.clamp_int(model.cur_pat + 1, 0, model.NUM_PATTERNS - 1); return; }
         // Loop Bar Length buttons: 4, 8, 16, 32, 64
-        int[] bopts = [4, 8, 16, 32, 64];
-        for (int i = 0; i < bopts.len; i++) {
-            float bx = 562.0 + float(i) * 40.0;
-            if (hit_rect(mx, my, bx, 8, 36, 28)) {
-                model.loop_bars = bopts[i];
+        for (int i, int bars : LOOPS) {
+            if (hit_rect(mx, my, 562.0 + i * 40.0, 8, 36, 28)) {
+                model.loop_bars = bars;
                 if (model.play_row >= model.loop_bars * model.ROWS_PER_BAR) model.play_row = 0;
                 set_status("Loop length set to " + string(model.loop_bars) + " bars (" + string(model.loop_bars * 16) + " rows)");
                 return;
@@ -269,10 +264,7 @@ void handle_mouse_down(float mx, float my, int button) {
         float rel_x = mx - float(GRID_X + GUT_W + t * TRK_W);
         cur_row = fx_panel.clamp_int(top_row + vr, 0, model.MAX_ROWS - 1);
         select_track(t);
-        if (rel_x < 34) cur_sub = 0;
-        else if (rel_x < 58) cur_sub = 1;
-        else if (rel_x < 82) cur_sub = 2;
-        else cur_sub = 3;
+        cur_sub = rel_x < 34 ? .Note : rel_x < 58 ? .Inst : rel_x < 82 ? .Vol : .Cmd;
         return;
     }
 
@@ -291,8 +283,7 @@ void handle_mouse_down(float mx, float my, int button) {
                 return;
             }
             if (hit_rect(mx, my, float(INSP_X + 342), 130, 96, 24)) {
-                int idx = model.cell_idx(cur_row, cur_trk);
-                model.patterns[model.cur_pat].inst[idx] = model.tracks[cur_trk].preset_idx;
+                cells()[here()].inst = model.tracks[cur_trk].preset_idx;
                 set_status("Stamped preset " + model.pad2(model.tracks[cur_trk].preset_idx) + " into cell");
                 return;
             }
@@ -307,10 +298,8 @@ void handle_mouse_down(float mx, float my, int button) {
             }
             // Preset list (y: 230..530)
             int[] plist = presets.presets_in_category(preset_cat);
-            for (int i = 0; i < plist.len; i++) {
-                float py = float(230 + i * 28);
-                if (hit_rect(mx, my, float(INSP_X), py, float(INSP_W), 25)) {
-                    int pidx = plist[i];
+            for (int i, int pidx : plist) {
+                if (hit_rect(mx, my, INSP_X, 230 + i * 28, INSP_W, 25)) {
                     model.apply_track_preset(cur_trk, pidx);
                     audition_track(cur_trk, presets.PRESETS[pidx].default_note);
                     set_status("Track " + string(cur_trk + 1) + " -> " + presets.PRESETS[pidx].name);
@@ -318,9 +307,9 @@ void handle_mouse_down(float mx, float my, int button) {
                 }
             }
             // Track Volume / Pan / Throttle sliders (y: 632, 668, 704)
-            if (hit_rect(mx, my, float(INSP_X + 94), 630, 274, 24)) { drag_kind = 1; handle_drag(mx); return; }
-            if (hit_rect(mx, my, float(INSP_X + 94), 666, 274, 24)) { drag_kind = 2; handle_drag(mx); return; }
-            if (hit_rect(mx, my, float(INSP_X + 94), 702, 274, 24)) { drag_kind = 3; handle_drag(mx); return; }
+            if (hit_rect(mx, my, float(INSP_X + 94), 630, 274, 24)) { drag_kind = .Volume; handle_drag(mx); return; }
+            if (hit_rect(mx, my, float(INSP_X + 94), 666, 274, 24)) { drag_kind = .Pan; handle_drag(mx); return; }
+            if (hit_rect(mx, my, float(INSP_X + 94), 702, 274, 24)) { drag_kind = .Throttle; handle_drag(mx); return; }
             // Voice Vowels (Ah Eh Ee Oh Oo Mm, y: 742..768)
             for (int v = 0; v < 6; v++) {
                 float vx = float(INSP_X + 96 + v * 56);
@@ -386,7 +375,7 @@ void handle_mouse_down(float mx, float my, int button) {
                 for (int pi = 0; pi < 4; pi++) {
                     float py = float(590 + pi * 44);
                     if (hit_rect(mx, my, float(INSP_X + 94), py, 256, 26)) {
-                        drag_kind = 4;
+                        drag_kind = .Param;
                         drag_idx = pi;
                         handle_drag(mx);
                         return;
@@ -399,100 +388,97 @@ void handle_mouse_down(float mx, float my, int button) {
 
 // --- Keyboard Interaction ---------------------------------------------------
 
+model.Cell[] cells() { return model.patterns[model.cur_pat]; }
+int here() { return model.cell_idx(cur_row, cur_trk); }     // the cell of the cursor
+void next_row() { cur_row = (cur_row + 1) % model.MAX_ROWS; }
+
 void handle_key_down(Key k) {
     bool shift = key_down(.LShift) || key_down(.RShift);
 
-    if (k == .Space) {
-        if (model.playing) {
-            model.stop_play();
-        } else {
-            int start_r = shift ? 0 : (cur_row / model.ROWS_PER_BAR) * model.ROWS_PER_BAR;
-            model.start_play(start_r);
-        }
-        return;
+    // The digits of a number are typed one after the other, and moving away forgets the first
+    switch (k) {
+        case .Up, .Down, .Left, .Right, .PageUp, .PageDown, .Home, .End, .Delete, .Backspace: digit_hi = -1;
     }
-    if (k == .Tab) { edit_mode = !edit_mode; return; }
-    if (k == .F1)  { inspector_tab = 0; return; }
-    if (k == .F2)  { inspector_tab = 1; return; }
-    if (k == .F5)  { int b = cur_row / model.ROWS_PER_BAR; model.copy_bar(model.cur_pat, b); set_status("Copied Bar " + model.pad2(b + 1)); return; }
-    if (k == .F6)  { int b = cur_row / model.ROWS_PER_BAR; model.paste_bar(model.cur_pat, b); set_status("Pasted Bar " + model.pad2(b + 1)); return; }
-    if (k == .F7)  {
-        model.save_song(song) catch (err) { set_status("Save error: " + err.message); return; };
-        set_status("Saved " + song_name());
-        return;
-    }
-    if (k == .F8)  {
-        model.load_song(song) catch (err) { set_status("Load error: " + err.message); return; };
-        set_status("Loaded " + song_name());
-        return;
-    }
+    int bar = cur_row / model.ROWS_PER_BAR;
+    int bar_row = bar * model.ROWS_PER_BAR;
 
-    if (k == .LeftBracket)  { cur_oct = fx_panel.clamp_int(cur_oct - 1, 1, 7); return; }
-    if (k == .RightBracket) { cur_oct = fx_panel.clamp_int(cur_oct + 1, 1, 7); return; }
-    if (k == .Minus)        { model.set_bpm_live(model.bpm - 2.0); return; }
-    if (k == .Equals)       { model.set_bpm_live(model.bpm + 2.0); return; }
+    switch (k) {
+        case .Space:
+            if (model.playing) model.stop_play(); else model.start_play(shift ? 0 : bar_row);
+            return;
+        case .Tab: edit_mode = !edit_mode; return;
+        case .F1:  inspector_tab = 0; return;
+        case .F2:  inspector_tab = 1; return;
+        case .F5:  model.copy_bar(model.cur_pat, bar); set_status("Copied Bar " + model.pad2(bar + 1)); return;
+        case .F6:  model.paste_bar(model.cur_pat, bar); set_status("Pasted Bar " + model.pad2(bar + 1)); return;
+        case .F7:
+            model.save_song(song) catch (err) { set_status("Save error: " + err.message); return; };
+            set_status("Saved " + song_name());
+            return;
+        case .F8:
+            model.load_song(song) catch (err) { set_status("Load error: " + err.message); return; };
+            set_status("Loaded " + song_name());
+            return;
+        case .LeftBracket:  cur_oct = fx_panel.clamp_int(cur_oct - 1, 1, 7); return;
+        case .RightBracket: cur_oct = fx_panel.clamp_int(cur_oct + 1, 1, 7); return;
+        case .Minus:        model.set_bpm_live(model.bpm - 2.0); return;
+        case .Equals:       model.set_bpm_live(model.bpm + 2.0); return;
 
-    // Grid navigation
-    if (k == .Up)       { cur_row = (cur_row + model.MAX_ROWS - 1) % model.MAX_ROWS; digit_hi = -1; return; }
-    if (k == .Down)     { cur_row = (cur_row + 1) % model.MAX_ROWS; digit_hi = -1; return; }
-    if (k == .PageUp)   { cur_row = fx_panel.clamp_int(cur_row - model.ROWS_PER_BAR, 0, model.MAX_ROWS - 1); digit_hi = -1; return; }
-    if (k == .PageDown) { cur_row = fx_panel.clamp_int(cur_row + model.ROWS_PER_BAR, 0, model.MAX_ROWS - 1); digit_hi = -1; return; }
-    if (k == .Home)     { cur_row = shift ? 0 : (cur_row / model.ROWS_PER_BAR) * model.ROWS_PER_BAR; digit_hi = -1; return; }
-    if (k == .End)      { cur_row = (model.loop_bars - 1) * model.ROWS_PER_BAR; digit_hi = -1; return; }
-    if (k == .Left) {
-        digit_hi = -1;
-        if (cur_sub > 0) cur_sub -= 1;
-        else { select_track((cur_trk + model.NUM_TRACKS - 1) % model.NUM_TRACKS); cur_sub = 3; }
-        return;
-    }
-    if (k == .Right) {
-        digit_hi = -1;
-        if (cur_sub < 3) cur_sub += 1;
-        else { select_track((cur_trk + 1) % model.NUM_TRACKS); cur_sub = 0; }
-        return;
-    }
+        // Grid navigation
+        case .Up:       cur_row = (cur_row + model.MAX_ROWS - 1) % model.MAX_ROWS; return;
+        case .Down:     next_row(); return;
+        case .PageUp:   cur_row = fx_panel.clamp_int(cur_row - model.ROWS_PER_BAR, 0, model.MAX_ROWS - 1); return;
+        case .PageDown: cur_row = fx_panel.clamp_int(cur_row + model.ROWS_PER_BAR, 0, model.MAX_ROWS - 1); return;
+        case .Home:     cur_row = shift ? 0 : bar_row; return;
+        case .End:      cur_row = (model.loop_bars - 1) * model.ROWS_PER_BAR; return;
+        case .Left:
+            if (cur_sub != .Note) { cur_sub = Sub(int(cur_sub) - 1); return; }
+            select_track((cur_trk + model.NUM_TRACKS - 1) % model.NUM_TRACKS);
+            cur_sub = .Cmd;
+            return;
+        case .Right:
+            if (cur_sub != .Cmd) { cur_sub = Sub(int(cur_sub) + 1); return; }
+            select_track((cur_trk + 1) % model.NUM_TRACKS);
+            cur_sub = .Note;
+            return;
 
-    // Clear cell or sub-column
-    if (k == .Delete || k == .Backspace) {
-        int idx = model.cell_idx(cur_row, cur_trk);
-        if (cur_sub == 0) model.clear_cell(model.cur_pat, cur_row, cur_trk);
-        else if (cur_sub == 1) model.patterns[model.cur_pat].inst[idx] = -1;
-        else if (cur_sub == 2) model.patterns[model.cur_pat].vel[idx] = 0;
-        else { model.patterns[model.cur_pat].cmd[idx] = 0; model.patterns[model.cur_pat].val[idx] = 0; }
-        digit_hi = -1;
-        return;
-    }
-
-    // Note-off entry (`)
-    if (k == .Grave && edit_mode) {
-        int idx = model.cell_idx(cur_row, cur_trk);
-        model.patterns[model.cur_pat].note[idx] = -2;
-        cur_row = (cur_row + 1) % model.MAX_ROWS;
-        return;
+        // Clear cell or sub-column
+        case .Delete, .Backspace:
+            switch! (cur_sub) {
+                case .Note: cells()[here()] = model.empty();
+                case .Inst: cells()[here()].inst = -1;
+                case .Vol:  cells()[here()].vel = 0;
+                case .Cmd:  cells()[here()].cmd = .None; cells()[here()].val = 0;
+            }
+            return;
+        case .Grave:                                    // note-off
+            if (edit_mode) { cells()[here()].note = -2; next_row(); return; }
     }
 
     // Sub-column numeric entry for Inst (1), Vol (2), CmdVal (3)
-    if (edit_mode && cur_sub >= 1) {
-        int idx = model.cell_idx(cur_row, cur_trk);
-        if (cur_sub == 3) {
-            if (k == .A) { model.patterns[model.cur_pat].cmd[idx] = 1; digit_hi = -1; return; }
-            if (k == .S) { model.patterns[model.cur_pat].cmd[idx] = 2; digit_hi = -1; return; }
-            if (k == .T) { model.patterns[model.cur_pat].cmd[idx] = 3; digit_hi = -1; return; }
-            if (k == .V) { model.patterns[model.cur_pat].cmd[idx] = 4; digit_hi = -1; return; }
-            if (k == .P) { model.patterns[model.cur_pat].cmd[idx] = 5; digit_hi = -1; return; }
+    if (edit_mode && cur_sub != .Note) {
+        if (cur_sub == .Cmd) {
+            model.Cmd cmd = .None;
+            switch (k) {
+                case .A: cmd = .Arp;
+                case .S: cmd = .Slide;
+                case .T: cmd = .Throttle;
+                case .V: cmd = .Vowel;
+                case .P: cmd = .Pan;
+            }
+            if (cmd != .None) { cells()[here()].cmd = cmd; digit_hi = -1; return; }
         }
         int d = key_digit(k);
         if (d >= 0) {
-            if (digit_hi < 0) {
-                digit_hi = d;
-            } else {
-                int num = digit_hi * 10 + d;
-                digit_hi = -1;
-                if (cur_sub == 1) model.patterns[model.cur_pat].inst[idx] = fx_panel.clamp_int(num, 0, presets.preset_count() - 1);
-                else if (cur_sub == 2) model.patterns[model.cur_pat].vel[idx] = fx_panel.clamp_int(num, 1, 99);
-                else model.patterns[model.cur_pat].val[idx] = fx_panel.clamp_int(num, 0, 99);
-                cur_row = (cur_row + 1) % model.MAX_ROWS;
+            if (digit_hi < 0) { digit_hi = d; return; }
+            int num = digit_hi * 10 + d;
+            digit_hi = -1;
+            switch (cur_sub) {
+                case .Inst: cells()[here()].inst = fx_panel.clamp_int(num, 0, presets.preset_count() - 1);
+                case .Vol:  cells()[here()].vel = fx_panel.clamp_int(num, 1, 99);
+                case .Cmd:  cells()[here()].val = num;
             }
+            next_row();
             return;
         }
     }
@@ -502,13 +488,10 @@ void handle_key_down(Key k) {
     if (semi >= 0) {
         int midi = fx_panel.clamp_int((cur_oct + 1) * 12 + semi, 12, 108);
         audition_track(cur_trk, midi);
-        if (edit_mode && cur_sub == 0) {
-            int idx = model.cell_idx(cur_row, cur_trk);
-            model.patterns[model.cur_pat].note[idx] = midi;
-            if (model.patterns[model.cur_pat].vel[idx] == 0) {
-                model.patterns[model.cur_pat].vel[idx] = 85;
-            }
-            cur_row = (cur_row + 1) % model.MAX_ROWS;
+        if (edit_mode && cur_sub == .Note) {
+            cells()[here()].note = midi;
+            if (cells()[here()].vel == 0) cells()[here()].vel = 85;
+            next_row();
         }
     }
 }
@@ -553,9 +536,9 @@ bool frame(float dt) {
             case .MouseDown:
                 handle_mouse_down(ev.x, ev.y, ev.button);
             case .MouseMove:
-                if (drag_kind != 0) handle_drag(ev.x);
+                if (drag_kind != .None) handle_drag(ev.x);
             case .MouseUp:
-                drag_kind = 0;
+                drag_kind = .None;
             case .MouseWheel:
                 int delta = ev.y > 0 ? -4 : 4;
                 cur_row = fx_panel.clamp_int(cur_row + delta, 0, model.MAX_ROWS - 1);
@@ -585,10 +568,7 @@ bool frame(float dt) {
     draw_btn(482, 8, 24, 28, "+", false);
 
     letters.draw("BARS:", 518, 15, 0x9BA8C3);
-    int[] bopts = [4, 8, 16, 32, 64];
-    for (int i = 0; i < bopts.len; i++) {
-        draw_btn(562.0 + float(i) * 40.0, 8, 36, 28, string(bopts[i]), model.loop_bars == bopts[i]);
-    }
+    for (int i, int bars : LOOPS) draw_btn(562.0 + i * 40.0, 8, 36, 28, string(bars), model.loop_bars == bars);
 
     draw_btn(780,  8, 72, 28, "CPY BAR", false);
     draw_btn(858,  8, 76, 28, "PST BAR", model.has_clip);
@@ -667,7 +647,6 @@ bool frame(float dt) {
 
     // --- 4. Main 8-Track Pattern Grid ---
     int top_row = fx_panel.clamp_int(cur_row - VIS_ROWS / 2, 0, model.MAX_ROWS - VIS_ROWS);
-    model.PatternData pd = model.patterns[model.cur_pat];
     for (int vr = 0; vr < VIS_ROWS; vr++) {
         int r = top_row + vr;
         float ry = float(GRID_Y + vr * ROW_H);
@@ -695,18 +674,13 @@ bool frame(float dt) {
         // 8 track cells
         for (int t = 0; t < model.NUM_TRACKS; t++) {
             float cx = float(GRID_X + GUT_W + t * TRK_W);
-            int idx = model.cell_idx(r, t);
-            int n   = pd.note[idx];
-            int ins = pd.inst[idx];
-            int vel = pd.vel[idx];
-            int cmd = pd.cmd[idx];
-            int val = pd.val[idx];
+            model.Cell c = cells()[model.cell_idx(r, t)];
 
             // Cursor cell & sub-column highlight
             if (is_cur && t == cur_trk) {
                 set_color(edit_mode ? 95 : 55, edit_mode ? 62 : 90, edit_mode ? 130 : 125, 255);
-                float sub_x = cx + (cur_sub == 0 ? 2.0 : (cur_sub == 1 ? 34.0 : (cur_sub == 2 ? 58.0 : 82.0)));
-                float sub_w = cur_sub == 0 ? 30.0 : (cur_sub == 3 ? 29.0 : 22.0);
+                float sub_x = cx + [2.0, 34.0, 58.0, 82.0][int(cur_sub)];
+                float sub_w = [30.0, 22.0, 22.0, 29.0][int(cur_sub)];
                 fill_rect(sub_x, ry + 2, sub_w, float(ROW_H - 5));
             }
 
@@ -715,16 +689,16 @@ bool frame(float dt) {
             draw_line(cx, ry, cx, ry + float(ROW_H));
 
             // Note
-            letters.draw(model.note_name(n), cx + 4, ry + 5, n >= 0 ? 0xEBF5FF : n == -2 ? 0xFF7D78 : 0x424A60);
+            letters.draw(model.note_name(c.note), cx + 4, ry + 5, c.note >= 0 ? 0xEBF5FF : c.note == -2 ? 0xFF7D78 : 0x424A60);
 
             // Inst override
-            letters.draw(model.pad2(ins), cx + 36, ry + 5, ins >= 0 ? 0xFFCD6E : 0x3A4256);
+            letters.draw(model.pad2(c.inst), cx + 36, ry + 5, c.inst >= 0 ? 0xFFCD6E : 0x3A4256);
 
             // Velocity
-            letters.draw(vel > 0 ? model.pad2(vel) : "..", cx + 60, ry + 5, vel > 0 ? 0x78E1AA : 0x3A4256);
+            letters.draw(c.vel > 0 ? model.pad2(c.vel) : "..", cx + 60, ry + 5, c.vel > 0 ? 0x78E1AA : 0x3A4256);
 
             // Command
-            letters.draw(model.cmd_text(cmd, val), cx + 84, ry + 5, cmd > 0 ? 0xC391FF : 0x363C50);
+            letters.draw(model.cmd_text(c.cmd, c.val), cx + 84, ry + 5, c.cmd != .None ? 0xC391FF : 0x363C50);
         }
     }
 
@@ -751,8 +725,7 @@ bool frame(float dt) {
 
         // Presets in category
         int[] plist = presets.presets_in_category(preset_cat);
-        for (int i = 0; i < plist.len; i++) {
-            int idx = plist[i];
+        for (int i, int idx : plist) {
             float py = float(230 + i * 28);
             bool active = (idx == pidx);
             draw_btn(float(INSP_X), py, float(INSP_W), 25,

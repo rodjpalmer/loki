@@ -389,8 +389,8 @@ void try_pick() {
     if (!aim.hit) return;
     int id = aim.block_id;
     if (id == blocks.BEDROCK) return;
-    for (int i = 0; i < hotbar.len; i++) {
-        if (hotbar[i] == id) {
+    for (int i, int has : hotbar) {
+        if (has == id) {
             choose_block(i);
             show_toast("Selected: " + blocks.block_label(id), 1.0);
             return;
@@ -834,8 +834,8 @@ void draw_hud() {
     set_color(14, 18, 26, 185);
     fill_rounded_rect(bar_x, bar_y, bar_w, bar_h, 8.0);
 
-    for (int i = 0; i < hotbar.len; i++) {
-        float sx = bar_x + 8.0 + float(i) * (slot + gap);
+    for (int i, int id : hotbar) {
+        float sx = bar_x + 8.0 + i * (slot + gap);
         float sy = bar_y + 8.0;
         bool is_sel = (i == selected);
         if (is_sel) {
@@ -846,8 +846,7 @@ void draw_hud() {
         fill_rounded_rect(sx, sy, slot, slot, 4.0);
 
         // The block's tile
-        int tile = blocks.block_tile(hotbar[i], 2);
-        if (hotbar[i] == blocks.GRASS) tile = blocks.T_GRASS_SIDE;
+        int tile = id == blocks.GRASS ? blocks.T_GRASS_SIDE : blocks.block_tile(id, 2);
         float tx = float((tile % blocks.ATLAS_TILES) * blocks.tile_px);
         float ty = float((tile / blocks.ATLAS_TILES) * blocks.tile_px);
         float big = (slot - 14.0) * (is_sel ? picked.value : 1.0);

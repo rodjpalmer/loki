@@ -75,7 +75,7 @@ Info[] table() {
 Info[] all = table();
 
 int index_of(string name) {
-    for (int i = 0; i < all.len; i++) if (all[i].name == name) return i;
+    for (int i, Info one : all) if (one.name == name) return i;
     return -1;
 }
 

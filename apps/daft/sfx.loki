@@ -81,18 +81,16 @@ audio.Instrument crumbly(float decay, float cutoff, float thump, float volume) {
 
 // Beads knocking about: sand and leaves
 audio.Instrument grainy(audio.ParticleKind kind, float decay, float density, float brightness, float volume) {
-    audio.Instrument i = audio.particle_instrument(kind, decay, density, 0.45);
-    i.particle_brightness = brightness;
-    i.volume = volume; i.reverb = 0.12;
-    return i;
+    return audio.particle_instrument(kind, decay, density, 0.45) with {
+        particle_brightness = brightness, volume = volume, reverb = 0.12,
+    };
 }
 
 // Something solid that rings for a moment: stone, wood and glass
 audio.Instrument solid(audio.ModalBody body, float decay, float hardness, float damping, float volume) {
-    audio.Instrument i = audio.modal_instrument(body, decay, hardness, damping);
-    i.modal_strike_pos = 0.22;
-    i.volume = volume; i.reverb = 0.16;
-    return i;
+    return audio.modal_instrument(body, decay, hardness, damping) with {
+        modal_strike_pos = 0.22, volume = volume, reverb = 0.16,
+    };
 }
 
 audio.Instrument sound_of(Material m) {
@@ -109,16 +107,11 @@ audio.Instrument sound_of(Material m) {
         case .Wood:   return solid(.Bar, 0.12, 0.55, 0.6, 0.30);
         case .Leaves: return grainy(.Shaker, 0.16, 0.5, 0.45, 0.60);
         case .Glass: {
-            audio.Instrument i = solid(.Bell, 0.7, 0.95, 0.15, 0.26);
-            i.reverb = 0.4;
-            return i;
+            return solid(.Bell, 0.7, 0.95, 0.15, 0.26) with { reverb = 0.4 };
         }
         case .Snow:   return crumbly(0.11, 2600, 0.3, 0.24);
         case .Water: {
-            audio.Instrument i = crumbly(0.16, 900, 0, 0.34);
-            i.filter_mode = .BandPass;
-            i.filter_env = 1300;
-            return i;
+            return crumbly(0.16, 900, 0, 0.34) with { filter_mode = .BandPass, filter_env = 1300 };
         }
     }
     return crumbly(0.08, 1200, 0.5, 0.35);
@@ -134,27 +127,20 @@ void init() {
     for (Material m : materials()) audio.set_instrument(TR_MATERIAL + int(m), sound_of(m));
 
     // Gentle jump pop
-    audio.Instrument jump = audio.instrument(.Sine);
-    jump.attack = 0.005;
-    jump.decay = 0.09;
-    jump.sustain = 0.0;
-    jump.release = 0.06;
-    jump.volume = 0.20;
-    jump.reverb = 0.2;
-    audio.set_instrument(TR_JUMP, jump);
+    audio.set_instrument(TR_JUMP, audio.instrument(.Sine) with {
+        attack = 0.005, decay = 0.09, sustain = 0.0, release = 0.06, volume = 0.20, reverb = 0.2,
+    });
 
-    audio.Instrument splash = grainy(.Rainstick, 0.5, 0.9, 0.6, 0.5);
-    splash.reverb = 0.25;
-    audio.set_instrument(TR_SPLASH, splash);
+    audio.set_instrument(TR_SPLASH, grainy(.Rainstick, 0.5, 0.9, 0.6, 0.5) with { reverb = 0.25 });
 
     audio.set_instrument(TR_WIND, tunes.player(audio.air_wind(), 0.07, 0.2));
     audio.set_instrument(TR_STREAM, tunes.player(audio.air_stream(), 0.10, 0.1));
     audio.set_instrument(TR_DEEP, tunes.player(audio.air_stream(), 0.16, 0.3));
 
     // Crickets: a high note that is chopped up fast, and again slowly
-    audio.Instrument cricket = audio.instrument(.Triangle);
-    cricket.osc2 = audio.osc(.Triangle, 0.7, 0, 60);
-    cricket.attack = 1; cricket.sustain = 1; cricket.release = 1;
+    audio.Instrument cricket = audio.instrument(.Triangle) with {
+        osc2 = audio.osc(.Triangle, 0.7, 0, 60), attack = 1, sustain = 1, release = 1,
+    };
     audio.set_instrument(TR_NIGHT, tunes.player(cricket, 0.02, 0.3));
     audio.clear_fx(TR_NIGHT);
     audio.add_fx(TR_NIGHT, audio.fx_tremolo(17, 1.0));

@@ -124,7 +124,7 @@ class Chunk {
     int               gx, gz;
     int               lod;
     int               gen_id;
-    int               theme;        // the land it is a piece of
+    terrain.Theme     theme;        // the land it is a piece of
     int               pending_gx, pending_gz, pending_lod, pending_gen;
     bool              has_mesh;
     bool              pending;
@@ -225,7 +225,7 @@ float top_ahead(float ahead, float fwd_x, float fwd_z) {
             float wide = max(p.hx, p.hz) + 2.8;
             float along = dx * fwd_x + dz * fwd_z;
             if (along < -wide || along > ahead + wide) continue;
-            if (p.kind == terrain.PROP_PREFAB && leads_through(p)) continue;
+            if (p.kind == .Prefab && leads_through(p)) continue;
             if (abs(dz * fwd_x - dx * fwd_z) < wide) top = max(top, p.y + p.h);
         }
     }
@@ -243,32 +243,26 @@ string check_prop_collision(float x, float y, float z) {
             if (!c.has_mesh || c.gx != gx || c.gz != gz || c.props.len == 0) continue;
             for (terrain.PropCol p : c.props) {
                 if (y < p.y - 0.5 || y > p.y + p.h + 0.5) continue;
-                bool hit = false;
-                if (p.kind == terrain.PROP_PREFAB) {
+                if (p.kind == .Prefab) {
                     if (terrain.hits_prefab(p, x, y, z, 1.15)) return terrain.prop_name(p);
                     continue;
                 }
-                terrain.Solid solid = terrain.solid(p.kind);
-                if (solid == .Cone) {
-                    // Tapered cone / pyramid radius from base to tip
-                    float h_frac = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
-                    float r_eff  = p.hx * lerp(1.04, 0.22, h_frac);
-                    float hit_r  = r_eff + 1.15;
-                    float ddx    = x - p.x;
-                    float ddz    = z - p.z;
-                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
-                } else if (solid == .Pillar) {
-                    float hit_r = p.hx + 1.15;
-                    float ddx   = x - p.x;
-                    float ddz   = z - p.z;
-                    hit = (ddx * ddx + ddz * ddz <= hit_r * hit_r);
-                } else {
-                    // Box collider for skyscrapers, factories, cubes, monoliths, boulders, signs
-                    hit = (abs(x - p.x) <= p.hx + 1.15 && abs(z - p.z) <= p.hz + 1.15);
+                float ddx = x - p.x;
+                float ddz = z - p.z;
+                float far = ddx * ddx + ddz * ddz;
+                bool hit = false;
+                switch! (terrain.solid(p.kind)) {
+                    case .Cone:                                     // from its foot to its tip
+                        float up = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
+                        float r = p.hx * lerp(1.04, 0.22, up) + 1.15;
+                        hit = far <= r * r;
+                    case .Pillar:
+                        float r = p.hx + 1.15;
+                        hit = far <= r * r;
+                    case .Box:                                      // skyscrapers, factories, cubes, boulders, signs
+                        hit = abs(ddx) <= p.hx + 1.15 && abs(ddz) <= p.hz + 1.15;
                 }
-                if (hit) {
-                    return terrain.prop_label(p.kind);
-                }
+                if (hit) return terrain.prop_label(p.kind);
             }
         }
     }
@@ -331,17 +325,8 @@ void restart_flight() {
     glider.clear_trail();
     look.heal();
 
-    float safe_y = 24.0;
-    if (st.cfg.theme == terrain.THEME_CYBERPUNK) {
-        safe_y = 20.0;
-        find_avenue();
-    } else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) {
-        safe_y = 30.0;
-    } else {
-        float gh = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level);
-        safe_y = gh + 22.0;
-    }
-    py        = safe_y;
+    if (st.cfg.theme == .Cyberpunk) find_avenue();
+    py        = start_height(22.0);
     prev_py   = py;
     pitch     = 0.0;
     bank      = 0.0;
@@ -388,7 +373,7 @@ void init_clouds() {
 // Lifecycle: init, frame, shutdown
 // ---------------------------------------------------------------------------
 
-int pick_startup_theme() {
+terrain.Theme pick_startup_theme() {
     for (string a : sys.args()) {
         string al = lower(a);
         int set = sets.find(al);        // a sub-category of std:shiny: desert, armor, ...
@@ -396,12 +381,12 @@ int pick_startup_theme() {
             look.chosen = set;
             return sets.table()[set].theme;
         }
-        if (al == "oldschool" || al == "old" || al == "retro") return terrain.THEME_OLDSCHOOL;
-        if (al == "natural"   || al == "nature")               return terrain.THEME_NATURAL;
-        if (al == "industrial" || al == "factory")             return terrain.THEME_INDUSTRIAL;
-        if (al == "cyberpunk" || al == "cyber" || al == "city") return terrain.THEME_CYBERPUNK;
+        if (al == "oldschool" || al == "old" || al == "retro") return .Oldschool;
+        if (al == "natural"   || al == "nature")               return .Natural;
+        if (al == "industrial" || al == "factory")             return .Industrial;
+        if (al == "cyberpunk" || al == "cyber" || al == "city") return .Cyberpunk;
     }
-    return rand_int(0, 3);
+    return terrain.Theme(rand_int(0, 3));
 }
 
 // Puts on the textures of a sub-category (or -1: the world's own), with a land and
@@ -409,9 +394,9 @@ int pick_startup_theme() {
 void! wear(int set) {
     set_shown = clock;
     bool was_plain = st.cfg.plain;
-    int  old_theme = st.cfg.theme;
+    terrain.Theme old_theme = st.cfg.theme;
     look.chosen = set;
-    int theme = (set >= 0) ? sets.table()[set].theme : old_theme;
+    terrain.Theme theme = (set >= 0) ? sets.table()[set].theme : old_theme;
     if (theme == old_theme && was_plain == (set >= 0) && st.cfg.plant == plant_worn()) {
         // the same land: only paint it
         try look.dress(theme, st.cfg.seed);
@@ -424,12 +409,12 @@ void! wear(int set) {
 
 terrain.Plant plant_worn() { return (look.chosen >= 0) ? sets.plant_of(sets.table()[look.chosen].name) : .Pine; }
 
-string land_name() { return (look.chosen >= 0 && st.cfg.theme == terrain.THEME_NATURAL) ? sets.table()[look.chosen].name : ""; }
+string land_name() { return (look.chosen >= 0 && st.cfg.theme == .Natural) ? sets.table()[look.chosen].name : ""; }
 
 void name_world() {
     st.auto_cycle = false;
     string name = terrain.theme_name(st.cfg.theme);
-    int sky = (st.cfg.theme == terrain.THEME_CYBERPUNK) ? 3 : 0;
+    int sky = (st.cfg.theme == .Cyberpunk) ? 3 : 0;
     if (look.chosen >= 0) {
         sky = look.worn.sky;
         name = look.worn.main + " / " + look.worn.name;
@@ -441,14 +426,19 @@ void name_world() {
     print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
 }
 
-void! apply_world_theme(int theme, bool reset_pos) {
-    float wl = 3.5;
-    if (theme == terrain.THEME_INDUSTRIAL) wl = 4.2;
-    else if (theme == terrain.THEME_OLDSCHOOL || theme == terrain.THEME_CYBERPUNK) wl = -4.0;
+// Where a flight begins: `above` the land where that isn't flat
+float start_height(float above) {
+    switch! (st.cfg.theme) {
+        case .Cyberpunk:            return 20.0;
+        case .Oldschool:            return 30.0;
+        case .Natural, .Industrial: return max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + above;
+    }
+}
 
-    st.cfg = st.cfg with { theme = theme, water_level = wl, plain = look.chosen >= 0, plant = plant_worn() };
+void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
+    st.cfg = st.cfg with { theme = theme, water_level = terrain.water_level(theme), plain = look.chosen >= 0, plant = plant_worn() };
 
-    if (reset_pos && theme == terrain.THEME_CYBERPUNK) find_avenue();
+    if (reset_pos && theme == .Cyberpunk) find_avenue();
 
     // Paint this world's materials
     try look.dress(theme, st.cfg.seed);
@@ -476,11 +466,7 @@ void! apply_world_theme(int theme, bool reset_pos) {
     if (worker_io != null) request_missing_chunks(true);
 
     if (reset_pos) {
-        float safe_y = 24.0;
-        if (theme == terrain.THEME_CYBERPUNK)      safe_y = 20.0;
-        else if (theme == terrain.THEME_OLDSCHOOL) safe_y = 30.0;
-        else safe_y = max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + 20.0;
-        py = safe_y;
+        py = start_height(20.0);
         prev_py = py;
         pitch = 0.0;
         invuln_t = 1.5;
@@ -521,7 +507,7 @@ bool! init() {
     store = saves.store("Loki", "Noise Fly");
     kept = store.load("settings", Kept{.music = 8, .sound = 8, .effects = true, .rings = true});
 
-    int start_theme = pick_startup_theme();
+    terrain.Theme start_theme = pick_startup_theme();
     st = hud.TuningState{
         .want_set     = look.chosen,
         .cfg          = terrain.default_config(start_theme),
@@ -582,7 +568,7 @@ void enter() {
     st.autopilot = true;            // behind the menu it flies by itself
     menu = stages.menu(hud.middle);
     menu.add("fly", "Fly");
-    menu.choice("world", "World", [terrain.theme_name(0), terrain.theme_name(1), terrain.theme_name(2), terrain.theme_name(3)], st.cfg.theme);
+    menu.choice("world", "World", [terrain.theme_name(.Oldschool), terrain.theme_name(.Natural), terrain.theme_name(.Industrial), terrain.theme_name(.Cyberpunk)], int(st.cfg.theme));
     settings();
     menu.add("quit", "Quit");
 }
@@ -623,7 +609,7 @@ void choose(float dt) {
         case "back":  stage.close();
         case "quit":  leaving = true;
         case "world":
-            st.cfg = st.cfg with { theme = menu.value("world") };
+            st.cfg = st.cfg with { theme = terrain.Theme(menu.value("world")) };
             st.theme_changed = true;
         case "rings", "music", "sound", "effects":
             bool had = glider.rings_enabled;
@@ -712,7 +698,7 @@ void draw_covers() {
 }
 
 // Holograms: after everything that can be seen through them. In a set they are solid.
-bool is_glass(int slot) { return st.cfg.theme == terrain.THEME_CYBERPUNK && slot == terrain.CYB_HOLOGRAM && look.is_cover(slot); }
+bool is_glass(int slot) { return st.cfg.theme == .Cyberpunk && slot == terrain.CYB_HOLOGRAM && look.is_cover(slot); }
 
 void draw_glass() {
     for (Chunk c : chunks) {
@@ -725,8 +711,7 @@ void draw_glass() {
 void draw_liquid() {
     if (!terrain.has_water(st.cfg.theme)) return;
     if (waters.here() && !st.wireframe) { waters.draw(clock); return; }
-    g3d.Material m = look.liquid(clock);
-    m.wireframe = st.wireframe;
+    g3d.Material m = look.liquid(clock) with { wireframe = st.wireframe };
     float snap_x = floor(px / terrain.TILE) * terrain.TILE;
     float snap_z = floor(pz / terrain.TILE) * terrain.TILE;
     if (!look.fancy) {
@@ -832,7 +817,7 @@ bool frame(float dt) {
                 st.auto_cycle = !st.auto_cycle;
             case .G:
                 look.chosen = -1;
-                st.cfg = st.cfg with { theme = (st.cfg.theme + 1) % 4 };
+                st.cfg = st.cfg with { theme = terrain.Theme((int(st.cfg.theme) + 1) % terrain.THEMES) };
                 st.theme_changed = true;
         }
     }
@@ -946,10 +931,14 @@ bool frame(float dt) {
 
         if (st.autopilot) {
             float view_ahead = 34.0;
-            float desired_y = max(ground_here, ground_ahead) + 14.0 + sin(clock * 0.45) * 3.5;
-            if (st.cfg.theme == terrain.THEME_CYBERPUNK)      desired_y = 26.0 + sin(clock * 0.45) * 6.0;
-            else if (st.cfg.theme == terrain.THEME_OLDSCHOOL) desired_y = 36.0 + sin(clock * 0.45) * 3.5;
-            else if (st.cfg.theme == terrain.THEME_INDUSTRIAL) desired_y = max(ground_here, ground_ahead) + 22.0 + sin(clock * 0.45) * 3.5;
+            float sway = sin(clock * 0.45);
+            float desired_y = 0.0;
+            switch! (st.cfg.theme) {
+                case .Natural:    desired_y = max(ground_here, ground_ahead) + 14.0 + sway * 3.5;
+                case .Industrial: desired_y = max(ground_here, ground_ahead) + 22.0 + sway * 3.5;
+                case .Oldschool:  desired_y = 36.0 + sway * 3.5;
+                case .Cyberpunk:  desired_y = 26.0 + sway * 6.0;
+            }
             if (glider.rings_enabled && glider.rings.len > 0) {
                 desired_y = max(glider.rings[0].y, floor_y + 1.5);
                 float rx = glider.rings[0].x - px;

@@ -59,23 +59,28 @@ test "stops" { print(xs[xs.len]); }
 test "goes on after that" { assert(1 + 1 == 2); }
 END
 
-build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" bench/tests/loki_tp/semantics.loki &
-build semantics3 -o "$tmp/semantics3.exe" bench/tests/loki_tp/semantics.loki &
-build receivers -O1 -o "$tmp/receivers.exe" bench/tests/loki_tp/receivers.loki &
-build numbers -O1 -o "$tmp/numbers.exe" bench/tests/loki_tp/numbers.loki &
 mkdir "$tmp/tool"
 printf 'void main() { print("from a folder"); }\n' >"$tmp/tool/start.loki"
 printf 'main = "start.loki"\n' >"$tmp/tool/meta.toml"
-build folder -O1 -o "$tmp/folder.exe" "$tmp/tool" &
-build app -O1 -o "$tmp/app_built.exe" bench/tests/app &
-build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki" &
-build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
-build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
-odin check tools/loki-tp/rt -no-entry-point >"$tmp/rt.log" 2>&1 &
+# Never more than LOKI_JOBS builds at a time: each takes 1 to 2 GB of memory. These go one
+# after the other, beside those of the tests below.
+jobs=${LOKI_JOBS:-3}
+[ "$jobs" -ge 2 ] || jobs=2
+{
+    build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" bench/tests/loki_tp/semantics.loki
+    build semantics3 -o "$tmp/semantics3.exe" bench/tests/loki_tp/semantics.loki
+    build receivers -O1 -o "$tmp/receivers.exe" bench/tests/loki_tp/receivers.loki
+    build numbers -O1 -o "$tmp/numbers.exe" bench/tests/loki_tp/numbers.loki
+    build folder -O1 -o "$tmp/folder.exe" "$tmp/tool"
+    build app -O1 -o "$tmp/app_built.exe" bench/tests/app
+    build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki"
+    build game -O1 -o "$tmp/game.exe" "$tmp/game.loki"
+    build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki"
+    odin check tools/loki-tp/rt -no-entry-point >"$tmp/rt.log" 2>&1
+} &
 rt=$!
-# Not all at once: every build takes memory. LOKI_JOBS says how many
 export tp tmp
-printf '%s\n' bench/tests/*.loki | xargs -P "${LOKI_JOBS:-8}" -I{} sh -c '
+printf '%s\n' bench/tests/*.loki | xargs -P $((jobs - 1)) -I{} sh -c '
     n=$(basename "$1" .loki)
     "$tp" -O1 -test -o "$tmp/$n.exe" "$1" >"$tmp/$n.log" 2>&1 </dev/null || true' _ {}
 if wait $rt; then rt=ok; else rt=$(cat "$tmp/rt.log"); fi

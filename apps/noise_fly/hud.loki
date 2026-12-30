@@ -99,7 +99,7 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
             float wx = px - half_w + (float(i) + 0.5) * step_w;
             int r = 52; int g = 128; int b = 62;
 
-            if (cfg.theme == terrain.THEME_OLDSCHOOL) {
+            if (cfg.theme == .Oldschool) {
                 int gx = int(floor(wx / 16.0));
                 int gz = int(floor(wz / 16.0));
                 bool chk = ((gx + gz) & 1) == 0;
@@ -111,7 +111,7 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
                     float fz = abs(wz - (float(bz) + 0.5) * 32.0);
                     if (fx < 7.0 && fz < 7.0) { r = 242; g = 96; b = 212; }
                 }
-            } else if (cfg.theme == terrain.THEME_CYBERPUNK) {
+            } else if (cfg.theme == .Cyberpunk) {
                 r = 12; g = 10; b = 28;
                 switch (terrain.lot_at(wx, wz, cfg)) {
                     case .Tower:          r = 226; g = 60;  b = 220;
@@ -122,7 +122,7 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
                     case .Plaza:          r = 34;  g = 34;  b = 66;
                     case .Skyway:         r = 230; g = 170; b = 60;
                 }
-            } else if (cfg.theme == terrain.THEME_INDUSTRIAL) {
+            } else if (cfg.theme == .Industrial) {
                 float h = terrain.terrain_height(wx, wz, cfg);
                 if (h < wl) {
                     float d = clamp((wl - h) * 0.16, 0.0, 1.0);
@@ -369,8 +369,8 @@ void draw_tuning_drawer(float dt, TuningState st) {
     ui_ctx.begin(float(window_width()), float(window_height()), dt);
     if (ui_ctx.begin_window("tuning", "Noise Fly Tuning (O)", ui.rect(14.0, 48.0, 286.0, 560.0))) {
         if (ui_ctx.header("Terrain & World", true)) {
-            string[] worlds = ["Old School", "Natural", "Industrial", "Cyberpunk"];
-            int nw_theme = ui_ctx.dropdown("world_dd", worlds, st.cfg.theme);
+            string[] worlds = [terrain.theme_name(.Oldschool), terrain.theme_name(.Natural), terrain.theme_name(.Industrial), terrain.theme_name(.Cyberpunk)];
+            terrain.Theme nw_theme = terrain.Theme(ui_ctx.dropdown("world_dd", worlds, int(st.cfg.theme)));
             if (nw_theme != st.cfg.theme) {
                 st.cfg = st.cfg with { theme = nw_theme };
                 st.theme_changed = true;

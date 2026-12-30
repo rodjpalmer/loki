@@ -90,10 +90,7 @@ Tint[] TINTS() {
 Tint tint_of(int ship) { return ship >= 0 ? looks[ship].tint : Tint{255, 230, 180}; }
 
 g3d.Material shining(Tint t, int alpha = 255) {
-    g3d.Material m = g3d.material(t.r, t.g, t.b);
-    m.unlit = true;
-    m.a = alpha;
-    return m;
+    return g3d.material(t.r, t.g, t.b) with { unlit = true, a = alpha };
 }
 
 // ---------------------------------------------------------------------------
@@ -104,18 +101,15 @@ g3d.Material shining(Tint t, int alpha = 255) {
 g3d.Material! paint(texture.Recipe r, int size, float specular) {
     Texture t = try textures.tile(r, size);
     painted.push(t);
-    g3d.Material m = g3d.textured(t);
-    m.specular = specular;
-    return m;
+    return g3d.textured(t) with { specular = specular };
 }
 
 Skin! skin(texture.Recipe r, int size, float specular, float reflect = 0, float blur = 0) {
     textures.Maps maps = try textures.maps(r, size);
     painted.push(maps.color); painted.push(maps.normal); painted.push(maps.glow);
-    g3d.Material m = g3d.mapped(maps.color, maps.normal, maps.glow);
-    m.specular = specular;
-    m.reflect = reflect;
-    m.blur = blur;
+    g3d.Material m = g3d.mapped(maps.color, maps.normal, maps.glow) with {
+        specular = specular, reflect = reflect, blur = blur,
+    };
     return Skin{ .simple = try paint(r, size, specular), .rich = m };
 }
 
@@ -227,8 +221,7 @@ void make_track() {
     g3d.Builder n = g3d.Builder{};
     spline.Frame[] frames = track.path.frames;
     float w = track.HALF_WIDTH;
-    for (int i = 0; i < frames.len; i++) {
-        spline.Frame f = frames[i];
+    for (int i, spline.Frame f : frames) {
         spline.Frame g = frames[(i + 1) % frames.len];
         bool dark = (i / 4) % 2 == 0;
         float at = float(i) * track.path.spacing;
@@ -561,8 +554,7 @@ void draw_ship(race.Ship s, float dt) {
     float length = l.flame * flicker;
     for (float side : [-1.35, 1.35]) {
         vec3.Vec3 at = f.pos.along(f.right, side).along(f.up, -0.08).along(back, 2.9 + length / 2);
-        g3d.Transform t = placed(at, f.up, back);
-        t.sx = 0.24; t.sy = length; t.sz = 0.24;
+        g3d.Transform t = placed(at, f.up, back) with { sx = 0.24, sy = length, sz = 0.24 };
         g3d.draw(cone, t, shining(s.boosting || s.turbo_time > 0 ? Tint{255, 245, 200} : Tint{150, 225, 255}));
     }
 }
@@ -578,14 +570,12 @@ void draw_ship_glow(race.Ship s) {
         if (len < 0.05 || len > 30) continue;
         vec3.Vec3 mid = vec3.lerp(a, b, 0.5);
         float fade = 1 - float(l.trail.len - 2 - i) / float(TRAIL);
-        g3d.Transform t = placed(mid, d, vec3.up());
-        t.sx = 1.1 * fade; t.sy = 0.05; t.sz = len;
+        g3d.Transform t = placed(mid, d, vec3.up()) with { sx = 1.1 * fade, sy = 0.05, sz = len };
         g3d.draw(cube, t, shining(l.tint, int(90 * fade) + 1));
     }
     if (s.alive() && s.shield_time > 0) {
         vec3.Vec3 p = race.position(s);
-        g3d.Transform t = placed(p, race.frame_of(s).forward, vec3.up());
-        t.sx = 2.9; t.sy = 1.9; t.sz = 4.8;
+        g3d.Transform t = placed(p, race.frame_of(s).forward, vec3.up()) with { sx = 2.9, sy = 1.9, sz = 4.8 };
         g3d.draw(ball, t, shining(Tint{90, 210, 255}, 50 + int(l.flash * 120) + int(sin(clock * 9) * 12)));
     }
 }
@@ -798,8 +788,7 @@ void draw_solid() {
     g3d.draw(weapon_pads, g3d.Transform{}, shining(Tint{255, int(40 + 60 * pulse), int(170 + 50 * pulse)}));
 
     draw_gates();
-    for (int i = 0; i < crystals.len; i++) {
-        vec3.Vec3 p = crystals[i];
+    for (int i, vec3.Vec3 p : crystals) {
         Tint t = looks[i % looks.len].tint;
         g3d.draw(crystal, g3d.Transform{.x = p.x, .y = p.y + sin(clock + float(i)) * 1.5, .z = p.z, .yaw = clock * 40 + float(i) * 50, .sx = 1.6, .sy = 3.4, .sz = 1.6}, shining(t));
     }
@@ -807,17 +796,14 @@ void draw_solid() {
     for (race.Ship s : race.ships) draw_ship(s, dt);
     for (race.Shot b : race.shots) draw_shot(b);
     for (Spark s : sparks) {
-        g3d.Transform t = g3d.at(s.pos.x, s.pos.y, s.pos.z);
-        t.scale = s.size * s.life / s.full;
-        t.yaw = s.life * 500;
+        g3d.Transform t = g3d.at(s.pos.x, s.pos.y, s.pos.z) with { scale = s.size * s.life / s.full, yaw = s.life * 500 };
         g3d.draw(cube, t, shining(s.tint));
     }
 
     for (race.Ship s : race.ships) draw_ship_glow(s);
     for (Blast b : blasts) {
         float t = b.age / 0.55;
-        g3d.Transform at = g3d.at(b.pos.x, b.pos.y, b.pos.z);
-        at.scale = b.size * math.ease(.CubicOut, t);
+        g3d.Transform at = g3d.at(b.pos.x, b.pos.y, b.pos.z) with { scale = b.size * math.ease(.CubicOut, t) };
         g3d.draw(shock, at, shining(b.tint, int(220 * (1 - t)) + 1));
         at.scale = b.size * 0.4 * math.ease(.CubicOut, t);
         g3d.draw(ball, at, shining(b.tint, int(130 * (1 - t)) + 1));
@@ -848,23 +834,22 @@ void draw_shot(race.Shot b) {
     vec3.Vec3 p = f.offset(b.side, b.height);
     g3d.Transform t = placed(p, f.forward, f.up);
     Tint mine = tint_of(b.owner);
-    if (b.what == race.What.Bolt) {
-        t.sx = 0.22; t.sy = 0.22; t.sz = 6;
-        g3d.draw(cube, t, shining(mine));
-    } else if (b.what == race.What.Missile) {
-        t.sx = 0.4; t.sy = 0.4; t.sz = 2.4;
-        g3d.draw(cube, t, shining(Tint{255, 250, 230}));
-        g3d.Transform fire = placed(p.along(f.forward, -3), f.up, f.forward.negated());
-        fire.sx = 0.5; fire.sy = 3.6; fire.sz = 0.5;
-        g3d.draw(cone, fire, shining(Tint{255, 160, 60}));
-    } else {
-        bool armed = b.age > race.MINE_ARMED;
-        t.yaw += clock * 160;
-        t.scale = 1.1;
-        g3d.draw(crystal, t, shining(armed && int(clock * 8) % 2 == 0 ? Tint{255, 255, 255} : Tint{255, 50, 60}));
-        g3d.Transform halo = placed(p, f.forward, f.up);
-        halo.scale = 1.9;
-        g3d.draw(shock, halo, shining(Tint{255, 60, 70}));
+    switch! (b.what) {
+        case .Bolt:
+            t.sx = 0.22; t.sy = 0.22; t.sz = 6;
+            g3d.draw(cube, t, shining(mine));
+        case .Missile:
+            t.sx = 0.4; t.sy = 0.4; t.sz = 2.4;
+            g3d.draw(cube, t, shining(Tint{255, 250, 230}));
+            g3d.Transform fire = placed(p.along(f.forward, -3), f.up, f.forward.negated()) with { sx = 0.5, sy = 3.6, sz = 0.5 };
+            g3d.draw(cone, fire, shining(Tint{255, 160, 60}));
+        case .Mine:
+            bool armed = b.age > race.MINE_ARMED;
+            t.yaw += clock * 160;
+            t.scale = 1.1;
+            g3d.draw(crystal, t, shining(armed && int(clock * 8) % 2 == 0 ? Tint{255, 255, 255} : Tint{255, 50, 60}));
+            g3d.Transform halo = placed(p, f.forward, f.up) with { scale = 1.9 };
+            g3d.draw(shock, halo, shining(Tint{255, 60, 70}));
     }
 }
 

@@ -20,7 +20,7 @@ const int BARS = 64;
 int base;                   // the track of the first part
 int tonal;                  // bus: everything with a pitch
 int pump;                   // on tonal: how the kick pushes it down
-int theme = -1;
+terrain.Theme theme = .Natural;
 int playing = -1;
 bool silent = false;
 audio.MidiClip[] tunes;     // by theme; the natural world has none
@@ -45,9 +45,10 @@ audio.Instrument player(audio.Instrument i, float volume, float reverb) {
 }
 
 audio.Instrument synth(audio.Wave wave, float attack, float decay, float sustain, float release, float cutoff, float sweep, float volume, float reverb) {
-    audio.Instrument i = audio.instrument(wave);
-    i.attack = attack; i.decay = decay; i.sustain = sustain; i.release = release;
-    i.cutoff = cutoff; i.filter_env = sweep; i.filter_decay = decay;
+    audio.Instrument i = audio.instrument(wave) with {
+        attack = attack, decay = decay, sustain = sustain, release = release, cutoff = cutoff,
+        filter_env = sweep, filter_decay = decay,
+    };
     return player(i, volume, reverb);
 }
 
@@ -261,7 +262,7 @@ Land land_of(string name) {
 
 void set_land(string name) {
     land = land_of(name);
-    if (theme == terrain.THEME_NATURAL) dress_land();
+    if (theme == .Natural) dress_land();
     land_timer = 1.5;
     beat_timer = 3.0;
 }
@@ -338,8 +339,7 @@ void drift(float dt, int sky) {
 // ---------------------------------------------------------------------------
 
 void hire_jungle() {
-    audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.06);
-    kick.modal_decay = 0.22;
+    audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.06) with { modal_decay = 0.22 };
     audio.set_instrument(of(.Kick), kick);
     audio.set_instrument(of(.Snare), player(audio.modal_snare(), 0.14, 0.22));
     audio.set_instrument(of(.Hat), player(audio.cymbal_hihat_closed(), 0.12, 0.12));
@@ -355,9 +355,9 @@ void hire_jungle() {
     reese.drive = 0.22;
     reese.mono = true;
     audio.set_instrument(of(.Bass), reese);
-    audio.Instrument sub = synth(.Sine, 0.004, 0.2, 0.8, 0.08, 400, 0, 0.13, 0);
-    sub.osc2 = audio.osc(.Triangle, 0.3);
-    sub.mono = true;
+    audio.Instrument sub = synth(.Sine, 0.004, 0.2, 0.8, 0.08, 400, 0, 0.13, 0) with {
+        osc2 = audio.osc(.Triangle, 0.3), mono = true,
+    };
     audio.set_instrument(of(.Sub), sub);
 
     audio.Instrument chip = synth(.Square, 0.004, 0.14, 0.45, 0.10, 1600, 1800, 0.12, 0.35);
@@ -370,13 +370,13 @@ void hire_jungle() {
     audio.set_instrument(of(.Lead), chip);
 
     // A chord sampled off a record: bright, short, eight bits
-    audio.Instrument stab = synth(.Saw, 0.002, 0.24, 0.0, 0.14, 900, 2600, 0.06, 0.35);
-    stab.osc2 = audio.osc(.Square, 0.5, 12, 7.0);
-    stab.osc3 = audio.osc(.Triangle, 0.9, 0, -5.0);
+    audio.Instrument stab = synth(.Saw, 0.002, 0.24, 0.0, 0.14, 900, 2600, 0.06, 0.35) with {
+        osc2 = audio.osc(.Square, 0.5, 12, 7.0), osc3 = audio.osc(.Triangle, 0.9, 0, -5.0),
+    };
     audio.set_instrument(of(.Stab), stab);
-    audio.Instrument pad = synth(.Saw, 0.8, 0.8, 0.7, 1.4, 900, 400, 0.024, 0.6);
-    pad.osc2 = audio.osc(.Saw, 0.9, 0, 15.0);
-    pad.osc3 = audio.osc(.Triangle, 0.8, -12);
+    audio.Instrument pad = synth(.Saw, 0.8, 0.8, 0.7, 1.4, 900, 400, 0.024, 0.6) with {
+        osc2 = audio.osc(.Saw, 0.9, 0, 15.0), osc3 = audio.osc(.Triangle, 0.8, -12),
+    };
     audio.set_instrument(of(.Pad), pad);
     audio.set_instrument(of(.Voice), player(audio.voice_choir(), 0.06, 0.7));
 
@@ -390,54 +390,43 @@ void hire_jungle() {
 }
 
 void hire_factory() {
-    audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.22);
-    kick.modal_pitch_drop = 30.0;
-    kick.drive = 0.30;
+    audio.Instrument kick = player(audio.modal_kick(), 0.24, 0.22) with { modal_pitch_drop = 30.0, drive = 0.30 };
     audio.set_instrument(of(.Kick), kick);
 
     // An anvil: a thick plate under a steel hammer, off-key and slow to die
-    audio.Instrument anvil = audio.modal_instrument(.Plate, 0.55, 1.0, 0.22);
-    anvil.modal_inharmonicity = 0.40;
-    anvil.modal_strike_pos    = 0.12;
-    anvil.modal_release_damp  = 0.0;
-    anvil.drive  = 0.12;
+    audio.Instrument anvil = audio.modal_instrument(.Plate, 0.55, 1.0, 0.22) with {
+        modal_inharmonicity = 0.40, modal_strike_pos = 0.12, modal_release_damp = 0.0, drive = 0.12,
+    };
     audio.set_instrument(of(.Snare), player(anvil, 0.17, 0.52));
     audio.Instrument pipe = audio.modal_instrument(.Bar, 0.2, 1.0, 0.35);
     audio.set_instrument(of(.Perc), player(pipe, 0.10, 0.4));
     audio.set_instrument(of(.Crash), player(audio.modal_bell(), 0.16, 0.7));    // the shift bell
 
-    audio.Instrument hiss = synth(.Noise, 0.003, 0.075, 0, 0.03, 4000, 0, 0.09, 0.30);
-    hiss.filter_mode = .HighPass;
+    audio.Instrument hiss = synth(.Noise, 0.003, 0.075, 0, 0.03, 4000, 0, 0.09, 0.30) with { filter_mode = .HighPass };
     audio.set_instrument(of(.Hat), hiss);
     audio.set_instrument(of(.Open), player(audio.air_steam(), 0.16, 0.4));
     audio.throttle(of(.Open), 0.9, 0.8, 0);
 
     // The sequenced bass that every machine of this kind has
-    audio.Instrument bass = synth(.Saw, 0.004, 0.14, 0.3, 0.05, 420, 1050, 0.13, 0.10);
-    bass.osc2 = audio.osc(.Square, 0.75, -12, 8.0);
-    bass.osc3 = audio.osc(.Saw, 0.45, 0, -9.0);
-    bass.resonance = 0.55;
-    bass.drive = 0.35;
-    bass.mono = true;
+    audio.Instrument bass = synth(.Saw, 0.004, 0.14, 0.3, 0.05, 420, 1050, 0.13, 0.10) with {
+        osc2 = audio.osc(.Square, 0.75, -12, 8.0), osc3 = audio.osc(.Saw, 0.45, 0, -9.0), resonance = 0.55,
+        drive = 0.35, mono = true,
+    };
     audio.set_instrument(of(.Bass), bass);
-    audio.Instrument sub = synth(.Sine, 0.004, 0.3, 0.6, 0.1, 300, 0, 0.12, 0);
-    sub.mono = true;
+    audio.Instrument sub = synth(.Sine, 0.004, 0.3, 0.6, 0.1, 300, 0, 0.12, 0) with { mono = true };
     audio.set_instrument(of(.Sub), sub);
 
     // A siren, out of tune with itself
-    audio.Instrument siren = synth(.Saw, 0.04, 0.3, 0.5, 0.3, 1400, 500, 0.15, 0.55);
-    siren.osc2 = audio.osc(.Square, 0.5, 6, 15.0);
-    siren.filter_mode = .BandPass;
-    siren.resonance = 0.4;
-    siren.mono = true;
+    audio.Instrument siren = synth(.Saw, 0.04, 0.3, 0.5, 0.3, 1400, 500, 0.15, 0.55) with {
+        osc2 = audio.osc(.Square, 0.5, 6, 15.0), filter_mode = .BandPass, resonance = 0.4, mono = true,
+    };
     audio.set_instrument(of(.Lead), siren);
 
     audio.set_instrument(of(.Stab), guitar(0.10));
     // Dark furnace drone
-    audio.Instrument drone = synth(.Saw, 0.9, 0.5, 0.6, 1.8, 460, 0, 0.06, 0.65);
-    drone.osc2 = audio.osc(.Triangle, 0.60, -12, -8.0);
-    drone.resonance = 0.38;
-    drone.drive = 0.20;
+    audio.Instrument drone = synth(.Saw, 0.9, 0.5, 0.6, 1.8, 460, 0, 0.06, 0.65) with {
+        osc2 = audio.osc(.Triangle, 0.60, -12, -8.0), resonance = 0.38, drive = 0.20,
+    };
     audio.set_instrument(of(.Pad), drone);
     audio.set_instrument(of(.Voice), player(audio.voice_robot(), 0.32, 0.45));
     audio.vowel(of(.Voice), .Ah);
@@ -456,10 +445,9 @@ void hire_factory() {
 
 // A string, before it gets to the amplifier
 audio.Instrument guitar(float volume) {
-    audio.Instrument i = synth(.Saw, 0.002, 0.3, 0.7, 0.04, 3200, 1500, volume, 0.12);
-    i.osc2 = audio.osc(.Square, 0.4, 0, 4.0);
-    i.osc3 = audio.osc(.Saw, 0.6, 0, -7.0);
-    return i;
+    return synth(.Saw, 0.002, 0.3, 0.7, 0.04, 3200, 1500, volume, 0.12) with {
+        osc2 = audio.osc(.Square, 0.4, 0, 4.0), osc3 = audio.osc(.Saw, 0.6, 0, -7.0),
+    };
 }
 
 // Distortion of all the strings together, and a loudspeaker that has no treble and no bass
@@ -474,30 +462,25 @@ void hire_chrome() {
     kick.modal_decay = 0.14;                            // short, as it gallops
     kick.drive = 0.10;
     audio.set_instrument(of(.Kick), kick);
-    audio.Instrument snare = player(audio.modal_snare(), 0.18, 0.3);
-    snare.drive = 0.10;
+    audio.Instrument snare = player(audio.modal_snare(), 0.18, 0.3) with { drive = 0.10 };
     audio.set_instrument(of(.Snare), snare);
     audio.set_instrument(of(.Hat), player(audio.cymbal_ride(), 0.12, 0.24));
     audio.set_instrument(of(.Open), player(audio.cymbal_hihat_open(), 0.08, 0.2));
     audio.set_instrument(of(.Crash), player(audio.cymbal_crash(), 0.17, 0.35));
     audio.set_instrument(of(.Perc), player(audio.modal_tom(), 0.18, 0.3));
 
-    audio.Instrument bass = synth(.Saw, 0.002, 0.2, 0.5, 0.05, 500, 700, 0.10, 0.04);
-    bass.osc2 = audio.osc(.Square, 0.5, 0, 5.0);
-    bass.drive = 0.35;
-    bass.mono = true;
+    audio.Instrument bass = synth(.Saw, 0.002, 0.2, 0.5, 0.05, 500, 700, 0.10, 0.04) with {
+        osc2 = audio.osc(.Square, 0.5, 0, 5.0), drive = 0.35, mono = true,
+    };
     audio.set_instrument(of(.Bass), bass);
     audio.set_instrument(of(.Stab), guitar(0.10));
 
     // Two lead guitars, one on each side
     for (Part p : [Part.Lead, Part.Sub]) {
-        audio.Instrument lead = synth(.Saw, 0.005, 0.2, 0.7, 0.14, 2400, 1200, p == Part.Lead ? 0.075 : 0.065, 0.35);
-        lead.osc2 = audio.osc(.Square, 0.5, 0, 8.0);
-        lead.drive = 0.30;
-        lead.mono = true;
-        lead.vibrato_rate = 5.6;
-        lead.vibrato_depth = 0.22;
-        lead.pan = p == Part.Lead ? -0.3 : 0.4;
+        audio.Instrument lead = synth(.Saw, 0.005, 0.2, 0.7, 0.14, 2400, 1200, p == Part.Lead ? 0.075 : 0.065, 0.35) with {
+            osc2 = audio.osc(.Square, 0.5, 0, 8.0), drive = 0.30, mono = true, vibrato_rate = 5.6,
+            vibrato_depth = 0.22, pan = p == Part.Lead ? -0.3 : 0.4,
+        };
         audio.set_instrument(of(p), lead);
         audio.add_fx(of(p), audio.fx_delay(0.75, 0.5, 0.35, 0.45, true, true, 0.25));
     }
@@ -518,9 +501,9 @@ void hire_chrome() {
 }
 
 void hire_nature() {
-    audio.Instrument pad = synth(.Sine, 1.6, 0.8, 0.6, 3.2, 1100, 0, 0.045, 0.72);
-    pad.osc2 = audio.osc(.Triangle, 0.35, 12, 5.0);
-    pad.osc3 = audio.osc(.Saw, 0.14, 0, -6.0);
+    audio.Instrument pad = synth(.Sine, 1.6, 0.8, 0.6, 3.2, 1100, 0, 0.045, 0.72) with {
+        osc2 = audio.osc(.Triangle, 0.35, 12, 5.0), osc3 = audio.osc(.Saw, 0.14, 0, -6.0),
+    };
     audio.set_instrument(of(.Pad), pad);
     audio.set_instrument(of(.Sub), synth(.Sine, 2.0, 1, 0.8, 3.0, 300, 0, 0.05, 0.4));
     audio.set_instrument(of(.Voice), player(audio.voice_choir(), 0.03, 0.85));
@@ -534,7 +517,6 @@ void hire_nature() {
 // `first` is the first of the PARTS tracks. The band plays into mixer.MUSIC.
 void init(int first) {
     base = first;
-    theme = -1;
     int[] pitched;
     for (int p = 0; p < PARTS; p++) {
         audio.set_instrument(base + p, audio.instrument(.Saw));
@@ -546,9 +528,9 @@ void init(int first) {
     pump = audio.add_fx(tonal, audio.fx_comp(0, 1));
     if (tunes.len == 0) {
         tunes = [null, null, null, null];
-        tunes[terrain.THEME_OLDSCHOOL] = jungle();
-        tunes[terrain.THEME_INDUSTRIAL] = factory();
-        tunes[terrain.THEME_CYBERPUNK] = chrome();
+        tunes[int(terrain.Theme.Oldschool)] = jungle();
+        tunes[int(terrain.Theme.Industrial)] = factory();
+        tunes[int(terrain.Theme.Cyberpunk)] = chrome();
     }
 }
 
@@ -558,7 +540,7 @@ void stop() {
     for (int p = 0; p < PARTS; p++) audio.release(base + p);
 }
 
-void play(int which) {
+void play(terrain.Theme which) {
     stop();
     theme = which;
     for (int p = 0; p < PARTS; p++) {
@@ -566,17 +548,17 @@ void play(int which) {
         audio.track_filter(base + p, 0);                // as the instrument says
         audio.channel_volume(base + p, 1);
     }
-    switch (which) {
-        case terrain.THEME_OLDSCHOOL:  hire_jungle();
-        case terrain.THEME_INDUSTRIAL: hire_factory();
-        case terrain.THEME_CYBERPUNK:  hire_chrome();
-        default: hire_nature(); chord_timer = 0.25; chord_step = 0;
+    switch! (which) {
+        case .Oldschool:  hire_jungle();
+        case .Industrial: hire_factory();
+        case .Cyberpunk:  hire_chrome();
+        case .Natural:    hire_nature(); chord_timer = 0.25; chord_step = 0;
     }
     start();
 }
 
 void start() {
-    if (!silent && theme >= 0 && tunes[theme] != null) playing = audio.play_midi(tunes[theme], base, true);
+    if (!silent && tunes[int(theme)] != null) playing = audio.play_midi(tunes[int(theme)], base, true);
 }
 
 void silence(bool on) {
@@ -589,17 +571,17 @@ void silence(bool on) {
 void update(float dt, float boost, float far_off, int sky) {
     mixer.muffle(mixer.MUSIC, far_off);
     if (silent) return;
-    if (theme == terrain.THEME_NATURAL) { drift(dt, sky); return; }
+    if (theme == .Natural) { drift(dt, sky); return; }
     if (playing < 0) return;
     float bar = audio.midi_beat(playing) / 4;
     float wave = 0.5 - 0.5 * cos(bar / 8 * 6.2832);     // there and back in eight bars
     switch (theme) {
-        case terrain.THEME_OLDSCHOOL:
+        case .Oldschool:
             audio.track_filter(of(.Bass), 320 + wave * 700 + boost * 650, 0.45);
             audio.track_filter(of(.Lead), 1300 + wave * 900 + boost * 1600, 0.35);
-        case terrain.THEME_INDUSTRIAL:
+        case .Industrial:
             audio.track_filter(of(.Bass), 340 + wave * 800 + boost * 600, 0.55);
-        case terrain.THEME_CYBERPUNK:
+        case .Cyberpunk:
             audio.track_filter(of(.Stab), 3000 + boost * 1500, 0.1);
     }
 }
@@ -608,7 +590,7 @@ test "every tune plays every part, and none too loud" {
     audio.set_offline(true);
     mixer.init();
     init(20);
-    for (int t : [terrain.THEME_OLDSCHOOL, terrain.THEME_INDUSTRIAL, terrain.THEME_CYBERPUNK]) {
+    for (terrain.Theme t : [terrain.Theme.Oldschool, terrain.Theme.Industrial, terrain.Theme.Cyberpunk]) {
         play(t);
         audio.set_midi_bpm(playing, 600);               // all 64 bars, in a hurry: 25.6 seconds
         float[] peaks;

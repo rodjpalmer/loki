@@ -54,7 +54,7 @@ void plant(string name, terrain.TerrainConfig cfg) {
     land = cfg;
     grown = name;
     dry = name == "scrubland" || name == "desert";
-    if (cfg.theme != terrain.THEME_NATURAL) return;
+    if (cfg.theme != .Natural) return;
     cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
     switch (name) {
         case "", "forest":
@@ -90,13 +90,13 @@ void update(string name, terrain.TerrainConfig cfg, float x, float y, float z) {
 void draw() { if (cover != null) cover.draw(); }
 
 test "every natural land has its plants, and the others none" {
-    terrain.TerrainConfig cfg = terrain.default_config(terrain.THEME_NATURAL);
+    terrain.TerrainConfig cfg = terrain.default_config(.Natural);
     for (string name : ["", "forest", "scrubland", "swamp", "jungle", "coast", "desert", "canyon", "snowy", "seabed", "mushroom", "glowwood", "crystal_cave"]) {
         update(name, cfg, 0.0, 30.0, 0.0);
         assert(cover != null && cover.count() > 0 && !cover.growing(), name);
     }
     update("volcanic", cfg, 0.0, 30.0, 0.0);
     assert(cover == null);
-    update("", terrain.default_config(terrain.THEME_CYBERPUNK), 0.0, 30.0, 0.0);
+    update("", terrain.default_config(.Cyberpunk), 0.0, 30.0, 0.0);
     assert(cover == null);
 }

@@ -76,10 +76,9 @@ void build() {
     pit_to = path.length * 0.062;
 
     pads.clear();
-    float[] speed_at   = [0.085, 0.10, 0.30, 0.315, 0.47, 0.62, 0.76, 0.90];
-    float[] speed_side = [6.0,   6.0,  -5.0, -5.0,  5.0,  -4.0, 0.0,  4.0];
-    for (int i = 0; i < speed_at.len; i++) {
-        pads.push(Pad{.kind = .Speed, .distance = speed_at[i] * path.length, .side = speed_side[i]});
+    // where on the lap, and how far to the side
+    for (float[] at : [[0.085, 6.0], [0.10, 6.0], [0.30, -5.0], [0.315, -5.0], [0.47, 5.0], [0.62, -4.0], [0.76, 0.0], [0.90, 4.0]]) {
+        pads.push(Pad{.kind = .Speed, .distance = at[0] * path.length, .side = at[1]});
     }
     // weapons come in rows of three
     for (float at : [0.14, 0.26, 0.41, 0.55, 0.69, 0.84]) {

@@ -98,6 +98,7 @@ apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every
 apps/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
 apps/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 apps/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
+apps/solitaire/  Klondike with cards, felt and card backs drawn by the program: dragging, undo and redo, hints, auto-complete, statistics and a game that is still there the next day
 apps/speed/   an anti-gravity racing game in 3D: banked track, computer pilots, weapons, laps, best times, shadows and bloom, while the sun goes down
 apps/tracker/ a music tracker with eight tracks, all presets and effects of loki:audio, and saving
 examples/sdl/     SDL3 dodge game with a title, a pause and a list of the best, and the smallest SDL host to copy when embedding
@@ -439,7 +440,7 @@ int[] big = [x * 2 for x in a if x > 1];
 
 A slice is a view `(array, offset, length)`. Copying a slice shares its elements, and writing `a[i] = v` is visible through every view. `push`/`pop`/`remove`/`clear` update the view stored in the variable, field or element you call them on. `push` grows the array in place when nothing else can see the extra space. Otherwise it copies first, so it never overwrites an element another view can see. A function that pushes to a slice parameter only changes its own view, so return the slice. The compiler warns if you forget.
 
-A `T[N]` array has a fixed length and is a value, like a struct: `f32[4] q = [0, 0, 0, 1];`. Inside a struct of plain numbers it is stored in place, and `q[1:3]` makes a slice of it.
+A `T[N]` array has a fixed length and is a value, like a struct: `f32[4] q = [0, 0, 0, 1];`. Inside a struct of plain numbers it is stored in place, and `q[1:3]` makes a slice with a copy of its elements: writing to that slice, or passing `q[:]` to a function that does, leaves the array as it was.
 
 ### Maps
 

@@ -106,10 +106,10 @@ audio.MidiClip compose(Tune t) {
         int nth = 0;
         if (!rest) { int i = what - 'A'; nth = seen[i]; seen[i]++; }
         string[] names = strings.split(s.chords, " ");
-        for (int i = 0; i < names.len; i++) {
+        for (int i, string name : names) {
             float at = float((bar + i) * t.beats);
-            int[] low = chord(names[i], 36);
-            int[] mid = chord(names[i], 57);
+            int[] low = chord(name, 36);
+            int[] mid = chord(name, 57);
             bool last = i == names.len - 1;
             if (!rest) score.hits(c, int(Part.Kick), 36, at, t.kick);
             if (last && t.snare != "") score.roll(c, int(Part.Snare), 52, at + t.beats - 2, 2, 0.8);
@@ -138,8 +138,7 @@ void digits(audio.MidiClip c, Part p, int[] ch, float at, string pattern, float 
 
 void sing(audio.MidiClip c, Tune t, Section s, float at, string[] names, bool both) {
     int steps = t.beats * 2;
-    for (int i = 0; i < s.melody.len; i++) {
-        int note = s.melody[i];
+    for (int i, int note : s.melody) {
         if (note < 2) continue;
         int held = 1;
         while (i + held < s.melody.len && s.melody[i + held] == 1) held++;
@@ -177,8 +176,9 @@ void hire(int level) {
     audio.set_instrument(of(.Snare), chip(.Noise, 0.5, 0.11, 0, 0.05, 0.2, wet));
     audio.set_instrument(of(.Hat), chip(.Noise, 0.5, 0.03, 0, 0.02, 0.16, wet * 0.5) with { filter_mode = .HighPass, cutoff = 6000 });
     audio.set_instrument(of(.Bass), chip(.Triangle, 0.5, 0.3, 0.75, 0.05, 0.24, 0));
-    audio.Instrument lead = chip(cave ? .Triangle : .Square, 0.25, 0.25, 0.55, cave ? 0.3 : 0.06, cave ? 0.24 : 0.14, wet);
-    lead.vibrato_rate = 5.5; lead.vibrato_depth = 0.12;
+    audio.Instrument lead = chip(cave ? .Triangle : .Square, 0.25, 0.25, 0.55, cave ? 0.3 : 0.06, cave ? 0.24 : 0.14, wet) with {
+        vibrato_rate = 5.5, vibrato_depth = 0.12,
+    };
     audio.set_instrument(of(.Lead), lead with { pan = -0.12 });
     audio.set_instrument(of(.Second), chip(.Square, 0.5, 0.25, 0.45, 0.06, cave ? 0.05 : 0.075, wet) with { pan = 0.25 });
     audio.set_instrument(of(.Arp), chip(.Square, 0.125, cave ? 0.3 : 0.09, 0, cave ? 0.3 : 0.04, cave ? 0.09 : 0.08, wet) with { pan = 0.4 });

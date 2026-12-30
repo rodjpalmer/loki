@@ -448,8 +448,8 @@ class Game {
     procgen.Spot explore() {
         procgen.Spot[] to = [];
         for (Lying l : lying) if (eyes.knows(l.at) && l.at != hero.at) to.push(l.at);
-        for (int i = 0; i < level.cells.len; i++) {
-            if (!eyes.known[i] || level.cells[i] == procgen.WALL) continue;
+        for (int i, int c : level.cells) {
+            if (!eyes.known[i] || c == procgen.WALL) continue;
             int x = i % level.w;
             int y = i / level.w;
             if (!eyes.known[i - 1] || !eyes.known[i + 1] || !eyes.known[i - level.w] || !eyes.known[i + level.w]) to.push(procgen.Spot{x, y});
@@ -550,7 +550,7 @@ test "a saved game goes on as if nothing had happened" {
         assert(a.act(w) == b.act(w));
         assert(format("{}", a.hero) == format("{}", b.hero), format("turn {}", a.turn));
         assert(a.monsters.len == b.monsters.len);
-        for (int k = 0; k < a.monsters.len; k++) assert(a.monsters[k].at == b.monsters[k].at && a.monsters[k].hp == b.monsters[k].hp);
+        for (int k, Monster m : a.monsters) assert(m.at == b.monsters[k].at && m.hp == b.monsters[k].hp);
         assert(format("{}", a.level.cells) == format("{}", b.level.cells));
     }
     sound(b);

@@ -137,11 +137,9 @@ void draw_race(float dt) {
     if (me.last_lap > 0) text("LAST " + time_text(me.last_lap), w - 24 * k, 72 * k, 1.9 * k, DIM, .Right);
 
     // everybody's place
-    race.Ship[] order = race.standings();
-    for (int i = 0; i < order.len; i++) {
-        race.Ship s = order[i];
+    for (int i, race.Ship s : race.standings()) {
         scene.Tint t = scene.tint_of(s.id);
-        float y = 128 * k + float(i) * 17 * k;
+        float y = 128 * k + i * 17 * k;
         set_color(t.r, t.g, t.b, 230);
         fill_rect(24 * k, y, 4 * k, 11 * k);
         text(string(i + 1) + " " + s.name, 34 * k, y, 1.7 * k, s.is_player ? WHITE : DIM);
@@ -296,7 +294,7 @@ void draw_menu() {
         "W A S D / arrows   fly and steer          Q E   air brakes",
         "Shift   boost          Space   fire          C   look back",
     ];
-    for (int i = 0; i < keys.len; i++) text(keys[i], w / 2, h * 0.90 + float(i) * 26 * k, 2 * k, DIM, .Middle);
+    for (int i, string line : keys) text(line, w / 2, h * 0.90 + i * 26 * k, 2 * k, DIM, .Middle);
 }
 
 // `record`: the player's best lap of all races was in this one
@@ -310,9 +308,7 @@ void draw_results(bool record) {
     panel(x, y, 580 * k, 350 * k, PINK);
     string title = me.place == 1 ? "YOU WIN" : format("YOU FINISHED {}", ["", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH"][me.place]);
     text(title, w / 2, y + 26 * k, 4 * k, me.place == 1 ? GOLD : WHITE, .Middle);
-    race.Ship[] order = race.standings();
-    for (int i = 0; i < order.len; i++) {
-        race.Ship s = order[i];
+    for (int i, race.Ship s : race.standings()) {
         float ry = y + 88 * k + float(i) * 34 * k;
         scene.Tint t = s.is_player ? WHITE : DIM;
         scene.Tint c = scene.tint_of(s.id);

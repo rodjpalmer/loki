@@ -14,7 +14,7 @@ Loki is a statically typed scripting language with C syntax. This page covers th
 | `binary` | immutable bytes | empty |
 | `rune` | a Unicode code point, `'é'` | `0` |
 | `T[]` | a slice: a view of an array (contiguous raw bytes for POD structs & narrow/unsigned scalars) | empty |
-| `T[N]` | fixed-size value array (`f32[4]`, `u8[16]`, `f32[4][4]`; embeds inline inside POD `struct`s, ≤ 8B inline in `Value`, never `null`, structural `==`) | `N` zeroed elements |
+| `T[N]` | fixed-size value array (`f32[4]`, `u8[16]`, `f32[4][4]`; embeds inline inside POD `struct`s, ≤ 8B inline in `Value`, never `null`, structural `==`; `a[:]` and `a[1:3]` give a slice with a **copy**) | `N` zeroed elements |
 | `map[K]V` | a hash map that keeps insertion order | empty |
 | a `class` | a heap-allocated reference (nullable, identity `==`) | `null` |
 | a `struct` | a value type (copy-on-write, structural `==`, never `null`) | zeroed fields |

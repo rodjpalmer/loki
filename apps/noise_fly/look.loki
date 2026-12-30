@@ -56,10 +56,10 @@ texture.Recipe shining(texture.Recipe r, float much) {
     return r with { layers = [l with { glow = much } for l in r.layers] };
 }
 
-Spec[] specs(int theme, int seed) {
+Spec[] specs(terrain.Theme theme, int seed) {
     Spec[] s = make(Spec[], terrain.SLOTS);
     switch (theme) {
-        case terrain.THEME_OLDSCHOOL:
+        case .Oldschool:
             // the polished checkerboard that every ray tracer began with
             s[terrain.GROUND]     = Spec{ .recipe = shiny.checker(8, 0xE4DCFA, 0x1E1638), .size = 256, .specular = 0.35, .shininess = 24, .reflect = 0.62 };
             s[terrain.OLD_PLASMA] = Spec{ .recipe = shining(shiny.plasma(), 0.15), .size = 256, .dim = 0.6, .specular = 0.2, .shininess = 48, .reflect = 0.35, .blur = 0.1 };
@@ -67,7 +67,7 @@ Spec[] specs(int theme, int seed) {
             s[terrain.OLD_MOIRE]  = Spec{ .recipe = shiny.moire(), .size = 512, .specular = 0.4, .shininess = 48, .reflect = 0.3 };
             s[terrain.OLD_BRICKS] = Spec{ .recipe = shiny.pixel_bricks(seed) |> shiny.tinted(0xD8B0FF, 0.6), .size = 256, .specular = 0.1, .bump = 1.4 };
             s[terrain.OLD_GRID]   = Spec{ .recipe = shiny.retro_grid(), .size = 256, .reflect = 0.35, .bright = true };
-        case terrain.THEME_NATURAL:
+        case .Natural:
             s[terrain.GROUND]     = Spec{ .recipe = ground_detail(), .size = 512, .specular = 0.08, .shininess = 24, .bump = 1.5 };
             s[terrain.LIQUID]     = Spec{ .recipe = water_detail(), .size = 512, .specular = 0.75, .shininess = 96, .reflect = 0.64, .bump = 0.3, .a = 200 };
             s[terrain.NAT_GRASS]  = Spec{ .recipe = shiny.grass(seed), .size = 512, .specular = 0.04, .bump = 1.2, .a = 254 };
@@ -76,7 +76,7 @@ Spec[] specs(int theme, int seed) {
             s[terrain.NAT_BARK]   = Spec{ .recipe = shiny.bark(seed), .size = 128 };
             s[terrain.NAT_LEAVES] = Spec{ .recipe = shiny.foliage(seed), .size = 256, .specular = 0.05 };
             s[terrain.NAT_ROCK]   = Spec{ .recipe = shiny.stone(seed) |> shiny.mossy(0.4, seed), .size = 256, .specular = 0.1 };
-        case terrain.THEME_INDUSTRIAL:
+        case .Industrial:
             s[terrain.GROUND]     = Spec{ .recipe = shiny.stone(seed) |> shiny.weathered(0.4, seed), .size = 512, .specular = 0.12, .shininess = 24, .bump = 1.5 };
             s[terrain.LIQUID]     = Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
             s[terrain.IND_CRUST]  = Spec{ .recipe = shiny.stone(seed + 1) |> shiny.scorched(1.0, seed), .size = 512, .specular = 0.1, .glow = 1.8, .a = 254 };
@@ -87,7 +87,7 @@ Spec[] specs(int theme, int seed) {
             s[terrain.IND_HAZARD] = Spec{ .recipe = shiny.hazard(seed, 4), .size = 256, .specular = 0.3, .bright = true };
             s[terrain.IND_PIPES]  = Spec{ .recipe = shiny.pipes(seed), .size = 512, .specular = 0.7, .shininess = 64, .reflect = 0.35, .blur = 0.2, .bump = 1.3 };
             s[terrain.IND_GRATE]  = Spec{ .recipe = shiny.vent_grate(seed), .size = 256, .specular = 0.4 };
-        case terrain.THEME_CYBERPUNK:
+        case .Cyberpunk:
             s[terrain.GROUND]       = Spec{ .recipe = street(seed), .size = 512, .specular = 0.6, .shininess = 60, .reflect = 0.9, .blur = 0.06, .bump = 0.2, .glow = 0.7, .bright = true };
             s[terrain.CYB_WINDOWS]  = Spec{ .recipe = shiny.windows(seed, 8, 16), .size = 512, .glow = 0.4, .dim = 0.6, .specular = 0.5, .shininess = 64, .reflect = 0.4, .bright = true };
             s[terrain.CYB_OFFICES]  = Spec{ .recipe = shiny.windows(seed + 5, 4, 20) |> shiny.tinted(0xB8D0FF, 0.7), .size = 512, .glow = 0.4, .dim = 0.6, .specular = 0.5, .shininess = 64, .reflect = 0.5, .bright = true };
@@ -147,11 +147,8 @@ Skin! make_skin(Spec s) {
         maps = try textures.maps(s.recipe, s.size);
         try keep(maps.color); try keep(maps.normal); try keep(maps.glow);
     }
-    g3d.Material simple = g3d.textured(flat);
-    simple.unlit = s.bright;
-    g3d.Material rich = g3d.mapped(maps.color, maps.normal, maps.glow);
-    rich.reflect = s.reflect;
-    rich.blur    = s.blur;
+    g3d.Material simple = g3d.textured(flat) with { unlit = s.bright };
+    g3d.Material rich = g3d.mapped(maps.color, maps.normal, maps.glow) with { reflect = s.reflect, blur = s.blur };
     if (s.bump > 0) rich.bump = s.bump;
     if (s.glow > 0) rich.glow = s.glow;
     if (s.dim > 0) { rich.r = int(255.0 * s.dim); rich.g = rich.r; rich.b = rich.r; }
@@ -210,14 +207,14 @@ Spec spec_of(shiny.Named n, int slot) {
     }
     if (sets.any_of(n.name, ["ice", "glacier", "obsidian", "chrome", "wet", "oil"])) { s.reflect = 0.6; s.blur = 0.15; }
     if (sets.any_of(n.name, ["mineral", "travertine", "salt", "sea_floor", "hot_spring", "caustic"]) || worn.name == "geyser") s.dim = 0.55;      // pale: or it is only white
-    if (slot == terrain.GROUND && worn.theme != terrain.THEME_NATURAL && worn.theme != terrain.THEME_INDUSTRIAL) {
+    if (slot == terrain.GROUND && worn.theme != .Natural && worn.theme != .Industrial) {
         // these lands are flat: a mirror works
         if (worn.main == "oldschool") s.reflect = 0.55;
         if (worn.main == "cyberpunk") { s.reflect = 0.8; s.blur = 0.06; s.bump = 0.3; }
         s.shininess = 60;
     }
-    if (worn.theme == terrain.THEME_NATURAL && (slot == terrain.NAT_GRASS || slot == terrain.NAT_SAND || slot == terrain.NAT_SNOW)) s.a = 254;
-    if (worn.theme == terrain.THEME_INDUSTRIAL && slot == terrain.IND_CRUST) s.a = 254;
+    if (worn.theme == .Natural && (slot == terrain.NAT_GRASS || slot == terrain.NAT_SAND || slot == terrain.NAT_SNOW)) s.a = 254;
+    if (worn.theme == .Industrial && slot == terrain.IND_CRUST) s.a = 254;
     if (slot == terrain.LIQUID) {
         s.size = 512;
         if (s.dim > 0.6) s.dim = 0;
@@ -253,30 +250,30 @@ Tint average(texture.Recipe r) {
 }
 
 void! wear_set(int seed) {
-    sets.Choice[] c = sets.choices(worn, seed);
-    for (int slot = 0; slot < c.len; slot++) {
+    sets.Choice[] all = sets.choices(worn, seed);
+    for (int slot, sets.Choice c : all) {
         Wardrobe w = Wardrobe{};
-        for (shiny.Named n : c[slot].of) w.of.push(try set_skin(n, slot));
+        for (shiny.Named n : c.of) w.of.push(try set_skin(n, slot));
         skins.push(w);
     }
-    bool wild = worn.theme == terrain.THEME_NATURAL;
+    bool wild = worn.theme == .Natural;
     int[] shown = [terrain.GROUND, wild ? terrain.NAT_GRASS : terrain.GROUND, wild ? terrain.NAT_SAND : terrain.GROUND, terrain.LIQUID,
                    wild ? terrain.NAT_LEAVES : sets.walls(worn.theme)[0]];
-    for (int slot : shown) map_colors.push((c[slot].of.len > 0) ? average(c[slot].of[0].recipe) : Tint{});
+    for (int slot : shown) map_colors.push((all[slot].of.len > 0) ? average(all[slot].of[0].recipe) : Tint{});
 }
 
 // What goes with a world in its own materials.
-sets.Set own(int theme) {
-    switch (theme) {
-        case terrain.THEME_OLDSCHOOL:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
-        case terrain.THEME_INDUSTRIAL: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
-        case terrain.THEME_CYBERPUNK:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
+sets.Set own(terrain.Theme theme) {
+    switch! (theme) {
+        case .Oldschool:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
+        case .Industrial: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
+        case .Cyberpunk:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
+        case .Natural:    return sets.Set{ .main = "natural",    .theme = theme, .weather = .Pollen, .liquid = .Water };
     }
-    return sets.Set{ .main = "natural", .theme = theme, .weather = .Pollen, .liquid = .Water };
 }
 
 // Paints everything for this world.
-void! dress(int theme, int seed) {
+void! dress(terrain.Theme theme, int seed) {
     free_painted();
     skins.clear();
     map_colors.clear();
@@ -424,7 +421,7 @@ void throw(effects.Burst b, float now) {
 }
 
 // What a low flight stirs up, at this height of the ground or water.
-void wake(int theme, bool over_liquid, float x, float ground, float z, float vx, float vz, float now) {
+void wake(terrain.Theme theme, bool over_liquid, float x, float ground, float z, float vx, float vz, float now) {
     effects.Burst b = effects.Burst{
         .x = x, .y = ground + 0.2, .z = z, .vx = vx * 0.35, .vy = 5, .vz = vz * 0.35, .spread = 4, .gravity = 14, .drag = 1.2,
         .life = 0.9, .count = 70, .size = 0.09, .stretch = 0.03, .r = 235, .g = 245, .b = 255, .a = 170,
@@ -435,7 +432,7 @@ void wake(int theme, bool over_liquid, float x, float ground, float z, float vx,
     else if (worn.weather == .Motes) { b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true; }
     else if (worn.weather == .Snow && !sprays) { b.vy = 3; b.gravity = 3; b.size = 0.12; }
     else if (!sprays) {
-        Tint dust = (map_colors.len > 0) ? map_colors[1] : (theme == terrain.THEME_INDUSTRIAL) ? Tint{90, 74, 68} : Tint{190, 165, 120};
+        Tint dust = (map_colors.len > 0) ? map_colors[1] : (theme == .Industrial) ? Tint{90, 74, 68} : Tint{190, 165, 120};
         b.vy = 2; b.gravity = 2; b.size = 0.22; b.count = 26; b.stretch = 0;
         b.r = int(dust.r); b.g = int(dust.g); b.b = int(dust.b); b.a = 75;
     }
@@ -470,8 +467,9 @@ void drifting(g3d.Camera cam, float ground, float now) {
     float cold = 0;
     if (chosen < 0 && worn.weather == .Pollen) cold = clamp((max(ground, cam.y - 16.0) - 16.0) / 12.0, 0.0, 1.0);
     if (cold > 0.02) {
-        effects.Particles snow = effects.snow(4000);
-        snow.size = 0.07; snow.wide = 60; snow.high = 40; snow.vx = 3; snow.vy = -4; snow.swirl = 1.5; snow.a = int(cold * 230.0);
+        effects.Particles snow = effects.snow(4000) with {
+            size = 0.07, wide = 60, high = 40, vx = 3, vy = -4, swirl = 1.5, a = int(cold * 230.0),
+        };
         effects.particles(snow, now);
     }
     switch (worn.weather) {
@@ -488,8 +486,9 @@ void drifting(g3d.Camera cam, float ground, float now) {
         case .Dust:
             effects.particles(effects.Particles{ .count = 1500, .size = 0.06, .wide = 80, .high = 40, .vx = 9, .vy = -0.3, .swirl = 1.5, .stretch = 0.02, .r = 225, .g = 190, .b = 140, .a = 140 }, now);
         case .Embers:
-            effects.Particles embers = effects.embers(900);
-            embers.size = 0.08; embers.wide = 90; embers.high = 50; embers.vx = 2; embers.vy = 5; embers.swirl = 2;
+            effects.Particles embers = effects.embers(900) with {
+                size = 0.08, wide = 90, high = 50, vx = 2, vy = 5, swirl = 2,
+            };
             effects.particles(embers, now);
     }
     smoke(now);
@@ -535,7 +534,7 @@ g3d.Material mark_mat;
 
 void! scar(float x, float z, terrain.TerrainConfig cfg) {
     heal();
-    bool rock = cfg.theme == terrain.THEME_NATURAL || cfg.theme == terrain.THEME_INDUSTRIAL;
+    bool rock = cfg.theme == .Natural || cfg.theme == .Industrial;
     int seed = int(abs(x + z * 3.0));
     mark_picture = try textures.image(rock ? shiny.crater(seed) : shiny.scorch_mark(seed), 256, 256);
     try mipmap_texture(mark_picture);

@@ -15,7 +15,7 @@ class PresetInfo {
     int    default_note;  // musical preview MIDI note
 }
 
-PresetInfo[] PRESETS = make(PresetInfo[], 0);
+PresetInfo[] PRESETS = [];
 audio.Sample gran_base_sample;
 bool presets_ready = false;
 
@@ -229,9 +229,7 @@ audio.Instrument make_preset(int idx) {
 
 int[] presets_in_category(int cat) {
     init_presets();
-    int[] res = make(int[], 0);
-    for (int i = 0; i < PRESETS.len; i++) {
-        if (PRESETS[i].category == cat) res.push(i);
-    }
+    int[] res = [];
+    for (int i, PresetInfo p : PRESETS) if (p.category == cat) res.push(i);
     return res;
 }

@@ -20,7 +20,7 @@ const int TR_BAND    = mixer.FIRST + 7;     // and up: the band, and its bus
 
 bool  audio_enabled = true;
 bool  music_enabled = true;
-int   cur_theme     = terrain.THEME_NATURAL;
+terrain.Theme cur_theme = .Natural;
 float boom_timer    = 0.0;
 float boom_sweep    = 0.0;
 bool  boom_echo     = false;
@@ -62,23 +62,23 @@ void set_place(sets.Weather weather, sets.Liquid liquid, string land = "") {
 
 // A turbine over the old school, a propeller among the chimneys, a hum in the city. Over natural
 // land it is a glider, and only a boost is heard.
-void hire_ship(int theme) {
+void hire_ship(terrain.Theme theme) {
     audio.release(TR_SHIP);
-    switch (theme) {
-        case terrain.THEME_OLDSCHOOL:  audio.set_instrument(TR_SHIP, band.player(audio.motor_jet(), 0.05, 0.1));
-        case terrain.THEME_INDUSTRIAL: audio.set_instrument(TR_SHIP, band.player(audio.motor_propeller(), 0.09, 0.1));
-        default:                       audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));
+    switch! (theme) {
+        case .Oldschool:  audio.set_instrument(TR_SHIP, band.player(audio.motor_jet(), 0.05, 0.1));
+        case .Industrial: audio.set_instrument(TR_SHIP, band.player(audio.motor_propeller(), 0.09, 0.1));
+        case .Natural, .Cyberpunk: audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));
     }
     audio.note(TR_SHIP, 60, 0.8);
 }
 
-void set_theme(int theme) {
+void set_theme(terrain.Theme theme) {
     cur_theme = theme;
     hire_ship(theme);
     band.play(theme);
 }
 
-void init(int initial_theme = terrain.THEME_NATURAL) {
+void init(terrain.Theme initial_theme = .Natural) {
     mixer.init();
     sfx.init();                 // for the menus
     for (int t : [TR_WIND, TR_WEATHER, TR_BELOW]) audio.route(t, mixer.AMBIENCE);
@@ -88,45 +88,23 @@ void init(int initial_theme = terrain.THEME_NATURAL) {
     audio.throttle(TR_WIND, 0, 0.4, 0);
 
     // For each Sky Ring: a round, wooden drop rather than a bell, behind the music
-    audio.Instrument drop = audio.instrument(.Sine);
-    drop.osc2      = audio.osc(.Triangle, 0.25, 0, 4.0);
-    drop.attack    = 0.012;
-    drop.decay     = 0.22;
-    drop.sustain   = 0.0;
-    drop.release   = 0.25;
-    drop.cutoff    = 1100.0;
-    drop.volume    = 0.20;
-    drop.reverb    = 0.35;
-    audio.set_instrument(TR_CHIME, drop);
+    audio.set_instrument(TR_CHIME, audio.instrument(.Sine) with {
+        osc2 = audio.osc(.Triangle, 0.25, 0, 4.0), attack = 0.012, decay = 0.22, sustain = 0.0,
+        release = 0.25, cutoff = 1100.0, volume = 0.20, reverb = 0.35,
+    });
 
     // Punchy broadband explosion roar (lowpass sweeps down over time)
-    audio.Instrument boom = audio.instrument(.Noise);
-    boom.osc2      = audio.osc(.Saw, 0.22, -24, 0.0);
-    boom.attack    = 0.004;
-    boom.decay     = 0.85;
-    boom.sustain   = 0.18;
-    boom.release   = 1.2;
-    boom.cutoff    = 1800.0;
-    boom.resonance = 0.30;
-    boom.drive     = 0.22;
-    boom.volume    = 0.40;
-    boom.reverb    = 0.55;
-    audio.set_instrument(TR_BOOM, boom);
+    audio.set_instrument(TR_BOOM, audio.instrument(.Noise) with {
+        osc2 = audio.osc(.Saw, 0.22, -24, 0.0), attack = 0.004, decay = 0.85, sustain = 0.18,
+        release = 1.2, cutoff = 1800.0, resonance = 0.30, drive = 0.22, volume = 0.40, reverb = 0.55,
+    });
 
     // Warm sub-bass impact thud
-    audio.Instrument sub = audio.instrument(.Saw);
-    sub.osc2      = audio.osc(.Triangle, 0.45, -12, 3.0);
-    sub.osc3      = audio.osc(.Sine, 0.50, -24, 0.0);
-    sub.attack    = 0.004;
-    sub.decay     = 0.55;
-    sub.sustain   = 0.12;
-    sub.release   = 0.95;
-    sub.cutoff    = 420.0;
-    sub.resonance = 0.30;
-    sub.drive     = 0.18;
-    sub.volume    = 0.36;
-    sub.reverb    = 0.35;
-    audio.set_instrument(TR_SUB, sub);
+    audio.set_instrument(TR_SUB, audio.instrument(.Saw) with {
+        osc2 = audio.osc(.Triangle, 0.45, -12, 3.0), osc3 = audio.osc(.Sine, 0.50, -24, 0.0),
+        attack = 0.004, decay = 0.55, sustain = 0.12, release = 0.95, cutoff = 420.0, resonance = 0.30,
+        drive = 0.18, volume = 0.36, reverb = 0.35,
+    });
 
     audio.set_instrument(TR_SHIP, audio.motor_electric());
     audio.set_instrument(TR_WEATHER, audio.air_wind());
@@ -143,7 +121,7 @@ void update(float dt, float speed, float boost_ratio, float dive_rate, int sky_m
         for (int t : [TR_WIND, TR_SHIP, TR_WEATHER, TR_BELOW]) audio.channel_volume(t, 0.0);
         return;
     }
-    bool natural = cur_theme == terrain.THEME_NATURAL;
+    bool natural = cur_theme == .Natural;
     float spd01  = clamp(speed / 84.0, 0.0, 1.2);
     float dive01 = clamp(-dive_rate * 0.03, 0.0, 0.6);
     float close  = clamp(1.0 - height / 14.0, 0.0, 1.0);        // the ground throws the wind back
@@ -253,8 +231,8 @@ float heard(int track, float seconds, float speed = 40, float boost = 0, float h
 
 test "each world has its music" {
     audio.set_offline(true);
-    init(terrain.THEME_OLDSCHOOL);
-    for (int theme : [terrain.THEME_OLDSCHOOL, terrain.THEME_NATURAL, terrain.THEME_INDUSTRIAL, terrain.THEME_CYBERPUNK]) {
+    init(.Oldschool);
+    for (terrain.Theme theme : [terrain.Theme.Oldschool, terrain.Theme.Natural, terrain.Theme.Industrial, terrain.Theme.Cyberpunk]) {
         set_theme(theme);
         float music = heard(mixer.MUSIC, 6);
         assert(music > 0.01, format("{}: the music is at {}", terrain.theme_name(theme), music));
@@ -270,7 +248,7 @@ test "each world has its music" {
 }
 test "each natural land has a player of its own" {
     audio.set_offline(true);
-    init(terrain.THEME_NATURAL);
+    init(.Natural);
     string[] seen;
     for (sets.Set s : sets.table()) if (s.main == "natural") {
         band.Land l = band.land_of(s.name);
@@ -292,7 +270,7 @@ test "each natural land has a player of its own" {
 }
 test "the wind and the ship follow the speed, and water is heard from low down" {
     audio.set_offline(true);
-    init(terrain.THEME_INDUSTRIAL);
+    init(.Industrial);
     set_place(.Embers, .Water);
     float slow = heard(TR_WIND, 2, 5);
     heard(-1, 0.5, 80, 1);
@@ -302,7 +280,7 @@ test "the wind and the ship follow the speed, and water is heard from low down" 
     assert(heard(TR_BELOW, 1, 40, 0, 4) > 0.005, "water below");
     heard(-1, 0.2, 40, 0, 60);
     assert(heard(TR_BELOW, 0.5, 40, 0, 60) < 0.001, "too high to hear it");
-    set_theme(terrain.THEME_NATURAL);
+    set_theme(.Natural);
     set_place(.Clear, .Dry);
     heard(-1, 2, 30);
     assert(heard(TR_SHIP, 1, 30) < 0.001 && heard(TR_WEATHER, 1) < 0.001, "a glider in still air");
@@ -311,7 +289,7 @@ test "the wind and the ship follow the speed, and water is heard from low down" 
 }
 test "the music makes room for an explosion, and is far off until the next flight" {
     audio.set_offline(true);
-    init(terrain.THEME_CYBERPUNK);
+    init(.Cyberpunk);
     float before = heard(mixer.MUSIC, 4);
     play_explosion();
     float after = 0;
@@ -325,7 +303,7 @@ test "the music makes room for an explosion, and is far off until the next fligh
 }
 test "a ring sounds" {
     audio.set_offline(true);
-    init(terrain.THEME_NATURAL);
+    init(.Natural);
     audio.stop_all();
     audio.render_offline(48000);
     play_ring_chime(3);

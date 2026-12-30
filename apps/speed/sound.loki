@@ -29,10 +29,10 @@ int  rival = -1;            // the ship on the RIVAL track
 float rival_gap = 0;        // how far away it is
 
 audio.Instrument voice(audio.Wave wave, float attack, float decay, float sustain, float release, float cutoff, float volume) {
-    audio.Instrument i = audio.instrument(wave);
-    i.attack = attack; i.decay = decay; i.sustain = sustain; i.release = release;
-    i.cutoff = cutoff; i.volume = volume;
-    return i;
+    return audio.instrument(wave) with {
+        attack = attack, decay = decay, sustain = sustain, release = release, cutoff = cutoff,
+        volume = volume,
+    };
 }
 
 void init() {
@@ -52,33 +52,19 @@ void init() {
     audio.add_fx(RIVAL, audio.fx_flanger(0.4, 2.2, 2.5, 0.6, 0.5));
     audio.channel_volume(RIVAL, 0);
 
-    audio.Instrument shot = voice(.Square, 0.001, 0.12, 0, 0.05, 3200, 0.22);
-    shot.filter_env = 2600;
-    shot.reverb = 0.25;
-    audio.set_instrument(SHOT, shot);
+    audio.set_instrument(SHOT, voice(.Square, 0.001, 0.12, 0, 0.05, 3200, 0.22) with { filter_env = 2600, reverb = 0.25 });
 
-    audio.Instrument boom = voice(.Noise, 0.002, 0.7, 0, 0.5, 700, 0.55);
-    boom.osc2 = audio.osc(.Sine, 1, -24);
-    boom.drive = 0.5;
-    boom.reverb = 0.4;
-    audio.set_instrument(BOOM, boom);
+    audio.set_instrument(BOOM, voice(.Noise, 0.002, 0.7, 0, 0.5, 700, 0.55) with {
+        osc2 = audio.osc(.Sine, 1, -24), drive = 0.5, reverb = 0.4,
+    });
 
-    audio.Instrument chime = audio.fm_bell();
-    chime.volume = 0.24;
-    chime.reverb = 0.4;
-    audio.set_instrument(CHIME, chime);
+    audio.set_instrument(CHIME, audio.fm_bell() with { volume = 0.24, reverb = 0.4 });
 
-    audio.Instrument scrape = voice(.Noise, 0.002, 0.12, 0, 0.05, 2600, 0.2);
-    scrape.filter_mode = .BandPass;
-    audio.set_instrument(SCRAPE, scrape);
+    audio.set_instrument(SCRAPE, voice(.Noise, 0.002, 0.12, 0, 0.05, 2600, 0.2) with { filter_mode = .BandPass });
 
-    audio.Instrument metal = audio.modal_instrument(.Plate, 0.55, 1.0, 0.25);
-    metal.modal_inharmonicity = 0.45;
-    metal.modal_strike_pos = 0.12;
-    metal.drive = 0.15;
-    metal.volume = 0.32;
-    metal.reverb = 0.3;
-    audio.set_instrument(METAL, metal);
+    audio.set_instrument(METAL, audio.modal_instrument(.Plate, 0.55, 1.0, 0.25) with {
+        modal_inharmonicity = 0.45, modal_strike_pos = 0.12, drive = 0.15, volume = 0.32, reverb = 0.3,
+    });
 
     audio.Instrument beep = voice(.Square, 0.002, 0.22, 0, 0.1, 2400, 0.2);
     audio.set_instrument(BEEP, beep);
@@ -144,8 +130,8 @@ void pass(float dt, race.Ship s, float loud) {
 // What the player hears of the race: quieter the further away it is.
 void happened(race.Event e, bool own, float away) {
     float loud = own ? 1.0 : clamp(1 - away / 180, 0, 1) * 0.7;
-    if (e.what == race.Happening.Count) { audio.note(BEEP, 64, 0.9); return; }
-    if (e.what == race.Happening.Go) { audio.note(BEEP, 76, 1); audio.note(BEEP, 83, 0.8); return; }
+    if (e.what == .Count) { audio.note(BEEP, 64, 0.9); return; }
+    if (e.what == .Go) { audio.note(BEEP, 76, 1); audio.note(BEEP, 83, 0.8); return; }
     if (loud < 0.05) return;
     switch (e.what) {
         case .Fire:      audio.note(SHOT, e.force > 0.8 ? 50 : 74, loud);

@@ -32,9 +32,9 @@ audio.MidiClip piece(float bpm, int[][] chords, int[] melody, int[] spread, stri
         bool last = bar == BARS - 1;
         audio.midi_add_note(c, int(Part.Piano), ch[0], at, 3.8, 0.55);
         if (bar % 2 == 0) audio.midi_add_note(c, int(Part.Low), ch[0] - 12, at, 7, 0.6);
-        for (int i = 0; i < spread.len; i++) {
-            if (spread[i] == 0 || last) continue;       // 0: nothing on this eighth
-            audio.midi_add_note(c, int(Part.Piano), ch[spread[i]], at + float(i) * 0.5, 2.5, 0.32 + float(i % 3) * 0.05);
+        for (int i, int nth : spread) {
+            if (nth == 0 || last) continue;             // 0: nothing on this eighth
+            audio.midi_add_note(c, int(Part.Piano), ch[nth], at + i * 0.5, 2.5, 0.32 + float(i % 3) * 0.05);
         }
         if (bar % 2 == 0 && score.plays(strings, bar)) score.chord(c, int(Part.Strings), [ch[1], ch[2], ch[3]], at, 7.6, 0.6);
         if (bar % 4 == 0 && score.plays(bells, bar)) score.chord(c, int(Part.Bells), [ch[3] + 12, ch[2] + 24], at + 2.5, 2, 0.4);
@@ -87,16 +87,14 @@ void init(int first) {
     audio.add_fx(of(.Piano), audio.fx_chorus(0.35, 1.6, 10, 0, 0.35));
     audio.add_fx(of(.Piano), audio.fx_delay(0.61, 0.93, 0.3, 0.6, true, false, 0.16));
 
-    audio.Instrument strings = audio.instrument(.Saw);
-    strings.osc2 = audio.osc(.Saw, 0.9, 0, 9);
-    strings.osc3 = audio.osc(.Triangle, 0.8, 0, -7);
-    strings.attack = 2.2; strings.decay = 1; strings.sustain = 0.8; strings.release = 3.5;
-    strings.cutoff = 620;
+    audio.Instrument strings = audio.instrument(.Saw) with {
+        osc2 = audio.osc(.Saw, 0.9, 0, 9), osc3 = audio.osc(.Triangle, 0.8, 0, -7), attack = 2.2,
+        decay = 1, sustain = 0.8, release = 3.5, cutoff = 620,
+    };
     audio.set_instrument(of(.Strings), player(strings, 0.022, 0.8));
 
     audio.set_instrument(of(.Bells), player(audio.modal_vibraphone(), 0.05, 0.9));
-    audio.Instrument low = audio.instrument(.Sine);
-    low.attack = 0.4; low.decay = 2; low.sustain = 0.6; low.release = 2;
+    audio.Instrument low = audio.instrument(.Sine) with { attack = 0.4, decay = 2, sustain = 0.6, release = 2 };
     audio.set_instrument(of(.Low), player(low, 0.06, 0.2));
     if (pieces.len == 0) pieces = compose();
 }

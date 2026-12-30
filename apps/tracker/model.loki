@@ -12,13 +12,17 @@ int MAX_BARS     = 64;
 int MAX_ROWS     = 1024; // 64 bars * 16 rows/bar
 int NUM_PATTERNS = 8;
 
-class PatternData {
-    int[] note;   // -1 empty, -2 note-off, 0..127 MIDI
-    int[] inst;   // -1 track default, 0..65 preset override
-    int[] vel;    // 0 default (85), 1..99
-    int[] cmd;    // 0 none, 1=A(arp), 2=S(slide), 3=T(throttle), 4=V(vowel), 5=P(pan)
-    int[] val;    // 0..99
+enum Cmd { None, Arp, Slide, Throttle, Vowel, Pan }
+
+struct Cell {
+    int note;     // -1 empty, -2 note-off, 0..127 MIDI
+    int inst;     // -1 track default, 0..65 preset override
+    int vel;      // 0 default (85), 1..99
+    Cmd cmd;
+    int val;      // 0..99
 }
+
+Cell empty() { return Cell{ .note = -1, .inst = -1 }; }
 
 class TrackState {
     int        preset_idx;
@@ -33,16 +37,12 @@ class TrackState {
     fx_panel.FxSlot[] fx;
 }
 
-PatternData[] patterns = make(PatternData[], 0);
-TrackState[]  tracks   = make(TrackState[], 0);
-fx_panel.FxSlot[] master_fx = make(fx_panel.FxSlot[], 0);
+Cell[][] patterns = [];              // MAX_ROWS * NUM_TRACKS cells each: cell_idx()
+TrackState[]  tracks   = [];
+fx_panel.FxSlot[] master_fx = [];
 
 // Clipboard for Copy/Paste Bar (16 rows * 8 tracks)
-int[] clip_note = make(int[], 0);
-int[] clip_inst = make(int[], 0);
-int[] clip_vel  = make(int[], 0);
-int[] clip_cmd  = make(int[], 0);
-int[] clip_val  = make(int[], 0);
+Cell[] clip = [];
 bool  has_clip  = false;
 
 // Transport & global state
@@ -60,21 +60,10 @@ int cell_idx(int row, int tr) {
     return row * NUM_TRACKS + tr;
 }
 
-PatternData new_pattern() {
-    int total = MAX_ROWS * NUM_TRACKS;
-    int[] n = make(int[], total);
-    int[] ins = make(int[], total);
-    int[] v = make(int[], total);
-    int[] c = make(int[], total);
-    int[] vl = make(int[], total);
-    for (int i = 0; i < total; i++) {
-        n[i] = -1;
-        ins[i] = -1;
-        v[i] = 0;
-        c[i] = 0;
-        vl[i] = 0;
-    }
-    return PatternData{ .note = n, .inst = ins, .vel = v, .cmd = c, .val = vl };
+Cell[] new_pattern() {
+    Cell[] cells = make(Cell[], MAX_ROWS * NUM_TRACKS);
+    for (int i : 0..cells.len) cells[i] = empty();
+    return cells;
 }
 
 void init_model() {
@@ -88,16 +77,10 @@ void init_model() {
     }
     for (int t = 0; t < NUM_TRACKS; t++) {
         tracks.push(TrackState{
-            .preset_idx = 0,
             .active_inst = -1,
             .volume = 0.80,
-            .pan = 0.0,
-            .mute = false,
-            .solo = false,
-            .meter = 0.0,
             .throttle = 0.45,
-            .vowel_idx = 0,
-            .fx = make(fx_panel.FxSlot[], 0)
+            .fx = [],
         });
     }
     audio.set_music_bpm(bpm, 4);
@@ -112,9 +95,8 @@ void apply_track_preset(int tr, int pidx) {
     int p = fx_panel.clamp_int(pidx, 0, presets.preset_count() - 1);
     tracks[tr].preset_idx = p;
     tracks[tr].active_inst = p;
-    audio.Instrument inst = presets.make_preset(p);
-    inst.reverb = 0.0; // use per-track FX rack for reverb/shimmer
-    audio.set_instrument(tr, inst);
+    // the per-track FX rack does reverb/shimmer
+    audio.set_instrument(tr, presets.make_preset(p) with { reverb = 0.0 });
 }
 
 void apply_track_mixer(int tr) {
@@ -145,15 +127,6 @@ void toggle_solo(int tr) {
     audio.solo_track(tr, tracks[tr].solo);
 }
 
-audio.Vowel vowel_of_int(int idx) {
-    if (idx <= 0) return .Ah;
-    if (idx == 1) return .Eh;
-    if (idx == 2) return .Ee;
-    if (idx == 3) return .Oh;
-    if (idx == 4) return .Oo;
-    return .Mm;
-}
-
 void set_track_throttle(int tr, float val) {
     tracks[tr].throttle = clamp(val, 0.0, 1.0);
     audio.throttle(tr, tracks[tr].throttle, 0.55, 0.05);
@@ -161,7 +134,7 @@ void set_track_throttle(int tr, float val) {
 
 void set_track_vowel(int tr, int vidx) {
     tracks[tr].vowel_idx = fx_panel.clamp_int(vidx, 0, 5);
-    audio.vowel(tr, vowel_of_int(tracks[tr].vowel_idx), 0.08);
+    audio.vowel(tr, audio.Vowel(tracks[tr].vowel_idx), 0.08);
 }
 
 // --- Per-Track & Master FX Rack Management (target 0..7 = track, 8 = master) ---
@@ -173,6 +146,11 @@ int audio_target(int target) {
 fx_panel.FxSlot[] fx_list(int target) {
     if (target >= NUM_TRACKS || target < 0) return master_fx;
     return tracks[target].fx;
+}
+
+void set_fx_list(int target, fx_panel.FxSlot[] list) {
+    if (target >= NUM_TRACKS || target < 0) master_fx = list;
+    else tracks[target].fx = list;
 }
 
 int add_slot_fx(int target, int kind) {
@@ -207,133 +185,84 @@ void remove_slot_fx(int target, int slot_idx) {
     fx_panel.FxSlot[] list = fx_list(target);
     if (slot_idx < 0 || slot_idx >= list.len) return;
     audio.remove_fx(audio_target(target), list[slot_idx].id);
-    fx_panel.FxSlot[] kept = make(fx_panel.FxSlot[], 0);
-    for (int i = 0; i < list.len; i++) {
-        if (i != slot_idx) kept.push(list[i]);
-    }
-    if (target >= NUM_TRACKS || target < 0) master_fx = kept;
-    else tracks[target].fx = kept;
+    fx_panel.FxSlot[] kept = [];
+    for (int i, fx_panel.FxSlot sl : list) if (i != slot_idx) kept.push(sl);
+    set_fx_list(target, kept);
 }
 
 void clear_all_fx(int target) {
     audio.clear_fx(audio_target(target));
-    if (target >= NUM_TRACKS || target < 0) master_fx = make(fx_panel.FxSlot[], 0);
-    else tracks[target].fx = make(fx_panel.FxSlot[], 0);
+    set_fx_list(target, []);
 }
 
 // --- Pattern Editing & Bar Helpers ------------------------------------------
 
-void set_cell(int pat, int row, int tr, int note, int inst = -1, int vel = 0, int cmd = 0, int val = 0) {
+void set_cell(int pat, int row, int tr, int note, int inst = -1, int vel = 0, Cmd cmd = .None, int val = 0) {
     if (pat < 0 || pat >= NUM_PATTERNS || row < 0 || row >= MAX_ROWS || tr < 0 || tr >= NUM_TRACKS) return;
-    int idx = cell_idx(row, tr);
-    patterns[pat].note[idx] = note;
-    patterns[pat].inst[idx] = inst;
-    patterns[pat].vel[idx]  = vel;
-    patterns[pat].cmd[idx]  = cmd;
-    patterns[pat].val[idx]  = val;
+    patterns[pat][cell_idx(row, tr)] = Cell{note, inst, vel, cmd, val};
 }
 
 void clear_cell(int pat, int row, int tr) {
-    set_cell(pat, row, tr, -1, -1, 0, 0, 0);
+    set_cell(pat, row, tr, -1);
+}
+
+// The cells of a bar: a view, so writing to it changes the pattern
+Cell[] bar_of(int pat, int bar) {
+    int n = ROWS_PER_BAR * NUM_TRACKS;
+    return patterns[pat][bar * n:(bar + 1) * n];
 }
 
 bool bar_has_notes(int pat, int bar) {
-    int start = bar * ROWS_PER_BAR;
-    PatternData pd = patterns[pat];
-    for (int r = start; r < start + ROWS_PER_BAR; r++) {
-        for (int t = 0; t < NUM_TRACKS; t++) {
-            int idx = cell_idx(r, t);
-            if (pd.note[idx] != -1 || pd.cmd[idx] != 0) return true;
-        }
-    }
+    for (Cell c : bar_of(pat, bar)) if (c.note != -1 || c.cmd != .None) return true;
     return false;
 }
 
 void copy_bar(int pat, int bar) {
-    int n = ROWS_PER_BAR * NUM_TRACKS;
-    clip_note = make(int[], n);
-    clip_inst = make(int[], n);
-    clip_vel  = make(int[], n);
-    clip_cmd  = make(int[], n);
-    clip_val  = make(int[], n);
-    PatternData pd = patterns[pat];
-    int base = bar * ROWS_PER_BAR * NUM_TRACKS;
-    for (int i = 0; i < n; i++) {
-        clip_note[i] = pd.note[base + i];
-        clip_inst[i] = pd.inst[base + i];
-        clip_vel[i]  = pd.vel[base + i];
-        clip_cmd[i]  = pd.cmd[base + i];
-        clip_val[i]  = pd.val[base + i];
-    }
+    clip = [c for c in bar_of(pat, bar)];
     has_clip = true;
 }
 
 void paste_bar(int pat, int bar) {
     if (!has_clip) return;
-    int n = ROWS_PER_BAR * NUM_TRACKS;
-    PatternData pd = patterns[pat];
-    int base = bar * ROWS_PER_BAR * NUM_TRACKS;
-    for (int i = 0; i < n; i++) {
-        pd.note[base + i] = clip_note[i];
-        pd.inst[base + i] = clip_inst[i];
-        pd.vel[base + i]  = clip_vel[i];
-        pd.cmd[base + i]  = clip_cmd[i];
-        pd.val[base + i]  = clip_val[i];
-    }
+    Cell[] to = bar_of(pat, bar);
+    for (int i, Cell c : clip) to[i] = c;
 }
 
 void clear_bar(int pat, int bar) {
-    int start = bar * ROWS_PER_BAR;
-    for (int r = start; r < start + ROWS_PER_BAR; r++) {
-        for (int t = 0; t < NUM_TRACKS; t++) clear_cell(pat, r, t);
-    }
+    Cell[] cells = bar_of(pat, bar);
+    for (int i : 0..cells.len) cells[i] = empty();
 }
 
 // --- Playback Engine --------------------------------------------------------
 
 void trigger_row(int pat, int row) {
-    PatternData pd = patterns[pat];
-    for (int tr = 0; tr < NUM_TRACKS; tr++) {
-        int idx = cell_idx(row, tr);
-        int n   = pd.note[idx];
-        int ins = pd.inst[idx];
-        int vel = pd.vel[idx];
-        int cmd = pd.cmd[idx];
-        int val = pd.val[idx];
+    for (int tr : 0..NUM_TRACKS) {
+        Cell c = patterns[pat][cell_idx(row, tr)];
+        int n = c.note;
 
         // Per-cell instrument override (switches track preset cleanly!)
         if (n >= 0) {
-            int want = ins >= 0 ? ins : tracks[tr].preset_idx;
+            int want = c.inst >= 0 ? c.inst : tracks[tr].preset_idx;
             if (want != tracks[tr].active_inst) {
                 tracks[tr].active_inst = want;
-                audio.Instrument inst = presets.make_preset(want);
-                inst.reverb = 0.0;
-                audio.set_instrument(tr, inst);
+                audio.set_instrument(tr, presets.make_preset(want) with { reverb = 0.0 });
             }
             // Hi-hat choke: closed hat (33) chokes open hat (34) automatically
             if (want == 33) audio.release(tr);
-            float v_f = vel > 0 ? float(vel) / 99.0 : 0.85;
+            float v_f = c.vel > 0 ? c.vel / 99.0 : 0.85;
             audio.note(tr, n, v_f);
         } else if (n == -2) {
             audio.release(tr);
         }
 
         // Per-cell live command column
-        if (cmd == 1) {
-            // Axy: arpeggio semitones x, y
-            audio.arpeggio(tr, val / 10, val % 10);
-        } else if (cmd == 2 && n >= 0) {
-            // Sxx: portamento slide in 10ms units
-            audio.slide(tr, n, float(max(val, 1)) * 0.01);
-        } else if (cmd == 3) {
-            // Txx: Motor/Air throttle (0..99%)
-            set_track_throttle(tr, float(val) / 99.0);
-        } else if (cmd == 4) {
-            // Vxx: Voice vowel (0..5)
-            set_track_vowel(tr, val % 6);
-        } else if (cmd == 5) {
-            // Pxx: Track pan (0=L, 50=C, 99=R)
-            set_track_pan(tr, (float(val) / 49.5) - 1.0);
+        switch! (c.cmd) {
+            case .None: ;
+            case .Arp:      audio.arpeggio(tr, c.val / 10, c.val % 10);                    // Axy: semitones x, y
+            case .Slide:    if (n >= 0) audio.slide(tr, n, max(c.val, 1) * 0.01);          // Sxx: portamento in 10ms units
+            case .Throttle: set_track_throttle(tr, c.val / 99.0);                          // Txx: Motor/Air (0..99%)
+            case .Vowel:    set_track_vowel(tr, c.val % 6);                                // Vxx: Voice (0..5)
+            case .Pan:      set_track_pan(tr, c.val / 49.5 - 1.0);                         // Pxx: 0=L, 50=C, 99=R
         }
     }
 }
@@ -390,10 +319,9 @@ string pad2(int x) {
     return string(x);
 }
 
-string cmd_text(int cmd, int val) {
-    if (cmd == 0) return "...";
-    string[] ch = [" ", "A", "S", "T", "V", "P"];
-    return ch[fx_panel.clamp_int(cmd, 0, 5)] + pad2(val);
+string cmd_text(Cmd cmd, int val) {
+    if (cmd == .None) return "...";
+    return ["", "A", "S", "T", "V", "P"][int(cmd)] + pad2(val);
 }
 
 // --- Pre-loaded 8-Bar Showcase Demo Song (inside 64-bar Pattern 00) ---------
@@ -508,60 +436,41 @@ void load_demo_song() {
         }
 
         // Track 6: Concert Flute melody on bars 4..7!
-        if (bar == 4 || bar == 5) {
-            for (int s = 0; s < 16; s++) {
-                if (flute_b4[s] != -1) set_cell(0, r0 + s, 6, flute_b4[s], -1, 82);
-            }
-        } else if (bar == 6 || bar == 7) {
-            for (int s = 0; s < 16; s++) {
-                if (flute_b6[s] != -1) set_cell(0, r0 + s, 6, flute_b6[s], -1, 84);
+        if (bar >= 4) {
+            for (int s, int n : bar < 6 ? flute_b4 : flute_b6) {
+                if (n != -1) set_cell(0, r0 + s, 6, n, -1, bar < 6 ? 82 : 84);
             }
         }
 
         // Track 7: Wind Chimes sparkle on bar starts + Granular Cloud (preset 64) on bar 4!
-        if (bar == 0 || bar == 2 || bar == 6) {
-            set_cell(0, r0 + 0, 7, 67 + (bar % 3) * 2, 31, 75);
-        } else if (bar == 4) {
-            set_cell(0, r0 + 0, 7, 62, 64, 72); // Granular Cloud override!
-        } else if (bar == 5) {
-            set_cell(0, r0 + 14, 7, -2, -1, 0); // release Granular Cloud
+        switch (bar) {
+            case 0, 2, 6: set_cell(0, r0 + 0, 7, 67 + (bar % 3) * 2, 31, 75);
+            case 4:       set_cell(0, r0 + 0, 7, 62, 64, 72);       // Granular Cloud override!
+            case 5:       set_cell(0, r0 + 14, 7, -2, -1, 0);       // release Granular Cloud
         }
     }
 }
 
 // --- Save / Load Song (.lkt human-readable text format) ---------------------
 
-void! save_song(string path) {
-    string[] lines = make(string[], 0);
-    lines.push("LOKI_TRACKER_V1");
-    lines.push("META " + string(bpm) + " " + string(loop_bars) + " " + string(cur_pat) + " " + string(master_vol));
+string fx_line(int target, fx_panel.FxSlot sl) {
+    return format("FX {} {} {} {} {} {} {}", target, sl.kind, int(sl.bypassed), sl.p0, sl.p1, sl.p2, sl.p3);
+}
 
-    for (int t = 0; t < NUM_TRACKS; t++) {
-        TrackState ts = tracks[t];
-        lines.push("TRK " + string(t) + " " + string(ts.preset_idx) + " " + string(ts.volume) + " " +
-                   string(ts.pan) + " " + (ts.mute ? "1" : "0") + " " + (ts.solo ? "1" : "0"));
-        for (int f = 0; f < ts.fx.len; f++) {
-            fx_panel.FxSlot sl = ts.fx[f];
-            lines.push("FX " + string(t) + " " + string(sl.kind) + " " + (sl.bypassed ? "1" : "0") + " " +
-                       string(sl.p0) + " " + string(sl.p1) + " " + string(sl.p2) + " " + string(sl.p3));
-        }
+void! save_song(string path) {
+    string[] lines = [];
+    lines.push("LOKI_TRACKER_V1");
+    lines.push(format("META {} {} {} {}", bpm, loop_bars, cur_pat, master_vol));
+
+    for (int t, TrackState ts : tracks) {
+        lines.push(format("TRK {} {} {} {} {} {}", t, ts.preset_idx, ts.volume, ts.pan, int(ts.mute), int(ts.solo)));
+        for (fx_panel.FxSlot sl : ts.fx) lines.push(fx_line(t, sl));
     }
-    for (int f = 0; f < master_fx.len; f++) {
-        fx_panel.FxSlot sl = master_fx[f];
-        lines.push("FX " + string(NUM_TRACKS) + " " + string(sl.kind) + " " + (sl.bypassed ? "1" : "0") + " " +
-                   string(sl.p0) + " " + string(sl.p1) + " " + string(sl.p2) + " " + string(sl.p3));
-    }
-    for (int p = 0; p < NUM_PATTERNS; p++) {
-        PatternData pd = patterns[p];
-        for (int r = 0; r < MAX_ROWS; r++) {
-            for (int t = 0; t < NUM_TRACKS; t++) {
-                int idx = cell_idx(r, t);
-                if (pd.note[idx] != -1 || pd.inst[idx] != -1 || pd.vel[idx] != 0 || pd.cmd[idx] != 0) {
-                    lines.push("CELL " + string(p) + " " + string(r) + " " + string(t) + " " +
-                               string(pd.note[idx]) + " " + string(pd.inst[idx]) + " " +
-                               string(pd.vel[idx]) + " " + string(pd.cmd[idx]) + " " + string(pd.val[idx]));
-                }
-            }
+    for (fx_panel.FxSlot sl : master_fx) lines.push(fx_line(NUM_TRACKS, sl));
+    for (int p, Cell[] cells : patterns) {
+        for (int i, Cell c : cells) {
+            if (c.note == -1 && c.inst == -1 && c.vel == 0 && c.cmd == .None) continue;
+            lines.push(format("CELL {} {} {} {} {} {} {} {}", p, i / NUM_TRACKS, i % NUM_TRACKS, c.note, c.inst, c.vel, int(c.cmd), c.val));
         }
     }
 
@@ -577,12 +486,8 @@ void! load_song(string path) {
     for (int t = 0; t < NUM_TRACKS; t++) clear_all_fx(t);
     clear_all_fx(NUM_TRACKS);
 
-    string[] lines = strings.split(text, "\n");
-    for (int i = 0; i < lines.len; i++) {
-        string line = strings.trim(lines[i]);
-        if (line.len == 0) continue;
-        string[] tok = strings.split(line, " ");
-        if (tok.len == 0) continue;
+    for (string line : strings.split(text, "\n")) {
+        string[] tok = strings.split(strings.trim(line), " ");
         if (tok[0] == "META" && tok.len >= 5) {
             set_bpm_live(parse_float(tok[1]) catch 118.0);
             loop_bars = fx_panel.clamp_int(parse_int(tok[2]) catch 8, 1, MAX_BARS);
@@ -612,7 +517,7 @@ void! load_song(string path) {
         } else if (tok[0] == "CELL" && tok.len >= 9) {
             set_cell(parse_int(tok[1]) catch 0, parse_int(tok[2]) catch 0, parse_int(tok[3]) catch 0,
                      parse_int(tok[4]) catch -1, parse_int(tok[5]) catch -1, parse_int(tok[6]) catch 0,
-                     parse_int(tok[7]) catch 0, parse_int(tok[8]) catch 0);
+                     Cmd(fx_panel.clamp_int(parse_int(tok[7]) catch 0, 0, 5)), parse_int(tok[8]) catch 0);
         }
     }
 }

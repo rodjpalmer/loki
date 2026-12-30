@@ -497,10 +497,12 @@ void draw_floor(bool all) {
             int n = (x * 7919 + y * 104729) % 97;
             int c = g.level.cell(x, y);
             int i = FLOOR + (n < 60 ? 0 : n % 4);
-            if (c == procgen.WALL) i = g.level.open(x, y + 1) ? FRONT + n % 2 : ROCK;
-            else if (c == procgen.DOOR) i = CLOSED;
-            else if (c == rules.OPEN_DOOR) i = OPEN;
-            else if (c == rules.STAIRS) i = STAIRS;
+            switch (c) {
+                case procgen.WALL:    i = g.level.open(x, y + 1) ? FRONT + n % 2 : ROCK;
+                case procgen.DOOR:    i = CLOSED;
+                case rules.OPEN_DOOR: i = OPEN;
+                case rules.STAIRS:    i = STAIRS;
+            }
             tint(bright, g.eyes.sees(s));
             sprites.Part p = parts[mood + i];
             physics2d.Box b = v.box(physics2d.box(x * SIZE, y * SIZE, SIZE, SIZE));
@@ -594,9 +596,8 @@ void draw_front() {
 void draw_map(float left, float top) {
     set_color(14, 10, 24, 150);
     fill_rect(left - 4, top - 4, g.level.w * 4 + 8, g.level.h * 4 + 8);
-    for (int i = 0; i < g.level.cells.len; i++) {
-        if (!g.eyes.known[i] || g.level.cells[i] == procgen.WALL) continue;
-        int c = g.level.cells[i];
+    for (int i, int c : g.level.cells) {
+        if (!g.eyes.known[i] || c == procgen.WALL) continue;
         if (c == rules.STAIRS) set_color(255, 226, 110, 255);
         else if (g.eyes.now[i]) set_color(150, 150, 180, 230); else set_color(90, 88, 116, 200);
         fill_rect(left + i % g.level.w * 4, top + i / g.level.w * 4, 4, 4);

@@ -236,8 +236,7 @@ int next_main(int from, int dir) {
 }
 
 int find_set(string name) {
-    Set[] s = sets();
-    for (int i = 0; i < s.len; i++) if (s[i].name == name) return i;
+    for (int i, Set s : sets()) if (s.name == name) return i;
     return -1;
 }
 
@@ -356,7 +355,7 @@ texture.Image join(texture.Image[] pictures, bool shade) {
     int wide = size * ATLAS_TILES;
     int unit = size / OWN_PX;
     u8[] rgba = make(u8[], wide * wide * 4);
-    for (int t = 0; t < pictures.len; t++) {
+    for (int t : 0..pictures.len) {
         int left = (t % ATLAS_TILES) * size;
         int top = (t / ATLAS_TILES) * size;
         int cap = t == T_GRASS_SIDE ? T_GRASS_TOP : t == T_SNOW_SIDE ? T_SNOW_TOP : -1;
@@ -416,7 +415,7 @@ class Easel {
     texture.Image[] lights;
 
     bool moves() {
-        for (int t = 0; t < tiles.len; t++) if (tile_moves(t)) return true;
+        for (int t : 0..tiles.len) if (tile_moves(t)) return true;
         return false;
     }
     // Under a decal the game's own block may move.
@@ -427,8 +426,8 @@ class Easel {
     Atlas at(float time) {
         bool first = pictures.len == 0;
         bool shines = false;
-        for (int t = 0; t < tiles.len; t++) {
-            texture.Recipe r = tiles[t].recipe.at(time);
+        for (int t, shiny.Named tile : tiles) {
+            texture.Recipe r = tile.recipe.at(time);
             shines = shines || (!own && glows(r));
             if (!first && !tile_moves(t)) continue;
             texture.Image picture = texture.tile(r, px);
