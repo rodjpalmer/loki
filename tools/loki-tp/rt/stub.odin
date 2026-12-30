@@ -27,6 +27,8 @@ _loki_entry :: ""
 _loki_files := [?][2]string{{"", ""}}
 _loki_collections := [?][2]string{{"", ""}}
 _loki_n_funcs :: 0
+_loki_id :: ""
+_loki_assets: []u8
 _loki_host_register :: proc(vm: ^loki.VM) {}
 _loki_host_shutdown :: proc() {}
 _loki_has_tick := true

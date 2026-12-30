@@ -2706,6 +2706,7 @@ emit_main :: proc(e: ^TP_Emit) {
 _loki_run :: #force_no_inline proc() {
 `)
 	if e.tp.used_small do strings.write_string(sb, "\t_loki_start_tick = time.tick_now()\n")
+	if e.tp.mode != .Main && e.tp.mode != .Test do strings.write_string(sb, "\t_loki_drop_console()\n")
 	if e.tp.used_host do strings.write_string(sb, "\t_loki_host_start()\n")
 	if e.tp.has_init {
 		fmt.sbprintf(sb, "\tfn_%d()\n", e.prog.init.index)

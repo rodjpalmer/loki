@@ -54,6 +54,28 @@ Everything in the language works, and [bench/features.md](../../../bench/feature
 - **`==` on two `Any`** compares the type and the value, so equal strings are equal. The VM compares the references there: equal strings may differ, and `0` equals `false`.
 - **`spawn`** starts a thread with its own memory. What goes through a `MessageQueue` is copied, and every spawned function has its own globals, as in the VM.
 
+## Assets, state and `meta.toml`
+
+```sh
+loki-tp critter        # critter.exe, with critter/assets in it
+```
+
+`loki-tp` reads the folder of the script, whether you give it the folder or the script that belongs to it:
+
+| | |
+|---|---|
+| `assets` | are packed into the executable, and [`app.assets`](../sys/app.md) reads them from there. Only if the program, or a module it imports, uses `loki:app` |
+| `state` | is never packed. The program keeps it in the folder that the system has for this user, such as `%LOCALAPPDATA%\loki\ID\state`, as [a bundle](fenrir.md) does. If there is a folder `state` next to the executable, it uses that one: for a program on a USB stick. `ID` is `id` in `meta.toml`, or the name of the program. A program made with `-test` always uses `state` next to it |
+| `name`, `version`, `author` | show in the properties of the executable. Windows only |
+| `icon` | a PNG in the folder, best 256x256 or more and square: the icon of the executable and its window. Windows only |
+
+A bundle and an executable share the state of an `id`: a player who changes from one to the other keeps the saved games.
+
+- Unlike a bundle, an executable isn't locked: `app.system` is the whole computer, and `[bastion]` in `meta.toml` does nothing.
+- With `-emit-odin -o critter.odin` the assets are in `critter.assets.zip` beside it, which the Odin compiler reads. Without `-o` there is no place for them.
+- **DLLs** (Windows): a program that uses SDL3 gets `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to it, and those for WebP, TIFF and AVIF if there are such pictures in `assets`. `loki-tp` lists them. Give them away together with the executable, or it doesn't start.
+- **The console** (Windows): a program with `frame()` that is started with a double click closes its console window, and shows a runtime error in a message box. Started from a terminal, it prints there as always.
+
 ## Memory
 
 Memory is freed by a garbage collector instead of reference counts. Each thread has its own heap and collects after 64 MB of new objects, or as much as is in use if that is more. `collect()` does it at once and returns how many blocks were freed, not only those in cycles. The stack is searched conservatively: something that looks like a pointer keeps an object alive. With `-O0`, variables that are no longer used stay on the stack, so `collect()` may find less there.
@@ -67,7 +89,7 @@ Native functions of modules are written for the VM's values. A program that call
 
 Each call converts the arguments, with all they refer to, and copies back what the function changed. That is slower than the call in the VM for large data, so pass a `binary` rather than a big `T[]` of objects in hot loops. `loki:io`, `loki:sys`, `time`, `sleep`, the math and the text functions need none of this.
 
-Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries next to them (Windows) or installed, like `loki`. On Linux and macOS `loki-tp` itself does too, as it knows those modules; on Windows it runs without them. A `-O3` build with modules takes some 15 seconds; use `-O1` while trying things (about 3).
+Programs that use `sdl:*`, `loki:audio` or `frame()` need the SDL3 libraries next to them (Windows, where `loki-tp` puts them there) or installed, like `loki`. On Linux and macOS `loki-tp` itself does too, as it knows those modules; on Windows it runs without them. A `-O3` build with modules takes some 15 seconds; use `-O1` while trying things (about 3).
 
 ---
 

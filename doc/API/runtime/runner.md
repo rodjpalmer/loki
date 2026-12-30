@@ -50,6 +50,7 @@ critter/
 ```toml
 main = "scene.loki"     # only if the script isn't named after the folder
 name = "3D scene"
+version = "1.2"
 ```
 
 | Key | |
@@ -57,8 +58,10 @@ name = "3D scene"
 | `main` | the script, in this folder or one below it |
 | `id` | names the folder for the state of its [bundle](fenrir.md#making-one), such as `"rod.critter"` |
 | `[bastion]` | what its bundle [asks the user for](fenrir.md#asking-for-more): the network, the clipboard... |
+| `name`, `version`, `author` | texts. [`loki-tp`](loki_tp.md#assets-state-and-metatoml) puts them in the executable |
+| `icon` | a PNG in this folder, such as `"icon.png"`, for the executable of `loki-tp` |
 
-Other keys, such as `name`, `version` and `author`, are free to use and do nothing for now.
+Other keys are free to use and do nothing.
 
 Next to the script a program can have the folders `assets` and `state`, which [`loki:app`](../sys/app.md) finds wherever `loki` was started. Other paths in a script, apart from imports, start at the folder that `loki` was started in.
 

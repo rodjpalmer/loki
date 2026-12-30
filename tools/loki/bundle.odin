@@ -15,14 +15,8 @@ is_bundle :: proc(path: string) -> bool {
 
 // Where the state of a bundle is: a folder of the user, by the program's id.
 state_of :: proc(id: string) -> string {
-	folder := folder_of_id(id)
+	folder := loki.program_folder(id)
 	return fmt.tprintf("%s/state", folder) if folder != "" else ""
-}
-
-folder_of_id :: proc(id: string) -> string {
-	dir, err := os.user_data_dir(context.temp_allocator)
-	if err != nil do return ""
-	return fmt.tprintf("%s/loki/%s", dir, id)
 }
 
 // The files that compiling reads, by the path it asks for.

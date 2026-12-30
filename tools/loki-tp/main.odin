@@ -135,6 +135,26 @@ run :: proc() -> int {
 		}
 		script, app = strings.clone(entry), strings.clone(name)
 	}
+	dir, meta := program_meta(script, app != script)
+	about, merr := loki.meta_about(meta)
+	base: loki.Meta
+	if merr == "" do base, merr = loki.meta_read(meta)
+	if merr != "" {
+		fmt.eprintfln("loki-tp: %s/%s: %s", dir, loki.META_FILE, merr)
+		return 1
+	}
+	if about.name == "" do about.name = stem(app)
+	id := base.id if base.id != "" else stem(app)
+	assets := fmt.aprintf("%s/assets", dir)
+	resources: []u8
+	when ODIN_OS == .Windows {
+		if meta != "" && !tests && !emit_odin {
+			if resources, merr = make_resources(about, dir); merr != "" {
+				fmt.eprintln("loki-tp:", merr)
+				return 1
+			}
+		}
+	}
 
 	if !has_std {
 		if dir, ok := find_std(); ok {
@@ -184,10 +204,21 @@ run :: proc() -> int {
 			fmt.eprintfln("loki-tp: no Loki source in '%s' (there should be a loki/ in it)", loki_dir)
 			return 1
 		}
+		if !tests do host.id = id
 		vm2, lerr := load_for_host(string(src_bytes), script, collections[:], modules, &host)
 		if lerr != "" {
 			fmt.eprintln(lerr)
 			return 1
+		}
+		// The zip goes next to the Odin file, whose #load reads it
+		if has_files(assets) {
+			if "app.Files" not_in vm2.prog.type_by_name {
+				fmt.eprintln("loki-tp: the assets aren't in the program, as it doesn't use loki:app")
+			} else if emit_odin && out_path == "" {
+				fmt.eprintln("loki-tp: the assets aren't in this source: give it a name with -o")
+			} else {
+				host.assets = fmt.aprintf("%s.assets.zip", stem(out_path if emit_odin else keep_odin if keep_odin != "" else "main.odin"))
+			}
 		}
 		odin_src, _, terr = transpile_program(vm2.prog, tests, &host, has_sdl)
 	}
@@ -197,8 +228,21 @@ run :: proc() -> int {
 	}
 	defer delete(odin_src)
 
+	// Writes it, and says how many there are
+	pack_assets :: proc(host: ^Host, odin_file, assets: string) -> (count: int, ok: bool) {
+		if host.assets == "" do return 0, true
+		to := odin_file[:strings.last_index_any(odin_file, "/\\") + 1]
+		err: string
+		if count, err = loki.assets_write(fmt.tprintf("%s%s", to, host.assets), assets); err != "" {
+			fmt.eprintln("loki-tp:", err)
+			return 0, false
+		}
+		return count, true
+	}
+
 	if emit_odin {
 		if out_path != "" {
+			if _, ok := pack_assets(&host, out_path, assets); !ok do return 1
 			if werr := os.write_entire_file(out_path, transmute([]u8)odin_src); werr != nil {
 				fmt.eprintln("loki-tp: failed to write", out_path)
 				return 1
@@ -244,6 +288,9 @@ run :: proc() -> int {
 		}
 	}
 
+	asset_count, packed := pack_assets(&host, odin_file, assets)
+	if !packed do return 1
+
 	exe_path := out_path
 	if exe_path == "" {
 		if run_now {
@@ -269,10 +316,15 @@ run :: proc() -> int {
 	append(&cmd, fmt.tprintf("-out:%s", exe_path))
 	when ODIN_OS == .Windows {
 		// loki:vm brings SDL3 for the scripts it runs: load it when one uses it
+		if len(resources) > 0 {
+			res := fmt.tprintf("%s.res", strings.trim_suffix(odin_file, ".odin"))
+			if os.write_entire_file(res, resources) == nil do append(&cmd, fmt.tprintf("-resource:%s", res))
+		}
 		if needs_host do append(&cmd, "-extra-linker-flags:/DELAYLOAD:SDL3.dll /DELAYLOAD:SDL3_image.dll /DELAYLOAD:SDL3_ttf.dll delayimp.lib")
 	}
 
 	state, stdout, stderr, perr := os.process_exec(os.Process_Desc{command = cmd[:]}, context.temp_allocator)
+	if len(resources) > 0 do _ = os.remove(fmt.tprintf("%s.res", strings.trim_suffix(odin_file, ".odin")))
 	if perr != nil {
 		fmt.eprintln("loki-tp: failed to invoke 'odin' (is odin on PATH?):", perr)
 		return 1
@@ -283,6 +335,12 @@ run :: proc() -> int {
 		fmt.eprintln("loki-tp: odin build failed")
 		return 1
 	}
+
+	dlls, no_dlls: []string
+	when ODIN_OS == .Windows {
+		if host_has(&host, "sdl3") do dlls, no_dlls = copy_dlls(exe_path, assets if host.assets != "" else "")
+	}
+	if len(no_dlls) > 0 do fmt.eprintfln("loki-tp: the program needs %s next to it, which I can't find", strings.join(no_dlls, ", ", context.temp_allocator))
 
 	if run_now {
 		rcmd := make([dynamic]string, context.temp_allocator)
@@ -303,6 +361,8 @@ run :: proc() -> int {
 	} else {
 		fmt.printf("loki-tp: built native Odin binary '%s' (%s)\n", exe_path, opt_flag)
 	}
+	if asset_count > 0 do fmt.printfln("loki-tp: with %d asset%s in it", asset_count, "" if asset_count == 1 else "s")
+	if len(dlls) > 0 do fmt.printfln("loki-tp: it needs these next to it: %s", strings.join(dlls, ", ", context.temp_allocator))
 	return 0
 }
 
@@ -320,11 +380,14 @@ script_needs_gui :: proc(src: string) -> bool {
 	return false
 }
 
+// The name of a file without its folder and .loki or .odin
+stem :: proc(path: string) -> string {
+	base := path[strings.last_index_any(path, "/\\") + 1:]
+	return strings.trim_suffix(strings.trim_suffix(base, ".loki"), ".odin")
+}
+
 default_output_path :: proc(script: string) -> string {
-	base := strings.trim_suffix(script, ".loki")
-	if sl := strings.last_index_any(base, "/\\"); sl >= 0 {
-		base = base[sl + 1:]
-	}
+	base := stem(script)
 	when ODIN_OS == .Windows {
 		return fmt.tprintf("%s.exe", base)
 	} else {

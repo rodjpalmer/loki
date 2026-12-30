@@ -679,6 +679,29 @@ meta_read :: proc(text: string) -> (meta: Meta, err: string) {
 	return meta, ""
 }
 
+// What an executable says about itself (loki-tp). Not set: "".
+Meta_About :: struct {
+	name, version, author: string,
+	icon: string, // a picture in the folder
+}
+
+meta_about :: proc(text: string) -> (about: Meta_About, err: string) {
+	root, terr := toml_table(text)
+	if terr != "" do return {}, terr
+	keys := [?]string{"name", "version", "author", "icon"}
+	for to, i in ([]^string{&about.name, &about.version, &about.author, &about.icon}) {
+		n := find_key(&root, keys[i])
+		if n == nil do continue
+		if n.type != .Str do return {}, fmt.tprintf("%s should be text, in quotes", keys[i])
+		to^ = n.s
+	}
+	if about.icon != "" {
+		shown, ok := jail_clean("/", about.icon)
+		if !ok || shown[1:] != about.icon do return {}, "icon should be a file in this folder, such as \"icon.png\""
+	}
+	return
+}
+
 // One thing that a program asks for in [bastion], named like the rule of the bastion.
 Ask :: struct {
 	name: string, // net, listen, clipboard, desktop, system

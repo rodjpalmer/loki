@@ -183,7 +183,7 @@ clean :: proc(s: string, n: int) -> string {
 // By what is in the file. "" if it can't be read, and then nothing is remembered.
 @(private="file")
 answer_file :: proc(path, id: string) -> string {
-	folder := folder_of_id(id)
+	folder := loki.program_folder(id)
 	if folder == "" do return ""
 	sum, err := hash.hash_file_by_name(.SHA256, path, allocator = context.temp_allocator)
 	if err != nil do return ""

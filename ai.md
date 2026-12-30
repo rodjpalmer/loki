@@ -52,7 +52,7 @@
   - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki -check critter`, `loki -test critter`, `loki-tp critter`). See "Programs as Folders" below
   - `loki -bastion:root=DIR script.loki` — sandboxed execution
   - `loki -bundle critter` — make `critter.fenrir`, one file with scripts and `assets/`; `loki critter.fenrir` runs it locked: only `app.assets`, `app.state` and files that the user names as arguments, picks in a dialog or drops work; other files and the network give `.Denied`, unless `meta.toml` asks and the user says yes: `[bastion]` with `net = ["host:443"]`, `listen`, `clipboard = true`, `desktop`, `system`, `why = "..."`
-  - `loki-tp script.loki -o app.exe` — build standalone binary
+  - `loki-tp script.loki -o app.exe` — build standalone binary. For a folder: `loki-tp critter -o out/critter.exe`, with `critter/assets` packed in it and the SDL3 DLLs put next to it
 
 ### Programs as Folders: `apps/` and `examples/`
 
@@ -65,7 +65,7 @@
 apps/critter/
   critter.loki    the program: has the folder's name, and main() or frame()
   rules.loki      a module of it: import "rules.loki"; then rules.step(...)
-  meta.toml       name = "Critter"   version = "1.0"   id = "me.critter"
+  meta.toml       name = "Critter"   version = "1.0"   id = "me.critter"   icon = "icon.png"
   assets/         files that come with it, read only:  app.assets.path("map.txt")
   state/          files that it writes, made by itself: app.state.write_text("save.txt", s)
 ```

@@ -39,7 +39,14 @@ _loki_panic :: #force_no_inline proc(at: int, format: string, args: ..any) -> ! 
 		}
 	}
 	_loki_restore_console()
+	_loki_fail(msg)
+}
+
+// The last words of a program. One without a console says them in a message box.
+_loki_show: proc(msg: string)
+_loki_fail :: proc(msg: string) -> ! {
 	fmt.eprintln(msg)
+	if _loki_show != nil do _loki_show(msg)
 	_loki_exit(1)
 }
 

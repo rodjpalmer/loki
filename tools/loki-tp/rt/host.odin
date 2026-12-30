@@ -49,7 +49,7 @@ _loki_host_start :: proc() {
 	vm := loki.vm_create()
 	vm.use_jit = false
 	_loki_host_register(vm)
-	if dir, err := os.get_executable_directory(context.temp_allocator); err == nil do loki.vm_set_app_dir(vm, dir)
+	_loki_host_files(vm)
 	b := loki.Bundle{entry = _loki_entry}
 	for f in _loki_files do b.files[f[0]] = f[1]
 	for c in _loki_collections do b.collections[c[0]] = c[1]
@@ -65,6 +65,28 @@ _loki_host_start :: proc() {
 	}
 	_loki_main_vm = vm
 	_loki_vm = vm
+}
+
+// Its assets are in the program. The state is next to it, if there is such a folder, or else in
+// the one that the system has for this user.
+_loki_host_files :: proc(vm: ^loki.VM) {
+	dir, err := os.get_executable_directory(context.temp_allocator)
+	if err != nil do dir = "."
+	state := fmt.tprintf("%s/state", dir)
+	if _loki_id != "" && !os.is_directory(state) { // "": a program of tests leaves nothing there
+		if folder := loki.program_folder(_loki_id); folder != "" do state = fmt.tprintf("%s/state", folder)
+	}
+	if len(_loki_assets) == 0 {
+		loki.vm_set_app(vm, fmt.tprintf("%s/assets", dir), state)
+		return
+	}
+	pack, perr := loki.pack_open_bytes(_loki_assets)
+	if perr != nil {
+		fmt.eprintln("the assets in this program are damaged")
+		_loki_exit(1)
+	}
+	loki.vm_set_app_pack(vm, pack, state)
+	loki.pack_close(pack) // the VM keeps it
 }
 
 _loki_restore_console :: proc() { loki.restore_console() }

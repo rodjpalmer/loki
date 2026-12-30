@@ -29,6 +29,8 @@ Host :: struct {
 	files:       map[string]string, // virtual path -> source
 	collections: map[string]string, // name -> virtual directory
 	modules:     []string,          // names in MODULES
+	assets:      string,            // the zip next to the Odin file, or ""
+	id:          string,            // names the folder for its state
 }
 
 host_has :: proc(host: ^Host, module: string) -> bool {
@@ -100,6 +102,9 @@ emit_host_tables :: proc(sb: ^strings.Builder, host: ^Host, n_funcs: int) {
 		strings.write_string(sb, "}\n")
 	}
 	fmt.sbprintf(sb, "_loki_entry :: %q\n_loki_n_funcs :: %d\n", host.entry, n_funcs)
+	fmt.sbprintf(sb, "_loki_id :: %q\n", host.id)
+	if host.assets != "" do fmt.sbprintf(sb, "_loki_assets := #load(%q)\n", host.assets)
+	else do strings.write_string(sb, "_loki_assets: []u8\n")
 	pairs(sb, "_loki_files", host.files)
 	pairs(sb, "_loki_collections", host.collections)
 	strings.write_string(sb, "_loki_host_register :: proc(vm: ^loki.VM) {\n")

@@ -5,7 +5,7 @@ You have a folder with a game or a tool, and somebody else should run it. There 
 | | Make it with | They need | It may touch their files |
 |---|---|---|---|
 | `critter.fenrir` | `loki -bundle critter` | `loki` | only its own state, and what they allow |
-| `critter.exe` | `loki-tp critter` | the folder `assets` next to it, and SDL3's DLLs for a window | yes, like any program |
+| `critter.exe` | `loki-tp critter` | nothing, or for a window the DLLs that come with it | yes, like any program |
 
 References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki_tp.md), [`loki:app`](../API/sys/app.md). Example: [`examples/permissions`](../../examples/permissions/permissions.loki) asks for a server. The games and the tracker in [`apps`](../../apps) are made to be given away: `loki -bundle apps/roguelike`.
 
@@ -26,10 +26,12 @@ critter/
 # meta.toml
 name = "Critter"
 version = "1.0"
+author = "Rod"
+icon = "icon.png"
 id = "rod.critter"
 ```
 
-`id` names the folder for saved games on the computer of the player. Two programs with the same one share it, so put your own name in front.
+`id` names the folder for saved games on the computer of the player. Two programs with the same one share it, so put your own name in front. `name`, `version`, `author` and `icon` (a PNG) show in Windows on what `loki-tp` makes.
 
 ## Only use assets and state
 
@@ -71,6 +73,17 @@ loki -state:try critter.fenrir
 ```
 
 The last line runs it as others will: locked, and with new state, in the folder `try` instead of your own.
+
+For an executable, make a folder for it, as SDL3's DLLs go next to it:
+
+```sh
+mkdir out
+loki-tp critter -o out/critter.exe
+```
+
+The assets are in the executable. Give away everything in `out`, for example as a zip. It runs on one kind of system, the one it was made on (Windows, Linux or macOS), and it isn't locked, so its users have to trust you. Its state is where that of the bundle is.
+
+A new executable without a signature can look suspicious to a virus scanner: Windows Defender now and then takes one of `loki-tp` for a trojan (`Wacatac`, a guess of its machine learning) and removes it. Signing it helps, and so does [reporting it to Microsoft](https://www.microsoft.com/wdsi/filesubmission) as a mistake. A bundle doesn't have this problem.
 
 ## Files of the player
 

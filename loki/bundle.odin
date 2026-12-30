@@ -85,6 +85,23 @@ bundle_write :: proc(path: string, b: ^Bundle, meta, assets: string) -> (asset_c
 	return
 }
 
+// Only the assets, for a program that has them in itself (loki-tp).
+assets_write :: proc(path, assets: string) -> (count: int, err: string) {
+	zw: zip.Writer
+	if e := zip.create(&zw, path, {deterministic = true}); e != nil do return 0, fmt.tprintf("can't write %s: %v", path, e)
+	defer zip.close(&zw)
+	if count, err = bundle_assets(&zw, assets, "assets"); err != "" do return
+	if e := zip.commit(&zw); e != nil do return 0, fmt.tprintf("can't write %s: %v", path, e)
+	return
+}
+
+// Where a program with this id keeps its things on the computer of a user: "" if there is no such place.
+program_folder :: proc(id: string) -> string {
+	dir, err := os.user_data_dir(context.temp_allocator)
+	if err != nil do return ""
+	return fmt.tprintf("%s/loki/%s", dir, id)
+}
+
 @(private="file")
 bundle_assets :: proc(zw: ^zip.Writer, dir, name: string) -> (count: int, err: string) {
 	entries, rerr := os.read_all_directory_by_path(dir, context.temp_allocator)
@@ -124,7 +141,6 @@ bundle_name_ok :: proc(name: string) -> (err: string) {
 	return fmt.tprintf("\"%s\" can't go in a bundle: not every system can have a file with that name", name)
 }
 
-@(private="file")
 bundle_id_ok :: proc(id: string) -> bool {
 	return id != "" && len(id) <= 100 && id[0] != '.' && !strings.contains_any(id, "/\\*?\"<>|") && utf8.valid_string(id) && bundle_name_ok(id) == ""
 }

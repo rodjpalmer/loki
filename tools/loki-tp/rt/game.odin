@@ -6,6 +6,7 @@
 package rt
 
 import "core:fmt"
+import "core:strings"
 import SDL "vendor:sdl3"
 import loki "../../../loki"
 import loki_sdl3 "../../../loki/sdl3"
@@ -46,10 +47,33 @@ _loki_register_clock :: proc(vm: ^loki.VM, prelude: string) {
 // Each of the script's functions says if it wants to go on, or gives an Error.
 _loki_game_call :: proc(name: string, on: bool, err: rawptr) -> bool {
 	if err != nil {
-		fmt.eprintfln("[loki] %s() failed: %s", name, _loki_error_story(err))
-		_loki_exit(1)
+		_loki_fail(fmt.tprintf("[loki] %s() failed: %s", name, _loki_error_story(err)))
 	}
 	return on
+}
+
+// Windows gives a program that somebody double-clicks a console of its own, which has no use
+// behind a window. One that was there before, or a file for the output, stays.
+when ODIN_OS == .Windows {
+	foreign import _loki_kernel32 "system:Kernel32.lib"
+	@(default_calling_convention = "system")
+	foreign _loki_kernel32 {
+		GetConsoleProcessList :: proc(list: [^]u32, n: u32) -> u32 ---
+		FreeConsole           :: proc() -> b32 ---
+		GetStdHandle          :: proc(which: u32) -> rawptr ---
+		GetFileType           :: proc(file: rawptr) -> u32 ---
+	}
+}
+_loki_drop_console :: proc() {
+	when ODIN_OS == .Windows {
+		list: [2]u32
+		CONSOLE :: 2 // FILE_TYPE_CHAR
+		if GetConsoleProcessList(&list[0], 2) != 1 || GetFileType(GetStdHandle(transmute(u32)i32(-12))) != CONSOLE do return
+		FreeConsole()
+		_loki_show = proc(msg: string) {
+			_ = SDL.ShowSimpleMessageBox({.ERROR}, "The program stopped", strings.clone_to_cstring(msg, context.temp_allocator), nil)
+		}
+	}
 }
 
 _loki_run_game :: proc() -> ! {
