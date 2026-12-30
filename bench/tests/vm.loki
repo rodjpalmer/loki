@@ -124,7 +124,7 @@ string! refused(string body) {
 
 test "what lambdas and function types can't do is explained" {
     string[] bad = [
-        "void main() { Walker w = {.update = Zombie.update}; }", "cannot use",
+        "void main() { Walker w = {.update = Zombie.update}; }", "cannot use 'void(Zombie this, float)' as 'void(Walker this, float)'",
         "void w(Walker this, float dt) { } void main() { Entity.update f = w; }", "cannot use",
         "void main() { Walker w = {.update = a => a}; }", "has 1 parameter(s)",
         "void main() { auto f = (a, b) => a + b; }", "write them, as in",
@@ -141,6 +141,9 @@ test "what lambdas and function types can't do is explained" {
         "class A { Walker.update f; }", "would have to be an interface",
         "class A { Entity.updat f; }", "has no method 'updat'",
         "class A { void(Walker this) f; } void main() { A a = {}; a.f(); }", "takes a 'Walker' as 'this'",
+        "class A { void() update; } void main() { Entity e = A{}; }", "its field 'update' is a 'void()', and should be a 'Entity.update'",
+        "class A { void update(int n) { } } void main() { Entity e = A{}; }", "its method should be 'void update(float)'",
+        "alias M = map[string]int; signature M F(int a); void main() { F f = 1; }", "as '(map[string]int)(int)'",
         "alias A = B; alias B = A;", "made from itself",
         "interface I { void m(I.m x); } void main() { I.m f = null; }", "made from itself",
     ];
@@ -148,4 +151,17 @@ test "what lambdas and function types can't do is explained" {
         string said = try refused(bad[i]);
         assert(strings.contains(said, bad[i + 1]), bad[i] + "\n  gives: " + said);
     }
+}
+
+test "function values survive a reload" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    string start = "interface Entity { void update(int n); } class Walker { int x; Entity.update update; int(int) f; } "
+        + "void wander(Walker this, int n) { x += n; } void rest(Entity this, int n) { } int next(int n) { return n + %; } "
+        + "Walker w = {.update = wander, .f = next}; Walker idle = {.update = rest}; "
+        + "int go() { w.update(w.f(1)); idle.update(1); return w.x; }";
+    try m.load(strings.replace(start, "%", "1"));
+    assert(int(try m.call("go", [])) == 2);
+    try m.load(strings.replace(start, "%", "10"));
+    assert(int(try m.call("go", [])) == 13);
 }

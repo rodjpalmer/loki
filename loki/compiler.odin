@@ -1139,10 +1139,16 @@ missing_member :: proc(have, iface: ^Type) -> string {
 	for m in iface.methods {
 		if have.kind != .Struct do return fmt.tprintf(" (missing method '%s')", m.name)
 		hm := find_method(have, m.name)
-		if hm == nil do return fmt.tprintf(" (missing method '%s')", m.name)
+		if hm == nil {
+			fi := field_index(have, m.name)
+			if fi < 0 do return fmt.tprintf(" (missing method '%s')", m.name)
+			if fn_field_mode(have, have.fields[fi].type, m.params, m.ret) != .No do continue
+			return fmt.tprintf(" (its field '%s' is a '%s', and should be a '%s.%s')", m.name, type_name(have.fields[fi].type), type_name(iface), m.name)
+		}
 		if !method_sig_equal(hm^, m) {
-			ft := func_type_name(m.params, nil, allocator = context.temp_allocator)
-			return fmt.tprintf(" (its method should be '%s %s%s')", type_name(m.ret), m.name, ft[2:])
+			b := strings.builder_make(context.temp_allocator)
+			write_param_types(&b, m.params)
+			return fmt.tprintf(" (its method should be '%s %s%s')", type_name(m.ret), m.name, strings.to_string(b))
 		}
 	}
 	return ""

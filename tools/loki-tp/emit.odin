@@ -469,7 +469,7 @@ emit_tables :: proc(e: ^TP_Emit) {
 		ft := 0
 		if e.plain_wraps[f.index] || e.bound_wraps[f.index] || e.closure_envs[f.index] do ft = tp_func_type(prog, f).index
 		if e.plain_wraps[f.index] {
-			fmt.sbprintf(sb, "\t{{call = rawptr(_wrap_fn_%d), name = %q, index = %d, type_ = %d}},\n", f.index, f.name, f.index, ft)
+			fmt.sbprintf(sb, "\t{{call = rawptr(_wrap_fn_%d), name = %q, index = %d, type_ = %d}},\n", f.index, f.name, f.index, tp_ref_type(prog, f).index)
 		}
 		if e.bound_wraps[f.index] {
 			kind := ".Receiver_Value" if f.owner.is_value else ".Receiver"
@@ -568,8 +568,9 @@ emit_wrappers :: proc(e: ^TP_Emit) {
 	slice.sort(pids[:])
 	for fid in pids {
 		f := e.prog.funcs[fid]
+		params := tp_ref_type(e.prog, f).params // a method takes its receiver first
 		fmt.sbprintf(sb, "_wrap_fn_%d :: proc(_env: rawptr", fid)
-		for p, i in f.params {
+		for p, i in params {
 			fmt.sbprintf(sb, ", p%d: %s", i, odin_type(e, p))
 		}
 		strings.write_byte(sb, ')')
@@ -578,7 +579,7 @@ emit_wrappers :: proc(e: ^TP_Emit) {
 		strings.write_string(sb, " {\n\t")
 		if has_ret do strings.write_string(sb, "return ")
 		fmt.sbprintf(sb, "fn_%d(", fid)
-		for _, i in f.params {
+		for _, i in params {
 			if i > 0 do strings.write_string(sb, ", ")
 			fmt.sbprintf(sb, "p%d", i)
 		}
@@ -1469,7 +1470,7 @@ emit_ins_raw :: proc(
 			fmt.sbprintf(sb, "%s%s = &_loki_types[%d]\n", indent, stack_name(e, sp, prog.t_type), desc_index(v.type))
 		case .Func:
 			fo := (^loki.Func_Obj)(v.obj)
-			ft := tp_func_type(prog, fo.func)
+			ft := tp_ref_type(prog, fo.func)
 			fmt.sbprintf(sb, "%s%s = %s{{call = _wrap_fn_%d, env = nil}}\n",
 				indent, stack_name(e, sp, ft), odin_type(e, ft), fo.func.index)
 		}
@@ -2436,9 +2437,8 @@ emit_ins_raw :: proc(
 
 	// --- Reflection, spawn, queries ---
 	case .Type_Of:
-		v_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _loki_type(%s.tid) if %s.ptr != nil else nil\n", indent, stack_name(e, sp - 1, prog.t_type),
-			v_v, v_v)
+		v_v, v_t := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_type_of(%s)\n", indent, stack_name(e, sp - 1, prog.t_type), coerce_expr(e, v_v, v_t, prog.t_any))
 
 	case .Make_Bound_Iface:
 		rv, rt := sv(e, cur[:], nl, sp - 1)

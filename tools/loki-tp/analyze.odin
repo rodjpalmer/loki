@@ -16,6 +16,7 @@ tp_is_supported_native :: loki.tp_is_supported_native
 tp_hint_at          :: loki.tp_hint_at
 tp_step             :: loki.tp_step
 tp_func_type        :: loki.tp_func_type
+tp_ref_type         :: loki.tp_ref_type
 tp_method_func_type :: loki.tp_method_func_type
 
 tp_analyze_program :: proc(prog: ^loki.Program, tests: bool, allocator := context.temp_allocator) -> (tp: TP_Program, err: string) {

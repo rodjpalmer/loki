@@ -603,7 +603,7 @@ tp_step :: proc(
 		case .Type:   append(cur, prog.t_type)
 		case .Func:
 			fo := (^Func_Obj)(v.obj)
-			ft := tp_func_type(prog, fo.func)
+			ft := tp_ref_type(prog, fo.func)
 			tp_mark_type(tp, ft)
 			append(cur, ft)
 		case:
@@ -1105,7 +1105,16 @@ tp_step :: proc(
 
 // Finds or synthesizes a Func ^Type for a user function/method/lambda.
 tp_func_type :: proc(prog: ^Program, f: ^Func) -> ^Type {
-	return tp_method_func_type(prog, f.params[:], f.ret)
+	return tp_method_func_type(prog, f.params[:], f.ret, f.has_this)
+}
+
+// The same for a plain reference to it: Player.update takes the receiver first.
+tp_ref_type :: proc(prog: ^Program, f: ^Func) -> ^Type {
+	if f.owner == nil do return tp_func_type(prog, f)
+	params := make([]^Type, len(f.params) + 1, context.temp_allocator)
+	params[0] = f.owner
+	copy(params[1:], f.params[:])
+	return tp_method_func_type(prog, params, f.ret, true)
 }
 
 // The type of `value.name` without a call, where that is a method that takes argc
@@ -1119,22 +1128,18 @@ tp_bound_type :: proc(prog: ^Program, t: ^Type, name: string, argc: int) -> ^Typ
 	return tp_method_func_type(prog, ft.params[len(ft.params) - argc:], ft.ret)
 }
 
-tp_method_func_type :: proc(prog: ^Program, params: []^Type, ret: ^Type) -> ^Type {
+tp_method_func_type :: proc(prog: ^Program, params: []^Type, ret: ^Type, has_this := false) -> ^Type {
 	// Look up an existing matching Func type in prog.types first.
-	for t in prog.types {
-		if t.kind != .Func do continue
-		if len(t.params) != len(params) do continue
-		if t.ret != ret do continue
-		match := true
-		for p, i in params {
-			if t.params[i] != p { match = false; break }
-		}
-		if match do return t
+	search: for t in prog.types {
+		if t.kind != .Func || t.has_this != has_this || len(t.params) != len(params) || t.ret != ret do continue
+		for p, i in params do if t.params[i] != p do continue search
+		return t
 	}
 	// Synthesize a temporary Type in prog's arena (using temp_allocator is safe for tp lifetime).
 	t := new(Type, context.temp_allocator)
 	t.kind = .Func
 	t.params = params
+	t.has_this = has_this
 	t.ret = ret if ret != nil else prog.t_void
 	t.index = len(prog.types)
 	append(&prog.types, t)

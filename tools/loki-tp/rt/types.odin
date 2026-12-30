@@ -132,6 +132,15 @@ _loki_float :: proc(t: ^Loki_Type, p: rawptr) -> f64 {
 	return f64((^f32)(p)^) if t.size == 4 else (^f64)(p)^
 }
 
+_loki_type_of :: proc(a: Loki_Any) -> ^Loki_Type {
+	if a.ptr == nil do return nil
+	t := _loki_type(a.tid)
+	if t.kind != .Func do return t
+	// what the function takes, whatever the variable was declared as
+	info := _loki_fn_inner((^Loki_Raw_Fn)(a.ptr))
+	return _loki_type(info.type_) if info != nil else nil
+}
+
 // The function itself, not one that loki-tp put in front of it (see emit_adapters).
 _loki_fn_inner :: proc(f: ^Loki_Raw_Fn) -> ^Loki_Fn {
 	info := _loki_fn_info(f.call)
@@ -240,7 +249,7 @@ _loki_write :: proc(b: ^strings.Builder, t: ^Loki_Type, p: rawptr, quote := fals
 	case .Func:
 		f := _loki_fn_inner((^Loki_Raw_Fn)(p))
 		if f == nil do strings.write_string(b, "null")
-		else do fmt.sbprintf(b, "<fn %s>", f.name)
+		else do fmt.sbprintf(b, "<function %s>", f.name)
 	case .Queue:
 		strings.write_string(b, "<MessageQueue>" if (^rawptr)(p)^ != nil else "null")
 	case .Type:

@@ -575,7 +575,7 @@ The old way to write these, `fn(int) -> int`, `fn(int x) -> int { return x * 2; 
 
 - Function values are refcounted references. Plain function references cost no allocation, while delegates and capturing lambdas are small objects.
 - `==` compares identity.
-- `print` shows `<fn name>`.
+- `print` shows `<function name>`.
 - Cycles formed through captures (a button whose `on_click` lambda captures the button) are reclaimed by the cycle collector.
 - Natives (`extern`s) are values too: `float(float) f = sqrt;`.
 - Hosts can call a callback a script hands them with `loki.vm_call_value(vm, fn_value, args...)`.

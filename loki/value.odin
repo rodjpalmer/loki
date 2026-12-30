@@ -1261,7 +1261,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		strings.write_byte(b, '}')
 	case .Func:
 		fo := (^Func_Obj)(v.obj)
-		fmt.sbprintf(b, "<fn %s>", fo.func.name)
+		fmt.sbprintf(b, "<function %s>", fo.func.name)
 	case .Queue:
 		strings.write_string(b, "<MessageQueue>")
 	case .Type:
@@ -1455,20 +1455,31 @@ func_fits :: proc(have, want: ^Type) -> bool {
 	return true
 }
 
+// Ret(Params), as it is written in a script.
 func_type_name :: proc(params: []^Type, ret: ^Type, has_this := false, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
-	strings.write_string(&b, "fn(")
-	for p, i in params {
-		if i > 0 do strings.write_string(&b, ", ")
-		strings.write_string(&b, type_name(p))
-		if i == 0 && has_this do strings.write_string(&b, " this")
-	}
-	strings.write_byte(&b, ')')
-	if ret != nil && ret.kind != .Void {
-		strings.write_string(&b, " -> ")
-		strings.write_string(&b, type_name(ret))
-	}
+	strings.write_string(&b, inner_type_name(ret) if ret != nil else "void")
+	write_param_types(&b, params, has_this)
 	return strings.to_string(b)
+}
+
+write_param_types :: proc(b: ^strings.Builder, params: []^Type, has_this := false) {
+	strings.write_byte(b, '(')
+	for p, i in params {
+		if i > 0 do strings.write_string(b, ", ")
+		strings.write_string(b, type_name(p))
+		if i == 0 && has_this do strings.write_string(b, " this")
+	}
+	strings.write_byte(b, ')')
+}
+
+// The name of a type with something behind it: map[string]int(int) is a map of
+// functions, and a function that returns a map is (map[string]int)(int). A script
+// needs an alias for that, but the names have to differ: types are found by them.
+@(private="file")
+inner_type_name :: proc(t: ^Type) -> string {
+	is_map := t.kind == .Map || t.kind == .Result && t.elem.kind == .Map
+	return fmt.tprintf("(%s)", type_name(t)) if is_map else type_name(t)
 }
 
 method_sig_equal :: proc(a, b: Method) -> bool {
@@ -1504,8 +1515,8 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 
 type_name :: proc(t: ^Type) -> string {
 	if t == nil do return "?"
-	if t.kind == .Slice do return fmt.tprintf("%s[]", type_name(t.elem))
-	if t.kind == .Fixed_Array do return fmt.tprintf("%s[%d]", type_name(t.elem), t.array_len)
+	if t.kind == .Slice do return fmt.tprintf("%s[]", inner_type_name(t.elem))
+	if t.kind == .Fixed_Array do return fmt.tprintf("%s[%d]", inner_type_name(t.elem), t.array_len)
 	if t.kind == .Result do return fmt.tprintf("%s!", type_name(t.elem))
 	if t.kind == .Map do return fmt.tprintf("map[%s]%s", type_name(t.key), type_name(t.elem))
 	if t.kind == .Table do return fmt.tprintf("%s<%s>", type_name(t.key), type_name(t.elem))

@@ -266,3 +266,18 @@ test "the old way still works" {
     f = g;
     assert(f(3, 1) == 2);
 }
+
+int count_all(Walker this, int a) { return a; }
+class Slots { void(Walker this, float) a; Compare<int> b; int(int) c; int[](int) d; int!(string) e; Op[] f; int(int)(string) g; }
+
+test "the names of function types" {
+    string[] names = [t.type.name for t in type_of(Slots).fields];
+    assert(string(names) == "[\"void(Walker this, float)\", \"bool(int, int)\", \"int(int)\", \"int[](int)\", \"int!(string)\", \"int(int, int)[]\", \"int(int)(string)\"]", string(names));
+    Any f = count_all;
+    assert(type_of(f).name == "int(Walker this, int)");
+    f = Walker.step;
+    assert(type_of(f).name == "void(Walker this, float)");
+    f = Walker{}.step;
+    assert(type_of(f).name == "void(float)");
+    assert(string(f) == "<function Walker.step>");
+}

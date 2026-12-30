@@ -45,4 +45,19 @@ void main() {
     Plain p = {.get = () => 7.5};
     got = p;
     print(got.get());
+    names();
+}
+
+class P { int n; int add(int k) { return n + k; } }
+int twice(int x) { return x * 2; }
+void go(P this, int k) { n += k; }
+class H { void(P this, int) f; int(P, int) g; }
+void names() {
+    P p = {.n = 1};
+    int(P, int) f = P.add;              // the method takes its receiver first
+    print(f(p, 2), type_of(f).name, type_of(twice).name, type_of(go).name);
+    Any a = f; Any b = twice; Any c = go; Any d = p.add;
+    print(type_of(a).name, type_of(b).name, type_of(c).name, type_of(d).name);
+    print(a, b, c, d);
+    for (TypeField t : type_of(H).fields) print(t.name, t.type.name);
 }
