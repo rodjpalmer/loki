@@ -54,6 +54,7 @@ All are off when left at 0. A material that uses none of them is drawn by the sa
 | `Texture mirror` | reflects this instead, on flat ground: the `.texture` of a target that `begin_mirror` has drawn |
 | `float slide_u`, `float slide_v` | moves the normal and glow maps over the surface, 1 being the whole picture. Two copies of the normal map cross then, as waves do |
 | `float fade_from`, `float fade_to` | it dissolves with the distance to the camera, between these two. Give it an `a` below 255, such as 254: for fine detail that lies over something plainer, so that nobody sees where it begins |
+| `float rim` | light in the fine hairs of the outline, 0 to 1, most against the sun: fur, wool, moss, cloth |
 | `float bare` | how much less of [`coat` and `wet`](#snow-sand-and-wetness) it gets, 0 to 1. 1: none, for what moves or is indoors |
 
 `g3d.Mesh` has `vertices` and `triangles`, which are counts.

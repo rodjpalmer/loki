@@ -39,7 +39,7 @@ layout(set = 3, binding = 2) uniform Surface {
     vec4 slide;            // xy: how far the normal and glow maps have moved, z: 1 if they do, w: from here it fades with the distance
     vec4 mirror;           // x: on, y: ripple, zw: 1 / size of the target
     vec4 sky;              // rgb: colour of the sky, a: strength of the environment (0: none)
-    vec4 ground;           // rgb
+    vec4 ground;           // rgb, a: rim, the soft light around the outline
     mat4 sun;              // from the world to the shadow map
     vec4 shadow;           // x: strength (0: none), y: how soft, z: a pixel of the map, w: a pixel in the world
     vec4 sun_scale;        // x: 1 / the square of what `sun` does to lengths across, y: along its light
@@ -222,6 +222,11 @@ void main() {
             float ps = pd > 0.0 ? pow(max(dot(n, normalize(pl + to_eye)), 0.0), shininess) : 0.0;
             light += scene.point_color[i].rgb * pd * fall;
             highlight += scene.point_color[i].rgb * ps * fall * gleam;
+        }
+        if (surface.ground.a > 0.0) {
+            // fine hairs at the outline catch the light, most of all with the sun behind them
+            float edge = pow(1.0 - clamp(dot(n, to_eye), 0.0, 1.0), 3.0);
+            light += surface.ground.a * edge * (scene.ambient.rgb + sun * (0.3 + 0.9 * max(-dot(l, to_eye), 0.0)));
         }
         rgb = rgb * light + highlight;
     }

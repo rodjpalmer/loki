@@ -42,7 +42,7 @@ const string HELP = `Makes pieces of the real world for games.
   --size KM         how wide and high (10)
   --name NAME       of the region, and of its folder
   --out FOLDER      where it goes; otherwise regions/NAME in the state of this program
-  --simple, --full  which layers: all, or without trees, hedges, picture, rock and species (simple)
+  --simple, --full  which layers: all, or without trees, hedges, picture, rock, species and animals (simple)
   --layer L=B       layer L by the builder B; L=none: without it
   --only L,L        makes these layers again
   --again           makes everything again`;
@@ -285,7 +285,7 @@ void panel(float h, region.Key[] keys, string wrong) {
     ctx.muted_label("Click on the map: " + geo.written(middle, 3));
     name = ctx.textbox("name", name, "Name of the region");
     size = ctx.slider("Kilometres", size, 1, 100, "{:.0f}");
-    full = ctx.checkbox("Trees, species, rock, picture too", full);
+    full = ctx.checkbox("Trees, plants, animals, rock, picture too", full);
     ctx.label(wrong != "" ? wrong : format("{} chunks", keys.len));
     if (busy) {
         ctx.progress(part);

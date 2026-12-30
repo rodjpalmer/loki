@@ -77,6 +77,7 @@ class Material {
     float bare;             // how much less of coat() and wet() it gets, 0..1. 1: none, for what moves or is indoors
     float fade_from, fade_to; // dissolves with the distance to the camera, between these (0: it doesn't). With an a
                             // below 255: detail that lies over something plainer
+    float rim;              // light in the fine hairs of its outline, most against the sun: fur, moss, cloth. 0..1
 }
 
 // Water, for draw_water. std:3d/water has lakes and seas ready made, and surfaces that know how deep they are.
@@ -1558,7 +1559,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	covered := 1 - clamp(field_f(mat, "bare"), 0, 1)
 	if unlit do covered = 0
 	coated, soaked := g3d.coat.a * covered, g3d.wet.x * covered
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || field_f(mat, "fade_to") > 0
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || field_f(mat, "fade_to") > 0 || (field_f(mat, "rim") > 0 && !unlit)
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
@@ -1594,6 +1595,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	s.data.sky = g3d.sky_color
 	s.data.sky.w = g3d.around_strength if g3d.around != nil else 0
 	s.data.ground = g3d.scene.ambient * 0.5
+	s.data.ground.w = field_f(mat, "rim")
 	if s.shadow {
 		t := &gpu.targets[g3d.shadow - 1]
 		pixel := 1 / f32(t.w)
