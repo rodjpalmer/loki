@@ -280,7 +280,7 @@ def main():
     ap.add_argument("names", nargs="*", help="probes or programs whose path contains this (default: all; features.md is only written for all)")
     ap.add_argument("--accept", action="store_true", help="write features.md even if something got worse")
     ap.add_argument("--no-write", action="store_true", help="only check")
-    ap.add_argument("--workers", type=int, default=3)   # native builds take 1 to 2 GB each
+    ap.add_argument("--workers", type=int, default=5)   # native builds take 1 to 2 GB each
     args = ap.parse_args()
     tools = Tools()
     probes = sorted((HERE / "features").glob("*.loki"))

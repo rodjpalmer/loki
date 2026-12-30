@@ -64,7 +64,7 @@ printf 'void main() { print("from a folder"); }\n' >"$tmp/tool/start.loki"
 printf 'main = "start.loki"\n' >"$tmp/tool/meta.toml"
 # Never more than LOKI_JOBS builds at a time: each takes 1 to 2 GB of memory. These go one
 # after the other, beside those of the tests below.
-jobs=${LOKI_JOBS:-3}
+jobs=${LOKI_JOBS:-5}
 [ "$jobs" -ge 2 ] || jobs=2
 {
     build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" bench/tests/loki_tp/semantics.loki
