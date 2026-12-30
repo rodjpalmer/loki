@@ -241,7 +241,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Tools
 
-- [ ] Format on save in VS Code. `loki -format -` does the work already, but the plugin has no code of its own yet, only a grammar and snippets.
+- [ ] Format Document and format on save in VS Code, through `loki -format -`. See the [notes](#formatting-in-vs-code).
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
 
@@ -332,6 +332,21 @@ Single-threaded functions that pause and go on (unlike `spawn`, which starts an 
   - Structured combinators: `task.all`, `task.race`, `task.timeout`.
   - Non-blocking integration with `loki:net`, `loki:http`, `loki:mqtt`, `loki:nats`, `loki:redis`, `loki:time`, plus `await q.recv_async()` to bridge `spawn()` worker `MessageQueue`s into `frame(dt)` without polling.
   - Standalone `async void! main()` runs an automatic event loop in `loki`; embedded/SDL scripts drive it via `loop.poll(dt)`.
+
+## Formatting in VS Code
+
+The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has a grammar and snippets but no code, so Format Document (Shift+Alt+F) does nothing for Loki.
+
+- **What `loki` does already:** `loki -format -` reads the script from standard input and writes it laid out to standard output, with the line endings it came with. If it can't, it writes nothing there, exits with 1, and says why on standard error: `loki: input: 1:11: this text never ends`, with line and column from 1.
+- **The code:** one plain `extension.js`, without Node packages or a build step. It calls `vscode.languages.registerDocumentFormattingEditProvider("loki", ...)`, starts `loki -format -` with `child_process.spawn` (no shell), writes `document.getText()` to it as UTF-8, and returns one edit for the whole text, or none if nothing changed. Format Document, `editor.formatOnSave` and unsaved files then work by themselves. Stop the process when VS Code cancels, and after a few seconds.
+- **Which `loki`:** a setting `loki.path`; if it is empty, `bin/loki.exe` (`bin/loki` elsewhere) in the workspace folder, then `loki` on the PATH. If there is none, say so once and name the setting.
+- **Errors:** never touch the text. Show the message in the status bar or as a diagnostic at its line and column, not in a pop-up: with format on save, half-written scripts are normal.
+- **Format on save** stays the user's choice. Put `"[loki]": { "editor.formatOnSave": true, "editor.defaultFormatter": "<publisher>.<name>" }` in the plugin's readme, and perhaps in this repository's `.vscode/settings.json`.
+- **`package.json`:** `"main": "./extension.js"`, `"activationEvents": ["onLanguage:loki"]`, the setting under `contributes.configuration` (`"scope": "machine-overridable"`), and `capabilities.untrustedWorkspaces` as `"limited"`: a folder that isn't trusted must not choose which program runs, neither with `loki.path` nor with its own `bin/loki.exe`. New version number.
+- **`build-vsix.ps1`** lists everything by hand: add `extension.js` to `$files` and `.js` (`application/javascript`) to `$contentTypes`. It also calls the plugin a web extension (`__web_extension`, `ExtensionKind` `ui,workspace,web`), which can't start programs: make that `workspace`. Check `.vscodeignore` too.
+- **Try:** a script with `\r\n`, one with `\n`, one with letters like `é`, an unsaved one, one with an error (stays as it is), format on save, and no `loki` to be found. A second format changes nothing.
+- **Until then**, a task that runs `bin/loki.exe -format ${file}`, with a key binding to `workbench.action.tasks.runTask`, does the same for saved files.
+- **Later:** the same process with `-check` could show compile errors in the editor, a first step to the language server.
 
 ## `.lasm`
 
