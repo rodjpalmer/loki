@@ -33,6 +33,7 @@ Profile :: struct {
 	system:      bool,              // everything: no bastion at all
 	log:         bool,              // tell on stderr what is denied
 	takes_files: bool,              // the user can give it more: loki.vm_give
+	root_in_state: bool,           // see loki.Bastion. For the host, no rule
 }
 
 Net_Rule :: struct {
@@ -160,7 +161,7 @@ apply :: proc(vm: ^loki.VM, p: ^Profile) -> (err: string) {
 	} else if (p.has_read || p.has_write) && vm.root == "" {
 		return "policy: \"read\" and \"write\" need a \"root\""
 	}
-	loki.vm_set_bastion(vm, {check = check, destroy = destroy, data = p, takes_files = p.takes_files})
+	loki.vm_set_bastion(vm, {check = check, destroy = destroy, data = p, takes_files = p.takes_files, root_in_state = p.root_in_state && p.root != ""})
 	return ""
 }
 

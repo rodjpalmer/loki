@@ -29,6 +29,8 @@ It has
 
 and not `state`, scripts that nobody imports, and files outside of `assets`: a program that reads `"level.txt"` from the folder it starts in has to read it with [`app.assets`](../sys/app.md) instead.
 
+Empty folders in `assets` are left out.
+
 The program is compiled first, so an error in it stops the bundle. None of its code runs. The scripts are in there as you wrote them, where anybody can read them. The same program always gives the same file.
 
 `id` in `meta.toml` names the folder where the program keeps its state on the computer of the user. Choose one that nobody else has, and never change it:
@@ -125,6 +127,8 @@ loki convert.fenrir photo.png --out=small.png
 Use the path as you got it, with `app.system` or any loader: `load_texture(sys.args()[0])`. Only that path works. If the user picks `small`, then `small.png` is `.Denied`, so give the save dialog a name with its ending. Files that such a file refers to, such as the textures of a glTF model, are refused too, unless the user gives the folder. A SQLite database works, with the files that SQLite makes next to it.
 
 It lasts until the program ends: next time the user has to name or pick the file again, so keep a copy in `app.state` if you need one. This works with every `-bastion:` option except `root`. An inner VM of [`loki:vm`](vm.md) with a policy gets none of it.
+
+A bundle can lock scripts of its own, such as mods, into a folder of its state: `vm.Options{ .root = app.state.path("mods/a") }`. See [`examples/sandbox`](../../../examples/sandbox/sandbox.loki).
 
 ### The Question
 

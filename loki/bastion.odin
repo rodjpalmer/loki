@@ -63,6 +63,10 @@ Bastion :: struct {
 	given:       [dynamic]Given,
 	given_lock:  sync.Mutex,
 
+	// The root of this VM is a folder in the program's own state (mount.odin), which the bastions
+	// around it have no say in: so they aren't asked about files in there.
+	root_in_state: bool,
+
 	outer:   ^Bastion, // is asked too
 	root:    string,   // of the VM it was set on: Request.what is a path in there
 	refs:    int,      // atomic
@@ -75,6 +79,7 @@ Given :: struct {
 }
 
 @(private) PATH_OPS :: bit_set[Access]{.Fs_Stat, .Fs_Open, .Fs_Mutate, .Import, .Sys_Chdir}
+@(private) FILE_OPS :: bit_set[Access]{.Fs_Stat, .Fs_Open, .Fs_Mutate, .Import}
 // These could do anything, also outside of the root
 @(private) ROOTLESS_OPS :: bit_set[Access]{.Proc_Exec, .Env_Write, .Jit_Asm}
 
@@ -123,6 +128,7 @@ bastion_allows :: proc(b: ^Bastion, r: Request) -> bool {
 			if q.what == "" do return false
 		}
 		if x.check == nil || !x.check(x, q) do return false
+		if x.root_in_state && r.op in FILE_OPS do return true
 	}
 	return true
 }

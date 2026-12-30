@@ -212,6 +212,60 @@ check "nothing else" "" "$(ls photos | grep new)"
 printf one >"a b.txt"
 check "with a root a name is one in there" "read NotFound" "$(go "-bastion:root=else" files.fenrir "a b.txt" new.txt photos my.db x | tr '|' '\n' | grep '^read')"
 
+# --- scripts that it locks in a folder of its state ---
+mkdir -p mods/assets/skeleton/mods/a/data mods/assets/skeleton/mods/b mods/assets/kit
+echo hidden >mods/assets/skeleton/top.txt
+echo empty >mods/assets/skeleton/mods/a/data/empty.txt # empty folders aren't packed
+echo other >mods/assets/skeleton/mods/b/b.txt
+echo mine >mods/assets/skeleton/mods/a/a.txt
+printf 'string say() { return "from next to it"; }\n' >mods/assets/skeleton/mods/a/part.loki
+cat >mods/assets/skeleton/mods/a/main.loki <<'END'
+import "part"; import "loki:app"; import "loki:data"; import "loki:net"; import "loki:sys"; import "loki:vm"; import "sdl:files";
+void t(string what, void!() f) { f() catch (e) { print(what, e.kind); return; }; print(what, "ok"); }
+void worker(MessageQueue q, Any state) { q.send(files.read_text("/a.txt") catch "no"); }
+void! main() {
+    print(part.say());
+    t("read", () => { assert(try files.read_text("a.txt") == "mine\n"); });
+    t("write", () => { try files.write_text("/data/new.txt", "x"); });
+    t("write elsewhere", () => { try files.write_text("/new.txt", "x"); });
+    t("next to it", () => { try files.read_text("../b/b.txt"); });
+    t("state", () => { try app.state.read_text("top.txt"); });
+    t("assets", () => { try app.assets.read_text("skeleton/top.txt"); });
+    t("system", () => { try files.read_text("C:/Windows/win.ini"); });
+    t("net", () => { try net.connect("127.0.0.1", 9); });
+    t("exec", () => { try sys.exec(["whoami"]); });
+    t("database", () => { data.DB db = try data.open("/data/x.db"); try db.exec("CREATE TABLE t (a INTEGER)"); });
+    t("other database", () => { data.DB db = try data.open("/data/y.db"); try db.exec("ATTACH '../../../top.db' AS o"); });
+    print("spawned", spawn(worker, 0).recv());
+    vm.VM g = try vm.create(vm.Options{ .root = "/data" });
+    try g.load("import \"sdl:files\"; string f(string p) { return files.read_text(p) catch (e) { return string(e.kind); }; }");
+    print("inner", try g.call("f", ["new.txt"]), try g.call("f", ["/a.txt"]));
+}
+END
+cat >mods/mods.loki <<'END'
+import "loki:app"; import "loki:vm";
+void! run(string root) {
+    vm.Options o = vm.Options{ .root = root, .policy = "{ read: ['/'], write: ['/data'] }" };
+    vm.VM m = try vm.create(o);
+    try m.load(try app.state.read_text("mods/a/main.loki"));
+    try m.call("main", []);
+}
+void! main() {
+    vm.create(vm.Options{ .root = app.state.path("mods/none") }) catch (e) { print("none", e.kind); };
+    try run(app.state.path("mods/a"));
+    for (string r : [app.state.path("../.."), app.assets.path("kit"), "."]) vm.create(vm.Options{ .root = r }) catch (e) { print(r, e.kind); };
+    print(app.state.exists("mods/a/data/new.txt"), app.state.exists("mods/a/new.txt"));
+}
+END
+plain "$loki" -state:m1 mods >mods.txt
+want="none NotFound|from next to it|read ok|write ok|write elsewhere Denied|next to it NotFound|state NotFound|assets NotFound|system Denied|net Denied|exec Denied|database ok|other database Failed|spawned mine||inner x NotFound|assets:/kit Invalid|true false|"
+check "locked in state, in a folder" "$want" "$(tr '\n' '|' <mods.txt)"
+bundle mods >/dev/null
+check "and in the bundle" "$want" "$(plain "$loki" -state:m2 mods.fenrir | grep -v '^\. ' | tr '\n' '|')"
+check "but nowhere else" ". Denied" "$(plain "$loki" -state:m3 mods.fenrir | grep '^\. ')"
+bundle "$here/examples/sandbox" >/dev/null
+check "examples/sandbox" "$(plain "$loki" -state:m4 "$here/examples/sandbox")" "$(plain "$loki" -state:m5 sandbox.fenrir)"
+
 # --- asking the user (the form: ask.loki in this folder) ---
 mkdir wants
 cat >wants/wants.loki <<'END'
