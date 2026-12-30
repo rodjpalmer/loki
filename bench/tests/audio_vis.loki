@@ -1,0 +1,209 @@
+// Audio taps, FFT spectrum analysis, and std:audio/vis plugin rack (headless, offline).
+import "loki:audio";
+import "loki:themes";
+import "loki:ui";
+import "std:audio/vis";
+
+int peak_band(float[] bands) {
+    int best = 0;
+    for (int i = 1; i < bands.len; i++) {
+        if (bands[i] > bands[best]) best = i;
+    }
+    return best;
+}
+
+float max_abs(float[] xs) {
+    float m = 0.0;
+    for (float x : xs) {
+        float a = abs(x);
+        if (a > m) m = a;
+    }
+    return m;
+}
+
+void reset_audio() {
+    audio.set_offline(true);
+    audio.stop_all();
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.channel_pan(0, 0.0);
+    audio.channel_pan(1, 0.0);
+    audio.channel_volume(0, 1.0);
+    audio.channel_volume(1, 1.0);
+    audio.render_offline(4800);
+}
+
+audio.Instrument sine_inst() {
+    return audio.instrument(.Sine) with { attack = 0.002, decay = 0.05, sustain = 1.0, release = 0.02, cutoff = 0.0, reverb = 0.0 };
+}
+
+// Draws nothing, and remembers where each text went
+class Nowhere {
+    map[string]ui.Rect texts;
+    void begin_frame(float w, float h) { texts = {}; }
+    void end_frame() {}
+    void push_clip(ui.Rect r) {}
+    void pop_clip() {}
+    void fill_rect(ui.Rect r, ui.Color c) {}
+    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
+    void fill_gradient_rect(ui.Rect r, ui.Color a, ui.Color b, bool h) {}
+    void fill_circle(float x, float y, float rad, ui.Color c) {}
+    void stroke_circle(float x, float y, float rad, ui.Color c, float th) {}
+    void fill_triangle(float a, float b, float c, float d, float e, float f, ui.Color k) {}
+    void draw_line(float a, float b, float c, float d, ui.Color k) {}
+    void draw_text(string s, float x, float y, ui.Color c) { texts[s] = ui.rect(x, y, measure_text(s), 14.0); }
+    float measure_text(string s) { return float(rune_count(s)) * 7.0; }
+    float line_height() { return 14.0; }
+    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+}
+
+class CustomVis {
+    int updates;
+    float last_peak;
+    string name() { return "Custom Pulse"; }
+    void update(vis.Frame f) {
+        updates += 1;
+        last_peak = max(f.peak_l, f.peak_r);
+    }
+    void draw(float x, float y, float w, float h, themes.Palette pal) {}
+}
+
+test "master waveform, peaks, and stereo panning" {
+    reset_audio();
+    audio.set_instrument(0, sine_inst());
+    audio.channel_pan(0, -1.0); // hard left
+    audio.note(0, 69, 0.9);
+    audio.render_offline(2400);
+
+    float[] wl = audio.waveform(-1, 256, 1);
+    float[] wr = audio.waveform(-1, 256, 2);
+    float[] wm = audio.waveform(-1, 256, 0);
+    float[] pk = audio.peaks(-1);
+
+    assert(wl.len == 256 && wr.len == 256 && wm.len == 256);
+    assert(pk.len == 4);
+    assert(max_abs(wl) > 0.1, "left waveform should have signal");
+    assert(max_abs(wr) < 0.01, "right waveform should be near silent when panned hard left");
+    assert(pk[0] > 0.1 && pk[2] > 0.05, "left peak/rms should be active");
+    assert(pk[1] < 0.01 && pk[3] < 0.01, "right peak/rms should be near silent");
+    audio.stop_all();
+}
+
+test "FFT spectrum separates low and high sine tones" {
+    reset_audio();
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 69, 0.9); // A4 = 440 Hz
+    audio.render_offline(4800);
+    float[] low_spec = audio.spectrum(-1, 64);
+    int b_low = peak_band(low_spec);
+
+    reset_audio();
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 105, 0.9); // A7 = 3520 Hz
+    audio.render_offline(4800);
+    float[] high_spec = audio.spectrum(-1, 64);
+    int b_high = peak_band(high_spec);
+
+    assert(low_spec.len == 64 && high_spec.len == 64);
+    assert(low_spec[b_low] > 0.5, format("low tone peak too quiet: {}", low_spec[b_low]));
+    assert(high_spec[b_high] > 0.5, format("high tone peak too quiet: {}", high_spec[b_high]));
+    assert(b_high > b_low + 12, format("expected high band ({}) >> low band ({})", b_high, b_low));
+    audio.stop_all();
+}
+
+test "per-track tap isolates track 1 from track 0" {
+    reset_audio();
+    audio.tap(1, true);
+    audio.set_instrument(0, sine_inst());
+    audio.set_instrument(1, sine_inst());
+    audio.note(0, 69, 0.9); // only track 0 plays
+    audio.render_offline(2400);
+
+    float[] p0 = audio.peaks(-1);
+    float[] p1 = audio.peaks(1);
+    assert(p0[0] > 0.1, "master should hear track 0");
+    assert(p1[0] < 0.001 && p1[2] < 0.001, "tapped track 1 should stay silent");
+
+    audio.note(1, 76, 0.9);
+    audio.render_offline(2400);
+    float[] p1_after = audio.peaks(1);
+    assert(p1_after[0] > 0.1 && p1_after[2] > 0.05, "tapped track 1 should capture its own signal");
+
+    audio.tap(1, false);
+    float[] p1_off = audio.peaks(1);
+    assert(p1_off[0] == 0.0 && p1_off[2] == 0.0, "disabled tap should report zeros");
+    audio.stop_all();
+}
+
+test "vis sampler smooths bands and decays when silent" {
+    reset_audio();
+    vis.Sampler s = vis.sampler(-1, 32, 128);
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 69, 0.9);
+    audio.render_offline(2400);
+
+    vis.Frame active = s.sample(0.05, 4.0, [0.5]);
+    assert(active.beat == 4.0);
+    assert(active.bands.len == 32 && active.peaks.len == 32);
+    assert(active.wave_l.len == 128 && active.wave_r.len == 128 && active.wave.len == 128);
+    assert(active.bass + active.mid + active.high > 0.05);
+
+    float before = max_abs(active.bands);
+    audio.stop_all();
+    audio.render_offline(4800);
+    vis.Frame decayed = s.sample(0.2);
+    assert(max_abs(decayed.bands) < before, "smoothed bands should decay after silence");
+}
+
+test "vis rack switching, custom plugin, and dropdown" {
+    reset_audio();
+    vis.Rack r = vis.rack(-1, "test_vis");
+    assert(r.items.len == 6);
+    assert(r.current_name() == "Spectrum");
+
+    r.next();
+    assert(r.current_name() == "Oscilloscope");
+    r.select("Vectorscope");
+    assert(r.current_name() == "Vectorscope");
+
+    CustomVis cv = CustomVis{};
+    r.add(cv);
+    r.select("Custom Pulse");
+    assert(r.current_name() == "Custom Pulse");
+
+    audio.set_instrument(0, sine_inst());
+    audio.note(0, 69, 0.9);
+    audio.render_offline(2400);
+    r.update(0.016, 1.5);
+    assert(cv.updates == 1 && cv.last_peak > 0.1);
+
+    // Verify draw_dropdown switches via ui.Context
+    Nowhere n = Nowhere{ .texts = {} };
+    ui.Context ctx = ui.create(n);
+    r.select("Spectrum");
+    ctx.begin(400, 400, 0.016);
+    ctx.begin_area(ui.rect(0, 0, 400, 400));
+    r.draw_dropdown(ctx);
+    ctx.end_area();
+    ctx.end();
+    assert(n.texts.has("Spectrum"));
+    ui.Rect dr = n.texts["Spectrum"];
+    ctx.feed_mouse_move(dr.x + 2.0, dr.y + 5.0);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    ctx.feed_mouse_button(1, true);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    ctx.feed_mouse_button(1, false);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    assert(n.texts.has("Oscilloscope"));
+    ui.Rect ir = n.texts["Oscilloscope"];
+    ctx.feed_mouse_move(ir.x + 2.0, ir.y + 5.0);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    ctx.feed_mouse_button(1, true);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); bool c1 = r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    ctx.feed_mouse_button(1, false);
+    ctx.begin(400, 400, 0.016); ctx.begin_area(ui.rect(0, 0, 400, 400)); bool c2 = r.draw_dropdown(ctx); ctx.end_area(); ctx.end();
+    assert((c1 || c2) && r.current_name() == "Oscilloscope");
+    audio.stop_all();
+}

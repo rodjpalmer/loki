@@ -108,8 +108,8 @@ loki/                  package loki: the language
   ui/                  package loki_ui: loki:ui, loki:themes, loki:ui_themes, loki:ui_sdl (pluggable immediate-mode widgets, GTK/microui layouts, separate Painter draw plugins, 2D/Canvas/GPU renderers)
     ui.odin ui.loki themes.loki ui_themes.loki ui_sdl.loki
   audio/               package loki_audio: loki:audio (dynamic music handler, WAV/OGG loops, SMF/snippet MIDI, synth: 3-osc analog, 4-op FM, strings, percussion, motors, weather, voices, winds, wavetables, grains; FX and buses)
-    synth.odin dsp.odin fm_ks.odin percussion.odin living.odin synths_ext.odin fx.odin fx_ext.odin sample.odin midi.odin music.odin
-std/                   std collection: strings slices path set queue signal iter coro vec2 vec3 spline timer actions scene saves tween font sprites procgen nav shiny weather themes_ui; audio/ (mixer sfx score gm); 2d/ (camera2d physics2d particles2d popups); 3d/ (camera3d player3d shooter3d weapons grid3d foliage groundcover water sky world) (.loki)
+    synth.odin dsp.odin fm_ks.odin percussion.odin living.odin synths_ext.odin fx.odin fx_ext.odin sample.odin midi.odin music.odin vis.odin
+std/                   std collection: strings slices path set queue signal iter coro vec2 vec3 spline timer actions scene saves tween font sprites procgen nav shiny weather themes_ui; audio/ (mixer sfx score gm vis); 2d/ (camera2d physics2d particles2d popups); 3d/ (camera3d player3d shooter3d weapons grid3d foliage groundcover water sky world) (.loki)
 tools/loki/main.odin   full runner (loki.exe) with SDL3, synth, clock, -test, script args, bundles; bundle.odin beside it makes them (-bundle), init.odin the folder of a new program (-init), ask.odin and ask.loki ask the user what they may do
 tools/loki-tp/         Loki-to-Odin transpiler & LLVM native compiler (loki-tp.exe; see doc/API/runtime/loki_tp.md); rt/ is its runtime
 tools/shaders/         compile.bat / compile.sh (GLSL -> SPIR-V), README

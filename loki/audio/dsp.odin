@@ -243,6 +243,7 @@ Track :: struct {
 	out:             int,
 	is_bus:          bool, // others play into it
 	audible:         bool, // false when another track is soloed
+	tap:             ^Tap_Ring, // optional per-track PCM tap for visualizers
 }
 
 @(private) Comb    :: struct { buf: []f32, idx: int, store: f32 }

@@ -1,0 +1,541 @@
+// std:audio/vis - theme-aware audio visualization plugins and switcher rack.
+//
+//     import "std:audio/vis";
+//
+//     vis.Rack views = vis.rack();                    // master tap, 6 built-in visuals
+//     views.add(MyVisualizer{});                      // register any class matching Visualizer
+//     ...
+//     views.update(dt, beat, channel_levels);         // once a frame
+//     views.draw(x, y, w, h, pal);                    // inside any viewport
+//     if (views.draw_dropdown(ctx)) { ... }           // optional loki:ui dropdown
+//
+// Only draw() calls SDL 2D primitives; Sampler, Frame, and Rack work headless too.
+
+import "loki:audio";
+import "loki:themes";
+import "loki:ui";
+
+struct Frame {
+    float dt;
+    float time;
+    float beat;
+    float peak_l;
+    float peak_r;
+    float rms_l;
+    float rms_r;
+    float bass;
+    float mid;
+    float high;
+    float pulse;
+    float[] wave;
+    float[] wave_l;
+    float[] wave_r;
+    float[] bands;
+    float[] peaks;
+    float[] tracks;
+}
+
+interface Visualizer {
+    string name();
+    void update(Frame f);
+    void draw(float x, float y, float w, float h, themes.Palette pal);
+}
+
+void _paint(int color, float alpha = 1.0) {
+    set_color((color >> 16) & 255, (color >> 8) & 255, color & 255, int(clamp(alpha, 0.0, 1.0) * 255.0));
+}
+
+int _bg_of(themes.Palette pal) {
+    return themes.contrast(pal.fg, pal.bg) >= 3.0 ? pal.bg : pal.panel;
+}
+
+class Sampler {
+    int track;
+    int band_count;
+    int wave_count;
+    float attack;
+    float fall;
+    float peak_fall;
+    float elapsed;
+    float bass;
+    float mid;
+    float high;
+    float pulse;
+    float prev_bass;
+    float[] bands;
+    float[] peaks;
+
+    Frame sample(float dt, float beat = -1.0, float[] track_levels = []) {
+        float step = clamp(dt, 0.0, 0.1);
+        elapsed += step;
+        if (bands.len != band_count) bands = make(float[], band_count);
+        if (peaks.len != band_count) peaks = make(float[], band_count);
+
+        float[] wl = audio.waveform(track, wave_count, 1);
+        float[] wr = audio.waveform(track, wave_count, 2);
+        float[] mono = make(float[], wl.len);
+        for (int i = 0; i < wl.len; i++) mono[i] = (wl[i] + wr[i]) * 0.5;
+
+        float[] raw = audio.spectrum(track, band_count);
+        float[] pk = audio.peaks(track);
+
+        float rise_k = 1.0 - exp(-attack * step);
+        float fall_k = 1.0 - exp(-fall * step);
+        for (int i = 0; i < band_count; i++) {
+            float target = i < raw.len ? raw[i] : 0.0;
+            float cur = bands[i];
+            float k = target > cur ? rise_k : fall_k;
+            cur += (target - cur) * k;
+            bands[i] = cur;
+            float held = max(peaks[i] - peak_fall * step, 0.0);
+            peaks[i] = cur > held ? cur : held;
+        }
+
+        int n_bass = imax(band_count / 5, 1);
+        int n_mid = imax((band_count * 3) / 5, n_bass + 1);
+        float sb = 0.0;
+        float sm = 0.0;
+        float sh = 0.0;
+        for (int i = 0; i < band_count; i++) {
+            if (i < n_bass) sb += bands[i];
+            else if (i < n_mid) sm += bands[i];
+            else sh += bands[i];
+        }
+        bass = sb / float(n_bass);
+        mid = sm / float(imax(n_mid - n_bass, 1));
+        high = sh / float(imax(band_count - n_mid, 1));
+
+        float delta = max(bass - prev_bass, 0.0);
+        prev_bass = bass;
+        pulse = max(pulse * exp(-6.5 * step), min(delta * 4.5, 1.0));
+
+        float[] b_copy = [v for v in bands];
+        float[] p_copy = [v for v in peaks];
+        return Frame{
+            .dt = step,
+            .time = elapsed,
+            .beat = beat >= 0.0 ? beat : audio.music_beat(),
+            .peak_l = pk.len > 0 ? pk[0] : 0.0,
+            .peak_r = pk.len > 1 ? pk[1] : 0.0,
+            .rms_l = pk.len > 2 ? pk[2] : 0.0,
+            .rms_r = pk.len > 3 ? pk[3] : 0.0,
+            .bass = bass,
+            .mid = mid,
+            .high = high,
+            .pulse = pulse,
+            .wave = mono,
+            .wave_l = wl,
+            .wave_r = wr,
+            .bands = b_copy,
+            .peaks = p_copy,
+            .tracks = track_levels,
+        };
+    }
+}
+
+Sampler sampler(int track = -1, int band_count = 48, int wave_count = 256) {
+    int nb = imax(band_count, 4);
+    int nw = imax(wave_count, 16);
+    return Sampler{
+        .track = track,
+        .band_count = nb,
+        .wave_count = nw,
+        .attack = 28.0,
+        .fall = 6.5,
+        .peak_fall = 0.35,
+        .bands = make(float[], nb),
+        .peaks = make(float[], nb),
+    };
+}
+
+// --- Built-in visualizers ---------------------------------------------------
+
+// 1. Log-spaced spectrum bars with falling peak caps
+class Spectrum {
+    Frame f;
+    string name() { return "Spectrum"; }
+    void update(Frame next) { f = next; }
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float pad = 20.0;
+        float px = x + pad;
+        float py = y + pad;
+        float pw = max(w - pad * 2.0, 10.0);
+        float ph = max(h - pad * 2.0 - 14.0, 10.0);
+
+        // Subtle horizontal dB grid
+        _paint(themes.mix(bg, pal.border, 0.35));
+        for (int g = 0; g <= 4; g++) {
+            float gy = py + ph * float(g) / 4.0;
+            fill_rect(px, gy, pw, 1.0);
+        }
+
+        int n = f.bands.len;
+        if (n > 0) {
+            float slot = pw / float(n);
+            float gap = slot > 5.0 ? 2.0 : 1.0;
+            float bw = max(slot - gap, 1.0);
+            for (int i = 0; i < n; i++) {
+                float v = clamp(f.bands[i], 0.0, 1.0);
+                float pk = i < f.peaks.len ? clamp(f.peaks[i], 0.0, 1.0) : v;
+                float bh = v * ph;
+                float bx = px + float(i) * slot;
+                int col = themes.mix(pal.accent, pal.highlight, v);
+                _paint(col, 0.92);
+                fill_rect(bx, py + ph - bh, bw, bh);
+                // Peak hold cap
+                _paint(pal.fg, 0.9);
+                fill_rect(bx, py + ph - pk * ph - 2.0, bw, 2.0);
+            }
+        }
+
+        // Stereo peak bar along bottom
+        float my = y + h - 10.0;
+        float half = pw * 0.5 - 2.0;
+        _paint(themes.mix(bg, pal.border, 0.4));
+        fill_rect(px, my, half, 4.0);
+        fill_rect(px + half + 4.0, my, half, 4.0);
+        float pl = clamp(f.peak_l, 0.0, 1.0) * half;
+        float pr = clamp(f.peak_r, 0.0, 1.0) * half;
+        _paint(pal.accent);
+        fill_rect(px + half - pl, my, pl, 4.0);
+        fill_rect(px + half + 4.0, my, pr, 4.0);
+        clear_clip_rect();
+    }
+}
+
+// 2. Trigger-locked stereo oscilloscope
+class Scope {
+    Frame f;
+    string name() { return "Oscilloscope"; }
+    void update(Frame next) { f = next; }
+
+    int trigger(float[] src) {
+        int lim = src.len / 2;
+        for (int i = 1; i < lim; i++) {
+            if (src[i - 1] <= 0.0 && src[i] > 0.0) return i;
+        }
+        return 0;
+    }
+
+    void trace(float[] src, int start, int count, float x, float mid_y, float w, float amp, int col, float alpha) {
+        if (count < 2) return;
+        _paint(col, alpha);
+        float px = x;
+        float py = mid_y - clamp(src[start], -1.0, 1.0) * amp;
+        for (int i = 1; i < count; i++) {
+            float nx = x + w * float(i) / float(count - 1);
+            float ny = mid_y - clamp(src[start + i], -1.0, 1.0) * amp;
+            draw_line(px, py, nx, ny);
+            px = nx;
+            py = ny;
+        }
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float mid_y = y + h * 0.5;
+        float amp = h * 0.38;
+        _paint(themes.mix(bg, pal.border, 0.4));
+        fill_rect(x, mid_y, w, 1.0);
+        fill_rect(x, y + h * 0.25, w, 1.0);
+        fill_rect(x, y + h * 0.75, w, 1.0);
+        fill_rect(x + w * 0.5, y, 1.0, h);
+
+        int n = f.wave_l.len;
+        if (n >= 4 && f.wave_r.len >= n) {
+            int start = trigger(f.wave.len >= n ? f.wave : f.wave_l);
+            int count = imin(n - start, n / 2);
+            if (count < 2) { start = 0; count = n; }
+            trace(f.wave_r, start, count, x, mid_y + 1.0, w, amp, pal.highlight, 0.65);
+            trace(f.wave_l, start, count, x, mid_y, w, amp, pal.accent, 0.95);
+        }
+        clear_clip_rect();
+    }
+}
+
+// 3. Symmetric mirrored equalizer bars expanding from the center
+class Mirror {
+    Frame f;
+    string name() { return "Mirror Bars"; }
+    void update(Frame next) { f = next; }
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float mid_y = y + h * 0.5;
+        float half_h = max(h * 0.42, 8.0);
+        float pad = 20.0;
+        float pw = max(w - pad * 2.0, 10.0);
+
+        if (f.pulse > 0.02) {
+            _paint(pal.accent, f.pulse * 0.14);
+            fill_rect(x, y, w, h);
+        }
+        _paint(pal.border, 0.6);
+        fill_rect(x + pad, mid_y, pw, 1.0);
+
+        int n = f.bands.len;
+        if (n > 0) {
+            float slot = pw / float(n);
+            float gap = slot > 5.0 ? 2.0 : 1.0;
+            float bw = max(slot - gap, 1.0);
+            for (int i = 0; i < n; i++) {
+                float v = clamp(f.bands[i], 0.0, 1.0);
+                float bh = max(v * half_h, 2.0);
+                float bx = x + pad + float(i) * slot;
+                int col = themes.mix(pal.accent, pal.highlight, float(i) / float(imax(n - 1, 1)));
+                _paint(col, 0.92);
+                fill_rect(bx, mid_y - bh, bw, bh);
+                _paint(col, 0.55);
+                fill_rect(bx, mid_y + 1.0, bw, bh * 0.85);
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 4. Circular audio-reactive spectrum ring
+class Radial {
+    Frame f;
+    string name() { return "Radial"; }
+    void update(Frame next) { f = next; }
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float base = min(w, h) * (0.20 + f.bass * 0.04 + f.pulse * 0.03);
+        float reach = min(w, h) * 0.24;
+
+        _paint(pal.accent, 0.12 + f.pulse * 0.16);
+        fill_circle(cx, cy, base);
+        _paint(pal.border, 0.7);
+        draw_circle(cx, cy, base, 1.5);
+
+        int n = f.bands.len;
+        if (n > 0) {
+            float spin = f.time * 0.22;
+            for (int i = 0; i < n; i++) {
+                float v = clamp(f.bands[i], 0.0, 1.0);
+                float a = spin + TAU * float(i) / float(n);
+                float r0 = base + 3.0;
+                float r1 = r0 + max(v * reach, 3.0);
+                float ca = cos(a);
+                float sa = sin(a);
+                int col = themes.mix(pal.accent, pal.highlight, v);
+                _paint(col, 0.95);
+                draw_line(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1);
+                draw_line(cx + ca * r0 + sa * 1.2, cy + sa * r0 - ca * 1.2, cx + ca * r1 + sa * 1.2, cy + sa * r1 - ca * 1.2);
+                float pk = i < f.peaks.len ? clamp(f.peaks[i], 0.0, 1.0) : v;
+                float rp = r0 + pk * reach + 3.0;
+                _paint(pal.fg, 0.75);
+                fill_circle(cx + ca * rp, cy + sa * rp, 2.0);
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 5. 45-degree stereo Lissajous / goniometer vectorscope with short trail
+class Vector {
+    Frame f;
+    float[][] hist_l;
+    float[][] hist_r;
+
+    string name() { return "Vectorscope"; }
+    void update(Frame next) {
+        f = next;
+        hist_l.push(next.wave_l);
+        hist_r.push(next.wave_r);
+        while (hist_l.len > 4) hist_l.remove(0);
+        while (hist_r.len > 4) hist_r.remove(0);
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float cx = x + w * 0.5;
+        float cy = y + h * 0.5;
+        float rad = min(w, h) * 0.40;
+        _paint(themes.mix(bg, pal.border, 0.45));
+        draw_circle(cx, cy, rad, 1.0);
+        draw_line(cx - rad, cy, cx + rad, cy);
+        draw_line(cx, cy - rad, cx, cy + rad);
+        draw_line(cx - rad * 0.707, cy - rad * 0.707, cx + rad * 0.707, cy + rad * 0.707);
+        draw_line(cx + rad * 0.707, cy - rad * 0.707, cx - rad * 0.707, cy + rad * 0.707);
+
+        for (int t = 0; t < hist_l.len; t++) {
+            float[] wl = hist_l[t];
+            float[] wr = hist_r[t];
+            float alpha = 0.16 + 0.78 * float(t + 1) / float(hist_l.len);
+            int col = t == hist_l.len - 1 ? pal.accent : pal.highlight;
+            _paint(col, alpha);
+            int n = imin(wl.len, wr.len);
+            float prev_x = cx;
+            float prev_y = cy;
+            for (int i = 0; i < n; i++) {
+                float sx = (wr[i] - wl[i]) * 0.7071 * rad;
+                float sy = (wl[i] + wr[i]) * 0.7071 * rad;
+                float nx = cx + clamp(sx, -rad * 1.15, rad * 1.15);
+                float ny = cy - clamp(sy, -rad * 1.15, rad * 1.15);
+                if (i > 0) draw_line(prev_x, prev_y, nx, ny);
+                prev_x = nx;
+                prev_y = ny;
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+// 6. Stereo VU / energy bands / per-track level meters
+class Meters {
+    Frame f;
+    string name() { return "Channel & VU"; }
+    void update(Frame next) { f = next; }
+
+    void bar(float x, float y, float w, float h, float val, float peak, int bg, int col, int fg) {
+        _paint(themes.mix(bg, fg, 0.10));
+        fill_rounded_rect(x, y, w, h, 3.0);
+        float vh = clamp(val, 0.0, 1.0) * h;
+        _paint(col, 0.92);
+        fill_rounded_rect(x, y + h - vh, w, vh, 3.0);
+        float py = y + h - clamp(peak, 0.0, 1.0) * h;
+        _paint(fg, 0.85);
+        fill_rect(x, py - 1.0, w, 2.0);
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        int bg = _bg_of(pal);
+        set_clip_rect(x, y, w, h);
+        _paint(bg);
+        fill_rect(x, y, w, h);
+
+        float pad = 28.0;
+        float top = y + pad;
+        float tall = max(h - pad * 2.0, 20.0);
+        float left_w = min(w * 0.34, 240.0);
+        float gx = x + pad;
+        float bw = max((left_w - 40.0) / 5.0, 14.0);
+        float gap = 8.0;
+
+        // Stereo L/R RMS + Peak, then Bass / Mid / High
+        bar(gx + (bw + gap) * 0.0, top, bw, tall, f.rms_l * 1.4, f.peak_l, bg, pal.accent, pal.fg);
+        bar(gx + (bw + gap) * 1.0, top, bw, tall, f.rms_r * 1.4, f.peak_r, bg, pal.accent, pal.fg);
+        bar(gx + (bw + gap) * 2.0, top, bw, tall, f.bass, f.pulse, bg, pal.danger, pal.fg);
+        bar(gx + (bw + gap) * 3.0, top, bw, tall, f.mid, f.mid, bg, pal.warning, pal.fg);
+        bar(gx + (bw + gap) * 4.0, top, bw, tall, f.high, f.high, bg, pal.success, pal.fg);
+
+        // Optional per-track / channel bars on the right
+        int tc = f.tracks.len;
+        if (tc > 0) {
+            float tx = gx + left_w + 18.0;
+            float tw = max(x + w - pad - tx, 20.0);
+            float slot = tw / float(tc);
+            float cbw = max(slot - 4.0, 3.0);
+            for (int i = 0; i < tc; i++) {
+                float lv = clamp(sqrt(max(f.tracks[i], 0.0)) * 1.3, 0.0, 1.0);
+                int col = themes.mix(pal.accent, pal.highlight, float(i) / float(imax(tc - 1, 1)));
+                bar(tx + float(i) * slot, top, cbw, tall, lv, lv, bg, col, pal.fg);
+            }
+        }
+        clear_clip_rect();
+    }
+}
+
+Visualizer[] defaults() {
+    return [Spectrum{}, Scope{}, Mirror{}, Radial{}, Vector{}, Meters{}];
+}
+
+// --- Plugin Rack & switcher -------------------------------------------------
+
+class Rack {
+    Visualizer[] items;
+    string[] names;
+    int index;
+    Sampler sampler;
+    Frame last;
+    string id;
+
+    void add(Visualizer v) {
+        items.push(v);
+        names.push(v.name());
+    }
+
+    void add_defaults() {
+        for (Visualizer v : defaults()) add(v);
+    }
+
+    Visualizer current() {
+        return items.len > 0 ? items[imax(imin(index, items.len - 1), 0)] : null;
+    }
+
+    string current_name() {
+        return items.len > 0 ? names[imax(imin(index, names.len - 1), 0)] : "";
+    }
+
+    void select(string want) {
+        string key = lower(want);
+        for (int i, string nm : names) {
+            if (lower(nm) == key) { index = i; return; }
+        }
+    }
+
+    void next() {
+        if (items.len > 0) index = (index + 1) % items.len;
+    }
+
+    void update(float dt, float beat = -1.0, float[] track_levels = []) {
+        last = sampler.sample(dt, beat, track_levels);
+        Visualizer v = current();
+        if (v != null) v.update(last);
+    }
+
+    void draw(float x, float y, float w, float h, themes.Palette pal) {
+        Visualizer v = current();
+        if (v != null) v.draw(x, y, w, h, pal);
+    }
+
+    bool draw_dropdown(ui.Context ctx) {
+        if (names.len == 0) return false;
+        ctx.push_id(id);
+        defer ctx.pop_id();
+        int ni = ctx.dropdown("view", names, index);
+        if (ni == index) return false;
+        index = ni;
+        Visualizer v = current();
+        if (v != null) v.update(last);
+        return true;
+    }
+}
+
+Rack empty_rack(int track = -1, string prefix = "vis") {
+    return Rack{
+        .items = [],
+        .names = [],
+        .sampler = sampler(track),
+        .id = prefix,
+    };
+}
+
+Rack rack(int track = -1, string prefix = "vis") {
+    Rack r = empty_rack(track, prefix);
+    r.add_defaults();
+    return r;
+}
