@@ -1,0 +1,340 @@
+// examples/3d/fauna/fauna.loki
+//
+// Interactive 3D Wildlife Studio & Living Meadow powered by loki:sdf + std:fauna
+// + std:rig + std:shiny normal maps (fur, feathers, fish scales, reptile skin, chitin).
+//
+// Controls:
+//   [ / ] or Left / Right   cycle all 17 species presets (Studio mode)
+//   R                       new random seed
+//   L                       cycle LOD (0 High / 1 Medium / 2 Low)
+//   T                       toggle procedural normal maps on/off
+//   G                       cycle gait (Walk/Trot/Gallop or Flap/Glide)
+//   B                       toggle wireframe bone skeleton overlay
+//   M                       toggle Studio Turntable vs Living Meadow AI mode
+//   Mouse drag / wheel      orbit & zoom camera
+//   Esc                     quit
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:textures";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:rig";
+import "std:fauna";
+import "std:shiny";
+
+Event ev = {};
+gpu.Target view;
+gpu.Target shadow_map;
+bool has_shadows = false;
+
+g3d.Mesh ground_m;
+g3d.Mesh plinth_m;
+g3d.Mesh pond_m;
+g3d.Material mat_ground;
+g3d.Material mat_plinth;
+g3d.Material mat_pond;
+
+// Cached procedural normal maps per SurfaceKind
+Texture[] surf_normals;
+bool use_normal_maps = true;
+
+int surface_index(fauna.SurfaceKind k) {
+    switch (k) {
+        case fauna.SurfaceKind.Fur:         return 0;
+        case fauna.SurfaceKind.Feathers:    return 1;
+        case fauna.SurfaceKind.FishScales:  return 2;
+        case fauna.SurfaceKind.ReptileSkin: return 3;
+        case fauna.SurfaceKind.Chitin:      return 4;
+    }
+    return 0;
+}
+
+float surface_bump(fauna.SurfaceKind k) {
+    switch (k) {
+        case fauna.SurfaceKind.Fur:         return 0.65;
+        case fauna.SurfaceKind.Feathers:    return 0.72;
+        case fauna.SurfaceKind.FishScales:  return 0.75;
+        case fauna.SurfaceKind.ReptileSkin: return 0.85;
+        case fauna.SurfaceKind.Chitin:      return 0.55;
+    }
+    return 0.65;
+}
+
+class RenderPart {
+    int bone;
+    bool skinned;
+    bool use_surface;
+    fauna.SurfaceKind surface;
+    g3d.Mesh mesh;
+    g3d.Material mat;
+}
+
+class RenderCreature {
+    fauna.Animal animal;
+    RenderPart[] parts;
+}
+
+RenderCreature upload_animal(fauna.Animal a) {
+    RenderPart[] rp = [];
+    for (int i = 0; i < a.parts.len; i += 1) {
+        fauna.Part p = a.parts[i];
+        g3d.Mesh m = g3d.mesh(p.mesh.vertices, p.mesh.indices);
+        g3d.Material mat = g3d.material(255, 255, 255);
+        mat.specular = p.specular;
+        mat.shininess = p.shininess;
+        if (p.use_surface && surf_normals.len == 5) {
+            int idx = surface_index(a.spec.surface);
+            mat.normal_map = surf_normals[idx];
+            mat.bump = surface_bump(a.spec.surface);
+        }
+        rp.push(RenderPart{
+            .bone = p.bone,
+            .skinned = p.skinned,
+            .use_surface = p.use_surface,
+            .surface = a.spec.surface,
+            .mesh = m,
+            .mat = mat
+        });
+    }
+    return RenderCreature{.animal = a, .parts = rp};
+}
+
+void free_creature(RenderCreature rc) {
+    if (rc == null) return;
+    for (int i = 0; i < rc.parts.len; i += 1) {
+        g3d.free_mesh(rc.parts[i].mesh);
+    }
+    rc.animal.free();
+}
+
+void sync_and_draw(RenderCreature rc, bool update_verts) {
+    if (rc == null) return;
+    for (int i = 0; i < rc.parts.len; i += 1) {
+        RenderPart rp = rc.parts[i];
+        if (rp.use_surface && surf_normals.len == 5) {
+            rp.mat.normal_map = use_normal_maps ? surf_normals[surface_index(rp.surface)] : null;
+        }
+        if (rp.skinned) {
+            if (update_verts) g3d.update_mesh(rp.mesh, rc.animal.deform_part(i));
+            g3d.draw(rp.mesh, g3d.Transform{}, rp.mat);
+        } else {
+            g3d.draw_matrix(rp.mesh, rc.animal.sk.matrix(rp.bone), rp.mat);
+        }
+    }
+}
+
+void draw_skeleton(rig.Rig sk, int r, int g, int b) {
+    vec3.Vec3[] segs = sk.bone_segments();
+    for (int i = 0; i + 1 < segs.len; i += 2) {
+        vec3.Vec3 a = segs[i];
+        vec3.Vec3 c = segs[i + 1];
+        g3d.line(a.x, a.y, a.z, c.x, c.y, c.z, r, g, b);
+    }
+}
+
+string[] species_list;
+int spec_idx = 0;
+int cur_seed = 42;
+int cur_lod = 0;
+bool meadow_mode = false;
+bool show_bones = false;
+bool dragging = false;
+rig.QuadGait cur_gait = rig.QuadGait.Trot;
+bool bird_glide = false;
+
+RenderCreature studio_rc;
+RenderCreature[] meadow_rcs;
+fauna.Agent[] meadow_agents;
+
+float sim_time = 0.0;
+float anim_phase = 0.0;
+float orbit_yaw = 0.65;
+float orbit_dist = 3.8;
+float orbit_height = 1.45;
+
+void rebuild_studio() {
+    free_creature(studio_rc);
+    fauna.Animal a = fauna.from_name(species_list[spec_idx], cur_seed, cur_lod);
+    if (a.spec.plan == fauna.BodyPlan.Avian || a.spec.plan == fauna.BodyPlan.Aquatic) {
+        a.set_root(vec3.of(0, 0.95, 0));
+    } else {
+        a.set_root(vec3.of(0, 0, 0));
+    }
+    studio_rc = upload_animal(a);
+}
+
+void build_meadow() {
+    for (int i = 0; i < meadow_rcs.len; i += 1) free_creature(meadow_rcs[i]);
+    meadow_rcs = [];
+    meadow_agents = [];
+
+    fauna.Animal[] animals = [
+        fauna.deer(11, 1), fauna.fox(22, 1), fauna.wolf(33, 1), fauna.horse(44, 1),
+        fauna.eagle(55, 1), fauna.crow(66, 1), fauna.robin(77, 1),
+        fauna.trout(88, 1), fauna.koi(99, 1),
+        fauna.lizard(111, 1), fauna.beetle(122, 1)
+    ];
+    vec3.Vec3[] homes = [
+        vec3.of(-2.5, 0, -1.0), vec3.of(1.5, 0, 2.5), vec3.of(-3.0, 0, 2.2), vec3.of(-1.2, 0, -3.2),
+        vec3.of(0.0, 3.6, 0.0), vec3.of(1.8, 3.9, -1.5), vec3.of(-1.5, 3.4, 1.2),
+        vec3.of(3.6, 0.12, 0.2), vec3.of(4.3, 0.16, -0.4),
+        vec3.of(0.2, 0, 3.2), vec3.of(-0.8, 0, 1.4)
+    ];
+    fauna.Behavior[] behs = [
+        fauna.Behavior.Graze, fauna.Behavior.Wander, fauna.Behavior.Wander, fauna.Behavior.Graze,
+        fauna.Behavior.Flock, fauna.Behavior.Flock, fauna.Behavior.Flock,
+        fauna.Behavior.Swim, fauna.Behavior.Swim,
+        fauna.Behavior.Wander, fauna.Behavior.Wander
+    ];
+
+    for (int i = 0; i < animals.len; i += 1) {
+        meadow_rcs.push(upload_animal(animals[i]));
+        fauna.Agent ag = fauna.agent(animals[i], homes[i], behs[i], 100 + i * 17);
+        ag.roam_radius = (behs[i] == fauna.Behavior.Swim) ? 1.8 : 5.5;
+        meadow_agents.push(ag);
+    }
+}
+
+void draw_scene(bool update_verts) {
+    if (meadow_mode) {
+        g3d.draw(ground_m, g3d.Transform{.y = -0.02}, mat_ground);
+        g3d.draw(pond_m, g3d.Transform{.x = 3.9, .y = 0.01, .z = -0.1}, mat_pond);
+        for (int i = 0; i < meadow_rcs.len; i += 1) {
+            sync_and_draw(meadow_rcs[i], update_verts);
+            if (show_bones) draw_skeleton(meadow_rcs[i].animal.sk, 180, 235, 255);
+        }
+    } else {
+        g3d.draw(ground_m, g3d.Transform{.y = -0.04}, mat_ground);
+        g3d.draw(plinth_m, g3d.Transform{.y = -0.03}, mat_plinth);
+        sync_and_draw(studio_rc, update_verts);
+        if (show_bones) draw_skeleton(studio_rc.animal.sk, 150, 230, 255);
+    }
+}
+
+bool! init() {
+    try window_open_3d("std:fauna (SDF + Skinning + Normal Maps) — Wildlife Studio", 1280, 720);
+    view = try gpu.window_target(4);
+    shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
+    if (shadow_map.texture.id > 0) has_shadows = true;
+
+    // Cache procedural organic normal maps for each SurfaceKind
+    fauna.SurfaceKind[] kinds = [
+        fauna.SurfaceKind.Fur,
+        fauna.SurfaceKind.Feathers,
+        fauna.SurfaceKind.FishScales,
+        fauna.SurfaceKind.ReptileSkin,
+        fauna.SurfaceKind.Chitin
+    ];
+    for (int i = 0; i < kinds.len; i += 1) {
+        textures.Maps m = try textures.maps(fauna.surface_recipe(kinds[i], 7 + i), 192);
+        surf_normals.push(m.normal);
+    }
+
+    ground_m = g3d.plane(40, 40, 14);
+    plinth_m = g3d.cylinder(1.65, 0.06, 36);
+    pond_m = g3d.ring(0.0, 2.35, 32);
+
+    textures.Maps gm = try textures.maps(shiny.grass(), 192);
+    mat_ground = g3d.mapped(gm.color, gm.normal, null);
+    mat_ground.bump = 0.45;
+    mat_ground.specular = 0.05;
+
+    mat_plinth = g3d.material(82, 86, 94);
+    mat_plinth.specular = 0.12;
+    mat_pond = g3d.material(42, 108, 132);
+    mat_pond.specular = 0.65;
+    mat_pond.shininess = 72.0;
+
+    species_list = fauna.preset_names();
+    rebuild_studio();
+    build_meadow();
+    return true;
+}
+
+bool frame(float dt) {
+    float step = min(dt, 0.05);
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && ev.button == 1) dragging = true;
+        if (ev.type == .MouseUp && ev.button == 1) dragging = false;
+        if (ev.type == .MouseMove && dragging) {
+            orbit_yaw -= float(ev.dx) * 0.007;
+            orbit_height = clamp(orbit_height + float(ev.dy) * 0.015, 0.4, 8.0);
+        }
+        if (ev.type == .MouseWheel) {
+            orbit_dist = clamp(orbit_dist - float(ev.dy) * 0.45, 1.4, 18.0);
+        }
+        if (ev.type == .KeyDown) {
+            if (ev.key == Key.Escape) return false;
+            if (ev.key == Key.M) {
+                meadow_mode = !meadow_mode;
+                orbit_dist = meadow_mode ? 10.5 : 3.8;
+                orbit_height = meadow_mode ? 4.2 : 1.45;
+            }
+            if (ev.key == Key.T) use_normal_maps = !use_normal_maps;
+            if (ev.key == Key.B) show_bones = !show_bones;
+            if (ev.key == Key.R) { cur_seed += 1; rebuild_studio(); }
+            if (ev.key == Key.L) { cur_lod = (cur_lod + 1) % 3; rebuild_studio(); }
+            if (ev.key == Key.G) {
+                if (cur_gait == rig.QuadGait.Walk) cur_gait = rig.QuadGait.Trot;
+                else if (cur_gait == rig.QuadGait.Trot) cur_gait = rig.QuadGait.Gallop;
+                else cur_gait = rig.QuadGait.Walk;
+                bird_glide = !bird_glide;
+            }
+            if (ev.key == Key.LeftBracket || ev.key == Key.Left) {
+                spec_idx = (spec_idx + species_list.len - 1) % species_list.len;
+                rebuild_studio();
+            }
+            if (ev.key == Key.RightBracket || ev.key == Key.Right) {
+                spec_idx = (spec_idx + 1) % species_list.len;
+                rebuild_studio();
+            }
+        }
+    }
+
+    sim_time += step;
+    if (meadow_mode) {
+        for (int i = 0; i < meadow_agents.len; i += 1) {
+            meadow_agents[i].update(step, meadow_agents);
+        }
+    } else {
+        float rate = cur_gait == rig.QuadGait.Gallop ? 9.5 : cur_gait == rig.QuadGait.Trot ? 6.8 : 4.2;
+        anim_phase += step * rate;
+        studio_rc.animal.animate(anim_phase, 0.9, sim_time, sin(sim_time * 0.7) * 0.2, cur_gait, bird_glide ? 1.0 : 0.0);
+    }
+
+    vec3.Vec3 target = meadow_mode ? vec3.of(0.4, 0.7, 0.0) : vec3.of(0.0, 0.62, 0.0);
+    g3d.Camera cam = camera3d.orbit(target, orbit_yaw, orbit_dist, orbit_height).camera();
+
+    if (has_shadows) {
+        float ssz = meadow_mode ? 14.0 : 4.5;
+        g3d.begin_shadow(shadow_map, -0.55, -0.85, -0.45, target.x, 0.0, target.z, ssz);
+        draw_scene(true);
+        g3d.end();
+    }
+
+    g3d.begin(view, cam, 30, 42, 58);
+    g3d.sun(-0.55, -0.85, -0.45, 255, 248, 232, 1.35);
+    g3d.ambient(132, 148, 174, 0.58);
+    if (has_shadows) g3d.shadows(shadow_map, 0.85, 0.8);
+    draw_scene(!has_shadows);
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    set_color(236, 242, 248, 255);
+    string tex_s = use_normal_maps ? "ON" : "OFF";
+    if (meadow_mode) {
+        draw_text("std:fauna Meadow (SDF+LBS)  |  M: Studio  T: Maps(" + tex_s + ")  B: Bones  Drag/Wheel: Orbit", 16, 14);
+    } else {
+        string gait_s = cur_gait == rig.QuadGait.Walk ? "Walk" : cur_gait == rig.QuadGait.Trot ? "Trot" : "Gallop";
+        string info = species_list[spec_idx] + "  |  LOD " + string(cur_lod) + " (" + string(studio_rc.animal.total_triangles()) + " tris)  |  Seed " + string(cur_seed) + "  |  " + gait_s + "  |  Maps: " + tex_s;
+        draw_text(info, 16, 14);
+        draw_text("[ ]: Species   R: Seed   L: LOD   T: Normal Maps   G: Gait/Glide   B: Bones   M: Living Meadow", 16, 34);
+    }
+    present();
+    return true;
+}

@@ -15,7 +15,7 @@ loki examples/ui/widgets
 | `lang/` | `hello`, `types`, `generators`, `turtle`, `minigo`, `asm` — core language, reflection/types, `yield` iterators, mini languages with `loki:tokens` (`minigo` compiles to `.lasm`), inline x86-64 JIT |
 | `2d/` | `sdl`, `vector`, `svg`, `sprites`, `fonts`, `particles`, `shiny` — 2D SDL3 + Odin host starter, procedural pixel art, fonts, particles, textures |
 | `games/` | `procgen`, `nav`, `pathfinding` — seeded maps, flow fields/sightlines, A* pathfinding |
-| `3d/` | `scenes`, `csg`, `foliage`, `rig`, `sky`, `effects`, `shooter` — `sdl:gpu`/`sdl:g3d`, CSG & `.map`, L-system trees, bone rigs/IK, sky/weather, post-FX, 3D weapons |
+| `3d/` | `scenes`, `csg`, `foliage`, `rig`, `fauna`, `sky`, `effects`, `shooter` — `sdl:gpu`/`sdl:g3d`, CSG & `.map`, L-system trees, bone rigs/IK, procedural wildlife, sky/weather, post-FX, 3D weapons |
 | `audio/` | `synth`, `gm`, `sfx` — `loki:audio` synths/FX, General MIDI soundboard, arcade SFX |
 | `ui/` | `widgets`, `forms`, `cells` — immediate-mode GUI & themes, struct forms, grid games (terminal & window) |
 | `cli/` | `term`, `words` — `loki:argparse`/`loki:term` CLI & TUI theme switcher, CLI word tool |

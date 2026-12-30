@@ -1,0 +1,134 @@
+import "loki:sdf";
+
+bool approx(float a, float b, float eps = 1e-3) {
+    return abs(a - b) <= eps;
+}
+
+bool is_finite(float x) {
+    return x == x && abs(x) < 1e12;
+}
+
+test "SDF primitives evaluate accurately" {
+    sdf.Field sp = sdf.sphere(1.0);
+    assert(approx(sdf.eval(sp, 0, 0, 0), -1.0));
+    assert(approx(sdf.eval(sp, 1, 0, 0), 0.0));
+    assert(approx(sdf.eval(sp, 2, 0, 0), 1.0));
+
+    sdf.Field bx = sdf.box(2.0, 2.0, 2.0, 0.0);
+    assert(approx(sdf.eval(bx, 0, 0, 0), -1.0));
+    assert(approx(sdf.eval(bx, 1, 0, 0), 0.0));
+
+    sdf.Field el = sdf.ellipsoid(2.0, 1.0, 1.0);
+    assert(sdf.eval(el, 0, 0, 0) < 0.0);
+    assert(approx(sdf.eval(el, 2, 0, 0), 0.0, 0.02));
+    assert(approx(sdf.eval(el, 0, 1, 0), 0.0, 0.02));
+
+    sdf.Field cap = sdf.capsule(0, 0, 0, 0, 2, 0, 0.5, 0.25);
+    assert(approx(sdf.eval(cap, 0, 0, 0), -0.5, 0.02));
+    assert(approx(sdf.eval(cap, 0, 2, 0), -0.25, 0.02));
+    assert(sdf.eval(cap, 0, 1, 0) < -0.2);
+
+    sdf.Field cyl = sdf.cylinder(0.5, 2.0, 0.0);
+    assert(approx(sdf.eval(cyl, 0.5, 0, 0), 0.0));
+    assert(approx(sdf.eval(cyl, 0, 1.0, 0), 0.0));
+
+    sdf.Field tor = sdf.torus(1.0, 0.25);
+    assert(approx(sdf.eval(tor, 1.0, 0.25, 0.0), 0.0));
+    assert(sdf.eval(tor, 0, 0, 0) > 0.5);
+
+    sdf.Field pl = sdf.plane(0, 1, 0, 0.5);
+    assert(approx(sdf.eval(pl, 0, 0.5, 0), 0.0));
+    assert(sdf.eval(pl, 0, 0, 0) < 0.0);
+}
+
+test "SDF transforms, booleans, smooth blending, and onion" {
+    sdf.Field s = sdf.sphere(0.5) |> sdf.translate(1.0, 0.0, 0.0);
+    assert(approx(sdf.eval(s, 1.0, 0.0, 0.0), -0.5));
+
+    // Mirror X duplicates +X sphere at -X
+    sdf.Field m = sdf.mirror_x(s);
+    assert(approx(sdf.eval(m, -1.0, 0.0, 0.0), -0.5));
+    assert(approx(sdf.eval(m, 1.0, 0.0, 0.0), -0.5));
+
+    // Scale doubles radius
+    sdf.Field sc = sdf.scale(sdf.sphere(0.5), 2.0);
+    assert(approx(sdf.eval(sc, 1.0, 0.0, 0.0), 0.0));
+
+    // Smooth union is strictly smaller (more organic fillet) than hard union in gap
+    sdf.Field a = sdf.sphere(0.5) |> sdf.translate(-0.4, 0, 0);
+    sdf.Field b = sdf.sphere(0.5) |> sdf.translate(0.4, 0, 0);
+    sdf.Field hard_u = sdf.unite(a, b);
+    sdf.Field soft_u = sdf.smooth_union(a, b, 0.35);
+    assert(sdf.eval(soft_u, 0, 0.4, 0) < sdf.eval(hard_u, 0, 0.4, 0));
+
+    // Onion makes a hollow shell
+    sdf.Field sh = sdf.onion(sdf.sphere(1.0), 0.1);
+    assert(sdf.eval(sh, 0, 0, 0) > 0.5);
+    assert(sdf.eval(sh, 1.0, 0, 0) < 0.0);
+
+    // Rotate 90 deg around Y moves +X point onto -Z
+    sdf.Field rot = sdf.sphere(0.25) |> sdf.translate(1.0, 0, 0) |> sdf.rotate(90.0, 0.0, 0.0);
+    assert(approx(sdf.eval(rot, 0.0, 0.0, -1.0), -0.25, 0.01));
+
+    // Displace alters distance
+    sdf.Field disp = sdf.displace(sdf.sphere(1.0), 0.1, 4.0, 7);
+    assert(sdf.eval(disp, 0.8, 0.5, 0.2) != sdf.eval(sdf.sphere(1.0), 0.8, 0.5, 0.2));
+}
+
+test "Surface Nets mesh extraction and baked AO in cavities" {
+    sdf.Field base = sdf.sphere(0.9) |> sdf.paint(220, 220, 220);
+    sdf.Field carved = sdf.smooth_subtract(base, sdf.sphere(0.45) |> sdf.translate(0, 0, -0.78), 0.08);
+    sdf.MeshData md = sdf.mesh(carved, -1.2, -1.2, -1.2, 1.2, 1.2, 1.2, 24, 0.65, 2.0);
+    assert(md.vertex_count > 100);
+    assert(md.triangle_count > 100);
+    assert(md.vertices.len == md.vertex_count * 12);
+    assert(md.indices.len == md.triangle_count * 3);
+
+    float lum_cavity = 10.0;
+    float lum_back = 0.0;
+    for (int i = 0; i < md.vertex_count; i += 1) {
+        int o = i * 12;
+        for (int k = 0; k < 12; k += 1) assert(is_finite(md.vertices[o + k]));
+        float nx = md.vertices[o + 3];
+        float ny = md.vertices[o + 4];
+        float nz = md.vertices[o + 5];
+        float nlen = sqrt(nx * nx + ny * ny + nz * nz);
+        assert(approx(nlen, 1.0, 0.02));
+
+        float lum = md.vertices[o + 8];
+        if (md.vertices[o + 2] < -0.25 && abs(md.vertices[o]) < 0.2 && abs(md.vertices[o + 1]) < 0.2) {
+            if (lum < lum_cavity) lum_cavity = lum;
+        }
+        if (md.vertices[o + 2] > 0.75) {
+            if (lum > lum_back) lum_back = lum;
+        }
+    }
+    assert(lum_cavity < lum_back);
+    for (int i = 0; i < md.indices.len; i += 1) {
+        assert(md.indices[i] >= 0 && md.indices[i] < md.vertex_count);
+    }
+}
+
+test "4-bone LBS bind_skin and deform" {
+    sdf.Field f = sdf.capsule(0, 0, 0, 0, 2, 0, 0.35, 0.35);
+    sdf.MeshData md = sdf.mesh(f, -0.6, -0.6, -0.6, 0.6, 2.6, 0.6, 16, 0.0, 1.0);
+    // One bone along Y from (0,0,0) to (0,2,0)
+    float[] caps = [0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.35];
+    sdf.Skin skin = sdf.bind_skin(md, caps, 0.15);
+
+    // Identity matrix preserves rest vertices exactly
+    float[] id_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    float[] d_id = sdf.deform(skin, id_mat);
+    assert(d_id.len == md.vertices.len);
+    assert(approx(d_id[0], md.vertices[0], 1e-4));
+    assert(approx(d_id[1], md.vertices[1], 1e-4));
+    assert(approx(d_id[2], md.vertices[2], 1e-4));
+
+    // Translate bone by (+3, -1, +2)
+    float[] tr_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0, -1.0, 2.0, 1.0];
+    float[] d_tr = sdf.deform(skin, tr_mat);
+    assert(approx(d_tr[0], md.vertices[0] + 3.0, 1e-4));
+    assert(approx(d_tr[1], md.vertices[1] - 1.0, 1e-4));
+    assert(approx(d_tr[2], md.vertices[2] + 2.0, 1e-4));
+    sdf.free_skin(skin);
+}

@@ -85,6 +85,7 @@ Centred on the origin.
 | `Mesh ring(float inner, float outer, int segments)` | flat, facing up, and seen only from there. `inner` 0 makes a disc |
 | `Mesh torus(float radius, float tube, int segments, int sides = 12)` | lying down. `radius` goes to the middle of the tube. `.pitch = 90` stands it up |
 | `Mesh mesh(float[] vertices, int[] indices)` | your own: 12 floats a vertex, `x y z nx ny nz u v r g b a`, with colours 0..1 |
+| `void update_mesh(Mesh m, float[] vertices)` | replaces the vertex buffer in place (must match vertex count; e.g. `sdf.deform`) |
 | `Mesh! load_obj(string path)` | a Wavefront `.obj`; returns `.NotFound` / `.Invalid` on error |
 | `Mesh! load_gltf_mesh(string path)` | a glTF 2.0 (`.gltf`/`.glb`) flattened into one `Mesh` (with node world transforms and base-color tints baked in) |
 | `Model! load_gltf(string path, bool maps = false)` | a glTF 2.0 (`.gltf`/`.glb`) preserving parts, PBR base colors, and embedded/external textures. With `maps` also its normal maps and what glows (emissive) |

@@ -1,0 +1,153 @@
+import "std:vec3";
+import "std:rig";
+import "std:fauna";
+
+bool is_finite(float x) {
+    return x == x && abs(x) < 1e12;
+}
+
+bool valid_mesh(fauna.MeshData m) {
+    if (m == null || m.vertex_count <= 0 || m.triangle_count <= 0) return false;
+    if (m.vertices.len != m.vertex_count * 12) return false;
+    if (m.indices.len != m.triangle_count * 3) return false;
+    for (int i = 0; i < m.vertices.len; i += 1) {
+        if (!is_finite(m.vertices[i])) return false;
+    }
+    for (int i = 0; i < m.indices.len; i += 1) {
+        int idx = m.indices[i];
+        if (idx < 0 || idx >= m.vertex_count) return false;
+    }
+    return true;
+}
+
+bool all_matrices_finite(rig.Rig sk) {
+    for (int i = 0; i < sk.bones.len; i += 1) {
+        float[] mat = sk.matrix(i);
+        if (mat.len != 16) return false;
+        for (int j = 0; j < 16; j += 1) {
+            if (!is_finite(mat[j])) return false;
+        }
+    }
+    return true;
+}
+
+test "all 17 SDF+skinned species presets build valid meshes and deform cleanly" {
+    string[] names = fauna.preset_names();
+    assert(names.len == 17);
+    for (int i = 0; i < names.len; i += 1) {
+        fauna.Animal a = fauna.from_name(names[i], 42, 1);
+        assert(a.parts.len >= 2);
+        assert(a.total_triangles() > 100);
+        for (int j = 0; j < a.parts.len; j += 1) {
+            fauna.Part p = a.parts[j];
+            assert(p.bone >= 0 && p.bone < a.sk.bones.len);
+            assert(valid_mesh(p.mesh));
+        }
+        a.animate(0.6, 0.9, 0.5, 0.15, rig.QuadGait.Trot, 0.0);
+        assert(all_matrices_finite(a.sk));
+        for (int j = 0; j < a.parts.len; j += 1) {
+            if (a.parts[j].skinned) {
+                float[] dv = a.deform_part(j);
+                assert(dv.len == a.parts[j].mesh.vertex_count * 12);
+                float max_move = 0.0;
+                for (int k = 0; k < a.parts[j].mesh.vertex_count; k += 1) {
+                    int o = k * 12;
+                    assert(is_finite(dv[o]) && is_finite(dv[o + 1]) && is_finite(dv[o + 2]));
+                    float dx = abs(dv[o] - a.parts[j].mesh.vertices[o]);
+                    float dy = abs(dv[o + 1] - a.parts[j].mesh.vertices[o + 1]);
+                    float dz = abs(dv[o + 2] - a.parts[j].mesh.vertices[o + 2]);
+                    float d = dx + dy + dz;
+                    if (d > max_move) max_move = d;
+                }
+                assert(max_move > 0.01);
+            }
+        }
+        a.free();
+    }
+}
+
+test "LOD levels strictly reduce triangle count across body plans" {
+    string[] sample = ["wolf", "eagle", "shark", "lizard", "beetle"];
+    for (int i = 0; i < sample.len; i += 1) {
+        fauna.Animal a0 = fauna.from_name(sample[i], 7, 0);
+        fauna.Animal a1 = fauna.from_name(sample[i], 7, 1);
+        fauna.Animal a2 = fauna.from_name(sample[i], 7, 2);
+        int t0 = a0.total_triangles();
+        int t1 = a1.total_triangles();
+        int t2 = a2.total_triangles();
+        a0.free();
+        a1.free();
+        a2.free();
+        assert(t0 > t1);
+        assert(t1 > t2);
+        assert(t2 > 50);
+    }
+}
+
+test "surface_recipe covers all 5 organic SurfaceKinds" {
+    fauna.SurfaceKind[] kinds = [
+        fauna.SurfaceKind.Fur,
+        fauna.SurfaceKind.Feathers,
+        fauna.SurfaceKind.FishScales,
+        fauna.SurfaceKind.ReptileSkin,
+        fauna.SurfaceKind.Chitin
+    ];
+    for (int i = 0; i < kinds.len; i += 1) {
+        assert(fauna.surface_recipe(kinds[i], i).layers.len > 0);
+    }
+}
+
+test "deterministic seeding reproduces identical geometry" {
+    fauna.Animal a1 = fauna.wolf(123, 2);
+    fauna.Animal a2 = fauna.wolf(123, 2);
+    fauna.Animal b1 = fauna.wolf(999, 2);
+    assert(a1.total_triangles() == a2.total_triangles());
+    assert(a1.parts[0].mesh.vertices[0] == a2.parts[0].mesh.vertices[0]);
+    assert(a1.parts[0].mesh.vertices[8] == a2.parts[0].mesh.vertices[8]);
+    assert(a1.spec.length != b1.spec.length || a1.spec.primary.r != b1.spec.primary.r);
+    a1.free(); a2.free(); b1.free();
+}
+
+test "habitat spawning and taxonomy mapping" {
+    fauna.Habitat[] habs = [
+        fauna.Habitat.Forest, fauna.Habitat.Grassland, fauna.Habitat.Water,
+        fauna.Habitat.Wetland, fauna.Habitat.Mountain, fauna.Habitat.Desert,
+        fauna.Habitat.Urban, fauna.Habitat.Sky
+    ];
+    for (int i = 0; i < habs.len; i += 1) {
+        assert(fauna.habitat_species(habs[i], 5, 2).len >= 3);
+    }
+    assert(fauna.spec_for_taxon("Canidae").plan == fauna.BodyPlan.Quadruped);
+    assert(fauna.spec_for_taxon("Cervidae").horns == fauna.HornStyle.Antler);
+    assert(fauna.spec_for_taxon("Accipitridae").plan == fauna.BodyPlan.Avian);
+    assert(fauna.spec_for_taxon("Salmonidae").plan == fauna.BodyPlan.Aquatic);
+    assert(fauna.spec_for_taxon("Crocodylidae").scutes);
+    assert(fauna.spec_for_taxon("Araneidae").leg_pairs == 4);
+    assert(fauna.spec_for_taxon("Formicidae").plan == fauna.BodyPlan.Arthropod);
+}
+
+test "wildlife behaviours simulate cleanly and flee responds to threat" {
+    fauna.Agent deer_a = fauna.agent(fauna.deer(1, 2), vec3.of(0, 0, 0), fauna.Behavior.Graze, 1);
+    fauna.Agent bird0 = fauna.agent(fauna.eagle(2, 2), vec3.of(0, 4, 0), fauna.Behavior.Flock, 2);
+    fauna.Agent bird1 = fauna.agent(fauna.crow(3, 2), vec3.of(1.5, 4.2, 0.5), fauna.Behavior.Flock, 3);
+    fauna.Agent bird2 = fauna.agent(fauna.robin(4, 2), vec3.of(-1.2, 3.8, -0.8), fauna.Behavior.Flock, 4);
+    fauna.Agent fish0 = fauna.agent(fauna.trout(5, 2), vec3.of(2, 0.5, 2), fauna.Behavior.Swim, 5);
+    fauna.Agent fish1 = fauna.agent(fauna.koi(6, 2), vec3.of(2.6, 0.6, 2.2), fauna.Behavior.Swim, 6);
+    fauna.Agent bug0 = fauna.agent(fauna.beetle(7, 2), vec3.of(-2, 0, 1), fauna.Behavior.Wander, 7);
+    fauna.Agent perched = fauna.agent(fauna.robin(8, 2), vec3.of(0, 2, -2), fauna.Behavior.Perch, 8);
+
+    fauna.Agent[] all = [deer_a, bird0, bird1, bird2, fish0, fish1, bug0, perched];
+    float d_start = vec3.distance(deer_a.pos, vec3.of(1.2, 0, 0));
+
+    for (int f = 0; f < 30; f += 1) {
+        for (int i = 0; i < all.len; i += 1) {
+            all[i].update(1.0 / 30.0, all, vec3.of(1.2, 0, 0), i == 0);
+        }
+    }
+    for (int i = 0; i < all.len; i += 1) {
+        assert(is_finite(all[i].pos.x) && is_finite(all[i].pos.y) && is_finite(all[i].pos.z));
+        assert(all_matrices_finite(all[i].animal.sk));
+        all[i].animal.free();
+    }
+    assert(vec3.distance(deer_a.pos, vec3.of(1.2, 0, 0)) > d_start + 0.3);
+}

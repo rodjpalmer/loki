@@ -283,6 +283,57 @@ texture.Recipe scales(int seed = 0, int color = 0x2E7A56) {
     ] };
 }
 
+// --- organic animal surfaces (great with textures.maps + g3d.mapped(null, maps.normal)) ---
+
+texture.Recipe fur(int seed = 0, int color = 0xD8D0C4) {
+    return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
+        texture.Layer{ .colors = [color], .dull = 0.85 },
+        texture.Layer{ .pattern = .Noise, .across = 42, .down = 6, .octaves = 4, .warp = 0.32, .warp_across = 8, .low = 0.2, .high = 0.8, .blend = .Overlay, .amount = 0.55, .height = 0.08, .dull = 0.88 },
+        texture.Layer{ .pattern = .Ridged, .across = 64, .down = 9, .octaves = 2, .warp = 0.28, .warp_across = 10, .seed = 3, .low = 0.45, .high = 1.0, .colors = [0xFFFFFF], .blend = .Overlay, .amount = 0.35, .height = 0.05 },
+        speckled(128, 0.16),
+    ] };
+}
+
+texture.Recipe feathers(int seed = 0, int color = 0xD2CCC2) {
+    texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 10, .down = 16, .width = 0.05 };
+    return texture.Recipe{ .seed = seed, .relief = 1.05, .layers = [
+        texture.Layer{ .colors = [color], .dull = 0.55 },
+        hex with { soft = 0.24, bare = true, height = 0.22, dull = 0.45 },
+        texture.Layer{ .pattern = .Noise, .across = 54, .down = 8, .octaves = 2, .warp = 0.18, .warp_across = 12, .blend = .Overlay, .amount = 0.42, .height = 0.04 },
+        hex with { per_cell = true, colors = [0xB4AEA4, 0xFFFFFF], blend = .Multiply, amount = 0.45 },
+        speckled(128, 0.10),
+    ] };
+}
+
+texture.Recipe fish_scales(int seed = 0, int color = 0xC8D8E0) {
+    texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 18, .down = 14, .width = 0.04 };
+    return texture.Recipe{ .seed = seed, .relief = 1.15, .layers = [
+        texture.Layer{ .colors = [color], .dull = -0.30 },
+        hex with { soft = 0.22, bare = true, height = 0.24, dull = -0.45 },
+        hex with { per_cell = true, colors = [0x9AA8B0, 0xFFFFFF], blend = .Multiply, amount = 0.40 },
+        speckled(128, 0.08),
+    ] };
+}
+
+texture.Recipe reptile_skin(int seed = 0, int color = 0xB8C4A8) {
+    return texture.Recipe{ .seed = seed, .relief = 1.25, .layers = [
+        texture.Layer{ .colors = [color], .dull = 0.25 },
+        texture.Layer{ .pattern = .Cells, .across = 18, .jitter = 0.85, .bare = true, .height = 0.26, .dull = 0.12 },
+        texture.Layer{ .pattern = .Cells, .across = 18, .jitter = 0.85, .per_cell = true, .colors = [0x8E9882, 0xFFFFFF], blend = .Multiply, amount = 0.50 },
+        texture.Layer{ .pattern = .Billow, .across = 28, .octaves = 2, .seed = 5, .blend = .Overlay, .amount = 0.25, .height = 0.05 },
+        speckled(128, 0.12),
+    ] };
+}
+
+texture.Recipe chitin(int seed = 0, int color = 0xA8C0C8) {
+    return texture.Recipe{ .seed = seed, .relief = 0.65, .layers = [
+        texture.Layer{ .colors = [color], .dull = -0.58 },
+        texture.Layer{ .pattern = .Dots, .across = 32, .width = 0.16, .soft = 0.22, .jitter = 0.9, .bare = true, .height = -0.06, .dull = -0.40 },
+        texture.Layer{ .pattern = .Noise, .across = 16, .octaves = 3, .blend = .Overlay, .amount = 0.22, .height = 0.025, .dull = -0.62 },
+        speckled(128, 0.06),
+    ] };
+}
+
 texture.Recipe clouds(int seed = 0, float cover = 0.5) {
     float edge = 0.72 - cover * 0.45;
     return texture.Recipe{ .seed = seed, .layers = [
