@@ -17,6 +17,7 @@
 // (press R).
 
 import "loki:audio";
+import "loki:app";
 import "loki:texture";
 import "sdl:textures";  // the pictures are made from recipes: there are no image files
 import "std:actions";
@@ -179,7 +180,9 @@ void tuning() {
 // Every level was checked to be solvable: all gold reachable without dead
 // ends, and the escape reachable afterwards.
 
-int level_count() { return 3; }
+string[] level_paths;
+
+int level_count() { return level_paths.len; }
 
 string level_name(int n) {
     switch (n) {
@@ -189,67 +192,15 @@ string level_name(int n) {
     return "Ropes and Runners";
 }
 
-string[] level_rows(int n) {
-    switch (n) {
-        case 0: return [
-            "                 S          ",
-            "                 S          ",
-            "                 S    $     ",
-            "         H##############    ",
-            "   $     H          @       ",
-            "#########H        ---- $  E ",
-            "      #  H     H####@#######",
-            "      #######H#H            ",
-            "   $         H H     $      ",
-            "#####H#########H#######H####",
-            "     H     ------      H    ",
-            "  $  H  E  #   #    $  H    ",
-            "#####H#######   #######H####",
-            "     H     #$          H    ",
-            " P   H     #####  $    H    ",
-            "############################",
-        ];
-        case 1: return [
-            "S                           ",
-            "S    $         E      $     ",
-            "S  #####H#############H###  ",
-            "S       H             H     ",
-            "S       H   $    $    H     ",
-            "########H#############H#####",
-            "        H      E        H   ",
-            "########H###############H###",
-            "   E    H   #$$$$ #     H $ ",
-            "########H###@@@@@####H##H###",
-            "        H  --------  H  H   ",
-            "  $     H            H  H $ ",
-            "####H###H########H###H##H###",
-            "    H   H        H      H   ",
-            " P  H   H $  ### H   E  H   ",
-            "############################",
-        ];
+void! load_level(int n) {
+    if (n < 0 || n >= level_paths.len) return error(.Invalid, "level is out of range");
+    string text = try app.assets.read_text(level_paths[n]);
+    string[] rows = strings.split(strings.replace(text, "\r\n", "\n"), "\n");
+    if (rows.len > 0 && rows[rows.len - 1] == "") rows.pop();
+    if (rows.len != H) return error(.Invalid, format("map {} must have {} rows", level_paths[n], H));
+    for (string row : rows) {
+        if (row.len != W) return error(.Invalid, format("map {} rows must be {} characters", level_paths[n], W));
     }
-    return [
-        "                           S",
-        " $    E   ------      $    S",
-        "####H#####      ########H  S",
-        "    H                   H  S",
-        "    H   $        E      H  S",
-        "#H######H###   ######H####H#",
-        " H      H  -----     H    H ",
-        " H  $   H            H  $ H ",
-        " H######H@@@@  @@@@@@H####H ",
-        " H     ----------         H ",
-        " H  E                $    H ",
-        "####H######  ######H######H ",
-        "    H    #  $  #   H        ",
-        "    H    ########  H        ",
-        " P  H              H     $  ",
-        "@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
-    ];
-}
-
-void load_level(int n) {
-    string[] rows = level_rows(n);
     tiles = make(Tile[], W * H);
     guards.clear();
     holes.clear();
@@ -667,6 +618,9 @@ void check_caught() {
 
 bool! init() {
     try window_open("Lode Runner in Loki", int(W * TS), int(TOP + H * TS));
+    level_paths = try app.assets.list("levels/*.txt");
+    sort(level_paths);
+    if (level_paths.len == 0) return error(.NotFound, "no maps found in assets/levels");
     font.Look bold = font.look() with { weight = 0.14, outline = 2, outline_color = 0x10101c };
     small = font.face(24, bold);
     large = font.face(60, bold with { outline = 4, shadow = 4 }, "Lode RunnerPausedGame overCaught!Level completeClimb out!");
@@ -695,7 +649,7 @@ bool! init() {
 
     mixer.init();
     sfx.init();
-    store = saves.store("Loki", "Lode Runner");
+    store = saves.store_in(app.state.path(""));
     kept = store.load("settings", Kept{.sound = 8});
     best = store.load("best", saves.scores(5));
     volume();
@@ -738,7 +692,7 @@ void enter() {
         case .Title:
             level = 0;
             string[] names = [];
-            for (int i = 0; i <= kept.reached; i++) names.push(level_name(i));
+            for (int i = 0; i < level_count() && i <= kept.reached; i++) names.push(level_name(i));
             menu = scene.menu(small);
             menu.add("play", "Play");
             if (names.len > 1) menu.choice("level", "Level", names);
@@ -747,7 +701,7 @@ void enter() {
         case .Game:
             set_mode(.Playing);
     }
-    load_level(level);
+    load_level(level) catch (e) { tell("Bad map: " + e.message, 0xff6a5a, 4); };
 }
 
 // On top of the game, which still shows
@@ -773,7 +727,9 @@ void choose(float dt) {
         case "title": stage.go(.Title);
         case "back":  stage.close();
         case "quit":  leaving = true;
-        case "level": level = menu.value("level"); load_level(level);       // it shows behind the menu
+        case "level":
+            level = menu.value("level");
+            load_level(level) catch (e) { tell("Bad map: " + e.message, 0xff6a5a, 4); }; // it shows behind the menu
         case "sound": kept.sound = menu.value("sound"); volume(); store.save("settings", kept);
     }
 }
@@ -1015,4 +971,17 @@ void draw_menu() {
     if (stage.now == .Pause) return;
     at += menu.height() + 22;
     for (int i, saves.Score s : best.all) small.center(format("{}.  {:.0f}", i + 1, s.value), mid, at + i * 30, stage.now == .Over && i == place ? 0xffe26e : 0xb0e0ff);
+}
+
+test "bundled level maps" {
+    string[] paths = try app.assets.list("levels/*.txt");
+    sort(paths);
+    assert(paths.len >= 3, "expected at least three bundled maps");
+    for (string path : paths) {
+        string text = try app.assets.read_text(path);
+        string[] rows = strings.split(strings.replace(text, "\r\n", "\n"), "\n");
+        if (rows.len > 0 && rows[rows.len - 1] == "") rows.pop();
+        assert(rows.len == H, path);
+        for (string row : rows) assert(row.len == W, path);
+    }
 }
