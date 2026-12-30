@@ -1,0 +1,122 @@
+// std:geo - places on the Earth, how far they are apart, and the tiles of web maps.
+//
+//     import "std:geo";
+//     geo.Place berlin = geo.Place{52.52, 13.405};
+//     print(geo.distance(berlin, geo.Place{48.857, 2.352}) / 1000, "km");      // to Paris: 878
+//     geo.Tile t = geo.tile_at(berlin, 12);                                    // 12/2200/1343
+
+const float RADIUS = 6371008.8;         // of the Earth, in metres
+const float HIGHEST = 85.0511287798;    // the latitude where web maps end
+
+struct Place { float lat, lon; }        // degrees; north and east count up
+// On the square of a web map (Mercator): 0, 0 is the top left and 1, 1 the bottom right
+struct Spot { float x, y; }
+struct Tile { int z, x, y; }
+
+Spot spot(Place p) {
+    float lat = clamp(p.lat, -HIGHEST, HIGHEST) * PI / 180;
+    return Spot{(p.lon + 180) / 360, 0.5 - log(tan(PI / 4 + lat / 2)) / TAU};
+}
+Place place(Spot s) {
+    return Place{(2 * atan2(exp((0.5 - s.y) * TAU), 1) - PI / 2) * 180 / PI, wrap(s.x, 0, 1) * 360 - 180};
+}
+
+Tile tile_at(Place p, int z) {
+    int n = 1 << z;
+    Spot s = spot(p);
+    return Tile{z, imin(imax(int(floor(wrap(s.x, 0, 1) * n)), 0), n - 1), imin(imax(int(floor(s.y * n)), 0), n - 1)};
+}
+
+// In metres, along the surface
+float distance(Place a, Place b) {
+    float up = sin((b.lat - a.lat) * PI / 360);
+    float side = sin((b.lon - a.lon) * PI / 360);
+    float h = up * up + cos(a.lat * PI / 180) * cos(b.lat * PI / 180) * side * side;
+    return 2 * RADIUS * asin(min(sqrt(h), 1));
+}
+// Of a way through all of them
+float length(Place[] way) {
+    float sum = 0;
+    for (int i = 1; i < way.len; i++) sum += distance(way[i - 1], way[i]);
+    return sum;
+}
+// So many metres to the east and south, for distances up to some hundred kilometres
+Place moved(Place p, float east, float south) {
+    float lat = p.lat - south / RADIUS * 180 / PI;
+    return Place{lat, wrap(p.lon + east / (RADIUS * cos(p.lat * PI / 180)) * 180 / PI, -180, 180)};
+}
+// `count` places along a way, from its first to its last with the same distance between all of them
+Place[] evenly(Place[] way, int count) {
+    if (way.len < 2 || count < 2) return [p for p in way];
+    float step = length(way) / (count - 1);
+    Place[] out = [way[0]];
+    float done = 0;                     // up to way[i - 1]
+    for (int i = 1; i < way.len; i++) {
+        float part = distance(way[i - 1], way[i]);
+        while (out.len < count - 1 && part > 0 && out.len * step <= done + part) {
+            float t = (out.len * step - done) / part;
+            float side = wrap(way[i].lon - way[i - 1].lon + 180, 0, 360) - 180;
+            out.push(Place{lerp(way[i - 1].lat, way[i].lat, t), wrap(way[i - 1].lon + side * t, -180, 180)});
+        }
+        done += part;
+    }
+    while (out.len < count) out.push(way[way.len - 1]);
+    return out;
+}
+// How many metres a pixel of a web map is at this latitude, where the world is 256 * 2^zoom pixels wide
+float metres_per_pixel(float lat, float zoom) { return TAU * 6378137 * cos(lat * PI / 180) / (256 * pow(2, zoom)); }
+
+// "52.5200° N, 13.4050° E"
+string written(Place p, int digits = 4) {
+    return _digits(abs(p.lat), digits) + (p.lat < 0 ? "° S, " : "° N, ") + _digits(abs(p.lon), digits) + (p.lon < 0 ? "° W" : "° E");
+}
+string _digits(float x, int digits) {
+    switch (digits) {
+        case 0: return format("{:.0f}", x);
+        case 1: return format("{:.1f}", x);
+        case 2: return format("{:.2f}", x);
+        case 3: return format("{:.3f}", x);
+        case 4: return format("{:.4f}", x);
+        case 5: return format("{:.5f}", x);
+    }
+    return format("{:.6f}", x);
+}
+// "350 m", "2.4 km", "878 km"
+string written_length(float metres) {
+    if (metres < 1000) return format("{:.0f} m", metres);
+    return metres < 10000 ? format("{:.1f} km", metres / 1000) : format("{:.0f} km", metres / 1000);
+}
+
+test "places and spots" {
+    for (Place p : [Place{0, 0}, Place{52.52, 13.405}, Place{-33.87, 151.21}, Place{84, -179.5}]) {
+        Place back = place(spot(p));
+        assert(abs(back.lat - p.lat) < 0.000001 && abs(back.lon - p.lon) < 0.000001);
+    }
+    assert(spot(Place{0, 0}) == Spot{0.5, 0.5} && spot(Place{90, -180}).x == 0.0 && abs(spot(Place{90, 0}).y) < 0.000001);
+}
+
+test "tiles" {
+    Tile t = tile_at(Place{52.52, 13.405}, 12);
+    assert(t.x == 2200 && t.y == 1343, format("{}", t));
+    assert(tile_at(Place{-90, 180}, 2) == Tile{2, 0, 3} && tile_at(Place{1, -1}, 0) == Tile{0, 0, 0});
+}
+
+test "along a way" {
+    Place a = Place{47, 11};
+    Place b = moved(a, 3000, -4000);
+    assert(abs(distance(a, b) - 5000) < 5 && b.lat > a.lat && b.lon > a.lon);
+    Place[] all = evenly([a, b, a], 5);
+    assert(all.len == 5 && all[4] == a && abs(distance(all[2], b)) < 1 && abs(distance(all[0], all[1]) - 2500) < 5);
+}
+
+test "distances" {
+    assert(abs(distance(Place{52.52, 13.405}, Place{48.857, 2.352}) - 877500) < 1500);
+    assert(abs(distance(Place{0, 179}, Place{0, -179}) - 222390) < 100, "the short way round");
+    assert(abs(length([Place{0, 0}, Place{0, 1}, Place{0, 0}]) - 222390) < 100);
+    assert(abs(metres_per_pixel(0, 0) - 156543) < 1);
+}
+
+test "in words" {
+    assert(written(Place{52.52, -13.405}) == "52.5200° N, 13.4050° W" && written(Place{-1, 2}, 1) == "1.0° S, 2.0° E");
+    assert(written_length(350) == "350 m" && written_length(2400) == "2.4 km" && written_length(878000) == "878 km");
+}

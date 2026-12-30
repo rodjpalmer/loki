@@ -93,6 +93,27 @@ Made by the group it goes into. The last one is on top. All fields can be change
 
 A `Gradient` has more fields: `places` and `alphas` for each colour, `spread` (`.Pad`, `.Reflect`, `.Repeat`), `absolute` for numbers in the units of the node, and a `matrix`.
 
+## SVG
+
+```c
+vector.Scene s = try vector.load_svg(try app.assets.read_text("map.svg"), font.letters());
+s.find("france").fill = 0xff8040;
+```
+
+| Signature | Notes |
+|---|---|
+| `Scene! load_svg(string text, Letters letters = null)` | the drawing as a tree, with the `id`s of the file. `letters` draw its texts; without them they are left out |
+| `string[] skipped` of `Scene` | what the file has, but this can't do |
+| `int color(string s)` | `"#fa0"`, `"rgb(255, 170, 0)"`, `"hsl(40, 100%, 50%)"` or `"orange"` as `0xRRGGBB`, or `NONE` |
+
+It knows groups, all shapes and paths, `<use>`, `<symbol>`, transforms, linear and radial gradients, `<clipPath>`, `<text>` with `<tspan>`, units, and looks from attributes, `style="..."` and `<style>` with plain selectors (`path`, `.a`, `#b`, `path.a`). A broken path is left out, and listed too.
+
+Not there: filters, masks, patterns, markers, pictures inside, text on a path, the fonts of the file, scripts and animation.
+
+- A group or shape that is only moved has `x` and `y`. Any other transform is in `matrix`, and `x`, `y`, `angle` and the scale come on top of it.
+- Nodes don't inherit: what a group hands down is worked out while reading. To recolour a group, go through `group.all()`.
+- Errors are `.Invalid` and say where: `svg: line 2: </svg> doesn't fit to what is open`.
+
 ## `std:vector_ui`
 
 Shows a scene in a window or between the widgets of [`loki:ui`](ui.md), and says what the mouse does there. The wheel zooms at the mouse and dragging looks around. A module by itself, as it needs SDL3. Source of truth: [`std/vector_ui.loki`](../../../std/vector_ui.loki).
@@ -126,4 +147,4 @@ A new texture is only made after a change.
 
 ## Speed
 
-A picture is drawn by the processor, all of it again when something has changed. At 1280 × 720 that took about 10 ms with 300 circles of 80 pixels, and 6 ms with ten of 600; a drawing that hasn't changed took about 1 ms or less. So diagrams, maps and panels can move in every frame. For thousands of moving things use [sprites](../std/core.md).
+The tiger of Ghostscript, 480 shapes, took 6 ms to read and 18 ms to draw at 700 × 700. A picture is drawn by the processor, all of it again when something has changed. At 1280 × 720 that took about 10 ms with 300 circles of 80 pixels, and 6 ms with ten of 600; a drawing that hasn't changed took about 1 ms or less. So diagrams, maps and panels can move in every frame. For thousands of moving things use [sprites](../std/core.md).

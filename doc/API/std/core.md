@@ -24,6 +24,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
 | [`std:cells`](#stdcells), [`std:cells_ui`](#stdcells_ui) | a grid of letters and coloured squares: games and tools that run in a terminal and in a window |
 | [`std:vector_ui`](../media/vector.md#stdvector_ui) | shows a drawing of `loki:vector`, with zoom, looking around and clicks |
+| [`std:geo`, `std:tiles`, `std:terrain`, `std:slippy`](../media/maps.md) | places on the earth; squares of web maps; how high the ground is; a map of the world to drag and zoom, with pins and tracks |
 | [`std:forms`](#stdforms), [`std:forms_ui`](#stdforms_ui) | asks for the fields of a struct and checks them, in a terminal or a window |
 | [`std:tui`](#stdtui) | themed boxes, tables, menus and bars for the terminal |
 | [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |

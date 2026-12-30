@@ -9,6 +9,7 @@ Size: S is a session, M a few, L many.
 | | What | Size | Waits for |
 |---|---|:-:|---|
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
+| | [Real places](#real-places-and-animals): fly over real ground, region packs, roads and buildings | M each | |
 | | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -18,8 +19,9 @@ Size: S is a session, M a few, L many.
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
-| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): reading SVG into `loki:vector`, and a showcase | M | |
-| **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
+| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
+| | [Network](#network): `https` servers that we can't reach, connections that stay open | S to M | |
+| **Some day** | [Animals](#real-places-and-animals): `std:fauna`, bodies from a few plans | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
 The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
@@ -171,6 +173,7 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 
 In steps:
 
+- [ ] `loki-tp -test` on a script with `init()` and `frame()` does not build (`Undeclared name: _loki_script_init`): the loop of the window is written out though the test build has no such functions. `loki -test` runs them.
 - [ ] `loki-tp` links SDL3 into the executable, so that no DLLs go with it. Needs static libraries of SDL3, SDL3_image and SDL3_ttf, which Odin doesn't come with.
 - [ ] Open `.fenrir` files with a double click on Linux and macOS too, and give them an icon. Windows: `loki -associate`.
 
@@ -186,6 +189,11 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] Instructions per call or frame, or an interrupt hook, to cap work and stop endless loops.
 - [ ] Memory, size of files and responses, open handles and workers, time for a call and for sockets.
+
+## Network
+
+- [ ] `https` fails with some servers that others can reach: `TLS handshake failed (Illegal_Parameter)`, for example `a.tile.opentopomap.org`. The fault is in Odin's `core:crypto/tls` (`tls_client.odin`, where it reads the encrypted extensions): it refuses `supported_groups`, which RFC 8446 (4.2.7) lets a server send there, and OpenSSL does when it likes another group better than the one we took. The mending is one `case .Supported_Groups:` that does nothing. Report it to Odin, or keep a copy of the package here. `nginx.org` fails too, with `Unexpected_Message`, not looked into.
+- [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
 
 ## VM and platforms
 
@@ -262,7 +270,6 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
-- [ ] Static SVG icons at any size: `load_texture("icon.svg")` works (SDL3_image has NanoSVG), but in the size that the file gives. `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` would make them sharp on every screen. For drawings with parts to click see [`loki:vector`](#2d-vector-scene-graph-and-svg).
 - [ ] glTF skeletal animation.
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
@@ -270,12 +277,10 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## 2D vector scene graph and SVG
 
-Done: `loki:vector`, the tree of shapes, its drawing by the processor and `pick`; `std:vector_ui`, a view for windows and `loki:ui` with zoom, looking around, clicks and dragging. See [its page](doc/API/media/vector.md). What is left, in this order:
+Done: `loki:vector` with its SVG reader, and `std:vector_ui`. See [the page](doc/API/media/vector.md). Only if needed:
 
-- [ ] **SVG:** `vector.load_svg(text)` fills the same tree. `<svg>` with `viewBox`, `<g>`, `<defs>` and `<use>`, the basic shapes, `<path>`, `transform`, colours (names, hex, `rgb()`), `style="..."`, `<linearGradient>`, `<radialGradient>`, `<clipPath>`, `<text>` in our own letters. What groups hand down is worked out while reading, as nodes don't inherit. It lists what it left out. Uses `core:encoding/xml`, which XML in `loki:encode` could share.
-- [ ] **Showcase:** a map or diagram to pan, zoom and click.
-- Not planned: all of CSS, `<filter>`, `<mask>`, `<pattern>`, text on a path, SMIL.
-- Only if needed: drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
+- [ ] SVG: `<marker>` (arrow heads), `<pattern>`, `<image>` with a picture inside, `<mask>`, text on a path, `<filter>` (blur and shadow).
+- [ ] Drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
 
 ## Standard library modernization
 
@@ -345,27 +350,20 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 ## Real places and animals
 
-Turn real-world open geospatial and biodiversity data into offline, zero-asset game worlds, complete with procedural flora, soundscapes, and rigged CSG wildlife.
+Real places as game worlds that work offline, from open data. Done: `std:geo` (places and distances), `std:tiles` (fetching and keeping, and which servers allow regions), `std:terrain` (heights anywhere, a grid for a game) and `std:slippy`, with `apps/atlas`. Next, in this order:
 
-#### Data pipeline & country-by-country providers (`std:geo` / `tools/loki-geo`)
+1. [ ] **Fly over real ground:** a mesh from `terrain.Grid` for `sdl:g3d` with detail by distance, and a land in `apps/noise_fly` made of it.
+2. [ ] **Region packs:** one file with a square of the world: heights, a `meta.toml` with place, size and credits, later the layers below. `tools/loki-geo` makes them on the command line; a game puts one into its assets and asks no server.
+3. [ ] **Roads, water, buildings, woods** from OpenStreetMap, through the Overpass API or an extract, never from map pictures. In metres from the middle of the pack, so that no projection library is needed; buildings with their levels for `g3d.Builder` or `loki:csg`.
+4. [ ] **Land cover:** ESA WorldCover (10 m) as a few kinds (`Water`, `Forest`, `Scrub`, `Grass`, `Desert`, `Snow`, `Urban`, `Wetland`, `Rock`) that choose a set of `std:shiny` and what grows.
+5. [ ] **What lives there:** species by region from GBIF and iNaturalist. Plant families choose presets of `std:3d/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), and birds, frogs and insects the sounds.
+6. [ ] **Better data of single countries** (`AU` ELVIS, `US` 3DEP, `GB` LiDAR, `NZ` LINZ, `JP` GSI) only when a second country needs it: the sources above cover the Earth, and each more has to be looked after.
 
-- **Global backbone (works anywhere on Earth):**
-  - Elevation: AWS Open Terrain Tiles (Terrarium PNGs) / Copernicus GLO-30 (~30 m global DEM).
-  - Vectors: OpenStreetMap (Overpass API, or static PMTiles / Overture Maps) for roads, waterways, parks, trails, POIs, and building footprints/levels.
-  - Land cover: ESA WorldCover (10 m global classification) mapped to a fixed game biome enum (`Water`, `Forest`, `Scrub`, `Grass`, `Desert`, `Snow`, `Urban`, `Wetland`, `Rock`) feeding `std:shiny.biome(...)`.
-  - Biodiversity: GBIF and iNaturalist REST APIs queried by bounding box for ranked local flora & fauna species.
-- **Country provider registry (ISO-3166) over 4 shared protocol adapters:**
-  - Build 4 reusable adapters: XYZ/Slippy raster tiles, OGC API Features / WFS (GeoJSON), ArcGIS REST FeatureServer, and Darwin Core / ALA JSON.
-  - Add declarative per-country configs (e.g. `AU` ELVIS + Atlas of Living Australia, `US` USGS 3DEP, `GB` DEFRA LiDAR + OS OpenData + NBN Atlas, `NZ` LINZ, `EU` INSPIRE, `JP` GSI) with per-layer priority and automatic fallback to `GLOBAL`.
-  - Each provider declares its `loki:bastion` host allowlist and required attribution string (`© OpenStreetMap contributors`, `CC BY 4.0`, etc.).
-  - Request `EPSG:4326` server-side (`srsName` / `outSR`) and project to local tangent-plane meters `(x, z)` in Loki so no external projection library (`PROJ`) is needed.
-- **Offline Region Packs (`.zip` / `loki:data` cache):**
-  - Fetch and normalize a bounding box once into a self-contained pack (`heightmap` `f32[]`, `landcover` `u8[]`, local-meter `vectors` for `g3d.Builder` / `loki:csg` extrusion, ranked `ecology` table, and `meta.json` with credits). Games load the cached pack offline at 60 FPS and never hit live APIs per frame.
-- **Taxonomy → procedural flora & bio-soundscapes:**
-  - Map botanical families/genera from `ecology` to `std:3d/foliage` presets and regional palettes (`Pinaceae` → `pine`, `Fagaceae` → `oak`, `Arecaceae` → `palm`, `Polypodiopsida` → `fern`, `Myrtaceae` → eucalyptus-tuned tall trees).
-  - Map local birds, frogs, and insects to `loki:audio` ambient bio-soundscapes.
+Every source has its credit and its hosts, and a bundle asks for those hosts in `meta.toml`.
 
 #### Procedural CSG animals (`std:fauna`)
+
+A thing of its own: it needs no map data, only [`std:rig`](#stdrig).
 
 - **CSG body-plan generator (`std:fauna` over `loki:csg`):**
   - Approximate real animals from taxonomic traits (size, proportions, limb count, neck/tail/ear/horn/beak/wing/fin flags, coat/plumage palette and markings via `std:shiny` or vertex gradients) using a small set of parametric biological body plans: **quadruped** (mammal), **biped / avian** (bird), **aquatic** (fish/marine), **sprawling** (reptile/amphibian), and **arthropod** (insect/spider).

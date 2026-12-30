@@ -1,0 +1,198 @@
+// std:tiles - squares of a web map, fetched and kept. It needs no window: std:slippy shows them, and
+// std:terrain reads heights from them.
+//
+//     import "std:tiles";
+//     tiles.Store store = tiles.store(tiles.heights(), "my-program/1.0 (me@example.com)");
+//     geo.Tile[] all = store.covering(geo.Place{47.5, 10.9}, geo.Place{47.4, 11.1}, 12);
+//     try store.fetch(all, void(int done, int of) => print(done, "of", of));
+//     binary png = try store.read(all[0]);
+//
+// Those who run such servers want to know who asks: name your program and a way to reach you. What was
+// fetched is kept in app.state, for one to two months if it can change, so it works without a network.
+//
+// fetch() is for whole regions, and refuses those servers that forbid that, such as OpenStreetMap's.
+
+import "loki:app";
+import "loki:http";
+import "loki:time";
+import "std:geo";
+
+struct Source {
+    string id;                  // names the folder that keeps its tiles
+    string name;
+    string url;                 // with {z}, {x} and {y}
+    string credit;              // has to be shown with what is made of it
+    int least, most;            // zoom levels that it has
+    bool dark;                  // for the colour of what is written on it
+    bool regions;               // whole regions may be fetched
+    bool lasting;               // never changes, so it is kept for good
+    int at_once;                // connections, 2 if it is 0
+}
+Source streets() {
+    return Source{.id = "osm", .name = "Streets", .url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png", .credit = "© OpenStreetMap contributors", .most = 19};
+}
+// For riding and walking, with hills and contour lines
+Source outdoors() {
+    return Source{.id = "cyclosm", .name = "Outdoors", .url = "https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
+                  .credit = "CyclOSM | © OpenStreetMap contributors", .most = 19};
+}
+Source from_space() {
+    return Source{.id = "bluemarble", .name = "From space", .credit = "NASA EOSDIS GIBS, Blue Marble", .most = 8, .dark = true,
+                  .url = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"};
+}
+// Not to look at: the colours are heights, which std:terrain reads
+Source heights() {
+    return Source{.id = "terrarium", .name = "Heights", .url = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+                  .credit = "Terrain Tiles (Mapzen, USGS, NASA, ESA and others)", .most = 15, .regions = true, .lasting = true, .at_once = 6};
+}
+
+string url_of(Source s, geo.Tile t) {
+    return s.url |> _put("{z}", string(t.z)) |> _put("{x}", string(t.x)) |> _put("{y}", string(t.y));
+}
+string _put(string s, string what, string by) {
+    int at = str_find(s, what);
+    return at < 0 ? s : s[:at] + by + s[at + what.len:];
+}
+
+float _now() { return (time.now() catch return 0.0).unix(); }
+
+class Job { string key, url, file; }
+class Done { string key, problem; }
+
+void _fetcher(MessageQueue q, Any state) {
+    string agent = string(state);
+    while (true) {
+        Any m = q.recv();
+        if (m == null) return;
+        Job j = Job(m);
+        string problem = "";
+        _fetch(j, agent) catch (e) { problem = e.message; };
+        q.send(Done{.key = j.key, .problem = problem});
+    }
+}
+void! _fetch(Job j, string agent) {
+    http.Response r = try http.get(j.url, {"User-Agent": agent}, 20000);
+    if (r.status != 200) return error(.Failed, format("the server says {} {}", r.status, r.reason));
+    try app.state.write(j.file, r.body);
+}
+
+class Store {
+    Source source;              // may be changed at any time
+    string agent;
+    string problem;             // why the last one failed, "" when one worked
+    map[string]float busy;      // being fetched, or failed: not before this time again
+    MessageQueue[] workers;
+    bool[] idle;
+
+    string key(geo.Tile t) { return format("{}/{}/{}/{}", source.id, t.z, t.x, t.y); }
+    // The folder changes every month, so that nothing gets too old
+    string _file(string key, string month) { return format("tiles/{}/{}.{}", month, key, source.url like "*.jp*g" ? "jpg" : "png"); }
+    int _month() { return int(_now() / 86400 / 30); }
+
+    // Its name in app.state, or "" if it isn't here
+    string find(geo.Tile t) {
+        string k = key(t);
+        if (source.lasting) return app.state.exists(_file(k, "always")) ? _file(k, "always") : "";
+        int now = _month();
+        for (int m : [now, now - 1]) if (app.state.exists(_file(k, string(m)))) return _file(k, string(m));
+        return "";
+    }
+    binary! read(geo.Tile t) {
+        string name = find(t);
+        return name == "" ? error(.NotFound, "no tile " + key(t)) : app.state.read(name);
+    }
+    // For one that turns out to be damaged
+    void forget(geo.Tile t) {
+        string name = find(t);
+        if (name != "") app.state.remove(name) catch (e) {};
+    }
+
+    // Once a frame: hears what became of the ones on their way
+    void tick() {
+        for (int i, MessageQueue q : workers) {
+            Any m = q.try_recv();
+            if (m == null) continue;
+            idle[i] = true;
+            Done d = Done(m);
+            problem = d.problem;
+            if (d.problem == "") busy.remove(d.key);
+            else busy[d.key] = _now() + 15;
+        }
+    }
+    // Its name in app.state if it is here. If not it is asked for, as soon as there is a free connection, and
+    // the answer is "": try again in the next frame. The most important should come first
+    string want(geo.Tile t) {
+        string k = key(t);
+        if (busy.has(k) && busy[k] > _now()) return "";
+        string name = find(t);
+        if (name != "") return name;
+        for (int i, bool free : idle) {
+            if (!free) continue;
+            idle[i] = false;
+            busy[k] = _now() + 60;
+            workers[i].send(Job{.key = k, .url = url_of(source, t), .file = _file(k, source.lasting ? "always" : string(_month()))});
+            break;
+        }
+        return "";
+    }
+
+    // All tiles of the region between two corners. It may lie across 180° if `east` is less than `west`
+    geo.Tile[] covering(geo.Place north_west, geo.Place south_east, int z) {
+        geo.Tile a = geo.tile_at(north_west, z);
+        geo.Tile b = geo.tile_at(south_east, z);
+        int n = 1 << z;
+        int wide = ((b.x - a.x) % n + n) % n;
+        geo.Tile[] all = [];
+        for (int y : a.y..b.y + 1) for (int x : 0..wide + 1) all.push(geo.Tile{z, (a.x + x) % n, y});
+        return all;
+    }
+    // Waits until all of these are here
+    void! fetch(geo.Tile[] all, void(int, int) said = null) {
+        if (!source.regions && all.len > 1) return error(.Denied, source.name + ": whole regions must not be fetched from there");
+        if (all.len > 4096) return error(.Invalid, format("{} tiles are too many at once, 4096 is the most", all.len));
+        geo.Tile[] left = [t for t in all];
+        problem = "";
+        int before = -1;
+        while (true) {
+            tick();
+            if (problem != "") return error(.Failed, source.name + ": " + problem);
+            left = _missing(left);
+            if (said != null && left.len != before) said(all.len - left.len, all.len);
+            before = left.len;
+            if (left.len == 0) return;
+            sleep(5);
+        }
+    }
+    // Asks for no more than there are connections
+    geo.Tile[] _missing(geo.Tile[] all) {
+        geo.Tile[] left = [];
+        int look = 0;
+        for (geo.Tile t : all) {
+            if (look >= workers.len * 2 || want(t) == "") { left.push(t); look++; }
+        }
+        return left;
+    }
+
+    void close() { for (MessageQueue q : workers) q.close(); }
+}
+
+// `agent`: the name of your program and an address or mail for the people who run the server
+Store store(Source source, string agent) {
+    Store s = Store{.source = source, .agent = agent, .problem = "", .busy = {}, .workers = [], .idle = []};
+    for (int i : 0..source.at_once > 0 ? source.at_once : 2) { s.workers.push(spawn(_fetcher, agent)); s.idle.push(true); }
+    // Months that nobody looks at any more
+    int now = s._month();
+    for (string old : app.state.list("tiles/*") catch []) {
+        int m = parse_int(old |> _put("tiles/", "") |> _put("/", "")) catch now;
+        if (m < now - 1) _remove(old);
+    }
+    return s;
+}
+void _remove(string folder) {
+    for (string name : app.state.list(folder + "*") catch []) if (name like "*/") _remove(name); else app.state.remove(name) catch (e) {};
+    app.state.remove(folder) catch (e) {};
+}
+
+test "the url of a tile" {
+    assert(url_of(streets(), geo.Tile{3, 4, 2}) == "https://tile.openstreetmap.org/3/4/2.png");
+}

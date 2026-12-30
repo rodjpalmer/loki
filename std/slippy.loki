@@ -1,0 +1,468 @@
+// std:slippy - a map of the world to drag and zoom, made of the tiles of a web map, with pins and tracks.
+//
+//     import "std:slippy";
+//     import "std:geo";
+//     import "std:tiles";
+//     slippy.View map_view = slippy.view(tiles.streets(), "my-program/1.0 (me@example.com)");
+//     map_view.go(geo.Place{52.52, 13.405}, 12);
+//     ...
+//     while (poll_event(e)) map_view.feed(e);              // for the wheel
+//     map_view.show(0, 0, window_width(), window_height(), dt);
+//
+// Where the tiles come from, and what those who run the servers ask of you: std:tiles.
+//
+// A bundle has to ask for the hosts in its meta.toml: net = ["tile.openstreetmap.org:443"]
+
+import "loki:app";
+import "loki:texture";
+import "loki:ui";
+import "loki:vector";
+import "sdl:textures";
+import "std:font";
+import "std:geo";
+import "std:tiles";
+
+// --- Their pictures -------------------------------------------------------------------------
+
+class Kept { Texture texture; int used; }
+
+class Pictures {
+    tiles.Store store;
+    map[string]Kept kept;       // on the graphics card
+    int frame, loaded;
+    int waiting;                // how many are missing on the map now
+
+    void begin_frame() {
+        frame++; loaded = 0; waiting = 0;
+        store.tick();
+        if (kept.len > 500) for (string k : kept.keys()) if (kept[k].used < frame - 60) { free_texture(kept[k].texture); kept.remove(k); }
+    }
+    // The picture of a tile if it is here already
+    Texture get(geo.Tile t) {
+        string k = store.key(t);
+        if (!kept.has(k)) return null;
+        kept[k].used = frame;
+        return kept[k].texture;
+    }
+    // Gets it from the disk, or asks for it. Call it for what is on the map, the most important first
+    void want(geo.Tile t) {
+        string k = store.key(t);
+        if (kept.has(k)) return;
+        waiting++;
+        if (loaded >= 6) return;                // enough for this frame
+        string name = store.want(t);
+        if (name == "") return;
+        loaded++;
+        Texture got = load_texture(app.state.path(name)) catch null;
+        if (got == null) { store.forget(t); return; }
+        repeat_texture(got, false);
+        kept[k] = Kept{.texture = got, .used = frame};
+    }
+    void close() {
+        store.close();
+        for (string k, Kept x : kept) free_texture(x.texture);
+        kept.clear();
+    }
+}
+
+// --- What is on it --------------------------------------------------------------------------
+
+class Pin {
+    geo.Place at;
+    string name;                // shown when the mouse is on it
+    int color;                  // 0xRRGGBB
+}
+class Track {
+    geo.Place[] way;
+    int color;
+    float width;                // in pixels
+    vector.Node _node;
+}
+
+// --- The map --------------------------------------------------------------------------------
+
+class View {
+    Pictures pictures;
+    float x, y;                 // what is in the middle: a geo.Spot
+    float zoom;                 // the world is 256 * 2^zoom pixels wide
+    bool can_zoom, can_pan;
+    string also;                // credit for other data that you show on it
+    Pin[] pins;
+    Track[] tracks;
+
+    // Since the last frame
+    geo.Place mouse;
+    bool inside;                // the mouse is on the map
+    bool clicked;               // let go without dragging, at `mouse`
+    Pin hovered, clicked_pin;
+
+    float goal, anchor_x, anchor_y;     // where the zoom goes, and what stays in its place
+    float speed_x, speed_y;             // goes on for a moment after dragging
+    float wheel;
+    bool down, dragging, ours;
+    float last_x, last_y, down_x, down_y;
+    float since_click;
+    float wide, high;
+    map[int]Texture heads;              // of pins, by colour
+    vector.Scene over;                  // the tracks
+    Texture over_texture, canvas;
+    texture.Image over_drawn;
+    font.Face face;
+
+    // How many pixels the world is wide
+    float size() { return 256 * pow(2, zoom); }
+    geo.Place middle() { return geo.place(geo.Spot{x, y}); }
+    void go(geo.Place p, float zoom) {
+        geo.Spot s = geo.spot(p);
+        x = s.x; y = s.y;
+        this.zoom = clamp(zoom, _least(), most()); goal = this.zoom;
+        speed_x = 0; speed_y = 0;
+        _stay();
+    }
+    // Softly, around the middle
+    void zoom_by(float steps) { _zoom_to(goal + steps, wide / 2, high / 2); }
+    // By that many pixels
+    void move(float dx, float dy) { x += dx / size(); y += dy / size(); _stay(); }
+    // All of these places, as large as fits
+    void look_at(geo.Place[] places) {
+        if (places.len == 0) return;
+        geo.Spot a = geo.spot(places[0]);
+        geo.Spot b = a;
+        for (geo.Place p : places) {
+            geo.Spot s = geo.spot(p);
+            a = geo.Spot{min(a.x, s.x), min(a.y, s.y)};
+            b = geo.Spot{max(b.x, s.x), max(b.y, s.y)};
+        }
+        float room_x = (wide > 0 ? wide : 800) * 0.85 / 256;
+        float room_y = (high > 0 ? high : 600) * 0.85 / 256;
+        go(geo.place(geo.Spot{(a.x + b.x) / 2, (a.y + b.y) / 2}), min(min(log2(room_x / max(b.x - a.x, 0.0000001)), log2(room_y / max(b.y - a.y, 0.0000001))), 16));
+    }
+    void set_source(tiles.Source s) { pictures.store.source = s; pictures.store.problem = ""; goal = clamp(goal, _least(), most()); }
+    float most() { return pictures.store.source.most + 1; }
+    // Not smaller than the window is high
+    float _least() { return max(pictures.store.source.least, high > 0 ? log2(high / 256) : 1.0); }
+    void _stay() {
+        x = wrap(x, 0, 1);
+        float half = high / 2 / size();
+        y = half >= 0.5 ? 0.5 : clamp(y, half, 1 - half);
+    }
+
+    geo.Place to_place(float px, float py) { return geo.place(geo.Spot{x + (px - wide / 2) / size(), y + (py - high / 2) / size()}); }
+    // In pixels from the top left of the map; of the worlds side by side the one next to the middle
+    vector.Point to_pixel(geo.Place p) {
+        geo.Spot s = geo.spot(p);
+        return vector.Point{wide / 2 + (wrap(s.x - x + 0.5, 0, 1) - 0.5) * size(), high / 2 + (s.y - y) * size()};
+    }
+
+    // One frame of the mouse, in pixels from the top left. `over_it`: the map is under it, with nothing on top
+    void input(float px, float py, bool over_it, bool pressed, float turned, float dt, float w, float h) {
+        clicked = false; clicked_pin = null;
+        wide = w; high = h; inside = over_it;
+        if (w < 1 || h < 1) return;
+        since_click += dt;
+
+        if (can_zoom && over_it && turned != 0) _zoom_to(goal + clamp(turned, -3, 3), px, py);
+        if (goal != clamp(goal, _least(), most())) goal = clamp(goal, _least(), most());
+        if (zoom != goal) {
+            float ax = x + (anchor_x - w / 2) / size();
+            float ay = y + (anchor_y - h / 2) / size();
+            zoom += (goal - zoom) * (1 - exp(-14 * dt));
+            if (abs(goal - zoom) < 0.002) zoom = goal;
+            x = ax - (anchor_x - w / 2) / size();
+            y = ay - (anchor_y - h / 2) / size();
+        }
+
+        if (pressed && !down) {
+            ours = over_it; dragging = false;
+            down_x = px; down_y = py;
+            speed_x = 0; speed_y = 0;
+        } else if (pressed && ours && can_pan && (dragging || abs(px - down_x) + abs(py - down_y) > 4)) {
+            float dx = px - (dragging ? last_x : down_x);
+            float dy = py - (dragging ? last_y : down_y);
+            dragging = true;
+            x -= dx / size(); y -= dy / size();
+            float k = 1 - exp(-20 * dt);
+            speed_x += (dx / max(dt, 0.001) - speed_x) * k;
+            speed_y += (dy / max(dt, 0.001) - speed_y) * k;
+        } else if (!pressed && down) {
+            if (ours && !dragging && over_it) {
+                clicked = true;
+                if (since_click < 0.35 && can_zoom) _zoom_to(goal + 1, px, py);
+                since_click = 0;
+            }
+            ours = false; dragging = false;
+        } else if (!pressed && (speed_x != 0 || speed_y != 0)) {
+            x -= speed_x * dt / size(); y -= speed_y * dt / size();
+            float k = exp(-5 * dt);
+            speed_x *= k; speed_y *= k;
+            if (abs(speed_x) + abs(speed_y) < 8) { speed_x = 0; speed_y = 0; }
+        }
+        _stay();
+        down = pressed; last_x = px; last_y = py;
+        mouse = to_place(px, py);
+
+        hovered = null;
+        if (over_it && !dragging) for (Pin p : pins) {
+            vector.Point at = to_pixel(p.at);
+            float ex = px - at.x;
+            float ey = py - (at.y - 22);
+            if (ex * ex + ey * ey < 14 * 14) hovered = p;
+        }
+        if (clicked) clicked_pin = hovered;
+    }
+    void _zoom_to(float to, float px, float py) {
+        goal = clamp(to, _least(), most());
+        anchor_x = px; anchor_y = py;
+    }
+
+    // The tiles that are to be seen, those in the middle first, and where each goes: x may be past the ends of
+    // the world, which begins again there
+    geo.Tile[] visible() {
+        int z = imin(imax(int(round(zoom)), pictures.store.source.least), pictures.store.source.most);
+        float each = size() / float(1 << z);
+        int x1 = int(floor((x * size() - wide / 2) / each));
+        int x2 = int(floor((x * size() + wide / 2) / each));
+        int y1 = imax(int(floor((y * size() - high / 2) / each)), 0);
+        int y2 = imin(int(floor((y * size() + high / 2) / each)), (1 << z) - 1);
+        geo.Tile[] all = [];
+        for (int j : y1..y2 + 1) for (int i : x1..x2 + 1) all.push(geo.Tile{z, i, j});
+        float mx = x * size() / each - 0.5;
+        float my = y * size() / each - 0.5;
+        sort(all, bool(geo.Tile a, geo.Tile b) => abs(a.x - mx) + abs(a.y - my) < abs(b.x - mx) + abs(b.y - my));
+        return all;
+    }
+
+    void draw(float left, float top) {
+        pictures.begin_frame();
+        set_color(pictures.store.source.dark ? 10 : 214, pictures.store.source.dark ? 14 : 218, pictures.store.source.dark ? 30 : 222, 255);
+        fill_rect(left, top, wide, high);
+        float ox = left + wide / 2 - x * size();
+        float oy = top + high / 2 - y * size();
+        geo.Tile[] all = visible();
+        // First a few coarse ones that cover much, so that no holes stay for long
+        for (geo.Tile t : all) {
+            int n = 1 << t.z;
+            geo.Tile real = geo.Tile{t.z, ((t.x % n) + n) % n, t.y};
+            if (t.z >= pictures.store.source.least + 3 && pictures.get(real) == null) pictures.want(geo.Tile{t.z - 3, real.x >> 3, real.y >> 3});
+        }
+        for (geo.Tile t : all) {
+            int n = 1 << t.z;
+            float each = size() / float(n);
+            // whole pixels, or there would be lines between them
+            float x1 = floor(ox + t.x * each);
+            float y1 = floor(oy + t.y * each);
+            float x2 = floor(ox + (t.x + 1) * each);
+            float y2 = floor(oy + (t.y + 1) * each);
+            geo.Tile real = geo.Tile{t.z, ((t.x % n) + n) % n, t.y};
+            pictures.want(real);
+            // Until it is here, a part of a larger one
+            for (int up = 0; up <= t.z && up < 8; up++) {
+                Texture got = pictures.get(geo.Tile{real.z - up, real.x >> up, real.y >> up});
+                if (got == null) continue;
+                int parts = 1 << up;
+                float part = 256.0 / parts;
+                draw_texture_ex(got, (real.x % parts) * part, (real.y % parts) * part, part, part, x1, y1, x2 - x1, y2 - y1, 0, false);
+                break;
+            }
+        }
+        _draw_tracks(left, top);
+        for (Pin p : pins) if (p != hovered) _draw_pin(p, left, top);
+        if (hovered != null) _draw_pin(hovered, left, top);
+        _draw_signs(left, top);
+    }
+
+    void _draw_tracks(float left, float top) {
+        if (tracks.len == 0) return;
+        int w = int(wide);
+        int h = int(high);
+        if (over == null) over = vector.scene(w, h);
+        over.w = w; over.h = h;
+        for (Track t : tracks) {
+            if (t.way.len < 2) continue;
+            geo.Spot first = geo.spot(t.way[0]);
+            if (t._node == null || t._node.parent != over.root) {
+                // In parts of the world from its first place, so that it only has to be scaled later
+                vector.Path p = vector.Path{.data = []};
+                float across = first.x;
+                for (int i, geo.Place at : t.way) {
+                    geo.Spot s = geo.spot(at);
+                    across += wrap(s.x - across + 0.5, 0, 1) - 0.5;         // the short way past 180°
+                    if (i == 0) p.move(0, 0); else p.line(across - first.x, s.y - first.y);
+                }
+                t._node = over.root.shape_of(p);
+                t._node.fill = vector.NONE;
+                t._node.join = .Round; t._node.cap = .Round;
+            }
+            vector.Point at = to_pixel(t.way[0]);
+            t._node.x = at.x; t._node.y = at.y;
+            t._node.set_scale(size());
+            t._node.width = max(t.width, 1) / size();
+            t._node.stroke = t.color;
+            t._node.stroke_alpha = 0.85;
+        }
+        for (vector.Node n : [n for n in over.root.children]) {
+            bool there = false;
+            for (Track t : tracks) if (t._node == n) there = true;
+            if (!there) n.remove();
+        }
+        texture.Image now = over.image(w, h);
+        if (now != over_drawn || over_texture == null) {
+            if (over_texture != null) free_texture(over_texture);
+            over_texture = textures.of(now) catch null;
+            over_drawn = now;
+        }
+        if (over_texture != null) draw_texture(over_texture, left, top, w, h);
+    }
+
+    void _draw_pin(Pin p, float left, float top) {
+        if (!heads.has(p.color)) {
+            vector.Scene s = vector.scene(28, 38);
+            vector.Node head = s.root.path("M14 36 C12 26 3 22 3 13 A11 11 0 0 1 25 13 C25 22 16 26 14 36 z");
+            head.fill = p.color; head.stroke = 0xffffff; head.width = 2; head.join = .Round;
+            s.root.circle(14, 13, 4).fill = 0xffffff;
+            Texture made = textures.of(s.image(56, 76)) catch null;
+            if (made == null) return;
+            heads[p.color] = made;
+        }
+        vector.Point at = to_pixel(p.at);
+        if (at.x < -200 || at.y < -20 || at.x > wide + 200 || at.y > high + 40) return;
+        float k = p == hovered ? 1.2 : 1.0;
+        draw_texture(heads[p.color], left + at.x - 14 * k, top + at.y - 36 * k, 28 * k, 38 * k);
+        if (p == hovered && p.name != "") _label(p.name, left + at.x, top + at.y - 68);
+    }
+    void _label(string s, float cx, float y) {
+        float w = face.width(s) + 16;
+        set_color(20, 24, 32, 230);
+        fill_rounded_rect(cx - w / 2, y, w, 24, 6);
+        face.center(s, cx, y + 2, 0xffffff);
+    }
+
+    // The scale, and to whom the map belongs
+    void _draw_signs(float left, float top) {
+        float metres = geo.metres_per_pixel(middle().lat, zoom);
+        float long = pow(10, floor(log10(metres * 120)));
+        for (int k : [5, 2]) if (long * k <= metres * 120) { long *= k; break; }
+        float w = long / metres;
+        float bottom = top + high;
+        set_color(255, 255, 255, 190);
+        fill_rounded_rect(left + 8, bottom - 32, max(w, face.width(geo.written_length(long))) + 16, 26, 4);
+        set_color(40, 44, 52, 255);
+        fill_rect(left + 16, bottom - 12, w, 2);
+        fill_rect(left + 16, bottom - 16, 2, 6);
+        fill_rect(left + 14 + w, bottom - 16, 2, 6);
+        face.draw(geo.written_length(long), left + 16, bottom - 32, 0x282c34);
+        string credit = pictures.store.source.credit + (also == "" ? "" : " | " + also);
+        w = face.width(credit) + 12;
+        set_color(255, 255, 255, 190);
+        fill_rect(left + wide - w, bottom - 21, w, 21);
+        face.draw(credit, left + wide - w + 6, bottom - 20, 0x282c34);
+    }
+
+    // In a plain window -----------------------------------------------------------
+
+    void feed(Event e) { if (e.type == .MouseWheel) wheel += e.y; }
+    // `covered`: something else has the mouse, such as a window of loki:ui (ctx.wants_mouse)
+    void show(float left, float top, float w, float h, float dt, bool covered = false) {
+        float mx = mouse_x() - left;
+        float my = mouse_y() - top;
+        input(mx, my, !covered && mx >= 0 && my >= 0 && mx < w && my < h, mouse_down(1), wheel, dt, w, h);
+        wheel = 0;
+        set_clip_rect(left, top, w, h);
+        draw(left, top);
+        clear_clip_rect();
+    }
+
+    // As a widget of loki:ui, for its 2D renderer: as wide as the row -----------------
+
+    ui.Rect widget(ui.Context ctx, float dt, float height = 300) {
+        ui.Rect r = ctx.canvas(height);
+        int w = int(r.w) - 2;
+        int h = int(r.h) - 2;
+        bool on = ctx.last_widget_hovered;
+        input(ctx.mouse_x - r.x - 1, ctx.mouse_y - r.y - 1, on, ctx.mouse_down, ctx.wheel_y, dt, w, h);
+        if (on && can_zoom) ctx.wheel_y = 0;
+        if (w < 1 || h < 1) return r;
+        if (canvas == null || canvas.w != w || canvas.h != h) {
+            if (canvas != null) free_texture(canvas);
+            canvas = create_canvas(w, h) catch null;
+        }
+        if (canvas == null) return r;
+        set_target(canvas);
+        clear_clip_rect();
+        draw(0, 0);
+        set_target(null);
+        ctx.active_buf.draw_image(canvas, ui.rect(r.x + 1, r.y + 1, w, h), ui.rgb(255, 255, 255));
+        return r;
+    }
+
+    // Ends the threads and gives the textures back
+    void close() {
+        pictures.close();
+        for (int color, Texture t : heads) free_texture(t);
+        heads.clear();
+        if (over_texture != null) free_texture(over_texture);
+        if (canvas != null) free_texture(canvas);
+        over_texture = null; canvas = null;
+    }
+}
+
+// `agent`: the name of your program and an address or mail for the people who run the server
+View view(tiles.Source source, string agent) {
+    View v = View{.pictures = Pictures{.store = tiles.store(source, agent), .kept = {}}, .can_zoom = true, .can_pan = true, .also = "", .pins = [], .tracks = [], .heads = {},
+                  .since_click = 10, .face = font.face(15, font.sans())};
+    v.go(geo.Place{30, 10}, 2);
+    return v;
+}
+
+// --- GPX, the files of walks and rides that phones and watches write ------------------------
+
+class Gpx {
+    string name;
+    Track[] tracks;
+    Pin[] pins;
+
+    geo.Place[] places() {
+        geo.Place[] all = [];
+        for (Track t : tracks) for (geo.Place p : t.way) all.push(p);
+        for (Pin p : pins) all.push(p.at);
+        return all;
+    }
+}
+Gpx! read_gpx(string text, int color = 0xd6336c) {
+    string[] all = try vector.read_xml(text);
+    Gpx g = Gpx{.name = "", .tracks = [], .pins = []};
+    string[] open = [];
+    string tag = "";
+    geo.Place at = {};
+    int i = 0;
+    while (i < all.len) {
+        string s = all[i];
+        i++;
+        if (s == "/") {
+            string was = open.pop();
+            if (was == "wpt") g.pins.push(Pin{.at = at, .name = tag, .color = color});
+            continue;
+        }
+        if (s like "=*") {
+            if (open.len < 2 || open[open.len - 1] != "name") continue;
+            string whose = open[open.len - 2];
+            if (whose == "wpt") tag = s[1:];
+            else if (g.name == "" && (whose == "trk" || whose == "rte" || whose == "metadata")) g.name = s[1:];
+            continue;
+        }
+        string name = s[1:];
+        open.push(name);
+        if (name == "gpx") g.name = "";
+        if (name == "trkseg" || name == "rte") g.tracks.push(Track{.way = [], .color = color, .width = 4});
+        bool one = name == "trkpt" || name == "rtept" || name == "wpt";
+        if (one) { tag = ""; at = geo.Place{}; }
+        while (i < all.len && all[i] like "@*") {
+            if (one && all[i] == "@lat") at.lat = clamp(try parse_float(all[i + 1]), -90, 90);
+            if (one && all[i] == "@lon") at.lon = clamp(try parse_float(all[i + 1]), -180, 180);
+            i += 2;
+        }
+        if (one && name != "wpt" && g.tracks.len > 0) g.tracks[g.tracks.len - 1].way.push(at);
+    }
+    if (g.tracks.len == 0 && g.pins.len == 0) return error(.Invalid, "there is no way and no place in it");
+    return g;
+}

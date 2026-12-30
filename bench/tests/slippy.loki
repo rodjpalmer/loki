@@ -1,0 +1,114 @@
+// std:slippy: the mouse on a map, and GPX, without a network
+import "std:geo";
+import "std:slippy";
+import "std:tiles";
+import "loki:vector";
+
+bool near(float a, float b, float off = 0.001) { return abs(a - b) < off; }
+
+slippy.View test_map(float zoom = 5) {
+    slippy.View v = slippy.view(tiles.streets(), "loki-tests/1.0");
+    at(v, 0, 0);
+    v.go(geo.Place{50, 10}, zoom);
+    return v;
+}
+void at(slippy.View v, float x, float y, bool down = false, float wheel = 0) { v.input(x, y, true, down, wheel, 1.0 / 60, 800, 600); }
+
+test "a place and its pixel" {
+    slippy.View v = test_map();
+    vector.Point p = v.to_pixel(geo.Place{50, 10});
+    assert(near(p.x, 400) && near(p.y, 300));
+    geo.Place back = v.to_place(123, 456);
+    p = v.to_pixel(back);
+    assert(near(p.x, 123) && near(p.y, 456));
+    v.close();
+}
+
+test "the wheel zooms at the mouse, softly" {
+    slippy.View v = test_map();
+    at(v, 600, 100);
+    geo.Place was = v.mouse;
+    at(v, 600, 100, false, 1);
+    assert(v.zoom > 5 && v.zoom < 5.5);
+    for (int i : 0..60) at(v, 600, 100);
+    assert(v.zoom == 6.0 && near(v.mouse.lat, was.lat) && near(v.mouse.lon, was.lon));
+    v.close();
+}
+
+test "zoom has ends" {
+    slippy.View v = test_map();
+    for (int i : 0..200) at(v, 400, 300, false, 3);
+    assert(v.zoom == 20.0);
+    for (int i : 0..400) at(v, 400, 300, false, -3);
+    assert(near(256 * pow(2, v.zoom), 600, 0.5), "the world is as high as the window");
+    assert(near(v.y, 0.5));
+    v.close();
+}
+
+test "dragging keeps the place under the mouse, and goes on for a moment" {
+    slippy.View v = test_map();
+    at(v, 400, 300);
+    geo.Place was = v.mouse;
+    at(v, 400, 300, true);
+    for (int i : 0..10) at(v, 400 + i * 10, 300 + i * 5, true);
+    assert(near(v.mouse.lat, was.lat) && near(v.mouse.lon, was.lon));
+    float x = v.x;
+    at(v, 490, 345);
+    assert(!v.clicked);
+    at(v, 490, 345);
+    assert(v.x < x);
+    for (int i : 0..200) at(v, 490, 345);
+    x = v.x;
+    at(v, 490, 345);
+    assert(v.x == x, "it came to rest");
+    v.close();
+}
+
+test "clicks, pins and what is on top" {
+    slippy.View v = test_map();
+    v.pins.push(slippy.Pin{.at = geo.Place{50, 10}, .name = "here", .color = 0xff0000});
+    at(v, 400, 280);
+    assert(v.hovered != null && v.hovered.name == "here");
+    at(v, 400, 280, true);
+    at(v, 400, 280);
+    assert(v.clicked && v.clicked_pin == v.pins[0]);
+    v.input(400, 280, false, true, 1, 0.016, 800, 600);
+    v.input(300, 280, false, true, 1, 0.016, 800, 600);
+    assert(!v.clicked && v.hovered == null && v.goal == 5.0 && near(v.x, geo.spot(geo.Place{50, 10}).x));
+    v.close();
+}
+
+test "past the edge of the world" {
+    slippy.View v = test_map(4);
+    v.go(geo.Place{0, 179.9}, 4);
+    vector.Point p = v.to_pixel(geo.Place{0, -179.9});
+    assert(p.x > 400 && p.x < 405);
+    bool over = false;
+    for (geo.Tile t : v.visible()) if (t.x >= 16) over = true;
+    assert(over && v.visible()[0].z == 4);
+    assert(abs(v.visible()[0].x - 15.5) <= 1, "the middle comes first");
+    v.close();
+}
+
+test "all of these places" {
+    slippy.View v = test_map();
+    v.look_at([geo.Place{52.5, 13.4}, geo.Place{48.1, 11.6}]);
+    for (geo.Place p : [geo.Place{52.5, 13.4}, geo.Place{48.1, 11.6}]) {
+        vector.Point at = v.to_pixel(p);
+        assert(at.x > 0 && at.x < 800 && at.y > 0 && at.y < 600);
+    }
+    assert(v.zoom > 6);
+    v.close();
+}
+
+test "gpx" {
+    slippy.Gpx g = try slippy.read_gpx(`<?xml version="1.0"?><gpx version="1.1"><metadata><name>A walk</name></metadata>
+        <wpt lat="47.5" lon="11.1"><ele>900</ele><name>Hut &amp; spring</name></wpt>
+        <trk><name>Up</name><trkseg><trkpt lat="47.5" lon="11.1"><ele>900</ele></trkpt><trkpt lat="47.6" lon="11.2"/></trkseg></trk></gpx>`);
+    assert(g.name == "A walk" && g.pins.len == 1 && g.pins[0].name == "Hut & spring");
+    assert(g.tracks.len == 1 && g.tracks[0].way.len == 2 && g.tracks[0].way[1].lat == 47.6);
+    assert(g.places().len == 3);
+    bool failed = false;
+    slippy.read_gpx("<gpx/>") catch (e) { failed = true; };
+    assert(failed);
+}
