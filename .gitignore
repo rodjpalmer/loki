@@ -4,6 +4,7 @@
 *.obj
 *.o
 /bin/
+/assets/
 
 # What loki-tp works in while it builds
 .loki-tp-*/
