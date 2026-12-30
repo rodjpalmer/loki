@@ -205,7 +205,7 @@ Up to 16 overlapping Hann-windowed stereo grains per voice over any loaded `audi
 | `void vibrato(int track, float rate, float depth)` | Per-track vibrato override |
 | `void drive(int track, float amount)` | Per-track analog distortion override (`0..1`) |
 | `void track_filter(int track, float cutoff, float resonance = -1.0)` | Live per-track filter cutoff & resonance override |
-| `void track_reverb(int track, float send)` | Per-track reverb send override (`0..1`) |
+| `void track_reverb(int track, float send)` | Per-track reverb send override (`0..1`; negative: the instrument's own again) |
 | `void channel_volume(int track, float volume)` | Immediate track volume |
 | `void fade_track(int track, float volume, float seconds)` | Smooth click-free track volume fade |
 | `void channel_pan(int track, float pan)` | Track pan (`-1..1`) |
@@ -283,7 +283,7 @@ Samples decode to stereo `f32` at 48 kHz (zero extra DLLs) and route through the
 
 ## Standard MIDI (`.mid`) & Inline MIDI Snippets
 
-Plays polyphonic Standard MIDI Files (SMF Format 0 & 1, with Note On/Off, Program Change, Tempo Map, Pitch Bend, and CC 1/7/10/64/74/91) or concise text snippets directly through the 3-oscillator audio.
+Plays polyphonic Standard MIDI Files (SMF Format 0 & 1, also inside an `.rmi`) or concise text snippets through the instruments of the tracks. See [channels, controllers and drums](#channels-controllers-and-drums).
 
 | Signature | Notes |
 |---|---|
@@ -293,14 +293,50 @@ Plays polyphonic Standard MIDI Files (SMF Format 0 & 1, with Note On/Off, Progra
 | `MidiClip midi_new(int ppq = 480, float bpm = 120.0)` | Creates an empty programmable MIDI clip |
 | `void midi_add_note(MidiClip clip, int channel, int note, float start_beat, float duration_beats, float velocity = 0.85)` | Adds a note event |
 | `void midi_add_cc(MidiClip clip, int channel, int cc, int value, float beat)` | Adds a MIDI CC event |
+| `void midi_add_program(MidiClip clip, int channel, int program, float beat)` | Adds a Program Change, which takes an instrument from `define` |
 | `void midi_set_length(MidiClip clip, float beats)` | Sets loop/clip length in beats |
 | `void free_midi(MidiClip clip)` | Releases clip and stops active players using it |
 | `int play_midi(MidiClip clip, int base_track = 0, bool loop = false, float bpm = 0.0, float volume = 1.0, float fade_in = 0.0)` | Plays a MIDI clip (MIDI ch `c` -> `base_track + c`; `bpm = 0` uses clip tempo); returns `player_id` |
 | `void midi_map_channel(int player_id, int midi_ch, int track)` | Remaps a MIDI channel (`0..15`) to any synth track |
+| `void midi_drums(int player_id, int midi_ch, bool drums)` | Whether a channel plays the drum kit. Only channel 9 does at first |
+| `void midi_seek(int player_id, float beat)` | Goes to a beat, with the programs and controllers the clip would have there |
+| `void define_drum(int key, Instrument i, int pitch = -1, int choke = 0, int kit = 0)` | What a key plays on a drum channel |
 | `void stop_midi(int player_id, float fade_out = 0.0)` | Stops (or fades out) a MIDI player |
 | `void set_midi_volume(int player_id, float volume, float fade = 0.0)` | Live MIDI player volume / fade |
 | `void set_midi_bpm(int player_id, float bpm)` | Live tempo override |
 | `bool midi_playing(int player_id)`, `float midi_beat(int player_id)` | Status and current beat position |
+
+### Channels, controllers and drums
+
+Channels are counted from 0, so the drum channel, "10" in most MIDI programs, is 9.
+
+A clip's controllers belong to that clip. They don't touch what you set on the track: your volume multiplies the file's, your pan adds to it, and `track_reverb` wins over the file's send. Live notes and other clips on the same track don't hear them, and a clip that starts or loops begins with none. Only a Program Change stays, as it sets the instrument of the track.
+
+| Message | Does |
+|---|---|
+| CC 7, 11 | Volume and expression, multiplied. Volume 100, where a channel starts, plays as loud as a clip without it; 127 is 1.6 times that, 50 a quarter |
+| CC 10, 91, 93 | Pan, reverb send, chorus send. All channels share one reverb and one chorus |
+| CC 1, channel pressure | Vibrato |
+| CC 64 | Sustain pedal |
+| CC 71, 74 | Resonance and brightness. 64 is the instrument's own; brightness moves its cutoff by up to 3 octaves either way |
+| Pitch bend | 2 semitones either way, or what RPN 0 says (CC 101 and 100, then 6 and 38). RPN 1 and 2 tune the channel |
+| CC 120, 121, 123 | All sound off, reset controllers, all notes off |
+| Program Change | The instrument that `define` gave that number, if any. On a drum channel: the kit |
+
+`define_drum` fills the drum kit. As long as there is none, channel 9 plays notes like the others:
+
+```c
+audio.define_drum(36, audio.modal_kick());
+audio.define_drum(42, audio.cymbal_hihat_closed(), -1, 1);
+audio.define_drum(46, audio.cymbal_hihat_open(), -1, 1);         // choke group 1: the closed hat stops it
+audio.define_drum(36, audio.fm_bass(), 24, 0, 25);              // the kick of kit 25, played at note 24
+```
+
+- `pitch` is the note to play, `-1` the key itself.
+- A drum silences the ones of its `choke` group that still sound (`0`: no group).
+- A kit has the number of the Program Change that selects it. A key it doesn't have comes from kit 0; one that isn't there either is silent.
+- The `pan` of a drum's instrument is its place in the kit, and the channel's pan adds to it.
+- Drums ring out, whatever length the file gives them. Only an instrument that would go on for ever ends with its note.
 
 ## Dynamic Music Handler (Layers, Crossfades, Quantized Transitions & Stingers)
 

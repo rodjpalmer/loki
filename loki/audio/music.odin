@@ -112,11 +112,7 @@ start_layer_playback :: proc(s: ^Synth, idx: int, fade_in: f32) {
 			if mp := midi_player_find(s, hid); mp != nil && l.source_id >= 1 && l.source_id <= len(s.midi_clips) {
 				clip := &s.midi_clips[l.source_id - 1]
 				if clip.used && clip.length_beats > 0 {
-					mp.beat = math.mod(s.music_beat, clip.length_beats)
-					mp.event_idx = 0
-					for mp.event_idx < len(clip.events) && clip.events[mp.event_idx].beat < mp.beat {
-						mp.event_idx += 1
-					}
+					midi_player_seek(s, mp, math.mod(s.music_beat, clip.length_beats))
 				}
 			}
 		}

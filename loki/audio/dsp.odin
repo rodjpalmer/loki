@@ -98,6 +98,11 @@ Synth_Voice :: struct {
 	midi_note:    i16,    // original MIDI note key (for targeted note-off)
 	midi_player:  int,    // > 0 if spawned by a Midi_Player (for targeted stop/sustain)
 	midi_ch:      u8,     // MIDI channel (0..15) if spawned by a Midi_Player
+	midi_slot:    int,    // where that player is in Synth.midi_players (its controllers apply)
+	drum:         bool,   // from the drum kit: its pan adds to that of the channel
+	choke:        int,    // a drum of the same group silences it (0: none)
+	cut_gain:     f32,    // fades to 0 in cut_step a sample, when silenced
+	cut_step:     f32,    // 0: isn't
 	sustained:    bool,   // held by MIDI CC64 sustain pedal
 
 	// Amp envelope
@@ -210,9 +215,6 @@ Track :: struct {
 	res_override:    f32, // < 0: use timbre's resonance
 	vib_rate:        f32, // < 0: use timbre's vibrato
 	vib_depth:       f32,
-	pitch_bend:      f32, // semitones (-2..+2 by default from MIDI pitch bend)
-	mod_wheel:       f32, // 0..1 (adds subtle vibrato depth)
-	sustain_pedal:   bool,
 	arp:             [2]f32,
 	meter:           f32,
 	// Per-track stereo FX rack & mix bus
@@ -220,6 +222,7 @@ Track :: struct {
 	bus_l:           f32,
 	bus_r:           f32,
 	rev_send_acc:    f32,
+	cho_send_acc:    f32, // what MIDI channels send to the shared chorus
 	sc_level:        f32,
 	// Reverb send after the FX: how much of the track was sent, followed over time
 	send_env:        f32,
@@ -363,6 +366,11 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	v.midi_note = midi_note
 	v.midi_player = player_id
 	v.midi_ch = midi_ch
+	v.midi_slot = 0
+	v.drum = false
+	v.choke = 0
+	v.cut_gain = 1
+	v.cut_step = 0
 	v.sustained = false
 	v.note = note
 	v.target = note
@@ -418,6 +426,23 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 	}
 	v.arp_step = 0
 	v.vib_phase = 0
+}
+
+// Silences a voice within `secs`, whatever its instrument would do when released.
+@(private)
+voice_cut :: proc(v: ^Synth_Voice, secs: f32) {
+	if v.active && v.cut_step == 0 do v.cut_step = 1 / (max(secs, 0.001) * RATE)
+}
+
+// Ends a voice at once and gives back what it holds.
+@(private)
+voice_end :: proc(s: ^Synth, v: ^Synth_Voice) {
+	if v.flow_slot >= 0 do flow_release(s, &v.flow_slot)
+	if v.ks_slot >= 0 do ks_release_line(s, &v.ks_slot)
+	if v.cym_slot >= 0 do cym_release_line(s, &v.cym_slot)
+	if v.pipe_slot >= 0 do pipe_release(s, &v.pipe_slot)
+	if v.gran_slot >= 0 do gran_release(s, &v.gran_slot)
+	v.active = false
 }
 
 @(private)
@@ -613,14 +638,15 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 		if v.note == v.target do v.slide_rate = 0
 	}
 
-	pitch := v.note + tr.pitch_bend
+	mc := midi_controls(s, v)
+	pitch := v.note + mc.bend
 	if v.arp_step > 0 do pitch += v.arp[v.arp_step - 1]
 
 	vib_rate := tr.vib_rate if tr.vib_rate >= 0 else t.vibrato_rate
 	vib_depth := tr.vib_depth if tr.vib_rate >= 0 else t.vibrato_depth
-	if tr.mod_wheel > 0 {
+	if mod := min(mc.mod + mc.pressure, 1); mod > 0 {
 		if vib_rate <= 0 do vib_rate = 5.5
-		vib_depth += tr.mod_wheel * 0.75
+		vib_depth += mod * 0.75
 	}
 	if vib_rate > 0 && vib_depth != 0 {
 		v.vib_phase += vib_rate / RATE
@@ -724,6 +750,11 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 	// Analog resonant filter (cutoff + filter envelope + keyboard tracking)
 	base_cut := tr.cutoff_override if tr.cutoff_override >= 0 else t.cutoff
 	res := tr.res_override if tr.res_override >= 0 else t.resonance
+	if mc.bright != 1 {
+		if base_cut <= 0 do base_cut = 18000 // no filter: darker needs one
+		base_cut *= mc.bright
+	}
+	res += mc.reso
 	if base_cut > 0 {
 		fc := base_cut + t.filter_env * v.f_level
 		if t.key_track > 0 {
@@ -741,6 +772,11 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 	}
 
 	pan := tr.pan if tr.pan_set else t.pan
+	if mc.pan_set {
+		if v.drum && tr.pan_set do pan += t.pan
+		if !v.drum && !tr.pan_set do pan = 0
+		pan = clamp(pan + mc.pan, -1, 1)
+	}
 	angle := (pan + 1) * math.PI / 4
 
 	if is_stereo {

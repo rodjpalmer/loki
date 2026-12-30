@@ -398,6 +398,29 @@ void! main() {
 
 In a game, call `play_song` once with `true` to repeat it. It plays on by itself, on the tracks from 0 on; a fourth argument is another first track.
 
+## Playing a MIDI File
+
+A file says which program each channel plays, and which keys of channel 9 are drums. You say how those sound, with `define` and `define_drum`. A program that you don't define plays the instrument that its track has:
+
+```c
+import "loki:audio";
+
+void! main() {
+    for (int t : 0..16) audio.set_instrument(t, audio.fm_epiano());
+    audio.define(33, audio.fm_bass());                               // the numbers of General MIDI, from 0
+    audio.define_drum(36, audio.modal_kick());
+    audio.define_drum(38, audio.modal_snare());
+    audio.define_drum(42, audio.cymbal_hihat_closed(), -1, 1);       // hats of one group silence each other
+    audio.define_drum(46, audio.cymbal_hihat_open(), -1, 1);
+
+    audio.MidiClip song = try audio.load_midi("song.mid");
+    int player = audio.play_midi(song);
+    while (audio.midi_playing(player)) sleep(100);
+}
+```
+
+Pan, volume, pedal, pitch bend and sends come from the file, and the mixer of your tracks works on top of them: [channels, controllers and drums](../API/media/audio.md#channels-controllers-and-drums).
+
 ## A Tune as Text
 
 A tracker song is written row by row. For a longer tune, with an intro, a breakdown and an end, write a loop over the bars instead, and let [`std:audio/score`](../API/std/audio.md#stdaudioscore) fill a MIDI clip. A pattern has a character for each sixteenth; a plan has one for every four bars, so you can see the whole form of the tune at once:

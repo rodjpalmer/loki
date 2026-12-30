@@ -1119,7 +1119,7 @@ An unlimited-track dynamic music handler and synthesizer (analog, FM, wavetables
 | Reverb | a stereo Freeverb shared by all tracks, with a send level per instrument |
 | Effects | on any track, bus or the whole mix, in any order: drive, EQ, compressor with side-chain, bitcrusher, tremolo, phaser, filter, width, delay, chorus, flanger, reverb, place in 3D (`fx_spatial`), pitch, shimmer, body, tape, transients, limiter, formants |
 | Buses | `add_bus` or `route` let tracks play into another, to mix and process them together |
-| Samples and MIDI | `load_sample` (WAV, OGG), `load_midi` (`.mid`), and `midi_snippet("C4:1/4 E4:1/4 G4:1/2")` |
+| Samples and MIDI | `load_sample` (WAV, OGG), `load_midi` (`.mid`, with its controllers, and a drum kit from `define_drum`), and `midi_snippet("C4:1/4 E4:1/4 G4:1/2")` |
 | Music | named layers that stay in time with each other, `transition_to` another set on the next bar, and stingers on the next beat |
 | Mix | pan, volume, fades, mute and solo per track, master volume, soft clipping |
 

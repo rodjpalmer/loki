@@ -432,6 +432,7 @@ extern Instrument gran_freeze(Sample s);                    // frozen infinite e
 
 extern void       set_instrument(int track, Instrument i);  // assign timbre to any track (>= 0)
 extern void       define(int id, Instrument i);             // register timbre at any id (>= 0)
+extern void       define_drum(int key, Instrument i, int pitch = -1, int choke = 0, int kit = 0); // what a key plays on a drum channel of a MIDI clip
 extern int        add_timbre(Instrument i);                 // append a new timbre and return its id
 extern int        add_track(Instrument i = null);           // append a new track and return its index
 extern int        track_count();
@@ -478,10 +479,13 @@ extern MidiClip! midi_snippet(string notation, float bpm = 120.0);
 extern MidiClip  midi_new(int ppq = 480, float bpm = 120.0);
 extern void      midi_add_note(MidiClip clip, int channel, int note, float start_beat, float duration_beats, float velocity = 0.85);
 extern void      midi_add_cc(MidiClip clip, int channel, int cc, int value, float beat);
+extern void      midi_add_program(MidiClip clip, int channel, int program, float beat);
 extern void      midi_set_length(MidiClip clip, float beats);
 extern void      free_midi(MidiClip clip);
 extern int       play_midi(MidiClip clip, int base_track = 0, bool loop = false, float bpm = 0.0, float volume = 1.0, float fade_in = 0.0);
 extern void      midi_map_channel(int player_id, int midi_ch, int track);
+extern void      midi_drums(int player_id, int midi_ch, bool drums);   // channel 9 plays the drum kit unless told otherwise
+extern void      midi_seek(int player_id, float beat);                 // programs and controllers are as if it had played up to there
 extern void      stop_midi(int player_id, float fade_out = 0.0);
 extern void      set_midi_volume(int player_id, float volume, float fade = 0.0);
 extern void      set_midi_bpm(int player_id, float bpm);
@@ -606,6 +610,9 @@ shutdown :: proc() {
 	delete(syn.wt_custom)
 	delete(syn.sample_voices)
 	delete(syn.midi_players)
+	delete(syn.kits)
+	delete(syn.drums)
+	fx_node_destroy(&syn.chorus)
 	delete(syn.events)
 	if syn.audio_init do SDL.QuitSubSystem(SDL.INIT_AUDIO)
 	free(syn, runtime.heap_allocator())
@@ -667,6 +674,8 @@ Synth :: struct {
 	sample_voices:  [dynamic]Sample_Voice,
 	midi_clips:     [dynamic]Midi_Clip_Data,
 	midi_players:   [dynamic]Midi_Player,
+	kits:           [dynamic]Drum_Kit,
+	drums:          [dynamic]Drum,
 	next_handle_id: int,
 
 	// Dynamic music handler
@@ -700,6 +709,8 @@ Synth :: struct {
 	master_fx:      [dynamic]Fx_Node,
 	mix_order:      [dynamic]int, // tracks, each before the bus it plays into
 	rev:            Reverb,
+	chorus:         Fx_Node, // shared, for MIDI channels that ask for it
+	chorus_left:    int,     // samples until it has rung out (0: idle)
 }
 
 @(private) syn: ^Synth
@@ -729,6 +740,8 @@ ensure_engine :: proc(open_audio := true) -> ^Synth {
 	s.sample_voices  = make([dynamic]Sample_Voice, 0, 32, a)
 	s.midi_clips     = make([dynamic]Midi_Clip_Data, 0, 16, a)
 	s.midi_players   = make([dynamic]Midi_Player, 0, 16, a)
+	s.kits           = make([dynamic]Drum_Kit, 0, 4, a)
+	s.drums          = make([dynamic]Drum, 0, 64, a)
 	s.layers         = make([dynamic]Music_Layer, 0, 16, a)
 	s.music_queue    = make([dynamic]Queued_Action, 0, 16, a)
 	s.events         = make([dynamic]Event, 0, 128, a)
@@ -797,25 +810,26 @@ ensure_pattern :: proc(s: ^Synth, id: int) {
 }
 
 @(private)
-trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_note: i16, player_id := 0, midi_ch: u8 = 0) {
+trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_note: i16, player_id := 0, midi_ch: u8 = 0, drum: ^Timbre = nil) -> ^Synth_Voice {
 	ensure_track(s, track_idx)
 	tr := &s.tracks[track_idx]
+	timbre := drum if drum != nil else &tr.timbre
 	// In mono mode, reuse the track's active voice (for legato/portamento/tracker feel)
-	if tr.timbre.mono {
+	if timbre.mono && drum == nil {
 		for &v in s.voices {
 			if v.active && v.track == track_idx {
-				voice_start(s, &v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+				voice_start(s, &v, track_idx, timbre^, note, velocity, midi_note, player_id, midi_ch)
 				v.arp = tr.arp
-				return
+				return &v
 			}
 		}
 	}
 	// Polyphonic: reuse any inactive voice slot, or append a new one (unlimited polyphony!)
 	for &v in s.voices {
 		if !v.active {
-			voice_start(s, &v, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+			voice_start(s, &v, track_idx, timbre^, note, velocity, midi_note, player_id, midi_ch)
 			v.arp = tr.arp
-			return
+			return &v
 		}
 	}
 	nv: Synth_Voice
@@ -824,9 +838,10 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	nv.flow_slot = -1
 	nv.pipe_slot = -1
 	nv.gran_slot = -1
-	voice_start(s, &nv, track_idx, tr.timbre, note, velocity, midi_note, player_id, midi_ch)
+	voice_start(s, &nv, track_idx, timbre^, note, velocity, midi_note, player_id, midi_ch)
 	nv.arp = tr.arp
 	append(&s.voices, nv)
+	return &s.voices[len(s.voices) - 1]
 }
 
 @(private) lock   :: proc() { sync.mutex_lock(&syn.lock) }
@@ -1472,6 +1487,20 @@ bind_natives :: proc(vm: ^loki.VM) {
 		unlock()
 		return {}
 	})
+	bind(vm, "loki_audio.define_drum", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		key := a[0].i
+		if key < 0 || key > 127 {
+			loki.vm_raise(vm, "audio.define_drum: a key is 0 to 127 (got %d)", key)
+			return {}
+		}
+		s := ensure_engine()
+		timbre := timbre_of(a[1])
+		timbre.mono = false
+		lock()
+		drum_define(s, int(max(a[4].i, 0)), int(key), Drum{timbre = timbre, pitch = int(min(a[2].i, 127)), choke = int(max(a[3].i, 0))})
+		unlock()
+		return {}
+	})
 	bind(vm, "loki_audio.add_timbre", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		s := ensure_engine()
 		timbre := timbre_of(a[0])
@@ -1599,7 +1628,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		s := ensure_engine()
 		lock()
 		ensure_track(s, tr)
-		s.tracks[tr].reverb_send = clamp(num(a[1]), 0, 1)
+		s.tracks[tr].reverb_send = min(num(a[1]), 1) if num(a[1]) >= 0 else -1
 		unlock()
 		return {}
 	})
@@ -1957,6 +1986,19 @@ bind_natives :: proc(vm: ^loki.VM) {
 		unlock()
 		return {}
 	})
+	bind(vm, "loki_audio.midi_add_program", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		cid := handle_id(a[0])
+		if syn == nil || cid < 1 do return {}
+		lock()
+		if cid <= len(syn.midi_clips) && syn.midi_clips[cid - 1].used {
+			mc := &syn.midi_clips[cid - 1]
+			append(&mc.events, Midi_Event{beat = max(loki.as_float(a[3]), 0), kind = .Program, ch = u8(clamp(a[1].i, 0, 15)), d1 = u8(clamp(a[2].i, 0, 127))})
+			sort_midi_events(&mc.events)
+			loki.struct_set(a[0], "events", loki.int_value(i64(len(mc.events))))
+		}
+		unlock()
+		return {}
+	})
 	bind(vm, "loki_audio.midi_set_length", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		cid := handle_id(a[0])
 		if syn == nil || cid < 1 do return {}
@@ -1997,6 +2039,25 @@ bind_natives :: proc(vm: ^loki.VM) {
 		ensure_track(syn, tr)
 		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
 			mp.ch_map[ch] = tr
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_drums", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			mp.ch[clamp(a[1].i, 0, 15)].drums = a[2].b
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_seek", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			midi_player_release_voices(syn, mp.id)
+			midi_player_seek(syn, mp, max(loki.as_float(a[1]), 0))
 		}
 		unlock()
 		return {}
@@ -3209,6 +3270,7 @@ render :: proc(out: []f32) {
 			tr.bus_l = 0
 			tr.bus_r = 0
 			tr.rev_send_acc = 0
+			tr.cho_send_acc = 0
 		}
 
 		// 5. Polyphonic synth voices (mono & true stereo unison/granular) -> per-track stereo bus
@@ -3220,10 +3282,28 @@ render :: proc(out: []f32) {
 			}
 			tr := &s.tracks[v.track]
 			vl, vr, send_x := synth_voice_render(s, &v, tr)
+			if v.cut_step > 0 {
+				v.cut_gain -= v.cut_step
+				if v.cut_gain <= 0 {
+					voice_end(s, &v)
+					continue
+				}
+				vl *= v.cut_gain
+				vr *= v.cut_gain
+				send_x *= v.cut_gain
+			}
 			if vl == 0 && vr == 0 do continue
+			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else v.timbre.reverb
+			if v.midi_player > 0 {
+				mc := midi_controls(s, &v)
+				vl *= mc.gain
+				vr *= mc.gain
+				send_x *= mc.gain
+				if mc.reverb >= 0 && tr.reverb_send < 0 do rev_amt = mc.reverb
+				tr.cho_send_acc += send_x * mc.chorus
+			}
 			tr.bus_l += vl
 			tr.bus_r += vr
-			rev_amt := tr.reverb_send if tr.reverb_send >= 0 else v.timbre.reverb
 			tr.rev_send_acc += send_x * rev_amt
 		}
 
@@ -3256,7 +3336,7 @@ render :: proc(out: []f32) {
 		}
 
 		// 8. Run per-track distortion & ordered FX chains, apply volume/mute/solo, sum to master bus
-		l, r, send: f32
+		l, r, send, chorus: f32
 		for index in s.mix_order {
 			tr := &s.tracks[index]
 			tl := tr.bus_l
@@ -3299,11 +3379,18 @@ render :: proc(out: []f32) {
 				bus.bus_l += tl
 				bus.bus_r += tr_s
 				bus.rev_send_acc += tr.rev_send_acc * tr.volume
+				bus.cho_send_acc += tr.cho_send_acc * tr.volume
 				continue
 			}
 			l += tl
 			r += tr_s
 			send += tr.rev_send_acc * tr.volume
+			chorus += tr.cho_send_acc * tr.volume
+		}
+		if chorus != 0 || s.chorus_left > 0 {
+			cl, cr := midi_chorus(s, chorus)
+			l += cl
+			r += cr
 		}
 
 		// 9. Shared stereo Freeverb + master volume + master drive + master FX chain + soft clipper

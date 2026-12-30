@@ -11,7 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
+| **Later** | [More for games](#later-more-for-games): `std:rig`, General MIDI, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
@@ -31,6 +31,10 @@ For everything in the kit:
 - Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
 - [ ] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
+- [ ] General MIDI, for any `.mid` from the web. The engine is ready: channels, controllers, drum kits.
+  1. `std:audio/gm`: 128 programs and the drum kits through `define` and `define_drum`. One good sound for each of the 16 families first, then the programs that the files in `assets/midi` use, judged by ear. Hats, triangles, whistles, guiros and cuicas each need a choke group.
+  2. `apps/midi`: the player. A file picker, a meter, mute and solo for each channel, tempo and `midi_seek`. `examples/midi` then needs no MIDI reader of its own.
+  3. Files by address: `loki:net` has sockets and TLS, but no HTTP.
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:procgen`, second part: Wave Function Collapse.

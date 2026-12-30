@@ -1,0 +1,477 @@
+// MIDI files with their channels, controllers and drums, rendered offline.
+import "loki:audio";
+
+// --- Writing a file, a byte at a time ---
+
+struct Message { int tick; int[] data; }
+
+// A tick is 1/96 of a beat, half a second at 120 BPM
+class Track {
+    Message[] events;
+
+    // After what is there already for the same tick
+    void event(int tick, int[] data) {
+        int i = this.events.len;
+        this.events.push(Message{tick, data});
+        for (; i > 0 && this.events[i - 1].tick > tick; i--) this.events[i] = this.events[i - 1];
+        this.events[i] = Message{tick, data};
+    }
+
+    void note(int tick, int ticks, int key, int channel = 0) {
+        this.event(tick, [0x90 | channel, key, 100]);
+        this.event(tick + ticks, [0x80 | channel, key, 0]);
+    }
+
+    void cc(int tick, int number, int value, int channel = 0) { this.event(tick, [0xB0 | channel, number, value]); }
+
+    void bend(int tick, int value) { this.event(tick, [0xE0, value & 127, value >> 7]); }
+
+    // Which parameter, and what CC 6 sets it to
+    void rpn(int tick, int number, int value) {
+        this.cc(tick, 101, 0);
+        this.cc(tick, 100, number);
+        this.cc(tick, 6, value);
+    }
+
+    binary file(int last = 768) {
+        this.event(last, [0xFF, 0x2F, 0]);
+        int[] bytes;
+        int at = 0;
+        for (Message e : this.events) {
+            int gap = e.tick - at;
+            at = e.tick;
+            if (gap >= 128) bytes.push(128 | gap >> 7);
+            bytes.push(gap & 127);
+            for (int b : e.data) bytes.push(b);
+        }
+        int n = bytes.len;
+        int[] all = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4D, 0x54, 0x72, 0x6B, 0, 0, n >> 8, n & 255];
+        for (int b : bytes) all.push(b);
+        return binary(all);
+    }
+}
+
+// --- Hearing it ---
+
+// Dry, with a sine that starts and ends at once on every track
+void setup() {
+    audio.set_offline(true);
+    audio.reverb(0.5, 0.5, 0.0);
+    audio.master(1.0, 0.0);
+    audio.stop_all();
+    audio.render_offline(48000);
+    for (int t : 0..16) audio.set_instrument(t, sine());
+}
+
+audio.Instrument sine() { return audio.instrument(.Sine) with { attack = 0.001, decay = 0.01, sustain = 1.0, release = 0.005, reverb = 0.0, volume = 0.4 }; }
+
+audio.MidiClip clip_of(binary file) {
+    return audio.load_midi_bytes(file) catch (e) {
+        assert(false, e.message);
+        return audio.midi_new();
+    };
+}
+
+int play(Track t, bool loop = false) {
+    return audio.play_midi(clip_of(t.file()), 0, loop);
+}
+
+// `side` 0: left, 1: right
+float[] listen(float beats, int side = 0) {
+    float[] b = audio.render_offline(int(beats * 24000.0));
+    float[] out;
+    for (int i = side; i < b.len; i += 2) {
+        assert(b[i] == b[i] && abs(b[i]) <= 1.0, "not a sound");
+        out.push(b[i]);
+    }
+    return out;
+}
+
+float rms(float[] x) {
+    float s = 0;
+    for (float a : x) s += a * a;
+    return sqrt(s / float(x.len));
+}
+
+// Of a sine: from how often it goes up through 0, between the first time and the last
+float key_of(float[] x) {
+    float first = -1;
+    float last = 0;
+    int n = 0;
+    for (int i = 1; i < x.len; i++) {
+        if (x[i - 1] >= 0 || x[i] < 0) continue;
+        last = float(i) - x[i] / (x[i] - x[i - 1]);
+        if (first < 0) first = last;
+        else n++;
+    }
+    return 69.0 + 12.0 * log(float(n) * 48000.0 / (last - first) / 440.0) / log(2.0);
+}
+
+bool near(float a, float b, float by = 0.03) { return abs(a - b) <= by; }
+
+// --- Controllers ---
+
+test "bend range" {
+    setup();
+    Track t = Track{};
+    t.note(0, 700, 60);
+    t.bend(96, 16383);          // 2 semitones, as nobody said otherwise
+    t.rpn(192, 0, 12);          // an octave from here on, also for the wheel where it is
+    t.bend(288, 0);
+    t.cc(384, 99, 1);           // a parameter of one maker: not the range
+    t.cc(384, 98, 8);
+    t.cc(384, 6, 1);
+    t.cc(480, 121, 0);
+    play(t);
+    float[] want = [60.0, 62.0, 72.0, 48.0, 48.0, 60.0];
+    for (int i, float key : want) {
+        float got = key_of(listen(1));
+        assert(near(got, key, 0.1), format("beat {}: {}, not {}", i, got, key));
+    }
+}
+
+test "tuning" {
+    setup();
+    Track t = Track{};
+    t.rpn(0, 1, 96);            // half a semitone up
+    t.note(0, 90, 60);
+    t.rpn(96, 1, 64);
+    t.rpn(96, 2, 52);           // an octave down
+    t.note(96, 90, 60);
+    play(t);
+    assert(near(key_of(listen(0.9)), 60.5));
+    listen(0.1);
+    assert(near(key_of(listen(0.9)), 48.0));
+}
+
+test "volume and expression" {
+    setup();
+    Track t = Track{};
+    t.note(0, 700, 60);
+    t.cc(96, 7, 50);
+    t.cc(192, 11, 64);
+    t.cc(288, 121, 0);          // expression goes back, volume doesn't
+    t.cc(384, 7, 0);
+    play(t);
+    float full = rms(listen(1));
+    float[] want = [0.25, 0.0635, 0.25, 0.0];
+    for (int i, float w : want) {
+        listen(0.1);
+        float got = rms(listen(0.9)) / full;
+        assert(near(got, w, 0.01), format("beat {}: {}, not {}", i + 1, got, w));
+    }
+}
+
+// The file has its volume and the program has its own: both count
+test "the programs own mix" {
+    setup();
+    Track t = Track{};
+    t.cc(0, 7, 50);
+    t.cc(0, 10, 127);
+    t.note(0, 700, 60);
+    play(t);
+    float right = rms(listen(1, 1));
+    assert(right > 0.01);
+    audio.channel_volume(0, 0.5);
+    assert(near(rms(listen(1, 1)) / right, 0.5, 0.01));
+    audio.channel_volume(0, 1.0);
+    assert(rms(listen(1, 0)) < 0.001, "all on the right");
+    audio.channel_pan(0, -1.0);
+    listen(0.1);
+    assert(near(rms(listen(1, 0)), rms(listen(1, 1)), 0.01), "one all the way right, the other all the way left");
+    audio.channel_pan(0, 0.0);
+}
+
+// What one clip does to a channel stays with it
+test "nothing is left behind" {
+    setup();
+    Track plain = Track{};
+    plain.note(0, 700, 60);
+    Track wild = Track{};
+    wild.cc(0, 7, 10);
+    wild.cc(0, 10, 0);
+    wild.cc(0, 1, 127);
+    wild.cc(0, 64, 127);
+    wild.cc(0, 74, 0);
+    wild.bend(0, 0);
+    wild.note(0, 90, 40);
+
+    int a = play(plain);
+    float before = rms(listen(1));
+    audio.stop_midi(a);
+    listen(1);
+
+    int b = play(wild);
+    listen(1);
+    audio.note(0, 60, 1.0);     // a live note on the same track
+    float[] live = listen(1);
+    assert(near(key_of(live), 60.0, 0.1), "a live note doesn't bend with the file");
+    audio.stop_all();
+    listen(1);
+    assert(rms(listen(0.5)) < 0.0001);
+
+    play(plain);
+    float[] after = listen(1);
+    assert(near(rms(after) / before, 1.0, 0.01) && near(key_of(after), 60.0));
+}
+
+test "two clips on one track" {
+    setup();
+    Track low = Track{};
+    low.cc(0, 7, 0);
+    low.note(0, 700, 48);
+    Track high = Track{};
+    high.note(0, 700, 72);
+    play(low);
+    play(high);
+    assert(near(key_of(listen(2)), 72.0), "the silence of one isn't that of the other");
+}
+
+test "pedal" {
+    setup();
+    Track t = Track{};
+    t.cc(0, 64, 127);
+    t.note(0, 48, 60);
+    t.cc(192, 64, 0);
+    play(t);
+    listen(1);
+    assert(rms(listen(0.9)) > 0.05, "held");
+    listen(0.2);
+    assert(rms(listen(0.5)) < 0.0001, "let go");
+}
+
+test "sound off" {
+    setup();
+    audio.set_instrument(0, sine() with { release = 8.0 });
+    Track t = Track{};
+    t.note(0, 700, 60);
+    t.cc(96, 120, 0);
+    play(t);
+    assert(rms(listen(0.9)) > 0.05);
+    listen(0.2);
+    assert(rms(listen(0.5)) < 0.0001, "at once, however long the release");
+}
+
+test "brightness" {
+    setup();
+    audio.set_instrument(0, audio.instrument(.Saw) with { cutoff = 1500.0, resonance = 0.0, attack = 0.001, sustain = 1.0, reverb = 0.0 });
+    Track t = Track{};
+    t.note(0, 700, 45);
+    t.cc(96, 74, 64);
+    t.cc(192, 74, 0);
+    t.cc(288, 74, 127);
+    play(t);
+    // How much of it is change from one sample to the next: the high end
+    float[] edge;
+    for (int i : 0..4) {
+        listen(0.2);
+        float[] x = listen(0.8);
+        float[] d;
+        for (int k = 1; k < x.len; k++) d.push(x[k] - x[k - 1]);
+        edge.push(rms(d));
+    }
+    assert(near(edge[1] / edge[0], 1.0, 0.02), "64 is the instrument's own");
+    assert(edge[2] < edge[0] * 0.5 && edge[3] > edge[0] * 1.3, format("{}", edge));
+}
+
+test "chorus and reverb" {
+    setup();
+    Track t = Track{};
+    t.note(0, 48, 60);
+    t.cc(96, 93, 127);
+    t.note(96, 600, 60);
+    play(t);
+    float[] dry_l = listen(0.5);
+    listen(0.6);
+    float[] b = audio.render_offline(24000);
+    float apart = 0;
+    for (int i = 0; i < b.len; i += 2) apart = max(apart, abs(b[i] - b[i + 1]));
+    assert(rms(dry_l) > 0.05 && apart > 0.02, format("the chorus is wide: {}", apart));
+
+    // Reverb: the tail after a short note
+    float[] tails;
+    for (int send : [0, 127]) {
+        setup();
+        audio.reverb(0.8, 0.3, 1.0);
+        Track r = Track{};
+        r.cc(0, 91, send);
+        r.note(0, 48, 60);
+        play(r);
+        listen(0.6);
+        tails.push(rms(listen(0.5)));
+    }
+    assert(tails[0] < 0.0001 && tails[1] > 0.001, format("{}", tails));
+    audio.reverb(0.5, 0.5, 0.0);
+    listen(8);
+}
+
+// --- Order and time ---
+
+test "a program comes before its note" {
+    setup();
+    audio.define(7, sine() with { osc1 = audio.osc(.Sine, 1.0, 12) });
+    audio.MidiClip c = audio.midi_new();
+    audio.midi_add_note(c, 0, 60, 0, 1);
+    audio.midi_add_program(c, 0, 7, 0);
+    audio.play_midi(c);
+    assert(near(key_of(listen(0.9)), 72.0, 0.1), "the first note has the program too");
+}
+
+test "a note without a length ends" {
+    setup();
+    Track t = Track{};
+    t.note(0, 0, 60);
+    play(t);
+    listen(0.5);
+    assert(rms(listen(0.5)) < 0.0001);
+}
+
+test "a loop starts afresh" {
+    setup();
+    Track t = Track{};
+    t.note(0, 700, 60);
+    t.cc(400, 11, 0);           // fades out at the end, and never says 127 again
+    t.bend(400, 0);
+    play(t, true);
+    float first = rms(listen(1));
+    listen(7);
+    float[] again = listen(1);
+    assert(near(rms(again) / first, 1.0, 0.02) && near(key_of(again), 60.0));
+}
+
+test "seek" {
+    setup();
+    Track t = Track{};
+    t.cc(0, 7, 50);
+    t.bend(96, 16383);
+    t.note(0, 90, 40);
+    t.note(288, 90, 60);
+    int p = play(t);
+    listen(0.5);
+    audio.midi_seek(p, 3);
+    assert(near(audio.midi_beat(p), 3.0, 0.001));
+    listen(0.05);
+    assert(near(key_of(listen(0.8)), 62.0, 0.1), "bent, though the bend was skipped");
+    audio.midi_seek(p, 0);
+    listen(0.05);
+    assert(near(key_of(listen(0.8)), 40.0, 0.2), "and not at the start");
+    audio.midi_seek(p, 1000);
+    listen(0.1);
+    assert(!audio.midi_playing(p));
+}
+
+// --- Drums ---
+
+void kit() {
+    audio.define_drum(36, sine(), 60);                              // plays middle C, whatever its key
+    audio.define_drum(38, sine());                                  // plays its key
+    audio.define_drum(42, sine() with { sustain = 0.0, decay = 0.05 }, 80, 1);
+    audio.define_drum(46, sine() with { sustain = 0.0, decay = 4.0 }, 90, 1);
+    audio.define_drum(36, sine(), 72, 0, 25);                       // of another kit
+    audio.define_drum(49, sine() with { sustain = 0.0, decay = 3.0, pan = -1.0 }, 70);
+}
+
+test "drum keys" {
+    setup();
+    kit();
+    Track t = Track{};
+    t.note(0, 90, 36, 9);
+    t.note(96, 90, 38, 9);
+    t.note(192, 90, 50, 9);     // nothing there
+    t.event(288, [0xC9, 25]);
+    t.note(288, 90, 36, 9);
+    t.note(384, 90, 38, 9);     // the kit has none: that of kit 0
+    t.note(480, 90, 36, 0);     // and channel 0 plays notes
+    play(t);
+    float[] want = [60.0, 38.0, 0.0, 72.0, 38.0, 36.0];
+    for (int i, float key : want) {
+        float[] x = listen(0.9);
+        if (key == 0.0) assert(rms(x) < 0.0001, "a key without a drum is silent");
+        else assert(near(key_of(x), key, 0.2), format("beat {}: {}, not {}", i, key_of(x), key));
+        listen(0.1);
+    }
+}
+
+test "hats silence each other" {
+    setup();
+    kit();
+    Track t = Track{};
+    t.note(0, 5, 46, 9);        // short in the file, but it rings
+    t.note(192, 5, 42, 9);
+    t.note(288, 5, 49, 9);      // of no group
+    t.note(384, 5, 42, 9);
+    play(t);
+    listen(1);
+    assert(rms(listen(0.9)) > 0.03, "open, still ringing");
+    listen(0.5);
+    assert(rms(listen(0.5)) < 0.0001, "closed");
+    listen(1.4);
+    assert(rms(listen(0.5)) > 0.03, "the crash goes on");
+}
+
+test "drums keep their place" {
+    setup();
+    kit();
+    Track t = Track{};
+    t.cc(0, 10, 64, 9);         // in the middle, as nearly every file says
+    t.note(0, 5, 49, 9);
+    play(t);
+    float[] b = audio.render_offline(12000);
+    float left = 0;
+    float right = 0;
+    for (int i = 0; i < b.len; i += 2) {
+        left = max(left, abs(b[i]));
+        right = max(right, abs(b[i + 1]));
+    }
+    assert(left > 0.05 && right < 0.001, "the crash stays on the left");
+}
+
+test "which channels are drums" {
+    setup();
+    kit();
+    Track t = Track{};
+    t.note(96, 90, 36, 9);
+    t.note(192, 90, 36, 10);
+    int p = play(t);
+    audio.midi_drums(p, 9, false);
+    audio.midi_drums(p, 10, true);
+    listen(1);
+    assert(near(key_of(listen(0.9)), 36.0, 0.2));
+    listen(0.1);
+    assert(near(key_of(listen(0.9)), 60.0, 0.1));
+}
+
+// --- Files ---
+
+test "wrapped and broken files" {
+    Track t = Track{};
+    t.cc(0, 7, 90);
+    t.note(0, 90, 60);
+    t.rpn(96, 0, 12);
+    binary good = t.file();
+    int events = clip_of(good).events;
+    assert(events == 6);
+
+    // A .rmi is a RIFF with the file inside
+    int[] riff = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x52, 0x4D, 0x49, 0x44, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0];
+    for (int i : 0..good.len) riff.push(int(good[i]));
+    assert(clip_of(binary(riff)).events == events);
+
+    // Cut short anywhere, or with any byte wrong, it is an error or a clip that can play
+    setup();
+    for (int i : 0..good.len) {
+        for (int kind : 0..4) {
+            int[] bad;
+            for (int k : 0..good.len) {
+                if (kind == 0 && k >= i) break;
+                bad.push(k != i ? int(good[k]) : kind == 1 ? 255 : kind == 2 ? 0 : 128);
+            }
+            audio.MidiClip c = audio.load_midi_bytes(binary(bad)) catch (e) { continue; };
+            int p = audio.play_midi(c);
+            audio.render_offline(200);
+            audio.midi_seek(p, 1);
+            audio.render_offline(200);
+            audio.free_midi(c);
+        }
+    }
+}

@@ -4,6 +4,7 @@
 package loki_audio
 
 import "base:runtime"
+import "core:math"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -15,6 +16,7 @@ Midi_Event_Kind :: enum u8 {
 	Note_On,
 	Program,
 	CC,
+	Pressure,
 	Pitch_Bend,
 	Tempo,
 }
@@ -26,7 +28,7 @@ Midi_Event :: struct {
 	ch:   u8,
 	d1:   u8,
 	d2:   u8,
-	val:  f32, // Tempo: BPM; Pitch_Bend: semitones (-2..+2); Note_On: velocity 0..1
+	val:  f32, // Tempo: BPM; Pitch_Bend: -1..+1 of the channel's range; Note_On: velocity 0..1
 }
 
 @(private)
@@ -39,6 +41,56 @@ Midi_Clip_Data :: struct {
 	ppq:          int,
 }
 
+// What the controllers of a channel ask for. Voices of a clip look here, and nothing else does:
+// what a program sets on the track (volume, pan, sends) is its own, and applies on top.
+@(private)
+Midi_Controls :: struct {
+	gain:      f32, // volume and expression, on its way to gain_to
+	gain_to:   f32,
+	gain_step: f32, // a sample (0: arrived)
+	pan:       f32,
+	pan_set:   bool,
+	reverb:    f32, // < 0: the instrument's own
+	chorus:    f32,
+	bright:    f32, // the cutoff, times this
+	reso:      f32, // on top of the resonance
+	bend:      f32, // semitones, with the tuning of the channel
+	mod:       f32,
+	pressure:  f32,
+	pedal:     bool,
+}
+
+@(private)
+Midi_Channel :: struct {
+	using ctl:  Midi_Controls,
+	volume:     u8,  // CC 7
+	expression: u8,  // CC 11
+	wheel:      f32, // -1..+1
+	bend_msb:   u8,  // the range of the wheel: semitones and cents
+	bend_lsb:   u8,
+	fine_msb:   u8,  // 14 bits, 64 << 7 is in tune
+	fine_lsb:   u8,
+	coarse:     u8,  // semitones, 64 is in tune
+	rpn:        [2]u8, // the parameter that CC 6 and 38 set ({127, 127}: none)
+	drums:      bool,
+	kit:        int,
+	sounded:    bool, // so a new volume glides
+}
+
+// What a key plays on a drum channel
+@(private)
+Drum :: struct {
+	timbre: Timbre,
+	pitch:  int, // < 0: the key itself
+	choke:  int,
+}
+
+@(private)
+Drum_Kit :: struct {
+	program: int,
+	drums:   [128]int, // into Synth.drums, from 1 (0: none)
+}
+
 @(private)
 Midi_Player :: struct {
 	id:           int,
@@ -46,6 +98,7 @@ Midi_Player :: struct {
 	clip_id:      int,       // 1-based index into syn.midi_clips
 	base_track:   int,
 	ch_map:       [16]int,   // < 0 -> base_track + midi_ch
+	ch:           [16]Midi_Channel,
 	beat:         f64,
 	event_idx:    int,
 	bpm:          f64,       // current active BPM
@@ -92,7 +145,10 @@ parse_smf_file :: proc(vm: ^loki.VM, path: string) -> (clip: Midi_Clip_Data, err
 }
 
 @(private)
-parse_smf_bytes :: proc(data: []u8) -> (clip: Midi_Clip_Data, err: string) {
+parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
+	// Some files have a header of their own around it (RIFF of .rmi, 128 bytes of a Mac)
+	data := file
+	if at := strings.index(string(file[:min(len(file), 1024)]), "MThd"); at > 0 do data = file[at:]
 	if len(data) < 14 || string(data[0:4]) != "MThd" {
 		return {}, "not a valid Standard MIDI File (missing MThd header)"
 	}
@@ -118,19 +174,22 @@ parse_smf_bytes :: proc(data: []u8) -> (clip: Midi_Clip_Data, err: string) {
 	pos := 8 + hdr_len
 	max_beat: f64 = 0
 	saw_initial_tempo := false
+	last_on: [16][128]i64 // the tick of a note, + 1
 
-	for t := 0; t < ntrks && pos + 8 <= len(data); t += 1 {
+	for t := 0; t < ntrks && pos + 8 <= len(data); {
 		if string(data[pos:pos + 4]) != "MTrk" {
 			// Skip unknown chunk
 			clen := int(be32(data, pos + 4))
 			pos += 8 + max(clen, 0)
 			continue
 		}
+		t += 1
 		trk_len := int(be32(data, pos + 4))
 		pos += 8
 		end := min(pos + trk_len, len(data))
 
 		tick: u64 = 0
+		last_on = {}
 		running_status: u8 = 0
 
 		for pos < end {
@@ -185,48 +244,42 @@ parse_smf_bytes :: proc(data: []u8) -> (clip: Midi_Clip_Data, err: string) {
 
 			hi := status & 0xF0
 			ch := status & 0x0F
+			size := 0
 			switch hi {
-			case 0x80: // Note Off
-				if pos + 2 > end do break
-				note, vel := data[pos], data[pos + 1]
-				pos += 2
-				append(&clip.events, Midi_Event{beat = beat, kind = .Note_Off, ch = ch, d1 = note, d2 = vel})
-				if beat > max_beat do max_beat = beat
-			case 0x90: // Note On (vel 0 == Note Off)
-				if pos + 2 > end do break
-				note, vel := data[pos], data[pos + 1]
-				pos += 2
-				if vel == 0 {
-					append(&clip.events, Midi_Event{beat = beat, kind = .Note_Off, ch = ch, d1 = note})
-				} else {
-					append(&clip.events, Midi_Event{beat = beat, kind = .Note_On, ch = ch, d1 = note, d2 = vel, val = f32(vel) / 127.0})
-				}
-				if beat > max_beat do max_beat = beat
-			case 0xA0: // Polyphonic key pressure
-				if pos + 2 > end do break
-				pos += 2
-			case 0xB0: // Control Change
-				if pos + 2 > end do break
-				cc, val := data[pos], data[pos + 1]
-				pos += 2
-				append(&clip.events, Midi_Event{beat = beat, kind = .CC, ch = ch, d1 = cc, d2 = val})
-				if beat > max_beat do max_beat = beat
-			case 0xC0: // Program Change
-				if pos + 1 > end do break
-				prog := data[pos]
-				pos += 1
-				append(&clip.events, Midi_Event{beat = beat, kind = .Program, ch = ch, d1 = prog})
-			case 0xD0: // Channel Pressure
-				if pos + 1 > end do break
-				pos += 1
-			case 0xE0: // Pitch Bend (14-bit, centered at 8192 -> -2..+2 semitones)
-				if pos + 2 > end do break
-				lsb, msb := data[pos], data[pos + 1]
-				pos += 2
-				raw14 := int(lsb) | (int(msb) << 7)
-				semi := f32(raw14 - 8192) / 4096.0 // +/- 2 semitones
-				append(&clip.events, Midi_Event{beat = beat, kind = .Pitch_Bend, ch = ch, val = semi})
+			case 0x80, 0x90, 0xA0, 0xB0, 0xE0: size = 2
+			case 0xC0, 0xD0:                   size = 1
 			}
+			if pos + size > end do break
+			d1 := data[pos] & 0x7F if size > 0 else 0
+			d2 := data[pos + 1] & 0x7F if size > 1 else 0
+			pos += size
+			ev := Midi_Event{beat = beat, ch = ch, d1 = d1, d2 = d2}
+			switch hi {
+			case 0x80, 0x90:
+				if hi == 0x90 && d2 > 0 {
+					ev.kind = .Note_On
+					ev.val = f32(d2) / 127.0
+					last_on[ch][d1] = i64(tick) + 1
+				} else {
+					// Note offs come before the notes of the same beat, so one that ends
+					// a note without a length has to come later
+					ev.kind = .Note_Off
+					if last_on[ch][d1] == i64(tick) + 1 do ev.beat += 1 / f64(ppq)
+				}
+				max_beat = max(max_beat, ev.beat)
+			case 0xB0:
+				ev.kind = .CC
+				max_beat = max(max_beat, beat)
+			case 0xC0: ev.kind = .Program
+			case 0xD0: ev.kind = .Pressure
+			case 0xE0:
+				ev.kind = .Pitch_Bend
+				raw := int(d1) | (int(d2) << 7)
+				ev.val = f32(raw - 8192) / 8192.0
+			case: // aftertouch of one key, and what doesn't belong in a file
+				continue
+			}
+			append(&clip.events, ev)
 		}
 		pos = end
 	}
@@ -333,9 +386,18 @@ parse_midi_snippet :: proc(text: string, bpm: f64) -> (clip: Midi_Clip_Data, err
 
 @(private)
 sort_midi_events :: proc(events: ^[dynamic]Midi_Event) {
-	slice.sort_by(events[:], proc(a, b: Midi_Event) -> bool {
+	// On one beat: notes end, then programs and controllers in the order they were given
+	// (some come in pairs), then the notes that are to sound with them.
+	rank :: proc(k: Midi_Event_Kind) -> int {
+		#partial switch k {
+		case .Note_Off: return 0
+		case .Note_On:  return 2
+		}
+		return 1
+	}
+	slice.stable_sort_by(events[:], proc(a, b: Midi_Event) -> bool {
 		if a.beat != b.beat do return a.beat < b.beat
-		return a.kind < b.kind // Note_Off (0) before Note_On (1) at identical beat
+		return rank(a.kind) < rank(b.kind)
 	})
 }
 
@@ -385,11 +447,18 @@ midi_player_spawn :: proc(s: ^Synth, clip_id, base_track: int, loop: bool, bpm_o
 		layer_idx    = layer_idx,
 	}
 	for &m in mp.ch_map do m = -1
-	for &slot in s.midi_players {
-		if !slot.active {
-			slot = mp
-			return hid
+	for &c, i in mp.ch {
+		midi_channel_reset(&c)
+		c.drums = i == 9
+	}
+	outer: for &slot, i in s.midi_players {
+		if slot.active do continue
+		// Its last notes may still ring, at the volume of their channel
+		for &v in s.voices {
+			if v.active && v.midi_player > 0 && v.midi_slot == i do continue outer
 		}
+		slot = mp
+		return hid
 	}
 	append(&s.midi_players, mp)
 	return hid
@@ -402,6 +471,111 @@ midi_player_find :: proc(s: ^Synth, hid: int) -> ^Midi_Player {
 		if mp.active && mp.id == hid do return &mp
 	}
 	return nil
+}
+
+@(private)
+midi_channel_reset :: proc(c: ^Midi_Channel) {
+	drums := c.drums
+	c^ = Midi_Channel{
+		ctl = NO_CONTROLS, volume = 100, expression = 127, bend_msb = 2,
+		fine_msb = 64, coarse = 64, rpn = 127, drums = drums,
+	}
+}
+
+@(private)
+NO_CONTROLS :: Midi_Controls{gain = 1, gain_to = 1, reverb = -1, bright = 1}
+
+@(private="file")
+no_controls := NO_CONTROLS
+
+// The controllers that apply to a voice; those of a live note say nothing.
+@(private)
+midi_controls :: #force_inline proc(s: ^Synth, v: ^Synth_Voice) -> ^Midi_Controls {
+	if v.midi_player <= 0 do return &no_controls
+	return &s.midi_players[v.midi_slot].ch[v.midi_ch].ctl
+}
+
+// Volume 100, where a channel starts, is 1: 40 dB a decade, as General MIDI has it.
+@(private="file")
+midi_channel_gain :: proc(c: ^Midi_Channel) {
+	a := f32(c.volume) / 100 * f32(c.expression) / 127
+	c.gain_to = a * a
+	c.gain_step = (c.gain_to - c.gain) / (0.008 * RATE)
+	if !c.sounded || c.gain_step == 0 do c.gain, c.gain_step = c.gain_to, 0
+}
+
+@(private="file")
+midi_channel_bend :: proc(c: ^Midi_Channel) {
+	c.bend = c.wheel * (f32(c.bend_msb) + f32(c.bend_lsb) / 100) +
+		f32(int(c.fine_msb) << 7 + int(c.fine_lsb) - 8192) / 8192 + f32(int(c.coarse) - 64)
+}
+
+// CC 6 and 38: the value of the parameter that CC 101 and 100 chose
+@(private="file")
+midi_data_entry :: proc(c: ^Midi_Channel, value: u8, low: bool) {
+	if c.rpn[0] != 0 do return
+	switch c.rpn[1] {
+	case 0: (&c.bend_lsb if low else &c.bend_msb)^ = value
+	case 1: (&c.fine_lsb if low else &c.fine_msb)^ = value
+	case 2: if !low do c.coarse = value
+	}
+	midi_channel_bend(c)
+}
+
+@(private)
+drum_define :: proc(s: ^Synth, program, key: int, d: Drum) {
+	kit: ^Drum_Kit
+	for &k in s.kits do if k.program == program do kit = &k
+	if kit == nil {
+		append(&s.kits, Drum_Kit{program = program})
+		kit = &s.kits[len(s.kits) - 1]
+	}
+	if kit.drums[key] == 0 {
+		append(&s.drums, d)
+		kit.drums[key] = len(s.drums)
+	} else {
+		s.drums[kit.drums[key] - 1] = d
+	}
+}
+
+// What a key plays: in the kit of the channel, or else in kit 0. nil: nothing.
+@(private="file")
+drum_find :: proc(s: ^Synth, program, key: int) -> ^Drum {
+	standard: ^Drum
+	for &k in s.kits {
+		if k.drums[key] == 0 do continue
+		if k.program == program do return &s.drums[k.drums[key] - 1]
+		if k.program == 0 do standard = &s.drums[k.drums[key] - 1]
+	}
+	return standard
+}
+
+// True if a drum dies away by itself. Its note off is ignored then: files give drums any length.
+@(private="file")
+drum_decays :: proc(t: ^Timbre) -> bool {
+	#partial switch t.mode {
+	case .Modal, .Particle, .Cymbal, .String: return true
+	case .FM:
+		for op in t.fm_ops do if op.wave != .Off && op.level > 0 && op.sustain > 0 do return false
+		return true
+	}
+	return t.sustain <= 0
+}
+
+// Goes to `beat`. Programs and controllers are as if the clip had played up to there.
+@(private)
+midi_player_seek :: proc(s: ^Synth, mp: ^Midi_Player, beat: f64) {
+	if mp.clip_id < 1 || mp.clip_id > len(s.midi_clips) || !s.midi_clips[mp.clip_id - 1].used do return
+	clip := &s.midi_clips[mp.clip_id - 1]
+	mp.beat = min(beat, clip.length_beats)
+	mp.event_idx = 0
+	if mp.bpm_override <= 0 do mp.bpm = clip.default_bpm
+	for &c in mp.ch do midi_channel_reset(&c)
+	for mp.event_idx < len(clip.events) && clip.events[mp.event_idx].beat < mp.beat {
+		ev := clip.events[mp.event_idx]
+		mp.event_idx += 1
+		if ev.kind != .Note_On && ev.kind != .Note_Off do midi_dispatch_event(s, mp, ev)
+	}
 }
 
 @(private)
@@ -438,6 +612,10 @@ midi_player_step :: proc(s: ^Synth, mp: ^Midi_Player) {
 		}
 	}
 
+	for &c in mp.ch {
+		if c.gain_step != 0 do toward(&c.gain, c.gain_to, &c.gain_step)
+	}
+
 	// Fire all events due at or before current beat
 	for mp.event_idx < len(clip.events) && clip.events[mp.event_idx].beat <= mp.beat {
 		ev := clip.events[mp.event_idx]
@@ -453,6 +631,7 @@ midi_player_step :: proc(s: ^Synth, mp: ^Midi_Player) {
 			for mp.beat >= clip.length_beats do mp.beat -= clip.length_beats
 			mp.event_idx = 0
 			midi_player_release_voices(s, mp.id)
+			for &c in mp.ch do midi_channel_reset(&c)
 			if mp.bpm_override <= 0 do mp.bpm = clip.default_bpm
 		} else {
 			midi_player_release_voices(s, mp.id)
@@ -471,16 +650,38 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 	track_idx := mp.ch_map[ch] if mp.ch_map[ch] >= 0 else (mp.base_track + ch)
 	ensure_track(s, track_idx)
 	tr := &s.tracks[track_idx]
+	c := &mp.ch[ch]
+	drums := c.drums && len(s.kits) > 0
 
 	switch ev.kind {
 	case .Note_On:
 		vel := ev.val * mp.volume
 		if vel <= 0.0001 do return
-		trigger_track_note(s, track_idx, f32(ev.d1), vel, i16(ev.d1), mp.id, u8(ch))
+		pitch := f32(ev.d1)
+		drum: ^Drum
+		if drums {
+			drum = drum_find(s, c.kit, int(ev.d1))
+			if drum == nil do return
+			if drum.pitch >= 0 do pitch = f32(drum.pitch)
+			if drum.choke > 0 {
+				for &v in s.voices {
+					if v.active && v.midi_player == mp.id && v.midi_ch == u8(ch) && v.choke == drum.choke do voice_cut(&v, 0.02)
+				}
+			}
+		}
+		v := trigger_track_note(s, track_idx, pitch, vel, i16(ev.d1), mp.id, u8(ch), &drum.timbre if drum != nil else nil)
+		v.midi_slot = midi_player_slot(s, mp.id)
+		if drum != nil {
+			v.drum = true
+			v.choke = drum.choke
+		}
+		c.sounded = true
 	case .Note_Off:
 		for &v in s.voices {
 			if v.active && v.midi_player == mp.id && v.midi_ch == u8(ch) && v.midi_note == i16(ev.d1) {
-				if tr.sustain_pedal {
+				if v.drum {
+					if !drum_decays(&v.timbre) do voice_release(&v)
+				} else if c.pedal {
 					v.sustained = true
 				} else {
 					voice_release(&v)
@@ -489,36 +690,60 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 		}
 	case .Program:
 		pid := int(ev.d1)
-		if pid >= 0 && pid < len(s.timbres) && s.timbre_defined[pid] {
+		if drums {
+			c.kit = pid
+		} else if pid < len(s.timbres) && s.timbre_defined[pid] {
 			tr.timbre = s.timbres[pid]
 		}
+	case .Pressure:
+		c.pressure = f32(ev.d1) / 127.0
 	case .CC:
+		amount := f32(ev.d2) / 127.0
 		switch ev.d1 {
 		case 1: // Mod wheel -> vibrato depth
-			tr.mod_wheel = f32(ev.d2) / 127.0
-		case 7: // Channel volume
-			tr.volume = f32(ev.d2) / 127.0
-			tr.vol_target = tr.volume
-			tr.vol_rate = 0
+			c.mod = amount
+		case 6, 38:
+			midi_data_entry(c, ev.d2, ev.d1 == 38)
+		case 7: // Volume
+			c.volume = ev.d2
+			midi_channel_gain(c)
 		case 10: // Pan
-			tr.pan = clamp((f32(ev.d2) / 63.5) - 1.0, -1.0, 1.0)
-			tr.pan_set = true
+			c.pan = clamp((f32(ev.d2) - 64) / 63, -1, 1)
+			c.pan_set = true
+		case 11: // Expression: a volume within the volume, for swells
+			c.expression = ev.d2
+			midi_channel_gain(c)
 		case 64: // Sustain pedal
 			down := ev.d2 >= 64
-			if tr.sustain_pedal && !down {
-				for &v in s.voices {
-					if v.active && v.track == track_idx && v.sustained {
-						v.sustained = false
-						voice_release(&v)
-					}
-				}
-			}
-			tr.sustain_pedal = down
-		case 74: // Brightness / filter cutoff
-			tr.cutoff_override = 120.0 + (f32(ev.d2) / 127.0) * 10000.0
+			if c.pedal && !down do midi_pedal_up(s, mp.id, ch)
+			c.pedal = down
+		case 71: // Resonance, 64 is the instrument's own
+			c.reso = (f32(ev.d2) - 64) / 64 * 0.5
+		case 74: // Brightness, 64 is the instrument's own: up to 3 octaves either way
+			c.bright = math.pow(2, (f32(ev.d2) - 64) / 64 * 3)
 		case 91: // Reverb send
-			tr.reverb_send = f32(ev.d2) / 127.0
-		case 120, 123: // All Sound Off / All Notes Off
+			c.reverb = amount
+		case 93: // Chorus send
+			c.chorus = amount
+		case 98, 99: // Parameters of one maker: what CC 6 sets then isn't ours
+			c.rpn = 127
+		case 100:
+			c.rpn[1] = ev.d2
+		case 101:
+			c.rpn[0] = ev.d2
+		case 120: // All sound off
+			for &v in s.voices {
+				if v.active && v.midi_player == mp.id && v.midi_ch == u8(ch) do voice_cut(&v, 0.01)
+			}
+		case 121: // Reset controllers; volume, pan, sends and program stay
+			c.mod, c.pressure, c.wheel = 0, 0, 0
+			c.rpn = 127
+			c.expression = 127
+			if c.pedal do midi_pedal_up(s, mp.id, ch)
+			c.pedal = false
+			midi_channel_gain(c)
+			midi_channel_bend(c)
+		case 123 ..= 127: // All notes off
 			for &v in s.voices {
 				if v.active && v.midi_player == mp.id && v.midi_ch == u8(ch) {
 					v.sustained = false
@@ -527,7 +752,36 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 			}
 		}
 	case .Pitch_Bend:
-		tr.pitch_bend = ev.val
+		c.wheel = ev.val
+		midi_channel_bend(c)
 	case .Tempo:
 	}
+}
+
+@(private="file")
+midi_player_slot :: proc(s: ^Synth, id: int) -> int {
+	for &mp, i in s.midi_players do if mp.id == id do return i
+	return 0
+}
+
+@(private="file")
+midi_pedal_up :: proc(s: ^Synth, player_id, ch: int) {
+	for &v in s.voices {
+		if v.active && v.midi_player == player_id && v.midi_ch == u8(ch) && v.sustained {
+			v.sustained = false
+			voice_release(&v)
+		}
+	}
+}
+
+// The shared chorus of what channels send with CC 93
+@(private)
+midi_chorus :: proc(s: ^Synth, send: f32) -> (l, r: f32) {
+	if len(s.chorus.cho_buf[0]) == 0 {
+		fx_node_init(&s.chorus, 0, default_fx_chorus(0.7, 3.0, 14.0, 0.1, 1.0))
+	}
+	s.chorus_left = RATE / 4 if send != 0 else s.chorus_left - 1
+	l, r = send, send
+	fx_node_apply(s, &s.chorus, &l, &r)
+	return
 }

@@ -381,7 +381,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `loki:encode` / `loki:compress` / `loki:regex` | `encode.` / `compress.` / `regex.` | `base64_*`, `hex_*`, `csv_*`, `sha256_hex`; `gzip_*`, `lz4_*`; `regex.compile(pat)` |
 | `loki:sys` / `loki:argparse` / `loki:term` | `sys.` / `argparse.` / `term.` | `sys.args()`, `sys.env(k)`, `sys.exec(cmd)`; CLI parser; ANSI terminal control |
 | `loki:http` / `loki:net` | `http.` / `net.` | `http.get(url)`, `http.post_json(url, v)`, `http.ws_connect(url)`; TCP/TLS (`loki:mqtt`, `nats`, `redis`) |
-| `loki:audio` / `loki:texture` / `loki:csg` | `audio.` / `texture.` / `csg.` | Multi-track synth/FX; procedural textures; 3D CSG solids & TrenchBroom `.map` loader |
+| `loki:audio` / `loki:texture` / `loki:csg` | `audio.` / `texture.` / `csg.` | Multi-track synth/FX, `.mid` files (`load_midi`, `play_midi(clip)`; `define(program, inst)`, `define_drum(key, inst)` say how they sound; channel 9 is drums); procedural textures; 3D CSG solids & TrenchBroom `.map` loader |
 | `loki:ui` / `loki:ui_themes` / `loki:ui_sdl` | `ui.` / `ui_themes.` / `ui_sdl.` | Immediate-mode themed widgets (`ui.create`, `begin`/`end`, `begin_window`, `button`, `slider`, `textbox`) |
 | `loki:vm` / `loki:asm` / `loki:markdown` | `vm.` / `asm.` / `markdown.` | Sandboxed child VMs; inline x86-64 JIT assembler; Markdown HTML/ANSI |
 | `sdl:gpu` / `sdl:g3d` / `sdl:textures` | `gpu.` / `g3d.` / `textures.` | `gpu.window_target(4)`; 3D meshes/lighting/billboards/coats; `textures.of(img)` |
