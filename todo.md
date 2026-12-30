@@ -13,7 +13,7 @@ Size: S is a session, M a few, L many.
 | | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
-| **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
+| **Later** | [More for games](#later-more-for-games): `std:composer`, decals, debris | M each | a game that needs them |
 | | [Synth improvements](#synth-improvements): unified ADSR across all 12 modes, curved envelopes, pitch ADSR, live `track_adsr`, MIDI CC 72/73/75, tracker sliders | M | |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger (`.lasm` & VS Code extension done) | L | |
@@ -21,7 +21,7 @@ Size: S is a session, M a few, L many.
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
 | | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): markers, patterns, masks and filters of SVG, and faster large pictures | M each | |
 | | [Network](#network): `https` servers that we can't reach, connections that stay open | S to M | |
-| **Some day** | [Animals](#real-places-and-animals): `std:fauna`, bodies from a few plans | L | `std:rig` |
+| **Some day** | [Animals](#real-places-and-animals): `std:fauna`, bodies from a few plans | L | |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
 The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
@@ -107,7 +107,7 @@ For everything in the kit:
 - Modules are `std:`, in Loki, and only get what a game needs. Measure hot loops, as the JIT skips functions that touch arrays, structs or objects, and move what is too slow into Odin. What makes images returns `texture.Image` and doesn't need SDL.
 - Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
-- [ ] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
+- [x] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:procgen`, second part: Wave Function Collapse.
@@ -311,9 +311,11 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 ## `std:rig`
 
-- A tree of bones that gives each part its place in the world, without glTF skinning. A `Transform` can't hold a turned child of a stretched parent, so `g3d.draw` may have to take a matrix.
-- For people: walk and run cycles, breathing, recoil, squash and stretch, 2-bone IK that plants feet on the ground, a head that looks at things.
-- Then for the [animals](#procedural-csg-animals-stdfauna), a gait for each body plan: walk, trot and gallop with the spine, flapping and gliding, the wave of fish and snakes, the tripod of insects.
+Done (`std/rig.loki`, `g3d.draw_matrix` / `g3d.draw_model_matrix`, `bench/tests/rig.loki`, `examples/3d/rig/rig.loki`):
+
+- `Quat`, column-major `Mat4` (`float[16]`), `Pose`, `Bone`, `Rig` with zero-alloc world matrix slices and `part_matrix` for stiff parts.
+- Analytical 2-bone IK (`solve_ik_2bone`, `plant_foot`), `look_at`/`look_at_chain`, volume-preserving `squash_stretch`, `breathe`, and `apply_recoil`.
+- Body-plan presets & procedural gaits: `humanoid`, `quadruped` (Walk/Trot/Gallop), `avian` (flap/glide), `serpent` (fish/snake wave), and `insect` (alternating tripod gait). Unblocks `std:fauna`.
 
 ## Async
 

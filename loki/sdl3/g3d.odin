@@ -182,6 +182,7 @@ extern Mesh!  load_gltf_mesh(string path);               // glTF 2.0 (.gltf/.glb
 extern Model! load_gltf(string path, bool maps = false); // glTF 2.0 (.gltf/.glb), preserving parts, materials & textures;
                                                           //   with maps also what it has of normal and glow maps
 extern void   draw_model(Model m, Transform t);
+extern void   draw_model_matrix(Model m, float[] matrix);
 extern void   free_model(Model m);
 extern void   free_mesh(Mesh m);
 
@@ -294,6 +295,7 @@ extern void  ambient(int r, int g, int b, float intensity);
 extern void  point_light(float x, float y, float z, int r, int g, int b, float intensity, float range);  // up to 8
 extern void  fog(int r, int g, int b, float start, float end);
 extern void  draw(Mesh m, Transform t, Material mat);
+extern void  draw_matrix(Mesh m, float[] matrix, Material mat);
 // Light falls on it as on something round. What is clear in the picture is left out, also of its shadow.
 extern void  billboard(Board b, Material mat);
 // See-through things have to be drawn from far to near. After sort() they wait, and sorted() draws
@@ -771,6 +773,18 @@ register_g3d :: proc(vm: ^loki.VM) {
 			return {}
 		}
 		draw_mesh(vm, &g3d.meshes[id - 1], transform_matrix(a[1]), a[2])
+		return {}
+	})
+	bind_main(vm, "g3d.draw_matrix", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if !in_g3d(vm) do return {}
+		id := handle_id(a[0])
+		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
+			loki.vm_raise(vm, "invalid or freed mesh")
+			return {}
+		}
+		mat4, ok := matrix_from_slice(vm, a[1])
+		if !ok do return {}
+		draw_mesh(vm, &g3d.meshes[id - 1], mat4, a[2])
 		return {}
 	})
 	bind_main(vm, "g3d.billboard", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -1772,6 +1786,20 @@ matrix_slice :: proc(vm: ^loki.VM, m: Mat4) -> loki.Value {
 		for row in 0 ..< 4 do out[col * 4 + row] = m[row, col]
 	}
 	return new_float_slice(vm, out[:])
+}
+
+@(private)
+matrix_from_slice :: proc(vm: ^loki.VM, v: loki.Value) -> (Mat4, bool) {
+	items := floats_of(v)
+	if len(items) != 16 {
+		loki.vm_raise(vm, "g3d: matrix needs 16 floats (got %d)", len(items))
+		return Mat4(1), false
+	}
+	m: Mat4
+	for col in 0 ..< 4 {
+		for row in 0 ..< 4 do m[row, col] = items[col * 4 + row]
+	}
+	return m, true
 }
 
 @(private)

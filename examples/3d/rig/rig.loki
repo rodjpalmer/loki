@@ -1,0 +1,326 @@
+// examples/3d/rig/rig.loki
+//
+// Interactive showcase of std:rig using g3d.draw_matrix():
+//   - Humanoid walking/running over a sloped ramp with 2-bone IK foot planting,
+//     head look-at tracking an orbiting sphere, recoil, and jump/land squash
+//   - Quadruped (Walk / Trot / Gallop)
+//   - Avian (flapping / gliding overhead)
+//   - Fish / Serpent (sinusoidal traveling spine wave)
+//   - Insect (6-legged alternating tripod gait)
+//
+// Controls:
+//   1 / 2 / 3   humanoid speed (Idle / Walk / Run)
+//   Space       jump & land squash/stretch
+//   R           trigger recoil kick
+//   G           cycle quadruped gait (Walk / Trot / Gallop)
+//   F           toggle avian glide vs flap
+//   B           toggle wireframe bone skeleton overlay
+//   Arrows      orbit camera (or drag mouse)
+//   Esc         quit
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:rig";
+
+Event ev = {};
+gpu.Target view;
+
+g3d.Mesh box_m;
+g3d.Mesh cap_m;
+g3d.Mesh sphere_m;
+g3d.Mesh ramp_m;
+
+g3d.Material mat_ground;
+g3d.Material mat_ramp;
+g3d.Material mat_human;
+g3d.Material mat_human_hi;
+g3d.Material mat_quad;
+g3d.Material mat_bird;
+g3d.Material mat_fish;
+g3d.Material mat_bug;
+g3d.Material mat_target;
+
+rig.Humanoid human;
+rig.Quadruped quad;
+rig.Avian bird;
+rig.Serpent fish;
+rig.Insect bug;
+
+float sim_time = 0.0;
+float orbit_yaw = 0.35;
+float orbit_dist = 8.2;
+float orbit_height = 2.6;
+bool show_bones = true;
+bool dragging = false;
+
+float human_speed = 0.55;
+float human_phase = 0.0;
+float recoil = 0.0;
+float air_timer = 0.0;
+float squash = 0.0;
+
+rig.QuadGait qgait = rig.QuadGait.Trot;
+float qphase = 0.0;
+bool bird_glide = false;
+float bphase = 0.0;
+float fphase = 0.0;
+float iphase = 0.0;
+
+float ramp_height(float x, float z) {
+    // Gentle slope under the humanoid at x = -2.2
+    float local_x = x + 2.2;
+    return clamp(local_x * 0.28, -0.35, 0.35);
+}
+
+void draw_bone_part(rig.Rig sk, int bone, g3d.Mesh mesh, vec3.Vec3 offset, vec3.Vec3 scale, g3d.Material mat) {
+    g3d.draw_matrix(mesh, sk.part_matrix(bone, offset, scale), mat);
+}
+
+void draw_skeleton(rig.Rig sk, int r, int g, int b) {
+    vec3.Vec3[] segs = sk.bone_segments();
+    for (int i = 0; i + 1 < segs.len; i += 2) {
+        vec3.Vec3 a = segs[i];
+        vec3.Vec3 c = segs[i + 1];
+        g3d.line(a.x, a.y, a.z, c.x, c.y, c.z, r, g, b);
+    }
+}
+
+void draw_human() {
+    rig.Rig sk = human.r;
+    draw_bone_part(sk, human.hips, box_m, vec3.of(0, 0.06, 0), vec3.of(0.28, 0.14, 0.18), mat_human_hi);
+    draw_bone_part(sk, human.spine, box_m, vec3.of(0, 0.09, 0), vec3.of(0.24, 0.18, 0.16), mat_human);
+    draw_bone_part(sk, human.chest, box_m, vec3.of(0, 0.11, 0), vec3.of(0.32, 0.24, 0.20), mat_human);
+    draw_bone_part(sk, human.neck, cap_m, vec3.of(0, 0.045, 0), vec3.of(0.09, 0.10, 0.09), mat_human_hi);
+    draw_bone_part(sk, human.head, sphere_m, vec3.of(0, 0.11, 0), vec3.of(0.22, 0.25, 0.23), mat_human_hi);
+    // Visor showing -Z forward facing
+    draw_bone_part(sk, human.head, box_m, vec3.of(0, 0.12, -0.10), vec3.of(0.16, 0.05, 0.04), mat_target);
+
+    draw_bone_part(sk, human.l_upper_arm, cap_m, vec3.of(0, -0.14, 0), vec3.of(0.09, 0.28, 0.09), mat_human);
+    draw_bone_part(sk, human.l_forearm, cap_m, vec3.of(0, -0.13, 0), vec3.of(0.08, 0.26, 0.08), mat_human_hi);
+    draw_bone_part(sk, human.r_upper_arm, cap_m, vec3.of(0, -0.14, 0), vec3.of(0.09, 0.28, 0.09), mat_human);
+    draw_bone_part(sk, human.r_forearm, cap_m, vec3.of(0, -0.13, 0), vec3.of(0.08, 0.26, 0.08), mat_human_hi);
+
+    draw_bone_part(sk, human.l_thigh, cap_m, vec3.of(0, -0.21, 0), vec3.of(0.12, 0.42, 0.12), mat_human);
+    draw_bone_part(sk, human.l_shin, cap_m, vec3.of(0, -0.21, 0), vec3.of(0.10, 0.40, 0.10), mat_human_hi);
+    draw_bone_part(sk, human.l_foot, box_m, vec3.of(0, 0, -0.06), vec3.of(0.11, 0.07, 0.22), mat_human_hi);
+
+    draw_bone_part(sk, human.r_thigh, cap_m, vec3.of(0, -0.21, 0), vec3.of(0.12, 0.42, 0.12), mat_human);
+    draw_bone_part(sk, human.r_shin, cap_m, vec3.of(0, -0.21, 0), vec3.of(0.10, 0.40, 0.10), mat_human_hi);
+    draw_bone_part(sk, human.r_foot, box_m, vec3.of(0, 0, -0.06), vec3.of(0.11, 0.07, 0.22), mat_human_hi);
+}
+
+void draw_quadruped() {
+    rig.Rig sk = quad.r;
+    draw_bone_part(sk, quad.hips, box_m, vec3.of(0, 0, -0.18), vec3.of(0.38, 0.28, 0.42), mat_quad);
+    draw_bone_part(sk, quad.spine, box_m, vec3.of(0, 0, -0.18), vec3.of(0.34, 0.26, 0.44), mat_quad);
+    draw_bone_part(sk, quad.chest, box_m, vec3.of(0, 0.02, -0.10), vec3.of(0.42, 0.34, 0.34), mat_quad);
+    draw_bone_part(sk, quad.neck, cap_m, vec3.of(0, 0.10, -0.10), vec3.of(0.18, 0.32, 0.18), mat_quad);
+    draw_bone_part(sk, quad.head, box_m, vec3.of(0, 0, -0.14), vec3.of(0.20, 0.18, 0.32), mat_quad);
+    draw_bone_part(sk, quad.tail0, box_m, vec3.of(0, 0, 0.12), vec3.of(0.08, 0.08, 0.26), mat_quad);
+    draw_bone_part(sk, quad.tail1, box_m, vec3.of(0, 0, 0.11), vec3.of(0.06, 0.06, 0.24), mat_quad);
+    draw_bone_part(sk, quad.tail2, box_m, vec3.of(0, 0, 0.09), vec3.of(0.04, 0.04, 0.20), mat_quad);
+    draw_bone_part(sk, quad.fl_upper, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.09, 0.32, 0.09), mat_quad);
+    draw_bone_part(sk, quad.fl_lower, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.07, 0.30, 0.07), mat_quad);
+    draw_bone_part(sk, quad.fr_upper, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.09, 0.32, 0.09), mat_quad);
+    draw_bone_part(sk, quad.fr_lower, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.07, 0.30, 0.07), mat_quad);
+    draw_bone_part(sk, quad.bl_upper, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.11, 0.32, 0.11), mat_quad);
+    draw_bone_part(sk, quad.bl_lower, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.07, 0.30, 0.07), mat_quad);
+    draw_bone_part(sk, quad.br_upper, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.11, 0.32, 0.11), mat_quad);
+    draw_bone_part(sk, quad.br_lower, cap_m, vec3.of(0, -0.15, 0), vec3.of(0.07, 0.30, 0.07), mat_quad);
+}
+
+void draw_avian() {
+    rig.Rig sk = bird.r;
+    draw_bone_part(sk, bird.body, sphere_m, vec3.of(0, 0, 0), vec3.of(0.24, 0.20, 0.52), mat_bird);
+    draw_bone_part(sk, bird.head, sphere_m, vec3.of(0, 0.02, -0.08), vec3.of(0.14, 0.14, 0.22), mat_bird);
+    draw_bone_part(sk, bird.tail, box_m, vec3.of(0, 0, 0.14), vec3.of(0.26, 0.03, 0.30), mat_bird);
+    draw_bone_part(sk, bird.l_wing_inner, box_m, vec3.of(-0.22, 0, 0.02), vec3.of(0.46, 0.04, 0.26), mat_bird);
+    draw_bone_part(sk, bird.l_wing_outer, box_m, vec3.of(-0.23, 0, 0.03), vec3.of(0.48, 0.03, 0.20), mat_bird);
+    draw_bone_part(sk, bird.r_wing_inner, box_m, vec3.of(0.22, 0, 0.02), vec3.of(0.46, 0.04, 0.26), mat_bird);
+    draw_bone_part(sk, bird.r_wing_outer, box_m, vec3.of(0.23, 0, 0.03), vec3.of(0.48, 0.03, 0.20), mat_bird);
+}
+
+void draw_serpent() {
+    rig.Rig sk = fish.r;
+    draw_bone_part(sk, fish.head, sphere_m, vec3.of(0, 0, -0.05), vec3.of(0.20, 0.24, 0.26), mat_fish);
+    for (int i = 0; i < fish.segs.len; i += 1) {
+        float t = float(i) / float(max(1, fish.segs.len - 1));
+        float w = lerp(0.18, 0.04, t);
+        float h = lerp(0.24, 0.18, t);
+        if (i == fish.segs.len - 1) {
+            draw_bone_part(sk, fish.segs[i], box_m, vec3.of(0, 0, 0.14), vec3.of(0.03, 0.32, 0.26), mat_fish);
+        } else {
+            draw_bone_part(sk, fish.segs[i], sphere_m, vec3.of(0, 0, 0.08), vec3.of(w, h, 0.22), mat_fish);
+        }
+    }
+    if (fish.l_fin >= 0) {
+        draw_bone_part(sk, fish.l_fin, box_m, vec3.of(-0.10, 0, 0.04), vec3.of(0.22, 0.03, 0.12), mat_fish);
+        draw_bone_part(sk, fish.r_fin, box_m, vec3.of(0.10, 0, 0.04), vec3.of(0.22, 0.03, 0.12), mat_fish);
+    }
+}
+
+void draw_insect() {
+    rig.Rig sk = bug.r;
+    draw_bone_part(sk, bug.thorax, sphere_m, vec3.of(0, 0, 0), vec3.of(0.22, 0.16, 0.32), mat_bug);
+    draw_bone_part(sk, bug.head, sphere_m, vec3.of(0, 0, -0.06), vec3.of(0.18, 0.15, 0.18), mat_bug);
+    draw_bone_part(sk, bug.abdomen, sphere_m, vec3.of(0, 0, 0.22), vec3.of(0.28, 0.22, 0.42), mat_bug);
+    for (int i = 0; i < bug.leg_pairs; i += 1) {
+        draw_bone_part(sk, bug.l_upper[i], box_m, vec3.of(-0.13, 0.03, 0), vec3.of(0.28, 0.04, 0.04), mat_bug);
+        draw_bone_part(sk, bug.l_lower[i], box_m, vec3.of(-0.05, -0.17, 0), vec3.of(0.04, 0.34, 0.04), mat_bug);
+        draw_bone_part(sk, bug.r_upper[i], box_m, vec3.of(0.13, 0.03, 0), vec3.of(0.28, 0.04, 0.04), mat_bug);
+        draw_bone_part(sk, bug.r_lower[i], box_m, vec3.of(0.05, -0.17, 0), vec3.of(0.04, 0.34, 0.04), mat_bug);
+    }
+}
+
+bool! init() {
+    try window_open_3d("std:rig Showcase", 1280, 720);
+    view = try gpu.window_target(4);
+
+    box_m = g3d.box(1, 1, 1);
+    cap_m = g3d.capsule(0.5, 1.0, 12);
+    sphere_m = g3d.sphere(0.5, 16);
+
+    g3d.Builder rb = g3d.Builder{};
+    rb.color(140, 136, 125);
+    float x0 = -3.6;
+    float x1 = -0.8;
+    float z0 = -1.2;
+    float z1 = 1.2;
+    float y0 = ramp_height(x0, 0);
+    float y1 = ramp_height(x1, 0);
+    rb.quad(x0, y0, z1, x1, y1, z1, x1, y1, z0, x0, y0, z0);
+    ramp_m = rb.mesh();
+
+    mat_ground = g3d.material(52, 60, 68);
+    mat_ramp = g3d.material(125, 118, 108);
+    mat_human = g3d.material(70, 150, 220);
+    mat_human_hi = g3d.material(215, 228, 240);
+    mat_quad = g3d.material(195, 130, 72);
+    mat_bird = g3d.material(225, 200, 95);
+    mat_fish = g3d.material(68, 195, 185);
+    mat_bug = g3d.material(155, 100, 195);
+    mat_target = g3d.material(255, 105, 80);
+    mat_target.unlit = true;
+
+    human = rig.humanoid(1.75);
+    human.r.set_root(vec3.of(-2.2, 0, 0));
+
+    quad = rig.quadruped(1.4, 0.9);
+    quad.r.set_root(vec3.of(0.4, 0, 0));
+
+    bird = rig.avian(1.8, 0.55);
+    bird.r.set_root(vec3.of(0.2, 2.75, -0.5));
+
+    fish = rig.serpent(8, 1.6, true);
+    fish.r.set_root(vec3.of(2.6, 1.1, 0));
+
+    bug = rig.insect(3, 0.85, 0.52);
+    bug.r.set_root(vec3.of(2.6, 0, 1.4));
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == EventType.Quit) return false;
+        if (ev.type == EventType.MouseDown && ev.button == 1) dragging = true;
+        if (ev.type == EventType.MouseUp && ev.button == 1) dragging = false;
+        if (ev.type == EventType.MouseMove && dragging) {
+            orbit_yaw -= float(ev.dx) * 0.007;
+            orbit_height = clamp(orbit_height + float(ev.dy) * 0.015, 0.8, 6.0);
+        }
+        if (ev.type == EventType.MouseWheel) {
+            orbit_dist = clamp(orbit_dist - float(ev.dy) * 0.5, 3.0, 18.0);
+        }
+        if (ev.type == EventType.KeyDown) {
+            if (ev.key == Key.Escape) return false;
+            if (ev.key == Key.Num1) human_speed = 0.0;
+            if (ev.key == Key.Num2) human_speed = 0.5;
+            if (ev.key == Key.Num3) human_speed = 1.0;
+            if (ev.key == Key.Space && air_timer <= 0.0) air_timer = 0.65;
+            if (ev.key == Key.R) recoil = 1.0;
+            if (ev.key == Key.B) show_bones = !show_bones;
+            if (ev.key == Key.F) bird_glide = !bird_glide;
+            if (ev.key == Key.G) {
+                if (qgait == rig.QuadGait.Walk) qgait = rig.QuadGait.Trot;
+                else if (qgait == rig.QuadGait.Trot) qgait = rig.QuadGait.Gallop;
+                else qgait = rig.QuadGait.Walk;
+            }
+        }
+    }
+    if (key_down(Key.Left)) orbit_yaw += dt * 1.4;
+    if (key_down(Key.Right)) orbit_yaw -= dt * 1.4;
+
+    sim_time += dt;
+    human_phase += dt * lerp(1.0, 9.5, human_speed);
+    qphase += dt * (qgait == rig.QuadGait.Gallop ? 10.0 : qgait == rig.QuadGait.Trot ? 7.0 : 4.5);
+    bphase += dt * 7.5;
+    fphase += dt * 6.5;
+    iphase += dt * 9.0;
+
+    recoil = max(0.0, recoil - dt * 3.5);
+    float air = 0.0;
+    float jump_y = 0.0;
+    if (air_timer > 0.0) {
+        air_timer -= dt;
+        float u = clamp(1.0 - air_timer / 0.65, 0.0, 1.0);
+        air = sin(u * PI);
+        jump_y = air * 0.8;
+        if (air_timer <= 0.0) squash = 0.9;
+    }
+    squash = max(0.0, squash - dt * 4.5);
+
+    vec3.Vec3 look_target = vec3.of(-2.2 + sin(sim_time * 1.1) * 1.4, 1.65 + sin(sim_time * 0.7) * 0.4, -1.6);
+    human.r.set_root(vec3.of(-2.2, ramp_height(-2.2, 0) + jump_y, 0));
+    human.animate(rig.HumanState{
+        .phase = human_phase,
+        .speed = human_speed,
+        .time = sim_time,
+        .air = air,
+        .land_squash = squash,
+        .recoil = recoil,
+        .has_look = true,
+        .look_target = look_target,
+        .plant_feet = true,
+        .ground = ramp_height
+    });
+
+    quad.animate(qgait, qphase, 1.0, sim_time, true, look_target);
+    bird.animate(bphase, bird_glide ? 0.0 : 1.0, bird_glide ? 1.0 : 0.0, sim_time, sin(sim_time * 0.8) * 0.35);
+    fish.animate(fphase, 1.0, sin(sim_time * 0.6) * 0.3);
+    bug.animate(iphase, 1.0, sim_time);
+
+    g3d.Camera cam = camera3d.orbit(vec3.of(0.4, 1.0, 0), orbit_yaw, orbit_dist, orbit_height).camera();
+    g3d.begin(view, cam, 24, 30, 42);
+    g3d.sun(-0.5, -0.9, -0.4, 255, 248, 232, 1.25);
+    g3d.ambient(120, 138, 165, 0.55);
+    g3d.grid(16, 16, 72, 82, 96);
+    g3d.draw(ramp_m, g3d.Transform{}, mat_ramp);
+    g3d.draw(sphere_m, g3d.Transform{.x = look_target.x, .y = look_target.y, .z = look_target.z, .scale = 0.16}, mat_target);
+
+    draw_human();
+    draw_quadruped();
+    draw_avian();
+    draw_serpent();
+    draw_insect();
+
+    if (show_bones) {
+        draw_skeleton(human.r, 150, 230, 255);
+        draw_skeleton(quad.r, 255, 200, 120);
+        draw_skeleton(bird.r, 255, 245, 140);
+        draw_skeleton(fish.r, 130, 255, 240);
+        draw_skeleton(bug.r, 225, 160, 255);
+    }
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    string gait_s = qgait == rig.QuadGait.Walk ? "Walk" : qgait == rig.QuadGait.Trot ? "Trot" : "Gallop";
+    set_color(230, 236, 245, 255);
+    draw_text("std:rig  |  1/2/3: Idle/Walk/Run  Space: Jump  R: Recoil  G: " + gait_s + "  F: Glide  B: Bones", 16, 14);
+    present();
+    return true;
+}

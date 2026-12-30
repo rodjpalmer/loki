@@ -1,0 +1,1270 @@
+// std:rig - stiff-part bone trees, forward & 2-bone analytical IK, look-at,
+// squash & stretch, breathing, recoil, and procedural humanoid/animal gaits.
+//
+// Zero SDL dependency: works headless in tests/servers and draws in 3D via
+// sdl:g3d's g3d.draw_matrix(mesh, rig.matrix(bone), mat).
+//
+// Right-handed with +Y up, -Z forward, angles in radians, column-major Mat4
+// matching sdl:g3d (Ry * Rx * Rz Euler order).
+
+import "std:vec3";
+import "loki:math";
+
+signature float Ground(float x, float z);
+
+// ---------------------------------------------------------------------------
+// Quaternion
+// ---------------------------------------------------------------------------
+
+struct Quat {
+    float x, y, z, w;
+
+    Quat normalized() {
+        float len2 = x * x + y * y + z * z + w * w;
+        if (len2 < 1e-12) return Quat{0, 0, 0, 1};
+        float inv = 1.0 / sqrt(len2);
+        return Quat{x * inv, y * inv, z * inv, w * inv};
+    }
+
+    Quat conjugate() {
+        return Quat{-x, -y, -z, w};
+    }
+
+    Quat mul(Quat o) {
+        return Quat{
+            w * o.x + x * o.w + y * o.z - z * o.y,
+            w * o.y - x * o.z + y * o.w + z * o.x,
+            w * o.z + x * o.y - y * o.x + z * o.w,
+            w * o.w - x * o.x - y * o.y - z * o.z
+        };
+    }
+
+    vec3.Vec3 rotate(vec3.Vec3 v) {
+        Quat q = normalized();
+        vec3.Vec3 qv = vec3.of(q.x, q.y, q.z);
+        vec3.Vec3 t = qv.cross(v).scale(2.0);
+        return v.add(t.scale(q.w)).add(qv.cross(t));
+    }
+
+    Quat slerp(Quat o, float t) {
+        Quat a = normalized();
+        Quat b = o.normalized();
+        float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        if (dot < 0.0) {
+            dot = -dot;
+            b = Quat{-b.x, -b.y, -b.z, -b.w};
+        }
+        float k = clamp(t, 0.0, 1.0);
+        if (dot > 0.9995) {
+            return Quat{
+                a.x + (b.x - a.x) * k,
+                a.y + (b.y - a.y) * k,
+                a.z + (b.z - a.z) * k,
+                a.w + (b.w - a.w) * k
+            }.normalized();
+        }
+        float theta = acos(clamp(dot, -1.0, 1.0));
+        float sin_t = sin(theta);
+        float w1 = sin((1.0 - k) * theta) / sin_t;
+        float w2 = sin(k * theta) / sin_t;
+        return Quat{
+            a.x * w1 + b.x * w2,
+            a.y * w1 + b.y * w2,
+            a.z * w1 + b.z * w2,
+            a.w * w1 + b.w * w2
+        }.normalized();
+    }
+}
+
+Quat quat_id() {
+    return Quat{0, 0, 0, 1};
+}
+
+Quat safe_quat(Quat q) {
+    float len2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (len2 < 1e-12) return Quat{0, 0, 0, 1};
+    float inv = 1.0 / sqrt(len2);
+    return Quat{q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+}
+
+Quat quat_axis_angle(vec3.Vec3 axis, float rad) {
+    vec3.Vec3 a = axis.normalized();
+    if (a.length2() < 1e-12) return quat_id();
+    float half = rad * 0.5;
+    float s = sin(half);
+    return Quat{a.x * s, a.y * s, a.z * s, cos(half)}.normalized();
+}
+
+// Ry * Rx * Rz order matching sdl:g3d Transform (yaw, pitch, roll in radians).
+Quat quat_euler(float yaw, float pitch, float roll) {
+    Quat qy = quat_axis_angle(vec3.of(0, 1, 0), yaw);
+    Quat qx = quat_axis_angle(vec3.of(1, 0, 0), pitch);
+    Quat qz = quat_axis_angle(vec3.of(0, 0, 1), roll);
+    return qy.mul(qx).mul(qz).normalized();
+}
+
+Quat quat_from_to(vec3.Vec3 from, vec3.Vec3 to) {
+    vec3.Vec3 a = from.normalized();
+    vec3.Vec3 b = to.normalized();
+    if (a.length2() < 1e-12 || b.length2() < 1e-12) return quat_id();
+    float d = a.dot(b);
+    if (d > 0.999999) return quat_id();
+    if (d < -0.999999) {
+        vec3.Vec3 ortho = vec3.of(1, 0, 0).cross(a);
+        if (ortho.length2() < 1e-6) ortho = vec3.of(0, 1, 0).cross(a);
+        return quat_axis_angle(ortho, PI);
+    }
+    vec3.Vec3 c = a.cross(b);
+    return Quat{c.x, c.y, c.z, 1.0 + d}.normalized();
+}
+
+// Orientation whose -Z axis points along `forward` and +Y towards `up`.
+Quat quat_look(vec3.Vec3 forward, vec3.Vec3 up = vec3.Vec3{0, 1, 0}) {
+    vec3.Vec3 f = forward.normalized();
+    if (f.length2() < 1e-12) return quat_id();
+    vec3.Vec3 z = f.negated();
+    vec3.Vec3 u = up.normalized();
+    if (abs(z.dot(u)) > 0.999) u = vec3.of(0, 0, 1);
+    vec3.Vec3 x = u.cross(z).normalized();
+    vec3.Vec3 y = z.cross(x).normalized();
+    Mat4 m = mat4_id();
+    m.m[0] = x.x; m.m[1] = x.y; m.m[2] = x.z;
+    m.m[4] = y.x; m.m[5] = y.y; m.m[6] = y.z;
+    m.m[8] = z.x; m.m[9] = z.y; m.m[10] = z.z;
+    return quat_from_mat4(m);
+}
+
+// ---------------------------------------------------------------------------
+// Column-major 4x4 Matrix (matches sdl:g3d model_matrix / draw_matrix)
+// ---------------------------------------------------------------------------
+
+struct Mat4 {
+    float[16] m;
+
+    Mat4 mul(Mat4 o) {
+        Mat4 res = Mat4{};
+        for (int col = 0; col < 4; col += 1) {
+            int cb = col * 4;
+            for (int row = 0; row < 4; row += 1) {
+                float sum = 0.0;
+                for (int k = 0; k < 4; k += 1) {
+                    sum += m[k * 4 + row] * o.m[cb + k];
+                }
+                res.m[cb + row] = sum;
+            }
+        }
+        return res;
+    }
+
+    vec3.Vec3 point(vec3.Vec3 p) {
+        return vec3.of(
+            m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+            m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+            m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]
+        );
+    }
+
+    vec3.Vec3 dir(vec3.Vec3 d) {
+        return vec3.of(
+            m[0] * d.x + m[4] * d.y + m[8] * d.z,
+            m[1] * d.x + m[5] * d.y + m[9] * d.z,
+            m[2] * d.x + m[6] * d.y + m[10] * d.z
+        );
+    }
+
+    vec3.Vec3 pos() {
+        return vec3.of(m[12], m[13], m[14]);
+    }
+
+    float[] to_slice() {
+        float[] out = make(float[], 16);
+        for (int i = 0; i < 16; i += 1) out[i] = m[i];
+        return out;
+    }
+}
+
+Mat4 mat4_id() {
+    Mat4 res = Mat4{};
+    res.m[0] = 1.0;
+    res.m[5] = 1.0;
+    res.m[10] = 1.0;
+    res.m[15] = 1.0;
+    return res;
+}
+
+// T * R * S; any zero scale component is treated as 1.0, zero quat as identity.
+Mat4 mat4_trs(vec3.Vec3 pos, Quat rot, vec3.Vec3 scale) {
+    Quat q = safe_quat(rot);
+    float sx = scale.x == 0.0 ? 1.0 : scale.x;
+    float sy = scale.y == 0.0 ? 1.0 : scale.y;
+    float sz = scale.z == 0.0 ? 1.0 : scale.z;
+
+    float xx = q.x * q.x;
+    float yy = q.y * q.y;
+    float zz = q.z * q.z;
+    float xy = q.x * q.y;
+    float xz = q.x * q.z;
+    float yz = q.y * q.z;
+    float wx = q.w * q.x;
+    float wy = q.w * q.y;
+    float wz = q.w * q.z;
+
+    Mat4 res = Mat4{};
+    res.m[0] = (1.0 - 2.0 * (yy + zz)) * sx;
+    res.m[1] = (2.0 * (xy + wz)) * sx;
+    res.m[2] = (2.0 * (xz - wy)) * sx;
+    res.m[3] = 0.0;
+
+    res.m[4] = (2.0 * (xy - wz)) * sy;
+    res.m[5] = (1.0 - 2.0 * (xx + zz)) * sy;
+    res.m[6] = (2.0 * (yz + wx)) * sy;
+    res.m[7] = 0.0;
+
+    res.m[8] = (2.0 * (xz + wy)) * sz;
+    res.m[9] = (2.0 * (yz - wx)) * sz;
+    res.m[10] = (1.0 - 2.0 * (xx + yy)) * sz;
+    res.m[11] = 0.0;
+
+    res.m[12] = pos.x;
+    res.m[13] = pos.y;
+    res.m[14] = pos.z;
+    res.m[15] = 1.0;
+    return res;
+}
+
+// Extracts an orthonormal rotation quaternion from a Mat4, normalizing columns
+// first so non-uniform parent scaling never corrupts IK or look-at rotations.
+Quat quat_from_mat4(Mat4 mat) {
+    float c0x = mat.m[0]; float c0y = mat.m[1]; float c0z = mat.m[2];
+    float c1x = mat.m[4]; float c1y = mat.m[5]; float c1z = mat.m[6];
+    float c2x = mat.m[8]; float c2y = mat.m[9]; float c2z = mat.m[10];
+
+    float l0 = sqrt(c0x * c0x + c0y * c0y + c0z * c0z);
+    float l1 = sqrt(c1x * c1x + c1y * c1y + c1z * c1z);
+    float l2 = sqrt(c2x * c2x + c2y * c2y + c2z * c2z);
+    if (l0 < 1e-8 || l1 < 1e-8 || l2 < 1e-8) return quat_id();
+
+    float m00 = c0x / l0; float m10 = c0y / l0; float m20 = c0z / l0;
+    float m01 = c1x / l1; float m11 = c1y / l1; float m21 = c1z / l1;
+    float m02 = c2x / l2; float m12 = c2y / l2; float m22 = c2z / l2;
+
+    float trace = m00 + m11 + m22;
+    if (trace > 0.0) {
+        float s = sqrt(trace + 1.0) * 2.0;
+        return Quat{
+            (m21 - m12) / s,
+            (m02 - m20) / s,
+            (m10 - m01) / s,
+            0.25 * s
+        }.normalized();
+    }
+    if (m00 > m11 && m00 > m22) {
+        float s = sqrt(max(1e-12, 1.0 + m00 - m11 - m22)) * 2.0;
+        return Quat{
+            0.25 * s,
+            (m01 + m10) / s,
+            (m02 + m20) / s,
+            (m21 - m12) / s
+        }.normalized();
+    }
+    if (m11 > m22) {
+        float s = sqrt(max(1e-12, 1.0 + m11 - m00 - m22)) * 2.0;
+        return Quat{
+            (m01 + m10) / s,
+            0.25 * s,
+            (m12 + m21) / s,
+            (m02 - m20) / s
+        }.normalized();
+    }
+    float s = sqrt(max(1e-12, 1.0 + m22 - m00 - m11)) * 2.0;
+    return Quat{
+        (m02 + m20) / s,
+        (m12 + m21) / s,
+        0.25 * s,
+        (m10 - m01) / s
+    }.normalized();
+}
+
+// ---------------------------------------------------------------------------
+// Pose
+// ---------------------------------------------------------------------------
+
+struct Pose {
+    vec3.Vec3 pos;
+    Quat rot;
+    vec3.Vec3 scale;
+}
+
+Pose pose_id() {
+    return Pose{vec3.zero(), quat_id(), vec3.one()};
+}
+
+Pose pose_at(vec3.Vec3 pos) {
+    return Pose{pos, quat_id(), vec3.one()};
+}
+
+Pose pose_euler(vec3.Vec3 pos, float yaw, float pitch, float roll) {
+    return Pose{pos, quat_euler(yaw, pitch, roll), vec3.one()};
+}
+
+Pose pose_lerp(Pose a, Pose b, float t) {
+    float k = clamp(t, 0.0, 1.0);
+    return Pose{
+        vec3.lerp(a.pos, b.pos, k),
+        safe_quat(a.rot).slerp(safe_quat(b.rot), k),
+        vec3.lerp(safe_scale(a.scale), safe_scale(b.scale), k)
+    };
+}
+
+vec3.Vec3 safe_scale(vec3.Vec3 s) {
+    return vec3.of(
+        s.x == 0.0 ? 1.0 : s.x,
+        s.y == 0.0 ? 1.0 : s.y,
+        s.z == 0.0 ? 1.0 : s.z
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Bone & Rig
+// ---------------------------------------------------------------------------
+
+class Bone {
+    string name;
+    int parent;
+    float length;
+    vec3.Vec3 axis;
+    Pose rest;
+    Pose local;
+    Mat4 world;
+    float[] matrix; // pre-allocated 16-float column-major world matrix
+}
+
+class Rig {
+    Bone[] bones;
+    map[string]int by_name;
+    Pose root;
+
+    int add(string name, int parent, Pose rest, float length = 0.0, vec3.Vec3 axis = vec3.Vec3{0, 1, 0}) {
+        Pose clean = Pose{rest.pos, safe_quat(rest.rot), safe_scale(rest.scale)};
+        vec3.Vec3 ax = axis.length2() < 1e-12 ? vec3.of(0, 1, 0) : axis.normalized();
+        int idx = bones.len;
+        Bone b = Bone{
+            .name = name,
+            .parent = parent,
+            .length = length,
+            .axis = ax,
+            .rest = clean,
+            .local = clean,
+            .world = mat4_id(),
+            .matrix = make(float[], 16)
+        };
+        sync_bone_matrix(b);
+        bones.push(b);
+        by_name[name] = idx;
+        return idx;
+    }
+
+    int find(string name) {
+        if (by_name.has(name)) return by_name[name];
+        return -1;
+    }
+
+    void set_root(vec3.Vec3 pos, float yaw = 0.0, float pitch = 0.0, float roll = 0.0, float scale = 1.0) {
+        float sc = scale == 0.0 ? 1.0 : scale;
+        root = Pose{pos, quat_euler(yaw, pitch, roll), vec3.of(sc, sc, sc)};
+    }
+
+    void reset_pose() {
+        for (int i = 0; i < bones.len; i += 1) {
+            bones[i].local = bones[i].rest;
+        }
+    }
+
+    void set_local(int bone, Pose p) {
+        if (bone < 0 || bone >= bones.len) return;
+        bones[bone].local = Pose{p.pos, safe_quat(p.rot), safe_scale(p.scale)};
+    }
+
+    void rotate_local(int bone, Quat q) {
+        if (bone < 0 || bone >= bones.len) return;
+        bones[bone].local.rot = safe_quat(bones[bone].local.rot).mul(safe_quat(q)).normalized();
+    }
+
+    void rotate_euler(int bone, float yaw, float pitch, float roll) {
+        if (bone < 0 || bone >= bones.len) return;
+        rotate_local(bone, quat_euler(yaw, pitch, roll));
+    }
+
+    void translate_local(int bone, vec3.Vec3 delta) {
+        if (bone < 0 || bone >= bones.len) return;
+        bones[bone].local.pos = bones[bone].local.pos.add(delta);
+    }
+
+    void scale_local(int bone, vec3.Vec3 s) {
+        if (bone < 0 || bone >= bones.len) return;
+        vec3.Vec3 cur = safe_scale(bones[bone].local.scale);
+        vec3.Vec3 add = safe_scale(s);
+        bones[bone].local.scale = vec3.of(cur.x * add.x, cur.y * add.y, cur.z * add.z);
+    }
+
+    void solve() {
+        solve_from(0);
+    }
+
+    void solve_from(int start) {
+        int begin = start > 0 ? start : 0;
+        Mat4 root_mat = mat4_trs(root.pos, root.rot, root.scale);
+        for (int i = begin; i < bones.len; i += 1) {
+            Bone b = bones[i];
+            Mat4 local_mat = mat4_trs(b.local.pos, b.local.rot, b.local.scale);
+            if (b.parent >= 0 && b.parent < bones.len) {
+                b.world = bones[b.parent].world.mul(local_mat);
+            } else {
+                b.world = root_mat.mul(local_mat);
+            }
+            sync_bone_matrix(b);
+        }
+    }
+
+    float[] matrix(int bone) {
+        if (bone < 0 || bone >= bones.len) return mat4_id().to_slice();
+        return bones[bone].matrix;
+    }
+
+    float[] part_matrix(int bone, vec3.Vec3 offset, vec3.Vec3 scale = vec3.Vec3{1, 1, 1}, Quat rot = Quat{0, 0, 0, 1}) {
+        Mat4 local_part = mat4_trs(offset, rot, scale);
+        if (bone < 0 || bone >= bones.len) return local_part.to_slice();
+        return bones[bone].world.mul(local_part).to_slice();
+    }
+
+    Mat4 world_mat(int bone) {
+        if (bone < 0 || bone >= bones.len) return mat4_id();
+        return bones[bone].world;
+    }
+
+    vec3.Vec3 world_pos(int bone) {
+        if (bone < 0 || bone >= bones.len) return vec3.zero();
+        return bones[bone].world.pos();
+    }
+
+    vec3.Vec3 world_tip(int bone) {
+        if (bone < 0 || bone >= bones.len) return vec3.zero();
+        Bone b = bones[bone];
+        return b.world.point(b.axis.scale(b.length));
+    }
+
+    vec3.Vec3 world_dir(int bone, vec3.Vec3 local_dir) {
+        if (bone < 0 || bone >= bones.len) return local_dir.normalized();
+        return bones[bone].world.dir(local_dir).normalized();
+    }
+
+    // Flat pairs [start0, end0, start1, end1, ...] for debug line rendering.
+    vec3.Vec3[] bone_segments() {
+        vec3.Vec3[] segs = [];
+        for (int i = 0; i < bones.len; i += 1) {
+            Bone b = bones[i];
+            vec3.Vec3 p = b.world.pos();
+            if (b.parent >= 0 && b.parent < bones.len) {
+                segs.push(bones[b.parent].world.pos());
+                segs.push(p);
+            }
+            if (b.length > 1e-4) {
+                segs.push(p);
+                segs.push(b.world.point(b.axis.scale(b.length)));
+            }
+        }
+        return segs;
+    }
+
+    Pose[] snapshot() {
+        Pose[] out = make(Pose[], bones.len);
+        for (int i = 0; i < bones.len; i += 1) {
+            out[i] = bones[i].local;
+        }
+        return out;
+    }
+
+    void apply_blend(Pose[] a, Pose[] b, float weight) {
+        int n = a.len < b.len ? a.len : b.len;
+        if (bones.len < n) n = bones.len;
+        for (int i = 0; i < n; i += 1) {
+            bones[i].local = pose_lerp(a[i], b[i], weight);
+        }
+    }
+
+    Mat4 parent_world_mat(int bone) {
+        if (bone < 0 || bone >= bones.len) return mat4_trs(root.pos, root.rot, root.scale);
+        int p = bones[bone].parent;
+        if (p >= 0 && p < bones.len) return bones[p].world;
+        return mat4_trs(root.pos, root.rot, root.scale);
+    }
+
+    vec3.Vec3 end_pos_of(int bone) {
+        for (int i = bone + 1; i < bones.len; i += 1) {
+            if (bones[i].parent == bone) return bones[i].world.pos();
+        }
+        return world_tip(bone);
+    }
+
+    // -----------------------------------------------------------------------
+    // Analytical 2-Bone IK & Foot Planting
+    // -----------------------------------------------------------------------
+
+    bool solve_ik_2bone(int upper, int lower, vec3.Vec3 target, vec3.Vec3 pole, float weight = 1.0) {
+        if (upper < 0 || upper >= bones.len || lower < 0 || lower >= bones.len) return false;
+        float w = clamp(weight, 0.0, 1.0);
+        if (w <= 0.0) return true;
+
+        vec3.Vec3 a = world_pos(upper);
+        vec3.Vec3 b = world_pos(lower);
+        vec3.Vec3 c = end_pos_of(lower);
+
+        float l1 = vec3.distance(a, b);
+        float l2 = vec3.distance(b, c);
+        if (l1 < 1e-5 || l2 < 1e-5) return false;
+
+        vec3.Vec3 to_target = target.sub(a);
+        float raw_d = to_target.length();
+        vec3.Vec3 dir = raw_d > 1e-5 ? to_target.scale(1.0 / raw_d) : vec3.of(0, -1, 0);
+
+        float min_d = abs(l1 - l2) + 1e-4;
+        float max_d = l1 + l2 - 1e-4;
+        float d = clamp(raw_d, min_d, max_d);
+
+        vec3.Vec3 pole_dir = pole.reject(dir);
+        if (pole_dir.length2() < 1e-8) {
+            pole_dir = vec3.of(0, 0, -1).reject(dir);
+            if (pole_dir.length2() < 1e-8) pole_dir = vec3.of(1, 0, 0).reject(dir);
+        }
+        pole_dir = pole_dir.normalized();
+
+        float cos_a = clamp((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0);
+        float sin_a = sqrt(max(0.0, 1.0 - cos_a * cos_a));
+        vec3.Vec3 b_new = a.along(dir, l1 * cos_a).along(pole_dir, l1 * sin_a);
+        vec3.Vec3 clamped_target = a.along(dir, d);
+
+        // Rotate upper bone so B aligns onto b_new.
+        Quat q1_world = quat_from_to(b.sub(a), b_new.sub(a));
+        Quat parent_rot = quat_from_mat4(parent_world_mat(upper));
+        Quat upper_world = quat_from_mat4(bones[upper].world);
+        Quat upper_new_world = q1_world.mul(upper_world).normalized();
+        Quat upper_new_local = parent_rot.conjugate().mul(upper_new_world).normalized();
+        bones[upper].local.rot = safe_quat(bones[upper].local.rot).slerp(upper_new_local, w);
+        solve_from(upper);
+
+        // Rotate lower bone so C aligns onto target.
+        vec3.Vec3 b2 = world_pos(lower);
+        vec3.Vec3 c2 = end_pos_of(lower);
+        Quat q2_world = quat_from_to(c2.sub(b2), clamped_target.sub(b2));
+        Quat lower_parent_rot = quat_from_mat4(parent_world_mat(lower));
+        Quat lower_world = quat_from_mat4(bones[lower].world);
+        Quat lower_new_world = q2_world.mul(lower_world).normalized();
+        Quat lower_new_local = lower_parent_rot.conjugate().mul(lower_new_world).normalized();
+        bones[lower].local.rot = safe_quat(bones[lower].local.rot).slerp(lower_new_local, w);
+        solve_from(lower);
+        return true;
+    }
+
+    void plant_foot(int thigh, int shin, int foot, float ground_y, vec3.Vec3 pole, float lift = 0.0, float foot_height = 0.0, float weight = 1.0) {
+        vec3.Vec3 fp = foot >= 0 && foot < bones.len ? world_pos(foot) : world_tip(shin);
+        vec3.Vec3 target = vec3.of(fp.x, ground_y + foot_height + lift, fp.z);
+        solve_ik_2bone(thigh, shin, target, pole, weight);
+    }
+
+    // -----------------------------------------------------------------------
+    // Look-At & Secondary Motion
+    // -----------------------------------------------------------------------
+
+    void look_at(int bone, vec3.Vec3 target, float max_yaw = 1.1, float max_pitch = 0.7, float weight = 1.0, vec3.Vec3 local_forward = vec3.Vec3{0, 0, -1}) {
+        if (bone < 0 || bone >= bones.len) return;
+        float w = clamp(weight, 0.0, 1.0);
+        if (w <= 0.0) return;
+
+        vec3.Vec3 origin = world_pos(bone);
+        vec3.Vec3 to_target = target.sub(origin);
+        if (to_target.length2() < 1e-8) return;
+
+        Quat parent_rot = quat_from_mat4(parent_world_mat(bone));
+        vec3.Vec3 local_dir = parent_rot.conjugate().rotate(to_target).normalized();
+
+        vec3.Vec3 fwd = local_forward.normalized();
+        if (fwd.length2() < 1e-8) fwd = vec3.of(0, 0, -1);
+
+        // Compute yaw/pitch relative to local_forward (default -Z).
+        float yaw = math.angle_diff(atan2(-fwd.x, -fwd.z), atan2(-local_dir.x, -local_dir.z));
+        float flat = sqrt(local_dir.x * local_dir.x + local_dir.z * local_dir.z);
+        float pitch = atan2(local_dir.y, max(1e-6, flat));
+
+        yaw = clamp(yaw, -max_yaw, max_yaw);
+        pitch = clamp(pitch, -max_pitch, max_pitch);
+
+        Quat desired = quat_euler(yaw, pitch, 0.0);
+        bones[bone].local.rot = safe_quat(bones[bone].local.rot).slerp(desired, w);
+        solve_from(bone);
+    }
+
+    void look_at_chain(int[] chain, float[] weights, vec3.Vec3 target, float max_yaw = 1.1, float max_pitch = 0.7) {
+        int n = chain.len < weights.len ? chain.len : weights.len;
+        for (int i = 0; i < n; i += 1) {
+            look_at(chain[i], target, max_yaw, max_pitch, weights[i]);
+        }
+    }
+
+    // Volume-preserving squash & stretch along local Y.
+    void squash_stretch(int bone, float amount) {
+        if (bone < 0 || bone >= bones.len) return;
+        float sy = max(0.35, 1.0 + amount);
+        float sxz = 1.0 / sqrt(sy);
+        vec3.Vec3 cur = safe_scale(bones[bone].local.scale);
+        bones[bone].local.scale = vec3.of(cur.x * sxz, cur.y * sy, cur.z * sxz);
+    }
+
+    void breathe(int chest, int head, float time, float rate = 0.35, float amount = 0.03) {
+        float wave = sin(time * TAU * rate);
+        if (chest >= 0 && chest < bones.len) {
+            float s = 1.0 + wave * amount;
+            vec3.Vec3 cur = safe_scale(bones[chest].local.scale);
+            bones[chest].local.scale = vec3.of(cur.x * (1.0 + wave * amount * 0.6), cur.y * s, cur.z * (1.0 + wave * amount * 0.9));
+            rotate_euler(chest, 0.0, wave * amount * 0.9, 0.0);
+        }
+        if (head >= 0 && head < bones.len) {
+            rotate_euler(head, 0.0, -wave * amount * 0.6, 0.0);
+        }
+    }
+
+    void apply_recoil(int spine, int upper_arm, int forearm, float kick) {
+        float k = clamp(kick, 0.0, 1.0);
+        if (k <= 0.0) return;
+        if (spine >= 0 && spine < bones.len) {
+            rotate_euler(spine, -0.06 * k, 0.16 * k, 0.0);
+            squash_stretch(spine, -0.05 * k);
+        }
+        if (upper_arm >= 0 && upper_arm < bones.len) {
+            rotate_euler(upper_arm, 0.0, 0.42 * k, 0.0);
+        }
+        if (forearm >= 0 && forearm < bones.len) {
+            rotate_euler(forearm, 0.0, 0.38 * k, 0.0);
+        }
+    }
+}
+
+void sync_bone_matrix(Bone b) {
+    for (int i = 0; i < 16; i += 1) {
+        b.matrix[i] = b.world.m[i];
+    }
+}
+
+Rig rig() {
+    return Rig{
+        .bones = [],
+        .by_name = {},
+        .root = pose_id()
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Humanoid Preset (17 bones)
+// ---------------------------------------------------------------------------
+
+struct HumanState {
+    float phase;
+    float speed;       // 0 = idle, ~0.5 = walk, 1.0+ = run
+    float time;        // seconds, for idle breathing
+    float air;         // 0 = grounded, 1 = airborne
+    float land_squash; // > 0 on landing, < 0 on jump stretch
+    float recoil;      // 0..1 weapon/punch recoil kick
+    bool has_look;
+    vec3.Vec3 look_target;
+    bool plant_feet;
+    float ground_y;
+    Ground ground;     // optional height callback overriding ground_y
+}
+
+class Humanoid {
+    Rig r;
+    float height;
+    int hips, spine, chest, neck, head;
+    int l_upper_arm, l_forearm, l_hand;
+    int r_upper_arm, r_forearm, r_hand;
+    int l_thigh, l_shin, l_foot;
+    int r_thigh, r_shin, r_foot;
+
+    void animate(HumanState s) {
+        r.reset_pose();
+
+        float spd = clamp(s.speed, 0.0, 1.5);
+        float walk_w = clamp(spd * 2.0, 0.0, 1.0);
+        float run_w = clamp((spd - 0.5) * 2.0, 0.0, 1.0);
+        float gnd_w = 1.0 - clamp(s.air, 0.0, 1.0);
+        float ph = s.phase;
+
+        // Breathing idle
+        r.breathe(chest, head, s.time, 0.35, 0.025 * (1.0 - run_w * 0.5));
+
+        // Hip bob, sway, and torso twist
+        float bob_amp = lerp(0.035, 0.075, run_w) * height / 1.75;
+        float bob = (abs(sin(ph)) - 0.5) * 2.0 * bob_amp * walk_w * gnd_w;
+        float sway = sin(ph) * 0.025 * (height / 1.75) * walk_w * gnd_w;
+        r.translate_local(hips, vec3.of(sway, bob, 0.0));
+
+        float hip_twist = sin(ph) * lerp(0.08, 0.16, run_w) * walk_w;
+        float lean = lerp(0.04, 0.24, run_w) * walk_w;
+        r.rotate_euler(hips, hip_twist, 0.0, sin(ph) * 0.03 * walk_w);
+        r.rotate_euler(spine, -hip_twist * 0.7, -lean * 0.6, 0.0);
+        r.rotate_euler(chest, -hip_twist * 0.8, -lean * 0.5, 0.0);
+        r.rotate_euler(neck, 0.0, lean * 0.5, 0.0);
+
+        // Legs (in radians; positive pitch swings leg forward in -Z when bone points -Y)
+        float leg_amp = lerp(0.45, 0.92, run_w) * walk_w * gnd_w;
+        float l_sin = sin(ph);
+        float r_sin = sin(ph + PI);
+        float l_knee = max(0.0, -cos(ph)) * lerp(0.65, 1.35, run_w) * walk_w * gnd_w;
+        float r_knee = max(0.0, -cos(ph + PI)) * lerp(0.65, 1.35, run_w) * walk_w * gnd_w;
+
+        // Airborne tuck
+        float air_w = clamp(s.air, 0.0, 1.0);
+        r.rotate_euler(l_thigh, 0.0, l_sin * leg_amp + 0.35 * air_w, 0.0);
+        r.rotate_euler(l_shin, 0.0, -l_knee - 0.65 * air_w, 0.0);
+        r.rotate_euler(l_foot, 0.0, -l_sin * leg_amp * 0.35 + l_knee * 0.35, 0.0);
+
+        r.rotate_euler(r_thigh, 0.0, r_sin * leg_amp + 0.15 * air_w, 0.0);
+        r.rotate_euler(r_shin, 0.0, -r_knee - 0.45 * air_w, 0.0);
+        r.rotate_euler(r_foot, 0.0, -r_sin * leg_amp * 0.35 + r_knee * 0.35, 0.0);
+
+        // Arms counter-swing
+        float arm_amp = lerp(0.38, 0.95, run_w) * walk_w;
+        float elbow_bend = lerp(0.18, 1.35, run_w) * walk_w;
+        r.rotate_euler(l_upper_arm, 0.0, r_sin * arm_amp, 0.08);
+        r.rotate_euler(l_forearm, 0.0, elbow_bend + max(0.0, r_sin) * 0.35 * walk_w, 0.0);
+
+        r.rotate_euler(r_upper_arm, 0.0, l_sin * arm_amp, -0.08);
+        r.rotate_euler(r_forearm, 0.0, elbow_bend + max(0.0, l_sin) * 0.35 * walk_w, 0.0);
+
+        // Recoil & squash/stretch
+        r.apply_recoil(spine, r_upper_arm, r_forearm, s.recoil);
+        if (abs(s.land_squash) > 1e-4) {
+            r.squash_stretch(hips, -s.land_squash * 0.35);
+            r.squash_stretch(chest, -s.land_squash * 0.2);
+        }
+
+        r.solve();
+
+        // Foot-planting IK on flat or sloped ground
+        if (s.plant_feet && gnd_w > 0.05) {
+            vec3.Vec3 knee_pole = r.root.rot.rotate(vec3.of(0, 0, -1));
+            float foot_h = height * 0.045;
+            vec3.Vec3 lf = r.world_pos(l_foot);
+            vec3.Vec3 rf = r.world_pos(r_foot);
+            float ly = s.ground != null ? s.ground(lf.x, lf.z) : s.ground_y;
+            float ry = s.ground != null ? s.ground(rf.x, rf.z) : s.ground_y;
+            float l_lift = max(0.0, -cos(ph)) * lerp(0.08, 0.22, run_w) * (height / 1.75) * walk_w;
+            float r_lift = max(0.0, -cos(ph + PI)) * lerp(0.08, 0.22, run_w) * (height / 1.75) * walk_w;
+            r.plant_foot(l_thigh, l_shin, l_foot, ly, knee_pole, l_lift, foot_h, gnd_w);
+            r.plant_foot(r_thigh, r_shin, r_foot, ry, knee_pole, r_lift, foot_h, gnd_w);
+        }
+
+        // Look-at across neck and head
+        if (s.has_look) {
+            int[] chain = [neck, head];
+            float[] weights = [0.35, 0.7];
+            r.look_at_chain(chain, weights, s.look_target, 1.05, 0.65);
+        }
+    }
+}
+
+Humanoid humanoid(float height = 1.75) {
+    float h = height <= 0.0 ? 1.75 : height;
+    float s = h / 1.75;
+    Rig sk = rig();
+    vec3.Vec3 down = vec3.of(0, -1, 0);
+
+    int hips = sk.add("hips", -1, pose_at(vec3.of(0, 0.94 * s, 0)), 0.14 * s);
+    int spine = sk.add("spine", hips, pose_at(vec3.of(0, 0.14 * s, 0)), 0.18 * s);
+    int chest = sk.add("chest", spine, pose_at(vec3.of(0, 0.18 * s, 0)), 0.22 * s);
+    int neck = sk.add("neck", chest, pose_at(vec3.of(0, 0.22 * s, 0)), 0.09 * s);
+    int head = sk.add("head", neck, pose_at(vec3.of(0, 0.09 * s, 0)), 0.20 * s);
+
+    int l_ua = sk.add("l_upper_arm", chest, pose_at(vec3.of(-0.20 * s, 0.18 * s, 0)), 0.29 * s, down);
+    int l_fa = sk.add("l_forearm", l_ua, pose_at(vec3.of(0, -0.29 * s, 0)), 0.26 * s, down);
+    int l_hd = sk.add("l_hand", l_fa, pose_at(vec3.of(0, -0.26 * s, 0)), 0.10 * s, down);
+
+    int r_ua = sk.add("r_upper_arm", chest, pose_at(vec3.of(0.20 * s, 0.18 * s, 0)), 0.29 * s, down);
+    int r_fa = sk.add("r_forearm", r_ua, pose_at(vec3.of(0, -0.29 * s, 0)), 0.26 * s, down);
+    int r_hd = sk.add("r_hand", r_fa, pose_at(vec3.of(0, -0.26 * s, 0)), 0.10 * s, down);
+
+    int l_th = sk.add("l_thigh", hips, pose_at(vec3.of(-0.10 * s, -0.02 * s, 0)), 0.43 * s, down);
+    int l_sh = sk.add("l_shin", l_th, pose_at(vec3.of(0, -0.43 * s, 0)), 0.42 * s, down);
+    int l_ft = sk.add("l_foot", l_sh, pose_at(vec3.of(0, -0.42 * s, 0)), 0.16 * s, vec3.of(0, 0, -1));
+
+    int r_th = sk.add("r_thigh", hips, pose_at(vec3.of(0.10 * s, -0.02 * s, 0)), 0.43 * s, down);
+    int r_sh = sk.add("r_shin", r_th, pose_at(vec3.of(0, -0.43 * s, 0)), 0.42 * s, down);
+    int r_ft = sk.add("r_foot", r_sh, pose_at(vec3.of(0, -0.42 * s, 0)), 0.16 * s, vec3.of(0, 0, -1));
+
+    sk.solve();
+    return Humanoid{
+        .r = sk,
+        .height = h,
+        .hips = hips,
+        .spine = spine,
+        .chest = chest,
+        .neck = neck,
+        .head = head,
+        .l_upper_arm = l_ua,
+        .l_forearm = l_fa,
+        .l_hand = l_hd,
+        .r_upper_arm = r_ua,
+        .r_forearm = r_fa,
+        .r_hand = r_hd,
+        .l_thigh = l_th,
+        .l_shin = l_sh,
+        .l_foot = l_ft,
+        .r_thigh = r_th,
+        .r_shin = r_sh,
+        .r_foot = r_ft
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Quadruped Preset (16 bones: Walk, Trot, Gallop)
+// ---------------------------------------------------------------------------
+
+enum QuadGait { Walk, Trot, Gallop }
+
+class Quadruped {
+    Rig r;
+    float length, height;
+    int hips, spine, chest, neck, head;
+    int tail0, tail1, tail2;
+    int fl_upper, fl_lower;
+    int fr_upper, fr_lower;
+    int bl_upper, bl_lower;
+    int br_upper, br_lower;
+
+    void animate(QuadGait gait, float phase, float speed, float time, bool has_look = false, vec3.Vec3 look_target = vec3.Vec3{0, 0, 0}, Ground ground = null) {
+        r.reset_pose();
+        float spd = clamp(speed, 0.0, 1.5);
+        float w = clamp(spd, 0.0, 1.0);
+        float breath = sin(time * TAU * 0.4) * 0.02;
+
+        // Per-leg phase offsets for Walk (4-beat), Trot (diagonal), Gallop (bounding).
+        float p_bl = phase;
+        float p_br = phase + PI;
+        float p_fl = phase + PI * 0.5;
+        float p_fr = phase + PI * 1.5;
+        float leg_amp = 0.38 * w;
+        float knee_amp = 0.55 * w;
+        float bob_amp = 0.025 * height * w;
+        float spine_flex = 0.0;
+
+        switch (gait) {
+            case QuadGait.Walk:
+                p_bl = phase;
+                p_fl = phase + PI * 0.5;
+                p_br = phase + PI;
+                p_fr = phase + PI * 1.5;
+                leg_amp = 0.38 * w;
+                knee_amp = 0.50 * w;
+                bob_amp = 0.02 * height * w;
+                spine_flex = sin(phase * 2.0) * 0.04 * w;
+            case QuadGait.Trot:
+                p_fl = phase;
+                p_br = phase;
+                p_fr = phase + PI;
+                p_bl = phase + PI;
+                leg_amp = 0.55 * w;
+                knee_amp = 0.78 * w;
+                bob_amp = 0.045 * height * w;
+                spine_flex = sin(phase * 2.0) * 0.07 * w;
+            case QuadGait.Gallop:
+                p_bl = phase;
+                p_br = phase + 0.35;
+                p_fl = phase + PI * 0.85;
+                p_fr = phase + PI * 0.85 + 0.35;
+                leg_amp = 0.85 * w;
+                knee_amp = 1.15 * w;
+                bob_amp = 0.095 * height * w;
+                spine_flex = sin(phase) * 0.28 * w;
+        }
+
+        float bob = abs(sin(phase)) * bob_amp;
+        r.translate_local(hips, vec3.of(0, bob, 0));
+        r.rotate_euler(hips, 0.0, -spine_flex * 0.45, 0.0);
+        r.rotate_euler(spine, 0.0, spine_flex, 0.0);
+        r.rotate_euler(chest, 0.0, -spine_flex * 0.55 + breath, 0.0);
+        r.rotate_euler(neck, 0.0, -spine_flex * 0.45, 0.0);
+        r.rotate_euler(head, 0.0, spine_flex * 0.25 - breath, 0.0);
+
+        // Tail wave
+        float t_amp = lerp(0.12, 0.25, w);
+        r.rotate_euler(tail0, sin(time * 3.0 + phase * 0.5) * t_amp, spine_flex * 0.4, 0.0);
+        r.rotate_euler(tail1, sin(time * 3.0 + phase * 0.5 - 0.8) * t_amp * 1.2, 0.08, 0.0);
+        r.rotate_euler(tail2, sin(time * 3.0 + phase * 0.5 - 1.6) * t_amp * 1.4, 0.08, 0.0);
+
+        // Four 2-bone legs
+        r.rotate_euler(fl_upper, 0.0, sin(p_fl) * leg_amp, 0.0);
+        r.rotate_euler(fl_lower, 0.0, -max(0.0, -cos(p_fl)) * knee_amp, 0.0);
+        r.rotate_euler(fr_upper, 0.0, sin(p_fr) * leg_amp, 0.0);
+        r.rotate_euler(fr_lower, 0.0, -max(0.0, -cos(p_fr)) * knee_amp, 0.0);
+        r.rotate_euler(bl_upper, 0.0, sin(p_bl) * leg_amp, 0.0);
+        r.rotate_euler(bl_lower, 0.0, max(0.0, -cos(p_bl)) * knee_amp * 0.85, 0.0);
+        r.rotate_euler(br_upper, 0.0, sin(p_br) * leg_amp, 0.0);
+        r.rotate_euler(br_lower, 0.0, max(0.0, -cos(p_br)) * knee_amp * 0.85, 0.0);
+
+        r.solve();
+
+        if (ground != null) {
+            vec3.Vec3 f_pole = r.root.rot.rotate(vec3.of(0, 0, 1));
+            vec3.Vec3 b_pole = r.root.rot.rotate(vec3.of(0, 0, -1));
+            float foot_lift = 0.09 * height * w;
+
+            vec3.Vec3 fl_t = r.world_tip(fl_lower);
+            r.solve_ik_2bone(fl_upper, fl_lower, vec3.of(fl_t.x, ground(fl_t.x, fl_t.z) + max(0.0, -cos(p_fl)) * foot_lift, fl_t.z), f_pole, 0.85);
+            vec3.Vec3 fr_t = r.world_tip(fr_lower);
+            r.solve_ik_2bone(fr_upper, fr_lower, vec3.of(fr_t.x, ground(fr_t.x, fr_t.z) + max(0.0, -cos(p_fr)) * foot_lift, fr_t.z), f_pole, 0.85);
+            vec3.Vec3 bl_t = r.world_tip(bl_lower);
+            r.solve_ik_2bone(bl_upper, bl_lower, vec3.of(bl_t.x, ground(bl_t.x, bl_t.z) + max(0.0, -cos(p_bl)) * foot_lift, bl_t.z), b_pole, 0.85);
+            vec3.Vec3 br_t = r.world_tip(br_lower);
+            r.solve_ik_2bone(br_upper, br_lower, vec3.of(br_t.x, ground(br_t.x, br_t.z) + max(0.0, -cos(p_br)) * foot_lift, br_t.z), b_pole, 0.85);
+        }
+
+        if (has_look) {
+            int[] chain = [neck, head];
+            float[] weights = [0.35, 0.65];
+            r.look_at_chain(chain, weights, look_target, 0.95, 0.55);
+        }
+    }
+}
+
+Quadruped quadruped(float length = 1.4, float height = 0.9) {
+    float L = length <= 0.0 ? 1.4 : length;
+    float H = height <= 0.0 ? 0.9 : height;
+    float w = L * 0.16;
+    float leg_u = H * 0.34;
+    float leg_l = H * 0.34;
+    Rig sk = rig();
+    vec3.Vec3 fwd = vec3.of(0, 0, -1);
+    vec3.Vec3 back = vec3.of(0, 0, 1);
+    vec3.Vec3 down = vec3.of(0, -1, 0);
+
+    int hips = sk.add("hips", -1, pose_at(vec3.of(0, H * 0.68, L * 0.32)), L * 0.32, fwd);
+    int spine = sk.add("spine", hips, pose_at(vec3.of(0, 0, -L * 0.32)), L * 0.32, fwd);
+    int chest = sk.add("chest", spine, pose_at(vec3.of(0, 0, -L * 0.32)), L * 0.22, fwd);
+    int neck = sk.add("neck", chest, pose_at(vec3.of(0, H * 0.08, -L * 0.18)), H * 0.26, vec3.of(0, 0.7, -0.7));
+    int head = sk.add("head", neck, pose_at(vec3.of(0, H * 0.18, -H * 0.18)), L * 0.22, fwd);
+
+    int tail0 = sk.add("tail0", hips, pose_at(vec3.of(0, H * 0.04, L * 0.06)), L * 0.18, back);
+    int tail1 = sk.add("tail1", tail0, pose_at(vec3.of(0, 0, L * 0.18)), L * 0.16, back);
+    int tail2 = sk.add("tail2", tail1, pose_at(vec3.of(0, 0, L * 0.16)), L * 0.14, back);
+
+    int fl_u = sk.add("fl_upper", chest, pose_at(vec3.of(-w, -H * 0.02, -L * 0.08)), leg_u, down);
+    int fl_l = sk.add("fl_lower", fl_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+    int fr_u = sk.add("fr_upper", chest, pose_at(vec3.of(w, -H * 0.02, -L * 0.08)), leg_u, down);
+    int fr_l = sk.add("fr_lower", fr_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+
+    int bl_u = sk.add("bl_upper", hips, pose_at(vec3.of(-w, -H * 0.02, 0)), leg_u, down);
+    int bl_l = sk.add("bl_lower", bl_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+    int br_u = sk.add("br_upper", hips, pose_at(vec3.of(w, -H * 0.02, 0)), leg_u, down);
+    int br_l = sk.add("br_lower", br_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+
+    sk.solve();
+    return Quadruped{
+        .r = sk,
+        .length = L,
+        .height = H,
+        .hips = hips,
+        .spine = spine,
+        .chest = chest,
+        .neck = neck,
+        .head = head,
+        .tail0 = tail0,
+        .tail1 = tail1,
+        .tail2 = tail2,
+        .fl_upper = fl_u,
+        .fl_lower = fl_l,
+        .fr_upper = fr_u,
+        .fr_lower = fr_l,
+        .bl_upper = bl_u,
+        .bl_lower = bl_l,
+        .br_upper = br_u,
+        .br_lower = br_l
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Avian Preset (12 bones: Flapping & Gliding)
+// ---------------------------------------------------------------------------
+
+class Avian {
+    Rig r;
+    float wingspan, body_len;
+    int body, neck, head, tail;
+    int l_wing_inner, l_wing_outer;
+    int r_wing_inner, r_wing_outer;
+    int l_thigh, l_shin;
+    int r_thigh, r_shin;
+
+    void animate(float phase, float flap, float glide, float time, float bank = 0.0) {
+        r.reset_pose();
+        float f = clamp(flap, 0.0, 1.0);
+        float g = clamp(glide, 0.0, 1.0);
+        float flap_w = f * (1.0 - g * 0.92);
+
+        float stroke = sin(phase);
+        float lag = sin(phase - 0.85);
+        float heave = -stroke * 0.08 * body_len * flap_w;
+        float sway = sin(time * 1.4) * 0.02 * g;
+
+        r.translate_local(body, vec3.of(0, heave + sway, 0));
+        r.rotate_euler(body, 0.0, stroke * 0.08 * flap_w, bank * 0.55);
+
+        // Neck counterbalances heave; tail stabilizes pitch
+        r.rotate_euler(neck, 0.0, -stroke * 0.06 * flap_w, 0.0);
+        r.rotate_euler(head, sin(time * 1.8) * 0.04, 0.0, -bank * 0.2);
+        r.rotate_euler(tail, -bank * 0.15, -stroke * 0.14 * flap_w + 0.05 * g, 0.0);
+
+        // Inner and outer wing articulation (power downstroke, tucked upstroke, dihedral glide)
+        float dihedral = 0.12 * g;
+        float inner_roll = stroke * 0.82 * flap_w + dihedral;
+        float outer_roll = lag * 0.72 * flap_w + 0.05 * g;
+        float feather = -cos(phase) * 0.25 * flap_w;
+        float tuck = max(0.0, stroke) * 0.28 * flap_w;
+
+        r.rotate_euler(l_wing_inner, 0.0, feather * 0.4, -inner_roll);
+        r.rotate_euler(l_wing_outer, tuck, feather, -outer_roll);
+        r.rotate_euler(r_wing_inner, 0.0, feather * 0.4, inner_roll);
+        r.rotate_euler(r_wing_outer, -tuck, feather, outer_roll);
+
+        // Legs tucked back in flight
+        float tuck_leg = clamp(f + g, 0.0, 1.0);
+        r.rotate_euler(l_thigh, 0.0, -0.95 * tuck_leg, 0.0);
+        r.rotate_euler(l_shin, 0.0, -0.65 * tuck_leg, 0.0);
+        r.rotate_euler(r_thigh, 0.0, -0.95 * tuck_leg, 0.0);
+        r.rotate_euler(r_shin, 0.0, -0.65 * tuck_leg, 0.0);
+
+        r.solve();
+    }
+}
+
+Avian avian(float wingspan = 1.8, float body_len = 0.55) {
+    float ws = wingspan <= 0.0 ? 1.8 : wingspan;
+    float bl = body_len <= 0.0 ? 0.55 : body_len;
+    float hw = ws * 0.5;
+    Rig sk = rig();
+
+    int body = sk.add("body", -1, pose_at(vec3.of(0, 0, 0)), bl, vec3.of(0, 0, -1));
+    int neck = sk.add("neck", body, pose_at(vec3.of(0, bl * 0.08, -bl * 0.45)), bl * 0.28, vec3.of(0, 0.2, -1));
+    int head = sk.add("head", neck, pose_at(vec3.of(0, bl * 0.05, -bl * 0.26)), bl * 0.22, vec3.of(0, 0, -1));
+    int tail = sk.add("tail", body, pose_at(vec3.of(0, 0.02 * bl, bl * 0.42)), bl * 0.5, vec3.of(0, 0, 1));
+
+    int l_wi = sk.add("l_wing_inner", body, pose_at(vec3.of(-bl * 0.16, bl * 0.06, -bl * 0.12)), hw * 0.48, vec3.of(-1, 0, 0));
+    int l_wo = sk.add("l_wing_outer", l_wi, pose_at(vec3.of(-hw * 0.48, 0, 0)), hw * 0.52, vec3.of(-1, 0, 0));
+    int r_wi = sk.add("r_wing_inner", body, pose_at(vec3.of(bl * 0.16, bl * 0.06, -bl * 0.12)), hw * 0.48, vec3.of(1, 0, 0));
+    int r_wo = sk.add("r_wing_outer", r_wi, pose_at(vec3.of(hw * 0.48, 0, 0)), hw * 0.52, vec3.of(1, 0, 0));
+
+    int l_th = sk.add("l_thigh", body, pose_at(vec3.of(-bl * 0.12, -bl * 0.14, bl * 0.08)), bl * 0.22, vec3.of(0, -1, 0));
+    int l_sh = sk.add("l_shin", l_th, pose_at(vec3.of(0, -bl * 0.22, 0)), bl * 0.22, vec3.of(0, -1, 0));
+    int r_th = sk.add("r_thigh", body, pose_at(vec3.of(bl * 0.12, -bl * 0.14, bl * 0.08)), bl * 0.22, vec3.of(0, -1, 0));
+    int r_sh = sk.add("r_shin", r_th, pose_at(vec3.of(0, -bl * 0.22, 0)), bl * 0.22, vec3.of(0, -1, 0));
+
+    sk.solve();
+    return Avian{
+        .r = sk,
+        .wingspan = ws,
+        .body_len = bl,
+        .body = body,
+        .neck = neck,
+        .head = head,
+        .tail = tail,
+        .l_wing_inner = l_wi,
+        .l_wing_outer = l_wo,
+        .r_wing_inner = r_wi,
+        .r_wing_outer = r_wo,
+        .l_thigh = l_th,
+        .l_shin = l_sh,
+        .r_thigh = r_th,
+        .r_shin = r_sh
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Serpent / Fish Preset (traveling spine wave)
+// ---------------------------------------------------------------------------
+
+class Serpent {
+    Rig r;
+    float length;
+    bool fish_mode;
+    int head;
+    int[] segs;
+    int l_fin, r_fin;
+
+    void animate(float phase, float speed, float turn = 0.0) {
+        r.reset_pose();
+        float w = clamp(speed, 0.0, 1.5);
+        int n = segs.len;
+        float k = fish_mode ? 0.65 : 0.9;
+
+        // Slight head yaw counter-motion for fish swim feel
+        float head_amp = fish_mode ? 0.08 : 0.16;
+        r.rotate_euler(head, sin(phase) * head_amp * w + turn * 0.18, 0.0, 0.0);
+
+        for (int i = 0; i < n; i += 1) {
+            float u = n > 1 ? float(i) / float(n - 1) : 1.0;
+            float env = fish_mode ? (0.12 + 0.88 * u * u) : 1.0;
+            float amp = (fish_mode ? 0.42 : 0.48) * env * w;
+            float yaw = sin(phase - float(i + 1) * k) * amp + turn * (fish_mode ? 0.14 : 0.12);
+            r.rotate_euler(segs[i], yaw, 0.0, 0.0);
+        }
+
+        if (fish_mode && l_fin >= 0 && r_fin >= 0) {
+            float fin_wave = sin(phase * 1.15) * 0.28 * w;
+            r.rotate_euler(l_fin, fin_wave, 0.12, -0.15);
+            r.rotate_euler(r_fin, -fin_wave, 0.12, 0.15);
+        }
+
+        r.solve();
+    }
+}
+
+Serpent serpent(int segments = 8, float length = 1.6, bool fish_mode = true) {
+    int count = segments > 2 ? segments : 2;
+    float L = length <= 0.0 ? 1.6 : length;
+    float seg_len = L / float(count + 1);
+    Rig sk = rig();
+    vec3.Vec3 back = vec3.of(0, 0, 1);
+
+    int head = sk.add("head", -1, pose_at(vec3.of(0, 0, -L * 0.45)), seg_len, vec3.of(0, 0, -1));
+    int[] segs = [];
+    int parent = head;
+    for (int i = 0; i < count; i += 1) {
+        vec3.Vec3 offset = i == 0 ? vec3.of(0, 0, 0) : vec3.of(0, 0, seg_len);
+        int s = sk.add("seg" + string(i), parent, pose_at(offset), seg_len, back);
+        segs.push(s);
+        parent = s;
+    }
+
+    int l_fin = -1;
+    int r_fin = -1;
+    if (fish_mode) {
+        int anchor = segs.len > 0 ? segs[0] : head;
+        l_fin = sk.add("l_fin", anchor, pose_at(vec3.of(-seg_len * 0.65, -seg_len * 0.15, seg_len * 0.3)), seg_len * 1.15, vec3.of(-1, 0, 0.4));
+        r_fin = sk.add("r_fin", anchor, pose_at(vec3.of(seg_len * 0.65, -seg_len * 0.15, seg_len * 0.3)), seg_len * 1.15, vec3.of(1, 0, 0.4));
+    }
+
+    sk.solve();
+    return Serpent{
+        .r = sk,
+        .length = L,
+        .fish_mode = fish_mode,
+        .head = head,
+        .segs = segs,
+        .l_fin = l_fin,
+        .r_fin = r_fin
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Insect / Arthropod Preset (alternating tripod gait)
+// ---------------------------------------------------------------------------
+
+class Insect {
+    Rig r;
+    int leg_pairs;
+    float body_len, leg_len;
+    int thorax, head, abdomen;
+    int l_antenna, r_antenna;
+    int[] l_upper, l_lower;
+    int[] r_upper, r_lower;
+
+    void animate(float phase, float speed, float time) {
+        r.reset_pose();
+        float w = clamp(speed, 0.0, 1.5);
+        float bob = abs(sin(phase)) * 0.025 * leg_len * w;
+        float breath = sin(time * TAU * 0.7) * 0.05;
+
+        r.translate_local(thorax, vec3.of(0, bob, 0));
+        r.rotate_euler(thorax, 0.0, sin(phase) * 0.03 * w, sin(phase) * 0.04 * w);
+        r.rotate_euler(abdomen, sin(phase * 0.5) * 0.04 * w, breath, 0.0);
+        r.rotate_euler(head, sin(time * 2.1) * 0.06, sin(time * 1.3) * 0.04, 0.0);
+
+        // Twitching antennae
+        r.rotate_euler(l_antenna, sin(time * 4.7) * 0.18, sin(time * 6.3) * 0.16, 0.0);
+        r.rotate_euler(r_antenna, -sin(time * 5.1) * 0.18, sin(time * 5.9) * 0.16, 0.0);
+
+        // Alternating tripod gait: Group A ((side + pair) % 2 == 0) vs Group B (+PI)
+        float sweep = 0.42 * w;
+        float lift = 0.48 * w;
+        for (int i = 0; i < leg_pairs; i += 1) {
+            float l_phase = phase + (i % 2 == 0 ? 0.0 : PI);
+            float r_phase = phase + ((1 + i) % 2 == 0 ? 0.0 : PI);
+
+            float l_sw = sin(l_phase) * sweep;
+            float l_lf = max(0.0, cos(l_phase)) * lift;
+            r.rotate_euler(l_upper[i], l_sw, 0.0, -l_lf);
+            r.rotate_euler(l_lower[i], 0.0, 0.0, l_lf * 0.55);
+
+            float r_sw = sin(r_phase) * sweep;
+            float r_lf = max(0.0, cos(r_phase)) * lift;
+            r.rotate_euler(r_upper[i], -r_sw, 0.0, r_lf);
+            r.rotate_euler(r_lower[i], 0.0, 0.0, -r_lf * 0.55);
+        }
+
+        r.solve();
+    }
+}
+
+Insect insect(int leg_pairs = 3, float body_len = 0.8, float leg_len = 0.5) {
+    int pairs = leg_pairs > 2 ? leg_pairs : 2;
+    float bl = body_len <= 0.0 ? 0.8 : body_len;
+    float ll = leg_len <= 0.0 ? 0.5 : leg_len;
+    float u_len = ll * 0.55;
+    float l_len = ll * 0.65;
+    float body_y = ll * 0.42;
+    Rig sk = rig();
+
+    int thorax = sk.add("thorax", -1, pose_at(vec3.of(0, body_y, 0)), bl * 0.35, vec3.of(0, 0, -1));
+    int head = sk.add("head", thorax, pose_at(vec3.of(0, 0.02 * bl, -bl * 0.24)), bl * 0.22, vec3.of(0, 0, -1));
+    int abdomen = sk.add("abdomen", thorax, pose_at(vec3.of(0, 0.02 * bl, bl * 0.22)), bl * 0.48, vec3.of(0, 0, 1));
+    int l_ant = sk.add("l_antenna", head, pose_at(vec3.of(-bl * 0.08, bl * 0.06, -bl * 0.16)), bl * 0.32, vec3.of(-0.35, 0.3, -0.9));
+    int r_ant = sk.add("r_antenna", head, pose_at(vec3.of(bl * 0.08, bl * 0.06, -bl * 0.16)), bl * 0.32, vec3.of(0.35, 0.3, -0.9));
+
+    int[] l_u = [];
+    int[] l_l = [];
+    int[] r_u = [];
+    int[] r_l = [];
+
+    for (int i = 0; i < pairs; i += 1) {
+        float t = pairs > 1 ? float(i) / float(pairs - 1) : 0.5;
+        float z = lerp(-bl * 0.16, bl * 0.16, t);
+        float splay = lerp(-0.35, 0.35, t);
+        vec3.Vec3 l_dir = vec3.of(-1, 0.25, splay).normalized();
+        vec3.Vec3 r_dir = vec3.of(1, 0.25, splay).normalized();
+
+        int lu = sk.add("l_leg" + string(i) + "_upper", thorax, pose_at(vec3.of(-bl * 0.11, -0.02 * bl, z)), u_len, l_dir);
+        int ll_b = sk.add("l_leg" + string(i) + "_lower", lu, pose_at(l_dir.scale(u_len)), l_len, vec3.of(-0.35, -1, splay * 0.25).normalized());
+        int ru = sk.add("r_leg" + string(i) + "_upper", thorax, pose_at(vec3.of(bl * 0.11, -0.02 * bl, z)), u_len, r_dir);
+        int rl_b = sk.add("r_leg" + string(i) + "_lower", ru, pose_at(r_dir.scale(u_len)), l_len, vec3.of(0.35, -1, splay * 0.25).normalized());
+
+        l_u.push(lu);
+        l_l.push(ll_b);
+        r_u.push(ru);
+        r_l.push(rl_b);
+    }
+
+    sk.solve();
+    return Insect{
+        .r = sk,
+        .leg_pairs = pairs,
+        .body_len = bl,
+        .leg_len = ll,
+        .thorax = thorax,
+        .head = head,
+        .abdomen = abdomen,
+        .l_antenna = l_ant,
+        .r_antenna = r_ant,
+        .l_upper = l_u,
+        .l_lower = l_l,
+        .r_upper = r_u,
+        .r_lower = r_l
+    };
+}

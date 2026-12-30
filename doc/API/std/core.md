@@ -14,6 +14,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:coro`](#stdcoro) | scripts that wait: cutscenes, talks, enemies |
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
+| [`std:rig`](#stdrig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
@@ -979,3 +980,41 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 | `float wetness`, `puddles`, `snow_cover`, `temperature`, `stars`, `moon_phase`, `flash` | |
 
 `Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
+
+## `std:rig`
+
+```c
+import "std:vec3";
+import "std:rig";
+```
+
+Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and procedural humanoid/animal gaits. No SDL dependency; draw meshes in 3D via `g3d.draw_matrix(mesh, sk.matrix(bone), mat)` or `g3d.draw_matrix(mesh, sk.part_matrix(bone, offset, scale), mat)`. Right-handed (`+Y` up, `-Z` forward), radians, column-major `Mat4`, Euler order `Ry * Rx * Rz`.
+
+| Math & Pose | Notes |
+|---|---|
+| `struct Quat { float x, y, z, w; }` | `normalized`, `conjugate`, `mul`, `rotate(Vec3)`, `slerp(Quat, t)` |
+| `quat_id()`, `quat_axis_angle(axis, rad)`, `quat_euler(yaw, pitch, roll)`, `quat_from_to(from, to)`, `quat_look(fwd, up)`, `quat_from_mat4(Mat4)` | `quat_from_mat4` normalizes columns first (safe under non-uniform parent scale) |
+| `struct Mat4 { float[16] m; }` | `mul(Mat4)`, `point(Vec3)`, `dir(Vec3)`, `pos()`, `to_slice()` |
+| `mat4_id()`, `mat4_trs(pos, rot, scale)` | `T * R * S` matching `sdl:g3d` |
+| `struct Pose { Vec3 pos; Quat rot; Vec3 scale; }` | `pose_id()`, `pose_at(pos)`, `pose_euler(pos, yaw, pitch, roll)`, `pose_lerp(a, b, t)` |
+
+| `Rig`, from `rig()` | Notes |
+|---|---|
+| `int add(name, parent, rest, length = 0, axis = Vec3{0,1,0})`, `int find(name)` | adds a bone with a pre-allocated 16-float `matrix` slice |
+| `set_root(pos, yaw, pitch, roll, scale)`, `reset_pose()`, `solve()`, `solve_from(start)` | forward kinematics |
+| `set_local`, `rotate_local`, `rotate_euler`, `translate_local`, `scale_local` | pose edits |
+| `float[] matrix(bone)`, `float[] part_matrix(bone, offset, scale, rot)` | `matrix` is zero-alloc; pass directly to `g3d.draw_matrix` |
+| `Mat4 world_mat(bone)`, `Vec3 world_pos(bone)`, `world_tip(bone)`, `world_dir(bone, dir)`, `Vec3[] bone_segments()` | `bone_segments()` returns `[a0, b0, ...]` pairs for `g3d.line` |
+| `Pose[] snapshot()`, `apply_blend(a, b, weight)` | blend between poses |
+| `bool solve_ik_2bone(upper, lower, target, pole, weight = 1)` | analytical 2-bone IK with clamping and pole vector |
+| `plant_foot(thigh, shin, foot, ground_y, pole, lift, foot_height, weight)` | keeps feet planted on flat or sloped ground |
+| `look_at(bone, target, max_yaw, max_pitch, weight, local_forward)`, `look_at_chain(chain, weights, target, ...)` | clamped head/neck tracking |
+| `squash_stretch(bone, amount)`, `breathe(chest, head, time, rate, amount)`, `apply_recoil(spine, upper_arm, forearm, kick)` | volume-preserving squash/stretch and secondary motion |
+
+| Presets | Notes |
+|---|---|
+| `Humanoid humanoid(float height = 1.75)` | 17 bones; `animate(HumanState{phase, speed, time, air, land_squash, recoil, has_look, look_target, plant_feet, ground_y, ground})` |
+| `Quadruped quadruped(float length = 1.4, float height = 0.9)` | 16 bones; `animate(QuadGait gait, phase, speed, time, has_look, look_target, ground)` (`Walk`, `Trot`, `Gallop`) |
+| `Avian avian(float wingspan = 1.8, float body_len = 0.55)` | 12 bones; `animate(phase, flap, glide, time, bank)` |
+| `Serpent serpent(int segments = 8, float length = 1.6, bool fish_mode = true)` | traveling spine wave (`fish_mode` adds pectoral fins and quadratic tail envelope) |
+| `Insect insect(int leg_pairs = 3, float body_len = 0.8, float leg_len = 0.5)` | alternating tripod gait with antennae twitching |

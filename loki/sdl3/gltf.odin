@@ -14,6 +14,7 @@ register_gltf :: proc(vm: ^loki.VM) {
 	bind_main(vm, "g3d.load_gltf_mesh", load_gltf_mesh)
 	bind_main(vm, "g3d.load_gltf", load_gltf_model)
 	bind_main(vm, "g3d.draw_model", draw_gltf_model)
+	bind_main(vm, "g3d.draw_model_matrix", draw_gltf_model_matrix)
 	bind_main(vm, "g3d.free_model", free_gltf_model)
 }
 
@@ -380,6 +381,25 @@ draw_gltf_model :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	parts_v, ok := loki.struct_field(a[0], "parts")
 	if !ok do return {}
 	world := transform_matrix(a[1])
+	for part in loki.as_slice(parts_v) {
+		mv, mok := loki.struct_field(part, "mesh")
+		matv, matok := loki.struct_field(part, "material")
+		if !mok || !matok do continue
+		id := handle_id(mv)
+		if id >= 1 && id <= len(g3d.meshes) && g3d.meshes[id - 1].used {
+			draw_mesh(vm, &g3d.meshes[id - 1], world, matv)
+		}
+	}
+	return {}
+}
+
+@(private)
+draw_gltf_model_matrix :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	if !in_g3d(vm) do return {}
+	parts_v, ok := loki.struct_field(a[0], "parts")
+	if !ok do return {}
+	world, mok_mat := matrix_from_slice(vm, a[1])
+	if !mok_mat do return {}
 	for part in loki.as_slice(parts_v) {
 		mv, mok := loki.struct_field(part, "mesh")
 		matv, matok := loki.struct_field(part, "material")

@@ -1,0 +1,264 @@
+import "std:vec3";
+import "std:rig";
+
+bool approx(float a, float b, float eps = 1e-4) {
+    return abs(a - b) <= eps;
+}
+
+bool vec_approx(vec3.Vec3 a, vec3.Vec3 b, float eps = 1e-4) {
+    return vec3.distance(a, b) <= eps;
+}
+
+bool is_finite(float x) {
+    return x == x && abs(x) < 1e12;
+}
+
+bool all_matrices_finite(rig.Rig sk) {
+    for (int i = 0; i < sk.bones.len; i += 1) {
+        float[] m = sk.matrix(i);
+        if (m.len != 16) return false;
+        for (int j = 0; j < 16; j += 1) {
+            if (!is_finite(m[j])) return false;
+        }
+    }
+    return true;
+}
+
+test "quat math, slerp, from_to, and quat_from_mat4" {
+    rig.Quat id = rig.quat_id();
+    assert(vec_approx(id.rotate(vec3.of(1, 2, 3)), vec3.of(1, 2, 3)));
+
+    // 90 deg around +Y rotates +X to -Z (right-handed).
+    rig.Quat qy = rig.quat_axis_angle(vec3.of(0, 1, 0), PI * 0.5);
+    assert(vec_approx(qy.rotate(vec3.of(1, 0, 0)), vec3.of(0, 0, -1)));
+
+    // 180 deg via from_to (antiparallel edge case).
+    rig.Quat q180 = rig.quat_from_to(vec3.of(0, 1, 0), vec3.of(0, -1, 0));
+    assert(vec_approx(q180.rotate(vec3.of(0, 1, 0)), vec3.of(0, -1, 0)));
+
+    // Euler Ry * Rx * Rz matches manual axis-angle composition.
+    rig.Quat qe = rig.quat_euler(0.4, -0.3, 0.2);
+    rig.Quat qm = rig.quat_axis_angle(vec3.of(0, 1, 0), 0.4)
+        .mul(rig.quat_axis_angle(vec3.of(1, 0, 0), -0.3))
+        .mul(rig.quat_axis_angle(vec3.of(0, 0, 1), 0.2));
+    assert(vec_approx(qe.rotate(vec3.of(0.7, -0.2, -1.0)), qm.rotate(vec3.of(0.7, -0.2, -1.0))));
+
+    // Slerp midpoint of 0 and 90 deg around Y is 45 deg.
+    rig.Quat mid = id.slerp(qy, 0.5);
+    vec3.Vec3 vmid = mid.rotate(vec3.of(1, 0, 0));
+    float s = sqrt(0.5);
+    assert(vec_approx(vmid, vec3.of(s, 0, -s)));
+
+    // quat_from_mat4 extracts clean rotation even under non-uniform scale.
+    rig.Mat4 trs = rig.mat4_trs(vec3.of(3, -1, 5), qe, vec3.of(2.5, 0.4, 1.3));
+    rig.Quat ext = rig.quat_from_mat4(trs);
+    assert(vec_approx(ext.rotate(vec3.of(1, 0.5, -0.3)), qe.rotate(vec3.of(1, 0.5, -0.3)), 1e-3));
+}
+
+test "mat4 and FK with non-uniform parent scale and rotated child" {
+    rig.Rig sk = rig.rig();
+    int p = sk.add("parent", -1, rig.pose_at(vec3.of(1, 2, 3)), 1.0);
+    int c = sk.add("child", p, rig.pose_euler(vec3.of(0, 1, 0), 0, 0, PI * 0.5), 1.0, vec3.of(0, 1, 0));
+    sk.set_local(p, rig.Pose{vec3.of(1, 2, 3), rig.quat_id(), vec3.of(2.0, 0.5, 1.0)});
+    sk.solve();
+
+    // Child origin is at parent (1,2,3) + (0, 1 * 0.5, 0) = (1, 2.5, 3).
+    assert(vec_approx(sk.world_pos(c), vec3.of(1.0, 2.5, 3.0)));
+    // Local +Y rotated +90 deg around Z becomes parent -X, then scaled by 2.0 => (-2, 0, 0).
+    vec3.Vec3 tip = sk.world_tip(c);
+    assert(vec_approx(tip, vec3.of(-1.0, 2.5, 3.0)));
+    assert(all_matrices_finite(sk));
+
+    // Column-major slice translation matches world_pos.
+    float[] m = sk.matrix(c);
+    assert(approx(m[12], 1.0) && approx(m[13], 2.5) && approx(m[14], 3.0));
+
+    // part_matrix and bone_segments produce expected sizes.
+    float[] pm = sk.part_matrix(c, vec3.of(0, 0, 0), vec3.of(1, 1, 1));
+    assert(pm.len == 16 && approx(pm[12], 1.0) && approx(pm[13], 2.5) && approx(pm[14], 3.0));
+    assert(sk.bone_segments().len >= 4);
+
+    // Snapshot / blend / reset_pose.
+    rig.Pose[] rest_snap = sk.snapshot();
+    sk.reset_pose();
+    sk.solve();
+    assert(vec_approx(sk.world_pos(c), vec3.of(1.0, 3.0, 3.0)));
+    rig.Pose[] clean_snap = sk.snapshot();
+    sk.apply_blend(clean_snap, rest_snap, 0.5);
+    sk.solve();
+    assert(approx(sk.world_pos(c).y, 2.75));
+}
+
+test "analytical 2-bone IK accuracy, clamping, pole vector, and weight" {
+    rig.Rig sk = rig.rig();
+    int upper = sk.add("upper", -1, rig.pose_at(vec3.of(0, 2, 0)), 1.0, vec3.of(0, -1, 0));
+    int lower = sk.add("lower", upper, rig.pose_at(vec3.of(0, -1, 0)), 1.0, vec3.of(0, -1, 0));
+    sk.solve();
+
+    // Reachable target.
+    vec3.Vec3 target = vec3.of(0.3, 0.9, -0.4);
+    assert(sk.solve_ik_2bone(upper, lower, target, vec3.of(0, 0, -1), 1.0));
+    assert(vec3.distance(sk.world_tip(lower), target) < 0.002);
+    vec3.Vec3 knee_fwd = sk.world_pos(lower);
+
+    // Opposite pole flips knee to opposite side while still reaching target.
+    sk.reset_pose();
+    sk.solve();
+    assert(sk.solve_ik_2bone(upper, lower, target, vec3.of(0, 0, 1), 1.0));
+    assert(vec3.distance(sk.world_tip(lower), target) < 0.002);
+    vec3.Vec3 knee_back = sk.world_pos(lower);
+    assert(knee_fwd.z < knee_back.z - 0.1);
+
+    // Out-of-reach target clamps cleanly without NaN and aligns toward target.
+    sk.reset_pose();
+    sk.solve();
+    vec3.Vec3 far = vec3.of(0, 2, -10);
+    assert(sk.solve_ik_2bone(upper, lower, far, vec3.of(0, 1, 0), 1.0));
+    assert(all_matrices_finite(sk));
+    vec3.Vec3 dir_to_tip = sk.world_tip(lower).sub(sk.world_pos(upper)).normalized();
+    assert(dir_to_tip.dot(vec3.of(0, 0, -1)) > 0.999);
+
+    // Partial weight blends between FK and IK.
+    sk.reset_pose();
+    sk.solve();
+    float dist_fk = vec3.distance(sk.world_tip(lower), target);
+    sk.solve_ik_2bone(upper, lower, target, vec3.of(0, 0, -1), 0.5);
+    float dist_half = vec3.distance(sk.world_tip(lower), target);
+    assert(dist_half > 0.02 && dist_half < dist_fk);
+}
+
+test "look_at clamps yaw and pitch and tracks target" {
+    rig.Rig sk = rig.rig();
+    int head = sk.add("head", -1, rig.pose_at(vec3.of(0, 1, 0)), 0.3, vec3.of(0, 0, -1));
+    sk.solve();
+
+    vec3.Vec3 ahead_left = vec3.of(-2.0, 1.4, -3.0);
+    sk.look_at(head, ahead_left, 1.2, 0.8, 1.0);
+    vec3.Vec3 want = ahead_left.sub(sk.world_pos(head)).normalized();
+    vec3.Vec3 got = sk.world_dir(head, vec3.of(0, 0, -1));
+    assert(got.dot(want) > 0.99);
+
+    // Target directly behind must clamp yaw within max_yaw.
+    sk.reset_pose();
+    sk.solve();
+    sk.look_at(head, vec3.of(-5.0, 1.0, 5.0), 0.5, 0.5, 1.0);
+    vec3.Vec3 clamped = sk.world_dir(head, vec3.of(0, 0, -1));
+    assert(clamped.z < -0.8);
+}
+
+test "squash_stretch preserves volume" {
+    rig.Rig sk = rig.rig();
+    int b = sk.add("body", -1, rig.pose_id(), 1.0);
+    sk.squash_stretch(b, -0.35);
+    vec3.Vec3 s = sk.bones[b].local.scale;
+    assert(approx(s.x * s.y * s.z, 1.0, 1e-4));
+    assert(s.y < 0.7 && s.x > 1.1);
+}
+
+float sloped_ramp(float x, float z) {
+    return x * 0.25;
+}
+
+test "humanoid preset animates idle, walk, run, recoil, squash, and sloped ground IK" {
+    rig.Humanoid h = rig.humanoid(1.75);
+    assert(h.r.bones.len == 17);
+
+    h.animate(rig.HumanState{
+        .phase = 0.0,
+        .speed = 0.0,
+        .time = 0.5,
+        .plant_feet = true,
+        .ground_y = 0.0
+    });
+    assert(all_matrices_finite(h.r));
+    float foot_h = h.height * 0.045;
+    assert(approx(h.r.world_pos(h.l_foot).y, foot_h, 0.02));
+    assert(approx(h.r.world_pos(h.r_foot).y, foot_h, 0.02));
+
+    // Sloped ground IK raises right foot higher than left foot.
+    h.animate(rig.HumanState{
+        .phase = 0.0,
+        .speed = 0.0,
+        .time = 0.5,
+        .plant_feet = true,
+        .ground = sloped_ramp
+    });
+    assert(h.r.world_pos(h.r_foot).y > h.r.world_pos(h.l_foot).y + 0.02);
+
+    // Run + recoil + squash + look-at.
+    h.animate(rig.HumanState{
+        .phase = 1.2,
+        .speed = 1.0,
+        .time = 2.0,
+        .land_squash = 0.4,
+        .recoil = 0.8,
+        .has_look = true,
+        .look_target = vec3.of(2, 1.8, -3),
+        .plant_feet = true,
+        .ground = sloped_ramp
+    });
+    assert(all_matrices_finite(h.r));
+}
+
+test "quadruped, avian, serpent, and insect presets" {
+    // Quadruped Walk / Trot / Gallop
+    rig.Quadruped q = rig.quadruped(1.4, 0.9);
+    assert(q.r.bones.len == 16);
+    q.animate(rig.QuadGait.Walk, 0.7, 0.8, 1.0);
+    assert(all_matrices_finite(q.r));
+    q.animate(rig.QuadGait.Trot, 0.7, 0.9, 1.0);
+    assert(all_matrices_finite(q.r));
+    q.animate(rig.QuadGait.Gallop, 1.5, 1.0, 1.0, true, vec3.of(1.5, 1.0, -3.0));
+    assert(all_matrices_finite(q.r));
+    float spine_gallop_y = q.r.world_pos(q.chest).y;
+    q.animate(rig.QuadGait.Gallop, 4.7, 1.0, 1.0);
+    assert(abs(q.r.world_pos(q.chest).y - spine_gallop_y) > 0.01);
+
+    // Avian flap vs glide
+    rig.Avian av = rig.avian(1.8, 0.55);
+    assert(av.r.bones.len == 12);
+    av.animate(PI * 0.5, 1.0, 0.0, 0.5, 0.0);
+    assert(all_matrices_finite(av.r));
+    float wing_up = av.r.world_tip(av.l_wing_outer).y;
+    av.animate(PI * 1.5, 1.0, 0.0, 0.5, 0.0);
+    float wing_dn = av.r.world_tip(av.l_wing_outer).y;
+    assert(abs(wing_up - wing_dn) > 0.5);
+    av.animate(1.0, 0.0, 1.0, 1.0, 0.4);
+    assert(all_matrices_finite(av.r));
+
+    // Serpent (fish & snake)
+    rig.Serpent fish = rig.serpent(8, 1.6, true);
+    assert(fish.r.bones.len == 11);
+    float tail_min = 100.0;
+    float tail_max = -100.0;
+    for (int k = 0; k < 8; k += 1) {
+        fish.animate(float(k) * PI * 0.25, 1.0, 0.0);
+        assert(all_matrices_finite(fish.r));
+        float tx = fish.r.world_tip(fish.segs[fish.segs.len - 1]).x;
+        if (tx < tail_min) tail_min = tx;
+        if (tx > tail_max) tail_max = tx;
+    }
+    assert(tail_max - tail_min > 0.2);
+
+    rig.Serpent snake = rig.serpent(10, 2.0, false);
+    assert(snake.r.bones.len == 11);
+    snake.animate(1.2, 1.0, 0.2);
+    assert(all_matrices_finite(snake.r));
+
+    // Insect (3-pair tripod & 4-pair spider)
+    rig.Insect ant = rig.insect(3, 0.8, 0.5);
+    assert(ant.r.bones.len == 17);
+    ant.animate(0.0, 1.0, 0.5);
+    assert(all_matrices_finite(ant.r));
+    // At phase=0: L0 (Group A) is lifted more than L1 (Group B), and R1 matches Group A.
+    float l0_y = ant.r.world_pos(ant.l_lower[0]).y;
+    float l1_y = ant.r.world_pos(ant.l_lower[1]).y;
+    float r1_y = ant.r.world_pos(ant.r_lower[1]).y;
+    assert(l0_y > l1_y + 0.03);
+    assert(approx(l0_y, r1_y, 0.02));
+
+    rig.Insect spider = rig.insect(4, 1.0, 0.6);
+    assert(spider.r.bones.len == 21);
+    spider.animate(1.1, 1.0, 1.2);
+    assert(all_matrices_finite(spider.r));
+}
