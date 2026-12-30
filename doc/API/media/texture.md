@@ -16,6 +16,7 @@ Ready-made recipes (stone, bricks, rust, neon...) are in [`std:shiny`](../std/co
 | `Image[] frames(Recipe r, int size, int count)`, `Maps[] frames_maps(Recipe r, int size, int count)` | tiles that follow each other as a loop, for recipes with layers that move |
 | `Image! decode(binary file)` | the picture in a PNG or JPEG file |
 | `Maps image_maps(Recipe r, int w, int h)`, `Maps tile_maps(Recipe r, int size)`, `Maps chunk_maps(Recipe r, int cx, int cy, int size)` | the same recipe for a surface that shaders light, painted once |
+| `Image relief(float[] heights, int w, int h, float step, float strength = 1)` | a normal map from heights of your own, `w` * `h` of them row by row, `step` apart: a mountain keeps its ridges on a coarse mesh |
 
 The same recipe always gives the same picture. Large pictures are painted by several threads.
 

@@ -6,8 +6,10 @@
 import "loki:math";
 import "terrain";
 import "country";
+import "wildlife";
 import "std:region";
 import "std:geo";
+import "loki:texture";
 
 const int   SPAN  = 16;                 // chunks in a tile, across
 const int   CELLS = 64;                 // squares of its mesh, across: 4 for each chunk
@@ -19,7 +21,7 @@ const float RAISED = 1.0;               // woods stand so much higher in it
 class Far {
     int     tx, tz, gen_id;
     float[] verts;                      // (CELLS + 1) squared, from its north-west corner
-    binary  pixels;
+    binary  pixels, relief;             // its picture and its normal map
     float[] lakes;                      // verts of the water: 4 for each square that has some
     int[]   wet;                        // and which squares these are
     float[] towers;                     // verts of tall houses, 20 for each
@@ -186,7 +188,8 @@ Far build_far(int tx, int tz, int gen_id, terrain.TerrainConfig cfg) {
         verts[o + 8] = 1.0; verts[o + 9] = 1.0; verts[o + 10] = 1.0; verts[o + 11] = 1.0;
         o += 12;
     }
-    Far f = Far{ .tx = tx, .tz = tz, .gen_id = gen_id, .verts = verts, .pixels = paint(x0, z0, up) };
+    Far f = Far{ .tx = tx, .tz = tz, .gen_id = gen_id, .verts = verts };
+    paint(f, l, up, cfg.height_scale);
     Sheet lakes = water(l, 0.0);
     f.lakes = lakes.verts;
     f.wet = lakes.squares;
@@ -202,11 +205,35 @@ Far build_far(int tx, int tz, int gen_id, terrain.TerrainConfig cfg) {
     return f;
 }
 
-// A picture of a tile from above. `up`: how level the land is at the corners of its mesh, 1 being flat
-binary paint(float x0, float z0, float[] up) {
-    int count = country.KINDS.len;
+// Fields next to each other aren't alike: what a colour is multiplied by, 0xRRGGBB with 0x80 as 1. The same
+// in the picture of a tile and on the ground nearby
+int field_tint(int kind, float x, float z) {
+    if (kind != country.CROPS && kind != country.GRASS) return 0x808080;
+    // every 300 units they lie in another direction
+    int far = terrain.cell_hash(int(floor(x / 300.0)), int(floor(z / 300.0)), 61);
+    float way = float(far) / 65535.0 * 3.0; float s = sin(way); float c = cos(way);
+    int plot = terrain.cell_hash(int(floor((x * c + z * s) / 22.0)), int(floor((z * c - x * s) / 64.0)) + far, 62);
+    if (kind == country.GRASS) return [0x808080, 0x767d74, 0x868878, 0x7b8276][plot & 3];
+    return [0x808080, 0x86887c, 0x5a7a58, 0x6c8a5e, 0x70624c, 0x8c8a78, 0x7a7468, 0x64805c][plot & 7];
+}
+
+// What a tile looks like from above, and a normal map with all that its mesh is too coarse for: the land between
+// the corners, the crowns of woods, furrows, crevasses. `up`: how level the land is at the corners, 1 being flat
+void paint(Far f, Lay l, float[] up, float scale) {
+    const int FINE = PIXELS / 2;        // heights, across: as fine as the maps of the land are
+    const float APART = WIDE / FINE;
+    float x0 = l.x0; float z0 = l.z0;
+    float[] more = make(float[], (FINE + 1) * (FINE + 1));      // how much higher the land is than the mesh
+    float[] high = make(float[], (FINE + 1) * (FINE + 1));
+    for (int j = 0; j <= FINE; j++) for (int i = 0; i <= FINE; i++) {
+        float x = x0 + i * APART; float z = z0 + j * APART;
+        float y = country.height(x, z, 1.0) * scale;
+        high[j * (FINE + 1) + i] = y;
+        more[j * (FINE + 1) + i] = clamp(y - l.on(x, z), -12.0, 12.0);
+    }
     int[] colors = country.COLORS;
     u8[] out = make(u8[], PIXELS * PIXELS * 4);
+    float[] shape = make(float[], PIXELS * PIXELS);
     float each = WIDE / PIXELS;
     float per = float(CELLS) / PIXELS;
     int rock = colors[country.ROCK];
@@ -216,7 +243,8 @@ binary paint(float x0, float z0, float[] up) {
         float gz = (y + 0.5) * per;
         int j = int(gz); float fz = gz - j;
         for (int x = 0; x < PIXELS; x++) {
-            int kind = country.kind_at(x0 + (x + 0.5) * each, z);
+            float wx = x0 + (x + 0.5) * each;
+            int kind = country.kind_at(wx, z);
             int c = colors[kind];
             float gx = (x + 0.5) * per;
             int i = int(gx); float fx = gx - i;
@@ -224,16 +252,35 @@ binary paint(float x0, float z0, float[] up) {
             float level = lerp(lerp(up[at], up[at + 1], fx), lerp(up[at + CELLS + 1], up[at + CELLS + 2], fx), fz);
             int h = (x * 374761393 + y * 668265263) ^ (kind * 97);
             h = (h ^ (h >> 13)) * 1274126177;
-            float grain = 0.9 + float((h >> 8) & 255) / 1275.0;
+            float some = float((h >> 8) & 255) / 255.0;
             float bare = kind == country.ICE || kind == country.WATER || kind >= country.ROAD ? 0.0 : clamp((0.80 - level) * 5.0, 0.0, 0.85);
-            out[o]     = u8(int(min(lerp(float(c >> 16), float(rock >> 16), bare) * grain, 255.0)));
-            out[o + 1] = u8(int(min(lerp(float(c >> 8 & 255), float(rock >> 8 & 255), bare) * grain, 255.0)));
-            out[o + 2] = u8(int(min(lerp(float(c & 255), float(rock & 255), bare) * grain, 255.0)));
+            // the middle of four heights
+            int n = (y / 2) * (FINE + 1) + x / 2;
+            float fa = 0.25 + (x & 1) * 0.5; float fb = 0.25 + (y & 1) * 0.5;
+            float d = lerp(lerp(more[n], more[n + 1], fa), lerp(more[n + FINE + 1], more[n + FINE + 2], fa), fb);
+            float light = 0.9 + some * 0.2 + clamp(d * 0.035, -0.16, 0.10);     // hollows are darker
+            int tint = 0x808080;
+            if (kind == country.WATER) d = 0.0;
+            else if (country.wooded(kind)) { d += some * 1.5; light += some * 0.28 - 0.14; }
+            else if (kind == country.CROPS) { tint = field_tint(kind, wx, z); d += float(y & 1) * 0.12; }
+            else if (kind == country.GRASS) tint = field_tint(kind, wx, z);
+            else if (kind == country.HOUSE) d += 1.2;
+            else if (kind == country.SCREE || kind == country.ROCK || kind == country.SCRUB) d += some * 0.7;
+            else if (kind == country.ICE && level < 0.985) {
+                // crevasses lie across the slope, so they follow the heights
+                float y1 = lerp(lerp(high[n], high[n + 1], fa), lerp(high[n + FINE + 1], high[n + FINE + 2], fa), fb);
+                if (sin(y1 * 1.7 + some) > 0.8) { light *= 0.82; d -= 0.6; }
+            }
+            shape[y * PIXELS + x] = d;
+            out[o]     = u8(int(min(lerp(float(c >> 16) * float(tint >> 16) / 128.0, float(rock >> 16), bare) * light, 255.0)));
+            out[o + 1] = u8(int(min(lerp(float(c >> 8 & 255) * float(tint >> 8 & 255) / 128.0, float(rock >> 8 & 255), bare) * light, 255.0)));
+            out[o + 2] = u8(int(min(lerp(float(c & 255) * float(tint & 255) / 128.0, float(rock & 255), bare) * light, 255.0)));
             out[o + 3] = u8(255);
             o += 4;
         }
     }
-    return binary(out);
+    f.pixels = binary(out);
+    f.relief = texture.relief(shape, PIXELS, PIXELS, each).rgba;
 }
 
 signature bool Taken(int gx, int gz);   // is there a chunk of the land nearby?
@@ -326,9 +373,10 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
         int kind = int(l.kinds[k]);
         if (kind > country.PARK && kind != country.RIVER) kind = soil(x, z);
         int c = country.COLORS[kind];
+        int field = field_tint(kind, x, z);
         float steep = clamp((0.77 - ny * len) * 5.0, 0.0, 1.0);
         if (kind == country.WATER) steep = 0.0;
-        float r = float(c >> 16) / 255.0; float g = float(c >> 8 & 255) / 255.0; float b = float(c & 255) / 255.0;
+        float r = float((c >> 16) * (field >> 16)) / 32640.0; float g = float((c >> 8 & 255) * (field >> 8 & 255)) / 32640.0; float b = float((c & 255) * (field & 255)) / 32640.0;
         float vary = 0.92 + float(terrain.cell_hash(gx * 64 + i, gz * 64 + j, 5) & 255) / 1600.0;
         float avg = (l.height(i - 1, j) + l.height(i + 1, j) + l.height(i, j - 1) + l.height(i, j + 1)) * 0.25;
         float cavity = clamp(0.98 + (l.height(i, j) - avg) * 0.10, 0.74, 1.10) * vary;
@@ -360,6 +408,8 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
         if (country.here.near.has(key)) build_up(grove, country.here.near[key], l, lod, hs);
     }
     if (cfg.tree_density > 0.02) plant(grove, l, lod, cfg);
+
+    wildlife.graze(grove, gx, gz, hs, l.on);
 
     Sheet lakes = water(l, -half);
     terrain.Part[] parts = grove.pile.parts();
@@ -675,4 +725,14 @@ test "a chunk has the same trees however far away it is" {
         for (terrain.PropCol p : near.props) if (abs(p.x - x) < 0.01 && abs(p.z - z) < 0.01) { found++; break; }
     }
     assert(found >= trees * 9 / 10, format("{} of {}", found, trees));
+}
+
+test "a tile has a picture and a normal map" {
+    terrain.TerrainConfig cfg = alps();
+    assert(country.enter(ALPS), country.here.problem);
+    Far f = build_far(0, 0, 1, cfg);
+    assert(f.pixels.len == PIXELS * PIXELS * 4 && f.relief.len == f.pixels.len);
+    int bumpy = 0;
+    for (int i = 2; i < f.relief.len; i += 404) if (int(f.relief[i]) < 250) bumpy++;
+    assert(bumpy > 200, format("{}", bumpy));
 }

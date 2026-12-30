@@ -298,6 +298,21 @@ g3d.draw(land, at, grass with { a = 254, fade_from = 30.0, fade_to = 175.0 });
 
 It is worked out for each pixel, so no edge shows. Draw it only for pieces of the land that are nearer than `fade_to`. `apps/noise_fly` does this over real places.
 
+## Ridges on a Coarse Mesh
+
+Land far away has few corners, and so no ridges for the light to catch. A normal map made from finer heights gives them back, and costs nothing more to draw:
+
+```c
+texture.Image bumps = texture.relief(heights, 256, 256, 20.0);      // 256 x 256 of them, 20 units apart
+g3d.Material land = g3d.mapped(picture, try textures.of(bumps));
+```
+
+If the mesh follows the large shapes itself, take its own heights away from the fine ones first, or the light counts them twice. `apps/noise_fly/settle.loki` does (`paint`), and adds crowns of forests, plots of fields and crevasses.
+
+## Fur
+
+`rim` in a material is light in the fine hairs of the outline, 0 to 1, most against the sun: for animals, wool, moss and cloth. `examples/3d/fauna` shows it, on animals that wear a coat of [`std:fauna`](../API/std/core.md#stdfauna).
+
 ## What It Costs
 
 A material without these fields, in a pass without shadows, is drawn exactly as before, by the same shader. What costs most is a mirror, as the scene is drawn twice, then shadows, for which it is drawn once more, then bloom. If a scene is too slow, make the mirror's target smaller, or draw the whole scene smaller: `gpu.window_target(4, 0.75)`.

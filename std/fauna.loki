@@ -737,7 +737,6 @@ Animal build_quadruped(Spec spec) {
     float W = spec.width;
     float hs = spec.head_size;
     float sl = spec.snout_len;
-    float lt = spec.leg_thickness;
     float blend = min(W, H) * 0.16;
 
     vec3.Vec3 p_hips = sk.world_pos(q.hips);
@@ -749,6 +748,15 @@ Animal build_quadruped(Spec spec) {
     vec3.Vec3 p_t1 = sk.world_pos(q.tail1);
     vec3.Vec3 p_t2 = sk.world_pos(q.tail2);
     vec3.Vec3 p_ttip = sk.world_tip(q.tail2);
+
+    // no thinner than the grid it is made on can show, or legs and tail have gaps
+    int res = sdf_res_for_lod(spec.lod, 58, 40, 30);
+    float pad = max(W, hs) * 0.75;
+    float min_z = p_head.z - hs * (0.34 + sl) - pad;
+    float max_z = max(p_t0.z + (p_ttip.z - p_t0.z) * spec.tail_len, p_hips.z) + pad;
+    float cell = (max_z - min_z) / res;
+    float lt = spec.leg_thickness;
+    float thin = cell * 0.72;
 
     // Torso: muscular chest -> tucked waist -> rounded haunches
     sdf.Field body = cap_between(p_hips, p_spine, W * 0.44, W * 0.36);
@@ -792,7 +800,7 @@ Animal build_quadruped(Spec spec) {
     body = sdf.smooth_union(body, head_f, blend * 0.6);
 
     // Tail smoothly attached to hips
-    float tr = spec.tail_radius;
+    float tr = max(spec.tail_radius, thin * 0.9);
     float tl = spec.tail_len;
     vec3.Vec3 t_mid1 = p_t0.add(p_t1.sub(p_t0).scale(tl));
     vec3.Vec3 t_mid2 = p_t0.add(p_t2.sub(p_t0).scale(tl));
@@ -821,11 +829,11 @@ Animal build_quadruped(Spec spec) {
         vec3.Vec3 l0 = sk.world_pos(lowers[i]);
         vec3.Vec3 l1 = sk.world_tip(lowers[i]);
         bool is_back = i >= 2;
-        float top_r = lt * (is_back ? 1.65 : 1.35);
+        float top_r = max(lt * (is_back ? 1.65 : 1.35), thin);
         // Subtle digitigrade hock bend for hind legs
         vec3.Vec3 knee = is_back ? u1.add(vec3.of(0, 0.02 * H, lt * 0.95)) : u1.add(vec3.of(0, 0, -lt * 0.2));
-        sdf.Field leg = cap_between(u0, knee, top_r, lt * 0.88);
-        leg = sdf.smooth_union(leg, cap_between(knee, l1, lt * 0.82, lt * 0.62), lt * 0.5);
+        sdf.Field leg = cap_between(u0, knee, top_r, max(lt * 0.88, thin));
+        leg = sdf.smooth_union(leg, cap_between(knee, l1, max(lt * 0.82, thin), max(lt * 0.62, thin)), lt * 0.5);
         vec3.Vec3 paw_c = l1.add(vec3.of(0, lt * 0.15, spec.hooves ? -lt * 0.2 : -lt * 0.55));
         sdf.Field paw = spec.hooves
             ? (sdf.ellipsoid(lt * 0.75, lt * 0.52, lt * 0.82) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z))
@@ -844,10 +852,6 @@ Animal build_quadruped(Spec spec) {
     sdf.Field nose = sdf.ellipsoid(hs * 0.12, hs * 0.09, hs * 0.09) |> sdf.translate(snout_end.x, snout_end.y + hs * 0.03, snout_end.z - hs * 0.02) |> sdf.paint(28, 24, 26);
     body = sdf.smooth_union(body, nose, hs * 0.025);
 
-    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
-    float pad = max(W, hs) * 0.75;
-    float min_z = snout_end.z - pad;
-    float max_z = max(t_end.z, p_hips.z) + pad;
     float min_y = -0.14;
     float max_y = p_head.y + hs * 0.95;
     float hw_x = max(W * 0.95, hs * 0.85) + pad * 0.25;

@@ -195,3 +195,16 @@ test "horns of every style" {
         a.free();
     }
 }
+
+test "four legs reach the ground, however coarse the mesh" {
+    for (string name : fauna.preset_names()) for (int lod = 0; lod < 3; lod++) {
+        fauna.Spec s = fauna.spec_by_name(name, 4, lod);
+        if (s.plan != fauna.BodyPlan.Quadruped) continue;
+        fauna.Animal a = fauna.build(s);
+        float[] v = a.parts[0].mesh.vertices;
+        bool[] foot = make(bool[], 4);
+        for (int o = 0; o < v.len; o += 12) if (v[o + 1] < s.height * 0.08) foot[(v[o] > 0 ? 1 : 0) + (v[o + 2] > 0 ? 2 : 0)] = true;
+        assert(foot[0] && foot[1] && foot[2] && foot[3], format("{} {}", name, lod));
+        a.free();
+    }
+}

@@ -14,8 +14,9 @@ class Block { g3d.Mesh land, water, towers; bool stale; }
 class Tile {
     int          tx, tz;
     settle.Far   made;                  // null: it is being built
-    Texture      picture;
-    g3d.Material paint;
+    Texture      picture, relief;
+    g3d.Material paint;                 // for chunks that wear its picture and have a finer mesh
+    g3d.Material rugged;                // for its own mesh: also the normal map of what is finer
     g3d.Mesh     land, water, towers;   // all of it
     Block[]      blocks;                // or in pieces, while chunks lie on it
 }
@@ -56,7 +57,8 @@ void free_tile(Tile t) {
     free_blocks(t);
     for (g3d.Mesh m : [t.land, t.water, t.towers]) if (m != null) g3d.free_mesh(m);
     if (t.picture != null) free_texture(t.picture);
-    t.land = null; t.water = null; t.towers = null; t.picture = null; t.made = null;
+    if (t.relief != null) free_texture(t.relief);
+    t.land = null; t.water = null; t.towers = null; t.picture = null; t.relief = null; t.made = null;
 }
 void clear() {
     for (Tile t : tiles) free_tile(t);
@@ -145,7 +147,13 @@ void show(Tile t, settle.Far f) {
     if (t.picture == null) return;
     mipmap_texture(t.picture) catch (e) { print("noise_fly:", e.message); };
     t.paint = g3d.textured(t.picture) with { smooth = true, specular = 0.03, shininess = 12.0 };
-    f.pixels = binary("");
+    t.rugged = t.paint;
+    t.relief = texture_from_bytes(f.relief, settle.PIXELS, settle.PIXELS) catch null;
+    if (t.relief != null) {
+        mipmap_texture(t.relief) catch (e) { print("noise_fly:", e.message); };
+        t.rugged = t.paint with { normal_map = t.relief };
+    }
+    f.pixels = binary(""); f.relief = binary("");
 }
 void refresh(Tile t, Block b, int bx, int bz) {
     b.stale = false;
@@ -188,13 +196,14 @@ void draw(g3d.Camera cam, g3d.Material wall, bool wire) {
     for (Tile t : tiles) {
         if (t.paint == null || !in_sight(t, cam)) continue;
         t.paint.wireframe = wire;
+        t.rugged.wireframe = wire;
         if (t.blocks.len == 0) {
-            g3d.draw(t.land, place_of(t), t.paint);
+            g3d.draw(t.land, place_of(t), t.rugged);
             if (t.towers != null) g3d.draw(t.towers, place_of(t), wall);
             continue;
         }
         for (Block b : t.blocks) {
-            if (b.land != null) g3d.draw(b.land, place_of(t), t.paint);
+            if (b.land != null) g3d.draw(b.land, place_of(t), t.rugged);
             if (b.towers != null) g3d.draw(b.towers, place_of(t), wall);
         }
     }

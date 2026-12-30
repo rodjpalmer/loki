@@ -56,6 +56,7 @@ import "terrain";
 import "country";
 import "settle";
 import "horizon";
+import "birds";
 import "look";
 import "sets";
 import "meadow";
@@ -520,6 +521,7 @@ void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
         far_sighted = real;
         st.fog_far = real ? 3200.0 : 245.0;
         craft.can.ceiling = real ? (country.here.top - country.here.base) / country.metres * max(st.cfg.height_scale, 1.0) + 260.0 : 118.0;
+        birds.clear();
         if (!real) { horizon.clear(); px = 0.0; pz = 0.0; }
     }
     st.cfg = st.cfg with { theme = theme, water_level = terrain.water_level(theme), plain = look.chosen >= 0, plant = plant_worn() };
@@ -786,6 +788,7 @@ void draw_solid() {
         if (c.mesh != null && ground != null) g3d.draw(c.mesh, ct, ground);
         for (Piece p : c.pieces) if (!look.is_cover(p.slot) && !(real && p.slot == terrain.GROUND)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
     }
+    if (real) birds.draw();
     if (!crashed && st.chase_cam) {
         glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
     }
@@ -1187,6 +1190,7 @@ bool frame(float dt) {
         horizon.update(px, pz, st.fog_far, step_dt, gen_id, st.cfg);
         if (loading == 0) horizon.update_stands(px, pz, step_dt, worker_io, st.cfg);
         if (seen_from != null) horizon.look_around(seen_from, st.cfg.height_scale, dt);
+        birds.update(px, py, pz, yaw, kind_below(px, pz), loading == 0 ? step_dt : 0.0, st.cfg);
         find_lake();
         string near = horizon.near_what(px, pz);
         st.where = country.LABELS[kind_below(px, pz)] + (near == "" ? "" : ", " + near);
@@ -1270,6 +1274,7 @@ void shutdown() {
     look.shutdown();
     waters.free();
     horizon.shutdown();
+    birds.shutdown();
     skies.w.free();
     if (water_mesh != null)  g3d.free_mesh(water_mesh);
     if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);

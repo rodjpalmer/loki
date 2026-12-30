@@ -36,7 +36,7 @@ enum Plant { Pine, Woods, Cactus, Acacia, Cypress, Palm, Burnt, Reef, Crystal, M
 // What a part of a chunk is made of. look.loki has a skin for each, in each world.
 const int GROUND       = 0;
 const int LIQUID       = 1;
-const int SLOTS        = 11;
+const int SLOTS        = 12;
 
 const int OLD_PLASMA   = 2;     // pyramids
 const int OLD_XOR      = 3;     // crystals and crowns
@@ -54,6 +54,7 @@ const int NAT_ROCK     = 7;
 const int REAL_WALL    = 8;     // the first ones are the NAT_ of above
 const int REAL_ROOF    = 9;
 const int REAL_ROAD    = 10;
+const int REAL_ANIMAL  = 11;    // in the colours of its corners
 
 const int IND_CRUST    = 2;     // over the ground, where the lava has been
 const int IND_HALL     = 3;
