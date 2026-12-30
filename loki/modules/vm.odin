@@ -235,8 +235,8 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	return loki.int_value(last_guest)
 }
 
-// std, for VMs that can't read its folder: isolated ones, and those in an
-// executable made by loki-c or loki-tp.
+// std, for VMs that can't read its folder: isolated ones, and those in a
+// bundle or an executable made by loki-tp.
 @(private) STD_FILES := #load_directory("../../std")
 
 @(private)

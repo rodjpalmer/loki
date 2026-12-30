@@ -1,6 +1,6 @@
 # API — Runner
 
-`loki` runs any script: games, tools, servers and tests, or an interactive prompt without one. [`loki-c`](loki_c.md) turns a script into an executable. Source of truth: [`tools/loki/main.odin`](../../../tools/loki/main.odin), and [`loki/modules/`](../../../loki/modules/) for what scripts can import.
+`loki` runs any script: games, tools, servers and tests, or an interactive prompt without one. `loki -bundle` makes [one file](fenrir.md) of a program, and [`loki-tp`](loki_tp.md) an executable. Source of truth: [`tools/loki/main.odin`](../../../tools/loki/main.odin), and [`loki/modules/`](../../../loki/modules/) for what scripts can import.
 
 How to use it: [HOWTO — a window and the frame loop](../../HOWTO/window-and-loop.md).
 
@@ -28,7 +28,7 @@ A script without `frame` is a program: `main()` is called once (may return `void
 1. the script that `main` names in `critter/meta.toml`, or else
 2. `critter/critter.loki`.
 
-[`loki-c`](loki_c.md) and [`loki-tp`](loki_tp.md) take a folder in the same way, and name the executable after it.
+`loki -bundle` and [`loki-tp`](loki_tp.md) take a folder in the same way, and name what they make after it. `loki critter.fenrir` runs [a bundle](fenrir.md).
 
 `meta.toml` is optional. It describes the program in [TOML](../sys/serial.md#lokitoml):
 
@@ -40,8 +40,9 @@ name = "3D scene"
 | Key | |
 |---|---|
 | `main` | the script, in this folder or one below it |
+| `id` | names the folder for the state of its [bundle](fenrir.md#making-one), such as `"rod.critter"` |
 
-Only `main` does something for now. Other keys, such as `name`, `version` and `author`, are free to use.
+Other keys, such as `name`, `version` and `author`, are free to use and do nothing for now.
 
 Next to the script a program can have the folders `assets` and `state`, which [`loki:app`](../sys/app.md) finds wherever `loki` was started. Other paths in a script, apart from imports, start at the folder that `loki` was started in.
 
@@ -82,6 +83,8 @@ For games and other scripts with SDL3:
 | `-tick:N` | call `tick` N times a second. Default: 60 |
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
 | `-bastion:strict`, `-bastion:root=DIR`, ... | limit what the script can do to the system: files only in one folder, chosen hosts, nothing else. See [the bastion](bastion.md) |
+| `-state:DIR` | the folder for [`app.state`](../sys/app.md), instead of `state` next to the script |
+| `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
 | `-check` | compile only, and report errors. Runs no script code |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |

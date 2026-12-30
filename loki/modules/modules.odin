@@ -1,5 +1,5 @@
 // loki/modules: everything a script can import, in one call. Used by the
-// runner (tools/loki) and by loki-c, so that both know the same modules.
+// runner (tools/loki) and by loki-tp, so that both know the same modules.
 //
 //     vm := loki.vm_create()
 //     defer loki.vm_destroy(vm)

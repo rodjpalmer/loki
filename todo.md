@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Programs as folders](#programs-as-folders): `assets` and `state`, and `.fenrir` bundles that run locked | L | |
+| **Next** | [Programs as folders](#programs-as-folders): asking for permissions, and assets in `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -55,7 +55,7 @@ For everything in the kit:
 
 ## Programs as folders
 
-A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `loki:app` has its assets and state (done, see [doc/API/sys/app.md](doc/API/sys/app.md)). A host can also give the assets as a zip file, which every loader reads (`vm_set_app_pack`). Next are two ways to give it away. The design:
+A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `loki:app` has its assets and state ([doc/API/sys/app.md](doc/API/sys/app.md)). `loki -bundle` makes a `.fenrir` of it, which runs locked ([doc/API/runtime/fenrir.md](doc/API/runtime/fenrir.md)). The design, of which the steps below are missing:
 
 | | Made with | Is | Locked in the bastion |
 |---|---|---|---|
@@ -63,7 +63,7 @@ A folder is a program: `loki critter` runs it, `meta.toml` describes it, and `lo
 | `critter.fenrir` | `loki -bundle critter` | a zip of the scripts, `assets` and `meta.toml`, for whoever has `loki`: the same file for every system | yes, always |
 | `critter.exe` | `loki-tp critter` | one native program that needs nothing else, as far as DLLs allow | no: trusted like any other program |
 
-The user trusts `loki`, which keeps the lock, and not the author of a bundle. `loki-c` goes: an executable with data after it is also what virus scanners take for malware.
+The user trusts `loki`, which keeps the lock, and not the author of a bundle.
 
 A bundle has source, not bytecode. The VM trusts its bytecode, so bytecode changed by hand could read and write memory that isn't its own, and the bastion can't stop that. It would need a verifier of every instruction. Source also still works when the bytecode of a newer `loki` changes.
 
@@ -91,14 +91,12 @@ system = false                    # true: the whole computer
 
 In steps:
 
-- [ ] `loki -bundle critter` writes `critter.fenrir`, with every script that is imported, and `loki critter.fenrir` runs it, locked. The code has to load from outside the folders that the program sees: now a script has to be in the bastion's root.
-- [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Without a terminal or a window to ask in, the answer is no.
-- [ ] Remove `loki-c`: the tool, `loki/bundle.odin`, `bench/tests/loki_c.sh`, its docs, and its place in the builds. "Bundle" in `bench/features.md` and `bench/latest.md` becomes `.fenrir`.
+- [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Until then the user allows it with `-bastion:` options. Without a terminal or a window to ask in, the answer is no.
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
 - [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `loki convert.fenrir photo.png` needs no permission.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
-- [ ] Move `std:saves` and the examples to assets and state.
+- [ ] Move `std:saves` and the examples to assets and state. In a bundle `std:saves` is denied now, as it uses `files.save_dir()`.
 - [ ] Open `.fenrir` files with a double click.
 
 Still open:

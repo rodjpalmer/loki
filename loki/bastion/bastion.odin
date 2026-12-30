@@ -30,6 +30,7 @@ Profile :: struct {
 	net, listen: [dynamic]Net_Rule,
 	env, exec:   [dynamic]string,   // names. In env * and ? are wildcards
 	clipboard, desktop, asm_code, set_env, exit, spawn: bool,
+	system:      bool,              // everything: no bastion at all
 	log:         bool,              // tell on stderr what is denied
 }
 
@@ -105,6 +106,7 @@ allow :: proc(p: ^Profile, name: string, on: bool) -> (err: string) {
 	case "exit":      p.exit = on
 	case "spawn":     p.spawn = on
 	case "log":       p.log = on
+	case "system":    p.system = on
 	case:             return fmt.tprintf("policy: there is no yes-or-no rule \"%s\"", name)
 	}
 	return ""
@@ -144,6 +146,11 @@ add :: proc(p: ^Profile, name, item: string) -> (err: string) {
 // Add the collections first (loki.vm_set_root). The scripts must be loaded after.
 apply :: proc(vm: ^loki.VM, p: ^Profile) -> (err: string) {
 	defer if err != "" do destroy_profile(p)
+	if p.system {
+		if p.root != "" do return "policy: \"system\" is the whole computer, so it can't be combined with a \"root\""
+		destroy_profile(p)
+		return "" // what is around this VM still counts
+	}
 	if p.root != "" {
 		if len(p.exec) > 0 || p.asm_code || p.set_env {
 			return "policy: \"exec\", \"asm\" and \"set_env\" could get out of the root, so they can't be combined with one"

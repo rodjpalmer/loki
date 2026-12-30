@@ -6,7 +6,7 @@ See [examples/foliage/foliage.loki](../../examples/foliage/foliage.loki) for an 
 
 ## 1. One-Line Trees in `sdl:g3d`
 
-`std:3d/foliage` has no SDL dependency of its own — it runs identically in the VM, JIT, `loki-c`, `loki-tp`, and background `spawn()` worker threads. Each generated `Plant` outputs `wood` and `leaves` `MeshData` already packed in `g3d.mesh()`'s 12-float vertex layout (`x y z nx ny nz u v r g b a`):
+`std:3d/foliage` has no SDL dependency of its own — it runs identically in the VM, JIT, bundles, `loki-tp`, and background `spawn()` worker threads. Each generated `Plant` outputs `wood` and `leaves` `MeshData` already packed in `g3d.mesh()`'s 12-float vertex layout (`x y z nx ny nz u v r g b a`):
 
 ```c
 import "std:3d/foliage";

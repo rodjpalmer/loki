@@ -3,7 +3,7 @@
 Written by `bench/features.py`; don't edit. It is also what the next run is compared with. How it works: [README.md](README.md#features).
 
 - **Interpreter**, **JIT**: `loki -no-jit` and `-jit`
-- **Bundle**: executables from `loki-c`
+- **Bundle**: `.fenrir` files from `loki -bundle`, run with `-bastion:allow=system`, as some features need more than a locked bundle may do
 - **loki-tp**: executables from `loki-tp`, by way of Odin
 
 `yes`: runs and gives the right result. `compiled`: also, and the JIT turns the probe itself into native code. `loads`: compiles, but can't be run here. `no`: see [Why not](#why-not).
@@ -15,7 +15,7 @@ How many work:
 | | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
 | Features (87) | 87 | 87 | 87 | 87 |
-| Programs (125) | 108 | 108 | 36 | 108 |
+| Programs (127) | 110 | 110 | 110 | 110 |
 
 ## Numbers
 
@@ -157,44 +157,44 @@ How many work:
 | `examples/cli/cli.loki` | yes | yes | yes | yes |
 | `examples/cli/tui_themes_demo.loki` | yes | yes | yes | yes |
 | `examples/csg/csg.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/daft/blocks.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/daft/blocks.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/daft/sfx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/daft/skies.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/daft/tunes.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/daft/sfx.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/daft/skies.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/daft/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/data/data_demo.loki` | yes | yes | yes | yes |
 | `examples/data/latency.loki` | yes | yes | yes | yes |
 | `examples/dungeon/dungeon.loki` | no | no | no | no |
-| `examples/dungeon/rules.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/dungeon/rules.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/effects/effects.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/files/files.loki` | yes | yes | yes | yes |
 | `examples/foliage/foliage.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/fonts/fonts.loki` | yes | yes | yes | yes |
 | `examples/generators/generators.loki` | yes | yes | yes | yes |
 | `examples/heist/heist.loki` | yes | yes | yes | yes |
-| `examples/heist/night.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/heist/night.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/hello/hello.loki` | yes | yes | yes | yes |
 | `examples/loderunner/loderunner.loki` | yes | yes | yes | yes |
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads |
 | `examples/nav/nav.loki` | yes | yes | yes | yes |
-| `examples/noise_fly/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/meadow.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/noise_fly/band.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/noise_fly/meadow.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/noise_fly/noise_fly.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/noise_fly/prefabs.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/skies.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/waters.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/noise_fly/prefabs.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/noise_fly/sets.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/noise_fly/skies.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/noise_fly/sound.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/noise_fly/waters.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/particles/particles.loki` | yes | yes | yes | yes |
 | `examples/pathfinding/pathfinding.loki` | yes | yes | yes | yes |
 | `examples/platformer/platformer.loki` | yes | yes | yes | yes |
-| `examples/platformer/play.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/platformer/tunes.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/platformer/play.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/platformer/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/plugins/plugins.loki` | yes | yes | yes | yes |
 | `examples/procgen/procgen.loki` | yes | yes | yes | yes |
 | `examples/roguelike/roguelike.loki` | yes | yes | yes | yes |
-| `examples/roguelike/rules.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/roguelike/tunes.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/roguelike/rules.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/roguelike/tunes.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | yes |
 | `examples/sdl/sdl.loki` | yes | yes | yes | yes |
@@ -202,9 +202,9 @@ How many work:
 | `examples/shiny/shiny.loki` | yes | yes | yes | yes |
 | `examples/shooter/shooter.loki` | no | no | no | no |
 | `examples/sky/sky.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/speed/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/speed/race.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/speed/sound.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/speed/band.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/speed/race.loki` (with `-test`) | yes | yes | yes | yes |
+| `examples/speed/sound.loki` (with `-test`) | yes | yes | yes | yes |
 | `examples/speed/speed.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/sprites/sprites.loki` | yes | yes | yes | yes |
 | `examples/synth/fm_strings.loki` | yes | yes | yes | yes |
@@ -217,67 +217,69 @@ How many work:
 | `examples/types/types.loki` | yes | yes | yes | yes |
 | `examples/ui/ui_3d_demo.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/ui/ui_demo.loki` | yes | yes | yes | yes |
+| `examples/ui/ui_rich_demo.loki` | yes | yes | yes | yes |
 
 ## Tests
 
 | Program | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
-| `bench/tests/actions.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/argparse.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/asm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/audio.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/audio_fx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/audio_living.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/audio_winds.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/callables.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/camera2d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/camera3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/coro.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/csg.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/csg_map.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/foliage.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/font.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/generators.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/geometry.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/grid3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/groundcover.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/io.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/iter.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/jit.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `bench/tests/actions.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/argparse.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/asm.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/audio.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/audio_fx.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/audio_living.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/audio_winds.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/callables.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/camera2d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/camera3d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/coro.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/csg.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/csg_map.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/foliage.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/font.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/generators.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/geometry.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/grid3d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/groundcover.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/io.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/iter.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/jit.loki` (with `-test`) | yes | yes | yes | yes |
 | `bench/tests/loki_tp/numbers.loki` | yes | yes | yes | yes |
 | `bench/tests/loki_tp/receivers.loki` | yes | yes | yes | yes |
-| `bench/tests/mixer.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/nav.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/particles2d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/physics2d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/player3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/popups.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/postgres.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/procgen.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/query_nan.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/regex.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/saves.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/scene.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/score.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/serial.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/sfx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/shooter3d.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/sky.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/slices.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/sprites.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/sql.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/stats.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/std.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/texture.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `bench/tests/mixer.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/nav.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/particles2d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/physics2d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/player3d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/popups.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/postgres.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/procgen.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/query_nan.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/regex.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/saves.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/scene.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/score.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/serial.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/sfx.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/shooter3d.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/sky.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/slices.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/sprites.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/sql.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/stats.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/std.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/texture.loki` (with `-test`) | yes | yes | yes | yes |
 | `bench/tests/tls/handshake.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads |
 | `bench/tests/tls/timeouts.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads |
-| `bench/tests/toml.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/tui.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/tween.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/vm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/water.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/weapons.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `bench/tests/weather.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `bench/tests/toml.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/tui.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/tween.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/ui.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/vm.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/water.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/weapons.loki` (with `-test`) | yes | yes | yes | yes |
+| `bench/tests/weather.loki` (with `-test`) | yes | yes | yes | yes |
 
 ## Why not
 

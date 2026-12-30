@@ -47,9 +47,10 @@
   - `loki -check script.loki` — type-check only (fast, no execution)
   - `loki -test script.loki` — run all `test "name" { ... }` blocks
   - `loki script.loki [-- args...]` — run script or SDL3 app
-  - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki-c`, `loki-tp`)
+  - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki-tp`)
   - `loki -bastion:root=DIR script.loki` — sandboxed execution
-  - `loki-c script.loki -o app.exe` / `loki-tp script.loki -o app.exe` — build standalone binary
+  - `loki -bundle critter` — make `critter.fenrir`, one file with scripts and `assets/`; `loki critter.fenrir` runs it locked: only `app.assets` and `app.state` work, other files and the network give `.Denied`
+  - `loki-tp script.loki -o app.exe` — build standalone binary
 
 ---
 

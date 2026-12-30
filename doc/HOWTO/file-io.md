@@ -1,6 +1,6 @@
 # HOWTO — File IO
 
-For the assets of a program and what it saves, use `loki:app`. For other whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`, and `loki:toml` for settings that people edit.
+For the assets of a program and what it saves, use `loki:app`. For other whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`, and `loki:toml` for settings that people edit. To give the program away, see [give your program away](give-it-away.md).
 
 The calls are in [API — `sdl:files`](../API/sdl/files.md), [API — `loki:fs`](../API/sys/fs.md), [API — `loki:io`](../API/sys/io.md) and [API — serialization](../API/sys/serial.md). Each example is a whole script. Run it with `loki name.loki`.
 

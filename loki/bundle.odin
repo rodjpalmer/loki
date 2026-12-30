@@ -1,25 +1,40 @@
-// Self-contained executable bundle format ("LOKIBIN1" trailer appended to
-// the runner by tools/loki-c).
+// A program as one file, critter.fenrir: a zip with
+//
+//     fenrir.toml          format = 1, main = "critter.loki", id = "rod.critter"
+//     meta.toml            the one of the program, if it has one
+//     scripts/             the script and what it imports
+//     collections/std/     the same for import collections
+//     assets/              read from here while it runs (pack.odin)
+//
+// It has the source and not bytecode: the VM trusts bytecode, so a changed one could
+// break out of the bastion. `loki` makes and runs these (tools/loki/bundle.odin).
 package loki
 
-import "core:encoding/endian"
-import "core:hash"
+import "core:archive/zip"
+import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
+import "core:unicode/utf8"
 
-BUNDLE_MAGIC :: "LOKIBIN1"
-BUNDLE_FOOTER_SIZE :: 24 // 8B magic + 8B offset + 4B size + 4B crc32
-BUNDLE_VERSION :: u32(1)
+BUNDLE_SUFFIX :: ".fenrir"
+BUNDLE_FORMAT :: 1
+BUNDLE_FILE   :: "fenrir.toml"
 
+@(private) BUNDLE_SCRIPT_MAX :: 32 << 20 // bytes of one script
+
+// A program in memory. loki-tp has one too in what it makes.
 Bundle :: struct {
 	entry:       string,
-	collections: map[string]string, // collection name -> virtual dir
-	files:       map[string]string, // virtual path -> source text
+	id:          string,            // names the folder for its state
+	collections: map[string]string, // collection name -> virtual dir, "@std"
+	files:       map[string]string, // path -> source text: "critter.loki", "@std/vec2.loki"
 }
 
 bundle_destroy :: proc(b: ^Bundle, allocator := context.allocator) {
 	delete(b.entry, allocator)
+	delete(b.id, allocator)
 	for k, v in b.collections {
 		delete(k, allocator)
 		delete(v, allocator)
@@ -33,223 +48,165 @@ bundle_destroy :: proc(b: ^Bundle, allocator := context.allocator) {
 	b^ = {}
 }
 
-// Encodes a Bundle into a binary payload (without the 24-byte footer).
-bundle_encode :: proc(b: ^Bundle, allocator := context.allocator) -> []u8 {
-	out := make([dynamic]u8, 0, 1024, allocator)
-	put_u32 := proc(buf: ^[dynamic]u8, v: u32) {
-		tmp: [4]u8
-		endian.put_u32(tmp[:], .Little, v)
-		append(buf, ..tmp[:])
+// Writes a bundle. meta: the text of its meta.toml, or "". assets: a folder, or "".
+bundle_write :: proc(path: string, b: ^Bundle, meta, assets: string) -> (asset_count: int, err: string) {
+	if !bundle_id_ok(b.id) do return 0, fmt.tprintf("the id \"%s\" can't be the name of a folder", b.id)
+	zw: zip.Writer
+	if e := zip.create(&zw, path, {deterministic = true}); e != nil do return 0, fmt.tprintf("can't write %s: %v", path, e)
+	defer zip.close(&zw) // leaves nothing behind without the commit
+
+	add :: proc(zw: ^zip.Writer, name: string, data: []u8) -> (err: string) {
+		if e := zip.write_entry(zw, name, data); e != nil do return fmt.tprintf("can't pack %s: %v", name, e)
+		return ""
 	}
-	put_str := proc(buf: ^[dynamic]u8, s: string) {
-		tmp: [4]u8
-		endian.put_u32(tmp[:], .Little, u32(len(s)))
-		append(buf, ..tmp[:])
-		append(buf, ..transmute([]u8)s)
+	quoted :: proc(s: string) -> string {
+		a, _ := strings.replace_all(s, "\\", "\\\\", context.temp_allocator)
+		out, _ := strings.replace_all(a, "\"", "\\\"", context.temp_allocator)
+		return out
 	}
-
-	put_u32(&out, BUNDLE_VERSION)
-	put_str(&out, b.entry)
-
-	put_u32(&out, u32(len(b.collections)))
-	for k, v in b.collections {
-		put_str(&out, k)
-		put_str(&out, v)
+	about := fmt.tprintf("format = %d\nmain = \"%s\"\nid = \"%s\"\n", BUNDLE_FORMAT, quoted(b.entry), quoted(b.id))
+	if err = add(&zw, BUNDLE_FILE, transmute([]u8)about); err != "" do return
+	if meta != "" {
+		if err = add(&zw, META_FILE, transmute([]u8)meta); err != "" do return
 	}
-
-	put_u32(&out, u32(len(b.files)))
-	for k, v in b.files {
-		put_str(&out, k)
-		put_str(&out, v)
+	names, _ := slice.map_keys(b.files, context.temp_allocator)
+	slice.sort(names)
+	for name in names {
+		if err = bundle_name_ok(name); err != "" do return
+		in_zip := strings.concatenate({"collections/", name[1:]} if name[0] == '@' else {"scripts/", name}, context.temp_allocator)
+		if err = add(&zw, in_zip, transmute([]u8)b.files[name]); err != "" do return
 	}
-	return out[:]
-}
-
-// Decodes a Bundle from a payload slice.
-bundle_decode :: proc(data: []u8, allocator := context.allocator) -> (b: Bundle, ok: bool) {
-	pos := 0
-	read_u32 := proc(data: []u8, pos: ^int) -> (u32, bool) {
-		if pos^ + 4 > len(data) do return 0, false
-		v, _ := endian.get_u32(data[pos^ : pos^ + 4], .Little)
-		pos^ += 4
-		return v, true
+	if assets != "" && os.is_directory(assets) {
+		if asset_count, err = bundle_assets(&zw, assets, "assets"); err != "" do return
 	}
-	read_str := proc(data: []u8, pos: ^int, alloc: mem.Allocator) -> (string, bool) {
-		if pos^ + 4 > len(data) do return "", false
-		n, _ := endian.get_u32(data[pos^ : pos^ + 4], .Little)
-		pos^ += 4
-		if pos^ + int(n) > len(data) do return "", false
-		s := strings.clone(string(data[pos^ : pos^ + int(n)]), alloc)
-		pos^ += int(n)
-		return s, true
-	}
-
-	ver, vok := read_u32(data, &pos)
-	if !vok || ver != BUNDLE_VERSION do return {}, false
-
-	b.collections = make(map[string]string, 4, allocator)
-	b.files = make(map[string]string, 8, allocator)
-
-	entry, eok := read_str(data, &pos, allocator)
-	if !eok { bundle_destroy(&b, allocator); return {}, false }
-	b.entry = entry
-
-	nc, ncok := read_u32(data, &pos)
-	if !ncok { bundle_destroy(&b, allocator); return {}, false }
-	for _ in 0 ..< nc {
-		k, kok := read_str(data, &pos, allocator)
-		v, vok2 := read_str(data, &pos, allocator)
-		if !kok || !vok2 {
-			delete(k, allocator); delete(v, allocator)
-			bundle_destroy(&b, allocator)
-			return {}, false
-		}
-		b.collections[k] = v
-	}
-
-	nf, nfok := read_u32(data, &pos)
-	if !nfok { bundle_destroy(&b, allocator); return {}, false }
-	for _ in 0 ..< nf {
-		k, kok := read_str(data, &pos, allocator)
-		v, vok2 := read_str(data, &pos, allocator)
-		if !kok || !vok2 {
-			delete(k, allocator); delete(v, allocator)
-			bundle_destroy(&b, allocator)
-			return {}, false
-		}
-		b.files[k] = v
-	}
-
-	if pos != len(data) {
-		bundle_destroy(&b, allocator)
-		return {}, false
-	}
-	return b, true
-}
-
-// Writes stub_bytes + encoded bundle payload + 24-byte LOKIBIN1 footer to out_path.
-bundle_write_executable :: proc(stub_bytes: []u8, b: ^Bundle, out_path: string) -> bool {
-	return payload_write_executable(stub_bytes, bundle_encode(b, context.temp_allocator), BUNDLE_MAGIC, out_path)
-}
-
-// The runner followed by a payload and its footer. `magic` (8 bytes) says what it is.
-payload_write_executable :: proc(stub_bytes, payload: []u8, magic: string, out_path: string) -> bool {
-	// If stub itself already has a trailer, strip it first so re-bundling is clean.
-	base := stub_bytes
-	if len(base) >= BUNDLE_FOOTER_SIZE {
-		tail := base[len(base) - BUNDLE_FOOTER_SIZE:]
-		if string(tail[0:8]) == BUNDLE_MAGIC {
-			off, _ := endian.get_u64(tail[8:16], .Little)
-			if off < u64(len(base)) do base = base[:int(off)]
-		}
-	}
-
-	footer: [BUNDLE_FOOTER_SIZE]u8
-	copy(footer[0:8], magic)
-	endian.put_u64(footer[8:16], .Little, u64(len(base)))
-	endian.put_u32(footer[16:20], .Little, u32(len(payload)))
-	endian.put_u32(footer[20:24], .Little, hash.crc32(payload))
-
-	// core:os and not libc.fopen: that doesn't take UTF-8 paths on Windows.
-	f, err := os.open(out_path, {.Write, .Create, .Trunc})
-	if err != nil do return false
-	ok := true
-	for part in ([][]u8{base, payload, footer[:]}) {
-		n, werr := os.write(f, part)
-		if werr != nil || n != len(part) {
-			ok = false
-			break
-		}
-	}
-	return os.close(f) == nil && ok
-}
-
-// Inspects an executable file for an appended LOKIBIN1 bundle.
-bundle_read_file :: proc(exe_path: string, allocator := context.allocator) -> (b: Bundle, found: bool) {
-	payload := payload_read_file(exe_path, BUNDLE_MAGIC, context.temp_allocator) or_return
-	return bundle_decode(payload, allocator)
-}
-
-// The payload at the end of an executable file, if it has one of that kind.
-payload_read_file :: proc(exe_path, magic: string, allocator := context.allocator) -> (payload: []u8, found: bool) {
-	f := open_to_read(exe_path) or_return
-	defer os.close(f)
-
-	file_size, serr := os.file_size(f)
-	if serr != nil || file_size < BUNDLE_FOOTER_SIZE do return nil, false
-
-	read_all_at :: proc(f: ^os.File, buf: []u8, offset: i64) -> bool {
-		done := 0
-		for done < len(buf) {
-			n, err := os.read_at(f, buf[done:], offset + i64(done))
-			if n <= 0 do return false
-			done += n
-			if err != nil && done < len(buf) do return false
-		}
-		return true
-	}
-	footer: [BUNDLE_FOOTER_SIZE]u8
-	if !read_all_at(f, footer[:], file_size - BUNDLE_FOOTER_SIZE) do return nil, false
-
-	if string(footer[0:8]) != magic do return nil, false
-	off, _ := endian.get_u64(footer[8:16], .Little)
-	sz, _  := endian.get_u32(footer[16:20], .Little)
-	crc, _ := endian.get_u32(footer[20:24], .Little)
-
-	if i64(off) < 0 || i64(off) + i64(sz) + BUNDLE_FOOTER_SIZE != file_size do return nil, false
-
-	payload = make([]u8, int(sz), allocator)
-	if !read_all_at(f, payload, i64(off)) || hash.crc32(payload) != crc {
-		delete(payload, allocator)
-		return nil, false
-	}
-	return payload, true
-}
-
-// Checks the currently running executable for an embedded LOKIBIN1 bundle. `readable`
-// is false when the file can't be opened, so nobody knows whether there is one.
-bundle_read_self :: proc(allocator := context.allocator) -> (b: Bundle, found, readable: bool) {
-	path := self_executable_path(context.temp_allocator)
-	if path == "" do return {}, false, false
-	f := open_to_read(path) or_return
-	os.close(f)
-	b, found = bundle_read_file(path, allocator)
-	return b, found, true
+	if e := zip.commit(&zw); e != nil do return 0, fmt.tprintf("can't write %s: %v", path, e)
+	return
 }
 
 @(private="file")
-open_to_read :: proc(path: string) -> (f: ^os.File, ok: bool) {
-	when ODIN_OS == .Windows {
-		return open_shared(path)
-	} else {
-		err: os.Error
-		f, err = os.open(path)
-		return f, err == nil
+bundle_assets :: proc(zw: ^zip.Writer, dir, name: string) -> (count: int, err: string) {
+	entries, rerr := os.read_all_directory_by_path(dir, context.temp_allocator)
+	if rerr != nil do return 0, fmt.tprintf("can't read %s", dir)
+	slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name < y.name })
+	for e in entries {
+		switch e.name { // of the system, not of the program
+		case ".DS_Store", "Thumbs.db", "desktop.ini": continue
+		}
+		from := strings.concatenate({dir, "/", e.name}, context.temp_allocator)
+		to := strings.concatenate({name, "/", e.name}, context.temp_allocator)
+		if err = bundle_name_ok(to); err != "" do return
+		#partial switch e.type {
+		case .Directory:
+			n: int
+			if n, err = bundle_assets(zw, from, to); err != "" do return
+			count += n
+		case .Regular:
+			if e.size > i64(PACK_FILE_MAX) do return 0, fmt.tprintf("%s is too big: an asset can have 2 GB", from)
+			data, ferr := os.read_entire_file(from, context.allocator)
+			if ferr != nil do return 0, fmt.tprintf("can't read %s", from)
+			defer delete(data)
+			if werr := zip.write_entry(zw, to, data); werr != nil do return 0, fmt.tprintf("can't pack %s: %v", from, werr)
+			count += 1
+		case:
+			return 0, fmt.tprintf("%s is a link: put the file itself there", from)
+		}
 	}
+	return
 }
 
-// Installs a Bundle into `vm` (registers its collections and in-memory read_file)
-// and loads its entry script.
-@(private)
+// A name that every system can have, and that stays where it is.
+@(private="file")
+bundle_name_ok :: proc(name: string) -> (err: string) {
+	shown, ok := jail_clean("/", name)
+	if ok && shown[1:] == name && utf8.valid_string(name) do return ""
+	return fmt.tprintf("\"%s\" can't go in a bundle: not every system can have a file with that name", name)
+}
+
+@(private="file")
+bundle_id_ok :: proc(id: string) -> bool {
+	return id != "" && len(id) <= 100 && id[0] != '.' && !strings.contains_any(id, "/\\*?\"<>|") && utf8.valid_string(id) && bundle_name_ok(id) == ""
+}
+
+// Reads a bundle. The pack has its assets, for vm_set_app_pack: close it after that.
+bundle_open :: proc(path: string, allocator := context.allocator) -> (b: Bundle, pack: ^Pack, err: string) {
+	if !os.is_file(path) do return {}, nil, fmt.tprintf("can't read %s", path)
+	perr: zip.Error
+	pack, perr = pack_open(path)
+	if perr != nil do return {}, nil, fmt.tprintf("%s is not a bundle, or it is damaged", path)
+	if err = bundle_read(&b, pack, path, allocator); err != "" {
+		pack_close(pack)
+		bundle_destroy(&b, allocator)
+		return {}, nil, err
+	}
+	return b, pack, ""
+}
+
+@(private="file")
+bundle_read :: proc(b: ^Bundle, pack: ^Pack, path: string, allocator: mem.Allocator) -> (err: string) {
+	b.files = make(map[string]string, 16, allocator)
+	b.collections = make(map[string]string, 4, allocator)
+	about: string
+	data := make([dynamic]u8, context.allocator)
+	defer delete(data)
+	it := zip.iterator_create(&pack.r)
+	defer zip.iterator_destroy(&it)
+	for fi in zip.iterate(&it) {
+		if fi.type != .Regular do continue
+		name := ""
+		switch {
+		case fi.path == BUNDLE_FILE:
+		case strings.has_prefix(fi.path, "scripts/"):
+			name = fi.path[len("scripts/"):]
+			if strings.has_prefix(name, "@") do name = "" // it would be one of a collection
+		case strings.has_prefix(fi.path, "collections/"):
+			name = strings.concatenate({"@", fi.path[len("collections/"):]}, context.temp_allocator)
+		case: continue
+		}
+		if fi.path != BUNDLE_FILE && (name == "" || bundle_name_ok(name) != "") do continue
+		if fi.size > BUNDLE_SCRIPT_MAX do return fmt.tprintf("%s: %s is too big", path, fi.path)
+		if e := zip.extract_current(&it, &data); e != nil do return fmt.tprintf("%s is damaged: can't read %s", path, fi.path)
+		if len(data) > BUNDLE_SCRIPT_MAX do return fmt.tprintf("%s: %s is too big", path, fi.path)
+		if name == "" {
+			about = strings.clone(string(data[:]), context.temp_allocator)
+			continue
+		}
+		if name in b.files do continue
+		b.files[strings.clone(name, allocator)] = strings.clone(string(data[:]), allocator)
+		if cut := strings.index_byte(name, '/'); name[0] == '@' && cut > 1 && !(name[1:cut] in b.collections) {
+			b.collections[strings.clone(name[1:cut], allocator)] = strings.clone(name[:cut], allocator)
+		}
+	}
+	if _, e := zip.iterator_error(&it); e != nil do return fmt.tprintf("%s is damaged", path)
+	if about == "" do return fmt.tprintf("%s is not a bundle: it has no %s", path, BUNDLE_FILE)
+
+	root, terr := toml_table(about)
+	if terr != "" do return fmt.tprintf("%s: %s: %s", path, BUNDLE_FILE, terr)
+	format := find_key(&root, "format")
+	if format == nil || format.type != .Int do return fmt.tprintf("%s is not a bundle: no format in %s", path, BUNDLE_FILE)
+	if format.i != BUNDLE_FORMAT do return fmt.tprintf("%s needs a newer loki", path)
+	main, id := find_key(&root, "main"), find_key(&root, "id")
+	if main == nil || main.type != .Str || !(main.s in b.files) do return fmt.tprintf("%s has no main script", path)
+	if id == nil || id.type != .Str || !bundle_id_ok(id.s) do return fmt.tprintf("%s: a wrong id in %s", path, BUNDLE_FILE)
+	b.entry = strings.clone(main.s, allocator)
+	b.id = strings.clone(id.s, allocator)
+	return ""
+}
+
+@(private="file")
 active_bundle: ^Bundle
 
+// Loads the program of a bundle. Its scripts only come from there, never from the disk.
 vm_load_bundle :: proc(vm: ^VM, b: ^Bundle, run_init := true) -> bool {
-	for k, v in b.collections {
-		vm_add_collection(vm, k, v)
-	}
+	for k, v in b.collections do vm_add_collection(vm, k, v)
 	active_bundle = b
 	prev_reader := vm.read_file
 	vm.read_file = proc(path: string, allocator: mem.Allocator) -> (string, bool) {
 		if active_bundle == nil do return "", false
 		norm := path_norm(path)
 		defer delete(norm)
-		if src, ok := active_bundle.files[norm]; ok {
-			return strings.clone(src, allocator), true
-		}
-		if src, ok := active_bundle.files[path]; ok {
-			return strings.clone(src, allocator), true
-		}
-		return "", false
+		src, ok := active_bundle.files[norm]
+		if !ok do src, ok = active_bundle.files[path]
+		return strings.clone(src, allocator) if ok else "", ok
 	}
 	defer {
 		vm.read_file = prev_reader
@@ -261,22 +218,4 @@ vm_load_bundle :: proc(vm: ^VM, b: ^Bundle, run_init := true) -> bool {
 		return false
 	}
 	return vm_load(vm, entry_src, b.entry, run_init = run_init)
-}
-
-// Cross-platform lookup of the current executable's path on disk.
-self_executable_path :: proc(allocator := context.allocator) -> string {
-	when ODIN_OS == .Windows {
-		return self_exe_windows(allocator)
-	} else {
-		if len(os.args) > 0 {
-			// On Linux, /proc/self/exe works even if invoked via PATH.
-			when ODIN_OS == .Linux {
-				if p, err := os.read_link("/proc/self/exe", allocator); err == nil && len(p) > 0 {
-					return p
-				}
-			}
-			return strings.clone(os.args[0], allocator)
-		}
-		return ""
-	}
 }

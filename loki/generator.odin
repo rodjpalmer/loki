@@ -15,7 +15,7 @@ import "core:fmt"
 //                   returns true; the next call moves them back and jumps behind it
 //   frame.close()   ends it early: runs the `defer`s that are waiting
 //
-// All of it is ordinary bytecode, so the VM, loki-c and loki-tp know nothing
+// All of it is ordinary bytecode, so the VM and loki-tp know nothing
 // about generators. A `yield` is a statement, so no unfinished expression is on
 // the stack then, and the variables are all there is to keep.
 //

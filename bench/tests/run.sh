@@ -1,22 +1,20 @@
 #!/bin/sh
-# Runs every test here:  bench/tests/run.sh [runner [loki-c [loki-tp]]]
-# (default: bin/loki, bin/loki-c and bin/loki-tp, or the .exe of each)
+# Runs every test here:  bench/tests/run.sh [runner [loki-tp]]
+# (default: bin/loki and bin/loki-tp, or the .exe of each)
 # Each runs twice: with the JIT and without.
 # The TLS tests need openssl, and are skipped without it.
 cd "$(dirname "$0")/../.." || exit 1
 cli=${1:-bin/loki}
 failed=0
 # Slow, as they start many new programs, so they run alongside the rest
-lokic_log=$(mktemp)
-sh bench/tests/loki_c.sh "$cli" "${2:-bin/loki-c}" >"$lokic_log" 2>&1 & lokic=$!
+fenrir_log=$(mktemp)
+sh bench/tests/fenrir.sh "$cli" >"$fenrir_log" 2>&1 & fenrir=$!
 lokitp_log=$(mktemp)
-sh bench/tests/loki_tp.sh "$cli" "${3:-bin/loki-tp}" >"$lokitp_log" 2>&1 & lokitp=$!
+sh bench/tests/loki_tp.sh "$cli" "${2:-bin/loki-tp}" >"$lokitp_log" 2>&1 & lokitp=$!
 runner_log=$(mktemp)
 sh bench/tests/runner.sh "$cli" >"$runner_log" 2>&1 & runner=$!
 bastion_log=$(mktemp)
 sh bench/tests/bastion.sh "$cli" >"$bastion_log" 2>&1 & bastion=$!
-packed_log=$(mktemp)
-sh bench/tests/packed.sh "$cli" >"$packed_log" 2>&1 & packed=$!
 for f in bench/tests/*.loki; do
     for jit in -jit -no-jit; do
         echo "== $f $jit"
@@ -47,12 +45,10 @@ wait $runner || failed=1
 cat "$runner_log"
 wait $bastion || failed=1
 cat "$bastion_log"
-wait $packed || failed=1
-cat "$packed_log"
-wait $lokic || failed=1
-cat "$lokic_log"
+wait $fenrir || failed=1
+cat "$fenrir_log"
 wait $lokitp || failed=1
 cat "$lokitp_log"
-rm -f "$runner_log" "$bastion_log" "$packed_log" "$lokic_log" "$lokitp_log"
+rm -f "$runner_log" "$bastion_log" "$fenrir_log" "$lokitp_log"
 [ $failed = 0 ] && echo "all passed" || echo "FAILED"
 exit $failed

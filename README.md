@@ -15,7 +15,7 @@ A small, statically typed scripting language for games, data visualisation and e
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
 - **SDL3 library**: windows, input, 2D drawing, textures and sound for scripts, with hot reload on save (`loki/sdl3`)
 - **Batteries included**: files and zip archives, TCP and TLS, HTTP, WebSockets, JSON, SQLite, Postgres, statistics, dates, regular expressions, a synthesizer, a widget toolkit, and more (see [More modules](#more-modules))
-- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki-c` for standalone executables with the scripts inside ([`loki-c`](doc/API/runtime/loki_c.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/runtime/loki_tp.md))
+- **Runners and compilers**: `loki` for games, tools, servers, tests and a REPL (SDL3 is only loaded by scripts that use it), `loki -bundle` for one file with a program and its assets, which runs locked ([bundles](doc/API/runtime/fenrir.md)), and `loki-tp` to transpile Loki into standalone Odin compiled with LLVM ([`loki-tp`](doc/API/runtime/loki_tp.md))
 - **Bytecode + numeric JIT**: source compiles to a compact stack-machine bytecode with static types resolved up front, and on x86-64 numeric functions are JIT-compiled to native machine code automatically (see [JIT](doc/JIT.md))
 
 ```c
@@ -84,7 +84,7 @@ loki/               the package (import it from your game)
                   argparse.odin, one built-in module each
   match.odin      glob matcher behind like / ilike
   jit.odin        x86-64 numeric JIT compiler for pure-compute VM functions (see doc/JIT.md)
-  bundle.odin     LOKIBIN1 standalone executable bundle reader/writer (with bundle_windows.odin)
+  bundle.odin     reads and writes .fenrir bundles: the scripts and assets of a program in a zip file
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
 std/              the std collection: strings, slices, path, set, queue, signal, iter, coro, vec2, vec3, spline, shiny, score, timer
@@ -129,8 +129,7 @@ examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamep
 examples/sky/     day and night, seasons and weather over an island, with a key for each
 bench/            tests (tests/), speed of every implementation compared (latest.md), and which features work in which (features.md)
 bin/              what the build makes: the programs, and on Windows the SDL3 DLLs
-tools/loki/       the runner: runs any script, with SDL3 and hot reload for games
-tools/loki-c/     standalone executables: the runner with the scripts inside
+tools/loki/       the runner: runs any script, with SDL3 and hot reload for games, and makes and runs bundles
 tools/loki-tp/    Loki-to-Odin transpiler + LLVM native compiler (see doc/API/runtime/loki_tp.md)
 tools/shaders/    compile GLSL to SPIR-V for sdl:gpu
 tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
@@ -139,12 +138,12 @@ tools/vscode-loki/  VS Code extension: highlighting, editing support, snippets
 Scripts use the `.loki` extension. Build the runners once, from the repository root (the SDL3, SDL3_image and SDL3_ttf libraries are needed, see below):
 
 ```sh
-build.bat                 # Windows: builds loki, loki-c and loki-tp in bin, and copies the SDL3 DLLs there from your Odin install
+build.bat                 # Windows: builds loki and loki-tp in bin, and copies the SDL3 DLLs there from your Odin install
 bin\loki examples\loderunner
 bin\loki examples\3d
 bin\loki examples\synth
 
-./build.sh                # Linux / macOS: builds bin/loki, bin/loki-c and bin/loki-tp
+./build.sh                # Linux / macOS: builds bin/loki and bin/loki-tp
 bin/loki examples/loderunner
 ```
 
@@ -160,7 +159,7 @@ On Windows, scripts that use SDL3 need `SDL3.dll`, `SDL3_image.dll` and `SDL3_tt
 loki examples/sdl
 ```
 
-`loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki-c` and `loki-tp` take a folder too.
+`loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki -bundle` and `loki-tp` take a folder too.
 
 The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Any of these may return an error (`void! main()`, `bool! frame(float dt)`): from `main` it is printed and the exit code is 1, and in a game it is handled like a runtime error.
 
@@ -171,6 +170,8 @@ Options go before the script, and anything after it reaches the script through `
 | `-fps:N` | at most N frames a second (default: vsync) |
 | `-tick:N` | call the script's `tick()` N times a second (default 60) |
 | `-collection:name=dir` | add an import collection |
+| `-bundle` | make a `.fenrir` file of the script or folder; `-o:FILE` names it |
+| `-state:DIR` | the folder for `app.state` of `loki:app` |
 | `-check` | compile only, report errors and the files used |
 | `-test` | run the script's `test "..." { ... }` blocks; the exit code is 1 if any fail |
 | `-i` or `-repl` | start the interactive prompt, after running the script if there is one |
@@ -183,7 +184,7 @@ The runner finds `std` in `./std`, next to the executable, or one folder above i
 
 **Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
-**`loki-c`** makes a standalone executable: `loki` with the script and all imported `.loki` files appended, which needs no other files at runtime (programs with a window need the SDL3 libraries). It has the whole language and runs as fast as `loki`, and needs no Odin to build. For machine code, use `loki-tp`. See [`doc/API/runtime/loki_c.md`](doc/API/runtime/loki_c.md).
+**`loki -bundle critter`** makes `critter.fenrir`: a program with everything it imports and its `assets`, in one file that anybody with `loki` can run on any system. It runs locked: it can read its assets and save its own state, and nothing else of the computer, unless the user allows more. See [bundles](doc/API/runtime/fenrir.md) and [how to give a program away](doc/HOWTO/give-it-away.md).
 
 **`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/runtime/loki_tp.md`](doc/API/runtime/loki_tp.md).
 

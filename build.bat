@@ -1,5 +1,5 @@
 @echo off
-rem Builds the runners and compilers into bin\ and copies the SDL3 DLLs they need
+rem Builds the runner and the transpiler into bin\ and copies the SDL3 DLLs they need
 rem there from your Odin install. Run from anywhere:  build.bat [extra odin flags]
 rem   e.g.  build.bat -debug      (not -o: flags: -o:speed is already set)
 setlocal
@@ -32,9 +32,6 @@ if not exist bin mkdir bin
 odin build tools\loki -o:speed -out:bin\loki.exe %LAZY_SDL% %*
 if errorlevel 1 exit /b 1
 
-odin build tools\loki-c -o:speed -out:bin\loki-c.exe %LAZY_SDL% %*
-if errorlevel 1 exit /b 1
-
 odin build tools\loki-tp -o:speed -out:bin\loki-tp.exe %LAZY_SDL% %*
 if errorlevel 1 exit /b 1
 
@@ -48,5 +45,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo built loki.exe, loki-c.exe, and loki-tp.exe in bin  ^(SDL3 DLLs from %SDL%^)
+echo built loki.exe and loki-tp.exe in bin  ^(SDL3 DLLs from %SDL%^)
 echo try:  bin\loki examples\loderunner\loderunner.loki

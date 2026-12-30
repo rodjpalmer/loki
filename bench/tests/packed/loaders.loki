@@ -1,5 +1,5 @@
-// Loads one file of every kind from assets. packed.sh runs it with these in the folder and
-// packed in a zip file, which must give the same.
+// Loads one file of every kind from assets. fenrir.sh runs it as a folder and as a
+// bundle, which must give the same.
 import "loki:app";
 import "loki:data";
 import "loki:fs";

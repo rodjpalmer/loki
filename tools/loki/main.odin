@@ -30,6 +30,8 @@
 //     -collection:name=dir   add an import collection: import "name:module";
 //     -bastion:...           limit what the script can do to the system: see USAGE
 //                            and doc/API/bastion.md
+//     -bundle                make a .fenrir file of the script or folder (bundle.odin)
+//     -state:DIR             the folder for app.state
 //     -check                 compile only: report errors and exit
 //     -test                  run all `test "..." { ... }` blocks and exit
 //     -i, -repl              start the prompt, after the script if there is one
@@ -62,6 +64,9 @@ import SDL "vendor:sdl3"
 
 USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   (a folder)             run its meta.toml's main, or the script named after it
+  (a .fenrir file)       run that bundle, locked in the bastion: it has its assets and
+                         its state, and what -bastion: options allow
+  -bundle [-o:FILE]      make critter.fenrir of the script or folder critter
   (no script)            start the interactive prompt
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
@@ -75,9 +80,11 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -bastion:allow-listen=HOSTS  listen on these: localhost:8080
   -bastion:allow-env=NAMES read these environment variables: LANG,GAME_*
   -bastion:allow-exec=PROGRAMS run these programs (not with a root)
-  -bastion:allow=THINGS    clipboard, desktop, asm, set_env (the last two not with a root)
+  -bastion:allow=THINGS    clipboard, desktop, asm, set_env (the last two not with a root),
+                           or system: everything, as for a script of your own
   -bastion:policy=FILE     the same as a JSON file
   -bastion:log             tell what was denied
+  -state:DIR             where loki:app keeps the program's state
   -check                 compile only
   -test                  run all test "..." { ... } blocks
   -i, -repl              start the prompt, after running the script if there is one
@@ -91,21 +98,12 @@ main :: proc() {
 }
 
 run :: proc() -> int {
-	bundle, has_bundle, readable := loki.bundle_read_self()
-	if has_bundle {
-		defer loki.bundle_destroy(&bundle)
-		return run_bundled(&bundle, os.args[1:])
-	}
-	if !readable {
-		// Perhaps a bundle that lost its script: don't pass for a prompt that went well.
-		fmt.eprintln("loki: this program can't read its own file (is a virus scanner blocking it?)")
-		if len(os.args) == 1 do return 1
-	}
-
 	script := ""
 	check_only := false
 	run_tests := false
 	run_repl := false
+	make_bundle := false
+	out_path, state_dir := "", ""
 	dis := ""
 	rules: ^loki_bastion.Profile
 	has_std := false
@@ -116,7 +114,7 @@ run :: proc() -> int {
 	defer delete(script_args)
 
 	for arg in os.args[1:] {
-		if script != "" {
+		if script != "" && !make_bundle {
 			if len(script_args) == 0 && arg == "--" do continue
 			append(&script_args, arg)
 			continue
@@ -161,6 +159,12 @@ run :: proc() -> int {
 			run_tests = true
 		case arg == "-repl" || arg == "-i":
 			run_repl = true
+		case arg == "-bundle":
+			make_bundle = true
+		case strings.has_prefix(arg, "-o:"):
+			out_path = arg[len("-o:"):]
+		case strings.has_prefix(arg, "-state:"):
+			state_dir = arg[len("-state:"):]
 		case strings.has_prefix(arg, "-dis:"):
 			dis = arg[len("-dis:"):]
 		case arg == "-h" || arg == "-help" || arg == "--help":
@@ -171,13 +175,41 @@ run :: proc() -> int {
 			fmt.eprint(USAGE)
 			return 2
 		case:
+			if script != "" {
+				fmt.eprintln("loki: -bundle takes one script or folder, and not also", arg)
+				return 2
+			}
 			script = arg
 		}
 	}
-	if script == "" && (check_only || run_tests || dis != "") {
+	if script == "" && (check_only || run_tests || make_bundle || dis != "") {
 		fmt.eprint(USAGE)
 		return 2
 	}
+
+	if !has_std {
+		if dir, ok := find_std(); ok do append(&collections, [2]string{"std", dir})
+	}
+	if make_bundle do return bundle_program(script, out_path, collections[:])
+
+	// The program of a bundle: it is locked in, as nobody knows who made it
+	bundle: loki.Bundle
+	pack: ^loki.Pack
+	bundled := is_bundle(script)
+	defer loki.bundle_destroy(&bundle)
+	if bundled {
+		if run_repl {
+			fmt.eprintln("loki: -repl doesn't work with a bundle")
+			return 2
+		}
+		err: string
+		if bundle, pack, err = loki.bundle_open(script); err != "" {
+			fmt.eprintln("loki:", err)
+			return 1
+		}
+		if rules == nil do rules = loki_bastion.make_profile()
+	}
+	defer loki.pack_close(pack)
 
 	vm := loki.vm_create()
 	defer loki.vm_destroy(vm)
@@ -185,12 +217,7 @@ run :: proc() -> int {
 	loki_modules.register(vm, script_args[:])
 	defer loki_modules.shutdown() // before vm_destroy, which waits for workers
 
-	if !has_std {
-		if dir, ok := find_std(); ok {
-			loki.vm_add_collection(vm, "std", dir)
-		}
-	}
-	for c in collections do loki.vm_add_collection(vm, c[0], c[1])
+	if !bundled do for c in collections do loki.vm_add_collection(vm, c[0], c[1])
 	if rules != nil {
 		if err := loki_bastion.apply(vm, rules); err != "" {
 			fmt.eprintln("loki:", err)
@@ -202,7 +229,10 @@ run :: proc() -> int {
 		return loki_repl.run(vm, "Loki")
 	}
 
-	if real, allowed := loki.vm_real_path(vm, script); allowed && os.is_directory(real) {
+	if bundled {
+		if state_dir == "" do state_dir = state_of(bundle.id)
+		loki.vm_set_app_pack(vm, pack, state_dir)
+	} else if real, allowed := loki.vm_real_path(vm, script); allowed && os.is_directory(real) {
 		entry, _, err := loki.folder_script(script, real)
 		if err != "" {
 			fmt.eprintln("loki:", err)
@@ -211,9 +241,19 @@ run :: proc() -> int {
 		script = strings.clone(entry)
 	}
 	// A script with rules only gets what those say
-	if rules == nil do loki.vm_set_app_dir(vm, folder_of(script))
+	if rules == nil {
+		folder := folder_of(script)
+		loki.vm_set_app_dir(vm, folder)
+		if state_dir != "" do loki.vm_set_app(vm, strings.concatenate({folder, "/assets"}, context.temp_allocator), state_dir)
+	}
 
-	if !load(vm, script, run_init = !check_only && dis == "") do return 1
+	run_init := !check_only && dis == ""
+	if bundled {
+		if !loki.vm_load_bundle(vm, &bundle, run_init) {
+			fmt.eprintln(loki.vm_error(vm))
+			return 1
+		}
+	} else if !load(vm, script, run_init) do return 1
 
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))
@@ -233,7 +273,7 @@ run :: proc() -> int {
 	}
 
 	when loki_modules.SDL_SUPPORTED {
-		if loki.vm_has_function(vm, "frame") do return run_game(vm, script)
+		if loki.vm_has_function(vm, "frame") do return run_game(vm, "" if bundled else script)
 	}
 	if loki.vm_has_function(vm, "main") {
 		code := run_main(vm)
@@ -249,25 +289,6 @@ run :: proc() -> int {
 		return loki_repl.run(vm, "Loki", script, string(src))
 	}
 	return 0
-}
-
-run_bundled :: proc(bundle: ^loki.Bundle, args: []string) -> int {
-	vm := loki.vm_create()
-	defer loki.vm_destroy(vm)
-	loki_modules.register(vm, args)
-	defer loki_modules.shutdown()
-
-	if dir, err := os.get_executable_directory(context.temp_allocator); err == nil do loki.vm_set_app_dir(vm, dir)
-	if !loki.vm_load_bundle(vm, bundle) {
-		fmt.eprintln(loki.vm_error(vm))
-		return 1
-	}
-	when loki_modules.SDL_SUPPORTED {
-		if loki.vm_has_function(vm, "frame") do return run_game(vm, "")
-	}
-	if loki.vm_has_function(vm, "main") do return run_main(vm)
-	fmt.eprintln("error: bundled script defines neither frame(float dt) nor main()")
-	return 1
 }
 
 folder_of :: proc(path: string) -> string {

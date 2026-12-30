@@ -77,7 +77,7 @@ new_table :: proc(d: ^Decoder, at: int, how: i64) -> Data_Node {
 	return Data_Node{type = .Map, at = at, i = how, items = make([dynamic]Data_Node, d.al)}
 }
 
-@(private="file")
+@(private)
 find_key :: proc(t: ^Data_Node, key: string) -> ^Data_Node {
 	for i := 0; i < len(t.items); i += 2 {
 		if t.items[i].s == key do return &t.items[i + 1]
@@ -618,7 +618,7 @@ toml_encode_native :: proc(vm: ^VM, v: Value) -> Value {
 
 META_FILE :: "meta.toml"
 
-// The script that a folder stands for, when loki, loki-c or loki-tp are given one: `main` in
+// The script that a folder stands for, when loki or loki-tp are given one: `main` in
 // its meta.toml, or else the script with the name of the folder. The path starts with `dir`
 // and `name` is the folder's own name. `real` is where the folder is on the disk, if `dir`
 // is a path inside a bastion's root. In the temp allocator.
@@ -639,9 +639,9 @@ folder_script :: proc(dir: string, real := "") -> (script, name, err: string) {
 	if os.exists(meta) {
 		data, rerr := os.read_entire_file(meta, context.temp_allocator)
 		if rerr != nil do return "", name, fmt.tprintf("can't read %s", join(dir, META_FILE))
-		main, merr := meta_main(string(data))
+		about, merr := meta_read(string(data))
 		if merr != "" do return "", name, fmt.tprintf("%s: %s", join(dir, META_FILE), merr)
-		if main != "" {
+		if main := about.main; main != "" {
 			if !os.is_file(join(disk, main)) do return "", name, fmt.tprintf("%s: main is '%s', but there is no such file", join(dir, META_FILE), main)
 			return join(dir, main), name, ""
 		}
@@ -651,19 +651,42 @@ folder_script :: proc(dir: string, real := "") -> (script, name, err: string) {
 	return "", name, fmt.tprintf("the folder '%s' has neither %s nor a %s with main = \"script.loki\"", dir, file, META_FILE)
 }
 
-@(private="file")
-meta_main :: proc(text: string) -> (main, err: string) {
-	if !utf8.valid_string(text) do return "", "not UTF-8 text"
+// The text of a meta.toml, as far as Loki reads it. Not set: "".
+Meta :: struct {
+	main: string, // a script in the folder
+	id:   string, // names the folder for the state of its bundle
+}
+
+meta_read :: proc(text: string) -> (meta: Meta, err: string) {
+	root, terr := toml_table(text)
+	if terr != "" do return {}, terr
+	if n := find_key(&root, "main"); n != nil {
+		if n.type != .Str || n.s == "" do return {}, "main should be the name of a script"
+		path, _ := strings.replace_all(n.s, "\\", "/", context.temp_allocator)
+		outside := path[0] == '/' || strings.index_byte(path, ':') >= 0
+		for part in strings.split(path, "/", context.temp_allocator) do outside ||= part == ".."
+		if outside do return {}, "main should be a script in this folder"
+		meta.main = path
+	}
+	if n := find_key(&root, "id"); n != nil {
+		if n.type != .Str || n.s == "" do return {}, "id should be a name like \"rod.critter\""
+		for c in transmute([]u8)n.s do switch c {
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '.', '-', '_':
+		case: return {}, "id should be a name like \"rod.critter\": letters, digits, '.', '-' and '_'"
+		}
+		meta.id = n.s
+	}
+	return meta, ""
+}
+
+// In the temp allocator.
+@(private)
+toml_table :: proc(text: string) -> (root: Data_Node, err: string) {
+	if !utf8.valid_string(text) do return {}, "not UTF-8 text"
 	d := Decoder{format = .Toml, al = context.temp_allocator, s = text}
 	if strings.has_prefix(text, "\uFEFF") do d.i = 3
-	root, ok := toml_node(&d)
-	if !ok do return "", fmt.tprintf("%s (line %d)", d.err, 1 + strings.count(text[:min(d.err_at, len(text))], "\n"))
-	n := find_key(&root, "main")
-	if n == nil do return "", ""
-	if n.type != .Str || n.s == "" do return "", "main should be the name of a script"
-	path, _ := strings.replace_all(n.s, "\\", "/", context.temp_allocator)
-	outside := path[0] == '/' || strings.index_byte(path, ':') >= 0
-	for part in strings.split(path, "/", context.temp_allocator) do outside ||= part == ".."
-	if outside do return "", "main should be a script in this folder"
-	return path, ""
+	ok: bool
+	root, ok = toml_node(&d)
+	if !ok do return {}, fmt.tprintf("%s (line %d)", d.err, 1 + strings.count(text[:min(d.err_at, len(text))], "\n"))
+	return root, ""
 }

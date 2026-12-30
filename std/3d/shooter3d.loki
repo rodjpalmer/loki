@@ -21,7 +21,7 @@
 // Every weapon — bullets, shotguns, railguns, laser beams, laser projectiles,
 // lightning guns, rockets, plasma guns, and sticky goo guns — is built purely from
 // settings on `shooter3d.Weapon`. Simulation has zero GPU calls and runs headlessly
-// in tests, loki-c, and loki-tp.
+// in tests and loki-tp.
 
 import "loki:audio";
 import "loki:csg";

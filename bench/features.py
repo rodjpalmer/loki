@@ -38,7 +38,7 @@ ONLY_LOAD = {
 SKIP = {
     "bench/tests/loki_tp/semantics.loki",  # ends in a runtime error on purpose; bench/tests/loki_tp.sh runs it
     "bench/tests/app/app.loki",            # needs a fresh copy of its folder for each run; bench/tests/runner.sh makes one
-    "bench/tests/packed/loaders.loki",     # bench/tests/packed.sh runs these
+    "bench/tests/packed/loaders.loki",     # bench/tests/fenrir.sh runs these
     "bench/tests/packed/db.loki",
 }
 
@@ -78,7 +78,7 @@ def reason(out):
     if not lines:
         return "no output"
     line = next((l for l in lines if "rror:" in l or "not supported" in l or "unsupported" in l), lines[0])
-    line = re.sub(r"^loki-(c|tp): ", "", line)
+    line = re.sub(r"^loki(-tp)?: ", "", line)
     line = re.sub(r".*unknown collection '\w+' in import \"([\w:]+)\".*", r"no module `\1`", line)
     line = re.sub(r"&Type\{.*", "(a type)", line)
     line = re.sub(r"(?:[A-Za-z]:|@app)?[^\s:'\"]*[/\\]([\w.-]+)", r"\1", line)
@@ -88,18 +88,23 @@ def reason(out):
 
 class Tools:
     def __init__(self):
-        self.cli, self.c, self.tp = (tool(n) for n in ("loki", "loki-c", "loki-tp"))
+        self.cli, self.tp = (tool(n) for n in ("loki", "loki-tp"))
 
     def build(self, column, script, work, tests=False):
-        """(executable, None) or (None, why not)"""
+        """(the command that runs it, None) or (None, why not)"""
         # .exe on every system: without a suffix it could be the name of a folder
-        exe = work / f"{column}.exe"
+        exe = work / ("bundle.fenrir" if column == "Bundle" else f"{column}.exe")
         cmd = {
-            "Bundle": [self.c, f"-stub:{self.cli}", "-o", exe, script],
+            "Bundle": [self.cli, "-bundle", f"-o:{exe}", script],
             "loki-tp": [self.tp, *(["-test"] if tests else []), "-o", exe, script],
         }[column]
         code, out = run(cmd, work, 180)  # loki-tp makes a temporary folder where it runs
-        return (exe, None) if code == 0 and exe.exists() else (None, reason(out))
+        if code != 0 or not exe.exists():
+            return None, reason(out)
+        if column == "Bundle":
+            # The features include files and programs, which a bundle may only use if the user allows it
+            return [self.cli, f"-state:{work / 'state'}", "-bastion:allow=system", *(["-test"] if tests else []), exe], None
+        return [exe], None
 
 
 # --- features ------------------------------------------------------------------
@@ -131,9 +136,9 @@ def feature(tools, script, tmp):
         if "jit: native code" in run([tools.cli, "-dis:probe", script], work)[1]:
             cells["JIT"] = "compiled"
     for column in ("Bundle", "loki-tp"):
-        exe, no = tools.build(column, script, work)
-        if exe:
-            judge(column, [exe])
+        cmd, no = tools.build(column, script, work)
+        if cmd:
+            judge(column, cmd)
         else:
             cells[column], why[column] = "no", no
     return group, title, cells, why
@@ -142,7 +147,9 @@ def feature(tools, script, tmp):
 # --- programs ------------------------------------------------------------------
 
 def same(name, a, b):
-    return a[0] == b[0] and (name in VARIES or a[1] == b[1])
+    # Error messages have the path of the script, which in a bundle starts at its own folder
+    folder = (ROOT / name).parent.as_posix() + "/"
+    return a[0] == b[0] and (name in VARIES or a[1].replace(folder, "") == b[1].replace(folder, ""))
 
 
 def program(tools, script, tmp):
@@ -179,21 +186,21 @@ def program(tools, script, tmp):
         why["JIT"] = "the output differs from the interpreter's"
 
     for column in ("Bundle", "loki-tp"):
-        exe, no = tools.build(column, script, work, tests_only)
-        if not exe:
+        cmd, no = tools.build(column, script, work, tests_only)
+        if not cmd:
             cells[column], why[column] = "no", no
         elif not ok:
             cells[column], why[column] = "no", "builds, but the interpreter can't run it to compare with"
-        elif only_load or tests_only and column == "Bundle":
+        elif only_load:
             cells[column] = "loads"
         else:
-            result = run([exe], work, seconds)
+            result = run(cmd, work, seconds)
             if same(name, base, result):
                 cells[column] = "yes"
             else:
                 cells[column], why[column] = "no", f"exit code {result[0]}, output differs from the interpreter's"
     group = "Examples" if name.startswith("examples/") else "Tests"
-    note = ONLY_LOAD.get(name) or ("with `-test`, which bundles don't have" if tests_only else "")
+    note = ONLY_LOAD.get(name) or ("with `-test`" if tests_only else "")
     return group, f"`{name}`" + (f" ({note})" if note else ""), cells, why
 
 
@@ -306,7 +313,7 @@ def main():
 Written by `bench/features.py`; don't edit. It is also what the next run is compared with. How it works: [README.md](README.md#features).
 
 - **Interpreter**, **JIT**: `loki -no-jit` and `-jit`
-- **Bundle**: executables from `loki-c`
+- **Bundle**: `.fenrir` files from `loki -bundle`, run with `-bastion:allow=system`, as some features need more than a locked bundle may do
 - **loki-tp**: executables from `loki-tp`, by way of Odin
 
 `yes`: runs and gives the right result. `compiled`: also, and the JIT turns the probe itself into native code. `loads`: compiles, but can't be run here. `no`: see [Why not](#why-not).

@@ -15,7 +15,7 @@ Options after the command go to its script, such as `bench speed fib mandel`. Th
 
 ## Benchmarks
 
-`speed` compares Loki's JIT, its interpreter, executables from [`loki-c`](../doc/API/runtime/loki_c.md) and [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
+`speed` compares Loki's JIT, its interpreter, [`.fenrir` bundles](../doc/API/runtime/fenrir.md), executables from [`loki-tp`](../doc/API/runtime/loki_tp.md), and Python on the same workloads. The last results are in [latest.md](latest.md).
 
 The scripts can also be run themselves:
 
@@ -25,7 +25,7 @@ uv run --python 3.15 --no-project bench/run.py fib mandel  # just these; writes 
 uv run --python 3.15 --no-project bench/fuzz.py            # 30 s of JIT against interpreter on random programs
 ```
 
-The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path`, `--loki-c path` and `--loki-tp path` measure another build, for example an older one; without a `loki-c` or `loki-tp`, its columns are left out (`loki-tp` also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter and Python are slow and run 3 and 2 times).
+The scripts need only Python's standard library. The Python that runs `run.py` is also the one measured, so keep the version the same when comparing results over time. `--cli path` and `--loki-tp path` measure another build, for example an older one; without a `loki-tp`, its columns are left out (it also needs Odin on the PATH); `--rounds N` changes how often each program runs (default 16, at least 4; the interpreter and Python are slow and run 3 and 2 times).
 
 ## Modes
 
@@ -33,13 +33,13 @@ The scripts need only Python's standard library. The Python that runs `run.py` i
 |---|---|
 | JIT | `loki -jit`, the default |
 | Interpreter | `loki -no-jit` |
-| Bundle | an executable from `loki-c`: the `loki` being measured with the script inside. It uses the JIT, so it should match the JIT column |
+| Bundle | a `.fenrir` from `loki -bundle`, run by the `loki` being measured and locked in the bastion. It uses the JIT, so it should match the JIT column |
 | loki-tp | an executable from `loki-tp`: the workload as Odin source, optimised by LLVM (`-o:speed`). The compiler sees the whole program with its arguments, so it may simplify work away that the others really do |
 | Python | the `.py` twin |
 
 ## Method
 
-- **What is timed:** the whole process, from outside. The time of `workloads/empty` in the same mode is subtracted, so startup and loading the runner don't count. The JIT's compiling does, but takes well under a millisecond. `loki-c` and `loki-tp` compile beforehand, untimed.
+- **What is timed:** the whole process, from outside. The time of `workloads/empty` in the same mode is subtracted, so startup and loading the runner don't count. The JIT's compiling does, but takes well under a millisecond. Bundles and the executables of `loki-tp` are made beforehand, untimed.
 - **Warm-up:** each program first runs once untimed, as Windows scans a new executable when it first starts.
 - **Best of N:** other programs can only make a run slower, so the fastest run is the closest to the truth.
 - **In turn:** each round runs every mode once (the slow ones only in some rounds), so a busy spell on the machine affects them all. Nothing runs in parallel.
@@ -72,7 +72,7 @@ When the JIT learns something new, teach the generator (`G.e` for expressions, `
 
 ## Features
 
-[features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `loki-c` bundles and `loki-tp`. It is also a regression test:
+[features.md](features.md) shows which language features, examples and tests work in which implementation: the interpreter, the JIT, `.fenrir` bundles and `loki-tp`. It is also a regression test:
 
 ```sh
 uv run --python 3.15 --no-project bench/features.py              # everything (some 5 minutes, mostly loki-tp builds); updates features.md
@@ -80,7 +80,7 @@ uv run --python 3.15 --no-project bench/features.py maps sort    # just these; w
 uv run --python 3.15 --no-project bench/features.py --accept     # something got worse, and is meant to
 ```
 
-Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki-c`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
+Each run is compared with `features.md`. If something works less well than it says, or a probe or program is gone, the differences are printed, the file stays as it was, and the exit code is 1. Improvements are written to it, so commit it along with the change that made them. It needs `loki`, `loki-tp` and, for `loki-tp`, Odin on the PATH.
 
 **Features** are the small programs in `features/`. To add one, put `name.loki` there:
 

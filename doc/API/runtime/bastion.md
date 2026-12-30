@@ -4,7 +4,7 @@ A gate between scripts and the system. Files, imports, the network, other progra
 
 How to use it: [HOWTO — limit what a script can do](../../HOWTO/sandbox.md). Example: [`examples/sandbox`](../../../examples/sandbox/sandbox.loki).
 
-There are three places to set a policy:
+[Bundles](fenrir.md) always run in the bastion. For anything else there are three places to set a policy:
 
 | Where | How |
 |---|---|
@@ -29,6 +29,7 @@ Policies only get narrower. Functions started with `spawn` have the policy of th
 | `"desktop": true` | `-bastion:allow=desktop` | file dialogs, and opening web pages |
 | `"asm": true` | `-bastion:allow=asm` | running machine code with [`loki:asm`](asm.md) |
 | `"set_env": true` | `-bastion:allow=set_env` | changing environment variables |
+| `"system": true` | `-bastion:allow=system` | everything, as if there were no bastion |
 | `"exit": true` | always | `sys.exit()`. Off by default for a VM made by a script, as it would end that too |
 | `"spawn": false` | | off: no `spawn` |
 | `"log": true` | `-bastion:log` | prints what is denied to stderr |
@@ -36,7 +37,7 @@ Policies only get narrower. Functions started with `spawn` have the policy of th
 - `-bastion:strict` allows only computing and printing. Any other `-bastion:` option starts from there too.
 - `-bastion:policy=FILE` reads the rules from a JSON file. `root` is relative to the file. Comments and `'single quotes'` are fine.
 - Lists on the command line are separated by commas, and add up. Paths may leave out the first `/`: Git Bash turns `/saves` into something else.
-- `exec`, `asm` and `set_env` could reach outside the root, so they can't be combined with one.
+- `exec`, `asm`, `set_env` and `system` could reach outside the root, so they can't be combined with one.
 - A mistake in a policy, such as a rule that doesn't exist, is an error: the script doesn't run.
 
 ## What a Script Notices
@@ -51,7 +52,7 @@ A function that can fail returns an error with the kind `.Denied`. One that can'
 - It counts for `loki:fs`, `sdl:files`, imports, databases (also `ATTACH` and `VACUUM INTO`), column tables, fonts, images, sounds, shaders, 3D models and the files these name, and what `loki:asm` writes.
 - Imports from a collection, such as `std:`, work even if its folder is outside.
 - `files.save_dir()` is a folder in the root.
-- `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are only there if the host of the VM gives them (see [Hosts](#hosts)); `loki` with rules doesn't. They follow no rules: `assets` can be read, `state` also written, and neither can be left.
+- `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are there for a [bundle](fenrir.md), and in a VM whose host gives them; for a script or folder that `loki` runs with rules they aren't. They follow no rules: `assets` can be read, `state` also written, and neither can be left.
 - A name in an SQL `ATTACH` starts at the root, also after `sys.chdir()`.
 
 Keep Loki itself out of a root that can be written: a script could replace the program or its libraries.

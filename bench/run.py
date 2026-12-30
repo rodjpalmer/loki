@@ -1,5 +1,5 @@
-"""Times every workload with the JIT, with the interpreter, as an executable from
-loki-c, compiled by loki-tp and in Python, checks that all give the same result,
+"""Times every workload with the JIT, with the interpreter, as a .fenrir
+bundle, compiled by loki-tp and in Python, checks that all give the same result,
 and writes latest.md. See README.md.
 
     uv run --python 3.15 --no-project bench/run.py [--rounds N] [--no-write] [name ...]
@@ -30,12 +30,12 @@ Every column runs the same `bench/workloads/<name>.loki`, except Python.
 | Column | What runs | How it is run |
 |---|---|---|
 | JIT ms | The normal runner. The script is compiled to bytecode when it starts, and functions that only compute with numbers go on to machine code. The VM interprets the rest | `loki -jit fib.loki` (`-jit` is the default) |
-| Bundle ms | One executable with `loki` and the script inside. The same VM and JIT, so about the same time as JIT | `loki-c -stub:loki.exe fib.loki -o fib.exe`, then `fib.exe` |
+| Bundle ms | The script in a `.fenrir` file, locked in the bastion. The same VM and JIT, so about the same time as JIT | `loki -bundle fib.loki`, then `loki fib.fenrir` |
 | loki-tp ms | The script translated to Odin source and compiled by Odin with LLVM's optimiser, with no VM | `loki-tp -o fib.exe fib.loki`, then `fib.exe` |
 | Interpreter ms | The normal runner with the JIT off: the VM interprets all of the bytecode | `loki -no-jit fib.loki` |
 | Python ms | The same work written in Python, as a yardstick | `python fib.py` |
 
-- **The time** is that of the whole process, in milliseconds, less that of an empty program run the same way (see Startup). Building the executables isn't counted. The JIT's compiling is, as it happens on every run.
+- **The time** is that of the whole process, in milliseconds, less that of an empty program run the same way (see Startup). Building the executables and bundles isn't counted. The JIT's compiling is, as it happens on every run.
 - **JIT vs ...** is that column's time divided by the JIT's: above 1x the JIT is faster, below 1x slower.
 - **Noise ms** is how far apart the fastest runs were. Smaller differences than that mean nothing.
 - **-** means that it can't run the workload, or that the time is too close to the noise for a ratio.
@@ -47,10 +47,6 @@ def default_tool(name):
         if (ROOT / p).exists():
             return ROOT / p
     return None
-
-
-def default_loki_c():
-    return default_tool("loki-c")
 
 
 class Transpiler:
@@ -73,23 +69,20 @@ class Transpiler:
         return exe, None
 
 
-class Compiler:
-    """Builds workloads with loki-c, outside the timed part, into a temporary folder."""
+class Bundler:
+    """Makes a .fenrir of workloads with loki -bundle, outside the timed part."""
 
-    def __init__(self, loki_c, cli, out):
-        self.loki_c, self.cli, self.out = loki_c, cli, out
-        self.bundle_empty = self.bundle("empty")
+    def __init__(self, cli, out):
+        self.cli, self.out = cli, out
+        self.empty = self.build("empty")
 
-    def loki(self, *args):
-        return subprocess.run([str(a) for a in (self.loki_c, *args)], capture_output=True, text=True, cwd=ROOT)
-
-    def bundle(self, name):
-        exe = self.out / f"{name}-bundle.exe"
-        r = self.loki(WORK / f"{name}.loki", f"-stub:{self.cli}", "-o", exe)
+    def build(self, name):
+        bundle = self.out / f"{name}.fenrir"
+        r = subprocess.run([str(self.cli), "-bundle", f"-o:{bundle}", str(WORK / f"{name}.loki")],
+                           capture_output=True, text=True, cwd=self.out)
         if r.returncode != 0:
-            sys.exit(f"bench: loki-c can't bundle {name}\n{r.stdout}{r.stderr}")
-        return exe
-
+            sys.exit(f"bench: loki can't bundle {name}\n{r.stdout}{r.stderr}")
+        return bundle
 
 
 def timed(cmd):
@@ -120,7 +113,7 @@ def commit():
     return git("rev-parse", "--short", "HEAD") + (" + uncommitted changes" if changed else "")
 
 
-def measure(cli, compiler, transpiler, name, rounds):
+def measure(cli, bundler, transpiler, name, rounds):
     """One run of each per round, in turn, so that a busy spell hits them all."""
     script, twin = WORK / f"{name}.loki", WORK / f"{name}.py"
     modes = {
@@ -128,8 +121,7 @@ def measure(cli, compiler, transpiler, name, rounds):
         "interp": ([cli, "-no-jit", script], [cli, "-no-jit", WORK / "empty.loki"]),
     }
     printed, why = {}, {}
-    if compiler:
-        modes["bundle"] = ([compiler.bundle(name)], [compiler.bundle_empty])
+    modes["bundle"] = ([cli, bundler.build(name)], [cli, bundler.empty])
     if transpiler:
         exe, no = transpiler.build(name)
         if exe:
@@ -166,16 +158,16 @@ def measure(cli, compiler, transpiler, name, rounds):
     return net, noise, {m: min(empty[m]) for m in modes}, why
 
 
-def run_all(cli, compiler, transpiler, names, rounds):
+def run_all(cli, bundler, transpiler, names, rounds):
     """Measures the workloads, printing as it goes, and returns the tables as markdown."""
     rows = ["| Workload | JIT ms | Bundle ms | loki-tp ms | Interpreter ms | Python ms | JIT vs interpreter | JIT vs loki-tp | JIT vs Python | Noise ms |",
             "|---|" + "--:|" * 9]
     print("\n".join(rows))
-    labels = {"jit": "`loki -jit`", "interp": "`loki -no-jit`", "bundle": "`loki-c` bundle",
+    labels = {"jit": "`loki -jit`", "interp": "`loki -no-jit`", "bundle": "`.fenrir` bundle",
               "tp": "`loki-tp`", "python": "Python"}
     shaky, notes, startup = [], [], {}
     for name in names:
-        net, noise, empty, why = measure(cli, compiler, transpiler, name, rounds)
+        net, noise, empty, why = measure(cli, bundler, transpiler, name, rounds)
         for m, t in empty.items():
             startup[m] = min(t, startup.get(m, t))
         for m, reason in why.items():
@@ -203,7 +195,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*", help="workloads to run (default: all; latest.md is only written for all)")
     ap.add_argument("--cli", type=Path, help="the loki to measure")
-    ap.add_argument("--loki-c", type=Path, help="the loki-c to measure")
     ap.add_argument("--loki-tp", type=Path, help="the loki-tp to measure")
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--no-write", action="store_true", help="only print")
@@ -213,16 +204,13 @@ def main():
     cli = (args.cli or default_cli()).resolve()
     names = args.names or sorted(p.stem for p in WORK.glob("*.loki") if p.stem != "empty")
 
-    loki_c = args.loki_c or default_loki_c()
-    if not loki_c:
-        print("no loki-c found: leaving out the bundle\n")
     loki_tp = args.loki_tp or default_tool("loki-tp")
     if not loki_tp:
         print("no loki-tp found: leaving it out\n")
     with tempfile.TemporaryDirectory(prefix="loki-bench-", ignore_cleanup_errors=True) as tmp:
-        compiler = Compiler(loki_c.resolve(), cli, Path(tmp)) if loki_c else None
+        bundler = Bundler(cli, Path(tmp))
         transpiler = Transpiler(loki_tp.resolve(), Path(tmp)) if loki_tp else None
-        report = run_all(cli, compiler, transpiler, names, args.rounds)
+        report = run_all(cli, bundler, transpiler, names, args.rounds)
     if args.names or args.no_write:
         return
     (HERE / "latest.md").write_text(f"""# Latest results

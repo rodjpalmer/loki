@@ -7,7 +7,7 @@
 //     g3d.Mesh trunk  = g3d.mesh(p.wood.vertices, p.wood.indices);
 //     g3d.Mesh canopy = g3d.mesh(p.leaves.vertices, p.leaves.indices);
 //
-// Pure Loki with zero SDL dependency: works identically in the VM, JIT, loki-c,
+// Pure Loki with zero SDL dependency: works identically in the VM, JIT,
 // loki-tp, headless tests, and background spawn() worker threads.
 //
 // Geometry uses right-handed Y-up coordinates and 12-float vertices
