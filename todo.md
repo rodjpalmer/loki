@@ -392,7 +392,20 @@ Anonymous value structs (`(int, bool)` / `tuple<A, B, ...>`) with destructuring.
 - **Why they are heavier than they look in Loki:**
   - Parser ambiguity with `(a, b) => expr` lambdas and `(expr)` grouping in `loki/parser.odin` and `loki/format.odin`.
   - Cross-cutting touch points across `compiler.odin`, `infer.odin`, `reflect.odin`, `serial.odin`, `loki:vm`'s `vm_copy_value`, and `tools/loki-tp/` (Odin has multi-return procedures rather than first-class tuple values, so `loki-tp` must still emit generated structs under the hood).
-- **Recommended design if tackled:**
+- **Recommended design if full tuples are tackled:**
   - **No new VM `Type_Kind` or opcodes** — lower `(A, B)` as compiler sugar to a canonical monomorphized value `struct` (`__tuple_2<A, B>` with `_0`, `_1`), inheriting inline POD layout automatically, paired with destructuring assignment (`(a, b) = ...`).
   - Meanwhile, `T!` already covers `(T, error)` and generic value structs (`struct Pair<A, B> { A a; B b; }`) cover most ad-hoc cases; `examples/lang/minigo/compile.loki` lowers Go multi-returns directly to generated `.lasm` value structs (`__tup_*`).
+- **Alternative 1 — Odin/Go-style multi-return (recommended over full tuples if return ergonomics is the main goal):**
+  - Syntax: `(int, string, bool) f(...)` with `return a, b, c;` and call-site `int a, string b, bool c = f();` (plus `_` discard).
+  - 100% compile-time type & arity checked (`loki -check` catches swaps and missing values).
+  - Zero heap allocation even when returning strings/slices: `Ret` takes a count `a = N` (default `1`) leaving `N` values directly on the VM stack for the caller to `store_local`, keeping numeric multi-returns JIT-friendly.
+  - Avoids `(a, b)` vs `(a, b) =>` lambda parser ambiguity and adds no new `Type_Kind` in `reflect.odin`, `serial.odin`, or `loki:vm`.
+  - Maps 1:1 to Odin's native multi-return procedures (`-> (i64, string, bool)`) in `tools/loki-tp/` with no synthesized structs.
+  - Trade-off: doesn't provide composite map keys (`map[(i32, i32)]Tile`) or `Iter<(A, B)>`, where a 1-line inline POD `struct` already works.
+- **Alternative 2 — Destructuring `Any[]` (`int a, string b = f()` over `Any[]`):**
+  - Saves cast boilerplate at the call site, but stays runtime-checked only (no compile-time arity/type safety).
+  - Still allocates an `Array_Obj` on the heap, keeps both caller and callee out of the JIT, isn't a value/map key, and loses enum/rune tags inside `Any`.
+- **Generic `Pair<A, B>` note:**
+  - `struct Pair<A, B>` works today as a static, inline-packable pair/HList (no `Any`; `Pair<i32, i32>` packs in 8 bytes), though fixed type depth prevents arbitrary-length `length`/`reverse` without variadic generics.
+  - Recursive/dynamic Lisp-style `cons`/`car`/`cdr` lists require a `class` (`class Cons<T>` for typed lists, or `class Pair<Any, Any>` for full dotted pairs/S-expressions).
 
