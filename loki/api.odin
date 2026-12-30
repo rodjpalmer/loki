@@ -184,13 +184,16 @@ vm_load :: proc(vm: ^VM, source: string, file := "script", keep_globals := true,
 }
 
 // Assemble and load a .lasm bytecode program. Unstable and for trusted code only:
-// the VM trusts its bytecode invariants.
-vm_load_asm :: proc(vm: ^VM, source: string, file := "script.lasm", keep_globals := true, run_init := true) -> bool {
+// the VM trusts its bytecode invariants (verify = true runs verify_program first).
+vm_load_asm :: proc(vm: ^VM, source: string, file := "script.lasm", keep_globals := true, run_init := true, verify := true) -> bool {
 	context.allocator = vm.allocator
 	enter_vm(vm)
 	vm.failed = false
 
 	prog, err := assemble_program(vm, source, file)
+	if err == "" && verify {
+		err = verify_program(prog)
+	}
 	if err != "" {
 		set_error(vm, err)
 		if prog != nil {

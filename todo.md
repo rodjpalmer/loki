@@ -192,7 +192,8 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Network
 
-- [ ] `https` fails with some servers that others can reach: `TLS handshake failed (Illegal_Parameter)`, for example `a.tile.opentopomap.org`. The fault is in Odin's `core:crypto/tls` (`tls_client.odin`, where it reads the encrypted extensions): it refuses `supported_groups`, which RFC 8446 (4.2.7) lets a server send there, and OpenSSL does when it likes another group better than the one we took. The mending is one `case .Supported_Groups:` that does nothing. Report it to Odin, or keep a copy of the package here. `nginx.org` fails too, with `Unexpected_Message`, not looked into.
+- [ ] TLS 1.2, for servers that have nothing newer, such as `api.inaturalist.org` and `nginx.org`: Odin's `core:crypto/tls` only speaks 1.3. Better to wait for Odin, or use the TLS of the system, than to write it here.
+- [ ] `loki/net/tls13` is a copy of `core:crypto/tls` with two small changes (see its README). Report them to Odin, and delete the copy when they are in.
 - [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
 
 ## VM and platforms
@@ -252,7 +253,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 - [ ] Format Document and format on save in VS Code, through `loki -format -`. See the [notes](#formatting-in-vs-code).
 - [ ] Language server, debugger with breakpoints, profiler.
-- [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
+- [x] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm) and [doc/API/runtime/lasm.md](doc/API/runtime/lasm.md).
 
 ## Data and queries
 
@@ -304,7 +305,6 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 ## To decide
 
 - [ ] `order` in queries: `nulls first` or `nulls last`.
-- [ ] `.lasm`: whether it can import `.loki` modules, and whether local types are required.
 
 ---
 

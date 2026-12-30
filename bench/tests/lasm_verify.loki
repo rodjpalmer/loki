@@ -1,0 +1,125 @@
+// Verifier negative tests and .loki -> disassemble_asm -> .lasm round-trip tests.
+import "loki:vm";
+
+string! expect_invalid(string src, string label) {
+    vm.VM m = try vm.create(vm.Options{ .name = label });
+    defer m.close();
+    bool failed = false;
+    string msg = "";
+    m.load_asm(src) catch (e) {
+        failed = e.has(.Invalid);
+        msg = e.message;
+    };
+    assert(failed, format("{}: expected verifier rejection, got none", label));
+    return msg;
+}
+
+test "verifier catches stack underflow and merge depth mismatch" {
+    string under = try expect_invalid("fn bad() -> int {\n    const_val 1\n    add_i\n    ret\n}\n", "underflow");
+    assert(under != "");
+
+    string merge = try expect_invalid(`
+fn bad(bool c) -> int {
+    load_local_val c
+    jmp_false @other
+    const_val 1
+@other:
+    const_val 2
+    ret
+}
+`, "merge_mismatch");
+    assert(merge != "");
+}
+
+test "verifier catches missing return and ret/ret_void mismatch" {
+    try expect_invalid("fn bad() -> int {\n    const_val 1\n}\n", "fallthrough");
+    try expect_invalid("fn bad() -> void {\n    const_val 1\n    ret\n}\n", "ret_in_void");
+    try expect_invalid("fn bad() -> int {\n    ret_void\n}\n", "ret_void_in_int");
+}
+
+test "verifier catches bad operands and glob_match bounds" {
+    try expect_invalid("fn bad() -> int {\n    const_val 1\n    dup 3\n    ret\n}\n", "bad_dup");
+    try expect_invalid("fn bad() -> bool {\n    const \"a\"\n    const \"b\"\n    cmp_s 9\n    ret\n}\n", "bad_cmp_s");
+    try expect_invalid("fn bad(string s) -> bool {\n    load_local s\n    glob_match \"a*\" $0 2\n    ret\n}\n", "bad_glob_slot");
+}
+
+test "verifier catches coarse value kind violations" {
+    try expect_invalid("struct S { int x }\nfn bad() -> int {\n    const_val 7\n    field S.x\n    ret\n}\n", "field_on_scalar");
+    try expect_invalid("fn bad() -> int {\n    const \"hi\"\n    const_val 1\n    add_i\n    ret\n}\n", "add_on_ref");
+    try expect_invalid("fn bad() -> int {\n    const \"oops\"\n    push_nil\n    const_val 4\n    to_err\n    ret\n}\n", "to_err_scalar");
+    try expect_invalid("fn bad() -> int {\n    const_val 4\n    from_err\n    pop\n    const_val 0\n    ret\n}\n", "from_err_scalar");
+}
+
+test "round-trip: loki -> disassemble_asm -> load_asm (verified) matches output" {
+    string src = `
+enum Kind { Low = 0, High = 1 }
+
+struct Vec2 {
+    float x;
+    float y;
+    float dot(Vec2 o) { return this.x * o.x + this.y * o.y; }
+}
+
+class Counter {
+    int n;
+    void add(int k) { this.n += k; }
+}
+
+int fib(int n) {
+    if (n <= 1) return n;
+    return fib(n - 1) + fib(n - 2);
+}
+
+int! safe_double(int x) {
+    if (x < 0) return error(.Invalid, "neg");
+    return x * 2;
+}
+
+void main() {
+    print("fib", fib(10));
+    Vec2 a = Vec2{3.0, 4.0};
+    Vec2 b = Vec2{1.0, 2.0};
+    print("dot", a.dot(b));
+
+    Counter c = Counter{10};
+    c.add(32);
+    print("cnt", c.n, Kind.High);
+
+    int[] xs = [1, 2, 3];
+    xs.push(4);
+    int total = 0;
+    for (int v : xs) total += v;
+    print("sum", total);
+
+    map[string]int m = {"a": 5, "b": 7};
+    print("map", m["a"] + m["b"]);
+
+    int ok_v = safe_double(21) catch 0;
+    string err_v = "";
+    safe_double(-1) catch (e) { err_v = e.message; };
+    print("res", ok_v, err_v);
+
+    int k = 10;
+    int(int) add = x => x + k;
+    print("lam", add(32));
+}
+`;
+
+    vm.VM m1 = try vm.create(vm.Options{ .name = "rt.loki", .capture = true });
+    defer m1.close();
+    try m1.load(src);
+    Any[] none;
+    try m1.call("main", none);
+    string expected = m1.output();
+
+    string lasm_text = m1.disassemble_asm();
+    assert(lasm_text != "", "disassemble_asm returned empty output");
+
+    vm.VM m2 = try vm.create(vm.Options{ .name = "rt.lasm", .capture = true });
+    defer m2.close();
+    try m2.load_asm(lasm_text);
+    try m2.call("main", none);
+    string actual = m2.output();
+
+    assert(actual == expected, format("round-trip mismatch:\n--- expected ---\n{}\n--- actual ---\n{}", expected, actual));
+}

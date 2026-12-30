@@ -1,14 +1,15 @@
 package loki_net
 
 import "base:runtime"
-import "core:crypto/tls"
+import tls "tls13"
+import "core:fmt"
 import "core:net"
 import "core:sync"
 import "core:sync/chan"
 import "core:thread"
 import "core:time"
 
-// core:crypto/tls only has calls that block for as long as it takes, on a
+// tls13 (a copy of core:crypto/tls, see its README) only has calls that block for as long as it takes, on a
 // blocking socket. Waiting on the socket first doesn't help: the bytes that
 // arrive may not hold any data, or the data may have arrived with an earlier
 // record. So each direction of a TLS connection has a thread that makes the
@@ -162,7 +163,7 @@ tls_destroy :: proc(c: ^Tls_Conn) {
 		if busy {
 			// It may be waiting for an answer that never comes. tls.close() would
 			// free the channel under it, so close that first. This is the one
-			// place that depends on how core:crypto/tls works inside.
+			// place that depends on how tls13 works inside.
 			if p.sending do chan.close(c.sock._state.tx_resp_chan)
 			else do chan.close(c.sock._state.rx_resp_chan)
 		}
@@ -234,4 +235,11 @@ tls_connect :: proc(sock: net.TCP_Socket, host: string, insecure: bool, d: Deadl
 		free(c)
 	}
 	return nil, w, h.err
+}
+
+// What went wrong, for people
+@(private)
+tls_reason :: proc(err: tls.Error) -> string {
+	if err == tls.Protocol_Error.Protocol_Version do return "TLS handshake failed: the server doesn't speak TLS 1.3, and Loki speaks nothing older"
+	return fmt.tprintf("TLS handshake failed (%v)", err)
 }
