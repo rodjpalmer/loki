@@ -247,3 +247,14 @@ test "every biome has its kit" {
         for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) assert(!same(four[i], four[k]), name);
     }
 }
+
+test "relief makes a normal map of heights" {
+    float[] h = [];
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 4; x++) h.push(x * 2.0);
+    texture.Image i = texture.relief(h, 4, 5, 2.0);
+    // 45 degrees, up to the right, so it looks to the left. At the edges too
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 4; x++) assert(i.color(x, y) == 0x2580da, format("{:x}", i.color(x, y)));
+    h = [0.0, 0.0, 1.0, 1.0];                       // down is towards the bottom of the picture
+    assert((texture.relief(h, 2, 2, 1.0).color(0, 0) >> 8 & 255) == 218);
+    assert(texture.relief(make(float[], 4), 2, 2, 1.0).color(1, 1) == 0x8080ff && texture.relief(h, 2, 2, 1.0).alpha(0, 0) == 255);
+}

@@ -10,6 +10,8 @@ import "terrain";
 
 world.World w;
 int   heading = 0;              // the sky that was asked for: 0 golden hour, 1 midday, 2 dusk, 3 night
+float level   = 6.0;            // of the land below: shadows are best around that
+float latitude = 200.0;         // of a real place; 200: that of the climate
 float to_go   = 0.0;            // hours until it is there: time flies
 
 void! init() {
@@ -17,7 +19,7 @@ void! init() {
     w.shadow_size = 230;
     w.shadow_ahead = 70;
     w.shadow_soft = 0.35;
-    w.ground = (x, z) => 6.0;
+    w.ground = (x, z) => level;
     w.above.murk = 0.42;        // at this speed one has to see something of what comes
     w.above.now.turning = 14;
     w.ready(false);             // lakes want the mirror's picture from the start
@@ -74,6 +76,7 @@ float hour_of(int sky) {
 void enter(sets.Set s, int sky) {
     weather.Weather now = w.above.now;
     now.climate = climate_of(s);
+    if (latitude < 100) now.climate.latitude = latitude;
     now.clock = weather.clock(12, s.weather == .Snow ? 100.0 : 20.0, 2, now.climate.latitude);
     now.clock.paused = true;
     now.clock.hour = hour_of(sky);

@@ -67,7 +67,7 @@ Spec[] specs(terrain.Theme theme, int seed) {
             s[terrain.OLD_MOIRE]  = Spec{ .recipe = shiny.moire(), .size = 512, .specular = 0.4, .shininess = 48, .reflect = 0.3 };
             s[terrain.OLD_BRICKS] = Spec{ .recipe = shiny.pixel_bricks(seed) |> shiny.tinted(0xD8B0FF, 0.6), .size = 256, .specular = 0.1, .bump = 1.4 };
             s[terrain.OLD_GRID]   = Spec{ .recipe = shiny.retro_grid(), .size = 256, .reflect = 0.35, .bright = true };
-        case .Natural:
+        case .Natural, .Real:
             s[terrain.GROUND]     = Spec{ .recipe = ground_detail(), .size = 512, .specular = 0.08, .shininess = 24, .bump = 1.5 };
             s[terrain.LIQUID]     = Spec{ .recipe = water_detail(), .size = 512, .specular = 0.75, .shininess = 96, .reflect = 0.64, .bump = 0.3, .a = 200 };
             s[terrain.NAT_GRASS]  = Spec{ .recipe = shiny.grass(seed), .size = 512, .specular = 0.04, .bump = 1.2, .a = 254 };
@@ -76,6 +76,12 @@ Spec[] specs(terrain.Theme theme, int seed) {
             s[terrain.NAT_BARK]   = Spec{ .recipe = shiny.bark(seed), .size = 128 };
             s[terrain.NAT_LEAVES] = Spec{ .recipe = shiny.foliage(seed), .size = 256, .specular = 0.05 };
             s[terrain.NAT_ROCK]   = Spec{ .recipe = shiny.stone(seed) |> shiny.mossy(0.4, seed), .size = 256, .specular = 0.1 };
+            if (theme == .Real) {
+                s[terrain.REAL_WALL] = Spec{ .recipe = house_front(), .size = 256, .specular = 0.1 };
+                s[terrain.REAL_ROOF] = Spec{ .recipe = house_roof(), .size = 256, .specular = 0.1 };
+                s[terrain.REAL_ANIMAL] = Spec{ .recipe = shiny.fur(seed, 0xF4F2EE), .size = 64, .specular = 0.05 };
+                s[terrain.REAL_ROAD] = Spec{ .recipe = shiny.concrete(seed), .size = 256, .specular = 0.1 };
+            }
         case .Industrial:
             s[terrain.GROUND]     = Spec{ .recipe = shiny.stone(seed) |> shiny.weathered(0.4, seed), .size = 512, .specular = 0.12, .shininess = 24, .bump = 1.5 };
             s[terrain.LIQUID]     = Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
@@ -100,6 +106,21 @@ Spec[] specs(terrain.Theme theme, int seed) {
             s[terrain.CYB_HOLOGRAM] = Spec{ .recipe = shiny.hologram(seed), .size = 256, .glow = 1.2, .bright = true, .a = 190 };
     }
     return s;
+}
+
+// One window with its wall: a storey of a house. White, as each house has a colour of its own
+texture.Recipe house_front() {
+    return texture.Recipe{ .seed = 12, .relief = 0.4, .layers = [
+        shiny.clouded(5, [0xE8E8E8, 0xFFFFFF]) with { height = 0.02 },
+        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.5, .soft = 0.02, .colors = [0x3A4450], .height = -0.03 },
+    ] };
+}
+
+texture.Recipe house_roof() {
+    return texture.Recipe{ .seed = 13, .relief = 0.6, .layers = [
+        shiny.clouded(6, [0xB8B8B8, 0xF0F0F0]) with { height = 0.02 },
+        texture.Layer{ .pattern = .Bricks, .across = 10, .down = 12, .width = 0.08, .soft = 0.2, .colors = [0xFFFFFF], .blend = .Multiply, .height = 0.05 },
+    ] };
 }
 
 // Nearly white, as the colours of the land are in its corners
@@ -268,6 +289,7 @@ sets.Set own(terrain.Theme theme) {
         case .Oldschool:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
         case .Industrial: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
         case .Cyberpunk:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
+        case .Real:       return sets.Set{ .main = "natural",    .theme = theme, .weather = .Clear, .liquid = .Water };
         case .Natural:    return sets.Set{ .main = "natural",    .theme = theme, .weather = .Pollen, .liquid = .Water };
     }
 }
@@ -534,7 +556,7 @@ g3d.Material mark_mat;
 
 void! scar(float x, float z, terrain.TerrainConfig cfg) {
     heal();
-    bool rock = cfg.theme == .Natural || cfg.theme == .Industrial;
+    bool rock = terrain.is_wild(cfg.theme) || cfg.theme == .Industrial;
     int seed = int(abs(x + z * 3.0));
     mark_picture = try textures.image(rock ? shiny.crater(seed) : shiny.scorch_mark(seed), 256, 256);
     try mipmap_texture(mark_picture);

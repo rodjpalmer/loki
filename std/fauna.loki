@@ -20,12 +20,12 @@ import "std:rig";
 // ---------------------------------------------------------------------------
 
 enum BodyPlan { Quadruped, Avian, Aquatic, Sprawling, Arthropod }
-enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico }
-enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn }
+enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico, Patched, Points }     // Points: dark face and legs
+enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn, Cattle, Hooked }
 enum EarStyle { None, Pointed, Rounded, Long, Floppy }
 enum Behavior { Graze, Wander, Flock, Swim, Perch, Flee }
 enum Habitat { Forest, Grassland, Water, Wetland, Mountain, Desert, Urban, Sky }
-enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin }
+enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin, Wool }
 
 struct Color {
     float r, g, b;
@@ -68,8 +68,103 @@ texture.Recipe surface_recipe(SurfaceKind kind, int seed = 0) {
         case SurfaceKind.FishScales:  return shiny.fish_scales(seed);
         case SurfaceKind.ReptileSkin: return shiny.reptile_skin(seed);
         case SurfaceKind.Chitin:      return shiny.chitin(seed);
+        case SurfaceKind.Wool:        return shiny.wool(seed);
     }
     return shiny.fur(seed);
+}
+
+// The markings of an animal that is `coated`, with its fur, scales or feathers, once around its body: the picture
+// is as sharp as you paint it, and the mesh isn't. For textures.maps(fauna.coat(a.spec), 512) and g3d.mapped, on
+// the parts that are `coated`; the colours of the mesh have the belly and the shade.
+texture.Recipe coat(Spec spec) {
+    texture.Recipe skin = surface_recipe(spec.surface, spec.seed);
+    float k = coat_scale(spec);
+    int plain = paint_over(spec.primary, spec.primary, k);
+    int mark = paint_over(spec.secondary, spec.primary, k);
+    int seed = spec.seed + 100;
+    texture.Layer[] all = [texture.Layer{ .colors = [plain], .dull = skin.layers[0].dull }];
+    switch (spec.pattern) {
+        case Pattern.Striped: all.push(texture.Layer{ .pattern = .Ridged, .across = 13, .down = 3, .octaves = 2, .warp = 0.5, .warp_across = 5, .seed = seed, .low = 0.60, .high = 0.70, .colors = [mark], .amount = 0.9 });
+        case Pattern.Spotted:
+            all.push(texture.Layer{ .pattern = .Dots, .across = 26, .width = 0.42, .soft = 0.12, .jitter = 0.9, .warp = 0.25, .seed = seed, .colors = [mark], .amount = 0.85 });
+        case Pattern.Banded:  all.push(texture.Layer{ .pattern = .Waves, .across = 11, .warp = 0.35, .warp_across = 6, .seed = seed, .low = 0.45, .high = 0.62, .colors = [mark], .amount = 0.85 });
+        case Pattern.Calico:
+            all.push(texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .seed = seed, .low = 0.56, .high = 0.585, .colors = [mark], .amount = 0.95 });
+            all.push(texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .seed = seed + 1, .low = 0.60, .high = 0.625, .colors = [paint_over(spec.belly, spec.primary, k)], .amount = 0.95 });
+        case Pattern.Patched: all.push(texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 3, .gain = 0.4, .seed = seed, .low = 0.50, .high = 0.52, .colors = [mark], .amount = 0.97 });
+        case Pattern.Solid, Pattern.Dorsal, Pattern.Points: break;
+    }
+    // the picture goes around the whole body, so its hairs have to be twice as many, and they lie towards the tail
+    bool hairy = spec.surface == SurfaceKind.Fur;
+    for (texture.Layer l : skin.layers[1:]) {
+        int down = l.down == 0 ? l.across : l.down;
+        all.push(l with { across = (hairy ? down : l.across) * 2, down = (hairy ? l.across * 2 : down) * 2, warp_across = l.warp_across * 2,
+                          warp = hairy ? l.warp * 0.5 : l.warp, amount = l.amount * (hairy ? 0.4 : 1.0) });
+    }
+    return texture.Recipe{ .seed = spec.seed, .relief = skin.relief * (hairy ? 0.18 : 0.6), .layers = all };
+}
+// A picture can only darken the mesh: it gets so much brighter where markings are lighter than the rest
+float coat_scale(Spec s) {
+    float k = 1.0;
+    for (Color c : s.pattern == Pattern.Calico ? [s.secondary, s.belly] : [s.secondary]) {
+        k = max(k, max(c.r / max(s.primary.r, 0.05), max(c.g / max(s.primary.g, 0.05), c.b / max(s.primary.b, 0.05))));
+    }
+    return s.pattern == Pattern.Solid || s.pattern == Pattern.Dorsal || s.pattern == Pattern.Points ? 1.0 : k;
+}
+int paint_over(Color c, Color under, float k) {
+    return cbyte(c.r / max(under.r, 0.05) / k) << 16 | cbyte(c.g / max(under.g, 0.05) / k) << 8 | cbyte(c.b / max(under.b, 0.05) / k);
+}
+
+// Lays the picture of coat() around a body: u from head to tail, v from the back down both sides, so that its two
+// sides are marked differently and the seam lies under the belly
+void wrap_coat(MeshData m, Spec spec) {
+    const int SLICES = 40;
+    float[] v = m.vertices;
+    float z0 = 1.0e9; float z1 = -1.0e9; float y0 = 1.0e9; float y1 = -1.0e9; float wide = 0.0;
+    for (int o = 0; o < v.len; o += 12) {
+        z0 = min(z0, v[o + 2]); z1 = max(z1, v[o + 2]); y0 = min(y0, v[o + 1]); y1 = max(y1, v[o + 1]); wide = max(wide, abs(v[o]));
+    }
+    float long = max(z1 - z0, 0.001);
+    float[] back = [];                  // how high the back is, slice by slice
+    for (int s = 0; s <= SLICES; s++) back.push(y0);
+    for (int o = 0; o < v.len; o += 12) if (abs(v[o]) < wide * 0.35) {
+        int s = int((v[o + 2] - z0) / long * SLICES + 0.5);
+        back[s] = max(back[s], v[o + 1]);
+    }
+    float size = max(long, 2.0 * (y1 - y0 + wide));
+    float k = coat_scale(spec);
+    for (int o = 0; o < v.len; o += 12) {
+        float at = clamp((v[o + 2] - z0) / long * SLICES, 0.0, SLICES - 0.001);
+        int s = int(at);
+        float top = lerp(back[s], back[s + 1], at - s);
+        float round = abs(v[o]) + max(top - v[o + 1], 0.0);
+        v[o + 6] = (v[o + 2] - z0) / size;
+        v[o + 7] = 0.5 + (v[o] < 0.0 ? -round : round) / size;
+        if (k <= 1.0) continue;
+        // light markings need all of the body in one colour to be right: only its shade stays
+        float shade = clamp((v[o + 8] * 0.3 + v[o + 9] * 0.59 + v[o + 10] * 0.11) / max(spec.primary.r * 0.3 + spec.primary.g * 0.59 + spec.primary.b * 0.11, 0.08), 0.35, 1.15) * k;
+        v[o + 8] = max(spec.primary.r, 0.05) * shade; v[o + 9] = max(spec.primary.g, 0.05) * shade; v[o + 10] = max(spec.primary.b, 0.05) * shade;
+    }
+}
+
+// Markings: of the picture that a coated animal wears, or else in the colours of the corners
+void dress(MeshData m, Spec spec) {
+    if (spec.pattern == Pattern.Points) darken_points(m, spec);
+    if (spec.coated) wrap_coat(m, spec); else apply_pattern_overlay(m, spec);
+}
+// A dark face and dark legs, as sheep and chamois have them
+void darken_points(MeshData m, Spec spec) {
+    float[] v = m.vertices;
+    float front = 1.0e9;
+    for (int o = 0; o < v.len; o += 12) front = min(front, v[o + 2]);
+    for (int o = 0; o < v.len; o += 12) {
+        float face = clamp((front + spec.head_size * 0.95 - v[o + 2]) / (spec.head_size * 0.25), 0.0, 1.0);
+        float leg = clamp((spec.height * 0.42 - v[o + 1]) / (spec.height * 0.10), 0.0, 1.0);
+        float dark = max(face, leg) * 0.92;
+        v[o + 8] = lerp(v[o + 8], spec.secondary.r, dark);
+        v[o + 9] = lerp(v[o + 9], spec.secondary.g, dark);
+        v[o + 10] = lerp(v[o + 10], spec.secondary.b, dark);
+    }
 }
 
 class MeshData {
@@ -85,6 +180,7 @@ class Part {
     bool skinned;    // true: deform via Animal.deform_part(i) + draw at identity
     sdf.Skin skin;   // non-null when skinned == true
     bool use_surface; // true: apply SurfaceKind normal map; false: smooth glossy accent (eyes, antlers)
+    bool coated;     // wears the picture of coat(), which goes once around it
     MeshData mesh;
     float specular;
     float shininess;
@@ -96,6 +192,7 @@ class Spec {
     SurfaceKind surface;
     int seed;
     int lod; // 0 = high, 1 = medium, 2 = low
+    bool coated; // its markings are in the picture of coat(), not in the mesh
 
     // Proportions (metres)
     float length;
@@ -112,6 +209,7 @@ class Spec {
     // Anatomical traits
     EarStyle ears;
     HornStyle horns;
+    float horn_size;     // in heads (0: 0.8)
     bool hooked_beak;
     bool hooves;
     bool dorsal_fin;
@@ -160,7 +258,7 @@ MeshData from_sdf_mesh(sdf.MeshData sm) {
 // Applies optional procedural striped / spotted / banded / calico markings on top
 // of SDF-baked counter-shading and ambient occlusion (preserving AO luminance).
 void apply_pattern_overlay(MeshData m, Spec spec) {
-    if (spec.pattern == Pattern.Solid || spec.pattern == Pattern.Dorsal) return;
+    if (spec.pattern == Pattern.Solid || spec.pattern == Pattern.Dorsal || spec.pattern == Pattern.Points) return;
     int n = m.vertex_count;
     for (int i = 0; i < n; i += 1) {
         int o = i * 12;
@@ -196,9 +294,10 @@ void apply_pattern_overlay(MeshData m, Spec spec) {
                     mix_w = 0.75;
                     target = spec.belly;
                 }
-            case Pattern.Solid:
-                mix_w = 0.0;
-            case Pattern.Dorsal:
+            case Pattern.Patched:
+                float p = math.noise3(x * 2.6, y * 2.6, z * 2.6, spec.seed + 3);
+                mix_w = clamp((p - 0.02) * 12.0, 0.0, 1.0) * 0.95;
+            case Pattern.Solid, Pattern.Dorsal, Pattern.Points:
                 mix_w = 0.0;
         }
 
@@ -441,6 +540,38 @@ Part make_antlers_part(int bone, float hs, Spec spec) {
     return make_rigid_part("antlers", bone, mb, 0.22, 24.0, false);
 }
 
+// Horns and tusks, each a bent cone. By HornStyle and `horn_size`, in heads
+Part make_horns_part(int bone, float hs, Spec spec) {
+    MeshBuilder mb = mesh_builder();
+    int seg = radial_for_lod(spec.lod, 8, 6, 4);
+    int steps = radial_for_lod(spec.lod, 8, 5, 3);
+    float size = hs * (spec.horn_size > 0.0 ? spec.horn_size : 0.8);
+    for (int side = -1; side <= 1; side += 2) {
+        vec3.Vec3[] at = []; float[] thick = [];
+        for (int i = 0; i <= steps; i++) {
+            float t = float(i) / steps;
+            float x; float y; float z;
+            switch (spec.horns) {
+                case HornStyle.Curved:      // back and down, as of a goat or an ibex
+                    x = 0.14 * hs + size * 0.22 * t; y = hs * 0.30 + size * sin(t * 2.3) * 0.75; z = size * (1.0 - cos(t * 2.3)) * 0.62;
+                case HornStyle.Hooked:      // straight up, with a hook at the end: chamois
+                    x = 0.12 * hs + size * 0.12 * t; y = hs * 0.30 + size * min(t * 1.25, 1.0) - size * max(t - 0.8, 0.0) * 0.8; z = -hs * 0.06 + size * max(t - 0.6, 0.0) * 1.1;
+                case HornStyle.Tusks:
+                    x = 0.13 * hs + size * 0.35 * sin(t * 1.6); y = -hs * 0.10 + size * t * t * 0.7; z = -hs * (0.40 + spec.snout_len * 0.6) - size * 0.2 * t;
+                case HornStyle.RhinoHorn:
+                    x = 0.0; y = hs * 0.12 + size * t; z = -hs * (0.30 + spec.snout_len * 0.7) + size * t * t * 0.35;
+                default:                    // out to the side and up: cattle
+                    x = 0.24 * hs + size * sin(t * 1.4) * 0.75; y = hs * 0.26 + size * t * t * 0.75; z = -size * 0.15 * t;
+            }
+            at.push(vec3.of(x * side, y, z));
+            thick.push(max(size * (spec.horns == HornStyle.RhinoHorn ? 0.22 : 0.11) * (1.0 - t * 0.9), 0.001));
+        }
+        mb.add_loft(at, thick, thick, seg, spec.accent);
+        if (spec.horns == HornStyle.RhinoHorn) break;
+    }
+    return make_rigid_part("horns", bone, mb, 0.25, 24.0, false);
+}
+
 sdf.Field cap_between(vec3.Vec3 a, vec3.Vec3 b, float r1, float r2) {
     return sdf.capsule(a.x, a.y, a.z, b.x, b.y, b.z, r1, r2);
 }
@@ -606,7 +737,6 @@ Animal build_quadruped(Spec spec) {
     float W = spec.width;
     float hs = spec.head_size;
     float sl = spec.snout_len;
-    float lt = spec.leg_thickness;
     float blend = min(W, H) * 0.16;
 
     vec3.Vec3 p_hips = sk.world_pos(q.hips);
@@ -618,6 +748,15 @@ Animal build_quadruped(Spec spec) {
     vec3.Vec3 p_t1 = sk.world_pos(q.tail1);
     vec3.Vec3 p_t2 = sk.world_pos(q.tail2);
     vec3.Vec3 p_ttip = sk.world_tip(q.tail2);
+
+    // no thinner than the grid it is made on can show, or legs and tail have gaps
+    int res = sdf_res_for_lod(spec.lod, 58, 40, 30);
+    float pad = max(W, hs) * 0.75;
+    float min_z = p_head.z - hs * (0.34 + sl) - pad;
+    float max_z = max(p_t0.z + (p_ttip.z - p_t0.z) * spec.tail_len, p_hips.z) + pad;
+    float cell = (max_z - min_z) / res;
+    float lt = spec.leg_thickness;
+    float thin = cell * 0.72;
 
     // Torso: muscular chest -> tucked waist -> rounded haunches
     sdf.Field body = cap_between(p_hips, p_spine, W * 0.44, W * 0.36);
@@ -661,7 +800,7 @@ Animal build_quadruped(Spec spec) {
     body = sdf.smooth_union(body, head_f, blend * 0.6);
 
     // Tail smoothly attached to hips
-    float tr = spec.tail_radius;
+    float tr = max(spec.tail_radius, thin * 0.9);
     float tl = spec.tail_len;
     vec3.Vec3 t_mid1 = p_t0.add(p_t1.sub(p_t0).scale(tl));
     vec3.Vec3 t_mid2 = p_t0.add(p_t2.sub(p_t0).scale(tl));
@@ -690,11 +829,11 @@ Animal build_quadruped(Spec spec) {
         vec3.Vec3 l0 = sk.world_pos(lowers[i]);
         vec3.Vec3 l1 = sk.world_tip(lowers[i]);
         bool is_back = i >= 2;
-        float top_r = lt * (is_back ? 1.65 : 1.35);
+        float top_r = max(lt * (is_back ? 1.65 : 1.35), thin);
         // Subtle digitigrade hock bend for hind legs
         vec3.Vec3 knee = is_back ? u1.add(vec3.of(0, 0.02 * H, lt * 0.95)) : u1.add(vec3.of(0, 0, -lt * 0.2));
-        sdf.Field leg = cap_between(u0, knee, top_r, lt * 0.88);
-        leg = sdf.smooth_union(leg, cap_between(knee, l1, lt * 0.82, lt * 0.62), lt * 0.5);
+        sdf.Field leg = cap_between(u0, knee, top_r, max(lt * 0.88, thin));
+        leg = sdf.smooth_union(leg, cap_between(knee, l1, max(lt * 0.82, thin), max(lt * 0.62, thin)), lt * 0.5);
         vec3.Vec3 paw_c = l1.add(vec3.of(0, lt * 0.15, spec.hooves ? -lt * 0.2 : -lt * 0.55));
         sdf.Field paw = spec.hooves
             ? (sdf.ellipsoid(lt * 0.75, lt * 0.52, lt * 0.82) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z))
@@ -713,26 +852,24 @@ Animal build_quadruped(Spec spec) {
     sdf.Field nose = sdf.ellipsoid(hs * 0.12, hs * 0.09, hs * 0.09) |> sdf.translate(snout_end.x, snout_end.y + hs * 0.03, snout_end.z - hs * 0.02) |> sdf.paint(28, 24, 26);
     body = sdf.smooth_union(body, nose, hs * 0.025);
 
-    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
-    float pad = max(W, hs) * 0.75;
-    float min_z = snout_end.z - pad;
-    float max_z = max(t_end.z, p_hips.z) + pad;
     float min_y = -0.14;
     float max_y = p_head.y + hs * 0.95;
     float hw_x = max(W * 0.95, hs * 0.85) + pad * 0.25;
 
     sdf.MeshData sm = sdf.mesh(body, -hw_x, min_y, min_z, hw_x, max_y, max_z, res, 0.45, 2.2 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
+    dress(bm, spec);
     sdf.Skin skin = sdf.bind_skin(sm, caps.data, min(W, H) * 0.28);
 
     Part[] parts = [
-        Part{.name = "body", .bone = q.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+        Part{.name = "body", .bone = q.hips, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
     ];
     // Glossy rigid eyes & antlers attached cleanly to head bone
     parts.push(make_eyes_part(q.head, vec3.of(hs * 0.26, hs * 0.12, -hs * 0.36), hs * 0.072, spec));
     if (spec.horns == HornStyle.Antler) {
         parts.push(make_antlers_part(q.head, hs, spec));
+    } else if (spec.horns != HornStyle.None) {
+        parts.push(make_horns_part(q.head, hs, spec));
     }
     return Animal{.spec = spec, .sk = sk, .quad = q, .parts = parts};
 }
@@ -784,10 +921,11 @@ Animal build_avian(Spec spec) {
     float pad = bl * 0.35;
     sdf.MeshData sm = sdf.mesh(body, -bl * 0.45, -bl * 0.35, p_head.z - hs * 1.15, bl * 0.45, p_head.y + hs * 0.65, p_tail.z + bl * 0.35 + pad * 0.3, res, 0.42, 3.0 / max(bl, 0.3));
     MeshData bm = from_sdf_mesh(sm);
+    dress(bm, spec);
     sdf.Skin skin = sdf.bind_skin(sm, caps.data, bl * 0.18);
 
     Part[] parts = [
-        Part{.name = "body", .bone = av.body, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+        Part{.name = "body", .bone = av.body, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
     ];
     parts.push(make_eyes_part(av.head, vec3.of(hs * 0.25, hs * 0.10, -hs * 0.26), hs * 0.062, spec));
 
@@ -902,11 +1040,11 @@ Animal build_aquatic(Spec spec) {
     float pad = max(W, H) * 0.45;
     sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -H * 0.65 - pad * 0.3, p_snout.z - pad, W * 1.4 + pad * 0.3, H * 0.95 + pad * 0.3, tp.z + seg_len * 1.0 + pad * 0.3, res, 0.42, 2.6 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
+    dress(bm, spec);
     sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, seg_len) * 0.45);
 
     Part[] parts = [
-        Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
         make_eyes_part(s.head, vec3.of(W * 0.28, H * 0.10, -seg_len * 0.42), W * 0.095, spec)
     ];
     return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
@@ -944,10 +1082,10 @@ Animal build_sprawling(Spec spec) {
         vec3.Vec3 tend = sk.world_tip(s.segs[segs - 1]);
         sdf.MeshData sm = sdf.mesh(body, -W * 1.4, -W * 0.85, p_snout.z - W, W * 1.4, W * 0.85, tend.z + W, res, 0.42, 2.5 / max(L, 0.5));
         MeshData bm = from_sdf_mesh(sm);
-        apply_pattern_overlay(bm, spec);
+        dress(bm, spec);
         sdf.Skin skin = sdf.bind_skin(sm, caps.data, seg_len * 0.85);
         Part[] parts = [
-            Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+            Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
             make_eyes_part(s.head, vec3.of(W * 0.46, W * 0.16, -seg_len * 0.4), W * 0.14, spec)
         ];
         return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
@@ -1011,11 +1149,11 @@ Animal build_sprawling(Spec spec) {
     float pad = W * 0.85;
     sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -0.10, p_snout.z - pad * 0.5, W * 1.4 + pad * 0.3, H * 1.05, tail_end.z + pad * 0.4, res, 0.45, 2.2 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
+    dress(bm, spec);
     sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, H) * 0.32);
 
     Part[] parts = [
-        Part{.name = "body", .bone = cr.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        Part{.name = "body", .bone = cr.hips, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
         make_eyes_part(cr.head, vec3.of(W * 0.24, H * 0.18, -hs * 0.18), H * 0.085, spec)
     ];
     return Animal{.spec = spec, .sk = sk, .crawl = cr, .parts = parts};
@@ -1049,8 +1187,8 @@ Animal build_arthropod(Spec spec) {
     ab_f = sdf.paint_grad(ab_f, cbyte((spec.elytra ? spec.accent : spec.primary).r), cbyte((spec.elytra ? spec.accent : spec.primary).g), cbyte((spec.elytra ? spec.accent : spec.primary).b), cbyte(spec.secondary.r), cbyte(spec.secondary.g), cbyte(spec.secondary.b), -ab_ry, ab_ry);
     sdf.MeshData ab_sm = sdf.mesh(ab_f, -ab_rx * 1.15, -ab_ry * 1.15, bl * 0.26 - ab_rz * 1.15, ab_rx * 1.15, ab_ry * 1.25, bl * 0.26 + ab_rz * 1.15, sdf_res_for_lod(spec.lod, 28, 20, 12), 0.45, 3.0 / max(bl, 0.3));
     MeshData ab_m = from_sdf_mesh(ab_sm);
-    apply_pattern_overlay(ab_m, spec);
-    parts.push(Part{.name = "abdomen", .bone = bug.abdomen, .skinned = false, .use_surface = true, .mesh = ab_m, .specular = spec.specular, .shininess = spec.shininess});
+    dress(ab_m, spec);
+    parts.push(Part{.name = "abdomen", .bone = bug.abdomen, .skinned = false, .coated = spec.coated, .use_surface = true, .mesh = ab_m, .specular = spec.specular, .shininess = spec.shininess});
 
     // Head + optional mandibles
     sdf.Field hd_f = sdf.ellipsoid(W * 0.34, bl * 0.13, bl * 0.16) |> sdf.translate(0, 0, -bl * 0.05);
@@ -1107,7 +1245,7 @@ Animal build(Spec spec) {
         .neck_len = spec.neck_len, .head_size = spec.head_size, .snout_len = spec.snout_len,
         .tail_len = spec.tail_len, .tail_radius = spec.tail_radius, .leg_thickness = spec.leg_thickness,
         .wingspan = spec.wingspan * rng.next_range(0.95, 1.05),
-        .ears = spec.ears, .horns = spec.horns, .hooked_beak = spec.hooked_beak, .hooves = spec.hooves,
+        .ears = spec.ears, .horns = spec.horns, .horn_size = spec.horn_size, .coated = spec.coated, .hooked_beak = spec.hooked_beak, .hooves = spec.hooves,
         .dorsal_fin = spec.dorsal_fin, .scutes = spec.scutes, .mandibles = spec.mandibles, .elytra = spec.elytra,
         .leg_pairs = spec.leg_pairs, .spine_segments = spec.spine_segments,
         .primary = tint_color(spec.primary, rng.next_range(0.92, 1.08)),
@@ -1126,14 +1264,14 @@ Animal build(Spec spec) {
 }
 
 // ---------------------------------------------------------------------------
-// 17 Species Presets
+// Species presets
 // ---------------------------------------------------------------------------
 
 Spec wolf_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "wolf", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.85, .width = 0.42, .neck_len = 0.9, .head_size = 0.30, .snout_len = 0.72, .tail_len = 1.15, .tail_radius = 0.068, .leg_thickness = 0.056, .ears = EarStyle.Pointed, .primary = rgb(118, 118, 122), .secondary = rgb(62, 62, 68), .belly = rgb(206, 202, 194), .accent = rgb(75, 72, 70), .eye_color = rgb(215, 175, 62), .pattern = Pattern.Dorsal, .specular = 0.10, .shininess = 14.0};
 }
 Spec deer_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = rgb(168, 118, 72), .secondary = rgb(112, 74, 44), .belly = rgb(232, 222, 200), .accent = rgb(198, 178, 146), .eye_color = rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
+    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = rgb(168, 118, 72), .secondary = rgb(226, 204, 168), .belly = rgb(232, 222, 200), .accent = rgb(198, 178, 146), .eye_color = rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
 }
 Spec bear_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "bear", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.70, .height = 1.08, .width = 0.68, .neck_len = 0.72, .head_size = 0.38, .snout_len = 0.56, .tail_len = 0.28, .tail_radius = 0.055, .leg_thickness = 0.095, .ears = EarStyle.Rounded, .primary = rgb(98, 66, 44), .secondary = rgb(58, 38, 24), .belly = rgb(138, 98, 66), .accent = rgb(62, 42, 28), .eye_color = rgb(28, 22, 20), .pattern = Pattern.Dorsal, .specular = 0.07, .shininess = 10.0};
@@ -1180,6 +1318,30 @@ Spec ant_spec(int seed = 1, int lod = 0) {
 Spec spider_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "spider", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.68, .height = 0.62, .width = 0.36, .leg_thickness = 0.022, .mandibles = true, .leg_pairs = 4, .primary = rgb(52, 44, 48), .secondary = rgb(28, 24, 28), .belly = rgb(68, 56, 60), .accent = rgb(192, 58, 42), .eye_color = rgb(16, 12, 16), .pattern = Pattern.Spotted, .specular = 0.32, .shininess = 36.0};
 }
+Spec cow_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "cow", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 2.05, .height = 1.38, .width = 0.74, .neck_len = 0.9, .head_size = 0.42, .snout_len = 0.62, .tail_len = 1.0, .tail_radius = 0.035, .leg_thickness = 0.078, .ears = EarStyle.Long, .horns = HornStyle.Cattle, .horn_size = 0.7, .hooves = true, .primary = rgb(226, 220, 208), .secondary = rgb(112, 62, 36), .belly = rgb(232, 224, 212), .accent = rgb(214, 204, 180), .eye_color = rgb(28, 20, 18), .pattern = Pattern.Patched, .specular = 0.10, .shininess = 16.0};
+}
+Spec sheep_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "sheep", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Wool, .seed = seed, .lod = lod, .length = 1.15, .height = 0.74, .width = 0.56, .neck_len = 0.7, .head_size = 0.26, .snout_len = 0.55, .tail_len = 0.35, .tail_radius = 0.05, .leg_thickness = 0.042, .ears = EarStyle.Long, .hooves = true, .primary = rgb(226, 218, 200), .secondary = rgb(48, 42, 40), .belly = rgb(212, 202, 184), .accent = rgb(120, 104, 84), .eye_color = rgb(40, 32, 20), .pattern = Pattern.Points, .specular = 0.04, .shininess = 8.0};
+}
+Spec goat_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "goat", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.18, .height = 0.80, .width = 0.40, .neck_len = 0.9, .head_size = 0.26, .snout_len = 0.62, .tail_len = 0.3, .tail_radius = 0.035, .leg_thickness = 0.042, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 1.0, .hooves = true, .primary = rgb(206, 192, 170), .secondary = rgb(84, 58, 40), .belly = rgb(226, 216, 198), .accent = rgb(118, 104, 84), .eye_color = rgb(196, 160, 60), .pattern = Pattern.Patched, .specular = 0.08, .shininess = 12.0};
+}
+Spec chamois_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "chamois", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.15, .height = 0.80, .width = 0.40, .neck_len = 1.0, .head_size = 0.24, .snout_len = 0.62, .tail_len = 0.25, .tail_radius = 0.03, .leg_thickness = 0.040, .ears = EarStyle.Long, .horns = HornStyle.Hooked, .horn_size = 0.9, .hooves = true, .primary = rgb(152, 112, 74), .secondary = rgb(48, 34, 26), .belly = rgb(208, 188, 156), .accent = rgb(36, 30, 28), .eye_color = rgb(40, 28, 20), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec ibex_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ibex", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.38, .height = 0.90, .width = 0.50, .neck_len = 0.9, .head_size = 0.27, .snout_len = 0.58, .tail_len = 0.25, .tail_radius = 0.035, .leg_thickness = 0.052, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 2.4, .hooves = true, .primary = rgb(134, 114, 92), .secondary = rgb(66, 52, 42), .belly = rgb(190, 176, 154), .accent = rgb(92, 80, 66), .eye_color = rgb(180, 140, 60), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec boar_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "boar", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.78, .width = 0.52, .neck_len = 0.6, .head_size = 0.38, .snout_len = 0.95, .tail_len = 0.5, .tail_radius = 0.022, .leg_thickness = 0.050, .ears = EarStyle.Pointed, .horns = HornStyle.Tusks, .horn_size = 0.35, .hooves = true, .primary = rgb(82, 70, 60), .secondary = rgb(44, 38, 34), .belly = rgb(104, 90, 78), .accent = rgb(226, 218, 196), .eye_color = rgb(30, 22, 18), .pattern = Pattern.Points, .specular = 0.07, .shininess = 10.0};
+}
+Spec gull_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "gull", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.46, .head_size = 0.18, .wingspan = 1.30, .primary = rgb(172, 180, 188), .secondary = rgb(74, 80, 88), .belly = rgb(246, 246, 244), .accent = rgb(248, 248, 246), .eye_color = rgb(232, 206, 80), .pattern = Pattern.Solid, .specular = 0.14, .shininess = 18.0};
+}
+Spec duck_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "duck", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.42, .head_size = 0.20, .wingspan = 0.90, .primary = rgb(132, 118, 98), .secondary = rgb(66, 56, 46), .belly = rgb(198, 188, 170), .accent = rgb(28, 92, 62), .eye_color = rgb(20, 16, 14), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+}
 
 Animal wolf(int seed = 1, int lod = 0) { return build(wolf_spec(seed, lod)); }
 Animal deer(int seed = 1, int lod = 0) { return build(deer_spec(seed, lod)); }
@@ -1198,9 +1360,18 @@ Animal snake(int seed = 1, int lod = 0) { return build(snake_spec(seed, lod)); }
 Animal beetle(int seed = 1, int lod = 0) { return build(beetle_spec(seed, lod)); }
 Animal ant(int seed = 1, int lod = 0) { return build(ant_spec(seed, lod)); }
 Animal spider(int seed = 1, int lod = 0) { return build(spider_spec(seed, lod)); }
+Animal cow(int seed = 1, int lod = 0) { return build(cow_spec(seed, lod)); }
+Animal sheep(int seed = 1, int lod = 0) { return build(sheep_spec(seed, lod)); }
+Animal goat(int seed = 1, int lod = 0) { return build(goat_spec(seed, lod)); }
+Animal chamois(int seed = 1, int lod = 0) { return build(chamois_spec(seed, lod)); }
+Animal ibex(int seed = 1, int lod = 0) { return build(ibex_spec(seed, lod)); }
+Animal boar(int seed = 1, int lod = 0) { return build(boar_spec(seed, lod)); }
+Animal gull(int seed = 1, int lod = 0) { return build(gull_spec(seed, lod)); }
+Animal duck(int seed = 1, int lod = 0) { return build(duck_spec(seed, lod)); }
 
 string[] preset_names() {
-    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider"];
+    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider",
+            "cow", "sheep", "goat", "chamois", "ibex", "boar", "gull", "duck"];
 }
 
 Spec spec_by_name(string name, int seed = 1, int lod = 0) {
@@ -1222,6 +1393,14 @@ Spec spec_by_name(string name, int seed = 1, int lod = 0) {
         case "beetle":    return beetle_spec(seed, lod);
         case "ant":       return ant_spec(seed, lod);
         case "spider":    return spider_spec(seed, lod);
+        case "cow":       return cow_spec(seed, lod);
+        case "sheep":     return sheep_spec(seed, lod);
+        case "goat":      return goat_spec(seed, lod);
+        case "chamois":   return chamois_spec(seed, lod);
+        case "ibex":      return ibex_spec(seed, lod);
+        case "boar":      return boar_spec(seed, lod);
+        case "gull":      return gull_spec(seed, lod);
+        case "duck":      return duck_spec(seed, lod);
     }
     return wolf_spec(seed, lod);
 }
@@ -1236,38 +1415,42 @@ Animal from_name(string name, int seed = 1, int lod = 0) {
 
 Spec[] habitat_species(Habitat h, int seed = 1, int lod = 0) {
     switch (h) {
-        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), robin_spec(seed + 4, lod), beetle_spec(seed + 5, lod)];
-        case Habitat.Grassland: return [horse_spec(seed, lod), deer_spec(seed + 1, lod), fox_spec(seed + 2, lod), eagle_spec(seed + 3, lod), ant_spec(seed + 4, lod)];
+        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), boar_spec(seed + 4, lod), robin_spec(seed + 5, lod), beetle_spec(seed + 6, lod)];
+        case Habitat.Grassland: return [cow_spec(seed, lod), sheep_spec(seed + 1, lod), horse_spec(seed + 2, lod), deer_spec(seed + 3, lod), fox_spec(seed + 4, lod), eagle_spec(seed + 5, lod), ant_spec(seed + 6, lod)];
         case Habitat.Water:     return [shark_spec(seed, lod), trout_spec(seed + 1, lod), koi_spec(seed + 2, lod)];
-        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), crow_spec(seed + 3, lod)];
-        case Habitat.Mountain:  return [eagle_spec(seed, lod), wolf_spec(seed + 1, lod), bear_spec(seed + 2, lod)];
+        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), duck_spec(seed + 3, lod)];
+        case Habitat.Mountain:  return [chamois_spec(seed, lod), ibex_spec(seed + 1, lod), goat_spec(seed + 2, lod), eagle_spec(seed + 3, lod), wolf_spec(seed + 4, lod), bear_spec(seed + 5, lod)];
         case Habitat.Desert:    return [lizard_spec(seed, lod), snake_spec(seed + 1, lod), spider_spec(seed + 2, lod), beetle_spec(seed + 3, lod)];
         case Habitat.Urban:     return [crow_spec(seed, lod), robin_spec(seed + 1, lod), fox_spec(seed + 2, lod), ant_spec(seed + 3, lod), spider_spec(seed + 4, lod)];
-        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod)];
+        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod), gull_spec(seed + 3, lod)];
     }
     return [fox_spec(seed, lod)];
 }
 
-Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
+// Names of families, genera and orders to the preset that looks most like them
+const map[string]string TAXA = {
+    "canidae": "wolf", "vulpes": "fox", "cervidae": "deer", "ursidae": "bear", "equidae": "horse", "suidae": "boar", "bovidae": "cow",
+    "bos": "cow", "ovis": "sheep", "capra": "goat", "rupicapra": "chamois", "capra ibex": "ibex", "mustelidae": "fox", "felidae": "fox", "procyonidae": "fox",
+    "accipitridae": "eagle", "falconidae": "eagle", "cathartidae": "eagle", "pandionidae": "eagle", "accipitriformes": "eagle", "strigiformes": "eagle",
+    "corvidae": "crow", "corvus": "crow", "pyrrhocorax": "crow", "turdidae": "robin", "muscicapidae": "robin", "passeriformes": "robin", "piciformes": "robin",
+    "columbiformes": "robin", "apodiformes": "robin", "psittaciformes": "robin", "coraciiformes": "robin", "laridae": "gull", "procellariidae": "gull", "diomedeidae": "gull",
+    "sulidae": "gull", "phalacrocoracidae": "gull", "charadriiformes": "gull", "ardeidae": "gull", "threskiornithidae": "gull", "pelecanidae": "gull",
+    "anatidae": "duck", "podicipedidae": "duck", "rallidae": "duck",
+    "carcharhinidae": "shark", "elasmobranchii": "shark", "heterodontidae": "shark", "orectolobidae": "shark", "salmonidae": "trout", "cyprinidae": "koi",
+    "lacertidae": "lizard", "scincidae": "lizard", "agamidae": "lizard", "gekkonidae": "lizard", "varanidae": "lizard", "salamandridae": "lizard",
+    "crocodylidae": "crocodile", "alligatoridae": "crocodile", "colubridae": "snake", "elapidae": "snake", "viperidae": "snake", "natricidae": "snake", "pythonidae": "snake",
+    "scarabaeidae": "beetle", "coleoptera": "beetle", "formicidae": "ant", "araneidae": "spider", "araneae": "spider",
+};
+// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
+string preset_for(string taxon) {
     string k = lower(taxon);
-    if (k == "canidae" || k == "wolf") return wolf_spec(seed, lod);
-    if (k == "vulpes" || k == "fox") return fox_spec(seed, lod);
-    if (k == "cervidae" || k == "deer") return deer_spec(seed, lod);
-    if (k == "ursidae" || k == "bear") return bear_spec(seed, lod);
-    if (k == "equidae" || k == "horse") return horse_spec(seed, lod);
-    if (k == "accipitridae" || k == "eagle") return eagle_spec(seed, lod);
-    if (k == "corvidae" || k == "crow") return crow_spec(seed, lod);
-    if (k == "turdidae" || k == "robin") return robin_spec(seed, lod);
-    if (k == "carcharhinidae" || k == "shark") return shark_spec(seed, lod);
-    if (k == "salmonidae" || k == "trout") return trout_spec(seed, lod);
-    if (k == "cyprinidae" || k == "koi") return koi_spec(seed, lod);
-    if (k == "lacertidae" || k == "lizard") return lizard_spec(seed, lod);
-    if (k == "crocodylidae" || k == "crocodile") return crocodile_spec(seed, lod);
-    if (k == "colubridae" || k == "snake") return snake_spec(seed, lod);
-    if (k == "scarabaeidae" || k == "beetle") return beetle_spec(seed, lod);
-    if (k == "formicidae" || k == "ant") return ant_spec(seed, lod);
-    if (k == "araneidae" || k == "spider") return spider_spec(seed, lod);
-    return fox_spec(seed, lod);
+    if (TAXA.has(k)) return TAXA[k];
+    for (string name : preset_names()) if (name == k) return name;
+    return "";
+}
+Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
+    string name = preset_for(taxon);
+    return spec_by_name(name == "" ? "fox" : name, seed, lod);
 }
 
 // ---------------------------------------------------------------------------

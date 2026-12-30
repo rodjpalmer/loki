@@ -1,6 +1,7 @@
 import "std:vec3";
 import "std:rig";
 import "std:fauna";
+import "loki:texture";
 
 bool is_finite(float x) {
     return x == x && abs(x) < 1e12;
@@ -31,9 +32,9 @@ bool all_matrices_finite(rig.Rig sk) {
     return true;
 }
 
-test "all 17 SDF+skinned species presets build valid meshes and deform cleanly" {
+test "all SDF+skinned species presets build valid meshes and deform cleanly" {
     string[] names = fauna.preset_names();
-    assert(names.len == 17);
+    assert(names.len == 25);
     for (int i = 0; i < names.len; i += 1) {
         fauna.Animal a = fauna.from_name(names[i], 42, 1);
         assert(a.parts.len >= 2);
@@ -84,13 +85,14 @@ test "LOD levels strictly reduce triangle count across body plans" {
     }
 }
 
-test "surface_recipe covers all 5 organic SurfaceKinds" {
+test "surface_recipe covers all organic SurfaceKinds" {
     fauna.SurfaceKind[] kinds = [
         fauna.SurfaceKind.Fur,
         fauna.SurfaceKind.Feathers,
         fauna.SurfaceKind.FishScales,
         fauna.SurfaceKind.ReptileSkin,
-        fauna.SurfaceKind.Chitin
+        fauna.SurfaceKind.Chitin,
+        fauna.SurfaceKind.Wool
     ];
     for (int i = 0; i < kinds.len; i += 1) {
         assert(fauna.surface_recipe(kinds[i], i).layers.len > 0);
@@ -150,4 +152,59 @@ test "wildlife behaviours simulate cleanly and flee responds to threat" {
         all[i].animal.free();
     }
     assert(vec3.distance(deer_a.pos, vec3.of(1.2, 0, 0)) > d_start + 0.3);
+}
+
+test "a coat lies once around the body, with its markings in the picture" {
+    for (string name : fauna.preset_names()) {
+        fauna.Spec s = fauna.spec_by_name(name, 9, 2);
+        s.coated = true;
+        fauna.Animal a = fauna.build(s);
+        fauna.Part[] worn = [p for p in a.parts if p.coated];
+        assert(worn.len == 1, name);
+        float[] v = worn[0].mesh.vertices;
+        bool left = false; bool right = false;
+        for (int o = 0; o < v.len; o += 12) {
+            assert(v[o + 6] > -0.001 && v[o + 6] < 1.001 && v[o + 7] > -0.001 && v[o + 7] < 1.001, name);
+            if (v[o + 7] < 0.45) left = true;
+            if (v[o + 7] > 0.55) right = true;
+        }
+        assert(left && right, name);
+        texture.Image i = texture.tile(fauna.coat(a.spec), 64);
+        assert(i.rgba.len == 64 * 64 * 4);
+        a.free();
+    }
+    fauna.Spec cow = fauna.cow_spec(3);
+    texture.Image i = texture.tile(fauna.coat(cow), 64);
+    int dark = 0;
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) if ((i.color(x, y) >> 8 & 255) < 128) dark++;
+    assert(dark > 600 && dark < 3500, format("{}", dark));
+}
+
+test "names of animals find a body that looks like them" {
+    assert(fauna.preset_for("Rupicapra") == "chamois" && fauna.preset_for("Anatidae") == "duck" && fauna.preset_for("cow") == "cow");
+    assert(fauna.preset_for("Orchidaceae") == "");
+    for (string taxon, string name : fauna.TAXA) assert(fauna.spec_by_name(name).name == name, taxon);
+}
+
+test "horns of every style" {
+    for (fauna.HornStyle h : [fauna.HornStyle.Curved, fauna.HornStyle.Tusks, fauna.HornStyle.RhinoHorn, fauna.HornStyle.Cattle, fauna.HornStyle.Hooked]) {
+        fauna.Spec s = fauna.goat_spec(1, 2);
+        s.horns = h;
+        fauna.Animal a = fauna.build(s);
+        assert(a.parts.len == 3 && a.parts[2].name == "horns" && valid_mesh(a.parts[2].mesh));
+        a.free();
+    }
+}
+
+test "four legs reach the ground, however coarse the mesh" {
+    for (string name : fauna.preset_names()) for (int lod = 0; lod < 3; lod++) {
+        fauna.Spec s = fauna.spec_by_name(name, 4, lod);
+        if (s.plan != fauna.BodyPlan.Quadruped) continue;
+        fauna.Animal a = fauna.build(s);
+        float[] v = a.parts[0].mesh.vertices;
+        bool[] foot = make(bool[], 4);
+        for (int o = 0; o < v.len; o += 12) if (v[o + 1] < s.height * 0.08) foot[(v[o] > 0 ? 1 : 0) + (v[o + 2] > 0 ? 2 : 0)] = true;
+        assert(foot[0] && foot[1] && foot[2] && foot[3], format("{} {}", name, lod));
+        a.free();
+    }
 }

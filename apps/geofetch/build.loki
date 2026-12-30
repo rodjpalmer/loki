@@ -114,7 +114,7 @@ string today() { return (time.now() catch return "").format("yyyy-MM-dd"); }
 map[string]string! recipe(string detail, map[string]string other) {
     map[string]string r = {"heights": "terrarium", "cover": "worldcover", "water": "osm", "streams": "osm", "roads": "osm", "buildings": "osm", "places": "osm", "climate": "power"};
     if (detail == "full") {
-        r["trees"] = "osm"; r["hedges"] = "osm"; r["picture"] = "sentinel"; r["rock"] = "macrostrat"; r["species"] = "gbif";
+        r["trees"] = "osm"; r["hedges"] = "osm"; r["picture"] = "sentinel"; r["rock"] = "macrostrat"; r["species"] = "gbif"; r["animals"] = "gbif";
     } else if (detail != "simple" && detail != "") return error(.Invalid, "detail is simple or full, not " + detail);
     for (string layer, string by : other) r[layer] = by;
     return r;

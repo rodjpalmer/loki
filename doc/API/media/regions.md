@@ -105,6 +105,7 @@ A chunk has any of these. Programs may add others. These names always mean the s
 | `cover` | areas | see below | `curve`, `species` |
 | `canopy` | grid of cells, as fine as the builder likes | | how high the trees stand, in metres; 0: none |
 | `species` | a table | `needle`, `leaf`, `palm`, `shrub`, `herb`, `grass`, `fern` | `seen`, `latin`, `genus`, `family` |
+| `animals` | a table | `bird`, `mammal`, `reptile`, `amphibian`, `fish`, `insect`, `spider` | `seen`, `latin`, `genus`, `family` |
 | `picture` | grid of cells with 3 bands | | red, green and blue, as seen from space |
 | `climate` | a table of 12 | `january` to `december` | `warm` (°C), `rain` (mm a day), `wind` (m/s), `cloud` (%) |
 | `rock` | 3 x 3 points | `limestone`, `sandstone`, `slate`, `granite`, `gneiss`, `basalt`, `volcanic`, `salt`, `loose`, `ice`, `unknown` | `name`, `age` |
@@ -140,6 +141,10 @@ Areas may lie over each other, and **the last one counts**. So each place has on
 
 What grows in the chunk, for games that want the right trees. GBIF doesn't say how a plant grows, so `leaf` and `shrub` go by a list of the common genera; other woody plants count as `herb`. A game looks for a model by `latin`, then `genus`, then `family`, and last by the kind, which every generator has. `seen` is how often people reported it. That isn't how common it is: a rare orchid is reported more often than the spruces around it.
 
+### `animals`
+
+The wild animals that people have seen in the chunk, up to 40 birds and 15 to 25 of each other group. `fauna.preset_for(name)` of [`std:fauna`](../std/core.md#stdfauna) finds a body for a `latin` name, a `genus` or a `family`, in this order. Cattle, sheep and pets aren't in it: a game puts them on the grass of `cover`.
+
 ## Builders
 
 `geofetch` makes each layer with a builder, and there can be several for the same layer. A file looks the same whichever made it, so a game doesn't have to know.
@@ -153,7 +158,7 @@ What grows in the chunk, for games that want the right trees. GBIF doesn't say h
 | `trees`, `hedges` | `osm` | full | OpenStreetMap |
 | `picture` | `sentinel` | full | Sentinel-2 cloudless 2016 by EOX, 1024 x 1024 |
 | `rock` | `macrostrat` | full | Macrostrat |
-| `species` | `gbif` | full | GBIF, only plants |
+| `species`, `animals` | `gbif` | full | GBIF, records that are CC0 or CC BY |
 
 The heights have single wrong points, hundreds of metres off, which the builder takes out. Some places have none: just west of 180° the sea is flat at 0.
 
