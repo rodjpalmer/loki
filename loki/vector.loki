@@ -1,0 +1,437 @@
+// loki:vector - drawings of shapes that stay sharp at any size: a tree of paths, boxes, circles,
+// texts and pictures, which you go on changing, and which knows what is under the mouse.
+//
+//     import "loki:vector";
+//     vector.Scene s = vector.scene(400, 300);
+//     vector.Node sun = s.root.circle(80, 60, 30);
+//     sun.fill = 0xffcc00;
+//     vector.Node roof = s.root.path("M200 150 l60 -50 l60 50 z");
+//     roof.fill = 0xaa3333; roof.stroke = 0x402020; roof.width = 3;
+//     texture.Image i = s.image(800, 600);         // for sdl:textures, or a file
+//     vector.Node hit = s.pick(85, 62);            // sun
+//
+// x goes to the right and y down, angles are in degrees and clockwise, colours are 0xRRGGBB.
+// It draws without a window.
+import "loki:texture";
+
+const int NONE = -1;                // as a colour: no fill, no stroke, no background
+
+enum Kind { Group, Path, Rect, Ellipse, Text }
+enum Cap { Butt, Round, Square }        // how a line ends
+enum Join { Miter, Round, Bevel }       // its corners
+enum Align { Left, Middle, Right }
+enum Spread { Pad, Reflect, Repeat }    // past the ends of a gradient
+
+// x' = a*x + c*y + e, y' = b*x + d*y + f, as in SVG
+struct Matrix {
+    float a, b, c, d, e, f;
+
+    // `o` first, then this one
+    Matrix mul(Matrix o) {
+        return Matrix{a * o.a + c * o.b, b * o.a + d * o.b, a * o.c + c * o.d, b * o.c + d * o.d,
+                      a * o.e + c * o.f + e, b * o.e + d * o.f + f};
+    }
+    Point apply(float x, float y) { return Point{a * x + c * y + e, b * x + d * y + f}; }
+    // Back again. The same as no matrix if there is no way back, as from a scale of 0
+    Matrix inverse() {
+        float det = a * d - b * c;
+        if (abs(det) < 0.000000000001) return identity();
+        return Matrix{d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det};
+    }
+}
+struct Point { float x, y; }
+struct Box {
+    float x, y, w, h;
+    bool contains(float px, float py) { return px >= x && py >= y && px < x + w && py < y + h; }
+}
+
+Matrix identity() { return Matrix{1, 0, 0, 1, 0, 0}; }
+Matrix moved(float x, float y) { return Matrix{1, 0, 0, 1, x, y}; }
+Matrix scaled(float x, float y) { return Matrix{x, 0, 0, y, 0, 0}; }
+Matrix rotated(float degrees) {
+    float s = sin(degrees * PI / 180);
+    float c = cos(degrees * PI / 180);
+    return Matrix{c, s, -s, c, 0, 0};
+}
+// Leans to the right by the first angle, and down by the second
+Matrix skewed(float x, float y = 0) { return Matrix{1, tan(y * PI / 180), tan(x * PI / 180), 1, 0, 0}; }
+
+// --- Paths ----------------------------------------------------------------------------------
+
+// Lines and curves. Each step goes on from where the last one ended:
+//     vector.Path{}.move(0, 0).line(50, 0).curve(80, 0, 80, 40, 50, 40).close()
+class Path {
+    float[] data;           // for each step its kind and its numbers
+
+    Path move(float x, float y) { data.push(0); data.push(x); data.push(y); return this; }
+    Path line(float x, float y) { data.push(1); data.push(x); data.push(y); return this; }
+    // To x, y, towards cx, cy on the way
+    Path quad(float cx, float cy, float x, float y) { return this._more([2.0, cx, cy, x, y]); }
+    // A Bézier curve to x, y: it leaves towards a, and comes from b
+    Path curve(float ax, float ay, float bx, float by, float x, float y) { return this._more([3.0, ax, ay, bx, by, x, y]); }
+    // A piece of an ellipse to x, y. Of the four there are, `large` takes a long one, and `clockwise` one that turns so
+    Path arc(float rx, float ry, float x, float y, bool large = false, bool clockwise = true, float angle = 0) {
+        return this._more([7.0, rx, ry, angle, large ? 1.0 : 0.0, clockwise ? 1.0 : 0.0, x, y]);
+    }
+    // Back to the last move, with a corner instead of two ends
+    Path close() { data.push(4); return this; }
+
+    // Whole shapes, beside what is there already. One inside another the other way around, or with
+    // Node.even_odd, is a hole
+    Path rect(float x, float y, float w, float h, float round = 0) { return this._more([5.0, x, y, w, h, round, round]); }
+    Path ellipse(float cx, float cy, float rx, float ry) { return this._more([6.0, cx, cy, rx, ry]); }
+    Path circle(float cx, float cy, float radius) { return this.ellipse(cx, cy, radius, radius); }
+    // Straight lines through x, y, x, y, ...
+    Path lines(float[] points, bool closed = false) {
+        for (int i = 0; i + 1 < points.len; i += 2) if (i == 0) move(points[0], points[1]); else line(points[i], points[i + 1]);
+        if (closed) close();
+        return this;
+    }
+    Path _more(float[] numbers) { for (float n : numbers) data.push(n); return this; }
+}
+
+// From the text of a path in SVG: "M10 10 h20 v20 z"
+Path! read(string d) { return Path{.data = try read_path(d)}; }
+
+// --- Colours that change --------------------------------------------------------------------
+
+class Gradient {
+    bool radial;
+    float x1, y1, x2, y2;       // from, to. Radial: the middle, and where the first colour is
+    float radius;
+    int[] colors;               // 0xRRGGBB
+    float[] alphas;             // of each: 0 to 1. Empty: all 1
+    float[] places;             // of each: 0 to 1. Empty: evenly
+    Spread spread;
+    bool absolute;              // the numbers are places in the node. Otherwise 0 to 1 of the box around it
+    Matrix matrix;
+}
+// From the top to the bottom, or from x1, y1 to x2, y2: 0, 0 is the top left of the shape and 1, 1 the bottom right
+Gradient linear(int[] colors, float x1 = 0, float y1 = 0, float x2 = 0, float y2 = 1) {
+    return Gradient{.x1 = x1, .y1 = y1, .x2 = x2, .y2 = y2, .colors = colors, .matrix = identity()};
+}
+// From the middle to the edge
+Gradient radial(int[] colors, float x = 0.5, float y = 0.5, float radius = 0.5) {
+    return Gradient{.radial = true, .x1 = x, .y1 = y, .x2 = x, .y2 = y, .radius = radius, .colors = colors, .matrix = identity()};
+}
+
+// --- The tree -------------------------------------------------------------------------------
+
+// What draws the letters of a text: font.letters() of std:font makes one. They are lines, `thick` wide.
+interface Letters {
+    float[] path(string s, float size);     // the first line starts at 0, 0, its top left
+    float width(string s, float size);
+    float line_height(float size);
+    float thick(float size);
+}
+
+// A shape, or a group of them. Change any field at any time. Make one with the methods of the group it goes into.
+class Node {
+    Kind kind;
+    string id;                  // for Scene.find
+    Node parent;                // set by the group
+    Node[] children;            // of a group; the last one is on top
+
+    // Where it is, in the group that it is in
+    float x, y;                 // of a circle its middle, of a rect or text its top left
+    float angle;                // around x, y
+    float scale_x, scale_y;     // from x, y
+    Matrix matrix;              // for anything else: goes before all of these
+
+    // What it is
+    float w, h;                 // of a rect or an ellipse
+    float round;                // the corners of a rect
+    Path shape;                 // of a path
+    string words;               // of a text; \n starts a new line
+    float size;
+    Align align;
+    Letters letters;
+
+    // How it looks
+    bool hidden;
+    bool ignored;               // by pick: the mouse goes through it
+    float opacity;              // 0 to 1, of all of it together
+    Path clip;                  // only what is inside of this shows
+    int fill;                   // 0xRRGGBB or NONE
+    float fill_alpha;
+    Gradient fill_gradient;     // instead of `fill`, if there is one
+    texture.Image picture;      // on top of the fill, as large as the box around the shape
+    Box part;                   // of the picture, in its pixels. All 0: the whole
+    bool even_odd;              // what is inside twice is outside
+    int stroke;                 // the line around it
+    float stroke_alpha;
+    Gradient stroke_gradient;
+    float width;                // of the line
+    Cap cap;
+    Join join;
+    float miter;                // how many widths a sharp corner may stick out
+    float[] dash;               // a line, a gap, a line...
+    float dash_offset;
+
+    float[] _text;              // the path of `words`, and what it was made from
+    string _text_of;
+    Letters _text_by;
+
+    // What to put in it ------------------------------------------------------------
+
+    Node group(float x = 0, float y = 0) { return add(make_node(.Group, x, y)); }
+    // A path keeps its own numbers, so its x and y begin at 0. One from a text that is wrong ends the program: see read()
+    Node path(string d) { return shape_of(read(d) catch (e) { assert(false, e.message); return null; }); }
+    Node shape_of(Path p) { Node n = add(make_node(.Path, 0, 0)); n.shape = p; return n; }
+    Node rect(float x, float y, float w, float h, float round = 0) {
+        Node n = add(make_node(.Rect, x, y));
+        n.w = w; n.h = h; n.round = round;
+        return n;
+    }
+    Node circle(float x, float y, float radius) { return ellipse(x, y, radius * 2, radius * 2); }
+    Node ellipse(float x, float y, float w, float h) { Node n = add(make_node(.Ellipse, x, y)); n.w = w; n.h = h; return n; }
+    // A line has a stroke and no fill
+    Node line(float x1, float y1, float x2, float y2, float width = 1, int color = 0) { return polyline([x1, y1, x2, y2], width, color); }
+    Node polyline(float[] points, float width = 1, int color = 0) {
+        Node n = shape_of(Path{}.lines(points));
+        n.fill = NONE; n.stroke = color; n.width = width;
+        return n;
+    }
+    Node polygon(float[] points) { return shape_of(Path{}.lines(points, true)); }
+    // x, y is the top left of the first line; or with `align` its middle or right end. Its colour is `fill`
+    Node text(string words, float x, float y, float size, Letters letters, Align align = .Left) {
+        Node n = add(make_node(.Text, x, y));
+        n.words = words; n.size = size; n.letters = letters; n.align = align;
+        return n;
+    }
+    // A picture is a rect that shows one
+    Node image(texture.Image i, float x, float y, float w = 0, float h = 0) {
+        Node n = rect(x, y, w > 0 ? w : i.w, h > 0 ? h : i.h);
+        n.fill = NONE; n.picture = i;
+        return n;
+    }
+
+    // Puts a node into this group, on top, and takes it out of the one it was in
+    Node add(Node n) {
+        assert(kind == .Group, "vector: only a group can hold other nodes");
+        for (Node p = this; p != null; p = p.parent) assert(p != n, "vector: a group can't go into itself");
+        n.remove();
+        n.parent = this;
+        children.push(n);
+        return n;
+    }
+    void remove() {
+        if (parent == null) return;
+        parent.children.remove(place());
+        parent = null;
+    }
+    // Which one of its group it is
+    int place() {
+        if (parent != null) for (int i, Node n : parent.children) if (n == this) return i;
+        return -1;
+    }
+    void to_front() { if (parent != null) parent.add(this); }
+    void to_back() {
+        if (parent == null) return;
+        Node[] all = parent.children;
+        for (int i = place(); i > 0; i--) { all[i] = all[i - 1]; all[i - 1] = this; }
+    }
+
+    // This one and all below it, from the back to the front
+    Iter<Node> all() {
+        yield this;
+        for (Node c : children) for (Node n : c.all()) yield n;
+    }
+    Node find(string id) {
+        if (this.id == id) return this;
+        for (Node c : children) { Node n = c.find(id); if (n != null) return n; }
+        return null;
+    }
+
+    // Where things are -------------------------------------------------------------
+
+    void set_scale(float k) { scale_x = k; scale_y = k; }
+    // From here to the group it is in
+    Matrix local() {
+        Matrix m = moved(x, y);
+        if (angle != 0) m = m.mul(rotated(angle));
+        return m.mul(scaled(scale_x, scale_y)).mul(matrix);
+    }
+    // From here to the scene
+    Matrix world() { return parent == null ? local() : parent.world().mul(local()); }
+    Point to_scene(float px, float py) { return world().apply(px, py); }
+    Point from_scene(float px, float py) { return world().inverse().apply(px, py); }
+    // The box around all that it paints, in the scene. Clips don't count, and what is hidden doesn't
+    Box bounds() {
+        Rows out = new_rows();
+        if (parent != null) out.open(parent.world());
+        out.node(this);
+        float[] b = box(out.rows, out.lists);
+        return b.len == 0 ? Box{} : Box{b[0], b[1], b[2] - b[0], b[3] - b[1]};
+    }
+
+    // The steps of its shape, around its x, y
+    float[] outline() {
+        switch! (kind) {
+            case .Group: return [];
+            case .Path: return shape == null ? [] : shape.data;
+            case .Rect: return [5.0, 0, 0, w, h, round, round];
+            case .Ellipse: return [6.0, 0, 0, w / 2, h / 2];
+            case .Text: return lettering();
+        }
+    }
+    float[] lettering() {
+        if (letters == null) return [];
+        string now = format("{} {} ", size, int(align)) + words;
+        if (now == _text_of && letters == _text_by) return _text;
+        _text_of = now;
+        _text_by = letters;
+        _text = [];
+        float down = 0;
+        for (string l : _lines(words)) {
+            float left = align == .Left ? 0.0 : -letters.width(l, size) / (align == .Middle ? 2 : 1);
+            _text = joined(_text, letters.path(l, size), left, down);
+            down += letters.line_height(size);
+        }
+        return _text;
+    }
+}
+
+string[] _lines(string s) {
+    string[] out = [];
+    while (true) {
+        int at = str_find(s, "\n");
+        if (at < 0) { out.push(s); return out; }
+        out.push(s[:at]);
+        s = s[at + 1:];
+    }
+}
+
+// A node that is in no group yet; Node.add puts it into one
+Node make_node(Kind kind, float x = 0, float y = 0) {
+    return Node{
+        .kind = kind, .x = x, .y = y, .scale_x = 1, .scale_y = 1, .matrix = identity(),
+        .opacity = 1, .fill = kind == .Group ? NONE : 0, .fill_alpha = 1, .stroke = NONE, .stroke_alpha = 1, .width = 1, .miter = 4
+    };
+}
+
+class Scene {
+    float w, h;                 // what is to be seen of it: 0, 0 to w, h
+    int background;             // 0xRRGGBB, or NONE
+    Node root;
+    texture.Image _last;
+    int _mark;
+
+    // As a picture of this size. The scene is as large in it as fits, in the middle. As long as nothing
+    // has changed it is the same Image again
+    texture.Image image(int wide, int high) { return draw_with(wide, high, fit(wide, high)); }
+    // The same with your own way from the scene to the pixels, to look at a part of it
+    texture.Image draw_with(int wide, int high, Matrix view) {
+        Rows out = new_rows();
+        out.open(view);
+        out.node(root);
+        int now = mark([[float(wide), high, background]], out.rows, out.lists, out.pictures);
+        if (_last == null || now != _mark) {
+            _last = texture.Image{.w = wide, .h = high, .rgba = draw(wide, high, background, out.rows, out.lists, out.pictures)};
+            _mark = now;
+        }
+        return _last;
+    }
+    // What image() uses
+    Matrix fit(float wide, float high) {
+        if (w <= 0 || h <= 0) return identity();
+        float k = min(wide / w, high / h);
+        return Matrix{k, 0, 0, k, (wide - w * k) / 2, (high - h * k) / 2};
+    }
+    // The top one at this place of the scene, or null. `slack`: how far beside a line still counts
+    Node pick(float x, float y, float slack = 0) {
+        Rows out = new_rows();
+        out.picking = true;
+        out.node(root);
+        int at = hit(out.rows, out.lists, x, y, slack);
+        return at < 0 ? null : out.nodes[at];
+    }
+    Node find(string id) { return root.find(id); }
+}
+
+Scene scene(float w, float h, int background = NONE) {
+    return Scene{.w = w, .h = h, .background = background, .root = make_node(.Group)};
+}
+
+// --- The tree as numbers --------------------------------------------------------------------
+
+// What the native half reads: see Row in loki/vector.odin
+class Rows {
+    float[][] rows;
+    Node[] nodes;               // of each row
+    float[][] lists;            // paths, gradients, dashes, sizes of pictures
+    binary[] pictures;
+    bool picking;
+
+    void open(Matrix m) {
+        rows.push([1.0, 0, 0, 0, 1, 1, m.a, m.b, m.c, m.d, m.e, m.f, 1, -1, -1, -1, 1, -1, -1, -1, 0, -1, 1, -1, 0, 0, 0, 4, -1, 0, 0]);
+        nodes.push(null);
+    }
+    int list(float[] l) { lists.push(l); return lists.len - 1; }
+    int gradient(Gradient g) {
+        if (g == null || g.colors.len == 0) return -1;
+        Matrix m = g.matrix;
+        float[] out = [g.radial ? 1.0 : 0.0, g.x1, g.y1, g.x2, g.y2, g.radius, int(g.spread), g.absolute ? 1.0 : 0.0, m.a, m.b, m.c, m.d, m.e, m.f];
+        for (int i, int color : g.colors) {
+            out.push(i < g.places.len ? g.places[i] : g.colors.len < 2 ? 0.0 : float(i) / (g.colors.len - 1));
+            out.push(color);
+            out.push(i < g.alphas.len ? g.alphas[i] : 1.0);
+        }
+        return list(out);
+    }
+    void node(Node n) {
+        if (n.hidden || (picking && n.ignored)) return;
+        Matrix m = n.matrix;
+        int clip = n.clip == null ? -1 : list(n.clip.data);
+        nodes.push(n);
+        if (n.kind == .Group) {
+            rows.push([1.0, n.x, n.y, n.angle, n.scale_x, n.scale_y, m.a, m.b, m.c, m.d, m.e, m.f, n.opacity, clip,
+                       -1, -1, 1, -1, -1, -1, 0, -1, 1, -1, 0, 0, 0, 4, -1, 0, 0]);
+            for (Node c : n.children) node(c);
+            rows.push([2.0]);
+            nodes.push(null);
+            return;
+        }
+        int path = list(n.outline());
+        if (n.kind == .Text) {
+            // Its letters are lines, in the colour of the fill
+            rows.push([0.0, n.x, n.y, n.angle, n.scale_x, n.scale_y, m.a, m.b, m.c, m.d, m.e, m.f, n.opacity, clip,
+                       path, NONE, 1, -1, -1, -1, 0, n.fill, n.fill_alpha, gradient(n.fill_gradient),
+                       n.letters == null ? 0.0 : n.letters.thick(n.size), 1, 1, 4, -1, 0, picking ? 1.0 : 0.0]);
+            return;
+        }
+        int picture = -1;
+        int size = -1;
+        if (n.picture != null) {
+            Box p = n.part.w > 0 && n.part.h > 0 ? n.part : Box{0, 0, n.picture.w, n.picture.h};
+            size = list([float(n.picture.w), n.picture.h, p.x, p.y, p.w, p.h]);
+            pictures.push(n.picture.rgba);
+            picture = pictures.len - 1;
+        }
+        rows.push([0.0, n.x, n.y, n.angle, n.scale_x, n.scale_y, m.a, m.b, m.c, m.d, m.e, m.f, n.opacity, clip,
+                   path, n.fill, n.fill_alpha, gradient(n.fill_gradient), picture, size, n.even_odd ? 1.0 : 0.0,
+                   n.stroke, n.stroke_alpha, gradient(n.stroke_gradient), n.width, int(n.cap), int(n.join), n.miter,
+                   n.dash.len == 0 ? -1 : list(n.dash), n.dash_offset, 0]);
+    }
+}
+Rows new_rows() { return Rows{.rows = [], .nodes = [], .lists = [], .pictures = []}; }
+
+// The steps of a second path behind those of a first, moved
+float[] joined(float[] a, float[] b, float x, float y) {
+    float[] out = a;
+    int i = 0;
+    while (i < b.len) {
+        int kind = int(b[i]);
+        int count = kind == 3 ? 6 : kind == 2 ? 4 : kind == 4 ? 0 : 2;
+        out.push(b[i]);
+        for (int k = 1; k <= count; k++) out.push(b[i + k] + (k % 2 == 1 ? x : y));
+        i += count + 1;
+    }
+    return out;
+}
+
+extern binary draw(int w, int h, int background, float[][] rows, float[][] lists, binary[] pictures);
+extern int hit(float[][] rows, float[][] lists, float x, float y, float slack);
+extern float[] box(float[][] rows, float[][] lists);
+extern int mark(float[][] size, float[][] rows, float[][] lists, binary[] pictures);
+extern float[]! read_path(string d);

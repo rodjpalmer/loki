@@ -600,6 +600,7 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 | Signature | Notes |
 |---|---|
 | `Face face(float size, Look look = look(), string letters = "")` | `size` in pixels; a capital is 0.7 of it high. `letters`: only these, which is quicker |
+| `Letters letters(Look look = look())` | the letters as lines, for the texts of [`loki:vector`](../media/vector.md). Without outline, shadow and `contrast` |
 | `Look look()`, `Look rounded()` | the normal one, to change with `with`: round corners, lines as thick everywhere |
 | `Look sans()` | for interfaces: squarer corners, level strokes a little thinner |
 | `Look serif()` | for titles and stories: thin level strokes, and feet |

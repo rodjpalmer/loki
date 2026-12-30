@@ -18,7 +18,7 @@ Size: S is a session, M a few, L many.
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
 | | [Queries](#data-and-queries) and [libraries](#libraries) | S to M each | somebody who needs them |
-| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): retained `ctx.canvas` vector tree, paths, hit-testing, SVG-Tiny importer | L | |
+| | [2D vector scene graph and SVG](#2d-vector-scene-graph-and-svg): a view with pan and zoom for `loki:vector`, and reading SVG | M | |
 | **Some day** | [Real places and animals](#real-places-and-animals): maps, plants and animals from open data | L | `std:rig` |
 | | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
@@ -261,7 +261,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
-- [ ] Static SVG textures via `SDL3_image`: `SDL3_image` (already shipped with Loki) includes built-in NanoSVG support — verify `load_texture("icon.svg")` and consider exposing `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` for crisp DPI-scaled static icons (separate from the interactive [2D vector scene graph](#2d-vector-scene-graph-and-svg)).
+- [ ] Static SVG icons at any size: `load_texture("icon.svg")` works (SDL3_image has NanoSVG), but in the size that the file gives. `load_svg(path, w, h)` over `IMG_LoadSizedSVG_IO` would make them sharp on every screen. For drawings with parts to click see [`loki:vector`](#2d-vector-scene-graph-and-svg).
 - [ ] glTF skeletal animation.
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
@@ -269,25 +269,13 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## 2D vector scene graph and SVG
 
-Interactive, zoomable, procedural vector graphics built around a retained 2D scene graph (usable standalone and inside `loki:ui`'s `ctx.canvas`), with an SVG-Tiny importer layered on top rather than a separate engine. For static `.svg` files loaded directly as textures, see the `SDL3_image` item under [Libraries](#libraries).
+Done: `loki:vector`, the tree of shapes, its drawing by the processor and `pick`. See [its page](doc/API/media/vector.md). What is left, in this order:
 
-- [ ] **Retained 2D scene graph (standalone + `ctx.canvas` widget integration):**
-  - Node tree: `Group`, `Path`, `Rect` (with `rx`/`ry`), `Circle`/`Ellipse`, `Line`/`Polyline`/`Polygon`, `Text`, and `Image` (with source sub-rect cropping).
-  - Inherited 2D affine transform stack (`translate`, `rotate`, `scale`, `skew`, `matrix`), opacity, visibility, z-order, fill/stroke style inheritance, and node `id` lookup.
-  - Viewport camera: `viewBox`, fit modes, pan/zoom, and screen ↔ world coordinate conversion.
-  - Retained hit-testing: world AABB broadphase + inverse-transform point-in-fill / point-on-stroke queries so vector shapes and imported SVG elements can be hovered, clicked, dragged, and animated.
-- [ ] **Vector geometry & rendering backend (in Odin; goes beyond `loki/sdl3/ui2d.odin`'s convex `SDL.RenderGeometry` fans):**
-  - `Path` builder and adaptive curve flattening for `M/L/H/V/Q/T/C/S/A/Z` (cubic/quadratic Beziers and elliptical arcs).
-  - Concave & holed polygon fills supporting both `nonzero` and `evenodd` winding rules. Two backend options:
-    - *CPU analytical/scanline rasterizer → `texture.Image` (~400–600 LOC in Odin):* handles AA, winding rules, holes, dashes, gradients, and `<clipPath>` cleanly in one place; cached to a `Texture` and re-rasterized on zoom/DPI change.
-    - *GPU earcut triangulation + `sdl:gpu` fragment/stencil shader:* best for live 60 FPS animated or panning paths (`SDL_Renderer` has no stencil buffer).
-  - Stroke expansion (~200–300 LOC): variable width, `linecap` (`butt`, `round`, `square`), `linejoin` (`miter`, `round`, `bevel`, miter limit), and `dasharray`/`dashoffset`.
-  - Paint & clipping: arbitrary-angle multi-stop linear and radial gradients, plus non-rectangular clip paths (`<clipPath>`).
-- [ ] **SVG-Tiny importer (~400–600 LOC in Odin over `core:encoding/xml`, shared with XML in `loki:encode`):**
-  - Parse `<svg>`, `viewBox`, `<g>`, `<defs>`/`<use>`, basic shapes, `<path d="...">` (absolute & relative commands), `transform="..."`, CSS/hex/`rgb()`/named colors, `<linearGradient>`/`<radialGradient>`, and `<clipPath>`.
-  - Emit directly into the same retained scene graph so imported SVGs are immediately zoomable, mutable, and hit-testable.
-- **Out of scope for v1:** full CSS cascade, `<filter>` effects (blur/drop-shadow), `<mask>`, text-on-a-path, `<pattern>`, and SMIL animations.
-- [ ] **Tests & showcase:** unit tests for curve flattening, `nonzero`/`evenodd` fills, stroke caps/joins, affine hit-testing, and SVG parsing; interactive pan/zoom + clickable vector diagram/card/map example inside `ctx.canvas`.
+- [ ] **A view for windows and `loki:ui`:** shows a `vector.Scene` in the rect of `ctx.canvas()` or in a plain window. Makes a new texture only after a change (`Scene.image` gives the same `Image` until then); pan by dragging and zoom at the mouse with the wheel (`Scene.draw_with`); says which node is hovered, clicked or dragged.
+- [ ] **SVG:** `vector.load_svg(text)` fills the same tree. `<svg>` with `viewBox`, `<g>`, `<defs>` and `<use>`, the basic shapes, `<path>`, `transform`, colours (names, hex, `rgb()`), `style="..."`, `<linearGradient>`, `<radialGradient>`, `<clipPath>`, `<text>` in our own letters. What groups hand down is worked out while reading, as nodes don't inherit. It lists what it left out. Uses `core:encoding/xml`, which XML in `loki:encode` could share.
+- [ ] **Showcase:** a map or diagram to pan, zoom and click.
+- Not planned: all of CSS, `<filter>`, `<mask>`, `<pattern>`, text on a path, SMIL.
+- Only if needed: drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
 
 ## Standard library modernization
 

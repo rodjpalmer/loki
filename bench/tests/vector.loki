@@ -1,0 +1,253 @@
+// loki:vector: paths, fills, strokes, the tree, and what is under the mouse
+import "loki:vector";
+import "loki:texture";
+import "std:font";
+
+vector.Scene small(int w = 20, int h = 20) { return vector.scene(w, h, 0xffffff); }
+int at(vector.Scene s, int x, int y) { return s.image(int(s.w), int(s.h)).color(x, y); }
+bool near(float a, float b, float d = 0.01) { return abs(a - b) <= d; }
+
+// How much is painted, in pixels: black on nothing
+float inked(vector.Scene s) {
+    s.background = vector.NONE;
+    texture.Image i = s.image(int(s.w), int(s.h));
+    float sum = 0;
+    for (int y : 0..i.h) for (int x : 0..i.w) sum += i.alpha(x, y) / 255.0;
+    return sum;
+}
+
+test "a rect covers whole pixels, and parts of them" {
+    vector.Scene s = small();
+    vector.Node r = s.root.rect(5, 5, 10, 10);
+    r.fill = 0xff0000;
+    assert(at(s, 5, 5) == 0xff0000 && at(s, 14, 14) == 0xff0000);
+    assert(at(s, 4, 5) == 0xffffff && at(s, 15, 14) == 0xffffff && at(s, 5, 15) == 0xffffff);
+    r.x = 5.5;
+    assert(at(s, 5, 8) == 0xff8080 && at(s, 6, 8) == 0xff0000 && at(s, 15, 8) == 0xff8080, "half of a pixel");
+    assert(at(s, 16, 8) == 0xffffff);
+}
+
+test "areas" {
+    vector.Scene s = small(100, 100);
+    vector.Node c = s.root.circle(50, 50, 30);
+    assert(near(inked(s), PI * 900, 5));
+    c.w = 80;
+    assert(near(inked(s), PI * 40 * 30, 5));
+    c.hidden = true;
+    vector.Node p = s.root.path("M10 10 L90 10 L10 90 z");
+    assert(near(inked(s), 3200, 3));
+    p.shape = try vector.read("M10 50 A40 40 0 0 1 90 50 z");
+    assert(near(inked(s), PI * 800, 5), "half a disc");
+    p.shape = try vector.read("M0 0 C 0 60 60 0 60 60 L 0 60 z");
+    assert(near(inked(s), 1800, 5), "a curve that is the same on both sides");
+    p.shape = vector.Path{}.rect(10, 10, 40, 40, 20);
+    assert(near(inked(s), PI * 400, 3), "corners so round that it is a disc");
+}
+
+test "holes" {
+    vector.Scene s = small(60, 60);
+    vector.Node n = s.root.shape_of(vector.Path{}.rect(10, 10, 40, 40).rect(20, 20, 20, 20));
+    assert(near(inked(s), 1600, 0.1));
+    n.even_odd = true;
+    assert(near(inked(s), 1200, 0.1));
+    n.even_odd = false;
+    n.shape = try vector.read("M10 10 h40 v40 h-40 z M20 20 v20 h20 v-20 z");
+    assert(near(inked(s), 1200, 0.1), "the other way around is a hole");
+}
+
+test "strokes" {
+    vector.Scene s = small(100, 100);
+    vector.Node l = s.root.line(20, 50, 80, 50, 10);
+    assert(near(inked(s), 600, 0.1));
+    l.cap = .Square;
+    assert(near(inked(s), 700, 0.1));
+    l.cap = .Round;
+    assert(near(inked(s), 600 + PI * 25, 1));
+    l.cap = .Butt;
+    l.dash = [10.0, 5];
+    assert(near(inked(s), 400, 0.1), "a line of 60: 10 of each 15");
+    l.dash_offset = 10;
+    assert(near(inked(s), 400, 0.1) && s.image(100, 100).alpha(21, 50) == 0, "begins with a gap");
+    l.remove();
+
+    vector.Node r = s.root.rect(30, 30, 40, 40);
+    r.fill = vector.NONE; r.stroke = 0; r.width = 10;
+    assert(near(inked(s), 50 * 50 - 30 * 30, 0.1), "sharp corners");
+    r.join = .Bevel;
+    assert(near(inked(s), 1600 - 4 * 12.5, 0.5));
+    r.join = .Round;
+    assert(near(inked(s), 1600 - 4 * (25 - PI * 25 / 4), 1));
+    r.join = .Miter; r.miter = 1;
+    assert(near(inked(s), 1600 - 4 * 12.5, 0.5), "too sharp for that limit");
+
+    r.hidden = true;
+    vector.Node ring = s.root.circle(50, 50, 30);
+    ring.fill = vector.NONE; ring.stroke = 0; ring.width = 6;
+    assert(near(inked(s), PI * (33 * 33 - 27 * 27), 5));
+    ring.fill = 0;
+    assert(near(inked(s), PI * 33 * 33, 5));
+}
+
+test "a stroke that crosses itself is not darker there" {
+    vector.Scene s = small(40, 40);
+    vector.Node l = s.root.polyline([5.0, 5, 35, 35, 35, 5, 5, 35], 6);
+    l.stroke_alpha = 0.5;
+    assert(at(s, 20, 20) == at(s, 10, 10) && at(s, 20, 20) != 0xffffff);
+}
+
+test "groups move, turn and scale what is in them" {
+    vector.Scene s = small(40, 40);
+    vector.Node g = s.root.group(20, 20);
+    vector.Node r = g.rect(5, -2, 10, 4);
+    r.fill = 0x0000ff;
+    assert(at(s, 30, 20) == 0x0000ff && at(s, 20, 30) == 0xffffff);
+    g.angle = 90;
+    assert(at(s, 30, 20) == 0xffffff && at(s, 20, 30) == 0x0000ff, "clockwise");
+    g.set_scale(0.5);
+    assert(at(s, 20, 24) == 0x0000ff && at(s, 20, 30) == 0xffffff);
+    vector.Point p = r.to_scene(0, 0);
+    assert(near(p.x, 21) && near(p.y, 22.5));
+    vector.Point q = r.from_scene(p.x, p.y);
+    assert(near(q.x, 0) && near(q.y, 0));
+    vector.Box b = r.bounds();
+    assert(near(b.x, 19) && near(b.y, 22.5) && near(b.w, 2) && near(b.h, 5));
+}
+
+test "a group fades as one" {
+    vector.Scene s = small();
+    vector.Node g = s.root.group();
+    g.rect(0, 0, 15, 20).fill = 0xff0000;
+    g.rect(5, 0, 15, 20).fill = 0x0000ff;
+    g.opacity = 0.5;
+    assert(at(s, 2, 10) == 0xff8080 && at(s, 10, 10) == 0x8080ff, "no red under the blue");
+    assert(at(s, 18, 10) == 0x8080ff);
+}
+
+test "clips" {
+    vector.Scene s = small(60, 60);
+    vector.Node g = s.root.group();
+    g.clip = vector.Path{}.circle(30, 30, 20);
+    vector.Node r = g.rect(0, 0, 60, 60);
+    assert(near(inked(s), PI * 400, 3));
+    g.opacity = 0.5;
+    assert(near(inked(s), PI * 200, 3));
+    assert(s.pick(30, 30) == r && s.pick(12, 12) == null, "nothing to click outside of it");
+    g.clip = vector.Path{};
+    assert(inked(s) == 0.0);
+}
+
+test "gradients" {
+    vector.Scene s = small(100, 10);
+    vector.Node r = s.root.rect(0, 0, 100, 10);
+    r.fill_gradient = vector.linear([0x000000, 0xffffff], 0, 0, 1, 0);
+    int[] row = [at(s, x, 5) & 255 for x in [0, 25, 50, 75, 99]];
+    assert(abs(row[0] - 1) <= 1 && abs(row[1] - 65) <= 1 && abs(row[2] - 129) <= 1 && abs(row[3] - 193) <= 1 && row[4] >= 253, format("{}", row));
+    r.fill_gradient.places = [0.5, 0.5];
+    assert(at(s, 48, 5) == 0 && at(s, 52, 5) == 0xffffff, "a hard edge");
+    r.fill_gradient = vector.Gradient{.absolute = true, .x2 = 10, .colors = [0, 0xffffff], .spread = .Repeat, .matrix = vector.identity()};
+    assert(at(s, 3, 5) == at(s, 53, 5) && at(s, 3, 5) != at(s, 8, 5));
+
+    vector.Scene t = small(100, 100);
+    vector.Node c = t.root.circle(50, 50, 50);
+    c.fill_gradient = vector.radial([0xff0000, 0x0000ff]);
+    assert((at(t, 50, 50) >> 16) > 250 && (at(t, 2, 50) & 255) > 240 && at(t, 25, 50) == at(t, 74, 49));
+}
+
+test "pictures" {
+    texture.Image two = texture.Image{.w = 2, .h = 1, .rgba = binary([u8(255), 0, 0, 255, 0, 255, 0, 255])};
+    vector.Scene s = small(40, 20);
+    vector.Node p = s.root.image(two, 0, 0, 40, 20);
+    assert(at(s, 3, 10) == 0xff0000 && at(s, 36, 10) == 0x00ff00);
+    p.part = vector.Box{1, 0, 1, 1};
+    assert(at(s, 36, 10) == 0x00ff00);
+    assert(s.pick(5, 5) == p);
+}
+
+test "what is under the mouse" {
+    vector.Scene s = small(100, 100);
+    vector.Node a = s.root.rect(10, 10, 50, 50);
+    vector.Node b = s.root.circle(60, 60, 20);
+    assert(s.pick(20, 20) == a && s.pick(55, 55) == b && s.pick(42, 42) == a && s.pick(90, 90) == null);
+    b.to_back();
+    assert(s.pick(55, 55) == a && s.root.children[0] == b);
+    a.ignored = true;
+    assert(s.pick(55, 55) == b);
+    vector.Node l = s.root.line(0, 90, 100, 90, 1);
+    assert(s.pick(50, 92) == null && s.pick(50, 92, 3) == l);
+    vector.Node ring = s.root.circle(80, 20, 10);
+    ring.fill = vector.NONE; ring.stroke = 0;
+    assert(s.pick(80, 20) == null && s.pick(90, 20) == ring);
+}
+
+test "the tree" {
+    vector.Scene s = small();
+    vector.Node g = s.root.group();
+    vector.Node a = g.rect(0, 0, 1, 1);
+    a.id = "a";
+    assert(s.find("a") == a && s.find("b") == null && a.parent == g);
+    s.root.add(a);
+    assert(g.children.len == 0 && a.parent == s.root && a.place() == 1);
+    int n = 0;
+    for (vector.Node x : s.root.all()) n++;
+    assert(n == 3);
+    a.remove();
+    assert(s.find("a") == null && a.parent == null);
+}
+
+test "the same picture until something changes" {
+    vector.Scene s = small();
+    vector.Node r = s.root.rect(5, 5, 5, 5);
+    texture.Image one = s.image(20, 20);
+    assert(s.image(20, 20) == one);
+    r.x = 6;
+    texture.Image other = s.image(20, 20);
+    assert(other != one && s.image(20, 20) == other && s.image(40, 40) != other);
+}
+
+test "it fits into a picture of another shape" {
+    vector.Scene s = vector.scene(10, 10, 0xffffff);
+    s.root.rect(0, 0, 10, 10).fill = 0x00ff00;
+    texture.Image i = s.image(40, 20);
+    assert(i.color(9, 10) == 0xffffff && i.color(10, 10) == 0x00ff00 && i.color(29, 10) == 0x00ff00 && i.color(30, 10) == 0xffffff);
+}
+
+bool same(string a, string b) {
+    vector.Path x = vector.read(a) catch (e) { return false; };
+    vector.Path y = vector.read(b) catch (e) { return false; };
+    return format("{}", x.data) == format("{}", y.data);
+}
+string problem(string d) { vector.read(d) catch (e) { return e.message; }; return "none"; }
+
+test "the text of a path" {
+    assert(same("m1 2 3 4h-1v2", "M1 2L4 6L3 6L3 8"));
+    assert(same("M10-5.5.5L+1e1,2", "M10 -5.5 L.5 0") == false && same("M10-5.5 1 2", "M10 -5.5 L1 2"));
+    assert(same("M0 0c1 1 2 2 3 3s4 4 5 5", "M0 0C1 1 2 2 3 3 C4 4 7 7 8 8"), "the first point again, mirrored");
+    assert(same("M0 0q5 5 10 0t10 0", "M0 0Q5 5 10 0Q15 -5 20 0"));
+    assert(same("M0 0a5 5 0 1110 0", "M0 0A5 5 0 1 1 10 0"), "flags without spaces");
+    assert(same("M5 5h5zl1 1", "M5 5L10 5zL6 6"));
+    assert(problem("L1 2") == "path: the first command has to be M" && problem("M1 2 L3") == "path: a number should be at 8");
+    assert(problem("M1 2 X") == "path: there is no command 'X' (at 6)" && problem("M1 2z3") != "none" && problem("") == "none");
+}
+
+test "text" {
+    vector.Scene s = small(200, 60);
+    font.Letters letters = font.letters();
+    vector.Node t = s.root.text("Hi", 10, 10, 30, letters);
+    vector.Box b = t.bounds();
+    assert(near(b.x, 10, 0.6) && near(b.w, letters.width("Hi", 30), 1), format("{}", b));
+    assert(near(b.h, 21, 1), "a capital is 0.7 of the size");
+    assert(s.pick(b.x + b.w / 2, b.y + b.h / 2) == t, "between the letters too");
+    t.align = .Middle;
+    t.words = "Hi\nyou";
+    vector.Box c = t.bounds();
+    assert(c.h > 50 && near(c.x + c.w / 2, 10, 1.5));
+}
+
+test "numbers that are none paint nothing" {
+    vector.Scene s = small();
+    vector.Node g = s.root.group();
+    g.rect(0, 0, 20, 20);
+    g.x = 0.0 / 0.0;
+    vector.Node big = s.root.line(-1e30, 10, 1e30, 10, 2);
+    assert(at(s, 3, 3) == 0xffffff && at(s, 10, 10) == 0);
+}
