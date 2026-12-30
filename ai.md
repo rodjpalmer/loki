@@ -72,6 +72,7 @@ apps/critter/
 - Run from the root of the repository: `loki apps/critter`. Arguments for the program: `loki apps/critter -- a b`.
 - Keep the rules in a module that has no window, and test them: `loki -test apps/critter` also runs the tests of its modules.
 - Write paths with `app.assets` and `app.state` only. Never `"apps/critter/..."`: a bundle has no such folder.
+- `assets/` in the root of the repository holds files to share (now: `assets/fonts/`, Noto Sans with symbols and emoji). No program can load from it: **copy** the files that you need, and their licence, into `apps/NAME/assets/`, then use `app.assets.path("NotoSans-Regular.ttf")`. Copy only what is used: a bundle packs all of it.
 - Before you write something new, read the nearest program and copy its shape:
 
 | To make | Read |

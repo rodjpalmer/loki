@@ -399,6 +399,8 @@ Options (`-fps` and `-tick` are `loki.exe` only): `-fps:N` (cap; vsync off while
 | `heist/heist.loki` | runner | The Night Shift: a small game of sneaking on `std:coro`. `night.loki`: the story, the talks and the guards as scripts, without a window, with a bot that wins it in the tests. `heist.loki` draws what they say |
 | `tracker/tracker.loki` | runner | a tracker: 8 tracks, 8 patterns of 64 bars, all presets (`presets.loki`) and effects (`fx_panel.loki`); `model.loki` plays, saves and loads |
 
+**Shared assets.** `assets/` in the root is a store for whoever writes a program, not for programs: they see only their own `assets/`, so copy the files over (with their licence, such as `assets/fonts/OFL.txt`), and only those in use. Git ignores the store, so a fresh clone doesn't have it; the copies in `apps/NAME/assets/` are committed.
+
 **Examples.** Each folder, of an app too, runs by its name (`loki examples/hello`): keep the script named after the folder, or say `main` in a `meta.toml` where a folder has several programs. People and small models copy from the examples, so they use the newest syntax: `switch` on `ev.key`, `with`, `for (int i, T x : xs)`, comprehensions, and one table of structs (functions as fields too) rather than lists side by side. An example that grows gets a second file. [ai.md](ai.md) says which one to read for what: keep that table right when a folder comes or goes.
 
 | Example | Run with | Shows |
