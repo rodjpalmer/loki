@@ -63,6 +63,12 @@ _loki_exit :: proc(code: int) -> ! {
 	os.exit(code)
 }
 
+// sys.exit: at once, without waiting for threads. Not `-> !`, as Odin refuses statements after such a call.
+_loki_sys_exit :: proc(code: int) {
+	_loki_restore_console()
+	os.exit(code)
+}
+
 _loki_assert :: #force_inline proc(at: int, cond: bool) {
 	if !cond do _loki_panic(at, "assertion failed")
 }
