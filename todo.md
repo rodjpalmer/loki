@@ -11,6 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
+| | [Standard library modernization](#standard-library-modernization): bugs, `switch!`, lazy `Iter<T>`, `signature`, POD keys across `std/` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -144,6 +145,108 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 - [ ] XML in `loki:encode`.
 - [ ] Signed or encrypted saves and asset packs (`core:crypto`, chacha20poly1305 and ed25519).
 - [ ] Only if needed: curl (HTTP/2), ggpo (rollback netcode), AMQP or Kafka.
+
+## Standard library modernization
+
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). 29 modules have concrete upgrades organized into 5 waves. Waves 1–4 are **100% backwards-compatible**; Wave 5 is opt-in `class` → `struct` (zero repo callers null-check them, though external `== null` checks would break).
+
+#### Wave 1 — Bug fixes, leaks & fragile enum bounds (6 files, backwards-compatible)
+
+- [ ] `std/audio/sfx.loki`:
+  - Fix `varied()` (L111–130): `s.from = s.from * pitch;` mutates `s.from` *before* `s.from == s.to` is checked on the next line, giving constant-pitch sounds (`.Coin`, `.Heal`, `.Blip`) an unintended pitch sweep. Rewrite with `s with { ... }` to read original `s.from`/`s.to` and remove 10 imperative mutations.
+  - Use `switch! (kind)` in `sound()` (L69–108); keep `switch (s.wave)` (L189) as plain `switch` (external `audio.Wave` enum).
+  - Replace hardcoded `Kind.Win` bound in `init()` (L285) with `for (int k : type_of(Kind).values) of(Kind(k));`.
+  - Comprehension in `Clip.play()` (L244–246): `voices = [v for v in voices if audio.sample_playing(v)];`.
+- [ ] `std/forms_ui.loki`:
+  - Fix GPU texture leak in `run()` (L94): `font.Face f = font.face(17); defer f.free();` so modal forms opened inside an existing window don't leak a texture on exit.
+  - Add `defer ctx.pop_id();` in `draw()` (L24) and remove unused `import "loki:themes";` (L13).
+  - Cross-module `switch! (f.kind)` in `field()` (L56–68) covering `.Toggle`, `.Choice`, and `case .Text, .Int, .Float:` so new `forms.Kind` variants fail to compile here instead of falling into a textbox.
+- [ ] `std/saves.loki`:
+  - Fix `filled()` (L78–85): replace `text[0] != '{'` (breaks on leading whitespace/newlines and ignores nested structs) with `if (a is Fields have)` / `if (b is Fields defaults)` + recursive `merge_missing(have, defaults)`.
+  - Comprehension in `Store.names()` (L61–66): `[strings.without_suffix(f, ".json") for f in found]`.
+- [ ] `std/cells.loki`:
+  - Replace fragile ordinal indexing `LINES[int(style)]` (L84–94, L129) on cross-module `themes.Border` with `switch! (style)` returning `struct _BoxChars { rune h, v, tl, tr, bl, br; }`, eliminating magic indices and OOB/reorder risk.
+- [ ] `std/2d/particles2d.loki`:
+  - Replace hardcoded `Kind.Explosion` bound in `particles()` (L286 — OOB crash risk in `Particles.effect(k)` if `Kind` grows) with `for (int _ : type_of(Kind).values) p.places.push(-1);`.
+  - Use `switch! (kind)` in `look()` (L55) and `switch! (look.shape)` in `Effect.draw()` (L190). (Keep `Particles.burst()` at L259 as plain `switch`.)
+- [ ] `std/3d/grid3d.loki`:
+  - Replace `["wall", "floor", "ceiling", "post", "door"][int(w)]` in `name_of()` (L41 — allocates a 5-element `string[]` on every raycast hit) with `switch! (w)`.
+  - Replace linear `Maker` search in `pieces()` (L100, L329–352) with a local `struct PieceKey { What what; int skin; }` + `map[PieceKey]Maker`, removing transient `Grid.makers`.
+
+#### Wave 2 — Lazy `Iter<T>` / `TryIter<T>` streaming & zero-alloc data structures (9 files, backwards-compatible)
+
+- [ ] `std/iter.loki`:
+  - Add generic `signature`s: `Pred<T>`, `Map<T, U>`, `Fold<U, T>`.
+  - Add `TryIter<T>` pipeline support: `try_of<T>`, `try_where<T>`, `try_each<T, U>`, `try_take<T>`, `try_skip<T>`, `try_all<T>` (`T[]!`), `try_count<T>` (`int!`), `try_fold<T, U>` (`U!`).
+  - Add short-circuiting sinks & flattening: `T! first<T>(Iter<T>)`, `T! find<T>(Iter<T>, Pred<T>)`, `bool any<T>(Iter<T>, Pred<T>)`, `Iter<U> flat_map<T, U>(...)`, `Iter<T> flatten<T>(Iter<Iter<T>>)`.
+- [ ] `std/strings.loki`:
+  - O(1) `capitalize()` (L95–98) via `for (string ch : s) return upper(ch) + s[ch.len:]; return s;` instead of allocating `chars(s)`.
+  - Add lazy `Iter<string>` generators (`each_line`, `each_split`, `each_word`); rewrite `lines()` (L120–124) as `[l for l in each_line(s)]` to eliminate the 3-pass `split(replace(...))` allocation storm.
+  - Default `string fill = " "` on `pad_left`/`pad_right`/`center` (L19, L25, L31) for `|>` pipe ergonomics.
+  - Direct UTF-8 slicing in `without_prefix`/`without_suffix` (L91–92), dropping the unnecessary `binary` round-trip.
+- [ ] `std/set.loki`:
+  - Add lazy `Iter<T> iter() { for (T x, bool _ : entries) yield x; }`.
+  - Iterate `entries` directly inside `is_subset`, `union`, `intersect`, `except`, and `copy` — eliminates 1–2 intermediate `T[]` slice allocations per call and enables O(1) short-circuit in `is_subset`.
+- [ ] `std/queue.loki`:
+  - Add `Iter<T> drain()` and fallible `T! try_pop()` / `T! try_peek()` (`error(.End, "queue is empty")`) on both `Queue<T>` and `PriorityQueue<T>` (keep existing `pop()`/`peek()` unchanged).
+  - Simplify `Queue.pop` compaction (L25–30) with `items = head == items.len ? [] : [x for x in items[head:]]; head = 0;`.
+- [ ] `std/2d/physics2d.loki`:
+  - Add lazy zero-alloc `Grid.near(Box)` (`Iter<int>`) and `Grid.each_pair()` (`Iter<Pair>`), and rewrite `Grid.pairs()` (L412–427) internally to use `near()` — eliminates $N$ temporary `int[]` allocations and $N$ sorts per tick while preserving `at()`'s sorted `int[]`.
+- [ ] `std/nav.loki`:
+  - Zero-alloc early-exit `Ground.sees()` (L169–173): run canonicalized Bresenham stepping directly with immediate `return false` instead of allocating 1–2 `Spot[]` slices via `line()`.
+  - Add lazy generators: `Ground.ray(Spot a, Spot b)`, `Eyes.visible()`, and `Flow.path(Spot from)`.
+- [ ] `std/procgen.loki`:
+  - Add `signature bool SpotFits(Spot s);` for `Map.scatter` (L129) and additive lazy `Map.scattered(...)` (`Iter<Spot>`). Keep Bridson `points()` eager (stopping early via `iter.take` clumps around the seed).
+- [ ] `std/3d/groundcover.loki` & `std/3d/water.loki`:
+  - Replace `map[string]Piece` + `format("{} {}", cx, cz)` chunk keys with an 8-byte inline POD `struct Cell { i32 cx, cz; }` (`map[Cell]Piece`) — zero heap allocation and zero refcounting across chunk-lookup loops (verified: zero repo callers index `.pieces["..."]`).
+  - Drop `max_int` in `groundcover.loki` (L447) for built-in `imax`. Keep `water.Sheet` as `class` (nulled after GPU upload).
+
+#### Wave 3 — Exhaustive `switch!`, multi-case `switch`, `with { ... }` & hot-loop cleanups (12 files, backwards-compatible)
+
+- [ ] `std/forms.loki`: convert all 6 `forms.Kind` dispatch sites (`Field.found`, `Field.value`, `Field.typed`, `Form.press`, `Form.field_at`, `answers<T>`) to `switch! (kind)`.
+- [ ] `std/tui.loki`: convert `from_palette` (`themes.Border`, L74–81), `badge` (`BadgeKind`, L198–204), and `_glyphs` (`term.BoxStyle`, L223–229) to `switch!` with explicit `.Single`/`.Accent` cases; drop `_rep` (L232) for `strings.repeat`; use comprehension `[term.visible_width(h) for h in headers]` in `table` (L334).
+- [ ] `std/scene.loki`: `switch!` on `Cover` (`Stage.draw`, L93) and `Kind` (`Menu.press`, `Menu.shown`, `Menu.widest`, L224–279); add `signature vec2.Vec2 Pointer();` for `Menu.pointer` (L145); replace `under[under.len - 1]; under.remove(...)` with `under.pop()` in `Stage.close` (L60).
+- [ ] `std/actions.loki`: `switch! (i.kind)` in `Map.strength` (L109) and `Map.label` (L142); add named `signature`s (`KeySource`, `MouseSource`, `ButtonSource`, `AxisSource`) for `Map`'s 4 input-source fields (L49–52).
+- [ ] `std/weather.loki`: `switch! (k)` in `mood_of` (L84); rewrite `nordic`, `desert`, `tropical`, and `haze` (L130–152, L193–201) with declarative `with { ... }`; use `format("{:02d}:{:02d}", ...)` in `Clock.text()` (L47) and drop `two()`.
+- [ ] `std/sprites.loki`: `switch! (kind)` in `monster_of` (L331) and `item` (L516); use `type_of(Monster).values` in `monster()` (L314) instead of hardcoded `next_int(0, 4)`; add `signature int PixelMap(int x, int y);` and `signature int ColorMap(int color);` for `remade` (L103) and `recolored` (L148).
+- [ ] `std/spline.loki`: `switch! (up)` in `path()` (L275–283 — also avoids unused `vec3.up().reject(f.forward)` work in `.Carried` mode).
+- [ ] `std/shiny.loki`: collapse 55+ chained `if (k == ... || k == ...)` branches across `subcategories()` (L1545), `biome()` (L1562), and `category()` (L1630) into multi-case `switch (lower(name))`; replace 10-line loop in `posterize()` (L112–122) with a comprehension.
+- [ ] `std/3d/shooter3d.loki`: `switch!` on all 4 enums (`FireMode`, `VisualKind`, `TrailKind`, `SoundKind`) across 6 sites (`fire_from` L1484, `draw_solid` L2033, `draw_glow` projectiles L2094 & traces L2143, `_weapon_patch` L2258, `play_fire` L2359); `signature float Ground(float x, float z);` on `on_ground` (L264); comprehension pruning for `traces`/`shockwaves`/`bursts`/`lights` in `System.update` (L1690–1725); `for (int i, Projectile pr : ...)` in `Renderer`; multi-case `switch` in `has_alt_preset` (L1301). Optional additive `Weapon! try_preset(string name)`.
+- [ ] `std/3d/weapons.loki`: `switch!` on `Hand` (`_hand_sign` L200, `hand_name` L209, `next_hand` L218), `PartShape` & `PartRole` (`Renderer.draw` L1179, L1226), and cross-module `shooter3d.VisualKind` (`for_weapon` L765–774); multi-case arms in `for_weapon` (L734–762). Keep `ModelSpec` as `class` (nullable for unarmed state).
+- [ ] `std/3d/player3d.loki`: named `signature`s (`Ground`, `ScalarField`, `VectorField`, `Zone`) for `World`'s 7 callback fields (L69–75) and `on_land` (L106) — keep `World` as `class` (shared live reference); `switch! (gait)` with multi-case arms in `Walker.one_step` (L320–328); rewrite `first_person`, `third_person`, `arena`, `full_flight`, `full_race` (L191–218, L907–916, L1173–1182) with `with { ... }`.
+- [ ] `std/3d/foliage.loki`: `switch! (spec.leaf_style)` in `_emit_foliage` (L691–769); replace 120-line ASCII magic-number turtle interpreter (L841–962) with `for (rune ch : prog)` + multi-case `switch (ch)` using rune literals; fix 6× per-vertex `bmin = bmin with { ... }` copies in `_MeshAcc.add_vert` (L212–217) & `generate` (L980–985) using direct CoW field assignment; add lazy `Iter<Plant> forest_stream(...)` (L1599–1606); drop `_imax`/`_imin`/`_join_chunks`/`_join_all` for built-in `imax`/`imin` and `strings.join`. Optional additive `Spec! try_spec(string name)`.
+
+#### Wave 4 — Named `signature` polish (4 files, backwards-compatible)
+
+- [ ] `std/slices.loki`: `signature bool Pred<T>(T x);`, `signature float Score<T>(T x);`.
+- [ ] `std/signal.loki`: `signature void Handler<T>(T value);` (keep `Listener<T>` as `class` — required for re-entrant `disconnect()`).
+- [ ] `std/coro.loki`: `signature bool Check();`, `Step(float t)`, `Action()`, `OnError(Error e)`.
+- [ ] `std/3d/camera3d.loki`: `signature float Sight(vec3.Vec3 from, vec3.Vec3 to);`, `signature float Ground(float x, float z);`.
+
+#### Wave 5 — Opt-in value `struct` conversions (5 files)
+
+Zero callers in `examples/` or `std/` null-check or alias-mutate these, though external `== null` checks would become compile errors.
+
+- [ ] `std/shiny.loki`: `class Named` → `struct Named` (saves ~100+ heap allocs per `all()`/`category()` call).
+- [ ] `std/3d/foliage.loki`: `class Spec`, `MeshData`, `Plant` → `struct` (prevents null-deref and accidental shared-preset mutation).
+- [ ] `std/3d/groundcover.loki`: `class Plant` → `struct Plant` (pure 9-field preset container).
+- [ ] `std/3d/world.loki`: `class Scene` → `struct Scene` (prevents null-deref on uninitialized `world.Scene`) + `heard?.stop()`.
+- [ ] `std/sprites.loki`: additive `struct Hsv { float h, s, v; }` + `Hsv hsv_of(int color)` used internally by `hue_turned` (leaving `to_hsv` intact for `examples/heist/heist.loki`).
+
+#### Already clean (do not churn) & design constraints
+
+- Already idiomatic: `std/path.loki`, `std/timer.loki`, `std/tween.loki`, `std/vec2.loki`, `std/vec3.loki`, `std/cells_ui.loki`, `std/font.loki`, `std/2d/camera2d.loki`, `std/2d/popups.loki`, `std/audio/mixer.loki`, `std/audio/score.loki`, `std/3d/sky.loki`.
+- Do not force `Interface.method` + `this`-param functions onto `std/` callbacks (they close over external game state, not fields on the callback holder; `signature` is the right abstraction).
+- Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
+- Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
+
+#### Verification checklist
+
+- Run affected `bench/tests/*.loki` suites with both JIT and `-no-jit`.
+- Add targeted unit tests for `sfx.varied` (constant-pitch `.Coin`), `saves.filled` (leading whitespace + nested struct defaults), and Wave 2 lazy `Iter<T>`/`TryIter<T>`/`try_pop`/POD-key paths.
+- Run `.\bin\loki.exe -check` across `examples/**/*.loki` to verify zero caller regressions.
+- Update `doc/API/std/*.md` for new public APIs added in Wave 2.
+- Spot-check `loki-tp` compilation on modules using `TryIter<T>`, `switch!`, and POD `struct Cell` map keys.
 
 ## To decide
 
