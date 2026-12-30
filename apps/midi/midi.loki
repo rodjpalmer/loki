@@ -1,0 +1,707 @@
+// midi.loki - a player for MIDI files, on the instruments of std:audio/gm. No samples: every
+// sound is computed.
+//
+//   loki apps/midi                     goes on with the last playlist
+//   loki apps/midi -- song.mid         or several, or a folder; or drop them on the window
+//
+//   Space   play, pause                Left, Right   a bar back, on
+//   N, B    next, previous song        Up, Down      louder, quieter
+//   L       repeat: all, one, off      + -           transpose
+//   O, F    open files, a folder       P             the playlist
+//   1 to 0  mute a channel, with Shift hear only that one       R   as written
+//
+// Click the name of an instrument to choose another, drag the bar beside it for its volume,
+// and drag the notes or the picture of the song to go somewhere else.
+//
+// song.loki knows the files; this one has the window.
+
+import "loki:app";
+import "loki:audio";
+import "loki:sys";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "sdl:desktop";
+import "sdl:files";
+import "std:audio/gm";
+import "std:font";
+import "std:path";
+import "std:saves";
+import "std:strings";
+import "song";
+
+const float LEFT = 340;             // the channels
+const float RIGHT = 250;            // the playlist
+const float TOP = 58;
+const float BOTTOM = 118;
+const float KEYS = 44;              // the keyboard beside the notes
+const float NOW = 0.28;             // where the present is, as a part of the notes
+const int RATE = 48000;
+
+// A colour for each channel
+const int[] COLORS = [0x5AA9FF, 0xFF8A5C, 0x6BD68A, 0xE07BE0, 0xFFD15C, 0x57D6D6, 0xFF6F91, 0xA58CFF,
+    0xB5D95A, 0xC9CED9, 0xF2A65A, 0x7FB8D9, 0xD98CB3, 0x8CD9B8, 0xD9C08C, 0x9AA7FF];
+
+enum Repeat { All, One, Off }
+
+class Settings {
+    string[] list;                  // paths
+    int at;                         // in it, -1: the song that comes with it
+    float volume;
+    Repeat repeat;
+    bool shows_list;
+}
+
+// What the listener changed on a channel
+class Strip {
+    bool mute, solo;
+    float volume;
+    int program;                    // -1: as the file has it
+}
+
+ui.Context ctx = null;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+font.Face normal = null;
+font.Face small = null;
+font.Face big = null;
+font.Face sung = null;
+
+saves.Store store = null;
+Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true};
+song.Song playing = null;
+int player = 0;
+Strip[] strips = [];
+float speed = 1;
+int transpose = 0;
+bool paused = true;
+float beat = 0;                     // what the window shows: moves evenly, the sound goes in steps
+float zoom = 80;                    // pixels for a beat
+string note = "";                   // a message, for a while
+float note_for = 0;
+int picking = -1;                   // the channel that gets another instrument
+int dialog = 0;
+float dropped = 0;                  // seconds since a file was dropped: several come one by one
+int dragging = 0;                   // 1: the notes, 2: the picture of the song, 100 on: a volume
+Export saving = null;
+
+bool! init() {
+    try window_open("MIDI Player", 1280, 760);
+    desktop.set_resizable(true);
+    desktop.set_min_size(960, 560);
+    normal = font.face(15, font.sans() with { weight = 0.09 });
+    small = font.face(12, font.sans() with { weight = 0.09 });
+    big = font.face(22, font.sans());
+    sung = font.face(26, font.rounded());
+    ctx = ui.create(ui_sdl.renderer_2d(small), ui_themes.modern_painter(), ui_themes.adwaita_dark() with {
+        surface = ui.hex(0x2A3042), surface_hover = ui.hex(0x39415A), surface_active = ui.hex(0x465070), border = ui.hex(0x3A425A),
+        panel = ui.hex(0x1D2130), bg = ui.hex(0x1D2130), row_height = 26, spacing = 5, padding = 8,
+    });
+    store = saves.Store{.dir = app.state.path(""), .problem = ""};
+    now = store.load("settings", now);
+    audio.reverb(0.7, 0.4, 0.3);
+    audio.master(now.volume);
+    gm.init();
+    string[] given = sys.args();
+    if (given.len == 0 || !open(given)) begin(now.at, false);
+    return true;
+}
+
+void shutdown() { if (store != null) store.save("settings", now); }
+
+void say(string text) { note = text; note_for = 5; }
+
+// --- The playlist ---------------------------------------------------------------------------
+
+// Files and folders. One file brings the others of its folder with it.
+bool open(string[] given) {
+    string[] found = [];
+    for (string g : given) {
+        if (g == "") continue;
+        if (files.is_dir(g)) for (string f : songs_in(g)) found.push(f);
+        else found.push(g);
+    }
+    if (found.len == 0) { say("There are no MIDI files in there"); return false; }
+    int at = 0;
+    if (found.len == 1) {
+        string[] others = songs_in(path.dir(found[0]));
+        for (int i, string f : others) if (path.base(f) == path.base(found[0])) at = i + 1;
+        if (at > 0) { others[at - 1] = found[0]; found = others; at--; }
+    }
+    string[] list = now.list;
+    int was = now.at;
+    now.list = found;
+    if (begin(at, true)) return true;
+    // One of several can be damaged; a single file that can't be read changes nothing
+    if (found.len == 1) { now.list = list; now.at = was; }
+    return found.len > 1;
+}
+
+string[] songs_in(string dir) {
+    string[] names = files.find(dir, "*") catch [];
+    return [path.join(dir, n) for n in names if song.is_midi(n)];
+}
+
+// Song `at` of the list, or the one that comes with the program. false: it can't be read
+bool begin(int at, bool plays) {
+    song.Song next = null;
+    if (at >= 0 && at < now.list.len) {
+        next = song.read(now.list[at]) catch (e) {
+            say(path.base(now.list[at]) + ": " + (files.exists(now.list[at]) ? "this isn't a MIDI file, or it is damaged" : "it is gone"));
+            if (playing == null) begin(-1, false);
+            now.at = at;                        // so that `next` goes on from here
+            return false;
+        };
+        if (next.notes.len == 0) say("This file has no notes");
+    }
+    now.at = next == null ? -1 : at;
+    if (next == null) next = song.prelude();
+    audio.stop_midi(player);
+    if (playing != null) audio.free_midi(playing.clip);
+    playing = next;
+    transpose = 0;
+    speed = 1;
+    picking = -1;
+    reset();
+    start(0, plays);
+    window_title(next.title + " - MIDI Player");
+    return true;
+}
+
+// The next one that can be read
+void skip(int by, bool plays) {
+    for (int tries : 0..now.list.len) {
+        int at = now.at + by;
+        if (at < 0) at = now.list.len - 1;
+        if (at >= now.list.len) at = 0;
+        if (begin(at, plays)) return;
+    }
+}
+
+void finished() {
+    if (now.repeat == .One || now.list.len == 0 && now.repeat == .All) start(0, true);
+    else if (now.repeat == .All || now.at + 1 < now.list.len) skip(1, true);
+    else start(0, false);
+}
+
+// --- Playing --------------------------------------------------------------------------------
+
+void reset() {
+    strips = [];
+    for (int i : 0..16) strips.push(Strip{.volume = 1, .program = -1});
+    for (int i : 0..16) apply(i);
+}
+
+void apply(int channel) {
+    Strip s = strips[channel];
+    audio.mute_track(channel, s.mute);
+    audio.solo_track(channel, s.solo);
+    audio.channel_volume(channel, s.volume * s.volume);
+    audio.midi_program(player, channel, s.program);
+}
+
+void start(float at, bool plays) {
+    audio.stop_midi(player);
+    player = gm.play(playing.clip);
+    audio.midi_pause(player, !plays);
+    audio.midi_speed(player, speed);
+    audio.midi_transpose(player, transpose);
+    if (at > 0) audio.midi_seek(player, at);
+    for (int i : 0..16) apply(i);
+    paused = !plays;
+    beat = at;
+}
+
+void pause(bool on) {
+    paused = on;
+    audio.midi_pause(player, on);
+}
+
+void seek(float at) {
+    beat = clamp(at, 0, max(playing.length() - 0.01, 0));
+    audio.midi_seek(player, beat);
+}
+
+// A bar on; or back to the beginning of this one, and from there to the one before
+void bar(int by) {
+    int b = playing.bar(beat);
+    if (by < 0 && beat - playing.bars[b] > 0.6) b++;
+    seek(playing.bars[imax(imin(b + by, playing.bars.len - 1), 0)]);
+}
+
+float tempo() {
+    float a = min(beat, playing.length() - 0.02);
+    return 0.6 / max(audio.midi_seconds(playing.clip, a + 0.01) - audio.midi_seconds(playing.clip, a), 0.0001) * speed;
+}
+
+bool heard(int channel) {
+    for (Strip s : strips) if (s.solo) return strips[channel].solo && !strips[channel].mute;
+    return !strips[channel].mute;
+}
+
+int program_of(song.Channel c) {
+    int own = strips[c.number].program;
+    return own >= 0 ? own : c.program(beat);
+}
+
+void follow(float dt) {
+    if (paused || saving != null) return;
+    if (!audio.midi_playing(player)) { finished(); return; }
+    float real = audio.midi_beat(player);
+    beat += tempo() / 60 * dt;
+    beat = abs(real - beat) > 0.5 ? real : beat + (real - beat) * min(dt * 6, 1);
+}
+
+// --- A sound file ---------------------------------------------------------------------------
+
+// Renders the song as it is set up now, a piece in each frame
+class Export {
+    string file;
+    i16[] samples;
+    int frames;
+    int all;
+    float back;                     // the beat to go on from afterwards
+}
+
+void export_to(string file) {
+    if (!strings.ends_with(lower(file), ".wav")) file += ".wav";
+    // What comes after the last note: the room
+    float seconds = playing.clip.length_seconds / speed + 2.5;
+    saving = Export{.file = file, .all = int(seconds * RATE), .back = beat};
+    audio.set_offline(true);
+    audio.stop_midi(player);
+    start(0, true);
+}
+
+void export_step() {
+    float until = time() + 0.04;
+    while (saving.frames < saving.all && time() < until) {
+        int n = imin(4800, saving.all - saving.frames);
+        for (float x : audio.render_offline(n)) saving.samples.push(i16(int(clamp(x, -1, 1) * 32767)));
+        saving.frames += n;
+    }
+    if (saving.frames < saving.all) return;
+    int bytes = saving.samples.len * 2;
+    binary head = binary("RIFF") + binary([u32(bytes + 36)]) + binary("WAVEfmt ") + binary([u32(16)]) + binary([u16(1), u16(2)])
+        + binary([u32(RATE), u32(RATE * 4)]) + binary([u16(4), u16(16)]) + binary("data") + binary([u32(bytes)]);
+    string file = saving.file;
+    bool failed = false;
+    app.system.write(file, head + binary(saving.samples)) catch (e) { failed = true; say(e.message); };
+    if (!failed) say("Wrote " + path.base(file));
+    export_end();
+}
+
+void export_end() {
+    float back = saving.back;
+    saving = null;
+    audio.stop_midi(player);
+    audio.set_offline(false);
+    start(back, false);
+}
+
+// --- Drawing --------------------------------------------------------------------------------
+
+void paint(int color, float alpha = 1) { set_color(color >> 16 & 255, color >> 8 & 255, color & 255, int(alpha * 255)); }
+
+void box(float x, float y, float w, float h, int color, float alpha = 1) { paint(color, alpha); fill_rect(x, y, w, h); }
+
+int mix(int a, int b, float t) {
+    int out = 0;
+    for (int shift : [16, 8, 0]) out = out << 8 | int(lerp(a >> shift & 255, b >> shift & 255, t));
+    return out;
+}
+
+// As much of a text as fits
+string fit(font.Face f, string s, float w) {
+    if (f.width(s) <= w) return s;
+    int n = char_count(s);
+    string out = s;
+    while (n > 0 && f.width(out + "…") > w) { n--; out = truncate(s, n); }
+    return out + "…";
+}
+
+bool inside(float x, float y, float w, float h) { return mouse_x() >= x && mouse_x() < x + w && mouse_y() >= y && mouse_y() < y + h; }
+
+const bool[] BLACK = [false, true, false, true, false, false, true, false, true, false, true, false];
+
+void draw_notes(float x, float y, float w, float h) {
+    song.Song s = playing;
+    set_clip_rect(x, y, w, h);
+    box(x, y, w, h, 0x12141D);
+    float drums = s.drums.len == 0 ? 0 : min(h * 0.3, s.drums.len * 11.0 + 6);
+    float tall = h - drums;
+    // At least two octaves, so that few notes don't become walls
+    int low = s.low - 2;
+    int high = s.high + 2;
+    while (high - low < 24) { low--; high++; }
+    float step = tall / (high - low + 1);
+    float at = x + KEYS + (w - KEYS) * NOW;             // where the present is
+    float from = beat - (at - x) / zoom;
+    float to = beat + (x + w - at) / zoom;
+
+    for (int k = low; k <= high; k++) {
+        float ky = y + (high - k) * step;
+        if (BLACK[(k + 1200) % 12]) box(x, ky, w, step, 0x0D0F16);
+        if (k % 12 == 0) box(x, ky + step - 1, w, 1, 0x262B3C);
+    }
+    box(x, y + tall, w, 1, 0x343B52);
+    // Bars, or every fourth if they are close
+    int every = zoom < 12 ? 16 : zoom < 30 ? 4 : 1;
+    for (int b = s.bar(from); b < s.bars.len && s.bars[b] < to; b++) {
+        if (b % every != 0) continue;
+        float bx = at + (s.bars[b] - beat) * zoom;
+        box(bx, y, 1, h, 0x2C3246);
+        small.draw(format("{}", b + 1), bx + 4, y + 3, 0x66708F);
+    }
+
+    int[] lit = make(int[], 128);                       // the colours of the keys that sound, 0: none
+    for (int i = s.from(from); i < s.notes.len && s.notes[i].beat < to; i++) {
+        audio.MidiNote n = s.notes[i];
+        if (n.beat + n.length < from) continue;
+        bool on = n.beat <= beat && beat < n.beat + max(n.length, 0.1) && heard(n.channel);
+        bool drum = n.channel == song.DRUMS;
+        int color = COLORS[n.channel];
+        float strong = heard(n.channel) ? 0.55 + 0.45 * n.velocity : 0.16;
+        float nx = at + (n.beat - beat) * zoom;
+        if (drum) {
+            float dh = (drums - 6) / s.drums.len;
+            int row = 0;
+            while (s.drums[row] != n.note) row++;
+            float dy = y + h - 3 - (row + 1) * dh;
+            float hit = beat - n.beat;                  // flashes when it is struck
+            float glow = hit >= 0 && hit < 0.4 && heard(n.channel) ? 1 - hit / 0.4 : 0;
+            box(nx, dy + 1, 5 + glow * 5, max(dh - 2, 2), mix(color, 0xFFFFFF, glow), max(strong, glow));
+            continue;
+        }
+        int key = n.note + transpose;
+        float ny = y + (high - key) * step;
+        float nw = max(n.length * zoom - 1, 2);
+        if (on) {
+            box(nx - 2, ny - 2, nw + 4, step + 3, color, 0.3);
+            if (key >= 0 && key < 128) lit[key] = color;
+        }
+        box(nx, ny, nw, max(step - 1, 2), on ? mix(color, 0xFFFFFF, 0.55) : color, on ? 1.0 : strong);
+    }
+    box(at, y, 2, h, 0xFFFFFF, 0.5);
+
+    // The keyboard
+    box(x, y, KEYS, tall, 0xB4BBCB);
+    for (int k = low; k <= high; k++) {
+        float ky = y + (high - k) * step;
+        bool black = BLACK[(k + 1200) % 12];
+        int color = black ? 0x20242F : 0xD5DAE6;
+        if (k >= 0 && k < 128 && lit[k] != 0) color = lit[k];
+        box(x, ky, black ? KEYS * 0.62 : KEYS, max(step - 0.6, 1), color);
+        if (k % 12 == 0 && step >= 7) small.right(song.key_name(k), x + KEYS - 3, ky + step / 2 - 8, 0x4A5168);
+    }
+    if (drums > 0) {
+        box(x, y + tall + 1, KEYS, drums, 0x1D2130);
+        small.draw("Drums", x + 5, y + tall + drums / 2 - 8, COLORS[song.DRUMS]);
+    }
+
+    int line = s.line(beat);
+    if (line >= 0) draw_line_of(s.lines[line], x + KEYS + (w - KEYS) / 2, y + 26);
+    clear_clip_rect();
+}
+
+// The words that were sung already are bright
+void draw_line_of(song.Line l, float x, float y) {
+    float w = sung.width(l.text());
+    paint(0x12141D, 0.8);
+    fill_rounded_rect(x - w / 2 - 16, y - 6, w + 32, 46, 10);
+    string before = "";
+    for (song.Word s : l.words) {
+        sung.draw(s.text, x - w / 2 + sung.width(before), y, s.beat <= beat ? 0xFFE08A : 0x8E99B8);
+        before += s.text;
+    }
+}
+
+// The whole song: how much goes on, its marks, and where we are
+void draw_picture(float x, float y, float w, float h) {
+    song.Song s = playing;
+    float done = beat / max(s.length(), 0.01);
+    paint(0x12141D);
+    fill_rounded_rect(x, y, w, h, 5);
+    float step = w / song.PARTS;
+    for (int i, float v : s.heat) {
+        float tall = v * (h - 8);
+        bool past = float(i) / song.PARTS < done;
+        if (v > 0) box(x + i * step, y + h / 2 - tall / 2, max(step - 1, 1), tall, past ? 0x5AA9FF : 0x3A425A);
+    }
+    float free = x;
+    for (song.Word m : s.marks) {
+        float mx = x + m.beat / max(s.length(), 0.01) * w;
+        box(mx, y, 1, h, 0xFFD15C, 0.6);
+        if (mx < free) continue;
+        string text = fit(small, m.text, 90);
+        small.draw(text, mx + 3, y, 0xFFD15C, 0.8);
+        free = mx + small.width(text) + 8;
+    }
+    box(x + done * w - 1, y - 3, 3, h + 6, 0xFFFFFF);
+}
+
+// --- The parts of the window ----------------------------------------------------------------
+
+float grid_right() { return window_width() - (now.shows_list && now.list.len > 0 ? RIGHT : 0.0); }
+
+void top_bar(float w) {
+    box(0, 0, w, TOP, 0x1D2130);
+    song.Song s = playing;
+    float length = audio.midi_seconds(s.clip, s.length()) / speed;
+    string clock = song.clock(audio.midi_seconds(s.clip, beat) / speed) + " / " + song.clock(length);
+    int b = s.bar(beat);
+    string where_ = format("bar {}   {:.0f} BPM", b + 1, tempo());
+    big.right(clock, w - 16, 7, 0xFFFFFF);
+    small.right(where_, w - 16, 35, 0x8E99B8);
+    big.draw(fit(big, s.title, w - 250), 16, s.about == "" ? 14.0 : 7.0, 0xFFFFFF);
+    small.draw(fit(small, s.about, w - 250), 16, 35, 0x8E99B8);
+}
+
+void channels(float h) {
+    box(0, TOP, LEFT, h, 0x1D2130);
+    float row = min(h / imax(playing.channels.len, 1), 56);
+    for (int i, song.Channel c : playing.channels) {
+        float y = TOP + i * row;
+        int n = c.number;
+        Strip s = strips[n];
+        float strong = heard(n) ? 1 : 0.4;
+        box(0, y + 1, 4, row - 2, COLORS[n], strong);
+        box(0, y + row - 1, LEFT, 1, 0x272D3F);
+        // The name of the instrument is a button
+        string name = song.instrument(n, program_of(c));
+        bool two = row >= 36 && c.part != "" && c.part != name;
+        float mid = y + row / 2;
+        bool over = inside(4, y, 178, row) && picking < 0;
+        if (over) box(4, y + 1, 178, row - 2, 0x2A3042);
+        normal.draw(fit(normal, name, 166), 12, mid - (two ? 18.0 : 10.0), s.program >= 0 ? 0xFFE08A : 0xE6EAF4, strong);
+        if (two) small.draw(fit(small, c.part, 166), 12, mid + 2, 0x7C87A6, strong);
+
+        float bh = min(row - 6, 22);
+        ctx.begin_area(ui.rect(184, mid - bh / 2, 58, bh), 0);
+        ctx.row([27, 27], bh);
+        if (ctx.button(format("M##m{}", n), s.mute ? .Danger : .Default)) { s.mute = !s.mute; apply(n); }
+        if (ctx.button(format("S##s{}", n), s.solo ? .Success : .Default)) { s.solo = !s.solo; apply(n); }
+        ctx.end_area();
+
+        // How loud it is now, in a bar that is as long as its volume lets it
+        float vw = 80;
+        float vx = LEFT - vw - 10;
+        paint(0x12141D);
+        fill_rounded_rect(vx, mid - 5, vw, 10, 5);
+        float loud = clamp(sqrt(audio.level(n)) * 1.3, 0, 1);
+        paint(COLORS[n], strong);
+        if (loud > 0.05 && !paused) fill_rounded_rect(vx, mid - 5, vw * loud, 10, 5);
+        float kx = vx + s.volume / 1.5 * vw;
+        paint(0xFFFFFF, inside(vx - 6, mid - 10, vw + 12, 20) ? 1.0 : 0.75);
+        fill_rounded_rect(kx - 2, mid - 9, 4, 18, 2);
+    }
+}
+
+// What the mouse does there, apart from the buttons of loki:ui
+void press(int button) {
+    float x = mouse_x();
+    float y = mouse_y();
+    float h = window_height() - TOP - BOTTOM;
+    if (picking >= 0 || saving != null) return;
+    if (x < LEFT && y >= TOP && y < TOP + h) {
+        float row = min(h / imax(playing.channels.len, 1), 56);
+        int i = int((y - TOP) / row);
+        if (i >= playing.channels.len) return;
+        int n = playing.channels[i].number;
+        if (x < 182) picking = n;
+        else if (x > LEFT - 98) dragging = 100 + n;
+        if (button == 3 && x > LEFT - 98) { dragging = 0; strips[n].volume = 1; apply(n); }
+    } else if (y >= TOP + h + 8 && y < TOP + h + 48 && x >= 12 && x < window_width() - 12) dragging = 2;
+    else if (x >= LEFT && x < grid_right() && y >= TOP && y < TOP + h) dragging = 1;
+}
+
+void drag(float dx) {
+    if (dragging == 1) seek(beat - dx / zoom);
+    if (dragging == 2) seek((mouse_x() - 12) / (window_width() - 24) * playing.length());
+    if (dragging >= 100) {
+        strips[dragging - 100].volume = clamp((mouse_x() - (LEFT - 90)) / 80 * 1.5, 0, 1.5);
+        apply(dragging - 100);
+    }
+}
+
+void bottom_bar(float w, float y) {
+    box(0, y, w, BOTTOM, 0x1D2130);
+    draw_picture(12, y + 8, w - 24, 40);
+    ctx.begin_area(ui.rect(12, y + 62, w - 24, 48), 0);
+    ctx.row([74, 38, 84, 38, 92, 16, 26, 92, 26, 10, 130, 10, 130, 16, 88, 60, -1], 40);
+    if (ctx.button("Open")) ask_files();
+    if (ctx.button("|<")) now.list.len > 0 && beat < 4 ? skip(-1, !paused) : seek(0);
+    if (ctx.button(paused ? "Play" : "Pause", .Primary)) pause(!paused);
+    if (ctx.button(">|")) skip(1, !paused);
+    if (ctx.button(now.repeat == .All ? "Repeat all" : now.repeat == .One ? "Repeat one" : "No repeat")) turn_repeat();
+    ctx.label("");
+    if (ctx.button("-##t")) shift(-1);
+    ctx.muted_label(transpose == 0 ? "as written" : format("{:+} semitones", transpose), .Center);
+    if (ctx.button("+##t")) shift(1);
+    ctx.label("");
+    float s = ctx.slider("Speed", speed * 100, 25, 200, "{:.0f} %");
+    if (s != speed * 100) { speed = abs(s - 100) < 4 ? 1.0 : s / 100; audio.midi_speed(player, speed); }
+    ctx.label("");
+    float v = ctx.slider("Volume", now.volume * 100, 0, 150, "{:.0f} %");
+    if (v != now.volume * 100) { now.volume = v / 100; audio.master(now.volume); }
+    ctx.label("");
+    if (ctx.button("Save WAV")) dialog = desktop.save_file_dialog("Sound", "wav", playing.title + ".wav");
+    if (ctx.button("List", now.shows_list ? .Primary : .Default)) now.shows_list = !now.shows_list;
+    ctx.end_area();
+}
+
+void playlist(float h) {
+    float x = grid_right();
+    if (x >= window_width()) return;
+    box(x, TOP, RIGHT, h, 0x1D2130);
+    ctx.begin_area(ui.rect(x, TOP, RIGHT, h), 0);
+    ctx.begin_panel("list", format("{} songs", now.list.len), h);
+    ctx.row([-1], 24);
+    for (int i, string f : now.list) {
+        string name = fit(small, path.stem(f), RIGHT - 50);
+        if (ctx.button(format("{}##{}", name, i), i == now.at ? .Primary : .Ghost)) begin(i, true);
+    }
+    ctx.end_panel();
+    ctx.end_area();
+}
+
+// All 128 programs, or the kits
+void picker() {
+    if (picking < 0) return;
+    float w = window_width();
+    float h = window_height();
+    bool drums = picking == song.DRUMS;
+    float ww = min(w - 40, 1180);
+    float wh = drums ? 150.0 : min(h - 40, 620);
+    box(0, 0, w, h, 0x000000, 0.5);
+    ctx.begin_window("picker", "", ui.rect((w - ww) / 2, (h - wh) / 2, ww, wh), ui.WIN_NO_TITLE | ui.WIN_FIXED);
+    int own = strips[picking].program;
+    int written = -1;                   // the one of the file
+    for (song.Channel c : playing.channels) if (c.number == picking) written = c.program(beat);
+    ctx.row([200, 90, -1], 28);
+    if (ctx.button("As the file has it", own < 0 ? .Primary : .Default)) choose(-1);
+    if (ctx.button("Done")) picking = -1;
+    ctx.muted_label("  You hear it at once, if the song plays");
+    if (picking >= 0 && drums) {
+        ctx.columns(gm.KITS.len, 30);
+        for (int i, int k : gm.KITS) if (ctx.button(gm.KIT_NAMES[i], k == own ? .Primary : .Default)) choose(k);
+    } else if (picking >= 0) {
+        float cell = (ww - 150) / 8 - ctx.theme.spacing;
+        for (int f, string family : gm.FAMILIES) {
+            ctx.row([110, cell, cell, cell, cell, cell, cell, cell, cell], (wh - 70) / 16 - ctx.theme.spacing);
+            ctx.muted_label(fit(small, family, 108));
+            for (int i : 0..8) {
+                int p = f * 8 + i;
+                if (ctx.button(format("{}##{}", fit(small, gm.name(p), cell - 8), p), p == own ? .Primary : p == written ? .Secondary : .Default)) choose(p);
+            }
+        }
+    }
+    ctx.end_window();
+}
+
+void choose(int program) {
+    strips[picking].program = program;
+    apply(picking);
+}
+
+void shift(int by) {
+    transpose = imax(imin(transpose + by, 24), -24);
+    audio.midi_transpose(player, transpose);
+}
+
+void turn_repeat() { now.repeat = now.repeat == .All ? .One : now.repeat == .One ? .Off : .All; }
+
+void ask_files() { dialog = desktop.open_file_dialog("MIDI files", "mid;midi;kar;rmi", true); }
+
+// --- Every frame ----------------------------------------------------------------------------
+
+void key(Key k) {
+    bool alone = key_down(.LShift) || key_down(.RShift);
+    for (int i, Key d : [Key.Num1, .Num2, .Num3, .Num4, .Num5, .Num6, .Num7, .Num8, .Num9, .Num0]) {
+        if (k != d || i >= playing.channels.len) continue;
+        int n = playing.channels[i].number;
+        if (alone) strips[n].solo = !strips[n].solo;
+        else strips[n].mute = !strips[n].mute;
+        apply(n);
+    }
+    switch (k) {
+        case .Space: pause(!paused);
+        case .Left:  bar(-1);
+        case .Right: bar(1);
+        case .Home:  seek(0);
+        case .Up:    now.volume = min(now.volume + 0.05, 1.5); audio.master(now.volume);
+        case .Down:  now.volume = max(now.volume - 0.05, 0); audio.master(now.volume);
+        case .N:     skip(1, !paused);
+        case .B:     skip(-1, !paused);
+        case .L:     turn_repeat();
+        case .P:     now.shows_list = !now.shows_list;
+        case .O:     ask_files();
+        case .F:     dialog = desktop.folder_dialog(false);
+        case .R:     transpose = 0; speed = 1; reset(); audio.midi_speed(player, 1); audio.midi_transpose(player, 0);
+        case .Equals: shift(1);
+        case .Minus: shift(-1);
+        default:     ;
+    }
+}
+
+string[] drops = [];
+
+bool frame(float dt) {
+    float w = window_width();
+    float h = window_height();
+    float middle = h - TOP - BOTTOM;
+    bool pressed = false;
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .Dialog:
+                if (ev.id != dialog || ev.text == "") continue;
+                string[] chosen = strings.lines(ev.text);
+                if (strings.ends_with(lower(chosen[0]), ".wav")) export_to(chosen[0]);
+                else open(chosen);
+            case .FileDropped: drops.push(ev.text); dropped = 0;
+            case .KeyDown:
+                if (ev.key == .Escape && saving != null) { say("Not saved"); export_end(); continue; }
+                if (ev.key == .Escape) { if (picking < 0) return false; picking = -1; }
+                if (saving == null && picking < 0) key(ev.key);
+            case .MouseDown: pressed = true; if (saving == null) press(ev.button);
+            case .MouseUp: dragging = 0;
+            case .MouseMove: if (dragging > 0) drag(ev.dx);
+            case .MouseWheel:
+                if (picking < 0 && inside(LEFT, TOP, grid_right() - LEFT, middle)) zoom = clamp(zoom * pow(1.15, ev.y), 6, 400);
+            default: ;
+        }
+        if (saving == null) ui_sdl.feed_event(ctx, ev);
+    }
+    if (pressed && dragging == 2) drag(0);
+    dropped += dt;
+    if (drops.len > 0 && dropped > 0.15) { open(drops); drops = []; }
+    if (saving != null) export_step();
+    follow(dt);
+
+    paint(0x12141D);
+    clear();
+    ctx.begin(w, h, dt);
+    draw_notes(LEFT, TOP, grid_right() - LEFT, middle);
+    top_bar(w);
+    ctx.push_disabled(picking >= 0);
+    channels(middle);
+    bottom_bar(w, h - BOTTOM);
+    playlist(middle);
+    ctx.pop_disabled();
+    picker();
+    ctx.end();
+    ctx.focus_id = "";                  // the space bar is for playing
+    host.sync(ctx);
+
+    note_for -= dt;
+    string text = saving != null ? format("Saving {}: {:.0f} %   Esc stops", path.base(saving.file), float(saving.frames) * 100 / saving.all) : note_for > 0 ? note : "";
+    if (text != "") {
+        float tw = normal.width(text);
+        paint(0x39415A);
+        fill_rounded_rect(w / 2 - tw / 2 - 16, h - BOTTOM - 48, tw + 32, 34, 8);
+        normal.center(text, w / 2, h - BOTTOM - 41, 0xFFFFFF);
+    }
+    present();
+    return true;
+}

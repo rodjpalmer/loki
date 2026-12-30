@@ -8,6 +8,7 @@ import "core:math"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:unicode/utf8"
 import loki ".."
 
 @(private)
@@ -28,13 +29,33 @@ Midi_Event :: struct {
 	ch:   u8,
 	d1:   u8,
 	d2:   u8,
+	trk:  u16, // of the file, from 0
 	val:  f32, // Tempo: BPM; Pitch_Bend: -1..+1 of the channel's range; Note_On: velocity 0..1
+}
+
+// The words in a file, as MidiTextKind of the script
+@(private)
+Midi_Text :: struct {
+	beat: f64,
+	kind: u8, // meta event 1 to 7
+	trk:  u16,
+	text: string, // owned, UTF-8
+}
+
+// A time signature
+@(private)
+Midi_Meter :: struct {
+	beat:  f64,
+	beats: int, // 6 of 6/8
+	unit:  int, // 8
 }
 
 @(private)
 Midi_Clip_Data :: struct {
 	used:         bool,
 	events:       [dynamic]Midi_Event,
+	texts:        [dynamic]Midi_Text,
+	meters:       [dynamic]Midi_Meter,
 	length_beats: f64,
 	default_bpm:  f64,
 	tracks:       int,
@@ -74,6 +95,7 @@ Midi_Channel :: struct {
 	rpn:        [2]u8, // the parameter that CC 6 and 38 set ({127, 127}: none)
 	drums:      bool,
 	kit:        int,
+	program:    int, // the last one that the clip chose (< 0: none yet)
 	sounded:    bool, // so a new volume glides
 }
 
@@ -99,6 +121,10 @@ Midi_Player :: struct {
 	base_track:   int,
 	ch_map:       [16]int,   // < 0 -> base_track + midi_ch
 	ch:           [16]Midi_Channel,
+	held:         [16]int,   // the program that a channel keeps, whatever the clip says (< 0: none)
+	paused:       bool,
+	speed:        f64,       // times the tempo
+	transpose:    int,       // semitones, for all but the drums
 	beat:         f64,
 	event_idx:    int,
 	bpm:          f64,       // current active BPM
@@ -170,6 +196,8 @@ parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
 	clip.default_bpm = 120.0
 	clip.tracks = ntrks
 	clip.events = make([dynamic]Midi_Event, 0, 128, runtime.heap_allocator())
+	clip.texts = make([dynamic]Midi_Text, runtime.heap_allocator())
+	clip.meters = make([dynamic]Midi_Meter, runtime.heap_allocator())
 
 	pos := 8 + hdr_len
 	max_beat: f64 = 0
@@ -183,6 +211,7 @@ parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
 			pos += 8 + max(clen, 0)
 			continue
 		}
+		trk := u16(t)
 		t += 1
 		trk_len := int(be32(data, pos + 4))
 		pos += 8
@@ -223,7 +252,15 @@ parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
 							clip.default_bpm = bpm
 							saw_initial_tempo = true
 						}
-						append(&clip.events, Midi_Event{beat = beat, kind = .Tempo, val = f32(bpm)})
+						append(&clip.events, Midi_Event{beat = beat, kind = .Tempo, trk = trk, val = f32(bpm)})
+					}
+				} else if meta_type == 0x58 && mlen >= 2 {
+					if beats, unit := int(data[pos]), uint(data[pos + 1]); beats > 0 && unit <= 6 {
+						append(&clip.meters, Midi_Meter{beat, beats, 1 << unit})
+					}
+				} else if meta_type >= 1 && meta_type <= 7 {
+					if text := midi_text(data[pos:pos + int(mlen)]); text != "" {
+						append(&clip.texts, Midi_Text{beat, meta_type, trk, text})
 					}
 				} else if meta_type == 0x2F {
 					// End of track
@@ -253,7 +290,7 @@ parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
 			d1 := data[pos] & 0x7F if size > 0 else 0
 			d2 := data[pos + 1] & 0x7F if size > 1 else 0
 			pos += size
-			ev := Midi_Event{beat = beat, ch = ch, d1 = d1, d2 = d2}
+			ev := Midi_Event{beat = beat, ch = ch, trk = trk, d1 = d1, d2 = d2}
 			switch hi {
 			case 0x80, 0x90:
 				if hi == 0x90 && d2 > 0 {
@@ -285,8 +322,82 @@ parse_smf_bytes :: proc(file: []u8) -> (clip: Midi_Clip_Data, err: string) {
 	}
 
 	sort_midi_events(&clip.events)
+	slice.stable_sort_by(clip.texts[:], proc(a, b: Midi_Text) -> bool { return a.beat < b.beat })
+	slice.stable_sort_by(clip.meters[:], proc(a, b: Midi_Meter) -> bool { return a.beat < b.beat })
 	clip.length_beats = max_beat if max_beat > 0 else 4.0
 	return clip, ""
+}
+
+// Text of a file as UTF-8. Old files don't say how they write it:
+// what isn't UTF-8 is taken as Latin-1.
+@(private="file")
+midi_text :: proc(raw: []u8) -> string {
+	utf := utf8.valid_string(string(raw))
+	b := strings.builder_make(runtime.heap_allocator())
+	for c in raw {
+		if c == 0 do continue
+		if utf || c < 0x80 do strings.write_byte(&b, c)
+		else do strings.write_rune(&b, rune(c))
+	}
+	if strings.builder_len(b) == 0 do strings.builder_destroy(&b)
+	return strings.to_string(b)
+}
+
+@(private)
+midi_clip_delete :: proc(clip: ^Midi_Clip_Data) {
+	for t in clip.texts do delete(t.text, runtime.heap_allocator())
+	delete(clip.texts)
+	delete(clip.meters)
+	delete(clip.events)
+	clip^ = {}
+}
+
+// A note of a clip from its start to where it is let go, for scripts that show them
+@(private)
+Midi_Note :: struct {
+	ch, key, program, trk: int,
+	beat, length: f64,
+	velocity:     f32,
+}
+
+// As the player has it: a note off ends every note of that key on its channel
+@(private)
+midi_clip_notes :: proc(clip: ^Midi_Clip_Data, allocator := context.temp_allocator) -> []Midi_Note {
+	notes := make([dynamic]Midi_Note, allocator)
+	open: [16][128]int // the latest, from 1
+	before := make([dynamic]int, allocator) // for each note the one of that key that is still open
+	programs: [16]int
+	end :: proc(notes: []Midi_Note, before: []int, first: int, beat: f64) {
+		for i := first; i > 0; i = before[i - 1] do notes[i - 1].length = beat - notes[i - 1].beat
+	}
+	for ev in clip.events do #partial switch ev.kind {
+	case .Program:
+		programs[ev.ch] = int(ev.d1)
+	case .Note_On:
+		append(&notes, Midi_Note{int(ev.ch), int(ev.d1), programs[ev.ch], int(ev.trk), ev.beat, 0, ev.val})
+		append(&before, open[ev.ch][ev.d1])
+		open[ev.ch][ev.d1] = len(notes)
+	case .Note_Off:
+		end(notes[:], before[:], open[ev.ch][ev.d1], ev.beat)
+		open[ev.ch][ev.d1] = 0
+	}
+	for keys in open do for first in keys do end(notes[:], before[:], first, max(clip.length_beats, notes[first - 1].beat if first > 0 else 0))
+	return notes[:]
+}
+
+// How long the clip takes to get to a beat, with all its changes of tempo
+@(private)
+midi_clip_seconds :: proc(clip: ^Midi_Clip_Data, beat: f64) -> f64 {
+	seconds, at: f64
+	bpm := clip.default_bpm
+	for ev in clip.events {
+		if ev.beat >= beat do break
+		if ev.kind != .Tempo || ev.val <= 0 do continue
+		seconds += (ev.beat - at) * 60 / bpm
+		at = ev.beat
+		bpm = f64(ev.val)
+	}
+	return seconds + (beat - at) * 60 / max(bpm, 1e-3)
 }
 
 // --- Inline Text MIDI Snippet Parser --------------------------------------------------------
@@ -422,8 +533,7 @@ midi_clip_free_id :: proc(s: ^Synth, id: int) {
 			mp.active = false
 		}
 	}
-	delete(s.midi_clips[id - 1].events)
-	s.midi_clips[id - 1] = {}
+	midi_clip_delete(&s.midi_clips[id - 1])
 }
 
 @(private)
@@ -444,6 +554,8 @@ midi_player_spawn :: proc(s: ^Synth, clip_id, base_track: int, loop: bool, bpm_o
 		vol_target   = max(vol, 0),
 		vol_rate     = max(vol, 0) / (fade_in * RATE) if fade_in > 0.001 else 0,
 		loop         = loop,
+		speed        = 1,
+		held         = -1,
 		layer_idx    = layer_idx,
 	}
 	for &m in mp.ch_map do m = -1
@@ -478,7 +590,7 @@ midi_channel_reset :: proc(c: ^Midi_Channel) {
 	drums := c.drums
 	c^ = Midi_Channel{
 		ctl = NO_CONTROLS, volume = 100, expression = 127, bend_msb = 2,
-		fine_msb = 64, coarse = 64, rpn = 127, drums = drums,
+		fine_msb = 64, coarse = 64, rpn = 127, drums = drums, program = -1,
 	}
 }
 
@@ -612,6 +724,8 @@ midi_player_step :: proc(s: ^Synth, mp: ^Midi_Player) {
 		}
 	}
 
+	if mp.paused do return
+
 	for &c in mp.ch {
 		if c.gain_step != 0 do toward(&c.gain, c.gain_to, &c.gain_step)
 	}
@@ -624,7 +738,7 @@ midi_player_step :: proc(s: ^Synth, mp: ^Midi_Player) {
 	}
 
 	eff_bpm := mp.bpm if mp.bpm > 0 else 120.0
-	mp.beat += eff_bpm / (60.0 * RATE)
+	mp.beat += eff_bpm * mp.speed / (60.0 * RATE)
 
 	if mp.beat >= clip.length_beats {
 		if mp.loop && clip.length_beats > 0 {
@@ -658,9 +772,10 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 		vel := ev.val * mp.volume
 		if vel <= 0.0001 do return
 		pitch := f32(ev.d1)
+		if !c.drums do pitch += f32(mp.transpose)
 		drum: ^Drum
 		if drums {
-			drum = drum_find(s, c.kit, int(ev.d1))
+			drum = drum_find(s, mp.held[ch] if mp.held[ch] >= 0 else c.kit, int(ev.d1))
 			if drum == nil do return
 			if drum.pitch >= 0 do pitch = f32(drum.pitch)
 			if drum.choke > 0 {
@@ -690,9 +805,10 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 		}
 	case .Program:
 		pid := int(ev.d1)
-		if drums {
-			c.kit = pid
-		} else if pid < len(s.timbres) && s.timbre_defined[pid] {
+		c.program = pid
+		if c.drums do c.kit = pid
+		if mp.held[ch] >= 0 do return
+		if !drums && pid < len(s.timbres) && s.timbre_defined[pid] {
 			tr.timbre = s.timbres[pid]
 		}
 	case .Pressure:
@@ -756,6 +872,17 @@ midi_dispatch_event :: proc(s: ^Synth, mp: ^Midi_Player, ev: Midi_Event) {
 		midi_channel_bend(c)
 	case .Tempo:
 	}
+}
+
+// Keeps a program on a channel, or gives it back to the clip (< 0)
+@(private)
+midi_player_hold :: proc(s: ^Synth, mp: ^Midi_Player, ch, program: int) {
+	mp.held[ch] = program
+	if mp.ch[ch].drums && len(s.kits) > 0 do return
+	pid := program if program >= 0 else max(mp.ch[ch].program, 0)
+	track := mp.ch_map[ch] if mp.ch_map[ch] >= 0 else mp.base_track + ch
+	ensure_track(s, track)
+	if pid < len(s.timbres) && s.timbre_defined[pid] do s.tracks[track].timbre = s.timbres[pid]
 }
 
 @(private="file")

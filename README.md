@@ -95,6 +95,7 @@ apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and 
 apps/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
 apps/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
+apps/midi/     a player for MIDI files on instruments that are all computed: the notes roll by, with mute, solo, volume and another instrument for each channel, speed, transposing, karaoke, playlists, and saving as a WAV
 apps/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through
 apps/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 apps/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests

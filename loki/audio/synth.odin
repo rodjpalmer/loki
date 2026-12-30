@@ -232,6 +232,34 @@ class MidiClip {
     int   events;
 }
 
+// A note of a clip, for a picture of it
+struct MidiNote {
+    int   channel;
+    int   note;
+    float beat;
+    float length;               // beats
+    float velocity;             // 0..1
+    int   program;              // of its channel at that beat; for drums the kit
+    int   track;                // of the file, from 0
+}
+
+enum MidiTextKind { Text, Copyright, Name, Instrument, Lyric, Marker, Cue }
+
+// Words of a file. Name: of the track, and that of track 0 is usually the title
+struct MidiText {
+    float beat;
+    MidiTextKind kind;
+    int   track;
+    string text;
+}
+
+// A time signature: 6/8 has 6 beats and unit 8, and its bars are 3 beats of the clip long
+struct MidiMeter {
+    float beat;
+    int   beats;
+    int   unit;
+}
+
 // Per-track or Master stereo insert effect. Construct via fx_*() helpers and tweak fields freely.
 class Fx {
     FxType     type;
@@ -491,6 +519,15 @@ extern int       play_midi(MidiClip clip, int base_track = 0, bool loop = false,
 extern void      midi_map_channel(int player_id, int midi_ch, int track);
 extern void      midi_drums(int player_id, int midi_ch, bool drums);   // channel 9 plays the drum kit unless told otherwise
 extern void      midi_seek(int player_id, float beat);                 // programs and controllers are as if it had played up to there
+extern void      midi_pause(int player_id, bool paused = true);        // it stays where it is, silent
+extern bool      midi_paused(int player_id);
+extern void      midi_speed(int player_id, float speed);               // times the tempo of the clip, 1.0: as written
+extern void      midi_transpose(int player_id, int semitones);         // all but the drums, from the next note on
+extern void      midi_program(int player_id, int midi_ch, int program); // the channel keeps it, whatever the clip says. -1: gives it back
+extern MidiNote[]  midi_notes(MidiClip clip);                          // all of them, by their beat
+extern MidiText[]  midi_texts(MidiClip clip);                          // names, lyrics, markers
+extern MidiMeter[] midi_meters(MidiClip clip);                         // the first is at beat 0: 4/4 if the clip doesn't say
+extern float     midi_seconds(MidiClip clip, float beat);              // when it gets to a beat, with every change of tempo
 extern void      stop_midi(int player_id, float fade_out = 0.0);
 extern void      set_midi_volume(int player_id, float volume, float fade = 0.0);
 extern void      set_midi_bpm(int player_id, float bpm);
@@ -585,7 +622,7 @@ shutdown :: proc() {
 	}
 	delete(syn.samples)
 	for &mc in syn.midi_clips {
-		if mc.used do delete(mc.events)
+		if mc.used do midi_clip_delete(&mc)
 	}
 	delete(syn.midi_clips)
 	for &p in syn.patterns {
@@ -849,8 +886,8 @@ trigger_track_note :: proc(s: ^Synth, track_idx: int, note, velocity: f32, midi_
 	return &s.voices[len(s.voices) - 1]
 }
 
-@(private) lock   :: proc() { sync.mutex_lock(&syn.lock) }
-@(private) unlock :: proc() { sync.mutex_unlock(&syn.lock) }
+@(private) lock   :: proc() { if syn != nil do sync.mutex_lock(&syn.lock) }
+@(private) unlock :: proc() { if syn != nil do sync.mutex_unlock(&syn.lock) }
 
 @(private)
 num :: proc(v: loki.Value) -> f32 { return f32(loki.as_float(v)) }
@@ -1186,12 +1223,20 @@ make_midi_handle :: proc(vm: ^loki.VM, id: int, mc: ^Midi_Clip_Data) -> loki.Val
 	v := loki.vm_new_struct(vm, "loki_audio.MidiClip")
 	loki.struct_set(v, "id", loki.int_value(i64(id)))
 	loki.struct_set(v, "length_beats", loki.float_value(mc.length_beats))
-	secs := mc.length_beats * 60.0 / max(mc.default_bpm, 1.0)
+	secs := midi_clip_seconds(mc, mc.length_beats)
 	loki.struct_set(v, "length_seconds", loki.float_value(secs))
 	loki.struct_set(v, "bpm", loki.float_value(mc.default_bpm))
 	loki.struct_set(v, "tracks", loki.int_value(i64(mc.tracks)))
 	loki.struct_set(v, "events", loki.int_value(i64(len(mc.events))))
 	return v
+}
+
+// nil if it was freed. Under the lock.
+@(private)
+midi_clip_find :: proc(v: loki.Value) -> ^Midi_Clip_Data {
+	id := handle_id(v)
+	if syn == nil || id < 1 || id > len(syn.midi_clips) || !syn.midi_clips[id - 1].used do return nil
+	return &syn.midi_clips[id - 1]
 }
 
 @(private)
@@ -1968,7 +2013,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 			sort_midi_events(&mc.events)
 			if start_b + dur_b > mc.length_beats do mc.length_beats = start_b + dur_b
 			loki.struct_set(a[0], "length_beats", loki.float_value(mc.length_beats))
-			loki.struct_set(a[0], "length_seconds", loki.float_value(mc.length_beats * 60.0 / max(mc.default_bpm, 1.0)))
+			loki.struct_set(a[0], "length_seconds", loki.float_value(midi_clip_seconds(mc, mc.length_beats)))
 			loki.struct_set(a[0], "events", loki.int_value(i64(len(mc.events))))
 		}
 		unlock()
@@ -2013,7 +2058,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 			mc := &syn.midi_clips[cid - 1]
 			mc.length_beats = beats
 			loki.struct_set(a[0], "length_beats", loki.float_value(beats))
-			loki.struct_set(a[0], "length_seconds", loki.float_value(beats * 60.0 / max(mc.default_bpm, 1.0)))
+			loki.struct_set(a[0], "length_seconds", loki.float_value(midi_clip_seconds(mc, beats)))
 		}
 		unlock()
 		return {}
@@ -2066,6 +2111,102 @@ bind_natives :: proc(vm: ^loki.VM) {
 		}
 		unlock()
 		return {}
+	})
+	bind(vm, "loki_audio.midi_pause", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			if a[1].b do midi_player_release_voices(syn, mp.id)
+			mp.paused = a[1].b
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_paused", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return loki.bool_value(false)
+		lock()
+		mp := midi_player_find(syn, int(a[0].i))
+		paused := mp != nil && mp.paused
+		unlock()
+		return loki.bool_value(paused)
+	})
+	bind(vm, "loki_audio.midi_speed", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil do mp.speed = clamp(loki.as_float(a[1]), 0.05, 20)
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_transpose", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil do mp.transpose = int(clamp(a[1].i, -48, 48))
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_program", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		if syn == nil do return {}
+		lock()
+		if mp := midi_player_find(syn, int(a[0].i)); mp != nil {
+			midi_player_hold(syn, mp, int(clamp(a[1].i, 0, 15)), int(clamp(a[2].i, -1, 127)))
+		}
+		unlock()
+		return {}
+	})
+	bind(vm, "loki_audio.midi_notes", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		lock()
+		clip := midi_clip_find(a[0])
+		notes := midi_clip_notes(clip) if clip != nil else nil
+		unlock()
+		t := vm.prog.type_by_name["loki_audio.MidiNote"]
+		vals := make([]loki.Value, len(notes), context.temp_allocator)
+		for n, i in notes {
+			vals[i] = loki.vm_make_struct_values(vm, t, {
+				loki.int_value(i64(n.ch)), loki.int_value(i64(n.key)), loki.float_value(n.beat), loki.float_value(n.length),
+				loki.float_value(f64(n.velocity)), loki.int_value(i64(n.program)), loki.int_value(i64(n.trk)),
+			})
+		}
+		return loki.vm_new_slice(vm, "loki_audio.MidiNote", vals)
+	})
+	bind(vm, "loki_audio.midi_texts", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		t := vm.prog.type_by_name["loki_audio.MidiText"]
+		vals := make([dynamic]loki.Value, context.temp_allocator)
+		lock()
+		if clip := midi_clip_find(a[0]); clip != nil {
+			for x in clip.texts {
+				append(&vals, loki.vm_make_struct_values(vm, t, {
+					loki.float_value(x.beat), loki.int_value(i64(x.kind) - 1), loki.int_value(i64(x.trk)), loki.vm_string(vm, x.text),
+				}))
+			}
+		}
+		unlock()
+		return loki.vm_new_slice(vm, "loki_audio.MidiText", vals[:])
+	})
+	bind(vm, "loki_audio.midi_meters", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		t := vm.prog.type_by_name["loki_audio.MidiMeter"]
+		vals := make([dynamic]loki.Value, context.temp_allocator)
+		add :: proc(vm: ^loki.VM, t: ^loki.Type, vals: ^[dynamic]loki.Value, m: Midi_Meter) {
+			append(vals, loki.vm_make_struct_values(vm, t, {
+				loki.float_value(m.beat), loki.int_value(i64(m.beats)), loki.int_value(i64(m.unit)),
+			}))
+		}
+		lock()
+		clip := midi_clip_find(a[0])
+		if clip == nil || len(clip.meters) == 0 || clip.meters[0].beat > 0 do add(vm, t, &vals, {0, 4, 4})
+		// Some files say it in every track: the last one of a beat counts
+		if clip != nil do for m, i in clip.meters {
+			if i + 1 < len(clip.meters) && clip.meters[i + 1].beat == m.beat do continue
+			add(vm, t, &vals, m)
+		}
+		unlock()
+		return loki.vm_new_slice(vm, "loki_audio.MidiMeter", vals[:])
+	})
+	bind(vm, "loki_audio.midi_seconds", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		lock()
+		clip := midi_clip_find(a[0])
+		seconds := midi_clip_seconds(clip, max(loki.as_float(a[1]), 0)) if clip != nil else 0
+		unlock()
+		return loki.float_value(seconds)
 	})
 	bind(vm, "loki_audio.stop_midi", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if syn == nil do return {}

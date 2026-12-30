@@ -475,3 +475,117 @@ test "wrapped and broken files" {
         }
     }
 }
+
+// --- What a player shows and does ---
+
+test "pause" {
+    setup();
+    Track t = Track{};
+    t.note(0, 192, 60);
+    t.note(192, 90, 72);
+    int p = play(t);
+    listen(1);
+    audio.midi_pause(p);
+    assert(audio.midi_paused(p) && audio.midi_playing(p));
+    listen(0.5);
+    float at = audio.midi_beat(p);
+    assert(at > 0.9 && at < 1.1);
+    assert(rms(listen(0.5)) < 0.001, "silent");
+    assert(audio.midi_beat(p) == at);
+    audio.midi_pause(p, false);
+    assert(!audio.midi_paused(p));
+    listen(1);
+    assert(near(key_of(listen(0.4)), 72.0, 0.1), "it goes on");
+    audio.midi_pause(p);
+    audio.stop_midi(p);
+    listen(0.1);
+    assert(!audio.midi_playing(p), "a paused one can be stopped");
+}
+
+test "speed and transpose" {
+    setup();
+    Track t = Track{};
+    t.note(0, 90, 60);
+    t.note(192, 90, 60);
+    int p = play(t);
+    audio.midi_speed(p, 2);
+    audio.midi_transpose(p, 5);
+    assert(near(key_of(listen(0.2)), 65.0, 0.1));
+    listen(0.3);
+    assert(near(audio.midi_beat(p), 1.0, 0.01), "twice as far");
+    audio.midi_speed(p, 0.5);
+    audio.midi_transpose(p, -12);
+    listen(2.1);
+    assert(near(audio.midi_beat(p), 2.05, 0.01));
+    assert(near(key_of(listen(1)), 48.0, 0.1));
+}
+
+test "a channel that keeps its program" {
+    setup();
+    audio.Instrument up = audio.instrument(.Sine);
+    up.osc1.semi = 12;
+    audio.define(1, audio.instrument(.Sine));
+    audio.define(2, up);
+    Track t = Track{};
+    t.event(0, [0xC0, 1]);
+    t.note(0, 90, 60);
+    t.event(96, [0xC0, 1]);
+    t.note(96, 90, 60);
+    t.note(192, 90, 60);
+    int p = play(t);
+    audio.midi_program(p, 0, 2);
+    assert(near(key_of(listen(0.4)), 72.0, 0.1));
+    listen(0.65);
+    assert(near(key_of(listen(0.4)), 72.0, 0.1), "whatever the clip says");
+    audio.midi_program(p, 0, -1);
+    listen(0.6);
+    assert(near(key_of(listen(0.4)), 60.0, 0.1), "and gives it back");
+}
+
+test "the notes of a clip" {
+    Track t = Track{};
+    t.event(0, [0xC0, 7]);
+    t.note(0, 96, 60);
+    t.note(48, 96, 64, 3);
+    t.event(96, [0xC0, 9]);
+    t.note(96, 0, 60);
+    t.event(192, [0x90, 50, 127]);
+    t.event(240, [0x90, 50, 64]);
+    t.event(288, [0x80, 50, 0]);
+    t.event(672, [0x90, 40, 100]);
+    audio.MidiNote[] n = audio.midi_notes(clip_of(t.file()));
+    assert(n.len == 6);
+    assert(n[0].note == 60 && n[0].beat == 0 && n[0].length == 1 && n[0].program == 7 && n[0].channel == 0);
+    assert(n[1].note == 64 && n[1].channel == 3 && n[1].beat == 0.5 && n[1].program == 0 && n[1].track == 0);
+    assert(n[2].program == 9 && n[2].length > 0 && n[2].length < 0.02);
+    assert(n[3].velocity == 1 && n[3].length == 1 && n[4].length == 0.5, "one note off ends both");
+    assert(n[5].beat == 7 && n[5].length == 1, "to the end, if nothing ends it");
+}
+
+test "words, bars and time" {
+    Track t = Track{};
+    t.event(0, [0xFF, 3, 4, 0x53, 0x6F, 0x6E, 0x67]);
+    t.event(0, [0xFF, 2, 3, 0xA9, 0x20, 0x41]);
+    t.event(96, [0xFF, 5, 3, 0x6C, 0xC3, 0xA1]);
+    t.event(96, [0xFF, 1, 0]);
+    t.event(192, [0xFF, 0x58, 4, 6, 3, 24, 8]);
+    t.event(384, [0xFF, 0x58, 4, 3, 2, 24, 8]);
+    t.event(384, [0xFF, 0x58, 4, 5, 2, 24, 8]);
+    t.event(192, [0xFF, 0x51, 3, 0x0F, 0x42, 0x40]);      // 60 BPM
+    t.note(0, 90, 60);
+    audio.MidiClip c = clip_of(t.file());
+    audio.MidiText[] w = audio.midi_texts(c);
+    assert(w.len == 3);
+    assert(w[0].kind == .Name && w[0].text == "Song" && w[0].track == 0);
+    assert(w[1].kind == .Copyright && w[1].text == "© A", "Latin-1");
+    assert(w[2].kind == .Lyric && w[2].text == "lá" && w[2].beat == 1, "UTF-8");
+    audio.MidiMeter[] m = audio.midi_meters(c);
+    assert(m.len == 3);
+    assert(m[0].beat == 0 && m[0].beats == 4 && m[0].unit == 4, "4/4 if it doesn't say");
+    assert(m[1].beat == 2 && m[1].beats == 6 && m[1].unit == 8);
+    assert(m[2].beat == 4 && m[2].beats == 5);
+    assert(audio.midi_seconds(c, 2) == 1.0 && audio.midi_seconds(c, 4) == 3.0);
+    assert(c.length_beats == 8 && c.length_seconds == 7.0);
+    audio.free_midi(c);
+    assert(audio.midi_notes(c).len == 0 && audio.midi_texts(c).len == 0);
+}

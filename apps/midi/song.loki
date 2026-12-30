@@ -1,0 +1,336 @@
+// song.loki - what the player knows about a .mid file: its channels, bars, words and notes.
+// Nothing here needs a window: loki -test apps/midi
+
+import "loki:audio";
+import "std:audio/gm";
+import "std:path";
+import "std:strings";
+
+const int DRUMS = 9;
+
+struct Change { float beat; int program; }
+
+class Channel {
+    int number;
+    string part;                // what the file calls it, or ""
+    int count;                  // notes
+    Change[] changes;           // its programs, at least one
+    int low, high;              // keys
+
+    int program(float beat) {
+        int now = changes[0].program;
+        for (Change c : changes) if (c.beat <= beat) now = c.program;
+        return now;
+    }
+}
+
+struct Word { float beat; string text; }
+
+class Line {
+    float beat;                 // when it is sung
+    Word[] words;
+    string text() { return strings.join([w.text for w in words], ""); }
+}
+
+class Song {
+    audio.MidiClip clip;
+    string file;                // its path, or "" for the one that comes with the program
+    string title;               // the name of the file
+    string about;               // what the file says about itself
+    audio.MidiNote[] notes;     // by their beat
+    float longest;              // of the notes
+    Channel[] channels;         // those that play something
+    float[] bars;               // the beat where each begins
+    Line[] lines;               // lyrics
+    Word[] marks;
+    float[] heat;               // how much goes on, 0..1, in equal parts of the song
+    int low, high;              // keys of all but the drums
+    int[] drums;                // the keys of the drums that it uses, the lowest first
+
+    float length() { return clip.length_beats; }
+
+    // The first of the notes that can still sound at a beat
+    int from(float beat) { return first(notes, beat - longest); }
+
+    int bar(float beat) {
+        int lo = 0;
+        int hi = bars.len;
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (bars[mid] <= beat) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    // The line that is sung, or that comes within 8 beats. -1: none
+    int line(float beat) {
+        int now = -1;
+        for (int i, Line l : lines) if (l.beat <= beat + 1) now = i;
+        if (now < 0) return lines.len > 0 && lines[0].beat < beat + 8 ? 0 : -1;
+        Word[] w = lines[now].words;
+        bool over = beat > w[w.len - 1].beat + 8;
+        if (over && now + 1 < lines.len && lines[now + 1].beat < beat + 8) return now + 1;
+        return over ? -1 : now;
+    }
+}
+
+int first(audio.MidiNote[] notes, float beat) {
+    int lo = 0;
+    int hi = notes.len;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (notes[mid].beat < beat) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+const int PARTS = 240;          // of `heat`
+
+Song! read(string file) {
+    return of(try audio.load_midi(file), file, path.stem(file));
+}
+
+Song of(audio.MidiClip clip, string file, string title) {
+    Song s = Song{.clip = clip, .file = file, .title = title, .notes = audio.midi_notes(clip), .low = 127, .high = 0};
+    audio.MidiText[] texts = audio.midi_texts(clip);
+    Channel[] all = [];
+    for (int i : 0..16) all.push(Channel{.number = i, .low = 127});
+    float[] heat = make(float[], PARTS);
+    bool[] hit = make(bool[], 128);
+    for (audio.MidiNote n : s.notes) {
+        Channel c = all[n.channel];
+        if (c.count == 0) c.part = name_of(texts, n.track, clip.tracks);
+        c.count++;
+        if (c.changes.len == 0 || c.changes[c.changes.len - 1].program != n.program) c.changes.push(Change{n.beat, n.program});
+        c.low = imin(c.low, n.note);
+        c.high = imax(c.high, n.note);
+        s.longest = max(s.longest, n.length);
+        heat[imin(int(n.beat / max(s.length(), 0.01) * PARTS), PARTS - 1)] += 1;
+        if (n.channel == DRUMS) hit[n.note] = true;
+        else { s.low = imin(s.low, n.note); s.high = imax(s.high, n.note); }
+    }
+    s.channels = [c for c in all if c.count > 0];
+    if (s.low > s.high) { s.low = 48; s.high = 72; }
+    for (int k : 0..128) if (hit[k]) s.drums.push(k);
+    float most = 1;
+    for (float h : heat) most = max(most, h);
+    for (int i : 0..PARTS) heat[i] = sqrt(heat[i] / most);
+    s.heat = heat;
+    s.bars = bars(audio.midi_meters(clip), s.length());
+    s.lines = lines(texts);
+    for (audio.MidiText t : texts) {
+        string x = strings.trim(t.text);
+        if (t.kind == .Marker && x != "") s.marks.push(Word{t.beat, x});
+        if (t.beat > 0 || x == "" || s.about != "") continue;
+        if (t.kind == .Name && t.track == 0 && x != title) s.about = x;
+    }
+    return s;
+}
+
+// A file of one track has all channels in it, so its name says nothing about one of them
+string name_of(audio.MidiText[] texts, int track, int tracks) {
+    if (tracks < 2) return "";
+    for (audio.MidiText t : texts) if (t.track == track && t.kind == .Name) return strings.trim(t.text);
+    return "";
+}
+
+float[] bars(audio.MidiMeter[] meters, float length) {
+    float[] all = [];
+    for (int i, audio.MidiMeter m : meters) {
+        float end = i + 1 < meters.len ? min(meters[i + 1].beat, length) : length;
+        float step = float(m.beats) * 4.0 / float(m.unit);
+        for (float b = m.beat; b < end - 0.001 && all.len < 100000; b += step) all.push(b);
+    }
+    if (all.len == 0) all.push(0);
+    return all;
+}
+
+// --- Words ----------------------------------------------------------------------------------
+
+// Lyrics, a syllable at a time. Karaoke files have them as plain text, with \ or / where a line
+// begins and @ before what isn't sung.
+Line[] lines(audio.MidiText[] texts) {
+    int sung = 0;
+    bool karaoke = false;
+    for (audio.MidiText t : texts) {
+        if (t.kind == .Lyric) sung++;
+        if (t.kind == .Text && t.text.len > 0 && (t.text[:1] == "\\" || t.text[:1] == "/")) karaoke = true;
+    }
+    if (sung < 5 && !karaoke) return [];
+    audio.MidiTextKind kind = sung >= 5 ? .Lyric : .Text;
+    Line[] all = [];
+    bool fresh = true;
+    int size = 0;
+    float last = 0;
+    for (audio.MidiText t : texts) {
+        if (t.kind != kind || t.text == "" || t.text[:1] == "@") continue;
+        bool starts = t.text[:1] == "\\" || t.text[:1] == "/";
+        string text = starts ? t.text[1:] : t.text;
+        bool ends = strings.contains(text, "\n") || strings.contains(text, "\r");
+        text = strings.replace(strings.replace(text, "\n", ""), "\r", "");
+        // Files without line ends: a rest, or a word that wouldn't fit any more
+        bool wide = size > 44 && all.len > 0 && word_ends(all[all.len - 1]);
+        if (starts || t.beat > last + 6 || wide) fresh = true;
+        if (text != "") {
+            if (fresh) { all.push(Line{.beat = t.beat}); size = 0; }
+            fresh = false;
+            all[all.len - 1].words.push(Word{t.beat, text});
+            size += text.len;
+            last = t.beat;
+        }
+        if (ends) fresh = true;
+    }
+    return all;
+}
+
+bool word_ends(Line l) { return strings.ends_with(l.words[l.words.len - 1].text, " "); }
+
+// --- Names ----------------------------------------------------------------------------------
+
+string clock(float seconds) {
+    int s = int(max(seconds, 0));
+    return format("{}:{}", s / 60, strings.pad_left(format("{}", s % 60), 2, "0"));
+}
+
+const string[] KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+string key_name(int key) { return format("{}{}", KEYS[key % 12], key / 12 - 1); }
+
+string kit_name(int program) {
+    for (int i, int k : gm.KITS) if (k == program) return gm.KIT_NAMES[i];
+    return gm.KIT_NAMES[0];
+}
+
+string instrument(int channel, int program) {
+    return channel == DRUMS ? kit_name(program) + " Drums" : gm.name(program);
+}
+
+bool is_midi(string file) {
+    string end = lower(path.ext(file));
+    for (string e : [".mid", ".midi", ".kar", ".rmi"]) if (end == e) return true;
+    return false;
+}
+
+// --- The one that comes with it -------------------------------------------------------------
+
+// Bach, the Prelude in C from The Well-Tempered Clavier: a chord for each bar
+const string[] PRELUDE = [
+    "C4 E4 G4 C5 E5", "C4 D4 A4 D5 F5", "B3 D4 G4 D5 F5", "C4 E4 G4 C5 E5", "C4 E4 A4 E5 A5", "C4 D4 F#4 A4 D5",
+    "B3 D4 G4 D5 G5", "B3 C4 E4 G4 C5", "A3 C4 E4 G4 C5", "D3 A3 D4 F#4 C5", "G3 B3 D4 G4 B4", "G3 Bb3 E4 G4 C#5",
+    "F3 A3 D4 A4 D5", "F3 Ab3 D4 F4 B4", "E3 G3 C4 G4 C5", "E3 F3 A3 C4 F4", "D3 F3 A3 C4 F4", "G2 D3 G3 B3 F4",
+    "C3 E3 G3 C4 E4", "C3 G3 Bb3 C4 E4", "F2 F3 A3 C4 E4", "F#2 C3 A3 C4 Eb4", "Ab2 F3 B3 C4 D4", "G2 F3 G3 B3 D4",
+    "G2 E3 G3 C4 E4", "G2 D3 G3 C4 F4", "G2 D3 G3 B3 F4", "G2 Eb3 A3 C4 F#4", "G2 E3 G3 C4 G4", "G2 D3 G3 C4 F4",
+    "G2 D3 G3 B3 F4", "C2 C3 G3 Bb3 E4",
+];
+const string[] ENDING = [
+    "C2 C3 F3 A3 C4 F4 C4 A3 C4 A3 F3 A3 F3 D3 F3 D3", "C2 B2 G4 B4 D5 F5 D5 B4 D5 B4 G4 B4 D4 F4 E4 D4",
+];
+
+Song prelude() {
+    audio.MidiClip c = audio.midi_new(480, 66);
+    audio.midi_add_program(c, 0, 0, 0);
+    audio.midi_add_program(c, 1, 48, 0);
+    audio.midi_add_program(c, 2, 32, 0);
+    audio.midi_add_cc(c, 1, 7, 62, 0);
+    audio.midi_add_cc(c, 2, 7, 80, 0);
+    float at = 0;
+    for (int i, string bar : PRELUDE) {
+        int[] keys = [audio.note_number(k) catch 60 for k in strings.split(bar, " ")];
+        float loud = 0.55 + 0.2 * sin(float(i) * 0.4);
+        for (int half : 0..2) {
+            float b = at + half * 2.0;
+            audio.midi_add_note(c, 0, keys[0], b, 1.95, loud + 0.05);
+            audio.midi_add_note(c, 0, keys[1], b + 0.25, 1.7, loud);
+            for (int n : 0..6) audio.midi_add_note(c, 0, keys[2 + n % 3], b + 0.5 + n * 0.25, 0.25, loud);
+        }
+        if (i >= 4) audio.midi_add_note(c, 2, keys[0] < 40 ? keys[0] : keys[0] - 12, at, 3.8, 0.6);
+        if (i >= 8) for (int n : 2..5) audio.midi_add_note(c, 1, keys[n], at, 3.95, 0.5);
+        at += 4;
+    }
+    for (string bar : ENDING) {
+        int[] keys = [audio.note_number(k) catch 60 for k in strings.split(bar, " ")];
+        for (int n, int k : keys) audio.midi_add_note(c, 0, k, at + n * 0.25, n < 2 ? 4.0 - n * 0.25 : 0.25, 0.55);
+        audio.midi_add_note(c, 2, 36, at, 3.8, 0.55);
+        at += 4;
+    }
+    for (int k : [36, 48, 64, 67, 72]) audio.midi_add_note(c, 0, k, at, 4, 0.5);
+    for (int k : [60, 64, 67]) audio.midi_add_note(c, 1, k, at, 4, 0.45);
+    audio.midi_set_length(c, at + 6);
+    Song s = of(c, "", "Prelude in C");
+    s.about = "J. S. Bach, The Well-Tempered Clavier";
+    return s;
+}
+
+// --------------------------------------------------------------------------------------------
+
+test "the song that comes with it" {
+    Song s = prelude();
+    assert(s.bars.len == 36, format("{} bars", s.bars.len));
+    assert(s.channels.len == 3 && s.channels[0].count == 32 * 16 + 32 + 5);
+    assert(s.channels[1].program(0) == 48 && instrument(1, 48) == "String Ensemble 1");
+    assert(s.low >= 28, "nothing below a bass");
+    assert(s.drums.len == 0 && s.lines.len == 0);
+    assert(s.bar(0) == 0 && s.bar(3.9) == 0 && s.bar(4) == 1 && s.bar(9999) == 35);
+}
+
+test "the notes that sound at a beat" {
+    audio.MidiClip c = audio.midi_new();
+    audio.midi_add_note(c, 0, 60, 0, 8);
+    audio.midi_add_note(c, 9, 38, 4, 0.5);
+    audio.midi_add_note(c, 9, 36, 6, 0.5);
+    audio.midi_add_note(c, 0, 62, 9, 1);
+    Song s = of(c, "", "x");
+    assert(s.from(7) == 0 && s.from(9) == 1 && s.from(100) == 4);
+    assert(s.low == 60 && s.high == 62);
+    assert(s.drums.len == 2 && s.drums[0] == 36);
+    assert(s.heat.len == PARTS && s.heat[0] == 1 && s.heat[1] == 0);
+}
+
+test "programs change" {
+    audio.MidiClip c = audio.midi_new();
+    audio.midi_add_program(c, 2, 5, 0);
+    audio.midi_add_note(c, 2, 60, 1, 1);
+    audio.midi_add_note(c, 2, 60, 3, 1);
+    audio.midi_add_program(c, 2, 7, 4);
+    audio.midi_add_note(c, 2, 60, 4, 1);
+    Channel ch = of(c, "", "x").channels[0];
+    assert(ch.changes.len == 2);
+    assert(ch.program(0) == 5 && ch.program(3.5) == 5 && ch.program(4) == 7);
+}
+
+test "bars" {
+    float[] b = bars([audio.MidiMeter{0, 4, 4}, audio.MidiMeter{8, 6, 8}, audio.MidiMeter{14, 2, 4}], 18);
+    assert(b.len == 6 && b[2] == 8 && b[3] == 11 && b[4] == 14 && b[5] == 16);
+}
+
+audio.MidiText said(float beat, string text, audio.MidiTextKind kind = .Text) { return audio.MidiText{beat, kind, 1, text}; }
+
+test "karaoke" {
+    Line[] l = lines([said(0, "@KMIDI KARAOKE FILE"), said(0, "@TA song"), said(4, "\\Twin"), said(5, "kle "), said(6, "star"), said(8, "/How I "), said(9, "won"), said(20, "der")]);
+    assert(l.len == 3);
+    assert(l[0].text() == "Twinkle star" && l[0].beat == 4 && l[1].text() == "How I won" && l[2].text() == "der");
+    Song s = Song{.lines = l};
+    assert(s.line(-5) == -1 && s.line(0) == 0 && s.line(5) == 0 && s.line(7.5) == 1);
+    assert(s.line(18) == 2 && s.line(100) == -1);
+    assert(lines([said(0, "Copyright"), said(0, "by me")]).len == 0, "other text isn't sung");
+}
+
+test "lyrics" {
+    audio.MidiText[] t = [];
+    for (int i : 0..9) t.push(said(i, i % 3 == 2 ? "la\r" : "la ", .Lyric));
+    Line[] l = lines(t);
+    assert(l.len == 3 && l[1].text() == "la la la" && l[1].beat == 3);
+    t = [];
+    for (int i : 0..30) t.push(said(i * 0.5, "word ", .Lyric));
+    l = lines(t);
+    assert(l.len > 2, "long ones are broken");
+    for (Line x : l) assert(x.text().len <= 50);
+}
+
+test "names" {
+    assert(clock(0) == "0:00" && clock(65.9) == "1:05" && clock(-1) == "0:00");
+    assert(key_name(60) == "C4" && key_name(21) == "A0");
+    assert(instrument(9, 40) == "Brush Drums" && instrument(9, 3) == "Standard Drums");
+    assert(is_midi("a/b.mid") && is_midi("B.KAR") && !is_midi("x.txt") && !is_midi("mid"));
+}

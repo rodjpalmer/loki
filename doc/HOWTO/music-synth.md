@@ -415,6 +415,20 @@ void! main() {
 
 To change one, define it again after `gm.init()`: `audio.define(0, gm.program(4) with { reverb = 0.6 });`.
 
+While it plays, you can steer it, and look into the file to show what goes on:
+
+```c
+audio.midi_pause(player);                           // and midi_pause(player, false)
+audio.midi_seek(player, 64);                        // a beat
+audio.midi_speed(player, 0.75);                     // slower, at the same pitch
+audio.midi_program(player, 0, 40);                  // channel 0 becomes a violin
+audio.mute_track(9, true);                          // channel n plays on track n: no drums
+
+for (audio.MidiNote n : audio.midi_notes(song)) print(n.channel, n.note, n.beat, n.length);
+```
+
+[`apps/midi`](../../apps/midi/midi.loki) is a whole player: `loki apps/midi -- song.mid`.
+
 You can also do without the module. A file says which program each channel plays, and which keys of channel 9 are drums. You say how those sound, with `define` and `define_drum`. A program that you don't define plays the instrument that its track has:
 
 ```c

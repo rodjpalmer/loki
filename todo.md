@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [General MIDI](#general-midi): the sounds by ear, then the player `apps/midi` | M | someone to listen |
+| **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
 | | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -25,7 +25,7 @@ The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/d
 
 ## General MIDI
 
-The aim: a player for any `.mid` file from the web, on our own synth. Done: channels, controllers, bend range, drum kits and `midi_seek` in `loki:audio`; 128 programs and seven kits in `std:audio/gm`; the sound board `examples/gm`.
+The aim: a player for any `.mid` file from the web, on our own synth. Done: channels, controllers, bend range, drum kits and `midi_seek` in `loki:audio`; 128 programs and seven kits in `std:audio/gm`; the sound board `examples/gm`; the player `apps/midi`.
 
 **1. The sounds, by ear.** Levels and pitch are measured, but nobody has listened yet.
 
@@ -39,15 +39,12 @@ The aim: a player for any `.mid` file from the web, on our own synth. Done: chan
   - a hand clap of several bursts, and a cymbal that swells backwards
   - a slower, turning speaker for the organs
 
-**2. The player, `apps/midi`.**
+**2. The player, `apps/midi`.** Done, with pause, speed, transposing, notes, lyrics and markers in the engine. Left:
 
-- [ ] Pick or drop a file, or a folder as a playlist; remember the last one in `state/`.
-- [ ] For each channel: its instrument by name, a meter, mute, solo, volume, and another instrument if you like.
-- [ ] Play, pause, a bar to `midi_seek` in, tempo, transpose, loop. There is no pause in the engine yet: `midi_pause`.
-- [ ] A picture of the notes: a piano roll that scrolls, or a keyboard for each channel. It needs the notes of a clip, which a script can't read yet: `midi_events(clip)`, or what is sounding now.
-- [ ] The name of the song and its tracks, lyrics (`.kar`) and markers: the reader skips all text.
-- [ ] Then `examples/midi/good_times.loki` can drop its own reader, and use `define_drum`.
-- [ ] Export: `render_offline` to a `.wav`.
+- [ ] Notes that are held when you pause or jump don't come back: `midi_seek` and `midi_pause` could start them again.
+- [ ] Remember what was changed for a song: its instruments, volumes and speed.
+- [ ] Repeat a part of a song, from bar to bar, for practice.
+- [ ] A keyboard for each channel as another view, and notes that fall onto one.
 
 **3. More of the files out there.**
 

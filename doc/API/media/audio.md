@@ -303,10 +303,27 @@ Plays polyphonic Standard MIDI Files (SMF Format 0 & 1, also inside an `.rmi`) o
 | `void midi_drums(int player_id, int midi_ch, bool drums)` | Whether a channel plays the drum kit. Only channel 9 does at first |
 | `void midi_seek(int player_id, float beat)` | Goes to a beat, with the programs and controllers the clip would have there |
 | `void define_drum(int key, Instrument i, int pitch = -1, int choke = 0, int kit = 0)` | What a key plays on a drum channel |
+| `void midi_pause(int player_id, bool paused = true)`, `bool midi_paused(int player_id)` | Silent, and stays where it is. Notes that were held don't come back when it goes on. `midi_playing` is still true |
+| `void midi_speed(int player_id, float speed)` | Times the tempo of the clip, with all its changes: `1.0` is as written |
+| `void midi_transpose(int player_id, int semitones)` | Every channel but the drums, from the next note on |
+| `void midi_program(int player_id, int midi_ch, int program)` | The channel keeps this instrument of `define` (or this kit), whatever the clip says. `-1`: as the clip has it |
 | `void stop_midi(int player_id, float fade_out = 0.0)` | Stops (or fades out) a MIDI player |
 | `void set_midi_volume(int player_id, float volume, float fade = 0.0)` | Live MIDI player volume / fade |
 | `void set_midi_bpm(int player_id, float bpm)` | Live tempo override |
 | `bool midi_playing(int player_id)`, `float midi_beat(int player_id)` | Status and current beat position |
+
+### What is in a clip
+
+For a program that shows it, such as [`apps/midi`](../../../apps/midi/midi.loki):
+
+| Signature | Notes |
+|---|---|
+| `MidiNote[] midi_notes(MidiClip clip)` | All notes by their beat: `channel`, `note`, `beat`, `length` in beats, `velocity`, the `program` of the channel then, and the `track` of the file |
+| `MidiText[] midi_texts(MidiClip clip)` | `beat`, `kind`, `track`, `text`. A `MidiTextKind` is `Text`, `Copyright`, `Name` (of the track, and that of track 0 is usually the title), `Instrument`, `Lyric` (a syllable), `Marker` or `Cue` |
+| `MidiMeter[] midi_meters(MidiClip clip)` | Time signatures: `beat`, `beats`, `unit`. A bar is `beats * 4.0 / unit` long. The first is always at beat 0 |
+| `float midi_seconds(MidiClip clip, float beat)` | When a player gets there, with every change of tempo. `clip.length_seconds` is that of the end |
+
+These make a new array for each call, so keep what they give.
 
 ### Channels, controllers and drums
 
