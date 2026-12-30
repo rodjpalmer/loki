@@ -72,9 +72,9 @@ None of these change the slice they are given. Filtering, mapping, sorting and g
 | Signature | Notes |
 |---|---|
 | `int index_of<T>(T[] xs, T x)`, `bool contains(xs, x)` | -1 if it isn't there |
-| `int find<T>(T[] xs, bool(T) f)` | index of the first that `f` is true for, or -1 |
+| `int find<T>(T[] xs, Pred<T> f)` | `Pred<T>` is `bool(T x)`. Index of the first that `f` is true for, or -1 |
 | `bool any(xs, f)`, `bool all(xs, f)` | |
-| `int min_by<T>(T[] xs, float(T) score)`, `max_by(xs, score)` | index of the lowest or highest, or -1 |
+| `int min_by<T>(T[] xs, Score<T> score)`, `max_by(xs, score)` | `Score<T>` is `float(T x)`. Index of the lowest or highest, or -1 |
 | `bool equal(a, b)` | the same values in the same order |
 | `T[] copy(xs)`, `concat(a, b)`, `reversed(xs)` | |
 | `T[] inserted(xs, int i, T x)` | with `x` at index `i` |
@@ -158,8 +158,8 @@ void main() {
 
 | Method of `signal.Signal<T>` | Notes |
 |---|---|
-| `int connect(void(T) f)` | a function, a lambda or a bound method (`hud.on_hurt`). Gives the number for `disconnect` |
-| `int once(void(T) f)` | only for the next `emit` |
+| `int connect(Handler<T> f)` | `Handler<T>` is `void(T value)`: a function, a lambda or a bound method (`hud.on_hurt`). Gives the number for `disconnect` |
+| `int once(Handler<T> f)` | only for the next `emit` |
 | `bool disconnect(int id)`, `void clear()`, `int len()` | |
 | `void emit(T value)` | calls them in the order they were connected |
 
@@ -231,8 +231,8 @@ A `coro.Script` is an `Iter<coro.Wait>`: a [function with `yield`](../runtime/co
 | To wait for | Notes |
 |---|---|
 | `Timer wait(float seconds)` | what is left of a step counts for the next wait, so times add up exactly |
-| `Until until(bool() fits, float most = 0)` | asked once in each step. Gives up after `most` seconds, if that isn't 0, and is `timed_out` then |
-| `Over over(float seconds, void(float) go)` | calls `go` in each step with how far it is, above 0 up to 1. The 1 always comes |
+| `Until until(Check fits, float most = 0)` | `Check` is `bool()`: asked once in each step. Gives up after `most` seconds, if that isn't 0, and is `timed_out` then |
+| `Over over(float seconds, Step go)` | `Step` is `void(float how_far)`: calls `go` in each step with how far it is, above 0 up to 1. The 1 always comes |
 | `All all(Wait[] parts)` | the last of them |
 | `Any_Of any(Wait[] parts)` | the first of them: `int first` is its number. The others are cancelled |
 | another `Script`, or a `Task` | to its end |
@@ -249,12 +249,12 @@ A `coro.Script` is an `Iter<coro.Wait>`: a [function with `yield`](../runtime/co
 |---|---|
 | `void cancel()` | ends it and runs its `defer`s, the innermost script first. From inside the script: at its next `yield` |
 | `bool done`, `cancelled`, `paused` | set `paused` yourself |
-| `Task then(void() f)` | called at its end, not if it is cancelled. Gives the task itself |
+| `Task then(Action f)` | `Action` is `void()`: called at its end, not if it is cancelled. Gives the task itself |
 
 | Other | Notes |
 |---|---|
 | `float delta()` | seconds since the script went on the last time |
-| `Script caught(TryIter<Wait> script, void(Error) failed)` | for a script that can fail: an error ends it and goes to `failed` |
+| `Script caught(TryIter<Wait> script, OnError failed)` | `OnError` is `void(Error e)`. For a script that can fail: an error ends it and goes to `failed` |
 | `Task task(Wait what)` | one without a group. It does nothing until something waits for it with `all` or `any`, or calls `run()` |
 
 ## `std:vec2`

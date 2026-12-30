@@ -49,8 +49,13 @@ class Timer {
 // 0 doesn't wait at all. For the next step there is `yield;`.
 Timer wait(float seconds) { return Timer{seconds}; }
 
+signature bool Check();
+signature void Step(float how_far);         // above 0, up to 1
+signature void Action();
+signature void OnError(Error e);
+
 class Until {
-    bool() fits;
+    Check fits;
     float most;                 // seconds; 0: for as long as it takes
     float waited;
     bool timed_out;
@@ -65,11 +70,11 @@ class Until {
     void close() {}
 }
 // Asks once in each step. After `most` seconds it gives up, and is `timed_out`.
-Until until(bool() fits, float most = 0) { return Until{.fits = fits, .most = most}; }
+Until until(Check fits, float most = 0) { return Until{.fits = fits, .most = most}; }
 
 class Over {
     float seconds;
-    void(float) go;
+    Step go;
     float age;
     bool next() {
         if (age + left_over < seconds) { age += left_over; go(age / seconds); return true; }
@@ -81,7 +86,7 @@ class Over {
     void close() {}
 }
 // Calls go in each step, with how far it is: up to 1, which always comes.
-Over over(float seconds, void(float) go) { return Over{.seconds = seconds, .go = go}; }
+Over over(float seconds, Step go) { return Over{.seconds = seconds, .go = go}; }
 
 // --- a script that runs -----------------------------------------------------------------------
 
@@ -95,7 +100,7 @@ class Task {
     bool cancelled;
     bool paused;
     bool running;
-    void() after;                 // see then()
+    Action after;               // see then()
 
     // Ends it, and whatever it waits for, and runs the `defer`s in them. A script may cancel its
     // own task: it then still goes on to its next yield.
@@ -105,7 +110,7 @@ class Task {
         if (!running) end();
     }
     // Called when it is at its end, but not if it was cancelled
-    Task then(void() f) { after = f; return this; }
+    Task then(Action f) { after = f; return this; }
 
     void push(Wait w) {
         Level l = Level{.what = w};
@@ -188,7 +193,7 @@ class Any_Of {
 Any_Of any(Wait[] parts) { return Any_Of{[task(w) for w in parts], -1}; }
 
 // A script that can fail as one that can't: `failed` gets the error, and it is over.
-Script caught(TryIter<Wait> script, void(Error) failed) {
+Script caught(TryIter<Wait> script, OnError failed) {
     defer script.close();
     while (true) {
         bool more = script.next() catch (e) { failed(e); return; };

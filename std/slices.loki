@@ -9,6 +9,9 @@
 // ([x * 2 for x in xs if x > 0]), sort() and queries (from xs |> ...). Nothing
 // here changes the slice that it is given.
 
+signature bool Pred<T>(T x);
+signature float Score<T>(T x);
+
 int index_of<T>(T[] xs, T x) {
     for (int i, T y : xs) if (y == x) return i;
     return -1;
@@ -16,19 +19,19 @@ int index_of<T>(T[] xs, T x) {
 bool contains<T>(T[] xs, T x) { return index_of(xs, x) >= 0; }
 
 // The index of the first one that f is true for, or -1
-int find<T>(T[] xs, bool(T) f) {
+int find<T>(T[] xs, Pred<T> f) {
     for (int i, T x : xs) if (f(x)) return i;
     return -1;
 }
-bool any<T>(T[] xs, bool(T) f) { return find(xs, f) >= 0; }
-bool all<T>(T[] xs, bool(T) f) {
+bool any<T>(T[] xs, Pred<T> f) { return find(xs, f) >= 0; }
+bool all<T>(T[] xs, Pred<T> f) {
     for (T x : xs) if (!f(x)) return false;
     return true;
 }
 
 // The index of the one with the lowest or highest score; -1 if there are none.
 // Of equals: the first
-int min_by<T>(T[] xs, float(T) score) {
+int min_by<T>(T[] xs, Score<T> score) {
     int best = -1;
     float lowest;
     for (int i, T x : xs) {
@@ -37,7 +40,7 @@ int min_by<T>(T[] xs, float(T) score) {
     }
     return best;
 }
-int max_by<T>(T[] xs, float(T) score) { return min_by(xs, x => -score(x)); }
+int max_by<T>(T[] xs, Score<T> score) { return min_by(xs, x => -score(x)); }
 
 // The same values in one slice
 bool equal<T>(T[] a, T[] b) {

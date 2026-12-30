@@ -12,11 +12,13 @@
 // one that is taken out isn't called any more, a new one is from the next emit.
 // Signals work within one thread; between threads there are message queues.
 
+signature void Handler<T>(T value);
+
 class Listener<T> {
     int id;
     bool once;
     bool gone;
-    void(T) call;
+    Handler<T> call;
 }
 
 class Signal<T> {
@@ -24,9 +26,9 @@ class Signal<T> {
     int last_id;
 
     // The number is for disconnect()
-    int connect(void(T) f) { return _add(f, false); }
+    int connect(Handler<T> f) { return _add(f, false); }
     // Only for the next time
-    int once(void(T) f) { return _add(f, true); }
+    int once(Handler<T> f) { return _add(f, true); }
 
     // False if it was gone already
     bool disconnect(int id) {
@@ -53,7 +55,7 @@ class Signal<T> {
         }
     }
 
-    int _add(void(T) f, bool once) {
+    int _add(Handler<T> f, bool once) {
         last_id++;
         // a new slice: emit() may be going through the old one
         Listener<T>[] more = [l for l in listeners];

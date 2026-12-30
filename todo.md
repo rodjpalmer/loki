@@ -220,14 +220,7 @@ Interactive, zoomable, procedural vector graphics built around a retained 2D sce
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is in waves 4 and 5; the bugs (wave 1), the steps and structures (wave 2) and `switch!`, `with` and the hot loops (wave 3) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
-
-#### Wave 4 — Named `signature` polish (4 files)
-
-- [ ] `std/slices.loki`: `signature bool Pred<T>(T x);`, `signature float Score<T>(T x);`.
-- [ ] `std/signal.loki`: `signature void Handler<T>(T value);` (keep `Listener<T>` as `class` — required for re-entrant `disconnect()`).
-- [ ] `std/coro.loki`: `signature bool Check();`, `Step(float t)`, `Action()`, `OnError(Error e)`.
-- [ ] `std/3d/camera3d.loki`: `signature float Sight(vec3.Vec3 from, vec3.Vec3 to);`, `signature float Ground(float x, float z);`.
+Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). What is left is wave 5; the bugs (wave 1), the steps and structures (wave 2), `switch!`, `with` and the hot loops (wave 3) and names for the types of functions (wave 4) are done. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
 #### Wave 5 — Value `struct` conversions (5 files)
 
