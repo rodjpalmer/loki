@@ -36,6 +36,7 @@
 //     -init, -game           make the folder of a new program (init.odin)
 //     -state:DIR             the folder for app.state
 //     -check                 compile only: report errors and exit
+//     -format, -format:check lay out scripts in the standard way (format.odin)
 //     -test                  run all `test "..." { ... }` blocks and exit
 //     -i, -repl              start the prompt, after the script if there is one
 //     -dis:function          print a function's bytecode and exit
@@ -99,6 +100,9 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -state:DIR             where loki:app keeps the program's state
   -check                 compile only. With a meta.toml, also tell what the program uses
                          but doesn't ask for (-bundle does that too)
+  -format [PATHS]        lay out scripts, and all in these folders, in the one standard way:
+                         only space changes. Without PATHS: this folder. - : from the
+                         input to the output. -format:check only tells which would change
   -test                  run all test "..." { ... } blocks
   -i, -repl              start the prompt, after running the script if there is one
   -jit, -no-jit          run functions that only compute with numbers as native
@@ -124,6 +128,9 @@ run :: proc() -> int {
 	check_only := false
 	run_tests := false
 	run_repl := false
+	format, format_check := false, false
+	to_format: [dynamic]string
+	defer delete(to_format)
 	make_bundle := false
 	make_new, new_game := false, false
 	locked := false
@@ -144,7 +151,16 @@ run :: proc() -> int {
 			append(&script_args, arg)
 			continue
 		}
+		if format && (arg == "-" || !strings.has_prefix(arg, "-")) {
+			append(&to_format, arg)
+			continue
+		}
 		switch {
+		case arg == "-format", arg == "-format:check":
+			format = true
+			format_check ||= arg == "-format:check"
+			if script != "" do append(&to_format, script)
+			script = ""
 		case strings.has_prefix(arg, "-collection:"):
 			spec := arg[len("-collection:"):]
 			eq := strings.index_byte(spec, '=')
@@ -222,6 +238,13 @@ run :: proc() -> int {
 			}
 			script = arg
 		}
+	}
+	if format {
+		if len(os.args) != 1 + len(to_format) + 1 {
+			fmt.eprintln("loki: -format only takes files and folders: leave out the other options")
+			return 2
+		}
+		return format_files(to_format[:], format_check)
 	}
 	if new_game && !make_new {
 		fmt.eprintln("loki: -game goes with -init")

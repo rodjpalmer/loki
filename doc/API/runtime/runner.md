@@ -68,7 +68,7 @@ Next to the script a program can have the folders `assets` and `state`, which [`
 ## Built-in Modules
 
 Every script can import:
-- Core modules (available in every VM): [`loki:io`](../sys/io.md), [`loki:json`, `loki:pack` & `loki:toml`](../sys/serial.md), [`loki:uuid`](../data/uuid.md), [`loki:math`](../data/math.md), [`loki:stats`](../data/stats.md), [`loki:texture`](../media/texture.md), [`loki:compress`](../data/compress.md), [`loki:encode`](../data/encode.md), [`loki:regex`](../data/regex.md), [`loki:argparse`](../sys/argparse.md).
+- Core modules (available in every VM): [`loki:io`](../sys/io.md), [`loki:json`, `loki:pack` & `loki:toml`](../sys/serial.md), [`loki:uuid`](../data/uuid.md), [`loki:tokens`](../data/tokens.md), [`loki:math`](../data/math.md), [`loki:stats`](../data/stats.md), [`loki:texture`](../media/texture.md), [`loki:compress`](../data/compress.md), [`loki:encode`](../data/encode.md), [`loki:regex`](../data/regex.md), [`loki:argparse`](../sys/argparse.md).
 - System modules: [`loki:app`](../sys/app.md) (assets and state), [`loki:asm`](asm.md) (x86-64 assembler, W^X JIT, ELF64/PE64), [`loki:csg`](../media/csg.md) (solids, `.map` levels), [`loki:fs`](../sys/fs.md) (local + zip/pak), [`loki:markdown`](../data/markdown.md), [`loki:net`](../net/net.md) (TCP + TLS 1.3), [`loki:http`](../net/http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](../net/nats.md), [`loki:redis`](../net/redis.md), [`loki:mqtt`](../net/mqtt.md), [`loki:sys`](../sys/sys.md), [`loki:term`](../sys/term.md), [`loki:vm`](vm.md) (scripts in their own VM), [`loki:time`](../sys/time.md), [`loki:ui` & `loki:ui_themes`](../media/ui.md), [`loki:themes`](../media/themes.md), [`loki:data`](../data/data.md), and the `std:` collection ([`std`](../std/core.md)).
 - Graphics and sound, on SDL3: [`loki:audio`](../media/audio.md), [`loki:ui_sdl`](../media/ui.md), and `sdl:*` ([`sdl3`](../sdl/sdl3.md), [`sdl:audio`](../sdl/audio.md), [`sdl:gpu`](../sdl/gpu.md), [`sdl:g3d`](../sdl/g3d.md), [`sdl:effects`](../sdl/effects.md), [`sdl:textures`](../sdl/sdl3.md#generated-textures), [`sdl:input`](../sdl/input.md), [`sdl:gamepad`](../sdl/gamepad.md), [`sdl:desktop`](../sdl/desktop.md), [`sdl:files`](../sdl/files.md)).
 
@@ -109,10 +109,30 @@ For games and other scripts with SDL3:
 | `-associate` | Windows: open `.fenrir` files with this `loki` [on a double click](fenrir.md#with-a-double-click). `-associate:off` undoes it |
 | `-ask` | ask again what [a bundle](fenrir.md#the-question), or a folder with `-bastion`, may do, instead of using the remembered answer |
 | `-check` | compile only, and report errors. Runs no script code. With a `meta.toml`, also tells what the program uses [but doesn't ask for](fenrir.md#asking-for-more) |
+| `-format` | [lay out](#layout) scripts, and run nothing. After it come files and folders; none means the folder you are in |
+| `-format:check` | change nothing, but name the scripts that `-format` would change. Exit code `1` if there are any |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |
 | `-jit` / `-no-jit` | run functions that only compute with numbers as native code (default), or interpret everything. See [JIT](../../JIT.md) |
 | `-dis:function` | print a function's bytecode, and whether the JIT compiles it (or why not) |
+
+## Layout
+
+`loki -format` gives all scripts one layout:
+
+```text
+loki -format                    every .loki file in this folder and those below it
+loki -format critter a.loki     that folder, and that file
+loki -format:check std          only tells what would change, for a build server or before a commit
+loki -format -                  from the standard input to the standard output, for editors
+```
+
+- Four spaces for each level. `{` stands behind what it belongs to, and `else` and `catch` behind the `}`.
+- One space around operators and after commas, none inside `(` and `[`, and at most one empty line.
+- What you lined up stays lined up: columns of fields, tables of numbers, comments behind the code.
+- Where a long line is broken stays your choice, and so is `{ a }` or `{a}` in a literal.
+
+It only changes the space between things, and moves a `{`, `else` or `catch` that has a line to itself. It then reads its own result and compares: if anything other than the layout differs, it reports that and leaves the file alone. Comments, line endings (`\n` or `\r\n`) and a `#!` line stay as they are. A script that has a syntax error in its texts or comments is left alone too. Folders that start with a `.` are skipped.
 
 ## Interactive REPL
 

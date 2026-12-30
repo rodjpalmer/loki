@@ -47,6 +47,7 @@
 - **Commands:**
   - `loki -init apps/critter` — **start every new program with this**: makes the folder with `critter.loki`, `meta.toml`, `assets/`, and it runs. `loki -init -game apps/critter`: with a window, `init()` and `frame()`. The folder must not exist yet
   - `loki -check script.loki` — type-check only (fast, no execution)
+  - `loki -format script.loki` — fix indentation and spacing (also a folder; changes only the layout)
   - `loki -test script.loki` — run all `test "name" { ... }` blocks
   - `loki script.loki [-- args...]` — run script or SDL3 app
   - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki -check critter`, `loki -test critter`, `loki-tp critter`). See "Programs as Folders" below
@@ -384,6 +385,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `loki:json` / `loki:pack` / `loki:toml` | `json.` / `pack.` / `toml.` | `encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
 | `loki:data` / `loki:stats` | `data.` / `stats.` | `data.open(path)` (SQLite), `data.column_table(...)`; `stats.mean`, `median`, `stddev`, `corr`, `histogram` |
 | `loki:math` | `math.` | `noise2`, `fbm2`, `worley2`, `ease(.QuadOut, t)`, `rng(seed)` (`next_int`, `next_float`, `next_range`) |
+| `loki:tokens` | `tokens.` | Mini languages: `tokens.Reader r = try tokens.read(src, tokens.rules(["let"], ["=", "+"]));`, then `r.accept("let")`, `try r.expect("=")`, `(try r.word()).text`, `(try r.take(.Int)).whole`, `r.done()`, `try r.fail("expected x")` |
 | `loki:time` / `loki:uuid` | `time.` / `uuid.` | `time.now()`, `time.date(y, m, d)`, `.format(...)`, `.to_iso()`; `uuid.v4()`, `uuid.v7()` |
 | `loki:encode` / `loki:compress` / `loki:regex` | `encode.` / `compress.` / `regex.` | `base64_*`, `hex_*`, `csv_*`, `sha256_hex`; `gzip_*`, `lz4_*`; `regex.compile(pat)` |
 | `loki:sys` / `loki:argparse` / `loki:term` | `sys.` / `argparse.` / `term.` | `sys.args()`, `sys.env(k)`, `sys.exec(cmd)`; CLI parser; ANSI terminal control |

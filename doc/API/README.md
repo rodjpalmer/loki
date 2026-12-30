@@ -7,7 +7,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 |---|---|
 | [core.md](runtime/core.md) | Language builtins, types, operators, queries |
 | [vm.md](runtime/vm.md) | Embedding & running scripts in child VMs (`loki:vm`) |
-| [runner.md](runtime/runner.md) | CLI flags, game loop hooks, `-test`, `-check` |
+| [runner.md](runtime/runner.md) | CLI flags, game loop hooks, `-test`, `-check`, `-format` |
 | [bastion.md](runtime/bastion.md) | Sandbox policies & permissions |
 | [asm.md](runtime/asm.md) | x86-64 assembler & JIT code buffers (`loki:asm`) |
 | [fenrir.md](runtime/fenrir.md) | Bundles: a program in one file, which runs locked (`loki -bundle`) |
@@ -32,6 +32,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | [encode.md](data/encode.md) | Base64, hex, URL, JSON/binary encoding (`loki:encode`) |
 | [compress.md](data/compress.md) | Compression & decompression (`loki:compress`) |
 | [regex.md](data/regex.md) | Regular expressions (`loki:regex`) |
+| [tokens.md](data/tokens.md) | A tokenizer for small languages of your own (`loki:tokens`) |
 | [markdown.md](data/markdown.md) | Markdown parsing & rendering (`loki:markdown`) |
 | [uuid.md](data/uuid.md) | UUID generation (`loki:uuid`) |
 | [math.md](data/math.md) | Math functions, noise, PRNGs (`loki:math`) |

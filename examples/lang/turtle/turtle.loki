@@ -1,0 +1,145 @@
+// A small language of our own: a turtle that draws in the terminal. loki:tokens cuts
+// the text into words, numbers and signs, and Turtle runs them as it reads them.
+//
+//     loki examples/lang/turtle                 draws the picture below
+//     loki examples/lang/turtle my.turtle       runs a file
+import "loki:tokens";
+import "loki:app";
+import "loki:sys";
+
+const string PICTURE = `
+# go N, left, right, up and down (the pen), let NAME = N, repeat N { }, to NAME { }
+to box { repeat 4 { go size right } }
+
+to house {
+    let size = 10       box                             # the walls
+    let size = 3        up right go 2 left down  box    # the door
+    let size = 2        up go 5 right go 4 left down  box
+    up go 0 - 5 right go 9 left down                    # to the next one
+}
+
+right go 50 left up go 1 right go 0 - 47 left down      # the street, and back above it
+repeat 3 { house }
+`;
+
+const int WIDE = 64;
+const int HIGH = 20;
+
+class Turtle {
+    tokens.Reader r;
+    map[string]float vars;
+    map[string]int shapes;      // where the block of each one starts
+    bool[] ink;                 // WIDE * HIGH
+    float x, y;
+    int dx, dy;                 // which way it looks
+    bool pen;
+    int depth;
+
+    // One word of the program, with what belongs to it
+    void! step() {
+        if (r.accept("go")) go(try sum());
+        else if (r.accept("left")) { int was = dx; dx = dy; dy = -was; }
+        else if (r.accept("right")) { int was = dx; dx = -dy; dy = was; }
+        else if (r.accept("up")) pen = false;
+        else if (r.accept("down")) pen = true;
+        else if (r.accept("let")) {
+            string name = (try r.word()).text;
+            try r.expect("=");
+            vars[name] = try sum();
+        } else if (r.accept("repeat")) {
+            int times = int(try sum());
+            int body = r.at;
+            try skip();
+            int after = r.at;
+            for (int i : 0..times) try run(body);
+            r.at = after;
+        } else if (r.accept("to")) {
+            string name = (try r.word()).text;
+            shapes[name] = r.at;
+            try skip();
+        } else if (shapes.has(r.peek().text)) {
+            int body = shapes[r.next().text];
+            int after = r.at;
+            try run(body);
+            r.at = after;
+        } else {
+            try r.fail("expected something to do");
+        }
+    }
+
+    // The block that starts at a token
+    void! run(int body) {
+        if (depth > 100) return error(.Invalid, "a shape that draws itself never ends");
+        depth++;
+        r.at = body;
+        try r.expect("{");
+        while (!r.accept("}")) try step();
+        depth--;
+    }
+
+    // Past a block, without running it
+    void! skip() {
+        try r.expect("{");
+        for (int open = 1; open > 0; r.next()) {
+            if (r.done()) try r.fail("expected '}'");
+            if (r.sees("{")) open++;
+            if (r.sees("}")) open--;
+        }
+    }
+
+    // a + b * c: a sum is made of products, and those of values
+    float! sum() {
+        float a = try product();
+        while (r.sees("+") || r.sees("-")) a += r.next().text == "+" ? try product() : -(try product());
+        return a;
+    }
+
+    float! product() {
+        float a = try value();
+        while (r.sees("*") || r.sees("/")) a = r.next().text == "*" ? a * (try value()) : a / (try value());
+        return a;
+    }
+
+    float! value() {
+        if (r.accept("(")) { float a = try sum(); try r.expect(")"); return a; }
+        if (vars.has(r.peek().text)) return vars[r.next().text];
+        if (r.peek().kind == .Float) return r.next().number;
+        return (try r.take(.Int)).number;
+    }
+
+    void go(float far) {
+        int steps = int(abs(far));
+        for (int i : 0..steps + 1) {
+            if (i > 0) { x += far < 0.0 ? -dx : dx; y += far < 0.0 ? -dy : dy; }
+            if (pen && x >= 0.0 && y >= 0.0 && x < float(WIDE) && y < float(HIGH)) ink[int(y) * WIDE + int(x)] = true;
+        }
+    }
+}
+
+string! draw(string source) {
+    tokens.Rules rules = tokens.rules(["go", "left", "right", "up", "down", "let", "repeat", "to"]) with { line_comments = ["#"] };
+    Turtle t = Turtle{.r = try tokens.read(source, rules), .vars = {}, .shapes = {}, .ink = [], .y = float(HIGH - 1), .dy = -1, .pen = true};
+    for (int i : 0..WIDE * HIGH) t.ink.push(false);
+    while (!t.r.done()) try t.step();
+
+    string picture = "";
+    for (int i, bool dark : t.ink) picture += (dark ? "#" : " ") + (i % WIDE == WIDE - 1 ? "\n" : "");
+    return picture;
+}
+
+int! main() {
+    string[] args = sys.args();
+    string source = PICTURE;
+    if (args.len > 0) source = try app.system.read_text(args[0]);
+    print(draw(source) catch (e) { print(e.message); return 1; });
+    return 0;
+}
+
+string says(string source) { return draw(source) catch (e) { return e.message; }; }
+
+test "what is wrong, and where" {
+    assert(says("go 1 +") == "1:7: expected Int, not the end");
+    assert(says("repeat 2 {\n  jump }") == "2:3: expected something to do, not 'jump'");
+    assert(says("to a { go 1") == "1:12: expected '}', not the end");
+    assert(says("to a { a } a") == "a shape that draws itself never ends");
+}

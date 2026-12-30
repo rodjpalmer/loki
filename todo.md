@@ -241,7 +241,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Tools
 
-- [ ] `loki -format`: one layout for all scripts, next to `-check` and `-test`. It has to keep comments, which the lexer drops now.
+- [ ] Format on save in VS Code. `loki -format -` does the work already, but the plugin has no code of its own yet, only a grammar and snippets.
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
 
