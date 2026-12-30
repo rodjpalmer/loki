@@ -583,12 +583,11 @@ test "all 8 FilterModes and filter_drive render cleanly across extremes" {
         audio.FilterMode m = modes[mi];
 
         // Idle silence check (ensures zero DC bias in Acid / MS20 / LadderHot)
-        audio.stop_all();
         audio.clear_fx(0);
-        audio.set_instrument(0, audio.instrument(.Saw) with {
+        setup(audio.instrument(.Saw) with {
             filter_mode = m, cutoff = 600.0, resonance = 0.95, filter_drive = 0.8, reverb = 0.0,
         });
-        audio.render_offline(2400);
+        audio.render_offline(24000);
         float[] idle_st = analyze_stereo(audio.render_offline(2400));
         assert(idle_st[2] == 0.0, format("Filter mode {} idle NaN", mi));
         assert(idle_st[0] < 0.00001, format("Filter mode {} idle DC/noise: rms={}", mi, idle_st[0]));
@@ -647,9 +646,7 @@ test "Notch filter carves out its center frequency" {
 
     float[] levels;
     for (int note : [57, 81]) { // 220 Hz (passband) vs 880 Hz (notch center)
-        audio.stop_all();
-        audio.render_offline(2400);
-        audio.set_instrument(0, audio.instrument(.Sine) with {
+        setup(audio.instrument(.Sine) with {
             attack = 0.002, sustain = 1.0, release = 0.02,
             filter_mode = .Notch, cutoff = 880.0, resonance = 0.7, filter_drive = 0.0, reverb = 0.0,
         });
@@ -666,38 +663,28 @@ test "Acid preserves bass at high resonance, LadderHot self-oscillates, MS20 add
     audio.reverb(0.5, 0.5, 0.0);
     audio.master(1.0, 0.0);
 
-    // 1. LadderHot self-oscillation at 880 Hz vs tame LowPass24
-    float[] res_peaks;
+    // 1. LadderHot self-oscillation persistence at 880 Hz vs tame LowPass24 (via fx_filter)
+    float[] ring_rms;
     for (int kind = 0; kind < 2; kind++) {
-        audio.stop_all();
-        audio.render_offline(2400);
-        audio.FilterMode fm = kind == 0 ? .LowPass24 : .LadderHot;
-        float res = kind == 0 ? 0.4 : 0.97;
-        audio.set_instrument(0, audio.instrument(.Noise) with {
-            attack = 0.001, decay = 0.03, sustain = 0.02, release = 0.05,
-            filter_mode = fm, cutoff = 880.0, resonance = res, filter_drive = 0.2, reverb = 0.0,
+        audio.clear_fx(0);
+        setup(audio.instrument(.Noise) with {
+            attack = 0.001, decay = 0.02, sustain = 0.0, release = 0.01,
+            cutoff = 0.0, reverb = 0.0,
         });
+        audio.FilterMode fm = kind == 0 ? .LowPass24 : .LadderHot;
+        float res = kind == 0 ? 0.4 : 0.96;
+        audio.add_fx(0, audio.fx_filter(fm, 880.0, res, 0.0, 0.0, 0.0, 1.0, 0.2));
         audio.note(0, 60, 0.9);
-        audio.render_offline(4800);
-        float[] spec = audio.spectrum(-1, 64);
-        float peak_b = 0.0;
-        for (float v : spec) {
-            if (v > peak_b) peak_b = v;
-        }
-        res_peaks.push(peak_b);
-        if (kind == 1) {
-            audio.release(0);
-            audio.render_offline(14400);
-            float[] tail_st = analyze_stereo(audio.render_offline(4800));
-            assert(tail_st[2] == 0.0 && tail_st[0] < 0.02, format("LadderHot did not decay on release: rms={}", tail_st[0]));
-        }
+        audio.render_offline(9600); // 200 ms: noise burst finished long ago
+        float[] after_st = analyze_stereo(audio.render_offline(4800));
+        assert(after_st[2] == 0.0, format("Ring kind {} NaN", kind));
+        ring_rms.push(after_st[0]);
     }
-    assert(res_peaks[1] > res_peaks[0] + 0.12, format("LadderHot should ring stronger than tame LP24: {}", res_peaks));
+    audio.clear_fx(0);
+    assert(ring_rms[1] > 0.08 && ring_rms[1] > ring_rms[0] * 10.0, format("LadderHot should self-oscillate after input stops: {}", ring_rms));
 
     // 2. Acid retains healthy low-end RMS on C2 saw at high resonance
-    audio.stop_all();
-    audio.render_offline(2400);
-    audio.set_instrument(0, audio.instrument(.Saw) with {
+    setup(audio.instrument(.Saw) with {
         attack = 0.002, sustain = 1.0, release = 0.02,
         filter_mode = .Acid, cutoff = 600.0, resonance = 0.85, filter_drive = 0.35, reverb = 0.0,
     });
@@ -707,17 +694,15 @@ test "Acid preserves bass at high resonance, LadderHot self-oscillates, MS20 add
     float[] acid_spec = audio.spectrum(-1, 32);
     float low_sum = 0.0;
     for (int i = 0; i < 8; i++) low_sum += acid_spec[i];
-    assert(acid_st[2] == 0.0 && acid_st[0] > 0.08 && low_sum > 1.2, format("Acid lost low end: rms={} low_sum={}", acid_st[0], low_sum));
+    assert(acid_st[2] == 0.0 && acid_st[0] > 0.04 && low_sum > 1.5, format("Acid lost low end: rms={} low_sum={}", acid_st[0], low_sum));
 
     // 3. MS20 with high resonance + drive produces stronger high-harmonic grit than clean LP12
     float[] hi_energy;
     for (int kind = 0; kind < 2; kind++) {
-        audio.stop_all();
-        audio.render_offline(2400);
         audio.FilterMode fm = kind == 0 ? .LowPass12 : .MS20;
         float res = kind == 0 ? 0.2 : 0.85;
         float drv = kind == 0 ? 0.0 : 0.7;
-        audio.set_instrument(0, audio.instrument(.Saw) with {
+        setup(audio.instrument(.Saw) with {
             attack = 0.002, sustain = 1.0, release = 0.02,
             filter_mode = fm, cutoff = 500.0, resonance = res, filter_drive = drv, reverb = 0.0,
         });

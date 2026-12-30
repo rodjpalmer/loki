@@ -723,13 +723,18 @@ filter_step_ch :: #force_inline proc(x, fc, res, drive: f32, mode: Filter_Mode, 
 		v3 := xin - st.ic2
 		v1 := a1 * st.ic1 + a2 * v3
 		v2 := st.ic2 + a2 * st.ic1 + a3 * v3
+		if mode == .Notch {
+			// Keep Notch states linear so xin - k * v1 cancels the center frequency cleanly.
+			st.ic1 = clamp(2 * v1 - st.ic1, -16.0, 16.0)
+			st.ic2 = clamp(2 * v2 - st.ic2, -16.0, 16.0)
+			return (xin - k * v1) * out_scale
+		}
 		st.ic1 = math.tanh(2 * v1 - st.ic1)
 		st.ic2 = math.tanh(2 * v2 - st.ic2)
 		#partial switch mode {
 		case .LowPass12: return v2 * out_scale
 		case .BandPass:  return v1 * out_scale
 		case .HighPass:  return (xin - k * v1 - v2) * out_scale
-		case .Notch:     return (xin - k * v1) * out_scale
 		}
 
 	case .Acid:
@@ -766,7 +771,7 @@ filter_step_ch :: #force_inline proc(x, fc, res, drive: f32, mode: Filter_Mode, 
 			st.s[3] = 2.0 * math.tanh((2.0 * y3 - st.s[3]) * 0.5)
 			st.hp += 0.0052 * (y3 - st.hp)
 		}
-		return math.tanh(y3 * (1.0 + res * 0.45)) * out_scale
+		return math.tanh(y3 * 1.45 * (1.0 + res * 0.85)) * out_scale
 
 	case .MS20:
 		// 2x oversampled TPT Sallen-Key 12 dB/oct LP with diode-clipped feedback

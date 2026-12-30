@@ -157,11 +157,12 @@ void draw_meter(float x, float y, float w, float h, string label, string val_txt
     draw_text(val_txt, x + w - 68.0, y - 14.0);
 }
 
-void frame(float dt) {
+bool frame(float dt) {
     while (poll_event(ev)) {
-        if (ev.kind == .Quit) quit();
-        if (ev.kind == .KeyDown) {
-            if (ev.key == .Escape) quit();
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown) {
+            if (ev.repeat) continue;
+            if (ev.key == .Escape) return false;
             else if (ev.key == .Space) {
                 playing = !playing;
                 if (!playing) audio.release(0);
@@ -262,4 +263,5 @@ void frame(float dt) {
     paint(pal.fg, 0.65);
     draw_text("Keys: 1-8 filter | Up/Dn cutoff | Lt/Rt res | Q/W drive | E/R env | A/S decay | T wave | D drums | V view | Space play/pause | Esc quit", 24.0, h - 26.0);
     present();
+    return true;
 }
