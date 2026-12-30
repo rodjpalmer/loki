@@ -236,9 +236,26 @@ check "and with -test" "$how|PASS  t|1/1 tests passed| rc=0" "$(ask -test wants.
 check "-check asks nothing" "ok: wants.loki| rc=0" "$(ask -check wants.fenrir)"
 check "options are the answer" "one false|two true| rc=0" "$(ask -bastion:allow-net=127.0.0.1:9 wants.fenrir)"
 check "no is one too" "one true|two true| rc=0" "$(ask -bastion:strict wants.fenrir)"
-check "-ask is for bundles" "loki: -ask is for a bundle, and without -bastion: options| rc=2" "$(ask -ask wants)"
-check "-ask or options" "loki: -ask is for a bundle, and without -bastion: options| rc=2" "$(ask -ask -bastion:strict wants.fenrir)"
+check "-ask is for bundles" "loki: -ask is for a bundle or -bastion, and without -bastion: options| rc=2" "$(ask -ask wants)"
+check "-ask or options" "loki: -ask is for a bundle or -bastion, and without -bastion: options| rc=2" "$(ask -ask -bastion:strict wants.fenrir)"
 check "-ask with nothing to ask" "loki: code.fenrir asks for nothing|hi| rc=7" "$(ask -ask code.fenrir)"
+
+# --- a folder as its bundle ---
+errs() { "$@" 2>&1 >/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }
+said() { "$@" 2>/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }
+check "-bastion is locked like the bundle" "$(echo "$locked" | sed 's/ rc=.*//')" "$(said "$loki" -state:st -bastion lock.loki)"
+check "and tells what was denied" "yes" "$(errs "$loki" -state:st -bastion lock.loki | grep -q '\[bastion\] denied Fs_Open .*secret.txt' && echo yes)"
+check "but not that std:saves uses the state" "" "$(errs "$loki" -state:sv -bastion saved.loki)"
+check "every loader with -bastion" "" "$(plain "$loki" -bastion packed/loaders.loki | diff folder.txt -)"
+check "its state is in the folder" "yes" "$([ -d packed/state ] && echo yes)"
+check "with what the user allows" "one false|two true|" "$(said "$loki" -bastion -bastion:allow-net=127.0.0.1:9 wants)"
+check "-bastion says what it asks for" "yes" "$(SDL_VIDEO_DRIVER=dummy errs "$loki" -bastion wants | grep -qF "$how" && echo yes)"
+check "-bastion -check" "ok: wants.loki| rc=0" "$(out "$loki" -bastion -check wants)"
+check "-bastion -test" "PASS  t|1/1 tests passed|" "$(said "$loki" -bastion -bastion:strict -test wants)"
+check "arguments and a file" "read ok" "$(plain "$loki" -bastion files.loki "a b.txt" new.txt photos my.db x | head -1)"
+check "a compile error with -bastion" "bad.loki:1: unknown function 'oops'| rc=1" "$(out "$loki" -bastion bad.loki)"
+check "-bastion or -bundle" "loki: -bastion runs a program, and -bundle makes a file of it: use one of them| rc=2" "$(out "$loki" -bastion -bundle wants)"
+check "-bastion makes no file" "" "$(mkdir none; printf "void main() {}\n" >none/none.loki; "$loki" -bastion none >/dev/null; ls | grep '^none.fenrir')"
 
 sum() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | tr -d '\\\\' | cut -d' ' -f1; }
 mkdir -p "$kept/allowed"
@@ -246,6 +263,7 @@ answer="$kept/allowed/$(sum wants.fenrir).txt"
 printf '# a note\nnet 127.0.0.2:9\nsystem\n' >"$answer"
 check "a kept answer, and only what it asks for" "one true|two false| rc=0" "$(ask wants.fenrir)"
 cp wants.fenrir moved.fenrir
+check "and for the folder that it was made of" "one true|two false|" "$(said "$loki" -bastion wants)"
 check "belongs to the file, whatever its name" "one true|two false| rc=0" "$(ask moved.fenrir)"
 check "options go first" "one false|two true| rc=0" "$(ask -bastion:allow-net=127.0.0.1:9 wants.fenrir)"
 echo "// new" >>wants/wants.loki

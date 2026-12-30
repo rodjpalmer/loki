@@ -1,5 +1,5 @@
 // loki -bundle critter: a program as one file, critter.fenrir (loki/bundle.odin), that
-// everybody with `loki` can run.
+// everybody with `loki` can run. loki -bastion critter runs the folder as that file.
 package main
 
 import "core:fmt"
@@ -44,18 +44,84 @@ capture_file :: proc(path: string, allocator: mem.Allocator) -> (string, bool) {
 	return string(data), true
 }
 
+// What goes in a bundle.
+@(private="file")
+Program :: struct {
+	using bundle: loki.Bundle,
+	name:   string, // what it is called
+	home:   string, // the folder of its script, with a "/"
+	has_id: bool,   // or the id is just the name
+	asks:   loki.Asks,
+}
+
+@(private="file")
+fail :: proc(args: ..any) -> int {
+	fmt.eprint("loki: ")
+	fmt.eprintln(..args)
+	return 1
+}
+
+// Makes the file critter.fenrir.
 bundle_program :: proc(given, given_out: string, collections: [][2]string) -> int {
-	fail :: proc(args: ..any) -> int {
-		fmt.eprint("loki: ")
-		fmt.eprintln(..args)
-		return 1
+	if is_bundle(given) do return fail(given, "is a bundle already")
+	p: Program
+	defer loki.bundle_destroy(&p.bundle)
+	if code := read_program(&p, given, collections); code != 0 do return code
+
+	out := given_out if given_out != "" else fmt.tprintf("%s%s", p.name, loki.BUNDLE_SUFFIX)
+	if !strings.has_suffix(strings.to_lower(out, context.temp_allocator), loki.BUNDLE_SUFFIX) do return fail("the name of a bundle ends in", loki.BUNDLE_SUFFIX)
+	assets, err := loki.bundle_write(out, &p.bundle, p.meta, fmt.tprintf("%sassets", p.home))
+	if err != "" do return fail(err)
+	size: i64
+	if info, serr := os.stat(out, context.temp_allocator); serr == nil do size = info.size
+	fmt.printfln("%s: %d script%s, %d asset%s, %d KB", out, len(p.files), "" if len(p.files) == 1 else "s", assets, "" if assets == 1 else "s", (size + 1023) / 1024)
+	if len(p.asks.list) > 0 do fmt.printfln("It asks the user for %s", strings.join(asked_names(p.asks), ", ", context.temp_allocator))
+	if !p.has_id do fmt.printfln("It has no id in a %s, so it shares its state with every other program called \"%s\"", loki.META_FILE, p.name)
+	return 0
+}
+
+// A bundle that is only in memory.
+Trial :: struct {
+	file:  string, // "critter.fenrir"
+	state: string, // the one in the folder of the program
+	data:  []u8,   // the bytes that -bundle would write. The pack reads them
+}
+
+// For loki -bastion critter. A real file first, so that its bytes, and with them the answer to
+// the question of the bastion, are those of the bundle.
+try_program :: proc(given: string, collections: [][2]string) -> (b: loki.Bundle, pack: ^loki.Pack, t: Trial, code: int) {
+	p: Program
+	defer loki.bundle_destroy(&p.bundle)
+	if code = read_program(&p, given, collections); code != 0 do return
+	dir, derr := os.make_directory_temp("", "loki-*", context.allocator)
+	if derr != nil {
+		code = fail("can't make a temporary folder")
+		return
 	}
+	defer os.remove_all(dir)
+	file := fmt.tprintf("%s/try%s", dir, loki.BUNDLE_SUFFIX)
+	if _, err := loki.bundle_write(file, &p.bundle, p.meta, fmt.tprintf("%sassets", p.home)); err != "" {
+		code = fail(err)
+		return
+	}
+	data, rerr := os.read_entire_file(file, context.allocator)
+	if rerr != nil {
+		code = fail("can't read", file)
+		return
+	}
+	t = {fmt.aprintf("%s%s", p.name, loki.BUNDLE_SUFFIX), fmt.aprintf("%sstate", p.home), data}
+	err: string
+	if b, pack, err = loki.bundle_open_bytes(t.file, data); err != "" do code = fail(err)
+	return
+}
+
+// Finds and compiles a script or a folder. Not 0: it has said what is wrong.
+@(private="file")
+read_program :: proc(p: ^Program, given: string, collections: [][2]string) -> (code: int) {
 	slashes :: proc(path: string) -> string {
 		s, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
 		return s
 	}
-	if is_bundle(given) do return fail(given, "is a bundle already")
-
 	// The script, what the program is called, and its meta.toml
 	script := given
 	name := strings.trim_suffix(given[strings.last_index_any(given, "/\\") + 1:], ".loki")
@@ -121,19 +187,11 @@ bundle_program :: proc(given, given_out: string, collections: [][2]string) -> in
 			root = root[:cut + 1]
 		}
 	}
-	b := loki.Bundle{entry = strings.clone(full[len(root):]), id = strings.clone(about.id if about.id != "" else name)}
-	defer loki.bundle_destroy(&b)
-	for path, text in capture.files do b.files[strings.clone(path if path[0] == '@' else path[len(root):])] = strings.clone(text)
-
-	out := given_out if given_out != "" else fmt.tprintf("%s%s", name, loki.BUNDLE_SUFFIX)
-	if !strings.has_suffix(strings.to_lower(out, context.temp_allocator), loki.BUNDLE_SUFFIX) do return fail("the name of a bundle ends in", loki.BUNDLE_SUFFIX)
-	assets, err := loki.bundle_write(out, &b, meta_text, fmt.tprintf("%sassets", home))
-	if err != "" do return fail(err)
-	size: i64
-	if info, serr := os.stat(out, context.temp_allocator); serr == nil do size = info.size
-	fmt.printfln("%s: %d script%s, %d asset%s, %d KB", out, len(b.files), "" if len(b.files) == 1 else "s", assets, "" if assets == 1 else "s", (size + 1023) / 1024)
-	if len(asks.list) > 0 do fmt.printfln("It asks the user for %s", strings.join(asked_names(asks), ", ", context.temp_allocator))
-	if about.id == "" do fmt.printfln("It has no id in a %s, so it shares its state with every other program called \"%s\"", loki.META_FILE, name)
+	p.entry = strings.clone(full[len(root):])
+	p.id = strings.clone(about.id if about.id != "" else name)
+	p.has_id = about.id != ""
+	p.name, p.home, p.meta, p.asks = name, home, meta_text, asks
+	for path, text in capture.files do p.files[strings.clone(path if path[0] == '@' else path[len(root):])] = strings.clone(text)
 	return 0
 }
 

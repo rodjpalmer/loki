@@ -9,7 +9,7 @@ Size: S is a session, M a few, L many.
 | | What | Size | Waits for |
 |---|---|:-:|---|
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
-| | [Programs as folders](#programs-as-folders): trying a folder locked, and one file without DLLs from `loki-tp` | L | |
+| | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp`, and telling what a program doesn't ask for | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -177,7 +177,6 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 In steps:
 
 - [ ] `loki-tp` links SDL3 into the executable, so that no DLLs go with it. Needs static libraries of SDL3, SDL3_image and SDL3_ttf, which Odin doesn't come with.
-- [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
 - [ ] A bundle can't lock a script of its own into a folder of its state: `vm.exec` with `.root = app.state.path("mods/a")` works in a folder and is denied in a bundle, so `examples/sandbox` does nothing there.
 - [ ] Open `.fenrir` files with a double click.

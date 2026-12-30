@@ -177,7 +177,8 @@ destroy :: proc(b: ^loki.Bastion) {
 check :: proc(b: ^loki.Bastion, r: loki.Request) -> bool {
 	p := (^Profile)(b.data)
 	ok := decide(p, b.root != "", r)
-	if !ok && p.log {
+	// save_dir: std:saves asks for it, and takes the state of the program if it can't have it
+	if !ok && p.log && !(r.op == .Fs_Mutate && r.what == "save_dir") {
 		if r.port != 0 do fmt.eprintfln("[bastion] denied %v %s:%d %s", r.op, r.what, r.port, r.address)
 		else do fmt.eprintfln("[bastion] denied %v %s", r.op, r.what)
 	}

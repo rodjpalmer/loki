@@ -102,10 +102,11 @@ For games and other scripts with SDL3:
 | `-tick:N` | call `tick` N times a second. Default: 60 |
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
 | `-bastion:strict`, `-bastion:root=DIR`, ... | limit what the script can do to the system: files only in one folder, chosen hosts, nothing else. See [the bastion](bastion.md) |
+| `-bastion` | run a script or folder [as its bundle would](fenrir.md#trying-one): locked, and telling what was denied |
 | `-state:DIR` | the folder for [`app.state`](../sys/app.md), instead of `state` next to the script |
 | `-init` | make the [folder](#folders) of a new program, and don't run it. `-init -game`: one with a window |
 | `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
-| `-ask` | ask again what [a bundle](fenrir.md#the-question) may do, instead of using the remembered answer |
+| `-ask` | ask again what [a bundle](fenrir.md#the-question), or a folder with `-bastion`, may do, instead of using the remembered answer |
 | `-check` | compile only, and report errors. Runs no script code |
 | `-test` | run all top-level `test "..." { ... }` blocks and exit (`0` if all pass, `1` if any fail) |
 | `-i` / `-repl` | start the interactive Python-style Loki REPL (with a script, runs `main()` first and keeps all live state). Also what `loki` does without a script |

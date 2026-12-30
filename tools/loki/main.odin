@@ -70,6 +70,9 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   (a .fenrir file)       run that bundle, locked in the bastion: it has its assets and
                          its state, and what you allow when it asks. With
                          -bastion: options nothing is asked: they are the answer
+  -bastion               run a script or folder as its bundle would: locked, with what
+                         it asks for, and telling what was denied. Its state stays
+                         in the folder
   -init [-game]          make the folder critter for a new program: critter.loki,
                          meta.toml and assets. -game: with a window
   -bundle [-o:FILE]      make critter.fenrir of the script or folder critter
@@ -111,6 +114,7 @@ run :: proc() -> int {
 	run_repl := false
 	make_bundle := false
 	make_new, new_game := false, false
+	locked := false
 	ask_again, answered := false, false
 	out_path, state_dir := "", ""
 	dis := ""
@@ -152,6 +156,8 @@ run :: proc() -> int {
 				return 2
 			}
 			loki_modules.clock.tick_rate = n
+		case arg == "-bastion":
+			locked = true
 		case strings.has_prefix(arg, "-bastion:"):
 			if rules == nil do rules = loki_bastion.make_profile()
 			if err := bastion_option(rules, arg[len("-bastion:"):]); err != "" {
@@ -203,11 +209,15 @@ run :: proc() -> int {
 		fmt.eprintln("loki: -game goes with -init")
 		return 2
 	}
-	if make_new && (check_only || run_tests || run_repl || make_bundle || out_path != "" || dis != "") {
+	if make_new && (check_only || locked || run_tests || run_repl || make_bundle || out_path != "" || dis != "") {
 		fmt.eprintln("loki: -init only makes the folder: leave out the other options")
 		return 2
 	}
-	if script == "" && (check_only || run_tests || make_bundle || make_new || dis != "") {
+	if locked && make_bundle {
+		fmt.eprintln("loki: -bastion runs a program, and -bundle makes a file of it: use one of them")
+		return 2
+	}
+	if script == "" && (check_only || run_tests || make_bundle || make_new || locked || dis != "") {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -219,32 +229,45 @@ run :: proc() -> int {
 	}
 	if make_bundle do return bundle_program(script, out_path, collections[:])
 
-	if ask_again && (!is_bundle(script) || answered) {
-		fmt.eprintln("loki: -ask is for a bundle, and without -bastion: options")
+	if ask_again && (!is_bundle(script) && !locked || answered) {
+		fmt.eprintln("loki: -ask is for a bundle or -bastion, and without -bastion: options")
 		return 2
 	}
 
 	// The program of a bundle: it is locked in, as nobody knows who made it
 	bundle: loki.Bundle
 	pack: ^loki.Pack
-	bundled := is_bundle(script)
+	trial: Trial // the bundle of -bastion
+	defer {
+		delete(trial.file)
+		delete(trial.state)
+		delete(trial.data)
+	}
+	from_folder := locked && !is_bundle(script)
+	bundled := from_folder || is_bundle(script)
 	defer loki.bundle_destroy(&bundle)
 	if bundled {
 		if run_repl {
-			fmt.eprintln("loki: -repl doesn't work with a bundle")
+			fmt.eprintln("loki: -repl doesn't work with a bundle or -bastion")
 			return 2
 		}
 		err: string
-		if bundle, pack, err = loki.bundle_open(script); err != "" {
+		if from_folder {
+			code: int
+			if bundle, pack, trial, code = try_program(script, collections[:]); code != 0 do return code
+			script = trial.file
+			if state_dir == "" do state_dir = trial.state
+		} else if bundle, pack, err = loki.bundle_open(script); err != "" {
 			fmt.eprintln("loki:", err)
 			return 1
 		}
 		if rules == nil do rules = loki_bastion.make_profile()
+		if locked do loki_bastion.allow(rules, "log", true)
 		rules.takes_files = rules.root == "" // in a root the names would mean something else
 	}
 	defer loki.pack_close(pack)
 	if bundled && !answered && !check_only && dis == "" {
-		if code, run_it := ask_user(rules, script, &bundle, ask_again); !run_it do return code
+		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it do return code
 	}
 
 	vm := loki.vm_create()

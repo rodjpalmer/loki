@@ -61,7 +61,24 @@ why = "To fetch the high scores"  # shown to the user, in quotes
 
 Ask for as little as you can. `loki -bundle` prints what the program asks for, and stops at a mistake. There can be 16 requests, and a host has at most 100 plain letters.
 
-The answer can be no, and then the program runs without it: what was refused gives `.Denied`, so handle that. `meta.toml` does nothing for the program in its folder, which isn't locked.
+The answer can be no, and then the program runs without it: what was refused gives `.Denied`, so handle that. `[bastion]` does nothing for the program in its folder, which isn't locked, unless you [try it](#trying-one).
+
+### Trying One
+
+```sh
+loki -bastion critter             # the folder, as critter.fenrir would run
+```
+
+This makes the same bundle in memory, and runs that: the same lock, [the same question](#the-question), and only the files that the bundle would have. No file is made. What was denied is told in the terminal:
+
+```text
+[bastion] denied Fs_Open C:\Users\rod\critter\level.txt
+[bastion] denied Net_Connect api.example.com:443
+```
+
+Two things are as in the folder: the program uses the `state` that is there, unless `-state:DIR` says another, and errors are those of your own scripts. But as with a bundle, a changed file isn't reloaded while it runs.
+
+`-check`, `-test`, `-ask` and the options of the bastion work with it: `loki -bastion -test critter` runs the tests locked, and `loki -bastion -bastion:strict critter` answers no to everything. A remembered answer holds until you change the program, and is also the one for the `critter.fenrir` that you make of it then.
 
 ## Running One
 

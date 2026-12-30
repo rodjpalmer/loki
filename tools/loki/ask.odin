@@ -51,8 +51,8 @@ one_line :: proc(a: loki.Ask) -> string {
 }
 
 // Adds to the rules what the user allows. Not run_it: the program shouldn't run, and this is
-// the exit code.
-ask_user :: proc(rules: ^loki_bastion.Profile, path: string, b: ^loki.Bundle, again: bool) -> (code: int, run_it: bool) {
+// the exit code. data: the bundle, if it is only in memory.
+ask_user :: proc(rules: ^loki_bastion.Profile, path: string, data: []u8, b: ^loki.Bundle, again: bool) -> (code: int, run_it: bool) {
 	asks, err := read_asks(b.meta)
 	if err != "" {
 		fmt.eprintfln("loki: %s: %s: %s", path, loki.META_FILE, err)
@@ -64,7 +64,7 @@ ask_user :: proc(rules: ^loki_bastion.Profile, path: string, b: ^loki.Bundle, ag
 		return 0, true
 	}
 
-	store := answer_file(path, b.id)
+	store := answer_file(path, data, b.id)
 	if again && store != "" do os.remove(store)
 	yes := make([]bool, len(asks.list))
 	defer delete(yes)
@@ -182,11 +182,15 @@ clean :: proc(s: string, n: int) -> string {
 
 // By what is in the file. "" if it can't be read, and then nothing is remembered.
 @(private="file")
-answer_file :: proc(path, id: string) -> string {
+answer_file :: proc(path: string, data: []u8, id: string) -> string {
 	folder := loki.program_folder(id)
 	if folder == "" do return ""
-	sum, err := hash.hash_file_by_name(.SHA256, path, allocator = context.temp_allocator)
-	if err != nil do return ""
+	sum: []u8
+	if data != nil do sum = hash.hash_bytes(.SHA256, data, context.temp_allocator)
+	else {
+		err: os.Error
+		if sum, err = hash.hash_file_by_name(.SHA256, path, allocator = context.temp_allocator); err != nil do return ""
+	}
 	return fmt.aprintf("%s/allowed/%s.txt", folder, string(hex.encode(sum, context.temp_allocator)))
 }
 

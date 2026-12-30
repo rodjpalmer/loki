@@ -68,11 +68,12 @@ void! save(int score) { try app.state.write_text("best.txt", string(score)); }
 
 ```sh
 loki critter                  # your folder, not locked
+loki -bastion critter         # your folder, locked like the bundle, telling what it isn't allowed
 loki -bundle critter          # critter.fenrir
 loki -state:try critter.fenrir
 ```
 
-The last line runs it as others will: locked, and with new state, in the folder `try` instead of your own.
+If the second line says `[bastion] denied ...`, the program reaches for something that a bundle doesn't have: use `app.assets` or `app.state` there, or ask for it ([below](#if-it-needs-more)). The last line runs it as others will, with new state, in the folder `try` instead of your own.
 
 For an executable, make a folder for it, as SDL3's DLLs go next to it:
 
@@ -134,4 +135,5 @@ To try it without being asked, for example in a test, answer with options:
 ```sh
 loki -bastion:allow-net=api.example.com:443 critter.fenrir
 loki -bastion:strict critter.fenrir                          # no to everything
+loki -bastion -bastion:strict critter                        # the same with your folder
 ```

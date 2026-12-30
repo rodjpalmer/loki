@@ -168,7 +168,7 @@ loki examples/sdl
 
 `loki -init critter` starts a new program: it makes the folder `critter` with a script that runs, a `meta.toml` and `assets`. With `-game` the script opens a window.
 
-`loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki -bundle` and `loki-tp` take a folder too.
+`loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki -bundle` and `loki-tp` take a folder too, and `loki -bastion critter` runs it locked, as its bundle would run.
 
 The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Any of these may return an error (`void! main()`, `bool! frame(float dt)`): from `main` it is printed and the exit code is 1, and in a game it is handled like a runtime error.
 

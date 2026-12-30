@@ -151,12 +151,25 @@ bundle_open :: proc(path: string, allocator := context.allocator) -> (b: Bundle,
 	perr: zip.Error
 	pack, perr = pack_open(path)
 	if perr != nil do return {}, nil, fmt.tprintf("%s is not a bundle, or it is damaged", path)
-	if err = bundle_read(&b, pack, path, allocator); err != "" {
-		pack_close(pack)
+	return bundle_of(pack, path, allocator)
+}
+
+// The same for one in memory, which has to stay there as long as the pack. name: for messages.
+bundle_open_bytes :: proc(name: string, data: []u8, allocator := context.allocator) -> (b: Bundle, pack: ^Pack, err: string) {
+	perr: zip.Error
+	pack, perr = pack_open_bytes(data)
+	if perr != nil do return {}, nil, fmt.tprintf("%s is not a bundle, or it is damaged", name)
+	return bundle_of(pack, name, allocator)
+}
+
+@(private="file")
+bundle_of :: proc(from: ^Pack, path: string, allocator: mem.Allocator) -> (b: Bundle, pack: ^Pack, err: string) {
+	if err = bundle_read(&b, from, path, allocator); err != "" {
+		pack_close(from)
 		bundle_destroy(&b, allocator)
 		return {}, nil, err
 	}
-	return b, pack, ""
+	return b, from, ""
 }
 
 @(private="file")
