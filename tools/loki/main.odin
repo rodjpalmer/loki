@@ -221,6 +221,7 @@ run :: proc() -> int {
 			return 1
 		}
 		if rules == nil do rules = loki_bastion.make_profile()
+		rules.takes_files = rules.root == "" // in a root the names would mean something else
 	}
 	defer loki.pack_close(pack)
 	if bundled && !answered && !check_only && dis == "" {
@@ -240,6 +241,7 @@ run :: proc() -> int {
 			return 2
 		}
 	}
+	if bundled do for arg in script_args do give_file(vm, arg)
 
 	if script == "" {
 		return loki_repl.run(vm, "Loki")
@@ -305,6 +307,17 @@ run :: proc() -> int {
 		return loki_repl.run(vm, "Loki", script, string(src))
 	}
 	return 0
+}
+
+// A bundle may use the files that the user names: photo.png, and --out=small.png too.
+give_file :: proc(vm: ^loki.VM, arg: string) {
+	path := arg
+	if strings.has_prefix(arg, "-") {
+		eq := strings.index_byte(arg, '=')
+		if eq < 0 do return
+		path = arg[eq + 1:]
+	}
+	if !strings.contains(path, "://") do loki.vm_give(vm, path)
 }
 
 folder_of :: proc(path: string) -> string {

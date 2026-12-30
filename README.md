@@ -113,6 +113,7 @@ examples/plugins/  scripts that run in their own VMs, with one that breaks
 examples/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
 examples/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 examples/pathfinding/  A* with the queues, sets and signals of std
+examples/words/    counts words in the files that you name, also as a locked bundle
 examples/permissions/  a bundle that asks the user before it goes online, and works without
 examples/sandbox/  mods that are locked into a folder with a policy
 examples/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
@@ -188,7 +189,7 @@ The runner finds `std` in `./std`, next to the executable, or one folder above i
 
 **Without a script** `loki` starts the prompt, where `:help` lists the commands; `loki -i script.loki` runs the script first and keeps its state. A `#!` first line in a script is skipped.
 
-**`loki -bundle critter`** makes `critter.fenrir`: a program with everything it imports and its `assets`, in one file that anybody with `loki` can run on any system. It runs locked: it can read its assets and save its own state, and nothing else of the computer. If its `meta.toml` asks for more, such as a server or the clipboard, `loki` asks the user before it starts. See [bundles](doc/API/runtime/fenrir.md) and [how to give a program away](doc/HOWTO/give-it-away.md).
+**`loki -bundle critter`** makes `critter.fenrir`: a program with everything it imports and its `assets`, in one file that anybody with `loki` can run on any system. It runs locked: it can read its assets and save its own state, and use the files that the user names, picks or drops, and nothing else of the computer. If its `meta.toml` asks for more, such as a server or the clipboard, `loki` asks the user before it starts. See [bundles](doc/API/runtime/fenrir.md) and [how to give a program away](doc/HOWTO/give-it-away.md).
 
 **`loki-tp`** transpiles a Loki script (and its local/`std:` imports) into a single Odin source file and compiles it with `odin build -o:speed` (LLVM). It handles the whole language, every module, and programs with a window; `-test` builds the test blocks. See [`doc/API/runtime/loki_tp.md`](doc/API/runtime/loki_tp.md).
 

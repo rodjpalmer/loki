@@ -1,0 +1,40 @@
+// Counts the words in text files. As a bundle it runs locked, and still may use the files that
+// you name, without asking for a permission:
+//
+//     loki -bundle examples/words
+//     loki words.fenrir README.md
+//     loki words.fenrir README.md doc --out=words.txt        (a folder: all .md and .txt in it)
+
+import "loki:app";
+import "loki:fs";
+import "loki:sys";
+import "std:strings";
+
+int count_words(string text) { return strings.words(text).len; }
+bool is_text(string name) { return strings.ends_with(name, ".md") || strings.ends_with(name, ".txt"); }
+
+// One line for each file. A folder may be read with all that is in it
+string! count(string path) {
+    fs.Path p = try fs.local(path);
+    if (p.type != fs.PathType.Directory) return format("{} {}\n", strings.pad_left(string(count_words(try app.system.read_text(path))), 8, " "), path);
+    string out = "";
+    for (fs.Path inside : try p.list("*")) {
+        if (inside.type == fs.PathType.Directory || is_text(inside.name)) out += try count(path + "/" + inside.name);
+    }
+    return out;
+}
+
+int! main() {
+    string report = "";
+    string to = "";
+    for (string arg : sys.args()) {
+        if (strings.starts_with(arg, "--out=")) { to = strings.after(arg, "="); continue; }
+        report += try count(arg);
+    }
+    if (report == "") { print("usage: words file-or-folder... [--out=file]"); return 2; }
+    if (to == "") { print(strings.trim_end(report)); return 0; }
+    try app.system.write_text(to, report);             // only that file, as you named it
+    return 0;
+}
+
+test "words" { assert(count_words(" one  two\nthree ") == 3 && count_words("") == 0 && is_text("a.md") && !is_text("a.png")); }

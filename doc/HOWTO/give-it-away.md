@@ -31,7 +31,7 @@ id = "rod.critter"
 
 ## Only use assets and state
 
-A bundle sees nothing else of the computer. So load from `app.assets` and save to `app.state`:
+A bundle sees nothing else of the computer, except what the user hands to it (below). So load from `app.assets` and save to `app.state`:
 
 ```c
 import "loki:app";
@@ -67,6 +67,29 @@ loki -state:try critter.fenrir
 ```
 
 The last line runs it as others will: locked, and with new state, in the folder `try` instead of your own.
+
+## Files of the player
+
+What the user names or picks is allowed, and needs nothing in `meta.toml`:
+
+```c
+int! main() {                                                   // loki shout.fenrir in.txt out.txt
+    string[] files = sys.args();
+    if (files.len != 2) { print("usage: shout in.txt out.txt"); return 2; }
+    try app.system.write_text(files[1], upper(try app.system.read_text(files[0])));
+    return 0;
+}
+```
+
+In a window, show a dialog, and use the path that comes back:
+
+```c
+int picking = desktop.open_file_dialog("Pictures", "png;jpg", false);
+...
+if (e.type == .Dialog && e.id == picking && e.text != "") hero = try load_texture(e.text);
+```
+
+Files can be read and written, folders only read, and nothing next to them: see [the rules](../API/runtime/fenrir.md#files-of-the-user). [`examples/words`](../../examples/words/words.loki) is a tool that works like this.
 
 ## If it needs more
 

@@ -152,6 +152,53 @@ check "nothing written" "" "$(ls | grep made.txt)"
 check "state" "kept" "$(cat st/n.txt)"
 check "what the user allows" "fs WORKED" "$(go -bastion:allow=system lock.fenrir | tr '|' '\n' | grep '^fs')"
 
+# --- files that the user names ---
+cat >files.loki <<'END'
+import "loki:fs"; import "loki:sys"; import "loki:data"; import "loki:vm"; import "sdl:files";
+void t(string what, void!() f) { f() catch (e) { print(what, e.kind); return; }; print(what, "ok"); }
+void! main() {
+    string[] a = sys.args();
+    t("read", () => { assert(try files.read_text(a[0]) == "one"); });
+    t("its full path", () => { try files.read_text(string(sys.args()[4])); });
+    t("fs", () => { fs.Path p = try fs.local(a[0]); fs.File f = try p.open("r"); });
+    t("change", () => { try files.write_text(a[0], "two"); });
+    t("new", () => { try files.write_text(a[1], "made"); });
+    t("new again", () => { assert(try files.read_text(a[1]) == "made"); });
+    t("option", () => { try files.write_text("opt.txt", "x"); });
+    t("folder", () => { assert(try files.read_text(a[2] + "/in/deep.txt") == "deep"); });
+    t("list", () => { assert((try files.list(a[2])).len > 0); });
+    t("write in folder", () => { try files.write_text(a[2] + "/new.txt", "x"); });
+    t("out of folder", () => { try files.read_text(a[2] + "/../secret.txt"); });
+    t("stream", () => { try files.read_text(a[2] + "/in/deep.txt:x"); });
+    t("link", () => { try files.read_text(a[2] + "/link/code.loki"); });
+    t("next to it", () => { try files.read_text(a[0] + "x"); });
+    t("other", () => { try files.read_text("secret.txt"); });
+    t("database", () => { data.DB db = try data.open(a[3]); try db.exec("CREATE TABLE t (a INTEGER)"); try db.exec("INSERT INTO t VALUES (1)"); });
+    MessageQueue q = spawn(worker, a[0]);
+    print("spawned", q.recv());
+    vm.VM g = try vm.create(vm.Options{ .policy = "{}" });
+    try g.load("import \"sdl:files\"; string f(string p) { return files.read_text(p) catch (e) { return string(e.kind); }; }");
+    print("inner lock", try g.call("f", [a[0]]));
+}
+void worker(MessageQueue q, Any path) { q.send(files.read_text(string(path)) catch (e) { q.send(string(e.kind)); return; }); }
+END
+bundle files.loki >made.log
+grep -q "files.fenrir" made.log || cat made.log
+mkdir -p photos/in
+printf one >"a b.txt"
+printf x >"a b.txtx"
+printf deep >photos/in/deep.txt
+case $(uname) in
+MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd /c 'mklink /J photos\link else' >/dev/null 2>&1; full=$(cygpath -w "$PWD/a b.txt") ;;
+*) ln -s ../else photos/link; full="$PWD/a b.txt" ;;
+esac
+want="read ok|its full path ok|fs ok|change ok|new ok|new again ok|option ok|folder ok|list ok|write in folder Denied|out of folder Denied|stream Denied|link Denied|next to it Denied|other Denied|database ok|spawned two|inner lock Denied| rc=0"
+check "files that the user names" "$want" "$(go files.fenrir "a b.txt" new.txt photos my.db "$full" --out=opt.txt)"
+check "are there" "two made x" "$(cat "a b.txt") $(cat new.txt) $(cat opt.txt)"
+check "nothing else" "" "$(ls photos | grep new)"
+printf one >"a b.txt"
+check "with a root a name is one in there" "read NotFound" "$(go "-bastion:root=else" files.fenrir "a b.txt" new.txt photos my.db x | tr '|' '\n' | grep '^read')"
+
 # --- asking the user (the form: ask.loki in this folder) ---
 mkdir wants
 cat >wants/wants.loki <<'END'

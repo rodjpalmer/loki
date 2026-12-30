@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and files that the user names | L | |
+| **Next** | [Programs as folders](#programs-as-folders): assets in `loki-tp`, and trying a folder locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -94,7 +94,6 @@ Asking is done ([the question](doc/API/runtime/fenrir.md#the-question)). An answ
 In steps:
 
 - [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
-- [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `loki convert.fenrir photo.png` needs no permission.
 - [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
 - [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
 - [ ] Move `std:saves` and the examples to assets and state. In a bundle `std:saves` is denied now, as it uses `files.save_dir()`.

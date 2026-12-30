@@ -26,7 +26,7 @@ Policies only get narrower. Functions started with `spawn` have the policy of th
 | `"env": ["LANG", "GAME_*"]` | `-bastion:allow-env=NAMES` | reading these environment variables. Others look unset |
 | `"exec": ["git"]` | `-bastion:allow-exec=PROGRAMS` | running these programs, exactly as `sys.exec` names them. They aren't limited themselves |
 | `"clipboard": true` | `-bastion:allow=clipboard` | reading and changing the clipboard |
-| `"desktop": true` | `-bastion:allow=desktop` | file dialogs, and opening web pages |
+| `"desktop": true` | `-bastion:allow=desktop` | opening web pages, and showing file dialogs |
 | `"asm": true` | `-bastion:allow=asm` | running machine code with [`loki:asm`](asm.md) |
 | `"set_env": true` | `-bastion:allow=set_env` | changing environment variables |
 | `"system": true` | `-bastion:allow=system` | everything, as if there were no bastion |
@@ -53,6 +53,7 @@ A function that can fail returns an error with the kind `.Denied`. One that can'
 - Imports from a collection, such as `std:`, work even if its folder is outside.
 - `files.save_dir()` is a folder in the root.
 - `app.assets` and `app.state` of [`loki:app`](../sys/app.md) are there for a [bundle](fenrir.md), and in a VM whose host gives them; for a script or folder that `loki` runs with rules they aren't. They follow no rules: `assets` can be read, `state` also written, and neither can be left.
+- A [bundle](fenrir.md#files-of-the-user) may also use the files that the user names or picks. Scripts with rules of their own may not.
 - A name in an SQL `ATTACH` starts at the root, also after `sys.chdir()`.
 
 Keep Loki itself out of a root that can be written: a script could replace the program or its libraries.
@@ -97,6 +98,8 @@ loki.vm_set_bastion(vm, {
 	},
 })
 ```
+
+With `takes_files = true` in the bastion or in the profile, the host can let a script use more files while it runs: `vm_give(vm, path)` for one that the user named. File dialogs are then allowed (`.Pick`), and what the user picks there or drops on the window is given by itself.
 
 A native procedure that reaches the system says so where it is bound, with `vm_guard(vm, .Proc_Exec, 0, "my.run")` or `vm_guard_path(vm, "my.load", .Fs_Open, 0)`. One that finds out more by itself asks with `vm_path` or `vm_allows`. The path that it gets may be of a file packed in a zip, so read it with `vm_file_read`, `vm_file_stat` and `vm_file_list` ([`loki/pack.odin`](../../../loki/pack.odin)).
 

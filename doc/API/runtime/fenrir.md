@@ -55,7 +55,7 @@ why = "To fetch the high scores"  # shown to the user, in quotes
 | `net` | connect to these [hosts](bastion.md#hosts) |
 | `listen` | accept connections on these: `["localhost:8080"]` |
 | `clipboard` | read and change the clipboard |
-| `desktop` | show file dialogs and open web pages |
+| `desktop` | open web pages |
 | `system` | do everything, as if there were no lock: all files, other programs, environment variables, machine code. The user sees a warning |
 | `why` | nothing: one or two sentences for the user, who sees 200 characters |
 
@@ -72,8 +72,31 @@ A bundle is locked in [the bastion](bastion.md):
 | `app.assets` | works, read from the bundle: nothing is unpacked |
 | `app.state` | works, in a folder of the user (below) |
 | `app.system`, and plain paths in `loki:fs`, `sdl:files`, `load_texture`... | `.Denied` |
-| the network, other programs, environment variables, machine code, clipboard, file dialogs | `.Denied` |
+| files that the user [names or picks](#files-of-the-user) | work |
+| the network, other programs, environment variables, machine code, clipboard, web pages | `.Denied` |
 | windows, drawing, sound, input, `spawn`, `sys.exit` | work |
+
+### Files of the User
+
+A file that the user hands to the program needs no permission: handing it over is one. These are
+
+- the arguments: `loki convert.fenrir photo.png --out=small.png` gives it both files, the second as an option with a `=`
+- what the user picks in a [file dialog](../sdl/desktop.md#file-dialogs), which the program may show without asking
+- what the user drops on the window (`FileDropped`)
+
+| Given | The program may |
+|---|---|
+| a file | read, change and delete it |
+| a file that isn't there yet, in a folder that is | make it |
+| a folder | read everything in it, also in the folders below. It can't change anything, and can't follow a link |
+
+```sh
+loki convert.fenrir photo.png --out=small.png
+```
+
+Use the path as you got it, with `app.system` or any loader: `load_texture(sys.args()[0])`. Only that path works. If the user picks `small`, then `small.png` is `.Denied`, so give the save dialog a name with its ending. Files that such a file refers to, such as the textures of a glTF model, are refused too, unless the user gives the folder. A SQLite database works, with the files that SQLite makes next to it.
+
+It lasts until the program ends: next time the user has to name or pick the file again, so keep a copy in `app.state` if you need one. This works with every `-bastion:` option except `root`. An inner VM of [`loki:vm`](vm.md) with a policy gets none of it.
 
 ### The Question
 

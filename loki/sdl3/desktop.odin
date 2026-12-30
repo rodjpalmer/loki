@@ -139,6 +139,8 @@ register_desktop :: proc(vm: ^loki.VM) {
 		where_: cstring = nil
 		if len(loki.as_string(a[2])) > 0 {
 			real, ok := loki.vm_path(vm, loki.as_string(a[2]), .Fs_Stat)
+			// A locked script can still propose a name
+			if name := loki.as_string(a[2]); !ok && vm.root == "" && !strings.contains_any(name, "/\\:") do real, ok = name, true
 			if ok && !loki.vm_is_packed(vm, real) do where_ = strings.clone_to_cstring(real, context.temp_allocator)
 		}
 		SDL.ShowSaveFileDialog(dialog_done, r, state.window, filters_of(r), filter_count(r), where_)
@@ -261,7 +263,7 @@ register_desktop :: proc(vm: ^loki.VM) {
 @(private)
 guard_desktop :: proc(vm: ^loki.VM) {
 	loki.vm_guard(vm, .Clipboard, -1, "desktop.clipboard", "desktop.set_clipboard", "desktop.has_clipboard")
-	loki.vm_guard(vm, .Desktop, -1, "desktop.open_file_dialog", "desktop.save_file_dialog", "desktop.folder_dialog")
+	loki.vm_guard(vm, .Pick, -1, "desktop.open_file_dialog", "desktop.save_file_dialog", "desktop.folder_dialog")
 	loki.vm_guard(vm, .Desktop, 0, "desktop.open_url")
 }
 
@@ -332,7 +334,8 @@ dialog_done :: proc "c" (userdata: rawptr, filelist: [^]cstring, filter: c.int) 
 	b := strings.builder_make(runtime.heap_allocator())
 	if filelist != nil {
 		for i := 0; filelist[i] != nil; i += 1 {
-			if i > 0 do strings.write_byte(&b, '\n')
+			if strings.contains(string(filelist[i]), "\n") do continue // it would look like two
+			if strings.builder_len(b) > 0 do strings.write_byte(&b, '\n')
 			strings.write_string(&b, string(filelist[i]))
 		}
 	}

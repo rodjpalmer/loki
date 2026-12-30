@@ -42,12 +42,25 @@ vm_path :: proc(vm: ^VM, path: string, op: Access, allocator := context.temp_all
 	if vm.bastion == nil do return real, true
 	abs := real
 	if vm.root == "" {
-		err: os.Error
-		abs, err = os.get_absolute_path(real if real != "" else ".", context.temp_allocator)
-		if err != nil do return "", false
+		abs = absolute_path(real) or_return
 	}
 	if !vm_allows(vm, {op = op, what = abs}) do return "", false
 	return real, true
+}
+
+// In the temp allocator. The file itself doesn't have to exist, only its folder.
+@(private)
+absolute_path :: proc(path: string) -> (abs: string, ok: bool) {
+	err: os.Error
+	if abs, err = os.get_absolute_path(path if path != "" else ".", context.temp_allocator); err == nil do return abs, true
+	// Only other systems than Windows come here: they follow the links, so it has to be there
+	if _, lerr := os.lstat(path, context.temp_allocator); lerr == nil do return "", false // a link to nothing
+	cut := strings.last_index_byte(path, '/')
+	name := path[cut + 1:]
+	if name == "" || name == "." || name == ".." do return "", false
+	dir := "." if cut < 0 else path[:max(cut, 1)]
+	if abs, err = os.get_absolute_path(dir, context.temp_allocator); err != nil do return "", false
+	return strings.concatenate({strings.trim_right(abs, "/"), "/", name}, context.temp_allocator), true
 }
 
 // Only the path, for the host. Not ok: it can't be inside the root. Without a
@@ -199,7 +212,7 @@ jail_name :: proc(name: string) -> bool {
 
 // Links and junctions inside the root could lead out of it, so none are
 // followed. Scripts have no way to make one.
-@(private = "file")
+@(private)
 no_links :: proc(root, shown: string) -> bool {
 	for i in 1 ..= len(shown) {
 		if i < len(shown) && shown[i] != '/' do continue

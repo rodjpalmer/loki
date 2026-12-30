@@ -17,7 +17,7 @@ try app.state.write_text("save.json", json.encode(game));
 | `app.state` | settings, high scores, databases | the folder `state` next to the script |
 | `app.system` | everything else on the computer | plain paths, as everywhere |
 
-In [a bundle](../runtime/fenrir.md) the assets are in the file, the state is in a folder of the user, and `app.system` is `.Denied` unless the user allows it: the program can [ask for `system`](../runtime/fenrir.md#asking-for-more). For an executable of [`loki-tp`](../runtime/loki_tp.md), `assets` and `state` are next to it for now: copy `assets` there yourself.
+In [a bundle](../runtime/fenrir.md) the assets are in the file, the state is in a folder of the user, and `app.system` is `.Denied` unless the user allows it: except for [files that the user names or picks](../runtime/fenrir.md#files-of-the-user), or if it [asks for `system`](../runtime/fenrir.md#asking-for-more). For an executable of [`loki-tp`](../runtime/loki_tp.md), `assets` and `state` are next to it for now: copy `assets` there yourself.
 
 ## Functions
 

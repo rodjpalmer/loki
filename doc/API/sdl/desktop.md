@@ -35,6 +35,8 @@ These don't wait. They return an id, and the choice arrives later as a `Dialog` 
 | `int save_file_dialog(string filter_name, string patterns, string default_path)` | |
 | `int folder_dialog(bool many)` | |
 
+A script that is [locked](../runtime/bastion.md) needs the rule `desktop` to show them. A [bundle](../runtime/fenrir.md#files-of-the-user) doesn't, and may use exactly what the user picks: files to read and write, folders to read.
+
 ## Window
 
 | Signature | Notes |

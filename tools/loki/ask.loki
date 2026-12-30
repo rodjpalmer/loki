@@ -35,7 +35,7 @@ forms.Form question(string file, string id, string why, string wants) {
                 help = "Other programs or computers can connect to it: " + from_the_end(host, 22);
             }
             case "clipboard": { label = "Read and change the clipboard"; help = "What you copy can be a password"; }
-            case "desktop": { label = "Show file dialogs, open web pages"; help = "The pages open in your browser"; }
+            case "desktop": { label = "Open web pages"; help = "In your browser. An address can carry what the program knows"; }
             case "system": { label = "Do everything"; help = "Only if you trust its maker, like an app you install"; }
         }
         f.toggle("ask" + string(i), label).help(help);

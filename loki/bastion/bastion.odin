@@ -32,6 +32,7 @@ Profile :: struct {
 	clipboard, desktop, asm_code, set_env, exit, spawn: bool,
 	system:      bool,              // everything: no bastion at all
 	log:         bool,              // tell on stderr what is denied
+	takes_files: bool,              // the user can give it more: loki.vm_give
 }
 
 Net_Rule :: struct {
@@ -159,7 +160,7 @@ apply :: proc(vm: ^loki.VM, p: ^Profile) -> (err: string) {
 	} else if (p.has_read || p.has_write) && vm.root == "" {
 		return "policy: \"read\" and \"write\" need a \"root\""
 	}
-	loki.vm_set_bastion(vm, {check = check, destroy = destroy, data = p})
+	loki.vm_set_bastion(vm, {check = check, destroy = destroy, data = p, takes_files = p.takes_files})
 	return ""
 }
 
@@ -215,6 +216,7 @@ decide :: proc(p: ^Profile, rooted: bool, r: loki.Request) -> bool {
 		// Other addresses than web pages start programs
 		if r.what != "" && !has_prefix_fold(r.what, "https://") && !has_prefix_fold(r.what, "http://") do return false
 		return p.desktop
+	case .Pick:  return p.desktop
 	case .Spawn: return p.spawn
 	}
 	return false

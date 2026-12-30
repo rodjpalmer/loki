@@ -73,10 +73,11 @@ build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
 build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
 odin check tools/loki-tp/rt -no-entry-point >"$tmp/rt.log" 2>&1 &
 rt=$!
-for f in bench/tests/*.loki; do
-    n=$(basename "$f" .loki)
-    build "$n" -O1 -test -o "$tmp/$n.exe" "$f" &
-done
+# Not all at once: every build takes memory. LOKI_JOBS says how many
+export tp tmp
+printf '%s\n' bench/tests/*.loki | xargs -P "${LOKI_JOBS:-8}" -I{} sh -c '
+    n=$(basename "$1" .loki)
+    "$tp" -O1 -test -o "$tmp/$n.exe" "$1" >"$tmp/$n.log" 2>&1 </dev/null || true' _ {}
 if wait $rt; then rt=ok; else rt=$(cat "$tmp/rt.log"); fi
 wait
 cp -r bench/tests/app "$tmp/" && mv "$tmp/app_built.exe" "$tmp/app/app.exe" # its folders are next to it

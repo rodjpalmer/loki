@@ -522,6 +522,8 @@ poll_event :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 			}
 			text = strings.join(shown[:], "\n", context.temp_allocator)
 		}
+		picked := text
+		for path in strings.split_lines_iterator(&picked) do loki.vm_give(vm, path)
 		set_event(vm, e, Event_Fields{type = .Dialog, id = i64(id), text = text})
 		return loki.bool_value(true)
 	}
@@ -562,6 +564,7 @@ poll_event :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 			f.type = .FocusLost
 		case .DROP_FILE:
 			f.type = .FileDropped
+			loki.vm_give(vm, string(ev.drop.data))
 			f.text = loki.vm_shown_path(vm, string(ev.drop.data))
 			if f.text == "" do continue // outside the root
 			f.x, f.y = f64(ev.drop.x), f64(ev.drop.y)
