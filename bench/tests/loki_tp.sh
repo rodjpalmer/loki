@@ -63,6 +63,10 @@ build semantics1 -O1 -keep-odin "$tmp/semantics.odin" -o "$tmp/semantics1.exe" b
 build semantics3 -o "$tmp/semantics3.exe" bench/tests/loki_tp/semantics.loki &
 build receivers -O1 -o "$tmp/receivers.exe" bench/tests/loki_tp/receivers.loki &
 build numbers -O1 -o "$tmp/numbers.exe" bench/tests/loki_tp/numbers.loki &
+mkdir "$tmp/tool"
+printf 'void main() { print("from a folder"); }\n' >"$tmp/tool/start.loki"
+printf 'main = "start.loki"\n' >"$tmp/tool/meta.toml"
+build folder -O1 -o "$tmp/folder.exe" "$tmp/tool" &
 build args -O1 -keep-odin "$tmp/args.odin" -o "$tmp/args.exe" "$tmp/args.loki" &
 build game -O1 -o "$tmp/game.exe" "$tmp/game.loki" &
 build fails -O1 -test -o "$tmp/fails.exe" "$tmp/fails.loki" &
@@ -74,6 +78,7 @@ for f in bench/tests/*.loki; do
 done
 if wait $rt; then rt=ok; else rt=$(cat "$tmp/rt.log"); fi
 wait
+check "a folder with a meta.toml" "from a folder| rc=0" "$(out "$tmp/folder.exe")"
 check "the runtime by itself" ok "$rt"
 
 want=$(out "$cli" bench/tests/loki_tp/semantics.loki)

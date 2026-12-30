@@ -78,6 +78,7 @@ loki/               the package (import it from your game)
   io.odin         loki:io, byte streams (BinaryIO) and text over them (StringIO)
   reflect.odin    type_of, Type and TypeField: types as values
   serial.odin     loki:json and loki:pack (MessagePack)
+  toml.odin       loki:toml, and meta.toml: which script a folder stands for
   math_mod.odin   loki:math; also stats_mod.odin, texture_mod.odin, uuid.odin, compress.odin, encode.odin, regex.odin and
                   argparse.odin, one built-in module each
   match.odin      glob matcher behind like / ilike
@@ -95,7 +96,7 @@ examples/files/   lists, writes and deletes files through loki:fs
 examples/chat/    a chat server and its clients, over loki:net
 examples/saving/  saves a game as JSON and as binary, and loads it back
 examples/types/   one save and load for every type, through type_of
-examples/cli/     argument parsing, colours and widgets in a terminal
+examples/cli/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
 examples/data/    SQL and columnar tables, queries over them, and statistics
 examples/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
@@ -120,7 +121,7 @@ examples/sfx/     every sound of std:audio/sfx and variations of each, to click 
 examples/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
 examples/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
 examples/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
-examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (jit_demo.loki)
+examples/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (asm.loki)
 examples/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
 examples/ui/      pluggable widget demos: 2D showcase + custom draw plugin (ui_demo.loki) and 3D HUD/GPU/diegetic panel (ui_3d_demo.loki)
 examples/3d/      a 3D scene: g3d meshes and lights, a custom shader, HUD, gamepad, sound
@@ -138,12 +139,12 @@ Scripts use the `.loki` extension. Build the runners once, from the repository r
 
 ```sh
 build.bat                 # Windows: builds loki, loki-c and loki-tp in bin, and copies the SDL3 DLLs there from your Odin install
-bin\loki examples\loderunner\loderunner.loki
-bin\loki examples\3d\scene.loki
-bin\loki examples\synth\song.loki
+bin\loki examples\loderunner
+bin\loki examples\3d
+bin\loki examples\synth
 
 ./build.sh                # Linux / macOS: builds bin/loki, bin/loki-c and bin/loki-tp
-bin/loki examples/loderunner/loderunner.loki
+bin/loki examples/loderunner
 ```
 
 All three are built with `-o:speed`. Extra arguments go to `odin build`, so `build.bat -debug` works. Another `-o:` doesn't, because Odin refuses the same flag twice.
@@ -155,8 +156,10 @@ To check a build, run the regression tests with `uv run --python 3.15 --no-proje
 On Windows, scripts that use SDL3 need `SDL3.dll`, `SDL3_image.dll` and `SDL3_ttf.dll` next to `loki.exe`, which `build.bat` takes care of (it asks `odin root` where Odin is installed). Other scripts run without them. On Linux and macOS the runner itself needs SDL3; `./build.sh -define:LOKI_SDL=false` builds one without, for a server.
 
 ```sh
-loki examples/sdl/game.loki
+loki examples/sdl
 ```
+
+`loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki-c` and `loki-tp` take a folder too.
 
 The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Any of these may return an error (`void! main()`, `bool! frame(float dt)`): from `main` it is printed and the exit code is 1, and in a game it is handled like a runtime error.
 
@@ -313,7 +316,7 @@ class Node {
 
 Reading a field of, or calling a method on, a `null` `class` or `interface` is a runtime error (`null reference`). `x?.field` and `x?.method()` skip the access instead and give `null`, or the zero value for a type that has no `null`. `a ?? b` is `a` unless it is `null`, so `a` has to be a type that can be `null`. Inside a method, bare field and method names refer to the receiver, and `this` is available explicitly.
 
-**Tags** in front of a field are kept for reflection, and `loki:json` and `loki:pack` follow two of them: `@skip` leaves the field out, and `@rename("hp")` saves it under another name.
+**Tags** in front of a field are kept for reflection, and `loki:json`, `loki:pack` and `loki:toml` follow two of them: `@skip` leaves the field out, and `@rename("hp")` saves it under another name.
 
 ### Generics
 
@@ -1178,9 +1181,9 @@ Code that saves or sends something should take an `io.BinaryIO`. The same functi
 
 ---
 
-## Saving and sending values (`loki:json`, `loki:pack`)
+## Saving and sending values (`loki:json`, `loki:pack`, `loki:toml`)
 
-Both turn any value into data and back, guided by its type, with nothing to declare on your classes and structs. `loki:json` writes JSON text. `loki:pack` writes compact binary in the standard [MessagePack](https://msgpack.org) format, which most languages have a library for. Both are built in.
+All three turn any value into data and back, guided by its type, with nothing to declare on your classes and structs. `loki:json` writes JSON text. `loki:pack` writes compact binary in the standard [MessagePack](https://msgpack.org) format, which most languages have a library for. `loki:toml` is for settings that people write themselves ([TOML](https://toml.io)): `Settings(try toml.decode(text, type_of(Settings)))`.
 
 ```c
 import "loki:json";
@@ -1337,7 +1340,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes |
 | [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

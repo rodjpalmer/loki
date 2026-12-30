@@ -75,6 +75,15 @@ check "frame() makes it a program with SDL3" "1" "$(bundle frame.loki -o frame.e
 printf 'void main() { oops(); }\n' >bad.loki
 check "a compile error" "1" "$(bundle bad.loki -o bad.exe | grep -c 'bad.loki:1:.*oops')"
 
+mkdir -p app2 tool
+cp code.loki app2/app2.loki
+(cd tool && cp ../code.loki start.loki && printf 'main = "start.loki"\n' >meta.toml)
+bundle app2 >/dev/null
+bundle tool >/dev/null
+built() { if [ -f "$1.exe" ]; then echo "./$1.exe"; else echo "./$1/$1"; fi; } # POSIX: the name is taken, so inside
+check "a folder" "hi| rc=7" "$(out "$(built app2)")"
+check "a folder with a meta.toml" "hi| rc=7" "$(out "$(built tool)")"
+
 cp code.loki noext
 bundle noext -o noext >/dev/null
 check "a bundle doesn't overwrite its script" "$(cat code.loki)" "$(cat noext)"

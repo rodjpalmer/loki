@@ -1,0 +1,14 @@
+// Modules: `loki:toml`
+import "loki:toml";
+class Game { string name; int[] sizes; }
+int! run() {
+    string text = toml.encode(Game{"critter", [2, 3]});
+    Game g = Game(try toml.decode(text + "\n[more]\nx = 1\n", type_of(Game)));
+    return g.sizes[1];
+}
+int probe() {
+    if ((run() catch 0) != 3) return 1;
+    return 0;
+}
+
+int main() { return probe(); }

@@ -329,7 +329,7 @@ test "sky rings lead through openings" {
             if (!o.found) continue;
             found += 1;
             assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
-            // fly it, as fly.loki does: along the yaw of the ring
+            // fly it, as noise_fly.loki does: along the yaw of the ring
             int cells = (theme == terrain.THEME_NATURAL) ? 1 : ((theme == terrain.THEME_CYBERPUNK) ? 3 : 2);
             float cell = terrain.TILE / float(cells);
             terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);

@@ -21,10 +21,34 @@ The runner doesn't open a window: call `window_open` in `init`. Saving the scrip
 
 A script without `frame` is a program: `main()` is called once (may return `void`, `int`, `void!`, or `int!`). If it returns an `int`, that is the exit code; an unhandled `Error` prints the message and exits with code 1. A leading `#!` shebang line on line 1 is skipped automatically.
 
+## Folders
+
+`loki critter` runs the script of the folder `critter`, and `loki .` that of the folder you are in. That is
+
+1. the script that `main` names in `critter/meta.toml`, or else
+2. `critter/critter.loki`.
+
+[`loki-c`](loki_c.md) and [`loki-tp`](loki_tp.md) take a folder in the same way, and name the executable after it.
+
+`meta.toml` is optional. It describes the program in [TOML](../sys/serial.md#lokitoml):
+
+```toml
+main = "scene.loki"     # only if the script isn't named after the folder
+name = "3D scene"
+```
+
+| Key | |
+|---|---|
+| `main` | the script, in this folder or one below it |
+
+Only `main` does something for now. Other keys, such as `name`, `version` and `author`, are free to use.
+
+Paths in a script don't change with this: apart from imports, they start at the folder that `loki` was started in.
+
 ## Built-in Modules
 
 Every script can import:
-- Core modules (available in every VM): [`loki:io`](../sys/io.md), [`loki:json` & `loki:pack`](../sys/serial.md), [`loki:uuid`](../data/uuid.md), [`loki:math`](../data/math.md), [`loki:stats`](../data/stats.md), [`loki:texture`](../media/texture.md), [`loki:compress`](../data/compress.md), [`loki:encode`](../data/encode.md), [`loki:regex`](../data/regex.md), [`loki:argparse`](../sys/argparse.md).
+- Core modules (available in every VM): [`loki:io`](../sys/io.md), [`loki:json`, `loki:pack` & `loki:toml`](../sys/serial.md), [`loki:uuid`](../data/uuid.md), [`loki:math`](../data/math.md), [`loki:stats`](../data/stats.md), [`loki:texture`](../media/texture.md), [`loki:compress`](../data/compress.md), [`loki:encode`](../data/encode.md), [`loki:regex`](../data/regex.md), [`loki:argparse`](../sys/argparse.md).
 - System modules: [`loki:asm`](asm.md) (x86-64 assembler, W^X JIT, ELF64/PE64), [`loki:csg`](../media/csg.md) (solids, `.map` levels), [`loki:fs`](../sys/fs.md) (local + zip/pak), [`loki:markdown`](../data/markdown.md), [`loki:net`](../net/net.md) (TCP + TLS 1.3), [`loki:http`](../net/http.md) (HTTP/HTTPS + WebSockets), [`loki:nats`](../net/nats.md), [`loki:redis`](../net/redis.md), [`loki:mqtt`](../net/mqtt.md), [`loki:sys`](../sys/sys.md), [`loki:term`](../sys/term.md), [`loki:vm`](vm.md) (scripts in their own VM), [`loki:time`](../sys/time.md), [`loki:ui` & `loki:ui_themes`](../media/ui.md), [`loki:data`](../data/data.md), and the `std:` collection ([`std`](../std/core.md)).
 - Graphics and sound, on SDL3: [`loki:audio`](../media/audio.md), [`loki:ui_sdl`](../media/ui.md), and `sdl:*` ([`sdl3`](../sdl/sdl3.md), [`sdl:audio`](../sdl/audio.md), [`sdl:gpu`](../sdl/gpu.md), [`sdl:g3d`](../sdl/g3d.md), [`sdl:effects`](../sdl/effects.md), [`sdl:textures`](../sdl/sdl3.md#generated-textures), [`sdl:input`](../sdl/input.md), [`sdl:gamepad`](../sdl/gamepad.md), [`sdl:desktop`](../sdl/desktop.md), [`sdl:files`](../sdl/files.md)).
 
@@ -73,5 +97,5 @@ Running `loki` with no script (or `loki -i script.loki`) starts a stateful, hot-
 Runner options go before the script path. Arguments after the script path (optionally separated by `--`) are passed to the script via `sys.args()` in [`loki:sys`](../sys/sys.md):
 
 ```text
-loki [options] [script.loki [-- script args...]]
+loki [options] [script.loki or folder [-- script args...]]
 ```

@@ -14,8 +14,8 @@ How many work:
 
 | | Interpreter | JIT | Bundle | loki-tp |
 |---|:-:|:-:|:-:|:-:|
-| Features (85) | 85 | 85 | 85 | 85 |
-| Programs (122) | 105 | 105 | 35 | 105 |
+| Features (86) | 86 | 86 | 86 | 86 |
+| Programs (125) | 108 | 108 | 36 | 108 |
 
 ## Numbers
 
@@ -140,6 +140,7 @@ How many work:
 | `loki:sys` | yes | yes | yes | yes |
 | `loki:texture` and `std:shiny` | yes | yes | yes | yes |
 | `loki:time` | yes | yes | yes | yes |
+| `loki:toml` | yes | yes | yes | yes |
 | `loki:vm` | yes | yes | yes | yes |
 
 ## Examples
@@ -150,10 +151,11 @@ How many work:
 | `examples/3d/playground.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/3d/scene.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/3d/shore.loki` (needs a GPU) | loads | loads | loads | loads |
-| `examples/asm/jit_demo.loki` | yes | yes | yes | yes |
+| `examples/asm/asm.loki` | yes | yes | yes | yes |
 | `examples/chat/chat.loki` | yes | yes | yes | yes |
-| `examples/cli/cli_demo.loki` | yes | yes | yes | yes |
-| `examples/csg/arena.loki` (needs a GPU) | loads | loads | loads | loads |
+| `examples/cli/cli.loki` | yes | yes | yes | yes |
+| `examples/cli/tui_themes_demo.loki` | yes | yes | yes | yes |
+| `examples/csg/csg.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/daft/blocks.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `examples/daft/daft.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/daft/sfx.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
@@ -175,8 +177,8 @@ How many work:
 | `examples/mqtt_data/mqtt_data.loki` (needs an MQTT broker) | loads | loads | loads | loads |
 | `examples/nav/nav.loki` | yes | yes | yes | yes |
 | `examples/noise_fly/band.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
-| `examples/noise_fly/fly.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/noise_fly/meadow.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `examples/noise_fly/noise_fly.loki` (needs a GPU) | loads | loads | loads | loads |
 | `examples/noise_fly/prefabs.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `examples/noise_fly/sets.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `examples/noise_fly/skies.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
@@ -194,7 +196,7 @@ How many work:
 | `examples/roguelike/tunes.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `examples/sandbox/sandbox.loki` | yes | yes | yes | yes |
 | `examples/saving/saving.loki` | yes | yes | yes | yes |
-| `examples/sdl/game.loki` | yes | yes | yes | yes |
+| `examples/sdl/sdl.loki` | yes | yes | yes | yes |
 | `examples/sfx/sfx.loki` | yes | yes | yes | yes |
 | `examples/shiny/shiny.loki` | yes | yes | yes | yes |
 | `examples/shooter/shooter.loki` | no | no | no | no |
@@ -268,6 +270,8 @@ How many work:
 | `bench/tests/texture.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/tls/handshake.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads |
 | `bench/tests/tls/timeouts.loki` (needs a TLS server; `bench/tests/run.sh` runs it) | loads | loads | loads | loads |
+| `bench/tests/toml.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
+| `bench/tests/tui.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/tween.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/vm.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |
 | `bench/tests/water.loki` (with `-test`, which bundles don't have) | yes | yes | loads | yes |

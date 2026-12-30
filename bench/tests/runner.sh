@@ -46,6 +46,28 @@ MINGW*|MSYS*|CYGWIN*)
     check "-check doesn't need them" "ok: sdl.loki| rc=0" "$(PATH=/usr/bin out alone/loki.exe -check sdl.loki)" ;;
 esac
 
+# A folder stands for a script
+mkdir -p "critter/lib" "ü b" named wrong away
+printf 'int n() { return 3; }\n' >critter/lib/m.loki
+printf 'import "lib/m";\nimport "loki:sys";\nvoid main() { print(m.n(), sys.args()); }\n' >critter/critter.loki
+check "a folder runs the script named after it" '3 ["-x"]| rc=0' "$(out "$loki" critter -x)"
+check "also with a slash" '3 []| rc=0' "$(out "$loki" critter/)"
+check "also from inside" '3 []| rc=0' "$(cd critter && out "$loki" .)"
+check "-check names the script" "ok: critter/lib/m.loki, critter/critter.loki| rc=0" "$(out "$loki" -check critter)"
+check "a folder as the root of a bastion" '3 []| rc=0' "$(out "$loki" -bastion:root=critter .)"
+printf 'void main() { print("other"); }\n' >"ü b/some.loki"
+printf '# what to run\nname = "B"\nmain = "some.loki"\n' >"ü b/meta.toml"
+check "meta.toml names the script" 'other| rc=0' "$(out "$loki" "ü b")"
+cp critter/critter.loki critter/lib -r named; printf 'name = "N"\n' >named/meta.toml; mv named/critter.loki named/named.loki
+check "a meta.toml without main" '3 []| rc=0' "$(out "$loki" named)"
+check "a folder without either" "loki: the folder 'away' has neither away.loki nor a meta.toml with main = \"script.loki\"| rc=1" "$(out "$loki" away)"
+printf 'name = "x"\nmain = some.loki\n' >wrong/meta.toml
+check "a mistake in meta.toml" "loki: wrong/meta.toml: expected a value: text goes in quotes (line 2)| rc=1" "$(out "$loki" wrong)"
+printf 'main = "../critter/critter.loki"\n' >wrong/meta.toml
+check "main stays in its folder" "loki: wrong/meta.toml: main should be a script in this folder| rc=1" "$(out "$loki" wrong)"
+printf 'main = "gone.loki"\n' >wrong/meta.toml
+check "main has to be there" "loki: wrong/meta.toml: main is 'gone.loki', but there is no such file| rc=1" "$(out "$loki" wrong)"
+
 # The message is about what the script was written for
 printf 'void clear() { }\nvoid main() {\n    oops();\n}\n' >bad1.loki
 check "a mistake in a program" "1" "$(out "$loki" bad1.loki | grep -c "bad1.loki:3:.*'oops'")"

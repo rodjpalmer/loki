@@ -1,4 +1,4 @@
-// examples/noise_fly/fly.loki
+// examples/noise_fly/noise_fly.loki
 //
 // Endless Noise Fly — scenic 3D procedural landscape showcase for Loki:
 //   - 7x7 2-level LOD terrain streaming via spawn() worker thread
@@ -24,10 +24,10 @@
 //   - A title, a pause with settings (P or Esc) and a best score that is kept; keys or gamepad
 //
 // Run from the repository root:
-//     loki examples/noise_fly/fly.loki
+//     loki examples/noise_fly
 // or straight to a world, or to a sub-category of std:shiny:
-//     loki examples/noise_fly/fly.loki cyberpunk
-//     loki examples/noise_fly/fly.loki desert
+//     loki examples/noise_fly cyberpunk
+//     loki examples/noise_fly desert
 
 import "loki:audio";
 import "sdl:g3d";

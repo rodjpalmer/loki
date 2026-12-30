@@ -459,7 +459,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
     ui_sync.sync(ui_ctx);
 }
 
-// The flash of the impact, then after a while what it came to. fly.loki draws its menu into the
+// The flash of the impact, then after a while what it came to. noise_fly.loki draws its menu into the
 // panel, from the height that this gives back.
 float draw_crash_overlay(string cause, int score, int best_score, bool record, int rings_passed, float dist_m, float crash_time) {
     float ww = float(window_width());

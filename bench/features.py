@@ -19,7 +19,7 @@ RANK = {"no": 0, "loads": 1, "yes": 2, "compiled": 3}
 
 # Programs that can't run here by themselves: they are only compiled.
 ONLY_LOAD = {
-    "examples/csg/arena.loki": "needs a GPU",
+    "examples/csg/csg.loki": "needs a GPU",
     "examples/3d/cameras.loki": "needs a GPU",
     "examples/3d/playground.loki": "needs a GPU",
     "examples/3d/scene.loki": "needs a GPU",
@@ -27,7 +27,7 @@ ONLY_LOAD = {
     "examples/foliage/foliage.loki": "needs a GPU",
     "examples/daft/daft.loki": "needs a GPU",
     "examples/effects/effects.loki": "needs a GPU",
-    "examples/noise_fly/fly.loki": "needs a GPU",
+    "examples/noise_fly/noise_fly.loki": "needs a GPU",
     "examples/speed/speed.loki": "needs a GPU",
     "examples/sky/sky.loki": "needs a GPU",
     "examples/ui/ui_3d_demo.loki": "needs a GPU",

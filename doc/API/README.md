@@ -22,7 +22,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | [time.md](sys/time.md) | Clocks, dates, sleep, timers (`loki:time`) |
 | [term.md](sys/term.md) | Terminal control, ANSI, raw input (`loki:term`) |
 | [argparse.md](sys/argparse.md) | CLI argument parsing (`loki:argparse`) |
-| [serial.md](sys/serial.md) | Serial port I/O (`loki:serial`) |
+| [serial.md](sys/serial.md) | Saving values: `loki:json`, `loki:pack` and `loki:toml` |
 
 ## [Data, Text & Math](data/)
 | Page | Covers |

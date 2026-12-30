@@ -1,6 +1,6 @@
-// game.loki - a small dodge game: keep away from the planets for as long as you can.
+// sdl.loki - a small dodge game: keep away from the planets for as long as you can.
 //
-//   loki examples/sdl/game.loki
+//   loki examples/sdl
 //
 //   A D W S / arrows / left stick   fly        Space / P / Esc / Start   pause and settings
 //   click                           one more planet, if it is too easy

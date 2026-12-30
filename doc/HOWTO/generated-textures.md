@@ -12,7 +12,7 @@ A game can make its textures when it starts, and ship without image files. Three
 - `examples/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:shiny`.
 - `examples/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:shiny`.
 - `examples/speed` has nearly white textures for its track and ships, and colours them in the meshes.
-- `examples/sdl/game.loki` draws round planets with an `Alpha` layer, and tints them.
+- `examples/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
 
 ## A First Texture
 

@@ -2,7 +2,7 @@
 // What the worlds look like: their materials, painted by std:shiny - made for
 // each of the four, or all of a sub-category (sets.loki) - and
 // the effects - bumps, glow, mirrors, shadows, weather, smoke and bloom.
-// terrain.loki says what shape things have, fly.loki when they are drawn.
+// terrain.loki says what shape things have, noise_fly.loki when they are drawn.
 
 import "sdl:gpu";
 import "sdl:g3d";

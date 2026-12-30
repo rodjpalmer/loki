@@ -60,7 +60,8 @@ import loki_repl "../../loki/repl"
 import loki_sdl3 "../../loki/sdl3"
 import SDL "vendor:sdl3"
 
-USAGE :: `usage: loki [options] [script.loki [-- script args...]]
+USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
+  (a folder)             run its meta.toml's main, or the script named after it
   (no script)            start the interactive prompt
   -fps:N                 at most N frames a second (default: vsync)
   -tick:N                call the script's tick() N times a second (default 60)
@@ -199,6 +200,15 @@ run :: proc() -> int {
 
 	if script == "" {
 		return loki_repl.run(vm, "Loki")
+	}
+
+	if real, allowed := loki.vm_real_path(vm, script); allowed && os.is_directory(real) {
+		entry, _, err := loki.folder_script(script, real)
+		if err != "" {
+			fmt.eprintln("loki:", err)
+			return 1
+		}
+		script = strings.clone(entry)
 	}
 
 	if !load(vm, script, run_init = !check_only && dis == "") do return 1

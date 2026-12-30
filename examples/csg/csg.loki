@@ -1,6 +1,6 @@
-// arena.loki - Playable TrenchBroom .map + OpenSCAD CSG Monument + Physics Demo!
+// csg.loki - Playable TrenchBroom .map + OpenSCAD CSG Monument + Physics Demo!
 //
-//   loki examples/csg/arena.loki
+//   loki examples/csg
 //
 //   W A S D      walk            Arrows  look around, or click for the mouse
 //   Space        jump, twice for a double jump (or step onto the glowing cyan East Jump Pad!)

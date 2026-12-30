@@ -14,6 +14,7 @@ Source: [`tools/loki-tp/main.odin`](../../../tools/loki-tp/main.odin), [`loki/in
 
 ```text
 loki-tp [options] script.loki [-- script args...]
+loki-tp [options] folder [-- script args...]      # its script, see runner.md
 ```
 
 | Option | Description |

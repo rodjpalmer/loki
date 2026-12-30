@@ -1,6 +1,6 @@
 # HOWTO — File IO
 
-For whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`.
+For whole text files, use `sdl:files`. For bytes, large files, or code that should also work on other kinds of storage, use `loki:fs`. To save your structs, use `loki:json` or `loki:pack`, and `loki:toml` for settings that people edit.
 
 The calls are in [API — `sdl:files`](../API/sdl/files.md), [API — `loki:fs`](../API/sys/fs.md), [API — `loki:io`](../API/sys/io.md) and [API — serialization](../API/sys/serial.md). Each example is a whole script. Run it with `loki name.loki`.
 
@@ -127,6 +127,29 @@ void! main() {
 ```
 
 Nothing has to be declared on the struct. You can add fields later: old saves still load, and the new fields get their defaults.
+
+## Settings that people edit
+
+JSON has no comments and is easy to get wrong by hand. For a file that the user is meant to edit, use `loki:toml`. It works the same way:
+
+```c
+import "loki:toml";
+import "sdl:files";
+
+struct Settings { string title; int width, height; bool fullscreen; }
+
+Settings! read_settings() {
+    return Settings(try toml.decode(try files.read_text("settings.toml"), type_of(Settings)));
+}
+```
+
+```toml
+title = "Critter"
+width = 1280            # comments are fine
+height = 720
+```
+
+A mistake in the file is an error with its line: `expected a value: text goes in quotes (line 1)`. Don't write such a file back with `toml.encode`, as the comments would be gone.
 
 ## Bytes
 

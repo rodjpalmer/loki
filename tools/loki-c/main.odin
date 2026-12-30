@@ -18,7 +18,7 @@ import "core:strings"
 import loki "../../loki"
 import loki_modules "../../loki/modules"
 
-USAGE :: `usage: loki-c [options] script.loki
+USAGE :: `usage: loki-c [options] script.loki or folder
   -o <path>              output executable path (default: <script>.exe on Windows, <script> on POSIX)
   -stub:<path>           the runner to put in the executable (default: the loki found nearby)
   -collection:name=dir   add an import collection (import "name:module";)
@@ -81,13 +81,23 @@ run :: proc() -> int {
 		return 2
 	}
 
+	app := script // what the executable is called after
+	if os.is_directory(script) {
+		entry, name, err := loki.folder_script(script)
+		if err != "" {
+			fmt.eprintln("loki-c:", err)
+			return 1
+		}
+		script, app = strings.clone(entry), strings.clone(name)
+	}
+
 	if !has_std {
 		if dir, ok := find_std(); ok {
 			append(&collections, [2]string{"std", dir})
 		}
 	}
 
-	if out_path == "" do out_path = default_output_path(script)
+	if out_path == "" do out_path = default_output_path(app)
 	if same_file(out_path, script) {
 		fmt.eprintf("loki-c: the output '%s' would overwrite the script: choose another name with -o\n", out_path)
 		return 2
@@ -288,6 +298,8 @@ default_output_path :: proc(script: string) -> string {
 	when ODIN_OS == .Windows {
 		return fmt.aprintf("%s.exe", base)
 	} else {
+		// The folder itself has that name: into it
+		if os.is_directory(base) do return fmt.aprintf("%s/%s", base, base)
 		return strings.clone(base)
 	}
 }

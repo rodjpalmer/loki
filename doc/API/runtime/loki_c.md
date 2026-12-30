@@ -16,11 +16,14 @@ Source: [`tools/loki-c/main.odin`](../../../tools/loki-c/main.odin) and [`loki/b
 
 ```text
 loki-c [options] script.loki
+loki-c [options] folder           # its script, see the runner
 ```
+
+For a [folder](runner.md#folders) the executable is called after the folder.
 
 | Option | Description |
 |---|---|
-| `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX). Never overwrites the script or the runner |
+| `-o <path>` / `-o:<path>` | Output executable path (default: `<script>.exe` on Windows, `<script>` on POSIX, where that of a folder next to you goes inside it). Never overwrites the script or the runner |
 | `-stub:<path>` | The runner to put in the executable (default: `loki` in the current folder, next to `loki-c`, one folder up, or in `bin/`) |
 | `-collection:name=dir` | Add an import collection (`import "name:module";`) |
 

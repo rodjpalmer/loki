@@ -17,7 +17,7 @@ import "core:os"
 import "core:strings"
 import loki "../../loki"
 
-USAGE :: `usage: loki-tp [options] script.loki
+USAGE :: `usage: loki-tp [options] script.loki or folder
   -o <path>              output executable path (or .odin path with -emit-odin)
   -emit-odin             emit transpiled Odin source only (to stdout, or to -o <path>)
   -keep-odin <path>      also save generated Odin source while compiling to a binary
@@ -123,6 +123,16 @@ run :: proc() -> int {
 	if script == "" {
 		fmt.eprint(USAGE)
 		return 2
+	}
+
+	app := script // what the executable is called after
+	if os.is_directory(script) {
+		entry, name, err := loki.folder_script(script)
+		if err != "" {
+			fmt.eprintln("loki-tp:", err)
+			return 1
+		}
+		script, app = strings.clone(entry), strings.clone(name)
 	}
 
 	if !has_std {
@@ -241,7 +251,7 @@ run :: proc() -> int {
 				exe_path = fmt.tprintf("%s/app", temp_dir)
 			}
 		} else {
-			exe_path = default_output_path(script)
+			exe_path = default_output_path(app)
 		}
 	}
 	if same_file(exe_path, script) {
@@ -316,6 +326,8 @@ default_output_path :: proc(script: string) -> string {
 	when ODIN_OS == .Windows {
 		return fmt.tprintf("%s.exe", base)
 	} else {
+		// The folder itself has that name: into it
+		if os.is_directory(base) do return fmt.tprintf("%s/%s", base, base)
 		return base
 	}
 }

@@ -110,7 +110,7 @@ binary! take(io.BinaryIO from, int count) {
 
 @(private) MAX_DATA_DEPTH :: 256 // also what stops an object that contains itself
 
-@(private) Data_Format :: enum { Json, Pack }
+@(private) Data_Format :: enum { Json, Pack, Toml }
 
 // Is it declared by a library module ("fs.LocalFile")? Such structs often
 // stand for something outside the script, so data may not create them by name.
@@ -330,7 +330,7 @@ enc_item :: proc(e: ^Encoder, i: int) {
 @(private)
 enc_open :: proc(e: ^Encoder, n: int, is_map: bool) {
 	switch e.format {
-	case .Json:
+	case .Json, .Toml:
 		strings.write_byte(&e.b, '{' if is_map else '[')
 	case .Pack:
 		switch {
@@ -1268,10 +1268,14 @@ decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format) ->
 	root: Data_Node
 	ok := false
 	switch format {
-	case .Json:
+	case .Json, .Toml:
 		if strings.has_prefix(input, "\uFEFF") do d.i = 3 // Windows editors add one
 		if !utf8.valid_string(input) {
 			dec_fail(&d, 0, "not UTF-8 text")
+			break
+		}
+		if format == .Toml {
+			root, ok = toml_node(&d)
 			break
 		}
 		root, ok = json_node(&d)
@@ -1287,7 +1291,7 @@ decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format) ->
 	}
 	path := short_path(d.path)
 	where_ := fmt.tprintf("byte %d", d.err_at)
-	if format == .Json do where_ = fmt.tprintf("line %d", 1 + strings.count(input[:min(d.err_at, len(input))], "\n"))
+	if format != .Pack do where_ = fmt.tprintf("line %d", 1 + strings.count(input[:min(d.err_at, len(input))], "\n"))
 	return vm_fail(vm, .Invalid, "%s%s%s (%s)", path, ": " if path != "" else "", d.err, where_)
 }
 
@@ -1295,6 +1299,7 @@ decode_native :: proc(vm: ^VM, input: string, tv: Value, format: Data_Format) ->
 register_serial :: proc(vm: ^VM) {
 	vm_add_module(vm, "loki:json", JSON_MODULE)
 	vm_add_module(vm, "loki:pack", PACK_MODULE)
+	vm_add_module(vm, "loki:toml", TOML_MODULE)
 
 	vm_bind(vm, "json.encode", proc(vm: ^VM, a: []Value) -> Value {
 		return encode_native(vm, a[0], .Json, false)
@@ -1304,6 +1309,12 @@ register_serial :: proc(vm: ^VM) {
 	})
 	vm_bind(vm, "json.decode", proc(vm: ^VM, a: []Value) -> Value {
 		return decode_native(vm, str_view(a[0]), a[1], .Json)
+	})
+	vm_bind(vm, "toml.encode", proc(vm: ^VM, a: []Value) -> Value {
+		return toml_encode_native(vm, a[0])
+	})
+	vm_bind(vm, "toml.decode", proc(vm: ^VM, a: []Value) -> Value {
+		return decode_native(vm, str_view(a[0]), a[1], .Toml)
 	})
 	vm_bind(vm, "pack.encode", proc(vm: ^VM, a: []Value) -> Value {
 		return encode_native(vm, a[0], .Pack, false)

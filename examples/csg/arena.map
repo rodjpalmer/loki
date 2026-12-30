@@ -1,6 +1,6 @@
 // Game: Generic
 // Format: Valve
-// Sample TrenchBroom Valve 220 arena for loki:csg (examples/csg/arena.loki)
+// Sample TrenchBroom Valve 220 arena for loki:csg (examples/csg/csg.loki)
 // entity 0
 {
 "classname" "worldspawn"

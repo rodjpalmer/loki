@@ -1,0 +1,90 @@
+import "loki:io";
+import "loki:json";
+import "loki:toml";
+
+enum Level { Easy, Hard }
+class Server { string name; int port; string[] tags; }
+class Config {
+    string title; Level level; float volume; bool on;
+    Server[] servers;
+    map[string]int best;
+    Server main;              // null: left out
+    @rename("full-screen") bool full;
+    @skip int cached;
+}
+
+string TEXT = `# a comment
+title = "Critter"          # another
+level = "Easy"
+volume = 1
+full-screen = true
+best = { anna = 3, "b c" = 0x10 }
+
+[[servers]]
+name = 'C:\one'
+tags = [
+    "a",
+    "b",                   # a comma at the end is fine
+]
+
+[[servers]]
+name = "two"
+port = 8_080
+`;
+
+string why(string text) { toml.decode(text, null) catch (e) { return e.message; }; return "no error"; }
+
+test "a file becomes a class" {
+    Config c = Config(try toml.decode(TEXT, type_of(Config)));
+    assert(c.title == "Critter"); assert(c.level == Level.Easy); assert(c.volume == 1.0); assert(c.full);
+    assert(c.best["anna"] == 3); assert(c.best["b c"] == 16);
+    assert(c.servers.len == 2);
+    assert(c.servers[0].name == "C:\\one"); assert(c.servers[0].port == 0); assert(json.encode(c.servers[0].tags) == "[\"a\",\"b\"]");
+    assert(c.servers[1].port == 8080);
+    assert(c.main == null);
+}
+
+test "and back" {
+    Config c = Config(try toml.decode(TEXT, type_of(Config)));
+    c.cached = 5;
+    string text = toml.encode(c);
+    assert(str_find(text, "cached") < 0); assert(str_find(text, "main") < 0);
+    assert(str_find(text, "[[servers]]\nname = \"C:\\\\one\"\nport = 0\ntags = [\"a\", \"b\"]\n") >= 0, text);
+    Config d = Config(try toml.decode(text, type_of(Config)));
+    assert(json.encode(c) == json.encode(d));
+}
+
+test "without a type" {
+    toml.Object o = toml.Object(try toml.decode("a.b = 1\nwhen = 1979-05-27T07:32:00Z\nx = [1, 2.5, 'three', { y = true }]\nbig = inf\n[a.c]\nz = \"\"\"\none\ntwo\"\"\"\n", null));
+    assert(json.encode(o["a"]) == "{\"b\":1,\"c\":{\"z\":\"one\\ntwo\"}}");
+    assert(string(o["when"]) == "1979-05-27T07:32:00Z");
+    assert(json.encode(o["x"]) == "[1,2.5,\"three\",{\"y\":true}]");
+    assert(float(o["big"]) > 1e300);
+}
+
+test "a stream" {
+    io.MemoryIO m = io.memory(binary(""));
+    map[string]int one = {"a": 1};
+    try toml.write(m, one);
+    assert(json.encode(try toml.read(m, null)) == "{\"a\":1}");
+}
+
+test "mistakes say what and where" {
+    string[] bad = [
+        "a = 1\nb = 2\na = 3", "'a' is there twice (line 3)",
+        "[x]\n[x]", "'x' is there twice (line 2)",
+        "a = { b = 1 }\n[a.c]", "'a' already has a value (line 2)",
+        "name = Critter", "text goes in quotes (line 1)",
+        "path = \"C:\\games\"", "or put the text in '...'",
+        "\n\na = 1 b = 2", "expected the end of the line (line 3)",
+        "a = \"x", "the text has no end",
+        "a = 1e999", "out of range",
+    ];
+    for (int i = 0; i < bad.len; i += 2) assert(str_find(why(bad[i]), bad[i + 1]) >= 0, why(bad[i]));
+    toml.decode("[[servers]]\nport = \"x\"", type_of(Config)) catch (e) {
+        assert(str_find(e.message, "servers[0].port") >= 0, e.message);
+        assert(str_find(e.message, "line 2") >= 0, e.message);
+        return;
+    };
+    assert(false);
+}

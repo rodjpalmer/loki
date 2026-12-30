@@ -2,7 +2,7 @@
 
 `loki:csg` combines an OpenSCAD-inspired `f64` CSG modeler with a Quake / TrenchBroom `.map` loader, raycasting, Quake-style capsule collision, and `.obj` / binary `.stl` export. Every function is listed in [API — `loki:csg`](../API/media/csg.md).
 
-See [examples/csg/arena.loki](../../examples/csg/arena.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
+See [examples/csg/csg.loki](../../examples/csg/csg.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
 
 ## 1. OpenSCAD-Style Parametric Modeling & Export
 

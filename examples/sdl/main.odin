@@ -1,4 +1,4 @@
-// Runs examples/sdl/game.loki in an SDL3 window, reloading it whenever it or
+// Runs examples/sdl/sdl.loki in an SDL3 window, reloading it whenever it or
 // a file it imports is saved. Run from the repository root:  odin run examples/sdl
 // On Windows, put bin on the PATH first: build.bat copies the SDL3 DLLs there.
 //
@@ -12,7 +12,7 @@ import loki_audio "../../loki/audio"
 import loki_sdl3 "../../loki/sdl3"
 import SDL "vendor:sdl3"
 
-SCRIPT :: "examples/sdl/game.loki"
+SCRIPT :: "examples/sdl/sdl.loki"
 
 main :: proc() {
 	vm := loki.vm_create()

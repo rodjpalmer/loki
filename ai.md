@@ -47,6 +47,7 @@
   - `loki -check script.loki` — type-check only (fast, no execution)
   - `loki -test script.loki` — run all `test "name" { ... }` blocks
   - `loki script.loki [-- args...]` — run script or SDL3 app
+  - `loki critter` — run a folder: `main` in `critter/meta.toml`, else `critter/critter.loki` (also `loki-c`, `loki-tp`)
   - `loki -bastion:root=DIR script.loki` — sandboxed execution
   - `loki-c script.loki -o app.exe` / `loki-tp script.loki -o app.exe` — build standalone binary
 
@@ -292,6 +293,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
 | `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
 | `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24, font.look() with { outline = 2 })`, `f.draw(s, x, y, 0xffffff)`, `f.center`, `f.width`, `f.wrap` |
+| `std:tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
 | `std:shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |
 | `std:procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |
 | `std:nav` | `nav.` | Grid pathfinding: `g = nav.on(level)`, `g.route(from, to)`, `g.flow(target)`, `g.eyes(range)`, `g.sees(a, b)` |
@@ -321,7 +323,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | Import | Prefix | Key API |
 |---|---|---|
 | `loki:fs` / `loki:io` | `fs.` / `io.` | `fs.local(path)`, `p.open("r")`, `p.create(name, "w")`, `io.text(f).read_all()` / `write_line(s)` |
-| `loki:json` / `loki:pack` | `json.` / `pack.` | `encode(v)`, `encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
+| `loki:json` / `loki:pack` / `loki:toml` | `json.` / `pack.` / `toml.` | `encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
 | `loki:data` / `loki:stats` | `data.` / `stats.` | `data.open(path)` (SQLite), `data.column_table(...)`; `stats.mean`, `median`, `stddev`, `corr`, `histogram` |
 | `loki:math` | `math.` | `noise2`, `fbm2`, `worley2`, `ease(.QuadOut, t)`, `rng(seed)` (`next_int`, `next_float`, `next_range`) |
 | `loki:time` / `loki:uuid` | `time.` / `uuid.` | `time.now()`, `time.date(y, m, d)`, `.format(...)`, `.to_iso()`; `uuid.v4()`, `uuid.v7()` |

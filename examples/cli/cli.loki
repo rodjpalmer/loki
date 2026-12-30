@@ -1,8 +1,8 @@
 #!/usr/bin/env loki
 // CLI demo: shebang + Python-style loki:argparse + ANSI/TUI loki:term.
 // Run with:
-//     loki examples/cli/cli_demo.loki -- --help
-//     loki examples/cli/cli_demo.loki -- --title "Server Status" --color --progress 72
+//     loki examples/cli -- --help
+//     loki examples/cli -- --title "Server Status" --color --progress 72
 import "loki:argparse";
 import "loki:sys";
 import "loki:term";

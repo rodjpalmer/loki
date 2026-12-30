@@ -8,6 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
+| **Next** | [Programs as folders](#programs-as-folders): `assets` and `state`, and locked executables | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -36,7 +37,7 @@ For everything in the kit:
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
 - [ ] Weather in saved games: save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are). `examples/daft` keeps only the hour.
 - [ ] Rain and snow that stay out from under roofs: `std:3d/sky` only knows `flakes`, so a game has to say when the player is inside.
-- [ ] `examples/csg/arena.loki` on `std:3d/world`, if it suits it.
+- [ ] `examples/csg/csg.loki` on `std:3d/world`, if it suits it.
 - [ ] `std:stage2d`: `camera2d`, `actions`, `mixer` and `scene` in one, if 2D games want what `std:3d/world` is for 3D.
 - [ ] Lode Runner: stop guards climbing out of a hole into a player standing on their head.
 
@@ -51,6 +52,45 @@ For everything in the kit:
 - [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
 - [ ] Perhaps: extension methods, so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them.
 - [ ] Doc comments (`///`), for hover text and generated API pages.
+
+## Programs as folders
+
+A folder is a program: `loki critter` runs it, and `meta.toml` describes it (done). Next are its data, and what it may reach. The design:
+
+`loki` is for developing and for tools (`-check`, `-test`): it trusts the developer and locks nothing by itself. `loki-c` and `loki-tp` make programs to give away: those are locked, unless `meta.toml` grants more.
+
+| Filesystem | Sees | `loki critter` | an executable |
+|---|---|---|---|
+| assets | images, fonts, sounds, models: only to read | `critter/assets` | a zip inside it |
+| state | settings, databases, saved games: to read and write | `critter/state` | the system's folder for the app, or `state` next to it if there is one |
+| system | the whole computer | there | denied, unless granted |
+
+- Assets and state are the same with and without the lock, so a program that only uses these two behaves the same everywhere. Neither can be left with `..` or a link.
+- Paths as they are now (`fs.local`, `load_texture("a.png")`) belong to the system. When it is denied they give the error `.Denied`; the script still compiles and runs.
+- Loaders take a path, and glTF files open others, so a manager gives paths that all loaders know: `load_texture(app.assets.path("hero.png"))`. The names (`import "loki:app"`, `app.assets`, `app.state`, `app.system`) are a proposal.
+- `state` is made when it is first used, as a copy of `assets/skeleton`. It is never packed.
+
+```toml
+id = "rod.critter"                # names the folder for its state: never change it
+
+[bastion]                         # what an executable may do besides; nothing: assets and state only
+net = ["api.example.com:443"]
+system = false                    # true: the whole computer
+```
+
+In steps:
+
+- [ ] The three filesystems in `loki`, on the providers of `loki:fs`. A wrong case in the name of an asset (`Hero.PNG`) is an error on Windows too, as in a zip.
+- [ ] Loaders read assets from memory: images, fonts, sounds, MIDI, models, maps, shaders.
+- [ ] `loki-c` and `loki-tp` pack `assets`, and put `name`, `version`, `author` and `icon` from `meta.toml` in the executable.
+- [ ] The lock in executables, from `[bastion]`. `loki-c` has the runner's bastion in it already; `loki-tp` has its own versions of some file and system calls, which need the same checks. The code of a program has to load from outside the folders that it sees: now a script has to be in the bastion's root.
+- [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `convert.exe photo.png` needs no grant.
+- [ ] `loki -bastion critter`, to try a program as its executable will be. The `-bastion:` options stay.
+- [ ] The builders and `loki -check` say what a program uses but isn't granted: "critter uses loki:http, but meta.toml grants no network".
+- [ ] SDL3: both builders copy the DLLs that a program needs, later a static SDL3.
+- [ ] Move `std:saves` and the examples to assets and state.
+
+What is still open is how the lock of an executable works in detail. It limits what mistakes, damaged data and mods can do. It proves nothing to the user about the author, who could have built the program without it. For scripts of strangers there are `loki -bastion:...` and `loki:vm` with a policy: there the `meta.toml` comes with the script, so it may only ask.
 
 ## Bastion
 
@@ -67,6 +107,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Tools
 
+- [ ] `loki -format`: one layout for all scripts, next to `-check` and `-test`. It has to keep comments, which the lexer drops now.
 - [ ] [UI library (`loki:ui`)](#ui-library-lokiui): friction fixes, finished widgets (`textbox`, `dropdown`, windows, nav), overlays, and tool/inspector widgets.
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
