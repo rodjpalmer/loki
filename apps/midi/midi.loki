@@ -29,6 +29,7 @@ import "std:font";
 import "std:path";
 import "std:saves";
 import "std:strings";
+import "std:themes_ui";
 import "song";
 
 const float LEFT = 340;             // the channels
@@ -52,6 +53,7 @@ class Settings {
     Repeat repeat;
     bool shows_list;
     string theme;
+    string painter;
 }
 
 // What the listener changed on a channel
@@ -70,11 +72,9 @@ font.Face big = null;
 font.Face sung = null;
 
 saves.Store store = null;
-Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true, .theme = "adwaita_dark"};
-themes.Palette[] PALETTES = themes.all();
-string[] THEME_NAMES = [p.name for p in PALETTES];
-themes.Palette pal = themes.adwaita_dark();
-int theme_idx = 0;
+Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true, .theme = "adwaita_dark", .painter = ""};
+themes_ui.Switcher look = themes_ui.switcher("adwaita_dark", "", t => t with { row_height = 26, spacing = 5, padding = 8 });
+themes.Palette pal = look.palette;
 song.Song playing = null;
 int player = 0;
 Strip[] strips = [];
@@ -102,7 +102,11 @@ bool! init() {
     ctx = ui.create(ui_sdl.renderer_2d(small), ui_themes.modern_painter(), ui_themes.adwaita_dark());
     store = saves.Store{.dir = app.state.path(""), .problem = ""};
     now = store.load("settings", now);
-    apply_theme(find_theme(now.theme));
+    look.select(now.theme, now.painter);
+    look.apply(ctx);
+    pal = look.palette;
+    now.theme = look.theme_id();
+    now.painter = look.painter_id();
     audio.reverb(0.7, 0.4, 0.3);
     audio.master(now.volume);
     gm.init();
@@ -112,24 +116,6 @@ bool! init() {
 }
 
 void shutdown() { if (store != null) store.save("settings", now); }
-
-int find_theme(string id) {
-    int fallback = 0;
-    for (int i, themes.Palette p : PALETTES) {
-        if (p.id == id) return i;
-        if (p.id == "adwaita_dark") fallback = i;
-    }
-    return fallback;
-}
-
-void apply_theme(int idx) {
-    theme_idx = imax(imin(idx, PALETTES.len - 1), 0);
-    pal = PALETTES[theme_idx];
-    now.theme = pal.id;
-    ui.Theme th = ui_themes.by_name(pal.id) catch ui_themes.from_palette(pal);
-    ctx.set_painter(ui_themes.painter_for(pal));
-    ctx.set_theme(th with { row_height = 26, spacing = 5, padding = 8 });
-}
 
 int well_bg() { return themes.contrast(pal.fg, pal.bg) >= 3.0 ? pal.bg : pal.panel; }
 
@@ -482,7 +468,7 @@ void top_bar(float w) {
     int b = s.bar(beat);
     string where_ = format("bar {}   {:.0f} BPM", b + 1, tempo());
     float right_w = max(big.width(clock), small.width(where_)) + 32;
-    float dd_w = 180;
+    float dd_w = 326;
     float dd_x = max(w - right_w - dd_w - 8, 220);
     float title_w = max(dd_x - 28, 60);
     big.right(clock, w - 16, 7, pal.fg);
@@ -490,9 +476,11 @@ void top_bar(float w) {
     big.draw(fit(big, s.title, title_w), 16, s.about == "" ? 14.0 : 7.0, pal.fg);
     small.draw(fit(small, s.about, title_w), 16, 35, pal.muted);
     ctx.begin_area(ui.rect(dd_x, (TOP - 28) / 2, dd_w, 28), 0);
-    ctx.row([dd_w], 26);
-    int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
-    if (nt != theme_idx) apply_theme(nt);
+    if (look.draw_row(ctx, 26)) {
+        pal = look.palette;
+        now.theme = look.theme_id();
+        now.painter = look.painter_id();
+    }
     ctx.end_area();
 }
 

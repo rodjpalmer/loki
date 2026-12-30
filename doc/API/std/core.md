@@ -737,6 +737,31 @@ import "std:forms_ui";
 | `bool draw(ui.Context ctx, forms.Form form)` | the fields and buttons, where the next widget would go. Call it in each frame. `true` when the form is done |
 | `T! edit<T>(T value, string title = "")`, `bool! run(forms.Form form)` | as in `std:forms`, for a program that doesn't draw frames of its own: opens a window if there is none, and waits |
 
+## `std:themes_ui`
+
+Reusable painter and theme dropdown switcher for [`loki:ui`](../media/ui.md) apps, backed by [`loki:themes`](../media/themes.md) and `loki:ui_themes`. Picking a painter selects its paired palette and updates `ctx`; picking a theme keeps the chosen painter and updates `ctx`. No SDL dependency.
+
+```c
+import "std:themes_ui";
+
+themes_ui.Switcher look = themes_ui.switcher("adwaita_dark", "", t => t with { row_height = 26 });
+look.apply(ctx);                     // in init()
+// in frame():
+if (look.draw(ctx)) { ... }          // stacked painter + theme dropdowns
+if (look.draw_row(ctx, 26)) { ... }  // side-by-side in a toolbar
+```
+
+| Signature | Notes |
+|---|---|
+| `Switcher switcher(string want_theme = "adwaita_dark", string want_painter = "", Adjust tweak = null, string prefix = "themes_ui")` | builds a switcher with all 14 built-in painters and all 52 palettes; `tweak` (`ui.Theme(ui.Theme)`) adjusts every applied theme |
+| `void add(Look look)` | appends a custom painter (`Look{.id, .name, .palette, .painter}`) to the painter dropdown |
+| `void select(string want_theme = "", string want_painter = "")` | selects a theme and painter (empty or unknown `want_painter` picks the palette's matching painter) |
+| `void apply(ui.Context ctx)` | calls `ctx.set_painter(...)` and `ctx.set_theme(...)` with `adjust` applied |
+| `bool draw(ui.Context ctx)`, `bool draw_row(ui.Context ctx, float height = 0.0)` | renders stacked or 2-column painter + theme dropdowns and applies changes; returns `true` when either changed |
+| `bool draw_painter(ui.Context ctx)`, `bool draw_theme(ui.Context ctx)` | renders just one of the two dropdowns |
+| `string painter_id()`, `painter_name()`, `theme_id()`, `theme_name()` | current selection ids and labels (e.g. for saving to settings); `palette` and `base_theme` hold the active `themes.Palette` and unadjusted `ui.Theme` |
+| `Look[] default_looks()`, `string painter_id_for(themes.Palette p)` | the built-in painter table and palette-to-painter lookup |
+
 ## `std:tui`
 
 Themed widgets for the terminal, in 24-bit colour, on top of [`loki:term`](../sys/term.md).

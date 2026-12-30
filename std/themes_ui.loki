@@ -1,0 +1,176 @@
+// std:themes_ui - reusable painter and theme dropdown switcher for loki:ui apps.
+//
+//     import "std:themes_ui";
+//
+//     themes_ui.Switcher look = themes_ui.switcher("adwaita_dark");
+//     ...
+//     look.apply(ctx);                  // in init()
+//     ...
+//     if (look.draw(ctx)) { ... }       // stacked painter + theme dropdowns
+//     if (look.draw_row(ctx, 26)) {}    // side-by-side in a toolbar
+//
+// Picking a painter selects its paired palette and updates `ctx`; picking a
+// theme keeps the chosen painter and updates `ctx`. No SDL dependency.
+
+import "loki:themes";
+import "loki:ui";
+import "loki:ui_themes";
+
+signature ui.Painter MakePainter();
+signature ui.Theme Adjust(ui.Theme t);
+
+struct Look {
+    string id;
+    string name;
+    string palette;
+    MakePainter painter;
+}
+
+Look[] default_looks() {
+    return [
+        Look{ .id = "modern",       .name = "Modern (GTK4)",       .palette = "adwaita_dark", .painter = ui_themes.modern_painter },
+        Look{ .id = "classic",      .name = "Classic (90s)",       .palette = "retro",        .painter = ui_themes.classic_painter },
+        Look{ .id = "minimal",      .name = "Minimal (HUD)",       .palette = "hud",          .painter = ui_themes.minimal_painter },
+        Look{ .id = "mac_classic",  .name = "Mac Classic (1984)",  .palette = "mac_classic",  .painter = ui_themes.mac_classic_painter },
+        Look{ .id = "win31",        .name = "Windows 3.1 (1992)",  .palette = "win31",        .painter = ui_themes.win31_painter },
+        Look{ .id = "win95",        .name = "Windows 95 (1995)",   .palette = "win95",        .painter = ui_themes.win95_painter },
+        Look{ .id = "winxp",        .name = "Windows XP (2001)",   .palette = "winxp",        .painter = ui_themes.winxp_painter },
+        Look{ .id = "aqua",         .name = "Mac OS X Aqua (2001)",.palette = "aqua",         .painter = ui_themes.aqua_painter },
+        Look{ .id = "platinum",     .name = "Mac OS 9 Platinum (1997)", .palette = "platinum", .painter = ui_themes.platinum_painter },
+        Look{ .id = "motif",        .name = "X11 Motif / CDE",     .palette = "motif",        .painter = ui_themes.motif_painter },
+        Look{ .id = "apple2",       .name = "Apple II CRT",        .palette = "apple2_green", .painter = ui_themes.apple2_painter },
+        Look{ .id = "amiga",        .name = "Amiga Workbench 1.3", .palette = "amiga",        .painter = ui_themes.amiga_painter },
+        Look{ .id = "gem",          .name = "Atari ST GEM (1985)", .palette = "gem",          .painter = ui_themes.gem_painter },
+        Look{ .id = "turbo_vision", .name = "DOS Turbo Vision",    .palette = "turbo_vision", .painter = ui_themes.turbo_vision_painter },
+    ];
+}
+
+// The look id that matches ui_themes.painter_for(p).
+string painter_id_for(themes.Palette p) {
+    switch (p.id) {
+        case "win31", "win95", "winxp", "mac_classic", "platinum", "aqua", "amiga", "gem", "turbo_vision":
+            return p.id;
+        case "motif", "cde":
+            return "motif";
+        case "apple2_green", "amber":
+            return "apple2";
+        case "hud":
+            return "minimal";
+        default:
+            return p.kind == themes.Kind.Classic ? "classic" : "modern";
+    }
+}
+
+class Switcher {
+    Look[] looks;
+    string[] look_names;
+    themes.Palette[] palettes;
+    string[] palette_names;
+    int painter_idx;
+    int theme_idx;
+    themes.Palette palette;
+    ui.Theme base_theme;
+    Adjust adjust;
+    string id;
+
+    int find_look(string key) {
+        string wanted = lower(key);
+        for (int i, Look lk : looks) {
+            if (lk.id == wanted || lower(lk.name) == wanted) return i;
+        }
+        return -1;
+    }
+
+    int find_palette(string key) {
+        string wanted = lower(key);
+        for (int i, themes.Palette pl : palettes) {
+            if (pl.id == wanted || lower(pl.name) == wanted) return i;
+        }
+        return -1;
+    }
+
+    void sync_theme() {
+        palette = palettes[theme_idx];
+        base_theme = ui_themes.by_name(palette.id) catch ui_themes.from_palette(palette);
+    }
+
+    string painter_id()   { return looks[painter_idx].id; }
+    string painter_name() { return looks[painter_idx].name; }
+    string theme_id()     { return palette.id; }
+    string theme_name()   { return palette.name; }
+
+    void add(Look look) {
+        looks.push(look);
+        look_names.push(look.name);
+    }
+
+    void select(string want_theme = "", string want_painter = "") {
+        int ti = find_palette(want_theme);
+        if (ti < 0) ti = find_palette("adwaita_dark");
+        theme_idx = ti >= 0 ? ti : 0;
+        sync_theme();
+
+        int pi = want_painter != "" ? find_look(want_painter) : -1;
+        if (pi < 0) pi = find_look(painter_id_for(palette));
+        painter_idx = pi >= 0 ? pi : 0;
+    }
+
+    void apply(ui.Context ctx) {
+        ctx.set_painter(looks[painter_idx].painter());
+        ui.Theme th = adjust != null ? adjust(base_theme) : base_theme;
+        ctx.set_theme(th);
+    }
+
+    bool draw_painter(ui.Context ctx) {
+        ctx.push_id(id);
+        defer ctx.pop_id();
+        int np = ctx.dropdown("painter", look_names, painter_idx);
+        if (np == painter_idx) return false;
+        painter_idx = np;
+        int tp = find_palette(looks[np].palette);
+        if (tp >= 0) theme_idx = tp;
+        sync_theme();
+        apply(ctx);
+        return true;
+    }
+
+    bool draw_theme(ui.Context ctx) {
+        ctx.push_id(id);
+        defer ctx.pop_id();
+        int nt = ctx.dropdown("theme", palette_names, theme_idx);
+        if (nt == theme_idx) return false;
+        theme_idx = nt;
+        sync_theme();
+        apply(ctx);
+        return true;
+    }
+
+    bool draw(ui.Context ctx) {
+        bool p = draw_painter(ctx);
+        bool t = draw_theme(ctx);
+        return p || t;
+    }
+
+    bool draw_row(ui.Context ctx, float height = 0.0) {
+        ctx.columns(2, height);
+        bool p = draw_painter(ctx);
+        bool t = draw_theme(ctx);
+        ctx.reset_row();
+        return p || t;
+    }
+}
+
+Switcher switcher(string want_theme = "adwaita_dark", string want_painter = "", Adjust tweak = null, string prefix = "themes_ui") {
+    Look[] ls = default_looks();
+    themes.Palette[] ps = themes.all();
+    Switcher s = Switcher{
+        .looks         = ls,
+        .look_names    = [lk.name for lk in ls],
+        .palettes      = ps,
+        .palette_names = [pl.name for pl in ps],
+        .adjust        = tweak,
+        .id            = prefix,
+    };
+    s.select(want_theme, want_painter);
+    return s;
+}

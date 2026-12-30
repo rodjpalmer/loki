@@ -1,0 +1,147 @@
+import "loki:ui";
+import "loki:ui_themes";
+import "std:themes_ui";
+
+// Draws nothing, and remembers where each text went
+class Nowhere {
+    map[string]ui.Rect texts;
+    void begin_frame(float w, float h) { texts = {}; }
+    void end_frame() {}
+    void push_clip(ui.Rect r) {}
+    void pop_clip() {}
+    void fill_rect(ui.Rect r, ui.Color c) {}
+    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
+    void fill_gradient_rect(ui.Rect r, ui.Color a, ui.Color b, bool h) {}
+    void fill_circle(float x, float y, float rad, ui.Color c) {}
+    void stroke_circle(float x, float y, float rad, ui.Color c, float th) {}
+    void fill_triangle(float a, float b, float c, float d, float e, float f, ui.Color k) {}
+    void draw_line(float a, float b, float c, float d, ui.Color k) {}
+    void draw_text(string s, float x, float y, ui.Color c) { texts[s] = ui.rect(x, y, measure_text(s), 14.0); }
+    float measure_text(string s) { return float(rune_count(s)) * 7.0; }
+    float line_height() { return 14.0; }
+    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+}
+
+class Host {
+    Nowhere seen;
+    ui.Context ctx;
+    themes_ui.Switcher sw;
+    bool side_by_side;
+
+    bool frame() {
+        ctx.begin(600, 600, 0.016);
+        ctx.begin_area(ui.rect(0, 0, 600, 600), 8.0);
+        bool changed = side_by_side ? sw.draw_row(ctx, 26.0) : sw.draw(ctx);
+        ctx.end_area();
+        ctx.end();
+        return changed;
+    }
+
+    bool pick(string current, string wanted) {
+        assert(seen.texts.has(current), "missing dropdown text: " + current);
+        ui.Rect r = seen.texts[current];
+        ctx.feed_mouse_move(r.x + 2.0, r.y + 5.0);
+        frame();
+        ctx.feed_mouse_button(1, true);
+        frame();
+        ctx.feed_mouse_button(1, false);
+        frame();
+        // Hover inside the popup before scrolling to reveal items below the fold
+        ctx.feed_mouse_move(r.x + 10.0, r.y + 40.0);
+        frame();
+        // Scroll until the item is well inside the visible popup (not clipped at the bottom edge)
+        for (int tries = 0; tries < 20; tries++) {
+            if (seen.texts.has(wanted) && seen.texts[wanted].y + 10.0 < r.y + 240.0) break;
+            ctx.feed_wheel(0.0, -1.0);
+            frame();
+        }
+        assert(seen.texts.has(wanted), "missing option text: " + wanted);
+        ui.Rect ir = seen.texts[wanted];
+        ctx.feed_mouse_move(ir.x + 2.0, ir.y + 5.0);
+        frame();
+        ctx.feed_mouse_button(1, true);
+        bool c1 = frame();
+        ctx.feed_mouse_button(1, false);
+        bool c2 = frame();
+        return c1 || c2;
+    }
+}
+
+Host make_host(themes_ui.Switcher sw, bool side_by_side = false) {
+    Nowhere n = Nowhere{ .texts = {} };
+    ui.Context ctx = ui.create(n);
+    sw.apply(ctx);
+    Host h = Host{ .seen = n, .ctx = ctx, .sw = sw, .side_by_side = side_by_side };
+    h.frame();
+    return h;
+}
+
+test "defaults, select, and pairing" {
+    themes_ui.Switcher sw = themes_ui.switcher();
+    assert(sw.theme_id() == "adwaita_dark");
+    assert(sw.painter_id() == "modern");
+    Nowhere n = Nowhere{ .texts = {} };
+    ui.Context ctx = ui.create(n);
+    sw.apply(ctx);
+    assert(ctx.painter.name() == ui_themes.modern_painter().name());
+    assert(ctx.theme == ui_themes.adwaita_dark());
+
+    sw.select("win95");
+    assert(sw.theme_id() == "win95");
+    assert(sw.painter_id() == "win95");
+    sw.apply(ctx);
+    assert(ctx.painter.name() == ui_themes.win95_painter().name());
+    assert(ctx.theme == ui_themes.win95());
+
+    sw.select("dracula", "win95");
+    assert(sw.theme_id() == "dracula");
+    assert(sw.painter_id() == "win95");
+}
+
+test "dropdowns switch painter and theme" {
+    themes_ui.Switcher sw = themes_ui.switcher();
+    Host h = make_host(sw);
+    string win95_painter_name = ui_themes.win95_painter().name();
+
+    assert(h.pick("Modern (GTK4)", "Windows 95 (1995)"));
+    assert(sw.painter_id() == "win95");
+    assert(sw.theme_id() == "win95");
+    assert(h.ctx.painter.name() == win95_painter_name);
+    assert(h.ctx.theme == ui_themes.win95());
+
+    assert(h.pick("Windows 95", "Nord"));
+    assert(sw.painter_id() == "win95");
+    assert(sw.theme_id() == "nord");
+    assert(h.ctx.painter.name() == win95_painter_name);
+    assert(h.ctx.theme == ui_themes.nord());
+}
+
+test "draw_row places dropdowns side by side" {
+    themes_ui.Switcher sw = themes_ui.switcher("adwaita_dark", "modern");
+    Host h = make_host(sw, true);
+    assert(h.seen.texts.has("Modern (GTK4)"));
+    assert(h.seen.texts.has("Adwaita Dark"));
+    ui.Rect pr = h.seen.texts["Modern (GTK4)"];
+    ui.Rect tr = h.seen.texts["Adwaita Dark"];
+    assert(pr.y == tr.y, "expected equal y");
+    assert(tr.x > pr.x, "expected theme dropdown to the right of painter dropdown");
+}
+
+test "add custom look and adjust callback" {
+    themes_ui.Switcher sw = themes_ui.switcher("adwaita_dark", "modern", t => t with { row_height = 26.0, spacing = 5.0, padding = 8.0 });
+    sw.add(themes_ui.Look{
+        .id = "custom_test",
+        .name = "Custom Test",
+        .palette = "nord",
+        .painter = () => ui.custom_painter(ui_themes.minimal_painter(), "Custom Test"),
+    });
+    Host h = make_host(sw);
+    assert(h.ctx.theme.row_height == 26.0 && h.ctx.theme.spacing == 5.0 && h.ctx.theme.padding == 8.0);
+    assert(h.pick("Modern (GTK4)", "Custom Test"));
+    assert(sw.painter_id() == "custom_test");
+    assert(sw.theme_id() == "nord");
+    assert(h.ctx.painter.name() == "Custom Test");
+    assert(h.ctx.theme.row_height == 26.0 && h.ctx.theme.accent == ui_themes.nord().accent);
+}

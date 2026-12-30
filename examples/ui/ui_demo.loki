@@ -9,11 +9,11 @@
 //   * Live switching of pluggable Draw Plugins (Modern / Classic / Minimal / Custom)
 //   * Live Theme presets + value-struct `with` accent overrides + JSON export
 
-import "loki:themes";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
 import "std:font";
+import "std:themes_ui";
 
 // ---------------------------------------------------------------------------
 // Custom user-defined Draw Plugin (uses composable ui.custom_painter — only 3 hooks!)
@@ -54,8 +54,7 @@ ui_sdl.Renderer2D ren;
 ui_sdl.HostSync host = ui_sdl.HostSync{};
 Event ev = {};
 
-int painter_idx = 0;
-int theme_idx = 0;  // in PALETTES
+themes_ui.Switcher look;
 int active_tab = 0;
 int quality_idx = 1;
 int radio_choice = 0;
@@ -69,63 +68,10 @@ string user_name = "Loki";
 string status_msg = "Try dragging windows, switching painters, or editing themes.";
 ui.Color custom_accent = ui.hex(0x3584E4);
 
-// A draw plugin, and the palette that goes with it
-struct Look { string name; string palette; ui.Painter() painter; }
-
-Look[] LOOKS = [
-    {"Modern (GTK4)", "adwaita_dark", ui_themes.modern_painter},
-    {"Classic (90s)", "retro", ui_themes.classic_painter},
-    {"Minimal (HUD)", "hud", ui_themes.minimal_painter},
-    {"Mac Classic (1984)", "mac_classic", ui_themes.mac_classic_painter},
-    {"Windows 3.1 (1992)", "win31", ui_themes.win31_painter},
-    {"X11 Motif / CDE", "motif", ui_themes.motif_painter},
-    {"Apple II CRT", "apple2_green", ui_themes.apple2_painter},
-    {"Amiga Workbench 1.3", "amiga", ui_themes.amiga_painter},
-    {"DOS Turbo Vision", "turbo_vision", ui_themes.turbo_vision_painter},
-    {"Neon (Custom)", "adwaita_dark", make_neon_painter},
-    {"Windows 95 (1995)", "win95", ui_themes.win95_painter},
-    {"Windows XP (2001)", "winxp", ui_themes.winxp_painter},
-    {"Mac OS X Aqua (2001)", "aqua", ui_themes.aqua_painter},
-    {"Atari ST GEM (1985)", "gem", ui_themes.gem_painter},
-    {"Mac OS 9 Platinum (1997)", "platinum", ui_themes.platinum_painter},
-];
-string[] LOOK_NAMES = [l.name for l in LOOKS];
-// Every palette there is, of windows and of terminals
-themes.Palette[] PALETTES = themes.all();
-string[] THEME_NAMES = [p.name for p in PALETTES];
 string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
 string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
 
 string[] log_lines = [];
-
-ui.Theme theme_by_index(int idx) {
-    return ui_themes.by_name(PALETTES[idx].id) catch ui.default_theme();
-}
-
-int theme_index(string id) {
-    for (int i, themes.Palette p : PALETTES) if (p.id == id) return i;
-    return 0;
-}
-
-// The palette's own accent and corners, until they are changed by hand
-void choose_theme(int idx) {
-    theme_idx = idx;
-    ui.Theme base = theme_by_index(idx);
-    custom_accent = base.accent;
-    radius_override = base.radius;
-    apply_style();
-}
-
-void apply_style() {
-    ctx.set_painter(LOOKS[painter_idx].painter());
-    ctx.set_theme(theme_by_index(theme_idx) with {
-        accent = custom_accent,
-        accent_hover = ui.brighten(custom_accent, 22),
-        accent_active = ui.brighten(custom_accent, -24),
-        border_focus = ui.brighten(custom_accent, 28),
-        radius = radius_override,
-    });
-}
 
 bool! init() {
     try window_open("Loki UI — Pluggable Widgets & Themes", 1100, 700);
@@ -133,8 +79,18 @@ bool! init() {
     ren = ui_sdl.renderer_2d(f);
     ctx = ui.create(ren, ui_themes.modern_painter(), ui_themes.adwaita_dark());
     log_lines.push("Initialized loki:ui with ModernPainter");
-    theme_idx = theme_index("adwaita_dark");
-    apply_style();
+    look = themes_ui.switcher("adwaita_dark", "modern");
+    look.add(themes_ui.Look{ .id = "neon", .name = "Neon (Custom)", .palette = "adwaita_dark", .painter = make_neon_painter });
+    look.adjust = t => t with {
+        accent = custom_accent,
+        accent_hover = ui.brighten(custom_accent, 22),
+        accent_active = ui.brighten(custom_accent, -24),
+        border_focus = ui.brighten(custom_accent, 28),
+        radius = radius_override,
+    };
+    custom_accent = look.base_theme.accent;
+    radius_override = look.base_theme.radius;
+    look.apply(ctx);
     return true;
 }
 
@@ -155,30 +111,25 @@ bool frame(float dt) {
     // Window 1: Style & Plugin Switcher
     if (ctx.begin_window("style_win", "Style & Draw Plugin", ui.rect(24, 24, 340, 470))) {
         ctx.muted_label("Swap draw plugin or theme live:");
-        int np = ctx.dropdown("painter", LOOK_NAMES, painter_idx);
-        if (np != painter_idx) {
-            painter_idx = np;
-            choose_theme(theme_index(LOOKS[np].palette));
-            log_lines.push("Switched painter -> " + LOOKS[np].name);
-        }
-        int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
-        if (nt != theme_idx) {
-            choose_theme(nt);
-            log_lines.push("Switched theme -> " + THEME_NAMES[nt]);
+        if (look.draw(ctx)) {
+            custom_accent = look.base_theme.accent;
+            radius_override = look.base_theme.radius;
+            look.apply(ctx);
+            log_lines.push("Switched -> " + look.painter_name() + " / " + look.theme_name());
         }
 
         ctx.separator();
         float nr = ctx.slider("Corner Radius", radius_override, 0.0, 14.0, "{:.1f} px");
         if (nr != radius_override) {
             radius_override = nr;
-            apply_style();
+            look.apply(ctx);
         }
 
         if (ctx.header("Accent Color Picker", true)) {
             ui.Color nc = ctx.color_picker("accent", custom_accent);
             if (nc != custom_accent) {
                 custom_accent = nc;
-                apply_style();
+                look.apply(ctx);
             }
         }
 
