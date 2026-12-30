@@ -1,73 +1,66 @@
-# API — `std:region`, and the `.region` file
+# API — `std:region`, and the `.chunk` file
 
-A piece of the real world in one file: heights, water, roads, buildings, names. A game puts it into its `assets` and needs no network. [`apps/geofetch`](../../../apps/geofetch/geofetch.loki) makes them. Source of truth: [`std/region.loki`](../../../std/region.loki), and for the format the second half of this page.
+> Draft, for discussion. There is no code yet.
 
-How to use it: [HOWTO — maps of the world](../../HOWTO/world-maps.md#a-piece-of-the-world-for-a-game).
+Pieces of the real world for games: heights, land cover, water, roads, buildings, names. A **chunk** is a tenth of a degree of latitude and longitude, 11 km from south to north and 11 km or less from west to east. A **region** is a folder with chunks that belong to a game. It goes into `assets`, and needs no network. `apps/geofetch` makes them.
 
-## `std:region`
-
-Needs no window and no network.
-
-```c
-import "loki:app";
-import "std:region";
-
-region.Region r = try region.read(try app.assets.read("zugspitze.region"));
-region.Grid ground = try r.grid("heights");
-print(ground.at(1200, -300));                       // metres above the sea
-region.Things roads = try r.things("roads");
-for (int i : 0..roads.count) print(roads.kind(i), roads.text(i, "name"), roads.points(i, 0));
+```
+zugspitze/
+  region.toml           name, start, credits
+  474_109.chunk
+  474_110.chunk
 ```
 
-Places in it are metres from the middle: x to the east, z to the south, as in [`sdl:g3d`](../sdl/g3d.md).
+## Chunks
 
-| Signature | Notes |
-|---|---|
-| `Region! read(binary file)` | `.Invalid` for a damaged file. Layers are unpacked when you ask for them |
-| `Region create(string name, Place middle, float width, float height)` | an empty one, in metres |
+The world is a fixed grid, the same for every region, so that chunks of any origin fit to each other and none is fetched twice.
 
-| `Region` | Notes |
-|---|---|
-| `string name`, `made`, `by`, `Place middle`, `float width`, `height` | |
-| `Layer[] layers`, `bool has(string id)`, `string[] credits()` | the credits have to be shown somewhere in the game |
-| `Grid! grid(string id)`, `Things! things(string id)` | one layer. `.NotFound` if it isn't in the file |
-| `void! put_grid(string id, Grid g, Origin o, float exact = 0.1)`, `void! put_things(string id, Things t, Origin o)` | adds a layer, or replaces it. `exact`: numbers are rounded to steps of this, or coarser if they would not fit |
-| `binary write()` | the file |
-| `Place place(float x, float z)`, `Spot spot(Place p)` | between metres and degrees |
-| `Origin{string credit, licence, source, taken}` | whose data it is, where from, and the day |
+- The key of a chunk is `row = floor(lat * 10)`, `col = floor(lon * 10)`: its south-west corner. `474_109` begins at 47.4° N, 10.9° E, and `-339_1512` at 33.9° S, 151.2° E. Rows go from -900 to 899, columns from -1800 to 1799. East of column 1799 comes -1800.
+- Positions in a chunk are whole numbers from its south-west corner: `x` to the east and `y` to the north, from 0 to 1 000 000. One is a ten-millionth of a degree, about a centimetre, as in OpenStreetMap itself: `lat = (row * 1000000 + y) / 10000000`.
+- What lies in several chunks:
+  - **Grids** share the points on the edge, or have cells that end there.
+  - **Lines and areas** are cut at the edge. An edge of an area with both ends at 0, or both at 1 000 000, is such a cut and no real shore. The parts in all chunks have the same `id`.
+  - **Buildings and points** aren't cut. They are in the chunk of their south-west corner, and may stick out of it.
 
-| `Grid` | Notes |
-|---|---|
-| `f32[] values`, `int across`, `down`, `float step`, `low`, `high` | rows from north to south; `step` metres between two |
-| `string[] classes` | for land cover: what the numbers 0, 1... mean |
-| `float at(float x, float z)`, `int nearest(float x, float z)` | between the four around it; the class there |
-| `Grid coarser(int times)` | the mean of so many by so many: for what is far away |
+### In a Game
 
-| `Things` | Notes |
-|---|---|
-| `string shape` | `"points"`, `"lines"`, `"areas"` or `"none"`, a table |
-| `int count`, `string kind(int i)`, `string[] kinds` | |
-| `int parts(int i)`, `float[] points(int i, int part)` | x, z, x, z... An area's first part is its edge, the others are holes. The last point isn't the first again |
-| `float number(int i, string field)`, `string text(int i, string field)` | NaN and `""` if unknown |
-| `Things things_of(string shape, string[] kinds, string[] numbers, string[] texts)` | makes an empty one, to fill with |
-| `void! add(string kind, float[][] parts, map[string]float numbers = {}, map[string]string texts = {})` | |
+Degrees become metres with one `lat0` and `lon0` for the whole world, so that all chunks fit without gaps. With R = 6371008.8 m:
+
+```
+x =  (lon - lon0) * pi / 180 * R * cos(lat0)        to the east
+z = -(lat - lat0) * pi / 180 * R                    to the south, as in sdl:g3d
+```
+
+Away from `lat0`, distances from west to east are off: at 47° by 1.7 % after 100 km.
 
 ## The Layers
 
-A program may add others. These names always mean the same:
+A chunk has any of these. Programs may add others. These names always mean the same:
 
 | Layer | Shape | Kinds | Fields |
 |---|---|---|---|
-| `heights` | grid | | metres above the sea |
-| `cover` | grid | `none`, `water`, `forest`, `scrub`, `grass`, `crops`, `bare`, `snow`, `urban`, `wetland` | |
-| `water` | areas | `lake`, `river` | `name` |
+| `heights` | grid of points, 361 x 361 (every 1/3600°, 31 m) | | metres above the sea |
+| `cover` | grid of cells, 1200 x 1200 (every 1/12000°, 9 m) | see below | |
+| `water` | areas | `sea`, `lake`, `river` | `level`, `name` |
 | `streams` | lines | `river`, `canal`, `stream` | `width`, `name` |
-| `woods` | areas | `wood`, `orchard`, `scrub` | |
 | `roads` | lines | `motorway`, `main`, `street`, `track`, `path`, `rail`, `lift` | `width`, `level`, `name` |
 | `buildings` | areas | `building`, `church`, `tower`, `hall` | `height`, `name` |
+| `plants` | points, or lines | `tree`, `row`, `hedge` | `height` |
 | `places` | points | `city`, `town`, `village`, `hamlet`, `peak`, `pass`, `hut` | `height`, `people`, `name` |
 
-`level` is 1 or more on a bridge and less than 0 in a tunnel. The sea is no area: it is where `heights` are 0 or less.
+The `level` of water is how high its surface lies, in metres above the sea, the same in all chunks that a lake is in. The `level` of a road is 1 or more on a bridge and less than 0 in a tunnel.
+
+### `cover`
+
+What the ground is, everywhere, one answer for each place. There is no layer for woods: a wood is cover.
+
+| Group | Kinds |
+|---|---|
+| woods | `forest` (not known which), `needle forest`, `leaf forest`, `mixed forest`, `mangrove` |
+| low plants | `scrub`, `grass`, `moss`, `wetland` |
+| fields | `crops`, `orchard`, `vineyard` |
+| bare | `bare` (not known which), `rock`, `scree`, `sand` |
+| others | `unknown`, `water`, `ice`, `urban`, `park` |
 
 ## The File
 
@@ -81,57 +74,46 @@ Version 1. All numbers are little-endian. The parts follow each other without ga
 | `H` | the header: a JSON object in UTF-8 |
 | the rest | the layers; their places count from here |
 
-A reader ignores what it doesn't know: other keys, other layers, other `kind`s of layers. The version only goes up when an old reader would read something wrong.
+A reader ignores what it doesn't know: other keys, other layers, other `shape`s. The version only goes up when an old reader would read something wrong.
 
 ### The Header
 
 ```json
 {
-  "name": "Zugspitze", "made": "2026-12-30", "by": "geofetch 1.0",
-  "middle": {"lat": 47.4211, "lon": 10.9853}, "width": 40000, "height": 40000,
+  "row": 474, "col": 109, "made": "2026-12-30", "by": "geofetch 1.0",
   "layers": [
-    {"id": "heights", "kind": "grid", "from": 0, "size": 2411023, "full": 4004001, "crc": 305419896,
-     "origin": {"credit": "...", "licence": "...", "source": "https://...", "taken": "2026-12-30"},
-     "grid": {"across": 1415, "down": 1415, "step": 28.3, "bytes": 2, "scale": 0.1, "base": 640.2, "low": 640.2, "high": 2936.4, "classes": []}},
-    {"id": "roads", "kind": "things", "from": 2411023, "size": 40233, "full": 96210, "crc": 19088743,
-     "origin": {"credit": "...", "licence": "...", "source": "https://...", "taken": "2026-12-30"},
-     "things": {"shape": "lines", "count": 512, "parts": 530, "points": 9120, "unit": 0.1, "kinds": ["street", "path"],
-                "numbers": ["width", "level"], "texts": ["name"]}}
+    {"id": "heights", "shape": "grid", "from": 0, "size": 171023, "full": 260642, "crc": 305419896,
+     "origin": [{"credit": "...", "licence": "...", "source": "https://...", "taken": "2026-12-30"}],
+     "grid": {"across": 361, "down": 361, "cells": false, "bytes": 2, "scale": 0.1, "base": 640.2, "low": 640.2, "high": 2936.4}},
+    {"id": "cover", "shape": "grid", "...": "...",
+     "grid": {"across": 1200, "down": 1200, "cells": true, "bytes": 1, "kinds": ["unknown", "grass", "needle forest"]}},
+    {"id": "roads", "shape": "lines", "...": "...",
+     "things": {"count": 512, "parts": 530, "points": 9120, "kinds": ["street", "path"], "numbers": ["width", "level"], "texts": ["name"]}}
   ]
 }
 ```
 
-- `width` and `height` are metres from edge to edge, `middle` is at x = 0, z = 0.
 - `from` and `size` are the bytes of the layer in the file, packed with zlib. `full` is its size unpacked, and `crc` the CRC-32 of the unpacked bytes.
-
-### From Metres to Degrees
-
-With R = 6371008.8 m, the middle at `lat0` and `lon0`, and angles in degrees:
-
-```
-lat = lat0 - z / R * 180 / pi
-lon = lon0 + x / (R * cos(lat0)) * 180 / pi
-```
-
-Rows and columns of a grid are therefore lines of latitude and longitude. North of the middle, distances from west to east come out a little too long, and south of it too short: 0.7 % at the edge of 80 km at 47°. A region is meant to be 1 to 100 km wide, and not at the poles.
+- `origin` names everybody whose data is in the layer. The credits have to be shown somewhere in the game.
 
 ### A Grid
 
-Unpacked it is `across * down` whole numbers of `bytes` bytes (1 or 2, unsigned), in rows from north to south, each from west to east. The first is at x = -(across - 1) / 2 * step, z = -(down - 1) / 2 * step.
+Unpacked it is `across * down` unsigned whole numbers of `bytes` bytes (1 or 2), in rows from south to north, each from west to east. Without `cells` the first and last of a row lie on the edges of the chunk, and the next chunk has them too. With `cells` each number stands for a square.
 
-Each number is stored as the difference to the one before it in its row, modulo 256 or 65536; the first of a row is stored as the difference to the first of the row above, and the very first as it is. The value is `number * scale + base`. If `classes` isn't empty, the number is a place in that list.
+Each number is stored as the difference to the one before it in its row, modulo 256 or 65536; the first of a row as the difference to the first of the row before, and the very first as it is. The value is `number * scale + base`, or with `kinds` a place in that list.
 
-### Things
+### Points, Lines, Areas
 
 Unpacked, these follow each other, with n = `count`, p = `parts` and q = `points`:
 
 | What | Bytes | |
 |---|---|---|
+| i64 × n | the `id` of each thing | 0: none |
 | i32 × (n + 1) | first part of each thing | begins with 0, never goes down, ends with p |
 | i32 × (p + 1) | first point of each part | begins with 0, never goes down, ends with q |
-| i32 × 2q | x and z of each point, in `unit` metres | the first point of a part as it is, each other as the difference to the one before |
+| i32 × 2q | x and y of each point | the first point of a part as it is, each other as the difference to the one before |
 | f32 × n for each of `numbers` | | NaN: unknown |
 | i32 × (n + 1), then UTF-8, for each of `texts` | where each text begins in the bytes after it | begins with 0, never goes down, ends with the length |
 | u16 × n | the kind of each thing, a place in `kinds` | |
 
-Points have one part with one point, `none` has no parts. Areas are cut off at the edge of the region, and so are lines.
+An area's first part is its edge and the others are holes; the last point isn't the first again. A point has one part with one point.
