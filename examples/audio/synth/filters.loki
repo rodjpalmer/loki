@@ -1,0 +1,265 @@
+// filters.loki - Interactive 8-Filter-Mode Acid A/B Showcase
+//
+//   loki examples/audio/synth/filters.loki
+//
+//   1 .. 8         switch filter mode live (LowPass24..LadderHot)
+//   Up / Down      cutoff frequency
+//   Left / Right   resonance
+//   Q / W          filter_drive (pre-filter input saturation)
+//   E / R          filter_env depth
+//   A / S          filter_decay time
+//   T              toggle Saw / Square oscillator
+//   D              toggle kick & hi-hat groove
+//   V              cycle visualizer (std:audio/vis)
+//   Space          play / pause
+//   Esc            quit
+
+import "loki:audio";
+import "loki:themes";
+import "std:audio/vis";
+
+const audio.FilterMode[] MODES = [
+    .LowPass24, .LowPass12, .BandPass, .HighPass,
+    .Notch, .Acid, .MS20, .LadderHot,
+];
+const string[] MODE_NAMES = [
+    "1: LP24 Moog", "2: LP12 SVF", "3: BandPass", "4: HighPass",
+    "5: Notch", "6: Acid 303", "7: MS-20", "8: LadderHot",
+];
+const string[] MODE_DESC = [
+    "4-pole warm nonlinear ladder (24 dB/oct)",
+    "2-pole Cytomic TPT state-variable lowpass",
+    "2-pole state-variable bandpass",
+    "2-pole state-variable highpass",
+    "2-pole state-variable notch",
+    "TB-303 coupled diode ladder + bass-preserving feedback HPF",
+    "Korg MS-20 Sallen-Key LP + diode-clipped feedback growl",
+    "Self-oscillating 4-pole ladder pushed past k = 4.0",
+];
+
+// 16-step TB-303 acid bassline (-1 = rest)
+const int[]  NOTES  = [36, 36, 48, 36, 39, 36, 43, 46, 36, 36, 48, 36, 41, 39, 43, 42];
+const bool[] ACCENT = [true, false, true, false, false, true, false, true, true, false, false, true, false, true, false, true];
+const bool[] SLIDE  = [false, false, true, false, false, false, true, false, false, false, true, false, true, false, false, true];
+
+themes.Palette pal = themes.nord();
+vis.Rack views = null;
+Font letters = builtin_font();
+Event ev = {};
+
+bool playing = true;
+bool drums_on = true;
+bool use_square = false;
+int mode_idx = 5;           // start on Acid 303
+float cutoff = 380.0;
+float resonance = 0.78;
+float filter_drive = 0.45;
+float filter_env = 3400.0;
+float filter_decay = 0.22;
+
+int step_idx = 0;
+int tick_accum = 0;
+int ticks_per_step = 8;     // ~112.5 BPM 16ths at 60 Hz
+int hold_ticks = 0;
+
+void paint(int color, float alpha = 1.0) {
+    set_color((color >> 16) & 255, (color >> 8) & 255, color & 255, int(clamp(alpha, 0.0, 1.0) * 255.0));
+}
+
+void apply_synth() {
+    audio.Wave w = use_square ? .Square : .Saw;
+    audio.Instrument inst = audio.instrument(w) with {
+        mono           = true,
+        exponential    = true,
+        attack         = 0.002,
+        decay          = 0.18,
+        sustain        = 0.55,
+        release        = 0.08,
+        filter_mode    = MODES[mode_idx],
+        cutoff         = cutoff,
+        resonance      = resonance,
+        filter_drive   = filter_drive,
+        filter_env     = filter_env,
+        filter_attack  = 0.002,
+        filter_decay   = filter_decay,
+        filter_sustain = 0.0,
+        filter_release = 0.10,
+        key_track      = 0.35,
+        velocity_filter = 1.4,
+        volume         = 0.85,
+        reverb         = 0.14,
+    };
+    audio.set_instrument(0, inst);
+}
+
+bool! init() {
+    try window_open("loki:audio — 8 Resonant Filter Modes A/B", 1040, 680);
+    set_tick_rate(60);
+    audio.set_music_bpm(112.5, 4);
+    audio.reverb(0.55, 0.45, 0.20);
+    audio.master(0.85, 0.05);
+
+    apply_synth();
+    audio.set_instrument(1, audio.modal_kick() with { reverb = 0.0, volume = 0.92 });
+    audio.set_instrument(2, audio.cymbal_hihat_closed() with { reverb = 0.04, volume = 0.45 });
+
+    views = vis.rack(-1, "filters_vis");
+    views.select("Spectrum");
+    return true;
+}
+
+void trigger_step(int s) {
+    int n = NOTES[s];
+    if (n >= 0) {
+        bool acc = ACCENT[s];
+        bool sld = SLIDE[s];
+        float vel = acc ? 1.0 : 0.72;
+        if (sld) {
+            audio.slide(0, n, 0.065);
+        } else {
+            audio.note(0, n, vel);
+        }
+        hold_ticks = sld ? 7 : 4;
+    }
+    if (drums_on) {
+        if (s % 4 == 0) audio.note(1, 36, 0.95);
+        if (s % 2 == 1) audio.note(2, 42, (s % 4 == 3) ? 0.75 : 0.42);
+    }
+}
+
+void tick() {
+    if (!playing) return;
+    if (tick_accum == 0) trigger_step(step_idx);
+    if (hold_ticks > 0) {
+        hold_ticks -= 1;
+        if (hold_ticks == 0 && !SLIDE[(step_idx + 1) % 16]) audio.release(0);
+    }
+    tick_accum += 1;
+    if (tick_accum >= ticks_per_step) {
+        tick_accum = 0;
+        step_idx = (step_idx + 1) % 16;
+    }
+}
+
+void draw_meter(float x, float y, float w, float h, string label, string val_txt, float norm, int col) {
+    paint(themes.mix(pal.panel, pal.fg, 0.08));
+    fill_rounded_rect(x, y, w, h, 4.0);
+    float fw = clamp(norm, 0.0, 1.0) * w;
+    if (fw > 1.0) {
+        paint(col, 0.90);
+        fill_rounded_rect(x, y, fw, h, 4.0);
+    }
+    paint(pal.border, 0.7);
+    draw_rounded_rect(x, y, w, h, 4.0, 1.0);
+    paint(pal.fg, 0.95);
+    draw_text(label, x + 6.0, y - 14.0);
+    paint(pal.accent, 0.95);
+    draw_text(val_txt, x + w - 68.0, y - 14.0);
+}
+
+void frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.kind == .Quit) quit();
+        if (ev.kind == .KeyDown) {
+            if (ev.key == .Escape) quit();
+            else if (ev.key == .Space) {
+                playing = !playing;
+                if (!playing) audio.release(0);
+            } else if (ev.key == .D) {
+                drums_on = !drums_on;
+            } else if (ev.key == .T) {
+                use_square = !use_square;
+                apply_synth();
+            } else if (ev.key == .V) {
+                views.next();
+            } else if (ev.key == .Num1) { mode_idx = 0; apply_synth(); }
+            else if (ev.key == .Num2) { mode_idx = 1; apply_synth(); }
+            else if (ev.key == .Num3) { mode_idx = 2; apply_synth(); }
+            else if (ev.key == .Num4) { mode_idx = 3; apply_synth(); }
+            else if (ev.key == .Num5) { mode_idx = 4; apply_synth(); }
+            else if (ev.key == .Num6) { mode_idx = 5; apply_synth(); }
+            else if (ev.key == .Num7) { mode_idx = 6; apply_synth(); }
+            else if (ev.key == .Num8) { mode_idx = 7; apply_synth(); }
+            else if (ev.key == .Up)    { cutoff = clamp(cutoff * 1.18, 60.0, 9000.0); apply_synth(); }
+            else if (ev.key == .Down)  { cutoff = clamp(cutoff / 1.18, 60.0, 9000.0); apply_synth(); }
+            else if (ev.key == .Right) { resonance = clamp(resonance + 0.05, 0.0, 0.99); apply_synth(); }
+            else if (ev.key == .Left)  { resonance = clamp(resonance - 0.05, 0.0, 0.99); apply_synth(); }
+            else if (ev.key == .W)     { filter_drive = clamp(filter_drive + 0.08, 0.0, 1.0); apply_synth(); }
+            else if (ev.key == .Q)     { filter_drive = clamp(filter_drive - 0.08, 0.0, 1.0); apply_synth(); }
+            else if (ev.key == .R)     { filter_env = clamp(filter_env + 400.0, 0.0, 8000.0); apply_synth(); }
+            else if (ev.key == .E)     { filter_env = clamp(filter_env - 400.0, 0.0, 8000.0); apply_synth(); }
+            else if (ev.key == .S)     { filter_decay = clamp(filter_decay + 0.04, 0.03, 0.90); apply_synth(); }
+            else if (ev.key == .A)     { filter_decay = clamp(filter_decay - 0.04, 0.03, 0.90); apply_synth(); }
+        }
+    }
+
+    float[] ch = [audio.level(0), audio.level(1), audio.level(2)];
+    views.update(dt, float(step_idx) * 0.25, ch);
+
+    float w = float(window_width());
+    float h = float(window_height());
+    paint(pal.bg);
+    clear();
+
+    // Header
+    paint(pal.fg);
+    draw_text("LOKI AUDIO — 8 RESONANT FILTER MODES", 24.0, 20.0);
+    paint(pal.accent);
+    draw_text(MODE_DESC[mode_idx], 24.0, 38.0);
+    paint(pal.fg, 0.7);
+    draw_text("View [V]: " + views.current_name() + "   Osc [T]: " + (use_square ? "Square" : "Saw") + "   Drums [D]: " + (drums_on ? "On" : "Off"), w - 420.0, 20.0);
+
+    // 8 Filter mode selector buttons
+    float bx = 24.0;
+    float by = 66.0;
+    float gap = 8.0;
+    float bw = (w - 48.0 - gap * 7.0) / 8.0;
+    for (int i = 0; i < 8; i++) {
+        bool active = (i == mode_idx);
+        float rx = bx + float(i) * (bw + gap);
+        paint(active ? pal.accent : pal.panel, active ? 0.95 : 1.0);
+        fill_rounded_rect(rx, by, bw, 36.0, 6.0);
+        paint(active ? pal.highlight : pal.border, 0.9);
+        draw_rounded_rect(rx, by, bw, 36.0, 6.0, active ? 2.0 : 1.0);
+        paint(active ? pal.bg : pal.fg);
+        draw_text(MODE_NAMES[i], rx + 8.0, by + 13.0);
+    }
+
+    // Parameter meters
+    float my = 132.0;
+    float mw = (w - 48.0 - gap * 4.0) / 5.0;
+    draw_meter(24.0 + (mw + gap) * 0.0, my, mw, 18.0, "Cutoff [Dn/Up]", format("{} Hz", int(cutoff)), (cutoff - 60.0) / 8940.0, pal.accent);
+    draw_meter(24.0 + (mw + gap) * 1.0, my, mw, 18.0, "Res [Lt/Rt]", format("{}%", int(resonance * 100.0)), resonance, pal.highlight);
+    draw_meter(24.0 + (mw + gap) * 2.0, my, mw, 18.0, "Drive [Q/W]", format("{}%", int(filter_drive * 100.0)), filter_drive, pal.danger);
+    draw_meter(24.0 + (mw + gap) * 3.0, my, mw, 18.0, "Env [E/R]", format("{} Hz", int(filter_env)), filter_env / 8000.0, pal.warning);
+    draw_meter(24.0 + (mw + gap) * 4.0, my, mw, 18.0, "Decay [A/S]", format("{} ms", int(filter_decay * 1000.0)), (filter_decay - 0.03) / 0.87, pal.success);
+
+    // 16-step sequence strip
+    float sy = 172.0;
+    float sw = (w - 48.0 - 4.0 * 15.0) / 16.0;
+    for (int s = 0; s < 16; s++) {
+        float sx = 24.0 + float(s) * (sw + 4.0);
+        bool cur = (s == step_idx && playing);
+        int col = cur ? pal.highlight : (ACCENT[s] ? pal.accent : pal.panel);
+        paint(col, cur ? 0.95 : (ACCENT[s] ? 0.65 : 0.9));
+        fill_rounded_rect(sx, sy, sw, 20.0, 4.0);
+        paint(pal.border, 0.5);
+        draw_rounded_rect(sx, sy, sw, 20.0, 4.0, 1.0);
+        paint(cur ? pal.bg : pal.fg, 0.85);
+        draw_text(SLIDE[s] ? "~" : (ACCENT[s] ? "!" : "."), sx + sw * 0.42, sy + 5.0);
+    }
+
+    // Visualizer viewport
+    float vx = 24.0;
+    float vy = 210.0;
+    float vw = w - 48.0;
+    float vh = max(h - vy - 44.0, 120.0);
+    paint(pal.border, 0.8);
+    draw_rounded_rect(vx - 1.0, vy - 1.0, vw + 2.0, vh + 2.0, 6.0, 1.0);
+    views.draw(vx, vy, vw, vh, pal);
+
+    // Footer hints
+    paint(pal.fg, 0.65);
+    draw_text("Keys: 1-8 filter | Up/Dn cutoff | Lt/Rt res | Q/W drive | E/R env | A/S decay | T wave | D drums | V view | Space play/pause | Esc quit", 24.0, h - 26.0);
+    present();
+}

@@ -96,6 +96,7 @@ Fx_Spec :: struct {
 	filter_mode:     Filter_Mode,
 	cutoff:          f32,
 	resonance:       f32,
+	filter_drive:    f32,
 	lfo_rate:        f32,
 	lfo_depth:       f32, // octaves
 	env_depth:       f32, // octaves (-4..+4)
@@ -188,9 +189,8 @@ Fx_Node :: struct {
 	ph_ap:           [2][6]f32,
 	ph_fb:           [2]f32,
 
-	// Filter SVF stereo state (2 cascaded stages for 24dB/oct) + envelope follower
-	flt_ic1:         [2][2]f32,
-	flt_ic2:         [2][2]f32,
+	// Filter state (shared 8-mode filter topology) + envelope follower
+	flt_state:       [2]Filter_State,
 	flt_env:         f32,
 
 	// Stereo Width low-pass crossover state
@@ -333,16 +333,17 @@ default_fx_phaser :: proc(rate: f32 = 0.6, depth: f32 = 0.75, feedback: f32 = 0.
 }
 
 @(private)
-default_fx_filter :: proc(mode: Filter_Mode = .LowPass12, cutoff: f32 = 1200.0, resonance: f32 = 0.45, lfo_rate: f32 = 0.0, lfo_depth: f32 = 0.0, env_depth: f32 = 0.0, mix: f32 = 1.0) -> Fx_Spec {
+default_fx_filter :: proc(mode: Filter_Mode = .LowPass12, cutoff: f32 = 1200.0, resonance: f32 = 0.45, lfo_rate: f32 = 0.0, lfo_depth: f32 = 0.0, env_depth: f32 = 0.0, mix: f32 = 1.0, filter_drive: f32 = 0.0) -> Fx_Spec {
 	return Fx_Spec{
-		type        = .Filter,
-		mix         = clamp(mix, 0, 1),
-		filter_mode = mode,
-		cutoff      = clamp(cutoff, 20.0, 18000.0),
-		resonance   = clamp(resonance, 0, 0.96),
-		lfo_rate    = clamp(lfo_rate, 0, 20.0),
-		lfo_depth   = clamp(lfo_depth, 0, 4.0),
-		env_depth   = clamp(env_depth, -4.0, 4.0),
+		type         = .Filter,
+		mix          = clamp(mix, 0, 1),
+		filter_mode  = mode,
+		cutoff       = clamp(cutoff, 20.0, 18000.0),
+		resonance    = clamp(resonance, 0, 0.96),
+		filter_drive = clamp(filter_drive, 0, 1),
+		lfo_rate     = clamp(lfo_rate, 0, 20.0),
+		lfo_depth    = clamp(lfo_depth, 0, 4.0),
+		env_depth    = clamp(env_depth, -4.0, 4.0),
 	}
 }
 
@@ -571,26 +572,6 @@ fx_drive_sample :: #force_inline proc(x, drive: f32, mode: Drive_Mode) -> f32 {
 	return x
 }
 
-@(private)
-fx_svf_stereo :: #force_inline proc(x, fc, res: f32, mode: Filter_Mode, ic1, ic2: ^f32) -> f32 {
-	g := math.tan(math.PI * clamp(fc, 20.0, RATE * 0.44) / RATE)
-	k := 2.0 - 1.94 * clamp(res, 0.0, 0.96)
-	a1 := 1.0 / (1.0 + g * (g + k))
-	a2 := g * a1
-	a3 := g * a2
-	v3 := x - ic2^
-	v1 := a1 * ic1^ + a2 * v3
-	v2 := ic2^ + a2 * ic1^ + a3 * v3
-	ic1^ = math.tanh(2.0 * v1 - ic1^)
-	ic2^ = math.tanh(2.0 * v2 - ic2^)
-	switch mode {
-	case .LowPass24, .LowPass12: return v2
-	case .BandPass:              return v1
-	case .HighPass:              return x - k * v1 - v2
-	}
-	return v2
-}
-
 // What a slot remembers of the sound: gone once it is bypassed, so that switching it
 // back on doesn't play the end of an old echo.
 @(private)
@@ -600,7 +581,7 @@ fx_node_forget :: proc(n: ^Fx_Node) {
 	n.comp_env = 0
 	n.crush_phase, n.crush_hold = 0, {}
 	n.ph_ap, n.ph_fb = {}, {}
-	n.flt_ic1, n.flt_ic2, n.flt_env = {}, {}, 0
+	n.flt_state, n.flt_env = {}, 0
 	n.width_lp = {}
 	for side in 0 ..< 2 {
 		slice.zero(n.dly_buf[side])
@@ -799,12 +780,8 @@ fx_node_apply :: proc(s: ^Synth, n: ^Fx_Node, l, r: ^f32) {
 		}
 		fc := clamp(sp.cutoff * math.pow(2.0, oct_mod), 25.0, RATE * 0.44)
 		res := clamp(sp.resonance, 0, 0.96)
-		wet_l = fx_svf_stereo(in_l, fc, res, sp.filter_mode, &n.flt_ic1[0][0], &n.flt_ic2[0][0])
-		wet_r = fx_svf_stereo(in_r, fc, res, sp.filter_mode, &n.flt_ic1[1][0], &n.flt_ic2[1][0])
-		if sp.filter_mode == .LowPass24 {
-			wet_l = fx_svf_stereo(wet_l, fc, res * 0.5, .LowPass12, &n.flt_ic1[0][1], &n.flt_ic2[0][1])
-			wet_r = fx_svf_stereo(wet_r, fc, res * 0.5, .LowPass12, &n.flt_ic1[1][1], &n.flt_ic2[1][1])
-		}
+		wet_l = filter_step_ch(in_l, fc, res, sp.filter_drive, sp.filter_mode, &n.flt_state[0])
+		wet_r = filter_step_ch(in_r, fc, res, sp.filter_drive, sp.filter_mode, &n.flt_state[1])
 		l^ = in_l * (1 - mix) + wet_l * mix
 		r^ = in_r * (1 - mix) + wet_r * mix
 

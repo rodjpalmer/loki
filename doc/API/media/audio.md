@@ -42,8 +42,9 @@ Notes are MIDI numbers (`60` = C4, `69` = A4 / 440 Hz). Times are in seconds, le
 | `Sample gran_sample`, `int gran_sample_id`, `float gran_pos`, `gran_speed`, `gran_size` (seconds), `gran_density` (grains a second), `gran_spray`, `gran_pitch_jitter`, `gran_spread` | Cloud of grains (`mode == .Granular`) |
 | `float attack`, `hold`, `decay`, `sustain`, `release` | Amp ADSR envelope, with `hold` seconds at full level before the decay. `FM`, `String`, `Modal`, `Particle` and `Cymbal` die away by themselves and leave it out unless `amp_env` is set |
 | `bool amp_env` | `true`: the amp ADSR shapes those five modes too, on top of their own fading and after the drive: a cymbal that swells, a drum cut short, a distorted string with a hard pick |
-| `FilterMode filter_mode` | `LowPass24` (4-pole nonlinear analog ladder), `LowPass12`, `BandPass`, `HighPass` |
-| `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and analog resonance `0..1` |
+| `FilterMode filter_mode` | `LowPass24` (4-pole warm ladder), `LowPass12`, `BandPass`, `HighPass`, `Notch`, `Acid` (TB-303 coupled diode ladder), `MS20` (Sallen-Key with diode-clipped feedback), `LadderHot` (self-oscillating 4-pole ladder) |
+| `float cutoff`, `float resonance` | Base cutoff in Hz (`0`: bypass) and resonance `0..1` (self-oscillates in `Acid` and `LadderHot`) |
+| `float filter_drive` | Pre-filter input saturation / drive (`0..1`) |
 | `float filter_env` | Filter ADSR sweep depth in Hz (positive or negative) |
 | `float filter_attack`, `filter_decay`, `filter_sustain`, `filter_release` | Dedicated filter ADSR (`<= 0` / `< 0` inherits amp ADSR) |
 | `float key_track` | Filter keyboard tracking around C4 (`0..1`) |
@@ -250,7 +251,7 @@ Every track (`>= 0`) and the master bus (`track = -1`, or `add_master_fx`) owns 
 | `Fx fx_crush(float bits = 8, float downsample = 4, float mix = 1.0)` | Bitcrusher (`1..24` bits) & fractional sample-rate reducer (`1..64`) |
 | `Fx fx_tremolo(float rate = 4.5, float depth = 0.7, float stereo_phase = 0.0, float mix = 1.0)` | Tremolo, stereo auto-pan (`stereo_phase = 0.5`), or audio-rate ring modulator (`rate > 25` Hz) |
 | `Fx fx_phaser(float rate = 0.6, float depth = 0.75, float feedback = 0.5, float base_freq = 400, int stages = 4, float mix = 0.5)` | 2–6 stage stereo quadrature allpass phaser |
-| `Fx fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200, float resonance = 0.45, float lfo_rate = 0, float lfo_depth = 0, float env_depth = 0, float mix = 1.0)` | Track stereo SVF filter (`LP24`/`LP12`/`BP`/`HP`) with LFO & envelope auto-wah (`env_depth` in octaves) |
+| `Fx fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200, float resonance = 0.45, float lfo_rate = 0, float lfo_depth = 0, float env_depth = 0, float mix = 1.0, float filter_drive = 0.0)` | Track stereo filter across all 8 `FilterMode`s (`LowPass24`, `LowPass12`, `BandPass`, `HighPass`, `Notch`, `Acid`, `MS20`, `LadderHot`) with LFO, envelope auto-wah (`env_depth` in octaves), and pre-filter `filter_drive` |
 | `Fx fx_width(float width = 1.3, float mono_below_hz = 120, float mix = 1.0)` | Mid/Side stereo widener (`0` = mono, `1` = stereo, `2.5` = wide) + mono-below-Hz bass tightening |
 | `Fx fx_delay(float time_l = 0.375, float time_r = 0.375, float feedback = 0.45, float damping = 0.35, bool ping_pong = false, bool tempo_sync = false, float mix = 0.30)` | Stereo or ping-pong damped tape delay (up to 2 s; `tempo_sync = true` reads `time_l`/`time_r` in beats via `music_bpm()`) |
 | `Fx fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45)` | Quadrature stereo chorus (`fx_flanger(...)` preset uses shorter delay + higher feedback) |

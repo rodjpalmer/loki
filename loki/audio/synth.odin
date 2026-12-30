@@ -33,7 +33,7 @@ MODULE :: `
 // vertical layers & quantized transitions, analog resonant filter, distortion & reverb.
 
 enum Wave          { Square, Saw, Triangle, Sine, Noise, Table, Off }
-enum FilterMode    { LowPass24, LowPass12, BandPass, HighPass }
+enum FilterMode    { LowPass24, LowPass12, BandPass, HighPass, Notch, Acid, MS20, LadderHot }
 enum Quantize      { Immediate, Beat, Bar }
 enum SynthMode     { Analog, FM, String, Modal, Particle, Cymbal, Motor, Air, Voice, Pipe, Wavetable, Granular }
 enum ModalBody     { Membrane, Bar, Plate, Bell }
@@ -193,9 +193,10 @@ class Instrument {
     bool    amp_env;          // true: it shapes those five too, after the drive
 
     // Analog resonant filter + filter ADSR
-    FilterMode filter_mode;   // LowPass24 (4-pole analog ladder), LowPass12, BandPass, HighPass
+    FilterMode filter_mode;   // LowPass24, LowPass12, BandPass, HighPass, Notch, Acid, MS20, LadderHot
     float   cutoff;           // base cutoff in Hz (0: bypass)
-    float   resonance;        // 0..1 (warm analog resonance)
+    float   resonance;        // 0..1 (warm analog resonance; self-oscillates in Acid/LadderHot)
+    float   filter_drive;     // 0..1 pre-filter input drive
     float   filter_env;       // filter envelope sweep in Hz (can be positive or negative)
     float   filter_attack;    // 0: inherit amp attack
     float   filter_decay;     // 0: inherit amp decay
@@ -306,9 +307,10 @@ class Fx {
     int        stages;           // Phaser allpass stages (2..6)
 
     // Track Filter / Auto-Wah (FxType.Filter)
-    FilterMode filter_mode;      // LowPass24, LowPass12, BandPass, HighPass
+    FilterMode filter_mode;      // LowPass24, LowPass12, BandPass, HighPass, Notch, Acid, MS20, LadderHot
     float      cutoff;           // Hz
     float      resonance;        // 0..0.96
+    float      filter_drive;     // 0..1 pre-filter drive
     float      lfo_rate;         // Hz
     float      lfo_depth;        // octaves (0..4)
     float      env_depth;        // auto-wah envelope sweep in octaves (-4..+4)
@@ -561,7 +563,7 @@ extern Fx   fx_comp(float threshold_db = -14.0, float ratio = 4.0, float attack 
 extern Fx   fx_crush(float bits = 8.0, float downsample = 4.0, float mix = 1.0);
 extern Fx   fx_tremolo(float rate = 4.5, float depth = 0.7, float stereo_phase = 0.0, float mix = 1.0);
 extern Fx   fx_phaser(float rate = 0.6, float depth = 0.75, float feedback = 0.5, float base_freq = 400.0, int stages = 4, float mix = 0.5);
-extern Fx   fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200.0, float resonance = 0.45, float lfo_rate = 0.0, float lfo_depth = 0.0, float env_depth = 0.0, float mix = 1.0);
+extern Fx   fx_filter(FilterMode mode = .LowPass12, float cutoff = 1200.0, float resonance = 0.45, float lfo_rate = 0.0, float lfo_depth = 0.0, float env_depth = 0.0, float mix = 1.0, float filter_drive = 0.0);
 extern Fx   fx_width(float width = 1.3, float mono_below_hz = 120.0, float mix = 1.0);
 extern Fx   fx_delay(float time_l = 0.375, float time_r = 0.375, float feedback = 0.45, float damping = 0.35, bool ping_pong = false, bool tempo_sync = false, float mix = 0.30);
 extern Fx   fx_chorus(float rate = 0.8, float depth_ms = 3.5, float base_ms = 12.0, float feedback = 0.15, float mix = 0.45);
@@ -1036,6 +1038,7 @@ make_instrument_value :: proc(vm: ^loki.VM, t: Timbre) -> loki.Value {
 	loki.struct_set(v, "filter_mode", loki.int_value(i64(t.filter_mode)))
 	set_f(v, "cutoff", t.cutoff)
 	set_f(v, "resonance", t.resonance)
+	set_f(v, "filter_drive", t.filter_drive)
 	set_f(v, "filter_env", t.filter_env)
 	set_f(v, "filter_attack", t.filter_attack)
 	set_f(v, "filter_decay", t.filter_decay)
@@ -1090,6 +1093,7 @@ make_fx_value :: proc(vm: ^loki.VM, sp: Fx_Spec) -> loki.Value {
 	loki.struct_set(v, "filter_mode", loki.int_value(i64(sp.filter_mode)))
 	set_f(v, "cutoff", sp.cutoff)
 	set_f(v, "resonance", sp.resonance)
+	set_f(v, "filter_drive", sp.filter_drive)
 	set_f(v, "lfo_rate", sp.lfo_rate)
 	set_f(v, "lfo_depth", sp.lfo_depth)
 	set_f(v, "env_depth", sp.env_depth)
@@ -1173,9 +1177,10 @@ fx_spec_of :: proc(v: loki.Value) -> Fx_Spec {
 		feedback        = clamp(f(v, "feedback"), -0.96, 0.96),
 		base_freq       = clamp(f(v, "base_freq") if f(v, "base_freq") > 0 else 400.0, 60.0, 4000.0),
 		stages          = int(clamp(iv(v, "stages") if iv(v, "stages") > 0 else 4, 2, 6)),
-		filter_mode     = Filter_Mode(clamp(iv(v, "filter_mode"), 0, i64(Filter_Mode.HighPass))),
+		filter_mode     = Filter_Mode(clamp(iv(v, "filter_mode"), 0, i64(max(Filter_Mode)))),
 		cutoff          = clamp(f(v, "cutoff") if f(v, "cutoff") > 0 else 1200.0, 20.0, 18000.0),
 		resonance       = clamp(f(v, "resonance"), 0, 0.96),
+		filter_drive    = clamp(f(v, "filter_drive"), 0, 1),
 		lfo_rate        = clamp(f(v, "lfo_rate"), 0, 20.0),
 		lfo_depth       = clamp(f(v, "lfo_depth"), 0, 4.0),
 		env_depth       = clamp(f(v, "env_depth"), -4.0, 4.0),
@@ -2551,8 +2556,9 @@ bind_natives :: proc(vm: ^loki.VM) {
 		return make_fx_value(vm, default_fx_phaser(num(a[0]), num(a[1]), num(a[2]), num(a[3]), int(a[4].i), num(a[5])))
 	})
 	loki.vm_bind(vm, "loki_audio.fx_filter", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		fm := Filter_Mode(clamp(a[0].i, 0, i64(Filter_Mode.HighPass)))
-		return make_fx_value(vm, default_fx_filter(fm, num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6])))
+		fm := Filter_Mode(clamp(a[0].i, 0, i64(max(Filter_Mode))))
+		fd := num(a[7]) if len(a) > 7 else 0
+		return make_fx_value(vm, default_fx_filter(fm, num(a[1]), num(a[2]), num(a[3]), num(a[4]), num(a[5]), num(a[6]), fd))
 	})
 	loki.vm_bind(vm, "loki_audio.fx_width", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return make_fx_value(vm, default_fx_width(num(a[0]), num(a[1]), num(a[2])))
@@ -3109,9 +3115,10 @@ timbre_of :: proc(v: loki.Value) -> Timbre {
 		decay          = max(f(v, "decay"), 0),
 		sustain        = clamp(f(v, "sustain"), 0, 1),
 		release        = max(f(v, "release"), 0),
-		filter_mode    = Filter_Mode(clamp(loki.as_int(fm), 0, i64(Filter_Mode.HighPass))),
+		filter_mode    = Filter_Mode(clamp(loki.as_int(fm), 0, i64(max(Filter_Mode)))),
 		cutoff         = max(f(v, "cutoff"), 0),
 		resonance      = clamp(f(v, "resonance"), 0, 1),
+		filter_drive   = clamp(f(v, "filter_drive"), 0, 1),
 		filter_env     = f(v, "filter_env"),
 		filter_attack  = max(f(v, "filter_attack"), 0),
 		filter_decay   = max(f(v, "filter_decay"), 0),

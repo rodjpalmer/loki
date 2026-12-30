@@ -30,6 +30,10 @@ Filter_Mode :: enum i32 {
 	LowPass12 = 1, // 2-pole topology-preserving SVF (12 dB/oct)
 	BandPass  = 2, // 2-pole SVF bandpass
 	HighPass  = 3, // 2-pole SVF highpass
+	Notch     = 4, // 2-pole SVF notch
+	Acid      = 5, // TB-303 coupled 4-pole diode ladder with bass-preserving feedback HPF
+	MS20      = 6, // Korg MS-20 12 dB/oct Sallen-Key LP with diode-clipped resonance feedback
+	LadderHot = 7, // Self-oscillating 4-pole ladder pushing past k = 4.0
 }
 
 Osc_Spec :: struct {
@@ -74,6 +78,7 @@ Timbre :: struct {
 	filter_mode:    Filter_Mode,
 	cutoff:         f32, // Hz (0 = bypass)
 	resonance:      f32, // 0..1
+	filter_drive:   f32, // 0..1 pre-filter input drive
 	filter_env:     f32, // envelope modulation depth in Hz (positive or negative)
 	filter_attack:  f32, // <= 0 inherits amp attack
 	filter_decay:   f32, // <= 0 inherits amp decay
@@ -110,6 +115,13 @@ Adsr_State :: struct {
 	level: f32,
 	left:  f32, // samples of the hold still to come
 	fall:  f32, // what the release takes away each sample: of a line, or a share of what is left
+}
+
+@(private)
+Filter_State :: struct {
+	s:        [4]f32,
+	ic1, ic2: f32,
+	hp:       f32,
 }
 
 @(private)
@@ -207,11 +219,9 @@ Synth_Voice :: struct {
 	wt_phase:     [WT_MAX_UNISON]f32,
 	wt_lfo_phase: f32,
 
-	// Filter state: 4-pole ladder stages + 2-pole SVF state (L + R for stereo voices)
-	ladder:       [4]f32,
-	ic1, ic2:     f32,
-	ladder_r:     [4]f32,
-	ic1_r, ic2_r: f32,
+	// Filter state: 4-pole ladder / diode stages + 2-pole SVF / Sallen-Key state (L + R)
+	flt_l:        Filter_State,
+	flt_r:        Filter_State,
 
 	// The amplifier and its speaker (timbre.cabinet > 0)
 	amp_hp:       f32,
@@ -418,10 +428,8 @@ voice_start :: proc(s: ^Synth, v: ^Synth_Voice, track_idx: int, timbre: Timbre, 
 		v.phase = {0, 0, 0}
 		v.noise_reg = {1, 0x4001, 0x2A55}
 		v.noise_out = {1, 1, 1}
-		v.ladder = {}
-		v.ic1, v.ic2 = 0, 0
-		v.ladder_r = {}
-		v.ic1_r, v.ic2_r = 0, 0
+		v.flt_l = {}
+		v.flt_r = {}
 	}
 	if timbre.cabinet > 0 do cabinet_start(v, reuse)
 	if timbre.mode == .FM {
@@ -685,39 +693,116 @@ amplifier :: proc(v: ^Synth_Voice, x, drive, mix: f32) -> f32 {
 	return x + (y - x) * mix
 }
 
-// Applies the voice's resonant ladder or SVF filter to one channel.
+// Applies any of the 8 resonant filter topologies to one channel.
 @(private)
-voice_filter_ch :: #force_inline proc(x, fc, res: f32, mode: Filter_Mode, ladder: ^[4]f32, ic1, ic2: ^f32) -> f32 {
+filter_step_ch :: #force_inline proc(x, fc, res, drive: f32, mode: Filter_Mode, st: ^Filter_State) -> f32 {
+	in_gain := 1.0 + drive * 5.0
+	out_scale := 1.0 / (1.0 + drive * 0.45)
+	xin := x * in_gain
+
 	switch mode {
 	case .LowPass24:
 		f := clamp(2.0 * math.sin(math.PI * fc / (RATE * 2.0)), 0.0005, 0.85)
 		k := res * 3.85
 		for _ in 0 ..< 2 {
-			fb := math.tanh(ladder[3])
-			inp := math.tanh(x - k * fb)
-			ladder[0] += f * (inp - math.tanh(ladder[0]))
-			ladder[1] += f * (math.tanh(ladder[0]) - math.tanh(ladder[1]))
-			ladder[2] += f * (math.tanh(ladder[1]) - math.tanh(ladder[2]))
-			ladder[3] += f * (math.tanh(ladder[2]) - math.tanh(ladder[3]))
+			fb := math.tanh(st.s[3])
+			inp := math.tanh(xin - k * fb)
+			st.s[0] += f * (inp - math.tanh(st.s[0]))
+			st.s[1] += f * (math.tanh(st.s[0]) - math.tanh(st.s[1]))
+			st.s[2] += f * (math.tanh(st.s[1]) - math.tanh(st.s[2]))
+			st.s[3] += f * (math.tanh(st.s[2]) - math.tanh(st.s[3]))
 		}
-		return ladder[3] * (1.0 + k * 0.25)
+		return st.s[3] * (1.0 + k * 0.25) * out_scale
 
-	case .LowPass12, .BandPass, .HighPass:
+	case .LowPass12, .BandPass, .HighPass, .Notch:
 		g := math.tan(math.PI * fc / RATE)
 		k := 2.0 - 1.96 * res
 		a1 := 1.0 / (1.0 + g * (g + k))
 		a2 := g * a1
 		a3 := g * a2
-		v3 := x - ic2^
-		v1 := a1 * ic1^ + a2 * v3
-		v2 := ic2^ + a2 * ic1^ + a3 * v3
-		ic1^ = math.tanh(2 * v1 - ic1^)
-		ic2^ = math.tanh(2 * v2 - ic2^)
+		v3 := xin - st.ic2
+		v1 := a1 * st.ic1 + a2 * v3
+		v2 := st.ic2 + a2 * st.ic1 + a3 * v3
+		st.ic1 = math.tanh(2 * v1 - st.ic1)
+		st.ic2 = math.tanh(2 * v2 - st.ic2)
 		#partial switch mode {
-		case .LowPass12: return v2
-		case .BandPass:  return v1
-		case .HighPass:  return x - k * v1 - v2
+		case .LowPass12: return v2 * out_scale
+		case .BandPass:  return v1 * out_scale
+		case .HighPass:  return (xin - k * v1 - v2) * out_scale
+		case .Notch:     return (xin - k * v1) * out_scale
 		}
+
+	case .Acid:
+		// 2x oversampled Zavalishin TPT TB-303 coupled diode ladder
+		fc_d := clamp(fc / 1.41421356, 20.0, RATE * 0.44)
+		g := clamp(math.tan(math.PI * fc_d / (RATE * 2.0)), 0.0005, 1.35)
+		g4 := g / (1.0 + g)
+		d3 := 1.0 / (1.0 + 2.0 * g - g * g4)
+		g3 := g * d3
+		d2 := 1.0 / (1.0 + 2.0 * g - g * g3)
+		g2 := g * d2
+		d1 := 1.0 / (1.0 + 3.0 * g - g * g2)
+		g1 := 2.0 * g * d1
+		g_tot := g4 * g3 * g2 * g1
+		k := res * res * 17.5 + res * 1.2
+		DIODE_BIAS :: f32(0.04)
+		DIODE_OFF := math.tanh(DIODE_BIAS)
+		y3: f32
+		for _ in 0 ..< 2 {
+			s4 := st.s[3] / (1.0 + g)
+			s3 := (st.s[2] + g * s4) * d3
+			s2 := (st.s[1] + g * s3) * d2
+			s1 := (st.s[0] + g * s2) * d1
+			s_tot := s4 + g4 * (s3 + g3 * (s2 + g2 * s1))
+			u := (xin - k * (s_tot - st.hp)) / (1.0 + k * g_tot)
+			u = math.tanh(u * 1.15 + DIODE_BIAS) - DIODE_OFF
+			y0 := g1 * u + s1
+			y1 := g2 * y0 + s2
+			y2 := g3 * y1 + s3
+			y3 = g4 * y2 + s4
+			st.s[0] = 2.0 * math.tanh((2.0 * y0 - st.s[0]) * 0.5)
+			st.s[1] = 2.0 * math.tanh((2.0 * y1 - st.s[1]) * 0.5)
+			st.s[2] = 2.0 * math.tanh((2.0 * y2 - st.s[2]) * 0.5)
+			st.s[3] = 2.0 * math.tanh((2.0 * y3 - st.s[3]) * 0.5)
+			st.hp += 0.0052 * (y3 - st.hp)
+		}
+		return math.tanh(y3 * (1.0 + res * 0.45)) * out_scale
+
+	case .MS20:
+		// 2x oversampled TPT Sallen-Key 12 dB/oct LP with diode-clipped feedback
+		g := clamp(math.tan(math.PI * fc / (RATE * 2.0)), 0.0005, 1.8)
+		G := g / (1.0 + g)
+		k := res * 2.35
+		denom := 1.0 - k * G * (1.0 - G)
+		clip_g := 1.0 + drive * 0.6
+		MS_BIAS :: f32(0.06)
+		MS_OFF := math.tanh(MS_BIAS)
+		y2: f32
+		for _ in 0 ..< 2 {
+			y1_est := (G * xin + st.ic1 - k * G * st.ic2) / denom
+			bp := (1.0 - G) * y1_est - st.ic2
+			fb := math.tanh(k * bp * clip_g + MS_BIAS) - MS_OFF
+			y1 := G * (xin + fb) + st.ic1
+			y2 = G * y1 + st.ic2
+			st.ic1 = 2.5 * math.tanh((2.0 * y1 - st.ic1) * 0.4)
+			st.ic2 = 2.5 * math.tanh((2.0 * y2 - st.ic2) * 0.4)
+		}
+		return math.tanh(y2 * 1.05) * out_scale
+
+	case .LadderHot:
+		// 2x oversampled self-oscillating 4-pole ladder with bass-preserving feedback
+		xh := x * (1.2 + drive * 5.0)
+		f := clamp(2.0 * math.sin(math.PI * fc / (RATE * 2.0)), 0.0005, 0.88)
+		k := res * 4.55
+		for _ in 0 ..< 2 {
+			fb := math.tanh(st.s[3] - 0.32 * xh)
+			inp := math.tanh(xh - k * fb)
+			st.s[0] += f * (inp - math.tanh(st.s[0]))
+			st.s[1] += f * (math.tanh(st.s[0]) - math.tanh(st.s[1]))
+			st.s[2] += f * (math.tanh(st.s[1]) - math.tanh(st.s[2]))
+			st.s[3] += f * (math.tanh(st.s[2]) - math.tanh(st.s[3]))
+		}
+		return math.tanh(st.s[3] * (1.0 + res * 0.6)) * out_scale
 	}
 	return x
 }
@@ -870,10 +955,10 @@ synth_voice_render :: proc(s: ^Synth, v: ^Synth_Voice, tr: ^Track) -> (out_l, ou
 		res = clamp(res, 0.0, 0.995)
 
 		if is_stereo {
-			xl = voice_filter_ch(xl, fc, res, t.filter_mode, &v.ladder, &v.ic1, &v.ic2)
-			xr = voice_filter_ch(xr, fc, res, t.filter_mode, &v.ladder_r, &v.ic1_r, &v.ic2_r)
+			xl = filter_step_ch(xl, fc, res, t.filter_drive, t.filter_mode, &v.flt_l)
+			xr = filter_step_ch(xr, fc, res, t.filter_drive, t.filter_mode, &v.flt_r)
 		} else {
-			x = voice_filter_ch(x, fc, res, t.filter_mode, &v.ladder, &v.ic1, &v.ic2)
+			x = filter_step_ch(x, fc, res, t.filter_drive, t.filter_mode, &v.flt_l)
 		}
 	}
 
