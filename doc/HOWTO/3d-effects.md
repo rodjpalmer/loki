@@ -287,6 +287,17 @@ void show(gpu.Target view, float now) {
 - Change the fields as the game goes: `saturation` towards -1 when the player is hurt, `wobble` under water, `aberration` for a moment after a hit.
 - Draw the HUD after it, so that text stays sharp.
 
+## Fine Detail Nearby
+
+A picture that is fine enough for the ground at your feet is noise or a pattern far away, and too big. Draw the land with a plain picture of all of it, and the same mesh once more with the fine material, which dissolves with the distance:
+
+```c
+g3d.draw(land, at, picture);
+g3d.draw(land, at, grass with { a = 254, fade_from = 30.0, fade_to = 175.0 });
+```
+
+It is worked out for each pixel, so no edge shows. Draw it only for pieces of the land that are nearer than `fade_to`. `apps/noise_fly` does this over real places.
+
 ## What It Costs
 
 A material without these fields, in a pass without shadows, is drawn exactly as before, by the same shader. What costs most is a mirror, as the scene is drawn twice, then shadows, for which it is drawn once more, then bloom. If a scene is too slow, make the mirror's target smaller, or draw the whole scene smaller: `gpu.window_target(4, 0.75)`.

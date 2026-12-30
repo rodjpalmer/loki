@@ -283,7 +283,7 @@ test "stepping through the main categories" {
 }
 test "each prefab stands somewhere in its world, where the chunk has it" {
     map[string]int seen = {};
-    for (int n : 0..terrain.THEMES) {
+    for (int n : 0..terrain.MADE_UP) {
         terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         const int WIDE = 36;
@@ -319,7 +319,7 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
     for (prefabs.Info i : prefabs.all) assert(seen[i.name] > 0, i.name + ": nowhere");
 }
 test "sky rings lead through openings" {
-    for (int n : 0..terrain.THEMES) {
+    for (int n : 0..terrain.MADE_UP) {
         terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         int found = 0;

@@ -4,7 +4,10 @@
 //   - 7x7 2-level LOD terrain streaming via spawn() worker thread
 //   - Domain-warped canyons, terraced red-rock mesas, emerald valleys, pine
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
-//   - Four worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
+//   - Real places at 1 : 5 with their mountains, woods, lakes, towns, roads and names: the
+//     Zugspitze comes with it, and apps/geofetch fetches any other into state/places:
+//         loki apps/geofetch -- -33.857,151.215 --size 14 --name Sydney --out apps/noise_fly/state/places/sydney
+//   - Four made-up worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
 //     std:shiny: about thirty materials and no image files (see look.loki)
 //   - or any of the 33 sub-categories of std:shiny ([ ], PageUp and PageDown for the
 //     main ones), each on a land that suits it, with every one of its textures
@@ -28,6 +31,8 @@
 // or straight to a world, or to a sub-category of std:shiny:
 //     loki apps/noise_fly cyberpunk
 //     loki apps/noise_fly desert
+//     loki apps/noise_fly zugspitze
+// `fly` after that: without the title. 47.4926,11.0855: begin there, if that is on this land.
 
 import "loki:audio";
 import "sdl:g3d";
@@ -38,6 +43,9 @@ import "std:vec3";
 import "std:actions";
 import stages "std:scene";
 import "std:saves";
+import "std:strings";
+import "std:region";
+import "std:geo";
 import "std:audio/mixer";
 import "std:audio/sfx";
 import "std:3d/camera3d";
@@ -45,6 +53,9 @@ import "std:3d/player3d";
 import "std:weather";
 import "std:3d/world";
 import "terrain";
+import "country";
+import "settle";
+import "horizon";
 import "look";
 import "sets";
 import "meadow";
@@ -118,7 +129,7 @@ float  crash_x     = 0.0;
 float  crash_y     = 0.0;
 float  crash_z     = 0.0;
 
-struct Piece { int slot; g3d.Mesh mesh; }     // trees, walls, grass...: one for each material
+struct Piece { int slot; g3d.Mesh mesh; float level; }     // trees, walls, grass...: one for each material
 
 class Chunk {
     int               gx, gz;
@@ -132,6 +143,7 @@ class Chunk {
     Piece[]           pieces;
     terrain.PropCol[] props;
     terrain.Lamp[]    lamps;
+    u8[]              kinds;        // of real land
 }
 
 struct CloudPuff {
@@ -144,6 +156,7 @@ CloudPuff[]  clouds;
 int[]        shared_tris_hi;
 int[]        shared_tris_lo;
 MessageQueue worker_io;
+float        loading = 0.0;     // real land isn't there yet: how long already
 
 int chunk_slot(int gx, int gz) {
     int sx = ((gx % terrain.GRID) + terrain.GRID) % terrain.GRID;
@@ -180,10 +193,38 @@ void request_missing_chunks(bool force) {
     }
 }
 
-void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
+void drop(Chunk c) {
     if (c.mesh != null) g3d.free_mesh(c.mesh);
     for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
-    c.pieces.clear();
+    c.mesh = null;
+    c.pieces = [];
+    c.has_mesh = false;
+}
+
+// Is there a chunk of real land here, so that the far view has a hole?
+bool taken(int gx, int gz) {
+    Chunk c = chunks[chunk_slot(gx, gz)];
+    return c.has_mesh && c.gx == gx && c.gz == gz && c.theme == .Real && horizon.paint_of(gx, gz) != null;
+}
+
+// What the ground is, of real land: see country.KINDS
+int kind_below(float x, float z) {
+    int gx = country.square_of(x); int gz = country.square_of(z);
+    Chunk c = chunks[chunk_slot(gx, gz)];
+    if (!c.has_mesh || c.gx != gx || c.gz != gz || c.kinds.len == 0) return 0;
+    int n = int(sqrt(float(c.kinds.len)) + 0.5) - 1;
+    int i = int((x / terrain.TILE + 0.5 - gx) * n + 0.5); int j = int((z / terrain.TILE + 0.5 - gz) * n + 0.5);
+    return int(c.kinds[imax(0, imin(j, n)) * (n + 1) + imax(0, imin(i, n))]);
+}
+bool over_water(float x, float z) {
+    if (st.cfg.theme == .Real) return kind_below(x, z) == country.WATER;
+    return terrain.has_water(st.cfg.theme) && terrain.terrain_height(x, z, st.cfg) < st.cfg.water_level;
+}
+
+void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
+    bool was = c.has_mesh;
+    int old_gx = c.gx; int old_gz = c.gz;
+    drop(c);
 
     c.gx       = cd.gx;
     c.gz       = cd.gz;
@@ -194,6 +235,7 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.pending  = false;
     c.props    = cd.props;
     c.lamps    = cd.lamps;
+    c.kinds    = cd.kinds;
     if (cd.tris.len > 0) {
         c.mesh = g3d.mesh(cd.verts, cd.tris);
     } else if (cd.lod == 0) {
@@ -202,8 +244,11 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
         c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
     }
     for (terrain.Part p : cd.parts) {
-        c.pieces.push(Piece{ .slot = p.slot, .mesh = g3d.mesh(p.verts, p.tris) });
+        c.pieces.push(Piece{ .slot = p.slot, .mesh = g3d.mesh(p.verts, p.tris), .level = p.verts[1] });
     }
+    if (cd.theme != .Real) return;
+    if (was) horizon.changed(old_gx, old_gz, true);
+    horizon.changed(c.gx, c.gz, true);
 }
 
 // Does the next sky ring hang in an opening of this, or are we in it?
@@ -292,11 +337,27 @@ void crash_ship(string cause, float vx, float vy, float vz) {
     glider.trigger_explosion(px, py, pz, vx, vy, vz);
     look.explosion(px, py, pz, vx, vy, vz, clock);
     float land = terrain.terrain_height(px, pz, st.cfg);
-    bool wet = terrain.has_water(st.cfg.theme) && land < st.cfg.water_level;
+    bool wet = over_water(px, pz);
     if (py - land < 6.0 && !wet) {
         look.scar(px, pz, st.cfg) catch (e) { print("no crater:", e.message); };
     }
     sound.play_explosion();
+}
+
+// Five kilometres north of what the place is known for, with a view of it
+// Or where the command line said: 47.4926,11.0855
+void to_start() {
+    px = 0.0; pz = -1000.0; yaw = PI;
+    for (string a : sys.args()) {
+        string[] at = strings.split(a, ",");
+        if (at.len != 2) continue;
+        geo.Place p = geo.Place{ parse_float(at[0]) catch 999.0, parse_float(at[1]) catch 999.0 };
+        if (abs(p.lat) > 90 || abs(p.lon) > 180) continue;
+        region.Point to = country.here.source.point(p);
+        if (!country.inside(to.x / country.metres, to.z / country.metres, country.EDGE)) continue;
+        px = to.x / country.metres; pz = to.z / country.metres;
+        yaw = atan2(-px, pz);
+    }
 }
 
 // To the middle of the nearest avenue, along it
@@ -326,6 +387,7 @@ void restart_flight() {
     look.heal();
 
     if (st.cfg.theme == .Cyberpunk) find_avenue();
+    if (st.cfg.theme == .Real && !country.inside(px, pz, country.EDGE)) to_start();
     py        = start_height(22.0);
     prev_py   = py;
     pitch     = 0.0;
@@ -342,15 +404,17 @@ void restart_flight() {
 
 void poll_ready_chunks() {
     int uploaded = 0;
-    while (uploaded < 3) {
+    int most = st.cfg.theme == .Real && loading == 0 ? 2 : 3;     // those of real land are big
+    while (uploaded < most) {
         Any msg = worker_io.try_recv();
         if (msg == null) break;
         terrain.ChunkData cd = terrain.ChunkData(msg);
+        if (cd.lod == 2) { horizon.take_stand(cd); uploaded += 1; continue; }     // small
         Chunk c = chunks[chunk_slot(cd.gx, cd.gz)];
         if (c.pending && c.pending_gx == cd.gx && c.pending_gz == cd.gz &&
             c.pending_lod == cd.lod && c.pending_gen == cd.gen_id) {
             upload_chunk_data(c, cd);
-            uploaded += 1;
+            uploaded += most == 2 ? 2 : 1;
         }
     }
 }
@@ -382,12 +446,20 @@ terrain.Theme pick_startup_theme() {
             return sets.table()[set].theme;
         }
         if (al == "oldschool" || al == "old" || al == "retro") return .Oldschool;
+        string[] names = terrain.world_names();
+        for (int i, string f : terrain.places) {
+            if (al == "real" || al == lower(names[terrain.MADE_UP + i]) || al == f[f.len - imin(al.len, f.len):]) { start_place = f; return .Real; }
+        }
         if (al == "natural"   || al == "nature")               return .Natural;
         if (al == "industrial" || al == "factory")             return .Industrial;
         if (al == "cyberpunk" || al == "cyber" || al == "city") return .Cyberpunk;
     }
-    return terrain.Theme(rand_int(0, 3));
+    terrain.TerrainConfig any = terrain.to_world(terrain.TerrainConfig{}, rand_int(0, terrain.world_names().len - 1));
+    start_place = any.place;
+    return any.theme;
 }
+string start_place = "";
+bool asked_for(string word) { for (string a : sys.args()) if (lower(a) == word) return true; return false; }
 
 // Puts on the textures of a sub-category (or -1: the world's own), with a land and
 // a sky that suit them.
@@ -413,12 +485,13 @@ string land_name() { return (look.chosen >= 0 && st.cfg.theme == .Natural) ? set
 
 void name_world() {
     st.auto_cycle = false;
-    string name = terrain.theme_name(st.cfg.theme);
-    int sky = (st.cfg.theme == .Cyberpunk) ? 3 : 0;
+    string name = terrain.world_names()[terrain.world_of(st.cfg)];
+    int sky = (st.cfg.theme == .Cyberpunk) ? 3 : (st.cfg.theme == .Real) ? 1 : 0;
     if (look.chosen >= 0) {
         sky = look.worn.sky;
         name = look.worn.main + " / " + look.worn.name;
     }
+    skies.latitude = st.cfg.theme == .Real ? country.here.latitude : 200.0;
     skies.enter(look.worn, sky);
     sound.set_land(land_name());
     sound.set_place(look.worn.weather, look.worn.liquid, look.worn.name);
@@ -431,11 +504,24 @@ float start_height(float above) {
     switch! (st.cfg.theme) {
         case .Cyberpunk:            return 20.0;
         case .Oldschool:            return 30.0;
+        case .Real:                 return terrain.terrain_height(px, pz, st.cfg) + above * 3.0;
         case .Natural, .Industrial: return max(terrain.terrain_height(px, pz, st.cfg), st.cfg.water_level) + above;
     }
 }
 
 void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
+    bool real = theme == .Real;
+    if (real) {
+        if (!country.enter(st.cfg.place)) { print(format("no land in {}: {}", st.cfg.place, country.here.problem)); theme = .Natural; real = false; }
+    } else country.leave();
+    if (!real) st.cfg = st.cfg with { place = "" };
+    // Real land is much larger, and seen from much further
+    if (real != far_sighted) {
+        far_sighted = real;
+        st.fog_far = real ? 3200.0 : 245.0;
+        craft.can.ceiling = real ? (country.here.top - country.here.base) / country.metres * max(st.cfg.height_scale, 1.0) + 260.0 : 118.0;
+        if (!real) { horizon.clear(); px = 0.0; pz = 0.0; }
+    }
     st.cfg = st.cfg with { theme = theme, water_level = terrain.water_level(theme), plain = look.chosen >= 0, plant = plant_worn() };
 
     if (reset_pos && theme == .Cyberpunk) find_avenue();
@@ -452,9 +538,15 @@ void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
     // Synchronously rebuild inner 3x3 chunks so the switch is seamless on frame 1
     gen_id += 1;
     force_map = true;
+    if (reset_pos && real) to_start();
+    if (real) {                         // another thread builds it, the picture stays dark until then
+        for (Chunk c : chunks) { drop(c); c.pending = false; }
+        loading = 0.001;
+        if (worker_io != null) request_missing_chunks(true);
+    }
     int cx0 = int(floor((px + terrain.TILE * 0.5) / terrain.TILE));
     int cz0 = int(floor((pz + terrain.TILE * 0.5) / terrain.TILE));
-    for (int dz = -1; dz <= 1; dz++) {
+    if (!real) for (int dz = -1; dz <= 1; dz++) {
         for (int dx = -1; dx <= 1; dx++) {
             int gx = cx0 + dx;
             int gz = cz0 + dz;
@@ -474,6 +566,8 @@ void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
         if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
     }
 }
+
+bool far_sighted = false;
 
 bool! init() {
     rig.shake_size = 1.2;
@@ -510,7 +604,7 @@ bool! init() {
     terrain.Theme start_theme = pick_startup_theme();
     st = hud.TuningState{
         .want_set     = look.chosen,
-        .cfg          = terrain.default_config(start_theme),
+        .cfg          = terrain.default_config(start_theme) with { place = start_place },
         .fog_far      = 245.0,
         .cruise_speed = 38.0,
         .cloud_alt    = 74.0,
@@ -539,6 +633,7 @@ bool! init() {
     shared_tris_hi = terrain.make_grid_tris(terrain.RES_HI);
     shared_tris_lo = terrain.make_grid_tris(terrain.RES_LO);
     for (int i = 0; i < terrain.GRID * terrain.GRID; i++) chunks.push(Chunk{});
+    horizon.taken = taken;
 
     sound.init(start_theme);
     sound.set_land(land_name());
@@ -546,13 +641,14 @@ bool! init() {
     glider.init();
     try apply_world_theme(start_theme, true);
 
-    worker_io = spawn(terrain.chunk_worker, null);
+    worker_io = spawn(settle.chunk_worker, null);
     request_missing_chunks(true); // queues the outer 40 LOD chunks asynchronously!
 
     hud.init();
     apply();
     stage = stages.stage<Place>(.Title);
     stage.color = 0x101828;
+    if (asked_for("fly")) stage.go(.Flight);
     return true;
 }
 
@@ -568,7 +664,7 @@ void enter() {
     st.autopilot = true;            // behind the menu it flies by itself
     menu = stages.menu(hud.middle);
     menu.add("fly", "Fly");
-    menu.choice("world", "World", [terrain.theme_name(.Oldschool), terrain.theme_name(.Natural), terrain.theme_name(.Industrial), terrain.theme_name(.Cyberpunk)], int(st.cfg.theme));
+    menu.choice("world", "World", terrain.world_names(), terrain.world_of(st.cfg));
     settings();
     menu.add("quit", "Quit");
 }
@@ -609,7 +705,7 @@ void choose(float dt) {
         case "back":  stage.close();
         case "quit":  leaving = true;
         case "world":
-            st.cfg = st.cfg with { theme = terrain.Theme(menu.value("world")) };
+            st.cfg = terrain.to_world(st.cfg, menu.value("world"));
             st.theme_changed = true;
         case "rings", "music", "sound", "effects":
             bool had = glider.rings_enabled;
@@ -632,14 +728,23 @@ void draw_flat() {
         hud.large.center(stage.now == .Title ? "Endless Noise Fly" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
         if (stage.now == .Title && kept.best > 0) hud.middle.center(format("Best score: {}", kept.best), w / 2, h * 0.12 + 84, 0xB0E0FF);
         menu.draw(w / 2, h * 0.34 - 10);
-        hud.draw_keys(h - 154);
+        hud.draw_keys(h - 154 - (country.here.credits.len > 0 ? 44 : 0));
+        hud.draw_credits(h - 8);
     }
     if (stage.now == .Wreck || stage.now == .Flight && crashed) {
         float at = hud.draw_crash_overlay(crash_cause, final_score, kept.best, record, glider.rings_passed, dist_flown, crash_time);
         if (stage.now == .Wreck) menu.draw(w / 2, at - 10);
     }
+    if (loading > 0) {
+        set_color(10, 14, 26, 255);
+        fill_rect(0, 0, w, h);
+        hud.large.center(country.here.name, w / 2, h * 0.38, 0xFFE08A);
+        hud.middle.center("the land is on its way" + "..."[:int(clock_real * 2.0) % 4], w / 2, h * 0.38 + 96, 0xB0E0FF);
+        hud.draw_credits(h - 8);
+    }
     stage.draw();
 }
+float clock_real = 0.0;
 
 // ---------------------------------------------------------------------------
 // The scene, in the order it is drawn
@@ -668,16 +773,30 @@ void draw_solid() {
             if (s.over != null) s.over.get().wireframe = st.wireframe;
         }
     }
+    bool real = st.cfg.theme == .Real;
+    if (real && skies.w.pass != .Shadow) {
+        horizon.draw(seen_from, look.skin(terrain.REAL_WALL).get(), st.wireframe);
+        horizon.draw_stands(seen_from, st.wireframe);
+    }
     for (Chunk c : chunks) {
         if (c.theme != st.cfg.theme) continue;      // still of the land before
         g3d.Transform ct = place_of(c);
-        if (c.mesh != null) g3d.draw(c.mesh, ct, look.skin(terrain.GROUND).get());
-        for (Piece p : c.pieces) if (!look.is_cover(p.slot)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
+        g3d.Material ground = look.skin(terrain.GROUND).get();
+        if (real) ground = horizon.paint_of(c.gx, c.gz);
+        if (c.mesh != null && ground != null) g3d.draw(c.mesh, ct, ground);
+        for (Piece p : c.pieces) if (!look.is_cover(p.slot) && !(real && p.slot == terrain.GROUND)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
     }
     if (!crashed && st.chase_cam) {
         glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
     }
     glider.draw_rings(clock);
+}
+
+// The fine detail of real land, over the picture that it wears from afar, into which it fades
+void draw_close(Chunk c, g3d.Transform at) {
+    for (Piece p : c.pieces) if (p.slot == terrain.GROUND || p.slot != terrain.LIQUID && look.is_cover(p.slot)) {
+        g3d.draw(p.mesh, at, look.skin(p.slot).get() with { a = 254, fade_from = 30.0, fade_to = 175.0 });
+    }
 }
 
 // Grass, sand, snow and crust: the same ground again, more or less see-through.
@@ -687,6 +806,7 @@ void draw_covers() {
     for (Chunk c : chunks) {
         if (c.theme != st.cfg.theme) continue;      // still of the land before
         g3d.Transform ct = place_of(c);
+        if (st.cfg.theme == .Real) { draw_close(c, ct); continue; }
         if (c.mesh != null && ground.over != null) g3d.draw(c.mesh, ct, ground.over.get());
         for (Piece p : c.pieces) {
             look.Skin s = look.skin(p.slot, c.gx, c.gz);
@@ -707,9 +827,42 @@ void draw_glass() {
     }
 }
 
+// The lakes of real land, each at its own height. Only the nearest mirrors the world
+void draw_lakes() {
+    g3d.Material still = look.liquid(clock) with { wireframe = st.wireframe };
+    g3d.Material plain = still with { mirror = null };
+    if (country.here.sea) {
+        float each = terrain.TILE * float(terrain.GRID + 1);
+        for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) {
+            g3d.Transform t = g3d.Transform{ .x = (floor(px / 2560.0) + i * 0.5) * 2560.0, .y = -0.5, .z = (floor(pz / 2560.0) + j * 0.5) * 2560.0, .sx = 1280.0 / each, .sy = 1.0, .sz = 1280.0 / each };
+            g3d.draw(water_mesh, t, plain);
+        }
+    }
+    horizon.draw_water(seen_from, plain);
+    horizon.draw_stand_water(lake_level, still, plain);
+    for (Chunk c : chunks) {
+        if (c.theme != .Real) continue;
+        for (Piece p : c.pieces) if (p.slot == terrain.LIQUID) g3d.draw(p.mesh, place_of(c), abs(p.level - lake_level) < 0.3 ? still : plain);
+    }
+}
+float lake_level = -1000.0;             // of the lake that mirrors, or there is none near
+
+void find_lake() {
+    float least = 1.0e9;
+    lake_level = -1000.0;
+    for (Chunk c : chunks) {
+        if (!c.has_mesh || c.theme != .Real) continue;
+        for (Piece p : c.pieces) {
+            float dx = c.gx * terrain.TILE - px; float dz = c.gz * terrain.TILE - pz;
+            if (p.slot == terrain.LIQUID && dx * dx + dz * dz < least) { least = dx * dx + dz * dz; lake_level = p.level; }
+        }
+    }
+}
+
 // Water, lava, ice, or whatever fills the valleys of this world
 void draw_liquid() {
     if (!terrain.has_water(st.cfg.theme)) return;
+    if (st.cfg.theme == .Real) { draw_lakes(); return; }
     if (waters.here() && !st.wireframe) { waters.draw(clock); return; }
     g3d.Material m = look.liquid(clock) with { wireframe = st.wireframe };
     float snap_x = floor(px / terrain.TILE) * terrain.TILE;
@@ -723,7 +876,7 @@ void draw_liquid() {
 
 // Multi-layer sunlit/shaded drifting cloud deck
 void draw_clouds() {
-    if (skies.w.above.now.climate.closed) return;
+    if (skies.w.above.now.climate.closed || st.cfg.theme == .Real) return;     // real mountains are higher
     int lit = skies.w.above.now.air.cloud;
     int dim = skies.w.above.now.air.shade;
     cloud_top_mat.r = lit >> 16;
@@ -777,7 +930,12 @@ void draw_clear() {
 void draw_air() { look.drifting(seen_from, ground_below, clock); }
 
 bool frame(float dt) {
-    bool paused = stage.now == .Pause;
+    bool paused = stage.now == .Pause || loading > 0;
+    clock_real += dt;
+    if (loading > 0) {
+        loading += dt;
+        if (horizon.ready(px, pz) && taken(country.square_of(px), country.square_of(pz)) || loading > 60) { loading = 0.0; horizon.wait = 0.0; }
+    }
     float step_dt = paused ? 0.0 : min(dt, 0.05);
     clock += step_dt;
     shown_fps = shown_fps * 0.92 + (1.0 / max(dt, 0.001)) * 0.08;
@@ -817,7 +975,7 @@ bool frame(float dt) {
                 st.auto_cycle = !st.auto_cycle;
             case .G:
                 look.chosen = -1;
-                st.cfg = st.cfg with { theme = terrain.Theme((int(st.cfg.theme) + 1) % terrain.THEMES) };
+                st.cfg = terrain.to_world(st.cfg, terrain.world_of(st.cfg) + 1);
                 st.theme_changed = true;
         }
     }
@@ -896,6 +1054,12 @@ bool frame(float dt) {
                 target_yaw_vel = sin(clock * 0.17) * 0.24;
             }
         }
+        if (st.cfg.theme == .Real && !country.inside(px, pz, country.EDGE)) {
+            // the land ends there: home, gently
+            float home = atan2((country.here.west + country.here.east) * 0.5 - px, pz - (country.here.north + country.here.south) * 0.5);
+            float off = wrap(home - yaw + PI, 0.0, TAU) - PI;
+            if (abs(off) > 0.5) target_yaw_vel = clamp(off * 1.2, -1.2, 1.2);
+        }
         craft.can.speed = st.cruise_speed + glider.boost_burst * 24.0;
         craft.can.boost = BOOST_SPEED + glider.boost_burst * 16.0 - craft.can.speed;
         craft.pos = vec3.of(px, py, pz);        // the autopilot or a new world may have moved it
@@ -934,6 +1098,10 @@ bool frame(float dt) {
             float sway = sin(clock * 0.45);
             float desired_y = 0.0;
             switch! (st.cfg.theme) {
+                case .Real:
+                    float over = max(ground_here, ground_ahead);
+                    for (int k = 2; k < 6; k++) over = max(over, terrain.terrain_height(px + fwd_x * 26.0 * k, pz + fwd_z * 26.0 * k, st.cfg));
+                    desired_y = over + 16.0 + sway * 3.5;
                 case .Natural:    desired_y = max(ground_here, ground_ahead) + 14.0 + sway * 3.5;
                 case .Industrial: desired_y = max(ground_here, ground_ahead) + 22.0 + sway * 3.5;
                 case .Oldschool:  desired_y = 36.0 + sway * 3.5;
@@ -963,7 +1131,7 @@ bool frame(float dt) {
 
         float step_dx = px - old_px;
         float step_dz = pz - old_pz;
-        dist_flown += sqrt(step_dx * step_dx + step_dz * step_dz) * 10.0;
+        dist_flown += sqrt(step_dx * step_dx + step_dz * step_dz) * terrain.metres(st.cfg.theme);
 
         // Collision checks against land, liquid (water/lava), trees, boulders, buildings & monuments
         if (!st.autopilot && invuln_t <= 0.0) {
@@ -975,8 +1143,10 @@ bool frame(float dt) {
 
             if (py <= land_h + 0.55) {
                 py = max(land_h + 0.35, terrain.has_water(st.cfg.theme) ? st.cfg.water_level + 0.35 : 0.35);
-                crash_ship(terrain.ground_label(st.cfg.theme), vx, vy, vz);
-            } else if (terrain.has_water(st.cfg.theme) && py <= waters.level(px, pz, clock, st.cfg) + 0.45) {
+                string on = terrain.ground_label(st.cfg.theme);
+                if (st.cfg.theme == .Real) on = upper(country.LABELS[kind_below(px, pz)]);
+                crash_ship(on, vx, vy, vz);
+            } else if (st.cfg.theme != .Real && terrain.has_water(st.cfg.theme) && py <= waters.level(px, pz, clock, st.cfg) + 0.45) {
                 py = waters.level(px, pz, clock, st.cfg) + 0.35;
                 crash_ship(look.liquid_label(), vx, vy, vz);
             } else {
@@ -999,7 +1169,7 @@ bool frame(float dt) {
             float agl = py - ground_here;
             if (agl < 9.0 && speed > 12.0 && wake_wait <= 0.0) {
                 wake_wait = 0.07;
-                bool over_liquid = terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
+                bool over_liquid = st.cfg.theme == .Real ? over_water(px, pz) : terrain.has_water(st.cfg.theme) && ground_here <= st.cfg.water_level + 0.01;
                 if (over_liquid && waters.here()) g3d.splash(px, pz, clock, 1.6);
                 look.wake(st.cfg.theme, over_liquid, px, ground_here, pz, vx, vz, clock);
             }
@@ -1009,6 +1179,14 @@ bool frame(float dt) {
 
     request_missing_chunks(false);
     poll_ready_chunks();
+    if (st.cfg.theme == .Real) {
+        horizon.update(px, pz, st.fog_far, step_dt, gen_id, st.cfg);
+        if (loading == 0) horizon.update_stands(px, pz, step_dt, worker_io, st.cfg);
+        if (seen_from != null) horizon.look_around(seen_from, st.cfg.height_scale, dt);
+        find_lake();
+        string near = horizon.near_what(px, pz);
+        st.where = country.LABELS[kind_below(px, pz)] + (near == "" ? "" : ", " + near);
+    } else st.where = "";
     // Chase camera behind the banking glider, cockpit, or round the wreck. The rig glides
     // from one to the next and keeps the camera above the ground.
     vec3.Vec3 ahead = vec3.of(fwd_x * cos(pitch), sin(pitch), fwd_z * cos(pitch));
@@ -1023,7 +1201,8 @@ bool frame(float dt) {
                             : camera3d.cockpit(at, ahead, craft.bank * 0.68);
         shot.fov = fov_cur;
     }
-    shot.far = 480.0;
+    shot.far = st.cfg.theme == .Real ? st.fog_far * 2.0 : 480.0;
+    if (st.cfg.theme == .Real && st.chase_cam) shot.near = 0.6;
     rig.clearance = crashed ? 3.5 : 2.0;
     g3d.Camera cam = rig.update(shot, step_dt);
     seen_from = cam;
@@ -1052,13 +1231,14 @@ bool frame(float dt) {
 
     // The same scene for the shadows, for the mirror and for the picture itself
     skies.w.fancy = look.fancy;
-    skies.w.mirror = look.has_mirror();
-    skies.w.mirror_height = look.mirror_height(st.cfg);
-    skies.w.above.far = st.fog_far;
+    skies.w.mirror = st.cfg.theme == .Real ? lake_level > -999.0 : look.has_mirror();
+    skies.w.mirror_height = st.cfg.theme == .Real ? lake_level : look.mirror_height(st.cfg);
+    skies.level = st.cfg.theme == .Real ? ground_below : 6.0;
+    skies.w.above.far = st.cfg.theme == .Real ? horizon.haze : st.fog_far;
     float heat = clamp(1.0 - (py - st.cfg.water_level - 4.0) / 26.0, 0.0, 1.0);
     skies.w.post = look.finish(crashed ? 0.0 : hurry, heat, crashed, step_dt);
     skies.w.render(cam, scene);
-    look.draw_frost(py, step_dt);
+    look.draw_frost(st.cfg.theme == .Real ? 0.0 : py, step_dt);
 
     if (stage.shows(.Flight) && !crashed) {
         if (st.show_hud) {
@@ -1085,6 +1265,7 @@ void shutdown() {
     hud.shutdown();
     look.shutdown();
     waters.free();
+    horizon.shutdown();
     skies.w.free();
     if (water_mesh != null)  g3d.free_mesh(water_mesh);
     if (cloud_mesh != null)  g3d.free_mesh(cloud_mesh);

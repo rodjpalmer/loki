@@ -541,6 +541,7 @@ void stop() {
 }
 
 void play(terrain.Theme which) {
+    if (which == .Real) which = .Natural;       // they sound the same
     stop();
     theme = which;
     for (int p = 0; p < PARTS; p++) {
@@ -552,7 +553,7 @@ void play(terrain.Theme which) {
         case .Oldschool:  hire_jungle();
         case .Industrial: hire_factory();
         case .Cyberpunk:  hire_chrome();
-        case .Natural:    hire_nature(); chord_timer = 0.25; chord_step = 0;
+        case .Natural, .Real: hire_nature(); chord_timer = 0.25; chord_step = 0;
     }
     start();
 }

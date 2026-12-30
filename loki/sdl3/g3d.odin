@@ -75,6 +75,8 @@ class Material {
     bool blend;             // what its texture has between clear and solid is see-through: smoke, glows, glass.
                             // Drawn like an a below 255: after the solid things, see sort()
     float bare;             // how much less of coat() and wet() it gets, 0..1. 1: none, for what moves or is indoors
+    float fade_from, fade_to; // dissolves with the distance to the camera, between these (0: it doesn't). With an a
+                            // below 255: detail that lies over something plainer
 }
 
 // Water, for draw_water. std:3d/water has lakes and seas ready made, and surfaces that know how deep they are.
@@ -1518,7 +1520,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	covered := 1 - clamp(field_f(mat, "bare"), 0, 1)
 	if unlit do covered = 0
 	coated, soaked := g3d.coat.a * covered, g3d.wet.x * covered
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || field_f(mat, "fade_to") > 0
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
@@ -1540,7 +1542,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	s.data.maps.y = reflects
 	s.data.coat, s.data.coat_on = g3d.coat, g3d.coat_on
 	s.data.coat.a = coated
-	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, 0}
+	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, field_f(mat, "fade_to")}
 	s.data.maps.z = clamp(field_f(mat, "blur"), 0, 1)
 	if mirror.kind == .Struct && reflects > 0 {
 		s.mirror = gpu_texture_of(vm, mirror)
@@ -1550,7 +1552,7 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	if s.normal == nil || s.glow == nil || s.mirror == nil do return s, false
 
 	u, v := field_f(mat, "slide_u"), field_f(mat, "slide_v")
-	s.data.slide = {u, v, 1 if u != 0 || v != 0 else 0, 0}
+	s.data.slide = {u, v, 1 if u != 0 || v != 0 else 0, field_f(mat, "fade_from")}
 	s.data.sky = g3d.sky_color
 	s.data.sky.w = g3d.around_strength if g3d.around != nil else 0
 	s.data.ground = g3d.scene.ambient * 0.5

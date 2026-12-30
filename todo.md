@@ -355,8 +355,8 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 Real places as game worlds that work offline, from open data. Done: `std:geo`, `std:tiles`, `std:terrain`, `std:places` and `std:slippy`, with `apps/atlas`; the files of [`std:region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
 
-1. [ ] **Fly over real ground:** a fifth world "Real" in `apps/noise_fly`. One unit is 10 m, a region of 40 x 40 km, a coarse mesh of all of it far away, colours by the real height and latitude, a choice of places, a gentle turn at the edge, true heights with a slider. The hook is `terrain_height(x, z, cfg)` and the copy of it in `build_chunk`; `TerrainConfig` is copied to the worker, so hand the region over once.
-2. [ ] **Roads, houses and water as meshes:** from the layers of a region for `g3d.Builder` or `loki:csg`. Roads that lie on the ground, bridges by their `level`, roofs.
+1. [ ] **More for real land in `apps/noise_fly`,** which flies over any region of `std:region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, towns), a page to choose and fetch a place in the game itself, `lights` in towns at night.
+2. [ ] **Roads, houses and water as meshes, for every game:** `apps/noise_fly/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
 3. [ ] **From plants to models:** families choose presets of `std:3d/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:shiny`. Birds, frogs and insects by region for the sounds.
 4. [ ] **More builders in `apps/geofetch`:**
    - `canopy`, how high the trees stand, from Meta and WRI (1 m). Its files have no tiles and no smaller versions, so find out first what a chunk costs.

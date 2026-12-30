@@ -1,0 +1,493 @@
+// apps/noise_fly/country.loki
+// A real place, as apps/geofetch fetched it (std:region): one map of its heights, one of what the ground
+// is, and its lakes, houses, roads and names, all in the units of the game. settle.loki builds the land
+// from it. Beyond its border the maps go on as in a mirror, so that the land doesn't end in sight.
+//
+// Each thread has its own copy of this module, and reads what it needs: enter() the heights, at once;
+// survey() the rest, for one chunk of the region after the other.
+
+import "loki:app";
+import "loki:math";
+import "std:region";
+import "std:geo";
+import "std:strings";
+
+float metres = 5.0;                     // in one unit of the game. All that is real is this much smaller
+
+// What the ground is. The first ones are those of the layer `cover`
+const string[] KINDS = ["unknown", "forest", "needle forest", "leaf forest", "mixed forest", "mangrove", "scrub", "grass", "moss", "wetland",
+    "crops", "orchard", "vineyard", "bare", "rock", "scree", "sand", "water", "ice", "urban", "park", "road", "track", "rail", "house", "river"];
+const int NEEDLES = 2;
+const int LEAVES  = 3;
+const int MANGROVE = 5;
+const int SCRUB   = 6;
+const int GRASS   = 7;
+const int CROPS   = 10;
+const int ORCHARD = 11;
+const int ROCK    = 14;
+const int SCREE   = 15;
+const int SAND    = 16;
+const int WATER   = 17;
+const int ICE     = 18;
+const int URBAN   = 19;
+const int PARK    = 20;
+const int ROAD    = 21;
+const int TRACK   = 22;
+const int RAIL    = 23;
+const int HOUSE   = 24;
+const int RIVER   = 25;
+const int[] COLORS = [0x74805a, 0x334c2e, 0x2b432b, 0x486233, 0x395431, 0x3d5c44, 0x68764a, 0x687f43, 0x737f56, 0x63795a,
+    0x9a9058, 0x647c42, 0x7b7e48, 0x9b8f7a, 0x8d8880, 0xa59f94, 0xd8c794, 0x24485c, 0xe6eef4, 0x7a776a, 0x65813f, 0x97928a, 0x8a7c60, 0x5e5a58, 0x7a5444, 0x33606e];
+const string[] LABELS = ["Open Land", "Forest", "Pine Forest", "Leaf Forest", "Mixed Forest", "Mangroves", "Scrub", "Meadows", "Moss", "Wetland",
+    "Fields", "Orchards", "Vineyards", "Bare Ground", "Rock", "Scree", "Sand", "Open Water", "Ice", "Town", "Park", "Road", "Track", "Railway", "Houses", "River"];
+bool wooded(int kind) { return kind >= 1 && kind <= MANGROVE; }
+
+// Cells of the map of the ground in a chunk of the region: 10 m each
+const int ACROSS = 720;
+const int DOWN   = 1080;
+const int STEPS  = 360;                 // of the heights
+
+struct Lake { float level; float x0, z0, x1, z1; string name; }
+struct House { float x, z, ux, uz, long, wide, high; string kind; }     // a box, `ux uz` along its length. Half sizes
+struct Way { float x0, z0, x1, z1, wide; string kind; }                 // a piece of a road
+struct Rope { float x0, y0, z0, x1, y1, z1; bool pole; }                // a piece of a lift, with a pole at its start
+struct Mark { float x, y, z; string kind, name; int people; }           // something with a name
+class Near { House[] houses; Way[] ways; Rope[] ropes; }                // in a square of the game
+
+class Country {
+    string folder, name;
+    string problem;                     // "" or why there is none
+    region.Region source;
+    float  latitude;
+    float  base, top;                   // metres above the sea, of y = 0 and of the highest point
+    bool   sea;
+    float  west, north, east, south;    // its border
+    int    row0, col0, rows, cols;      // chunks of the region
+    int    across, down;                // of `heights`, rows from north to south
+    f32[]  heights;
+    float  per_x, per_z;                // cells of it in a unit
+    u8[]   ground;                      // made by the first survey()
+    bool[] there, surveyed;             // each chunk
+    Lake[] lakes;
+    map[int]Near near;                  // by square_key
+    House[] tall;                       // houses that one sees from afar
+    string[] credits;
+}
+Country here = Country{ .problem = "nowhere" };
+
+const float EDGE = 600.0;               // so far from the border one is turned round
+const float SQUARE = 64.0;              // terrain.TILE
+int square_key(int gx, int gz) { return (gz + 32768) * 65536 + gx + 32768; }
+int square_of(float v) { return int(floor((v + SQUARE * 0.5) / SQUARE)); }
+
+string bare(string f) { return f[f.len - 1:] == "/" ? f[:f.len - 1] : f; }
+// The folders of `places` in assets, and in state for those one has fetched oneself
+string[] folders() {
+    string[] all = [];
+    for (string f : app.assets.list("places/*") catch []) all.push("assets/" + bare(f));
+    for (string f : app.state.list("places/*") catch []) all.push("state/" + bare(f));
+    return all;
+}
+region.Region! source_of(string folder) {
+    bool own = folder[:6] == "state/";
+    string from = folder[own ? 6 : 7:];
+    return try region.open_from(binary!(string name) => own ? app.state.read(from + "/" + name) : app.assets.read(from + "/" + name));
+}
+string title_of(string folder) {
+    region.Region r = source_of(folder) catch return folder;
+    return r.name;
+}
+
+// Makes this the land. Its heights are there afterwards; false: there is no such place, see here.problem
+bool enter(string folder) {
+    if (here.folder == folder) return here.problem == "";
+    here = Country{ .folder = folder };
+    load() catch (e) { here.problem = e.message; return false; };
+    return true;
+}
+void leave() { here = Country{ .problem = "nowhere" }; }
+
+region.Key key_at(int i) {
+    int col = here.col0 + i % here.cols;
+    return region.Key{here.row0 + here.rows - 1 - i / here.cols, (col + 5400) % 3600 - 1800};
+}
+
+void! load() {
+    Country c = here;
+    region.Region r = try source_of(c.folder);
+    c.source = r;
+    c.name = r.name;
+    c.latitude = r.start.lat;
+    int mid = region.key_of(r.start).col;
+    int low_row = 9999; int high_row = -9999; int low_col = 9999; int high_col = -9999;
+    for (string name : r.plan.chunks) {
+        string[] p = strings.split(name, "_");
+        if (p.len != 2) return error(.Invalid, "region.toml: a chunk should be like 474_109");
+        int row = try parse_int(p[0]);
+        int col = mid + ((try parse_int(p[1])) - mid + 5400) % 3600 - 1800;     // on this side of the world
+        low_row = imin(low_row, row); high_row = imax(high_row, row);
+        low_col = imin(low_col, col); high_col = imax(high_col, col);
+    }
+    if (r.plan.chunks.len == 0) return error(.NotFound, "the region has no chunks");
+    c.row0 = low_row; c.col0 = low_col;
+    c.rows = high_row - low_row + 1; c.cols = high_col - low_col + 1;
+    if (c.rows * c.cols > 400) return error(.Invalid, "the region is too big");
+    region.Point size = r.chunk_size();
+    region.Point corner = r.point(geo.Place{low_row / 10.0, region.key_of(r.start).col / 10.0});
+    c.west = (corner.x + (low_col - mid) * size.x) / metres;
+    c.south = corner.z / metres;
+    c.east = c.west + c.cols * size.x / metres;
+    c.north = c.south - c.rows * size.z / metres;
+    c.across = c.cols * STEPS + 1;
+    c.down = c.rows * STEPS + 1;
+    c.per_x = STEPS * metres / size.x;
+    c.per_z = STEPS * metres / size.z;
+    c.heights = make(f32[], c.across * c.down);
+    c.there = make(bool[], c.rows * c.cols);
+    c.surveyed = make(bool[], c.rows * c.cols);
+    float low = 99999; float high = -99999;
+    for (int i = 0; i < c.there.len; i++) {
+        region.Key k = key_at(i);
+        region.Chunk q = r.chunk(k);
+        if (q == null) continue;
+        c.there[i] = true;
+        region.Grid g = try q.grid("heights");
+        low = min(low, g.low); high = max(high, g.high);
+        region.Layer w = q.find("water");
+        if (w != null) for (string kind : w.things.kinds) if (kind == "sea") c.sea = true;
+        copy_heights(g, i % c.cols * STEPS, i / c.cols * STEPS);
+        q.grids.clear();
+    }
+    if (r.loaded.len == 0 || low > high) return error(.NotFound, r.problem == "" ? "the region has no chunks" : r.problem);
+    c.base = c.sea ? min(0, low) : low;
+    c.top = high;
+    if (c.sea) c.base = 0;
+    for (int i = 0; i < c.there.len; i++) if (!c.there[i]) fill_heights(i % c.cols * STEPS, i / c.cols * STEPS, f32(c.base));
+    c.credits = r.credits(["heights", "cover", "water", "streams", "roads", "buildings", "places"]);
+}
+
+void copy_heights(region.Grid g, int x0, int y0) {
+    int wide = here.across;
+    f32[] to = here.heights;
+    f32[] from = g.values;
+    bool same = g.across == STEPS + 1 && g.down == STEPS + 1;
+    for (int y = 0; y <= STEPS; y++) {
+        int row = (y0 + y) * wide + x0;
+        int back = (STEPS - y) * (STEPS + 1);
+        for (int x = 0; x <= STEPS; x++) to[row + x] = same ? from[back + x] : f32(g.at(float(x) / STEPS, 1 - float(y) / STEPS));
+    }
+}
+// Where there is no chunk. The edges belong to the neighbours
+void fill_heights(int x0, int y0, f32 v) {
+    for (int y = 1; y < STEPS; y++) for (int x = 1; x < STEPS; x++) here.heights[(y0 + y) * here.across + x0 + x] = v;
+}
+
+// ---------------------------------------------------------------------------
+// Heights
+// ---------------------------------------------------------------------------
+
+int mirrored(int i, int n) {
+    if (i < 0) i = -i;
+    if (i >= n) i = 2 * n - 2 - i;
+    return imax(0, imin(i, n - 1));
+}
+
+// How high the land is, in units, at 1 : 1. Smooth, and rough where it is steep: the map knows a point
+// every 30 m only. `rough` 0: without that
+float height(float x, float z, float rough = 1.0) {
+    Country c = here;
+    if (c.across == 0) return 0.0;
+    float gx = (x - c.west) * c.per_x;
+    float gz = (z - c.north) * c.per_z;
+    int ix = int(floor(gx)); int iz = int(floor(gz));
+    float t = gx - ix; float s = gz - iz;
+    // cubic curves through the points (Catmull-Rom), and their slopes
+    float t2 = t * t; float t3 = t2 * t;
+    float a0 = -0.5 * t3 + t2 - 0.5 * t;  float a1 = 1.5 * t3 - 2.5 * t2 + 1.0;
+    float a2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t; float a3 = 0.5 * t3 - 0.5 * t2;
+    float s2 = s * s; float s3 = s2 * s;
+    float b0 = -0.5 * s3 + s2 - 0.5 * s;  float b1 = 1.5 * s3 - 2.5 * s2 + 1.0;
+    float b2 = -1.5 * s3 + 2.0 * s2 + 0.5 * s; float b3 = 0.5 * s3 - 0.5 * s2;
+    int w = c.across;
+    int x0 = ix - 1; int x1 = ix; int x2 = ix + 1; int x3 = ix + 2;
+    int r0 = (iz - 1) * w; int r1 = iz * w; int r2 = r1 + w; int r3 = r2 + w;
+    if (ix < 1 || iz < 1 || ix + 2 >= w || iz + 2 >= c.down) {
+        x0 = mirrored(x0, w); x1 = mirrored(x1, w); x2 = mirrored(x2, w); x3 = mirrored(x3, w);
+        r0 = mirrored(iz - 1, c.down) * w; r1 = mirrored(iz, c.down) * w; r2 = mirrored(iz + 1, c.down) * w; r3 = mirrored(iz + 2, c.down) * w;
+    }
+    f32[] h = c.heights;
+    float h11 = float(h[r1 + x1]); float h12 = float(h[r1 + x2]); float h21 = float(h[r2 + x1]); float h22 = float(h[r2 + x2]);
+    float m = (a0 * float(h[r0 + x0]) + a1 * float(h[r0 + x1]) + a2 * float(h[r0 + x2]) + a3 * float(h[r0 + x3])) * b0
+            + (a0 * float(h[r1 + x0]) + a1 * h11        + a2 * h12        + a3 * float(h[r1 + x3])) * b1
+            + (a0 * float(h[r2 + x0]) + a1 * h21        + a2 * h22        + a3 * float(h[r2 + x3])) * b2
+            + (a0 * float(h[r3 + x0]) + a1 * float(h[r3 + x1]) + a2 * float(h[r3 + x2]) + a3 * float(h[r3 + x3])) * b3;
+    float y = (m - c.base) / metres;
+    if (rough <= 0.0) return y;
+    float dx = lerp(h12 - h11, h22 - h21, s) * c.per_x / metres;
+    float dz = lerp(h21 - h11, h22 - h12, t) * c.per_z / metres;
+    float steep = clamp((sqrt(dx * dx + dz * dz) - 0.55) * 1.4, 0.0, 1.0);
+    if (steep <= 0.0) return y;
+    return y + math.fbm2(x * 0.09, z * 0.09, 4, 2.1, 0.55, 77) * steep * rough * 3.0;
+}
+float altitude(float y) { return here.base + y * metres; }
+
+bool inside(float x, float z, float margin = 0.0) {
+    return x > here.west + margin && x < here.east - margin && z > here.north + margin && z < here.south - margin;
+}
+
+// ---------------------------------------------------------------------------
+// The ground
+// ---------------------------------------------------------------------------
+
+int kind_at(float x, float z) {
+    Country c = here;
+    int w = c.cols * ACROSS; int h = c.rows * DOWN;
+    int ix = int(floor((x - c.west) * w / (c.east - c.west)));
+    int iz = int(floor((z - c.north) * h / (c.south - c.north)));
+    if (ix < 0 || iz < 0 || ix >= w || iz >= h) { ix = mirrored(ix, w); iz = mirrored(iz, h); }
+    return int(c.ground[iz * w + ix]);
+}
+
+// Reads the chunks of the region that this rectangle touches, if that wasn't done before. `whole`: also
+// their houses and roads one by one, which only the land nearby has
+void survey(float x0, float z0, float x1, float z1, bool whole) {
+    Country c = here;
+    if (c.across == 0) return;
+    if (c.ground.len == 0) c.ground = make(u8[], c.cols * ACROSS * c.rows * DOWN);
+    float wide = (c.east - c.west) / c.cols;
+    float high = (c.south - c.north) / c.rows;
+    // what lies beyond the border is what lies before it
+    if (x0 < c.west) x1 = max(x1, 2 * c.west - x0);
+    if (x1 > c.east) x0 = min(x0, 2 * c.east - x1);
+    if (z0 < c.north) z1 = max(z1, 2 * c.north - z0);
+    if (z1 > c.south) z0 = min(z0, 2 * c.south - z1);
+    int i0 = imax(int((x0 - c.west) / wide), 0); int i1 = imin(int((x1 - c.west) / wide), c.cols - 1);
+    int j0 = imax(int((z0 - c.north) / high), 0); int j1 = imin(int((z1 - c.north) / high), c.rows - 1);
+    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+        int n = j * c.cols + i;
+        if (c.surveyed[n]) continue;
+        c.surveyed[n] = true;
+        if (c.there[n]) read_chunk(n, whole) catch (e) { print("noise_fly:", e.message); };
+        else for (int y = 0; y < DOWN; y++) for (int x = 0; x < ACROSS; x++) c.ground[(j * DOWN + y) * c.cols * ACROSS + i * ACROSS + x] = u8(c.sea ? WATER : 0);
+    }
+}
+
+int code_of(string kind) { for (int i, string k : KINDS) if (k == kind) return i; return 0; }
+
+// The areas of a layer into the map of the ground. `code` for each kind; -1: not this one
+void paint(region.Things t, int x0, int y0, int[] code, bool all) {
+    if (!all) {                         // painted() says 0 where there is nothing: move all kinds up by one
+        string[] kinds = [""];
+        for (string k : t.kinds) kinds.push(k);
+        int[] more = [-1];
+        for (int k : code) more.push(k);
+        code = more;
+        t.kinds = kinds;
+        for (int i = 0; i < t.kind_of.len; i++) t.kind_of[i] = u16(int(t.kind_of[i]) + 1);
+    }
+    f32[] g = region.painted(t, ACROSS, DOWN).values;
+    int w = here.cols * ACROSS;
+    u8[] to = here.ground;
+    for (int y = 0; y < DOWN; y++) {
+        int from = (DOWN - 1 - y) * ACROSS;
+        int row = (y0 + y) * w + x0;
+        for (int x = 0; x < ACROSS; x++) {
+            int k = code[int(g[from + x])];
+            if (k >= 0) to[row + x] = u8(k);
+        }
+    }
+}
+void dot(int x, int y, int x0, int y0, int code) {
+    if (x >= 0 && y >= 0 && x < ACROSS && y < DOWN) here.ground[(y0 + y) * here.cols * ACROSS + x0 + x] = u8(code);
+}
+void line(int[] p, int x0, int y0, int code) {
+    for (int k = 0; k + 3 < p.len; k += 2) {
+        float x = float(p[k]) * ACROSS / region.FULL;
+        float y = DOWN - float(p[k + 1]) * DOWN / region.FULL;
+        float dx = float(p[k + 2]) * ACROSS / region.FULL - x;
+        float dy = DOWN - float(p[k + 3]) * DOWN / region.FULL - y;
+        int steps = int(max(abs(dx), abs(dy))) + 1;
+        for (int s = 0; s <= steps; s++) dot(int(x + dx * s / steps), int(y + dy * s / steps), x0, y0, code);
+    }
+}
+
+Near near_at(float x, float z) {
+    int key = square_key(square_of(x), square_of(z));
+    if (!here.near.has(key)) here.near[key] = Near{};
+    return here.near[key];
+}
+
+void! read_chunk(int n, bool whole) {
+    Country c = here;
+    region.Key key = key_at(n);
+    region.Chunk q = c.source.chunk(key);
+    int x0 = n % c.cols * ACROSS;
+    int y0 = n / c.cols * DOWN;
+    // from positions in the chunk to units: x0 + x * kx, z0 - y * kz
+    float left = c.west + (c.east - c.west) * (n % c.cols) / c.cols;
+    float foot = c.north + (c.south - c.north) * (n / c.cols + 1) / c.rows;
+    float kx = (c.east - c.west) / c.cols / region.FULL;
+    float kz = (c.south - c.north) / c.rows / region.FULL;
+
+    if (q.has("cover")) {
+        region.Things t = try q.things("cover");
+        paint(t, x0, y0, [code_of(k) for k in t.kinds], true);
+    }
+    if (q.has("water")) {
+        region.Things t = try q.things("water");
+        for (int i = 0; i < t.count; i++) {
+            string kind = t.kind(i);
+            if (kind == "river") continue;
+            float level = kind == "sea" ? 0.0 : t.number(i, "level");
+            if (level != level) continue;
+            Lake l = Lake{ .level = (level - c.base) / metres, .x0 = 1.0e9, .z0 = 1.0e9, .x1 = -1.0e9, .z1 = -1.0e9, .name = t.text(i, "name") };
+            for (int p = 0; p < t.parts(i); p++) {
+                int[] at = t.points(i, p);
+                for (int k = 0; k < at.len; k += 2) {
+                    float x = left + at[k] * kx; float z = foot - at[k + 1] * kz;
+                    l.x0 = min(l.x0, x); l.x1 = max(l.x1, x); l.z0 = min(l.z0, z); l.z1 = max(l.z1, z);
+                }
+            }
+            c.lakes.push(l);
+        }
+        paint(t, x0, y0, [k == "river" ? RIVER : WATER for k in t.kinds], false);
+    }
+    if (q.has("streams")) {
+        region.Things t = try q.things("streams");
+        for (int i = 0; i < t.count; i++) if (t.kind(i) != "stream") for (int p = 0; p < t.parts(i); p++) line(t.points(i, p), x0, y0, RIVER);
+    }
+    if (q.has("roads")) {
+        region.Things t = try q.things("roads");
+        int[] looks = [];
+        for (string k : t.kinds) looks.push(k == "track" ? TRACK : k == "rail" ? RAIL : k == "path" || k == "lift" ? -1 : ROAD);
+        for (int look : [TRACK, RAIL, ROAD]) for (int i = 0; i < t.count; i++) {
+            if (looks[int(t.kind_of[i])] == look && !(t.number(i, "level") < 0)) for (int p = 0; p < t.parts(i); p++) line(t.points(i, p), x0, y0, look);
+        }
+        if (whole) for (int i = 0; i < t.count; i++) {
+            string kind = t.kind(i);
+            if (kind == "path" || t.number(i, "level") < 0) continue;       // tunnels
+            for (int p = 0; p < t.parts(i); p++) {
+                int[] at = t.points(i, p);
+                float[] xz = [];
+                for (int k = 0; k + 1 < at.len; k += 2) { xz.push(left + at[k] * kx); xz.push(foot - at[k + 1] * kz); }
+                if (kind == "lift") hang(xz); else pave(xz, kind, t.number(i, "width"));
+            }
+        }
+    }
+    if (q.has("buildings")) {
+        region.Things t = try q.things("buildings");
+        for (int i = 0; i < t.count; i++) {
+            House h = house(t.points(i, 0), left, foot, kx, kz);
+            if (h.long <= 0) continue;
+            h.kind = t.kind(i);
+            float high = t.number(i, "height");
+            if (high != high) high = usual_height(h);
+            h.high = clamp(high, 2.5, 500.0) / metres;
+            int px = int((h.x - left) / kx * ACROSS / region.FULL);
+            int py = int(DOWN - (foot - h.z) / kz * DOWN / region.FULL);
+            int more = h.long * metres > 12 ? 1 : 0;
+            for (int b = 0; b <= more; b++) for (int a = 0; a <= more; a++) dot(px + a, py + b, x0, y0, HOUSE);
+            if (whole) near_at(h.x, h.z).houses.push(h);
+            else if (h.high * metres > 26) c.tall.push(h);
+        }
+    }
+    c.source.forget(key);               // what is unpacked is big
+}
+
+float usual_height(House h) {
+    float area = h.long * h.wide * 4 * metres * metres;
+    if (h.kind == "church") return 13;
+    if (h.kind == "tower") return 24;
+    return area < 45 ? 3.5 : area < 500 ? 7.5 : 9;
+}
+
+// The box around an outline, along its longest side
+House house(int[] p, float left, float foot, float kx, float kz) {
+    float best = 0; float ux = 1; float uz = 0;
+    int n = p.len / 2;
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        float dx = (p[j * 2] - p[i * 2]) * kx; float dz = (p[i * 2 + 1] - p[j * 2 + 1]) * kz;
+        float d = dx * dx + dz * dz;
+        if (d > best) { best = d; float len = sqrt(d); ux = dx / len; uz = dz / len; }
+    }
+    if (best <= 0) return House{};
+    float a0 = 1.0e9; float a1 = -1.0e9; float b0 = 1.0e9; float b1 = -1.0e9;
+    for (int i = 0; i < n; i++) {
+        float x = left + p[i * 2] * kx; float z = foot - p[i * 2 + 1] * kz;
+        float a = x * ux + z * uz; float b = z * ux - x * uz;
+        a0 = min(a0, a); a1 = max(a1, a); b0 = min(b0, b); b1 = max(b1, b);
+    }
+    float a = (a0 + a1) / 2; float b = (b0 + b1) / 2;
+    if (b1 - b0 > a1 - a0) return House{ .x = a * ux - b * uz, .z = a * uz + b * ux, .ux = -uz, .uz = ux, .long = (b1 - b0) / 2, .wide = (a1 - a0) / 2 };
+    return House{ .x = a * ux - b * uz, .z = a * uz + b * ux, .ux = ux, .uz = uz, .long = (a1 - a0) / 2, .wide = (b1 - b0) / 2 };
+}
+
+// A road, in short pieces that can follow the land
+void pave(float[] xz, string kind, float width) {
+    float usual = 5;
+    switch (kind) {
+        case "motorway": usual = 14;
+        case "main":     usual = 8;
+        case "street":   usual = 5.5;
+        case "track":    usual = 3.5;
+        case "rail":     usual = 4;
+        case "runway":   usual = 45;
+    }
+    if (width == width && width > 1) usual = width;
+    float wide = max(usual / metres, 0.7);
+    for (int k = 0; k + 3 < xz.len; k += 2) {
+        float dx = xz[k + 2] - xz[k]; float dz = xz[k + 3] - xz[k + 1];
+        int steps = int(sqrt(dx * dx + dz * dz) / 2.5) + 1;
+        for (int s = 0; s < steps; s++) {
+            Way w = Way{ xz[k] + dx * s / steps, xz[k + 1] + dz * s / steps, xz[k] + dx * (s + 1) / steps, xz[k + 1] + dz * (s + 1) / steps, wide, kind };
+            near_at((w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2).ways.push(w);
+        }
+    }
+}
+
+// The rope of a lift: straight from end to end, unless the land is in its way
+void hang(float[] xz) {
+    if (xz.len < 4) return;
+    int last = xz.len - 2;
+    float y0 = height(xz[0], xz[1]) + 1.5; float y1 = height(xz[last], xz[last + 1]) + 1.5;
+    float dx = xz[last] - xz[0]; float dz = xz[last + 1] - xz[1];
+    float length = sqrt(dx * dx + dz * dz);
+    int steps = int(length / 10) + 1;
+    float before = y0;
+    for (int s = 0; s < steps; s++) {
+        float x = xz[0] + dx * s / steps; float z = xz[1] + dz * s / steps;
+        float ax = xz[0] + dx * (s + 1) / steps; float az = xz[1] + dz * (s + 1) / steps;
+        float next = max(lerp(y0, y1, float(s + 1) / steps), height(ax, az) + 1.5);
+        near_at(x, z).ropes.push(Rope{ x, before, z, ax, next, az, before - height(x, z) < 5.0 && s % 2 == 0 });
+        before = next;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------
+
+Mark[] marks() {
+    Mark[] all = [];
+    Country c = here;
+    if (c.source == null) return all;
+    for (string name : c.source.plan.chunks) {
+        string[] p = strings.split(name, "_");
+        region.Chunk q = c.source.chunk(region.Key{parse_int(p[0]) catch 0, parse_int(p[1]) catch 0});
+        if (q == null || !q.has("places")) continue;
+        region.Things t = q.things("places") catch continue;
+        for (int i = 0; i < t.count; i++) {
+            string says = t.text(i, "name");
+            if (says == "" || t.kind(i) == "sight") continue;
+            int[] xy = t.points(i, 0);
+            region.Point at = c.source.point(q.place(xy[0], xy[1]));
+            Mark m = Mark{ .x = at.x / metres, .z = at.z / metres, .kind = t.kind(i), .name = says };
+            m.y = height(m.x, m.z, 0.0);
+            float people = t.number(i, "people");
+            if (people == people) m.people = int(people);
+            all.push(m);
+        }
+    }
+    return all;
+}

@@ -36,7 +36,7 @@ layout(set = 3, binding = 1) uniform Material {
 layout(set = 3, binding = 2) uniform Surface {
     vec4 maps;             // x: bump, y: reflect, z: blur
     vec4 glow;             // rgb: multiplies the glow map, a: 1 if the colours of the mesh do too
-    vec4 slide;            // xy: how far the normal and glow maps have moved, z: 1 if they do
+    vec4 slide;            // xy: how far the normal and glow maps have moved, z: 1 if they do, w: from here it fades with the distance
     vec4 mirror;           // x: on, y: ripple, zw: 1 / size of the target
     vec4 sky;              // rgb: colour of the sky, a: strength of the environment (0: none)
     vec4 ground;           // rgb
@@ -45,7 +45,7 @@ layout(set = 3, binding = 2) uniform Surface {
     vec4 sun_scale;        // x: 1 / the square of what `sun` does to lengths across, y: along its light
     vec4 coat;             // rgb: what lies on everything, a: how much of it, 0..1 (0: none)
     vec4 coat_on;          // x: the steepest that holds it, as y of its normal, y: from this height, z: all of it so much higher, w: shine
-    vec4 wet;              // x: how wet, y: how much of the flat ground is puddles, z: 1 / size of the coat's patches
+    vec4 wet;              // x: how wet, y: how much of the flat ground is puddles, z: 1 / size of the coat's patches, w: so far away nothing is left of it (0: it doesn't fade)
 } surface;
 
 layout(location = 0) out vec4 out_color;
@@ -160,6 +160,7 @@ void main() {
     vec3 n = normalize(v_normal);
     if (!gl_FrontFacing) n = -n;
     n = bumped(n, tilt);
+    if (surface.wet.w > 0.0) base.a *= 1.0 - smoothstep(surface.slide.w, surface.wet.w, length(scene.camera_pos.xyz - v_world));
     if (base.a <= material.params.w) discard;          // here, as what's above needs the neighbours
     vec3 rgb = base.rgb;
     float shine = material.params.y, tight = material.params.z, reflects = surface.maps.y, mirror_blur = surface.maps.z;
