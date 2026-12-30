@@ -31,3 +31,18 @@ test "converted on the way" {
     assert((shape(2) catch Square{.side = 5.0}).area() == 25.0);
     assert((try maybe(0)) == null && (try maybe(1)).side == 3.0 && (maybe(2) catch null) == null);
 }
+
+void nothing() {}
+void! only(int n) { if (n > 1) return error(.Failed, "more"); }
+void! passed(int n, string s) { if (n > 0) return try only(n); return nothing(); }
+void! chosen(bool ok, string s) { return ok ? try only(1) : nothing(); }
+int! after(int n) { try passed(n, "x"); return n + 1; }
+test "return try, where there is no value" {
+    string s = "kept";
+    try passed(0, s); try passed(1, s); try chosen(true, s); try chosen(false, s);
+    assert((after(1) catch -1) == 2 && (after(2) catch -1) == -1 && s == "kept");
+    void!(int) f = void!(int n) => { return try only(n); };
+    try f(1);
+    f(2) catch (e) { assert(e.message == "more"); return; };
+    assert(false, "it should have failed");
+}

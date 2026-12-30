@@ -1,0 +1,256 @@
+// trace.loki - from squares of kinds to outlines that are smooth at any size. No window, no network.
+//
+// Neighbours share their border: it is cut where three areas meet, and each piece is made simpler once, in the
+// same direction for both sides. So there are no gaps between them.
+
+import "std:region";
+
+// Small spots take the kind that is most common around them. `least`: squares that a spot needs to stay
+int[] calm(int[] kinds, int across, int down, int least) {
+    int[] out = kinds;
+    for (int round : 0..2) out = _spots(out, across, down, least);
+    return out;
+}
+int[] _spots(int[] kinds, int across, int down, int least) {
+    int[] out = [k for k in kinds];
+    bool[] seen = make(bool[], kinds.len);
+    int[] spot = [];
+    int[] votes = make(int[], 64);
+    for (int start = 0; start < kinds.len; start++) {
+        if (seen[start]) continue;
+        int kind = kinds[start];
+        spot.clear();
+        spot.push(start);
+        seen[start] = true;
+        for (int k = 0; k < spot.len; k++) {
+            int i = spot[k];
+            int x = i % across;
+            if (x > 0 && !seen[i - 1] && kinds[i - 1] == kind) { seen[i - 1] = true; spot.push(i - 1); }
+            if (x < across - 1 && !seen[i + 1] && kinds[i + 1] == kind) { seen[i + 1] = true; spot.push(i + 1); }
+            if (i >= across && !seen[i - across] && kinds[i - across] == kind) { seen[i - across] = true; spot.push(i - across); }
+            if (i + across < kinds.len && !seen[i + across] && kinds[i + across] == kind) { seen[i + across] = true; spot.push(i + across); }
+        }
+        if (spot.len >= least) continue;
+        for (int k = 0; k < votes.len; k++) votes[k] = 0;
+        for (int i : spot) {
+            int x = i % across;
+            if (x > 0) votes[kinds[i - 1] + 1]++;
+            if (x < across - 1) votes[kinds[i + 1] + 1]++;
+            if (i >= across) votes[kinds[i - across] + 1]++;
+            if (i + across < kinds.len) votes[kinds[i + across] + 1]++;
+        }
+        votes[kind + 1] = 0;
+        int best = kind + 1;
+        for (int k = 0; k < votes.len; k++) if (votes[k] > votes[best]) best = k;
+        for (int i : spot) out[i] = best - 1;
+    }
+    return out;
+}
+
+// The number of the patch that each square belongs to
+int[] patches(int[] kinds, int across) {
+    int[] out = make(int[], kinds.len);
+    int[] todo = [];
+    int count = 0;
+    for (int start = 0; start < kinds.len; start++) {
+        if (out[start] != 0) continue;
+        count++;
+        int kind = kinds[start];
+        out[start] = count;
+        todo.push(start);
+        while (todo.len > 0) {
+            int i = todo.pop();
+            int x = i % across;
+            if (x > 0 && out[i - 1] == 0 && kinds[i - 1] == kind) { out[i - 1] = count; todo.push(i - 1); }
+            if (x < across - 1 && out[i + 1] == 0 && kinds[i + 1] == kind) { out[i + 1] = count; todo.push(i + 1); }
+            if (i >= across && out[i - across] == 0 && kinds[i - across] == kind) { out[i - across] = count; todo.push(i - across); }
+            if (i + across < kinds.len && out[i + across] == 0 && kinds[i + across] == kind) { out[i + across] = count; todo.push(i + across); }
+        }
+    }
+    return out;
+}
+
+class Tracer {
+    int[] patch;
+    int across, down;
+
+    int at(int x, int y) { return x < 0 || y < 0 || x >= across || y >= down ? 0 : patch[y * across + x]; }
+    // Where a border has to be cut: three or more patches meet, or a corner of the chunk
+    bool meets(int v) {
+        int x = v % (across + 1);
+        int y = v / (across + 1);
+        if ((x == 0 || x == across) && (y == 0 || y == down)) return true;
+        int a = at(x - 1, y - 1);
+        int b = at(x, y - 1);
+        int c = at(x, y);
+        int d = at(x - 1, y);
+        int changes = (a != b ? 1 : 0) + (b != c ? 1 : 0) + (c != d ? 1 : 0) + (d != a ? 1 : 0);
+        return changes > 2;
+    }
+    // Around the patch that has the square north of (x, y) - (x + 1, y), with the patch on the left. `done`
+    // marks the squares whose south side was passed
+    int[] loop(int x, int y, bool[] done) {
+        int me = at(x, y);
+        int[] out = [];
+        int px = x;
+        int py = y;
+        int dx = 1;
+        int dy = 0;
+        while (true) {
+            out.push(py * (across + 1) + px);
+            if (dx == 1) done[py * across + px] = true;
+            px += dx; py += dy;
+            // The squares ahead: on the left and on the right
+            int lx = px + (dx - dy - 1) / 2;
+            int ly = py + (dy + dx - 1) / 2;
+            int rx = px + (dx + dy - 1) / 2;
+            int ry = py + (dy - dx - 1) / 2;
+            if (at(lx, ly) != me) { int t = dx; dx = -dy; dy = t; }
+            else if (at(rx, ry) == me) { int t = dx; dx = dy; dy = -t; }
+            if (px == x && py == y && dx == 1) return out;
+        }
+    }
+    // A loop as points in units of the chunk
+    int[] outline(int[] loop) {
+        int n = loop.len;
+        int first = -1;
+        for (int i = 0; i < n && first < 0; i++) if (meets(loop[i])) first = i;
+        int[] out = [];
+        if (first < 0) {                                    // an island: both sides begin at the same place
+            first = 0;
+            for (int i = 0; i < n; i++) if (loop[i] < loop[first]) first = i;
+            int[] way = [];
+            for (int i = 0; i <= n; i++) way.push(loop[(first + i) % n]);
+            out = _piece(way, false);
+            return out;
+        }
+        int[] way = [loop[first]];
+        for (int i = 1; i <= n; i++) {
+            int v = loop[(first + i) % n];
+            way.push(v);
+            if (!meets(v)) continue;
+            for (int c : _piece(way, true)) out.push(c);
+            way = [v];
+        }
+        return out;
+    }
+    // The piece without its last point. `cut`: its ends are corners, which stand twice, so that curves end there
+    int[] _piece(int[] way, bool cut) {
+        int[] out = [];
+        int n = way.len;
+        bool back = way[0] > way[n - 1] || (way[0] == way[n - 1] && way[1] > way[n - 2]);
+        float[] p = [];                                     // from the middle of one side to the next
+        for (int k = 0; k <= n; k++) {
+            int a = imax(0, k - 1);
+            int b = imin(n - 1, k);
+            if (back) { a = n - 1 - a; b = n - 1 - b; }
+            p.push((way[a] % (across + 1) + way[b] % (across + 1)) / 2.0);
+            p.push((way[a] / (across + 1) + way[b] / (across + 1)) / 2.0);
+        }
+        p = spread(simpler(p, 0.6), 3);
+        int m = p.len / 2;
+        for (int k = 0; k < m - 1; k++) {
+            int i = back ? m - 1 - k : k;
+            int ux = int(p[i * 2] * region.FULL / across + 0.5);
+            int uy = int(p[i * 2 + 1] * region.FULL / down + 0.5);
+            out.push(ux); out.push(uy);
+            if (cut && k == 0 && !region.on_edge(ux, uy)) { out.push(ux); out.push(uy); }
+        }
+        return out;
+    }
+}
+
+// Fewer points, none of the old ones farther away than `off` (Douglas and Peucker)
+float[] simpler(float[] p, float off) {
+    int n = p.len / 2;
+    if (n < 3) return p;
+    bool[] keep = make(bool[], n);
+    keep[0] = true; keep[n - 1] = true;
+    int[] todo = [0, n - 1];
+    while (todo.len > 0) {
+        int b = todo.pop();
+        int a = todo.pop();
+        float ax = p[a * 2];
+        float ay = p[a * 2 + 1];
+        float dx = p[b * 2] - ax;
+        float dy = p[b * 2 + 1] - ay;
+        float long = dx * dx + dy * dy;
+        float worst = off * off;
+        int at = -1;
+        for (int i = a + 1; i < b; i++) {
+            float ex = p[i * 2] - ax;
+            float ey = p[i * 2 + 1] - ay;
+            float t = long > 0 ? clamp((ex * dx + ey * dy) / long, 0, 1) : 0.0;
+            ex -= t * dx; ey -= t * dy;
+            float d = ex * ex + ey * ey;
+            if (d > worst) { worst = d; at = i; }
+        }
+        if (at < 0) continue;
+        keep[at] = true;
+        todo.push(a); todo.push(at); todo.push(at); todo.push(b);
+    }
+    float[] out = [];
+    for (int i = 0; i < n; i++) if (keep[i]) { out.push(p[i * 2]); out.push(p[i * 2 + 1]); }
+    return out;
+}
+// Points near the corners of long sides, so that a curve doesn't cut off more than that
+float[] spread(float[] p, float near) {
+    float[] out = [];
+    for (int i = 0; i + 1 < p.len / 2; i++) {
+        float x = p[i * 2];
+        float y = p[i * 2 + 1];
+        float dx = p[i * 2 + 2] - x;
+        float dy = p[i * 2 + 3] - y;
+        float long = sqrt(dx * dx + dy * dy);
+        out.push(x); out.push(y);
+        if (long <= near * 3) continue;
+        for (float t : [near / long, 1 - near / long]) { out.push(x + dx * t); out.push(y + dy * t); }
+    }
+    out.push(p[p.len - 2]); out.push(p[p.len - 1]);
+    return out;
+}
+
+// Adds an area for each patch, but none for the squares of the kind `skip`. Squares go from the south to the
+// north. The area of a patch gets the holes that others fill
+void trace(region.Things to, int[] kinds, int across, int down, string[] names, int skip) {
+    Tracer t = Tracer{.patch = patches(kinds, across), .across = across, .down = down};
+    bool[] done = make(bool[], kinds.len);
+    map[int]int place = {};                                 // of a patch in the lists
+    int[][][] parts = [];
+    int[] kind = [];
+    for (int y = 0; y < down; y++) for (int x = 0; x < across; x++) {
+        int i = y * across + x;
+        if (done[i] || kinds[i] == skip || (y > 0 && t.patch[i - across] == t.patch[i])) continue;
+        int[] line = t.outline(t.loop(x, y, done));
+        if (!place.has(t.patch[i])) { place[t.patch[i]] = parts.len; parts.push([]); kind.push(kinds[i]); }
+        if (line.len >= 6) parts[place[t.patch[i]]].push(line);     // the first is the edge: it has the lowest square
+    }
+    for (int i, int[][] p : parts) if (p.len > 0) to.add(names[kind[i]], 0, p, {"curve": 1});
+}
+
+test "a spot and a hole" {
+    int[] k = [0, 0, 0, 0, 0,  0, 1, 1, 1, 0,  0, 1, 2, 1, 0,  0, 1, 1, 1, 0,  0, 0, 0, 0, 0];
+    int[] c = calm(k, 5, 5, 2);
+    assert(c[12] == 1 && c[6] == 1 && c[0] == 0 && k[12] == 2);
+    region.Things t = region.things_of("areas", ["curve"]);
+    trace(t, k, 5, 5, ["a", "b", "c"], 0);
+    assert(t.count == 2 && t.kind(0) == "b" && t.parts(0) == 2 && t.parts(1) == 1);
+}
+test "neighbours fit" {
+    int n = 60;
+    int[] k = [];
+    for (int y : 0..n) for (int x : 0..n) k.push(int(sin(x * 0.31) * 2 + cos(y * 0.23 + x * 0.1) * 2 + 4) % 5);
+    region.Things t = region.things_of("areas", ["curve"]);
+    t.kinds = ["none"];
+    trace(t, k, n, n, ["a", "b", "c", "d", "e"], -1);
+    region.Grid g = region.painted(t, n * 3, n * 3);
+    int gaps = 0;
+    int same = 0;
+    for (int y : 0..n * 3) for (int x : 0..n * 3) {
+        string s = g.kinds[int(g.values[y * n * 3 + x])];
+        if (s == "none") gaps++;
+        if (s == ["a", "b", "c", "d", "e"][k[y / 3 * n + x / 3]]) same++;
+    }
+    assert(gaps == 0);
+    assert(same > n * n * 9 * 0.85);
+}

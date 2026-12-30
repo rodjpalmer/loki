@@ -1,7 +1,7 @@
 package loki_net
 
 import "base:runtime"
-import "core:crypto/tls"
+import tls "tls13"
 import "core:fmt"
 import "core:net"
 import "core:sync"
@@ -42,7 +42,7 @@ stream_start_tls :: proc(s: Stream, host: string, insecure: bool, timeout_ms: i6
 	if conn != nil do return ""
 	e.no_sock = true // tls_connect closed it
 	if w != .Ready do return wait_text(w)
-	return fmt.tprintf("TLS handshake failed (%v)", terr)
+	return tls_reason(terr)
 }
 
 // At least one byte, or an error. timeout_ms < 0: no limit.

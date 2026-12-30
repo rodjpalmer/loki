@@ -35,6 +35,8 @@ import t "std:timer";            // reached as t.every(...)
 | `geo`     | places on the earth: `distance`, `length` of a way, the map of the web (`spot`, `place`, `tile_at`), `written` |
 | `tiles`   | squares of web maps, fetched politely and kept: `store`, `fetch` a region, `read`; needs no window |
 | `terrain` | how high the ground is anywhere: `height`, `profile` of a way, `climb`, a `grid` for a game |
+| `region` | pieces of the real world for games, from files: heights, land cover, water, roads, buildings, names and more |
+| `places` | finds places by their names |
 | `slippy`  | a map of the world from web tiles, to drag and zoom: `Pin`s, `Track`s, `read_gpx`; a view for a window or `loki:ui` |
 | `sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
 | `procgen` | maps from a seed: `rooms` and corridors, `caves`, `mines`, all of it reachable; `scatter` for props and enemies, `steps`, start and goal; `points` without cells |

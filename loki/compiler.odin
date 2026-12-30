@@ -1094,6 +1094,10 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 			c_error(c, line, "cannot use '%s' as '%s'; `try` gives the '%s' and passes the error on", type_name(have), type_name(want), type_name(have.elem))
 			return false
 		}
+		if have.kind == .Void && want.elem.kind == .Void { // return try f(); it worked, and nothing is on the stack
+			emit(c, .Push_Nil)
+			return true
+		}
 		return coerce(c, have, want.elem, line)
 	}
 	if have.kind == .Result {

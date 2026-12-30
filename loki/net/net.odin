@@ -12,7 +12,7 @@
 package loki_net
 
 import "base:runtime"
-import "core:crypto/tls"
+import tls "tls13"
 import "core:fmt"
 import "core:net"
 import "core:sync"
@@ -341,7 +341,7 @@ connect_common :: proc(vm: ^loki.VM, host: string, port: i64, use_tls: bool, ins
 	conn, w, terr := tls_connect(sock, host, insecure, d)
 	if w == .Timed_Out do return loki.vm_fail(vm, .Timeout, "%s:%d: timed out in the TLS handshake", host, port)
 	if w == .Closed do return closed(vm)
-	if conn == nil do return loki.vm_fail(vm, .Failed, "%s:%d: TLS handshake failed (%v)", host, port, terr)
+	if conn == nil do return loki.vm_fail(vm, .Failed, "%s:%d: %s", host, port, tls_reason(terr))
 	return new_connection(vm, sock, ep, conn)
 }
 

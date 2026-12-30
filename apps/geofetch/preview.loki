@@ -1,0 +1,105 @@
+// preview.loki - a chunk as a picture, to see what is in it. No window.
+
+import "loki:compress";
+import "loki:encode";
+import "loki:texture";
+import "std:region";
+
+const map[string]int COLORS = {"unknown": 0xb8b8a8, "forest": 0x4f7a45, "needle forest": 0x3b6644, "leaf forest": 0x669148, "mixed forest": 0x507c46, "mangrove": 0x4a7a5c,
+    "scrub": 0x8fa35e, "grass": 0xb5cb82, "moss": 0xaab88c, "wetland": 0x8fb39a, "crops": 0xe0d28e, "orchard": 0xa9c46c, "vineyard": 0xb5b45e,
+    "bare": 0xb9aa94, "rock": 0xa39c94, "scree": 0xbdb5a8, "sand": 0xe8dcb0, "water": 0x6fa3cf, "ice": 0xe9f2f7, "urban": 0xcdbfb4, "park": 0xa3ce8c};
+const map[string]int ROADS = {"motorway": 0xe0653a, "main": 0xf2b544, "street": 0xffffff, "track": 0xa98757, "path": 0x8c6e4a, "rail": 0x404048, "lift": 0x7a3fa0, "runway": 0x7c7c88};
+
+class Canvas {
+    u8[] rgba;
+    int wide, high;
+    void dot(int x, int y, int color) {
+        if (x < 0 || y < 0 || x >= wide || y >= high) return;
+        int i = ((high - 1 - y) * wide + x) * 4;
+        rgba[i] = u8(color >> 16); rgba[i + 1] = u8((color >> 8) & 255); rgba[i + 2] = u8(color & 255);
+    }
+    void line(int[] p, int color, int thick) {
+        for (int k = 0; k + 3 < p.len; k += 2) {
+            float x = float(p[k]) * wide / region.FULL;
+            float y = float(p[k + 1]) * high / region.FULL;
+            float dx = float(p[k + 2]) * wide / region.FULL - x;
+            float dy = float(p[k + 3]) * high / region.FULL - y;
+            int steps = int(max(abs(dx), abs(dy))) + 1;
+            for (int s : 0..steps + 1) for (int a : 0..thick) for (int b : 0..thick) dot(int(x + dx * s / steps) + a, int(y + dy * s / steps) + b, color);
+        }
+    }
+    void fill(region.Things t, int(string) color) {
+        t.kinds.push("");
+        region.Things under = region.things_of("areas");
+        under.kinds = [""];
+        for (int i : 0..t.count) under.add(t.kind(i), 0, t.all_parts(i));
+        region.Grid g = region.painted(under, wide, high);
+        for (int i = 0; i < g.values.len; i++) if (g.values[i] > 0) dot(i % wide, i / wide, color(g.kinds[int(g.values[i])]));
+    }
+}
+
+// `space`: on the picture from space instead of the kinds of ground
+texture.Image! paint(region.Chunk c, int wide, int high, bool space = false) {
+    Canvas v = Canvas{.rgba = make(u8[], wide * high * 4), .wide = wide, .high = high};
+    for (int i = 0; i < v.rgba.len; i++) v.rgba[i] = u8(i % 4 == 3 ? 255 : 200);
+    if (space && c.has("picture")) {
+        texture.Image p = try c.picture("picture");
+        for (int y = 0; y < high; y++) for (int x = 0; x < wide; x++) v.dot(x, high - 1 - y, p.color(x * p.w / wide, y * p.h / high));
+        return texture.Image{.w = wide, .h = high, .rgba = binary(v.rgba)};
+    }
+    if (c.has("cover")) {
+        region.Grid g = region.painted(try c.things("cover"), wide, high);
+        int[] colors = [COLORS.has(k) ? COLORS[k] : 0xff00ff for k in g.kinds];
+        for (int i = 0; i < g.values.len; i++) v.dot(i % wide, i / wide, colors[int(g.values[i])]);
+    }
+    if (c.has("heights")) {                                 // light from the north-west
+        region.Grid g = try c.grid("heights");
+        float step = 1.0 / 360;
+        for (int y = 0; y < high; y++) for (int x = 0; x < wide; x++) {
+            float gx = clamp((x + 0.5) / wide, step, 1 - step);
+            float gy = clamp((y + 0.5) / high, step, 1 - step);
+            float slope = (g.at(gx + step, gy) - g.at(gx - step, gy)) / 40 - (g.at(gx, gy + step) - g.at(gx, gy - step)) / 60;
+            float light = clamp(1 + slope * 0.45, 0.45, 1.25);
+            int i = ((high - 1 - y) * wide + x) * 4;
+            for (int b : 0..3) v.rgba[i + b] = u8(int(min(255, float(v.rgba[i + b]) * light)));
+        }
+    }
+    if (c.has("water")) v.fill(try c.things("water"), int(string kind) => 0x5a94c8);
+    if (c.has("streams")) {
+        region.Things t = try c.things("streams");
+        for (int i : 0..t.count) for (int p : 0..t.parts(i)) v.line(t.points(i, p), 0x5a94c8, t.kind(i) == "river" ? 2 : 1);
+    }
+    if (c.has("roads")) {
+        region.Things t = try c.things("roads");
+        for (string kind : ["path", "track", "street", "rail", "lift", "main", "motorway", "runway"]) for (int i : 0..t.count) {
+            if (t.kind(i) == kind) for (int p : 0..t.parts(i)) v.line(t.points(i, p), ROADS[kind], kind == "main" || kind == "motorway" ? 2 : 1);
+        }
+    }
+    if (c.has("buildings")) v.fill(try c.things("buildings"), int(string kind) => kind == "church" ? 0x7a2020 : 0x5c4a44);
+    return texture.Image{.w = wide, .h = high, .rgba = binary(v.rgba)};
+}
+
+binary! png(texture.Image p) {
+    binary[] rows = [];
+    for (int y : 0..p.h) rows.push(binary([u8(0)]) + p.rgba[y * p.w * 4:(y + 1) * p.w * 4]);
+    while (rows.len > 1) rows = _pairs(rows);
+    binary body = try compress.zlib_compress(rows[0]);
+    binary head = _big(p.w) + _big(p.h) + binary([u8(8), u8(6), u8(0), u8(0), u8(0)]);
+    return binary([u8(137), u8(80), u8(78), u8(71), u8(13), u8(10), u8(26), u8(10)]) + _part("IHDR", head) + _part("IDAT", body) + _part("IEND", binary(""));
+}
+binary[] _pairs(binary[] all) {
+    binary[] out = [];
+    for (int i = 0; i < all.len; i += 2) out.push(i + 1 < all.len ? all[i] + all[i + 1] : all[i]);
+    return out;
+}
+binary _part(string kind, binary data) { binary b = binary(kind) + data; return _big(data.len) + b + _big(encode.crc32(b)); }
+binary _big(int n) { return binary([u8((n >> 24) & 255), u8((n >> 16) & 255), u8((n >> 8) & 255), u8(n & 255)]); }
+
+test "a picture and back" {
+    region.Chunk c = region.create(region.Key{0, 0}, "", "");
+    region.Things t = region.things_of("areas");
+    t.add("sand", 0, [[0, 0, region.FULL, 0, region.FULL, region.FULL, 0, region.FULL]]);
+    try c.put_things("cover", t, [], "test");
+    texture.Image p = try texture.decode(try png(try paint(c, 8, 6)));
+    assert(p.w == 8 && p.h == 6 && p.color(3, 3) == 0xe8dcb0);
+}

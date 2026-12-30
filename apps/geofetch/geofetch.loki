@@ -1,0 +1,377 @@
+// geofetch.loki - makes pieces of the real world for games: heights, land cover, water, roads, buildings, names,
+// climate and more, as chunks for std:region. The format is in doc/API/media/regions.md.
+//
+//   loki apps/geofetch                                        a map to choose on
+//   loki apps/geofetch -- 47.42,10.98 --size 20 --name Zugspitze
+//   loki apps/geofetch -- "Garmisch" --full --out games/hike/assets/garmisch
+//   loki apps/geofetch -- info games/hike/assets/garmisch     what is in a region, and whom to credit
+//   loki apps/geofetch -- picture games/hike/assets/garmisch map.png
+//
+// Regions are kept in app.state, under regions/, if no --out says where. The same order again only fetches what
+// is missing. Files: build.loki what a builder is; builders.loki all of them; ground.loki, osm.loki and
+// life.loki each a few; trace.loki outlines from squares; preview.loki pictures of chunks.
+//
+// The data comes from volunteers and public servers: take what your game needs, not whole countries.
+
+import "build.loki";
+import "builders.loki";
+import "loki:app";
+import "loki:fs";
+import "loki:json";
+import "loki:sys";
+import "loki:texture";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "preview.loki";
+import "std:font";
+import "std:geo";
+import "std:places";
+import "std:region";
+import "std:slippy";
+import "std:strings";
+import "std:tiles";
+
+const string HELP = `Makes pieces of the real world for games.
+
+  geofetch                          a map to choose on
+  geofetch PLACE [options]          PLACE is "47.42,10.98" or a name
+  geofetch info FOLDER              what is in a region, and whom to credit
+  geofetch picture FOLDER FILE.png  a map of it; --space: the picture from space
+
+  --size KM         how wide and high (10)
+  --name NAME       of the region, and of its folder
+  --out FOLDER      where it goes; otherwise regions/NAME in the state of this program
+  --simple, --full  which layers: all, or without trees, hedges, picture, rock and species (simple)
+  --layer L=B       layer L by the builder B; L=none: without it
+  --only L,L        makes these layers again
+  --again           makes everything again`;
+
+// --- The command line -----------------------------------------------------------------------
+
+struct Told { string[] words; build.Order order; bool space, help; }
+Told! understand(string[] args) {
+    Told t = Told{.words = [], .order = build.Order{.name = "", .folder = "", .size = 10, .detail = "", .layers = {}, .only = []}};
+    for (int i = 0; i < args.len; i++) {
+        string a = args[i];
+        if (!(a like "--*") && a != "-h") { t.words.push(a); continue; }
+        string value = "";
+        if (a == "--size" || a == "--name" || a == "--out" || a == "--layer" || a == "--only") {
+            i++;
+            if (i >= args.len) return error(.Invalid, a + " needs something after it");
+            value = args[i];
+        }
+        switch (a) {
+            case "--size": t.order.size = parse_float(value) catch return error(.Invalid, "--size is a number of kilometres, not " + value);
+            case "--name": t.order.name = value;
+            case "--out": t.order.folder = value; t.order.outside = true;
+            case "--layer":
+                int at = str_find(value, "=");
+                if (at < 1) return error(.Invalid, "--layer is like rock=none, not " + value);
+                t.order.layers[value[:at]] = value[at + 1:];
+            case "--only": t.order.only = strings.split(value, ",");
+            case "--simple": t.order.detail = "simple";
+            case "--full": t.order.detail = "full";
+            case "--again": t.order.again = true;
+            case "--space": t.space = true;
+            case "--help", "-h": t.help = true;
+            default: return error(.Invalid, "what is " + a + "? See --help");
+        }
+    }
+    return t;
+}
+// "47.42,10.98"; null: that is a name
+geo.Place! place_of(string s) {
+    int at = str_find(s, ",");
+    if (at < 1) return error(.NotFound, "a name");
+    geo.Place p = geo.Place{parse_float(strings.trim(s[:at])) catch return error(.NotFound, "a name"), parse_float(strings.trim(s[at + 1:])) catch return error(.NotFound, "a name")};
+    if (abs(p.lat) > 90 || abs(p.lon) > 180) return error(.Invalid, s + " is no place: latitude first, then longitude");
+    return p;
+}
+// Letters that every system takes in names of files
+string folder_name(string s) {
+    string out = "";
+    for (int b : binary(lower(s))) out += (b >= 48 && b <= 57) || (b >= 97 && b <= 122) ? string(rune(b)) : out != "" && !(out like "*-") ? "-" : "";
+    while (out like "*-") out = out[:out.len - 1];
+    return out == "" ? "region" : out;
+}
+
+geo.Place! somewhere(string s) {
+    geo.Place p = place_of(s) catch (e) {
+        if (e.kind != .NotFound) return e;
+        places.Found[] all = try places.find(s, build.AGENT, 1);
+        if (all.len == 0) return error(.NotFound, "nothing is called " + s);
+        print(all[0].name + ", " + geo.written(all[0].at));
+        return all[0].at;
+    };
+    return p;
+}
+
+void! command(string[] args) {
+    Told t = try understand(args);
+    if (t.help || t.words.len == 0) { print(HELP); return; }
+    if (t.words[0] == "info" && t.words.len == 2) return try info(t.words[1]);
+    if (t.words[0] == "picture" && t.words.len == 3) return try picture(t.words[1], t.words[2], t.space);
+    if (t.words.len != 1) return error(.Invalid, "one place at a time, in quotes if it has spaces. See --help");
+    build.Order o = t.order;
+    o.middle = try somewhere(t.words[0]);
+    if (o.name == "") o.name = t.words[0];
+    if (o.folder == "") o.folder = "regions/" + folder_name(o.name);
+    string[] problems = try build.region_of(o, builders.all(), void(string s) => print(s), void(int i, int of, region.Chunk c) => {});
+    print(where(o));
+    if (problems.len > 0) return error(.Failed, "not everything worked. The same command again tries only what is missing:\n" + _lines(problems));
+}
+string _lines(string[] all) { string s = ""; for (string x : all) s += (s == "" ? "" : "\n") + x; return s; }
+string where(build.Order o) {
+    if (o.outside) return o.folder;
+    fs.LocalPath p = app.state.open(o.folder) catch return o.folder;
+    return string(p);
+}
+
+region.Region! existing(string folder) { return try region.open_from(binary!(string name) => app.system.read(folder + "/" + name)); }
+void! info(string folder) {
+    region.Region r = try existing(folder);
+    print(format("{}: {} chunks from {}, {}", r.name, r.plan.chunks.len, geo.written(r.start), r.plan.detail));
+    for (string name : r.plan.chunks) {
+        region.Chunk c = try region.read(try app.system.read(folder + "/" + name + ".chunk"));
+        r.loaded[name + ".chunk"] = c;
+        print(name);
+        for (region.Layer l : c.layers) {
+            string what = l.shape == "grid" ? format("{} x {}, {:.1f} to {:.1f}", l.grid.across, l.grid.down, l.grid.low, l.grid.high) : format("{} {}, {} points", l.things.count, l.shape, l.things.points);
+            print(format("  {:<10} {:>6} KB  {}  ({})", l.id, (l.size + 1023) / 1024, what, l.builder));
+        }
+    }
+    print("\nTo credit:");
+    for (string s : r.credits()) print("  " + s);
+}
+void! picture(string folder, string file, bool space) {
+    region.Region r = try existing(folder);
+    if (r.plan.chunks.len == 0) return error(.NotFound, "that region is empty");
+    region.Key[] all = [];
+    for (string name : r.plan.chunks) all.push((try region.read(try app.system.read(folder + "/" + name + ".chunk"))).key);
+    int south = all[0].row;
+    int north = south;
+    int west = 3600;
+    int east = -3600;
+    int first = all[0].col;                                 // others may lie past 180 degrees
+    for (region.Key k : all) {
+        int off = (k.col - first + 5400) % 3600 - 1800;
+        south = imin(south, k.row); north = imax(north, k.row);
+        west = imin(west, off); east = imax(east, off);
+    }
+    int high = imax(60, imin(1100, 4000 / imax(north - south + 1, east - west + 1)));
+    region.Point size = r.chunk_size();
+    int wide = imax(20, int(high * size.x / size.z));
+    preview.Canvas v = preview.Canvas{.rgba = make(u8[], (east - west + 1) * wide * (north - south + 1) * high * 4), .wide = (east - west + 1) * wide, .high = (north - south + 1) * high};
+    for (region.Key k : all) {
+        region.Chunk c = r.chunk(k);
+        if (c == null) return error(.Failed, r.problem);
+        texture.Image p = try preview.paint(c, wide, high, space);
+        int left = ((k.col - first + 5400) % 3600 - 1800 - west) * wide;
+        int bottom = (k.row - south) * high;
+        for (int y : 0..high) for (int x : 0..wide) v.dot(left + x, bottom + high - 1 - y, p.color(x, y));
+        r.forget(k);
+    }
+    for (int i = 3; i < v.rgba.len; i += 4) v.rgba[i] = u8(255);
+    try app.system.write(file, try preview.png(texture.Image{.w = v.wide, .h = v.high, .rgba = binary(v.rgba)}));
+}
+
+// --- The window -----------------------------------------------------------------------------
+
+struct Step { string text; int done, all; }
+struct Piece { region.Key key; int wide, high; binary rgba; int done, all; string[] credits; }
+struct End { string[] problems; string where; }
+struct Memory { geo.Place at; float zoom, size; bool full; }
+
+// Makes the orders that it gets, in its own thread
+void maker(MessageQueue q, Any state) {
+    while (true) {
+        Any m = q.recv();
+        if (m == null) return;
+        build.Order o = build.Order(m);
+        string[] problems = build.region_of(o, builders.all(), void(string s) => q.send(Step{s, 0, 0}), void(int i, int of, region.Chunk c) => {
+            texture.Image p = preview.paint(c, 256, 384) catch (e) { q.send(Step{e.message, i, of}); return; };
+            q.send(Piece{c.key, p.w, p.h, p.rgba, i, of, region.credits_of(c)});
+        }) catch (e) { q.send(End{[e.message], ""}); continue; };
+        q.send(End{problems, where(o)});
+    }
+}
+void finder(MessageQueue q, Any state) {
+    while (true) {
+        Any m = q.recv();
+        if (m == null) return;
+        places.Found[] got = places.find(string(m), build.AGENT) catch (e) { q.send(e.message); sleep(1000); continue; };
+        q.send(got);
+        sleep(1000);                                        // one question a second at most
+    }
+}
+
+const tiles.Source[] SOURCES = [tiles.streets(), tiles.outdoors()];
+const float WIDE = 300;
+ui.Context ctx = null;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+slippy.View map_view = null;
+MessageQueue work = null;
+MessageQueue finding = null;
+geo.Place middle = geo.Place{47.4211, 10.9853};
+float size = 10;
+bool full = false;
+int source = 0;
+string words = "";
+string name = "Zugspitze";
+places.Found[] found = [];
+bool busy = false;
+string says = "";
+string[] problems = [];
+float part = 0;
+class Seen { region.Key key; Texture picture; }
+Seen[] seen = [];
+string[] credits = [];                // of what is seen
+
+bool! init() {
+    if (sys.args().len > 0) {
+        command(sys.args()) catch (e) { print(e.message); sys.exit(1); };
+        sys.exit(0);
+    }
+    try window_open("Geofetch", 1200, 800);
+    ctx = ui.create(ui_sdl.renderer_2d(font.face(15, font.sans())), ui_themes.modern_painter(), ui_themes.adwaita_light());
+    map_view = slippy.view(SOURCES[0], build.AGENT);
+    map_view.go(middle, 11);
+    if (app.state.exists("geofetch.json")) recall() catch (e) { says = e.message; };
+    work = spawn(maker, null);
+    finding = spawn(finder, null);
+    return true;
+}
+void! recall() {
+    Memory m = Memory(try json.decode(try app.state.read_text("geofetch.json"), type_of(Memory)));
+    middle = m.at; size = clamp(m.size, 1, 100); full = m.full;
+    map_view.go(m.at, m.zoom);
+}
+
+// The chunks that would be made
+geo.Place[] corners(region.Key k) { return [geo.Place{k.row / 10.0, k.col / 10.0}, geo.Place{(k.row + 1) / 10.0, (k.col + 1) / 10.0}]; }
+void outline(region.Key[] keys) {
+    map_view.tracks = [];
+    for (region.Key k : keys) {
+        geo.Place[] c = corners(k);
+        map_view.tracks.push(slippy.Track{.way = [c[0], geo.Place{c[0].lat, c[1].lon}, c[1], geo.Place{c[1].lat, c[0].lon}, c[0]], .color = 0xd6336c, .width = 2});
+    }
+}
+
+void area(float x, float y, float w, float h) {
+    ui.Color c = ctx.theme.panel;
+    set_color(int(c.r), int(c.g), int(c.b), 240);
+    fill_rounded_rect(x, y, w, h, 8);
+    ctx.begin_area(ui.rect(x, y, w, h));
+}
+void panel(float h, region.Key[] keys, string wrong) {
+    area(10, 10, WIDE, min(h - 60, 330 + found.len * 30 + problems.len * 24 + (busy ? 60 : 24) + (credits.len > 0 ? 24 + credits.len * 24 : 0)));
+    ctx.row([0.0, 60.0]);
+    words = ctx.textbox("find", words, "Find a place");
+    bool enter = ctx.submitted;
+    if ((ctx.button("Find") || enter) && words != "") finding.send(words);
+    ctx.reset_row();
+    int went = -1;
+    for (int i, places.Found f : found) if (ctx.list_item(format("found{}", i), f.name, false)) went = i;
+    if (went >= 0) {
+        middle = found[went].at;
+        name = strings.split(found[went].name, ",")[0];
+        map_view.go(middle, 11);
+        found = [];
+    }
+    source = ctx.dropdown("map", [s.name for s in SOURCES], source);
+    map_view.set_source(SOURCES[source]);
+    ctx.muted_label("Click on the map: " + geo.written(middle, 3));
+    name = ctx.textbox("name", name, "Name of the region");
+    size = ctx.slider("Kilometres", size, 1, 100, "{:.0f}");
+    full = ctx.checkbox("Trees, species, rock, picture too", full);
+    ctx.label(wrong != "" ? wrong : format("{} chunks", keys.len));
+    if (busy) {
+        ctx.progress(part);
+        ctx.muted_label(says);
+    } else {
+        if (ctx.button("Make it", .Primary) && wrong == "" && strings.trim(name) != "") {
+            busy = true; problems = []; part = 0; says = "";
+            work.send(build.Order{.name = strings.trim(name), .folder = "regions/" + folder_name(name), .outside = false, .middle = middle, .size = size,
+                                  .detail = full ? "full" : "simple", .layers = {}, .only = [], .again = false});
+        }
+        if (says != "") ctx.muted_label(says);
+        ctx.tooltip(says);
+    }
+    for (string p : problems) { ctx.colored_label(p, ctx.theme.danger); ctx.tooltip(p); }
+    if (credits.len > 0) ctx.label("Made with data of");
+    for (string s : credits) { ctx.muted_label(s); ctx.tooltip(s); }
+    ctx.end_area();
+}
+
+bool has(string[] all, string s) { for (string x : all) if (x == s) return true; return false; }
+void! hear() {
+    for (Any m = finding.try_recv(); m != null; m = finding.try_recv()) {
+        if (type_of(m) == type_of(string)) says = "Could not ask: " + string(m);
+        else { found = places.Found[](m); if (found.len == 0) says = "Nothing is called that"; }
+    }
+    for (Any m = work.try_recv(); m != null; m = work.try_recv()) {
+        if (type_of(m) == type_of(Step)) says = Step(m).text;
+        else if (type_of(m) == type_of(Piece)) {
+            Piece p = Piece(m);
+            part = float(p.done) / p.all;
+            seen = [s for s in seen if s.key != p.key];
+            for (string s : p.credits) if (!has(credits, s)) credits.push(s);
+            seen.push(Seen{p.key, try texture_from_bytes(p.rgba, p.wide, p.high)});
+        } else {
+            End e = End(m);
+            busy = false;
+            problems = e.problems;
+            says = e.where != "" ? "It is in " + e.where : "It didn't work";
+        }
+    }
+}
+
+bool! frame(float dt) {
+    float w = window_width();
+    float h = window_height();
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input) return false;
+        if (!ctx.wants_mouse) map_view.feed(ev);
+        ui_sdl.feed_event(ctx, ev);
+    }
+    try hear();
+    string wrong = "";
+    region.Key[] keys = [];
+    build.keys(middle, size) catch (e) { wrong = e.message; };
+    if (wrong == "") keys = try build.keys(middle, size);
+    outline(keys);
+    map_view.show(0, 0, w, h, dt, ctx.wants_mouse);
+    if (map_view.clicked) { ctx.focus_id = ""; found = []; if (!busy) middle = map_view.mouse; }
+    set_color(255, 255, 255, 255);
+    for (Seen s : seen) {
+        auto a = map_view.to_pixel(corners(s.key)[0]);
+        auto b = map_view.to_pixel(corners(s.key)[1]);
+        draw_texture(s.picture, a.x, b.y, b.x - a.x, a.y - b.y);
+    }
+    ctx.begin(w, h, dt);
+    panel(h, keys, wrong);
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
+}
+void shutdown() {
+    if (map_view == null) return;
+    app.state.write_text("geofetch.json", json.encode(Memory{map_view.middle(), map_view.zoom, size, full})) catch (e) { print(e.message); };
+    work.close();
+    finding.close();
+    map_view.close();
+    if (busy) sys.exit(0);                                  // the other thread is still at it. What it has done is kept
+}
+
+test "the command line" {
+    Told t = try understand(["-33.8,151.2", "--size", "20", "--full", "--layer", "rock=none", "--only", "cover,water"]);
+    assert(t.words[0] == "-33.8,151.2" && t.order.size == 20 && t.order.detail == "full" && t.order.layers["rock"] == "none" && t.order.only.len == 2);
+    assert((try place_of("-33.8, 151.2")) == geo.Place{-33.8, 151.2} && folder_name("Bad Tölz (Süd)") == "bad-t-lz-s-d");
+    string why = "";
+    understand(["--what"]) catch (e) { why = e.message; };
+    assert(why like "*--what*");
+}

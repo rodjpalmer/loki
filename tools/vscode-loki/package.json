@@ -2,7 +2,7 @@
   "name": "loki-language",
   "displayName": "Loki",
   "description": "Formatting, live diagnostics, hover, completions, go-to-definition, CodeLens, disassembly, tasks, syntax highlighting, and .lasm support for the Loki scripting language",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "loki-lang",
   "license": "MIT",
   "icon": "icons/icon.png",
