@@ -18,6 +18,7 @@
 import "loki:app";
 import "loki:audio";
 import "loki:sys";
+import "loki:themes";
 import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
@@ -50,6 +51,7 @@ class Settings {
     float volume;
     Repeat repeat;
     bool shows_list;
+    string theme;
 }
 
 // What the listener changed on a channel
@@ -68,7 +70,11 @@ font.Face big = null;
 font.Face sung = null;
 
 saves.Store store = null;
-Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true};
+Settings now = Settings{.list = [], .at = -1, .volume = 0.8, .repeat = .All, .shows_list = true, .theme = "adwaita_dark"};
+themes.Palette[] PALETTES = themes.all();
+string[] THEME_NAMES = [p.name for p in PALETTES];
+themes.Palette pal = themes.adwaita_dark();
+int theme_idx = 0;
 song.Song playing = null;
 int player = 0;
 Strip[] strips = [];
@@ -93,12 +99,10 @@ bool! init() {
     small = font.face(12, font.sans() with { weight = 0.09 });
     big = font.face(22, font.sans());
     sung = font.face(26, font.rounded());
-    ctx = ui.create(ui_sdl.renderer_2d(small), ui_themes.modern_painter(), ui_themes.adwaita_dark() with {
-        surface = ui.hex(0x2A3042), surface_hover = ui.hex(0x39415A), surface_active = ui.hex(0x465070), border = ui.hex(0x3A425A),
-        panel = ui.hex(0x1D2130), bg = ui.hex(0x1D2130), row_height = 26, spacing = 5, padding = 8,
-    });
+    ctx = ui.create(ui_sdl.renderer_2d(small), ui_themes.modern_painter(), ui_themes.adwaita_dark());
     store = saves.Store{.dir = app.state.path(""), .problem = ""};
     now = store.load("settings", now);
+    apply_theme(find_theme(now.theme));
     audio.reverb(0.7, 0.4, 0.3);
     audio.master(now.volume);
     gm.init();
@@ -108,6 +112,32 @@ bool! init() {
 }
 
 void shutdown() { if (store != null) store.save("settings", now); }
+
+int find_theme(string id) {
+    int fallback = 0;
+    for (int i, themes.Palette p : PALETTES) {
+        if (p.id == id) return i;
+        if (p.id == "adwaita_dark") fallback = i;
+    }
+    return fallback;
+}
+
+void apply_theme(int idx) {
+    theme_idx = imax(imin(idx, PALETTES.len - 1), 0);
+    pal = PALETTES[theme_idx];
+    now.theme = pal.id;
+    ui.Theme th = ui_themes.by_name(pal.id) catch ui_themes.from_palette(pal);
+    ctx.set_painter(ui_themes.painter_for(pal));
+    ctx.set_theme(th with { row_height = 26, spacing = 5, padding = 8 });
+}
+
+int well_bg() { return themes.contrast(pal.fg, pal.bg) >= 3.0 ? pal.bg : pal.panel; }
+
+int track_bg() {
+    return pal.bg != pal.panel && themes.contrast(pal.fg, pal.bg) >= 3.0 ? pal.bg : themes.mix(pal.panel, pal.border, 0.28);
+}
+
+int chan_color(int ch) { return pal.dark() ? COLORS[ch] : themes.mix(COLORS[ch], 0x000000, 0.36); }
 
 void say(string text) { note = text; note_for = 5; }
 
@@ -305,12 +335,6 @@ void paint(int color, float alpha = 1) { set_color(color >> 16 & 255, color >> 8
 
 void box(float x, float y, float w, float h, int color, float alpha = 1) { paint(color, alpha); fill_rect(x, y, w, h); }
 
-int mix(int a, int b, float t) {
-    int out = 0;
-    for (int shift : [16, 8, 0]) out = out << 8 | int(lerp(a >> shift & 255, b >> shift & 255, t));
-    return out;
-}
-
 // As much of a text as fits
 string fit(font.Face f, string s, float w) {
     if (f.width(s) <= w) return s;
@@ -326,8 +350,11 @@ const bool[] BLACK = [false, true, false, true, false, false, true, false, true,
 
 void draw_notes(float x, float y, float w, float h) {
     song.Song s = playing;
+    int bg = well_bg();
+    int stripe = themes.mix(bg, pal.dark() ? 0x000000 : pal.border, pal.dark() ? 0.25 : 0.14);
+    int hi_mix = pal.dark() ? 0xFFFFFF : pal.fg;
     set_clip_rect(x, y, w, h);
-    box(x, y, w, h, 0x12141D);
+    box(x, y, w, h, bg);
     float drums = s.drums.len == 0 ? 0 : min(h * 0.3, s.drums.len * 11.0 + 6);
     float tall = h - drums;
     // At least two octaves, so that few notes don't become walls
@@ -341,17 +368,17 @@ void draw_notes(float x, float y, float w, float h) {
 
     for (int k = low; k <= high; k++) {
         float ky = y + (high - k) * step;
-        if (BLACK[(k + 1200) % 12]) box(x, ky, w, step, 0x0D0F16);
-        if (k % 12 == 0) box(x, ky + step - 1, w, 1, 0x262B3C);
+        if (BLACK[(k + 1200) % 12]) box(x, ky, w, step, stripe);
+        if (k % 12 == 0) box(x, ky + step - 1, w, 1, themes.mix(bg, pal.border, 0.45));
     }
-    box(x, y + tall, w, 1, 0x343B52);
+    box(x, y + tall, w, 1, pal.border);
     // Bars, or every fourth if they are close
     int every = zoom < 12 ? 16 : zoom < 30 ? 4 : 1;
     for (int b = s.bar(from); b < s.bars.len && s.bars[b] < to; b++) {
         if (b % every != 0) continue;
         float bx = at + (s.bars[b] - beat) * zoom;
-        box(bx, y, 1, h, 0x2C3246);
-        small.draw(format("{}", b + 1), bx + 4, y + 3, 0x66708F);
+        box(bx, y, 1, h, themes.mix(bg, pal.border, 0.55));
+        small.draw(format("{}", b + 1), bx + 4, y + 3, pal.muted);
     }
 
     int[] lit = make(int[], 128);                       // the colours of the keys that sound, 0: none
@@ -360,7 +387,7 @@ void draw_notes(float x, float y, float w, float h) {
         if (n.beat + n.length < from) continue;
         bool on = n.beat <= beat && beat < n.beat + max(n.length, 0.1) && heard(n.channel);
         bool drum = n.channel == song.DRUMS;
-        int color = COLORS[n.channel];
+        int color = chan_color(n.channel);
         float strong = heard(n.channel) ? 0.55 + 0.45 * n.velocity : 0.16;
         float nx = at + (n.beat - beat) * zoom;
         if (drum) {
@@ -370,7 +397,7 @@ void draw_notes(float x, float y, float w, float h) {
             float dy = y + h - 3 - (row + 1) * dh;
             float hit = beat - n.beat;                  // flashes when it is struck
             float glow = hit >= 0 && hit < 0.4 && heard(n.channel) ? 1 - hit / 0.4 : 0;
-            box(nx, dy + 1, 5 + glow * 5, max(dh - 2, 2), mix(color, 0xFFFFFF, glow), max(strong, glow));
+            box(nx, dy + 1, 5 + glow * 5, max(dh - 2, 2), themes.mix(color, pal.fg, glow), max(strong, glow));
             continue;
         }
         int key = n.note + transpose;
@@ -380,23 +407,23 @@ void draw_notes(float x, float y, float w, float h) {
             box(nx - 2, ny - 2, nw + 4, step + 3, color, 0.3);
             if (key >= 0 && key < 128) lit[key] = color;
         }
-        box(nx, ny, nw, max(step - 1, 2), on ? mix(color, 0xFFFFFF, 0.55) : color, on ? 1.0 : strong);
+        box(nx, ny, nw, max(step - 1, 2), on ? themes.mix(color, hi_mix, 0.55) : color, on ? 1.0 : strong);
     }
-    box(at, y, 2, h, 0xFFFFFF, 0.5);
+    box(at, y, 2, h, pal.fg, 0.55);
 
     // The keyboard
-    box(x, y, KEYS, tall, 0xB4BBCB);
+    box(x, y, KEYS, tall, pal.border);
     for (int k = low; k <= high; k++) {
         float ky = y + (high - k) * step;
         bool black = BLACK[(k + 1200) % 12];
-        int color = black ? 0x20242F : 0xD5DAE6;
+        int color = black ? (pal.dark() ? 0x20242F : 0x2A2E3A) : (pal.dark() ? 0xD5DAE6 : 0xFFFFFF);
         if (k >= 0 && k < 128 && lit[k] != 0) color = lit[k];
         box(x, ky, black ? KEYS * 0.62 : KEYS, max(step - 0.6, 1), color);
         if (k % 12 == 0 && step >= 7) small.right(song.key_name(k), x + KEYS - 3, ky + step / 2 - 8, 0x4A5168);
     }
     if (drums > 0) {
-        box(x, y + tall + 1, KEYS, drums, 0x1D2130);
-        small.draw("Drums", x + 5, y + tall + drums / 2 - 8, COLORS[song.DRUMS]);
+        box(x, y + tall + 1, KEYS, drums, pal.panel);
+        small.draw("Drums", x + 5, y + tall + drums / 2 - 8, chan_color(song.DRUMS));
     }
 
     int line = s.line(beat);
@@ -407,11 +434,11 @@ void draw_notes(float x, float y, float w, float h) {
 // The words that were sung already are bright
 void draw_line_of(song.Line l, float x, float y) {
     float w = sung.width(l.text());
-    paint(0x12141D, 0.8);
+    paint(pal.panel, 0.92);
     fill_rounded_rect(x - w / 2 - 16, y - 6, w + 32, 46, 10);
     string before = "";
     for (song.Word s : l.words) {
-        sung.draw(s.text, x - w / 2 + sung.width(before), y, s.beat <= beat ? 0xFFE08A : 0x8E99B8);
+        sung.draw(s.text, x - w / 2 + sung.width(before), y, s.beat <= beat ? pal.highlight : pal.muted);
         before += s.text;
     }
 }
@@ -420,24 +447,26 @@ void draw_line_of(song.Line l, float x, float y) {
 void draw_picture(float x, float y, float w, float h) {
     song.Song s = playing;
     float done = beat / max(s.length(), 0.01);
-    paint(0x12141D);
+    int tbg = track_bg();
+    int rest = themes.mix(tbg, pal.border, 0.7);
+    paint(tbg);
     fill_rounded_rect(x, y, w, h, 5);
     float step = w / song.PARTS;
     for (int i, float v : s.heat) {
         float tall = v * (h - 8);
         bool past = float(i) / song.PARTS < done;
-        if (v > 0) box(x + i * step, y + h / 2 - tall / 2, max(step - 1, 1), tall, past ? 0x5AA9FF : 0x3A425A);
+        if (v > 0) box(x + i * step, y + h / 2 - tall / 2, max(step - 1, 1), tall, past ? pal.accent : rest);
     }
     float free = x;
     for (song.Word m : s.marks) {
         float mx = x + m.beat / max(s.length(), 0.01) * w;
-        box(mx, y, 1, h, 0xFFD15C, 0.6);
+        box(mx, y, 1, h, pal.highlight, 0.6);
         if (mx < free) continue;
         string text = fit(small, m.text, 90);
-        small.draw(text, mx + 3, y, 0xFFD15C, 0.8);
+        small.draw(text, mx + 3, y, pal.highlight, 0.85);
         free = mx + small.width(text) + 8;
     }
-    box(x + done * w - 1, y - 3, 3, h + 6, 0xFFFFFF);
+    box(x + done * w - 1, y - 3, 3, h + 6, pal.fg);
 }
 
 // --- The parts of the window ----------------------------------------------------------------
@@ -445,36 +474,50 @@ void draw_picture(float x, float y, float w, float h) {
 float grid_right() { return window_width() - (now.shows_list && now.list.len > 0 ? RIGHT : 0.0); }
 
 void top_bar(float w) {
-    box(0, 0, w, TOP, 0x1D2130);
+    box(0, 0, w, TOP, pal.panel);
+    box(0, TOP - 1, w, 1, pal.border);
     song.Song s = playing;
     float length = audio.midi_seconds(s.clip, s.length()) / speed;
     string clock = song.clock(audio.midi_seconds(s.clip, beat) / speed) + " / " + song.clock(length);
     int b = s.bar(beat);
     string where_ = format("bar {}   {:.0f} BPM", b + 1, tempo());
-    big.right(clock, w - 16, 7, 0xFFFFFF);
-    small.right(where_, w - 16, 35, 0x8E99B8);
-    big.draw(fit(big, s.title, w - 250), 16, s.about == "" ? 14.0 : 7.0, 0xFFFFFF);
-    small.draw(fit(small, s.about, w - 250), 16, 35, 0x8E99B8);
+    float right_w = max(big.width(clock), small.width(where_)) + 32;
+    float dd_w = 180;
+    float dd_x = max(w - right_w - dd_w - 8, 220);
+    float title_w = max(dd_x - 28, 60);
+    big.right(clock, w - 16, 7, pal.fg);
+    small.right(where_, w - 16, 35, pal.muted);
+    big.draw(fit(big, s.title, title_w), 16, s.about == "" ? 14.0 : 7.0, pal.fg);
+    small.draw(fit(small, s.about, title_w), 16, 35, pal.muted);
+    ctx.begin_area(ui.rect(dd_x, (TOP - 28) / 2, dd_w, 28), 0);
+    ctx.row([dd_w], 26);
+    int nt = ctx.dropdown("theme", THEME_NAMES, theme_idx);
+    if (nt != theme_idx) apply_theme(nt);
+    ctx.end_area();
 }
 
 void channels(float h) {
-    box(0, TOP, LEFT, h, 0x1D2130);
+    box(0, TOP, LEFT, h, pal.panel);
+    box(LEFT - 1, TOP, 1, h, pal.border);
+    int row_div = themes.mix(pal.panel, pal.border, 0.55);
+    int meter_bg = track_bg();
     float row = min(h / imax(playing.channels.len, 1), 56);
     for (int i, song.Channel c : playing.channels) {
         float y = TOP + i * row;
         int n = c.number;
         Strip s = strips[n];
+        int color = chan_color(n);
         float strong = heard(n) ? 1 : 0.4;
-        box(0, y + 1, 4, row - 2, COLORS[n], strong);
-        box(0, y + row - 1, LEFT, 1, 0x272D3F);
+        box(0, y + 1, 4, row - 2, color, strong);
+        box(0, y + row - 1, LEFT - 1, 1, row_div);
         // The name of the instrument is a button
         string name = song.instrument(n, program_of(c));
         bool two = row >= 36 && c.part != "" && c.part != name;
         float mid = y + row / 2;
-        bool over = inside(4, y, 178, row) && picking < 0;
-        if (over) box(4, y + 1, 178, row - 2, 0x2A3042);
-        normal.draw(fit(normal, name, 166), 12, mid - (two ? 18.0 : 10.0), s.program >= 0 ? 0xFFE08A : 0xE6EAF4, strong);
-        if (two) small.draw(fit(small, c.part, 166), 12, mid + 2, 0x7C87A6, strong);
+        bool over = inside(4, y, 178, row) && picking < 0 && ctx.open_dropdown_id == "";
+        if (over) box(4, y + 1, 178, row - 2, pal.surface_hover);
+        normal.draw(fit(normal, name, 166), 12, mid - (two ? 18.0 : 10.0), s.program >= 0 ? pal.highlight : pal.fg, strong);
+        if (two) small.draw(fit(small, c.part, 166), 12, mid + 2, pal.muted, strong);
 
         float bh = min(row - 6, 22);
         ctx.begin_area(ui.rect(184, mid - bh / 2, 58, bh), 0);
@@ -486,13 +529,13 @@ void channels(float h) {
         // How loud it is now, in a bar that is as long as its volume lets it
         float vw = 80;
         float vx = LEFT - vw - 10;
-        paint(0x12141D);
+        paint(meter_bg);
         fill_rounded_rect(vx, mid - 5, vw, 10, 5);
         float loud = clamp(sqrt(audio.level(n)) * 1.3, 0, 1);
-        paint(COLORS[n], strong);
+        paint(color, strong);
         if (loud > 0.05 && !paused) fill_rounded_rect(vx, mid - 5, vw * loud, 10, 5);
         float kx = vx + s.volume / 1.5 * vw;
-        paint(0xFFFFFF, inside(vx - 6, mid - 10, vw + 12, 20) ? 1.0 : 0.75);
+        paint(pal.fg, inside(vx - 6, mid - 10, vw + 12, 20) ? 1.0 : 0.75);
         fill_rounded_rect(kx - 2, mid - 9, 4, 18, 2);
     }
 }
@@ -502,7 +545,7 @@ void press(int button) {
     float x = mouse_x();
     float y = mouse_y();
     float h = window_height() - TOP - BOTTOM;
-    if (picking >= 0 || saving != null) return;
+    if (picking >= 0 || saving != null || ctx.open_dropdown_id != "") return;
     if (x < LEFT && y >= TOP && y < TOP + h) {
         float row = min(h / imax(playing.channels.len, 1), 56);
         int i = int((y - TOP) / row);
@@ -525,7 +568,8 @@ void drag(float dx) {
 }
 
 void bottom_bar(float w, float y) {
-    box(0, y, w, BOTTOM, 0x1D2130);
+    box(0, y, w, BOTTOM, pal.panel);
+    box(0, y, w, 1, pal.border);
     draw_picture(12, y + 8, w - 24, 40);
     ctx.begin_area(ui.rect(12, y + 62, w - 24, 48), 0);
     ctx.row([74, 38, 84, 38, 92, 16, 26, 92, 26, 10, 130, 10, 130, 16, 88, 60, -1], 40);
@@ -553,7 +597,8 @@ void bottom_bar(float w, float y) {
 void playlist(float h) {
     float x = grid_right();
     if (x >= window_width()) return;
-    box(x, TOP, RIGHT, h, 0x1D2130);
+    box(x, TOP, RIGHT, h, pal.panel);
+    box(x, TOP, 1, h, pal.border);
     ctx.begin_area(ui.rect(x, TOP, RIGHT, h), 0);
     ctx.begin_panel("list", format("{} songs", now.list.len), h);
     ctx.row([-1], 24);
@@ -661,14 +706,15 @@ bool frame(float dt) {
                 else open(chosen);
             case .FileDropped: drops.push(ev.text); dropped = 0;
             case .KeyDown:
+                if (ev.key == .Escape && ctx.open_dropdown_id != "") { ui_sdl.feed_event(ctx, ev); continue; }
                 if (ev.key == .Escape && saving != null) { say("Not saved"); export_end(); continue; }
                 if (ev.key == .Escape) { if (picking < 0) return false; picking = -1; }
-                if (saving == null && picking < 0) key(ev.key);
+                if (saving == null && picking < 0 && ctx.open_dropdown_id == "") key(ev.key);
             case .MouseDown: pressed = true; if (saving == null) press(ev.button);
             case .MouseUp: dragging = 0;
             case .MouseMove: if (dragging > 0) drag(ev.dx);
             case .MouseWheel:
-                if (picking < 0 && inside(LEFT, TOP, grid_right() - LEFT, middle)) zoom = clamp(zoom * pow(1.15, ev.y), 6, 400);
+                if (picking < 0 && ctx.open_dropdown_id == "" && inside(LEFT, TOP, grid_right() - LEFT, middle)) zoom = clamp(zoom * pow(1.15, ev.y), 6, 400);
             default: ;
         }
         if (saving == null) ui_sdl.feed_event(ctx, ev);
@@ -679,28 +725,28 @@ bool frame(float dt) {
     if (saving != null) export_step();
     follow(dt);
 
-    paint(0x12141D);
+    paint(well_bg());
     clear();
     ctx.begin(w, h, dt);
     draw_notes(LEFT, TOP, grid_right() - LEFT, middle);
-    top_bar(w);
     ctx.push_disabled(picking >= 0);
+    top_bar(w);
     channels(middle);
     bottom_bar(w, h - BOTTOM);
     playlist(middle);
     ctx.pop_disabled();
     picker();
     ctx.end();
-    ctx.focus_id = "";                  // the space bar is for playing
+    if (ctx.open_dropdown_id == "") ctx.focus_id = "";                  // the space bar is for playing
     host.sync(ctx);
 
     note_for -= dt;
     string text = saving != null ? format("Saving {}: {:.0f} %   Esc stops", path.base(saving.file), float(saving.frames) * 100 / saving.all) : note_for > 0 ? note : "";
     if (text != "") {
         float tw = normal.width(text);
-        paint(0x39415A);
+        paint(pal.title_bg);
         fill_rounded_rect(w / 2 - tw / 2 - 16, h - BOTTOM - 48, tw + 32, 34, 8);
-        normal.center(text, w / 2, h - BOTTOM - 41, 0xFFFFFF);
+        normal.center(text, w / 2, h - BOTTOM - 41, pal.title_fg);
     }
     present();
     return true;
