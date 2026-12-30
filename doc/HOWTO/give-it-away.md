@@ -11,6 +11,8 @@ References: [bundles](../API/runtime/fenrir.md), [`loki-tp`](../API/runtime/loki
 
 ## The folder
 
+`loki -init critter` makes it, with a script that runs. After a while it looks like this:
+
 ```text
 critter/
     critter.loki          the script, named after the folder

@@ -33,6 +33,7 @@
 //     -bastion:...           limit what the script can do to the system: see USAGE
 //                            and doc/API/bastion.md
 //     -bundle                make a .fenrir file of the script or folder (bundle.odin)
+//     -init, -game           make the folder of a new program (init.odin)
 //     -state:DIR             the folder for app.state
 //     -check                 compile only: report errors and exit
 //     -test                  run all `test "..." { ... }` blocks and exit
@@ -69,6 +70,8 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   (a .fenrir file)       run that bundle, locked in the bastion: it has its assets and
                          its state, and what you allow when it asks. With
                          -bastion: options nothing is asked: they are the answer
+  -init [-game]          make the folder critter for a new program: critter.loki,
+                         meta.toml and assets. -game: with a window
   -bundle [-o:FILE]      make critter.fenrir of the script or folder critter
   -ask                   ask again what the bundle may do, instead of remembering it
   (no script)            start the interactive prompt
@@ -107,6 +110,7 @@ run :: proc() -> int {
 	run_tests := false
 	run_repl := false
 	make_bundle := false
+	make_new, new_game := false, false
 	ask_again, answered := false, false
 	out_path, state_dir := "", ""
 	dis := ""
@@ -119,7 +123,7 @@ run :: proc() -> int {
 	defer delete(script_args)
 
 	for arg in os.args[1:] {
-		if script != "" && !make_bundle {
+		if script != "" && !make_bundle && !make_new {
 			if len(script_args) == 0 && arg == "--" do continue
 			append(&script_args, arg)
 			continue
@@ -169,6 +173,10 @@ run :: proc() -> int {
 			run_repl = true
 		case arg == "-bundle":
 			make_bundle = true
+		case arg == "-init":
+			make_new = true
+		case arg == "-game":
+			new_game = true
 		case strings.has_prefix(arg, "-o:"):
 			out_path = arg[len("-o:"):]
 		case strings.has_prefix(arg, "-state:"):
@@ -184,16 +192,27 @@ run :: proc() -> int {
 			return 2
 		case:
 			if script != "" {
-				fmt.eprintln("loki: -bundle takes one script or folder, and not also", arg)
+				if make_new do fmt.eprintln("loki: -init takes one name, and not also", arg)
+				else do fmt.eprintln("loki: -bundle takes one script or folder, and not also", arg)
 				return 2
 			}
 			script = arg
 		}
 	}
-	if script == "" && (check_only || run_tests || make_bundle || dis != "") {
+	if new_game && !make_new {
+		fmt.eprintln("loki: -game goes with -init")
+		return 2
+	}
+	if make_new && (check_only || run_tests || run_repl || make_bundle || out_path != "" || dis != "") {
+		fmt.eprintln("loki: -init only makes the folder: leave out the other options")
+		return 2
+	}
+	if script == "" && (check_only || run_tests || make_bundle || make_new || dis != "") {
 		fmt.eprint(USAGE)
 		return 2
 	}
+
+	if make_new do return init_program(script, new_game)
 
 	if !has_std {
 		if dir, ok := find_std(); ok do append(&collections, [2]string{"std", dir})

@@ -73,6 +73,41 @@ check "main stays in its folder" "loki: wrong/meta.toml: main should be a script
 printf 'main = "gone.loki"\n' >wrong/meta.toml
 check "main has to be there" "loki: wrong/meta.toml: main is 'gone.loki', but there is no such file| rc=1" "$(out "$loki" wrong)"
 
+# -init makes a folder that runs
+mkdir new; cd new || exit 1
+export USERNAME='Ann "A" Lee'
+check "-init" 'made critter:|  critter.loki|  meta.toml   check the author and the id: "ann-a-lee.critter"|  assets/|run it: loki critter| rc=0' "$(out "$loki" -init critter)"
+check "what is in it" "assets critter.loki meta.toml" "$(echo $(ls -A critter))"
+check "it checks" "ok: critter/critter.loki| rc=0" "$(out "$loki" -check critter)"
+check "it runs" "Hello from critter!| rc=0" "$(out "$loki" critter)"
+check "its bundle has the id" "1" "$("$loki" -bundle critter >/dev/null 2>&1; [ -f critter.fenrir ] && grep -c '^id = "ann-a-lee.critter"$' critter/meta.toml)"
+check "its bundle runs" "Hello from critter!| rc=0" "$(out "$loki" critter.fenrir)"
+echo "// mine" >critter/critter.loki
+check "-init never overwrites" "loki: the folder 'critter' isn't empty: it has assets| rc=1|// mine" "$(out "$loki" -init critter | sed 's/it has .* rc/it has assets| rc/')|$(cat critter/critter.loki)"
+check "-init -game" "ok: a b/fly er/fly er.loki| rc=0" "$("$loki" -init -game "a b/fly er/" >/dev/null 2>&1; out "$loki" -check "a b/fly er")"
+check "a folder with spaces" 'run it: loki "c d"' "$("$loki" -init "c d" | tr -d '\r' | tail -1)"
+mkdir here; check "-init in the folder itself" "Hello from here!| rc=0" "$(cd here && "$loki" -init . >/dev/null && out "$loki" .)"
+check "a name in another alphabet" 'Hello from été!| rc=0|id = "ann-a-lee.t"' "$("$loki" -init été >/dev/null; out "$loki" été)|$(grep '^id' été/meta.toml | tr -d '\r')"
+for bad in con Aux.x com1 'a:b' 'a?' dot. 'space ' .hidden critter.loki x.fenrir; do
+    check "the name '$bad'" "1 rc=1" "$(out "$loki" -init "$bad" | grep -c "can't be the name") $(out "$loki" -init "$bad" | sed 's/.* //')"
+done
+echo x >file; check "a file of that name" "loki: 'file' is a file| rc=1" "$(out "$loki" -init file)"
+check "-init needs a name" "rc=2" "$(out "$loki" -init | sed 's/.* //')"
+check "-init takes one" "loki: -init takes one name, and not also d| rc=2" "$(out "$loki" -init c d)"
+check "-init and another option" "loki: -init only makes the folder: leave out the other options| rc=2" "$(out "$loki" -init -check c)"
+check "-game alone" "loki: -game goes with -init| rc=2" "$(out "$loki" -game critter)"
+check "nothing was made by mistake" "a b|c d|critter|critter.fenrir|file|here|été|" "$(ls -A | LC_ALL=C sort | tr '\n' '|')"
+if command -v git >/dev/null; then
+    git init -q repo; printf '/apps/*/state/' >repo/.gitignore
+    "$loki" -init repo/one >/dev/null; "$loki" -init repo/apps/two >/dev/null
+    mkdir repo/one/state; echo x >repo/one/state/s
+    check "git leaves the state out" "one/critter" "$(cd repo && git check-ignore -q one/state/s && echo one/critter)"
+    check "a repository that does so already" "assets meta.toml two.loki" "$(echo $(ls -A repo/apps/two))"
+    git init -q fresh; printf '*.log' >fresh/.gitignore; "$loki" -init fresh >/dev/null
+    check "a new repository keeps its .gitignore" "*.log|# What the program saves|/state/|" "$(tr -d '\r' <fresh/.gitignore | tr '\n' '|')"
+fi
+cd .. || exit 1
+
 # Assets, state and system
 cp -r "$here/bench/tests/app" .
 "$loki" app 2>&1 </dev/null | tr -d '\r' >app.txt

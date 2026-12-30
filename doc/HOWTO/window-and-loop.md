@@ -2,7 +2,7 @@
 
 A game is a script with a `frame` function. The runner calls it again and again until it returns `false`. The functions the runner looks for are in [API — Runner](../API/runtime/runner.md).
 
-Each example is a whole script. Run it with `loki name.loki`.
+Each example is a whole script. Run it with `loki name.loki`. `loki -init -game critter` makes a folder with one to begin with, and `loki critter` runs it.
 
 ## The Smallest Game
 

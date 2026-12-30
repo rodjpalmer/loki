@@ -45,6 +45,7 @@
 - **CLI / script:** `void main()`, `int main()`, `void! main()`, or `int! main()`.
 - **Game / interactive app:** `bool frame(float dt)` (return `false` to quit). Optional: `bool init()` / `bool! init()`, `void tick()` (fixed 60 Hz), `void shutdown()`. Keep cross-frame state in top-level variables.
 - **Commands:**
+  - `loki -init apps/critter` — **start every new program with this**: makes the folder with `critter.loki`, `meta.toml`, `assets/`, and it runs. `loki -init -game apps/critter`: with a window, `init()` and `frame()`. The folder must not exist yet
   - `loki -check script.loki` — type-check only (fast, no execution)
   - `loki -test script.loki` — run all `test "name" { ... }` blocks
   - `loki script.loki [-- args...]` — run script or SDL3 app
@@ -69,6 +70,7 @@ apps/critter/
   state/          files that it writes, made by itself: app.state.write_text("save.txt", s)
 ```
 
+- Make it with `loki -init apps/critter` (or `-init -game`), then edit `critter.loki`. Don't write `meta.toml` by hand.
 - Run from the root of the repository: `loki apps/critter`. Arguments for the program: `loki apps/critter -- a b`.
 - Keep the rules in a module that has no window, and test them: `loki -test apps/critter` also runs the tests of its modules.
 - Write paths with `app.assets` and `app.state` only. Never `"apps/critter/..."`: a bundle has no such folder.

@@ -23,6 +23,21 @@ A script without `frame` is a program: `main()` is called once (may return `void
 
 ## Folders
 
+`loki -init critter` makes a new one:
+
+```text
+critter/
+    critter.loki     main() says hello. With -init -game: a window, and a square that the arrow keys move
+    meta.toml        name, version, author and id
+    assets/          empty, for the files that come with the program
+```
+
+- The name can be a path, such as `apps/critter`, or `.` for the folder you are in. The folder has to be new or empty, except for files like `.git`: nothing is overwritten.
+- The last part of the path names the program, so it has to be a file name on every system: not `a:b` or `con`.
+- `author` and the first half of `id` are your user name on this computer. Change them, if you want to, before you give the program away. Later `id` has to stay: with another one, its players lose what they saved.
+- In a git repository, a `.gitignore` in the folder leaves out `state`, unless the repository already does.
+
+
 `loki critter` runs the script of the folder `critter`, and `loki .` that of the folder you are in. That is
 
 1. the script that `main` names in `critter/meta.toml`, or else
@@ -85,6 +100,7 @@ For games and other scripts with SDL3:
 | `-collection:name=dir` | add an import collection: `import "name:module";` |
 | `-bastion:strict`, `-bastion:root=DIR`, ... | limit what the script can do to the system: files only in one folder, chosen hosts, nothing else. See [the bastion](bastion.md) |
 | `-state:DIR` | the folder for [`app.state`](../sys/app.md), instead of `state` next to the script |
+| `-init` | make the [folder](#folders) of a new program, and don't run it. `-init -game`: one with a window |
 | `-bundle` | make [`critter.fenrir`](fenrir.md) of the script or folder, and don't run it. `-o:FILE` names the file |
 | `-ask` | ask again what [a bundle](fenrir.md#the-question) may do, instead of using the remembered answer |
 | `-check` | compile only, and report errors. Runs no script code |

@@ -165,6 +165,8 @@ On Windows, scripts that use SDL3 need `SDL3.dll`, `SDL3_image.dll` and `SDL3_tt
 loki examples/sdl
 ```
 
+`loki -init critter` starts a new program: it makes the folder `critter` with a script that runs, a `meta.toml` and `assets`. With `-game` the script opens a window.
+
 `loki critter` runs the script of a folder: `critter/critter.loki`, or what `main` says in its `meta.toml` ([folders](doc/API/runtime/runner.md#folders)). `loki -bundle` and `loki-tp` take a folder too.
 
 The runner looks at what the script defines. A script with `bool frame(float dt)` is a game: `init()` runs first if it exists, then `frame` runs every frame until it returns false, then `shutdown()` if it exists. Saving the script or any file it imports reloads it. A script with `main()` runs once, like a program, and an `int` result is the exit code. Any of these may return an error (`void! main()`, `bool! frame(float dt)`): from `main` it is printed and the exit code is 1, and in a game it is handled like a runtime error.
@@ -176,6 +178,7 @@ Options go before the script, and anything after it reaches the script through `
 | `-fps:N` | at most N frames a second (default: vsync) |
 | `-tick:N` | call the script's `tick()` N times a second (default 60) |
 | `-collection:name=dir` | add an import collection |
+| `-init` | make the folder of a new program; `-init -game` makes one with a window |
 | `-bundle` | make a `.fenrir` file of the script or folder; `-o:FILE` names it |
 | `-ask` | ask again what a bundle may do, instead of remembering it |
 | `-state:DIR` | the folder for `app.state` of `loki:app` |
