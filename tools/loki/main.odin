@@ -100,6 +100,10 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -state:DIR             where loki:app keeps the program's state
   -check                 compile only. With a meta.toml, also tell what the program uses
                          but doesn't ask for (-bundle does that too)
+  -symbols               compile only and print a JSON summary of types, functions, globals,
+                         modules, tests, and warnings (for editor tooling)
+  -stdin                 read script source from standard input (optional filename argument
+                         sets module base dir and diagnostic path)
   -format [PATHS]        lay out scripts, and all in these folders, in the one standard way:
                          only space changes. Without PATHS: this folder. - : from the
                          input to the output. -format:check only tells which would change
@@ -128,6 +132,8 @@ keep_console := false
 run :: proc() -> int {
 	script := ""
 	check_only := false
+	dump_syms := false
+	from_stdin := false
 	run_tests := false
 	run_repl := false
 	format, format_check := false, false
@@ -206,6 +212,10 @@ run :: proc() -> int {
 			use_jit = false
 		case arg == "-check":
 			check_only = true
+		case arg == "-symbols":
+			dump_syms = true
+		case arg == "-stdin":
+			from_stdin = true
 		case arg == "-test":
 			run_tests = true
 		case arg == "-repl" || arg == "-i":
@@ -252,6 +262,10 @@ run :: proc() -> int {
 		}
 	}
 	if format {
+		if from_stdin {
+			fmt.eprintln("loki: -format uses '-' to read from standard input, not -stdin")
+			return 2
+		}
 		if len(os.args) != 1 + len(to_format) + 1 {
 			fmt.eprintln("loki: -format only takes files and folders: leave out the other options")
 			return 2
@@ -262,7 +276,7 @@ run :: proc() -> int {
 		fmt.eprintln("loki: -game goes with -init")
 		return 2
 	}
-	if make_new && (check_only || locked || run_tests || run_repl || make_bundle || out_path != "" || dis != "" || dis_asm) {
+	if make_new && (check_only || dump_syms || from_stdin || locked || run_tests || run_repl || make_bundle || out_path != "" || dis != "" || dis_asm) {
 		fmt.eprintln("loki: -init only makes the folder: leave out the other options")
 		return 2
 	}
@@ -270,7 +284,14 @@ run :: proc() -> int {
 		fmt.eprintln("loki: -bastion runs a program, and -bundle makes a file of it: use one of them")
 		return 2
 	}
-	if script == "" && (check_only || run_tests || make_bundle || make_new || locked || dis != "" || dis_asm) {
+	if from_stdin && (locked || make_bundle || is_bundle(script)) {
+		fmt.eprintln("loki: -stdin cannot be used with -bastion or -bundle")
+		return 2
+	}
+	if from_stdin && script == "" {
+		script = "stdin.loki"
+	}
+	if script == "" && (check_only || dump_syms || run_tests || make_bundle || make_new || locked || dis != "" || dis_asm) {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -325,7 +346,7 @@ run :: proc() -> int {
 		fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion or bundles")
 		return 2
 	}
-	if bundled && !answered && !check_only && dis == "" && !dis_asm {
+	if bundled && !answered && !check_only && !dump_syms && dis == "" && !dis_asm {
 		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it {
 			keep_console = false // "Don't run": it is all said
 			return code
@@ -354,13 +375,15 @@ run :: proc() -> int {
 	if bundled {
 		if state_dir == "" do state_dir = state_of(bundle.id)
 		loki.vm_set_app_pack(vm, pack, state_dir)
-	} else if real, allowed := loki.vm_real_path(vm, script); allowed && os.is_directory(real) {
-		entry, _, err := loki.folder_script(script, real)
-		if err != "" {
-			fmt.eprintln("loki:", err)
-			return 1
+	} else if !from_stdin {
+		if real, allowed := loki.vm_real_path(vm, script); allowed && os.is_directory(real) {
+			entry, _, err := loki.folder_script(script, real)
+			if err != "" {
+				fmt.eprintln("loki:", err)
+				return 1
+			}
+			script = strings.clone(entry)
 		}
-		script = strings.clone(entry)
 	}
 	// A script with rules only gets what those say
 	if rules == nil {
@@ -369,14 +392,25 @@ run :: proc() -> int {
 		if state_dir != "" do loki.vm_set_app(vm, strings.concatenate({folder, "/assets"}, context.temp_allocator), state_dir)
 	}
 
-	run_init := !check_only && dis == "" && !dis_asm
+	run_init := !check_only && !dump_syms && dis == "" && !dis_asm
 	if bundled {
 		if !loki.vm_load_bundle(vm, &bundle, run_init) {
 			fmt.eprintln(loki.vm_error(vm))
 			return 1
 		}
+	} else if from_stdin {
+		src, rerr := os.read_entire_file(os.stdin, context.allocator)
+		if rerr != nil {
+			fmt.eprintln("loki: can't read standard input:", os.error_string(rerr))
+			return 1
+		}
+		defer delete(src)
+		if !load_source(vm, string(src), script, run_init, verify_asm) do return 1
 	} else if !load(vm, script, run_init, verify_asm) do return 1
 
+	if dump_syms {
+		return dump_symbols(vm, script)
+	}
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))
 		// A program that is made to be given away
@@ -680,18 +714,22 @@ load :: proc(vm: ^loki.VM, script: string, run_init := true, verify_asm := true)
 		return false
 	}
 	defer delete(src) // vm_load keeps its own copy
+	return load_source(vm, string(src), script, run_init, verify_asm)
+}
+
+load_source :: proc(vm: ^loki.VM, src: string, script: string, run_init := true, verify_asm := true) -> bool {
 	if strings.has_suffix(strings.to_lower(script), ".lasm") {
 		if vm.bastion != nil {
 			fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion")
 			return false
 		}
-		if !loki.vm_load_asm(vm, string(src), script, run_init = run_init, verify = verify_asm) {
+		if !loki.vm_load_asm(vm, src, script, run_init = run_init, verify = verify_asm) {
 			fmt.eprintln(loki.vm_error(vm))
 			return false
 		}
 		return true
 	}
-	if !loki.vm_load(vm, string(src), script, run_init = run_init) {
+	if !loki.vm_load(vm, src, script, run_init = run_init) {
 		fmt.eprintln(loki.vm_error(vm))
 		return false
 	}

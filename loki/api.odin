@@ -1054,6 +1054,10 @@ build_program :: proc(vm: ^VM, prog: ^Program, source: string, file: string) -> 
 	if lerr != "" do return lerr
 	for m in modules {
 		collect_type_names(m, &type_names, &prelude_types)
+		append(&prog.modules, Module_Info{key = m.key, path = m.path, virtual = m.virtual})
+		if m.key == "" {
+			for alias, target in m.aliases do prog.root_aliases[alias] = target
+		}
 		if m.virtual {
 			prog.library_keys[m.key] = true
 		} else {

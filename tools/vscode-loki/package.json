@@ -1,14 +1,28 @@
 {
   "name": "loki-language",
   "displayName": "Loki",
-  "description": "Syntax highlighting, file icon, editing support and snippets for the Loki scripting language",
-  "version": "0.4.13",
+  "description": "Formatting, live diagnostics, hover, completions, go-to-definition, CodeLens, disassembly, tasks, syntax highlighting, and .lasm support for the Loki scripting language",
+  "version": "0.5.0",
   "publisher": "loki-lang",
   "license": "MIT",
   "icon": "icons/icon.png",
+  "main": "./extension.js",
   "engines": { "vscode": "^1.70.0" },
-  "categories": ["Programming Languages", "Snippets"],
-  "keywords": ["loki", "scripting", "odin", "game", "3d", "audio", "ui", "data", "asm"],
+  "categories": ["Programming Languages", "Formatters", "Linters", "Snippets"],
+  "keywords": ["loki", "lasm", "scripting", "odin", "game", "3d", "audio", "ui", "data", "asm"],
+  "activationEvents": [
+    "onLanguage:loki",
+    "onLanguage:lasm",
+    "onCommand:loki.initProject",
+    "onCommand:loki.openRepl",
+    "onCommand:loki.formatWorkspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting and snippets work in untrusted workspaces; running the local loki executable for formatting, checking, symbols, and tasks requires workspace trust."
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -20,6 +34,16 @@
           "dark": "./icons/loki.svg"
         },
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "lasm",
+        "aliases": ["lasm", "Loki ASM"],
+        "extensions": [".lasm"],
+        "icon": {
+          "light": "./icons/loki-light.svg",
+          "dark": "./icons/loki.svg"
+        },
+        "configuration": "./lasm-language-configuration.json"
       }
     ],
     "grammars": [
@@ -27,10 +51,160 @@
         "language": "loki",
         "scopeName": "source.loki",
         "path": "./syntaxes/loki.tmLanguage.json"
+      },
+      {
+        "language": "lasm",
+        "scopeName": "source.lasm",
+        "path": "./syntaxes/lasm.tmLanguage.json"
       }
     ],
     "snippets": [
       { "language": "loki", "path": "./snippets/loki.json" }
+    ],
+    "configuration": {
+      "title": "Loki",
+      "properties": {
+        "loki.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the loki executable. Leave empty to use bin/loki(.exe) in the workspace or loki on PATH."
+        },
+        "loki.tpPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the loki-tp executable. Leave empty to use bin/loki-tp(.exe) in the workspace or loki-tp on PATH."
+        },
+        "loki.collections": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": { "type": "string" },
+          "description": "Extra import collections passed as -collection:name=dir."
+        },
+        "loki.checkOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run loki -check -stdin while editing (debounced)."
+        },
+        "loki.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run loki -check -stdin and refresh symbols on save."
+        },
+        "loki.checkDebounceMs": {
+          "type": "number",
+          "default": 450,
+          "minimum": 150,
+          "description": "Debounce delay in milliseconds for loki.checkOnType."
+        },
+        "loki.formatTimeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 500,
+          "description": "Timeout in milliseconds for loki -format -."
+        },
+        "loki.showTestCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Run Tests CodeLens above test blocks."
+        },
+        "loki.showRunCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Run and Bastion CodeLens above main() and frame()."
+        },
+        "loki.showJitCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show JIT status and .lasm CodeLens above functions."
+        }
+      }
+    },
+    "commands": [
+      { "command": "loki.runFile", "title": "Loki: Run File", "icon": "$(play)" },
+      { "command": "loki.runTests", "title": "Loki: Run Tests", "icon": "$(beaker)" },
+      { "command": "loki.runBastion", "title": "Loki: Run in Bastion", "icon": "$(shield)" },
+      { "command": "loki.checkFile", "title": "Loki: Check File", "icon": "$(check)" },
+      { "command": "loki.formatFile", "title": "Loki: Format File" },
+      { "command": "loki.formatWorkspace", "title": "Loki: Format Workspace" },
+      { "command": "loki.disassembleFunction", "title": "Loki: Disassemble Function (-dis)" },
+      { "command": "loki.disassembleAsm", "title": "Loki: Disassemble to .lasm (-dis-asm)" },
+      { "command": "loki.openRepl", "title": "Loki: Open REPL" },
+      { "command": "loki.bundleProject", "title": "Loki: Bundle Project (.fenrir)" },
+      { "command": "loki.initProject", "title": "Loki: New Project (-init)" },
+      { "command": "loki.transpileCheck", "title": "Loki: Transpile with loki-tp" },
+      { "command": "loki.showOutput", "title": "Loki: Show Output" }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "loki.runFile",
+          "when": "resourceLangId == loki || resourceLangId == lasm",
+          "group": "navigation@1"
+        },
+        {
+          "command": "loki.runTests",
+          "when": "resourceLangId == loki || resourceLangId == lasm",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "loki.contextMenu",
+          "when": "resourceLangId == loki || resourceLangId == lasm",
+          "group": "navigation"
+        }
+      ],
+      "loki.contextMenu": [
+        { "command": "loki.checkFile", "group": "1_run@1" },
+        { "command": "loki.formatFile", "when": "resourceLangId == loki", "group": "1_run@2" },
+        { "command": "loki.runBastion", "when": "resourceLangId == loki", "group": "1_run@3" },
+        { "command": "loki.disassembleFunction", "group": "2_inspect@1" },
+        { "command": "loki.disassembleAsm", "when": "resourceLangId == loki", "group": "2_inspect@2" },
+        { "command": "loki.openRepl", "group": "3_tools@1" },
+        { "command": "loki.bundleProject", "when": "resourceLangId == loki", "group": "3_tools@2" },
+        { "command": "loki.transpileCheck", "when": "resourceLangId == loki", "group": "3_tools@3" }
+      ]
+    },
+    "submenus": [
+      { "id": "loki.contextMenu", "label": "Loki" }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "loki",
+        "required": ["command"],
+        "properties": {
+          "command": { "type": "string", "description": "Loki task name." }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "loki",
+        "owner": "loki",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^((?:[A-Za-z]:)?[^:\\r\\n]+):(\\d+)(?::(\\d+))?:\\s*(warning:\\s*)?(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 5
+        }
+      },
+      {
+        "name": "loki-warning",
+        "owner": "loki",
+        "severity": "warning",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^((?:[A-Za-z]:)?[^:\\r\\n]+):(\\d+)(?::(\\d+))?:\\s*warning:\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      }
     ]
   }
 }

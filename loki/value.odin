@@ -35,6 +35,8 @@ Type :: struct {
 	byte_align: int,             // natural byte alignment (1, 2, 4, or 8)
 	array_len:  int,             // element count for .Fixed_Array (T[N])
 	name:       string,
+	file:       string,
+	line:       int,
 	elem:       ^Type,           // slices; map values; results: the T of T!
 	key:        ^Type,           // map keys
 	params:     []^Type,         // function types
