@@ -108,6 +108,8 @@ USAGE :: `usage: loki [options] [script.loki or folder [-- script args...]]
   -jit, -no-jit          run functions that only compute with numbers as native
                          code (default), or interpret everything
   -dis:function          print a function's bytecode, and whether the JIT compiles it
+  -dis-asm[:function]    disassemble the program (or one function) as re-assemblable .lasm
+  -no-verify             skip the bytecode verifier when loading a .lasm file
 `
 
 main :: proc() {
@@ -137,6 +139,9 @@ run :: proc() -> int {
 	ask_again, answered := false, false
 	out_path, state_dir := "", ""
 	dis := ""
+	dis_asm := false
+	dis_asm_fn := ""
+	verify_asm := true
 	rules: ^loki_bastion.Profile
 	has_std := false
 	use_jit := true
@@ -223,6 +228,13 @@ run :: proc() -> int {
 			state_dir = arg[len("-state:"):]
 		case strings.has_prefix(arg, "-dis:"):
 			dis = arg[len("-dis:"):]
+		case arg == "-dis-asm":
+			dis_asm = true
+		case strings.has_prefix(arg, "-dis-asm:"):
+			dis_asm = true
+			dis_asm_fn = arg[len("-dis-asm:"):]
+		case arg == "-no-verify":
+			verify_asm = false
 		case arg == "-h" || arg == "-help" || arg == "--help":
 			fmt.print(USAGE)
 			return 0
@@ -250,7 +262,7 @@ run :: proc() -> int {
 		fmt.eprintln("loki: -game goes with -init")
 		return 2
 	}
-	if make_new && (check_only || locked || run_tests || run_repl || make_bundle || out_path != "" || dis != "") {
+	if make_new && (check_only || locked || run_tests || run_repl || make_bundle || out_path != "" || dis != "" || dis_asm) {
 		fmt.eprintln("loki: -init only makes the folder: leave out the other options")
 		return 2
 	}
@@ -258,7 +270,7 @@ run :: proc() -> int {
 		fmt.eprintln("loki: -bastion runs a program, and -bundle makes a file of it: use one of them")
 		return 2
 	}
-	if script == "" && (check_only || run_tests || make_bundle || make_new || locked || dis != "") {
+	if script == "" && (check_only || run_tests || make_bundle || make_new || locked || dis != "" || dis_asm) {
 		fmt.eprint(USAGE)
 		return 2
 	}
@@ -313,7 +325,7 @@ run :: proc() -> int {
 		fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion or bundles")
 		return 2
 	}
-	if bundled && !answered && !check_only && dis == "" {
+	if bundled && !answered && !check_only && dis == "" && !dis_asm {
 		if code, run_it := ask_user(rules, script, trial.data, &bundle, ask_again); !run_it {
 			keep_console = false // "Don't run": it is all said
 			return code
@@ -357,13 +369,13 @@ run :: proc() -> int {
 		if state_dir != "" do loki.vm_set_app(vm, strings.concatenate({folder, "/assets"}, context.temp_allocator), state_dir)
 	}
 
-	run_init := !check_only && dis == ""
+	run_init := !check_only && dis == "" && !dis_asm
 	if bundled {
 		if !loki.vm_load_bundle(vm, &bundle, run_init) {
 			fmt.eprintln(loki.vm_error(vm))
 			return 1
 		}
-	} else if !load(vm, script, run_init) do return 1
+	} else if !load(vm, script, run_init, verify_asm) do return 1
 
 	if check_only {
 		fmt.println("ok:", strings.join(loki.vm_source_files(vm), ", ", context.temp_allocator))
@@ -376,6 +388,10 @@ run :: proc() -> int {
 			}
 			for n in compare_needs(vm, asks, collections[:]) do fmt.println(n)
 		}
+		return 0
+	}
+	if dis_asm {
+		fmt.print(loki.vm_disassemble_asm(vm, dis_asm_fn))
 		return 0
 	}
 	if dis != "" {
@@ -656,7 +672,7 @@ bastion_option :: proc(rules: ^loki_bastion.Profile, option: string) -> (err: st
 	return ""
 }
 
-load :: proc(vm: ^loki.VM, script: string, run_init := true) -> bool {
+load :: proc(vm: ^loki.VM, script: string, run_init := true, verify_asm := true) -> bool {
 	path := loki.vm_real_path(vm, script) or_else ""
 	src, err := os.read_entire_file(path, context.allocator)
 	if err != nil {
@@ -669,7 +685,7 @@ load :: proc(vm: ^loki.VM, script: string, run_init := true) -> bool {
 			fmt.eprintln("loki: .lasm is for trusted code only and cannot run in -bastion")
 			return false
 		}
-		if !loki.vm_load_asm(vm, string(src), script, run_init = run_init) {
+		if !loki.vm_load_asm(vm, string(src), script, run_init = run_init, verify = verify_asm) {
 			fmt.eprintln(loki.vm_error(vm))
 			return false
 		}

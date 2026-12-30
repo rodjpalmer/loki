@@ -10,6 +10,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | [runner.md](runtime/runner.md) | CLI flags, game loop hooks, `-test`, `-check`, `-format` |
 | [bastion.md](runtime/bastion.md) | Sandbox policies & permissions |
 | [asm.md](runtime/asm.md) | x86-64 assembler & JIT code buffers (`loki:asm`) |
+| [lasm.md](runtime/lasm.md) | `.lasm` VM bytecode assembler, verifier, and `-dis-asm` |
 | [fenrir.md](runtime/fenrir.md) | Bundles: a program in one file, which runs locked (`loki -bundle`) |
 | [loki_tp.md](runtime/loki_tp.md) | Loki-to-Odin transpiler (`tools/loki-tp`) |
 

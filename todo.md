@@ -244,7 +244,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 - [ ] Format Document and format on save in VS Code, through `loki -format -`. See the [notes](#formatting-in-vs-code).
 - [ ] Language server, debugger with breakpoints, profiler.
-- [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
+- [x] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm) and [doc/API/runtime/lasm.md](doc/API/runtime/lasm.md).
 
 ## Data and queries
 
@@ -299,7 +299,6 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 ## To decide
 
 - [ ] `order` in queries: `nulls first` or `nulls last`.
-- [ ] `.lasm`: whether it can import `.loki` modules, and whether local types are required.
 
 ---
 

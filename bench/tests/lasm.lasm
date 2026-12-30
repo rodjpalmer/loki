@@ -235,6 +235,7 @@ test "T! error propagation with mark/drop_to/jmp_ok" {
     pop
     const_val false
     assert
+    ret_void
 @good:
     const_val 42
     eq_i
