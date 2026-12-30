@@ -13,6 +13,7 @@ Size: S is a session, M a few, L many.
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
+| | [Synth improvements](#synth-improvements): unified ADSR across all 12 modes, curved envelopes, pitch ADSR, live `track_adsr`, MIDI CC 72/73/75, tracker sliders | M | |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
@@ -66,6 +67,41 @@ The aim: a player for any `.mid` file from the web, on our own synth. Done: chan
 - [ ] Games that take a `.mid` as their music, with layers that `audio.add_midi_layer` fades.
 - [ ] The tracker: programs of `gm` among its presets, and a `.mid` opened as a song.
 - [ ] SoundFonts (`.sf2`), for people who want sampled instruments. It goes against "no samples", so only as an extra.
+
+## Synth improvements
+
+Audit of ADSR in `loki:audio`: `loki/audio/dsp.odin` already has Amp ADSR on 7 of 12 `SynthMode`s (`Analog`, `Motor`, `Air`, `Voice`, `Pipe`, `Wavetable`, `Granular`), Filter ADSR, and per-operator `FmOp` ADSR. The items below unify it, fix existing envelope bugs, and expose live controls.
+
+**1. Core ADSR & bug fixes (`loki/audio/dsp.odin`, `loki/audio/synth.odin`).**
+
+- [ ] Refactor loose amp/filter/FM envelope fields (`stage`/`level`/`release_step`, `f_stage`/`f_level`/`f_rel_step`, `fm_stage`/`fm_level`/`fm_rel_step`) on `Synth_Voice` into reusable `Adsr_Spec` and `Adsr_State` structs with unified `adsr_trigger`, `adsr_release`, and `adsr_step` procs.
+- [ ] Support curved shaping on Attack, Decay, and Release (analog/RC attack curve when `exponential` or per-stage curve shaping is enabled, smooth exponential decay/release, and linear fallback), optional hold time, and click-free legato/mono retriggering from the voice's current level.
+- [ ] Fix Filter ADSR release bug in `voice_release` (`loki/audio/dsp.odin`): release `v.f_stage` (and any pitch/mod envelope) unconditionally across all 12 `SynthMode`s before the mode-specific early returns for `String`, `Modal`, `Particle`, and `Cymbal`.
+- [ ] Fix `make_instrument_value` (`loki/audio/synth.odin`) omitting `exponential`, `decay_track`, and `velocity_filter` when converting an Odin `Timbre` back into a Loki `Instrument`.
+
+**2. Unified ADSR across all modes & modulation (`loki/audio/dsp.odin`, `fm_ks.odin`, `percussion.odin`, `synths_ext.odin`, `sample.odin`).**
+
+- [ ] Add opt-in Amp ADSR gating/shaping for `String`, `Modal`, `Particle`, `Cymbal`, and master `FM` (preserving existing presets and GM sounds while enabling reverse-swell cymbals, slow-attack bowed strings, gated drums, and timed release fades).
+- [ ] Add optional Pitch ADSR (`pitch_env` in semitones + pitch envelope parameters inheriting or overriding amp ADSR) across all modes.
+- [ ] Optionally wire `Adsr_State` into sample voice playback (`loki/audio/sample.odin`), mapping `fade_in`/`fade_out` onto it cleanly.
+
+**3. Script API, MIDI & tracker (`loki/audio/synth.odin`, `loki/audio/midi.odin`, `apps/tracker/`).**
+
+- [ ] Add live per-track ADSR override `track_adsr(track, attack, decay, sustain, release)` (negative value = inherit instrument's own), matching `track_filter`, `drive`, `vibrato`, and `track_reverb`.
+- [ ] Update `Instrument` doc comments in `loki/audio/synth.odin` and `doc/API/media/audio.md` to accurately list all modes using Amp ADSR.
+- [ ] Implement MIDI CC 73 (Attack), CC 75 (Decay), and CC 72 (Release) in `loki/audio/midi.odin` (centered at `64` = `1.0x` with exponential scaling like CC 74 Brightness, reset on CC 121 and `midi_channel_reset`, applied in `voice_start`/`voice_release`).
+- [ ] Add per-track A/D/S/R override sliders, reset-to-preset button, optional envelope curve preview, and `.lkt` persistence in `apps/tracker/model.loki` and `apps/tracker/tracker.loki`.
+
+**4. Tests & docs.**
+
+- [ ] Add offline render tests (`audio.set_offline(true)` / `render_offline`) in `bench/tests/audio.loki` and `bench/tests/midi.loki` covering Attack/Decay/Sustain/Release timings, linear vs. exponential curves, `mono` click-free retrigger, `decay_track`, Filter ADSR release on `String`/`Modal`/`Particle`/`Cymbal`, `make_instrument_value` round-trip, `track_adsr`, Pitch ADSR, and MIDI CC 72/73/75; verify VM, JIT, and `loki-tp` via `bench test`.
+- [ ] Update `doc/API/media/audio.md`, `doc/HOWTO/music-synth.md`, `ai.md`, and `handover.md`.
+
+**Open questions:**
+
+- **Scope:** Full set (unified core + all 12 modes + Pitch ADSR + `track_adsr` + MIDI CC 72/73/75 + tracker sliders) or a narrower subset (e.g. engine-only without tracker UI, Pitch ADSR, or sample ADSR)?
+- **API shape:** Keep flat fields on `Instrument` (`attack`, `decay`, `sustain`, `release`, plus optional curve fields) only, or also add a reusable `Adsr` struct + `adsr(...)` constructor?
+- **Physical/percussion mode opt-in:** Apply Amp ADSR on `String`/`Modal`/`Particle`/`Cymbal` only when explicitly enabled/configured (preserving all existing presets and GM sounds), or always?
 
 ## Later: more for games
 
