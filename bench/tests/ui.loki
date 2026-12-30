@@ -127,3 +127,57 @@ test "Section 3: layouts, overlays, markdown, canvas, and ANSI terminal" {
     ctx.end();
     assert(r.draws > 80);
 }
+
+void draw_all(ui.Painter p, ui.Theme t, MockRenderer r) {
+    ui.Rect b = ui.Rect{ .x = 10.0, .y = 20.0, .w = 120.0, .h = 26.0 };
+    ui.Rect small = b with { w = 14.0, h = 14.0 };
+    for (int i = 0; i < 32; i++) {
+        ui.WidgetState st = ui.WidgetState{ .hovered = (i & 1) != 0, .active = (i & 2) != 0, .focused = (i & 4) != 0, .disabled = (i & 8) != 0, .checked = (i & 16) != 0 };
+        for (ui.Variant v : [ui.Variant.Default, ui.Variant.Primary, ui.Variant.Danger, ui.Variant.Success, ui.Variant.Ghost]) {
+            int before = r.draws;
+            p.draw_button(r, t, b, "OK", st with { variant = v });
+            assert(r.draws > before, p.name());
+        }
+        p.draw_window(r, t, b with { h = 90.0 }, b, "Title", st.hovered, st.active, st.focused, st.checked);
+        p.draw_window(r, t, b with { h = 90.0 }, b with { h = 0.0 }, "", true, false, false, true);
+        p.draw_checkbox(r, t, b, small, "Check", st);
+        p.draw_toggle(r, t, b, small with { w = 30.0 }, "Toggle", st);
+        p.draw_radio(r, t, b, small, "Radio", st);
+        p.draw_slider(r, t, b, b with { h = 5.0 }, 0.5, "Slider", "50", st);
+        p.draw_textbox(r, t, b, st.hovered ? "Grüße" : "", "Hint", st.hovered ? 3 : 0, true, st);
+        p.draw_header(r, t, b, "Header", st.checked, st);
+        p.draw_tab(r, t, b, "Tab", st.checked, st);
+        p.draw_dropdown(r, t, b, "Choice", st.checked, st);
+        p.draw_dropdown_item(r, t, b, "Item", st.checked, st.hovered);
+        p.draw_scrollbar(r, t, b, small, st.checked, st);
+    }
+    // Also in no space at all
+    for (ui.Rect e : [b, b with { w = 0.0, h = 0.0 }, b with { w = 3.0, h = 2.0 }]) {
+        for (float ratio : [0.0, 0.01, 1.0]) p.draw_progress(r, t, e, ratio, ratio > 0.5 ? "All" : "");
+        p.draw_panel(r, t, e, "Panel");
+        p.draw_separator(r, t, e, true);
+        p.draw_separator(r, t, e, false);
+        p.draw_dropdown_popup(r, t, e);
+        p.draw_tooltip(r, t, e, "Tip");
+        p.draw_badge(r, t, e, "New", ui.Variant.Danger);
+        p.draw_button(r, t, e, "", ui.WidgetState{ .focused = true, .variant = ui.Variant.Primary });
+    }
+}
+
+test "every look draws every widget in every state" {
+    MockRenderer r = MockRenderer{};
+    draw_all(ui_themes.modern_painter(), ui_themes.contrast_dark(), r);
+    draw_all(ui_themes.classic_painter(), ui_themes.contrast_light(), r);
+    draw_all(ui_themes.minimal_painter(), ui_themes.hud(), r);
+    draw_all(ui_themes.mac_classic_painter(), ui_themes.mac_classic(), r);
+    draw_all(ui_themes.win31_painter(), ui_themes.win31(), r);
+    draw_all(ui_themes.motif_painter(), ui_themes.cde(), r);
+    draw_all(ui_themes.apple2_painter(), ui_themes.apple2(), r);
+    draw_all(ui_themes.amiga_painter(), ui_themes.amiga(), r);
+    draw_all(ui_themes.turbo_vision_painter(), ui_themes.turbo_vision(), r);
+    draw_all(ui_themes.win95_painter(), ui_themes.win95(), r);
+    draw_all(ui_themes.winxp_painter(), ui_themes.winxp(), r);
+    draw_all(ui_themes.aqua_painter(), ui_themes.aqua(), r);
+    draw_all(ui_themes.gem_painter(), ui_themes.gem(), r);
+    draw_all(ui_themes.platinum_painter(), ui_themes.platinum(), r);
+}

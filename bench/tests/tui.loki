@@ -3,10 +3,10 @@ import "loki:term";
 import "std:tui";
 import "std:strings";
 
-test "all 25 terminal themes exist and render widgets" {
+test "all 35 terminal themes exist and render widgets" {
     term.set_color_enabled(true);
     tui.Theme[] themes = tui.all_themes();
-    assert(themes.len == 25);
+    assert(themes.len == 35);
 
     for (tui.Theme t : themes) {
         assert(t.name != "");
@@ -52,6 +52,14 @@ test "buttons: each state looks different and can be read in every theme" {
         for (tui.Rgb c : [t.surface, t.surface_hover, t.surface_active]) assert(contrast(c, t.fg) >= 2.8, t.name);
         for (tui.Rgb c : [t.accent_hover, t.accent_active]) assert(contrast(c, t.accent_fg) >= 2.8, t.name);
         assert(term.strip_ansi(tui.button(t, "OK")) == "  OK  ");
+    }
+}
+
+test "the high contrast themes have it everywhere" {
+    for (tui.Theme t : [tui.contrast_dark(), tui.contrast_light()]) {
+        for (tui.Rgb c : [t.fg, t.muted, t.highlight, t.success, t.warning, t.danger]) assert(contrast(c, t.panel_bg) >= 7.0, t.name);
+        for (tui.Rgb c : [t.surface, t.surface_hover, t.surface_active]) assert(contrast(c, t.fg) >= 7.0, t.name);
+        for (tui.Rgb c : [t.accent, t.accent_hover, t.accent_active]) assert(contrast(c, t.accent_fg) >= 7.0, t.name);
     }
 }
 

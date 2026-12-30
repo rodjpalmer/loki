@@ -871,6 +871,327 @@ Theme eink_light() {
     };
 }
 
+// Sinclair ZX Spectrum (1982): black ink on white paper, and its pure colours in normal and bright.
+// There is no green text: nobody could read that on white paper
+Theme zx_spectrum() {
+    return Theme{
+        .name         = "ZX Spectrum",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0xD7D7D7),
+        .panel_bg     = hex(0xD7D7D7),
+        .fg           = hex(0x000000),
+        .muted        = hex(0x0000D7),
+        .border       = hex(0x000000),
+        .title_fg     = hex(0xFFFFFF),
+        .title_bg     = hex(0x000000),
+        .accent       = hex(0x0000D7),
+        .accent_fg    = hex(0xFFFFFF),
+        .surface      = hex(0xFFFFFF),
+        .surface_hover = hex(0xFFFF00),
+        .surface_active = hex(0x00FFFF),
+        .accent_hover = hex(0x0000FF),
+        .accent_active = hex(0x000000),
+        .highlight    = hex(0xD70000),
+        .success      = hex(0x0000D7),
+        .warning      = hex(0xD700D7),
+        .danger       = hex(0xD70000),
+        .bar_fill     = hex(0xD70000),
+        .bar_empty    = hex(0xFFFFFF),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = " ",
+    };
+}
+
+// Teletext and Ceefax on a BBC Micro (1981): black, white and the six pure colours
+Theme teletext() {
+    return Theme{
+        .name         = "Teletext",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xFFFFFF),
+        .muted        = hex(0x00FFFF),
+        .border       = hex(0x0000FF),
+        .title_fg     = hex(0xFFFF00),
+        .title_bg     = hex(0x0000FF),
+        .accent       = hex(0xFFFF00),
+        .accent_fg    = hex(0x000000),
+        .surface      = hex(0x000000),
+        .surface_hover = hex(0x0000FF),
+        .surface_active = hex(0xFF0000),
+        .accent_hover = hex(0x00FF00),
+        .accent_active = hex(0x00FFFF),
+        .highlight    = hex(0x00FF00),
+        .success      = hex(0x00FF00),
+        .warning      = hex(0xFFFF00),
+        .danger       = hex(0xFF0000),
+        .bar_fill     = hex(0x00FFFF),
+        .bar_empty    = hex(0x0000FF),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// WordPerfect 5.1 for DOS (1989): light grey on blue, and little else
+Theme wordperfect() {
+    return Theme{
+        .name         = "WordPerfect 5.1",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = false,
+        .bg           = hex(0x0000AA),
+        .panel_bg     = hex(0x0000AA),
+        .fg           = hex(0xAAAAAA),
+        .muted        = hex(0x00AAAA),
+        .border       = hex(0xAAAAAA),
+        .title_fg     = hex(0xFFFFFF),
+        .title_bg     = hex(0xAA0000),
+        .accent       = hex(0xAAAAAA),
+        .accent_fg    = hex(0x0000AA),
+        .surface      = hex(0x0000AA),
+        .surface_hover = hex(0x000000),
+        .surface_active = hex(0xAA0000),
+        .accent_hover = hex(0xFFFFFF),
+        .accent_active = hex(0x55FFFF),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0x55FF55),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0xAAAAAA),
+        .bar_empty    = hex(0x0000AA),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// IBM CGA graphics (1981), palette 1: black, cyan, magenta and white
+Theme cga() {
+    return Theme{
+        .name         = "CGA",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xFFFFFF),
+        .muted        = hex(0x55FFFF),
+        .border       = hex(0xFF55FF),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0x55FFFF),
+        .accent       = hex(0xFF55FF),
+        .accent_fg    = hex(0x000000),
+        .surface      = hex(0x000000),
+        .surface_hover = hex(0xAA00AA),
+        .surface_active = hex(0x555555),
+        .accent_hover = hex(0x55FFFF),
+        .accent_active = hex(0xFFFFFF),
+        .highlight    = hex(0x55FFFF),
+        .success      = hex(0x55FFFF),
+        .warning      = hex(0xFFFFFF),
+        .danger       = hex(0xFF55FF),
+        .bar_fill     = hex(0x55FFFF),
+        .bar_empty    = hex(0xAA00AA),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// The other one, palette 0: black, green, red and yellow
+Theme cga_red_green() {
+    return Theme{
+        .name         = "CGA Red & Green",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xFFFF55),
+        .muted        = hex(0x55FF55),
+        .border       = hex(0xFF5555),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0x55FF55),
+        .accent       = hex(0xFF5555),
+        .accent_fg    = hex(0x000000),
+        .surface      = hex(0x000000),
+        .surface_hover = hex(0xAA0000),
+        .surface_active = hex(0x555555),
+        .accent_hover = hex(0xFFFF55),
+        .accent_active = hex(0x55FF55),
+        .highlight    = hex(0x55FF55),
+        .success      = hex(0x55FF55),
+        .warning      = hex(0xFFFF55),
+        .danger       = hex(0xFF5555),
+        .bar_fill     = hex(0x55FF55),
+        .bar_empty    = hex(0xAA0000),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Amstrad CPC 464 (1984): bright yellow on deep blue
+Theme amstrad_cpc() {
+    return Theme{
+        .name         = "Amstrad CPC",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x000080),
+        .panel_bg     = hex(0x000080),
+        .fg           = hex(0xFFFF00),
+        .muted        = hex(0x00FFFF),
+        .border       = hex(0xFFFF00),
+        .title_fg     = hex(0x000080),
+        .title_bg     = hex(0xFFFF00),
+        .accent       = hex(0x00FFFF),
+        .accent_fg    = hex(0x000080),
+        .surface      = hex(0x000080),
+        .surface_hover = hex(0x0000FF),
+        .surface_active = hex(0x800080),
+        .accent_hover = hex(0xFFFFFF),
+        .accent_active = hex(0x00FF00),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0x00FF00),
+        .warning      = hex(0xFF8000),
+        .danger       = hex(0xFF8080),
+        .bar_fill     = hex(0xFFFF00),
+        .bar_empty    = hex(0x0000FF),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Nintendo Game Boy (1989): four shades of olive green, and two between them for pressed buttons
+Theme gameboy() {
+    return Theme{
+        .name         = "Game Boy",
+        .box_style    = term.BoxStyle.Single,
+        .shadow       = false,
+        .bg           = hex(0x9BBC0F),
+        .panel_bg     = hex(0x9BBC0F),
+        .fg           = hex(0x0F380F),
+        .muted        = hex(0x306230),
+        .border       = hex(0x0F380F),
+        .title_fg     = hex(0x9BBC0F),
+        .title_bg     = hex(0x0F380F),
+        .accent       = hex(0x306230),
+        .accent_fg    = hex(0x9BBC0F),
+        .surface      = hex(0x9BBC0F),
+        .surface_hover = hex(0x8BAC0F),
+        .surface_active = hex(0x6F8F12),
+        .accent_hover = hex(0x0F380F),
+        .accent_active = hex(0x1F4D1F),
+        .highlight    = hex(0x0F380F),
+        .success      = hex(0x306230),
+        .warning      = hex(0x306230),
+        .danger       = hex(0x0F380F),
+        .bar_fill     = hex(0x306230),
+        .bar_empty    = hex(0x8BAC0F),
+        .shadow_bg    = hex(0x306230),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// Hercules and MDA (1981): black, grey, white, as the monochrome screens of Borland had it
+Theme hercules() {
+    return Theme{
+        .name         = "Hercules",
+        .box_style    = term.BoxStyle.Double,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xAAAAAA),
+        .muted        = hex(0x7A7A7A),
+        .border       = hex(0xAAAAAA),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0xAAAAAA),
+        .accent       = hex(0xAAAAAA),
+        .accent_fg    = hex(0x000000),
+        .surface      = hex(0x202020),
+        .surface_hover = hex(0x3A3A3A),
+        .surface_active = hex(0x555555),
+        .accent_hover = hex(0xFFFFFF),
+        .accent_active = hex(0x808080),
+        .highlight    = hex(0xFFFFFF),
+        .success      = hex(0xFFFFFF),
+        .warning      = hex(0xFFFFFF),
+        .danger       = hex(0xFFFFFF),
+        .bar_fill     = hex(0xAAAAAA),
+        .bar_empty    = hex(0x3A3A3A),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// For people who don't see well: all text has a contrast of 7 to 1 or more
+Theme contrast_dark() {
+    return Theme{
+        .name         = "High Contrast Dark",
+        .box_style    = term.BoxStyle.Heavy,
+        .shadow       = false,
+        .bg           = hex(0x000000),
+        .panel_bg     = hex(0x000000),
+        .fg           = hex(0xFFFFFF),
+        .muted        = hex(0xD0D0D0),
+        .border       = hex(0xFFFFFF),
+        .title_fg     = hex(0x000000),
+        .title_bg     = hex(0xFFFFFF),
+        .accent       = hex(0xFFFF00),
+        .accent_fg    = hex(0x000000),
+        .surface      = hex(0x1A1A1A),
+        .surface_hover = hex(0x003C8C),
+        .surface_active = hex(0x4A4A4A),
+        .accent_hover = hex(0xFFFFFF),
+        .accent_active = hex(0xFFC000),
+        .highlight    = hex(0x00FFFF),
+        .success      = hex(0x00FF00),
+        .warning      = hex(0xFFD000),
+        .danger       = hex(0xFF8080),
+        .bar_fill     = hex(0xFFFF00),
+        .bar_empty    = hex(0x4A4A4A),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
+// The same on white
+Theme contrast_light() {
+    return Theme{
+        .name         = "High Contrast Light",
+        .box_style    = term.BoxStyle.Heavy,
+        .shadow       = false,
+        .bg           = hex(0xFFFFFF),
+        .panel_bg     = hex(0xFFFFFF),
+        .fg           = hex(0x000000),
+        .muted        = hex(0x333333),
+        .border       = hex(0x000000),
+        .title_fg     = hex(0xFFFFFF),
+        .title_bg     = hex(0x000000),
+        .accent       = hex(0x0000B0),
+        .accent_fg    = hex(0xFFFFFF),
+        .surface      = hex(0xFFFFFF),
+        .surface_hover = hex(0xD6E4FF),
+        .surface_active = hex(0xBBBBBB),
+        .accent_hover = hex(0x0000FF),
+        .accent_active = hex(0x000050),
+        .highlight    = hex(0x8B0000),
+        .success      = hex(0x005A00),
+        .warning      = hex(0x5C3600),
+        .danger       = hex(0xA00000),
+        .bar_fill     = hex(0x0000B0),
+        .bar_empty    = hex(0xBBBBBB),
+        .shadow_bg    = hex(0x000000),
+        .bar_fill_ch  = "█",
+        .bar_empty_ch = "░",
+    };
+}
+
 // Returns all built-in terminal themes in display order.
 Theme[] all_themes() {
     return [
@@ -901,6 +1222,17 @@ Theme[] all_themes() {
         c64(),
         ibm3270(),
         eink_light(),
+        wordperfect(),
+        cga(),
+        cga_red_green(),
+        hercules(),
+        zx_spectrum(),
+        teletext(),
+        amstrad_cpc(),
+        gameboy(),
+        // Easy to read
+        contrast_dark(),
+        contrast_light(),
     ];
 }
 
@@ -923,13 +1255,15 @@ string success(Theme t, string s)   { return paint(s, t.success, t.panel_bg, tru
 string warning(Theme t, string s)   { return paint(s, t.warning, t.panel_bg, true); }
 string danger(Theme t, string s)    { return paint(s, t.danger, t.panel_bg, true); }
 
+bool _is_light(Rgb c) { return int(c.r) * 3 + int(c.g) * 6 + int(c.b) > 1500; }
+
 string badge(Theme t, string s, BadgeKind kind = BadgeKind.Accent) {
     Rgb bg = t.accent;
     Rgb fg = t.accent_fg;
     switch (kind) {
         case .Success: bg = t.success; fg = t.bg;
         case .Warning: bg = t.warning; fg = t.bg;
-        case .Danger:  bg = t.danger;  fg = hex(0xFFFFFF);
+        case .Danger:  bg = t.danger;  fg = _is_light(t.danger) ? hex(0x000000) : hex(0xFFFFFF);
         case .Muted:   bg = t.border;  fg = t.panel_bg;
         default:       bg = t.accent;  fg = t.accent_fg;
     }

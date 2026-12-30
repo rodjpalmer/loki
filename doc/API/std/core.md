@@ -638,7 +638,7 @@ The widgets return text, which can have several lines. `w = 0` is the width of t
 | `string paint(string s, Rgb fg, Rgb bg, bool bold = false, bool dim = false)` | in any colours: `tui.rgb(r, g, b)`, `tui.hex(0x83A598)` |
 | `void fill_screen(Theme t)` | the background of the theme everywhere |
 
-Themes: `apple2_green`, `plasma`, `amber`, `dos_blue`, `turbo_c`, `norton`, `c64`, `ibm3270`, `gruvbox_dark`, `gruvbox_light`, `linux_classic`, `everforest_dark`, `nord`, `catppuccin_mocha`, `catppuccin_latte`, `solarized_dark`, `solarized_light`, `tokyo_night`, `kanagawa`, `dracula`, `monokai`, `one_dark`, `rose_pine`, `vt100_white`, `eink_light`. `all_themes()` has them all.
+Themes: `apple2_green`, `plasma`, `amber`, `dos_blue`, `turbo_c`, `norton`, `c64`, `ibm3270`, `gruvbox_dark`, `gruvbox_light`, `linux_classic`, `everforest_dark`, `nord`, `catppuccin_mocha`, `catppuccin_latte`, `solarized_dark`, `solarized_light`, `tokyo_night`, `kanagawa`, `dracula`, `monokai`, `one_dark`, `rose_pine`, `vt100_white`, `eink_light`, `wordperfect`, `cga`, `cga_red_green`, `hercules`, `zx_spectrum`, `teletext`, `amstrad_cpc`, `gameboy`, and for people who don't see well `contrast_dark` and `contrast_light`. `all_themes()` has them all.
 
 The colours of buttons and fields are `surface`, `surface_hover` and `surface_active`, with `fg` on them, and `accent`, `accent_hover` and `accent_active`, with `accent_fg` on them. Change a theme with `with`:
 

@@ -251,6 +251,7 @@ ui.Color _variant_fill(ui.Theme t, ui.WidgetState st) {
     if (st.hovered) {
         if (st.variant == ui.Variant.Primary) return t.accent_hover;
         if (st.variant == ui.Variant.Ghost) return ui.with_alpha(t.surface_hover, 150);
+        if (st.variant == ui.Variant.Default) return t.surface_hover; // brighter than white can't be seen
         return ui.brighten(base, 14);
     }
     return base;
@@ -1274,6 +1275,106 @@ ui.Theme beos() {
         .slider_knob       = 7.0,
         .checkbox_size     = 16.0,
         .focus_ring        = 1.5,
+    };
+}
+
+// Windows 95 (1995): grey with two-step bevels, and a navy title (pairs with win95_painter)
+ui.Theme win95() {
+    return win31() with {
+        surface_hover = ui.hex(0xCACACA), surface_active = ui.hex(0xB4B4B4),
+        border = ui.hex(0x808080), title_bg_inactive = ui.hex(0x808080),
+        accent_hover = ui.hex(0x1084D0), accent_active = ui.hex(0x000050),
+        success = ui.hex(0x007800), warning = ui.hex(0x808000), shadow = ui.rgba(0, 0, 0, 70),
+        title_height = 24.0, row_height = 25.0, checkbox_size = 14.0, slider_height = 5.0,
+    };
+}
+
+// Windows XP, Luna (2001): cream, bright blue, and a glow of orange (pairs with winxp_painter)
+ui.Theme winxp() {
+    return win31() with {
+        bg = ui.hex(0xECE9D8), panel = ui.hex(0xF4F3EC),
+        surface = ui.hex(0xEAE8DE), surface_hover = ui.hex(0xFFE7B0), surface_active = ui.hex(0xDCD9CB),
+        accent = ui.hex(0x316AC5), accent_hover = ui.hex(0x2A5CAE), accent_active = ui.hex(0x1D4488),
+        text_muted = ui.hex(0x6B6959), border = ui.hex(0x003C74), border_focus = ui.hex(0x316AC5),
+        title_bg = ui.hex(0x0A55E0), title_bg_inactive = ui.hex(0x7A96DF),
+        scrollbar_bg = ui.hex(0xF3F2EA), danger = ui.hex(0xC42B1C), success = ui.hex(0x2A7F2A), warning = ui.hex(0x9A6A00),
+        radius = 3.0, window_radius = 8.0, title_height = 30.0, slider_height = 5.0,
+    };
+}
+
+// Mac OS X, Aqua (2001): pinstripes and drops of blue gel (pairs with aqua_painter)
+ui.Theme aqua() {
+    return ui.default_theme() with {
+        bg = ui.hex(0xF2F2F2), panel = ui.hex(0xEAEAEA),
+        surface = ui.hex(0xE6E6E6), surface_hover = ui.hex(0xDCE6F2), surface_active = ui.hex(0x9CBCE8),
+        accent = ui.hex(0x3278D2), accent_hover = ui.hex(0x2A6CC2), accent_active = ui.hex(0x1D4E96),
+        text = ui.hex(0x000000), text_muted = ui.hex(0x666666), text_on_accent = ui.hex(0xFFFFFF),
+        border = ui.hex(0x8C8C8C), border_focus = ui.hex(0x5A9BEF),
+        title_bg = ui.hex(0xD6D6D6), title_bg_inactive = ui.hex(0xEEEEEE), title_text = ui.hex(0x000000),
+        scrollbar_bg = ui.hex(0xDADADA, 255), scrollbar_thumb = ui.hex(0x3D8CF0, 255),
+        danger = ui.hex(0xCC3028), success = ui.hex(0x2C8A3A), warning = ui.hex(0xA66A00), shadow = ui.rgba(0, 0, 0, 90),
+        radius = 13.0, window_radius = 8.0, scrollbar_size = 14.0,
+    };
+}
+
+// Atari ST, GEM (1985): black on white, for a bright green desktop (pairs with gem_painter)
+ui.Theme gem() {
+    return mac_classic() with {
+        surface_hover = ui.hex(0xD8D8D8), accent_hover = ui.hex(0x444444), text_muted = ui.hex(0x6A6A6A),
+        danger = ui.hex(0xC00000), success = ui.hex(0x007800), warning = ui.hex(0x806000),
+        radius = 0.0, title_height = 24.0, shadow = ui.rgba(0, 0, 0, 0),
+    };
+}
+
+// Mac OS 8 and 9, Platinum (1997): light grey, bevels, ridges in the title (pairs with platinum_painter)
+ui.Theme platinum() {
+    return mac_classic() with {
+        bg = ui.hex(0xDDDDDD), panel = ui.hex(0xE4E4E4),
+        surface = ui.hex(0xDDDDDD), surface_hover = ui.hex(0xE9E9F6), surface_active = ui.hex(0x666666),
+        accent = ui.hex(0x5C5CB8), accent_hover = ui.hex(0x4C4CA6), accent_active = ui.hex(0x333380),
+        border = ui.hex(0x555555), border_focus = ui.hex(0x7C7CD0),
+        title_bg = ui.hex(0xCCCCCC), title_bg_inactive = ui.hex(0xDDDDDD), scrollbar_bg = ui.hex(0xB8B8B8),
+        danger = ui.hex(0xB02020), success = ui.hex(0x207A30), warning = ui.hex(0x8A5A00), shadow = ui.rgba(0, 0, 0, 70),
+        radius = 4.0,
+    };
+}
+
+// CDE on Solaris (1993): grey-blue windows, a crimson title (pairs with motif_painter)
+ui.Theme cde() {
+    return motif() with {
+        bg = ui.hex(0xAEB2C3), panel = ui.hex(0x9FA6B9), surface = ui.hex(0xAEB2C3),
+        surface_hover = ui.hex(0xBEC2D1), surface_active = ui.hex(0x959AAE),
+        accent = ui.hex(0x4A6B7C), accent_hover = ui.hex(0x3F5D6C), accent_active = ui.hex(0x2E4552),
+        title_bg = ui.hex(0xA0446C), title_bg_inactive = ui.hex(0x7C8399),
+    };
+}
+
+// For people who don't see well: all text has a contrast of 7 to 1 or more, and
+// the focus a thick ring (pairs with classic_painter and modern_painter)
+ui.Theme contrast_dark() {
+    return ui.default_theme() with {
+        bg = ui.hex(0x000000), panel = ui.hex(0x000000),
+        surface = ui.hex(0x1A1A1A), surface_hover = ui.hex(0x003C8C), surface_active = ui.hex(0x4A4A4A),
+        accent = ui.hex(0xFFFF00), accent_hover = ui.hex(0xFFFFFF), accent_active = ui.hex(0xFFC000),
+        text = ui.hex(0xFFFFFF), text_muted = ui.hex(0xD0D0D0), text_on_accent = ui.hex(0x000000),
+        border = ui.hex(0xFFFFFF), border_focus = ui.hex(0x00FFFF),
+        title_bg = ui.hex(0x003C8C), title_bg_inactive = ui.hex(0x202020), title_text = ui.hex(0xFFFFFF),
+        scrollbar_bg = ui.hex(0x202020), scrollbar_thumb = ui.hex(0xFFFFFF),
+        danger = ui.hex(0xFF8080), success = ui.hex(0x00FF00), warning = ui.hex(0xFFD000),
+        border_width = 2.0, focus_ring = 4.0,
+    };
+}
+
+ui.Theme contrast_light() {
+    return contrast_dark() with {
+        bg = ui.hex(0xFFFFFF), panel = ui.hex(0xFFFFFF),
+        surface = ui.hex(0xFFFFFF), surface_hover = ui.hex(0xD6E4FF), surface_active = ui.hex(0xBBBBBB),
+        accent = ui.hex(0x0000B0), accent_hover = ui.hex(0x0000FF), accent_active = ui.hex(0x000050),
+        text = ui.hex(0x000000), text_muted = ui.hex(0x333333), text_on_accent = ui.hex(0xFFFFFF),
+        border = ui.hex(0x000000), border_focus = ui.hex(0x0000B0),
+        title_bg = ui.hex(0x000000), title_bg_inactive = ui.hex(0x444444),
+        scrollbar_bg = ui.hex(0xE0E0E0), scrollbar_thumb = ui.hex(0x000000),
+        danger = ui.hex(0xA00000), success = ui.hex(0x005A00), warning = ui.hex(0x5C3600),
     };
 }
 
@@ -2486,6 +2587,587 @@ class TurboVisionPainter {
         float tw = r.measure_text(text);
         r.draw_text(text, bounds.x + (bounds.w - tw) * 0.5, bounds.y + (bounds.h - r.line_height()) * 0.5, ui.hex(0xFFFF55));
     }
+}
+
+// ---------------------------------------------------------------------------
+// SkinPainter: one painter for looks that only differ in how a few parts are
+// drawn. A look gives it a window, a face (buttons, thumbs, knobs) and a well
+// (text boxes, check boxes, tracks); it makes all widgets from those.
+// ---------------------------------------------------------------------------
+
+enum SkinMark { Tick, Cross }
+
+class SkinPainter {
+    string look;
+    void(ui.Renderer, ui.Theme, ui.Rect, ui.Rect, string, bool, bool, bool, bool) window;  // as Painter.draw_window
+    void(ui.Renderer, ui.Theme, ui.Rect, ui.WidgetState) face;                             // raised, or pressed if st.active
+    void(ui.Renderer, ui.Theme, ui.Rect, bool) well;                                       // sunken; true: has the focus
+    void(ui.Renderer, ui.Theme, ui.Rect) bar;                                              // the full part of a progress bar
+    void(ui.Renderer, ui.Theme, ui.Rect) group;                                            // the border of a panel
+    ui.Color(ui.Theme, ui.WidgetState) ink;                                                // text on a face
+    SkinMark mark;           // in a check box
+    ui.Color mark_color;     // of that, and of the dot of a radio button
+    ui.Color tab_line;       // a line on top of the open tab. alpha 0: none
+    bool gel_tabs;           // the open tab has the accent colour
+    bool mac;                // lists are one button, and sections open with a triangle
+    float nudge;             // how far the text of a pressed button moves
+
+    string name() { return this.look; }
+
+    void _left(ui.Renderer r, ui.Rect b, float x, string text, ui.Color c) {
+        r.draw_text(text, x, b.y + (b.h - r.line_height()) * 0.5, c);
+    }
+    void _center(ui.Renderer r, ui.Rect b, string text, ui.Color c, float off = 0.0) {
+        r.draw_text(text, b.x + (b.w - r.measure_text(text)) * 0.5 + off, b.y + (b.h - r.line_height()) * 0.5 + off, c);
+    }
+    void _down(ui.Renderer r, ui.Rect b, ui.Color c) {
+        float x = b.x + b.w * 0.5; float y = b.y + b.h * 0.5;
+        r.fill_triangle(x - 4.0, y - 2.0, x + 4.0, y - 2.0, x, y + 3.0, c);
+    }
+    ui.Color _text(ui.Theme t, ui.WidgetState st) { return st.disabled ? t.text_muted : t.text; }
+
+    void draw_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+        this.window(r, t, body, titlebar, title, focused, collapsed, can_collapse, can_resize);
+    }
+
+    void draw_panel(ui.Renderer r, ui.Theme t, ui.Rect bounds, string title) {
+        r.fill_rect(bounds, t.panel);
+        this.group(r, t, bounds);
+        if (title != "") {
+            r.fill_rect(ui.Rect{ .x = bounds.x + 6.0, .y = bounds.y - 1.0, .w = r.measure_text(title) + 8.0, .h = 4.0 }, t.panel);
+            r.draw_text(title, bounds.x + 10.0, bounds.y + 3.0, t.text);
+        }
+    }
+
+    void draw_separator(ui.Renderer r, ui.Theme t, ui.Rect bounds, bool horizontal) {
+        ui.Color light = ui.with_alpha(ui.hex(0xFFFFFF), 200);
+        if (horizontal) {
+            float y = bounds.y + bounds.h * 0.5;
+            r.draw_line(bounds.x, y, bounds.x + bounds.w, y, ui.with_alpha(t.border, 130));
+            r.draw_line(bounds.x, y + 1.0, bounds.x + bounds.w, y + 1.0, light);
+        } else {
+            float x = bounds.x + bounds.w * 0.5;
+            r.draw_line(x, bounds.y, x, bounds.y + bounds.h, ui.with_alpha(t.border, 130));
+            r.draw_line(x + 1.0, bounds.y, x + 1.0, bounds.y + bounds.h, light);
+        }
+    }
+
+    void draw_label(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Align align, bool muted, ui.Color override_color, bool has_override) {
+        float tw = r.measure_text(text);
+        float x = align == ui.Align.Center ? bounds.x + (bounds.w - tw) * 0.5 : align == ui.Align.End ? bounds.x + bounds.w - tw : bounds.x;
+        this._left(r, bounds, x, text, has_override ? override_color : (muted ? t.text_muted : t.text));
+    }
+
+    void draw_button(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, ui.WidgetState st) {
+        this.face(r, t, bounds, st);
+        this._center(r, bounds, label, st.disabled ? t.text_muted : this.ink(t, st), st.active ? this.nudge : 0.0);
+    }
+
+    void draw_checkbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect box, string label, ui.WidgetState st) {
+        this.well(r, t, box, st.focused);
+        if (st.hovered && !st.disabled) r.stroke_rect(box.inset(2.0), t.surface_hover, 1.0);
+        if (st.checked) {
+            float x = box.x; float y = box.y; float w = box.w; float h = box.h;
+            ui.Color c = st.disabled ? t.text_muted : this.mark_color;
+            for (float i = 0.0; i < 2.0; i += 1.0) {
+                if (this.mark == SkinMark.Tick) {
+                    r.draw_line(x + w * 0.24, y + h * 0.46 + i, x + w * 0.42, y + h * 0.66 + i, c);
+                    r.draw_line(x + w * 0.42, y + h * 0.66 + i, x + w * 0.76, y + h * 0.26 + i, c);
+                } else {
+                    r.draw_line(x + 2.0 + i, y + 2.0, x + w - 3.0 + i, y + h - 2.0, c);
+                    r.draw_line(x + w - 3.0 + i, y + 2.0, x + 2.0 + i, y + h - 2.0, c);
+                }
+            }
+        }
+        this._left(r, bounds, box.x + box.w + 8.0, label, this._text(t, st));
+    }
+
+    void draw_toggle(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, string label, ui.WidgetState st) {
+        this.well(r, t, track, st.focused);
+        if (st.checked) this.bar(r, t, track.inset(2.0));
+        float kw = track.w * 0.45;
+        this.face(r, t, ui.Rect{ .x = st.checked ? track.x + track.w - kw : track.x, .y = track.y, .w = kw, .h = track.h },
+            ui.WidgetState{ .hovered = st.hovered, .disabled = st.disabled });
+        this._left(r, bounds, track.x + track.w + 8.0, label, this._text(t, st));
+    }
+
+    void draw_radio(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect circle, string label, ui.WidgetState st) {
+        float x = circle.x + circle.w * 0.5;
+        float y = circle.y + circle.h * 0.5;
+        float rad = min(circle.w, circle.h) * 0.5;
+        r.fill_circle(x, y, rad, st.active ? t.surface_active : ui.hex(0xFFFFFF));
+        r.stroke_circle(x, y, rad, st.hovered || st.focused ? t.border_focus : t.border, 1.0);
+        if (st.checked) r.fill_circle(x, y, rad * 0.48, st.disabled ? t.text_muted : this.mark_color);
+        this._left(r, bounds, circle.x + circle.w + 8.0, label, this._text(t, st));
+    }
+
+    void draw_slider(ui.Renderer r, ui.Theme t, ui.Rect bounds, ui.Rect track, float ratio, string label, string value_text, ui.WidgetState st) {
+        if (label != "") r.draw_text(label, bounds.x, bounds.y, t.text);
+        if (value_text != "") r.draw_text(value_text, bounds.x + bounds.w - r.measure_text(value_text), bounds.y, t.text_muted);
+        this.well(r, t, track, st.focused);
+        float x = track.x + track.w * ratio;
+        this.face(r, t, ui.Rect{ .x = x - 5.0, .y = track.y - 5.0, .w = 11.0, .h = track.h + 10.0 },
+            ui.WidgetState{ .hovered = st.hovered, .active = st.active, .disabled = st.disabled });
+    }
+
+    void draw_progress(ui.Renderer r, ui.Theme t, ui.Rect bounds, float ratio, string label) {
+        this.well(r, t, bounds, false);
+        ui.Rect full = bounds.inset(3.0);
+        full = full with { w = full.w * clamp(ratio, 0.0, 1.0) };
+        if (full.w >= 1.0) this.bar(r, t, full);
+        if (label != "") {
+            float tw = r.measure_text(label);
+            r.fill_rect(ui.Rect{ .x = bounds.x + (bounds.w - tw) * 0.5 - 4.0, .y = bounds.y + 3.0, .w = tw + 8.0, .h = max(bounds.h - 6.0, 0.0) }, ui.hex(0xFFFFFF));
+            this._center(r, bounds, label, ui.hex(0x000000));
+        }
+    }
+
+    void draw_textbox(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, string placeholder, int caret, bool show_caret, ui.WidgetState st) {
+        this.well(r, t, bounds, st.focused);
+        float x = bounds.x + 6.0;
+        bool hint = text == "" && placeholder != "" && !st.focused;
+        this._left(r, bounds, x, hint ? placeholder : text, hint || st.disabled ? t.text_muted : ui.hex(0x000000));
+        if (st.focused && show_caret) {
+            float cx = x + r.measure_text(substr(text, 0, caret));
+            r.draw_line(cx, bounds.y + 4.0, cx, bounds.y + bounds.h - 4.0, ui.hex(0x000000));
+        }
+    }
+
+    void draw_header(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool open, ui.WidgetState st) {
+        if (st.hovered) r.fill_rect(bounds, t.surface_hover);
+        float x = bounds.x + 10.0;
+        float y = bounds.y + bounds.h * 0.5;
+        if (this.mac) {
+            if (open) r.fill_triangle(x - 5.0, y - 3.0, x + 5.0, y - 3.0, x, y + 4.0, t.text);
+            else      r.fill_triangle(x - 3.0, y - 5.0, x + 4.0, y, x - 3.0, y + 5.0, t.text);
+        } else {
+            ui.Rect box = ui.Rect{ .x = x - 5.0, .y = y - 5.0, .w = 11.0, .h = 11.0 };
+            r.fill_rect(box, ui.hex(0xFFFFFF));
+            r.stroke_rect(box, t.border, 1.0);
+            r.draw_line(x - 2.0, y, x + 3.0, y, ui.hex(0x000000));
+            if (!open) r.draw_line(x, y - 2.0, x, y + 3.0, ui.hex(0x000000));
+        }
+        this._left(r, bounds, bounds.x + 22.0, label, t.text);
+    }
+
+    void draw_tab(ui.Renderer r, ui.Theme t, ui.Rect bounds, string label, bool selected, ui.WidgetState st) {
+        // The tabs that aren't open are a little lower
+        ui.Rect b = selected ? bounds : ui.Rect{ .x = bounds.x, .y = bounds.y + 2.0, .w = bounds.w, .h = max(bounds.h - 2.0, 0.0) };
+        ui.WidgetState face = ui.WidgetState{ .hovered = st.hovered && !selected };
+        if (selected && this.gel_tabs) face.variant = ui.Variant.Primary;
+        this.face(r, t, b, face);
+        if (selected && this.tab_line.a > 0) r.fill_rect(ui.Rect{ .x = b.x + 1.0, .y = b.y, .w = max(b.w - 2.0, 0.0), .h = 3.0 }, this.tab_line);
+        this._center(r, b, label, selected ? t.text : t.text_muted);
+    }
+
+    void draw_dropdown(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool open, ui.WidgetState st) {
+        ui.WidgetState face = ui.WidgetState{ .hovered = st.hovered, .active = open, .disabled = st.disabled };
+        if (this.mac) {
+            this.face(r, t, bounds, face);
+            ui.Color c = this.ink(t, face);
+            this._left(r, bounds, bounds.x + 10.0, text, st.disabled ? t.text_muted : c);
+            float x = bounds.x + bounds.w - 13.0;
+            float y = bounds.y + bounds.h * 0.5;
+            r.fill_triangle(x - 4.0, y - 2.0, x + 4.0, y - 2.0, x, y - 6.0, c);
+            r.fill_triangle(x - 4.0, y + 2.0, x + 4.0, y + 2.0, x, y + 6.0, c);
+            return;
+        }
+        this.well(r, t, bounds, st.focused);
+        this._left(r, bounds, bounds.x + 6.0, text, st.disabled ? t.text_muted : ui.hex(0x000000));
+        float s = max(bounds.h - 4.0, 0.0);
+        ui.Rect arrow = ui.Rect{ .x = bounds.x + bounds.w - s - 2.0, .y = bounds.y + 2.0, .w = s, .h = s };
+        this.face(r, t, arrow, face);
+        this._down(r, arrow, this.ink(t, face));
+    }
+
+    void draw_dropdown_popup(ui.Renderer r, ui.Theme t, ui.Rect bounds) {
+        r.fill_rect(ui.Rect{ .x = bounds.x + 3.0, .y = bounds.y + 3.0, .w = bounds.w, .h = bounds.h }, t.shadow);
+        r.fill_rect(bounds, ui.hex(0xFFFFFF));
+        r.stroke_rect(bounds, t.border, 1.0);
+    }
+
+    void draw_dropdown_item(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, bool selected, bool hovered) {
+        if (hovered) r.fill_rect(bounds, t.accent);
+        ui.Color c = hovered ? t.text_on_accent : ui.hex(0x000000);
+        if (selected) r.fill_circle(bounds.x + 7.0, bounds.y + bounds.h * 0.5, 2.5, c);
+        this._left(r, bounds, bounds.x + 14.0, text, c);
+    }
+
+    void draw_scrollbar(ui.Renderer r, ui.Theme t, ui.Rect track, ui.Rect thumb, bool horizontal, ui.WidgetState st) {
+        r.fill_rect(track, t.scrollbar_bg);
+        this.face(r, t, thumb, ui.WidgetState{ .hovered = st.hovered, .active = st.active });
+    }
+
+    void draw_tooltip(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text) {
+        r.fill_rect(bounds, ui.hex(0xFFFFE1));
+        r.stroke_rect(bounds, ui.hex(0x000000), 1.0);
+        this._left(r, bounds, bounds.x + 6.0, text, ui.hex(0x000000));
+    }
+
+    void draw_badge(ui.Renderer r, ui.Theme t, ui.Rect bounds, string text, ui.Variant variant) {
+        ui.Color bg = variant == ui.Variant.Danger ? t.danger : variant == ui.Variant.Success ? t.success : t.accent;
+        r.fill_rounded_rect(bounds, min(t.radius, bounds.h * 0.5), bg);
+        this._center(r, bounds, text, t.text_on_accent);
+    }
+}
+
+// Lines around a box: light from the top left, dark at the bottom right
+void _edges(ui.Renderer r, ui.Rect b, ui.Color light, ui.Color dark) {
+    float x = b.x + b.w - 1.0; float y = b.y + b.h - 1.0;
+    r.fill_rect(ui.Rect{ .x = b.x, .y = b.y, .w = b.w, .h = 1.0 }, light);
+    r.fill_rect(ui.Rect{ .x = b.x, .y = b.y, .w = 1.0, .h = b.h }, light);
+    r.fill_rect(ui.Rect{ .x = b.x, .y = y, .w = b.w, .h = 1.0 }, dark);
+    r.fill_rect(ui.Rect{ .x = x, .y = b.y, .w = 1.0, .h = b.h }, dark);
+}
+
+ui.Color _plain_ink(ui.Theme t, ui.WidgetState st) { return st.variant == ui.Variant.Danger ? t.danger : t.text; }
+
+// The square at the right end of a title bar, where a click collapses the window
+ui.Rect _shade_box(ui.Rect bar, float pad) {
+    return ui.Rect{ .x = bar.x + bar.w - bar.h, .y = bar.y, .w = bar.h, .h = bar.h }.inset(pad);
+}
+
+// A blue block of a progress bar after the other
+void _blocks(ui.Renderer r, ui.Rect b, ui.Color top, ui.Color bottom) {
+    for (float x = 0.0; x < b.w; x += 10.0) {
+        r.fill_gradient_rect(ui.Rect{ .x = b.x + x, .y = b.y, .w = min(8.0, b.w - x), .h = b.h }, top, bottom, false);
+    }
+}
+
+// --- Windows 95 (1995) ---
+
+void _win95_raised(ui.Renderer r, ui.Rect b, bool pressed) {
+    if (pressed) {
+        _edges(r, b, ui.hex(0x000000), ui.hex(0xFFFFFF));
+        _edges(r, b.inset(1.0), ui.hex(0x808080), ui.hex(0xDFDFDF));
+    } else {
+        _edges(r, b, ui.hex(0xFFFFFF), ui.hex(0x000000));
+        _edges(r, b.inset(1.0), ui.hex(0xDFDFDF), ui.hex(0x808080));
+    }
+}
+
+void _win95_face(ui.Renderer r, ui.Theme t, ui.Rect b, ui.WidgetState st) {
+    ui.Rect f = b;
+    if (st.variant == ui.Variant.Primary) { // the button that Return presses
+        r.fill_rect(b, ui.hex(0x000000));
+        f = b.inset(1.0);
+    }
+    r.fill_rect(f, st.active ? t.surface_active : st.hovered && !st.disabled ? t.surface_hover : t.surface);
+    _win95_raised(r, f, st.active);
+    if (st.focused) r.stroke_rect(f.inset(4.0), ui.hex(0x808080), 1.0);
+}
+
+void _win95_well(ui.Renderer r, ui.Theme t, ui.Rect b, bool focused) {
+    r.fill_rect(b, ui.hex(0xFFFFFF));
+    _edges(r, b, ui.hex(0x808080), ui.hex(0xFFFFFF));
+    _edges(r, b.inset(1.0), ui.hex(0x000000), ui.hex(0xDFDFDF));
+}
+
+void _win95_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect bar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+    r.fill_rect(body, t.bg);
+    _win95_raised(r, body, false);
+    if (bar.h > 0.0) {
+        ui.Rect b = ui.Rect{ .x = bar.x + 3.0, .y = bar.y + 3.0, .w = max(bar.w - 6.0, 0.0), .h = max(bar.h - 4.0, 0.0) };
+        r.fill_rect(b, focused ? t.title_bg : t.title_bg_inactive);
+        r.draw_text(title, b.x + 6.0, b.y + (b.h - r.line_height()) * 0.5, focused ? t.title_text : ui.hex(0xC0C0C0));
+        if (can_collapse) {
+            ui.Rect box = _shade_box(b, 2.0);
+            r.fill_rect(box, t.surface);
+            _win95_raised(r, box, false);
+            // Minimize is a thick line, maximize a window
+            if (!collapsed) r.fill_rect(ui.Rect{ .x = box.x + 4.0, .y = box.y + box.h - 6.0, .w = box.w - 10.0, .h = 2.0 }, ui.hex(0x000000));
+            else {
+                r.stroke_rect(box.inset(4.0), ui.hex(0x000000), 1.0);
+                r.fill_rect(ui.Rect{ .x = box.x + 4.0, .y = box.y + 4.0, .w = box.w - 8.0, .h = 2.0 }, ui.hex(0x000000));
+            }
+        }
+    }
+    if (can_resize && !collapsed) {
+        float x = body.x + body.w - 3.0; float y = body.y + body.h - 3.0;
+        for (float i = 4.0; i <= 12.0; i += 4.0) {
+            r.draw_line(x - i, y, x, y - i, ui.hex(0x808080));
+            r.draw_line(x - i - 1.0, y, x, y - i - 1.0, ui.hex(0xFFFFFF));
+        }
+    }
+}
+
+// Pairs with win95(). Put a desktop of 0x008080 behind it.
+ui.Painter win95_painter() {
+    return SkinPainter{
+        .look = "Windows 95 (1995)", .window = _win95_window, .face = _win95_face, .well = _win95_well, .ink = _plain_ink,
+        .bar = (r, t, b) => { _blocks(r, b, t.accent, t.accent); },
+        .group = (r, t, b) => { r.stroke_rect(ui.Rect{ .x = b.x + 1.0, .y = b.y + 1.0, .w = b.w - 1.0, .h = b.h - 1.0 }, ui.hex(0xFFFFFF), 1.0); r.stroke_rect(ui.Rect{ .x = b.x, .y = b.y, .w = b.w - 1.0, .h = b.h - 1.0 }, ui.hex(0x808080), 1.0); },
+        .mark_color = ui.hex(0x000000), .nudge = 1.0,
+    };
+}
+
+// --- Windows XP, Luna (2001) ---
+
+void _xp_face(ui.Renderer r, ui.Theme t, ui.Rect b, ui.WidgetState st) {
+    r.fill_rounded_rect(b, 3.0, st.disabled ? ui.hex(0xC9C7BA) : t.border);
+    ui.Rect f = b.inset(1.0);
+    if (st.active) r.fill_gradient_rect(f, ui.brighten(t.surface_active, -10), t.surface_active, false);
+    else r.fill_gradient_rect(f, ui.hex(0xFFFFFF), t.surface, false);
+    if (st.disabled || st.active) return;
+    // The glow is what everybody remembers: orange under the pointer, blue with the focus
+    if (st.hovered) {
+        r.stroke_rounded_rect(f, 2.0, ui.hex(0xF9B233), 2.0);
+        r.fill_rect(ui.Rect{ .x = f.x + 1.0, .y = f.y, .w = max(f.w - 2.0, 0.0), .h = 1.0 }, ui.hex(0xFFF0CF));
+    } else if (st.focused || st.variant == ui.Variant.Primary) {
+        r.stroke_rounded_rect(f, 2.0, ui.hex(0x98B8EA), 2.0);
+    }
+}
+
+void _xp_well(ui.Renderer r, ui.Theme t, ui.Rect b, bool focused) {
+    r.fill_rect(b, ui.hex(0xFFFFFF));
+    r.stroke_rect(b, focused ? t.accent : ui.hex(0x7F9DB9), 1.0);
+}
+
+void _xp_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect bar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+    ui.Color edge = focused ? t.title_bg : t.title_bg_inactive;
+    r.fill_rounded_rect(body, t.window_radius, edge);
+    // Square at the bottom, with a blue frame of 3
+    if (!collapsed) {
+        r.fill_rect(ui.Rect{ .x = body.x, .y = body.y + body.h * 0.5, .w = body.w, .h = body.h * 0.5 }, edge);
+        r.fill_rect(ui.Rect{ .x = body.x + 3.0, .y = body.y + bar.h, .w = max(body.w - 6.0, 0.0), .h = max(body.h - bar.h - 3.0, 0.0) }, t.bg);
+    }
+    if (bar.h > 0.0) {
+        float w = max(bar.w - t.window_radius * 2.0, 0.0);
+        // Light at the top, then dark, then light again
+        ui.Color light = ui.brighten(edge, focused ? 60 : 25);
+        r.fill_gradient_rect(ui.Rect{ .x = bar.x + t.window_radius, .y = bar.y + 1.0, .w = w, .h = 5.0 }, light, edge, false);
+        r.fill_gradient_rect(ui.Rect{ .x = bar.x + 3.0, .y = bar.y + bar.h * 0.45, .w = max(bar.w - 6.0, 0.0), .h = bar.h * 0.45 }, edge, ui.brighten(edge, 28), false);
+        float y = bar.y + (bar.h - r.line_height()) * 0.5;
+        if (focused) r.draw_text(title, bar.x + 11.0, y + 1.0, ui.hex(0x0A1883));
+        r.draw_text(title, bar.x + 10.0, y, t.title_text);
+        if (can_collapse) {
+            ui.Rect box = _shade_box(bar, 5.0);
+            r.fill_rounded_rect(box, 3.0, ui.hex(0xFFFFFF));
+            r.fill_gradient_rect(box.inset(1.0), ui.hex(0x6E9BF5), ui.hex(0x2A5BD7), false);
+            if (!collapsed) r.fill_rect(ui.Rect{ .x = box.x + 4.0, .y = box.y + box.h - 7.0, .w = box.w * 0.4, .h = 3.0 }, ui.hex(0xFFFFFF));
+            else r.stroke_rect(box.inset(5.0), ui.hex(0xFFFFFF), 2.0);
+        }
+    }
+    if (can_resize && !collapsed) {
+        for (float i = 0.0; i < 3.0; i += 1.0) for (float j = 0.0; j <= i; j += 1.0) {
+            r.fill_rect(ui.Rect{ .x = body.x + body.w - 7.0 - j * 4.0, .y = body.y + body.h - 15.0 + i * 4.0, .w = 2.0, .h = 2.0 }, ui.hex(0xB8B4A3));
+        }
+    }
+}
+
+// Pairs with winxp(). Put a sky and a green hill behind it.
+ui.Painter winxp_painter() {
+    return SkinPainter{
+        .look = "Windows XP (2001)", .window = _xp_window, .face = _xp_face, .well = _xp_well, .ink = _plain_ink,
+        .bar = (r, t, b) => { _blocks(r, b, ui.hex(0x9CEB9C), ui.hex(0x2FBF2F)); },
+        .group = (r, t, b) => { r.stroke_rounded_rect(b, 4.0, ui.hex(0xD0D0BF), 1.0); },
+        .mark_color = ui.hex(0x21A121), .tab_line = ui.hex(0xFFC83C),
+    };
+}
+
+// --- Mac OS X, Aqua (2001) ---
+
+// A drop of coloured gel: the colour, a light half on top, and a glow at the bottom
+void _aqua_gel(ui.Renderer r, ui.Rect b, float radius, ui.Color c) {
+    r.fill_rounded_rect(b, radius, c);
+    ui.Rect glow = ui.Rect{ .x = b.x + 2.0, .y = b.y + b.h * 0.55, .w = max(b.w - 4.0, 0.0), .h = b.h * 0.4 };
+    r.fill_rounded_rect(glow, min(radius, glow.h * 0.5), ui.with_alpha(ui.brighten(c, 90), 120));
+    ui.Rect shine = ui.Rect{ .x = b.x + 2.0, .y = b.y + 1.0, .w = max(b.w - 4.0, 0.0), .h = b.h * 0.46 };
+    r.fill_rounded_rect(shine, min(radius, shine.h * 0.5), ui.with_alpha(ui.hex(0xFFFFFF), 130));
+}
+
+ui.Color _aqua_color(ui.Theme t, ui.WidgetState st) {
+    if (st.disabled) return t.surface;
+    bool blue = st.variant == ui.Variant.Primary;
+    if (st.variant == ui.Variant.Danger) return ui.brighten(t.danger, st.active ? -30 : 0);
+    if (st.variant == ui.Variant.Success) return ui.brighten(t.success, st.active ? -30 : 0);
+    if (st.active) return blue ? t.accent_active : t.surface_active;
+    if (st.hovered) return blue ? t.accent_hover : t.surface_hover;
+    return blue ? t.accent : t.surface;
+}
+
+void _aqua_face(ui.Renderer r, ui.Theme t, ui.Rect b, ui.WidgetState st) {
+    float radius = min(t.radius, min(b.w, b.h) * 0.5);
+    if (st.focused) r.stroke_rounded_rect(b.inset(-2.0), radius + 2.0, ui.with_alpha(t.border_focus, 150), 2.0);
+    _aqua_gel(r, b, radius, _aqua_color(t, st));
+    r.stroke_rounded_rect(b, radius, st.disabled ? ui.with_alpha(t.border, 110) : t.border, 1.0);
+}
+
+void _aqua_well(ui.Renderer r, ui.Theme t, ui.Rect b, bool focused) {
+    if (focused) r.stroke_rect(b.inset(-2.0), ui.with_alpha(t.border_focus, 150), 2.0);
+    r.fill_rect(b, ui.hex(0xFFFFFF));
+    r.fill_gradient_rect(ui.Rect{ .x = b.x, .y = b.y, .w = b.w, .h = min(4.0, b.h) }, ui.hex(0xC8C8C8), ui.hex(0xFFFFFF), false);
+    r.stroke_rect(b, t.border, 1.0);
+}
+
+void _aqua_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect bar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+    for (float i = 6.0; i >= 2.0; i -= 2.0) r.fill_rounded_rect(body.inset(-i * 0.5) with { y = body.y + i * 0.5 }, t.window_radius + i * 0.5, ui.with_alpha(t.shadow, focused ? 30 : 14));
+    r.fill_rounded_rect(body, t.window_radius, t.bg);
+    // Pinstripes
+    for (float y = body.y + t.window_radius; y < body.y + body.h - t.window_radius; y += 4.0) {
+        r.fill_rect(ui.Rect{ .x = body.x + 1.0, .y = y, .w = max(body.w - 2.0, 0.0), .h = 2.0 }, t.panel);
+    }
+    if (bar.h > 0.0) {
+        if (focused) r.fill_gradient_rect(ui.Rect{ .x = bar.x + t.window_radius * 0.5, .y = bar.y + 2.0, .w = max(bar.w - t.window_radius, 0.0), .h = bar.h - 3.0 }, ui.with_alpha(ui.hex(0xFFFFFF), 190), ui.with_alpha(t.title_bg, 190), false);
+        r.draw_text(title, bar.x + (bar.w - r.measure_text(title)) * 0.5, bar.y + (bar.h - r.line_height()) * 0.5, focused ? t.title_text : t.text_muted);
+        r.draw_line(bar.x, bar.y + bar.h - 1.0, bar.x + bar.w, bar.y + bar.h - 1.0, ui.with_alpha(t.border, 150));
+        if (can_collapse) { // the yellow drop. The real one is on the left, but the click counts here
+            ui.Rect box = _shade_box(bar, 0.0);
+            float s = min(bar.h - 10.0, 14.0);
+            ui.Rect drop = ui.Rect{ .x = box.x + (box.w - s) * 0.5, .y = box.y + (box.h - s) * 0.5, .w = s, .h = s };
+            _aqua_gel(r, drop, s * 0.5, focused ? (collapsed ? ui.hex(0x5DC04A) : ui.hex(0xF6B72C)) : ui.hex(0xCFCFCF));
+            r.stroke_rounded_rect(drop, s * 0.5, ui.hex(0x7A7A7A), 1.0);
+        }
+    }
+    r.stroke_rounded_rect(body, t.window_radius, ui.with_alpha(t.border, 170), 1.0);
+    if (can_resize && !collapsed) {
+        float x = body.x + body.w - 3.0; float y = body.y + body.h - 3.0;
+        for (float i = 4.0; i <= 12.0; i += 4.0) r.draw_line(x - i, y, x, y - i, ui.hex(0x9A9A9A));
+    }
+}
+
+// Pairs with aqua()
+ui.Painter aqua_painter() {
+    return SkinPainter{
+        .look = "Mac OS X Aqua (2001)", .window = _aqua_window, .face = _aqua_face, .well = _aqua_well,
+        .ink = (t, st) => t.text, // black, also on blue
+        .bar = (r, t, b) => { _aqua_gel(r, b, min(4.0, b.h * 0.5), t.accent); },
+        .group = (r, t, b) => { r.stroke_rounded_rect(b, 4.0, ui.with_alpha(t.border, 90), 1.0); },
+        .mark_color = ui.hex(0x1D4E96), .gel_tabs = true, .mac = true,
+    };
+}
+
+// --- Atari ST, GEM (1985) ---
+
+void _gem_face(ui.Renderer r, ui.Theme t, ui.Rect b, ui.WidgetState st) {
+    r.fill_rect(b, st.active ? t.surface_active : st.hovered && !st.disabled ? t.surface_hover : t.surface);
+    r.stroke_rect(b, st.disabled ? t.text_muted : t.border, st.variant == ui.Variant.Primary ? 3.0 : st.focused ? 2.0 : 1.0);
+}
+
+void _gem_well(ui.Renderer r, ui.Theme t, ui.Rect b, bool focused) {
+    r.fill_rect(b, ui.hex(0xFFFFFF));
+    r.stroke_rect(b, t.border, focused ? 2.0 : 1.0);
+}
+
+// Every other point, as grey is made with two colours
+void _gem_dots(ui.Renderer r, ui.Rect b, ui.Color c) {
+    for (float y = 1.0; y < b.h - 1.0; y += 3.0) {
+        r.fill_rect(ui.Rect{ .x = b.x, .y = b.y + y, .w = b.w, .h = 1.0 }, c);
+    }
+}
+
+void _gem_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect bar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+    r.fill_rect(body, t.bg);
+    if (bar.h > 0.0) {
+        if (focused) _gem_dots(r, bar, t.border);
+        float w = r.measure_text(title) + 16.0;
+        r.fill_rect(ui.Rect{ .x = bar.x + (bar.w - w) * 0.5, .y = bar.y + 1.0, .w = w, .h = bar.h - 2.0 }, t.bg);
+        r.draw_text(title, bar.x + (bar.w - w) * 0.5 + 8.0, bar.y + (bar.h - r.line_height()) * 0.5, focused ? t.title_text : t.text_muted);
+        if (can_collapse) {
+            ui.Rect box = _shade_box(bar, 0.0);
+            r.fill_rect(box, t.bg);
+            r.stroke_rect(box, t.border, 1.0);
+            float x = box.x + box.w * 0.5; float y = box.y + box.h * 0.5;
+            // The "fuller": a diamond
+            r.fill_triangle(x - 5.0, y, x + 5.0, y, x, y - 5.0, t.border);
+            if (!collapsed) r.fill_triangle(x - 5.0, y, x + 5.0, y, x, y + 5.0, t.border);
+        }
+        r.fill_rect(ui.Rect{ .x = bar.x, .y = bar.y + bar.h - 1.0, .w = bar.w, .h = 1.0 }, t.border);
+    }
+    r.stroke_rect(body, t.border, 2.0);
+    if (can_resize && !collapsed) {
+        ui.Rect box = ui.Rect{ .x = body.x + body.w - 16.0, .y = body.y + body.h - 16.0, .w = 16.0, .h = 16.0 };
+        r.fill_rect(box, t.bg);
+        r.stroke_rect(box, t.border, 1.0);
+        r.fill_triangle(box.x + 11.0, box.y + 5.0, box.x + 11.0, box.y + 11.0, box.x + 5.0, box.y + 11.0, t.border);
+    }
+}
+
+// Pairs with gem(). Put a desktop of 0x00FF00 behind it.
+ui.Painter gem_painter() {
+    return SkinPainter{
+        .look = "Atari ST GEM (1985)", .window = _gem_window, .face = _gem_face, .well = _gem_well,
+        .ink = (t, st) => st.active ? t.text_on_accent : _plain_ink(t, st),
+        .bar = (r, t, b) => { r.fill_rect(b, t.accent); },
+        .group = (r, t, b) => { r.stroke_rect(b, t.border, 1.0); },
+        .mark = SkinMark.Cross, .mark_color = ui.hex(0x000000), .tab_line = ui.hex(0x000000),
+    };
+}
+
+// --- Mac OS 8 and 9, Platinum (1997) ---
+
+void _platinum_face(ui.Renderer r, ui.Theme t, ui.Rect b, ui.WidgetState st) {
+    if (st.variant == ui.Variant.Primary) { // the ring of the default button
+        r.fill_rounded_rect(b.inset(-3.0), 6.0, ui.hex(0x222222));
+        r.fill_rounded_rect(b.inset(-2.0), 5.0, ui.hex(0xBBBBBB));
+    }
+    r.fill_rounded_rect(b, 4.0, st.disabled ? ui.hex(0x999999) : ui.hex(0x222222));
+    ui.Rect f = b.inset(1.0);
+    r.fill_rounded_rect(f, 3.0, st.active ? t.surface_active : st.hovered && !st.disabled ? t.surface_hover : t.surface);
+    if (!st.disabled) {
+        ui.Color light = st.active ? ui.hex(0x444444) : ui.hex(0xFFFFFF);
+        ui.Color dark = st.active ? ui.hex(0x888888) : ui.hex(0xAAAAAA);
+        float w = max(f.w - 4.0, 0.0); float h = max(f.h - 4.0, 0.0);
+        r.fill_rect(ui.Rect{ .x = f.x + 2.0, .y = f.y + 1.0, .w = w, .h = 1.0 }, light);
+        r.fill_rect(ui.Rect{ .x = f.x + 1.0, .y = f.y + 2.0, .w = 1.0, .h = h }, light);
+        r.fill_rect(ui.Rect{ .x = f.x + 2.0, .y = f.y + f.h - 2.0, .w = w, .h = 1.0 }, dark);
+        r.fill_rect(ui.Rect{ .x = f.x + f.w - 2.0, .y = f.y + 2.0, .w = 1.0, .h = h }, dark);
+    }
+    if (st.focused) r.stroke_rounded_rect(b.inset(-2.0), 5.0, t.border_focus, 2.0);
+}
+
+void _platinum_well(ui.Renderer r, ui.Theme t, ui.Rect b, bool focused) {
+    if (focused) r.stroke_rect(b.inset(-2.0), t.border_focus, 2.0);
+    _edges(r, b.inset(-1.0), ui.hex(0xAAAAAA), ui.hex(0xFFFFFF));
+    r.fill_rect(b, ui.hex(0xFFFFFF));
+    r.stroke_rect(b, ui.hex(0x222222), 1.0);
+}
+
+void _platinum_window(ui.Renderer r, ui.Theme t, ui.Rect body, ui.Rect bar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize) {
+    r.fill_rect(ui.Rect{ .x = body.x + 2.0, .y = body.y + 2.0, .w = body.w, .h = body.h }, t.shadow);
+    r.fill_rect(body, t.bg);
+    _edges(r, body.inset(1.0), ui.hex(0xFFFFFF), ui.hex(0x999999));
+    r.stroke_rect(body, focused ? ui.hex(0x000000) : ui.hex(0x777777), 1.0);
+    if (bar.h > 0.0) {
+        r.fill_rect(ui.Rect{ .x = bar.x + 2.0, .y = bar.y + 2.0, .w = max(bar.w - 4.0, 0.0), .h = bar.h - 3.0 }, focused ? t.title_bg : t.title_bg_inactive);
+        float w = r.measure_text(title) + 16.0;
+        float x = bar.x + (bar.w - w) * 0.5;
+        if (focused) { // ridges on both sides of the title
+            float end = bar.x + bar.w - (can_collapse ? bar.h : 6.0);
+            for (float y = bar.y + 5.0; y < bar.y + bar.h - 5.0; y += 3.0) {
+                for (ui.Rect s : [ui.Rect{ .x = bar.x + 6.0, .y = y, .w = max(x - bar.x - 6.0, 0.0), .h = 1.0 }, ui.Rect{ .x = x + w, .y = y, .w = max(end - x - w, 0.0), .h = 1.0 }]) {
+                    r.fill_rect(s, ui.hex(0xFFFFFF));
+                    r.fill_rect(s with { y = y + 1.0 }, ui.hex(0x777777));
+                }
+            }
+        }
+        r.draw_text(title, x + 8.0, bar.y + (bar.h - r.line_height()) * 0.5, focused ? t.title_text : t.text_muted);
+        if (can_collapse) { // the window shade
+            ui.Rect box = _shade_box(bar, 6.0);
+            r.fill_gradient_rect(box, ui.hex(0x9A9A9A), ui.hex(0xF4F4F4), false);
+            r.stroke_rect(box, ui.hex(0x222222), 1.0);
+            r.fill_rect(ui.Rect{ .x = box.x, .y = box.y + box.h * 0.5 - 1.5, .w = box.w, .h = 1.0 }, ui.hex(0x222222));
+            r.fill_rect(ui.Rect{ .x = box.x, .y = box.y + box.h * 0.5 + 1.0, .w = box.w, .h = 1.0 }, ui.hex(0x222222));
+        }
+    }
+    if (can_resize && !collapsed) {
+        float x = body.x + body.w - 4.0; float y = body.y + body.h - 4.0;
+        for (float i = 3.0; i <= 11.0; i += 4.0) {
+            r.draw_line(x - i, y, x, y - i, ui.hex(0x777777));
+            r.draw_line(x - i - 1.0, y, x, y - i - 1.0, ui.hex(0xFFFFFF));
+        }
+    }
+}
+
+// Pairs with platinum()
+ui.Painter platinum_painter() {
+    return SkinPainter{
+        .look = "Mac OS 9 Platinum (1997)", .window = _platinum_window, .face = _platinum_face, .well = _platinum_well,
+        .ink = (t, st) => st.active ? ui.hex(0xFFFFFF) : _plain_ink(t, st),
+        .bar = (r, t, b) => { r.fill_gradient_rect(ui.Rect{ .x = b.x, .y = b.y, .w = b.w, .h = b.h * 0.5 }, t.accent, ui.brighten(t.accent, 95), false); r.fill_gradient_rect(ui.Rect{ .x = b.x, .y = b.y + b.h * 0.5, .w = b.w, .h = b.h * 0.5 }, ui.brighten(t.accent, 95), t.accent, false); },
+        .group = (r, t, b) => { r.stroke_rect(ui.Rect{ .x = b.x + 1.0, .y = b.y + 1.0, .w = b.w - 1.0, .h = b.h - 1.0 }, ui.hex(0xFFFFFF), 1.0); r.stroke_rect(ui.Rect{ .x = b.x, .y = b.y, .w = b.w - 1.0, .h = b.h - 1.0 }, ui.hex(0x999999), 1.0); },
+        .mark_color = ui.hex(0x000000), .mac = true,
+    };
 }
 
 // Convenience plugin constructors

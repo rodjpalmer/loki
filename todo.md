@@ -218,7 +218,7 @@ One set of colours for terminal and window, and forms that work in both. In this
 
 - A built-in module, so that `loki:ui_themes` and `std:tui` can both import it: built-in modules can import each other, but not `std:`. Nothing moves, and no script has to change its imports.
 - Only colours and hints, no drawing: `bg`, `panel`, `fg`, `muted`, `border`, `title_bg`, `title_fg`, `accent`, `accent_fg`, `highlight`, `success`, `warning`, `danger`; for buttons and fields `surface`, `surface_hover`, `surface_active`, `accent_hover`, `accent_active`; and `rounded`, `shadow`, `double_border`. Found with `by_name`, `all`, `modern` and `retro`.
-- The colours come from what is there: the 25 themes of `std:tui`, which have the hover and pressed colours too, and those of `loki:ui_themes`. Where both have one (Nord, Apple II, Turbo Vision), decide which colours win. No theme should look different afterwards by accident.
+- The colours come from what is there: the 35 themes of `std:tui`, which have the hover and pressed colours too, and those of `loki:ui_themes`. Where both have one (Nord, Apple II, Turbo Vision), decide which colours win. No theme should look different afterwards by accident.
 - `loki:ui_themes` keeps the painters (`Modern`, `MacClassic`, `Win31`, `Motif`, `Apple2`, `Amiga`, `TurboVision`, `Minimal`), and sizes such as `radius` and `row_height` stay in `ui.Theme`. `std:tui` keeps its widgets.
 
 #### `std:forms`

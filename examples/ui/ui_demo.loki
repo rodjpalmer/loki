@@ -78,6 +78,11 @@ string[] PAINTER_NAMES = [
     "Amiga Workbench 1.3",
     "DOS Turbo Vision",
     "Neon (Custom)",
+    "Windows 95 (1995)",
+    "Windows XP (2001)",
+    "Mac OS X Aqua (2001)",
+    "Atari ST GEM (1985)",
+    "Mac OS 9 Platinum (1997)",
 ];
 string[] THEME_NAMES = [
     "Adwaita Dark",
@@ -94,6 +99,14 @@ string[] THEME_NAMES = [
     "DOS Turbo Vision",
     "NeXTSTEP (1989)",
     "BeOS / Haiku",
+    "Windows 95 (1995)",
+    "Windows XP (2001)",
+    "Mac OS X Aqua (2001)",
+    "Atari ST GEM (1985)",
+    "Mac OS 9 Platinum (1997)",
+    "CDE / Solaris (1993)",
+    "High Contrast Dark",
+    "High Contrast Light",
 ];
 string[] QUALITIES     = ["Low", "Medium", "High", "Ultra"];
 string[] TAB_NAMES     = ["Controls", "Theme", "Log"];
@@ -116,6 +129,14 @@ ui.Theme theme_by_index(int idx) {
         case 11: return ui_themes.turbo_vision();
         case 12: return ui_themes.nextstep();
         case 13: return ui_themes.beos();
+        case 14: return ui_themes.win95();
+        case 15: return ui_themes.winxp();
+        case 16: return ui_themes.aqua();
+        case 17: return ui_themes.gem();
+        case 18: return ui_themes.platinum();
+        case 19: return ui_themes.cde();
+        case 20: return ui_themes.contrast_dark();
+        case 21: return ui_themes.contrast_light();
     }
     return ui_themes.adwaita_dark();
 }
@@ -132,6 +153,11 @@ int default_theme_for_painter(int p_idx) {
         case 7: return 10; // Amiga -> Amiga Workbench
         case 8: return 11; // Turbo Vision -> DOS Turbo Vision
         case 9: return 0;  // Neon -> Adwaita Dark
+        case 10: return 14; // and the later ones in the same order
+        case 11: return 15;
+        case 12: return 16;
+        case 13: return 17;
+        case 14: return 18;
     }
     return 0;
 }
@@ -148,6 +174,11 @@ void apply_style() {
         case 7: ctx.set_painter(ui_themes.amiga_painter());
         case 8: ctx.set_painter(ui_themes.turbo_vision_painter());
         case 9: ctx.set_painter(make_neon_painter());
+        case 10: ctx.set_painter(ui_themes.win95_painter());
+        case 11: ctx.set_painter(ui_themes.winxp_painter());
+        case 12: ctx.set_painter(ui_themes.aqua_painter());
+        case 13: ctx.set_painter(ui_themes.gem_painter());
+        case 14: ctx.set_painter(ui_themes.platinum_painter());
     }
     ui.Theme t = theme_by_index(theme_idx);
     t = t with {
