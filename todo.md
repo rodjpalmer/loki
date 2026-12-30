@@ -8,7 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
-| **Next** | [Programs as folders](#programs-as-folders): `assets` and `state`, and locked executables | L | |
+| **Next** | [Programs as folders](#programs-as-folders): `assets` and `state`, and `.fenrir` bundles that run locked | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
@@ -55,25 +55,36 @@ For everything in the kit:
 
 ## Programs as folders
 
-A folder is a program: `loki critter` runs it, and `meta.toml` describes it (done). Next are its data, and what it may reach. The design:
+A folder is a program: `loki critter` runs it, and `meta.toml` describes it (done). Next are its data, and two ways to give it away. The design:
 
-`loki` is for developing and for tools (`-check`, `-test`): it trusts the developer and locks nothing by itself. `loki-c` and `loki-tp` make programs to give away: those are locked, unless `meta.toml` grants more.
-
-| Filesystem | Sees | `loki critter` | an executable |
+| | Made with | Is | Locked in the bastion |
 |---|---|---|---|
-| assets | images, fonts, sounds, models: only to read | `critter/assets` | a zip inside it |
-| state | settings, databases, saved games: to read and write | `critter/state` | the system's folder for the app, or `state` next to it if there is one |
-| system | the whole computer | there | denied, unless granted |
+| `critter/` | | the folder of the developer, who is trusted | no |
+| `critter.fenrir` | `loki -bundle critter` | a zip of the scripts, `assets` and `meta.toml`, for whoever has `loki`: the same file for every system | yes, always |
+| `critter.exe` | `loki-tp critter` | one native program that needs nothing else, as far as DLLs allow | no: trusted like any other program |
+
+The user trusts `loki`, which keeps the lock, and not the author of a bundle. `loki-c` goes: an executable with data after it is also what virus scanners take for malware.
+
+A bundle has source, not bytecode. The VM trusts its bytecode, so bytecode changed by hand could read and write memory that isn't its own, and the bastion can't stop that. It would need a verifier of every instruction. Source also still works when the bytecode of a newer `loki` changes.
+
+Every program has three filesystems:
+
+| | Sees | `critter/` | `critter.fenrir` | `critter.exe` |
+|---|---|---|---|---|
+| assets | images, fonts, sounds, models: only to read | `critter/assets` | in the zip | in the executable |
+| state | settings, databases, saved games: to read and write | `critter/state` | the system's folder for the app | the same, or `state` next to it if there is one |
+| system | the whole computer | there | denied, unless the user allows it | there |
 
 - Assets and state are the same with and without the lock, so a program that only uses these two behaves the same everywhere. Neither can be left with `..` or a link.
 - Paths as they are now (`fs.local`, `load_texture("a.png")`) belong to the system. When it is denied they give the error `.Denied`; the script still compiles and runs.
 - Loaders take a path, and glTF files open others, so a manager gives paths that all loaders know: `load_texture(app.assets.path("hero.png"))`. The names (`import "loki:app"`, `app.assets`, `app.state`, `app.system`) are a proposal.
 - `state` is made when it is first used, as a copy of `assets/skeleton`. It is never packed.
+- `meta.toml` comes with the bundle, so it can only ask. `loki` shows what it asks for, and the user decides.
 
 ```toml
 id = "rod.critter"                # names the folder for its state: never change it
 
-[bastion]                         # what an executable may do besides; nothing: assets and state only
+[bastion]                         # what a bundle asks for besides assets and state
 net = ["api.example.com:443"]
 system = false                    # true: the whole computer
 ```
@@ -82,15 +93,21 @@ In steps:
 
 - [ ] The three filesystems in `loki`, on the providers of `loki:fs`. A wrong case in the name of an asset (`Hero.PNG`) is an error on Windows too, as in a zip.
 - [ ] Loaders read assets from memory: images, fonts, sounds, MIDI, models, maps, shaders.
-- [ ] `loki-c` and `loki-tp` pack `assets`, and put `name`, `version`, `author` and `icon` from `meta.toml` in the executable.
-- [ ] The lock in executables, from `[bastion]`. `loki-c` has the runner's bastion in it already; `loki-tp` has its own versions of some file and system calls, which need the same checks. The code of a program has to load from outside the folders that it sees: now a script has to be in the bastion's root.
-- [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `convert.exe photo.png` needs no grant.
-- [ ] `loki -bastion critter`, to try a program as its executable will be. The `-bastion:` options stay.
-- [ ] The builders and `loki -check` say what a program uses but isn't granted: "critter uses loki:http, but meta.toml grants no network".
-- [ ] SDL3: both builders copy the DLLs that a program needs, later a static SDL3.
+- [ ] `loki -bundle critter` writes `critter.fenrir`, with every script that is imported, and `loki critter.fenrir` runs it, locked. The code has to load from outside the folders that the program sees: now a script has to be in the bastion's root.
+- [ ] Asking the user for what `[bastion]` wants, and remembering the answer. Without a terminal or a window to ask in, the answer is no.
+- [ ] Remove `loki-c`: the tool, `loki/bundle.odin`, `bench/tests/loki_c.sh`, its docs, and its place in the builds. "Bundle" in `bench/features.md` and `bench/latest.md` becomes `.fenrir`.
+- [ ] `loki-tp` packs `assets`, and puts `name`, `version`, `author` and `icon` from `meta.toml` in the executable. It copies the DLLs that a program needs, later a static SDL3.
+- [ ] A locked program may open the files that the user names on the command line or picks in a dialog, so that `loki convert.fenrir photo.png` needs no permission.
+- [ ] `loki -bastion critter`, to try a folder as its bundle will run. The `-bastion:` options stay.
+- [ ] `loki -bundle` and `loki -check` say what a program uses but doesn't ask for: "critter uses loki:http, but meta.toml asks for no network".
 - [ ] Move `std:saves` and the examples to assets and state.
+- [ ] Open `.fenrir` files with a double click.
 
-What is still open is how the lock of an executable works in detail. It limits what mistakes, damaged data and mods can do. It proves nothing to the user about the author, who could have built the program without it. For scripts of strangers there are `loki -bastion:...` and `loki:vm` with a policy: there the `meta.toml` comes with the script, so it may only ask.
+Still open:
+
+- Another bundle can claim the `id` of one that the user has, and get at its state. `loki` has to notice that, and a new version of the same program has to keep working.
+- Limits for time and memory ([Bastion](#bastion)), which matter more once people run the bundles of strangers.
+- Perhaps later: a lock that an author puts on an executable of `loki-tp`, against mistakes, damaged data and mods. `loki-tp` has its own versions of some file and system calls, which would need the same checks.
 
 ## Bastion
 
@@ -102,7 +119,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 ## VM and platforms
 
 - [ ] Faster allocation in the VM: every object is a call to the system's heap, which is most of the time in programs that make many. Size classes per thread would help.
-- [ ] Save compiled bytecode, to start faster or ship without source. Git has a start: `loki/native_image.odin` before the native compiler was removed (in `56f86d9`) wrote and read a whole `Program` by reflection.
+- [ ] Save compiled bytecode, to start faster. Only for files that `loki` made itself: see [why bundles have source](#programs-as-folders). Git has a start: `loki/native_image.odin` before the native compiler was removed (in `56f86d9`) wrote and read a whole `Program` by reflection.
 - [ ] On Linux and macOS, load SDL3 only when a script uses it, as on Windows. Now it has to be installed for `loki` to start.
 
 ## Tools
