@@ -57,7 +57,7 @@ class Sound   { int id; }
 
 | Signature | Notes |
 |---|---|
-| `bool   sdl_available()` | `true` once the script has initialized SDL (e.g. via `window_open`); `false` in terminal/headless scripts without touching `SDL3.dll` |
+| `bool   sdl_available()` | whether this script has SDL3: `true` if it defines `frame`, imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, or calls something else on this page. Asking doesn't load SDL3, so a module can ask on behalf of any script. It doesn't say whether a window is open |
 | `void!  window_open(string title, int w, int h)` | returns `Error` if SDL could not start |
 | `void!  window_open_3d(string title, int w, int h)` | also creates the GPU device (Vulkan) for `sdl:gpu` / `sdl:g3d` |
 | `void   window_close()` | |

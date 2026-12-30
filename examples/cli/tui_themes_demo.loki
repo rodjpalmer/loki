@@ -18,6 +18,12 @@ void draw_block(int start_row, int col, string text) {
     }
 }
 
+// Buttons as they are, under the pointer, and pressed
+string buttons(tui.Theme t, bool primary) {
+    return tui.button(t, "Button", false, false, primary) + " " + tui.button(t, "Hover", true, false, primary) + " " +
+           tui.button(t, "Pressed", true, true, primary);
+}
+
 void draw_showcase(tui.Theme[] themes, int idx) {
     tui.Theme t = themes[idx];
     int w = term.width();
@@ -42,7 +48,8 @@ void draw_showcase(tui.Theme[] themes, int idx) {
                   tui.badge(t, "ERR", .Danger) + " " +
                   tui.badge(t, "INFO", .Accent) + "\n\n" +
                   tui.progress(t, 0.74, 24, "Build") + "\n" +
-                  tui.progress(t, 0.42, 24, "Memory");
+                  tui.progress(t, 0.42, 24, "Memory") + "\n" +
+                  buttons(t, false) + "\n" + buttons(t, true);
     draw_block(3, 37, tui.box(t, body, "Status & Controls", 1, 44));
 
     string tbl = tui.table(t, ["Subsystem", "Mode", "Status"], [
@@ -50,7 +57,7 @@ void draw_showcase(tui.Theme[] themes, int idx) {
         ["std:tui",   t.name,      tui.highlight(t, "ACTIVE")],
         ["Keyboard",  "Raw TTY",   tui.warning(t, "LIVE")],
     ]);
-    draw_block(15, 37, tbl);
+    draw_block(17, 37, tbl);
 
     term.move(h, 1);
     term.write(tui.status_bar(t, "Up/Down or Left/Right: Switch Theme   Q / Esc: Quit", "std:tui", imax(w - 1, 1)));
@@ -62,7 +69,8 @@ void print_preview(tui.Theme[] themes) {
                         tui.badge(t, "OK", .Success) + " " +
                         tui.badge(t, "WARN", .Warning) + " " +
                         tui.badge(t, "ERR", .Danger) + "\n" +
-                        tui.progress(t, 0.68, 22, "Load");
+                        tui.progress(t, 0.68, 22, "Load") + "\n" +
+                        buttons(t, false) + "\n" + buttons(t, true);
         print(tui.box(t, sample, t.name, 1, 50));
         print("");
     }

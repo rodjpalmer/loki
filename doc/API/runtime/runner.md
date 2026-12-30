@@ -61,7 +61,7 @@ A script gets SDL3, its global names (`window_open`, `draw_text`, `time`...) and
 - imports `sdl:*`, `loki:audio` or `loki:ui_sdl`, itself or through a module, or
 - calls something that only SDL3 has.
 
-Any other script runs without the SDL3 DLLs and may use those names for its own things. `time()` and `sleep(ms)` work either way. If a DLL is missing on Windows, a script that needs it stops before it starts, with a message. On Linux and macOS SDL3 has to be installed, unless the runner was built with `-define:LOKI_SDL=false`: then scripts can't use it.
+Any other script runs without the SDL3 DLLs and may use those names for its own things. `time()`, `sleep(ms)` and `sdl_available()`, which says whether the script has SDL3, work either way. If a DLL is missing on Windows, a script that needs it stops before it starts, with a message. On Linux and macOS SDL3 has to be installed, unless the runner was built with `-define:LOKI_SDL=false`: then scripts can't use it.
 
 ## Functions
 

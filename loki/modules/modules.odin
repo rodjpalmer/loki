@@ -72,13 +72,14 @@ shutdown :: proc() {
 // Does this VM's program use SDL3?
 uses_sdl :: proc(vm: ^loki.VM) -> bool { return loki.vm_extension(vm) == "sdl" }
 
-// --- time() and sleep(), which SDL3 has too, for scripts that only want those ---
+// --- what SDL3 has too, for scripts that only want these: they don't load it ---
 
 @(private) started: time.Tick
 
 @(private)
 add_time :: proc(vm: ^loki.VM) {
-	loki.vm_add_prelude(vm, "time", "extern float time();\nextern void sleep(int ms);\n")
+	loki.vm_add_prelude(vm, "time", "extern float time();\nextern void sleep(int ms);\nextern bool sdl_available();\n")
+	loki.vm_bind(vm, "sdl_available", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value { return loki.bool_value(false) })
 	loki.vm_bind(vm, "time", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return loki.float_value(time.duration_seconds(time.tick_since(started)))
 	})

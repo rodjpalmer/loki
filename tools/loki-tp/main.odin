@@ -14,6 +14,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import loki "../../loki"
 
@@ -168,7 +169,8 @@ run :: proc() -> int {
 	}
 	for w in loki.vm_warnings(vm) do fmt.eprintln(w)
 
-	odin_src, needs_host, terr := transpile_program(vm.prog, tests, nil)
+	has_sdl := slice.contains(modules, "sdl3")
+	odin_src, needs_host, terr := transpile_program(vm.prog, tests, nil, has_sdl)
 	host: Host
 	if terr == "" && needs_host {
 		if loki_dir == "" {
@@ -187,7 +189,7 @@ run :: proc() -> int {
 			fmt.eprintln(lerr)
 			return 1
 		}
-		odin_src, _, terr = transpile_program(vm2.prog, tests, &host)
+		odin_src, _, terr = transpile_program(vm2.prog, tests, &host, has_sdl)
 	}
 	if terr != "" {
 		fmt.eprintln(terr)

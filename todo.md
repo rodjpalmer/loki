@@ -11,6 +11,7 @@ Size: S is a session, M a few, L many.
 | **Next** | [Programs as folders](#programs-as-folders): asking for permissions, and assets in `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
+| | [Shared themes and forms](#shared-themes-and-forms): `loki:themes`, then `std:forms` | M | themes before forms |
 | **Later** | [More for games](#later-more-for-games): `std:rig`, `std:composer`, decals, debris | M each | a game that needs them |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger, `.lasm` | L | |
@@ -121,7 +122,6 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 ## Tools
 
 - [ ] `loki -format`: one layout for all scripts, next to `-check` and `-test`. It has to keep comments, which the lexer drops now.
-- [ ] [Shared themes & dual forms](#shared-themes-and-dual-forms): `std:themes` (unified palettes) and `std:forms` (terminal + GUI forms & struct reflection editor).
 - [ ] Language server, debugger with breakpoints, profiler.
 - [ ] `.lasm`, an assembler for the VM's bytecode, for testing opcodes, trying out other small frontends and inspecting compiler output. See the [notes](#lasm).
 
@@ -137,6 +137,8 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 ## Libraries
 
+- [ ] `loki:themes`: one set of colours for `std:tui` and `loki:ui`. See the [notes](#shared-themes-and-forms).
+- [ ] `std:forms`: a form for a struct, in a terminal or a window. See the [notes](#shared-themes-and-forms).
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
@@ -149,7 +151,6 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] `order` in queries: `nulls first` or `nulls last`.
 - [ ] `.lasm`: whether it can import `.loki` modules, and whether local types are required.
-- [ ] `std:themes` module placement: **Option 1** (pure-data `std/themes.loki` with `to_ui`/`painter_for` adapters, keeping `loki:ui*` as built-in virtual modules) vs **Option 2** (move `loki:ui*` into `std/ui/` so `ui_themes` imports `std:themes` directly). See [notes](#shared-themes-and-dual-forms).
 
 ---
 
@@ -209,26 +210,23 @@ Turn real-world open geospatial and biodiversity data into offline, zero-asset g
 - **Ecological spawning & wildlife behaviours:**
   - Seed spawn tables from the Region Pack's `ecology` abundance and `landcover` habitat, with lightweight behaviours (graze, flock/boids, swim, perch, flee).
 
-## Shared themes and dual forms
+## Shared themes and forms
 
-Unify palettes across `std:tui` and `loki:ui` into `std:themes`, and add `std:forms` for declarative forms/wizards/struct editors that render natively in either a terminal (`std:tui`) or a graphical window (`loki:ui`) depending on context.
+One set of colours for terminal and window, and forms that work in both. In this order:
 
-#### `std:themes` (unified color palettes)
+#### `loki:themes`
 
-- **Decision needed (Option 1 vs Option 2):** In-memory virtual modules (`loki:ui`, `loki:ui_themes`) cannot import disk `std:*` modules:
-  - **Option 1 (zero breaking changes):** Put pure-data `themes.Palette` + all ~32 modern & retro palettes in `std/themes.loki`, with `themes.to_ui(p)` / `themes.painter_for(p)` / `themes.to_tui(p)` adapters. `std:tui`, `std:forms`, games (`std:scene`, `std:font`), and `loki:ui` apps all import `std:themes` while `import "loki:ui"` stays unchanged.
-  - **Option 2 (single `std/` home):** Move `loki:ui*` out of `loki/ui/` into `std/ui/` so `ui_themes` imports `std:themes` directly (requires updating `import "loki:ui"` imports).
-- **Clean separation of concerns:**
-  - `std:themes`: colors & era metadata only (`bg`, `panel`, `surface`, `fg`, `muted`, `border`, `title_bg`, `title_fg`, `accent`, `accent_fg`, `highlight`, `success`, `warning`, `danger`, plus `rounded`/`shadow`/`double_border` hints), searchable via `by_name`, `all`, `modern`, `retro`.
-  - `loki:ui_themes`: graphical `Painter` draw engines (`Modern`, `MacClassic`, `Win31`, `Motif`, `Apple2`, `Amiga`, `TurboVision`, `Minimal`).
-  - `std:tui`: terminal ANSI widgets consuming `themes.Palette`.
+- A built-in module, so that `loki:ui_themes` and `std:tui` can both import it: built-in modules can import each other, but not `std:`. Nothing moves, and no script has to change its imports.
+- Only colours and hints, no drawing: `bg`, `panel`, `fg`, `muted`, `border`, `title_bg`, `title_fg`, `accent`, `accent_fg`, `highlight`, `success`, `warning`, `danger`; for buttons and fields `surface`, `surface_hover`, `surface_active`, `accent_hover`, `accent_active`; and `rounded`, `shadow`, `double_border`. Found with `by_name`, `all`, `modern` and `retro`.
+- The colours come from what is there: the 25 themes of `std:tui`, which have the hover and pressed colours too, and those of `loki:ui_themes`. Where both have one (Nord, Apple II, Turbo Vision), decide which colours win. No theme should look different afterwards by accident.
+- `loki:ui_themes` keeps the painters (`Modern`, `MacClassic`, `Win31`, `Motif`, `Apple2`, `Amiga`, `TurboVision`, `Minimal`), and sizes such as `radius` and `row_height` stay in `ui.Theme`. `std:tui` keeps its widgets.
 
-#### `std:forms` (dual terminal / GUI forms)
+#### `std:forms`
 
-- **Shared control subset** (1-to-1 native mapping between `std:tui` and `loki:ui`):
-  - Sections/groups (`tui.box`/`rule` ↔ `begin_panel`/`header`), pages/tabs (`step bar` ↔ `ctx.tabs`)
-  - Inputs: `text`, `multiline`, `integer`/`float` range, `toggle`/`checkbox`, `choice`/enum picker, `table`/list picker
-  - Display & overlays: `markdown` (`markdown.to_ansi` ↔ `ctx.markdown`), `badge`/`progress`, `confirm`/alert modal, inline per-field validation errors.
-- **Two APIs + auto backend detection (`.Auto`, `.Tui`, `.Gui`):**
-  - **Fluent builder:** `forms.form("Title").theme("gruvbox").text(...).integer(...).toggle(...).choice(...).run()`.
-  - **Struct reflection:** `ServerConfig cfg = try forms.edit(ServerConfig{});` using `type_of(T)` + `@rename`, `@range`, `@skip` tags to generate fields, validate ranges, and return the populated struct.
+- **Two modules.** `std:forms` has the fields, the checks and the terminal version (`std:tui`). `std:forms_ui` draws the same form with `loki:ui`. They can't be one: importing `loki:ui_sdl` makes a script need SDL3, also when it only wants the terminal.
+- **Which one runs.** A script that imports `std:forms_ui` gets the window, and others the terminal. `sdl_available()` says whether the script has SDL3, not whether a window is open.
+- **In a window** a form is drawn in each frame, `form.draw(ctx)`, and says when it is done, as `frame()` can't wait. `run()`, which waits, is for the terminal and for programs that have no window yet.
+- **First `forms.edit`:** `ServerConfig cfg = try forms.edit(ServerConfig{});` makes the fields from `type_of(T)` and the tags `@rename`, `@range` and `@skip`, checks them, and returns the struct. The builder, `forms.form("Title").text(...).toggle(...).run()`, makes the same list of fields.
+- **First fields:** text, `int` and `float` with a range, toggle, choice (enums), and an error next to each field. Later, when something needs them: several lines, tables, markdown, pages.
+- Without a terminal or a window to ask in, `edit` and `run` return an error.
+- A good first user is the question that `loki` asks when a [bundle](#programs-as-folders) wants more than its assets and state.

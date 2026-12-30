@@ -105,7 +105,7 @@ emit_host_tables :: proc(sb: ^strings.Builder, host: ^Host, n_funcs: int) {
 	strings.write_string(sb, "_loki_host_register :: proc(vm: ^loki.VM) {\n")
 	if !host_has(host, "sdl3") {
 		fmt.sbprintf(sb, "\tnop := proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {{ return {{}} }}\n")
-		fmt.sbprintf(sb, "\tloki.vm_add_prelude(vm, \"loki_tp_time\", %q)\n\tloki.vm_bind(vm, \"time\", nop)\n\tloki.vm_bind(vm, \"sleep\", nop)\n", TIME_PRELUDE)
+		fmt.sbprintf(sb, "\tloki.vm_add_prelude(vm, \"loki_tp_time\", %q)\n\tloki.vm_bind(vm, \"time\", nop)\n\tloki.vm_bind(vm, \"sleep\", nop)\n\tloki.vm_bind(vm, \"sdl_available\", nop)\n", TIME_PRELUDE)
 	}
 	for m in host.modules {
 		switch m {

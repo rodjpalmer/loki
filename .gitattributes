@@ -7,3 +7,6 @@
 *.spv  binary
 *.wav  binary
 *.vsix binary
+# Tests compare these byte for byte
+bench/tests/app/**    -text
+bench/tests/packed/** -text

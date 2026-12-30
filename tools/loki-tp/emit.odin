@@ -18,6 +18,7 @@ TP_Emit :: struct {
 	plain_wraps:   map[int]bool, // func indices needing plain-fn Fn_N wrapper procs
 	bound_wraps:   map[int]bool, // method func indices needing bound-method wrapper procs
 	host:          ^Host,
+	has_sdl:       bool, // what sdl_available() says
 	adapters:      [dynamic][2]^loki.Type, // see adapter_for
 	binders:       [dynamic]TP_Binder,
 	closure_envs:  map[int]bool, // lambda func indices needing Env_N structs
@@ -35,12 +36,13 @@ TP_Site :: struct {
 	line: i32,
 }
 
-transpile_program :: proc(prog: ^loki.Program, tests: bool, host: ^Host, allocator := context.allocator) -> (odin_src: string, needs_host: bool, err: string) {
+transpile_program :: proc(prog: ^loki.Program, tests: bool, host: ^Host, has_sdl: bool, allocator := context.allocator) -> (odin_src: string, needs_host: bool, err: string) {
 	tp, aerr := tp_analyze_program(prog, tests, context.temp_allocator)
 	if aerr != "" do return "", false, strings.clone(aerr, allocator)
 	if tp.used_host && host == nil do return "", true, ""
 
 	e := TP_Emit{
+		has_sdl = has_sdl,
 		tp           = &tp,
 		host         = host,
 		prog         = prog,
@@ -2646,6 +2648,7 @@ emit_native_call :: proc(e: ^TP_Emit, g: ^loki.Func, cur: []^loki.Type, nl, firs
 	case "is_char_boundary": assign(sb, indent, dst, fmt.tprintf("_loki_is_char_boundary(%s, int(%s))", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1)))
 	case "time":        assign(sb, indent, dst, "_loki_time()")
 	case "sleep":       fmt.sbprintf(sb, "%s_loki_sleep(%s)\n", indent, arg(e, cur, nl, first, 0))
+	case "sdl_available": assign(sb, indent, dst, "true" if e.has_sdl else "false")
 	case "io.join":     assign(sb, indent, dst, fmt.tprintf("_loki_io_join(%s)", arg(e, cur, nl, first, 0)))
 	case "io.find_byte": assign(sb, indent, dst, fmt.tprintf("_loki_io_find_byte(%s, %s, %s)", arg(e, cur, nl, first, 0), arg(e, cur, nl, first, 1), arg(e, cur, nl, first, 2)))
 	case "sys.args":    assign(sb, indent, dst, "_loki_sys_args()")

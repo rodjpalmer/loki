@@ -36,6 +36,25 @@ test "all 25 terminal themes exist and render widgets" {
     }
 }
 
+float part(u8 v) { float x = float(int(v)) / 255.0; return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); }
+float light(tui.Rgb c) {
+    return 0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b);
+}
+float contrast(tui.Rgb a, tui.Rgb b) {
+    float x = light(a); float y = light(b);
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05);
+}
+
+test "buttons: each state looks different and can be read in every theme" {
+    for (tui.Theme t : tui.all_themes()) {
+        assert(t.surface != t.surface_hover && t.surface_hover != t.surface_active && t.surface != t.surface_active, t.name);
+        assert(t.accent != t.accent_hover && t.accent_hover != t.accent_active && t.accent != t.accent_active, t.name);
+        for (tui.Rgb c : [t.surface, t.surface_hover, t.surface_active]) assert(contrast(c, t.fg) >= 2.8, t.name);
+        for (tui.Rgb c : [t.accent_hover, t.accent_active]) assert(contrast(c, t.accent_fg) >= 2.8, t.name);
+        assert(term.strip_ansi(tui.button(t, "OK")) == "  OK  ");
+    }
+}
+
 test "theme customization with `with` works" {
     tui.Theme custom = tui.gruvbox_dark() with {
         name = "Custom Gruvbox",

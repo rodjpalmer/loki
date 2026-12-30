@@ -33,6 +33,10 @@ printf 'void main() { print("hi", sizeof(int)); }\n' >plain.loki
 check "a program without SDL3's libraries" "hi 8| rc=0" "$(out alone/loki.exe plain.loki)"
 printf 'void main() { float t = time(); sleep(20); print(time() - t >= 0.015); }\n' >sleep.loki
 check "time and sleep without them" "true| rc=0" "$(out alone/loki.exe sleep.loki)"
+printf 'void main() { print(sdl_available()); }\n' >asks.loki
+check "asking for SDL3 doesn't load it" "false| rc=0" "$(out alone/loki.exe asks.loki)"
+printf 'import "sdl:input";\nvoid main() { print(sdl_available()); }\n' >has.loki
+check "a program that has SDL3" "true| rc=0" "$(out "$loki" has.loki)"
 printf 'void clear() { print("mine"); }\nenum EventType { A }\nvoid main() { clear(); print(EventType.A); }\n' >names.loki
 check "a program may use SDL3's names" "mine|A| rc=0" "$(out "$loki" names.loki)"
 printf 'import "sdl:input";\nint opened = opens();\nint opens() { print("init"); return 1; }\nvoid main() { print(opened); }\n' >sdl.loki

@@ -27,8 +27,8 @@ MODULES := []string{"asm", "csg", "fs", "markdown", "sys", "term", "time", "ui",
 // "runner" the frame clock (rt/game.odin).
 GUI_MODULES := []string{"sdl3", "audio", "asm", "csg", "fs", "markdown", "sys", "term", "time", "ui", "ui_sdl", "data", "net", "vm", "runner"}
 
-// time() and sleep() of loki/modules, which the generated program has itself.
-TIME_PRELUDE :: "extern float time();\nextern void sleep(int ms);\n"
+// What loki/modules has for scripts without SDL3, which the generated program has itself.
+TIME_PRELUDE :: "extern float time();\nextern void sleep(int ms);\nextern bool sdl_available();\n"
 
 // The functions of rt/game.odin; the same as in loki/modules/clock.odin.
 CLOCK_PRELUDE :: `extern void  set_fps(int fps);
@@ -46,6 +46,7 @@ new_vm :: proc(modules: []string) -> ^loki.VM {
 		loki.vm_add_prelude(vm, "loki_tp_time", TIME_PRELUDE)
 		loki.vm_bind(vm, "time", nop)
 		loki.vm_bind(vm, "sleep", nop)
+		loki.vm_bind(vm, "sdl_available", nop)
 	}
 	for m in modules {
 		switch m {

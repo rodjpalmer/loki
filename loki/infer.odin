@@ -101,7 +101,7 @@ tp_is_supported_native :: proc(name: string) -> bool {
 	     "char", "rune_count", "runes", "runes_to_string", "rune_at", "rune_size",
 	     "utf8_valid", "is_utf8", "decode_utf8", "upper", "lower",
 	     "char_count", "chars", "char_at", "substr", "truncate", "reverse", "text_width", "is_char_boundary",
-	     "time", "sleep",
+	     "time", "sleep", "sdl_available",
 	     "io.join", "io.find_byte",
 	     "sys.args", "sys.env", "sys.has_env", "sys.set_env", "sys.cwd", "sys.chdir", "sys.exit":
 		return true
