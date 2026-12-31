@@ -1,0 +1,439 @@
+// examples/3d/genetics/genetics.loki
+//
+// Interactive 3D Breeding Studio & Ecosystem Arena powered by std:genetics +
+// std:fauna + loki:sdf + std:rig + std:shiny normal maps.
+//
+// Studio Mode (default):
+//   Left plinth:  Parent A
+//   Right plinth: Parent B
+//   Center plinth: Offspring (live animated SDF+LBS + genome-driven normal map)
+//
+// Arena Mode (E):
+//   Spawns a litter of 8 offspring from A x B with their own behavior chromosomes
+//   (speed, agility, cohesion, personal space, boldness vs fleeing, aggression).
+//   Press F to toggle an orbiting threat orb and watch timid vs bold offspring react.
+//
+// Controls:
+//   1 / 2        cycle Parent A / Parent B species presets
+//   Space/Enter  breed new Offspring (A x B)
+//   M            mutate Offspring
+//   W            WILD extreme mutate Offspring (spikes, sails, crazy limbs, tail weapons)
+//   S            swap Coat chromosome (Parent B coat -> Offspring)
+//   B            swap Behavior chromosome (Parent B behavior -> Offspring)
+//   P / O        promote Offspring into Parent A / Parent B (gen++)
+//   G            toggle Wild mode (dramatic bimodal randomness & transgressive breeding)
+//   C            toggle Chimera mode (unlock body plan & exotic std:shiny surfaces)
+//   E            toggle Studio <-> Ecosystem Arena
+//   F            toggle threat orb (in Arena mode)
+//   R            randomize both parents
+//   L            toggle LOD (1 fast / 0 high)
+//   T            toggle procedural normal maps
+//   Mouse drag/wheel  orbit & zoom camera
+//   Esc          quit
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:textures";
+import "loki:math";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:rig";
+import "std:fauna";
+import "std:shiny";
+import "std:genetics";
+
+Event ev = {};
+gpu.Target view;
+gpu.Target shadow_map;
+bool has_shadows = false;
+
+g3d.Mesh ground_m;
+g3d.Mesh plinth_m;
+g3d.Mesh pond_m;
+g3d.Mesh threat_m;
+g3d.Material mat_ground;
+g3d.Material mat_plinth;
+g3d.Material mat_plinth_hero;
+g3d.Material mat_pond;
+g3d.Material mat_threat;
+
+// Normal-map cache keyed by genetics.texture_key(g)
+map[u64]Texture normal_cache;
+bool use_normal_maps = true;
+
+Texture! get_normal_map(genetics.Genome g) {
+    u64 key = genetics.texture_key(g);
+    if (normal_cache.has(key)) return normal_cache[key];
+    textures.Maps maps = try textures.maps(genetics.surface_recipe(g, 7), 128);
+    normal_cache[key] = maps.normal;
+    return maps.normal;
+}
+
+class RenderPart {
+    int bone;
+    bool skinned;
+    bool use_surface;
+    g3d.Mesh mesh;
+    g3d.Material mat;
+}
+
+class RenderCreature {
+    genetics.Genome genome;
+    fauna.Animal animal;
+    RenderPart[] parts;
+}
+
+RenderCreature upload_genome(genetics.Genome g, int lod) {
+    fauna.Animal a = genetics.build(g, lod);
+    Texture nmap = get_normal_map(g) catch Texture{};
+    float bump = genetics.bump_strength(g);
+    RenderPart[] rp = [];
+    for (int i = 0; i < a.parts.len; i += 1) {
+        fauna.Part p = a.parts[i];
+        g3d.Mesh m = g3d.mesh(p.mesh.vertices, p.mesh.indices);
+        g3d.Material mat = g3d.material(255, 255, 255);
+        mat.specular = p.specular;
+        mat.shininess = p.shininess;
+        if (p.use_surface && use_normal_maps && nmap.id > 0) {
+            mat.normal_map = nmap;
+            mat.bump = bump;
+        }
+        rp.push(RenderPart{
+            .bone = p.bone,
+            .skinned = p.skinned,
+            .use_surface = p.use_surface,
+            .mesh = m,
+            .mat = mat
+        });
+    }
+    return RenderCreature{.genome = g, .animal = a, .parts = rp};
+}
+
+void free_creature(RenderCreature rc) {
+    if (rc == null) return;
+    for (int i = 0; i < rc.parts.len; i += 1) {
+        g3d.free_mesh(rc.parts[i].mesh);
+    }
+    rc.animal.free();
+}
+
+void sync_and_draw(RenderCreature rc, bool update_verts) {
+    if (rc == null) return;
+    Texture nmap = use_normal_maps ? (get_normal_map(rc.genome) catch Texture{}) : Texture{};
+    for (int i = 0; i < rc.parts.len; i += 1) {
+        RenderPart rp = rc.parts[i];
+        if (rp.use_surface) {
+            rp.mat.normal_map = (use_normal_maps && nmap.id > 0) ? nmap : null;
+        }
+        if (rp.skinned) {
+            if (update_verts) g3d.update_mesh(rp.mesh, rc.animal.deform_part(i));
+            g3d.draw(rp.mesh, g3d.Transform{}, rp.mat);
+        } else {
+            g3d.draw_matrix(rp.mesh, rc.animal.sk.matrix(rp.bone), rp.mat);
+        }
+    }
+}
+
+string[] species_list;
+int idx_a = 0;
+int idx_b = 1;
+int cur_lod = 1;
+int generation = 1;
+bool wild_mode = true;
+bool chimera_mode = false;
+bool arena_mode = false;
+bool threat_on = false;
+bool dragging = false;
+
+math.Rng rng;
+genetics.Genome g_a;
+genetics.Genome g_b;
+genetics.Genome g_child;
+
+RenderCreature rc_a;
+RenderCreature rc_b;
+RenderCreature rc_child;
+
+RenderCreature[] arena_rcs;
+fauna.Agent[] arena_agents;
+
+float sim_time = 0.0;
+float anim_phase = 0.0;
+float orbit_yaw = 0.35;
+float orbit_dist = 6.2;
+float orbit_height = 2.2;
+
+void position_studio_root(RenderCreature rc, float x, float z) {
+    if (rc == null) return;
+    float y = (rc.animal.spec.plan == fauna.BodyPlan.Avian || rc.animal.spec.plan == fauna.BodyPlan.Aquatic) ? 0.92 : 0.0;
+    rc.animal.set_root(vec3.of(x, y, z));
+}
+
+void rebuild_studio() {
+    free_creature(rc_a);
+    free_creature(rc_b);
+    free_creature(rc_child);
+    rc_a = upload_genome(g_a, cur_lod);
+    rc_b = upload_genome(g_b, cur_lod);
+    rc_child = upload_genome(g_child, cur_lod);
+    position_studio_root(rc_a, -2.25, -0.35);
+    position_studio_root(rc_b, 2.25, -0.35);
+    position_studio_root(rc_child, 0.0, 0.55);
+}
+
+void breed_child() {
+    float drama = wild_mode ? 0.55 : 0.0;
+    g_child = genetics.breed(g_a, g_b, rng, chimera_mode ? 0.16 : 0.10, !chimera_mode, chimera_mode || wild_mode, drama);
+    free_creature(rc_child);
+    rc_child = upload_genome(g_child, cur_lod);
+    position_studio_root(rc_child, 0.0, 0.55);
+}
+
+void build_arena() {
+    for (int i = 0; i < arena_rcs.len; i += 1) free_creature(arena_rcs[i]);
+    arena_rcs = [];
+    arena_agents = [];
+
+    float drama = wild_mode ? 0.55 : 0.0;
+    for (int i = 0; i < 8; i += 1) {
+        genetics.Genome cg = genetics.breed(g_a, g_b, rng, chimera_mode ? 0.18 : 0.12, !chimera_mode, chimera_mode || wild_mode, drama);
+        RenderCreature rc = upload_genome(cg, 2);
+        float ang = float(i) / 8.0 * TAU;
+        float rad = 2.2 + rng.next_range(0.0, 1.4);
+        float hy = rc.animal.spec.plan == fauna.BodyPlan.Avian ? 3.2 : rc.animal.spec.plan == fauna.BodyPlan.Aquatic ? 0.16 : 0.0;
+        vec3.Vec3 home = vec3.of(cos(ang) * rad, hy, sin(ang) * rad);
+        fauna.Agent ag = genetics.spawn_agent(cg, rc.animal, home, 300 + i * 19);
+        if (rc.animal.spec.plan == fauna.BodyPlan.Aquatic) ag.roam_radius = 2.1;
+        arena_rcs.push(rc);
+        arena_agents.push(ag);
+    }
+}
+
+void draw_scene(bool update_verts, vec3.Vec3 threat_pos) {
+    if (arena_mode) {
+        g3d.draw(ground_m, g3d.Transform{.y = -0.02}, mat_ground);
+        g3d.draw(pond_m, g3d.Transform{.y = 0.01}, mat_pond);
+        if (threat_on) {
+            g3d.draw(threat_m, g3d.Transform{.x = threat_pos.x, .y = threat_pos.y, .z = threat_pos.z}, mat_threat);
+        }
+        for (int i = 0; i < arena_rcs.len; i += 1) {
+            sync_and_draw(arena_rcs[i], update_verts);
+        }
+    } else {
+        g3d.draw(ground_m, g3d.Transform{.y = -0.04}, mat_ground);
+        g3d.draw(plinth_m, g3d.Transform{.x = -2.25, .y = -0.03, .z = -0.35}, mat_plinth);
+        g3d.draw(plinth_m, g3d.Transform{.x = 2.25, .y = -0.03, .z = -0.35}, mat_plinth);
+        g3d.draw(plinth_m, g3d.Transform{.x = 0.0, .y = -0.02, .z = 0.55, .sx = 1.18, .sz = 1.18}, mat_plinth_hero);
+        sync_and_draw(rc_a, update_verts);
+        sync_and_draw(rc_b, update_verts);
+        sync_and_draw(rc_child, update_verts);
+    }
+}
+
+bool! init() {
+    try window_open_3d("std:genetics — 3-Chromosome Breeding Studio & Ecosystem Arena", 1280, 720);
+    view = try gpu.window_target(4);
+    shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
+    if (shadow_map.texture.id > 0) has_shadows = true;
+
+    ground_m = g3d.plane(44, 44, 14);
+    plinth_m = g3d.cylinder(1.15, 0.06, 32);
+    pond_m = g3d.ring(0.0, 2.5, 32);
+    threat_m = g3d.sphere(0.32, 16);
+
+    textures.Maps gm = try textures.maps(shiny.grass(), 192);
+    mat_ground = g3d.mapped(gm.color, gm.normal, null);
+    mat_ground.bump = 0.42;
+    mat_ground.specular = 0.05;
+
+    mat_plinth = g3d.material(76, 80, 88);
+    mat_plinth.specular = 0.14;
+    mat_plinth_hero = g3d.material(98, 92, 82);
+    mat_plinth_hero.specular = 0.20;
+    mat_pond = g3d.material(42, 108, 132);
+    mat_pond.specular = 0.65;
+    mat_pond.shininess = 72.0;
+    mat_threat = g3d.material(228, 52, 46);
+    mat_threat.specular = 0.45;
+    mat_threat.shininess = 48.0;
+
+    rng = math.rng(2026);
+    species_list = genetics.preset_names();
+    idx_a = 0; // wolf
+    idx_b = 1; // deer
+    // Start with two dramatic wild creatures so spikes, extreme limbs & tail weapons show immediately
+    g_a = genetics.random_wild(rng, 0, true);
+    g_b = genetics.random_wild(rng, 0, true);
+    g_child = genetics.breed(g_a, g_b, rng, 0.12, true, true, 0.65);
+
+    rebuild_studio();
+    build_arena();
+    return true;
+}
+
+bool frame(float dt) {
+    float step = min(dt, 0.05);
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .MouseDown && ev.button == 1) dragging = true;
+        if (ev.type == .MouseUp && ev.button == 1) dragging = false;
+        if (ev.type == .MouseMove && dragging) {
+            orbit_yaw -= float(ev.dx) * 0.007;
+            orbit_height = clamp(orbit_height + float(ev.dy) * 0.015, 0.5, 10.0);
+        }
+        if (ev.type == .MouseWheel) {
+            orbit_dist = clamp(orbit_dist - float(ev.dy) * 0.45, 2.2, 20.0);
+        }
+        if (ev.type == .KeyDown) {
+            if (ev.key == Key.Escape) return false;
+            if (ev.key == Key.Num1) {
+                idx_a = (idx_a + 1) % species_list.len;
+                g_a = genetics.preset(species_list[idx_a]);
+                generation = 1;
+                breed_child();
+                rebuild_studio();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.Num2) {
+                idx_b = (idx_b + 1) % species_list.len;
+                g_b = genetics.preset(species_list[idx_b]);
+                generation = 1;
+                breed_child();
+                rebuild_studio();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.Space || ev.key == Key.Return) {
+                breed_child();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.M) {
+                g_child = genetics.mutate(g_child, rng, chimera_mode ? 0.22 : 0.14, !chimera_mode, chimera_mode || wild_mode, wild_mode ? 0.45 : 0.0);
+                free_creature(rc_child);
+                rc_child = upload_genome(g_child, cur_lod);
+                position_studio_root(rc_child, 0.0, 0.55);
+            }
+            if (ev.key == Key.W) {
+                g_child = genetics.mutate(g_child, rng, 0.35, !chimera_mode, true, 1.0);
+                free_creature(rc_child);
+                rc_child = upload_genome(g_child, cur_lod);
+                position_studio_root(rc_child, 0.0, 0.55);
+            }
+            if (ev.key == Key.G) {
+                wild_mode = !wild_mode;
+                breed_child();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.S) {
+                g_child = g_child with { coat = g_b.coat };
+                free_creature(rc_child);
+                rc_child = upload_genome(g_child, cur_lod);
+                position_studio_root(rc_child, 0.0, 0.55);
+            }
+            if (ev.key == Key.B) {
+                g_child = g_child with { behavior = g_b.behavior };
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.P) {
+                g_a = g_child;
+                generation += 1;
+                breed_child();
+                rebuild_studio();
+            }
+            if (ev.key == Key.O) {
+                g_b = g_child;
+                generation += 1;
+                breed_child();
+                rebuild_studio();
+            }
+            if (ev.key == Key.C) {
+                chimera_mode = !chimera_mode;
+                breed_child();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.E) {
+                arena_mode = !arena_mode;
+                orbit_dist = arena_mode ? 11.0 : 6.2;
+                orbit_height = arena_mode ? 4.4 : 2.2;
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.F) {
+                threat_on = !threat_on;
+            }
+            if (ev.key == Key.R) {
+                if (wild_mode) {
+                    g_a = genetics.random_wild(rng, -1, true);
+                    g_b = genetics.random_wild(rng, chimera_mode ? -1 : genetics.decode_body(g_a.body).body_plan, true);
+                } else {
+                    g_a = genetics.random(rng, -1, chimera_mode);
+                    g_b = genetics.random(rng, chimera_mode ? -1 : genetics.decode_body(g_a.body).body_plan, chimera_mode);
+                }
+                generation = 1;
+                breed_child();
+                rebuild_studio();
+                if (arena_mode) build_arena();
+            }
+            if (ev.key == Key.L) {
+                cur_lod = cur_lod == 0 ? 1 : 0;
+                rebuild_studio();
+            }
+            if (ev.key == Key.T) {
+                use_normal_maps = !use_normal_maps;
+            }
+        }
+    }
+
+    sim_time += step;
+    anim_phase += step * 5.8;
+    vec3.Vec3 threat_pos = vec3.of(cos(sim_time * 0.65) * 4.2, 0.55, sin(sim_time * 0.65) * 4.2);
+
+    if (arena_mode) {
+        for (int i = 0; i < arena_agents.len; i += 1) {
+            arena_agents[i].update(step, arena_agents, threat_pos, threat_on);
+        }
+    } else {
+        float turn = sin(sim_time * 0.65) * 0.2;
+        rc_a.animal.animate(anim_phase, 0.75, sim_time, turn, rig.QuadGait.Walk, 0.25);
+        rc_b.animal.animate(anim_phase + 1.2, 0.75, sim_time, -turn, rig.QuadGait.Walk, 0.25);
+        rc_child.animal.animate(anim_phase + 0.6, 0.9, sim_time, turn, rig.QuadGait.Trot, 0.45);
+    }
+
+    vec3.Vec3 target = arena_mode ? vec3.of(0.0, 0.65, 0.0) : vec3.of(0.0, 0.55, 0.1);
+    g3d.Camera cam = camera3d.orbit(target, orbit_yaw, orbit_dist, orbit_height).camera();
+
+    if (has_shadows) {
+        float ssz = arena_mode ? 13.0 : 6.2;
+        g3d.begin_shadow(shadow_map, -0.55, -0.85, -0.45, target.x, 0.0, target.z, ssz);
+        draw_scene(true, threat_pos);
+        g3d.end();
+    }
+
+    g3d.begin(view, cam, 28, 38, 54);
+    g3d.sun(-0.55, -0.85, -0.45, 255, 248, 232, 1.35);
+    g3d.ambient(132, 148, 174, 0.58);
+    if (has_shadows) g3d.shadows(shadow_map, 0.85, 0.8);
+    draw_scene(!has_shadows, threat_pos);
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+
+    set_color(238, 242, 248, 255);
+    int sim_pct = int(genetics.similarity(g_a, g_b) * 100.0 + 0.5);
+    string ch_s = chimera_mode ? "ON" : "OFF";
+    string wd_s = wild_mode ? "ON" : "OFF";
+    string tex_s = use_normal_maps ? "ON" : "OFF";
+    string codons = genetics.u64_to_codons(g_child.body)[0:16] + "...";
+
+    draw_text("Child: " + genetics.describe(g_child) + "  |  Gen " + string(generation) + "  |  Parent sim: " + string(sim_pct) + "%", 16, 14);
+    draw_text("AI: " + genetics.describe_behavior(g_child) + "  |  Wild: " + wd_s + "  |  Chimera: " + ch_s + "  |  LOD: " + string(cur_lod) + "  |  Maps: " + tex_s, 16, 34);
+    draw_text("DNA: " + genetics.to_hex(g_child) + "   (" + codons + ")", 16, 54);
+    if (arena_mode) {
+        string th_s = threat_on ? "ON" : "OFF";
+        draw_text("ARENA  |  E: Studio  F: Threat(" + th_s + ")  Space: New Litter  G: Wild  C: Chimera  R: Random  T: Maps", 16, 76);
+    } else {
+        draw_text("1/2: Parents  Space: Breed  M: Mut  W: WildMut  S: Coat  B: Beh  P/O: Promote  G: Wild  C: Chimera  E: Arena  R: Rand  L: LOD  T: Maps", 16, 76);
+    }
+    present();
+    return true;
+}

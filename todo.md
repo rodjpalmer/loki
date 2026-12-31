@@ -372,6 +372,7 @@ Done (`loki/sdf/`, `std/shiny.loki`, `std/rig.loki`, `std/fauna.loki`, `g3d.upda
 - **`loki:sdf`:** zero-SDL 3D Signed Distance Fields (`sphere`, `ellipsoid`, `box`, tapered `capsule`, `cylinder`, `torus`, `plane`, `mirror_x`, `smooth_union`/`subtract`/`intersect`, `onion`, `paint_grad`), Surface Nets meshing with Newton projection, 4-tap analytic normals, baked 3-tap AO, triplanar UVs, and native 4-bone LBS (`bind_skin` + `deform`).
 - **Organic `std:shiny` normal-map recipes:** `fur`, `feathers`, `fish_scales`, `reptile_skin`, and `chitin` wired via `fauna.surface_recipe(...)` and `textures.maps(...)`.
 - **`std:fauna`:** 5 biological body plans (`Quadruped`, `Avian`, `Aquatic`, `Sprawling`, `Arthropod`), 17 presets, LOD 0–2, seamless SDF bodies smoothly skinned to `std:rig` skeletons, habitat/taxonomy mapping, and `Agent` behaviours (`Graze`, `Wander`, `Flock`, `Swim`, `Perch`, `Flee`).
+- **`std:genetics`:** 192-bit 3-chromosome value struct (`body`, `coat`, `behavior` `u64`s) over `std:fauna` + `std:shiny` with lossless encode/decode, hex & ACGT codon serialization, combinable texture effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`), chromosome swapping, breeding, mutation, similarity, elitist tournament evolution, and live AI trait tuning.
 
 ## Forms
 

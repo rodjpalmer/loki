@@ -349,10 +349,15 @@ extract_surface_nets :: proc(
 
 	r := clamp(res, 8, 96)
 	cell := max_ext / f32(r)
-	nx := clamp(int(math.ceil(ext.x / cell)), 4, 96)
-	ny := clamp(int(math.ceil(ext.y / cell)), 4, 96)
-	nz := clamp(int(math.ceil(ext.z / cell)), 4, 96)
-	step := Vec3{ext.x / f32(nx), ext.y / f32(ny), ext.z / f32(nz)}
+	// Pad all 6 faces and force outer shell > 0 so Surface Nets never clips open holes.
+	pad := cell * 1.6
+	bmin2 := bmin - pad
+	bmax2 := bmax + pad
+	ext2 := bmax2 - bmin2
+	nx := clamp(int(math.ceil(ext2.x / cell)), 4, 96)
+	ny := clamp(int(math.ceil(ext2.y / cell)), 4, 96)
+	nz := clamp(int(math.ceil(ext2.z / cell)), 4, 96)
+	step := Vec3{ext2.x / f32(nx), ext2.y / f32(ny), ext2.z / f32(nz)}
 
 	// 1. Sample scalar field at all grid corners.
 	sx := nx + 1
@@ -360,13 +365,20 @@ extract_surface_nets :: proc(
 	grid := make([]f32, sx * sy * (nz + 1), context.temp_allocator)
 	gidx :: #force_inline proc(x, y, z, sx, sy: int) -> int { return x + sx * (y + sy * z) }
 
+	shell_min := cell * 0.05
 	for z in 0 ..= nz {
-		pz := bmin.z + f32(z) * step.z
+		pz := bmin2.z + f32(z) * step.z
+		on_z := z == 0 || z == nz
 		for y in 0 ..= ny {
-			py := bmin.y + f32(y) * step.y
+			py := bmin2.y + f32(y) * step.y
+			on_yz := on_z || y == 0 || y == ny
 			for x in 0 ..= nx {
-				px := bmin.x + f32(x) * step.x
-				grid[gidx(x, y, z, sx, sy)] = eval_dist(s, id, {px, py, pz})
+				px := bmin2.x + f32(x) * step.x
+				d := eval_dist(s, id, {px, py, pz})
+				if on_yz || x == 0 || x == nx {
+					d = max(d, shell_min)
+				}
+				grid[gidx(x, y, z, sx, sy)] = d
 			}
 		}
 	}
@@ -409,9 +421,9 @@ extract_surface_nets :: proc(
 				}
 				avg := sum / max(crossings, 1.0)
 				p := Vec3{
-					bmin.x + (f32(x) + avg.x) * step.x,
-					bmin.y + (f32(y) + avg.y) * step.y,
-					bmin.z + (f32(z) + avg.z) * step.z,
+					bmin2.x + (f32(x) + avg.x) * step.x,
+					bmin2.y + (f32(y) + avg.y) * step.y,
+					bmin2.z + (f32(z) + avg.z) * step.z,
 				}
 
 				// 2 Newton projection steps onto exact smooth isosurface.

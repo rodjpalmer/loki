@@ -15,7 +15,8 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:rig`](#stdrig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
-| [`std:fauna`](#stdfauna) | procedural 3D animals & wildlife over `std:rig` + `loki:csg` (5 body plans, 17 presets, LOD 0–2, behaviours) |
+| [`std:fauna`](#stdfauna) | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 17 presets, LOD 0–2, behaviours) |
+| [`std:genetics`](#stdgenetics) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:fauna` + `std:shiny` |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
@@ -1028,7 +1029,7 @@ Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and proc
 import "std:fauna";
 ```
 
-Procedural 3D animal & wildlife generator built on `std:rig` and `loki:csg` with zero SDL dependency. Generates smooth organic lofted + CSG per-bone `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`).
+Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (with smooth 4-bone LBS skinning and rigid accents) with zero SDL dependency. Generates seamless SDF `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading, baked SDF AO, and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`).
 
 | API | Notes |
 |---|---|
@@ -1041,3 +1042,23 @@ Procedural 3D animal & wildlife generator built on `std:rig` and `loki:csg` with
 | 17 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
 | `habitat_species(Habitat, seed, lod)`, `spec_for_taxon(taxon, seed, lod)` | maps biomes and GBIF/iNaturalist family names (`Canidae`, `Cervidae`, `Accipitridae`, `Salmonidae`, etc.) |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
+
+## `std:genetics`
+
+```c
+import "std:genetics";
+```
+
+192-bit 3-chromosome procedural genetics over `std:fauna` and `std:shiny` with zero SDL dependency. Every bit pattern decodes losslessly (`encode(decode(g)) == g`) to a valid animated 3D creature, material recipe, and AI temperament.
+
+| API | Notes |
+|---|---|
+| `struct Genome { u64 body; u64 coat; u64 behavior; }` | 3 independent 64-bit chromosomes; swap freely (`g with { coat = other.coat }`) |
+| `decode_body` / `encode_body`, `decode_coat` / `encode_coat`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless bit-exact gene access (`BodyGenes`, `CoatGenes`, `BehaviorGenes`, `Decoded`) |
+| `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48-hex-digit and 96-base ACGT serialization (with `u64_*` single-chromosome helpers) |
+| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 17 `std:fauna` species and arbitrary genomes into `fauna.Animal` |
+| `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
+| `spawn_agent(g, animal, home, seed)` | applies `behavior` genes (`speed_scale`, `turn_rate`, `boldness`, `aggression`, `cohesion`, `separation`, `roam_radius`, `fear_radius`, `rest_bias`, `glide_bias`, `preferred_gait`) onto `fauna.Agent` |
+| `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
+| `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
+| `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ...)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
